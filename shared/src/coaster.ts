@@ -13,6 +13,7 @@ import {
   PARK_TILE,
   PARK_TILES,
   PRICE_MAX,
+  tileAt,
   TILE,
   inPark,
   occupancy,
@@ -87,6 +88,8 @@ export interface Coaster {
   pieces: PieceKind[];
   state: RideState;
   price: number;
+  /** Queue line (tiles, head at the station first); missing on old saves. */
+  queue?: number[];
   /** Ratings from the last successful test run (gone when the track changes). */
   stats?: CoasterStats;
   /** Totals. */
@@ -169,6 +172,9 @@ export function blockGrid(park: ParkState, habitats: ParkHabitatRef[], coasters:
   const others = coasters.filter((coaster) => coaster.id !== except);
   const grid = occupancy(park, habitats, rideRefs(others));
   for (const coaster of others) for (const entry of coasterLayout(coaster).tiles) grid[entry.tile] = TILE.coaster;
+  // Your own queue line keeps low track away (high track may pass over it).
+  const mine = coasters.find((coaster) => coaster.id === except);
+  for (const tile of mine?.queue ?? []) if (grid[tile] === TILE.grass) grid[tile] = TILE.path;
   return grid;
 }
 
@@ -253,7 +259,104 @@ export function rideRefs(coasters: Coaster[] | undefined): RideRef[] {
     excitement: coaster.stats?.excitement ?? 0,
     intensity: coaster.stats?.intensity ?? 0,
     nausea: coaster.stats?.nausea ?? 0,
+    queue: coaster.queue ?? [],
+    lap: coaster.stats?.lapSec ?? 20,
   }));
+}
+
+export const MAX_QUEUE = 12;
+export const QUEUE_COST = 15;
+
+/** Free tiles beside a station (not at its ends, where the track comes and goes). */
+function stationSides(coaster: Pick<Coaster, "station" | "dir">): number[] {
+  const tiles = stationTiles(coaster.station, coaster.dir);
+  const out: number[] = [];
+  for (const tile of tiles) {
+    const { x, y } = parkXY(tile);
+    for (const d of [(coaster.dir + 1) & 3, (coaster.dir + 3) & 3]) {
+      const nx = x + DX[d];
+      const ny = y + DY[d];
+      if (inPark(nx, ny)) out.push(parkIndex(nx, ny));
+    }
+  }
+  return out;
+}
+
+/** The ground a queue may use: free grass, nothing of this coaster's station or track. */
+function queueGrid(park: ParkState, habitats: ParkHabitatRef[], coasters: Coaster[], coaster: Coaster): Uint8Array {
+  const grid = blockGrid(park, habitats, coasters, coaster.id);
+  for (const entry of coasterLayout(coaster).tiles) grid[entry.tile] = TILE.coaster;
+  const st = stationTiles(coaster.station, coaster.dir);
+  for (const tile of st) grid[tile] = TILE.coaster;
+  // The track comes in behind the station and leaves in front of it: keep two tiles free each way.
+  if (st.length) {
+    const a = parkXY(st[0]);
+    const b = parkXY(st[st.length - 1]);
+    for (let k = 1; k <= 2; k += 1) {
+      for (const [x, y] of [[a.x - DX[coaster.dir] * k, a.y - DY[coaster.dir] * k], [b.x + DX[coaster.dir] * k, b.y + DY[coaster.dir] * k]]) if (inPark(x, y) && grid[parkIndex(x, y)] === TILE.grass) grid[parkIndex(x, y)] = TILE.coaster;
+    }
+  }
+  const mine = coaster.queue ?? [];
+  for (const tile of mine) if (grid[tile] === TILE.path && tileAt(park, tile) !== TILE.path) grid[tile] = TILE.grass;
+  return grid;
+}
+
+/** Why a hand-drawn queue does not work (null = fine). */
+export function queueProblem(park: ParkState, habitats: ParkHabitatRef[], coasters: Coaster[], coaster: Coaster, tiles: number[]): string | null {
+  if (tiles.length === 0) return null;
+  if (tiles.length > MAX_QUEUE) return "queue_long";
+  const grid = queueGrid(park, habitats, coasters, coaster);
+  if (new Set(tiles).size !== tiles.length) return "queue_blocked";
+  for (const tile of tiles) if (!Number.isInteger(tile) || tile < 0 || tile >= PARK_TILES || grid[tile] !== TILE.grass) return "queue_blocked";
+  if (!stationSides(coaster).includes(tiles[0])) return "queue_head";
+  for (let k = 1; k < tiles.length; k += 1) {
+    const a = parkXY(tiles[k - 1]);
+    const b = parkXY(tiles[k]);
+    if (Math.abs(a.x - b.x) + Math.abs(a.y - b.y) !== 1) return "queue_chain";
+  }
+  const tail = parkXY(tiles[tiles.length - 1]);
+  const touches = [0, 1, 2, 3].some((d) => inPark(tail.x + DX[d], tail.y + DY[d]) && tileAt(park, parkIndex(tail.x + DX[d], tail.y + DY[d])) === TILE.path);
+  return touches ? null : "queue_no_path";
+}
+
+/** A queue from a tile beside the station to the nearest path (3–8 tiles), or null. */
+export function autoQueue(park: ParkState, habitats: ParkHabitatRef[], coasters: Coaster[], coaster: Coaster): number[] | null {
+  const grid = queueGrid(park, habitats, coasters, coaster);
+  const nextToPath = (tile: number) => {
+    const { x, y } = parkXY(tile);
+    return [0, 1, 2, 3].some((d) => inPark(x + DX[d], y + DY[d]) && tileAt(park, parkIndex(x + DX[d], y + DY[d])) === TILE.path);
+  };
+  let best: number[] | null = null;
+  for (const head of stationSides(coaster)) {
+    if (grid[head] !== TILE.grass) continue;
+    const prev = new Map<number, number>([[head, -1]]);
+    const depth = new Map<number, number>([[head, 0]]);
+    const open = [head];
+    let found = -1;
+    for (let i = 0; i < open.length && found < 0; i += 1) {
+      const tile = open[i];
+      const d = depth.get(tile)!;
+      if (d >= 2 && nextToPath(tile)) { found = tile; break; }
+      if (d >= 7) continue;
+      const { x, y } = parkXY(tile);
+      for (let k = 0; k < 4; k += 1) {
+        const nx = x + DX[k];
+        const ny = y + DY[k];
+        if (!inPark(nx, ny)) continue;
+        const next = parkIndex(nx, ny);
+        if (prev.has(next) || grid[next] !== TILE.grass) continue;
+        prev.set(next, tile);
+        depth.set(next, d + 1);
+        open.push(next);
+      }
+    }
+    if (found < 0) continue;
+    const chain: number[] = [];
+    for (let at = found; at >= 0; at = prev.get(at)!) chain.push(at);
+    chain.reverse();
+    if (!best || chain.length < best.length) best = chain;
+  }
+  return best;
 }
 
 /** Coaster whose station or track covers a tile. */
@@ -752,6 +855,10 @@ export function cleanCoasters(raw: unknown, park: ParkState | undefined, habitat
       riders: Math.max(0, num(r.riders)),
       revenue: Math.max(0, num(r.revenue)),
     };
+    if (Array.isArray(r.queue) && r.queue.length > 0) {
+      const tiles = r.queue.filter((t): t is number => Number.isInteger(t));
+      if (queueProblem(park, habitats, out, { ...coaster, queue: [] }, tiles) === null) coaster.queue = tiles;
+    }
     const s = r.stats;
     if (closed && kept.length === pieces.length && s && typeof s === "object") {
       const keys: (keyof CoasterStats)[] = ["excitement", "intensity", "nausea", "maxKmh", "lapSec", "length", "maxHeight", "maxDrop", "drops", "loops", "turns", "maxG", "latG"];

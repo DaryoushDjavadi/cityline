@@ -11,6 +11,7 @@ import {
   ParkCrowd,
   ServiceKind,
   STATION_COST,
+  QUEUE_COST,
   TILE,
   Zone,
   applyCommand,
@@ -102,7 +103,8 @@ function coaster(city: CityState): Coaster {
   ok(!run(city, { op: "cstation", tile: P(19, 7), dir: 1 }).ok, "station over a path rejected");
   const funds = city.funds;
   ok(run(city, { op: "cstation", tile: STATION, dir: 1 }).ok, "station next to the path");
-  ok(funds - city.funds === STATION_COST, "station cost");
+  const qlen = zoo(city).coasters![0].queue?.length ?? 0;
+  ok(qlen >= 3 && funds - city.funds === STATION_COST + qlen * QUEUE_COST, `station cost incl. queue line (${qlen} tiles)`);
   const c = zoo(city).coasters![0];
   ok(c.state === "closed" && c.pieces.length === 0, "new coaster closed, empty");
   const grid = occupancy(zoo(city).park!, zoo(city).habitats, rideRefs(zoo(city).coasters));

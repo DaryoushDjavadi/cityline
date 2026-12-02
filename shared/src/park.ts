@@ -85,6 +85,10 @@ export interface RideRef {
   excitement: number;
   intensity: number;
   nausea: number;
+  /** Queue line tiles, head (at the station) first. Empty/missing = no queue. */
+  queue?: number[];
+  /** Seconds per lap from the last test run. */
+  lap?: number;
 }
 
 const CODE_A = 97;
@@ -157,6 +161,8 @@ export function occupancy(park: ParkState, habitats: ParkHabitatRef[], rides: Ri
     for (const tile of habitatTiles(habitat.cell)) grid[tile] = TILE.habitat;
   }
   for (const ride of rides) {
+    // The queue line is walkable (and counts as path for building/reach).
+    for (const tile of ride.queue ?? []) if (tile >= 0 && tile < PARK_TILES && grid[tile] === TILE.grass) grid[tile] = TILE.path;
     for (const { tile, high } of ride.track) {
       if (tile < 0 || tile >= PARK_TILES || grid[tile] === TILE.habitat) continue;
       // Paths under a high track stay walkable; everything else under a coaster is taken.
@@ -274,8 +280,11 @@ export function summarize(park: ParkState, habitats: ParkHabitatRef[], rides: Ri
   const decor = counts.tree + counts.flowers;
   const rideSpots: RideSpot[] = [];
   for (const ride of rides) {
-    const access = accessTiles(ride.station, dist);
-    if (access.length > 0) rideSpots.push({ ...ride, access });
+    const queue = ride.queue ?? [];
+    // With a queue line, people come in from the path next to its tail.
+    const entry = queue.length > 0 && dist[queue[0]] >= 0 ? accessTiles([queue[queue.length - 1]], dist).filter((tile) => !queue.includes(tile)) : [];
+    const access = entry.length > 0 ? entry : accessTiles(ride.station, dist);
+    if (access.length > 0) rideSpots.push({ ...ride, queue: entry.length > 0 ? queue : [], access });
   }
   return { grid, dist, paths, habitats: list, spots, counts, decor, rides: rideSpots };
 }
@@ -373,6 +382,8 @@ export interface StandStat {
   /** € per zoo step. */
   sales: number;
   mood: PriceMood;
+  /** People waiting at the counter (estimate). */
+  queue: number;
 }
 
 export interface RideStat {
@@ -382,6 +393,34 @@ export interface RideStat {
   /** Riders per zoo step. */
   riders: number;
   revenue: number;
+  mood: PriceMood;
+  /** People in the queue line (estimate) and their wait in seconds. */
+  queue: number;
+  wait: number;
+}
+
+export const ENTRY_DEFAULT = 4;
+export const SEATS = 16;
+/** Seconds a train needs at the platform (unload + load). */
+export const DOCK_SEC = 6.5;
+
+/** Fair entrance price for what the park offers (habitats, species, open rides). */
+export function entryFair(summary: ParkSummary, species: number): number {
+  const thrill = summary.rides.filter((ride) => ride.state === "open").reduce((sum, ride) => sum + ride.excitement, 0);
+  return Math.max(2, Math.min(24, Math.round(2 + summary.habitats.length * 0.7 + species * 0.5 + thrill * 0.5)));
+}
+
+/** Visitor demand at an entrance price relative to the default price (1 at the default). */
+export function entryFactor(price: number, fair: number): number {
+  const base = priceFactor(ENTRY_DEFAULT, fair);
+  return Math.max(0, Math.min(1.35, priceFactor(price, fair) / (base || 1)));
+}
+
+export interface EntryStat {
+  price: number;
+  fair: number;
+  /** Visitor demand vs. the default price. */
+  factor: number;
   mood: PriceMood;
 }
 
@@ -397,13 +436,14 @@ export interface ParkEconomy {
   rideSales: number;
   stands: StandStat[];
   rides: RideStat[];
+  entry: EntryStat;
 }
 
 /**
  * Satisfaction 0–100 from animals' mood, variety, stands, benches, bins, toilets, decor, rides
  * and prices. `visitors` is the current crowd; `animalMood` the average happiness of shown animals.
  */
-export function parkEconomy(summary: ParkSummary, visitors: number, animalMood: number, species: number, prices?: Record<number, number>): ParkEconomy {
+export function parkEconomy(summary: ParkSummary, visitors: number, animalMood: number, species: number, prices?: Record<number, number>, entryPrice?: number): ParkEconomy {
   const n = (kind: ParkObject) => summary.spots[kind].length;
   let score = 42 + (animalMood - 50) * 0.3 + Math.min(15, species * 3);
   score += n("food") > 0 ? 8 : visitors > 10 ? -6 : 0;
@@ -426,10 +466,14 @@ export function parkEconomy(summary: ParkSummary, visitors: number, animalMood: 
   };
   for (const kind of STANDS) for (const spot of summary.spots[kind]) judge(standPrice(prices, spot.tile, kind), PARK_INFO[kind].price);
   for (const ride of open) judge(ride.price, rideFair(ride.excitement));
+  const entryF = entryFair(summary, species);
+  const entryP = entryPrice ?? ENTRY_DEFAULT;
+  if (entryPrice !== undefined) judge(entryP, entryF);
   score += Math.min(4, bonus) - Math.min(14, penalty);
   const satisfaction = Math.round(Math.max(0, Math.min(100, score)));
-  const factor = 0.5 + satisfaction / 100 * 0.9;
+
   const mood = 0.6 + satisfaction / 100 * 0.6;
+  let qpen = 0;
   let sales = 0;
   let upkeep = 0;
   const stands: StandStat[] = [];
@@ -443,7 +487,9 @@ export function parkEconomy(summary: ParkSummary, visitors: number, animalMood: 
       const price = standPrice(prices, spot.tile, kind);
       const fair = PARK_INFO[kind].price;
       const customers = Math.round(Math.min(4, share * priceFactor(price, fair)) * 100) / 100;
-      const stat = { tile: spot.tile, kind, price, fair, customers, sales: Math.round(customers * price * 100) / 100, mood: priceMood(price, fair) };
+      const queue = Math.round(customers * 1.6);
+      if (queue > 4) qpen += (queue - 4) * 0.4;
+      const stat = { tile: spot.tile, kind, price, fair, customers, sales: Math.round(customers * price * 100) / 100, mood: priceMood(price, fair), queue };
       stands.push(stat);
       sales += stat.sales;
     }
@@ -456,14 +502,20 @@ export function parkEconomy(summary: ParkSummary, visitors: number, animalMood: 
     if (ride.state !== "open" || ride.excitement <= 0) continue;
     const fair = rideFair(ride.excitement);
     const want = visitors * (0.015 + ride.excitement * 0.007) * mood * priceFactor(ride.price, fair);
-    const riders = Math.round(Math.min(RIDE_CAP, want) * 100) / 100;
+    // Waiting line: more demand than the train carries = long waits; long waits put people off.
+    const queue = Math.min(60, Math.round(want * 2.2 + Math.max(0, want - RIDE_CAP) * 4));
+    const wait = Math.round((queue / SEATS) * ((ride.lap ?? 20) + DOCK_SEC));
+    if (wait > 90) qpen += Math.min(6, (wait - 90) / 40);
+    const riders = Math.round(Math.min(RIDE_CAP, want / (1 + Math.max(0, wait - 120) / 300)) * 100) / 100;
     const revenue = Math.round(riders * ride.price * 100) / 100;
-    rides.push({ id: ride.id, price: ride.price, fair, riders, revenue, mood: priceMood(ride.price, fair) });
+    rides.push({ id: ride.id, price: ride.price, fair, riders, revenue, mood: priceMood(ride.price, fair), queue, wait });
     rideSales += revenue;
   }
+  const finalSat = Math.round(Math.max(0, satisfaction - Math.min(6, qpen)));
   return {
-    satisfaction,
-    factor,
+    satisfaction: finalSat,
+    factor: 0.5 + finalSat / 100 * 0.9,
+    entry: { price: entryP, fair: entryF, factor: entryFactor(entryP, entryF), mood: priceMood(entryP, entryF) },
     sales: Math.round(sales * 10) / 10,
     upkeep: Math.round(upkeep * 10) / 10,
     rideSales: Math.round(rideSales * 10) / 10,
@@ -474,7 +526,7 @@ export function parkEconomy(summary: ParkSummary, visitors: number, animalMood: 
 
 // ---------------------------------------------------------------- visitors (client visuals + tests)
 
-export type WalkerState = "walk" | "look" | "buy" | "sit" | "gone";
+export type WalkerState = "walk" | "look" | "buy" | "sit" | "gone" | "queue" | "board" | "ride";
 
 interface Goal {
   kind: "habitat" | StandKind | "bench" | "toilet" | "bin" | "exit" | "ride";
@@ -507,6 +559,12 @@ export interface Walker {
   speed: number;
   /** Shown thought: habitat anchor while looking. */
   looking: number;
+  /** Coaster the walker queues for / rides. */
+  ride?: number;
+  /** Current sideways offset (smoothed from `lane`; wider where the path is wide). */
+  laneNow?: number;
+  /** Mood decided at the ride. */
+  mood?: RideMood;
 }
 
 /** How a rider felt: thrilled, happy, queasy – or the ticket was too expensive (no ride). */
@@ -516,7 +574,8 @@ export type CrowdEvent =
   | { type: "buy"; kind: StandKind; tile: number; price: number; walker: number; refused?: boolean }
   | { type: "ride"; ride: number; tile: number; price: number; walker: number; mood: RideMood }
   | { type: "look"; habitat: number; walker: number; love: boolean }
-  | { type: "sit"; tile: number; walker: number };
+  | { type: "sit"; tile: number; walker: number }
+  | { type: "gate"; tile: number; walker: number; refused: true };
 
 function rng(seed: number): () => number {
   let s = seed >>> 0 || 1;
@@ -541,20 +600,29 @@ export class ParkCrowd {
   private random: () => number;
   private seq = 1;
   private spawnIn = 0;
+  private entry: { price: number; fair: number } | undefined;
+  private readonly queues = new Map<number, Walker[]>();
+  private readonly dockTimer = new Map<number, number>();
+  /** True when the view docks trains itself (dock()); otherwise a timer does. */
+  external = false;
 
   constructor(seed = 1) {
     this.random = rng(seed);
   }
 
-  setLayout(park: ParkState, habitats: ParkHabitatRef[], rides: RideRef[] = [], prices?: Record<number, number>): void {
+  setLayout(park: ParkState, habitats: ParkHabitatRef[], rides: RideRef[] = [], prices?: Record<number, number>, entry?: { price: number; fair: number }): void {
     this.prices = prices;
+    this.entry = entry;
     const before = new Set(this.summary?.rides.filter((ride) => ride.state === "open").map((ride) => ride.id) ?? []);
     this.summary = summarize(park, habitats, rides);
     this.entrance = park.entrance;
     // A ride that just opened tempts some of the people already in the park.
     const fresh = this.summary.rides.filter((ride) => ride.state === "open" && ride.excitement > 0 && ride.access.length > 0 && !before.has(ride.id));
     // Re-route anyone whose way got cut; drop people standing on a removed path.
+    const running = new Set(this.summary.rides.filter((ride) => ride.state === "open").map((ride) => ride.id));
     for (const walker of this.walkers) {
+      if ((walker.state === "queue" || walker.state === "board" || walker.state === "ride") && !running.has(walker.ride ?? -1)) this.release(walker);
+      if (walker.state === "queue" || walker.state === "board" || walker.state === "ride") continue;
       const here = parkIndex(Math.floor(walker.x), Math.floor(walker.y));
       if (!walkable(this.summary.grid[here])) {
         walker.state = "gone";
@@ -572,8 +640,106 @@ export class ParkCrowd {
   }
 
   /** Stand prices can change without a layout change. */
-  setPrices(prices: Record<number, number> | undefined): void {
+  setPrices(prices: Record<number, number> | undefined, entry?: { price: number; fair: number }): void {
     this.prices = prices;
+    this.entry = entry;
+  }
+
+  /** People who queued or rode a ride that closed or vanished: back onto the path. */
+  private release(walker: Walker): void {
+    for (const list of this.queues.values()) {
+      const at = list.indexOf(walker);
+      if (at >= 0) list.splice(at, 1);
+    }
+    const ride = this.summary?.rides.find((entry) => entry.id === walker.ride);
+    const spot = ride?.queue?.[0] ?? ride?.access[0];
+    const goal = walker.goals[0];
+    if (spot === undefined || !this.summary || !walkable(this.summary.grid[spot])) {
+      walker.state = "gone";
+      return;
+    }
+    const { x, y } = parkXY(spot);
+    walker.x = x + 0.5;
+    walker.y = y + 0.5;
+    walker.route = [spot];
+    walker.leg = 0;
+    walker.progress = 0;
+    walker.state = "buy";
+    walker.wait = 0.2;
+    if (goal?.kind !== "ride") walker.goals.unshift({ kind: "ride", ride: walker.ride, target: spot, at: spot });
+  }
+
+  /** Slots a queue line holds and the point (tile coordinates) of slot k with the way it faces. */
+  private queuePoint(queue: number[], slot: number): { x: number; y: number; face: number; fits: boolean } {
+    const pts = queue.map((tile) => ({ x: parkXY(tile).x + 0.5, y: parkXY(tile).y + 0.5 }));
+    if (pts.length > 1) {
+      const a = pts[pts.length - 2];
+      const b = pts[pts.length - 1];
+      pts.push({ x: b.x + (b.x - a.x) * 0.5, y: b.y + (b.y - a.y) * 0.5 });
+    }
+    let d = 0.12 + slot * 0.42;
+    for (let k = 0; k < pts.length - 1; k += 1) {
+      const a = pts[k];
+      const b = pts[k + 1];
+      const len = Math.hypot(b.x - a.x, b.y - a.y);
+      if (d <= len || k === pts.length - 2) {
+        const t = Math.min(1, d / (len || 1));
+        return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, face: Math.atan2(a.x - b.x, a.y - b.y), fits: d <= len + 1e-6 };
+      }
+      d -= len;
+    }
+    return { x: pts[0].x, y: pts[0].y, face: 0, fits: slot === 0 };
+  }
+
+  /** Waiting people per ride (tests, panel). */
+  queueLength(id: number): number {
+    return this.queues.get(id)?.length ?? 0;
+  }
+
+  /** People sitting in the train of a ride. */
+  riding(id: number): number {
+    return this.walkers.reduce((sum, walker) => sum + (walker.state === "ride" && walker.ride === id ? 1 : 0), 0);
+  }
+
+  /**
+   * A train is at the platform: riders get off (they react), the next ones in line board.
+   * Returns how many got off and on.
+   */
+  dock(id: number, seats = SEATS): { off: number; on: number; events: CrowdEvent[] } {
+    const events: CrowdEvent[] = [];
+    const ride = this.summary?.rides.find((entry) => entry.id === id);
+    if (!ride || ride.state !== "open") return { off: 0, on: 0, events };
+    const exit = ride.queue?.[0] ?? ride.access[0];
+    let off = 0;
+    for (const walker of this.walkers) {
+      if (walker.state !== "ride" || walker.ride !== id) continue;
+      off += 1;
+      const { x, y } = parkXY(exit);
+      walker.x = x + 0.5;
+      walker.y = y + 0.5;
+      walker.route = [exit];
+      walker.leg = 0;
+      walker.progress = 0;
+      walker.state = "buy";
+      walker.wait = 0.3 + this.random() * 0.4;
+      const mood = walker.mood ?? "happy";
+      events.push({ type: "ride", ride: id, tile: ride.station[0], price: ride.price, walker: walker.id, mood });
+    }
+    const list = this.queues.get(id) ?? [];
+    let on = 0;
+    while (list.length > 0 && on < seats) {
+      const walker = list.shift()!;
+      walker.state = "board";
+      on += 1;
+    }
+    return { off, on, events };
+  }
+
+  private mood(ride: RideSpot): RideMood {
+    const roll = this.random();
+    if (roll < ride.nausea / 14) return "queasy";
+    if (ride.excitement >= 5.5 && roll > 0.3) return "thrilled";
+    return "happy";
   }
 
   private pick<T>(list: T[]): T {
@@ -632,7 +798,7 @@ export class ParkCrowd {
     walker.progress = 0;
   }
 
-  private spawn(): void {
+  private spawn(events: CrowdEvent[]): void {
     const id = this.seq++;
     const { x, y } = parkXY(this.entrance);
     const walker: Walker = {
@@ -653,6 +819,16 @@ export class ParkCrowd {
       speed: 1.05 + this.random() * 0.45,
       looking: -1,
     };
+    // An entrance price above what the park is worth: some turn around at the gate.
+    if (this.entry && this.random() > Math.min(1, priceFactor(this.entry.price, this.entry.fair))) {
+      walker.goals = [{ kind: "exit", target: this.entrance, at: this.entrance }, { kind: "exit", target: this.entrance, at: this.entrance }];
+      walker.state = "buy";
+      walker.wait = 1.6;
+      walker.route = [this.entrance];
+      events.push({ type: "gate", tile: this.entrance, walker: id, refused: true });
+      this.walkers.push(walker);
+      return;
+    }
     this.routeTo(walker, this.entrance);
     this.walkers.push(walker);
   }
@@ -671,11 +847,25 @@ export class ParkCrowd {
     const active = this.walkers.filter((walker) => walker.state !== "gone").length;
     this.spawnIn -= dt;
     if (open && active < want && this.spawnIn <= 0) {
-      this.spawn();
+      this.spawn(events);
       this.spawnIn = (active < want / 2 ? 0.12 : 0.35) + this.random() * 0.4;
     }
+    if (!this.external) {
+      for (const ride of s.rides) {
+        if (ride.state !== "open" || !ride.queue?.length) continue;
+        const t = (this.dockTimer.get(ride.id) ?? 0) + dt;
+        if (t >= (ride.lap ?? 20) + DOCK_SEC) {
+          this.dockTimer.set(ride.id, 0);
+          events.push(...this.dock(ride.id).events);
+        } else this.dockTimer.set(ride.id, t);
+      }
+    }
     for (const walker of this.walkers) {
-      if (walker.state === "gone") continue;
+      if (walker.state === "gone" || walker.state === "ride") continue;
+      if (walker.state === "queue" || walker.state === "board") {
+        this.shuffle(walker, dt);
+        continue;
+      }
       if (walker.state !== "walk") {
         walker.wait -= dt;
         if (walker.wait > 0) continue;
@@ -704,8 +894,15 @@ export class ParkCrowd {
         const dx = b.x - a.x;
         const dy = b.y - a.y;
         walker.heading = Math.atan2(dx, dy);
-        walker.x = a.x + 0.5 + dx * walker.progress - dy * walker.lane;
-        walker.y = a.y + 0.5 + dy * walker.progress + dx * walker.lane;
+        // Sideways: slight on a single path, across the whole width where tiles sit side by side.
+        const side = walker.lane >= 0 ? 1 : -1;
+        const wide = this.sideOpen(b.x, b.y, -dy * side, dx * side) && this.sideOpen(a.x, a.y, -dy * side, dx * side);
+        const want = walker.lane * (wide ? 2.7 : 1);
+        const now = walker.laneNow ?? walker.lane;
+        walker.laneNow = Math.abs(want) < Math.abs(now) ? want : now + (want - now) * Math.min(1, dt * 3);
+        const lane = walker.laneNow;
+        walker.x = a.x + 0.5 + dx * walker.progress - dy * lane;
+        walker.y = a.y + 0.5 + dy * walker.progress + dx * lane;
         if (walker.progress >= 1) {
           walker.leg += 1;
           walker.progress = 0;
@@ -718,6 +915,49 @@ export class ParkCrowd {
       this.walkers.push(...keep);
     }
     return events;
+  }
+
+  /** Is the tile next to (x, y) in direction (sx, sy) a walkable one? */
+  private sideOpen(x: number, y: number, sx: number, sy: number): boolean {
+    const nx = x + Math.sign(sx);
+    const ny = y + Math.sign(sy);
+    return inPark(nx, ny) && walkable(this.summary!.grid[parkIndex(nx, ny)]);
+  }
+
+  /** Queue walkers step toward their place in line; boarding ones toward the train. */
+  private shuffle(walker: Walker, dt: number): void {
+    const ride = this.summary?.rides.find((entry) => entry.id === walker.ride);
+    if (!ride) return;
+    let tx: number;
+    let ty: number;
+    let face: number | null = null;
+    if (walker.state === "board") {
+      const mid = parkXY(ride.station[Math.floor(ride.station.length / 2)]);
+      tx = mid.x + 0.5;
+      ty = mid.y + 0.5;
+    } else {
+      const slot = this.queues.get(ride.id)?.indexOf(walker) ?? 0;
+      const at = this.queuePoint(ride.queue ?? [], Math.max(0, slot));
+      tx = at.x;
+      ty = at.y;
+      face = at.face;
+    }
+    const dx = tx - walker.x;
+    const dy = ty - walker.y;
+    const dist = Math.hypot(dx, dy);
+    const step = dt * (walker.state === "board" ? 1.7 : 1.3);
+    if (dist <= step) {
+      walker.x = tx;
+      walker.y = ty;
+      if (walker.state === "board") {
+        walker.state = "ride";
+        walker.mood = this.mood(ride);
+      } else if (face !== null) walker.heading = face;
+      return;
+    }
+    walker.x += (dx / dist) * step;
+    walker.y += (dy / dist) * step;
+    walker.heading = Math.atan2(dx, dy);
   }
 
   private arrive(walker: Walker, events: CrowdEvent[]): void {
@@ -737,7 +977,16 @@ export class ParkCrowd {
       events.push({ type: "look", habitat: goal.target, walker: walker.id, love: this.random() < 0.45 });
     } else if (goal.kind === "food" || goal.kind === "drink" || goal.kind === "souvenir") {
       walker.state = "buy";
-      walker.wait = 1.2 + this.random();
+      // Others already at the counter: wait a little behind them (a short visible line).
+      const ahead = Math.min(4, this.walkers.filter((other) => other !== walker && other.state === "buy" && other.goals[0]?.target === goal.target && other.goals[0]?.kind === goal.kind).length);
+      walker.wait = 1.2 + this.random() + ahead * 0.7;
+      const back = (walker.heading ?? 0) + Math.PI;
+      const qx = walker.x + Math.sin(back) * 0.36 * ahead;
+      const qy = walker.y + Math.cos(back) * 0.36 * ahead;
+      if (this.summary && walkable(this.summary.grid[parkIndex(Math.floor(qx), Math.floor(qy))])) {
+        walker.x = qx;
+        walker.y = qy;
+      }
       const price = standPrice(this.prices, goal.target, goal.kind);
       // Too expensive: they look at the board and walk on.
       const refused = this.random() > Math.min(1, priceFactor(price, PARK_INFO[goal.kind].price));
@@ -751,15 +1000,29 @@ export class ParkCrowd {
         return;
       }
       const fair = rideFair(ride.excitement);
-      const roll = this.random();
-      let mood: RideMood;
-      if (this.random() > Math.min(1, priceFactor(ride.price, fair))) mood = "pricey";
-      else if (roll < ride.nausea / 14) mood = "queasy";
-      else if (ride.excitement >= 5.5 && roll > 0.3) mood = "thrilled";
-      else mood = "happy";
-      // Queue, ride and climb out (or just read the price board and walk on).
-      walker.wait = mood === "pricey" ? 1 : 3 + this.random() * 2.5;
-      events.push({ type: "ride", ride: ride.id, tile: goal.target, price: mood === "pricey" ? 0 : ride.price, walker: walker.id, mood });
+      const tooPricey = this.random() > Math.min(1, priceFactor(ride.price, fair));
+      if (tooPricey) {
+        walker.wait = 1;
+        events.push({ type: "ride", ride: ride.id, tile: goal.target, price: 0, walker: walker.id, mood: "pricey" });
+        return;
+      }
+      const line = ride.queue ?? [];
+      if (line.length > 0) {
+        // Join the line (a full line means walking on).
+        const list = this.queues.get(ride.id) ?? [];
+        this.queues.set(ride.id, list);
+        if (this.queuePoint(line, list.length).fits) {
+          walker.state = "queue";
+          walker.ride = ride.id;
+          list.push(walker);
+          return;
+        }
+        walker.wait = 0.4;
+        return;
+      }
+      // No queue line: wait a moment at the station and ride.
+      walker.wait = 3 + this.random() * 2.5;
+      events.push({ type: "ride", ride: ride.id, tile: goal.target, price: ride.price, walker: walker.id, mood: this.mood(ride) });
     } else if (goal.kind === "bench") {
       walker.state = "sit";
       walker.wait = 4 + this.random() * 4;

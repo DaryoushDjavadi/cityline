@@ -27,6 +27,7 @@ import {
   writeTiles,
   STANDS,
   PRICE_MAX,
+  ENTRY_DEFAULT,
   type ParkEconomy,
   type ParkObject,
   type ParkState,
@@ -36,6 +37,10 @@ import {
   DEFAULT_RIDE_PRICE,
   MAX_COASTERS,
   MAX_PIECES,
+  MAX_QUEUE,
+  QUEUE_COST,
+  autoQueue,
+  queueProblem,
   PIECE_INFO,
   PIECE_KINDS,
   RIDE_STATES,
@@ -342,6 +347,8 @@ export interface ZooState {
   prices?: Record<number, number>;
   /** Ride tickets per zoo step, part of income. */
   rideSales?: number;
+  /** Entrance price in € (missing = ENTRY_DEFAULT). */
+  entry?: number;
 }
 
 export function freshZoo(): ZooState {
@@ -656,7 +663,7 @@ export function stepZoo(city: CityState): void {
     // Open roller coasters draw extra visitors (more for exciting ones).
     const thrill = report.summary.rides.filter((ride) => ride.state === "open").reduce((sum, ride) => sum + ride.excitement, 0);
     const appeal = zooAppeal(zoo, report.shown) * report.economy.factor * (1 + Math.min(0.35, thrill * 0.035));
-    zoo.visitors = Math.round(Math.min(appeal * 7, 25 + pop * 0.5));
+    zoo.visitors = Math.round(Math.min(appeal * 7, 25 + pop * 0.5) * report.economy.entry.factor);
     const now = parkReport(zoo)!.economy;
     zoo.satisfaction = now.satisfaction;
     zoo.sales = now.sales;
@@ -675,7 +682,7 @@ export function stepZoo(city: CityState): void {
     zoo.satisfaction = report ? 50 : 0;
     if (report) cost += report.economy.upkeep;
   }
-  zoo.income = Math.round((zoo.visitors * TICKET + zoo.sales + (zoo.rideSales ?? 0)) * 10) / 10;
+  zoo.income = Math.round((zoo.visitors * (zoo.entry ?? ENTRY_DEFAULT) * (TICKET / ENTRY_DEFAULT) + zoo.sales + (zoo.rideSales ?? 0)) * 10) / 10;
   zoo.cost = Math.round(cost * 10) / 10;
   zoo.earned = Math.round(zoo.earned + zoo.income);
 }
@@ -695,7 +702,7 @@ export function parkReport(zoo: ZooState): { economy: ParkEconomy; summary: Retu
     mood += animal.happy;
     count += 1;
   }
-  const economy = count > 0 ? parkEconomy(summary, zoo.visitors, mood / count, speciesCount(zoo, shown), zoo.prices) : parkEconomy(summary, 0, 50, 0, zoo.prices);
+  const economy = count > 0 ? parkEconomy(summary, zoo.visitors, mood / count, speciesCount(zoo, shown), zoo.prices, zoo.entry) : parkEconomy(summary, 0, 50, 0, zoo.prices, zoo.entry);
   return { economy, summary, shown, count };
 }
 
@@ -856,7 +863,11 @@ export type ZooOp =
   | { op: "cstate"; coaster: number; state: RideState }
   | { op: "cprice"; coaster: number; price: number }
   /** Price of the stand on a park tile. */
-  | { op: "sprice"; tile: number; price: number };
+  | { op: "sprice"; tile: number; price: number }
+  /** Queue line of a coaster: tiles (head at the station), none = build one automatically, [] = remove. */
+  | { op: "cqueue"; coaster: number; tiles?: number[] }
+  /** Entrance price of the Tierpark. */
+  | { op: "eprice"; price: number };
 
 export type ParkBuild = ParkObject | HabitatType;
 export const MAX_PARK_CELLS = 400;
@@ -889,7 +900,7 @@ export function applyZoo(city: CityState, op: ZooOp): ApplyResult {
   if (!zoo) return fail("zoo_off");
   syncPark(city, zoo);
   if (op.op === "pbuild" || op.op === "pclear") return applyPark(city, zoo, op);
-  if (op.op === "cstation" || op.op === "cpiece" || op.op === "cundo" || op.op === "cclose" || op.op === "cdelete" || op.op === "cstate" || op.op === "cprice" || op.op === "sprice") return applyRide(city, zoo, op);
+  if (op.op === "cstation" || op.op === "cpiece" || op.op === "cundo" || op.op === "cclose" || op.op === "cdelete" || op.op === "cstate" || op.op === "cprice" || op.op === "sprice" || op.op === "cqueue" || op.op === "eprice") return applyRide(city, zoo, op);
   if (op.op === "care" || op.op === "rename" || op.op === "release") {
     const animal = zoo.animals.find((entry) => entry.id === op.animal);
     if (!animal) return fail("zoo_gone");
@@ -1057,12 +1068,17 @@ function retrack(coaster: Coaster): void {
   delete coaster.stats;
 }
 
-type RideOp = Extract<ZooOp, { op: "cstation" | "cpiece" | "cundo" | "cclose" | "cdelete" | "cstate" | "cprice" | "sprice" }>;
+type RideOp = Extract<ZooOp, { op: "cstation" | "cpiece" | "cundo" | "cclose" | "cdelete" | "cstate" | "cprice" | "sprice" | "cqueue" | "eprice" }>;
 
 function applyRide(city: CityState, zoo: ZooState, op: RideOp): ApplyResult {
   const park = zoo.park;
   if (!park || zoo.gate < 0) return fail("park_none");
   const coasters = (zoo.coasters ??= []);
+  if (op.op === "eprice") {
+    if (op.price === ENTRY_DEFAULT) delete zoo.entry;
+    else zoo.entry = op.price;
+    return done();
+  }
   if (op.op === "sprice") {
     const code = tileAt(park, op.tile);
     const kind = STANDS.find((entry) => PARK_INFO[entry].code === code);
@@ -1082,8 +1098,17 @@ function applyRide(city: CityState, zoo: ZooState, op: RideOp): ApplyResult {
     const names = new Set(coasters.map((entry) => entry.name));
     let k = 1;
     while (names.has(`Achterbahn ${k}`)) k += 1;
-    coasters.push({ id: zoo.coasterSeq++, name: `Achterbahn ${k}`, station: op.tile, dir: op.dir, pieces: [], state: "closed", price: DEFAULT_RIDE_PRICE, riders: 0, revenue: 0 });
-    return done(STATION_COST);
+    const made: Coaster = { id: zoo.coasterSeq++, name: `Achterbahn ${k}`, station: op.tile, dir: op.dir, pieces: [], state: "closed", price: DEFAULT_RIDE_PRICE, riders: 0, revenue: 0 };
+    coasters.push(made);
+    // A queue line from the nearest path to the station comes with it when the money is there.
+    const queue = autoQueue(park, zoo.habitats, coasters, made);
+    let spent = STATION_COST;
+    if (queue && city.funds >= queue.length * QUEUE_COST) {
+      made.queue = queue;
+      city.funds -= queue.length * QUEUE_COST;
+      spent += queue.length * QUEUE_COST;
+    }
+    return done(spent);
   }
   const coaster = coasters.find((entry) => entry.id === op.coaster);
   if (!coaster) return fail("coaster_gone");
@@ -1094,6 +1119,19 @@ function applyRide(city: CityState, zoo: ZooState, op: RideOp): ApplyResult {
   if (op.op === "cprice") {
     coaster.price = op.price;
     return done();
+  }
+  if (op.op === "cqueue") {
+    const old = coaster.queue ?? [];
+    const tiles = op.tiles ?? autoQueue(park, zoo.habitats, coasters, coaster);
+    if (!tiles) return fail("queue_none");
+    const problem = queueProblem(park, zoo.habitats, coasters, coaster, tiles);
+    if (problem) return fail(problem);
+    const cost = tiles.length * QUEUE_COST;
+    if (city.funds + old.length * QUEUE_COST < cost) return fail("funds");
+    city.funds += old.length * QUEUE_COST - cost;
+    if (tiles.length > 0) coaster.queue = tiles;
+    else delete coaster.queue;
+    return done(cost);
   }
   if (op.op === "cstate") {
     if (op.state === "closed") {
@@ -1221,6 +1259,12 @@ export function parseZooOp(raw: unknown): ZooOp | null {
       return int(r.coaster, 0, 0x7fffffff) && RIDE_STATES.includes(r.state as RideState) ? { op: "cstate", coaster: r.coaster as number, state: r.state as RideState } : null;
     case "cprice":
       return int(r.coaster, 0, 0x7fffffff) && int(r.price, 0, PRICE_MAX) ? { op: "cprice", coaster: r.coaster as number, price: r.price as number } : null;
+    case "cqueue":
+      if (!int(r.coaster, 0, 0x7fffffff)) return null;
+      if (r.tiles === undefined) return { op: "cqueue", coaster: r.coaster as number };
+      return Array.isArray(r.tiles) && r.tiles.length <= MAX_QUEUE && r.tiles.every((tile) => int(tile, 0, PARK_TILES - 1)) ? { op: "cqueue", coaster: r.coaster as number, tiles: r.tiles as number[] } : null;
+    case "eprice":
+      return int(r.price, 0, PRICE_MAX) ? { op: "eprice", price: r.price as number } : null;
     case "sprice":
       return int(r.tile, 0, PARK_TILES - 1) && int(r.price, 0, PRICE_MAX) ? { op: "sprice", tile: r.tile as number, price: r.price as number } : null;
     default:
@@ -1308,6 +1352,10 @@ function extras(z: Partial<ZooState>, park: ParkState | undefined, habitats: Hab
       prices[tile] = cleanPrice(value, 0);
     }
     if (Object.keys(prices).length > 0) out.prices = prices;
+  }
+  if (typeof z.entry === "number" && Number.isFinite(z.entry)) {
+    const entry = cleanPrice(z.entry, ENTRY_DEFAULT);
+    if (entry !== ENTRY_DEFAULT) out.entry = entry;
   }
   if (typeof z.rideSales === "number") out.rideSales = clamp(num(z.rideSales), 0, 100_000);
   return out;
