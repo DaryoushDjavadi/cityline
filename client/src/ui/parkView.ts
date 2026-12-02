@@ -1028,7 +1028,22 @@ export class ParkView {
       const blurb = kind === "coaster" ? COASTER_BLURB : isHabitat(kind) ? HABITAT_INFO[kind].blurb : PARK_INFO[kind as ParkObject].blurb;
       return `<button type="button" class="pk-item${this.tool === kind ? " on" : ""}${funds < cost ? " poor" : ""}" data-act="tool" data-tool="${kind}" title="${blurb}"><span>${ICON[kind]}</span><b>${nameOf(kind)}</b><small>${euro.format(cost)} €${kind === "path" ? " / Feld" : ""}</small></button>`;
     }).join("");
+    // Re-rendering (funds change what is affordable) must not throw the scroll position away.
+    const saved = ["pk-items", "pk-tabs"].map((name) => {
+      const el = this.build.querySelector<HTMLElement>(`.${name}`);
+      return { name, left: el?.scrollLeft ?? 0, top: el?.scrollTop ?? 0 };
+    });
+    const before = this.build.dataset.html;
     setHtml(this.build, `<div class="pk-items">${items}</div><div class="pk-tabs">${tabs}</div>`);
+    if (before !== this.build.dataset.html) {
+      for (const { name, left, top } of saved) {
+        const el = this.build.querySelector<HTMLElement>(`.${name}`);
+        if (el) {
+          el.scrollLeft = left;
+          el.scrollTop = top;
+        }
+      }
+    }
     requestAnimationFrame(() => this.updateInset());
   }
 
