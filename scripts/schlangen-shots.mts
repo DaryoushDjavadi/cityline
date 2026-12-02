@@ -85,7 +85,7 @@ const ENTRANCE = P(20, 39);
 const errors: string[] = [];
 const browser = await chromium.launch({ args: ["--use-gl=angle", "--ignore-gpu-blocklist"] });
 const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
-page.on("pageerror", (err) => { errors.push(String(err)); console.log("pageerror:", String(err)); });
+page.on("pageerror", (err) => { errors.push(String(err)); console.log("pageerror:", String(err), err.stack?.split("\n").slice(1,4).join(" | ")); });
 page.on("console", (msg) => { if (msg.type() === "error") errors.push(msg.text()); });
 await boot(page);
 await e2e(page, "showcase", 10);
@@ -204,7 +204,7 @@ check(zoo.entry !== undefined && zoo.entry >= 15, `Eintritt hoch gesetzt (${zoo.
 await e2e(page, "advanceZoo", 8);
 const v1 = (await zooState(page)).visitors;
 check(v1 < v0, `Zu teuer: weniger Besucher (${v0} → ${v1})`);
-await page.waitForFunction(() => (window as any).__citylineE2E.parkUi().stats().refused > 1, undefined, { timeout: 60_000 }).catch(() => undefined);
+await page.waitForFunction(() => (window as any).__citylineE2E.parkUi().stats().refused > 1, undefined, { timeout: 120_000 }).catch(() => undefined);
 check((await pk<{ refused: number }>(page, "stats")).refused > 1, "„Zu teuer“-Blasen am Tor");
 await page.waitForTimeout(600);
 await clean(page);

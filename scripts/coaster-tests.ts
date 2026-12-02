@@ -359,6 +359,11 @@ function coaster(city: CityState): Coaster {
   ok(maxr >= 2 && maxr <= 16, `a batch boards the cars (max ${maxr} seated)`);
   ok(rides > 5, `riders get off and react (${rides} rides)`);
   ok(crowd.hasQueue(c.id), "ride has a queue line");
+  // Removing the queue line while people stand in it must not crash and releases them.
+  ok(run(city, { op: "cqueue", coaster: c.id, tiles: [] }).ok, "queue removed live");
+  crowd.setLayout(zoo(city).park!, zoo(city).habitats, rideRefs(zoo(city).coasters), zoo(city).prices);
+  for (let k = 0; k < 200; k += 1) crowd.update(0.05, 30);
+  ok(crowd.queueLength(c.id) === 0, "people leave a removed queue line");
   // Closing the ride frees everybody.
   ok(run(city, { op: "cstate", coaster: c.id, state: "closed" }).ok, "close ride");
   crowd.setLayout(zoo(city).park!, zoo(city).habitats, rideRefs(zoo(city).coasters), zoo(city).prices);
@@ -386,6 +391,20 @@ function coaster(city: CityState): Coaster {
   ok(zoo(city).visitors > dear, `cheap entrance → more visitors (${dear} → ${zoo(city).visitors})`);
   ok(parseCommand({ type: "zoo", zoo: { op: "eprice", price: -3 } }) === null && parseCommand({ type: "zoo", zoo: { op: "eprice", price: PRICE_MAX + 1 } }) === null, "invalid prices are not parsed");
   ok(parseCommand({ type: "zoo", zoo: { op: "eprice", price: "x" } }) === null, "garbage price not parsed");
+  {
+    const z = zoo(city);
+    const sm = summarize(z.park!, z.habitats, rideRefs(z.coasters));
+    const gates = (price: number) => {
+      const crowd = new ParkCrowd(11);
+      crowd.setLayout(z.park!, z.habitats, rideRefs(z.coasters), z.prices, { price, fair: 6 });
+      let refused = 0, entered = 0;
+      for (let k = 0; k < 6000; k += 1) for (const e of crowd.update(0.05, 40)) if (e.type === "gate") refused += 1;
+      entered = crowd.walkers.length;
+      return { refused, entered };
+    };
+    const dearGate = gates(24), fairGate = gates(6);
+    ok(sm && dearGate.refused > fairGate.refused + 3, `crowd turns people away at an expensive gate (${dearGate.refused} vs ${fairGate.refused})`);
+  }
   const loaded = saveToCity(JSON.parse(JSON.stringify(cityToSave(city, "Eintritt"))))!;
   ok(zoo(loaded).entry === 1, "entrance price survives save/load");
   ok(run(city, { op: "eprice", price: ENTRY_DEFAULT }).ok && zoo(city).entry === undefined, "default price clears the field");

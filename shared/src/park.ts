@@ -622,6 +622,7 @@ export class ParkCrowd {
     const running = new Set(this.summary.rides.filter((ride) => ride.state === "open").map((ride) => ride.id));
     for (const walker of this.walkers) {
       if ((walker.state === "queue" || walker.state === "board" || walker.state === "ride") && !running.has(walker.ride ?? -1)) this.release(walker);
+      else if (walker.state === "queue" && !this.summary.rides.find((ride) => ride.id === walker.ride)?.queue?.length) this.release(walker);
       if (walker.state === "queue" || walker.state === "board" || walker.state === "ride") continue;
       const here = parkIndex(Math.floor(walker.x), Math.floor(walker.y));
       if (!walkable(this.summary.grid[here])) {
@@ -672,6 +673,7 @@ export class ParkCrowd {
   /** Slots a queue line holds and the point (tile coordinates) of slot k with the way it faces. */
   private queuePoint(queue: number[], slot: number): { x: number; y: number; face: number; fits: boolean } {
     const pts = queue.map((tile) => ({ x: parkXY(tile).x + 0.5, y: parkXY(tile).y + 0.5 }));
+    if (pts.length === 0) return { x: 0, y: 0, face: 0, fits: false };
     if (pts.length > 1) {
       const a = pts[pts.length - 2];
       const b = pts[pts.length - 1];
