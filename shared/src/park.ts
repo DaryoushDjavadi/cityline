@@ -691,6 +691,11 @@ export class ParkCrowd {
     return { x: pts[0].x, y: pts[0].y, face: 0, fits: slot === 0 };
   }
 
+  /** Does this ride have a queue line people can stand in? */
+  hasQueue(id: number): boolean {
+    return (this.summary?.rides.find((entry) => entry.id === id)?.queue?.length ?? 0) > 0;
+  }
+
   /** Waiting people per ride (tests, panel). */
   queueLength(id: number): number {
     return this.queues.get(id)?.length ?? 0;
