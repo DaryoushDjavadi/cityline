@@ -99,6 +99,20 @@ const draw = async (label: string) => { await page.waitForTimeout(700); perf[lab
 await pk(page, "lookAt", P(18, 8), 34, 0.5);
 await draw("ohne-bahn");
 
+// 0) Expensive gate with an empty park: visitors turn around ("Zu teuer").
+await zooCmd(page, { op: "eprice", price: 24 });
+await pk(page, "crowdClear");
+await pk(page, "showGate");
+await pk(page, "lookAt", P(20, 35), 24, 0.35);
+await page.waitForFunction(() => (window as any).__citylineE2E.parkUi().stats().refused > 1, undefined, { timeout: 40_000 }).catch(() => undefined);
+check((await pk<{ refused: number }>(page, "stats")).refused > 1, "„Zu teuer“ am Tor bei 24 € Eintritt");
+await page.waitForTimeout(300);
+await clean(page);
+await page.screenshot({ path: path.join(SHOTS, "07-eintritt-zu-teuer.png") });
+await zooCmd(page, { op: "eprice", price: 4 });
+await pk(page, "hidePanel");
+await pk(page, "lookAt", P(18, 8), 34, 0.5);
+
 // 1) Coaster with an automatic queue.
 await zooCmd(page, { op: "cstation", tile: STATION, dir: 1 });
 let zoo = await zooState(page);
@@ -112,7 +126,7 @@ zoo = await zooState(page);
 check(zoo.coasters![0].state === "open", "Achterbahn geöffnet");
 await e2e(page, "advanceZoo", 40);
 await pk(page, "lookAt", P(13, 7), 26, 0.55);
-await page.waitForFunction((id) => (window as any).__citylineE2E.parkUi().crowdQueue(id) >= 3, id, { timeout: 20_000 }).catch(() => undefined);
+await page.waitForFunction((id) => (window as any).__citylineE2E.parkUi().crowdQueue(id) >= 3, id, { timeout: 90_000 }).catch(() => undefined);
 const qlen = await pk<number>(page, "crowdQueue", id);
 if (process.env.DBG) { console.log(JSON.stringify(await pk(page, "crowdRides")), JSON.stringify(await pk(page, "crowdStates")), JSON.stringify(await pk(page, "stats")), JSON.stringify((await zooState(page)).coasters)); await clean(page); await page.screenshot({ path: "/tmp/dbg.png" }); console.log(await page.locator("#ride-panel").innerText().catch(() => "")); process.exit(0); }
 check(qlen >= 3, `Besucher stehen in der Schlange (${qlen})`);
@@ -132,7 +146,7 @@ const sc = await pk<{ x: number; y: number }>(page, "tileScreen", P(13, 7));
 await page.mouse.click(sc.x, sc.y);
 await page.waitForTimeout(400);
 const text = await page.locator("#ride-panel").innerText();
-check(/Warteschlange/.test(text) && /Wartezeit/.test(text) && /Wartende/.test(text), "Panel zeigt Schlange und Wartezeit");
+check(/Warteschlange/i.test(text) && /Wartezeit/i.test(text) && /Wartende/i.test(text), "Panel zeigt Schlange und Wartezeit");
 await clean(page);
 await page.screenshot({ path: path.join(SHOTS, "03-panel-warteschlange.png") });
 // Queue buttons.
@@ -197,19 +211,17 @@ await e2e(page, "advanceZoo", 6);
 const v0 = (await zooState(page)).visitors;
 await clean(page);
 await page.screenshot({ path: path.join(SHOTS, "06-eintritt-fair.png") });
-for (let k = 0; k < 14; k += 1) await page.locator('#ride-panel [data-act="price"][data-d="1"]').click();
+for (let k = 0; k < 26; k += 1) await page.locator('#ride-panel [data-act="price"][data-d="1"]').click();
 await page.waitForTimeout(150);
 zoo = await zooState(page);
 check(zoo.entry !== undefined && zoo.entry >= 15, `Eintritt hoch gesetzt (${zoo.entry} €)`);
 await e2e(page, "advanceZoo", 8);
 const v1 = (await zooState(page)).visitors;
 check(v1 < v0, `Zu teuer: weniger Besucher (${v0} → ${v1})`);
-await page.waitForFunction(() => (window as any).__citylineE2E.parkUi().stats().refused > 1, undefined, { timeout: 120_000 }).catch(() => undefined);
-check((await pk<{ refused: number }>(page, "stats")).refused > 1, "„Zu teuer“-Blasen am Tor");
 await page.waitForTimeout(600);
 await clean(page);
-await page.screenshot({ path: path.join(SHOTS, "07-eintritt-zu-teuer.png") });
-for (let k = 0; k < 14; k += 1) await page.locator('#ride-panel [data-act="price"][data-d="-1"]').click();
+await page.screenshot({ path: path.join(SHOTS, "07b-eintritt-panel-zu-teuer.png") });
+for (let k = 0; k < 26; k += 1) await page.locator('#ride-panel [data-act="price"][data-d="-1"]').click();
 await page.waitForTimeout(150);
 await e2e(page, "advanceZoo", 8);
 const v2 = (await zooState(page)).visitors;

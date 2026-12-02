@@ -1227,6 +1227,8 @@ export class ParkView {
       camera: () => (this.scene ? { x: this.scene.target.x, z: this.scene.target.z, distance: this.scene.distance } : null),
       dimOn: () => !this.dim.hidden,
       ride: () => ({ open: this.ridePanel.open, coaster: this.ridePanel.coaster, stand: this.ridePanel.stand, editing: this.ridePanel.editing, piece: this.ridePanel.piece, gate: this.ridePanel.gate }),
+      crowdEntry: () => (this.scene?.crowd as unknown as { entry?: unknown })?.entry ?? null,
+      crowdClear: () => { const c = this.scene?.crowd as unknown as { walkers: unknown[] } | undefined; if (c) c.walkers.length = 0; },
       crowdQueue: (id: number) => this.scene?.crowd.queueLength(id) ?? 0,
       crowdRiding: (id: number) => this.scene?.crowd.riding(id) ?? 0,
       crowdStates: () => { const out: Record<string, number> = {}; for (const w of this.scene?.crowd.walkers ?? []) out[w.state] = (out[w.state] ?? 0) + 1; return out; },
