@@ -285,7 +285,7 @@ function stationSides(coaster: Pick<Coaster, "station" | "dir">): number[] {
 /** The ground a queue may use: free grass, nothing of this coaster's station or track. */
 function queueGrid(park: ParkState, habitats: ParkHabitatRef[], coasters: Coaster[], coaster: Coaster): Uint8Array {
   const grid = blockGrid(park, habitats, coasters, coaster.id);
-  for (const entry of coasterLayout(coaster).tiles) grid[entry.tile] = TILE.coaster;
+  for (const entry of coasterLayout(coaster).tiles) if (entry.low < CLEAR_LEVEL) grid[entry.tile] = TILE.coaster;
   const st = stationTiles(coaster.station, coaster.dir);
   for (const tile of st) grid[tile] = TILE.coaster;
   // The track comes in behind the station and leaves in front of it: keep two tiles free each way.

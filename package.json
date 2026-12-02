@@ -24,7 +24,8 @@
     "style-playtest": "tsx scripts/style-shots.mts",
     "scroll-playtest": "tsx scripts/scroll-playtest.mts",
     "coaster-tests": "tsx scripts/coaster-tests.ts",
-    "achterbahn-playtest": "tsx scripts/achterbahn-shots.mts"
+    "achterbahn-playtest": "tsx scripts/achterbahn-shots.mts",
+    "schlangen-playtest": "tsx scripts/schlangen-shots.mts"
   },
   "devDependencies": {
     "concurrently": "^9.2.1",

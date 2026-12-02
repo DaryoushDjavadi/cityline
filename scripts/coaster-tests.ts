@@ -9,6 +9,9 @@ import {
   PARK_INFO,
   PRICE_MAX,
   ParkCrowd,
+  ENTRY_DEFAULT,
+  entryFactor,
+  entryFair,
   ServiceKind,
   STATION_COST,
   QUEUE_COST,
@@ -320,6 +323,95 @@ function coaster(city: CityState): Coaster {
   const junk = cleanCoasters([{ id: 9, station: STATION, dir: 7, pieces: ["x"] }, { id: "a" }, null, { id: 3, station: P(30, 30), dir: 1, pieces: ["straight", "loop", "bogus"], state: "open", price: 999 }], z.park, z.habitats);
   ok(junk.every((c) => c.price <= PRICE_MAX && c.pieces.every((p) => ["straight", "left", "right", "up", "down", "loop"].includes(p))), `junk coasters sanitized (${junk.length} kept)`);
   ok(junk.every((c) => c.state === "closed" || !!c.stats), "an untested coaster is never open after load");
+}
+
+// 12. Queue line: survives the whole build, save round trip, cqueue ops, rejections.
+{
+  const city = park();
+  const c = coaster(city);
+  const q = zoo(city).coasters![0].queue ?? [];
+  ok(q.length >= 3, `queue survives building, closing and opening (${q.length} tiles)`);
+  const loaded = saveToCity(JSON.parse(JSON.stringify(cityToSave(city, "Schlange"))))!;
+  ok(zoo(loaded).coasters![0].queue?.join() === q.join(), "queue survives save/load");
+  const funds = city.funds;
+  ok(run(city, { op: "cqueue", coaster: c.id, tiles: [] }).ok && !zoo(city).coasters![0].queue && city.funds === funds + q.length * QUEUE_COST, "cqueue [] removes it and refunds");
+  ok(run(city, { op: "cqueue", coaster: c.id }).ok && (zoo(city).coasters![0].queue?.length ?? 0) >= 3, "cqueue auto rebuilds it");
+  const bad = run(city, { op: "cqueue", coaster: c.id, tiles: [P(30, 30), P(31, 30)] });
+  ok(!bad.ok, `a queue far from the station is rejected (${bad.reason})`);
+  ok(!run(city, { op: "cqueue", coaster: 999 }).ok, "cqueue on unknown coaster rejected");
+  ok(parseCommand({ type: "zoo", zoo: { op: "cqueue", coaster: 1, tiles: Array.from({ length: 40 }, (_, k) => k) } }) === null, "an over-long queue is not parsed");
+}
+
+// 13. Crowd queue: visitors line up, board in batches, ride and get off; stand queues form.
+{
+  const city = park();
+  const c = coaster(city);
+  const z = zoo(city);
+  const crowd = new ParkCrowd(3);
+  crowd.setLayout(z.park!, z.habitats, rideRefs(z.coasters), z.prices);
+  let rides = 0, maxq = 0, maxr = 0;
+  for (let k = 0; k < 5000; k += 1) {
+    for (const e of crowd.update(0.05, 30)) if (e.type === "ride" && e.mood !== "pricey") rides += 1;
+    maxq = Math.max(maxq, crowd.queueLength(c.id));
+    maxr = Math.max(maxr, crowd.riding(c.id));
+  }
+  ok(maxq >= 3, `visitors queue up (max ${maxq})`);
+  ok(maxr >= 2 && maxr <= 16, `a batch boards the cars (max ${maxr} seated)`);
+  ok(rides > 5, `riders get off and react (${rides} rides)`);
+  ok(crowd.hasQueue(c.id), "ride has a queue line");
+  // Closing the ride frees everybody.
+  ok(run(city, { op: "cstate", coaster: c.id, state: "closed" }).ok, "close ride");
+  crowd.setLayout(zoo(city).park!, zoo(city).habitats, rideRefs(zoo(city).coasters), zoo(city).prices);
+  for (let k = 0; k < 40; k += 1) crowd.update(0.05, 30);
+  ok(crowd.queueLength(c.id) === 0 && crowd.riding(c.id) === 0, "closing the ride empties queue and cars");
+}
+
+// 14. Queue economy and entrance price elasticity.
+{
+  const city = park();
+  coaster(city);
+  const base = parkEconomy(summarize(zoo(city).park!, zoo(city).habitats, rideRefs(zoo(city).coasters)), 60, 60, 3);
+  ok(base.entry.price === ENTRY_DEFAULT && Math.abs(base.entry.factor - 1) < 1e-9, "default entrance price is neutral");
+  const fair = entryFair(summarize(zoo(city).park!, zoo(city).habitats, rideRefs(zoo(city).coasters)), 3);
+  ok(fair > ENTRY_DEFAULT - 1 && fair <= 24, `fair price grows with park attractiveness (${fair} €)`);
+  ok(entryFactor(30, 6) < entryFactor(4, 6) && entryFactor(1, 6) >= entryFactor(4, 6), "expensive lowers, cheap raises demand");
+  ticks(city, 20);
+  const normal = zoo(city).visitors;
+  ok(run(city, { op: "eprice", price: 24 }).ok && zoo(city).entry === 24, "eprice set");
+  ticks(city, 20);
+  const dear = zoo(city).visitors;
+  ok(dear < normal, `expensive entrance → fewer visitors (${normal} → ${dear})`);
+  ok(run(city, { op: "eprice", price: 1 }).ok, "cheap");
+  ticks(city, 20);
+  ok(zoo(city).visitors > dear, `cheap entrance → more visitors (${dear} → ${zoo(city).visitors})`);
+  ok(parseCommand({ type: "zoo", zoo: { op: "eprice", price: -3 } }) === null && parseCommand({ type: "zoo", zoo: { op: "eprice", price: PRICE_MAX + 1 } }) === null, "invalid prices are not parsed");
+  ok(parseCommand({ type: "zoo", zoo: { op: "eprice", price: "x" } }) === null, "garbage price not parsed");
+  const loaded = saveToCity(JSON.parse(JSON.stringify(cityToSave(city, "Eintritt"))))!;
+  ok(zoo(loaded).entry === 1, "entrance price survives save/load");
+  ok(run(city, { op: "eprice", price: ENTRY_DEFAULT }).ok && zoo(city).entry === undefined, "default price clears the field");
+  const old = JSON.parse(JSON.stringify(cityToSave(park(9), "Alt")));
+  const raw = old.progress?.zoo ?? old.zoo;
+  if (raw) delete raw.entry;
+  ok(zoo(saveToCity(old)!).entry === undefined, "old save without entry loads");
+}
+
+// 15. Wide path: a two-tile avenue stays walkable for the crowd.
+{
+  const city = park();
+  ok(run(city, { op: "pbuild", kind: "path", cells: [...line(9, 15, 31, 15), ...line(9, 16, 31, 16)] }).ok, "2-wide avenue");
+  for (const [kind, cell] of [["food", P(9, 14)], ["drink", P(31, 17)], ["souvenir", P(31, 14)], ["toilet", P(9, 17)]] as const) ok(run(city, { op: "pbuild", kind, cells: [cell] }).ok, `${kind} at the avenue`);
+  const z = zoo(city);
+  const crowd = new ParkCrowd(5);
+  crowd.setLayout(z.park!, z.habitats, rideRefs(z.coasters), z.prices);
+  const seen = new Set<number>();
+  for (let k = 0; k < 9000; k += 1) {
+    crowd.update(0.05, 80);
+    for (const w of crowd.walkers) {
+      const t = Math.floor(w.y);
+      if (t === 15 || t === 16) seen.add(t);
+    }
+  }
+  ok(seen.size === 2, `walkers use both lanes of a wide path (${[...seen]})`);
 }
 
 console.log(`coaster-tests: ${checks} checks ok`);
