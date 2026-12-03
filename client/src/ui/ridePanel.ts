@@ -70,7 +70,8 @@ export const MOOD_TEXT: Record<PriceMood, { icon: string; text: string }> = {
 
 export const PIECE_REASON: Record<string, string> = {
   coaster_path_low: "Über Wege erst ab Höhe 2",
-  coaster_habitat: "Gehege im Weg",
+  coaster_habitat: "Über Gehege erst ab Höhe 2",
+  coaster_support: "Keine freie Stütze",
   coaster_track: "Achterbahn im Weg",
   coaster_blocked: "Hier steht etwas",
   coaster_edge: "Parkrand",
@@ -86,7 +87,8 @@ export const PIECE_REASON: Record<string, string> = {
 /** Short German reason shown with the red ghost (one sentence). */
 export const PIECE_WHY: Record<string, string> = {
   coaster_path_low: "Zu niedrig: über einem Weg muss die Strecke mindestens auf Höhe 2 liegen.",
-  coaster_habitat: "Im Weg: hier steht ein Gehege.",
+  coaster_habitat: "Zu niedrig: über einem Gehege muss die Strecke mindestens auf Höhe 2 liegen. Die Stützen stehen draußen.",
+  coaster_support: "Die Stütze fände hier keinen freien Boden — nicht im Gehege, auf einem Weg oder auf einem Gebäude.",
   coaster_track: "Im Weg: hier liegt schon eine Achterbahn.",
   coaster_blocked: "Im Weg: hier steht ein Stand, Baum oder anderes Gebäude.",
   coaster_edge: "Würde den Park verlassen.",

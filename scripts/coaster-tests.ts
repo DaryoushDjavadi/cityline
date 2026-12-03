@@ -42,9 +42,13 @@ import {
   cellIndex,
   cityToSave,
   cleanCoasters,
+  CLEAR_LEVEL,
   closeRoute,
   blockGrid,
   coasterAtTile,
+  findSupportFoot,
+  stationProblem,
+  supportGroundOk,
   coasterLayout,
   createCity,
   ensureProgress,
@@ -722,6 +726,65 @@ function coaster(city: CityState): Coaster {
   // The same approach at height 2 (6 ups, straight, 2 downs) also takes the loop.
   const hi = trackPath(withP([...highApproach, "loop"]));
   ok(openRun(hi).stallAt < 0, "lift-and-drop to a height-2 loop does not stall");
+}
+
+// 19. Elevated track over habitats; supports stay on grass.
+{
+  const base = { station: P(12, 7), dir: 1, pieces: [] as PieceKind[] };
+  const withP = (pieces: PieceKind[]) => ({ ...base, pieces });
+  const grass = new Uint8Array(1600).fill(TILE.grass);
+  const hab = grass.slice();
+  // Habitat starts at x=18, y=7 so there is room for station (12–14) and two climbs (15–16) plus one high grass tile (17).
+  for (let y = 5; y < 12; y += 1) for (let x = 18; x < 24; x += 1) hab[P(x, y)] = TILE.habitat;
+  ok(stationProblem(hab, P(18, 7), 1) === "coaster_blocked", "station on a habitat is still refused");
+  ok(pieceProblem(withP(["straight", "straight", "straight"]), "straight", hab) === "coaster_habitat", "ground piece over a habitat is still refused");
+  ok(pieceProblem(withP(["up", "up", "straight"]), "straight", hab) === null, "elevated piece over a habitat is allowed");
+  ok(pieceProblem(withP(["up", "straight", "straight"]), "straight", hab) === "coaster_habitat", "track at height 1 over a habitat is still too low");
+  const over = P(18, 7);
+  const foot = findSupportFoot(hab, over);
+  ok(foot !== null && foot !== over && supportGroundOk(hab[foot!]), "support beside a habitat stands on grass, not in the habitat");
+  const path = grass.slice();
+  path[P(10, 10)] = TILE.path;
+  ok(findSupportFoot(path, P(10, 10)) !== P(10, 10) && supportGroundOk(path[findSupportFoot(path, P(10, 10))!]), "support steps off a path onto grass");
+  const built = grass.slice();
+  built[P(10, 10)] = TILE.food;
+  ok(findSupportFoot(built, P(10, 10)) !== P(10, 10) && supportGroundOk(built[findSupportFoot(built, P(10, 10))!]), "support is not planted on a building");
+  ok(!supportGroundOk(TILE.habitat) && !supportGroundOk(TILE.path) && !supportGroundOk(TILE.food) && !supportGroundOk(TILE.toilet) && supportGroundOk(TILE.grass), "legal support ground is grass only");
+  const sea = new Uint8Array(1600).fill(TILE.habitat);
+  for (const tile of [P(12, 7), P(13, 7), P(14, 7), P(15, 7), P(16, 7), P(17, 7)]) sea[tile] = TILE.grass;
+  ok(findSupportFoot(sea, P(21, 7)) === null, "no support foot when grass is farther than SUPPORT_SPAN");
+  ok(pieceProblem(withP(["up", "up", "straight", "straight", "straight", "straight"]), "straight", sea) === "coaster_support", "elevated piece without a legal support foot is refused");
+  ok(CLEAR_LEVEL === 2, "clearance is still two levels");
+
+  // Full park: animals in the savanne, elevated track over them, supports not in the habitat.
+  const city = park(31);
+  ok(!run(city, { op: "cstation", tile: P(21, 27), dir: 1 }).ok, "station over the savanne is refused");
+  ok(run(city, { op: "cstation", tile: P(19, 33), dir: 0 }).ok, "station south of the savanne, beside the path");
+  const ride = zoo(city).coasters!.at(-1)!;
+  for (const piece of ["up", "up", "right", "straight"] as PieceKind[]) {
+    const r = run(city, { op: "cpiece", coaster: ride.id, piece });
+    ok(r.ok, `approach ${piece} (${r.reason ?? "ok"})`);
+  }
+  const funds = city.funds;
+  const overHab = run(city, { op: "cpiece", coaster: ride.id, piece: "straight" });
+  ok(overHab.ok && city.funds < funds, "server accepts elevated track over the inhabited savanne and charges for it");
+  const layout = coasterLayout(ride, blockGrid(zoo(city).park!, zoo(city).habitats, zoo(city).coasters ?? [], ride.id));
+  const habitatTiles = new Set<number>();
+  for (let y = 27; y < 32; y += 1) for (let x = 21; x < 26; x += 1) habitatTiles.add(P(x, y));
+  ok(layout.tiles.some((entry) => habitatTiles.has(entry.tile) && entry.low >= CLEAR_LEVEL), "a built piece actually sits over the habitat");
+  const grid = blockGrid(zoo(city).park!, zoo(city).habitats, zoo(city).coasters ?? [], ride.id);
+  for (const entry of layout.tiles) {
+    if (entry.low < CLEAR_LEVEL) continue;
+    const foot = findSupportFoot(grid, entry.tile);
+    ok(foot !== null && !habitatTiles.has(foot) && supportGroundOk(grid[foot]), `support for tile ${entry.tile} is on legal ground (${foot})`);
+  }
+  ok((zoo(city).animals ?? []).some((animal) => animal.cell === P(21, 27)), "animals in the savanne are still there");
+  const low = park(32);
+  ok(run(low, { op: "cstation", tile: P(19, 33), dir: 0 }).ok, "second station for the ground check");
+  const lowRide = zoo(low).coasters!.at(-1)!;
+  ok(run(low, { op: "cpiece", coaster: lowRide.id, piece: "right" }).ok, "turn toward the savanne at ground level");
+  const ground = run(low, { op: "cpiece", coaster: lowRide.id, piece: "straight" });
+  ok(!ground.ok && (ground.reason === "coaster_habitat" || ground.reason === "coaster_path_low"), `ground-level piece toward the savanne is refused (${ground.reason})`);
 }
 
 console.log(`coaster-tests: ${checks} checks ok`);

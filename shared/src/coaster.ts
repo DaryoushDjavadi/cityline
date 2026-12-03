@@ -322,9 +322,47 @@ export function tileBlocked(grid: Uint8Array, tile: number, low: number): string
   if (code === TILE.grass) return null;
   if (code === TILE.path && low >= CLEAR_LEVEL) return null;
   if (code === TILE.path) return "coaster_path_low";
+  // Elevated track may fly over a habitat (RCT3-style); supports must still find legal ground.
+  if (code === TILE.habitat && low >= CLEAR_LEVEL) return null;
   if (code === TILE.habitat) return "coaster_habitat";
   if (code === TILE.coaster) return "coaster_track";
   return "coaster_blocked";
+}
+
+/** How far a support may step aside to reach grass, in tiles. A 5×5 habitat is at most 2 tiles from its edge. */
+export const SUPPORT_SPAN = 3;
+
+/** Only open grass may take a support post — not habitats, animals, paths or buildings. */
+export function supportGroundOk(code: number): boolean {
+  return code === TILE.grass;
+}
+
+/**
+ * Tile under the track if it is grass; otherwise the nearest grass within SUPPORT_SPAN.
+ * Null when no legal foot exists (the piece should not be placed).
+ */
+export function findSupportFoot(grid: Uint8Array, tile: number): number | null {
+  if (!Number.isInteger(tile) || tile < 0 || tile >= PARK_TILES) return null;
+  if (supportGroundOk(grid[tile])) return tile;
+  const origin = parkXY(tile);
+  let best: number | null = null;
+  let bestD = Infinity;
+  for (let dy = -SUPPORT_SPAN; dy <= SUPPORT_SPAN; dy += 1) {
+    for (let dx = -SUPPORT_SPAN; dx <= SUPPORT_SPAN; dx += 1) {
+      if (dx === 0 && dy === 0) continue;
+      const nx = origin.x + dx;
+      const ny = origin.y + dy;
+      if (!inPark(nx, ny)) continue;
+      const at = parkIndex(nx, ny);
+      if (!supportGroundOk(grid[at])) continue;
+      const d = dx * dx + dy * dy;
+      if (d < bestD) {
+        bestD = d;
+        best = at;
+      }
+    }
+  }
+  return best;
 }
 
 /** Occupancy for building one coaster: everything else (habitats, objects, other coasters) blocks. */
@@ -387,7 +425,10 @@ export function coasterLayout(coaster: Pick<Coaster, "station" | "dir" | "pieces
       else {
         const tile = parkIndex(t.x, t.y);
         if (used.has(tile)) error = "coaster_cross";
-        else if (grid) error = tileBlocked(grid, tile, t.low);
+        else if (grid) {
+          error = tileBlocked(grid, tile, t.low);
+          if (!error && t.low >= CLEAR_LEVEL && findSupportFoot(grid, tile) === null) error = "coaster_support";
+        }
       }
       if (error) break;
     }

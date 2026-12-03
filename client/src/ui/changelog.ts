@@ -7,6 +7,16 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.70",
+    at: "3. Dez 2026, 15:24 Uhr",
+    title: "Achterbahn-Schienen über Gehege",
+    items: [
+      "Erhöhte Achterbahn-Stücke (ab Höhe 2) darfst du über ein Gehege legen, damit die Bahn den ganzen Park zeigen kann. Station und alle Stücke, die auf dem Boden sitzen, bleiben wie bisher verboten: Gehege, Tiere, Wege und Gebäude blockieren sie. Ein roter Geist und der Grund im Baumenü sagen, warum ein Stück nicht passt — über ein Gehege nur ab Höhe 2, erst mit Steigungen hochfahren.",
+      "Die Stützen einer erhöhten Strecke stehen nicht im Gehege, nicht auf einem Weg und nicht auf einem Gebäude. Fehlt unter der Schiene freier Boden, rückt die Stütze zur nächsten Wiese (wie in RCT3, höchstens drei Felder daneben) und ein Arm verbindet sie mit der Schiene. Gibt es in der Nähe keinen freien Boden, lässt sich das Stück nicht setzen.",
+    ],
+  },
+
+  {
     version: "0.69",
     at: "3. Dez 2026, 17:42 Uhr",
     title: "Looping: Tropfenform mit leerem Ring, oben kopfüber",
