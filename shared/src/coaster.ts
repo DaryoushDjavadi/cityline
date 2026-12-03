@@ -65,8 +65,81 @@ export const DEFAULT_RIDE_PRICE = 5;
 const G = 9.81 / UNIT_M;
 const LIFT_V = 2.2;
 const STATION_V = 2.4;
-/** Radius of the vertical loop, in world units. Diameter 3.4 leaves ~0.3 of straight on each side of the 2-tile piece (L = 4). */
-export const LOOP_R = 1.7;
+/**
+ * Looping: a teardrop (clothoid-style) loop in the vertical plane of the track, no sideways shift.
+ * A level run-up, a 45° climb arc, a straight climb that crosses the exit strand at one point, a
+ * 270° ring (radius LOOP_R) over the top that hangs upside down, then the mirror image back down.
+ * The ring interior is empty. Seen from the side the strands cross once, LOOP_CROSS above the track
+ * level, but they are LOOP_WEAVE to either side there, so no two rails touch. Symmetric about the middle of its two tiles.
+ */
+export const LOOP_R = 1.2;
+/** Height of the loop top above the track level. */
+export const LOOP_TOP = 3.4;
+/** Climb angle (and fall angle) of the two strands where they cross, radians. */
+export const LOOP_CLIMB = Math.PI / 4;
+/** Height of the crossing above the track level. */
+export const LOOP_CROSS = LOOP_TOP - LOOP_R * (1 + 1 / Math.cos(LOOP_CLIMB));
+/** Radius of the entry/exit arc (level to LOOP_CLIMB). */
+const LOOP_ARC = LOOP_CROSS / (1 - Math.cos(LOOP_CLIMB));
+/** Half the distance between where the loop leaves and rejoins the level track. */
+export const LOOP_FOOT = LOOP_ARC * Math.sin(LOOP_CLIMB);
+/**
+ * Sideways weave of the loop. Two strands that crossed in one plane would put the cars and the
+ * rider's head through the other rail, so the climbing strand leans LOOP_WEAVE to one side where
+ * they cross and the falling strand LOOP_WEAVE to the other (1.1 m apart there). The weave eases in
+ * over the level run-up, eases out again before the ring, and is zero at both ends of the piece and
+ * over the whole ring and the top: seen from the side the loop is one round teardrop.
+ */
+export const LOOP_WEAVE = 0.55;
+/** Length of the level run-up before the loop (and of the run-out after it): half the piece (one tile) minus the loop's half-width. */
+export const LOOP_LEAD = PARK_TILE - LOOP_FOOT;
+/** Sideways offset of the loop at a distance sp along its path from the piece start (total path length 2*LOOP_LEAD + profile length). */
+export function loopLateral(sp: number, total: number): number {
+  const smooth = (x: number) => x * x * (3 - 2 * x);
+  const half = (d: number) => {
+    const rise = LOOP_LEAD + LOOP_ARC * LOOP_CLIMB; // up to the crossing (level run-up + the first arc)
+    const fall = 2.4; // then eases out over the climbing line
+    if (d <= 0) return 0;
+    if (d < rise) return LOOP_WEAVE * smooth(d / rise);
+    if (d < rise + fall) return LOOP_WEAVE * (1 - smooth((d - rise) / fall));
+    return 0;
+  };
+  return sp <= total / 2 ? half(sp) : -half(total - sp);
+}
+/** Local profile of one loop: along-track offset from the loop's middle, height above the track level, heading (0 = forward, π = upside down at the top), sideways weave. */
+export const LOOP_PROFILE: readonly { a: number; y: number; phi: number; lat: number }[] = (() => {
+  const step = 0.1;
+  const half: { a: number; y: number; phi: number }[] = [];
+  const climb = LOOP_CLIMB;
+  const arcN = Math.max(4, Math.ceil((LOOP_ARC * climb) / step));
+  for (let i = 0; i < arcN; i += 1) {
+    const ang = (climb * i) / arcN;
+    half.push({ a: -LOOP_FOOT + LOOP_ARC * Math.sin(ang), y: LOOP_ARC * (1 - Math.cos(ang)), phi: ang });
+  }
+  const cy = LOOP_TOP - LOOP_R;
+  const tx = LOOP_R * Math.sin(climb);
+  const ty = cy - LOOP_R * Math.cos(climb);
+  const lineLen = Math.hypot(tx, ty - LOOP_CROSS);
+  const lineN = Math.max(2, Math.ceil(lineLen / step));
+  for (let i = 0; i < lineN; i += 1) {
+    const d = (lineLen * i) / lineN;
+    half.push({ a: d * Math.cos(climb), y: LOOP_CROSS + d * Math.sin(climb), phi: climb });
+  }
+  const turn = Math.PI - climb;
+  const ringN = Math.max(8, Math.ceil((LOOP_R * turn) / step));
+  for (let i = 0; i <= ringN; i += 1) {
+    const ang = climb + (turn * i) / ringN;
+    half.push({ a: LOOP_R * Math.sin(ang), y: cy - LOOP_R * Math.cos(ang), phi: ang });
+  }
+  const mirrored = half.slice(0, -1).reverse().map((q) => ({ a: -q.a, y: q.y, phi: 2 * Math.PI - q.phi }));
+  const all = [...half, ...mirrored];
+  const sums: number[] = [0];
+  for (let i = 1; i < all.length; i += 1) sums.push(sums[i - 1] + Math.hypot(all[i].a - all[i - 1].a, all[i].y - all[i - 1].y));
+  const total = 2 * LOOP_LEAD + sums[sums.length - 1];
+  return all.map((q, i) => ({ ...q, lat: loopLateral(LOOP_LEAD + sums[i], total) }));
+})();
+/** Total length of the loop path, run-up and run-out included. */
+export const LOOP_PATH = 2 * LOOP_LEAD + LOOP_PROFILE.reduce((sum, q, i) => (i === 0 ? 0 : sum + Math.hypot(q.a - LOOP_PROFILE[i - 1].a, q.y - LOOP_PROFILE[i - 1].y)), 0);
 const FORCE_SCALE = 0.22;
 
 export interface CoasterStats {
@@ -729,26 +802,20 @@ export function trackPath(coaster: Pick<Coaster, "station" | "dir" | "pieces">):
     const h0 = TRACK_Y + cursor.h * LEVEL_H;
     const h1 = TRACK_Y + step.next.h * LEVEL_H;
     if (piece === "loop") {
-      // Round vertical loop in the track plane (no sideways shift). Level approach to the
-      // bottom at mid-span, a full circle, level exit. θ = 0 and θ = 2π meet only at that
-      // bottom point; both headings are forward and upright.
+      // Teardrop loop in the vertical track plane. Symmetric about the middle of the two tiles; level
+      // run-up and run-out outside the loop (never under it); all points fixed so the smoothing keeps it.
       const L = 2 * PARK_TILE;
       const mid = L / 2;
-      const approach = 6;
-      const circle = 48;
-      const exit = 6;
-      const at = (fwd: number, y: number, up: [number, number, number]) => {
-        raw.push({ x: e.x + f.x * fwd, y, z: e.z + f.z * fwd, fixed: true, lift: false, station: false, piece: index, up, bank: 0 });
-      };
       const upright: [number, number, number] = [0, 1, 0];
-      for (let k = 0; k < approach; k += 1) at((mid * k) / approach, h0, upright);
-      for (let k = 0; k <= circle; k += 1) {
-        const th = (k / circle) * Math.PI * 2;
-        const fwd = mid + LOOP_R * Math.sin(th);
-        const up: [number, number, number] = [-f.x * Math.sin(th), Math.cos(th), -f.z * Math.sin(th)];
-        at(fwd, h0 + LOOP_R * (1 - Math.cos(th)), up);
-      }
-      for (let k = 1; k < exit; k += 1) at(mid + ((L - mid) * k) / exit, h0, upright);
+      const lead = LOOP_LEAD;
+      const runs = Math.max(1, Math.ceil(lead / 0.45));
+      const stub = (fwd: number, sp: number) => raw.push({ x: e.x + f.x * fwd + r.x * loopLateral(sp, LOOP_PATH), y: h0, z: e.z + f.z * fwd + r.z * loopLateral(sp, LOOP_PATH), fixed: true, lift: false, station: false, piece: index, up: upright, bank: 0 });
+      for (let k = 0; k < runs; k += 1) stub((lead * k) / runs, (lead * k) / runs);
+      LOOP_PROFILE.forEach((q) => {
+        const up: [number, number, number] = [-f.x * Math.sin(q.phi), Math.cos(q.phi), -f.z * Math.sin(q.phi)];
+        raw.push({ x: e.x + f.x * (mid + q.a) + r.x * q.lat, y: h0 + q.y, z: e.z + f.z * (mid + q.a) + r.z * q.lat, fixed: true, lift: false, station: false, piece: index, up, bank: 0 });
+      });
+      for (let k = 1; k < runs; k += 1) stub(mid + LOOP_FOOT + (lead * k) / runs, LOOP_PATH - lead + (lead * k) / runs);
     } else if (piece === "left" || piece === "right" || piece === "bleft" || piece === "bright") {
       const sign = piece === "right" || piece === "bright" ? 1 : -1;
       const banked = piece === "bleft" || piece === "bright";

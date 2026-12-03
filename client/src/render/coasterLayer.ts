@@ -7,6 +7,7 @@
 import * as THREE from "three";
 import {
   CARS_MAX,
+  LOOP_CROSS,
   MAX_COASTERS,
   PAINT_COLORS,
   PARK_SIZE,
@@ -42,8 +43,6 @@ const STOP_S = STATION_LEN * PARK_TILE - 0.75;
 /** Where the front car stops for a train of n cars: today's spot, further forward only when a long train needs it to fit in the station. */
 const stopFor = (cars: number): number => Math.max(STOP_S, 1 + CAR_GAP * (cars - 1));
 const CAR_CAP = MAX_COASTERS * CARS_MAX + 4;
-/** Half-width of the loop A-frame. The loop itself sits in the vertical track plane; this offset plants the legs beside it. */
-const LOOP_SIDE = 0.9;
 
 class MeshBuilder {
   readonly pos: number[] = [];
@@ -485,41 +484,49 @@ export class CoasterLayer {
           }
         }
       }
-      // Loops get a sturdy A-frame beside the top.
+      // Loops are held by two small A-frames at the ring's widest points (front and back), standing
+      // outside the ring and beside the rails, never in the opening. Legs plant on the ground.
       const loops = new Set<number>();
       coaster.pieces.forEach((piece, index) => piece === "loop" && loops.add(index));
       for (const index of loops) {
         const own = pts.filter((p) => p.piece === index);
         if (own.length < 4) continue;
-        const top = own.reduce((best, p) => (p.y > best.y ? p : best), own[0]);
         t.set(...own[0].t).setY(0).normalize();
         s.set(-t.z, 0, t.x);
-        // Legs stand beside the vertical loop; a beam over the top joins them.
-        const left = -0.38;
-        const right = 1.28;
-        const beamY = top.y + 0.12;
-        // Lateral 0 = the loop's entry line (the top sits halfway across).
-        const bx = top.x - s.x * LOOP_SIDE / 2;
-        const bz = top.z - s.z * LOOP_SIDE / 2;
+        const along = (p: TrackPoint) => (p.x - own[0].x) * t.x + (p.z - own[0].z) * t.z;
+        // The ring part only (the crossing and level run-up are low).
+        const ring = own.filter((p) => p.y > own[0].y + LOOP_CROSS + 0.9);
+        if (ring.length < 4) continue;
+        const front = ring.reduce((best, p) => (along(p) < along(best) ? p : best), ring[0]);
+        const back = ring.reduce((best, p) => (along(p) > along(best) ? p : best), ring[0]);
         const sn = s.clone().negate(); // (−s, Y, t) is right-handed
-        for (const [at, out] of [[left, -1.0], [right, 1.0]] as const) {
-          const foot = new THREE.Vector3(bx, 0, bz).addScaledVector(s, at + out);
-          const head = new THREE.Vector3(bx, beamY, bz).addScaledVector(s, at);
-          const mid = foot.clone().add(head).multiplyScalar(0.5);
-          const dir = head.clone().sub(foot);
-          const len = dir.length();
-          dir.normalize();
-          const ax = new THREE.Vector3().crossVectors(dir, t).normalize();
-          // (ax, dir, t) is right-handed: ax × dir = t.
-          b.orientedBox(mid, ax, dir, t, 0.075, len / 2, 0.075, SUPPORT);
-          c.copy(foot).setY(0.04);
-          b.orientedBox(c, sn, Y, t, 0.16, 0.04, 0.16, 0xb8b0a0);
+        for (const [edge, out] of [[front, -1], [back, 1]] as const) {
+          // The frame stands a hand's width outside the ring's extreme point, joined by a short arm.
+          const gap = 0.16;
+          const bx = edge.x + t.x * out * gap;
+          const bz = edge.z + t.z * out * gap;
+          const beamY = edge.y;
+          const headSide = 0.42;
+          const footSide = 1.35;
+          for (const sign of [-1, 1]) {
+            const foot = new THREE.Vector3(bx, 0, bz).addScaledVector(s, sign * footSide);
+            const head = new THREE.Vector3(bx, beamY, bz).addScaledVector(s, sign * headSide);
+            const mid = foot.clone().add(head).multiplyScalar(0.5);
+            const dir = head.clone().sub(foot);
+            const len = dir.length();
+            dir.normalize();
+            const ax = new THREE.Vector3().crossVectors(dir, t).normalize();
+            // (ax, dir, t) is right-handed: ax × dir = t.
+            b.orientedBox(mid, ax, dir, t, 0.07, len / 2, 0.07, SUPPORT);
+            c.copy(foot).setY(0.04);
+            b.orientedBox(c, sn, Y, t, 0.16, 0.04, 0.16, 0xb8b0a0);
+          }
+          // Cross beam between the two legs, and a short arm back to the ring's rail line.
+          c.set(bx, beamY, bz);
+          b.orientedBox(c, sn, Y, t, headSide + 0.07, 0.06, 0.07, SUPPORT);
+          c.set(edge.x + t.x * out * gap * 0.5, beamY, edge.z + t.z * out * gap * 0.5);
+          b.orientedBox(c, sn, Y, t, 0.05, 0.05, gap * 0.5 + 0.03, SUPPORT);
         }
-        // Cross beam over the top, and a short hanger down to the (inverted) track.
-        c.set(bx, beamY, bz).addScaledVector(s, (left + right) / 2);
-        b.orientedBox(c, sn, Y, t, (right - left) / 2 + 0.08, 0.06, 0.075, SUPPORT);
-        c.set(top.x, (beamY + top.y) / 2 + 0.05, top.z);
-        b.orientedBox(c, sn, Y, t, 0.05, Math.max(0.03, (beamY - top.y) / 2), 0.05, SUPPORT);
       }
       // Queue line: sandy floor, wooden fence along the open sides, a sign at the entrance.
       const line = coaster.queue ?? [];

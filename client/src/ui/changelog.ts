@@ -8,11 +8,12 @@ export interface PatchNote {
 export const CHANGELOG: PatchNote[] = [
   {
     version: "0.69",
-    at: "3. Dez 2026, 16:32 Uhr",
-    title: "Looping: runder senkrechter Kreis, oben kopfüber",
+    at: "3. Dez 2026, 17:18 Uhr",
+    title: "Looping: Tropfenform mit leerem Kreis, oben kopfüber",
     items: [
-      "Der Looping ist jetzt ein runder senkrechter Kreis in der Ebene der Strecke, nicht mehr eine Form, die über sich selbst zurückläuft. Oben liegt die Schiene kopfüber, der Zug und die Mitfahren-Kamera hängen dort wirklich am Kopf. Aufstieg und Abfahrt liegen auseinander, die Schienen stapeln sich nicht mehr übereinander.",
-      "Vor und nach dem Kreis bleibt ein kurzes gerades Stück auf derselben Höhe. Der Looping belegt weiter zwei Felder, endet in derselben Höhe und Richtung und beginnt an der gleichen Kante wie bisher. Alte Spielstände behalten ihre Strecken. Die bisher typische Anfahrt mit Kettenlift und Abfahrt schafft den Looping weiter (kein plötzliches „Zu wenig Schwung“).",
+      "Der Looping ist jetzt ein echter senkrechter Looping in Tropfenform: ein runder Kreis, durch den man frei hindurchsieht. Es läuft keine Schiene und keine Gerade mehr durch das Innere des Rings. Oben hängt die Schiene kopfüber, der Zug und die Mitfahren-Kamera hängen dort wirklich am Kopf.",
+      "Anfahrt und Abfahrt liegen vor und nach dem Looping auf Höhe der Strecke, nicht mehr unter dem Kreis. Aufstieg und Abfahrt kreuzen sich von der Seite gesehen einmal unten, liegen dort aber gut einen Meter nebeneinander, so dass kein Zug durch eine Schiene fährt. Der Looping belegt weiter zwei Felder und endet in derselben Höhe und Richtung wie bisher. Alte Spielstände behalten ihre Strecken, die typische Anfahrt mit Kettenlift und Abfahrt schafft ihn weiter.",
+      "Die A-Rahmen stehen jetzt rechts und links neben dem Ring, auf dem Boden, und nicht mehr in der Öffnung.",
     ],
   },
 

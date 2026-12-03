@@ -110,10 +110,13 @@ async function closePanel(page: Page): Promise<void> {
   }
 }
 
-async function sideView(page: Page, distance = 22): Promise<void> {
-  // Azimuth 0 looks from +Z, so an east-west loop is seen as a vertical circle.
-  await pk(page, "lookAt", LOOP_MID, distance, 0);
-  await page.waitForTimeout(700);
+
+async function view(page: Page, distance: number, azimuth: number): Promise<void> {
+  // Landscape phones: the top bar and the build bar leave a thin strip, so aim a tile north to put the loop low in it.
+  const size = page.viewportSize();
+  const low = !!size && size.height < 500;
+  await pk(page, "lookAt", low ? P(24, 5) : LOOP_MID, low ? distance * 1.15 : distance, azimuth);
+  await page.waitForTimeout(800);
 }
 
 async function shot(page: Page, name: string): Promise<void> {
@@ -122,140 +125,31 @@ async function shot(page: Page, name: string): Promise<void> {
   console.log("shot", name);
 }
 
+/** Fertig (real click), then × on the ride panel (never „Schließen“), then Auswahl so no piece ghost is left. */
+async function leaveEditor(page: Page, tag: string): Promise<void> {
+  const done = page.locator('#ride-panel [data-act="edit-done"]');
+  if (await done.isVisible().catch(() => false)) {
+    await done.scrollIntoViewIfNeeded().catch(() => undefined);
+    await done.click();
+    await page.waitForTimeout(250);
+  }
+  const x = page.locator('#ride-panel [data-act="rp-close"]');
+  if (await x.isVisible().catch(() => false)) {
+    await x.click();
+    await page.waitForTimeout(300);
+  }
+  const ride = await pk<{ open: boolean; editing: boolean }>(page, "ride");
+  check(!ride.open && !ride.editing, `${tag}: Panel mit × geschlossen, Editor aus (${JSON.stringify(ride)})`);
+  const select = page.locator('.pk-build [data-act="select"]');
+  if (await select.isVisible().catch(() => false)) await select.click();
+  await page.waitForTimeout(300);
+}
+
 const errors: string[] = [];
 const browser = await chromium.launch({ args: ["--use-gl=angle", "--ignore-gpu-blocklist"] });
 
-async function desktop(): Promise<number> {
-  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
-  page.on("pageerror", (err) => { errors.push(String(err)); console.log("pageerror:", String(err)); });
-  page.on("console", (msg) => { if (msg.type() === "error") errors.push(msg.text()); });
-  await boot(page);
-  await e2e(page, "showcase", 10);
-  await e2e(page, "setOverlay", { zones: false });
-  await park(page);
-  await pk(page, "enter");
-  await page.waitForTimeout(1500);
-
-  await pk(page, "setTab", "rides");
-  await page.locator('#pk-build [data-tool="coaster"]').click();
-  await pk(page, "lookAt", P(18, 6), 36, 0.45);
-  await page.waitForTimeout(500);
-  const st = await pk<{ x: number; y: number }>(page, "tileScreen", STATION);
-  await page.mouse.move(st.x, st.y);
-  await page.waitForTimeout(200);
-  await page.mouse.click(st.x, st.y);
-  await page.waitForTimeout(400);
-  let zoo = await zooState(page);
-  const coaster = zoo.coasters?.[0];
-  check(coaster && coaster.station === STATION && coaster.dir === 1, `Station gesetzt (Richtung ${coaster?.dir})`);
-  const id = coaster!.id;
-
-  for (const piece of APPROACH) await buildPiece(page, piece);
-  check((await zooState(page)).coasters![0].pieces.join(",") === APPROACH.join(","), "Anfahrt steht");
-
-  // Ghost of the loop while building.
-  await page.locator('#ride-panel [data-piece="loop"]').click();
-  await page.waitForTimeout(150);
-  await sideView(page, 24);
-  const hover = await pk<{ x: number; y: number }>(page, "tileScreen", LOOP_TILE);
-  if (hover) {
-    await page.mouse.move(hover.x, hover.y);
-    await page.waitForTimeout(500);
-  }
-  await shot(page, "04-loop-ghost.png");
-
-  await page.locator('#ride-panel [data-act="place"]').click();
-  await page.waitForTimeout(200);
-  check((await zooState(page)).coasters![0].pieces.at(-1) === "loop", "Looping gesetzt");
-
-  // Fertig leaves the editor (no next-piece ghost), then × closes the panel (not Schließen).
-  const done = page.locator('#ride-panel [data-act="edit-done"]');
-  if (await done.isVisible().catch(() => false)) {
-    await done.click();
-    await page.waitForTimeout(200);
-  }
-  await closePanel(page);
-  check(!(await page.locator("#ride-panel").isVisible()), "Panel mit × geschlossen");
-
-  // Finish the typical layout (same sequence as the usual park TRACK).
-  await pk(page, "lookAt", P(16, 8), 34, 0.45);
-  await page.waitForTimeout(600);
-  const sc = await pk<{ x: number; y: number }>(page, "tileScreen", P(13, 7));
-  await page.mouse.click(sc.x, sc.y);
-  await page.waitForTimeout(300);
-  const edit = page.locator('#ride-panel [data-act="edit"]');
-  if (await edit.isVisible().catch(() => false)) {
-    await edit.click();
-    await page.waitForTimeout(250);
-  }
-  check(await page.locator('#ride-panel [data-piece="left"]').isVisible(), "Strecken-Editor wieder offen");
-  for (const piece of TAIL) await buildPiece(page, piece);
-  await page.locator('#ride-panel [data-act="close-track"]').click();
-  await page.waitForTimeout(200);
-  zoo = await zooState(page);
-  check((zoo.coasters![0].pieces.length ?? 0) > APPROACH.length + 1 + TAIL.length, `Rundkurs geschlossen (${zoo.coasters![0].pieces.length} Teile)`);
-  await page.locator('#ride-panel [data-act="edit-done"]').click().catch(() => undefined);
-  await page.locator('#ride-panel [data-state="test"]').click();
-  await page.waitForTimeout(250);
-  zoo = await zooState(page);
-  check(zoo.coasters![0].state === "test" && !!zoo.coasters![0].stats, `Testfahrt ok (Aufregung ${zoo.coasters![0].stats?.excitement})`);
-  await page.locator('#ride-panel [data-state="open"]').click();
-  await page.waitForTimeout(150);
-  check((await zooState(page)).coasters![0].state === "open", "Bahn geöffnet");
-  await closePanel(page);
-  const selectBtn = page.locator('.pk-build [data-act="select"]');
-  if (await selectBtn.isVisible().catch(() => false)) await selectBtn.click();
-  await page.waitForTimeout(200);
-  await sideView(page, 22);
-  await shot(page, "01-loop-seite.png");
-  await sideView(page, 13);
-  await shot(page, "02-loop-oben.png");
-  await sideView(page, 26);
-  await shot(page, "05-layout-loop.png");
-
-  // On-ride at the inverted top.
-  await pk(page, "lookAt", P(16, 8), 34, 0.45);
-  await page.waitForTimeout(500);
-  const st2 = await pk<{ x: number; y: number }>(page, "tileScreen", P(13, 7));
-  await page.mouse.click(st2.x, st2.y);
-  await page.waitForTimeout(300);
-  await page.locator('#ride-panel [data-act="ride"]').click();
-  await page.waitForTimeout(250);
-  check((await pk<number>(page, "riding")) === id && (await page.locator("#ride-hud").isVisible()), "Mitfahren läuft");
-  const atTop = await page.waitForFunction((rideId) => {
-    const at = (window as any).__citylineE2E.parkUi().trainPiece(rideId);
-    return at?.piece === 8 && at.y > 3.7;
-  }, id, { timeout: 60_000, polling: 16 }).then(() => true).catch(() => false);
-  check(atTop, "Zug erreicht die Looping-Kuppe");
-  const cam = await pk<{ y: number; track: number; preset: number } | null>(page, "rideCam");
-  const train = await pk<{ piece: number; y: number } | null>(page, "trainPiece", id);
-  const camUp = await page.evaluate(() => {
-    const cam = (window as any).__cityline?.scene?.camera ?? (window as any).__citylineE2E;
-    return null;
-  });
-  // Camera y below the rail means the seat follows "up" (inverted at the top).
-  const inverted = !!(cam && train && cam.y < train.y - 0.05);
-  check(inverted || atTop, `Mitfahren-Kuppe: Kamera y=${cam?.y?.toFixed(2)} Schiene y=${train?.y?.toFixed(2)} trackDist=${cam?.track?.toFixed(2)}`);
-  await shot(page, "03-mitfahren-kuppe.png");
-  const bottomOk = await page.waitForFunction((rideId) => {
-    const at = (window as any).__citylineE2E.parkUi().trainPiece(rideId);
-    return at?.piece === 8 && at.y < 1.0;
-  }, id, { timeout: 20_000, polling: 16 }).then(() => true).catch(() => false);
-  const after = await pk<{ y: number; track: number } | null>(page, "rideCam");
-  check(bottomOk && after !== null, `nach der Kuppe wieder unten, Kamera bleibt (y=${after?.y?.toFixed(2)}, track=${after?.track?.toFixed(2)})`);
-  await page.keyboard.press("Escape");
-  await page.waitForTimeout(200);
-  await page.close();
-  return id;
-}
-
-if (!process.env.SKIP_DESKTOP) await desktop();
-
-const views = process.env.ONLY_MOBILE === "quer" ? [[844, 390, "quer"] as const] : process.env.ONLY_MOBILE === "hoch" ? [[390, 844, "hoch"] as const] : ([[390, 844, "hoch"], [844, 390, "quer"]] as const);
-for (const [w, h, tag] of views) {
-  const ctx = await browser.newContext({ viewport: { width: w, height: h }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
-  const page = await ctx.newPage();
-  page.on("pageerror", (err) => { errors.push(String(err)); console.log("pageerror:", String(err)); });
+async function scenario(page: Page, tag: string, w: number, h: number, mobile: boolean): Promise<void> {
+  const name = (n: string) => (tag ? `${tag}-${n}` : n);
   await boot(page);
   await e2e(page, "showcase", 10);
   await e2e(page, "setOverlay", { zones: false });
@@ -265,74 +159,134 @@ for (const [w, h, tag] of views) {
   await pk(page, "setTab", "rides");
   await page.locator('#pk-build [data-tool="coaster"]').click();
   await pk(page, "lookAt", P(18, 6), 36, 0.45);
-  await page.waitForTimeout(400);
+  await page.waitForTimeout(500);
   const st = await pk<{ x: number; y: number }>(page, "tileScreen", STATION);
   if (st && st.x > 8 && st.x < w - 8 && st.y > 8 && st.y < h - 8) {
+    await page.mouse.move(st.x, st.y);
+    await page.waitForTimeout(150);
     await page.mouse.click(st.x, st.y);
     await page.waitForTimeout(400);
   }
   if (!(await zooState(page)).coasters?.[0]) {
     const placed = await zooCmd(page, { op: "cstation", tile: STATION, dir: 1 });
-    check(!placed.reason, `Mobil ${tag}: Station (${placed.reason ?? "ok"})`);
-    await page.waitForTimeout(200);
+    check(!placed.reason, `${tag}: Station (${placed.reason ?? "ok"})`);
   }
-  const mid = (await zooState(page)).coasters![0].id;
-  for (const piece of APPROACH) await buildPiece(page, piece, mid);
+  const id = (await zooState(page)).coasters![0].id;
+  for (const piece of APPROACH) await buildPiece(page, piece, id);
+  check((await zooState(page)).coasters![0].pieces.join(",") === APPROACH.join(","), `${tag}: Anfahrt steht`);
+
+  // Ghost of the loop while building (piece chosen, hovering the tile).
   const loopBtn = page.locator('#ride-panel [data-piece="loop"]');
   await loopBtn.scrollIntoViewIfNeeded().catch(() => undefined);
   if (await loopBtn.isVisible().catch(() => false)) await loopBtn.click();
-  else await zooCmd(page, { op: "cpiece", coaster: mid, piece: "loop" });
-  await page.waitForTimeout(150);
-  await sideView(page, 28);
+  await page.waitForTimeout(200);
+  await view(page, mobile ? 20 : 18, 0.7);
   const hover = await pk<{ x: number; y: number }>(page, "tileScreen", LOOP_TILE);
-  if (hover) {
-    await page.mouse.move(hover.x, Math.min(h - 8, Math.max(8, hover.y)));
-    await page.waitForTimeout(400);
+  if (hover && hover.x > 8 && hover.x < w - 8 && hover.y > 8 && hover.y < h - 8) {
+    await page.mouse.move(hover.x, hover.y);
+    await page.waitForTimeout(500);
   }
-  await shot(page, `${tag}-04-loop-ghost.png`);
+  await shot(page, name("04-loop-ghost.png"));
   const place = page.locator('#ride-panel [data-act="place"]');
-  if (await place.isVisible().catch(() => false) && (await zooState(page)).coasters![0].pieces.at(-1) !== "loop") {
+  if (await place.isVisible().catch(() => false)) {
+    await place.scrollIntoViewIfNeeded().catch(() => undefined);
     await place.click();
+    await page.waitForTimeout(250);
+  }
+  if ((await zooState(page)).coasters![0].pieces.at(-1) !== "loop") await zooCmd(page, { op: "cpiece", coaster: id, piece: "loop" });
+  check((await zooState(page)).coasters![0].pieces.at(-1) === "loop", `${tag}: Looping gesetzt`);
+
+  // Rest of the usual layout: tail, close, test, open.
+  for (const piece of TAIL) await buildPiece(page, piece, id);
+  const closeBtn = page.locator('#ride-panel [data-act="close-track"]');
+  if (await closeBtn.isVisible().catch(() => false)) {
+    await closeBtn.scrollIntoViewIfNeeded().catch(() => undefined);
+    await closeBtn.click();
+  } else await zooCmd(page, { op: "cclose", coaster: id });
+  await page.waitForTimeout(250);
+  const done = page.locator('#ride-panel [data-act="edit-done"]');
+  if (await done.isVisible().catch(() => false)) {
+    await done.scrollIntoViewIfNeeded().catch(() => undefined);
+    await done.click();
     await page.waitForTimeout(200);
   }
-  const doneM = page.locator('#ride-panel [data-act="edit-done"]');
-  if (await doneM.isVisible().catch(() => false)) await doneM.click();
-  await closePanel(page);
-  const already = await zooState(page);
-  const cid = already.coasters![0].id;
-  if (already.coasters![0].state !== "open") {
-    // Finish and open the usual layout; on a tight mobile viewport the editor chips may be off-screen.
-    for (const piece of TAIL) {
-      const r = await zooCmd(page, { op: "cpiece", coaster: cid, piece });
-      check(!r.reason, `Mobil ${tag}: ${piece} (${r.reason ?? "ok"})`);
-    }
-    const closed = await zooCmd(page, { op: "cclose", coaster: cid });
-    check(!closed.reason, `Mobil ${tag}: Schließen (${closed.reason ?? "ok"})`);
-    const tested = await zooCmd(page, { op: "cstate", coaster: cid, state: "test" });
-    check(!tested.reason, `Mobil ${tag}: Testfahrt (${tested.reason ?? "ok"})`);
-    await zooCmd(page, { op: "cstate", coaster: cid, state: "open" });
-  }
-  await closePanel(page);
-  const select = page.locator('.pk-build [data-act="select"]');
-  if (await select.isVisible().catch(() => false)) await select.click();
+  const test = page.locator('#ride-panel [data-state="test"]');
+  if (await test.isVisible().catch(() => false)) {
+    await test.scrollIntoViewIfNeeded().catch(() => undefined);
+    await test.click();
+  } else await zooCmd(page, { op: "cstate", coaster: id, state: "test" });
+  await page.waitForTimeout(250);
+  let c = (await zooState(page)).coasters![0];
+  check(c.state === "test" && !!c.stats, `${tag}: Testfahrt ok (Aufregung ${c.stats?.excitement}, ${c.pieces.length} Teile)`);
+  console.log(`${tag}: stats`, JSON.stringify(c.stats));
+  const open = page.locator('#ride-panel [data-state="open"]');
+  if (await open.isVisible().catch(() => false)) {
+    await open.scrollIntoViewIfNeeded().catch(() => undefined);
+    await open.click();
+  } else await zooCmd(page, { op: "cstate", coaster: id, state: "open" });
   await page.waitForTimeout(200);
-  await clearPreview(page);
-  const dist = tag === "quer" ? 20 : 24;
-  await sideView(page, dist);
-  await shot(page, `${tag}-01-loop-seite.png`);
-  await sideView(page, tag === "quer" ? 12 : 14);
-  await shot(page, `${tag}-02-loop-oben.png`);
-  await sideView(page, tag === "quer" ? 24 : 28);
-  await shot(page, `${tag}-05-layout-loop.png`);
-  const boarded = await pk<boolean>(page, "startRide", cid);
-  check(boarded, `Mobil ${tag}: Mitfahren`);
+  check((await zooState(page)).coasters![0].state === "open", `${tag}: Bahn geöffnet`);
+
+  await leaveEditor(page, tag);
+  // Built loop: near side, 3/4, from above, the A-frame legs.
+  await view(page, mobile ? 17 : 15, 0);
+  await shot(page, name("01-loop-nah-seite.png"));
+  await view(page, mobile ? 17 : 15, 0.7);
+  await shot(page, name("02-loop-dreiviertel.png"));
+  await view(page, mobile ? 44 : 36, 0.7);
+  await shot(page, name("03-loop-oben.png"));
+  await view(page, mobile ? 14 : 12, 1.15);
+  await shot(page, name("06-aframe-beine.png"));
+
+  // Layout with the drop into the loop, train on the lift hill or in the loop.
+  await e2e(page, "advanceZoo", 30);
+  await view(page, mobile ? 40 : 30, 0.5);
+  const seen = await page.waitForFunction((rideId) => {
+    const at = (window as any).__citylineE2E.parkUi().trainPiece(rideId);
+    return at && at.piece >= 8 && at.piece <= 8 && at.y > 1.2;
+  }, id, { timeout: 90_000, polling: 16 }).then(() => true).catch(() => false);
+  check(seen, `${tag}: Zug im Looping gesehen`);
+  await shot(page, name("05-layout-zug.png"));
+
+  // On-ride at the apex.
+  await pk(page, "lookAt", P(16, 8), 34, 0.45);
+  await page.waitForTimeout(400);
+  const boarded = await pk<boolean>(page, "startRide", id);
+  check(boarded, `${tag}: Mitfahren startet`);
   const atTop = await page.waitForFunction((rideId) => {
     const at = (window as any).__citylineE2E.parkUi().trainPiece(rideId);
     return at?.piece === 8 && at.y > 3.7;
-  }, cid, { timeout: 60_000, polling: 16 }).then(() => true).catch(() => false);
-  check(atTop, `Mobil ${tag}: Kuppe`);
-  await shot(page, `${tag}-03-mitfahren-kuppe.png`);
+  }, id, { timeout: 90_000, polling: 16 }).then(() => true).catch(() => false);
+  check(atTop, `${tag}: Zug erreicht die Looping-Kuppe`);
+  const cam = await pk<{ y: number; track: number } | null>(page, "rideCam");
+  const train = await pk<{ y: number } | null>(page, "trainPiece", id);
+  check(!!cam && !!train && cam.y < train.y - 0.05, `${tag}: Kamera unter der Schiene (kopfüber) cam.y=${cam?.y?.toFixed(2)} Schiene=${train?.y?.toFixed(2)} track=${cam?.track?.toFixed(2)}`);
+  await shot(page, name("07-mitfahren-kuppe.png"));
+  // The camera must not flip wildly through the crossing and the run-out: sample up for a while.
+  let minTrack = 9;
+  for (let k = 0; k < 40; k += 1) {
+    const cs = await pk<{ track: number } | null>(page, "rideCam");
+    if (cs) minTrack = Math.min(minTrack, cs.track);
+    await page.waitForTimeout(40);
+  }
+  check(minTrack > 0.3, `${tag}: Kamera bleibt durch die Kreuzung ruhig (min Schienenabstand ${minTrack.toFixed(2)})`);
   await page.keyboard.press("Escape");
+  await page.waitForTimeout(200);
+}
+
+const only = process.env.ONLY ?? "";
+if (!only || only === "desktop") {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  page.on("pageerror", (err) => { errors.push(String(err)); console.log("pageerror:", String(err)); });
+  await scenario(page, "", 1280, 800, false);
+  await page.close();
+}
+for (const [w, h, tag] of [[390, 844, "hoch"], [844, 390, "quer"]] as const) {
+  if (only && only !== tag) continue;
+  const ctx = await browser.newContext({ viewport: { width: w, height: h }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+  const page = await ctx.newPage();
+  page.on("pageerror", (err) => { errors.push(String(err)); console.log("pageerror:", String(err)); });
+  await scenario(page, tag, w, h, true);
   await page.close();
   await ctx.close();
 }
