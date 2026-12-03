@@ -39,7 +39,7 @@ export const FLAT_INFO: Record<FlatKind, {
 }> = {
   carousel: {
     name: "Karussell",
-    blurb: "Ein klassisches Karussell (2×2). An einen Weg setzen; Besucher stellen sich an und zahlen den Eintritt, den du festlegst.",
+    blurb: "Ein klassisches Karussell (2×2). An einen Weg setzen; Besucher stellen sich an und zahlen den Ticketpreis, den du festlegst.",
     cost: 1400,
     excitement: 3.6,
     intensity: 1.4,

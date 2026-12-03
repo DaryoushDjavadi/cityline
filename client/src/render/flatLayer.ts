@@ -104,9 +104,20 @@ function bumperParts(): { base: Part[]; spin: Part[] } {
     const r = 0.7 + (i % 2) * 0.25;
     const x = Math.sin(a) * r;
     const z = Math.cos(a) * r;
-    spin.push(cyl(x, 0.38, z, 0.28, 0.16, colors[i]));
-    spin.push(box(x, 0.5, z, 0.36, 0.16, 0.28, colors[i], { ry: a }));
-    spin.push(cyl(x, 0.62, z, 0.1, 0.14, 0xf0cfa6));
+    // Face along the circle (tangent), not outward.
+    const ry = a + Math.PI / 2;
+    const fx = Math.cos(a) * 0.22;
+    const fz = -Math.sin(a) * 0.22;
+    // Low chassis and body.
+    spin.push(box(x, 0.30, z, 0.46, 0.10, 0.30, colors[i], { ry }));
+    spin.push(box(x, 0.40, z, 0.40, 0.12, 0.26, colors[i], { ry }));
+    // Front and back bumpers.
+    spin.push(box(x + fx, 0.32, z + fz, 0.08, 0.10, 0.32, CREAM, { ry }));
+    spin.push(box(x - fx, 0.32, z - fz, 0.08, 0.10, 0.32, CREAM, { ry }));
+    // Small cabin and a driver.
+    spin.push(box(x - fx * 0.25, 0.56, z - fz * 0.25, 0.20, 0.16, 0.22, 0xf2efe8, { ry }));
+    spin.push(box(x - fx * 0.25, 0.66, z - fz * 0.25, 0.18, 0.06, 0.16, 0x8ec8ea, { ry }));
+    spin.push(cyl(x - fx * 0.25, 0.72, z - fz * 0.25, 0.07, 0.12, 0xf0cfa6));
   }
   return { base, spin };
 }
@@ -174,14 +185,20 @@ export class FlatLayer {
     }
   }
 
+  /** Wheel: the group sits on the axle so rotation.z spins the disc in place, not around the ground. */
+  private spinGroup(kind: FlatKind, disc: THREE.Object3D): THREE.Group {
+    const spin = new THREE.Group();
+    if (kind === "wheel") spin.position.y = 2.35;
+    spin.add(disc);
+    return spin;
+  }
+
   private build(flat: FlatRide): RideMesh {
+
     const geom = this.geom(flat.kind);
     const root = new THREE.Group();
     const base = new THREE.Mesh(geom.base, this.material);
-    const spin = new THREE.Group();
-    const disc = new THREE.Mesh(geom.spin, this.material);
-    if (flat.kind === "wheel") disc.position.y = 2.35;
-    spin.add(disc);
+    const spin = this.spinGroup(flat.kind, new THREE.Mesh(geom.spin, this.material));
     root.add(base, spin);
     root.userData.flatId = flat.id;
     return { id: flat.id, kind: flat.kind, tile: flat.tile, state: flat.state, root, spin, lap: FLAT_INFO[flat.kind].lap, dock: 0 };
@@ -206,8 +223,7 @@ export class FlatLayer {
       opacity: 0.72,
       roughness: 0.7,
     });
-    root.add(new THREE.Mesh(geom.base, tint), new THREE.Mesh(geom.spin, tint));
-    if (kind === "wheel") root.children[1].position.y = 2.35;
+    root.add(new THREE.Mesh(geom.base, tint), this.spinGroup(kind, new THREE.Mesh(geom.spin, tint)));
     const at = flatWorld(tile);
     root.position.set(at.x, 0.04, at.z);
     this.ghost = root;
