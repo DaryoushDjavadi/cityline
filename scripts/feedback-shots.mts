@@ -115,7 +115,7 @@ async function boardLayout(page: Page, label: string): Promise<void> {
       r.selectNodeContents(el);
       if (r.getBoundingClientRect().width > el.clientWidth + 0.5) problems.push(`Thema abgeschnitten: ${el.textContent}`);
     }
-    for (const el of panel.querySelectorAll<HTMLElement>(".fb-top button, .fb-go")) {
+    for (const el of panel.querySelectorAll<HTMLElement>(".fb-top button, .fb-go, .fb-open, .fb-detail button")) {
       const b = el.getBoundingClientRect();
       if (b.height < 30) problems.push(`Knopf zu niedrig (${Math.round(b.height)} px)`);
       if (b.right > box.right + 0.5 || b.left < box.left - 0.5) problems.push("Knopf seitlich abgeschnitten");
@@ -211,12 +211,23 @@ for (const [cat, file] of [["lob", "02-filter-lob.png"], ["beschwerde", "03-filt
 await page.locator('#pk-fb [data-act="fb-filter"][data-cat="all"]').click();
 check((await page.locator("#pk-fb .fb-c").count()) === all, "Filter „Alle“ zeigt wieder alles");
 
-// Locate: stand, ride, habitat, spot.
+// Locate: click opens the detail first (no jump yet); only the detail button flies there.
+async function openThenGo(page: Page, loc: ReturnType<Page["locator"]>, label: string): Promise<void> {
+  const pings = await page.locator(".pk-ping").count();
+  await loc.click();
+  await page.waitForTimeout(300);
+  check(await page.locator("#pk-fb .fb-detail").isVisible(), `${label}: Detail öffnet`);
+  check(await page.locator("#pk-fb").isVisible(), `${label}: Tafel bleibt offen, kein Sofort-Sprung`);
+  check((await page.locator(".pk-ping").count()) === pings, `${label}: noch kein Ort-Ring`);
+  const go = page.locator("#pk-fb .fb-detail [data-act='fb-go']");
+  check((await go.count()) === 1, `${label}: Sprung-Knopf im Detail`);
+  await go.click();
+  await page.waitForTimeout(1200);
+}
 const topicBtn = (kind: string) => page.locator(`#pk-fb .fb-top button[data-kind="${kind}"]`).first();
 const goStand = topicBtn("stand");
 check((await goStand.count()) > 0, "Top-Thema mit Stand-Ziel");
-await goStand.click();
-await page.waitForTimeout(1200);
+await openThenGo(page, goStand, "Stand");
 check(await page.locator("#ride-panel").isVisible(), "Zeigen → Stand-Panel öffnet");
 check(await page.locator(".pk-ping").count() === 1, "Zeigen → Ring am Ziel");
 check(!(await page.locator("#pk-fb").isVisible()), "Tafel geht zu, wenn ein Panel öffnet");
@@ -225,16 +236,14 @@ await page.locator(".pk-fbbtn").click();
 await page.waitForTimeout(300);
 const ride = page.locator('#pk-fb .fb-top button[data-kind="ride"]').first();
 check((await ride.count()) > 0, "Top-Thema mit Bahn-Ziel");
-await ride.click();
-await page.waitForTimeout(1200);
+await openThenGo(page, ride, "Bahn");
 check(/Looping|Achterbahn|Bahn/i.test(await page.locator("#ride-panel").innerText()), "Zeigen → Bahn-Panel öffnet");
 await shot(page, "06-zeigen-bahn.png");
 await page.locator(".pk-fbbtn").click();
 await page.waitForTimeout(300);
 const hab = page.locator('#pk-fb .fb-c button[data-kind="habitat"]').first();
 if ((await hab.count()) > 0) {
-  await hab.click();
-  await page.waitForTimeout(1200);
+  await openThenGo(page, hab, "Gehege");
   check(await page.locator("#zoo-panel").isVisible(), "Zeigen → Gehege-Panel öffnet");
   await shot(page, "07-zeigen-gehege.png");
 } else console.log("(kein Gehege-Kommentar im Szenario)");
@@ -243,8 +252,7 @@ await page.locator(".pk-fbbtn").click();
 await page.waitForTimeout(300);
 const spot = page.locator('#pk-fb .fb-c button[data-kind="spot"]').first();
 check((await spot.count()) > 0, "Kommentar mit Ort-Ziel (Toiletten/Eingang)");
-await spot.click();
-await page.waitForTimeout(900);
+await openThenGo(page, spot, "Ort");
 check(await page.locator(".pk-ping").count() === 1, "Zeigen → Ring am Ort");
 check(await page.locator("#pk-fb").isVisible(), "Desktop: Tafel bleibt bei Ort-Ziel offen");
 
@@ -298,6 +306,9 @@ for (const [w, h, tag] of [[390, 780, "mobil"], [360, 640, "mobil-klein"]] as co
   await m.evaluate(() => { document.querySelector<HTMLElement>("#pk-fb .fb-body")!.scrollTop = 0; });
   const go = m.locator('#pk-fb .fb-top button[data-kind="stand"], #pk-fb .fb-top button[data-kind="ride"]').first();
   await go.tap();
+  await m.waitForTimeout(300);
+  check(await m.locator("#pk-fb .fb-detail").isVisible(), `${tag}: Detail öffnet, Tafel bleibt`);
+  await m.locator("#pk-fb .fb-detail [data-act='fb-go']").tap();
   await m.waitForTimeout(1200);
   check(!(await m.locator("#pk-fb").isVisible()) && (await m.locator("#ride-panel").isVisible()), `${tag}: Zeigen schließt die Tafel und öffnet das Panel`);
   await shot(m, `${tag === "mobil" ? "11" : "14"}-${tag}-zeigen.png`);

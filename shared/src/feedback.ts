@@ -278,3 +278,113 @@ export function parkFeedback(zoo: ZooState): FbReport | null {
   for (const finding of found) counts[finding.category] += finding.people;
   return { visitors, comments: comments.slice(0, 48), topics, counts };
 }
+
+/** Label for the deliberate “show me this place” button in a comment’s detail. */
+export function fbGoLabel(target: FbTarget): string {
+  if (target.kind === "habitat") return "Gehege zeigen";
+  if (target.kind === "ride") return "Bahn zeigen";
+  if (target.kind === "stand") return "Stand zeigen";
+  return "Zum Ort";
+}
+
+export type FbPick =
+  | { open: "comment"; id: string }
+  | { open: "topic"; topic: string; category: FbCategory };
+
+export interface FbDetail {
+  pick: FbPick;
+  category: FbCategory;
+  title: string;
+  /** Visitor name for a single comment; omitted for a topic. */
+  name: string | null;
+  text: string;
+  /** Visitors who voiced this topic (from the report). */
+  count: number | null;
+  target: FbTarget | null;
+  /** Place name from the target, or null if there is no location. */
+  place: string | null;
+  /** Short facts taken from the current park state (never invented flavor). */
+  facts: string[];
+}
+
+/** Detail for a selected comment or top topic, or null if that entry is gone. */
+export function feedbackDetail(zoo: ZooState, pick: FbPick): FbDetail | null {
+  const report = parkFeedback(zoo);
+  if (!report) return null;
+  if (pick.open === "comment") {
+    const comment = report.comments.find((entry) => entry.id === pick.id);
+    if (!comment) return null;
+    const topic = report.topics.find((entry) => entry.topic === comment.topic && entry.category === comment.category);
+    return {
+      pick,
+      category: comment.category,
+      title: topic?.title ?? comment.topic,
+      name: comment.name,
+      text: comment.text,
+      count: topic?.count ?? null,
+      target: comment.target,
+      place: comment.target?.label ?? null,
+      facts: detailFacts(zoo, comment.topic, comment.target),
+    };
+  }
+  const topic = report.topics.find((entry) => entry.topic === pick.topic && entry.category === pick.category);
+  if (!topic) return null;
+  const voices = report.comments.filter((entry) => entry.topic === topic.topic && entry.category === topic.category);
+  return {
+    pick,
+    category: topic.category,
+    title: topic.title,
+    name: null,
+    text: voices[0]?.text ?? topic.title,
+    count: topic.count,
+    target: topic.target,
+    place: topic.target?.label ?? null,
+    facts: detailFacts(zoo, topic.topic, topic.target),
+  };
+}
+
+function detailFacts(zoo: ZooState, topic: string, target: FbTarget | null): string[] {
+  const report = parkReport(zoo);
+  const facts: string[] = [];
+  if (!report) return facts;
+  const { summary, economy } = report;
+  const reachable = (kind: ParkObject) => summary.spots[kind]?.length ?? 0;
+  if (topic === "toilets") {
+    facts.push(`${summary.counts.toilet} Toilette${summary.counts.toilet === 1 ? "" : "n"} im Park`);
+    facts.push(`${reachable("toilet")} über Wege erreichbar`);
+    facts.push(`${zoo.visitors} Besucher`);
+  } else if (topic === "benches") {
+    const benches = reachable("bench");
+    facts.push(`${benches} ${benches === 1 ? "Bank" : "Bänke"} über Wege erreichbar`);
+  } else if (topic === "bins") facts.push(`${reachable("bin")} Mülleimer über Wege erreichbar`);
+  else if (topic === "litter") {
+    const dirty = litterShare(litterTotal(zoo), summary.paths);
+    facts.push(`${Math.round(dirty * 100)} % der Wege mit Müll`);
+    facts.push(`${zoo.janitors ?? 0} Hausmeister`);
+  } else if (topic === "entry") facts.push(`Eintritt: ${economy.entry.price} €`);
+  else if (topic === "variety") {
+    const species = new Set(zoo.animals.map((animal) => animal.species)).size;
+    facts.push(`${species} Tierarten`);
+    facts.push(`${zoo.visitors} Besucher`);
+  } else if (topic === "overall") facts.push(`Zufriedenheit: ${zoo.satisfaction} %`);
+  else if (topic === "crowd") facts.push(`${zoo.visitors} Besucher`);
+  else if (topic.startsWith("habitat") && target) {
+    const habitat = zoo.habitats.find((entry) => entry.cell === target.tile);
+    if (habitat) {
+      const here = zoo.animals.filter((animal) => animal.cell === habitat.cell);
+      facts.push(`${here.length} Tier${here.length === 1 ? "" : "e"} im Gehege`);
+      facts.push(habitat.fed ? "Gefüttert" : "Kein Futter");
+      facts.push(habitat.watered ? "Getränkt" : "Kein Wasser");
+    }
+  } else if (topic.startsWith("prices-stand") && target) {
+    const stand = economy.stands.find((entry) => entry.tile === target.tile);
+    if (stand) facts.push(`Preis: ${stand.price} €`);
+  } else if (target?.kind === "ride" && target.id !== undefined) {
+    const fare = economy.rides.find((entry) => entry.id === target.id);
+    if (fare) facts.push(`Fahrpreis: ${fare.price} €`);
+    if (fare && fare.wait > 0) facts.push(`Wartezeit: ${Math.max(1, Math.round(fare.wait / 60))} Minuten`);
+    const rating = summary.rides.find((entry) => entry.id === target.id);
+    if (rating && rating.excitement > 0) facts.push(`Begeisterung: ${rating.excitement}`);
+  }
+  return facts;
+}

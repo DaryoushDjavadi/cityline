@@ -1,6 +1,6 @@
 {
   "name": "cityline",
-  "version": "0.66.0",
+  "version": "0.67.0",
   "private": true,
   "workspaces": [
     "client",
@@ -46,7 +46,8 @@
     "staff-names-tests": "tsx scripts/staff-names-tests.ts",
     "namensschild-playtest": "tsx scripts/personal-namensschilder-shots.mts",
     "staff-list-tests": "tsx scripts/staff-list-tests.ts",
-    "personal-liste-playtest": "tsx scripts/personal-liste-shots.mts"
+    "personal-liste-playtest": "tsx scripts/personal-liste-shots.mts",
+    "feedback-detail-playtest": "tsx scripts/feedback-detail-shots.mts"
   },
   "devDependencies": {
     "concurrently": "^9.2.1",

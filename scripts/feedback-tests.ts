@@ -6,7 +6,7 @@
  */
 import {
   GRID_SIZE, ServiceKind, Zone, applyCommand, cellIndex, cloneZoo, createCity, ensureProgress, parkFeedback, parkIndex, stepZoo, zooOf, habitatAtTile, PARK_INFO,
-  FB_CATEGORIES, type CityState, type FbReport, type PieceKind, type ZooOp,
+  FB_CATEGORIES, feedbackDetail, fbGoLabel, type CityState, type FbReport, type PieceKind, type ZooOp,
 } from "../shared/src/index.ts";
 
 let checks = 0;
@@ -201,6 +201,46 @@ const topic = (r: FbReport, key: string, category?: string) => r.topics.find((t)
   ok(JSON.stringify(board(other)) === JSON.stringify(a), "same game, same board on a second server run");
   run(other, { op: "sprice", tile: P(19, 20), price: 15 });
   ok(JSON.stringify(board(other)) !== JSON.stringify(a), "a changed price changes the board");
+}
+
+// 7. Detail: facts from the park state; no place and no jump label when there is no target.
+{
+  const city = park();
+  const z = zoo(city);
+  const r = board(city);
+  const placed = r.comments.find((c) => c.target);
+  const homeless = r.comments.find((c) => !c.target) ?? r.topics.find((topic) => !topic.target);
+  ok(!!placed, "there is a comment with a place");
+  const detail = feedbackDetail(z, { open: "comment", id: placed!.id })!;
+  ok(detail.name === placed!.name && detail.text === placed!.text, "detail shows the visitor and the wording");
+  ok(detail.place === placed!.target!.label, `place comes from the target (${detail.place})`);
+  ok(detail.target !== null && fbGoLabel(detail.target).length > 0, `jump label "${detail.target ? fbGoLabel(detail.target) : ""}"`);
+  ok(detail.facts.every((fact) => fact.length > 0 && !/undefined|NaN/.test(fact)), "facts are clean");
+  if (placed!.target!.kind === "habitat") {
+    const count = z.animals.filter((a) => a.cell === placed!.target!.tile).length;
+    ok(detail.facts.some((fact) => fact.includes(`${count} Tie`)), `habitat fact names the ${count} animals`);
+  }
+  const missing = feedbackDetail(z, { open: "comment", id: "does-not-exist" });
+  ok(missing === null, "unknown comment → no detail");
+  const same = feedbackDetail(JSON.parse(JSON.stringify(z)), { open: "comment", id: placed!.id });
+  ok(JSON.stringify(same) === JSON.stringify(detail), "detail is deterministic");
+  const loose = r.comments.find((c) => !c.target);
+  if (loose) {
+    const empty = feedbackDetail(z, { open: "comment", id: loose.id })!;
+    ok(empty.place === null && empty.target === null, "a comment without a place has no jump target");
+  } else if (homeless && !("id" in homeless)) {
+    const empty = feedbackDetail(z, { open: "topic", topic: (homeless as { topic: string }).topic, category: (homeless as { category: "lob" | "beschwerde" | "wunsch" }).category })!;
+    ok(empty.place === null && empty.target === null, "a topic without a place has no jump target");
+  } else {
+    const overall = feedbackDetail(z, { open: "topic", topic: "overall", category: "lob" });
+    ok(!overall || (overall.place === null && overall.target === null), "overall praise has no jump target when present");
+  }
+  const topic = r.topics.find((entry) => entry.target);
+  if (topic) {
+    const top = feedbackDetail(z, { open: "topic", topic: topic.topic, category: topic.category })!;
+    ok(top.name === null && top.count === topic.count && top.place === topic.target!.label, "topic detail has the visitor count and the place, not a single name");
+    ok(fbGoLabel(topic.target!) === fbGoLabel(top.target!), "topic jump label matches");
+  }
 }
 
 console.log(`feedback-tests: ${checks} checks ok`);

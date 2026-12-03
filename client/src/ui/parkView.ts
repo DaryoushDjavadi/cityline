@@ -59,6 +59,8 @@ import {
   itemSize,
   occupancy,
   parkFeedback,
+  feedbackDetail,
+  fbGoLabel,
   parkRating,
   MILESTONES,
   MILESTONE_MASK,
@@ -72,6 +74,7 @@ import {
   type FbCategory,
   type ActKind,
   type FbTarget,
+  type FbPick,
   type HabitatType,
   type ParkBuild,
   type ParkObject,
@@ -200,6 +203,7 @@ export class ParkView {
   /** Feedback board: open, category filter, and the ring that shows a located spot. */
   private boardOpen = false;
   private boardFilter: FbCategory | "all" = "all";
+  private boardPick: FbPick | null = null;
   private readonly staffPanel: StaffPanel;
   private staffNoteTick = 0;
   /** Park rating and goals panel; `seenMilestones` is what the toast already told (null until the first state). */
@@ -590,17 +594,40 @@ export class ParkView {
     if (staffOpen && compact) bottom = Math.max(bottom, window.innerHeight - this.staffPanel.el.getBoundingClientRect().top);
     this.scene.setInset(side, bottom, top.bottom);
     this.placeStaffPanel();
+    this.placeSidePanel(this.board, this.boardOpen);
   }
 
   /** Desktop: keep the staff window fully above the hint and the build bar. */
   private placeStaffPanel(): void {
-    const el = this.staffPanel.el;
+    this.placeSidePanel(this.staffPanel.el, this.staffPanel.open);
+  }
+
+  /** Desktop: keep a park side window fully above the hint and the build bar. Short landscape: Feedback-Tafel sits fully below the header. */
+  private placeSidePanel(el: HTMLElement, open: boolean): void {
     const compact = window.innerWidth <= 1100 || window.innerHeight <= 520;
-    if (!this.staffPanel.open || compact) {
+    const short = window.innerHeight <= 520;
+    if (!open) {
       el.style.top = "";
       el.style.maxHeight = "";
+      el.style.bottom = "";
       return;
     }
+    if (compact) {
+      if (el === this.board && short) {
+        const head = (this.overlay.querySelector(".pk-top") as HTMLElement).getBoundingClientRect();
+        const gap = 6;
+        const ceiling = head.bottom + gap;
+        el.style.top = `${Math.max(8, ceiling)}px`;
+        el.style.bottom = `${gap}px`;
+        el.style.maxHeight = "none";
+        return;
+      }
+      el.style.top = "";
+      el.style.maxHeight = "";
+      el.style.bottom = "";
+      return;
+    }
+    el.style.bottom = "";
     const head = (this.overlay.querySelector(".pk-top") as HTMLElement).getBoundingClientRect();
     const bar = this.build.getBoundingClientRect();
     const hint = this.hint.getBoundingClientRect();
@@ -1347,6 +1374,13 @@ export class ParkView {
       const zoo = this.zoo();
       if (zoo) this.renderBoard(zoo);
       this.hooks.sound("click");
+    } else if (act === "fb-open") {
+      this.openFeedback(target);
+    } else if (act === "fb-back") {
+      this.boardPick = null;
+      const zoo = this.zoo();
+      if (zoo) this.renderBoard(zoo);
+      this.hooks.sound("click");
     } else if (act === "fb-go") this.locate({ kind: target.dataset.kind as FbTarget["kind"], tile: Number(target.dataset.tile), id: target.dataset.id ? Number(target.dataset.id) : undefined, label: target.dataset.label ?? "" });
     else if (act === "tab") {
       this.tab = target.dataset.tab ?? "habitat";
@@ -1665,6 +1699,7 @@ export class ParkView {
     if (open && this.statsOpen) this.toggleStats(false);
     if (open && this.goalsOpen) this.toggleGoals(false);
     if (open && this.staffPanel.open) this.toggleStaff(false);
+    if (!open) this.boardPick = null;
     this.boardOpen = open;
     this.board.hidden = !open;
     this.overlay.classList.toggle("fb-on", open);
@@ -1676,6 +1711,18 @@ export class ParkView {
   }
 
   /** The board: every line comes from `parkFeedback(zoo)`, i.e. from the shared park state. */
+  private openFeedback(target: HTMLElement): void {
+    const open = target.dataset.open;
+    if (open === "comment" && target.dataset.id) this.boardPick = { open: "comment", id: target.dataset.id };
+    else if (open === "topic" && target.dataset.topic && target.dataset.cat) this.boardPick = { open: "topic", topic: target.dataset.topic, category: target.dataset.cat as FbCategory };
+    else return;
+    const zoo = this.zoo();
+    if (zoo) this.renderBoard(zoo);
+    this.hooks.sound("click");
+    const body = this.board.querySelector<HTMLElement>(".fb-body");
+    if (body) body.scrollTop = 0;
+  }
+
   private renderBoard(zoo: ZooState): void {
     const report = parkFeedback(zoo);
     if (!report) return;
@@ -1683,14 +1730,35 @@ export class ParkView {
     const filter = this.boardFilter;
     const tab = (id: FbCategory | "all", label: string, count: number) =>
       `<button type="button" class="fb-tab${filter === id ? " on" : ""}" data-act="fb-filter" data-cat="${id}" aria-pressed="${filter === id}">${id === "all" ? "" : fbCategoryIcon(id, 16)}<b>${label}</b><em>${count}</em></button>`;
-    const go = (target: FbTarget | null) =>
-      target ? ` data-act="fb-go" data-kind="${target.kind}" data-tile="${target.tile}"${target.id !== undefined ? ` data-id="${target.id}"` : ""} data-label="${target.label.replace(/"/g, "&quot;")}" title="Zeigen: ${target.label.replace(/"/g, "&quot;")}"` : "";
+    const attr = (value: string) => value.replace(/"/g, "&quot;");
+    const go = (target: FbTarget) =>
+      ` data-act="fb-go" data-kind="${target.kind}" data-tile="${target.tile}"${target.id !== undefined ? ` data-id="${target.id}"` : ""} data-label="${attr(target.label)}"`;
     const comments = report.comments.filter((entry) => filter === "all" || entry.category === filter);
     const topics = report.topics.filter((entry) => filter === "all" || entry.category === filter).slice(0, 6);
+    const detail = this.boardPick ? feedbackDetail(zoo, this.boardPick) : null;
+    if (this.boardPick && !detail) this.boardPick = null;
+    const selectedComment = this.boardPick?.open === "comment" ? this.boardPick.id : null;
+    const selectedTopic = this.boardPick?.open === "topic" ? `${this.boardPick.topic}:${this.boardPick.category}` : null;
+    const detailHtml = detail ? `<section class="fb-detail ${detail.category}" aria-label="Eintrag im Detail">
+        <header><small>${FB_CATEGORY_NAME[detail.category]}</small><b>${detail.title}</b></header>
+        ${detail.name ? `<p class="fb-who">${detail.name}</p>` : ""}
+        <p class="fb-quote">${detail.text}</p>
+        <ul class="fb-facts">${detail.place ? `<li><b>Ort</b> ${detail.place}</li>` : `<li><b>Ort</b> Kein bestimmter Ort</li>`}${detail.count !== null ? `<li><b>Besucher</b> ${detail.count} äußern das</li>` : ""}${detail.facts.map((fact) => `<li>${fact}</li>`).join("")}</ul>
+        <div class="fb-detail-act">
+          ${detail.target ? `<button type="button" class="fb-go"${go(detail.target)}>${fbGoLabel(detail.target)}</button>` : ""}
+          <button type="button" class="fb-back" data-act="fb-back">Zurück zur Liste</button>
+        </div>
+      </section>` : "";
     const body = report.visitors <= 0
       ? `<p class="fb-empty">Noch keine Besucher im Park – sobald welche kommen, hängen hier ihre Kommentare.</p>`
-      : `<section class="fb-top" aria-label="Top-Themen"><h4>Top-Themen</h4><ol>${topics.map((topic) => `<li class="${topic.category}"><button type="button"${go(topic.target)}><span class="fb-ic">${fbIcon(topic.icon, 20)}</span><span class="fb-t">${topic.title}</span><i class="fb-n" title="${topic.count} Besucher">${topic.count}</i></button></li>`).join("") || `<li class="fb-none">Nichts in dieser Kategorie.</li>`}</ol></section>
-      <section class="fb-list" aria-label="Kommentare">${comments.map((entry) => `<article class="fb-c ${entry.category}"><span class="fb-av">${fbIcon(entry.icon, 28)}<span class="fb-badge">${fbCategoryIcon(entry.category, 14)}</span></span><div><header><b>${entry.name}</b><small>${FB_CATEGORY_NAME[entry.category]}</small></header><p>${entry.text}</p>${entry.target ? `<button type="button" class="fb-go"${go(entry.target)}>Zeigen: ${entry.target.label}</button>` : ""}</div></article>`).join("") || `<p class="fb-empty">Keine Kommentare in dieser Kategorie.</p>`}</section>`;
+      : `${detailHtml}<section class="fb-top" aria-label="Top-Themen"><h4>Top-Themen</h4><ol>${topics.map((topic) => {
+        const on = selectedTopic === `${topic.topic}:${topic.category}`;
+        return `<li class="${topic.category}"><button type="button" class="${on ? "on" : ""}" data-act="fb-open" data-open="topic" data-topic="${attr(topic.topic)}" data-cat="${topic.category}" data-kind="${topic.target?.kind ?? ""}"><span class="fb-ic">${fbIcon(topic.icon, 20)}</span><span class="fb-t">${topic.title}</span><i class="fb-n" title="${topic.count} Besucher">${topic.count}</i></button></li>`;
+      }).join("") || `<li class="fb-none">Nichts in dieser Kategorie.</li>`}</ol></section>
+      <section class="fb-list" aria-label="Kommentare">${comments.map((entry) => {
+        const on = selectedComment === entry.id;
+        return `<article class="fb-c ${entry.category}${on ? " on" : ""}"><button type="button" class="fb-open" data-act="fb-open" data-open="comment" data-id="${attr(entry.id)}" data-kind="${entry.target?.kind ?? ""}"><span class="fb-av">${fbIcon(entry.icon, 28)}<span class="fb-badge">${fbCategoryIcon(entry.category, 14)}</span></span><div><header><b>${entry.name}</b><small>${FB_CATEGORY_NAME[entry.category]}</small></header><p>${entry.text}</p></div></button></article>`;
+      }).join("") || `<p class="fb-empty">Keine Kommentare in dieser Kategorie.</p>`}</section>`;
     const html = `
       <header class="fb-head"><h3>${fbIcon("board", 20)} Feedback-Tafel</h3><button type="button" class="fb-x" data-act="board" aria-label="Tafel schließen">×</button></header>
       <nav class="fb-tabs" aria-label="Kategorien">${tab("all", "Alle", total)}${FB_CATEGORIES.map((cat) => tab(cat, FB_CATEGORY_NAME[cat], report.counts[cat])).join("")}</nav>
@@ -1711,7 +1779,7 @@ export class ParkView {
     const zoo = this.zoo();
     if (!scene || !zoo || !Number.isFinite(target.tile)) return;
     const at = target.kind === "habitat" ? habitatWorld(target.tile) : tileWorld(target.tile);
-    const compact = window.innerWidth < 700;
+    const compact = window.innerWidth < 700 || window.innerHeight <= 520;
     this.hooks.sound("click");
     scene.flyTo(at.x, at.z, Math.min(scene.distance, compact ? 24 : 20));
     this.ping?.el.remove();
@@ -1994,7 +2062,7 @@ export class ParkView {
       showCoaster: (id: number, edit = false) => this.city && this.ridePanel.showCoaster(this.city, id, edit),
       showGate: () => this.city && this.ridePanel.showGate(this.city),
       wide: () => this.wide,
-      board: () => ({ open: this.boardOpen, filter: this.boardFilter }),
+      board: () => ({ open: this.boardOpen, filter: this.boardFilter, pick: this.boardPick, detail: this.zoo() && this.boardPick ? feedbackDetail(this.zoo()!, this.boardPick) : null }),
       handsUp: () => this.hands.state(),
       handsPress: () => this.hands.press(),
       toggleGoals: (open: boolean) => this.toggleGoals(open),
