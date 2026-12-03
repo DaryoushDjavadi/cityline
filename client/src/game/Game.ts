@@ -135,6 +135,7 @@ import {
   cityBlocked,
   cityGroundY,
   cityStart,
+  cityStreetStart,
 } from "../../../shared/src/index.ts";
 import { isLevelOpen, loadPlayerName, loadUnlockedLevel, savePlayerName, unlockAfterWin } from "../ui/levelProgress.ts";
 import { isCompactHud, onCompactHudChange } from "../ui/layout.ts";
@@ -470,9 +471,14 @@ export class Game {
       canvas: () => this.canvas,
       blocked: (x, z) => cityBlocked(this.city, x, z),
       groundY: (x, z) => cityGroundY(this.city, x, z),
-      pose: (x, y, z, yaw, pitch) => this.camera.setWalkPose(x, y, z, yaw, pitch),
+      pose: (x, y, z, yaw, pitch) => {
+        this.view.setWalking(true, x, z);
+        this.camera.setWalkPose(x, y, z, yaw, pitch);
+      },
+      rescue: (x, z) => cityStart(this.city, x, z),
       pick: () => false,
       ended: () => {
+        this.view.setWalking(false);
         this.camera.endWalk();
         document.querySelector("#toggle-walk")?.setAttribute("aria-pressed", "false");
         this.resize();
@@ -1000,7 +1006,50 @@ export class Game {
         self.walk.pitch = pitch;
         self.walk.y = cityGroundY(self.city, at.x, at.z) + WALK_EYE;
       },
-      walkState: () => ({ active: self.walk.active, x: self.walk.x, z: self.walk.z, y: self.walk.y, yaw: self.walk.yaw, pitch: self.walk.pitch, locked: self.walk.pointerLocked, blocked: cityBlocked(self.city, self.walk.x, self.walk.z) }),
+      walkState: () => {
+        const cell = worldToCell(self.city, self.walk.x, self.walk.z);
+        let beside = 0;
+        if (cell) {
+          for (let dy = -1; dy <= 1; dy += 1) {
+            for (let dx = -1; dx <= 1; dx += 1) {
+              if (!inBounds(self.city, cell.x + dx, cell.y + dy)) continue;
+              const i = cellIndex(self.city, cell.x + dx, cell.y + dy);
+              if ((self.city.levels[i] > 0 && self.city.zones[i] !== Zone.None) || (self.city.services[i] !== ServiceKind.None && self.city.services[i] !== ServiceKind.Lamp)) beside += 1;
+            }
+          }
+        }
+        return { active: self.walk.active, x: self.walk.x, z: self.walk.z, y: self.walk.y, yaw: self.walk.yaw, pitch: self.walk.pitch, locked: self.walk.pointerLocked, blocked: cityBlocked(self.city, self.walk.x, self.walk.z), onRoad: !!cell && isRoad(self.city, cellIndex(self.city, cell.x, cell.y)), beside };
+      },
+      /** The nearest house to the walker and a spot in front of its door (tests, screenshots). */
+      walkFacade() {
+        let best: { x: number; z: number; sx: number; sz: number; yaw: number; d: number } | null = null;
+        for (let y = 0; y < self.city.height; y += 1) {
+          for (let x = 0; x < self.city.width; x += 1) {
+            const i = cellIndex(self.city, x, y);
+            if (self.city.levels[i] <= 0 || self.city.zones[i] === Zone.None || self.city.zones[i] === Zone.Farm) continue;
+            const at = cellToWorld(self.city, x, y);
+            const d = Math.hypot(at.x - self.walk.x, at.z - self.walk.z);
+            if (best && d >= best.d) continue;
+            for (const [dx, dy] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
+              if (!inBounds(self.city, x + dx, y + dy) || !isRoad(self.city, cellIndex(self.city, x + dx, y + dy))) continue;
+              const sx = at.x + dx * 8.2;
+              const sz = at.z + dy * 8.2;
+              if (cityBlocked(self.city, sx, sz)) continue;
+              best = { x: at.x, z: at.z, sx, sz, yaw: Math.atan2(dx, dy), d };
+              break;
+            }
+          }
+        }
+        if (!best) return null;
+        self.walk.x = best.sx;
+        self.walk.z = best.sz;
+        self.walk.yaw = best.yaw;
+        self.walk.pitch = 0.04;
+        self.walk.y = cityGroundY(self.city, best.sx, best.sz) + WALK_EYE;
+        return { x: best.x, z: best.z, standX: best.sx, standZ: best.sz };
+      },
+      /** Largest gap between trees/stones and the terrain under them (world units). */
+      groundError: () => self.view.groundError(),
       walkBlockedAt: (cx: number, cy: number) => {
         const at = cellToWorld(self.city, cx, cy);
         return cityBlocked(self.city, at.x, at.z);
@@ -1136,12 +1185,12 @@ export class Game {
     this.hud.hideInspect();
     this.focus = null;
     this.setTool("inspect");
-    const start = cityStart(this.city, this.camera.target.x, this.camera.target.z);
+    const start = cityStreetStart(this.city, this.camera.target.x, this.camera.target.z);
     if (!start) {
       this.flash("Hier ist kein Platz zum Laufen. Schau zuerst auf eine Straße.");
       return false;
     }
-    this.walk.enter(start.x, start.z, this.camera.azimuth);
+    this.walk.enter(start.x, start.z, start.yaw);
     document.querySelector("#toggle-walk")?.setAttribute("aria-pressed", "true");
     return true;
   }

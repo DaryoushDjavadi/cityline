@@ -54,44 +54,41 @@ async function clean(page: Page): Promise<void> {
 }
 const zooCmd = (page: Page, zoo: Record<string, unknown>) => e2e<{ funds: number }>(page, "apply", { type: "zoo", zoo });
 
-/** A street with houses on both sides, a Tierpark at its end. Returns the street cells. */
-async function city(page: Page) {
-  const idx0 = (x: number, y: number) => e2e<number>(page, "cellIndex", x, y);
-  const area = await e2e<{ x: number; y: number }>(page, "findArea", 9, 5);
+/** A Tierpark service at the end of a short road (the park itself is built by tierpark()). */
+async function parkCity(page: Page): Promise<void> {
   const idx = (x: number, y: number) => e2e<number>(page, "cellIndex", x, y);
-  const road: number[] = [];
-  for (let k = 0; k < 9; k += 1) road.push(await idx(area.x + k, area.y + 3));
-  await e2e(page, "apply", { type: "road", cells: road });
   const spot = await e2e<{ x: number; y: number }>(page, "findArea", 3, 4);
-  await e2e(page, "apply", { type: "road", cells: [await idx0(spot.x, spot.y + 3), await idx0(spot.x + 1, spot.y + 3), await idx0(spot.x + 2, spot.y + 3)] });
-  await (e2e(page, "apply", { type: "service", index: await idx0(spot.x + 1, spot.y + 1), kind: 20 }));
-  // Solid buildings on both sides of the street (services stay; houses would need real growth).
-  let placed = 0;
-  for (const k of [3, 4]) for (const dy of [2, 4]) {
-    const r = await e2e<{ ok: boolean }>(page, "apply", { type: "service", index: await idx(area.x + k, area.y + dy), kind: 4 });
-    if (r?.ok !== false) placed += 1;
-  }
-  console.log(`Gebäude an der Straße: ${placed}`);
-  await e2e(page, "lookAt", area.x + 3, area.y + 3, 40, 0.9);
-  await wait(page, 700);
-  return area;
+  await e2e(page, "apply", { type: "road", cells: [await idx(spot.x, spot.y + 3), await idx(spot.x + 1, spot.y + 3), await idx(spot.x + 2, spot.y + 3)] });
+  await e2e(page, "apply", { type: "service", index: await idx(spot.x + 1, spot.y + 1), kind: 20 });
 }
 async function tierpark(page: Page): Promise<void> {
   const idx = (x: number, y: number) => e2e<number>(page, "cellIndex", x, y);
   await e2e(page, "advanceZoo", 2);
   for (const cells of [line(20, 4, 20, 36), line(5, 20, 35, 20), line(8, 8, 32, 8)]) await zooCmd(page, { op: "pbuild", kind: "path", cells });
-  for (const [kind, cell] of [["wald", P(21, 33)], ["savanne", P(15, 26)], ["wiese", P(21, 14)]] as [string, number][]) await zooCmd(page, { op: "pbuild", kind, cells: [cell] });
-  for (const [kind, cells] of [["food", [P(19, 31)]], ["bench", [P(19, 24), P(21, 24)]], ["tree", [P(7, 23), P(28, 16), P(35, 26), P(6, 3), P(29, 2)]], ["flowers", [P(18, 38), P(22, 38), P(19, 12)]], ["toilet", [P(21, 20)]]] as const) await zooCmd(page, { op: "pbuild", kind, cells });
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    for (const [kind, cell] of [["wald", P(21, 33)], ["savanne", P(15, 26)], ["wiese", P(21, 14)]] as [string, number][]) await zooCmd(page, { op: "pbuild", kind, cells: [cell] });
+    const habitats = await page.evaluate(() => (window as unknown as { __citylineE2E: { zoo(): { habitats: unknown[] } | null } }).__citylineE2E.zoo()?.habitats.length ?? 0);
+    if (habitats >= 3) break;
+    console.log(`warn: Gehege noch nicht gebaut (${habitats}), Versuch ${attempt + 1}`);
+    await wait(page, 1000);
+  }
+  for (const [kind, cells] of [["food", [P(19, 31)]], ["bench", [P(19, 24), P(21, 24)]], ["tree", [P(7, 23), P(28, 16), P(35, 26), P(6, 3), P(29, 2)]], ["flowers", [P(18, 38), P(19, 12)]], ["toilet", [P(23, 21)]]] as const) await zooCmd(page, { op: "pbuild", kind, cells });
   const buy = (cell: number, species: string) => zooCmd(page, { op: "buy", cell, species, origin: "breeder" });
-  for (const s of ["monkey", "redpanda"]) await buy(P(21, 33), s);
-  for (const s of ["giraffe", "zebra"]) await buy(P(15, 26), s);
+  const buys: unknown[] = [];
+  for (const s of ["monkey", "redpanda"]) buys.push(await buy(P(21, 33), s));
+  for (const s of ["giraffe", "zebra"]) buys.push(await buy(P(15, 26), s));
   await e2e(page, "advanceZoo", 30);
-  await pk(page, "enter");
+  await page.waitForFunction(() => { const z = (window as unknown as { __citylineE2E: { zoo(): { animals?: unknown[] } | null } }).__citylineE2E.zoo(); return Boolean(z && (z.animals?.length ?? 0) >= 4); }, undefined, { timeout: 15_000 }).catch(async () => console.log("warn: Tierpark-Zustand noch nicht synchron", JSON.stringify(await page.evaluate(() => { const z = (window as unknown as { __citylineE2E: { zoo(): { animals: unknown[]; habitats: unknown[] } | null } }).__citylineE2E.zoo(); return z && { a: z.animals.length, h: z.habitats.length }; })), JSON.stringify(buys)));
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    await pk(page, "enter");
+    if (await page.locator(".pk-walkbtn").waitFor({ state: "visible", timeout: 5000 }).then(() => true, () => false)) break;
+  }
+  await page.locator(".pk-walkbtn").waitFor({ state: "visible", timeout: 5000 });
   await wait(page, 1500);
  
 }
 
-type WS = { active: boolean; x: number; z: number; y: number; yaw: number; pitch: number; locked: boolean; blocked: boolean; walking?: boolean };
+type WS = { active: boolean; x: number; z: number; y: number; yaw: number; pitch: number; locked: boolean; blocked: boolean; walking?: boolean; onRoad: boolean; beside: number };
 const cityWalk = (page: Page) => e2e<WS>(page, "walkState");
 const parkWalk = (page: Page) => pk<WS>(page, "walkState");
 const hold = async (page: Page, key: string, ms: number) => { await page.keyboard.down(key); await wait(page, ms); await page.keyboard.up(key); await wait(page, 120); };
@@ -134,126 +131,25 @@ if (!process.env.MOBILE_ONLY) {
 const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
 page.on("pageerror", (err) => { errors.push(String(err)); console.log("pageerror:", String(err)); });
 page.on("console", (msg) => { if (msg.type() === "error") errors.push(msg.text()); });
+let a: WS;
+let b: WS;
 await boot(page);
-const area = await city(page);
+await parkCity(page);
 await clean(page);
-const overview = await calls(page);
-check(await page.locator("#toggle-walk").isVisible(), "Stadt: Knopf „Zu Fuß“ sichtbar");
-const camBefore = await e2e<{ x: number; y: number }>(page, "focusCell");
-await page.locator("#toggle-walk").click();
-await wait(page, 500);
-check((await cityWalk(page)).active, "Stadt: Zu Fuß aktiv");
-check(await page.evaluate(() => document.body.dataset.walk === "on"), "Stadt: Oberfläche im Gehmodus");
-check(!(await page.locator("#topbar").isVisible().catch(() => false)), "Stadt: Leiste ausgeblendet");
-check(await page.locator("#walk-hud-city .walk-exit").isVisible(), "Stadt: Beenden-Knopf sichtbar");
-check((await page.locator("#toggle-walk").getAttribute("aria-pressed")) === "true", "Stadt: Knopf-Zustand gedrückt");
-// Along the street.
-await e2e(page, "walkAt", area.x + 0, area.y + 3, -Math.PI / 2, -0.04);
-await wait(page, 500);
-let a = await cityWalk(page);
-check(!a.blocked, "Stadt: Start auf der Straße frei");
-await hold(page, "w", 1000);
-let b = await cityWalk(page);
-check(b.x - a.x > 4 && b.x - a.x < 9 && !b.blocked, `Stadt: W geht vorwärts (${(b.x - a.x).toFixed(1)} Einheiten in 1 s)`);
-await hold(page, "s", 500);
-const c = await cityWalk(page);
-check(b.x - c.x > 1.5, "Stadt: S geht zurück");
-await hold(page, "ArrowLeft", 400);
-check(Math.abs((await cityWalk(page)).yaw - -Math.PI / 2) > 0.3, "Stadt: Pfeil links dreht");
-await e2e(page, "walkAt", area.x + 3, area.y + 3, -Math.PI / 2, -0.04);
-await wait(page, 500);
-check(await page.evaluate(() => (window as unknown as { __cityline: { ready: boolean } }).__cityline.ready), "Stadt: Bild läuft");
-await shot(page, "01-stadt-strasse.png");
-const walkCity = await calls(page);
-// Collision: house wall (south), then run into it.
-await e2e(page, "walkAt", area.x + 3, area.y + 3, Math.PI, 0);
-a = await cityWalk(page);
-await hold(page, "w", 2200);
-b = await cityWalk(page);
-check(!b.blocked && Math.abs(b.z - a.z) < 6, `Stadt: Hauswand hält auf (${Math.abs(b.z - a.z).toFixed(1)} Einheiten, nicht blockiert)`);
-// Run against the same wall: slide along it.
-await e2e(page, "walkAt", area.x + 3, area.y + 3, Math.PI * 0.75, 0);
-a = await cityWalk(page);
-await hold(page, "w", 1500);
-b = await cityWalk(page);
-check(!b.blocked && dist(a, b) > 1.5, "Stadt: an der Wand entlang gleiten");
-// Mouse look.
-const yaw0 = (await cityWalk(page)).yaw;
-const canvas = (await page.locator("#view").boundingBox())!;
-await page.mouse.move(canvas.x + 640, canvas.y + 400);
-await page.mouse.down();
-await page.mouse.move(canvas.x + 760, canvas.y + 410, { steps: 6 });
-await page.mouse.up();
-await wait(page, 200);
-const look = await cityWalk(page);
-check(Math.abs(look.yaw - yaw0) > 0.1 || look.locked, "Stadt: Maus dreht den Blick");
-// Water + map edge: run toward the sea from the coast.
-const coast = await e2e<{ x: number; y: number } | null>(page, "findCoast");
-if (coast) {
-  await e2e(page, "walkAt", coast.x, coast.y, 0, 0);
-  for (const yaw of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
-    await e2e(page, "walkAt", coast.x, coast.y, yaw, 0);
-    await hold(page, "w", 1800);
-    if ((await cityWalk(page)).blocked) { check(false, "Stadt: Küste: in Wasser/Hindernis gelaufen"); break; }
-  }
-  check(!(await cityWalk(page)).blocked, "Stadt: an der Küste nicht ins Wasser gelaufen");
-}
-const rim = await page.evaluate(() => {
-  const E = (window as unknown as { __citylineE2E: E2E }).__citylineE2E;
-  for (let k = 8; k < 56; k += 1) {
-    if (!E.walkBlockedAt(2, k)) return { x: 2, y: k, yaw: Math.PI / 2 };
-    if (!E.walkBlockedAt(61, k)) return { x: 61, y: k, yaw: -Math.PI / 2 };
-    if (!E.walkBlockedAt(k, 2)) return { x: k, y: 2, yaw: 0 };
-    if (!E.walkBlockedAt(k, 61)) return { x: k, y: 61, yaw: Math.PI };
-  }
-  return null;
-});
-if (rim) { await e2e(page, "walkAt", rim.x, rim.y, rim.yaw, 0); await hold(page, "w", 3500); } else console.log("kein Land am Kartenrand auf dieser Karte (siehe walk-tests)");
-const edge = await cityWalk(page);
-console.log("Rand:", JSON.stringify(edge));
-check(!edge.blocked && Math.abs(edge.x) < 320 && Math.abs(edge.z) < 320, "Stadt: Kartenrand hält auf");
-// Exit with Escape: previous camera and UI come back.
-await page.keyboard.press("Escape");
-await wait(page, 500);
-check(!(await cityWalk(page)).active, "Stadt: Esc beendet Zu Fuß");
-check(await page.locator("#topbar").isVisible(), "Stadt: Leiste wieder da");
-check(await page.evaluate(() => document.body.dataset.walk !== "on"), "Stadt: Gehmodus aus");
-const after = await calls(page);
-check(after.drawCalls > 0, "Stadt: Kamera zurück, Bild läuft");
-// Exit button.
-await page.locator("#toggle-walk").click();
-await wait(page, 300);
-check((await cityWalk(page)).active, "Stadt: erneut Zu Fuß");
-await page.evaluate(() => document.querySelector<HTMLElement>("#walk-hud-city .walk-exit")!.click());
-await wait(page, 300);
-check(!(await cityWalk(page)).active, "Stadt: Beenden-Knopf beendet");
-void camBefore;
-console.log(`Draw-Calls Stadt: Übersicht ${overview.drawCalls} · zu Fuß ${walkCity.drawCalls} (Dreiecke ${overview.triangles} → ${walkCity.triangles})`);
-check(walkCity.drawCalls <= overview.drawCalls * 1.3 + 40, "Stadt: Draw-Calls zu Fuß nicht höher als in der Übersicht");
-
-// Night, city.
-await page.locator("#toggle-walk").click();
-await wait(page, 300);
-await e2e(page, "walkAt", area.x + 3, area.y + 3, -Math.PI / 2, -0.04);
-await e2e(page, "setHour", 12);
-await wait(page, 1200);
-const dayL = await luminance(page);
-await e2e(page, "setHour", 23);
-await wait(page, 1800);
-const nightL = await luminance(page);
-console.log(`Helligkeit Stadt: Tag ${dayL.toFixed(3)} · Nacht ${nightL.toFixed(3)}`);
-check(nightL > dayL * 0.4, "Stadt: Nacht nur leicht dunkler (nicht schwarz)");
-await shot(page, "04-nacht-stadt.png");
-await e2e(page, "setHour", 12);
-await page.keyboard.press("Escape");
-await wait(page, 300);
-
 // ================================================================ park
 await tierpark(page);
 check((await page.locator(".pk-walkbtn").count()) === 1 && (await page.locator(".pk-walkbtn").isVisible()), "Park: Knopf „Zu Fuß“ in der Leiste");
 check((await page.locator(".pk-fbbtn").count()) === 1, "Park: Knopf „Feedback“ bleibt");
 const board = await pk<{ tile: number; x: number; z: number } | null>(page, "boardAt");
 check(!!board, "Park: Hinweistafel steht im Park");
+// The board's tile is reserved: nothing can be built on it and clearing it does nothing.
+{
+  const tileCode = async (t: number) => (await e2e<{ park: { tiles: string } }>(page, "zoo")).park.tiles.charCodeAt(t);
+  const grass = await tileCode(P(2, 2));
+  for (const kind of ["path", "toilet", "tree", "bench", "flowers", "food"]) await zooCmd(page, { op: "pbuild", kind, cells: [board!.tile] });
+  await zooCmd(page, { op: "pclear", cells: [board!.tile] });
+  check((await tileCode(board!.tile)) === grass && (await pk<{ tile: number } | null>(page, "boardAt"))?.tile === board!.tile, "Park: Tafel-Feld ist reserviert (nichts baubar, Abriss ändert nichts)");
+}
 await pk(page, "lookAt", board!.tile, 22, 0.35);
 await wait(page, 600);
 await shot(page, "07-hinweistafel-3d.png");
@@ -268,6 +164,7 @@ check(p.y > 1.2 && p.y < 2.4, `Park: Augenhöhe (${p.y.toFixed(2)})`);
 check(await page.evaluate(() => document.body.dataset.walk === "on"), "Park: Oberfläche im Gehmodus");
 check(!(await page.locator(".pk-top").isVisible()), "Park: obere Leiste ausgeblendet");
 check(await page.locator("#walk-hud-park .walk-exit").isVisible(), "Park: Beenden-Knopf sichtbar");
+check((await page.evaluate(() => { const w = document.querySelector(".walking"); if (!w) return null; const el = document.createElement("div"); el.className = "pk-think"; w.append(el); const d = getComputedStyle(el).display; el.remove(); return d; })) === "none", "Park: Gedankenblasen beim Gehen ausgeblendet");
 // Walk along the main path.
 await pk(page, "walkAt", 20, 8, Math.PI, -0.05);
 await wait(page, 400);
@@ -311,6 +208,11 @@ check(await page.locator("#pk-fb").isVisible(), "Park: Feedback-Tafel offen");
 await shot(page, "06-tafel-zu-fuss.png");
 const toiletText = await page.locator("#pk-fb").innerText();
 check(toiletText.length > 50, "Tafel hat Kommentare");
+{
+  const gos = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>("#pk-fb .fb-c")].filter((c) => /Toilette/i.test(c.textContent ?? "")).map((c) => c.querySelector(".fb-go")?.textContent?.trim() ?? ""));
+  console.log("Toiletten-Kommentare:", JSON.stringify(gos));
+  check(gos.length > 0 && gos.every((g) => g === "Zeigen: Toilette"), `Park: Toiletten-Kommentare zeigen auf die Toilette (${gos.join(" | ")})`);
+}
 await pk(page, "toggleBoard", false);
 // (The park scene has no day/night cycle: the light is constant, so there is no park night.)
 await pk(page, "walkAt", 20, 12, Math.PI, -0.05);
@@ -332,9 +234,129 @@ check((await parkWalk(page)).active, "Park: erneut Zu Fuß");
 await page.evaluate(() => document.querySelector<HTMLElement>("#walk-hud-park .walk-exit")!.click());
 await wait(page, 300);
 check(!(await parkWalk(page)).active, "Park: Beenden-Knopf beendet");
-await page.close();
-
+// ================================================================ city (real houses: the look showcase)
+await pk(page, "leave");
+await e2e(page, "showcase", 9);
+await wait(page, 1500);
+await clean(page);
+const overview = await calls(page);
+check(await page.locator("#toggle-walk").isVisible(), "Stadt: Knopf „Zu Fuß“ sichtbar");
+await page.locator("#toggle-walk").click();
+await wait(page, 700);
+a = await cityWalk(page);
+check(a.active, "Stadt: Zu Fuß aktiv");
+check(a.onRoad && a.beside >= 1 && !a.blocked, `Stadt: Start auf einer Straße zwischen Häusern, nicht in einem Gebäude (Nachbarfelder mit Gebäuden: ${a.beside})`);
+check(await page.evaluate(() => document.body.dataset.walk === "on"), "Stadt: Oberfläche im Gehmodus");
+check(!(await page.locator("#topbar").isVisible().catch(() => false)), "Stadt: Leiste ausgeblendet");
+check(await page.evaluate(() => !document.elementsFromPoint(window.innerWidth / 2, window.innerHeight - 22).some((e) => e.tagName === "FOOTER")), "Stadt: kein dunkler Balken unten (Fußzeile aus)");
+check(await page.locator("#walk-hud-city .walk-exit").isVisible(), "Stadt: Beenden-Knopf sichtbar");
+check((await page.locator("#toggle-walk").getAttribute("aria-pressed")) === "true", "Stadt: Knopf-Zustand gedrückt");
+await wait(page, 300);
+await shot(page, "01-stadt-strasse.png");
+const walkCity = await calls(page);
+// Along the street.
+const w0 = await cityWalk(page);
+await hold(page, "w", 1000);
+const w1 = await cityWalk(page);
+check(dist(w0, w1) > 4 && dist(w0, w1) < 9 && !w1.blocked, `Stadt: W geht vorwärts (${dist(w0, w1).toFixed(1)} Einheiten in 1 s)`);
+const c0 = await cityWalk(page);
+await hold(page, "s", 500);
+check(dist(c0, await cityWalk(page)) > 1.5, "Stadt: S geht zurück");
+const yawA = (await cityWalk(page)).yaw;
+await hold(page, "ArrowLeft", 400);
+check(Math.abs((await cityWalk(page)).yaw - yawA) > 0.3, "Stadt: Pfeil links dreht");
+// Close to a facade: windows, door, roof overhang; the wall stops us.
+const fac = await e2e<{ x: number; z: number } | null>(page, "walkFacade");
+check(!!fac, "Stadt: ein Haus mit Straßenseite gefunden");
+await wait(page, 500);
+await shot(page, "02-stadt-fassade.png");
+a = await cityWalk(page);
+await hold(page, "w", 2500);
+const wall = await cityWalk(page);
+const toWall = Math.hypot(fac!.x - wall.x, fac!.z - wall.z);
+check(!wall.blocked && dist(a, wall) < 6.5 && toWall > 2.2, `Stadt: Hauswand hält auf (Weg ${dist(a, wall).toFixed(1)}, Abstand zur Hausmitte ${toWall.toFixed(1)}, nicht blockiert)`);
+// Slide along the wall.
+await e2e(page, "walkFacade");
+{
+  const s0 = await cityWalk(page);
+  await page.keyboard.down("a");
+  await page.keyboard.down("w");
+  await wait(page, 1200);
+  await page.keyboard.up("w");
+  await page.keyboard.up("a");
+  const s1 = await cityWalk(page);
+  check(!s1.blocked && dist(s0, s1) > 1.5, "Stadt: an der Wand entlang gleiten");
 }
+// Props sit on the terrain (trees, stones).
+const ground = await e2e<{ trees: number; stones: number; count: number }>(page, "groundError");
+console.log(`Bodenabstand Bäume/Steine: ${ground.trees.toFixed(3)} / ${ground.stones.toFixed(3)} (${ground.count} Teile)`);
+check(ground.count > 20 && ground.trees < 0.05 && ground.stones < 0.05, "Stadt: Bäume und Steine stehen auf dem Gelände");
+// Mouse look.
+const yaw0 = (await cityWalk(page)).yaw;
+const canvas = (await page.locator("#view").boundingBox())!;
+await page.mouse.move(canvas.x + 640, canvas.y + 400);
+await page.mouse.down();
+await page.mouse.move(canvas.x + 760, canvas.y + 410, { steps: 6 });
+await page.mouse.up();
+await wait(page, 200);
+const look = await cityWalk(page);
+check(Math.abs(look.yaw - yaw0) > 0.1 || look.locked, "Stadt: Maus dreht den Blick");
+// Water + map edge.
+const coast = await e2e<{ x: number; y: number } | null>(page, "findCoast");
+if (coast) {
+  for (const yaw of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
+    await e2e(page, "walkAt", coast.x, coast.y, yaw, 0);
+    await hold(page, "w", 1800);
+    if ((await cityWalk(page)).blocked) { check(false, "Stadt: Küste: in Wasser/Hindernis gelaufen"); break; }
+  }
+  check(!(await cityWalk(page)).blocked, "Stadt: an der Küste nicht ins Wasser gelaufen");
+}
+const rim = await page.evaluate(() => {
+  const E = (window as unknown as { __citylineE2E: E2E }).__citylineE2E;
+  for (let k = 8; k < 56; k += 1) {
+    if (!E.walkBlockedAt(2, k)) return { x: 2, y: k, yaw: Math.PI / 2 };
+    if (!E.walkBlockedAt(61, k)) return { x: 61, y: k, yaw: -Math.PI / 2 };
+    if (!E.walkBlockedAt(k, 2)) return { x: k, y: 2, yaw: 0 };
+    if (!E.walkBlockedAt(k, 61)) return { x: k, y: 61, yaw: Math.PI };
+  }
+  return null;
+});
+if (rim) { await e2e(page, "walkAt", rim.x, rim.y, rim.yaw, 0); await hold(page, "w", 3500); } else console.log("kein Land am Kartenrand auf dieser Karte (siehe walk-tests)");
+const edge = await cityWalk(page);
+check(!edge.blocked && Math.abs(edge.x) < 320 && Math.abs(edge.z) < 320, "Stadt: Kartenrand hält auf");
+// Exit with Escape: previous camera and UI come back.
+await page.keyboard.press("Escape");
+await wait(page, 500);
+check(!(await cityWalk(page)).active, "Stadt: Esc beendet Zu Fuß");
+check(await page.locator("#topbar").isVisible(), "Stadt: Leiste wieder da");
+check(await page.evaluate(() => document.body.dataset.walk !== "on"), "Stadt: Gehmodus aus");
+check((await calls(page)).drawCalls > 0, "Stadt: Kamera zurück, Bild läuft");
+await page.locator("#toggle-walk").click();
+await wait(page, 300);
+check((await cityWalk(page)).active, "Stadt: erneut Zu Fuß");
+await page.evaluate(() => document.querySelector<HTMLElement>("#walk-hud-city .walk-exit")!.click());
+await wait(page, 300);
+check(!(await cityWalk(page)).active, "Stadt: Beenden-Knopf beendet");
+console.log(`Draw-Calls Stadt: Übersicht ${overview.drawCalls} · zu Fuß ${walkCity.drawCalls} (Dreiecke ${overview.triangles} → ${walkCity.triangles})`);
+check(walkCity.drawCalls <= overview.drawCalls * 1.3 + 40, "Stadt: Draw-Calls zu Fuß nicht höher als in der Übersicht");
+// Night, city.
+await page.locator("#toggle-walk").click();
+await wait(page, 300);
+await e2e(page, "walkFacade");
+await e2e(page, "setHour", 12);
+await wait(page, 1200);
+const dayL = await luminance(page);
+await e2e(page, "setHour", 22);
+await wait(page, 1800);
+const nightL = await luminance(page);
+console.log(`Helligkeit Stadt: Tag ${dayL.toFixed(3)} · Nacht ${nightL.toFixed(3)}`);
+check(nightL > dayL * 0.4, "Stadt: Nacht nur leicht dunkler (nicht schwarz)");
+await shot(page, "04-nacht-stadt.png");
+await page.keyboard.press("Escape");
+await wait(page, 300);
+await page.close();
+}
+
 // ================================================================ mobile
 const sessions = new WeakMap<Page, Awaited<ReturnType<BrowserContext["newCDPSession"]>>>();
 async function touch(ctx: BrowserContext, p: Page, type: "touchStart" | "touchMove" | "touchEnd", x?: number, y?: number, id = 1) {
@@ -346,7 +368,7 @@ async function touch(ctx: BrowserContext, p: Page, type: "touchStart" | "touchMo
 async function cdpShot(ctx: BrowserContext, p: Page, name: string) {
   let s = sessions.get(p);
   if (!s) { s = await ctx.newCDPSession(p); sessions.set(p, s); }
-  const { data } = await s.send("Page.captureScreenshot", { format: "png" });
+  const { data } = await s.send("Page.captureScreenshot", { format: "png", fromSurface: true });
   writeFileSync(path.join(SHOTS, name), Buffer.from(data, "base64"));
 }
 for (const [w, h] of [[390, 844], [844, 390]] as const) {
@@ -354,17 +376,53 @@ for (const [w, h] of [[390, 844], [844, 390]] as const) {
   const m = await ctx.newPage();
   m.on("pageerror", (err) => { errors.push(String(err)); console.log("pageerror:", String(err)); });
   await boot(m);
-  const mArea = await city(m);
+  await parkCity(m);
   await clean(m);
   const tag = `${w}x${h}`;
+  // park
+  await tierpark(m);
+  await wait(m, 1200);
+  const pb = await inScreen(m, ".pk-walkbtn");
+  check(pb.ok && (pb.h ?? 0) >= 32 && (pb.w ?? 0) >= 32, `Mobil ${tag}: Park-Knopf „Zu Fuß“ im Bild (${pb.w}×${pb.h})`);
+  await m.locator(".pk-walkbtn").tap();
+  await wait(m, 500);
+  check((await parkWalk(m)).active, `Mobil ${tag}: Park Zu Fuß aktiv`);
+  await pk(m, "walkAt", 20, 12, Math.PI, -0.05);
+  await wait(m, 400);
+  const pst = (await m.locator("#walk-hud-park .walk-stick").boundingBox())!;
+  const px = pst.x + pst.width / 2, py = pst.y + pst.height / 2;
+  const q0 = await parkWalk(m);
+  await touch(ctx, m, "touchStart", px, py);
+  for (let k = 1; k <= 8; k += 1) await touch(ctx, m, "touchMove", px, py - k * 5);
+  await wait(m, 1200);
+  const q1 = await parkWalk(m);
+  check(dist(q0, q1) > 1.5 && !q1.blocked, `Mobil ${tag}: Park Steuerknüppel (${dist(q0, q1).toFixed(1)} Einheiten)`);
+  if (w < h) await cdpShot(ctx, m, "05-mobil-joystick-park.png");
+  await touch(ctx, m, "touchEnd");
+  // tap a habitat
+  await pk(m, "walkAt", 20, 33, -Math.PI / 2, -0.12);
+  await wait(m, 400);
+  const cv = (await m.locator("#park-canvas").boundingBox())!;
+  await m.touchscreen.tap(cv.x + cv.width / 2, cv.y + cv.height / 2);
+  await wait(m, 600);
+  const panelVisible = await m.evaluate(() => { const e = document.querySelector<HTMLElement>("#zoo-panel"); return !!e && !e.hidden && e.getBoundingClientRect().height > 40; });
+  check(panelVisible, `Mobil ${tag}: Tippen auf Gehege öffnet das Panel`);
+  check(!(await inScreen(m, "#walk-hud-park .walk-stick")).ok, `Mobil ${tag}: Steuerknüppel weicht dem Panel`);
+  if (w < h) await m.screenshot({ path: path.join(SHOTS, "05-mobil-gehege-panel.png") });
+  await pk(m, "walkExit");
+  await pk(m, "leave");
+  await e2e(m, "showcase", 9);
+  await wait(m, 1500);
+  await clean(m);
   const btn = await inScreen(m, "#toggle-walk");
   check(btn.ok && (btn.h ?? 0) >= 32, `Mobil ${tag}: Knopf „Zu Fuß“ im Bild und groß genug (${btn.w}×${btn.h})`);
   // Tap the dock button (the dock may need the more-menu: use dispatch click if hidden).
   await m.locator("#toggle-walk").tap();
   await wait(m, 500);
   check((await cityWalk(m)).active, `Mobil ${tag}: Stadt Zu Fuß aktiv`);
-  await e2e(m, "walkAt", mArea.x + 2, mArea.y + 3, -Math.PI / 2, -0.04);
-  await wait(m, 400);
+  await wait(m, 500);
+  const ms = await cityWalk(m);
+  check(ms.onRoad && ms.beside >= 1 && !ms.blocked, `Mobil ${tag}: Start auf einer Straße zwischen Häusern`);
   const ex = await inScreen(m, "#walk-hud-city .walk-exit");
   check(ex.ok && (ex.h ?? 0) >= 40, `Mobil ${tag}: Beenden-Knopf im Bild (${ex.w}×${ex.h})`);
   const st = await inScreen(m, "#walk-hud-city .walk-stick");
@@ -396,36 +454,17 @@ for (const [w, h] of [[390, 844], [844, 390]] as const) {
   await touch(ctx, m, "touchEnd");
   await wait(m, 300);
   check(!(await cityWalk(m)).active, `Mobil ${tag}: Beenden per Tippen`);
-  // park
-  await tierpark(m);
-  const pb = await inScreen(m, ".pk-walkbtn");
-  check(pb.ok && (pb.h ?? 0) >= 32 && (pb.w ?? 0) >= 32, `Mobil ${tag}: Park-Knopf „Zu Fuß“ im Bild (${pb.w}×${pb.h})`);
-  await m.locator(".pk-walkbtn").tap();
+  // facade close-up and night on the phone
+  await m.locator("#toggle-walk").tap();
   await wait(m, 500);
-  check((await parkWalk(m)).active, `Mobil ${tag}: Park Zu Fuß aktiv`);
-  await pk(m, "walkAt", 20, 12, Math.PI, -0.05);
-  await wait(m, 400);
-  const pst = (await m.locator("#walk-hud-park .walk-stick").boundingBox())!;
-  const px = pst.x + pst.width / 2, py = pst.y + pst.height / 2;
-  const q0 = await parkWalk(m);
-  await touch(ctx, m, "touchStart", px, py);
-  for (let k = 1; k <= 8; k += 1) await touch(ctx, m, "touchMove", px, py - k * 5);
-  await wait(m, 1200);
-  const q1 = await parkWalk(m);
-  check(dist(q0, q1) > 1.5 && !q1.blocked, `Mobil ${tag}: Park Steuerknüppel (${dist(q0, q1).toFixed(1)} Einheiten)`);
-  if (w < h) await cdpShot(ctx, m, "05-mobil-joystick-park.png");
-  await touch(ctx, m, "touchEnd");
-  // tap a habitat
-  await pk(m, "walkAt", 20, 33, -Math.PI / 2, -0.12);
-  await wait(m, 400);
-  const cv = (await m.locator("#park-canvas").boundingBox())!;
-  await m.touchscreen.tap(cv.x + cv.width / 2, cv.y + cv.height / 2);
-  await wait(m, 600);
-  const panelVisible = await m.evaluate(() => { const e = document.querySelector<HTMLElement>("#zoo-panel"); return !!e && !e.hidden && e.getBoundingClientRect().height > 40; });
-  check(panelVisible, `Mobil ${tag}: Tippen auf Gehege öffnet das Panel`);
-  check(!(await inScreen(m, "#walk-hud-park .walk-stick")).ok, `Mobil ${tag}: Steuerknüppel weicht dem Panel`);
-  if (w < h) await m.screenshot({ path: path.join(SHOTS, "05-mobil-gehege-panel.png") });
-  await pk(m, "walkExit");
+  await e2e(m, "walkFacade");
+  await wait(m, 500);
+  if (w < h) await cdpShot(ctx, m, "05-mobil-stadt-fassade.png");
+  await e2e(m, "setHour", 22);
+  await wait(m, 1500);
+  if (w < h) await cdpShot(ctx, m, "05-mobil-stadt-nacht.png");
+  await e2e(m, "setHour", 9);
+  await e2e(m, "walkExit");
   await ctx.close();
 }
 

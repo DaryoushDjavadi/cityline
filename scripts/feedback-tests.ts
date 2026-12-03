@@ -107,6 +107,7 @@ const topic = (r: FbReport, key: string, category?: string) => r.topics.find((t)
   ticks(city, 2);
   const t = topic(board(city), "toilets");
   ok(!!t && t.target?.kind === "spot" && t.target.tile !== zoo(city).park!.entrance, "toilet comments locate a toilet, not the entrance");
+  ok(t?.target?.label === "Toilette", `the button reads "Zeigen: Toilette" (${t?.target?.label})`);
 }
 
 // 3. Prices: an overpriced stand and ride are complained about, cheap prices are praised, targets are real.

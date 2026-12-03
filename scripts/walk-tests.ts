@@ -3,8 +3,8 @@
  *   npx tsx scripts/walk-tests.ts
  */
 import {
-  GRID_SIZE, CELL_SIZE, ServiceKind, Zone, TILE, applyCommand, cellIndex, cellToWorld, cityBlocked, cityGroundY, cityStart, cityTreeAt, createCity, ensureProgress, isWater, occupancy, parkBlocked, parkIndex, rideRefs, stepZoo,
-  WALK_RADIUS, PARK_HALF_WORLD, zooOf, type CityState, type ZooOp,
+  GRID_SIZE, CELL_SIZE, ServiceKind, Zone, TILE, applyCommand, cellIndex, cellToWorld, worldToCell, cityBlocked, cityGroundY, cityStart, cityTreeAt, createCity, ensureProgress, isWater, occupancy, parkBlocked, parkIndex, rideRefs, stepZoo,
+  WALK_RADIUS, PARK_HALF_WORLD, boardTile, cityStreetStart, isRoad, zooOf, type CityState, type ZooOp,
 } from "../shared/src/index.ts";
 
 let checks = 0;
@@ -61,6 +61,13 @@ function ok(condition: unknown, message: string): void {
   // start spot
   const start = cityStart(city, house.x, house.z);
   ok(!!start && !cityBlocked(city, start.x, start.z, WALK_RADIUS * 1.6), "a start spot beside a building is free");
+  const street = cityStreetStart(city, house.x, house.z);
+  ok(!!street, "a street start exists beside the houses");
+  const sc = worldToCell(city, street!.x, street!.z)!;
+  ok(isRoad(city, cellIndex(city, sc.x, sc.y)), "the street start is on a road");
+  ok(!cityBlocked(city, street!.x, street!.z, WALK_RADIUS * 1.6), "the street start is free of obstacles (not inside a building)");
+  const ahead = worldToCell(city, street!.x - Math.sin(street!.yaw) * CELL_SIZE, street!.z - Math.cos(street!.yaw) * CELL_SIZE);
+  ok(!!ahead && isRoad(city, cellIndex(city, ahead.x, ahead.y)), "the start looks along the street (road ahead)");
   const onWater = cityStart(city, w.x, w.z);
   ok(!onWater || !cityBlocked(city, onWater.x, onWater.z), "start spot from the water is on land");
 }
@@ -103,6 +110,20 @@ function ok(condition: unknown, message: string): void {
   const p = at(15, 15);
   ok(parkBlocked(grid, [{ x: p.x + 0.1, z: p.z }], p.x, p.z), "a coaster support post blocks");
   ok(!parkBlocked(grid, [{ x: p.x + 5, z: p.z }], p.x, p.z), "a far post does not");
+  // The notice board: its tile is reserved (nothing can be built there, clearing leaves it alone).
+  const board = boardTile(z.park!);
+  ok(board >= 0, "the board has a tile");
+  ok(grid[board] === TILE.board, "the board tile is reserved in the occupancy grid");
+  ok(parkBlocked(grid, [], at(board % 40, Math.floor(board / 40)).x, at(board % 40, Math.floor(board / 40)).z), "the board blocks walking");
+  const before = city.funds;
+  for (const kind of ["path", "toilet", "tree", "flowers", "bench"] as const) {
+    const r = run({ op: "pbuild", kind, cells: [board] });
+    ok(!r.ok, `building ${kind} on the board tile is refused`);
+  }
+  ok(city.funds === before, "refused builds cost nothing");
+  const cleared = run({ op: "pclear", cells: [board] });
+  ok(!cleared.ok, "clearing the board tile does nothing");
+  ok(occupancy(zooOf(city)!.park!, zooOf(city)!.habitats, [])[board] === TILE.board, "the board survives clearing");
   void TILE;
 }
 

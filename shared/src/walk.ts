@@ -104,6 +104,46 @@ export function cityStart(city: CityState, wx: number, wz: number): { x: number;
   return best ? { x: best.x, z: best.z } : null;
 }
 
+/**
+ * A start on a normal street among houses: a straight road cell near a wanted point with buildings beside it
+ * (houses count double), free of obstacles, looking along the street. Falls back to the nearest free spot.
+ */
+export function cityStreetStart(city: CityState, wx: number, wz: number, reach = 22): { x: number; z: number; yaw: number } | null {
+  const center = worldToCell(city, wx, wz) ?? { x: city.width >> 1, y: city.height >> 1 };
+  const solid = (x: number, y: number): number => {
+    if (!inBounds(city, x, y)) return 0;
+    const i = cellIndex(city, x, y);
+    if (city.levels[i] > 0 && city.zones[i] !== Zone.None) return 2;
+    const service = city.services[i];
+    return service !== ServiceKind.None && service !== ServiceKind.Lamp && service !== ServiceKind.Park ? 1 : 0;
+  };
+  const road = (x: number, y: number): boolean => inBounds(city, x, y) && isRoad(city, cellIndex(city, x, y));
+  let best = null as { x: number; y: number; yaw: number; score: number } | null;
+  for (let dy = -reach; dy <= reach; dy += 1) {
+    for (let dx = -reach; dx <= reach; dx += 1) {
+      const x = center.x + dx;
+      const y = center.y + dy;
+      if (!road(x, y) || isBridge(city, cellIndex(city, x, y))) continue;
+      const alongX = road(x - 1, y) && road(x + 1, y);
+      const alongY = road(x, y - 1) && road(x, y + 1);
+      if (alongX === alongY) continue; // junction, corner or dead end
+      const sides = alongX ? solid(x, y - 1) + solid(x, y + 1) : solid(x - 1, y) + solid(x + 1, y);
+      if (sides < 1) continue;
+      const at = cellToWorld(city, x, y);
+      if (cityBlocked(city, at.x, at.z, WALK_RADIUS * 1.6)) continue;
+      // Walk toward the longer free stretch of the street.
+      const run = (sx: number, sy: number): number => { let n = 0; while (n < 12 && road(x + sx * (n + 1), y + sy * (n + 1))) n += 1; return n; };
+      const forward = alongX ? (run(1, 0) >= run(-1, 0) ? { sx: 1, sy: 0 } : { sx: -1, sy: 0 }) : run(0, 1) >= run(0, -1) ? { sx: 0, sy: 1 } : { sx: 0, sy: -1 };
+      const slope = Math.abs(cityGroundY(city, at.x, at.z) - cityGroundY(city, at.x + forward.sx * 8, at.z + forward.sy * 8));
+      const score = Math.min(sides, 3) * -2 + Math.hypot(dx, dy) * 0.12 + slope * 0.6 - Math.min(run(forward.sx, forward.sy), 6) * 0.15;
+      if (!best || score < best.score) best = { x: at.x, y: at.z, yaw: Math.atan2(-forward.sx, -forward.sy), score };
+    }
+  }
+  if (best) return { x: best.x, z: best.y, yaw: best.yaw };
+  const near = cityStart(city, wx, wz);
+  return near ? { ...near, yaw: 0 } : null;
+}
+
 // ---------------------------------------------------------------- Erlebnispark
 
 export const PARK_HALF_WORLD = (PARK_SIZE * PARK_TILE) / 2;

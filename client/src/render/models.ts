@@ -528,12 +528,73 @@ export function habitatGeometry(type: "savanne" | "wald" | "wasser" | "polar" | 
 
 export { acacia, ball as ballPart, conifer, cyl as cylPart, pitch };
 
+
+/**
+ * Concept-art facade dressing for a body box: window rows with frames and sills on the sides and the back (the front keeps its
+ * hand-placed windows), optional extra front windows, a door with a canopy and a roof overhang. The same model, so the
+ * isometric camera and the walking camera see the same house from every direction.
+ */
+function dress(parts: Part[], o: { frontWin?: number[]; door?: { x: number; z: number; y?: number }; eave?: boolean; floors?: number; sides?: boolean } = {}): Part[] {
+  let body: Part | null = null;
+  let best = 0;
+  for (const p of parts) {
+    if (p.shape !== "box" || p.sy < 2.5 || p.color === WIN) continue;
+    const v = p.sx * p.sy * p.sz;
+    if (v > best) { best = v; body = p; }
+  }
+  if (!body) return parts;
+  const out = [...parts];
+  const bottom = body.y - body.sy / 2;
+  const top = body.y + body.sy / 2;
+  const floors = o.floors ?? Math.max(1, Math.round(body.sy / 3.1));
+  const frame = 0xf6eedd;
+  const sill = 0xd9ccb4;
+  const win = (cx: number, cy: number, cz: number, alongX: boolean, side: number, w: number, h: number): void => {
+    const t = (d: number) => (alongX ? { sx: w, sz: d } : { sx: d, sz: w });
+    const at = (off: number) => ({ x: cx + (alongX ? 0 : side * off), z: cz + (alongX ? side * off : 0) });
+    const f = at(0.04), g = at(0.07), k = at(0.12);
+    out.push(
+      { shape: "box", x: f.x, y: cy, z: f.z, sy: h + 0.34, color: frame, ...t(0.08) },
+      { shape: "box", x: g.x, y: cy, z: g.z, sy: h, color: WIN, ...t(0.12) },
+      { shape: "box", x: k.x, y: cy - h / 2 - 0.12, z: k.z, sy: 0.12, color: sill, ...(alongX ? { sx: w + 0.5, sz: 0.3 } : { sx: 0.3, sz: w + 0.5 }) },
+    );
+  };
+  const rowY = (r: number) => bottom + (body!.sy * (r + 0.5)) / floors;
+  const wh = Math.min(1.15, (body.sy / floors) * 0.44);
+  const ww = 0.9;
+  if (o.sides !== false) {
+    // back (−z) runs along x; the two sides (±x) run along z
+    for (const [alongX, side, len] of [[true, -1, body.sx], [false, 1, body.sz], [false, -1, body.sz]] as const) {
+      const cols = Math.max(1, Math.floor((len - 0.8) / 2.3));
+      for (let c = 0; c < cols; c += 1) {
+        const off = -len / 2 + (len * (c + 0.5)) / cols;
+        for (let r = 0; r < floors; r += 1) {
+          if (alongX) win(body.x + off, rowY(r), body.z + side * (body.sz / 2), true, side, ww, wh);
+          else win(body.x + side * (body.sx / 2), rowY(r), body.z + off, false, side, ww, wh);
+        }
+      }
+    }
+  }
+  for (const dx of o.frontWin ?? []) win(body.x + dx, rowY(floors > 1 ? 1 : 0), body.z + body.sz / 2, true, 1, ww, wh);
+  if (o.door) {
+    const { x, z, y = 1.15 } = o.door;
+    out.push(
+      box(x, y, z + 0.06, 1.25, 2.1, 0.14, 0x6a4532),
+      box(x, y + 1.18, z + 0.05, 1.7, 0.16, 0.2, frame),
+      box(x, y + 1.38, z + 0.38, 1.9, 0.14, 0.78, 0x9a5a42),
+      box(x + 0.4, y - 0.1, z + 0.12, 0.12, 0.12, 0.1, 0xe2b15a),
+    );
+  }
+  if (o.eave) out.push(box(body.x, top + 0.1, body.z, body.sx + 0.8, 0.22, body.sz + 0.8, 0xa8967c), box(body.x, top - 0.08, body.z, body.sx + 0.55, 0.14, body.sz + 0.55, 0xe9dfca));
+  return out;
+}
+
 const CATALOG: Record<string, { height: number; parts: Part[] }> = {
   tierpark: { height: 15.5, parts: tierparkParts() },
   tierparkSmall: { height: 5.2, parts: tierparkParts() },
   cottage: {
     height: 5.6,
-    parts: [
+    parts: dress([
       box(0, 0.18, 0, 6.4, 0.36, 5.6, 0xb89668),
       box(0, 1.7, 0, 5.5, 2.7, 4.7, 0xffe6c4),
       ...pitch(0xe24a32),
@@ -541,26 +602,26 @@ const CATALOG: Record<string, { height: number; parts: Part[] }> = {
       box(-1.35, 2.05, 2.38, 0.9, 0.85, 0.12, WIN),
       box(1.35, 2.05, 2.38, 0.9, 0.85, 0.12, WIN),
       box(1.7, 4.55, 0.55, 0.45, 1.4, 0.45, 0x7a6c60),
-    ],
+    ], { floors: 1 }),
   },
   apartments: {
     height: 9.4,
-    parts: [
+    parts: dress([
       box(0, 0.2, 0, 7.6, 0.4, 6.4, 0x7d7468),
       box(0, 4.4, 0, 7.1, 8, 5.8, 0xf3d8b4),
       box(0, 2.3, 2.95, 6.4, 0.16, 0.18, 0xb7aa96),
       box(0, 4.5, 2.95, 6.4, 0.16, 0.18, 0xb7aa96),
       box(0, 6.7, 2.95, 6.4, 0.16, 0.18, 0xb7aa96),
-      box(-1.7, 4.6, 2.96, 1.15, 5.6, 0.1, WIN),
-      box(0, 4.6, 2.96, 1.15, 5.6, 0.1, WIN),
-      box(1.7, 4.6, 2.96, 1.15, 5.6, 0.1, WIN),
+      box(-1.7, 5.3, 2.96, 1.15, 4.2, 0.1, WIN),
+      box(0, 5.5, 2.96, 1.15, 3.8, 0.1, WIN),
+      box(1.7, 5.3, 2.96, 1.15, 4.2, 0.1, WIN),
       box(0, 8.6, 0, 7.5, 0.35, 6.2, 0x8a6a52),
       box(-3.15, 2.2, 0, 0.7, 4, 1.4, 0xc4b8a4),
-    ],
+    ], { door: { x: 0, z: 2.95 } }),
   },
   tower: {
     height: 20.5,
-    parts: [
+    parts: dress([
       box(0, 0.25, 0, 5.6, 0.5, 5.6, 0x5e6a72),
       box(0, 8.6, 0, 4.7, 16.2, 4.7, 0xe8cba0),
       box(0, 4, 2.4, 3.6, 0.18, 0.12, WIN),
@@ -571,22 +632,22 @@ const CATALOG: Record<string, { height: number; parts: Part[] }> = {
       box(1.1, 8.6, 2.38, 0.7, 14.2, 0.08, WIN),
       box(0, 17.1, 0, 5.2, 0.7, 5.2, 0x4d5960),
       { shape: "cyl", x: 0, y: 19.2, z: 0, sx: 0.12, sy: 3.2, sz: 0.12, color: 0xd7dde2 },
-    ],
+    ], { door: { x: 0, z: 2.4 } }),
   },
   shop: {
     height: 5.5,
-    parts: [
+    parts: dress([
       box(0, 0.18, 0, 7.6, 0.36, 5.6, 0x8a8174),
       box(0, 1.9, 0, 7.2, 3.1, 5.1, 0xfff0dc),
       box(0, 1.85, 2.6, 4.6, 2.1, 0.12, WIN),
       box(0, 3.15, 2.7, 5.4, 0.28, 1.3, 0xc44732),
       box(0, 4.15, 0, 3.4, 0.9, 0.28, 0xe2b15a),
       box(0, 0.85, 2.58, 1.3, 1.5, 0.12, 0x5c3a2a),
-    ],
+    ], { eave: true, floors: 1 }),
   },
   office: {
     height: 13.2,
-    parts: [
+    parts: dress([
       box(0, 0.3, 0, 7.2, 0.6, 7.2, 0x6a7378),
       box(0, 1.5, 0, 6.8, 1.8, 6.8, 0xd9d3c8),
       box(0, 7.2, 0, 5.2, 9.4, 5.2, 0xe6c8a0),
@@ -595,11 +656,11 @@ const CATALOG: Record<string, { height: number; parts: Part[] }> = {
       box(0, 9, 2.66, 4.2, 0.14, 0.1, WIN),
       box(0, 11.4, 2.66, 4.2, 0.14, 0.1, WIN),
       box(0, 12.15, 0, 5.8, 0.45, 5.8, 0x4e5960),
-    ],
+    ], { door: { x: 0, z: 3.4, y: 1.35 }, floors: 4 }),
   },
   mall: {
     height: 7.6,
-    parts: [
+    parts: dress([
       box(0, 0.2, 0, 8.8, 0.4, 7.4, 0x8b8176),
       box(0, 2.5, 0, 8.4, 4.2, 6.8, 0xf3e7ef),
       box(0, 4.8, 0, 8.8, 0.45, 7.2, 0xc9b8d4),
@@ -607,64 +668,64 @@ const CATALOG: Record<string, { height: number; parts: Part[] }> = {
       box(-2.2, 3.4, 3.55, 0.35, 3.2, 0.35, 0xe2b15a),
       box(2.2, 3.4, 3.55, 0.35, 3.2, 0.35, 0xe2b15a),
       box(0, 5.7, 0, 4.2, 0.7, 0.25, 0xc44732),
-    ],
+    ], { floors: 1 }),
   },
   workshop: {
     height: 6.6,
-    parts: [
+    parts: dress([
       box(0, 0.18, 0, 7.2, 0.36, 5.8, 0x6e655c),
       box(0, 2.1, 0, 6.8, 3.4, 5.3, 0xc48a62),
       box(0, 3.95, 0, 7.1, 0.28, 5.6, 0x8a5a3c),
       box(0, 1.5, 2.7, 2.6, 2.2, 0.14, 0x4a4038),
       box(-2.2, 2.3, 2.7, 1.1, 1.1, 0.1, WIN),
       { shape: "cyl", x: 2.3, y: 4.5, z: -1.4, sx: 0.38, sy: 2.4, sz: 0.42, color: 0x6e6258 },
-    ],
+    ], { floors: 1 }),
   },
   factory: {
     height: 9.8,
-    parts: [
+    parts: dress([
       box(0, 0.2, 0, 8.6, 0.4, 7.2, 0x6a6058),
       box(0, 2.6, 0, 8.2, 4.4, 6.6, 0xb24e36),
       ...pitch(0x8d5a40, { width: 8.5, half: 3.3, wallTop: 4.8, eave: 0.3, angle: 0.35 }),
       box(0, 1.4, 3.4, 3.2, 2.1, 0.16, 0x3d3834),
       { shape: "cyl", x: -2.6, y: 6.4, z: -2.2, sx: 0.45, sy: 3.6, sz: 0.5, color: 0x6a5e56 },
       ...stripedStack(2.4, -2.2, 7.2, 0.55, 5.2),
-    ],
+    ], { frontWin: [-3.1, 3.1], floors: 1 }),
   },
   plant: {
     height: 12.4,
-    parts: [
+    parts: dress([
       box(0, 0.25, 0.4, 8.8, 0.5, 7.6, 0x5c564e),
       box(-0.8, 2.8, 0.6, 5.4, 4.6, 6.2, 0xb24e36),
       { shape: "cyl", x: 2.7, y: 2.4, z: -1.8, sx: 1.15, sy: 4.2, sz: 1.15, color: 0xb7c3c8 },
       { shape: "cyl", x: 2.7, y: 2.2, z: 1.5, sx: 0.9, sy: 3.6, sz: 0.9, color: 0x9aa7ad },
       ...stripedStack(-3.1, -1.6, 7.2, 0.72, 8.4),
       box(2.7, 4.6, -1.8, 2.5, 0.25, 2.5, 0x4e555c),
-    ],
+    ], { frontWin: [-1.5, 1.5], floors: 1, eave: true }),
   },
   power: {
     height: 14.5,
-    parts: [
+    parts: dress([
       box(0, 0.3, 0, 8.2, 0.6, 7.4, 0x5a5148),
       box(-1.2, 2.4, 0.4, 4.6, 3.6, 5.4, 0xc2b49a),
       { shape: "cyl", x: 2.2, y: 6.4, z: -0.6, sx: 1.35, sy: 11, sz: 1.55, color: 0xd8dde2 },
       ...stripedStack(2.2, -0.6, 11.4, 1.42, 2.2),
       box(2.2, 2.2, 1.8, 1.6, 1.5, 1.2, 0x6e6258),
-    ],
+    ], { frontWin: [-1.3, 1.3], floors: 1, eave: true }),
   },
   waterworks: {
     height: 7.4,
-    parts: [
+    parts: dress([
       box(0, 0.2, 0, 8, 0.4, 7.2, 0x6a7c86),
       box(-1.8, 1.8, 0.4, 3.6, 2.8, 4.2, 0xd5e4ea),
       { shape: "cyl", x: 1.8, y: 2.6, z: -0.4, sx: 1.7, sy: 4.6, sz: 1.7, color: 0x3d88b5 },
       { shape: "cyl", x: 1.8, y: 5.05, z: -0.4, sx: 1.85, sy: 0.35, sz: 1.85, color: 0x2a5f80 },
       box(-1.8, 1.7, 2.15, 1.4, 1.6, 0.12, WIN),
-    ],
+    ], { eave: true, floors: 1 }),
   },
   school: {
     height: 6.8,
-    parts: [
+    parts: dress([
       box(0, 0.18, 0, 8.4, 0.36, 6.2, 0x8a7560),
       box(0, 2, 0, 8, 3.2, 5.6, 0xf2e4d4),
       ...pitch(0xc46a4a, { width: 8.3, half: 2.8, wallTop: 3.6, eave: 0.35, angle: 0.5 }),
@@ -672,40 +733,40 @@ const CATALOG: Record<string, { height: number; parts: Part[] }> = {
       box(-2.4, 2.2, 2.85, 1.3, 1.1, 0.1, WIN),
       box(2.4, 2.2, 2.85, 1.3, 1.1, 0.1, WIN),
       { shape: "cyl", x: 3.4, y: 4.6, z: 0, sx: 0.08, sy: 2.4, sz: 0.08, color: 0x6e6258 },
-    ],
+    ], { floors: 1 }),
   },
   clinic: {
     height: 7.2,
-    parts: [
+    parts: dress([
       box(0, 0.2, 0, 7.4, 0.4, 6.4, 0xb7c0c4),
       box(0, 2.6, 0, 6.8, 4.4, 5.8, 0xf7f8f8),
       box(0, 5.1, 0, 7.2, 0.4, 6.2, 0xd5dbde),
       box(0, 6.1, 0, 0.45, 1.6, 0.2, 0xc44732),
       box(0, 6.1, 0, 1.6, 0.45, 0.2, 0xc44732),
       box(0, 2, 2.95, 2.2, 2.2, 0.12, WIN),
-    ],
+    ], { floors: 1 }),
   },
   police: {
     height: 8.4,
-    parts: [
+    parts: dress([
       box(0, 0.2, 0, 7.2, 0.4, 6.2, 0x3a4a5c),
       box(-0.6, 2.2, 0, 5.4, 3.6, 5.4, 0x355f86),
       box(2.3, 3.4, 0, 2.2, 6, 2.4, 0x2a4c70),
       box(2.3, 6.6, 0, 2.6, 0.4, 2.8, 0xe2b15a),
       box(0, 1.3, 2.75, 1.5, 2.1, 0.12, 0x1d3044),
       box(-1.8, 2.4, 2.75, 1, 1.3, 0.1, WIN),
-    ],
+    ], { frontWin: [1.3], eave: true, floors: 1 }),
   },
   fire: {
     height: 8.2,
-    parts: [
+    parts: dress([
       box(0, 0.2, 0, 8, 0.4, 6.4, 0x6a4038),
       box(0, 2.2, 0, 7.6, 3.6, 5.8, 0xc44732),
       box(-1.5, 1.4, 2.95, 1.8, 2.1, 0.12, 0xd8dde2),
       box(1.2, 1.4, 2.95, 1.8, 2.1, 0.12, 0xd8dde2),
       box(3.1, 3.6, -0.6, 1.5, 6.4, 1.5, 0x9a3424),
       box(3.1, 7, -0.6, 2, 0.4, 2, 0xf0e2c8),
-    ],
+    ], { frontWin: [-0.2], eave: true, floors: 1 }),
   },
   park: {
     height: 3.6,
@@ -719,7 +780,7 @@ const CATALOG: Record<string, { height: number; parts: Part[] }> = {
   },
   university: {
     height: 9.2,
-    parts: [
+    parts: dress([
       box(0, 0.25, 0, 8.8, 0.5, 7.6, 0x6d645c),
       box(0, 2.4, 0, 8.2, 3.8, 6.8, 0xe7e0d4),
       box(-3.2, 2.3, 3.3, 0.45, 3.4, 0.45, 0xf4efe4),
@@ -729,7 +790,7 @@ const CATALOG: Record<string, { height: number; parts: Part[] }> = {
       box(0, 4.6, 0, 8.6, 0.4, 7.2, 0x6d5a8a),
       { shape: "sphere", x: 0, y: 6.5, z: 0, sx: 1.7, sy: 1.7, sz: 1.7, color: 0x8d7eae },
       { shape: "cyl", x: 0, y: 8.3, z: 0, sx: 0.1, sy: 1.5, sz: 0.1, color: 0xe2b15a },
-    ],
+    ], { door: { x: 0, z: 3.4 }, floors: 1 }),
   },
   zooSavanne: { height: 3.2, parts: habitatParts("savanne") },
   zooWald: { height: 4.6, parts: habitatParts("wald") },

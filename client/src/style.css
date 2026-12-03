@@ -4093,3 +4093,9 @@ body[data-walk="on"] #view, body[data-walk="on"] #park-canvas { cursor: none; to
 #toggle-walk[aria-pressed="true"] { border-color: #f0cd7d; }
 #toggle-walk .hud-text { white-space: nowrap; }
 .walk-hud.hush .walk-stick, .walk-hud.hush .walk-note { display: none !important; }
+/* An empty status line must not leave an empty dark pill at the bottom; none at all while walking. */
+footer:not(:has(p:not(:empty):not([hidden]))) { display: none; }
+body[data-walk="on"] footer { display: none !important; }
+/* Walking: thought bubbles would cover faces at eye height; coin floats shrink. */
+.walking .pk-think { display: none !important; }
+.walking .pk-coin { font-size: 11px; }

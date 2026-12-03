@@ -8,15 +8,19 @@ export interface PatchNote {
 export const CHANGELOG: PatchNote[] = [
   {
     version: "0.60",
-    at: "3. Dez 2026, 05:31 Uhr",
+    at: "3. Dez 2026, 06:16 Uhr",
     title: "Zu Fuß: Ego-Ansicht und Hinweistafel",
     items: [
       "Neuer Knopf „Zu Fuß“ in der Stadt und im Erlebnispark: Du gehst als Person mit Augenhöhe durch die Welt. Am PC mit W, A, S, D (oder Pfeilen) und Maus-Blick (Mauszeiger wird gefangen, Umschalt = rennen), am Handy mit einem Steuerknüppel unten links und Wischen zum Umschauen.",
       "Kollision: Häuser, Dienstgebäude, Bäume, Wasser und Kartenrand halten dich auf (Brücken kannst du gehen). Im Park sind Gehege, Stände, Bänke, Bäume, Bahnstrecken am Boden und Stützen im Weg; Wege, Wiese und Blumenbeete sind begehbar. Du gleitest an Wänden entlang und folgst der Geländehöhe.",
       "Im Park tippst du beim Gehen auf ein Gehege, ein Tier, einen Stand, den Eingang oder eine Bahn, dann öffnet sich das Panel. Mit Esc oder dem Knopf „Beenden“ kommst du zur vorherigen Kamera zurück. Die Oberfläche ist beim Gehen auf den Beenden-Knopf reduziert; Panels, Tafel und Hinweise bleiben sichtbar.",
-      "Nacht ist in der Stadt nur leicht dunkler, der Konzeptzeichnungs-Look bleibt (der Park hat konstantes Licht). Es werden dieselben Modelle gezeichnet: im Test lagen die Draw-Calls zu Fuß auf dem Niveau der normalen Ansicht (Stadt 35 zu 36, Park 29 zu 29).",
+      "Nacht ist in der Stadt nur leicht dunkler, der Konzeptzeichnungs-Look bleibt (der Park hat konstantes Licht). Es werden dieselben Modelle gezeichnet: im Test lagen die Draw-Calls zu Fuß auf dem Niveau der normalen Ansicht (Stadt 72 zu 71, Park 30 zu 30).",
       "Neue 3D-Hinweistafel aus Holz mit bunten Zetteln im Park neben dem Eingang. Ein Klick (oder Tippen, auch beim Gehen) öffnet die Feedback-Tafel; der Knopf in der Leiste bleibt.",
-      "Kommentare zu Toiletten zeigen jetzt auf eine echte Toilette. Gibt es eine, zu der kein Weg führt, steht der Wunsch „Weg zu den Toiletten“ und „Zeigen“ geht zu ihr; nur ohne jede Toilette zeigt er auf den Eingang.",
+      "Kommentare zu Toiletten zeigen jetzt auf eine echte Toilette. Gibt es eine, zu der kein Weg führt, steht der Wunsch „Weg zu den Toiletten“ und „Zeigen“ geht zu ihr; nur ohne jede Toilette zeigt er auf den Eingang. Der Knopf heißt dann „Zeigen: Toilette“.",
+      "Stadthäuser haben jetzt Fassaden: Fenster auf allen vier Seiten, Haustür, Dachüberstand und Farbvarianten bei Wohnhäusern. Dieselben Modelle gelten für Übersicht und Ego-Ansicht, es gibt keinen zweiten Satz Gebäude. Wohnhäuser drehen sich zur Straße.",
+      "Bäume, Büsche und Steine sitzen jetzt exakt auf dem Gelände (vorher mit der Zellhöhe statt der Geländehöhe gesetzt, daher schwebend oder versunken an Hängen). Wolken sind beim Gehen höher und breiter, Hilfe-Symbole, Freileitungen, Rohre und Gedankenblasen sind ausgeblendet, Autos in unmittelbarer Nähe auch.",
+      "Der Start in der Stadt liegt auf einer Straße zwischen Häusern. Wird unter dir gebaut, setzt dich das Spiel auf die nächste freie Stelle.",
+      "Das Feld der Hinweistafel im Park ist reserviert: darauf kann nichts gebaut werden und Abriss entfernt sie nicht. Beim Gehen ist die untere Leiste ausgeblendet.",
     ],
   },
   {

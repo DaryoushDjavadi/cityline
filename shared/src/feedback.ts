@@ -109,12 +109,12 @@ export function parkFeedback(zoo: ZooState): FbReport | null {
   const entranceTile = zoo.park.entrance;
   const spotOf = (kind: ParkObject): FbTarget | null => {
     const spot = summary.spots[kind][0];
-    return spot ? { kind: "spot", tile: spot.tile, label: PARK_INFO[kind].name } : null;
+    return spot ? { kind: "spot", tile: spot.tile, label: kind === "toilet" ? "Toilette" : PARK_INFO[kind].name } : null;
   };
   const gate: FbTarget = { kind: "spot", tile: entranceTile, label: "Eingang" };
   /** A toilet that exists in the park but has no path to it (not in `spots`). */
   const lostToilet = (): FbTarget | null => {
-    for (let tile = 0; tile < PARK_TILES; tile += 1) if (summary.grid[tile] === TILE.toilet) return { kind: "spot", tile, label: PARK_INFO.toilet.name };
+    for (let tile = 0; tile < PARK_TILES; tile += 1) if (summary.grid[tile] === TILE.toilet) return { kind: "spot", tile, label: "Toilette" };
     return null;
   };
 

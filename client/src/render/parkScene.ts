@@ -18,6 +18,7 @@ import {
   occupancy,
   parkIndex,
   parkXY,
+  boardTile,
   rideRefs,
   ENTRY_DEFAULT,
   parkReport,
@@ -459,7 +460,7 @@ export class ParkScene {
     const counts = new Map<string, number>();
     for (let tile = 0; tile < PARK_TILES; tile += 1) {
       const code = this.grid[tile];
-      if (code === TILE.grass || code === TILE.habitat) continue;
+      if (code === TILE.grass || code === TILE.habitat || code === TILE.board) continue;
       const at = tileWorld(tile);
       if (walkable(code)) {
         this.dummy.position.set(at.x, 0, at.z);
@@ -993,7 +994,7 @@ export class ParkScene {
     return { grid: this.grid, posts: this.coasters.posts };
   }
 
-  /** Place the board on the first free tile beside the gate's inner side; hide it when nothing is free. */
+  /** Place the board on its reserved tile (older parks that built there already get the first free tile nearby). */
   private placeBoard(park: { entrance: number }): void {
     const entrance = park.entrance;
     this.boardAt = null;
@@ -1005,16 +1006,18 @@ export class ParkScene {
     const iy = y === 0 ? 1 : y === PARK_SIZE - 1 ? -1 : 0;
     const sx = iy !== 0 ? 1 : 0;
     const sy = ix !== 0 ? 1 : 0;
-    const candidates: [number, number][] = [[1, 1], [-1, 1], [1, 2], [-1, 2], [2, 1], [-2, 1]];
+    const reserved = boardTile(park);
+    const candidates: [number, number][] = [[2, 1], [1, 2], [-1, 2], [1, 1], [-1, 1], [-2, 1]];
     for (const [side, depth] of candidates) {
       const tx = x + ix * depth + sx * side;
       const ty = y + iy * depth + sy * side;
       if (tx < 0 || ty < 0 || tx >= PARK_SIZE || ty >= PARK_SIZE) continue;
       const tile = parkIndex(tx, ty);
-      if (this.grid[tile] !== TILE.grass) continue;
+      const legacy = this.grid[tile] === TILE.grass && !(reserved >= 0 && this.grid[reserved] === TILE.board);
+      if (this.grid[tile] !== TILE.board && !legacy) continue;
       const at = tileWorld(tile);
       // Faces the gate side (outward), tilted a little toward the path.
-      const facing = Math.atan2(-ix, -iy) + side * 0.35;
+      const facing = Math.atan2(-ix, -iy) + Math.sign(side) * 0.35;
       this.noticeBoard.position.set(at.x, 0, at.z);
       this.noticeBoard.rotation.set(0, facing, 0);
       this.noticeBoard.visible = true;

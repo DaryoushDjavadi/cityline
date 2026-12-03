@@ -15,6 +15,8 @@ export interface WalkHost {
   groundY(x: number, z: number): number;
   /** Put the camera there (yaw 0 looks along −z; positive pitch looks up). */
   pose(x: number, y: number, z: number, yaw: number, pitch: number): void;
+  /** Something was built on top of the walker: the nearest free spot (null = stay). */
+  rescue?(x: number, z: number): { x: number; z: number } | null;
   /** Click / tap (client px; centre of the view when the pointer is locked). True when it opened something. */
   pick(clientX: number, clientY: number, locked: boolean): boolean;
   /** Walk mode ended (button, Escape, or the host closed). */
@@ -269,6 +271,13 @@ export class WalkMode {
 
   update(dt: number): void {
     if (!this.active) return;
+    if (this.host.rescue && this.host.blocked(this.x, this.z)) {
+      const free = this.host.rescue(this.x, this.z);
+      if (free) {
+        this.x = free.x;
+        this.z = free.z;
+      }
+    }
     const turn = (this.keys.has("ArrowLeft") ? 1 : 0) - (this.keys.has("ArrowRight") ? 1 : 0);
     this.yaw += turn * dt * 1.8;
     let fwd = (this.keys.has("KeyW") || this.keys.has("ArrowUp") ? 1 : 0) - (this.keys.has("KeyS") || this.keys.has("ArrowDown") ? 1 : 0) - this.stickY;
