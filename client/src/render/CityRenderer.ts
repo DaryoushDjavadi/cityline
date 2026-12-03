@@ -33,6 +33,7 @@ import {
   tierparkRoadSide,
   vegetationRoll,
   vertexHeight,
+  scatterHash as scatter,
   vertexSand,
   waterDir,
   type BiomeId,
@@ -2222,12 +2223,6 @@ function cornerGeometry(inner: number, outer: number, yBottom: number, yTop: num
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
   return geometry;
-}
-
-function scatter(x: number, y: number): number {
-  let value = Math.imul(x ^ 0x5bd1e995, 0x27d4eb2d) ^ Math.imul(y ^ 0x85ebca6b, 0x165667b1);
-  value = Math.imul(value ^ (value >>> 13), 0xc2b2ae35);
-  return (value ^ (value >>> 16)) >>> 0;
 }
 
 function nearestRoad(city: CityState, home: number, roads: number[]): number {

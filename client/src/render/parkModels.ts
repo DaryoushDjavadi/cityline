@@ -163,6 +163,37 @@ function gate(): Part[] {
   ];
 }
 
+/** Notice board (Feedback-Tafel) beside the gate: wooden frame and roof, notes pinned on it, concept-art style. Faces +z. */
+export function noticeBoardGeometry(): THREE.BufferGeometry {
+  let geometry = cache.get("notice");
+  if (!geometry) {
+    const notes: [number, number, number, number, number, number][] = [
+      // x, y, width, height, tilt, colour
+      [-0.5, 1.5, 0.34, 0.4, 0.1, 0xfdf6ea], [-0.08, 1.55, 0.3, 0.34, -0.08, 0xf6d050], [0.36, 1.5, 0.34, 0.42, 0.06, 0xf4a8c0],
+      [-0.42, 1.08, 0.3, 0.3, -0.06, 0x9ad0ea], [0.02, 1.06, 0.36, 0.34, 0.1, 0xfdf6ea], [0.46, 1.1, 0.28, 0.3, -0.1, 0xb6e098],
+    ];
+    const parts: Part[] = [
+      box(-0.78, 0.8, -0.05, 0.12, 1.6, 0.12, WOOD),
+      box(0.78, 0.8, -0.05, 0.12, 1.6, 0.12, WOOD),
+      // frame + board
+      box(0, 1.3, -0.04, 1.72, 1.12, 0.1, WOOD),
+      box(0, 1.3, 0.02, 1.52, 0.92, 0.06, 0xd8b078),
+      // notes pinned on the board with red pins
+      ...notes.flatMap(([x, y, w, h, tilt, color]): Part[] => [
+        box(x, y, 0.07, w, h, 0.02, color, { rz: tilt }),
+        ball(x, y + h / 2 - 0.04, 0.095, 0.035, 0xd6321f),
+      ]),
+      // little roof and a heart on top (visitors' feedback)
+      ...pitch(0x9a4a2a, { x: 0, z: -0.02, width: 2.0, half: 0.4, wallTop: 1.98, eave: 0.12, angle: 0.5 }),
+      ball(0, 2.5, -0.02, 0.17, 0xe8365d, 0.8),
+      box(0, 0.16, 0.12, 1.2, 0.12, 0.5, 0xcfc4ae),
+    ];
+    geometry = compose(parts);
+    cache.set("notice", geometry);
+  }
+  return geometry;
+}
+
 /** Ticket booth placed next to the gate (outside the park, on the left). */
 export function boothGeometry(): THREE.BufferGeometry {
   return compose([

@@ -255,6 +255,8 @@ export class CoasterLayer {
   private readonly stationGhost: THREE.Mesh;
   private readonly trains = new Map<number, Train>();
   private trackKey = "";
+  /** Support posts (world x/z) for the first-person collision. */
+  posts: { x: number; z: number }[] = [];
   /** Coaster ridden in first person: its front riders are hidden (the camera sits there). */
   riding = -1;
   private readonly m = new THREE.Matrix4();
@@ -319,6 +321,7 @@ export class CoasterLayer {
 
   private buildTracks(coasters: Coaster[], grid: Uint8Array): THREE.BufferGeometry {
     const b = new MeshBuilder();
+    this.posts = [];
     const c = new THREE.Vector3();
     const s = new THREE.Vector3();
     const u = new THREE.Vector3();
@@ -363,6 +366,7 @@ export class CoasterLayer {
             nextPost = p.s + 1.7;
             const top = p.y - 0.24;
             if (top > 0.05) {
+              this.posts.push({ x: p.x, z: p.z });
               const height = top;
               c.set(p.x, height / 2, p.z);
               b.orientedBox(c, new THREE.Vector3(1, 0, 0), Y, new THREE.Vector3(0, 0, 1), 0.075, height / 2, 0.075, SUPPORT);

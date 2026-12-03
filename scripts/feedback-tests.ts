@@ -94,6 +94,21 @@ const topic = (r: FbReport, key: string, category?: string) => r.topics.find((t)
   ok(topic(after, "toilets", "lob")!.target?.kind === "spot", "praise points at the toilet");
 }
 
+// 2b. Toilets that exist but have no path: the comment points at that toilet, not at the gate. With a reachable toilet it points there.
+{
+  const city = park();
+  const far = run(city, { op: "pbuild", kind: "toilet", cells: [P(3, 30)] });
+  if (far.ok) {
+    const lost = topic(board(city), "toilets", "wunsch");
+    ok(lost && lost.target?.kind === "spot" && lost.target.tile === P(3, 30), "toilet without a path: comment points at that toilet");
+  } else throw new Error(`far toilet refused (${far.reason}): test needs another spot`);
+  const near = run(city, { op: "pbuild", kind: "toilet", cells: [P(19, 24)] });
+  ok(near.ok, "reachable toilet");
+  ticks(city, 2);
+  const t = topic(board(city), "toilets");
+  ok(!!t && t.target?.kind === "spot" && t.target.tile !== zoo(city).park!.entrance, "toilet comments locate a toilet, not the entrance");
+}
+
 // 3. Prices: an overpriced stand and ride are complained about, cheap prices are praised, targets are real.
 {
   const city = park();

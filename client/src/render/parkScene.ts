@@ -32,7 +32,7 @@ import { ZooLayer, type Reaction, type ZooSite } from "./zooLayer.ts";
 import { buildPersonModels } from "./models.ts";
 import { HabitatDressing, SPOT_SIZE, itemScale, spotFromOffset, spotOffset } from "./habitatDressing.ts";
 import { StyleFx } from "./styleFx.ts";
-import { boothGeometry, borderGeometry, outerTreeGeometry, parkObjectGeometry } from "./parkModels.ts";
+import { boothGeometry, borderGeometry, noticeBoardGeometry, outerTreeGeometry, parkObjectGeometry } from "./parkModels.ts";
 import { rng, setWindTime, swayMaterial, tuftGeometry } from "./zooDecor.ts";
 import { CoasterLayer } from "./coasterLayer.ts";
 
@@ -196,6 +196,12 @@ export class ParkScene {
   /** Camera flight (habitat click): from → to over `duration` seconds. */
   private flight: { t: number; duration: number; from: { x: number; z: number; d: number; a: number }; to: { x: number; z: number; d: number; a: number } } | null = null;
   private readonly booth: THREE.Mesh;
+  /** The Feedback-Tafel: a wooden notice board beside the gate (clicking it opens the board). */
+  private readonly noticeBoard: THREE.Mesh;
+  /** Park tile and world position of the board; null when the park has no gate yet. */
+  boardAt: { tile: number; x: number; z: number } | null = null;
+  /** First-person walk ("Zu Fuß") pose; null = the normal park camera. */
+  private walking: { x: number; y: number; z: number; yaw: number; pitch: number } | null = null;
   private readonly grass: THREE.InstancedMesh;
   private readonly visitorMeshes = new Map<string, { body: THREE.InstancedMesh; head: THREE.InstancedMesh }>();
   private readonly ghost: THREE.InstancedMesh;
@@ -282,6 +288,10 @@ export class ParkScene {
     this.booth = new THREE.Mesh(boothGeometry(), this.material);
     this.booth.castShadow = !low;
     this.scene.add(this.booth);
+    this.noticeBoard = new THREE.Mesh(noticeBoardGeometry(), this.material);
+    this.noticeBoard.castShadow = !low;
+    this.noticeBoard.visible = false;
+    this.scene.add(this.noticeBoard);
 
     // Border hedge + fence and trees outside.
     const border = instanced(borderGeometry(), this.material, PARK_SIZE * 4, false);
@@ -528,6 +538,7 @@ export class ParkScene {
     this.border.count = b;
     this.border.instanceMatrix.needsUpdate = true;
     this.plantGrass();
+    this.placeBoard(park);
   }
 
   /** Grass tufts on free meadow tiles (fewer on the low preset). */
@@ -883,6 +894,7 @@ export class ParkScene {
     this.coasters.update(Math.min(dt, 0.1));
     this.fly(dt);
     if (this.riding) this.rideCamera(dt);
+    else if (this.walking) this.walkCamera();
     else this.placeCamera();
     this.zoo.setCamera(this.camera.position);
     this.zoo.update(this.time);
@@ -894,9 +906,121 @@ export class ParkScene {
       this.ring.position.set(pose.x, 0.08, pose.z);
       this.ring.scale.setScalar(r * (1 + Math.sin(this.time * 4) * 0.05));
     }
-    const focus = this.riding ? this.camera.position.clone().add(new THREE.Vector3(0, 0, -8).applyQuaternion(this.camera.quaternion)) : this.target;
+    const focus = this.riding || this.walking ? this.camera.position.clone().add(new THREE.Vector3(0, 0, -8).applyQuaternion(this.camera.quaternion)) : this.target;
     if (!this.fx.render(this.scene, this.camera, { focus, sun: this.sun, hazeRange: [0.9, 3.2], hazeAmount: 0.45 })) this.renderer.render(this.scene, this.camera);
     return events;
+  }
+
+  // ------------------------------------------------------------ walk camera (Zu Fuß)
+
+  /** Eye-height pose (yaw 0 looks along −z). The first call switches the camera over. */
+  setWalkPose(x: number, y: number, z: number, yaw: number, pitch: number): void {
+    if (!this.walking) {
+      this.flight = null;
+      this.camera.near = 0.08;
+      this.camera.fov = this.camera.aspect < 0.8 ? 78 : 70;
+      this.camera.clearViewOffset();
+      this.camera.updateProjectionMatrix();
+    }
+    this.walking = { x, y, z, yaw, pitch };
+    this.walkCamera();
+  }
+
+  endWalk(): void {
+    if (!this.walking) return;
+    this.walking = null;
+    this.camera.near = 0.5;
+    this.camera.up.set(0, 1, 0);
+    this.resize(this.width, this.height);
+  }
+
+  get isWalking(): boolean {
+    return this.walking !== null;
+  }
+
+  private walkCamera(): void {
+    const w = this.walking;
+    if (!w) return;
+    const cp = Math.cos(w.pitch);
+    this.camera.position.set(w.x, w.y, w.z);
+    this.camera.lookAt(w.x - Math.sin(w.yaw) * cp, w.y + Math.sin(w.pitch), w.z - Math.cos(w.yaw) * cp);
+    this.camera.updateMatrixWorld();
+    // The park level's detail and animal behaviour follow the walker.
+    this.target.set(w.x, 0, w.z);
+  }
+
+  /**
+   * What is under the crosshair / finger when walking: march the view ray and return the first park
+   * tile whose object is taller than the ray there (fence, stand, tree, coaster), else the ground tile.
+   */
+  pickWalk(clientX: number, clientY: number, reach = 20): { tile: number; board: boolean } {
+    const rect = this.canvas.getBoundingClientRect();
+    this.ndc.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
+    this.ray.setFromCamera(this.ndc, this.camera);
+    this.camera.updateMatrixWorld();
+    if (this.noticeBoard.visible) {
+      const hit = this.ray.intersectObject(this.noticeBoard, false)[0];
+      if (hit && hit.distance <= reach) return { tile: this.boardAt?.tile ?? -1, board: true };
+    }
+    const o = this.ray.ray.origin;
+    const d = this.ray.ray.direction;
+    const height = (code: number): number => (code === TILE.habitat ? 2.4 : code === TILE.coaster ? 14 : code === TILE.tree ? 5.5 : code === TILE.grass || code === TILE.path || code === TILE.entrance || code === TILE.flowers ? 0.05 : 2.9);
+    for (let t = 0.3; t <= reach; t += 0.15) {
+      const x = o.x + d.x * t;
+      const y = o.y + d.y * t;
+      const z = o.z + d.z * t;
+      const tx = Math.floor((x + PARK_HALF) / PARK_TILE);
+      const ty = Math.floor((z + PARK_HALF) / PARK_TILE);
+      if (tx < 0 || ty < 0 || tx >= PARK_SIZE || ty >= PARK_SIZE) return { tile: -1, board: false };
+      const code = this.grid[parkIndex(tx, ty)];
+      if (y <= height(code)) return { tile: parkIndex(tx, ty), board: false };
+      if (y < 0) break;
+    }
+    return { tile: -1, board: false };
+  }
+
+  /** Is the click on the notice board? (orbit camera) */
+  pickBoard(clientX: number, clientY: number): boolean {
+    if (!this.noticeBoard.visible) return false;
+    const rect = this.canvas.getBoundingClientRect();
+    this.ndc.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
+    this.ray.setFromCamera(this.ndc, this.camera);
+    return this.ray.intersectObject(this.noticeBoard, false).length > 0;
+  }
+
+  /** The occupancy grid (what stands where) and the coaster support posts, for walking collision. */
+  get walkGrid(): { grid: Uint8Array; posts: { x: number; z: number }[] } {
+    return { grid: this.grid, posts: this.coasters.posts };
+  }
+
+  /** Place the board on the first free tile beside the gate's inner side; hide it when nothing is free. */
+  private placeBoard(park: { entrance: number }): void {
+    const entrance = park.entrance;
+    this.boardAt = null;
+    this.noticeBoard.visible = false;
+    if (entrance < 0) return;
+    const { x, y } = parkXY(entrance);
+    // Inward direction (from the edge) and the sideways direction along the edge.
+    const ix = x === 0 ? 1 : x === PARK_SIZE - 1 ? -1 : 0;
+    const iy = y === 0 ? 1 : y === PARK_SIZE - 1 ? -1 : 0;
+    const sx = iy !== 0 ? 1 : 0;
+    const sy = ix !== 0 ? 1 : 0;
+    const candidates: [number, number][] = [[1, 1], [-1, 1], [1, 2], [-1, 2], [2, 1], [-2, 1]];
+    for (const [side, depth] of candidates) {
+      const tx = x + ix * depth + sx * side;
+      const ty = y + iy * depth + sy * side;
+      if (tx < 0 || ty < 0 || tx >= PARK_SIZE || ty >= PARK_SIZE) continue;
+      const tile = parkIndex(tx, ty);
+      if (this.grid[tile] !== TILE.grass) continue;
+      const at = tileWorld(tile);
+      // Faces the gate side (outward), tilted a little toward the path.
+      const facing = Math.atan2(-ix, -iy) + side * 0.35;
+      this.noticeBoard.position.set(at.x, 0, at.z);
+      this.noticeBoard.rotation.set(0, facing, 0);
+      this.noticeBoard.visible = true;
+      this.boardAt = { tile, x: at.x, z: at.z };
+      return;
+    }
   }
 
   // ------------------------------------------------------------ ride camera

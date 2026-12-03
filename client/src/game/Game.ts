@@ -14,6 +14,7 @@ import { OrderBoardView } from "../ui/orderBoard.ts";
 import { ZooView } from "../ui/zooView.ts";
 import { currentStyle, setStyle as setGfxStyle, type GfxStyle } from "../render/styleFx.ts";
 import { ParkView } from "../ui/parkView.ts";
+import { WalkMode } from "../ui/walkMode.ts";
 import {
   BUILDINGS,
   CELL_SIZE,
@@ -129,7 +130,11 @@ import {
   type ServiceId,
   type SimMeta,
   type StatePayload,
-  type WelcomePayload,
+  type WelcomePayload, CITY_WALK_SPEED,
+  WALK_EYE,
+  cityBlocked,
+  cityGroundY,
+  cityStart,
 } from "../../../shared/src/index.ts";
 import { isLevelOpen, loadPlayerName, loadUnlockedLevel, savePlayerName, unlockAfterWin } from "../ui/levelProgress.ts";
 import { isCompactHud, onCompactHudChange } from "../ui/layout.ts";
@@ -336,6 +341,8 @@ export class Game {
   private orders!: OrderBoardView;
   private zooView!: ZooView;
   private parkView!: ParkView;
+  /** First-person walk through the city ("Zu Fuß"). */
+  private walk!: WalkMode;
   private lastAudioScene = 0;
   private lastStats: SimMeta["stats"] | null = null;
   private building = false;
@@ -457,6 +464,21 @@ export class Game {
         this.selected = -1;
       },
     });
+    this.walk = new WalkMode({
+      eye: WALK_EYE,
+      speed: CITY_WALK_SPEED,
+      canvas: () => this.canvas,
+      blocked: (x, z) => cityBlocked(this.city, x, z),
+      groundY: (x, z) => cityGroundY(this.city, x, z),
+      pose: (x, y, z, yaw, pitch) => this.camera.setWalkPose(x, y, z, yaw, pitch),
+      pick: () => false,
+      ended: () => {
+        this.camera.endWalk();
+        document.querySelector("#toggle-walk")?.setAttribute("aria-pressed", "false");
+        this.resize();
+      },
+    }, "city");
+    document.querySelector("#toggle-walk")?.addEventListener("click", () => (this.walk.active ? this.walk.exit() : this.enterWalk()));
     this.parkView = new ParkView({
       command: (zoo) => this.applyLocal({ type: "zoo", zoo }),
       sound: (cue) => playSfx(cue),
@@ -966,6 +988,23 @@ export class Game {
       audioScene() {
         return sampleAudioScene(self.city, self.camera.target.x, self.camera.target.z, self.camera.distance, self.lastStats?.traffic ?? 0, self.playing);
       },
+      walkEnter: () => self.enterWalk(),
+      walkExit: () => self.walk.exit(),
+      /** Teleport the walker to the free spot nearest to a city cell (tests, screenshots). */
+      walkAt: (cx: number, cy: number, yaw = 0, pitch = -0.06) => {
+        const wanted = cellToWorld(self.city, cx, cy);
+        const at = cityStart(self.city, wanted.x, wanted.z) ?? wanted;
+        self.walk.x = at.x;
+        self.walk.z = at.z;
+        self.walk.yaw = yaw;
+        self.walk.pitch = pitch;
+        self.walk.y = cityGroundY(self.city, at.x, at.z) + WALK_EYE;
+      },
+      walkState: () => ({ active: self.walk.active, x: self.walk.x, z: self.walk.z, y: self.walk.y, yaw: self.walk.yaw, pitch: self.walk.pitch, locked: self.walk.pointerLocked, blocked: cityBlocked(self.city, self.walk.x, self.walk.z) }),
+      walkBlockedAt: (cx: number, cy: number) => {
+        const at = cellToWorld(self.city, cx, cy);
+        return cityBlocked(self.city, at.x, at.z);
+      },
       dismissUi() {
         self.hud.closeOverlays();
         self.hud.clearToast();
@@ -1060,6 +1099,7 @@ export class Game {
       requestAnimationFrame((next) => this.frame(next));
       return;
     }
+    this.walk.update(dt);
     this.camera.update(dt);
     if (this.mode === "multi" && this.socket && time - this.lastLook > 280) {
       this.lastLook = time;
@@ -1087,6 +1127,23 @@ export class Game {
       ready: true,
     };
     requestAnimationFrame((next) => this.frame(next));
+  }
+
+  /** "Zu Fuß": stand on the street where the camera looks and walk around at eye height. */
+  private enterWalk(): boolean {
+    if (this.walk.active || this.parkView.isOpen) return false;
+    this.hud.closeOverlays();
+    this.hud.hideInspect();
+    this.focus = null;
+    this.setTool("inspect");
+    const start = cityStart(this.city, this.camera.target.x, this.camera.target.z);
+    if (!start) {
+      this.flash("Hier ist kein Platz zum Laufen. Schau zuerst auf eine Straße.");
+      return false;
+    }
+    this.walk.enter(start.x, start.z, this.camera.azimuth);
+    document.querySelector("#toggle-walk")?.setAttribute("aria-pressed", "true");
+    return true;
   }
 
   private resize(): void {
@@ -2136,6 +2193,7 @@ export class Game {
   }
 
   private resetUiForCityChange(): void {
+    this.walk?.exit();
     this.focus = null;
     this.selected = -1;
     this.lastShipments = [];
@@ -2773,6 +2831,7 @@ export class Game {
   }
 
   private openLobby(fromLevelEnd = false): void {
+    this.walk?.exit();
     if (!this.named) {
       this.hud.showNameGate(true);
       return;

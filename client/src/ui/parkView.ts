@@ -25,6 +25,10 @@ import {
   TILE,
   ZOO_EVERY,
   FB_CATEGORIES,
+  PARK_WALK_SPEED,
+  WALK_EYE,
+  parkBlocked,
+  PARK_HALF_WORLD,
   FB_CATEGORY_NAME,
   animalsIn,
   blockGrid,
@@ -69,6 +73,7 @@ import { drawn, fbCategoryIcon, fbIcon, moodIcon, speciesIcon, toolIcon } from "
 import { type BuildState, type ZooPark } from "./zooView.ts";
 import { PIECE_WHY, RidePanel } from "./ridePanel.ts";
 import { blueprintThumb } from "./blueprintThumb.ts";
+import { WalkMode } from "./walkMode.ts";
 
 export interface ParkHooks {
   command: (op: ZooOp) => void;
@@ -160,6 +165,8 @@ export class ParkView {
   private boardOpen = false;
   private boardFilter: FbCategory | "all" = "all";
   private readonly board: HTMLElement;
+  /** First-person walk through the park ("Zu Fuß"). */
+  private readonly walk: WalkMode;
   private ping: { el: HTMLElement; x: number; z: number; until: number } | null = null;
   /** Dims everything but the habitat in build mode (CSS clip-path hole, works in every style). */
   private readonly dim: HTMLElement;
@@ -225,6 +232,7 @@ export class ParkView {
         <div class="zi-title"><small>Erlebnispark</small><b id="pk-name">Erlebnispark</b></div>
         <div class="pk-chips" id="pk-chips"></div>
         <button type="button" class="pk-statbtn" data-act="stats" aria-expanded="false">📊 <span>Statistik</span></button>
+        <button type="button" class="pk-statbtn pk-walkbtn" data-act="walk" aria-label="Zu Fuß durch den Park" title="Zu Fuß durch den Park (Ego-Ansicht)">${fbIcon("walk", 18)} <span>Zu Fuß</span></button>
         <button type="button" class="pk-statbtn pk-fbbtn" data-act="board" aria-expanded="false" aria-label="Feedback-Tafel">${fbIcon("board", 18)} <span>Feedback</span></button>
       </header>
       <aside class="pk-stats" id="pk-stats" hidden></aside>
@@ -259,10 +267,28 @@ export class ParkView {
         requestAnimationFrame(() => this.updateInset());
       },
     });
+    this.walk = new WalkMode({
+      eye: WALK_EYE,
+      speed: PARK_WALK_SPEED,
+      canvas: () => this.overlay.querySelector<HTMLCanvasElement>("#park-canvas"),
+      blocked: (x, z) => {
+        const stuff = this.scene?.walkGrid;
+        return !stuff || parkBlocked(stuff.grid, stuff.posts, x, z);
+      },
+      groundY: () => 0,
+      pose: (x, y, z, yaw, pitch) => this.scene?.setWalkPose(x, y, z, yaw, pitch),
+      pick: (x, y) => this.walkPick(x, y),
+      ended: () => {
+        this.scene?.endWalk();
+        this.overlay.classList.remove("walking");
+        this.updateInset();
+        this.renderHint();
+      },
+    }, "park");
     document.body.append(this.gate, this.overlay, this.ridePanel.el);
     window.addEventListener("resize", () => this.resize());
     window.addEventListener("keydown", (event) => {
-      if (!this.scene) return;
+      if (!this.scene || this.walk.active) return;
       if ((event.target as HTMLElement)?.tagName === "INPUT") return;
       // The city is hidden while the park is open: its shortcuts must not act behind the park.
       event.stopImmediatePropagation();
@@ -380,6 +406,7 @@ export class ParkView {
 
   close(): void {
     if (!this.scene) return;
+    this.walk.exit();
     this.stopRide();
     this.ridePanel.hide();
     this.scene.dispose();
@@ -441,7 +468,7 @@ export class ParkView {
     const top = (this.overlay.querySelector(".pk-top") as HTMLElement).getBoundingClientRect();
     const bar = this.build.getBoundingClientRect();
     const compact = window.innerWidth <= 1100 || window.innerHeight <= 520;
-    if (this.scene.ridingId >= 0) return;
+    if (this.scene.ridingId >= 0 || this.scene.isWalking) return;
     const zooPanel = document.body.dataset.zoo === "on" ? document.querySelector<HTMLElement>("#zoo-panel") : null;
     const panel = zooPanel && !zooPanel.hidden ? zooPanel.getBoundingClientRect() : this.ridePanel.open ? this.ridePanel.el.getBoundingClientRect() : null;
     let side = (this.statsOpen || this.boardOpen) && !compact ? (this.boardOpen ? this.board : this.stats).getBoundingClientRect().width + 12 : 0;
@@ -461,6 +488,8 @@ export class ParkView {
     const scene = this.scene;
     if (!scene) return;
     const zoo = this.zoo();
+    this.walk.update(dt);
+    if (this.walk.active) this.walk.hud.classList.toggle("hush", this.ridePanel.open || this.boardOpen || document.querySelector("#zoo-panel:not([hidden])") !== null);
     const speed = 40 * dt;
     if (this.keys.has("KeyW") || this.keys.has("ArrowUp")) scene.pan(0, speed * 8);
     if (this.keys.has("KeyS") || this.keys.has("ArrowDown")) scene.pan(0, -speed * 8);
@@ -821,6 +850,12 @@ export class ParkView {
       this.hooks.sound("place");
       return;
     }
+    // The notice board beside the gate opens the Feedback-Tafel.
+    if (!this.tool && !this.hooks.build() && !this.ridePanel.editing && scene.pickBoard(clientX, clientY)) {
+      this.hooks.sound("click");
+      this.toggleBoard(true);
+      return;
+    }
     // Select: animals open their card, habitats their panel, stands tell what they earn.
     if (!this.hooks.build()) {
       // On a stand or a coaster the building wins unless the animal is right under the pointer.
@@ -1106,6 +1141,7 @@ export class ParkView {
     else if (act === "back") this.close();
     else if (act === "stats") this.toggleStats(!this.statsOpen);
     else if (act === "board") this.toggleBoard(!this.boardOpen);
+    else if (act === "walk") this.startWalk();
     else if (act === "fb-filter") {
       this.boardFilter = (target.dataset.cat as FbCategory | "all") ?? "all";
       const zoo = this.zoo();
@@ -1160,6 +1196,87 @@ export class ParkView {
     const zoo = this.zoo();
     if (open && zoo) this.renderStats(zoo);
     this.updateInset();
+  }
+
+  // ------------------------------------------------------------ first person (Zu Fuß)
+
+  /** Stand on a path near where the camera looks and walk around at eye height. */
+  startWalk(): boolean {
+    const scene = this.scene;
+    if (!scene || this.walk.active || scene.ridingId >= 0) return false;
+    this.hooks.closeHabitat();
+    this.ridePanel.hide();
+    this.toggleStats(false);
+    this.toggleBoard(false);
+    if (this.tool) this.setTool(null);
+    const grid = scene.walkGrid;
+    // Nearest free tile (paths first) to the view centre, else to the gate.
+    const entrance = this.zoo()?.park?.entrance ?? parkIndex(PARK_SIZE >> 1, PARK_SIZE - 1);
+    const from = Math.abs(scene.target.x) > PARK_HALF_WORLD || Math.abs(scene.target.z) > PARK_HALF_WORLD ? tileWorld(entrance) : { x: scene.target.x, z: scene.target.z };
+    let best: { x: number; z: number; score: number } | null = null as { x: number; z: number; score: number } | null;
+    for (let tile = 0; tile < PARK_SIZE * PARK_SIZE; tile += 1) {
+      const at = tileWorld(tile);
+      if (parkBlocked(grid.grid, grid.posts, at.x, at.z, 0.7)) continue;
+      const path = grid.grid[tile] === TILE.path;
+      const score = Math.hypot(at.x - from.x, at.z - from.z) - (path ? 6 : 0);
+      if (!best || score < best.score) best = { x: at.x, z: at.z, score };
+    }
+    if (!best) return false;
+    this.overlay.classList.add("walking");
+    this.walk.enter(best.x, best.z, scene.azimuth);
+    return this.walk.active;
+  }
+
+  /** Click / tap while walking: the board, an animal, a habitat, stand, gate or ride opens its panel. */
+  private walkPick(clientX: number, clientY: number): boolean {
+    const scene = this.scene;
+    const zoo = this.zoo();
+    if (!scene || !zoo?.park) return false;
+    const hit = scene.pickWalk(clientX, clientY, 16);
+    if (hit.board) {
+      this.hooks.sound("click");
+      this.toggleBoard(true);
+      return true;
+    }
+    const id = scene.pickAnimal(clientX, clientY, undefined, 12);
+    if (id >= 0) {
+      this.ridePanel.hide();
+      this.hooks.sound("click");
+      this.hooks.animal(id);
+      return true;
+    }
+    return this.openTile(hit.tile);
+  }
+
+  /** Open what stands on a park tile (ride, habitat, gate, stand). */
+  private openTile(tile: number): boolean {
+    const zoo = this.zoo();
+    if (!zoo?.park || tile < 0) return false;
+    const coaster = coasterAtTile(zoo.coasters, tile);
+    if (coaster) {
+      this.hooks.sound("click");
+      this.ridePanel.showCoaster(this.city!, coaster.id);
+      return true;
+    }
+    const habitat = habitatAtTile(zoo.habitats, tile);
+    if (habitat) {
+      this.ridePanel.hide();
+      this.hooks.sound("click");
+      this.hooks.habitat(habitat.cell);
+      return true;
+    }
+    const code = occupancy(zoo.park, zoo.habitats, rideRefs(zoo.coasters))[tile];
+    if (code === TILE.entrance) {
+      this.hooks.sound("click");
+      this.ridePanel.showGate(this.city!);
+      return true;
+    }
+    if (STANDS.some((entry) => PARK_INFO[entry].code === code)) {
+      this.hooks.sound("click");
+      this.ridePanel.showStand(this.city!, tile);
+      return true;
+    }
+    return false;
   }
 
   // ------------------------------------------------------------ feedback board
@@ -1478,6 +1595,26 @@ export class ParkView {
       showGate: () => this.city && this.ridePanel.showGate(this.city),
       wide: () => this.wide,
       board: () => ({ open: this.boardOpen, filter: this.boardFilter }),
+      boardAt: () => this.scene?.boardAt ?? null,
+      walkEnter: () => this.startWalk(),
+      walkExit: () => this.walk.exit(),
+      /** Teleport the walker to a park tile (tests, screenshots). */
+      walkAt: (tx: number, ty: number, yaw = 0, pitch = -0.06) => {
+        const at = tileWorld(parkIndex(tx, ty));
+        this.walk.x = at.x;
+        this.walk.z = at.z;
+        this.walk.yaw = yaw;
+        this.walk.pitch = pitch;
+      },
+      walkState: () => {
+        const grid = this.scene?.walkGrid;
+        return { active: this.walk.active, x: this.walk.x, z: this.walk.z, y: this.walk.y, yaw: this.walk.yaw, pitch: this.walk.pitch, locked: this.walk.pointerLocked, blocked: !!grid && parkBlocked(grid.grid, grid.posts, this.walk.x, this.walk.z), walking: this.scene?.isWalking ?? false };
+      },
+      walkPickCenter: () => {
+        const canvas = this.overlay.querySelector("#park-canvas") as HTMLCanvasElement;
+        const rect = canvas.getBoundingClientRect();
+        return this.walkPick(rect.left + rect.width / 2, rect.top + rect.height / 2);
+      },
       toggleBoard: (open: boolean) => this.toggleBoard(open),
       showStand: (tile: number) => this.city && this.ridePanel.showStand(this.city, tile),
       hidePanel: () => this.ridePanel.hide(),
