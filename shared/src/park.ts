@@ -91,7 +91,13 @@ export interface RideRef {
   queue?: number[];
   /** Seconds per lap from the last test run. */
   lap?: number;
+  /** Cars in the train (4 seats each); missing = 4. */
+  cars?: number;
 }
+
+/** Cars of a ride (4 by default), its seats and the riders per step it can carry (8 at 4 cars). */
+export const rideCars = (ride: { cars?: number }): number => (typeof ride.cars === "number" && ride.cars >= 1 ? ride.cars : 4);
+export const rideSeats = (ride: { cars?: number }): number => rideCars(ride) * 4;
 
 const CODE_A = 97;
 export const parkIndex = (x: number, y: number) => y * PARK_SIZE + x;
@@ -445,6 +451,38 @@ export interface EntryStat {
   mood: PriceMood;
 }
 
+// ---------------------------------------------------------------- staff and litter (Hausmeister, Maskottchen)
+
+export type ActKind = "mascot" | "artist";
+export const ACT_INFO: Record<ActKind, { name: string; cost: number; upkeep: number; mood: number }> = {
+  artist: { name: "Straßenkünstler", cost: 500, upkeep: 0.8, mood: 1.5 },
+  mascot: { name: "Maskottchen", cost: 900, upkeep: 1.2, mood: 2.5 },
+};
+export const MAX_ACTS = 8;
+/** An act softens waits at queues and stands within this many tiles. */
+export const ACT_RADIUS = 4;
+/** Satisfaction points all acts can add together, and the share of wait/crowd annoyance they take away nearby. */
+export const ACT_MOOD_CAP = 6;
+export const ACT_SOFTEN = 0.5;
+export const JANITOR = { cost: 700, upkeep: 1.0, max: 6 };
+/** Litter: pieces per visitor and zoo step that miss a bin, how much one tile holds, and the share of the paths that counts as "full". */
+export const LITTER_RATE = 0.008;
+export const LITTER_MAX = 9;
+export const LITTER_MOOD = 12;
+
+export interface ParkStaff {
+  /** 0–1: how littered the paths are (see litterShare). */
+  litter?: number;
+  janitors?: number;
+  acts?: { tile: number; kind: ActKind }[];
+}
+
+/** Litter pieces on the paths as a 0–1 share (a quarter piece per path tile = 1). */
+export function litterShare(total: number, paths: number): number {
+  if (total <= 0) return 0;
+  return Math.max(0, Math.min(1, total / Math.max(8, paths * 0.25)));
+}
+
 export interface ParkEconomy {
   satisfaction: number;
   /** Visitor appeal multiplier from amenities (0.5…1.4). */
@@ -464,7 +502,17 @@ export interface ParkEconomy {
  * Satisfaction 0–100 from animals' mood, variety, stands, benches, bins, toilets, decor, rides
  * and prices. `visitors` is the current crowd; `animalMood` the average happiness of shown animals.
  */
-export function parkEconomy(summary: ParkSummary, visitors: number, animalMood: number, species: number, prices?: Record<number, number>, entryPrice?: number): ParkEconomy {
+export function parkEconomy(summary: ParkSummary, visitors: number, animalMood: number, species: number, prices?: Record<number, number>, entryPrice?: number, staff?: ParkStaff): ParkEconomy {
+  const acts = (staff?.acts ?? []).filter((act) => act.tile >= 0 && act.tile < summary.dist.length && summary.dist[act.tile] >= 0);
+  const covered = (tiles: number[]): boolean =>
+    acts.length > 0 && tiles.some((tile) => {
+      const a = parkXY(tile);
+      return acts.some((act) => {
+        const b = parkXY(act.tile);
+        return Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y)) <= ACT_RADIUS;
+      });
+    });
+  const soften = (tiles: number[]) => (covered(tiles) ? 1 - ACT_SOFTEN : 1);
   const n = (kind: ParkObject) => summary.spots[kind].length;
   let score = 42 + (animalMood - 50) * 0.3 + Math.min(15, species * 3);
   score += n("food") > 0 ? 8 : visitors > 10 ? -6 : 0;
@@ -491,6 +539,8 @@ export function parkEconomy(summary: ParkSummary, visitors: number, animalMood: 
   const entryP = entryPrice ?? ENTRY_DEFAULT;
   if (entryPrice !== undefined) judge(entryP, entryF);
   score += Math.min(4, bonus) - Math.min(14, penalty);
+  score += Math.min(ACT_MOOD_CAP, acts.reduce((sum, act) => sum + ACT_INFO[act.kind].mood, 0));
+  score -= Math.max(0, Math.min(1, staff?.litter ?? 0)) * LITTER_MOOD;
   const satisfaction = Math.round(Math.max(0, Math.min(100, score)));
 
   const mood = 0.6 + satisfaction / 100 * 0.6;
@@ -509,25 +559,28 @@ export function parkEconomy(summary: ParkSummary, visitors: number, animalMood: 
       const fair = PARK_INFO[kind].price;
       const customers = Math.round(Math.min(4, share * priceFactor(price, fair)) * 100) / 100;
       const queue = Math.round(customers * 1.6);
-      if (queue > 4) qpen += (queue - 4) * 0.4;
+      if (queue > 4) qpen += (queue - 4) * 0.4 * soften([spot.tile]);
       const stat = { tile: spot.tile, kind, price, fair, customers, sales: Math.round(customers * price * 100) / 100, mood: priceMood(price, fair), queue };
       stands.push(stat);
       sales += stat.sales;
     }
   }
   upkeep += summary.counts.toilet * PARK_INFO.toilet.upkeep;
+  upkeep += Math.max(0, Math.min(JANITOR.max, staff?.janitors ?? 0)) * JANITOR.upkeep;
+  for (const act of acts) upkeep += ACT_INFO[act.kind].upkeep;
   let rideSales = 0;
   const rides: RideStat[] = [];
   for (const ride of summary.rides) {
-    if (ride.state !== "closed") upkeep += RIDE_UPKEEP;
+    if (ride.state !== "closed") upkeep += RIDE_UPKEEP + (rideCars(ride) - 4) * 0.15;
     if (ride.state !== "open" || ride.excitement <= 0) continue;
     const fair = rideFair(ride.excitement);
     const want = visitors * (0.015 + ride.excitement * 0.007) * mood * priceFactor(ride.price, fair);
     // Waiting line: more demand than the train carries = long waits; long waits put people off.
-    const queue = Math.min(60, Math.round(want * 2.2 + Math.max(0, want - RIDE_CAP) * 4));
-    const wait = Math.round((queue / SEATS) * ((ride.lap ?? 20) + DOCK_SEC));
-    if (wait > 90) qpen += Math.min(6, (wait - 90) / 40);
-    const riders = Math.round(Math.min(RIDE_CAP, want / (1 + Math.max(0, wait - 120) / 300)) * 100) / 100;
+    const cap = (RIDE_CAP * rideSeats(ride)) / SEATS;
+    const queue = Math.min(60, Math.round(want * 2.2 + Math.max(0, want - cap) * 4));
+    const wait = Math.round((queue / rideSeats(ride)) * ((ride.lap ?? 20) + DOCK_SEC));
+    if (wait > 90) qpen += Math.min(6, (wait - 90) / 40) * soften([...(ride.queue ?? []), ...ride.access]);
+    const riders = Math.round(Math.min(cap, want / (1 + Math.max(0, wait - 120) / 300)) * 100) / 100;
     const revenue = Math.round(riders * ride.price * 100) / 100;
     rides.push({ id: ride.id, price: ride.price, fair, riders, revenue, mood: priceMood(ride.price, fair), queue, wait });
     rideSales += revenue;
@@ -733,10 +786,11 @@ export class ParkCrowd {
    * A train is at the platform: riders get off (they react), the next ones in line board.
    * Returns how many got off and on.
    */
-  dock(id: number, seats = SEATS): { off: number; on: number; events: CrowdEvent[] } {
+  dock(id: number, seats?: number): { off: number; on: number; events: CrowdEvent[] } {
     const events: CrowdEvent[] = [];
     const ride = this.summary?.rides.find((entry) => entry.id === id);
     if (!ride || ride.state !== "open") return { off: 0, on: 0, events };
+    seats ??= rideSeats(ride);
     const exit = ride.queue?.[0] ?? ride.access[0];
     let off = 0;
     for (const walker of this.walkers) {

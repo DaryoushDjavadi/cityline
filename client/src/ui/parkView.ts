@@ -8,6 +8,10 @@
  */
 import {
   ServiceKind,
+  ACT_INFO,
+  JANITOR,
+  litterShare,
+  litterTotal,
   isBigTierpark,
   DAY_TICKS,
   HABITAT_COST,
@@ -62,6 +66,7 @@ import {
   type Blueprint,
   type CrowdEvent,
   type FbCategory,
+  type ActKind,
   type FbTarget,
   type HabitatType,
   type ParkBuild,
@@ -104,17 +109,20 @@ export interface ParkHooks {
   flash: (text: string) => void;
 }
 
-export type ParkTool = ParkBuild | "clear" | "coaster" | `bp:${string}` | null;
+export type ParkTool = ParkBuild | "clear" | "coaster" | `bp:${string}` | "act:artist" | "act:mascot" | null;
+type StaffItem = "janitor" | "act:artist" | "act:mascot";
+const isAct = (tool: ParkTool): tool is "act:artist" | "act:mascot" => tool === "act:artist" || tool === "act:mascot";
 
 
 const RIDE_ICON: Record<string, string> = { thrilled: "thrilled", happy: "happy", queasy: "queasy", pricey: "pricey" };
 
-const TABS: { id: string; label: string; icon: string; items: (ParkBuild | "coaster")[] }[] = [
+const TABS: { id: string; label: string; icon: string; items: (ParkBuild | "coaster" | StaffItem)[] }[] = [
   { id: "habitat", label: "Gehege", icon: "savanne", items: [...HABITAT_TYPES] },
   { id: "paths", label: "Wege", icon: "path", items: ["path", "entrance"] },
   { id: "stands", label: "Stände", icon: "food", items: ["food", "drink", "souvenir", "toilet"] },
   { id: "decor", label: "Deko", icon: "tree", items: ["bench", "bin", "tree", "flowers"] },
   { id: "rides", label: "Achterbahn", icon: "coaster", items: ["coaster"] },
+  { id: "staff", label: "Personal", icon: "staff", items: ["janitor", "act:artist", "act:mascot"] },
 ];
 const COASTER_BLURB = "Station (3 Felder) direkt an einen Weg setzen, dann die Strecke Stück für Stück bauen.";
 
@@ -125,12 +133,16 @@ const isHabitat = (kind: ParkTool): kind is HabitatType => !!kind && (HABITAT_TY
 const bpOf = (tool: ParkTool): Blueprint | null => (typeof tool === "string" && tool.startsWith("bp:") ? blueprintById(tool.slice(3)) : null);
 const rate = (value: number) => `${Math.round(value * 10) / 10}`.replace(".", ",");
 
-function nameOf(kind: ParkBuild | "coaster"): string {
+function nameOf(kind: ParkBuild | "coaster" | StaffItem): string {
   if (kind === "coaster") return "Achterbahn";
+  if (kind === "janitor") return "Hausmeister";
+  if (kind === "act:artist" || kind === "act:mascot") return ACT_INFO[kind.slice(4) as ActKind].name;
   return isHabitat(kind) ? HABITAT_INFO[kind].short : PARK_INFO[kind as ParkObject].name;
 }
-function costOf(kind: ParkBuild | "coaster"): number {
+function costOf(kind: ParkBuild | "coaster" | StaffItem): number {
   if (kind === "coaster") return STATION_COST;
+  if (kind === "janitor") return JANITOR.cost;
+  if (kind === "act:artist" || kind === "act:mascot") return ACT_INFO[kind.slice(4) as ActKind].cost;
   return isHabitat(kind) ? HABITAT_COST[kind] : PARK_INFO[kind as ParkObject].cost;
 }
 function setHtml(el: HTMLElement, html: string): void {
@@ -782,7 +794,7 @@ export class ParkView {
         this.pinch = { dist: Math.hypot(a.x - b.x, a.y - b.y), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
         return;
       }
-      const buildDrag = event.button === 0 && this.tool && this.tool !== "entrance" && this.tool !== "coaster" && !bpOf(this.tool) && !isHabitat(this.tool);
+      const buildDrag = event.button === 0 && this.tool && this.tool !== "entrance" && this.tool !== "coaster" && !isAct(this.tool) && !bpOf(this.tool) && !isHabitat(this.tool);
       if (buildDrag) {
         const tile = this.scene!.pick(event.clientX, event.clientY).tile;
         if (tile >= 0) this.drag = { start: tile, tile };
@@ -892,6 +904,12 @@ export class ParkView {
       this.hooks.sound("place");
       return;
     }
+    if (isAct(this.tool)) {
+      if (tile < 0) return;
+      this.hooks.command({ op: "act", tile, kind: this.tool.slice(4) as ActKind });
+      this.hooks.sound("place");
+      return;
+    }
     if (this.tool === "entrance") {
       if (tile < 0) return;
       this.hooks.command({ op: "pbuild", kind: "entrance", cells: [tile] });
@@ -964,10 +982,16 @@ export class ParkView {
 
   private commitDrag(start: number, end: number): void {
     const tool = this.tool;
-    if (!tool || tool === "coaster" || bpOf(tool)) return;
+    if (!tool || tool === "coaster" || isAct(tool) || bpOf(tool)) return;
     const cells = this.dragCells(start, end);
     if (cells.length === 0) return;
     if (tool === "clear") {
+      // A single tap on an entertainer sends them home and leaves the path standing.
+      if (cells.length === 1 && this.zoo()?.acts?.some((act) => act.tile === cells[0])) {
+        this.hooks.command({ op: "actfire", tile: cells[0] });
+        this.hooks.sound("demolish");
+        return;
+      }
       this.hooks.command({ op: "pclear", cells });
       this.hooks.sound("demolish");
       return;
@@ -1182,6 +1206,13 @@ export class ParkView {
       this.previewKey = "";
       return;
     }
+    if (isAct(tool)) {
+      scene.coasters.setStationGhost(-1, 0, false);
+      const zooAct = this.zoo();
+      const free = this.hover >= 0 && grid[this.hover] === TILE.path && !zooAct?.acts?.some((act) => act.tile === this.hover) && (this.city?.funds ?? 0) >= costOf(tool);
+      scene.setGhost(this.hover >= 0 ? [{ tile: this.hover, ok: free }] : [], null, null);
+      return;
+    }
     if (tool === "coaster") {
       scene.setGhost([], null);
       if (this.hover < 0) return scene.coasters.setStationGhost(-1, 0, false);
@@ -1252,6 +1283,12 @@ export class ParkView {
       const tool = (target.dataset.tool || null) as ParkTool;
       this.setTool(this.tool === tool ? null : tool);
       this.hooks.sound("click");
+    } else if (act === "janitor") {
+      this.hooks.command({ op: "janitor", hire: true });
+      this.hooks.sound("place");
+    } else if (act === "janitor-fire") {
+      this.hooks.command({ op: "janitor", hire: false });
+      this.hooks.sound("demolish");
     } else if (act === "select") this.setTool(null);
     else if (act === "clear") this.setTool(this.tool === "clear" ? null : "clear");
     else if (act === "ride-exit") this.stopRide();
@@ -1536,9 +1573,16 @@ export class ParkView {
       ...TABS.map((entry) => `<button type="button" class="pk-tab${entry.id === tab.id ? " open" : ""}" data-act="tab" data-tab="${entry.id}"><span>${toolIcon(entry.icon)}</span><b>${entry.label}</b></button>`),
       `<button type="button" class="pk-tab${this.tool === "clear" ? " on" : ""}" data-act="clear" title="Abreißen (ziehen für eine Fläche)"><span>${toolIcon("clear")}</span><b>Abriss</b></button>`,
     ].join("");
+    const zooNow = this.zoo();
     const items = tab.items.map((kind) => {
       const cost = costOf(kind);
-      const blurb = kind === "coaster" ? COASTER_BLURB : isHabitat(kind) ? HABITAT_INFO[kind].blurb : PARK_INFO[kind as ParkObject].blurb;
+      if (kind === "janitor") {
+        const n = zooNow?.janitors ?? 0;
+        const hire = `<button type="button" class="pk-item${funds < cost || n >= JANITOR.max ? " poor" : ""}" data-act="janitor" title="Hausmeister fegen den Müll von den Wegen. ${euro.format(Math.round(JANITOR.upkeep * PER_DAY))} € Unterhalt pro Tag."><span>${toolIcon("janitor")}</span><b>Hausmeister</b><small>${euro.format(cost)} € · ${n}/${JANITOR.max}</small></button>`;
+        const fire = n > 0 ? `<button type="button" class="pk-item" data-act="janitor-fire" title="Einen Hausmeister entlassen"><span>${toolIcon("clear")}</span><b>Entlassen</b><small>Hausmeister</small></button>` : "";
+        return hire + fire;
+      }
+      const blurb = kind === "act:artist" || kind === "act:mascot" ? `${ACT_INFO[kind.slice(4) as ActKind].name}: macht gute Laune, lindert Ärger über Warten und Gedränge in der Nähe. ${euro.format(Math.round(ACT_INFO[kind.slice(4) as ActKind].upkeep * PER_DAY))} € Unterhalt pro Tag.` : kind === "coaster" ? COASTER_BLURB : isHabitat(kind) ? HABITAT_INFO[kind].blurb : PARK_INFO[kind as ParkObject].blurb;
       return `<button type="button" class="pk-item${this.tool === kind ? " on" : ""}${funds < cost ? " poor" : ""}" data-act="tool" data-tool="${kind}" title="${blurb}"><span>${toolIcon(kind)}</span><b>${nameOf(kind)}</b><small>${euro.format(cost)} €${kind === "path" ? " / Feld" : ""}</small></button>`;
     }).join("");
     const bpCards = tab.id === "rides" ? BLUEPRINTS.map((bp) => this.blueprintCard(bp, funds)).join("") : "";
@@ -1607,7 +1651,9 @@ export class ParkView {
     if (s.spots.food.length === 0) tips.push("Ein Essensstand am Weg bringt Geld und gute Laune.");
     if (s.spots.drink.length === 0) tips.push("Ein Getränkestand fehlt noch.");
     if (s.spots.toilet.length < Math.ceil(zoo.visitors / 60)) tips.push("Zu wenig Toiletten für so viele Besucher.");
-    if (s.spots.bin.length === 0 && zoo.visitors > 30) tips.push("Ohne Mülleimer liegt Abfall herum.");
+    const dirty = litterShare(litterTotal(zoo), s.paths);
+    if (dirty >= 0.15) tips.push(`Müll liegt auf den Wegen (${litterTotal(zoo)} Stück): mehr Mülleimer oder ein Hausmeister.`);
+    else if (s.spots.bin.length === 0 && zoo.visitors > 30) tips.push("Ohne Mülleimer liegt Abfall herum.");
     if (s.spots.bench.length === 0) tips.push("Bänke zum Ausruhen machen Besucher zufriedener.");
     if (s.decor < 4) tips.push("Bäume und Blumen machen den Park schöner.");
     const row = (label: string, value: string, tone = "") => `<div class="${tone}"><dt>${label}</dt><dd>${value}</dd></div>`;
@@ -1628,6 +1674,8 @@ export class ParkView {
         ${row("🚻 Toiletten", `${s.spots.toilet.length} (nötig ${Math.ceil(zoo.visitors / 60)})`)}
         ${row("🪑 Bänke · 🗑️ Mülleimer", `${s.spots.bench.length} · ${s.spots.bin.length}`)}
         ${row("🌳 Deko", `${s.decor}`)}
+        ${row("Müll auf den Wegen", litterTotal(zoo) > 0 ? `${litterTotal(zoo)} Stück (${Math.round(dirty * 100)} %)` : "sauber", dirty >= 0.4 ? "bad" : "")}
+        ${row("Personal", `${zoo.janitors ?? 0} Hausmeister · ${zoo.acts?.length ?? 0} Künstler/Maskottchen`)}
         ${row("🟫 Wege", `${s.paths} Felder`)}
       </dl>
       ${tips.length ? `<ul class="pk-tips">${tips.slice(0, 4).map((tip) => `<li>${tip}</li>`).join("")}</ul>` : `<p class="pk-tips ok">Alles da – die Besucher sind rundum versorgt.</p>`}`);
@@ -1658,7 +1706,8 @@ export class ParkView {
       text = coarse ? `${bp.name}: antippen baut · grün = passt` : `${bp.name}: ganze Bahn anklicken (Station an einen Weg, Platz für die ganze Strecke). Grün = passt, rot = blockiert · R dreht. ${euro.format(blueprintCost(bp))} €.`;
     } else if (tool === "coaster") text = `Achterbahn: Station (3 Felder) direkt an einen Weg setzen${coarse ? "" : " · R dreht"}. ${euro.format(STATION_COST)} €.`;
     else if (build) text = build.tool === "remove" ? "Entfernen: Gegenstand im Gehege antippen." : build.tool ? `${ITEM_INFO[build.tool].name}: freies Feld im Gehege ${coarse ? "antippen" : "anklicken"}${coarse ? "." : " · R dreht · Esc beendet."}` : "Bau-Modus: Gegenstand im Panel wählen.";
-    else if (tool === "clear") text = "Abriss: tippen oder eine Fläche ziehen. Der Eingang bleibt stehen.";
+    else if (isAct(tool)) text = `${ACT_INFO[tool.slice(4) as ActKind].name}: ${coarse ? "Wegfeld antippen" : "ein Wegfeld anklicken"}, am besten an einer Schlange oder am Stand. Wirkt im Umkreis von 4 Feldern. ${euro.format(ACT_INFO[tool.slice(4) as ActKind].cost)} €. Mit Abriss wieder entlassen.`;
+    else if (tool === "clear") text = "Abriss: tippen oder eine Fläche ziehen. Der Eingang bleibt stehen. Ein Künstler oder Maskottchen wird per Antippen entlassen.";
     else if (tool === "path") text = `Weg: ziehen legt eine Strecke (${PARK_INFO.path.cost} € pro Feld${this.wide ? ", zwei Felder breit" : ""}). Besucher laufen nur auf Wegen.`;
     else if (tool === "entrance") text = "Eingang: ein Feld am Rand des Parks wählen.";
     else if (isHabitat(tool)) text = `${HABITAT_INFO[tool].name}: 5 × 5 Felder, direkt an einen Weg setzen. ${euro.format(HABITAT_COST[tool])} €.`;
@@ -1765,6 +1814,7 @@ export class ParkView {
       handsPress: () => this.hands.press(),
       toggleGoals: (open: boolean) => this.toggleGoals(open),
       goalsOpen: () => this.goalsOpen,
+      staff: () => (this.scene ? { litter: this.scene.staff.litterCount(), janitors: this.scene.staff.janitorSpots(), posts: this.scene.staff.posts.length, acts: this.scene.staff.actSpots() } : null),
       boardAt: () => this.scene?.boardAt ?? null,
       walkEnter: () => this.startWalk(),
       walkExit: () => this.walk.exit(),

@@ -5,6 +5,9 @@
  * command, so coop partners see the same.
  */
 import {
+  CARS_MAX,
+  CARS_MIN,
+  CAR_COST,
   DAY_TICKS,
   LEVEL_H,
   MAX_LEVEL,
@@ -15,6 +18,11 @@ import {
   STANDS,
   ZOO_EVERY,
   ENTRY_DEFAULT,
+  PAINT_COLORS,
+  PAINT_COST,
+  cleanCoasterName,
+  coasterCars,
+  coasterPaint,
   blockGrid,
   closeHint,
   closeRoute,
@@ -127,6 +135,11 @@ export class RidePanel {
     this.el.innerHTML = `<div class="panel-head"><p class="eyebrow" id="rp-eyebrow">Achterbahn</p><button type="button" class="pk-x" data-act="rp-close" aria-label="Schließen">×</button></div><div id="rp-body"></div>`;
     this.body = this.el.querySelector("#rp-body") as HTMLElement;
     this.el.addEventListener("click", (event) => this.onClick(event));
+    this.el.addEventListener("input", (event) => {
+      const input = event.target as HTMLInputElement;
+      const coaster = this.current();
+      if (input.dataset?.act === "name-input" && coaster) this.paintDraft(coaster).name = input.value;
+    });
     this.el.addEventListener("pointerover", (event) => {
       const target = (event.target as HTMLElement).closest<HTMLElement>("[data-piece]");
       if (target && this.editing && this.piece !== target.dataset.piece) {
@@ -160,6 +173,49 @@ export class RidePanel {
 
   get stand(): number {
     return this.open ? this.standTile : -1;
+  }
+
+  /** Open paint-shop choices for one coaster (nothing is sent until "Lackieren"). */
+  private draft: { id: number; rail: number; support: number; train: number; cars: number; name: string } | null = null;
+
+  private paintDraft(coaster: Coaster): NonNullable<RidePanel["draft"]> {
+    if (!this.draft || this.draft.id !== coaster.id) {
+      const paint = coasterPaint(coaster);
+      this.draft = { id: coaster.id, ...paint, cars: coasterCars(coaster), name: coaster.name };
+    }
+    return this.draft;
+  }
+
+  private paintBlock(coaster: Coaster): string {
+    const d = this.paintDraft(coaster);
+    const now = coasterPaint(coaster);
+    const cars = coasterCars(coaster);
+    const painted = d.rail !== now.rail || d.support !== now.support || d.train !== now.train;
+    const name = cleanCoasterName(d.name);
+    const cost = (painted ? PAINT_COST : 0) + Math.max(0, d.cars - cars) * CAR_COST;
+    const changed = painted || d.cars !== cars || (name !== null && name !== coaster.name);
+    const funds = this.city?.funds ?? 0;
+    const poor = cost > funds;
+    const row = (label: string, key: "rail" | "support" | "train") => `
+      <div class="rp-swrow" role="group" aria-label="${label}"><span>${label}</span><div>${PAINT_COLORS.map((color, i) =>
+        `<button type="button" class="rp-sw${d[key] === i ? " on" : ""}" data-act="paint" data-which="${key}" data-i="${i}" title="${color.name}" aria-label="${label}: ${color.name}" aria-pressed="${d[key] === i}" style="--sw:#${color.rail.toString(16).padStart(6, "0")}"></button>`).join("")}</div></div>`;
+    return `
+      <h3 class="zoo-h3">Lackiererei</h3>
+      <div class="rp-paint">
+        <label class="rp-field"><span>Name am Schild</span><input class="rp-name" type="text" maxlength="24" value="${d.name.replace(/&/g, "&amp;").replace(/"/g, "&quot;")}" data-act="name-input" autocomplete="off" aria-label="Name der Bahn"></label>
+        ${row("Schienen", "rail")}${row("Stützen", "support")}${row("Zug", "train")}
+        <div class="rp-price rp-cars">
+          <button type="button" data-act="cars" data-d="-1" aria-label="Weniger Wagen" ${d.cars <= CARS_MIN ? "disabled" : ""}>−</button>
+          <div><b>${d.cars} Wagen</b><small>${d.cars * 4} Plätze · ${d.cars > cars ? `+${euro.format((d.cars - cars) * CAR_COST)} €` : d.cars < cars ? "Abbau kostenlos" : `weitere ${euro.format(CAR_COST)} € je Wagen`}</small></div>
+          <button type="button" data-act="cars" data-d="1" aria-label="Mehr Wagen" ${d.cars >= CARS_MAX ? "disabled" : ""}>+</button>
+        </div>
+        <p class="rp-feedback">Neue Farbe ${euro.format(PAINT_COST)} €, Umbenennen kostenlos. Mehr Wagen tragen mehr Fahrgäste und kosten etwas mehr Unterhalt.</p>
+        ${poor ? `<p class="rp-warn">Zu wenig Geld für diese Änderung.</p>` : ""}
+        <div class="zoo-actions small rp-paintbar">
+          <button type="button" class="zoo-primary rp-apply" data-act="paint-apply" ${changed && !poor ? "" : "disabled"}>Lackieren${cost > 0 ? ` · ${euro.format(cost)} €` : ""}</button>
+          <button type="button" data-act="paint-reset" ${changed ? "" : "disabled"}>Zurücksetzen</button>
+        </div>
+      </div>`;
   }
 
   private zoo(): ZooState | null {
@@ -227,6 +283,8 @@ export class RidePanel {
   update(city: CityState): void {
     this.city = city;
     if (!this.open) return;
+    // Do not rebuild the panel while someone types a name.
+    if (document.activeElement instanceof HTMLInputElement && document.activeElement.classList.contains("rp-name") && this.el.contains(document.activeElement)) return;
     this.render();
   }
 
@@ -419,6 +477,7 @@ export class RidePanel {
         <button type="button" class="zoo-primary" data-act="ride" ${running ? "" : "disabled"} title="${running ? "In der ersten Reihe mitfahren" : "Erst Testfahrt oder öffnen"}">🎥 Mitfahren</button>
         ${this.editing ? "" : `<button type="button" data-act="edit">✏️ Strecke</button>`}
       </div>
+      ${this.editing ? "" : this.paintBlock(coaster)}
       ${this.editing ? "" : `<div class="zoo-actions small"><button type="button" data-act="delete" class="${this.confirmDelete ? "rp-danger" : ""}">${this.confirmDelete ? `Wirklich abreißen? (+${euro.format(Math.round((1500 + coaster.pieces.reduce((s, p) => s + PIECE_INFO[p].cost, 0)) / 2))} €)` : "🧹 Abreißen"}</button></div>`}`);
   }
 
@@ -495,7 +554,35 @@ export class RidePanel {
       return;
     }
     if (!coaster) return;
-    if (act === "state") {
+    if (act === "paint") {
+      const d = this.paintDraft(coaster);
+      d[target.dataset.which as "rail" | "support" | "train"] = Number(target.dataset.i);
+      this.hooks.sound("click");
+    } else if (act === "cars") {
+      const d = this.paintDraft(coaster);
+      d.cars = Math.max(CARS_MIN, Math.min(CARS_MAX, d.cars + Number(target.dataset.d ?? 0)));
+      this.hooks.sound("click");
+    } else if (act === "paint-reset") {
+      this.draft = null;
+      this.hooks.sound("click");
+    } else if (act === "paint-apply") {
+      const d = this.paintDraft(coaster);
+      const now = coasterPaint(coaster);
+      const op: ZooOp = { op: "cstyle", coaster: coaster.id };
+      if (d.rail !== now.rail) op.rail = d.rail;
+      if (d.support !== now.support) op.support = d.support;
+      if (d.train !== now.train) op.train = d.train;
+      if (d.cars !== coasterCars(coaster)) op.cars = d.cars;
+      const name = cleanCoasterName(d.name);
+      if (name !== null && name !== coaster.name) op.name = name;
+      if (Object.keys(op).length > 2) {
+        this.hooks.command(op);
+        this.hooks.sound("place");
+      }
+      this.draft = null;
+    } else if (act === "name-input") {
+      return;
+    } else if (act === "state") {
       this.hooks.command({ op: "cstate", coaster: coaster.id, state: target.dataset.state as Coaster["state"] });
       this.hooks.sound(target.dataset.state === "closed" ? "click" : "toggle");
     } else if (act === "piece") {

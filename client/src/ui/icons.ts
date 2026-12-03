@@ -31,6 +31,10 @@ const MOOD: Record<string, string> = {
 
 /** Park tools and tabs. */
 const TOOL: Record<string, string> = {
+  staff: `<circle cx="12" cy="8" r="3.4" fill="#f0cfa6"/><path d="M4.4 21.6c0-6 3.4-8.6 7.6-8.6s7.6 2.6 7.6 8.6z" fill="#3f9d6a"/><path d="M8.2 6.6c0-2.6 1.6-3.8 3.8-3.8s3.8 1.2 3.8 3.8z" fill="#f0b43c"/>`,
+  janitor: `<circle cx="9.4" cy="7.4" r="3" fill="#f0cfa6"/><path d="M3 21c0-5.4 2.8-7.6 6.4-7.6s6.4 2.2 6.4 7.6z" fill="#3f9d6a"/><path d="M6.2 6.2c0-2.4 1.4-3.4 3.2-3.4s3.2 1 3.2 3.4z" fill="#f0b43c"/><path d="M19 8.4v11.6" fill="none" stroke="#8a6a46" stroke-width="1.8"/><path d="M16.4 20h5.2l.8 2.2h-6.8z" fill="#d8b050"/>`,
+  "act:artist": `<circle cx="12" cy="8.4" r="3" fill="#f0cfa6"/><path d="M5 21.6c0-5.6 3-8.2 7-8.2s7 2.6 7 8.2z" fill="#9a5ad0"/><path d="M8.2 6.4h7.6L12 2z" fill="#d2503f"/><path d="M19.4 4.4v5" fill="none" stroke="#2c2420" stroke-width="1.6"/><circle cx="18.2" cy="9.6" r="1.6" fill="#2c2420"/>`,
+  "act:mascot": `<circle cx="6.2" cy="6.2" r="3" fill="#b07a4a"/><circle cx="17.8" cy="6.2" r="3" fill="#b07a4a"/><circle cx="12" cy="13.2" r="8" fill="#b07a4a"/><ellipse cx="12" cy="15.8" rx="3.6" ry="2.8" fill="#e9cfa6"/><circle cx="8.8" cy="11.2" r="1.1" fill="#2c2420" stroke="none"/><circle cx="15.2" cy="11.2" r="1.1" fill="#2c2420" stroke="none"/><circle cx="12" cy="14.8" r="1.1" fill="#2c2420" stroke="none"/>`,
   path: `<path d="M2 17l8-10h12l-6 10z" fill="#d9c08a"/><path d="M8 14h8M10 11h8" fill="none" stroke="#a88a52"/>`,
   entrance: `<path d="M4 21V8l8-5 8 5v13" fill="#c4713a"/><path d="M9 21v-8h6v8" fill="#3a2a1e"/><path d="M2 9l10-6 10 6" fill="none"/>`,
   food: `<path d="M6 9h12l-1.4 12H7.4z" fill="#e8523a"/><path d="M8 9l.8-5M11 9l.3-5M14 9l-.3-5M16.4 9l-1-5" fill="none" stroke="#f2c22e" stroke-width="2"/><path d="M6.4 9h11.2" fill="none"/>`,

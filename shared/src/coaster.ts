@@ -105,6 +105,71 @@ export interface Coaster {
   /** Totals. */
   riders: number;
   revenue: number;
+  /** Paint scheme (palette indices); missing = the classic colours of this coaster's id. */
+  paint?: CoasterPaint;
+  /** Cars in the train (CARS_MIN–CARS_MAX); missing = CARS_DEFAULT. */
+  cars?: number;
+}
+
+/** One entry of the paint palette. `rail` also colours supports and cars, `spine` is the darker centre beam. */
+export interface PaintColor {
+  name: string;
+  rail: number;
+  spine: number;
+}
+
+/** The first four are the colours the coasters have always had (by id), so old coasters look the same. */
+export const PAINT_COLORS: PaintColor[] = [
+  { name: "Rot", rail: 0xe2463a, spine: 0xb03428 },
+  { name: "Blau", rail: 0x2f86d8, spine: 0x235f9a },
+  { name: "Grün", rail: 0x3fae5a, spine: 0x2c7c40 },
+  { name: "Violett", rail: 0x9a5ad0, spine: 0x6c3e94 },
+  { name: "Gelb", rail: 0xe9b43a, spine: 0xa97d22 },
+  { name: "Orange", rail: 0xe8803a, spine: 0xa95a22 },
+  { name: "Elfenbein", rail: 0xeee8da, spine: 0xc9c2b0 },
+  { name: "Türkis", rail: 0x34b5ad, spine: 0x247d77 },
+  { name: "Rosa", rail: 0xe58bb0, spine: 0xa8607f },
+  { name: "Schiefer", rail: 0x5a6272, spine: 0x3b414d },
+];
+const SUPPORT_DEFAULT = 6;
+
+/** Indices into PAINT_COLORS. */
+export interface CoasterPaint {
+  rail: number;
+  support: number;
+  train: number;
+}
+
+export const CARS_MIN = 2;
+export const CARS_MAX = 5;
+export const CARS_DEFAULT = 4;
+/** Price of a repaint (any colour change), and of every car added to the train. Fewer cars and renaming are free. */
+export const PAINT_COST = 60;
+export const CAR_COST = 350;
+
+const paintIndex = (value: unknown, fallback: number): number =>
+  typeof value === "number" && Number.isInteger(value) && value >= 0 && value < PAINT_COLORS.length ? value : fallback;
+
+/** The paint of a coaster with the old defaults filled in. */
+export function coasterPaint(coaster: { id: number; paint?: Partial<CoasterPaint> }): CoasterPaint {
+  const base = Math.abs(coaster.id | 0) % 4;
+  return {
+    rail: paintIndex(coaster.paint?.rail, base),
+    support: paintIndex(coaster.paint?.support, SUPPORT_DEFAULT),
+    train: paintIndex(coaster.paint?.train, base),
+  };
+}
+
+export function coasterCars(coaster: { cars?: number }): number {
+  const cars = coaster.cars;
+  return typeof cars === "number" && Number.isInteger(cars) && cars >= CARS_MIN && cars <= CARS_MAX ? cars : CARS_DEFAULT;
+}
+
+/** Cleans a coaster name (1–24 characters, no control characters or angle brackets); null when nothing is left. */
+export function cleanCoasterName(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const name = raw.normalize("NFC").replace(/[\u0000-\u001f\u007f<>]/g, " ").replace(/\s+/g, " ").trim().slice(0, 24).trim();
+  return name ? name : null;
 }
 
 const DX = [0, 1, 0, -1];
@@ -285,6 +350,7 @@ export function rideRefs(coasters: Coaster[] | undefined): RideRef[] {
     nausea: coaster.stats?.nausea ?? 0,
     queue: coaster.queue ?? [],
     lap: coaster.stats?.lapSec ?? 20,
+    cars: coasterCars(coaster),
   }));
 }
 
@@ -976,7 +1042,7 @@ export function cleanCoasters(raw: unknown, park: ParkState | undefined, habitat
     const closed = coasterLayout({ station, dir, pieces: kept }).closed;
     const coaster: Coaster = {
       id: num(r.id) >>> 0,
-      name: typeof r.name === "string" && r.name.trim() ? r.name.trim().slice(0, 24) : `Achterbahn ${out.length + 1}`,
+      name: cleanCoasterName(r.name) ?? `Achterbahn ${out.length + 1}`,
       station,
       dir,
       pieces: kept,
@@ -996,6 +1062,13 @@ export function cleanCoasters(raw: unknown, park: ParkState | undefined, habitat
       for (const key of keys) stats[key] = Math.max(0, Math.min(key === "excitement" || key === "intensity" || key === "nausea" ? 10 : 10_000, num(s[key])));
       coaster.stats = stats;
     }
+    if (r.paint && typeof r.paint === "object") {
+      const given = r.paint as Partial<CoasterPaint>;
+      const paint: CoasterPaint = { rail: paintIndex(given.rail, -1), support: paintIndex(given.support, -1), train: paintIndex(given.train, -1) };
+      const full = coasterPaint({ id: coaster.id, paint: { rail: paint.rail, support: paint.support, train: paint.train } });
+      if (paint.rail >= 0 || paint.support >= 0 || paint.train >= 0) coaster.paint = full;
+    }
+    if (typeof r.cars === "number" && Number.isInteger(r.cars) && r.cars >= CARS_MIN && r.cars <= CARS_MAX) coaster.cars = r.cars;
     if (!coaster.stats && coaster.state === "open") coaster.state = "closed";
     if (out.some((other) => other.id === coaster.id)) coaster.id = Math.max(0, ...out.map((other) => other.id)) + 1;
     out.push(coaster);
