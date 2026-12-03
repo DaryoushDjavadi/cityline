@@ -6,6 +6,7 @@
  * Pure view over city.progress.zoo; every change goes through the "zoo" command
  * (server-authoritative in coop).
  */
+import { drawn, speciesIcon, uiIcon } from "./icons.ts";
 import {
   clashWith,
   BUY_ORIGINS,
@@ -86,20 +87,21 @@ export const SPECIES_ICON: Record<string, string> = {
   wolf: "🐺", seal: "🦭", flamingo: "🦩", otter: "🦦", penguin: "🐧", polarbear: "🐻‍❄️", rabbit: "🐇", goat: "🐐", alpaca: "🦙",
 };
 export const ITEM_ICON: Record<ItemKind, string> = { food: "🥣", water: "💧", toy: "⚽", shelter: "🛖", plant: "🌿", rock: "🪨", tree: "🌳", pool: "🫧", hay: "🌾" };
-const ORIGIN_ICON: Record<OriginId, string> = { circus: "🎪", rescue: "🩹", breeder: "🏅", wild: "🌍", born: "🍼" };
+const ORIGIN_NAME: Record<OriginId, string> = { circus: "circus", rescue: "rescue", breeder: "medal", wild: "globe", born: "bottle" };
 const CARE: { act: CareAct; label: string; icon: string }[] = [
-  { act: "pet", label: "Streicheln", icon: "🤚" },
-  { act: "play", label: "Spielen", icon: "⚽" },
-  { act: "feed", label: `Füttern · ${HAND_FEED_COST} €`, icon: "🥕" },
-  { act: "vet", label: `Tierarzt · ${VET_COST} €`, icon: "🩺" },
+  { act: "pet", label: "Streicheln", icon: "hand" },
+  { act: "play", label: "Spielen", icon: "toy" },
+  { act: "feed", label: `Füttern · ${HAND_FEED_COST} €`, icon: "carrot" },
+  { act: "vet", label: `Tierarzt · ${VET_COST} €`, icon: "steth" },
 ];
 
 const euro = new Intl.NumberFormat("de-DE");
+const portrait = (species: string, size = 34): string => `<span class="zoo-portrait ${speciesInfo(species)?.habitat ?? ""}">${speciesIcon(species, size)}</span>`;
 /** Only touch the DOM when the markup changed (keeps hover/focus and avoids detached buttons). */
 function setHtml(el: HTMLElement, html: string): void {
   if (el.dataset.html === html) return;
   el.dataset.html = html;
-  el.innerHTML = html;
+  el.innerHTML = drawn(html);
 }
 const esc = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
@@ -129,6 +131,7 @@ export class ZooView {
   private shopSpecies: string | null = null;
   private shopOrigin: Exclude<OriginId, "born"> = "breeder";
   private building = false;
+  private tab: "overview" | "animals" | "care" = "overview";
   private tool: BuildTool = null;
   private rot = 0;
   private releaseArm = -1;
@@ -218,6 +221,7 @@ export class ZooView {
     if (this.cell !== cell) {
       if (this.building) this.setBuilding(false);
       this.selectAnimal(-1, false);
+      this.tab = "overview";
     }
     this.cell = cell;
     this.panel.hidden = false;
@@ -285,6 +289,7 @@ export class ZooView {
 
   private selectAnimal(id: number, render = true): void {
     this.animal = id;
+    if (id >= 0) this.tab = "animals";
     this.releaseArm = -1;
     this.parkBridge?.select(id);
     if (render && !this.panel.hidden) this.render();
@@ -305,14 +310,14 @@ export class ZooView {
     this.panel.classList.toggle("building", this.building);
     (this.panel.querySelector("#zoo-kicker") as HTMLElement).textContent = this.building ? `${info.name} · Bau-Modus` : this.animal >= 0 ? `${info.name} · Tier` : "Tiergehege";
     if (this.building) {
-      setHtml(this.body, this.buildPanel(habitat));
+      setHtml(this.body, `${this.tabBar("build", habitat)}${this.buildPanel(habitat)}`);
       // Mobile palette scrolls sideways: keep the chosen item in view.
       this.body.querySelector<HTMLElement>(".zb-item.on")?.scrollIntoView({ block: "nearest", inline: "nearest" });
       return;
     }
     const animal = this.animal >= 0 ? zoo?.animals.find((entry) => entry.id === this.animal) : undefined;
     if (animal) {
-      setHtml(this.body, `<button type="button" class="zoo-link" data-act="list">← ${esc(info.name)}</button>${this.animalCard(animal)}`);
+      setHtml(this.body, `${this.tabBar("animals", habitat)}<button type="button" class="zoo-link" data-act="list">← ${esc(info.name)}</button>${this.animalCard(animal)}`);
       return;
     }
     this.animal = -1;
@@ -321,35 +326,66 @@ export class ZooView {
     const water = habitat.items.filter((item) => item.kind === "water");
     const pct = (list: { fill?: number }[]) => (list.length ? Math.round(list.reduce((sum, item) => sum + (item.fill ?? 0), 0) / list.length) : 0);
     const used = zoo ? spaceUsed(zoo, habitat.cell) : 0;
-    const rows = animals.map((entry) => {
+    const tagsOf = (entry: Animal) => [
+      !isAdult(entry, city.tick) ? `<i class="tag young">Jungtier</i>` : "",
+      entry.pregnantUntil ? `<i class="tag good">trächtig</i>` : "",
+      entry.health < 40 ? `<i class="tag bad">krank</i>` : "",
+      entry.trust < 30 ? `<i class="tag warn">scheu</i>` : "",
+    ].join("");
+    const row = (entry: Animal) => {
       const sp = speciesInfo(entry.species);
-      const tags = [
-        !isAdult(entry, city.tick) ? `<i class="tag young">Jungtier</i>` : "",
-        entry.pregnantUntil ? `<i class="tag good">trächtig</i>` : "",
-        entry.health < 40 ? `<i class="tag bad">krank</i>` : "",
-        entry.trust < 30 ? `<i class="tag warn">scheu</i>` : "",
-      ].join("");
-      return `<button type="button" class="zoo-row" data-act="animal" data-id="${entry.id}"><span class="zoo-ico">${SPECIES_ICON[entry.species] ?? "🐾"}</span><span class="zoo-row-main"><b>${esc(entry.name)} <small>${entry.sex === "w" ? "♀" : "♂"} ${esc(sp?.name ?? "")}</small></b><span class="zoo-mini"><i style="--v:${entry.health}%" title="Gesundheit"></i><i style="--v:${entry.happy}%" title="Glück" class="happy"></i><i style="--v:${entry.trust}%" title="Vertrauen" class="trust"></i></span></span>${tags}</button>`;
-    });
-    setHtml(this.body, `
-      <h2 class="zoo-title">${esc(info.name)}</h2>
-      <p class="zoo-blurb">${esc(info.blurb)}</p>
-      <div class="zoo-chips">
-        <span class="zoo-chip"><small>Tiere</small><b>${animals.length} · Platz ${used}/${HABITAT_SPACE}</b></span>
-        <span class="zoo-chip ${pct(food) < 25 ? "bad" : ""}"><small>Futter</small><b>${food.length ? `${pct(food)} %` : "kein Napf"}</b></span>
-        <span class="zoo-chip ${pct(water) < 25 ? "bad" : ""}"><small>Wasser</small><b>${water.length ? `${pct(water)} %` : "kein Trog"}</b></span>
-        <span class="zoo-chip"><small>Besucher</small><b>${zoo?.visitors ?? 0} · +${euro.format(Math.round(zoo?.income ?? 0))} €</b></span>
-      </div>
-      <div class="zoo-actions">
-        <button type="button" class="zoo-primary" data-act="build" id="zoo-build" aria-pressed="false">🔨 Bauen</button>
-        <button type="button" data-act="shop" id="zoo-open-shop">Tiere aufnehmen</button>
-      </div>
-      <div class="zoo-actions small">
-        <button type="button" data-act="refill">Auffüllen · ${REFILL_FOOD_COST}/${REFILL_WATER_COST} €</button>
-        <button type="button" data-act="keeper" aria-pressed="${habitat.keeper}" class="${habitat.keeper ? "on" : ""}">Pfleger ${habitat.keeper ? "an" : "aus"} · ${KEEPER_FEE} €/2 s</button>
-      </div>
-      <h3 class="zoo-h3">Bewohner</h3>
-      ${rows.length ? `<div class="zoo-list">${rows.join("")}</div><p class="zoo-tip">Tipp: Tiere im Park direkt anklicken.</p>` : `<p class="zoo-empty">Noch leer. Nimm Tiere auf – Rettungstiere sind günstig, brauchen aber Pflege.</p>`}`);
+      return `<button type="button" class="zoo-row" data-act="animal" data-id="${entry.id}">${portrait(entry.species, 30)}<span class="zoo-row-main"><b>${esc(entry.name)} <small>${entry.sex === "w" ? "♀" : "♂"} ${esc(sp?.name ?? "")}</small></b><span class="zoo-mini"><i style="--v:${entry.health}%" title="Gesundheit"></i><i style="--v:${entry.happy}%" title="Glück" class="happy"></i><i style="--v:${entry.trust}%" title="Vertrauen" class="trust"></i></span></span>${tagsOf(entry)}</button>`;
+    };
+    const tab = this.tab;
+    let content = "";
+    if (tab === "animals") {
+      content = `
+        <div class="zoo-actions"><button type="button" class="zoo-primary" data-act="shop">${uiIcon("medal", 18)} Tiere aufnehmen</button></div>
+        ${animals.length ? `<div class="zoo-list">${animals.map(row).join("")}</div><p class="zoo-tip">Tipp: Tiere im Park direkt anklicken.</p>` : `<p class="zoo-empty">Noch leer. Nimm Tiere auf – Rettungstiere sind günstig, brauchen aber Pflege.</p>`}`;
+    } else if (tab === "care") {
+      const needy = animals.filter((entry) => entry.health < 60 || entry.trust < 40 || entry.happy < 40);
+      content = `
+        <div class="zoo-chips">
+          <span class="zoo-chip ${pct(food) < 25 ? "bad" : ""}"><small>${uiIcon("food", 14)} Futter</small><b>${food.length ? `${pct(food)} %` : "kein Napf"}</b></span>
+          <span class="zoo-chip ${pct(water) < 25 ? "bad" : ""}"><small>${uiIcon("water", 14)} Wasser</small><b>${water.length ? `${pct(water)} %` : "kein Trog"}</b></span>
+        </div>
+        <div class="zoo-actions small">
+          <button type="button" data-act="refill">${uiIcon("food", 18)} Auffüllen · ${REFILL_FOOD_COST}/${REFILL_WATER_COST} €</button>
+          <button type="button" data-act="keeper" aria-pressed="${habitat.keeper}" class="${habitat.keeper ? "on" : ""}">${uiIcon("care", 18)} Pfleger ${habitat.keeper ? "an" : "aus"} · ${KEEPER_FEE} €/2 s</button>
+        </div>
+        <h3 class="zoo-h3">Braucht Zuwendung</h3>
+        ${needy.length ? `<div class="zoo-list">${needy.map(row).join("")}</div><p class="zoo-tip">Tier antippen zum Streicheln, Füttern oder zum Tierarzt.</p>` : `<p class="zoo-empty">Allen geht es gut.</p>`}`;
+    } else {
+      content = `
+        <h2 class="zoo-title">${esc(info.name)}</h2>
+        <p class="zoo-blurb">${esc(info.blurb)}</p>
+        <div class="zoo-chips">
+          <span class="zoo-chip"><small>Tiere</small><b>${animals.length} · Platz ${used}/${HABITAT_SPACE}</b></span>
+          <span class="zoo-chip ${pct(food) < 25 ? "bad" : ""}"><small>Futter</small><b>${food.length ? `${pct(food)} %` : "kein Napf"}</b></span>
+          <span class="zoo-chip ${pct(water) < 25 ? "bad" : ""}"><small>Wasser</small><b>${water.length ? `${pct(water)} %` : "kein Trog"}</b></span>
+          <span class="zoo-chip"><small>Besucher</small><b>${zoo?.visitors ?? 0} · +${euro.format(Math.round(zoo?.income ?? 0))} €</b></span>
+        </div>
+        <div class="zoo-iconbar">
+          <button type="button" class="zoo-primary" data-act="build" id="zoo-build" aria-pressed="false" title="Gehege einrichten">${uiIcon("hammer", 22)}<b>Bauen</b></button>
+          <button type="button" data-act="shop" id="zoo-open-shop" title="Tiere aufnehmen">${uiIcon("medal", 22)}<b>Tiere</b></button>
+          <button type="button" data-act="refill" title="Futter und Wasser auffüllen: ${REFILL_FOOD_COST}/${REFILL_WATER_COST} €">${uiIcon("food", 22)}<b>Auffüllen</b><small>${REFILL_FOOD_COST}/${REFILL_WATER_COST} €</small></button>
+          <button type="button" data-act="keeper" aria-pressed="${habitat.keeper}" class="${habitat.keeper ? "on" : ""}" title="Pfleger ${KEEPER_FEE} € alle 2 s">${uiIcon("care", 22)}<b>Pfleger ${habitat.keeper ? "an" : "aus"}</b><small>${KEEPER_FEE} €/2 s</small></button>
+        </div>
+        <h3 class="zoo-h3">Bewohner</h3>
+        ${animals.length ? `<div class="zoo-faces">${animals.map((entry) => `<button type="button" class="zoo-face" data-act="animal" data-id="${entry.id}" title="${esc(entry.name)}">${portrait(entry.species, 26)}<small>${esc(entry.name)}</small></button>`).join("")}</div>` : `<p class="zoo-empty">Noch leer. Nimm Tiere auf – Rettungstiere sind günstig, brauchen aber Pflege.</p>`}`;
+    }
+    setHtml(this.body, `${this.tabBar(tab, habitat)}${content}`);
+  }
+
+  private tabBar(active: string, habitat: Habitat): string {
+    const first = SPECIES.find((entry) => entry.habitat === habitat.type)?.id ?? "goat";
+    const tabs: [string, string, string][] = [
+      ["overview", "Übersicht", uiIcon("overview", 18)],
+      ["animals", "Tiere", speciesIcon(first, 18)],
+      ["build", "Bauen", uiIcon("hammer", 18)],
+      ["care", "Pflege", uiIcon("care", 18)],
+    ];
+    return `<nav class="zoo-tabs" role="tablist" aria-label="Gehege">${tabs.map(([id, label, icon]) => `<button type="button" role="tab" class="zoo-tab${id === active ? " on" : ""}" aria-selected="${id === active}" data-act="ztab" data-tab="${id}">${icon}<b>${label}</b></button>`).join("")}</nav>`;
   }
 
   /** Build mode: furniture palette, turn, remove, done. */
@@ -359,7 +395,7 @@ export class ZooView {
     const palette = ITEM_KINDS.map((kind) => {
       const info = ITEM_INFO[kind];
       const poor = funds < info.cost;
-      return `<button type="button" class="zb-item${this.tool === kind ? " on" : ""}${poor || full ? " poor" : ""}" data-act="tool" data-id="${kind}" title="${esc(info.blurb)}" aria-pressed="${this.tool === kind}"><span>${ITEM_ICON[kind]}</span><b>${esc(info.name)}</b><small>${info.cost} €</small></button>`;
+      return `<button type="button" class="zb-item${this.tool === kind ? " on" : ""}${poor || full ? " poor" : ""}" data-act="tool" data-id="${kind}" title="${esc(info.blurb)}" aria-pressed="${this.tool === kind}"><span>${uiIcon(kind, 28)}</span><b>${esc(info.name)}</b><small>${info.cost} €</small></button>`;
     }).join("");
     const coarse = window.matchMedia("(pointer: coarse)").matches;
     const turnable = this.tool !== null && this.tool !== "remove" && TURNABLE_ITEMS.includes(this.tool);
@@ -383,6 +419,7 @@ export class ZooView {
     if (on === this.building) return;
     if (on && !this.habitat()) return;
     this.building = on;
+    if (!on) this.tab = "overview";
     this.tool = null;
     document.body.dataset.zooBuild = on ? "on" : "off";
     if (on) {
@@ -452,7 +489,7 @@ export class ZooView {
       const wait = act === "vet" ? vetLeft : petLeft;
       const blocked = wait > 0 || (act === "play" && !hasToy);
       const why = wait > 0 ? `noch ${Math.ceil(wait / 2)} s` : act === "play" && !hasToy ? "braucht Spielzeug" : "";
-      return `<button type="button" class="zoo-care" data-act="care" data-care="${act}" ${blocked ? "disabled" : ""} title="${why}"><span>${icon}</span>${label}${why ? `<small>${why}</small>` : ""}</button>`;
+      return `<button type="button" class="zoo-care" data-act="care" data-care="${act}" ${blocked ? "disabled" : ""} title="${why}"><span>${uiIcon(icon, 22)}</span>${label}${why ? `<small>${why}</small>` : ""}</button>`;
     }).join("");
     const genes = (Object.keys(GENE_RANGE) as (keyof typeof GENE_RANGE)[]).map((key) => {
       const [min, max] = GENE_RANGE[key];
@@ -470,7 +507,7 @@ export class ZooView {
     return `
       <article class="zoo-card" data-animal="${animal.id}">
         <header class="zoo-card-head">
-          <span class="zoo-ico big">${SPECIES_ICON[animal.species] ?? "🐾"}</span>
+          ${portrait(animal.species, 50)}
           <div><h2 id="zoo-animal-name">${esc(animal.name)}</h2><p>${animal.sex === "w" ? "♀ weiblich" : "♂ männlich"} · ${esc(sp?.name ?? animal.species)} · ${animal.gen > 0 ? `${animal.gen}. Generation` : "Gründertier"}</p>${family ? `<p class="zoo-family">${esc(family)}</p>` : ""}</div>
         </header>
         <div class="zoo-tags">${status}</div>
@@ -478,7 +515,7 @@ export class ZooView {
         ${bar("Glück", animal.happy, "happy")}
         ${bar("Vertrauen", animal.trust, "trust")}
         <div class="zoo-care-row">${care}</div>
-        <p class="zoo-story"><b>${ORIGIN_ICON[animal.origin]} ${esc(ORIGIN_INFO[animal.origin].name)}:</b> ${esc(storyText(animal))}</p>
+        <p class="zoo-story"><b>${uiIcon(ORIGIN_NAME[animal.origin], 18)} ${esc(ORIGIN_INFO[animal.origin].name)}:</b> ${esc(storyText(animal))}</p>
         <h3 class="zoo-h3">Gene</h3>
         <div class="zoo-genes">${genes}</div>
         <h3 class="zoo-h3">Stammbaum</h3>
@@ -486,7 +523,7 @@ export class ZooView {
           ${grand(father)}${grand(mother)}
           ${animal.family || father || mother
             ? `<div class="zt-row">${node(father, parents[0] || undefined, "Vater")}${node(mother, parents[1] || undefined, "Mutter")}</div>`
-            : `<div class="zt-row"><span class="zt-node gone"><small>Herkunft</small><b>${ORIGIN_ICON[animal.origin]} ${esc(ORIGIN_INFO[animal.origin].name)}</b></span></div>`}
+            : `<div class="zt-row"><span class="zt-node gone"><small>Herkunft</small><b>${uiIcon(ORIGIN_NAME[animal.origin], 16)} ${esc(ORIGIN_INFO[animal.origin].name)}</b></span></div>`}
           <div class="zt-row self"><span class="zt-node me"><small>${animal.lineage ? `Linie ${esc(animal.lineage)}` : "Gründer"}</small><b>${esc(animal.name)}</b></span></div>
           ${children.length ? `<div class="zt-row kids">${children.map((child) => node(child, undefined, isAdult(child, city.tick) ? "Kind" : "Jungtier")).join("")}</div>` : ""}
         </div>
@@ -507,8 +544,24 @@ export class ZooView {
       this.selectAnimal(id);
       this.parkBridge?.focusAnimal(id);
       this.hooks.sound("click");
-    } else if (act === "list") this.selectAnimal(-1);
-    else if (act === "build") this.setBuilding(!this.building);
+    } else if (act === "list") {
+      this.tab = "overview";
+      this.selectAnimal(-1);
+    }
+    else if (act === "ztab") {
+      const tab = target.dataset.tab;
+      this.hooks.sound("click");
+      if (tab === "build") {
+        if (this.animal >= 0) this.selectAnimal(-1, false);
+        this.setBuilding(true);
+      } else {
+        if (this.building) this.setBuilding(false);
+        this.animal = -1;
+        this.parkBridge?.select(-1);
+        this.tab = tab === "animals" || tab === "care" ? tab : "overview";
+        this.render();
+      }
+    } else if (act === "build") this.setBuilding(!this.building);
     else if (act === "build-done") this.setBuilding(false);
     else if (act === "turn") this.turn();
     else if (act === "shop") this.openShop();
@@ -603,13 +656,13 @@ export class ZooView {
     const card = (entry: (typeof SPECIES)[number], ok: boolean) => {
       const enemy = ok ? clash(entry) : null;
       const note = !ok ? esc(HABITAT_INFO[entry.habitat].name) : enemy ? `nicht mit ${esc(enemy.plural)}` : `ab ${euro.format(priceOf(entry, "rescue"))} € · Platz ${entry.space}${entry.predator ? " · Raubtier" : ""}`;
-      return `<button type="button" class="shop-species ${entry.id === chosen.id ? "on" : ""} ${enemy ? "clash" : ""}" data-act="species" data-id="${entry.id}" ${ok ? "" : "disabled"} title="${!ok ? `braucht ${HABITAT_INFO[entry.habitat].name}` : enemy ? "Raubtiere leben nur mit Artgenossen" : ""}"><span class="zoo-ico">${SPECIES_ICON[entry.id]}</span><b>${esc(entry.name)}</b><small>${note}</small></button>`;
+      return `<button type="button" class="shop-species ${entry.id === chosen.id ? "on" : ""} ${enemy ? "clash" : ""}" data-act="species" data-id="${entry.id}" ${ok ? "" : "disabled"} title="${!ok ? `braucht ${HABITAT_INFO[entry.habitat].name}` : enemy ? "Raubtiere leben nur mit Artgenossen" : ""}">${portrait(entry.id, 30)}<b>${esc(entry.name)}</b><small>${note}</small></button>`;
     };
     const origins = BUY_ORIGINS.map((origin) => {
       const info = ORIGIN_INFO[origin];
       const price = priceOf(chosen, origin);
       const start = origin === "breeder" ? "gesund" : origin === "wild" ? "gesund, scheu" : origin === "circus" ? "erschöpft, ängstlich" : "krank, misstrauisch";
-      return `<button type="button" class="shop-origin ${origin === this.shopOrigin ? "on" : ""}" data-act="origin" data-id="${origin}"><span class="zoo-ico">${ORIGIN_ICON[origin]}</span><span><b>${esc(info.name)}</b><small>${esc(info.blurb)}</small><em>Start: ${start} · Gesundheit ${info.health}</em></span><strong>${euro.format(price)} €</strong></button>`;
+      return `<button type="button" class="shop-origin ${origin === this.shopOrigin ? "on" : ""}" data-act="origin" data-id="${origin}"><span class="zoo-ico">${uiIcon(ORIGIN_NAME[origin], 28)}</span><span><b>${esc(info.name)}</b><small>${esc(info.blurb)}</small><em>Start: ${start} · Gesundheit ${info.health}</em></span><strong>${euro.format(price)} €</strong></button>`;
     }).join("");
     const price = priceOf(chosen, this.shopOrigin);
     const enemy = clash(chosen);
@@ -636,7 +689,7 @@ export class ZooView {
     const fresh = this.zoo()?.animals.find((entry) => entry.id >= before && entry.cell === habitat.cell && entry.species === this.shopSpecies);
     if (fresh) {
       this.hooks.sound("cash");
-      this.hooks.flash(`${SPECIES_ICON[fresh.species] ?? ""} ${fresh.name} ist eingezogen. ${storyText(fresh)}`);
+      this.hooks.flash(`${fresh.name} ist eingezogen. ${storyText(fresh)}`);
       this.closeShop();
       this.selectAnimal(fresh.id);
       this.parkBridge?.focusAnimal(fresh.id);
@@ -660,7 +713,7 @@ export class ZooView {
     const key = animals.map((entry) => `${entry.id}:${entry.name}:${entry.id === this.animal ? 1 : 0}:${entry.health < 40 ? 1 : 0}:${entry.pregnantUntil ? 1 : 0}`).join("|");
     if (this.tags.dataset.key !== key) {
       this.tags.dataset.key = key;
-      this.tags.innerHTML = animals.map((entry) => `<span class="zi-tag ${entry.id === this.animal ? "on" : ""}" data-tag="${entry.id}">${esc(entry.name)}${entry.health < 40 ? " 🤒" : ""}${entry.pregnantUntil ? " 🍼" : ""}</span>`).join("");
+      this.tags.innerHTML = drawn(animals.map((entry) => `<span class="zi-tag ${entry.id === this.animal ? "on" : ""}" data-tag="${entry.id}">${esc(entry.name)}${entry.health < 40 ? " 🤒" : ""}${entry.pregnantUntil ? " 🍼" : ""}</span>`).join(""));
     }
     for (const tag of this.tags.children as HTMLCollectionOf<HTMLElement>) {
       const at = park.animalScreen(Number(tag.dataset.tag));

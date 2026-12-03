@@ -7,6 +7,18 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.55",
+    at: "3. Dez 2026, 01:28 Uhr",
+    title: "Neues Gehege-Panel",
+    items: [
+      "Das Gehege-Panel hat Tabs im Stil von Zoo Tycoon: Übersicht, Tiere, Bauen und Pflege. Die Übersicht zeigt Kennzahlen, eine kompakte Icon-Leiste (Bauen, Tiere aufnehmen, Auffüllen, Pfleger) und die Bewohner als kleine Porträts.",
+      "Tiere: Liste mit gezeichneten Porträts (Hintergrund je Gehegetyp), Gesundheit, Glück, Vertrauen und Hinweisen wie krank oder scheu. Pflege: Futter- und Wasserstand, Auffüllen, Pfleger und alle Tiere, die Zuwendung brauchen.",
+      "Die restlichen Emoji im Gehege-Panel, in der Tierkarte, im Tier-Shop, in den Pflege-Knöpfen und im Bau-Modus sind durch gezeichnete Symbole ersetzt.",
+      "Gedankenblasen und Tiersymbole der Besucher sind deutlich größer, das Mitfahr-HUD zeigt wieder ein Achterbahn-Symbol vor dem Namen.",
+      "Funktioniert auch am Handy (kompakte Tab-Leiste im Bottom-Sheet) und in allen drei Grafikstilen.",
+    ],
+  },
+  {
     version: "0.54",
     at: "3. Dez 2026, 01:17 Uhr",
     title: "Erlebnispark und gezeichnete Symbole",
