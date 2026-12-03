@@ -7,6 +7,16 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.69",
+    at: "3. Dez 2026, 16:32 Uhr",
+    title: "Looping: runder senkrechter Kreis, oben kopfüber",
+    items: [
+      "Der Looping ist jetzt ein runder senkrechter Kreis in der Ebene der Strecke, nicht mehr eine Form, die über sich selbst zurückläuft. Oben liegt die Schiene kopfüber, der Zug und die Mitfahren-Kamera hängen dort wirklich am Kopf. Aufstieg und Abfahrt liegen auseinander, die Schienen stapeln sich nicht mehr übereinander.",
+      "Vor und nach dem Kreis bleibt ein kurzes gerades Stück auf derselben Höhe. Der Looping belegt weiter zwei Felder, endet in derselben Höhe und Richtung und beginnt an der gleichen Kante wie bisher. Alte Spielstände behalten ihre Strecken. Die bisher typische Anfahrt mit Kettenlift und Abfahrt schafft den Looping weiter (kein plötzliches „Zu wenig Schwung“).",
+    ],
+  },
+
+  {
     version: "0.68",
     at: "3. Dez 2026, 14:59 Uhr",
     title: "Tourismuszentrum, Personal-Reserve und Stellenausschreibung",

@@ -24,6 +24,10 @@ import {
   CLIMB,
   DESCENT,
   PIECE_KINDS,
+  LOOP_R,
+  TRACK_Y,
+  LEVEL_H,
+  PARK_TILE,
   openRun,
   pieceProblem,
   softenLifts,
@@ -596,6 +600,89 @@ function coaster(city: CityState): Coaster {
   for (const piece of PIECE_KINDS) ok(parse({ op: "cpiece", coaster: 1, piece }) !== null, `parse ${piece}`);
   ok(parse({ op: "cpiece", coaster: 1, piece: "corkscrew" }) === null, "parse rejects unknown piece");
   ok(Object.keys(DESCENT).length === 3, "three fall variants");
+}
+
+
+// 18. Vertical loop: round circle, inverted at the top, no self-overlapping rails.
+{
+  const HALF = (40 * PARK_TILE) / 2;
+  const base = { station: P(12, 7), dir: 1, pieces: [] as PieceKind[] };
+  const withP = (pieces: PieceKind[]) => ({ ...base, pieces });
+  const grass = new Uint8Array(1600).fill(TILE.grass);
+  // "down" drops two levels, so 4 ups + 2 downs land at height 0; 6 ups + 2 downs land at 2.
+  const groundApproach: PieceKind[] = ["straight", "up", "up", "up", "up", "straight", "down", "down"];
+  const highApproach: PieceKind[] = ["straight", "up", "up", "up", "up", "up", "up", "straight", "down", "down"];
+  ok(pieceProblem(withP(groundApproach), "loop", grass) === null, "ground loop still places on open grass");
+  ok(pieceProblem(withP(highApproach), "loop", grass) === null, "loop at height 2 still places on open grass");
+  const ride = withP([...groundApproach, "loop"]);
+  const layout = coasterLayout(ride);
+  ok(layout.error === null && layout.valid === groundApproach.length + 1, "layout accepts the ground loop");
+  ok(layout.cursor.h === 0 && layout.cursor.dir === 1, `loop exit keeps height and heading (${layout.cursor.h}, dir ${layout.cursor.dir})`);
+  // Station at (12,7) dir 1 covers x=12,13,14; cursor starts at (15,7). Eight approach pieces then the loop.
+  const start = { x: 15 + groundApproach.length, y: 7 };
+  const loopTiles = layout.tiles.filter((entry) => entry.piece === groundApproach.length);
+  ok(loopTiles.length === 2 && loopTiles[0].tile === P(start.x, 7) && loopTiles[1].tile === P(start.x + 1, 7), `loop still occupies two tiles (${loopTiles.map((e) => e.tile)})`);
+  ok(layout.cursor.x === start.x + 2 && layout.cursor.y === 7, `loop exit is the entry of the tile after the two loop tiles (${layout.cursor.x},${layout.cursor.y})`);
+
+  const path = trackPath(ride);
+  const pts = path.points.filter((p) => p.piece === groundApproach.length);
+  ok(pts.length > 20, `loop has a detailed centre line (${pts.length} points)`);
+  const h0 = TRACK_Y;
+  const L = 2 * PARK_TILE;
+  const mid = L / 2;
+  const entryX = start.x * PARK_TILE - HALF;
+  const first = pts[0];
+  const last = pts[pts.length - 1];
+  ok(Math.abs(first.x - entryX) < 1e-6 && Math.abs(first.y - h0) < 1e-6, `loop starts at the piece entry edge at h0 (${first.x.toFixed(3)}, ${first.y.toFixed(3)})`);
+  // The first point shares a tangent with the incoming drop, so its orthonormal "up" tilts a little; a few steps into the level approach the heading is forward and upright.
+  const approach = pts[3];
+  ok(approach.t[0] > 0.95 && Math.abs(approach.t[1]) < 0.08 && approach.up[1] > 0.95, `level approach heads forward, upright (t=${approach.t.map((v) => v.toFixed(2))})`);
+  const endX = entryX + L;
+  ok(Math.abs(last.x - endX) < 1e-6 && Math.abs(last.y - h0) < 1e-6, `path ends at the entry of the tile after the two loop tiles (${last.x.toFixed(3)})`);
+  ok(last.t[0] > 0.95 && Math.abs(last.t[1]) < 0.08 && last.up[1] > 0.95, "loop ends heading forward, upright");
+
+  const top = pts.reduce((best, p) => (p.y > best.y ? p : best), pts[0]);
+  ok(Math.abs(top.y - (h0 + 2 * LOOP_R)) < 0.05, `top is at h0+2R (${top.y.toFixed(3)}, expect ${(h0 + 2 * LOOP_R).toFixed(3)})`);
+  ok(top.up[1] < -0.85, `up.y is negative at the top (up.y=${top.up[1].toFixed(2)}, inverted)`);
+  ok(Math.abs(top.x - (entryX + mid)) < 0.15, "the top sits over the mid-span of the two tiles");
+
+  // The bottom junction is visited twice (entry and exit of the circle). A circle sits close to its
+  // tangents near that point; above that neighbourhood, non-neighbouring centre-line points stay
+  // farther apart than the rail width (~0.6, so > 0.8).
+  const midX = entryX + mid;
+  const midZ = first.z;
+  const nearJunction = (p: (typeof pts)[0]) => Math.hypot(p.x - midX, p.y - h0, p.z - midZ) < 1.7;
+  let minFar = Infinity;
+  let meet = 0;
+  for (let i = 0; i < pts.length; i += 1) {
+    for (let j = i + 8; j < pts.length; j += 1) {
+      const d = Math.hypot(pts[i].x - pts[j].x, pts[i].y - pts[j].y, pts[i].z - pts[j].z);
+      if (d < 0.15 && nearJunction(pts[i]) && nearJunction(pts[j])) {
+        meet += 1;
+        continue;
+      }
+      if (nearJunction(pts[i]) || nearJunction(pts[j])) continue;
+      if (d < minFar) minFar = d;
+    }
+  }
+  ok(meet > 0, "the centre line meets itself at the intended bottom junction");
+  ok(minFar > 0.8, `away from the bottom junction, centre-line distance stays above 0.8 (min ${minFar.toFixed(3)})`);
+  const midH = pts.filter((p) => Math.abs(p.y - (h0 + LOOP_R)) < 0.15);
+  const left = midH.filter((p) => p.x < midX);
+  const right = midH.filter((p) => p.x > midX);
+  const side = Math.min(...left.map((a) => Math.min(...right.map((b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)))));
+  ok(side > 2.5, `at mid-height the two sides of the circle stay apart (min ${side.toFixed(3)}, expect ~${(2 * LOOP_R).toFixed(2)})`);
+
+  // Existing layout sequences with a loop still simulate (TRACK: 4 chain lifts, 2 drops, then a loop).
+  const city = park(18);
+  const built = coaster(city);
+  ok(built.pieces.includes("loop") && built.stats && zoo(city).coasters![0].state === "open", "typical TRACK with a loop still builds, closes and tests");
+  const closed = trackPath(built);
+  const sim = simulate(closed);
+  ok(sim.ok, `typical layout with a loop still simulates (${sim.reason ?? "ok"})`);
+  const loopPts = closed.points.filter((p) => p.piece >= 0 && built.pieces[p.piece] === "loop");
+  const loopTop = loopPts.reduce((best, p) => (p.y > best.y ? p : best), loopPts[0]);
+  ok(loopTop && loopTop.up[1] < -0.85, "built typical loop is inverted at the top");
 }
 
 console.log(`coaster-tests: ${checks} checks ok`);

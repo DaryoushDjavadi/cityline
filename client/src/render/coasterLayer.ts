@@ -42,7 +42,7 @@ const STOP_S = STATION_LEN * PARK_TILE - 0.75;
 /** Where the front car stops for a train of n cars: today's spot, further forward only when a long train needs it to fit in the station. */
 const stopFor = (cars: number): number => Math.max(STOP_S, 1 + CAR_GAP * (cars - 1));
 const CAR_CAP = MAX_COASTERS * CARS_MAX + 4;
-/** Sideways shift of a loop (matches LOOP_W in shared/coaster.ts). */
+/** Half-width of the loop A-frame. The loop itself sits in the vertical track plane; this offset plants the legs beside it. */
 const LOOP_SIDE = 0.9;
 
 class MeshBuilder {
@@ -494,7 +494,7 @@ export class CoasterLayer {
         const top = own.reduce((best, p) => (p.y > best.y ? p : best), own[0]);
         t.set(...own[0].t).setY(0).normalize();
         s.set(-t.z, 0, t.x);
-        // Legs stay outside the loop (it spans 0…LOOP_W sideways); a beam over the top joins them.
+        // Legs stand beside the vertical loop; a beam over the top joins them.
         const left = -0.38;
         const right = 1.28;
         const beamY = top.y + 0.12;

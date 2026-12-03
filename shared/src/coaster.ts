@@ -65,8 +65,8 @@ export const DEFAULT_RIDE_PRICE = 5;
 const G = 9.81 / UNIT_M;
 const LIFT_V = 2.2;
 const STATION_V = 2.4;
-const LOOP_R = 1.9;
-const LOOP_W = 0.9;
+/** Radius of the vertical loop, in world units. Diameter 3.4 leaves ~0.3 of straight on each side of the 2-tile piece (L = 4). */
+export const LOOP_R = 1.7;
 const FORCE_SCALE = 0.22;
 
 export interface CoasterStats {
@@ -729,16 +729,26 @@ export function trackPath(coaster: Pick<Coaster, "station" | "dir" | "pieces">):
     const h0 = TRACK_Y + cursor.h * LEVEL_H;
     const h1 = TRACK_Y + step.next.h * LEVEL_H;
     if (piece === "loop") {
-      const n = 48;
+      // Round vertical loop in the track plane (no sideways shift). Level approach to the
+      // bottom at mid-span, a full circle, level exit. θ = 0 and θ = 2π meet only at that
+      // bottom point; both headings are forward and upright.
       const L = 2 * PARK_TILE;
-      for (let k = 0; k < n; k += 1) {
-        const t = k / n;
-        const th = t * Math.PI * 2;
-        const fwd = L * t + LOOP_R * Math.sin(th);
-        const side = (LOOP_W * (1 - Math.cos(th))) / 2;
+      const mid = L / 2;
+      const approach = 6;
+      const circle = 48;
+      const exit = 6;
+      const at = (fwd: number, y: number, up: [number, number, number]) => {
+        raw.push({ x: e.x + f.x * fwd, y, z: e.z + f.z * fwd, fixed: true, lift: false, station: false, piece: index, up, bank: 0 });
+      };
+      const upright: [number, number, number] = [0, 1, 0];
+      for (let k = 0; k < approach; k += 1) at((mid * k) / approach, h0, upright);
+      for (let k = 0; k <= circle; k += 1) {
+        const th = (k / circle) * Math.PI * 2;
+        const fwd = mid + LOOP_R * Math.sin(th);
         const up: [number, number, number] = [-f.x * Math.sin(th), Math.cos(th), -f.z * Math.sin(th)];
-        raw.push({ x: e.x + f.x * fwd + r.x * side, y: h0 + LOOP_R * (1 - Math.cos(th)), z: e.z + f.z * fwd + r.z * side, fixed: k > 0, lift: false, station: false, piece: index, up, bank: 0 });
+        at(fwd, h0 + LOOP_R * (1 - Math.cos(th)), up);
       }
+      for (let k = 1; k < exit; k += 1) at(mid + ((L - mid) * k) / exit, h0, upright);
     } else if (piece === "left" || piece === "right" || piece === "bleft" || piece === "bright") {
       const sign = piece === "right" || piece === "bright" ? 1 : -1;
       const banked = piece === "bleft" || piece === "bright";
@@ -783,11 +793,12 @@ export function trackPath(coaster: Pick<Coaster, "station" | "dir" | "pieces">):
       raw[i].y = (ys[a] + 2 * ys[i] + ys[b]) / 4;
     }
   }
-  // Banking spreads a little past the curve ends.
+  // Banking spreads a little past the curve ends, but never tilts a loop (those points stay bank 0).
   const bank = raw.map((p) => p.bank);
   for (let pass = 0; pass < 3; pass += 1) {
     const copy = [...bank];
     for (let i = 0; i < n; i += 1) {
+      if (raw[i].up) continue;
       const a = closed ? (i - 1 + n) % n : Math.max(0, i - 1);
       const b = closed ? (i + 1) % n : Math.min(n - 1, i + 1);
       bank[i] = (copy[a] + 2 * copy[i] + copy[b]) / 4;
