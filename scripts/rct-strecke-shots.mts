@@ -279,8 +279,55 @@ console.log("mobile hint", JSON.stringify(hintBox), "panel", JSON.stringify(pane
 const hintHidden = await mobile.locator("#pk-hint").evaluate((el) => getComputedStyle(el).visibility === "hidden");
 check(hintHidden || !hintBox || !panelBox || hintBox.y + hintBox.height <= panelBox.y + 2 || hintBox.y >= panelBox.y + panelBox.height, "Mobil: Hinweis liegt nicht über dem Panel");
 check(/Steil hoch/.test(await mobile.locator("#ride-panel .rp-chosen").innerText()) && (await mobile.locator("#ride-panel .rp-chosen").innerText()).length > 20, "Mobil: Grund steht im Panel");
+// Layout must work without scrolling: every piece button and every action button fully visible, labels not clipped.
+const layoutCheck = async (label: string) => {
+  const r = await mobile.evaluate(() => {
+    const panel = document.querySelector("#ride-panel") as HTMLElement;
+    const body = document.querySelector("#rp-body") as HTMLElement;
+    const pr = panel.getBoundingClientRect();
+    const vis = body.getBoundingClientRect();
+    const problems: string[] = [];
+    const inside = (el: Element, name: string) => {
+      const b = el.getBoundingClientRect();
+      if (b.width === 0) return;
+      if (b.left < pr.left - 0.5 || b.right > pr.right + 0.5) problems.push(`${name} seitlich abgeschnitten`);
+      if (b.top < vis.top - 0.5 || b.bottom > vis.bottom + 0.5) problems.push(`${name} nicht sichtbar (${Math.round(b.top)}–${Math.round(b.bottom)} von ${Math.round(vis.top)}–${Math.round(vis.bottom)})`);
+      if (b.right > innerWidth + 0.5 || b.bottom > innerHeight + 0.5) problems.push(`${name} außerhalb des Bildschirms`);
+      for (const t of el.querySelectorAll("b, small, span")) if ((t as HTMLElement).scrollWidth > (t as HTMLElement).clientWidth + 1) problems.push(`${name}: Text „${t.textContent}“ abgeschnitten`);
+    };
+    for (const el of document.querySelectorAll("#ride-panel .rp-piece")) inside(el, `Teil ${(el as HTMLElement).dataset.piece}`);
+    for (const act of ["place", "undo", "close-track", "edit-done", "bank"]) {
+      const el = document.querySelector(`#ride-panel [data-act="${act}"]`);
+      if (!el) problems.push(`Knopf ${act} fehlt`);
+      else inside(el, `Knopf ${act}`);
+    }
+    const why = document.querySelector("#ride-panel .rp-chosen") as HTMLElement | null;
+    if (!why) problems.push("Grundtext fehlt");
+    else {
+      inside(why, "Grundtext");
+      if (parseFloat(getComputedStyle(why).fontSize) < 11) problems.push("Grundtext zu klein");
+      if (why.scrollHeight > why.clientHeight + 1) problems.push("Grundtext abgeschnitten");
+    }
+    return problems;
+  });
+  check(r.length === 0, `Mobil (${label}): Editor vollständig sichtbar ${r.join("; ")}`);
+};
+await layoutCheck("Steil hoch rot");
+await mobile.locator('#ride-panel [data-piece="up"]').tap();
+await layoutCheck("Kettenlift grün");
+await mobile.locator('#ride-panel [data-act="bank"]').tap();
+await layoutCheck("Schräglage an");
+await mobile.locator('#ride-panel [data-piece="up"]').tap();
+await mobile.locator('#ride-panel [data-piece="rise2"]').tap();
 await clean(mobile);
 await mobile.screenshot({ path: path.join(SHOTS, "12-mobil-editor.png") });
+
+// A short phone (iPhone SE size) as well.
+await mobile.setViewportSize({ width: 360, height: 640 });
+await mobile.waitForTimeout(500);
+await layoutCheck("kleines Telefon 360×640");
+await clean(mobile);
+await mobile.screenshot({ path: path.join(SHOTS, "13-mobil-klein.png") });
 
 const real = errors.filter((e) => !/favicon|WebGL|GPU stall|Failed to load resource/i.test(e));
 check(real.length === 0, `keine Konsolenfehler ${real.slice(0, 3).join(" | ")}`);

@@ -371,9 +371,9 @@ export class RidePanel {
         return `<button type="button" class="rp-piece${kind === this.piece ? " on" : ""}${problem ? " bad" : ""}" data-act="piece" data-piece="${kind}" title="${PIECE_WHY[problem] ?? PIECE_INFO[kind].blurb}"><span>${icon}</span><b>${label}</b><small>${small}</small></button>`;
       };
       const turn = (side: "left" | "right") => (this.bank ? (side === "left" ? "bleft" : "bright") : side) as PieceKind;
-      const group = (title: string, items: string[]) => `<div class="rp-group"><h4>${title}</h4><div class="rp-pieces">${items.join("")}</div></div>`;
+      const group = (title: string, items: string[], cls = "") => `<div class="rp-group ${cls}"><h4>${title}</h4><div class="rp-pieces">${items.join("")}</div></div>`;
       const pieces = [
-        group("Richtung", [btn(turn("left"), "Links", "↰"), btn("straight", "Gerade", "⬆️"), btn(turn("right"), "Rechts", "↱"), btn("loop", "Looping", "➰")]),
+        group("Richtung", [btn(turn("left"), "Links", "↰"), btn("straight", "Gerade", "⬆️"), btn(turn("right"), "Rechts", "↱"), btn("loop", "Looping", "➰")], "rp-dir"),
         `<button type="button" class="rp-bank${this.bank ? " on" : ""}" data-act="bank" title="Kurven mit Schräglage: weniger Seitenkraft, etwas teurer">Schräglage ${this.bank ? "an" : "aus"}</button>`,
         group("Neigung", [btn("up", "Kettenlift", "⛓️"), btn("rise2", "Steil hoch", "⤴️"), btn("rise", "Hügel hoch", "↗"), btn("fall", "Sanft runter", "↘"), btn("down", "Steil runter", "⤵️"), btn("plunge", "Sturzflug", "⏬")]),
       ].join("");
@@ -388,12 +388,14 @@ export class RidePanel {
         <h3 class="zoo-h3">Strecke bauen</h3>
         ${layout.closed ? "" : heightBar}
         ${pieces}
+        <div class="rp-dock">
         ${chosen}
         <div class="zoo-actions small rp-edit">
           <button type="button" data-act="place" class="zoo-primary rp-place" ${layout.closed || (chosenProblem && true) ? "disabled" : ""}>＋ Bauen<small>${euro.format(PIECE_INFO[this.piece].cost)} €</small></button>
           <button type="button" data-act="undo" ${coaster.pieces.length ? "" : "disabled"}>↶ Rückgängig</button>
           <button type="button" data-act="close-track" ${!layout.closed && route && route.length ? "" : "disabled"}>🔁 Schließen${route && route.length ? `<small>${route.length} Teile · ${euro.format(routeCost)} €</small>` : ""}</button>
           <button type="button" data-act="edit-done" class="zoo-primary">✓ Fertig</button>
+        </div>
         </div>
         ${status}`;
     }
