@@ -8,13 +8,14 @@ export interface PatchNote {
 export const CHANGELOG: PatchNote[] = [
   {
     version: "0.53",
-    at: "3. Dez 2026, 00:49 Uhr",
+    at: "3. Dez 2026, 01:01 Uhr",
     title: "Warteschlangen, breite Wege und Eintrittspreis",
     items: [
       "Achterbahn-Stationen bekommen automatisch eine Warteschlange: ein eingezäunter Sandweg vom nächsten Besucherweg zur Station. Besucher stellen sich an, rücken auf, steigen sichtbar in die Wagen (sitzende Figuren) und steigen nach der Fahrt wieder aus. Im Panel stehen Wartende und Wartezeit; „Neu anlegen“ berechnet die Schlange neu, „Entfernen“ nimmt sie weg. Hohe Strecke darf über der Schlange verlaufen.",
       "Auch an Ständen bilden sich kleine Schlangen. Lange Wartezeiten drücken die Laune im Park ein wenig, wer zu lange anstehen müsste, fährt seltener mit.",
       "Neues Wegwerkzeug „↔️ Breiter Weg“: zieht Wege zwei Felder breit. Besucher nutzen die ganze Breite und verteilen sich auf beide Spuren. Alte Spielstände laden unverändert.",
       "Eintrittspreis: Ein Klick aufs Eingangstor öffnet ein Panel mit −/+, Schieberegler, Fair-Preis-Hinweis, Besucherstimmung, Nachfrage und Einnahmen pro Tag. Der faire Preis hängt von Gehegen, Tieren und Achterbahnen ab. Zu teuer: weniger Besucher und „Zu teuer“-Blasen am Tor; fair oder günstig: mehr Besucher.",
+      "Fix: Die Park-Bauleiste springt beim Werkzeug-Wählen nicht mehr an den Anfang zurück, die Scroll-Position bleibt erhalten.",
       "Im Koop läuft alles über Server-Befehle (Schlange, Eintritt) und wird geprüft. Pixel-Art, Comic und Handy werden unterstützt; die Schlange braucht nur wenige zusätzliche Draw Calls.",
     ],
   },
