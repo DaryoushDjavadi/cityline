@@ -366,9 +366,9 @@ export function findSupportFoot(grid: Uint8Array, tile: number): number | null {
 }
 
 /** Occupancy for building one coaster: everything else (habitats, objects, other coasters) blocks. */
-export function blockGrid(park: ParkState, habitats: ParkHabitatRef[], coasters: Coaster[], except = -1): Uint8Array {
+export function blockGrid(park: ParkState, habitats: ParkHabitatRef[], coasters: Coaster[], except = -1, extraRides: RideRef[] = []): Uint8Array {
   const others = coasters.filter((coaster) => coaster.id !== except);
-  const grid = occupancy(park, habitats, rideRefs(others));
+  const grid = occupancy(park, habitats, [...rideRefs(others), ...extraRides.filter((ride) => ride.id !== except)]);
   for (const coaster of others) for (const entry of coasterLayout(coaster).tiles) grid[entry.tile] = TILE.coaster;
   // Your own queue line keeps low track away (high track may pass over it).
   const mine = coasters.find((coaster) => coaster.id === except);
@@ -489,8 +489,8 @@ function stationSides(coaster: Pick<Coaster, "station" | "dir">): number[] {
 }
 
 /** The ground a queue may use: free grass, nothing of this coaster's station or track. */
-function queueGrid(park: ParkState, habitats: ParkHabitatRef[], coasters: Coaster[], coaster: Coaster): Uint8Array {
-  const grid = blockGrid(park, habitats, coasters, coaster.id);
+function queueGrid(park: ParkState, habitats: ParkHabitatRef[], coasters: Coaster[], coaster: Coaster, extraRides: RideRef[] = []): Uint8Array {
+  const grid = blockGrid(park, habitats, coasters, coaster.id, extraRides);
   for (const entry of coasterLayout(coaster).tiles) if (entry.low < CLEAR_LEVEL) grid[entry.tile] = TILE.coaster;
   const st = stationTiles(coaster.station, coaster.dir);
   for (const tile of st) grid[tile] = TILE.coaster;
@@ -508,10 +508,10 @@ function queueGrid(park: ParkState, habitats: ParkHabitatRef[], coasters: Coaste
 }
 
 /** Why a hand-drawn queue does not work (null = fine). */
-export function queueProblem(park: ParkState, habitats: ParkHabitatRef[], coasters: Coaster[], coaster: Coaster, tiles: number[]): string | null {
+export function queueProblem(park: ParkState, habitats: ParkHabitatRef[], coasters: Coaster[], coaster: Coaster, tiles: number[], extraRides: RideRef[] = []): string | null {
   if (tiles.length === 0) return null;
   if (tiles.length > MAX_QUEUE) return "queue_long";
-  const grid = queueGrid(park, habitats, coasters, coaster);
+  const grid = queueGrid(park, habitats, coasters, coaster, extraRides);
   if (new Set(tiles).size !== tiles.length) return "queue_blocked";
   for (const tile of tiles) if (!Number.isInteger(tile) || tile < 0 || tile >= PARK_TILES || grid[tile] !== TILE.grass) return "queue_blocked";
   if (!stationSides(coaster).includes(tiles[0])) return "queue_head";
@@ -526,8 +526,8 @@ export function queueProblem(park: ParkState, habitats: ParkHabitatRef[], coaste
 }
 
 /** A queue from a tile beside the station to the nearest path (3–8 tiles), or null. */
-export function autoQueue(park: ParkState, habitats: ParkHabitatRef[], coasters: Coaster[], coaster: Coaster): number[] | null {
-  const grid = queueGrid(park, habitats, coasters, coaster);
+export function autoQueue(park: ParkState, habitats: ParkHabitatRef[], coasters: Coaster[], coaster: Coaster, extraRides: RideRef[] = []): number[] | null {
+  const grid = queueGrid(park, habitats, coasters, coaster, extraRides);
   const nextToPath = (tile: number) => {
     const { x, y } = parkXY(tile);
     return [0, 1, 2, 3].some((d) => inPark(x + DX[d], y + DY[d]) && tileAt(park, parkIndex(x + DX[d], y + DY[d])) === TILE.path);

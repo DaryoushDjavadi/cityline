@@ -1,6 +1,6 @@
 {
   "name": "cityline",
-  "version": "0.71.0",
+  "version": "0.72.0",
   "private": true,
   "workspaces": [
     "client",
@@ -24,6 +24,8 @@
     "life-playtest": "tsx scripts/life-playtest.mts",
     "zoo-tests": "tsx scripts/zoo-tests.ts",
     "wetter-tests": "tsx scripts/wetter-tests.ts",
+    "flach-tests": "tsx scripts/flach-tests.ts",
+    "flachfahrgeschaefte-playtest": "tsx scripts/flachfahrgeschaefte-shots.mts",
     "wetter-tageszeit-playtest": "tsx scripts/wetter-tageszeit-shots.mts",
     "parkmodell-shots": "tsx scripts/parkmodell-shots.mts",
     "style-playtest": "tsx scripts/style-shots.mts",

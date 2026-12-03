@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.72",
+    at: "3. Dez 2026, 19:57 Uhr",
+    title: "Flachfahrgeschäfte: Karussell, Riesenrad und Autoscooter",
+    items: [
+      "Im Reiter Achterbahn gibt es drei Flachfahrgeschäfte: Karussell, Riesenrad und Autoscooter. Jedes braucht 2×2 Felder, direkt an einen Weg, ohne Streckenbau. Danach öffnet sich wie bei der Achterbahn ein Fenster mit Name, Ticketpreis, Öffnen und Schließen, Warteschlange und Bewertung (Aufregung, Intensität, Übelkeit).",
+      "Gäste stellen sich an der Schlange an und zahlen den Preis, den du festlegst. Das Karussell dreht sich, das Riesenrad langsam, die Autoscooter fahren in der Bahn, sobald das Geschäft geöffnet ist. Gehege, Tiere, Wege, Achterbahnen und andere Gebäude blockieren den Platz. Ein Geist bleibt nach dem Bau nicht stehen.",
+      "Wetter, Uhrzeit, Zu Fuß, Personal, Feedback, Tourismuszentrum, Namensschilder und die Achterbahnen (einschließlich Looping und erhöhter Strecke) bleiben unverändert. Neue Spiele beginnen weiter um 07:00 Uhr.",
+    ],
+  },
+
+  {
     version: "0.71",
     at: "3. Dez 2026, 19:11 Uhr",
     title: "Wetter und Tageszeit im Park",

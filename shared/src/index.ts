@@ -24,5 +24,6 @@ export * from "./park.ts";
 export * from "./staff.ts";
 export * from "./tourism.ts";
 export * from "./coaster.ts";
+export * from "./flat.ts";
 export * from "./feedback.ts";
 export * from "./walk.ts";

@@ -92,12 +92,29 @@ import {
   coasterCost,
   coasterLayout,
   rateCoaster,
-  rideRefs,
   sceneryNear,
   stationProblem,
   type Coaster,
   type PieceKind,
 } from "./coaster.ts";
+import {
+  FLAT_INFO,
+  FLAT_KINDS,
+  FLAT_QUEUE_COST,
+  MAX_FLATS,
+  autoFlatQueue,
+  cleanFlats,
+  cleanFlatName,
+  flatAtTile,
+  flatProblem,
+  flatQueueProblem,
+  flatRideRefs,
+  parkRides,
+  rateFlat,
+  sceneryNearFlat,
+  type FlatKind,
+  type FlatRide,
+} from "./flat.ts";
 
 // Plain numbers on purpose: types.ts → progressState.ts → zoo.ts is an import cycle, so no runtime
 // values from types.ts/grid.ts here. They must match ServiceKind.Zoo* and CELL_SIZE.
@@ -382,6 +399,8 @@ export interface ZooState {
   /** Roller coasters in the park (missing in old saves). */
   coasters?: Coaster[];
   coasterSeq?: number;
+  /** Flat rides (Karussell, Riesenrad, Autoscooter). Missing in old saves. */
+  flats?: FlatRide[];
   /** Custom stand prices by park tile (missing = default price). */
   prices?: Record<number, number>;
   /** Ride tickets per zoo step, part of income. */
@@ -585,7 +604,7 @@ const SLOTS: { anchor: number; path: number[] }[] = (() => {
 /** Put a habitat into the first free slot and lay the path to it. Returns the anchor or −1. */
 function autoSlot(zoo: ZooState): number {
   const park = zoo.park!;
-  const grid = occupancy(park, zoo.habitats, rideRefs(zoo.coasters));
+  const grid = occupancy(park, zoo.habitats, parkRides(zoo));
   for (const slot of SLOTS) {
     if (!habitatTiles(slot.anchor).every((tile) => grid[tile] === TILE.grass)) continue;
     const changes = new Map<number, number>();
@@ -629,7 +648,7 @@ function migrateHabitats(city: CityState, zoo: ZooState, legacy: number[], gate:
         [parkIndex(21, PARK_SIZE - 1), TILE.bench],
         [parkIndex(19, PARK_SIZE - 1), TILE.bin],
       ]);
-      const grid = occupancy(zoo.park, zoo.habitats, rideRefs(zoo.coasters));
+      const grid = occupancy(zoo.park, zoo.habitats, parkRides(zoo));
       for (const [tile] of gift) if (grid[tile] !== TILE.grass) gift.delete(tile);
       writeTiles(zoo.park, gift);
     }
@@ -982,7 +1001,7 @@ function staffForReport(zoo: ZooState, tick: number): {
   const crew = listStaff(zoo, tick);
   const janitors = crew.filter((entry) => entry.role === "janitor");
   const acts = crew.filter((entry) => entry.role !== "janitor");
-  const paths = zoo.park ? summarize(zoo.park, zoo.habitats, rideRefs(zoo.coasters)).paths : 0;
+  const paths = zoo.park ? summarize(zoo.park, zoo.habitats, parkRides(zoo)).paths : 0;
   return {
     litter: litterShare(litterTotal(zoo), paths),
     janitors: janitors.length,
@@ -997,7 +1016,7 @@ function staffForReport(zoo: ZooState, tick: number): {
 
 export function parkReport(zoo: ZooState, tick = 0): { economy: ParkEconomy; summary: ReturnType<typeof summarize>; shown: Set<number>; count: number } | null {
   if (!zoo.park || zoo.gate < 0) return null;
-  const summary = summarize(zoo.park, zoo.habitats, rideRefs(zoo.coasters));
+  const summary = summarize(zoo.park, zoo.habitats, parkRides(zoo));
   const shown = new Set(summary.habitats.map((spot) => spot.tile));
   let mood = 0;
   let count = 0;
@@ -1162,6 +1181,7 @@ export type ZooOp =
   | { op: "pclear"; cells: number[] }
   /** Roller coaster: new station (3 tiles from `tile` in `dir`), pieces, undo, auto-close, delete. */
   | { op: "cstation"; tile: number; dir: number }
+  | { op: "fplace"; kind: FlatKind; tile: number }
   /** Roller coaster: a ready-made layout (Blueprint id) with its station on `tile`, facing `dir`. */
   | { op: "cblueprint"; bp: string; tile: number; dir: number }
   | { op: "cpiece"; coaster: number; piece: PieceKind }
@@ -1225,7 +1245,7 @@ export function applyZoo(city: CityState, op: ZooOp): ApplyResult {
   syncPark(city, zoo);
   if (op.op === "pbuild" || op.op === "pclear") return applyPark(city, zoo, op);
   if (op.op === "janitor" || op.op === "act" || op.op === "actfire" || op.op === "swage" || op.op === "strain" || op.op === "sfire" || op.op === "spost" || op.op === "spostcancel") return applyStaff(city, zoo, op);
-  if (op.op === "cstyle" || op.op === "cstation" || op.op === "cblueprint" || op.op === "cpiece" || op.op === "cundo" || op.op === "cclose" || op.op === "cdelete" || op.op === "cstate" || op.op === "cprice" || op.op === "sprice" || op.op === "cqueue" || op.op === "eprice") return applyRide(city, zoo, op);
+  if (op.op === "cstyle" || op.op === "cstation" || op.op === "fplace" || op.op === "cblueprint" || op.op === "cpiece" || op.op === "cundo" || op.op === "cclose" || op.op === "cdelete" || op.op === "cstate" || op.op === "cprice" || op.op === "sprice" || op.op === "cqueue" || op.op === "eprice") return applyRide(city, zoo, op);
   if (op.op === "care" || op.op === "rename" || op.op === "release") {
     const animal = zoo.animals.find((entry) => entry.id === op.animal);
     if (!animal) return fail("zoo_gone");
@@ -1319,7 +1339,7 @@ export function applyZoo(city: CityState, op: ZooOp): ApplyResult {
 function applyPark(city: CityState, zoo: ZooState, op: Extract<ZooOp, { op: "pbuild" | "pclear" }>): ApplyResult {
   const park = zoo.park;
   if (!park || zoo.gate < 0) return fail("park_none");
-  const grid = occupancy(park, zoo.habitats, rideRefs(zoo.coasters));
+  const grid = occupancy(park, zoo.habitats, parkRides(zoo));
   if (op.op === "pclear") {
     const changes = new Map<number, number>();
     const gone = new Set<number>();
@@ -1328,7 +1348,9 @@ function applyPark(city: CityState, zoo: ZooState, op: Extract<ZooOp, { op: "pbu
       if (tile < 0 || tile >= PARK_TILES) continue;
       if (grid[tile] === TILE.coaster) {
         const coaster = coasterAtTile(zoo.coasters, tile);
+        const flat = flatAtTile(zoo.flats, tile);
         if (coaster) rides.add(coaster.id);
+        else if (flat) rides.add(flat.id);
       } else if (grid[tile] === TILE.habitat) {
         const habitat = habitatAtTile(zoo.habitats, tile);
         if (habitat) gone.add(habitat.cell);
@@ -1336,7 +1358,7 @@ function applyPark(city: CityState, zoo: ZooState, op: Extract<ZooOp, { op: "pbu
     }
     if (changes.size === 0 && gone.size === 0 && rides.size === 0) return fail("park_nothing");
     writeTiles(park, changes);
-    for (const id of rides) removeCoaster(city, zoo, id);
+    for (const id of rides) { removeCoaster(city, zoo, id); removeFlat(city, zoo, id); }
     if (gone.size > 0) {
       zoo.habitats = zoo.habitats.filter((habitat) => !gone.has(habitat.cell));
       syncPark(city, zoo);
@@ -1376,7 +1398,7 @@ function applyPark(city: CityState, zoo: ZooState, op: Extract<ZooOp, { op: "pbu
 
 /** Park layout of habitats (for views): which tile code is where. */
 export function parkGrid(zoo: ZooState): Uint8Array | null {
-  return zoo.park ? occupancy(zoo.park, zoo.habitats, rideRefs(zoo.coasters)) : null;
+  return zoo.park ? occupancy(zoo.park, zoo.habitats, parkRides(zoo)) : null;
 }
 
 /** Half the build cost comes back when a coaster is torn down. */
@@ -1387,13 +1409,26 @@ function removeCoaster(city: CityState, zoo: ZooState, id: number): void {
   zoo.coasters = zoo.coasters!.filter((entry) => entry.id !== id);
 }
 
+function removeFlat(city: CityState, zoo: ZooState, id: number): void {
+  const flat = zoo.flats?.find((entry) => entry.id === id);
+  if (!flat) return;
+  city.funds += Math.round(FLAT_INFO[flat.kind].cost / 2);
+  zoo.flats = zoo.flats!.filter((entry) => entry.id !== id);
+}
+
+function nextRideId(zoo: ZooState): number {
+  const ids = [...(zoo.coasters ?? []).map((entry) => entry.id), ...(zoo.flats ?? []).map((entry) => entry.id)];
+  zoo.coasterSeq = Math.max(zoo.coasterSeq ?? 1, ...ids.map((id) => id + 1), 1);
+  return zoo.coasterSeq++;
+}
+
 /** A changed track needs a new test run. */
 function retrack(coaster: Coaster): void {
   coaster.state = "closed";
   delete coaster.stats;
 }
 
-type RideOp = Extract<ZooOp, { op: "cstation" | "cblueprint" | "cpiece" | "cundo" | "cclose" | "cdelete" | "cstate" | "cprice" | "sprice" | "cqueue" | "eprice" | "cstyle" }>;
+type RideOp = Extract<ZooOp, { op: "cstation" | "fplace" | "cblueprint" | "cpiece" | "cundo" | "cclose" | "cdelete" | "cstate" | "cprice" | "sprice" | "cqueue" | "eprice" | "cstyle" }>;
 
 function applyStaff(city: CityState, zoo: ZooState, op: Extract<ZooOp, { op: "janitor" | "act" | "actfire" | "swage" | "strain" | "sfire" | "spost" | "spostcancel" }>): ApplyResult {
   if (op.op === "spost" || op.op === "spostcancel") {
@@ -1469,7 +1504,7 @@ function applyStaff(city: CityState, zoo: ZooState, op: Extract<ZooOp, { op: "ja
     dismissStaff(city, zoo, zoo.acts![at].kind, at);
     return done();
   }
-  const summary = summarize(zoo.park, zoo.habitats, rideRefs(zoo.coasters));
+  const summary = summarize(zoo.park, zoo.habitats, parkRides(zoo));
   if (!(summary.dist[op.tile] >= 0) || summary.grid[op.tile] !== TILE.path) return fail("act_tile");
   if ((zoo.acts ?? []).some((act) => act.tile === op.tile)) return fail("act_tile");
   if ((zoo.acts ?? []).length >= MAX_ACTS) return fail("act_max");
@@ -1479,6 +1514,93 @@ function applyStaff(city: CityState, zoo: ZooState, op: Extract<ZooOp, { op: "ja
   (zoo.acts ??= []).push({ tile: op.tile, kind: op.kind, name: taken.name });
   zoo.staffSeq = (zoo.staffSeq ?? used.length) + 1;
   return done(0);
+}
+
+
+function placeFlat(city: CityState, zoo: ZooState, kind: FlatKind, tile: number): ApplyResult {
+  const park = zoo.park;
+  if (!park || zoo.gate < 0) return fail("park_none");
+  const flats = (zoo.flats ??= []);
+  if (flats.length >= MAX_FLATS) return fail("flat_max");
+  const grid = occupancy(park, zoo.habitats, parkRides(zoo));
+  const problem = flatProblem(grid, tile);
+  if (problem) return fail(problem);
+  const info = FLAT_INFO[kind];
+  if (city.funds < info.cost) return fail("funds");
+  city.funds -= info.cost;
+  const ratings = rateFlat(kind, sceneryNearFlat(grid, tile));
+  const names = new Set(flats.map((entry) => entry.name));
+  let name = info.name;
+  for (let k = 2; names.has(name); k += 1) name = `${info.name} ${k}`;
+  const made: FlatRide = {
+    id: nextRideId(zoo),
+    kind,
+    name,
+    tile,
+    state: "closed",
+    price: info.price,
+    riders: 0,
+    revenue: 0,
+    ...ratings,
+  };
+  flats.push(made);
+  let spent = info.cost;
+  const queue = autoFlatQueue(park, zoo.habitats, parkRides(zoo), made);
+  if (queue && city.funds >= queue.length * FLAT_QUEUE_COST) {
+    made.queue = queue;
+    city.funds -= queue.length * FLAT_QUEUE_COST;
+    spent += queue.length * FLAT_QUEUE_COST;
+  }
+  return done(spent);
+}
+
+function applyFlatOp(city: CityState, zoo: ZooState, flat: FlatRide, op: Extract<ZooOp, { op: "cdelete" | "cprice" | "cstate" | "cqueue" | "cstyle" } | { op: string }>): ApplyResult {
+  const park = zoo.park;
+  if (!park) return fail("park_none");
+  if (op.op === "cdelete") {
+    removeFlat(city, zoo, flat.id);
+    return done();
+  }
+  if (op.op === "cprice") {
+    flat.price = op.price;
+    return done();
+  }
+  if (op.op === "cstyle") {
+    if (op.name === undefined) return done();
+    const name = cleanFlatName(op.name, "");
+    if (!name) return fail("coaster_name");
+    flat.name = name;
+    return done();
+  }
+  if (op.op === "cqueue") {
+    const old = flat.queue ?? [];
+    const rides = parkRides(zoo);
+    const tiles = op.tiles ?? autoFlatQueue(park, zoo.habitats, rides, flat);
+    if (!tiles) return fail("queue_none");
+    const problem = flatQueueProblem(park, zoo.habitats, rides, flat, tiles);
+    if (problem) return fail(problem);
+    const cost = tiles.length * FLAT_QUEUE_COST;
+    if (city.funds + old.length * FLAT_QUEUE_COST < cost) return fail("funds");
+    city.funds += old.length * FLAT_QUEUE_COST - cost;
+    if (tiles.length > 0) flat.queue = tiles;
+    else delete flat.queue;
+    return done(cost);
+  }
+  if (op.op === "cstate") {
+    if (op.state === "closed") {
+      flat.state = "closed";
+      return done();
+    }
+    const grid = occupancy(park, zoo.habitats, parkRides(zoo));
+    const ratings = rateFlat(flat.kind, sceneryNearFlat(grid, flat.tile));
+    flat.excitement = ratings.excitement;
+    flat.intensity = ratings.intensity;
+    flat.nausea = ratings.nausea;
+    // Flats have no test track: "test" or "open" both open the ride.
+    flat.state = "open";
+    return done();
+  }
+  return fail("coaster_gone");
 }
 
 function applyRide(city: CityState, zoo: ZooState, op: RideOp): ApplyResult {
@@ -1501,7 +1623,7 @@ function applyRide(city: CityState, zoo: ZooState, op: RideOp): ApplyResult {
   }
   if (op.op === "cstation") {
     if (coasters.length >= MAX_COASTERS) return fail("coaster_max");
-    const problem = stationProblem(blockGrid(park, zoo.habitats, coasters), op.tile, op.dir);
+    const problem = stationProblem(blockGrid(park, zoo.habitats, coasters, -1, flatRideRefs(zoo.flats)), op.tile, op.dir);
     if (problem) return fail(problem);
     if (city.funds < STATION_COST) return fail("funds");
     city.funds -= STATION_COST;
@@ -1512,7 +1634,7 @@ function applyRide(city: CityState, zoo: ZooState, op: RideOp): ApplyResult {
     const made: Coaster = { id: zoo.coasterSeq++, name: `Achterbahn ${k}`, station: op.tile, dir: op.dir, pieces: [], state: "closed", price: DEFAULT_RIDE_PRICE, riders: 0, revenue: 0 };
     coasters.push(made);
     // A queue line from the nearest path to the station comes with it when the money is there.
-    const queue = autoQueue(park, zoo.habitats, coasters, made);
+    const queue = autoQueue(park, zoo.habitats, coasters, made, flatRideRefs(zoo.flats));
     let spent = STATION_COST;
     if (queue && city.funds >= queue.length * QUEUE_COST) {
       made.queue = queue;
@@ -1525,7 +1647,7 @@ function applyRide(city: CityState, zoo: ZooState, op: RideOp): ApplyResult {
     const bp = blueprintById(op.bp);
     if (!bp) return fail("coaster_gone");
     if (coasters.length >= MAX_COASTERS) return fail("coaster_max");
-    const problem = blueprintProblem(blockGrid(park, zoo.habitats, coasters), op.tile, op.dir, bp);
+    const problem = blueprintProblem(blockGrid(park, zoo.habitats, coasters, -1, flatRideRefs(zoo.flats)), op.tile, op.dir, bp);
     if (problem) return fail(problem);
     const cost = blueprintCost(bp);
     if (city.funds < cost) return fail("funds");
@@ -1538,9 +1660,9 @@ function applyRide(city: CityState, zoo: ZooState, op: RideOp): ApplyResult {
     coasters.push(made);
     let spent = cost;
     // Ratings are known right away (the layout is proven), so it can open without a test run.
-    const stats = rateCoaster(made, sceneryNear(occupancy(park, zoo.habitats, rideRefs(coasters)), made));
+    const stats = rateCoaster(made, sceneryNear(occupancy(park, zoo.habitats, parkRides({ coasters, flats: zoo.flats })), made));
     if (stats) made.stats = stats;
-    const queue = autoQueue(park, zoo.habitats, coasters, made);
+    const queue = autoQueue(park, zoo.habitats, coasters, made, flatRideRefs(zoo.flats));
     if (queue && city.funds >= queue.length * QUEUE_COST) {
       made.queue = queue;
       city.funds -= queue.length * QUEUE_COST;
@@ -1548,7 +1670,10 @@ function applyRide(city: CityState, zoo: ZooState, op: RideOp): ApplyResult {
     }
     return done(spent);
   }
+  if (op.op === "fplace") return placeFlat(city, zoo, op.kind, op.tile);
   const coaster = coasters.find((entry) => entry.id === op.coaster);
+  const flat = (zoo.flats ?? []).find((entry) => entry.id === (op as { coaster?: number }).coaster);
+  if (!coaster && flat) return applyFlatOp(city, zoo, flat, op);
   if (!coaster) return fail("coaster_gone");
   if (op.op === "cdelete") {
     removeCoaster(city, zoo, coaster.id);
@@ -1579,9 +1704,9 @@ function applyRide(city: CityState, zoo: ZooState, op: RideOp): ApplyResult {
   }
   if (op.op === "cqueue") {
     const old = coaster.queue ?? [];
-    const tiles = op.tiles ?? autoQueue(park, zoo.habitats, coasters, coaster);
+    const tiles = op.tiles ?? autoQueue(park, zoo.habitats, coasters, coaster, flatRideRefs(zoo.flats));
     if (!tiles) return fail("queue_none");
-    const problem = queueProblem(park, zoo.habitats, coasters, coaster, tiles);
+    const problem = queueProblem(park, zoo.habitats, coasters, coaster, tiles, flatRideRefs(zoo.flats));
     if (problem) return fail(problem);
     const cost = tiles.length * QUEUE_COST;
     if (city.funds + old.length * QUEUE_COST < cost) return fail("funds");
@@ -1598,14 +1723,14 @@ function applyRide(city: CityState, zoo: ZooState, op: RideOp): ApplyResult {
     if (!coasterLayout(coaster).closed) return fail("coaster_open");
     if (op.state === "open" && !coaster.stats) return fail("coaster_untested");
     if (op.state === "test" || !coaster.stats) {
-      const stats = rateCoaster(coaster, sceneryNear(occupancy(park, zoo.habitats, rideRefs(coasters)), coaster));
+      const stats = rateCoaster(coaster, sceneryNear(occupancy(park, zoo.habitats, parkRides({ coasters, flats: zoo.flats })), coaster));
       if (!stats) return fail("coaster_stall");
       coaster.stats = stats;
     }
     coaster.state = op.state;
     return done();
   }
-  const grid = blockGrid(park, zoo.habitats, coasters, coaster.id);
+  const grid = blockGrid(park, zoo.habitats, coasters, coaster.id, flatRideRefs(zoo.flats));
   if (op.op === "cundo") {
     const last = coaster.pieces.pop();
     if (!last) return fail("coaster_nothing");
@@ -1745,6 +1870,8 @@ export function parseZooOp(raw: unknown): ZooOp | null {
     }
     case "cstation":
       return int(r.tile, 0, PARK_TILES - 1) && int(r.dir, 0, 3) ? { op: "cstation", tile: r.tile as number, dir: r.dir as number } : null;
+    case "fplace":
+      return FLAT_KINDS.includes(r.kind as FlatKind) && int(r.tile, 0, PARK_TILES - 1) ? { op: "fplace", kind: r.kind as FlatKind, tile: r.tile as number } : null;
     case "cblueprint":
       return typeof r.bp === "string" && blueprintById(r.bp) && int(r.tile, 0, PARK_TILES - 1) && int(r.dir, 0, 3) ? { op: "cblueprint", bp: r.bp as string, tile: r.tile as number, dir: r.dir as number } : null;
     case "cpiece":
@@ -1840,7 +1967,11 @@ function extras(z: Partial<ZooState>, park: ParkState | undefined, habitats: Hab
   const out: Partial<ZooState> = {};
   const coasters = cleanCoasters(z.coasters, park, habitats);
   if (coasters.length > 0) out.coasters = coasters;
-  if (coasters.length > 0 || typeof z.coasterSeq === "number") out.coasterSeq = Math.max(1, num(z.coasterSeq, 1) >>> 0, ...coasters.map((coaster) => coaster.id + 1));
+  const flats = cleanFlats(z.flats, park, habitats, coasters);
+  if (flats.length > 0) out.flats = flats;
+  if (coasters.length > 0 || flats.length > 0 || typeof z.coasterSeq === "number") {
+    out.coasterSeq = Math.max(1, num(z.coasterSeq, 1) >>> 0, ...coasters.map((coaster) => coaster.id + 1), ...flats.map((flat) => flat.id + 1));
+  }
   if (park && z.prices && typeof z.prices === "object") {
     const prices: Record<number, number> = {};
     for (const [key, value] of Object.entries(z.prices).slice(0, 400)) {
@@ -1861,7 +1992,7 @@ function extras(z: Partial<ZooState>, park: ParkState | undefined, habitats: Hab
     if (bits !== 0) out.milestones = bits;
   }
   // Queue lines count as path (like occupancy does), so litter and acts on them survive a reload.
-  const walk = park && (z.litter || z.acts) ? occupancy(park, habitats, rideRefs(coasters)) : undefined;
+  const walk = park && (z.litter || z.acts) ? occupancy(park, habitats, parkRides({ coasters, flats })) : undefined;
   if (park && walk && z.litter && typeof z.litter === "object") {
     const litter: Record<number, number> = {};
     for (const [key, value] of Object.entries(z.litter).slice(0, PARK_TILES)) {

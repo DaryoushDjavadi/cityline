@@ -277,7 +277,13 @@ const REASONS: Record<string, string> = {
   coaster_chain: "Hier braucht es keinen Kettenlift – der Zug hat noch Schwung.",
   coaster_steep: "Zu steil: nach einer steilen Abfahrt erst ein ebenes Stück.",
   coaster_stall: "Testfahrt: Der Zug bleibt hängen – mehr Kettenlift vor Looping oder langen Geraden.",
+  flat_edge: "Das 2×2-Feld muss ganz im Park liegen.",
+  flat_blocked: "Hier ist schon etwas — nur auf freier Wiese neben einem Weg.",
+  flat_no_path: "Setze das Geschäft direkt an einen Weg, damit Gäste anstehen können.",
+  flat_max: "Mehr Flachfahrgeschäfte passen gerade nicht in den Park.",
+  flat_gone: "Dieses Geschäft gibt es nicht mehr.",
 };
+
 
 interface TickMessage {
   t: "tick";

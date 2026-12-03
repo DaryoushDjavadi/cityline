@@ -28,6 +28,7 @@ import {
   STANDS,
   BLUEPRINTS,
   DIR_NAMES,
+  FLAT_INFO,
   STATION_COST,
   TILE,
   ZOO_EVERY,
@@ -49,7 +50,11 @@ import {
   coasterAtTile,
   coasterLayout,
   dragLine,
-  rideRefs,
+  flatAtTile,
+  flatProblem,
+  flatRideRefs,
+  flatTiles,
+  parkRides,
   stationProblem,
   habitatAt,
   habitatAtTile,
@@ -85,6 +90,7 @@ import {
   type StaffRole,
   type ZooOp,
   type ZooState,
+  type FlatKind,
   climateAt,
 } from "../../../shared/src/index.ts";
 import type { Cue } from "../audio/sfx.ts";
@@ -123,19 +129,21 @@ export interface ParkHooks {
   flash: (text: string) => void;
 }
 
-export type ParkTool = ParkBuild | "clear" | "coaster" | `bp:${string}` | "act:artist" | "act:mascot" | null;
+export type ParkTool = ParkBuild | "clear" | "coaster" | `flat:${FlatKind}` | `bp:${string}` | "act:artist" | "act:mascot" | null;
 type StaffItem = "janitor" | "act:artist" | "act:mascot";
 const isAct = (tool: ParkTool): tool is "act:artist" | "act:mascot" => tool === "act:artist" || tool === "act:mascot";
+const isFlat = (tool: string | null): tool is `flat:${FlatKind}` => typeof tool === "string" && tool.startsWith("flat:");
+const flatKindOf = (tool: string | null): FlatKind | null => (isFlat(tool) ? (tool.slice(5) as FlatKind) : null);
 
 
 const RIDE_ICON: Record<string, string> = { thrilled: "thrilled", happy: "happy", queasy: "queasy", pricey: "pricey" };
 
-const TABS: { id: string; label: string; icon: string; items: (ParkBuild | "coaster" | StaffItem)[] }[] = [
+const TABS: { id: string; label: string; icon: string; items: (ParkBuild | "coaster" | `flat:${FlatKind}` | StaffItem)[] }[] = [
   { id: "habitat", label: "Gehege", icon: "savanne", items: [...HABITAT_TYPES] },
   { id: "paths", label: "Wege", icon: "path", items: ["path", "entrance"] },
   { id: "stands", label: "Stände", icon: "food", items: ["food", "drink", "souvenir", "toilet"] },
   { id: "decor", label: "Deko", icon: "tree", items: ["bench", "bin", "tree", "flowers"] },
-  { id: "rides", label: "Achterbahn", icon: "coaster", items: ["coaster"] },
+  { id: "rides", label: "Achterbahn", icon: "coaster", items: ["coaster", "flat:carousel", "flat:wheel", "flat:bumper"] },
   { id: "staff", label: "Personal", icon: "staff", items: ["janitor", "act:artist", "act:mascot"] },
 ];
 const COASTER_BLURB = "Station (3 Felder) direkt an einen Weg setzen, dann die Strecke Stück für Stück bauen.";
@@ -147,14 +155,16 @@ const isHabitat = (kind: ParkTool): kind is HabitatType => !!kind && (HABITAT_TY
 const bpOf = (tool: ParkTool): Blueprint | null => (typeof tool === "string" && tool.startsWith("bp:") ? blueprintById(tool.slice(3)) : null);
 const rate = (value: number) => `${Math.round(value * 10) / 10}`.replace(".", ",");
 
-function nameOf(kind: ParkBuild | "coaster" | StaffItem): string {
+function nameOf(kind: ParkBuild | "coaster" | `flat:${FlatKind}` | StaffItem): string {
   if (kind === "coaster") return "Achterbahn";
+  if (isFlat(kind)) return FLAT_INFO[flatKindOf(kind)!].name;
   if (kind === "janitor") return "Hausmeister";
   if (kind === "act:artist" || kind === "act:mascot") return ACT_INFO[kind.slice(4) as ActKind].name;
   return isHabitat(kind) ? HABITAT_INFO[kind].short : PARK_INFO[kind as ParkObject].name;
 }
-function costOf(kind: ParkBuild | "coaster" | StaffItem): number {
+function costOf(kind: ParkBuild | "coaster" | `flat:${FlatKind}` | StaffItem): number {
   if (kind === "coaster") return STATION_COST;
+  if (isFlat(kind)) return FLAT_INFO[flatKindOf(kind)!].cost;
   if (kind === "janitor") return JANITOR.cost;
   if (kind === "act:artist" || kind === "act:mascot") return ACT_INFO[kind.slice(4) as ActKind].cost;
   return isHabitat(kind) ? HABITAT_COST[kind] : PARK_INFO[kind as ParkObject].cost;
@@ -241,6 +251,7 @@ export class ParkView {
   private bpKey = "";
   /** Station just placed: open its editor when it shows up in the state. */
   private pendingStation = -1;
+  private pendingFlat = -1;
   private previewKey = "";
   private readonly rideHud: HTMLElement;
   private readonly rideCamBtn: HTMLElement;
@@ -570,6 +581,14 @@ export class ParkView {
         this.ridePanel.showCoaster(city, made.id, !fromBp);
       }
     }
+    if (this.pendingFlat >= 0) {
+      const made = zoo.flats?.find((flat) => flat.tile === this.pendingFlat);
+      if (made) {
+        this.pendingFlat = -1;
+        this.setTool(null);
+        this.ridePanel.showFlat(city, made.id);
+      }
+    }
     this.ridePanel.update(city);
     this.editorPreview();
     this.renderTop(zoo);
@@ -613,6 +632,13 @@ export class ParkView {
     this.scene.setInset(side, bottom, top.bottom);
     this.placeStaffPanel();
     this.placeSidePanel(this.board, this.boardOpen);
+    if (!compact) this.placeSidePanel(this.ridePanel.el, this.ridePanel.open);
+    else {
+      this.ridePanel.el.style.top = "";
+      this.ridePanel.el.style.height = "";
+      this.ridePanel.el.style.maxHeight = "";
+      this.ridePanel.el.style.bottom = "";
+    }
   }
 
   /** Desktop: keep the staff window fully above the hint and the build bar. */
@@ -918,7 +944,7 @@ export class ParkView {
         this.pinch = { dist: Math.hypot(a.x - b.x, a.y - b.y), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
         return;
       }
-      const buildDrag = event.button === 0 && this.tool && this.tool !== "entrance" && this.tool !== "coaster" && !isAct(this.tool) && !bpOf(this.tool) && !isHabitat(this.tool);
+      const buildDrag = event.button === 0 && this.tool && this.tool !== "entrance" && this.tool !== "coaster" && !isFlat(this.tool) && !isAct(this.tool) && !bpOf(this.tool) && !isHabitat(this.tool);
       if (buildDrag) {
         const tile = this.scene!.pick(event.clientX, event.clientY).tile;
         if (tile >= 0) this.drag = { start: tile, tile };
@@ -1022,6 +1048,15 @@ export class ParkView {
       this.hooks.sound("place");
       return;
     }
+    const placeKind = flatKindOf(this.tool);
+    if (placeKind) {
+      if (tile < 0) return;
+      const anchor = this.flatAnchor(tile);
+      this.pendingFlat = anchor;
+      this.hooks.command({ op: "fplace", kind: placeKind, tile: anchor });
+      this.hooks.sound("place");
+      return;
+    }
     if (isHabitat(this.tool)) {
       if (tile < 0) return;
       this.hooks.command({ op: "pbuild", kind: this.tool, cells: [this.anchorFor(tile)] });
@@ -1049,7 +1084,7 @@ export class ParkView {
     // Select: animals open their card, habitats their panel, stands tell what they earn.
     if (!this.hooks.build()) {
       // On a stand or a coaster the building wins unless the animal is right under the pointer.
-      const code = tile >= 0 ? occupancy(zoo.park, zoo.habitats, rideRefs(zoo.coasters))[tile] : -1;
+      const code = tile >= 0 ? occupancy(zoo.park, zoo.habitats, parkRides(zoo))[tile] : -1;
       const busy = code === TILE.coaster || STANDS.some((entry) => PARK_INFO[entry].code === code);
       const id = scene.pickAnimal(clientX, clientY, undefined, busy ? 10 : Infinity);
       if (id >= 0) {
@@ -1076,6 +1111,12 @@ export class ParkView {
       this.ridePanel.showCoaster(this.city!, coaster.id);
       return;
     }
+    const flat = flatAtTile(zoo.flats, tile);
+    if (flat) {
+      this.hooks.sound("click");
+      this.ridePanel.showFlat(this.city!, flat.id);
+      return;
+    }
     const habitat = habitatAtTile(zoo.habitats, tile);
     if (habitat) {
       this.ridePanel.hide();
@@ -1083,7 +1124,7 @@ export class ParkView {
       this.hooks.habitat(habitat.cell);
       return;
     }
-    const code = occupancy(zoo.park, zoo.habitats, rideRefs(zoo.coasters))[tile];
+    const code = occupancy(zoo.park, zoo.habitats, parkRides(zoo))[tile];
     if (code === TILE.entrance) {
       this.hooks.sound("click");
       this.ridePanel.showGate(this.city!);
@@ -1099,14 +1140,14 @@ export class ParkView {
     const kind = (Object.keys(PARK_INFO) as ParkObject[]).find((entry) => PARK_INFO[entry].code === code && entry !== "path");
     if (kind) {
       const info = PARK_INFO[kind];
-      const reachable = summarize(zoo.park, zoo.habitats, rideRefs(zoo.coasters)).spots[kind]?.some((spot) => spot.tile === tile) ?? kind === "entrance";
+      const reachable = summarize(zoo.park, zoo.habitats, parkRides(zoo)).spots[kind]?.some((spot) => spot.tile === tile) ?? kind === "entrance";
       this.notice(`${info.name}${info.price ? ` · ${info.price} € pro Kauf` : ""}${!reachable && kind !== "entrance" && kind !== "tree" && kind !== "flowers" ? " · Kein Weg daneben, Besucher kommen nicht hin." : ""}`);
     }
   }
 
   private commitDrag(start: number, end: number): void {
     const tool = this.tool;
-    if (!tool || tool === "coaster" || isAct(tool) || bpOf(tool)) return;
+    if (!tool || tool === "coaster" || isFlat(tool) || isAct(tool) || bpOf(tool)) return;
     const cells = this.dragCells(start, end);
     if (cells.length === 0) return;
     if (tool === "clear") {
@@ -1163,9 +1204,17 @@ export class ParkView {
     return parkIndex(ax, ay);
   }
 
+  /** Top-left of a 2×2 footprint that contains the hovered tile (clamped to the park). */
+  private flatAnchor(tile: number): number {
+    const { x, y } = parkXY(tile);
+    const ax = Math.max(0, Math.min(PARK_SIZE - 2, x));
+    const ay = Math.max(0, Math.min(PARK_SIZE - 2, y));
+    return parkIndex(ax, ay);
+  }
+
   private grid(): Uint8Array | null {
     const zoo = this.zoo();
-    return zoo?.park ? occupancy(zoo.park, zoo.habitats, rideRefs(zoo.coasters)) : null;
+    return zoo?.park ? occupancy(zoo.park, zoo.habitats, parkRides(zoo)) : null;
   }
 
   /**
@@ -1175,7 +1224,7 @@ export class ParkView {
   private stationFit(tile: number): { dir: number; problem: string | null } {
     const zoo = this.zoo();
     if (!zoo?.park) return { dir: this.stationDir, problem: "park_none" };
-    const grid = blockGrid(zoo.park, zoo.habitats, zoo.coasters ?? []);
+    const grid = blockGrid(zoo.park, zoo.habitats, zoo.coasters ?? [], -1, flatRideRefs(zoo.flats));
     let first: string | null = null;
     let best = -1;
     let bestScore = -1;
@@ -1212,7 +1261,7 @@ export class ParkView {
   private blueprintFit(bp: Blueprint, tile: number): { dir: number; problem: string | null } {
     const zoo = this.zoo();
     if (!zoo?.park) return { dir: this.stationDir, problem: "park_none" };
-    const grid = blockGrid(zoo.park, zoo.habitats, zoo.coasters ?? []);
+    const grid = blockGrid(zoo.park, zoo.habitats, zoo.coasters ?? [], -1, flatRideRefs(zoo.flats));
     let first: string | null = null;
     for (let k = 0; k < 4; k += 1) {
       const dir = (this.stationDir + k) % 4;
@@ -1322,10 +1371,12 @@ export class ParkView {
     }
     if (!grid || !tool) {
       scene.setGhost([], null);
+      scene.flats.setGhost(null, -1, false);
       return;
     }
     if (bp) {
       scene.setGhost([], null);
+      scene.flats.setGhost(null, -1, false);
       if (this.hover < 0) {
         this.bpKey = "";
         scene.coasters.setBlueprintGhost(null, false);
@@ -1344,6 +1395,7 @@ export class ParkView {
     }
     if (isAct(tool)) {
       scene.coasters.setStationGhost(-1, 0, false);
+      scene.flats.setGhost(null, -1, false);
       const zooAct = this.zoo();
       const free = this.hover >= 0 && grid[this.hover] === TILE.path && !zooAct?.acts?.some((act) => act.tile === this.hover) && (this.city?.funds ?? 0) >= costOf(tool);
       scene.setGhost(this.hover >= 0 ? [{ tile: this.hover, ok: free }] : [], null, null);
@@ -1351,6 +1403,7 @@ export class ParkView {
     }
     if (tool === "coaster") {
       scene.setGhost([], null);
+      scene.flats.setGhost(null, -1, false);
       if (this.hover < 0) return scene.coasters.setStationGhost(-1, 0, false);
       const fit = this.stationFit(this.hover);
       scene.coasters.setStationGhost(this.hover, fit.dir, !fit.problem && (this.city?.funds ?? 0) >= STATION_COST);
@@ -1361,8 +1414,25 @@ export class ParkView {
       const anchor = this.anchorFor(this.hover);
       const ok = habitatFits(anchor) && habitatTiles(anchor).every((tile) => grid[tile] === TILE.grass) && (this.city?.funds ?? 0) >= costOf(tool);
       scene.setGhost([], { anchor, ok });
+      scene.flats.setGhost(null, -1, false);
       return;
     }
+    const kind = flatKindOf(tool);
+    if (kind) {
+      scene.coasters.setStationGhost(-1, 0, false);
+      if (this.hover < 0) {
+        scene.setGhost([], null);
+        scene.flats.setGhost(null, -1, false);
+        return;
+      }
+      const anchor = this.flatAnchor(this.hover);
+      const problem = flatProblem(grid, anchor);
+      const ok = !problem && (this.city?.funds ?? 0) >= FLAT_INFO[kind].cost;
+      scene.setGhost(flatTiles(anchor).map((tile) => ({ tile, ok })), null);
+      scene.flats.setGhost(kind, anchor, ok);
+      return;
+    }
+    scene.flats.setGhost(null, -1, false);
     const cells = this.drag ? this.dragCells(this.drag.start, this.drag.tile) : this.hover >= 0 ? [this.hover] : [];
     const zoo = this.zoo();
     scene.setGhost(
@@ -1589,6 +1659,12 @@ export class ParkView {
       this.ridePanel.showCoaster(this.city!, coaster.id);
       return true;
     }
+    const flat = flatAtTile(zoo.flats, tile);
+    if (flat) {
+      this.hooks.sound("click");
+      this.ridePanel.showFlat(this.city!, flat.id);
+      return true;
+    }
     const habitat = habitatAtTile(zoo.habitats, tile);
     if (habitat) {
       this.ridePanel.hide();
@@ -1596,7 +1672,7 @@ export class ParkView {
       this.hooks.habitat(habitat.cell);
       return true;
     }
-    const code = occupancy(zoo.park, zoo.habitats, rideRefs(zoo.coasters))[tile];
+    const code = occupancy(zoo.park, zoo.habitats, parkRides(zoo))[tile];
     if (code === TILE.entrance) {
       this.hooks.sound("click");
       this.ridePanel.showGate(this.city!);
@@ -1828,6 +1904,9 @@ export class ParkView {
     if (target.kind === "ride" && target.id !== undefined && zoo.coasters?.some((coaster) => coaster.id === target.id)) {
       this.toggleBoard(false);
       this.ridePanel.showCoaster(this.city!, target.id);
+    } else if (target.kind === "ride" && target.id !== undefined && zoo.flats?.some((flat) => flat.id === target.id)) {
+      this.toggleBoard(false);
+      this.ridePanel.showFlat(this.city!, target.id);
     } else if (target.kind === "stand") {
       this.toggleBoard(false);
       this.ridePanel.showStand(this.city!, target.tile);
@@ -1883,7 +1962,7 @@ export class ParkView {
         const title = action?.title ?? `${ACT_INFO[role].name}: macht gute Laune in der Nähe.`;
         return `<button type="button" class="pk-item${on ? " on" : ""}${poor ? " poor" : ""}" data-act="staff-act" data-kind="${role}" title="${title} ${euro.format(Math.round(ACT_INFO[role].upkeep * PER_DAY))} € Unterhalt pro Tag."><span>${toolIcon(kind)}</span><b>${nameOf(kind)}</b><small>${action?.label ?? ""}</small></button>`;
       }
-      const blurb = kind === "coaster" ? COASTER_BLURB : isHabitat(kind) ? HABITAT_INFO[kind].blurb : PARK_INFO[kind as ParkObject].blurb;
+      const blurb = kind === "coaster" ? COASTER_BLURB : isFlat(kind) ? FLAT_INFO[flatKindOf(kind)!].blurb : isHabitat(kind) ? HABITAT_INFO[kind].blurb : PARK_INFO[kind as ParkObject].blurb;
       return `<button type="button" class="pk-item${this.tool === kind ? " on" : ""}${funds < cost ? " poor" : ""}" data-act="tool" data-tool="${kind}" title="${blurb}"><span>${toolIcon(kind)}</span><b>${nameOf(kind)}</b><small>${euro.format(cost)} €${kind === "path" ? " / Feld" : ""}</small></button>`;
     }).join("");
     const bpCards = tab.id === "rides" ? BLUEPRINTS.map((bp) => this.blueprintCard(bp, funds)).join("") : "";
@@ -1942,7 +2021,7 @@ export class ParkView {
 
   private renderStats(zoo: ZooState): void {
     if (!zoo.park) return;
-    const s = summarize(zoo.park, zoo.habitats, rideRefs(zoo.coasters));
+    const s = summarize(zoo.park, zoo.habitats, parkRides(zoo));
     const tickets = Math.round(Math.max(0, zoo.income - zoo.sales - (zoo.rideSales ?? 0)) * PER_DAY);
     const sales = Math.round(zoo.sales * PER_DAY);
     const climate = climateAt(this.city?.tick ?? 0);
@@ -2015,6 +2094,10 @@ export class ParkView {
       const bp = bpOf(tool)!;
       text = coarse ? `${bp.name}: antippen baut · grün = passt` : `${bp.name}: ganze Bahn anklicken (Station an einen Weg, Platz für die ganze Strecke). Grün = passt, rot = blockiert · R dreht. ${euro.format(blueprintCost(bp))} €.`;
     } else if (tool === "coaster") text = `Achterbahn: Station (3 Felder) direkt an einen Weg setzen${coarse ? "" : " · R dreht"}. ${euro.format(STATION_COST)} €.`;
+    else if (isFlat(tool)) {
+      const info = FLAT_INFO[flatKindOf(tool)!];
+      text = `${info.name}: 2 × 2 Felder, direkt an einen Weg setzen. Danach Preis festlegen und öffnen — ohne Streckenbau. ${euro.format(info.cost)} €.`;
+    }
     else if (build) text = build.tool === "remove" ? "Entfernen: Gegenstand im Gehege antippen." : build.tool ? `${ITEM_INFO[build.tool].name}: freies Feld im Gehege ${coarse ? "antippen" : "anklicken"}${coarse ? "." : " · R dreht · Esc beendet."}` : "Bau-Modus: Gegenstand im Panel wählen.";
     else if (isAct(tool)) text = `${ACT_INFO[tool.slice(4) as ActKind].name}: ${coarse ? "Wegfeld antippen" : "ein Wegfeld anklicken"}, am besten an einer Schlange oder am Stand. Wirkt im Umkreis von 4 Feldern. ${euro.format(ACT_INFO[tool.slice(4) as ActKind].cost)} €. Mit Abriss wieder entlassen.`;
     else if (tool === "clear") text = "Abriss: tippen oder eine Fläche ziehen. Der Eingang bleibt stehen. Ein Künstler oder Maskottchen wird per Antippen entlassen.";
@@ -2128,6 +2211,8 @@ export class ParkView {
       trainS: (id: number) => this.scene?.coasters.trainS(id) ?? -1,
       trainAt: (id: number) => this.scene?.coasters.trainAt(id),
       showCoaster: (id: number, edit = false) => this.city && this.ridePanel.showCoaster(this.city, id, edit),
+      showFlat: (id: number) => this.city && this.ridePanel.showFlat(this.city, id),
+      flats: () => this.zoo()?.flats ?? [],
       showGate: () => this.city && this.ridePanel.showGate(this.city),
       wide: () => this.wide,
       board: () => ({ open: this.boardOpen, filter: this.boardFilter, pick: this.boardPick, detail: this.zoo() && this.boardPick ? feedbackDetail(this.zoo()!, this.boardPick) : null }),
