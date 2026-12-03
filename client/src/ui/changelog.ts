@@ -7,6 +7,19 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.66",
+    at: "3. Dez 2026, 13:46 Uhr",
+    title: "Personal-Liste: Lohn, Schulen, Entlassen, Wünsche und Lob",
+    items: [
+      "Im Erlebnispark öffnet der Reiter „Personal“ ein Fenster mit allen eingestellten Leuten in einer Liste (Rolle und Vorname, zum Beispiel Hausmeister Rudi). Eine Person anklicken zeigt Lohn, Schulen, Entlassen und ihre Gedanken. Instant-Einstellung im selben Reiter bleibt wie bisher. Am Handy scrollt das Fenster, die Aktionen sind vollständig erreichbar.",
+      "Den Lohn stellst du pro Person in fünf Stufen ein (Hausmeister 90–210 €/Tag, Straßenkünstler 72–144 €/Tag, Maskottchen 108–252 €/Tag). Die üblichen Sätze bleiben 150, 120 und 180 €/Tag. Zu niedriger Lohn bedeutet schlechtere Arbeit und Kündigungsgefahr, zu hoher Lohn ist teurer und die Person ist motivierter. Alte Spielstände ohne eigenen Lohn bleiben bei den üblichen Sätzen.",
+      "Schulen kostet 300 € (Hausmeister), 240 € (Straßenkünstler) oder 360 € (Maskottchen). Die Person ist einen Parktag nicht im Park einsetzbar (kein Fegen, keine Show, kein Namensschild), der Name bleibt. Danach arbeitet sie besser in ihrer Rolle (Hausmeister fegt effektiver, Künstler und Maskottchen heben die Zufriedenheit etwas stärker). Höchstens zwei Schulungen.",
+      "Entlassen fragt kurz nach. Die Person und ihr Unterhalt sind danach weg; wer neu eingestellt wird, kann einen neuen Namen bekommen. Wünsche und Lob kommen aus dem Parkzustand (Lohn, Arbeit, Müll, Gäste, Schulung), nicht als reiner Flavourspruch. „Zeigen“ fliegt optional zur Figur. Stadt, Fahrphysik und der übrige Look sind unverändert.",
+    ],
+  },
+
+
+  {
     version: "0.65",
     at: "3. Dez 2026, 13:26 Uhr",
     title: "Namensschilder fürs Personal im Erlebnispark",

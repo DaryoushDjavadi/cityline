@@ -4098,7 +4098,86 @@ body[data-ride="on"] #park-view .pk-stats, body[data-ride="on"] #park-fx, body[d
     max-height: min(70dvh, calc(100dvh - 76px)); overflow: hidden; padding: 8px 10px 10px;
   }
   .fb-tab { font-size: 11.5px; padding: 4px 1px; }
-  #park-view.fb-on .pk-hint, #park-view.fb-on .pk-build { visibility: hidden; pointer-events: none; }
+  #park-view.fb-on .pk-hint, #park-view.fb-on .pk-build,
+  #park-view.staff-on .pk-hint, #park-view.staff-on .pk-build { visibility: hidden; pointer-events: none; }
+}
+
+
+/* ------------------------------------------------------------ Personal-Liste (RCT3-nah) */
+.pk-staff { width: 440px; }
+.pk-staff .stf-body { min-height: 0; flex: 1 1 auto; overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; -webkit-overflow-scrolling: touch; display: flex; flex-direction: column; gap: 10px; padding-bottom: 8px; }
+.stf-empty, .stf-list, .stf-detail { flex: 0 0 auto; }
+.stf-empty { margin: 4px 2px 0; font-size: 13px; line-height: 1.4; color: rgba(246, 236, 216, 0.8); }
+.stf-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.stf-row { display: grid; grid-template-columns: 28px minmax(0, 1fr); align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 5px 8px; border-radius: 10px; font: inherit; text-align: left; color: #f6ecd8; cursor: pointer; border: 1px solid rgba(232, 205, 150, 0.22); background: rgba(255, 240, 210, 0.06); }
+.stf-row.on { border-color: #f0cd7d; background: rgba(240, 205, 125, 0.22); }
+.stf-who { display: flex; flex-direction: column; min-width: 0; }
+.stf-who b { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stf-who small { font-size: 11px; color: rgba(246, 236, 216, 0.72); }
+.stf-detail { display: grid; gap: 8px; padding: 10px 8px 4px; border-top: 1px dashed rgba(232, 205, 150, 0.35); }
+.stf-detail header { display: flex; flex-direction: column; gap: 2px; }
+.stf-detail header b { font-size: 15px; color: #f0cd7d; }
+.stf-detail header small { font-size: 12px; color: rgba(246, 236, 216, 0.78); line-height: 1.35; }
+.stf-wage { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0; font-size: 13px; }
+.stf-step { display: inline-flex; align-items: center; gap: 6px; }
+.stf-step b { min-width: 7.5em; text-align: center; }
+.stf-pm { width: 36px; height: 36px; border-radius: 10px; font: inherit; font-size: 20px; line-height: 1; color: #f6ecd8; cursor: pointer; border: 1px solid rgba(232, 205, 150, 0.35); background: rgba(255, 240, 210, 0.1); }
+.stf-pm:disabled { opacity: 0.35; cursor: default; }
+.stf-hint { margin: 0; font-size: 12px; line-height: 1.35; color: rgba(246, 236, 216, 0.75); }
+.stf-actions { display: grid; grid-template-columns: 1fr; gap: 6px; }
+.stf-btn { min-height: 42px; padding: 6px 10px; border-radius: 10px; font: inherit; font-size: 13px; font-weight: 700; color: #f6ecd8; cursor: pointer; border: 1px solid rgba(232, 205, 150, 0.35); background: rgba(255, 240, 210, 0.1); }
+.stf-btn:disabled { opacity: 0.45; cursor: default; }
+.stf-btn.stf-danger { border-color: #e8704a; background: rgba(232, 112, 74, 0.2); color: #ffd2c6; }
+.stf-detail h4 { margin: 4px 0 0; font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; color: rgba(246, 236, 216, 0.72); }
+.stf-thoughts { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.stf-thoughts li { display: grid; gap: 2px; padding: 7px 8px; border-radius: 10px; background: rgba(255, 240, 210, 0.07); border: 1px solid rgba(232, 205, 150, 0.16); }
+.stf-thoughts li.lob { border-left: 4px solid #6fcf6a; }
+.stf-thoughts li.wunsch { border-left: 4px solid #f0cd7d; }
+.stf-thoughts li.status { border-left: 4px solid rgba(232, 205, 150, 0.45); }
+.stf-thoughts small { font-size: 10.5px; letter-spacing: 0.05em; text-transform: uppercase; color: rgba(246, 236, 216, 0.7); }
+.stf-thoughts span { font-size: 13px; line-height: 1.35; }
+@media (min-width: 1101px) and (min-height: 521px) {
+  .pk-staff { max-height: calc(100% - 150px); }
+}
+@media (max-width: 1100px), (max-height: 520px) {
+  /* Bauleiste ist bei offenem Personal ausgeblendet, daher darf das Fenster höher sein. */
+  .pk-staff.pk-fb { width: auto; max-height: calc(100dvh - 76px); }
+  .stf-btn, .stf-row { min-height: 44px; }
+}
+/* Querformat: Liste und Detail nebeneinander, damit nichts unter der Falte verschwindet. */
+@media (max-height: 520px) and (min-width: 700px) {
+  .pk-staff.pk-fb {
+    max-height: calc(100dvh - 70px);
+    left: 6px; right: 6px; bottom: max(4px, env(safe-area-inset-bottom));
+    padding: 6px 10px 8px;
+  }
+  .pk-staff .stf-body {
+    flex-direction: row;
+    align-items: stretch;
+    gap: 10px;
+    min-height: 0;
+  }
+  .stf-list, .stf-empty {
+    flex: 0 0 min(270px, 34%);
+    overflow-y: auto;
+    min-height: 0;
+    align-self: stretch;
+  }
+  .stf-detail {
+    flex: 1 1 auto;
+    overflow-y: auto;
+    min-height: 0;
+    border-top: none;
+    border-left: 1px dashed rgba(232, 205, 150, 0.35);
+    padding: 0 2px 6px 10px;
+    gap: 5px;
+  }
+  .stf-btn { min-height: 36px; }
+  .stf-pm { width: 32px; height: 32px; }
+  .stf-actions { grid-template-columns: 1fr 1fr; gap: 5px; }
+  .stf-actions .stf-btn[data-act="stf-train"],
+  .stf-actions .stf-btn[data-act="stf-train"]:disabled { grid-column: 1 / -1; }
+  .stf-thoughts li { padding: 5px 8px; }
 }
 
 /* ------------------------------------------------------------ Parkwertung (Sterne) und Ziele */

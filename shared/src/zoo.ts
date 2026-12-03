@@ -44,6 +44,20 @@ import {
   type ParkState,
   type RideState,
 } from "./park.ts";
+import { DAY_TICKS } from "./climate.ts";
+import {
+  TRAIN_COST,
+  TRAIN_TICKS,
+  SKILL_MAX,
+  isTraining,
+  janitorSweepCount,
+  listStaff,
+  moodFactor,
+  quitChance,
+  skillOf,
+  wageOf,
+  type StaffRole,
+} from "./staff.ts";
 import {
   CARS_MAX,
   CARS_MIN,
@@ -381,10 +395,18 @@ export interface ZooState {
   janitors?: number;
   /** First names of the hired janitors, same length as `janitors`. Missing in old saves — filled stably on load. */
   janitorNames?: string[];
+  /** Upkeep per zoo step per janitor; missing or shorter = default JANITOR.upkeep (old saves). */
+  janitorWage?: number[];
+  /** 0–2 completed trainings per janitor; missing = 0. */
+  janitorSkill?: number[];
+  /** City tick when that janitor is back from training; missing/0 = at work. */
+  janitorTrain?: number[];
   /** Hired entertainers standing on path tiles. */
   acts?: ParkAct[];
   /** Monotonic counter so a re-hire after firing can get a new first name. */
   staffSeq?: number;
+  /** Last staff notice (resignation), for a short toast. Missing in old saves. */
+  staffNote?: { tick: number; text: string };
 }
 
 export function freshZoo(): ZooState {
@@ -694,14 +716,14 @@ export function stepZoo(city: CityState): void {
   if (city.tick % BREED_EVERY === 0) stepBreeding(city, zoo);
   // Visitors only see habitats a path leads to, and only come while the Tierpark stands.
   const pop = populationHint(city);
-  const report = parkReport(zoo);
+  const report = parkReport(zoo, city.tick);
   if (report && report.count > 0) {
     // Open roller coasters draw extra visitors (more for exciting ones).
     const thrill = report.summary.rides.filter((ride) => ride.state === "open").reduce((sum, ride) => sum + ride.excitement, 0);
     const appeal = zooAppeal(zoo, report.shown) * report.economy.factor * (1 + Math.min(0.35, thrill * 0.035));
     zoo.visitors = Math.round(Math.min(appeal * 7, 25 + pop * 0.5) * report.economy.entry.factor);
     stepLitter(city, zoo, report.summary);
-    const now = parkReport(zoo)!.economy;
+    const now = parkReport(zoo, city.tick)!.economy;
     zoo.satisfaction = now.satisfaction;
     zoo.sales = now.sales;
     zoo.rideSales = now.rideSales;
@@ -719,7 +741,7 @@ export function stepZoo(city: CityState): void {
     zoo.sales = 0;
     zoo.rideSales = 0;
     zoo.satisfaction = report ? 50 : 0;
-    if (report) cost += parkReport(zoo)!.economy.upkeep;
+    if (report) cost += parkReport(zoo, city.tick)!.economy.upkeep;
   }
   zoo.income = Math.round((zoo.visitors * (zoo.entry ?? ENTRY_DEFAULT) * (TICKET / ENTRY_DEFAULT) + zoo.sales + (zoo.rideSales ?? 0)) * 10) / 10;
   zoo.cost = Math.round(cost * 10) / 10;
@@ -756,12 +778,23 @@ function stepLitter(city: CityState, zoo: ZooState, summary: ReturnType<typeof s
     zoo.acts = zoo.acts.filter((act) => onPath(act.tile));
     if (zoo.acts.length === 0) delete zoo.acts;
   }
-  const janitors = Math.min(JANITOR.max, zoo.janitors ?? 0);
-  if (zoo.litter && janitors > 0) {
+  stepStaff(city, zoo);
+  if (zoo.litter) {
+    const crew = listStaff(zoo, city.tick).filter((entry) => entry.role === "janitor");
     const targets = litterTargets(zoo.litter);
-    for (let i = 0; i < janitors && i < targets.length; i += 1) {
-      const tile = targets[i];
-      if ((zoo.litter[tile] -= 1) <= 0) delete zoo.litter[tile];
+    let cursor = 0;
+    for (const janitor of crew) {
+      let n = janitorSweepCount(janitor, city.tick, janitor.index + 11);
+      while (n > 0 && cursor < targets.length) {
+        const tile = targets[cursor];
+        if (!zoo.litter[tile]) { cursor += 1; continue; }
+        zoo.litter[tile] -= 1;
+        n -= 1;
+        if (zoo.litter[tile] <= 0) {
+          delete zoo.litter[tile];
+          cursor += 1;
+        }
+      }
     }
     if (Object.keys(zoo.litter).length === 0) delete zoo.litter;
   }
@@ -802,8 +835,8 @@ export function starInput(zoo: ZooState, report: NonNullable<ReturnType<typeof p
 }
 
 /** Park rating (stars) and the inputs it came from. Null without a Tierpark. */
-export function parkRating(zoo: ZooState): { stars: StarReport; input: StarInput } | null {
-  const report = parkReport(zoo);
+export function parkRating(zoo: ZooState, tick = 0): { stars: StarReport; input: StarInput } | null {
+  const report = parkReport(zoo, tick);
   if (!report) return null;
   const input = starInput(zoo, report);
   return { stars: parkStars(input), input };
@@ -823,7 +856,136 @@ function claimMilestones(city: CityState, zoo: ZooState): void {
  * The park's economy right now (satisfaction, stand and ride sales per stand/ride) – the zoo step
  * uses it, and the views show the same numbers. Null without a Tierpark.
  */
-export function parkReport(zoo: ZooState): { economy: ParkEconomy; summary: ReturnType<typeof summarize>; shown: Set<number>; count: number } | null {
+
+
+function janitorMeta(zoo: ZooState): { wage: number[]; skill: number[]; train: number[] } {
+  const n = zoo.janitorNames?.length ?? 0;
+  const fill = (raw: number[] | undefined, fallback: number): number[] => {
+    const out: number[] = [];
+    for (let i = 0; i < n; i += 1) {
+      const value = raw?.[i];
+      out.push(typeof value === "number" && Number.isFinite(value) ? value : fallback);
+    }
+    return out;
+  };
+  return { wage: fill(zoo.janitorWage, JANITOR.upkeep), skill: fill(zoo.janitorSkill, 0), train: fill(zoo.janitorTrain, 0) };
+}
+
+function writeJanitorMeta(zoo: ZooState, wage: number[], skill: number[], train: number[]): void {
+  const n = zoo.janitorNames?.length ?? 0;
+  if (n <= 0) {
+    delete zoo.janitorWage;
+    delete zoo.janitorSkill;
+    delete zoo.janitorTrain;
+    return;
+  }
+  const cut = <T,>(arr: T[]) => arr.slice(0, n);
+  const w = cut(wage).map((value) => wageOf("janitor", value as number));
+  const s = cut(skill).map((value) => skillOf(value as number));
+  const u = cut(train).map((value) => (typeof value === "number" && value > 0 ? Math.round(value) : 0));
+  if (w.some((value) => value !== JANITOR.upkeep)) zoo.janitorWage = w;
+  else delete zoo.janitorWage;
+  if (s.some((value) => value > 0)) zoo.janitorSkill = s;
+  else delete zoo.janitorSkill;
+  if (u.some((value) => value > 0)) zoo.janitorTrain = u;
+  else delete zoo.janitorTrain;
+}
+
+function findStaff(zoo: ZooState, role: StaffRole, name: string): { role: StaffRole; index: number } | null {
+  if (role === "janitor") {
+    const index = (zoo.janitorNames ?? []).findIndex((entry) => entry === name);
+    return index >= 0 ? { role, index } : null;
+  }
+  const index = (zoo.acts ?? []).findIndex((act) => act.kind === role && act.name === name);
+  return index >= 0 ? { role, index } : null;
+}
+
+function fireStaffAt(zoo: ZooState, role: StaffRole, index: number): boolean {
+  if (role === "janitor") {
+    const names = zoo.janitorNames ?? [];
+    if (index < 0 || index >= names.length) return false;
+    const meta = janitorMeta(zoo);
+    names.splice(index, 1);
+    meta.wage.splice(index, 1);
+    meta.skill.splice(index, 1);
+    meta.train.splice(index, 1);
+    const now = names.length;
+    if (now <= 0) {
+      delete zoo.janitors;
+      delete zoo.janitorNames;
+    } else {
+      zoo.janitors = now;
+      zoo.janitorNames = names;
+    }
+    writeJanitorMeta(zoo, meta.wage, meta.skill, meta.train);
+    return true;
+  }
+  const acts = zoo.acts ?? [];
+  if (index < 0 || index >= acts.length) return false;
+  acts.splice(index, 1);
+  if (acts.length === 0) delete zoo.acts;
+  else zoo.acts = acts;
+  return true;
+}
+
+function stepStaff(city: CityState, zoo: ZooState): void {
+  const names = zoo.janitorNames ?? [];
+  if (names.length > 0) {
+    const meta = janitorMeta(zoo);
+    for (let i = 0; i < names.length; i += 1) {
+      if (meta.train[i] > 0 && city.tick >= meta.train[i]) {
+        meta.skill[i] = Math.min(SKILL_MAX, skillOf(meta.skill[i]) + 1);
+        meta.train[i] = 0;
+      }
+    }
+    writeJanitorMeta(zoo, meta.wage, meta.skill, meta.train);
+  }
+  for (const act of zoo.acts ?? []) {
+    if (isTraining(act.trainUntil, city.tick - 1) && !isTraining(act.trainUntil, city.tick) || (act.trainUntil && city.tick >= act.trainUntil)) {
+      if (act.trainUntil && city.tick >= act.trainUntil) {
+        act.skill = Math.min(SKILL_MAX, skillOf(act.skill) + 1);
+        delete act.trainUntil;
+        if (!act.skill) delete act.skill;
+      }
+    }
+  }
+  // Resignations: at most one person per park day, only below the default wage.
+  const crew = listStaff(zoo, city.tick);
+  for (const entry of crew) {
+    const chance = quitChance(entry);
+    if (chance <= 0) continue;
+    const salt = entry.index * 17 + (entry.role === "janitor" ? 3 : 9);
+    if ((city.tick + salt) % DAY_TICKS >= 4) continue;
+    if (zooRand(city, 91, salt, Math.floor(city.tick / DAY_TICKS)) >= chance) continue;
+    fireStaffAt(zoo, entry.role, entry.index);
+    zoo.staffNote = { tick: city.tick, text: `${entry.label} hat gekündigt.` };
+    break;
+  }
+}
+
+function staffForReport(zoo: ZooState, tick: number): {
+  litter: number;
+  janitors: number;
+  janitorWages?: number[];
+  acts: { tile: number; kind: ActKind; wage?: number; mood?: number; away?: boolean }[];
+} {
+  const crew = listStaff(zoo, tick);
+  const janitors = crew.filter((entry) => entry.role === "janitor");
+  const acts = crew.filter((entry) => entry.role !== "janitor");
+  const paths = zoo.park ? summarize(zoo.park, zoo.habitats, rideRefs(zoo.coasters)).paths : 0;
+  return {
+    litter: litterShare(litterTotal(zoo), paths),
+    janitors: janitors.length,
+    janitorWages: janitors.length ? janitors.map((entry) => entry.wage) : undefined,
+    acts: acts.map((entry) => {
+      const kind = entry.role as ActKind;
+      const mood = ACT_INFO[kind].mood * moodFactor(entry);
+      return { tile: entry.tile ?? -1, kind, wage: entry.wage, mood, away: entry.training };
+    }),
+  };
+}
+
+export function parkReport(zoo: ZooState, tick = 0): { economy: ParkEconomy; summary: ReturnType<typeof summarize>; shown: Set<number>; count: number } | null {
   if (!zoo.park || zoo.gate < 0) return null;
   const summary = summarize(zoo.park, zoo.habitats, rideRefs(zoo.coasters));
   const shown = new Set(summary.habitats.map((spot) => spot.tile));
@@ -834,7 +996,7 @@ export function parkReport(zoo: ZooState): { economy: ParkEconomy; summary: Retu
     mood += animal.happy;
     count += 1;
   }
-  const staff = { litter: litterShare(litterTotal(zoo), summary.paths), janitors: zoo.janitors ?? 0, acts: zoo.acts ?? [] };
+  const staff = staffForReport(zoo, tick);
   const economy = count > 0 ? parkEconomy(summary, zoo.visitors, mood / count, speciesCount(zoo, shown), zoo.prices, zoo.entry, staff) : parkEconomy(summary, 0, 50, 0, zoo.prices, zoo.entry, staff);
   return { economy, summary, shown, count };
 }
@@ -1009,7 +1171,13 @@ export type ZooOp =
   | { op: "janitor"; hire: boolean }
   /** Hire an entertainer on a path tile, or let one go. */
   | { op: "act"; tile: number; kind: ActKind }
-  | { op: "actfire"; tile: number };
+  | { op: "actfire"; tile: number }
+  /** Change one person's wage (per zoo step, snapped to the role's steps). */
+  | { op: "swage"; role: StaffRole; name: string; wage: number }
+  /** Send one person to training (costs park money, they are away for a park day). */
+  | { op: "strain"; role: StaffRole; name: string }
+  /** Fire one person by name (the hire-tab janitor fire stays last-in, first-out). */
+  | { op: "sfire"; role: StaffRole; name: string };
 
 export type ParkBuild = ParkObject | HabitatType;
 export const MAX_PARK_CELLS = 400;
@@ -1042,7 +1210,7 @@ export function applyZoo(city: CityState, op: ZooOp): ApplyResult {
   if (!zoo) return fail("zoo_off");
   syncPark(city, zoo);
   if (op.op === "pbuild" || op.op === "pclear") return applyPark(city, zoo, op);
-  if (op.op === "janitor" || op.op === "act" || op.op === "actfire") return applyStaff(city, zoo, op);
+  if (op.op === "janitor" || op.op === "act" || op.op === "actfire" || op.op === "swage" || op.op === "strain" || op.op === "sfire") return applyStaff(city, zoo, op);
   if (op.op === "cstyle" || op.op === "cstation" || op.op === "cblueprint" || op.op === "cpiece" || op.op === "cundo" || op.op === "cclose" || op.op === "cdelete" || op.op === "cstate" || op.op === "cprice" || op.op === "sprice" || op.op === "cqueue" || op.op === "eprice") return applyRide(city, zoo, op);
   if (op.op === "care" || op.op === "rename" || op.op === "release") {
     const animal = zoo.animals.find((entry) => entry.id === op.animal);
@@ -1213,21 +1381,52 @@ function retrack(coaster: Coaster): void {
 
 type RideOp = Extract<ZooOp, { op: "cstation" | "cblueprint" | "cpiece" | "cundo" | "cclose" | "cdelete" | "cstate" | "cprice" | "sprice" | "cqueue" | "eprice" | "cstyle" }>;
 
-function applyStaff(city: CityState, zoo: ZooState, op: Extract<ZooOp, { op: "janitor" | "act" | "actfire" }>): ApplyResult {
+function applyStaff(city: CityState, zoo: ZooState, op: Extract<ZooOp, { op: "janitor" | "act" | "actfire" | "swage" | "strain" | "sfire" }>): ApplyResult {
   if (!zoo.park || zoo.gate < 0) return fail("park_none");
+  if (op.op === "swage" || op.op === "strain" || op.op === "sfire") {
+    const found = findStaff(zoo, op.role, op.name);
+    if (!found) return fail("staff_none");
+    if (op.op === "sfire") {
+      fireStaffAt(zoo, found.role, found.index);
+      return done();
+    }
+    if (op.op === "swage") {
+      const wage = wageOf(op.role, op.wage);
+      if (found.role === "janitor") {
+        const meta = janitorMeta(zoo);
+        meta.wage[found.index] = wage;
+        writeJanitorMeta(zoo, meta.wage, meta.skill, meta.train);
+      } else {
+        const act = zoo.acts![found.index];
+        if (wage === ACT_INFO[act.kind].upkeep) delete act.wage;
+        else act.wage = wage;
+      }
+      return done();
+    }
+    const crew = listStaff(zoo, city.tick);
+    const entry = crew.find((row) => row.role === found.role && row.index === found.index);
+    if (!entry) return fail("staff_none");
+    if (entry.training) return fail("staff_busy");
+    if (entry.skill >= SKILL_MAX) return fail("staff_trained");
+    const cost = TRAIN_COST[entry.role];
+    if (city.funds < cost) return fail("funds");
+    city.funds -= cost;
+    const until = city.tick + TRAIN_TICKS;
+    if (found.role === "janitor") {
+      const meta = janitorMeta(zoo);
+      meta.train[found.index] = until;
+      writeJanitorMeta(zoo, meta.wage, meta.skill, meta.train);
+    } else {
+      zoo.acts![found.index].trainUntil = until;
+    }
+    return done(cost);
+  }
   if (op.op === "janitor") {
     const now = zoo.janitors ?? 0;
     const names = zoo.janitorNames ?? [];
     if (!op.hire) {
       if (now <= 0) return fail("janitor_none");
-      names.pop();
-      if (now === 1) {
-        delete zoo.janitors;
-        delete zoo.janitorNames;
-      } else {
-        zoo.janitors = now - 1;
-        zoo.janitorNames = names;
-      }
+      fireStaffAt(zoo, "janitor", names.length - 1);
       return done();
     }
     if (now >= JANITOR.max) return fail("janitor_max");
@@ -1236,17 +1435,21 @@ function applyStaff(city: CityState, zoo: ZooState, op: Extract<ZooOp, { op: "ja
     const used = [...names, ...(zoo.acts ?? []).map((act) => act.name)];
     const seq = zoo.staffSeq ?? used.length;
     const name = pickStaffFirstName(used, seq);
+    const meta = janitorMeta(zoo);
     names.push(name);
+    meta.wage.push(JANITOR.upkeep);
+    meta.skill.push(0);
+    meta.train.push(0);
     zoo.janitors = now + 1;
     zoo.janitorNames = names;
     zoo.staffSeq = seq + 1;
+    writeJanitorMeta(zoo, meta.wage, meta.skill, meta.train);
     return done(JANITOR.cost);
   }
   if (op.op === "actfire") {
     const at = (zoo.acts ?? []).findIndex((act) => act.tile === op.tile);
     if (at < 0) return fail("act_none");
-    zoo.acts!.splice(at, 1);
-    if (zoo.acts!.length === 0) delete zoo.acts;
+    fireStaffAt(zoo, (zoo.acts![at].kind), at);
     return done();
   }
   const summary = summarize(zoo.park, zoo.habitats, rideRefs(zoo.coasters));
@@ -1508,6 +1711,18 @@ export function parseZooOp(raw: unknown): ZooOp | null {
       return int(r.tile, 0, PARK_TILES - 1) && (r.kind === "mascot" || r.kind === "artist") ? { op: "act", tile: r.tile as number, kind: r.kind } : null;
     case "actfire":
       return int(r.tile, 0, PARK_TILES - 1) ? { op: "actfire", tile: r.tile as number } : null;
+    case "swage":
+    case "strain":
+    case "sfire": {
+      const role = r.role;
+      if (role !== "janitor" && role !== "artist" && role !== "mascot") return null;
+      if (typeof r.name !== "string" || !r.name) return null;
+      if (r.op === "swage") {
+        if (typeof r.wage !== "number" || !Number.isFinite(r.wage) || r.wage <= 0) return null;
+        return { op: "swage", role, name: r.name, wage: r.wage };
+      }
+      return { op: r.op, role, name: r.name };
+    }
     case "cstation":
       return int(r.tile, 0, PARK_TILES - 1) && int(r.dir, 0, 3) ? { op: "cstation", tile: r.tile as number, dir: r.dir as number } : null;
     case "cblueprint":
@@ -1657,7 +1872,37 @@ function extras(z: Partial<ZooState>, park: ParkState | undefined, habitats: Hab
     out.janitors = janitors;
     out.janitorNames = named.janitorNames;
   }
-  if (named.acts.length > 0) out.acts = named.acts;
+  if (named.acts.length > 0) {
+    const rawActsFull = Array.isArray(z.acts) ? z.acts : [];
+    out.acts = named.acts.map((act) => {
+      const raw = rawActsFull.find((entry) => entry && typeof entry === "object" && (entry as { tile?: unknown }).tile === act.tile && (entry as { kind?: unknown }).kind === act.kind) as { wage?: unknown; skill?: unknown; trainUntil?: unknown } | undefined;
+      const wage = wageOf(act.kind, typeof raw?.wage === "number" ? raw.wage : undefined);
+      const skill = skillOf(typeof raw?.skill === "number" ? raw.skill : undefined);
+      const trainUntil = typeof raw?.trainUntil === "number" && Number.isFinite(raw.trainUntil) && raw.trainUntil > 0 ? Math.round(raw.trainUntil) : 0;
+      return {
+        ...act,
+        ...(wage !== ACT_INFO[act.kind].upkeep ? { wage } : {}),
+        ...(skill > 0 ? { skill } : {}),
+        ...(trainUntil > 0 ? { trainUntil } : {}),
+      };
+    });
+  }
+  if (janitors > 0) {
+    const rawW = Array.isArray(z.janitorWage) ? z.janitorWage : [];
+    const rawS = Array.isArray(z.janitorSkill) ? z.janitorSkill : [];
+    const rawT = Array.isArray(z.janitorTrain) ? z.janitorTrain : [];
+    const wage = named.janitorNames!.map((_, i) => wageOf("janitor", typeof rawW[i] === "number" ? rawW[i] : undefined));
+    const skill = named.janitorNames!.map((_, i) => skillOf(typeof rawS[i] === "number" ? rawS[i] : undefined));
+    const train = named.janitorNames!.map((_, i) => (typeof rawT[i] === "number" && rawT[i] > 0 ? Math.round(rawT[i]) : 0));
+    if (wage.some((value) => value !== JANITOR.upkeep)) out.janitorWage = wage;
+    if (skill.some((value) => value > 0)) out.janitorSkill = skill;
+    if (train.some((value) => value > 0)) out.janitorTrain = train;
+  }
+  if (z.staffNote && typeof z.staffNote === "object") {
+    const tick = typeof z.staffNote.tick === "number" && Number.isFinite(z.staffNote.tick) ? Math.round(z.staffNote.tick) : 0;
+    const text = typeof z.staffNote.text === "string" ? z.staffNote.text.trim().slice(0, 80) : "";
+    if (tick > 0 && text) out.staffNote = { tick, text };
+  }
   const seqFloor = (named.janitorNames?.length ?? 0) + named.acts.length;
   if (typeof z.staffSeq === "number" && Number.isFinite(z.staffSeq)) {
     const seq = Math.max(seqFloor, Math.round(z.staffSeq));

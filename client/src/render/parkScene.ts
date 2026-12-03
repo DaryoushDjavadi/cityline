@@ -445,7 +445,7 @@ export class ParkScene {
     }
     this.crowd.setPrices(zoo.prices, this.entryInfo(zoo, true));
     this.coasters.setCoasters(zoo.coasters ?? [], this.grid);
-    this.staff.setState(zoo, this.grid);
+    this.staff.setState(zoo, this.grid, tick);
     const placed = zoo.habitats.map((habitat) => ({ habitat, ...habitatWorld(habitat.cell) }));
     this.dressing.setHabitats(placed.map(({ habitat, x, z }) => ({ cell: habitat.cell, type: habitat.type, x, z })));
     this.dressing.setItems(placed);
