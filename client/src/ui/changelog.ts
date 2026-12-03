@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.70",
+    at: "3. Dez 2026, 18:30 Uhr",
+    title: "Achterbahn-Schienen über Gehege",
+    items: [
+      "Erhöhte Achterbahn-Stücke (ab Höhe 2) dürfen über ein Gehege führen, damit die Bahn den ganzen Park zeigen kann. Station und alle Stücke, die auf dem Boden sitzen, bleiben verboten: Gehege, Tiere, Wege und Gebäude blockieren sie wie bisher, Blumen und Deko auch. Ein roter Geist und der Grund im Baumenü sagen, warum ein Stück nicht passt, zum Beispiel „Über Gehege erst ab Höhe 2“.",
+      "Die Stützen einer erhöhten Strecke stehen nur auf Wiese, nicht im Gehege, nicht auf einem Weg und nicht auf einem Gebäude. Fehlt unter der Schiene freier Boden, rückt die Stütze zur nächsten Wiese (höchstens drei Felder daneben) und ein Arm verbindet sie mit der Schiene. Findet sich keine Wiese, bleibt der Geist rot mit „Keine freie Stütze“.",
+      "Beim Looping in Tropfenform stehen die beiden kleinen A-Rahmen vorn und hinten außerhalb des Rings, die Öffnung bleibt leer. Ihre vier Füße stehen ebenfalls nur auf Wiese (höchstens ein Feld daneben); gibt es dort keine, ist der Looping rot („Keine freie Stütze“). Alte Spielstände behalten ihre Strecken.",
+    ],
+  },
+
+  {
     version: "0.69",
     at: "3. Dez 2026, 17:42 Uhr",
     title: "Looping: Tropfenform mit leerem Ring, oben kopfüber",

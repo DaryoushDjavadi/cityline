@@ -7,7 +7,6 @@
 import * as THREE from "three";
 import {
   CARS_MAX,
-  LOOP_CROSS,
   MAX_COASTERS,
   PAINT_COLORS,
   PARK_SIZE,
@@ -17,6 +16,12 @@ import {
   coasterCars,
   coasterLayout,
   coasterPaint,
+  findSupportFoot,
+  LOOP_FRAME_GAP,
+  LOOP_FRAME_HEAD,
+  loopFrames,
+  loopSupportFeet,
+  parkXY,
   pointAt,
   simulate,
   trackPath,
@@ -315,6 +320,8 @@ export class CoasterLayer {
   private readonly signMaterials: THREE.MeshBasicMaterial[] = [];
   /** Support posts (world x/z) for the first-person collision. */
   posts: { x: number; z: number; top: number }[] = [];
+  /** Occupancy grid from the last setCoasters, used to keep ghost supports off illegal ground. */
+  private grid: Uint8Array | null = null;
   /** Coaster ridden in first person: its front riders are hidden (the camera sits there). */
   riding = -1;
   private readonly m = new THREE.Matrix4();
@@ -384,6 +391,7 @@ export class CoasterLayer {
 
   /** Rebuild tracks when they change; keep trains running where the track stayed the same. */
   setCoasters(coasters: Coaster[], grid: Uint8Array): void {
+    this.grid = grid;
     const key = coasters.map((c) => `${c.id}:${c.station}:${c.dir}:${c.pieces.join("")}:${(c.queue ?? []).join(".")}:${coasterPaint(c).rail}.${coasterPaint(c).support}`).join("|");
     if (key !== this.trackKey) {
       this.trackKey = key;
@@ -461,56 +469,71 @@ export class CoasterLayer {
           b.orientedBox(c, s, u, t, 0.36, 0.035, 0.05, TIE);
         }
         if (p.s >= nextPost && !p.station) {
-          // Upright track only (not upside down in a loop), and never in the middle of a path.
+          // Upright track only (not upside down in a loop). Posts stand on grass, never in a
+          // habitat, on a path or on a building; they step aside if the tile under the rail is taken.
           const tx = Math.floor((p.x + HALF) / PARK_TILE);
           const tz = Math.floor((p.z + HALF) / PARK_TILE);
-          const onPath = tx >= 0 && tz >= 0 && tx < PARK_SIZE && tz < PARK_SIZE && walkable(grid[tz * PARK_SIZE + tx]);
-          if (u.y > 0.75 && !onPath) {
+          const tile = tz * PARK_SIZE + tx;
+          const foot = tx >= 0 && tz >= 0 && tx < PARK_SIZE && tz < PARK_SIZE ? findSupportFoot(grid, tile) : null;
+          if (u.y > 0.75 && foot !== null) {
             nextPost = p.s + 1.7;
             const top = p.y - 0.24;
             if (top > 0.05) {
-              this.posts.push({ x: p.x, z: p.z, top });
+              const at = parkXY(foot);
+              const fx = foot === tile ? p.x : (at.x + 0.5) * PARK_TILE - HALF;
+              const fz = foot === tile ? p.z : (at.y + 0.5) * PARK_TILE - HALF;
+              this.posts.push({ x: fx, z: fz, top });
               const height = top;
-              c.set(p.x, height / 2, p.z);
+              c.set(fx, height / 2, fz);
               b.orientedBox(c, new THREE.Vector3(1, 0, 0), Y, new THREE.Vector3(0, 0, 1), 0.075, height / 2, 0.075, SUPPORT);
-              c.set(p.x, 0.04, p.z);
+              c.set(fx, 0.04, fz);
               b.orientedBox(c, new THREE.Vector3(1, 0, 0), Y, new THREE.Vector3(0, 0, 1), 0.16, 0.04, 0.16, 0xb8b0a0);
               if (height > 2.2) {
                 // Cross brace on tall pillars.
-                c.set(p.x, height * 0.55, p.z);
+                c.set(fx, height * 0.55, fz);
                 b.orientedBox(c, s.clone().setY(0).normalize(), Y, t.clone().setY(0).normalize(), 0.5, 0.04, 0.04, SUPPORT);
+              }
+              if (foot !== tile) {
+                // Short arm from the offset post to the rail, so the span is visible.
+                const mid = new THREE.Vector3((fx + p.x) / 2, top, (fz + p.z) / 2);
+                const along = new THREE.Vector3(p.x - fx, 0, p.z - fz);
+                const span = along.length();
+                if (span > 0.08) {
+                  along.normalize();
+                  const side = new THREE.Vector3().crossVectors(Y, along).normalize();
+                  b.orientedBox(mid, side, Y, along, 0.05, 0.05, span / 2, SUPPORT);
+                }
               }
             }
           }
         }
       }
       // Loops are held by two small A-frames at the ring's widest points (front and back), standing
-      // outside the ring and beside the rails, never in the opening. Legs plant on the ground.
+      // outside the ring and beside the rails, never in the opening. Feet stand only on grass (same rule
+      // as regular posts): the intended spot if it is grass, else a neighbour within one tile. If a foot
+      // cannot find grass the piece is refused in coasterLayout (coaster_support); for an old save we
+      // skip the A-frames rather than plant a leg on illegal ground.
       const loops = new Set<number>();
       coaster.pieces.forEach((piece, index) => piece === "loop" && loops.add(index));
       for (const index of loops) {
         const own = pts.filter((p) => p.piece === index);
         if (own.length < 4) continue;
-        t.set(...own[0].t).setY(0).normalize();
-        s.set(-t.z, 0, t.x);
-        const along = (p: TrackPoint) => (p.x - own[0].x) * t.x + (p.z - own[0].z) * t.z;
-        // The ring part only (the crossing and level run-up are low).
-        const ring = own.filter((p) => p.y > own[0].y + LOOP_CROSS + 0.9);
-        if (ring.length < 4) continue;
-        const front = ring.reduce((best, p) => (along(p) < along(best) ? p : best), ring[0]);
-        const back = ring.reduce((best, p) => (along(p) > along(best) ? p : best), ring[0]);
-        const sn = s.clone().negate(); // (−s, Y, t) is right-handed
-        for (const [edge, out] of [[front, -1], [back, 1]] as const) {
-          // The frame stands a hand's width outside the ring's extreme point, joined by a short arm.
-          const gap = 0.16;
-          const bx = edge.x + t.x * out * gap;
-          const bz = edge.z + t.z * out * gap;
-          const beamY = edge.y;
-          const headSide = 0.42;
-          const footSide = 1.35;
-          for (const sign of [-1, 1]) {
-            const foot = new THREE.Vector3(bx, 0, bz).addScaledVector(s, sign * footSide);
-            const head = new THREE.Vector3(bx, beamY, bz).addScaledVector(s, sign * headSide);
+        const feet = loopSupportFeet(grid, coaster, index);
+        if (!feet || feet.length < 4) continue;
+        const frames = loopFrames(own);
+        if (frames.length < 2) continue;
+        frames.forEach((frame, fi) => {
+          t.set(frame.t.x, 0, frame.t.z);
+          s.set(frame.s.x, 0, frame.s.z);
+          const sn = s.clone().negate(); // (−s, Y, t) is right-handed
+          const bx = frame.base.x;
+          const bz = frame.base.z;
+          const beamY = frame.edge.y;
+          for (let k = 0; k < 2; k += 1) {
+            const planted = feet[fi * 2 + k];
+            const sign = k === 0 ? -1 : 1;
+            const foot = new THREE.Vector3(planted.x, 0, planted.z);
+            const head = new THREE.Vector3(bx, beamY, bz).addScaledVector(s, sign * LOOP_FRAME_HEAD);
             const mid = foot.clone().add(head).multiplyScalar(0.5);
             const dir = head.clone().sub(foot);
             const len = dir.length();
@@ -523,10 +546,10 @@ export class CoasterLayer {
           }
           // Cross beam between the two legs, and a short arm back to the ring's rail line.
           c.set(bx, beamY, bz);
-          b.orientedBox(c, sn, Y, t, headSide + 0.07, 0.06, 0.07, SUPPORT);
-          c.set(edge.x + t.x * out * gap * 0.5, beamY, edge.z + t.z * out * gap * 0.5);
-          b.orientedBox(c, sn, Y, t, 0.05, 0.05, gap * 0.5 + 0.03, SUPPORT);
-        }
+          b.orientedBox(c, sn, Y, t, LOOP_FRAME_HEAD + 0.07, 0.06, 0.07, SUPPORT);
+          c.set(frame.edge.x + t.x * frame.out * LOOP_FRAME_GAP * 0.5, beamY, frame.edge.z + t.z * frame.out * LOOP_FRAME_GAP * 0.5);
+          b.orientedBox(c, sn, Y, t, 0.05, 0.05, LOOP_FRAME_GAP * 0.5 + 0.03, SUPPORT);
+        });
       }
       // Queue line: sandy floor, wooden fence along the open sides, a sign at the entrance.
       const line = coaster.queue ?? [];
@@ -861,7 +884,7 @@ export class CoasterLayer {
     const pts = after ? [...own, after] : next.closed ? [...own, next.points[0]] : own;
     if (pts.length < 2) return;
     this.preview.geometry.dispose();
-    this.preview.geometry = ghostTrack(pts);
+    this.preview.geometry = ghostTrack(pts, this.grid);
     const mat = this.preview.material as THREE.MeshBasicMaterial;
     mat.color.setHex(ok ? 0x7cd67c : 0xe8604c);
     mat.opacity = 0.72;
@@ -878,7 +901,7 @@ export class CoasterLayer {
     if (path.points.length < 2) return;
     const pts = path.closed ? [...path.points, path.points[0]] : path.points;
     this.preview.geometry.dispose();
-    this.preview.geometry = ghostTrack(pts);
+    this.preview.geometry = ghostTrack(pts, this.grid);
     const mat = this.preview.material as THREE.MeshBasicMaterial;
     mat.color.setHex(ok ? 0x7cd67c : 0xe8604c);
     mat.opacity = 0.7;
@@ -915,7 +938,7 @@ export class CoasterLayer {
 }
 
 /** Translucent 3D track for ghosts: two rails, spine, ties and support posts (tinted by the material). */
-function ghostTrack(pts: TrackPoint[]): THREE.BufferGeometry {
+function ghostTrack(pts: TrackPoint[], grid: Uint8Array | null = null): THREE.BufferGeometry {
   const b = new MeshBuilder();
   const c = new THREE.Vector3();
   const s = new THREE.Vector3();
@@ -947,10 +970,30 @@ function ghostTrack(pts: TrackPoint[]): THREE.BufferGeometry {
       b.orientedBox(c, s, u, t, 0.36, 0.04, 0.06, 0xffffff);
     }
     if (p.s >= nextPost && u.y > 0.75 && p.y - 0.24 > 0.05) {
+      const tx = Math.floor((p.x + HALF) / PARK_TILE);
+      const tz = Math.floor((p.z + HALF) / PARK_TILE);
+      const tile = tz * PARK_SIZE + tx;
+      const foot = grid && tx >= 0 && tz >= 0 && tx < PARK_SIZE && tz < PARK_SIZE ? findSupportFoot(grid, tile) : (tx >= 0 && tz >= 0 && tx < PARK_SIZE && tz < PARK_SIZE ? tile : null);
+      // Without a grid, keep the old post under the rail; with a grid, never plant one on illegal ground.
+      if (foot === null) continue;
+      if (grid && findSupportFoot(grid, tile) === null) continue;
       nextPost = p.s + 1.3;
       const height = p.y - 0.24;
-      c.set(p.x, height / 2, p.z);
+      const at = parkXY(foot);
+      const fx = !grid || foot === tile ? p.x : (at.x + 0.5) * PARK_TILE - HALF;
+      const fz = !grid || foot === tile ? p.z : (at.y + 0.5) * PARK_TILE - HALF;
+      c.set(fx, height / 2, fz);
       b.orientedBox(c, new THREE.Vector3(1, 0, 0), Y, new THREE.Vector3(0, 0, 1), 0.08, height / 2, 0.08, 0xffffff);
+      if (grid && foot !== tile) {
+        const mid = new THREE.Vector3((fx + p.x) / 2, height, (fz + p.z) / 2);
+        const along = new THREE.Vector3(p.x - fx, 0, p.z - fz);
+        const span = along.length();
+        if (span > 0.08) {
+          along.normalize();
+          const side = new THREE.Vector3().crossVectors(Y, along).normalize();
+          b.orientedBox(mid, side, Y, along, 0.05, 0.05, span / 2, 0xffffff);
+        }
+      }
     }
   }
   return b.build();

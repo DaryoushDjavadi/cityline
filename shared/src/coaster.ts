@@ -322,9 +322,47 @@ export function tileBlocked(grid: Uint8Array, tile: number, low: number): string
   if (code === TILE.grass) return null;
   if (code === TILE.path && low >= CLEAR_LEVEL) return null;
   if (code === TILE.path) return "coaster_path_low";
+  // Elevated track may fly over a habitat (RCT3-style); supports must still find legal ground.
+  if (code === TILE.habitat && low >= CLEAR_LEVEL) return null;
   if (code === TILE.habitat) return "coaster_habitat";
   if (code === TILE.coaster) return "coaster_track";
   return "coaster_blocked";
+}
+
+/** How far a support may step aside to reach grass, in tiles. A 5×5 habitat is at most 2 tiles from its edge. */
+export const SUPPORT_SPAN = 3;
+
+/** Only open grass may take a support post — not habitats, animals, paths or buildings. */
+export function supportGroundOk(code: number): boolean {
+  return code === TILE.grass;
+}
+
+/**
+ * Tile under the track if it is grass; otherwise the nearest grass within SUPPORT_SPAN.
+ * Null when no legal foot exists (the piece should not be placed).
+ */
+export function findSupportFoot(grid: Uint8Array, tile: number): number | null {
+  if (!Number.isInteger(tile) || tile < 0 || tile >= PARK_TILES) return null;
+  if (supportGroundOk(grid[tile])) return tile;
+  const origin = parkXY(tile);
+  let best: number | null = null;
+  let bestD = Infinity;
+  for (let dy = -SUPPORT_SPAN; dy <= SUPPORT_SPAN; dy += 1) {
+    for (let dx = -SUPPORT_SPAN; dx <= SUPPORT_SPAN; dx += 1) {
+      if (dx === 0 && dy === 0) continue;
+      const nx = origin.x + dx;
+      const ny = origin.y + dy;
+      if (!inPark(nx, ny)) continue;
+      const at = parkIndex(nx, ny);
+      if (!supportGroundOk(grid[at])) continue;
+      const d = dx * dx + dy * dy;
+      if (d < bestD) {
+        bestD = d;
+        best = at;
+      }
+    }
+  }
+  return best;
 }
 
 /** Occupancy for building one coaster: everything else (habitats, objects, other coasters) blocks. */
@@ -387,9 +425,16 @@ export function coasterLayout(coaster: Pick<Coaster, "station" | "dir" | "pieces
       else {
         const tile = parkIndex(t.x, t.y);
         if (used.has(tile)) error = "coaster_cross";
-        else if (grid) error = tileBlocked(grid, tile, t.low);
+        else if (grid) {
+          error = tileBlocked(grid, tile, t.low);
+          if (!error && t.low >= CLEAR_LEVEL && findSupportFoot(grid, tile) === null) error = "coaster_support";
+        }
       }
       if (error) break;
+    }
+    if (!error && grid && coaster.pieces[index] === "loop") {
+      const soFar = { station: coaster.station, dir: coaster.dir, pieces: coaster.pieces.slice(0, index + 1) };
+      if (loopSupportFeet(grid, soFar, index) === null) error = "coaster_support";
     }
     if (error) break;
     for (const t of step.tiles) {
@@ -911,6 +956,112 @@ export function trackPath(coaster: Pick<Coaster, "station" | "dir" | "pieces">):
   if (pathCache.size > 48) pathCache.delete(pathCache.keys().next().value!);
   pathCache.set(cacheKey, path);
   return path;
+}
+
+
+/** A-frame geometry shared by the renderer and the foot check (two small frames at the ring's front and back). */
+export const LOOP_FRAME_GAP = 0.16;
+/** Lateral offset of a leg's head (at the ring's height) and of its intended foot, in world units. */
+export const LOOP_FRAME_HEAD = 0.42;
+export const LOOP_FRAME_FOOT = 1.35;
+/**
+ * How far an A-frame foot may step onto grass, in tiles. One tile keeps the leg a real A-frame
+ * beside the loop; farther would look like a brace across a habitat, so the piece is refused.
+ */
+export const LOOP_LEG_SPAN = 1;
+
+export interface LoopFrame {
+  /** Ring point the frame hangs off (its widest point along the track). */
+  edge: { x: number; y: number; z: number };
+  /** Along-track direction (unit, horizontal) and sideways direction (right). */
+  t: { x: number; z: number };
+  s: { x: number; z: number };
+  /** −1 = front of the ring, +1 = back. */
+  out: number;
+  /** Frame centre on the ground plane (a hand's width outside the ring). */
+  base: { x: number; z: number };
+  /** Intended foot positions, sideways −1 then +1. */
+  feet: { x: number; z: number }[];
+}
+
+/** The two A-frames of one loop piece, from its path points (empty when the points are not a loop). */
+export function loopFrames(own: readonly TrackPoint[]): LoopFrame[] {
+  if (own.length < 4) return [];
+  const first = own[0];
+  const last = own[own.length - 1];
+  const len = Math.hypot(last.x - first.x, last.z - first.z) || 1;
+  const t = { x: (last.x - first.x) / len, z: (last.z - first.z) / len };
+  const s = { x: -t.z, z: t.x };
+  const along = (p: TrackPoint) => (p.x - first.x) * t.x + (p.z - first.z) * t.z;
+  const ring = own.filter((p) => p.y > first.y + LOOP_CROSS + 0.9);
+  if (ring.length < 4) return [];
+  const front = ring.reduce((best, p) => (along(p) < along(best) ? p : best), ring[0]);
+  const back = ring.reduce((best, p) => (along(p) > along(best) ? p : best), ring[0]);
+  return ([[front, -1], [back, 1]] as const).map(([edge, out]) => {
+    const base = { x: edge.x + t.x * out * LOOP_FRAME_GAP, z: edge.z + t.z * out * LOOP_FRAME_GAP };
+    return {
+      edge: { x: edge.x, y: edge.y, z: edge.z },
+      t,
+      s,
+      out,
+      base,
+      feet: [-1, 1].map((sign) => ({ x: base.x + s.x * sign * LOOP_FRAME_FOOT, z: base.z + s.z * sign * LOOP_FRAME_FOOT })),
+    };
+  });
+}
+
+function worldToParkTile(wx: number, wz: number): number | null {
+  const tx = Math.floor((wx + HALF) / PARK_TILE);
+  const ty = Math.floor((wz + HALF) / PARK_TILE);
+  if (!inPark(tx, ty)) return null;
+  return parkIndex(tx, ty);
+}
+
+/** Intended A-frame foot positions for a loop piece (four: two per frame), same geometry the renderer uses. */
+export function loopIntendedFeet(coaster: Pick<Coaster, "station" | "dir" | "pieces">, pieceIndex: number): { x: number; z: number }[] {
+  const own = trackPath(coaster).points.filter((p) => p.piece === pieceIndex);
+  return loopFrames(own).flatMap((frame) => frame.feet);
+}
+
+/** Keep a planted foot inside a grass tile so the 0.16 foot box does not overlap the neighbour. */
+function clampToTile(wx: number, wz: number, tile: number): { x: number; z: number } {
+  const at = parkXY(tile);
+  const c = tileCentre(at.x, at.y);
+  const pad = PARK_TILE / 2 - 0.16;
+  return {
+    x: Math.min(c.x + pad, Math.max(c.x - pad, wx)),
+    z: Math.min(c.z + pad, Math.max(c.z - pad, wz)),
+  };
+}
+
+/** Plant one A-frame foot on grass: the intended spot if it is grass, else the nearest grass within LOOP_LEG_SPAN. */
+export function plantLoopFoot(grid: Uint8Array, wx: number, wz: number): { x: number; z: number; tile: number } | null {
+  const tile = worldToParkTile(wx, wz);
+  if (tile === null) return null;
+  if (supportGroundOk(grid[tile])) return { x: wx, z: wz, tile };
+  const legal = findSupportFoot(grid, tile);
+  if (legal === null) return null;
+  const a = parkXY(tile);
+  const b = parkXY(legal);
+  if (Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y)) > LOOP_LEG_SPAN) return null;
+  const at = clampToTile(wx, wz, legal);
+  return { x: at.x, z: at.z, tile: legal };
+}
+
+/**
+ * Planted A-frame feet for a loop (front frame's two feet, then the back frame's), or null if any foot has no legal grass within LOOP_LEG_SPAN.
+ * An empty array means the loop geometry could not be measured (the caller should skip the check).
+ */
+export function loopSupportFeet(grid: Uint8Array, coaster: Pick<Coaster, "station" | "dir" | "pieces">, pieceIndex: number): { x: number; z: number; tile: number }[] | null {
+  const intended = loopIntendedFeet(coaster, pieceIndex);
+  if (intended.length < 4) return [];
+  const out: { x: number; z: number; tile: number }[] = [];
+  for (const foot of intended) {
+    const planted = plantLoopFoot(grid, foot.x, foot.z);
+    if (!planted) return null;
+    out.push(planted);
+  }
+  return out;
 }
 
 /** Position on the path at arc length s (wraps on closed tracks). */
