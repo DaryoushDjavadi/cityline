@@ -165,28 +165,56 @@ const sampleRide = (page: Page, ms: number) => page.evaluate((ms) => new Promise
 
 async function runPark(page: Page, tag: string, mobile: boolean): Promise<void> {
   const prefix = tag ? `${tag}-` : "";
-  await pk(page, "lookAt", P(20, 20), 28, 0.6);
-  await page.waitForTimeout(400);
-  check(await pk<boolean>(page, "walkEnter"), `${tag || "Desktop"}: Zu Fuß startet`);
-  let w = await parkWalk(page);
-  check(w.active && w.walking && w.y > 1.2 && w.y < 2.4, `${tag || "Desktop"}: Start in Augenhöhe auf dem Boden (${w.y.toFixed(2)})`);
-  // If the camera looked at grass, we must still have been placed on a path.
-  check(!w.blocked, `${tag || "Desktop"}: Start ist nicht blockiert`);
+  const onPath = (s: WS) => s.code === 1 || s.code === 2; // occupancy: TILE.path or TILE.entrance
+  const label = tag || "Desktop";
 
-  // Path edge: stand on the main path, walk west into the grass / flower bed.
-  await pk(page, "walkAt", 20, 16, Math.PI / 2, -0.08);
+  // Enter from a view of grass / flower bed: must land on a path (sand under the feet).
+  await pk(page, "lookAt", P(19, 16), 11, 0.95);
+  await page.waitForTimeout(500);
+  await shot(page, `${prefix}05-vor-start-wiese.png`);
+  check(await pk<boolean>(page, "walkEnter"), `${label}: Zu Fuß startet`);
+  let w = await parkWalk(page);
+  check(w.active && w.walking && w.y > 1.2 && w.y < 2.4, `${label}: Start in Augenhöhe auf dem Boden (${w.y.toFixed(2)})`);
+  check(!w.blocked, `${label}: Start ist nicht blockiert`);
+  check(onPath(w), `${label}: Start auf einem Weg (occupancy=${w.code}, ${tileOf(w.x, w.z).tx},${tileOf(w.x, w.z).ty})`);
+  // Look down along the path so the landing surface is visible (do not leave the landed tile).
+  const landed = tileOf(w.x, w.z);
+  await pk(page, "walkAt", landed.tx, landed.ty, 0, -0.95);
+  await page.waitForTimeout(300);
+  w = await parkWalk(page);
+  check(onPath(w) && !w.blocked, `${label}: nach dem Blickwechsel weiter auf dem Weg (occupancy=${w.code})`);
+  await shot(page, `${prefix}06-start-auf-weg.png`);
+
+  // Path edge: look along the path (sand fills the foreground), then strafe west into the flower bed.
+  await pk(page, "walkAt", 20, 16, 0, -0.28);
   await page.waitForTimeout(350);
   const before = await parkWalk(page);
+  const beforeFeet = tileOf(before.x, before.z);
+  check(onPath(before) && beforeFeet.tx === 20, `${label}: vorher auf dem Weg (occupancy=${before.code}, tx=${beforeFeet.tx})`);
   await shot(page, `${prefix}01-wegkante-vorher.png`);
-  await hold(page, "w", 1800);
+  await hold(page, "a", 1800);
   const after = await parkWalk(page);
+  const afterFeet = tileOf(after.x, after.z);
   const towardGrass = before.x - after.x; // west is −x
-  check(!after.blocked && after.active, `${tag || "Desktop"}: nach dem Versuch nicht blockiert`);
-  check(towardGrass < 0.85, `${tag || "Desktop"}: bleibt auf dem Weg, gleitet an der Kante (${towardGrass.toFixed(2)} nach Westen)`);
-  check(Math.abs(after.z - before.z) < 0.6, `${tag || "Desktop"}: gleitet entlang der Kante, nicht seitlich ins Gras`);
-  const mid = tileOf((before.x + after.x) / 2, after.z);
-  check(mid.tx === 20, `${tag || "Desktop"}: Feld unter den Füßen bleibt der Weg (x=${mid.tx})`);
+  check(!after.blocked && after.active, `${label}: nach dem Versuch nicht blockiert`);
+  check(towardGrass > 0.2 && towardGrass < 0.85, `${label}: bleibt auf dem Weg, gleitet an der Kante (${towardGrass.toFixed(2)} nach Westen)`);
+  check(Math.abs(after.z - before.z) < 0.6, `${label}: gleitet entlang der Kante, nicht seitlich ins Gras`);
+  check(onPath(after) && afterFeet.tx === 20, `${label}: nachher auf dem Weg-Feld (occupancy=${after.code}, tx=${afterFeet.tx})`);
   await shot(page, `${prefix}02-wegkante-nachher.png`);
+
+  // Look down at the pavement under / in front of the feet: sand before and after pressing into the bed.
+  await pk(page, "walkAt", 20, 16, 0, -1.0);
+  await page.waitForTimeout(300);
+  const downBefore = await parkWalk(page);
+  const downBeforeFeet = tileOf(downBefore.x, downBefore.z);
+  check(onPath(downBefore) && downBeforeFeet.tx === 20, `${label}: Blick nach unten vorher auf dem Weg (occupancy=${downBefore.code}, tx=${downBeforeFeet.tx})`);
+  await shot(page, `${prefix}03-blick-unten-vorher.png`);
+  await hold(page, "a", 1800);
+  const downAfter = await parkWalk(page);
+  const downAfterFeet = tileOf(downAfter.x, downAfter.z);
+  check(!downAfter.blocked && onPath(downAfter) && downAfterFeet.tx === 20, `${label}: Blick nach unten nachher auf dem Weg (occupancy=${downAfter.code}, tx=${downAfterFeet.tx})`);
+  check(downBefore.x - downAfter.x > 0.2 && downBefore.x - downAfter.x < 0.85, `${label}: Blick nach unten: an der Kante geblieben (${(downBefore.x - downAfter.x).toFixed(2)} nach Westen)`);
+  await shot(page, `${prefix}04-blick-unten-nachher.png`);
 
   // Board from walk.
   const ride = ((await zooState(page)).coasters ?? [])[0];
