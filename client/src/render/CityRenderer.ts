@@ -629,6 +629,7 @@ export class CityRenderer {
     this.cables.visible = !on;
     this.pipeMesh.visible = !on;
     this.poles.visible = !on;
+    this.smileys.visible = !on;
   }
 
   /** Fresh builds pop in for a short beat. */
