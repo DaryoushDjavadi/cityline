@@ -19,7 +19,7 @@ import {
   parkIndex,
   parkXY,
   boardTile,
-  rideRefs,
+  parkRides,
   ENTRY_DEFAULT,
   parkReport,
   walkable,
@@ -39,6 +39,7 @@ import { StyleFx } from "./styleFx.ts";
 import { boothGeometry, borderGeometry, noticeBoardGeometry, outerTreeGeometry, parkObjectGeometry } from "./parkModels.ts";
 import { rng, setWindTime, swayMaterial, tuftGeometry } from "./zooDecor.ts";
 import { CoasterLayer } from "./coasterLayer.ts";
+import { FlatLayer } from "./flatLayer.ts";
 import { StaffLayer } from "./staffLayer.ts";
 
 export const PARK_HALF = (PARK_SIZE * PARK_TILE) / 2;
@@ -222,6 +223,7 @@ export class ParkScene {
   private readonly ghostModel = new THREE.Mesh(undefined, new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, opacity: 0.62, roughness: 0.8, depthWrite: false }));
   readonly zoo: ZooLayer;
   readonly coasters: CoasterLayer;
+  readonly flats: FlatLayer;
   /** Litter on the paths, janitors, entertainers (drawn from the sim state). */
   readonly staff: StaffLayer;
   /** First-person ride ("Mitfahren"): coaster id, or null for the normal park camera. */
@@ -386,6 +388,8 @@ export class ParkScene {
 
     this.zoo = new ZooLayer(this.scene, 1);
     this.coasters = new CoasterLayer(this.scene, this.material, low);
+    this.flats = new FlatLayer(this.scene, this.material);
+    this.flats.onDock = (id) => this.dockEvents.push(...this.crowd.dock(id).events);
     this.staff = new StaffLayer(this.scene, this.material, low);
     // Trains pulling in tell the crowd: riders get off, the next ones in line board.
     this.crowd.external = true;
@@ -455,7 +459,7 @@ export class ParkScene {
     this.tick = tick;
     const park = zoo.park;
     if (!park) return;
-    const rides = rideRefs(zoo.coasters);
+    const rides = parkRides(zoo);
     const rideKey = rides.map((r) => `${r.id}:${r.track.map((t) => t.tile).join(".")}:${r.state}:${r.price}:${r.cars ?? 4}:${r.excitement}:${(r.queue ?? []).join(".")}`).join(",");
     const key = `${park.tiles}|${park.entrance}|${zoo.habitats.map((h) => `${h.cell}:${h.type}`).join(",")}|${rideKey}`;
     if (key !== this.layoutKey) {
@@ -472,6 +476,7 @@ export class ParkScene {
     }
     this.crowd.setPrices(zoo.prices, this.entryInfo(zoo, true));
     this.coasters.setCoasters(zoo.coasters ?? [], this.grid);
+    this.flats.setFlats(zoo.flats ?? []);
     this.staff.setState(zoo, this.grid, tick);
     const placed = zoo.habitats.map((habitat) => ({ habitat, ...habitatWorld(habitat.cell) }));
     this.dressing.setHabitats(placed.map(({ habitat, x, z }) => ({ cell: habitat.cell, type: habitat.type, x, z })));
@@ -941,6 +946,7 @@ export class ParkScene {
       }
     }
     this.coasters.update(Math.min(dt, 0.1));
+    this.flats.update(Math.min(dt, 0.1));
     this.fly(dt);
     if (this.riding) this.rideCamera(dt);
     else if (this.walking) this.walkCamera();
@@ -1373,6 +1379,7 @@ export class ParkScene {
     this.fx.dispose();
     this.dressing.dispose();
     this.coasters.dispose();
+    this.flats.dispose();
     this.staff.dispose();
     for (const texture of this.glyphs.values()) texture.dispose();
     this.renderer.dispose();

@@ -48,6 +48,9 @@ const TOOL: Record<string, string> = {
   clear: `<path d="M6 8l12 12M18 8L6 20" fill="none" stroke="#d6321f" stroke-width="3"/><path d="M5 5h14" fill="none"/>`,
   select: `<path d="M6 3l12 10-5.4.8 3 6-2.6 1.2-3-6-3.6 4z" fill="#fff"/>`,
   coaster: `<path d="M2 20c2-12 6-16 9-12s3 9 5 9 4-6 6-6" fill="none" stroke="#2e6fd0" stroke-width="2.6"/><path d="M2 20c2-12 6-16 9-12s3 9 5 9 4-6 6-6" fill="none" stroke="#9cc4f2" stroke-width=".8"/><path d="M6 20v-3M11 20v-9M16 20v-3" stroke="#a88a52"/>`,
+  carousel: `<ellipse cx="12" cy="19" rx="8" ry="1.6" fill="#c9a06a"/><path d="M12 18V5" fill="none" stroke="#f2c22e" stroke-width="1.8"/><path d="M4 9c2.4-4 5.2-5.4 8-5.4S17.6 5 20 9" fill="none" stroke="#e24a32" stroke-width="2"/><path d="M5.4 14c.4-2.2 1.2-3.4 2.4-4.2M18.6 14c-.4-2.2-1.2-3.4-2.4-4.2" fill="none" stroke="#2e6fd0"/><circle cx="7.4" cy="15.2" r="1.5" fill="#e8523a"/><circle cx="16.6" cy="15.2" r="1.5" fill="#58b8e8"/>`,
+  wheel: `<circle cx="12" cy="11" r="8" fill="none" stroke="#2e6fd0" stroke-width="1.8"/><circle cx="12" cy="11" r="2" fill="#f2c22e"/><path d="M12 3v16M4 11h16M6.4 5.4l11.2 11.2M17.6 5.4L6.4 16.6" fill="none" stroke="#4a6aa0" stroke-width="1.2"/><rect x="9.4" y="17.6" width="5.2" height="3.2" fill="#8a5a34"/><rect x="3.2" y="8.6" width="2.4" height="2.2" fill="#e24a32"/><rect x="18.4" y="8.6" width="2.4" height="2.2" fill="#fdf6ea"/>`,
+  bumper: `<ellipse cx="12" cy="14" rx="9" ry="6.2" fill="#3a4a5a"/><ellipse cx="12" cy="14" rx="7.2" ry="4.6" fill="#2a2e36"/><ellipse cx="8.4" cy="14.2" rx="2.4" ry="1.6" fill="#e24a32"/><ellipse cx="15.4" cy="13.4" rx="2.4" ry="1.6" fill="#2e6fd0"/><circle cx="8.4" cy="13.6" r=".7" fill="#f0cfa6" stroke="none"/><circle cx="15.4" cy="12.8" r=".7" fill="#f0cfa6" stroke="none"/>`,
   wide: `<path d="M2 18l8-12h12l-8 12z" fill="#d9c08a"/><path d="M6 12h14" fill="none" stroke="#a88a52"/><path d="M4 21h16M6.4 19l-2.4 2 2.4 2M17.6 19l2.4 2-2.4 2" fill="none" stroke="#2e6fd0" stroke-width="1.3"/>`,
   ticket: `<path d="M2 7h20v3.4a2 2 0 000 3.2V17H2v-3.4a2 2 0 000-3.2z" fill="#f2c22e"/><path d="M15 7v10" stroke-dasharray="1.6 1.8" fill="none"/><path d="M6 11h6M6 13.4h4" fill="none"/>`,
   queue: `<path d="M3 20V6M21 20V6M3 9h18M3 14h18" fill="none" stroke="#a88a52" stroke-width="1.6"/><circle cx="8" cy="12" r="2" fill="#e8523a"/><circle cx="14" cy="12" r="2" fill="#58b8e8"/>`,
@@ -108,7 +111,8 @@ const HABITAT_ICON: Record<string, string> = {
 export const toolIcon = (name: string, size = 22): string => {
   if (name === "savanne") return speciesIcon("giraffe", size);
   if (name === "wiese") return speciesIcon("goat", size);
-  return svg(HABITAT_ICON[name] ?? TOOL[name] ?? TOOL.select, size);
+  const key = name.startsWith("flat:") ? name.slice(5) : name;
+  return svg(HABITAT_ICON[key] ?? TOOL[key] ?? TOOL[name] ?? TOOL.select, size);
 };
 /** Animal face by species id. */
 export const speciesIcon = (species: string, size = 22): string => svg(animal(species), size);
