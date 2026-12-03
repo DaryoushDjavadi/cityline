@@ -71,6 +71,7 @@ import {
   modelForZone,
   type PersonPose,
 } from "./models.ts";
+import { buildTourismModel, modelForTourism } from "./tourismModel.ts";
 
 const CORNER_ROT: Record<number, number> = {
   3: 0,
@@ -447,7 +448,7 @@ export class CityRenderer {
       shader.uniforms.uNightWindows = this.windowNight;
     };
     litBuildings.customProgramCacheKey = () => "cityline-windows";
-    for (const model of buildModels()) {
+    for (const model of [...buildModels(), buildTourismModel()]) {
       const instances = new THREE.InstancedMesh(model.geometry, litBuildings, 700);
       instances.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(700 * 3), 3);
       instances.count = 0;
@@ -785,7 +786,7 @@ export class CityRenderer {
       if (service === ServiceKind.Lamp) {
         // Poles and night glow are drawn in paintLocalLights.
       } else {
-      const served = modelForService(service);
+      const served = cityServiceModel(service);
       if (served) {
         const airportLit =
           !isHubService(service) || (city.utility[index] & (POWER_BIT | WATER_BIT)) === (POWER_BIT | WATER_BIT);
@@ -1721,7 +1722,7 @@ export class CityRenderer {
         (city.zones[cell] === Zone.Farm
           ? modelForFarm(city.skills[cell])
           : modelForZone(city.zones[cell], city.levels[cell]))
-        ?? modelForService(city.services[cell]);
+        ?? cityServiceModel(city.services[cell]);
       const top = this.heightOf(cell) + (shape?.height ?? 4) + 3.2;
       const sprite = pool[slot];
       sprite.visible = true;
@@ -2373,6 +2374,12 @@ function planePose(city: CityState, cell: number, time: number, parked = false):
     vx = -1;
   }
   return { x: px, y: py, z: pz, rotY: Math.atan2(vx, vz) - Math.PI / 2 };
+}
+
+
+function cityServiceModel(kind: number): { key: string; height: number } | null {
+  if (kind === ServiceKind.Tourism) return modelForTourism();
+  return modelForService(kind);
 }
 
 function isHubService(kind: number): boolean {

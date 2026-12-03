@@ -4,6 +4,7 @@ import { serviceInfo } from "./catalog.ts";
 import { ROAD_FLAG, cellCoords, cellIndex, inBounds } from "./grid.ts";
 import { isBeach, waterDir } from "./terrain.ts";
 import { hubJobs, isHub, logisticsPartner } from "./trade.ts";
+import { bindTourismPeople } from "./tourism.ts";
 import { POST_SLOTS, POWER_BIT, ServiceKind, WATER_BIT, Zone, type CityState } from "./types.ts";
 
 export const BEACH_HAPPINESS_RADIUS = 5;
@@ -520,6 +521,7 @@ export function effectiveJobCapacity(city: CityState, workplace: number): number
   if (!isWorkplace(city, workplace)) return 0;
   const hub = hubJobs(city, workplace);
   if (hub > 0) return hub;
+  if (city.services[workplace] === ServiceKind.Tourism) return 6;
   return jobCapacity(city.zones[workplace], city.levels[workplace]);
 }
 
@@ -536,6 +538,7 @@ export function jobOpenings(city: CityState, workplace: number): number {
 export function isWorkplace(city: CityState, index: number): boolean {
   if (index < 0 || index >= city.services.length) return false;
   if (isHub(city, index)) return true;
+  if (city.services[index] === ServiceKind.Tourism) return true;
   if (city.levels[index] <= 0) return false;
   const zone = city.zones[index];
   return zone === Zone.Commercial || zone === Zone.Industrial || zone === Zone.Farm;
@@ -564,6 +567,7 @@ function jobTitle(city: CityState, workplace: number, education: number, person:
   const place = city.zones[workplace] === Zone.Industrial ? "Industrie" : city.zones[workplace] === Zone.Farm ? "Bauernhof" : "Gewerbe";
   if (city.services[workplace] === ServiceKind.Harbor) return `${title === "Aushilfe" ? "Kaianlage" : title}, Hafen Feld ${x}, ${y}`;
   if (city.services[workplace] === ServiceKind.Airport) return `${title === "Aushilfe" ? "Vorfeld" : title}, Flughafen Feld ${x}, ${y}`;
+  if (city.services[workplace] === ServiceKind.Tourism) return `Tourismuszentrum, Feld ${x}, ${y}`;
   const farmJob = city.zones[workplace] === Zone.Farm ? "Feldarbeit" : title;
   return `${farmJob}, ${place} Feld ${x}, ${y}`;
 }
@@ -592,3 +596,5 @@ export function serviceNearby(city: CityState, index: number, kind: number): boo
   }
   return false;
 }
+
+bindTourismPeople({ listAdults, unemployedAdults, employeesAt });

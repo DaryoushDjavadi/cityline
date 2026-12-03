@@ -47,6 +47,7 @@ const ICONS: Record<string, string> = {
   pipe: `<path d="M3 8h8a5 5 0 0 1 5 5v8"/><path d="M3 13h6a2 2 0 0 1 2 2v6"/>`,
   school: `<path d="M4 20V10l8-5 8 5v10"/><path d="M10 20v-5h4v5"/><circle cx="12" cy="10.5" r="1.5"/>`,
   university: `<path d="M3 9.5 12 5l9 4.5-9 4.5Z"/><path d="M7 11.5V16c1.5 1.5 3 2 5 2s3.5-.5 5-2v-4.5"/><path d="M21 9.5V15"/>`,
+  tourism: `<path d="M4 20V10l8-6 8 6v10"/><path d="M9 20v-6h6v6"/><path d="M12 4v3"/><circle cx="12" cy="8.5" r="1.2"/>`,
   clinic: `<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M12 8v8M8 12h8"/>`,
   police: `<path d="M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.5 7-10V6Z"/><path d="m9.5 12 1.8 1.8L15 10"/>`,
   fire: `<path d="M12 21a6 6 0 0 0 6-6c0-4-3-6-4-10-1.5 2-2 3.5-2 5-1-1-1.8-2-2-3.5C8 8.5 6 11.5 6 15a6 6 0 0 0 6 6Z"/>`,
@@ -163,6 +164,7 @@ export const BUILD_MENU: BuildCategory[] = [
     items: [
       service("school", ServiceKind.School, "Schule", CIVIC_NEEDS),
       service("university", ServiceKind.University, "Uni", CIVIC_NEEDS),
+      service("tourism", ServiceKind.Tourism, "Tourismuszentrum", CIVIC_NEEDS, "Bewohner hier ausbilden. Danach stehen sie als Reserve im Erlebnispark bereit. Ohne Reserve schreibt man eine Stellenausschreibung."),
       service("clinic", ServiceKind.Clinic, "Klinik", CIVIC_NEEDS),
       service("police", ServiceKind.Police, "Polizei", CIVIC_NEEDS),
       service("fire", ServiceKind.Fire, "Feuerwehr", CIVIC_NEEDS),

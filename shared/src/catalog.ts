@@ -145,6 +145,14 @@ export const SERVICES: Record<number, ServiceInfo> = {
     radius: 0,
     blurb: "Gehört zum Erlebnispark.",
   },
+  [ServiceKind.Tourism]: {
+    kind: ServiceKind.Tourism,
+    name: "Tourismuszentrum",
+    cost: COST.tourism,
+    upkeep: 14,
+    radius: 0,
+    blurb: "Bewohner hier anstellen, dann eine Ausbildung wählen (Hausmeister, Straßenkünstler, Maskottchen oder Ranger). Nach drei Tagen stehen sie in der Personal-Reserve des Erlebnisparks bereit. Ohne Reserve schreibt man im Park eine Stellenausschreibung (ebenfalls drei Tage). Ranger kann man ausbilden und in der Reserve halten; der Einsatz im Park folgt später. Die Schulung eingestellter Leute im Park ist etwas anderes.",
+  },
 };
 
 export function serviceInfo(kind: number): ServiceInfo | null {

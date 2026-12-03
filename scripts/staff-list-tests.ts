@@ -5,7 +5,7 @@
  */
 import {
   JANITOR, MAX_ACTS, ACT_INFO, STAFF_FIRST_NAMES, STAFF_PER_DAY, TRAIN_COST, TRAIN_TICKS, DAY_TICKS,
-  applyCommand, cloneZoo, createCity, ensureProgress, GRID_SIZE, ServiceKind, Zone,
+  applyCommand, grantReserve, cloneZoo, createCity, ensureProgress, GRID_SIZE, ServiceKind, Zone,
   listStaff, moodFactor, nextWage, parkReport, quitChance, staffThoughts, wageAt, workFactor,
   parkIndex, stepZoo, zooOf,
   type CityState, type ZooOp,
@@ -26,6 +26,13 @@ const line = (x0: number, y0: number, x1: number, y1: number) => {
   return out;
 };
 
+
+function reserve(city: CityState, janitors = 0, artists = 0, mascots = 0): void {
+  if (janitors) grantReserve(city, "janitor", janitors);
+  if (artists) grantReserve(city, "artist", artists);
+  if (mascots) grantReserve(city, "mascot", mascots);
+}
+
 function park(seed = 11): CityState {
   const city = createCity(GRID_SIZE, GRID_SIZE, { seed, biome: "temperate", water: 0, lakes: 0, forest: 0, rivers: 0 });
   city.terrain.fill(0);
@@ -43,6 +50,7 @@ function park(seed = 11): CityState {
 
 {
   const city = park();
+  reserve(city, 2, 1);
   ok(run(city, { op: "janitor", hire: true }).ok, "hire first janitor");
   ok(run(city, { op: "janitor", hire: true }).ok, "hire second janitor");
   ok(run(city, { op: "act", tile: P(18, 36), kind: "artist" }).ok, "hire artist");
@@ -58,6 +66,7 @@ function park(seed = 11): CityState {
 
 {
   const city = park();
+  reserve(city, 2);
   run(city, { op: "janitor", hire: true });
   run(city, { op: "janitor", hire: true });
   const rudi = listStaff(zoo(city), city.tick)[0];
@@ -82,6 +91,7 @@ function park(seed = 11): CityState {
 
 {
   const city = park();
+  reserve(city, 6, 8, 8);
   run(city, { op: "janitor", hire: true });
   run(city, { op: "act", tile: P(18, 36), kind: "artist" });
   const funds = city.funds;
@@ -114,6 +124,7 @@ function park(seed = 11): CityState {
 
 {
   const city = park();
+  reserve(city, 6, 8, 8);
   run(city, { op: "janitor", hire: true });
   run(city, { op: "janitor", hire: true });
   run(city, { op: "act", tile: P(18, 36), kind: "artist" });
@@ -130,6 +141,7 @@ function park(seed = 11): CityState {
 {
   // Old save: count + names only, no wage/skill/train fields.
   const city = park(4);
+  reserve(city, 6, 8, 8);
   run(city, { op: "janitor", hire: true });
   run(city, { op: "janitor", hire: true });
   run(city, { op: "act", tile: P(18, 36), kind: "mascot" });

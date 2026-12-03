@@ -6,7 +6,7 @@
  */
 import {
   ACT_INFO, CARS_DEFAULT, CARS_MAX, CARS_MIN, CAR_COST, GRID_SIZE, JANITOR, LITTER_MAX, MAX_ACTS, PAINT_COLORS, PAINT_COST, ServiceKind, Zone,
-  applyCommand, cellIndex, cleanCoasterName, cloneZoo, coasterCars, coasterPaint, createCity, ensureProgress, litterShare, litterTotal, parkIndex, parkRating, parkReport,
+  applyCommand, grantReserve, cellIndex, cleanCoasterName, cloneZoo, coasterCars, coasterPaint, createCity, ensureProgress, litterShare, litterTotal, parkIndex, parkRating, parkReport,
   parkStars, parseZooOp, rideRefs, stepZoo, zooOf, type CityState, type PieceKind, type StarInput, type ZooOp,
 } from "../shared/src/index.ts";
 
@@ -135,6 +135,9 @@ function ride(city: CityState): number {
 // ---- 2. Müll und Hausmeister
 const litterAfter = (bins: number, janitors: number, steps: number, seed = 7) => {
   const city = park(seed, bins);
+  grantReserve(city, "janitor", 6);
+  grantReserve(city, "artist", 8);
+  grantReserve(city, "mascot", 8);
   zoo(city).visitors = 0;
   for (let k = 0; k < janitors; k += 1) ok(run(city, { op: "janitor", hire: true }).ok, "hire janitor");
   ticks(city, steps * 1);
@@ -177,16 +180,22 @@ const litterAfter = (bins: number, janitors: number, steps: number, seed = 7) =>
 
   // Janitor ops
   const c2 = park(); const funds = c2.funds;
+  grantReserve(c2, "janitor", 6);
+  grantReserve(c2, "artist", 8);
+  grantReserve(c2, "mascot", 8);
   const h = run(c2, { op: "janitor", hire: true });
-  ok(h.ok && h.spent === JANITOR.cost && funds - c2.funds === JANITOR.cost && zoo(c2).janitors === 1, "hire costs JANITOR.cost");
+  ok(h.ok && h.spent === 0 && c2.funds === funds && zoo(c2).janitors === 1, "hire from reserve costs no extra money");
   for (let k = 1; k < JANITOR.max; k += 1) ok(run(c2, { op: "janitor", hire: true }).ok, "hire up to max");
   ok(!run(c2, { op: "janitor", hire: true }).ok && zoo(c2).janitors === JANITOR.max, "max janitors");
   for (let k = 0; k < JANITOR.max; k += 1) ok(run(c2, { op: "janitor", hire: false }).ok, "fire");
   ok(!run(c2, { op: "janitor", hire: false }).ok && zoo(c2).janitors === undefined, "no janitor left to fire");
   c2.funds = 10;
-  ok(run(c2, { op: "janitor", hire: true }).reason === "funds", "janitor needs money");
+  ok(run(c2, { op: "janitor", hire: true }).ok && zoo(c2).janitors === 1 && c2.funds === 10, "fired staff return to reserve; rehire is free even with little money");
   // Upkeep is part of the costs.
   const c3 = park();
+  grantReserve(c3, "janitor", 6);
+  grantReserve(c3, "artist", 8);
+  grantReserve(c3, "mascot", 8);
   ticks(c3, 4);
   const before = parkReport(zoo(c3))!.economy.upkeep;
   run(c3, { op: "janitor", hire: true });
@@ -214,16 +223,19 @@ const litterAfter = (bins: number, janitors: number, steps: number, seed = 7) =>
 // ---- 3. Maskottchen & Straßenkünstler
 {
   const city = park();
+  grantReserve(city, "janitor", 6);
+  grantReserve(city, "artist", 8);
+  grantReserve(city, "mascot", 8);
   id: {
     const funds = city.funds;
     const a = run(city, { op: "act", tile: P(20, 15), kind: "artist" });
-    ok(a.ok && a.spent === ACT_INFO.artist.cost && funds - city.funds === ACT_INFO.artist.cost, "artist cost");
+    ok(a.ok && a.spent === 0 && city.funds === funds, "artist from reserve costs no extra money");
     ok(zoo(city).acts?.length === 1 && zoo(city).acts![0].tile === P(20, 15), "artist stored");
     ok(!run(city, { op: "act", tile: P(20, 15), kind: "mascot" }).ok, "one act per tile");
     ok(!run(city, { op: "act", tile: P(5, 30), kind: "mascot" }).ok, "grass tile rejected");
     ok(!run(city, { op: "act", tile: P(19, 20), kind: "mascot" }).ok, "stand tile rejected");
     const m = run(city, { op: "act", tile: P(20, 18), kind: "mascot" });
-    ok(m.ok && m.spent === ACT_INFO.mascot.cost, "mascot cost");
+    ok(m.ok && m.spent === 0, "mascot from reserve costs no extra money");
     ok(!run(city, { op: "actfire", tile: P(1, 1) }).ok, "no act to let go");
     break id;
   }
@@ -235,6 +247,9 @@ const litterAfter = (bins: number, janitors: number, steps: number, seed = 7) =>
   ok(withActs.upkeep - without.upkeep > ACT_INFO.artist.upkeep + ACT_INFO.mascot.upkeep - 0.11, "entertainer upkeep counted");
   // They take the sting out of long waits near them: a crowd at a ride.
   const rc = park();
+  grantReserve(rc, "janitor", 6);
+  grantReserve(rc, "artist", 8);
+  grantReserve(rc, "mascot", 8);
   const id = ride(rc);
   zoo(rc).visitors = 500;
   const refs = rideRefs(zoo(rc).coasters);
@@ -247,6 +262,9 @@ const litterAfter = (bins: number, janitors: number, steps: number, seed = 7) =>
   // An entertainer on the queue line of a ride stays there while the sim runs.
   {
     const qc = park();
+  grantReserve(qc, "janitor", 6);
+  grantReserve(qc, "artist", 8);
+  grantReserve(qc, "mascot", 8);
     const rid = ride(qc);
     ok(run(qc, { op: "cqueue", coaster: rid }).ok, "queue line");
     const line2 = zoo(qc).coasters!.find((entry) => entry.id === rid)!.queue!;
@@ -260,6 +278,9 @@ const litterAfter = (bins: number, janitors: number, steps: number, seed = 7) =>
   }
   // Max count, fire, save round trip, tile validity after the path is gone.
   const many = park();
+  grantReserve(many, "janitor", 6);
+  grantReserve(many, "artist", 8);
+  grantReserve(many, "mascot", 8);
   const tiles = line(20, 5, 20, 5 + MAX_ACTS);
   let hired = 0;
   for (const tile of tiles) if (run(many, { op: "act", tile, kind: "artist" }).ok) hired += 1;
@@ -274,7 +295,9 @@ const litterAfter = (bins: number, janitors: number, steps: number, seed = 7) =>
   const cleanedActs = cloneZoo(junk)!.acts;
   ok(cleanedActs?.length === 1 && cleanedActs[0].kind === "artist", "bad acts are dropped on load");
   ok(parseZooOp({ op: "act", tile: 5, kind: "mascot" })?.op === "act" && parseZooOp({ op: "act", tile: 5, kind: "dog" }) === null && parseZooOp({ op: "actfire", tile: 1e9 }) === null, "act parse");
-  const poor = park(); poor.funds = 100;
-  ok(run(poor, { op: "act", tile: P(20, 15), kind: "mascot" }).reason === "funds", "act needs money");
+  const broke = park(); broke.funds = 100;
+  ok(run(broke, { op: "act", tile: P(20, 15), kind: "mascot" }).reason === "no_reserve", "act without reserve is rejected");
+  grantReserve(broke, "mascot", 1);
+  ok(run(broke, { op: "act", tile: P(20, 15), kind: "mascot" }).ok && broke.funds === 100, "act from reserve is free even with little money");
 }
 console.log(`lack-tests: ${checks} checks ok`);

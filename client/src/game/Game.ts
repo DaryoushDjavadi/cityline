@@ -107,6 +107,11 @@ import {
   serviceInfo,
   serviceNearby,
   unemployedAdults,
+  isTourism,
+  tourismOf,
+  traineeLabel,
+  reserveByRole,
+  tourismCenters,
   waterDir,
   worldToCell,
   writeCity,
@@ -196,6 +201,7 @@ const SERVICES: Partial<Record<ToolId, ServiceId>> = {
   cityhall: ServiceKind.CityHall,
   tvtower: ServiceKind.Tower,
   tierpark: ServiceKind.Tierpark,
+  tourism: ServiceKind.Tourism,
 };
 
 const REASONS: Record<string, string> = {
@@ -250,6 +256,13 @@ const REASONS: Record<string, string> = {
   coaster_style: "Diese Farbe oder Wagenzahl gibt es nicht (2 bis 5 Wagen).",
   janitor_max: "Mehr Hausmeister braucht der Park nicht (höchstens 6).",
   janitor_none: "Es ist kein Hausmeister angestellt.",
+  no_reserve: "Dafür braucht es jemanden in der Reserve. Leute im Tourismuszentrum ausbilden oder eine Stellenausschreibung starten.",
+  posting_busy: "Für diese Rolle läuft schon eine Stellenausschreibung.",
+  posting_none: "Es läuft keine Ausschreibung für diese Rolle.",
+  has_reserve: "In der Reserve ist schon jemand — den kannst du direkt einstellen.",
+  staff_none: "Diese Person ist nicht mehr in der Liste.",
+  staff_busy: "Die Person ist gerade in der Schulung.",
+  staff_trained: "Die Person ist schon gut geschult.",
   act_tile: "Hier geht das nicht: Es muss ein freier Wegabschnitt sein, der zum Eingang führt.",
   act_max: "Mehr Künstler und Maskottchen passen nicht in den Park (höchstens 8).",
   act_none: "Hier steht niemand.",
@@ -325,6 +338,7 @@ export class Game {
     onBudget: (value) => this.setBudget(value),
     onGift: () => this.giveScholarship(),
     onHire: (home, slot) => this.hire(home, slot),
+    onTourismTrack: (home, slot, role) => this.setTourismTrack(home, slot, role),
     onTrade: (deal) => this.trade(deal),
     onCloseInspect: () => {
       this.focus = null;
@@ -606,6 +620,14 @@ export class Game {
       },
       zoo() {
         return JSON.parse(JSON.stringify(self.city.progress?.zoo ?? null));
+      },
+      tourism() {
+        return JSON.parse(JSON.stringify({
+          state: self.city.progress?.tourism ?? null,
+          reserve: reserveByRole(self.city),
+          centers: tourismCenters(self.city),
+          tick: self.city.tick,
+        }));
       },
       zooUi() {
         return self.zooView.e2e();
@@ -3173,6 +3195,18 @@ export class Game {
         home: adult.home,
         slot: adult.slot,
       })),
+      tracks: isTourism(this.city, index)
+        ? staff.map((adult) => {
+          const row = tourismOf(this.city).trainees.find((entry) => entry.home === adult.home && entry.slot === adult.slot);
+          return {
+            name: adult.name,
+            detail: row ? traineeLabel(row, this.city.tick) : "Noch keine Ausbildung gewählt",
+            home: adult.home,
+            slot: adult.slot,
+            role: row?.role,
+          };
+        })
+        : undefined,
       trade: farm
         ? (["livestock", "wheat", "irrigation", "silo"] as const).map((action) => {
           const upgrade = FARM_UPGRADES[action];
@@ -3200,7 +3234,7 @@ export class Game {
         : service?.blurb
         ?? (workplace ? [staff.length > 0 ? `Beschäftigt: ${staff.map((adult) => adult.name).join(", ")}` : "Noch niemand angestellt.", seeking.length > 0 ? "Arbeitslose aus der Stadt anstellen." : ""].filter(Boolean).join(" ") : null)
         ?? (happy?.beach ? "Die Bewohner gehen an den Strand — starkes Glück, grüne Smileys über den Köpfen." : null)
-        ?? (unemployedHere ? "Arbeitslose stellt man im Gewerbe, in der Industrie, am Hafen, Flughafen oder auf dem Bauernhof an." : null)
+        ?? (unemployedHere ? "Arbeitslose stellt man im Gewerbe, in der Industrie, am Hafen, Flughafen, auf dem Bauernhof oder im Tourismuszentrum an." : null)
         ?? (families.length === 0 && !service ? (isRoad(this.city, index) ? "Straße" : "Hier ist nichts gebaut.") : null),
       budget: occupied ? cellBudget(this.city, index) : null,
       gift: families.length > 0 && !gifted ? `Studium finanzieren (${scholarshipCost(this.city.levels[index])} €)` : null,
@@ -3253,6 +3287,11 @@ export class Game {
     if (this.selected < 0) return;
     this.applyLocal({ type: "hire", workplace: this.selected, home, slot });
     if (this.focus === "cell") this.showCell(cellCoords(this.city, this.selected));
+  }
+
+  private setTourismTrack(home: number, slot: number, role: "janitor" | "artist" | "mascot" | "ranger"): void {
+    this.applyLocal({ type: "tourism", action: "track", home, slot, role });
+    if (this.focus === "cell" && this.selected >= 0) this.showCell(cellCoords(this.city, this.selected));
   }
 
   private trade(deal: string): void {

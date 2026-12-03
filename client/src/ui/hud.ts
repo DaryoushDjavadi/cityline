@@ -56,6 +56,7 @@ export type ToolId =
   | "cityhall"
   | "tvtower"
   | "tierpark"
+  | "tourism"
   | "bulldoze";
 
 export interface RoomCard {
@@ -105,6 +106,14 @@ export interface InspectHire {
   slot: number;
 }
 
+export interface InspectTrack {
+  name: string;
+  detail: string;
+  home: number;
+  slot: number;
+  role?: "janitor" | "artist" | "mascot" | "ranger";
+}
+
 export interface InspectTrade {
   id: string;
   name: string;
@@ -129,6 +138,7 @@ export interface InspectView {
   stats: InspectStat[];
   families: InspectFamily[];
   hires: InspectHire[];
+  tracks?: InspectTrack[];
   trade?: InspectTrade[];
   note: string | null;
   budget: number | null;
@@ -151,6 +161,7 @@ export interface HudControls {
   onBudget: (value: number) => void;
   onGift: () => void;
   onHire: (home: number, slot: number) => void;
+  onTourismTrack?: (home: number, slot: number, role: "janitor" | "artist" | "mascot" | "ranger") => void;
   onTrade: (deal: string) => void;
   onCloseInspect: () => void;
   onStartLevel: (id: number) => void;
@@ -295,6 +306,7 @@ export function createHud(events: HudControls): Hud {
   const stats = required("#insp-stats");
   const families = required("#insp-families");
   const hires = required("#insp-hires");
+  const tracks = required("#insp-tracks");
   const trade = required("#insp-trade");
   const note = required("#insp-note");
   const toggleRail = requiredButton("#toggle-rail");
@@ -1228,6 +1240,9 @@ export function createHud(events: HudControls): Hud {
       stats.replaceChildren(...view.stats.map(statCard));
       families.replaceChildren(...view.families.map(familyCard));
       hires.replaceChildren(...view.hires.map((hire) => hireRow(hire, () => events.onHire(hire.home, hire.slot))));
+      const trackRows = view.tracks ?? [];
+      tracks.hidden = trackRows.length === 0;
+      tracks.replaceChildren(...trackRows.map((row) => trackRow(row, (role) => events.onTourismTrack?.(row.home, row.slot, role))));
       const deals = view.trade ?? [];
       trade.hidden = deals.length === 0;
       trade.replaceChildren(...(deals.length === 0 ? [] : tradePanel(deals, (id) => events.onTrade(id))));
@@ -1367,6 +1382,36 @@ function hireRow(hire: InspectHire, onHire: () => void): HTMLElement {
   button.textContent = "Anstellen";
   button.addEventListener("click", onHire);
   row.append(copy, button);
+  return row;
+}
+
+const TRACK_ROLES: { id: "janitor" | "artist" | "mascot" | "ranger"; label: string }[] = [
+  { id: "janitor", label: "Hausmeister" },
+  { id: "artist", label: "Künstler" },
+  { id: "mascot", label: "Maskottchen" },
+  { id: "ranger", label: "Ranger" },
+];
+
+function trackRow(track: InspectTrack, onTrack: (role: "janitor" | "artist" | "mascot" | "ranger") => void): HTMLElement {
+  const row = document.createElement("div");
+  row.className = "insp-track";
+  const copy = document.createElement("div");
+  const name = document.createElement("b");
+  name.textContent = track.name;
+  const detail = document.createElement("span");
+  detail.textContent = track.detail;
+  copy.append(name, detail);
+  const actions = document.createElement("div");
+  actions.className = "insp-track-roles";
+  for (const role of TRACK_ROLES) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = role.label;
+    button.className = track.role === role.id ? "on" : "";
+    button.addEventListener("click", () => onTrack(role.id));
+    actions.append(button);
+  }
+  row.append(copy, actions);
   return row;
 }
 

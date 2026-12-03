@@ -41,6 +41,8 @@ export const ServiceKind = {
   Tierpark: 20,
   /** The eight other cells of the 3×3 Erlebnispark lot (the Tierpark cell itself is the centre). */
   TierparkPart: 21,
+  /** Civic workplace: residents train here for park jobs (Hausmeister, Künstler, Maskottchen, Ranger). */
+  Tourism: 22,
 } as const;
 
 export type ServiceId = (typeof ServiceKind)[keyof typeof ServiceKind];
@@ -135,7 +137,10 @@ export type Command =
   | { type: "farm"; index: number; action: "livestock" | "wheat" | "irrigation" | "silo" }
   | { type: "choose"; event: string; option: number }
   | { type: "order"; slot: number; id: number; action: "deliver" | "skip" }
-  | { type: "zoo"; zoo: ZooOp };
+  | { type: "zoo"; zoo: ZooOp }
+  | { type: "tourism"; action: "track"; home: number; slot: number; role: "janitor" | "artist" | "mascot" | "ranger" }
+  | { type: "tourism"; action: "post"; role: "janitor" | "artist" | "mascot" | "ranger" }
+  | { type: "tourism"; action: "postcancel"; role: "janitor" | "artist" | "mascot" | "ranger" };
 
 export interface ApplyResult {
   ok: boolean;
