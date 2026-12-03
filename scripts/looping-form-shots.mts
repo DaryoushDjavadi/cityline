@@ -1,5 +1,5 @@
 /**
- * Looping-Form: runder senkrechter Looping, oben kopfüber, Schienen nicht übereinander.
+ * Looping-Form: Tropfenform mit leerem Ring, Anfahrt auf der Streckenlinie, oben kopfüber.
  * Echte Klicks, Desktop 1280×800, hoch 390×844, quer 844×390.
  *   CITYLINE_CLIENT=http://127.0.0.1:8841 SHOTS=/workspace/cityline-shots/looping-form npx tsx scripts/looping-form-shots.mts
  */
@@ -119,6 +119,18 @@ async function view(page: Page, distance: number, azimuth: number): Promise<void
   await page.waitForTimeout(800);
 }
 
+/** Look straight down at the loop (the RTS camera is otherwise always a 3/4 polar). Call restorePolar after the shot. */
+async function topDown(page: Page, distance: number): Promise<void> {
+  await pk(page, "setPolar", 0.02);
+  // Always aim at the loop itself (do not use the landscape offset, or the loop sits off-centre).
+  await pk(page, "lookAt", LOOP_MID, distance, 0);
+  await page.waitForTimeout(800);
+}
+
+async function restorePolar(page: Page): Promise<void> {
+  await pk(page, "setPolar", null);
+}
+
 async function shot(page: Page, name: string): Promise<void> {
   await clean(page);
   await page.screenshot({ path: path.join(SHOTS, name) });
@@ -233,8 +245,9 @@ async function scenario(page: Page, tag: string, w: number, h: number, mobile: b
   await shot(page, name("01-loop-nah-seite.png"));
   await view(page, mobile ? 17 : 15, 0.7);
   await shot(page, name("02-loop-dreiviertel.png"));
-  await view(page, mobile ? 44 : 36, 0.7);
+  await topDown(page, mobile ? (h < 500 ? 22 : 20) : 18);
   await shot(page, name("03-loop-oben.png"));
+  await restorePolar(page);
   await view(page, mobile ? 14 : 12, 1.15);
   await shot(page, name("06-aframe-beine.png"));
 
@@ -255,21 +268,23 @@ async function scenario(page: Page, tag: string, w: number, h: number, mobile: b
   check(boarded, `${tag}: Mitfahren startet`);
   const atTop = await page.waitForFunction((rideId) => {
     const at = (window as any).__citylineE2E.parkUi().trainPiece(rideId);
-    return at?.piece === 8 && at.y > 3.7;
+    return at?.piece === 8 && at.y > 3.85 && at.upY < -0.85;
   }, id, { timeout: 90_000, polling: 16 }).then(() => true).catch(() => false);
-  check(atTop, `${tag}: Zug erreicht die Looping-Kuppe`);
+  check(atTop, `${tag}: Zug erreicht die Looping-Kuppe (Stück, Höhe, up.y < -0.85)`);
   const cam = await pk<{ y: number; track: number } | null>(page, "rideCam");
-  const train = await pk<{ y: number } | null>(page, "trainPiece", id);
-  check(!!cam && !!train && cam.y < train.y - 0.05, `${tag}: Kamera unter der Schiene (kopfüber) cam.y=${cam?.y?.toFixed(2)} Schiene=${train?.y?.toFixed(2)} track=${cam?.track?.toFixed(2)}`);
+  const train = await pk<{ y: number; upY: number } | null>(page, "trainPiece", id);
+  check(!!cam && !!train && cam.y < train.y - 0.05, `${tag}: Kamera unter der Schiene (kopfüber) cam.y=${cam?.y?.toFixed(2)} Schiene=${train?.y?.toFixed(2)} up.y=${train?.upY?.toFixed(2)} track=${cam?.track?.toFixed(2)}`);
+  const camUp = await pk<{ x: number; y: number; z: number } | null>(page, "cameraUp");
+  check(!!camUp && camUp.y < -0.7, `${tag}: Welt steht kopfüber (camera.up.y=${camUp?.y?.toFixed(2)}, Boden zum oberen Bildrand)`);
   await shot(page, name("07-mitfahren-kuppe.png"));
-  // The camera must not flip wildly through the crossing and the run-out: sample up for a while.
+  // Sample the descent through the crossing: the camera must stay clear of the other rail.
   let minTrack = 9;
-  for (let k = 0; k < 40; k += 1) {
+  for (let k = 0; k < 50; k += 1) {
     const cs = await pk<{ track: number } | null>(page, "rideCam");
     if (cs) minTrack = Math.min(minTrack, cs.track);
     await page.waitForTimeout(40);
   }
-  check(minTrack > 0.3, `${tag}: Kamera bleibt durch die Kreuzung ruhig (min Schienenabstand ${minTrack.toFixed(2)})`);
+  check(minTrack > 0.3, `${tag}: Kamera bleibt durch die Kreuzung frei (min Schienenabstand ${minTrack.toFixed(2)})`);
   await page.keyboard.press("Escape");
   await page.waitForTimeout(200);
 }

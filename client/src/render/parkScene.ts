@@ -181,6 +181,8 @@ export class ParkScene {
   private fx!: StyleFx;
   azimuth = 0;
   distance = 74;
+  /** When set (screenshot / e2e), replaces the usual distance-based polar angle. */
+  polarOverride: number | null = null;
   private readonly low: boolean;
   private readonly material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0.02 });
   private readonly paths: THREE.InstancedMesh;
@@ -789,9 +791,16 @@ export class ParkScene {
   }
 
   private polar(): number {
+    if (this.polarOverride != null) return this.polarOverride;
     // Close up the view flattens a little (like the city camera).
     const t = Math.min(1, Math.max(0, (this.distance - 18) / 90));
     return 0.98 - t * 0.3;
+  }
+
+  /** World-space camera up, from the quaternion (the ride camera rolls with the track and does not write camera.up). */
+  cameraUp(): { x: number; y: number; z: number } {
+    const u = new THREE.Vector3(0, 1, 0).applyQuaternion(this.camera.quaternion);
+    return { x: u.x, y: u.y, z: u.z };
   }
 
   private placeCamera(): void {

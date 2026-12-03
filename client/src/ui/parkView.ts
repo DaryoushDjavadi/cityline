@@ -2071,6 +2071,11 @@ export class ParkView {
         this.scene.lookAt(x, z, distance);
         if (azimuth !== undefined) this.scene.azimuth = azimuth;
       },
+      /** 0 = straight down. Pass null to return to the usual RTS polar. */
+      setPolar: (angle: number | null) => {
+        if (this.scene) this.scene.polarOverride = angle;
+      },
+      cameraUp: () => this.scene?.cameraUp() ?? null,
       spotScreen: (x: number, y: number) => {
         const build = this.hooks.build();
         return build && this.scene ? this.scene.spotScreen(build.cell, x, y) : null;

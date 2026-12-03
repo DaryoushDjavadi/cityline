@@ -796,11 +796,11 @@ export class CoasterLayer {
   }
 
   /** Piece index under the front car (−1 = station), and the track height there. */
-  trainPiece(id: number): { piece: number; y: number } {
+  trainPiece(id: number): { piece: number; y: number; upY: number } {
     const train = this.trains.get(id);
-    if (!train || train.path.points.length === 0) return { piece: -2, y: 0 };
+    if (!train || train.path.points.length === 0) return { piece: -2, y: 0, upY: 1 };
     const at = pointAt(train.path, train.s);
-    return { piece: train.path.points[at.i].piece, y: at.y };
+    return { piece: train.path.points[at.i].piece, y: at.y, upY: at.up[1] };
   }
 
   /** Rider seat on the path (arc position and total length), for the ride mini-game; null while the train is not running. */
