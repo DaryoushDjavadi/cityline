@@ -3732,11 +3732,8 @@ body[data-park="on"] #zoo-panel { z-index: 20; top: 72px; }
   border-radius: 16px; background: linear-gradient(180deg, rgba(58, 40, 24, 0.94), rgba(42, 30, 18, 0.94));
   border: 1px solid rgba(232, 190, 120, 0.45); box-shadow: 0 10px 30px rgba(12, 8, 4, 0.35);
 }
-.pk-chips { display: flex; flex: 1 1 auto; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
-.pk-top .zi-back { flex: none; white-space: nowrap; }
-.pk-top .zi-title { flex: 0 0 auto; min-width: min-content; }
-.pk-climate { display: inline-flex; align-items: center; gap: 5px; }
-.pk-climate.zi-chip { padding-left: 8px; padding-right: 8px; }
+.pk-chips { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.pk-climate { display: inline-flex; align-items: center; gap: 6px; }
 .pk-climate b { font-variant-numeric: tabular-nums; font-size: 13px; }
 .pk-climate small { font-weight: 650; color: rgba(246, 236, 216, 0.88); }
 .pk-wx { display: inline-flex; width: 18px; height: 18px; flex: none; }
@@ -3749,6 +3746,15 @@ body[data-park="on"] #zoo-panel { z-index: 20; top: 72px; }
 .pk-climate[data-weather="cloud"] { color: #d5dde8; }
 .pk-climate[data-weather="rain"] { color: #8ec4ea; }
 .pk-climate[data-weather="night"] { color: #d8dff2; }
+@media (min-width: 1101px) {
+  .pk-top { gap: 8px; }
+  .pk-top .zi-back { flex: none; white-space: nowrap; }
+  .pk-top .zi-title { flex: 0 0 auto; min-width: min-content; }
+  .pk-chips { flex: 1 1 auto; gap: 5px; }
+  .pk-climate { gap: 5px; }
+  .pk-climate.zi-chip { padding-left: 7px; padding-right: 7px; }
+  .pk-chips .zi-chip { padding: 5px 8px; }
+}
 .pk-statbtn { flex: none; min-height: 36px; padding: 5px 12px; border-radius: 11px; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; border: 1px solid rgba(232, 205, 150, 0.3); background: rgba(255, 240, 210, 0.08); color: #f6ecd8; }
 .pk-statbtn[aria-expanded="true"] { border-color: #f0cd7d; background: rgba(240, 205, 125, 0.22); }
 .pk-stats {
@@ -3822,7 +3828,6 @@ body[data-park="on"] #zoo-panel { z-index: 20; top: 72px; }
   #park-gate { top: auto; left: max(8px, env(safe-area-inset-left)); right: max(8px, env(safe-area-inset-right)); bottom: max(64px, calc(env(safe-area-inset-bottom) + 56px)); width: auto; max-width: 420px; margin-left: auto; }
   .pk-top { left: max(6px, env(safe-area-inset-left)); right: max(6px, env(safe-area-inset-right)); top: max(6px, env(safe-area-inset-top)); padding: 6px 8px; gap: 6px; flex-wrap: wrap; }
   .pk-top .zi-back { min-height: 34px; padding: 4px 10px; }
-  .pk-top .zi-title { flex: 1 1 auto; min-width: 0; }
   .pk-top .zi-title b { font-size: 13.5px; }
   .pk-top .zi-title small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .pk-chips { order: 5; width: 100%; justify-content: flex-start; gap: 5px; }

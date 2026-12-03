@@ -83,6 +83,30 @@ const titleOverflows = (page: Page) =>
     const text = (el.textContent ?? "").replace(/\s+/g, " ").trim();
     return { text, clipped: el.scrollWidth > el.clientWidth + 1 || /…|\.\.\./.test(text) };
   });
+const topRowLayout = (page: Page) =>
+  page.evaluate(() => {
+    const top = document.querySelector(".pk-top") as HTMLElement | null;
+    if (!top) return { ok: false, title: "", sameRow: false, chipsBelow: false, detail: "no top" };
+    const y = (el: Element) => Math.round(el.getBoundingClientRect().top);
+    const back = top.querySelector(".zi-back");
+    const chips = top.querySelector(".pk-chips");
+    const btns = [...top.querySelectorAll(".pk-statbtn")];
+    const acts = btns.map((b) => (b as HTMLElement).dataset.act ?? "");
+    const ys = btns.map((b) => y(b));
+    const backY = back ? y(back) : -1;
+    const sameRow = btns.length === 4 && ys.every((v) => Math.abs(v - backY) <= 8);
+    const chipsBelow = Boolean(chips && back && y(chips) > backY + 16);
+    const title = (top.querySelector("#pk-name")?.textContent ?? "").replace(/\s+/g, " ").trim();
+    return { ok: true, title, sameRow, chipsBelow, acts, backY, btnYs: ys, chipsY: chips ? y(chips) : -1 };
+  });
+const barRows = (page: Page) =>
+  page.evaluate(() => {
+    const top = document.querySelector(".pk-top") as HTMLElement | null;
+    if (!top) return { height: 0, chipRows: 0 };
+    const chips = [...top.querySelectorAll(".pk-chips .zi-chip")];
+    const ys = [...new Set(chips.map((el) => Math.round(el.getBoundingClientRect().top / 4) * 4))].sort((a, b) => a - b);
+    return { height: Math.round(top.getBoundingClientRect().height), chipRows: ys.length };
+  });
 
 const zooCmd = (page: Page, zoo: Record<string, unknown>) => e2e<{ ok: boolean; reason?: string }>(page, "apply", { type: "zoo", zoo });
 
@@ -164,6 +188,11 @@ async function story(page: Page, prefix: string, viewport: string): Promise<void
     check(!dayTitle.clipped, `desktop: Untertitel am Tag vollständig («${dayTitle.text}»)`);
     await shotTop(page, "01-tag-sonne-top.png");
   }
+  if (viewport === "hoch" || viewport === "quer") {
+    const row = await topRowLayout(page);
+    check(row.sameRow && row.chipsBelow, `${viewport}: erste Zeile hat alle vier Knöpfe, Chips darunter (title «${row.title}», btns ${JSON.stringify(row.acts)} @ ${JSON.stringify(row.btnYs)}, chipsY ${row.chipsY})`);
+    await shotTop(page, `${prefix}01-tag-sonne-top.png`);
+  }
 
   // Evening light
   const eve = await setClimate(page, TICK.evening);
@@ -214,6 +243,7 @@ async function story(page: Page, prefix: string, viewport: string): Promise<void
   check(/Wetter/.test(statsText) && /°C/.test(statsText), `${viewport}: Statistik zeigt Wetter („${statsText.slice(0, 220)}“)`);
   check(/Getränke/.test(statsText) && /warm, mehr Durst/.test(statsText), `${viewport}: Getränke-Zeile unter Hitze sichtbar („${(statsText.match(/Getränke[^]*?(?=Besucher|Eintritt|$)/) ?? [statsText.slice(0, 80)])[0]}“)`);
   await shot(page, `${prefix}05-hitze-getraenke.png`);
+  if (viewport === "hoch") await shotTop(page, "hoch-05-hitze-getraenke-top.png");
   await page.locator('[data-act="stats"]').first().click().catch(() => undefined);
   await page.locator("#pk-stats").waitFor({ state: "hidden", timeout: 3000 }).catch(() => undefined);
 
@@ -226,6 +256,10 @@ async function story(page: Page, prefix: string, viewport: string): Promise<void
     check(await readout(page).isVisible() && /Bewölkt/.test(((await readout(page).textContent()) ?? "")), "desktop: Klima-Leiste sagt Bewölkt");
     await shot(page, "06-bewoelkt.png");
     await shotTop(page, "06-bewoelkt-top.png");
+    const cloudRows = await barRows(page);
+    check(!cloudTitle.clipped, `desktop: Untertitel bei Bewölkt bleibt vollständig («${cloudTitle.text}», chipRows=${cloudRows.chipRows}, h=${cloudRows.height})`);
+    if (cloudRows.chipRows > 1) console.log(`hinweis: Bewölkt-Leiste hat ${cloudRows.chipRows} Chip-Zeilen (Titel bleibt vollständig)`);
+    else check(cloudRows.chipRows === 1, "desktop: Bewölkt bleibt in einer Zeile");
 
     const more = [
       { cell: P(21, 9), kind: "wald", animals: ["wolf", "wolf"] },
@@ -246,6 +280,10 @@ async function story(page: Page, prefix: string, viewport: string): Promise<void
     check(!longTitle.clipped && /Gehege/.test(longTitle.text), `desktop: längerer Untertitel vollständig («${longTitle.text}»)`);
     check(await readout(page).isVisible(), "desktop: Klima-Leiste beim langen Titel sichtbar");
     await shotTop(page, "07-titel-lang-top.png");
+    const longRows = await barRows(page);
+    check(!longTitle.clipped, `desktop: langer Untertitel bleibt vollständig («${longTitle.text}», chipRows=${longRows.chipRows}, h=${longRows.height})`);
+    if (longRows.chipRows > 1) console.log(`hinweis: lange Titelleiste hat ${longRows.chipRows} Chip-Zeilen (Titel bleibt vollständig)`);
+    else check(longRows.chipRows === 1, "desktop: lange Titelleiste bleibt in einer Zeile");
   }
 
   if (viewport === "quer" || viewport === "hoch") {
