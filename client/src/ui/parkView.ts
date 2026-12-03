@@ -204,7 +204,7 @@ export class ParkView {
       <p class="pk-hint" id="pk-hint"></p>
       <nav class="pk-build" id="pk-build" aria-label="Im Erlebnispark bauen"></nav>
       <p class="zi-toast pk-toast" id="pk-toast" role="status" hidden></p>
-      <div id="ride-hud" hidden><b id="rh-name">Achterbahn</b><span id="rh-speed">0 km/h</span><button type="button" data-act="ride-exit">Aussteigen</button></div>`);
+      <div id="ride-hud" hidden><span class="rh-ic">${toolIcon("coaster", 24)}</span><b id="rh-name">Achterbahn</b><span id="rh-speed">0 km/h</span><button type="button" data-act="ride-exit">Aussteigen</button></div>`);
     this.overlay.addEventListener("click", (event) => this.onAction(event));
     this.fx = this.overlay.querySelector("#park-fx") as HTMLElement;
     this.chips = this.overlay.querySelector("#pk-chips") as HTMLElement;
@@ -596,7 +596,7 @@ export class ParkView {
     this.notes.get(walker)?.el.remove();
     const el = document.createElement("span");
     el.className = `pk-think pk-note ${kind}`;
-    el.innerHTML = moodIcon(text, 22) + (kind === "pricey" ? "<b>Zu teuer!</b>" : "");
+    el.innerHTML = moodIcon(text, 32) + (kind === "pricey" ? "<b>Zu teuer!</b>" : "");
     this.fx.append(el);
     this.notes.set(walker, { el, until: performance.now() + 2600 });
     this.bubbles.get(walker)?.el.remove();
@@ -624,7 +624,7 @@ export class ParkView {
   private bubble(text: string, love: boolean): HTMLElement {
     const el = document.createElement("span");
     el.className = love ? "pk-think love" : "pk-think";
-    el.innerHTML = love || text === "think" ? moodIcon(text, 22) : speciesIcon(text, 22);
+    el.innerHTML = love || text === "think" ? moodIcon(text, 32) : speciesIcon(text, 32);
     this.fx.append(el);
     return el;
   }
@@ -934,7 +934,7 @@ export class ParkView {
       return false;
     }
     const coaster = this.zoo()?.coasters?.find((entry) => entry.id === id);
-    (this.rideHud.querySelector("#rh-name") as HTMLElement).textContent = `${coaster?.name ?? "Achterbahn"}`;
+    (this.rideHud.querySelector("#rh-name") as HTMLElement).textContent = coaster?.name ?? "Achterbahn";
     this.rideHud.hidden = false;
     document.body.dataset.ride = "on";
     this.hooks.closeHabitat();

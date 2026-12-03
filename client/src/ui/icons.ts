@@ -114,7 +114,7 @@ const MORE: Record<string, string> = {
   stats: `<rect x="3" y="12" width="4.4" height="9" fill="#58b8e8"/><rect x="9.8" y="6" width="4.4" height="15" fill="#4fa04a"/><rect x="16.6" y="9" width="4.4" height="12" fill="#f2c22e"/>`,
   bank: `<path d="M2.6 9L12 3l9.4 6z" fill="#d9c08a"/><path d="M5 10v8M9.6 10v8M14.4 10v8M19 10v8" stroke-width="2.4" fill="none" stroke="#b8a070"/><path d="M2.6 20.4h18.8" fill="none" stroke-width="2"/>`,
   receipt: `<path d="M5 2h14v20l-2.3-1.6L14.3 22 12 20.4 9.7 22l-2.4-1.6L5 22z" fill="#fff"/><path d="M8 7h8M8 11h8M8 15h5" fill="none"/>`,
-  refresh: `<path d="M19.4 12a7.4 7.4 0 11-2.2-5.3" fill="none" stroke-width="2.2"/><path d="M19.6 3.6v5h-5z" fill="${OUT}"/>`,
+  refresh: `<path d="M19.4 12a7.4 7.4 0 11-2.2-5.3" fill="none" stroke="#f0cd7d" stroke-width="2.4"/><path d="M19.6 3.6v5h-5z" fill="#f0cd7d" stroke="#f0cd7d"/>`,
   walk: `<circle cx="12" cy="4.6" r="2.4" fill="#f0cfa6"/><path d="M12 7.6v6.4M12 9.6l-4 2.6M12 9.6l3.6 2.4M12 14l-3.6 7M12 14l3.4 7" fill="none" stroke-width="2"/>`,
   speed: `<path d="M3.6 18a9 9 0 1116.8 0z" fill="#f4e4b0"/><path d="M12 17.4l4-7" fill="none" stroke="#d6321f" stroke-width="2"/>`,
   ruler: `<rect x="2.4" y="8" width="19.2" height="8" rx="1" fill="#f2c22e"/><path d="M6 8v3.4M10 8v4.4M14 8v3.4M18 8v4.4" fill="none"/>`,
@@ -141,6 +141,43 @@ const EMOJI: Record<string, () => string> = {
   "🛒": () => svg(MORE.cart, 16), "✏️": () => svg(MORE.pencil, 16), "🎥": () => svg(MORE.camera, 16), "⛔": () => svg(MORE.stop, 16),
   "🧪": () => svg(MORE.flask, 16), "✅": () => svg(MORE.check, 16), "✓": () => svg(MORE.check, 14),
 };
-const EMOJI_RE = new RegExp(Object.keys(EMOJI).map((e) => e.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|"), "g");
+let emojiRe: RegExp | null = null;
 /** Swap the park UI's remaining emoji for drawn icons (call on HTML strings built by the park panels). */
-export const drawn = (html: string): string => html.replace(EMOJI_RE, (match) => EMOJI[match]?.() ?? match);
+export const drawn = (html: string): string => {
+  emojiRe ??= new RegExp(Object.keys(EMOJI).map((e) => e.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|"), "g");
+  return html.replace(emojiRe, (match) => EMOJI[match]?.() ?? match);
+};
+
+const HABITAT_UI: Record<string, string> = {
+  food: `<path d="M3 11h18c0 5-3.6 8-9 8s-9-3-9-8z" fill="#c4713a"/><ellipse cx="12" cy="11" rx="9" ry="2.6" fill="#e8523a"/><path d="M8 10.4l1-2.4M12 10l.4-3M15.6 10.4l-.6-2.6" fill="none" stroke="#f2c22e" stroke-width="2"/>`,
+  water: `<path d="M12 2.4C8 8 5.6 11 5.6 14.6a6.4 6.4 0 0012.8 0C18.4 11 16 8 12 2.4z" fill="#58b8e8"/><path d="M9 15c0 1.6 1 2.8 2.6 3" fill="none" stroke="#d6f0fb"/>`,
+  toy: `<circle cx="12" cy="12" r="9" fill="#e8523a"/><path d="M3.6 9c5 1.6 11 1.6 16.8 0M3.6 15c5-1.6 11-1.6 16.8 0" fill="none" stroke="#fff" stroke-width="1.6"/>`,
+  shelter: `<path d="M3 21V11l9-8 9 8v10z" fill="#c9a06a"/><path d="M2 12l10-9 10 9" fill="none" stroke-width="2"/><path d="M9 21v-6h6v6" fill="${OUT}"/>`,
+  plant: `<path d="M12 21V11" fill="none" stroke="#3f8a3a" stroke-width="2"/><path d="M12 14C5 14 4 8 4 5c6 0 8 3 8 9zM12 12c0-6 3-8 8-8 0 4-1 8-8 8z" fill="#58b84a"/>`,
+  rock: `<path d="M3 19l3-9 5-4 6 2 4 5-2 6z" fill="#9aa0a8"/><path d="M8 12l3 1 3-3" fill="none" stroke="#c9ced4"/>`,
+  pool: `<ellipse cx="12" cy="13" rx="10" ry="6.4" fill="#58b8e8"/><ellipse cx="12" cy="12.4" rx="6.4" ry="3.4" fill="#bfe8fa" stroke="none"/>`,
+  hay: `<path d="M4 20h16l-1.6-10H5.6z" fill="#e8c860"/><path d="M5.6 10L8 4M10 10l1-6M14 10l-1-6M18.4 10L16 4M6 15h12" fill="none" stroke="#b8942a"/>`,
+  circus: `<path d="M3 21V12l9-8 9 8v9z" fill="#e8523a"/><path d="M12 4v17M7.4 8l.6 13M16.6 8L16 21" fill="none" stroke="#fff" stroke-width="1.6"/><path d="M12 4V1.6h3.4" fill="none"/>`,
+  rescue: `<rect x="2.6" y="8" width="18.8" height="8" rx="4" fill="#f0cfa6" transform="rotate(-35 12 12)"/><path d="M10 7l7 9M13.6 8l1.4 1.8M11 11.4l1.4 1.8" fill="none" stroke="#c4713a" transform="rotate(0)"/>`,
+  medal: `<path d="M7 2l4 7M17 2l-4 7" fill="none" stroke="#e8365d" stroke-width="2.4"/><circle cx="12" cy="15" r="6.4" fill="#f2c22e"/><path d="M12 11.6l1.2 2.4 2.6.4-1.9 1.8.5 2.6-2.4-1.3-2.4 1.3.5-2.6-1.9-1.8 2.6-.4z" fill="#fff" stroke="none"/>`,
+  globe: `<circle cx="12" cy="12" r="9.2" fill="#58b8e8"/><path d="M6 8c3-2 5 1 3 3s-1 4 1 5M14 5c3 1 5 3 5 6-3 0-4 2-3 4" fill="#58b84a" stroke="#2f7a3a"/>`,
+  bottle: `<path d="M10 3h4v3a4 4 0 012 3.4V20a1.4 1.4 0 01-1.4 1.4H9.4A1.4 1.4 0 018 20V9.4A4 4 0 0110 6z" fill="#fff"/><path d="M8 12h8M8 15h8" fill="none" stroke="#58b8e8"/><path d="M10 3h4v2.6h-4z" fill="#f0a0b8"/>`,
+  hand: `<path d="M6 12V6.4a1.4 1.4 0 012.8 0V11M8.8 11V4.6a1.4 1.4 0 012.8 0V11M11.6 11V5.4a1.4 1.4 0 012.8 0V12M14.4 12V8a1.4 1.4 0 012.8 0v7c0 4-2.4 6-6 6-3 0-5-1.6-6.4-4.4L3.2 13.4a1.4 1.4 0 012.4-1.4L7 14" fill="#f0cfa6"/>`,
+  carrot: `<path d="M18 6L4 20c-.6-1 .2-5 3-9l4-3z" fill="#f08a2a" transform="rotate(0)"/><path d="M14 4l1.4-2.6M16.6 7.4L20 6M14.4 6.6l5-4" fill="none" stroke="#3f8a3a" stroke-width="2"/>`,
+  steth: `<path d="M6 3v6a5 5 0 0010 0V3M11 14v1a4 4 0 008 0v-2" fill="none" stroke="#dfe6ec" stroke-width="2"/><circle cx="19" cy="11" r="2.4" fill="#f2c22e"/><circle cx="6" cy="3" r="1.4" fill="#dfe6ec" stroke="none"/><circle cx="16" cy="3" r="1.4" fill="#dfe6ec" stroke="none"/>`,
+  sick: `<circle cx="12" cy="12" r="9.2" fill="#cfe5b0"/><path d="M5.4 7l3 1.6M18.6 7l-3 1.6" fill="none"/><circle cx="8.6" cy="11" r="1.2" fill="${OUT}" stroke="none"/><circle cx="15.4" cy="11" r="1.2" fill="${OUT}" stroke="none"/><path d="M8 16.4c1.4-1.4 2.6 1 4-.2s2.4 1 4-.4" fill="none"/><path d="M19 3v5M16.5 5.5h5" stroke="#e8365d" stroke-width="2"/>`,
+  hammer: `<path d="M11 10l9 9-2 2-9-9" fill="#b98557"/><path d="M3 9l5-5 5 4-2 2-1-1-4 4z" fill="#8e9aa6"/>`,
+  turn: `<path d="M19.4 12a7.4 7.4 0 11-2.2-5.3" fill="none" stroke="#f0cd7d" stroke-width="2.4"/><path d="M19.6 3.6v5h-5z" fill="#f0cd7d" stroke="#f0cd7d"/>`,
+  remove: `<path d="M6 6l12 12M18 6L6 18" fill="none" stroke="#d6321f" stroke-width="3.2"/>`,
+  overview: `<rect x="4" y="3" width="16" height="18" rx="2" fill="#fff"/><path d="M8 8h8M8 12h8M8 16h5" fill="none"/><circle cx="17" cy="17" r="3.6" fill="#58b84a"/><path d="M15.4 17l1.2 1.2 2-2.4" fill="none" stroke="#fff" stroke-width="1.4"/>`,
+  care: `<path d="M12 21C4 15 2.6 10.6 4.4 7.4 6.2 4.4 10 4.8 12 8c2-3.2 5.8-3.6 7.6-.6 1.8 3.2.4 7.6-7.6 13.6z" fill="#e8365d"/><path d="M12 9v6M9 12h6" stroke="#fff" stroke-width="2"/>`,
+};
+/** Habitat panel: item, origin, care and tab icons. */
+export const uiIcon = (name: string, size = 20): string => svg(HABITAT_UI[name] ?? MOOD.paw, size);
+
+const EMOJI2: Record<string, string> = {
+  "🥣": "food", "💧": "water", "⚽": "toy", "🛖": "shelter", "🌿": "plant", "🪨": "rock", "🫧": "pool", "🌾": "hay",
+  "🎪": "circus", "🩹": "rescue", "🏅": "medal", "🌍": "globe", "🍼": "bottle", "🤚": "hand", "🥕": "carrot", "🩺": "steth",
+  "🤒": "sick", "🔨": "hammer", "⟳": "turn", "✖": "remove",
+};
+for (const [emoji, name] of Object.entries(EMOJI2)) EMOJI[emoji] = () => svg(HABITAT_UI[name], 16);
