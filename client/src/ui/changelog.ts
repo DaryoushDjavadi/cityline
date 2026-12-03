@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.67",
+    at: "3. Dez 2026, 14:10 Uhr",
+    title: "Feedback-Tafel: erst das Detail, dann zum Ort",
+    items: [
+      "Auf der Feedback-Tafel im Erlebnispark öffnet ein Klick auf einen Kommentar oder ein Top-Thema jetzt ein Detail: wer spricht, worum es geht, der Ort als Text und Zahlen aus dem Parkzustand. Die Kategorien bleiben. Der Sprung zum Ort erfolgt erst, wenn du im Detail „Gehege zeigen“, „Bahn zeigen“, „Stand zeigen“ oder „Zum Ort“ wählst — nicht mehr sofort beim Anklicken des Eintrags.",
+      "Einträge ohne bestimmten Ort (zum Beispiel ein allgemeines Lob zum ganzen Park) haben ein Detail ohne Sprung-Knopf. „Zurück zur Liste“ schließt nur das Detail. Am Desktop sitzt die Tafel vollständig über Hinweis und Bauleiste. Am Handy ist das Detail vollständig erreichbar, nichts wird abgeschnitten. Stadt, Fahrphysik und der übrige Look sind unverändert.",
+    ],
+  },
+
+
+  {
     version: "0.66",
     at: "3. Dez 2026, 13:56 Uhr",
     title: "Personal-Liste: Lohn, Schulen, Entlassen, Wünsche und Lob",
