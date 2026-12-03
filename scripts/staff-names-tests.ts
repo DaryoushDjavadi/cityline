@@ -9,6 +9,7 @@ import {
   parkIndex, pickStaffFirstName, staffLabel, stepZoo, zooOf,
   type CityState, type ZooOp,
 } from "../shared/src/index.ts";
+import { clampSignRect, ownerOnScreen, signWouldMislead } from "../client/src/render/staffSignClip.ts";
 
 let checks = 0;
 function ok(condition: unknown, message: string): void {
@@ -125,6 +126,27 @@ function park(seed = 11): CityState {
   for (let i = 0; i < MAX_ACTS; i += 1) ok(run(city, { op: "act", tile: tiles[i], kind: i % 2 ? "mascot" : "artist" }).ok, "act");
   const all = [...zoo(city).janitorNames!, ...zoo(city).acts!.map((a) => a.name)];
   ok(all.length === JANITOR.max + MAX_ACTS && new Set(all).size === all.length, "full crew still has unique first names");
+}
+
+{
+  const inset = { top: 80, bottom: 120 };
+  const kept = clampSignRect(400, 300, 120, 28, 800, 600, inset);
+  ok(kept.x === 400 && kept.y === 300, "sign already in the park gap stays put");
+  const under = clampSignRect(400, 90, 120, 28, 800, 600, inset);
+  ok(Math.abs(under.y - (80 + 6 + 28)) < 0.01, `sign under the header is pushed down (y=${under.y})`);
+  ok(under.x === 400, "pushing down does not move the sign sideways");
+  const offLeft = clampSignRect(20, 300, 120, 28, 800, 600, inset);
+  ok(Math.abs(offLeft.x - (6 + 60)) < 0.01, `sign off the left edge is pulled in (x=${offLeft.x})`);
+  const offRight = clampSignRect(790, 300, 120, 28, 800, 600, inset);
+  ok(Math.abs(offRight.x - (800 - 6 - 60)) < 0.01, `sign off the right edge is pulled in (x=${offRight.x})`);
+  const overBar = clampSignRect(400, 590, 120, 28, 800, 600, inset);
+  ok(overBar.y <= 600 - 120 - 6, "sign in the build bar is pushed up");
+  const wide = clampSignRect(400, 300, 900, 28, 800, 600, inset);
+  ok(Math.abs(wide.x - 400) < 0.01, "a sign wider than the gap is centred");
+  ok(ownerOnScreen(400, 300, 800, 600, inset), "owner in the gap is on screen");
+  ok(!ownerOnScreen(-80, 300, 800, 600, inset), "owner far off the left is off screen");
+  ok(!signWouldMislead(400, 300, 28, 400, 330, [{ x: 520, y: 330 }]), "sign still closer to its own figure is fine");
+  ok(signWouldMislead(500, 300, 28, 400, 330, [{ x: 510, y: 320 }]), "sign closer to someone else is misleading");
 }
 
 console.log(`staff-names-tests: ${checks} checks ok`);

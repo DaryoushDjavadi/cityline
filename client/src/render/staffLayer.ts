@@ -6,6 +6,7 @@
 import * as THREE from "three";
 import { PARK_SIZE, PARK_TILE, TILE, litterTargets, staffLabel, walkable, type ZooState } from "../../../shared/src/index.ts";
 import { ballPart as ball, box, compose, cylPart as cyl, buildPersonModels, type Part } from "./models.ts";
+import { clampSignRect, ownerOnScreen, signWouldMislead, type SignInset } from "./staffSignClip.ts";
 
 const HALF = (PARK_SIZE * PARK_TILE) / 2;
 const WALK_Y = 0.08;
@@ -132,23 +133,13 @@ function makeSign(text: string): THREE.Sprite {
     map: staffSignTexture(text),
     transparent: true,
     depthWrite: false,
+    depthTest: false,
   }));
   sprite.center.set(0.5, 0);
-  sprite.renderOrder = 5;
+  // Above habitats, roofs, stands and figures; HTML bars stay on top as CSS.
+  sprite.renderOrder = 10;
   sprite.userData.text = text;
   return sprite;
-}
-
-function placeSign(sign: THREE.Sprite, x: number, y: number, z: number, camera: THREE.PerspectiveCamera, screenH: number, walking: boolean): void {
-  sign.position.set(x, y, z);
-  const fov = camera.fov * (Math.PI / 180);
-  const dist = camera.position.distanceTo(sign.position);
-  const worldPerPx = (2 * Math.max(0.8, dist) * Math.tan(fov / 2)) / Math.max(1, screenH);
-  // First person: a modest badge. Iso/orbit: large enough to read at the usual zoom.
-  const height = walking
-    ? Math.min(0.18, Math.max(0.1, worldPerPx * 16))
-    : Math.min(1.7, Math.max(0.4, worldPerPx * 22));
-  sign.scale.set(height * SIGN_ASPECT, height, 1);
 }
 
 function disposeSign(sign: THREE.Sprite, root: THREE.Object3D): void {
@@ -176,6 +167,7 @@ export class StaffLayer {
   private readonly dummy = new THREE.Object3D();
   private readonly color = new THREE.Color();
   private readonly shared = { head: null as THREE.MeshStandardMaterial | null };
+  private readonly scratch = new THREE.Vector3();
 
   constructor(private readonly scene: THREE.Scene, private readonly material: THREE.MeshStandardMaterial, private readonly low: boolean) {
     for (const model of buildPersonModels()) if (model.key === "idle" || model.key === "walkL" || model.key === "walkR") this.poses.set(model.key, { body: model.body, head: model.head });
@@ -452,7 +444,7 @@ export class StaffLayer {
     }
   }
 
-  update(dt: number, camera?: THREE.PerspectiveCamera, screenH = 800, walking = false): void {
+  update(dt: number, camera?: THREE.PerspectiveCamera, screenW = 1280, screenH = 800, walking = false, inset: SignInset = { top: 0, bottom: 0 }): void {
     this.time += dt;
     const t = this.time;
     for (const act of this.acts) {
@@ -478,16 +470,77 @@ export class StaffLayer {
     }
     for (const janitor of this.janitors) this.stepJanitor(janitor, Math.min(dt, 0.1), t);
     if (camera) {
+      const homes: { sign: THREE.Sprite; x: number; y: number; z: number }[] = [];
       for (const janitor of this.janitors) {
         const bob = janitor.group.position.y;
-        placeSign(janitor.sign, janitor.x, 2.18 + bob, janitor.z, camera, screenH, walking);
+        homes.push({ sign: janitor.sign, x: janitor.x, y: 2.18 + bob, z: janitor.z });
       }
       for (const act of this.acts) {
         const bounce = act.fig ? act.fig.group.position.y : (act.arm ? act.arm.position.y - 0.85 : 0);
         const height = act.fig ? 2.02 + bounce : 2.28 + Math.max(0, bounce);
-        placeSign(act.sign, act.group.position.x, height, act.group.position.z, camera, screenH, walking);
+        homes.push({ sign: act.sign, x: act.group.position.x, y: height, z: act.group.position.z });
+      }
+      const clip = walking ? { top: 0, bottom: 0 } : inset;
+      const owners = homes.map((home) => this.projectScreen(home.x, home.y, home.z, camera, screenW, screenH));
+      for (let i = 0; i < homes.length; i += 1) {
+        this.placeSign(homes[i], camera, screenW, screenH, walking, clip, owners[i], owners.filter((_, k) => k !== i));
       }
     }
+  }
+
+  private projectScreen(x: number, y: number, z: number, camera: THREE.PerspectiveCamera, screenW: number, screenH: number): { x: number; y: number; z: number } {
+    this.scratch.set(x, y, z).project(camera);
+    return { x: (this.scratch.x * 0.5 + 0.5) * screenW, y: (-this.scratch.y * 0.5 + 0.5) * screenH, z: this.scratch.z };
+  }
+
+  private placeSign(
+    home: { sign: THREE.Sprite; x: number; y: number; z: number },
+    camera: THREE.PerspectiveCamera,
+    screenW: number,
+    screenH: number,
+    walking: boolean,
+    inset: SignInset,
+    owner: { x: number; y: number; z: number },
+    others: { x: number; y: number }[],
+  ): void {
+    const sign = home.sign;
+    sign.position.set(home.x, home.y, home.z);
+    const fov = camera.fov * (Math.PI / 180);
+    const dist = camera.position.distanceTo(sign.position);
+    const worldPerPx = (2 * Math.max(0.8, dist) * Math.tan(fov / 2)) / Math.max(1, screenH);
+    // First person: a modest badge. Iso/orbit: large enough to read at the usual zoom.
+    const height = walking
+      ? Math.min(0.18, Math.max(0.1, worldPerPx * 16))
+      : Math.min(1.7, Math.max(0.4, worldPerPx * 22));
+    sign.scale.set(height * SIGN_ASPECT, height, 1);
+    const ndc = this.scratch.set(home.x, home.y, home.z).project(camera);
+    const pxW = height * SIGN_ASPECT / worldPerPx;
+    const pxH = height / worldPerPx;
+    const rawX = (ndc.x * 0.5 + 0.5) * screenW;
+    const rawY = (-ndc.y * 0.5 + 0.5) * screenH;
+    const visible = ownerOnScreen(owner.x, owner.y, screenW, screenH, inset);
+    let sx = rawX;
+    let sy = rawY;
+    if (visible) {
+      const full = clampSignRect(rawX, rawY, pxW, pxH, screenW, screenH, inset);
+      const vert = clampSignRect(rawX, rawY, pxW, pxH, screenW, screenH, { ...inset, left: 0, right: 0 });
+      // Prefer the full clamp; if that would sit over someone else, keep only the vertical nudge.
+      if (!signWouldMislead(full.x, full.y, pxH, owner.x, owner.y, others)) {
+        sx = full.x;
+        sy = full.y;
+      } else if (!signWouldMislead(rawX, vert.y, pxH, owner.x, owner.y, others)) {
+        sx = rawX;
+        sy = vert.y;
+      }
+    }
+    if (sx !== rawX || sy !== rawY) {
+      this.scratch.set((sx / screenW) * 2 - 1, -(sy / screenH) * 2 + 1, ndc.z).unproject(camera);
+      sign.position.copy(this.scratch);
+    }
+    sign.userData.left = sx - pxW / 2;
+    sign.userData.right = sx + pxW / 2;
+    sign.userData.top = sy - pxH;
+    sign.userData.bottom = sy;
   }
 
   private stepJanitor(j: Janitor, dt: number, t: number): void {
@@ -565,10 +618,20 @@ export class StaffLayer {
   }
 
   /** Name signs currently drawn (tests and screenshots). */
-  labels(): { x: number; y: number; z: number; text: string }[] {
-    const out: { x: number; y: number; z: number; text: string }[] = [];
-    for (const janitor of this.janitors) if (janitor.sign.visible) out.push({ x: janitor.sign.position.x, y: janitor.sign.position.y, z: janitor.sign.position.z, text: String(janitor.sign.userData.text ?? "") });
-    for (const act of this.acts) if (act.sign.visible) out.push({ x: act.sign.position.x, y: act.sign.position.y, z: act.sign.position.z, text: String(act.sign.userData.text ?? "") });
+  labels(): { x: number; y: number; z: number; text: string; left: number; top: number; right: number; bottom: number }[] {
+    const box = (sign: THREE.Sprite) => ({
+      x: sign.position.x,
+      y: sign.position.y,
+      z: sign.position.z,
+      text: String(sign.userData.text ?? ""),
+      left: Number(sign.userData.left ?? 0),
+      top: Number(sign.userData.top ?? 0),
+      right: Number(sign.userData.right ?? 0),
+      bottom: Number(sign.userData.bottom ?? 0),
+    });
+    const out: ReturnType<StaffLayer["labels"]> = [];
+    for (const janitor of this.janitors) if (janitor.sign.visible) out.push(box(janitor.sign));
+    for (const act of this.acts) if (act.sign.visible) out.push(box(act.sign));
     return out;
   }
 

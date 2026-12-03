@@ -27,7 +27,8 @@ const line = (x0: number, y0: number, x1: number, y1: number) => {
   return out;
 };
 type Zoo = { janitors?: number; janitorNames?: string[]; acts?: { tile: number; kind: string; name: string }[]; visitors: number };
-type Staff = { janitors: { x: number; z: number; name: string }[]; acts: { x: number; z: number; name: string; kind: string }[]; labels: { x: number; y: number; z: number; text: string }[] };
+type Staff = { janitors: { x: number; z: number; name: string }[]; acts: { x: number; z: number; name: string; kind: string }[]; labels: { x: number; y: number; z: number; text: string; left: number; top: number; right: number; bottom: number }[] };
+type Chrome = { top: number; bottom: number; width: number; height: number };
 const zooState = (page: Page) => e2e<Zoo>(page, "zoo");
 const zooCmd = (page: Page, zoo: Record<string, unknown>) => e2e<{ funds: number; revision: number }>(page, "apply", { type: "zoo", zoo });
 const staffOf = (page: Page) => pk<Staff>(page, "staff");
@@ -105,14 +106,44 @@ function assertNames(z: Zoo, label: string): void {
   check(new Set(all).size === all.length, `${label}: alle Vornamen eindeutig`);
 }
 
-async function checkLabels(page: Page, label: string, expect: number): Promise<Staff> {
+const chromeOf = (page: Page) => page.evaluate((): Chrome => {
+  const top = document.querySelector<HTMLElement>(".pk-top")?.getBoundingClientRect();
+  const bar = document.querySelector<HTMLElement>("#pk-build")?.getBoundingClientRect();
+  return { top: top?.bottom ?? 0, bottom: bar?.top ?? window.innerHeight, width: window.innerWidth, height: window.innerHeight };
+});
+
+async function checkLabels(page: Page, label: string, expect: number, clipUi = true): Promise<Staff> {
   const staff = await staffOf(page);
   const texts = staff.labels.map((entry) => entry.text);
   check(texts.length >= expect, `${label}: ${texts.length} Schilder sichtbar (erwartet ≥ ${expect})`);
   check(texts.every((t) => /^(Hausmeister|Straßenkünstler|Maskottchen) /.test(t)), `${label}: Schilder im Format „Rolle Vorname“ (${texts.join(" · ")})`);
   check(new Set(texts).size === texts.length, `${label}: Schildtexte eindeutig`);
   check(!texts.some((t) => /Besucher|Gast/i.test(t)), `${label}: keine Besucherschilder`);
+  if (clipUi) {
+    const chrome = await chromeOf(page);
+    for (const entry of staff.labels) {
+      check(entry.top >= chrome.top - 1, `${label}: „${entry.text}“ vollständig unter der Kopfliste (oben ${entry.top.toFixed(1)}, Leiste ${chrome.top.toFixed(1)})`);
+      check(entry.bottom <= chrome.bottom + 1, `${label}: „${entry.text}“ vollständig über der Bauleiste (unten ${entry.bottom.toFixed(1)}, Leiste ${chrome.bottom.toFixed(1)})`);
+      check(entry.left >= -1 && entry.right <= chrome.width + 1, `${label}: „${entry.text}“ im Bild (${entry.left.toFixed(0)}–${entry.right.toFixed(0)} bei Breite ${chrome.width})`);
+    }
+  }
   return staff;
+}
+
+async function cropLabel(page: Page, text: string, file: string): Promise<void> {
+  const box = await page.evaluate((want) => {
+    const staff = (window as unknown as { __citylineE2E: { parkUi(): { staff(): { labels: { text: string; left: number; top: number; right: number; bottom: number }[] } } } }).__citylineE2E.parkUi().staff();
+    const entry = staff.labels.find((row) => row.text === want) ?? staff.labels.slice().sort((a, b) => a.top - b.top)[0];
+    if (!entry) return null;
+    const pad = 40;
+    const x = Math.max(0, Math.floor(entry.left - pad));
+    const y = Math.max(0, Math.floor(entry.top - pad));
+    const right = Math.min(window.innerWidth, Math.ceil(entry.right + pad));
+    const bottom = Math.min(window.innerHeight, Math.ceil(entry.bottom + pad));
+    return { x, y, width: Math.max(8, right - x), height: Math.max(8, bottom - y), text: entry.text };
+  }, text);
+  check(!!box, `${file}: Close-crop für „${text}“`);
+  if (box) await page.screenshot({ path: path.join(SHOTS, file), clip: box });
 }
 
 async function runView(page: Page, tag: string, withWalk: boolean): Promise<void> {
@@ -129,19 +160,22 @@ async function runView(page: Page, tag: string, withWalk: boolean): Promise<void
       : { nah: [P(20, 36), 13, 0.55] as const, iso: [P(20, 36), 32, 0.7] as const };
   await pk(page, "lookAt", ...cam.nah);
   await page.waitForTimeout(600);
-  await checkLabels(page, `${label} nah`, 4);
+  const nah = await checkLabels(page, `${label} nah`, 4);
   await shot(page, `${prefix}01-nah.png`);
+  const topSign = nah.labels.slice().sort((a, b) => a.top - b.top)[0]?.text ?? "Straßenkünstler Klaus";
+  await cropLabel(page, topSign, `${prefix}01-nah-oben.png`);
   await pk(page, "lookAt", ...cam.iso);
   await page.waitForTimeout(500);
   await checkLabels(page, `${label} Iso`, 4);
   await shot(page, `${prefix}02-iso.png`);
+  await cropLabel(page, "Hausmeister Bernd", `${prefix}02-iso-bernd.png`);
   if (withWalk) {
     check(await pk<boolean>(page, "walkEnter"), `${label}: Zu Fuß startet`);
     const staff = await staffOf(page);
     // Stand on the path in front of the gate, look toward the crew, slightly down.
     await pk(page, "walkAt", 20, 33, Math.PI, -0.55);
     await page.waitForTimeout(400);
-    await checkLabels(page, `${label} Zu Fuß`, 1);
+    await checkLabels(page, `${label} Zu Fuß`, 1, false);
     await shot(page, `${prefix}03-zu-fuss.png`);
     await pk(page, "walkExit");
     await page.waitForTimeout(300);
