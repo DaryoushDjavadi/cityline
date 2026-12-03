@@ -28,7 +28,10 @@ import {
   type ParkObject,
   type Walker,
   type ZooState,
+  climateAt,
+  type Climate,
 } from "../../../shared/src/index.ts";
+import { goldenAmount, nightAmount, sunElevation } from "./look.ts";
 import { ZooLayer, type Reaction, type ZooSite } from "./zooLayer.ts";
 import { buildPersonModels } from "./models.ts";
 import { HabitatDressing, SPOT_SIZE, itemScale, spotFromOffset, spotOffset } from "./habitatDressing.ts";
@@ -177,6 +180,11 @@ export class ParkScene {
   readonly crowd = new ParkCrowd(7);
   readonly target = new THREE.Vector3(0, 0, 14);
   private readonly sun: THREE.DirectionalLight;
+  private readonly hemi: THREE.HemisphereLight;
+  private readonly rain: THREE.Points;
+  private readonly rainPositions: Float32Array;
+  private tick = 0;
+  private lookKey = "";
   /** Graphics style (Standard / Pixel-Art / Comic). */
   private fx!: StyleFx;
   azimuth = 0;
@@ -260,6 +268,7 @@ export class ParkScene {
     this.scene.fog = new THREE.Fog(0xd8e6e2, 140, 320);
     const hemi = new THREE.HemisphereLight(0xfff1da, 0x6e6044, 1.45);
     const sun = new THREE.DirectionalLight(0xffe2b4, 2.5);
+    this.hemi = hemi;
     this.sun = sun;
     sun.position.set(34, 58, 22);
     if (!low) {
@@ -272,6 +281,21 @@ export class ParkScene {
       sun.shadow.radius = 3;
     }
     this.scene.add(hemi, sun);
+    this.rainPositions = new Float32Array(700 * 3);
+    for (let i = 0; i < 700; i += 1) {
+      this.rainPositions[i * 3] = (Math.random() - 0.5) * 90;
+      this.rainPositions[i * 3 + 1] = Math.random() * 28;
+      this.rainPositions[i * 3 + 2] = (Math.random() - 0.5) * 90;
+    }
+    const rainGeo = new THREE.BufferGeometry();
+    rainGeo.setAttribute("position", new THREE.BufferAttribute(this.rainPositions, 3));
+    this.rain = new THREE.Points(
+      rainGeo,
+      new THREE.PointsMaterial({ color: 0xb7c9d8, size: 0.42, transparent: true, opacity: 0.62, depthWrite: false }),
+    );
+    this.rain.visible = false;
+    this.rain.frustumCulled = false;
+    this.scene.add(this.rain);
 
     const meadow = meadowTexture();
     meadow.repeat.set(4, 4);
@@ -428,6 +452,7 @@ export class ParkScene {
 
   /** Rebuild the layout (only when tiles/habitats changed) and the animals. */
   sync(zoo: ZooState, tick: number): void {
+    this.tick = tick;
     const park = zoo.park;
     if (!park) return;
     const rides = rideRefs(zoo.coasters);
@@ -932,8 +957,14 @@ export class ParkScene {
       this.ring.position.set(pose.x, 0.08, pose.z);
       this.ring.scale.setScalar(r * (1 + Math.sin(this.time * 4) * 0.05));
     }
+    const climate = climateAt(this.tick);
+    this.applyClimate(climate);
+    this.stepRain(Math.min(dt, 0.1));
     const focus = this.riding ? this.rideFocus : this.walking ? this.camera.position.clone().add(new THREE.Vector3(0, 0, -8).applyQuaternion(this.camera.quaternion)) : this.target;
-    if (!this.fx.render(this.scene, this.camera, { focus, sun: this.sun, hazeRange: [0.9, 3.2], hazeAmount: 0.45 })) this.renderer.render(this.scene, this.camera);
+    const night = nightAmount(climate.hour);
+    const rainy = climate.weather === "rain";
+    const haze = rainy ? 0.62 : 0.45 * (1 - night * 0.35);
+    if (!this.fx.render(this.scene, this.camera, { focus, sun: this.sun, hazeRange: [0.9, 3.2], hazeAmount: haze })) this.renderer.render(this.scene, this.camera);
     return events;
   }
 
@@ -1272,10 +1303,73 @@ export class ParkScene {
     };
   }
 
+
+  /**
+   * Park light follows the city's clock and weather. Night is only slightly darker and stays
+   * readable; evening is a soft gold, not a gloomy filter. The usual concept-art look is the noon baseline.
+   */
+  private applyClimate(climate: Climate): void {
+    const key = `${climate.clock}:${climate.weather}:${climate.daylight.toFixed(3)}`;
+    if (key === this.lookKey) return;
+    this.lookKey = key;
+    const night = nightAmount(climate.hour);
+    const gold = goldenAmount(climate.hour);
+    const elev = sunElevation(climate.hour);
+    const rainy = climate.weather === "rain";
+    const cloudy = climate.weather === "cloud" || rainy;
+    // Compress the city's daylight so night stays only a little darker (never pitch black).
+    const shade = 0.86 + 0.14 * ((climate.daylight - 0.14) / 0.86);
+    const wet = rainy ? 0.78 : cloudy ? 0.9 : 1;
+
+    const dayBg = new THREE.Color(0xcfe3ea);
+    const eveBg = new THREE.Color(0xf7c48a);
+    const nightBg = new THREE.Color(0xb9c6d4);
+    const bg = dayBg.clone().lerp(eveBg, Math.min(1, gold * 1.15) * (1 - night)).lerp(nightBg, night * 0.55);
+    if (rainy) bg.lerp(new THREE.Color(0xc5ced4), 0.35);
+    this.scene.background = bg;
+    const fog = this.scene.fog as THREE.Fog;
+    fog.color.copy(bg).lerp(new THREE.Color(0xd8e6e2), 0.25);
+    fog.near = rainy ? 90 : 140;
+    fog.far = rainy ? 220 : 320;
+
+    this.hemi.color.set(0xfff1da).lerp(new THREE.Color(0xffd089), Math.min(1, gold * 1.2)).lerp(new THREE.Color(0xe4e8f2), night);
+    this.hemi.groundColor.set(0x6e6044).lerp(new THREE.Color(0x5e625c), night);
+    this.hemi.intensity = 1.45 * shade * (rainy ? 0.92 : 1);
+
+    this.sun.color.set(0xffe2b4).lerp(new THREE.Color(0xffb060), Math.min(1, gold * 1.15)).lerp(new THREE.Color(0xd8dceb), night);
+    this.sun.intensity = 2.5 * shade * wet * (0.92 + elev * 0.08);
+    const heading = 0.55;
+    const height = 22 + elev * 42 - gold * 12;
+    const ring = 36 + (1 - elev) * 22;
+    this.sun.position.set(Math.sin(heading) * ring, height, Math.cos(heading) * ring);
+    this.sun.castShadow = !this.low && night < 0.85;
+    this.rain.visible = rainy;
+    this.renderer.toneMappingExposure = 1.08 + gold * 0.04 + night * 0.05;
+  }
+
+  private stepRain(dt: number): void {
+    if (!this.rain.visible) return;
+    this.rain.position.set(this.target.x, 0, this.target.z);
+    const speed = 22 * dt;
+    for (let i = 0; i < 700; i += 1) {
+      let y = this.rainPositions[i * 3 + 1] - speed * (0.75 + (i % 5) * 0.1);
+      if (y < 0) {
+        y = 8 + Math.random() * 20;
+        this.rainPositions[i * 3] = (Math.random() - 0.5) * 90;
+        this.rainPositions[i * 3 + 2] = (Math.random() - 0.5) * 90;
+      }
+      this.rainPositions[i * 3 + 1] = y;
+    }
+    const attr = this.rain.geometry.getAttribute("position") as THREE.BufferAttribute;
+    attr.needsUpdate = true;
+  }
+
   dispose(): void {
     // Free the WebGL context right away: every visit makes a fresh canvas, and leaked contexts
     // push the browser over its limit (the city context gets dropped, new scenes fail to start).
     // (Geometries are cached and partly shared with the city, so they are not disposed here.)
+    this.rain.geometry.dispose();
+    (this.rain.material as THREE.PointsMaterial).dispose();
     this.fx.dispose();
     this.dressing.dispose();
     this.coasters.dispose();

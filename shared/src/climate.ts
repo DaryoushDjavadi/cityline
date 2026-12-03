@@ -7,6 +7,13 @@ export const DAY_TICKS = 600;
 export const NEW_CITY_HOUR = 7;
 export const NEW_CITY_TICK = Math.round((NEW_CITY_HOUR / 24) * DAY_TICKS);
 
+/** From this temperature on, drink stands in the park sell more (RCT-like thirst). */
+export const HOT_C = 26;
+/** Visitors while it rains, relative to a dry day (server-authoritative). */
+export const RAIN_VISIT_FACTOR = 0.6;
+/** Drink-stand demand multiplier when it is hot. */
+export const HEAT_DRINK_FACTOR = 1.7;
+
 export type WeatherKind = "clear" | "cloud" | "rain";
 
 export interface Climate {
@@ -20,6 +27,10 @@ export interface Climate {
   weather: WeatherKind;
   clock: string;
   weatherLabel: string;
+  /** Celsius, same tick as weather and the clock (no second clock). */
+  tempC: number;
+  /** True when tempC is at least HOT_C. */
+  hot: boolean;
   /** 0 = midnight dark, 1 = noon bright. */
   daylight: number;
   /** 0 quiet … 1 packed streets (rush hour). */
@@ -40,6 +51,7 @@ export function climateAt(tick: number): Climate {
   const daylight = daylightCurve(hourFloat);
   const streetActivity = streetActivityAt(hourFloat);
   const rushHour = streetActivity >= 0.85;
+  const tempC = temperatureC(safe, hourFloat, weather);
   return {
     tick: safe,
     phase,
@@ -50,6 +62,8 @@ export function climateAt(tick: number): Climate {
     weather,
     clock: `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`,
     weatherLabel: weather === "rain" ? "Regen" : weather === "cloud" ? "Bewölkt" : "Klar",
+    tempC,
+    hot: tempC >= HOT_C,
     daylight,
     streetActivity,
     rushHour,
@@ -116,6 +130,20 @@ function weatherAt(tick: number): WeatherKind {
   return "clear";
 }
 
+/**
+ * Simple shared temperature (°C): a daily curve (coolest before dawn, warmest mid-afternoon),
+ * a stable per-day offset, then cooler when cloudy or rainy. No second clock — same tick as weather.
+ */
+function temperatureC(tick: number, hour: number, weather: WeatherKind): number {
+  const wave = Math.cos(((hour - 14.5) / 24) * 2 * Math.PI);
+  const day = Math.floor(tick / DAY_TICKS);
+  const offset = (climateHash(day * 997 + 7) % 11) - 3;
+  let temp = 18 + wave * 8 + offset;
+  if (weather === "cloud") temp -= 2;
+  if (weather === "rain") temp -= 5;
+  return Math.round(Math.max(6, Math.min(38, temp)));
+}
+
 /** Smooth daylight for lighting (peaks at noon). Night stays dim, never zero. */
 function daylightCurve(hour: number): number {
   const noon = 1 - Math.abs(hour - 12) / 12;
@@ -128,6 +156,7 @@ function climateHash(value: number): number {
   x = Math.imul(x ^ (x >>> 15), 0x846ca68b);
   return (x ^ (x >>> 16)) >>> 0;
 }
+
 
 /**
  * How much visible street life there is (pedestrians, residents outside, cars on

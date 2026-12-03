@@ -4,6 +4,7 @@
  * the solo worker and coop clients compute the same births, names and genes.
  */
 import type { ApplyResult, CityState } from "./types.ts";
+import { climateAt, RAIN_VISIT_FACTOR } from "./climate.ts";
 import { MILESTONE_MASK, VISITORS_PER_BIN, freshMilestones, parkStars, type StarInput, type StarReport } from "./stars.ts";
 import {
   HABITAT_COST,
@@ -722,7 +723,8 @@ export function stepZoo(city: CityState): void {
     // Open roller coasters draw extra visitors (more for exciting ones).
     const thrill = report.summary.rides.filter((ride) => ride.state === "open").reduce((sum, ride) => sum + ride.excitement, 0);
     const appeal = zooAppeal(zoo, report.shown) * report.economy.factor * (1 + Math.min(0.35, thrill * 0.035));
-    zoo.visitors = Math.round(Math.min(appeal * 7, 25 + pop * 0.5) * report.economy.entry.factor);
+    const wet = climateAt(city.tick).weather === "rain" ? RAIN_VISIT_FACTOR : 1;
+    zoo.visitors = Math.round(Math.min(appeal * 7, 25 + pop * 0.5) * report.economy.entry.factor * wet);
     stepLitter(city, zoo, report.summary);
     const now = parkReport(zoo, city.tick)!.economy;
     zoo.satisfaction = now.satisfaction;
@@ -1005,7 +1007,8 @@ export function parkReport(zoo: ZooState, tick = 0): { economy: ParkEconomy; sum
     count += 1;
   }
   const staff = staffForReport(zoo, tick);
-  const economy = count > 0 ? parkEconomy(summary, zoo.visitors, mood / count, speciesCount(zoo, shown), zoo.prices, zoo.entry, staff) : parkEconomy(summary, 0, 50, 0, zoo.prices, zoo.entry, staff);
+  const climate = climateAt(tick);
+  const economy = count > 0 ? parkEconomy(summary, zoo.visitors, mood / count, speciesCount(zoo, shown), zoo.prices, zoo.entry, staff, climate) : parkEconomy(summary, 0, 50, 0, zoo.prices, zoo.entry, staff, climate);
   return { economy, summary, shown, count };
 }
 

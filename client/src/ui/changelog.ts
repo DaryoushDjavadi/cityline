@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.71",
+    at: "3. Dez 2026, 19:11 Uhr",
+    title: "Wetter und Tageszeit im Park",
+    items: [
+      "Im Erlebnispark gelten dieselbe Uhrzeit und dasselbe Wetter wie in der Stadt. Oben siehst du die Uhr, Sonne, Wolken oder Regen und die Temperatur. Neue Spiele beginnen weiter um 07:00 Uhr.",
+      "Am Abend wird das Licht warm und weich. Nachts wird der Park nur leicht dunkler und bleibt hell lesbar, nie stockfinster.",
+      "Bei Regen siehst du den Regen im Park, und es kommen weniger Besucher. Ist es heiß (ab 26 °C), verkaufen die Getränkestände mehr.",
+    ],
+  },
+
+  {
     version: "0.70",
     at: "3. Dez 2026, 18:30 Uhr",
     title: "Achterbahn-Schienen über Gehege",
