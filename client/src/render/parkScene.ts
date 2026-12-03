@@ -216,6 +216,15 @@ export class ParkScene {
   private rideKmh = 0;
   private readonly rideLook = new THREE.Matrix4();
   private readonly rideQuat = new THREE.Quaternion();
+  /** Ride camera presets: 0 in the seat, 1 chase, 2 side, 3 helicopter, 4 fixed trackside. */
+  private rideCam = 0;
+  private rideBlend = 1;
+  private readonly rideFrom = { position: new THREE.Vector3(), quaternion: new THREE.Quaternion(), fov: 68 };
+  private readonly rideSmooth = new THREE.Vector3();
+  private readonly rideAim = new THREE.Vector3();
+  private rideAimReady = false;
+  private rideFocus = new THREE.Vector3();
+  private readonly rideUp = new THREE.Vector3(0, 1, 0);
   private layoutKey = "";
   private grid: Uint8Array = new Uint8Array(PARK_TILES);
   private time = 0;
@@ -907,7 +916,7 @@ export class ParkScene {
       this.ring.position.set(pose.x, 0.08, pose.z);
       this.ring.scale.setScalar(r * (1 + Math.sin(this.time * 4) * 0.05));
     }
-    const focus = this.riding || this.walking ? this.camera.position.clone().add(new THREE.Vector3(0, 0, -8).applyQuaternion(this.camera.quaternion)) : this.target;
+    const focus = this.riding ? this.rideFocus : this.walking ? this.camera.position.clone().add(new THREE.Vector3(0, 0, -8).applyQuaternion(this.camera.quaternion)) : this.target;
     if (!this.fx.render(this.scene, this.camera, { focus, sun: this.sun, hazeRange: [0.9, 3.2], hazeAmount: 0.45 })) this.renderer.render(this.scene, this.camera);
     return events;
   }
@@ -1033,6 +1042,9 @@ export class ParkScene {
     if (!this.coasters.running(id)) return false;
     this.flight = null;
     this.riding = { id, started: this.time };
+    this.rideCam = 0;
+    this.rideBlend = 1;
+    this.rideAimReady = false;
     this.coasters.riding = id;
     this.camera.near = 0.06;
     this.camera.fov = this.camera.aspect < 0.8 ? 80 : 68;
@@ -1064,19 +1076,169 @@ export class ParkScene {
     return this.rideKmh;
   }
 
+  /** Names of the ride cameras (German, for the on-screen label). */
+  static readonly RIDE_CAMS = ["Im Sitz", "Verfolgung", "Seitenansicht", "Übersicht", "Streckenrand"] as const;
+
+  get rideCamIndex(): number {
+    return this.rideCam;
+  }
+
+  /** Cycles to the next ride camera (the trackside one is skipped when the layout has no clear spot). */
+  cycleRideCam(step = 1): number {
+    const count = ParkScene.RIDE_CAMS.length;
+    let next = this.rideCam;
+    for (let tries = 0; tries < count; tries += 1) {
+      next = (next + step + count) % count;
+      if (next !== 4 || (this.riding && this.coasters.trackside(this.riding.id))) break;
+    }
+    this.setRideCam(next);
+    return this.rideCam;
+  }
+
+  setRideCam(index: number): void {
+    if (!this.riding || index === this.rideCam) return;
+    this.rideFrom.position.copy(this.camera.position);
+    this.rideFrom.quaternion.copy(this.camera.quaternion);
+    this.rideFrom.fov = this.camera.fov;
+    this.rideCam = index;
+    this.rideBlend = 0;
+    this.rideAimReady = false;
+    // Only the seat camera hides the front riders (it sits where they are).
+    this.coasters.riding = index === 0 ? this.riding.id : -1;
+    this.camera.near = index === 0 ? 0.06 : 0.12;
+    this.camera.updateProjectionMatrix();
+  }
+
+  private rideFov(): number {
+    const tall = this.camera.aspect < 0.8;
+    return [tall ? 80 : 68, tall ? 70 : 58, tall ? 70 : 58, tall ? 64 : 52, tall ? 56 : 44][this.rideCam];
+  }
+
+  /** Test hook: the camera pose (restoring after a ride). */
+  cameraPose(): number[] {
+    const { x, y, z } = this.camera.position;
+    return [x, y, z, this.camera.fov, this.camera.near].map((v) => Math.round(v * 100) / 100);
+  }
+
+  /** Test hook: where the ride camera is and how far from rails, posts and the ground. */
+  rideCamState(): { preset: number; name: string; x: number; y: number; z: number; track: number; post: number; blend: number; fov: number } | null {
+    if (!this.riding) return null;
+    const room = this.coasters.clearance(this.riding.id, this.camera.position);
+    const { x, y, z } = this.camera.position;
+    return { preset: this.rideCam, name: ParkScene.RIDE_CAMS[this.rideCam], x, y, z, track: room.track, post: room.post, blend: this.rideBlend, fov: this.camera.fov };
+  }
+
   private rideCamera(dt: number): void {
-    const pose = this.coasters.pose(this.riding!.id);
+    const id = this.riding!.id;
+    const pose = this.coasters.pose(id);
     if (!pose) {
       this.stopRide();
       this.placeCamera();
       return;
     }
     this.rideKmh = pose.kmh;
-    this.camera.position.copy(pose.position);
-    // Look along the track (a little ahead), roll with it; smooth so joints don't jerk.
-    this.rideLook.lookAt(pose.position, pose.position.clone().add(pose.forward), pose.up);
+    const preset = this.rideCam;
+    // Look slightly ahead along the track, roll with it; smooth so joints don't jerk.
+    if (preset === 0) {
+      this.rideLook.lookAt(pose.position, pose.position.clone().add(pose.forward), pose.up);
+      this.rideQuat.setFromRotationMatrix(this.rideLook);
+      this.rideFocus.copy(pose.position).addScaledVector(pose.forward, 8);
+      if (this.rideBlend >= 1) {
+        this.camera.position.copy(pose.position);
+        this.camera.quaternion.slerp(this.rideQuat, 1 - Math.exp(-dt * 30));
+        this.camera.fov += (this.rideFov() - this.camera.fov) * (1 - Math.exp(-dt * 8));
+        this.camera.updateProjectionMatrix();
+        this.camera.updateMatrixWorld();
+        return;
+      }
+      this.blendRide(dt, pose.position, this.rideQuat);
+      return;
+    }
+    const front = this.coasters.frame(id, -0.45);
+    const middle = this.coasters.frame(id, -2.1);
+    if (!front || !middle) return;
+    const wish = new THREE.Vector3();
+    const aim = new THREE.Vector3();
+    let follow = 8;
+    let aimRate = 12;
+    if (preset === 1) {
+      // Chase: behind the train along its recent direction of travel (not along the rails, which curl up
+      // in a loop), a little above, looking at the front of the train.
+      const back = this.coasters.frame(id, -0.45 - 3.4 - 5);
+      const chord = front.position.clone().sub((back ?? front).position).setY(0);
+      if (chord.lengthSq() < 1e-4) chord.copy(front.forward).setY(0);
+      if (chord.lengthSq() < 1e-4) chord.set(0, 0, 1);
+      chord.normalize();
+      wish.copy(front.position).addScaledVector(chord, -7.2);
+      wish.y += 2.7;
+      aim.copy(front.position).addScaledVector(front.forward, 0.8);
+      aim.y += 0.3;
+      follow = 6;
+    } else if (preset === 2) {
+      // Side: alongside the middle of the train, at rail height plus a little, looking across at it.
+      const lateral = front.forward.clone().cross(front.up).normalize();
+      wish.copy(middle.position).addScaledVector(lateral, 6);
+      wish.y += 1.6;
+      aim.copy(middle.position).addScaledVector(front.forward, 0.6);
+      aim.y += 0.35;
+      follow = 7;
+    } else if (preset === 3) {
+      // Helicopter: high above the whole layout, drifting after the train.
+      const flat = front.forward.clone().setY(0);
+      if (flat.lengthSq() < 1e-4) flat.set(0, 0, 1);
+      flat.normalize();
+      wish.copy(middle.position).addScaledVector(flat, -3.2);
+      wish.y = Math.max(this.coasters.topY(id) + 6.5, 12);
+      aim.copy(middle.position);
+      follow = 2.4;
+      aimRate = 5;
+    } else {
+      const spot = this.coasters.trackside(id);
+      if (!spot) {
+        this.setRideCam(0);
+        return;
+      }
+      wish.copy(spot.position);
+      aim.copy(front.position).addScaledVector(front.forward, 0.8);
+      follow = 100;
+      aimRate = 6;
+    }
+    wish.y = Math.max(wish.y, 0.8);
+    if (preset !== 4) this.coasters.keepClear(id, wish, 2.2);
+    if (!this.rideAimReady) {
+      this.rideSmooth.copy(wish);
+      this.rideAim.copy(aim);
+      this.rideAimReady = true;
+    } else {
+      this.rideSmooth.lerp(wish, 1 - Math.exp(-dt * follow));
+      this.rideAim.lerp(aim, 1 - Math.exp(-dt * aimRate));
+    }
+    if (preset !== 4) this.coasters.keepClear(id, this.rideSmooth, 1.6);
+    this.rideSmooth.y = Math.max(this.rideSmooth.y, 0.8);
+    const dir = this.rideAim.clone().sub(this.rideSmooth);
+    const up = Math.abs(dir.normalize().dot(this.rideUp)) > 0.94 ? front.up : this.rideUp;
+    this.rideLook.lookAt(this.rideSmooth, this.rideAim, up);
     this.rideQuat.setFromRotationMatrix(this.rideLook);
-    this.camera.quaternion.slerp(this.rideQuat, 1 - Math.exp(-dt * 30));
+    this.rideFocus.copy(this.rideAim);
+    if (this.rideBlend >= 1) {
+      this.camera.position.copy(this.rideSmooth);
+      this.camera.quaternion.copy(this.rideQuat);
+      this.camera.fov += (this.rideFov() - this.camera.fov) * (1 - Math.exp(-dt * 8));
+      this.camera.updateProjectionMatrix();
+      this.camera.updateMatrixWorld();
+      return;
+    }
+    this.blendRide(dt, this.rideSmooth, this.rideQuat);
+  }
+
+  /** Smooth hand-over from the previous preset's last pose to the new target. */
+  private blendRide(dt: number, position: THREE.Vector3, quaternion: THREE.Quaternion): void {
+    this.rideBlend = Math.min(1, this.rideBlend + dt / 0.85);
+    const t = this.rideBlend * this.rideBlend * (3 - 2 * this.rideBlend);
+    this.camera.position.copy(this.rideFrom.position).lerp(position, t);
+    this.camera.quaternion.copy(this.rideFrom.quaternion).slerp(quaternion, t);
+    this.camera.fov = this.rideFrom.fov + (this.rideFov() - this.rideFrom.fov) * t;
+    this.camera.updateProjectionMatrix();
     this.camera.updateMatrixWorld();
   }
 

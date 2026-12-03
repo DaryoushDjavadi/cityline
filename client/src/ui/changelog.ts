@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.61",
+    at: "3. Dez 2026, 06:57 Uhr",
+    title: "Mitfahren: mehrere Kameras",
+    items: [
+      "Beim Mitfahren auf einer Achterbahn gibt es jetzt fünf Kameras zum Durchschalten: Im Sitz (wie bisher), Verfolgung (hinter und leicht über dem Zug), Seitenansicht (neben dem Zug), Übersicht (Hubschrauber über der ganzen Bahn) und Streckenrand (feste Kamera an der Strecke, der Zug fährt vorbei).",
+      "Wechseln mit dem großen Knopf „Kamera“ unten (am Handy auch im Querformat gut erreichbar) oder mit der Taste C. Der Name der aktuellen Kamera steht im Knopf. Jede Fahrt beginnt im Sitz.",
+      "Die Wechsel sind weich. Verfolgung, Seite und Übersicht halten Abstand zu Schienen, Stützen und Boden, auch beim Looping-Blitz. Die Streckenrand-Kamera wird übersprungen, wenn die Bahn keinen freien Platz dafür lässt. Die Fahrphysik ist unverändert.",
+      "Beim Aussteigen (Knopf oder Esc) kommt die vorherige Parkkamera zurück. Die Kamera ist lokal: im Koop sieht jeder seine eigene.",
+    ],
+  },
+  {
     version: "0.60",
     at: "3. Dez 2026, 06:26 Uhr",
     title: "Zu Fuß: Ego-Ansicht und Hinweistafel",

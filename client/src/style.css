@@ -3903,6 +3903,21 @@ body[data-look="shot"] #ride-panel { display: none !important; }
 }
 body[data-ride="on"] #park-view .pk-top, body[data-ride="on"] #park-view .pk-build, body[data-ride="on"] #park-view .pk-hint,
 body[data-ride="on"] #park-view .pk-stats, body[data-ride="on"] #park-fx, body[data-ride="on"] #ride-panel, body[data-ride="on"] #zoo-panel { display: none !important; }
+/* Ride camera button: big, bottom centre, always inside the safe area. */
+#ride-cam {
+  position: absolute; left: 50%; bottom: max(16px, env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 6;
+  display: flex; align-items: center; gap: 10px; min-height: 56px; min-width: 176px; padding: 6px 18px 6px 14px; border-radius: 18px;
+  font: inherit; color: #f6ecd8; cursor: pointer; background: rgba(30, 22, 14, 0.78); border: 1px solid rgba(232, 190, 120, 0.55);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.32); backdrop-filter: blur(4px); touch-action: manipulation;
+}
+#ride-cam[hidden] { display: none; }
+#ride-cam .rc-text { display: flex; flex-direction: column; align-items: flex-start; line-height: 1.15; }
+#ride-cam small { font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; color: #e8be78; }
+#ride-cam kbd { font: inherit; font-weight: 800; padding: 0 5px; border-radius: 5px; background: rgba(246, 236, 216, 0.16); }
+#ride-cam b { font-size: 17px; font-weight: 800; white-space: nowrap; }
+#ride-cam:active { background: rgba(60, 42, 24, 0.9); }
+@media (pointer: coarse) { #ride-cam kbd { display: none; } }
+@media (max-height: 520px) { #ride-cam { left: auto; right: max(14px, env(safe-area-inset-right)); transform: none; bottom: max(14px, env(safe-area-inset-bottom)); } }
 @media (min-width: 1101px) and (min-height: 521px) {
   body[data-park="on"][data-ride-panel="on"] #park-view .pk-build,
   body[data-park="on"][data-ride-panel="on"] #park-view .pk-hint { left: calc((100% - 388px) / 2); max-width: calc(100% - 412px); }

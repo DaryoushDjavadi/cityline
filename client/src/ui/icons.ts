@@ -194,6 +194,7 @@ export const fbIcon = (key: string, size = 22): string => {
   if (FB_EXTRA[key]) return svg(FB_EXTRA[key], size);
   if (key === "people") return svg(MORE.people, size);
   if (key === "walk") return svg(MORE.walk, size);
+  if (key === "camera") return svg(MORE.camera, size);
   if (key === "sick") return uiIcon("sick", size);
   if (FB_SPECIES.has(key)) return speciesIcon(key, size);
   if (MOOD[key]) return svg(MOOD[key], size);
