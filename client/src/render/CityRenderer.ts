@@ -29,6 +29,8 @@ import {
   occupancyStamp,
   oceanMask,
   cellFlattened,
+  isBigTierpark,
+  tierparkRoadSide,
   vegetationRoll,
   vertexHeight,
   vertexSand,
@@ -744,8 +746,12 @@ export class CityRenderer {
         const airportLit =
           !isHubService(service) || (city.utility[index] & (POWER_BIT | WATER_BIT)) === (POWER_BIT | WATER_BIT);
         const nightWarm = this.nightLit && airportLit && (city.utility[index] & POWER_BIT) !== 0;
-        const facing = service === ServiceKind.Harbor ? Math.atan2(waterDir(city, x, y).dx, waterDir(city, x, y).dy) : service === ServiceKind.Tierpark ? roadFacing(city, x, y) : 0;
-        this.placeModel(served.key, world.x, world.z, airportLit ? (nightWarm ? 0xfff1d2 : 0xffffff) : 0x8d847c, index, this.heightOf(index), facing);
+        const lot = service === ServiceKind.Tierpark && isBigTierpark(city, index);
+        const lotSide = lot ? tierparkRoadSide(city, index) : null;
+        const facing = service === ServiceKind.Harbor ? Math.atan2(waterDir(city, x, y).dx, waterDir(city, x, y).dy) : lotSide ? Math.atan2(lotSide.dx, lotSide.dy) : service === ServiceKind.Tierpark ? roadFacing(city, x, y) : 0;
+        // Old saves keep a one-cell park: the same model at a third of its size.
+        const key = service === ServiceKind.Tierpark && !lot ? "tierparkSmall" : served.key;
+        this.placeModel(key, world.x, world.z, airportLit ? (nightWarm ? 0xfff1d2 : 0xffffff) : 0x8d847c, index, this.heightOf(index), facing);
       } else if (!isRoad(city, index) && !isLine(city, index) && !isPipe(city, index) && city.zones[index] === Zone.None && city.services[index] === ServiceKind.None && !isWater(city, index) && !isBeach(city, index)) {
         const forest = city.gen?.forest ?? 50;
         const seed = city.gen?.seed ?? 1;
@@ -1482,7 +1488,7 @@ export class CityRenderer {
         }
       }
       if (!this.nightLit) continue;
-      const building = city.levels[index] > 0 || (city.services[index] !== ServiceKind.None && city.services[index] !== ServiceKind.Lamp);
+      const building = city.levels[index] > 0 || (city.services[index] !== ServiceKind.None && city.services[index] !== ServiceKind.Lamp && city.services[index] !== ServiceKind.TierparkPart);
       if (!building) continue;
       if ((city.utility[index] & POWER_BIT) === 0) continue;
       if (glows >= 700) continue;
@@ -1894,7 +1900,7 @@ export class CityRenderer {
     if (!instances) return;
     const slot = this.modelSlot.get(key) ?? 0;
     if (slot >= 700) return;
-    const base = key === "airport" ? 1.28 : 1;
+    const base = key === "airport" ? 1.28 : key === "tierparkSmall" ? 0.335 : 1;
     const scale = (cell >= 0 ? this.birthScale(cell) : 1) * base;
     this.put(instances, slot, x, y, z, scale, scale, scale, rotY, color);
     if (cell >= 0 && this.births.has(cell)) this.birthSlots.push({ mesh: instances, slot, x, y, z, rotY, color, cell, base });

@@ -8,11 +8,14 @@ export interface PatchNote {
 export const CHANGELOG: PatchNote[] = [
   {
     version: "0.56",
-    at: "3. Dez 2026, 02:15 Uhr",
-    title: "Der Erlebnispark in der Stadt",
+    at: "3. Dez 2026, 03:33 Uhr",
+    title: "Der große Erlebnispark",
     items: [
-      "Der Erlebnispark hat in der Stadt ein neues, größeres Modell: hohes Eingangstor mit Schild „Erlebnis Park“, Kartenhäuschen mit Luftballons, Wimpelkette, Riesenrad, Achterbahn mit Looping und bunte Zirkuszelte.",
-      "Gleicher Platzbedarf wie vorher (ein Feld): bestehende Spielstände laden unverändert. Das Modell steckt in einem einzigen Mesh, die Zeichenaufrufe bleiben gleich.",
+      "Der Erlebnispark ist jetzt ein richtiger Freizeitpark auf 3×3 Feldern: Eingangstor mit großem Schild „Erlebnis Park“ an der Straßenseite, Riesenrad, Achterbahn mit Lifthügel, Zug und Looping, bunte Zirkuszelte, Kartenhäuschen, Brunnen, Wege, Bäume und kleine Besucher.",
+      "Setzen: auf die Mitte der 3×3 Fläche klicken, die Vorschau zeigt alle neun Felder. Die Fläche muss frei sein und mit einer Seite an einer Straße liegen. Abreißen entfernt immer den ganzen Park, die Rückzahlung gibt es einmal.",
+      "Neuer Preis passend zur Größe: 12.000 € (vorher 4.500 €), Unterhalt 12 € (vorher 6 €).",
+      "Nachts leuchten Laternen, Lichterketten, das Riesenrad und die Zeltöffnungen warm (leuchtende Materialien, keine zusätzlichen Lichtquellen). Das Modell ist ein einziges Mesh.",
+      "Alte Spielstände: ein Ein-Feld-Park wächst beim Laden automatisch zum großen Park, wenn rund um ihn 3×3 Felder frei sind (nichts wird abgerissen oder verschoben). Ist kein Platz, bleibt er klein, mit einem Hinweis am Tor.",
       "Tier-Klicks im Park sind robuster; der Playtest wiederholt den Klick, falls das Tier gerade weitergelaufen ist.",
     ],
   },

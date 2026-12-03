@@ -280,13 +280,12 @@ function signText(text: string, cx: number, top: number, z: number, cell: number
     const rows = SIGN_FONT[letter];
     if (rows) {
       rows.forEach((row, ry) => {
-        // merge runs of lit cells into one box
         let start = -1;
         for (let k = 0; k <= row.length; k += 1) {
           const on = k < row.length && row[k] === "1";
           if (on && start < 0) start = k;
           if (!on && start >= 0) {
-            out.push(box(x0 + ((start + k) / 2) * cell, top - (ry + 0.5) * cell, z, (k - start) * cell, cell * 0.92, 0.07, color));
+            out.push(box(x0 + ((start + k) / 2) * cell, top - (ry + 0.5) * cell, z, (k - start) * cell, cell * 0.94, 0.22, color));
             start = -1;
           }
         }
@@ -297,153 +296,229 @@ function signText(text: string, cx: number, top: number, z: number, cell: number
   return out;
 }
 
-/** Ferris wheel in the xy plane at (cx, cz). */
-function ferrisWheel(cx: number, cz: number, r: number, hubY: number): Part[] {
+/** Warm "bulb" colour: the night shader turns window-blue parts into glowing lamps (no real lights). */
+const LAMP = 0x8ec8ea;
+const PALETTE = [0xe24a32, 0xf0b43c, 0x3a9ad0, 0x58b84a, 0xd05aa8, 0xf08a2a];
+
+/** Ferris wheel in the xy plane at (cx, cz): double rim, spokes, gondolas, rim bulbs and A-frame legs. */
+function bigWheel(cx: number, cz: number, r: number, hubY: number): Part[] {
   const parts: Part[] = [];
-  const gondola = [0xe24a32, 0xf0b43c, 0x3a9ad0, 0x58b84a, 0xd05aa8, 0xf08a2a];
-  const segs = 16;
+  const segs = 24;
   for (let i = 0; i < segs; i += 1) {
     const a = (i / segs) * Math.PI * 2;
-    const len = 2 * r * Math.sin(Math.PI / segs) + 0.06;
-    for (const dz of [-0.28, 0.28]) parts.push(box(cx + Math.cos(a) * r, hubY + Math.sin(a) * r, cz + dz, len, 0.09, 0.07, 0xf4f0e6, { rz: a + Math.PI / 2 }));
+    const len = 2 * r * Math.sin(Math.PI / segs) + 0.12;
+    for (const dz of [-0.85, 0.85]) parts.push(box(cx + Math.cos(a) * r, hubY + Math.sin(a) * r, cz + dz, len, 0.2, 0.16, 0xf4f0e6, { rz: a + Math.PI / 2 }));
+    parts.push(box(cx + Math.cos(a) * r, hubY + Math.sin(a) * r, cz, 0.14, 0.14, 1.7, 0xdcd4c4));
+    parts.push(ball(cx + Math.cos(a) * (r + 0.28), hubY + Math.sin(a) * (r + 0.28), cz + 0.9, 0.17, LAMP));
+    parts.push(ball(cx + Math.cos(a) * (r + 0.28), hubY + Math.sin(a) * (r + 0.28), cz - 0.9, 0.17, LAMP));
   }
-  for (let i = 0; i < 8; i += 1) {
-    const a = (i / 8) * Math.PI;
-    parts.push(box(cx, hubY, cz, r * 2, 0.06, 0.06, 0xdcd4c4, { rz: a }));
-  }
-  parts.push(cyl(cx, hubY, cz, 0.16, 0.8, 0xe0a040, { rx: Math.PI / 2 }));
   for (let i = 0; i < 12; i += 1) {
-    const a = (i / 12) * Math.PI * 2 + 0.2;
+    const a = (i / 12) * Math.PI;
+    for (const dz of [-0.55, 0.55]) parts.push(box(cx, hubY, cz + dz, r * 2, 0.11, 0.1, 0xe4dccc, { rz: a }));
+  }
+  parts.push(cyl(cx, hubY, cz, 0.55, 2.2, 0xe0a040, { rx: Math.PI / 2 }), ball(cx, hubY, cz + 1.2, 0.5, 0xf4efe4));
+  for (let i = 0; i < 12; i += 1) {
+    const a = (i / 12) * Math.PI * 2 + 0.26;
     const gx = cx + Math.cos(a) * r;
     const gy = hubY + Math.sin(a) * r;
-    parts.push(box(gx, gy - 0.3, cz, 0.42, 0.32, 0.5, gondola[i % gondola.length]), box(gx, gy - 0.1, cz, 0.05, 0.22, 0.05, 0x5a4030));
+    const color = PALETTE[i % PALETTE.length];
+    parts.push(box(gx, gy - 0.95, cz, 1.25, 0.12, 1.4, 0xf4efe4), box(gx, gy - 1.5, cz, 1.2, 0.85, 1.3, color), box(gx, gy - 1.05, cz + 0.68, 1.0, 0.34, 0.05, LAMP), box(gx, gy - 0.5, cz, 0.08, 0.9, 0.08, 0x5a4030));
   }
-  // A-frame supports on both sides of the wheel
-  for (const dz of [-0.36, 0.36]) {
+  const legLen = Math.hypot(r * 0.55, hubY);
+  for (const dz of [-1.3, 1.3]) {
     for (const sx of [-1, 1]) {
-      const bx = cx + sx * 1.15;
-      const len = Math.hypot(1.15, hubY);
-      parts.push(box((bx + cx) / 2, hubY / 2, cz + dz, 0.1, len, 0.1, 0xb0443a, { rz: Math.atan2(1.15, hubY) * -sx }));
+      parts.push(box(cx + (sx * r * 0.55) / 2, hubY / 2, cz + dz, 0.34, legLen, 0.34, 0xb0443a, { rz: Math.atan2(r * 0.55, hubY) * -sx }));
     }
+    parts.push(box(cx, 0.55, cz + dz, r * 1.2, 0.34, 0.34, 0xb0443a));
   }
+  parts.push(box(cx, 0.35, cz + 3.3, r * 1.0, 0.1, 2.2, 0xe4d2a8), box(cx + r * 0.62, 1.0, cz + 3.4, 1.9, 1.9, 1.7, 0xf2e6cc), box(cx + r * 0.62, 2.1, cz + 3.4, 2.3, 0.3, 2.1, 0xe24a32), box(cx + r * 0.62, 1.2, cz + 4.27, 1.0, 0.7, 0.05, LAMP));
   return parts;
 }
 
-/** Roller-coaster silhouette along x at depth z: lift hill, drop, small hill and a loop. */
-function coasterSilhouette(z: number): Part[] {
+/** Roller coaster along x at depth z: lift hill with a train, a drop, a run-out and a loop. */
+function bigCoaster(z: number, x0: number, x1: number): Part[] {
   const parts: Part[] = [];
   const blue = 0x2e6fd0;
+  const peakX = x0 + 4.5;
+  const dropX = peakX + 3.6;
   const hill = (x: number): number => {
-    if (x < -0.6) return 0.55;
-    if (x < 1.3) return 0.55 + ((x + 0.6) / 1.9) ** 1.4 * 4.3;
-    if (x < 2.5) return 4.85 - ((x - 1.3) / 1.2) ** 0.8 * 4.2;
-    return 0.65;
+    if (x < peakX) return 1.2 + ((x - x0) / (peakX - x0)) ** 1.5 * 10.6;
+    if (x < dropX) return 11.8 - ((x - peakX) / (dropX - peakX)) ** 0.75 * 10.6;
+    return 1.2;
   };
-  const step = 0.28;
-  for (let x = -3.4; x < 2.5; x += step) {
+  const loopR = 3.1;
+  const loopX = x1 - loopR - 0.2;
+  const step = 0.7;
+  for (let x = x0; x < loopX - loopR; x += step) {
     const y0 = hill(x);
-    const y1 = hill(x + step);
-    const len = Math.hypot(step, y1 - y0) + 0.03;
+    const y1 = hill(Math.min(x + step, loopX - loopR));
+    const len = Math.hypot(step, y1 - y0) + 0.05;
     const ang = Math.atan2(y1 - y0, step);
-    for (const dz of [-0.2, 0.2]) parts.push(box(x + step / 2, (y0 + y1) / 2 + 0.12, z + dz, len, 0.07, 0.06, blue, { rz: ang }));
-    parts.push(box(x + step / 2, (y0 + y1) / 2 + 0.06, z, len, 0.05, 0.34, 0xe8e0d0, { rz: ang }));
+    const mx = x + step / 2;
+    const my = (y0 + y1) / 2;
+    for (const dz of [-0.55, 0.55]) parts.push(box(mx, my + 0.22, z + dz, len, 0.17, 0.14, blue, { rz: ang }));
+    parts.push(box(mx, my, z, len, 0.14, 1.1, 0xe8e0d0, { rz: ang }));
   }
-  for (let x = -3.2; x < 2.5; x += 0.85) {
+  for (let x = x0 + 0.8; x < loopX - loopR; x += 1.9) {
     const y = hill(x);
-    if (y > 0.9) parts.push(box(x, y / 2, z, 0.08, y, 0.08, 0xdcd0b4));
+    if (y > 1.8) parts.push(box(x, y / 2, z, 0.28, y, 0.28, 0xdcd0b4), box(x, y * 0.55, z, 0.18, 0.18, 1.3, 0xdcd0b4));
   }
-  // loop (a ring in the xy plane) entered from the ground-level run-out
-  const lx = 3.3;
-  const ly = 1.15;
-  const lr = 0.95;
-  for (let i = 0; i < 16; i += 1) {
-    const a = (i / 16) * Math.PI * 2 - Math.PI / 2;
-    const len = 2 * lr * Math.sin(Math.PI / 16) + 0.05;
-    for (const dz of [-0.2, 0.2]) parts.push(box(lx + Math.cos(a) * lr, ly + Math.sin(a) * lr, z + dz, len, 0.07, 0.06, blue, { rz: a + Math.PI / 2 }));
+  const ly = loopR + 1.0;
+  for (let i = 0; i < 28; i += 1) {
+    const a = (i / 28) * Math.PI * 2 - Math.PI / 2;
+    const len = 2 * loopR * Math.sin(Math.PI / 28) + 0.08;
+    const px = loopX + Math.cos(a) * loopR;
+    const py = ly + Math.sin(a) * loopR;
+    // the loop is slightly offset in depth so entry and exit pass each other
+    const dzo = (i / 28 - 0.5) * 0.9;
+    for (const dz of [-0.55, 0.55]) parts.push(box(px, py, z + dz + dzo, len, 0.17, 0.14, blue, { rz: a + Math.PI / 2 }));
+    parts.push(box(px, py, z + dzo, len, 0.14, 1.1, 0xe8e0d0, { rz: a + Math.PI / 2 }));
+    if (i % 5 === 0) parts.push(ball(px, py + 0.35, z + dzo, 0.2, LAMP));
   }
-  for (let x = 2.5; x < lx - 0.9; x += 0.28) for (const dz of [-0.2, 0.2]) parts.push(box(x + 0.14, 0.62, z + dz, 0.32, 0.07, 0.06, blue));
-  parts.push(box(lx, 0.55, z, 0.1, 0.5, 0.1, 0xdcd0b4), box(lx + 1.3, 0.6, z, 1.6, 0.07, 0.34, 0xe8e0d0));
-  // a train of three cars near the top of the lift
+  parts.push(box(loopX - loopR * 0.45, 0.6, z, 0.3, 1.2, 0.3, 0xdcd0b4), box(loopX + loopR * 0.45, 0.6, z, 0.3, 1.2, 0.3, 0xdcd0b4), box(loopX, 0.9, z, 0.5, 1.8, 0.5, 0xdcd0b4));
+  // train near the top of the lift and a second one in the run-out
+  for (let k = 0; k < 4; k += 1) {
+    const x = peakX - 0.9 - k * 1.05;
+    parts.push(box(x, hill(x) + 0.75, z, 0.95, 0.55, 1.15, k === 0 ? 0xe24a32 : PALETTE[k], { rz: Math.atan2(hill(x + 0.1) - hill(x), 0.1) }));
+  }
   for (let k = 0; k < 3; k += 1) {
-    const x = 0.6 - k * 0.42;
-    parts.push(box(x, hill(x) + 0.34, z, 0.36, 0.26, 0.4, k === 0 ? 0xe24a32 : 0xf0b43c, { rz: Math.atan2(hill(x + 0.1) - hill(x), 0.1) }));
+    const x = dropX - 1.2 - k * 1.05;
+    parts.push(box(x, hill(x) + 0.75, z, 0.95, 0.55, 1.15, k === 0 ? 0xf0b43c : 0x3a9ad0, { rz: Math.atan2(hill(x + 0.1) - hill(x), 0.1) }));
   }
+  // station with a striped roof at the foot of the lift
+  parts.push(box(x0 - 2.0, 1.1, z, 3.6, 2.2, 3.0, 0xf2e6cc), box(x0 - 2.0, 2.45, z, 4.0, 0.4, 3.4, 0xe24a32), box(x0 - 2.0, 1.2, z + 1.52, 1.8, 0.8, 0.06, LAMP));
   return parts;
 }
 
-/** Striped circus tent: wall, two-tone roof cone, flag. */
-function tent(x: number, z: number, r: number, a: number, b: number): Part[] {
-  const parts: Part[] = [cyl(x, 0.62 * r, z, r * 0.95, 1.1 * r, a)];
-  for (let i = 0; i < 6; i += 1) {
-    const ang = (i / 6) * Math.PI * 2;
-    parts.push(box(x + Math.cos(ang) * r * 0.9, 0.62 * r, z + Math.sin(ang) * r * 0.9, 0.12 * r, 1.12 * r, 0.34 * r, b, { ry: -ang }));
+/** Striped circus tent with ribbed roof, pennant and glowing entrance. */
+function bigTent(x: number, z: number, r: number, a: number, b: number, face = 0): Part[] {
+  const wall = r * 0.95;
+  const parts: Part[] = [cyl(x, wall * 0.55, z, r, wall * 1.1, a)];
+  const ribs = 10;
+  for (let i = 0; i < ribs; i += 1) {
+    const ang = (i / ribs) * Math.PI * 2;
+    parts.push(box(x + Math.cos(ang) * r * 0.99, wall * 0.55, z + Math.sin(ang) * r * 0.99, 0.1, wall * 1.1, r * 0.34, i % 2 === 0 ? b : a, { ry: -ang }));
   }
-  parts.push({ shape: "cone", x, y: 1.1 * r + 0.8 * r, z, sx: r * 1.12, sy: 1.7 * r, sz: r * 1.12, color: a });
-  parts.push({ shape: "cone", x, y: 1.1 * r + 1.45 * r, z, sx: r * 0.55, sy: 0.9 * r, sz: r * 0.55, color: b });
-  parts.push(cyl(x, 1.1 * r + 2.1 * r, z, 0.03, 0.7 * r, 0x5a4030), box(x + 0.16 * r, 1.1 * r + 2.35 * r, z, 0.3 * r, 0.18 * r, 0.03, 0xe24a32));
+  const roofH = r * 1.45;
+  const roofBase = wall * 1.1;
+  parts.push({ shape: "cone", x, y: roofBase + roofH * 0.5, z, sx: r * 1.12, sy: roofH, sz: r * 1.12, color: a });
+  const slope = Math.atan2(roofH, r * 1.05);
+  const slant = Math.hypot(roofH, r * 1.05);
+  for (let i = 0; i < ribs; i += 2) {
+    const ang = ((i + 0.5) / ribs) * Math.PI * 2;
+    parts.push(box(x + Math.cos(ang) * r * 0.52, roofBase + roofH * 0.5 + 0.05, z + Math.sin(ang) * r * 0.52, slant * 0.97, 0.1, r * 0.3, b, { ry: -ang, rz: -slope }));
+  }
+  parts.push(cyl(x, roofBase + roofH + 0.7, z, 0.07, 1.8, 0x5a4030), box(x + 0.5, roofBase + roofH + 1.35, z, 1.0, 0.5, 0.06, 0xe24a32), ball(x, roofBase + roofH + 0.1, z, 0.3, LAMP));
+  const fx = Math.sin(face);
+  const fz = Math.cos(face);
+  parts.push(box(x + fx * (r + 0.02), wall * 0.45, z + fz * (r + 0.02), r * 0.55, wall * 0.9, 0.12, LAMP, { ry: face }));
   return parts;
 }
 
-/** Erlebnispark gate in the city: big entrance gate with sign, Ferris wheel, coaster, tents (footprint: one cell). */
+function person(x: number, z: number, shirt: number): Part[] {
+  return [cyl(x, 0.55, z, 0.26, 0.9, shirt), ball(x, 1.22, z, 0.23, 0xf0cfa8, 0.23), cyl(x, 0.17, z, 0.2, 0.34, 0x4a4a58)];
+}
+
+function lampPost(x: number, z: number): Part[] {
+  return [cyl(x, 1.5, z, 0.09, 3.0, 0x3a3f46), ball(x, 3.15, z, 0.32, LAMP), box(x, 3.5, z, 0.5, 0.1, 0.5, 0x3a3f46)];
+}
+
+function round(x: number, z: number, s: number, color = 0x5c9a48): Part[] {
+  return [cyl(x, 0.9 * s, z, 0.2 * s, 1.8 * s, 0x6a4a30), ball(x, 2.5 * s, z, 1.35 * s, color, 1.3 * s), ball(x + 0.5 * s, 3.1 * s, z - 0.3 * s, 0.9 * s, color + 0x0a120a, 0.9 * s)];
+}
+
+/** Erlebnispark in the city: a 3×3-cell lot (front, the +z side, faces the road). */
 function tierparkParts(): Part[] {
   const path = 0xdcc49a;
+  const half = 14.4;
   const parts: Part[] = [
-    box(0, 0.12, 0, 9.4, 0.24, 9.4, 0x86b45e),
-    // entrance lane, plaza and a loop around the middle
-    box(0, 0.26, 2.9, 1.7, 0.04, 3.6, path),
-    box(0, 0.26, 0.9, 7.2, 0.04, 1.4, path),
-    box(-3.4, 0.26, -0.2, 1.1, 0.04, 3.4, path),
-    box(3.4, 0.26, -0.2, 1.1, 0.04, 3.4, path),
-    box(0, 0.26, -1.4, 3.0, 0.04, 1.0, path),
-    ...acacia(-0.9, -0.3, 0.45),
-    ...conifer(3.9, 3.7, 0.62),
-    ...conifer(-3.9, 3.8, 0.55, 0x587f44),
-    ...conifer(-3.9, -4.0, 0.6),
-    ball(-3.4, 0.5, 3.2, 0.5, 0x6a9a50),
-    ...coasterSilhouette(-3.5),
-    ...ferrisWheel(-2.5, -1.7, 2.15, 3.15),
-    ...tent(3.1, 1.6, 1.0, 0xe24a32, 0xf6f0e0),
-    ...tent(1.7, -0.2, 0.7, 0x3a9ad0, 0xf6f0e0),
-    ...tent(-3.2, 2.0, 0.8, 0xf0b43c, 0x58a8d8),
-    // ticket booth right of the gate
-    box(2.5, 0.95, 3.5, 1.5, 1.4, 1.1, 0xf2e6cc),
-    box(2.5, 1.0, 4.07, 0.8, 0.5, 0.05, 0x8ec8ea),
-    ...pitch(0xc0503a, { x: 2.5, z: 3.5, width: 1.8, half: 0.68, wallTop: 1.65, eave: 0.15, angle: 0.55 }),
-    // balloons at the booth
-    cyl(1.75, 0.8, 3.9, 0.02, 1.4, 0xeeeeee), ball(1.75, 1.7, 3.9, 0.22, 0xe24a32, 0.22), ball(1.95, 1.9, 3.8, 0.2, 0xf0b43c, 0.2), ball(1.6, 1.85, 3.75, 0.2, 0x3a9ad0, 0.2),
-    // gate: two tall log pillars, beam, big sign board with blocky letters, roof and flags
-    cyl(-2.2, 2.4, 4.55, 0.3, 4.8, 0x8a5a34),
-    cyl(2.2, 2.4, 4.55, 0.3, 4.8, 0x8a5a34),
-    box(0, 4.7, 4.55, 5.0, 0.4, 0.5, 0x7a4c2c),
-    box(0, 5.75, 4.6, 4.9, 1.7, 0.16, 0xf4e6c0),
-    box(0, 5.75, 4.69, 4.6, 1.45, 0.05, 0x2f7e6a),
-    ...signText("ERLEBNIS", 0, 6.4, 4.74, 0.088, 0xfff2c8),
-    ...signText("PARK", 0, 5.88, 4.74, 0.088, 0xf0b43c),
-    box(0, 6.75, 4.55, 5.2, 0.18, 0.9, 0xc0503a),
-    box(0, 6.9, 4.55, 3.4, 0.14, 0.6, 0xd8603f),
-    cyl(-2.2, 7.35, 4.55, 0.05, 1.0, 0x5a4030), box(-1.9, 7.6, 4.55, 0.6, 0.34, 0.03, 0xe24a32),
-    cyl(2.2, 7.35, 4.55, 0.05, 1.0, 0x5a4030), box(2.5, 7.6, 4.55, 0.6, 0.34, 0.03, 0xf0b43c),
-    ball(-2.2, 5.0, 4.55, 0.22, 0xe0a040, 0.22), ball(2.2, 5.0, 4.55, 0.22, 0xe0a040, 0.22),
+    box(0, 0.15, 0, 29.4, 0.3, 29.4, 0x86b45e),
+    // entrance lane, plaza, side paths
+    box(0, 0.33, 8.4, 4.6, 0.06, 12.4, path),
+    box(0, 0.33, -1.4, 17, 0.06, 7.2, path),
+    box(-9.2, 0.33, 2.4, 3.0, 0.06, 7.0, path),
+    box(9.2, 0.33, 2.4, 3.0, 0.06, 7.0, path),
+    box(-8.2, 0.33, -7.4, 3.0, 0.06, 6.0, path),
+    box(3.4, 0.33, -8.0, 14, 0.06, 2.6, path),
+    cyl(0, 0.38, -1.4, 4.6, 0.1, 0xe8d6b0),
+    // fountain on the plaza
+    cyl(0, 0.6, -1.4, 1.9, 0.5, 0xb8b0a0), cyl(0, 0.78, -1.4, 1.55, 0.3, 0x5ab4e0), cyl(0, 1.5, -1.4, 0.22, 1.5, 0xd8d0c0), ball(0, 2.4, -1.4, 0.45, LAMP),
+    // flower beds beside the lane
+    box(-3.6, 0.5, 9.5, 1.8, 0.4, 7.4, 0x6a8a46), box(3.6, 0.5, 9.5, 1.8, 0.4, 7.4, 0x6a8a46),
   ];
-  // string of bunting from the gate toward the tents
-  for (let i = 0; i < 9; i += 1) {
-    const t = i / 8;
-    parts.push(box(-2.2 + t * 4.4, 4.0 - Math.sin(t * Math.PI) * 0.35, 4.3, 0.2, 0.26, 0.03, [0xe24a32, 0xf0b43c, 0x3a9ad0, 0x58b84a][i % 4]));
+  for (let k = 0; k < 8; k += 1) {
+    parts.push(ball(-3.6, 0.9, 6.4 + k * 0.9, 0.34, PALETTE[k % 6], 0.3), ball(3.6, 0.9, 6.6 + k * 0.9, 0.34, PALETTE[(k + 3) % 6], 0.3));
   }
-  // wooden fence around the edge, open at the gate
-  const half = 4.6;
-  for (let i = 0; i <= 12; i += 1) {
-    const t = -half + (i * half * 2) / 12;
-    for (const [x, z] of [[t, -half], [-half, t], [half, t], [t, half]] as const) {
-      if (z === half && Math.abs(x) < 2.0) continue;
-      parts.push(cyl(x, 0.6, z, 0.09, 1.2, 0x8a6a44));
+  parts.push(
+    ...coasterBack(),
+    ...bigWheel(-7.4, -4.2, 6.2, 7.6),
+    ...bigTent(9.8, 3.6, 2.9, 0xe24a32, 0xf6f0e0, -0.5),
+    ...bigTent(-10.6, 5.6, 2.4, 0xf0b43c, 0x58a8d8, 0.55),
+    ...bigTent(6.2, -4.2, 2.2, 0x58b84a, 0xf6f0e0, -0.3),
+  );
+  // snack kiosks on the plaza
+  for (const [kx, kz, c] of [[-6.4, -0.6, 0xe24a32], [6.2, 1.1, 0x3a9ad0]] as const) {
+    parts.push(box(kx, 0.9, kz, 2.4, 1.6, 1.8, 0xf2e6cc), box(kx, 2.0, kz, 2.9, 0.3, 2.3, c), box(kx, 1.2, kz + 0.93, 1.5, 0.7, 0.05, LAMP), ball(kx + 1.0, 2.5, kz, 0.28, PALETTE[(kz | 0) & 3]));
+  }
+  // gate: tall log pillars, beam, big sign board with two lines of blocky letters, roof and pennants
+  parts.push(
+    cyl(-5.7, 4.4, 13.6, 0.62, 8.8, 0x8a5a34), cyl(5.7, 4.4, 13.6, 0.62, 8.8, 0x8a5a34),
+    box(-5.7, 0.4, 13.6, 1.8, 0.8, 1.8, 0x9a8a78), box(5.7, 0.4, 13.6, 1.8, 0.8, 1.8, 0x9a8a78),
+    box(0, 8.6, 13.6, 12.6, 0.7, 0.9, 0x7a4c2c),
+    box(0, 10.9, 13.7, 12.2, 3.9, 0.36, 0xf4e6c0),
+    box(0, 10.9, 13.95, 11.6, 3.45, 0.14, 0x2f7e6a),
+    ...signText("ERLEBNIS", 0, 12.35, 14.1, 0.235, 0xfff2c8),
+    ...signText("PARK", 0, 10.9 - 0.2, 14.1, 0.235, 0xf0b43c),
+    box(0, 13.05, 13.6, 13.0, 0.4, 1.9, 0xc0503a), box(0, 13.4, 13.6, 8.6, 0.34, 1.4, 0xd8603f),
+    cyl(-5.7, 14.2, 13.6, 0.1, 2.4, 0x5a4030), box(-4.9, 14.9, 13.6, 1.6, 0.9, 0.06, 0xe24a32),
+    cyl(5.7, 14.2, 13.6, 0.1, 2.4, 0x5a4030), box(6.5, 14.9, 13.6, 1.6, 0.9, 0.06, 0xf0b43c),
+    ball(-5.7, 9.4, 13.6, 0.5, 0xe0a040), ball(5.7, 9.4, 13.6, 0.5, 0xe0a040),
+    // hanging lanterns under the beam
+    box(-3.2, 7.7, 13.6, 0.6, 0.9, 0.6, LAMP), box(0, 7.7, 13.6, 0.6, 0.9, 0.6, LAMP), box(3.2, 7.7, 13.6, 0.6, 0.9, 0.6, LAMP),
+    // ticket booths
+    box(-9.6, 1.5, 12.2, 3.6, 3.0, 2.6, 0xf2e6cc), box(-9.6, 1.6, 13.55, 2.0, 1.1, 0.08, LAMP), ...pitch(0xc0503a, { x: -9.6, z: 12.2, width: 4.2, half: 1.6, wallTop: 3.0, eave: 0.3, angle: 0.5 }),
+    box(9.6, 1.5, 12.2, 3.6, 3.0, 2.6, 0xf2e6cc), box(9.6, 1.6, 13.55, 2.0, 1.1, 0.08, LAMP), ...pitch(0xc0503a, { x: 9.6, z: 12.2, width: 4.2, half: 1.6, wallTop: 3.0, eave: 0.3, angle: 0.5 }),
+    // balloons at the booths
+    cyl(-7.3, 1.6, 12.8, 0.03, 3.2, 0xeeeeee), ball(-7.3, 3.7, 12.8, 0.5, 0xe24a32, 0.55), ball(-6.8, 4.1, 12.6, 0.45, 0xf0b43c, 0.5), ball(-7.7, 4.0, 12.5, 0.45, 0x3a9ad0, 0.5),
+    cyl(7.3, 1.6, 12.8, 0.03, 3.2, 0xeeeeee), ball(7.3, 3.7, 12.8, 0.5, 0xd05aa8, 0.55), ball(7.8, 4.1, 12.6, 0.45, 0x58b84a, 0.5), ball(6.9, 4.0, 12.5, 0.45, 0xf0b43c, 0.5),
+  );
+  // lamp posts along the lane and the plaza
+  for (const z of [11.5, 8, 4.6]) parts.push(...lampPost(-2.9, z), ...lampPost(2.9, z));
+  for (const [lx, lz] of [[-6, -5], [6, -6.2], [-8.8, 3], [8.8, -1.2]] as const) parts.push(...lampPost(lx, lz));
+  // bunting with bulbs over the lane
+  for (const bz of [9.6, 6.2]) {
+    for (let i = 0; i < 11; i += 1) {
+      const t = i / 10;
+      const bx = -2.9 + t * 5.8;
+      const by = 3.3 - Math.sin(t * Math.PI) * 0.7;
+      parts.push(box(bx, by, bz, 0.42, 0.55, 0.05, PALETTE[(i + (bz | 0)) % 6]), ball(bx, by + 0.45, bz, 0.16, LAMP));
     }
   }
-  for (const y of [0.5, 0.95]) {
-    parts.push(box(0, y, -half, half * 2, 0.1, 0.08, 0xa07c50), box(-half, y, 0, 0.08, 0.1, half * 2, 0xa07c50), box(half, y, 0, 0.08, 0.1, half * 2, 0xa07c50));
-    parts.push(box(-(half + 2.0) / 2, y, half, half - 2.0, 0.1, 0.08, 0xa07c50), box((half + 2.0) / 2, y, half, half - 2.0, 0.1, 0.08, 0xa07c50));
+  // visitors on the lane, plaza and at the attractions
+  const shirts = [0xe24a32, 0x3a9ad0, 0xf0b43c, 0x58b84a, 0xd05aa8, 0xf6f0e0, 0x7a58c0];
+  const folks: [number, number][] = [[0.6, 11.4], [-0.9, 10.4], [1.1, 8.6], [-0.4, 6.8], [1.2, 3.8], [-1.6, 3.0], [3.4, -1.6], [-3.6, -0.4], [-1.4, -4.8], [2.8, -3.2], [-5.6, 0.8], [5.4, 3.4], [-10.2, 2.2], [8.2, 6.4], [-7.2, 9.2], [-4.2, -7.2], [8.8, -6.2], [0.4, -2.8]];
+  folks.forEach(([fx, fz], k) => parts.push(...person(fx, fz, shirts[k % shirts.length])));
+  // trees along the fence and in the corners
+  const trees: [number, number, number][] = [[-12.8, 12.2, 1.1], [12.8, 12.0, 1.0], [-12.9, -1.8, 1.1], [13.0, -1.4, 1.0], [-13, -12.6, 1.2], [13, -13.2, 1.1], [-3.8, -13, 1.0], [-12.4, 8.6, 0.9], [12.6, 7.8, 0.9], [1.4, -13.2, 0.9]];
+  trees.forEach(([tx, tz, ts], k) => parts.push(...(k % 3 === 1 ? conifer(tx, tz, ts * 1.6, 0x4f7e46) : round(tx, tz, ts, k % 2 ? 0x5c9a48 : 0x6aa854))));
+  // wooden fence around the edge, open at the gate
+  const posts = 18;
+  for (let i = 0; i <= posts; i += 1) {
+    const t = -half + (i * half * 2) / posts;
+    for (const [x, z] of [[t, -half], [-half, t], [half, t], [t, half]] as const) {
+      if (z === half && Math.abs(x) < 8.2) continue;
+      parts.push(cyl(x, 0.9, z, 0.17, 1.8, 0x8a6a44));
+    }
+  }
+  for (const y of [0.8, 1.45]) {
+    parts.push(box(0, y, -half, half * 2, 0.16, 0.14, 0xa07c50), box(-half, y, 0, 0.14, 0.16, half * 2, 0xa07c50), box(half, y, 0, 0.14, 0.16, half * 2, 0xa07c50));
+    parts.push(box(-(half + 8.2) / 2, y, half, half - 8.2, 0.16, 0.14, 0xa07c50), box((half + 8.2) / 2, y, half, half - 8.2, 0.16, 0.14, 0xa07c50));
   }
   return parts;
+}
+
+function coasterBack(): Part[] {
+  return bigCoaster(-11.4, -0.8, 13.9);
 }
 
 /** Habitat geometry for the park level (same model as the 0.47 city habitats). */
@@ -454,7 +529,8 @@ export function habitatGeometry(type: "savanne" | "wald" | "wasser" | "polar" | 
 export { acacia, ball as ballPart, conifer, cyl as cylPart, pitch };
 
 const CATALOG: Record<string, { height: number; parts: Part[] }> = {
-  tierpark: { height: 7.8, parts: tierparkParts() },
+  tierpark: { height: 15.5, parts: tierparkParts() },
+  tierparkSmall: { height: 5.2, parts: tierparkParts() },
   cottage: {
     height: 5.6,
     parts: [

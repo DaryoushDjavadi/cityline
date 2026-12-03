@@ -133,9 +133,17 @@ export const SERVICES: Record<number, ServiceInfo> = {
     kind: ServiceKind.Tierpark,
     name: "Erlebnispark",
     cost: COST.tierpark,
-    upkeep: 6,
+    upkeep: 12,
     radius: 10,
-    blurb: "Eingangstor mit eigenem Park-Level: Gehege, Wege, Stände und Deko bauen. Bewohner kommen zu Besuch und zahlen Eintritt.",
+    blurb: "Großer Freizeitpark auf 3×3 Feldern mit Eingangstor, Riesenrad, Achterbahn und Zelten, eigenes Park-Level: Gehege, Wege, Stände und Deko bauen. Bewohner kommen zu Besuch und zahlen Eintritt.",
+  },
+  [ServiceKind.TierparkPart]: {
+    kind: ServiceKind.TierparkPart,
+    name: "Erlebnispark (Gelände)",
+    cost: 0,
+    upkeep: 0,
+    radius: 0,
+    blurb: "Gehört zum Erlebnispark.",
   },
 };
 

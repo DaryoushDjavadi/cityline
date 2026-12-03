@@ -39,6 +39,8 @@ export const ServiceKind = {
   ZooMeadow: 19,
   /** Tierpark: the gate building; habitats, paths and stands live in its own park level. */
   Tierpark: 20,
+  /** The eight other cells of the 3×3 Erlebnispark lot (the Tierpark cell itself is the centre). */
+  TierparkPart: 21,
 } as const;
 
 export type ServiceId = (typeof ServiceKind)[keyof typeof ServiceKind];

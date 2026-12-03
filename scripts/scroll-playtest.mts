@@ -57,17 +57,17 @@ for (const [name, ctxOptions] of [["Desktop schmal", { viewport: { width: 700, h
   const cityScrolled = await scrollAll(page, ".build-grid:not([hidden])");
   const keys = Object.keys(cityScrolled);
   console.log(name, "Stadt scrollbar:", JSON.stringify(cityScrolled));
-  const area = await e2e<{ x: number; y: number }>(page, "findArea", 3, 2);
+  const area = await e2e<{ x: number; y: number }>(page, "findArea", 3, 4);
   const idx = (x: number, y: number) => e2e<number>(page, "cellIndex", x, y);
-  await e2e(page, "apply", { type: "road", cells: [await idx(area.x, area.y + 1), await idx(area.x + 1, area.y + 1)] });
+  await e2e(page, "apply", { type: "road", cells: [await idx(area.x, area.y + 3), await idx(area.x + 1, area.y + 3)] });
   await page.waitForTimeout(3500);
   const cityAfter = await readAll(page, ".build-grid:not([hidden])", keys);
   check(keys.length === 0 || keys.every((k) => Math.abs(cityAfter[k] - cityScrolled[k]) <= 1), `${name}: Stadt-Bauleiste springt nicht zurück (${JSON.stringify(cityAfter)})`);
   // Park build bar.
   await e2e(page, "showcase", 10);
-  const area2 = await e2e<{ x: number; y: number }>(page, "findArea", 3, 2);
-  await e2e(page, "apply", { type: "road", cells: [await idx(area2.x, area2.y + 1), await idx(area2.x + 1, area2.y + 1), await idx(area2.x + 2, area2.y + 1)] });
-  await e2e(page, "apply", { type: "service", index: await idx(area2.x + 1, area2.y), kind: 20 });
+  const area2 = await e2e<{ x: number; y: number }>(page, "findArea", 3, 4);
+  await e2e(page, "apply", { type: "road", cells: [await idx(area2.x, area2.y + 3), await idx(area2.x + 1, area2.y + 3), await idx(area2.x + 2, area2.y + 3)] });
+  await e2e(page, "apply", { type: "service", index: await idx(area2.x + 1, area2.y + 1), kind: 20 });
   await e2e(page, "advanceZoo", 2);
   await e2e(page, "zoo");
   await page.evaluate(() => (window as any).__citylineE2E.parkUi().enter());

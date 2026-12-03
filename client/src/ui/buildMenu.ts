@@ -196,7 +196,7 @@ export const BUILD_MENU: BuildCategory[] = [
     icon: "zoo",
     blurb: "Erlebnispark bauen und betreten: Gehege, Wege, Stände und Deko wie im Zoo Tycoon. Glückliche Tiere locken Besucher an.",
     items: [
-      service("tierpark", ServiceKind.Tierpark, "Erlebnispark", ["Straße direkt daneben", "Einmal pro Stadt"], undefined, "Erlebnispark"),
+      service("tierpark", ServiceKind.Tierpark, "Erlebnispark", ["3×3 Felder", "Straße an einer Seite", "Einmal pro Stadt"], undefined, "Erlebnispark"),
     ],
   },
 ];

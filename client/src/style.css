@@ -3968,3 +3968,6 @@ body[data-ride="on"] #park-view .pk-stats, body[data-ride="on"] #park-fx, body[d
   .zoo-faces .zoo-face { width: 52px; }
   #zoo-panel .zoo-blurb { display: none; }
 }
+
+/* Erlebnispark: hint for old one-cell parks */
+.pk-gate-hint { margin: 6px 0 8px; padding: 6px 8px; border-radius: 8px; background: rgba(240, 180, 60, 0.14); color: #f3dca4; font-size: 12px; line-height: 1.35; }

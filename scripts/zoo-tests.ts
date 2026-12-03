@@ -86,7 +86,7 @@ const run = (city: CityState, op: ZooOp) => applyCommand(city, { type: "zoo", zo
 
 /** The Tierpark gate next to the road (once per city) with a long main path. */
 function tierpark(city: CityState): number {
-  const gate = cellIndex(city, 20, 11);
+  const gate = cellIndex(city, 20, 12);
   if (city.services[gate] !== ServiceKind.Tierpark) {
     ok(applyCommand(city, { type: "service", index: gate, kind: ServiceKind.Tierpark }).ok, "Tierpark placed");
     ok(run(city, { op: "pbuild", kind: "path", cells: Array.from({ length: 30 }, (_, k) => parkIndex(20, 4 + k)) }).ok, "main path built");
@@ -134,7 +134,7 @@ function newest(city: CityState): Animal {
   const city = town();
   const funds = city.funds;
   const cell = habitat(city, "savanne", 3);
-  ok(funds - city.funds <= 4500 + 30 * 20 + 2500, "Tierpark, path and habitat are affordable");
+  ok(funds - city.funds <= 12_000 + 30 * 20 + 2500, "Tierpark, path and habitat are affordable");
   ok(!applyCommand(city, { type: "service", index: cellIndex(city, 3, 11), kind: ServiceKind.ZooForest }).ok, "0.47 habitats are no longer built in the city");
   ok(!applyCommand(city, { type: "service", index: cellIndex(city, 6, 11), kind: ServiceKind.Tierpark }).ok, "only one Tierpark");
   ok(!run(city, { op: "pbuild", kind: "wald", cells: [cell + 2] }).ok, "habitats cannot overlap");
@@ -465,7 +465,7 @@ function newest(city: CityState): Animal {
 {
   const city = town();
   ok(!applyCommand(city, { type: "service", index: cellIndex(city, 3, 20), kind: ServiceKind.Tierpark }).ok, "Tierpark needs a road");
-  const gate = cellIndex(city, 20, 11);
+  const gate = cellIndex(city, 20, 12);
   ok(applyCommand(city, { type: "service", index: gate, kind: ServiceKind.Tierpark }).ok, "Tierpark built");
   ticks(city, 1);
   const z = zoo(city);

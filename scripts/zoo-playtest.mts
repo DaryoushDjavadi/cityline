@@ -79,13 +79,13 @@ async function boot(page: Page): Promise<void> {
 
 /** Road with the Tierpark lot above it. */
 async function lot(page: Page): Promise<{ x: number; y: number; cell: number }> {
-  const area = await e2e<{ x: number; y: number } | null>(page, "findArea", 3, 2);
+  const area = await e2e<{ x: number; y: number } | null>(page, "findArea", 3, 4);
   if (!area) throw new Error("kein Platz für den Tierpark");
   const idx = (x: number, y: number) => e2e<number>(page, "cellIndex", x, y);
   const road: number[] = [];
-  for (let x = area.x; x < area.x + 3; x += 1) road.push(await idx(x, area.y + 1));
+  for (let x = area.x; x < area.x + 3; x += 1) road.push(await idx(x, area.y + 3));
   await e2e(page, "apply", { type: "road", cells: road });
-  return { x: area.x + 1, y: area.y, cell: await idx(area.x + 1, area.y) };
+  return { x: area.x + 1, y: area.y + 1, cell: await idx(area.x + 1, area.y + 1) };
 }
 
 const zooCmd = (page: Page, zoo: Record<string, unknown>) => e2e<{ ok: boolean; reason?: string }>(page, "apply", { type: "zoo", zoo });
@@ -296,7 +296,7 @@ const errors: string[] = [];
   await page.waitForTimeout(300);
   check((await e2e<number>(page, "countService", TIERPARK)) === 1, "Erlebnispark per Baumenü gebaut");
   const spent = fundsBefore - (await e2e(page, "snapshot")).funds;
-  check(spent >= 4000 && spent <= 5000, `Erlebnispark kostet ${spent} €`);
+  check(spent === 12_000, `Erlebnispark kostet ${spent} €`);
   const second = await e2e<number>(page, "cellIndex", site.x + 1, site.y);
   await e2e(page, "apply", { type: "service", index: second, kind: TIERPARK });
   check((await e2e<number>(page, "countService", TIERPARK)) === 1, "Nur ein Tierpark pro Stadt");

@@ -30,7 +30,7 @@ for (let x = 2; x < 14; x += 1) {
   city.zones[cellIndex(city, x, 12)] = Zone.Residential;
   city.levels[cellIndex(city, x, 12)] = 2;
 }
-const gate = cellIndex(city, 6, 11);
+const gate = cellIndex(city, 16, 12);
 applyCommand(city, { type: "service", index: gate, kind: ServiceKind.Tierpark as never });
 city.tick += 1;
 stepZoo(city);

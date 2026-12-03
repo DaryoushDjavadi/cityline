@@ -35,6 +35,9 @@ import {
   buildMeta,
   adjacentToOcean,
   afterLoadCity,
+  tierparkAnchorOf,
+  tierparkRoadSide,
+  tierparkCells,
   canPlace,
   canPlaceHarbor,
   cellBudget,
@@ -600,6 +603,14 @@ export class Game {
         return true;
       },
       /** Free flat land block (w×h) near the camera target, for building a test zoo. */
+      /** Cell under the camera target (screenshot scripts). */
+      focusCell(): { x: number; y: number } {
+        return worldToCell(self.city, self.camera.target.x, self.camera.target.z) ?? { x: self.city.width >> 1, y: self.city.height >> 1 };
+      },
+      /** Road side of the 3×3 Erlebnispark whose centre cell is given (screenshot scripts). */
+      tierparkSide(x: number, y: number): { dx: number; dy: number } | null {
+        return tierparkRoadSide(self.city, cellIndex(self.city, x, y));
+      },
       findArea(w: number, h: number): { x: number; y: number } | null {
         const center = worldToCell(self.city, self.camera.target.x, self.camera.target.z) ?? { x: self.city.width >> 1, y: self.city.height >> 1 };
         for (let r = 0; r < 40; r += 1) {
@@ -1645,6 +1656,12 @@ export class Game {
     }
     const service = SERVICES[this.tool];
     const radius = service ? (serviceInfo(service)?.radius ?? 0) : 0;
+    if (service === ServiceKind.Tierpark && this.stroke.length === 1) {
+      // The Erlebnispark covers 3×3 cells around the clicked cell: show the whole lot.
+      const lot = tierparkCells(this.city, this.stroke[0]) ?? this.stroke;
+      this.view.setPreview(this.city, lot, lot.map(() => legal[0] === true), radius, lot.map(() => true));
+      return;
+    }
     this.view.setPreview(this.city, this.stroke, legal, radius, supplied);
   }
 
@@ -2878,7 +2895,10 @@ export class Game {
   }
 
   private showCell(cell: { x: number; y: number }): void {
-    const index = cellIndex(this.city, cell.x, cell.y);
+    let index = cellIndex(this.city, cell.x, cell.y);
+    // Any cell of the 3×3 Erlebnispark opens its gate panel.
+    const lotAnchor = tierparkAnchorOf(this.city, index);
+    if (lotAnchor >= 0 && !this.city.progress?.off) index = lotAnchor;
     if (this.city.services[index] === ServiceKind.Tierpark && !this.city.progress?.off) {
       this.focus = null;
       this.selected = index;
