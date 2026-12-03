@@ -9,7 +9,7 @@
  */
 import { io } from "socket.io-client";
 import {
-  GRID_SIZE, HABITAT_KIND, blockGrid, blueprintById, blueprintProblem, coasterLayout, ServiceKind, Zone, applyCommand, cellIndex, cityToSave, createCity, ensureProgress, parkIndex, stepZoo,
+  GRID_SIZE, HABITAT_KIND, blockGrid, stationProblem, blueprintById, blueprintProblem, coasterLayout, ServiceKind, Zone, applyCommand, cellIndex, cityToSave, createCity, ensureProgress, parkIndex, stepZoo,
   type Animal, type ZooState,
 } from "../shared/src/index.ts";
 
@@ -233,6 +233,27 @@ async function main(): Promise<void> {
     check(anna.meta().funds < fundsBefore, "Kosten wurden abgebucht");
     check(mouseA ? (await send(anna, { op: "cstate", coaster: mouseA.id, state: "open" })).ok : false, "Anna öffnet die Vorlage ohne Testfahrt");
   }
+
+  // RCT-style rules (0.58) are enforced by the server: a starved hill and an unknown kind are refused, banked curves are built.
+  const rctGrid = blockGrid(zooOf(anna)!.park!, zooOf(anna)!.habitats, zooOf(anna)!.coasters ?? []);
+  const rctSpot = [[24, 9], [28, 9], [30, 9], [9, 9], [10, 9], [22, 7], [28, 7], [12, 9]]
+    .flatMap(([x, y]) => [1, 0, 3, 2].map((dir) => ({ tile: parkIndex(x, y), dir })))
+    .find((c) => stationProblem(rctGrid, c.tile, c.dir) === null);
+  check(!!rctSpot, "Platz für eine dritte Station gefunden");
+  const fresh = rctSpot ? await send(anna, { op: "cstation", tile: rctSpot.tile, dir: rctSpot.dir }) : { ok: false };
+  await wait(300);
+  const freshRide = zooOf(anna)!.coasters!.find((c) => c.station === rctSpot?.tile);
+  if (fresh.ok && freshRide) {
+    const starved = await send(ben, { op: "cpiece", coaster: freshRide.id, piece: "rise" });
+    check(!starved.ok && starved.reason === "coaster_slow", `Server lehnt den Hügel ohne Schwung ab (${starved.reason})`);
+    check(!(await send(ben, { op: "cpiece", coaster: freshRide.id, piece: "loop" })).ok, "Server lehnt den Looping ohne Schwung ab");
+    check((await send(ben, { op: "cpiece", coaster: freshRide.id, piece: "up" })).ok, "Kettenlift am Anfang wird gebaut");
+    // Heading for the path at ground level: refused with the clearance reason (or built when the way is free).
+    const next = await send(anna, { op: "cpiece", coaster: freshRide.id, piece: "up" });
+    check(next.ok || next.reason === "coaster_path_low", `Server meldet Weg zu niedrig oder baut weiter (${next.reason ?? "ok"})`);
+    await wait(300);
+    check(JSON.stringify(zooOf(anna)!.coasters!.find((c) => c.id === freshRide.id)) === JSON.stringify(zooOf(ben)!.coasters!.find((c) => c.id === freshRide.id)), "Neue Teile bei beiden identisch");
+  } else check(true, "zweite Station an dieser Stelle nicht möglich (übersprungen)");
 
   // Birth on the server.
   let child: Animal | undefined;

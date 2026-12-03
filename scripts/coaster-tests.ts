@@ -21,6 +21,12 @@ import {
   blueprintProblem,
   blueprintStats,
   blueprintById,
+  CLIMB,
+  DESCENT,
+  PIECE_KINDS,
+  openRun,
+  pieceProblem,
+  softenLifts,
   TILE,
   Zone,
   applyCommand,
@@ -181,7 +187,10 @@ function coaster(city: CityState): Coaster {
   const city = park();
   run(city, { op: "cstation", tile: STATION, dir: 1 });
   const id = zoo(city).coasters![0].id;
-  for (const piece of ["loop", "left", "straight", "left"] as PieceKind[]) run(city, { op: "cpiece", coaster: id, piece });
+  const early = run(city, { op: "cpiece", coaster: id, piece: "loop" });
+  ok(!early.ok && early.reason === "coaster_slow", `building a loop with no speed is refused (${early.reason})`);
+  // Old saves can still hold such a track: the test run catches it.
+  zoo(city).coasters![0].pieces = ["loop", "left", "straight", "left"];
   run(city, { op: "cclose", coaster: id });
   const c = zoo(city).coasters![0];
   if (coasterLayout(c).closed) {
@@ -516,6 +525,77 @@ function coaster(city: CityState): Coaster {
   for (const bad of [{ bp: "nope", tile: 5, dir: 2 }, { bp: "familie", tile: 5, dir: 4 }, { bp: "familie", tile: 1600, dir: 0 }, { bp: 3, tile: 5, dir: 0 }, { tile: 5, dir: 0 }]) {
     ok(parseCommand({ type: "zoo", zoo: { op: "cblueprint", ...bad } }) === null, `bad cblueprint rejected ${JSON.stringify(bad)}`);
   }
+}
+
+// 17. RCT-style building: slopes, banking, momentum, reasons, auto-complete.
+{
+  const parse = (zoo: unknown) => parseCommand({ type: "zoo", zoo });
+  const base = { station: P(12, 7), dir: 1, pieces: [] as PieceKind[] };
+  const withP = (pieces: PieceKind[]) => ({ ...base, pieces });
+  const empty = new Uint8Array(1600).fill(TILE.grass);
+  ok(PIECE_KINDS.length === 12 && PIECE_KINDS.slice(0, 6).join() === "straight,left,right,up,down,loop", "old piece kinds keep their place, new ones follow");
+  // Geometry: levels per piece.
+  const levels = (pieces: PieceKind[]) => coasterLayout(withP(pieces)).cursor.h;
+  ok(levels(["up", "up", "up", "up", "up", "up"]) === 6 && levels(["up", "up", "rise2", "rise"]) === 5, "climbs add 1 / 2 / 1 levels");
+  ok(levels(["up", "up", "up", "up", "up", "up", "fall"]) === 5 && levels(["up", "up", "up", "up", "up", "up", "down"]) === 4 && levels(["up", "up", "up", "up", "up", "up", "plunge"]) === 3, "falls remove 1 / 2 / 3 levels");
+  ok(coasterLayout(withP(["plunge"])).error === "coaster_low" && coasterLayout(withP(["up", "up", "up", "up", "up", "up", "up", "up", "rise"])).error === "coaster_high", "no fall at the ground, no climb above level 8");
+  // Banking: same tiles, less lateral force.
+  ok(coasterLayout(withP(["bleft", "bright"])).tiles.map((t) => t.tile).join() === coasterLayout(withP(["left", "right"])).tiles.map((t) => t.tile).join(), "banked curves cover the same tiles");
+  const lat = (pieces: PieceKind[]) => rateCoaster(withP(pieces), 0)?.latG ?? -1;
+  const plain: PieceKind[] = [...blueprintById("berg")!.pieces];
+  const banked = plain.map((p): PieceKind => (p === "right" ? "bright" : p));
+  ok(coasterLayout(withP(plain)).closed && coasterLayout(withP(banked)).closed, "both circuits close");
+  ok(lat(banked) < lat(plain), `banking lowers lateral g (${lat(plain)} → ${lat(banked)})`);
+  // Momentum: an unpowered climb needs speed.
+  ok(pieceProblem(withP([]), "rise", empty) === "coaster_slow", "hill right behind the station: too little speed");
+  ok(pieceProblem(withP(["up", "up", "up", "up", "down", "down", "straight"]), "rise", empty) === null, "hill after a drop works");
+  ok(pieceProblem(withP(["up", "up", "up", "up", "down", "down", "straight"]), "rise2", empty) === null, "steep hill after a drop works");
+  const run1 = openRun(trackPath(withP(["up", "up", "up", "up", "down", "down", "straight"])));
+  ok(run1.stallAt < 0 && run1.end > 3.1, `speed after the drop ${run1.end.toFixed(1)}`);
+  let hills = 0;
+  const long: PieceKind[] = ["up", "up", "up", "up", "down", "down", "straight"];
+  while (pieceProblem(withP([...long, ...Array<PieceKind>(hills).fill("rise")]), "rise", empty) === null && hills < 8) hills += 1;
+  ok(hills >= 1 && hills < 8, `climbing without a drop eventually stalls (${hills} hills in a row)`);
+  // Chain lifts only where they belong.
+  ok(pieceProblem(withP([]), "up", empty) === null && pieceProblem(withP(["up", "up"]), "up", empty) === null, "chain lift fine at the start");
+  ok(pieceProblem(withP(["up", "up", "up", "up", "down", "down", "straight"]), "up", empty) === "coaster_chain", "no chain lift when the train has speed");
+  ok(pieceProblem(withP(["up", "up", "up", "up", "down", "down"]), "rise", empty) === "coaster_steep", "valley kink after a steep drop refused");
+  ok(pieceProblem(withP(["up", "up", "up", "up", "fall"]), "rise", empty) === null, "gentle fall then climb is fine");
+  ok(pieceProblem(withP([]), "straight", new Uint8Array(1600).fill(TILE.habitat)) === "coaster_habitat", "habitat reason");
+  ok(pieceProblem({ station: P(0, 7), dir: 1, pieces: [] }, "left", empty) === null && pieceProblem({ station: P(37, 0), dir: 1, pieces: [] }, "straight", empty) === "coaster_edge", "park edge reason");
+  ok(pieceProblem(withP(["up", "up", "up", "up", "up", "up", "up", "up"]), "up", empty) === "coaster_high", "too high reason");
+  // Server agrees with the rules, nothing is built or paid on refusal.
+  const city = park(21);
+  ok(run(city, { op: "cstation", tile: P(12, 7), dir: 1 }).ok, "station for the rules test");
+  const ride = zoo(city).coasters!.at(-1)!;
+  const before = city.funds;
+  const refused = run(city, { op: "cpiece", coaster: ride.id, piece: "rise" });
+  ok(!refused.ok && refused.reason === "coaster_slow" && city.funds === before && ride.pieces.length === 0, "server refuses the starved hill without charging");
+  for (const piece of ["up", "up", "up", "up", "straight", "straight", "down", "down", "straight", "rise", "fall", "bleft", "bright", "straight"] as PieceKind[]) {
+    const r = run(city, { op: "cpiece", coaster: ride.id, piece });
+    ok(r.ok, `server builds ${piece} (${r.reason ?? "ok"})`);
+  }
+  ok(ride.pieces.length === 14, "14 pieces stand");
+  // Auto-complete: closes, and uses chain lifts only when needed.
+  const closed = run(city, { op: "cclose", coaster: ride.id });
+  ok(closed.ok && coasterLayout(ride).closed, `auto-complete closes the circuit (${closed.reason ?? "ok"})`);
+  const lifts = ride.pieces.slice(14).filter((p) => p === "up").length;
+  const risers = ride.pieces.slice(14).filter((p) => p === "rise").length;
+  ok(lifts + risers === ride.pieces.slice(14).filter((p) => CLIMB[p]).length, `auto-complete climbs: ${lifts} chain, ${risers} unpowered`);
+  ok(run(city, { op: "cstate", coaster: ride.id, state: "test" }).ok, "auto-completed track passes the test run");
+  ok(softenLifts(withP(["up", "up", "up", "up", "down", "down"]), ["straight"]).join() === "straight", "softenLifts leaves routes without chain alone");
+  // Save compatibility: new pieces round-trip; unknown pieces from the future are dropped, old saves unchanged.
+  const saved = JSON.parse(JSON.stringify(cityToSave(city, "RCT")));
+  const back = zoo(saveToCity(saved)!).coasters!.find((c) => c.id === ride.id)!;
+  ok(back.pieces.join() === ride.pieces.join() && back.stats && back.state === "test", "new pieces survive save/load");
+  const old = JSON.parse(JSON.stringify(cityToSave(park(22), "Alt")));
+  const rawZoo = old.meta?.progress?.zoo ?? old.progress?.zoo ?? old.zoo;
+  rawZoo.coasters = [{ id: 1, name: "Alt", station: P(12, 7), dir: 1, pieces: ["straight", "up", "banana", "loop"], state: "closed", price: 5, riders: 0, revenue: 0 }];
+  const loadedOld = zoo(saveToCity(old)!).coasters![0];
+  ok(loadedOld.pieces.join() === "straight,up,loop", `unknown piece kinds are cleaned (${loadedOld.pieces})`);
+  for (const piece of PIECE_KINDS) ok(parse({ op: "cpiece", coaster: 1, piece }) !== null, `parse ${piece}`);
+  ok(parse({ op: "cpiece", coaster: 1, piece: "corkscrew" }) === null, "parse rejects unknown piece");
+  ok(Object.keys(DESCENT).length === 3, "three fall variants");
 }
 
 console.log(`coaster-tests: ${checks} checks ok`);

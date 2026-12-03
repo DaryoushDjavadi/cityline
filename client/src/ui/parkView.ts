@@ -31,6 +31,7 @@ import {
   blueprintProblem,
   blueprintStats,
   coasterAtTile,
+  coasterLayout,
   dragLine,
   rideRefs,
   stationProblem,
@@ -61,7 +62,7 @@ import { ParkScene, habitatWorld, tileWorld } from "../render/parkScene.ts";
 import { gfxProfile, loadGfxPreset } from "../render/quality.ts";
 import { drawn, moodIcon, speciesIcon, toolIcon } from "./icons.ts";
 import { type BuildState, type ZooPark } from "./zooView.ts";
-import { RidePanel } from "./ridePanel.ts";
+import { PIECE_WHY, RidePanel } from "./ridePanel.ts";
 import { blueprintThumb } from "./blueprintThumb.ts";
 
 export interface ParkHooks {
@@ -233,6 +234,7 @@ export class ParkView {
       command: (op) => this.hooks.command(op),
       sound: (cue) => this.hooks.sound(cue),
       ride: (id) => this.startRide(id),
+      piece: () => this.editorPreview(),
       layout: (open) => {
         if (open) {
           this.hooks.closeHabitat();
@@ -261,6 +263,12 @@ export class ParkView {
         else if (this.statsOpen) this.toggleStats(false);
         else if (document.body.dataset.zoo === "on") this.hooks.closeHabitat();
         else this.close();
+        return;
+      }
+      if (this.ridePanel.editing && (event.code === "Enter" || event.code === "Backspace")) {
+        event.preventDefault();
+        if (event.code === "Enter") this.ridePanel.placePiece();
+        else this.hooks.command({ op: "cundo", coaster: this.ridePanel.coaster });
         return;
       }
       if (event.code === "KeyR" && (this.tool === "coaster" || bpOf(this.tool))) {
@@ -810,8 +818,16 @@ export class ParkView {
       }
     }
     if (tile < 0) return;
-    // In the track editor a click on the park just keeps editing (pieces come from the panel).
-    if (this.ridePanel.editing) return;
+    // In the track editor a click on the ghost piece builds it; elsewhere it just keeps editing.
+    if (this.ridePanel.editing) {
+      const edited = zoo.coasters?.find((entry) => entry.id === this.ridePanel.coaster);
+      if (edited) {
+        const index = edited.pieces.length;
+        const ghost = coasterLayout({ ...edited, pieces: [...edited.pieces, this.ridePanel.piece] });
+        if (ghost.valid > index && ghost.tiles.some((entry) => entry.piece === index && entry.tile === tile)) this.ridePanel.placePiece();
+      }
+      return;
+    }
     const coaster = coasterAtTile(zoo.coasters, tile);
     if (coaster) {
       this.hooks.sound("click");
@@ -972,6 +988,7 @@ export class ParkView {
     if (key === this.previewKey) return;
     this.previewKey = key;
     scene.coasters.setPreview(coaster, coaster ? piece : null, ok);
+    this.renderHint();
   }
 
   startRide(id: number): boolean {
@@ -1232,10 +1249,22 @@ export class ParkView {
     if (coarse) text = "Gehege antippen für Tiere und Bau-Modus. Ziehen verschiebt, zwei Finger zoomen.";
     const build = this.hooks.build();
     const editing = this.ridePanel.editing;
-    if (editing) text = coarse ? "Strecke: Teile im Panel antippen. Grün = passt, rot = blockiert." : "Strecke: Teil im Panel wählen (Vorschau grün/rot) · Rückgängig nimmt das letzte · Esc beendet.";
-    else if (bpOf(tool)) {
+    let bad = false;
+    if (editing) {
+      const edited = this.zoo()?.coasters?.find((entry) => entry.id === this.ridePanel.coaster);
+      const why = edited && !coasterLayout(edited).closed ? this.ridePanel.pieceProblem(edited, this.ridePanel.piece) : "";
+      bad = !!why && why !== "funds";
+      if (edited && coasterLayout(edited).closed) text = "Rundkurs geschlossen. Mit „Fertig“ weiter zur Testfahrt.";
+      else if (bad) text = `✗ ${PIECE_WHY[why] ?? "Passt hier nicht."}`;
+      else if (why === "funds") text = "Zu wenig Geld für dieses Teil.";
+      else text = coarse ? "Teil wählen, grün = passt, dann „Bauen“." : "Teil wählen (Geist grün = passt) · Enter, Klick auf den Geist oder „Bauen“ setzt es · Rück nimmt zurück.";
+    }
+    this.hint.classList.toggle("bad", bad);
+    if (editing) {
+      // text set above
+    } else if (bpOf(tool)) {
       const bp = bpOf(tool)!;
-      text = `${bp.name}: ganze Bahn ${coarse ? "antippen" : "anklicken"} (Station an einen Weg, Platz für die ganze Strecke). Grün = passt, rot = blockiert${coarse ? " · Drehen-Knopf" : " · R dreht"}. ${euro.format(blueprintCost(bp))} €.`;
+      text = coarse ? `${bp.name}: antippen baut · grün = passt` : `${bp.name}: ganze Bahn anklicken (Station an einen Weg, Platz für die ganze Strecke). Grün = passt, rot = blockiert · R dreht. ${euro.format(blueprintCost(bp))} €.`;
     } else if (tool === "coaster") text = `Achterbahn: Station (3 Felder) direkt an einen Weg setzen${coarse ? "" : " · R dreht"}. ${euro.format(STATION_COST)} €.`;
     else if (build) text = build.tool === "remove" ? "Entfernen: Gegenstand im Gehege antippen." : build.tool ? `${ITEM_INFO[build.tool].name}: freies Feld im Gehege ${coarse ? "antippen" : "anklicken"}${coarse ? "." : " · R dreht · Esc beendet."}` : "Bau-Modus: Gegenstand im Panel wählen.";
     else if (tool === "clear") text = "Abriss: tippen oder eine Fläche ziehen. Der Eingang bleibt stehen.";
