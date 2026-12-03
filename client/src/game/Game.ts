@@ -761,6 +761,17 @@ export class Game {
         self.rememberWorker(false);
         self.publish();
       },
+      /** Solo tests/shots: jump to an exact tick (weather + clock), then step the park once. */
+      setTick(tick: number) {
+        if (self.mode !== "single") return false;
+        let at = Math.max(0, tick | 0);
+        if (at % 4 !== 0) at += 4 - (at % 4);
+        self.city.tick = at;
+        stepZoo(self.city);
+        self.rememberWorker(false);
+        self.publish();
+        return { ok: true, tick: self.city.tick };
+      },
       setChrome(on: boolean) {
         self.view.setDecorations(on);
         if (on) delete document.body.dataset.look;

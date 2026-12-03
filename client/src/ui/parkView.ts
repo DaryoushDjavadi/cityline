@@ -70,6 +70,7 @@ import {
   parkXY,
   speciesInfo,
   summarize,
+  parkReport,
   type CityState,
   type Blueprint,
   type CrowdEvent,
@@ -84,6 +85,7 @@ import {
   type StaffRole,
   type ZooOp,
   type ZooState,
+  climateAt,
 } from "../../../shared/src/index.ts";
 import type { Cue } from "../audio/sfx.ts";
 import { ParkScene, habitatWorld, tileWorld } from "../render/parkScene.ts";
@@ -172,6 +174,14 @@ function starRow(value: number, size: number): string {
   }
   return `${out}</span>`;
 }
+
+
+const WEATHER_ICON = {
+  clear: `<svg class="weather-icon weather-clear" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/></svg>`,
+  cloud: `<svg class="weather-icon weather-cloud" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17h10a4 4 0 0 0 .4-8 5.5 5.5 0 0 0-10.5 1.6A3.5 3.5 0 0 0 7 17Z"/></svg>`,
+  rain: `<svg class="weather-icon weather-rain" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 15h10a4 4 0 0 0 .4-8 5.5 5.5 0 0 0-10.5 1.6A3.5 3.5 0 0 0 7 15Z"/><path d="M9 17v3M12 16.5v3M15 17v3"/></svg>`,
+  night: `<svg class="weather-icon weather-night" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" stroke="none" d="M15 3.5A7.5 7.5 0 1 0 20.5 13 6.2 6.2 0 0 1 15 3.5Z"/></svg>`,
+} as const;
 
 export class ParkView {
   private readonly gate: HTMLElement;
@@ -1918,7 +1928,11 @@ export class ParkView {
     const name = this.overlay.querySelector("#pk-name") as HTMLElement;
     const text = `${zoo.habitats.length} Gehege · ${zoo.animals.filter((a) => a.cell >= 0).length} Tiere`;
     if (name.textContent !== text) name.textContent = text;
+    const climate = climateAt(this.city?.tick ?? 0);
+    const climateTitle = `${climate.clock} · ${climate.weatherLabel} · ${climate.tempC} °C (wie in der Stadt)`;
+    const wxKind = climate.isNight && climate.weather === "clear" ? "night" : climate.weather;
     setHtml(this.chips, [
+      `<span class="zi-chip pk-climate" data-weather="${wxKind}" title="${climateTitle}"><i class="pk-wx" data-weather="${wxKind}" aria-hidden="true">${WEATHER_ICON.clear}${WEATHER_ICON.cloud}${WEATHER_ICON.rain}${WEATHER_ICON.night}</i><b>${climate.clock}</b><small>${climate.weatherLabel} · ${climate.tempC} °C</small></span>`,
       `<span class="zi-chip" title="Besucher im Park">👥 ${zoo.visitors}</span>`,
       `<span class="zi-chip${sat < 40 && zoo.visitors > 0 ? " bad" : ""}" title="Zufriedenheit">😊 ${sat} %</span>`,
       `<span class="zi-chip" title="Einnahmen pro Spieltag (Eintritt + Stände)">💶 ${euro.format(perDay)} €/Tag</span>`,
@@ -1931,6 +1945,9 @@ export class ParkView {
     const s = summarize(zoo.park, zoo.habitats, rideRefs(zoo.coasters));
     const tickets = Math.round(Math.max(0, zoo.income - zoo.sales - (zoo.rideSales ?? 0)) * PER_DAY);
     const sales = Math.round(zoo.sales * PER_DAY);
+    const climate = climateAt(this.city?.tick ?? 0);
+    const report = parkReport(zoo, this.city?.tick ?? 0);
+    const drinkSales = Math.round((report?.economy.stands.filter((stand) => stand.kind === "drink").reduce((sum, stand) => sum + stand.sales, 0) ?? 0) * PER_DAY);
     const cost = Math.round(zoo.cost * PER_DAY);
     const animals = zoo.animals.filter((a) => a.cell >= 0);
     const species = new Set(animals.map((a) => a.species)).size;
@@ -1953,6 +1970,8 @@ export class ParkView {
       <h3>Statistik</h3>
       <div class="zoo-bar ${sat < 40 ? "bad" : sat > 70 ? "good" : ""}"><span>Zufriedenheit</span><i><b style="width:${sat}%"></b></i><em>${sat}</em></div>
       <dl>
+        ${row("🌤️ Wetter", `${climate.clock} · ${climate.weatherLabel} · ${climate.tempC} °C`)}
+        ${s.spots.drink.length ? row("🥤 Getränke", `${euro.format(drinkSales)} € / Tag${climate.hot ? " · warm, mehr Durst" : ""}`) : ""}
         ${row("👥 Besucher jetzt", `${zoo.visitors}`)}
         ${row("🎟️ Eintritt", `${euro.format(tickets)} € / Tag`)}
         ${row("🍟 Stände", `${euro.format(sales)} € / Tag`)}
@@ -2028,6 +2047,7 @@ export class ParkView {
     return {
       isOpen: () => this.isOpen,
       gateOpen: () => this.gateOpen,
+      climate: () => (this.city ? climateAt(this.city.tick) : null),
       enter: () => {
         this.open();
         return this.isOpen;

@@ -3733,6 +3733,19 @@ body[data-park="on"] #zoo-panel { z-index: 20; top: 72px; }
   border: 1px solid rgba(232, 190, 120, 0.45); box-shadow: 0 10px 30px rgba(12, 8, 4, 0.35);
 }
 .pk-chips { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.pk-climate { display: inline-flex; align-items: center; gap: 6px; }
+.pk-climate b { font-variant-numeric: tabular-nums; font-size: 13px; }
+.pk-climate small { font-weight: 650; color: rgba(246, 236, 216, 0.88); }
+.pk-wx { display: inline-flex; width: 18px; height: 18px; flex: none; }
+.pk-wx .weather-icon { display: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.pk-wx[data-weather="clear"] .weather-clear,
+.pk-wx[data-weather="cloud"] .weather-cloud,
+.pk-wx[data-weather="rain"] .weather-rain,
+.pk-wx[data-weather="night"] .weather-night { display: block; }
+.pk-climate[data-weather="clear"] { color: #e2b15a; }
+.pk-climate[data-weather="cloud"] { color: #d5dde8; }
+.pk-climate[data-weather="rain"] { color: #8ec4ea; }
+.pk-climate[data-weather="night"] { color: #d8dff2; }
 .pk-statbtn { flex: none; min-height: 36px; padding: 5px 12px; border-radius: 11px; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; border: 1px solid rgba(232, 205, 150, 0.3); background: rgba(255, 240, 210, 0.08); color: #f6ecd8; }
 .pk-statbtn[aria-expanded="true"] { border-color: #f0cd7d; background: rgba(240, 205, 125, 0.22); }
 .pk-stats {
@@ -3810,6 +3823,10 @@ body[data-park="on"] #zoo-panel { z-index: 20; top: 72px; }
   .pk-top .zi-title small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .pk-chips { order: 5; width: 100%; justify-content: flex-start; gap: 5px; }
   .pk-chips .zi-chip { padding: 4px 7px; font-size: 12px; }
+  .pk-climate { gap: 5px; }
+  .pk-climate b { font-size: 12.5px; }
+  .pk-climate small { font-size: 11.5px; }
+  .pk-wx, .pk-wx .weather-icon { width: 16px; height: 16px; }
   .pk-statbtn { min-height: 34px; padding: 4px 9px; }
   .pk-statbtn:not(.pk-starbtn) span { display: none; }
   .pk-stats { left: 6px; right: 6px; top: auto; bottom: 150px; width: auto; max-height: 46dvh; }
@@ -3828,6 +3845,9 @@ body[data-park="on"] #zoo-panel { z-index: 20; top: 72px; }
   .pk-stats { bottom: 128px; }
   body[data-park="on"] #zoo-panel { top: auto; bottom: 8px; z-index: 20; }
   body[data-park="on"][data-zoo="on"] .pk-build, body[data-park="on"][data-zoo="on"] .pk-hint { visibility: hidden; }
+}
+@media (max-height: 520px) {
+  .pk-stats { bottom: 160px; max-height: calc(100dvh - 160px - 88px); }
 }
 
 /* ------------------------------------------------------------ Tierpark: Achterbahn & Preise */

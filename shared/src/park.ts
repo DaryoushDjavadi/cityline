@@ -4,6 +4,7 @@
  * their top-left tile. Pure and deterministic: the server, the solo worker and every coop client
  * compute the same reachability, stats and visitor walks.
  */
+import { HEAT_DRINK_FACTOR, type Climate } from "./climate.ts";
 
 export const PARK_SIZE = 40;
 export const PARK_TILES = PARK_SIZE * PARK_SIZE;
@@ -585,7 +586,7 @@ export interface ParkEconomy {
  * Satisfaction 0–100 from animals' mood, variety, stands, benches, bins, toilets, decor, rides
  * and prices. `visitors` is the current crowd; `animalMood` the average happiness of shown animals.
  */
-export function parkEconomy(summary: ParkSummary, visitors: number, animalMood: number, species: number, prices?: Record<number, number>, entryPrice?: number, staff?: ParkStaff): ParkEconomy {
+export function parkEconomy(summary: ParkSummary, visitors: number, animalMood: number, species: number, prices?: Record<number, number>, entryPrice?: number, staff?: ParkStaff, climate?: Pick<Climate, "hot"> | null): ParkEconomy {
   const hiredActs = staff?.acts ?? [];
   const acts = hiredActs.filter((act) => !act.away && act.tile >= 0 && act.tile < summary.dist.length && summary.dist[act.tile] >= 0);
   const covered = (tiles: number[]): boolean =>
@@ -637,7 +638,8 @@ export function parkEconomy(summary: ParkSummary, visitors: number, animalMood: 
     const list = summary.spots[kind];
     upkeep += summary.counts[kind] * PARK_INFO[kind].upkeep;
     if (list.length === 0) continue;
-    const share = (visitors * rate[kind] * mood) / list.length;
+    const kindRate = kind === "drink" && climate?.hot ? rate.drink * HEAT_DRINK_FACTOR : rate[kind];
+      const share = (visitors * kindRate * mood) / list.length;
     for (const spot of list) {
       const price = standPrice(prices, spot.tile, kind);
       const fair = PARK_INFO[kind].price;
