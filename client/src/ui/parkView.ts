@@ -50,7 +50,8 @@ import {
 import type { Cue } from "../audio/sfx.ts";
 import { ParkScene, habitatWorld, tileWorld } from "../render/parkScene.ts";
 import { gfxProfile, loadGfxPreset } from "../render/quality.ts";
-import { SPECIES_ICON, type BuildState, type ZooPark } from "./zooView.ts";
+import { drawn, moodIcon, speciesIcon, toolIcon } from "./icons.ts";
+import { type BuildState, type ZooPark } from "./zooView.ts";
 import { RidePanel } from "./ridePanel.ts";
 
 export interface ParkHooks {
@@ -79,20 +80,15 @@ export interface ParkHooks {
 
 export type ParkTool = ParkBuild | "clear" | "coaster" | null;
 
-const ICON: Record<string, string> = {
-  savanne: "🦒", wald: "🌲", wasser: "💧", polar: "❄️", wiese: "🐐",
-  path: "🟫", entrance: "🚪", food: "🍟", drink: "🥤", souvenir: "🧸", toilet: "🚻", bench: "🪑", bin: "🗑️", tree: "🌳", flowers: "🌷",
-  clear: "🧹", select: "👆", coaster: "🎢",
-};
 
-const RIDE_ICON: Record<string, string> = { thrilled: "🤩", happy: "😀", queasy: "🤢", pricey: "💸 Zu teuer!" };
+const RIDE_ICON: Record<string, string> = { thrilled: "thrilled", happy: "happy", queasy: "queasy", pricey: "pricey" };
 
 const TABS: { id: string; label: string; icon: string; items: (ParkBuild | "coaster")[] }[] = [
-  { id: "habitat", label: "Gehege", icon: "🦒", items: [...HABITAT_TYPES] },
-  { id: "paths", label: "Wege", icon: "🟫", items: ["path", "entrance"] },
-  { id: "stands", label: "Stände", icon: "🍟", items: ["food", "drink", "souvenir", "toilet"] },
-  { id: "decor", label: "Deko", icon: "🌳", items: ["bench", "bin", "tree", "flowers"] },
-  { id: "rides", label: "Achterbahn", icon: "🎢", items: ["coaster"] },
+  { id: "habitat", label: "Gehege", icon: "savanne", items: [...HABITAT_TYPES] },
+  { id: "paths", label: "Wege", icon: "path", items: ["path", "entrance"] },
+  { id: "stands", label: "Stände", icon: "food", items: ["food", "drink", "souvenir", "toilet"] },
+  { id: "decor", label: "Deko", icon: "tree", items: ["bench", "bin", "tree", "flowers"] },
+  { id: "rides", label: "Achterbahn", icon: "coaster", items: ["coaster"] },
 ];
 const COASTER_BLURB = "Station (3 Felder) direkt an einen Weg setzen, dann die Strecke Stück für Stück bauen.";
 
@@ -111,7 +107,7 @@ function costOf(kind: ParkBuild | "coaster"): number {
 function setHtml(el: HTMLElement, html: string): void {
   if (el.dataset.html === html) return;
   el.dataset.html = html;
-  el.innerHTML = html;
+  el.innerHTML = drawn(html);
 }
 
 export class ParkView {
@@ -188,27 +184,27 @@ export class ParkView {
     this.gate = document.createElement("aside");
     this.gate.id = "park-gate";
     this.gate.hidden = true;
-    this.gate.setAttribute("aria-label", "Tierpark");
+    this.gate.setAttribute("aria-label", "Erlebnispark");
     this.gate.addEventListener("click", (event) => this.onAction(event));
 
     this.overlay = document.createElement("section");
     this.overlay.id = "park-view";
     this.overlay.hidden = true;
-    this.overlay.innerHTML = `
+    this.overlay.innerHTML = drawn(`
       <canvas id="park-canvas"></canvas>
       <div id="pk-dim" hidden></div>
       <div id="park-fx"></div>
       <header class="pk-top">
         <button type="button" class="zi-back" data-act="back">← Zur Stadt</button>
-        <div class="zi-title"><small>Tierpark</small><b id="pk-name">Tierpark</b></div>
+        <div class="zi-title"><small>Erlebnispark</small><b id="pk-name">Erlebnispark</b></div>
         <div class="pk-chips" id="pk-chips"></div>
         <button type="button" class="pk-statbtn" data-act="stats" aria-expanded="false">📊 <span>Statistik</span></button>
       </header>
       <aside class="pk-stats" id="pk-stats" hidden></aside>
       <p class="pk-hint" id="pk-hint"></p>
-      <nav class="pk-build" id="pk-build" aria-label="Im Tierpark bauen"></nav>
+      <nav class="pk-build" id="pk-build" aria-label="Im Erlebnispark bauen"></nav>
       <p class="zi-toast pk-toast" id="pk-toast" role="status" hidden></p>
-      <div id="ride-hud" hidden><b id="rh-name">Achterbahn</b><span id="rh-speed">0 km/h</span><button type="button" data-act="ride-exit">Aussteigen</button></div>`;
+      <div id="ride-hud" hidden><b id="rh-name">Achterbahn</b><span id="rh-speed">0 km/h</span><button type="button" data-act="ride-exit">Aussteigen</button></div>`);
     this.overlay.addEventListener("click", (event) => this.onAction(event));
     this.fx = this.overlay.querySelector("#park-fx") as HTMLElement;
     this.chips = this.overlay.querySelector("#pk-chips") as HTMLElement;
@@ -305,10 +301,10 @@ export class ParkView {
       ]
       : [];
     setHtml(this.gate, `
-      <div class="panel-head"><p class="eyebrow">Tierpark</p><button type="button" class="pk-x" data-act="close-gate" aria-label="Schließen">×</button></div>
+      <div class="panel-head"><p class="eyebrow">Erlebnispark</p><button type="button" class="pk-x" data-act="close-gate" aria-label="Schließen">×</button></div>
       <p class="pk-gate-lead">${zoo?.habitats.length ? "Euer Zoo hinter dem Tor. Gehege, Wege und Stände baust du im Park." : "Noch leer: Betritt den Park und baue Gehege, Wege und einen Essensstand."}</p>
       <dl class="pk-gate-stats">${lines.map(([icon, label, value]) => `<div><dt>${icon} ${label}</dt><dd>${value}</dd></div>`).join("")}</dl>
-      <button type="button" class="pk-enter" data-act="enter">Tierpark betreten</button>`);
+      <button type="button" class="pk-enter" data-act="enter">Erlebnispark betreten</button>`);
   }
 
   // ------------------------------------------------------------ park level
@@ -330,7 +326,7 @@ export class ParkView {
       console.warn("Tierpark nicht verfügbar", error);
       this.overlay.hidden = true;
       document.body.dataset.park = "off";
-      this.hooks.flash("Der Tierpark konnte gerade nicht starten. Versuch es gleich noch einmal.");
+      this.hooks.flash("Der Erlebnispark konnte gerade nicht starten. Versuch es gleich noch einmal.");
       return;
     }
     this.bindCanvas(canvas);
@@ -528,12 +524,12 @@ export class ParkView {
     this.ridePanel.onCrowd(event);
     if (event.type === "buy" && event.refused) {
       this.counters.refused += 1;
-      this.note(event.walker, "💸 Zu teuer!", "pricey");
+      this.note(event.walker, "pricey", "pricey");
       return;
     }
     if (event.type === "gate") {
       this.counters.refused += 1;
-      this.note(event.walker, "💸 Zu teuer!", "pricey");
+      this.note(event.walker, "pricey", "pricey");
       return;
     }
     if (event.type === "ride") {
@@ -566,7 +562,7 @@ export class ParkView {
       this.counters.looks += 1;
       const animals = zoo ? animalsIn(zoo, event.habitat) : [];
       const pick = animals.length ? animals[event.walker % animals.length] : null;
-      const text = event.love ? "❤️" : pick ? SPECIES_ICON[pick.species] ?? "🐾" : "💭";
+      const text = event.love ? "heart" : pick ? pick.species : "think";
       this.bubbles.set(event.walker, { el: this.bubble(text, event.love), text });
     } else if (event.type === "sit") {
       this.counters.sits += 1;
@@ -600,7 +596,7 @@ export class ParkView {
     this.notes.get(walker)?.el.remove();
     const el = document.createElement("span");
     el.className = `pk-think pk-note ${kind}`;
-    el.textContent = text;
+    el.innerHTML = moodIcon(text, 22) + (kind === "pricey" ? "<b>Zu teuer!</b>" : "");
     this.fx.append(el);
     this.notes.set(walker, { el, until: performance.now() + 2600 });
     this.bubbles.get(walker)?.el.remove();
@@ -628,7 +624,7 @@ export class ParkView {
   private bubble(text: string, love: boolean): HTMLElement {
     const el = document.createElement("span");
     el.className = love ? "pk-think love" : "pk-think";
-    el.textContent = text;
+    el.innerHTML = love || text === "think" ? moodIcon(text, 22) : speciesIcon(text, 22);
     this.fx.append(el);
     return el;
   }
@@ -818,7 +814,7 @@ export class ParkView {
     if (kind) {
       const info = PARK_INFO[kind];
       const reachable = summarize(zoo.park, zoo.habitats, rideRefs(zoo.coasters)).spots[kind]?.some((spot) => spot.tile === tile) ?? kind === "entrance";
-      this.notice(`${ICON[kind]} ${info.name}${info.price ? ` · ${info.price} € pro Kauf` : ""}${!reachable && kind !== "entrance" && kind !== "tree" && kind !== "flowers" ? " · Kein Weg daneben, Besucher kommen nicht hin." : ""}`);
+      this.notice(`${info.name}${info.price ? ` · ${info.price} € pro Kauf` : ""}${!reachable && kind !== "entrance" && kind !== "tree" && kind !== "flowers" ? " · Kein Weg daneben, Besucher kommen nicht hin." : ""}`);
     }
   }
 
@@ -938,7 +934,7 @@ export class ParkView {
       return false;
     }
     const coaster = this.zoo()?.coasters?.find((entry) => entry.id === id);
-    (this.rideHud.querySelector("#rh-name") as HTMLElement).textContent = `🎢 ${coaster?.name ?? "Achterbahn"}`;
+    (this.rideHud.querySelector("#rh-name") as HTMLElement).textContent = `${coaster?.name ?? "Achterbahn"}`;
     this.rideHud.hidden = false;
     document.body.dataset.ride = "on";
     this.hooks.closeHabitat();
@@ -1052,17 +1048,17 @@ export class ParkView {
     const tab = TABS.find((entry) => entry.id === this.tab) ?? TABS[0];
     const funds = this.city?.funds ?? 0;
     const tabs = [
-      `<button type="button" class="pk-tab${this.tool === null ? " on" : ""}" data-act="select" title="Auswählen und umsehen"><span>${ICON.select}</span><b>Auswahl</b></button>`,
-      ...TABS.map((entry) => `<button type="button" class="pk-tab${entry.id === tab.id ? " open" : ""}" data-act="tab" data-tab="${entry.id}"><span>${entry.icon}</span><b>${entry.label}</b></button>`),
-      `<button type="button" class="pk-tab${this.tool === "clear" ? " on" : ""}" data-act="clear" title="Abreißen (ziehen für eine Fläche)"><span>${ICON.clear}</span><b>Abriss</b></button>`,
+      `<button type="button" class="pk-tab${this.tool === null ? " on" : ""}" data-act="select" title="Auswählen und umsehen"><span>${toolIcon("select")}</span><b>Auswahl</b></button>`,
+      ...TABS.map((entry) => `<button type="button" class="pk-tab${entry.id === tab.id ? " open" : ""}" data-act="tab" data-tab="${entry.id}"><span>${toolIcon(entry.icon)}</span><b>${entry.label}</b></button>`),
+      `<button type="button" class="pk-tab${this.tool === "clear" ? " on" : ""}" data-act="clear" title="Abreißen (ziehen für eine Fläche)"><span>${toolIcon("clear")}</span><b>Abriss</b></button>`,
     ].join("");
     const items = tab.items.map((kind) => {
       const cost = costOf(kind);
       const blurb = kind === "coaster" ? COASTER_BLURB : isHabitat(kind) ? HABITAT_INFO[kind].blurb : PARK_INFO[kind as ParkObject].blurb;
-      return `<button type="button" class="pk-item${this.tool === kind ? " on" : ""}${funds < cost ? " poor" : ""}" data-act="tool" data-tool="${kind}" title="${blurb}"><span>${ICON[kind]}</span><b>${nameOf(kind)}</b><small>${euro.format(cost)} €${kind === "path" ? " / Feld" : ""}</small></button>`;
+      return `<button type="button" class="pk-item${this.tool === kind ? " on" : ""}${funds < cost ? " poor" : ""}" data-act="tool" data-tool="${kind}" title="${blurb}"><span>${toolIcon(kind)}</span><b>${nameOf(kind)}</b><small>${euro.format(cost)} €${kind === "path" ? " / Feld" : ""}</small></button>`;
     }).join("");
     const wideBtn = tab.id === "paths"
-      ? `<button type="button" class="pk-item${this.wide ? " on" : ""}" data-act="wide" title="Breiter Weg: zwei Felder breit, die Besucher verteilen sich"><span>↔️</span><b>Breiter Weg</b><small>${this.wide ? "an · 2 Felder" : "aus · 1 Feld"}</small></button>`
+      ? `<button type="button" class="pk-item${this.wide ? " on" : ""}" data-act="wide" title="Breiter Weg: zwei Felder breit, die Besucher verteilen sich"><span>${toolIcon("wide")}</span><b>Breiter Weg</b><small>${this.wide ? "an · 2 Felder" : "aus · 1 Feld"}</small></button>`
       : "";
     // Re-rendering (funds change what is affordable) must not throw the scroll position away.
     const saved = ["pk-items", "pk-tabs"].map((name) => {

@@ -34,11 +34,11 @@ import {
 
 /** Tierpark: one per city, not in levels; the old habitat kinds are built inside the park now. */
 export function tierparkBlock(city: CityState, kind: number): string | null {
-  if (isHabitatKind(kind)) return "Gehege baust du jetzt im Tierpark: Tierpark bauen, anklicken und „Tierpark betreten“.";
+  if (isHabitatKind(kind)) return "Gehege baust du jetzt im Erlebnispark: Erlebnispark bauen, anklicken und „Erlebnispark betreten“.";
   if (kind !== ServiceKind.Tierpark) return null;
-  if (city.progress?.off) return "Den Tierpark gibt es nur in freien Städten, nicht in Levels.";
+  if (city.progress?.off) return "Den Erlebnispark gibt es nur in freien Städten, nicht in Levels.";
   for (let index = 0; index < city.services.length; index += 1) {
-    if (city.services[index] === kind) return "Es gibt schon einen Tierpark. Gehege und Wege baust du darin.";
+    if (city.services[index] === kind) return "Es gibt schon einen Erlebnispark. Gehege und Wege baust du darin.";
   }
   return null;
 }

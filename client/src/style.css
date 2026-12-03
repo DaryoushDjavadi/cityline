@@ -3903,3 +3903,23 @@ body[data-ride="on"] #park-view .pk-stats, body[data-ride="on"] #park-fx, body[d
   #ride-hud b { font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; }
   #rh-speed { font-size: 16px; min-width: 64px; }
 }
+
+/* ------------------------------------------------------------ Gezeichnete Icons (statt Emoji) */
+.ic { display: inline-block; vertical-align: -0.2em; flex: none; overflow: visible; }
+.pk-item span .ic, .pk-tab span .ic { display: block; margin: 0 auto; }
+.pk-tab span .ic { width: 20px; height: 20px; }
+.pk-think { display: flex; align-items: center; gap: 4px; }
+.pk-think .ic { display: block; filter: drop-shadow(0 1px 0 rgba(255, 255, 255, 0.6)); }
+.pk-note.pricey b { font-size: 12px; }
+.zi-chip .ic, .zoo-chip .ic, .pk-gate-stats .ic { margin-right: 3px; }
+.zoo-actions button .ic, .zoo-primary .ic { margin-right: 4px; }
+.zoo-title .ic { width: 22px; height: 22px; margin-right: 6px; vertical-align: -0.25em; }
+.rp-mood .ic { width: 26px; height: 26px; }
+#rp-body { overflow-y: auto; min-height: 0; padding-bottom: 6px; scrollbar-width: thin; }
+@media (max-width: 1100px), (max-height: 520px) {
+  #ride-panel { max-height: min(66dvh, 560px); }
+  #ride-panel .zoo-blurb { display: none; }
+  #ride-panel .zoo-chips { gap: 5px; }
+  #ride-panel .zoo-chip { padding: 5px 8px; }
+  #ride-panel .rp-range { margin: 4px 0; }
+}

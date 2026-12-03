@@ -131,7 +131,7 @@ export const SERVICES: Record<number, ServiceInfo> = {
   [ServiceKind.ZooMeadow]: { kind: ServiceKind.ZooMeadow, name: "Streichelzoo", cost: COST.zooMeadow, upkeep: 2, radius: 10, blurb: HABITAT_INFO.wiese.blurb },
   [ServiceKind.Tierpark]: {
     kind: ServiceKind.Tierpark,
-    name: "Tierpark",
+    name: "Erlebnispark",
     cost: COST.tierpark,
     upkeep: 6,
     radius: 10,

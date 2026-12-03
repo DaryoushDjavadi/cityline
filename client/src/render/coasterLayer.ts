@@ -435,21 +435,21 @@ export class CoasterLayer {
             // Open towards the line itself, the station, and the path the line starts from.
             if (own.has(next) || st.has(next) || (index === line.length - 1 && walkable(grid[next]))) continue;
             const horizontal = dz !== 0;
-            const ex = cx + dx * PARK_TILE * 0.5;
-            const ez = cz + dz * PARK_TILE * 0.5;
-            c.set(ex, 0.34, ez);
-            if (horizontal) {
-              b.orientedBox(c, X, Y, Z, PARK_TILE * 0.5, 0.025, 0.03, wood);
-              c.set(ex, 0.2, ez);
-              b.orientedBox(c, X, Y, Z, PARK_TILE * 0.5, 0.025, 0.03, wood);
-            } else {
-              b.orientedBox(c, X, Y, Z, 0.03, 0.025, PARK_TILE * 0.5, wood);
-              c.set(ex, 0.2, ez);
-              b.orientedBox(c, X, Y, Z, 0.03, 0.025, PARK_TILE * 0.5, wood);
-            }
-            for (const side of [-1, 1]) {
-              c.set(ex + (horizontal ? side * PARK_TILE * 0.5 : 0), 0.2, ez + (horizontal ? 0 : side * PARK_TILE * 0.5));
-              b.orientedBox(c, X, Y, Z, 0.045, 0.2, 0.045, wood);
+            const ex = cx + dx * PARK_TILE * 0.48;
+            const ez = cz + dz * PARK_TILE * 0.48;
+            // RCT-style railing: steel rails with a yellow handrail, posts every half tile.
+            const half = PARK_TILE * 0.5;
+            const rail = (y: number, thick: number, color: number) => {
+              c.set(ex, y, ez);
+              if (horizontal) b.orientedBox(c, X, Y, Z, half, thick, 0.035, color);
+              else b.orientedBox(c, X, Y, Z, 0.035, thick, half, color);
+            };
+            rail(0.62, 0.04, 0xf0c63a);
+            rail(0.42, 0.025, 0x3d5a80);
+            rail(0.22, 0.025, 0x3d5a80);
+            for (const side of [-1, 0, 1]) {
+              c.set(ex + (horizontal ? side * half * 0.98 : 0), 0.33, ez + (horizontal ? 0 : side * half * 0.98));
+              b.orientedBox(c, X, Y, Z, 0.05, 0.33, 0.05, 0x2c3e5c);
             }
           }
         });

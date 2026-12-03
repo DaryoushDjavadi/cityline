@@ -166,7 +166,7 @@ const HINTS: Partial<Record<ToolId, string>> = {
   wheel: `Riesenrad (Wahrzeichen) neben eine Straße. ${COST.wheel.toLocaleString("de-DE")} €. Macht die Nachbarschaft glücklich.`,
   cityhall: `Rathaus (Wahrzeichen) neben eine Straße. ${COST.hall.toLocaleString("de-DE")} €. +6 % Einnahmen.`,
   tvtower: `Fernsehturm (Wahrzeichen) neben eine Straße. ${COST.tower.toLocaleString("de-DE")} €. Tourismus und Einnahmen.`,
-  tierpark: `Tierpark neben eine Straße. ${COST.tierpark.toLocaleString("de-DE")} €. Eingangstor zum eigenen Park-Level: Gehege, Wege und Stände baust du darin.`,
+  tierpark: `Erlebnispark neben eine Straße. ${COST.tierpark.toLocaleString("de-DE")} €. Eingangstor zum eigenen Park-Level: Gehege, Wege und Stände baust du darin.`,
   lamp: `Laterne für die Nacht. Auf Straße oder Stromleitung; leitet Strom weiter. ${COST.lamp} €.`,
   bulldoze: "Ziehen reißt Felder in einer Linie ab. Bei Leitungen reicht auch Rechtsklick auf die Leitung.",
 };
@@ -214,7 +214,7 @@ const REASONS: Record<string, string> = {
   zoo_full_bowls: "Napf und Trog sind schon voll.",
   zoo_cooldown: "Das Tier braucht kurz Ruhe.",
   zoo_need_toy: "Zum Spielen braucht das Gehege ein Spielzeug.",
-  park_none: "Erst einen Tierpark in der Stadt bauen.",
+  park_none: "Erst einen Erlebnispark in der Stadt bauen.",
   park_blocked: "Hier ist kein Platz frei.",
   park_nothing: "Hier steht nichts zum Abreißen.",
   park_edge: "Der Eingang muss an den Rand des Parks.",

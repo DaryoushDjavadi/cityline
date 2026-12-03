@@ -1,0 +1,146 @@
+/**
+ * Hand-drawn flat icons (inline SVG, RollerCoaster-Tycoon style: dark outline, two-tone fill) for the
+ * park: visitor thought bubbles, build bar and animal lists. No emoji, so every platform looks the same.
+ */
+const OUT = "#3a2a1e";
+const svg = (body: string, size = 20): string =>
+  `<svg class="ic" viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true" focusable="false" stroke="${OUT}" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round">${body}</svg>`;
+
+const face = (fill: string, mouth: string, extra = "", brows = ""): string =>
+  `<circle cx="12" cy="12" r="9.2" fill="${fill}"/>${extra}<circle cx="8.6" cy="10" r="1.3" fill="${OUT}" stroke="none"/><circle cx="15.4" cy="10" r="1.3" fill="${OUT}" stroke="none"/>${brows}${mouth}`;
+
+const MOOD: Record<string, string> = {
+  happy: face("#ffd84a", `<path d="M7.5 14.2c1.2 3 7.8 3 9 0" fill="none"/>`),
+  thrilled: face(
+    "#ffc83a",
+    `<path d="M7.2 14c0 4.2 9.6 4.2 9.6 0z" fill="#8a2a1a"/>`,
+    "",
+    `<path d="M6.6 6.8l3-1.2M17.4 6.8l-3-1.2" fill="none"/>`,
+  ),
+  queasy: face(
+    "#9ed05a",
+    `<path d="M7.5 16c1.5-2 2.5 1 4.5-1s3 1 4.5-0.5" fill="none"/>`,
+    `<path d="M4.5 8.5c1-3 4-4 6-3.7" fill="none" stroke="#5f9c2a"/>`,
+  ),
+  sad: face("#ffd84a", `<path d="M7.8 16.4c1.2-2.6 7.2-2.6 8.4 0" fill="none"/>`),
+  heart: `<path d="M12 21C4 15 2.6 10.6 4.4 7.4 6.2 4.4 10 4.8 12 8c2-3.2 5.8-3.6 7.6-0.6 1.8 3.2 0.4 7.6-7.6 13.6z" fill="#e8365d"/><path d="M7.2 8.2c.6-1 1.8-1.3 2.8-.7" fill="none" stroke="#ff9db5"/>`,
+  pricey: `<circle cx="12" cy="12" r="9" fill="#f2c22e"/><circle cx="12" cy="12" r="6" fill="none" stroke="#b8860b"/><path d="M14.6 8.6c-2.4-1.6-5 .2-5 3.4s2.6 5 5 3.4M8.2 11h5M8.2 13h4.4" fill="none" stroke="${OUT}"/><path d="M4 4l16 16" stroke="#d6321f" stroke-width="2.4"/>`,
+  think: `<circle cx="12" cy="11" r="8" fill="#fff"/><circle cx="8.6" cy="11.6" r="1.1" fill="${OUT}" stroke="none"/><circle cx="12" cy="11.6" r="1.1" fill="${OUT}" stroke="none"/><circle cx="15.4" cy="11.6" r="1.1" fill="${OUT}" stroke="none"/>`,
+  paw: `<ellipse cx="12" cy="16" rx="5" ry="4" fill="#b98557"/><circle cx="6.6" cy="10.4" r="2" fill="#b98557"/><circle cx="10" cy="6.8" r="2" fill="#b98557"/><circle cx="14" cy="6.8" r="2" fill="#b98557"/><circle cx="17.4" cy="10.4" r="2" fill="#b98557"/>`,
+};
+
+/** Park tools and tabs. */
+const TOOL: Record<string, string> = {
+  path: `<path d="M2 17l8-10h12l-6 10z" fill="#d9c08a"/><path d="M8 14h8M10 11h8" fill="none" stroke="#a88a52"/>`,
+  entrance: `<path d="M4 21V8l8-5 8 5v13" fill="#c4713a"/><path d="M9 21v-8h6v8" fill="#3a2a1e"/><path d="M2 9l10-6 10 6" fill="none"/>`,
+  food: `<path d="M6 9h12l-1.4 12H7.4z" fill="#e8523a"/><path d="M8 9l.8-5M11 9l.3-5M14 9l-.3-5M16.4 9l-1-5" fill="none" stroke="#f2c22e" stroke-width="2"/><path d="M6.4 9h11.2" fill="none"/>`,
+  drink: `<path d="M7 7h10l-1.4 14H8.4z" fill="#58b8e8"/><path d="M12 7l2-5h3" fill="none"/><path d="M7 7h10" fill="none"/><path d="M8 11h8" fill="none" stroke="#d6f0fb"/>`,
+  souvenir: `<circle cx="12" cy="8" r="4.4" fill="#b98557"/><circle cx="8" cy="4.8" r="2" fill="#b98557"/><circle cx="16" cy="4.8" r="2" fill="#b98557"/><ellipse cx="12" cy="17" rx="5.6" ry="5" fill="#b98557"/><ellipse cx="12" cy="9" rx="2" ry="1.4" fill="#f0d3b0" stroke="none"/>`,
+  toilet: `<rect x="5" y="3" width="14" height="18" rx="2" fill="#6fb2d8"/><circle cx="12" cy="8" r="2" fill="#fff"/><path d="M9.4 21v-8h5.2v8" fill="#fff"/>`,
+  bench: `<path d="M3 11h18v3H3z" fill="#b87a3c"/><path d="M4 7h16v3H4z" fill="#d49a58"/><path d="M5 14v6M19 14v6" fill="none"/>`,
+  bin: `<path d="M6 7h12l-1.4 14H7.4z" fill="#4f9a5a"/><path d="M4.4 7h15.2M9 4h6" fill="none"/><path d="M10 11v6M14 11v6" fill="none" stroke="#2f6a3a"/>`,
+  tree: `<rect x="10.4" y="14" width="3.2" height="8" fill="#8a5a2c"/><circle cx="12" cy="9" r="7" fill="#4fa04a"/><circle cx="9" cy="8" r="2.4" fill="#78c26a" stroke="none"/>`,
+  flowers: `<path d="M12 21v-9" fill="none" stroke="#3f8a3a"/><circle cx="12" cy="8" r="2" fill="#f2c22e"/><circle cx="12" cy="4.6" r="2.4" fill="#e8365d"/><circle cx="15.4" cy="8" r="2.4" fill="#e8365d"/><circle cx="8.6" cy="8" r="2.4" fill="#e8365d"/><circle cx="12" cy="11.4" r="2.4" fill="#e8365d"/><circle cx="12" cy="8" r="1.8" fill="#f2c22e" stroke="none"/>`,
+  clear: `<path d="M6 8l12 12M18 8L6 20" fill="none" stroke="#d6321f" stroke-width="3"/><path d="M5 5h14" fill="none"/>`,
+  select: `<path d="M6 3l12 10-5.4.8 3 6-2.6 1.2-3-6-3.6 4z" fill="#fff"/>`,
+  coaster: `<path d="M2 20c2-12 6-16 9-12s3 9 5 9 4-6 6-6" fill="none" stroke="#2e6fd0" stroke-width="2.6"/><path d="M2 20c2-12 6-16 9-12s3 9 5 9 4-6 6-6" fill="none" stroke="#9cc4f2" stroke-width=".8"/><path d="M6 20v-3M11 20v-9M16 20v-3" stroke="#a88a52"/>`,
+  wide: `<path d="M2 18l8-12h12l-8 12z" fill="#d9c08a"/><path d="M6 12h14" fill="none" stroke="#a88a52"/><path d="M4 21h16M6.4 19l-2.4 2 2.4 2M17.6 19l2.4 2-2.4 2" fill="none" stroke="#2e6fd0" stroke-width="1.3"/>`,
+  ticket: `<path d="M2 7h20v3.4a2 2 0 000 3.2V17H2v-3.4a2 2 0 000-3.2z" fill="#f2c22e"/><path d="M15 7v10" stroke-dasharray="1.6 1.8" fill="none"/><path d="M6 11h6M6 13.4h4" fill="none"/>`,
+  queue: `<path d="M3 20V6M21 20V6M3 9h18M3 14h18" fill="none" stroke="#a88a52" stroke-width="1.6"/><circle cx="8" cy="12" r="2" fill="#e8523a"/><circle cx="14" cy="12" r="2" fill="#58b8e8"/>`,
+  coin: `<circle cx="12" cy="12" r="9" fill="#f2c22e"/><circle cx="12" cy="12" r="5.8" fill="none" stroke="#b8860b"/><path d="M14.6 8.8c-2.4-1.6-5 .2-5 3.2s2.6 5 5 3.2M8.2 11h5M8.2 13h4.4" fill="none"/>`,
+};
+
+type Look = { base: string; belly?: string; ears?: "round" | "point" | "long" | "big" | "none"; ear?: string; stripes?: boolean; spots?: boolean; trunk?: boolean; beak?: string; mane?: string; horns?: boolean; mask?: string };
+const SPECIES: Record<string, Look> = {
+  lion: { base: "#e8b04a", belly: "#f6d594", ears: "round", mane: "#a8641e" },
+  elephant: { base: "#9aa4ae", ears: "big", ear: "#b9c2ca", trunk: true },
+  giraffe: { base: "#f0c860", ears: "point", ear: "#d49a3a", spots: true, horns: true, belly: "#fbe3a0" },
+  zebra: { base: "#f4f4f0", ears: "point", ear: "#3a2a1e", stripes: true, belly: "#d8d8d2" },
+  kangaroo: { base: "#c98a52", ears: "long", ear: "#c98a52", belly: "#ecc89c" },
+  bear: { base: "#8a5a2c", ears: "round", belly: "#c99a62" },
+  monkey: { base: "#8a5a2c", ears: "round", ear: "#e8b890", belly: "#f0cfa6", mask: "#f0cfa6" },
+  redpanda: { base: "#d9602a", ears: "point", ear: "#f6efe4", belly: "#f6efe4", mask: "#f6efe4" },
+  wolf: { base: "#8d949c", ears: "point", ear: "#6a7078", belly: "#d4d8dc" },
+  seal: { base: "#7d8896", ears: "none", belly: "#c4ccd6" },
+  flamingo: { base: "#f08aa8", ears: "none", beak: "#3a2a1e", belly: "#f6b4c6" },
+  otter: { base: "#8a5e3a", ears: "round", belly: "#d8b890" },
+  penguin: { base: "#3a3f4a", ears: "none", belly: "#f6f6f2", beak: "#f2a22e" },
+  polarbear: { base: "#f2f4f6", ears: "round", ear: "#cfd8e0", belly: "#dfe6ec" },
+  rabbit: { base: "#e9e3d9", ears: "long", ear: "#f0b8c4", belly: "#fff" },
+  goat: { base: "#e8e2d4", ears: "point", ear: "#c8bda4", belly: "#fbf7ee", horns: true },
+  alpaca: { base: "#d9b88a", ears: "long", ear: "#d9b88a", belly: "#f3e3c6" },
+};
+
+function animal(species: string): string {
+  const l = SPECIES[species];
+  if (!l) return MOOD.paw;
+  let s = "";
+  if (l.mane) s += `<circle cx="12" cy="13" r="10" fill="${l.mane}"/>`;
+  if (l.ears === "round") s += `<circle cx="5.6" cy="6.2" r="3" fill="${l.ear ?? l.base}"/><circle cx="18.4" cy="6.2" r="3" fill="${l.ear ?? l.base}"/>`;
+  if (l.ears === "point") s += `<path d="M4.4 11L5 2.6l6 4.4zM19.6 11L19 2.6l-6 4.4z" fill="${l.ear ?? l.base}"/>`;
+  if (l.ears === "long") s += `<ellipse cx="8" cy="5" rx="2.2" ry="5" fill="${l.ear ?? l.base}"/><ellipse cx="16" cy="5" rx="2.2" ry="5" fill="${l.ear ?? l.base}"/>`;
+  if (l.ears === "big") s += `<ellipse cx="3.6" cy="11" rx="3.4" ry="5.4" fill="${l.ear ?? l.base}"/><ellipse cx="20.4" cy="11" rx="3.4" ry="5.4" fill="${l.ear ?? l.base}"/>`;
+  if (l.horns) s += `<path d="M8 4V1.4M16 4V1.4" stroke-width="1.8" fill="none"/><circle cx="8" cy="1.6" r="1.1" fill="${OUT}" stroke="none"/><circle cx="16" cy="1.6" r="1.1" fill="${OUT}" stroke="none"/>`;
+  s += `<ellipse cx="12" cy="13" rx="8.2" ry="8.4" fill="${l.base}"/>`;
+  if (l.mask) s += `<ellipse cx="12" cy="15" rx="5.4" ry="4.4" fill="${l.mask}" stroke="none"/>`;
+  if (l.stripes) s += `<path d="M7 6.6l2.4 3.4M12 5v4M17 6.6l-2.4 3.4M5 12.6h3M19 12.6h-3" fill="none" stroke-width="1.8"/>`;
+  if (l.spots) s += `<circle cx="6.4" cy="12" r="1.4" fill="#a8641e" stroke="none"/><circle cx="17.6" cy="12" r="1.4" fill="#a8641e" stroke="none"/><circle cx="12" cy="6.8" r="1.2" fill="#a8641e" stroke="none"/>`;
+  if (l.belly && !l.mask) s += `<ellipse cx="12" cy="16.4" rx="4.4" ry="3.4" fill="${l.belly}" stroke="none"/>`;
+  s += `<circle cx="8.8" cy="11" r="1.2" fill="${species === "penguin" || species === "wolf" ? "#fff" : OUT}" stroke="none"/><circle cx="15.2" cy="11" r="1.2" fill="${species === "penguin" || species === "wolf" ? "#fff" : OUT}" stroke="none"/>`;
+  if (l.beak) s += `<path d="M9.4 14.4h5.2L12 19.6z" fill="${l.beak}"/>`;
+  else if (l.trunk) s += `<path d="M10 14.4c-.2 4 .4 6 2 7.2 1-1 .4-2.4.6-4.4l1.4-2.8z" fill="${l.base}"/>`;
+  else s += `<ellipse cx="12" cy="15.6" rx="1.6" ry="1.1" fill="${OUT}" stroke="none"/>`;
+  return s;
+}
+
+/** Mood bubbles over visitors: happy, thrilled, queasy, sad, heart, pricey, think, paw. */
+export const moodIcon = (name: string, size = 20): string => svg(MOOD[name] ?? MOOD.think, size);
+/** Park build bar and panels. */
+const HABITAT_ICON: Record<string, string> = {
+  wald: `<path d="M12 2l6 8h-3l5 7H4l5-7H6z" fill="#3f8a4a"/><rect x="10.6" y="17" width="2.8" height="4.6" fill="#8a5a2c"/>`,
+  wasser: `<path d="M12 2.4C8 8 5.6 11 5.6 14.6a6.4 6.4 0 0012.8 0C18.4 11 16 8 12 2.4z" fill="#58b8e8"/><path d="M9 15c0 1.6 1 2.8 2.6 3" fill="none" stroke="#d6f0fb"/>`,
+  polar: `<path d="M12 2v20M3.4 7l17.2 10M20.6 7L3.4 17M9 3.6l3 2.4 3-2.4M9 20.4l3-2.4 3 2.4" fill="none" stroke="#6fb2e8" stroke-width="1.8"/>`,
+};
+export const toolIcon = (name: string, size = 22): string => {
+  if (name === "savanne") return speciesIcon("giraffe", size);
+  if (name === "wiese") return speciesIcon("goat", size);
+  return svg(HABITAT_ICON[name] ?? TOOL[name] ?? TOOL.select, size);
+};
+/** Animal face by species id. */
+export const speciesIcon = (species: string, size = 22): string => svg(animal(species), size);
+
+const MORE: Record<string, string> = {
+  people: `<circle cx="8" cy="7.4" r="3.2" fill="#f0cfa6"/><path d="M2.6 20c0-5 2.4-7 5.4-7s5.4 2 5.4 7z" fill="#58b8e8"/><circle cx="17" cy="8.6" r="2.7" fill="#f0cfa6"/><path d="M13.6 20c0-3.6 1.4-5.6 3.6-5.6s4.2 2 4.2 5.6z" fill="#e8523a"/>`,
+  stats: `<rect x="3" y="12" width="4.4" height="9" fill="#58b8e8"/><rect x="9.8" y="6" width="4.4" height="15" fill="#4fa04a"/><rect x="16.6" y="9" width="4.4" height="12" fill="#f2c22e"/>`,
+  bank: `<path d="M2.6 9L12 3l9.4 6z" fill="#d9c08a"/><path d="M5 10v8M9.6 10v8M14.4 10v8M19 10v8" stroke-width="2.4" fill="none" stroke="#b8a070"/><path d="M2.6 20.4h18.8" fill="none" stroke-width="2"/>`,
+  receipt: `<path d="M5 2h14v20l-2.3-1.6L14.3 22 12 20.4 9.7 22l-2.4-1.6L5 22z" fill="#fff"/><path d="M8 7h8M8 11h8M8 15h5" fill="none"/>`,
+  refresh: `<path d="M19.4 12a7.4 7.4 0 11-2.2-5.3" fill="none" stroke-width="2.2"/><path d="M19.6 3.6v5h-5z" fill="${OUT}"/>`,
+  walk: `<circle cx="12" cy="4.6" r="2.4" fill="#f0cfa6"/><path d="M12 7.6v6.4M12 9.6l-4 2.6M12 9.6l3.6 2.4M12 14l-3.6 7M12 14l3.4 7" fill="none" stroke-width="2"/>`,
+  speed: `<path d="M3.6 18a9 9 0 1116.8 0z" fill="#f4e4b0"/><path d="M12 17.4l4-7" fill="none" stroke="#d6321f" stroke-width="2"/>`,
+  ruler: `<rect x="2.4" y="8" width="19.2" height="8" rx="1" fill="#f2c22e"/><path d="M6 8v3.4M10 8v4.4M14 8v3.4M18 8v4.4" fill="none"/>`,
+  peak: `<path d="M2 20L9.4 6l4 7 2.6-4L22 20z" fill="#8a9a78"/><path d="M9.4 6l1.8 3.4-2 1-1.6-.8z" fill="#fff" stroke="none"/>`,
+  clock: `<circle cx="12" cy="12" r="9" fill="#fff"/><path d="M12 6.6V12l3.6 2.2" fill="none" stroke-width="1.8"/>`,
+  camera: `<rect x="2.6" y="7" width="18.8" height="12.6" rx="2.4" fill="#8e9aa6"/><path d="M8 7l1.4-3h5.2L16 7" fill="#8e9aa6"/><circle cx="12" cy="13.4" r="3.8" fill="#bfe3f6"/>`,
+  pencil: `<path d="M4 20l1-5L16.6 3.4a2 2 0 013 0l1 1a2 2 0 010 3L9 19z" fill="#f2c22e"/><path d="M14.6 5.4l4 4M4 20l1-5 4 4z" fill="#f0cfa6"/>`,
+  stop: `<circle cx="12" cy="12" r="9" fill="#e8523a"/><path d="M6.2 12h11.6" stroke="#fff" stroke-width="3"/>`,
+  flask: `<path d="M9.4 3h5.2M10 3v6L4.6 19.4a1.4 1.4 0 001.2 2h12.4a1.4 1.4 0 001.2-2L14 9V3" fill="#bfe3f6"/><path d="M7 15.6h10l2 4.4H5z" fill="#4fa04a" stroke="none"/>`,
+  check: `<circle cx="12" cy="12" r="9" fill="#58b84a"/><path d="M7 12.4l3.4 3.4L17 9" fill="none" stroke="#fff" stroke-width="2.4"/>`,
+  cart: `<path d="M2 4h3.4l2.2 11h10.6l2-8H6.4" fill="#f4e4b0"/><circle cx="9" cy="19.4" r="1.7" fill="${OUT}"/><circle cx="17" cy="19.4" r="1.7" fill="${OUT}"/>`,
+  rocket: `<path d="M12 2c4 2.4 5.4 7 4.6 12H7.4C6.6 9 8 4.4 12 2z" fill="#f4f4f0"/><circle cx="12" cy="9" r="2" fill="#58b8e8"/><path d="M7.4 14l-3 4 4-1zM16.6 14l3 4-4-1z" fill="#e8523a"/><path d="M10 17l2 4 2-4z" fill="#f2c22e"/>`,
+};
+
+const EMOJI: Record<string, () => string> = {
+  "📊": () => svg(MORE.stats, 16), "👥": () => svg(MORE.people, 16), "😊": () => svg(MOOD.happy, 16), "💶": () => svg(TOOL.coin, 16),
+  "🏦": () => svg(MORE.bank, 16), "🦒": () => speciesIcon("giraffe", 16), "🎢": () => svg(TOOL.coaster, 16), "🎟️": () => svg(TOOL.ticket, 16),
+  "🍟": () => svg(TOOL.food, 16), "🥤": () => svg(TOOL.drink, 16), "🧸": () => svg(TOOL.souvenir, 16), "🧾": () => svg(MORE.receipt, 16),
+  "🐾": () => svg(MOOD.paw, 16), "🚻": () => svg(TOOL.toilet, 16), "🪑": () => svg(TOOL.bench, 16), "🗑️": () => svg(TOOL.bin, 16),
+  "🌳": () => svg(TOOL.tree, 16), "🟫": () => svg(TOOL.path, 16), "😀": () => svg(MOOD.happy, 16), "🙂": () => svg(MOOD.happy, 16),
+  "😕": () => svg(MOOD.sad, 16), "😠": () => svg(MOOD.queasy.replace("#9ed05a", "#e8704a"), 16), "🔄": () => svg(MORE.refresh, 16), "🔁": () => svg(MORE.refresh, 16),
+  "🚶": () => svg(MORE.walk, 16), "🚀": () => svg(MORE.speed, 16), "📏": () => svg(MORE.ruler, 16), "⛰️": () => svg(MORE.peak, 16),
+  "⏱️": () => svg(MORE.clock, 16), "🤩": () => svg(MOOD.thrilled, 16), "🤢": () => svg(MOOD.queasy, 16), "💸": () => svg(MOOD.pricey, 16),
+  "🛒": () => svg(MORE.cart, 16), "✏️": () => svg(MORE.pencil, 16), "🎥": () => svg(MORE.camera, 16), "⛔": () => svg(MORE.stop, 16),
+  "🧪": () => svg(MORE.flask, 16), "✅": () => svg(MORE.check, 16), "✓": () => svg(MORE.check, 14),
+};
+const EMOJI_RE = new RegExp(Object.keys(EMOJI).map((e) => e.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|"), "g");
+/** Swap the park UI's remaining emoji for drawn icons (call on HTML strings built by the park panels). */
+export const drawn = (html: string): string => html.replace(EMOJI_RE, (match) => EMOJI[match]?.() ?? match);
