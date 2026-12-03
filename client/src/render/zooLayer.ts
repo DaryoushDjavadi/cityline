@@ -16,6 +16,8 @@ import {
   cellIndex,
   isRoad,
   speciesInfo,
+  isBigTierpark,
+  tierparkRoadSide,
   type Animal,
   type CityState,
   type ZooState,
@@ -49,6 +51,8 @@ export interface ZooSite {
   roads: { dx: number; dz: number }[];
   /** Tierpark gate in the city: only a queue of visitors, no animals or grass. */
   crowdOnly?: boolean;
+  /** Distance from the site centre to the visitors' spot on the road side (default 5.25). */
+  reach?: number;
   /** Park level: a keeper walks the habitat and refills the bowls. */
   keeper?: boolean;
 }
@@ -172,7 +176,10 @@ export class ZooLayer {
         const ny = y + dir.dy;
         if (inBounds(city, nx, ny) && isRoad(city, cellIndex(city, nx, ny))) roads.push({ dx: dir.dx, dz: dir.dy });
       }
-      this.sites.push({ cell: zoo.gate, type: "wiese", x: world.x, y: heightOf(zoo.gate), z: world.z, animals: [], roads: roads.slice(0, 1), crowdOnly: true });
+      // The large lot: visitors wait on the pavement in front of the gate (the road side of the 3×3 lot).
+      const big = isBigTierpark(city, zoo.gate);
+      const side = big ? tierparkRoadSide(city, zoo.gate) : null;
+      this.sites.push({ cell: zoo.gate, type: "wiese", x: world.x, y: heightOf(zoo.gate), z: world.z, animals: [], roads: side ? [{ dx: side.dx, dz: side.dy }] : roads.slice(0, 1), crowdOnly: true, reach: big ? 15.9 : 5.25 });
     }
     for (const habitat of zoo.habitats) {
       if (!habitatTypeOf(city.services[habitat.cell])) continue;
@@ -364,8 +371,9 @@ export class ZooLayer {
         const road = site.roads[k % site.roads.length];
         const spread = ((k * 2.3 + site.cell * 0.7) % 6) - 3;
         const sway = Math.sin(time * 0.6 + k * 1.7 + site.cell) * 0.35;
-        const px = road.dx * 5.25 + (road.dz !== 0 ? spread + sway : 0);
-        const pz = road.dz * 5.25 + (road.dx !== 0 ? spread + sway : 0);
+        const reach = site.reach ?? 5.25;
+        const px = road.dx * reach + (road.dz !== 0 ? spread + sway : 0);
+        const pz = road.dz * reach + (road.dx !== 0 ? spread + sway : 0);
         this.dummy.position.set(site.x + px, site.y + 0.12, site.z + pz);
         this.dummy.rotation.set(0, Math.atan2(-road.dx, -road.dz), 0);
         this.dummy.scale.setScalar(0.92);

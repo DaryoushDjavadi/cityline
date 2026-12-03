@@ -43,6 +43,122 @@ export function tierparkBlock(city: CityState, kind: number): string | null {
   return null;
 }
 
+/* ---- Erlebnispark lot: 3×3 cells, the Tierpark cell is the centre, the other eight are TierparkPart ---- */
+
+const LOT_RING: readonly [number, number][] = [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]];
+/** Sides in the order a road is picked: south, north, east, west (dx, dy point away from the lot). */
+const LOT_SIDES = [{ dx: 0, dy: 1 }, { dx: 0, dy: -1 }, { dx: 1, dy: 0 }, { dx: -1, dy: 0 }] as const;
+
+/** The nine cells of the lot around a centre (null when it would leave the map). */
+export function tierparkCells(city: CityState, center: number): number[] | null {
+  const { x, y } = cellCoords(city, center);
+  if (x < 1 || y < 1 || x > city.width - 2 || y > city.height - 2) return null;
+  const out = [center];
+  for (const [dx, dy] of LOT_RING) out.push(cellIndex(city, x + dx, y + dy));
+  return out;
+}
+
+/** True for the large (3×3) lot; old saves have a bare one-cell Tierpark. */
+export function isBigTierpark(city: CityState, center: number): boolean {
+  if (city.services[center] !== ServiceKind.Tierpark) return false;
+  const cells = tierparkCells(city, center);
+  return cells !== null && cells.every((cell, k) => k === 0 || city.services[cell] === ServiceKind.TierparkPart);
+}
+
+/** The Tierpark (centre) cell a Tierpark or lot cell belongs to, or -1. */
+export function tierparkAnchorOf(city: CityState, index: number): number {
+  const kind = city.services[index];
+  if (kind === ServiceKind.Tierpark) return index;
+  if (kind !== ServiceKind.TierparkPart) return -1;
+  const { x, y } = cellCoords(city, index);
+  for (const [dx, dy] of LOT_RING) {
+    if (!inBounds(city, x + dx, y + dy)) continue;
+    const other = cellIndex(city, x + dx, y + dy);
+    if (city.services[other] === ServiceKind.Tierpark) return other;
+  }
+  return -1;
+}
+
+/**
+ * Side of the lot that faces a road (dx, dy point from the lot toward the road), or null. For the large
+ * lot the road must touch one of the three edge cells of a side; a one-cell park checks its four neighbours.
+ */
+export function tierparkRoadSide(city: CityState, center: number, big = true): { dx: number; dy: number } | null {
+  const { x, y } = cellCoords(city, center);
+  const reach = big ? 2 : 1;
+  for (const side of LOT_SIDES) {
+    for (let lateral = big ? -1 : 0; lateral <= (big ? 1 : 0); lateral += 1) {
+      const nx = x + side.dx * reach + (side.dx === 0 ? lateral : 0);
+      const ny = y + side.dy * reach + (side.dy === 0 ? lateral : 0);
+      if (inBounds(city, nx, ny) && isRoad(city, cellIndex(city, nx, ny))) return side;
+    }
+  }
+  return null;
+}
+
+function lotCellFree(city: CityState, cell: number, self: number): boolean {
+  if (cell !== self && city.services[cell] !== ServiceKind.None) return false;
+  if (isRoad(city, cell) || isLine(city, cell) || isPipe(city, cell)) return false;
+  if (city.zones[cell] !== Zone.None || city.levels[cell] > 0) return false;
+  return !isWater(city, cell) && !isBeach(city, cell);
+}
+
+/** All nine cells free (ignoring `self`, the old one-cell park) and a road along one side. */
+export function tierparkLotFree(city: CityState, center: number, self = -1): boolean {
+  const cells = tierparkCells(city, center);
+  if (!cells) return false;
+  return cells.every((cell) => lotCellFree(city, cell, self)) && tierparkRoadSide(city, center) !== null;
+}
+
+function stampTierpark(city: CityState, center: number): number[] {
+  const cells = tierparkCells(city, center)!;
+  cells.forEach((cell, k) => {
+    city.services[cell] = k === 0 ? ServiceKind.Tierpark : ServiceKind.TierparkPart;
+    city.zones[cell] = Zone.None;
+    city.levels[cell] = 0;
+    city.roads[cell] = 0;
+    city.lines[cell] = 0;
+    city.pipes[cell] = 0;
+    city.budget[cell] = 100;
+    city.skills[cell] = 0;
+  });
+  return cells;
+}
+
+/**
+ * Old saves have a one-cell Erlebnispark. When a 3×3 lot containing it is free (nothing else is touched or
+ * removed) the gate grows into the large park; otherwise it stays small. Returns true when it was upgraded.
+ */
+export function upgradeLegacyTierpark(city: CityState): boolean {
+  let legacy = -1;
+  for (let index = 0; index < city.services.length; index += 1) {
+    if (city.services[index] === ServiceKind.Tierpark) {
+      legacy = index;
+      break;
+    }
+  }
+  if (legacy < 0 || isBigTierpark(city, legacy)) return false;
+  const { x, y } = cellCoords(city, legacy);
+  const offsets: [number, number][] = [[0, 0], ...LOT_RING];
+  for (const [dx, dy] of offsets) {
+    const cx = x + dx;
+    const cy = y + dy;
+    if (!inBounds(city, cx, cy)) continue;
+    const center = cellIndex(city, cx, cy);
+    if (!tierparkLotFree(city, center, legacy)) continue;
+    const budget = city.budget[legacy];
+    if (center !== legacy) {
+      city.services[legacy] = ServiceKind.None;
+      city.budget[legacy] = 100;
+    }
+    stampTierpark(city, center);
+    city.budget[center] = budget;
+    city.revision += 1;
+    return true;
+  }
+  return false;
+}
+
 const STARTING_FUNDS = 100_000;
 /** Buildings must sit on a cell next to a road (Chebyshev distance 1). */
 const ZONE_REACH = 1;
@@ -88,6 +204,7 @@ export { generateTerrain as pourTerrain };
 /** Re-paint missing sea and beaches after loading packed cells. */
 export function afterLoadCity(city: CityState): void {
   restoreMissingCoast(city);
+  upgradeLegacyTierpark(city);
 }
 
 /**
@@ -251,6 +368,14 @@ export function placeBlockReason(
     if (!harborPadFree(city, cell)) return "Feld ist belegt.";
     return "Hier geht der Hafen nicht.";
   }
+  if (action === "service" && extra?.kind === ServiceKind.Tierpark) {
+    const block = tierparkBlock(city, extra.kind);
+    if (block) return block;
+    const cells = tierparkCells(city, index);
+    if (!cells) return "Der Erlebnispark braucht 3×3 Felder und darf nicht am Kartenrand stehen.";
+    if (!cells.every((cell) => lotCellFree(city, cell, -1))) return "Der Erlebnispark braucht 3×3 freie Felder (ohne Straße, Gebäude, Wasser, Strand).";
+    return "Eine Straße muss an eine Seite der 3×3 Fläche grenzen. Mitte der Fläche anklicken.";
+  }
   if (isWater(city, index) && action === "service") return "Auf Wasser kann man nicht bauen.";
   if (isBeach(city, index)) return "Am Strand (Sand) stehen nur Hafen und Wege, keine Gebäude.";
   if (isRoad(city, index) || isLine(city, index) || isPipe(city, index)) return "Feld ist belegt.";
@@ -291,6 +416,8 @@ export function canPlace(
     return action === "line" ? !isLine(city, index) : !isPipe(city, index);
   }
   if (action === "service" && extra?.kind === ServiceKind.Harbor) return canPlaceHarbor(city, index);
+  if (action === "service" && extra?.kind === ServiceKind.TierparkPart) return false;
+  if (action === "service" && extra?.kind === ServiceKind.Tierpark) return tierparkBlock(city, extra.kind) === null && tierparkLotFree(city, index);
   if (action !== "bulldoze" && isWater(city, index)) return false;
   if (action === "road") {
     const free = city.services[index] === ServiceKind.None || city.services[index] === ServiceKind.Lamp;
@@ -513,6 +640,12 @@ export function applyCommand(city: CityState, command: Command): ApplyResult {
     if (!pay(costOf("service", command.kind))) {
       return { ok: false, reason: "funds", spent: 0, applied, rejected: [index] };
     }
+    if (command.kind === ServiceKind.Tierpark) {
+      const lot = stampTierpark(city, index);
+      city.funds -= spent;
+      city.revision += 1;
+      return { ok: true, spent, applied: lot, rejected };
+    }
     const keepLinks = command.kind === ServiceKind.Lamp;
     city.services[index] = command.kind;
     if (!keepLinks) {
@@ -540,6 +673,20 @@ export function applyCommand(city: CityState, command: Command): ApplyResult {
   if (cells.length === 0) return { ok: false, reason: "empty", spent: 0, applied, rejected };
 
   for (const index of cells) {
+    if (command.type === "bulldoze") {
+      // The large Erlebnispark goes as one piece: any of its nine cells removes the whole lot.
+      const anchor = tierparkAnchorOf(city, index);
+      if (anchor >= 0 && isBigTierpark(city, anchor)) {
+        city.funds += Math.floor((serviceInfo(ServiceKind.Tierpark)?.cost ?? 0) / 5);
+        for (const cell of tierparkCells(city, anchor)!) {
+          city.services[cell] = ServiceKind.None;
+          city.budget[cell] = 100;
+          city.skills[cell] = 0;
+          applied.push(cell);
+        }
+        continue;
+      }
+    }
     const extra = command.type === "zone" ? { zone: command.zone } : undefined;
     if (!canPlace(city, index, command.type, extra)) {
       rejected.push(index);

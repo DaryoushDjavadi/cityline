@@ -1,11 +1,11 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import type { Server, Socket } from "socket.io";
-import { applyCommand, createCity } from "../../shared/src/city.ts";
+import { applyCommand, createCity, tierparkCells } from "../../shared/src/city.ts";
 import { uniqueCells } from "../../shared/src/grid.ts";
 import { createLevelCity, evaluateLevel, isLevelRoom, levelById, levelRoomCode, parseLevelRoom } from "../../shared/src/levels.ts";
 import { CHAT_HISTORY, cleanChat, cleanClientId, cleanName, cleanRoom, commandCells, parseCommand, type ChatMessage, type LevelSync } from "../../shared/src/protocol.ts";
 import { buildMeta, refreshUtilities, stepSimulation } from "../../shared/src/sim.ts";
-import { packCells, writeCity, type CityState, type Command, type PublicPlayer } from "../../shared/src/types.ts";
+import { packCells, ServiceKind, writeCity, type CityState, type Command, type PublicPlayer } from "../../shared/src/types.ts";
 import { deleteCity, loadCity, peekAuth, peekSave, saveCity, savedRooms, type RoomListing } from "./persist.ts";
 
 const MAX_PLAYERS = 2;
@@ -473,6 +473,14 @@ function filterLocked(room: Room, playerId: string, command: Command): { command
   }
   if (command.type === "choose" || command.type === "order" || command.type === "zoo") return { command, blocked: [] };
   if (command.type === "service" || command.type === "budget" || command.type === "gift" || command.type === "trade" || command.type === "farm") {
+    // The Erlebnispark covers 3×3 cells: a lock on any of them blocks placing it.
+    if (command.type === "service" && command.kind === ServiceKind.Tierpark) {
+      for (const cell of tierparkCells(room.city, command.index) ?? []) {
+        const lock = freshLock(room, cell, now);
+        if (lock && lock.playerId !== playerId && !blocked.includes(cell)) blocked.push(cell);
+      }
+      if (blocked.length > 0) return { command: { type: "road", cells: [] }, blocked };
+    }
     return {
       command: blocked.includes(command.index) ? { type: "road", cells: [] } : command,
       blocked,

@@ -54,10 +54,10 @@ const zooCmd = (page: Page, zoo: Record<string, unknown>) => e2e<{ ok: boolean; 
 
 /** Park with habitats in the south, paths, stands, decor – and a free strip in the north for the coaster. */
 async function tierpark(page: Page): Promise<void> {
-  const area = await e2e<{ x: number; y: number }>(page, "findArea", 3, 2);
+  const area = await e2e<{ x: number; y: number }>(page, "findArea", 3, 4);
   const idx = (x: number, y: number) => e2e<number>(page, "cellIndex", x, y);
-  await e2e(page, "apply", { type: "road", cells: [await idx(area.x, area.y + 1), await idx(area.x + 1, area.y + 1), await idx(area.x + 2, area.y + 1)] });
-  await e2e(page, "apply", { type: "service", index: await idx(area.x + 1, area.y), kind: 20 });
+  await e2e(page, "apply", { type: "road", cells: [await idx(area.x, area.y + 3), await idx(area.x + 1, area.y + 3), await idx(area.x + 2, area.y + 3)] });
+  await e2e(page, "apply", { type: "service", index: await idx(area.x + 1, area.y + 1), kind: 20 });
   await e2e(page, "advanceZoo", 2);
   for (const cells of [line(20, 8, 20, 33), line(5, 20, 35, 20), line(8, 8, 32, 8), line(8, 9, 8, 19), line(32, 9, 32, 19)]) await zooCmd(page, { op: "pbuild", kind: "path", cells });
   const habitats: [string, number][] = [["savanne", P(15, 33)], ["wald", P(21, 33)], ["wasser", P(15, 26)], ["polar", P(21, 26)], ["wiese", P(9, 21)], ["savanne", P(26, 21)], ["wald", P(21, 10)], ["wiese", P(14, 10)]];

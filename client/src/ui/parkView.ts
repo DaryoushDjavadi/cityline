@@ -7,6 +7,8 @@
  * zoo command.
  */
 import {
+  ServiceKind,
+  isBigTierpark,
   DAY_TICKS,
   HABITAT_COST,
   HABITAT_INFO,
@@ -303,6 +305,7 @@ export class ParkView {
     setHtml(this.gate, `
       <div class="panel-head"><p class="eyebrow">Erlebnispark</p><button type="button" class="pk-x" data-act="close-gate" aria-label="Schließen">×</button></div>
       <p class="pk-gate-lead">${zoo?.habitats.length ? "Euer Zoo hinter dem Tor. Gehege, Wege und Stände baust du im Park." : "Noch leer: Betritt den Park und baue Gehege, Wege und einen Essensstand."}</p>
+      ${this.gateCell >= 0 && this.city && this.city.services[this.gateCell] === ServiceKind.Tierpark && !isBigTierpark(this.city, this.gateCell) ? `<p class="pk-gate-hint">Alter Spielstand: Dein Erlebnispark steht noch auf einem Feld. Mach 3×3 Felder an der Straße frei und lade das Spiel neu, dann wächst er zum großen Park. Nichts wird abgerissen.</p>` : ""}
       <dl class="pk-gate-stats">${lines.map(([icon, label, value]) => `<div><dt>${icon} ${label}</dt><dd>${value}</dd></div>`).join("")}</dl>
       <button type="button" class="pk-enter" data-act="enter">Erlebnispark betreten</button>`);
   }
