@@ -245,6 +245,9 @@ const REASONS: Record<string, string> = {
   coaster_long: "Die Strecke ist lang genug (höchstens 80 Teile).",
   coaster_open: "Erst den Rundkurs zur Station schließen.",
   coaster_untested: "Erst eine Testfahrt machen.",
+  coaster_slow: "Zu wenig Schwung: der Zug schafft den Hügel nicht.",
+  coaster_chain: "Hier braucht es keinen Kettenlift – der Zug hat noch Schwung.",
+  coaster_steep: "Zu steil: nach einer steilen Abfahrt erst ein ebenes Stück.",
   coaster_stall: "Testfahrt: Der Zug bleibt hängen – mehr Kettenlift vor Looping oder langen Geraden.",
 };
 

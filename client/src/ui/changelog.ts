@@ -7,6 +7,20 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.58",
+    at: "3. Dez 2026, 04:11 Uhr",
+    title: "Strecken bauen wie in RCT",
+    items: [
+      "Der Streckeneditor zeigt am Streckenende einen 3D-Geist des nächsten Teils (Schienen, Schwellen, Stützen), grün wenn es passt, rot wenn nicht. Der Grund steht in einem kurzen deutschen Satz im Hinweis und im Panel: Gehege, Stand oder Baum im Weg, über einem Weg zu niedrig, Parkrand, zu hoch, Strecke kreuzt sich, zu steil, zu wenig Schwung.",
+      "Neue Teile: Hügel hoch und Steil hoch (ohne Kette), Sanft runter und Sturzflug, dazu Kurven mit Schräglage (weniger Seitenkraft). Die Höhe des Streckenendes steht als Stufenanzeige im Panel.",
+      "Schwung wie bei RCT: ein Hügel ohne Kette klappt nur, wenn der Zug von der Abfahrt davor genug Tempo hat. Ein Kettenlift ist nur dort erlaubt, wo er gebraucht wird (nicht, wenn der Zug noch viel Schwung hat). Nach einer steilen Abfahrt braucht es erst ein ebenes Tal. Der Server prüft dieselben Regeln.",
+      "Setzen: Teil wählen, dann „Bauen“, Enter oder Klick auf den Geist. Am Handy über die Teile-Knöpfe und „Bauen“. Rückgängig auch mit Rück-Taste.",
+      "Automatisch schließen nimmt Kettenlifte nur noch, wo ein Hügel ohne Kette nicht reichen würde.",
+      "Die Vorlagen-Geister (0.57) sind jetzt ebenfalls 3D-Strecken. Am Handy ist der Vorlagen-Hinweis kurz und verdeckt den Park nicht mehr.",
+      "Spielstände bleiben kompatibel: alte Strecken laden unverändert, die neuen Teile sind normale Streckenteile.",
+    ],
+  },
+  {
     version: "0.57",
     at: "3. Dez 2026, 03:43 Uhr",
     title: "Fertige Achterbahnen",

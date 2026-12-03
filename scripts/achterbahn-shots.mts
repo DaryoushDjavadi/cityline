@@ -127,18 +127,21 @@ const ride = await pk<{ open: boolean; editing: boolean; coaster: number }>(page
 check(ride.open && ride.editing && ride.coaster === coaster?.id, `Panel öffnet im Strecken-Editor (${JSON.stringify(ride)} / ${coaster?.id})`);
 const id = coaster!.id;
 
-// 2) Pieces from the panel, undo, auto close.
-for (const piece of PIECES) {
+// 2) Pieces from the panel (choose, then Bauen), undo, auto close.
+const buildPiece = async (piece: string) => {
   await page.locator(`#ride-panel [data-piece="${piece}"]`).click();
+  await page.locator('#ride-panel [data-act="place"]').click();
   await page.waitForTimeout(60);
+};
+for (const piece of PIECES) {
+  await buildPiece(piece);
 }
 zoo = await zooState(page);
 check(zoo.coasters![0].pieces.join(",") === PIECES.join(","), `${PIECES.length} Teile gebaut`);
 await page.locator('#ride-panel [data-act="undo"]').click();
 await page.waitForTimeout(80);
 check((await zooState(page)).coasters![0].pieces.length === PIECES.length - 1, "Rückgängig nimmt das letzte Teil");
-await page.locator('#ride-panel [data-piece="left"]').click();
-await page.waitForTimeout(80);
+await buildPiece("left");
 // Hover a piece for the preview, then the editor shot.
 await page.locator('#ride-panel [data-piece="straight"]').hover();
 await page.waitForTimeout(300);

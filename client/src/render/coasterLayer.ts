@@ -20,6 +20,7 @@ import {
   type RideRun,
   type RideState,
   type TrackPath,
+  type TrackPoint,
 } from "../../../shared/src/index.ts";
 import { ballPart as ball, box, compose, type Part } from "./models.ts";
 
@@ -626,16 +627,11 @@ export class CoasterLayer {
     const after = next.points.find((p) => p.piece > index);
     const pts = after ? [...own, after] : next.closed ? [...own, next.points[0]] : own;
     if (pts.length < 2) return;
-    const b = new MeshBuilder();
-    const rings = pts.map((p) => {
-      const t = new THREE.Vector3(...p.t);
-      const u = new THREE.Vector3(...p.up);
-      return { c: new THREE.Vector3(p.x, p.y, p.z), s: new THREE.Vector3().crossVectors(u, t).normalize(), u };
-    });
-    b.tube(rings, 0.42, 0.1, 0xffffff, false);
     this.preview.geometry.dispose();
-    this.preview.geometry = b.build();
-    (this.preview.material as THREE.MeshBasicMaterial).color.setHex(ok ? 0x7cd67c : 0xe8604c);
+    this.preview.geometry = ghostTrack(pts);
+    const mat = this.preview.material as THREE.MeshBasicMaterial;
+    mat.color.setHex(ok ? 0x7cd67c : 0xe8604c);
+    mat.opacity = 0.72;
     this.preview.visible = true;
     if (after) this.marker.position.set(after.x, after.y + 0.9, after.z);
   }
@@ -648,18 +644,11 @@ export class CoasterLayer {
     const path = trackPath(layout);
     if (path.points.length < 2) return;
     const pts = path.closed ? [...path.points, path.points[0]] : path.points;
-    const b = new MeshBuilder();
-    const rings = pts.map((p) => {
-      const t = new THREE.Vector3(...p.t);
-      const u = new THREE.Vector3(...p.up);
-      return { c: new THREE.Vector3(p.x, p.y, p.z), s: new THREE.Vector3().crossVectors(u, t).normalize(), u };
-    });
-    b.tube(rings, 0.42, 0.1, 0xffffff, false);
     this.preview.geometry.dispose();
-    this.preview.geometry = b.build();
+    this.preview.geometry = ghostTrack(pts);
     const mat = this.preview.material as THREE.MeshBasicMaterial;
     mat.color.setHex(ok ? 0x7cd67c : 0xe8604c);
-    mat.opacity = 0.9;
+    mat.opacity = 0.7;
     this.preview.visible = true;
   }
 
@@ -685,6 +674,48 @@ export class CoasterLayer {
     this.preview.geometry.dispose();
     this.scene.remove(this.track, this.cars, ...this.riders, this.preview, this.marker, this.stationGhost);
   }
+}
+
+/** Translucent 3D track for ghosts: two rails, spine, ties and support posts (tinted by the material). */
+function ghostTrack(pts: TrackPoint[]): THREE.BufferGeometry {
+  const b = new MeshBuilder();
+  const c = new THREE.Vector3();
+  const s = new THREE.Vector3();
+  const u = new THREE.Vector3();
+  const t = new THREE.Vector3();
+  const Y = new THREE.Vector3(0, 1, 0);
+  const rails: { c: THREE.Vector3; s: THREE.Vector3; u: THREE.Vector3 }[][] = [[], [], []];
+  for (const p of pts) {
+    t.set(...p.t);
+    u.set(...p.up);
+    s.crossVectors(u, t).normalize();
+    const base = new THREE.Vector3(p.x, p.y, p.z);
+    rails[0].push({ c: base.clone().addScaledVector(s, 0.3).addScaledVector(u, 0.04), s: s.clone(), u: u.clone() });
+    rails[1].push({ c: base.clone().addScaledVector(s, -0.3).addScaledVector(u, 0.04), s: s.clone(), u: u.clone() });
+    rails[2].push({ c: base.clone().addScaledVector(u, -0.16), s: s.clone(), u: u.clone() });
+  }
+  b.tube(rails[0], 0.07, 0.07, 0xffffff, false);
+  b.tube(rails[1], 0.07, 0.07, 0xffffff, false);
+  b.tube(rails[2], 0.1, 0.12, 0xffffff, false);
+  let nextTie = pts[0]?.s ?? 0;
+  let nextPost = nextTie + 0.4;
+  for (const p of pts) {
+    t.set(...p.t);
+    u.set(...p.up);
+    s.crossVectors(u, t).normalize();
+    if (p.s >= nextTie) {
+      nextTie = p.s + 0.5;
+      c.set(p.x, p.y, p.z).addScaledVector(u, -0.04);
+      b.orientedBox(c, s, u, t, 0.36, 0.04, 0.06, 0xffffff);
+    }
+    if (p.s >= nextPost && u.y > 0.75 && p.y - 0.24 > 0.05) {
+      nextPost = p.s + 1.3;
+      const height = p.y - 0.24;
+      c.set(p.x, height / 2, p.z);
+      b.orientedBox(c, new THREE.Vector3(1, 0, 0), Y, new THREE.Vector3(0, 0, 1), 0.08, height / 2, 0.08, 0xffffff);
+    }
+  }
+  return b.build();
 }
 
 function mergeSimple(list: THREE.BufferGeometry[]): THREE.BufferGeometry {

@@ -52,6 +52,8 @@ import {
   cleanCoasters,
   cleanPrice,
   closeRoute,
+  pieceProblem,
+  softenLifts,
   coasterAtTile,
   coasterCost,
   coasterLayout,
@@ -1193,9 +1195,13 @@ function applyRide(city: CityState, zoo: ZooState, op: RideOp): ApplyResult {
     const route = closeRoute(coaster, grid);
     if (!route) return fail("coaster_noroute");
     if (route.length === 0) return fail("coaster_closed");
-    add = route;
+    add = softenLifts(coaster, route);
   } else add = [op.piece];
   if (coaster.pieces.length + add.length > MAX_PIECES) return fail("coaster_long");
+  if (op.op === "cpiece") {
+    const why = pieceProblem(coaster, op.piece, grid);
+    if (why) return fail(why);
+  }
   const layout = coasterLayout({ ...coaster, pieces: [...coaster.pieces, ...add] }, grid);
   if (layout.valid < coaster.pieces.length + add.length) return fail(layout.error ?? "coaster_blocked");
   const cost = add.reduce((sum, piece) => sum + PIECE_INFO[piece].cost, 0);

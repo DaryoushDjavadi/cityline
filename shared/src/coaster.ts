@@ -27,8 +27,12 @@ import {
   type TrackTile,
 } from "./park.ts";
 
-export type PieceKind = "straight" | "left" | "right" | "up" | "down" | "loop";
-export const PIECE_KINDS: PieceKind[] = ["straight", "left", "right", "up", "down", "loop"];
+export type PieceKind = "straight" | "left" | "right" | "up" | "down" | "loop" | "rise" | "rise2" | "fall" | "plunge" | "bleft" | "bright";
+/** Old kinds first (saves and blueprints use them); the RCT-style additions follow. */
+export const PIECE_KINDS: PieceKind[] = ["straight", "left", "right", "up", "down", "loop", "rise", "rise2", "fall", "plunge", "bleft", "bright"];
+/** Pieces that climb, and the ones that fall (levels per tile). */
+export const CLIMB: Partial<Record<PieceKind, number>> = { up: 1, rise: 1, rise2: 2 };
+export const DESCENT: Partial<Record<PieceKind, number>> = { down: 2, fall: 1, plunge: 3 };
 
 export const PIECE_INFO: Record<PieceKind, { name: string; icon: string; cost: number; blurb: string }> = {
   straight: { name: "Gerade", icon: "⬆️", cost: 60, blurb: "Ein Feld geradeaus." },
@@ -37,6 +41,12 @@ export const PIECE_INFO: Record<PieceKind, { name: string; icon: string; cost: n
   up: { name: "Steigung", icon: "⛓️", cost: 120, blurb: "Kettenlift: zieht den Zug eine Stufe höher." },
   down: { name: "Abfahrt", icon: "⤵️", cost: 100, blurb: "Steile Abfahrt, zwei Stufen tiefer." },
   loop: { name: "Looping", icon: "➰", cost: 600, blurb: "Senkrechter Looping über zwei Felder. Braucht Schwung." },
+  rise: { name: "Hügel hoch", icon: "↗", cost: 90, blurb: "Eine Stufe hoch, ohne Kette. Der Zug braucht genug Schwung von der Abfahrt davor." },
+  rise2: { name: "Steil hoch", icon: "⤴️", cost: 130, blurb: "Zwei Stufen hoch, ohne Kette. Nur mit viel Schwung zu schaffen." },
+  fall: { name: "Sanft runter", icon: "↘", cost: 80, blurb: "Eine Stufe tiefer, gibt dem Zug Schwung." },
+  plunge: { name: "Sturzflug", icon: "⏬", cost: 120, blurb: "Drei Stufen tief: die steilste Abfahrt." },
+  bleft: { name: "Schräglage links", icon: "↰", cost: 100, blurb: "Kurve links mit Schräglage: weniger Seitenkraft." },
+  bright: { name: "Schräglage rechts", icon: "↱", cost: 100, blurb: "Kurve rechts mit Schräglage: weniger Seitenkraft." },
 };
 
 export const STATION_COST = 1500;
@@ -138,9 +148,23 @@ export function pieceStep(c: Cursor, kind: PieceKind): { tiles: { x: number; y: 
   switch (kind) {
     case "straight":
       return { tiles: [at], next: { x: x + DX[dir], y: y + DY[dir], dir, h } };
+    case "rise":
+    case "rise2": {
+      const up = CLIMB[kind]!;
+      if (h + up > MAX_LEVEL) return null;
+      return { tiles: [at], next: { x: x + DX[dir], y: y + DY[dir], dir, h: h + up } };
+    }
+    case "fall":
+    case "plunge": {
+      if (h <= 0) return null;
+      const low = Math.max(0, h - DESCENT[kind]!);
+      return { tiles: [{ x, y, low }], next: { x: x + DX[dir], y: y + DY[dir], dir, h: low } };
+    }
     case "left":
-    case "right": {
-      const d = (dir + (kind === "right" ? 1 : 3)) % 4;
+    case "bleft":
+    case "right":
+    case "bright": {
+      const d = (dir + (kind === "right" || kind === "bright" ? 1 : 3)) % 4;
       return { tiles: [at], next: { x: x + DX[d], y: y + DY[d], dir: d, h } };
     }
     case "up":
@@ -219,7 +243,7 @@ export function coasterLayout(coaster: Pick<Coaster, "station" | "dir" | "pieces
     }
     const step = pieceStep(cursor, coaster.pieces[index]);
     if (!step) {
-      error = coaster.pieces[index] === "up" ? "coaster_high" : "coaster_low";
+      error = CLIMB[coaster.pieces[index]] ? "coaster_high" : "coaster_low";
       break;
     }
     for (const t of step.tiles) {
@@ -415,6 +439,65 @@ export function blueprintProblem(grid: Uint8Array, station: number, dir: number,
   return layout.closed ? null : "coaster_open";
 }
 
+// ---------------------------------------------------------------- RCT-style building rules
+
+/** Highest speed at which a chain lift still makes sense (above it the train has momentum to spare). */
+const CHAIN_MAX_V = 3.1;
+
+/**
+ * Speed along an open track from the station (same physics as a lap). `stallAt` is the first path
+ * point where the train runs out of speed (−1 = it keeps going), `end` the speed at the open end.
+ */
+export function openRun(path: TrackPath): { stallAt: number; end: number } {
+  const pts = path.points;
+  let v = STATION_V;
+  for (let i = 0; i + 1 < pts.length; i += 1) {
+    const p = pts[i];
+    if (p.station) v = STATION_V;
+    else if (p.lift) v = Math.max(v, LIFT_V);
+    const q = pts[i + 1];
+    const ds = Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z);
+    const v2 = v * v - 2 * G * (q.y - p.y) - 2 * (0.012 * G + 0.0022 * v * v) * ds;
+    if (v2 <= 0.02 && !(q.lift || q.station)) return { stallAt: i, end: 0 };
+    v = Math.sqrt(Math.max(v2, 0.02));
+    if (q.lift) v = Math.max(v, LIFT_V);
+  }
+  return { stallAt: -1, end: v };
+}
+
+/**
+ * Why a piece cannot be added at the open end (null = it can): geometry and blocked ground first,
+ * then the RCT rules: no valley kink right after a steep drop, no chain lift when the train still
+ * has plenty of speed, and unpowered climbs need enough momentum to crest.
+ */
+export function pieceProblem(coaster: Pick<Coaster, "station" | "dir" | "pieces">, piece: PieceKind, grid?: Uint8Array): string | null {
+  const next = { station: coaster.station, dir: coaster.dir, pieces: [...coaster.pieces, piece] };
+  const layout = coasterLayout(next, grid);
+  if (layout.valid <= coaster.pieces.length) return layout.error ?? "coaster_blocked";
+  const prev = coaster.pieces[coaster.pieces.length - 1];
+  if (prev && DESCENT[prev] && CLIMB[piece] && (DESCENT[prev] ?? 0) >= 2) return "coaster_steep";
+  if (piece === "up" || CLIMB[piece]) {
+    const before = openRun(trackPath(coaster));
+    if (piece === "up" && before.stallAt < 0 && before.end > CHAIN_MAX_V) return "coaster_chain";
+  }
+  const run = openRun(trackPath(next));
+  if (run.stallAt >= 0) return "coaster_slow";
+  return null;
+}
+
+/** Auto-complete uses chain lifts only where the unpowered climb would not make it. */
+export function softenLifts(coaster: Pick<Coaster, "station" | "dir" | "pieces">, route: PieceKind[]): PieceKind[] {
+  const out = [...route];
+  const ok = (pieces: PieceKind[]) => simulate(trackPath({ ...coaster, pieces: [...coaster.pieces, ...pieces] })).ok;
+  if (!ok(out)) return out;
+  for (let i = 0; i < out.length; i += 1) {
+    if (out[i] !== "up") continue;
+    out[i] = "rise";
+    if (!ok(out)) out[i] = "up";
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------- closing helper
 
 /**
@@ -590,8 +673,9 @@ export function trackPath(coaster: Pick<Coaster, "station" | "dir" | "pieces">):
         const up: [number, number, number] = [-f.x * Math.sin(th), Math.cos(th), -f.z * Math.sin(th)];
         raw.push({ x: e.x + f.x * fwd + r.x * side, y: h0 + LOOP_R * (1 - Math.cos(th)), z: e.z + f.z * fwd + r.z * side, fixed: k > 0, lift: false, station: false, piece: index, up, bank: 0 });
       }
-    } else if (piece === "left" || piece === "right") {
-      const sign = piece === "right" ? 1 : -1;
+    } else if (piece === "left" || piece === "right" || piece === "bleft" || piece === "bright") {
+      const sign = piece === "right" || piece === "bright" ? 1 : -1;
+      const banked = piece === "bleft" || piece === "bright";
       const centre = { x: e.x + r.x * half * sign, z: e.z + r.z * half * sign };
       const n = 10;
       for (let k = 0; k < n; k += 1) {
@@ -604,7 +688,7 @@ export function trackPath(coaster: Pick<Coaster, "station" | "dir" | "pieces">):
           lift: false,
           station: false,
           piece: index,
-          bank: sign,
+          bank: banked ? sign * 2.1 : sign,
         });
       }
     } else {
@@ -820,7 +904,7 @@ export function rateCoaster(coaster: Pick<Coaster, "station" | "dir" | "pieces">
   }
   descent();
   const loops = coaster.pieces.filter((piece) => piece === "loop").length;
-  const turns = coaster.pieces.filter((piece) => piece === "left" || piece === "right").length;
+  const turns = coaster.pieces.filter((piece) => piece === "left" || piece === "right" || piece === "bleft" || piece === "bright").length;
   const maxKmh = maxV * UNIT_M * 3.6;
   const lengthM = path.length * UNIT_M;
   const intensity = 0.4 + maxKmh / 22 + Math.max(0, maxG - 1) * 0.9 + latG * 1.5 + loops * 0.45;
