@@ -35,7 +35,10 @@ import {
   LITTER_RATE,
   MAX_ACTS,
   litterShare,
+  assignMissingStaffNames,
+  pickStaffFirstName,
   type ActKind,
+  type ParkAct,
   type ParkEconomy,
   type ParkObject,
   type ParkState,
@@ -376,8 +379,12 @@ export interface ZooState {
   litter?: Record<number, number>;
   /** Hired janitors (0–JANITOR.max); they sweep the dirtiest path tiles. */
   janitors?: number;
+  /** First names of the hired janitors, same length as `janitors`. Missing in old saves — filled stably on load. */
+  janitorNames?: string[];
   /** Hired entertainers standing on path tiles. */
-  acts?: { tile: number; kind: ActKind }[];
+  acts?: ParkAct[];
+  /** Monotonic counter so a re-hire after firing can get a new first name. */
+  staffSeq?: number;
 }
 
 export function freshZoo(): ZooState {
@@ -1210,16 +1217,29 @@ function applyStaff(city: CityState, zoo: ZooState, op: Extract<ZooOp, { op: "ja
   if (!zoo.park || zoo.gate < 0) return fail("park_none");
   if (op.op === "janitor") {
     const now = zoo.janitors ?? 0;
+    const names = zoo.janitorNames ?? [];
     if (!op.hire) {
       if (now <= 0) return fail("janitor_none");
-      if (now === 1) delete zoo.janitors;
-      else zoo.janitors = now - 1;
+      names.pop();
+      if (now === 1) {
+        delete zoo.janitors;
+        delete zoo.janitorNames;
+      } else {
+        zoo.janitors = now - 1;
+        zoo.janitorNames = names;
+      }
       return done();
     }
     if (now >= JANITOR.max) return fail("janitor_max");
     if (city.funds < JANITOR.cost) return fail("funds");
     city.funds -= JANITOR.cost;
+    const used = [...names, ...(zoo.acts ?? []).map((act) => act.name)];
+    const seq = zoo.staffSeq ?? used.length;
+    const name = pickStaffFirstName(used, seq);
+    names.push(name);
     zoo.janitors = now + 1;
+    zoo.janitorNames = names;
+    zoo.staffSeq = seq + 1;
     return done(JANITOR.cost);
   }
   if (op.op === "actfire") {
@@ -1236,7 +1256,11 @@ function applyStaff(city: CityState, zoo: ZooState, op: Extract<ZooOp, { op: "ja
   const cost = ACT_INFO[op.kind].cost;
   if (city.funds < cost) return fail("funds");
   city.funds -= cost;
-  (zoo.acts ??= []).push({ tile: op.tile, kind: op.kind });
+  const used = [...(zoo.janitorNames ?? []), ...(zoo.acts ?? []).map((act) => act.name)];
+  const seq = zoo.staffSeq ?? used.length;
+  const name = pickStaffFirstName(used, seq);
+  (zoo.acts ??= []).push({ tile: op.tile, kind: op.kind, name });
+  zoo.staffSeq = seq + 1;
   return done(cost);
 }
 
@@ -1613,22 +1637,32 @@ function extras(z: Partial<ZooState>, park: ParkState | undefined, habitats: Hab
     }
     if (Object.keys(litter).length > 0) out.litter = litter;
   }
+  let janitors = 0;
   if (typeof z.janitors === "number" && Number.isFinite(z.janitors)) {
-    const janitors = clamp(Math.round(z.janitors), 0, JANITOR.max);
-    if (janitors > 0) out.janitors = janitors;
+    janitors = clamp(Math.round(z.janitors), 0, JANITOR.max);
   }
+  const rawActs: { tile: number; kind: ActKind; name?: unknown }[] = [];
   if (park && walk && Array.isArray(z.acts)) {
-    const acts: { tile: number; kind: ActKind }[] = [];
     for (const entry of z.acts.slice(0, MAX_ACTS)) {
       if (!entry || typeof entry !== "object") continue;
       const tile = (entry as { tile?: unknown }).tile;
       const kind = (entry as { kind?: unknown }).kind;
       if (typeof tile !== "number" || !Number.isInteger(tile) || tile < 0 || tile >= PARK_TILES || walk[tile] !== TILE.path) continue;
-      if ((kind !== "mascot" && kind !== "artist") || acts.some((act) => act.tile === tile)) continue;
-      acts.push({ tile, kind });
+      if ((kind !== "mascot" && kind !== "artist") || rawActs.some((act) => act.tile === tile)) continue;
+      rawActs.push({ tile, kind, name: (entry as { name?: unknown }).name });
     }
-    if (acts.length > 0) out.acts = acts;
   }
+  const named = assignMissingStaffNames(janitors, z.janitorNames, rawActs);
+  if (janitors > 0) {
+    out.janitors = janitors;
+    out.janitorNames = named.janitorNames;
+  }
+  if (named.acts.length > 0) out.acts = named.acts;
+  const seqFloor = (named.janitorNames?.length ?? 0) + named.acts.length;
+  if (typeof z.staffSeq === "number" && Number.isFinite(z.staffSeq)) {
+    const seq = Math.max(seqFloor, Math.round(z.staffSeq));
+    if (seq > 0) out.staffSeq = seq;
+  } else if (seqFloor > 0) out.staffSeq = seqFloor;
   return out;
 }
 

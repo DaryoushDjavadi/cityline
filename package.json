@@ -41,7 +41,9 @@
     "sterne-playtest": "tsx scripts/sterne-haende-shots.mts",
     "feedback-playtest": "tsx scripts/feedback-shots.mts",
     "schlangen-playtest": "tsx scripts/schlangen-shots.mts",
-    "habitat-playtest": "tsx scripts/habitat-shots.mts"
+    "habitat-playtest": "tsx scripts/habitat-shots.mts",
+    "staff-names-tests": "tsx scripts/staff-names-tests.ts",
+    "namensschild-playtest": "tsx scripts/personal-namensschilder-shots.mts"
   },
   "devDependencies": {
     "concurrently": "^9.2.1",

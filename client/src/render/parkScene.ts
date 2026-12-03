@@ -907,7 +907,7 @@ export class ParkScene {
       }
     }
     this.coasters.update(Math.min(dt, 0.1));
-    this.staff.update(Math.min(dt, 0.1));
+    this.staff.update(Math.min(dt, 0.1), this.camera, this.height, !!this.walking);
     this.fly(dt);
     if (this.riding) this.rideCamera(dt);
     else if (this.walking) this.walkCamera();

@@ -7,6 +7,18 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.65",
+    at: "3. Dez 2026, 13:18 Uhr",
+    title: "Namensschilder fürs Personal im Erlebnispark",
+    items: [
+      "Über jedem Hausmeister, Straßenkünstler und Maskottchen hängt ein kleines Namensschild im Konzeptzeichnungs-Look, von außen in der normalen Parkansicht (Iso und Orbit) lesbar. Das Format ist „Rolle Vorname“, zum Beispiel „Hausmeister Rudi“ und „Hausmeister Bernd“. So unterscheidet man sie von den Besuchern, ohne eine Figur anklicken zu müssen.",
+      "Die Vornamen stehen im gemeinsamen Parkzustand: Die Simulation (im Koop der Server) vergibt sie beim Einstellen, sie bleiben im Spielstand, und alle sehen dieselben Namen. Die Vornamen sind deutsch und in der ganzen Belegschaft eindeutig.",
+      "Alte Spielstände ohne Namen bekommen beim Laden stabile Namen (zwei bisher namenlose Hausmeister werden zu Rudi und Bernd) und würfeln sie nicht jeden Takt neu. Wer jemanden entlässt und neu einstellt, kann einen neuen Namen bekommen.",
+      "Zu Fuß bleiben die Schilder sichtbar, aber klein, damit sie die Sicht nicht zupflastern. Besucher bekommen keine Namensschilder. Stadt, Fahrphysik und der übrige Look sind unverändert. Die Einstellung im Reiter „Personal“ bleibt vorerst wie sie ist (sofort einstellen).",
+    ],
+  },
+
+  {
     version: "0.64",
     at: "3. Dez 2026, 12:41 Uhr",
     title: "Zu Fuß im Park: nur auf Wegen, Einsteigen ohne Ruckeln",
