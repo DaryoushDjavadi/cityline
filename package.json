@@ -29,6 +29,8 @@
     "achterbahn-playtest": "tsx scripts/achterbahn-shots.mts",
     "vorbahnen-playtest": "tsx scripts/vorbahnen-shots.mts",
     "rct-playtest": "tsx scripts/rct-strecke-shots.mts",
+    "feedback-tests": "tsx scripts/feedback-tests.ts",
+    "feedback-playtest": "tsx scripts/feedback-shots.mts",
     "schlangen-playtest": "tsx scripts/schlangen-shots.mts",
     "habitat-playtest": "tsx scripts/habitat-shots.mts"
   },
