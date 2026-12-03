@@ -4,7 +4,7 @@
  * the solo worker and coop clients compute the same births, names and genes.
  */
 import type { ApplyResult, CityState } from "./types.ts";
-import { MILESTONE_MASK, freshMilestones, parkStars, type StarInput, type StarReport } from "./stars.ts";
+import { MILESTONE_MASK, VISITORS_PER_BIN, freshMilestones, parkStars, type StarInput, type StarReport } from "./stars.ts";
 import {
   HABITAT_COST,
   HABITAT_TILES,
@@ -29,13 +29,28 @@ import {
   STANDS,
   PRICE_MAX,
   ENTRY_DEFAULT,
+  ACT_INFO,
+  JANITOR,
+  LITTER_MAX,
+  LITTER_RATE,
+  MAX_ACTS,
+  litterShare,
+  type ActKind,
   type ParkEconomy,
   type ParkObject,
   type ParkState,
   type RideState,
 } from "./park.ts";
 import {
+  CARS_MAX,
+  CARS_MIN,
+  CAR_COST,
   DEFAULT_RIDE_PRICE,
+  PAINT_COLORS,
+  PAINT_COST,
+  cleanCoasterName,
+  coasterCars,
+  coasterPaint,
   MAX_COASTERS,
   MAX_PIECES,
   MAX_QUEUE,
@@ -357,6 +372,12 @@ export interface ZooState {
   milestones?: number;
   /** Entrance price in € (missing = ENTRY_DEFAULT). */
   entry?: number;
+  /** Litter on path tiles: tile → pieces (1–LITTER_MAX). Missing = clean (old saves). Computed by the sim. */
+  litter?: Record<number, number>;
+  /** Hired janitors (0–JANITOR.max); they sweep the dirtiest path tiles. */
+  janitors?: number;
+  /** Hired entertainers standing on path tiles. */
+  acts?: { tile: number; kind: ActKind }[];
 }
 
 export function freshZoo(): ZooState {
@@ -672,6 +693,7 @@ export function stepZoo(city: CityState): void {
     const thrill = report.summary.rides.filter((ride) => ride.state === "open").reduce((sum, ride) => sum + ride.excitement, 0);
     const appeal = zooAppeal(zoo, report.shown) * report.economy.factor * (1 + Math.min(0.35, thrill * 0.035));
     zoo.visitors = Math.round(Math.min(appeal * 7, 25 + pop * 0.5) * report.economy.entry.factor);
+    stepLitter(city, zoo, report.summary);
     const now = parkReport(zoo)!.economy;
     zoo.satisfaction = now.satisfaction;
     zoo.sales = now.sales;
@@ -685,15 +707,77 @@ export function stepZoo(city: CityState): void {
       coaster.revenue = Math.round((coaster.revenue + stat.revenue) * 100) / 100;
     }
   } else {
+    if (report) stepLitter(city, zoo, report.summary);
     zoo.visitors = 0;
     zoo.sales = 0;
     zoo.rideSales = 0;
     zoo.satisfaction = report ? 50 : 0;
-    if (report) cost += report.economy.upkeep;
+    if (report) cost += parkReport(zoo)!.economy.upkeep;
   }
   zoo.income = Math.round((zoo.visitors * (zoo.entry ?? ENTRY_DEFAULT) * (TICKET / ENTRY_DEFAULT) + zoo.sales + (zoo.rideSales ?? 0)) * 10) / 10;
   zoo.cost = Math.round(cost * 10) / 10;
   zoo.earned = Math.round(zoo.earned + zoo.income);
+}
+
+export const litterTotal = (zoo: ZooState): number => Object.values(zoo.litter ?? {}).reduce((sum, amount) => sum + amount, 0);
+
+/** Small deterministic hash (litter spots must be the same on every machine). */
+function litterHash(a: number, b: number): number {
+  let h = Math.imul(a ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(b + 0x7f4a7c15, 0xc2b2ae35);
+  h ^= h >>> 15;
+  h = Math.imul(h, 0x2c1b3c6d);
+  h ^= h >>> 12;
+  return h >>> 0;
+}
+
+/** Janitors sweep the fullest tiles first (amount, then tile): the view uses the same order for who walks where. */
+export function litterTargets(litter: Record<number, number> | undefined): number[] {
+  return Object.entries(litter ?? {}).map(([tile, amount]) => ({ tile: Number(tile), amount })).sort((a, b) => b.amount - a.amount || a.tile - b.tile).map((entry) => entry.tile);
+}
+
+/**
+ * Litter and staff per zoo step: visitors who find no bin drop litter on the paths (more near stands),
+ * every janitor sweeps one piece from one of the dirtiest tiles. Lost paths take their litter and acts with them.
+ */
+function stepLitter(city: CityState, zoo: ZooState, summary: ReturnType<typeof summarize>): void {
+  const onPath = (tile: number) => summary.dist[tile] >= 0 && summary.grid[tile] === TILE.path;
+  if (zoo.litter) {
+    for (const key of Object.keys(zoo.litter)) if (!onPath(Number(key))) delete zoo.litter[Number(key)];
+    if (Object.keys(zoo.litter).length === 0) delete zoo.litter;
+  }
+  if (zoo.acts) {
+    zoo.acts = zoo.acts.filter((act) => onPath(act.tile));
+    if (zoo.acts.length === 0) delete zoo.acts;
+  }
+  const janitors = Math.min(JANITOR.max, zoo.janitors ?? 0);
+  if (zoo.litter && janitors > 0) {
+    const targets = litterTargets(zoo.litter);
+    for (let i = 0; i < janitors && i < targets.length; i += 1) {
+      const tile = targets[i];
+      if ((zoo.litter[tile] -= 1) <= 0) delete zoo.litter[tile];
+    }
+    if (Object.keys(zoo.litter).length === 0) delete zoo.litter;
+  }
+  if (zoo.visitors <= 0) return;
+  const paths: number[] = [];
+  for (let tile = 0; tile < PARK_TILES; tile += 1) if (onPath(tile)) paths.push(tile);
+  if (paths.length === 0) return;
+  const binShare = Math.min(1, ((summary.spots.bin?.length ?? 0) * VISITORS_PER_BIN) / zoo.visitors);
+  const expected = zoo.visitors * LITTER_RATE * (1 - 0.9 * binShare);
+  const count = Math.floor(expected) + (litterHash(city.tick, 7) % 1000 < (expected % 1) * 1000 ? 1 : 0);
+  if (count <= 0) return;
+  // Hot spots: path tiles within two tiles of a stand (that is where the wrappers come from).
+  const stands = STANDS.flatMap((kind) => summary.spots[kind].map((spot) => spot.tile));
+  const hot = paths.filter((tile) => {
+    const a = { x: tile % PARK_SIZE, y: Math.floor(tile / PARK_SIZE) };
+    return stands.some((stand) => Math.max(Math.abs(a.x - (stand % PARK_SIZE)), Math.abs(a.y - Math.floor(stand / PARK_SIZE))) <= 2);
+  });
+  const litter = (zoo.litter ??= {});
+  for (let k = 0; k < count; k += 1) {
+    const pool = hot.length > 0 && litterHash(city.tick, k * 2 + 1) % 100 < 60 ? hot : paths;
+    const tile = pool[litterHash(city.tick, k * 2 + 2) % pool.length];
+    litter[tile] = Math.min(LITTER_MAX, (litter[tile] ?? 0) + 1);
+  }
 }
 
 /** The star rating's inputs, read from the park report (the same numbers the views show). */
@@ -705,6 +789,8 @@ export function starInput(zoo: ZooState, report: NonNullable<ReturnType<typeof p
     rides: report.summary.rides.filter((ride) => ride.state === "open").map((ride) => ({ excitement: ride.excitement })),
     bins: report.summary.spots.bin?.length ?? 0,
     toilets: report.summary.spots.toilet?.length ?? 0,
+    litter: litterShare(litterTotal(zoo), report.summary.paths),
+    janitors: zoo.janitors ?? 0,
   };
 }
 
@@ -741,7 +827,8 @@ export function parkReport(zoo: ZooState): { economy: ParkEconomy; summary: Retu
     mood += animal.happy;
     count += 1;
   }
-  const economy = count > 0 ? parkEconomy(summary, zoo.visitors, mood / count, speciesCount(zoo, shown), zoo.prices, zoo.entry) : parkEconomy(summary, 0, 50, 0, zoo.prices, zoo.entry);
+  const staff = { litter: litterShare(litterTotal(zoo), summary.paths), janitors: zoo.janitors ?? 0, acts: zoo.acts ?? [] };
+  const economy = count > 0 ? parkEconomy(summary, zoo.visitors, mood / count, speciesCount(zoo, shown), zoo.prices, zoo.entry, staff) : parkEconomy(summary, 0, 50, 0, zoo.prices, zoo.entry, staff);
   return { economy, summary, shown, count };
 }
 
@@ -908,7 +995,14 @@ export type ZooOp =
   /** Queue line of a coaster: tiles (head at the station), none = build one automatically, [] = remove. */
   | { op: "cqueue"; coaster: number; tiles?: number[] }
   /** Entrance price of the Tierpark. */
-  | { op: "eprice"; price: number };
+  | { op: "eprice"; price: number }
+  /** Paint shop: colours (palette indices), cars in the train, name of a coaster. Only what is given changes. */
+  | { op: "cstyle"; coaster: number; rail?: number; support?: number; train?: number; cars?: number; name?: string }
+  /** Hire (or let go) a janitor. */
+  | { op: "janitor"; hire: boolean }
+  /** Hire an entertainer on a path tile, or let one go. */
+  | { op: "act"; tile: number; kind: ActKind }
+  | { op: "actfire"; tile: number };
 
 export type ParkBuild = ParkObject | HabitatType;
 export const MAX_PARK_CELLS = 400;
@@ -941,7 +1035,8 @@ export function applyZoo(city: CityState, op: ZooOp): ApplyResult {
   if (!zoo) return fail("zoo_off");
   syncPark(city, zoo);
   if (op.op === "pbuild" || op.op === "pclear") return applyPark(city, zoo, op);
-  if (op.op === "cstation" || op.op === "cblueprint" || op.op === "cpiece" || op.op === "cundo" || op.op === "cclose" || op.op === "cdelete" || op.op === "cstate" || op.op === "cprice" || op.op === "sprice" || op.op === "cqueue" || op.op === "eprice") return applyRide(city, zoo, op);
+  if (op.op === "janitor" || op.op === "act" || op.op === "actfire") return applyStaff(city, zoo, op);
+  if (op.op === "cstyle" || op.op === "cstation" || op.op === "cblueprint" || op.op === "cpiece" || op.op === "cundo" || op.op === "cclose" || op.op === "cdelete" || op.op === "cstate" || op.op === "cprice" || op.op === "sprice" || op.op === "cqueue" || op.op === "eprice") return applyRide(city, zoo, op);
   if (op.op === "care" || op.op === "rename" || op.op === "release") {
     const animal = zoo.animals.find((entry) => entry.id === op.animal);
     if (!animal) return fail("zoo_gone");
@@ -1109,7 +1204,41 @@ function retrack(coaster: Coaster): void {
   delete coaster.stats;
 }
 
-type RideOp = Extract<ZooOp, { op: "cstation" | "cblueprint" | "cpiece" | "cundo" | "cclose" | "cdelete" | "cstate" | "cprice" | "sprice" | "cqueue" | "eprice" }>;
+type RideOp = Extract<ZooOp, { op: "cstation" | "cblueprint" | "cpiece" | "cundo" | "cclose" | "cdelete" | "cstate" | "cprice" | "sprice" | "cqueue" | "eprice" | "cstyle" }>;
+
+function applyStaff(city: CityState, zoo: ZooState, op: Extract<ZooOp, { op: "janitor" | "act" | "actfire" }>): ApplyResult {
+  if (!zoo.park || zoo.gate < 0) return fail("park_none");
+  if (op.op === "janitor") {
+    const now = zoo.janitors ?? 0;
+    if (!op.hire) {
+      if (now <= 0) return fail("janitor_none");
+      if (now === 1) delete zoo.janitors;
+      else zoo.janitors = now - 1;
+      return done();
+    }
+    if (now >= JANITOR.max) return fail("janitor_max");
+    if (city.funds < JANITOR.cost) return fail("funds");
+    city.funds -= JANITOR.cost;
+    zoo.janitors = now + 1;
+    return done(JANITOR.cost);
+  }
+  if (op.op === "actfire") {
+    const at = (zoo.acts ?? []).findIndex((act) => act.tile === op.tile);
+    if (at < 0) return fail("act_none");
+    zoo.acts!.splice(at, 1);
+    if (zoo.acts!.length === 0) delete zoo.acts;
+    return done();
+  }
+  const summary = summarize(zoo.park, zoo.habitats, rideRefs(zoo.coasters));
+  if (!(summary.dist[op.tile] >= 0) || summary.grid[op.tile] !== TILE.path) return fail("act_tile");
+  if ((zoo.acts ?? []).some((act) => act.tile === op.tile)) return fail("act_tile");
+  if ((zoo.acts ?? []).length >= MAX_ACTS) return fail("act_max");
+  const cost = ACT_INFO[op.kind].cost;
+  if (city.funds < cost) return fail("funds");
+  city.funds -= cost;
+  (zoo.acts ??= []).push({ tile: op.tile, kind: op.kind });
+  return done(cost);
+}
 
 function applyRide(city: CityState, zoo: ZooState, op: RideOp): ApplyResult {
   const park = zoo.park;
@@ -1187,6 +1316,25 @@ function applyRide(city: CityState, zoo: ZooState, op: RideOp): ApplyResult {
   if (op.op === "cprice") {
     coaster.price = op.price;
     return done();
+  }
+  if (op.op === "cstyle") {
+    const colorOk = (value: number | undefined) => value === undefined || (Number.isInteger(value) && value >= 0 && value < PAINT_COLORS.length);
+    if (!colorOk(op.rail) || !colorOk(op.support) || !colorOk(op.train)) return fail("coaster_style");
+    if (op.cars !== undefined && !(Number.isInteger(op.cars) && op.cars >= CARS_MIN && op.cars <= CARS_MAX)) return fail("coaster_style");
+    const old = coasterPaint(coaster);
+    const oldCars = coasterCars(coaster);
+    const paint = { rail: op.rail ?? old.rail, support: op.support ?? old.support, train: op.train ?? old.train };
+    const cars = op.cars ?? oldCars;
+    const name = op.name === undefined ? coaster.name : cleanCoasterName(op.name);
+    if (name === null) return fail("coaster_name");
+    const painted = paint.rail !== old.rail || paint.support !== old.support || paint.train !== old.train;
+    const cost = (painted ? PAINT_COST : 0) + Math.max(0, cars - oldCars) * CAR_COST;
+    if (city.funds < cost) return fail("funds");
+    city.funds -= cost;
+    if (painted || coaster.paint) coaster.paint = paint;
+    if (cars !== oldCars || coaster.cars !== undefined) coaster.cars = cars;
+    coaster.name = name;
+    return done(cost);
   }
   if (op.op === "cqueue") {
     const old = coaster.queue ?? [];
@@ -1319,6 +1467,23 @@ export function parseZooOp(raw: unknown): ZooOp | null {
       if (!PARK_OBJECTS.includes(kind as ParkObject) && !HABITAT_TYPES.includes(kind as HabitatType)) return null;
       return { op: "pbuild", kind, cells };
     }
+    case "cstyle": {
+      if (!int(r.coaster, 0, 0x7fffffff)) return null;
+      const opt = (value: unknown, lo: number, hi: number) => value === undefined || int(value, lo, hi);
+      const last = PAINT_COLORS.length - 1;
+      if (!opt(r.rail, 0, last) || !opt(r.support, 0, last) || !opt(r.train, 0, last) || !opt(r.cars, CARS_MIN, CARS_MAX)) return null;
+      if (r.name !== undefined && cleanCoasterName(r.name) === null) return null;
+      const out: ZooOp = { op: "cstyle", coaster: r.coaster as number };
+      for (const key of ["rail", "support", "train", "cars"] as const) if (r[key] !== undefined) out[key] = r[key] as number;
+      if (r.name !== undefined) out.name = cleanCoasterName(r.name)!;
+      return Object.keys(out).length > 2 ? out : null;
+    }
+    case "janitor":
+      return typeof r.hire === "boolean" ? { op: "janitor", hire: r.hire } : null;
+    case "act":
+      return int(r.tile, 0, PARK_TILES - 1) && (r.kind === "mascot" || r.kind === "artist") ? { op: "act", tile: r.tile as number, kind: r.kind } : null;
+    case "actfire":
+      return int(r.tile, 0, PARK_TILES - 1) ? { op: "actfire", tile: r.tile as number } : null;
     case "cstation":
       return int(r.tile, 0, PARK_TILES - 1) && int(r.dir, 0, 3) ? { op: "cstation", tile: r.tile as number, dir: r.dir as number } : null;
     case "cblueprint":
@@ -1435,6 +1600,34 @@ function extras(z: Partial<ZooState>, park: ParkState | undefined, habitats: Hab
   if (typeof z.milestones === "number" && Number.isFinite(z.milestones)) {
     const bits = (z.milestones | 0) & MILESTONE_MASK;
     if (bits !== 0) out.milestones = bits;
+  }
+  // Queue lines count as path (like occupancy does), so litter and acts on them survive a reload.
+  const walk = park && (z.litter || z.acts) ? occupancy(park, habitats, rideRefs(coasters)) : undefined;
+  if (park && walk && z.litter && typeof z.litter === "object") {
+    const litter: Record<number, number> = {};
+    for (const [key, value] of Object.entries(z.litter).slice(0, PARK_TILES)) {
+      const tile = Number(key);
+      if (!Number.isInteger(tile) || tile < 0 || tile >= PARK_TILES || walk[tile] !== TILE.path) continue;
+      const amount = clamp(Math.round(num(value)), 0, LITTER_MAX);
+      if (amount > 0) litter[tile] = amount;
+    }
+    if (Object.keys(litter).length > 0) out.litter = litter;
+  }
+  if (typeof z.janitors === "number" && Number.isFinite(z.janitors)) {
+    const janitors = clamp(Math.round(z.janitors), 0, JANITOR.max);
+    if (janitors > 0) out.janitors = janitors;
+  }
+  if (park && walk && Array.isArray(z.acts)) {
+    const acts: { tile: number; kind: ActKind }[] = [];
+    for (const entry of z.acts.slice(0, MAX_ACTS)) {
+      if (!entry || typeof entry !== "object") continue;
+      const tile = (entry as { tile?: unknown }).tile;
+      const kind = (entry as { kind?: unknown }).kind;
+      if (typeof tile !== "number" || !Number.isInteger(tile) || tile < 0 || tile >= PARK_TILES || walk[tile] !== TILE.path) continue;
+      if ((kind !== "mascot" && kind !== "artist") || acts.some((act) => act.tile === tile)) continue;
+      acts.push({ tile, kind });
+    }
+    if (acts.length > 0) out.acts = acts;
   }
   return out;
 }

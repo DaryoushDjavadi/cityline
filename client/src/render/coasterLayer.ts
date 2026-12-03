@@ -6,11 +6,16 @@
  */
 import * as THREE from "three";
 import {
+  CARS_MAX,
+  MAX_COASTERS,
+  PAINT_COLORS,
   PARK_SIZE,
   PARK_TILE,
   STATION_LEN,
   UNIT_M,
+  coasterCars,
   coasterLayout,
+  coasterPaint,
   pointAt,
   simulate,
   trackPath,
@@ -24,20 +29,19 @@ import {
 } from "../../../shared/src/index.ts";
 import { ballPart as ball, box, compose, type Part } from "./models.ts";
 
-export const COASTER_COLORS = [
-  { rail: 0xe2463a, spine: 0xb03428, roof: 0xe2463a },
-  { rail: 0x2f86d8, spine: 0x235f9a, roof: 0x2f86d8 },
-  { rail: 0x3fae5a, spine: 0x2c7c40, roof: 0x3fae5a },
-  { rail: 0x9a5ad0, spine: 0x6c3e94, roof: 0x9a5ad0 },
-];
-const SUPPORT = 0xeee8da;
+/** Paint of a coaster as hex colours: rails/roof, centre beam, supports, cars. */
+export function paintHex(coaster: Pick<Coaster, "id" | "paint">): { rail: number; spine: number; support: number; train: number } {
+  const paint = coasterPaint(coaster);
+  return { rail: PAINT_COLORS[paint.rail].rail, spine: PAINT_COLORS[paint.rail].spine, support: PAINT_COLORS[paint.support].rail, train: PAINT_COLORS[paint.train].rail };
+}
 const TIE = 0x4c4c56;
 const HALF = (PARK_SIZE * PARK_TILE) / 2;
-const CARS = 4;
 const CAR_GAP = 1.12;
 /** Where the front car stops in the station (arc length). */
 const STOP_S = STATION_LEN * PARK_TILE - 0.75;
-const CAR_CAP = 16;
+/** Where the front car stops for a train of n cars: today's spot, further forward only when a long train needs it to fit in the station. */
+const stopFor = (cars: number): number => Math.max(STOP_S, 1 + CAR_GAP * (cars - 1));
+const CAR_CAP = MAX_COASTERS * CARS_MAX + 4;
 /** Sideways shift of a loop (matches LOOP_W in shared/coaster.ts). */
 const LOOP_SIDE = 0.9;
 
@@ -180,6 +184,54 @@ function stationGeometry(): THREE.BufferGeometry {
   return stationGeo;
 }
 
+/** Posts and backing board of the name sign on the station ridge (the lettering is a texture plane, see CoasterLayer.signs). */
+const SIGN_W = 4.4;
+const SIGN_H = 0.86;
+const SIGN_Y = 3.5;
+let signFrame: THREE.BufferGeometry | null = null;
+function signFrameGeometry(): THREE.BufferGeometry {
+  if (signFrame) return signFrame;
+  const L = STATION_LEN * PARK_TILE;
+  const parts: Part[] = [];
+  for (const dz of [-1.7, 1.7]) parts.push(box(0, 3.0, L / 2 + dz, 0.1, 0.5, 0.1, 0x5a3a2a));
+  parts.push(box(0, SIGN_Y, L / 2, 0.08, SIGN_H + 0.1, SIGN_W + 0.12, 0x5a3a2a));
+  parts.push(box(0, SIGN_Y, L / 2, 0.12, SIGN_H, SIGN_W, 0xf6eddb));
+  signFrame = compose(parts);
+  return signFrame;
+}
+
+/** The lettering of a name sign: cream board, dark ink, a stripe in the coaster's colour (concept-art look). */
+function signTexture(name: string, accent: number): THREE.CanvasTexture {
+  const w = 1024;
+  const h = Math.round((w * SIGN_H) / SIGN_W);
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const g = canvas.getContext("2d")!;
+  g.fillStyle = "#f6eddb";
+  g.fillRect(0, 0, w, h);
+  g.strokeStyle = "#5a3a2a";
+  g.lineWidth = 7;
+  g.strokeRect(10, 10, w - 20, h - 20);
+  g.fillStyle = `#${accent.toString(16).padStart(6, "0")}`;
+  g.fillRect(34, h - 40, w - 68, 12);
+  g.fillStyle = "#3a2e26";
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  let size = 92;
+  const family = "'Trebuchet MS', 'Segoe UI', Verdana, sans-serif";
+  g.font = `bold ${size}px ${family}`;
+  while (g.measureText(name).width > w - 100 && size > 30) {
+    size -= 4;
+    g.font = `bold ${size}px ${family}`;
+  }
+  g.fillText(name, w / 2, h / 2 - 12);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  return texture;
+}
+
 /** One car: local +z forward, +y up, sits on the rails (y = 0 at the rail top). */
 let carGeo: THREE.BufferGeometry | null = null;
 function carGeometry(): THREE.BufferGeometry {
@@ -232,6 +284,8 @@ interface Train {
   speed: number;
   color: number;
   riders: boolean;
+  cars: number;
+  stop: number;
 }
 
 export interface RidePose {
@@ -256,6 +310,10 @@ export class CoasterLayer {
   private readonly trains = new Map<number, Train>();
   private readonly tracksideCache = new Map<number, { path: TrackPath; spot: { position: THREE.Vector3 } | null }>();
   private trackKey = "";
+  /** Lettering planes of the station name signs (rebuilt when a name, paint or station changes). */
+  private readonly signs = new THREE.Group();
+  private signKey = "";
+  private readonly signMaterials: THREE.MeshBasicMaterial[] = [];
   /** Support posts (world x/z) for the first-person collision. */
   posts: { x: number; z: number; top: number }[] = [];
   /** Coaster ridden in first person: its front riders are hidden (the camera sits there). */
@@ -289,17 +347,51 @@ export class CoasterLayer {
     this.stationGhost = new THREE.Mesh(mergeSimple([ghostGeo, arrow]), new THREE.MeshBasicMaterial({ color: 0x7cd67c, transparent: true, opacity: 0.5, depthWrite: false }));
     this.stationGhost.visible = false;
     this.stationGhost.renderOrder = 4;
-    scene.add(this.track, this.cars, ...this.riders, this.preview, this.marker, this.stationGhost);
+    scene.add(this.track, this.cars, ...this.riders, this.preview, this.marker, this.stationGhost, this.signs);
+  }
+
+  /** The name signs on the stations: lettering on both sides of the roof ridge. */
+  private setSigns(coasters: Coaster[]): void {
+    const key = coasters.map((c) => `${c.id}:${c.name}:${c.station}:${c.dir}:${c.pieces.length > 0 ? 1 : 0}:${coasterPaint(c).rail}`).join("|");
+    if (key === this.signKey) return;
+    this.signKey = key;
+    for (const mat of this.signMaterials.splice(0)) {
+      mat.map?.dispose();
+      mat.dispose();
+    }
+    for (const child of [...this.signs.children]) {
+      this.signs.remove(child);
+      child.traverse((object) => (object as THREE.Mesh).geometry?.dispose());
+    }
+    const L = STATION_LEN * PARK_TILE;
+    for (const coaster of coasters) {
+      if (coasterLayout(coaster).tiles.length < STATION_LEN) continue;
+      const first = trackPath(coaster).points[0];
+      if (!first) continue;
+      const material = new THREE.MeshBasicMaterial({ map: signTexture(coaster.name, paintHex(coaster).rail), color: 0xeeeae2 });
+      this.signMaterials.push(material);
+      const holder = new THREE.Group();
+      holder.position.set(first.x, 0, first.z);
+      holder.rotation.y = Math.atan2(first.t[0], first.t[2]);
+      for (const side of [1, -1]) {
+        const plane = new THREE.Mesh(new THREE.PlaneGeometry(SIGN_W - 0.3, SIGN_H - 0.14), material);
+        plane.position.set(side * 0.07, SIGN_Y, L / 2);
+        plane.rotation.y = (side * Math.PI) / 2;
+        holder.add(plane);
+      }
+      this.signs.add(holder);
+    }
   }
 
   /** Rebuild tracks when they change; keep trains running where the track stayed the same. */
   setCoasters(coasters: Coaster[], grid: Uint8Array): void {
-    const key = coasters.map((c) => `${c.id}:${c.station}:${c.dir}:${c.pieces.join("")}:${(c.queue ?? []).join(".")}`).join("|");
+    const key = coasters.map((c) => `${c.id}:${c.station}:${c.dir}:${c.pieces.join("")}:${(c.queue ?? []).join(".")}:${coasterPaint(c).rail}.${coasterPaint(c).support}`).join("|");
     if (key !== this.trackKey) {
       this.trackKey = key;
       this.track.geometry.dispose();
       this.track.geometry = this.buildTracks(coasters, grid);
     }
+    this.setSigns(coasters);
     const seen = new Set<number>();
     for (const coaster of coasters) {
       seen.add(coaster.id);
@@ -307,8 +399,17 @@ export class CoasterLayer {
       let train = this.trains.get(coaster.id);
       if (!train || train.key !== k) {
         const path = trackPath(coaster);
-        train = { key: k, path, run: simulate(path), state: coaster.state, s: STOP_S, dwell: 1, speed: 0, color: COASTER_COLORS[coaster.id % COASTER_COLORS.length].rail, riders: false };
+        const cars = coasterCars(coaster);
+        train = { key: k, path, run: simulate(path), state: coaster.state, s: stopFor(cars), dwell: 1, speed: 0, color: paintHex(coaster).train, riders: false, cars, stop: stopFor(cars) };
         this.trains.set(coaster.id, train);
+      }
+      train.color = paintHex(coaster).train;
+      const cars = coasterCars(coaster);
+      if (cars !== train.cars) {
+        const wasStopped = Math.abs(train.s - train.stop) < 0.02;
+        train.cars = cars;
+        train.stop = stopFor(cars);
+        if (wasStopped) train.s = train.stop;
       }
       if (train.state !== coaster.state && coaster.state !== "closed" && train.state === "closed") {
         // Leaving the station for a test run or opening: start right away.
@@ -329,7 +430,9 @@ export class CoasterLayer {
     const t = new THREE.Vector3();
     const Y = new THREE.Vector3(0, 1, 0);
     for (const coaster of coasters) {
-      const colors = COASTER_COLORS[coaster.id % COASTER_COLORS.length];
+      const hex = paintHex(coaster);
+      const colors = { rail: hex.rail, spine: hex.spine, roof: hex.rail };
+      const SUPPORT = hex.support;
       const path = trackPath(coaster);
       const pts = path.points;
       const rails: { c: THREE.Vector3; s: THREE.Vector3; u: THREE.Vector3 }[][] = [[], [], []];
@@ -484,6 +587,7 @@ export class CoasterLayer {
         this.m.makeRotationY(Math.atan2(first.t[0], first.t[2]));
         this.m.setPosition(first.x, 0, first.z);
         b.add(stationGeometry(), this.m, colors.roof);
+        b.add(signFrameGeometry(), this.m, 0xffffff);
       }
     }
     return b.build();
@@ -509,14 +613,14 @@ export class CoasterLayer {
           const before = train.s;
           train.s += v * dt;
           let docked = false;
-          if (before < STOP_S && train.s >= STOP_S) {
-            train.s = STOP_S;
+          if (before < train.stop && train.s >= train.stop) {
+            train.s = train.stop;
             docked = true;
           }
           if (train.s >= path.length) {
             train.s -= path.length;
-            if (train.s >= STOP_S) {
-              train.s = STOP_S;
+            if (train.s >= train.stop) {
+              train.s = train.stop;
               docked = true;
             }
           }
@@ -526,11 +630,11 @@ export class CoasterLayer {
           }
         }
       } else {
-        train.s = STOP_S;
+        train.s = train.stop;
         train.speed = 0;
       }
-      const seated = train.riders ? this.seats?.(id) ?? CARS * 4 : 0;
-      for (let k = 0; k < CARS && n < CAR_CAP; k += 1) {
+      const seated = train.riders ? this.seats?.(id) ?? train.cars * 4 : 0;
+      for (let k = 0; k < train.cars && n < CAR_CAP; k += 1) {
         this.carMatrix(path, train.s - k * CAR_GAP - 0.5, this.m);
         this.cars.setMatrixAt(n, this.m);
         this.cars.setColorAt(n, this.color.setHex(train.color));
@@ -716,6 +820,12 @@ export class CoasterLayer {
     return this.trains.get(id)?.s ?? -1;
   }
 
+  /** Where the train is relative to its station stop (tests: wait until it is docked). */
+  trainAt(id: number): { s: number; stop: number; dwell: number; cars: number } | null {
+    const train = this.trains.get(id);
+    return train ? { s: train.s, stop: train.stop, dwell: train.dwell, cars: train.cars } : null;
+  }
+
   /** Editor: the next piece as a translucent ribbon (green fits, red blocked), marker at the open end. */
   setPreview(coaster: Pick<Coaster, "station" | "dir" | "pieces"> | null, piece: PieceKind | null, ok: boolean): void {
     this.preview.visible = false;
@@ -788,7 +898,12 @@ export class CoasterLayer {
   dispose(): void {
     this.track.geometry.dispose();
     this.preview.geometry.dispose();
-    this.scene.remove(this.track, this.cars, ...this.riders, this.preview, this.marker, this.stationGhost);
+    this.scene.remove(this.track, this.cars, ...this.riders, this.preview, this.marker, this.stationGhost, this.signs);
+    this.signKey = "";
+    for (const mat of this.signMaterials.splice(0)) {
+      mat.map?.dispose();
+      mat.dispose();
+    }
   }
 }
 

@@ -3821,7 +3821,7 @@ body[data-park="on"] #zoo-panel { z-index: 20; top: 72px; }
 
 /* ------------------------------------------------------------ Tierpark: Achterbahn & Preise */
 #ride-panel {
-  position: fixed; z-index: 20; right: 14px; top: 72px; width: 360px; max-height: calc(100vh - 150px); display: flex; flex-direction: column;
+  position: fixed; z-index: 20; right: 14px; top: 72px; width: 360px; max-height: calc(100vh - 150px); display: flex; flex-direction: column; overflow: hidden;
   padding: 12px 8px 10px 14px; border-radius: 18px; color: #f6ecd8; pointer-events: auto;
   background: linear-gradient(180deg, rgba(58, 40, 24, 0.96), rgba(42, 30, 18, 0.96)); border: 1px solid rgba(232, 190, 120, 0.45);
   box-shadow: 0 18px 44px rgba(12, 8, 4, 0.42), inset 0 1px 0 rgba(255, 220, 160, 0.12);
@@ -3830,7 +3830,7 @@ body[data-park="on"] #zoo-panel { z-index: 20; top: 72px; }
 body[data-look="shot"] #ride-panel { display: none !important; }
 #ride-panel .panel-head { display: flex; align-items: center; margin: 0 4px 2px 0; }
 #ride-panel .panel-head p { flex: 1; margin: 0; color: #f0cd7d; }
-#rp-body { overflow-y: auto; overscroll-behavior: contain; padding-right: 6px; scrollbar-width: thin; }
+#rp-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-right: 6px; padding-bottom: 8px; scrollbar-width: thin; }
 #rp-body .zoo-title { margin-bottom: 8px; }
 .rp-states { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; margin: 0 0 4px; }
 .rp-states button {
@@ -3884,6 +3884,19 @@ body[data-look="shot"] #ride-panel { display: none !important; }
 .rp-status { margin: 2px 0 10px; padding: 6px 9px; border-radius: 10px; font-size: 12px; line-height: 1.4; background: rgba(255, 240, 210, 0.07); }
 .rp-status.ok { background: rgba(120, 200, 110, 0.18); color: #d6f2c8; }
 .rp-status em { color: #ffc0a8; font-style: normal; }
+.rp-paint { display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px; }
+.rp-field { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: rgba(246, 236, 216, 0.78); }
+.rp-name { box-sizing: border-box; width: 100%; min-height: 44px; padding: 8px 12px; border-radius: 12px; border: 1px solid rgba(255, 240, 210, 0.3); background: rgba(255, 240, 210, 0.1); color: #fff4dc; font: inherit; font-size: 15px; font-weight: 700; }
+.rp-name:focus { outline: 2px solid #f0cd7d; outline-offset: 1px; }
+.rp-swrow { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: rgba(246, 236, 216, 0.78); }
+.rp-swrow > div { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.rp-sw { min-height: 44px; border-radius: 12px; border: 2px solid rgba(255, 240, 210, 0.25); background: var(--sw); cursor: pointer; padding: 0; }
+.rp-sw:hover { border-color: rgba(255, 240, 210, 0.7); }
+.rp-sw.on { border-color: #fff4dc; box-shadow: 0 0 0 3px rgba(240, 205, 125, 0.75); }
+.rp-cars b { white-space: nowrap; }
+.rp-cars small { text-align: center; padding: 0 4px; }
+.rp-paint .rp-cars button { min-height: 44px; }
+.zoo-actions.small.rp-paintbar button { min-height: 56px; font-size: 14px; font-weight: 600; }
 .rp-danger { background: rgba(230, 90, 70, 0.3) !important; border-color: rgba(240, 120, 100, 0.8) !important; }
 .pk-note { font-size: 14px; }
 .pk-note.pricey { background: #ffe0d8; color: #8a2a1a; font-weight: 700; font-size: 12.5px; }
@@ -3926,7 +3939,9 @@ body[data-ride="on"] #park-view .pk-stats, body[data-ride="on"] #park-fx, body[d
 @media (max-width: 1100px), (max-height: 520px) {
   #ride-panel {
     top: auto; right: max(8px, env(safe-area-inset-right)); left: max(8px, env(safe-area-inset-left)); bottom: max(8px, env(safe-area-inset-bottom));
-    width: auto; max-width: 420px; margin-left: auto; max-height: min(58dvh, 520px); padding: 8px 6px 8px 10px;
+    width: auto; max-width: 420px; margin-left: auto;
+    max-height: min(74dvh, calc(100dvh - 76px - env(safe-area-inset-top, 0px)));
+    padding: 8px 6px 8px 10px;
   }
   #ride-panel.editing { max-height: min(64dvh, 520px); }
   #ride-panel.editing .zoo-title, #ride-panel.editing .rp-group h4 { display: none; }
@@ -3959,13 +3974,14 @@ body[data-ride="on"] #park-view .pk-stats, body[data-ride="on"] #park-fx, body[d
 .zoo-actions button .ic, .zoo-primary .ic { margin-right: 4px; }
 .zoo-title .ic { width: 22px; height: 22px; margin-right: 6px; vertical-align: -0.25em; }
 .rp-mood .ic { width: 26px; height: 26px; }
-#rp-body { overflow-y: auto; min-height: 0; padding-bottom: 6px; scrollbar-width: thin; }
 @media (max-width: 1100px), (max-height: 520px) {
-  #ride-panel { max-height: min(66dvh, 560px); }
   #ride-panel .zoo-blurb { display: none; }
   #ride-panel .zoo-chips { gap: 5px; }
   #ride-panel .zoo-chip { padding: 5px 8px; }
   #ride-panel .rp-range { margin: 4px 0; }
+}
+@media (max-height: 520px) {
+  #ride-panel { max-height: min(82dvh, calc(100dvh - 64px - env(safe-area-inset-top, 0px))); }
 }
 
 /* ------------------------------------------------------------ Gehege-Panel: Tabs, Icon-Leiste, Porträts */

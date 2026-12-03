@@ -3,8 +3,8 @@
  * prices, queues, ride ratings, habitats, toilets, benches, crowding). Pure and deterministic: no clock,
  * no random numbers – the same ZooState gives the same board on every client (coop) and after a reload.
  */
-import { PARK_INFO, PARK_TILES, TILE, type ParkObject, type RideSpot } from "./park.ts";
-import { HABITAT_INFO, HABITAT_SPACE, parkReport, spaceUsed, speciesInfo, type Habitat, type ZooState } from "./zoo.ts";
+import { ACT_INFO, PARK_INFO, PARK_TILES, TILE, litterShare, type ParkObject, type RideSpot } from "./park.ts";
+import { HABITAT_INFO, HABITAT_SPACE, litterTargets, litterTotal, parkReport, spaceUsed, speciesInfo, type Habitat, type ZooState } from "./zoo.ts";
 
 export type FbCategory = "lob" | "beschwerde" | "wunsch";
 export const FB_CATEGORIES: FbCategory[] = ["lob", "beschwerde", "wunsch"];
@@ -134,6 +134,15 @@ export function parkFeedback(zoo: ZooState): FbReport | null {
   else if (n("bench") >= 2) add({ topic: "benches", title: "Bänke", subject: "", category: "lob", icon: "bench", people: people(0.08), target: spotOf("bench"), say: ["Schön, dass man sich hinsetzen kann.", "Die Bänke laden zum Verweilen ein."] });
   if (n("bin") === 0 && visitors > 30) add({ topic: "bins", title: "Mülleimer", subject: "", category: "beschwerde", icon: "bin", people: people(0.15), target: gate, say: ["Überall Abfall, und kein Mülleimer in Sicht.", "Ohne Mülleimer wird der Park schmutzig."] });
   else if (n("bin") > 0 && visitors > 10) add({ topic: "bins", title: "Mülleimer", subject: "", category: "lob", icon: "bin", people: people(0.05), target: spotOf("bin"), say: ["Schön sauber hier.", "Mülleimer gibt es genug, der Park ist ordentlich."] });
+  // ---- litter on the paths, janitors and entertainers
+  const dirty = litterShare(litterTotal(zoo), summary.paths);
+  const dirtiest = litterTargets(zoo.litter)[0];
+  const spotAt = (tile: number, label: string): FbTarget => ({ kind: "spot", tile, label });
+  if (dirty >= 0.25 && dirtiest !== undefined) add({ topic: "litter", title: "Müll auf den Wegen", subject: "", category: "beschwerde", icon: "bin", people: people(0.1 + 0.3 * dirty), target: spotAt(dirtiest, "Müll"), say: ["Überall liegt Abfall auf den Wegen.", "So viel Müll, hier braucht es Mülleimer oder einen Hausmeister.", "Die Wege sind richtig schmutzig."] });
+  else if (dirty >= 0.08 && (zoo.janitors ?? 0) === 0 && dirtiest !== undefined) add({ topic: "litter", title: "Müll auf den Wegen", subject: "", category: "wunsch", icon: "bin", people: people(0.1), target: spotAt(dirtiest, "Müll"), say: ["Ein Hausmeister würde den Abfall wegfegen.", "Hier liegt schon etwas Müll, ein Mülleimer wäre gut."] });
+  else if ((zoo.janitors ?? 0) > 0 && visitors > 10) add({ topic: "litter", title: "Müll auf den Wegen", subject: "", category: "lob", icon: "bin", people: people(0.08), target: gate, say: ["Der Hausmeister hält alles blitzsauber.", "Die Wege sind wirklich sauber."] });
+  const act = zoo.acts?.find((entry) => summary.dist[entry.tile] >= 0);
+  if (act && visitors > 10) add({ topic: "acts", title: "Straßenkunst", subject: "", category: "lob", icon: "happy", people: people(0.1), target: spotAt(act.tile, ACT_INFO[act.kind].name), say: act.kind === "mascot" ? ["Das Maskottchen ist so lustig, die Kinder lieben es.", "Beim Maskottchen vergeht das Warten schneller."] : ["Der Straßenkünstler macht gute Laune.", "Schöne Musik an der Schlange, da warte ich gern."] });
   if (summary.decor < 4) add({ topic: "decor", title: "Grün und Blumen", subject: "", category: "wunsch", icon: "tree", people: people(0.12), target: gate, say: ["Ein paar Bäume und Blumenbeete wären schön.", "Etwas mehr Grün und Schatten bitte."] });
   else if (summary.decor >= 8) add({ topic: "decor", title: "Grün und Blumen", subject: "", category: "lob", icon: "flowers", people: people(0.15), target: spotOf("flowers") ?? spotOf("tree"), say: ["So viele Blumen, wunderschön!", "Der Park ist schön grün und gepflegt.", "Tolle Beete und schattige Bäume."] });
 

@@ -7,6 +7,21 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.63",
+    at: "3. Dez 2026, 11:54 Uhr",
+    title: "Lackiererei, Hausmeister und Straßenkünstler",
+    items: [
+      "Lackiererei: Im Bahn-Panel gibt es jetzt einen Bereich zum Lackieren. Schienen, Stützen und Zug haben je zehn Farben zur Wahl, dazu ein Name, der als Schild an der Station hängt (auf beiden Seiten lesbar). Eine neue Farbe kostet 60 €, Umbenennen ist kostenlos. Die Farben stehen im Parkzustand, im Koop sehen alle dasselbe.",
+      "Wagenzahl: zwischen 2 und 5 Wagen pro Zug (bisher fest 4). Jeder Wagen mehr kostet 350 € und rund 22 € Unterhalt pro Tag (ein Wagen weniger spart ihn), jeder Wagen trägt 4 Fahrgäste, die Bahn schafft also entsprechend mehr oder weniger Leute pro Fahrt. Die Fahrphysik und die Strecke bleiben gleich, nur die Zuglänge ändert sich. Mehr als 5 Wagen passen nicht in die Station, deshalb gibt es sie nicht.",
+      "Alte Bahnen bleiben, wie sie waren: ohne Lackierung gelten die bisherigen Farben und 4 Wagen, im Spielstand wird dafür nichts Neues gespeichert. Sterne und „Hände hoch!“ laufen unverändert weiter.",
+      "Müll: Wenn für die Besucher zu wenige Mülleimer da sind, liegt Abfall (Papier, Becher, Knäuel) sichtbar auf den Wegen. Die Menge rechnet die Simulation, im Koop der Server. Viel Müll senkt die Zufriedenheit (bis zu 12 Punkte, wenn die Wege voll sind). Beim Laden eines alten Spielstands liegt noch kein Müll, er entsteht erst im laufenden Park.",
+      "Hausmeister: Im neuen Reiter „Personal“ lassen sich bis zu 6 Hausmeister einstellen (700 € Einstellung, 150 € Unterhalt pro Tag und Kopf). Sie laufen zum schmutzigsten Weg und fegen, jeder Hausmeister räumt pro Parktakt ein Stück weg. Entlassen geht im selben Reiter.",
+      "Sterne-Sauberkeit: Der Teilwert Sauberkeit nutzt weiter Mülleimer und Toiletten. Neu zählt jeder Hausmeister wie zwei Mülleimer, und sichtbarer Müll nimmt bis zur Hälfte des Werts weg. Ein Park ohne Müll (jeder bestehende beim Laden) bleibt unverändert. Ein Park mit vielen Besuchern und zu wenigen Eimern kann dagegen jetzt Sauberkeit und damit Sterne verlieren, bis er Eimer baut oder Hausmeister einstellt. Das ist gewollt, aber der Wert fällt nur langsam, weil der Müll erst entsteht.",
+      "Straßenkünstler (500 €, 120 € pro Tag) und Maskottchen (900 €, 180 € pro Tag) werden im Reiter „Personal“ ausgewählt und auf einen Weg oder ein Warteschlangenfeld gesetzt. Sie spielen und tanzen dort. Im Umkreis von 4 Feldern lindern sie den Ärger über lange Schlangen (halbe Wartestrafe) und heben die Zufriedenheit (Künstler +1,5, Maskottchen +2,5, insgesamt höchstens +6). Bis zu 8 Figuren, Entlassen mit dem Abriss-Werkzeug.",
+      "Zu Fuß sind die Figuren fest wie Stände und Bänke: man kann nicht durch sie hindurchlaufen. Neue Rückmeldungen im Feedback: Müll (Klage, Wunsch nach Hausmeister, Lob) und Künstler (Lob). Alle neuen Befehle prüft die Simulation selbst, auch im Koop, und alte Spielstände laden unverändert.",
+    ],
+  },
+  {
     version: "0.62",
     at: "3. Dez 2026, 11:07 Uhr",
     title: "Park-Sterne, Ziele und „Hände hoch!“",

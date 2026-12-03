@@ -15,6 +15,10 @@ export interface StarInput {
   rides: { excitement: number }[];
   bins: number;
   toilets: number;
+  /** 0–1 share of litter on the paths (missing = clean, like in old saves). */
+  litter?: number;
+  /** Hired janitors; each counts like two bins and keeps the paths clean. */
+  janitors?: number;
 }
 
 export interface StarPart {
@@ -52,9 +56,10 @@ export function starPartValues(input: StarInput): Record<StarPart["key"], number
   const quality = input.rides.length === 0 ? 0 : input.rides.reduce((sum, ride) => sum + clamp(ride.excitement, 0, 10) * 10, 0) / input.rides.length;
   const rides = clamp(quality * 0.5 + Math.min(1, input.rides.length / 2) * 50, 0, 100);
   // Clean: enough bins and toilets for the crowd (a quiet park needs none).
-  const binShare = input.visitors <= VISITORS_PER_BIN ? 1 : Math.min(1, (input.bins * VISITORS_PER_BIN) / input.visitors);
+  const binShare = input.visitors <= VISITORS_PER_BIN ? 1 : Math.min(1, ((input.bins + 2 * (input.janitors ?? 0)) * VISITORS_PER_BIN) / input.visitors);
   const toiletShare = input.visitors <= VISITORS_PER_TOILET ? 1 : Math.min(1, (input.toilets * VISITORS_PER_TOILET) / input.visitors);
-  const clean = clamp(100 * (binShare * 0.6 + toiletShare * 0.4), 0, 100);
+  // Visible litter takes up to half of it away; a clean park (no litter, also every old save) is unchanged.
+  const clean = clamp(100 * (binShare * 0.6 + toiletShare * 0.4) * (1 - 0.5 * clamp(input.litter ?? 0, 0, 1)), 0, 100);
   return { satisfaction, animals, rides, clean };
 }
 
@@ -66,7 +71,7 @@ const TIPS: Record<StarPart["key"], string> = {
   satisfaction: "Preise, Wartezeiten und Gedränge im Griff halten.",
   animals: "Futter, Wasser, Unterschlupf und Spielzeug für die Tiere.",
   rides: "Zwei offene Bahnen mit viel Aufregung.",
-  clean: "Mülleimer und Toiletten passend zur Besucherzahl.",
+  clean: "Mülleimer, Hausmeister und Toiletten passend zur Besucherzahl, ohne Müll auf den Wegen.",
 };
 const NAMES: Record<StarPart["key"], string> = { satisfaction: "Zufriedenheit", animals: "Tierwohl", rides: "Bahnen", clean: "Sauberkeit" };
 
