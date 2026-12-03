@@ -32,6 +32,7 @@
     "feedback-tests": "tsx scripts/feedback-tests.ts",
     "walk-tests": "tsx scripts/walk-tests.ts",
     "ego-playtest": "tsx scripts/ego-shots.mts",
+    "ridecam-playtest": "tsx scripts/ridecam-shots.mts",
     "feedback-playtest": "tsx scripts/feedback-shots.mts",
     "schlangen-playtest": "tsx scripts/schlangen-shots.mts",
     "habitat-playtest": "tsx scripts/habitat-shots.mts"

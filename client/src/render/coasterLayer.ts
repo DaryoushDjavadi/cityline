@@ -254,9 +254,10 @@ export class CoasterLayer {
   private readonly marker: THREE.Mesh;
   private readonly stationGhost: THREE.Mesh;
   private readonly trains = new Map<number, Train>();
+  private readonly tracksideCache = new Map<number, { path: TrackPath; spot: { position: THREE.Vector3 } | null }>();
   private trackKey = "";
   /** Support posts (world x/z) for the first-person collision. */
-  posts: { x: number; z: number }[] = [];
+  posts: { x: number; z: number; top: number }[] = [];
   /** Coaster ridden in first person: its front riders are hidden (the camera sits there). */
   riding = -1;
   private readonly m = new THREE.Matrix4();
@@ -366,7 +367,7 @@ export class CoasterLayer {
             nextPost = p.s + 1.7;
             const top = p.y - 0.24;
             if (top > 0.05) {
-              this.posts.push({ x: p.x, z: p.z });
+              this.posts.push({ x: p.x, z: p.z, top });
               const height = top;
               c.set(p.x, height / 2, p.z);
               b.orientedBox(c, new THREE.Vector3(1, 0, 0), Y, new THREE.Vector3(0, 0, 1), 0.075, height / 2, 0.075, SUPPORT);
@@ -574,6 +575,98 @@ export class CoasterLayer {
     const forward = new THREE.Vector3(...at.t).multiplyScalar(0.55).add(new THREE.Vector3(...ahead.t).multiplyScalar(0.45)).normalize();
     const position = new THREE.Vector3(at.x, at.y, at.z).addScaledVector(up, 0.86).addScaledVector(forward, 0.1);
     return { position, forward, up, kmh: Math.round(train.speed * UNIT_M * 3.6) };
+  }
+
+  /** A point on the centre line, `ds` along the arc from the train's lead position (negative = behind). */
+  frame(id: number, ds: number): { position: THREE.Vector3; forward: THREE.Vector3; up: THREE.Vector3 } | null {
+    const train = this.trains.get(id);
+    if (!train || !train.path.closed) return null;
+    const at = pointAt(train.path, train.s + ds);
+    return { position: new THREE.Vector3(at.x, at.y, at.z), forward: new THREE.Vector3(...at.t), up: new THREE.Vector3(...at.up) };
+  }
+
+  /** Moves `at` away from the nearest rail point until it is at least `min` away (two passes). */
+  keepClear(id: number, at: THREE.Vector3, min: number): THREE.Vector3 {
+    const train = this.trains.get(id);
+    if (!train) return at;
+    for (let pass = 0; pass < 2; pass += 1) {
+      let best = Infinity;
+      let bx = 0;
+      let by = 0;
+      let bz = 0;
+      for (const point of train.path.points) {
+        const d = Math.hypot(point.x - at.x, point.y - at.y, point.z - at.z);
+        if (d < best) {
+          best = d;
+          bx = point.x;
+          by = point.y;
+          bz = point.z;
+        }
+      }
+      if (best >= min) break;
+      const away = new THREE.Vector3(at.x - bx, at.y - by, at.z - bz);
+      if (away.lengthSq() < 1e-6) away.set(0, 1, 0);
+      at.copy(new THREE.Vector3(bx, by, bz)).addScaledVector(away.normalize(), min);
+    }
+    return at;
+  }
+
+  /** Highest rail point of a ridden coaster (the helicopter camera stays above it). */
+  topY(id: number): number {
+    const train = this.trains.get(id);
+    if (!train) return 0;
+    let top = 0;
+    for (const point of train.path.points) top = Math.max(top, point.y);
+    return top;
+  }
+
+  /** Distance from a point to the nearest rail point and to the nearest support post (camera tests). */
+  clearance(id: number, at: THREE.Vector3): { track: number; post: number } {
+    const train = this.trains.get(id);
+    let track = Infinity;
+    let post = Infinity;
+    if (train) {
+      for (const point of train.path.points) track = Math.min(track, Math.hypot(point.x - at.x, point.y - at.y, point.z - at.z));
+    }
+    // A post only matters below its top (a camera hovering over it is fine).
+    for (const entry of this.posts) if (at.y < entry.top + 0.2) post = Math.min(post, Math.hypot(entry.x - at.x, at.z - entry.z));
+    return { track, post };
+  }
+
+  /**
+   * A fixed camera spot beside a calm stretch of track (the train passes it once per lap), or null when the
+   * layout leaves no clear spot. Cached per track shape.
+   */
+  trackside(id: number): { position: THREE.Vector3 } | null {
+    const train = this.trains.get(id);
+    if (!train || !train.path.closed || train.path.points.length < 40) return null;
+    const cached = this.tracksideCache.get(id);
+    if (cached && cached.path === train.path) return cached.spot;
+    const path = train.path;
+    const pts = path.points;
+    let best: { position: THREE.Vector3; score: number } | null = null;
+    for (let k = 0; k < 24; k += 1) {
+      const s = path.length * (0.12 + (k / 24) * 0.8);
+      const here = pointAt(path, s);
+      if (pts[here.i].lift || pts[here.i].station) continue;
+      const before = pointAt(path, s - 2.4);
+      const after = pointAt(path, s + 2.4);
+      const turn = Math.acos(Math.max(-1, Math.min(1, before.t[0] * after.t[0] + before.t[1] * after.t[1] + before.t[2] * after.t[2])));
+      const tangent = new THREE.Vector3(...here.t);
+      const lateral = tangent.clone().cross(new THREE.Vector3(...here.up)).normalize();
+      if (!(lateral.lengthSq() > 0.5)) continue;
+      for (const sign of [1, -1]) {
+        const position = new THREE.Vector3(here.x, 0, here.z).addScaledVector(lateral, 4.6 * sign);
+        position.y = Math.max(here.y, 0) + 1.5;
+        const room = this.clearance(id, position);
+        if (room.track < 3.4 || room.post < 1.4) continue;
+        const score = turn + Math.abs(here.y - 2) * 0.05;
+        if (!best || score < best.score) best = { position, score };
+      }
+    }
+    const spot = best ? { position: best.position } : null;
+    this.tracksideCache.set(id, { path, spot });
+    return spot;
   }
 
   running(id: number): boolean {

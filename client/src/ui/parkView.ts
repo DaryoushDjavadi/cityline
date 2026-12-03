@@ -182,6 +182,7 @@ export class ParkView {
   private pendingStation = -1;
   private previewKey = "";
   private readonly rideHud: HTMLElement;
+  private readonly rideCamBtn: HTMLElement;
   /** Short reactions over visitors (ride moods, "too expensive"). */
   private readonly notes = new Map<number, { el: HTMLElement; until: number }>();
   /** For the habitat panel: camera, build mode, selection, reactions. */
@@ -240,7 +241,8 @@ export class ParkView {
       <p class="pk-hint" id="pk-hint"></p>
       <nav class="pk-build" id="pk-build" aria-label="Im Erlebnispark bauen"></nav>
       <p class="zi-toast pk-toast" id="pk-toast" role="status" hidden></p>
-      <div id="ride-hud" hidden><span class="rh-ic">${toolIcon("coaster", 24)}</span><b id="rh-name">Achterbahn</b><span id="rh-speed">0 km/h</span><button type="button" data-act="ride-exit">Aussteigen</button></div>`);
+      <div id="ride-hud" hidden><span class="rh-ic">${toolIcon("coaster", 24)}</span><b id="rh-name">Achterbahn</b><span id="rh-speed">0 km/h</span><button type="button" data-act="ride-exit">Aussteigen</button></div>
+      <button type="button" id="ride-cam" data-act="ride-cam" hidden aria-label="Kamera wechseln (C)"><span class="rc-ic">${fbIcon("camera", 26)}</span><span class="rc-text"><small>Kamera <kbd>C</kbd></small><b id="rc-name">Im Sitz</b></span></button>`);
     this.overlay.addEventListener("click", (event) => this.onAction(event));
     this.fx = this.overlay.querySelector("#park-fx") as HTMLElement;
     this.chips = this.overlay.querySelector("#pk-chips") as HTMLElement;
@@ -251,6 +253,7 @@ export class ParkView {
     this.toast = this.overlay.querySelector("#pk-toast") as HTMLElement;
     this.dim = this.overlay.querySelector("#pk-dim") as HTMLElement;
     this.rideHud = this.overlay.querySelector("#ride-hud") as HTMLElement;
+    this.rideCamBtn = this.overlay.querySelector("#ride-cam") as HTMLElement;
     this.ridePanel = new RidePanel({
       command: (op) => this.hooks.command(op),
       sound: (cue) => this.hooks.sound(cue),
@@ -315,7 +318,13 @@ export class ParkView {
         this.stationDir = (this.stationDir + 1) % 4;
         this.preview();
       }
-      if (this.scene.ridingId >= 0) return;
+      if (this.scene.ridingId >= 0) {
+        if (event.code === "KeyC" && !event.repeat && !event.ctrlKey && !event.metaKey) {
+          event.preventDefault();
+          this.cycleRideCam();
+        }
+        return;
+      }
       if (event.code === "KeyQ") this.scene.rotate(0.2);
       if (event.code === "KeyE") this.scene.rotate(-0.2);
       this.keys.add(event.code);
@@ -1052,15 +1061,32 @@ export class ParkView {
     const coaster = this.zoo()?.coasters?.find((entry) => entry.id === id);
     (this.rideHud.querySelector("#rh-name") as HTMLElement).textContent = coaster?.name ?? "Achterbahn";
     this.rideHud.hidden = false;
+    this.rideCamBtn.hidden = false;
+    this.showRideCam();
     document.body.dataset.ride = "on";
     this.hooks.closeHabitat();
     return true;
+  }
+
+  /** Next ride camera (button, key C). */
+  cycleRideCam(): void {
+    if (!this.scene || this.scene.ridingId < 0) return;
+    this.scene.cycleRideCam();
+    this.showRideCam();
+    this.hooks.sound("click");
+  }
+
+  private showRideCam(): void {
+    const name = ParkScene.RIDE_CAMS[this.scene?.rideCamIndex ?? 0];
+    const label = this.rideCamBtn.querySelector("#rc-name") as HTMLElement;
+    if (label.textContent !== name) label.textContent = name;
   }
 
   stopRide(): void {
     if (!this.scene || this.scene.ridingId < 0) return;
     this.scene.stopRide();
     this.rideHud.hidden = true;
+    this.rideCamBtn.hidden = true;
     document.body.dataset.ride = "off";
     this.hooks.sound("click");
     requestAnimationFrame(() => this.updateInset());
@@ -1172,6 +1198,7 @@ export class ParkView {
     } else if (act === "select") this.setTool(null);
     else if (act === "clear") this.setTool(this.tool === "clear" ? null : "clear");
     else if (act === "ride-exit") this.stopRide();
+    else if (act === "ride-cam") this.cycleRideCam();
   }
 
   setTool(tool: ParkTool): void {
@@ -1588,6 +1615,11 @@ export class ParkView {
       riding: () => this.scene?.ridingId ?? -1,
       rideKmh: () => this.scene?.speedKmh ?? 0,
       startRide: (id: number) => this.startRide(id),
+      cameraPose: () => this.scene?.cameraPose() ?? null,
+      rideCam: () => this.scene?.rideCamState() ?? null,
+      setRideCam: (index: number) => { this.scene?.setRideCam(index); this.showRideCam(); },
+      cycleRideCam: () => this.cycleRideCam(),
+      rideCamLabel: () => this.rideCamBtn.querySelector("#rc-name")?.textContent ?? "",
       stopRide: () => this.stopRide(),
       trainPiece: (id: number) => this.scene?.coasters.trainPiece(id) ?? null,
       trainS: (id: number) => this.scene?.coasters.trainS(id) ?? -1,
