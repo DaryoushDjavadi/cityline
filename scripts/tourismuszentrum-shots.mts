@@ -141,6 +141,49 @@ async function openPark(page: Page): Promise<void> {
   await page.waitForTimeout(400);
 }
 
+
+async function rangerDisabled(page: Page, viewport: string, when: string): Promise<void> {
+  const info = await page.evaluate(() => {
+    const btn = document.querySelector("#pk-staff [data-act='stf-hire-ranger']") as HTMLButtonElement | null;
+    if (!btn) return null;
+    return { disabled: btn.disabled, label: (btn.textContent ?? "").replace(/\s+/g, " ").trim(), poor: btn.classList.contains("poor") };
+  });
+  check(info, `${viewport}: Ranger-Knopf vorhanden (${when})`);
+  if (!info) return;
+  check(info.disabled && info.poor, `${viewport}: Ranger-Knopf deaktiviert und als inaktiv markiert (${when})`);
+  check(/Einsatz folgt/i.test(info.label) && !/ausschreiben/i.test(info.label), `${viewport}: Ranger-Text nicht ausschreiben („${info.label}“) (${when})`);
+}
+
+async function thoughtClearOfHire(page: Page, viewport: string, when: string): Promise<void> {
+  await page.evaluate(() => {
+    const thoughts = document.querySelector("#pk-staff .stf-thoughts") as HTMLElement | null;
+    thoughts?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  });
+  await page.waitForTimeout(150);
+  const info = await page.evaluate(() => {
+    const panel = document.querySelector("#pk-staff") as HTMLElement | null;
+    const thoughts = document.querySelector("#pk-staff .stf-thoughts") as HTMLElement | null;
+    const span = thoughts?.querySelector("span") as HTMLElement | null;
+    const hire = document.querySelector("#pk-staff .stf-hire") as HTMLElement | null;
+    const heading = Array.from(panel?.querySelectorAll("h4") ?? []).find((el) => /Wünsche/i.test(el.textContent ?? ""));
+    if (!panel || !thoughts || !span || !hire) return { ok: false, text: "", visible: false, overlap: false, hireVisible: false, heading: false };
+    const pr = panel.getBoundingClientRect();
+    const r = span.getBoundingClientRect();
+    const h = hire.getBoundingClientRect();
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const inPanel = (box: DOMRect) => box.top >= pr.top - 1 && box.bottom <= pr.bottom + 1 && box.left >= pr.left - 1 && box.right <= pr.right + 1;
+    const onScreen = (box: DOMRect) => box.left >= -1 && box.right <= vw + 1 && box.top >= -1 && box.bottom <= vh + 1 && box.width > 4 && box.height > 4;
+    const visible = inPanel(r) && onScreen(r);
+    const overlap = r.bottom > h.top + 1 && r.top < h.bottom - 1 && r.right > h.left + 1 && r.left < h.right - 1;
+    const hireVisible = inPanel(h) && onScreen(h);
+    return { ok: visible && !overlap && hireVisible, text: (span.textContent ?? "").trim(), visible, overlap, hireVisible, heading: Boolean(heading) };
+  });
+  check(info.heading, `${viewport}: Überschrift Wünsche und Lob sichtbar (${when})`);
+  check(info.ok, `${viewport}: Wunsch/Lob vollständig sichtbar, nicht unter Einstellen (visible=${info.visible}, overlap=${info.overlap}, hire=${info.hireVisible}) (${when})`);
+  check(info.text.length > 8, `${viewport}: Wunsch/Lob-Text lesbar („${info.text}“) (${when})`);
+}
+
 async function openStaff(page: Page): Promise<void> {
   await page.evaluate(() => {
     for (const sel of ["#event-card", "#event", "#life-toast", "#toast", "#quest", "#status"]) {
@@ -244,6 +287,7 @@ async function story(page: Page, prefix: string, spots: Spots, viewport: string)
   const body = ((await page.locator("#pk-staff").textContent()) ?? "");
   check(/Reserve/i.test(body) && /Hausmeister/.test(body), `${viewport}: Reserve im Personal-Fenster erwähnt`);
   check(await fullyVisible(page, "#pk-staff"), `${viewport}: Personal-Fenster vollständig sichtbar`);
+  await rangerDisabled(page, viewport, "Reserve");
   await shot(page, `${prefix}04-reserve.png`);
 
   const hireStaff = page.locator('#pk-staff [data-act="stf-hire-janitor"]');
@@ -258,6 +302,8 @@ async function story(page: Page, prefix: string, spots: Spots, viewport: string)
   const hired = await pk<{ crew: { role: string; name: string; label: string }[]; reserve: Record<string, number> | null }>(page, "staffList");
   check(hired.crew.some((row) => row.role === "janitor"), `${viewport}: nach Einstellen steht ein Hausmeister in der Liste (${hired.crew.map((r) => r.label).join(", ") || "leer"})`);
   check((hired.reserve?.janitor ?? 1) === 0, `${viewport}: Reserve nach dem Einstellen verbraucht (${hired.reserve?.janitor})`);
+  await rangerDisabled(page, viewport, "nach Einstellen");
+  await thoughtClearOfHire(page, viewport, "nach Einstellen");
   await shot(page, `${prefix}05-einstellen.png`);
 
   // Posting without reserve (artist)
@@ -272,6 +318,8 @@ async function story(page: Page, prefix: string, spots: Spots, viewport: string)
   check((posted.reserve?.artist ?? 0) === 0, `${viewport}: Ausschreibung liefert nicht sofort jemanden (Reserve Künstler ${posted.reserve?.artist})`);
   const postText = ((await page.locator("#pk-staff").textContent()) ?? "");
   check(/Ausschreibung|Tage|Künstler/i.test(postText), `${viewport}: Ausschreibung im Fenster sichtbar`);
+  await rangerDisabled(page, viewport, "Ausschreibung");
+  await thoughtClearOfHire(page, viewport, "Ausschreibung");
   await shot(page, `${prefix}06-ausschreibung.png`);
 
   await e2e(page, "advanceZoo", POST);
@@ -283,6 +331,8 @@ async function story(page: Page, prefix: string, spots: Spots, viewport: string)
   check(applied?.status === "applied" || (later.reserve?.artist ?? 0) >= 1, `${viewport}: später Bewerbung oder Reserve Künstler (status ${applied?.status ?? "—"}, reserve ${later.reserve?.artist})`);
   const laterText = ((await page.locator("#pk-staff").textContent()) ?? "");
   check(/Bewerbung|Reserve|einstellen/i.test(laterText), `${viewport}: Bewerbung/Reserve nach den drei Tagen im Fenster`);
+  await rangerDisabled(page, viewport, "Bewerbung");
+  await thoughtClearOfHire(page, viewport, "Bewerbung");
   await shot(page, `${prefix}07-bewerbung.png`);
 }
 

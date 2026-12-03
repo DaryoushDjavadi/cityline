@@ -4189,7 +4189,7 @@ body[data-ride="on"] #park-view .pk-stats, body[data-ride="on"] #park-fx, body[d
 .stf-thoughts li.status { border-left: 4px solid rgba(232, 205, 150, 0.45); }
 .stf-thoughts small { font-size: 10.5px; letter-spacing: 0.05em; text-transform: uppercase; color: rgba(246, 236, 216, 0.7); }
 .stf-thoughts span { font-size: 13px; line-height: 1.35; }
-.stf-hire { flex: 0 0 auto; position: relative; z-index: 1; border-top: 1px dashed rgba(232, 205, 150, 0.35); padding: 8px 2px 2px; background: #2a1e12; }
+.stf-hire { flex: 0 0 auto; position: relative; z-index: 0; border-top: 1px dashed rgba(232, 205, 150, 0.35); padding: 8px 2px 2px; background: #2a1e12; }
 .stf-hire h4 { margin: 0 0 6px; font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; color: rgba(246, 236, 216, 0.72); }
 .stf-hire-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
 .stf-hire-btn { display: grid; grid-template-columns: 20px minmax(0, 1fr); grid-template-rows: auto auto; column-gap: 5px; align-items: center; width: 100%; min-height: 44px; padding: 5px 6px; border-radius: 10px; font: inherit; text-align: left; color: #f6ecd8; cursor: pointer; border: 1px solid rgba(232, 205, 150, 0.35); background: rgba(255, 240, 210, 0.1); }
@@ -4199,8 +4199,8 @@ body[data-ride="on"] #park-view .pk-stats, body[data-ride="on"] #park-fx, body[d
 .stf-hire-btn.on { border-color: #f0cd7d; background: rgba(240, 205, 125, 0.24); }
 .stf-hire-btn.poor, .stf-hire-btn:disabled { opacity: 0.45; cursor: default; }
 @media (min-width: 1101px) and (min-height: 521px) {
-  /* JS setzt die Höhe so, dass Hinweis und Bauleiste frei bleiben; das hier ist nur der Fallback. */
-  .pk-staff { width: 520px; max-height: calc(100% - 250px); }
+  /* JS setzt Höhe und max-height, damit der Detail-Teil scrollt und die Bauleiste frei bleibt. */
+  .pk-staff { width: 520px; max-height: calc(100% - 250px); overflow: hidden; }
   .pk-staff .stf-body { flex-direction: row; align-items: stretch; min-height: 0; gap: 10px; }
   .stf-list, .stf-empty { flex: 0 0 196px; overflow-y: auto; min-height: 0; align-self: stretch; }
   .stf-detail {
@@ -4248,7 +4248,6 @@ body[data-ride="on"] #park-view .pk-stats, body[data-ride="on"] #park-fx, body[d
   .stf-actions { grid-template-columns: 1fr 1fr 1fr; gap: 5px; }
   .stf-actions .stf-btn[data-act="stf-train"],
   .stf-actions .stf-btn[data-act="stf-train"]:disabled { grid-column: auto; }
-  .stf-thoughts { display: none; }
   .stf-hint-long { display: none; }
   .stf-hint-short { display: block; }
   .stf-hire { padding-top: 5px; }

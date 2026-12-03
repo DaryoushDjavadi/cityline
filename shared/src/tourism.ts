@@ -347,6 +347,7 @@ export function returnToReserve(city: CityState, role: ParkHireRole, name: strin
 }
 
 export function startPosting(city: CityState, role: TourismRole): { ok: boolean; reason?: string } {
+  if (role === "ranger") return { ok: false, reason: "ranger_later" };
   if (!city.progress) return { ok: false, reason: "rejected" };
   const state = ensureTourism(city);
   if (state.postings.some((row) => row.role === role)) return { ok: false, reason: "posting_busy" };
@@ -386,6 +387,7 @@ function pickApplicant(city: CityState): AdultRef | null {
 }
 
 function tryFillPosting(city: CityState, row: TourismPosting): void {
+  if (row.role === "ranger") return;
   if (row.status === "applied") return;
   if (city.tick < row.readyAt) return;
   const adult = pickApplicant(city);
@@ -400,6 +402,13 @@ function tryFillPosting(city: CityState, row: TourismPosting): void {
 export function stepTourism(city: CityState): void {
   if (!city.progress?.tourism && tourismCenters(city).length === 0) return;
   const state = ensureTourism(city);
+  // Ranger may be trained and held in reserve, but a leftover Stellenausschreibung
+  // must never fill or hire a ranger into the park.
+  const rangerPosts = state.postings.filter((row) => row.role === "ranger");
+  if (rangerPosts.length) {
+    state.postings = state.postings.filter((row) => row.role !== "ranger");
+    city.revision += 1;
+  }
   // Drop or convert trainees who no longer work at a centre.
   const kept: TourismTrainee[] = [];
   for (const row of state.trainees) {
@@ -485,15 +494,9 @@ export function hireAction(city: CityState, role: TourismRole, hired: number, ma
   const posting = postingFor(city, role);
   const name = TOURISM_ROLE_NAME[role];
   if (role === "ranger") {
-    const base = `Ranger kannst du ausbilden und in der Reserve halten. Der Einsatz im Park folgt später. Reserve: ${reserve}.`;
-    if (posting?.status === "applied") {
-      return { kind: "ranger", label: `Ranger · Reserve ${reserve} (Bewerbung da)`, title: base, enabled: false, reserve, posting };
-    }
-    if (posting) {
-      return { kind: "ranger", label: postingLabel(posting, tick), title: base, enabled: false, reserve, posting };
-    }
-    if (reserve > 0) return { kind: "ranger", label: `Ranger · Reserve ${reserve}`, title: base, enabled: false, reserve };
-    return { kind: "post", label: "Ranger ausschreiben", title: `${base} Ohne Reserve startest du eine Ausschreibung (3 Tage).`, enabled: true, reserve };
+    const base = "Ranger kannst du ausbilden und in der Reserve halten. Der Einsatz im Park folgt später.";
+    const label = reserve > 0 ? `Ranger · Einsatz folgt · Reserve ${reserve}` : "Ranger · Einsatz folgt";
+    return { kind: "ranger", label, title: base, enabled: false, reserve };
   }
   if (hired >= max) {
     return { kind: "full", label: `${name} · ${hired}/${max} voll`, title: `Mehr ${name} braucht der Park nicht.`, enabled: false, reserve, posting };

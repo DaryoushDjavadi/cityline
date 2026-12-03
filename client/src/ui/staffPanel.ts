@@ -248,11 +248,7 @@ export class StaffPanel {
       } else this.hooks.hireJanitor();
       return;
     }
-    if (act === "stf-hire-ranger") {
-      this.hooks.postJob("ranger");
-      this.redraw();
-      return;
-    }
+    if (act === "stf-hire-ranger") return;
     if (act === "stf-hire-act") {
       const kind = target.dataset.kind === "mascot" ? "mascot" : "artist";
       const mode = target.dataset.mode;

@@ -422,6 +422,7 @@ export class ParkView {
         this.hooks.sound("click");
       },
       postJob: (role) => {
+        if (role === "ranger") return;
         this.hooks.command({ op: "spost", role });
         this.renderBuild();
         this.hooks.sound("click");
@@ -615,6 +616,7 @@ export class ParkView {
     const short = window.innerHeight <= 520;
     if (!open) {
       el.style.top = "";
+      el.style.height = "";
       el.style.maxHeight = "";
       el.style.bottom = "";
       return;
@@ -626,10 +628,12 @@ export class ParkView {
         const ceiling = head.bottom + gap;
         el.style.top = `${Math.max(8, ceiling)}px`;
         el.style.bottom = `${gap}px`;
+        el.style.height = "";
         el.style.maxHeight = "none";
         return;
       }
       el.style.top = "";
+      el.style.height = "";
       el.style.maxHeight = "";
       el.style.bottom = "";
       return;
@@ -641,8 +645,10 @@ export class ParkView {
     const gap = 10;
     const ceiling = head.bottom + gap;
     const floor = (hint.height > 4 ? Math.min(hint.top, bar.top) : bar.top) - gap;
+    const height = Math.max(220, floor - ceiling);
     el.style.top = `${Math.max(8, ceiling)}px`;
-    el.style.maxHeight = `${Math.max(220, floor - ceiling)}px`;
+    el.style.height = `${height}px`;
+    el.style.maxHeight = `${height}px`;
   }
 
   /** Visual crowd size: the park's visitor count, capped for the screen. */

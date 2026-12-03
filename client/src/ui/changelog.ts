@@ -8,10 +8,10 @@ export interface PatchNote {
 export const CHANGELOG: PatchNote[] = [
   {
     version: "0.68",
-    at: "3. Dez 2026, 14:49 Uhr",
+    at: "3. Dez 2026, 14:59 Uhr",
     title: "Tourismuszentrum, Personal-Reserve und Stellenausschreibung",
     items: [
-      "In der Stadt gibt es ein neues Gebäude: das Tourismuszentrum (10.000 €, 14 € Unterhalt, sechs Arbeitsplätze). Bewohner stellst du dort an wie in der Fabrik. Dann wählst du die Ausbildung: Hausmeister, Straßenkünstler, Maskottchen oder Ranger. Nach drei Stadt-Tagen stehen sie in der Personal-Reserve des Erlebnisparks bereit. Ranger kannst du ausbilden und in der Reserve halten; der Einsatz im Park folgt später, es gibt noch kein Ranger-Spiel im Park.",
+      "In der Stadt gibt es ein neues Gebäude: das Tourismuszentrum (10.000 €, 14 € Unterhalt, sechs Arbeitsplätze). Bewohner stellst du dort an wie in der Fabrik. Dann wählst du die Ausbildung: Hausmeister, Straßenkünstler, Maskottchen oder Ranger. Nach drei Stadt-Tagen stehen sie in der Personal-Reserve des Erlebnisparks bereit. Ranger kannst du ausbilden und in der Reserve halten; eine Stellenausschreibung oder Einstellung im Park gibt es für Ranger noch nicht, der Einsatz folgt später.",
       "Einstellen im Park verbraucht die Reserve und geht sofort, ohne die alten einmaligen Kosten (700 €, 500 €, 900 €). Der Unterhalt pro Tag bleibt (Hausmeister 150 €, Künstler 120 €, Maskottchen 180 €; Limits 6 Hausmeister und 8 Künstler/Maskottchen). Ohne Reserve startest du im Personal-Fenster eine Stellenausschreibung. Die dauert drei Tage und liefert nicht sofort jemanden; danach bewirbt sich ein Bewohner der Stadt und kann eingestellt werden. Entlassene gehen zurück in die Reserve. Personal in alten Spielständen bleibt angestellt; neue Leute brauchen Reserve oder Ausschreibung. Die Schulung eingestellter Leute im Park (0.66) bleibt und ist nicht dieselbe Ausbildung wie im Tourismuszentrum.",
     ],
   },

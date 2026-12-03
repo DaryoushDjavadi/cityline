@@ -7,7 +7,7 @@ import {
   ACT_INFO, COST, DAY_TICKS, GRID_SIZE, JANITOR, MAX_ACTS, POST_SLOTS, ServiceKind, Zone,
   TOURISM_JOBS, TOURISM_POST_TICKS, TOURISM_ROLE_NAME, TOURISM_TRAIN_TICKS,
   applyCommand, cloneProgress, cloneTourism, createCity, employeesAt, ensureProgress,
-  grantReserve, hireAction, isTourism, isWorkplace, jobOpenings, listAdults, listStaff,
+  ensureTourism, grantReserve, hireAction, isTourism, isWorkplace, jobOpenings, listAdults, listStaff,
   parseCommand, parseZooOp, parkIndex, postingFor, reserveByRole, reserveCount,
   startPosting, stepZoo, unemployedAdults, zooOf,
   type CityState, type TourismRole, type ZooOp,
@@ -142,10 +142,31 @@ function firstUnemployed(city: CityState) {
   const action = hireAction(city, "ranger", 0, 0);
   ok(action.kind === "ranger" && /folgt/i.test(action.title), "UI says park duty comes later");
   ok(!action.enabled, "ranger cannot be hired into the park in this version");
+  ok(/Einsatz folgt/.test(action.label) && /Reserve 1/.test(action.label) && !/ausschreiben/i.test(action.label), "ranger label shows reserve, not a posting");
+  ok(!startPosting(city, "ranger").ok && startPosting(city, "ranger").reason === "ranger_later", "ranger posting is refused");
+  ok(!run(city, { op: "spost", role: "ranger" }).ok, "spost ranger does not start a posting");
+  ok(!postingFor(city, "ranger"), "no ranger posting after spost");
   const copy = cloneTourism(city.progress?.tourism);
   ok(copy && copy.trainees.length + copy.pool.length >= 1, "tourism state clones");
   const progress = cloneProgress(city.progress);
   ok(progress?.tourism && reserveByRole({ ...city, progress } as CityState).ranger === 1, "cloneProgress keeps the ranger reserve");
+}
+
+
+{
+  // A leftover ranger posting in an old save must not hire anyone into the park.
+  const city = town();
+  park(city);
+  ensureProgress(city);
+  const state = ensureTourism(city);
+  state.postings.push({ role: "ranger", started: city.tick, readyAt: city.tick + 4, status: "waiting" });
+  const before = reserveCount(city, "ranger");
+  ticks(city, TOURISM_POST_TICKS + 8);
+  ok(!postingFor(city, "ranger"), "leftover ranger posting is dropped");
+  ok(reserveCount(city, "ranger") === before, "ranger posting does not fill the reserve");
+  const action = hireAction(city, "ranger", 0, 0);
+  ok(action.kind === "ranger" && !action.enabled && !/ausschreiben/i.test(action.label), "ranger stays reserve-only after a leftover posting");
+  ok(!(zooOf(city)?.acts ?? []).some((row: { kind?: string }) => row.kind === "ranger") && (zooOf(city)?.janitors ?? 0) === 0, "no ranger appears in the park");
 }
 
 {
@@ -169,7 +190,9 @@ function firstUnemployed(city: CityState) {
 {
   const parsed = parseCommand({ type: "tourism", action: "track", home: 3, slot: 1, role: "mascot" });
   ok(parsed && parsed.type === "tourism" && parsed.action === "track" && parsed.role === "mascot", "parse track command");
-  ok(parseZooOp({ op: "spost", role: "ranger" })?.op === "spost", "parse spost");
+  ok(parseZooOp({ op: "spost", role: "ranger" })?.op === "spost", "parse spost still names the role");
+  const idle = hireAction(createCity(8, 8, { seed: 1, biome: "temperate", water: 0, lakes: 0, forest: 0, rivers: 0 }), "ranger", 0, 0);
+  ok(idle.kind === "ranger" && !idle.enabled && idle.label === "Ranger · Einsatz folgt", "idle ranger button is disabled and not a posting");
   ok(parseZooOp({ op: "spost", role: "chef" }) === null, "reject unknown role");
   ok(TOURISM_ROLE_NAME.ranger === "Ranger" && TOURISM_JOBS === 6, "labels and capacity");
   ok(JANITOR.cost === 700 && ACT_INFO.artist.cost === 500, "listed hire fees stay in the catalog but are no longer charged on hire");

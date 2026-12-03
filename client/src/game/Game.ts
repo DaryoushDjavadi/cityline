@@ -260,6 +260,7 @@ const REASONS: Record<string, string> = {
   posting_busy: "Für diese Rolle läuft schon eine Stellenausschreibung.",
   posting_none: "Es läuft keine Ausschreibung für diese Rolle.",
   has_reserve: "In der Reserve ist schon jemand — den kannst du direkt einstellen.",
+  ranger_later: "Ranger kannst du ausbilden und in der Reserve halten. Der Einsatz im Park folgt später.",
   staff_none: "Diese Person ist nicht mehr in der Liste.",
   staff_busy: "Die Person ist gerade in der Schulung.",
   staff_trained: "Die Person ist schon gut geschult.",
