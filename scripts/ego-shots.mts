@@ -61,10 +61,30 @@ async function parkCity(page: Page): Promise<void> {
   await e2e(page, "apply", { type: "road", cells: [await idx(spot.x, spot.y + 3), await idx(spot.x + 1, spot.y + 3), await idx(spot.x + 2, spot.y + 3)] });
   await e2e(page, "apply", { type: "service", index: await idx(spot.x + 1, spot.y + 1), kind: 20 });
 }
+async function waitPark(page: Page): Promise<void> {
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    await e2e(page, "advanceZoo", 1);
+    const ready = await page.evaluate(() => Boolean((window as unknown as { __citylineE2E: { zoo(): { park?: unknown } | null } }).__citylineE2E.zoo()?.park));
+    if (ready) return;
+    await wait(page, 200);
+  }
+  throw new Error("Tierpark nicht bereit");
+}
+
 async function tierpark(page: Page): Promise<void> {
   const idx = (x: number, y: number) => e2e<number>(page, "cellIndex", x, y);
-  await e2e(page, "advanceZoo", 2);
-  for (const cells of [line(20, 4, 20, 36), line(5, 20, 35, 20), line(8, 8, 32, 8)]) await zooCmd(page, { op: "pbuild", kind: "path", cells });
+  await waitPark(page);
+  const paths = [line(20, 4, 20, 36), line(5, 20, 35, 20), line(8, 8, 32, 8)];
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    for (const cells of paths) await zooCmd(page, { op: "pbuild", kind: "path", cells });
+    const code = await page.evaluate(() => {
+      const tiles = (window as unknown as { __citylineE2E: { zoo(): { park?: { tiles: string } } | null } }).__citylineE2E.zoo()?.park?.tiles;
+      return tiles ? tiles.charCodeAt(8 * 40 + 20) - 97 : -1;
+    });
+    if (code === 1) break;
+    console.log(`warn: Wege noch nicht gebaut (Feld 20,8 = ${code}), Versuch ${attempt + 1}`);
+    await wait(page, 400);
+  }
   for (let attempt = 0; attempt < 5; attempt += 1) {
     for (const [kind, cell] of [["wald", P(21, 33)], ["savanne", P(15, 26)], ["wiese", P(21, 14)]] as [string, number][]) await zooCmd(page, { op: "pbuild", kind, cells: [cell] });
     const habitats = await page.evaluate(() => (window as unknown as { __citylineE2E: { zoo(): { habitats: unknown[] } | null } }).__citylineE2E.zoo()?.habitats.length ?? 0);
@@ -198,10 +218,17 @@ check(await pk(page, "walkPickCenter"), "Park: Stand per Klick öffnen");
 await wait(page, 400);
 await shot(page, "05-stand-panel.png");
 await pk(page, "hidePanel");
-// Notice board: face it from the front.
+// Notice board: face it from a path in front (by+2 is outside the park at the south gate).
 const bx = board!.tile % 40, by = Math.floor(board!.tile / 40);
-await pk(page, "walkAt", bx, by + 2, 0, 0.0);
-await wait(page, 400);
+for (const [dx, dy] of [[-2, 0], [-1, 0], [0, -2], [0, -1], [2, 0], [1, 0], [-2, -1], [-2, 1], [0, 1], [2, -1]]) {
+  const tx = bx + dx, ty = by + dy;
+  if (tx < 0 || ty < 0 || tx >= 40 || ty >= 40) continue;
+  await pk(page, "walkAt", tx, ty, Math.atan2(tx - bx, ty - by), 0.0);
+  await wait(page, 200);
+  const here = await parkWalk(page);
+  if (!here.blocked) break;
+}
+await wait(page, 200);
 check(await pk(page, "walkPickCenter"), "Park: Hinweistafel besuchen (Klick öffnet Feedback-Tafel)");
 await wait(page, 500);
 check(await page.locator("#pk-fb").isVisible(), "Park: Feedback-Tafel offen");

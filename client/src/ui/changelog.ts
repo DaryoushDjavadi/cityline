@@ -7,6 +7,18 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.64",
+    at: "3. Dez 2026, 12:41 Uhr",
+    title: "Zu Fuß im Park: nur auf Wegen, Einsteigen ohne Ruckeln",
+    items: [
+      "Im Erlebnispark läuft Zu Fuß nur noch auf Wegen (einschließlich Warteschlangen, die als Weg zählen) und durch das Tor. Wiese und Blumenbeete sind nicht mehr begehbar. An Wegrändern gleitet man entlang, statt auf die Wiese zu treten.",
+      "Der Start liegt immer auf einem Weg. Stehst du beim Betreten von Zu Fuß nicht auf einem Weg, setzt dich das Spiel auf den nächsten Weg, nicht aufs Gras.",
+      "Die Stadt bleibt unverändert: Zu Fuß dort weiter auf Straße und Gehweg wie bisher.",
+      "Steigst du aus Zu Fuß in eine Achterbahn ein, endet der Gehmodus zuerst sauber (Mausfang, Blickglättung und Walk-Kamera aus). Danach greift die Sitzkamera wie beim normalen Einsteigen, ohne Ruckeln, Fliegen oder einen Kampf zweier Kameras. Das gilt auch am Handy (Steuerknüppel und Wischen, ohne Mausfang).",
+      "Nach Aussteigen oder Esc bist du wieder zu Fuß auf einem Weg an der Station, in Augenhöhe, nicht neben dem Weg und nicht in der Luft. Kamera-Wechsel (C) und „Hände hoch!“ während der Fahrt sind unverändert. Die Fahrphysik bleibt unberührt.",
+    ],
+  },
+  {
     version: "0.63",
     at: "3. Dez 2026, 11:54 Uhr",
     title: "Lackiererei, Hausmeister und Straßenkünstler",

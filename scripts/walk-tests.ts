@@ -3,7 +3,7 @@
  *   npx tsx scripts/walk-tests.ts
  */
 import {
-  GRID_SIZE, CELL_SIZE, ServiceKind, Zone, TILE, applyCommand, cellIndex, cellToWorld, worldToCell, cityBlocked, cityGroundY, cityStart, cityTreeAt, createCity, ensureProgress, isWater, occupancy, parkBlocked, parkIndex, rideRefs, stepZoo,
+  GRID_SIZE, CELL_SIZE, ServiceKind, Zone, TILE, applyCommand, cellIndex, cellToWorld, worldToCell, cityBlocked, cityGroundY, cityStart, cityTreeAt, createCity, ensureProgress, isWater, occupancy, parkBlocked, parkStart, parkIndex, rideRefs, stepZoo,
   WALK_RADIUS, PARK_HALF_WORLD, boardTile, cityStreetStart, isRoad, zooOf, type CityState, type ZooOp,
 } from "../shared/src/index.ts";
 
@@ -97,19 +97,41 @@ function ok(condition: unknown, message: string): void {
   const blocked = (tx: number, ty: number, posts: { x: number; z: number }[] = []) => parkBlocked(grid, posts, at(tx, ty).x, at(tx, ty).z);
   ok(!blocked(20, 15), "the path is free");
   ok(blocked(23, 29), "inside a habitat is blocked (fence)");
-  ok(!blocked(19, 33), "flower beds are walkable");
+  ok(blocked(19, 33), "flower beds are not walkable");
   ok(blocked(19, 20), "a stand blocks");
   ok(blocked(19, 24), "a bench blocks");
   ok(blocked(19, 30), "a tree blocks");
-  ok(!blocked(15, 15), "open grass is free");
+  ok(blocked(15, 15), "open grass is blocked");
   // the habitat edge: a person at a path next to the habitat stands at least their radius away from its tiles
   const habEdge = at(21, 27);
   ok(parkBlocked(grid, [], habEdge.x - WALK_RADIUS * 0.5, habEdge.z), "close to the habitat edge is blocked (radius counts)");
   ok(parkBlocked(grid, [], -PARK_HALF_WORLD + 0.1, 0) && parkBlocked(grid, [], 0, PARK_HALF_WORLD - 0.1), "the park edge blocks");
   ok(parkBlocked(grid, [], PARK_HALF_WORLD + 4, 0), "outside the park blocks");
-  const p = at(15, 15);
+  const p = at(20, 15);
   ok(parkBlocked(grid, [{ x: p.x + 0.1, z: p.z }], p.x, p.z), "a coaster support post blocks");
   ok(!parkBlocked(grid, [{ x: p.x + 5, z: p.z }], p.x, p.z), "a far post does not");
+  // Start from grass or flowers lands on a path, never on the meadow.
+  const fromGrass = parkStart(grid, [], at(15, 15).x, at(15, 15).z);
+  ok(!!fromGrass, "parkStart finds a path from the grass");
+  const startTile = (wx: number, wz: number) => {
+    const tx = Math.floor((wx + PARK_HALF_WORLD) / 2);
+    const ty = Math.floor((wz + PARK_HALF_WORLD) / 2);
+    return ty * 40 + tx;
+  };
+  ok(!parkBlocked(grid, [], fromGrass!.x, fromGrass!.z, WALK_RADIUS * 1.2), "the start is standable");
+  ok(grid[startTile(fromGrass!.x, fromGrass!.z)] === TILE.path || grid[startTile(fromGrass!.x, fromGrass!.z)] === TILE.entrance, "the start is on a path or the gate");
+  const fromFlowers = parkStart(grid, [], at(19, 33).x, at(19, 33).z);
+  ok(!!fromFlowers && grid[startTile(fromFlowers.x, fromFlowers.z)] === TILE.path, "from a flower bed the start is a path");
+  // Edge of the path: the centre is free, a step onto the grass is not; sliding along the edge stays on the path.
+  ok(!blocked(20, 15), "path centre is free");
+  ok(parkBlocked(grid, [], p.x - 1.3, p.z), "a step onto the grass beside the path is blocked");
+  ok(!parkBlocked(grid, [], p.x, p.z - 0.4), "staying along the path (slide) is free");
+  // A queue line that occupancy marks as path is walkable.
+  const q = parkIndex(21, 15);
+  ok(grid[q] === TILE.grass, "a neighbouring tile starts as grass");
+  const queued = grid.slice();
+  queued[q] = TILE.path;
+  ok(!parkBlocked(queued, [], at(21, 15).x, at(21, 15).z), "a queue line that counts as path is walkable");
   // The notice board: its tile is reserved (nothing can be built there, clearing leaves it alone).
   const board = boardTile(z.park!);
   ok(board >= 0, "the board has a tile");
