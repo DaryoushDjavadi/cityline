@@ -24,6 +24,15 @@ import {
   CLIMB,
   DESCENT,
   PIECE_KINDS,
+  LOOP_R,
+  LOOP_TOP,
+  LOOP_CROSS,
+  LOOP_FOOT,
+  LOOP_WEAVE,
+  LOOP_PROFILE,
+  TRACK_Y,
+  LEVEL_H,
+  PARK_TILE,
   openRun,
   pieceProblem,
   softenLifts,
@@ -596,6 +605,123 @@ function coaster(city: CityState): Coaster {
   for (const piece of PIECE_KINDS) ok(parse({ op: "cpiece", coaster: 1, piece }) !== null, `parse ${piece}`);
   ok(parse({ op: "cpiece", coaster: 1, piece: "corkscrew" }) === null, "parse rejects unknown piece");
   ok(Object.keys(DESCENT).length === 3, "three fall variants");
+}
+
+
+// 18. Looping: teardrop in the vertical plane of the track, empty ring, inverted top, rails never touch.
+{
+  const HALF = (40 * PARK_TILE) / 2;
+  const base = { station: P(12, 7), dir: 1, pieces: [] as PieceKind[] };
+  const withP = (pieces: PieceKind[]) => ({ ...base, pieces });
+  const grass = new Uint8Array(1600).fill(TILE.grass);
+  // "down" drops two levels, so 4 ups + 2 downs land at height 0; 6 ups + 2 downs land at 2.
+  const groundApproach: PieceKind[] = ["straight", "up", "up", "up", "up", "straight", "down", "down"];
+  const highApproach: PieceKind[] = ["straight", "up", "up", "up", "up", "up", "up", "straight", "down", "down"];
+  ok(pieceProblem(withP(groundApproach), "loop", grass) === null, "ground loop still places on open grass");
+  ok(pieceProblem(withP(highApproach), "loop", grass) === null, "loop at height 2 still places on open grass");
+  const ride = withP([...groundApproach, "loop"]);
+  const layout = coasterLayout(ride);
+  ok(layout.error === null && layout.valid === groundApproach.length + 1, "layout accepts the ground loop");
+  ok(layout.cursor.h === 0 && layout.cursor.dir === 1, `loop exit keeps height and heading (${layout.cursor.h}, dir ${layout.cursor.dir})`);
+  // Station at (12,7) dir 1 covers x=12,13,14; cursor starts at (15,7). Eight approach pieces then the loop.
+  const start = { x: 15 + groundApproach.length, y: 7 };
+  const loopTiles = layout.tiles.filter((entry) => entry.piece === groundApproach.length);
+  ok(loopTiles.length === 2 && loopTiles[0].tile === P(start.x, 7) && loopTiles[1].tile === P(start.x + 1, 7), `loop still occupies two tiles (${loopTiles.map((e) => e.tile)})`);
+  ok(layout.cursor.x === start.x + 2 && layout.cursor.y === 7, `loop exit is the entry of the tile after the two loop tiles (${layout.cursor.x},${layout.cursor.y})`);
+
+  const path = trackPath(ride);
+  const pts = path.points.filter((p) => p.piece === groundApproach.length);
+  const h0 = TRACK_Y;
+  const L = 2 * PARK_TILE;
+  const mid = L / 2;
+  const entryX = start.x * PARK_TILE - HALF;
+  const first = pts[0];
+  const last = pts[pts.length - 1];
+  ok(pts.length > 60, `loop has a detailed centre line (${pts.length} points)`);
+  ok(Math.abs(first.x - entryX) < 1e-6 && Math.abs(first.y - h0) < 1e-6, `loop starts at the piece entry edge at h0 (${first.x.toFixed(3)}, ${first.y.toFixed(3)})`);
+  // The open end of the track adds the exact end point (entry of the next tile); the run-out before it stays level.
+  ok(Math.abs(last.x - (entryX + L)) < 1e-6 && Math.abs(last.y - h0) < 1e-6, `path ends at the entry of the tile after the two loop tiles (${(last.x - entryX).toFixed(3)} of ${L})`);
+  const out = pts[pts.length - 2];
+  ok(out.x > entryX + mid + LOOP_FOOT && entryX + L - out.x < 0.6 && Math.abs(out.y - h0) < 1e-6, `level run-out reaches to within 0.6 of the next tile (${(out.x - entryX).toFixed(3)})`);
+  ok(last.t[0] > 0.97 && Math.abs(last.t[1]) < 0.02 && last.up[1] > 0.999 && out.t[0] > 0.97 && Math.abs(out.t[1]) < 0.02 && Math.abs(last.z - first.z) < 1e-9, "loop ends on the track line, heading forward, level, upright");
+  const run = pts[1];
+  ok(run.t[0] > 0.97 && Math.abs(run.t[1]) < 0.02 && run.up[1] > 0.999, "run-up is level, forward, upright");
+  ok(LOOP_PROFILE[0].y === 0 && Math.abs(LOOP_PROFILE.at(-1)!.y) < 1e-9 && Math.abs(LOOP_PROFILE[0].a + LOOP_PROFILE.at(-1)!.a) < 1e-9, "loop profile leaves and rejoins the level track symmetrically");
+
+  // Inverted top.
+  const top = pts.reduce((best, p) => (p.y > best.y ? p : best), pts[0]);
+  ok(Math.abs(top.y - (h0 + LOOP_TOP)) < 0.03, `top is at h0+${LOOP_TOP} (${(top.y - h0).toFixed(3)})`);
+  ok(top.up[1] < -0.98, `up.y is negative at the top (up.y=${top.up[1].toFixed(2)}, inverted)`);
+  ok(top.t[0] * 1 < -0.98, `heading reverses at the top (t.x=${top.t[0].toFixed(2)})`);
+  ok(Math.abs(top.x - (entryX + mid)) < 0.15, "the top sits over the middle of the two tiles");
+  // Every point's "up" is perpendicular to its tangent (follows the track, never flipped against it).
+  ok(pts.every((p) => Math.abs(p.up[0] * p.t[0] + p.up[1] * p.t[1] + p.up[2] * p.t[2]) < 1e-6), "up follows the track at every loop point");
+  // Camera/train continuity: neighbouring "up" vectors never jump (no flip anywhere, crossing included; the join with the previous piece is not part of the loop).
+  let maxTurn = 0;
+  for (let i = 2; i < pts.length - 1; i += 1) maxTurn = Math.max(maxTurn, Math.acos(Math.min(1, pts[i].up[0] * pts[i - 1].up[0] + pts[i].up[1] * pts[i - 1].up[1] + pts[i].up[2] * pts[i - 1].up[2])));
+  ok(maxTurn < 0.25, `up turns smoothly along the loop (max ${maxTurn.toFixed(3)} rad per step)`);
+
+  // Seen from the side the climbing and the falling strand cross once (at about 90 degrees) at the middle,
+  // LOOP_CROSS above the level - but they are 2 * LOOP_WEAVE apart sideways there, so no two rails touch.
+  const cx = entryX + mid;
+  const cy = h0 + LOOP_CROSS;
+  const latOf = (p: (typeof pts)[number]) => p.z - first.z;
+  const levelPts = pts.filter((p) => Math.abs(p.y - h0) < 1e-6);
+  const X = pts.filter((p) => Math.hypot(p.x - cx, p.y - cy) < 0.06);
+  ok(X.length >= 2 && X.some((p) => p.t[1] > 0.6) && X.some((p) => p.t[1] < -0.6), `side view: the two strands cross once at (mid, h0+${LOOP_CROSS.toFixed(2)}), one climbing, one falling (${X.length} points)`);
+  const climb = X.find((p) => p.t[1] > 0.6)!;
+  const fall = X.find((p) => p.t[1] < -0.6)!;
+  ok(Math.abs(climb.t[0] * fall.t[0] + climb.t[1] * fall.t[1]) < 0.4, "the strands cross at a wide angle in the side view");
+  ok(Math.abs(latOf(climb) - latOf(fall)) > 2 * LOOP_WEAVE - 0.05, `at the crossing the strands are ${Math.abs(latOf(climb) - latOf(fall)).toFixed(2)} m apart sideways (cars and camera clear)`);
+  ok(Math.abs(Math.abs(latOf(climb)) - LOOP_WEAVE) < 0.02 && Math.abs(Math.abs(latOf(fall)) - LOOP_WEAVE) < 0.02, `each strand is about LOOP_WEAVE (${LOOP_WEAVE}) off the centre line at the X`);
+
+  // Leads, feet, ring and top stay on the track centre line (no S-curve on the level track).
+  ok(levelPts.every((p) => Math.abs(latOf(p)) < 1e-9), "every level point (leads and profile feet) has lat = 0");
+  ok(Math.abs(latOf(top)) < 1e-9, "the top has lat = 0");
+  ok(Math.abs(LOOP_PROFILE[0].lat) < 1e-12 && Math.abs(LOOP_PROFILE.at(-1)!.lat) < 1e-12 && LOOP_PROFILE[0].y === 0, "profile feet have lat = 0");
+  const ringC = { x: cx, y: h0 + LOOP_TOP - LOOP_R };
+  const profileRing = LOOP_PROFILE.filter((q) => Math.abs(Math.hypot(q.a, q.y - (LOOP_TOP - LOOP_R)) - LOOP_R) < 1e-9);
+  ok(profileRing.length > 10 && profileRing.every((q) => Math.abs(q.lat) < 1e-12), `profile ring points have lat = 0 (${profileRing.length} points)`);
+  const upperRing = pts.filter((p) => p.y >= h0 + LOOP_TOP - LOOP_R - 0.05);
+  ok(upperRing.length > 8 && upperRing.every((p) => Math.abs(latOf(p)) < 1e-9), `path points on the upper ring have lat = 0 (${upperRing.length} points)`);
+  const offset = pts.filter((p) => Math.abs(latOf(p)) > 1e-6);
+  ok(offset.length > 4 && offset.every((p) => p.y > h0 + 1e-6 && p.y < h0 + LOOP_TOP - 0.2 && Math.hypot(p.x - cx, p.y - cy) < 1.5), `the only non-zero lat is on the climbing and falling strands near the crossing (${offset.length} points, max |lat| ${Math.max(...offset.map((p) => Math.abs(latOf(p)))).toFixed(3)})`);
+  ok(Math.abs(first.z - last.z) < 1e-9, "entry and exit stay on the same track line");
+
+  // Distances: any two points of the centre line that are at least 1.0 m apart along the track are more
+  // than 0.8 m apart in space (rail width ~0.6). No 1.7 m exemption around the lower half.
+  let minFar = Infinity;
+  for (let i = 0; i < pts.length; i += 1) {
+    for (let j = i + 1; j < pts.length; j += 1) {
+      if (pts[j].s - pts[i].s < 1.0) continue;
+      minFar = Math.min(minFar, Math.hypot(pts[i].x - pts[j].x, pts[i].y - pts[j].y, pts[i].z - pts[j].z));
+    }
+  }
+  ok(minFar > 0.8, `centre lines never come within 0.8 m of each other, no exemption (min ${minFar.toFixed(3)} m)`);
+
+  // The ring is empty: nothing inside the circle, and nothing on the axis between the crossing and the top.
+  const inside = pts.filter((p) => Math.hypot(p.x - ringC.x, p.y - ringC.y) < LOOP_R - 0.35);
+  ok(inside.length === 0, `no track inside the ring (${inside.length} points within R-0.35 of the ring centre)`);
+  const axis = pts.filter((p) => Math.abs(p.x - cx) < 0.35 && p.y > cy + 0.4 && p.y < h0 + LOOP_TOP - 0.4);
+  ok(axis.length === 0, `no track between the crossing and the top (${axis.length})`);
+  // Level run-up and run-out stay outside the loop's footprint beneath the ring.
+  ok(levelPts.every((p) => Math.abs(p.x - cx) >= LOOP_FOOT - 1e-6), "level track only before and after the loop, never under the ring");
+  ok(LOOP_FOOT + 0.2 < mid && cx - LOOP_R > entryX && cx + LOOP_R < entryX + L, "the whole loop fits inside its two tiles");
+
+  // Existing layout sequences with a loop still simulate (TRACK: 4 chain lifts, 2 drops, then a loop).
+  const city = park(18);
+  const built = coaster(city);
+  ok(built.pieces.includes("loop") && built.stats && zoo(city).coasters![0].state === "open", "typical TRACK with a loop still builds, closes and tests");
+  const closed = trackPath(built);
+  const sim = simulate(closed);
+  ok(sim.ok, `typical layout with a loop still simulates (${sim.reason ?? "ok"})`);
+  console.log(`  loop: excitement ${built.stats?.excitement}, top ${LOOP_TOP}, crossing ${LOOP_CROSS.toFixed(3)}, min centre-line distance (no exemption) ${minFar.toFixed(3)}`);
+  const loopPts = closed.points.filter((p) => p.piece >= 0 && built.pieces[p.piece] === "loop");
+  const loopTop = loopPts.reduce((best, p) => (p.y > best.y ? p : best), loopPts[0]);
+  ok(loopTop && loopTop.up[1] < -0.98, "built typical loop is inverted at the top");
+  // The same approach at height 2 (6 ups, straight, 2 downs) also takes the loop.
+  const hi = trackPath(withP([...highApproach, "loop"]));
+  ok(openRun(hi).stallAt < 0, "lift-and-drop to a height-2 loop does not stall");
 }
 
 console.log(`coaster-tests: ${checks} checks ok`);
