@@ -5,7 +5,7 @@
 import { CELL_SIZE, cellIndex, cellToWorld, inBounds, worldToCell } from "./grid.ts";
 import { isBridge, isLine, isPipe, isRoad, isWater } from "./city.ts";
 import { isBeach, vegetationRoll, vertexHeight } from "./terrain.ts";
-import { PARK_SIZE, PARK_TILE, TILE, walkable } from "./park.ts";
+import { PARK_SIZE, PARK_TILE, walkable } from "./park.ts";
 import { ServiceKind, Zone, type CityState } from "./types.ts";
 
 /** Person size: eye height, body radius, walking speeds (world units per second). */
@@ -153,7 +153,8 @@ export interface Post {
   z: number;
 }
 
-const parkFree = (code: number) => code === TILE.grass || walkable(code) || code === TILE.flowers;
+/** Only path tiles (including wide paths and queue lines that occupancy marks as path) and the gate. Grass and flowers are solid. */
+const parkFree = (code: number) => walkable(code);
 
 function parkPointBlocked(grid: Uint8Array, posts: Post[], wx: number, wz: number): boolean {
   const tx = Math.floor((wx + PARK_HALF_WORLD) / PARK_TILE);
@@ -170,4 +171,35 @@ export function parkBlocked(grid: Uint8Array, posts: Post[], wx: number, wz: num
   const d = r * 0.72;
   return parkPointBlocked(grid, posts, wx, wz) || parkPointBlocked(grid, posts, wx + r, wz) || parkPointBlocked(grid, posts, wx - r, wz) || parkPointBlocked(grid, posts, wx, wz + r) || parkPointBlocked(grid, posts, wx, wz - r)
     || parkPointBlocked(grid, posts, wx + d, wz + d) || parkPointBlocked(grid, posts, wx - d, wz - d) || parkPointBlocked(grid, posts, wx + d, wz - d) || parkPointBlocked(grid, posts, wx - d, wz + d);
+}
+
+const parkWorld = (tile: number): { x: number; z: number } => ({
+  x: ((tile % PARK_SIZE) + 0.5) * PARK_TILE - PARK_HALF_WORLD,
+  z: (Math.floor(tile / PARK_SIZE) + 0.5) * PARK_TILE - PARK_HALF_WORLD,
+});
+
+/** The free path (or gate) nearest to a wanted point; never grass or flowers. Null only when no path is standable. */
+export function parkStart(grid: Uint8Array, posts: Post[], wx: number, wz: number): { x: number; z: number } | null {
+  if (!parkBlocked(grid, posts, wx, wz, WALK_RADIUS * 1.05)) return { x: wx, z: wz };
+  const cx = Math.floor((wx + PARK_HALF_WORLD) / PARK_TILE);
+  const cz = Math.floor((wz + PARK_HALF_WORLD) / PARK_TILE);
+  let best = null as { x: number; z: number; score: number } | null;
+  for (let radius = 0; radius <= PARK_SIZE; radius += 1) {
+    for (let dy = -radius; dy <= radius; dy += 1) {
+      for (let dx = -radius; dx <= radius; dx += 1) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== radius) continue;
+        const tx = cx + dx;
+        const ty = cz + dy;
+        if (tx < 0 || ty < 0 || tx >= PARK_SIZE || ty >= PARK_SIZE) continue;
+        const tile = ty * PARK_SIZE + tx;
+        if (!parkFree(grid[tile])) continue;
+        const at = parkWorld(tile);
+        if (parkBlocked(grid, posts, at.x, at.z, WALK_RADIUS * 1.2)) continue;
+        const score = Math.hypot(at.x - wx, at.z - wz);
+        if (!best || score < best.score) best = { x: at.x, z: at.z, score };
+      }
+    }
+    if (best && radius >= Math.ceil(best.score / PARK_TILE) + 1) break;
+  }
+  return best ? { x: best.x, z: best.z } : null;
 }

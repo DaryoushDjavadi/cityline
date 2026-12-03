@@ -22,6 +22,7 @@ import {
   MAX_ITEMS,
   PARK_INFO,
   PARK_SIZE,
+  PARK_TILE,
   STANDS,
   BLUEPRINTS,
   DIR_NAMES,
@@ -32,6 +33,9 @@ import {
   PARK_WALK_SPEED,
   WALK_EYE,
   parkBlocked,
+  parkStart,
+  stationTiles,
+  walkable,
   PARK_HALF_WORLD,
   FB_CATEGORY_NAME,
   animalsIn,
@@ -201,6 +205,8 @@ export class ParkView {
   private readonly board: HTMLElement;
   /** First-person walk through the park ("Zu Fuß"). */
   private readonly walk: WalkMode;
+  /** If the current ride started from Zu Fuß, hop back onto a path at the station when it ends. */
+  private resumeWalk: { x: number; z: number; yaw: number; id: number } | null = null;
   private ping: { el: HTMLElement; x: number; z: number; until: number } | null = null;
   /** Dims everything but the habitat in build mode (CSS clip-path hole, works in every style). */
   private readonly dim: HTMLElement;
@@ -320,6 +326,15 @@ export class ParkView {
       },
       groundY: () => 0,
       pose: (x, y, z, yaw, pitch) => this.scene?.setWalkPose(x, y, z, yaw, pitch),
+      rescue: (x, z) => {
+        const stuff = this.scene?.walkGrid;
+        if (!stuff) return null;
+        const tx = Math.floor((x + PARK_HALF_WORLD) / PARK_TILE);
+        const ty = Math.floor((z + PARK_HALF_WORLD) / PARK_TILE);
+        // Only when the feet leave the path (a stand was built on us). Edge overlap is handled by sliding.
+        if (tx >= 0 && ty >= 0 && tx < PARK_SIZE && ty < PARK_SIZE && walkable(stuff.grid[ty * PARK_SIZE + tx])) return null;
+        return parkStart(stuff.grid, stuff.posts, x, z);
+      },
       pick: (x, y) => this.walkPick(x, y),
       ended: () => {
         this.scene?.endWalk();
@@ -465,6 +480,7 @@ export class ParkView {
 
   close(): void {
     if (!this.scene) return;
+    this.resumeWalk = null;
     this.walk.exit();
     this.stopRide();
     this.ridePanel.hide();
@@ -1124,10 +1140,19 @@ export class ParkView {
 
   startRide(id: number): boolean {
     const scene = this.scene;
-    if (!scene || !scene.startRide(id)) {
+    if (!scene) {
       this.notice("Der Zug fährt gerade nicht – erst Testfahrt oder öffnen.");
       return false;
     }
+    const resume = this.walk.active ? { x: this.walk.x, z: this.walk.z, yaw: this.walk.yaw, id } : null;
+    // End walk cleanly first (pointer lock, look, walk camera) so it cannot fight the seat camera.
+    if (this.walk.active) this.walk.exit();
+    if (!scene.startRide(id)) {
+      if (resume) this.enterWalkAt(resume.x, resume.z, resume.yaw);
+      this.notice("Der Zug fährt gerade nicht – erst Testfahrt oder öffnen.");
+      return false;
+    }
+    this.resumeWalk = resume;
     const coaster = this.zoo()?.coasters?.find((entry) => entry.id === id);
     (this.rideHud.querySelector("#rh-name") as HTMLElement).textContent = coaster?.name ?? "Achterbahn";
     this.rideHud.hidden = false;
@@ -1170,12 +1195,15 @@ export class ParkView {
 
   stopRide(): void {
     if (!this.scene || this.scene.ridingId < 0) return;
+    const resume = this.resumeWalk;
+    this.resumeWalk = null;
     this.scene.stopRide();
     this.hands.end();
     this.rideHud.hidden = true;
     this.rideCamBtn.hidden = true;
     document.body.dataset.ride = "off";
     this.hooks.sound("click");
+    if (resume) this.returnToWalk(resume);
     requestAnimationFrame(() => this.updateInset());
   }
 
@@ -1342,21 +1370,66 @@ export class ParkView {
     this.toggleGoals(false);
     if (this.tool) this.setTool(null);
     const grid = scene.walkGrid;
-    // Nearest free tile (paths first) to the view centre, else to the gate.
+    // Nearest path (or gate) to the view centre, else to the gate — never grass or flowers.
     const entrance = this.zoo()?.park?.entrance ?? parkIndex(PARK_SIZE >> 1, PARK_SIZE - 1);
     const from = Math.abs(scene.target.x) > PARK_HALF_WORLD || Math.abs(scene.target.z) > PARK_HALF_WORLD ? tileWorld(entrance) : { x: scene.target.x, z: scene.target.z };
-    let best: { x: number; z: number; score: number } | null = null as { x: number; z: number; score: number } | null;
-    for (let tile = 0; tile < PARK_SIZE * PARK_SIZE; tile += 1) {
-      const at = tileWorld(tile);
-      if (parkBlocked(grid.grid, grid.posts, at.x, at.z, 0.7)) continue;
-      const path = grid.grid[tile] === TILE.path;
-      const score = Math.hypot(at.x - from.x, at.z - from.z) - (path ? 6 : 0);
-      if (!best || score < best.score) best = { x: at.x, z: at.z, score };
-    }
+    const best = parkStart(grid.grid, grid.posts, from.x, from.z) ?? parkStart(grid.grid, grid.posts, tileWorld(entrance).x, tileWorld(entrance).z);
     if (!best) return false;
-    this.overlay.classList.add("walking");
-    this.walk.enter(best.x, best.z, scene.azimuth);
+    this.enterWalkAt(best.x, best.z, scene.azimuth);
     return this.walk.active;
+  }
+
+  private enterWalkAt(x: number, z: number, yaw: number): void {
+    if (!this.scene || this.walk.active) return;
+    this.overlay.classList.add("walking");
+    this.walk.enter(x, z, yaw);
+  }
+
+  /** After leaving a ride that started from Zu Fuß: stand on a path at the station, at eye height, looking at the ride. */
+  private returnToWalk(saved: { x: number; z: number; yaw: number; id: number }): void {
+    const scene = this.scene;
+    if (!scene) return;
+    const grid = scene.walkGrid;
+    const coaster = this.zoo()?.coasters?.find((entry) => entry.id === saved.id);
+    const spots: { x: number; z: number }[] = [];
+    if (coaster) {
+      const station = stationTiles(coaster.station, coaster.dir);
+      const consider = [...(coaster.queue ?? [])];
+      for (const tile of station) {
+        const { x, y } = parkXY(tile);
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+          const nx = x + dx;
+          const ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= PARK_SIZE || ny >= PARK_SIZE) continue;
+          consider.push(parkIndex(nx, ny));
+        }
+      }
+      for (const tile of consider) {
+        if (tile < 0 || tile >= PARK_SIZE * PARK_SIZE || !walkable(grid.grid[tile])) continue;
+        const at = tileWorld(tile);
+        if (!parkBlocked(grid.grid, grid.posts, at.x, at.z, 0.7)) spots.push(at);
+      }
+    }
+    const nearSaved = !parkBlocked(grid.grid, grid.posts, saved.x, saved.z, 0.7);
+    let at: { x: number; z: number } | null = null;
+    let yaw = saved.yaw;
+    if (spots.length > 0) {
+      const keep = nearSaved && spots.some((spot) => Math.hypot(spot.x - saved.x, spot.z - saved.z) < PARK_TILE * 1.6);
+      at = keep ? { x: saved.x, z: saved.z } : spots.reduce((best, spot) => {
+        const target = coaster ? tileWorld(coaster.station) : saved;
+        const d = Math.hypot(spot.x - target.x, spot.z - target.z);
+        const bd = Math.hypot(best.x - target.x, best.z - target.z);
+        return d < bd ? spot : best;
+      });
+      if (coaster) {
+        const st = tileWorld(coaster.station);
+        yaw = Math.atan2(at.x - st.x, at.z - st.z);
+      }
+    } else {
+      at = parkStart(grid.grid, grid.posts, saved.x, saved.z);
+    }
+    if (!at) return;
+    this.enterWalkAt(at.x, at.z, yaw);
   }
 
   /** Click / tap while walking: the board, an animal, a habitat, stand, gate or ride opens its panel. */
@@ -1835,10 +1908,15 @@ export class ParkView {
         this.walk.z = at.z;
         this.walk.yaw = yaw;
         this.walk.pitch = pitch;
+        this.scene?.setWalkPose(at.x, this.walk.y, at.z, yaw, pitch);
       },
       walkState: () => {
         const grid = this.scene?.walkGrid;
-        return { active: this.walk.active, x: this.walk.x, z: this.walk.z, y: this.walk.y, yaw: this.walk.yaw, pitch: this.walk.pitch, locked: this.walk.pointerLocked, blocked: !!grid && parkBlocked(grid.grid, grid.posts, this.walk.x, this.walk.z), walking: this.scene?.isWalking ?? false };
+        const tx = Math.floor((this.walk.x + PARK_HALF_WORLD) / PARK_TILE);
+        const ty = Math.floor((this.walk.z + PARK_HALF_WORLD) / PARK_TILE);
+        const tile = ty * PARK_SIZE + tx;
+        const inPark = !!grid && tx >= 0 && ty >= 0 && tx < PARK_SIZE && ty < PARK_SIZE;
+        return { active: this.walk.active, x: this.walk.x, z: this.walk.z, y: this.walk.y, yaw: this.walk.yaw, pitch: this.walk.pitch, locked: this.walk.pointerLocked, blocked: !!grid && parkBlocked(grid.grid, grid.posts, this.walk.x, this.walk.z), walking: this.scene?.isWalking ?? false, tile: inPark ? tile : -1, code: inPark ? grid!.grid[tile] : -1 };
       },
       walkPickCenter: () => {
         const canvas = this.overlay.querySelector("#park-canvas") as HTMLCanvasElement;
