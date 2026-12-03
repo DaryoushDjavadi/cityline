@@ -3,6 +3,9 @@
  * selected person with wage, training, dismissal and thoughts taken from the sim.
  */
 import {
+  ACT_INFO,
+  JANITOR,
+  MAX_ACTS,
   SKILL_NAME,
   TRAIN_COST,
   litterShare,
@@ -11,6 +14,7 @@ import {
   nextWage,
   parkReport,
   staffThoughts,
+  type ActKind,
   type StaffEntry,
   type StaffRole,
   type ZooOp,
@@ -28,6 +32,9 @@ export interface StaffPanelHooks {
   locate: (role: StaffRole, name: string) => void;
   layout: () => void;
   tick: () => number;
+  hireJanitor: () => void;
+  placeAct: (kind: ActKind) => void;
+  tool: () => string | null;
 }
 
 export class StaffPanel {
@@ -45,6 +52,7 @@ export class StaffPanel {
     this.el.className = "pk-fb pk-staff";
     this.el.hidden = true;
     this.el.setAttribute("aria-label", "Personal");
+    this.el.lang = "de";
     this.el.addEventListener("click", (event) => this.onClick(event));
   }
 
@@ -64,6 +72,12 @@ export class StaffPanel {
 
   update(zoo: ZooState, funds: number): void {
     if (this.open) this.render(zoo, funds);
+  }
+
+  select(role: StaffRole, name: string): void {
+    this.selected = { role, name };
+    this.confirmFire = false;
+    this.redraw();
   }
 
   private crew(zoo: ZooState): StaffEntry[] {
@@ -87,7 +101,7 @@ export class StaffPanel {
     const report = parkReport(zoo, this.hooks.tick());
     const litter = report ? litterShare(litterTotal(zoo), report.summary.paths) : 0;
     const list = crew.length === 0
-      ? `<p class="stf-empty">Noch niemand eingestellt. Im Reiter „Personal“ stellst du Hausmeister, Straßenkünstler und Maskottchen sofort ein.</p>`
+      ? `<p class="stf-empty">Noch niemand eingestellt. Unten stellst du Hausmeister, Straßenkünstler und Maskottchen ein.</p>`
       : `<ul class="stf-list">${crew.map((entry) => {
         const on = person && entry.role === person.role && entry.name === person.name;
         const status = entry.training ? "In Schulung" : `${euro.format(entry.wageDay)} €/Tag`;
@@ -95,7 +109,8 @@ export class StaffPanel {
       }).join("")}</ul>`;
     const detail = person ? this.detail(person, funds, litter, zoo.visitors) : "";
     const html = `<header class="fb-head"><h3>${toolIcon("staff", 20)} Personal</h3><button type="button" class="fb-x" data-act="stf-close" aria-label="Personal schließen">×</button></header>
-      <div class="stf-body">${list}${detail}</div>`;
+      <div class="stf-body">${list}${detail}</div>
+      ${this.hireBar(zoo, funds)}`;
     this.zoo = zoo;
     this.funds = funds;
     const scroll = this.el.querySelector<HTMLElement>(".stf-body")?.scrollTop ?? 0;
@@ -104,6 +119,37 @@ export class StaffPanel {
     this.el.innerHTML = html;
     const body = this.el.querySelector<HTMLElement>(".stf-body");
     if (body) body.scrollTop = scroll;
+  }
+
+  private hireBar(zoo: ZooState, funds: number): string {
+    const janitors = zoo.janitors ?? 0;
+    const acts = zoo.acts ?? [];
+    const tool = this.hooks.tool();
+    const janitorFull = janitors >= JANITOR.max || funds < JANITOR.cost;
+    const actFull = acts.length >= MAX_ACTS;
+    const artistOn = tool === "act:artist";
+    const mascotOn = tool === "act:mascot";
+    const artistPoor = actFull || funds < ACT_INFO.artist.cost;
+    const mascotPoor = actFull || funds < ACT_INFO.mascot.cost;
+    const actCount = acts.length;
+    const place = artistOn || mascotOn
+      ? `<p class="stf-hint">Klick auf einen Weg im Park, um ${artistOn ? "den Straßenkünstler" : "das Maskottchen"} zu platzieren.</p>`
+      : "";
+    return `<section class="stf-hire" aria-label="Einstellen">
+      <h4>Einstellen</h4>
+      <div class="stf-hire-row">
+        <button type="button" class="stf-hire-btn${janitorFull ? " poor" : ""}" data-act="stf-hire-janitor" ${janitorFull ? "disabled" : ""} title="Hausmeister fegen den Müll von den Wegen.">
+          <span>${toolIcon("janitor", 20)}</span><b>Hausmeister</b><small>${euro.format(JANITOR.cost)} € · ${janitors}/${JANITOR.max}</small>
+        </button>
+        <button type="button" class="stf-hire-btn${artistOn ? " on" : ""}${artistPoor ? " poor" : ""}" data-act="stf-hire-act" data-kind="artist" ${artistPoor && !artistOn ? "disabled" : ""} title="Straßenkünstler: macht gute Laune in der Nähe.">
+          <span>${toolIcon("act:artist", 20)}</span><b>Straßen&shy;künstler</b><small>${euro.format(ACT_INFO.artist.cost)} € · ${actCount}/${MAX_ACTS}</small>
+        </button>
+        <button type="button" class="stf-hire-btn${mascotOn ? " on" : ""}${mascotPoor ? " poor" : ""}" data-act="stf-hire-act" data-kind="mascot" ${mascotPoor && !mascotOn ? "disabled" : ""} title="Maskottchen: macht gute Laune in der Nähe.">
+          <span>${toolIcon("act:mascot", 20)}</span><b>Maskottchen</b><small>${euro.format(ACT_INFO.mascot.cost)} € · ${actCount}/${MAX_ACTS}</small>
+        </button>
+      </div>
+      ${place}
+    </section>`;
   }
 
   private detail(person: StaffEntry, funds: number, litter: number, visitors: number): string {
@@ -173,6 +219,17 @@ export class StaffPanel {
       this.confirmFire = true;
       this.redraw();
       this.hooks.sound("click");
+      this.el.querySelector<HTMLElement>(".stf-danger")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+      return;
+    }
+    if (act === "stf-hire-janitor") {
+      this.hooks.hireJanitor();
+      return;
+    }
+    if (act === "stf-hire-act") {
+      const kind = target.dataset.kind === "mascot" ? "mascot" : "artist";
+      this.hooks.placeAct(kind);
+      this.redraw();
       return;
     }
     if (act === "stf-fire" && role && name) {

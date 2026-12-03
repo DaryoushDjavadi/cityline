@@ -406,6 +406,16 @@ export class ParkView {
       locate: (role, name) => this.locateStaff(role, name),
       layout: () => requestAnimationFrame(() => this.updateInset()),
       tick: () => this.city?.tick ?? 0,
+      hireJanitor: () => {
+        this.hooks.command({ op: "janitor", hire: true });
+        this.renderBuild();
+        this.hooks.sound("place");
+      },
+      placeAct: (kind) => {
+        this.setTool(this.tool === (`act:${kind}` as ParkTool) ? null : (`act:${kind}` as ParkTool));
+        this.hooks.sound("click");
+      },
+      tool: () => this.tool,
     });
     this.overlay.append(this.staffPanel.el);
   }
@@ -579,6 +589,26 @@ export class ParkView {
     if (panel && compact) bottom = Math.max(0, window.innerHeight - panel.top);
     if (staffOpen && compact) bottom = Math.max(bottom, window.innerHeight - this.staffPanel.el.getBoundingClientRect().top);
     this.scene.setInset(side, bottom, top.bottom);
+    this.placeStaffPanel();
+  }
+
+  /** Desktop: keep the staff window fully above the hint and the build bar. */
+  private placeStaffPanel(): void {
+    const el = this.staffPanel.el;
+    const compact = window.innerWidth <= 1100 || window.innerHeight <= 520;
+    if (!this.staffPanel.open || compact) {
+      el.style.top = "";
+      el.style.maxHeight = "";
+      return;
+    }
+    const head = (this.overlay.querySelector(".pk-top") as HTMLElement).getBoundingClientRect();
+    const bar = this.build.getBoundingClientRect();
+    const hint = this.hint.getBoundingClientRect();
+    const gap = 10;
+    const ceiling = head.bottom + gap;
+    const floor = (hint.height > 4 ? Math.min(hint.top, bar.top) : bar.top) - gap;
+    el.style.top = `${Math.max(8, ceiling)}px`;
+    el.style.maxHeight = `${Math.max(220, floor - ceiling)}px`;
   }
 
   /** Visual crowd size: the park's visitor count, capped for the screen. */
@@ -1733,8 +1763,8 @@ export class ParkView {
       if (kind === "janitor") {
         const n = zooNow?.janitors ?? 0;
         const hire = `<button type="button" class="pk-item${funds < cost || n >= JANITOR.max ? " poor" : ""}" data-act="janitor" title="Hausmeister fegen den Müll von den Wegen. ${euro.format(Math.round(JANITOR.upkeep * PER_DAY))} € Unterhalt pro Tag."><span>${toolIcon("janitor")}</span><b>Hausmeister</b><small>${euro.format(cost)} € · ${n}/${JANITOR.max}</small></button>`;
-        const fire = n > 0 ? `<button type="button" class="pk-item" data-act="janitor-fire" title="Einen Hausmeister entlassen"><span>${toolIcon("clear")}</span><b>Entlassen</b><small>Hausmeister</small></button>` : "";
-        return hire + fire;
+        // Entlassen nur noch in der Personal-Liste, mit Nachfrage und Namen — nicht als namenloses LIFO neben dem Einstellen.
+        return hire;
       }
       const blurb = kind === "act:artist" || kind === "act:mascot" ? `${ACT_INFO[kind.slice(4) as ActKind].name}: macht gute Laune, lindert Ärger über Warten und Gedränge in der Nähe. ${euro.format(Math.round(ACT_INFO[kind.slice(4) as ActKind].upkeep * PER_DAY))} € Unterhalt pro Tag.` : kind === "coaster" ? COASTER_BLURB : isHabitat(kind) ? HABITAT_INFO[kind].blurb : PARK_INFO[kind as ParkObject].blurb;
       return `<button type="button" class="pk-item${this.tool === kind ? " on" : ""}${funds < cost ? " poor" : ""}" data-act="tool" data-tool="${kind}" title="${blurb}"><span>${toolIcon(kind)}</span><b>${nameOf(kind)}</b><small>${euro.format(cost)} €${kind === "path" ? " / Feld" : ""}</small></button>`;
@@ -1972,7 +2002,7 @@ export class ParkView {
       staff: () => (this.scene ? { litter: this.scene.staff.litterCount(), janitors: this.scene.staff.janitorSpots(), posts: this.scene.staff.posts.length, acts: this.scene.staff.actSpots(), labels: this.scene.staff.labels() } : null),
       staffList: () => ({ open: this.staffPanel.open, selected: this.staffPanel.selected, crew: this.zoo() ? listStaff(this.zoo()!, this.city?.tick ?? 0) : [] }),
       toggleStaff: (open: boolean) => this.toggleStaff(open),
-      staffPick: (role: StaffRole, name: string) => { this.staffPanel.selected = { role, name }; if (this.zoo()) this.staffPanel.update(this.zoo()!, this.city?.funds ?? 0); },
+      staffPick: (role: StaffRole, name: string) => this.staffPanel.select(role, name),
       boardAt: () => this.scene?.boardAt ?? null,
       walkEnter: () => this.startWalk(),
       walkExit: () => this.walk.exit(),

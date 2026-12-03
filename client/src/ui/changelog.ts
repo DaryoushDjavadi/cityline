@@ -8,13 +8,14 @@ export interface PatchNote {
 export const CHANGELOG: PatchNote[] = [
   {
     version: "0.66",
-    at: "3. Dez 2026, 13:46 Uhr",
+    at: "3. Dez 2026, 13:56 Uhr",
     title: "Personal-Liste: Lohn, Schulen, Entlassen, Wünsche und Lob",
     items: [
-      "Im Erlebnispark öffnet der Reiter „Personal“ ein Fenster mit allen eingestellten Leuten in einer Liste (Rolle und Vorname, zum Beispiel Hausmeister Rudi). Eine Person anklicken zeigt Lohn, Schulen, Entlassen und ihre Gedanken. Instant-Einstellung im selben Reiter bleibt wie bisher. Am Handy scrollt das Fenster, die Aktionen sind vollständig erreichbar.",
+      "Im Erlebnispark öffnet der Reiter „Personal“ ein Fenster mit allen eingestellten Leuten (Rolle und Vorname, zum Beispiel Hausmeister Rudi). Eine Person anklicken zeigt Lohn, Schulen, Entlassen und ihre Gedanken. Unten im selben Fenster stellst du Hausmeister, Straßenkünstler und Maskottchen ein (gleiche Kosten und Limits wie bisher: 700 € · höchstens 6 Hausmeister, 500 € bzw. 900 €, höchstens 8 Künstler und Maskottchen zusammen). Hausmeister erscheinen sofort, Künstler und Maskottchen setzt du danach auf einen Weg. Am Handy bleibt Einstellen im Fenster erreichbar, auch wenn die Bauleiste ausgeblendet ist; am Desktop bleiben die Knöpfe in der Bauleiste zusätzlich sichtbar.",
+      "Das Fenster sitzt am Desktop vollständig über Hinweis und Bauleiste. Bis zu drei Gedanken bleiben im Fenster lesbar und sind nicht hinter der Leiste. Am Handy scrollt das Fenster, Liste, Aktionen und Einstellen sind vollständig erreichbar.",
       "Den Lohn stellst du pro Person in fünf Stufen ein (Hausmeister 90–210 €/Tag, Straßenkünstler 72–144 €/Tag, Maskottchen 108–252 €/Tag). Die üblichen Sätze bleiben 150, 120 und 180 €/Tag. Zu niedriger Lohn bedeutet schlechtere Arbeit und Kündigungsgefahr, zu hoher Lohn ist teurer und die Person ist motivierter. Alte Spielstände ohne eigenen Lohn bleiben bei den üblichen Sätzen.",
       "Schulen kostet 300 € (Hausmeister), 240 € (Straßenkünstler) oder 360 € (Maskottchen). Die Person ist einen Parktag nicht im Park einsetzbar (kein Fegen, keine Show, kein Namensschild), der Name bleibt. Danach arbeitet sie besser in ihrer Rolle (Hausmeister fegt effektiver, Künstler und Maskottchen heben die Zufriedenheit etwas stärker). Höchstens zwei Schulungen.",
-      "Entlassen fragt kurz nach. Die Person und ihr Unterhalt sind danach weg; wer neu eingestellt wird, kann einen neuen Namen bekommen. Wünsche und Lob kommen aus dem Parkzustand (Lohn, Arbeit, Müll, Gäste, Schulung), nicht als reiner Flavourspruch. „Zeigen“ fliegt optional zur Figur. Stadt, Fahrphysik und der übrige Look sind unverändert.",
+      "Entlassen geht nur noch über die Liste und fragt kurz nach (nicht mehr als namenloses Entlassen in der Bauleisten-Zeile). Die Person und ihr Unterhalt sind danach weg; wer neu eingestellt wird, kann einen neuen Namen bekommen. Wünsche und Lob kommen aus dem Parkzustand (Lohn, Arbeit, Müll, Gäste, Schulung), nicht als reiner Flavourspruch. „Zeigen“ fliegt optional zur Figur. Stadt, Fahrphysik und der übrige Look sind unverändert.",
     ],
   },
 

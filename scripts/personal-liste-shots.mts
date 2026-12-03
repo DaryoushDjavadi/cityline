@@ -92,11 +92,17 @@ async function openPark(page: Page): Promise<void> {
 type List = { open: boolean; selected: { role: string; name: string } | null; crew: { role: string; name: string; label: string; wageDay: number; skill: number; training: boolean }[] };
 const staffList = (page: Page) => pk<List>(page, "staffList");
 
+/** Echter Klick auf den Reiter „Personal“, nicht nur toggleStaff. */
 async function openList(page: Page): Promise<List> {
-  await pk(page, "toggleStaff", true);
+  const tab = page.locator('#pk-build .pk-tab[data-tab="staff"]');
+  await tab.waitFor({ state: "visible", timeout: 8000 });
+  await tab.click();
   await page.locator("#pk-staff").waitFor({ state: "visible", timeout: 5000 });
-  await page.waitForTimeout(200);
-  return staffList(page);
+  await page.waitForTimeout(250);
+  const list = await staffList(page);
+  const tabOpen = await tab.evaluate((el) => el.classList.contains("open"));
+  if (!tabOpen) failures.push("Reiter Personal nicht als offen markiert");
+  return list;
 }
 
 function assertCrew(list: List, label: string): void {
@@ -115,23 +121,65 @@ function inView(page: Page, sel: string, fully = false): Promise<boolean> {
     const box = panel.getBoundingClientRect();
     const r = el.getBoundingClientRect();
     if (r.height <= 6) return false;
-    if (fully) return r.top >= box.top - 1 && r.bottom <= Math.min(box.bottom, window.innerHeight) + 1 && r.left >= box.left - 2 && r.right <= box.right + 2;
+    const viewBottom = Math.min(box.bottom, window.innerHeight);
+    if (fully) return r.top >= box.top - 1 && r.bottom <= viewBottom + 1 && r.left >= box.left - 2 && r.right <= box.right + 2 && r.bottom <= window.innerHeight + 1;
     return r.bottom > box.top + 4 && r.top < box.bottom - 4 && r.bottom > 0 && r.top < window.innerHeight;
   }, { sel, fully });
+}
+type Clearance = { ok: boolean; panelBottom: number; hintTop: number; barTop: number; compact: boolean; barHidden: boolean };
+function clearance(page: Page): Promise<Clearance> {
+  return page.evaluate(() => {
+    const panel = document.querySelector("#pk-staff") as HTMLElement | null;
+    const hint = document.querySelector("#pk-hint") as HTMLElement | null;
+    const bar = document.querySelector("#pk-build") as HTMLElement | null;
+    const compact = window.innerWidth <= 1100 || window.innerHeight <= 520;
+    const box = panel?.getBoundingClientRect();
+    const hintBox = hint?.getBoundingClientRect();
+    const barBox = bar?.getBoundingClientRect();
+    const barHidden = !bar || getComputedStyle(bar).visibility === "hidden" || getComputedStyle(bar).display === "none";
+    const hintHidden = !hint || getComputedStyle(hint).visibility === "hidden" || getComputedStyle(hint).display === "none" || (hintBox?.height ?? 0) < 4;
+    const panelBottom = box?.bottom ?? 0;
+    const hintTop = hintHidden ? Infinity : (hintBox?.top ?? Infinity);
+    const barTop = barHidden ? Infinity : (barBox?.top ?? Infinity);
+    const ok = compact || (panelBottom <= Math.min(hintTop, barTop) + 1);
+    return { ok, panelBottom, hintTop: Number.isFinite(hintTop) ? hintTop : -1, barTop: Number.isFinite(barTop) ? barTop : -1, compact, barHidden };
+  });
 }
 async function actionsVisible(page: Page) {
   const wage = await inView(page, ".stf-wage");
   const train = await inView(page, "[data-act='stf-train']");
   const fire = await inView(page, "[data-act='stf-fire-ask'], [data-act='stf-fire']");
-  const thoughts = await inView(page, ".stf-thoughts span", true) || await inView(page, ".stf-thoughts li", true);
-  const list = await inView(page, ".stf-list .stf-row");
-  return { wage, train, fire, thoughts, list, cut: false };
+  const thoughts = await inView(page, ".stf-thoughts li:last-child span", true) || await inView(page, ".stf-thoughts li:last-child", true);
+  const list = await page.evaluate(() => {
+    const panel = document.querySelector("#pk-staff") as HTMLElement | null;
+    if (!panel) return false;
+    const box = panel.getBoundingClientRect();
+    return [...panel.querySelectorAll<HTMLElement>(".stf-list .stf-row")].some((el) => {
+      const r = el.getBoundingClientRect();
+      return r.height > 8 && r.bottom > box.top + 4 && r.top < box.bottom - 4 && r.top < window.innerHeight && r.bottom > 0;
+    });
+  });
+  const hire = await inView(page, ".stf-hire", true) || await inView(page, "[data-act='stf-hire-janitor']", true);
+  return { wage, train, fire, thoughts, list, hire };
 }
 async function resetStaffScroll(page: Page): Promise<void> {
   await page.evaluate(() => {
     const root = document.querySelector("#pk-staff");
     if (!root) return;
     for (const el of root.querySelectorAll<HTMLElement>(".stf-body, .stf-list, .stf-detail")) el.scrollTop = 0;
+  });
+  await page.waitForTimeout(80);
+}
+
+async function revealThoughts(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const thoughts = document.querySelector("#pk-staff .stf-thoughts") as HTMLElement | null;
+    const last = document.querySelector("#pk-staff .stf-thoughts li:last-child") as HTMLElement | null;
+    const detail = document.querySelector("#pk-staff .stf-detail") as HTMLElement | null;
+    const body = document.querySelector("#pk-staff .stf-body") as HTMLElement | null;
+    (last ?? thoughts)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    if (detail && thoughts) detail.scrollTop = Math.max(0, thoughts.offsetTop - 8);
+    else if (body && thoughts) body.scrollTop = Math.min(body.scrollHeight, thoughts.offsetTop - 24);
   });
   await page.waitForTimeout(80);
 }
@@ -148,29 +196,44 @@ async function runView(page: Page, tag: string): Promise<void> {
   await resetStaffScroll(page);
   const after = await staffList(page);
   check(after.selected?.name === rudi.name, `${label}: ${rudi.label} ausgewählt`);
+  const noLifo = await page.locator('#pk-build [data-act="janitor-fire"]').count();
+  check(noLifo === 0, `${label}: kein namenloses Entlassen in der Bauleisten-Itemzeile`);
   let vis = await actionsVisible(page);
-  if (!vis.thoughts || !vis.train || !vis.fire) {
-    await page.evaluate(() => {
-      const detail = document.querySelector("#pk-staff .stf-detail") as HTMLElement | null;
-      const body = document.querySelector("#pk-staff .stf-body") as HTMLElement | null;
-      const thoughts = document.querySelector("#pk-staff .stf-thoughts") as HTMLElement | null;
-      thoughts?.scrollIntoView({ block: "nearest", inline: "nearest" });
-      if (detail && thoughts) detail.scrollTop = Math.max(0, thoughts.offsetTop - 8);
-      else if (body && thoughts) body.scrollTop = Math.min(body.scrollHeight, thoughts.offsetTop - 40);
-    });
-    await page.waitForTimeout(120);
-    vis = await actionsVisible(page);
-  }
-  check(vis.list, `${label}: Liste sichtbar`);
-  check(vis.wage && vis.train && vis.fire && vis.thoughts, `${label}: Lohn, Schulen, Feuern und Gedanken sichtbar, nicht abgeschnitten (Liste ${vis.list}, Lohn ${vis.wage}, Schulen ${vis.train}, Feuern ${vis.fire}, Gedanken ${vis.thoughts})`);
-  const text = await page.locator("#pk-staff").innerText();
-  check(/Lohn/.test(text) && /Schulen/.test(text) && /Entlassen/.test(text), `${label}: Texte Lohn, Schulen, Entlassen`);
-  check(/wünsche und lob/i.test(text) && /wege|ordentlich|fegen|gäste|schulung|lohn|fair|stehen|park/i.test(text), `${label}: Gedanken sichtbar`);
+  if (!vis.thoughts) { await revealThoughts(page); vis = await actionsVisible(page); }
+  const clear = await clearance(page);
+  check(clear.ok, `${label}: Fenster oberhalb von Hinweis und Bauleiste (unten ${clear.panelBottom.toFixed(0)}, Hinweis ${clear.hintTop}, Leiste ${clear.barTop}, compact=${clear.compact}, Leiste versteckt=${clear.barHidden})`);
+  check(vis.list && vis.hire, `${label}: Liste und Einstellen sichtbar (Liste ${vis.list}, Einstellen ${vis.hire})`);
+  check(vis.wage && vis.train && vis.fire, `${label}: Lohn, Schulen, Feuern erreichbar`);
+  const hireBtns = await page.locator("#pk-staff .stf-hire-btn").count();
+  check(hireBtns === 3, `${label}: drei Einstellen-Knöpfe im Fenster (${hireBtns})`);
   await resetStaffScroll(page);
-  vis = await actionsVisible(page);
-  if (!vis.list) await resetStaffScroll(page);
   await shot(page, `${prefix}01-liste.png`);
-  await shot(page, `${prefix}02-detail.png`);
+
+  const minus = page.locator('#pk-staff [data-act="stf-wage"]:not([disabled])').first();
+  await minus.click();
+  await page.waitForTimeout(200);
+  await minus.click();
+  await page.waitForTimeout(300);
+  await revealThoughts(page);
+  const wishText = await page.locator("#pk-staff").innerText();
+  check(/wunsch/i.test(wishText) && /lohn/i.test(wishText) && /niedrig|fair/i.test(wishText), `${label}: Wunsch wegen niedrigem Lohn sichtbar`);
+  vis = await actionsVisible(page);
+  check(vis.thoughts && vis.hire, `${label}: Wunsch-Gedanke vollständig, Einstellen erreichbar (Gedanken ${vis.thoughts}, Einstellen ${vis.hire})`);
+  check((await clearance(page)).ok, `${label}: Fenster bleibt oberhalb der Leiste (Wunsch)`);
+  await shot(page, `${prefix}02-wunsch.png`);
+
+  await page.locator('#pk-staff [data-act="stf-fire-ask"]').click();
+  await page.waitForTimeout(250);
+  const confirm = page.locator('#pk-staff [data-act="stf-fire"]');
+  await confirm.waitFor({ state: "visible", timeout: 3000 });
+  const confirmFull = await inView(page, "[data-act='stf-fire']", true);
+  check(confirmFull, `${label}: Entlassen-Nachfrage vollständig sichtbar`);
+  check(/Wirklich entlassen/.test(await page.locator("#pk-staff").innerText()), `${label}: Text „Wirklich entlassen?“`);
+  check((await clearance(page)).ok, `${label}: Nachfrage nicht hinter der Leiste`);
+  await shot(page, `${prefix}04-entlassen.png`);
+  await pk(page, "staffPick", rudi.role, rudi.name);
+  await page.waitForTimeout(200);
+
   await e2e(page, "apply", { type: "zoo", zoo: { op: "strain", role: rudi.role, name: rudi.name } });
   await page.waitForTimeout(400);
   await pk(page, "staffPick", rudi.role, rudi.name);
@@ -179,12 +242,41 @@ async function runView(page: Page, tag: string): Promise<void> {
   const trained = await staffList(page);
   const row = trained.crew.find((e) => e.name === rudi.name);
   check(!!row?.training, `${label}: ${rudi.label} ist in Schulung (nicht einsetzbar)`);
+  await revealThoughts(page);
   const trainedText = await page.locator("#pk-staff").innerText();
   check(/In Schulung/.test(trainedText), `${label}: Status „In Schulung“ im Fenster`);
-  const vis3 = await actionsVisible(page);
-  check(vis3.list, `${label}: Liste bei Schulung sichtbar`);
-  check(/In Schulung/.test(trainedText) && vis3.list, `${label}: Schulungsstatus und Liste zugleich sichtbar`);
+  vis = await actionsVisible(page);
+  if (!vis.thoughts) { await revealThoughts(page); vis = await actionsVisible(page); }
+  check(vis.list && vis.hire, `${label}: Liste und Einstellen bei Schulung sichtbar`);
+  check(vis.thoughts && /Schulung/.test(trainedText), `${label}: Schulungs-Gedanke vollständig sichtbar`);
+  check((await clearance(page)).ok, `${label}: Schulungsfenster oberhalb der Leiste`);
   await shot(page, `${prefix}03-schulung.png`);
+
+  const before = await staffList(page);
+  const beforeHire = before.crew.length;
+  const beforeNames = new Set(before.crew.map((e) => e.name));
+  await page.locator('#pk-staff [data-act="stf-hire-janitor"]').click();
+  await page.waitForTimeout(400);
+  const hired = await staffList(page);
+  const newbie = hired.crew.find((e) => !beforeNames.has(e.name));
+  check(hired.open && hired.crew.length === beforeHire + 1 && !!newbie, `${label}: mit offenem Fenster eingestellt (${beforeHire} → ${hired.crew.length}${newbie ? `, ${newbie.label}` : ""})`);
+  if (newbie) {
+    await pk(page, "staffPick", newbie.role, newbie.name);
+    await page.waitForTimeout(200);
+    await page.evaluate(() => {
+      const list = document.querySelector("#pk-staff .stf-list") as HTMLElement | null;
+      const on = document.querySelector("#pk-staff .stf-row.on") as HTMLElement | null;
+      on?.scrollIntoView({ block: "nearest" });
+      if (list && on) list.scrollTop = Math.max(0, on.offsetTop - 8);
+    });
+    await page.waitForTimeout(80);
+  }
+  vis = await actionsVisible(page);
+  check(vis.hire && vis.list, `${label}: nach dem Einstellen bleiben Liste und Einstellen sichtbar`);
+  const hiredText = await page.locator("#pk-staff").innerText();
+  check(!!newbie && hiredText.includes(newbie.label), `${label}: neue Person in der Liste sichtbar`);
+  check((await clearance(page)).ok, `${label}: Fenster nach dem Einstellen oberhalb der Leiste`);
+  await shot(page, `${prefix}05-einstellen.png`);
   await pk(page, "toggleStaff", false);
 }
 

@@ -4136,8 +4136,25 @@ body[data-ride="on"] #park-view .pk-stats, body[data-ride="on"] #park-fx, body[d
 .stf-thoughts li.status { border-left: 4px solid rgba(232, 205, 150, 0.45); }
 .stf-thoughts small { font-size: 10.5px; letter-spacing: 0.05em; text-transform: uppercase; color: rgba(246, 236, 216, 0.7); }
 .stf-thoughts span { font-size: 13px; line-height: 1.35; }
+.stf-hire { flex: 0 0 auto; border-top: 1px dashed rgba(232, 205, 150, 0.35); padding: 8px 2px 2px; }
+.stf-hire h4 { margin: 0 0 6px; font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; color: rgba(246, 236, 216, 0.72); }
+.stf-hire-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.stf-hire-btn { display: grid; grid-template-columns: 20px minmax(0, 1fr); grid-template-rows: auto auto; column-gap: 5px; align-items: center; width: 100%; min-height: 44px; padding: 5px 6px; border-radius: 10px; font: inherit; text-align: left; color: #f6ecd8; cursor: pointer; border: 1px solid rgba(232, 205, 150, 0.35); background: rgba(255, 240, 210, 0.1); }
+.stf-hire-btn span { grid-row: span 2; display: grid; place-items: center; }
+.stf-hire-btn b { font-size: 11.5px; font-weight: 700; overflow: hidden; text-overflow: clip; white-space: normal; line-height: 1.15; overflow-wrap: anywhere; hyphens: auto; }
+.stf-hire-btn small { font-size: 10px; color: rgba(246, 236, 216, 0.72); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stf-hire-btn.on { border-color: #f0cd7d; background: rgba(240, 205, 125, 0.24); }
+.stf-hire-btn.poor, .stf-hire-btn:disabled { opacity: 0.45; cursor: default; }
 @media (min-width: 1101px) and (min-height: 521px) {
-  .pk-staff { max-height: calc(100% - 150px); }
+  /* JS setzt die Höhe so, dass Hinweis und Bauleiste frei bleiben; das hier ist nur der Fallback. */
+  .pk-staff { width: 520px; max-height: calc(100% - 250px); }
+  .pk-staff .stf-body { flex-direction: row; align-items: stretch; min-height: 0; gap: 10px; }
+  .stf-list, .stf-empty { flex: 0 0 196px; overflow-y: auto; min-height: 0; align-self: stretch; }
+  .stf-detail {
+    flex: 1 1 auto; overflow-y: auto; min-height: 0;
+    border-top: none; border-left: 1px dashed rgba(232, 205, 150, 0.35);
+    padding: 0 2px 6px 10px;
+  }
 }
 @media (max-width: 1100px), (max-height: 520px) {
   /* Bauleiste ist bei offenem Personal ausgeblendet, daher darf das Fenster höher sein. */
@@ -4178,6 +4195,9 @@ body[data-ride="on"] #park-view .pk-stats, body[data-ride="on"] #park-fx, body[d
   .stf-actions .stf-btn[data-act="stf-train"],
   .stf-actions .stf-btn[data-act="stf-train"]:disabled { grid-column: 1 / -1; }
   .stf-thoughts li { padding: 5px 8px; }
+  .stf-hire { padding-top: 5px; }
+  .stf-hire h4 { margin-bottom: 4px; }
+  .stf-hire-btn { min-height: 38px; padding: 3px 6px; }
 }
 
 /* ------------------------------------------------------------ Parkwertung (Sterne) und Ziele */
