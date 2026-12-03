@@ -907,11 +907,12 @@ export class ParkScene {
       }
     }
     this.coasters.update(Math.min(dt, 0.1));
-    this.staff.update(Math.min(dt, 0.1));
     this.fly(dt);
     if (this.riding) this.rideCamera(dt);
     else if (this.walking) this.walkCamera();
     else this.placeCamera();
+    // After the camera for this frame, so scale and UI-clamp match what is drawn.
+    this.staff.update(Math.min(dt, 0.1), this.camera, this.width, this.height, !!this.walking, this.walking || this.riding ? { top: 0, bottom: 0 } : this.inset);
     this.zoo.setCamera(this.camera.position);
     this.zoo.update(this.time);
     this.updateBursts(Math.min(dt, 0.1));

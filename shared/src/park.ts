@@ -465,6 +465,81 @@ export const ACT_RADIUS = 4;
 export const ACT_MOOD_CAP = 6;
 export const ACT_SOFTEN = 0.5;
 export const JANITOR = { cost: 700, upkeep: 1.0, max: 6 };
+
+/** Role word used on the name sign ("Hausmeister Rudi"). */
+export const STAFF_ROLE = { janitor: "Hausmeister", artist: "Straßenkünstler", mascot: "Maskottchen" } as const;
+
+/** German first names for park staff (RCT-style). Rudi and Bernd come first so old saves of two janitors get those. */
+export const STAFF_FIRST_NAMES = [
+  "Rudi", "Bernd", "Klaus", "Horst", "Dieter", "Uwe", "Heinz", "Wolfgang", "Jürgen", "Karl",
+  "Stefan", "Andreas", "Thomas", "Peter", "Hans", "Werner", "Günter", "Franz", "Otto", "Rainer",
+  "Frank", "Helmut", "Manfred", "Ingrid", "Helga", "Monika", "Sabine", "Petra", "Claudia", "Anja",
+  "Julia", "Lena", "Anna", "Sophie", "Lisa", "Nina", "Heike", "Birgit", "Karin", "Ursula",
+] as const;
+
+export interface ParkAct {
+  tile: number;
+  kind: ActKind;
+  /** First name only; the sign reads "Rolle Vorname". */
+  name: string;
+}
+
+export function staffLabel(role: "janitor" | ActKind, first: string): string {
+  return `${STAFF_ROLE[role]} ${first}`;
+}
+
+/** Trimmed German first name, or null when empty, too long or odd. */
+export function cleanStaffFirstName(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const name = raw.normalize("NFC").replace(/\s+/g, " ").trim();
+  if (name.length < 2 || name.length > 14) return null;
+  if (!/^[\p{L}][\p{L} -]*$/u.test(name)) return null;
+  return name;
+}
+
+/** Next unused first name, walking the list from `salt`. Deterministic for a given used-set and salt. */
+export function pickStaffFirstName(used: Iterable<string>, salt: number): string {
+  const taken = new Set([...used].map((name) => name.toLowerCase()));
+  const start = Math.abs(salt | 0) % STAFF_FIRST_NAMES.length;
+  for (let i = 0; i < STAFF_FIRST_NAMES.length; i += 1) {
+    const name = STAFF_FIRST_NAMES[(start + i) % STAFF_FIRST_NAMES.length];
+    if (!taken.has(name.toLowerCase())) return name;
+  }
+  const base = STAFF_FIRST_NAMES[start];
+  let n = 2;
+  while (taken.has(`${base} ${n}`.toLowerCase())) n += 1;
+  return `${base} ${n}`;
+}
+
+/**
+ * Fill missing staff names (old saves). Already stored names are kept. The same input always
+ * yields the same names — never re-roll on a later load or tick.
+ */
+export function assignMissingStaffNames(
+  janitors: number,
+  janitorNames: unknown,
+  acts: { tile: number; kind: ActKind; name?: unknown }[],
+): { janitorNames?: string[]; acts: ParkAct[] } {
+  const used: string[] = [];
+  const names: string[] = [];
+  const raw = Array.isArray(janitorNames) ? janitorNames : [];
+  const count = Math.max(0, Math.min(JANITOR.max, janitors));
+  for (let i = 0; i < count; i += 1) {
+    const kept = cleanStaffFirstName(raw[i]);
+    const name = kept && !used.some((entry) => entry.toLowerCase() === kept.toLowerCase()) ? kept : pickStaffFirstName(used, i);
+    names.push(name);
+    used.push(name);
+  }
+  const cleaned: ParkAct[] = [];
+  for (const act of acts) {
+    const kept = cleanStaffFirstName(act.name);
+    const salt = act.tile * 3 + (act.kind === "mascot" ? 91 : 52);
+    const name = kept && !used.some((entry) => entry.toLowerCase() === kept.toLowerCase()) ? kept : pickStaffFirstName(used, salt);
+    cleaned.push({ tile: act.tile, kind: act.kind, name });
+    used.push(name);
+  }
+  return { janitorNames: count > 0 ? names : undefined, acts: cleaned };
+}
 /** Litter: pieces per visitor and zoo step that miss a bin, how much one tile holds, and the share of the paths that counts as "full". */
 export const LITTER_RATE = 0.008;
 export const LITTER_MAX = 9;

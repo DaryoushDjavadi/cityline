@@ -4,8 +4,9 @@
  * and sweep, and the entertainers (zoo.acts) who dance on their tile. Nothing here feeds back into the sim.
  */
 import * as THREE from "three";
-import { PARK_SIZE, PARK_TILE, TILE, litterTargets, walkable, type ZooState } from "../../../shared/src/index.ts";
+import { PARK_SIZE, PARK_TILE, TILE, litterTargets, staffLabel, walkable, type ZooState } from "../../../shared/src/index.ts";
 import { ballPart as ball, box, compose, cylPart as cyl, buildPersonModels, type Part } from "./models.ts";
+import { clampSignRect, ownerOnScreen, signWouldMislead, type SignInset } from "./staffSignClip.ts";
 
 const HALF = (PARK_SIZE * PARK_TILE) / 2;
 const WALK_Y = 0.08;
@@ -67,6 +68,8 @@ interface Figure {
 interface Janitor {
   group: THREE.Group;
   broom: THREE.Group;
+  sign: THREE.Sprite;
+  name: string;
   x: number;
   z: number;
   heading: number;
@@ -79,10 +82,69 @@ interface Janitor {
 interface Act {
   fig: Figure | null;
   group: THREE.Group;
+  sign: THREE.Sprite;
+  name: string;
   arm: THREE.Object3D | null;
   balls: THREE.Mesh[];
   phase: number;
   baseHeading: number;
+}
+
+const SIGN_ASPECT = 3.6;
+const signCache = new Map<string, THREE.CanvasTexture>();
+
+/** Cream board, brown frame, dark ink — same concept-art language as the station name signs, but smaller. */
+function staffSignTexture(text: string): THREE.CanvasTexture {
+  const cached = signCache.get(text);
+  if (cached) return cached;
+  const w = 768;
+  const h = Math.round(w / SIGN_ASPECT);
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const g = canvas.getContext("2d")!;
+  g.fillStyle = "#f6eddb";
+  g.fillRect(0, 0, w, h);
+  g.strokeStyle = "#5a3a2a";
+  g.lineWidth = 10;
+  g.strokeRect(8, 8, w - 16, h - 16);
+  g.fillStyle = "#5a3a2a";
+  g.fillRect(28, h - 28, w - 56, 8);
+  g.fillStyle = "#3a2e26";
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  let size = 92;
+  const family = "'Trebuchet MS', 'Segoe UI', Verdana, sans-serif";
+  g.font = `bold ${size}px ${family}`;
+  while (g.measureText(text).width > w - 80 && size > 28) {
+    size -= 4;
+    g.font = `bold ${size}px ${family}`;
+  }
+  g.fillText(text, w / 2, h / 2 - 6);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  signCache.set(text, texture);
+  return texture;
+}
+
+function makeSign(text: string): THREE.Sprite {
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: staffSignTexture(text),
+    transparent: true,
+    depthWrite: false,
+    depthTest: false,
+  }));
+  sprite.center.set(0.5, 0);
+  // Above habitats, roofs, stands and figures; HTML bars stay on top as CSS.
+  sprite.renderOrder = 10;
+  sprite.userData.text = text;
+  return sprite;
+}
+
+function disposeSign(sign: THREE.Sprite, root: THREE.Object3D): void {
+  root.remove(sign);
+  sign.material.dispose();
 }
 
 export class StaffLayer {
@@ -105,6 +167,7 @@ export class StaffLayer {
   private readonly dummy = new THREE.Object3D();
   private readonly color = new THREE.Color();
   private readonly shared = { head: null as THREE.MeshStandardMaterial | null };
+  private readonly scratch = new THREE.Vector3();
 
   constructor(private readonly scene: THREE.Scene, private readonly material: THREE.MeshStandardMaterial, private readonly low: boolean) {
     for (const model of buildPersonModels()) if (model.key === "idle" || model.key === "walkL" || model.key === "walkR") this.poses.set(model.key, { body: model.body, head: model.head });
@@ -166,8 +229,11 @@ export class StaffLayer {
     while (this.janitors.length > want) {
       const j = this.janitors.pop()!;
       this.root.remove(j.group);
+      disposeSign(j.sign, this.root);
     }
     while (this.janitors.length < want) this.addJanitor();
+    const janitorNames = zoo.janitorNames ?? [];
+    for (let i = 0; i < this.janitors.length; i += 1) this.setJanitorName(this.janitors[i], janitorNames[i] ?? "");
     // Rebuild when an act moves or the tiles around one change (the figure stands on the side of a non-path neighbour).
     const around = (zoo.acts ?? []).map((act) => [1, -1, PARK_SIZE, -PARK_SIZE].map((d) => grid[act.tile + d] ?? 0).join("")).join(",");
     const actKey = `${JSON.stringify(zoo.acts ?? null)}|${around}`;
@@ -232,7 +298,22 @@ export class StaffLayer {
     group.scale.setScalar(1.12);
     this.root.add(group);
     const start = this.entrance >= 0 ? tileCenter(this.entrance) : { x: 0, z: 0 };
-    this.janitors.push({ group, broom, x: start.x, z: start.z, heading: 0, target: -2, route: [], sweep: 0, lane });
+    const sign = makeSign("Hausmeister");
+    this.root.add(sign);
+    this.janitors.push({ group, broom, sign, name: "", x: start.x, z: start.z, heading: 0, target: -2, route: [], sweep: 0, lane });
+  }
+
+  private setJanitorName(janitor: Janitor, first: string): void {
+    if (janitor.name === first) return;
+    janitor.name = first;
+    const text = first ? staffLabel("janitor", first) : "";
+    janitor.sign.visible = text.length > 0;
+    if (!text) return;
+    if (janitor.sign.userData.text !== text) {
+      janitor.sign.material.map = staffSignTexture(text);
+      janitor.sign.material.needsUpdate = true;
+      janitor.sign.userData.text = text;
+    }
   }
 
   /** Path from a tile to another over walkable tiles (4-neighbour); null when there is none. */
@@ -280,6 +361,7 @@ export class StaffLayer {
   private buildActs(zoo: ZooState): void {
     for (const act of this.acts) {
       this.root.remove(act.group);
+      disposeSign(act.sign, this.root);
     }
     this.acts = [];
     this.posts = [];
@@ -354,11 +436,15 @@ export class StaffLayer {
       const perpX = Math.abs(oz) > 0.01 ? 1 : 0;
       const perpZ = perpX ? 0 : 1;
       for (const s of [-0.3, 0.3]) this.posts.push({ x: px + perpX * s, z: pz + perpZ * s, top: 2 });
-      this.acts.push({ fig, group, arm, balls, phase: (entry.tile % 7) * 0.9, baseHeading });
+      const first = entry.name ?? "";
+      const sign = makeSign(first ? staffLabel(entry.kind, first) : "");
+      sign.visible = first.length > 0;
+      this.root.add(sign);
+      this.acts.push({ fig, group, sign, name: first, arm, balls, phase: (entry.tile % 7) * 0.9, baseHeading });
     }
   }
 
-  update(dt: number): void {
+  update(dt: number, camera?: THREE.PerspectiveCamera, screenW = 1280, screenH = 800, walking = false, inset: SignInset = { top: 0, bottom: 0 }): void {
     this.time += dt;
     const t = this.time;
     for (const act of this.acts) {
@@ -383,6 +469,78 @@ export class StaffLayer {
       }
     }
     for (const janitor of this.janitors) this.stepJanitor(janitor, Math.min(dt, 0.1), t);
+    if (camera) {
+      const homes: { sign: THREE.Sprite; x: number; y: number; z: number }[] = [];
+      for (const janitor of this.janitors) {
+        const bob = janitor.group.position.y;
+        homes.push({ sign: janitor.sign, x: janitor.x, y: 2.18 + bob, z: janitor.z });
+      }
+      for (const act of this.acts) {
+        const bounce = act.fig ? act.fig.group.position.y : (act.arm ? act.arm.position.y - 0.85 : 0);
+        const height = act.fig ? 2.02 + bounce : 2.28 + Math.max(0, bounce);
+        homes.push({ sign: act.sign, x: act.group.position.x, y: height, z: act.group.position.z });
+      }
+      const clip = walking ? { top: 0, bottom: 0 } : inset;
+      const owners = homes.map((home) => this.projectScreen(home.x, home.y, home.z, camera, screenW, screenH));
+      for (let i = 0; i < homes.length; i += 1) {
+        this.placeSign(homes[i], camera, screenW, screenH, walking, clip, owners[i], owners.filter((_, k) => k !== i));
+      }
+    }
+  }
+
+  private projectScreen(x: number, y: number, z: number, camera: THREE.PerspectiveCamera, screenW: number, screenH: number): { x: number; y: number; z: number } {
+    this.scratch.set(x, y, z).project(camera);
+    return { x: (this.scratch.x * 0.5 + 0.5) * screenW, y: (-this.scratch.y * 0.5 + 0.5) * screenH, z: this.scratch.z };
+  }
+
+  private placeSign(
+    home: { sign: THREE.Sprite; x: number; y: number; z: number },
+    camera: THREE.PerspectiveCamera,
+    screenW: number,
+    screenH: number,
+    walking: boolean,
+    inset: SignInset,
+    owner: { x: number; y: number; z: number },
+    others: { x: number; y: number }[],
+  ): void {
+    const sign = home.sign;
+    sign.position.set(home.x, home.y, home.z);
+    const fov = camera.fov * (Math.PI / 180);
+    const dist = camera.position.distanceTo(sign.position);
+    const worldPerPx = (2 * Math.max(0.8, dist) * Math.tan(fov / 2)) / Math.max(1, screenH);
+    // First person: a modest badge. Iso/orbit: large enough to read at the usual zoom.
+    const height = walking
+      ? Math.min(0.18, Math.max(0.1, worldPerPx * 16))
+      : Math.min(1.7, Math.max(0.4, worldPerPx * 22));
+    sign.scale.set(height * SIGN_ASPECT, height, 1);
+    const ndc = this.scratch.set(home.x, home.y, home.z).project(camera);
+    const pxW = height * SIGN_ASPECT / worldPerPx;
+    const pxH = height / worldPerPx;
+    const rawX = (ndc.x * 0.5 + 0.5) * screenW;
+    const rawY = (-ndc.y * 0.5 + 0.5) * screenH;
+    const visible = ownerOnScreen(owner.x, owner.y, screenW, screenH, inset);
+    let sx = rawX;
+    let sy = rawY;
+    if (visible) {
+      const full = clampSignRect(rawX, rawY, pxW, pxH, screenW, screenH, inset);
+      const vert = clampSignRect(rawX, rawY, pxW, pxH, screenW, screenH, { ...inset, left: 0, right: 0 });
+      // Prefer the full clamp; if that would sit over someone else, keep only the vertical nudge.
+      if (!signWouldMislead(full.x, full.y, pxH, owner.x, owner.y, others)) {
+        sx = full.x;
+        sy = full.y;
+      } else if (!signWouldMislead(rawX, vert.y, pxH, owner.x, owner.y, others)) {
+        sx = rawX;
+        sy = vert.y;
+      }
+    }
+    if (sx !== rawX || sy !== rawY) {
+      this.scratch.set((sx / screenW) * 2 - 1, -(sy / screenH) * 2 + 1, ndc.z).unproject(camera);
+      sign.position.copy(this.scratch);
+    }
+    sign.userData.left = sx - pxW / 2;
+    sign.userData.right = sx + pxW / 2;
+    sign.userData.top = sy - pxH;
+    sign.userData.bottom = sy;
   }
 
   private stepJanitor(j: Janitor, dt: number, t: number): void {
@@ -450,13 +608,31 @@ export class StaffLayer {
   }
 
   /** Test/debug: world positions of the janitors. */
-  janitorSpots(): { x: number; z: number; sweeping: boolean }[] {
-    return this.janitors.map((j) => ({ x: j.x, z: j.z, sweeping: j.target >= 0 && j.route.length === 0 && j.sweep > 0 }));
+  janitorSpots(): { x: number; z: number; sweeping: boolean; name: string }[] {
+    return this.janitors.map((j) => ({ x: j.x, z: j.z, sweeping: j.target >= 0 && j.route.length === 0 && j.sweep > 0, name: j.name }));
   }
 
   /** World positions of the entertainers (tests). */
-  actSpots(): { x: number; z: number; kids: number }[] {
-    return this.acts.map((act) => ({ x: act.group.position.x, z: act.group.position.z, kids: act.group.children.length }));
+  actSpots(): { x: number; z: number; kids: number; name: string; kind: string }[] {
+    return this.acts.map((act) => ({ x: act.group.position.x, z: act.group.position.z, kids: act.group.children.length, name: act.name, kind: act.fig ? "artist" : "mascot" }));
+  }
+
+  /** Name signs currently drawn (tests and screenshots). */
+  labels(): { x: number; y: number; z: number; text: string; left: number; top: number; right: number; bottom: number }[] {
+    const box = (sign: THREE.Sprite) => ({
+      x: sign.position.x,
+      y: sign.position.y,
+      z: sign.position.z,
+      text: String(sign.userData.text ?? ""),
+      left: Number(sign.userData.left ?? 0),
+      top: Number(sign.userData.top ?? 0),
+      right: Number(sign.userData.right ?? 0),
+      bottom: Number(sign.userData.bottom ?? 0),
+    });
+    const out: ReturnType<StaffLayer["labels"]> = [];
+    for (const janitor of this.janitors) if (janitor.sign.visible) out.push(box(janitor.sign));
+    for (const act of this.acts) if (act.sign.visible) out.push(box(act.sign));
+    return out;
   }
 
   /** Litter pieces currently drawn. */
@@ -466,6 +642,8 @@ export class StaffLayer {
 
   dispose(): void {
     this.scene.remove(this.root);
+    for (const janitor of this.janitors) disposeSign(janitor.sign, this.root);
+    for (const act of this.acts) disposeSign(act.sign, this.root);
     for (const mesh of [this.sheets, this.cups, this.balls]) mesh.geometry.dispose();
     this.root.traverse((object) => {
       const mesh = object as THREE.Mesh;

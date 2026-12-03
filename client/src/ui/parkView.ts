@@ -1897,7 +1897,7 @@ export class ParkView {
       handsPress: () => this.hands.press(),
       toggleGoals: (open: boolean) => this.toggleGoals(open),
       goalsOpen: () => this.goalsOpen,
-      staff: () => (this.scene ? { litter: this.scene.staff.litterCount(), janitors: this.scene.staff.janitorSpots(), posts: this.scene.staff.posts.length, acts: this.scene.staff.actSpots() } : null),
+      staff: () => (this.scene ? { litter: this.scene.staff.litterCount(), janitors: this.scene.staff.janitorSpots(), posts: this.scene.staff.posts.length, acts: this.scene.staff.actSpots(), labels: this.scene.staff.labels() } : null),
       boardAt: () => this.scene?.boardAt ?? null,
       walkEnter: () => this.startWalk(),
       walkExit: () => this.walk.exit(),
