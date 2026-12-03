@@ -482,6 +482,12 @@ export interface ParkAct {
   kind: ActKind;
   /** First name only; the sign reads "Rolle Vorname". */
   name: string;
+  /** Upkeep per zoo step; missing = ACT_INFO[kind].upkeep (old saves). */
+  wage?: number;
+  /** 0–2 completed trainings; missing = 0. */
+  skill?: number;
+  /** City tick when the person is back from training; missing = at work. */
+  trainUntil?: number;
 }
 
 export function staffLabel(role: "janitor" | ActKind, first: string): string {
@@ -549,7 +555,9 @@ export interface ParkStaff {
   /** 0–1: how littered the paths are (see litterShare). */
   litter?: number;
   janitors?: number;
-  acts?: { tile: number; kind: ActKind }[];
+  /** Per-janitor upkeep per zoo step (same order as the hired janitors). Missing entries use JANITOR.upkeep. */
+  janitorWages?: number[];
+  acts?: { tile: number; kind: ActKind; wage?: number; mood?: number; away?: boolean }[];
 }
 
 /** Litter pieces on the paths as a 0–1 share (a quarter piece per path tile = 1). */
@@ -578,7 +586,8 @@ export interface ParkEconomy {
  * and prices. `visitors` is the current crowd; `animalMood` the average happiness of shown animals.
  */
 export function parkEconomy(summary: ParkSummary, visitors: number, animalMood: number, species: number, prices?: Record<number, number>, entryPrice?: number, staff?: ParkStaff): ParkEconomy {
-  const acts = (staff?.acts ?? []).filter((act) => act.tile >= 0 && act.tile < summary.dist.length && summary.dist[act.tile] >= 0);
+  const hiredActs = staff?.acts ?? [];
+  const acts = hiredActs.filter((act) => !act.away && act.tile >= 0 && act.tile < summary.dist.length && summary.dist[act.tile] >= 0);
   const covered = (tiles: number[]): boolean =>
     acts.length > 0 && tiles.some((tile) => {
       const a = parkXY(tile);
@@ -614,7 +623,7 @@ export function parkEconomy(summary: ParkSummary, visitors: number, animalMood: 
   const entryP = entryPrice ?? ENTRY_DEFAULT;
   if (entryPrice !== undefined) judge(entryP, entryF);
   score += Math.min(4, bonus) - Math.min(14, penalty);
-  score += Math.min(ACT_MOOD_CAP, acts.reduce((sum, act) => sum + ACT_INFO[act.kind].mood, 0));
+  score += Math.min(ACT_MOOD_CAP, acts.reduce((sum, act) => sum + (act.mood ?? ACT_INFO[act.kind].mood), 0));
   score -= Math.max(0, Math.min(1, staff?.litter ?? 0)) * LITTER_MOOD;
   const satisfaction = Math.round(Math.max(0, Math.min(100, score)));
 
@@ -641,8 +650,15 @@ export function parkEconomy(summary: ParkSummary, visitors: number, animalMood: 
     }
   }
   upkeep += summary.counts.toilet * PARK_INFO.toilet.upkeep;
-  upkeep += Math.max(0, Math.min(JANITOR.max, staff?.janitors ?? 0)) * JANITOR.upkeep;
-  for (const act of acts) upkeep += ACT_INFO[act.kind].upkeep;
+  const janitorCount = Math.max(0, Math.min(JANITOR.max, staff?.janitors ?? 0));
+  const janitorWages = staff?.janitorWages;
+  if (janitorWages && janitorWages.length > 0) {
+    for (let i = 0; i < janitorCount; i += 1) upkeep += janitorWages[i] ?? JANITOR.upkeep;
+  } else {
+    upkeep += janitorCount * JANITOR.upkeep;
+  }
+  // Staff in training still get paid (hiredActs), but add no mood (filtered out of `acts`).
+  for (const act of hiredActs) upkeep += act.wage ?? ACT_INFO[act.kind].upkeep;
   let rideSales = 0;
   const rides: RideStat[] = [];
   for (const ride of summary.rides) {

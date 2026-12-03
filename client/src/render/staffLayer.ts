@@ -4,7 +4,7 @@
  * and sweep, and the entertainers (zoo.acts) who dance on their tile. Nothing here feeds back into the sim.
  */
 import * as THREE from "three";
-import { PARK_SIZE, PARK_TILE, TILE, litterTargets, staffLabel, walkable, type ZooState } from "../../../shared/src/index.ts";
+import { PARK_SIZE, PARK_TILE, TILE, isTraining, listStaff, litterTargets, staffLabel, walkable, type ZooState } from "../../../shared/src/index.ts";
 import { ballPart as ball, box, compose, cylPart as cyl, buildPersonModels, type Part } from "./models.ts";
 import { clampSignRect, ownerOnScreen, signWouldMislead, type SignInset } from "./staffSignClip.ts";
 
@@ -215,7 +215,7 @@ export class StaffLayer {
   }
 
   /** Take the sim state: litter, janitors, entertainers. Cheap when nothing changed. */
-  setState(zoo: ZooState, grid: Uint8Array): void {
+  setState(zoo: ZooState, grid: Uint8Array, tick = 0): void {
     this.grid = grid;
     this.entrance = zoo.park?.entrance ?? -1;
     const litterKey = JSON.stringify(zoo.litter ?? null);
@@ -225,21 +225,22 @@ export class StaffLayer {
       this.targets = litterTargets(zoo.litter);
       this.drawLitter();
     }
-    const want = Math.min(6, zoo.janitors ?? 0);
+    const working = listStaff(zoo, tick).filter((entry) => entry.role === "janitor" && !entry.training);
+    const want = working.length;
     while (this.janitors.length > want) {
       const j = this.janitors.pop()!;
       this.root.remove(j.group);
       disposeSign(j.sign, this.root);
     }
     while (this.janitors.length < want) this.addJanitor();
-    const janitorNames = zoo.janitorNames ?? [];
-    for (let i = 0; i < this.janitors.length; i += 1) this.setJanitorName(this.janitors[i], janitorNames[i] ?? "");
-    // Rebuild when an act moves or the tiles around one change (the figure stands on the side of a non-path neighbour).
-    const around = (zoo.acts ?? []).map((act) => [1, -1, PARK_SIZE, -PARK_SIZE].map((d) => grid[act.tile + d] ?? 0).join("")).join(",");
-    const actKey = `${JSON.stringify(zoo.acts ?? null)}|${around}`;
+    for (let i = 0; i < this.janitors.length; i += 1) this.setJanitorName(this.janitors[i], working[i]?.name ?? "");
+    const visibleActs = (zoo.acts ?? []).filter((act) => !isTraining(act.trainUntil, tick));
+    // Rebuild when an act moves, is away for training, or the tiles around one change.
+    const around = visibleActs.map((act) => [1, -1, PARK_SIZE, -PARK_SIZE].map((d) => grid[act.tile + d] ?? 0).join("")).join(",");
+    const actKey = `${JSON.stringify(visibleActs)}|${around}`;
     if (actKey !== this.actKey) {
       this.actKey = actKey;
-      this.buildActs(zoo);
+      this.buildActs({ ...zoo, acts: visibleActs });
     }
   }
 

@@ -75,6 +75,8 @@ import {
   type HabitatType,
   type ParkBuild,
   type ParkObject,
+  listStaff,
+  type StaffRole,
   type ZooOp,
   type ZooState,
 } from "../../../shared/src/index.ts";
@@ -88,6 +90,7 @@ import { type BuildState, type ZooPark } from "./zooView.ts";
 import { PIECE_WHY, RidePanel } from "./ridePanel.ts";
 import { blueprintThumb } from "./blueprintThumb.ts";
 import { WalkMode } from "./walkMode.ts";
+import { StaffPanel } from "./staffPanel.ts";
 
 export interface ParkHooks {
   command: (op: ZooOp) => void;
@@ -197,6 +200,8 @@ export class ParkView {
   /** Feedback board: open, category filter, and the ring that shows a located spot. */
   private boardOpen = false;
   private boardFilter: FbCategory | "all" = "all";
+  private readonly staffPanel: StaffPanel;
+  private staffNoteTick = 0;
   /** Park rating and goals panel; `seenMilestones` is what the toast already told (null until the first state). */
   private goalsOpen = false;
   private seenMilestones: number | null = null;
@@ -395,6 +400,24 @@ export class ParkView {
       // A focused button must not be "clicked" by the Space that raised the hands.
       if (event.code === "Space" && this.scene && this.scene.ridingId >= 0) event.preventDefault();
     });
+    this.staffPanel = new StaffPanel({
+      command: (op) => this.hooks.command(op),
+      sound: (cue) => this.hooks.sound(cue),
+      locate: (role, name) => this.locateStaff(role, name),
+      layout: () => requestAnimationFrame(() => this.updateInset()),
+      tick: () => this.city?.tick ?? 0,
+      hireJanitor: () => {
+        this.hooks.command({ op: "janitor", hire: true });
+        this.renderBuild();
+        this.hooks.sound("place");
+      },
+      placeAct: (kind) => {
+        this.setTool(this.tool === (`act:${kind}` as ParkTool) ? null : (`act:${kind}` as ParkTool));
+        this.hooks.sound("click");
+      },
+      tool: () => this.tool,
+    });
+    this.overlay.append(this.staffPanel.el);
   }
 
   get isOpen(): boolean {
@@ -496,6 +519,7 @@ export class ParkView {
     this.pointers.clear();
     this.toggleStats(false);
     this.toggleBoard(false);
+    this.toggleStaff(false);
     document.body.dataset.park = "off";
     this.hooks.closeHabitat();
     this.hooks.mode(false);
@@ -529,9 +553,14 @@ export class ParkView {
     this.renderTop(zoo);
     if (this.statsOpen) this.renderStats(zoo);
     if (this.boardOpen) this.renderBoard(zoo);
+    this.staffPanel.update(zoo, city.funds);
+    if (zoo.staffNote && zoo.staffNote.tick !== this.staffNoteTick && zoo.staffNote.tick <= city.tick) {
+      this.staffNoteTick = zoo.staffNote.tick;
+      this.notice(zoo.staffNote.text);
+    }
     this.renderStars(zoo);
     this.renderHint();
-    const staffKey = `${this.tab}:${zoo.janitors ?? 0}:${zoo.acts?.length ?? 0}`;
+    const staffKey = `${this.tab}:${zoo.janitors ?? 0}:${zoo.acts?.length ?? 0}:${zoo.janitorWage?.join(",") ?? ""}:${zoo.acts?.map((a) => `${a.wage ?? ""}:${a.trainUntil ?? ""}`).join(",") ?? ""}`;
     if (staffKey !== this.staffKey) {
       this.staffKey = staffKey;
       if (this.tab === "staff") this.renderBuild();
@@ -551,13 +580,35 @@ export class ParkView {
     const compact = window.innerWidth <= 1100 || window.innerHeight <= 520;
     if (this.scene.ridingId >= 0 || this.scene.isWalking) return;
     const zooPanel = document.body.dataset.zoo === "on" ? document.querySelector<HTMLElement>("#zoo-panel") : null;
-    const panel = zooPanel && !zooPanel.hidden ? zooPanel.getBoundingClientRect() : this.ridePanel.open ? this.ridePanel.el.getBoundingClientRect() : null;
-    let side = (this.statsOpen || this.boardOpen || this.goalsOpen) && !compact ? (this.goalsOpen ? this.goals : this.boardOpen ? this.board : this.stats).getBoundingClientRect().width + 12 : 0;
+    const staffOpen = this.staffPanel.open;
+    const panel = zooPanel && !zooPanel.hidden ? zooPanel.getBoundingClientRect() : this.ridePanel.open ? this.ridePanel.el.getBoundingClientRect() : staffOpen && !compact ? this.staffPanel.el.getBoundingClientRect() : null;
+    let side = (this.statsOpen || this.boardOpen || this.goalsOpen || staffOpen) && !compact ? (this.goalsOpen ? this.goals : this.boardOpen ? this.board : staffOpen ? this.staffPanel.el : this.stats).getBoundingClientRect().width + 12 : 0;
     let bottom = Math.max(0, window.innerHeight - bar.top);
     if (panel && !compact) side = Math.max(side, window.innerWidth - panel.left);
     // Mobile: the panel is a bottom sheet over the build bar.
     if (panel && compact) bottom = Math.max(0, window.innerHeight - panel.top);
+    if (staffOpen && compact) bottom = Math.max(bottom, window.innerHeight - this.staffPanel.el.getBoundingClientRect().top);
     this.scene.setInset(side, bottom, top.bottom);
+    this.placeStaffPanel();
+  }
+
+  /** Desktop: keep the staff window fully above the hint and the build bar. */
+  private placeStaffPanel(): void {
+    const el = this.staffPanel.el;
+    const compact = window.innerWidth <= 1100 || window.innerHeight <= 520;
+    if (!this.staffPanel.open || compact) {
+      el.style.top = "";
+      el.style.maxHeight = "";
+      return;
+    }
+    const head = (this.overlay.querySelector(".pk-top") as HTMLElement).getBoundingClientRect();
+    const bar = this.build.getBoundingClientRect();
+    const hint = this.hint.getBoundingClientRect();
+    const gap = 10;
+    const ceiling = head.bottom + gap;
+    const floor = (hint.height > 4 ? Math.min(hint.top, bar.top) : bar.top) - gap;
+    el.style.top = `${Math.max(8, ceiling)}px`;
+    el.style.maxHeight = `${Math.max(220, floor - ceiling)}px`;
   }
 
   /** Visual crowd size: the park's visitor count, capped for the screen. */
@@ -1301,6 +1352,7 @@ export class ParkView {
       this.tab = target.dataset.tab ?? "habitat";
       this.renderBuild();
       this.hooks.sound("click");
+      if (this.tab === "staff") this.toggleStaff(true);
     } else if (act === "rot") {
       this.stationDir = (this.stationDir + 1) % 4;
       this.renderBuild();
@@ -1348,6 +1400,7 @@ export class ParkView {
   private toggleStats(open: boolean): void {
     if (open && this.boardOpen) this.toggleBoard(false);
     if (open && this.goalsOpen) this.toggleGoals(false);
+    if (open && this.staffPanel.open) this.toggleStaff(false);
     this.statsOpen = open;
     this.stats.hidden = !open;
     this.overlay.classList.toggle("stats-on", open);
@@ -1368,6 +1421,7 @@ export class ParkView {
     this.toggleStats(false);
     this.toggleBoard(false);
     this.toggleGoals(false);
+    this.toggleStaff(false);
     if (this.tool) this.setTool(null);
     const grid = scene.walkGrid;
     // Nearest path (or gate) to the view centre, else to the gate — never grass or flowers.
@@ -1489,6 +1543,7 @@ export class ParkView {
   private toggleGoals(open: boolean): void {
     if (open && this.statsOpen) this.toggleStats(false);
     if (open && this.boardOpen) this.toggleBoard(false);
+    if (open && this.staffPanel.open) this.toggleStaff(false);
     this.goalsOpen = open;
     this.goals.hidden = !open;
     this.overlay.classList.toggle("fb-on", open || this.boardOpen);
@@ -1558,11 +1613,58 @@ export class ParkView {
     }
   }
 
+
+  private toggleStaff(open: boolean): void {
+    if (open && this.statsOpen) this.toggleStats(false);
+    if (open && this.boardOpen) this.toggleBoard(false);
+    if (open && this.goalsOpen) this.toggleGoals(false);
+    const zoo = this.zoo();
+    if (open && zoo) {
+      this.ridePanel.hide();
+      this.staffPanel.show(zoo, this.city?.funds ?? 0);
+    } else {
+      this.staffPanel.hide();
+    }
+    this.overlay.classList.toggle("staff-on", this.staffPanel.open);
+    this.updateInset();
+  }
+
+  private locateStaff(role: StaffRole, name: string): void {
+    const scene = this.scene;
+    const zoo = this.zoo();
+    if (!scene || !zoo) return;
+    const tick = this.city?.tick ?? 0;
+    const entry = listStaff(zoo, tick).find((row) => row.role === role && row.name === name);
+    let x = 0;
+    let z = 0;
+    if (entry?.role === "janitor") {
+      const spot = scene.staff.janitorSpots().find((row) => row.name === name);
+      if (spot) { x = spot.x; z = spot.z; }
+      else {
+        const at = tileWorld(zoo.park?.entrance ?? 0);
+        x = at.x; z = at.z;
+      }
+    } else if (entry?.tile !== undefined) {
+      const at = tileWorld(entry.tile);
+      x = at.x; z = at.z;
+    }
+    const compact = window.innerWidth < 700;
+    scene.flyTo(x, z, Math.min(scene.distance, compact ? 24 : 20));
+    this.ping?.el.remove();
+    const el = document.createElement("div");
+    el.className = "pk-ping";
+    this.fx.append(el);
+    this.ping = { el, x, z, until: performance.now() + 4200 };
+    this.notice(entry?.training ? `${entry.label} ist in Schulung.` : (entry?.label ?? name));
+    if (compact) this.toggleStaff(false);
+  }
+
   // ------------------------------------------------------------ feedback board
 
   private toggleBoard(open: boolean): void {
     if (open && this.statsOpen) this.toggleStats(false);
     if (open && this.goalsOpen) this.toggleGoals(false);
+    if (open && this.staffPanel.open) this.toggleStaff(false);
     this.boardOpen = open;
     this.board.hidden = !open;
     this.overlay.classList.toggle("fb-on", open);
@@ -1661,8 +1763,8 @@ export class ParkView {
       if (kind === "janitor") {
         const n = zooNow?.janitors ?? 0;
         const hire = `<button type="button" class="pk-item${funds < cost || n >= JANITOR.max ? " poor" : ""}" data-act="janitor" title="Hausmeister fegen den Müll von den Wegen. ${euro.format(Math.round(JANITOR.upkeep * PER_DAY))} € Unterhalt pro Tag."><span>${toolIcon("janitor")}</span><b>Hausmeister</b><small>${euro.format(cost)} € · ${n}/${JANITOR.max}</small></button>`;
-        const fire = n > 0 ? `<button type="button" class="pk-item" data-act="janitor-fire" title="Einen Hausmeister entlassen"><span>${toolIcon("clear")}</span><b>Entlassen</b><small>Hausmeister</small></button>` : "";
-        return hire + fire;
+        // Entlassen nur noch in der Personal-Liste, mit Nachfrage und Namen — nicht als namenloses LIFO neben dem Einstellen.
+        return hire;
       }
       const blurb = kind === "act:artist" || kind === "act:mascot" ? `${ACT_INFO[kind.slice(4) as ActKind].name}: macht gute Laune, lindert Ärger über Warten und Gedränge in der Nähe. ${euro.format(Math.round(ACT_INFO[kind.slice(4) as ActKind].upkeep * PER_DAY))} € Unterhalt pro Tag.` : kind === "coaster" ? COASTER_BLURB : isHabitat(kind) ? HABITAT_INFO[kind].blurb : PARK_INFO[kind as ParkObject].blurb;
       return `<button type="button" class="pk-item${this.tool === kind ? " on" : ""}${funds < cost ? " poor" : ""}" data-act="tool" data-tool="${kind}" title="${blurb}"><span>${toolIcon(kind)}</span><b>${nameOf(kind)}</b><small>${euro.format(cost)} €${kind === "path" ? " / Feld" : ""}</small></button>`;
@@ -1898,6 +2000,9 @@ export class ParkView {
       toggleGoals: (open: boolean) => this.toggleGoals(open),
       goalsOpen: () => this.goalsOpen,
       staff: () => (this.scene ? { litter: this.scene.staff.litterCount(), janitors: this.scene.staff.janitorSpots(), posts: this.scene.staff.posts.length, acts: this.scene.staff.actSpots(), labels: this.scene.staff.labels() } : null),
+      staffList: () => ({ open: this.staffPanel.open, selected: this.staffPanel.selected, crew: this.zoo() ? listStaff(this.zoo()!, this.city?.tick ?? 0) : [] }),
+      toggleStaff: (open: boolean) => this.toggleStaff(open),
+      staffPick: (role: StaffRole, name: string) => this.staffPanel.select(role, name),
       boardAt: () => this.scene?.boardAt ?? null,
       walkEnter: () => this.startWalk(),
       walkExit: () => this.walk.exit(),
