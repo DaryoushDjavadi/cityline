@@ -32,7 +32,7 @@ type Coaster = { id: number; name: string; station: number; dir: number; pieces:
 type Zoo = { coasters?: Coaster[]; litter?: Record<string, number>; janitors?: number; acts?: { tile: number; kind: string }[]; satisfaction: number; visitors: number; park: { tiles: string; entrance: number } };
 const zooState = (page: Page) => e2e<Zoo>(page, "zoo");
 const zooCmd = (page: Page, zoo: Record<string, unknown>) => e2e<{ ok?: boolean; funds: number; revision: number }>(page, "apply", { type: "zoo", zoo });
-const funds = async (page: Page) => (await zooCmd(page, { op: "eprice", price: 10 }).catch(() => ({ funds: 0 }))).funds;
+const funds = async (page: Page) => (await e2e<{ funds: number }>(page, "snapshot")).funds;
 
 async function boot(page: Page): Promise<void> {
   await page.addInitScript({ content: "window.__name = (fn) => fn;" });
@@ -176,7 +176,14 @@ await pk(page, "lookAt", stationOf(A), 24, 0.6);
 await page.waitForTimeout(900);
 await shot(page, "04-bahn-nachher.png");
 // Close-up of the name sign, and the train in the station for different car counts.
-const trainStop = async (id: number) => { for (let k = 0; k < 120; k += 1) { const s = await pk<number>(page, "trainS", id); if (s > 0 && Math.abs(s - Math.round(s * 100) / 100) < 1) { /* any */ } await page.waitForTimeout(250); const v = await page.evaluate((i) => (window as any).__citylineE2E.parkUi().rideCam?.() ?? null, id); void v; if (await page.evaluate((i) => { const ui = (window as any).__citylineE2E.parkUi(); return ui.trainS(i) > 4.9; }, id)) return true; } return false; };
+const trainStop = async (id: number) => {
+  for (let k = 0; k < 160; k += 1) {
+    await page.waitForTimeout(200);
+    const at = await pk<{ s: number; stop: number; dwell: number; cars: number } | null>(page, "trainAt", id);
+    if (at && at.dwell > 0.25 && Math.abs(at.s - at.stop) < 0.2) return true;
+  }
+  return false;
+};
 await pk(page, "lookAt", stationOf(A), 11, 0.9);
 await page.waitForTimeout(500);
 await shot(page, "05-stationsschild.png");
@@ -185,8 +192,9 @@ for (const cars of [2, 3, 5]) {
   await e2e(page, "advanceZoo", 1);
   const docked = await trainStop(A.id);
   check(docked, `Zug mit ${cars} Wagen steht in der Station`);
-  await pk(page, "lookAt", stationOf(A), 16, 0.6);
-  await page.waitForTimeout(200);
+  // Side-on and close enough that a short train in the station is clearly visible.
+  await pk(page, "lookAt", stationOf(A), 12, 0.95);
+  await page.waitForTimeout(500);
   await shot(page, `06-wagen-${cars}.png`);
   const now = (await zooState(page)).coasters!.find((c) => c.id === A.id)!;
   check(now.cars === cars, `Wagenzahl ${cars} gespeichert`);
@@ -243,12 +251,17 @@ for (let k = 0; k < 80 && !sweeping; k += 1) {
   const worker = s.janitors.find((j) => j.sweeping);
   if (worker) {
     sweeping = true;
-    await pk(page, "lookAtWorld", worker.x, worker.z, 12, 0.6);
+    await pk(page, "lookAtWorld", worker.x, worker.z, 8, 0.35);
     await page.waitForTimeout(250);
   }
 }
 check(walked, "Hausmeister laufen über die Wege");
 check(sweeping, "Hausmeister fegt (steht am Müllfeld)");
+const bar13 = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>(".pk-build .pk-item")].map((el) => el.innerText.replace(/\s+/g, " ")).join(" | "));
+check(/2\s*\/\s*6/.test(bar13), `Personal-Leiste zeigt 2/6 beim Fegen (${bar13})`);
+const hired = (await zooState(page)).janitors ?? 0;
+check(hired === 2, `zwei Hausmeister im Zustand (${hired})`);
+await page.waitForTimeout(400);
 await shot(page, "13-hausmeister-fegt.png");
 for (let k = 0; k < 20; k += 1) await e2e(page, "advanceZoo", 10);
 const z4 = await zooState(page);
@@ -356,6 +369,7 @@ for (const [w, h, tag] of (process.env.DESKTOP_ONLY ? [] : [[390, 844, "hoch"], 
   const a = list[0];
   for (let k = 0; k < 14; k += 1) await e2e(m, "advanceZoo", 10);
   await zooCmd(m, { op: "janitor", hire: true });
+  await zooCmd(m, { op: "janitor", hire: true });
   await zooCmd(m, { op: "act", tile: P(20, 14), kind: "artist" });
   await zooCmd(m, { op: "act", tile: (a.queue ?? [a.station])[0], kind: "mascot" });
   await e2e(m, "advanceZoo", 2);
@@ -377,9 +391,29 @@ for (const [w, h, tag] of (process.env.DESKTOP_ONLY ? [] : [[390, 844, "hoch"], 
   await m.waitForTimeout(400);
   await shot(m, `41-${tag}-lackiererei.png`, true);
   const sw = await box(m, ".rp-sw");
-  const ap = await box(m, ".rp-apply");
   check(!!sw && sw.h >= 44 && sw.w >= 40, `Mobil ${w}×${h}: Farbfelder gross genug (${sw?.w.toFixed(0)}×${sw?.h.toFixed(0)})`);
-  check(!!ap && ap.h >= 56, `Mobil ${w}×${h}: Lackieren-Knopf ≥ 56 px (${ap?.h.toFixed(0)})`);
+  const carBtn = await box(m, ".rp-paint .rp-cars button");
+  check(!!carBtn && carBtn.h >= 44, `Mobil ${w}×${h}: Wagen +/− ≥ 44 px (${carBtn?.h.toFixed(0)})`);
+  // Scroll the panel body to the action buttons and photograph them fully on screen.
+  const bottom = await m.evaluate(() => {
+    const body = document.querySelector<HTMLElement>("#rp-body");
+    const bar = document.querySelector<HTMLElement>(".rp-paintbar");
+    if (body) body.scrollTop = body.scrollHeight;
+    bar?.scrollIntoView({ block: "end", inline: "nearest" });
+    const view = { w: window.innerWidth, h: window.innerHeight };
+    const boxOf = (sel: string) => {
+      const el = document.querySelector<HTMLElement>(sel);
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return { t: r.top, b: r.bottom, l: r.left, r: r.right, w: r.width, h: r.height, inside: r.top >= -1 && r.left >= -1 && r.bottom <= view.h + 1 && r.right <= view.w + 1 && r.width > 0 && r.height > 0 };
+    };
+    return { apply: boxOf(".rp-apply"), reset: boxOf("[data-act=paint-reset]"), close: boxOf("[data-act=rp-close]"), scrollable: !!body && body.scrollHeight > body.clientHeight + 4 };
+  });
+  await m.waitForTimeout(400);
+  await shot(m, `41-${tag}-lackiererei-unten.png`, true);
+  check(!!bottom.apply?.inside && !!bottom.reset?.inside, `Mobil ${w}×${h}: Lackieren und Zurücksetzen vollständig sichtbar (Lackieren h=${bottom.apply?.h.toFixed(0)}, Zurücksetzen h=${bottom.reset?.h.toFixed(0)})`);
+  check(!!bottom.apply && bottom.apply.h >= 56 && !!bottom.reset && bottom.reset.h >= 56, `Mobil ${w}×${h}: Aktionsknöpfe ≥ 56 px`);
+  check(!!bottom.close?.inside, `Mobil ${w}×${h}: Close-X bleibt frei`);
   await m.evaluate(() => document.querySelector('[data-act="rp-close"]')?.dispatchEvent(new Event("click", { bubbles: true })));
   await click(m, '[data-act="rp-close"]');
   await m.waitForTimeout(300);
@@ -391,9 +425,41 @@ for (const [w, h, tag] of (process.env.DESKTOP_ONLY ? [] : [[390, 844, "hoch"], 
   await pk(m, "lookAt", P(20, 14), 24, 0.6);
   await m.waitForTimeout(800);
   await shot(m, `42-${tag}-personal-leiste.png`);
+  if (tag === "hoch") {
+    await m.evaluate(() => {
+      const row = document.querySelector<HTMLElement>(".pk-build .pk-items");
+      if (row) row.scrollLeft = row.scrollWidth;
+    });
+    await m.waitForTimeout(350);
+    const mascot = await m.evaluate(() => {
+      const el = [...document.querySelectorAll<HTMLElement>(".pk-build .pk-item")].find((item) => /Maskottchen/.test(item.innerText));
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return { inside: r.left >= -2 && r.right <= window.innerWidth + 2 && r.width > 0, t: el.innerText.replace(/\s+/g, " ") };
+    });
+    check(!!mascot?.inside, `Mobil hoch: Maskottchen in der gescrollten Personal-Leiste sichtbar (${mascot?.t})`);
+    await shot(m, "42-hoch-personal-leiste-maskottchen.png");
+  }
   await pk(m, "lookAt", P(20, 14), 11, 0.7);
   await m.waitForTimeout(700);
   await shot(m, `43-${tag}-kuenstler-und-hausmeister.png`);
+  // Close-up of a sweeping janitor, Personal bar still showing the hire count.
+  let sweepM = false;
+  for (let k = 0; k < 50 && !sweepM; k += 1) {
+    await e2e(m, "advanceZoo", 1);
+    await m.waitForTimeout(280);
+    const staff = await pk<{ janitors: { x: number; z: number; sweeping: boolean }[] }>(m, "staff");
+    const worker = staff?.janitors.find((j) => j.sweeping);
+    if (worker) {
+      sweepM = true;
+      await pk(m, "lookAtWorld", worker.x, worker.z, 8, 0.35);
+      await m.waitForTimeout(350);
+    }
+  }
+  const zStaff = await zooState(m);
+  check((zStaff.janitors ?? 0) > 0, `Mobil ${w}×${h}: Hausmeister angestellt (${zStaff.janitors})`);
+  check(sweepM, `Mobil ${w}×${h}: Hausmeister fegt im Close-up`);
+  await shot(m, `44-${tag}-hausmeister-fegt.png`);
   await ctx.close();
 }
 await browser.close();

@@ -174,6 +174,8 @@ export class ParkView {
   private city: CityState | null = null;
   private gateCell = -1;
   private tab = "habitat";
+  /** Last janitor/act counts drawn in the Personal tab (refresh the bar when they change). */
+  private staffKey = "";
   private tool: ParkTool = null;
   /** Breiter Weg: paths are laid two tiles wide. */
   private wide = false;
@@ -513,6 +515,11 @@ export class ParkView {
     if (this.boardOpen) this.renderBoard(zoo);
     this.renderStars(zoo);
     this.renderHint();
+    const staffKey = `${this.tab}:${zoo.janitors ?? 0}:${zoo.acts?.length ?? 0}`;
+    if (staffKey !== this.staffKey) {
+      this.staffKey = staffKey;
+      if (this.tab === "staff") this.renderBuild();
+    }
   }
 
   resize(): void {
@@ -1285,9 +1292,11 @@ export class ParkView {
       this.hooks.sound("click");
     } else if (act === "janitor") {
       this.hooks.command({ op: "janitor", hire: true });
+      this.renderBuild();
       this.hooks.sound("place");
     } else if (act === "janitor-fire") {
       this.hooks.command({ op: "janitor", hire: false });
+      this.renderBuild();
       this.hooks.sound("demolish");
     } else if (act === "select") this.setTool(null);
     else if (act === "clear") this.setTool(this.tool === "clear" ? null : "clear");
@@ -1806,6 +1815,7 @@ export class ParkView {
       stopRide: () => this.stopRide(),
       trainPiece: (id: number) => this.scene?.coasters.trainPiece(id) ?? null,
       trainS: (id: number) => this.scene?.coasters.trainS(id) ?? -1,
+      trainAt: (id: number) => this.scene?.coasters.trainAt(id),
       showCoaster: (id: number, edit = false) => this.city && this.ridePanel.showCoaster(this.city, id, edit),
       showGate: () => this.city && this.ridePanel.showGate(this.city),
       wide: () => this.wide,

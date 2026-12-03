@@ -65,7 +65,7 @@ interface Figure {
 }
 
 interface Janitor {
-  fig: Figure;
+  group: THREE.Group;
   broom: THREE.Group;
   x: number;
   z: number;
@@ -165,7 +165,7 @@ export class StaffLayer {
     const want = Math.min(6, zoo.janitors ?? 0);
     while (this.janitors.length > want) {
       const j = this.janitors.pop()!;
-      this.root.remove(j.fig.group);
+      this.root.remove(j.group);
     }
     while (this.janitors.length < want) this.addJanitor();
     // Rebuild when an act moves or the tiles around one change (the figure stands on the side of a non-path neighbour).
@@ -202,13 +202,37 @@ export class StaffLayer {
 
   private addJanitor(): void {
     const lane = this.janitors.length;
-    const fig = this.figure(0x3f9d6a, 0xf0b43c);
+    // Distinctive handyman: green overalls, bright yellow high-vis vest with pale stripes, red cap, broom in the hand.
+    const group = new THREE.Group();
+    const body = new THREE.Mesh(compose([
+      box(-0.14, 0.28, 0, 0.22, 0.56, 0.22, 0x2d8a4c),
+      box(0.14, 0.28, 0, 0.22, 0.56, 0.22, 0x2d8a4c),
+      box(0, 0.86, 0, 0.5, 0.64, 0.3, 0x2d8a4c),
+      box(-0.34, 0.8, 0, 0.16, 0.5, 0.16, 0x2d8a4c),
+      box(0.34, 0.8, 0, 0.16, 0.5, 0.16, 0x2d8a4c),
+      box(0, 0.88, 0.03, 0.54, 0.5, 0.34, 0xf2c43a),
+      box(0, 0.72, 0.2, 0.52, 0.07, 0.08, 0xfff6d8),
+      box(0, 1.02, 0.2, 0.52, 0.07, 0.08, 0xfff6d8),
+      box(0, 0.88, 0.2, 0.08, 0.46, 0.06, 0xfff6d8),
+      ball(0, 1.34, 0, 0.23, 0xe9cfa6),
+      cyl(0, 1.5, 0, 0.26, 0.12, 0xd63b32),
+      ball(0, 1.52, 0, 0.2, 0xd63b32, 0.1),
+      box(0, 1.46, 0.22, 0.28, 0.04, 0.16, 0xd63b32),
+    ]), this.material);
+    body.castShadow = !this.low;
+    group.add(body);
     const broom = new THREE.Group();
-    broom.add(new THREE.Mesh(compose([cyl(0, 0.62, 0, 0.03, 1.24, 0x8a6a46), box(0, 0.08, 0.02, 0.38, 0.16, 0.12, 0xd8b050)]), this.material));
-    broom.position.set(0.3, 0, 0.3);
-    fig.group.add(broom);
+    broom.add(new THREE.Mesh(compose([
+      cyl(0, 0.78, 0, 0.035, 1.5, 0x8a5a32),
+      box(0, 0.08, 0, 0.46, 0.2, 0.16, 0xe0b24a),
+      box(0, 0.16, 0, 0.5, 0.05, 0.1, 0xb07830),
+    ]), this.material));
+    broom.position.set(0.4, 0.62, 0.12);
+    group.add(broom);
+    group.scale.setScalar(1.12);
+    this.root.add(group);
     const start = this.entrance >= 0 ? tileCenter(this.entrance) : { x: 0, z: 0 };
-    this.janitors.push({ fig, broom, x: start.x, z: start.z, heading: 0, target: -2, route: [], sweep: 0, lane });
+    this.janitors.push({ group, broom, x: start.x, z: start.z, heading: 0, target: -2, route: [], sweep: 0, lane });
   }
 
   /** Path from a tile to another over walkable tiles (4-neighbour); null when there is none. */
@@ -410,11 +434,19 @@ export class StaffLayer {
     }
     const sweeping = !moving && j.target >= 0 && j.route.length === 0;
     if (sweeping) j.sweep += dt;
-    this.setPose(j.fig, moving ? (Math.floor(t * 3.6 + j.lane) % 2 ? "walkL" : "walkR") : "idle");
-    j.fig.group.position.set(j.x, WALK_Y, j.z);
-    j.fig.group.rotation.y = sweeping ? j.heading + Math.sin(t * 6 + j.lane) * 0.25 : j.heading;
-    j.broom.rotation.set(sweeping ? -0.9 + Math.sin(t * 9 + j.lane) * 0.35 : -0.25, 0, sweeping ? Math.sin(t * 9 + j.lane) * 0.35 : 0);
-    j.broom.position.set(0.3, 0, sweeping ? 0.5 + Math.sin(t * 9 + j.lane) * 0.2 : 0.25);
+    const bob = moving ? Math.abs(Math.sin(t * 8 + j.lane)) * 0.08 : 0;
+    j.group.position.set(j.x, bob, j.z);
+    j.group.rotation.y = sweeping ? j.heading + Math.sin(t * 7 + j.lane) * 0.2 : j.heading;
+    if (sweeping) {
+      // Brush on the path, swinging in the right hand.
+      const swing = Math.sin(t * 9 + j.lane);
+      j.broom.position.set(0.42, 0.55, 0.18 + swing * 0.16);
+      j.broom.rotation.set(-1.05 + swing * 0.4, 0.15, -0.25 + swing * 0.35);
+    } else {
+      // Carried upright at the side, brush off the ground.
+      j.broom.position.set(0.4, 0.62, 0.12);
+      j.broom.rotation.set(-0.45, 0.1, -0.35);
+    }
   }
 
   /** Test/debug: world positions of the janitors. */

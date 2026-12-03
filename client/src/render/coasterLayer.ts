@@ -820,6 +820,12 @@ export class CoasterLayer {
     return this.trains.get(id)?.s ?? -1;
   }
 
+  /** Where the train is relative to its station stop (tests: wait until it is docked). */
+  trainAt(id: number): { s: number; stop: number; dwell: number; cars: number } | null {
+    const train = this.trains.get(id);
+    return train ? { s: train.s, stop: train.stop, dwell: train.dwell, cars: train.cars } : null;
+  }
+
   /** Editor: the next piece as a translucent ribbon (green fits, red blocked), marker at the open end. */
   setPreview(coaster: Pick<Coaster, "station" | "dir" | "pieces"> | null, piece: PieceKind | null, ok: boolean): void {
     this.preview.visible = false;
