@@ -196,6 +196,19 @@ async function main(): Promise<void> {
   check(rideA.state === "open" && rideA.price === 8 && rideA.stats && rideA.stats.excitement > 0, `Anna: geöffnet, 8 €, Aufregung ${rideA.stats?.excitement}`);
   check(JSON.stringify({ ...rideA, riders: 0, revenue: 0 }) === JSON.stringify({ ...rideB, riders: 0, revenue: 0 }), "Strecke, Zustand, Bewertung und Preis bei beiden identisch");
   check(zooOf(anna)!.prices?.[parkIndex(19, 30)] === 6 && zooOf(ben)!.prices?.[parkIndex(19, 30)] === 6, "Standpreis bei beiden");
+  // Schlange und Eintritt laufen über den Server.
+  check(((zooOf(anna)!.coasters![0].queue?.length) ?? 0) >= 3, "Station hat eine Warteschlange (vom Server angelegt)");
+  check(JSON.stringify(zooOf(anna)!.coasters![0].queue) === JSON.stringify(zooOf(ben)!.coasters![0].queue), "Schlange bei beiden identisch");
+  check((await send(ben, { op: "cqueue", coaster: rideId, tiles: [] })).ok, "Ben entfernt die Schlange");
+  await wait(400);
+  check(!zooOf(anna)!.coasters![0].queue, "Entfernen kommt bei Anna an");
+  check(!(await send(anna, { op: "cqueue", coaster: rideId, tiles: [parkIndex(1, 1), parkIndex(2, 1)] })).ok, "Server lehnt eine Schlange fern der Station ab");
+  check((await send(anna, { op: "cqueue", coaster: rideId })).ok, "Anna legt die Schlange automatisch neu an");
+  check((await send(anna, { op: "eprice", price: 12 })).ok, "Anna setzt den Eintritt auf 12 €");
+  check(!(await send(ben, { op: "eprice", price: 999 })).ok, "Server lehnt 999 € Eintritt ab");
+  await wait(500);
+  check(zooOf(anna)!.entry === 12 && zooOf(ben)!.entry === 12, "Eintrittspreis bei beiden gleich");
+  check(((zooOf(ben)!.coasters![0].queue?.length) ?? 0) >= 3, "neue Schlange bei Ben");
   await wait(2500);
   check((zooOf(ben)!.coasters![0].riders ?? 0) > 0, `Server zählt Fahrgäste (${Math.round(zooOf(ben)!.coasters![0].riders)})`);
 

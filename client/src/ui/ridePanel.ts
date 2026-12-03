@@ -12,6 +12,7 @@ import {
   PRICE_MAX,
   STANDS,
   ZOO_EVERY,
+  ENTRY_DEFAULT,
   blockGrid,
   closeHint,
   closeRoute,
@@ -81,6 +82,7 @@ export class RidePanel {
   private city: CityState | null = null;
   private coasterId = -1;
   private standTile = -1;
+  private gateOn = false;
   editing = false;
   /** Piece shown in the preview (last hovered/used). */
   piece: PieceKind = "straight";
@@ -121,6 +123,10 @@ export class RidePanel {
     return this.open ? this.coasterId : -1;
   }
 
+  get gate(): boolean {
+    return this.open && this.gateOn;
+  }
+
   get stand(): number {
     return this.open ? this.standTile : -1;
   }
@@ -137,13 +143,26 @@ export class RidePanel {
     this.city = city;
     this.coasterId = id;
     this.standTile = -1;
+    this.gateOn = false;
     this.editing = edit;
+    this.confirmDelete = false;
+    this.show();
+  }
+
+  /** The Tierpark gate: entrance price. */
+  showGate(city: CityState): void {
+    this.city = city;
+    this.gateOn = true;
+    this.standTile = -1;
+    this.coasterId = -1;
+    this.editing = false;
     this.confirmDelete = false;
     this.show();
   }
 
   showStand(city: CityState, tile: number): void {
     this.city = city;
+    this.gateOn = false;
     this.standTile = tile;
     this.coasterId = -1;
     this.editing = false;
@@ -192,6 +211,9 @@ export class RidePanel {
       key = `c${event.ride}`;
       refused = event.mood === "pricey";
       mood = event.mood;
+    } else if (event.type === "gate") {
+      key = "g";
+      refused = true;
     } else return;
     const now = performance.now();
     const list = this.reactions.get(key) ?? [];
@@ -237,6 +259,8 @@ export class RidePanel {
       const coaster = this.current();
       if (!coaster) return this.hide();
       this.renderCoaster(zoo, coaster);
+    } else if (this.gateOn) {
+      this.renderGate(zoo);
     } else if (this.standTile >= 0) {
       const kind = zoo.park ? STANDS.find((entry) => PARK_INFO[entry].code === tileAt(zoo.park!, this.standTile)) : undefined;
       if (!kind) return this.hide();
@@ -255,6 +279,22 @@ export class RidePanel {
       </div>
       <input class="rp-range" type="range" min="0" max="${PRICE_MAX}" step="1" value="${price}" data-act="price-range" aria-label="${label}">
       <p class="rp-mood ${mood}"><span>${MOOD_TEXT[mood].icon}</span>${MOOD_TEXT[mood].text}</p>`;
+  }
+
+  private queueBlock(coaster: Coaster, queue: number, wait: number): string {
+    const line = coaster.queue ?? [];
+    const long = wait > 90;
+    return `
+      <h3 class="zoo-h3">Warteschlange</h3>
+      <div class="zoo-chips">
+        <div class="zoo-chip"><small>Wartende</small><b>${line.length ? `${queue} (${line.length} Felder)` : "keine Schlange"}</b></div>
+        <div class="zoo-chip"><small>Wartezeit</small><b>${line.length ? `${wait >= 60 ? `${Math.floor(wait / 60)} min ${wait % 60} s` : `${wait} s`}` : "–"}</b></div>
+      </div>
+      ${long ? `<p class="rp-warn">Lange Wartezeit – die Laune im Park sinkt. Mehr Bahnen oder ein höherer Preis helfen.</p>` : ""}
+      <div class="zoo-actions small">
+        <button type="button" data-act="queue-auto">${line.length ? "🔄 Neu anlegen" : "🚶 Schlange anlegen"}</button>
+        ${line.length ? `<button type="button" data-act="queue-clear">Entfernen</button>` : ""}
+      </div>`;
   }
 
   private renderCoaster(zoo: ZooState, coaster: Coaster): void {
@@ -310,6 +350,7 @@ export class RidePanel {
       </div>
       ${this.editing ? "" : `<h3 class="zoo-h3">Bewertung</h3>${ratings}`}
       ${this.editing ? "" : this.priceBlock(coaster.price, rideFair(stats?.excitement ?? 4), "Ticketpreis")}
+      ${this.editing || state !== "open" ? "" : this.queueBlock(coaster, live?.queue ?? 0, live?.wait ?? 0)}
       ${this.editing ? "" : `<div class="zoo-chips">
         <div class="zoo-chip"><small>Fahrgäste</small><b>${euro.format(Math.round(coaster.riders))}${live ? ` · ${euro.format(Math.round(live.riders * PER_DAY))}/Tag` : ""}</b></div>
         <div class="zoo-chip"><small>Einnahmen</small><b>${euro.format(Math.round(coaster.revenue))} €${live ? ` · ${euro.format(Math.round(live.revenue * PER_DAY))} €/Tag` : ""}</b></div>
@@ -319,6 +360,28 @@ export class RidePanel {
         ${this.editing ? "" : `<button type="button" data-act="edit">✏️ Strecke</button>`}
       </div>
       ${this.editing ? "" : `<div class="zoo-actions small"><button type="button" data-act="delete" class="${this.confirmDelete ? "rp-danger" : ""}">${this.confirmDelete ? `Wirklich abreißen? (+${euro.format(Math.round((1500 + coaster.pieces.reduce((s, p) => s + PIECE_INFO[p].cost, 0)) / 2))} €)` : "🧹 Abreißen"}</button></div>`}`);
+  }
+
+  private renderGate(zoo: ZooState): void {
+    (this.el.querySelector("#rp-eyebrow") as HTMLElement).textContent = "Eingang";
+    this.el.classList.remove("editing");
+    const report = parkReport(zoo);
+    const entry = report?.economy.entry;
+    const price = zoo.entry ?? ENTRY_DEFAULT;
+    const fair = entry?.fair ?? ENTRY_DEFAULT;
+    const seen = this.recent("g");
+    const income = zoo.visitors * price * (0.4 / ENTRY_DEFAULT);
+    setHtml(this.body, `
+      <h2 class="zoo-title">🎟️ Eintritt</h2>
+      <p class="zoo-blurb">Was der Park wert ist, hängt von Gehegen, Tieren und Achterbahnen ab. Zu teuer vertreibt Besucher, günstig lockt mehr an.</p>
+      <div class="zoo-chips">
+        <div class="zoo-chip"><small>Besucher</small><b>${euro.format(zoo.visitors)}</b></div>
+        <div class="zoo-chip"><small>Zufriedenheit</small><b>${zoo.satisfaction} %</b></div>
+        <div class="zoo-chip"><small>Eintritt</small><b>${euro.format(Math.round(income * PER_DAY))} € / Tag</b></div>
+        <div class="zoo-chip"><small>Nachfrage</small><b>${entry ? `${Math.round(entry.factor * 100)} %` : "–"}</b></div>
+      </div>
+      ${this.priceBlock(price, fair, "Eintrittspreis")}
+      <p class="rp-feedback">Letzte Minute am Tor: ${seen.refused ? `💸 ${seen.refused}× „Zu teuer“, umgekehrt` : "alle kommen herein"}</p>`);
   }
 
   private renderStand(zoo: ZooState, kind: StandKind): void {
@@ -339,6 +402,7 @@ export class RidePanel {
         <div class="zoo-chip"><small>Preis</small><b>${price} € pro Kauf</b></div>
         <div class="zoo-chip"><small>Verkäufe</small><b>${euro.format(Math.round((stat?.customers ?? 0) * PER_DAY))} / Tag</b></div>
         <div class="zoo-chip"><small>Umsatz</small><b>${euro.format(Math.round((stat?.sales ?? 0) * PER_DAY))} € / Tag</b></div>
+        <div class="zoo-chip"><small>Schlange</small><b>${stat?.queue ? `${stat.queue} Wartende` : "keine"}</b></div>
       </div>
       ${this.priceBlock(price, info.price, "Preis einstellen")}
       <p class="rp-feedback">Letzte Minute: 🛒 ${seen.buys} ${seen.buys === 1 ? "Kauf" : "Käufe"}${seen.refused ? ` · 💸 ${seen.refused}× „Zu teuer“` : ""}</p>`);
@@ -347,6 +411,7 @@ export class RidePanel {
   private setPrice(price: number): void {
     const value = Math.max(0, Math.min(PRICE_MAX, Math.round(price)));
     if (this.coasterId >= 0) this.hooks.command({ op: "cprice", coaster: this.coasterId, price: value });
+    else if (this.gateOn) this.hooks.command({ op: "eprice", price: value });
     else if (this.standTile >= 0) this.hooks.command({ op: "sprice", tile: this.standTile, price: value });
     this.hooks.sound("click");
   }
@@ -365,7 +430,7 @@ export class RidePanel {
     }
     if (act === "price") {
       const d = Number(target.dataset.d ?? 0);
-      const now = coaster ? coaster.price : zoo ? standPrice(zoo.prices, this.standTile, STANDS.find((k) => PARK_INFO[k].code === tileAt(zoo.park!, this.standTile)) ?? "food") : 0;
+      const now = this.gateOn ? zoo?.entry ?? ENTRY_DEFAULT : coaster ? coaster.price : zoo ? standPrice(zoo.prices, this.standTile, STANDS.find((k) => PARK_INFO[k].code === tileAt(zoo.park!, this.standTile)) ?? "food") : 0;
       this.setPrice(now + d);
       return;
     }
@@ -378,6 +443,12 @@ export class RidePanel {
       this.piece = piece;
       this.hooks.command({ op: "cpiece", coaster: coaster.id, piece });
       this.hooks.sound("place");
+    } else if (act === "queue-auto") {
+      this.hooks.command({ op: "cqueue", coaster: coaster.id });
+      this.hooks.sound("place");
+    } else if (act === "queue-clear") {
+      this.hooks.command({ op: "cqueue", coaster: coaster.id, tiles: [] });
+      this.hooks.sound("demolish");
     } else if (act === "undo") {
       this.hooks.command({ op: "cundo", coaster: coaster.id });
       this.hooks.sound("demolish");

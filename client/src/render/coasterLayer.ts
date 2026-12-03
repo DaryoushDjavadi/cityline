@@ -202,25 +202,23 @@ function carGeometry(): THREE.BufferGeometry {
 }
 
 /** Two rows of two riders with raised arms (vertex colours, no tint). */
-let riderGeo: THREE.BufferGeometry | null = null;
-function riderGeometry(): THREE.BufferGeometry {
-  if (riderGeo) return riderGeo;
+const riderGeos: THREE.BufferGeometry[] = [];
+/** The first `count` (1…4) of a car's riders: two rows of two, arms up (vertex colours, no tint). */
+function riderGeometry(count = 4): THREE.BufferGeometry {
+  if (riderGeos[count]) return riderGeos[count];
   const shirts = [0x3d88c8, 0xf0b43c, 0xe98a5a, 0x3d8a4a];
   const hair = [0x3a2418, 0xe0c070, 0x6a3a1a, 0x1a1a1a];
+  const spots: [number, number][] = [[-0.18, 0.12], [0.18, 0.12], [-0.18, -0.32], [0.18, -0.32]];
   const parts: Part[] = [];
-  let k = 0;
-  for (const z of [0.12, -0.32]) {
-    for (const x of [-0.18, 0.18]) {
-      parts.push(box(x, 0.66, z, 0.24, 0.32, 0.18, shirts[k % 4]));
-      parts.push(ball(x, 0.94, z + 0.01, 0.12, 0xf0c8a0));
-      parts.push(ball(x, 1.0, z - 0.02, 0.115, hair[k % 4], 0.07));
-      parts.push(box(x - 0.11, 1.0, z + 0.02, 0.06, 0.34, 0.06, 0xf0c8a0, { rz: 0.35 }));
-      parts.push(box(x + 0.11, 1.0, z + 0.02, 0.06, 0.34, 0.06, 0xf0c8a0, { rz: -0.35 }));
-      k += 1;
-    }
-  }
-  riderGeo = compose(parts);
-  return riderGeo;
+  spots.slice(0, count).forEach(([x, z], k) => {
+    parts.push(box(x, 0.66, z, 0.24, 0.32, 0.18, shirts[k % 4]));
+    parts.push(ball(x, 0.94, z + 0.01, 0.12, 0xf0c8a0));
+    parts.push(ball(x, 1.0, z - 0.02, 0.115, hair[k % 4], 0.07));
+    parts.push(box(x - 0.11, 1.0, z + 0.02, 0.06, 0.34, 0.06, 0xf0c8a0, { rz: 0.35 }));
+    parts.push(box(x + 0.11, 1.0, z + 0.02, 0.06, 0.34, 0.06, 0xf0c8a0, { rz: -0.35 }));
+  });
+  riderGeos[count] = compose(parts);
+  return riderGeos[count];
 }
 
 interface Train {
@@ -245,7 +243,12 @@ export interface RidePose {
 export class CoasterLayer {
   private readonly track: THREE.Mesh;
   private readonly cars: THREE.InstancedMesh;
-  private readonly riders: THREE.InstancedMesh;
+  /** Riders in cars: one instanced mesh per head count (1…4) so cars can be part full. */
+  private readonly riders: THREE.InstancedMesh[] = [];
+  /** Called when a train pulls into the station (riders get off, the next ones board). */
+  onDock: ((id: number) => void) | null = null;
+  /** How many people sit in the train (undefined = full train, no queue line). */
+  seats: ((id: number) => number | undefined) | null = null;
   private readonly preview: THREE.Mesh;
   private readonly marker: THREE.Mesh;
   private readonly stationGhost: THREE.Mesh;
@@ -264,9 +267,12 @@ export class CoasterLayer {
     this.cars.count = 0;
     this.cars.frustumCulled = false;
     this.cars.castShadow = !low;
-    this.riders = new THREE.InstancedMesh(riderGeometry(), material, CAR_CAP);
-    this.riders.count = 0;
-    this.riders.frustumCulled = false;
+    for (let k = 1; k <= 4; k += 1) {
+      const mesh = new THREE.InstancedMesh(riderGeometry(k), material, CAR_CAP);
+      mesh.count = 0;
+      mesh.frustumCulled = false;
+      this.riders.push(mesh);
+    }
     this.preview = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ color: 0x7cd67c, transparent: true, opacity: 0.6, depthWrite: false }));
     this.preview.visible = false;
     this.preview.renderOrder = 4;
@@ -279,12 +285,12 @@ export class CoasterLayer {
     this.stationGhost = new THREE.Mesh(mergeSimple([ghostGeo, arrow]), new THREE.MeshBasicMaterial({ color: 0x7cd67c, transparent: true, opacity: 0.5, depthWrite: false }));
     this.stationGhost.visible = false;
     this.stationGhost.renderOrder = 4;
-    scene.add(this.track, this.cars, this.riders, this.preview, this.marker, this.stationGhost);
+    scene.add(this.track, this.cars, ...this.riders, this.preview, this.marker, this.stationGhost);
   }
 
   /** Rebuild tracks when they change; keep trains running where the track stayed the same. */
   setCoasters(coasters: Coaster[], grid: Uint8Array): void {
-    const key = coasters.map((c) => `${c.id}:${c.station}:${c.dir}:${c.pieces.join("")}`).join("|");
+    const key = coasters.map((c) => `${c.id}:${c.station}:${c.dir}:${c.pieces.join("")}:${(c.queue ?? []).join(".")}`).join("|");
     if (key !== this.trackKey) {
       this.trackKey = key;
       this.track.geometry.dispose();
@@ -406,6 +412,65 @@ export class CoasterLayer {
         c.set(top.x, (beamY + top.y) / 2 + 0.05, top.z);
         b.orientedBox(c, sn, Y, t, 0.05, Math.max(0.03, (beamY - top.y) / 2), 0.05, SUPPORT);
       }
+      // Queue line: sandy floor, wooden fence along the open sides, a sign at the entrance.
+      const line = coaster.queue ?? [];
+      if (line.length > 0) {
+        const own = new Set(line);
+        const st = new Set(coasterLayout(coaster).tiles.map((entry) => entry.tile));
+        const X = new THREE.Vector3(1, 0, 0);
+        const Z = new THREE.Vector3(0, 0, 1);
+        const wood = 0x8a6a44;
+        line.forEach((tile, index) => {
+          const tx = tile % PARK_SIZE;
+          const ty = Math.floor(tile / PARK_SIZE);
+          const cx = (tx + 0.5) * PARK_TILE - HALF;
+          const cz = (ty + 0.5) * PARK_TILE - HALF;
+          c.set(cx, 0.03, cz);
+          b.orientedBox(c, X, Y, Z, PARK_TILE * 0.5, 0.03, PARK_TILE * 0.5, 0xd6c394);
+          for (const [dx, dz] of [[0, -1], [1, 0], [0, 1], [-1, 0]] as const) {
+            const nx = tx + dx;
+            const ny = ty + dz;
+            if (nx < 0 || ny < 0 || nx >= PARK_SIZE || ny >= PARK_SIZE) continue;
+            const next = ny * PARK_SIZE + nx;
+            // Open towards the line itself, the station, and the path the line starts from.
+            if (own.has(next) || st.has(next) || (index === line.length - 1 && walkable(grid[next]))) continue;
+            const horizontal = dz !== 0;
+            const ex = cx + dx * PARK_TILE * 0.5;
+            const ez = cz + dz * PARK_TILE * 0.5;
+            c.set(ex, 0.34, ez);
+            if (horizontal) {
+              b.orientedBox(c, X, Y, Z, PARK_TILE * 0.5, 0.025, 0.03, wood);
+              c.set(ex, 0.2, ez);
+              b.orientedBox(c, X, Y, Z, PARK_TILE * 0.5, 0.025, 0.03, wood);
+            } else {
+              b.orientedBox(c, X, Y, Z, 0.03, 0.025, PARK_TILE * 0.5, wood);
+              c.set(ex, 0.2, ez);
+              b.orientedBox(c, X, Y, Z, 0.03, 0.025, PARK_TILE * 0.5, wood);
+            }
+            for (const side of [-1, 1]) {
+              c.set(ex + (horizontal ? side * PARK_TILE * 0.5 : 0), 0.2, ez + (horizontal ? 0 : side * PARK_TILE * 0.5));
+              b.orientedBox(c, X, Y, Z, 0.045, 0.2, 0.045, wood);
+            }
+          }
+        });
+        // Entrance sign at the tail: two posts and a board.
+        const tail = line[line.length - 1];
+        const tx = tail % PARK_SIZE;
+        const ty = Math.floor(tail / PARK_SIZE);
+        const open = ([[0, -1], [1, 0], [0, 1], [-1, 0]] as const).find(([dx, dz]) => walkable(grid[(ty + dz) * PARK_SIZE + tx + dx]) && !own.has((ty + dz) * PARK_SIZE + tx + dx));
+        if (open) {
+          const px = (tx + 0.5 + open[0] * 0.5) * PARK_TILE - HALF;
+          const pz = (ty + 0.5 + open[1] * 0.5) * PARK_TILE - HALF;
+          const along = open[0] !== 0 ? Z : X;
+          for (const side of [-1, 1]) {
+            c.set(px + (open[0] !== 0 ? 0 : side * PARK_TILE * 0.42), 0.55, pz + (open[0] !== 0 ? side * PARK_TILE * 0.42 : 0));
+            b.orientedBox(c, X, Y, Z, 0.05, 0.55, 0.05, wood);
+          }
+          c.set(px, 1.0, pz);
+          if (along === Z) b.orientedBox(c, X, Y, Z, 0.04, 0.16, PARK_TILE * 0.42, colors.roof);
+          else b.orientedBox(c, X, Y, Z, PARK_TILE * 0.42, 0.16, 0.04, colors.roof);
+        }
+      }
       // Station building.
       const layout = coasterLayout(coaster);
       if (layout.tiles.length >= STATION_LEN) {
@@ -421,11 +486,12 @@ export class CoasterLayer {
   /** Advance the trains and place cars and riders. */
   update(dt: number): void {
     let n = 0;
-    let r = 0;
-    for (const train of this.trains.values()) {
+    const r = [0, 0, 0, 0];
+    for (const [id, train] of this.trains) {
       const path = train.path;
       if (!path.closed || path.points.length < 2) continue;
       const running = train.state !== "closed" && train.run.ok;
+      const hold = (): number => (train.state === "open" ? (this.seats ? 6.5 : 2.4) : 1.2);
       if (running) {
         if (train.dwell > 0) {
           train.dwell -= dt;
@@ -436,41 +502,50 @@ export class CoasterLayer {
           train.speed = v;
           const before = train.s;
           train.s += v * dt;
+          let docked = false;
           if (before < STOP_S && train.s >= STOP_S) {
             train.s = STOP_S;
-            train.dwell = train.state === "open" ? 2.4 : 1.2;
+            docked = true;
           }
           if (train.s >= path.length) {
             train.s -= path.length;
             if (train.s >= STOP_S) {
               train.s = STOP_S;
-              train.dwell = train.state === "open" ? 2.4 : 1.2;
+              docked = true;
             }
+          }
+          if (docked) {
+            train.dwell = hold();
+            if (train.state === "open") this.onDock?.(id);
           }
         }
       } else {
         train.s = STOP_S;
         train.speed = 0;
       }
-      const id = [...this.trains.entries()].find(([, entry]) => entry === train)?.[0] ?? -1;
+      const seated = train.riders ? this.seats?.(id) ?? CARS * 4 : 0;
       for (let k = 0; k < CARS && n < CAR_CAP; k += 1) {
         this.carMatrix(path, train.s - k * CAR_GAP - 0.5, this.m);
         this.cars.setMatrixAt(n, this.m);
         this.cars.setColorAt(n, this.color.setHex(train.color));
         n += 1;
-        if (train.riders && !(k === 0 && id === this.riding)) {
-          this.riders.setMatrixAt(r, this.m);
-          this.riders.setColorAt(r, this.color.setHex(0xffffff));
-          r += 1;
+        const here = Math.min(4, Math.max(0, seated - k * 4));
+        if (here > 0 && !(k === 0 && id === this.riding)) {
+          const mesh = this.riders[here - 1];
+          mesh.setMatrixAt(r[here - 1], this.m);
+          mesh.setColorAt(r[here - 1], this.color.setHex(0xffffff));
+          r[here - 1] += 1;
         }
       }
     }
     this.cars.count = n;
     this.cars.instanceMatrix.needsUpdate = true;
     if (this.cars.instanceColor) this.cars.instanceColor.needsUpdate = true;
-    this.riders.count = r;
-    this.riders.instanceMatrix.needsUpdate = true;
-    if (this.riders.instanceColor) this.riders.instanceColor.needsUpdate = true;
+    this.riders.forEach((mesh, k) => {
+      mesh.count = r[k];
+      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    });
   }
 
   private carMatrix(path: TrackPath, s: number, out: THREE.Matrix4): void {
@@ -506,7 +581,7 @@ export class CoasterLayer {
     return {
       trains: this.trains.size,
       cars: this.cars.count,
-      riders: this.riders.count,
+      riders: this.riders.reduce((sum, mesh) => sum + mesh.count, 0),
       moving: [...this.trains.values()].filter((train) => train.speed > 0).length,
     };
   }
@@ -578,13 +653,13 @@ export class CoasterLayer {
   }
 
   meshes(): number {
-    return 3;
+    return 3 + this.riders.length;
   }
 
   dispose(): void {
     this.track.geometry.dispose();
     this.preview.geometry.dispose();
-    this.scene.remove(this.track, this.cars, this.riders, this.preview, this.marker, this.stationGhost);
+    this.scene.remove(this.track, this.cars, ...this.riders, this.preview, this.marker, this.stationGhost);
   }
 }
 

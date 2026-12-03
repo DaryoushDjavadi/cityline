@@ -19,6 +19,8 @@ import {
   parkIndex,
   parkXY,
   rideRefs,
+  ENTRY_DEFAULT,
+  parkReport,
   walkable,
   type CrowdEvent,
   type ItemKind,
@@ -335,6 +337,10 @@ export class ParkScene {
 
     this.zoo = new ZooLayer(this.scene, 1);
     this.coasters = new CoasterLayer(this.scene, this.material, low);
+    // Trains pulling in tell the crowd: riders get off, the next ones in line board.
+    this.crowd.external = true;
+    this.coasters.onDock = (id) => this.dockEvents.push(...this.crowd.dock(id).events);
+    this.coasters.seats = (id) => (this.crowd.hasQueue(id) ? this.crowd.riding(id) : undefined);
 
     // Build-mode helpers (hidden until a habitat is in build mode).
     const lines: number[] = [];
@@ -384,20 +390,36 @@ export class ParkScene {
     this.camera.updateProjectionMatrix();
   }
 
+  private readonly dockEvents: CrowdEvent[] = [];
+  private fairKey = "";
+  private fairCache = 4;
+
+  /** Gate price and what the park is worth (cached; recomputed when the park changes). */
+  private entryInfo(zoo: ZooState, cached = false): { price: number; fair: number } {
+    if (!cached) this.fairCache = parkReport(zoo)?.economy.entry.fair ?? this.fairCache;
+    return { price: zoo.entry ?? ENTRY_DEFAULT, fair: this.fairCache };
+  }
+
   /** Rebuild the layout (only when tiles/habitats changed) and the animals. */
   sync(zoo: ZooState, tick: number): void {
     const park = zoo.park;
     if (!park) return;
     const rides = rideRefs(zoo.coasters);
-    const rideKey = rides.map((r) => `${r.id}:${r.track.map((t) => t.tile).join(".")}:${r.state}:${r.price}:${r.excitement}`).join(",");
+    const rideKey = rides.map((r) => `${r.id}:${r.track.map((t) => t.tile).join(".")}:${r.state}:${r.price}:${r.excitement}:${(r.queue ?? []).join(".")}`).join(",");
     const key = `${park.tiles}|${park.entrance}|${zoo.habitats.map((h) => `${h.cell}:${h.type}`).join(",")}|${rideKey}`;
     if (key !== this.layoutKey) {
       this.layoutKey = key;
       this.grid = occupancy(park, zoo.habitats, rides);
       this.buildLayout(zoo);
-      this.crowd.setLayout(park, zoo.habitats, rides, zoo.prices);
+      this.crowd.setLayout(park, zoo.habitats, rides, zoo.prices, this.entryInfo(zoo));
     }
-    this.crowd.setPrices(zoo.prices);
+    // The fair gate price changes with animals, habitats and open rides.
+    const fairKey = `${zoo.animals.length}|${rideKey}|${zoo.habitats.length}`;
+    if (fairKey !== this.fairKey) {
+      this.fairKey = fairKey;
+      this.crowd.setPrices(zoo.prices, this.entryInfo(zoo));
+    }
+    this.crowd.setPrices(zoo.prices, this.entryInfo(zoo, true));
     this.coasters.setCoasters(zoo.coasters ?? [], this.grid);
     const placed = zoo.habitats.map((habitat) => ({ habitat, ...habitatWorld(habitat.cell) }));
     this.dressing.setHabitats(placed.map(({ habitat, x, z }) => ({ cell: habitat.cell, type: habitat.type, x, z })));
@@ -830,9 +852,11 @@ export class ParkScene {
     this.time += dt;
     setWindTime(this.time);
     const events = this.crowd.update(Math.min(dt, 0.1), want);
+    // Coaster trains docking run inside coasters.update below; their events arrive next frame.
+    if (this.dockEvents.length) events.push(...this.dockEvents.splice(0));
     const used = new Map<string, number>();
     for (const walker of this.crowd.walkers) {
-      if (walker.state === "gone") continue;
+      if (walker.state === "gone" || walker.state === "ride") continue;
       const pose = walker.state === "sit" ? "sit" : walker.state === "walk" ? (Math.floor(this.time * 3.2 + walker.id * 0.7) % 2 ? "walkL" : "walkR") : "idle";
       const meshes = this.visitorMeshes.get(pose)!;
       const n = used.get(pose) ?? 0;

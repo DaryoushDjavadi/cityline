@@ -128,6 +128,8 @@ export class ParkView {
   private gateCell = -1;
   private tab = "habitat";
   private tool: ParkTool = null;
+  /** Breiter Weg: paths are laid two tiles wide. */
+  private wide = false;
   private hover = -1;
   private drag: { start: number; tile: number } | null = null;
   private pan: { x: number; y: number; moved: boolean; rotate: boolean } | null = null;
@@ -529,6 +531,11 @@ export class ParkView {
       this.note(event.walker, "💸 Zu teuer!", "pricey");
       return;
     }
+    if (event.type === "gate") {
+      this.counters.refused += 1;
+      this.note(event.walker, "💸 Zu teuer!", "pricey");
+      return;
+    }
     if (event.type === "ride") {
       this.counters.rides += 1;
       if (event.mood === "pricey") this.counters.refused += 1;
@@ -795,6 +802,11 @@ export class ParkView {
       return;
     }
     const code = occupancy(zoo.park, zoo.habitats, rideRefs(zoo.coasters))[tile];
+    if (code === TILE.entrance) {
+      this.hooks.sound("click");
+      this.ridePanel.showGate(this.city!);
+      return;
+    }
     const stand = STANDS.find((entry) => PARK_INFO[entry].code === code);
     if (stand) {
       this.hooks.sound("click");
@@ -839,7 +851,20 @@ export class ParkView {
       for (let y = Math.min(a.y, b.y); y <= Math.max(a.y, b.y); y += 1) for (let x = Math.min(a.x, b.x); x <= Math.max(a.x, b.x); x += 1) out.push(parkIndex(x, y));
       return out.slice(0, 400);
     }
-    return dragLine(start, end).slice(0, 400);
+    const line = dragLine(start, end);
+    if (this.tool !== "path" || !this.wide) return line.slice(0, 400);
+    // Two tiles wide: the neighbour to the east (along a row) or south (along a column).
+    const out = new Set<number>();
+    line.forEach((tile, k) => {
+      out.add(tile);
+      const { x, y } = parkXY(tile);
+      const other = line[k + 1] ?? line[k - 1];
+      const horizontal = other !== undefined && parkXY(other).y === y;
+      const nx = horizontal ? x : x + 1;
+      const ny = horizontal ? y + 1 : y;
+      if (nx < PARK_SIZE && ny < PARK_SIZE) out.add(parkIndex(nx, ny));
+    });
+    return [...out].slice(0, 400);
   }
 
   /** Habitat anchor so the 5×5 footprint is centred on the cursor (clamped into the park). */
@@ -983,6 +1008,14 @@ export class ParkView {
       this.tab = target.dataset.tab ?? "habitat";
       this.renderBuild();
       this.hooks.sound("click");
+    } else if (act === "wide") {
+      this.wide = !this.wide;
+      if (this.tool !== "path") this.setTool("path");
+      else {
+        this.renderBuild();
+        this.renderHint();
+      }
+      this.hooks.sound("click");
     } else if (act === "tool") {
       const tool = (target.dataset.tool || null) as ParkTool;
       this.setTool(this.tool === tool ? null : tool);
@@ -1028,13 +1061,16 @@ export class ParkView {
       const blurb = kind === "coaster" ? COASTER_BLURB : isHabitat(kind) ? HABITAT_INFO[kind].blurb : PARK_INFO[kind as ParkObject].blurb;
       return `<button type="button" class="pk-item${this.tool === kind ? " on" : ""}${funds < cost ? " poor" : ""}" data-act="tool" data-tool="${kind}" title="${blurb}"><span>${ICON[kind]}</span><b>${nameOf(kind)}</b><small>${euro.format(cost)} €${kind === "path" ? " / Feld" : ""}</small></button>`;
     }).join("");
+    const wideBtn = tab.id === "paths"
+      ? `<button type="button" class="pk-item${this.wide ? " on" : ""}" data-act="wide" title="Breiter Weg: zwei Felder breit, die Besucher verteilen sich"><span>↔️</span><b>Breiter Weg</b><small>${this.wide ? "an · 2 Felder" : "aus · 1 Feld"}</small></button>`
+      : "";
     // Re-rendering (funds change what is affordable) must not throw the scroll position away.
     const saved = ["pk-items", "pk-tabs"].map((name) => {
       const el = this.build.querySelector<HTMLElement>(`.${name}`);
       return { name, left: el?.scrollLeft ?? 0, top: el?.scrollTop ?? 0 };
     });
     const before = this.build.dataset.html;
-    setHtml(this.build, `<div class="pk-items">${items}</div><div class="pk-tabs">${tabs}</div>`);
+    setHtml(this.build, `<div class="pk-items">${items}${wideBtn}</div><div class="pk-tabs">${tabs}</div>`);
     if (before !== this.build.dataset.html) {
       for (const { name, left, top } of saved) {
         const el = this.build.querySelector<HTMLElement>(`.${name}`);
@@ -1114,7 +1150,7 @@ export class ParkView {
     else if (tool === "coaster") text = `Achterbahn: Station (3 Felder) direkt an einen Weg setzen${coarse ? "" : " · R dreht"}. ${euro.format(STATION_COST)} €.`;
     else if (build) text = build.tool === "remove" ? "Entfernen: Gegenstand im Gehege antippen." : build.tool ? `${ITEM_INFO[build.tool].name}: freies Feld im Gehege ${coarse ? "antippen" : "anklicken"}${coarse ? "." : " · R dreht · Esc beendet."}` : "Bau-Modus: Gegenstand im Panel wählen.";
     else if (tool === "clear") text = "Abriss: tippen oder eine Fläche ziehen. Der Eingang bleibt stehen.";
-    else if (tool === "path") text = `Weg: ziehen legt eine Strecke (${PARK_INFO.path.cost} € pro Feld). Besucher laufen nur auf Wegen.`;
+    else if (tool === "path") text = `Weg: ziehen legt eine Strecke (${PARK_INFO.path.cost} € pro Feld${this.wide ? ", zwei Felder breit" : ""}). Besucher laufen nur auf Wegen.`;
     else if (tool === "entrance") text = "Eingang: ein Feld am Rand des Parks wählen.";
     else if (isHabitat(tool)) text = `${HABITAT_INFO[tool].name}: 5 × 5 Felder, direkt an einen Weg setzen. ${euro.format(HABITAT_COST[tool])} €.`;
     else if (tool) text = `${PARK_INFO[tool as ParkObject].name}: ${PARK_INFO[tool as ParkObject].blurb} ${euro.format(PARK_INFO[tool as ParkObject].cost)} €.`;
@@ -1190,7 +1226,12 @@ export class ParkView {
       flying: () => this.scene?.flying ?? false,
       camera: () => (this.scene ? { x: this.scene.target.x, z: this.scene.target.z, distance: this.scene.distance } : null),
       dimOn: () => !this.dim.hidden,
-      ride: () => ({ open: this.ridePanel.open, coaster: this.ridePanel.coaster, stand: this.ridePanel.stand, editing: this.ridePanel.editing, piece: this.ridePanel.piece }),
+      ride: () => ({ open: this.ridePanel.open, coaster: this.ridePanel.coaster, stand: this.ridePanel.stand, editing: this.ridePanel.editing, piece: this.ridePanel.piece, gate: this.ridePanel.gate }),
+      crowdEntry: () => (this.scene?.crowd as unknown as { entry?: unknown })?.entry ?? null,
+      crowdClear: () => { const c = this.scene?.crowd as unknown as { walkers: unknown[] } | undefined; if (c) c.walkers.length = 0; },
+      crowdQueue: (id: number) => this.scene?.crowd.queueLength(id) ?? 0,
+      crowdRiding: (id: number) => this.scene?.crowd.riding(id) ?? 0,
+      crowdStates: () => { const out: Record<string, number> = {}; for (const w of this.scene?.crowd.walkers ?? []) out[w.state] = (out[w.state] ?? 0) + 1; return out; },
       riding: () => this.scene?.ridingId ?? -1,
       rideKmh: () => this.scene?.speedKmh ?? 0,
       startRide: (id: number) => this.startRide(id),
@@ -1198,6 +1239,8 @@ export class ParkView {
       trainPiece: (id: number) => this.scene?.coasters.trainPiece(id) ?? null,
       trainS: (id: number) => this.scene?.coasters.trainS(id) ?? -1,
       showCoaster: (id: number, edit = false) => this.city && this.ridePanel.showCoaster(this.city, id, edit),
+      showGate: () => this.city && this.ridePanel.showGate(this.city),
+      wide: () => this.wide,
       showStand: (tile: number) => this.city && this.ridePanel.showStand(this.city, tile),
       hidePanel: () => this.ridePanel.hide(),
       cameraFov: () => this.scene?.camera.fov ?? 0,
