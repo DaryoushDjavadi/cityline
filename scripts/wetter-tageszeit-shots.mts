@@ -34,6 +34,7 @@ const TICK = {
   night: 552,    // 22:04, klar, nur leicht dunkler
   rain: 876,     // 11:02, Regen
   heat: 924,     // 12:57, klar, 27 °C
+  cloud: 300,    // 12:00, Bewölkt
 };
 const okZoo = (res: { ok?: boolean; reason?: string } | null | undefined) => Boolean(res) && res?.ok !== false && !res?.reason;
 
@@ -70,6 +71,18 @@ const shot = async (page: Page, name: string) => {
   await page.waitForTimeout(200);
   await page.screenshot({ path: path.join(SHOTS, name) });
 };
+const shotTop = async (page: Page, name: string) => {
+  await clean(page);
+  const vp = page.viewportSize();
+  if (vp) await page.mouse.move(vp.width / 2, 24);
+  await page.waitForTimeout(150);
+  await page.locator(".pk-top").first().screenshot({ path: path.join(SHOTS, name) });
+};
+const titleOverflows = (page: Page) =>
+  page.locator("#pk-name").evaluate((el) => {
+    const text = (el.textContent ?? "").replace(/\s+/g, " ").trim();
+    return { text, clipped: el.scrollWidth > el.clientWidth + 1 || /…|\.\.\./.test(text) };
+  });
 
 const zooCmd = (page: Page, zoo: Record<string, unknown>) => e2e<{ ok: boolean; reason?: string }>(page, "apply", { type: "zoo", zoo });
 
@@ -146,6 +159,11 @@ async function story(page: Page, prefix: string, viewport: string): Promise<void
   const dayVisitors = (await e2e<{ visitors?: number }>(page, "zoo"))?.visitors ?? 0;
   check(dayVisitors > 0, `${viewport}: am sonnigen Mittag sind Besucher da (${dayVisitors})`);
   await shot(page, `${prefix}01-tag-sonne.png`);
+  if (viewport === "desktop") {
+    const dayTitle = await titleOverflows(page);
+    check(!dayTitle.clipped, `desktop: Untertitel am Tag vollständig («${dayTitle.text}»)`);
+    await shotTop(page, "01-tag-sonne-top.png");
+  }
 
   // Evening light
   const eve = await setClimate(page, TICK.evening);
@@ -162,6 +180,10 @@ async function story(page: Page, prefix: string, viewport: string): Promise<void
   const nightText = ((await readout(page).textContent()) ?? "").replace(/\s+/g, " ");
   check(/22:/.test(nightText), `${viewport}: Leiste zeigt Nachtzeit („${nightText.trim()}“)`);
   await shot(page, `${prefix}03-nacht.png`);
+  if (viewport === "desktop") {
+    const nightTitle = await titleOverflows(page);
+    check(!nightTitle.clipped, `desktop: Untertitel in der Nacht vollständig («${nightTitle.text}»)`);
+  }
 
   // Rain
   const rain = await setClimate(page, TICK.rain);
@@ -174,6 +196,12 @@ async function story(page: Page, prefix: string, viewport: string): Promise<void
   const rainVisitors = (await e2e<{ visitors?: number }>(page, "zoo"))?.visitors ?? 0;
   check(rainVisitors < dayVisitors, `${viewport}: bei Regen weniger Besucher (${rainVisitors} < ${dayVisitors})`);
   await shot(page, `${prefix}04-regen.png`);
+  if (viewport === "desktop") {
+    const rainTitle = await titleOverflows(page);
+    check(!rainTitle.clipped && /Gehege/.test(rainTitle.text) && /Tiere/.test(rainTitle.text), `desktop: Untertitel bei Regen vollständig («${rainTitle.text}»)`);
+    check(await readout(page).isVisible(), "desktop: Klima-Leiste bei Regen sichtbar");
+    await shotTop(page, "04-regen-top.png");
+  }
 
   // Heat: drinks in the stats panel (real sim numbers)
   const heat = await setClimate(page, TICK.heat);
@@ -188,6 +216,55 @@ async function story(page: Page, prefix: string, viewport: string): Promise<void
   await shot(page, `${prefix}05-hitze-getraenke.png`);
   await page.locator('[data-act="stats"]').first().click().catch(() => undefined);
   await page.locator("#pk-stats").waitFor({ state: "hidden", timeout: 3000 }).catch(() => undefined);
+
+  if (viewport === "desktop") {
+    const cloud = await setClimate(page, TICK.cloud);
+    check(cloud.weather === "cloud" && /Bewölkt/.test(cloud.weatherLabel), `desktop: Bewölkt (${cloud.clock}, ${cloud.weatherLabel}, ${cloud.tempC} °C)`);
+    await page.waitForTimeout(800);
+    const cloudTitle = await titleOverflows(page);
+    check(!cloudTitle.clipped, `desktop: Untertitel bei Bewölkt vollständig («${cloudTitle.text}»)`);
+    check(await readout(page).isVisible() && /Bewölkt/.test(((await readout(page).textContent()) ?? "")), "desktop: Klima-Leiste sagt Bewölkt");
+    await shot(page, "06-bewoelkt.png");
+    await shotTop(page, "06-bewoelkt-top.png");
+
+    const more = [
+      { cell: P(21, 9), kind: "wald", animals: ["wolf", "wolf"] },
+      { cell: P(15, 14), kind: "wiese", animals: ["rabbit", "rabbit", "rabbit"] },
+    ];
+    for (const row of more) {
+      const built = await zooCmd(page, { op: "pbuild", kind: row.kind, cells: [row.cell] });
+      check(okZoo(built), `zusätzliches Gehege ${row.kind} (${built?.reason ?? "ok"})`);
+      for (const species of row.animals) {
+        const buy = await zooCmd(page, { op: "buy", cell: row.cell, species, origin: "breeder" });
+        check(okZoo(buy), `Tier ${species} (${buy?.reason ?? "ok"})`);
+      }
+    }
+    await e2e(page, "advanceZoo", 4);
+    await setClimate(page, TICK.cloud);
+    await page.waitForTimeout(600);
+    const longTitle = await titleOverflows(page);
+    check(!longTitle.clipped && /Gehege/.test(longTitle.text), `desktop: längerer Untertitel vollständig («${longTitle.text}»)`);
+    check(await readout(page).isVisible(), "desktop: Klima-Leiste beim langen Titel sichtbar");
+    await shotTop(page, "07-titel-lang-top.png");
+  }
+
+  if (viewport === "quer" || viewport === "hoch") {
+    const stats = page.locator("#pk-stats");
+    const open = await stats.isVisible().catch(() => false);
+    if (!open) {
+      await page.locator('[data-act="stats"]').first().click();
+      await stats.waitFor({ state: "visible", timeout: 4000 });
+    }
+    const overlap = await page.evaluate(() => {
+      const panel = document.querySelector("#pk-stats") as HTMLElement | null;
+      const bar = document.querySelector(".pk-build") as HTMLElement | null;
+      if (!panel || !bar || panel.hidden) return { overlap: false, panelBottom: 0, barTop: 0, height: 0 };
+      const a = panel.getBoundingClientRect();
+      const b = bar.getBoundingClientRect();
+      return { overlap: a.bottom > b.top + 2, panelBottom: Math.round(a.bottom), barTop: Math.round(b.top), height: Math.round(a.height), overflow: panel.scrollHeight > panel.clientHeight + 2 };
+    });
+    check(!overlap.overlap, `${viewport}: Statistik sitzt über der Bauleiste (panel ${overlap.panelBottom} / bar ${overlap.barTop}, h=${overlap.height})`);
+  }
 }
 
 async function runViewport(prefix: string, width: number, height: number, label: string): Promise<void> {

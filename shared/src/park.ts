@@ -639,7 +639,7 @@ export function parkEconomy(summary: ParkSummary, visitors: number, animalMood: 
     upkeep += summary.counts[kind] * PARK_INFO[kind].upkeep;
     if (list.length === 0) continue;
     const kindRate = kind === "drink" && climate?.hot ? rate.drink * HEAT_DRINK_FACTOR : rate[kind];
-      const share = (visitors * kindRate * mood) / list.length;
+    const share = (visitors * kindRate * mood) / list.length;
     for (const spot of list) {
       const price = standPrice(prices, spot.tile, kind);
       const fair = PARK_INFO[kind].price;
