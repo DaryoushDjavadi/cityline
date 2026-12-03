@@ -51,6 +51,9 @@ import {
   itemSize,
   occupancy,
   parkFeedback,
+  parkRating,
+  MILESTONES,
+  MILESTONE_MASK,
   parkIndex,
   parkXY,
   speciesInfo,
@@ -69,6 +72,8 @@ import {
 import type { Cue } from "../audio/sfx.ts";
 import { ParkScene, habitatWorld, tileWorld } from "../render/parkScene.ts";
 import { gfxProfile, loadGfxPreset } from "../render/quality.ts";
+import { HandsUp } from "./handsUp.ts";
+import { eventKinds } from "./handsUpGame.ts";
 import { drawn, fbCategoryIcon, fbIcon, moodIcon, speciesIcon, toolIcon } from "./icons.ts";
 import { type BuildState, type ZooPark } from "./zooView.ts";
 import { PIECE_WHY, RidePanel } from "./ridePanel.ts";
@@ -134,6 +139,16 @@ function setHtml(el: HTMLElement, html: string): void {
   el.innerHTML = drawn(html);
 }
 
+/** Five drawn stars, filled in halves (no emoji). */
+function starRow(value: number, size: number): string {
+  let out = `<span class="st-row" role="img" aria-label="${String(value).replace(".", ",")} von 5 Sternen">`;
+  for (let i = 0; i < 5; i += 1) {
+    const fill = Math.max(0, Math.min(1, value - i));
+    out += `<span class="st" style="width:${size}px;height:${size}px"><span class="st-off">${fbIcon("star", size)}</span>${fill > 0 ? `<span class="st-on" style="width:${fill * 100}%">${fbIcon("star", size)}</span>` : ""}</span>`;
+  }
+  return `${out}</span>`;
+}
+
 export class ParkView {
   private readonly gate: HTMLElement;
   private readonly overlay: HTMLElement;
@@ -164,6 +179,11 @@ export class ParkView {
   /** Feedback board: open, category filter, and the ring that shows a located spot. */
   private boardOpen = false;
   private boardFilter: FbCategory | "all" = "all";
+  /** Park rating and goals panel; `seenMilestones` is what the toast already told (null until the first state). */
+  private goalsOpen = false;
+  private seenMilestones: number | null = null;
+  private goals!: HTMLElement;
+  private starsTop!: HTMLElement;
   private readonly board: HTMLElement;
   /** First-person walk through the park ("Zu Fuß"). */
   private readonly walk: WalkMode;
@@ -183,6 +203,7 @@ export class ParkView {
   private previewKey = "";
   private readonly rideHud: HTMLElement;
   private readonly rideCamBtn: HTMLElement;
+  private readonly hands: HandsUp;
   /** Short reactions over visitors (ride moods, "too expensive"). */
   private readonly notes = new Map<number, { el: HTMLElement; until: number }>();
   /** For the habitat panel: camera, build mode, selection, reactions. */
@@ -233,11 +254,13 @@ export class ParkView {
         <div class="zi-title"><small>Erlebnispark</small><b id="pk-name">Erlebnispark</b></div>
         <div class="pk-chips" id="pk-chips"></div>
         <button type="button" class="pk-statbtn" data-act="stats" aria-expanded="false">📊 <span>Statistik</span></button>
+        <button type="button" class="pk-statbtn pk-starbtn" data-act="goals" aria-expanded="false" aria-label="Parkwertung und Ziele" title="Parkwertung und Ziele"><span class="pk-stars" id="pk-stars-top"></span></button>
         <button type="button" class="pk-statbtn pk-walkbtn" data-act="walk" aria-label="Zu Fuß durch den Park" title="Zu Fuß durch den Park (Ego-Ansicht)">${fbIcon("walk", 18)} <span>Zu Fuß</span></button>
         <button type="button" class="pk-statbtn pk-fbbtn" data-act="board" aria-expanded="false" aria-label="Feedback-Tafel">${fbIcon("board", 18)} <span>Feedback</span></button>
       </header>
       <aside class="pk-stats" id="pk-stats" hidden></aside>
       <aside class="pk-fb" id="pk-fb" hidden aria-label="Feedback-Tafel"></aside>
+      <aside class="pk-fb pk-goals" id="pk-goals" hidden aria-label="Parkwertung und Ziele"></aside>
       <p class="pk-hint" id="pk-hint"></p>
       <nav class="pk-build" id="pk-build" aria-label="Im Erlebnispark bauen"></nav>
       <p class="zi-toast pk-toast" id="pk-toast" role="status" hidden></p>
@@ -248,12 +271,15 @@ export class ParkView {
     this.chips = this.overlay.querySelector("#pk-chips") as HTMLElement;
     this.stats = this.overlay.querySelector("#pk-stats") as HTMLElement;
     this.board = this.overlay.querySelector("#pk-fb") as HTMLElement;
+    this.goals = this.overlay.querySelector("#pk-goals") as HTMLElement;
+    this.starsTop = this.overlay.querySelector("#pk-stars-top") as HTMLElement;
     this.build = this.overlay.querySelector("#pk-build") as HTMLElement;
     this.hint = this.overlay.querySelector("#pk-hint") as HTMLElement;
     this.toast = this.overlay.querySelector("#pk-toast") as HTMLElement;
     this.dim = this.overlay.querySelector("#pk-dim") as HTMLElement;
     this.rideHud = this.overlay.querySelector("#ride-hud") as HTMLElement;
     this.rideCamBtn = this.overlay.querySelector("#ride-cam") as HTMLElement;
+    this.hands = new HandsUp(this.overlay, (() => { try { return window.localStorage; } catch { return null; } })());
     this.ridePanel = new RidePanel({
       command: (op) => this.hooks.command(op),
       sound: (cue) => this.hooks.sound(cue),
@@ -302,6 +328,7 @@ export class ParkView {
         else if (this.ridePanel.editing) this.ridePanel.setEditing(false);
         else if (this.tool) this.setTool(null);
         else if (this.ridePanel.open) this.ridePanel.hide();
+        else if (this.goalsOpen) this.toggleGoals(false);
         else if (this.boardOpen) this.toggleBoard(false);
         else if (this.statsOpen) this.toggleStats(false);
         else if (document.body.dataset.zoo === "on") this.hooks.closeHabitat();
@@ -319,6 +346,11 @@ export class ParkView {
         this.preview();
       }
       if (this.scene.ridingId >= 0) {
+        if (event.code === "Space" && this.scene.rideCamIndex === 0 && !event.ctrlKey && !event.metaKey && !event.altKey) {
+          event.preventDefault();
+          if (!event.repeat) this.hands.press();
+          return;
+        }
         if (event.code === "KeyC" && !event.repeat && !event.ctrlKey && !event.metaKey) {
           event.preventDefault();
           this.cycleRideCam();
@@ -329,7 +361,11 @@ export class ParkView {
       if (event.code === "KeyE") this.scene.rotate(-0.2);
       this.keys.add(event.code);
     });
-    window.addEventListener("keyup", (event) => this.keys.delete(event.code));
+    window.addEventListener("keyup", (event) => {
+      this.keys.delete(event.code);
+      // A focused button must not be "clicked" by the Space that raised the hands.
+      if (event.code === "Space" && this.scene && this.scene.ridingId >= 0) event.preventDefault();
+    });
   }
 
   get isOpen(): boolean {
@@ -463,6 +499,7 @@ export class ParkView {
     this.renderTop(zoo);
     if (this.statsOpen) this.renderStats(zoo);
     if (this.boardOpen) this.renderBoard(zoo);
+    this.renderStars(zoo);
     this.renderHint();
   }
 
@@ -480,7 +517,7 @@ export class ParkView {
     if (this.scene.ridingId >= 0 || this.scene.isWalking) return;
     const zooPanel = document.body.dataset.zoo === "on" ? document.querySelector<HTMLElement>("#zoo-panel") : null;
     const panel = zooPanel && !zooPanel.hidden ? zooPanel.getBoundingClientRect() : this.ridePanel.open ? this.ridePanel.el.getBoundingClientRect() : null;
-    let side = (this.statsOpen || this.boardOpen) && !compact ? (this.boardOpen ? this.board : this.stats).getBoundingClientRect().width + 12 : 0;
+    let side = (this.statsOpen || this.boardOpen || this.goalsOpen) && !compact ? (this.goalsOpen ? this.goals : this.boardOpen ? this.board : this.stats).getBoundingClientRect().width + 12 : 0;
     let bottom = Math.max(0, window.innerHeight - bar.top);
     if (panel && !compact) side = Math.max(side, window.innerWidth - panel.left);
     // Mobile: the panel is a bottom sheet over the build bar.
@@ -510,6 +547,8 @@ export class ParkView {
       const speed = this.rideHud.querySelector("#rh-speed") as HTMLElement;
       const text = `${scene.speedKmh} km/h`;
       if (speed.textContent !== text) speed.textContent = text;
+      const seat = scene.coasters.riderAt(scene.ridingId);
+      if (seat) this.hands.update(dt, seat.s, scene.rideCamIndex === 0);
     }
     this.placeBubbles();
     this.placeNotes();
@@ -1063,9 +1102,25 @@ export class ParkView {
     this.rideHud.hidden = false;
     this.rideCamBtn.hidden = false;
     this.showRideCam();
+    this.toggleGoals(false);
+    this.beginHands(id, coaster?.pieces ?? []);
     document.body.dataset.ride = "on";
     this.hooks.closeHabitat();
     return true;
+  }
+
+  /** "Hände hoch!": windows at the coaster's drops and loops (local only, the ride itself is untouched). */
+  private beginHands(id: number, pieces: readonly string[]): void {
+    const scene = this.scene;
+    if (!scene) return;
+    const seat = scene.coasters.riderAt(id);
+    const events = eventKinds(pieces).flatMap((kind, index) => {
+      const span = kind ? scene.coasters.pieceSpan(id, index) : null;
+      return kind && span ? [{ kind, s0: span.s0, s1: span.s1 }] : [];
+    }).sort((a, b) => a.s0 - b.s0);
+    const station = this.zoo()?.coasters?.find((entry) => entry.id === id)?.station ?? 0;
+    this.hands.begin(`c${id}@${station}`, events, seat?.length ?? 1);
+    (document.activeElement as HTMLElement | null)?.blur?.();
   }
 
   /** Next ride camera (button, key C). */
@@ -1085,6 +1140,7 @@ export class ParkView {
   stopRide(): void {
     if (!this.scene || this.scene.ridingId < 0) return;
     this.scene.stopRide();
+    this.hands.end();
     this.rideHud.hidden = true;
     this.rideCamBtn.hidden = true;
     document.body.dataset.ride = "off";
@@ -1167,6 +1223,7 @@ export class ParkView {
     else if (act === "back") this.close();
     else if (act === "stats") this.toggleStats(!this.statsOpen);
     else if (act === "board") this.toggleBoard(!this.boardOpen);
+    else if (act === "goals") this.toggleGoals(!this.goalsOpen);
     else if (act === "walk") this.startWalk();
     else if (act === "fb-filter") {
       this.boardFilter = (target.dataset.cat as FbCategory | "all") ?? "all";
@@ -1216,6 +1273,7 @@ export class ParkView {
 
   private toggleStats(open: boolean): void {
     if (open && this.boardOpen) this.toggleBoard(false);
+    if (open && this.goalsOpen) this.toggleGoals(false);
     this.statsOpen = open;
     this.stats.hidden = !open;
     this.overlay.classList.toggle("stats-on", open);
@@ -1235,6 +1293,7 @@ export class ParkView {
     this.ridePanel.hide();
     this.toggleStats(false);
     this.toggleBoard(false);
+    this.toggleGoals(false);
     if (this.tool) this.setTool(null);
     const grid = scene.walkGrid;
     // Nearest free tile (paths first) to the view centre, else to the gate.
@@ -1306,10 +1365,85 @@ export class ParkView {
     return false;
   }
 
+  // ------------------------------------------------------------ Parkwertung (Sterne) und Ziele
+
+  private toggleGoals(open: boolean): void {
+    if (open && this.statsOpen) this.toggleStats(false);
+    if (open && this.boardOpen) this.toggleBoard(false);
+    this.goalsOpen = open;
+    this.goals.hidden = !open;
+    this.overlay.classList.toggle("fb-on", open || this.boardOpen);
+    this.overlay.querySelector(".pk-starbtn")?.setAttribute("aria-expanded", String(open));
+    const zoo = this.zoo();
+    if (open && zoo) this.renderGoals(zoo);
+    if (open) this.ridePanel.hide();
+    this.updateInset();
+  }
+
+  /** Header stars, the milestone toast, and the panel when it is open. Everything comes from the shared state. */
+  private renderStars(zoo: ZooState): void {
+    const rating = parkRating(zoo);
+    if (!rating) return;
+    const stars = rating.stars.stars;
+    const html = `<span class="st-one">${fbIcon("star", 17)}</span>${starRow(stars, 15)}<b>${String(stars).replace(".", ",")}</b>`;
+    if (this.starsTop.dataset.v !== html) {
+      this.starsTop.dataset.v = html;
+      this.starsTop.innerHTML = html;
+      this.starsTop.parentElement?.setAttribute("aria-label", `Parkwertung ${String(stars).replace(".", ",")} von 5 Sternen, Ziele öffnen`);
+    }
+    const mask = (zoo.milestones ?? 0) & MILESTONE_MASK;
+    if (this.seenMilestones !== null) {
+      const fresh = MILESTONES.filter((entry) => (mask & entry.bit) !== 0 && (this.seenMilestones! & entry.bit) === 0);
+      if (fresh.length > 0) {
+        this.hooks.sound("goal");
+        this.notice(`Ziel erreicht: ${fresh.map((entry) => `„${entry.title}“`).join(", ")} – Prämie ${euro.format(fresh.reduce((sum, entry) => sum + entry.reward, 0))} €`);
+      }
+    }
+    this.seenMilestones = mask;
+    if (this.goalsOpen) this.renderGoals(zoo, rating);
+  }
+
+  private renderGoals(zoo: ZooState, known?: NonNullable<ReturnType<typeof parkRating>>): void {
+    const rating = known ?? parkRating(zoo);
+    if (!rating) return;
+    const mask = (zoo.milestones ?? 0) & MILESTONE_MASK;
+    const stars = String(rating.stars.stars).replace(".", ",");
+    const parts = rating.stars.parts.map((part) => `
+      <li title="${part.tip}"><span class="gl-n">${part.name}</span><span class="gl-bar"><i style="width:${part.value}%"></i></span><b>${part.value}</b></li>`).join("");
+    const weak = [...rating.stars.parts].sort((a, b) => (100 - b.value) * b.weight - (100 - a.value) * a.weight)[0];
+    const goals = MILESTONES.map((entry) => {
+      const done = (mask & entry.bit) !== 0;
+      const progress = entry.progress(rating.input, rating.stars);
+      return `<li class="gl-goal${done ? " done" : ""}">
+        <span class="gl-check" aria-hidden="true">${done ? "✓" : ""}</span>
+        <span class="gl-t"><b>${entry.title}</b><small>${entry.text}</small>${done ? "" : `<span class="gl-bar"><i style="width:${Math.round(progress.ratio * 100)}%"></i></span><em>${progress.label}</em>`}</span>
+        <span class="gl-r">${done ? "erledigt" : `+ ${euro.format(entry.reward)} €`}</span>
+      </li>`;
+    }).join("");
+    const html = `
+      <div class="fb-head"><h3>${fbIcon("star", 20)} Parkwertung</h3><button type="button" class="fb-x" data-act="goals" aria-label="Schließen">×</button></div>
+      <div class="fb-body gl-body">
+        <div class="gl-score"><span class="gl-big">${starRow(rating.stars.stars, 30)}</span><b>${stars} von 5</b><small>Wertung ${rating.stars.score} / 100</small></div>
+        <ul class="gl-parts">${parts}</ul>
+        <p class="gl-tip">Am meisten fehlt: <b>${weak.name}</b>. ${weak.tip}</p>
+        <h4>Ziele und Prämien</h4>
+        <ul class="gl-goals">${goals}</ul>
+      </div>`;
+    if (this.goals.dataset.v !== html) {
+      const body = this.goals.querySelector<HTMLElement>(".fb-body");
+      const top = body?.scrollTop ?? 0;
+      this.goals.dataset.v = html;
+      this.goals.innerHTML = html;
+      const next = this.goals.querySelector<HTMLElement>(".fb-body");
+      if (next) next.scrollTop = top;
+    }
+  }
+
   // ------------------------------------------------------------ feedback board
 
   private toggleBoard(open: boolean): void {
     if (open && this.statsOpen) this.toggleStats(false);
+    if (open && this.goalsOpen) this.toggleGoals(false);
     this.boardOpen = open;
     this.board.hidden = !open;
     this.overlay.classList.toggle("fb-on", open);
@@ -1627,6 +1761,10 @@ export class ParkView {
       showGate: () => this.city && this.ridePanel.showGate(this.city),
       wide: () => this.wide,
       board: () => ({ open: this.boardOpen, filter: this.boardFilter }),
+      handsUp: () => this.hands.state(),
+      handsPress: () => this.hands.press(),
+      toggleGoals: (open: boolean) => this.toggleGoals(open),
+      goalsOpen: () => this.goalsOpen,
       boardAt: () => this.scene?.boardAt ?? null,
       walkEnter: () => this.startWalk(),
       walkExit: () => this.walk.exit(),

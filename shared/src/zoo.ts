@@ -4,6 +4,7 @@
  * the solo worker and coop clients compute the same births, names and genes.
  */
 import type { ApplyResult, CityState } from "./types.ts";
+import { MILESTONE_MASK, freshMilestones, parkStars, type StarInput, type StarReport } from "./stars.ts";
 import {
   HABITAT_COST,
   HABITAT_TILES,
@@ -352,6 +353,8 @@ export interface ZooState {
   prices?: Record<number, number>;
   /** Ride tickets per zoo step, part of income. */
   rideSales?: number;
+  /** Park milestones already paid out (bit mask, see stars.ts). Missing in old saves = none. */
+  milestones?: number;
   /** Entrance price in € (missing = ENTRY_DEFAULT). */
   entry?: number;
 }
@@ -674,6 +677,7 @@ export function stepZoo(city: CityState): void {
     zoo.sales = now.sales;
     zoo.rideSales = now.rideSales;
     cost += now.upkeep;
+    claimMilestones(city, zoo);
     for (const stat of now.rides) {
       const coaster = zoo.coasters?.find((entry) => entry.id === stat.id);
       if (!coaster) continue;
@@ -690,6 +694,36 @@ export function stepZoo(city: CityState): void {
   zoo.income = Math.round((zoo.visitors * (zoo.entry ?? ENTRY_DEFAULT) * (TICKET / ENTRY_DEFAULT) + zoo.sales + (zoo.rideSales ?? 0)) * 10) / 10;
   zoo.cost = Math.round(cost * 10) / 10;
   zoo.earned = Math.round(zoo.earned + zoo.income);
+}
+
+/** The star rating's inputs, read from the park report (the same numbers the views show). */
+export function starInput(zoo: ZooState, report: NonNullable<ReturnType<typeof parkReport>>): StarInput {
+  return {
+    satisfaction: zoo.satisfaction,
+    visitors: zoo.visitors,
+    animals: zoo.animals.filter((animal) => report.shown.has(animal.cell)).map((animal) => ({ happy: animal.happy, health: animal.health, species: animal.species })),
+    rides: report.summary.rides.filter((ride) => ride.state === "open").map((ride) => ({ excitement: ride.excitement })),
+    bins: report.summary.spots.bin?.length ?? 0,
+    toilets: report.summary.spots.toilet?.length ?? 0,
+  };
+}
+
+/** Park rating (stars) and the inputs it came from. Null without a Tierpark. */
+export function parkRating(zoo: ZooState): { stars: StarReport; input: StarInput } | null {
+  const report = parkReport(zoo);
+  if (!report) return null;
+  const input = starInput(zoo, report);
+  return { stars: parkStars(input), input };
+}
+
+/** Pay out park milestones that were reached (server/sim side; the money goes to the city funds). */
+function claimMilestones(city: CityState, zoo: ZooState): void {
+  const rating = parkRating(zoo);
+  if (!rating) return;
+  const fresh = freshMilestones((zoo.milestones ?? 0) & MILESTONE_MASK, rating.input, rating.stars);
+  if (fresh.bits === 0) return;
+  zoo.milestones = ((zoo.milestones ?? 0) | fresh.bits) & MILESTONE_MASK;
+  city.funds = Math.min(5_000_000, city.funds + fresh.pay);
 }
 
 /**
@@ -1398,6 +1432,10 @@ function extras(z: Partial<ZooState>, park: ParkState | undefined, habitats: Hab
     if (entry !== ENTRY_DEFAULT) out.entry = entry;
   }
   if (typeof z.rideSales === "number") out.rideSales = clamp(num(z.rideSales), 0, 100_000);
+  if (typeof z.milestones === "number" && Number.isFinite(z.milestones)) {
+    const bits = (z.milestones | 0) & MILESTONE_MASK;
+    if (bits !== 0) out.milestones = bits;
+  }
   return out;
 }
 
