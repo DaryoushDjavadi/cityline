@@ -2043,6 +2043,10 @@ export class ParkView {
         return bp ? this.blueprintFit(bp, tile) : null;
       },
       stationDir: () => this.stationDir,
+      setStationDir: (dir: number) => {
+        this.stationDir = ((dir % 4) + 4) % 4;
+        this.preview();
+      },
       setTab: (tab: string) => {
         this.tab = tab;
         this.renderBuild();

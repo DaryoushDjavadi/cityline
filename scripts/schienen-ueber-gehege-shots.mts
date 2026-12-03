@@ -31,6 +31,9 @@ const HABITAT = P(21, 27);
 const STATION = P(19, 33);
 const HABITAT2 = P(28, 16);
 const STATION2 = P(34, 23);
+const STATION_LOOP_GRASS = P(25, 33);
+const STATION_LOOP_HAB = P(13, 33);
+const HABITAT_LOOP = P(0, 31);
 const okZoo = (res: { ok?: boolean; reason?: string } | null | undefined) => Boolean(res) && res?.ok !== false && !res?.reason;
 
 async function boot(page: Page): Promise<void> {
@@ -85,7 +88,7 @@ async function setup(page: Page): Promise<void> {
   check(!park?.reason, `Erlebnispark gesetzt (${JSON.stringify(park)})`);
   await waitPark(page);
   // Weg südlich der Station, ohne Weg zwischen Station und Savanne.
-  for (const cells of [line(20, 8, 20, 25), line(15, 34, 25, 34), line(20, 34, 20, 36)]) {
+  for (const cells of [line(20, 8, 20, 25), line(10, 34, 25, 34), line(20, 34, 20, 36)]) {
     await zooCmd(page, { op: "pbuild", kind: "path", cells });
   }
   const savanne = await zooCmd(page, { op: "pbuild", kind: "savanne", cells: [HABITAT] });
@@ -101,6 +104,9 @@ async function setup(page: Page): Promise<void> {
   for (const cells of [line(27, 15, 33, 15), line(27, 21, 33, 21), line(27, 16, 27, 20), line(33, 16, 33, 20)]) {
     await zooCmd(page, { op: "pbuild", kind: "path", cells });
   }
+  // Drittes Gehege ganz im Westen: ein Looping auf Höhe 2 hätte dort keine legale A-Rahmen-Stütze.
+  const loopHab = await zooCmd(page, { op: "pbuild", kind: "savanne", cells: [HABITAT_LOOP] });
+  check(okZoo(loopHab), `Looping-Gehege gesetzt (${loopHab?.reason ?? "ok"})`);
   await e2e(page, "advanceZoo", 8);
 }
 
@@ -145,10 +151,17 @@ async function pieceInfo(page: Page, piece: string): Promise<{ bad: boolean; tex
   return { bad, text: `${title} ${panel} ${hint}` };
 }
 
-async function closeRide(page: Page): Promise<void> {
-  await clickNow(page, '#ride-panel [data-act="close"]');
+async function closeRide(page: Page): Promise<boolean> {
+  // The panel's × is data-act="rp-close". "Schließen" in the editor is close-track (auto-complete).
+  await clickNow(page, '#ride-panel [data-act="rp-close"]');
   await page.locator("#ride-panel").waitFor({ state: "hidden", timeout: 3000 }).catch(() => undefined);
   await page.waitForTimeout(200);
+  return !(await page.locator("#ride-panel").isVisible().catch(() => false));
+}
+
+async function setStationDir(page: Page, dir: number): Promise<void> {
+  await pk(page, "setStationDir", dir);
+  await page.waitForTimeout(80);
 }
 
 async function hoverTile(page: Page, tile: number): Promise<boolean> {
@@ -274,6 +287,68 @@ async function story(page: Page, prefix: string, viewport: string): Promise<void
     await pk(page, "lookAt", P(30, 18), viewport === "hoch" ? 24 : 30, 0.42);
     await page.waitForTimeout(350);
     await shot(page, `${prefix}05-stuetze-verweigert.png`);
+  }
+
+  // Re-shoot the straight-over-habitat track with the panel closed (regular posts must not regress).
+  const closed06 = await closeRide(page);
+  if (viewport === "desktop" || viewport === "hoch") {
+    check(closed06, `${viewport}: Ride-Panel per × (rp-close) geschlossen`);
+  }
+  await pk(page, "lookAt", P(24, 29), viewport === "desktop" ? 22 : viewport === "hoch" ? 20 : 28, 0.38);
+  await page.waitForTimeout(400);
+  await shot(page, `${prefix}06-strecke-ueber-gehege-ohne-panel.png`);
+
+  // Loop at height 2 on open grass, east of the first station.
+  await pk(page, "setTab", "rides");
+  await clickNow(page, '#pk-build [data-tool="coaster"]');
+  await page.waitForTimeout(200);
+  await setStationDir(page, 1);
+  await pk(page, "lookAt", STATION_LOOP_GRASS, 34, 0.55);
+  await page.waitForTimeout(300);
+  check(await clickTile(page, STATION_LOOP_GRASS), `${viewport}: Looping-Station auf der Wiese angeklickt`);
+  const grassRide = (await zooState(page)).coasters?.find((c) => c.station === STATION_LOOP_GRASS);
+  check(Boolean(grassRide), `${viewport}: Looping-Station auf der Wiese gesetzt (dir ${grassRide?.dir})`);
+  if (grassRide) {
+    for (const piece of ["up", "up", "up", "up", "up", "up", "straight", "down", "down"] as const) await buildPiece(page, piece);
+    await clickNow(page, '#ride-panel [data-piece="loop"]');
+    await page.waitForTimeout(250);
+    const looping = await pieceInfo(page, "loop");
+    check(!looping.bad, `${viewport}: Looping auf der Wiese ist gültig (${looping.bad ? looping.text.replace(/\s+/g, " ").slice(0, 80) : "passt"})`);
+    await clickNow(page, '#ride-panel [data-act="place"]');
+    await page.waitForTimeout(300);
+    const afterLoop = await zooState(page);
+    const builtLoop = afterLoop.coasters?.find((c) => c.station === STATION_LOOP_GRASS);
+    check(builtLoop?.pieces.includes("loop"), `${viewport}: Looping auf der Wiese gebaut (${builtLoop?.pieces.join(",")})`);
+    const closed07 = await closeRide(page);
+    if (viewport === "hoch") check(closed07, `${viewport}: Panel für den Looping-Nahblick geschlossen`);
+    await pk(page, "lookAt", P(36, 33), viewport === "desktop" ? 18 : 16, 0.28);
+    await page.waitForTimeout(400);
+    await shot(page, `${prefix}07-looping-auf-wiese.png`);
+    await pk(page, "lookAt", P(36, 33), viewport === "desktop" ? 12 : 11, 0.22);
+    await page.waitForTimeout(350);
+    await shot(page, `${prefix}07b-looping-stuetzen.png`);
+  }
+
+  // Loop whose A-frame would stand in a habitat: red ghost and honest reason.
+  await pk(page, "setTab", "rides");
+  await clickNow(page, '#pk-build [data-tool="coaster"]');
+  await page.waitForTimeout(200);
+  await setStationDir(page, 3);
+  await pk(page, "lookAt", STATION_LOOP_HAB, 34, 0.55);
+  await page.waitForTimeout(300);
+  check(await clickTile(page, STATION_LOOP_HAB), `${viewport}: Looping-Station Richtung Gehege angeklickt`);
+  const habRide = (await zooState(page)).coasters?.find((c) => c.station === STATION_LOOP_HAB);
+  check(Boolean(habRide) && habRide?.dir === 3, `${viewport}: Looping-Station nach Westen gesetzt (dir ${habRide?.dir})`);
+  if (habRide?.dir === 3) {
+    for (const piece of ["up", "up", "up", "up", "up", "up", "straight", "down", "down"] as const) await buildPiece(page, piece);
+    await clickNow(page, '#ride-panel [data-piece="loop"]');
+    await page.waitForTimeout(250);
+    const denied = await pieceInfo(page, "loop");
+    check(denied.bad, `${viewport}: Looping über dem Gehege wird verweigert („${denied.text.replace(/\s+/g, " ").slice(0, 100)}“)`);
+    check(/Stütze|freien Boden|nicht im Gehege/i.test(denied.text) && !/Schwung/i.test(denied.text), `${viewport}: ehrlicher Grund für den Looping-A-Rahmen („${denied.text.replace(/\s+/g, " ").slice(0, 120)}“)`);
+    await pk(page, "lookAt", P(1, 33), viewport === "hoch" ? 22 : 28, 0.4);
+    await page.waitForTimeout(350);
+    await shot(page, `${prefix}08-looping-ueber-gehege.png`);
   }
 }
 

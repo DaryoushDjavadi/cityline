@@ -47,6 +47,8 @@ import {
   blockGrid,
   coasterAtTile,
   findSupportFoot,
+  loopIntendedFeet,
+  loopSupportFeet,
   stationProblem,
   supportGroundOk,
   coasterLayout,
@@ -785,6 +787,72 @@ function coaster(city: CityState): Coaster {
   ok(run(low, { op: "cpiece", coaster: lowRide.id, piece: "right" }).ok, "turn toward the savanne at ground level");
   const ground = run(low, { op: "cpiece", coaster: lowRide.id, piece: "straight" });
   ok(!ground.ok && (ground.reason === "coaster_habitat" || ground.reason === "coaster_path_low"), `ground-level piece toward the savanne is refused (${ground.reason})`);
+}
+
+
+// 19. Loop A-frame feet stay on grass; a loop on open grass still places.
+{
+  const base = { station: P(12, 7), dir: 1, pieces: [] as PieceKind[] };
+  const withP = (pieces: PieceKind[]) => ({ ...base, pieces });
+  const grass = new Uint8Array(1600).fill(TILE.grass);
+  const worldTile = (wx: number, wz: number) => P(Math.floor((wx + 40) / 2), Math.floor((wz + 40) / 2));
+  // Ground-level loop after the usual lift and drop (same shape as the long-standing test track).
+  const groundApproach: PieceKind[] = ["straight", "up", "up", "up", "up", "straight", "down", "down"];
+  ok(pieceProblem(withP(groundApproach), "loop", grass) === null, "loop on open grass still places");
+  const onGround = withP([...groundApproach, "loop"]);
+  const groundFeet = loopSupportFeet(grass, onGround, groundApproach.length);
+  const groundIntended = loopIntendedFeet(onGround, groundApproach.length);
+  ok(groundFeet && groundFeet.length === 4 && groundIntended.length === 4, "ground loop has four A-frame feet (two frames, two legs each)");
+  ok(groundFeet && groundFeet.every((foot, i) => Math.hypot(foot.x - groundIntended[i].x, foot.z - groundIntended[i].z) < 1e-6), "A-frames on open grass keep their intended foot positions");
+  ok(groundFeet && groundFeet.every((foot) => supportGroundOk(grass[foot.tile])), "ground-loop A-frame feet stand on grass");
+
+  // Elevated loop (height 2) after a taller lift — two downs from 6 still leave enough clearance.
+  const highApproach: PieceKind[] = ["straight", "up", "up", "up", "up", "up", "up", "straight", "down", "down"];
+  ok(pieceProblem(withP(highApproach), "loop", grass) === null, "loop at height 2 on open grass still places");
+  const onHigh = withP([...highApproach, "loop"]);
+  ok(coasterLayout(onHigh, grass).error === null && coasterLayout(onHigh, grass).cursor.h === 2 && coasterLayout(onHigh, grass).valid === highApproach.length + 1, "elevated grass loop is accepted at height 2");
+  const highFeet = loopSupportFeet(grass, onHigh, highApproach.length);
+  const highIntended = loopIntendedFeet(onHigh, highApproach.length);
+  ok(highFeet && highIntended && highFeet.every((foot, i) => Math.hypot(foot.x - highIntended[i].x, foot.z - highIntended[i].z) < 1e-6 && supportGroundOk(grass[foot.tile])), "elevated A-frame on open grass keeps its intended feet on grass");
+
+  // Habitat under the loop and its one-tile neighbourhood: a foot cannot step aside without crossing the pen.
+  const boxed = grass.slice();
+  for (let y = 6; y <= 9; y += 1) for (let x = 23; x <= 26; x += 1) boxed[P(x, y)] = TILE.habitat;
+  ok(pieceProblem(withP(highApproach), "loop", boxed) === "coaster_support", "loop whose A-frame would stand in a habitat is refused");
+  ok(loopSupportFeet(boxed, onHigh, highApproach.length) === null, "no legal A-frame foot in a boxed habitat");
+
+  // Path or a building only under one intended foot: the leg steps onto adjacent grass.
+  const rightTile = worldTile(highIntended[3].x, highIntended[3].z);
+  const path = grass.slice();
+  path[rightTile] = TILE.path;
+  ok(pieceProblem(withP(highApproach), "loop", path) === null, "loop beside a path still places when the foot can step onto grass");
+  const pathFeet = loopSupportFeet(path, onHigh, highApproach.length);
+  ok(pathFeet && pathFeet.every((foot) => supportGroundOk(path[foot.tile]) && foot.tile !== rightTile), "A-frame foot is not planted on a path");
+  const built = grass.slice();
+  built[rightTile] = TILE.food;
+  ok(pieceProblem(withP(highApproach), "loop", built) === null, "loop beside a building still places when the foot can step onto grass");
+  const builtFeet = loopSupportFeet(built, onHigh, highApproach.length);
+  ok(builtFeet && builtFeet.every((foot) => supportGroundOk(built[foot.tile]) && foot.tile !== rightTile), "A-frame foot is not planted on a building");
+
+  // Narrow habitat only under the two loop tiles: feet step onto the grass beside the track.
+  const narrow = grass.slice();
+  for (const tile of coasterLayout(onHigh).tiles.filter((entry) => entry.piece === highApproach.length).map((entry) => entry.tile)) narrow[tile] = TILE.habitat;
+  ok(pieceProblem(withP(highApproach), "loop", narrow) === null, "loop over a narrow habitat places when both feet find grass beside it");
+  const narrowFeet = loopSupportFeet(narrow, onHigh, highApproach.length);
+  ok(narrowFeet && narrowFeet.every((foot) => supportGroundOk(narrow[foot.tile])), "A-frame feet beside a narrow habitat stand on grass, not in it");
+
+  // Full park: the usual lift-and-drop loop still builds (the right foot used to sit on the cross path at y=8).
+  const city = park(40);
+  ok(run(city, { op: "cstation", tile: P(12, 7), dir: 1 }).ok, "station for the grass loop");
+  const ride = zoo(city).coasters!.at(-1)!;
+  for (const piece of [...groundApproach, "loop"] as PieceKind[]) {
+    const r = run(city, { op: "cpiece", coaster: ride.id, piece });
+    ok(r.ok, `park loop approach ${piece} (${r.reason ?? "ok"})`);
+  }
+  const z = zoo(city);
+  const grid = blockGrid(z.park!, z.habitats, z.coasters ?? [], ride.id);
+  const parkFeet = loopSupportFeet(grid, ride, groundApproach.length);
+  ok(parkFeet && parkFeet.every((foot) => supportGroundOk(grid[foot.tile])), "built park loop has all four A-frame feet on grass");
 }
 
 console.log(`coaster-tests: ${checks} checks ok`);

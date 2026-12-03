@@ -7,7 +7,6 @@
 import * as THREE from "three";
 import {
   CARS_MAX,
-  LOOP_CROSS,
   MAX_COASTERS,
   PAINT_COLORS,
   PARK_SIZE,
@@ -18,6 +17,10 @@ import {
   coasterLayout,
   coasterPaint,
   findSupportFoot,
+  LOOP_FRAME_GAP,
+  LOOP_FRAME_HEAD,
+  loopFrames,
+  loopSupportFeet,
   parkXY,
   pointAt,
   simulate,
@@ -506,32 +509,31 @@ export class CoasterLayer {
         }
       }
       // Loops are held by two small A-frames at the ring's widest points (front and back), standing
-      // outside the ring and beside the rails, never in the opening. Legs plant on the ground.
+      // outside the ring and beside the rails, never in the opening. Feet stand only on grass (same rule
+      // as regular posts): the intended spot if it is grass, else a neighbour within one tile. If a foot
+      // cannot find grass the piece is refused in coasterLayout (coaster_support); for an old save we
+      // skip the A-frames rather than plant a leg on illegal ground.
       const loops = new Set<number>();
       coaster.pieces.forEach((piece, index) => piece === "loop" && loops.add(index));
       for (const index of loops) {
         const own = pts.filter((p) => p.piece === index);
         if (own.length < 4) continue;
-        t.set(...own[0].t).setY(0).normalize();
-        s.set(-t.z, 0, t.x);
-        const along = (p: TrackPoint) => (p.x - own[0].x) * t.x + (p.z - own[0].z) * t.z;
-        // The ring part only (the crossing and level run-up are low).
-        const ring = own.filter((p) => p.y > own[0].y + LOOP_CROSS + 0.9);
-        if (ring.length < 4) continue;
-        const front = ring.reduce((best, p) => (along(p) < along(best) ? p : best), ring[0]);
-        const back = ring.reduce((best, p) => (along(p) > along(best) ? p : best), ring[0]);
-        const sn = s.clone().negate(); // (−s, Y, t) is right-handed
-        for (const [edge, out] of [[front, -1], [back, 1]] as const) {
-          // The frame stands a hand's width outside the ring's extreme point, joined by a short arm.
-          const gap = 0.16;
-          const bx = edge.x + t.x * out * gap;
-          const bz = edge.z + t.z * out * gap;
-          const beamY = edge.y;
-          const headSide = 0.42;
-          const footSide = 1.35;
-          for (const sign of [-1, 1]) {
-            const foot = new THREE.Vector3(bx, 0, bz).addScaledVector(s, sign * footSide);
-            const head = new THREE.Vector3(bx, beamY, bz).addScaledVector(s, sign * headSide);
+        const feet = loopSupportFeet(grid, coaster, index);
+        if (!feet || feet.length < 4) continue;
+        const frames = loopFrames(own);
+        if (frames.length < 2) continue;
+        frames.forEach((frame, fi) => {
+          t.set(frame.t.x, 0, frame.t.z);
+          s.set(frame.s.x, 0, frame.s.z);
+          const sn = s.clone().negate(); // (−s, Y, t) is right-handed
+          const bx = frame.base.x;
+          const bz = frame.base.z;
+          const beamY = frame.edge.y;
+          for (let k = 0; k < 2; k += 1) {
+            const planted = feet[fi * 2 + k];
+            const sign = k === 0 ? -1 : 1;
+            const foot = new THREE.Vector3(planted.x, 0, planted.z);
+            const head = new THREE.Vector3(bx, beamY, bz).addScaledVector(s, sign * LOOP_FRAME_HEAD);
             const mid = foot.clone().add(head).multiplyScalar(0.5);
             const dir = head.clone().sub(foot);
             const len = dir.length();
@@ -544,10 +546,10 @@ export class CoasterLayer {
           }
           // Cross beam between the two legs, and a short arm back to the ring's rail line.
           c.set(bx, beamY, bz);
-          b.orientedBox(c, sn, Y, t, headSide + 0.07, 0.06, 0.07, SUPPORT);
-          c.set(edge.x + t.x * out * gap * 0.5, beamY, edge.z + t.z * out * gap * 0.5);
-          b.orientedBox(c, sn, Y, t, 0.05, 0.05, gap * 0.5 + 0.03, SUPPORT);
-        }
+          b.orientedBox(c, sn, Y, t, LOOP_FRAME_HEAD + 0.07, 0.06, 0.07, SUPPORT);
+          c.set(frame.edge.x + t.x * frame.out * LOOP_FRAME_GAP * 0.5, beamY, frame.edge.z + t.z * frame.out * LOOP_FRAME_GAP * 0.5);
+          b.orientedBox(c, sn, Y, t, 0.05, 0.05, LOOP_FRAME_GAP * 0.5 + 0.03, SUPPORT);
+        });
       }
       // Queue line: sandy floor, wooden fence along the open sides, a sign at the entrance.
       const line = coaster.queue ?? [];
