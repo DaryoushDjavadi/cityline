@@ -27,6 +27,7 @@
     "scroll-playtest": "tsx scripts/scroll-playtest.mts",
     "coaster-tests": "tsx scripts/coaster-tests.ts",
     "achterbahn-playtest": "tsx scripts/achterbahn-shots.mts",
+    "vorbahnen-playtest": "tsx scripts/vorbahnen-shots.mts",
     "schlangen-playtest": "tsx scripts/schlangen-shots.mts",
     "habitat-playtest": "tsx scripts/habitat-shots.mts"
   },

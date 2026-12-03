@@ -15,6 +15,12 @@ import {
   ServiceKind,
   STATION_COST,
   QUEUE_COST,
+  BLUEPRINTS,
+  blueprintCost,
+  coasterCost,
+  blueprintProblem,
+  blueprintStats,
+  blueprintById,
   TILE,
   Zone,
   applyCommand,
@@ -431,6 +437,85 @@ function coaster(city: CityState): Coaster {
     }
   }
   ok(seen.size === 2, `walkers use both lanes of a wide path (${[...seen]})`);
+}
+
+// 16. Ready-made coasters (Vorlagen): five proven circuits, placed whole with rotation.
+{
+  ok(BLUEPRINTS.length >= 3 && BLUEPRINTS.length <= 5, `3-5 layouts (${BLUEPRINTS.length})`);
+  ok(new Set(BLUEPRINTS.map((bp) => bp.name)).size === BLUEPRINTS.length && new Set(BLUEPRINTS.map((bp) => bp.id)).size === BLUEPRINTS.length, "unique names and ids");
+  const empty = new Uint8Array(1600).fill(TILE.grass);
+  const seenStats = new Set<string>();
+  for (const bp of BLUEPRINTS) {
+    const stats = blueprintStats(bp);
+    ok(stats && stats.excitement > 0 && stats.nausea >= 0 && stats.intensity > 0, `${bp.name}: ratings`);
+    seenStats.add(`${stats!.excitement}/${stats!.intensity}/${stats!.nausea}`);
+    ok(blueprintCost(bp) === coasterCost(bp), `${bp.name}: cost = station + pieces`);
+    for (let dir = 0; dir < 4; dir += 1) {
+      const where = P(20, 20);
+      const lay = coasterLayout({ station: where, dir, pieces: bp.pieces }, empty);
+      ok(lay.closed && !lay.error && lay.valid === bp.pieces.length, `${bp.name} closes in every rotation (${dir})`);
+      const rated = rateCoaster({ station: where, dir, pieces: bp.pieces }, 0);
+      ok(rated && rated.excitement === stats!.excitement, `${bp.name}: same ratings rotated (${dir})`);
+    }
+    ok(blueprintProblem(empty, P(0, 0), 3, bp) !== null, `${bp.name}: edge rejected`);
+  }
+  ok(seenStats.size === BLUEPRINTS.length, "layouts differ in their ratings");
+
+  const city = park(11);
+  const z = zoo(city);
+  const bp = blueprintById("familie")!;
+  // Property: wherever the command is accepted the whole circuit stands on free ground; wherever it is refused nothing changed.
+  const before = city.funds;
+  const grid = blockGrid(z.park!, z.habitats, z.coasters ?? []);
+  const raw = JSON.stringify(cityToSave(city, "Klon"));
+  let placed = 0;
+  let refused = 0;
+  for (let tile = 0; tile < 1600; tile += 3) {
+    for (let dir = 0; dir < 4; dir += 1) {
+      const copy = saveToCity(JSON.parse(raw))!;
+      const problem = blueprintProblem(grid, tile, dir, bp);
+      const res = run(copy, { op: "cblueprint", bp: bp.id, tile, dir });
+      ok(res.ok === (problem === null), `command agrees with the preview check at ${tile}/${dir}`);
+      if (res.ok) {
+        placed += 1;
+        const c = zoo(copy).coasters!.at(-1)!;
+        const lay = coasterLayout(c, grid);
+        ok(lay.closed && lay.valid === c.pieces.length, "placed circuit is closed and fits the free ground");
+        ok(lay.tiles.every((t) => grid[t.tile] === TILE.grass || (grid[t.tile] === TILE.path && t.low >= 2)), "no habitat, object or stand under the track");
+        ok(copy.funds < before && c.state === "closed" && c.stats, "paid and rated, still closed");
+      } else {
+        refused += 1;
+        ok(copy.funds === before && (zoo(copy).coasters?.length ?? 0) === 0, "refused: nothing built, nothing paid");
+      }
+    }
+  }
+  ok(placed >= 5 && refused > 20, `both outcomes happen (${placed} placed, ${refused} refused)`);
+
+  // Concrete: next to the cross path, then open without a test run.
+  const spot = P(10, 9);
+  ok(blueprintProblem(grid, spot, 1, bp) === null, "spot beside the path fits");
+  const funds = city.funds;
+  ok(run(city, { op: "cblueprint", bp: "familie", tile: spot, dir: 1 }).ok, "place Familienflitzer");
+  const made = zoo(city).coasters!.at(-1)!;
+  ok(made.name === "Familienflitzer" && made.pieces.join() === bp.pieces.join() && made.dir === 1 && made.station === spot, "name, pieces, rotation");
+  ok(funds - city.funds >= blueprintCost(bp) && funds - city.funds <= blueprintCost(bp) + 12 * QUEUE_COST, `cost charged (${funds - city.funds})`);
+  ok(run(city, { op: "cstate", coaster: made.id, state: "open" }).ok, "opens straight away");
+  ok(!run(city, { op: "cblueprint", bp: "familie", tile: spot, dir: 1 }).ok, "same place twice refused");
+  // Overlapping an existing habitat is refused.
+  const hab = z.habitats[0];
+  ok(hab && !run(city, { op: "cblueprint", bp: "looping", tile: hab.anchor + P(1, 1), dir: 1 }).ok, "inside a habitat refused");
+  // Poor: refused, nothing charged.
+  const poor = park(12);
+  poor.funds = 1000;
+  ok(!run(poor, { op: "cblueprint", bp: "berg", tile: spot, dir: 1 }).ok && poor.funds === 1000, "too poor refused");
+  // Save round trip and protocol.
+  const loaded = saveToCity(JSON.parse(JSON.stringify(cityToSave(city, "Vorlage"))))!;
+  const back = zoo(loaded).coasters!.find((c) => c.name === "Familienflitzer")!;
+  ok(back && back.pieces.join() === made.pieces.join() && back.state === "open" && back.stats && back.stats.excitement === made.stats!.excitement, "save keeps pieces, state and ratings");
+  ok(parseCommand({ type: "zoo", zoo: { op: "cblueprint", bp: "familie", tile: 5, dir: 2 } }) !== null, "cblueprint parses");
+  for (const bad of [{ bp: "nope", tile: 5, dir: 2 }, { bp: "familie", tile: 5, dir: 4 }, { bp: "familie", tile: 1600, dir: 0 }, { bp: 3, tile: 5, dir: 0 }, { tile: 5, dir: 0 }]) {
+    ok(parseCommand({ type: "zoo", zoo: { op: "cblueprint", ...bad } }) === null, `bad cblueprint rejected ${JSON.stringify(bad)}`);
+  }
 }
 
 console.log(`coaster-tests: ${checks} checks ok`);
