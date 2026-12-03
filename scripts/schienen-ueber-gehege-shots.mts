@@ -69,12 +69,75 @@ const shot = async (page: Page, name: string) => {
     await page.waitForTimeout(250);
   }
   await clean(page);
-  // Park the pointer on the top bar so no station-placement hover ghost is left in the picture.
-  const vp = page.viewportSize();
-  if (vp) await page.mouse.move(vp.width / 2, 24);
-  await page.waitForTimeout(250);
+  // Station-placement ghosts follow the hover; keep the pointer on the tile for 02.
+  // Other shots park on the top bar so a leftover station ghost is not in the picture.
+  if (!/^(hoch-|quer-)?02-/.test(name)) {
+    const vp = page.viewportSize();
+    if (vp) await page.mouse.move(vp.width / 2, 24);
+    await page.waitForTimeout(250);
+  }
   await page.screenshot({ path: path.join(SHOTS, name) });
 };
+
+/** Visible park rectangle not covered by the top bar or the ride panel. */
+async function visiblePark(page: Page): Promise<{ left: number; right: number; top: number; bottom: number; midX: number; midY: number }> {
+  const vp = page.viewportSize()!;
+  const topBar = await page.locator(".pk-top").boundingBox();
+  const panel = await page.locator("#ride-panel").boundingBox();
+  let left = 8;
+  let right = vp.width - 8;
+  let top = (topBar ? topBar.y + topBar.height : 56) + 8;
+  let bottom = vp.height - 8;
+  if (panel && (await page.locator("#ride-panel").isVisible().catch(() => false))) {
+    const coversWidth = panel.width >= vp.width * 0.7;
+    const sitsRight = panel.x > vp.width * 0.35;
+    if (coversWidth) bottom = Math.min(bottom, panel.y - 8);
+    else if (sitsRight) right = Math.min(right, panel.x - 8);
+    else bottom = Math.min(bottom, panel.y - 8);
+  }
+  return { left, right, top, bottom, midX: (left + right) / 2, midY: (top + bottom) / 2 };
+}
+
+/** Pan with lookAtWorld until `tile` sits in the unobstructed park (above / beside the ride panel). */
+async function frameTileInPark(page: Page, tile: number, distance: number, azimuth: number, aimYFrac = 0.42): Promise<{ x: number; y: number } | null> {
+  await pk(page, "lookAt", tile, distance, azimuth);
+  await page.waitForTimeout(200);
+  let pos: { x: number; y: number } | null = null;
+  let lastCam: { x: number; z: number; distance: number } | null = null;
+  let lastGood: { x: number; y: number } | null = null;
+  for (let i = 0; i < 10; i += 1) {
+    const safe = await visiblePark(page);
+    pos = await pk<{ x: number; y: number } | null>(page, "tileScreen", tile);
+    if (!pos) break;
+    const inSafe = pos.x >= safe.left && pos.x <= safe.right && pos.y >= safe.top && pos.y <= safe.bottom;
+    if (inSafe) lastGood = pos;
+    else if (lastCam && lastGood) {
+      // A step walked the tile off the visible park; revert and stop.
+      await pk(page, "lookAtWorld", lastCam.x, lastCam.z, lastCam.distance, azimuth);
+      await page.waitForTimeout(80);
+      pos = lastGood;
+      break;
+    }
+    const aimX = safe.midX;
+    const aimY = safe.top + (safe.bottom - safe.top) * aimYFrac;
+    const errX = pos.x - aimX;
+    const errY = pos.y - aimY;
+    if (Math.abs(errX) < 28 && Math.abs(errY) < 28) break;
+    const cam = await pk<{ x: number; z: number; distance: number } | null>(page, "camera");
+    const vp = page.viewportSize();
+    if (!cam || !vp) break;
+    lastCam = cam;
+    // Dampen so a compact inset / view-offset does not overshoot off screen.
+    const k = (cam.distance * 1.15) / Math.max(320, vp.height);
+    const cos = Math.cos(azimuth);
+    const sin = Math.sin(azimuth);
+    const dx = -errX * 0.45;
+    const dy = -errY * 0.45;
+    await pk(page, "lookAtWorld", cam.x + (-dx * cos - dy * sin) * k, cam.z + (dx * sin - dy * cos) * k, cam.distance, azimuth);
+    await page.waitForTimeout(80);
+  }
+  return pos;
+}
 
 const zooCmd = (page: Page, zoo: Record<string, unknown>) => e2e<{ ok: boolean; reason?: string }>(page, "apply", { type: "zoo", zoo });
 
@@ -215,6 +278,9 @@ async function story(page: Page, prefix: string, viewport: string): Promise<void
   check(await hoverTile(page, P(23, 29)), `${viewport}: Habitat-Kachel auf dem Bildschirm`);
   const before = await zooState(page);
   check((before.animals ?? []).length >= 1, `${viewport}: Tiere im Gehege (${(before.animals ?? []).length})`);
+  // Re-hover immediately before the shot; shot() keeps the pointer on the tile (no top-bar park).
+  await hoverTile(page, P(23, 29));
+  await page.waitForTimeout(200);
   await shot(page, `${prefix}02-station-auf-gehege.png`);
   await clickTile(page, P(23, 29));
   const afterClick = await zooState(page);
@@ -358,8 +424,17 @@ async function story(page: Page, prefix: string, viewport: string): Promise<void
     const denied = await pieceInfo(page, "loop");
     check(denied.bad, `${viewport}: Looping über dem Gehege wird verweigert („${denied.text.replace(/\s+/g, " ").slice(0, 100)}“)`);
     check(/Stütze|freien Boden|nicht im Gehege/i.test(denied.text) && !/Schwung/i.test(denied.text), `${viewport}: ehrlicher Grund für den Looping-A-Rahmen („${denied.text.replace(/\s+/g, " ").slice(0, 120)}“)`);
-    await pk(page, "lookAt", P(1, 33), viewport === "hoch" ? 22 : 28, 0.4);
-    await page.waitForTimeout(350);
+    // Frame the red teardrop in the unobstructed park (not under the ride panel). Keep the editor open.
+    const loopTile = P(1, 33);
+    // Hoch/quer: sit the loop feet near the bottom of the visible park so the tall teardrop
+    // has room above the panel (and is not clipped by the top bar). Desktop keeps the wide 3/4 view.
+    const loopZoom = viewport === "desktop" ? 28 : viewport === "hoch" ? 22 : 20;
+    const aimY = viewport === "hoch" ? 0.82 : viewport === "quer" ? 0.52 : 0.4;
+    const loopPos = await frameTileInPark(page, loopTile, loopZoom, 0.4, aimY);
+    const safe = await visiblePark(page);
+    const loopOnScreen = Boolean(loopPos) && loopPos!.x >= safe.left && loopPos!.x <= safe.right && loopPos!.y >= safe.top && loopPos!.y <= safe.bottom;
+    check(loopOnScreen, `${viewport}: Looping-Geist liegt im freien Parkbereich (${loopPos ? `${Math.round(loopPos.x)},${Math.round(loopPos.y)}` : "kein Bildschirmort"} in ${Math.round(safe.left)}-${Math.round(safe.right)}×${Math.round(safe.top)}-${Math.round(safe.bottom)})`);
+    await page.waitForTimeout(200);
     await shot(page, `${prefix}08-looping-ueber-gehege.png`);
   }
 }
@@ -377,9 +452,10 @@ async function runViewport(prefix: string, width: number, height: number, label:
 }
 
 async function main(): Promise<void> {
-  await runViewport("", 1280, 800, "desktop");
-  await runViewport("hoch-", 390, 844, "hoch");
-  await runViewport("quer-", 844, 390, "quer");
+  const only = (process.env.CITYLINE_VIEWPORTS ?? "desktop,hoch,quer").split(",").map((s) => s.trim());
+  if (only.includes("desktop")) await runViewport("", 1280, 800, "desktop");
+  if (only.includes("hoch")) await runViewport("hoch-", 390, 844, "hoch");
+  if (only.includes("quer")) await runViewport("quer-", 844, 390, "quer");
   if (failures.length) {
     console.log(`\n${failures.length} Prüfungen fehlgeschlagen:`);
     for (const row of failures) console.log(`  ✗ ${row}`);
