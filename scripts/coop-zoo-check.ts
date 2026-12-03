@@ -9,7 +9,7 @@
  */
 import { io } from "socket.io-client";
 import {
-  GRID_SIZE, HABITAT_KIND, blockGrid, stationProblem, blueprintById, blueprintProblem, coasterLayout, ServiceKind, Zone, applyCommand, cellIndex, cityToSave, createCity, ensureProgress, parkIndex, stepZoo,
+  GRID_SIZE, HABITAT_KIND, blockGrid, stationProblem, blueprintById, blueprintProblem, parkFeedback, coasterLayout, ServiceKind, Zone, applyCommand, cellIndex, cityToSave, createCity, ensureProgress, parkIndex, stepZoo,
   type Animal, type ZooState,
 } from "../shared/src/index.ts";
 
@@ -254,6 +254,26 @@ async function main(): Promise<void> {
     await wait(300);
     check(JSON.stringify(zooOf(anna)!.coasters!.find((c) => c.id === freshRide.id)) === JSON.stringify(zooOf(ben)!.coasters!.find((c) => c.id === freshRide.id)), "Neue Teile bei beiden identisch");
   } else check(true, "zweite Station an dieser Stelle nicht möglich (übersprungen)");
+
+  // Feedback board (0.59): derived from the shared state, so both players read the very same board; a price change on the server shows up on both.
+  {
+    const food = parkIndex(19, 30);
+    check((await send(anna, { op: "sprice", tile: food, price: 14 })).ok, "Anna setzt einen überteuerten Standpreis");
+    let same = false;
+    let boardA = parkFeedback(zooOf(anna)!);
+    let boardB = parkFeedback(zooOf(ben)!);
+    for (let k = 0; k < 30 && !same; k += 1) {
+      await wait(100);
+      boardA = parkFeedback(zooOf(anna)!);
+      boardB = parkFeedback(zooOf(ben)!);
+      same = JSON.stringify(zooOf(anna)) === JSON.stringify(zooOf(ben)) && JSON.stringify(boardA) === JSON.stringify(boardB);
+    }
+    check(!!boardA && boardA.comments.length > 0 && same, `Feedback-Tafel bei beiden identisch (${boardA?.comments.length ?? 0} Kommentare)`);
+    check(!!boardA && boardA.comments.some((c) => c.topic === "prices-stand" && c.category === "beschwerde" && c.target?.kind === "stand"), "Preisbeschwerde mit Stand-Ziel auf der Tafel");
+    check((await send(ben, { op: "sprice", tile: food, price: 4 })).ok, "Ben stellt den Preis zurück");
+    await wait(600);
+    check(!parkFeedback(zooOf(anna)!)!.comments.some((c) => c.topic === "prices-stand" && c.category === "beschwerde" && c.target?.tile === food), "Beschwerde verschwindet bei Anna, nachdem Ben den Preis senkt");
+  }
 
   // Birth on the server.
   let child: Animal | undefined;

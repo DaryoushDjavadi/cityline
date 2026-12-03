@@ -181,3 +181,22 @@ const EMOJI2: Record<string, string> = {
   "🤒": "sick", "🔨": "hammer", "⟳": "turn", "✖": "remove",
 };
 for (const [emoji, name] of Object.entries(EMOJI2)) EMOJI[emoji] = () => svg(HABITAT_UI[name], 16);
+
+/** Feedback board: new drawn icons (sign board, star for wishes, angry face for complaints). */
+const FB_EXTRA: Record<string, string> = {
+  board: `<path d="M4 4h16v11H4z" fill="#d9a85e"/><path d="M7 8h10M7 11.4h6.4" fill="none" stroke="#6a4a22" stroke-width="1.6"/><path d="M8 15v6M16 15v6" fill="none" stroke="#8a5a2c" stroke-width="2.2"/><circle cx="6" cy="6" r=".9" fill="${OUT}" stroke="none"/><circle cx="18" cy="6" r=".9" fill="${OUT}" stroke="none"/>`,
+  star: `<path d="M12 2.6l2.8 5.8 6.4.9-4.6 4.5 1.1 6.3L12 17l-5.7 3.1 1.1-6.3L2.8 9.3l6.4-.9z" fill="#f2c22e"/><path d="M9.6 8.8l2.4-4" fill="none" stroke="#fff3b8" stroke-width="1.2"/>`,
+  angry: face("#e8704a", `<path d="M7.8 16.4c1.2-2.6 7.2-2.6 8.4 0" fill="none"/>`, "", `<path d="M6.4 6.4l3.6 1.8M17.6 6.4L14 8.2" fill="none" stroke-width="1.8"/>`),
+};
+const FB_SPECIES = new Set(["giraffe", "goat"]);
+/** One drawn icon for a feedback topic or mood key (tool, mood or habitat icon). */
+export const fbIcon = (key: string, size = 22): string => {
+  if (FB_EXTRA[key]) return svg(FB_EXTRA[key], size);
+  if (key === "people") return svg(MORE.people, size);
+  if (key === "sick") return uiIcon("sick", size);
+  if (FB_SPECIES.has(key)) return speciesIcon(key, size);
+  if (MOOD[key]) return svg(MOOD[key], size);
+  return toolIcon(key, size);
+};
+/** Category badge: heart (Lob), angry face (Beschwerde), star (Wunsch). */
+export const fbCategoryIcon = (category: string, size = 16): string => svg(category === "lob" ? MOOD.heart : category === "beschwerde" ? FB_EXTRA.angry : FB_EXTRA.star, size);

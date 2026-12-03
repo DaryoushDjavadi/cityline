@@ -24,6 +24,8 @@ import {
   STATION_COST,
   TILE,
   ZOO_EVERY,
+  FB_CATEGORIES,
+  FB_CATEGORY_NAME,
   animalsIn,
   blockGrid,
   blueprintById,
@@ -44,6 +46,7 @@ import {
   itemFits,
   itemSize,
   occupancy,
+  parkFeedback,
   parkIndex,
   parkXY,
   speciesInfo,
@@ -51,6 +54,8 @@ import {
   type CityState,
   type Blueprint,
   type CrowdEvent,
+  type FbCategory,
+  type FbTarget,
   type HabitatType,
   type ParkBuild,
   type ParkObject,
@@ -60,7 +65,7 @@ import {
 import type { Cue } from "../audio/sfx.ts";
 import { ParkScene, habitatWorld, tileWorld } from "../render/parkScene.ts";
 import { gfxProfile, loadGfxPreset } from "../render/quality.ts";
-import { drawn, moodIcon, speciesIcon, toolIcon } from "./icons.ts";
+import { drawn, fbCategoryIcon, fbIcon, moodIcon, speciesIcon, toolIcon } from "./icons.ts";
 import { type BuildState, type ZooPark } from "./zooView.ts";
 import { PIECE_WHY, RidePanel } from "./ridePanel.ts";
 import { blueprintThumb } from "./blueprintThumb.ts";
@@ -151,6 +156,11 @@ export class ParkView {
   private coins = 0;
   private toastTimer = 0;
   private statsOpen = false;
+  /** Feedback board: open, category filter, and the ring that shows a located spot. */
+  private boardOpen = false;
+  private boardFilter: FbCategory | "all" = "all";
+  private readonly board: HTMLElement;
+  private ping: { el: HTMLElement; x: number; z: number; until: number } | null = null;
   /** Dims everything but the habitat in build mode (CSS clip-path hole, works in every style). */
   private readonly dim: HTMLElement;
   /** Hovered grid spot in build mode. */
@@ -215,8 +225,10 @@ export class ParkView {
         <div class="zi-title"><small>Erlebnispark</small><b id="pk-name">Erlebnispark</b></div>
         <div class="pk-chips" id="pk-chips"></div>
         <button type="button" class="pk-statbtn" data-act="stats" aria-expanded="false">📊 <span>Statistik</span></button>
+        <button type="button" class="pk-statbtn pk-fbbtn" data-act="board" aria-expanded="false" aria-label="Feedback-Tafel">${fbIcon("board", 18)} <span>Feedback</span></button>
       </header>
       <aside class="pk-stats" id="pk-stats" hidden></aside>
+      <aside class="pk-fb" id="pk-fb" hidden aria-label="Feedback-Tafel"></aside>
       <p class="pk-hint" id="pk-hint"></p>
       <nav class="pk-build" id="pk-build" aria-label="Im Erlebnispark bauen"></nav>
       <p class="zi-toast pk-toast" id="pk-toast" role="status" hidden></p>
@@ -225,6 +237,7 @@ export class ParkView {
     this.fx = this.overlay.querySelector("#park-fx") as HTMLElement;
     this.chips = this.overlay.querySelector("#pk-chips") as HTMLElement;
     this.stats = this.overlay.querySelector("#pk-stats") as HTMLElement;
+    this.board = this.overlay.querySelector("#pk-fb") as HTMLElement;
     this.build = this.overlay.querySelector("#pk-build") as HTMLElement;
     this.hint = this.overlay.querySelector("#pk-hint") as HTMLElement;
     this.toast = this.overlay.querySelector("#pk-toast") as HTMLElement;
@@ -260,6 +273,7 @@ export class ParkView {
         else if (this.ridePanel.editing) this.ridePanel.setEditing(false);
         else if (this.tool) this.setTool(null);
         else if (this.ridePanel.open) this.ridePanel.hide();
+        else if (this.boardOpen) this.toggleBoard(false);
         else if (this.statsOpen) this.toggleStats(false);
         else if (document.body.dataset.zoo === "on") this.hooks.closeHabitat();
         else this.close();
@@ -379,6 +393,7 @@ export class ParkView {
     this.pan = null;
     this.pointers.clear();
     this.toggleStats(false);
+    this.toggleBoard(false);
     document.body.dataset.park = "off";
     this.hooks.closeHabitat();
     this.hooks.mode(false);
@@ -411,6 +426,7 @@ export class ParkView {
     this.editorPreview();
     this.renderTop(zoo);
     if (this.statsOpen) this.renderStats(zoo);
+    if (this.boardOpen) this.renderBoard(zoo);
     this.renderHint();
   }
 
@@ -428,7 +444,7 @@ export class ParkView {
     if (this.scene.ridingId >= 0) return;
     const zooPanel = document.body.dataset.zoo === "on" ? document.querySelector<HTMLElement>("#zoo-panel") : null;
     const panel = zooPanel && !zooPanel.hidden ? zooPanel.getBoundingClientRect() : this.ridePanel.open ? this.ridePanel.el.getBoundingClientRect() : null;
-    let side = this.statsOpen && !compact ? this.stats.getBoundingClientRect().width + 12 : 0;
+    let side = (this.statsOpen || this.boardOpen) && !compact ? (this.boardOpen ? this.board : this.stats).getBoundingClientRect().width + 12 : 0;
     let bottom = Math.max(0, window.innerHeight - bar.top);
     if (panel && !compact) side = Math.max(side, window.innerWidth - panel.left);
     // Mobile: the panel is a bottom sheet over the build bar.
@@ -460,6 +476,7 @@ export class ParkView {
     this.placeBubbles();
     this.placeNotes();
     this.placeDim();
+    this.placePing();
     this.hooks.frame();
   }
 
@@ -1088,6 +1105,13 @@ export class ParkView {
     else if (act === "close-gate") this.hideGate();
     else if (act === "back") this.close();
     else if (act === "stats") this.toggleStats(!this.statsOpen);
+    else if (act === "board") this.toggleBoard(!this.boardOpen);
+    else if (act === "fb-filter") {
+      this.boardFilter = (target.dataset.cat as FbCategory | "all") ?? "all";
+      const zoo = this.zoo();
+      if (zoo) this.renderBoard(zoo);
+      this.hooks.sound("click");
+    } else if (act === "fb-go") this.locate({ kind: target.dataset.kind as FbTarget["kind"], tile: Number(target.dataset.tile), id: target.dataset.id ? Number(target.dataset.id) : undefined, label: target.dataset.label ?? "" });
     else if (act === "tab") {
       this.tab = target.dataset.tab ?? "habitat";
       this.renderBuild();
@@ -1128,6 +1152,7 @@ export class ParkView {
   }
 
   private toggleStats(open: boolean): void {
+    if (open && this.boardOpen) this.toggleBoard(false);
     this.statsOpen = open;
     this.stats.hidden = !open;
     this.overlay.classList.toggle("stats-on", open);
@@ -1135,6 +1160,94 @@ export class ParkView {
     const zoo = this.zoo();
     if (open && zoo) this.renderStats(zoo);
     this.updateInset();
+  }
+
+  // ------------------------------------------------------------ feedback board
+
+  private toggleBoard(open: boolean): void {
+    if (open && this.statsOpen) this.toggleStats(false);
+    this.boardOpen = open;
+    this.board.hidden = !open;
+    this.overlay.classList.toggle("fb-on", open);
+    (this.overlay.querySelector(".pk-fbbtn") as HTMLElement).setAttribute("aria-expanded", String(open));
+    const zoo = this.zoo();
+    if (open && zoo) this.renderBoard(zoo);
+    if (open) this.ridePanel.hide();
+    this.updateInset();
+  }
+
+  /** The board: every line comes from `parkFeedback(zoo)`, i.e. from the shared park state. */
+  private renderBoard(zoo: ZooState): void {
+    const report = parkFeedback(zoo);
+    if (!report) return;
+    const total = report.counts.lob + report.counts.beschwerde + report.counts.wunsch;
+    const filter = this.boardFilter;
+    const tab = (id: FbCategory | "all", label: string, count: number) =>
+      `<button type="button" class="fb-tab${filter === id ? " on" : ""}" data-act="fb-filter" data-cat="${id}" aria-pressed="${filter === id}">${id === "all" ? "" : fbCategoryIcon(id, 16)}<b>${label}</b><em>${count}</em></button>`;
+    const go = (target: FbTarget | null) =>
+      target ? ` data-act="fb-go" data-kind="${target.kind}" data-tile="${target.tile}"${target.id !== undefined ? ` data-id="${target.id}"` : ""} data-label="${target.label.replace(/"/g, "&quot;")}" title="Zeigen: ${target.label.replace(/"/g, "&quot;")}"` : "";
+    const comments = report.comments.filter((entry) => filter === "all" || entry.category === filter);
+    const topics = report.topics.filter((entry) => filter === "all" || entry.category === filter).slice(0, 6);
+    const body = report.visitors <= 0
+      ? `<p class="fb-empty">Noch keine Besucher im Park – sobald welche kommen, hängen hier ihre Kommentare.</p>`
+      : `<section class="fb-top" aria-label="Top-Themen"><h4>Top-Themen</h4><ol>${topics.map((topic) => `<li class="${topic.category}"><button type="button"${go(topic.target)}><span class="fb-ic">${fbIcon(topic.icon, 20)}</span><span class="fb-t">${topic.title}</span><i class="fb-n" title="${topic.count} Besucher">${topic.count}</i></button></li>`).join("") || `<li class="fb-none">Nichts in dieser Kategorie.</li>`}</ol></section>
+      <section class="fb-list" aria-label="Kommentare">${comments.map((entry) => `<article class="fb-c ${entry.category}"><span class="fb-av">${fbIcon(entry.icon, 28)}<span class="fb-badge">${fbCategoryIcon(entry.category, 14)}</span></span><div><header><b>${entry.name}</b><small>${FB_CATEGORY_NAME[entry.category]}</small></header><p>${entry.text}</p>${entry.target ? `<button type="button" class="fb-go"${go(entry.target)}>Zeigen: ${entry.target.label}</button>` : ""}</div></article>`).join("") || `<p class="fb-empty">Keine Kommentare in dieser Kategorie.</p>`}</section>`;
+    const html = `
+      <header class="fb-head"><h3>${fbIcon("board", 20)} Feedback-Tafel</h3><button type="button" class="fb-x" data-act="board" aria-label="Tafel schließen">×</button></header>
+      <nav class="fb-tabs" aria-label="Kategorien">${tab("all", "Alle", total)}${FB_CATEGORIES.map((cat) => tab(cat, FB_CATEGORY_NAME[cat], report.counts[cat])).join("")}</nav>
+      <div class="fb-body">${body}</div>`;
+    // Keep the scroll position when the board refreshes while open.
+    const scroll = this.board.querySelector<HTMLElement>(".fb-body")?.scrollTop ?? 0;
+    const before = this.board.dataset.html;
+    setHtml(this.board, html);
+    if (before !== html) {
+      const next = this.board.querySelector<HTMLElement>(".fb-body");
+      if (next) next.scrollTop = scroll;
+    }
+  }
+
+  /** Fly to what a comment is about; rides, stands and habitats open their panel. */
+  private locate(target: FbTarget): void {
+    const scene = this.scene;
+    const zoo = this.zoo();
+    if (!scene || !zoo || !Number.isFinite(target.tile)) return;
+    const at = target.kind === "habitat" ? habitatWorld(target.tile) : tileWorld(target.tile);
+    const compact = window.innerWidth < 700;
+    this.hooks.sound("click");
+    scene.flyTo(at.x, at.z, Math.min(scene.distance, compact ? 24 : 20));
+    this.ping?.el.remove();
+    const el = document.createElement("div");
+    el.className = "pk-ping";
+    this.fx.append(el);
+    this.ping = { el, x: at.x, z: at.z, until: performance.now() + 4200 };
+    if (target.kind === "ride" && target.id !== undefined && zoo.coasters?.some((coaster) => coaster.id === target.id)) {
+      this.toggleBoard(false);
+      this.ridePanel.showCoaster(this.city!, target.id);
+    } else if (target.kind === "stand") {
+      this.toggleBoard(false);
+      this.ridePanel.showStand(this.city!, target.tile);
+    } else if (target.kind === "habitat" && zoo.habitats.some((habitat) => habitat.cell === target.tile)) {
+      this.toggleBoard(false);
+      this.ridePanel.hide();
+      this.hooks.habitat(target.tile);
+    } else {
+      if (compact) this.toggleBoard(false);
+      this.notice(target.label);
+    }
+  }
+
+  private placePing(): void {
+    const ping = this.ping;
+    const scene = this.scene;
+    if (!ping || !scene) return;
+    if (performance.now() > ping.until) {
+      ping.el.remove();
+      this.ping = null;
+      return;
+    }
+    const p = scene.project(ping.x, 0.3, ping.z);
+    ping.el.hidden = p.behind;
+    ping.el.style.transform = `translate(${p.x.toFixed(0)}px, ${p.y.toFixed(0)}px) translate(-50%, -50%)`;
   }
 
   private renderBuild(): void {
@@ -1364,6 +1477,8 @@ export class ParkView {
       showCoaster: (id: number, edit = false) => this.city && this.ridePanel.showCoaster(this.city, id, edit),
       showGate: () => this.city && this.ridePanel.showGate(this.city),
       wide: () => this.wide,
+      board: () => ({ open: this.boardOpen, filter: this.boardFilter }),
+      toggleBoard: (open: boolean) => this.toggleBoard(open),
       showStand: (tile: number) => this.city && this.ridePanel.showStand(this.city, tile),
       hidePanel: () => this.ridePanel.hide(),
       cameraFov: () => this.scene?.camera.fov ?? 0,

@@ -7,6 +7,19 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.59",
+    at: "3. Dez 2026, 04:45 Uhr",
+    title: "Feedback-Tafel im Erlebnispark",
+    items: [
+      "Neuer Knopf „Feedback“ in der Leiste des Erlebnisparks: eine Tafel, auf der Besucher kommentieren. Jeder Kommentar hat einen Besuchernamen, ein gezeichnetes Symbol und einen kurzen deutschen Satz.",
+      "Die Kommentare kommen aus dem echten Park: Eintritts-, Stand- und Fahrpreise, Wartezeiten und Schlangen, Bewertung und Übelkeit der Bahnen, Gehege (Futter, Wasser, Laune, Platz, leer, ohne Weg), Toiletten, Bänke, Mülleimer, Grün, Gedränge und die Gesamtzufriedenheit. Baust du eine Toilette oder senkst einen Preis, ändert sich die Tafel mit.",
+      "Drei Kategorien: Lob, Beschwerde und Wunsch, als Filter oben. Die „Top-Themen“ zeigen, wie viele Besucher ein Thema nennen.",
+      "„Zeigen“ fliegt zum Thema: Bahn, Stand und Gehege öffnen ihr Panel, andere Orte (Toiletten, Eingang) bekommen einen Ring im Park.",
+      "Am Handy ist die Tafel ein Fenster unten: Filter, Themen und Kommentare sind komplett sichtbar, die Liste scrollt, nichts wird abgeschnitten.",
+      "Koop und Spielstand: die Tafel wird nur aus dem gemeinsamen Parkzustand berechnet (ohne Zufall und Uhr), beide Spieler sehen dieselben Kommentare. Es wird nichts Neues gespeichert, alte Spielstände laufen unverändert.",
+    ],
+  },
+  {
     version: "0.58",
     at: "3. Dez 2026, 04:29 Uhr",
     title: "Strecken bauen wie in RCT",
