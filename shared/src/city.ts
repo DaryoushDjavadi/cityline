@@ -8,6 +8,8 @@ import { applyZoo, isHabitatKind } from "./zoo.ts";
 import { FARM_IRRIGATION, FARM_LIVESTOCK, FARM_SILO, FARM_UPGRADES, farmActionAvailable, isFarmAction } from "./farm.ts";
 import { demandRebate } from "./goals.ts";
 import { jobOpenings, listAdults } from "./people.ts";
+import { applyTourismCommand, isTourism, onTourismHired } from "./tourism.ts";
+import { ensureProgress } from "./progressState.ts";
 import {
   COST,
   DIRS,
@@ -592,6 +594,10 @@ export function applyCommand(city: CityState, command: Command): ApplyResult {
   }
 
   if (command.type === "zoo") return applyZoo(city, command.zoo);
+  if (command.type === "tourism") {
+    ensureProgress(city);
+    return applyTourismCommand(city, command);
+  }
   if (command.type === "order") {
     return applyOrder(city, command.slot, command.id, command.action);
   }
@@ -611,6 +617,10 @@ export function applyCommand(city: CityState, command: Command): ApplyResult {
     }
     city.posts[home * POST_SLOTS + slot] = workplace + 1;
     city.revision += 1;
+    if (isTourism(city, workplace)) {
+      ensureProgress(city);
+      onTourismHired(city, home, slot);
+    }
     return { ok: true, spent: 0, applied: [workplace, home], rejected };
   }
 
@@ -666,6 +676,7 @@ export function applyCommand(city: CityState, command: Command): ApplyResult {
     city.skills[index] = 0;
     city.funds -= spent;
     city.revision += 1;
+    if (command.kind === ServiceKind.Tourism) ensureProgress(city);
     return { ok: true, spent, applied: [index], rejected };
   }
 

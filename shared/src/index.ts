@@ -22,6 +22,7 @@ export * from "./zoo.ts";
 export * from "./stars.ts";
 export * from "./park.ts";
 export * from "./staff.ts";
+export * from "./tourism.ts";
 export * from "./coaster.ts";
 export * from "./feedback.ts";
 export * from "./walk.ts";

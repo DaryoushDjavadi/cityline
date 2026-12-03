@@ -1272,6 +1272,17 @@ body[data-play="level"] #brief {
 .insp-tags em.good { background: #2c4a32; }
 .insp-note { color: #ddd4c2; font-size: 13px; }
 .insp-hires { padding: 0 14px; }
+.insp-tracks { padding: 0 14px 10px; display: grid; gap: 8px; }
+.insp-track { display: grid; gap: 6px; padding: 8px 10px; border-radius: 12px; background: rgba(255, 240, 210, 0.08); border: 1px solid rgba(232, 205, 150, 0.22); }
+.insp-track b { display: block; font-size: 14px; }
+.insp-track span { display: block; font-size: 12px; opacity: 0.85; margin-top: 2px; }
+.insp-track-roles { display: flex; flex-wrap: wrap; gap: 6px; }
+.insp-track-roles button { min-height: 36px; padding: 4px 10px; border-radius: 9px; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; color: #f6ecd8; border: 1px solid rgba(232, 205, 150, 0.35); background: rgba(255, 240, 210, 0.08); }
+.insp-track-roles button.on { border-color: #f0cd7d; background: rgba(240, 205, 125, 0.22); color: #f0cd7d; }
+@media (max-width: 1100px), (max-height: 520px) {
+  .insp-track-roles button { min-height: 40px; }
+}
+
 .insp-hire {
   display: flex;
   justify-content: space-between;
@@ -4146,7 +4157,7 @@ body[data-ride="on"] #park-view .pk-stats, body[data-ride="on"] #park-fx, body[d
 
 /* ------------------------------------------------------------ Personal-Liste (RCT3-nah) */
 .pk-staff { width: 440px; }
-.pk-staff .stf-body { min-height: 0; flex: 1 1 auto; overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; -webkit-overflow-scrolling: touch; display: flex; flex-direction: column; gap: 10px; padding-bottom: 8px; }
+.pk-staff .stf-body { min-height: 0; flex: 1 1 auto; overflow-x: hidden; overflow-y: auto; scrollbar-width: thin; -webkit-overflow-scrolling: touch; display: flex; flex-direction: column; gap: 10px; padding-bottom: 8px; }
 .stf-empty, .stf-list, .stf-detail { flex: 0 0 auto; }
 .stf-empty { margin: 4px 2px 0; font-size: 13px; line-height: 1.4; color: rgba(246, 236, 216, 0.8); }
 .stf-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
@@ -4165,6 +4176,7 @@ body[data-ride="on"] #park-view .pk-stats, body[data-ride="on"] #park-fx, body[d
 .stf-pm { width: 36px; height: 36px; border-radius: 10px; font: inherit; font-size: 20px; line-height: 1; color: #f6ecd8; cursor: pointer; border: 1px solid rgba(232, 205, 150, 0.35); background: rgba(255, 240, 210, 0.1); }
 .stf-pm:disabled { opacity: 0.35; cursor: default; }
 .stf-hint { margin: 0; font-size: 12px; line-height: 1.35; color: rgba(246, 236, 216, 0.75); }
+.stf-hint-short { display: none; }
 .stf-actions { display: grid; grid-template-columns: 1fr; gap: 6px; }
 .stf-btn { min-height: 42px; padding: 6px 10px; border-radius: 10px; font: inherit; font-size: 13px; font-weight: 700; color: #f6ecd8; cursor: pointer; border: 1px solid rgba(232, 205, 150, 0.35); background: rgba(255, 240, 210, 0.1); }
 .stf-btn:disabled { opacity: 0.45; cursor: default; }
@@ -4177,18 +4189,18 @@ body[data-ride="on"] #park-view .pk-stats, body[data-ride="on"] #park-fx, body[d
 .stf-thoughts li.status { border-left: 4px solid rgba(232, 205, 150, 0.45); }
 .stf-thoughts small { font-size: 10.5px; letter-spacing: 0.05em; text-transform: uppercase; color: rgba(246, 236, 216, 0.7); }
 .stf-thoughts span { font-size: 13px; line-height: 1.35; }
-.stf-hire { flex: 0 0 auto; border-top: 1px dashed rgba(232, 205, 150, 0.35); padding: 8px 2px 2px; }
+.stf-hire { flex: 0 0 auto; position: relative; z-index: 0; border-top: 1px dashed rgba(232, 205, 150, 0.35); padding: 8px 2px 2px; background: #2a1e12; }
 .stf-hire h4 { margin: 0 0 6px; font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; color: rgba(246, 236, 216, 0.72); }
-.stf-hire-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.stf-hire-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
 .stf-hire-btn { display: grid; grid-template-columns: 20px minmax(0, 1fr); grid-template-rows: auto auto; column-gap: 5px; align-items: center; width: 100%; min-height: 44px; padding: 5px 6px; border-radius: 10px; font: inherit; text-align: left; color: #f6ecd8; cursor: pointer; border: 1px solid rgba(232, 205, 150, 0.35); background: rgba(255, 240, 210, 0.1); }
 .stf-hire-btn span { grid-row: span 2; display: grid; place-items: center; }
 .stf-hire-btn b { font-size: 11.5px; font-weight: 700; overflow: hidden; text-overflow: clip; white-space: normal; line-height: 1.15; overflow-wrap: anywhere; hyphens: auto; }
-.stf-hire-btn small { font-size: 10px; color: rgba(246, 236, 216, 0.72); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stf-hire-btn small { font-size: 10px; color: rgba(246, 236, 216, 0.72); white-space: normal; overflow: visible; line-height: 1.2; overflow-wrap: anywhere; }
 .stf-hire-btn.on { border-color: #f0cd7d; background: rgba(240, 205, 125, 0.24); }
 .stf-hire-btn.poor, .stf-hire-btn:disabled { opacity: 0.45; cursor: default; }
 @media (min-width: 1101px) and (min-height: 521px) {
-  /* JS setzt die Höhe so, dass Hinweis und Bauleiste frei bleiben; das hier ist nur der Fallback. */
-  .pk-staff { width: 520px; max-height: calc(100% - 250px); }
+  /* JS setzt Höhe und max-height, damit der Detail-Teil scrollt und die Bauleiste frei bleibt. */
+  .pk-staff { width: 520px; max-height: calc(100% - 250px); overflow: hidden; }
   .pk-staff .stf-body { flex-direction: row; align-items: stretch; min-height: 0; gap: 10px; }
   .stf-list, .stf-empty { flex: 0 0 196px; overflow-y: auto; min-height: 0; align-self: stretch; }
   .stf-detail {
@@ -4205,6 +4217,7 @@ body[data-ride="on"] #park-view .pk-stats, body[data-ride="on"] #park-fx, body[d
 /* Querformat: Liste und Detail nebeneinander, damit nichts unter der Falte verschwindet. */
 @media (max-height: 520px) and (min-width: 700px) {
   .pk-staff.pk-fb {
+    height: calc(100dvh - 70px);
     max-height: calc(100dvh - 70px);
     left: 6px; right: 6px; bottom: max(4px, env(safe-area-inset-bottom));
     padding: 6px 10px 8px;
@@ -4232,10 +4245,11 @@ body[data-ride="on"] #park-view .pk-stats, body[data-ride="on"] #park-fx, body[d
   }
   .stf-btn { min-height: 36px; }
   .stf-pm { width: 32px; height: 32px; }
-  .stf-actions { grid-template-columns: 1fr 1fr; gap: 5px; }
+  .stf-actions { grid-template-columns: 1fr 1fr 1fr; gap: 5px; }
   .stf-actions .stf-btn[data-act="stf-train"],
-  .stf-actions .stf-btn[data-act="stf-train"]:disabled { grid-column: 1 / -1; }
-  .stf-thoughts li { padding: 5px 8px; }
+  .stf-actions .stf-btn[data-act="stf-train"]:disabled { grid-column: auto; }
+  .stf-hint-long { display: none; }
+  .stf-hint-short { display: block; }
   .stf-hire { padding-top: 5px; }
   .stf-hire h4 { margin-bottom: 4px; }
   .stf-hire-btn { min-height: 38px; padding: 3px 6px; }

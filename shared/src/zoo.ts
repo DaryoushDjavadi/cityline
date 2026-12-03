@@ -36,7 +36,6 @@ import {
   MAX_ACTS,
   litterShare,
   assignMissingStaffNames,
-  pickStaffFirstName,
   type ActKind,
   type ParkAct,
   type ParkEconomy,
@@ -58,6 +57,7 @@ import {
   wageOf,
   type StaffRole,
 } from "./staff.ts";
+import { cancelPosting, consumeReserveForHire, returnToReserve, startPosting, stepTourism } from "./tourism.ts";
 import {
   CARS_MAX,
   CARS_MIN,
@@ -669,6 +669,7 @@ export const TICKET = 0.4;
 
 /** Called every sim tick from stepProgress. */
 export function stepZoo(city: CityState): void {
+  stepTourism(city);
   const zoo = ensureZoo(city);
   if (!zoo) return;
   syncPark(city, zoo);
@@ -928,6 +929,13 @@ function fireStaffAt(zoo: ZooState, role: StaffRole, index: number): boolean {
   return true;
 }
 
+function dismissStaff(city: CityState, zoo: ZooState, role: StaffRole, index: number): boolean {
+  const name = role === "janitor" ? (zoo.janitorNames ?? [])[index] : (zoo.acts ?? [])[index]?.name;
+  if (!fireStaffAt(zoo, role, index)) return false;
+  if (name) returnToReserve(city, role, name);
+  return true;
+}
+
 function stepStaff(city: CityState, zoo: ZooState): void {
   const names = zoo.janitorNames ?? [];
   if (names.length > 0) {
@@ -957,7 +965,7 @@ function stepStaff(city: CityState, zoo: ZooState): void {
     const salt = entry.index * 17 + (entry.role === "janitor" ? 3 : 9);
     if ((city.tick + salt) % DAY_TICKS >= 4) continue;
     if (zooRand(city, 91, salt, Math.floor(city.tick / DAY_TICKS)) >= chance) continue;
-    fireStaffAt(zoo, entry.role, entry.index);
+    dismissStaff(city, zoo, entry.role, entry.index);
     zoo.staffNote = { tick: city.tick, text: `${entry.label} hat gekündigt.` };
     break;
   }
@@ -1177,7 +1185,10 @@ export type ZooOp =
   /** Send one person to training (costs park money, they are away for a park day). */
   | { op: "strain"; role: StaffRole; name: string }
   /** Fire one person by name (the hire-tab janitor fire stays last-in, first-out). */
-  | { op: "sfire"; role: StaffRole; name: string };
+  | { op: "sfire"; role: StaffRole; name: string }
+  /** Start or cancel a city job posting when the reserve for this role is empty. */
+  | { op: "spost"; role: "janitor" | "artist" | "mascot" | "ranger" }
+  | { op: "spostcancel"; role: "janitor" | "artist" | "mascot" | "ranger" };
 
 export type ParkBuild = ParkObject | HabitatType;
 export const MAX_PARK_CELLS = 400;
@@ -1210,7 +1221,7 @@ export function applyZoo(city: CityState, op: ZooOp): ApplyResult {
   if (!zoo) return fail("zoo_off");
   syncPark(city, zoo);
   if (op.op === "pbuild" || op.op === "pclear") return applyPark(city, zoo, op);
-  if (op.op === "janitor" || op.op === "act" || op.op === "actfire" || op.op === "swage" || op.op === "strain" || op.op === "sfire") return applyStaff(city, zoo, op);
+  if (op.op === "janitor" || op.op === "act" || op.op === "actfire" || op.op === "swage" || op.op === "strain" || op.op === "sfire" || op.op === "spost" || op.op === "spostcancel") return applyStaff(city, zoo, op);
   if (op.op === "cstyle" || op.op === "cstation" || op.op === "cblueprint" || op.op === "cpiece" || op.op === "cundo" || op.op === "cclose" || op.op === "cdelete" || op.op === "cstate" || op.op === "cprice" || op.op === "sprice" || op.op === "cqueue" || op.op === "eprice") return applyRide(city, zoo, op);
   if (op.op === "care" || op.op === "rename" || op.op === "release") {
     const animal = zoo.animals.find((entry) => entry.id === op.animal);
@@ -1381,13 +1392,18 @@ function retrack(coaster: Coaster): void {
 
 type RideOp = Extract<ZooOp, { op: "cstation" | "cblueprint" | "cpiece" | "cundo" | "cclose" | "cdelete" | "cstate" | "cprice" | "sprice" | "cqueue" | "eprice" | "cstyle" }>;
 
-function applyStaff(city: CityState, zoo: ZooState, op: Extract<ZooOp, { op: "janitor" | "act" | "actfire" | "swage" | "strain" | "sfire" }>): ApplyResult {
+function applyStaff(city: CityState, zoo: ZooState, op: Extract<ZooOp, { op: "janitor" | "act" | "actfire" | "swage" | "strain" | "sfire" | "spost" | "spostcancel" }>): ApplyResult {
+  if (op.op === "spost" || op.op === "spostcancel") {
+    const result = op.op === "spost" ? startPosting(city, op.role) : cancelPosting(city, op.role);
+    if (!result.ok) return fail(result.reason ?? "rejected");
+    return done();
+  }
   if (!zoo.park || zoo.gate < 0) return fail("park_none");
   if (op.op === "swage" || op.op === "strain" || op.op === "sfire") {
     const found = findStaff(zoo, op.role, op.name);
     if (!found) return fail("staff_none");
     if (op.op === "sfire") {
-      fireStaffAt(zoo, found.role, found.index);
+      dismissStaff(city, zoo, found.role, found.index);
       return done();
     }
     if (op.op === "swage") {
@@ -1426,45 +1442,40 @@ function applyStaff(city: CityState, zoo: ZooState, op: Extract<ZooOp, { op: "ja
     const names = zoo.janitorNames ?? [];
     if (!op.hire) {
       if (now <= 0) return fail("janitor_none");
-      fireStaffAt(zoo, "janitor", names.length - 1);
+      dismissStaff(city, zoo, "janitor", names.length - 1);
       return done();
     }
     if (now >= JANITOR.max) return fail("janitor_max");
-    if (city.funds < JANITOR.cost) return fail("funds");
-    city.funds -= JANITOR.cost;
     const used = [...names, ...(zoo.acts ?? []).map((act) => act.name)];
-    const seq = zoo.staffSeq ?? used.length;
-    const name = pickStaffFirstName(used, seq);
+    const taken = consumeReserveForHire(city, "janitor", used);
+    if (!taken) return fail("no_reserve");
     const meta = janitorMeta(zoo);
-    names.push(name);
+    names.push(taken.name);
     meta.wage.push(JANITOR.upkeep);
     meta.skill.push(0);
     meta.train.push(0);
     zoo.janitors = now + 1;
     zoo.janitorNames = names;
-    zoo.staffSeq = seq + 1;
+    zoo.staffSeq = (zoo.staffSeq ?? used.length) + 1;
     writeJanitorMeta(zoo, meta.wage, meta.skill, meta.train);
-    return done(JANITOR.cost);
+    return done(0);
   }
   if (op.op === "actfire") {
     const at = (zoo.acts ?? []).findIndex((act) => act.tile === op.tile);
     if (at < 0) return fail("act_none");
-    fireStaffAt(zoo, (zoo.acts![at].kind), at);
+    dismissStaff(city, zoo, zoo.acts![at].kind, at);
     return done();
   }
   const summary = summarize(zoo.park, zoo.habitats, rideRefs(zoo.coasters));
   if (!(summary.dist[op.tile] >= 0) || summary.grid[op.tile] !== TILE.path) return fail("act_tile");
   if ((zoo.acts ?? []).some((act) => act.tile === op.tile)) return fail("act_tile");
   if ((zoo.acts ?? []).length >= MAX_ACTS) return fail("act_max");
-  const cost = ACT_INFO[op.kind].cost;
-  if (city.funds < cost) return fail("funds");
-  city.funds -= cost;
   const used = [...(zoo.janitorNames ?? []), ...(zoo.acts ?? []).map((act) => act.name)];
-  const seq = zoo.staffSeq ?? used.length;
-  const name = pickStaffFirstName(used, seq);
-  (zoo.acts ??= []).push({ tile: op.tile, kind: op.kind, name });
-  zoo.staffSeq = seq + 1;
-  return done(cost);
+  const taken = consumeReserveForHire(city, op.kind, used);
+  if (!taken) return fail("no_reserve");
+  (zoo.acts ??= []).push({ tile: op.tile, kind: op.kind, name: taken.name });
+  zoo.staffSeq = (zoo.staffSeq ?? used.length) + 1;
+  return done(0);
 }
 
 function applyRide(city: CityState, zoo: ZooState, op: RideOp): ApplyResult {
@@ -1711,6 +1722,12 @@ export function parseZooOp(raw: unknown): ZooOp | null {
       return int(r.tile, 0, PARK_TILES - 1) && (r.kind === "mascot" || r.kind === "artist") ? { op: "act", tile: r.tile as number, kind: r.kind } : null;
     case "actfire":
       return int(r.tile, 0, PARK_TILES - 1) ? { op: "actfire", tile: r.tile as number } : null;
+    case "spost":
+    case "spostcancel": {
+      const role = r.role;
+      if (role !== "janitor" && role !== "artist" && role !== "mascot" && role !== "ranger") return null;
+      return { op: r.op, role };
+    }
     case "swage":
     case "strain":
     case "sfire": {

@@ -197,11 +197,22 @@ export function parseCommand(raw: unknown): Command | null {
     if (command.action !== "livestock" && command.action !== "wheat" && command.action !== "irrigation" && command.action !== "silo") return null;
     return { type: "farm", index: command.index as number, action: command.action };
   }
+  if (command.type === "tourism") {
+    const role = (raw as { role?: unknown }).role;
+    if (role !== "janitor" && role !== "artist" && role !== "mascot" && role !== "ranger") return null;
+    if (command.action === "post" || command.action === "postcancel") {
+      return { type: "tourism", action: command.action, role };
+    }
+    if (command.action !== "track") return null;
+    if (!Number.isInteger(command.home) || !Number.isInteger(command.slot)) return null;
+    if ((command.slot as number) < 0 || (command.slot as number) > 7) return null;
+    return { type: "tourism", action: "track", home: command.home as number, slot: command.slot as number, role };
+  }
   return null;
 }
 
 export function commandCells(command: Command): number[] {
-  if (command.type === "choose" || command.type === "order" || command.type === "zoo") return [];
+  if (command.type === "choose" || command.type === "order" || command.type === "zoo" || command.type === "tourism") return command.type === "tourism" && command.action === "track" ? [command.home] : [];
   if (command.type === "service" || command.type === "budget" || command.type === "gift" || command.type === "trade" || command.type === "farm") return [command.index];
   if (command.type === "hire") return [command.workplace, command.home];
   return command.cells;

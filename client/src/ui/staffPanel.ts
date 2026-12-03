@@ -3,18 +3,20 @@
  * selected person with wage, training, dismissal and thoughts taken from the sim.
  */
 import {
-  ACT_INFO,
   JANITOR,
   MAX_ACTS,
   SKILL_NAME,
   TRAIN_COST,
+  hireAction,
   litterShare,
   litterTotal,
   listStaff,
   nextWage,
   parkReport,
+  reserveByRole,
   staffThoughts,
   type ActKind,
+  type CityState,
   type StaffEntry,
   type StaffRole,
   type ZooOp,
@@ -34,6 +36,7 @@ export interface StaffPanelHooks {
   tick: () => number;
   hireJanitor: () => void;
   placeAct: (kind: ActKind) => void;
+  postJob: (role: "janitor" | "artist" | "mascot" | "ranger") => void;
   tool: () => string | null;
 }
 
@@ -44,6 +47,7 @@ export class StaffPanel {
   private confirmFire = false;
   private lastHtml = "";
   private zoo: ZooState | null = null;
+  private city: CityState | null = null;
   private funds = 0;
 
   constructor(private readonly hooks: StaffPanelHooks) {
@@ -56,10 +60,10 @@ export class StaffPanel {
     this.el.addEventListener("click", (event) => this.onClick(event));
   }
 
-  show(zoo: ZooState, funds: number): void {
+  show(zoo: ZooState, funds: number, city?: CityState | null): void {
     this.open = true;
     this.el.hidden = false;
-    this.render(zoo, funds);
+    this.render(zoo, funds, city);
     this.hooks.layout();
   }
 
@@ -70,8 +74,8 @@ export class StaffPanel {
     this.hooks.layout();
   }
 
-  update(zoo: ZooState, funds: number): void {
-    if (this.open) this.render(zoo, funds);
+  update(zoo: ZooState, funds: number, city?: CityState | null): void {
+    if (this.open) this.render(zoo, funds, city);
   }
 
   select(role: StaffRole, name: string): void {
@@ -95,13 +99,14 @@ export class StaffPanel {
     return crew[0] ?? null;
   }
 
-  render(zoo: ZooState, funds: number): void {
+  render(zoo: ZooState, funds: number, city?: CityState | null): void {
+    if (city !== undefined) this.city = city ?? null;
     const crew = this.crew(zoo);
     const person = this.pick(zoo);
     const report = parkReport(zoo, this.hooks.tick());
     const litter = report ? litterShare(litterTotal(zoo), report.summary.paths) : 0;
     const list = crew.length === 0
-      ? `<p class="stf-empty">Noch niemand eingestellt. Unten stellst du Hausmeister, Straßenkünstler und Maskottchen ein.</p>`
+      ? `<p class="stf-empty">Noch niemand eingestellt. Mit Reserve stellst du unten sofort ein; ohne Reserve startest du eine Stellenausschreibung.</p>`
       : `<ul class="stf-list">${crew.map((entry) => {
         const on = person && entry.role === person.role && entry.name === person.name;
         const status = entry.training ? "In Schulung" : `${euro.format(entry.wageDay)} €/Tag`;
@@ -121,31 +126,42 @@ export class StaffPanel {
     if (body) body.scrollTop = scroll;
   }
 
-  private hireBar(zoo: ZooState, funds: number): string {
+  private hireBar(zoo: ZooState, _funds: number): string {
+    const city = this.city;
     const janitors = zoo.janitors ?? 0;
     const acts = zoo.acts ?? [];
     const tool = this.hooks.tool();
-    const janitorFull = janitors >= JANITOR.max || funds < JANITOR.cost;
-    const actFull = acts.length >= MAX_ACTS;
     const artistOn = tool === "act:artist";
     const mascotOn = tool === "act:mascot";
-    const artistPoor = actFull || funds < ACT_INFO.artist.cost;
-    const mascotPoor = actFull || funds < ACT_INFO.mascot.cost;
     const actCount = acts.length;
+    const tick = this.hooks.tick();
+    const empty = { janitor: 0, artist: 0, mascot: 0, ranger: 0 };
+    const reserve = city ? reserveByRole(city, tick) : empty;
+    const janitor = city ? hireAction(city, "janitor", janitors, JANITOR.max, tick) : { kind: "post", label: "Hausmeister ausschreiben", title: "Tourismuszentrum oder Ausschreibung nötig.", enabled: true, reserve: 0 };
+    const artist = city ? hireAction(city, "artist", actCount, MAX_ACTS, tick) : { kind: "post", label: "Künstler ausschreiben", title: "", enabled: true, reserve: 0 };
+    const mascot = city ? hireAction(city, "mascot", actCount, MAX_ACTS, tick) : { kind: "post", label: "Maskottchen ausschreiben", title: "", enabled: true, reserve: 0 };
+    const ranger = city ? hireAction(city, "ranger", 0, 0, tick) : { kind: "ranger", label: "Ranger · Einsatz folgt", title: "Ranger kannst du ausbilden und in der Reserve halten. Der Einsatz im Park folgt später.", enabled: false, reserve: 0 };
+    const artistMode = artist.kind === "hire" || artist.kind === "applied";
+    const mascotMode = mascot.kind === "hire" || mascot.kind === "applied";
     const place = artistOn || mascotOn
       ? `<p class="stf-hint">Klick auf einen Weg im Park, um ${artistOn ? "den Straßenkünstler" : "das Maskottchen"} zu platzieren.</p>`
       : "";
     return `<section class="stf-hire" aria-label="Einstellen">
       <h4>Einstellen</h4>
+      <p class="stf-hint stf-hint-short">Reserve: Hausmeister ${reserve.janitor} · Künstler ${reserve.artist} · Maskottchen ${reserve.mascot} · Ranger ${reserve.ranger}. Ranger: Einsatz im Park folgt.</p>
+      <p class="stf-hint stf-hint-long">Reserve: Hausmeister ${reserve.janitor} · Künstler ${reserve.artist} · Maskottchen ${reserve.mascot} · Ranger ${reserve.ranger}. Einstellen verbraucht die Reserve und kostet kein extra Geld; der Unterhalt pro Tag bleibt. Ranger: Einsatz im Park folgt — ausbilden und in der Reserve halten geht schon.</p>
       <div class="stf-hire-row">
-        <button type="button" class="stf-hire-btn${janitorFull ? " poor" : ""}" data-act="stf-hire-janitor" ${janitorFull ? "disabled" : ""} title="Hausmeister fegen den Müll von den Wegen.">
-          <span>${toolIcon("janitor", 20)}</span><b>Hausmeister</b><small>${euro.format(JANITOR.cost)} € · ${janitors}/${JANITOR.max}</small>
+        <button type="button" class="stf-hire-btn${janitor.enabled ? "" : " poor"}" data-act="stf-hire-janitor" ${janitor.enabled ? "" : "disabled"} title="${janitor.title}">
+          <span>${toolIcon("janitor", 20)}</span><b>Hausmeister</b><small>${janitor.label}</small>
         </button>
-        <button type="button" class="stf-hire-btn${artistOn ? " on" : ""}${artistPoor ? " poor" : ""}" data-act="stf-hire-act" data-kind="artist" ${artistPoor && !artistOn ? "disabled" : ""} title="Straßenkünstler: macht gute Laune in der Nähe.">
-          <span>${toolIcon("act:artist", 20)}</span><b>Straßen&shy;künstler</b><small>${euro.format(ACT_INFO.artist.cost)} € · ${actCount}/${MAX_ACTS}</small>
+        <button type="button" class="stf-hire-btn${artistOn ? " on" : ""}${artist.enabled || artistOn ? "" : " poor"}" data-act="stf-hire-act" data-kind="artist" data-mode="${artistMode ? "hire" : artist.kind}" ${artist.enabled || artistOn ? "" : "disabled"} title="${artist.title}">
+          <span>${toolIcon("act:artist", 20)}</span><b>Straßen&shy;künstler</b><small>${artist.label}</small>
         </button>
-        <button type="button" class="stf-hire-btn${mascotOn ? " on" : ""}${mascotPoor ? " poor" : ""}" data-act="stf-hire-act" data-kind="mascot" ${mascotPoor && !mascotOn ? "disabled" : ""} title="Maskottchen: macht gute Laune in der Nähe.">
-          <span>${toolIcon("act:mascot", 20)}</span><b>Maskottchen</b><small>${euro.format(ACT_INFO.mascot.cost)} € · ${actCount}/${MAX_ACTS}</small>
+        <button type="button" class="stf-hire-btn${mascotOn ? " on" : ""}${mascot.enabled || mascotOn ? "" : " poor"}" data-act="stf-hire-act" data-kind="mascot" data-mode="${mascotMode ? "hire" : mascot.kind}" ${mascot.enabled || mascotOn ? "" : "disabled"} title="${mascot.title}">
+          <span>${toolIcon("act:mascot", 20)}</span><b>Maskottchen</b><small>${mascot.label}</small>
+        </button>
+        <button type="button" class="stf-hire-btn${ranger.enabled ? "" : " poor"}" data-act="stf-hire-ranger" ${ranger.enabled ? "" : "disabled"} title="${ranger.title}">
+          <span>${toolIcon("staff", 20)}</span><b>Ranger</b><small>${ranger.label}</small>
         </button>
       </div>
       ${place}
@@ -223,12 +239,21 @@ export class StaffPanel {
       return;
     }
     if (act === "stf-hire-janitor") {
-      this.hooks.hireJanitor();
+      const city = this.city;
+      const zoo = this.zoo;
+      if (city && zoo) {
+        const action = hireAction(city, "janitor", zoo.janitors ?? 0, JANITOR.max, this.hooks.tick());
+        if (action.kind === "post") this.hooks.postJob("janitor");
+        else this.hooks.hireJanitor();
+      } else this.hooks.hireJanitor();
       return;
     }
+    if (act === "stf-hire-ranger") return;
     if (act === "stf-hire-act") {
       const kind = target.dataset.kind === "mascot" ? "mascot" : "artist";
-      this.hooks.placeAct(kind);
+      const mode = target.dataset.mode;
+      if (mode === "hire") this.hooks.placeAct(kind);
+      else this.hooks.postJob(kind);
       this.redraw();
       return;
     }
@@ -246,6 +271,6 @@ export class StaffPanel {
 
   private redraw(): void {
     this.lastHtml = "";
-    if (this.zoo) this.render(this.zoo, this.funds);
+    if (this.zoo) this.render(this.zoo, this.funds, this.city);
   }
 }

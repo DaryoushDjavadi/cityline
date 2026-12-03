@@ -10,6 +10,8 @@ import {
   ServiceKind,
   ACT_INFO,
   JANITOR,
+  hireAction,
+  reserveByRole,
   litterShare,
   litterTotal,
   isBigTierpark,
@@ -419,6 +421,12 @@ export class ParkView {
         this.setTool(this.tool === (`act:${kind}` as ParkTool) ? null : (`act:${kind}` as ParkTool));
         this.hooks.sound("click");
       },
+      postJob: (role) => {
+        if (role === "ranger") return;
+        this.hooks.command({ op: "spost", role });
+        this.renderBuild();
+        this.hooks.sound("click");
+      },
       tool: () => this.tool,
     });
     this.overlay.append(this.staffPanel.el);
@@ -557,14 +565,14 @@ export class ParkView {
     this.renderTop(zoo);
     if (this.statsOpen) this.renderStats(zoo);
     if (this.boardOpen) this.renderBoard(zoo);
-    this.staffPanel.update(zoo, city.funds);
+    this.staffPanel.update(zoo, city.funds, city);
     if (zoo.staffNote && zoo.staffNote.tick !== this.staffNoteTick && zoo.staffNote.tick <= city.tick) {
       this.staffNoteTick = zoo.staffNote.tick;
       this.notice(zoo.staffNote.text);
     }
     this.renderStars(zoo);
     this.renderHint();
-    const staffKey = `${this.tab}:${zoo.janitors ?? 0}:${zoo.acts?.length ?? 0}:${zoo.janitorWage?.join(",") ?? ""}:${zoo.acts?.map((a) => `${a.wage ?? ""}:${a.trainUntil ?? ""}`).join(",") ?? ""}`;
+    const staffKey = `${this.tab}:${zoo.janitors ?? 0}:${zoo.acts?.length ?? 0}:${JSON.stringify(city.progress?.tourism ?? null)}`;
     if (staffKey !== this.staffKey) {
       this.staffKey = staffKey;
       if (this.tab === "staff") this.renderBuild();
@@ -608,6 +616,7 @@ export class ParkView {
     const short = window.innerHeight <= 520;
     if (!open) {
       el.style.top = "";
+      el.style.height = "";
       el.style.maxHeight = "";
       el.style.bottom = "";
       return;
@@ -619,10 +628,12 @@ export class ParkView {
         const ceiling = head.bottom + gap;
         el.style.top = `${Math.max(8, ceiling)}px`;
         el.style.bottom = `${gap}px`;
+        el.style.height = "";
         el.style.maxHeight = "none";
         return;
       }
       el.style.top = "";
+      el.style.height = "";
       el.style.maxHeight = "";
       el.style.bottom = "";
       return;
@@ -634,8 +645,10 @@ export class ParkView {
     const gap = 10;
     const ceiling = head.bottom + gap;
     const floor = (hint.height > 4 ? Math.min(hint.top, bar.top) : bar.top) - gap;
+    const height = Math.max(220, floor - ceiling);
     el.style.top = `${Math.max(8, ceiling)}px`;
-    el.style.maxHeight = `${Math.max(220, floor - ceiling)}px`;
+    el.style.height = `${height}px`;
+    el.style.maxHeight = `${height}px`;
   }
 
   /** Visual crowd size: the park's visitor count, capped for the screen. */
@@ -1405,9 +1418,24 @@ export class ParkView {
       this.setTool(this.tool === tool ? null : tool);
       this.hooks.sound("click");
     } else if (act === "janitor") {
-      this.hooks.command({ op: "janitor", hire: true });
+      const n = this.zoo()?.janitors ?? 0;
+      const action = this.city ? hireAction(this.city, "janitor", n, JANITOR.max) : null;
+      if (action?.kind === "post") this.hooks.command({ op: "spost", role: "janitor" });
+      else this.hooks.command({ op: "janitor", hire: true });
       this.renderBuild();
-      this.hooks.sound("place");
+      this.hooks.sound(action?.kind === "post" ? "click" : "place");
+    } else if (act === "staff-act") {
+      const kind = target.dataset.kind === "mascot" ? "mascot" : "artist";
+      const n = this.zoo()?.acts?.length ?? 0;
+      const action = this.city ? hireAction(this.city, kind, n, 8) : null;
+      if (action && (action.kind === "hire" || action.kind === "applied")) {
+        this.setTool(this.tool === (`act:${kind}` as ParkTool) ? null : (`act:${kind}` as ParkTool));
+        this.hooks.sound("click");
+      } else {
+        this.hooks.command({ op: "spost", role: kind });
+        this.renderBuild();
+        this.hooks.sound("click");
+      }
     } else if (act === "janitor-fire") {
       this.hooks.command({ op: "janitor", hire: false });
       this.renderBuild();
@@ -1655,7 +1683,7 @@ export class ParkView {
     const zoo = this.zoo();
     if (open && zoo) {
       this.ridePanel.hide();
-      this.staffPanel.show(zoo, this.city?.funds ?? 0);
+      this.staffPanel.show(zoo, this.city?.funds ?? 0, this.city);
     } else {
       this.staffPanel.hide();
     }
@@ -1830,11 +1858,22 @@ export class ParkView {
       const cost = costOf(kind);
       if (kind === "janitor") {
         const n = zooNow?.janitors ?? 0;
-        const hire = `<button type="button" class="pk-item${funds < cost || n >= JANITOR.max ? " poor" : ""}" data-act="janitor" title="Hausmeister fegen den Müll von den Wegen. ${euro.format(Math.round(JANITOR.upkeep * PER_DAY))} € Unterhalt pro Tag."><span>${toolIcon("janitor")}</span><b>Hausmeister</b><small>${euro.format(cost)} € · ${n}/${JANITOR.max}</small></button>`;
-        // Entlassen nur noch in der Personal-Liste, mit Nachfrage und Namen — nicht als namenloses LIFO neben dem Einstellen.
-        return hire;
+        const action = this.city ? hireAction(this.city, "janitor", n, JANITOR.max) : null;
+        const poor = !action || !action.enabled;
+        const title = action?.title ?? "Hausmeister fegen den Müll von den Wegen.";
+        const small = action?.label ?? `${n}/${JANITOR.max}`;
+        return `<button type="button" class="pk-item${poor ? " poor" : ""}" data-act="janitor" title="${title} ${euro.format(Math.round(JANITOR.upkeep * PER_DAY))} € Unterhalt pro Tag."><span>${toolIcon("janitor")}</span><b>Hausmeister</b><small>${small}</small></button>`;
       }
-      const blurb = kind === "act:artist" || kind === "act:mascot" ? `${ACT_INFO[kind.slice(4) as ActKind].name}: macht gute Laune, lindert Ärger über Warten und Gedränge in der Nähe. ${euro.format(Math.round(ACT_INFO[kind.slice(4) as ActKind].upkeep * PER_DAY))} € Unterhalt pro Tag.` : kind === "coaster" ? COASTER_BLURB : isHabitat(kind) ? HABITAT_INFO[kind].blurb : PARK_INFO[kind as ParkObject].blurb;
+      if (kind === "act:artist" || kind === "act:mascot") {
+        const role = kind.slice(4) as "artist" | "mascot";
+        const n = zooNow?.acts?.length ?? 0;
+        const action = this.city ? hireAction(this.city, role, n, 8) : null;
+        const on = this.tool === kind;
+        const poor = !on && (!action || !action.enabled);
+        const title = action?.title ?? `${ACT_INFO[role].name}: macht gute Laune in der Nähe.`;
+        return `<button type="button" class="pk-item${on ? " on" : ""}${poor ? " poor" : ""}" data-act="staff-act" data-kind="${role}" title="${title} ${euro.format(Math.round(ACT_INFO[role].upkeep * PER_DAY))} € Unterhalt pro Tag."><span>${toolIcon(kind)}</span><b>${nameOf(kind)}</b><small>${action?.label ?? ""}</small></button>`;
+      }
+      const blurb = kind === "coaster" ? COASTER_BLURB : isHabitat(kind) ? HABITAT_INFO[kind].blurb : PARK_INFO[kind as ParkObject].blurb;
       return `<button type="button" class="pk-item${this.tool === kind ? " on" : ""}${funds < cost ? " poor" : ""}" data-act="tool" data-tool="${kind}" title="${blurb}"><span>${toolIcon(kind)}</span><b>${nameOf(kind)}</b><small>${euro.format(cost)} €${kind === "path" ? " / Feld" : ""}</small></button>`;
     }).join("");
     const bpCards = tab.id === "rides" ? BLUEPRINTS.map((bp) => this.blueprintCard(bp, funds)).join("") : "";
@@ -2068,7 +2107,13 @@ export class ParkView {
       toggleGoals: (open: boolean) => this.toggleGoals(open),
       goalsOpen: () => this.goalsOpen,
       staff: () => (this.scene ? { litter: this.scene.staff.litterCount(), janitors: this.scene.staff.janitorSpots(), posts: this.scene.staff.posts.length, acts: this.scene.staff.actSpots(), labels: this.scene.staff.labels() } : null),
-      staffList: () => ({ open: this.staffPanel.open, selected: this.staffPanel.selected, crew: this.zoo() ? listStaff(this.zoo()!, this.city?.tick ?? 0) : [] }),
+      staffList: () => ({
+        open: this.staffPanel.open,
+        selected: this.staffPanel.selected,
+        crew: this.zoo() ? listStaff(this.zoo()!, this.city?.tick ?? 0) : [],
+        reserve: this.city ? reserveByRole(this.city) : null,
+        tourism: this.city?.progress?.tourism ?? null,
+      }),
       toggleStaff: (open: boolean) => this.toggleStaff(open),
       staffPick: (role: StaffRole, name: string) => this.staffPanel.select(role, name),
       boardAt: () => this.scene?.boardAt ?? null,

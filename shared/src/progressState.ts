@@ -92,6 +92,13 @@ export interface CityProgress {
   orders?: OrderBoard;
   /** Zoo: habitats' contents and animals. Missing on old saves (created on first step). */
   zoo?: ZooState;
+  /** Tourismuszentrum: trainees, reserve and job postings. Missing on old saves. */
+  tourism?: {
+    trainees: { home: number; slot: number; role?: "janitor" | "artist" | "mascot" | "ranger"; readyAt?: number }[];
+    pool: { role: "janitor" | "artist" | "mascot" | "ranger"; name?: string; home?: number; slot?: number }[];
+    hired: { role: "janitor" | "artist" | "mascot"; name: string; home?: number; slot?: number }[];
+    postings: { role: "janitor" | "artist" | "mascot" | "ranger"; started: number; readyAt: number; status: "waiting" | "applied"; applicant?: { home: number; slot: number; name: string } }[];
+  };
 }
 
 export function freshProgress(tick: number): CityProgress {
@@ -169,6 +176,7 @@ export function cloneProgress(raw: unknown): CityProgress | undefined {
     challenge,
     ...(p.orders ? { orders: cloneOrders(p.orders) } : {}),
     ...(p.zoo ? { zoo: cloneZoo(p.zoo) } : {}),
+    ...(p.tourism ? { tourism: copyTourism(p.tourism) } : {}),
   };
 }
 
@@ -226,6 +234,54 @@ function cloneOrder(raw: Partial<DeliveryOrder>): DeliveryOrder | null {
   };
 }
 
+
+
+/** Structural copy so progressState does not import tourism.ts at runtime (cycle via catalog/types). */
+function copyTourism(raw: unknown): NonNullable<CityProgress["tourism"]> | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const t = raw as NonNullable<CityProgress["tourism"]>;
+  const roleOk = (value: unknown) => value === "janitor" || value === "artist" || value === "mascot" || value === "ranger";
+  const parkRole = (value: unknown) => value === "janitor" || value === "artist" || value === "mascot";
+  const num = (value: unknown) => typeof value === "number" && Number.isFinite(value);
+  const trainees = Array.isArray(t.trainees)
+    ? t.trainees.slice(0, 64).flatMap((row) => {
+      if (!row || !num(row.home) || !num(row.slot) || row.slot < 0 || row.slot > 7) return [];
+      const entry: NonNullable<CityProgress["tourism"]>["trainees"][number] = { home: row.home | 0, slot: row.slot | 0 };
+      if (roleOk(row.role)) entry.role = row.role;
+      if (num(row.readyAt)) entry.readyAt = (row.readyAt as number) | 0;
+      return [entry];
+    })
+    : [];
+  const pool = Array.isArray(t.pool)
+    ? t.pool.slice(0, 64).flatMap((row) => {
+      if (!row || !roleOk(row.role)) return [];
+      const entry: NonNullable<CityProgress["tourism"]>["pool"][number] = { role: row.role };
+      if (typeof row.name === "string" && row.name) entry.name = row.name.slice(0, 24);
+      if (num(row.home)) entry.home = (row.home as number) | 0;
+      if (num(row.slot) && (row.slot as number) >= 0 && (row.slot as number) <= 7) entry.slot = (row.slot as number) | 0;
+      return [entry];
+    })
+    : [];
+  const hired = Array.isArray(t.hired)
+    ? t.hired.slice(0, 64).flatMap((row) => {
+      if (!row || !parkRole(row.role) || typeof row.name !== "string" || !row.name) return [];
+      const entry: NonNullable<CityProgress["tourism"]>["hired"][number] = { role: row.role, name: row.name.slice(0, 24) };
+      if (num(row.home)) entry.home = (row.home as number) | 0;
+      if (num(row.slot) && (row.slot as number) >= 0 && (row.slot as number) <= 7) entry.slot = (row.slot as number) | 0;
+      return [entry];
+    })
+    : [];
+  const postings = Array.isArray(t.postings)
+    ? t.postings.slice(0, 8).flatMap((row) => {
+      if (!row || !roleOk(row.role) || !num(row.started) || !num(row.readyAt)) return [];
+      const out: NonNullable<CityProgress["tourism"]>["postings"][number] = { role: row.role, started: row.started | 0, readyAt: row.readyAt | 0, status: row.status === "applied" ? "applied" : "waiting" };
+      const a = row.applicant;
+      if (a && num(a.home) && num(a.slot) && typeof a.name === "string" && a.name) out.applicant = { home: a.home | 0, slot: a.slot | 0, name: a.name.slice(0, 24) };
+      return [out];
+    })
+    : [];
+  return { trainees, pool, hired, postings };
+}
 
 export function ensureProgress(city: CityState): CityProgress {
   if (!city.progress) city.progress = freshProgress(city.tick);

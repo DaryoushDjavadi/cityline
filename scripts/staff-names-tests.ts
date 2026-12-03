@@ -5,7 +5,7 @@
  */
 import {
   JANITOR, MAX_ACTS, STAFF_FIRST_NAMES, STAFF_ROLE, GRID_SIZE, ServiceKind, Zone,
-  applyCommand, assignMissingStaffNames, cellIndex, cloneZoo, createCity, ensureProgress,
+  applyCommand, grantReserve, assignMissingStaffNames, cellIndex, cloneZoo, createCity, ensureProgress,
   parkIndex, pickStaffFirstName, staffLabel, stepZoo, zooOf,
   type CityState, type ZooOp,
 } from "../shared/src/index.ts";
@@ -53,6 +53,9 @@ function park(seed = 11): CityState {
 
 {
   const city = park();
+  grantReserve(city, "janitor", 6);
+  grantReserve(city, "artist", 8);
+  grantReserve(city, "mascot", 8);
   ok(run(city, { op: "janitor", hire: true }).ok && run(city, { op: "janitor", hire: true }).ok, "hire two janitors");
   const names = zoo(city).janitorNames ?? [];
   ok(names.length === 2 && names[0] !== names[1], `two different first names (${names.join(", ")})`);
@@ -77,6 +80,9 @@ function park(seed = 11): CityState {
 {
   // Old save: only a janitor count, no names. Load twice and after many ticks — same names.
   const city = park(21);
+  grantReserve(city, "janitor", 6);
+  grantReserve(city, "artist", 8);
+  grantReserve(city, "mascot", 8);
   ok(run(city, { op: "janitor", hire: true }).ok && run(city, { op: "janitor", hire: true }).ok, "hire for snapshot");
   const raw = JSON.parse(JSON.stringify(zoo(city))) as { janitors?: number; janitorNames?: string[]; acts?: unknown; staffSeq?: number };
   delete raw.janitorNames;
@@ -88,6 +94,9 @@ function park(seed = 11): CityState {
   ok(first.janitorNames![0] === "Rudi" && first.janitorNames![1] === "Bernd", "old two-janitor save becomes Rudi and Bernd");
   ok(JSON.stringify(first.janitorNames) === JSON.stringify(second.janitorNames), "two loads of the same nameless save agree");
   const city2 = park(21);
+  grantReserve(city2, "janitor", 6);
+  grantReserve(city2, "artist", 8);
+  grantReserve(city2, "mascot", 8);
   // Put the nameless staff onto a live city via a cloned zoo... we check assignMissing + ticks on a loaded zoo.
   const loaded = cloneZoo(raw)!;
   const afterTicks = cloneZoo(JSON.parse(JSON.stringify(loaded)))!;
@@ -104,6 +113,9 @@ function park(seed = 11): CityState {
 
 {
   const city = park(5);
+  grantReserve(city, "janitor", 6);
+  grantReserve(city, "artist", 8);
+  grantReserve(city, "mascot", 8);
   ok(run(city, { op: "janitor", hire: true }).ok, "hire one");
   const first = zoo(city).janitorNames![0];
   ok(run(city, { op: "janitor", hire: false }).ok, "fire");
@@ -121,6 +133,9 @@ function park(seed = 11): CityState {
 
 {
   const city = park(9);
+  grantReserve(city, "janitor", 6);
+  grantReserve(city, "artist", 8);
+  grantReserve(city, "mascot", 8);
   for (let k = 0; k < JANITOR.max; k += 1) ok(run(city, { op: "janitor", hire: true }).ok, "hire to max");
   const tiles = [15, 16, 17, 18, 19, 21, 22, 23].map((y) => P(20, y));
   for (let i = 0; i < MAX_ACTS; i += 1) ok(run(city, { op: "act", tile: tiles[i], kind: i % 2 ? "mascot" : "artist" }).ok, "act");
