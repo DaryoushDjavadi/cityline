@@ -321,7 +321,7 @@ export class ParkView {
           this.hooks.closeHabitat();
           if (this.tool) this.setTool(null);
         }
-        this.previewKey = "";
+        this.previewKey = "~";
         this.editorPreview();
         this.renderHint();
         requestAnimationFrame(() => this.updateInset());

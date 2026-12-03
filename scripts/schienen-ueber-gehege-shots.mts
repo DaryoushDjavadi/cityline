@@ -63,7 +63,16 @@ async function clean(page: Page): Promise<void> {
 }
 
 const shot = async (page: Page, name: string) => {
+  // Built-track shots: back to the select tool (real click) so no station-placement ghost stays in view.
+  if (/^(hoch-|quer-)?0(4|6|7)/.test(name)) {
+    await page.locator('#pk-build [data-act="select"]').first().click({ timeout: 3000 }).catch(() => undefined);
+    await page.waitForTimeout(250);
+  }
   await clean(page);
+  // Park the pointer on the top bar so no station-placement hover ghost is left in the picture.
+  const vp = page.viewportSize();
+  if (vp) await page.mouse.move(vp.width / 2, 24);
+  await page.waitForTimeout(250);
   await page.screenshot({ path: path.join(SHOTS, name) });
 };
 
@@ -153,6 +162,9 @@ async function pieceInfo(page: Page, piece: string): Promise<{ bad: boolean; tex
 
 async function closeRide(page: Page): Promise<boolean> {
   // The panel's × is data-act="rp-close". "Schließen" in the editor is close-track (auto-complete).
+  // Fertig leaves the editor (no ghost), then × closes the panel.
+  if (await page.locator('#ride-panel [data-act="edit-done"]').count()) await clickNow(page, '#ride-panel [data-act="edit-done"]');
+  await page.waitForTimeout(250);
   await clickNow(page, '#ride-panel [data-act="rp-close"]');
   await page.locator("#ride-panel").waitFor({ state: "hidden", timeout: 3000 }).catch(() => undefined);
   await page.waitForTimeout(200);
