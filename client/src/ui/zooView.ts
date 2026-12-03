@@ -221,6 +221,7 @@ export class ZooView {
     if (this.cell !== cell) {
       if (this.building) this.setBuilding(false);
       this.selectAnimal(-1, false);
+      this.tab = "overview";
     }
     this.cell = cell;
     this.panel.hidden = false;
