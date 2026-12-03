@@ -194,9 +194,9 @@ export const BUILD_MENU: BuildCategory[] = [
     id: "zoo",
     label: "Zoo",
     icon: "zoo",
-    blurb: "Tierpark bauen und betreten: Gehege, Wege, Stände und Deko wie im Zoo Tycoon. Glückliche Tiere locken Besucher an.",
+    blurb: "Erlebnispark bauen und betreten: Gehege, Wege, Stände und Deko wie im Zoo Tycoon. Glückliche Tiere locken Besucher an.",
     items: [
-      service("tierpark", ServiceKind.Tierpark, "Tierpark", ["Straße direkt daneben", "Einmal pro Stadt"], undefined, "Tierpark"),
+      service("tierpark", ServiceKind.Tierpark, "Erlebnispark", ["Straße direkt daneben", "Einmal pro Stadt"], undefined, "Erlebnispark"),
     ],
   },
 ];

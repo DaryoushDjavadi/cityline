@@ -679,7 +679,7 @@ export class ParkCrowd {
       const b = pts[pts.length - 1];
       pts.push({ x: b.x + (b.x - a.x) * 0.5, y: b.y + (b.y - a.y) * 0.5 });
     }
-    let d = 0.12 + slot * 0.42;
+    let d = 0.12 + slot * 0.3;
     for (let k = 0; k < pts.length - 1; k += 1) {
       const a = pts[k];
       const b = pts[k + 1];

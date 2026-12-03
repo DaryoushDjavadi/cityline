@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.54",
+    at: "3. Dez 2026, 01:17 Uhr",
+    title: "Erlebnispark und gezeichnete Symbole",
+    items: [
+      "Der Tierpark heißt jetzt überall „Erlebnispark“ (Baumenü, Eingang, Panels, Meldungen). Alte Spielstände laden unverändert.",
+      "Statt Emoji gibt es gezeichnete Symbole im Stil von RollerCoaster Tycoon: Gedankenblasen der Besucher (glücklich, begeistert, übel, Herz, „Zu teuer“ mit Münze) und kleine Tiergesichter für alle 18 Arten, dazu die Park-Bauleiste, Statistik, Panels und Kopfzeile.",
+      "Warteschlangen sehen mehr nach RCT aus: Geländer mit gelbem Handlauf auf beiden Seiten, die Besucher stehen dichter hintereinander.",
+      "Handy: Das Eintritts-Panel ist kompakter und wird unten nicht mehr abgeschnitten.",
+    ],
+  },
+  {
     version: "0.53",
     at: "3. Dez 2026, 01:01 Uhr",
     title: "Warteschlangen, breite Wege und Eintrittspreis",

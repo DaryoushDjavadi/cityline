@@ -31,6 +31,7 @@ import {
   type ZooOp,
   type ZooState,
 } from "../../../shared/src/index.ts";
+import { drawn } from "./icons.ts";
 import type { Cue } from "../audio/sfx.ts";
 
 export interface RideHooks {
@@ -69,7 +70,7 @@ export const PIECE_REASON: Record<string, string> = {
 function setHtml(el: HTMLElement, html: string): void {
   if (el.dataset.html === html) return;
   el.dataset.html = html;
-  el.innerHTML = html;
+  el.innerHTML = drawn(html);
 }
 
 function level(value: number): string {
