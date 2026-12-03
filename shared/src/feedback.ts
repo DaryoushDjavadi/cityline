@@ -3,7 +3,7 @@
  * prices, queues, ride ratings, habitats, toilets, benches, crowding). Pure and deterministic: no clock,
  * no random numbers – the same ZooState gives the same board on every client (coop) and after a reload.
  */
-import { PARK_INFO, type ParkObject, type RideSpot } from "./park.ts";
+import { PARK_INFO, PARK_TILES, TILE, type ParkObject, type RideSpot } from "./park.ts";
 import { HABITAT_INFO, HABITAT_SPACE, parkReport, spaceUsed, speciesInfo, type Habitat, type ZooState } from "./zoo.ts";
 
 export type FbCategory = "lob" | "beschwerde" | "wunsch";
@@ -109,13 +109,21 @@ export function parkFeedback(zoo: ZooState): FbReport | null {
   const entranceTile = zoo.park.entrance;
   const spotOf = (kind: ParkObject): FbTarget | null => {
     const spot = summary.spots[kind][0];
-    return spot ? { kind: "spot", tile: spot.tile, label: PARK_INFO[kind].name } : null;
+    return spot ? { kind: "spot", tile: spot.tile, label: kind === "toilet" ? "Toilette" : PARK_INFO[kind].name } : null;
   };
   const gate: FbTarget = { kind: "spot", tile: entranceTile, label: "Eingang" };
+  /** A toilet that exists in the park but has no path to it (not in `spots`). */
+  const lostToilet = (): FbTarget | null => {
+    for (let tile = 0; tile < PARK_TILES; tile += 1) if (summary.grid[tile] === TILE.toilet) return { kind: "spot", tile, label: "Toilette" };
+    return null;
+  };
 
   // ---- toilets, benches, bins, decor
   const needed = Math.ceil(visitors / 60);
-  if (n("toilet") === 0) {
+  if (n("toilet") === 0 && summary.counts.toilet > 0) {
+    // Toilets stand there, but nobody can walk to them: point at them.
+    add({ topic: "toilets", title: "Toiletten", subject: "", category: "wunsch", icon: "toilet", people: people(0.25), target: lostToilet(), say: ["Die Toiletten sind da, aber es führt kein Weg hin.", "Ein Weg zu den Toiletten wäre schön, ich komme nicht hin.", "Zu den Toiletten kommt man nicht, bitte einen Weg bauen."] });
+  } else if (n("toilet") === 0) {
     add({ topic: "toilets", title: "Toiletten", subject: "", category: "beschwerde", icon: "toilet", people: people(visitors > 20 ? 0.3 : 0.12), target: gate, say: ["Wo sind hier die Toiletten? Ich finde keine.", "Keine Toilette im ganzen Park – das geht so nicht.", "Mit Kindern ohne Toilette ist das echt anstrengend."] });
   } else if (n("toilet") < needed) {
     add({ topic: "toilets", title: "Toiletten", subject: "", category: "wunsch", icon: "toilet", people: people(0.25), target: spotOf("toilet"), say: ["Bitte mehr Toiletten, die Schlange ist lang.", "Für so viele Besucher braucht es noch eine Toilette.", "Eine zweite Toilette wäre schön."] });

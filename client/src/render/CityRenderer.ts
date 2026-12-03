@@ -33,6 +33,8 @@ import {
   tierparkRoadSide,
   vegetationRoll,
   vertexHeight,
+  cityGroundY,
+  scatterHash as scatter,
   vertexSand,
   waterDir,
   type BiomeId,
@@ -197,6 +199,7 @@ export class CityRenderer {
   private readonly radiusRing: THREE.InstancedMesh;
   private readonly births = new Map<number, number>();
   private readonly locks: THREE.InstancedMesh;
+  private walkSpot: { x: number; z: number } | null = null;
   private readonly carMeshes = new Map<string, THREE.InstancedMesh>();
   private readonly carSlots = new Map<string, number>();
   private readonly corners: THREE.InstancedMesh;
@@ -230,6 +233,7 @@ export class CityRenderer {
   private readonly powerOutMaterial: THREE.SpriteMaterial;
   private readonly waterOutMaterial: THREE.SpriteMaterial;
   private badgeTime = 0;
+  private walking = false;
   private readonly hover: THREE.LineLoop;
   private readonly peerMarks: THREE.Group[] = [];
   private readonly graph = new Map<number, number[]>();
@@ -592,6 +596,42 @@ export class CityRenderer {
     this.decorations = on;
   }
 
+  /** Debug check: how far trees and stones float above (or sink into) the terrain under them. */
+  groundError(): { trees: number; stones: number; count: number } {
+    const city = this.shown;
+    if (!city) return { trees: 0, stones: 0, count: 0 };
+    const m = new THREE.Matrix4();
+    const p = new THREE.Vector3();
+    let trees = 0;
+    let stones = 0;
+    let count = 0;
+    const scan = (mesh: THREE.InstancedMesh, lift: (scaleY: number) => number): number => {
+      let worst = 0;
+      for (let slot = 0; slot < mesh.count; slot += 1) {
+        mesh.getMatrixAt(slot, m);
+        p.setFromMatrixPosition(m);
+        const sy = new THREE.Vector3().setFromMatrixScale(m).y;
+        worst = Math.max(worst, Math.abs(p.y - lift(sy) - cityGroundY(city, p.x, p.z)));
+        count += 1;
+      }
+      return worst;
+    };
+    for (const mesh of this.treeMeshes.values()) trees = Math.max(trees, scan(mesh, () => 0));
+    stones = scan(this.stones, (sy) => (sy * 0.3) / 0.7);
+    return { trees, stones, count };
+  }
+
+  /** First-person walk: hides floating badges. */
+  setWalking(on: boolean, x = 0, z = 0): void {
+    this.walking = on;
+    this.walkSpot = on ? { x, z } : null;
+    // Overhead cables, pipes and their poles are map overlays: at eye height they become black bars across the view.
+    this.cables.visible = !on;
+    this.pipeMesh.visible = !on;
+    this.poles.visible = !on;
+    this.smileys.visible = !on;
+  }
+
   /** Fresh builds pop in for a short beat. */
   noteBuilt(cells: readonly number[]): void {
     const now = performance.now();
@@ -732,7 +772,11 @@ export class CityRenderer {
         if (shape) {
           const powered = (city.utility[index] & (POWER_BIT | WATER_BIT)) === (POWER_BIT | WATER_BIT);
           const nightWarm = this.nightLit && (city.utility[index] & POWER_BIT) !== 0;
-          this.placeModel(shape.key, world.x, world.z, powered ? (nightWarm ? 0xfff1d2 : 0xffffff) : 0x8d847c, index, this.heightOf(index));
+          // Houses face their street and get a small colour variation (one fixed tint per cell).
+          const farm = city.zones[index] === Zone.Farm;
+          const tint = farm ? 0xffffff : HOUSE_TINTS[scatter(x * 7 + 3, y * 5 + 1) % HOUSE_TINTS.length];
+          const base = powered ? (nightWarm ? 0xfff1d2 : 0xffffff) : 0x8d847c;
+          this.placeModel(shape.key, world.x, world.z, multiplyColor(base, tint), index, this.heightOf(index), farm ? 0 : roadFacing(city, x, y));
         }
       }
 
@@ -766,15 +810,15 @@ export class CityRenderer {
           const mesh = this.treeMeshes.get(key) ?? this.treeMeshes.get("tree0");
           const slot = this.treeSlots.get(key) ?? this.treeSlots.get("tree0") ?? 0;
           if (mesh && slot < CAP) {
-            this.put(mesh, slot, world.x + jx, this.heightOf(index), world.z + jz, 2.4 + (canopy % 3) * 0.35, tall * 1.15, 2.4, (scatter(x, y) % 6) * 0.5, 0xffffff);
+            this.put(mesh, slot, world.x + jx, cityGroundY(city, world.x + jx, world.z + jz), world.z + jz, 2.4 + (canopy % 3) * 0.35, tall * 1.15, 2.4, (scatter(x, y) % 6) * 0.5, 0xffffff);
             this.treeSlots.set(key, slot + 1);
           }
         } else if (this.quality.level !== "low" && !cellFlattened(city, index) && this.heightOf(index) > 0.55 && vegetationRoll(x + 2, y + 9, seed) < 36 && tufts < 400) {
-          this.put(this.tufts, tufts, world.x + jx * 0.4, this.heightOf(index), world.z + jz * 0.4, 1.3, 1.1 + (canopy % 3) * 0.2, 1.3, (scatter(x, y) % 6) * 0.4, 0xffffff);
+          this.put(this.tufts, tufts, world.x + jx * 0.4, cityGroundY(city, world.x + jx * 0.4, world.z + jz * 0.4), world.z + jz * 0.4, 1.3, 1.1 + (canopy % 3) * 0.2, 1.3, (scatter(x, y) % 6) * 0.4, 0xffffff);
           tufts += 1;
         } else if (vegetationRoll(x + 11, y + 5, seed) < stoneChance) {
           const size = 1.1 + (scatter(y, x) % 4) * 0.35;
-          this.put(this.stones, stones, world.x + jx, this.heightOf(index) + size * 0.35, world.z + jz, size, size * 0.7, size * 0.85, (scatter(x, y) % 5) * 0.4, biome === "arid" ? 0xa89878 : 0x8d877c);
+          this.put(this.stones, stones, world.x + jx, cityGroundY(city, world.x + jx, world.z + jz) + size * 0.3, world.z + jz, size, size * 0.7, size * 0.85, (scatter(x, y) % 5) * 0.4, biome === "arid" ? 0xa89878 : 0x8d877c);
           stones += 1;
         }
       }
@@ -868,31 +912,33 @@ export class CityRenderer {
     this.zoo.update(this.zooTime);
     this.badgeTime += dt;
     const bob = Math.sin(this.badgeTime * 2.4) * 0.35;
+    // Walking at eye height: the floating help badges would be giant discs in the face, so they shrink to nothing.
+    const bk = this.walking ? 0 : 1;
     const pulse = 1 + Math.sin(this.badgeTime * 4.2) * 0.12;
     for (const sprite of this.idleBadges) {
       if (!sprite.visible) continue;
       sprite.position.y = Number(sprite.userData.baseY) + bob;
-      sprite.scale.setScalar(4.8);
+      sprite.scale.setScalar(4.8 * bk);
     }
     for (const sprite of this.jobBadges) {
       if (!sprite.visible) continue;
       sprite.position.y = Number(sprite.userData.baseY) + bob * 0.7;
-      sprite.scale.setScalar(4.6);
+      sprite.scale.setScalar(4.6 * bk);
     }
     for (const sprite of this.utilityBadges) {
       if (!sprite.visible) continue;
       sprite.position.y = Number(sprite.userData.baseY) + bob;
-      sprite.scale.setScalar((Number(sprite.userData.scale) || 5.4) * pulse);
+      sprite.scale.setScalar((Number(sprite.userData.scale) || 5.4) * pulse * bk);
     }
     for (const sprite of this.powerOutBadges) {
       if (!sprite.visible) continue;
       sprite.position.y = Number(sprite.userData.baseY) + bob;
-      sprite.scale.setScalar((Number(sprite.userData.scale) || 8.2) * pulse);
+      sprite.scale.setScalar((Number(sprite.userData.scale) || 8.2) * pulse * bk);
     }
     for (const sprite of this.waterOutBadges) {
       if (!sprite.visible) continue;
       sprite.position.y = Number(sprite.userData.baseY) + bob;
-      sprite.scale.setScalar((Number(sprite.userData.scale) || 8.2) * pulse);
+      sprite.scale.setScalar((Number(sprite.userData.scale) || 8.2) * pulse * bk);
     }
     if (this.birthSlots.length > 0) this.animateBirths();
     this.flightTime += dt;
@@ -901,7 +947,9 @@ export class CityRenderer {
     const dayAmt = 1 - nightAmount(climate.hour);
     this.ambient.paint(this.flightTime, dayAmt, this.quality.level !== "low", this.quality.level !== "low");
     // Clouds drift slowly instead of hanging still.
-    this.atmosphere.clouds.position.set(Math.sin(this.seaTime * 0.012) * 46, 0, Math.cos(this.seaTime * 0.009) * 22);
+    // At eye height the low clouds would hang overhead like faceted rocks: lift and widen them so they read as distant sky.
+    this.atmosphere.clouds.position.set(Math.sin(this.seaTime * 0.012) * 46, this.walking ? 70 : 0, Math.cos(this.seaTime * 0.009) * 22);
+    this.atmosphere.clouds.scale.setScalar(this.walking ? 2.4 : 1);
     if (this.shown) {
       this.paintCranes();
       this.paintFoam();
@@ -1137,6 +1185,8 @@ export class CityRenderer {
       const kind = this.carMeshes.has(walker.kind) ? walker.kind : "sedan";
       const mesh = this.carMeshes.get(kind);
       if (!mesh) continue;
+      // A passing car must not swallow the walker's view (its dark roof fills the screen at eye height).
+      if (this.walkSpot && Math.hypot(walker.x - this.walkSpot.x, walker.z - this.walkSpot.z) < 7) continue;
       const slot = this.carSlots.get(kind) ?? 0;
       if (slot >= 80) continue;
       this.put(mesh, slot, walker.x, y, walker.z, 1, 1, 1, rotY, walker.color);
@@ -1475,7 +1525,7 @@ export class CityRenderer {
         const px = world.x + ox;
         const pz = world.z + oz;
         if (poles < 400) {
-          this.put(this.lampPoles, poles, px, crest + 2.1, pz, 1, 4.2, 1, 0, 0x3a3f46);
+          this.put(this.lampPoles, poles, px, crest + 2.1, pz, 1, 4.2, 1, 0, 0x6a717a);
           poles += 1;
         }
         if (bulbs < 400) {
@@ -2224,12 +2274,6 @@ function cornerGeometry(inner: number, outer: number, yBottom: number, yTop: num
   return geometry;
 }
 
-function scatter(x: number, y: number): number {
-  let value = Math.imul(x ^ 0x5bd1e995, 0x27d4eb2d) ^ Math.imul(y ^ 0x85ebca6b, 0x165667b1);
-  value = Math.imul(value ^ (value >>> 13), 0xc2b2ae35);
-  return (value ^ (value >>> 16)) >>> 0;
-}
-
 function nearestRoad(city: CityState, home: number, roads: number[]): number {
   if (roads.length === 0) return home;
   const origin = cellCoords(city, home);
@@ -2620,6 +2664,16 @@ function islandSurface(city: CityState): { ground: THREE.BufferGeometry; plot: T
 }
 
 /** Angle that turns a model's +z side toward the first orthogonal road (Tierpark gate). */
+const HOUSE_TINTS = [0xffffff, 0xffe9d6, 0xf4efe0, 0xe4eef6, 0xfbe0dc, 0xe7f2de, 0xf7ecc8, 0xeadff0];
+
+/** Channel-wise product of two 0xRRGGBB colours. */
+function multiplyColor(a: number, b: number): number {
+  const r = (((a >> 16) & 255) * ((b >> 16) & 255)) / 255;
+  const g = (((a >> 8) & 255) * ((b >> 8) & 255)) / 255;
+  const bl = ((a & 255) * (b & 255)) / 255;
+  return (Math.round(r) << 16) | (Math.round(g) << 8) | Math.round(bl);
+}
+
 export function roadFacing(city: CityState, x: number, y: number): number {
   for (const dir of [{ dx: 0, dy: 1 }, { dx: 0, dy: -1 }, { dx: 1, dy: 0 }, { dx: -1, dy: 0 }]) {
     const nx = x + dir.dx;

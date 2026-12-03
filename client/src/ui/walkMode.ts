@@ -1,0 +1,318 @@
+/**
+ * First-person walk mode ("Zu Fuß"), shared by the city and the Erlebnispark: eye-height camera,
+ * WASD + mouse look (pointer lock) on the desktop, a virtual joystick + drag-to-look on touch. The host
+ * (city or park) says what is solid, how high the ground is, where to put the camera and what a click
+ * opens. While walking, every other input on the canvas and keyboard is swallowed so the build tools
+ * and camera controls of the normal view cannot fire by accident. Escape or the HUD button leaves.
+ */
+export interface WalkHost {
+  /** Eye height above the ground and walking speed in world units per second. */
+  eye: number;
+  speed: number;
+  canvas(): HTMLCanvasElement | null;
+  /** True where a person (circle) cannot stand. */
+  blocked(x: number, z: number): boolean;
+  groundY(x: number, z: number): number;
+  /** Put the camera there (yaw 0 looks along −z; positive pitch looks up). */
+  pose(x: number, y: number, z: number, yaw: number, pitch: number): void;
+  /** Something was built on top of the walker: the nearest free spot (null = stay). */
+  rescue?(x: number, z: number): { x: number; z: number } | null;
+  /** Click / tap (client px; centre of the view when the pointer is locked). True when it opened something. */
+  pick(clientX: number, clientY: number, locked: boolean): boolean;
+  /** Walk mode ended (button, Escape, or the host closed). */
+  ended(): void;
+}
+
+const LOOK_MOUSE = 0.0022;
+const LOOK_TOUCH = 0.0042;
+const PITCH_MAX = 1.25;
+const STICK_R = 46;
+const WALK_KEYS = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "ShiftLeft", "ShiftRight"]);
+
+export class WalkMode {
+  active = false;
+  x = 0;
+  z = 0;
+  y = 0;
+  yaw = 0;
+  pitch = 0;
+  /** Stick deflection −1…1 (touch). */
+  private stickX = 0;
+  private stickY = 0;
+  private readonly keys = new Set<string>();
+  private readonly looks = new Map<number, { x: number; y: number; sx: number; sy: number; t: number; moved: boolean; type: string }>();
+  private stickPointer = -1;
+  private locked = false;
+  private selfRelease = false;
+  private canvas: HTMLCanvasElement | null = null;
+  readonly hud: HTMLElement;
+  private readonly knob: HTMLElement;
+  private readonly stick: HTMLElement;
+  private readonly note: HTMLElement;
+  private readonly listeners: { target: EventTarget; type: string; fn: (event: any) => void; options: AddEventListenerOptions }[] = [];
+
+  constructor(private readonly host: WalkHost, where: "city" | "park") {
+    this.hud = document.createElement("div");
+    this.hud.id = `walk-hud-${where}`;
+    this.hud.className = "walk-hud";
+    this.hud.hidden = true;
+    this.hud.innerHTML = `
+      <button type="button" class="walk-exit" aria-label="Zu Fuß beenden"><b>×</b><span>Beenden</span></button>
+      <p class="walk-note" role="status"></p>
+      <i class="walk-cross" aria-hidden="true"></i>
+      <div class="walk-stick" aria-label="Laufen"><i class="walk-knob"></i></div>`;
+    this.knob = this.hud.querySelector(".walk-knob") as HTMLElement;
+    this.stick = this.hud.querySelector(".walk-stick") as HTMLElement;
+    this.note = this.hud.querySelector(".walk-note") as HTMLElement;
+    this.hud.querySelector(".walk-exit")!.addEventListener("click", () => this.exit());
+    // The joystick is plain DOM above the canvas.
+    this.stick.addEventListener("pointerdown", (event) => {
+      if (this.stickPointer >= 0) return;
+      this.stickPointer = event.pointerId;
+      this.stick.setPointerCapture(event.pointerId);
+      this.hud.classList.add("touched");
+      this.moveStick(event);
+      event.preventDefault();
+    });
+    this.stick.addEventListener("pointermove", (event) => {
+      if (event.pointerId === this.stickPointer) this.moveStick(event);
+    });
+    const release = (event: PointerEvent) => {
+      if (event.pointerId !== this.stickPointer) return;
+      this.stickPointer = -1;
+      this.stickX = 0;
+      this.stickY = 0;
+      this.knob.style.transform = "";
+    };
+    this.stick.addEventListener("pointerup", release);
+    this.stick.addEventListener("pointercancel", release);
+    document.body.append(this.hud);
+  }
+
+  private moveStick(event: PointerEvent): void {
+    const rect = this.stick.getBoundingClientRect();
+    let dx = event.clientX - (rect.left + rect.width / 2);
+    let dy = event.clientY - (rect.top + rect.height / 2);
+    const len = Math.hypot(dx, dy);
+    if (len > STICK_R) {
+      dx = (dx / len) * STICK_R;
+      dy = (dy / len) * STICK_R;
+    }
+    this.stickX = Math.abs(dx) < 5 ? 0 : dx / STICK_R;
+    this.stickY = Math.abs(dy) < 5 ? 0 : dy / STICK_R;
+    this.knob.style.transform = `translate(${dx.toFixed(0)}px, ${dy.toFixed(0)}px)`;
+  }
+
+  get pointerLocked(): boolean {
+    return this.locked;
+  }
+
+  /** Short line under the exit button (what you can do right now). */
+  say(text: string): void {
+    if (this.note.textContent !== text) this.note.textContent = text;
+  }
+
+  enter(x: number, z: number, yaw: number): void {
+    if (this.active) return;
+    this.canvas = this.host.canvas();
+    if (!this.canvas) return;
+    this.active = true;
+    this.x = x;
+    this.z = z;
+    this.yaw = yaw;
+    this.pitch = -0.06;
+    this.y = this.host.groundY(x, z) + this.host.eye;
+    this.keys.clear();
+    this.looks.clear();
+    this.stickX = this.stickY = 0;
+    this.stickPointer = -1;
+    this.hud.hidden = false;
+    document.body.dataset.walk = "on";
+    const coarse = window.matchMedia("(pointer: coarse)").matches;
+    this.say(coarse ? "Links laufen, rechts wischen zum Umsehen, tippen öffnet" : "WASD laufen · Maus umsehen · Klick öffnet · Esc beendet");
+    const canvas = this.canvas;
+    const swallow = (event: Event) => {
+      event.stopImmediatePropagation();
+    };
+    this.on(window, "keydown", (event: KeyboardEvent) => this.onKey(event, true), { capture: true });
+    this.on(window, "keyup", (event: KeyboardEvent) => this.onKey(event, false), { capture: true });
+    this.on(window, "blur", () => this.keys.clear(), {});
+    this.on(canvas, "pointerdown", (event: PointerEvent) => this.onDown(event), { capture: true });
+    this.on(canvas, "pointermove", (event: PointerEvent) => this.onMove(event), { capture: true });
+    this.on(window, "pointerup", (event: PointerEvent) => this.onUp(event), { capture: true });
+    this.on(window, "pointercancel", (event: PointerEvent) => this.onUp(event, true), { capture: true });
+    this.on(canvas, "wheel", (event: Event) => { event.preventDefault(); swallow(event); }, { capture: true, passive: false });
+    this.on(canvas, "contextmenu", (event: Event) => { event.preventDefault(); swallow(event); }, { capture: true });
+    this.on(document, "pointerlockchange", () => this.onLockChange(), {});
+    this.lock();
+    this.apply();
+  }
+
+  exit(): void {
+    if (!this.active) return;
+    this.active = false;
+    for (const l of this.listeners.splice(0)) l.target.removeEventListener(l.type, l.fn, l.options);
+    this.releaseLock();
+    this.keys.clear();
+    this.looks.clear();
+    this.hud.hidden = true;
+    this.hud.classList.remove("touched");
+    delete document.body.dataset.walk;
+    this.host.ended();
+  }
+
+  private on(target: EventTarget, type: string, fn: (event: any) => void, options: AddEventListenerOptions): void {
+    target.addEventListener(type, fn, options);
+    this.listeners.push({ target, type, fn, options });
+  }
+
+  // ------------------------------------------------------------ pointer lock
+
+  private lock(): void {
+    const canvas = this.canvas;
+    if (!canvas || window.matchMedia("(pointer: coarse)").matches) return;
+    try {
+      const result = (canvas.requestPointerLock as () => Promise<void> | void)();
+      if (result && typeof (result as Promise<void>).catch === "function") (result as Promise<void>).catch(() => undefined);
+    } catch {
+      // Drag-to-look still works.
+    }
+  }
+
+  /** Free the mouse (a panel opened) without leaving the walk. */
+  releaseLock(): void {
+    if (document.pointerLockElement) {
+      this.selfRelease = true;
+      document.exitPointerLock();
+    }
+  }
+
+  private onLockChange(): void {
+    const now = document.pointerLockElement === this.canvas && !!this.canvas;
+    const was = this.locked;
+    this.locked = now;
+    if (!now && was) {
+      if (this.selfRelease) this.selfRelease = false;
+      else this.exit();
+    }
+  }
+
+  // ------------------------------------------------------------ input
+
+  private onKey(event: KeyboardEvent, down: boolean): void {
+    const target = event.target as HTMLElement | null;
+    if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    event.stopImmediatePropagation();
+    if (down && event.code === "Escape") {
+      event.preventDefault();
+      this.exit();
+      return;
+    }
+    if (WALK_KEYS.has(event.code)) {
+      event.preventDefault();
+      if (down) this.keys.add(event.code);
+      else this.keys.delete(event.code);
+    }
+  }
+
+  private onDown(event: PointerEvent): void {
+    event.stopImmediatePropagation();
+    if (event.button > 0 && event.pointerType === "mouse") return;
+    this.looks.set(event.pointerId, { x: event.clientX, y: event.clientY, sx: event.clientX, sy: event.clientY, t: performance.now(), moved: false, type: event.pointerType });
+    try {
+      this.canvas?.setPointerCapture(event.pointerId);
+    } catch {
+      // not capturable (synthetic)
+    }
+  }
+
+  private onMove(event: PointerEvent): void {
+    event.stopImmediatePropagation();
+    if (this.locked && event.pointerType === "mouse") {
+      this.look(event.movementX, event.movementY, LOOK_MOUSE);
+      return;
+    }
+    const look = this.looks.get(event.pointerId);
+    if (!look) return;
+    const dx = event.clientX - look.x;
+    const dy = event.clientY - look.y;
+    look.x = event.clientX;
+    look.y = event.clientY;
+    if (Math.hypot(event.clientX - look.sx, event.clientY - look.sy) > 8) look.moved = true;
+    if (look.moved) this.look(dx, dy, look.type === "mouse" ? LOOK_MOUSE * 1.3 : LOOK_TOUCH);
+  }
+
+  private onUp(event: PointerEvent, cancelled = false): void {
+    const look = this.looks.get(event.pointerId);
+    if (!look) return;
+    event.stopImmediatePropagation();
+    this.looks.delete(event.pointerId);
+    if (cancelled || look.moved || performance.now() - look.t > 650) return;
+    // A click or tap.
+    let x = event.clientX;
+    let y = event.clientY;
+    if (this.locked) {
+      const rect = this.canvas!.getBoundingClientRect();
+      x = rect.left + rect.width / 2;
+      y = rect.top + rect.height / 2;
+    }
+    const opened = this.host.pick(x, y, this.locked);
+    if (opened) this.releaseLock();
+    else if (look.type === "mouse" && !this.locked) this.lock();
+  }
+
+  private look(dx: number, dy: number, k: number): void {
+    this.yaw -= dx * k;
+    this.pitch = Math.max(-PITCH_MAX, Math.min(PITCH_MAX, this.pitch - dy * k));
+  }
+
+  // ------------------------------------------------------------ per frame
+
+  update(dt: number): void {
+    if (!this.active) return;
+    if (this.host.rescue && this.host.blocked(this.x, this.z)) {
+      const free = this.host.rescue(this.x, this.z);
+      if (free) {
+        this.x = free.x;
+        this.z = free.z;
+      }
+    }
+    const turn = (this.keys.has("ArrowLeft") ? 1 : 0) - (this.keys.has("ArrowRight") ? 1 : 0);
+    this.yaw += turn * dt * 1.8;
+    let fwd = (this.keys.has("KeyW") || this.keys.has("ArrowUp") ? 1 : 0) - (this.keys.has("KeyS") || this.keys.has("ArrowDown") ? 1 : 0) - this.stickY;
+    let side = (this.keys.has("KeyD") ? 1 : 0) - (this.keys.has("KeyA") ? 1 : 0) + this.stickX;
+    const len = Math.hypot(fwd, side);
+    if (len > 1) {
+      fwd /= len;
+      side /= len;
+    }
+    if (len > 0.001) {
+      const run = this.keys.has("ShiftLeft") || this.keys.has("ShiftRight") ? 1.9 : 1;
+      const step = this.host.speed * run * dt;
+      const sin = Math.sin(this.yaw);
+      const cos = Math.cos(this.yaw);
+      const dx = (-sin * fwd + cos * side) * step;
+      const dz = (-cos * fwd - sin * side) * step;
+      // Small sub-steps so a fast frame cannot jump through a thin fence.
+      const parts = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.25));
+      for (let k = 0; k < parts; k += 1) this.slide(dx / parts, dz / parts);
+    }
+    const goal = this.host.groundY(this.x, this.z) + this.host.eye;
+    this.y += (goal - this.y) * Math.min(1, dt * 12);
+    this.apply();
+  }
+
+  /** Move; if blocked, slide along one axis. */
+  private slide(dx: number, dz: number): void {
+    if (!this.host.blocked(this.x + dx, this.z + dz)) {
+      this.x += dx;
+      this.z += dz;
+    } else if (dx !== 0 && !this.host.blocked(this.x + dx, this.z)) this.x += dx;
+    else if (dz !== 0 && !this.host.blocked(this.x, this.z + dz)) this.z += dz;
+  }
+
+  private apply(): void {
+    this.host.pose(this.x, this.y, this.z, this.yaw, this.pitch);
+  }
+}

@@ -1,0 +1,173 @@
+/**
+ * First-person walk mode (Zu Fuß): where a person can stand. Pure functions over the city and the
+ * Erlebnispark grids, so the client collision and the tests use the same rules. Nothing here is saved.
+ */
+import { CELL_SIZE, cellIndex, cellToWorld, inBounds, worldToCell } from "./grid.ts";
+import { isBridge, isLine, isPipe, isRoad, isWater } from "./city.ts";
+import { isBeach, vegetationRoll, vertexHeight } from "./terrain.ts";
+import { PARK_SIZE, PARK_TILE, TILE, walkable } from "./park.ts";
+import { ServiceKind, Zone, type CityState } from "./types.ts";
+
+/** Person size: eye height, body radius, walking speeds (world units per second). */
+export const WALK_EYE = 1.7;
+export const WALK_RADIUS = 0.42;
+export const CITY_WALK_SPEED = 6;
+export const PARK_WALK_SPEED = 3.6;
+
+/** Cheap integer hash for jitter (the renderer scatters trees with it, so collision matches the picture). */
+export function scatterHash(x: number, y: number): number {
+  let value = Math.imul(x ^ 0x5bd1e995, 0x27d4eb2d) ^ Math.imul(y ^ 0x85ebca6b, 0x165667b1);
+  value = Math.imul(value ^ (value >>> 13), 0xc2b2ae35);
+  return (value ^ (value >>> 16)) >>> 0;
+}
+
+/** Tree standing on a city cell (same rule as the renderer), or null. World position. */
+export function cityTreeAt(city: CityState, x: number, y: number): { x: number; z: number } | null {
+  if (!inBounds(city, x, y)) return null;
+  const index = cellIndex(city, x, y);
+  if (isRoad(city, index) || isLine(city, index) || isPipe(city, index) || city.zones[index] !== Zone.None || city.services[index] !== ServiceKind.None || isWater(city, index) || isBeach(city, index)) return null;
+  const forest = city.gen?.forest ?? 50;
+  const seed = city.gen?.seed ?? 1;
+  if (vegetationRoll(x, y, seed) >= forest * 0.72) return null;
+  const world = cellToWorld(city, x, y);
+  const jx = ((scatterHash(x + 3, y) % 7) - 3) * 0.7;
+  const jz = ((scatterHash(x, y + 5) % 7) - 3) * 0.7;
+  return { x: world.x + jx, z: world.z + jz };
+}
+
+const TREE_R = 0.8;
+
+/** Is this single point inside something solid? */
+export function cityPointBlocked(city: CityState, wx: number, wz: number): boolean {
+  const cell = worldToCell(city, wx, wz);
+  if (!cell) return true;
+  const index = cellIndex(city, cell.x, cell.y);
+  if (isWater(city, index) && !isBridge(city, index)) return true;
+  const service = city.services[index];
+  if (service !== ServiceKind.None && service !== ServiceKind.Lamp && service !== ServiceKind.Park) return true;
+  if (city.levels[index] > 0 && city.zones[index] !== Zone.None) return true;
+  for (let dy = -1; dy <= 1; dy += 1) {
+    for (let dx = -1; dx <= 1; dx += 1) {
+      const tree = cityTreeAt(city, cell.x + dx, cell.y + dy);
+      if (tree && Math.hypot(tree.x - wx, tree.z - wz) < TREE_R) return true;
+    }
+  }
+  return false;
+}
+
+/** A person (circle) at a world point: blocked by buildings, trees, water (bridges are fine) and the map edge. */
+export function cityBlocked(city: CityState, wx: number, wz: number, r = WALK_RADIUS): boolean {
+  const d = r * 0.72;
+  return cityPointBlocked(city, wx, wz) || cityPointBlocked(city, wx + r, wz) || cityPointBlocked(city, wx - r, wz) || cityPointBlocked(city, wx, wz + r) || cityPointBlocked(city, wx, wz - r)
+    || cityPointBlocked(city, wx + d, wz + d) || cityPointBlocked(city, wx - d, wz - d) || cityPointBlocked(city, wx + d, wz - d) || cityPointBlocked(city, wx - d, wz + d);
+}
+
+/** Ground (terrain, bridge deck) height under a world point. */
+export function cityGroundY(city: CityState, wx: number, wz: number): number {
+  const u = wx / CELL_SIZE + city.width / 2;
+  const v = wz / CELL_SIZE + city.height / 2;
+  const cell = worldToCell(city, wx, wz);
+  if (cell) {
+    const index = cellIndex(city, cell.x, cell.y);
+    if (isBridge(city, index)) return isWater(city, index) ? 3.05 : 1.45;
+  }
+  const x0 = Math.floor(u);
+  const y0 = Math.floor(v);
+  const fx = u - x0;
+  const fy = v - y0;
+  const h00 = vertexHeight(city, x0, y0);
+  const h10 = vertexHeight(city, x0 + 1, y0);
+  const h01 = vertexHeight(city, x0, y0 + 1);
+  const h11 = vertexHeight(city, x0 + 1, y0 + 1);
+  return (h00 * (1 - fx) + h10 * fx) * (1 - fy) + (h01 * (1 - fx) + h11 * fx) * fy;
+}
+
+/** The free spot nearest to a wanted point (roads first), or null when the whole neighbourhood is solid. */
+export function cityStart(city: CityState, wx: number, wz: number): { x: number; z: number } | null {
+  const center = worldToCell(city, wx, wz) ?? { x: city.width >> 1, y: city.height >> 1 };
+  let best = null as { x: number; z: number; score: number } | null;
+  for (let radius = 0; radius <= 14; radius += 1) {
+    for (let dy = -radius; dy <= radius; dy += 1) {
+      for (let dx = -radius; dx <= radius; dx += 1) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== radius) continue;
+        const x = center.x + dx;
+        const y = center.y + dy;
+        if (!inBounds(city, x, y)) continue;
+        const at = cellToWorld(city, x, y);
+        if (cityBlocked(city, at.x, at.z, WALK_RADIUS * 1.6)) continue;
+        const score = Math.hypot(dx, dy) - (isRoad(city, cellIndex(city, x, y)) ? 1.2 : 0);
+        if (!best || score < best.score) best = { x: at.x, z: at.z, score };
+      }
+    }
+    if (best && radius >= Math.ceil(best.score) + 1) break;
+  }
+  return best ? { x: best.x, z: best.z } : null;
+}
+
+/**
+ * A start on a normal street among houses: a straight road cell near a wanted point with buildings beside it
+ * (houses count double), free of obstacles, looking along the street. Falls back to the nearest free spot.
+ */
+export function cityStreetStart(city: CityState, wx: number, wz: number, reach = 22): { x: number; z: number; yaw: number } | null {
+  const center = worldToCell(city, wx, wz) ?? { x: city.width >> 1, y: city.height >> 1 };
+  const solid = (x: number, y: number): number => {
+    if (!inBounds(city, x, y)) return 0;
+    const i = cellIndex(city, x, y);
+    if (city.levels[i] > 0 && city.zones[i] !== Zone.None) return 2;
+    const service = city.services[i];
+    return service !== ServiceKind.None && service !== ServiceKind.Lamp && service !== ServiceKind.Park ? 1 : 0;
+  };
+  const road = (x: number, y: number): boolean => inBounds(city, x, y) && isRoad(city, cellIndex(city, x, y));
+  let best = null as { x: number; y: number; yaw: number; score: number } | null;
+  for (let dy = -reach; dy <= reach; dy += 1) {
+    for (let dx = -reach; dx <= reach; dx += 1) {
+      const x = center.x + dx;
+      const y = center.y + dy;
+      if (!road(x, y) || isBridge(city, cellIndex(city, x, y))) continue;
+      const alongX = road(x - 1, y) && road(x + 1, y);
+      const alongY = road(x, y - 1) && road(x, y + 1);
+      if (alongX === alongY) continue; // junction, corner or dead end
+      const sides = alongX ? solid(x, y - 1) + solid(x, y + 1) : solid(x - 1, y) + solid(x + 1, y);
+      if (sides < 1) continue;
+      const at = cellToWorld(city, x, y);
+      if (cityBlocked(city, at.x, at.z, WALK_RADIUS * 1.6)) continue;
+      // Walk toward the longer free stretch of the street.
+      const run = (sx: number, sy: number): number => { let n = 0; while (n < 12 && road(x + sx * (n + 1), y + sy * (n + 1))) n += 1; return n; };
+      const forward = alongX ? (run(1, 0) >= run(-1, 0) ? { sx: 1, sy: 0 } : { sx: -1, sy: 0 }) : run(0, 1) >= run(0, -1) ? { sx: 0, sy: 1 } : { sx: 0, sy: -1 };
+      const slope = Math.abs(cityGroundY(city, at.x, at.z) - cityGroundY(city, at.x + forward.sx * 8, at.z + forward.sy * 8));
+      const score = Math.min(sides, 3) * -2 + Math.hypot(dx, dy) * 0.12 + slope * 0.6 - Math.min(run(forward.sx, forward.sy), 6) * 0.15;
+      if (!best || score < best.score) best = { x: at.x, y: at.z, yaw: Math.atan2(-forward.sx, -forward.sy), score };
+    }
+  }
+  if (best) return { x: best.x, z: best.y, yaw: best.yaw };
+  const near = cityStart(city, wx, wz);
+  return near ? { ...near, yaw: 0 } : null;
+}
+
+// ---------------------------------------------------------------- Erlebnispark
+
+export const PARK_HALF_WORLD = (PARK_SIZE * PARK_TILE) / 2;
+/** A support post of a coaster (world position). */
+export interface Post {
+  x: number;
+  z: number;
+}
+
+const parkFree = (code: number) => code === TILE.grass || walkable(code) || code === TILE.flowers;
+
+function parkPointBlocked(grid: Uint8Array, posts: Post[], wx: number, wz: number): boolean {
+  const tx = Math.floor((wx + PARK_HALF_WORLD) / PARK_TILE);
+  const ty = Math.floor((wz + PARK_HALF_WORLD) / PARK_TILE);
+  if (tx < 0 || ty < 0 || tx >= PARK_SIZE || ty >= PARK_SIZE) return true;
+  if (!parkFree(grid[ty * PARK_SIZE + tx])) return true;
+  for (const post of posts) if (Math.abs(post.x - wx) < 0.3 && Math.abs(post.z - wz) < 0.3) return true;
+  return false;
+}
+
+/** A person at a world point in the park: habitats (fence line), stands, objects, coaster ground track and posts, map edge. */
+export function parkBlocked(grid: Uint8Array, posts: Post[], wx: number, wz: number, r = WALK_RADIUS): boolean {
+  if (Math.abs(wx) > PARK_HALF_WORLD - r || Math.abs(wz) > PARK_HALF_WORLD - r) return true;
+  const d = r * 0.72;
+  return parkPointBlocked(grid, posts, wx, wz) || parkPointBlocked(grid, posts, wx + r, wz) || parkPointBlocked(grid, posts, wx - r, wz) || parkPointBlocked(grid, posts, wx, wz + r) || parkPointBlocked(grid, posts, wx, wz - r)
+    || parkPointBlocked(grid, posts, wx + d, wz + d) || parkPointBlocked(grid, posts, wx - d, wz - d) || parkPointBlocked(grid, posts, wx + d, wz - d) || parkPointBlocked(grid, posts, wx - d, wz + d);
+}

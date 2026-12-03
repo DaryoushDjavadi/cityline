@@ -30,6 +30,8 @@ export const TILE = {
   habitat: 11,
   /** Only in occupancy grids: roller coaster track or station (see coaster.ts). */
   coaster: 12,
+  /** Only in occupancy grids: the notice board beside the gate (reserved, never built over, never demolished). */
+  board: 13,
 } as const;
 
 export type ParkObject = "path" | "food" | "drink" | "souvenir" | "bench" | "bin" | "toilet" | "tree" | "flowers" | "entrance";
@@ -153,9 +155,28 @@ export function habitatFits(anchor: number): boolean {
 }
 
 /** Tile codes including habitat footprints and roller coasters. */
+/**
+ * The tile of the notice board: one step inside of the gate, two steps along the edge. That keeps clear of the welcome stands
+ * (one step along) and of the 5x5 habitat blocks that sit beside the entrance path.
+ * Pure function of the entrance, so every client and the server agree. −1 when it would be outside the park.
+ */
+export function boardTile(park: { entrance: number }): number {
+  if (!(park.entrance >= 0 && park.entrance < PARK_TILES)) return -1;
+  const { x, y } = parkXY(park.entrance);
+  const ix = x === 0 ? 1 : x === PARK_SIZE - 1 ? -1 : 0;
+  const iy = y === 0 ? 1 : y === PARK_SIZE - 1 ? -1 : 0;
+  if (ix === 0 && iy === 0) return -1;
+  const tx = x + ix + (iy !== 0 ? 2 : 0);
+  const ty = y + iy + (ix !== 0 ? 2 : 0);
+  return tx < 0 || ty < 0 || tx >= PARK_SIZE || ty >= PARK_SIZE ? -1 : parkIndex(tx, ty);
+}
+
 export function occupancy(park: ParkState, habitats: ParkHabitatRef[], rides: RideRef[] = []): Uint8Array {
   const grid = new Uint8Array(PARK_TILES);
   for (let i = 0; i < PARK_TILES; i += 1) grid[i] = tileAt(park, i);
+  // The board takes its tile only while it is still meadow (older parks may have built there already).
+  const board = boardTile(park);
+  if (board >= 0 && grid[board] === TILE.grass) grid[board] = TILE.board;
   for (const habitat of habitats) {
     if (!habitatFits(habitat.cell)) continue;
     for (const tile of habitatTiles(habitat.cell)) grid[tile] = TILE.habitat;

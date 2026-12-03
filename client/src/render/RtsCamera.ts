@@ -22,6 +22,9 @@ export class RtsCamera {
   /** Ground (+ building) height under a world point; set by the game. */
   heightAt: ((x: number, z: number) => number) | null = null;
 
+  /** First-person walk ("Zu Fuß"): camera pose set by the walk mode; the orbit state is kept and comes back on exit. */
+  walking = false;
+  private saved: { x: number; z: number; distance: number; fov: number; near: number } | null = null;
   private readonly keys = new Set<string>();
   private dragging: "pan" | "orbit" | null = null;
   private dragMoved = false;
@@ -151,7 +154,40 @@ export class RtsCamera {
     this.distance = 178;
   }
 
+  /** Eye-height pose: yaw 0 looks along −z, positive pitch looks up. The target follows so the city's detail and sound follow too. */
+  setWalkPose(x: number, y: number, z: number, yaw: number, pitch: number): void {
+    if (!this.saved) {
+      this.saved = { x: this.target.x, z: this.target.z, distance: this.distance, fov: this.camera.fov, near: this.camera.near };
+      this.walking = true;
+      this.zoomGoal = null;
+      this.focusEase = null;
+      this.dragging = null;
+      this.camera.fov = this.camera.aspect < 0.8 ? 78 : 70;
+      this.camera.near = 0.08;
+      this.camera.updateProjectionMatrix();
+    }
+    this.target.set(x, 0, z);
+    this.distance = MIN_DISTANCE;
+    this.camera.position.set(x, y, z);
+    const cp = Math.cos(pitch);
+    this.camera.lookAt(x - Math.sin(yaw) * cp, y + Math.sin(pitch), z - Math.cos(yaw) * cp);
+  }
+
+  /** Back to the orbit camera exactly where it was. */
+  endWalk(): void {
+    const saved = this.saved;
+    this.saved = null;
+    this.walking = false;
+    if (!saved) return;
+    this.target.set(saved.x, 0, saved.z);
+    this.distance = saved.distance;
+    this.camera.fov = saved.fov;
+    this.camera.near = saved.near;
+    this.camera.updateProjectionMatrix();
+  }
+
   update(dt: number): void {
+    if (this.walking) return;
     if (this.zoomGoal !== null) {
       const anchor = this.zoomAnchor;
       const before = anchor ? this.groundPoint(anchor.x, anchor.y, anchor.rect) : null;

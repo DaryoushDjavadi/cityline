@@ -1014,7 +1014,7 @@ function applyPark(city: CityState, zoo: ZooState, op: Extract<ZooOp, { op: "pbu
       } else if (grid[tile] === TILE.habitat) {
         const habitat = habitatAtTile(zoo.habitats, tile);
         if (habitat) gone.add(habitat.cell);
-      } else if (grid[tile] !== TILE.grass && grid[tile] !== TILE.entrance) changes.set(tile, TILE.grass);
+      } else if (grid[tile] !== TILE.grass && grid[tile] !== TILE.entrance && grid[tile] !== TILE.board) changes.set(tile, TILE.grass);
     }
     if (changes.size === 0 && gone.size === 0 && rides.size === 0) return fail("park_nothing");
     writeTiles(park, changes);
