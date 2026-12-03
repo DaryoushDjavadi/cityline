@@ -46,6 +46,9 @@ import {
   RIDE_STATES,
   STATION_COST,
   blockGrid,
+  blueprintById,
+  blueprintCost,
+  blueprintProblem,
   cleanCoasters,
   cleanPrice,
   closeRoute,
@@ -856,6 +859,8 @@ export type ZooOp =
   | { op: "pclear"; cells: number[] }
   /** Roller coaster: new station (3 tiles from `tile` in `dir`), pieces, undo, auto-close, delete. */
   | { op: "cstation"; tile: number; dir: number }
+  /** Roller coaster: a ready-made layout (Blueprint id) with its station on `tile`, facing `dir`. */
+  | { op: "cblueprint"; bp: string; tile: number; dir: number }
   | { op: "cpiece"; coaster: number; piece: PieceKind }
   | { op: "cundo"; coaster: number }
   | { op: "cclose"; coaster: number }
@@ -900,7 +905,7 @@ export function applyZoo(city: CityState, op: ZooOp): ApplyResult {
   if (!zoo) return fail("zoo_off");
   syncPark(city, zoo);
   if (op.op === "pbuild" || op.op === "pclear") return applyPark(city, zoo, op);
-  if (op.op === "cstation" || op.op === "cpiece" || op.op === "cundo" || op.op === "cclose" || op.op === "cdelete" || op.op === "cstate" || op.op === "cprice" || op.op === "sprice" || op.op === "cqueue" || op.op === "eprice") return applyRide(city, zoo, op);
+  if (op.op === "cstation" || op.op === "cblueprint" || op.op === "cpiece" || op.op === "cundo" || op.op === "cclose" || op.op === "cdelete" || op.op === "cstate" || op.op === "cprice" || op.op === "sprice" || op.op === "cqueue" || op.op === "eprice") return applyRide(city, zoo, op);
   if (op.op === "care" || op.op === "rename" || op.op === "release") {
     const animal = zoo.animals.find((entry) => entry.id === op.animal);
     if (!animal) return fail("zoo_gone");
@@ -1068,7 +1073,7 @@ function retrack(coaster: Coaster): void {
   delete coaster.stats;
 }
 
-type RideOp = Extract<ZooOp, { op: "cstation" | "cpiece" | "cundo" | "cclose" | "cdelete" | "cstate" | "cprice" | "sprice" | "cqueue" | "eprice" }>;
+type RideOp = Extract<ZooOp, { op: "cstation" | "cblueprint" | "cpiece" | "cundo" | "cclose" | "cdelete" | "cstate" | "cprice" | "sprice" | "cqueue" | "eprice" }>;
 
 function applyRide(city: CityState, zoo: ZooState, op: RideOp): ApplyResult {
   const park = zoo.park;
@@ -1103,6 +1108,33 @@ function applyRide(city: CityState, zoo: ZooState, op: RideOp): ApplyResult {
     // A queue line from the nearest path to the station comes with it when the money is there.
     const queue = autoQueue(park, zoo.habitats, coasters, made);
     let spent = STATION_COST;
+    if (queue && city.funds >= queue.length * QUEUE_COST) {
+      made.queue = queue;
+      city.funds -= queue.length * QUEUE_COST;
+      spent += queue.length * QUEUE_COST;
+    }
+    return done(spent);
+  }
+  if (op.op === "cblueprint") {
+    const bp = blueprintById(op.bp);
+    if (!bp) return fail("coaster_gone");
+    if (coasters.length >= MAX_COASTERS) return fail("coaster_max");
+    const problem = blueprintProblem(blockGrid(park, zoo.habitats, coasters), op.tile, op.dir, bp);
+    if (problem) return fail(problem);
+    const cost = blueprintCost(bp);
+    if (city.funds < cost) return fail("funds");
+    city.funds -= cost;
+    zoo.coasterSeq = Math.max(zoo.coasterSeq ?? 1, ...coasters.map((entry) => entry.id + 1));
+    const names = new Set(coasters.map((entry) => entry.name));
+    let name = bp.name;
+    for (let k = 2; names.has(name); k += 1) name = `${bp.name} ${k}`;
+    const made: Coaster = { id: zoo.coasterSeq++, name, station: op.tile, dir: op.dir, pieces: [...bp.pieces], state: "closed", price: DEFAULT_RIDE_PRICE, riders: 0, revenue: 0 };
+    coasters.push(made);
+    let spent = cost;
+    // Ratings are known right away (the layout is proven), so it can open without a test run.
+    const stats = rateCoaster(made, sceneryNear(occupancy(park, zoo.habitats, rideRefs(coasters)), made));
+    if (stats) made.stats = stats;
+    const queue = autoQueue(park, zoo.habitats, coasters, made);
     if (queue && city.funds >= queue.length * QUEUE_COST) {
       made.queue = queue;
       city.funds -= queue.length * QUEUE_COST;
@@ -1249,6 +1281,8 @@ export function parseZooOp(raw: unknown): ZooOp | null {
     }
     case "cstation":
       return int(r.tile, 0, PARK_TILES - 1) && int(r.dir, 0, 3) ? { op: "cstation", tile: r.tile as number, dir: r.dir as number } : null;
+    case "cblueprint":
+      return typeof r.bp === "string" && blueprintById(r.bp) && int(r.tile, 0, PARK_TILES - 1) && int(r.dir, 0, 3) ? { op: "cblueprint", bp: r.bp as string, tile: r.tile as number, dir: r.dir as number } : null;
     case "cpiece":
       return int(r.coaster, 0, 0x7fffffff) && PIECE_KINDS.includes(r.piece as PieceKind) ? { op: "cpiece", coaster: r.coaster as number, piece: r.piece as PieceKind } : null;
     case "cundo":

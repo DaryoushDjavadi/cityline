@@ -19,11 +19,17 @@ import {
   PARK_INFO,
   PARK_SIZE,
   STANDS,
+  BLUEPRINTS,
+  DIR_NAMES,
   STATION_COST,
   TILE,
   ZOO_EVERY,
   animalsIn,
   blockGrid,
+  blueprintById,
+  blueprintCost,
+  blueprintProblem,
+  blueprintStats,
   coasterAtTile,
   dragLine,
   rideRefs,
@@ -42,6 +48,7 @@ import {
   speciesInfo,
   summarize,
   type CityState,
+  type Blueprint,
   type CrowdEvent,
   type HabitatType,
   type ParkBuild,
@@ -55,6 +62,7 @@ import { gfxProfile, loadGfxPreset } from "../render/quality.ts";
 import { drawn, moodIcon, speciesIcon, toolIcon } from "./icons.ts";
 import { type BuildState, type ZooPark } from "./zooView.ts";
 import { RidePanel } from "./ridePanel.ts";
+import { blueprintThumb } from "./blueprintThumb.ts";
 
 export interface ParkHooks {
   command: (op: ZooOp) => void;
@@ -80,7 +88,7 @@ export interface ParkHooks {
   flash: (text: string) => void;
 }
 
-export type ParkTool = ParkBuild | "clear" | "coaster" | null;
+export type ParkTool = ParkBuild | "clear" | "coaster" | `bp:${string}` | null;
 
 
 const RIDE_ICON: Record<string, string> = { thrilled: "thrilled", happy: "happy", queasy: "queasy", pricey: "pricey" };
@@ -97,6 +105,9 @@ const COASTER_BLURB = "Station (3 Felder) direkt an einen Weg setzen, dann die S
 const euro = new Intl.NumberFormat("de-DE");
 const PER_DAY = DAY_TICKS / ZOO_EVERY;
 const isHabitat = (kind: ParkTool): kind is HabitatType => !!kind && (HABITAT_TYPES as string[]).includes(kind);
+
+const bpOf = (tool: ParkTool): Blueprint | null => (typeof tool === "string" && tool.startsWith("bp:") ? blueprintById(tool.slice(3)) : null);
+const rate = (value: number) => `${Math.round(value * 10) / 10}`.replace(".", ",");
 
 function nameOf(kind: ParkBuild | "coaster"): string {
   if (kind === "coaster") return "Achterbahn";
@@ -147,6 +158,8 @@ export class ParkView {
   readonly ridePanel: RidePanel;
   /** Preferred station direction (R turns); the ghost picks the first that fits. */
   private stationDir = 0;
+  private pendingBp = false;
+  private bpKey = "";
   /** Station just placed: open its editor when it shows up in the state. */
   private pendingStation = -1;
   private previewKey = "";
@@ -250,7 +263,7 @@ export class ParkView {
         else this.close();
         return;
       }
-      if (event.code === "KeyR" && this.tool === "coaster") {
+      if (event.code === "KeyR" && (this.tool === "coaster" || bpOf(this.tool))) {
         this.stationDir = (this.stationDir + 1) % 4;
         this.preview();
       }
@@ -377,11 +390,13 @@ export class ParkView {
     }
     this.scene.sync(zoo, city.tick);
     if (this.pendingStation >= 0) {
-      const made = zoo.coasters?.find((coaster) => coaster.station === this.pendingStation && coaster.pieces.length === 0);
+      const made = zoo.coasters?.find((coaster) => coaster.station === this.pendingStation && (this.pendingBp || coaster.pieces.length === 0));
       if (made) {
         this.pendingStation = -1;
+        const fromBp = this.pendingBp;
+        this.pendingBp = false;
         this.setTool(null);
-        this.ridePanel.showCoaster(city, made.id, true);
+        this.ridePanel.showCoaster(city, made.id, !fromBp);
       }
     }
     this.ridePanel.update(city);
@@ -665,7 +680,7 @@ export class ParkView {
         this.pinch = { dist: Math.hypot(a.x - b.x, a.y - b.y), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
         return;
       }
-      const buildDrag = event.button === 0 && this.tool && this.tool !== "entrance" && this.tool !== "coaster" && !isHabitat(this.tool);
+      const buildDrag = event.button === 0 && this.tool && this.tool !== "entrance" && this.tool !== "coaster" && !bpOf(this.tool) && !isHabitat(this.tool);
       if (buildDrag) {
         const tile = this.scene!.pick(event.clientX, event.clientY).tile;
         if (tile >= 0) this.drag = { start: tile, tile };
@@ -759,6 +774,16 @@ export class ParkView {
       this.hooks.sound("place");
       return;
     }
+    const bp = bpOf(this.tool);
+    if (bp) {
+      if (tile < 0) return;
+      const fit = this.blueprintFit(bp, tile);
+      this.pendingStation = tile;
+      this.pendingBp = true;
+      this.hooks.command({ op: "cblueprint", bp: bp.id, tile, dir: fit.dir });
+      this.hooks.sound("place");
+      return;
+    }
     if (isHabitat(this.tool)) {
       if (tile < 0) return;
       this.hooks.command({ op: "pbuild", kind: this.tool, cells: [this.anchorFor(tile)] });
@@ -823,7 +848,7 @@ export class ParkView {
 
   private commitDrag(start: number, end: number): void {
     const tool = this.tool;
-    if (!tool || tool === "coaster") return;
+    if (!tool || tool === "coaster" || bpOf(tool)) return;
     const cells = this.dragCells(start, end);
     if (cells.length === 0) return;
     if (tool === "clear") {
@@ -837,7 +862,7 @@ export class ParkView {
       this.notice("Hier ist schon etwas gebaut.");
       return;
     }
-    this.hooks.command({ op: "pbuild", kind: tool, cells: free });
+    this.hooks.command({ op: "pbuild", kind: tool as ParkBuild, cells: free });
     this.hooks.sound("place");
   }
 
@@ -916,6 +941,25 @@ export class ParkView {
     return best >= 0 ? { dir: best, problem: null } : { dir: this.stationDir, problem: first };
   }
 
+  /**
+   * Direction for a ready-made layout at a hovered tile: the preferred one (R turns it) if the whole
+   * circuit fits, else the next direction that does. `problem` is set when none fits.
+   */
+  private blueprintFit(bp: Blueprint, tile: number): { dir: number; problem: string | null } {
+    const zoo = this.zoo();
+    if (!zoo?.park) return { dir: this.stationDir, problem: "park_none" };
+    const grid = blockGrid(zoo.park, zoo.habitats, zoo.coasters ?? []);
+    let first: string | null = null;
+    for (let k = 0; k < 4; k += 1) {
+      const dir = (this.stationDir + k) % 4;
+      const problem = blueprintProblem(grid, tile, dir, bp);
+      if (!problem) return { dir, problem: null };
+      first ??= problem;
+      if (k === 0) first = problem;
+    }
+    return { dir: this.stationDir, problem: first };
+  }
+
   /** Track editor: preview of the next piece at the open end (only rebuilt when something changed). */
   private editorPreview(): void {
     const scene = this.scene;
@@ -958,9 +1002,33 @@ export class ParkView {
     if (!scene) return;
     const grid = this.grid();
     const tool = this.tool;
-    if (tool !== "coaster") scene.coasters.setStationGhost(-1, 0, false);
+    const bp = bpOf(tool);
+    if (tool !== "coaster" && !bp) scene.coasters.setStationGhost(-1, 0, false);
+    if (!bp && this.bpKey) {
+      scene.coasters.setBlueprintGhost(null, false);
+      this.bpKey = "";
+      this.previewKey = "~";
+    }
     if (!grid || !tool) {
       scene.setGhost([], null);
+      return;
+    }
+    if (bp) {
+      scene.setGhost([], null);
+      if (this.hover < 0) {
+        this.bpKey = "";
+        scene.coasters.setBlueprintGhost(null, false);
+        return scene.coasters.setStationGhost(-1, 0, false);
+      }
+      const fit = this.blueprintFit(bp, this.hover);
+      const ok = !fit.problem && (this.city?.funds ?? 0) >= blueprintCost(bp);
+      const key = `${bp.id}:${this.hover}:${fit.dir}:${ok}`;
+      scene.coasters.setStationGhost(this.hover, fit.dir, ok);
+      if (key !== this.bpKey) {
+        this.bpKey = key;
+        scene.coasters.setBlueprintGhost({ station: this.hover, dir: fit.dir, pieces: bp.pieces }, ok);
+      }
+      this.previewKey = "";
       return;
     }
     if (tool === "coaster") {
@@ -1006,6 +1074,11 @@ export class ParkView {
     else if (act === "tab") {
       this.tab = target.dataset.tab ?? "habitat";
       this.renderBuild();
+      this.hooks.sound("click");
+    } else if (act === "rot") {
+      this.stationDir = (this.stationDir + 1) % 4;
+      this.renderBuild();
+      this.preview();
       this.hooks.sound("click");
     } else if (act === "wide") {
       this.wide = !this.wide;
@@ -1060,6 +1133,8 @@ export class ParkView {
       const blurb = kind === "coaster" ? COASTER_BLURB : isHabitat(kind) ? HABITAT_INFO[kind].blurb : PARK_INFO[kind as ParkObject].blurb;
       return `<button type="button" class="pk-item${this.tool === kind ? " on" : ""}${funds < cost ? " poor" : ""}" data-act="tool" data-tool="${kind}" title="${blurb}"><span>${toolIcon(kind)}</span><b>${nameOf(kind)}</b><small>${euro.format(cost)} €${kind === "path" ? " / Feld" : ""}</small></button>`;
     }).join("");
+    const bpCards = tab.id === "rides" ? BLUEPRINTS.map((bp) => this.blueprintCard(bp, funds)).join("") : "";
+    const rotBtn = bpOf(this.tool) ? `<button type="button" class="pk-item pk-rot" data-act="rot" title="Vorlage drehen (R)"><span>↻</span><b>Drehen</b><small>${DIR_NAMES[this.stationDir]}</small></button>` : "";
     const wideBtn = tab.id === "paths"
       ? `<button type="button" class="pk-item${this.wide ? " on" : ""}" data-act="wide" title="Breiter Weg: zwei Felder breit, die Besucher verteilen sich"><span>${toolIcon("wide")}</span><b>Breiter Weg</b><small>${this.wide ? "an · 2 Felder" : "aus · 1 Feld"}</small></button>`
       : "";
@@ -1069,7 +1144,7 @@ export class ParkView {
       return { name, left: el?.scrollLeft ?? 0, top: el?.scrollTop ?? 0 };
     });
     const before = this.build.dataset.html;
-    setHtml(this.build, `<div class="pk-items">${items}${wideBtn}</div><div class="pk-tabs">${tabs}</div>`);
+    setHtml(this.build, `<div class="pk-items">${items}${bpCards}${rotBtn}${wideBtn}</div><div class="pk-tabs">${tabs}</div>`);
     if (before !== this.build.dataset.html) {
       for (const { name, left, top } of saved) {
         const el = this.build.querySelector<HTMLElement>(`.${name}`);
@@ -1080,6 +1155,18 @@ export class ParkView {
       }
     }
     requestAnimationFrame(() => this.updateInset());
+  }
+
+  /** One ready-made coaster: drawn thumbnail, name, price and the three ratings. */
+  private blueprintCard(bp: Blueprint, funds: number): string {
+    const cost = blueprintCost(bp);
+    const stats = blueprintStats(bp);
+    const bar = (label: string, value: number, cls: string) => `<i class="bp-r ${cls}" title="${label} ${rate(value)}"><em style="width:${Math.round(Math.min(10, value) * 10)}%"></em></i>`;
+    const ratings = stats
+      ? `<span class="bp-rate">${bar("Aufregung", stats.excitement, "ex")}${bar("Intensität", stats.intensity, "in")}${bar("Übelkeit", stats.nausea, "na")}</span><span class="bp-num"><b class="ex">${rate(stats.excitement)}</b><b class="in">${rate(stats.intensity)}</b><b class="na">${rate(stats.nausea)}</b></span>`
+      : "";
+    const tool = `bp:${bp.id}`;
+    return `<button type="button" class="pk-item pk-bp${this.tool === tool ? " on" : ""}${funds < cost ? " poor" : ""}" data-act="tool" data-tool="${tool}" title="${bp.blurb}">${blueprintThumb(bp)}<b>${bp.name}</b><small>${euro.format(cost)} €</small>${ratings}</button>`;
   }
 
   private renderTop(zoo: ZooState): void {
@@ -1146,7 +1233,10 @@ export class ParkView {
     const build = this.hooks.build();
     const editing = this.ridePanel.editing;
     if (editing) text = coarse ? "Strecke: Teile im Panel antippen. Grün = passt, rot = blockiert." : "Strecke: Teil im Panel wählen (Vorschau grün/rot) · Rückgängig nimmt das letzte · Esc beendet.";
-    else if (tool === "coaster") text = `Achterbahn: Station (3 Felder) direkt an einen Weg setzen${coarse ? "" : " · R dreht"}. ${euro.format(STATION_COST)} €.`;
+    else if (bpOf(tool)) {
+      const bp = bpOf(tool)!;
+      text = `${bp.name}: ganze Bahn ${coarse ? "antippen" : "anklicken"} (Station an einen Weg, Platz für die ganze Strecke). Grün = passt, rot = blockiert${coarse ? " · Drehen-Knopf" : " · R dreht"}. ${euro.format(blueprintCost(bp))} €.`;
+    } else if (tool === "coaster") text = `Achterbahn: Station (3 Felder) direkt an einen Weg setzen${coarse ? "" : " · R dreht"}. ${euro.format(STATION_COST)} €.`;
     else if (build) text = build.tool === "remove" ? "Entfernen: Gegenstand im Gehege antippen." : build.tool ? `${ITEM_INFO[build.tool].name}: freies Feld im Gehege ${coarse ? "antippen" : "anklicken"}${coarse ? "." : " · R dreht · Esc beendet."}` : "Bau-Modus: Gegenstand im Panel wählen.";
     else if (tool === "clear") text = "Abriss: tippen oder eine Fläche ziehen. Der Eingang bleibt stehen.";
     else if (tool === "path") text = `Weg: ziehen legt eine Strecke (${PARK_INFO.path.cost} € pro Feld${this.wide ? ", zwei Felder breit" : ""}). Besucher laufen nur auf Wegen.`;
@@ -1188,6 +1278,11 @@ export class ParkView {
         this.hooks.habitat(anchor);
       },
       setTool: (tool: ParkTool) => this.setTool(tool),
+      blueprintFit: (id: string, tile: number) => {
+        const bp = blueprintById(id);
+        return bp ? this.blueprintFit(bp, tile) : null;
+      },
+      stationDir: () => this.stationDir,
       setTab: (tab: string) => {
         this.tab = tab;
         this.renderBuild();

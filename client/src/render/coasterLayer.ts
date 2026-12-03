@@ -603,6 +603,7 @@ export class CoasterLayer {
   setPreview(coaster: Pick<Coaster, "station" | "dir" | "pieces"> | null, piece: PieceKind | null, ok: boolean): void {
     this.preview.visible = false;
     this.marker.visible = false;
+    (this.preview.material as THREE.MeshBasicMaterial).opacity = 0.6;
     if (!coaster) return;
     const base = trackPath(coaster);
     if (base.closed) return;
@@ -637,6 +638,29 @@ export class CoasterLayer {
     (this.preview.material as THREE.MeshBasicMaterial).color.setHex(ok ? 0x7cd67c : 0xe8604c);
     this.preview.visible = true;
     if (after) this.marker.position.set(after.x, after.y + 0.9, after.z);
+  }
+
+  /** Ready-made layout ghost: the whole circuit as a translucent ribbon (green fits, red does not). */
+  setBlueprintGhost(layout: Pick<Coaster, "station" | "dir" | "pieces"> | null, ok: boolean): void {
+    this.preview.visible = false;
+    this.marker.visible = false;
+    if (!layout) return;
+    const path = trackPath(layout);
+    if (path.points.length < 2) return;
+    const pts = path.closed ? [...path.points, path.points[0]] : path.points;
+    const b = new MeshBuilder();
+    const rings = pts.map((p) => {
+      const t = new THREE.Vector3(...p.t);
+      const u = new THREE.Vector3(...p.up);
+      return { c: new THREE.Vector3(p.x, p.y, p.z), s: new THREE.Vector3().crossVectors(u, t).normalize(), u };
+    });
+    b.tube(rings, 0.42, 0.1, 0xffffff, false);
+    this.preview.geometry.dispose();
+    this.preview.geometry = b.build();
+    const mat = this.preview.material as THREE.MeshBasicMaterial;
+    mat.color.setHex(ok ? 0x7cd67c : 0xe8604c);
+    mat.opacity = 0.9;
+    this.preview.visible = true;
   }
 
   /** Station placement preview: footprint from a tile in a direction, arrow = travel direction. */

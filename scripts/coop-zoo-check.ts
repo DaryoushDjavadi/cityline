@@ -9,7 +9,7 @@
  */
 import { io } from "socket.io-client";
 import {
-  GRID_SIZE, HABITAT_KIND, ServiceKind, Zone, applyCommand, cellIndex, cityToSave, createCity, ensureProgress, parkIndex, stepZoo,
+  GRID_SIZE, HABITAT_KIND, blockGrid, blueprintById, blueprintProblem, coasterLayout, ServiceKind, Zone, applyCommand, cellIndex, cityToSave, createCity, ensureProgress, parkIndex, stepZoo,
   type Animal, type ZooState,
 } from "../shared/src/index.ts";
 
@@ -211,6 +211,28 @@ async function main(): Promise<void> {
   check(((zooOf(ben)!.coasters![0].queue?.length) ?? 0) >= 3, "neue Schlange bei Ben");
   await wait(2500);
   check((zooOf(ben)!.coasters![0].riders ?? 0) > 0, `Server zählt Fahrgäste (${Math.round(zooOf(ben)!.coasters![0].riders)})`);
+
+  // Ready-made coasters (0.57): the server checks the whole layout, both players get the same ride.
+  const refusedBp = await send(ben, { op: "cblueprint", bp: "familie", tile: parkIndex(12, 7), dir: 1 });
+  check(!refusedBp.ok, `Server lehnt eine Vorlage auf der bestehenden Bahn ab (${refusedBp.reason})`);
+  check(!(await send(anna, { op: "cblueprint", bp: "gibtsnicht", tile: parkIndex(24, 9), dir: 0 })).ok, "Server lehnt eine unbekannte Vorlage ab");
+  const bpGrid = blockGrid(zooOf(anna)!.park!, zooOf(anna)!.habitats, zooOf(anna)!.coasters ?? []);
+  const bpSpot = [[22, 9], [24, 9], [26, 9], [9, 9], [10, 9], [22, 7], [24, 7], [28, 9]]
+    .flatMap(([x, y]) => [0, 1, 2, 3].map((dir) => ({ tile: parkIndex(x, y), dir })))
+    .find((c) => blueprintProblem(bpGrid, c.tile, c.dir, blueprintById("wildemaus")!) === null);
+  check(!!bpSpot, "Platz für eine Vorlage neben dem Weg gefunden");
+  if (bpSpot) {
+    const fundsBefore = anna.meta().funds;
+    const placedBp = await send(ben, { op: "cblueprint", bp: "wildemaus", ...bpSpot });
+    check(placedBp.ok, `Ben setzt die Vorlage „Wilde Maus“ (${placedBp.reason ?? "ok"})`);
+    await wait(500);
+    const mouseA = zooOf(anna)!.coasters!.find((c) => c.name === "Wilde Maus");
+    const mouseB = zooOf(ben)!.coasters!.find((c) => c.name === "Wilde Maus");
+    check(!!mouseA && JSON.stringify({ ...mouseA, riders: 0, revenue: 0 }) === JSON.stringify({ ...mouseB, riders: 0, revenue: 0 }), "Vorlage bei beiden identisch (Teile, Drehung, Bewertung)");
+    check(!!mouseA && coasterLayout(mouseA).closed && !!mouseA.stats && mouseA.state === "closed", "Vorlage ist geschlossen und bewertet");
+    check(anna.meta().funds < fundsBefore, "Kosten wurden abgebucht");
+    check(mouseA ? (await send(anna, { op: "cstate", coaster: mouseA.id, state: "open" })).ok : false, "Anna öffnet die Vorlage ohne Testfahrt");
+  }
 
   // Birth on the server.
   let child: Animal | undefined;

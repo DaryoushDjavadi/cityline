@@ -369,6 +369,52 @@ export function coasterCost(coaster: Pick<Coaster, "pieces">): number {
   return STATION_COST + coaster.pieces.reduce((sum, piece) => sum + PIECE_INFO[piece].cost, 0);
 }
 
+// ---------------------------------------------------------------- ready-made layouts
+
+/** A ready-made closed circuit: station facing north at its first tile, pieces relative to it (rotate freely). */
+export interface Blueprint {
+  id: string;
+  name: string;
+  blurb: string;
+  pieces: PieceKind[];
+}
+
+const seq = (text: string): PieceKind[] =>
+  [...text].map((c) => ({ S: "straight", L: "left", R: "right", U: "up", D: "down", O: "loop" } as Record<string, PieceKind>)[c]);
+
+export const BLUEPRINTS: Blueprint[] = [
+  { id: "familie", name: "Familienflitzer", blurb: "Gemütliche Runde mit einem kleinen Hügel. Für alle Besucher, wenig Nervenkitzel.", pieces: seq("SSUDRSSSRSSSSSSSRSSSR") },
+  { id: "wildemaus", name: "Wilde Maus", blurb: "Schmale Zickzack-Bahn mit vielen Kurven auf wenig Platz.", pieces: seq("SUUUDLSRRSLLSRRSSRSSSSSSSSSSDRR") },
+  { id: "panorama", name: "Panorama-Tour", blurb: "Zwei Hügel und lange Geraden: schnell und mit Aussicht.", pieces: seq("SSUUUDDRSUUDRSSSSSSSSSSRSSSSR") },
+  { id: "berg", name: "Bergbahn", blurb: "Hoher Kettenlift, steile Abfahrt, viel Tempo. Nichts für schwache Mägen.", pieces: seq("SUUUUDDRSSSRSSSSSSSSSSRSSSR") },
+  { id: "looping", name: "Looping-Blitz", blurb: "Lift, Abfahrt und ein Looping. Die aufregendste Vorlage.", pieces: seq("UUUUDDRSOSRSSSSSSSSSRSSSSR") },
+];
+
+export function blueprintById(id: unknown): Blueprint | null {
+  return BLUEPRINTS.find((entry) => entry.id === id) ?? null;
+}
+
+const bpStats = new Map<string, CoasterStats | null>();
+/** Ratings of a layout on open ground (what the player sees before building; scenery adds a little). */
+export function blueprintStats(bp: Blueprint): CoasterStats | null {
+  if (!bpStats.has(bp.id)) bpStats.set(bp.id, rateCoaster({ station: parkIndex(PARK_SIZE >> 1, PARK_SIZE >> 1), dir: 0, pieces: bp.pieces }, 0));
+  return bpStats.get(bp.id) ?? null;
+}
+
+export function blueprintCost(bp: Blueprint): number {
+  return coasterCost(bp);
+}
+
+/** Does the whole layout fit at a station tile and direction? Reason or null. */
+export function blueprintProblem(grid: Uint8Array, station: number, dir: number, bp: Blueprint): string | null {
+  const problem = stationProblem(grid, station, dir);
+  if (problem) return problem;
+  const layout = coasterLayout({ station, dir, pieces: bp.pieces }, grid);
+  if (layout.error) return layout.error;
+  if (layout.valid < bp.pieces.length) return "coaster_blocked";
+  return layout.closed ? null : "coaster_open";
+}
+
 // ---------------------------------------------------------------- closing helper
 
 /**

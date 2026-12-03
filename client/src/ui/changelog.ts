@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.57",
+    at: "3. Dez 2026, 03:43 Uhr",
+    title: "Fertige Achterbahnen",
+    items: [
+      "Fünf fertige Achterbahnen zum Auswählen im Tab „Achterbahn“: Familienflitzer, Wilde Maus, Panorama-Tour, Bergbahn und Looping-Blitz. Jede Karte zeigt eine gezeichnete Vorschau der Strecke, den Preis und die Werte Aufregung, Intensität und Übelkeit.",
+      "Ein Klick setzt die ganze Bahn: Station, komplette Strecke und Warteschlange. Vorher zeigt ein Geist die ganze Strecke im Park, grün wenn alles passt, rot wenn etwas im Weg ist (Gehege, Wege unter niedriger Strecke, Stände, Bäume, andere Bahnen, Parkrand). R oder der Drehen-Knopf dreht die Bahn; passt sie so nicht, nimmt das Spiel automatisch die nächste Richtung, die passt.",
+      "Die Werte sind schon beim Setzen bekannt, die Bahn kann ohne Testfahrt geöffnet werden. Preis = Station + Strecke (2.940 bis 4.000 €), die Warteschlange kostet wie sonst extra. Name, Ticketpreis und Strecke lassen sich danach im Panel und im Editor wie bei jeder anderen Bahn ändern.",
+      "Spielstände bleiben kompatibel: eine Vorlagen-Bahn wird als normale Achterbahn gespeichert. Im Koop prüft der Server die ganze Bahn und beide Spieler sehen dieselbe Strecke.",
+    ],
+  },
+  {
     version: "0.56",
     at: "3. Dez 2026, 03:33 Uhr",
     title: "Der große Erlebnispark",
