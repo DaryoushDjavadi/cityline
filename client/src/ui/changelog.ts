@@ -7,6 +7,19 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.62",
+    at: "3. Dez 2026, 11:07 Uhr",
+    title: "Park-Sterne, Ziele und „Hände hoch!“",
+    items: [
+      "Der Erlebnispark hat jetzt eine Sternewertung (halbe Sterne bis 5). Sie setzt sich aus Zufriedenheit (35 %), Tierwohl (30 %), Bahnen (20 %) und Sauberkeit (15 %) zusammen und kommt aus dem gemeinsamen Parkzustand. Ohne offene Bahnen sind höchstens 4,5 Sterne möglich.",
+      "Sauberkeit gibt es noch nicht als Müll im Park. Sie wird aus der Zahl der Mülleimer und Toiletten im Verhältnis zu den Besuchern berechnet (ein Mülleimer pro 25, eine Toilette pro 60 Besucher). Ein ruhiger Park braucht keine.",
+      "Neuer Sterne-Knopf in der Kopfleiste öffnet die Parkwertung: die vier Teilwerte als Balken, was am meisten fehlt, und fünf Ziele mit Fortschritt und Prämie: Erster Stern (2.000 €), Volles Haus mit 50 Besuchern gleichzeitig (4.000 €), Nervenkitzel mit einer offenen Bahn ab Aufregung 5 (5.000 €), Artenvielfalt mit vier sichtbaren Arten (5.000 €) und Vier Sterne (12.000 €).",
+      "Die Prämien zahlt die Simulation selbst aus (im Koop der Server), jede nur einmal, in die Stadtkasse. Im Park erscheint dazu die Meldung „Ziel erreicht“. Wer gerade nicht im Park ist, sieht nur den Haken im Fenster, keine Meldung. Alte Spielstände laden unverändert, bereits erfüllte Ziele werden beim nächsten Parktakt nachgezahlt.",
+      "Neu beim Mitfahren in der Kamera „Im Sitz“: „Hände hoch!“. An jeder Abfahrt und jedem Looping leuchtet ein Zeitfenster in der Anzeige oben. Leertaste oder der große Knopf links unten (am Handy tippen) hebt die Hände. Im goldenen Bereich gibt es Perfekt (100 Punkte), sonst Gut (50), ungenutzt zählt es als verpasst.",
+      "Gewertet wird eine ganze Runde ab Einsteigen. Die fünf besten Runden jeder Bahn stehen in einer Bestenliste (auch über „Rekord“ abrufbar), die nur auf diesem Gerät liegt. Wer die Kamera wechselt, ist für diese Runde draußen. In den anderen Kameras, beim Aussteigen und mit Esc ändert sich nichts. Das Spiel ist rein lokal, die Fahrphysik und der Spielstand bleiben unberührt.",
+    ],
+  },
+  {
     version: "0.61",
     at: "3. Dez 2026, 06:57 Uhr",
     title: "Mitfahren: mehrere Kameras",

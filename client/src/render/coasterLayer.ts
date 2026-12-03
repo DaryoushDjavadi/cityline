@@ -692,6 +692,25 @@ export class CoasterLayer {
     return { piece: train.path.points[at.i].piece, y: at.y };
   }
 
+  /** Rider seat on the path (arc position and total length), for the ride mini-game; null while the train is not running. */
+  riderAt(id: number): { s: number; length: number } | null {
+    const train = this.trains.get(id);
+    if (!train || !train.path.closed || train.path.points.length === 0) return null;
+    const length = train.path.length;
+    return { s: (((train.s - 0.45) % length) + length) % length, length };
+  }
+
+  /** Arc span of one piece of a train's path (null when the piece has no points). */
+  pieceSpan(id: number, index: number): { s0: number; s1: number } | null {
+    const train = this.trains.get(id);
+    if (!train) return null;
+    const own = train.path.points.filter((point) => point.piece === index);
+    if (own.length === 0) return null;
+    const last = own[own.length - 1];
+    const next = train.path.points[train.path.points.indexOf(last) + 1];
+    return { s0: own[0].s, s1: next ? next.s : train.path.length };
+  }
+
   /** Arc position of a train (tests: the train moves). */
   trainS(id: number): number {
     return this.trains.get(id)?.s ?? -1;
