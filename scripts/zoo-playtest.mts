@@ -515,11 +515,14 @@ const errors: string[] = [];
   await ui(page, "select", target.id);
   await settle(page);
   await page.waitForTimeout(300);
-  const pos = await pk<{ x: number; y: number }>(page, "animalScreen", target.id);
   await page.locator('#zoo-panel [data-act="list"]').click();
-  await page.waitForTimeout(100);
-  await page.mouse.click(pos.x, pos.y);
-  await page.waitForTimeout(250);
+  await page.waitForTimeout(150);
+  // The animal keeps walking: aim at its current position, and try once more if it moved away.
+  for (let attempt = 0; attempt < 3 && (await ui<number>(page, "selected")) !== target.id; attempt += 1) {
+    const pos = await pk<{ x: number; y: number }>(page, "animalScreen", target.id);
+    await page.mouse.click(pos.x, pos.y);
+    await page.waitForTimeout(250);
+  }
   check((await ui<number>(page, "selected")) === target.id, "Klick aufs Tier im Park wählt es aus");
   check(await page.locator("#zoo-panel .zoo-card").isVisible(), "Tierkarte im Panel");
   const trustBefore = target.trust;

@@ -7,6 +7,16 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.56",
+    at: "3. Dez 2026, 02:15 Uhr",
+    title: "Der Erlebnispark in der Stadt",
+    items: [
+      "Der Erlebnispark hat in der Stadt ein neues, größeres Modell: hohes Eingangstor mit Schild „Erlebnis Park“, Kartenhäuschen mit Luftballons, Wimpelkette, Riesenrad, Achterbahn mit Looping und bunte Zirkuszelte.",
+      "Gleicher Platzbedarf wie vorher (ein Feld): bestehende Spielstände laden unverändert. Das Modell steckt in einem einzigen Mesh, die Zeichenaufrufe bleiben gleich.",
+      "Tier-Klicks im Park sind robuster; der Playtest wiederholt den Klick, falls das Tier gerade weitergelaufen ist.",
+    ],
+  },
+  {
     version: "0.55",
     at: "3. Dez 2026, 01:28 Uhr",
     title: "Neues Gehege-Panel",

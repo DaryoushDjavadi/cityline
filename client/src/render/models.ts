@@ -258,54 +258,190 @@ function habitatParts(type: "savanne" | "wald" | "wasser" | "polar" | "wiese"): 
   ];
 }
 
-/** Tierpark gate in the city: arch with sign on the +z side (turned toward the road), fence, paths, mini enclosures. */
+const SIGN_FONT: Record<string, string[]> = {
+  E: ["11111", "1....", "1111.", "1....", "11111"],
+  R: ["1111.", "1...1", "1111.", "1..1.", "1...1"],
+  L: ["1....", "1....", "1....", "1....", "11111"],
+  B: ["1111.", "1...1", "1111.", "1...1", "1111."],
+  N: ["1...1", "11..1", "1.1.1", "1..11", "1...1"],
+  I: ["11111", "..1..", "..1..", "..1..", "11111"],
+  S: [".1111", "1....", ".111.", "....1", "1111."],
+  P: ["1111.", "1...1", "1111.", "1....", "1...."],
+  A: [".111.", "1...1", "11111", "1...1", "1...1"],
+  K: ["1..1.", "1.1..", "11...", "1.1..", "1..1."],
+};
+
+/** Blocky sign letters on the +z face (centered at x = cx, top row at y = top). */
+function signText(text: string, cx: number, top: number, z: number, cell: number, color: number): Part[] {
+  const out: Part[] = [];
+  const width = text.length * 6 - 1;
+  let x0 = cx - (width * cell) / 2;
+  for (const letter of text) {
+    const rows = SIGN_FONT[letter];
+    if (rows) {
+      rows.forEach((row, ry) => {
+        // merge runs of lit cells into one box
+        let start = -1;
+        for (let k = 0; k <= row.length; k += 1) {
+          const on = k < row.length && row[k] === "1";
+          if (on && start < 0) start = k;
+          if (!on && start >= 0) {
+            out.push(box(x0 + ((start + k) / 2) * cell, top - (ry + 0.5) * cell, z, (k - start) * cell, cell * 0.92, 0.07, color));
+            start = -1;
+          }
+        }
+      });
+    }
+    x0 += 6 * cell;
+  }
+  return out;
+}
+
+/** Ferris wheel in the xy plane at (cx, cz). */
+function ferrisWheel(cx: number, cz: number, r: number, hubY: number): Part[] {
+  const parts: Part[] = [];
+  const gondola = [0xe24a32, 0xf0b43c, 0x3a9ad0, 0x58b84a, 0xd05aa8, 0xf08a2a];
+  const segs = 16;
+  for (let i = 0; i < segs; i += 1) {
+    const a = (i / segs) * Math.PI * 2;
+    const len = 2 * r * Math.sin(Math.PI / segs) + 0.06;
+    for (const dz of [-0.28, 0.28]) parts.push(box(cx + Math.cos(a) * r, hubY + Math.sin(a) * r, cz + dz, len, 0.09, 0.07, 0xf4f0e6, { rz: a + Math.PI / 2 }));
+  }
+  for (let i = 0; i < 8; i += 1) {
+    const a = (i / 8) * Math.PI;
+    parts.push(box(cx, hubY, cz, r * 2, 0.06, 0.06, 0xdcd4c4, { rz: a }));
+  }
+  parts.push(cyl(cx, hubY, cz, 0.16, 0.8, 0xe0a040, { rx: Math.PI / 2 }));
+  for (let i = 0; i < 12; i += 1) {
+    const a = (i / 12) * Math.PI * 2 + 0.2;
+    const gx = cx + Math.cos(a) * r;
+    const gy = hubY + Math.sin(a) * r;
+    parts.push(box(gx, gy - 0.3, cz, 0.42, 0.32, 0.5, gondola[i % gondola.length]), box(gx, gy - 0.1, cz, 0.05, 0.22, 0.05, 0x5a4030));
+  }
+  // A-frame supports on both sides of the wheel
+  for (const dz of [-0.36, 0.36]) {
+    for (const sx of [-1, 1]) {
+      const bx = cx + sx * 1.15;
+      const len = Math.hypot(1.15, hubY);
+      parts.push(box((bx + cx) / 2, hubY / 2, cz + dz, 0.1, len, 0.1, 0xb0443a, { rz: Math.atan2(1.15, hubY) * -sx }));
+    }
+  }
+  return parts;
+}
+
+/** Roller-coaster silhouette along x at depth z: lift hill, drop, small hill and a loop. */
+function coasterSilhouette(z: number): Part[] {
+  const parts: Part[] = [];
+  const blue = 0x2e6fd0;
+  const hill = (x: number): number => {
+    if (x < -0.6) return 0.55;
+    if (x < 1.3) return 0.55 + ((x + 0.6) / 1.9) ** 1.4 * 4.3;
+    if (x < 2.5) return 4.85 - ((x - 1.3) / 1.2) ** 0.8 * 4.2;
+    return 0.65;
+  };
+  const step = 0.28;
+  for (let x = -3.4; x < 2.5; x += step) {
+    const y0 = hill(x);
+    const y1 = hill(x + step);
+    const len = Math.hypot(step, y1 - y0) + 0.03;
+    const ang = Math.atan2(y1 - y0, step);
+    for (const dz of [-0.2, 0.2]) parts.push(box(x + step / 2, (y0 + y1) / 2 + 0.12, z + dz, len, 0.07, 0.06, blue, { rz: ang }));
+    parts.push(box(x + step / 2, (y0 + y1) / 2 + 0.06, z, len, 0.05, 0.34, 0xe8e0d0, { rz: ang }));
+  }
+  for (let x = -3.2; x < 2.5; x += 0.85) {
+    const y = hill(x);
+    if (y > 0.9) parts.push(box(x, y / 2, z, 0.08, y, 0.08, 0xdcd0b4));
+  }
+  // loop (a ring in the xy plane) entered from the ground-level run-out
+  const lx = 3.3;
+  const ly = 1.15;
+  const lr = 0.95;
+  for (let i = 0; i < 16; i += 1) {
+    const a = (i / 16) * Math.PI * 2 - Math.PI / 2;
+    const len = 2 * lr * Math.sin(Math.PI / 16) + 0.05;
+    for (const dz of [-0.2, 0.2]) parts.push(box(lx + Math.cos(a) * lr, ly + Math.sin(a) * lr, z + dz, len, 0.07, 0.06, blue, { rz: a + Math.PI / 2 }));
+  }
+  for (let x = 2.5; x < lx - 0.9; x += 0.28) for (const dz of [-0.2, 0.2]) parts.push(box(x + 0.14, 0.62, z + dz, 0.32, 0.07, 0.06, blue));
+  parts.push(box(lx, 0.55, z, 0.1, 0.5, 0.1, 0xdcd0b4), box(lx + 1.3, 0.6, z, 1.6, 0.07, 0.34, 0xe8e0d0));
+  // a train of three cars near the top of the lift
+  for (let k = 0; k < 3; k += 1) {
+    const x = 0.6 - k * 0.42;
+    parts.push(box(x, hill(x) + 0.34, z, 0.36, 0.26, 0.4, k === 0 ? 0xe24a32 : 0xf0b43c, { rz: Math.atan2(hill(x + 0.1) - hill(x), 0.1) }));
+  }
+  return parts;
+}
+
+/** Striped circus tent: wall, two-tone roof cone, flag. */
+function tent(x: number, z: number, r: number, a: number, b: number): Part[] {
+  const parts: Part[] = [cyl(x, 0.62 * r, z, r * 0.95, 1.1 * r, a)];
+  for (let i = 0; i < 6; i += 1) {
+    const ang = (i / 6) * Math.PI * 2;
+    parts.push(box(x + Math.cos(ang) * r * 0.9, 0.62 * r, z + Math.sin(ang) * r * 0.9, 0.12 * r, 1.12 * r, 0.34 * r, b, { ry: -ang }));
+  }
+  parts.push({ shape: "cone", x, y: 1.1 * r + 0.8 * r, z, sx: r * 1.12, sy: 1.7 * r, sz: r * 1.12, color: a });
+  parts.push({ shape: "cone", x, y: 1.1 * r + 1.45 * r, z, sx: r * 0.55, sy: 0.9 * r, sz: r * 0.55, color: b });
+  parts.push(cyl(x, 1.1 * r + 2.1 * r, z, 0.03, 0.7 * r, 0x5a4030), box(x + 0.16 * r, 1.1 * r + 2.35 * r, z, 0.3 * r, 0.18 * r, 0.03, 0xe24a32));
+  return parts;
+}
+
+/** Erlebnispark gate in the city: big entrance gate with sign, Ferris wheel, coaster, tents (footprint: one cell). */
 function tierparkParts(): Part[] {
+  const path = 0xdcc49a;
   const parts: Part[] = [
     box(0, 0.12, 0, 9.4, 0.24, 9.4, 0x86b45e),
-    // paths: entrance lane and a loop
-    box(0, 0.26, 2.6, 1.5, 0.04, 4.0, 0xdcc49a),
-    box(0, 0.26, 0.2, 6.4, 0.04, 1.2, 0xdcc49a),
-    box(-3.0, 0.26, -1.6, 1.1, 0.04, 4.6, 0xdcc49a),
-    box(3.0, 0.26, -1.6, 1.1, 0.04, 4.6, 0xdcc49a),
-    box(0, 0.26, -3.5, 7.1, 0.04, 1.0, 0xdcc49a),
-    // savanna patch with acacia, pond with rocks, forest corner
-    box(-1.0, 0.27, -1.6, 2.6, 0.05, 2.4, 0xd9bc72),
-    ...acacia(-1.4, -2.0, 0.55),
-    box(1.4, 0.28, -1.5, 2.2, 0.06, 2.0, 0x4aa8cc),
-    ball(2.2, 0.38, -0.8, 0.32, 0xb0a898, 0.22),
-    ...conifer(3.9, 3.5, 0.62),
-    ...conifer(-3.9, 3.6, 0.55, 0x587f44),
-    ...conifer(-4.0, -4.0, 0.6),
-    ball(3.9, 0.5, -3.9, 0.55, 0x6a9a50),
-    // ticket booth left of the gate
-    box(-2.7, 0.95, 3.2, 1.5, 1.4, 1.1, 0xf2e6cc),
-    box(-2.7, 1.0, 3.77, 0.8, 0.5, 0.05, 0x8ec8ea),
-    ...pitch(0xc0503a, { x: -2.7, z: 3.2, width: 1.8, half: 0.68, wallTop: 1.65, eave: 0.15, angle: 0.55 }),
-    // gate: two log pillars, beam, sign with a green roof
-    cyl(-1.45, 1.75, 4.55, 0.26, 3.5, 0x8a5a34),
-    cyl(1.45, 1.75, 4.55, 0.26, 3.5, 0x8a5a34),
-    box(0, 3.35, 4.55, 3.7, 0.36, 0.42, 0x7a4c2c),
-    box(0, 3.95, 4.62, 3.1, 0.9, 0.14, 0xf4e6c0),
-    box(0, 3.95, 4.7, 2.6, 0.55, 0.04, 0x4f8e3c),
-    ball(0, 3.95, 4.74, 0.24, 0xe0a040, 0.24),
-    box(0, 4.5, 4.55, 3.7, 0.16, 0.8, 0x4f7e3c, { rx: 0 }),
-    cyl(-1.45, 4.75, 4.55, 0.05, 0.9, 0x5a4030),
-    box(-1.2, 5.05, 4.55, 0.5, 0.3, 0.03, 0xe24a32),
-    cyl(1.45, 4.75, 4.55, 0.05, 0.9, 0x5a4030),
-    box(1.7, 5.05, 4.55, 0.5, 0.3, 0.03, 0xf0b43c),
+    // entrance lane, plaza and a loop around the middle
+    box(0, 0.26, 2.9, 1.7, 0.04, 3.6, path),
+    box(0, 0.26, 0.9, 7.2, 0.04, 1.4, path),
+    box(-3.4, 0.26, -0.2, 1.1, 0.04, 3.4, path),
+    box(3.4, 0.26, -0.2, 1.1, 0.04, 3.4, path),
+    box(0, 0.26, -1.4, 3.0, 0.04, 1.0, path),
+    ...acacia(-0.9, -0.3, 0.45),
+    ...conifer(3.9, 3.7, 0.62),
+    ...conifer(-3.9, 3.8, 0.55, 0x587f44),
+    ...conifer(-3.9, -4.0, 0.6),
+    ball(-3.4, 0.5, 3.2, 0.5, 0x6a9a50),
+    ...coasterSilhouette(-3.5),
+    ...ferrisWheel(-2.5, -1.7, 2.15, 3.15),
+    ...tent(3.1, 1.6, 1.0, 0xe24a32, 0xf6f0e0),
+    ...tent(1.7, -0.2, 0.7, 0x3a9ad0, 0xf6f0e0),
+    ...tent(-3.2, 2.0, 0.8, 0xf0b43c, 0x58a8d8),
+    // ticket booth right of the gate
+    box(2.5, 0.95, 3.5, 1.5, 1.4, 1.1, 0xf2e6cc),
+    box(2.5, 1.0, 4.07, 0.8, 0.5, 0.05, 0x8ec8ea),
+    ...pitch(0xc0503a, { x: 2.5, z: 3.5, width: 1.8, half: 0.68, wallTop: 1.65, eave: 0.15, angle: 0.55 }),
+    // balloons at the booth
+    cyl(1.75, 0.8, 3.9, 0.02, 1.4, 0xeeeeee), ball(1.75, 1.7, 3.9, 0.22, 0xe24a32, 0.22), ball(1.95, 1.9, 3.8, 0.2, 0xf0b43c, 0.2), ball(1.6, 1.85, 3.75, 0.2, 0x3a9ad0, 0.2),
+    // gate: two tall log pillars, beam, big sign board with blocky letters, roof and flags
+    cyl(-2.2, 2.4, 4.55, 0.3, 4.8, 0x8a5a34),
+    cyl(2.2, 2.4, 4.55, 0.3, 4.8, 0x8a5a34),
+    box(0, 4.7, 4.55, 5.0, 0.4, 0.5, 0x7a4c2c),
+    box(0, 5.75, 4.6, 4.9, 1.7, 0.16, 0xf4e6c0),
+    box(0, 5.75, 4.69, 4.6, 1.45, 0.05, 0x2f7e6a),
+    ...signText("ERLEBNIS", 0, 6.4, 4.74, 0.088, 0xfff2c8),
+    ...signText("PARK", 0, 5.88, 4.74, 0.088, 0xf0b43c),
+    box(0, 6.75, 4.55, 5.2, 0.18, 0.9, 0xc0503a),
+    box(0, 6.9, 4.55, 3.4, 0.14, 0.6, 0xd8603f),
+    cyl(-2.2, 7.35, 4.55, 0.05, 1.0, 0x5a4030), box(-1.9, 7.6, 4.55, 0.6, 0.34, 0.03, 0xe24a32),
+    cyl(2.2, 7.35, 4.55, 0.05, 1.0, 0x5a4030), box(2.5, 7.6, 4.55, 0.6, 0.34, 0.03, 0xf0b43c),
+    ball(-2.2, 5.0, 4.55, 0.22, 0xe0a040, 0.22), ball(2.2, 5.0, 4.55, 0.22, 0xe0a040, 0.22),
   ];
+  // string of bunting from the gate toward the tents
+  for (let i = 0; i < 9; i += 1) {
+    const t = i / 8;
+    parts.push(box(-2.2 + t * 4.4, 4.0 - Math.sin(t * Math.PI) * 0.35, 4.3, 0.2, 0.26, 0.03, [0xe24a32, 0xf0b43c, 0x3a9ad0, 0x58b84a][i % 4]));
+  }
   // wooden fence around the edge, open at the gate
   const half = 4.6;
   for (let i = 0; i <= 12; i += 1) {
     const t = -half + (i * half * 2) / 12;
     for (const [x, z] of [[t, -half], [-half, t], [half, t], [t, half]] as const) {
-      if (z === half && Math.abs(x) < 1.7) continue;
+      if (z === half && Math.abs(x) < 2.0) continue;
       parts.push(cyl(x, 0.6, z, 0.09, 1.2, 0x8a6a44));
     }
   }
   for (const y of [0.5, 0.95]) {
     parts.push(box(0, y, -half, half * 2, 0.1, 0.08, 0xa07c50), box(-half, y, 0, 0.08, 0.1, half * 2, 0xa07c50), box(half, y, 0, 0.08, 0.1, half * 2, 0xa07c50));
-    parts.push(box(-(half + 1.7) / 2, y, half, half - 1.7, 0.1, 0.08, 0xa07c50), box((half + 1.7) / 2, y, half, half - 1.7, 0.1, 0.08, 0xa07c50));
+    parts.push(box(-(half + 2.0) / 2, y, half, half - 2.0, 0.1, 0.08, 0xa07c50), box((half + 2.0) / 2, y, half, half - 2.0, 0.1, 0.08, 0xa07c50));
   }
   return parts;
 }
@@ -318,7 +454,7 @@ export function habitatGeometry(type: "savanne" | "wald" | "wasser" | "polar" | 
 export { acacia, ball as ballPart, conifer, cyl as cylPart, pitch };
 
 const CATALOG: Record<string, { height: number; parts: Part[] }> = {
-  tierpark: { height: 5.2, parts: tierparkParts() },
+  tierpark: { height: 7.8, parts: tierparkParts() },
   cottage: {
     height: 5.6,
     parts: [
