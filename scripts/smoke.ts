@@ -1,4 +1,4 @@
-import { deleteCityAuth, loadCityAuth, markCoopJoined, rememberCityPush, wasCoopJoined, adjacentToOcean, allocateCityCode, applyCommand, beachVisitors, buildMeta, canPlace, cellCoords, cellHeight, cellIndex, cityLedger, cityToSave, claimGoals, cleanChat, cleanClientId, climateAt, createCity, createLevelCity, DAY_TICKS, evaluateLevel, farmYield, foodNeed, foodProduction, foodRatio, formatClock, goalProgress, harborYield, houseHappiness, isBeach, isBridge, isHub, isLevelRoom, isLine, isOnDuty, isRoad, isWorkplace, LEGACY_SOLO_KEY, LEVEL_COUNT, LEVEL_GOALS_MASK, LEVELS, levelRoomCode, lineCells, listAdults, listCitySlots, loadCitySlot, loadOrCreateClientId, logisticsPartner, marketMultiplier, MemoryStore, mergeRoomLists, packCells, parseChatMessage, parseCursor, parseLevelRoom, quoteTrade, refreshUtilities, saveToCity, ServiceKind, stepSimulation, streetPedestrians, tradeDeal, writeCity, writeCitySlot } from "../shared/src/index.ts";
+import { deleteCityAuth, loadCityAuth, markCoopJoined, rememberCityPush, wasCoopJoined, adjacentToOcean, allocateCityCode, applyCommand, beachVisitors, buildMeta, canPlace, cellCoords, cellHeight, cellIndex, cityLedger, cityToSave, claimGoals, cleanChat, cleanClientId, climateAt, COST, createCity, createLevelCity, DAY_TICKS, evaluateLevel, farmYield, foodNeed, foodProduction, foodRatio, formatClock, goalProgress, harborYield, houseHappiness, isBeach, isBridge, isHub, isLevelRoom, isLine, isOnDuty, isRoad, isWorkplace, LEGACY_SOLO_KEY, LEVEL_COUNT, LEVEL_GOALS_MASK, LEVELS, levelRoomCode, lineCells, listAdults, listCitySlots, loadCitySlot, loadOrCreateClientId, logisticsPartner, marketMultiplier, MemoryStore, mergeRoomLists, packCells, parseChatMessage, parseCursor, parseLevelRoom, quoteTrade, refreshUtilities, saveToCity, ServiceKind, stepSimulation, streetPedestrians, tradeDeal, writeCity, writeCitySlot } from "../shared/src/index.ts";
 import { runSimTests } from "./sim-tests.ts";
 
 const city = createCity();
@@ -128,15 +128,17 @@ if (!isRoad(city, road[0]) || city.lines[road[0]] === 0 || city.pipes[road[0]] =
 const wet = createCity();
 const spot = wet.terrain.indexOf(1);
 if (spot < 0) throw new Error("expected water");
-if (canPlace(wet, spot, "road") || canPlace(wet, spot, "zone", { zone: 1 }) || canPlace(wet, spot, "build")) {
+if (canPlace(wet, spot, "zone", { zone: 1 }) || canPlace(wet, spot, "build")) {
   throw new Error("built on water");
 }
 if (!canPlace(wet, spot, "line") || !canPlace(wet, spot, "pipe")) throw new Error("lines should cross water");
 if (!canPlace(wet, spot, "bridge")) throw new Error("bridge should cross water");
+if (!canPlace(wet, spot, "road")) throw new Error("road should become a bridge on water");
 const spanned = applyCommand(wet, { type: "bridge", cells: [spot] });
 if (!spanned.ok || !isRoad(wet, spot) || !isBridge(wet, spot)) throw new Error("bridge missing");
 if (!applyCommand(wet, { type: "line", cells: [spot] }).ok || !isBridge(wet, spot)) throw new Error("line removed the bridge");
 if (canPlace(wet, spot, "fill")) throw new Error("filled under a bridge");
+if (canPlace(wet, spot, "road") || canPlace(wet, spot, "bridge")) throw new Error("duplicate bridge");
 const shore = wet.terrain.findIndex((value, index) => value === 1 && index !== spot);
 if (shore < 0 || !canPlace(wet, shore, "fill")) throw new Error("expected open water to fill");
 const before = wet.funds;
@@ -151,6 +153,48 @@ if (!priced.ok || priced.bonus !== 126 || purse - eager.funds !== 450 - 126) {
   throw new Error(`rebate ${priced.bonus} funds ${eager.funds}`);
 }
 if (canPlace(wet, shore, "fill") || !canPlace(wet, shore, "road")) throw new Error("filled land still behaves like water");
+
+{
+  const auto = createCity();
+  const water = auto.terrain.indexOf(1);
+  if (water < 0) throw new Error("expected water for auto-bridge");
+  const purse = auto.funds;
+  const built = applyCommand(auto, { type: "road", cells: [water] });
+  if (!built.ok || !isRoad(auto, water) || !isBridge(auto, water)) throw new Error("road over water should become a bridge");
+  if (purse - auto.funds !== COST.bridge) throw new Error(`auto-bridge cost ${purse - auto.funds}`);
+  // Mixed stroke: land road + water bridge in one road command, costs add up, flags stay distinct.
+  const mix = createCity();
+  mix.terrain.fill(0);
+  let wetCell = -1;
+  let dryCell = -1;
+  for (let y = 8; y < 20 && wetCell < 0; y += 1) {
+    for (let x = 8; x < 20; x += 1) {
+      const land = cellIndex(mix, x, y);
+      const waterCell = cellIndex(mix, x + 1, y);
+      mix.terrain[waterCell] = 1;
+      if (canPlace(mix, land, "road") && canPlace(mix, waterCell, "road")) {
+        dryCell = land;
+        wetCell = waterCell;
+        break;
+      }
+      mix.terrain[waterCell] = 0;
+    }
+  }
+  if (dryCell < 0 || wetCell < 0) throw new Error("expected adjacent land and water");
+  const before = mix.funds;
+  const mixed = applyCommand(mix, { type: "road", cells: [dryCell, wetCell] });
+  if (!mixed.ok || !isRoad(mix, dryCell) || isBridge(mix, dryCell) || !isBridge(mix, wetCell)) {
+    throw new Error("mixed road stroke should place a land road and a water bridge");
+  }
+  if (before - mix.funds !== COST.road + COST.bridge) throw new Error(`mixed road cost ${before - mix.funds}`);
+  const dry = createCity();
+  dry.terrain.fill(0);
+  const land = cellIndex(dry, 4, 4);
+  const start = dry.funds;
+  if (!applyCommand(dry, { type: "road", cells: [land] }).ok || isBridge(dry, land) || start - dry.funds !== COST.road) {
+    throw new Error("land road should not become a bridge");
+  }
+}
 
 const jobs = createCity();
 jobs.terrain.fill(0);

@@ -89,6 +89,7 @@ import {
   jobOpenings,
   isPipe,
   isRoad,
+  isWater,
   levelById,
   levelRoomCode,
   lineStroke,
@@ -154,8 +155,7 @@ const AUTO_SAVE_MS = (() => {
 
 const HINTS: Partial<Record<ToolId, string>> = {
   inspect: "Lupe: Straßen, Häuser und fahrende Autos anklicken.",
-  road: `Straße ziehen. Gerade oder eine rechtwinklige Ecke. ${COST.road} € pro Feld.`,
-  bridge: `Brücke über Wasser, neben den Straßen. ${COST.bridge} € pro Feld.`,
+  road: `Straße ziehen. Gerade oder eine rechtwinklige Ecke. ${COST.road} € pro Feld, über Wasser automatisch eine Brücke für ${COST.bridge} €.`,
   fill: `Land aufschütten, ${COST.fill} € pro blaues Wasserfeld auf der Karte (Küste, Fluss, See). Das Meer außerhalb der Karte hat keine Felder.`,
   cottage: `${BUILDINGS.cottage.name}, direkt an einer Straße. ${BUILDINGS.cottage.cost} €.`,
   apartments: `${BUILDINGS.apartments.name}, direkt an einer Straße. ${BUILDINGS.apartments.cost} €.`,
@@ -1462,6 +1462,13 @@ export class Game {
       const cost = n * this.cost();
       return `${this.toolLabel()} · ${cost.toLocaleString("de-DE")} €`;
     }
+    if (this.tool === "road") {
+      const priced = this.strokePrice(this.strokeCells());
+      if (priced.n > 0) {
+        const tag = priced.bridges > 0 && priced.roads > 0 ? "Straße + Brücke" : priced.bridges > 0 ? "Brücke" : "Straße";
+        return `${tag} · ${priced.cost.toLocaleString("de-DE")} €`;
+      }
+    }
     return this.toolLabel();
   }
 
@@ -1499,9 +1506,14 @@ export class Game {
       if (reason) return reason;
     }
     if (this.stroke.length > 0) {
-      const n = this.stroke.filter((item) => this.canUse(item) && !this.isExistingLink(item)).length;
-      const cost = n * this.cost();
-      if (cost > 0) return `${n} Feld${n === 1 ? "" : "er"} · ${cost.toLocaleString("de-DE")} €`;
+      const priced = this.strokePrice(this.stroke);
+      if (priced.cost > 0) {
+        const count = `${priced.n} Feld${priced.n === 1 ? "" : "er"} · ${priced.cost.toLocaleString("de-DE")} €`;
+        if (this.tool === "road" && priced.bridges > 0) {
+          return `${count} (${priced.roads} Straße, ${priced.bridges} Brücke)`;
+        }
+        return count;
+      }
     }
     return "Doppelklick beendet";
   }
@@ -1841,7 +1853,7 @@ export class Game {
     this.strokeComplete = true;
     if (this.tool === "fill") {
       this.stroke = [cellIndex(this.city, cell.x, cell.y)];
-    } else if (this.tool === "road" || this.tool === "bridge" || this.tool === "line" || this.tool === "pipe" || this.tool === "bulldoze" || this.erasing) {
+    } else if (this.tool === "road" || this.tool === "line" || this.tool === "pipe" || this.tool === "bulldoze" || this.erasing) {
       const stroke = lineStroke(this.city, this.anchor.x, this.anchor.y, cell.x, cell.y);
       this.stroke = stroke.cells;
       this.strokeComplete = stroke.complete;
@@ -1859,19 +1871,21 @@ export class Game {
   }
 
   private refreshPreview(): void {
-    const linked = this.tool === "road" || this.tool === "bridge" || this.tool === "line" || this.tool === "pipe" || this.tool === "bulldoze" || this.erasing;
+    const linked = this.tool === "road" || this.tool === "line" || this.tool === "pipe" || this.tool === "bulldoze" || this.erasing;
     const broken = linked && (!this.strokeComplete || this.strokeHasGap());
     const legal: boolean[] = [];
     const supplied: boolean[] = [];
+    const decks: boolean[] = [];
     let running = 0;
     for (const index of this.stroke) {
       const existing = this.isExistingLink(index);
       const allowed = !broken && (this.canUse(index) || existing) && !this.denied.has(index);
-      const cost = allowed && !existing && !this.erasing && this.tool !== "bulldoze" ? this.cost() : 0;
+      const cost = allowed && !existing && !this.erasing && this.tool !== "bulldoze" ? this.cellCost(index) : 0;
       const accept = allowed && this.city.funds >= running + cost;
       legal.push(accept);
       if (accept && cost > 0) running += cost;
       supplied.push(accept && this.ghostSupplied(index));
+      decks.push(this.tool === "road" && isWater(this.city, index));
     }
     const service = SERVICES[this.tool];
     const radius = service ? (serviceInfo(service)?.radius ?? 0) : 0;
@@ -1881,14 +1895,14 @@ export class Game {
       this.view.setPreview(this.city, lot, lot.map(() => legal[0] === true), radius, lot.map(() => true));
       return;
     }
-    this.view.setPreview(this.city, this.stroke, legal, radius, supplied);
+    this.view.setPreview(this.city, this.stroke, legal, radius, supplied, decks);
   }
 
   private isExistingLink(index: number): boolean {
     if (this.erasing) return false;
     if (this.tool === "line") return isLine(this.city, index);
     if (this.tool === "pipe") return isPipe(this.city, index);
-    if (this.tool === "road" || this.tool === "bridge") return isRoad(this.city, index);
+    if (this.tool === "road") return isRoad(this.city, index);
     return false;
   }
 
@@ -1908,7 +1922,7 @@ export class Game {
       const placeable = this.stroke.filter((index) => this.canUse(index) || isPipe(this.city, index));
       return !strokeConnected(this.city, placeable);
     }
-    if (this.tool !== "road" && this.tool !== "bridge") return !strokeConnected(this.city, this.stroke);
+    if (this.tool !== "road") return !strokeConnected(this.city, this.stroke);
     const placeable = this.stroke.filter((index) => this.canUse(index) || isRoad(this.city, index));
     return !strokeConnected(this.city, placeable);
   }
@@ -1916,7 +1930,7 @@ export class Game {
   private commit(): void {
     const preview = this.stroke;
     const stripping = this.erasing;
-    const linked = this.tool === "road" || this.tool === "bridge" || this.tool === "line" || this.tool === "pipe" || this.tool === "bulldoze" || stripping;
+    const linked = this.tool === "road" || this.tool === "line" || this.tool === "pipe" || this.tool === "bulldoze" || stripping;
     const broken = linked && (!this.strokeComplete || this.strokeHasGap());
     const legal: number[] = [];
     let running = 0;
@@ -1930,7 +1944,7 @@ export class Game {
         }
         if (this.isExistingLink(index)) continue;
         if (!this.canUse(index)) continue;
-        const cost = this.tool === "bulldoze" ? 0 : this.cost();
+        const cost = this.tool === "bulldoze" ? 0 : this.cellCost(index);
         if (this.city.funds < running + cost) continue;
         legal.push(index);
         running += cost;
@@ -1946,7 +1960,7 @@ export class Game {
     if (broken) {
       if (this.mode === "multi") this.socket?.emit("unlock");
       playSfx("reject");
-      this.flash("Die Strecke hat eine Lücke (Wasser oder Kartenrand). Ziehe die Ecke auf Land.");
+      this.flash("Die Strecke hat eine Lücke (Kartenrand oder belegte Felder). Über Wasser wird die Straße zur Brücke.");
       return;
     }
     if (legal.length === 0) {
@@ -2001,14 +2015,13 @@ export class Game {
     }
     const index = preview[0] ?? (this.anchor ? cellIndex(this.city, this.anchor.x, this.anchor.y) : -1);
     if (index < 0) return "Keine gültige Fläche unter dem Zeiger.";
-    const cost = this.cost();
-    const placeable = preview.some((cell) => this.canUse(cell) && !this.denied.has(cell));
-    if (placeable && cost > 0 && this.city.funds < cost) {
-      const label = this.toolLabel();
+    const priced = this.strokePrice(preview);
+    if (priced.n > 0 && priced.cost > 0 && this.city.funds < this.minPlaceCost(preview)) {
+      const cost = this.minPlaceCost(preview);
+      const label = this.tool === "road" && isWater(this.city, index) ? "Brücke" : this.toolLabel();
       return `Zu wenig Geld: ${label} kostet ${cost.toLocaleString("de-DE")} €, in der Kasse sind ${this.city.funds.toLocaleString("de-DE")} €.`;
     }
     if (this.tool === "road") return placeBlockReason(this.city, index, "road") ?? "Keine gültige Fläche unter dem Zeiger.";
-    if (this.tool === "bridge") return placeBlockReason(this.city, index, "bridge") ?? "Keine gültige Fläche unter dem Zeiger.";
     if (this.tool === "line") return placeBlockReason(this.city, index, "line") ?? "Keine gültige Fläche unter dem Zeiger.";
     if (this.tool === "pipe") return placeBlockReason(this.city, index, "pipe") ?? "Keine gültige Fläche unter dem Zeiger.";
     if (this.tool === "bulldoze") return placeBlockReason(this.city, index, "bulldoze") ?? "Keine gültige Fläche unter dem Zeiger.";
@@ -2026,7 +2039,6 @@ export class Game {
     const kind = SERVICES[this.tool];
     if (kind) return serviceInfo(kind)?.name ?? "Dieses Gebäude";
     if (this.tool === "road") return "Straße";
-    if (this.tool === "bridge") return "Brücke";
     if (this.tool === "fill") return "Aufschütten";
     if (this.tool === "line") return "Stromleitung";
     if (this.tool === "pipe") return "Wasserrohr";
@@ -2036,7 +2048,6 @@ export class Game {
   private canUse(index: number): boolean {
     if (this.tool === "inspect") return false;
     if (this.tool === "road") return canPlace(this.city, index, "road");
-    if (this.tool === "bridge") return canPlace(this.city, index, "bridge");
     if (this.tool === "fill") return canPlace(this.city, index, "fill");
     if (BUILDINGS[this.tool as keyof typeof BUILDINGS]) return canPlace(this.city, index, "build");
     if (this.tool === "line") return canPlace(this.city, index, "line");
@@ -2047,9 +2058,46 @@ export class Game {
     return false;
   }
 
+  private cellCost(index: number): number {
+    if (this.tool === "road") return isWater(this.city, index) ? COST.bridge : COST.road;
+    return this.cost();
+  }
+
+  private strokeCells(): number[] {
+    if (this.stroke.length > 0) return this.stroke;
+    const cell = this.hoverCell;
+    if (!cell) return [];
+    const index = cellIndex(this.city, cell.x, cell.y);
+    return index >= 0 ? [index] : [];
+  }
+
+  private strokePrice(cells: readonly number[]): { n: number; cost: number; roads: number; bridges: number } {
+    let n = 0;
+    let cost = 0;
+    let roads = 0;
+    let bridges = 0;
+    for (const index of cells) {
+      if (this.isExistingLink(index) || !this.canUse(index) || this.denied.has(index)) continue;
+      n += 1;
+      cost += this.cellCost(index);
+      if (this.tool === "road" && isWater(this.city, index)) bridges += 1;
+      else roads += 1;
+    }
+    return { n, cost, roads, bridges };
+  }
+
+  private minPlaceCost(cells: readonly number[]): number {
+    let min = 0;
+    for (const index of cells) {
+      if (!this.canUse(index) || this.denied.has(index) || this.isExistingLink(index)) continue;
+      const cost = this.cellCost(index);
+      if (min === 0 || cost < min) min = cost;
+    }
+    return min;
+  }
+
   private cost(): number {
     if (this.tool === "road") return COST.road;
-    if (this.tool === "bridge") return COST.bridge;
     if (this.tool === "fill") return COST.fill;
     const building = BUILDINGS[this.tool as keyof typeof BUILDINGS];
     if (building) return building.cost;
@@ -2061,7 +2109,6 @@ export class Game {
 
   private command(cells: number[]): Command {
     if (this.tool === "road") return { type: "road", cells };
-    if (this.tool === "bridge") return { type: "bridge", cells };
     if (this.tool === "fill") return { type: "fill", cells };
     const building = BUILDINGS[this.tool as keyof typeof BUILDINGS];
     if (building) return { type: "build", cells, kind: building.id };
@@ -2395,11 +2442,21 @@ export class Game {
         ? placeBlockReason(this.city, index, "service", { kind })
         : building
           ? placeBlockReason(this.city, index, "build")
-          : this.tool === "road" || this.tool === "bridge" || this.tool === "fill" || this.tool === "bulldoze"
+          : this.tool === "road" || this.tool === "fill" || this.tool === "bulldoze"
             ? placeBlockReason(this.city, index, this.tool)
             : null;
       if (reason) {
         this.hud.setStatus(reason);
+        return;
+      }
+      if (this.tool === "road") {
+        if (this.building || this.stroke.length > 0) {
+          this.hud.setStatus(this.cursorHint());
+          return;
+        }
+        const bridge = isWater(this.city, index);
+        const cost = bridge ? COST.bridge : COST.road;
+        this.hud.setStatus(`${bridge ? "Brücke" : "Straße"} · ${cost.toLocaleString("de-DE")} €`);
         return;
       }
       if (building) {

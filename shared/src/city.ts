@@ -328,7 +328,11 @@ export function placeBlockReason(
     return "Dieses Wasserfeld ist belegt.";
   }
   if (action === "road") {
-    if (isWater(city, index)) return "Über Wasser brauchst du eine Brücke.";
+    if (isWater(city, index)) {
+      if (isRoad(city, index)) return "Hier liegt schon eine Straße oder Brücke.";
+      if (city.services[index] !== ServiceKind.None) return "Hier steht schon ein Gebäude.";
+      return "Hier geht die Brücke nicht.";
+    }
     if (isRoad(city, index)) return "Hier liegt schon eine Straße.";
     if (city.levels[index] > 0 || city.zones[index] !== Zone.None) return "Hier steht schon ein Gebäude.";
     if (city.services[index] !== ServiceKind.None && city.services[index] !== ServiceKind.Lamp) {
@@ -409,7 +413,9 @@ export function canPlace(
   extra?: { zone?: ZoneId; kind?: ServiceId },
 ): boolean {
   if (index < 0 || index >= city.roads.length) return false;
-  if (action === "bridge") return isWater(city, index) && !isRoad(city, index) && city.services[index] === ServiceKind.None;
+  if (action === "bridge" || (action === "road" && isWater(city, index))) {
+    return isWater(city, index) && !isRoad(city, index) && city.services[index] === ServiceKind.None;
+  }
   if (action === "fill") {
     return isWater(city, index) && !isRoad(city, index) && city.services[index] === ServiceKind.None && city.levels[index] === 0 && city.zones[index] === Zone.None;
   }
@@ -510,6 +516,11 @@ function releaseWork(city: CityState, index: number): void {
   for (let entry = 0; entry < city.posts.length; entry += 1) {
     if (city.posts[entry] === mark) city.posts[entry] = 0;
   }
+}
+
+/** Land road cost, or bridge cost when the cell is water. */
+export function roadCellCost(city: CityState, index: number): number {
+  return isWater(city, index) ? COST.bridge : COST.road;
 }
 
 function costOf(action: PlaceAction, kind?: ServiceId): number {
@@ -704,14 +715,18 @@ export function applyCommand(city: CityState, command: Command): ApplyResult {
       reason ??= "rejected";
       continue;
     }
-    const cost = command.type === "build" ? (buildingInfo(command.kind)?.cost ?? 0) : costOf(command.type);
+    const cost =
+      command.type === "build" ? (buildingInfo(command.kind)?.cost ?? 0)
+      : command.type === "road" ? roadCellCost(city, index)
+      : costOf(command.type);
     if (cost > 0 && !pay(cost)) {
       rejected.push(index);
       continue;
     }
     if (command.type === "road" || command.type === "bridge") {
       releaseWork(city, index);
-      city.roads[index] = command.type === "bridge" ? ROAD_FLAG | BRIDGE_FLAG : ROAD_FLAG;
+      const bridge = command.type === "bridge" || isWater(city, index);
+      city.roads[index] = bridge ? ROAD_FLAG | BRIDGE_FLAG : ROAD_FLAG;
       city.zones[index] = Zone.None;
       city.levels[index] = 0;
     } else if (command.type === "build") {
