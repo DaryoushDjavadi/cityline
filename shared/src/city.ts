@@ -161,7 +161,7 @@ export function upgradeLegacyTierpark(city: CityState): boolean {
   return false;
 }
 
-const STARTING_FUNDS = 100_000;
+const STARTING_FUNDS = 40_000;
 /** Buildings must sit on a cell next to a road (Chebyshev distance 1). */
 const ZONE_REACH = 1;
 

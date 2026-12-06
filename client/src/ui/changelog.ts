@@ -7,6 +7,15 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.73",
+    at: "6. Dez 2026, 22:00 Uhr",
+    title: "Weniger Startgeld für neue Städte",
+    items: [
+      "Neue Städte starten mit 40.000 € statt 100.000 €. Bestehende Spielstände behalten ihr Guthaben.",
+    ],
+  },
+
+  {
     version: "0.72",
     at: "3. Dez 2026, 19:57 Uhr",
     title: "Flachfahrgeschäfte: Karussell, Riesenrad und Autoscooter",
