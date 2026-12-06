@@ -6,6 +6,11 @@ export const LIBRARY_KEY = "cityline-library";
 export const SLOT_PREFIX = "cityline-city:";
 export const LEGACY_SOLO_KEY = "cityline-solo";
 export const CLIENT_ID_KEY = "cityline-client-id";
+export const THUMB_MAX_CHARS = 48_000;
+
+export function profileLibraryKey(profileId: string): string {
+  return `${LIBRARY_KEY}:${profileId}`;
+}
 
 export interface KeyValueStore {
   getItem(key: string): string | null;
@@ -19,6 +24,7 @@ export interface CitySlotMeta {
   savedAt: string;
   population: number;
   funds: number;
+  thumb?: string;
 }
 
 interface LibraryIndex {
@@ -35,6 +41,7 @@ export interface RoomListEntry {
   funds: number;
   level?: number | null;
   savedAt?: string;
+  thumb?: string;
 }
 
 const CITY_NAME_POOL = [
@@ -106,22 +113,46 @@ export function slotKey(id: string): string {
   return `${SLOT_PREFIX}${id}`;
 }
 
-export function listCitySlots(storage: KeyValueStore): CitySlotMeta[] {
+export function listCitySlots(storage: KeyValueStore, profileId?: string): CitySlotMeta[] {
   migrateLegacySolo(storage);
-  const ids = readIndex(storage).ids;
+  const ids = readIndex(storage, profileId).ids;
   const rows: CitySlotMeta[] = [];
   for (const id of ids) {
     const save = loadCitySlot(id, storage);
     if (!save) continue;
-    rows.push({
+    const row: CitySlotMeta = {
       id,
       name: save.name || id,
       savedAt: save.savedAt,
       population: save.meta?.stats?.population ?? 0,
       funds: save.meta?.funds ?? 0,
-    });
+    };
+    const thumb = readThumb(save.thumb);
+    if (thumb) row.thumb = thumb;
+    rows.push(row);
   }
   return rows;
+}
+
+/** Union of city ids in the legacy library and the given profile libraries. */
+export function listAllCityIds(storage: KeyValueStore, profileIds: readonly string[] = []): string[] {
+  migrateLegacySolo(storage);
+  const ids = new Set(readIndex(storage).ids);
+  for (const profileId of profileIds) {
+    for (const id of readIndex(storage, profileId).ids) ids.add(id);
+  }
+  return [...ids];
+}
+
+/** Copy the unscoped library onto a new profile once, so existing cities stay visible. */
+export function adoptLegacyLibrary(storage: KeyValueStore, profileId: string): void {
+  if (!profileId) return;
+  migrateLegacySolo(storage);
+  const next = readIndex(storage, profileId);
+  if (next.ids.length > 0) return;
+  const legacy = readIndex(storage);
+  if (legacy.ids.length === 0) return;
+  writeIndex(storage, { version: 1, ids: [...legacy.ids], active: legacy.active }, profileId);
 }
 
 export function loadCitySlot(id: string, storage: KeyValueStore): CitySave | null {
@@ -141,7 +172,8 @@ export function loadCitySlot(id: string, storage: KeyValueStore): CitySave | nul
  * Write one slot. Refuses a different city's id, and refuses a blank/stale
  * snapshot over a developed city (never clobber city A with an empty B).
  */
-export function writeCitySlot(id: string, save: CitySave, storage: KeyValueStore): boolean {
+export function writeCitySlot(id: string, save: CitySave, storage: KeyValueStore, profileId?: string): boolean {
+  const saveProfile = profileId;
   const code = cleanRoom(id);
   if (!code || isLevelRoom(code)) return false;
   if (save.id && save.id !== code) return false;
@@ -150,33 +182,38 @@ export function writeCitySlot(id: string, save: CitySave, storage: KeyValueStore
     return false;
   }
   const next: CitySave = { ...save, id: code, name: save.name || existing?.name || code };
+  if (!next.thumb && existing?.thumb) next.thumb = existing.thumb;
   storage.setItem(slotKey(code), JSON.stringify(next));
-  const index = readIndex(storage);
+  const index = readIndex(storage, saveProfile);
   if (!index.ids.includes(code)) index.ids.push(code);
   index.active = code;
-  writeIndex(storage, index);
+  writeIndex(storage, index, saveProfile);
   return true;
 }
 
-export function deleteCitySlot(id: string, storage: KeyValueStore): void {
+export function deleteCitySlot(id: string, storage: KeyValueStore, profileId?: string): void {
   const code = cleanRoom(id);
   if (!code) return;
   storage.removeItem(slotKey(code));
-  const index = readIndex(storage);
-  index.ids = index.ids.filter((entry) => entry !== code);
-  if (index.active === code) index.active = index.ids[0] ?? null;
-  writeIndex(storage, index);
+  const drop = (key?: string) => {
+    const index = readIndex(storage, key);
+    index.ids = index.ids.filter((entry) => entry !== code);
+    if (index.active === code) index.active = index.ids[0] ?? null;
+    writeIndex(storage, index, key);
+  };
+  drop(profileId);
+  if (profileId) drop(undefined);
 }
 
-export function getActiveCityId(storage: KeyValueStore): string | null {
+export function getActiveCityId(storage: KeyValueStore, profileId?: string): string | null {
   migrateLegacySolo(storage);
-  return readIndex(storage).active;
+  return readIndex(storage, profileId).active;
 }
 
-export function setActiveCityId(id: string | null, storage: KeyValueStore): void {
-  const index = readIndex(storage);
+export function setActiveCityId(id: string | null, storage: KeyValueStore, profileId?: string): void {
+  const index = readIndex(storage, profileId);
   index.active = id && index.ids.includes(id) ? id : index.ids[0] ?? null;
-  writeIndex(storage, index);
+  writeIndex(storage, index, profileId);
 }
 
 export function migrateLegacySolo(storage: KeyValueStore): void {
@@ -210,6 +247,7 @@ export function mergeRoomLists(local: RoomListEntry[], remote: RoomListEntry[]):
       funds: row.funds || prev?.funds || 0,
       level: row.level ?? prev?.level ?? null,
       savedAt,
+      thumb: prev?.thumb || row.thumb,
     });
   }
   return [...map.values()].sort((a, b) => {
@@ -239,9 +277,13 @@ function isDeveloped(save: CitySave): boolean {
   return (stats?.population ?? 0) > 0 || (stats?.jobs ?? 0) > 0;
 }
 
-function readIndex(storage: KeyValueStore): LibraryIndex {
+function libraryKey(profileId?: string): string {
+  return profileId ? profileLibraryKey(profileId) : LIBRARY_KEY;
+}
+
+function readIndex(storage: KeyValueStore, profileId?: string): LibraryIndex {
   try {
-    const raw = storage.getItem(LIBRARY_KEY);
+    const raw = storage.getItem(libraryKey(profileId));
     if (!raw) return { version: 1, ids: [], active: null };
     const parsed = JSON.parse(raw) as Partial<LibraryIndex>;
     const ids = Array.isArray(parsed.ids)
@@ -254,8 +296,13 @@ function readIndex(storage: KeyValueStore): LibraryIndex {
   }
 }
 
-function writeIndex(storage: KeyValueStore, index: LibraryIndex): void {
-  storage.setItem(LIBRARY_KEY, JSON.stringify(index));
+function writeIndex(storage: KeyValueStore, index: LibraryIndex, profileId?: string): void {
+  storage.setItem(libraryKey(profileId), JSON.stringify(index));
+}
+
+function readThumb(value: unknown): string | undefined {
+  if (typeof value !== "string" || !value.startsWith("data:image/") || value.length > THUMB_MAX_CHARS) return undefined;
+  return value;
 }
 
 export class MemoryStore implements KeyValueStore {

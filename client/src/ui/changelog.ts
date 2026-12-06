@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.78",
+    at: "6. Dez 2026, 23:30 Uhr",
+    title: "Profile, Stadt-Karten und Koop als Standard",
+    items: [
+      "Der Start beginnt mit der Profilwahl: große Karten mit Anfangsbuchstabe und Farbe, dazu „+ Neues Profil“. Auf dem Gerät sind mehrere Profile möglich (lokal, kein Server-Login). Im Städtemenü wechselt man das Profil oben links.",
+      "Nach der Wahl erscheinen die gespeicherten Städte des Profils als Karten mit Vorschaubild, Name, Einwohnern, Kasse und zuletzt gespielt. Das Bild entsteht klein (JPEG, etwa 320×200) beim Speichern oder Verlassen und liegt in den lokalen Spielstand-Metadaten. Fehlt ein Bild, gibt es eine Platzhalter-Grafik. „Neue Stadt“ steht als eigene Karte dabei.",
+      "Städte öffnen immer als Koop-Raum (Raumcode teilen wie bisher). Allein spielen heißt einfach: man ist allein im Raum. Die getrennte Wahl Solo/Koop entfällt. „Beitreten“ mit Raumcode steht oben im Menü. Der Level-Modus bleibt, ist aber zugeklappt (eine Karte „Level-Modus“ mit Fortschritt wie Level 3/10) und öffnet die Liste erst nach einem Tipp.",
+    ],
+  },
+
+  {
     version: "0.77",
     at: "6. Dez 2026, 22:37 Uhr",
     title: "Straße über Wasser wird zur Brücke",

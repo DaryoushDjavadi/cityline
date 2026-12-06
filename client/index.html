@@ -368,15 +368,65 @@
         <header class="lobby-hero">
           <div class="lobby-brand">
             <p class="eyebrow">Cityline</p>
-            <h1>Welche Stadt bauen wir?</h1>
+            <h1 id="lobby-title">Wer spielt?</h1>
           </div>
           <button id="lobby-close" type="button" aria-label="Schließen">×</button>
         </header>
         <div class="row" id="lobby-resume">
           <button id="lobby-back" type="button" hidden>Zurück zum Spiel</button>
         </div>
-        <label class="field name-field">Dein Name <input id="name" value="Bürgermeister" maxlength="18" autocomplete="nickname" /></label>
-        <div class="lobby-actions">
+        <label class="field name-field visually-hidden">Dein Name <input id="name" value="Bürgermeister" maxlength="18" autocomplete="nickname" /></label>
+
+        <div id="lobby-profiles" class="lobby-stage">
+          <p class="lobby-kicker">Profil</p>
+          <p class="note">Tippe auf dein Profil oder lege ein neues an. Jedes Profil hat seine eigenen Städte.</p>
+          <div id="profile-grid" class="profile-grid"></div>
+          <form id="profile-create" class="profile-create" hidden>
+            <label class="field">Name <input id="profile-name" maxlength="18" autocomplete="nickname" placeholder="Dein Name" /></label>
+            <div class="row">
+              <button id="profile-create-go" type="submit">Profil anlegen</button>
+              <button id="profile-create-cancel" type="button">Abbrechen</button>
+            </div>
+            <p id="profile-create-error" class="note" hidden></p>
+          </form>
+        </div>
+
+        <div id="lobby-home" class="lobby-stage" hidden>
+          <div class="lobby-toolbar">
+            <button id="lobby-switch-profile" type="button" class="profile-chip">
+              <span id="lobby-profile-avatar" class="profile-avatar" aria-hidden="true"></span>
+              <span class="profile-chip-copy">
+                <strong id="lobby-profile-label">Profil</strong>
+                <small>wechseln</small>
+              </span>
+            </button>
+            <form id="lobby-join" class="lobby-join">
+              <label class="field">Beitreten
+                <span class="seed-row">
+                  <input id="join-code" maxlength="24" autocomplete="off" spellcheck="false" placeholder="Raumcode oder Stadtname" />
+                  <button id="join-go" type="submit">Beitreten</button>
+                </span>
+              </label>
+            </form>
+          </div>
+
+          <section class="lobby-block lobby-cities">
+            <header class="lobby-section-head">
+              <div>
+                <p class="lobby-kicker">Bibliothek</p>
+                <h2>Deine Städte</h2>
+              </div>
+              <button id="save-city" type="button">Diese Stadt speichern</button>
+            </header>
+            <p id="save-note" class="note"></p>
+            <p id="host-note" class="note"></p>
+            <div id="city-grid" class="city-grid"></div>
+            <h3 id="live-heading" hidden>Jetzt online</h3>
+            <p id="live-note" class="note" hidden>Städte, in denen gerade jemand spielt — mit Beitreten einsteigen, solange ein Platz frei ist.</p>
+            <div id="live-rooms" class="rooms" hidden></div>
+            <div id="room-list" class="rooms visually-hidden" hidden></div>
+          </section>
+
           <details class="lobby-block lobby-create" id="lobby-create">
             <summary class="lobby-create-toggle">
               <span class="lobby-create-copy">
@@ -386,11 +436,11 @@
               <span class="lobby-create-state"></span>
             </summary>
             <div class="lobby-create-body">
-              <p class="note">Biom und Landschaft wählen — die Vorschau zeigt die Karte vor dem Start.</p>
+              <p class="note">Biom und Landschaft wählen — die Vorschau zeigt die Karte vor dem Start. Die Stadt öffnet als Koop-Raum, allein spielen geht trotzdem.</p>
               <label class="field">Stadtname <input id="room" value="" maxlength="24" autocomplete="off" spellcheck="false" placeholder="Zufälliger Name" /></label>
               <div class="row lobby-create-actions">
-                <button id="solo-new" type="button">Solo starten</button>
-                <button id="coop-new" type="button" class="coop">Koop starten</button>
+                <button id="solo-new" type="button">Stadt starten</button>
+                <button id="coop-new" type="button" class="coop" hidden>Koop starten</button>
                 <button id="solo-continue" type="button" hidden>Gespeicherte Stadt öffnen</button>
               </div>
               <div class="map-gen">
@@ -428,30 +478,25 @@
               </div>
             </div>
           </details>
-          <section class="lobby-block lobby-levels">
-            <p class="lobby-kicker">Kampagne</p>
-            <h2>Levels</h2>
-            <p class="note" id="level-coop-hint">Zehn Aufgaben, allein oder zu zweit. Level 1 ist frei. Koop-Raum: <code>l3-stadtname</code>.</p>
-            <div id="level-grid" class="level-grid"></div>
-          </section>
-        </div>
-        <section class="lobby-block lobby-cities">
-          <header class="lobby-section-head">
-            <div>
-              <p class="lobby-kicker">Bibliothek</p>
-              <h2>Deine Städte</h2>
+
+          <details class="lobby-block lobby-levels" id="lobby-levels">
+            <summary class="lobby-levels-toggle">
+              <span class="lobby-create-copy">
+                <p class="lobby-kicker">Kampagne</p>
+                <h2>Level-Modus</h2>
+                <p class="note" id="level-progress">Level 1/10</p>
+              </span>
+              <span class="lobby-create-state"></span>
+            </summary>
+            <div class="lobby-levels-body">
+              <p class="note" id="level-coop-hint">Zehn Aufgaben, allein oder zu zweit. Level 1 ist frei. Koop-Raum: <code>l3-stadtname</code>.</p>
+              <div id="level-grid" class="level-grid"></div>
             </div>
-            <button id="save-city" type="button">Diese Stadt speichern</button>
-          </header>
-          <p id="save-note" class="note"></p>
-          <p id="host-note" class="note"></p>
-          <h3 id="live-heading" hidden>Jetzt online</h3>
-          <p id="live-note" class="note" hidden>Städte, in denen gerade jemand spielt — mit Beitreten einsteigen, solange ein Platz frei ist.</p>
-          <div id="live-rooms" class="rooms" hidden></div>
-          <div id="room-list" class="rooms"></div>
-        </section>
+          </details>
+        </div>
       </section>
     </div>
+
     <div id="name-gate" hidden>
       <section class="sheet gate-sheet">
         <div class="lobby-brand">
