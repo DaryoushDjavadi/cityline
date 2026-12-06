@@ -15,6 +15,7 @@ import { ZooView } from "../ui/zooView.ts";
 import { currentStyle, setStyle as setGfxStyle, type GfxStyle } from "../render/styleFx.ts";
 import { ParkView } from "../ui/parkView.ts";
 import { WalkMode } from "../ui/walkMode.ts";
+import { WalkStartBanner } from "../ui/walkStart.ts";
 import {
   BUILDINGS,
   CELL_SIZE,
@@ -141,6 +142,7 @@ import {
   cityGroundY,
   cityStart,
   cityStreetStart,
+  cityWalkAt,
 } from "../../../shared/src/index.ts";
 import { isLevelOpen, loadPlayerName, loadUnlockedLevel, savePlayerName, unlockAfterWin } from "../ui/levelProgress.ts";
 import { isCompactHud, onCompactHudChange } from "../ui/layout.ts";
@@ -373,6 +375,7 @@ export class Game {
   private parkView!: ParkView;
   /** First-person walk through the city ("Zu Fuß"). */
   private walk!: WalkMode;
+  private walkStart!: WalkStartBanner;
   private lastAudioScene = 0;
   private lastStats: SimMeta["stats"] | null = null;
   private building = false;
@@ -513,11 +516,21 @@ export class Game {
         this.resize();
       },
     }, "city");
-    document.querySelector("#toggle-walk")?.addEventListener("click", () => (this.walk.active ? this.walk.exit() : this.enterWalk()));
+    this.walkStart = new WalkStartBanner({
+      defaultLabel: "Hier starten",
+      onDefault: () => this.enterWalkDefault(),
+      onCancel: () => this.cancelWalkStart(),
+    });
+    document.querySelector("#toggle-walk")?.addEventListener("click", () => {
+      if (this.walk.active) this.walk.exit();
+      else if (this.walkStart.open) this.cancelWalkStart();
+      else this.beginWalkStart();
+    });
     this.parkView = new ParkView({
       command: (zoo) => this.applyLocal({ type: "zoo", zoo }),
       sound: (cue) => playSfx(cue),
       opened: () => {
+        this.cancelWalkStart();
         this.life.toggle(false);
         this.orders.toggle(false);
         this.zooView.hide();
@@ -1042,7 +1055,7 @@ export class Game {
       audioScene() {
         return sampleAudioScene(self.city, self.camera.target.x, self.camera.target.z, self.camera.distance, self.lastStats?.traffic ?? 0, self.playing);
       },
-      walkEnter: () => self.enterWalk(),
+      walkEnter: () => self.enterWalkDefault(),
       walkExit: () => self.walk.exit(),
       /** Teleport the walker to the free spot nearest to a city cell (tests, screenshots). */
       walkAt: (cx: number, cy: number, yaw = 0, pitch = -0.06) => {
@@ -1226,19 +1239,51 @@ export class Game {
     requestAnimationFrame((next) => this.frame(next));
   }
 
-  /** "Zu Fuß": stand on the street where the camera looks and walk around at eye height. */
-  private enterWalk(): boolean {
-    if (this.walk.active || this.parkView.isOpen) return false;
+  /** "Zu Fuß": pick a street (or other standable tile), then walk at eye height. */
+  private beginWalkStart(): boolean {
+    if (this.walk.active || this.parkView.isOpen || this.walkStart.open) return false;
     this.hud.closeOverlays();
     this.hud.hideInspect();
     this.focus = null;
     this.setTool("inspect");
+    this.walkStart.show();
+    return true;
+  }
+
+  private cancelWalkStart(): void {
+    this.walkStart.hide();
+    this.view.setHover(this.city, this.hoverCell ? cellIndex(this.city, this.hoverCell.x, this.hoverCell.y) : null);
+  }
+
+  /** Current default: a street near where the camera looks. Also used by e2e. */
+  private enterWalkDefault(): boolean {
+    if (this.walk.active || this.parkView.isOpen) return false;
     const start = cityStreetStart(this.city, this.camera.target.x, this.camera.target.z);
     if (!start) {
-      this.flash("Hier ist kein Platz zum Laufen. Schau zuerst auf eine Straße.");
+      if (this.walkStart.open) this.walkStart.bump("Hier ist kein Platz zum Laufen. Tippe auf eine Straße.");
+      else this.flash("Hier ist kein Platz zum Laufen. Schau zuerst auf eine Straße.");
       return false;
     }
-    this.walk.enter(start.x, start.z, start.yaw);
+    return this.commitWalkStart(start.x, start.z, start.yaw);
+  }
+
+  private tryWalkStart(cell: { x: number; y: number } | null): boolean {
+    if (!cell) {
+      this.walkStart.bump("Hier kann man nicht laufen. Tippe auf eine Straße.");
+      return false;
+    }
+    const start = cityWalkAt(this.city, cell.x, cell.y, this.camera.azimuth);
+    if (!start) {
+      this.walkStart.bump("Hier kann man nicht laufen. Tippe auf eine Straße.");
+      return false;
+    }
+    return this.commitWalkStart(start.x, start.z, start.yaw);
+  }
+
+  private commitWalkStart(x: number, z: number, yaw: number): boolean {
+    if (this.walk.active) return false;
+    this.walkStart.hide();
+    this.walk.enter(x, z, yaw);
     document.querySelector("#toggle-walk")?.setAttribute("aria-pressed", "true");
     return true;
   }
@@ -1539,6 +1584,10 @@ export class Game {
       }
     }
     if (down && event.code === "Escape") {
+      if (this.walkStart.open) {
+        this.cancelWalkStart();
+        return;
+      }
       if (this.orders.isOpen()) {
         this.orders.toggle(false);
         return;
@@ -1643,7 +1692,12 @@ export class Game {
     this.emitCursor(event);
     const cell = this.pick(event);
     this.hoverCell = cell;
-    this.view.setHover(this.city, cell ? cellIndex(this.city, cell.x, cell.y) : null);
+    if (this.walkStart.open && cell) {
+      const ok = cityWalkAt(this.city, cell.x, cell.y) !== null;
+      this.view.setHover(this.city, ok ? cellIndex(this.city, cell.x, cell.y) : null, ok ? 0x7cd67c : 0xf3e2b0);
+    } else {
+      this.view.setHover(this.city, cell ? cellIndex(this.city, cell.x, cell.y) : null);
+    }
     this.describe(cell);
     if (this.building && cell) this.updateStroke(cell);
     else if (!this.building && cell && this.tool !== "inspect" && !this.panMode && !this.orbitMode) {
@@ -1688,6 +1742,11 @@ export class Game {
     }
     if (event.button !== 0 && event.button !== 2) return;
     if (event.button === 2 && !this.erasing) return;
+    if (this.walkStart.open && event.button === 0) {
+      if (!dragged) this.tryWalkStart(this.anchor ?? this.pick(event));
+      this.anchor = null;
+      return;
+    }
     if (this.tool === "inspect") {
       if (this.tryZoomToBuilding()) {
         this.pickInspect();

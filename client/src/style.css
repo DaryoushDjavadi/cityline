@@ -4426,6 +4426,30 @@ body[data-ride="on"] #park-view .pk-stats, body[data-ride="on"] #park-fx, body[d
 @media (prefers-reduced-motion: reduce) { #hands-up.lit #hands-btn { animation: none; } .ha-arm { transition: none; } .hu-callout { animation: none; } }
 body[data-ride="on"] #park-view .pk-goals, body[data-ride="on"] #park-view #pk-fb { display: none !important; }
 
+/* ------------------------------------------------------------ Zu Fuß: Startpunkt wählen */
+.walk-pick {
+  position: fixed; z-index: 28; left: 50%; top: max(12px, env(safe-area-inset-top));
+  transform: translateX(-50%); width: min(460px, calc(100% - 24px));
+  display: flex; flex-direction: column; gap: 8px; padding: 10px 12px 12px;
+  border-radius: 16px; color: #f6ecd8; pointer-events: auto;
+  background: linear-gradient(180deg, rgba(58, 40, 24, 0.96), rgba(42, 30, 18, 0.96));
+  border: 1px solid rgba(232, 190, 120, 0.5);
+  box-shadow: 0 14px 32px rgba(12, 8, 4, 0.4);
+}
+.walk-pick[hidden] { display: none; }
+.walk-pick-msg { margin: 0; font-size: 14px; font-weight: 650; line-height: 1.35; }
+.walk-pick-deny { margin: 0; padding: 5px 8px; border-radius: 10px; font-size: 12.5px; line-height: 1.35; background: rgba(230, 90, 70, 0.22); color: #ffd2c8; }
+.walk-pick-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.walk-pick-actions button {
+  min-height: 44px; padding: 6px 14px; border-radius: 12px; font: inherit; font-size: 13.5px; font-weight: 700; cursor: pointer;
+  color: #f6ecd8; background: rgba(255, 240, 210, 0.1); border: 1px solid rgba(232, 205, 150, 0.3);
+}
+.walk-pick-default { background: linear-gradient(180deg, #e8b44a, #c58a22); color: #2a1c0a; border-color: #f0cd7d; }
+body[data-walk="on"] .walk-pick { display: none !important; }
+@media (max-width: 700px) {
+  .walk-pick { top: auto; bottom: max(12px, env(safe-area-inset-bottom)); }
+}
+
 /* ------------------------------------------------------------ Zu Fuß (Ego-Ansicht) */
 .walk-hud { position: fixed; inset: 0; z-index: 36; pointer-events: none; color: #f6ecd8; }
 .walk-hud[hidden] { display: none; }

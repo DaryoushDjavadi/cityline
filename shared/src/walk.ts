@@ -203,3 +203,66 @@ export function parkStart(grid: Uint8Array, posts: Post[], wx: number, wz: numbe
   }
   return best ? { x: best.x, z: best.z } : null;
 }
+
+/** Yaw looking along a city road at a cell (yaw 0 looks along −z). `fallback` when the cell is not a road. */
+export function cityRoadYaw(city: CityState, x: number, y: number, fallback = 0): number {
+  const road = (cx: number, cy: number): boolean => inBounds(city, cx, cy) && isRoad(city, cellIndex(city, cx, cy));
+  const run = (sx: number, sy: number): number => {
+    let n = 0;
+    while (n < 12 && road(x + sx * (n + 1), y + sy * (n + 1))) n += 1;
+    return n;
+  };
+  const alongX = road(x - 1, y) && road(x + 1, y);
+  const alongY = road(x, y - 1) && road(x, y + 1);
+  const pick = (sx: number, sy: number): number => Math.atan2(-sx, -sy);
+  if (alongX && !alongY) return pick(run(1, 0) >= run(-1, 0) ? 1 : -1, 0);
+  if (alongY && !alongX) return pick(0, run(0, 1) >= run(0, -1) ? 1 : -1);
+  let best: { sx: number; sy: number; n: number } | null = null;
+  for (const [sx, sy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+    if (!road(x + sx, y + sy)) continue;
+    const n = run(sx, sy);
+    if (!best || n > best.n) best = { sx, sy, n };
+  }
+  return best ? pick(best.sx, best.sy) : fallback;
+}
+
+/** Stand on this city cell if the current walk rules allow it; otherwise null. Faces along the street. */
+export function cityWalkAt(city: CityState, x: number, y: number, fallbackYaw = 0): { x: number; z: number; yaw: number } | null {
+  if (!inBounds(city, x, y)) return null;
+  const at = cellToWorld(city, x, y);
+  if (cityBlocked(city, at.x, at.z, WALK_RADIUS * 1.6)) return null;
+  return { x: at.x, z: at.z, yaw: cityRoadYaw(city, x, y, fallbackYaw) };
+}
+
+/** Yaw looking along a park path at a tile (yaw 0 looks along −z). */
+export function parkPathYaw(grid: Uint8Array, tile: number, fallback = 0): number {
+  const x = tile % PARK_SIZE;
+  const y = Math.floor(tile / PARK_SIZE);
+  const free = (cx: number, cy: number): boolean => cx >= 0 && cy >= 0 && cx < PARK_SIZE && cy < PARK_SIZE && parkFree(grid[cy * PARK_SIZE + cx]);
+  const run = (sx: number, sy: number): number => {
+    let n = 0;
+    while (n < 12 && free(x + sx * (n + 1), y + sy * (n + 1))) n += 1;
+    return n;
+  };
+  const alongX = free(x - 1, y) && free(x + 1, y);
+  const alongY = free(x, y - 1) && free(x, y + 1);
+  const pick = (sx: number, sy: number): number => Math.atan2(-sx, -sy);
+  if (alongX && !alongY) return pick(run(1, 0) >= run(-1, 0) ? 1 : -1, 0);
+  if (alongY && !alongX) return pick(0, run(0, 1) >= run(0, -1) ? 1 : -1);
+  let best: { sx: number; sy: number; n: number } | null = null;
+  for (const [sx, sy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+    if (!free(x + sx, y + sy)) continue;
+    const n = run(sx, sy);
+    if (!best || n > best.n) best = { sx, sy, n };
+  }
+  return best ? pick(best.sx, best.sy) : fallback;
+}
+
+/** Stand on this park path (or gate) tile if it is free; otherwise null. Faces along the path. */
+export function parkWalkAt(grid: Uint8Array, posts: Post[], tile: number, fallbackYaw = 0): { x: number; z: number; yaw: number } | null {
+  if (!Number.isInteger(tile) || tile < 0 || tile >= PARK_SIZE * PARK_SIZE) return null;
+  if (!parkFree(grid[tile])) return null;
+  const at = parkWorld(tile);
+  if (parkBlocked(grid, posts, at.x, at.z, WALK_RADIUS * 1.2)) return null;
+  return { x: at.x, z: at.z, yaw: parkPathYaw(grid, tile, fallbackYaw) };
+}
