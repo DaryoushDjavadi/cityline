@@ -7,6 +7,16 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.76",
+    at: "6. Dez 2026, 22:25 Uhr",
+    title: "Zu Fuß: Startpunkt wählen",
+    items: [
+      "Wenn du in der Stadt oder im Erlebnispark auf „Zu Fuß“ tippst, wählst du zuerst, wo du losläufst. Ein kurzer Hinweis sagt: Tippe auf einen Weg oder eine Straße. „Abbrechen“ oder Esc beendet die Auswahl, „Am Eingang starten“ (im Park) bzw. „Hier starten“ (in der Stadt) nimmt den bisherigen Start.",
+      "Ein Tipp auf einen gültigen Weg (Park) oder ein begehbares Feld wie eine Straße (Stadt) startet die Ego-Kamera dort, mit Blick entlang des Weges. Ungültige Stellen bleiben in der Auswahl und zeigen kurz, dass man dort nicht laufen kann. Am Desktop wird ein gültiges Feld unter dem Zeiger hervorgehoben.",
+    ],
+  },
+
+  {
     version: "0.75",
     at: "6. Dez 2026, 22:16 Uhr",
     title: "Kurven mit Steigung, sichtbares Schiene-bauen, Drehen mit zwei Fingern",

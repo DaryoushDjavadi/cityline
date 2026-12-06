@@ -892,7 +892,7 @@ export class CityRenderer {
     this.finish(this.locks, cells.length);
   }
 
-  setHover(city: CityState, index: number | null): void {
+  setHover(city: CityState, index: number | null, color = 0xf3e2b0): void {
     if (index === null) {
       this.hover.visible = false;
       return;
@@ -900,6 +900,7 @@ export class CityRenderer {
     const { x, y } = cellCoords(city, index);
     const world = cellToWorld(city, x, y);
     this.hover.visible = true;
+    (this.hover.material as THREE.LineBasicMaterial).color.setHex(color);
     this.hover.position.set(world.x, this.heightOf(index) + 0.3, world.z);
   }
 

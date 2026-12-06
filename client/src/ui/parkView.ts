@@ -37,6 +37,7 @@ import {
   WALK_EYE,
   parkBlocked,
   parkStart,
+  parkWalkAt,
   stationTiles,
   walkable,
   PARK_HALF_WORLD,
@@ -105,6 +106,7 @@ import { type BuildState, type ZooPark } from "./zooView.ts";
 import { PIECE_WHY, RidePanel } from "./ridePanel.ts";
 import { blueprintThumb } from "./blueprintThumb.ts";
 import { WalkMode } from "./walkMode.ts";
+import { WalkStartBanner } from "./walkStart.ts";
 import { StaffPanel } from "./staffPanel.ts";
 
 export interface ParkHooks {
@@ -238,6 +240,7 @@ export class ParkView {
   private readonly board: HTMLElement;
   /** First-person walk through the park ("Zu Fuß"). */
   private readonly walk: WalkMode;
+  private readonly walkStart: WalkStartBanner;
   /** If the current ride started from Zu Fuß, hop back onto a path at the station when it ends. */
   private resumeWalk: { x: number; z: number; yaw: number; id: number } | null = null;
   private ping: { el: HTMLElement; x: number; z: number; until: number } | null = null;
@@ -377,6 +380,11 @@ export class ParkView {
         this.renderHint();
       },
     }, "park");
+    this.walkStart = new WalkStartBanner({
+      defaultLabel: "Am Eingang starten",
+      onDefault: () => this.enterWalkDefault(),
+      onCancel: () => this.cancelWalkStart(),
+    });
     document.body.append(this.gate, this.overlay, this.ridePanel.el);
     window.addEventListener("resize", () => this.resize());
     window.addEventListener("keydown", (event) => {
@@ -386,9 +394,10 @@ export class ParkView {
       // The city is hidden while the park is open: its shortcuts must not act behind the park.
       event.stopImmediatePropagation();
       if (event.key === "Escape") {
-        // One step per press: ride → editor → tool → statistics → panels → back to the city.
+        // One step per press: start pick → ride → editor → tool → statistics → panels → back to the city.
         event.preventDefault();
-        if (this.scene.ridingId >= 0) this.stopRide();
+        if (this.walkStart.open) this.cancelWalkStart();
+        else if (this.scene.ridingId >= 0) this.stopRide();
         else if (this.ridePanel.editing) this.ridePanel.setEditing(false);
         else if (this.tool) this.setTool(null);
         else if (this.ridePanel.open) this.ridePanel.hide();
@@ -535,6 +544,7 @@ export class ParkView {
   close(): void {
     if (!this.scene) return;
     this.resumeWalk = null;
+    this.cancelWalkStart();
     this.walk.exit();
     this.stopRide();
     this.ridePanel.hide();
@@ -1029,6 +1039,10 @@ export class ParkView {
     const scene = this.scene!;
     const zoo = this.zoo();
     if (!zoo?.park) return;
+    if (this.walkStart.open) {
+      this.tryWalkStart(scene.pick(clientX, clientY).tile);
+      return;
+    }
     if (this.hooks.build() && this.buildClick(clientX, clientY)) return;
     const tile = scene.pick(clientX, clientY).tile;
     if (this.tool === "coaster") {
@@ -1388,6 +1402,14 @@ export class ParkView {
   private preview(): void {
     const scene = this.scene;
     if (!scene) return;
+    if (this.walkStart.open) {
+      scene.coasters.setStationGhost(-1, 0, false);
+      scene.flats.setGhost(null, -1, false);
+      const stuff = scene.walkGrid;
+      const ok = this.hover >= 0 && stuff ? parkWalkAt(stuff.grid, stuff.posts, this.hover) !== null : false;
+      scene.setGhost(this.hover >= 0 ? [{ tile: this.hover, ok }] : [], null);
+      return;
+    }
     const grid = this.grid();
     const tool = this.tool;
     const bp = bpOf(tool);
@@ -1489,7 +1511,11 @@ export class ParkView {
     else if (act === "stats") this.toggleStats(!this.statsOpen);
     else if (act === "board") this.toggleBoard(!this.boardOpen);
     else if (act === "goals") this.toggleGoals(!this.goalsOpen);
-    else if (act === "walk") this.startWalk();
+    else if (act === "walk") {
+      if (this.walk.active) this.walk.exit();
+      else if (this.walkStart.open) this.cancelWalkStart();
+      else this.beginWalkStart();
+    }
     else if (act === "fb-filter") {
       this.boardFilter = (target.dataset.cat as FbCategory | "all") ?? "all";
       const zoo = this.zoo();
@@ -1582,10 +1608,10 @@ export class ParkView {
 
   // ------------------------------------------------------------ first person (Zu Fuß)
 
-  /** Stand on a path near where the camera looks and walk around at eye height. */
-  startWalk(): boolean {
+  /** "Zu Fuß": pick a path tile, then walk at eye height. */
+  beginWalkStart(): boolean {
     const scene = this.scene;
-    if (!scene || this.walk.active || scene.ridingId >= 0) return false;
+    if (!scene || this.walk.active || scene.ridingId >= 0 || this.walkStart.open) return false;
     this.hooks.closeHabitat();
     this.ridePanel.hide();
     this.toggleStats(false);
@@ -1593,13 +1619,71 @@ export class ParkView {
     this.toggleGoals(false);
     this.toggleStaff(false);
     if (this.tool) this.setTool(null);
+    this.walkStart.show();
+    this.preview();
+    return true;
+  }
+
+  private cancelWalkStart(): void {
+    if (!this.walkStart.open) return;
+    this.walkStart.hide();
+    this.preview();
+  }
+
+  /** Previous auto-start: a path near the view, else the gate (e2e hook). */
+  startWalk(): boolean {
+    const scene = this.scene;
+    if (!scene || this.walk.active || scene.ridingId >= 0) return false;
     const grid = scene.walkGrid;
-    // Nearest path (or gate) to the view centre, else to the gate — never grass or flowers.
     const entrance = this.zoo()?.park?.entrance ?? parkIndex(PARK_SIZE >> 1, PARK_SIZE - 1);
     const from = Math.abs(scene.target.x) > PARK_HALF_WORLD || Math.abs(scene.target.z) > PARK_HALF_WORLD ? tileWorld(entrance) : { x: scene.target.x, z: scene.target.z };
-    const best = parkStart(grid.grid, grid.posts, from.x, from.z) ?? parkStart(grid.grid, grid.posts, tileWorld(entrance).x, tileWorld(entrance).z);
-    if (!best) return false;
-    this.enterWalkAt(best.x, best.z, scene.azimuth);
+    const at = parkStart(grid.grid, grid.posts, from.x, from.z) ?? parkStart(grid.grid, grid.posts, tileWorld(entrance).x, tileWorld(entrance).z);
+    if (!at) return false;
+    return this.poseWalkStart(at.x, at.z, scene.azimuth);
+  }
+
+  /** Banner: start on a path at the gate. */
+  private enterWalkDefault(): boolean {
+    const scene = this.scene;
+    if (!scene || this.walk.active || scene.ridingId >= 0) return false;
+    const grid = scene.walkGrid;
+    const entrance = this.zoo()?.park?.entrance ?? parkIndex(PARK_SIZE >> 1, PARK_SIZE - 1);
+    const gate = tileWorld(entrance);
+    const at = parkStart(grid.grid, grid.posts, gate.x, gate.z);
+    if (!at) {
+      if (this.walkStart.open) this.walkStart.bump("Am Eingang ist kein freier Weg.");
+      return false;
+    }
+    return this.poseWalkStart(at.x, at.z, scene.azimuth);
+  }
+
+  private poseWalkStart(x: number, z: number, fallbackYaw: number): boolean {
+    const scene = this.scene;
+    if (!scene) return false;
+    const grid = scene.walkGrid;
+    const tx = Math.floor((x + PARK_HALF_WORLD) / PARK_TILE);
+    const ty = Math.floor((z + PARK_HALF_WORLD) / PARK_TILE);
+    const pose = parkWalkAt(grid.grid, grid.posts, parkIndex(tx, ty), fallbackYaw) ?? { x, z, yaw: fallbackYaw };
+    return this.commitWalkStart(pose.x, pose.z, pose.yaw);
+  }
+
+  private tryWalkStart(tile: number): boolean {
+    const scene = this.scene;
+    if (!scene) return false;
+    const grid = scene.walkGrid;
+    const start = parkWalkAt(grid.grid, grid.posts, tile, scene.azimuth);
+    if (!start) {
+      this.walkStart.bump("Hier kann man nicht laufen. Tippe auf einen Weg.");
+      return false;
+    }
+    return this.commitWalkStart(start.x, start.z, start.yaw);
+  }
+
+  private commitWalkStart(x: number, z: number, yaw: number): boolean {
+    if (!this.scene || this.walk.active) return false;
+    this.walkStart.hide();
+    this.preview();
+    this.enterWalkAt(x, z, yaw);
     return this.walk.active;
   }
 
