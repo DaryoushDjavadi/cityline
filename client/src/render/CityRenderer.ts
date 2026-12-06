@@ -861,12 +861,14 @@ export class CityRenderer {
     this.paintLocalLights();
   }
 
-  setPreview(city: CityState, cells: number[], legal: boolean[], radius = 0, supplied: boolean[] = []): void {
+  setPreview(city: CityState, cells: number[], legal: boolean[], radius = 0, supplied: boolean[] = [], decks: boolean[] = []): void {
     cells.forEach((index, slot) => {
       const { x, y } = cellCoords(city, index);
       const world = cellToWorld(city, x, y);
-      const color = !legal[slot] ? 0xff6b5b : supplied[slot] === false ? 0xffc14a : 0xb8ff4a;
-      this.put(this.preview, slot, world.x, this.heightOf(index) + 0.72, world.z, CELL_SIZE * 0.96, 0.9, CELL_SIZE * 0.96, 0, color);
+      const deck = decks[slot] === true;
+      const color = !legal[slot] ? 0xff6b5b : deck ? 0xc4d98a : supplied[slot] === false ? 0xffc14a : 0xb8ff4a;
+      const elev = deck ? previewDeckHeight(city, index, cells, decks) : this.heightOf(index) + 0.72;
+      this.put(this.preview, slot, world.x, elev, world.z, CELL_SIZE * 0.96, deck ? 0.28 : 0.9, CELL_SIZE * 0.96, 0, color);
     });
     this.finish(this.preview, cells.length);
     let rings = 0;
@@ -2044,6 +2046,20 @@ const SPAN_TOP = 3.05;
 function bridgeCrest(city: CityState, index: number): number {
   if (!isBridge(city, index)) return ROAD_TOP;
   return touchesLand(city, index) ? 1.45 : SPAN_TOP;
+}
+
+/** Ghost deck height for a road-over-water preview cell: ramp next to land, span over open water. */
+function previewDeckHeight(city: CityState, index: number, stroke: number[], decks: boolean[]): number {
+  const x = index % city.width;
+  const y = Math.floor(index / city.width);
+  for (const dir of DIRS) {
+    const next = neighborIndex(city, x, y, dir.dx, dir.dy);
+    if (next === null) continue;
+    if (isRoad(city, next) && !isBridge(city, next)) return 1.45 + 0.16;
+    const slot = stroke.indexOf(next);
+    if (slot >= 0 && decks[slot] !== true) return 1.45 + 0.16;
+  }
+  return SPAN_TOP + 0.16;
 }
 
 function touchesLand(city: CityState, index: number): boolean {

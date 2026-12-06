@@ -21,7 +21,7 @@ export const GOALS: CityGoal[] = [
   { bit: 32, title: "Markt und Werk", text: "Bau ein Gewerbe und eine Industrie.", reward: 5_000 },
   { bit: 64, title: "Grünfläche", text: "Bau einen Park.", reward: 3_000 },
   { bit: 128, title: "Schule", text: "Bau eine Schule. Gebildete zahlen mehr Steuern.", reward: 7_000 },
-  { bit: 256, title: "Brücke", text: "Bau eine Brücke über Wasser.", reward: 8_000 },
+  { bit: 256, title: "Brücke", text: "Ziehe eine Straße über das Wasser, sie wird automatisch zur Brücke.", reward: 8_000 },
   { bit: 512, title: "Richtige Stadt", text: "120 Einwohner und acht besetzte Jobs.", reward: 20_000 },
   { bit: 1024, title: "Hafenstadt", text: "Bau einen Hafen an der Küste.", reward: 12_000 },
   { bit: 2048, title: "Logistik-Verbund", text: "Hafen und Flughafen nah beieinander, plus ein Haus am Strand.", reward: 18_000 },

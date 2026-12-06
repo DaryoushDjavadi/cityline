@@ -709,7 +709,6 @@ body[data-menu="closed"] #rail { display: none; }
 
 #rail button[data-tool="inspect"] { --mark: #cbbfa6; }
 #rail button[data-tool="road"] { --mark: #8d8478; }
-#rail button[data-tool="bridge"] { --mark: #c73e1d; }
 #rail button[data-tool="lamp"] { --mark: #ffe08a; }
 #rail button[data-tool="fill"] { --mark: #6d8f55; }
 #rail button[data-tool="bulldoze"] { --mark: #a34b3c; }

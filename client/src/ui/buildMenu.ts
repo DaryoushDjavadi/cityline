@@ -101,10 +101,9 @@ export const BUILD_MENU: BuildCategory[] = [
     id: "roads",
     label: "Straßen",
     icon: "road",
-    blurb: "Straßen verbinden alles. Ziehen baut mehrere Felder am Stück, gerade oder mit einer Ecke.",
+    blurb: "Straßen verbinden alles. Ziehen baut mehrere Felder am Stück, gerade oder mit einer Ecke. Über Wasser wird automatisch eine Brücke.",
     items: [
-      { tool: "road", label: "Straße", name: "Straße", cost: COST.road, per: "pro Feld", blurb: "Gerade oder mit einer rechtwinkligen Ecke ziehen. Jedes Gebäude braucht eine Straße direkt daneben.", needs: ["Freies Land"] },
-      { tool: "bridge", label: "Brücke", name: "Brücke", cost: COST.bridge, per: "pro Feld", blurb: "Straße über Wasser, angeschlossen an bestehende Straßen.", needs: ["Über Wasser", "Anschluss an Straße"] },
+      { tool: "road", label: "Straße", name: "Straße", cost: COST.road, per: "pro Feld", blurb: "Gerade oder mit einer rechtwinkligen Ecke ziehen. Über Wasser wird die Straße zur Brücke (teurer pro Feld). Jedes Gebäude braucht eine Straße direkt daneben.", needs: ["Freies Land oder Wasser"] },
     ],
   },
   {

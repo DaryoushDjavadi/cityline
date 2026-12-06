@@ -27,7 +27,6 @@ import { isCompactHud, onCompactHudChange } from "./layout.ts";
 export type ToolId =
   | "inspect"
   | "road"
-  | "bridge"
   | "fill"
   | "cottage"
   | "apartments"

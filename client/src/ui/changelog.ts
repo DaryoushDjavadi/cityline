@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.77",
+    at: "6. Dez 2026, 22:37 Uhr",
+    title: "Straße über Wasser wird zur Brücke",
+    items: [
+      "Das eigene Werkzeug „Brücke“ entfällt. Wenn du eine Straße über Wasser ziehst, wird sie dort automatisch zur Brücke.",
+      "Wasserfelder kosten den Brückenpreis, Landfelder den Straßenpreis. Die Zug-Vorschau zeigt die Brücke über dem Wasser und den gemischten Preis.",
+      "Bestehende Brücken und gespeicherte Städte bleiben. Wenn die Strecke nicht passt (Kartenrand oder belegte Felder), gibt es einen klaren Hinweis.",
+    ],
+  },
+
+  {
     version: "0.76",
     at: "6. Dez 2026, 22:25 Uhr",
     title: "Zu Fuß: Startpunkt wählen",
