@@ -7,6 +7,15 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.79",
+    at: "7. Dez 2026, 00:47 Uhr",
+    title: "Stadt mit einem Tipp starten",
+    items: [
+      "Ein Tipp oder Klick auf die Stadt-Karte (auch auf das Vorschaubild) startet sofort. Währenddessen zeigt die Karte und ein Hinweis „Lädt…“, weitere Klicks sind gesperrt. Schlägt der Start fehl oder dauert er länger als 15 Sekunden, kommt eine Meldung und du kannst es noch einmal versuchen. Dasselbe gilt für Beitreten und „Stadt starten“.",
+    ],
+  },
+
+  {
     version: "0.78",
     at: "6. Dez 2026, 23:30 Uhr",
     title: "Profile, Stadt-Karten und Koop als Standard",
