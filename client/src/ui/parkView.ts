@@ -56,6 +56,7 @@ import {
   flatTiles,
   parkRides,
   stationProblem,
+  trackPath,
   habitatAt,
   habitatAtTile,
   habitatFits,
@@ -91,6 +92,7 @@ import {
   type ZooOp,
   type ZooState,
   type FlatKind,
+  type PieceKind,
   climateAt,
 } from "../../../shared/src/index.ts";
 import type { Cue } from "../audio/sfx.ts";
@@ -379,7 +381,8 @@ export class ParkView {
     window.addEventListener("resize", () => this.resize());
     window.addEventListener("keydown", (event) => {
       if (!this.scene || this.walk.active) return;
-      if ((event.target as HTMLElement)?.tagName === "INPUT") return;
+      const focus = event.target as HTMLElement | null;
+      if (focus && (focus.tagName === "INPUT" || focus.tagName === "TEXTAREA" || focus.tagName === "SELECT" || focus.isContentEditable)) return;
       // The city is hidden while the park is open: its shortcuts must not act behind the park.
       event.stopImmediatePropagation();
       if (event.key === "Escape") {
@@ -396,12 +399,7 @@ export class ParkView {
         else this.close();
         return;
       }
-      if (this.ridePanel.editing && (event.code === "Enter" || event.code === "Backspace")) {
-        event.preventDefault();
-        if (event.code === "Enter") this.ridePanel.placePiece();
-        else this.hooks.command({ op: "cundo", coaster: this.ridePanel.coaster });
-        return;
-      }
+      if (this.ridePanel.editing && this.ridePanel.handleEditorKey(event)) return;
       if (event.code === "KeyR" && (this.tool === "coaster" || bpOf(this.tool))) {
         this.stationDir = (this.stationDir + 1) % 4;
         this.preview();
@@ -699,10 +697,11 @@ export class ParkView {
     this.walk.update(dt);
     if (this.walk.active) this.walk.hud.classList.toggle("hush", this.ridePanel.open || this.boardOpen || document.querySelector("#zoo-panel:not([hidden])") !== null);
     const speed = 40 * dt;
-    if (this.keys.has("KeyW") || this.keys.has("ArrowUp")) scene.pan(0, speed * 8);
-    if (this.keys.has("KeyS") || this.keys.has("ArrowDown")) scene.pan(0, -speed * 8);
-    if (this.keys.has("KeyA") || this.keys.has("ArrowLeft")) scene.pan(speed * 8, 0);
-    if (this.keys.has("KeyD") || this.keys.has("ArrowRight")) scene.pan(-speed * 8, 0);
+    const arrows = !this.ridePanel.editing;
+    if (this.keys.has("KeyW") || (arrows && this.keys.has("ArrowUp"))) scene.pan(0, speed * 8);
+    if (this.keys.has("KeyS") || (arrows && this.keys.has("ArrowDown"))) scene.pan(0, -speed * 8);
+    if (this.keys.has("KeyA") || (arrows && this.keys.has("ArrowLeft"))) scene.pan(speed * 8, 0);
+    if (this.keys.has("KeyD") || (arrows && this.keys.has("ArrowRight"))) scene.pan(-speed * 8, 0);
     const events = scene.frame(dt, this.want(zoo?.visitors ?? 0));
     for (const event of events) this.onCrowd(event, zoo);
     if (scene.ridingId >= 0) {
@@ -1286,6 +1285,33 @@ export class ParkView {
     this.previewKey = key;
     scene.coasters.setPreview(coaster, coaster ? piece : null, ok);
     this.renderHint();
+    this.followTrackEditor(coaster, piece);
+  }
+
+  /** Close, smooth view of the ghost and the open track end, kept in the clear area above the panel. */
+  private followTrackEditor(coaster: { station: number; dir: number; pieces: PieceKind[] } | null, piece: PieceKind): void {
+    const scene = this.scene;
+    if (!scene || !this.ridePanel.editing || !coaster) return;
+    const base = trackPath(coaster);
+    if (base.closed) return;
+    const end = base.points[base.points.length - 1];
+    if (!end) return;
+    let x = end.x;
+    let y = end.y;
+    let z = end.z;
+    const next = trackPath({ ...coaster, pieces: [...coaster.pieces, piece] });
+    const index = coaster.pieces.length;
+    const ghost = next.points.filter((p) => p.piece === index);
+    const tip = ghost[ghost.length - 1];
+    if (tip) {
+      x = (end.x + tip.x) * 0.5;
+      y = (end.y + tip.y) * 0.5;
+      z = (end.z + tip.z) * 0.5;
+    }
+    const compact = window.innerWidth <= 1100 || window.innerHeight <= 520;
+    const dist = compact ? 11 : 13;
+    const az = Math.atan2(-end.t[0], -end.t[2]);
+    scene.flyTo(x, z, dist, az, 0.4, y);
   }
 
   startRide(id: number): boolean {
@@ -2085,7 +2111,7 @@ export class ParkView {
       if (edited && coasterLayout(edited).closed) text = "Rundkurs geschlossen. Mit „Fertig“ weiter zur Testfahrt.";
       else if (bad) text = `✗ ${PIECE_WHY[why] ?? "Passt hier nicht."}`;
       else if (why === "funds") text = "Zu wenig Geld für dieses Teil.";
-      else text = coarse ? "Teil wählen, grün = passt, dann „Bauen“." : "Teil wählen (Geist grün = passt) · Enter, Klick auf den Geist oder „Bauen“ setzt es · Rück nimmt zurück.";
+      else text = coarse ? "Teil wählen (Links, Gerade, Rechts, Hoch, Runter), grün = passt, dann „Bauen“. „Mehr“ zeigt alle Teile." : "Teil wählen (Geist grün = passt) · Pfeile: Links, Rechts, Gerade · Bild auf/ab oder Umschalt+Pfeil: Hoch/Runter · Enter, Klick auf den Geist oder „Bauen“ setzt es · Rück nimmt zurück.";
     }
     this.hint.classList.toggle("bad", bad);
     if (editing) {

@@ -207,7 +207,7 @@ export class ParkScene {
   private readonly bursts: { sprite: THREE.Sprite; born: number; vx: number; vz: number }[] = [];
   private readonly glyphs = new Map<Reaction, THREE.CanvasTexture>();
   /** Camera flight (habitat click): from → to over `duration` seconds. */
-  private flight: { t: number; duration: number; from: { x: number; z: number; d: number; a: number }; to: { x: number; z: number; d: number; a: number } } | null = null;
+  private flight: { t: number; duration: number; from: { x: number; z: number; y: number; d: number; a: number }; to: { x: number; z: number; y: number; d: number; a: number } } | null = null;
   private readonly booth: THREE.Mesh;
   /** The Feedback-Tafel: a wooden notice board beside the gate (clicking it opens the board). */
   private readonly noticeBoard: THREE.Mesh;
@@ -794,13 +794,28 @@ export class ParkScene {
 
   // ------------------------------------------------------------ camera
 
-  /** Smooth camera flight to a point (habitat click). Any manual pan/zoom/rotate stops it. */
-  flyTo(x: number, z: number, distance: number, azimuth = this.azimuth, duration = 0.75): void {
+  /** Smooth camera flight to a point (habitat click, track editor). Any manual pan/zoom/rotate stops it. */
+  flyTo(x: number, z: number, distance: number, azimuth = this.azimuth, duration = 0.75, y = 0): void {
     // Shortest way round.
     let a = azimuth;
     while (a - this.azimuth > Math.PI) a -= Math.PI * 2;
     while (a - this.azimuth < -Math.PI) a += Math.PI * 2;
-    this.flight = { t: 0, duration, from: { x: this.target.x, z: this.target.z, d: this.distance, a: this.azimuth }, to: { x, z, d: distance, a } };
+    const d = Math.max(10, Math.min(125, distance));
+    if (
+      this.flight
+      && Math.hypot(this.flight.to.x - x, this.flight.to.z - z) < 0.05
+      && Math.abs((this.flight.to.y ?? 0) - y) < 0.05
+      && Math.abs(this.flight.to.d - d) < 0.2
+      && Math.abs(this.flight.to.a - a) < 0.05
+    ) return;
+    if (
+      !this.flight
+      && Math.hypot(this.target.x - x, this.target.z - z) < 0.08
+      && Math.abs(this.target.y - y) < 0.08
+      && Math.abs(this.distance - d) < 0.25
+      && Math.abs(this.azimuth - a) < 0.08
+    ) return;
+    this.flight = { t: 0, duration, from: { x: this.target.x, z: this.target.z, y: this.target.y, d: this.distance, a: this.azimuth }, to: { x, z, y, d, a } };
   }
 
   get flying(): boolean {
@@ -814,6 +829,7 @@ export class ParkScene {
     const k = flight.t / flight.duration;
     const e = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
     this.target.x = flight.from.x + (flight.to.x - flight.from.x) * e;
+    this.target.y = flight.from.y + (flight.to.y - flight.from.y) * e;
     this.target.z = flight.from.z + (flight.to.z - flight.from.z) * e;
     this.distance = flight.from.d + (flight.to.d - flight.from.d) * e;
     this.azimuth = flight.from.a + (flight.to.a - flight.from.a) * e;
@@ -862,13 +878,13 @@ export class ParkScene {
 
   zoom(factor: number): void {
     this.flight = null;
-    this.distance = Math.max(16, Math.min(125, this.distance * factor));
+    this.distance = Math.max(10, Math.min(125, this.distance * factor));
   }
 
   lookAt(x: number, z: number, distance?: number): void {
     this.flight = null;
     this.target.set(x, 0, z);
-    if (distance !== undefined) this.distance = distance;
+    if (distance !== undefined) this.distance = Math.max(10, Math.min(125, distance));
     this.clampTarget();
   }
 

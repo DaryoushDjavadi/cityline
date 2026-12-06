@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.74",
+    at: "6. Dez 2026, 22:06 Uhr",
+    title: "Achterbahn-Strecke: nahe Kamera und kompakte Steuerung",
+    items: [
+      "Beim Streckenbauen zoomt die Kamera nah an den Geist und das Streckenende und folgt nach jedem gesetzten Teil weich, damit die Strecke oberhalb des Panels sichtbar bleibt.",
+      "Am Handy wird die Bauleiste zur schmalen Leiste unten: Links, Gerade, Rechts, Hoch, Runter, dazu Bauen, Rückgängig und Fertig. „Mehr“ öffnet das volle Panel (Looping, Schräglage, Kettenlift, Steil, Sturzflug, Testfahrt und die übrigen Teile). Hinweise, warum ein Teil nicht passt, bleiben.",
+      "Am Desktop bleibt das Panel, ist beim Bauen aber schmaler und verdeckt den Geist nicht. Tastatur im Editor (nicht in einem Eingabefeld): Pfeil links/rechts/oben wählen Links, Rechts und Gerade; Bild auf/ab oder Umschalt+Pfeil hoch/runter wählen Hoch und Runter; Enter baut, Rücktaste nimmt zurück.",
+    ],
+  },
+
+  {
     version: "0.73",
     at: "6. Dez 2026, 22:00 Uhr",
     title: "Weniger Startgeld für neue Städte",
