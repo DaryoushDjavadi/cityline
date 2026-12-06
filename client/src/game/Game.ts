@@ -399,6 +399,9 @@ export class Game {
   private playerId = "";
   private readonly clientId = loadOrCreateClientId(sessionStorage, () => crypto.randomUUID());
   private profileId: string | null = null;
+  private lobbyBusy = false;
+  private lobbyLoadGen = 0;
+  private lobbyLoadTimer = 0;
   private room = "";
   private activeCityId: string | null = null;
   private joinIntent: { room: string; name: string; level?: number } | null = null;
@@ -607,6 +610,7 @@ export class Game {
     this.rememberWorker(false);
     void this.refreshLobby();
     window.setInterval(() => {
+      if (this.lobbyBusy) return;
       if (!this.playing || !document.getElementById("lobby")?.hidden) void this.refreshLobby();
     }, 4000);
     this.publish();
@@ -2184,9 +2188,9 @@ export class Game {
         }, 350);
         return;
       }
-      this.flash(REASONS[payload.reason ?? ""] ?? "Beitritt abgelehnt.");
       this.joinIntent = null;
       this.leaveSocket();
+      this.endLobbyLoad(REASONS[payload.reason ?? ""] ?? "Beitritt abgelehnt.");
     });
     socket.on("welcome", (payload: WelcomePayload) => {
       this.joinRetries = 0;
@@ -2195,6 +2199,7 @@ export class Game {
       this.room = payload.room;
       this.playing = true;
       this.hud.setJoined(true);
+      this.endLobbyLoad();
       this.hud.setLobby(false);
       this.hud.setLobbyBackVisible(true);
       this.hud.setRoomName(payload.room);
@@ -2621,6 +2626,7 @@ export class Game {
   }
 
   private async openCoopCity(code: string): Promise<void> {
+    if (!this.beginLobbyLoad(code)) return;
     const live = this.lastRooms.find((entry) => entry.code === code && entry.players > 0);
     if (live) {
       this.join(code, this.hud.playerName());
@@ -2634,7 +2640,7 @@ export class Game {
     if (upload) {
       const pushed = await this.pushCityToServer(save);
       if (!pushed.code && !pushed.reason) {
-        this.flash(isDevServer
+        this.endLobbyLoad(isDevServer
           ? "Koop-Server nicht erreichbar (Port 8787). Die Stadt ist lokal offen; Beitreten geht, sobald der Server läuft."
           : "Koop-Server nicht erreichbar. Die Stadt ist lokal offen; Beitreten geht, sobald der Server läuft.");
         if (save) this.loadLocalCity(code);
@@ -2651,6 +2657,7 @@ export class Game {
       this.flash("Der Name braucht mindestens zwei Buchstaben oder Ziffern.");
       return;
     }
+    if (!this.beginLobbyLoad("new")) return;
     const fresh = createCity(undefined, undefined, this.hud.mapGenOptions());
     this.adoptCity(packCells(fresh), buildMeta(fresh));
     this.city.gen = fresh.gen ? { ...fresh.gen } : undefined;
@@ -2659,13 +2666,13 @@ export class Game {
     saveLastRoomName(id);
     if (!this.persistActiveCity(typed || id)) {
       this.activeCityId = null;
-      this.flash("Stadt konnte nicht gespeichert werden.");
+      this.endLobbyLoad("Stadt konnte nicht gespeichert werden.");
       return;
     }
     const save = loadCitySlot(id, localStorage);
     const code = save ? (await this.pushCityToServer(save)).code : null;
     if (!code) {
-      this.flash(isDevServer
+      this.endLobbyLoad(isDevServer
         ? "Koop-Server nicht erreichbar (Port 8787). Die Stadt ist lokal offen; Beitreten geht, sobald der Server läuft."
         : "Koop-Server nicht erreichbar. Die Stadt ist lokal offen; Beitreten geht, sobald der Server läuft.");
       this.enterLocalPlay(id);
@@ -2746,6 +2753,7 @@ export class Game {
         this.flash("Für Koop braucht der Stadtname mindestens zwei Buchstaben oder Ziffern.");
         return;
       }
+      if (!this.beginLobbyLoad(`level-${id}`)) return;
       this.join(tag, this.hud.playerName(), id);
       return;
     }
@@ -3056,9 +3064,40 @@ export class Game {
     const code = raw.trim().toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 24);
     if (code.length < 2) {
       this.flash("Bitte einen Raumcode oder Stadtnamen zum Beitreten eingeben.");
+      this.hud.setLobbyLoading(false, "Bitte einen Raumcode oder Stadtnamen zum Beitreten eingeben.");
       return;
     }
+    if (!this.beginLobbyLoad("join")) return;
     this.join(code, this.hud.playerName());
+  }
+
+  private beginLobbyLoad(key: string): boolean {
+    if (this.lobbyBusy) return false;
+    this.lobbyBusy = true;
+    this.lobbyLoadGen += 1;
+    const gen = this.lobbyLoadGen;
+    this.hud.setLobbyLoading(true, "Lädt…", key);
+    window.clearTimeout(this.lobbyLoadTimer);
+    this.lobbyLoadTimer = window.setTimeout(() => {
+      if (gen !== this.lobbyLoadGen) return;
+      this.joinIntent = null;
+      this.leaveSocket();
+      this.endLobbyLoad("Start hat zu lange gedauert. Bitte noch einmal tippen.");
+    }, 15_000);
+    return true;
+  }
+
+  private endLobbyLoad(error?: string): void {
+    if (!this.lobbyBusy && !error) {
+      this.hud.setLobbyLoading(false);
+      return;
+    }
+    window.clearTimeout(this.lobbyLoadTimer);
+    this.lobbyLoadTimer = 0;
+    this.lobbyBusy = false;
+    this.lobbyLoadGen += 1;
+    this.hud.setLobbyLoading(false, error);
+    if (error) this.flash(error);
   }
 
   private captureCityThumb(): string | undefined {

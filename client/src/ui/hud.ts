@@ -214,6 +214,7 @@ export interface Hud {
   setPlayers: (text: string) => void;
   setJoined: (joined: boolean) => void;
   setLobby: (open: boolean) => void;
+  setLobbyLoading: (busy: boolean, message?: string, key?: string) => void;
   setLobbyStage: (stage: "profiles" | "cities") => void;
   setProfiles: (profiles: PlayerProfile[], activeId: string | null) => void;
   setProfileError: (text: string) => void;
@@ -598,6 +599,11 @@ export function createHud(events: HudControls): Hud {
   const profileError = required("#profile-create-error");
   const lobbyTitle = required("#lobby-title");
   const cityGrid = required("#city-grid");
+  const lobbyLoading = required("#lobby-loading");
+  const lobbyLoadingText = required("#lobby-loading-text");
+  const lobbyError = required("#lobby-error");
+  let roomsBusy = false;
+  let roomsStamp = "";
   const levelProgress = required("#level-progress");
   const joinCode = requiredInput("#join-code");
   const profileChipAvatar = required("#lobby-profile-avatar");
@@ -606,6 +612,33 @@ export function createHud(events: HudControls): Hud {
     createPanel.open = true;
     createPanel.scrollIntoView({ block: "nearest", behavior: "smooth" });
     refreshMapPreview();
+  };
+  const paintLobbyLoading = (busy: boolean, message?: string, key?: string) => {
+    roomsBusy = busy;
+    lobby.dataset.loading = busy ? "on" : "off";
+    lobbyLoading.hidden = !busy;
+    lobbyLoadingText.textContent = message || "Lädt…";
+    if (busy) {
+      lobbyError.hidden = true;
+      lobbyError.textContent = "";
+    }
+    for (const card of cityGrid.querySelectorAll<HTMLElement>(".city-card")) {
+      const on = busy && key !== undefined && card.dataset.code === key;
+      card.classList.toggle("loading", on);
+      const label = card.querySelector(".city-loading-label");
+      if (on) {
+        if (!label) {
+          const stamp = document.createElement("span");
+          stamp.className = "city-loading-label";
+          stamp.textContent = "Lädt…";
+          card.querySelector(".city-card-body")?.append(stamp);
+        }
+      } else {
+        label?.remove();
+      }
+    }
+    requiredButton("#solo-new").classList.toggle("loading", busy && key === "new");
+    required("#lobby-join").classList.toggle("loading", busy && key === "join");
   };
   createPanel.addEventListener("toggle", () => {
     if (createPanel.open) refreshMapPreview();
@@ -908,7 +941,17 @@ export function createHud(events: HudControls): Hud {
     setMode(text) { mode.textContent = text; },
     setPlayers(text) { players.textContent = text; },
     setJoined(joined) { leave.hidden = !joined; },
-    setLobby(open) { lobby.hidden = !open; },
+    setLobby(open) {
+      lobby.hidden = !open;
+      if (!open) paintLobbyLoading(false);
+    },
+    setLobbyLoading(busy, message, key) {
+      if (!busy && message) {
+        lobbyError.textContent = message;
+        lobbyError.hidden = false;
+      }
+      paintLobbyLoading(busy, busy ? (message || "Lädt…") : undefined, key);
+    },
     setLobbyStage(stage) {
       const profiles = stage === "profiles";
       profileStage.hidden = !profiles;
@@ -1273,6 +1316,10 @@ export function createHud(events: HudControls): Hud {
       levelEndSheet.classList.remove("enter");
     },
     setRooms(entries) {
+      const stamp = entries.map((entry) => `${entry.code}:${entry.players}:${entry.population}:${entry.funds}:${entry.savedAt ?? ""}:${entry.thumb ? "1" : "0"}`).join("|");
+      if (roomsBusy) return;
+      if (stamp === roomsStamp && cityGrid.childElementCount > 0) return;
+      roomsStamp = stamp;
       const live = entries.filter((entry) => entry.players > 0);
       const saved = entries.filter((entry) => entry.players === 0);
       liveHeading.hidden = live.length === 0;
@@ -1624,6 +1671,10 @@ function cityCard(entry: RoomCard, options: { onOpen: () => void; onDelete: () =
   const label = entry.name || entry.code;
   const card = document.createElement("article");
   card.className = "city-card";
+  card.dataset.code = entry.code;
+  card.tabIndex = 0;
+  card.setAttribute("role", "button");
+  card.setAttribute("aria-label", `${label} öffnen`);
   const top = document.createElement("div");
   top.className = "city-card-top";
   if (entry.thumb) {
@@ -1649,10 +1700,8 @@ function cityCard(entry: RoomCard, options: { onOpen: () => void; onDelete: () =
     options.onDelete();
   });
   top.append(remove);
-  const body = document.createElement("button");
-  body.type = "button";
+  const body = document.createElement("div");
   body.className = "city-card-body";
-  body.setAttribute("aria-label", `${label} öffnen`);
   const title = document.createElement("strong");
   title.textContent = label;
   const meta = document.createElement("span");
@@ -1665,7 +1714,17 @@ function cityCard(entry: RoomCard, options: { onOpen: () => void; onDelete: () =
   if (entry.name && entry.name.toLowerCase() !== entry.code.toLowerCase()) bits.push(entry.code);
   meta.textContent = bits.join(" · ");
   body.append(title, meta);
-  body.addEventListener("click", options.onOpen);
+  const open = () => options.onOpen();
+  card.addEventListener("click", (event) => {
+    const target = event.target;
+    if (target instanceof Element && target.closest(".city-delete")) return;
+    open();
+  });
+  card.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" && event.key !== " ") return;
+    event.preventDefault();
+    open();
+  });
   card.append(top, body);
   return card;
 }
