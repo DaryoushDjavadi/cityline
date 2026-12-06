@@ -12,6 +12,8 @@ export interface CitySave {
   meta: SimMeta;
   cells: string;
   gen?: CityState["gen"];
+  /** Small JPEG data URL for the lobby card. Optional; older saves omit it. */
+  thumb?: string;
 }
 
 export function bytesToBase64(bytes: Uint8Array): string {
@@ -30,7 +32,7 @@ export function base64ToBytes(value: string): Uint8Array {
   return bytes;
 }
 
-export function cityToSave(city: CityState, name: string, id?: string): CitySave {
+export function cityToSave(city: CityState, name: string, id?: string, thumb?: string): CitySave {
   const save: CitySave = {
     version: 1,
     savedAt: new Date().toISOString(),
@@ -40,6 +42,7 @@ export function cityToSave(city: CityState, name: string, id?: string): CitySave
   };
   if (id) save.id = id;
   if (city.gen) save.gen = { ...city.gen };
+  if (thumb && thumb.startsWith("data:image/") && thumb.length <= 48_000) save.thumb = thumb;
   return save;
 }
 

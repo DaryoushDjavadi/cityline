@@ -23,6 +23,7 @@ import { paintMapPreview } from "../render/mapPreview.ts";
 import { mountBuildMenu } from "./buildMenu.ts";
 import { noteIso, sortedNotes, type PatchNote } from "./changelog.ts";
 import { isCompactHud, onCompactHudChange } from "./layout.ts";
+import { profileInitial, type PlayerProfile } from "./profiles.ts";
 
 export type ToolId =
   | "inspect"
@@ -66,6 +67,7 @@ export interface RoomCard {
   funds: number;
   level?: number | null;
   savedAt?: string;
+  thumb?: string;
 }
 
 export interface RosterPlayer {
@@ -153,6 +155,10 @@ export interface HudControls {
   onContinue: () => void;
   onOpenSolo: (code: string) => void;
   onOpenCoop: (code: string) => void;
+  onPickProfile: (id: string) => void;
+  onCreateProfile: (name: string) => void;
+  onSwitchProfile: () => void;
+  onJoinCode: (code: string) => void;
   onOpenLobby: () => void;
   onLobbyBack: () => void;
   onSave: () => void;
@@ -208,6 +214,9 @@ export interface Hud {
   setPlayers: (text: string) => void;
   setJoined: (joined: boolean) => void;
   setLobby: (open: boolean) => void;
+  setLobbyStage: (stage: "profiles" | "cities") => void;
+  setProfiles: (profiles: PlayerProfile[], activeId: string | null) => void;
+  setProfileError: (text: string) => void;
   setHost: (text: string) => void;
   setSaveNote: (text: string) => void;
   showSaveToast: (text?: string) => void;
@@ -293,7 +302,7 @@ export function createHud(events: HudControls): Hud {
   const name = requiredInput("#name");
   const lobby = required("#lobby");
   const host = required("#host-note");
-  const list = required("#room-list");
+  required("#room-list");
   const liveList = required("#live-rooms");
   const liveHeading = required("#live-heading");
   const liveNote = required("#live-note");
@@ -373,18 +382,9 @@ export function createHud(events: HudControls): Hud {
     button.dataset.level = String(level.id);
     button.addEventListener("click", () => {
       if (button.disabled) return;
-      events.onStartLevel(level.id);
-    });
-    const coop = document.createElement("button");
-    coop.type = "button";
-    coop.className = "coop";
-    coop.dataset.level = String(level.id);
-    coop.textContent = "Koop";
-    coop.addEventListener("click", () => {
-      if (coop.disabled) return;
       events.onStartLevelCoop(level.id);
     });
-    card.append(button, coop);
+    card.append(button);
     levelGrid.append(card);
   }
   const notesSorted = sortedNotes();
@@ -590,12 +590,43 @@ export function createHud(events: HudControls): Hud {
   applyBiomeDefaults("temperate", false);
   refreshMapPreview();
   const createPanel = required<HTMLDetailsElement>("#lobby-create");
+  const profileStage = required("#lobby-profiles");
+  const homeStage = required("#lobby-home");
+  const profileGrid = required("#profile-grid");
+  const profileForm = required<HTMLFormElement>("#profile-create");
+  const profileName = requiredInput("#profile-name");
+  const profileError = required("#profile-create-error");
+  const lobbyTitle = required("#lobby-title");
+  const cityGrid = required("#city-grid");
+  const levelProgress = required("#level-progress");
+  const joinCode = requiredInput("#join-code");
+  const profileChipAvatar = required("#lobby-profile-avatar");
+  const profileChipLabel = required("#lobby-profile-label");
+  const openCreatePanel = () => {
+    createPanel.open = true;
+    createPanel.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    refreshMapPreview();
+  };
   createPanel.addEventListener("toggle", () => {
     if (createPanel.open) refreshMapPreview();
   });
 
-  requiredButton("#solo-new").addEventListener("click", () => events.onNewSolo());
+  requiredButton("#solo-new").addEventListener("click", () => events.onNewCoop());
   requiredButton("#coop-new").addEventListener("click", () => events.onNewCoop());
+  required("#lobby-join").addEventListener("submit", (event) => {
+    event.preventDefault();
+    events.onJoinCode(joinCode.value);
+  });
+  requiredButton("#lobby-switch-profile").addEventListener("click", () => events.onSwitchProfile());
+  requiredButton("#profile-create-cancel").addEventListener("click", () => {
+    profileForm.hidden = true;
+    profileError.hidden = true;
+    profileError.textContent = "";
+  });
+  profileForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    events.onCreateProfile(profileName.value);
+  });
   requiredButton("#solo-continue").addEventListener("click", () => events.onContinue());
   requiredButton("#lobby-back").addEventListener("click", () => events.onLobbyBack());
   requiredButton("#lobby-close").addEventListener("click", () => events.onLobbyBack());
@@ -878,6 +909,57 @@ export function createHud(events: HudControls): Hud {
     setPlayers(text) { players.textContent = text; },
     setJoined(joined) { leave.hidden = !joined; },
     setLobby(open) { lobby.hidden = !open; },
+    setLobbyStage(stage) {
+      const profiles = stage === "profiles";
+      profileStage.hidden = !profiles;
+      homeStage.hidden = profiles;
+      lobbyTitle.textContent = profiles ? "Wer spielt?" : "Welche Stadt bauen wir?";
+    },
+    setProfiles(profiles, activeId) {
+      const cards: HTMLElement[] = profiles.map((profile) => {
+        const card = document.createElement("button");
+        card.type = "button";
+        card.className = profile.id === activeId ? "profile-card active" : "profile-card";
+        card.setAttribute("aria-label", `Profil ${profile.name}`);
+        const avatar = document.createElement("span");
+        avatar.className = "profile-avatar";
+        avatar.style.background = profile.color;
+        avatar.textContent = profileInitial(profile.name);
+        const label = document.createElement("b");
+        label.textContent = profile.name;
+        card.append(avatar, label);
+        card.addEventListener("click", () => events.onPickProfile(profile.id));
+        return card;
+      });
+      const add = document.createElement("button");
+      add.type = "button";
+      add.className = "profile-add";
+      add.setAttribute("aria-label", "Neues Profil");
+      add.innerHTML = `<span class="profile-avatar">+</span><b>+ Neues Profil</b>`;
+      add.addEventListener("click", () => {
+        profileForm.hidden = false;
+        profileError.hidden = true;
+        profileError.textContent = "";
+        profileName.value = "";
+        profileName.focus();
+      });
+      profileGrid.replaceChildren(...cards, add);
+      if (profiles.length === 0) {
+        profileForm.hidden = false;
+        profileName.focus();
+      }
+      const current = profiles.find((entry) => entry.id === activeId) ?? null;
+      if (current) {
+        profileChipAvatar.style.background = current.color;
+        profileChipAvatar.textContent = profileInitial(current.name);
+        profileChipLabel.textContent = current.name;
+      }
+    },
+    setProfileError(text) {
+      profileError.textContent = text;
+      profileError.hidden = !text;
+      if (text) profileForm.hidden = false;
+    },
     setHost(text) { host.textContent = text; },
     setSaveNote(text) { required("#save-note").textContent = text; },
     showSaveToast(text = "Stadt gespeichert") {
@@ -895,6 +977,8 @@ export function createHud(events: HudControls): Hud {
     setContinueVisible(visible) { requiredButton("#solo-continue").hidden = !visible; },
     setLobbyBackVisible(visible) { requiredButton("#lobby-back").hidden = !visible; },
     setLevelUnlock(unlocked, current = null) {
+      const openId = Math.min(Math.max(1, unlocked), LEVELS.length);
+      levelProgress.textContent = `Level ${openId}/${LEVELS.length}`;
       for (const card of levelGrid.querySelectorAll<HTMLElement>(".level-card")) {
         const id = Number(card.dataset.level);
         const def = LEVELS.find((entry) => entry.id === id);
@@ -1197,7 +1281,7 @@ export function createHud(events: HudControls): Hud {
       liveList.replaceChildren(...live.map((entry) => roomRow(entry, {
         onSolo: () => {
           room.value = entry.code;
-          events.onOpenSolo(entry.code);
+          events.onOpenCoop(entry.code);
         },
         onCoop: () => {
           room.value = entry.code;
@@ -1206,28 +1290,27 @@ export function createHud(events: HudControls): Hud {
         onDelete: () => events.onDelete(entry.code),
         live: true,
       })));
-      list.replaceChildren();
+      const cards: HTMLElement[] = [cityNewCard(openCreatePanel)];
       if (saved.length === 0) {
-        list.append(roomsEmpty(
+        const empty = roomsEmpty(
           live.length > 0 ? "Keine weiteren gespeicherten Städte" : "Noch keine gespeicherte Stadt",
           live.length > 0
-            ? "Oben in der Liste sind die Räume, in denen gerade jemand spielt."
-            : "Lege oben eine neue Stadt an und starte Solo oder Koop.",
-        ));
+            ? "Unten sind die Räume, in denen gerade jemand spielt. Oder starte eine neue Stadt."
+            : "Tippe auf Neue Stadt. Die Stadt öffnet als Koop-Raum, allein spielen geht trotzdem.",
+        );
+        cityGrid.replaceChildren(cards[0], empty);
         return;
       }
-      for (const entry of saved) list.append(roomRow(entry, {
-        onSolo: () => {
-          room.value = entry.code;
-          events.onOpenSolo(entry.code);
-        },
-        onCoop: () => {
-          room.value = entry.code;
-          events.onOpenCoop(entry.code);
-        },
-        onDelete: () => events.onDelete(entry.code),
-        live: false,
-      }));
+      for (const entry of saved) {
+        cards.push(cityCard(entry, {
+          onOpen: () => {
+            room.value = entry.code;
+            events.onOpenCoop(entry.code);
+          },
+          onDelete: () => events.onDelete(entry.code),
+        }));
+      }
+      cityGrid.replaceChildren(...cards);
     },
     showInspect(view) {
       inspector.hidden = false;
@@ -1525,6 +1608,66 @@ function wireStatTips(): { hide: (clearPin?: boolean) => void } {
 
   tip.style.position = "fixed";
   return { hide };
+}
+
+function cityNewCard(onCreate: () => void): HTMLElement {
+  const card = document.createElement("button");
+  card.type = "button";
+  card.className = "city-new";
+  card.setAttribute("aria-label", "Neue Stadt");
+  card.innerHTML = "<b>+</b><span>Neue Stadt</span>";
+  card.addEventListener("click", onCreate);
+  return card;
+}
+
+function cityCard(entry: RoomCard, options: { onOpen: () => void; onDelete: () => void }): HTMLElement {
+  const label = entry.name || entry.code;
+  const card = document.createElement("article");
+  card.className = "city-card";
+  const top = document.createElement("div");
+  top.className = "city-card-top";
+  if (entry.thumb) {
+    const image = document.createElement("img");
+    image.className = "city-thumb";
+    image.alt = "";
+    image.src = entry.thumb;
+    top.append(image);
+  } else {
+    const placeholder = document.createElement("div");
+    placeholder.className = "city-thumb placeholder";
+    placeholder.setAttribute("aria-hidden", "true");
+    placeholder.textContent = (label[0] ?? "S").toLocaleUpperCase("de-DE");
+    top.append(placeholder);
+  }
+  const remove = document.createElement("button");
+  remove.type = "button";
+  remove.className = "city-delete";
+  remove.textContent = "Löschen";
+  remove.setAttribute("aria-label", `${label} löschen`);
+  remove.addEventListener("click", (event) => {
+    event.stopPropagation();
+    options.onDelete();
+  });
+  top.append(remove);
+  const body = document.createElement("button");
+  body.type = "button";
+  body.className = "city-card-body";
+  body.setAttribute("aria-label", `${label} öffnen`);
+  const title = document.createElement("strong");
+  title.textContent = label;
+  const meta = document.createElement("span");
+  const bits = [
+    `${money.format(entry.population)} Einwohner`,
+    `${compactMoney(entry.funds)} €`,
+  ];
+  const played = formatSavedAt(entry.savedAt);
+  if (played) bits.push(`Zuletzt ${played}`);
+  if (entry.name && entry.name.toLowerCase() !== entry.code.toLowerCase()) bits.push(entry.code);
+  meta.textContent = bits.join(" · ");
+  body.append(title, meta);
+  body.addEventListener("click", options.onOpen);
+  card.append(top, body);
+  return card;
 }
 
 function roomsEmpty(title: string, hint: string): HTMLElement {

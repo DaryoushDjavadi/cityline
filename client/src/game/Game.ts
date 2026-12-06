@@ -54,12 +54,13 @@ import {
   deleteCityAuth,
   deleteCitySlot,
   forgetCoopJoined,
-  getActiveCityId,
   loadCityAuth,
   markCoopJoined,
   rememberCityPush,
   wasCoopJoined,
+  listAllCityIds,
   listCitySlots,
+  adoptLegacyLibrary,
   loadCitySlot,
   loadOrCreateClientId,
   mergeRoomLists,
@@ -145,7 +146,14 @@ import {
   cityStreetStart,
   cityWalkAt,
 } from "../../../shared/src/index.ts";
-import { isLevelOpen, loadPlayerName, loadUnlockedLevel, savePlayerName, unlockAfterWin } from "../ui/levelProgress.ts";
+import { isLevelOpen, loadUnlockedLevel, savePlayerName, unlockAfterWin } from "../ui/levelProgress.ts";
+import {
+  migrateLegacyName,
+  createProfile,
+  listProfiles,
+  setActiveProfile,
+  type PlayerProfile,
+} from "../ui/profiles.ts";
 import { isCompactHud, onCompactHudChange } from "../ui/layout.ts";
 
 const AUTO_SAVE_MS = (() => {
@@ -311,18 +319,22 @@ export class Game {
       this.publish();
     },
     onLeave: () => this.leave(),
-    onNewSolo: () => this.startSolo(false),
-    onNewCoop: () => {
-      void this.startNewCoop();
+    onNewSolo: () => { void this.startNewCoop(); },
+    onNewCoop: () => { void this.startNewCoop(); },
+    onContinue: () => {
+      const id = this.activeCityId ?? this.currentProfileCities()[0]?.id;
+      if (id) void this.openCoopCity(id);
+      else void this.startNewCoop();
     },
-    onContinue: () => this.startSolo(true),
-    onOpenSolo: (code) => this.openSoloCity(code),
-    onOpenCoop: (code) => {
-      void this.openCoopCity(code);
-    },
+    onOpenSolo: (code) => { void this.openCoopCity(code); },
+    onOpenCoop: (code) => { void this.openCoopCity(code); },
+    onPickProfile: (id) => this.pickProfile(id),
+    onCreateProfile: (name) => this.makeProfile(name),
+    onSwitchProfile: () => this.showProfilePicker(),
+    onJoinCode: (code) => this.joinByCode(code),
     onOpenLobby: () => this.openLobby(),
     onLobbyBack: () => this.closeLobby(),
-    onStartLevel: (id) => this.startLevel(id, false),
+    onStartLevel: (id) => this.startLevel(id, true),
     onStartLevelCoop: (id) => this.startLevel(id, true),
     onRetryLevel: () => this.retryLevel(),
     onNextLevel: () => this.nextLevel(),
@@ -386,6 +398,7 @@ export class Game {
   private lockSig = "";
   private playerId = "";
   private readonly clientId = loadOrCreateClientId(sessionStorage, () => crypto.randomUUID());
+  private profileId: string | null = null;
   private room = "";
   private activeCityId: string | null = null;
   private joinIntent: { room: string; name: string; level?: number } | null = null;
@@ -406,7 +419,6 @@ export class Game {
   private briefOpen = true;
   private rosterOpen = false;
   private chatOpen = false;
-  private named = false;
   private peers: PublicPlayer[] = [];
   private rosterSig = "";
   private chatLog: ChatMessage[] = [];
@@ -564,7 +576,7 @@ export class Game {
     this.bindInput();
     this.resize();
     window.addEventListener("resize", () => this.resize());
-    this.hud.setContinueVisible(listCitySlots(localStorage).length > 0);
+    this.hud.setContinueVisible(this.currentProfileCities().length > 0);
     this.hud.setLevelUnlock(loadUnlockedLevel());
     this.setBriefOpen(false);
     this.hud.setRosterOpen(false);
@@ -578,15 +590,7 @@ export class Game {
     this.hud.setQuality(loadGfxPreset());
     this.paintVignette();
     this.hud.setRoomName(suggestCityName(this.knownCodes()));
-    const storedName = loadPlayerName();
-    if (storedName) {
-      this.named = true;
-      this.hud.setPlayerName(storedName);
-      this.hud.showNameGate(false);
-    } else {
-      this.hud.setLobby(false);
-      this.hud.showNameGate(true);
-    }
+    this.bootProfiles();
     this.setTool("inspect");
     this.canvas.tabIndex = 0;
     this.canvas.focus({ preventScroll: true });
@@ -2584,51 +2588,6 @@ export class Game {
     return best ?? direct;
   }
 
-  private startSolo(load: boolean): void {
-    if (load) {
-      const id = getActiveCityId(localStorage) ?? listCitySlots(localStorage)[0]?.id;
-      if (!id) {
-        this.flash("Keine gespeicherte Stadt.");
-        return;
-      }
-      this.loadLocalCity(id);
-      return;
-    }
-    const typed = this.hud.roomName().trim();
-    const taken = this.knownCodes();
-    const id = allocateCityCode(typed, taken);
-    if (!id) {
-      this.flash("Der Name braucht mindestens zwei Buchstaben oder Ziffern.");
-      return;
-    }
-    this.joinIntent = null;
-    this.leaveSocket();
-    this.clearLevel();
-    this.mode = "single";
-    this.playing = true;
-    this.activeCityId = id;
-    this.resetUiForCityChange();
-    this.hud.setRoomName(id);
-    saveLastRoomName(id);
-    this.hud.setJoined(false);
-    this.hud.setMode("Singleplayer");
-    this.hud.setPlayers("");
-    this.hud.setLobby(false);
-    this.hud.setLobbyBackVisible(true);
-    this.beginSession(false);
-    const fresh = createCity(undefined, undefined, this.hud.mapGenOptions());
-    this.adoptCity(packCells(fresh), buildMeta(fresh));
-    this.city.gen = fresh.gen ? { ...fresh.gen } : undefined;
-    refreshUtilities(this.city);
-    this.persistActiveCity(typed || id);
-    this.rememberWorker(true);
-    this.setTool("inspect");
-    this.frameOpening();
-    this.lastSave = performance.now();
-    this.publish();
-    void this.refreshLobby();
-  }
-
   private loadLocalCity(id: string): void {
     const save = loadCitySlot(id, localStorage);
     const loaded = save ? saveToCity(save) : null;
@@ -2661,14 +2620,6 @@ export class Game {
     this.publish();
   }
 
-  private openSoloCity(code: string): void {
-    if (loadCitySlot(code, localStorage)) {
-      this.loadLocalCity(code);
-      return;
-    }
-    this.flash("Diese Stadt ist lokal nicht gespeichert. Im Koop beitreten geht trotzdem.");
-  }
-
   private async openCoopCity(code: string): Promise<void> {
     const live = this.lastRooms.find((entry) => entry.code === code && entry.players > 0);
     if (live) {
@@ -2684,8 +2635,9 @@ export class Game {
       const pushed = await this.pushCityToServer(save);
       if (!pushed.code && !pushed.reason) {
         this.flash(isDevServer
-          ? "Koop-Server nicht erreichbar. Starte ihn auf Port 8787."
-          : "Koop-Server nicht erreichbar. Versuch es gleich noch einmal.");
+          ? "Koop-Server nicht erreichbar (Port 8787). Die Stadt ist lokal offen; Beitreten geht, sobald der Server läuft."
+          : "Koop-Server nicht erreichbar. Die Stadt ist lokal offen; Beitreten geht, sobald der Server läuft.");
+        if (save) this.loadLocalCity(code);
         return;
       }
     }
@@ -2714,16 +2666,21 @@ export class Game {
     const code = save ? (await this.pushCityToServer(save)).code : null;
     if (!code) {
       this.flash(isDevServer
-        ? "Koop-Server nicht erreichbar (Port 8787). Die Stadt liegt lokal bereit — Solo starten geht."
-        : "Koop-Server nicht erreichbar. Die Stadt liegt lokal bereit — Solo starten geht.");
-      await this.refreshLobby();
+        ? "Koop-Server nicht erreichbar (Port 8787). Die Stadt ist lokal offen; Beitreten geht, sobald der Server läuft."
+        : "Koop-Server nicht erreichbar. Die Stadt ist lokal offen; Beitreten geht, sobald der Server läuft.");
+      this.enterLocalPlay(id);
       return;
     }
     this.join(id, this.hud.playerName());
   }
 
   private knownCodes(): string[] {
-    return [...new Set([...listCitySlots(localStorage).map((slot) => slot.id), ...this.lastRoomCodes])];
+    const profileIds = listProfiles(localStorage).map((profile) => profile.id);
+    return [...new Set([...listAllCityIds(localStorage, profileIds), ...this.lastRoomCodes])];
+  }
+
+  private currentProfileCities() {
+    return this.profileId ? listCitySlots(localStorage, this.profileId) : [];
   }
 
   private persistActiveCity(displayName?: string): boolean {
@@ -2731,8 +2688,9 @@ export class Game {
     const id = this.activeCityId;
     const existing = loadCitySlot(id, localStorage);
     const name = (displayName && displayName.trim()) || existing?.name || id;
-    const save = cityToSave(this.city, name, id);
-    if (!writeCitySlot(id, save, localStorage)) return false;
+    const thumb = this.captureCityThumb() ?? existing?.thumb;
+    const save = cityToSave(this.city, name, id, thumb);
+    if (!writeCitySlot(id, save, localStorage, this.profileId ?? undefined)) return false;
     this.hud.setContinueVisible(true);
     if (this.mode === "single" && this.mayAutoPush(id)) void this.pushCityToServer(save);
     return true;
@@ -2758,7 +2716,7 @@ export class Game {
       const response = await fetch(apiUrl("/api/cities"), {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify(auth ? { ...save, ownerKey: auth.key, rev: auth.rev } : save),
+        body: JSON.stringify(this.cityPushBody(save, auth)),
       });
       const body = (await response.json()) as CityPushReply;
       if (!response.ok || !body.ok || !body.code) {
@@ -3029,6 +2987,113 @@ export class Game {
     this.flash(`${peer.name} ist hier.`);
   }
 
+  private bootProfiles(): void {
+    const migrated = migrateLegacyName(localStorage);
+    if (migrated) adoptLegacyLibrary(localStorage, migrated.id);
+    const e2e = new URLSearchParams(location.search).has("e2e");
+    if (e2e && listProfiles(localStorage).length === 0) {
+      const created = createProfile(localStorage, "Test");
+      if (created) adoptLegacyLibrary(localStorage, created.id);
+    }
+    this.hud.showNameGate(false);
+    this.hud.setLobby(true);
+    const profiles = listProfiles(localStorage);
+    if (e2e && profiles[0]) {
+      this.pickProfile(profiles[0].id);
+      return;
+    }
+    this.showProfilePicker();
+  }
+
+  private showProfilePicker(): void {
+    const profiles = listProfiles(localStorage);
+    this.hud.setLobby(true);
+    this.hud.setLobbyStage("profiles");
+    this.hud.setProfiles(profiles, this.profileId);
+    this.hud.setProfileError("");
+    this.hud.setLobbyBackVisible(this.playing);
+  }
+
+  private pickProfile(id: string): void {
+    const profile = setActiveProfile(localStorage, id);
+    if (!profile) {
+      this.hud.setProfileError("Dieses Profil gibt es nicht mehr.");
+      this.showProfilePicker();
+      return;
+    }
+    adoptLegacyLibrary(localStorage, profile.id);
+    this.applyProfile(profile);
+  }
+
+  private makeProfile(name: string): void {
+    const profile = createProfile(localStorage, name);
+    if (!profile) {
+      const reason = !name.trim()
+        ? "Bitte einen Namen eingeben."
+        : "Mehr Profile passen auf diesem Gerät nicht (höchstens 8).";
+      this.hud.setProfileError(reason);
+      return;
+    }
+    if (listProfiles(localStorage).length === 1) adoptLegacyLibrary(localStorage, profile.id);
+    this.hud.setProfileError("");
+    this.applyProfile(profile);
+  }
+
+  private applyProfile(profile: PlayerProfile): void {
+    this.profileId = profile.id;
+    this.hud.setPlayerName(profile.name);
+    this.hud.setLobby(true);
+    this.hud.setLobbyStage("cities");
+    this.hud.setProfiles(listProfiles(localStorage), profile.id);
+    this.hud.setLobbyBackVisible(this.playing);
+    this.hud.setLevelUnlock(loadUnlockedLevel(), this.levelId || null);
+    this.hud.setRoomName(suggestCityName(this.knownCodes()));
+    this.hud.setContinueVisible(this.currentProfileCities().length > 0);
+    void this.refreshLobby();
+  }
+
+  private joinByCode(raw: string): void {
+    const code = raw.trim().toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 24);
+    if (code.length < 2) {
+      this.flash("Bitte einen Raumcode oder Stadtnamen zum Beitreten eingeben.");
+      return;
+    }
+    this.join(code, this.hud.playerName());
+  }
+
+  private captureCityThumb(): string | undefined {
+    return this.view.captureThumb(this.camera.camera) ?? undefined;
+  }
+
+  private cityPushBody(save: CitySave, auth: { key: string; rev: string } | null): Record<string, unknown> {
+    const { thumb: _thumb, ...body } = save;
+    return auth ? { ...body, ownerKey: auth.key, rev: auth.rev } : body;
+  }
+
+  private enterLocalPlay(id: string): void {
+    this.joinIntent = null;
+    this.leaveSocket();
+    this.clearLevel();
+    this.mode = "single";
+    this.playing = true;
+    this.activeCityId = id;
+    this.resetUiForCityChange();
+    this.hud.setRoomName(id);
+    saveLastRoomName(id);
+    this.hud.setJoined(false);
+    this.hud.setMode("Koop-Raum (allein, Server offline)");
+    this.hud.setPlayers("");
+    this.hud.setLobby(false);
+    this.hud.setLobbyBackVisible(true);
+    this.beginSession(false);
+    this.rememberWorker(true);
+    this.setTool("inspect");
+    this.frameOpening();
+    this.lastSave = performance.now();
+    this.publish();
+    void this.refreshLobby();
+  }
+
   private acceptName(value: string): void {
     const clean = savePlayerName(value);
     if (!clean) {
@@ -3036,23 +3101,28 @@ export class Game {
       this.hud.setGateError("Bitte einen Namen eingeben.");
       return;
     }
-    this.named = true;
-    this.hud.setPlayerName(clean);
     this.hud.setGateError("");
     this.hud.showNameGate(false);
-    if (!this.playing) {
-      this.hud.setLobby(true);
-      void this.refreshLobby();
+    if (!this.profileId) this.makeProfile(clean);
+    else {
+        this.hud.setPlayerName(clean);
+      if (!this.playing) {
+        this.hud.setLobby(true);
+        this.hud.setLobbyStage("cities");
+        void this.refreshLobby();
+      }
     }
   }
 
   private openLobby(fromLevelEnd = false): void {
     this.walk?.exit();
-    if (!this.named) {
-      this.hud.showNameGate(true);
+    if (this.playing) this.persistActiveCity();
+    if (!this.profileId) {
+      this.showProfilePicker();
       return;
     }
     this.hud.setLobby(true);
+    this.hud.setLobbyStage("cities");
     this.hud.setLobbyBackVisible(this.playing && (!fromLevelEnd || !this.levelSettled));
     this.hud.setLevelUnlock(loadUnlockedLevel(), this.levelId || null);
     if (!fromLevelEnd) this.hud.setRoomName(suggestCityName(this.knownCodes()));
@@ -3067,7 +3137,7 @@ export class Game {
   }
 
   private async refreshLobby(): Promise<void> {
-    const local = listCitySlots(localStorage).map((slot) => ({
+    const local = this.currentProfileCities().map((slot) => ({
       code: slot.id,
       name: slot.name,
       players: 0,
@@ -3075,6 +3145,7 @@ export class Game {
       funds: slot.funds,
       level: null as number | null,
       savedAt: slot.savedAt,
+      thumb: slot.thumb,
     }));
     let remote: RoomListEntry[] = [];
     try {
@@ -3103,7 +3174,7 @@ export class Game {
     if (!window.confirm(`Stadt „${code}“ wirklich löschen? Das gilt lokal und auf dem Server.`)) return;
     // Stop autosave from recreating the slot before the server delete finishes (B5).
     if (this.activeCityId === code) this.activeCityId = null;
-    deleteCitySlot(code, localStorage);
+    deleteCitySlot(code, localStorage, this.profileId ?? undefined);
     deleteCityAuth(code, localStorage);
     forgetCoopJoined(code, localStorage);
     this.serverSyncBlocked.delete(code);

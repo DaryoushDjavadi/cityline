@@ -1,4 +1,4 @@
-import { deleteCityAuth, loadCityAuth, markCoopJoined, rememberCityPush, wasCoopJoined, adjacentToOcean, allocateCityCode, applyCommand, beachVisitors, buildMeta, canPlace, cellCoords, cellHeight, cellIndex, cityLedger, cityToSave, claimGoals, cleanChat, cleanClientId, climateAt, COST, createCity, createLevelCity, DAY_TICKS, evaluateLevel, farmYield, foodNeed, foodProduction, foodRatio, formatClock, goalProgress, harborYield, houseHappiness, isBeach, isBridge, isHub, isLevelRoom, isLine, isOnDuty, isRoad, isWorkplace, LEGACY_SOLO_KEY, LEVEL_COUNT, LEVEL_GOALS_MASK, LEVELS, levelRoomCode, lineCells, listAdults, listCitySlots, loadCitySlot, loadOrCreateClientId, logisticsPartner, marketMultiplier, MemoryStore, mergeRoomLists, packCells, parseChatMessage, parseCursor, parseLevelRoom, quoteTrade, refreshUtilities, saveToCity, ServiceKind, stepSimulation, streetPedestrians, tradeDeal, writeCity, writeCitySlot } from "../shared/src/index.ts";
+import { deleteCityAuth, loadCityAuth, markCoopJoined, rememberCityPush, wasCoopJoined, adjacentToOcean, allocateCityCode, applyCommand, beachVisitors, buildMeta, canPlace, cellCoords, cellHeight, cellIndex, cityLedger, cityToSave, claimGoals, cleanChat, cleanClientId, climateAt, COST, createCity, createLevelCity, DAY_TICKS, evaluateLevel, farmYield, foodNeed, foodProduction, foodRatio, formatClock, goalProgress, harborYield, houseHappiness, isBeach, isBridge, isHub, isLevelRoom, isLine, isOnDuty, isRoad, isWorkplace, LEGACY_SOLO_KEY, LEVEL_COUNT, LEVEL_GOALS_MASK, LEVELS, levelRoomCode, lineCells, listAdults, listAllCityIds, listCitySlots, loadCitySlot, adoptLegacyLibrary, loadOrCreateClientId, logisticsPartner, marketMultiplier, MemoryStore, mergeRoomLists, packCells, parseChatMessage, parseCursor, parseLevelRoom, quoteTrade, refreshUtilities, saveToCity, ServiceKind, stepSimulation, streetPedestrians, tradeDeal, writeCity, writeCitySlot } from "../shared/src/index.ts";
 import { runSimTests } from "./sim-tests.ts";
 
 const city = createCity();
@@ -310,6 +310,31 @@ if (!writeCitySlot("berlin-2", second, store)) throw new Error("write B");
 const storedA = loadCitySlot("berlin", store);
 if (!storedA || storedA.meta.funds !== first.meta.funds) throw new Error("creating B must not clobber A");
 if (listCitySlots(store).length !== 2) throw new Error("library should list both cities");
+{
+  const thumbs = new MemoryStore();
+  const city = createCity();
+  city.terrain.fill(0);
+  const shot = "data:image/jpeg;base64,/9j/4AAQ";
+  const snap = cityToSave(city, "Thumbstadt", "thumbstadt", shot);
+  if (!snap.thumb) throw new Error("thumb should be stored on the save");
+  if (!writeCitySlot("thumbstadt", snap, thumbs)) throw new Error("write thumb city");
+  const listed = listCitySlots(thumbs);
+  if (listed[0]?.thumb !== shot) throw new Error("library should expose the thumb");
+  if (loadCitySlot("thumbstadt", thumbs)?.thumb !== shot) throw new Error("loaded save lost thumb");
+  const again = cityToSave(city, "Thumbstadt", "thumbstadt");
+  if (again.thumb) throw new Error("cityToSave without thumb should omit it");
+  if (!writeCitySlot("thumbstadt", again, thumbs)) throw new Error("rewrite without thumb");
+  if (loadCitySlot("thumbstadt", thumbs)?.thumb !== shot) throw new Error("rewrite should keep the previous thumb");
+  if (!writeCitySlot("alpha", cityToSave(city, "Alpha", "alpha"), thumbs, "p-one")) throw new Error("profile a write");
+  if (!writeCitySlot("beta", cityToSave(city, "Beta", "beta"), thumbs, "p-two")) throw new Error("profile b write");
+  if (listCitySlots(thumbs, "p-one").map((row) => row.id).join(",") !== "alpha") throw new Error("profile a library");
+  if (listCitySlots(thumbs, "p-two").map((row) => row.id).join(",") !== "beta") throw new Error("profile b library");
+  const inherited = new MemoryStore();
+  if (!writeCitySlot("legacy", cityToSave(city, "Legacy", "legacy"), inherited)) throw new Error("legacy write");
+  adoptLegacyLibrary(inherited, "p-new");
+  if (listCitySlots(inherited, "p-new").map((row) => row.id).join(",") !== "legacy") throw new Error("adopt legacy library");
+  if (!listAllCityIds(inherited, ["p-new"]).includes("legacy")) throw new Error("listAllCityIds missed legacy");
+}
 const emptySnap = cityToSave(createCity(), "Berlin", "berlin");
 if (writeCitySlot("berlin", { ...emptySnap, meta: { ...emptySnap.meta, tick: 0 } }, store)) {
   throw new Error("blank overwrite of a developed slot must fail");

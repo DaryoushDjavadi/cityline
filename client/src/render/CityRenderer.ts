@@ -1004,6 +1004,33 @@ export class CityRenderer {
     this.triangles = this.renderer.info.render.triangles;
   }
 
+  /** Small JPEG of the current view for lobby city cards. Keep under ~48 kB. */
+  captureThumb(camera: THREE.Camera, width = 320, height = 200): string | null {
+    if (!this.shown) return null;
+    try {
+      this.render(camera);
+      const src = this.renderer.domElement;
+      if (!src || src.width < 2 || src.height < 2) return null;
+      const dst = document.createElement("canvas");
+      dst.width = width;
+      dst.height = height;
+      const ctx = dst.getContext("2d");
+      if (!ctx) return null;
+      const scale = Math.max(width / src.width, height / src.height);
+      const dw = src.width * scale;
+      const dh = src.height * scale;
+      ctx.fillStyle = "#161c12";
+      ctx.fillRect(0, 0, width, height);
+      ctx.drawImage(src, (width - dw) / 2, (height - dh) / 2, dw, dh);
+      let url = dst.toDataURL("image/jpeg", 0.55);
+      if (url.length > 40_000) url = dst.toDataURL("image/jpeg", 0.32);
+      if (!url.startsWith("data:image/jpeg") || url.length > 48_000) return null;
+      return url;
+    } catch {
+      return null;
+    }
+  }
+
   private roadsChanged(city: CityState): boolean {
     let hash = 2166136261;
     for (let index = 0; index < city.roads.length; index += 1) {
