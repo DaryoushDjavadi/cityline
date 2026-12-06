@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.75",
+    at: "6. Dez 2026, 22:16 Uhr",
+    title: "Kurven mit Steigung, sichtbares Schiene-bauen, Drehen mit zwei Fingern",
+    items: [
+      "Kurven dürfen jetzt steigen oder fallen: Ist Hoch oder Runter aktiv, setzen Links und Rechts eine passende Kurve (Hügelkurve oder Abfahrtskurve). Ist der Kettenlift gewählt, wird daraus eine Liftkurve — der Lift ist nicht mehr nur geradeaus, die Kette liegt auch in der Kurve. Im vollen Panel („Mehr“) gibt es die neuen Teile zusätzlich einzeln. Looping, hohe Strecken über Gehege und die bisherigen Teile bleiben unverändert.",
+      "„Schiene bauen“ ist der große, goldene Knopf in der Handy-Leiste und im Desktop-Panel. Bis zum ersten gesetzten Teil pulsiert er leicht. Der Hinweis sagt klar: Teil wählen, dann Schiene bauen.",
+      "Am Handy drehst du Stadt und Erlebnispark mit zwei Fingern um den Blickpunkt (drehen = drehen, senkrecht ziehen = neigen, zusammenziehen = zoomen). Ein Finger schiebt und setzt weiter wie bisher.",
+    ],
+  },
+
+  {
     version: "0.74",
     at: "6. Dez 2026, 22:06 Uhr",
     title: "Achterbahn-Strecke: nahe Kamera und kompakte Steuerung",

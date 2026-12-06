@@ -455,6 +455,29 @@ export class CoasterLayer {
       b.tube(rails[0], 0.055, 0.055, colors.rail, path.closed);
       b.tube(rails[1], 0.055, 0.055, colors.rail, path.closed);
       b.tube(rails[2], 0.09, 0.11, colors.spine, path.closed);
+
+      // Chain lift: a dark trough and repeating links between the rails (straight and curved lifts).
+      const chainPts = pts.filter((p) => p.lift && !p.station);
+      if (chainPts.length >= 2) {
+        const trough: { c: THREE.Vector3; s: THREE.Vector3; u: THREE.Vector3 }[] = [];
+        for (const p of chainPts) {
+          t.set(...p.t);
+          u.set(...p.up);
+          s.crossVectors(u, t).normalize();
+          trough.push({ c: new THREE.Vector3(p.x, p.y, p.z).addScaledVector(u, -0.02), s: s.clone(), u: u.clone() });
+        }
+        b.tube(trough, 0.05, 0.04, 0x2a2a28, false);
+        let nextLink = chainPts[0].s;
+        for (const p of chainPts) {
+          if (p.s < nextLink) continue;
+          nextLink = p.s + 0.16;
+          t.set(...p.t);
+          u.set(...p.up);
+          s.crossVectors(u, t).normalize();
+          c.set(p.x, p.y, p.z).addScaledVector(u, 0.02);
+          b.orientedBox(c, s, u, t, 0.08, 0.03, 0.055, 0x3a3a38);
+        }
+      }
       // Ties and support pillars by arc length.
       let nextTie = 0;
       let nextPost = 0.9;
@@ -958,6 +981,17 @@ function ghostTrack(pts: TrackPoint[], grid: Uint8Array | null = null): THREE.Bu
   b.tube(rails[0], 0.07, 0.07, 0xffffff, false);
   b.tube(rails[1], 0.07, 0.07, 0xffffff, false);
   b.tube(rails[2], 0.1, 0.12, 0xffffff, false);
+  const chainPts = pts.filter((p) => p.lift && !p.station);
+  if (chainPts.length >= 2) {
+    const trough: { c: THREE.Vector3; s: THREE.Vector3; u: THREE.Vector3 }[] = [];
+    for (const p of chainPts) {
+      t.set(...p.t);
+      u.set(...p.up);
+      s.crossVectors(u, t).normalize();
+      trough.push({ c: new THREE.Vector3(p.x, p.y, p.z).addScaledVector(u, -0.02), s: s.clone(), u: u.clone() });
+    }
+    b.tube(trough, 0.06, 0.05, 0xffffff, false);
+  }
   let nextTie = pts[0]?.s ?? 0;
   let nextPost = nextTie + 0.4;
   for (const p of pts) {

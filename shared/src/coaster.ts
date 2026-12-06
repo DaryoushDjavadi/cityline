@@ -27,12 +27,22 @@ import {
   type TrackTile,
 } from "./park.ts";
 
-export type PieceKind = "straight" | "left" | "right" | "up" | "down" | "loop" | "rise" | "rise2" | "fall" | "plunge" | "bleft" | "bright";
+export type PieceKind = "straight" | "left" | "right" | "up" | "down" | "loop" | "rise" | "rise2" | "fall" | "plunge" | "bleft" | "bright" | "rleft" | "rright" | "fleft" | "fright" | "uleft" | "uright";
 /** Old kinds first (saves and blueprints use them); the RCT-style additions follow. */
-export const PIECE_KINDS: PieceKind[] = ["straight", "left", "right", "up", "down", "loop", "rise", "rise2", "fall", "plunge", "bleft", "bright"];
+export const PIECE_KINDS: PieceKind[] = ["straight", "left", "right", "up", "down", "loop", "rise", "rise2", "fall", "plunge", "bleft", "bright", "rleft", "rright", "fleft", "fright", "uleft", "uright"];
 /** Pieces that climb, and the ones that fall (levels per tile). */
-export const CLIMB: Partial<Record<PieceKind, number>> = { up: 1, rise: 1, rise2: 2 };
-export const DESCENT: Partial<Record<PieceKind, number>> = { down: 2, fall: 1, plunge: 3 };
+export const CLIMB: Partial<Record<PieceKind, number>> = { up: 1, rise: 1, rise2: 2, rleft: 1, rright: 1, uleft: 1, uright: 1 };
+export const DESCENT: Partial<Record<PieceKind, number>> = { down: 2, fall: 1, plunge: 3, fleft: 1, fright: 1 };
+/** Chain lift (straight or curve): the train is pulled, and a visible chain runs on the track. */
+export function isChainLift(piece: PieceKind): boolean {
+  return piece === "up" || piece === "uleft" || piece === "uright";
+}
+/** Quarter-circle in the plan: −1 left, +1 right, 0 not a curve. */
+export function curveSign(piece: PieceKind): number {
+  if (piece === "right" || piece === "bright" || piece === "rright" || piece === "uright" || piece === "fright") return 1;
+  if (piece === "left" || piece === "bleft" || piece === "rleft" || piece === "uleft" || piece === "fleft") return -1;
+  return 0;
+}
 
 export const PIECE_INFO: Record<PieceKind, { name: string; icon: string; cost: number; blurb: string }> = {
   straight: { name: "Gerade", icon: "⬆️", cost: 60, blurb: "Ein Feld geradeaus." },
@@ -47,6 +57,12 @@ export const PIECE_INFO: Record<PieceKind, { name: string; icon: string; cost: n
   plunge: { name: "Sturzflug", icon: "⏬", cost: 120, blurb: "Drei Stufen tief: die steilste Abfahrt." },
   bleft: { name: "Schräglage links", icon: "↰", cost: 100, blurb: "Kurve links mit Schräglage: weniger Seitenkraft." },
   bright: { name: "Schräglage rechts", icon: "↱", cost: 100, blurb: "Kurve rechts mit Schräglage: weniger Seitenkraft." },
+  rleft: { name: "Hügelkurve links", icon: "↰↗", cost: 110, blurb: "Kurve nach links und eine Stufe hoch, ohne Kette. Der Zug braucht genug Schwung." },
+  rright: { name: "Hügelkurve rechts", icon: "↱↗", cost: 110, blurb: "Kurve nach rechts und eine Stufe hoch, ohne Kette. Der Zug braucht genug Schwung." },
+  fleft: { name: "Abfahrtskurve links", icon: "↰↘", cost: 100, blurb: "Kurve nach links und eine Stufe tiefer, gibt dem Zug Schwung." },
+  fright: { name: "Abfahrtskurve rechts", icon: "↱↘", cost: 100, blurb: "Kurve nach rechts und eine Stufe tiefer, gibt dem Zug Schwung." },
+  uleft: { name: "Liftkurve links", icon: "⛓️↰", cost: 140, blurb: "Kettenlift in der Kurve nach links: zieht den Zug eine Stufe höher." },
+  uright: { name: "Liftkurve rechts", icon: "⛓️↱", cost: 140, blurb: "Kettenlift in der Kurve nach rechts: zieht den Zug eine Stufe höher." },
 };
 
 export const STATION_COST = 1500;
@@ -302,6 +318,21 @@ export function pieceStep(c: Cursor, kind: PieceKind): { tiles: { x: number; y: 
     case "bright": {
       const d = (dir + (kind === "right" || kind === "bright" ? 1 : 3)) % 4;
       return { tiles: [at], next: { x: x + DX[d], y: y + DY[d], dir: d, h } };
+    }
+    case "rleft":
+    case "rright":
+    case "uleft":
+    case "uright": {
+      if (h + 1 > MAX_LEVEL) return null;
+      const d = (dir + (kind === "rright" || kind === "uright" ? 1 : 3)) % 4;
+      return { tiles: [at], next: { x: x + DX[d], y: y + DY[d], dir: d, h: h + 1 } };
+    }
+    case "fleft":
+    case "fright": {
+      if (h <= 0) return null;
+      const low = Math.max(0, h - 1);
+      const d = (dir + (kind === "fright" ? 1 : 3)) % 4;
+      return { tiles: [{ x, y, low }], next: { x: x + DX[d], y: y + DY[d], dir: d, h: low } };
     }
     case "up":
       if (h >= MAX_LEVEL) return null;
@@ -658,9 +689,9 @@ export function pieceProblem(coaster: Pick<Coaster, "station" | "dir" | "pieces"
   if (layout.valid <= coaster.pieces.length) return layout.error ?? "coaster_blocked";
   const prev = coaster.pieces[coaster.pieces.length - 1];
   if (prev && DESCENT[prev] && CLIMB[piece] && (DESCENT[prev] ?? 0) >= 2) return "coaster_steep";
-  if (piece === "up" || CLIMB[piece]) {
+  if (isChainLift(piece) || CLIMB[piece]) {
     const before = openRun(trackPath(coaster));
-    if (piece === "up" && before.stallAt < 0 && before.end > CHAIN_MAX_V) return "coaster_chain";
+    if (isChainLift(piece) && before.stallAt < 0 && before.end > CHAIN_MAX_V) return "coaster_chain";
   }
   const run = openRun(trackPath(next));
   if (run.stallAt >= 0) return "coaster_slow";
@@ -673,9 +704,12 @@ export function softenLifts(coaster: Pick<Coaster, "station" | "dir" | "pieces">
   const ok = (pieces: PieceKind[]) => simulate(trackPath({ ...coaster, pieces: [...coaster.pieces, ...pieces] })).ok;
   if (!ok(out)) return out;
   for (let i = 0; i < out.length; i += 1) {
-    if (out[i] !== "up") continue;
-    out[i] = "rise";
-    if (!ok(out)) out[i] = "up";
+    const soft: Partial<Record<PieceKind, PieceKind>> = { up: "rise", uleft: "rleft", uright: "rright" };
+    const alt = soft[out[i]];
+    if (!alt) continue;
+    const was = out[i];
+    out[i] = alt;
+    if (!ok(out)) out[i] = was;
   }
   return out;
 }
@@ -861,19 +895,21 @@ export function trackPath(coaster: Pick<Coaster, "station" | "dir" | "pieces">):
         raw.push({ x: e.x + f.x * (mid + q.a) + r.x * q.lat, y: h0 + q.y, z: e.z + f.z * (mid + q.a) + r.z * q.lat, fixed: true, lift: false, station: false, piece: index, up, bank: 0 });
       });
       for (let k = 1; k < runs; k += 1) stub(mid + LOOP_FOOT + (lead * k) / runs);
-    } else if (piece === "left" || piece === "right" || piece === "bleft" || piece === "bright") {
-      const sign = piece === "right" || piece === "bright" ? 1 : -1;
+    } else if (curveSign(piece)) {
+      const sign = curveSign(piece);
       const banked = piece === "bleft" || piece === "bright";
       const centre = { x: e.x + r.x * half * sign, z: e.z + r.z * half * sign };
       const n = 10;
+      const chain = isChainLift(piece);
       for (let k = 0; k < n; k += 1) {
         const th = (k / n) * (Math.PI / 2);
+        const t = k / n;
         raw.push({
           x: centre.x - r.x * sign * half * Math.cos(th) + f.x * half * Math.sin(th),
-          y: h0,
+          y: h0 + (h1 - h0) * t,
           z: centre.z - r.z * sign * half * Math.cos(th) + f.z * half * Math.sin(th),
           fixed: false,
-          lift: false,
+          lift: chain,
           station: false,
           piece: index,
           bank: banked ? sign * 2.1 : sign,
@@ -883,7 +919,7 @@ export function trackPath(coaster: Pick<Coaster, "station" | "dir" | "pieces">):
       const n = 8;
       for (let k = 0; k < n; k += 1) {
         const t = k / n;
-        raw.push({ x: e.x + f.x * PARK_TILE * t, y: h0 + (h1 - h0) * t, z: e.z + f.z * PARK_TILE * t, fixed: false, lift: piece === "up", station: false, piece: index, bank: 0 });
+        raw.push({ x: e.x + f.x * PARK_TILE * t, y: h0 + (h1 - h0) * t, z: e.z + f.z * PARK_TILE * t, fixed: false, lift: isChainLift(piece), station: false, piece: index, bank: 0 });
       }
     }
     cursor = step.next;

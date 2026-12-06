@@ -217,7 +217,7 @@ export class ParkView {
   private drag: { start: number; tile: number } | null = null;
   private pan: { x: number; y: number; moved: boolean; rotate: boolean } | null = null;
   private readonly pointers = new Map<number, { x: number; y: number }>();
-  private pinch: { dist: number; x: number; y: number } | null = null;
+  private pinch: { dist: number; x: number; y: number; angle: number } | null = null;
   private readonly keys = new Set<string>();
   private readonly bubbles = new Map<number, { el: HTMLElement; text: string }>();
   private readonly counters = { buys: 0, looks: 0, coins: 0, money: 0, sits: 0, rides: 0, refused: 0 };
@@ -940,7 +940,7 @@ export class ParkView {
         this.pan = null;
         this.scene?.setGhost([], null);
         const [a, b] = [...this.pointers.values()];
-        this.pinch = { dist: Math.hypot(a.x - b.x, a.y - b.y), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+        this.pinch = { dist: Math.hypot(a.x - b.x, a.y - b.y), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, angle: Math.atan2(b.y - a.y, b.x - a.x) };
         return;
       }
       const buildDrag = event.button === 0 && this.tool && this.tool !== "entrance" && this.tool !== "coaster" && !isFlat(this.tool) && !isAct(this.tool) && !bpOf(this.tool) && !isHabitat(this.tool);
@@ -962,9 +962,11 @@ export class ParkView {
         const dist = Math.hypot(a.x - b.x, a.y - b.y);
         const cx = (a.x + b.x) / 2;
         const cy = (a.y + b.y) / 2;
+        const angle = Math.atan2(b.y - a.y, b.x - a.x);
         if (dist > 0 && this.pinch.dist > 0) scene.zoom(this.pinch.dist / dist);
-        scene.pan(cx - this.pinch.x, cy - this.pinch.y);
-        this.pinch = { dist, x: cx, y: cy };
+        scene.rotate(-(angle - this.pinch.angle));
+        scene.tilt(-(cy - this.pinch.y) * 0.003);
+        this.pinch = { dist, x: cx, y: cy, angle };
         return;
       }
       if (this.pan && prev) {
@@ -2111,7 +2113,7 @@ export class ParkView {
       if (edited && coasterLayout(edited).closed) text = "Rundkurs geschlossen. Mit „Fertig“ weiter zur Testfahrt.";
       else if (bad) text = `✗ ${PIECE_WHY[why] ?? "Passt hier nicht."}`;
       else if (why === "funds") text = "Zu wenig Geld für dieses Teil.";
-      else text = coarse ? "Teil wählen (Links, Gerade, Rechts, Hoch, Runter), grün = passt, dann „Bauen“. „Mehr“ zeigt alle Teile." : "Teil wählen (Geist grün = passt) · Pfeile: Links, Rechts, Gerade · Bild auf/ab oder Umschalt+Pfeil: Hoch/Runter · Enter, Klick auf den Geist oder „Bauen“ setzt es · Rück nimmt zurück.";
+      else text = coarse ? "Teil wählen (Links, Gerade, Rechts, Hoch, Runter), grün = passt, dann „Schiene bauen“. Ist Hoch oder Runter aktiv, setzen Links und Rechts eine Kurve mit derselben Neigung (auch als Kettenlift). „Mehr“ zeigt alle Teile." : "Teil wählen, dann „Schiene bauen“ (Geist grün = passt) · Pfeile: Links, Rechts, Gerade · Bild auf/ab oder Umschalt+Pfeil: Hoch/Runter · Nach Hoch/Runter setzen Links/Rechts eine Steigungs- oder Abfahrtskurve · Enter, Klick auf den Geist oder „Schiene bauen“ setzt es · Rück nimmt zurück.";
     }
     this.hint.classList.toggle("bad", bad);
     if (editing) {
