@@ -118,6 +118,13 @@ export class RtsCamera {
     this.distance = clamp(value, MIN_DISTANCE, MAX_DISTANCE);
   }
 
+  /** Two-finger orbit around the focus: yaw and pitch, same clamp as right-drag. */
+  orbit(dAzimuth: number, dPolar: number): void {
+    this.focusEase = null;
+    this.azimuth += dAzimuth;
+    this.polar = clamp(this.polar + dPolar, 0.38, 1.28);
+  }
+
   /** 0 when zoomed out, 1 at street level. */
   closeness(): number {
     const t = clamp((CLOSE_START - this.distance) / (CLOSE_START - MIN_DISTANCE), 0, 1);

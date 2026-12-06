@@ -548,7 +548,7 @@ function coaster(city: CityState): Coaster {
   const base = { station: P(12, 7), dir: 1, pieces: [] as PieceKind[] };
   const withP = (pieces: PieceKind[]) => ({ ...base, pieces });
   const empty = new Uint8Array(1600).fill(TILE.grass);
-  ok(PIECE_KINDS.length === 12 && PIECE_KINDS.slice(0, 6).join() === "straight,left,right,up,down,loop", "old piece kinds keep their place, new ones follow");
+  ok(PIECE_KINDS.length === 18 && PIECE_KINDS.slice(0, 6).join() === "straight,left,right,up,down,loop" && PIECE_KINDS.slice(12).join() === "rleft,rright,fleft,fright,uleft,uright", "old piece kinds keep their place, sloped curves follow");
   // Geometry: levels per piece.
   const levels = (pieces: PieceKind[]) => coasterLayout(withP(pieces)).cursor.h;
   ok(levels(["up", "up", "up", "up", "up", "up"]) === 6 && levels(["up", "up", "rise2", "rise"]) === 5, "climbs add 1 / 2 / 1 levels");
@@ -576,6 +576,20 @@ function coaster(city: CityState): Coaster {
   ok(pieceProblem(withP(["up", "up", "up", "up", "down", "down", "straight"]), "up", empty) === "coaster_chain", "no chain lift when the train has speed");
   ok(pieceProblem(withP(["up", "up", "up", "up", "down", "down"]), "rise", empty) === "coaster_steep", "valley kink after a steep drop refused");
   ok(pieceProblem(withP(["up", "up", "up", "up", "fall"]), "rise", empty) === null, "gentle fall then climb is fine");
+  // Sloped and chain-lift curves: same footprint as a level curve, height like rise/fall/up, chain pulls on lift curves.
+  ok(coasterLayout(withP(["rleft"])).cursor.h === 1 && coasterLayout(withP(["uleft"])).cursor.h === 1, "rise and lift curves climb one level");
+  ok(coasterLayout(withP(["up", "up", "fleft"])).cursor.h === 1, "fall curve drops one level");
+  ok(coasterLayout(withP(["left"])).cursor.dir === coasterLayout(withP(["rleft"])).cursor.dir && coasterLayout(withP(["left"])).cursor.dir === coasterLayout(withP(["uleft"])).cursor.dir, "sloped curves turn like a level curve");
+  ok(coasterLayout(withP(["left"])).tiles.map((t) => t.tile).join() === coasterLayout(withP(["uleft"])).tiles.map((t) => t.tile).join(), "lift curve covers the same tiles as a level curve");
+  ok(pieceProblem(withP([]), "rleft", empty) === "coaster_slow", "unpowered rise curve behind the station is too slow");
+  ok(pieceProblem(withP(["up", "up", "up", "up", "down", "down", "straight"]), "rleft", empty) === null, "rise curve after a drop works");
+  ok(pieceProblem(withP([]), "uleft", empty) === null && pieceProblem(withP(["up", "up"]), "uright", empty) === null, "chain-lift curve fine at the start");
+  ok(pieceProblem(withP(["up", "up", "up", "up", "down", "down", "straight"]), "uleft", empty) === "coaster_chain", "no chain-lift curve when the train has speed");
+  const liftCurve = trackPath(withP(["uleft"])).points.filter((p) => p.piece === 0);
+  ok(liftCurve.some((p) => p.lift) && liftCurve.filter((p) => p.lift).length >= 4, "chain-lift curve samples have lift flags for the train and the chain mesh");
+  const ys = liftCurve.map((p) => p.y);
+  ok(ys[ys.length - 1] - ys[0] > 0.8, "chain-lift curve actually climbs");
+  ok(parse({ op: "cpiece", coaster: 1, piece: "uleft" }) !== null && parse({ op: "cpiece", coaster: 1, piece: "rleft" }) !== null && parse({ op: "cpiece", coaster: 1, piece: "fright" }) !== null, "server accepts sloped and lift curve pieces");
   ok(pieceProblem(withP([]), "straight", new Uint8Array(1600).fill(TILE.habitat)) === "coaster_habitat", "habitat reason");
   ok(pieceProblem({ station: P(0, 7), dir: 1, pieces: [] }, "left", empty) === null && pieceProblem({ station: P(37, 0), dir: 1, pieces: [] }, "straight", empty) === "coaster_edge", "park edge reason");
   ok(pieceProblem(withP(["up", "up", "up", "up", "up", "up", "up", "up"]), "up", empty) === "coaster_high", "too high reason");
@@ -610,7 +624,7 @@ function coaster(city: CityState): Coaster {
   ok(loadedOld.pieces.join() === "straight,up,loop", `unknown piece kinds are cleaned (${loadedOld.pieces})`);
   for (const piece of PIECE_KINDS) ok(parse({ op: "cpiece", coaster: 1, piece }) !== null, `parse ${piece}`);
   ok(parse({ op: "cpiece", coaster: 1, piece: "corkscrew" }) === null, "parse rejects unknown piece");
-  ok(Object.keys(DESCENT).length === 3, "three fall variants");
+  ok(Object.keys(DESCENT).length === 5, "five fall variants (including sloped curves)");
 }
 
 

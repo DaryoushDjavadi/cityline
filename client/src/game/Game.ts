@@ -411,7 +411,7 @@ export class Game {
   private panMode = false;
   private orbitMode = false;
   private readonly pointers = new Map<number, { x: number; y: number }>();
-  private pinch: { dist: number; midX: number; midY: number; distance: number } | null = null;
+  private pinch: { dist: number; midX: number; midY: number; distance: number; angle: number; azimuth: number; polar: number } | null = null;
   private pinched = false;
   private inspectDown: { x: number; y: number } | null = null;
   private lastCursor = 0;
@@ -1573,6 +1573,9 @@ export class Game {
         midX: (a.x + b.x) / 2,
         midY: (a.y + b.y) / 2,
         distance: this.camera.distance,
+        angle: Math.atan2(b.y - a.y, b.x - a.x),
+        azimuth: this.camera.azimuth,
+        polar: this.camera.polar,
       };
       this.canvas.setPointerCapture(event.pointerId);
       return;
@@ -1764,14 +1767,14 @@ export class Game {
     if (!this.pinch || this.pointers.size < 2) return;
     const [a, b] = this.pinchPoints();
     const dist = Math.hypot(b.x - a.x, b.y - a.y);
-    const midX = (a.x + b.x) / 2;
     const midY = (a.y + b.y) / 2;
     if (this.pinch.dist > 8 && dist > 8) {
       this.camera.setDistance(this.pinch.distance * (this.pinch.dist / dist));
     }
-    this.camera.nudge(midX - this.pinch.midX, midY - this.pinch.midY);
-    this.pinch.midX = midX;
-    this.pinch.midY = midY;
+    const angle = Math.atan2(b.y - a.y, b.x - a.x);
+    this.camera.azimuth = this.pinch.azimuth;
+    this.camera.polar = this.pinch.polar;
+    this.camera.orbit(-(angle - this.pinch.angle), -(midY - this.pinch.midY) * 0.003);
   }
 
   private updateStroke(cell: { x: number; y: number }): void {

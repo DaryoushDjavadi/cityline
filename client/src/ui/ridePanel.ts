@@ -381,6 +381,23 @@ export class RidePanel {
     return (this.bank ? (side === "left" ? "bleft" : "bright") : side) as PieceKind;
   }
 
+  /** If Hoch/Runter or a chain lift is active, Links/Rechts become the matching sloped (or lift) curve. */
+  private slopeTurn(side: "left" | "right"): PieceKind | null {
+    const p = this.piece;
+    if (p === "up" || p === "uleft" || p === "uright") return side === "left" ? "uleft" : "uright";
+    if (p === "rise" || p === "rise2" || p === "rleft" || p === "rright") return side === "left" ? "rleft" : "rright";
+    if (p === "fall" || p === "down" || p === "plunge" || p === "fleft" || p === "fright") return side === "left" ? "fleft" : "fright";
+    return null;
+  }
+
+  private isLeftPiece(kind: PieceKind): boolean {
+    return kind === "left" || kind === "bleft" || kind === "rleft" || kind === "uleft" || kind === "fleft";
+  }
+
+  private isRightPiece(kind: PieceKind): boolean {
+    return kind === "right" || kind === "bright" || kind === "rright" || kind === "uright" || kind === "fright";
+  }
+
   /** First fitting kind, or the preferred one so the disabled reason stays visible. Repeat cycles the family. */
   private pickKind(coaster: Coaster, kinds: PieceKind[], cycle: boolean): PieceKind {
     const ok = kinds.filter((kind) => !this.pieceProblem(coaster, kind));
@@ -395,7 +412,7 @@ export class RidePanel {
   chooseTurn(side: "left" | "right" | "straight"): void {
     const coaster = this.current();
     if (!coaster || !this.editing) return;
-    this.piece = side === "straight" ? "straight" : this.turnKind(side);
+    this.piece = side === "straight" ? "straight" : (this.slopeTurn(side) ?? this.turnKind(side));
     this.hooks.sound("click");
     this.render();
     this.hooks.piece();
@@ -552,6 +569,7 @@ export class RidePanel {
         group("Richtung", [btn(turn("left"), "Links", "↰"), btn("straight", "Gerade", "⬆️"), btn(turn("right"), "Rechts", "↱"), btn("loop", "Looping", "➰")], "rp-dir"),
         `<button type="button" class="rp-bank${this.bank ? " on" : ""}" data-act="bank" title="Kurven mit Schräglage: weniger Seitenkraft, etwas teurer">Schräglage ${this.bank ? "an" : "aus"}</button>`,
         group("Neigung", [btn("up", "Kettenlift", "⛓️"), btn("rise2", "Steil hoch", "⤴️"), btn("rise", "Hügel hoch", "↗"), btn("fall", "Sanft runter", "↘"), btn("down", "Steil runter", "⤵️"), btn("plunge", "Sturzflug", "⏬")]),
+        group("Kurve mit Neigung", [btn("uleft", "Lift links", "⛓️↰"), btn("uright", "Lift rechts", "⛓️↱"), btn("rleft", "Hoch links", "↰↗"), btn("rright", "Hoch rechts", "↱↗"), btn("fleft", "Runter links", "↰↘"), btn("fright", "Runter rechts", "↱↘")], "rp-slope-turn"),
       ].join("");
       const cur = layout.cursor;
       const chosenProblem = layout.closed ? null : this.pieceProblem(coaster, this.piece);
@@ -560,25 +578,29 @@ export class RidePanel {
       const status = layout.closed
         ? `<p class="rp-status ok">✓ Rundkurs geschlossen (${coaster.pieces.length} Teile). Jetzt eine Testfahrt starten.</p>`
         : `<p class="rp-status">${closeHint(coaster)}${route ? "" : " <em>Automatisch schließen geht von hier nicht.</em>"}</p>`;
-      const climbOn = ["rise", "up", "rise2"].includes(this.piece);
-      const dropOn = ["fall", "down", "plunge"].includes(this.piece);
+      const climbOn = ["rise", "up", "rise2", "rleft", "rright", "uleft", "uright"].includes(this.piece);
+      const dropOn = ["fall", "down", "plunge", "fleft", "fright"].includes(this.piece);
       const quick = (act: string, label: string, icon: string, on: boolean, kind: PieceKind | null, title: string) => {
         const problem = kind && !layout.closed ? this.pieceProblem(coaster, kind) : layout.closed ? "coaster_closed" : "";
         return `<button type="button" class="rp-quick${on ? " on" : ""}${problem && problem !== "funds" ? " bad" : ""}" data-act="quick" data-quick="${act}" title="${title}${problem ? ` — ${PIECE_WHY[problem] ?? "Passt hier nicht."}` : ""}"><span>${icon}</span><b>${label}</b></button>`;
       };
       const climbKind = layout.closed ? "rise" : this.pickKind(coaster, ["rise", "up", "rise2"], false);
       const dropKind = layout.closed ? "fall" : this.pickKind(coaster, ["fall", "down", "plunge"], false);
+      const leftKind = this.slopeTurn("left") ?? this.turnKind("left");
+      const rightKind = this.slopeTurn("right") ?? this.turnKind("right");
+      const canBuild = !layout.closed && !chosenProblem;
+      const buildBtn = `<button type="button" data-act="place" class="zoo-primary rp-place rp-build${!coaster.pieces.length && canBuild ? " pulse" : ""}" ${canBuild ? "" : "disabled"} title="${chosenProblem ? PIECE_WHY[chosenProblem] ?? "Passt hier nicht." : "Gewähltes Teil an das Streckenende setzen"}"><span aria-hidden="true">＋</span><b>Schiene bauen</b><small>${euro.format(PIECE_INFO[this.piece].cost)} €</small></button>`;
       const compact = `
         <div class="rp-compact">
+          ${buildBtn}
           <div class="rp-arrows">
-            ${quick("left", "Links", "↰", this.piece === this.turnKind("left"), this.turnKind("left"), "Kurve nach links")}
+            ${quick("left", "Links", "↰", this.isLeftPiece(this.piece), leftKind, climbOn || dropOn ? PIECE_INFO[leftKind].name : "Kurve nach links")}
             ${quick("straight", "Gerade", "⬆️", this.piece === "straight", "straight", "Ein Feld geradeaus")}
-            ${quick("right", "Rechts", "↱", this.piece === this.turnKind("right"), this.turnKind("right"), "Kurve nach rechts")}
-            ${quick("up", "Hoch", "↗", climbOn, climbKind, "Hoch: Hügel, Kettenlift oder steil — je nachdem, was hier passt")}
-            ${quick("down", "Runter", "↘", dropOn, dropKind, "Runter: sanft, steil oder Sturzflug — je nachdem, was hier passt")}
+            ${quick("right", "Rechts", "↱", this.isRightPiece(this.piece), rightKind, climbOn || dropOn ? PIECE_INFO[rightKind].name : "Kurve nach rechts")}
+            ${quick("up", "Hoch", "↗", climbOn, climbKind, "Hoch: Hügel, Kettenlift oder steil — je nachdem, was hier passt. Danach Links/Rechts setzt eine Kurve mit derselben Neigung.")}
+            ${quick("down", "Runter", "↘", dropOn, dropKind, "Runter: sanft, steil oder Sturzflug — je nachdem, was hier passt. Danach Links/Rechts setzt eine Abfahrtskurve.")}
           </div>
           <div class="rp-compact-actions">
-            <button type="button" data-act="place" class="zoo-primary rp-place" ${layout.closed || (chosenProblem && true) ? "disabled" : ""} title="${chosenProblem ? PIECE_WHY[chosenProblem] ?? "Passt hier nicht." : "Dieses Teil setzen"}">＋ Bauen<small>${euro.format(PIECE_INFO[this.piece].cost)} €</small></button>
             <button type="button" data-act="undo" ${coaster.pieces.length ? "" : "disabled"}>↶ Rückgängig</button>
             <button type="button" data-act="edit-done" class="zoo-primary">✓ Fertig</button>
             <button type="button" data-act="more" class="rp-more${this.more ? " on" : ""}" aria-expanded="${this.more}">${this.more ? "Weniger" : "Mehr"}</button>
@@ -592,8 +614,8 @@ export class RidePanel {
         <div class="rp-full">
         ${pieces}
         <div class="rp-dock">
+        ${buildBtn}
         <div class="zoo-actions small rp-edit">
-          <button type="button" data-act="place" class="zoo-primary rp-place" ${layout.closed || (chosenProblem && true) ? "disabled" : ""}>＋ Bauen<small>${euro.format(PIECE_INFO[this.piece].cost)} €</small></button>
           <button type="button" data-act="undo" ${coaster.pieces.length ? "" : "disabled"}>↶ Rückgängig</button>
           <button type="button" data-act="close-track" ${!layout.closed && route && route.length ? "" : "disabled"}>🔁 Schließen${route && route.length ? `<small>${route.length} Teile · ${euro.format(routeCost)} €</small>` : ""}</button>
           <button type="button" data-act="edit-done" class="zoo-primary">✓ Fertig</button>
