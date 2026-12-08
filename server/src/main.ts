@@ -45,7 +45,7 @@ app.get("/api/rooms", (_request, response) => {
 const REJECT_STATUS = { in_use: 409, stale: 409, forbidden: 403, bad_city: 400 } as const;
 
 app.post("/api/cities", (request, response) => {
-  const body = request.body as { name?: unknown; id?: unknown; ownerKey?: unknown; rev?: unknown } | undefined;
+  const body = request.body as { name?: unknown; id?: unknown; ownerKey?: unknown; rev?: unknown; thumb?: unknown } | undefined;
   const loaded = saveToCity(request.body);
   const code = cleanRoom(body?.id) ?? cleanRoom(body?.name);
   if (!code || !loaded || isLevelRoom(code)) {
@@ -56,6 +56,7 @@ app.post("/api/cities", (request, response) => {
   const result = city.importCity(code, loaded, label, {
     key: typeof body?.ownerKey === "string" ? body.ownerKey.slice(0, 128) : undefined,
     rev: typeof body?.rev === "string" ? body.rev.slice(0, 64) : undefined,
+    thumb: typeof body?.thumb === "string" ? body.thumb : undefined,
   });
   if (!result.ok) {
     response.status(REJECT_STATUS[result.reason]).json({ ok: false, reason: result.reason, code });

@@ -6,7 +6,7 @@ import { createLevelCity, evaluateLevel, isLevelRoom, levelById, levelRoomCode, 
 import { CHAT_HISTORY, cleanChat, cleanClientId, cleanName, cleanRoom, commandCells, parseCommand, type ChatMessage, type LevelSync } from "../../shared/src/protocol.ts";
 import { buildMeta, refreshUtilities, stepSimulation } from "../../shared/src/sim.ts";
 import { packCells, ServiceKind, writeCity, type CityState, type Command, type PublicPlayer } from "../../shared/src/types.ts";
-import { deleteCity, loadCity, peekAuth, peekSave, saveCity, savedRooms, type RoomListing } from "./persist.ts";
+import { deleteCity, loadCity, peekAuth, peekSave, readThumb, saveCity, savedRooms, type RoomListing } from "./persist.ts";
 
 const MAX_PLAYERS = 2;
 /** 2 ticks/s. CITYLINE_TICK_MS speeds the server up for automated coop tests only. */
@@ -34,11 +34,14 @@ interface Room {
   level: LevelSync | null;
   chat: ChatMessage[];
   emptyAt: number | null;
+  /** Lobby screenshot from a connected client. */
+  thumb: string | null;
 }
 
 export interface ImportAuth {
   key?: string;
   rev?: string;
+  thumb?: string;
 }
 
 export type ImportResult =
@@ -128,6 +131,15 @@ export function attachCityServer(io: Server): {
       });
       emitState(room);
       broadcastPlayers(room);
+    });
+
+    socket.on("roomThumb", (payload: unknown) => {
+      if (!joined || joined.room.level) return;
+      const thumb = readThumb((payload as { thumb?: unknown })?.thumb);
+      if (!thumb) return;
+      joined.room.thumb = thumb;
+      // Keep the lobby shot on disk without bumping the content revision.
+      saveCity(joined.room.code, joined.room.city, joined.room.name, { keepRev: true, thumb });
     });
 
     socket.on("chat", (payload: unknown) => {
@@ -295,29 +307,39 @@ export function attachCityServer(io: Server): {
         // Optimistic concurrency: the uploader must have seen the current server revision.
         if (!auth.rev || auth.rev !== stored.rev) return { ok: false, reason: "stale" };
       }
+      const shot = readThumb(auth.thumb);
       if (live) {
         writeCity(live.city, packCells(next), buildMeta(next));
         refreshUtilities(live.city);
         live.name = label;
+        if (shot) live.thumb = shot;
       } else {
         refreshUtilities(next);
       }
-      const rev = saveCity(code, live?.city ?? next, label, owner ? { owner } : {});
+      const rev = saveCity(code, live?.city ?? next, label, {
+        ...(owner ? { owner } : {}),
+        ...(shot ? { thumb: shot } : {}),
+      });
       if (!rev) return { ok: false, reason: "bad_city" };
       return issued ? { ok: true, rev, key: issued } : { ok: true, rev };
     },
     listRooms() {
       const listed: RoomListing[] = savedRooms().filter((entry) => !isLevelRoom(entry.code));
       for (const room of rooms.values()) {
+        if (room.level) continue;
         const existing = listed.find((entry) => entry.code === room.code);
-        const summary = {
+        const live = room.players.length > 0;
+        const thumb = live ? room.thumb ?? readThumb(peekSave(room.code)?.thumb) : undefined;
+        const summary: RoomListing = {
           code: room.code,
           name: room.name,
           savedAt: new Date().toISOString(),
           population: room.city.levels.reduce((sum, level, index) => sum + (room.city.zones[index] === 1 ? level * 12 : 0), 0),
           funds: room.city.funds,
           players: room.players.length,
-          level: room.level?.id ?? null,
+          level: null,
+          ...(live && thumb ? { thumb } : {}),
+          ...(live ? { hosts: room.players.map((player) => player.name) } : {}),
         };
         if (existing) Object.assign(existing, summary);
         else listed.push(summary);
@@ -332,7 +354,7 @@ function createRoom(code: string): Room {
   if (parsed) {
     const def = levelById(parsed.level);
     if (!def) {
-      return { code, name: code, city: createCity(), players: [], locks: new Map(), level: null, chat: [], emptyAt: null };
+      return { code, name: code, city: createCity(), players: [], locks: new Map(), level: null, chat: [], emptyAt: null, thumb: null };
     }
     const city = createLevelCity(def);
     return {
@@ -344,6 +366,7 @@ function createRoom(code: string): Room {
       level: { id: def.id, startedTick: city.tick, outcome: "playing" },
       chat: [],
       emptyAt: null,
+      thumb: null,
     };
   }
   const saved = peekSave(code);
@@ -356,6 +379,7 @@ function createRoom(code: string): Room {
     level: null,
     chat: [],
     emptyAt: null,
+    thumb: readThumb(saved?.thumb) ?? null,
   };
 }
 

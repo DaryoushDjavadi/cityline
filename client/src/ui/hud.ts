@@ -70,6 +70,7 @@ export interface RoomCard {
   level?: number | null;
   savedAt?: string;
   thumb?: string;
+  hosts?: string[];
 }
 
 export interface RosterPlayer {
@@ -310,6 +311,7 @@ export function createHud(events: HudControls): Hud {
   const lobby = required("#lobby");
   const host = required("#host-note");
   required("#room-list");
+  const liveBlock = required("#lobby-live");
   const liveList = required("#live-rooms");
   const liveHeading = required("#live-heading");
   const liveNote = required("#live-note");
@@ -1363,33 +1365,27 @@ export function createHud(events: HudControls): Hud {
       levelEndSheet.classList.remove("enter");
     },
     setRooms(entries) {
-      const stamp = entries.map((entry) => `${entry.code}:${entry.players}:${entry.population}:${entry.funds}:${entry.savedAt ?? ""}:${entry.thumb ? "1" : "0"}`).join("|");
+      const stamp = entries.map((entry) => `${entry.code}:${entry.players}:${entry.population}:${entry.funds}:${entry.savedAt ?? ""}:${entry.thumb ? "1" : "0"}:${(entry.hosts ?? []).join(",")}`).join("|");
       if (roomsBusy) return;
       if (stamp === roomsStamp && cityGrid.childElementCount > 0) return;
       roomsStamp = stamp;
       const live = entries.filter((entry) => entry.players > 0);
       const saved = entries.filter((entry) => entry.players === 0);
-      liveHeading.hidden = live.length === 0;
-      liveNote.hidden = live.length === 0;
-      liveList.hidden = live.length === 0;
-      liveList.replaceChildren(...live.map((entry) => roomRow(entry, {
-        onSolo: () => {
-          room.value = entry.code;
-          events.onOpenCoop(entry.code);
-        },
-        onCoop: () => {
-          room.value = entry.code;
-          events.onOpenCoop(entry.code);
-        },
-        onDelete: () => events.onDelete(entry.code),
-        live: true,
+      liveBlock.hidden = live.length === 0;
+      liveHeading.textContent = live.length === 1 ? "Jetzt online" : `Jetzt online (${live.length})`;
+      liveNote.textContent = live.some((entry) => entry.players < 2)
+        ? "Tippe auf eine Karte zum Beitreten — Screenshot, Spielername und freier Platz auf einen Blick."
+        : "Gerade sind alle online-Städte voll (2/2). Gleich noch einmal prüfen oder mit Raumcode beitreten.";
+      liveList.replaceChildren(...live.map((entry) => liveCityCard(entry, () => {
+        room.value = entry.code;
+        events.onOpenCoop(entry.code);
       })));
       const cards: HTMLElement[] = [cityNewCard(openCreatePanel)];
       if (saved.length === 0) {
         const empty = roomsEmpty(
           live.length > 0 ? "Keine weiteren gespeicherten Städte" : "Noch keine gespeicherte Stadt",
           live.length > 0
-            ? "Unten sind die Räume, in denen gerade jemand spielt. Oder starte eine neue Stadt."
+            ? "Oben siehst du Städte, in denen gerade jemand spielt. Oder starte eine neue Stadt."
             : "Tippe auf Neue Stadt. Die Stadt öffnet als Koop-Raum, allein spielen geht trotzdem.",
         );
         cityGrid.replaceChildren(cards[0], empty);
@@ -1714,6 +1710,97 @@ function cityNewCard(onCreate: () => void): HTMLElement {
   return card;
 }
 
+function liveCityCard(entry: RoomCard, onJoin: () => void): HTMLElement {
+  const full = entry.players >= 2;
+  const label = entry.name || entry.code;
+  const hosts = (entry.hosts ?? []).filter(Boolean);
+  const card = document.createElement("article");
+  card.className = full ? "city-card live-card full" : "city-card live-card";
+  card.dataset.code = entry.code;
+  card.tabIndex = full ? -1 : 0;
+  card.setAttribute("role", "button");
+  card.setAttribute("aria-label", full ? `${label} ist voll` : `${label} beitreten`);
+  if (full) card.setAttribute("aria-disabled", "true");
+
+  const top = document.createElement("div");
+  top.className = "city-card-top";
+  if (entry.thumb) {
+    const image = document.createElement("img");
+    image.className = "city-thumb";
+    image.alt = "";
+    image.src = entry.thumb;
+    top.append(image);
+  } else {
+    const placeholder = document.createElement("div");
+    placeholder.className = "city-thumb placeholder";
+    placeholder.setAttribute("aria-hidden", "true");
+    placeholder.textContent = (label[0] ?? "S").toLocaleUpperCase("de-DE");
+    top.append(placeholder);
+  }
+  const badge = document.createElement("em");
+  badge.className = "live-tag";
+  badge.textContent = full ? "Voll" : "Online";
+  top.append(badge);
+
+  const body = document.createElement("div");
+  body.className = "city-card-body";
+  const title = document.createElement("strong");
+  title.textContent = label;
+
+  const hostLine = document.createElement("span");
+  hostLine.className = "live-host";
+  hostLine.innerHTML = glyph("people");
+  const hostNames = document.createElement("b");
+  hostNames.textContent = hosts.length > 0 ? hosts.join(" · ") : "Spieler online";
+  hostLine.append(hostNames);
+
+  const chips = document.createElement("div");
+  chips.className = "live-chips";
+  chips.append(
+    liveChip("people", full ? "2/2" : `${entry.players}/2`),
+    liveChip("home", entry.level ? `Level ${entry.level}` : money.format(entry.population)),
+    liveChip("work", `${compactMoney(entry.funds)} €`),
+  );
+
+  const join = document.createElement("button");
+  join.type = "button";
+  join.className = "live-join";
+  join.textContent = full ? "Voll" : "Beitreten";
+  join.disabled = full;
+  join.addEventListener("click", (event) => {
+    event.stopPropagation();
+    if (!full) onJoin();
+  });
+
+  body.append(title, hostLine, chips, join);
+  const open = () => {
+    if (!full) onJoin();
+  };
+  card.addEventListener("click", (event) => {
+    const target = event.target;
+    if (target instanceof Element && target.closest(".live-join")) return;
+    open();
+  });
+  card.addEventListener("keydown", (event) => {
+    if (full) return;
+    if (event.key !== "Enter" && event.key !== " ") return;
+    event.preventDefault();
+    open();
+  });
+  card.append(top, body);
+  return card;
+}
+
+function liveChip(icon: "people" | "home" | "work", text: string): HTMLElement {
+  const chip = document.createElement("span");
+  chip.className = "live-chip";
+  chip.innerHTML = glyph(icon);
+  const label = document.createElement("em");
+  label.textContent = text;
+  chip.append(label);
+  return chip;
+}
+
 function cityCard(entry: RoomCard, options: { onOpen: () => void; onDelete: () => void }): HTMLElement {
   const label = entry.name || entry.code;
   const card = document.createElement("article");
@@ -1785,82 +1872,6 @@ function roomsEmpty(title: string, hint: string): HTMLElement {
   copy.textContent = hint;
   empty.append(heading, copy);
   return empty;
-}
-
-function roomRow(entry: RoomCard, options: {
-  onSolo: () => void;
-  onCoop: () => void;
-  onDelete: () => void;
-  live: boolean;
-}): HTMLElement {
-  const joinable = entry.players > 0 && entry.players < 2;
-  const full = entry.players >= 2;
-  const label = entry.name || entry.code;
-  const row = document.createElement("div");
-  row.className = joinable ? "room-row live" : full ? "room-row full" : "room-row";
-  const card = document.createElement("div");
-  card.className = "room-card";
-  const mark = document.createElement("span");
-  mark.className = "room-mark";
-  mark.setAttribute("aria-hidden", "true");
-  const copy = document.createElement("span");
-  copy.className = "room-card-copy";
-  const title = document.createElement("strong");
-  title.className = "room-name";
-  title.textContent = label;
-  const meta = document.createElement("span");
-  meta.className = "room-meta";
-  const bits: string[] = [];
-  if (full) bits.push("2/2 · gerade voll");
-  else if (joinable) bits.push("1/2 · Platz frei");
-  bits.push(entry.level ? `Level ${entry.level}` : `${money.format(entry.population)} Einwohner`);
-  const played = formatSavedAt(entry.savedAt);
-  if (played && !joinable && !full) bits.push(`Zuletzt ${played}`);
-  if (entry.name && entry.name.toLowerCase() !== entry.code.toLowerCase()) bits.push(entry.code);
-  meta.textContent = bits.join(" · ");
-  copy.append(title, meta);
-  card.append(mark, copy);
-  if (joinable) {
-    const badge = document.createElement("em");
-    badge.className = "live-tag";
-    badge.textContent = "Online";
-    card.append(badge);
-  }
-  const actions = document.createElement("div");
-  actions.className = "room-actions";
-  if (options.live || entry.level) {
-    const join = document.createElement("button");
-    join.type = "button";
-    join.className = "room-coop";
-    join.textContent = full ? "Voll" : "Beitreten";
-    join.disabled = full;
-    join.setAttribute("aria-label", full ? `${label} ist voll` : `${label} beitreten`);
-    if (!full) join.addEventListener("click", options.onCoop);
-    actions.append(join);
-    row.append(card, actions);
-    return row;
-  }
-  const solo = document.createElement("button");
-  solo.type = "button";
-  solo.className = "room-solo";
-  solo.textContent = "Solo";
-  solo.setAttribute("aria-label", `${label} solo öffnen`);
-  solo.addEventListener("click", options.onSolo);
-  const coop = document.createElement("button");
-  coop.type = "button";
-  coop.className = "room-coop";
-  coop.textContent = "Koop";
-  coop.setAttribute("aria-label", `${label} im Koop öffnen`);
-  coop.addEventListener("click", options.onCoop);
-  const remove = document.createElement("button");
-  remove.type = "button";
-  remove.className = "room-delete";
-  remove.textContent = "Löschen";
-  remove.setAttribute("aria-label", `${label} löschen`);
-  remove.addEventListener("click", options.onDelete);
-  actions.append(solo, coop, remove);
-  row.append(card, actions);
-  return row;
 }
 
 function formatSavedAt(iso?: string): string | null {

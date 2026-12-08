@@ -1993,7 +1993,99 @@ input:focus-visible, button:focus-visible {
   padding: 8px 12px;
   align-self: center;
 }
+.lobby-live { margin-top: 10px; }
+.lobby-live .lobby-section-head h2,
 #live-heading { color: #9dca86; }
+.live-grid { margin-top: 8px; }
+.city-card.live-card {
+  border-color: rgba(157, 202, 134, 0.55);
+  background: rgba(28, 48, 34, 0.62);
+}
+.city-card.live-card:hover { border-color: rgba(157, 202, 134, 0.95); }
+.city-card.live-card.full {
+  opacity: 0.72;
+  cursor: default;
+}
+.city-card.live-card .live-tag {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  padding: 3px 8px;
+  border-radius: 99px;
+  background: rgba(16, 28, 18, 0.78);
+  color: #9dca86;
+  font-weight: 700;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  font-style: normal;
+}
+.city-card.live-card.full .live-tag { color: #e7a097; }
+.live-host {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #d7ecca !important;
+  font-size: 13px !important;
+}
+.live-host svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  color: #9dca86;
+}
+.live-host b {
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.live-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 4px 0 2px;
+}
+.live-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 7px;
+  border-radius: 999px;
+  background: rgba(16, 22, 14, 0.45);
+  border: 1px solid rgba(157, 202, 134, 0.22);
+  color: #cbbfa6;
+  font-size: 11px;
+  font-style: normal;
+}
+.live-chip svg {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  color: #9dca86;
+}
+.live-chip em {
+  font-style: normal;
+  font-weight: 600;
+}
+.live-join {
+  margin-top: 6px;
+  width: 100%;
+  background: rgba(126, 190, 106, 0.18);
+  border-color: rgba(126, 190, 106, 0.55);
+  color: #d7ecca;
+  font-weight: 700;
+}
+.live-join:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+@media (hover: hover) {
+  .live-join:hover:not(:disabled) {
+    border-color: rgba(126, 190, 106, 0.85);
+    background: rgba(126, 190, 106, 0.28);
+  }
+}
 .room-row.live .room-card {
   border-color: rgba(157, 202, 134, 0.85);
   background: rgba(44, 74, 50, 0.5);

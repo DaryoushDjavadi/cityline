@@ -2274,6 +2274,10 @@ export class Game {
       this.rememberWorker(false);
       this.beginSession(Boolean(payload.level));
       this.flash(payload.level ? "Level-Koop verbunden. Ihr baut an derselben Aufgabe." : "Verbunden. Bauaktionen laufen über den Server.");
+      if (!payload.level) {
+        // After the first frame the city is painted — publish a lobby shot for “Jetzt online”.
+        window.setTimeout(() => this.publishRoomThumb(), 700);
+      }
     });
     socket.on("state", (payload: StatePayload) => {
       if (this.mode !== "multi") return;
@@ -2756,6 +2760,7 @@ export class Game {
     const save = cityToSave(this.city, name, id, thumb);
     if (!writeCitySlot(id, save, localStorage, this.profileId ?? undefined)) return false;
     this.hud.setContinueVisible(true);
+    if (this.mode === "multi") this.publishRoomThumb();
     if (this.mode === "single" && this.mayAutoPush(id)) void this.pushCityToServer(save);
     return true;
   }
@@ -3167,9 +3172,21 @@ export class Game {
     return this.view.captureThumb(this.camera.camera) ?? undefined;
   }
 
+  /** Push a small lobby screenshot so others see the live city with a preview. */
+  private publishRoomThumb(): void {
+    if (this.mode !== "multi" || !this.socket || this.playKind === "level") return;
+    const thumb = this.captureCityThumb();
+    if (!thumb) return;
+    this.socket.emit("roomThumb", { thumb });
+  }
+
   private cityPushBody(save: CitySave, auth: { key: string; rev: string } | null): Record<string, unknown> {
-    const { thumb: _thumb, ...body } = save;
-    return auth ? { ...body, ownerKey: auth.key, rev: auth.rev } : body;
+    const body: Record<string, unknown> = { ...save };
+    if (auth) {
+      body.ownerKey = auth.key;
+      body.rev = auth.rev;
+    }
+    return body;
   }
 
   private enterLocalPlay(id: string): void {
