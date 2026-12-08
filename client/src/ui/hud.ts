@@ -186,6 +186,7 @@ export interface HudControls {
   onNameReady: (name: string) => void;
   onTogglePan: () => void;
   onToggleOrbit: () => void;
+  onCycleOverlay: () => void;
   onCompactPanel: (panel: "menu" | "demand" | "stats") => void;
   onRoomNameChange?: (name: string) => void;
   onQuality: (preset: "auto" | "high" | "medium" | "low") => void;
@@ -279,7 +280,8 @@ export function createHud(events: HudControls): Hud {
   const togglePan = requiredButton("#toggle-pan");
   const togglePanHud = requiredButton("#toggle-pan-hud");
   const toggleOrbit = requiredButton("#toggle-orbit");
-  const toggleOrbitHud = requiredButton("#toggle-orbit-hud");
+  const toggleOverlayHud = requiredButton("#toggle-overlay-hud");
+  const overlayHudLabel = required("#overlay-hud-label");
   const inspectHud = requiredButton("#tool-inspect-hud");
   const buildCursorHint = required("#build-cursor-hint");
   const toggleDemand = requiredButton("#toggle-demand");
@@ -497,7 +499,7 @@ export function createHud(events: HudControls): Hud {
       paintMenu();
     }
   });
-  toggleOrbitHud.addEventListener("click", () => events.onToggleOrbit());
+  toggleOverlayHud.addEventListener("click", () => events.onCycleOverlay());
   for (const overlay of ["zones", "power", "water"] as const) {
     const input = document.querySelector<HTMLInputElement>(`#ov-${overlay}`);
     input?.addEventListener("change", () => events.onOverlay(overlay, input.checked));
@@ -1236,6 +1238,12 @@ export function createHud(events: HudControls): Hud {
       if (zones) zones.checked = overlays.zones;
       if (power) power.checked = overlays.power;
       if (water) water.checked = overlays.water;
+      const mode = overlayCycleMode(overlays);
+      toggleOverlayHud.dataset.overlay = mode;
+      const labels = { off: "Aus", zones: "Zonen", power: "Strom", water: "Wasser" } as const;
+      overlayHudLabel.textContent = labels[mode];
+      toggleOverlayHud.setAttribute("aria-label", `Ansicht: ${labels[mode]}`);
+      toggleOverlayHud.title = "Ansicht wechseln (Zonen, Strom, Wasser, aus)";
     },
     setQuality(preset) {
       if (gfx) gfx.value = preset;
@@ -1287,8 +1295,6 @@ export function createHud(events: HudControls): Hud {
     setOrbitMode(on) {
       toggleOrbit.classList.toggle("active", on);
       toggleOrbit.setAttribute("aria-pressed", String(on));
-      toggleOrbitHud.classList.toggle("active", on);
-      toggleOrbitHud.setAttribute("aria-pressed", String(on));
       document.body.dataset.orbit = on ? "on" : "off";
     },
     setBuildCursor(view) {
@@ -1872,6 +1878,93 @@ function roomsEmpty(title: string, hint: string): HTMLElement {
   copy.textContent = hint;
   empty.append(heading, copy);
   return empty;
+}
+
+function roomRow(entry: RoomCard, options: {
+  onSolo: () => void;
+  onCoop: () => void;
+  onDelete: () => void;
+  live: boolean;
+}): HTMLElement {
+  const joinable = entry.players > 0 && entry.players < 2;
+  const full = entry.players >= 2;
+  const label = entry.name || entry.code;
+  const row = document.createElement("div");
+  row.className = joinable ? "room-row live" : full ? "room-row full" : "room-row";
+  const card = document.createElement("div");
+  card.className = "room-card";
+  const mark = document.createElement("span");
+  mark.className = "room-mark";
+  mark.setAttribute("aria-hidden", "true");
+  const copy = document.createElement("span");
+  copy.className = "room-card-copy";
+  const title = document.createElement("strong");
+  title.className = "room-name";
+  title.textContent = label;
+  const meta = document.createElement("span");
+  meta.className = "room-meta";
+  const bits: string[] = [];
+  if (full) bits.push("2/2 · gerade voll");
+  else if (joinable) bits.push("1/2 · Platz frei");
+  bits.push(entry.level ? `Level ${entry.level}` : `${money.format(entry.population)} Einwohner`);
+  const played = formatSavedAt(entry.savedAt);
+  if (played && !joinable && !full) bits.push(`Zuletzt ${played}`);
+  if (entry.name && entry.name.toLowerCase() !== entry.code.toLowerCase()) bits.push(entry.code);
+  meta.textContent = bits.join(" · ");
+  copy.append(title, meta);
+  card.append(mark, copy);
+  if (joinable) {
+    const badge = document.createElement("em");
+    badge.className = "live-tag";
+    badge.textContent = "Online";
+    card.append(badge);
+  }
+  const actions = document.createElement("div");
+  actions.className = "room-actions";
+  if (options.live || entry.level) {
+    const join = document.createElement("button");
+    join.type = "button";
+    join.className = "room-coop";
+    join.textContent = full ? "Voll" : "Beitreten";
+    join.disabled = full;
+    join.setAttribute("aria-label", full ? `${label} ist voll` : `${label} beitreten`);
+    if (!full) join.addEventListener("click", options.onCoop);
+    actions.append(join);
+    row.append(card, actions);
+    return row;
+  }
+  const solo = document.createElement("button");
+  solo.type = "button";
+  solo.className = "room-solo";
+  solo.textContent = "Solo";
+  solo.setAttribute("aria-label", `${label} solo öffnen`);
+  solo.addEventListener("click", options.onSolo);
+  const coop = document.createElement("button");
+  coop.type = "button";
+  coop.className = "room-coop";
+  coop.textContent = "Koop";
+  coop.setAttribute("aria-label", `${label} im Koop öffnen`);
+  coop.addEventListener("click", options.onCoop);
+  const remove = document.createElement("button");
+  remove.type = "button";
+  remove.className = "room-delete";
+  remove.textContent = "Löschen";
+  remove.setAttribute("aria-label", `${label} löschen`);
+  remove.addEventListener("click", options.onDelete);
+  actions.append(solo, coop, remove);
+  row.append(card, actions);
+  return row;
+}
+
+function overlayCycleMode(overlays: { zones: boolean; power: boolean; water: boolean }): "off" | "zones" | "power" | "water" {
+  if (overlays.power && !overlays.water && !overlays.zones) return "power";
+  if (overlays.water && !overlays.power && !overlays.zones) return "water";
+  if (overlays.zones && !overlays.power && !overlays.water) return "zones";
+  if (!overlays.zones && !overlays.power && !overlays.water) return "off";
+  if (overlays.power) return "power";
+  if (overlays.water) return "water";
+  if (overlays.zones) return "zones";
+  return "off";
 }
 
 function formatSavedAt(iso?: string): string | null {
