@@ -7,6 +7,16 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.108",
+    at: "8. Dez 2026, 21:40 Uhr",
+    title: "Test-Mitspieler zum Ausprobieren",
+    items: [
+      "Unter Nachfrage & Einstellungen gibt es „Test-Mitspieler“: ein lokaler Gast (Testgast), der Panels anschaut, im Park Markierungen setzt und in Achterbahnen mitfährt — aber nie baut.",
+      "Zum Testen von Spieler-Liste, Aktivitätsanzeige und Mitfahrer-Namensschildern, auch allein. Speichert die Einstellung lokal.",
+    ],
+  },
+
+  {
     version: "0.107",
     at: "8. Dez 2026, 21:35 Uhr",
     title: "Zwei Finger: Neigen statt nur Orbit",

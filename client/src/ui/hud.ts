@@ -207,6 +207,8 @@ export interface HudControls {
   onRoomNameChange?: (name: string) => void;
   onQuality: (preset: "auto" | "high" | "medium" | "low") => void;
   onRelaxed?: (on: boolean) => void;
+  /** Local-only fake peer for testing roster / park marks / coaster seats. */
+  onDemoBuddy?: (on: boolean) => void;
 }
 
 const money = new Intl.NumberFormat("de-DE");
@@ -281,6 +283,8 @@ export interface Hud {
   setRoomName: (name: string) => void;
   setOverlays: (overlays: { zones: boolean; power: boolean; water: boolean }) => void;
   setQuality: (preset: "auto" | "high" | "medium" | "low") => void;
+  /** Local test Mitspieler checkbox under Nachfrage & Einstellungen. */
+  setDemoBuddy: (on: boolean) => void;
   setLockedTools: (locks: Partial<Record<ToolId, string | null>>) => void;
   /** Free-city rank for build-menu progressive disclosure; levelMode shows every tile. */
   setBuildUnlock: (rank: number, levelMode?: boolean) => void;
@@ -559,12 +563,19 @@ export function createHud(events: HudControls): Hud {
   const mapRelaxed = requiredInput("#map-relaxed");
   const optRelaxed = requiredInput("#opt-relaxed");
   const optRelaxedRow = required("#opt-relaxed-row");
+  const optDemoBuddy = requiredInput("#opt-demo-buddy");
   let previewTimer = 0;
   let syncingRelaxed = false;
+  let syncingDemoBuddy = false;
 
   optRelaxed.addEventListener("change", () => {
     if (syncingRelaxed) return;
     events.onRelaxed?.(optRelaxed.checked);
+  });
+
+  optDemoBuddy.addEventListener("change", () => {
+    if (syncingDemoBuddy) return;
+    events.onDemoBuddy?.(optDemoBuddy.checked);
   });
 
   const readMapGen = (): MapGenOptions => {
@@ -1330,6 +1341,11 @@ export function createHud(events: HudControls): Hud {
     },
     setQuality(preset) {
       if (gfx) gfx.value = preset;
+    },
+    setDemoBuddy(on) {
+      syncingDemoBuddy = true;
+      optDemoBuddy.checked = on;
+      syncingDemoBuddy = false;
     },
     setLockedTools(locks) {
       buildMenu.setLocked(locks);
