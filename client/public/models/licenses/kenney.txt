@@ -1,1 +1,4 @@
 Kenney assets — CC0 1.0 (https://kenney.nl). Attribution appreciated.
+
+Packs in use: City Kit, Nature Kit, Car Kit, Coaster Kit, Mini Characters,
+Cube Pets, Watercraft Kit, Pirate Kit. See sibling license notes for details.

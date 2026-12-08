@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.116",
+    at: "9. Dez 2026, 1:50 Uhr",
+    title: "Kenney-Hafen und Boote",
+    items: [
+      "Hafen aus Kenney Watercraft (Bootshaus, Container, Bojen) plus Pirate-Kit-Docks — Pier sitzt weiter im Wasser.",
+      "Frachter, Fischerboot und Fähre aus dem Watercraft Kit; Boote bleiben auf Wasserzellen.",
+      "Alte Platzhalter-Kästen entfallen, sobald die Packs geladen sind.",
+    ],
+  },
+
+  {
     version: "0.115",
     at: "9. Dez 2026, 1:00 Uhr",
     title: "Felsen und Geröll in der Landschaft",

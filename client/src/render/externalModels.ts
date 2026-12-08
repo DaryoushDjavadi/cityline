@@ -57,6 +57,17 @@ export const EXTERNAL_BUILDINGS: Record<string, ExternalSpec> = {
   workshop: { url: "/models/kenney/city/industrial-a.glb", kind: "building", height: 6.2 },
   factory: { url: "/models/kenney/city/industrial-e.glb", kind: "building", height: 10.5 },
   plant: { url: "/models/kenney/city/industrial-n.glb", kind: "building", height: 14.2 },
+  // Harbor is composed from Watercraft + Pirate docks in bakeHarbor() — placeholder URL unused.
+  // `length` caps the pier footprint (~1.5 cells into the sea); height follows.
+  harbor: { url: "/models/kenney/watercraft/boat-house-c.glb", kind: "building", height: 7.2, length: 15.5 },
+};
+
+/** Harbor boats (Kenney Watercraft Kit). Keys match buildBoatGeometry kinds. */
+export const EXTERNAL_BOATS: Record<"cargo" | "fish" | "ferry", ExternalSpec> = {
+  // Kenney bows face −z; cityline boats travel +z along waterDir.
+  cargo: { url: "/models/kenney/watercraft/ship-cargo-a.glb", kind: "building", height: 3.6, length: 9.8, yaw: Math.PI },
+  fish: { url: "/models/kenney/watercraft/boat-fishing-small.glb", kind: "building", height: 1.55, length: 3.4, yaw: Math.PI },
+  ferry: { url: "/models/kenney/watercraft/ship-ocean-liner-small.glb", kind: "building", height: 3.2, length: 8.4, yaw: Math.PI },
 };
 
 /** Forest trees (tree0…tree5). */
@@ -143,6 +154,7 @@ const propCache = new Map<string, THREE.BufferGeometry>();
 const carCache = new Map<string, THREE.BufferGeometry>();
 const coasterCache = new Map<string, THREE.BufferGeometry>();
 const parkCache = new Map<string, THREE.BufferGeometry>();
+const boatCache = new Map<string, THREE.BufferGeometry>();
 /** Keys: `${pose}:${variant}` — full-body Kenney character (no separate head). */
 const personCache = new Map<string, THREE.BufferGeometry>();
 let loading: Promise<void> | null = null;
@@ -179,6 +191,10 @@ export function externalParkGeometry(kind: string): THREE.BufferGeometry | null 
   return parkCache.get(kind) ?? null;
 }
 
+export function externalBoatGeometry(kind: string): THREE.BufferGeometry | null {
+  return boatCache.get(kind) ?? null;
+}
+
 export function externalPersonGeometry(pose: string, variant = 0): THREE.BufferGeometry | null {
   const v = ((variant % PERSON_VARIANT_COUNT) + PERSON_VARIANT_COUNT) % PERSON_VARIANT_COUNT;
   return personCache.get(`${pose}:${v}`) ?? personCache.get(`idle:${v}`) ?? null;
@@ -186,6 +202,10 @@ export function externalPersonGeometry(pose: string, variant = 0): THREE.BufferG
 
 export function externalPeopleReady(): boolean {
   return personCache.size > 0;
+}
+
+export function externalBoatsReady(): boolean {
+  return boatCache.size >= 3;
 }
 
 /** Stable visitor look from world position / cloth tint. */
@@ -198,8 +218,10 @@ export function loadExternalModels(): Promise<void> {
   if (loading) return loading;
   loading = (async () => {
     const loader = new GLTFLoader();
-    const jobs: { key: string; spec: ExternalSpec; bucket: "geo" | "animal" | "prop" | "car" | "coaster" | "park" }[] = [
-      ...Object.entries(EXTERNAL_BUILDINGS).map(([key, spec]) => ({ key, spec, bucket: "geo" as const })),
+    const jobs: { key: string; spec: ExternalSpec; bucket: "geo" | "animal" | "prop" | "car" | "coaster" | "park" | "boat" }[] = [
+      ...Object.entries(EXTERNAL_BUILDINGS)
+        .filter(([key]) => key !== "harbor")
+        .map(([key, spec]) => ({ key, spec, bucket: "geo" as const })),
       ...Object.entries(EXTERNAL_TREES).map(([key, spec]) => ({ key, spec, bucket: "geo" as const })),
       ...Object.entries(EXTERNAL_ROCKS).map(([key, spec]) => ({ key, spec, bucket: "geo" as const })),
       ...Object.entries(EXTERNAL_PROPS).map(([key, spec]) => ({ key, spec, bucket: "prop" as const })),
@@ -207,6 +229,7 @@ export function loadExternalModels(): Promise<void> {
       ...Object.entries(EXTERNAL_COASTER).map(([key, spec]) => ({ key, spec, bucket: "coaster" as const })),
       ...Object.entries(EXTERNAL_PARK).map(([key, spec]) => ({ key, spec, bucket: "park" as const })),
       ...Object.entries(EXTERNAL_ANIMALS).map(([key, spec]) => ({ key, spec, bucket: "animal" as const })),
+      ...Object.entries(EXTERNAL_BOATS).map(([key, spec]) => ({ key, spec, bucket: "boat" as const })),
     ];
     await Promise.all([
       ...jobs.map(async ({ key, spec, bucket }) => {
@@ -224,15 +247,69 @@ export function loadExternalModels(): Promise<void> {
             coasterCache.set(key, geo);
           } else if (bucket === "park") {
             parkCache.set(key, geo);
+          } else if (bucket === "boat") {
+            boatCache.set(key, geo);
           } else geometryCache.set(key, geo);
         } catch (error) {
           console.warn(`[externalModels] ${key} failed`, error);
         }
       }),
       bakeAllPeople(loader),
+      bakeHarbor(loader).then((geo) => {
+        geometryCache.set("harbor", geo);
+      }).catch((error) => {
+        console.warn("[externalModels] harbor failed", error);
+      }),
     ]);
   })();
   return loading;
+}
+
+/**
+ * Compose a water-forward harbor from Kenney Watercraft (boat house, cargo) + Pirate Kit docks.
+ * Local +z faces the sea (matches CityRenderer waterDir facing).
+ */
+async function bakeHarbor(loader: GLTFLoader): Promise<THREE.BufferGeometry> {
+  type Piece = { url: string; x: number; y: number; z: number; s: number; yaw?: number };
+  const pieces: Piece[] = [
+    // Land-side warehouse / boat house (kept near shore, slightly seaward).
+    { url: "/models/kenney/watercraft/boat-house-c.glb", x: -2.4, y: 0, z: -0.6, s: 1.55, yaw: Math.PI },
+    { url: "/models/kenney/watercraft/boat-house-a.glb", x: 2.6, y: 0, z: -0.4, s: 1.25, yaw: Math.PI },
+    // Watchtower on the quay.
+    { url: "/models/kenney/pirate/tower-watch.glb", x: 3.8, y: 0, z: 1.2, s: 1.35 },
+    // Main pier stretches into the water (+z).
+    { url: "/models/kenney/pirate/structure-platform-dock.glb", x: 0, y: 0, z: 4.2, s: 1.7 },
+    { url: "/models/kenney/pirate/structure-platform-dock.glb", x: 0, y: 0, z: 7.6, s: 1.7 },
+    { url: "/models/kenney/pirate/structure-platform-dock-small.glb", x: -3.4, y: 0, z: 5.4, s: 1.35, yaw: Math.PI / 2 },
+    { url: "/models/kenney/pirate/structure-platform-dock-small.glb", x: 3.4, y: 0, z: 5.4, s: 1.35, yaw: -Math.PI / 2 },
+    { url: "/models/kenney/pirate/platform-planks.glb", x: 0, y: 0.02, z: 9.8, s: 1.6 },
+    { url: "/models/kenney/watercraft/ramp.glb", x: 0, y: 0, z: 1.5, s: 1.4 },
+    // Deck cargo.
+    { url: "/models/kenney/watercraft/cargo-container-a.glb", x: -1.5, y: 0.35, z: 4.6, s: 1.1 },
+    { url: "/models/kenney/watercraft/cargo-container-b.glb", x: 1.4, y: 0.35, z: 4.6, s: 1.1 },
+    { url: "/models/kenney/watercraft/cargo-pile-a.glb", x: -1.2, y: 0.25, z: 7.2, s: 1.05 },
+    { url: "/models/kenney/pirate/crate.glb", x: 1.6, y: 0.3, z: 7.0, s: 1.2 },
+    { url: "/models/kenney/pirate/barrel.glb", x: 2.3, y: 0.25, z: 6.5, s: 1.15 },
+    // Marker at the pier tip.
+    { url: "/models/kenney/watercraft/buoy.glb", x: 0.1, y: -0.15, z: 11.4, s: 1.2 },
+  ];
+
+  const root = new THREE.Group();
+  await Promise.all(
+    pieces.map(async (piece) => {
+      const gltf = await loadGltf(loader, piece.url);
+      const obj = gltf.scene.clone(true);
+      obj.traverse((child) => {
+        const mesh = child as THREE.Mesh;
+        if (mesh.isMesh) mesh.frustumCulled = false;
+      });
+      obj.position.set(piece.x, piece.y, piece.z);
+      obj.scale.setScalar(piece.s);
+      if (piece.yaw) obj.rotation.y = piece.yaw;
+      root.add(obj);
+    }),
+  );
+  return bakeScene(root, EXTERNAL_BUILDINGS.harbor!);
 }
 
 async function bakeAllPeople(loader: GLTFLoader): Promise<void> {

@@ -13,6 +13,7 @@ import {
   climateAt,
   inBounds,
   cellIndex,
+  worldToCell,
   cityNoticeSpot,
   computeTraffic,
   helpBadges,
@@ -77,6 +78,8 @@ import {
 import { buildTourismModel, modelForTourism } from "./tourismModel.ts";
 import { noticeBoardGeometry } from "./parkModels.ts";
 import {
+  externalBoatGeometry,
+  externalBoatsReady,
   externalBuildingGeometry,
   externalCarGeometry,
   externalPeopleReady,
@@ -192,6 +195,8 @@ export class CityRenderer {
   private readonly personHeadSlot = new Map<PersonPose, number>();
   /** Kenney Mini Characters: `${pose}:${variant}` full-body instances (no separate head). */
   private externalPeople = false;
+  /** Kenney Watercraft boats swapped into cargo/fish/ferry InstancedMeshes. */
+  private externalBoats = false;
   private readonly peopleByKey = new Map<string, THREE.InstancedMesh>();
   private readonly peopleSlot = new Map<string, number>();
   private readonly towels: THREE.InstancedMesh;
@@ -854,10 +859,15 @@ export class CityRenderer {
         const nightWarm = this.nightLit && airportLit && (city.utility[index] & POWER_BIT) !== 0;
         const lot = service === ServiceKind.Tierpark && isBigTierpark(city, index);
         const lotSide = lot ? tierparkRoadSide(city, index) : null;
-        const facing = service === ServiceKind.Harbor ? Math.atan2(waterDir(city, x, y).dx, waterDir(city, x, y).dy) : lotSide ? Math.atan2(lotSide.dx, lotSide.dy) : service === ServiceKind.Tierpark ? roadFacing(city, x, y) : 0;
+        const dir = service === ServiceKind.Harbor ? waterDir(city, x, y) : null;
+        const facing = dir ? Math.atan2(dir.dx, dir.dy) : lotSide ? Math.atan2(lotSide.dx, lotSide.dy) : service === ServiceKind.Tierpark ? roadFacing(city, x, y) : 0;
         // Old saves keep a one-cell park: the same model at a third of its size.
         const key = service === ServiceKind.Tierpark && !lot ? "tierparkSmall" : served.key;
-        this.placeModel(key, world.x, world.z, airportLit ? (nightWarm ? 0xfff1d2 : 0xffffff) : 0x8d847c, index, this.heightOf(index), facing);
+        // Push the harbor into the sea so the pier sits on water, not inland.
+        const harborPush = dir ? CELL_SIZE * 0.48 : 0;
+        const hx = world.x + (dir ? dir.dx * harborPush : 0);
+        const hz = world.z + (dir ? dir.dy * harborPush : 0);
+        this.placeModel(key, hx, hz, airportLit ? (nightWarm ? 0xfff1d2 : 0xffffff) : 0x8d847c, index, this.heightOf(index), facing);
       } else if (!isRoad(city, index) && !isLine(city, index) && !isPipe(city, index) && city.zones[index] === Zone.None && city.services[index] === ServiceKind.None && !isWater(city, index) && !isBeach(city, index)) {
         const forest = city.gen?.forest ?? 50;
         const seed = city.gen?.seed ?? 1;
@@ -1798,7 +1808,7 @@ export class CityRenderer {
       const slot = boat.kind === "cargo" ? cargo : boat.kind === "fish" ? fish : ferry;
       const cap = boat.kind === "ferry" ? 12 : 16;
       if (slot >= cap) continue;
-      const scale = boat.kind === "cargo" ? 1.58 : boat.kind === "ferry" ? 1.18 : 0.78;
+      const scale = this.externalBoats ? 1 : boat.kind === "cargo" ? 1.58 : boat.kind === "ferry" ? 1.18 : 0.78;
       this.putEuler(mesh, slot, pose.x, pose.y, pose.z, scale, scale, scale, pose.rx, pose.rotY, pose.rz, 0xffffff);
       if (boat.kind === "cargo") cargo += 1;
       else if (boat.kind === "fish") fish += 1;
@@ -1846,8 +1856,9 @@ export class CityRenderer {
       const facing = Math.atan2(dir.dx, dir.dy);
       const swing = Math.sin(this.flightTime * 0.7 + index) * 0.55;
       const lift = 0.35 + (Math.sin(this.flightTime * 1.1 + index) * 0.5 + 0.5) * 1.4;
-      const ox = -1.55 * Math.cos(facing) + 1.85 * Math.sin(facing);
-      const oz = 1.55 * Math.sin(facing) + 1.85 * Math.cos(facing);
+      const push = CELL_SIZE * 0.48;
+      const ox = dir.dx * push - 1.55 * Math.cos(facing) + 1.85 * Math.sin(facing);
+      const oz = dir.dy * push + 1.55 * Math.sin(facing) + 1.85 * Math.cos(facing);
       this.putEuler(this.cranes, count, world.x + ox, this.heightOf(index) + 6.4 - lift * 0.15, world.z + oz, 1, 1, 1, 0, facing + swing, 0, 0xffffff);
       count += 1;
     }
@@ -2244,6 +2255,22 @@ export class CityRenderer {
       mesh.geometry = geo;
       previous.dispose();
       swapped += 1;
+    }
+    if (externalBoatsReady() && !this.externalBoats) {
+      const kinds: Array<{ kind: "cargo" | "fish" | "ferry"; mesh: THREE.InstancedMesh }> = [
+        { kind: "cargo", mesh: this.cargoBoats },
+        { kind: "fish", mesh: this.fishBoats },
+        { kind: "ferry", mesh: this.ferryBoats },
+      ];
+      for (const entry of kinds) {
+        const geo = externalBoatGeometry(entry.kind);
+        if (!geo) continue;
+        const previous = entry.mesh.geometry;
+        entry.mesh.geometry = geo;
+        previous.dispose();
+        swapped += 1;
+      }
+      this.externalBoats = true;
     }
     if (externalPeopleReady() && !this.externalPeople) {
       const personMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.04 });
@@ -2733,6 +2760,8 @@ function isHubService(kind: number): boolean {
 }
 
 const BOAT_SEA_Y = -0.22;
+/** Harbor model is pushed this far seaward; docks/boats start beyond it. */
+const HARBOR_SEA_PUSH = CELL_SIZE * 0.48;
 
 function boatPose(
   city: CityState,
@@ -2747,8 +2776,9 @@ function boatPose(
   const step = waterDir(city, x, y);
   const wx = step.dx;
   const wz = step.dy;
-  const pierAlong = kind === "fish" ? 6.2 : 4.2 + lane * 2.15;
-  const side = kind === "fish" ? (lane % 2 === 0 ? 5.2 : -5.2) : 5.6;
+  // Past the harbor push into open water (CELL_SIZE=10; old 4.2 still sat on land).
+  const pierAlong = HARBOR_SEA_PUSH + (kind === "fish" ? 8.5 : 7.2 + lane * 2.4);
+  const side = kind === "fish" ? (lane % 2 === 0 ? 6.8 : -6.8) : 7.4;
   const dockX = origin.x + wx * pierAlong + wz * side;
   const dockZ = origin.z + wz * pierAlong - wx * side;
   const heading = Math.atan2(wx, wz);
@@ -2769,7 +2799,7 @@ function boatPose(
     const u = (t - 0.2) / 0.8;
     const ang = u * Math.PI * 2;
     const radius = 18 + (cell % 6);
-    const kept = keepSea(origin.x + wx * 24 + Math.cos(ang) * radius, origin.z + wz * 24 + Math.sin(ang) * radius);
+    const kept = keepSea(origin.x + wx * 28 + Math.cos(ang) * radius, origin.z + wz * 28 + Math.sin(ang) * radius);
     return {
       x: kept.x,
       y: BOAT_SEA_Y + bob,
@@ -2813,17 +2843,35 @@ function boatPose(
   };
 }
 
+/** Snap a world point onto water by walking seaward (and sideways if needed). Never returns land. */
 function keepOnWater(city: CityState, x: number, z: number, wx: number, wz: number): { x: number; z: number } {
+  const sx = wx || 0;
+  const sz = wz || 1;
+  const step = CELL_SIZE * 0.4;
   let px = x;
   let pz = z;
-  const half = (city.width * CELL_SIZE) / 2;
-  for (let step = 0; step < 6; step += 1) {
-    const gx = Math.floor((px + half) / CELL_SIZE);
-    const gy = Math.floor((pz + half) / CELL_SIZE);
-    if (!inBounds(city, gx, gy) || isWater(city, gy * city.width + gx)) return { x: px, z: pz };
-    px += wx * 4;
-    pz += wz * 4;
+  const onWater = (px0: number, pz0: number): boolean => {
+    const cell = worldToCell(city, px0, pz0);
+    if (!cell) return false;
+    return isWater(city, cellIndex(city, cell.x, cell.y));
+  };
+  if (onWater(px, pz)) return { x: px, z: pz };
+  for (let i = 0; i < 14; i += 1) {
+    px += sx * step;
+    pz += sz * step;
+    if (onWater(px, pz)) return { x: px, z: pz };
   }
+  // Sideways search from the farthest seaward probe.
+  const perpX = -sz;
+  const perpZ = sx;
+  for (let side = 1; side <= 8; side += 1) {
+    for (const sign of [1, -1] as const) {
+      const qx = px + perpX * side * step * sign;
+      const qz = pz + perpZ * side * step * sign;
+      if (onWater(qx, qz)) return { x: qx, z: qz };
+    }
+  }
+  // Last resort: stay at deepest seaward probe (usually ocean / map edge water).
   return { x: px, z: pz };
 }
 
