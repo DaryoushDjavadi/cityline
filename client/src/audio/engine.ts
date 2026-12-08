@@ -183,7 +183,7 @@ class Engine {
       traffic: this.bed(this.brown, "lowpass", 380, 0.6),
       wind: this.bed(this.noise, "bandpass", 520, 0.6),
       surf: this.bed(this.brown, "lowpass", 900, 0.4),
-      rain: this.bed(this.noise, "highpass", 2600, 0.3),
+      rain: this.bed(this.noise, "highpass", 2000, 0.25),
     };
     this.newSection(true);
     this.apply(settings);
@@ -252,10 +252,11 @@ class Engine {
     const play = scene.playing ? 1 : 0.35;
     this.ramp(this.beds.traffic.gain, play * near * (0.05 + scene.traffic * 0.5) * (day ? 1 : 0.55));
     this.beds.traffic.filter.frequency.setTargetAtTime(260 + scene.traffic * 320 + near * 120, now, 0.8);
-    this.ramp(this.beds.wind.gain, (0.035 + clamp01(scene.zoom) * 0.11 + scene.green * 0.035) * (rain ? 1.4 : 1));
+    this.ramp(this.beds.wind.gain, (0.035 + clamp01(scene.zoom) * 0.11 + scene.green * 0.035) * (rain ? 1.12 : 1));
     this.ramp(this.beds.surf.gain, play * scene.coast * (0.1 + near * 0.32));
     this.beds.surf.pan.pan.setTargetAtTime(Math.max(-0.8, Math.min(0.8, scene.coastPan)), now, 1);
-    this.ramp(this.beds.rain.gain, rain ? 0.12 + near * 0.08 : 0);
+    // Soft rain bed — previously up to ~0.20 and harsh at 2.6 kHz; keep it as texture, not roar.
+    this.ramp(this.beds.rain.gain, rain ? 0.04 + near * 0.028 : 0);
     // Music colour follows the time of day: warm and open by day, soft at night.
     const bright = this.brightness();
     this.musicTone.frequency.setTargetAtTime(1500 + bright * 4200, now, 2);
