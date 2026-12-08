@@ -7,6 +7,15 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.83",
+    at: "8. Dez 2026, 21:00 Uhr",
+    title: "Zoom-Buttons am PC",
+    items: [
+      "Rechts an der Stadtkarte und im Erlebnispark gibt es + und − zum Heran- und Wegzoomen — ohne Mausrad. Auf dem Handy bleiben Pinch und die bestehende Steuerung.",
+    ],
+  },
+
+  {
     version: "0.79",
     at: "7. Dez 2026, 00:47 Uhr",
     title: "Stadt mit einem Tipp starten",

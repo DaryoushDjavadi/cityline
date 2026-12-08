@@ -183,6 +183,8 @@ export interface HudControls {
   onNameReady: (name: string) => void;
   onTogglePan: () => void;
   onToggleOrbit: () => void;
+  /** Desktop zoom buttons: +1 = heran, −1 = weg. */
+  onZoom: (dir: 1 | -1) => void;
   onCompactPanel: (panel: "menu" | "demand" | "stats") => void;
   onRoomNameChange?: (name: string) => void;
   onQuality: (preset: "auto" | "high" | "medium" | "low") => void;
@@ -650,6 +652,8 @@ export function createHud(events: HudControls): Hud {
     event.preventDefault();
     events.onJoinCode(joinCode.value);
   });
+  requiredButton("#zoom-in").addEventListener("click", () => events.onZoom(1));
+  requiredButton("#zoom-out").addEventListener("click", () => events.onZoom(-1));
   requiredButton("#lobby-switch-profile").addEventListener("click", () => events.onSwitchProfile());
   requiredButton("#profile-create-cancel").addEventListener("click", () => {
     profileForm.hidden = true;

@@ -319,6 +319,10 @@ export class ParkView {
       <aside class="pk-fb" id="pk-fb" hidden aria-label="Feedback-Tafel"></aside>
       <aside class="pk-fb pk-goals" id="pk-goals" hidden aria-label="Parkwertung und Ziele"></aside>
       <p class="pk-hint" id="pk-hint"></p>
+      <div class="pk-zoom" role="group" aria-label="Zoom">
+        <button type="button" data-act="zoom-in" title="Heranzoomen" aria-label="Heranzoomen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+        <button type="button" data-act="zoom-out" title="Wegzoomen" aria-label="Wegzoomen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+      </div>
       <nav class="pk-build" id="pk-build" aria-label="Im Erlebnispark bauen"></nav>
       <p class="zi-toast pk-toast" id="pk-toast" role="status" hidden></p>
       <div id="ride-hud" hidden><span class="rh-ic">${toolIcon("coaster", 24)}</span><b id="rh-name">Achterbahn</b><span id="rh-speed">0 km/h</span><button type="button" data-act="ride-exit">Aussteigen</button></div>
@@ -1508,6 +1512,8 @@ export class ParkView {
     if (act === "enter") this.open();
     else if (act === "close-gate") this.hideGate();
     else if (act === "back") this.close();
+    else if (act === "zoom-in") this.scene?.zoom(Math.exp(-0.14));
+    else if (act === "zoom-out") this.scene?.zoom(Math.exp(0.14));
     else if (act === "stats") this.toggleStats(!this.statsOpen);
     else if (act === "board") this.toggleBoard(!this.boardOpen);
     else if (act === "goals") this.toggleGoals(!this.goalsOpen);

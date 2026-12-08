@@ -478,6 +478,90 @@ button { padding: 8px 12px; cursor: pointer; touch-action: manipulation; }
 }
 .hud-icon { display: none; }
 .compact-only { display: none !important; }
+.desktop-only { display: flex; }
+
+#zoom-rail {
+  position: fixed;
+  right: max(18px, env(safe-area-inset-right));
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 28;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+}
+#zoom-rail button {
+  pointer-events: auto;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  border: 1px solid rgba(232, 205, 150, 0.32);
+  background: rgba(22, 28, 18, 0.78);
+  color: #f6f1e6;
+  cursor: pointer;
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.22);
+}
+#zoom-rail button svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+}
+@media (hover: hover) {
+  #zoom-rail button:hover {
+    border-color: #e2b15a;
+    background: rgba(226, 177, 90, 0.16);
+  }
+}
+body[data-demand="open"] #zoom-rail { right: max(278px, calc(env(safe-area-inset-right) + 268px)); }
+body[data-inspect="on"] #zoom-rail,
+body[data-roster="on"] #zoom-rail,
+body[data-chat="on"] #zoom-rail,
+body[data-walk="on"] #zoom-rail,
+body[data-park="on"] #zoom-rail,
+body[data-look="shot"] #zoom-rail { display: none; }
+#park-view .pk-zoom {
+  position: absolute;
+  right: max(16px, env(safe-area-inset-right));
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 6;
+  display: none;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+}
+#park-view .pk-zoom button {
+  pointer-events: auto;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  border: 1px solid rgba(232, 205, 150, 0.32);
+  background: rgba(22, 28, 18, 0.78);
+  color: #f6f1e6;
+  cursor: pointer;
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.22);
+}
+#park-view .pk-zoom button svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+}
+@media (min-width: 1101px) and (min-height: 521px) {
+  #park-view .pk-zoom { display: flex; }
+}
+#park-view.walking .pk-zoom { display: none; }
 .hud-btn { display: inline-flex; align-items: center; gap: 8px; }
 .dock-controls {
   position: relative;
@@ -2025,6 +2109,7 @@ input:focus-visible, button:focus-visible {
 
 @media (max-width: 1100px), (max-height: 520px) {
   html, body { height: 100dvh; }
+  .desktop-only { display: none !important; }
   .compact-only { display: inline-flex !important; }
   .hud-icon {
     display: block;
