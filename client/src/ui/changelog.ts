@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.112",
+    at: "9. Dez 2026, 0:20 Uhr",
+    title: "Zu Fuß bauen und auswählen",
+    items: [
+      "In der Ego-Ansicht bleibt das Baumenü erreichbar: Werkzeug wählen, dann tippen bzw. klicken setzt ein Feld (Fadenkreuz am Desktop).",
+      "Lupe öffnet wie gewohnt das Infofenster; im Park bauen Wege, Gehege und Stände per Tipp, Auswählen öffnet weiterhin Tiere und Fahrgeschäfte.",
+      "Esc schließt zuerst Panels bzw. das aktive Werkzeug, erst danach endet Zu Fuß.",
+    ],
+  },
+
+  {
     version: "0.111",
     at: "8. Dez 2026, 23:20 Uhr",
     title: "Gelände-Werkzeuge wieder im Menü",
