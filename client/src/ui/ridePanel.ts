@@ -25,6 +25,7 @@ import {
   cleanFlatName,
   coasterCars,
   coasterPaint,
+  trainLabel,
   blockGrid,
   flatRideRefs,
   closeHint,
@@ -202,6 +203,29 @@ export class RidePanel {
     return this.draft;
   }
 
+  private trainBlock(coaster: Coaster): string {
+    const cars = coasterCars(coaster);
+    const seats = cars * 4;
+    const funds = this.city?.funds ?? 0;
+    const canBuy = cars < CARS_MAX && funds >= CAR_COST;
+    const full = cars >= CARS_MAX;
+    const nextLabel = cars <= 1 ? "Anhänger kaufen" : "Weiteren Wagen kaufen";
+    return `
+      <h3 class="zoo-h3">Zug</h3>
+      <div class="rp-train">
+        <div class="zoo-chips">
+          <div class="zoo-chip"><small>Zug</small><b>${trainLabel(cars)}</b></div>
+          <div class="zoo-chip"><small>Plätze</small><b>${seats}</b></div>
+          <div class="zoo-chip"><small>Nächster Wagen</small><b>${full ? "Maximum" : `${euro.format(CAR_COST)} €`}</b></div>
+        </div>
+        <p class="rp-feedback">Jede Bahn startet mit einem kleinen Wagen. Mehr Wagen oder Anhänger bringen mehr Fahrgäste und Einnahmen — und etwas mehr Unterhalt.</p>
+        <div class="zoo-actions small rp-trainbar">
+          <button type="button" class="zoo-primary" data-act="car-buy" ${canBuy ? "" : "disabled"} title="${full ? "Zug ist voll" : funds < CAR_COST ? "Zu wenig Geld" : `${nextLabel} für ${euro.format(CAR_COST)} €`}">${full ? "Zug voll" : `${nextLabel} · ${euro.format(CAR_COST)} €`}</button>
+          <button type="button" data-act="car-sell" ${cars > CARS_MIN ? "" : "disabled"} title="Einen Wagen abkoppeln (kostenlos)">Wagen abkoppeln</button>
+        </div>
+      </div>`;
+  }
+
   private paintBlock(coaster: Coaster): string {
     const d = this.paintDraft(coaster);
     const now = coasterPaint(coaster);
@@ -222,10 +246,10 @@ export class RidePanel {
         ${row("Schienen", "rail")}${row("Stützen", "support")}${row("Zug", "train")}
         <div class="rp-price rp-cars">
           <button type="button" data-act="cars" data-d="-1" aria-label="Weniger Wagen" ${d.cars <= CARS_MIN ? "disabled" : ""}>−</button>
-          <div><b>${d.cars} Wagen</b><small>${d.cars * 4} Plätze · ${d.cars > cars ? `+${euro.format((d.cars - cars) * CAR_COST)} €` : d.cars < cars ? "Abbau kostenlos" : `weitere ${euro.format(CAR_COST)} € je Wagen`}</small></div>
+          <div><b>${trainLabel(d.cars)}</b><small>${d.cars * 4} Plätze · ${d.cars > cars ? `+${euro.format((d.cars - cars) * CAR_COST)} €` : d.cars < cars ? "Abbau kostenlos" : `weitere ${euro.format(CAR_COST)} € je Wagen`}</small></div>
           <button type="button" data-act="cars" data-d="1" aria-label="Mehr Wagen" ${d.cars >= CARS_MAX ? "disabled" : ""}>+</button>
         </div>
-        <p class="rp-feedback">Neue Farbe ${euro.format(PAINT_COST)} €, Umbenennen kostenlos. Mehr Wagen tragen mehr Fahrgäste und kosten etwas mehr Unterhalt.</p>
+        <p class="rp-feedback">Neue Farbe ${euro.format(PAINT_COST)} €, Umbenennen kostenlos. Wagen kaufst du auch oben unter Zug.</p>
         ${poor ? `<p class="rp-warn">Zu wenig Geld für diese Änderung.</p>` : ""}
         <div class="zoo-actions small rp-paintbar">
           <button type="button" class="zoo-primary rp-apply" data-act="paint-apply" ${changed && !poor ? "" : "disabled"}>Lackieren${cost > 0 ? ` · ${euro.format(cost)} €` : ""}</button>
@@ -639,11 +663,13 @@ export class RidePanel {
       ${this.editing ? "" : `<div class="zoo-chips">
         <div class="zoo-chip"><small>Fahrgäste</small><b>${euro.format(Math.round(coaster.riders))}${live ? ` · ${euro.format(Math.round(live.riders * PER_DAY))}/Tag` : ""}</b></div>
         <div class="zoo-chip"><small>Einnahmen</small><b>${euro.format(Math.round(coaster.revenue))} €${live ? ` · ${euro.format(Math.round(live.revenue * PER_DAY))} €/Tag` : ""}</b></div>
+        <div class="zoo-chip"><small>Zug</small><b>${trainLabel(coasterCars(coaster))} · ${coasterCars(coaster) * 4} Plätze</b></div>
       </div>${feedback}`}
       <div class="zoo-actions${this.editing ? " rp-full" : ""}">
         <button type="button" class="zoo-primary" data-act="ride" ${running ? "" : "disabled"} title="${running ? "In der ersten Reihe mitfahren" : "Erst Testfahrt oder öffnen"}">🎥 Mitfahren</button>
         ${this.editing ? "" : `<button type="button" data-act="edit">✏️ Strecke</button>`}
       </div>
+      ${this.editing ? "" : this.trainBlock(coaster)}
       ${this.editing ? "" : this.paintBlock(coaster)}
       ${this.editing ? "" : `<div class="zoo-actions small"><button type="button" data-act="delete" class="${this.confirmDelete ? "rp-danger" : ""}">${this.confirmDelete ? `Wirklich abreißen? (+${euro.format(Math.round((1500 + coaster.pieces.reduce((s, p) => s + PIECE_INFO[p].cost, 0)) / 2))} €)` : "🧹 Abreißen"}</button></div>`}`);
   }
@@ -787,6 +813,20 @@ export class RidePanel {
       const d = this.paintDraft(coaster);
       d[target.dataset.which as "rail" | "support" | "train"] = Number(target.dataset.i);
       this.hooks.sound("click");
+    } else if (act === "car-buy") {
+      const cars = coasterCars(coaster);
+      if (cars < CARS_MAX) {
+        this.hooks.command({ op: "cstyle", coaster: coaster.id, cars: cars + 1 });
+        this.hooks.sound("place");
+        this.draft = null;
+      }
+    } else if (act === "car-sell") {
+      const cars = coasterCars(coaster);
+      if (cars > CARS_MIN) {
+        this.hooks.command({ op: "cstyle", coaster: coaster.id, cars: cars - 1 });
+        this.hooks.sound("click");
+        this.draft = null;
+      }
     } else if (act === "cars") {
       const d = this.paintDraft(coaster);
       d.cars = Math.max(CARS_MIN, Math.min(CARS_MAX, d.cars + Number(target.dataset.d ?? 0)));

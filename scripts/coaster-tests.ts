@@ -42,10 +42,14 @@ import {
   cellIndex,
   cityToSave,
   cleanCoasters,
+  CAR_COST,
+  CARS_MAX,
+  CARS_START,
   CLEAR_LEVEL,
   closeRoute,
   blockGrid,
   coasterAtTile,
+  coasterCars,
   findSupportFoot,
   loopIntendedFeet,
   loopSupportFeet,
@@ -141,6 +145,23 @@ function coaster(city: CityState): Coaster {
   ok([P(12, 7), P(13, 7), P(14, 7)].every((t) => grid[t] === TILE.coaster), "station tiles occupied");
   ok(coasterAtTile(zoo(city).coasters, P(13, 7))?.id === c.id, "coasterAtTile finds it");
   ok(!run(city, { op: "pbuild", kind: "bench", cells: [P(13, 7)] }).ok, "no bench on the station");
+  ok(c.cars === CARS_START && coasterCars(c) === 1, "new station starts with one small car");
+}
+
+// 1b. Train upgrades: start small, buy trailers for more seats.
+{
+  const city = park();
+  ok(run(city, { op: "cstation", tile: STATION, dir: 1 }).ok, "station for train upgrade");
+  const c = zoo(city).coasters![0];
+  ok(coasterCars(c) === CARS_START, "starts with one car");
+  const funds = city.funds;
+  ok(run(city, { op: "cstyle", coaster: c.id, cars: 2 }).ok, "buy first trailer");
+  ok(coasterCars(c) === 2 && funds - city.funds === CAR_COST, `trailer costs ${CAR_COST}`);
+  ok(run(city, { op: "cstyle", coaster: c.id, cars: CARS_MAX }).ok, "grow to max train");
+  ok(coasterCars(c) === CARS_MAX && rideRefs(zoo(city).coasters)[0].cars === CARS_MAX, "max cars reached");
+  const afterBuy = city.funds;
+  ok(run(city, { op: "cstyle", coaster: c.id, cars: 1 }).ok, "uncouple back to one car");
+  ok(coasterCars(c) === 1 && city.funds === afterBuy, "removing cars is free");
 }
 
 // 2. Building piece by piece, undo refunds, impossible pieces are rejected.

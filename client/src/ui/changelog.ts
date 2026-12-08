@@ -7,6 +7,16 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.82",
+    at: "8. Dez 2026, 20:55 Uhr",
+    title: "Achterbahn-Zug: klein starten, Wagen nachkaufen",
+    items: [
+      "Neue Achterbahnen starten mit einem kleinen Wagen (4 Plätze). Im Bahn-Fenster unter Zug kaufst du Anhänger dazu — mehr Plätze, mehr Fahrgäste, mehr Einnahmen.",
+      "Bis zu fünf Wagen. Abkoppeln ist kostenlos. Alte Bahnen ohne Angabe behalten ihren bisherigen Zug.",
+    ],
+  },
+
+  {
     version: "0.79",
     at: "7. Dez 2026, 00:47 Uhr",
     title: "Stadt mit einem Tipp starten",

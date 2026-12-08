@@ -194,7 +194,7 @@ export interface Coaster {
   revenue: number;
   /** Paint scheme (palette indices); missing = the classic colours of this coaster's id. */
   paint?: CoasterPaint;
-  /** Cars in the train (CARS_MIN–CARS_MAX); missing = CARS_DEFAULT. */
+  /** Cars in the train (CARS_MIN–CARS_MAX); missing = CARS_DEFAULT (old saves). New rides set CARS_START. */
   cars?: number;
 }
 
@@ -227,12 +227,22 @@ export interface CoasterPaint {
   train: number;
 }
 
-export const CARS_MIN = 2;
+export const CARS_MIN = 1;
 export const CARS_MAX = 5;
+/** Fallback when a save has no `cars` field (pre-upgrade trains). */
 export const CARS_DEFAULT = 4;
-/** Price of a repaint (any colour change), and of every car added to the train. Fewer cars and renaming are free. */
+/** Brand-new stations and blueprints start with a single car. */
+export const CARS_START = 1;
+/** Price of a repaint (any colour change), and of every car/trailer added to the train. Fewer cars and renaming are free. */
 export const PAINT_COST = 60;
 export const CAR_COST = 350;
+
+/** German label for the current train length. */
+export function trainLabel(cars: number): string {
+  if (cars <= 1) return "1 Wagen";
+  if (cars === 2) return "2 Wagen";
+  return `${cars} Wagen`;
+}
 
 const paintIndex = (value: unknown, fallback: number): number =>
   typeof value === "number" && Number.isInteger(value) && value >= 0 && value < PAINT_COLORS.length ? value : fallback;

@@ -3919,6 +3919,17 @@ body[data-look="shot"] #ride-panel { display: none !important; }
 .rp-status { margin: 2px 0 10px; padding: 6px 9px; border-radius: 10px; font-size: 12px; line-height: 1.4; background: rgba(255, 240, 210, 0.07); }
 .rp-status.ok { background: rgba(120, 200, 110, 0.18); color: #d6f2c8; }
 .rp-status em { color: #ffc0a8; font-style: normal; }
+.rp-train {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 4px 0 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(232, 205, 150, 0.22);
+  background: rgba(16, 20, 14, 0.35);
+}
+.rp-trainbar button { min-height: 48px; font-weight: 600; }
 .rp-paint { display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px; }
 .rp-field { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: rgba(246, 236, 216, 0.78); }
 .rp-name { box-sizing: border-box; width: 100%; min-height: 44px; padding: 8px 12px; border-radius: 12px; border: 1px solid rgba(255, 240, 210, 0.3); background: rgba(255, 240, 210, 0.1); color: #fff4dc; font: inherit; font-size: 15px; font-weight: 700; }

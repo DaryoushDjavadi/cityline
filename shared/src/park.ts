@@ -92,12 +92,13 @@ export interface RideRef {
   queue?: number[];
   /** Seconds per lap from the last test run. */
   lap?: number;
-  /** Cars in the train (4 seats each); missing = 4. */
+  /** Cars in the train (4 seats each); missing = 4 (legacy). New coasters start at 1. */
   cars?: number;
 }
 
-/** Cars of a ride (4 by default), its seats and the riders per step it can carry (8 at 4 cars). */
-export const rideCars = (ride: { cars?: number }): number => (typeof ride.cars === "number" && ride.cars >= 1 ? ride.cars : 4);
+/** Cars of a ride (4 by default when unset), its seats and the riders per step it can carry. */
+export const rideCars = (ride: { cars?: number }): number =>
+  typeof ride.cars === "number" && Number.isInteger(ride.cars) && ride.cars >= 1 && ride.cars <= 5 ? ride.cars : 4;
 export const rideSeats = (ride: { cars?: number }): number => rideCars(ride) * 4;
 
 const CODE_A = 97;
