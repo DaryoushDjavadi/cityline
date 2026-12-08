@@ -77,6 +77,7 @@ import { buildTourismModel, modelForTourism } from "./tourismModel.ts";
 import { noticeBoardGeometry } from "./parkModels.ts";
 import {
   externalBuildingGeometry,
+  externalCarGeometry,
   externalTreeGeometry,
   loadExternalModels,
 } from "./externalModels.ts";
@@ -2138,6 +2139,14 @@ export class CityRenderer {
     }
     for (const [key, mesh] of this.treeMeshes) {
       const geo = externalTreeGeometry(key);
+      if (!geo) continue;
+      const previous = mesh.geometry;
+      mesh.geometry = geo;
+      previous.dispose();
+      swapped += 1;
+    }
+    for (const [key, mesh] of this.carMeshes) {
+      const geo = externalCarGeometry(key);
       if (!geo) continue;
       const previous = mesh.geometry;
       mesh.geometry = geo;

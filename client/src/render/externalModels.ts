@@ -7,7 +7,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 
-export type ExternalKind = "building" | "tree" | "animal";
+export type ExternalKind = "building" | "tree" | "animal" | "car";
 
 export interface ExternalSpec {
   /** Public URL under /models/… */
@@ -15,7 +15,9 @@ export interface ExternalSpec {
   kind: ExternalKind;
   /** World height to scale the model to (y extent after grounding). */
   height: number;
-  /** Optional yaw so the "front" faces −z like cityline procedurals. */
+  /** If set, scale by the longer XZ side instead of height (cars on the road). */
+  length?: number;
+  /** Optional yaw so the "front" matches cityline (+z forward). */
   yaw?: number;
 }
 
@@ -40,6 +42,14 @@ export const EXTERNAL_TREES: Record<string, ExternalSpec> = {
   tree3: { url: "/models/kenney/nature/tree_pineTallA.glb", kind: "tree", height: 3.6 },
   tree4: { url: "/models/kenney/nature/tree_pineRoundA.glb", kind: "tree", height: 3.4 },
   tree5: { url: "/models/kenney/nature/tree_pineDefaultA.glb", kind: "tree", height: 3.5 },
+};
+
+/** Traffic cars (Kenney Car Kit). Keys match CarKind in models.ts. */
+export const EXTERNAL_CARS: Record<string, ExternalSpec> = {
+  sedan: { url: "/models/kenney/cars/sedan.glb", kind: "car", height: 1.45, length: 4.2 },
+  hatch: { url: "/models/kenney/cars/hatchback-sports.glb", kind: "car", height: 1.4, length: 3.7 },
+  wagon: { url: "/models/kenney/cars/suv.glb", kind: "car", height: 1.7, length: 4.5 },
+  van: { url: "/models/kenney/cars/van.glb", kind: "car", height: 1.95, length: 4.6 },
 };
 
 /** Habitat props (Kenney Nature). */
@@ -72,6 +82,7 @@ export const EXTERNAL_ANIMALS: Record<string, ExternalSpec> = {
 const geometryCache = new Map<string, THREE.BufferGeometry>();
 const animalCache = new Map<string, THREE.BufferGeometry>();
 const propCache = new Map<string, THREE.BufferGeometry>();
+const carCache = new Map<string, THREE.BufferGeometry>();
 let loading: Promise<void> | null = null;
 
 export function externalAnimalGeometry(species: string): THREE.BufferGeometry | null {
@@ -90,15 +101,20 @@ export function externalPropGeometry(kind: string): THREE.BufferGeometry | null 
   return propCache.get(kind) ?? null;
 }
 
+export function externalCarGeometry(kind: string): THREE.BufferGeometry | null {
+  return carCache.get(kind) ?? null;
+}
+
 /** Load and bake every packaged model once. Safe to call multiple times. */
 export function loadExternalModels(): Promise<void> {
   if (loading) return loading;
   loading = (async () => {
     const loader = new GLTFLoader();
-    const jobs: { key: string; spec: ExternalSpec; bucket: "geo" | "animal" | "prop" }[] = [
+    const jobs: { key: string; spec: ExternalSpec; bucket: "geo" | "animal" | "prop" | "car" }[] = [
       ...Object.entries(EXTERNAL_BUILDINGS).map(([key, spec]) => ({ key, spec, bucket: "geo" as const })),
       ...Object.entries(EXTERNAL_TREES).map(([key, spec]) => ({ key, spec, bucket: "geo" as const })),
       ...Object.entries(EXTERNAL_PROPS).map(([key, spec]) => ({ key, spec, bucket: "prop" as const })),
+      ...Object.entries(EXTERNAL_CARS).map(([key, spec]) => ({ key, spec, bucket: "car" as const })),
       ...Object.entries(EXTERNAL_ANIMALS).map(([key, spec]) => ({ key, spec, bucket: "animal" as const })),
     ];
     await Promise.all(
@@ -111,6 +127,8 @@ export function loadExternalModels(): Promise<void> {
           } else if (bucket === "prop") {
             geo.userData.external = true;
             propCache.set(key, geo);
+          } else if (bucket === "car") {
+            carCache.set(key, geo);
           } else geometryCache.set(key, geo);
         } catch (error) {
           console.warn(`[externalModels] ${key} failed`, error);
@@ -156,13 +174,14 @@ export function bakeScene(root: THREE.Object3D, spec: ExternalSpec): THREE.Buffe
   const merged = pieces.length === 1 ? pieces[0] : mergeGeometries(pieces);
   for (const piece of pieces) if (piece !== merged) piece.dispose();
 
-  // Ground and scale to the target height.
+  // Ground and scale to the target height (or road length for cars).
   merged.computeBoundingBox();
   const box = merged.boundingBox!;
   const size = new THREE.Vector3();
   box.getSize(size);
   const height = Math.max(0.001, size.y);
-  const scale = spec.height / height;
+  const span = Math.max(size.x, size.z, 0.001);
+  const scale = spec.length ? spec.length / span : spec.height / height;
   const midX = (box.min.x + box.max.x) * 0.5;
   const midZ = (box.min.z + box.max.z) * 0.5;
   const matrix = new THREE.Matrix4()
