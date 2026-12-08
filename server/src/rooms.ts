@@ -3,7 +3,7 @@ import type { Server, Socket } from "socket.io";
 import { applyCommand, createCity, tierparkCells } from "../../shared/src/city.ts";
 import { uniqueCells } from "../../shared/src/grid.ts";
 import { createLevelCity, evaluateLevel, isLevelRoom, levelById, levelRoomCode, parseLevelRoom } from "../../shared/src/levels.ts";
-import { CHAT_HISTORY, cleanChat, cleanClientId, cleanName, cleanRoom, commandCells, parseCommand, type ChatMessage, type LevelSync } from "../../shared/src/protocol.ts";
+import { CHAT_HISTORY, cleanChat, cleanClientId, cleanName, cleanRideId, cleanRideSeat, cleanRoom, commandCells, parseCommand, type ChatMessage, type LevelSync } from "../../shared/src/protocol.ts";
 import { buildMeta, refreshUtilities, stepSimulation } from "../../shared/src/sim.ts";
 import { packCells, ServiceKind, writeCity, type CityState, type Command, type PublicPlayer } from "../../shared/src/types.ts";
 import { deleteCity, loadCity, peekAuth, peekSave, saveCity, savedRooms, type RoomListing } from "./persist.ts";
@@ -23,6 +23,8 @@ interface Player {
   slot: number;
   lookX: number;
   lookZ: number;
+  rideId: number;
+  rideSeat: number;
 }
 
 interface Room {
@@ -174,13 +176,29 @@ export function attachCityServer(io: Server): {
 
     socket.on("look", (payload: unknown) => {
       if (!joined) return;
-      const body = payload as { x?: unknown; z?: unknown };
+      const body = payload as { x?: unknown; z?: unknown; rideId?: unknown; rideSeat?: unknown };
       const x = Number(body?.x);
       const z = Number(body?.z);
-      if (!Number.isFinite(x) || !Number.isFinite(z)) return;
-      joined.player.lookX = Math.max(-400, Math.min(400, x));
-      joined.player.lookZ = Math.max(-400, Math.min(400, z));
-      broadcastPlayers(joined.room);
+      let changed = false;
+      if (Number.isFinite(x) && Number.isFinite(z)) {
+        const lookX = Math.max(-400, Math.min(400, x));
+        const lookZ = Math.max(-400, Math.min(400, z));
+        if (lookX !== joined.player.lookX || lookZ !== joined.player.lookZ) {
+          joined.player.lookX = lookX;
+          joined.player.lookZ = lookZ;
+          changed = true;
+        }
+      }
+      if ("rideId" in body || "rideSeat" in body) {
+        const rideId = cleanRideId(body.rideId);
+        const rideSeat = rideId < 0 ? -1 : cleanRideSeat(body.rideSeat);
+        if (rideId !== joined.player.rideId || rideSeat !== joined.player.rideSeat) {
+          joined.player.rideId = rideId;
+          joined.player.rideSeat = rideSeat;
+          changed = true;
+        }
+      }
+      if (changed || (Number.isFinite(x) && Number.isFinite(z))) broadcastPlayers(joined.room);
     });
 
     socket.on("cursor", (payload: unknown) => {
@@ -382,6 +400,8 @@ function seatPlayer(room: Room, socket: Socket, name: string, clientId: string):
     slot: room.players.length,
     lookX: 0,
     lookZ: 0,
+    rideId: -1,
+    rideSeat: -1,
   };
   room.players.push(player);
   return player;
@@ -414,6 +434,8 @@ function publicPlayers(room: Room): PublicPlayer[] {
     slot: player.slot,
     lookX: player.lookX,
     lookZ: player.lookZ,
+    rideId: player.rideId,
+    rideSeat: player.rideSeat,
   }));
 }
 

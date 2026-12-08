@@ -174,6 +174,10 @@ export interface PublicPlayer {
   slot: number;
   lookX: number;
   lookZ: number;
+  /** Coaster id while Mitfahren (−1 = not riding). */
+  rideId: number;
+  /** Seat index on that coaster (0 = front left, …); −1 when not riding. */
+  rideSeat: number;
 }
 
 export const POST_SLOTS = 8;

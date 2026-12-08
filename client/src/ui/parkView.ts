@@ -261,6 +261,11 @@ export class ParkView {
   private readonly rideHud: HTMLElement;
   private readonly rideCamBtn: HTMLElement;
   private readonly hands: HandsUp;
+  /** Coop peers (for Mitfahrer seats + nametags). */
+  private peers: { id: string; name: string; slot: number; rideId: number; rideSeat: number }[] = [];
+  private selfId = "";
+  private selfName = "Spieler";
+  private selfSlot = 0;
   /** Short reactions over visitors (ride moods, "too expensive"). */
   private readonly notes = new Map<number, { el: HTMLElement; until: number }>();
   /** For the habitat panel: camera, build mode, selection, reactions. */
@@ -548,6 +553,7 @@ export class ParkView {
     this.walk.exit();
     this.stopRide();
     this.ridePanel.hide();
+    this.scene.coasters.setPlayerRiders([]);
     this.scene.dispose();
     this.scene = null;
     this.overlay.hidden = true;
@@ -720,6 +726,9 @@ export class ParkView {
       if (speed.textContent !== text) speed.textContent = text;
       const seat = scene.coasters.riderAt(scene.ridingId);
       if (seat) this.hands.update(dt, seat.s, scene.rideCamIndex === 0);
+      this.syncPlayerRiders();
+    } else if (this.peers.some((peer) => peer.rideId >= 0)) {
+      this.syncPlayerRiders();
     }
     this.placeBubbles();
     this.placeNotes();
@@ -1330,6 +1339,59 @@ export class ParkView {
     scene.flyTo(x, z, dist, az, 0.4, y);
   }
 
+  /** Coop: who else is online (for shared seats + nametags). */
+  setPeers(peers: { id: string; name: string; slot: number; rideId: number; rideSeat: number }[], self: { id: string; name: string; slot: number }): void {
+    this.peers = peers;
+    this.selfId = self.id;
+    this.selfName = self.name;
+    this.selfSlot = self.slot;
+    this.syncPlayerRiders();
+  }
+
+  /** Free seat on a coaster (peers already riding take theirs). */
+  private pickSeat(coasterId: number): number {
+    const taken = new Set(
+      this.peers
+        .filter((peer) => peer.rideId === coasterId && peer.rideSeat >= 0)
+        .map((peer) => peer.rideSeat),
+    );
+    const cars = this.zoo()?.coasters?.find((entry) => entry.id === coasterId)?.cars ?? 4;
+    const max = Math.max(4, Math.floor(cars) * 4);
+    for (let seat = 0; seat < max; seat += 1) {
+      if (!taken.has(seat)) return seat;
+    }
+    return 0;
+  }
+
+  /** Push local + peer Mitfahrer into the coaster layer (figure + nametag). */
+  private syncPlayerRiders(): void {
+    const scene = this.scene;
+    if (!scene) return;
+    const hideSelf = scene.ridingId >= 0 && scene.rideCamIndex === 0;
+    const riders: { id: string; name: string; coasterId: number; seat: number; slot: number; hideBody?: boolean }[] = [];
+    if (scene.ridingId >= 0 && scene.ridingSeat >= 0 && this.selfId) {
+      riders.push({
+        id: this.selfId,
+        name: this.selfName,
+        coasterId: scene.ridingId,
+        seat: scene.ridingSeat,
+        slot: this.selfSlot,
+        hideBody: hideSelf,
+      });
+    }
+    for (const peer of this.peers) {
+      if (peer.rideId < 0 || peer.rideSeat < 0) continue;
+      riders.push({
+        id: peer.id,
+        name: peer.name,
+        coasterId: peer.rideId,
+        seat: peer.rideSeat,
+        slot: peer.slot,
+      });
+    }
+    scene.coasters.setPlayerRiders(riders);
+  }
+
   startRide(id: number): boolean {
     const scene = this.scene;
     if (!scene) {
@@ -1339,7 +1401,8 @@ export class ParkView {
     const resume = this.walk.active ? { x: this.walk.x, z: this.walk.z, yaw: this.walk.yaw, id } : null;
     // End walk cleanly first (pointer lock, look, walk camera) so it cannot fight the seat camera.
     if (this.walk.active) this.walk.exit();
-    if (!scene.startRide(id)) {
+    const seat = this.pickSeat(id);
+    if (!scene.startRide(id, seat)) {
       if (resume) this.enterWalkAt(resume.x, resume.z, resume.yaw);
       this.notice("Der Zug fährt gerade nicht – erst Testfahrt oder öffnen.");
       return false;
@@ -1354,6 +1417,7 @@ export class ParkView {
     this.beginHands(id, coaster?.pieces ?? []);
     document.body.dataset.ride = "on";
     this.hooks.closeHabitat();
+    this.syncPlayerRiders();
     return true;
   }
 
@@ -1376,6 +1440,7 @@ export class ParkView {
     if (!this.scene || this.scene.ridingId < 0) return;
     this.scene.cycleRideCam();
     this.showRideCam();
+    this.syncPlayerRiders();
     this.hooks.sound("click");
   }
 
@@ -1395,8 +1460,15 @@ export class ParkView {
     this.rideCamBtn.hidden = true;
     document.body.dataset.ride = "off";
     this.hooks.sound("click");
+    this.syncPlayerRiders();
     if (resume) this.returnToWalk(resume);
     requestAnimationFrame(() => this.updateInset());
+  }
+
+  /** Current Mitfahren seat for coop presence (−1 = not riding). */
+  ridePresence(): { rideId: number; rideSeat: number } {
+    if (!this.scene || this.scene.ridingId < 0) return { rideId: -1, rideSeat: -1 };
+    return { rideId: this.scene.ridingId, rideSeat: this.scene.ridingSeat };
   }
 
   private preview(): void {

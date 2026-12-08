@@ -228,8 +228,8 @@ export class ParkScene {
   readonly flats: FlatLayer;
   /** Litter on the paths, janitors, entertainers (drawn from the sim state). */
   readonly staff: StaffLayer;
-  /** First-person ride ("Mitfahren"): coaster id, or null for the normal park camera. */
-  private riding: { id: number; started: number } | null = null;
+  /** First-person ride ("Mitfahren"): coaster id + seat, or null for the normal park camera. */
+  private riding: { id: number; seat: number; started: number } | null = null;
   private rideKmh = 0;
   private readonly rideLook = new THREE.Matrix4();
   private readonly rideQuat = new THREE.Quaternion();
@@ -1114,20 +1114,21 @@ export class ParkScene {
 
   // ------------------------------------------------------------ ride camera
 
-  /** Sit in the front car of a running coaster. False when its train is not running. */
-  startRide(id: number): boolean {
+  /** Sit in a seat of a running coaster. False when its train is not running. */
+  startRide(id: number, seat = 0): boolean {
     if (!this.coasters.running(id)) return false;
     this.flight = null;
-    this.riding = { id, started: this.time };
+    this.riding = { id, seat: Math.max(0, Math.floor(seat)), started: this.time };
     this.rideCam = 0;
     this.rideBlend = 1;
     this.rideAimReady = false;
     this.coasters.riding = id;
+    this.coasters.ridingSeat = this.riding.seat;
     this.camera.near = 0.06;
     this.camera.fov = this.camera.aspect < 0.8 ? 80 : 68;
     this.camera.clearViewOffset();
     this.camera.updateProjectionMatrix();
-    const pose = this.coasters.pose(id);
+    const pose = this.coasters.pose(id, this.riding.seat);
     if (pose) {
       this.camera.position.copy(pose.position);
       this.rideLook.lookAt(pose.position, pose.position.clone().add(pose.forward), pose.up);
@@ -1140,6 +1141,7 @@ export class ParkScene {
     if (!this.riding) return;
     this.riding = null;
     this.coasters.riding = -1;
+    this.coasters.ridingSeat = -1;
     this.camera.near = 0.5;
     this.camera.up.set(0, 1, 0);
     this.resize(this.width, this.height);
@@ -1147,6 +1149,10 @@ export class ParkScene {
 
   get ridingId(): number {
     return this.riding?.id ?? -1;
+  }
+
+  get ridingSeat(): number {
+    return this.riding?.seat ?? -1;
   }
 
   get speedKmh(): number {
@@ -1180,8 +1186,9 @@ export class ParkScene {
     this.rideCam = index;
     this.rideBlend = 0;
     this.rideAimReady = false;
-    // Only the seat camera hides the front riders (it sits where they are).
+    // Only the seat camera hides the local body / front NPC riders (it sits where they are).
     this.coasters.riding = index === 0 ? this.riding.id : -1;
+    this.coasters.ridingSeat = index === 0 ? this.riding.seat : -1;
     this.camera.near = index === 0 ? 0.06 : 0.12;
     this.camera.updateProjectionMatrix();
   }
@@ -1207,7 +1214,7 @@ export class ParkScene {
 
   private rideCamera(dt: number): void {
     const id = this.riding!.id;
-    const pose = this.coasters.pose(id);
+    const pose = this.coasters.pose(id, this.riding!.seat);
     if (!pose) {
       this.stopRide();
       this.placeCamera();

@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.83",
+    at: "8. Dez 2026, 20:30 Uhr",
+    title: "Mitfahren mit Namensschild im Koop",
+    items: [
+      "Wenn du in einer Achterbahn mitfährst, sitzt dein Charakter sichtbar im Wagen — mit Namensschild über dem Kopf. Dein Mitspieler sieht dich und kann sich in einen freien Sitz setzen.",
+      "Jeder nimmt einen eigenen Sitz (vorne nebeneinander, sonst weiter hinten). In der Sitz-Kamera bist du selbst unsichtbar; in Verfolgung und den anderen Kameras siehst du dich mit Schild.",
+      "In der Spielerliste steht während der Fahrt „Mitfahren“.",
+    ],
+  },
+
+  {
     version: "0.79",
     at: "7. Dez 2026, 00:47 Uhr",
     title: "Stadt mit einem Tipp starten",

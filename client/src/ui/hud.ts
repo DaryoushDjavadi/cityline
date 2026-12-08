@@ -75,6 +75,8 @@ export interface RosterPlayer {
   name: string;
   self: boolean;
   present: boolean;
+  /** Optional short activity (e.g. Mitfahren). */
+  doing?: string;
 }
 
 export type InspectKind = "field" | "home" | "work" | "car" | "power" | "water" | "airport" | "harbor" | "farm";
@@ -1118,7 +1120,9 @@ export function createHud(events: HudControls): Hud {
         const who = document.createElement("b");
         who.textContent = player.self ? `${player.name} (du)` : player.name;
         const state = document.createElement("span");
-        state.textContent = player.present ? "verbunden" : "nicht da";
+        state.textContent = player.doing
+          ? player.doing
+          : player.present ? "verbunden" : "nicht da";
         copy.append(who, state);
         row.append(copy);
         if (!player.self) {

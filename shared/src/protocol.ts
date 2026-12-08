@@ -84,6 +84,20 @@ export function cleanChat(value: unknown): string | null {
   return text.length > 0 ? text : null;
 }
 
+/** Coaster id for coop Mitfahren (−1 = not riding). */
+export function cleanRideId(value: unknown): number {
+  const id = Math.floor(Number(value));
+  if (!Number.isFinite(id) || id < 0 || id > 999) return -1;
+  return id;
+}
+
+/** Seat index on a coaster (0…31); −1 when not riding. */
+export function cleanRideSeat(value: unknown): number {
+  const seat = Math.floor(Number(value));
+  if (!Number.isFinite(seat) || seat < 0 || seat > 31) return -1;
+  return seat;
+}
+
 export interface CursorPayload {
   playerId: string;
   name: string;
