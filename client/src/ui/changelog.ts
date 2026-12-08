@@ -11,9 +11,21 @@ export const CHANGELOG: PatchNote[] = [
     at: "9. Dez 2026, 0:40 Uhr",
     title: "Kenney- & Quaternius-Modelle",
     items: [
-      "Stadt: Häuser, Läden, Hochhäuser und Industrie aus dem Kenney City Kit; Wälder aus dem Nature Kit (CC0).",
-      "Park/Zoo: Tiere von Quaternius (Wolf, Zebra, Pinguin, …) plus Kenney Cube Pets für Löwe, Elefant, Giraffe & Co.; Büsche/Steine/Bäume im Gehege aus dem Nature Kit.",
+      "Stadt: Häuser, Läden, Hochhäuser und Industrie aus dem Kenney City Kit; Wälder aus dem Nature Kit; Autos aus dem Car Kit (CC0).",
+      "Park/Zoo: Tiere von Quaternius plus Kenney Cube Pets; Büsche/Steine/Bäume im Gehege aus dem Nature Kit.",
+      "Achterbahn-Wagen, Ride-Eingang und Park-Stände/Tor aus dem Kenney Coaster Kit (Schiene bleibt prozedural).",
       "Procedural-Meshes bleiben Fallback, bis die Packs geladen sind.",
+    ],
+  },
+
+  {
+    version: "0.112",
+    at: "9. Dez 2026, 0:20 Uhr",
+    title: "Zu Fuß bauen und auswählen",
+    items: [
+      "In der Ego-Ansicht bleibt das Baumenü erreichbar: Werkzeug wählen, dann tippen bzw. klicken setzt ein Feld (Fadenkreuz am Desktop).",
+      "Lupe öffnet wie gewohnt das Infofenster; im Park bauen Wege, Gehege und Stände per Tipp, Auswählen öffnet weiterhin Tiere und Fahrgeschäfte.",
+      "Esc schließt zuerst Panels bzw. das aktive Werkzeug, erst danach endet Zu Fuß.",
     ],
   },
 

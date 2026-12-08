@@ -607,11 +607,14 @@ export class Game {
         this.camera.setWalkPose(x, y, z, yaw, pitch);
       },
       rescue: (x, z) => cityStart(this.city, x, z),
-      pick: () => false,
+      pick: (clientX, clientY) => this.walkAct(clientX, clientY),
+      escape: () => this.walkEscape(),
       ended: () => {
         this.view.setWalking(false);
         this.camera.endWalk();
         document.querySelector("#toggle-walk")?.setAttribute("aria-pressed", "false");
+        this.focus = null;
+        this.hud.hideInspect();
         this.resize();
       },
     }, "city");
@@ -1313,6 +1316,12 @@ export class Game {
       return;
     }
     this.walk.update(dt);
+    if (this.walk.active) {
+      this.walk.hud.classList.toggle(
+        "hush",
+        this.focus === "cell" || this.cityFb.isOpen || this.parkView.gateOpen || document.body.dataset.zoo === "on",
+      );
+    }
     this.camera.update(dt);
     this.emitPresence(time, false);
     this.emitRidePresence(time, false);
@@ -1387,9 +1396,81 @@ export class Game {
     this.clearWalkHold();
     this.walkMenu.hide();
     this.walkStart.hide();
+    // Keep the current build tool (or Lupe) so Zu Fuß can place/select immediately.
+    if (this.panMode) this.setPanMode(false);
+    if (this.orbitMode) this.setOrbitMode(false);
     this.walk.enter(x, z, yaw);
+    // Open the build menu so tools are one tap away while walking.
+    this.hud.setMenuOpen(true);
     document.querySelector("#toggle-walk")?.setAttribute("aria-pressed", "true");
     return true;
+  }
+
+  /** Escape while walking: close inspect/overlays first, then leave walk. */
+  private walkEscape(): boolean {
+    if (this.cityFb.isOpen) {
+      this.cityFb.toggle(false);
+      return true;
+    }
+    if (this.orders.isOpen()) {
+      this.orders.toggle(false);
+      return true;
+    }
+    if (document.body.dataset.zoo === "on") {
+      this.zooView.hide();
+      return true;
+    }
+    if (this.parkView.gateOpen) {
+      this.parkView.hideGate();
+      return true;
+    }
+    if (this.hud.closeOverlays()) return true;
+    if (this.focus) {
+      this.focus = null;
+      this.hud.hideInspect();
+      return true;
+    }
+    return false;
+  }
+
+  /** First-person click: Lupe opens the cell; a build tool places one field under the crosshair/tap. */
+  private walkAct(clientX: number, clientY: number): boolean {
+    const cell = this.pickAt(clientX, clientY);
+    if (!cell) {
+      if (this.tool === "fill") this.flash("Das offene Meer hat keine Felder. Aufschütten geht auf den blauen Feldern an der Küste.");
+      return false;
+    }
+    if (this.tool === "inspect") {
+      this.anchor = cell;
+      this.pickInspect();
+      // Release pointer lock when a side panel opened so the player can use it.
+      return this.focus === "cell" || this.cityFb.isOpen || this.parkView.gateOpen || this.zooView.open;
+    }
+    this.erasing = false;
+    this.anchor = cell;
+    this.painted.clear();
+    this.denied.clear();
+    this.updateStroke(cell);
+    this.commit();
+    return false;
+  }
+
+  /** Screen → ground cell (same rules as pointer pick, without a PointerEvent). */
+  private pickAt(clientX: number, clientY: number): { x: number; y: number } | null {
+    const rect = this.canvas.getBoundingClientRect();
+    this.pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    this.pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    this.raycaster.setFromCamera(this.pointer, this.camera.camera);
+    const point = this.raycaster.ray.intersectPlane(this.ground, this.hit);
+    if (!point) return null;
+    if (this.tool === "fill") return this.fillTarget(point.x, point.z);
+    const cell = worldToCell(this.city, point.x, point.z);
+    if (!cell) return null;
+    if (this.tool === "harbor") {
+      const snapped = resolveHarborCell(this.city, cellIndex(this.city, cell.x, cell.y));
+      return cellCoords(this.city, snapped);
+    }
+    return cell;
   }
 
   private resize(): void {
@@ -1702,13 +1783,14 @@ export class Game {
     const target = event.target as HTMLElement | null;
     if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
     if (down && !event.ctrlKey && !event.metaKey && !event.altKey) {
-      // Categories 1–6 (slim menu); R T Z U I O picks from the open palette.
+      // Categories 1–6 (slim menu); R T Z U I O picks from the open palette. Also while Zu Fuß.
       const digit = /^Digit([0-9])$/.exec(event.code)?.[1];
       if (digit === "0") {
         this.setTool("inspect");
         return;
       }
       if (digit && Number(digit) >= 1 && Number(digit) <= 6) {
+        this.hud.setMenuOpen(true);
         this.hud.selectBuildCategory(Number(digit) - 1);
         return;
       }
@@ -1727,6 +1809,7 @@ export class Game {
         return;
       }
       if (event.key === "j" || event.key === "J") {
+        if (this.walk.active) return;
         this.orders.toggle();
         return;
       }
@@ -1758,6 +1841,7 @@ export class Game {
       return;
     }
     if (["KeyW", "KeyA", "KeyS", "KeyD", "KeyQ", "KeyE"].includes(event.code)) {
+      if (this.walk.active) return;
       event.preventDefault();
       if (down && (event.code === "KeyQ" || event.code === "KeyE") && !event.repeat) {
         this.camera.nudgeRotate(event.code);

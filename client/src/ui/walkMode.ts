@@ -2,8 +2,8 @@
  * First-person walk mode ("Zu Fuß"), shared by the city and the Erlebnispark: eye-height camera,
  * WASD + mouse look (pointer lock) on the desktop, a virtual joystick + drag-to-look on touch. The host
  * (city or park) says what is solid, how high the ground is, where to put the camera and what a click
- * opens. While walking, every other input on the canvas and keyboard is swallowed so the build tools
- * and camera controls of the normal view cannot fire by accident. Escape or the HUD button leaves.
+ * does (inspect, place a tile, open a panel). Canvas look/move stay owned by walk mode; the build menu
+ * stays usable as normal DOM. Tool hotkeys pass through. Escape or the HUD button leaves.
  */
 export interface WalkHost {
   /** Eye height above the ground and walking speed in world units per second. */
@@ -17,8 +17,10 @@ export interface WalkHost {
   pose(x: number, y: number, z: number, yaw: number, pitch: number): void;
   /** Something was built on top of the walker: the nearest free spot (null = stay). */
   rescue?(x: number, z: number): { x: number; z: number } | null;
-  /** Click / tap (client px; centre of the view when the pointer is locked). True when it opened something. */
+  /** Click / tap (client px; centre of the view when the pointer is locked). True when it opened a panel (release pointer lock). */
   pick(clientX: number, clientY: number, locked: boolean): boolean;
+  /** Escape while walking: true = host closed a panel; false = leave walk mode. */
+  escape?(): boolean;
   /** Walk mode ended (button, Escape, or the host closed). */
   ended(): void;
 }
@@ -129,7 +131,7 @@ export class WalkMode {
     this.hud.hidden = false;
     document.body.dataset.walk = "on";
     const coarse = window.matchMedia("(pointer: coarse)").matches;
-    this.say(coarse ? "Links laufen, rechts wischen zum Umsehen, tippen öffnet" : "WASD laufen · Maus umsehen · Klick öffnet · Esc beendet");
+    this.say(coarse ? "Links laufen · rechts wischen · tippen baut oder wählt" : "WASD laufen · Maus umsehen · Klick baut/wählt · Esc beendet");
     const canvas = this.canvas;
     const swallow = (event: Event) => {
       event.stopImmediatePropagation();
@@ -203,17 +205,22 @@ export class WalkMode {
     const target = event.target as HTMLElement | null;
     if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
     if (event.ctrlKey || event.metaKey || event.altKey) return;
-    event.stopImmediatePropagation();
     if (down && event.code === "Escape") {
       event.preventDefault();
+      event.stopImmediatePropagation();
+      if (this.host.escape?.()) return;
       this.exit();
       return;
     }
     if (WALK_KEYS.has(event.code)) {
+      // Keep movement here; do not let the city RTS camera steal WASD.
       event.preventDefault();
+      event.stopImmediatePropagation();
       if (down) this.keys.add(event.code);
       else this.keys.delete(event.code);
+      return;
     }
+    // Tool hotkeys (1–6, R/T/Z…, L/P, …) fall through to the host.
   }
 
   private onDown(event: PointerEvent): void {

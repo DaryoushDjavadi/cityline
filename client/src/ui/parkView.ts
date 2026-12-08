@@ -411,7 +411,8 @@ export class ParkView {
         if (tx >= 0 && ty >= 0 && tx < PARK_SIZE && ty < PARK_SIZE && walkable(stuff.grid[ty * PARK_SIZE + tx])) return null;
         return parkStart(stuff.grid, stuff.posts, x, z);
       },
-      pick: (x, y) => this.walkPick(x, y),
+      pick: (x, y) => this.walkAct(x, y),
+      escape: () => this.walkEscape(),
       ended: () => {
         this.scene?.endWalk();
         this.overlay.classList.remove("walking");
@@ -427,7 +428,12 @@ export class ParkView {
     document.body.append(this.gate, this.overlay, this.ridePanel.el);
     window.addEventListener("resize", () => this.resize());
     window.addEventListener("keydown", (event) => {
-      if (!this.scene || this.walk.active) return;
+      if (!this.scene) return;
+      if (this.walk.active) {
+        // Walk mode owns WASD/Esc (capture). Still block city hotkeys from reaching Game.
+        event.stopImmediatePropagation();
+        return;
+      }
       const focus = event.target as HTMLElement | null;
       if (focus && (focus.tagName === "INPUT" || focus.tagName === "TEXTAREA" || focus.tagName === "SELECT" || focus.isContentEditable)) return;
       // The city is hidden while the park is open: its shortcuts must not act behind the park.
@@ -2051,6 +2057,9 @@ export class ParkView {
     if (!this.scene || this.walk.active) return;
     this.overlay.classList.add("walking");
     this.walk.enter(x, z, yaw);
+    // Keep the build bar reachable while walking (hidden only for ride/camera overlays).
+    this.renderBuild();
+    this.renderHint();
   }
 
   /** After leaving a ride that started from Zu Fuß: stand on a path at the station, at eye height, looking at the ride. */
@@ -2100,7 +2109,67 @@ export class ParkView {
     this.enterWalkAt(at.x, at.z, yaw);
   }
 
-  /** Click / tap while walking: the board, an animal, a habitat, stand, gate or ride opens its panel. */
+  /** Escape while walking: close open panels first, then leave walk. */
+  private walkEscape(): boolean {
+    if (this.ridePanel.editing) {
+      this.ridePanel.setEditing(false);
+      return true;
+    }
+    if (this.ridePanel.open) {
+      this.ridePanel.hide();
+      return true;
+    }
+    if (this.boardOpen) {
+      this.toggleBoard(false);
+      return true;
+    }
+    if (this.goalsOpen) {
+      this.toggleGoals(false);
+      return true;
+    }
+    if (this.statsOpen) {
+      this.toggleStats(false);
+      return true;
+    }
+    if (this.staffPanel.open) {
+      this.toggleStaff(false);
+      return true;
+    }
+    if (document.body.dataset.zoo === "on") {
+      this.hooks.closeHabitat();
+      return true;
+    }
+    if (this.tool) {
+      this.setTool(null);
+      return true;
+    }
+    return false;
+  }
+
+  /** First-person click: build with the active tool, or open what you look at. */
+  private walkAct(clientX: number, clientY: number): boolean {
+    if (this.hooks.build()) return this.buildClick(clientX, clientY);
+    if (this.tool) {
+      const tile = this.scene?.pick(clientX, clientY).tile ?? -1;
+      if (tile < 0) return false;
+      const stroke =
+        this.tool !== "entrance" &&
+        this.tool !== "coaster" &&
+        !isFlat(this.tool) &&
+        !isAct(this.tool) &&
+        !bpOf(this.tool) &&
+        !isHabitat(this.tool);
+      if (stroke) {
+        this.commitDrag(tile, tile);
+        return false;
+      }
+      this.click(clientX, clientY);
+      return false;
+    }
+    return this.walkPick(clientX, clientY);
+  }
+
+  /** Click / tap while walking (select mode): the board, an animal, a habitat, stand, gate or ride opens its panel. */
   private walkPick(clientX: number, clientY: number): boolean {
     const scene = this.scene;
     const zoo = this.zoo();
