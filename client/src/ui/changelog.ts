@@ -7,6 +7,16 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.80",
+    at: "8. Dez 2026, 20:20 Uhr",
+    title: "Profil-Übersicht im Hauptmenü",
+    items: [
+      "Am Profilnamen oben im Städtemenü lässt sich ein Blatt aufklappen: Städteanzahl, Einwohner und Kasse über alle Städte, Level-Fortschritt und seit wann das Profil existiert. „Profil wechseln“ steckt darin.",
+      "Level-Fortschritt gehört zum Profil (nicht mehr geräteweit für alle Profile zusammen).",
+    ],
+  },
+
+  {
     version: "0.79",
     at: "7. Dez 2026, 00:47 Uhr",
     title: "Stadt mit einem Tipp starten",

@@ -23,7 +23,7 @@ import { paintMapPreview } from "../render/mapPreview.ts";
 import { mountBuildMenu } from "./buildMenu.ts";
 import { noteIso, sortedNotes, type PatchNote } from "./changelog.ts";
 import { isCompactHud, onCompactHudChange } from "./layout.ts";
-import { profileInitial, type PlayerProfile } from "./profiles.ts";
+import { profileInitial, type PlayerProfile, type ProfileStats } from "./profiles.ts";
 
 export type ToolId =
   | "inspect"
@@ -217,6 +217,8 @@ export interface Hud {
   setLobbyLoading: (busy: boolean, message?: string, key?: string) => void;
   setLobbyStage: (stage: "profiles" | "cities") => void;
   setProfiles: (profiles: PlayerProfile[], activeId: string | null) => void;
+  /** Fill the expandable lobby profile sheet (cross-city stats). */
+  setProfileStats: (stats: ProfileStats | null) => void;
   setProfileError: (text: string) => void;
   setHost: (text: string) => void;
   setSaveNote: (text: string) => void;
@@ -608,6 +610,15 @@ export function createHud(events: HudControls): Hud {
   const joinCode = requiredInput("#join-code");
   const profileChipAvatar = required("#lobby-profile-avatar");
   const profileChipLabel = required("#lobby-profile-label");
+  const profileChipHint = required("#lobby-profile-hint");
+  const profilePanel = required<HTMLDetailsElement>("#lobby-profile-panel");
+  const profileStatsEl = required("#lobby-profile-stats");
+  const moneyShort = new Intl.NumberFormat("de-DE", { notation: "compact", maximumFractionDigits: 1 });
+  const paintProfileHint = () => {
+    profileChipHint.textContent = profilePanel.open ? "Profil schließen" : "Profil öffnen";
+  };
+  profilePanel.addEventListener("toggle", paintProfileHint);
+  paintProfileHint();
   const openCreatePanel = () => {
     createPanel.open = true;
     createPanel.scrollIntoView({ block: "nearest", behavior: "smooth" });
@@ -650,7 +661,10 @@ export function createHud(events: HudControls): Hud {
     event.preventDefault();
     events.onJoinCode(joinCode.value);
   });
-  requiredButton("#lobby-switch-profile").addEventListener("click", () => events.onSwitchProfile());
+  requiredButton("#lobby-switch-profile").addEventListener("click", () => {
+    profilePanel.open = false;
+    events.onSwitchProfile();
+  });
   requiredButton("#profile-create-cancel").addEventListener("click", () => {
     profileForm.hidden = true;
     profileError.hidden = true;
@@ -997,6 +1011,35 @@ export function createHud(events: HudControls): Hud {
         profileChipAvatar.textContent = profileInitial(current.name);
         profileChipLabel.textContent = current.name;
       }
+    },
+    setProfileStats(stats) {
+      if (!stats) {
+        profileStatsEl.replaceChildren();
+        return;
+      }
+      const created = (() => {
+        const at = Date.parse(stats.createdAt);
+        if (!Number.isFinite(at)) return "—";
+        return new Intl.DateTimeFormat("de-DE", { day: "numeric", month: "short", year: "numeric" }).format(at);
+      })();
+      const rows: [string, string][] = [
+        ["Städte", String(stats.cities)],
+        ["Einwohner gesamt", stats.population.toLocaleString("de-DE")],
+        ["Kasse gesamt", `${moneyShort.format(stats.funds)} €`],
+        ["Level-Fortschritt", `${stats.levelsCleared}/${stats.levelCount} geschafft`],
+        ["Nächstes Level", stats.levelUnlocked > stats.levelCount ? "Kampagne fertig" : `Level ${Math.min(stats.levelUnlocked, stats.levelCount)}`],
+        ["Profil seit", created],
+      ];
+      if (stats.biggestCity) rows.splice(2, 0, ["Größte Stadt", stats.biggestCity]);
+      profileStatsEl.replaceChildren(...rows.map(([label, value]) => {
+        const row = document.createElement("div");
+        const dt = document.createElement("dt");
+        dt.textContent = label;
+        const dd = document.createElement("dd");
+        dd.textContent = value;
+        row.append(dt, dd);
+        return row;
+      }));
     },
     setProfileError(text) {
       profileError.textContent = text;

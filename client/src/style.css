@@ -4575,6 +4575,17 @@ body[data-walk="on"] footer { display: none !important; }
   align-items: flex-end;
   justify-content: space-between;
 }
+.profile-panel {
+  position: relative;
+  flex: 0 1 auto;
+  min-width: min(100%, 220px);
+  max-width: 340px;
+}
+.profile-panel > summary {
+  list-style: none;
+  cursor: pointer;
+}
+.profile-panel > summary::-webkit-details-marker { display: none; }
 .profile-chip {
   display: flex;
   align-items: center;
@@ -4585,6 +4596,13 @@ body[data-walk="on"] footer { display: none !important; }
   background: rgba(20, 24, 16, 0.5);
   color: #f6f1e6;
   min-height: 48px;
+  width: 100%;
+  box-sizing: border-box;
+}
+.profile-panel[open] > .profile-chip {
+  border-radius: 16px 16px 0 0;
+  border-bottom-color: transparent;
+  background: rgba(28, 32, 22, 0.92);
 }
 .profile-chip .profile-avatar {
   width: 36px;
@@ -4596,8 +4614,77 @@ body[data-walk="on"] footer { display: none !important; }
   flex-direction: column;
   align-items: flex-start;
   line-height: 1.15;
+  min-width: 0;
+  flex: 1;
+}
+.profile-chip-copy strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
 }
 .profile-chip-copy small { color: #cbbfa6; font-size: 11px; }
+.profile-chip-chevron {
+  width: 8px;
+  height: 8px;
+  margin: 0 4px 0 2px;
+  border-right: 2px solid #e2b15a;
+  border-bottom: 2px solid #e2b15a;
+  transform: rotate(45deg);
+  transition: transform 0.15s ease;
+  flex: none;
+}
+.profile-panel[open] .profile-chip-chevron {
+  transform: rotate(225deg);
+  margin-top: 4px;
+}
+.profile-panel-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 4px 14px 14px;
+  border: 1px solid rgba(232, 205, 150, 0.3);
+  border-top: 0;
+  border-radius: 0 0 16px 16px;
+  background: rgba(28, 32, 22, 0.94);
+  box-shadow: 0 14px 28px rgba(8, 10, 6, 0.35);
+}
+.profile-panel-lead {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.35;
+  color: #cbbfa6;
+}
+.profile-stats {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px 12px;
+  margin: 0;
+}
+.profile-stats div {
+  display: contents;
+}
+.profile-stats dt {
+  margin: 0;
+  font-size: 12px;
+  color: #cbbfa6;
+}
+.profile-stats dd {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: #f6e7c4;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.profile-panel-body > button {
+  width: 100%;
+  min-height: 40px;
+  font-weight: 700;
+  background: rgba(226, 177, 90, 0.16);
+  border-color: rgba(226, 177, 90, 0.45);
+  color: #f6e7c4;
+}
 .lobby-join {
   flex: 1 1 240px;
   min-width: min(100%, 240px);
