@@ -3,7 +3,7 @@
 | Pack | Author | Use |
 |------|--------|-----|
 | City Kit (Suburban / Commercial / Industrial) | [Kenney](https://kenney.nl) | Häuser, Läden, Fabriken |
-| Nature Kit | [Kenney](https://kenney.nl) | Bäume, Büsche, Steine |
+| Nature Kit | [Kenney](https://kenney.nl) | Bäume, Büsche, Felsen/Geröll |
 | Car Kit | [Kenney](https://kenney.nl) | Straßenverkehr (Sedan, Hatchback, SUV, Van) |
 | Coaster Kit | [Kenney](https://kenney.nl) | Achterbahn-Wagen, Ride-Eingang, Stände, Parktor |
 | Mini Characters | [Kenney](https://kenney.nl) | Stadt-/Park-Besucher (Idle/Walk/Sit) |

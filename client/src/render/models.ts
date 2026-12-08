@@ -865,6 +865,31 @@ export function buildTreeModels(): BuiltModel[] {
   ];
 }
 
+/** Procedural rock fallbacks until Kenney Nature GLBs bake (rock0…rock9). */
+export function buildRockModels(): BuiltModel[] {
+  const boulder = (color: number, h: number): Part[] => [
+    { shape: "sphere", x: 0, y: h * 0.42, z: 0, sx: 0.9, sy: h * 0.85, sz: 0.8, color },
+    { shape: "sphere", x: 0.28, y: h * 0.28, z: 0.12, sx: 0.45, sy: h * 0.4, sz: 0.4, color },
+  ];
+  const rubble = (color: number): Part[] => [
+    { shape: "sphere", x: 0, y: 0.18, z: 0, sx: 0.55, sy: 0.32, sz: 0.48, color },
+    { shape: "sphere", x: 0.32, y: 0.12, z: -0.1, sx: 0.28, sy: 0.2, sz: 0.26, color },
+    { shape: "sphere", x: -0.25, y: 0.1, z: 0.18, sx: 0.22, sy: 0.16, sz: 0.2, color },
+  ];
+  return [
+    { key: "rock0", height: 1.35, geometry: compose(boulder(0x8d877c, 1.35)) },
+    { key: "rock1", height: 1.15, geometry: compose(boulder(0x9a9488, 1.15)) },
+    { key: "rock2", height: 1.05, geometry: compose(boulder(0x7a7468, 1.05)) },
+    { key: "rock3", height: 2.1, geometry: compose(boulder(0x8a8478, 2.1)) },
+    { key: "rock4", height: 1.7, geometry: compose(boulder(0x968f82, 1.7)) },
+    { key: "rock5", height: 1.85, geometry: compose(boulder(0x7e786c, 1.85)) },
+    { key: "rock6", height: 0.55, geometry: compose(rubble(0x9a9488)) },
+    { key: "rock7", height: 0.48, geometry: compose(rubble(0x8d877c)) },
+    { key: "rock8", height: 0.62, geometry: compose(rubble(0xa89878)) },
+    { key: "rock9", height: 0.35, geometry: compose(rubble(0x8a8478)) },
+  ];
+}
+
 export function buildModels(): BuiltModel[] {
   return Object.entries(CATALOG).map(([key, entry]) => ({
     key,

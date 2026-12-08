@@ -66,6 +66,7 @@ import {
   buildTowelGeometry,
   buildUmbrellaGeometry,
   buildWakeGeometry,
+  buildRockModels,
   buildTreeModels,
   modelForFarm,
   modelForMine,
@@ -80,6 +81,7 @@ import {
   externalCarGeometry,
   externalPeopleReady,
   externalPersonGeometry,
+  externalRockGeometry,
   externalTreeGeometry,
   loadExternalModels,
   personVariantIndex,
@@ -232,7 +234,10 @@ export class CityRenderer {
   private readonly treeFade = { value: new THREE.Vector2(0, 0) };
   private readonly focus = new THREE.Vector3();
   private readonly treeSlots = new Map<string, number>();
+  /** @deprecated kept for groundError scan until rockMeshes fully replace it */
   private readonly stones: THREE.InstancedMesh;
+  private readonly rockMeshes = new Map<string, THREE.InstancedMesh>();
+  private readonly rockSlots = new Map<string, number>();
   private readonly lakes: THREE.InstancedMesh;
   private readonly ground: THREE.Mesh;
   private readonly plot: THREE.LineSegments;
@@ -473,6 +478,18 @@ export class CityRenderer {
     this.pipeMesh = mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.55 }), CAP * 6);
     this.roofs = mesh(new THREE.ConeGeometry(0.5, 1, 4), lit);
     this.stones = mesh(new THREE.DodecahedronGeometry(0.55, 0), lit);
+    this.stones.visible = false;
+    const rockMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0.02 });
+    for (const model of buildRockModels()) {
+      const instances = new THREE.InstancedMesh(model.geometry, rockMat, CAP);
+      instances.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(CAP * 3), 3);
+      instances.count = 0;
+      instances.frustumCulled = false;
+      this.rockMeshes.set(model.key, instances);
+      this.rockSlots.set(model.key, 0);
+      this.shadowCasters.push(instances);
+      this.scene.add(instances);
+    }
     this.lakes = mesh(plane, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.32, metalness: 0.08, fog: false }));
     const litBuildings = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0.06 });
     litBuildings.onBeforeCompile = (shader) => {
@@ -652,7 +669,7 @@ export class CityRenderer {
       return worst;
     };
     for (const mesh of this.treeMeshes.values()) trees = Math.max(trees, scan(mesh, () => 0));
-    stones = scan(this.stones, (sy) => (sy * 0.3) / 0.7);
+    for (const mesh of this.rockMeshes.values()) stones = Math.max(stones, scan(mesh, () => 0));
     return { trees, stones, count };
   }
 
@@ -713,12 +730,12 @@ export class CityRenderer {
     let cables = 0;
     let poles = 0;
     let pipes = 0;
-    let stones = 0;
     let lakes = 0;
     let tufts = 0;
     this.foamCells = [];
     for (const key of this.modelSlot.keys()) this.modelSlot.set(key, 0);
     for (const key of this.treeSlots.keys()) this.treeSlots.set(key, 0);
+    for (const key of this.rockSlots.keys()) this.rockSlots.set(key, 0);
     const count = city.width * city.height;
 
     for (let index = 0; index < count; index += 1) {
@@ -848,23 +865,33 @@ export class CityRenderer {
         const canopy = vegetationRoll(x, y, seed);
         const jx = ((scatter(x + 3, y) % 7) - 3) * 0.7;
         const jz = ((scatter(x, y + 5) % 7) - 3) * 0.7;
-        const stoneChance = biome === "arid" ? 28 : biome === "alpine" ? 18 : 10;
+        const stoneChance = biome === "arid" ? 34 : biome === "alpine" ? 26 : 16;
+        const rockTint = biome === "arid" ? 0xc4b090 : biome === "alpine" ? 0xb8b4ae : 0xffffff;
         if (canopy < forest * 0.72) {
           const tall = (biome === "alpine" ? 2.6 : biome === "tropical" ? 2.8 : 2.1) + (scatter(x, y) % 5) * 0.35;
           const key = biome === "alpine" ? `tree${3 + (scatter(x, y) % 3)}` : `tree${scatter(x, y) % 6}`;
           const mesh = this.treeMeshes.get(key) ?? this.treeMeshes.get("tree0");
           const slot = this.treeSlots.get(key) ?? this.treeSlots.get("tree0") ?? 0;
+          const tx = world.x + jx;
+          const tz = world.z + jz;
           if (mesh && slot < CAP) {
-            this.put(mesh, slot, world.x + jx, cityGroundY(city, world.x + jx, world.z + jz), world.z + jz, 2.4 + (canopy % 3) * 0.35, tall * 1.15, 2.4, (scatter(x, y) % 6) * 0.5, 0xffffff);
+            this.put(mesh, slot, tx, cityGroundY(city, tx, tz), tz, 2.4 + (canopy % 3) * 0.35, tall * 1.15, 2.4, (scatter(x, y) % 6) * 0.5, 0xffffff);
             this.treeSlots.set(key, slot + 1);
+          }
+          // Geröll / Felsen neben Bäumen (nicht auf low, damit die Krone lesbar bleibt).
+          if (this.quality.level !== "low" && vegetationRoll(x + 19, y + 3, seed) < (biome === "alpine" ? 48 : 32)) {
+            const ox = ((scatter(x + 7, y) % 9) - 4) * 0.55;
+            const oz = ((scatter(x, y + 11) % 9) - 4) * 0.55;
+            this.placeRock(x, y, tx + ox, tz + oz, city, biome, rockTint, true);
           }
         } else if (this.quality.level !== "low" && !cellFlattened(city, index) && this.heightOf(index) > 0.55 && vegetationRoll(x + 2, y + 9, seed) < 36 && tufts < 400) {
           this.put(this.tufts, tufts, world.x + jx * 0.4, cityGroundY(city, world.x + jx * 0.4, world.z + jz * 0.4), world.z + jz * 0.4, 1.3, 1.1 + (canopy % 3) * 0.2, 1.3, (scatter(x, y) % 6) * 0.4, 0xffffff);
           tufts += 1;
+          if (vegetationRoll(x + 11, y + 5, seed) < stoneChance * 0.55) {
+            this.placeRock(x, y, world.x + jx, world.z + jz, city, biome, rockTint, true);
+          }
         } else if (vegetationRoll(x + 11, y + 5, seed) < stoneChance) {
-          const size = 1.1 + (scatter(y, x) % 4) * 0.35;
-          this.put(this.stones, stones, world.x + jx, cityGroundY(city, world.x + jx, world.z + jz) + size * 0.3, world.z + jz, size, size * 0.7, size * 0.85, (scatter(x, y) % 5) * 0.4, biome === "arid" ? 0xa89878 : 0x8d877c);
-          stones += 1;
+          this.placeRock(x, y, world.x + jx, world.z + jz, city, biome, rockTint, false);
         }
       }
       }
@@ -885,7 +912,8 @@ export class CityRenderer {
     this.finish(this.poles, poles);
     this.finish(this.pipeMesh, pipes);
     for (const [key, instances] of this.treeMeshes) this.finish(instances, this.treeSlots.get(key) ?? 0);
-    this.finish(this.stones, stones);
+    for (const [key, instances] of this.rockMeshes) this.finish(instances, this.rockSlots.get(key) ?? 0);
+    this.finish(this.stones, 0);
     this.finish(this.lakes, lakes);
     this.finish(this.tufts, this.quality.level === "low" ? 0 : tufts);
     for (const [key, instances] of this.models) this.finish(instances, this.modelSlot.get(key) ?? 0);
@@ -2156,6 +2184,31 @@ export class CityRenderer {
     this.modelSlot.set(key, slot + 1);
   }
 
+  /** Place one landscape rock (Kenney Nature / procedural fallback). `rubble` prefers small pieces. */
+  private placeRock(
+    cellX: number,
+    cellY: number,
+    wx: number,
+    wz: number,
+    city: CityState,
+    biome: string,
+    tint: number,
+    rubble: boolean,
+  ): void {
+    const pick = scatter(cellX + 13, cellY + 17);
+    const key = rubble
+      ? `rock${6 + (pick % 4)}`
+      : biome === "alpine"
+        ? `rock${3 + (pick % 3)}`
+        : `rock${pick % 6}`;
+    const mesh = this.rockMeshes.get(key) ?? this.rockMeshes.get("rock0");
+    const slot = this.rockSlots.get(key) ?? this.rockSlots.get("rock0") ?? 0;
+    if (!mesh || slot >= CAP) return;
+    const s = rubble ? 0.85 + (pick % 4) * 0.18 : 1.05 + (pick % 5) * 0.22;
+    this.put(mesh, slot, wx, cityGroundY(city, wx, wz), wz, s, s, s, (pick % 7) * 0.55, tint);
+    this.rockSlots.set(key, slot + 1);
+  }
+
   /** After Kenney/Quaternius GLBs bake, replace InstancedMesh geometries and redraw the static layer. */
   private async installExternalModels(): Promise<void> {
     await loadExternalModels();
@@ -2170,6 +2223,14 @@ export class CityRenderer {
     }
     for (const [key, mesh] of this.treeMeshes) {
       const geo = externalTreeGeometry(key);
+      if (!geo) continue;
+      const previous = mesh.geometry;
+      mesh.geometry = geo;
+      previous.dispose();
+      swapped += 1;
+    }
+    for (const [key, mesh] of this.rockMeshes) {
+      const geo = externalRockGeometry(key);
       if (!geo) continue;
       const previous = mesh.geometry;
       mesh.geometry = geo;
