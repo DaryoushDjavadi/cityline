@@ -13,6 +13,7 @@ import {
   climateAt,
   inBounds,
   cellIndex,
+  cityNoticeSpot,
   computeTraffic,
   helpBadges,
   powerOutageBadges,
@@ -73,6 +74,7 @@ import {
   type PersonPose,
 } from "./models.ts";
 import { buildTourismModel, modelForTourism } from "./tourismModel.ts";
+import { noticeBoardGeometry } from "./parkModels.ts";
 
 const CORNER_ROT: Record<number, number> = {
   3: 0,
@@ -262,6 +264,11 @@ export class CityRenderer {
   private flightTime = 0;
   private foamCells: number[] = [];
   private landMap: THREE.DataTexture | null = null;
+  /** Wooden feedback board (Bürger-Meinungen), placed near Rathaus/Park/road. */
+  private readonly noticeBoard: THREE.Mesh;
+  private readonly noticeRay = new THREE.Raycaster();
+  private readonly noticeNdc = new THREE.Vector2();
+  private noticeCell = -1;
 
   constructor(canvas: HTMLCanvasElement) {
     this.quality = gfxProfile(loadGfxPreset(), window.devicePixelRatio || 1);
@@ -410,6 +417,14 @@ export class CityRenderer {
     this.ferryBoats = mesh(buildBoatGeometry("ferry"), boatMat, 12);
     this.cranes = mesh(buildCraneGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.18 }), 8);
     this.wheelRims = mesh(buildWheelRimGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.12 }), 4);
+    this.noticeBoard = new THREE.Mesh(
+      noticeBoardGeometry(),
+      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0.05 }),
+    );
+    this.noticeBoard.castShadow = this.quality.shadows;
+    this.noticeBoard.receiveShadow = this.quality.shadows;
+    this.noticeBoard.visible = false;
+    this.scene.add(this.noticeBoard);
     this.wakes = mesh(
       buildWakeGeometry(),
       new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.38, depthWrite: false, side: THREE.DoubleSide }),
@@ -651,6 +666,7 @@ export class CityRenderer {
     this.syncPedestrians(city);
     this.syncFlights(city);
     this.syncBoats(city);
+    this.syncNoticeBoard(city);
     this.beachCrowd = beachVisitors(city, this.quality.level === "low" ? 10 : this.quality.level === "medium" ? 22 : 36);
     this.tourists = tradeTourists(city, this.quality.level === "low" ? 4 : this.quality.level === "medium" ? 8 : 12);
     this.rebuildGround(city);
@@ -1182,6 +1198,33 @@ export class CityRenderer {
       }
     }
     return best;
+  }
+
+  /** True when the pointer hits the city feedback notice board. */
+  pickNoticeBoard(camera: THREE.Camera, ndcX: number, ndcY: number): boolean {
+    if (!this.noticeBoard.visible) return false;
+    this.noticeNdc.set(ndcX, ndcY);
+    this.noticeRay.setFromCamera(this.noticeNdc, camera);
+    return this.noticeRay.intersectObject(this.noticeBoard, false).length > 0;
+  }
+
+  noticeBoardCell(): number {
+    return this.noticeCell;
+  }
+
+  private syncNoticeBoard(city: CityState): void {
+    const spot = cityNoticeSpot(city);
+    if (!spot) {
+      this.noticeBoard.visible = false;
+      this.noticeCell = -1;
+      return;
+    }
+    const { x, y } = cellCoords(city, spot.cell);
+    const at = cellToWorld(city, x, y);
+    this.noticeBoard.position.set(at.x, this.heightOf(spot.cell), at.z);
+    this.noticeBoard.rotation.set(0, spot.yaw, 0);
+    this.noticeBoard.visible = true;
+    this.noticeCell = spot.cell;
   }
 
   private advance(walker: Walker): void {
