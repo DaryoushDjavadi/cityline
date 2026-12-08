@@ -7,6 +7,16 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.87",
+    at: "8. Dez 2026, 21:05 Uhr",
+    title: "Orbit und Schieben im Park wie in der Stadt",
+    items: [
+      "Im Erlebnispark gelten dieselben Kameragesten wie in der Stadt: Rechtsziehen dreht und neigt, Mittelklick schiebt, Zwei-Finger drehen/neigen/zoomen.",
+      "Oben gibt es Schieben und Drehen wie in der Stadt-HUD — derselbe Modus gilt für Park und Stadt. Orbit-Empfindlichkeit entspricht der Stadt (auch am Touch).",
+    ],
+  },
+
+  {
     version: "0.79",
     at: "7. Dez 2026, 00:47 Uhr",
     title: "Stadt mit einem Tipp starten",

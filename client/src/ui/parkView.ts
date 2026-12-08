@@ -131,6 +131,9 @@ export interface ParkHooks {
   frame: () => void;
   /** Short message in the city status line. */
   flash: (text: string) => void;
+  /** Same Schieben/Drehen modes as the city HUD. */
+  togglePan: () => void;
+  toggleOrbit: () => void;
 }
 
 export type ParkTool = ParkBuild | "clear" | "coaster" | `flat:${FlatKind}` | `bp:${string}` | "act:artist" | "act:mascot" | null;
@@ -217,7 +220,7 @@ export class ParkView {
   private wide = false;
   private hover = -1;
   private drag: { start: number; tile: number } | null = null;
-  private pan: { x: number; y: number; moved: boolean; rotate: boolean } | null = null;
+  private pan: { x: number; y: number; moved: boolean; orbit: boolean; touch: boolean; armed: boolean; holdX: number; holdY: number } | null = null;
   private readonly pointers = new Map<number, { x: number; y: number }>();
   private pinch: { dist: number; x: number; y: number; angle: number } | null = null;
   private readonly keys = new Set<string>();
@@ -310,6 +313,8 @@ export class ParkView {
         <button type="button" class="zi-back" data-act="back">← Zur Stadt</button>
         <div class="zi-title"><small>Erlebnispark</small><b id="pk-name">Erlebnispark</b></div>
         <div class="pk-chips" id="pk-chips"></div>
+        <button type="button" class="pk-statbtn pk-cambtn" data-act="pan" aria-pressed="false" title="Verschieben (wie in der Stadt)">Schieben</button>
+        <button type="button" class="pk-statbtn pk-cambtn" data-act="orbit" aria-pressed="false" title="Drehen (wie in der Stadt)">Drehen</button>
         <button type="button" class="pk-statbtn" data-act="stats" aria-expanded="false">📊 <span>Statistik</span></button>
         <button type="button" class="pk-statbtn pk-starbtn" data-act="goals" aria-expanded="false" aria-label="Parkwertung und Ziele" title="Parkwertung und Ziele"><span class="pk-stars" id="pk-stars-top"></span></button>
         <button type="button" class="pk-statbtn pk-walkbtn" data-act="walk" aria-label="Zu Fuß durch den Park" title="Zu Fuß durch den Park (Ego-Ansicht)">${fbIcon("walk", 18)} <span>Zu Fuß</span></button>
@@ -425,8 +430,8 @@ export class ParkView {
         }
         return;
       }
-      if (event.code === "KeyQ") this.scene.rotate(0.2);
-      if (event.code === "KeyE") this.scene.rotate(-0.2);
+      if (event.code === "KeyQ") this.scene.rotate(0.18);
+      if (event.code === "KeyE") this.scene.rotate(-0.18);
       this.keys.add(event.code);
     });
     window.addEventListener("keyup", (event) => {
@@ -725,6 +730,7 @@ export class ParkView {
     this.placeNotes();
     this.placeDim();
     this.placePing();
+    this.syncCamButtons();
     this.hooks.frame();
   }
 
@@ -939,18 +945,55 @@ export class ParkView {
 
   // ------------------------------------------------------------ input
 
+  private camModes(): { pan: boolean; orbit: boolean } {
+    return {
+      pan: document.body.dataset.pan === "on",
+      orbit: document.body.dataset.orbit === "on",
+    };
+  }
+
+  private syncCamButtons(): void {
+    const { pan, orbit } = this.camModes();
+    const panBtn = this.overlay.querySelector<HTMLButtonElement>('[data-act="pan"]');
+    const orbitBtn = this.overlay.querySelector<HTMLButtonElement>('[data-act="orbit"]');
+    if (panBtn) {
+      panBtn.classList.toggle("active", pan);
+      panBtn.setAttribute("aria-pressed", String(pan));
+    }
+    if (orbitBtn) {
+      orbitBtn.classList.toggle("active", orbit);
+      orbitBtn.setAttribute("aria-pressed", String(orbit));
+    }
+    this.overlay.dataset.cam = orbit ? "orbit" : pan ? "pan" : "off";
+  }
+
   private bindCanvas(canvas: HTMLCanvasElement): void {
     canvas.addEventListener("contextmenu", (event) => event.preventDefault());
     canvas.addEventListener("pointerdown", (event) => {
       canvas.setPointerCapture(event.pointerId);
       this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
       if (this.pointers.size === 2) {
-        // Two fingers: pinch zoom + pan, cancel any build drag.
+        // Two fingers: pinch zoom + orbit, cancel any build drag (same idea as the city).
         this.drag = null;
         this.pan = null;
         this.scene?.setGhost([], null);
         const [a, b] = [...this.pointers.values()];
         this.pinch = { dist: Math.hypot(a.x - b.x, a.y - b.y), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, angle: Math.atan2(b.y - a.y, b.x - a.x) };
+        return;
+      }
+      const { pan: panMode, orbit: orbitMode } = this.camModes();
+      const touch = event.pointerType !== "mouse";
+      // Match the city: Orbit / middle-pan / right-orbit take priority over build strokes.
+      if (orbitMode && event.button === 0) {
+        this.pan = { x: event.clientX, y: event.clientY, moved: false, orbit: true, touch, armed: !touch, holdX: 0, holdY: 0 };
+        return;
+      }
+      if ((panMode && event.button === 0) || event.button === 1) {
+        this.pan = { x: event.clientX, y: event.clientY, moved: false, orbit: false, touch, armed: !touch, holdX: 0, holdY: 0 };
+        return;
+      }
+      if (event.button === 2) {
+        this.pan = { x: event.clientX, y: event.clientY, moved: false, orbit: true, touch, armed: !touch, holdX: 0, holdY: 0 };
         return;
       }
       const buildDrag = event.button === 0 && this.tool && this.tool !== "entrance" && this.tool !== "coaster" && !isFlat(this.tool) && !isAct(this.tool) && !bpOf(this.tool) && !isHabitat(this.tool);
@@ -960,7 +1003,8 @@ export class ParkView {
         this.preview();
         return;
       }
-      this.pan = { x: event.clientX, y: event.clientY, moved: false, rotate: event.button === 2 };
+      // Default left drag pans the park (same as city inspect drag-to-pan).
+      this.pan = { x: event.clientX, y: event.clientY, moved: false, orbit: false, touch, armed: !touch, holdX: 0, holdY: 0 };
     });
     canvas.addEventListener("pointermove", (event) => {
       const scene = this.scene;
@@ -974,18 +1018,32 @@ export class ParkView {
         const cy = (a.y + b.y) / 2;
         const angle = Math.atan2(b.y - a.y, b.x - a.x);
         if (dist > 0 && this.pinch.dist > 0) scene.zoom(this.pinch.dist / dist);
-        scene.rotate(-(angle - this.pinch.angle));
-        scene.tilt(-(cy - this.pinch.y) * 0.003);
+        // Same rates as the city two-finger orbit.
+        scene.orbit(-(angle - this.pinch.angle), -(cy - this.pinch.y) * 0.003);
         this.pinch = { dist, x: cx, y: cy, angle };
         return;
       }
       if (this.pan && prev) {
-        const dx = event.clientX - this.pan.x;
-        const dy = event.clientY - this.pan.y;
-        if (Math.abs(dx) + Math.abs(dy) > 5) this.pan.moved = true;
+        const dx = event.clientX - prev.x;
+        const dy = event.clientY - prev.y;
+        if (!this.pan.armed) {
+          this.pan.holdX += dx;
+          this.pan.holdY += dy;
+          if (Math.hypot(this.pan.holdX, this.pan.holdY) < 8) return;
+          this.pan.armed = true;
+          this.pan.moved = true;
+          return;
+        }
+        if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) this.pan.moved = true;
         if (this.pan.moved) {
-          if (this.pan.rotate) scene.rotate(-(event.clientX - prev.x) * 0.006);
-          else scene.pan(event.clientX - prev.x, event.clientY - prev.y);
+          if (this.pan.orbit) {
+            if (this.pan.touch) {
+              const span = Math.max(280, Math.min(window.innerWidth, window.innerHeight));
+              scene.orbit(-(dx / span) * 2.15, -(dy / span) * 1.3);
+            } else {
+              scene.orbit(-dx * 0.005, -dy * 0.003);
+            }
+          } else scene.pan(dx, dy);
         }
         return;
       }
@@ -1018,7 +1076,7 @@ export class ParkView {
       }
       const pan = this.pan;
       this.pan = null;
-      if (pan && !pan.moved && event.type === "pointerup" && event.button !== 2) this.click(event.clientX, event.clientY);
+      if (pan && !pan.moved && event.type === "pointerup" && event.button !== 2 && event.button !== 1) this.click(event.clientX, event.clientY);
     };
     canvas.addEventListener("pointerup", end);
     canvas.addEventListener("pointercancel", end);
@@ -1508,7 +1566,15 @@ export class ParkView {
     if (act === "enter") this.open();
     else if (act === "close-gate") this.hideGate();
     else if (act === "back") this.close();
-    else if (act === "stats") this.toggleStats(!this.statsOpen);
+    else if (act === "pan") {
+      this.hooks.togglePan();
+      this.syncCamButtons();
+      this.hooks.sound("click");
+    } else if (act === "orbit") {
+      this.hooks.toggleOrbit();
+      this.syncCamButtons();
+      this.hooks.sound("click");
+    } else if (act === "stats") this.toggleStats(!this.statsOpen);
     else if (act === "board") this.toggleBoard(!this.boardOpen);
     else if (act === "goals") this.toggleGoals(!this.goalsOpen);
     else if (act === "walk") {

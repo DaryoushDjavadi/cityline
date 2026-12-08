@@ -574,6 +574,8 @@ export class Game {
       endBuild: () => this.zooView.setBuilding(false),
       frame: () => this.zooView.frame(),
       flash: (text) => this.flash(text),
+      togglePan: () => this.setPanMode(!this.panMode),
+      toggleOrbit: () => this.setOrbitMode(!this.orbitMode),
     });
     bindAudioControls();
     this.bindInput();
