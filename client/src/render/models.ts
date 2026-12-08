@@ -1242,8 +1242,13 @@ export function buildWakeGeometry(): THREE.BufferGeometry {
   return geo;
 }
 
+/** Soft whitewater strip for shoreline surf (scaled/rotated per instance). */
 export function buildFoamGeometry(): THREE.BufferGeometry {
-  return compose([{ shape: "sphere", x: 0, y: 0.03, z: 0, sx: 0.9, sy: 0.07, sz: 0.35, color: 0xf4f7fb }]);
+  return compose([
+    { shape: "sphere", x: 0, y: 0.04, z: 0, sx: 1.15, sy: 0.08, sz: 0.42, color: 0xf7fbff },
+    { shape: "sphere", x: 0.35, y: 0.035, z: 0.02, sx: 0.7, sy: 0.06, sz: 0.28, color: 0xeef6fc },
+    { shape: "sphere", x: -0.32, y: 0.03, z: -0.02, sx: 0.62, sy: 0.055, sz: 0.24, color: 0xf2f8fd },
+  ]);
 }
 
 export function buildGrassTuftGeometry(): THREE.BufferGeometry {

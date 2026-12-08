@@ -417,9 +417,10 @@ export class CityRenderer {
     );
     this.foam = mesh(
       buildFoamGeometry(),
-      new THREE.MeshBasicMaterial({ color: 0xf4f8fb, transparent: true, opacity: 0.7, depthWrite: false }),
-      220,
+      new THREE.MeshBasicMaterial({ color: 0xf4f8fb, transparent: true, opacity: 0.62, depthWrite: false }),
+      420,
     );
+    this.foam.renderOrder = 2;
     this.tufts = mesh(buildGrassTuftGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }), 400);
     this.rainPositions = new Float32Array(900 * 3);
     for (let i = 0; i < 900; i += 1) {
@@ -1715,8 +1716,58 @@ export class CityRenderer {
     this.finish(this.cranes, count);
   }
 
+  /** Soft surf / whitewater along the beach, pulsing toward the sea. */
   private paintFoam(): void {
-    this.finish(this.foam, 0);
+    if (!this.shown || this.quality.level === "low" || this.foamCells.length === 0) {
+      this.finish(this.foam, 0);
+      return;
+    }
+    const city = this.shown;
+    const t = this.seaTime;
+    const cap = 400;
+    let n = 0;
+    // Skip every other beach cell on medium so the strip stays light.
+    const stride = this.quality.level === "medium" ? 2 : 1;
+    for (let i = 0; i < this.foamCells.length && n < cap; i += stride) {
+      const index = this.foamCells[i]!;
+      const { x, y } = cellCoords(city, index);
+      const world = cellToWorld(city, x, y);
+      const dir = waterDir(city, x, y);
+      // Elongate along the shore (perpendicular to the water normal).
+      const yaw = Math.atan2(dir.dx, dir.dy) + Math.PI / 2;
+      const phase = x * 0.41 + y * 0.33 + index * 0.07;
+      const swell = 0.5 + 0.5 * Math.sin(t * 1.45 + phase);
+      const crest = Math.max(0, Math.sin(t * 1.15 + phase * 1.25));
+      const push = 1.4 + crest * 2.6 + swell * 0.5;
+      const ox = dir.dx * push;
+      const oz = dir.dy * push;
+      const y0 = -0.08 + swell * 0.05 + crest * 0.04;
+      const along = 2.2 + swell * 1.4 + crest * 0.8;
+      const across = 0.55 + crest * 0.55;
+      this.put(this.foam, n, world.x + ox, y0, world.z + oz, along, 1, across, yaw, 0xffffff);
+      n += 1;
+      if (n >= cap) break;
+      // Secondary wash closer to the sand when the crest breaks.
+      if (crest > 0.2) {
+        const back = 0.45 + (1 - crest) * 0.7;
+        this.put(
+          this.foam,
+          n,
+          world.x + dir.dx * push * back,
+          y0 + 0.01,
+          world.z + dir.dy * push * back,
+          along * 0.72,
+          1,
+          across * 0.7,
+          yaw,
+          0xe8f2fa,
+        );
+        n += 1;
+      }
+    }
+    const mat = this.foam.material as THREE.MeshBasicMaterial;
+    mat.opacity = 0.28 + 0.34 * (0.55 + 0.45 * Math.sin(t * 1.05));
+    this.finish(this.foam, n);
   }
 
   private paintPlanes(): void {
