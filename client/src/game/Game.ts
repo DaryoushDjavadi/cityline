@@ -172,6 +172,8 @@ const HINTS: Partial<Record<ToolId, string>> = {
   inspect: "Lupe: Straßen, Häuser und fahrende Autos anklicken.",
   road: `Straße ziehen. Gerade oder eine rechtwinklige Ecke. ${COST.road} € pro Feld, über Wasser automatisch eine Brücke für ${COST.bridge} €.`,
   fill: `Land aufschütten, ${COST.fill} € pro blaues Wasserfeld auf der Karte (Küste, Fluss, See). Das Meer außerhalb der Karte hat keine Felder.`,
+  flatten: `Gelände einebenen, ${COST.flatten} € pro Feld. Unebene Hänge werden zum flachen Baupad. Ziehen geht.`,
+  raise: `Gelände anheben, ${COST.raise} € pro Stufe (max. 5). Die Stufe wird eben. Ziehen formt eine Fläche.`,
   cottage: `${BUILDINGS.cottage.name}, direkt an einer Straße. ${BUILDINGS.cottage.cost} €.`,
   apartments: `${BUILDINGS.apartments.name}, direkt an einer Straße. ${BUILDINGS.apartments.cost} €.`,
   tower: `${BUILDINGS.tower.name}, direkt an einer Straße. ${BUILDINGS.tower.cost} €.`,
@@ -781,6 +783,8 @@ export class Game {
         const kind = SERVICES[used];
         if (kind) return placeBlockReason(self.city, index, "service", { kind });
         if (BUILDINGS[used as keyof typeof BUILDINGS]) return placeBlockReason(self.city, index, "build");
+        if (used === "flatten") return placeBlockReason(self.city, index, "sculpt", { mode: "flat" });
+        if (used === "raise") return placeBlockReason(self.city, index, "sculpt", { mode: "raise" });
         return placeBlockReason(self.city, index, used as "line");
       },
       canHarbor(x: number, y: number): boolean {
@@ -2006,7 +2010,7 @@ export class Game {
     this.strokeComplete = true;
     if (this.tool === "fill") {
       this.stroke = [cellIndex(this.city, cell.x, cell.y)];
-    } else if (this.tool === "road" || this.tool === "line" || this.tool === "pipe" || this.tool === "bulldoze" || this.erasing) {
+    } else if (this.tool === "road" || this.tool === "line" || this.tool === "pipe" || this.tool === "bulldoze" || this.tool === "flatten" || this.tool === "raise" || this.erasing) {
       const stroke = lineStroke(this.city, this.anchor.x, this.anchor.y, cell.x, cell.y);
       this.stroke = stroke.cells;
       this.strokeComplete = stroke.complete;
@@ -2024,7 +2028,7 @@ export class Game {
   }
 
   private refreshPreview(): void {
-    const linked = this.tool === "road" || this.tool === "line" || this.tool === "pipe" || this.tool === "bulldoze" || this.erasing;
+    const linked = this.tool === "road" || this.tool === "line" || this.tool === "pipe" || this.tool === "bulldoze" || this.tool === "flatten" || this.tool === "raise" || this.erasing;
     const broken = linked && (!this.strokeComplete || this.strokeHasGap());
     const legal: boolean[] = [];
     const supplied: boolean[] = [];
@@ -2083,7 +2087,7 @@ export class Game {
   private commit(): void {
     const preview = this.stroke;
     const stripping = this.erasing;
-    const linked = this.tool === "road" || this.tool === "line" || this.tool === "pipe" || this.tool === "bulldoze" || stripping;
+    const linked = this.tool === "road" || this.tool === "line" || this.tool === "pipe" || this.tool === "bulldoze" || this.tool === "flatten" || this.tool === "raise" || stripping;
     const broken = linked && (!this.strokeComplete || this.strokeHasGap());
     const legal: number[] = [];
     let running = 0;
@@ -2178,6 +2182,8 @@ export class Game {
     if (this.tool === "line") return placeBlockReason(this.city, index, "line") ?? "Keine gültige Fläche unter dem Zeiger.";
     if (this.tool === "pipe") return placeBlockReason(this.city, index, "pipe") ?? "Keine gültige Fläche unter dem Zeiger.";
     if (this.tool === "bulldoze") return placeBlockReason(this.city, index, "bulldoze") ?? "Keine gültige Fläche unter dem Zeiger.";
+    if (this.tool === "flatten") return placeBlockReason(this.city, index, "sculpt", { mode: "flat" }) ?? "Keine gültige Fläche unter dem Zeiger.";
+    if (this.tool === "raise") return placeBlockReason(this.city, index, "sculpt", { mode: "raise" }) ?? "Keine gültige Fläche unter dem Zeiger.";
     if (BUILDINGS[this.tool as keyof typeof BUILDINGS]) {
       return placeBlockReason(this.city, index, "build") ?? "Keine gültige Fläche unter dem Zeiger.";
     }
@@ -2193,6 +2199,8 @@ export class Game {
     if (kind) return serviceInfo(kind)?.name ?? "Dieses Gebäude";
     if (this.tool === "road") return "Straße";
     if (this.tool === "fill") return "Aufschütten";
+    if (this.tool === "flatten") return "Einebenen";
+    if (this.tool === "raise") return "Anheben";
     if (this.tool === "line") return "Stromleitung";
     if (this.tool === "pipe") return "Wasserrohr";
     return "Das";
@@ -2202,6 +2210,8 @@ export class Game {
     if (this.tool === "inspect") return false;
     if (this.tool === "road") return canPlace(this.city, index, "road");
     if (this.tool === "fill") return canPlace(this.city, index, "fill");
+    if (this.tool === "flatten") return canPlace(this.city, index, "sculpt", { mode: "flat" });
+    if (this.tool === "raise") return canPlace(this.city, index, "sculpt", { mode: "raise" });
     if (BUILDINGS[this.tool as keyof typeof BUILDINGS]) return canPlace(this.city, index, "build");
     if (this.tool === "line") return canPlace(this.city, index, "line");
     if (this.tool === "pipe") return canPlace(this.city, index, "pipe");
@@ -2252,6 +2262,8 @@ export class Game {
   private cost(): number {
     if (this.tool === "road") return COST.road;
     if (this.tool === "fill") return COST.fill;
+    if (this.tool === "flatten") return COST.flatten;
+    if (this.tool === "raise") return COST.raise;
     const building = BUILDINGS[this.tool as keyof typeof BUILDINGS];
     if (building) return building.cost;
     if (this.tool === "line") return COST.line;
@@ -2263,6 +2275,8 @@ export class Game {
   private command(cells: number[]): Command {
     if (this.tool === "road") return { type: "road", cells };
     if (this.tool === "fill") return { type: "fill", cells };
+    if (this.tool === "flatten") return { type: "sculpt", mode: "flat", cells };
+    if (this.tool === "raise") return { type: "sculpt", mode: "raise", cells };
     const building = BUILDINGS[this.tool as keyof typeof BUILDINGS];
     if (building) return { type: "build", cells, kind: building.id };
     if (this.tool === "line") return { type: "line", cells };
@@ -2685,7 +2699,11 @@ export class Game {
           ? placeBlockReason(this.city, index, "build")
           : this.tool === "road" || this.tool === "fill" || this.tool === "bulldoze"
             ? placeBlockReason(this.city, index, this.tool)
-            : null;
+            : this.tool === "flatten"
+              ? placeBlockReason(this.city, index, "sculpt", { mode: "flat" })
+              : this.tool === "raise"
+                ? placeBlockReason(this.city, index, "sculpt", { mode: "raise" })
+                : null;
       if (reason) {
         this.hud.setStatus(reason);
         return;

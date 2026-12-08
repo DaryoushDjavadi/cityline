@@ -31,6 +31,8 @@ export type ToolId =
   | "inspect"
   | "road"
   | "fill"
+  | "flatten"
+  | "raise"
   | "cottage"
   | "apartments"
   | "tower"

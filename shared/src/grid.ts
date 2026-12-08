@@ -7,6 +7,10 @@ export const COST = {
   road: 40,
   bridge: 140,
   fill: 8000,
+  /** Flatten one land cell to a building pad. */
+  flatten: 90,
+  /** Raise one land cell by one step. */
+  raise: 140,
   zone: 10,
   line: 15,
   pipe: 18,

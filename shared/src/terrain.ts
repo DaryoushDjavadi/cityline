@@ -379,8 +379,26 @@ export function ensureBeaches(city: CityState): void {
   }
 }
 
+/** Manual flatten flag in city.sculpt. */
+export const SCULPT_FLAT = 0b1;
+/** Raise steps stored in bits 1–3 (0–7). */
+export const SCULPT_RAISE_SHIFT = 1;
+export const SCULPT_RAISE_MASK = 0b1110;
+export const SCULPT_RAISE_MAX = 5;
+/** World units per raise step. */
+export const SCULPT_RAISE_STEP = 0.85;
+
+export function sculptRaise(value: number): number {
+  return (value & SCULPT_RAISE_MASK) >> SCULPT_RAISE_SHIFT;
+}
+
+export function sculptIsFlat(value: number): boolean {
+  return (value & SCULPT_FLAT) !== 0;
+}
+
 export function cellFlattened(city: CityState, index: number): boolean {
   if (index < 0 || index >= city.roads.length) return false;
+  if ((city.sculpt[index] ?? 0) & SCULPT_FLAT) return true;
   if ((city.roads[index] & ROAD_FLAG) !== 0) return true;
   if (city.levels[index] > 0) return true;
   const service = city.services[index];
@@ -463,8 +481,9 @@ export function cellHeight(city: CityState, x: number, y: number): number {
   if (!inBounds(city, x, y)) return 0;
   const index = cellIndex(city, x, y);
   const raw = rawHill(city, x, y);
-  if (!cellFlattened(city, index)) return raw;
-  return 0.16 * 0.88 + raw * 0.12;
+  let height = cellFlattened(city, index) ? 0.16 * 0.88 + raw * 0.12 : raw;
+  height += sculptRaise(city.sculpt[index] ?? 0) * SCULPT_RAISE_STEP;
+  return Math.max(0, Math.min(9.5, height));
 }
 
 /** Shared-vertex height: pads flatten their corners so buildings sit level. */
@@ -494,7 +513,7 @@ export function occupancyStamp(city: CityState): number {
   let hash = 2166136261;
   for (let index = 0; index < city.roads.length; index += 1) {
     const bit = cellFlattened(city, index) ? 1 : 0;
-    hash ^= bit + city.terrain[index] * 3;
+    hash ^= bit + city.terrain[index] * 3 + (city.sculpt[index] ?? 0) * 17;
     hash = Math.imul(hash, 16777619);
   }
   return hash >>> 0;

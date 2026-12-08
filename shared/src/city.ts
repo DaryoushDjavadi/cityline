@@ -1,6 +1,16 @@
 import { chooseEvent, landmarkBlock } from "./progress.ts";
 import { buildingInfo, readBudget, refundForLevel, serviceInfo } from "./catalog.ts";
-import { ensureBeaches, isBeach, isCoastalLand, restoreMissingCoast } from "./terrain.ts";
+import {
+  ensureBeaches,
+  isBeach,
+  isCoastalLand,
+  restoreMissingCoast,
+  SCULPT_FLAT,
+  SCULPT_RAISE_MAX,
+  SCULPT_RAISE_SHIFT,
+  sculptIsFlat,
+  sculptRaise,
+} from "./terrain.ts";
 import { applyHubTrade } from "./trade.ts";
 import { applyOrder } from "./orders.ts";
 import { applyZoo, isHabitatKind } from "./zoo.ts";
@@ -185,6 +195,7 @@ export function createCity(width = GRID_SIZE, height = GRID_SIZE, opts: MapGenOp
     budget: new Uint8Array(count).fill(100),
     skills: new Uint8Array(count),
     terrain: new Uint8Array(count),
+    sculpt: new Uint8Array(count),
     posts: new Uint16Array(count * POST_SLOTS),
     demand: { residential: 70, commercial: 62, industrial: 58 },
     goals: 0,
@@ -316,7 +327,7 @@ export function placeBlockReason(
   city: CityState,
   index: number,
   action: PlaceAction,
-  extra?: { zone?: ZoneId; kind?: ServiceId },
+  extra?: { zone?: ZoneId; kind?: ServiceId; mode?: "flat" | "raise" },
 ): string | null {
   if (canPlace(city, index, action, extra)) return null;
   if (index < 0 || index >= city.roads.length) return "Außerhalb der Karte.";
@@ -330,6 +341,17 @@ export function placeBlockReason(
     if (!isWater(city, index)) return "Aufschütten nur auf Wasserfeldern.";
     if (isRoad(city, index)) return "Unter einer Brücke geht Aufschütten nicht.";
     return "Dieses Wasserfeld ist belegt.";
+  }
+  if (action === "sculpt") {
+    if (isWater(city, index)) return "Im Wasser geht das nicht — erst aufschütten.";
+    if (isBeach(city, index)) return "Am Strand bleibt die natürliche Höhe.";
+    if (extra?.mode === "flat") {
+      if (sculptIsFlat(city.sculpt[index] ?? 0)) return "Schon eingeebnet.";
+      if (structureFlattens(city, index)) return "Gebäude und Straßen sind schon eben.";
+      return "Hier geht Einebenen nicht.";
+    }
+    if (sculptRaise(city.sculpt[index] ?? 0) >= SCULPT_RAISE_MAX) return "Maximale Höhe erreicht.";
+    return "Hier geht Anheben nicht.";
   }
   if (action === "road") {
     if (isWater(city, index)) {
@@ -408,13 +430,21 @@ function orthogonalRoad(city: CityState, index: number): boolean {
   return false;
 }
 
-export type PlaceAction = "road" | "bridge" | "fill" | "zone" | "bulldoze" | "service" | "line" | "pipe" | "build";
+export type PlaceAction = "road" | "bridge" | "fill" | "sculpt" | "zone" | "bulldoze" | "service" | "line" | "pipe" | "build";
+
+/** Roads / buildings already force a flat pad (without counting manual sculpt). */
+function structureFlattens(city: CityState, index: number): boolean {
+  if ((city.roads[index] & ROAD_FLAG) !== 0) return true;
+  if (city.levels[index] > 0) return true;
+  const service = city.services[index];
+  return service !== ServiceKind.None && service !== ServiceKind.Lamp;
+}
 
 export function canPlace(
   city: CityState,
   index: number,
   action: PlaceAction,
-  extra?: { zone?: ZoneId; kind?: ServiceId },
+  extra?: { zone?: ZoneId; kind?: ServiceId; mode?: "flat" | "raise" },
 ): boolean {
   if (index < 0 || index >= city.roads.length) return false;
   if (action === "bridge" || (action === "road" && isWater(city, index))) {
@@ -422,6 +452,13 @@ export function canPlace(
   }
   if (action === "fill") {
     return isWater(city, index) && !isRoad(city, index) && city.services[index] === ServiceKind.None && city.levels[index] === 0 && city.zones[index] === Zone.None;
+  }
+  if (action === "sculpt") {
+    if (isWater(city, index) || isBeach(city, index)) return false;
+    const mode = extra?.mode ?? "flat";
+    const sculpt = city.sculpt[index] ?? 0;
+    if (mode === "flat") return !sculptIsFlat(sculpt) && !structureFlattens(city, index);
+    return sculptRaise(sculpt) < SCULPT_RAISE_MAX;
   }
   if ((action === "line" || action === "pipe") && isWater(city, index)) {
     if (city.services[index] !== ServiceKind.None || city.levels[index] > 0 || city.zones[index] !== Zone.None) return false;
@@ -527,10 +564,11 @@ export function roadCellCost(city: CityState, index: number): number {
   return isWater(city, index) ? COST.bridge : COST.road;
 }
 
-function costOf(action: PlaceAction, kind?: ServiceId): number {
+function costOf(action: PlaceAction, kind?: ServiceId, mode?: "flat" | "raise"): number {
   if (action === "road") return COST.road;
   if (action === "bridge") return COST.bridge;
   if (action === "fill") return COST.fill;
+  if (action === "sculpt") return mode === "raise" ? COST.raise : COST.flatten;
   if (action === "zone") return COST.zone;
   if (action === "line") return COST.line;
   if (action === "pipe") return COST.pipe;
@@ -738,7 +776,10 @@ export function applyCommand(city: CityState, command: Command): ApplyResult {
         continue;
       }
     }
-    const extra = command.type === "zone" ? { zone: command.zone } : undefined;
+    const extra =
+      command.type === "zone" ? { zone: command.zone }
+      : command.type === "sculpt" ? { mode: command.mode }
+      : undefined;
     if (!canPlace(city, index, command.type, extra)) {
       rejected.push(index);
       reason ??= "rejected";
@@ -747,6 +788,7 @@ export function applyCommand(city: CityState, command: Command): ApplyResult {
     const cost =
       command.type === "build" ? (buildingInfo(command.kind)?.cost ?? 0)
       : command.type === "road" ? roadCellCost(city, index)
+      : command.type === "sculpt" ? costOf("sculpt", undefined, command.mode)
       : costOf(command.type);
     if (cost > 0 && !pay(cost)) {
       rejected.push(index);
@@ -778,6 +820,14 @@ export function applyCommand(city: CityState, command: Command): ApplyResult {
       bonus += demandRebate(demand, info.cost);
     } else if (command.type === "fill") {
       city.terrain[index] = 0;
+    } else if (command.type === "sculpt") {
+      const current = city.sculpt[index] ?? 0;
+      if (command.mode === "flat") {
+        city.sculpt[index] = current | SCULPT_FLAT;
+      } else {
+        const next = Math.min(SCULPT_RAISE_MAX, sculptRaise(current) + 1);
+        city.sculpt[index] = (current & ~0b1110) | (next << SCULPT_RAISE_SHIFT) | SCULPT_FLAT;
+      }
     } else if (command.type === "line") {
       city.lines[index] = ROAD_FLAG;
     } else if (command.type === "pipe") {
