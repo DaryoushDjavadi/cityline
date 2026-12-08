@@ -215,8 +215,6 @@ export class ParkView {
   private readonly toast: HTMLElement;
   private scene: ParkScene | null = null;
   private city: CityState | null = null;
-  /** Multiplayer: lock park trains to the shared city tick (visitors stay local). */
-  private netSync = false;
   private gateCell = -1;
   private tab = "habitat";
   /** Last janitor/act counts drawn in the Personal tab (refresh the bar when they change). */
@@ -665,17 +663,9 @@ export class ParkView {
     this.hooks.mode(true);
     this.resize();
     this.update(this.city);
-    // Always prewarm locally so the park feels busy; multi only locks train clocks.
     this.scene?.crowd.prewarm(40, this.want(this.zoo()?.visitors ?? 0));
-    if (this.netSync) this.scene?.setNetClock(this.city.tick, true);
     this.renderBuild();
     this.hooks.sound("toggle");
-  }
-
-  /** Turn on tick-locked train motion for multiplayer (free walkers stay local). */
-  setNetSync(on: boolean): void {
-    this.netSync = on;
-    if (this.scene && this.city) this.scene.setNetClock(this.city.tick, on);
   }
 
   close(): void {
@@ -719,7 +709,6 @@ export class ParkView {
       return;
     }
     this.scene.sync(zoo, city.tick);
-    this.scene.setNetClock(city.tick, this.netSync);
     if (this.pendingStation >= 0) {
       const made = zoo.coasters?.find((coaster) => coaster.station === this.pendingStation && (this.pendingBp || coaster.pieces.length === 0));
       if (made) {

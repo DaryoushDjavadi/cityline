@@ -1460,7 +1460,6 @@ export class Game {
     this.leaveSocket();
     this.clearLevel();
     this.mode = "single";
-    this.parkView.setNetSync(false);
     this.playing = true;
     this.activeCityId = "look";
     this.resetUiForCityChange();
@@ -2389,7 +2388,6 @@ export class Game {
     socket.on("welcome", (payload: WelcomePayload) => {
       this.joinRetries = 0;
       this.mode = "multi";
-      this.parkView.setNetSync(true);
       this.playerId = payload.playerId;
       this.room = payload.room;
       this.playing = true;
@@ -2466,7 +2464,6 @@ export class Game {
     this.joinRetries = 0;
     this.leaveSocket();
     this.mode = "single";
-    this.parkView.setNetSync(false);
     this.playerId = "";
     this.room = "";
     this.view.setLocks(this.city, []);
@@ -3004,7 +3001,6 @@ export class Game {
     this.leaveSocket();
     this.clearLevel();
     this.mode = "single";
-    this.parkView.setNetSync(false);
     this.playing = true;
     this.activeCityId = id;
     this.resetUiForCityChange();
@@ -3162,7 +3158,6 @@ export class Game {
     }
     this.leaveSocket();
     this.mode = "single";
-    this.parkView.setNetSync(false);
     this.playing = true;
     this.resetUiForCityChange();
     const fresh = createLevelCity(level);
@@ -3537,7 +3532,6 @@ export class Game {
     this.leaveSocket();
     this.clearLevel();
     this.mode = "single";
-    this.parkView.setNetSync(false);
     this.playing = true;
     this.activeCityId = id;
     this.resetUiForCityChange();

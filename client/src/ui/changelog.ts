@@ -7,6 +7,16 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.109",
+    at: "8. Dez 2026, 22:00 Uhr",
+    title: "Achterbahnen wieder flüssig",
+    items: [
+      "Züge und Flachfahrgeschäfte laufen wieder bildgenau wie früher — auch beim Mitfahren ruckelt nichts mehr.",
+      "Im Koop sind die Wagenpositionen dafür vorerst nicht mehr zwischen den Spielern abgeglichen.",
+    ],
+  },
+
+  {
     version: "0.108",
     at: "8. Dez 2026, 21:40 Uhr",
     title: "Test-Mitspieler zum Ausprobieren",

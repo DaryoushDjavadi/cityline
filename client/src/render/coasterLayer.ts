@@ -776,15 +776,6 @@ export class CoasterLayer {
     return b.build();
   }
 
-  /** Put every train back at its station (shared clock / multiplayer catch-up). */
-  resetMotion(): void {
-    for (const train of this.trains.values()) {
-      train.s = train.stop;
-      train.dwell = 1;
-      train.speed = 0;
-    }
-  }
-
   /** Advance the trains and place cars and riders. */
   update(dt: number): void {
     const docks = this.step(dt);
