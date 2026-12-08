@@ -67,6 +67,7 @@ import {
   PAINT_COLORS,
   PAINT_COST,
   cleanCoasterName,
+  CARS_START,
   coasterCars,
   coasterPaint,
   MAX_COASTERS,
@@ -1636,7 +1637,7 @@ function applyRide(city: CityState, zoo: ZooState, op: RideOp): ApplyResult {
     const names = new Set(coasters.map((entry) => entry.name));
     let k = 1;
     while (names.has(`Achterbahn ${k}`)) k += 1;
-    const made: Coaster = { id: zoo.coasterSeq++, name: `Achterbahn ${k}`, station: op.tile, dir: op.dir, pieces: [], state: "closed", price: DEFAULT_RIDE_PRICE, riders: 0, revenue: 0 };
+    const made: Coaster = { id: zoo.coasterSeq++, name: `Achterbahn ${k}`, station: op.tile, dir: op.dir, pieces: [], state: "closed", price: DEFAULT_RIDE_PRICE, riders: 0, revenue: 0, cars: CARS_START };
     coasters.push(made);
     // A queue line from the nearest path to the station comes with it when the money is there.
     const queue = autoQueue(park, zoo.habitats, coasters, made, flatRideRefs(zoo.flats));
@@ -1664,7 +1665,7 @@ function applyRide(city: CityState, zoo: ZooState, op: RideOp): ApplyResult {
     const names = new Set(coasters.map((entry) => entry.name));
     let name = bp.name;
     for (let k = 2; names.has(name); k += 1) name = `${bp.name} ${k}`;
-    const made: Coaster = { id: zoo.coasterSeq++, name, station: op.tile, dir: op.dir, pieces: [...bp.pieces], state: "closed", price: DEFAULT_RIDE_PRICE, riders: 0, revenue: 0 };
+    const made: Coaster = { id: zoo.coasterSeq++, name, station: op.tile, dir: op.dir, pieces: [...bp.pieces], state: "closed", price: DEFAULT_RIDE_PRICE, riders: 0, revenue: 0, cars: CARS_START };
     coasters.push(made);
     let spent = cost;
     // Ratings are known right away (the layout is proven), so it can open without a test run.
