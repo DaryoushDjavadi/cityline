@@ -19,7 +19,6 @@ import {
   occupancy,
   parkIndex,
   parkXY,
-  walkable,
   type ParkHabitatRef,
   type ParkState,
   type RideRef,
@@ -407,7 +406,7 @@ export function blockGrid(park: ParkState, habitats: ParkHabitatRef[], coasters:
   return grid;
 }
 
-/** Can a station go here? Returns a reason or null. */
+/** Can a station go here? Returns a reason or null. Paths may come later. */
 export function stationProblem(grid: Uint8Array, station: number, dir: number): string | null {
   if (!Number.isInteger(station) || station < 0 || station >= PARK_TILES || !Number.isInteger(dir) || dir < 0 || dir > 3) return "coaster_blocked";
   const tiles = stationTiles(station, dir);
@@ -416,15 +415,7 @@ export function stationProblem(grid: Uint8Array, station: number, dir: number): 
   // The first track tile after the station must be on the park too.
   const first = parkXY(tiles[STATION_LEN - 1]);
   if (!inPark(first.x + DX[dir], first.y + DY[dir])) return "coaster_edge";
-  for (const tile of tiles) {
-    const { x, y } = parkXY(tile);
-    for (let d = 0; d < 4; d += 1) {
-      const nx = x + DX[d];
-      const ny = y + DY[d];
-      if (inPark(nx, ny) && walkable(grid[parkIndex(nx, ny)])) return null;
-    }
-  }
-  return "coaster_no_path";
+  return null;
 }
 
 /**
@@ -1300,7 +1291,7 @@ export function cleanCoasters(raw: unknown, park: ParkState | undefined, habitat
     const station = num(r.station, -1) | 0;
     const dir = num(r.dir) & 3;
     const grid = blockGrid(park, habitats, out);
-    if (stationProblem(grid, station, dir) && stationProblem(grid, station, dir) !== "coaster_no_path") continue;
+    if (stationProblem(grid, station, dir)) continue;
     const pieces = Array.isArray(r.pieces) ? r.pieces.filter((piece): piece is PieceKind => PIECE_KINDS.includes(piece as PieceKind)).slice(0, MAX_PIECES) : [];
     const layout = coasterLayout({ station, dir, pieces }, grid);
     const kept = pieces.slice(0, layout.valid);

@@ -250,7 +250,7 @@ const REASONS: Record<string, string> = {
   coaster_track: "Da liegt schon eine Achterbahn.",
   coaster_blocked: "Hier steht etwas im Weg.",
   coaster_edge: "Die Strecke muss im Park bleiben.",
-  coaster_no_path: "Die Station muss direkt an einem Weg stehen.",
+  coaster_no_path: "Hier passt keine Station.",
   queue_none: "Hier ist kein Platz für eine Warteschlange zwischen Weg und Station.",
   queue_blocked: "Die Warteschlange braucht freie Felder.",
   queue_long: "Die Warteschlange ist zu lang.",

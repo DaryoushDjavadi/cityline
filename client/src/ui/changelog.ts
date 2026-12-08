@@ -7,6 +7,15 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.81",
+    at: "8. Dez 2026, 20:50 Uhr",
+    title: "Achterbahn ohne Weg davor",
+    items: [
+      "Die Station einer Achterbahn braucht keinen Weg daneben mehr. Du kannst erst die Bahn setzen und den Weg danach bauen. Liegt schon ein Weg in der Nähe, entsteht die Warteschlange weiter automatisch.",
+    ],
+  },
+
+  {
     version: "0.79",
     at: "7. Dez 2026, 00:47 Uhr",
     title: "Stadt mit einem Tipp starten",
