@@ -7,6 +7,16 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.107",
+    at: "8. Dez 2026, 21:35 Uhr",
+    title: "Zwei Finger: Neigen statt nur Orbit",
+    items: [
+      "Am Handy trennt die Zwei-Finger-Geste klarer: senkrecht schieben neigt die Kamera, Drehen der Finger orbitiert, Zusammenziehen zoomt — auch wenn die Finger leicht zittern.",
+      "Stadt und Erlebnispark nutzen dieselbe Gesten-Logik.",
+    ],
+  },
+
+  {
     version: "0.106",
     at: "8. Dez 2026, 21:30 Uhr",
     title: "Pixel sanft wieder scharf",
