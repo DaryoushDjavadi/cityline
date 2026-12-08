@@ -7,6 +7,16 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.86",
+    at: "8. Dez 2026, 21:00 Uhr",
+    title: "Sanftere Grafikstil-Varianten",
+    items: [
+      "Neben Standard, Pixel-Art und Comic gibt es drei mildere Varianten zum Ausprobieren: Kontur (dezente Outlines), Cel (weiches Cell-Shading) und Pixel sanft (Palette mit feineren Pixeln und schwächeren Konturen).",
+      "Die starken Looks Pixel-Art und Comic bleiben unverändert. Stilwahl unter Nachfrage & Einstellungen › Stil.",
+    ],
+  },
+
+  {
     version: "0.79",
     at: "7. Dez 2026, 00:47 Uhr",
     title: "Stadt mit einem Tipp starten",
