@@ -730,7 +730,8 @@ export class CityRenderer {
         poles += 1;
         cables = this.layConductor(this.cables, cables, index, city.lines, world.x, world.z, raised, overlays.power ? 0.28 : 0.16, color);
         if (overlays.power) {
-          this.put(this.power, powerCount, world.x, this.heightOf(index) + 0.42, world.z, CELL_SIZE * 0.94, 0.48, CELL_SIZE * 0.94, 0, live ? 0xffd45a : 0x6a6358);
+          const surface = cellSurface(city, index);
+          this.putEuler(this.power, powerCount, world.x, surface.elev + 0.42, world.z, CELL_SIZE * 0.94, 0.48, CELL_SIZE * 0.94, surface.rx, 0, surface.rz, live ? 0xffd45a : 0x6a6358);
           powerCount += 1;
         }
       }
@@ -740,19 +741,22 @@ export class CityRenderer {
         const pipeY = isBridge(city, index) ? bridgeCrest(city, index) + 0.45 : isWater(city, index) ? 0.55 : this.heightOf(index) + 0.22;
         pipes = this.layConductor(this.pipeMesh, pipes, index, city.pipes, world.x, world.z, pipeY, overlays.water ? 0.48 : 0.35, color);
         if (overlays.water) {
-          this.put(this.water, waterCount, world.x, this.heightOf(index) + 0.36, world.z, CELL_SIZE * 0.9, 0.42, CELL_SIZE * 0.9, 0, live ? 0x4ea6e6 : 0x6a7c86);
+          const surface = cellSurface(city, index);
+          this.putEuler(this.water, waterCount, world.x, surface.elev + 0.36, world.z, CELL_SIZE * 0.9, 0.42, CELL_SIZE * 0.9, surface.rx, 0, surface.rz, live ? 0x4ea6e6 : 0x6a7c86);
           waterCount += 1;
         }
       }
 
       if (overlays.power && (city.levels[index] > 0 || city.services[index] === ServiceKind.Power || isHubService(city.services[index]))) {
         const live = (city.utility[index] & POWER_BIT) !== 0;
-        this.put(this.power, powerCount, world.x, this.heightOf(index) + 0.4, world.z, CELL_SIZE * 0.86, 0.55, CELL_SIZE * 0.86, 0, live ? 0xffe08a : 0x8a3d36);
+        const surface = cellSurface(city, index);
+        this.putEuler(this.power, powerCount, world.x, surface.elev + 0.4, world.z, CELL_SIZE * 0.86, 0.55, CELL_SIZE * 0.86, surface.rx, 0, surface.rz, live ? 0xffe08a : 0x8a3d36);
         powerCount += 1;
       }
       if (overlays.water && (city.levels[index] > 0 || city.services[index] === ServiceKind.Water || isHubService(city.services[index]))) {
         const live = (city.utility[index] & WATER_BIT) !== 0;
-        this.put(this.water, waterCount, world.x, this.heightOf(index) + 0.28, world.z, CELL_SIZE * 0.78, 0.42, CELL_SIZE * 0.78, 0, live ? 0x6cbcf0 : 0x4a5a66);
+        const surface = cellSurface(city, index);
+        this.putEuler(this.water, waterCount, world.x, surface.elev + 0.28, world.z, CELL_SIZE * 0.78, 0.42, CELL_SIZE * 0.78, surface.rx, 0, surface.rz, live ? 0x6cbcf0 : 0x4a5a66);
         waterCount += 1;
       }
 
@@ -765,7 +769,8 @@ export class CityRenderer {
           : city.zones[index] === Zone.Mine
             ? 0x7a6a5a
           : 0xd0892b;
-        this.put(this.zones, zoneCount, world.x, this.heightOf(index) + 0.08, world.z, CELL_SIZE * 0.92, 1, CELL_SIZE * 0.92, 0, color);
+        const surface = cellSurface(city, index);
+        this.putEuler(this.zones, zoneCount, world.x, surface.elev + 0.08, world.z, CELL_SIZE * 0.92, 1, CELL_SIZE * 0.92, surface.rx, 0, surface.rz, color);
         zoneCount += 1;
       }
 
@@ -873,19 +878,40 @@ export class CityRenderer {
       const world = cellToWorld(city, x, y);
       const deck = decks[slot] === true;
       const color = !legal[slot] ? 0xff6b5b : deck ? 0xc4d98a : supplied[slot] === false ? 0xffc14a : 0xb8ff4a;
-      const elev = deck ? previewDeckHeight(city, index, cells, decks) : this.heightOf(index) + 0.72;
-      this.put(this.preview, slot, world.x, elev, world.z, CELL_SIZE * 0.96, deck ? 0.28 : 0.9, CELL_SIZE * 0.96, 0, color);
+      if (deck) {
+        const elev = previewDeckHeight(city, index, cells, decks);
+        this.put(this.preview, slot, world.x, elev, world.z, CELL_SIZE * 0.96, 0.28, CELL_SIZE * 0.96, 0, color);
+        return;
+      }
+      // Sit on the sloping ground mesh (not a flat slab at cellHeight).
+      const surface = cellSurface(city, index);
+      const thick = 0.34;
+      this.putEuler(
+        this.preview,
+        slot,
+        world.x,
+        surface.elev + thick * 0.5 + 0.05,
+        world.z,
+        CELL_SIZE * 0.96,
+        thick,
+        CELL_SIZE * 0.96,
+        surface.rx,
+        0,
+        surface.rz,
+        color,
+      );
     });
     this.finish(this.preview, cells.length);
     let rings = 0;
     if (radius > 0 && cells.length > 0 && legal[0]) {
       const { x, y } = cellCoords(city, cells[0]);
       const world = cellToWorld(city, x, y);
+      const surface = cellSurface(city, cells[0]);
       const span = (radius * 2 + 1) * CELL_SIZE;
-      this.put(this.radiusRing, rings, world.x, 0.16, world.z, span, 1, span, 0, 0x7eb8e6);
+      this.put(this.radiusRing, rings, world.x, surface.elev + 0.16, world.z, span, 1, span, 0, 0x7eb8e6);
       rings += 1;
       const inner = Math.max(CELL_SIZE * 1.2, span * 0.42);
-      this.put(this.radiusRing, rings, world.x, 0.18, world.z, inner, 1, inner, 0, 0xa8d4f0);
+      this.put(this.radiusRing, rings, world.x, surface.elev + 0.18, world.z, inner, 1, inner, 0, 0xa8d4f0);
       rings += 1;
     }
     this.finish(this.radiusRing, rings);
@@ -895,7 +921,8 @@ export class CityRenderer {
     cells.forEach((index, slot) => {
       const { x, y } = cellCoords(city, index);
       const world = cellToWorld(city, x, y);
-      this.put(this.locks, slot, world.x, this.heightOf(index) + 0.24, world.z, CELL_SIZE * 0.95, 1, CELL_SIZE * 0.95, 0, 0xff9a3c);
+      const surface = cellSurface(city, index);
+      this.putEuler(this.locks, slot, world.x, surface.elev + 0.24, world.z, CELL_SIZE * 0.95, 1, CELL_SIZE * 0.95, surface.rx, 0, surface.rz, 0xff9a3c);
     });
     this.finish(this.locks, cells.length);
   }
@@ -909,7 +936,7 @@ export class CityRenderer {
     const world = cellToWorld(city, x, y);
     this.hover.visible = true;
     (this.hover.material as THREE.LineBasicMaterial).color.setHex(color);
-    this.hover.position.set(world.x, this.heightOf(index) + 0.3, world.z);
+    this.hover.position.set(world.x, cellSurface(city, index).elev + 0.3, world.z);
   }
 
   update(dt: number, target: THREE.Vector3): void {
@@ -2131,6 +2158,23 @@ const SPAN_TOP = 3.05;
 function bridgeCrest(city: CityState, index: number): number {
   if (!isBridge(city, index)) return ROAD_TOP;
   return touchesLand(city, index) ? 1.45 : SPAN_TOP;
+}
+
+/** Match a pad to the ground mesh: average corner height plus pitch/roll along the slope. */
+function cellSurface(city: CityState, index: number): { elev: number; rx: number; rz: number } {
+  const { x, y } = cellCoords(city, index);
+  const h0 = vertexHeight(city, x, y);
+  const h1 = vertexHeight(city, x + 1, y);
+  const h2 = vertexHeight(city, x + 1, y + 1);
+  const h3 = vertexHeight(city, x, y + 1);
+  const elev = (h0 + h1 + h2 + h3) * 0.25;
+  const dHx = ((h1 - h0) + (h2 - h3)) * 0.5;
+  const dHz = ((h3 - h0) + (h2 - h1)) * 0.5;
+  return {
+    elev,
+    rx: Math.atan2(dHz, CELL_SIZE),
+    rz: -Math.atan2(dHx, CELL_SIZE),
+  };
 }
 
 /** Ghost deck height for a road-over-water preview cell: ramp next to land, span over open water. */
