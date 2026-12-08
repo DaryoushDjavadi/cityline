@@ -41,6 +41,7 @@ import { rng, setWindTime, swayMaterial, tuftGeometry } from "./zooDecor.ts";
 import { CoasterLayer } from "./coasterLayer.ts";
 import { FlatLayer } from "./flatLayer.ts";
 import { StaffLayer } from "./staffLayer.ts";
+import { externalParkGeometry, loadExternalModels } from "./externalModels.ts";
 
 export const PARK_HALF = (PARK_SIZE * PARK_TILE) / 2;
 const GLYPH: Record<Reaction, { text: string; color: string }> = {
@@ -397,6 +398,7 @@ export class ParkScene {
     this.crowd.external = true;
     this.coasters.onDock = (id) => this.dockEvents.push(...this.crowd.dock(id).events);
     this.coasters.seats = (id) => (this.crowd.hasQueue(id) ? this.crowd.riding(id) : undefined);
+    void this.installExternalModels();
 
     // Build-mode helpers (hidden until a habitat is in build mode).
     const lines: number[] = [];
@@ -454,6 +456,19 @@ export class ParkScene {
   private entryInfo(zoo: ZooState, cached = false): { price: number; fair: number } {
     if (!cached) this.fairCache = parkReport(zoo)?.economy.entry.fair ?? this.fairCache;
     return { price: zoo.entry ?? ENTRY_DEFAULT, fair: this.fairCache };
+  }
+
+  /** After Kenney Coaster Kit GLBs bake, swap park stands / gate and coaster trains. */
+  private async installExternalModels(): Promise<void> {
+    await loadExternalModels();
+    for (const [kind, mesh] of this.objects) {
+      const geo = externalParkGeometry(kind);
+      if (!geo || mesh.geometry === geo) continue;
+      const previous = mesh.geometry;
+      mesh.geometry = geo;
+      previous.dispose();
+    }
+    if (this.coasters.applyExternalModels()) this.layoutKey = "";
   }
 
   /** Rebuild the layout (only when tiles/habitats changed) and the animals. */

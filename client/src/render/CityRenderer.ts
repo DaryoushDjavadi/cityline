@@ -75,6 +75,13 @@ import {
 } from "./models.ts";
 import { buildTourismModel, modelForTourism } from "./tourismModel.ts";
 import { noticeBoardGeometry } from "./parkModels.ts";
+import {
+  externalBuildingGeometry,
+  externalCarGeometry,
+  externalTreeGeometry,
+  loadExternalModels,
+} from "./externalModels.ts";
+import { clearAnimalGeometryCache } from "./zooModels.ts";
 
 const CORNER_ROT: Record<number, number> = {
   3: 0,
@@ -179,7 +186,7 @@ export class CityRenderer {
   private readonly personHeadSlot = new Map<PersonPose, number>();
   private readonly towels: THREE.InstancedMesh;
   private readonly ambient: AmbientLayer;
-  readonly zoo: ZooLayer;
+  zoo: ZooLayer;
   private zooTime = 0;
   private ambientStamp = "";
   private ambientPlannedAt = 0;
@@ -475,6 +482,8 @@ export class CityRenderer {
       this.shadowCasters.push(instances);
       this.scene.add(instances);
     }
+    // Kenney / Quaternius packs: swap in when baked (procedural stays until then).
+    void this.installExternalModels();
     const treeMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0 });
     // Trees right in front of a close camera dissolve (screen-door dither, no sorting, no CPU cost).
     const treeFade = this.treeFade;
@@ -2114,6 +2123,41 @@ export class CityRenderer {
     this.put(instances, slot, x, y, z, scale, scale, scale, rotY, color);
     if (cell >= 0 && this.births.has(cell)) this.birthSlots.push({ mesh: instances, slot, x, y, z, rotY, color, cell, base });
     this.modelSlot.set(key, slot + 1);
+  }
+
+  /** After Kenney/Quaternius GLBs bake, replace InstancedMesh geometries and redraw the static layer. */
+  private async installExternalModels(): Promise<void> {
+    await loadExternalModels();
+    let swapped = 0;
+    for (const [key, mesh] of this.models) {
+      const geo = externalBuildingGeometry(key);
+      if (!geo) continue;
+      const previous = mesh.geometry;
+      mesh.geometry = geo;
+      previous.dispose();
+      swapped += 1;
+    }
+    for (const [key, mesh] of this.treeMeshes) {
+      const geo = externalTreeGeometry(key);
+      if (!geo) continue;
+      const previous = mesh.geometry;
+      mesh.geometry = geo;
+      previous.dispose();
+      swapped += 1;
+    }
+    for (const [key, mesh] of this.carMeshes) {
+      const geo = externalCarGeometry(key);
+      if (!geo) continue;
+      const previous = mesh.geometry;
+      mesh.geometry = geo;
+      previous.dispose();
+      swapped += 1;
+    }
+    // Rebuild the city zoo batch so animals pick up Quaternius / Kenney meshes.
+    clearAnimalGeometryCache();
+    this.zoo.dispose();
+    this.zoo = new ZooLayer(this.scene);
+    if (swapped > 0) this.staticStamp = "";
   }
 
   /** Grow freshly built models in place (no full grid rebuild per frame). */

@@ -1,0 +1,327 @@
+/**
+ * Kenney (city + nature) and Quaternius (park animals) GLBs → vertex-colored BufferGeometry
+ * for the existing InstancedMesh pipeline. Procedural models stay as fallback until these load.
+ *
+ * Assets live under /models/ (CC0). See /models/licenses/.
+ */
+import * as THREE from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+
+export type ExternalKind = "building" | "tree" | "animal" | "car" | "park" | "coaster";
+
+export interface ExternalSpec {
+  /** Public URL under /models/… */
+  url: string;
+  kind: ExternalKind;
+  /** World height to scale the model to (y extent after grounding). */
+  height: number;
+  /** If set, scale by the longer XZ side instead of height (cars on the road). */
+  length?: number;
+  /** Optional yaw so the "front" matches cityline (+z forward). */
+  yaw?: number;
+}
+
+/** City building keys used by modelForZone / services catalog. */
+export const EXTERNAL_BUILDINGS: Record<string, ExternalSpec> = {
+  cottage: { url: "/models/kenney/city/building-type-a.glb", kind: "building", height: 5.6 },
+  apartments: { url: "/models/kenney/city/building-type-e.glb", kind: "building", height: 9.4 },
+  tower: { url: "/models/kenney/city/building-skyscraper-a.glb", kind: "building", height: 20.5 },
+  shop: { url: "/models/kenney/city/commercial-a.glb", kind: "building", height: 5.5 },
+  office: { url: "/models/kenney/city/commercial-e.glb", kind: "building", height: 9.2 },
+  mall: { url: "/models/kenney/city/low-detail-building-wide-a.glb", kind: "building", height: 8.4 },
+  workshop: { url: "/models/kenney/city/industrial-a.glb", kind: "building", height: 6.2 },
+  factory: { url: "/models/kenney/city/industrial-e.glb", kind: "building", height: 10.5 },
+  plant: { url: "/models/kenney/city/industrial-n.glb", kind: "building", height: 14.2 },
+};
+
+/** Forest trees (tree0…tree5). */
+export const EXTERNAL_TREES: Record<string, ExternalSpec> = {
+  tree0: { url: "/models/kenney/nature/tree_oak.glb", kind: "tree", height: 3.2 },
+  tree1: { url: "/models/kenney/nature/tree_detailed.glb", kind: "tree", height: 3.2 },
+  tree2: { url: "/models/kenney/nature/tree_fat.glb", kind: "tree", height: 3.0 },
+  tree3: { url: "/models/kenney/nature/tree_pineTallA.glb", kind: "tree", height: 3.6 },
+  tree4: { url: "/models/kenney/nature/tree_pineRoundA.glb", kind: "tree", height: 3.4 },
+  tree5: { url: "/models/kenney/nature/tree_pineDefaultA.glb", kind: "tree", height: 3.5 },
+};
+
+/** Traffic cars (Kenney Car Kit). Keys match CarKind in models.ts. */
+export const EXTERNAL_CARS: Record<string, ExternalSpec> = {
+  sedan: { url: "/models/kenney/cars/sedan.glb", kind: "car", height: 1.45, length: 4.2 },
+  hatch: { url: "/models/kenney/cars/hatchback-sports.glb", kind: "car", height: 1.4, length: 3.7 },
+  wagon: { url: "/models/kenney/cars/suv.glb", kind: "car", height: 1.7, length: 4.5 },
+  van: { url: "/models/kenney/cars/van.glb", kind: "car", height: 1.95, length: 4.6 },
+};
+
+/** Coaster trains / ride props (Kenney Coaster Kit). Track stays procedural. */
+export const EXTERNAL_COASTER: Record<string, ExternalSpec> = {
+  // Kenney nose points −z; cityline trains travel +z.
+  car: { url: "/models/kenney/coaster/coaster-train.glb", kind: "coaster", height: 0.55, length: 1.05, yaw: Math.PI },
+  rideEntrance: { url: "/models/kenney/coaster/ride-entrance.glb", kind: "coaster", height: 2.4 },
+  stationGate: { url: "/models/kenney/coaster/station-gate.glb", kind: "coaster", height: 1.5, length: 2.0 },
+};
+
+/** Park stands / furniture / gate (Kenney Coaster Kit). Keys match ParkObject. */
+export const EXTERNAL_PARK: Record<string, ExternalSpec> = {
+  food: { url: "/models/kenney/coaster/stall-food.glb", kind: "park", height: 2.15 },
+  drink: { url: "/models/kenney/coaster/stall-drinks.glb", kind: "park", height: 2.2 },
+  souvenir: { url: "/models/kenney/coaster/stall-information.glb", kind: "park", height: 2.0 },
+  toilet: { url: "/models/kenney/coaster/stall-toilets.glb", kind: "park", height: 2.0 },
+  bench: { url: "/models/kenney/coaster/bench.glb", kind: "park", height: 0.78 },
+  bin: { url: "/models/kenney/coaster/trash.glb", kind: "park", height: 0.9 },
+  entrance: { url: "/models/kenney/coaster/park-entrance.glb", kind: "park", height: 3.4, length: 4.2 },
+};
+
+/** Habitat props (Kenney Nature). */
+export const EXTERNAL_PROPS: Record<string, ExternalSpec> = {
+  tree: { url: "/models/kenney/nature/tree_simple.glb", kind: "tree", height: 2.4 },
+  plant: { url: "/models/kenney/nature/plant_bush.glb", kind: "tree", height: 0.85 },
+  rock: { url: "/models/kenney/nature/rock_largeA.glb", kind: "tree", height: 0.55 },
+}
+
+/**
+ * Zoo species → Quaternius where available, Kenney Cube Pets for megafauna the animal pack lacks.
+ * Missing species keep the procedural compose() mesh.
+ */
+export const EXTERNAL_ANIMALS: Record<string, ExternalSpec> = {
+  lion: { url: "/models/kenney/pets/animal-lion.glb", kind: "animal", height: 1.15, yaw: Math.PI },
+  elephant: { url: "/models/kenney/pets/animal-elephant.glb", kind: "animal", height: 2.0, yaw: Math.PI },
+  giraffe: { url: "/models/kenney/pets/animal-giraffe.glb", kind: "animal", height: 1.7, yaw: Math.PI },
+  zebra: { url: "/models/quaternius/zebra.glb", kind: "animal", height: 1.25, yaw: Math.PI },
+  wolf: { url: "/models/quaternius/wolf.glb", kind: "animal", height: 0.95, yaw: Math.PI / 2 },
+  monkey: { url: "/models/kenney/pets/animal-monkey.glb", kind: "animal", height: 0.85, yaw: Math.PI },
+  redpanda: { url: "/models/quaternius/fox.glb", kind: "animal", height: 0.65, yaw: Math.PI / 2 },
+  penguin: { url: "/models/quaternius/penguin.glb", kind: "animal", height: 0.7 },
+  polarbear: { url: "/models/kenney/pets/animal-polar.glb", kind: "animal", height: 1.35, yaw: Math.PI },
+  rabbit: { url: "/models/kenney/pets/animal-bunny.glb", kind: "animal", height: 0.45, yaw: Math.PI },
+  goat: { url: "/models/quaternius/sheep.glb", kind: "animal", height: 0.75, yaw: Math.PI },
+  alpaca: { url: "/models/quaternius/llama.glb", kind: "animal", height: 1.1, yaw: Math.PI },
+  bear: { url: "/models/quaternius/yeti.glb", kind: "animal", height: 1.3 },
+};
+
+const geometryCache = new Map<string, THREE.BufferGeometry>();
+const animalCache = new Map<string, THREE.BufferGeometry>();
+const propCache = new Map<string, THREE.BufferGeometry>();
+const carCache = new Map<string, THREE.BufferGeometry>();
+const coasterCache = new Map<string, THREE.BufferGeometry>();
+const parkCache = new Map<string, THREE.BufferGeometry>();
+let loading: Promise<void> | null = null;
+
+export function externalAnimalGeometry(species: string): THREE.BufferGeometry | null {
+  return animalCache.get(species) ?? null;
+}
+
+export function externalBuildingGeometry(key: string): THREE.BufferGeometry | null {
+  return geometryCache.get(key) ?? null;
+}
+
+export function externalTreeGeometry(key: string): THREE.BufferGeometry | null {
+  return geometryCache.get(key) ?? null;
+}
+
+export function externalPropGeometry(kind: string): THREE.BufferGeometry | null {
+  return propCache.get(kind) ?? null;
+}
+
+export function externalCarGeometry(kind: string): THREE.BufferGeometry | null {
+  return carCache.get(kind) ?? null;
+}
+
+export function externalCoasterGeometry(key: string): THREE.BufferGeometry | null {
+  return coasterCache.get(key) ?? null;
+}
+
+export function externalParkGeometry(kind: string): THREE.BufferGeometry | null {
+  return parkCache.get(kind) ?? null;
+}
+
+/** Load and bake every packaged model once. Safe to call multiple times. */
+export function loadExternalModels(): Promise<void> {
+  if (loading) return loading;
+  loading = (async () => {
+    const loader = new GLTFLoader();
+    const jobs: { key: string; spec: ExternalSpec; bucket: "geo" | "animal" | "prop" | "car" | "coaster" | "park" }[] = [
+      ...Object.entries(EXTERNAL_BUILDINGS).map(([key, spec]) => ({ key, spec, bucket: "geo" as const })),
+      ...Object.entries(EXTERNAL_TREES).map(([key, spec]) => ({ key, spec, bucket: "geo" as const })),
+      ...Object.entries(EXTERNAL_PROPS).map(([key, spec]) => ({ key, spec, bucket: "prop" as const })),
+      ...Object.entries(EXTERNAL_CARS).map(([key, spec]) => ({ key, spec, bucket: "car" as const })),
+      ...Object.entries(EXTERNAL_COASTER).map(([key, spec]) => ({ key, spec, bucket: "coaster" as const })),
+      ...Object.entries(EXTERNAL_PARK).map(([key, spec]) => ({ key, spec, bucket: "park" as const })),
+      ...Object.entries(EXTERNAL_ANIMALS).map(([key, spec]) => ({ key, spec, bucket: "animal" as const })),
+    ];
+    await Promise.all(
+      jobs.map(async ({ key, spec, bucket }) => {
+        try {
+          const geo = await bakeUrl(loader, spec);
+          if (bucket === "animal") {
+            geo.userData.external = true;
+            animalCache.set(key, geo);
+          } else if (bucket === "prop") {
+            geo.userData.external = true;
+            propCache.set(key, geo);
+          } else if (bucket === "car") {
+            carCache.set(key, geo);
+          } else if (bucket === "coaster") {
+            coasterCache.set(key, geo);
+          } else if (bucket === "park") {
+            parkCache.set(key, geo);
+          } else geometryCache.set(key, geo);
+        } catch (error) {
+          console.warn(`[externalModels] ${key} failed`, error);
+        }
+      }),
+    );
+  })();
+  return loading;
+}
+
+function bakeUrl(loader: GLTFLoader, spec: ExternalSpec): Promise<THREE.BufferGeometry> {
+  return new Promise((resolve, reject) => {
+    loader.load(
+      spec.url,
+      (gltf) => {
+        try {
+          resolve(bakeScene(gltf.scene, spec));
+        } catch (error) {
+          reject(error);
+        }
+      },
+      undefined,
+      reject,
+    );
+  });
+}
+
+/** Flatten a GLTF scene into one grounded, scaled, vertex-colored BufferGeometry. */
+export function bakeScene(root: THREE.Object3D, spec: ExternalSpec): THREE.BufferGeometry {
+  root.updateMatrixWorld(true);
+  const pieces: THREE.BufferGeometry[] = [];
+  root.traverse((object) => {
+    const mesh = object as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.geometry) return;
+    const source = mesh.geometry as THREE.BufferGeometry;
+    if (!source.getAttribute("position")) return;
+    const geo = source.clone();
+    paintVertexColors(geo, mesh);
+    geo.applyMatrix4(mesh.matrixWorld);
+    pieces.push(geo);
+  });
+  if (pieces.length === 0) throw new Error(`no meshes in ${spec.url}`);
+  const merged = pieces.length === 1 ? pieces[0] : mergeGeometries(pieces);
+  for (const piece of pieces) if (piece !== merged) piece.dispose();
+
+  // Ground and scale to the target height (or road length for cars).
+  merged.computeBoundingBox();
+  const box = merged.boundingBox!;
+  const size = new THREE.Vector3();
+  box.getSize(size);
+  const height = Math.max(0.001, size.y);
+  const span = Math.max(size.x, size.z, 0.001);
+  const scale = spec.length ? spec.length / span : spec.height / height;
+  const midX = (box.min.x + box.max.x) * 0.5;
+  const midZ = (box.min.z + box.max.z) * 0.5;
+  const matrix = new THREE.Matrix4()
+    .makeTranslation(-midX, -box.min.y, -midZ)
+    .premultiply(new THREE.Matrix4().makeScale(scale, scale, scale));
+  if (spec.yaw) matrix.premultiply(new THREE.Matrix4().makeRotationY(spec.yaw));
+  merged.applyMatrix4(matrix);
+  merged.computeVertexNormals();
+  merged.computeBoundingBox();
+  merged.computeBoundingSphere();
+  return merged;
+}
+
+function paintVertexColors(geometry: THREE.BufferGeometry, mesh: THREE.Mesh): void {
+  const count = geometry.getAttribute("position").count;
+  const colors = new Float32Array(count * 3);
+  const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+  const mat = materials[0] as THREE.MeshStandardMaterial | THREE.MeshBasicMaterial;
+  const base = new THREE.Color(0xffffff);
+  if (mat && "color" in mat && mat.color) base.copy(mat.color);
+
+  const map = mat && "map" in mat ? (mat.map as THREE.Texture | null) : null;
+  const uv = geometry.getAttribute("uv") as THREE.BufferAttribute | undefined;
+  if (map?.image && uv) {
+    const image = map.image as CanvasImageSource & { width: number; height: number };
+    const canvas = document.createElement("canvas");
+    canvas.width = image.width || 64;
+    canvas.height = image.height || 64;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    if (ctx) {
+      try {
+        ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+        const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+        for (let i = 0; i < count; i += 1) {
+          let u = uv.getX(i);
+          let v = uv.getY(i);
+          u = u - Math.floor(u);
+          v = v - Math.floor(v);
+          const x = Math.min(canvas.width - 1, Math.max(0, Math.floor(u * canvas.width)));
+          const y = Math.min(canvas.height - 1, Math.max(0, Math.floor((1 - v) * canvas.height)));
+          const o = (y * canvas.width + x) * 4;
+          colors[i * 3] = (data[o] / 255) * base.r;
+          colors[i * 3 + 1] = (data[o + 1] / 255) * base.g;
+          colors[i * 3 + 2] = (data[o + 2] / 255) * base.b;
+        }
+        geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+        return;
+      } catch {
+        // Cross-origin or tainted canvas — fall through to flat colour.
+      }
+    }
+  }
+  for (let i = 0; i < count; i += 1) {
+    colors[i * 3] = base.r;
+    colors[i * 3 + 1] = base.g;
+    colors[i * 3 + 2] = base.b;
+  }
+  geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+}
+
+function mergeGeometries(pieces: THREE.BufferGeometry[]): THREE.BufferGeometry {
+  let vertices = 0;
+  let indices = 0;
+  for (const piece of pieces) {
+    vertices += piece.getAttribute("position").count;
+    const index = piece.getIndex();
+    indices += index ? index.count : piece.getAttribute("position").count;
+  }
+  const position = new Float32Array(vertices * 3);
+  const normal = new Float32Array(vertices * 3);
+  const color = new Float32Array(vertices * 3);
+  const index = new Uint32Array(indices);
+  let vertex = 0;
+  let cursor = 0;
+  const tmpN = new THREE.Vector3();
+  for (const piece of pieces) {
+    if (!piece.getAttribute("normal")) piece.computeVertexNormals();
+    if (!piece.getAttribute("color")) {
+      const n = piece.getAttribute("position").count;
+      const flat = new Float32Array(n * 3);
+      flat.fill(1);
+      piece.setAttribute("color", new THREE.BufferAttribute(flat, 3));
+    }
+    const positions = piece.getAttribute("position") as THREE.BufferAttribute;
+    const normals = piece.getAttribute("normal") as THREE.BufferAttribute;
+    const colors = piece.getAttribute("color") as THREE.BufferAttribute;
+    const base = vertex;
+    for (let slot = 0; slot < positions.count; slot += 1) {
+      position.set([positions.getX(slot), positions.getY(slot), positions.getZ(slot)], (vertex + slot) * 3);
+      tmpN.set(normals.getX(slot), normals.getY(slot), normals.getZ(slot));
+      normal.set([tmpN.x, tmpN.y, tmpN.z], (vertex + slot) * 3);
+      color.set([colors.getX(slot), colors.getY(slot), colors.getZ(slot)], (vertex + slot) * 3);
+    }
+    vertex += positions.count;
+    const pieceIndex = piece.getIndex();
+    if (pieceIndex) {
+      for (let slot = 0; slot < pieceIndex.count; slot += 1) index[cursor++] = pieceIndex.getX(slot) + base;
+    } else {
+      for (let slot = 0; slot < positions.count; slot += 1) index[cursor++] = base + slot;
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.BufferAttribute(position, 3));
+  geometry.setAttribute("normal", new THREE.BufferAttribute(normal, 3));
+  geometry.setAttribute("color", new THREE.BufferAttribute(color, 3));
+  geometry.setIndex(new THREE.BufferAttribute(index, 1));
+  return geometry;
+}

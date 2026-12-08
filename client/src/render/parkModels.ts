@@ -5,6 +5,7 @@
 import * as THREE from "three";
 import type { ParkObject } from "../../../shared/src/index.ts";
 import { acacia, ballPart as ball, box, compose, conifer, cylPart as cyl, pitch, type Part } from "./models.ts";
+import { externalParkGeometry } from "./externalModels.ts";
 
 const WOOD = 0x8a5a34;
 const WOOD_LIGHT = 0xb07c4c;
@@ -219,6 +220,8 @@ const BUILDERS: Record<Exclude<ParkObject, "path">, () => Part[]> = {
 const cache = new Map<string, THREE.BufferGeometry>();
 
 export function parkObjectGeometry(kind: Exclude<ParkObject, "path">): THREE.BufferGeometry {
+  const external = externalParkGeometry(kind);
+  if (external) return external;
   let geometry = cache.get(kind);
   if (!geometry) {
     geometry = compose(BUILDERS[kind]());

@@ -7,6 +7,18 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.113",
+    at: "9. Dez 2026, 0:40 Uhr",
+    title: "Kenney- & Quaternius-Modelle",
+    items: [
+      "Stadt: Häuser, Läden, Hochhäuser und Industrie aus dem Kenney City Kit; Wälder aus dem Nature Kit; Autos aus dem Car Kit (CC0).",
+      "Park/Zoo: Tiere von Quaternius plus Kenney Cube Pets; Büsche/Steine/Bäume im Gehege aus dem Nature Kit.",
+      "Achterbahn-Wagen, Ride-Eingang und Park-Stände/Tor aus dem Kenney Coaster Kit (Schiene bleibt prozedural).",
+      "Procedural-Meshes bleiben Fallback, bis die Packs geladen sind.",
+    ],
+  },
+
+  {
     version: "0.112",
     at: "9. Dez 2026, 0:20 Uhr",
     title: "Zu Fuß bauen und auswählen",
