@@ -5,7 +5,7 @@ import { CityRenderer } from "../render/CityRenderer.ts";
 import { buildLookCity, hourToTick } from "../render/lookCity.ts";
 import { loadGfxPreset, saveGfxPreset, type GfxPreset } from "../render/quality.ts";
 import { RtsCamera } from "../render/RtsCamera.ts";
-import { createHud, type ToolId } from "../ui/hud.ts";
+import { createHud, type LobbyPlayerCard, type ToolId } from "../ui/hud.ts";
 import { playSfx, unlockAudio, updateAudioScene } from "../audio/sfx.ts";
 import { sampleAudioScene } from "../audio/scene.ts";
 import { bindAudioControls } from "../ui/audioPanel.ts";
@@ -64,6 +64,7 @@ import {
   loadCitySlot,
   loadOrCreateClientId,
   mergeRoomLists,
+  type OnlinePlayerEntry,
   employeesAt,
   evaluateLevel,
   farmActionAvailable,
@@ -161,6 +162,7 @@ import {
   profileStats,
   type PlayerProfile,
 } from "../ui/profiles.ts";
+import { listSeenPlayers, rememberPlayers } from "../ui/seenPlayers.ts";
 import { isCompactHud, onCompactHudChange } from "../ui/layout.ts";
 
 const AUTO_SAVE_MS = (() => {
@@ -3462,12 +3464,15 @@ export class Game {
       thumb: slot.thumb,
     }));
     let remote: RoomListEntry[] = [];
+    let online: OnlinePlayerEntry[] = [];
     try {
-      const [rooms, host] = await Promise.all([
+      const [rooms, players, host] = await Promise.all([
         fetch(apiUrl("/api/rooms"), { cache: "no-store" }).then((response) => response.json() as Promise<RoomListEntry[]>),
+        fetch(apiUrl("/api/players"), { cache: "no-store" }).then((response) => response.json() as Promise<OnlinePlayerEntry[]>).catch(() => [] as OnlinePlayerEntry[]),
         fetch(apiUrl("/api/host")).then((response) => response.json() as Promise<{ urls: string[] }>),
       ]);
       remote = rooms;
+      online = Array.isArray(players) ? players : [];
       this.lastRoomCodes = rooms.map((entry) => entry.code);
       this.lastRooms = rooms.map((entry) => ({ code: entry.code, players: entry.players }));
       if (isDevServer) {
@@ -3480,8 +3485,58 @@ export class Game {
       this.hud.setHost(isDevServer ? "Der Koop-Server antwortet nicht. Eine lokale Stadt geht trotzdem. Koop braucht den Server auf diesem Rechner, Port 8787." : "Der Koop-Server antwortet gerade nicht. Eine lokale Stadt geht trotzdem.");
     }
     this.hud.setRooms(mergeRoomLists(local, remote));
+    this.hud.setLobbyPlayers(this.buildLobbyPlayers(online));
     this.hud.setContinueVisible(local.length > 0);
     this.refreshProfileStats();
+  }
+
+  private buildLobbyPlayers(online: OnlinePlayerEntry[]): LobbyPlayerCard[] {
+    const profiles = listProfiles(localStorage);
+    const selfName = (this.hud.playerName() || profiles.find((entry) => entry.id === this.profileId)?.name || "").trim();
+    const selfKey = selfName.toLocaleLowerCase("de-DE");
+    const profileByName = new Map(
+      profiles.map((profile) => [profile.name.toLocaleLowerCase("de-DE"), profile] as const),
+    );
+    rememberPlayers(localStorage, online.map((entry) => entry.name));
+    const seen = listSeenPlayers(localStorage);
+    const cards = new Map<string, LobbyPlayerCard>();
+
+    for (const entry of online) {
+      const key = entry.name.toLocaleLowerCase("de-DE");
+      const profile = profileByName.get(key);
+      cards.set(key, {
+        name: entry.name,
+        online: true,
+        city: entry.city,
+        code: entry.code,
+        players: entry.players,
+        color: profile?.color,
+        self: key === selfKey,
+      });
+    }
+
+    for (const profile of profiles) {
+      const key = profile.name.toLocaleLowerCase("de-DE");
+      if (cards.has(key)) continue;
+      cards.set(key, {
+        name: profile.name,
+        online: false,
+        color: profile.color,
+        self: key === selfKey,
+      });
+    }
+
+    for (const name of seen) {
+      const key = name.toLocaleLowerCase("de-DE");
+      if (cards.has(key)) continue;
+      cards.set(key, { name, online: false, self: key === selfKey });
+    }
+
+    return [...cards.values()].sort((a, b) => {
+      if (a.online !== b.online) return a.online ? -1 : 1;
+      if (a.self !== b.self) return a.self ? -1 : 1;
+      return a.name.localeCompare(b.name, "de");
+    });
   }
 
   private async deleteSavedCity(code: string): Promise<void> {

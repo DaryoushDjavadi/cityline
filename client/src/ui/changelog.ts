@@ -7,6 +7,16 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.96",
+    at: "8. Dez 2026, 20:40 Uhr",
+    title: "Hauptmenü: Tab Spieler",
+    items: [
+      "Im Hauptmenü gibt es neben Städte den Tab Spieler. Dort siehst du alle bekannten Namen: Profile auf dem Gerät und zuletzt gesehene Mitspieler.",
+      "Wer gerade online ist, steht ganz oben — mit grünem Status, Punkt-Icon und der Stadt, in der gespielt wird. Ist noch Platz frei, kannst du direkt beitreten.",
+    ],
+  },
+
+  {
     version: "0.95",
     at: "8. Dez 2026, 20:35 Uhr",
     title: "Kleine Brandung am Ufer",

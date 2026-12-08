@@ -43,6 +43,16 @@ export interface RoomListing {
   thumb?: string;
   /** Names of players currently in the room. */
   hosts?: string[];
+  /** Names of players currently in a live room. */
+  hosts?: string[];
+}
+
+/** Someone currently connected in any live room (free play or level). */
+export interface OnlinePlayerListing {
+  name: string;
+  city: string;
+  code: string;
+  players: number;
 }
 
 export function loadCity(code: string): CityState | null {
