@@ -6,6 +6,14 @@ import { buildLookCity, hourToTick } from "../render/lookCity.ts";
 import { loadGfxPreset, saveGfxPreset, type GfxPreset } from "../render/quality.ts";
 import { RtsCamera } from "../render/RtsCamera.ts";
 import { resolveTwoFingerCam, sampleTwoFingers } from "../input/twoFingerCam.ts";
+import {
+  DEMO_BUDDY_ID,
+  DEMO_BUDDY_NAME,
+  DemoBuddy,
+  LOCAL_SELF_ID,
+  loadDemoBuddyPref,
+  saveDemoBuddyPref,
+} from "./demoBuddy.ts";
 import { createHud, type LobbyPlayerCard, type ToolId } from "../ui/hud.ts";
 import { playSfx, unlockAudio, updateAudioScene } from "../audio/sfx.ts";
 import { sampleAudioScene } from "../audio/scene.ts";
@@ -374,6 +382,7 @@ export class Game {
     onRoomNameChange: (value) => saveLastRoomName(value),
     onQuality: (preset) => this.setQuality(preset),
     onRelaxed: (on) => this.applyLocal({ type: "relaxed", on }),
+    onDemoBuddy: (on) => this.setDemoBuddy(on),
     onSave: () => {
       void this.saveCurrentCity();
     },
@@ -452,6 +461,10 @@ export class Game {
   private rosterOpen = false;
   private chatOpen = false;
   private peers: PublicPlayer[] = [];
+  /** Real socket peers (without the local Testgast). */
+  private netPeers: PublicPlayer[] = [];
+  private readonly demoBuddy = new DemoBuddy();
+  private lastDemoPaint = 0;
   private rosterSig = "";
   private chatLog: ChatMessage[] = [];
   private chatUnread = 0;
@@ -662,6 +675,7 @@ export class Game {
     this.paintVignette();
     this.hud.setRoomName(suggestCityName(this.knownCodes()));
     this.bootProfiles();
+    if (loadDemoBuddyPref()) this.setDemoBuddy(true);
     this.setTool("inspect");
     this.canvas.tabIndex = 0;
     this.canvas.focus({ preventScroll: true });
@@ -1286,6 +1300,7 @@ export class Game {
       this.parkView.frame(dt);
       this.emitPresence(time, true);
       this.emitRidePresence(time, true);
+      this.tickDemoBuddy(time);
       requestAnimationFrame((next) => this.frame(next));
       return;
     }
@@ -1297,6 +1312,7 @@ export class Game {
     this.view.update(dt, this.camera.target);
     this.view.lastUpdateMs = performance.now() - updateStart;
     this.view.render(this.camera.camera);
+    this.tickDemoBuddy(time);
     this.paintPeerCursors();
     if (time - this.lastAudioScene > 250) {
       this.lastAudioScene = time;
@@ -2393,7 +2409,7 @@ export class Game {
         this.lastSave = performance.now();
       }
       this.playerSlot = payload.slot ?? 0;
-      this.renderPlayers(payload.players);
+      this.applyNetPlayers(payload.players);
       this.loadChat(payload.chat);
       this.rememberWorker(false);
       this.beginSession(Boolean(payload.level));
@@ -2411,7 +2427,7 @@ export class Game {
       if (payload.level) this.applyLevelSync(payload.level);
       this.publish(payload.meta);
     });
-    socket.on("players", (payload: { players: PublicPlayer[] }) => this.renderPlayers(payload.players));
+    socket.on("players", (payload: { players: PublicPlayer[] }) => this.applyNetPlayers(payload.players));
     socket.on("chat", (payload: unknown) => {
       const message = parseChatMessage(payload);
       if (message) this.receiveChat(message, false);
@@ -2458,6 +2474,7 @@ export class Game {
     this.hud.setMode("Singleplayer");
     this.hud.setPlayers("");
     this.peers = [];
+    this.netPeers = [];
     this.rosterSig = "";
     this.remoteCursors.clear();
     this.hud.setPeerCursors([]);
@@ -2466,8 +2483,9 @@ export class Game {
     this.parkView.setPeers([], { id: "", name: this.hud.playerName(), slot: 0 });
     this.lastRideId = -2;
     this.lastRideSeat = -2;
-    this.hud.setRoster([], "Du spielst allein.");
     this.parkView.setPeerActivity([]);
+    if (this.demoBuddy.enabled) this.paintPresence(performance.now());
+    else this.hud.setRoster([], "Du spielst allein.");
     this.resetChat();
     this.hud.setLobbyBackVisible(this.playing);
     if (wasMulti) {
@@ -2483,20 +2501,98 @@ export class Game {
     this.resetChat();
   }
 
+  private setDemoBuddy(on: boolean): void {
+    saveDemoBuddyPref(on);
+    this.demoBuddy.setEnabled(on, performance.now(), this.city);
+    this.hud.setDemoBuddy(on);
+    this.lastDemoPaint = 0;
+    if (on) {
+      this.paintPresence(performance.now());
+      this.flash(`${DEMO_BUDDY_NAME} ist da (Test — schaut nur, baut nie).`);
+    } else {
+      this.remoteCursors.delete(DEMO_BUDDY_ID);
+      if (this.mode === "multi") this.paintPresence(performance.now());
+      else {
+        this.peers = [];
+        this.rosterSig = "";
+        this.hud.setPeerDoing([]);
+        this.hud.setPeerCursors([]);
+        this.view.setPeers([]);
+        this.parkView.setPeers([], { id: "", name: this.hud.playerName(), slot: 0 });
+        this.parkView.setPeerActivity([]);
+        this.hud.setPlayers("");
+        this.hud.setRoster([], "Du spielst allein.");
+      }
+      this.flash("Test-Mitspieler aus.");
+    }
+  }
+
+  private tickDemoBuddy(time: number): void {
+    if (!this.demoBuddy.enabled) return;
+    if (time - this.lastDemoPaint < 320) return;
+    this.lastDemoPaint = time;
+    this.paintPresence(time);
+  }
+
+  private applyNetPlayers(players: PublicPlayer[]): void {
+    this.netPeers = players.filter((player) => player.id !== DEMO_BUDDY_ID);
+    this.paintPresence(performance.now());
+  }
+
+  private isSelfPlayer(id: string): boolean {
+    if (id === this.playerId && this.playerId) return true;
+    return this.mode !== "multi" && id === LOCAL_SELF_ID;
+  }
+
+  private localSelfPlayer(): PublicPlayer {
+    const activity = this.presenceActivity();
+    const ride = this.parkView.isOpen ? this.parkView.ridePresence() : { rideId: -1, rideSeat: -1 };
+    return {
+      id: this.playerId || LOCAL_SELF_ID,
+      name: this.hud.playerName() || "Du",
+      slot: this.playerSlot,
+      lookX: this.camera.target.x,
+      lookZ: this.camera.target.z,
+      doing: activity.doing,
+      focus: activity.focus,
+      rideId: ride.rideId,
+      rideSeat: ride.rideSeat,
+    };
+  }
+
+  /** Merge socket peers with optional local Testgast and refresh HUD / park marks. */
+  private paintPresence(now: number): void {
+    const demo = this.demoBuddy.sample(now, this.city);
+    let list = this.netPeers.filter((player) => player.id !== DEMO_BUDDY_ID);
+    if (demo) {
+      const hasSelf = list.some((player) => this.isSelfPlayer(player.id) || (this.playerId !== "" && player.id === this.playerId));
+      if (!hasSelf && this.mode !== "multi") list = [this.localSelfPlayer(), ...list];
+      else if (!hasSelf && this.mode === "multi" && this.playerId) {
+        // Room list sometimes arrives before self; keep demo visible anyway.
+        list = [this.localSelfPlayer(), ...list];
+      }
+      list = [...list.filter((player) => player.id !== DEMO_BUDDY_ID), demo];
+    }
+    this.renderPlayers(list);
+    if (demo) this.remoteCursors.set(DEMO_BUDDY_ID, { name: demo.name, x: demo.lookX, z: demo.lookZ });
+    else this.remoteCursors.delete(DEMO_BUDDY_ID);
+  }
+
   private renderPlayers(players: PublicPlayer[]): void {
     this.peers = players;
-    const self = players.find((player) => player.id === this.playerId);
-    if (self) this.playerSlot = self.slot;
+    const self = players.find((player) => this.isSelfPlayer(player.id));
+    if (self && this.mode === "multi") this.playerSlot = self.slot;
     const living = new Set(players.map((player) => player.id));
     for (const id of [...this.remoteCursors.keys()]) {
-      if (!living.has(id)) this.remoteCursors.delete(id);
+      if (!living.has(id) && id !== DEMO_BUDDY_ID) this.remoteCursors.delete(id);
+      else if (!living.has(id) && !this.demoBuddy.enabled) this.remoteCursors.delete(id);
     }
     this.view.setPeers(
       players
-        .filter((player) => player.id !== this.playerId)
+        .filter((player) => !this.isSelfPlayer(player.id))
         .map((player) => ({ x: player.lookX, z: player.lookZ })),
     );
-    const others = players.filter((player) => player.id !== this.playerId);
+    const others = players.filter((player) => !this.isSelfPlayer(player.id));
     this.hud.setPeerDoing(
       others
         .filter((player) => player.doing)
@@ -2510,9 +2606,10 @@ export class Game {
         focus: player.focus ?? "",
       })),
     );
+    const selfId = self?.id || this.playerId || LOCAL_SELF_ID;
     this.parkView.setPeers(
       players
-        .filter((player) => player.id !== this.playerId)
+        .filter((player) => !this.isSelfPlayer(player.id))
         .map((player) => ({
           id: player.id,
           name: player.name,
@@ -2520,7 +2617,7 @@ export class Game {
           rideId: player.rideId ?? -1,
           rideSeat: player.rideSeat ?? -1,
         })),
-      { id: this.playerId, name: this.hud.playerName(), slot: this.playerSlot },
+      { id: selfId, name: this.hud.playerName(), slot: this.playerSlot },
     );
     const signature = players
       .map((player) => `${player.id}:${player.name}:${player.doing ?? ""}:${player.focus ?? ""}:${player.rideId ?? -1}:${player.rideSeat ?? -1}`)
@@ -2529,25 +2626,37 @@ export class Game {
     this.rosterSig = signature;
     if (players.length === 0) {
       this.hud.setPlayers("");
-      this.hud.setRoster([], "Niemand ist verbunden.");
+      this.hud.setRoster([], this.mode === "multi" ? "Niemand ist verbunden." : "Du spielst allein.");
       this.hud.setPeerDoing([]);
       return;
     }
-    this.hud.setPlayers(players.length > 1 ? `${players.length}/2 verbunden` : `${players.length}/2 wartet`);
+    const hasDemo = players.some((player) => player.id === DEMO_BUDDY_ID);
+    const liveCount = players.filter((player) => player.id !== DEMO_BUDDY_ID).length;
+    if (this.mode === "multi") {
+      this.hud.setPlayers(liveCount > 1 ? `${liveCount}/2 verbunden` : `${liveCount}/2 wartet`);
+    } else {
+      this.hud.setPlayers(hasDemo ? "Testgast dabei" : "");
+    }
     this.hud.setRoster(
       players.map((player) => ({
         id: player.id,
-        name: player.name,
-        self: player.id === this.playerId,
+        name: player.id === DEMO_BUDDY_ID ? `${player.name} (Test)` : player.name,
+        self: this.isSelfPlayer(player.id),
         present: true,
         doing: (player.rideId ?? -1) >= 0 ? "Mitfahren" : player.doing || undefined,
       })),
-      players.length > 1 ? "Ihr seid zu zweit in diesem Raum." : "Noch warte auf die zweite Person.",
+      hasDemo
+        ? `${DEMO_BUDDY_NAME} ist lokal da — schaut Panels an und fährt mit, baut nie.`
+        : liveCount > 1
+          ? "Ihr seid zu zweit in diesem Raum."
+          : this.mode === "multi"
+            ? "Noch warte auf die zweite Person."
+            : "Du spielst allein.",
     );
     if (this.mode === "multi") {
       this.hud.setChatEnabled(
         true,
-        players.length > 1 ? "Ihr schreibt in diesem Raum." : "Noch warte auf die zweite Person.",
+        liveCount > 1 ? "Ihr schreibt in diesem Raum." : "Noch warte auf die zweite Person.",
       );
     }
   }
@@ -2812,7 +2921,14 @@ export class Game {
   }
 
   private paintPeerCursors(): void {
-    if (this.mode !== "multi" || this.remoteCursors.size === 0) {
+    if (this.remoteCursors.size === 0) {
+      if (this.peerCursorsPainted) {
+        this.hud.setPeerCursors([]);
+        this.peerCursorsPainted = false;
+      }
+      return;
+    }
+    if (this.mode !== "multi" && !this.demoBuddy.enabled) {
       if (this.peerCursorsPainted) {
         this.hud.setPeerCursors([]);
         this.peerCursorsPainted = false;
