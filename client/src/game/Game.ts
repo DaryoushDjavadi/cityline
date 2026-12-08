@@ -1574,13 +1574,13 @@ export class Game {
     const target = event.target as HTMLElement | null;
     if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
     if (down && !event.ctrlKey && !event.metaKey && !event.altKey) {
-      // Age-of-Empires-style: 1–9 opens a build category, R T Z U I O picks from its palette.
+      // Categories 1–6 (slim menu); R T Z U I O picks from the open palette.
       const digit = /^Digit([0-9])$/.exec(event.code)?.[1];
       if (digit === "0") {
         this.setTool("inspect");
         return;
       }
-      if (digit && Number(digit) >= 1 && Number(digit) <= 9) {
+      if (digit && Number(digit) >= 1 && Number(digit) <= 6) {
         this.hud.selectBuildCategory(Number(digit) - 1);
         return;
       }
@@ -2358,6 +2358,7 @@ export class Game {
     document.body.dataset.waterNet = live.water ? "on" : "off";
     this.hud.setOverlays(live);
     this.hud.setStats(meta, (bit) => goalProgress(this.city, bit));
+    this.hud.setBuildUnlock(meta.progress?.rank ?? 0, this.playKind === "level");
     this.lastStats = meta.stats;
     this.life.update(this.city, meta);
     this.orders.update(this.city);

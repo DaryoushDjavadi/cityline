@@ -255,6 +255,8 @@ export interface Hud {
   setOverlays: (overlays: { zones: boolean; power: boolean; water: boolean }) => void;
   setQuality: (preset: "auto" | "high" | "medium" | "low") => void;
   setLockedTools: (locks: Partial<Record<ToolId, string | null>>) => void;
+  /** Free-city rank for build-menu progressive disclosure; levelMode shows every tile. */
+  setBuildUnlock: (rank: number, levelMode?: boolean) => void;
   /** Build hotkeys: 1–9 opens a category palette (and the menu). */
   selectBuildCategory: (index: number) => void;
   /** Palette hotkey (R T Z U I O) → tool, or null. */
@@ -1196,6 +1198,9 @@ export function createHud(events: HudControls): Hud {
     },
     setLockedTools(locks) {
       buildMenu.setLocked(locks);
+    },
+    setBuildUnlock(rank, levelMode = false) {
+      buildMenu.setUnlock(rank, levelMode);
     },
     selectBuildCategory(index) {
       if (!menuOpen) {

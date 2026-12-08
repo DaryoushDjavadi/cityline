@@ -7,6 +7,16 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.80",
+    at: "8. Dez 2026, 20:15 Uhr",
+    title: "Baumenü entschlackt",
+    items: [
+      "Weniger Kategorien (Straßen, Wohnen, Arbeit, Versorgung, Stadt, Zoo) — Werkzeuge, Handel, Öffentlich und Wahrzeichen stecken in Straßen bzw. Stadt.",
+      "Am Anfang nur die wichtigsten Gebäude; dichtere Häuser, große Betriebe, Hafen, Uni und Wahrzeichen erscheinen mit dem Stadt-Rang. Im Level-Modus bleibt alles wählbar. Erlebnispark unverändert.",
+    ],
+  },
+
+  {
     version: "0.79",
     at: "7. Dez 2026, 00:47 Uhr",
     title: "Stadt mit einem Tipp starten",
