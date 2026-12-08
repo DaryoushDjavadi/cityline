@@ -7,6 +7,15 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.80",
+    at: "8. Dez 2026, 20:45 Uhr",
+    title: "Bau-Vorschau folgt dem Gelände",
+    items: [
+      "Die quadratischen Platzhalter beim Bauen (grün/gelb/rot) und die blauen Reichweiten-/Leitungs-Markierungen liegen auf der Geländeoberfläche und kippen mit der Anhöhe mit, statt flach durch den Hang zu schneiden.",
+    ],
+  },
+
+  {
     version: "0.79",
     at: "7. Dez 2026, 00:47 Uhr",
     title: "Stadt mit einem Tipp starten",
