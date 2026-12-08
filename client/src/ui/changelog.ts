@@ -7,6 +7,16 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.85",
+    at: "8. Dez 2026, 21:00 Uhr",
+    title: "Bürger-Feedback-Tafel in der Stadt",
+    items: [
+      "Neben Rathaus, Park oder einer zentralen Straße steht eine hölzerne Feedback-Tafel. Ein Klick (Lupe) öffnet Lob, Beschwerden und Wünsche der Einwohner — aus dem echten Stadtzustand (Strom, Wasser, Nahrung, Verkehr, Parks, Jobs, Zufriedenheit).",
+      "Im Detail siehst du Ort und Zahlen; „Zum Ort“ fliegt die Kamera hin. Escape schließt die Tafel. Im Koop ist der Inhalt deterministisch.",
+    ],
+  },
+
+  {
     version: "0.79",
     at: "7. Dez 2026, 00:47 Uhr",
     title: "Stadt mit einem Tipp starten",

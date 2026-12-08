@@ -26,4 +26,5 @@ export * from "./tourism.ts";
 export * from "./coaster.ts";
 export * from "./flat.ts";
 export * from "./feedback.ts";
+export * from "./cityFeedback.ts";
 export * from "./walk.ts";

@@ -4137,6 +4137,30 @@ body[data-ride="on"] #park-view .pk-stats, body[data-ride="on"] #park-fx, body[d
   background: linear-gradient(180deg, rgba(58, 40, 24, 0.96), rgba(42, 30, 18, 0.96)); border: 1px solid rgba(232, 190, 120, 0.45); box-shadow: 0 14px 36px rgba(12, 8, 4, 0.4);
 }
 .pk-fb[hidden] { display: none; }
+#city-fb.city-fb {
+  position: fixed;
+  z-index: 6;
+  right: 14px;
+  top: 96px;
+  width: min(400px, calc(100vw - 28px));
+  max-height: calc(100vh - 178px);
+  pointer-events: auto;
+}
+body[data-look="shot"] #city-fb,
+body[data-park="on"] #city-fb,
+body[data-walk="on"] #city-fb { display: none !important; }
+body[data-city-fb="on"] #demand,
+body[data-city-fb="on"] #inspector { display: none; }
+@media (max-width: 700px), (max-height: 520px) {
+  #city-fb.city-fb {
+    left: 8px;
+    right: 8px;
+    top: auto;
+    bottom: 78px;
+    width: auto;
+    max-height: min(52vh, 420px);
+  }
+}
 .pk-fb .fb-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .pk-fb h3 { margin: 0; display: flex; align-items: center; gap: 7px; font-size: 15px; color: #f0cd7d; }
 .pk-fb .fb-x { width: 34px; height: 34px; border-radius: 10px; font: inherit; font-size: 20px; line-height: 1; cursor: pointer; color: #f6ecd8; border: 1px solid rgba(232, 205, 150, 0.3); background: rgba(255, 240, 210, 0.08); }

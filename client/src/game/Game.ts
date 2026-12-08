@@ -10,6 +10,7 @@ import { playSfx, unlockAudio, updateAudioScene } from "../audio/sfx.ts";
 import { sampleAudioScene } from "../audio/scene.ts";
 import { bindAudioControls } from "../ui/audioPanel.ts";
 import { CityLife } from "../ui/cityLife.ts";
+import { CityFeedbackBoard } from "../ui/cityFeedbackBoard.ts";
 import { OrderBoardView } from "../ui/orderBoard.ts";
 import { ZooView } from "../ui/zooView.ts";
 import { currentStyle, setStyle as setGfxStyle, type GfxStyle } from "../render/styleFx.ts";
@@ -382,6 +383,7 @@ export class Game {
   private lastSave = 0;
   private lastShipments: { cell: number; due: number; money: number; food: number }[] = [];
   private life!: CityLife;
+  private cityFb!: CityFeedbackBoard;
   private orders!: OrderBoardView;
   private zooView!: ZooView;
   private parkView!: ParkView;
@@ -459,6 +461,26 @@ export class Game {
       },
       locks: (locks) => this.hud.setLockedTools(locks),
       opened: () => {
+        this.cityFb?.toggle(false);
+        this.orders?.toggle(false);
+        this.zooView?.hide();
+        this.parkView?.hideGate();
+        this.focus = null;
+        this.hud.hideInspect();
+        this.setRosterOpen(false);
+        this.setChatOpen(false);
+        this.setBriefOpen(false);
+        if (isCompactHud()) {
+          this.hud.setDemandOpen(false);
+          this.hud.setMenuOpen(false);
+        }
+      },
+    });
+    this.cityFb = new CityFeedbackBoard({
+      sound: (cue) => playSfx(cue),
+      locate: (target) => this.locateCityFeedback(target),
+      opened: () => {
+        this.life.toggle(false);
         this.orders?.toggle(false);
         this.zooView?.hide();
         this.parkView?.hideGate();
@@ -478,6 +500,7 @@ export class Game {
       sound: (cue) => playSfx(cue),
       opened: () => {
         this.life.toggle(false);
+        this.cityFb?.toggle(false);
         this.zooView?.hide();
         this.parkView?.hideGate();
         this.focus = null;
@@ -497,6 +520,7 @@ export class Game {
       flash: (text) => this.flash(text),
       opened: () => {
         this.life.toggle(false);
+        this.cityFb?.toggle(false);
         this.orders.toggle(false);
         this.focus = null;
         this.hud.hideInspect();
@@ -547,6 +571,7 @@ export class Game {
       opened: () => {
         this.cancelWalkStart();
         this.life.toggle(false);
+        this.cityFb.toggle(false);
         this.orders.toggle(false);
         this.zooView.hide();
         this.focus = null;
@@ -1608,6 +1633,10 @@ export class Game {
         this.cancelWalkStart();
         return;
       }
+      if (this.cityFb.isOpen) {
+        this.cityFb.toggle(false);
+        return;
+      }
       if (this.orders.isOpen()) {
         this.orders.toggle(false);
         return;
@@ -1793,6 +1822,11 @@ export class Game {
 
   /** Prefer buildings/services over cars when the cell under the pointer is occupied. */
   private pickInspect(): void {
+    if (this.view.pickNoticeBoard(this.camera.camera, this.pointer.x, this.pointer.y)) {
+      playSfx("click");
+      this.cityFb.toggle(true);
+      return;
+    }
     const cell = this.anchor;
     const car = this.view.pickCar(this.camera.camera, this.pointer.x, this.pointer.y);
     if (cell) {
@@ -1804,6 +1838,16 @@ export class Game {
     }
     if (car) this.showCar(car);
     else if (cell) this.showCell(cell);
+  }
+
+  private locateCityFeedback(target: { tile: number; label: string }): void {
+    if (!Number.isFinite(target.tile) || target.tile < 0) return;
+    const { x, y } = cellCoords(this.city, target.tile);
+    const world = cellToWorld(this.city, x, y);
+    playSfx("click");
+    this.camera.focusNear(world.x, world.z);
+    this.flash(target.label);
+    if (isCompactHud()) this.cityFb.toggle(false);
   }
 
   private cellHasStructure(index: number): boolean {
@@ -2360,6 +2404,7 @@ export class Game {
     this.hud.setStats(meta, (bit) => goalProgress(this.city, bit));
     this.lastStats = meta.stats;
     this.life.update(this.city, meta);
+    this.cityFb.update(this.city);
     this.orders.update(this.city);
     this.zooView.update(this.city);
     this.parkView.update(this.city);
@@ -2891,6 +2936,7 @@ export class Game {
   private setRosterOpen(open: boolean): void {
     if (open) {
       this.life.toggle(false);
+      this.cityFb.toggle(false);
       this.orders.toggle(false);
       this.focus = null;
       this.hud.hideInspect();

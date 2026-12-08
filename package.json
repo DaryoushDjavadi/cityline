@@ -1,6 +1,6 @@
 {
   "name": "cityline",
-  "version": "0.79.0",
+  "version": "0.85.0",
   "private": true,
   "workspaces": [
     "client",
@@ -55,7 +55,8 @@
     "tourism-tests": "tsx scripts/tourism-tests.ts",
     "tourismuszentrum-playtest": "tsx scripts/tourismuszentrum-shots.mts",
     "looping-form-playtest": "tsx scripts/looping-form-shots.mts",
-    "schienen-ueber-gehege-playtest": "tsx scripts/schienen-ueber-gehege-shots.mts"
+    "schienen-ueber-gehege-playtest": "tsx scripts/schienen-ueber-gehege-shots.mts",
+    "city-feedback-tests": "tsx scripts/city-feedback-tests.ts"
   },
   "devDependencies": {
     "concurrently": "^9.2.1",
