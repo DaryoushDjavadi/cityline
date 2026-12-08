@@ -7,6 +7,16 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.84",
+    at: "8. Dez 2026, 20:34 Uhr",
+    title: "Gelände einebenen und anheben",
+    items: [
+      "Unter Werkzeuge: Einebenen (90 €/Feld) macht Hänge flach wie ein Baupad — gut für Straßen und Häuser.",
+      "Anheben (140 €/Stufe, max. 5) hebt Land an und hält die Stufe eben. Ziehen formt eine Fläche. Strand und Wasser bleiben ausgenommen.",
+    ],
+  },
+
+  {
     version: "0.79",
     at: "7. Dez 2026, 00:47 Uhr",
     title: "Stadt mit einem Tipp starten",

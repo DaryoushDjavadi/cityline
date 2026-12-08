@@ -129,6 +129,16 @@ export function parseCommand(raw: unknown): Command | null {
     if (!Array.isArray(command.cells)) return null;
     return { type: command.type, cells: command.cells.filter((cell) => Number.isInteger(cell)) as number[] };
   }
+  if (command.type === "sculpt") {
+    if (!Array.isArray(command.cells)) return null;
+    const mode = (raw as { mode?: unknown }).mode;
+    if (mode !== "flat" && mode !== "raise") return null;
+    return {
+      type: "sculpt",
+      mode,
+      cells: command.cells.filter((cell) => Number.isInteger(cell)) as number[],
+    };
+  }
   if (command.type === "strip") {
     if (!Array.isArray(command.cells) || (command.layer !== "line" && command.layer !== "pipe")) return null;
     return {

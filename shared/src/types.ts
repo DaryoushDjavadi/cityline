@@ -104,6 +104,11 @@ export interface CityState {
   skills: Uint8Array;
   /** 1 = lake or river. Building clears trees, not this water. */
   terrain: Uint8Array;
+  /**
+   * Terrain sculpt: bit 0 = flattened pad, bits 1–3 = raise steps (0–7).
+   * Missing/zero on old saves = natural hills.
+   */
+  sculpt: Uint8Array;
   /** Per home, POST_SLOTS adults. 0 = unemployed, otherwise workplace index + 1. */
   posts: Uint16Array;
   demand: Demand;
@@ -123,6 +128,7 @@ export type Command =
   | { type: "road"; cells: number[] }
   | { type: "bridge"; cells: number[] }
   | { type: "fill"; cells: number[] }
+  | { type: "sculpt"; cells: number[]; mode: "flat" | "raise" }
   | { type: "build"; cells: number[]; kind: string }
   | { type: "zone"; cells: number[]; zone: ZoneId }
   | { type: "bulldoze"; cells: number[] }
@@ -177,8 +183,16 @@ export interface PublicPlayer {
 }
 
 export const POST_SLOTS = 8;
-export const CELL_STRIDE = 10;
+export const CELL_STRIDE = 11;
 const LEGACY_STRIDE = 5;
+
+function detectCellStride(count: number, length: number): number {
+  const postTail = count * POST_SLOTS * 2;
+  for (const stride of [CELL_STRIDE, 10, 9, 8, LEGACY_STRIDE]) {
+    if (length === count * stride || length === count * stride + postTail) return stride;
+  }
+  return CELL_STRIDE;
+}
 
 export function packCells(state: CityState): Uint8Array {
   const count = state.width * state.height;
@@ -196,6 +210,7 @@ export function packCells(state: CityState): Uint8Array {
     out[offset + 7] = state.budget[index];
     out[offset + 8] = state.skills[index];
     out[offset + 9] = state.terrain[index];
+    out[offset + 10] = state.sculpt[index] ?? 0;
   }
   const view = new DataView(out.buffer);
   for (let index = 0; index < state.posts.length; index += 1) view.setUint16(cells + index * 2, state.posts[index], true);
@@ -204,8 +219,9 @@ export function packCells(state: CityState): Uint8Array {
 
 export function unpackCells(state: CityState, packed: Uint8Array): void {
   const count = state.width * state.height;
-  const stride = packed.length === count * LEGACY_STRIDE ? LEGACY_STRIDE : packed.length === count * 8 ? 8 : packed.length === count * 9 ? 9 : CELL_STRIDE;
+  const stride = detectCellStride(count, packed.length);
   if (packed.length < count * stride) return;
+  if (state.sculpt.length !== count) state.sculpt = new Uint8Array(count);
   for (let index = 0; index < count; index += 1) {
     const offset = index * stride;
     state.roads[index] = packed[offset];
@@ -218,6 +234,7 @@ export function unpackCells(state: CityState, packed: Uint8Array): void {
     state.budget[index] = stride < 8 ? 100 : packed[offset + 7];
     state.skills[index] = stride < 9 ? 0 : packed[offset + 8];
     state.terrain[index] = stride < 10 ? 0 : packed[offset + 9];
+    state.sculpt[index] = stride < 11 ? 0 : packed[offset + 10];
   }
   const tail = packed.length - count * stride;
   state.posts.fill(0);
