@@ -6,6 +6,7 @@
  */
 import * as THREE from "three";
 import { box, compose, type Part } from "./models.ts";
+import { externalAnimalGeometry, externalPropGeometry } from "./externalModels.ts";
 
 const EYE = 0x1c1a18;
 const NOSE = 0x2e2622;
@@ -408,11 +409,28 @@ export function animalGeometry(species: string, detail = 1): { model: AnimalMode
   const hit = cache.get(key);
   if (hit) return hit;
   const model = (MODELS[species] ?? MODELS.goat)();
+  const external = detail === 1 ? externalAnimalGeometry(species) : null;
+  if (external) {
+    // Quaternius / Kenney body; tiny hidden pattern so BatchedMesh still gets a valid overlay geo.
+    const stub = compose([box(0, 0.01, 0, 0.001, 0.001, 0.001, 0x000000)]);
+    const entry = { model, body: external, pattern: stub };
+    cache.set(key, entry);
+    return entry;
+  }
   // Overlay pieces are pushed slightly outward so they never z-fight the body.
   const pattern = model.pattern.map((part) => ({ ...part, sx: part.sx * 1.04 + 0.006, sy: part.sy * 1.04 + 0.006, sz: part.sz * 1.04 + 0.006 }));
   const entry = { model, body: compose(model.body, detail), pattern: compose(pattern, detail) };
   cache.set(key, entry);
   return entry;
+}
+
+/** Drop cached animal meshes so a late-loaded external pack can replace them. */
+export function clearAnimalGeometryCache(): void {
+  for (const entry of cache.values()) {
+    if (!entry.body.userData?.external) entry.body.dispose();
+    entry.pattern.dispose();
+  }
+  cache.clear();
 }
 
 export function animalModel(species: string): AnimalModel {
@@ -494,6 +512,11 @@ const ITEM_PARTS: Record<string, (fill: number) => Part[]> = {
 };
 
 export function itemGeometry(kind: string, fill = 100): THREE.BufferGeometry {
+  // Food/water bowls keep fill-level animation via procedural parts.
+  if (kind !== "food" && kind !== "water") {
+    const external = externalPropGeometry(kind);
+    if (external) return external;
+  }
   return compose((ITEM_PARTS[kind] ?? ITEM_PARTS.rock)(fill));
 }
 

@@ -96,7 +96,10 @@ export class ZooLayer {
   private grassKey = "";
   private readonly grassPer: number;
 
+  private readonly scene: THREE.Scene;
+
   constructor(scene: THREE.Scene, grassPer?: number) {
+    this.scene = scene;
     this.grassPer = grassPer ?? (gfxProfile(loadGfxPreset(), window.devicePixelRatio || 1).level === "low" ? 28 : 90);
     this.grass = new THREE.InstancedMesh(tuftGeometry(6, 9), swayMaterial(0.8), GRASS_SITES * this.grassPer);
     this.grass.count = 0;
@@ -129,6 +132,18 @@ export class ZooLayer {
     this.batch.visible = false;
     for (const [key, geometry] of entries) this.geo.set(key, this.batch.addGeometry(geometry));
     scene.add(this.batch);
+  }
+
+  /** Remove GPU objects (city view recreates this layer after external models load). */
+  dispose(): void {
+    this.scene.remove(this.batch, this.grass);
+    this.batch.dispose();
+    this.grass.dispose();
+    this.material.dispose();
+    this.geo.clear();
+    this.pools.clear();
+    this.used.clear();
+    this.poses.clear();
   }
 
   /** Next free instance of a geometry (pooled; grows on demand). */

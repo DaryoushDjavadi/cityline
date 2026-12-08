@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.113",
+    at: "9. Dez 2026, 0:40 Uhr",
+    title: "Kenney- & Quaternius-Modelle",
+    items: [
+      "Stadt: Häuser, Läden, Hochhäuser und Industrie aus dem Kenney City Kit; Wälder aus dem Nature Kit (CC0).",
+      "Park/Zoo: Tiere von Quaternius (Wolf, Zebra, Pinguin, …) plus Kenney Cube Pets für Löwe, Elefant, Giraffe & Co.; Büsche/Steine/Bäume im Gehege aus dem Nature Kit.",
+      "Procedural-Meshes bleiben Fallback, bis die Packs geladen sind.",
+    ],
+  },
+
+  {
     version: "0.111",
     at: "8. Dez 2026, 23:20 Uhr",
     title: "Gelände-Werkzeuge wieder im Menü",
