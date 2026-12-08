@@ -7,11 +7,21 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.80",
+    at: "8. Dez 2026, 20:05 Uhr",
+    title: "Orbit am Handy feiner",
+    items: [
+      "Drehen (Orbit) am Touch reagiert ruhiger: kleine Wackler zählen nicht als Zug, die Empfindlichkeit richtet sich nach der Bildschirmgröße.",
+      "Zwei Finger in der Stadt: Pinch und Drehen kämpfen weniger gegeneinander; Neigen nur noch bei klarem Hoch-/Runterziehen; leichter Zwei-Finger-Schub, wenn die Mitte der Finger klar wandert.",
+    ],
+  },
+
+  {
     version: "0.79",
     at: "7. Dez 2026, 00:47 Uhr",
     title: "Stadt mit einem Tipp starten",
     items: [
-      "Ein Tipp oder Klick auf die Stadt-Karte (auch auf das Vorschaubild) startet sofort. Währenddessen zeigt die Karte und ein Hinweis „Lädt…“, weitere Klicks sind gesperrt. Schlägt der Start fehl oder dauert er länger als 15 Sekunden, kommt eine Meldung und du kannst es noch einmal versuchen. Dasselbe gilt für Beitreten und „Stadt starten“.",
+      "Ein Tipp oder Klick auf die Stadt-Karte (auch auf das Vorschaubild) startet sofort. Währenddessen zeigt die Karte und ein Hinweis „Lädt…“, weitere Klicks sind gesperrt. Schlägt der Start fehl oder dauert er länger als 15 Sekunden, erscheint eine Meldung und du kannst es noch einmal versuchen. Dasselbe gilt für Beitreten und „Stadt starten“.",
     ],
   },
 

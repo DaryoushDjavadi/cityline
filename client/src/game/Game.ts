@@ -429,7 +429,17 @@ export class Game {
   private panMode = false;
   private orbitMode = false;
   private readonly pointers = new Map<number, { x: number; y: number }>();
-  private pinch: { dist: number; midX: number; midY: number; distance: number; angle: number; azimuth: number; polar: number } | null = null;
+  private pinch: {
+    dist: number;
+    midX: number;
+    midY: number;
+    distance: number;
+    angle: number;
+    azimuth: number;
+    polar: number;
+    lookX: number;
+    lookZ: number;
+  } | null = null;
   private pinched = false;
   private inspectDown: { x: number; y: number } | null = null;
   private lastCursor = 0;
@@ -1645,6 +1655,8 @@ export class Game {
         angle: Math.atan2(b.y - a.y, b.x - a.x),
         azimuth: this.camera.azimuth,
         polar: this.camera.polar,
+        lookX: this.camera.target.x,
+        lookZ: this.camera.target.z,
       };
       this.canvas.setPointerCapture(event.pointerId);
       return;
@@ -1661,7 +1673,16 @@ export class Game {
       this.canvas.setPointerCapture(event.pointerId);
       return;
     }
-    if (this.camera.begin(event.button, event.clientX, event.clientY, this.panMode, this.orbitMode)) {
+    if (
+      this.camera.begin(
+        event.button,
+        event.clientX,
+        event.clientY,
+        this.panMode,
+        this.orbitMode,
+        event.pointerType !== "mouse",
+      )
+    ) {
       if (event.button === 0) {
         this.anchor = this.pick(event);
         this.canvas.setPointerCapture(event.pointerId);
@@ -1704,7 +1725,8 @@ export class Game {
       const dx = event.clientX - this.inspectDown.x;
       const dy = event.clientY - this.inspectDown.y;
       if (Math.hypot(dx, dy) >= 12) {
-        this.camera.begin(0, this.inspectDown.x, this.inspectDown.y, true);
+        // Already past the 12px pan threshold — keep mouse-style arming so the first move applies.
+        this.camera.begin(0, this.inspectDown.x, this.inspectDown.y, true, false, false);
         this.camera.move(event.clientX, event.clientY);
       }
     }
@@ -1846,14 +1868,47 @@ export class Game {
     if (!this.pinch || this.pointers.size < 2) return;
     const [a, b] = this.pinchPoints();
     const dist = Math.hypot(b.x - a.x, b.y - a.y);
+    const midX = (a.x + b.x) / 2;
     const midY = (a.y + b.y) / 2;
-    if (this.pinch.dist > 8 && dist > 8) {
-      this.camera.setDistance(this.pinch.distance * (this.pinch.dist / dist));
-    }
     const angle = Math.atan2(b.y - a.y, b.x - a.x);
+    const scale = this.pinch.dist > 8 && dist > 8 ? this.pinch.dist / dist : 1;
+    const dAngle = angle - this.pinch.angle;
+    const dMidX = midX - this.pinch.midX;
+    const dMidY = midY - this.pinch.midY;
+    const pinchLog = Math.abs(Math.log(Math.max(scale, 1e-4)));
+    const twist = Math.abs(dAngle);
+
+    // Soft weights so pinch-zoom and finger-twist stop fighting each other on phones.
+    const zoomGate = pinchLog > 0.03 && pinchLog > twist * 0.35 ? 1 : Math.min(1, pinchLog / 0.07) * 0.5;
+    const rotateGate = twist > 0.012 ? 1 : twist / 0.012;
+    // Pitch only when the midpoint slides vertically without much twist/pinch.
+    const tiltGate =
+      Math.abs(dMidY) > 12 && twist < 0.1 && pinchLog < 0.07
+        ? Math.min(1, (Math.abs(dMidY) - 12) / 48)
+        : Math.abs(dMidY) > 28 && twist < 0.18
+          ? 0.3
+          : 0;
+
     this.camera.azimuth = this.pinch.azimuth;
     this.camera.polar = this.pinch.polar;
-    this.camera.orbit(-(angle - this.pinch.angle), -(midY - this.pinch.midY) * 0.003);
+    this.camera.lookAt(this.pinch.lookX, this.pinch.lookZ);
+
+    if (zoomGate > 0.05) {
+      const soft = 1 + (scale - 1) * (0.5 + 0.5 * zoomGate);
+      this.camera.setDistance(this.pinch.distance * soft);
+    } else {
+      this.camera.setDistance(this.pinch.distance);
+    }
+
+    this.camera.orbit(-dAngle * rotateGate * 0.9, -dMidY * 0.0022 * tiltGate);
+
+    // Two-finger drag pans only when the midpoint clearly slides (not during a pure twist/pinch).
+    const midSlide = Math.hypot(dMidX, dMidY);
+    const panGate =
+      midSlide > 10 && twist < 0.2 && pinchLog < 0.09 ? Math.min(1, (midSlide - 10) / 40) : 0;
+    if (panGate > 0.05) {
+      this.camera.nudge(-dMidX * 0.8 * panGate, -dMidY * (tiltGate > 0.25 ? 0.1 : 0.55) * panGate);
+    }
   }
 
   private updateStroke(cell: { x: number; y: number }): void {

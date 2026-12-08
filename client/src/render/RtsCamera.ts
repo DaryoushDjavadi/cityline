@@ -28,6 +28,11 @@ export class RtsCamera {
   private readonly keys = new Set<string>();
   private dragging: "pan" | "orbit" | null = null;
   private dragMoved = false;
+  /** Touch needs a small dead-zone so a tap does not count as an orbit drag. */
+  private touchDrag = false;
+  private armed = false;
+  private holdX = 0;
+  private holdY = 0;
   private lastX = 0;
   private lastY = 0;
   private viewW = 1;
@@ -59,13 +64,17 @@ export class RtsCamera {
     if (code === "KeyE") this.azimuth -= ROTATE_TAP;
   }
 
-  begin(button: number, x: number, y: number, panMode = false, orbitMode = false): boolean {
+  begin(button: number, x: number, y: number, panMode = false, orbitMode = false, touch = false): boolean {
     if (orbitMode && button === 0) this.dragging = "orbit";
     else if (panMode && button === 0) this.dragging = "pan";
     else if (button === 2) this.dragging = "orbit";
     else if (button === 1) this.dragging = "pan";
     else return false;
     this.dragMoved = false;
+    this.touchDrag = touch;
+    this.armed = !touch;
+    this.holdX = 0;
+    this.holdY = 0;
     this.lastX = x;
     this.lastY = y;
     this.focusEase = null;
@@ -87,10 +96,27 @@ export class RtsCamera {
     const dy = y - this.lastY;
     this.lastX = x;
     this.lastY = y;
-    if (Math.abs(dx) > 1 || Math.abs(dy) > 1) this.dragMoved = true;
+    if (!this.armed) {
+      this.holdX += dx;
+      this.holdY += dy;
+      // ~8 CSS pixels: enough to ignore fat-finger jitter on phones.
+      if (Math.hypot(this.holdX, this.holdY) < 8) return;
+      this.armed = true;
+      this.dragMoved = true;
+      // Consume the dead-zone without applying it — avoids a sudden jump.
+      return;
+    }
+    if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) this.dragMoved = true;
     if (this.dragging === "orbit") {
-      this.azimuth -= dx * 0.005;
-      this.polar = clamp(this.polar - dy * 0.003, 0.38, 1.28);
+      if (this.touchDrag) {
+        // Screen-relative on phones so large/small screens feel the same; a touch softer than mouse.
+        const span = Math.max(280, Math.min(this.viewW, this.viewH));
+        this.azimuth -= (dx / span) * 2.15;
+        this.polar = clamp(this.polar - (dy / span) * 1.3, 0.38, 1.28);
+      } else {
+        this.azimuth -= dx * 0.005;
+        this.polar = clamp(this.polar - dy * 0.003, 0.38, 1.28);
+      }
       return;
     }
     this.pan(dx, dy);
@@ -98,6 +124,10 @@ export class RtsCamera {
 
   end(): void {
     this.dragging = null;
+    this.touchDrag = false;
+    this.armed = false;
+    this.holdX = 0;
+    this.holdY = 0;
   }
 
   wheel(deltaY: number, clientX?: number, clientY?: number, rect?: DOMRect): void {
