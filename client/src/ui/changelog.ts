@@ -7,6 +7,16 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.115",
+    at: "9. Dez 2026, 1:00 Uhr",
+    title: "Felsen und Geröll in der Landschaft",
+    items: [
+      "Neben Bäumen liegen jetzt Kenney-Nature-Felsen und kleineres Geröll (mehr in Alpin/Wüste).",
+      "Die alten Dodecaeder-Steine entfallen zugunsten der Rock-Meshes.",
+    ],
+  },
+
+  {
     version: "0.114",
     at: "9. Dez 2026, 0:50 Uhr",
     title: "Kenney Mini Characters für Besucher",

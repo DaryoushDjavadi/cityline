@@ -69,6 +69,20 @@ export const EXTERNAL_TREES: Record<string, ExternalSpec> = {
   tree5: { url: "/models/kenney/nature/tree_pineDefaultA.glb", kind: "tree", height: 3.5 },
 };
 
+/** Landscape rocks / rubble (Kenney Nature). Keys match buildRockModels(). */
+export const EXTERNAL_ROCKS: Record<string, ExternalSpec> = {
+  rock0: { url: "/models/kenney/nature/rock_largeA.glb", kind: "tree", height: 1.35 },
+  rock1: { url: "/models/kenney/nature/rock_largeC.glb", kind: "tree", height: 1.15 },
+  rock2: { url: "/models/kenney/nature/rock_largeE.glb", kind: "tree", height: 1.05 },
+  rock3: { url: "/models/kenney/nature/rock_tallA.glb", kind: "tree", height: 2.1 },
+  rock4: { url: "/models/kenney/nature/rock_tallC.glb", kind: "tree", height: 1.7 },
+  rock5: { url: "/models/kenney/nature/rock_tallE.glb", kind: "tree", height: 1.85 },
+  rock6: { url: "/models/kenney/nature/rock_smallA.glb", kind: "tree", height: 0.55 },
+  rock7: { url: "/models/kenney/nature/rock_smallC.glb", kind: "tree", height: 0.48 },
+  rock8: { url: "/models/kenney/nature/rock_smallE.glb", kind: "tree", height: 0.62 },
+  rock9: { url: "/models/kenney/nature/rock_smallFlatA.glb", kind: "tree", height: 0.35 },
+};
+
 /** Traffic cars (Kenney Car Kit). Keys match CarKind in models.ts. */
 export const EXTERNAL_CARS: Record<string, ExternalSpec> = {
   sedan: { url: "/models/kenney/cars/sedan.glb", kind: "car", height: 1.45, length: 4.2 },
@@ -145,6 +159,10 @@ export function externalTreeGeometry(key: string): THREE.BufferGeometry | null {
   return geometryCache.get(key) ?? null;
 }
 
+export function externalRockGeometry(key: string): THREE.BufferGeometry | null {
+  return geometryCache.get(key) ?? null;
+}
+
 export function externalPropGeometry(kind: string): THREE.BufferGeometry | null {
   return propCache.get(kind) ?? null;
 }
@@ -183,6 +201,7 @@ export function loadExternalModels(): Promise<void> {
     const jobs: { key: string; spec: ExternalSpec; bucket: "geo" | "animal" | "prop" | "car" | "coaster" | "park" }[] = [
       ...Object.entries(EXTERNAL_BUILDINGS).map(([key, spec]) => ({ key, spec, bucket: "geo" as const })),
       ...Object.entries(EXTERNAL_TREES).map(([key, spec]) => ({ key, spec, bucket: "geo" as const })),
+      ...Object.entries(EXTERNAL_ROCKS).map(([key, spec]) => ({ key, spec, bucket: "geo" as const })),
       ...Object.entries(EXTERNAL_PROPS).map(([key, spec]) => ({ key, spec, bucket: "prop" as const })),
       ...Object.entries(EXTERNAL_CARS).map(([key, spec]) => ({ key, spec, bucket: "car" as const })),
       ...Object.entries(EXTERNAL_COASTER).map(([key, spec]) => ({ key, spec, bucket: "coaster" as const })),
