@@ -42,6 +42,16 @@ export interface RoomListEntry {
   level?: number | null;
   savedAt?: string;
   thumb?: string;
+  /** Players currently in the live room (from the server). */
+  hosts?: string[];
+}
+
+/** Someone currently online in a coop room. */
+export interface OnlinePlayerEntry {
+  name: string;
+  city: string;
+  code: string;
+  players: number;
 }
 
 const CITY_NAME_POOL = [
@@ -248,6 +258,7 @@ export function mergeRoomLists(local: RoomListEntry[], remote: RoomListEntry[]):
       level: row.level ?? prev?.level ?? null,
       savedAt,
       thumb: prev?.thumb || row.thumb,
+      ...(row.hosts && row.hosts.length > 0 ? { hosts: row.hosts } : {}),
     });
   }
   return [...map.values()].sort((a, b) => {

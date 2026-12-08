@@ -6,7 +6,7 @@ import { createLevelCity, evaluateLevel, isLevelRoom, levelById, levelRoomCode, 
 import { CHAT_HISTORY, cleanChat, cleanClientId, cleanName, cleanRoom, commandCells, parseCommand, type ChatMessage, type LevelSync } from "../../shared/src/protocol.ts";
 import { buildMeta, refreshUtilities, stepSimulation } from "../../shared/src/sim.ts";
 import { packCells, ServiceKind, writeCity, type CityState, type Command, type PublicPlayer } from "../../shared/src/types.ts";
-import { deleteCity, loadCity, peekAuth, peekSave, saveCity, savedRooms, type RoomListing } from "./persist.ts";
+import { deleteCity, loadCity, peekAuth, peekSave, saveCity, savedRooms, type OnlinePlayerListing, type RoomListing } from "./persist.ts";
 
 const MAX_PLAYERS = 2;
 /** 2 ticks/s. CITYLINE_TICK_MS speeds the server up for automated coop tests only. */
@@ -58,6 +58,7 @@ function sameHash(key: string | undefined, owner: string): boolean {
 
 export function attachCityServer(io: Server): {
   listRooms: () => RoomListing[];
+  listPlayers: () => OnlinePlayerListing[];
   importCity: (code: string, city: CityState, name?: string, auth?: ImportAuth) => ImportResult;
   removeCity: (code: string) => "ok" | "missing" | "in_use";
 } {
@@ -310,7 +311,8 @@ export function attachCityServer(io: Server): {
       const listed: RoomListing[] = savedRooms().filter((entry) => !isLevelRoom(entry.code));
       for (const room of rooms.values()) {
         const existing = listed.find((entry) => entry.code === room.code);
-        const summary = {
+        const live = room.players.length > 0;
+        const summary: RoomListing = {
           code: room.code,
           name: room.name,
           savedAt: new Date().toISOString(),
@@ -318,11 +320,30 @@ export function attachCityServer(io: Server): {
           funds: room.city.funds,
           players: room.players.length,
           level: room.level?.id ?? null,
+          ...(live ? { hosts: room.players.map((player) => player.name) } : {}),
         };
         if (existing) Object.assign(existing, summary);
         else listed.push(summary);
       }
       return listed.sort((a, b) => b.players - a.players || a.code.localeCompare(b.code));
+    },
+    listPlayers() {
+      const byName = new Map<string, OnlinePlayerListing>();
+      for (const room of rooms.values()) {
+        if (room.players.length === 0) continue;
+        const city = room.name || room.code;
+        for (const player of room.players) {
+          const key = player.name.toLocaleLowerCase("de-DE");
+          if (byName.has(key)) continue;
+          byName.set(key, {
+            name: player.name,
+            city,
+            code: room.code,
+            players: room.players.length,
+          });
+        }
+      }
+      return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name, "de"));
     },
   };
 }

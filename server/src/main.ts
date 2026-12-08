@@ -42,6 +42,11 @@ app.get("/api/rooms", (_request, response) => {
   response.json(city.listRooms());
 });
 
+app.get("/api/players", (_request, response) => {
+  response.setHeader("Cache-Control", "no-store");
+  response.json(city.listPlayers());
+});
+
 const REJECT_STATUS = { in_use: 409, stale: 409, forbidden: 403, bad_city: 400 } as const;
 
 app.post("/api/cities", (request, response) => {

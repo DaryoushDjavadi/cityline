@@ -417,6 +417,12 @@
             </form>
           </div>
 
+          <nav class="lobby-tabs" role="tablist" aria-label="Hauptmenü">
+            <button type="button" role="tab" id="lobby-tab-cities" class="lobby-tab active" aria-selected="true" aria-controls="lobby-pane-cities">Städte</button>
+            <button type="button" role="tab" id="lobby-tab-players" class="lobby-tab" aria-selected="false" aria-controls="lobby-pane-players">Spieler</button>
+          </nav>
+
+          <div id="lobby-pane-cities" class="lobby-pane" role="tabpanel" aria-labelledby="lobby-tab-cities">
           <section class="lobby-block lobby-cities">
             <header class="lobby-section-head">
               <div>
@@ -500,6 +506,20 @@
               <div id="level-grid" class="level-grid"></div>
             </div>
           </details>
+          </div>
+
+          <div id="lobby-pane-players" class="lobby-pane" role="tabpanel" aria-labelledby="lobby-tab-players" hidden>
+            <section class="lobby-block lobby-players">
+              <header class="lobby-section-head">
+                <div>
+                  <p class="lobby-kicker">Community</p>
+                  <h2>Spieler</h2>
+                </div>
+              </header>
+              <p id="players-note" class="note">Wer gerade online ist, steht oben in Grün. Offline-Namen kommen von Profilen und zuletzt gesehenen Mitspielern.</p>
+              <div id="players-list" class="players-list"></div>
+            </section>
+          </div>
         </div>
       </section>
     </div>

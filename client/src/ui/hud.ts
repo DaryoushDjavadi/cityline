@@ -68,6 +68,17 @@ export interface RoomCard {
   level?: number | null;
   savedAt?: string;
   thumb?: string;
+  hosts?: string[];
+}
+
+export interface LobbyPlayerCard {
+  name: string;
+  online: boolean;
+  city?: string;
+  code?: string;
+  players?: number;
+  color?: string;
+  self?: boolean;
 }
 
 export interface RosterPlayer {
@@ -224,6 +235,8 @@ export interface Hud {
   setContinueVisible: (visible: boolean) => void;
   setLobbyBackVisible: (visible: boolean) => void;
   setRooms: (rooms: RoomCard[]) => void;
+  setLobbyPlayers: (players: LobbyPlayerCard[]) => void;
+  setLobbyHomeTab: (tab: "cities" | "players") => void;
   setLevelUnlock: (unlocked: number, current?: number | null) => void;
   setPlayKind: (kind: "free" | "level") => void;
   setLevelBrief: (status: LevelStatus | null) => void;
@@ -599,11 +612,33 @@ export function createHud(events: HudControls): Hud {
   const profileError = required("#profile-create-error");
   const lobbyTitle = required("#lobby-title");
   const cityGrid = required("#city-grid");
+  const playersList = required("#players-list");
+  const playersNote = required("#players-note");
+  const citiesPane = required("#lobby-pane-cities");
+  const playersPane = required("#lobby-pane-players");
+  const tabCities = requiredButton("#lobby-tab-cities");
+  const tabPlayers = requiredButton("#lobby-tab-players");
   const lobbyLoading = required("#lobby-loading");
   const lobbyLoadingText = required("#lobby-loading-text");
   const lobbyError = required("#lobby-error");
   let roomsBusy = false;
   let roomsStamp = "";
+  let lobbyHomeTab: "cities" | "players" = "cities";
+  let playersStamp = "";
+  const paintLobbyHomeTab = (tab: "cities" | "players") => {
+    lobbyHomeTab = tab;
+    const cities = tab === "cities";
+    citiesPane.hidden = !cities;
+    playersPane.hidden = cities;
+    tabCities.setAttribute("aria-selected", cities ? "true" : "false");
+    tabPlayers.setAttribute("aria-selected", cities ? "false" : "true");
+    tabCities.classList.toggle("active", cities);
+    tabPlayers.classList.toggle("active", !cities);
+    if (!profileStage.hidden) return;
+    lobbyTitle.textContent = cities ? "Welche Stadt bauen wir?" : "Wer ist online?";
+  };
+  tabCities.addEventListener("click", () => paintLobbyHomeTab("cities"));
+  tabPlayers.addEventListener("click", () => paintLobbyHomeTab("players"));
   const levelProgress = required("#level-progress");
   const joinCode = requiredInput("#join-code");
   const profileChipAvatar = required("#lobby-profile-avatar");
@@ -956,7 +991,11 @@ export function createHud(events: HudControls): Hud {
       const profiles = stage === "profiles";
       profileStage.hidden = !profiles;
       homeStage.hidden = profiles;
-      lobbyTitle.textContent = profiles ? "Wer spielt?" : "Welche Stadt bauen wir?";
+      if (profiles) lobbyTitle.textContent = "Wer spielt?";
+      else paintLobbyHomeTab(lobbyHomeTab);
+    },
+    setLobbyHomeTab(tab) {
+      paintLobbyHomeTab(tab);
     },
     setProfiles(profiles, activeId) {
       const cards: HTMLElement[] = profiles.map((profile) => {
@@ -1315,8 +1354,30 @@ export function createHud(events: HudControls): Hud {
       levelEnd.hidden = true;
       levelEndSheet.classList.remove("enter");
     },
+    setLobbyPlayers(entries) {
+      const stamp = entries.map((entry) => `${entry.name}:${entry.online ? "1" : "0"}:${entry.city ?? ""}:${entry.code ?? ""}:${entry.players ?? 0}:${entry.self ? "1" : "0"}`).join("|");
+      if (stamp === playersStamp && playersList.childElementCount > 0) return;
+      playersStamp = stamp;
+      const onlineCount = entries.filter((entry) => entry.online).length;
+      playersNote.textContent = onlineCount > 0
+        ? onlineCount === 1
+          ? "1 Spieler ist online — oben in Grün."
+          : `${onlineCount} Spieler sind online — oben in Grün.`
+        : "Gerade niemand online. Offline-Namen kommen von Profilen und zuletzt gesehenen Mitspielern.";
+      if (entries.length === 0) {
+        playersList.replaceChildren(roomsEmpty(
+          "Noch keine Spieler",
+          "Sobald jemand online ist oder du Profile anlegst, erscheinen sie hier.",
+        ));
+        return;
+      }
+      playersList.replaceChildren(...entries.map((entry) => lobbyPlayerRow(entry, (code) => {
+        room.value = code;
+        events.onOpenCoop(code);
+      })));
+    },
     setRooms(entries) {
-      const stamp = entries.map((entry) => `${entry.code}:${entry.players}:${entry.population}:${entry.funds}:${entry.savedAt ?? ""}:${entry.thumb ? "1" : "0"}`).join("|");
+      const stamp = entries.map((entry) => `${entry.code}:${entry.players}:${entry.population}:${entry.funds}:${entry.savedAt ?? ""}:${entry.thumb ? "1" : "0"}:${(entry.hosts ?? []).join(",")}`).join("|");
       if (roomsBusy) return;
       if (stamp === roomsStamp && cityGrid.childElementCount > 0) return;
       roomsStamp = stamp;
@@ -1738,6 +1799,49 @@ function roomsEmpty(title: string, hint: string): HTMLElement {
   copy.textContent = hint;
   empty.append(heading, copy);
   return empty;
+}
+
+function lobbyPlayerRow(entry: LobbyPlayerCard, onJoin: (code: string) => void): HTMLElement {
+  const row = document.createElement("div");
+  row.className = entry.online ? "player-row online" : "player-row";
+  const avatar = document.createElement("span");
+  avatar.className = "player-avatar";
+  avatar.setAttribute("aria-hidden", "true");
+  if (entry.color) avatar.style.background = entry.color;
+  avatar.textContent = profileInitial(entry.name);
+
+  const copy = document.createElement("span");
+  copy.className = "player-copy";
+  const title = document.createElement("strong");
+  title.textContent = entry.self ? `${entry.name} (du)` : entry.name;
+  const meta = document.createElement("span");
+  meta.className = "player-meta";
+  if (entry.online) {
+    meta.textContent = entry.city ? `in ${entry.city}` : "online";
+  } else {
+    meta.textContent = "offline";
+  }
+  copy.append(title, meta);
+
+  const status = document.createElement("em");
+  status.className = entry.online ? "player-status online" : "player-status";
+  if (entry.online) {
+    status.innerHTML = `<span class="player-dot" aria-hidden="true"></span>Online`;
+  } else {
+    status.textContent = "Offline";
+  }
+
+  row.append(avatar, copy, status);
+  if (entry.online && entry.code && (entry.players ?? 1) < 2) {
+    const join = document.createElement("button");
+    join.type = "button";
+    join.className = "player-join";
+    join.textContent = "Beitreten";
+    join.setAttribute("aria-label", `${entry.name} in ${entry.city ?? entry.code} beitreten`);
+    join.addEventListener("click", () => onJoin(entry.code!));
+    row.append(join);
+  }
+  return row;
 }
 
 function roomRow(entry: RoomCard, options: {
