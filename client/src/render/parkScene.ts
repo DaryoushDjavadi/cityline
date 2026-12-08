@@ -41,7 +41,14 @@ import { rng, setWindTime, swayMaterial, tuftGeometry } from "./zooDecor.ts";
 import { CoasterLayer } from "./coasterLayer.ts";
 import { FlatLayer } from "./flatLayer.ts";
 import { StaffLayer } from "./staffLayer.ts";
-import { externalParkGeometry, loadExternalModels } from "./externalModels.ts";
+import {
+  externalParkGeometry,
+  externalPeopleReady,
+  externalPersonGeometry,
+  loadExternalModels,
+  personVariantIndex,
+  PERSON_VARIANT_COUNT,
+} from "./externalModels.ts";
 
 export const PARK_HALF = (PARK_SIZE * PARK_TILE) / 2;
 const GLYPH: Record<Reaction, { text: string; color: string }> = {
@@ -220,6 +227,9 @@ export class ParkScene {
   private walking: { x: number; y: number; z: number; yaw: number; pitch: number } | null = null;
   private readonly grass: THREE.InstancedMesh;
   private readonly visitorMeshes = new Map<string, { body: THREE.InstancedMesh; head: THREE.InstancedMesh }>();
+  /** Kenney full-body visitors keyed `${pose}:${variant}` once external packs load. */
+  private externalVisitors = false;
+  private readonly visitorByKey = new Map<string, THREE.InstancedMesh>();
   private readonly ghost: THREE.InstancedMesh;
   private readonly ghostBox: THREE.Mesh;
   /** Translucent preview of the stand/decor model under the cursor. */
@@ -458,7 +468,7 @@ export class ParkScene {
     return { price: zoo.entry ?? ENTRY_DEFAULT, fair: this.fairCache };
   }
 
-  /** After Kenney Coaster Kit GLBs bake, swap park stands / gate and coaster trains. */
+  /** After Kenney packs bake, swap park stands / gate, coaster trains and visitors. */
   private async installExternalModels(): Promise<void> {
     await loadExternalModels();
     for (const [kind, mesh] of this.objects) {
@@ -469,6 +479,26 @@ export class ParkScene {
       previous.dispose();
     }
     if (this.coasters.applyExternalModels()) this.layoutKey = "";
+    if (externalPeopleReady() && !this.externalVisitors) {
+      const poses = ["idle", "walkL", "walkR", "sit"] as const;
+      const cap = Math.max(24, Math.ceil(VISITOR_CAP / PERSON_VARIANT_COUNT) + 4);
+      for (const pose of poses) {
+        for (let variant = 0; variant < PERSON_VARIANT_COUNT; variant += 1) {
+          const geo = externalPersonGeometry(pose, variant);
+          if (!geo) continue;
+          const mesh = instanced(geo, this.material, cap, !this.low);
+          this.visitorByKey.set(`${pose}:${variant}`, mesh);
+          this.scene.add(mesh);
+        }
+      }
+      this.externalVisitors = this.visitorByKey.size > 0;
+      if (this.externalVisitors) {
+        for (const meshes of this.visitorMeshes.values()) {
+          meshes.body.count = 0;
+          meshes.head.count = 0;
+        }
+      }
+    }
   }
 
   /** Rebuild the layout (only when tiles/habitats changed) and the animals. */
@@ -1029,19 +1059,44 @@ export class ParkScene {
     for (const walker of this.crowd.walkers) {
       if (walker.state === "gone" || walker.state === "ride") continue;
       const pose = walker.state === "sit" ? "sit" : walker.state === "walk" ? (Math.floor(this.time * 3.2 + walker.id * 0.7) % 2 ? "walkL" : "walkR") : "idle";
-      const meshes = this.visitorMeshes.get(pose)!;
-      const n = used.get(pose) ?? 0;
-      if (n >= VISITOR_CAP) continue;
       const at = this.walkerWorld(walker);
       this.dummy.position.set(at.x, walker.state === "sit" ? 0.0 : 0.08, at.z);
       this.dummy.rotation.set(0, at.heading, 0);
       this.dummy.scale.setScalar(0.92);
       this.dummy.updateMatrix();
+      if (this.externalVisitors) {
+        const variant = personVariantIndex(walker.id);
+        const key = `${pose}:${variant}`;
+        const mesh = this.visitorByKey.get(key) ?? this.visitorByKey.get(`idle:${variant}`);
+        if (!mesh) continue;
+        const n = used.get(key) ?? 0;
+        if (n >= mesh.instanceMatrix.count) continue;
+        mesh.setMatrixAt(n, this.dummy.matrix);
+        mesh.setColorAt(n, this.color.setHex(0xffffff));
+        used.set(key, n + 1);
+        continue;
+      }
+      const meshes = this.visitorMeshes.get(pose)!;
+      const n = used.get(pose) ?? 0;
+      if (n >= VISITOR_CAP) continue;
       meshes.body.setMatrixAt(n, this.dummy.matrix);
       meshes.body.setColorAt(n, this.color.setHex(CLOTHES[walker.color % CLOTHES.length]));
       meshes.head.setMatrixAt(n, this.dummy.matrix);
       meshes.head.setColorAt(n, this.color.setHex(0xffffff));
       used.set(pose, n + 1);
+    }
+    if (this.externalVisitors) {
+      for (const [key, mesh] of this.visitorByKey) {
+        const n = used.get(key) ?? 0;
+        mesh.count = n;
+        mesh.instanceMatrix.needsUpdate = true;
+        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      }
+      for (const meshes of this.visitorMeshes.values()) {
+        meshes.body.count = 0;
+        meshes.head.count = 0;
+      }
+      return;
     }
     for (const [pose, meshes] of this.visitorMeshes) {
       const n = used.get(pose) ?? 0;

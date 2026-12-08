@@ -78,8 +78,12 @@ import { noticeBoardGeometry } from "./parkModels.ts";
 import {
   externalBuildingGeometry,
   externalCarGeometry,
+  externalPeopleReady,
+  externalPersonGeometry,
   externalTreeGeometry,
   loadExternalModels,
+  personVariantIndex,
+  PERSON_VARIANT_COUNT,
 } from "./externalModels.ts";
 import { clearAnimalGeometryCache } from "./zooModels.ts";
 
@@ -184,6 +188,10 @@ export class CityRenderer {
   private readonly personHeads = new Map<PersonPose, THREE.InstancedMesh>();
   private readonly personBodySlot = new Map<PersonPose, number>();
   private readonly personHeadSlot = new Map<PersonPose, number>();
+  /** Kenney Mini Characters: `${pose}:${variant}` full-body instances (no separate head). */
+  private externalPeople = false;
+  private readonly peopleByKey = new Map<string, THREE.InstancedMesh>();
+  private readonly peopleSlot = new Map<string, number>();
   private readonly towels: THREE.InstancedMesh;
   private readonly ambient: AmbientLayer;
   zoo: ZooLayer;
@@ -1421,9 +1429,13 @@ export class CityRenderer {
   }
 
   private paintPedestrians(): void {
-    for (const key of this.personBodySlot.keys()) {
-      this.personBodySlot.set(key, 0);
-      this.personHeadSlot.set(key, 0);
+    if (this.externalPeople) {
+      for (const key of this.peopleSlot.keys()) this.peopleSlot.set(key, 0);
+    } else {
+      for (const key of this.personBodySlot.keys()) {
+        this.personBodySlot.set(key, 0);
+        this.personHeadSlot.set(key, 0);
+      }
     }
     this.finish(this.people, 0);
     let smiles = 0;
@@ -1497,14 +1509,33 @@ export class CityRenderer {
       const sway = Math.sin(this.flightTime * 0.6 + person.phase) * 0.35;
       this.placePerson(pose, person.x, person.y, person.z, scale, person.rotY + sway, person.color);
     }
-    for (const [key, instances] of this.personBodies) this.finish(instances, this.personBodySlot.get(key) ?? 0);
-    for (const [key, instances] of this.personHeads) this.finish(instances, this.personHeadSlot.get(key) ?? 0);
+    if (this.externalPeople) {
+      for (const [key, instances] of this.peopleByKey) this.finish(instances, this.peopleSlot.get(key) ?? 0);
+      for (const instances of this.personBodies.values()) this.finish(instances, 0);
+      for (const instances of this.personHeads.values()) this.finish(instances, 0);
+    } else {
+      for (const [key, instances] of this.personBodies) this.finish(instances, this.personBodySlot.get(key) ?? 0);
+      for (const [key, instances] of this.personHeads) this.finish(instances, this.personHeadSlot.get(key) ?? 0);
+    }
     this.finish(this.towels, this.quality.level === "low" ? 0 : towels);
     this.finish(this.umbrellas, this.quality.level === "low" ? 0 : umbrellas);
     this.finish(this.smileys, smiles);
   }
 
   private placePerson(pose: PersonPose, x: number, y: number, z: number, scale: number, rotY: number, cloth: number): void {
+    if (this.externalPeople) {
+      const variant = personVariantIndex((Math.round(x * 7) * 73856093) ^ (Math.round(z * 7) * 19349663) ^ cloth);
+      const key = `${pose}:${variant}`;
+      const mesh = this.peopleByKey.get(key) ?? this.peopleByKey.get(`idle:${variant}`);
+      if (!mesh) return;
+      const slot = this.peopleSlot.get(key) ?? 0;
+      const cap = mesh.instanceMatrix.count;
+      if (slot >= cap) return;
+      // Kenney clothes are painted; keep instance tint white.
+      this.put(mesh, slot, x, y, z, scale, scale, scale, rotY, 0xffffff);
+      this.peopleSlot.set(key, slot + 1);
+      return;
+    }
     const bodies = this.personBodies.get(pose);
     const heads = this.personHeads.get(pose);
     if (!bodies || !heads) return;
@@ -2153,7 +2184,28 @@ export class CityRenderer {
       previous.dispose();
       swapped += 1;
     }
-    // Rebuild the city zoo batch so animals pick up Quaternius / Kenney meshes.
+    if (externalPeopleReady() && !this.externalPeople) {
+      const personMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.04 });
+      const cap = Math.max(32, Math.ceil(192 / PERSON_VARIANT_COUNT) + 8);
+      const poses: PersonPose[] = ["idle", "walkL", "walkR", "sit", "lie", "low", "swim"];
+      for (const pose of poses) {
+        for (let variant = 0; variant < PERSON_VARIANT_COUNT; variant += 1) {
+          const geo = externalPersonGeometry(pose, variant);
+          if (!geo) continue;
+          const key = `${pose}:${variant}`;
+          const instances = new THREE.InstancedMesh(geo, personMat, cap);
+          instances.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3);
+          instances.count = 0;
+          instances.frustumCulled = false;
+          this.peopleByKey.set(key, instances);
+          this.peopleSlot.set(key, 0);
+          this.scene.add(instances);
+          swapped += 1;
+        }
+      }
+      this.externalPeople = this.peopleByKey.size > 0;
+    }
+    // Rebuild the city zoo batch so animals / gate visitors pick up external meshes.
     clearAnimalGeometryCache();
     this.zoo.dispose();
     this.zoo = new ZooLayer(this.scene);

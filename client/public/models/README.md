@@ -6,6 +6,7 @@
 | Nature Kit | [Kenney](https://kenney.nl) | Bäume, Büsche, Steine |
 | Car Kit | [Kenney](https://kenney.nl) | Straßenverkehr (Sedan, Hatchback, SUV, Van) |
 | Coaster Kit | [Kenney](https://kenney.nl) | Achterbahn-Wagen, Ride-Eingang, Stände, Parktor |
+| Mini Characters | [Kenney](https://kenney.nl) | Stadt-/Park-Besucher (Idle/Walk/Sit) |
 | Cube Pets | [Kenney](https://kenney.nl) | Zoo-Tiere ohne Quaternius-Pendant (Löwe, Elefant, …) |
 | Animals / Farm Animals / Cute Monsters | [Quaternius](https://quaternius.com) | Wolf, Zebra, Pinguin, Lama, … |
 
