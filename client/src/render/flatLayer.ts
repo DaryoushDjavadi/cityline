@@ -230,7 +230,22 @@ export class FlatLayer {
     this.group.add(root);
   }
 
+  /** Shared-clock catch-up: spin back to the start of a lap. */
+  resetMotion(): void {
+    for (const mesh of this.rides.values()) {
+      mesh.dock = 0;
+      mesh.spin.rotation.y = 0;
+      mesh.spin.rotation.z = 0;
+    }
+  }
+
   update(dt: number): void {
+    for (const id of this.step(dt)) this.onDock(id);
+  }
+
+  /** Advance flat rides; returns ids that finished a lap (boarding pulse). */
+  step(dt: number): number[] {
+    const docks: number[] = [];
     for (const mesh of this.rides.values()) {
       const running = mesh.state === "open" || mesh.state === "test";
       if (!running) continue;
@@ -245,9 +260,10 @@ export class FlatLayer {
       mesh.dock += dt;
       if (mesh.dock >= mesh.lap) {
         mesh.dock -= mesh.lap;
-        this.onDock(mesh.id);
+        docks.push(mesh.id);
       }
     }
+    return docks;
   }
 
   dispose(): void {
