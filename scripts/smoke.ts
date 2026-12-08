@@ -1,4 +1,4 @@
-import { deleteCityAuth, loadCityAuth, markCoopJoined, rememberCityPush, wasCoopJoined, adjacentToOcean, allocateCityCode, applyCommand, beachVisitors, buildMeta, canPlace, cellCoords, cellHeight, cellIndex, cityLedger, cityToSave, claimGoals, cleanChat, cleanClientId, climateAt, COST, createCity, createLevelCity, DAY_TICKS, evaluateLevel, farmYield, foodNeed, foodProduction, foodRatio, formatClock, goalProgress, harborYield, houseHappiness, isBeach, isBridge, isHub, isLevelRoom, isLine, isOnDuty, isRoad, isWorkplace, LEGACY_SOLO_KEY, LEVEL_COUNT, LEVEL_GOALS_MASK, LEVELS, levelRoomCode, lineCells, listAdults, listAllCityIds, listCitySlots, loadCitySlot, adoptLegacyLibrary, loadOrCreateClientId, logisticsPartner, marketMultiplier, MemoryStore, mergeRoomLists, packCells, parseChatMessage, parseCursor, parseLevelRoom, quoteTrade, refreshUtilities, saveToCity, ServiceKind, stepSimulation, streetPedestrians, tradeDeal, writeCity, writeCitySlot } from "../shared/src/index.ts";
+import { deleteCityAuth, loadCityAuth, markCoopJoined, rememberCityPush, wasCoopJoined, adjacentToOcean, allocateCityCode, applyCommand, beachVisitors, buildMeta, canPlace, cellCoords, cellHeight, cellIndex, cityLedger, cityToSave, claimGoals, cleanChat, cleanClientId, climateAt, COST, createCity, createLevelCity, DAY_TICKS, evaluateLevel, farmYield, foodNeed, foodProduction, foodRatio, formatClock, goalProgress, harborYield, helpBadges, houseHappiness, isBeach, isBridge, isHub, isLevelRoom, isLine, isOnDuty, isRoad, isWorkplace, LEGACY_SOLO_KEY, LEVEL_COUNT, LEVEL_GOALS_MASK, LEVELS, levelRoomCode, lineCells, listAdults, listAllCityIds, listCitySlots, loadCitySlot, adoptLegacyLibrary, loadOrCreateClientId, logisticsPartner, marketMultiplier, MemoryStore, mergeRoomLists, packCells, parseChatMessage, parseCursor, parseLevelRoom, quoteTrade, refreshUtilities, saveToCity, ServiceKind, stepSimulation, streetPedestrians, tradeDeal, unemployedAdults, writeCity, writeCitySlot } from "../shared/src/index.ts";
 import { runSimTests } from "./sim-tests.ts";
 
 const city = createCity();
@@ -209,12 +209,34 @@ jobs.levels[home] = 1;
 jobs.levels[factory] = 1;
 const idle = listAdults(jobs, home);
 if (idle.length === 0 || idle.some((adult) => adult.workplace !== null)) throw new Error("adults should start unemployed");
+{
+  const badges = helpBadges(jobs);
+  if (badges.homes.length !== 0) throw new Error("homes must not show a permanent unemployed badge");
+  if (!badges.workplaces.includes(factory)) throw new Error("open workplace should badge while adults seek work");
+}
 const hired = applyCommand(jobs, { type: "hire", workplace: factory, home, slot: idle[0].slot });
 if (!hired.ok || listAdults(jobs, home).find((adult) => adult.slot === idle[0].slot)?.workplace !== factory) {
   throw new Error("hire failed");
 }
 const kept = saveToCity(cityToSave(jobs, "jobs"));
 if (!kept || kept.posts[home * 8 + idle[0].slot] !== factory + 1) throw new Error("hire did not save");
+{
+  // Empty seats alone must not flash — only when someone is still seeking work.
+  const quiet = createCity();
+  quiet.terrain.fill(0);
+  quiet.funds = 50_000;
+  const shopRoad = cellIndex(quiet, 4, 4);
+  const shop = cellIndex(quiet, 4, 5);
+  if (!applyCommand(quiet, { type: "road", cells: [shopRoad] }).ok) throw new Error("badge road");
+  if (!applyCommand(quiet, { type: "build", kind: "shop", cells: [shop] }).ok) throw new Error("badge shop");
+  const empty = helpBadges(quiet);
+  if (empty.homes.length !== 0 || empty.workplaces.length !== 0) throw new Error("no hire badges without job seekers");
+  if (!applyCommand(quiet, { type: "build", kind: "cottage", cells: [cellIndex(quiet, 5, 4)] }).ok) throw new Error("badge cottage");
+  if (unemployedAdults(quiet).length === 0) throw new Error("cottage should add unemployed adults");
+  const seeking = helpBadges(quiet);
+  if (seeking.homes.length !== 0) throw new Error("cottage must not get an unemployed map badge");
+  if (!seeking.workplaces.includes(shop)) throw new Error("shop should badge once adults seek work");
+}
 
 if (LEVELS.length !== LEVEL_COUNT || LEVELS.some((level, index) => level.id !== index + 1)) {
   throw new Error("levels must be 1–10 in order");
