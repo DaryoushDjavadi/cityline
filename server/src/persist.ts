@@ -39,6 +39,10 @@ export interface RoomListing {
   funds: number;
   players: number;
   level?: number | null;
+  /** Present for live rooms only (keeps the lobby list small). */
+  thumb?: string;
+  /** Names of players currently in the room. */
+  hosts?: string[];
 }
 
 export function loadCity(code: string): CityState | null {
@@ -82,6 +86,8 @@ export interface SaveOptions {
   keepRev?: boolean;
   /** Set a new owner hash (create/claim). Otherwise the stored owner is kept. */
   owner?: string;
+  /** Lobby screenshot; when omitted the previous thumb is kept. */
+  thumb?: string;
 }
 
 export function peekAuth(code: string): SaveAuth | null {
@@ -104,10 +110,18 @@ export function saveCity(code: string, city: CityState, name?: string, options: 
   const label = (name && name.trim()) || previous?.name || safe;
   const owner = options.owner ?? previous?.owner;
   const rev = options.keepRev && typeof previous?.rev === "string" ? previous.rev : randomUUID();
-  const stored: CitySave & StoredAuth = { ...cityToSave(city, label, safe), rev };
+  const thumb = readThumb(options.thumb) ?? readThumb(previous?.thumb);
+  const stored: CitySave & StoredAuth = { ...cityToSave(city, label, safe, thumb ?? undefined), rev };
   if (owner) stored.owner = owner;
   writeFileSync(fileFor(safe), JSON.stringify(stored));
   return rev;
+}
+
+/** Accept a small lobby JPEG/PNG data URL; reject anything else. */
+export function readThumb(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  if (!value.startsWith("data:image/") || value.length > 48_000) return undefined;
+  return value;
 }
 
 export function deleteCity(code: string): boolean {

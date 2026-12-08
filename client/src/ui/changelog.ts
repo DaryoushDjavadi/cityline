@@ -7,6 +7,16 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.80",
+    at: "8. Dez 2026, 20:06 Uhr",
+    title: "Online-Städte ganz oben",
+    items: [
+      "Im Städtemenü stehen live gespielte Städte ganz oben: mit Screenshot, Spielername, Platz-Anzeige (1/2) und Beitreten-Knopf.",
+      "Wer in einer Stadt spielt, schickt kurz ein Vorschaubild an den Server, damit andere den Raum auf einen Blick erkennen.",
+    ],
+  },
+
+  {
     version: "0.79",
     at: "7. Dez 2026, 00:47 Uhr",
     title: "Stadt mit einem Tipp starten",

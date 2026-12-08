@@ -42,6 +42,8 @@ export interface RoomListEntry {
   level?: number | null;
   savedAt?: string;
   thumb?: string;
+  /** Players currently in the live room (from the server). */
+  hosts?: string[];
 }
 
 const CITY_NAME_POOL = [
@@ -239,6 +241,9 @@ export function mergeRoomLists(local: RoomListEntry[], remote: RoomListEntry[]):
   for (const row of remote) {
     const prev = map.get(row.code);
     const savedAt = [prev?.savedAt, row.savedAt].filter((value): value is string => !!value).sort().at(-1);
+    const hosts = row.players > 0
+      ? (row.hosts?.length ? row.hosts : prev?.hosts)
+      : undefined;
     map.set(row.code, {
       code: row.code,
       name: row.name || prev?.name,
@@ -247,7 +252,8 @@ export function mergeRoomLists(local: RoomListEntry[], remote: RoomListEntry[]):
       funds: row.funds || prev?.funds || 0,
       level: row.level ?? prev?.level ?? null,
       savedAt,
-      thumb: prev?.thumb || row.thumb,
+      thumb: row.thumb || prev?.thumb,
+      hosts,
     });
   }
   return [...map.values()].sort((a, b) => {
