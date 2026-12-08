@@ -781,7 +781,7 @@ export class ParkCrowd {
     this.random = rng(this.seed);
   }
 
-  /** Drop every walker and reseed (multiplayer catch-up from a shared clock). */
+  /** Drop every walker and reseed (layout tests / local prewarm restart). */
   reset(): void {
     this.walkers.length = 0;
     this.random = rng(this.seed);
