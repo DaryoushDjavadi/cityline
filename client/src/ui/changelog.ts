@@ -7,6 +7,16 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.87",
+    at: "8. Dez 2026, 20:05 Uhr",
+    title: "Orbit am Handy feiner",
+    items: [
+      "Drehen (Orbit) am Touch reagiert ruhiger: kleine Wackler zählen nicht als Zug, die Empfindlichkeit richtet sich nach der Bildschirmgröße.",
+      "Zwei Finger in der Stadt: Pinch und Drehen kämpfen weniger gegeneinander; Neigen nur noch bei klarem Hoch-/Runterziehen; leichter Zwei-Finger-Schub, wenn die Mitte der Finger klar wandert.",
+    ],
+  },
+
+  {
     version: "0.86",
     at: "8. Dez 2026, 20:20 Uhr",
     title: "Profil-Übersicht im Hauptmenü",
