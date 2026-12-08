@@ -1,4 +1,4 @@
-import { currentStyle, setStyle, type GfxStyle } from "../render/styleFx.ts";
+import { currentStyle, isGfxStyle, setStyle } from "../render/styleFx.ts";
 import {
   BIOMES,
   biomePreset,
@@ -541,8 +541,8 @@ export function createHud(events: HudControls): Hud {
   if (styleSelect) {
     styleSelect.value = currentStyle();
     styleSelect.addEventListener("change", () => {
-      const value = styleSelect.value as GfxStyle;
-      if (value === "standard" || value === "pixel" || value === "comic") setStyle(value);
+      const value = styleSelect.value;
+      if (isGfxStyle(value)) setStyle(value);
     });
   }
   const mapPreview = required<HTMLCanvasElement>("#map-preview");

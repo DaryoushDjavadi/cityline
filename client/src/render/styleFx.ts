@@ -1,25 +1,68 @@
 /**
- * Graphics styles on top of the normal renderer: "Standard" (untouched), "Pixel-Art" (crisp
- * low-res pixels with a hand-picked palette, pixel outlines, Firewatch haze and warm rim light)
- * and "Comic" (cel bands, thick ink outlines, a bit more saturation, light hatching).
+ * Graphics styles on top of the normal renderer: "Standard" (untouched), strong looks
+ * ("Pixel-Art", "Comic") and milder trials ("Kontur", "Cel", "Pixel sanft").
  *
  * One scene render into an off-screen target (colour + depth), then one or two full-screen
  * passes. Normals for outlines and lighting come from the depth buffer, so no extra scene pass.
  */
 import * as THREE from "three";
 
-export type GfxStyle = "standard" | "pixel" | "comic";
-export const GFX_STYLES: { id: GfxStyle; label: string }[] = [
-  { id: "standard", label: "Standard" },
-  { id: "pixel", label: "Pixel-Art" },
-  { id: "comic", label: "Comic" },
-];
+export type GfxStyle = "standard" | "pixel" | "comic" | "ink" | "cel" | "pixelsoft";
+export type StylePass = "none" | "pixel" | "comic";
+
+/** Tunables per style — strong looks keep the old defaults; soft variants dial them down. */
+export interface StyleProfile {
+  id: GfxStyle;
+  label: string;
+  pass: StylePass;
+  /** Pixel pass: 0…1 outline strength. */
+  outline: number;
+  /** Pixel pass: blend toward palette (1 = full quantize). */
+  quant: number;
+  /** Pixel pass: subtract from art-pixel scale (softer = less blocky). */
+  scaleBias: number;
+  /** Comic pass: ink silhouette strength. */
+  ink: number;
+  /** Comic pass: shadow hatching. */
+  hatch: number;
+  /** Comic pass: crease lines between faces. */
+  crease: number;
+  /** Comic pass: hard cel lighting bands (0 = off). */
+  bands: number;
+  /** Comic pass: flatten luminance steps (0…1). */
+  flat: number;
+  /** Comic pass: saturation multiplier around 1. */
+  sat: number;
+}
+
+export const STYLE_PROFILES: Record<GfxStyle, StyleProfile> = {
+  standard: { id: "standard", label: "Standard", pass: "none", outline: 0, quant: 0, scaleBias: 0, ink: 0, hatch: 0, crease: 0, bands: 0, flat: 0, sat: 1 },
+  pixel: { id: "pixel", label: "Pixel-Art", pass: "pixel", outline: 1, quant: 1, scaleBias: 0, ink: 0, hatch: 0, crease: 0, bands: 0, flat: 0, sat: 1 },
+  comic: { id: "comic", label: "Comic", pass: "comic", outline: 0, quant: 0, scaleBias: 0, ink: 1, hatch: 1, crease: 1, bands: 1, flat: 0.45, sat: 1.22 },
+  /** Soft ink outlines without heavy cel/hatch — what felt good about Comic, dialed down. */
+  ink: { id: "ink", label: "Kontur", pass: "comic", outline: 0, quant: 0, scaleBias: 0, ink: 0.55, hatch: 0, crease: 0.35, bands: 0, flat: 0.12, sat: 1.06 },
+  /** Gentle cel bands + thin outlines, less punch than full Comic. */
+  cel: { id: "cel", label: "Cel", pass: "comic", outline: 0, quant: 0, scaleBias: 0, ink: 0.4, hatch: 0, crease: 0.25, bands: 0.7, flat: 0.28, sat: 1.1 },
+  /** Palette texture of Pixel-Art, but finer pixels and softer outlines. */
+  pixelsoft: { id: "pixelsoft", label: "Pixel sanft", pass: "pixel", outline: 0.45, quant: 0.72, scaleBias: 1, ink: 0, hatch: 0, crease: 0, bands: 0, flat: 0, sat: 1 },
+};
+
+export const GFX_STYLES: { id: GfxStyle; label: string }[] = (Object.keys(STYLE_PROFILES) as GfxStyle[]).map((id) => ({
+  id,
+  label: STYLE_PROFILES[id].label,
+}));
+
+const STYLE_IDS = new Set<string>(Object.keys(STYLE_PROFILES));
+export function isGfxStyle(value: string): value is GfxStyle {
+  return STYLE_IDS.has(value);
+}
+
 const STYLE_KEY = "cityline-style";
 
 export function loadStyle(): GfxStyle {
   try {
     const stored = localStorage.getItem(STYLE_KEY);
-    if (stored === "pixel" || stored === "comic" || stored === "standard") return stored;
+    if (stored && isGfxStyle(stored)) return stored;
   } catch {
     // storage blocked: default look
   }
@@ -165,6 +208,7 @@ const PIXEL_FRAG = /* glsl */ `
   uniform vec3 uPal[${PALETTE.length}];
   uniform vec3 uPalLab[${PALETTE.length}];
   uniform float uOutline;
+  uniform float uQuant;
 
   vec3 labOf(vec3 c) {
     float l = 0.4122214708 * c.r + 0.5363325363 * c.g + 0.0514459929 * c.b;
@@ -210,7 +254,7 @@ const PIXEL_FRAG = /* glsl */ `
       // Only on upright faces (walls, trunks, animals), not on flat ground seen at a grazing angle.
       float upright = 1.0 - abs(dot(n, uUpView));
       float rim = pow(1.0 - clamp(abs(n.z), 0.0, 1.0), 2.0) * upright * upright * clamp(dot(n, uSunView) * 0.8 + 0.3, 0.0, 1.0);
-      col += uSunColor * rim * 0.32;
+      col += uSunColor * rim * (0.18 + 0.14 * uQuant);
       haze = smoothstep(uHazeRange.x, uHazeRange.y, dist) * uHazeAmt;
     }
     vec3 srgb = toSRGB(aces(col));
@@ -218,7 +262,7 @@ const PIXEL_FRAG = /* glsl */ `
     srgb = mix(srgb, uHaze, haze);
     // Gentle saturation and warmth.
     float g = luma(srgb);
-    srgb = clamp(mix(vec3(g), srgb, 1.1) * vec3(1.015, 1.0, 0.985), 0.0, 1.0);
+    srgb = clamp(mix(vec3(g), srgb, 1.05 + 0.05 * uQuant) * vec3(1.015, 1.0, 0.985), 0.0, 1.0);
 
     // Outlines: object edge pixels against something farther, and creases between faces.
     float edge = 0.0;
@@ -245,11 +289,12 @@ const PIXEL_FRAG = /* glsl */ `
     }
     // Ordered dithering only in soft gradients (sky, haze).
     float soft = sky ? 1.0 : smoothstep(0.15, 0.6, haze);
-    srgb += bayer(gl_FragCoord.xy) * (1.0 / 22.0) * soft;
-    vec3 outCol = quantize(clamp(srgb, 0.0, 1.0));
+    srgb += bayer(gl_FragCoord.xy) * (1.0 / 22.0) * soft * mix(0.35, 1.0, uQuant);
+    vec3 clamped = clamp(srgb, 0.0, 1.0);
+    vec3 outCol = mix(clamped, quantize(clamped), clamp(uQuant, 0.0, 1.0));
     if (edge > 0.0) {
       // Dark outline that keeps a hint of the colour (purple-shifted, not flat black).
-      vec3 ink = quantize(outCol * vec3(0.38, 0.33, 0.45));
+      vec3 ink = mix(outCol * vec3(0.42, 0.38, 0.48), quantize(outCol * vec3(0.38, 0.33, 0.45)), clamp(uQuant, 0.0, 1.0));
       outCol = mix(outCol, ink, edge);
     }
     gl_FragColor = vec4(outCol, 1.0);
@@ -274,6 +319,9 @@ const COMIC_FRAG = /* glsl */ `
   uniform float uHatch;
   uniform float uLineScale;
   uniform float uCrease;
+  uniform float uBands;
+  uniform float uFlat;
+  uniform float uSat;
 
 
   void main() {
@@ -284,21 +332,22 @@ const COMIC_FRAG = /* glsl */ `
     vec3 p = viewPos(vUv, d);
     float dist = -p.z;
     vec3 n = sky ? vec3(0.0, 0.0, 1.0) : normalAt(vUv, p, px);
-    if (!sky) {
-      // Cel bands: swap the smooth sun falloff for 3 hard bands.
+    if (!sky && uBands > 0.0) {
+      // Cel bands: swap the smooth sun falloff for 3 hard bands, blended by uBands.
       float k = dot(n, uSunView);
       float smoothL = 0.5 + 0.5 * clamp(k, 0.0, 1.0);
       float band = k > 0.5 ? 1.0 : (k > 0.12 ? 0.8 : 0.58);
-      col *= clamp(band / smoothL, 0.72, 1.3);
+      float hard = clamp(band / smoothL, 0.72, 1.3);
+      col *= mix(1.0, hard, clamp(uBands, 0.0, 1.0));
     }
     vec3 srgb = toSRGB(aces(col));
     if (!sky) srgb = mix(srgb, uHaze, smoothstep(uHazeRange.x, uHazeRange.y, dist) * uHazeAmt);
     // Flatten tones a little (comic colour fills) and add saturation.
     float l = luma(srgb);
     float lq = floor(l * 5.0 + 0.5) / 5.0;
-    srgb *= mix(1.0, (lq + 0.02) / (l + 0.02), 0.45);
+    srgb *= mix(1.0, (lq + 0.02) / (l + 0.02), clamp(uFlat, 0.0, 1.0));
     l = luma(srgb);
-    srgb = clamp(mix(vec3(l), srgb, 1.22), 0.0, 1.0);
+    srgb = clamp(mix(vec3(l), srgb, max(uSat, 0.8)), 0.0, 1.0);
     if (!sky && uHatch > 0.0 && l < 0.3) {
       // Diagonal hatching in the shadows.
       float line = step(fract((gl_FragCoord.x + gl_FragCoord.y) / (5.0 * uLineScale)), 0.2);
@@ -330,7 +379,7 @@ const COMIC_FRAG = /* glsl */ `
         vec3 nr = normalAt(vUv + vec2(o.x, 0.0), pr, px);
         vec3 nu = normalAt(vUv + vec2(0.0, o.y), pu, px);
         float crease = max(1.0 - dot(n, nr), 1.0 - dot(n, nu));
-        ink = max(ink, smoothstep(0.45, 0.75, crease) * 0.7);
+        ink = max(ink, smoothstep(0.45, 0.75, crease) * 0.7 * uCrease);
       }
       ink *= uInk;
     }
@@ -390,7 +439,7 @@ export class StyleFx {
       return new THREE.Vector3(c.r, c.g, c.b);
     });
     this.pixelMat = new THREE.ShaderMaterial({
-      uniforms: { ...base(), uPal: { value: pal }, uPalLab: { value: lab }, uOutline: { value: 1 } },
+      uniforms: { ...base(), uPal: { value: pal }, uPalLab: { value: lab }, uOutline: { value: 1 }, uQuant: { value: 1 } },
       vertexShader: VERT,
       fragmentShader: PIXEL_FRAG,
       depthTest: false,
@@ -398,7 +447,16 @@ export class StyleFx {
       toneMapped: false,
     });
     this.comicMat = new THREE.ShaderMaterial({
-      uniforms: { ...base(), uInk: { value: 1 }, uHatch: { value: 1 }, uLineScale: { value: 1 }, uCrease: { value: 1 } },
+      uniforms: {
+        ...base(),
+        uInk: { value: 1 },
+        uHatch: { value: 1 },
+        uLineScale: { value: 1 },
+        uCrease: { value: 1 },
+        uBands: { value: 1 },
+        uFlat: { value: 0.45 },
+        uSat: { value: 1.22 },
+      },
       vertexShader: VERT,
       fragmentShader: COMIC_FRAG,
       depthTest: false,
@@ -424,18 +482,24 @@ export class StyleFx {
   }
 
   get active(): boolean {
-    return this.style !== "standard";
+    return STYLE_PROFILES[this.style].pass !== "none";
+  }
+
+  private profile(): StyleProfile {
+    return STYLE_PROFILES[this.style] ?? STYLE_PROFILES.standard;
   }
 
   /** Art pixel size in drawing-buffer pixels: about 3 screen pixels, a bit larger on dense screens. */
-  private artScale(): number {
+  private artScale(bias = 0): number {
     const ratio = this.renderer.getPixelRatio();
-    return Math.max(2, Math.round(3 * Math.sqrt(Math.max(ratio, 1)))) + (this.low ? 1 : 0);
+    const base = Math.max(2, Math.round(3 * Math.sqrt(Math.max(ratio, 1)))) + (this.low ? 1 : 0);
+    return Math.max(2, base - Math.max(0, bias | 0));
   }
 
   private ensure(width: number, height: number): void {
-    const pixel = this.style === "pixel";
-    const scale = pixel ? this.artScale() : 1;
+    const profile = this.profile();
+    const pixel = profile.pass === "pixel";
+    const scale = pixel ? this.artScale(profile.scaleBias) : 1;
     const w = Math.max(1, Math.ceil(width / scale));
     const h = Math.max(1, Math.ceil(height / scale));
     if (this.target && this.target.width === w && this.target.height === h && this.scale === scale) return;
@@ -458,14 +522,15 @@ export class StyleFx {
 
   /** Render the scene in the active style. Returns false for "Standard" (caller renders as usual). */
   render(scene: THREE.Scene, camera: THREE.Camera, frame: StyleFrame = {}): boolean {
-    if (this.style === "standard") return false;
+    const profile = this.profile();
+    if (profile.pass === "none") return false;
     const renderer = this.renderer;
     const size = renderer.getDrawingBufferSize(this.bufferSize);
     const width = size.x;
     const height = size.y;
     this.ensure(width, height);
     const target = this.target!;
-    const pixel = this.style === "pixel";
+    const pixel = profile.pass === "pixel";
     const persp = (camera as THREE.PerspectiveCamera).isPerspectiveCamera ? (camera as THREE.PerspectiveCamera) : null;
     const focusDist = frame.focus ? camera.position.distanceTo(frame.focus) : 120;
 
@@ -507,7 +572,7 @@ export class StyleFx {
     if (haze) (uniforms.uHaze.value as THREE.Color).copy(haze).convertLinearToSRGB();
     const range = frame.hazeRange ?? [1.1, 4.5];
     (uniforms.uHazeRange.value as THREE.Vector2).set(focusDist * range[0], focusDist * range[1]);
-    uniforms.uHazeAmt.value = (frame.hazeAmount ?? 0.55) * (pixel ? 1 : 0.6);
+    uniforms.uHazeAmt.value = (frame.hazeAmount ?? 0.55) * (pixel ? (0.65 + 0.35 * profile.quant) : 0.6);
     (uniforms.uUpView.value as THREE.Vector3).set(0, 1, 0).transformDirection(camera.matrixWorldInverse);
     if (frame.sun) {
       const dir = this.tmp.copy(frame.sun.position).sub(frame.sun.target.position).normalize();
@@ -518,7 +583,8 @@ export class StyleFx {
       (uniforms.uSunView.value as THREE.Vector3).set(0.4, 0.6, 0.5).normalize();
     }
     if (pixel) {
-      uniforms.uOutline.value = 1;
+      uniforms.uOutline.value = profile.outline;
+      uniforms.uQuant.value = profile.quant;
       this.quad.material = this.pixelMat;
       renderer.setRenderTarget(this.art);
       renderer.render(this.quadScene, this.quadCam);
@@ -529,12 +595,15 @@ export class StyleFx {
       renderer.setRenderTarget(previous);
       renderer.render(this.quadScene, this.quadCam);
     } else {
-      const lineScale = Math.max(1, renderer.getPixelRatio() * 0.9);
+      const lineScale = Math.max(1, renderer.getPixelRatio() * 0.9) * (profile.ink < 0.7 ? 0.85 : 1);
       uniforms.uLineScale.value = lineScale;
-      // Low quality (weak GPUs): no hatching and no crease lines, silhouettes stay.
-      uniforms.uHatch.value = this.low ? 0 : 1;
-      uniforms.uCrease.value = this.low ? 0 : 1;
-      uniforms.uInk.value = 1;
+      // Low quality (weak GPUs): no hatching; creases follow the profile when allowed.
+      uniforms.uHatch.value = this.low ? 0 : profile.hatch;
+      uniforms.uCrease.value = this.low ? 0 : profile.crease;
+      uniforms.uInk.value = profile.ink;
+      uniforms.uBands.value = profile.bands;
+      uniforms.uFlat.value = profile.flat;
+      uniforms.uSat.value = profile.sat;
       this.quad.material = this.comicMat;
       renderer.setRenderTarget(previous);
       renderer.render(this.quadScene, this.quadCam);

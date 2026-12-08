@@ -731,7 +731,7 @@ export class Game {
       parkUi() {
         return self.parkView.e2e();
       },
-      /** Graphics style (Standard / Pixel-Art / Comic). */
+      /** Graphics style (Standard / Kontur / Cel / Pixel sanft / Pixel-Art / Comic). */
       style() {
         return currentStyle();
       },
