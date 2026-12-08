@@ -946,6 +946,13 @@ export class ParkScene {
     this.polarTilt = Math.max(-0.7, Math.min(0.7, this.polarTilt + delta));
   }
 
+  /** Same as the city camera: yaw + pitch around the focus (right-drag / Orbit mode). */
+  orbit(dAzimuth: number, dPolar: number): void {
+    this.flight = null;
+    this.azimuth += dAzimuth;
+    this.polarTilt = Math.max(-0.7, Math.min(0.7, this.polarTilt + dPolar));
+  }
+
   zoom(factor: number): void {
     this.flight = null;
     this.distance = Math.max(10, Math.min(125, this.distance * factor));
