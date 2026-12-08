@@ -25,6 +25,7 @@ import {
 } from "../../../shared/src/index.ts";
 import { animalGeometry, buildJeepGeometry, coatTint, patternColor } from "./zooModels.ts";
 import { buildPersonModels } from "./models.ts";
+import { externalPeopleReady, externalPersonGeometry, personVariantIndex } from "./externalModels.ts";
 import { wanderPose, type Pose } from "./zooMotion.ts";
 import { rng, setWindTime, swayMaterial, tuftGeometry, type DecorType } from "./zooDecor.ts";
 import { gfxProfile, loadGfxPreset } from "./quality.ts";
@@ -97,6 +98,8 @@ export class ZooLayer {
   private readonly grassPer: number;
 
   private readonly scene: THREE.Scene;
+  private externalVisitors = false;
+  private visitorVariants = 1;
 
   constructor(scene: THREE.Scene, grassPer?: number) {
     this.scene = scene;
@@ -111,7 +114,23 @@ export class ZooLayer {
     block.deleteAttribute("uv");
     block.setAttribute("color", new THREE.BufferAttribute(new Float32Array(block.getAttribute("position").count * 3).fill(1), 3));
     const person = buildPersonModels().find((model) => model.key === "idle")!;
-    const entries: [string, THREE.BufferGeometry][] = [["block", block], ["jeep", buildJeepGeometry()], ["visitorBody", person.body], ["visitorHead", person.head]];
+    this.externalVisitors = externalPeopleReady();
+    const entries: [string, THREE.BufferGeometry][] = [["block", block], ["jeep", buildJeepGeometry()]];
+    if (this.externalVisitors) {
+      const stub = new THREE.BoxGeometry(0.01, 0.01, 0.01);
+      stub.setAttribute("color", new THREE.BufferAttribute(new Float32Array(stub.getAttribute("position").count * 3).fill(1), 3));
+      let variants = 0;
+      for (let v = 0; v < 6; v += 1) {
+        const geo = externalPersonGeometry("idle", v);
+        if (!geo) continue;
+        entries.push([`visitorBody${v}`, geo]);
+        variants += 1;
+      }
+      this.visitorVariants = Math.max(1, variants);
+      entries.push(["visitorBody", externalPersonGeometry("idle", 0) ?? person.body], ["visitorHead", stub]);
+    } else {
+      entries.push(["visitorBody", person.body], ["visitorHead", person.head]);
+    }
     for (const species of SPECIES) {
       const geo = animalGeometry(species.id);
       entries.push([`${species.id}:body`, geo.body], [`${species.id}:pattern`, geo.pattern]);
@@ -352,14 +371,19 @@ export class ZooLayer {
         this.place(`${animal.species}:pattern`, patternColor(info.color, geo.model, animal.genes.hue, animal.genes.pattern, this.color));
       }
       if (site.keeper && !this.fenceCrowd && people < VISITOR_CAP) {
-        // Keeper in green walks a slow round past the bowls.
+        // Keeper walks a slow round past the bowls.
         const a = time * 0.22 + site.cell;
         const r = 2.2 + Math.sin(time * 0.13 + site.cell) * 0.9;
         this.dummy.position.set(site.x + Math.cos(a) * r, site.y + 0.27, site.z + Math.sin(a) * r);
         this.dummy.rotation.set(0, -a, 0);
         this.dummy.scale.setScalar(0.92);
-        this.place("visitorBody", this.color.setHex(0x3f7a3a));
-        this.place("visitorHead", this.color.setHex(0xffffff));
+        if (this.externalVisitors) {
+          const key = `visitorBody${personVariantIndex(site.cell) % this.visitorVariants}`;
+          this.place(this.geo.has(key) ? key : "visitorBody", this.color.setHex(0xffffff));
+        } else {
+          this.place("visitorBody", this.color.setHex(0x3f7a3a));
+          this.place("visitorHead", this.color.setHex(0xffffff));
+        }
         people += 1;
       }
       if (site.animals.length === 0 && !site.crowdOnly) continue;
@@ -392,8 +416,13 @@ export class ZooLayer {
         this.dummy.position.set(site.x + px, site.y + 0.12, site.z + pz);
         this.dummy.rotation.set(0, Math.atan2(-road.dx, -road.dz), 0);
         this.dummy.scale.setScalar(0.92);
-        this.place("visitorBody", this.color.setHex(CLOTHES[(k + site.cell) % CLOTHES.length]));
-        this.place("visitorHead", this.color.setHex(0xffffff));
+        if (this.externalVisitors) {
+          const key = `visitorBody${personVariantIndex(site.cell * 17 + k) % this.visitorVariants}`;
+          this.place(this.geo.has(key) ? key : "visitorBody", this.color.setHex(0xffffff));
+        } else {
+          this.place("visitorBody", this.color.setHex(CLOTHES[(k + site.cell) % CLOTHES.length]));
+          this.place("visitorHead", this.color.setHex(0xffffff));
+        }
         people += 1;
       }
     }

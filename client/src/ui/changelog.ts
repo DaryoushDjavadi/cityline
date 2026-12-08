@@ -7,6 +7,16 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.114",
+    at: "9. Dez 2026, 0:50 Uhr",
+    title: "Kenney Mini Characters für Besucher",
+    items: [
+      "Fußgänger in der Stadt und Besucher im Park nutzen Kenney Mini Characters (Idle/Walk/Sit, mehrere Varianten).",
+      "Procedural-Menschen bleiben Fallback, bis die Packs geladen sind.",
+    ],
+  },
+
+  {
     version: "0.113",
     at: "9. Dez 2026, 0:40 Uhr",
     title: "Kenney- & Quaternius-Modelle",

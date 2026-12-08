@@ -7,7 +7,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 
-export type ExternalKind = "building" | "tree" | "animal" | "car" | "park" | "coaster";
+export type ExternalKind = "building" | "tree" | "animal" | "car" | "park" | "coaster" | "person";
 
 export interface ExternalSpec {
   /** Public URL under /models/… */
@@ -20,6 +20,29 @@ export interface ExternalSpec {
   /** Optional yaw so the "front" matches cityline (+z forward). */
   yaw?: number;
 }
+
+/** Kenney Mini Characters used as city/park visitors (CC0). */
+export const EXTERNAL_PERSON_URLS = [
+  "/models/kenney/characters/character-male-a.glb",
+  "/models/kenney/characters/character-male-b.glb",
+  "/models/kenney/characters/character-male-c.glb",
+  "/models/kenney/characters/character-female-a.glb",
+  "/models/kenney/characters/character-female-b.glb",
+  "/models/kenney/characters/character-female-c.glb",
+] as const;
+
+export const PERSON_VARIANT_COUNT = EXTERNAL_PERSON_URLS.length;
+
+/** Pose → Kenney clip + sample time (fraction of duration for looping clips). */
+const PERSON_POSE_CLIPS: Record<string, { clip: string; at: number }> = {
+  idle: { clip: "idle", at: 0.35 },
+  walkL: { clip: "walk", at: 0.12 },
+  walkR: { clip: "walk", at: 0.62 },
+  sit: { clip: "sit", at: 0.5 },
+  lie: { clip: "sit", at: 0.5 },
+  low: { clip: "crouch", at: 0.5 },
+  swim: { clip: "idle", at: 0.2 },
+};
 
 /** City building keys used by modelForZone / services catalog. */
 export const EXTERNAL_BUILDINGS: Record<string, ExternalSpec> = {
@@ -104,6 +127,8 @@ const propCache = new Map<string, THREE.BufferGeometry>();
 const carCache = new Map<string, THREE.BufferGeometry>();
 const coasterCache = new Map<string, THREE.BufferGeometry>();
 const parkCache = new Map<string, THREE.BufferGeometry>();
+/** Keys: `${pose}:${variant}` — full-body Kenney character (no separate head). */
+const personCache = new Map<string, THREE.BufferGeometry>();
 let loading: Promise<void> | null = null;
 
 export function externalAnimalGeometry(species: string): THREE.BufferGeometry | null {
@@ -134,6 +159,20 @@ export function externalParkGeometry(kind: string): THREE.BufferGeometry | null 
   return parkCache.get(kind) ?? null;
 }
 
+export function externalPersonGeometry(pose: string, variant = 0): THREE.BufferGeometry | null {
+  const v = ((variant % PERSON_VARIANT_COUNT) + PERSON_VARIANT_COUNT) % PERSON_VARIANT_COUNT;
+  return personCache.get(`${pose}:${v}`) ?? personCache.get(`idle:${v}`) ?? null;
+}
+
+export function externalPeopleReady(): boolean {
+  return personCache.size > 0;
+}
+
+/** Stable visitor look from world position / cloth tint. */
+export function personVariantIndex(seed: number): number {
+  return ((seed % PERSON_VARIANT_COUNT) + PERSON_VARIANT_COUNT) % PERSON_VARIANT_COUNT;
+}
+
 /** Load and bake every packaged model once. Safe to call multiple times. */
 export function loadExternalModels(): Promise<void> {
   if (loading) return loading;
@@ -148,8 +187,8 @@ export function loadExternalModels(): Promise<void> {
       ...Object.entries(EXTERNAL_PARK).map(([key, spec]) => ({ key, spec, bucket: "park" as const })),
       ...Object.entries(EXTERNAL_ANIMALS).map(([key, spec]) => ({ key, spec, bucket: "animal" as const })),
     ];
-    await Promise.all(
-      jobs.map(async ({ key, spec, bucket }) => {
+    await Promise.all([
+      ...jobs.map(async ({ key, spec, bucket }) => {
         try {
           const geo = await bakeUrl(loader, spec);
           if (bucket === "animal") {
@@ -169,9 +208,103 @@ export function loadExternalModels(): Promise<void> {
           console.warn(`[externalModels] ${key} failed`, error);
         }
       }),
-    );
+      bakeAllPeople(loader),
+    ]);
   })();
   return loading;
+}
+
+async function bakeAllPeople(loader: GLTFLoader): Promise<void> {
+  await Promise.all(
+    EXTERNAL_PERSON_URLS.map(async (url, variant) => {
+      try {
+        const gltf = await loadGltf(loader, url);
+        for (const [pose, sample] of Object.entries(PERSON_POSE_CLIPS)) {
+          const geo = bakeCharacterPose(gltf, sample.clip, sample.at, 1.62);
+          geo.userData.external = true;
+          personCache.set(`${pose}:${variant}`, geo);
+        }
+      } catch (error) {
+        console.warn(`[externalModels] person ${url} failed`, error);
+      }
+    }),
+  );
+}
+
+function loadGltf(loader: GLTFLoader, url: string): Promise<{ scene: THREE.Group; animations: THREE.AnimationClip[] }> {
+  return new Promise((resolve, reject) => {
+    loader.load(url, (gltf) => resolve({ scene: gltf.scene, animations: gltf.animations }), undefined, reject);
+  });
+}
+
+/** Pose a rigged Kenney character in place, then flatten to vertex-colored static geometry. */
+function bakeCharacterPose(
+  gltf: { scene: THREE.Group; animations: THREE.AnimationClip[] },
+  clipName: string,
+  at: number,
+  height: number,
+): THREE.BufferGeometry {
+  const root = gltf.scene;
+  const mixer = new THREE.AnimationMixer(root);
+  const clip = THREE.AnimationClip.findByName(gltf.animations, clipName) ?? gltf.animations.find((entry) => entry.name === clipName);
+  mixer.stopAllAction();
+  if (clip) {
+    const action = mixer.clipAction(clip);
+    action.reset().play();
+    const t = clip.duration > 0 ? (at % 1) * clip.duration : 0;
+    mixer.setTime(t);
+  }
+  root.updateMatrixWorld(true);
+
+  const pieces: THREE.BufferGeometry[] = [];
+  const vertex = new THREE.Vector3();
+  root.traverse((object) => {
+    const mesh = object as THREE.SkinnedMesh;
+    if (!mesh.isMesh || !mesh.geometry) return;
+    const source = mesh.geometry as THREE.BufferGeometry;
+    if (!source.getAttribute("position")) return;
+    const geo = source.clone();
+    paintVertexColors(geo, mesh);
+    if (mesh.isSkinnedMesh && typeof mesh.applyBoneTransform === "function") {
+      mesh.skeleton?.update();
+      const pos = geo.getAttribute("position") as THREE.BufferAttribute;
+      for (let i = 0; i < pos.count; i += 1) {
+        vertex.fromBufferAttribute(pos, i);
+        mesh.applyBoneTransform(i, vertex);
+        pos.setXYZ(i, vertex.x, vertex.y, vertex.z);
+      }
+      pos.needsUpdate = true;
+      geo.applyMatrix4(mesh.matrixWorld);
+    } else {
+      geo.applyMatrix4(mesh.matrixWorld);
+    }
+    geo.deleteAttribute("skinIndex");
+    geo.deleteAttribute("skinWeight");
+    pieces.push(geo);
+  });
+  mixer.stopAllAction();
+  mixer.uncacheRoot(root);
+  if (pieces.length === 0) throw new Error(`no person meshes for ${clipName}`);
+  const merged = pieces.length === 1 ? pieces[0] : mergeGeometries(pieces);
+  for (const piece of pieces) if (piece !== merged) piece.dispose();
+
+  merged.computeBoundingBox();
+  const box = merged.boundingBox!;
+  const size = new THREE.Vector3();
+  box.getSize(size);
+  const scale = height / Math.max(0.001, size.y);
+  const midX = (box.min.x + box.max.x) * 0.5;
+  const midZ = (box.min.z + box.max.z) * 0.5;
+  // Kenney characters face −z; cityline people face +z.
+  const matrix = new THREE.Matrix4()
+    .makeTranslation(-midX, -box.min.y, -midZ)
+    .premultiply(new THREE.Matrix4().makeScale(scale, scale, scale))
+    .premultiply(new THREE.Matrix4().makeRotationY(Math.PI));
+  merged.applyMatrix4(matrix);
+  merged.computeVertexNormals();
+  merged.computeBoundingBox();
+  merged.computeBoundingSphere();
+  return merged;
 }
 
 function bakeUrl(loader: GLTFLoader, spec: ExternalSpec): Promise<THREE.BufferGeometry> {
