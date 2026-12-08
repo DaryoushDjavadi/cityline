@@ -1,7 +1,7 @@
 import { BUILDINGS, COST, SERVICES as SERVICE_INFO, ServiceKind } from "../../../shared/src/index.ts";
 import type { ToolId } from "./hud.ts";
 
-export type BuildCategoryId = "roads" | "homes" | "work" | "utility" | "trade" | "civic" | "landmarks" | "zoo" | "tools";
+export type BuildCategoryId = "roads" | "homes" | "work" | "utility" | "city" | "zoo";
 
 export interface BuildItem {
   tool: ToolId;
@@ -15,6 +15,11 @@ export interface BuildItem {
   blurb: string;
   /** Short requirement chips shown in the tooltip, e.g. "Straße daneben". */
   needs: string[];
+  /**
+   * Free-city rank (see RANKS) before this tile appears. 0 = always.
+   * Level mode shows every item regardless. Hidden items are not greyed — they stay out of the palette.
+   */
+  fromRank?: number;
 }
 
 export interface BuildCategory {
@@ -95,100 +100,78 @@ const service = (tool: ToolId, kind: number, label: string, needs: string[], blu
   return { tool, label, name: info.name, cost: info.cost, blurb: blurb ?? info.blurb, needs, group };
 };
 
-/** Cities-Skylines-style toolbar: 9 categories (hotkeys 1–9), each with a palette (hotkeys R T Z U I O). */
+/**
+ * Slim city toolbar (hotkeys 1–6). Advanced buildings appear with city rank;
+ * level mode shows the full set. Erlebnispark tab is intentionally unchanged.
+ */
 export const BUILD_MENU: BuildCategory[] = [
   {
     id: "roads",
     label: "Straßen",
     icon: "road",
-    blurb: "Straßen verbinden alles. Ziehen baut mehrere Felder am Stück, gerade oder mit einer Ecke. Über Wasser wird automatisch eine Brücke.",
+    blurb: "Straßen verbinden alles. Abriss und Aufschütten liegen hier mit drin.",
     items: [
       { tool: "road", label: "Straße", name: "Straße", cost: COST.road, per: "pro Feld", blurb: "Gerade oder mit einer rechtwinkligen Ecke ziehen. Über Wasser wird die Straße zur Brücke (teurer pro Feld). Jedes Gebäude braucht eine Straße direkt daneben.", needs: ["Freies Land oder Wasser"] },
+      { tool: "bulldoze", label: "Abriss", name: "Abriss", cost: 0, blurb: "Felder abreißen (ziehen geht auch). Gebäude geben einen Teil der Kosten zurück.", needs: [] },
+      { tool: "fill", label: "Aufschütten", name: "Aufschütten", cost: COST.fill, per: "pro Feld", blurb: "Macht ein blaues Wasserfeld zu Land.", needs: ["Wasserfeld"] },
     ],
   },
   {
     id: "homes",
     label: "Wohnen",
     icon: "homes",
-    blurb: "Hier ziehen Familien ein. Mehr Einwohner bringen Steuern und Arbeiter.",
+    blurb: "Erst das kleine Haus. Dichtere Wohnformen kommen mit dem Stadt-Rang dazu.",
     items: [
       building("cottage", "Haus", "Wohnen", "Platz für eine Familie. Günstiger Start für jede Siedlung."),
-      building("apartments", "Mehrfam.", "Wohnen", "Mehrere Familien auf einem Feld."),
-      building("tower", "Hochhaus", "Wohnen", "Viele Einwohner auf kleiner Fläche."),
+      { ...building("apartments", "Mehrfam.", "Wohnen", "Mehrere Familien auf einem Feld."), fromRank: 2 },
+      { ...building("tower", "Hochhaus", "Wohnen", "Viele Einwohner auf kleiner Fläche."), fromRank: 4 },
     ],
   },
   {
     id: "work",
     label: "Arbeit",
     icon: "industry",
-    blurb: "Gewerbe und Industrie schaffen Jobs. Ohne Arbeitsplätze ziehen Leute wieder weg.",
+    blurb: "Laden und Werkstatt reichen am Anfang. Größere Betriebe schalten sich mit dem Rang frei.",
     items: [
       building("shop", "Laden", "Gewerbe", "Kleines Gewerbe mit ersten Jobs."),
-      building("office", "Büro", "Gewerbe", "Mehr Jobs, gut für gebildete Bewohner."),
-      building("mall", "Kaufhaus", "Gewerbe", "Großes Gewerbe mit vielen Stellen."),
       building("workshop", "Werkstatt", "Industrie", "Kleine Industrie, schafft einfache Jobs."),
-      building("factory", "Fabrik", "Industrie", "Mehr Industrie-Jobs und Waren."),
-      building("plant", "Anlage", "Industrie", "Große Industrieanlage mit vielen Stellen."),
+      { ...building("office", "Büro", "Gewerbe", "Mehr Jobs, gut für gebildete Bewohner."), fromRank: 2 },
+      { ...building("factory", "Fabrik", "Industrie", "Mehr Industrie-Jobs und Waren."), fromRank: 2 },
+      { ...building("mall", "Kaufhaus", "Gewerbe", "Großes Gewerbe mit vielen Stellen."), fromRank: 4 },
+      { ...building("plant", "Anlage", "Industrie", "Große Industrieanlage mit vielen Stellen."), fromRank: 4 },
     ],
   },
   {
     id: "utility",
     label: "Versorgung",
     icon: "utility",
-    blurb: "Strom und Wasser: Werk bauen, dann Leitung bzw. Rohr bis zu den Häusern ziehen. Versorgt ist, was die Leitung direkt berührt.",
+    blurb: "Strom und Wasser: Werk bauen, dann Leitung bzw. Rohr bis zu den Häusern ziehen.",
     items: [
       service("power", ServiceKind.Power, "Kraftwerk", ["Freies Land", "danach Leitung ziehen"], undefined, "Strom"),
       { tool: "line", label: "Stromleitung", name: "Stromleitung", cost: COST.line, per: "pro Feld", group: "Strom", blurb: "Vom Kraftwerk zu den Häusern ziehen: gerade oder mit einer Ecke, auch über Straßen und Wasser. Rechtsklick entfernt nur die Leitung.", needs: ["Beginnt am Kraftwerk oder an einer Leitung"] },
       service("water", ServiceKind.Water, "Wasserwerk", ["Freies Land", "danach Rohr ziehen"], undefined, "Wasser"),
       { tool: "pipe", label: "Wasserrohr", name: "Wasserrohr", cost: COST.pipe, per: "pro Feld", group: "Wasser", blurb: "Wie die Stromleitung, für Wasser. Rechtsklick entfernt nur das Rohr.", needs: ["Beginnt am Wasserwerk oder an einem Rohr"] },
-      service("lamp", ServiceKind.Lamp, "Laterne", ["An Straße oder Leitung"]),
     ],
   },
   {
-    id: "trade",
-    label: "Handel",
-    icon: "trade",
-    blurb: "Hafen, Flughafen und Bauernhof: Nahrung erzeugen und Waren in die Welt verkaufen.",
-    items: [
-      service("harbor", ServiceKind.Harbor, "Hafen", ["Meeresküste", "Straße, Strom, Wasser"], "Direkt an die Meeresküste, auf Sand oder Land. Der Steg ragt ins Wasser. Bringt Handel und Lieferungen."),
-      service("airport", ServiceKind.Airport, "Flughafen", ["Viel freie Fläche", "Straße, Strom, Wasser"], "Schneller Handel, wenig Kapazität. Logistik-Verbund mit einem nahen Hafen."),
-      building("farm", "Bauernhof", "Nahrung", "Erzeugt Nahrung mit Arbeitern. Im Infofenster Tiere kaufen oder den Hof verbessern.", ["Straße daneben", "Arbeiter", "Strom & Wasser = mehr Ertrag"]),
-    ],
-  },
-  {
-    id: "civic",
-    label: "Öffentlich",
+    id: "city",
+    label: "Stadt",
     icon: "civic",
-    blurb: "Schulen, Gesundheit, Sicherheit und Parks wirken auf ihren Umkreis und machen glücklich.",
+    blurb: "Hof, Schule, Klinik, Park und Polizei zuerst. Handel, Uni und Wahrzeichen folgen mit dem Rang.",
     items: [
+      building("farm", "Bauernhof", "Nahrung", "Erzeugt Nahrung mit Arbeitern. Im Infofenster Tiere kaufen oder den Hof verbessern.", ["Straße daneben", "Arbeiter", "Strom & Wasser = mehr Ertrag"]),
       service("school", ServiceKind.School, "Schule", CIVIC_NEEDS),
-      service("university", ServiceKind.University, "Uni", CIVIC_NEEDS),
-      service("tourism", ServiceKind.Tourism, "Tourismuszentrum", CIVIC_NEEDS, "Bewohner hier ausbilden. Danach stehen sie als Reserve im Erlebnispark bereit. Ohne Reserve schreibt man eine Stellenausschreibung."),
       service("clinic", ServiceKind.Clinic, "Klinik", CIVIC_NEEDS),
-      service("police", ServiceKind.Police, "Polizei", CIVIC_NEEDS),
-      service("fire", ServiceKind.Fire, "Feuerwehr", CIVIC_NEEDS),
       service("park", ServiceKind.Park, "Park", ["Straße direkt daneben"]),
-    ],
-  },
-  {
-    id: "landmarks",
-    label: "Wahrzeichen",
-    icon: "landmark",
-    blurb: "Je eins pro Stadt, freigeschaltet über den Stadt-Rang. Machen glücklich und bringen Einnahmen.",
-    items: [
-      service("wheel", ServiceKind.Wheel, "Riesenrad", ["Rang Kleinstadt", "Straße direkt daneben"], undefined, "Wahrzeichen"),
-      service("cityhall", ServiceKind.CityHall, "Rathaus", ["Rang Stadt", "Straße direkt daneben"], undefined, "Wahrzeichen"),
-      service("tvtower", ServiceKind.Tower, "Fernsehturm", ["Rang Großstadt", "Straße direkt daneben"], undefined, "Wahrzeichen"),
-    ],
-  },
-  {
-    id: "tools",
-    label: "Werkzeuge",
-    icon: "tools",
-    blurb: "Abreißen und Land aufschütten.",
-    items: [
-      { tool: "bulldoze", label: "Abriss", name: "Abriss", cost: 0, blurb: "Felder abreißen (ziehen geht auch). Gebäude geben einen Teil der Kosten zurück.", needs: [] },
-      { tool: "fill", label: "Aufschütten", name: "Aufschütten", cost: COST.fill, per: "pro Feld", blurb: "Macht ein blaues Wasserfeld zu Land.", needs: ["Wasserfeld"] },
+      service("police", ServiceKind.Police, "Polizei", CIVIC_NEEDS),
+      { ...service("fire", ServiceKind.Fire, "Feuerwehr", CIVIC_NEEDS), fromRank: 2 },
+      { ...service("harbor", ServiceKind.Harbor, "Hafen", ["Meeresküste", "Straße, Strom, Wasser"], "Direkt an die Meeresküste, auf Sand oder Land. Der Steg ragt ins Wasser. Bringt Handel und Lieferungen."), fromRank: 2 },
+      { ...service("airport", ServiceKind.Airport, "Flughafen", ["Viel freie Fläche", "Straße, Strom, Wasser"], "Schneller Handel, wenig Kapazität. Logistik-Verbund mit einem nahen Hafen."), fromRank: 3 },
+      { ...service("university", ServiceKind.University, "Uni", CIVIC_NEEDS), fromRank: 3 },
+      { ...service("tourism", ServiceKind.Tourism, "Tourismus", CIVIC_NEEDS, "Bewohner hier ausbilden. Danach stehen sie als Reserve im Erlebnispark bereit."), fromRank: 3 },
+      { ...service("wheel", ServiceKind.Wheel, "Riesenrad", ["Rang Kleinstadt", "Straße direkt daneben"], undefined, "Wahrzeichen"), fromRank: 3 },
+      { ...service("cityhall", ServiceKind.CityHall, "Rathaus", ["Rang Stadt", "Straße direkt daneben"], undefined, "Wahrzeichen"), fromRank: 4 },
+      { ...service("tvtower", ServiceKind.Tower, "Fernsehturm", ["Rang Großstadt", "Straße direkt daneben"], undefined, "Wahrzeichen"), fromRank: 5 },
     ],
   },
   {
@@ -234,12 +217,21 @@ export interface BuildMenu {
   showTool: (tool: ToolId) => void;
   /** Marks tools as locked (e.g. landmarks below the needed rank); null unlocks. */
   setLocked: (locks: Partial<Record<ToolId, string | null>>) => void;
-  /** Hotkey 1–9: open that category's palette (toggles if already open). */
+  /**
+   * Free-city rank gates advanced tiles. Pass levelMode true in Level-Modus so every building stays available.
+   */
+  setUnlock: (rank: number, levelMode?: boolean) => void;
+  /** Hotkey 1–6: open that category's palette (toggles if already open). */
   selectCategory: (index: number) => void;
   /** Hotkey inside the open palette; returns the tool or null. */
   paletteTool: (key: string) => ToolId | null;
   /** Whether the palette is open (for hotkeys). */
   paletteOpen: () => boolean;
+}
+
+function itemUnlocked(item: BuildItem, rank: number, levelMode: boolean): boolean {
+  if (levelMode) return true;
+  return (item.fromRank ?? 0) <= rank;
 }
 
 export function mountBuildMenu(tabsHost: HTMLElement, gridHost: HTMLElement, detailHost: HTMLElement): BuildMenu {
@@ -248,6 +240,8 @@ export function mountBuildMenu(tabsHost: HTMLElement, gridHost: HTMLElement, det
   let current: ToolId = "inspect";
   /** While a tool is being placed the palette folds away (hover or a tab click brings it back). */
   let placing = false;
+  let unlockRank = 0;
+  let levelMode = false;
   const locked = new Map<ToolId, string>();
   const itemByTool = new Map<ToolId, { item: BuildItem; category: BuildCategory; button: HTMLButtonElement }>();
   const tabs = new Map<BuildCategoryId, HTMLButtonElement>();
@@ -343,7 +337,59 @@ export function mountBuildMenu(tabsHost: HTMLElement, gridHost: HTMLElement, det
     chip.setAttribute("aria-label", `${entry.item.name} ausgewählt, ${costText(entry.item)}. Klicken klappt die Palette auf, Esc beendet.`);
   };
 
+  const visibleItems = (category: BuildCategory): BuildItem[] =>
+    category.items.filter((item) => itemUnlocked(item, unlockRank, levelMode));
+
+  const paintUnlock = () => {
+    for (const category of BUILD_MENU) {
+      const visible = visibleItems(category);
+      const panel = panels.get(category.id);
+      const tab = tabs.get(category.id);
+      if (panel) {
+        panel.dataset.count = String(visible.length);
+        let keyIndex = 0;
+        for (const item of category.items) {
+          const entry = itemByTool.get(item.tool);
+          if (!entry) continue;
+          const on = itemUnlocked(item, unlockRank, levelMode);
+          entry.button.hidden = !on;
+          const keySlot = entry.button.querySelector(".build-item-key");
+          if (!on) {
+            if (keySlot) keySlot.textContent = "";
+            continue;
+          }
+          const key = PALETTE_KEYS[keyIndex];
+          keyIndex += 1;
+          if (keySlot) keySlot.textContent = key ? key.toUpperCase() : "";
+          entry.button.setAttribute(
+            "aria-label",
+            `${item.name}, ${item.cost > 0 ? `${money.format(item.cost)} €` : "kostenlos"}${key ? `, Taste ${key.toUpperCase()}` : ""}`,
+          );
+        }
+      }
+      if (tab) {
+        tab.hidden = visible.length === 0;
+        // Hotkey labels stay 1..n over visible tabs only — refreshed in paintTabs.
+      }
+    }
+    if (tabs.get(active)?.hidden) {
+      const next = BUILD_MENU.find((category) => !tabs.get(category.id)?.hidden);
+      if (next) active = next.id;
+    }
+  };
+
+  const visibleCategories = () => BUILD_MENU.filter((category) => !tabs.get(category.id)?.hidden);
+
   const paintTabs = () => {
+    paintUnlock();
+    const shown = visibleCategories();
+    shown.forEach((category, index) => {
+      const tab = tabs.get(category.id);
+      if (!tab) return;
+      const key = tab.querySelector(".tab-key");
+      if (key) key.textContent = String(index + 1);
+      tab.title = `${category.label} (Taste ${index + 1})`;
+    });
     for (const [id, tab] of tabs) {
       const on = id === active && open;
       tab.classList.toggle("active", on);
@@ -351,7 +397,7 @@ export function mountBuildMenu(tabsHost: HTMLElement, gridHost: HTMLElement, det
       tab.setAttribute("aria-expanded", String(on));
       tab.tabIndex = id === active ? 0 : -1;
     }
-    for (const [id, panel] of panels) panel.hidden = id !== active;
+    for (const [id, panel] of panels) panel.hidden = id !== active || Boolean(tabs.get(id)?.hidden);
     gridHost.dataset.category = active;
     rail.dataset.palette = open ? "open" : "closed";
     rail.dataset.placing = placing ? "on" : "off";
@@ -391,8 +437,10 @@ export function mountBuildMenu(tabsHost: HTMLElement, gridHost: HTMLElement, det
     tab.addEventListener("keydown", (event) => {
       if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
       event.preventDefault();
-      const index = BUILD_MENU.findIndex((entry) => entry.id === active);
-      const next = BUILD_MENU[(index + (event.key === "ArrowRight" ? 1 : -1) + BUILD_MENU.length) % BUILD_MENU.length];
+      const shown = visibleCategories();
+      const index = shown.findIndex((entry) => entry.id === active);
+      if (index < 0 || shown.length === 0) return;
+      const next = shown[(index + (event.key === "ArrowRight" ? 1 : -1) + shown.length) % shown.length]!;
       select(next.id);
       tabs.get(next.id)?.focus();
     });
@@ -504,8 +552,15 @@ export function mountBuildMenu(tabsHost: HTMLElement, gridHost: HTMLElement, det
       }
       paintDetail(current);
     },
+    setUnlock(rank, inLevel = false) {
+      const nextRank = Math.max(0, Math.floor(rank));
+      if (nextRank === unlockRank && inLevel === levelMode) return;
+      unlockRank = nextRank;
+      levelMode = inLevel;
+      paintTabs();
+    },
     selectCategory(index) {
-      const category = BUILD_MENU[index];
+      const category = visibleCategories()[index];
       if (category) select(category.id, true);
     },
     paletteTool(key) {
@@ -513,7 +568,8 @@ export function mountBuildMenu(tabsHost: HTMLElement, gridHost: HTMLElement, det
       const index = PALETTE_KEYS.indexOf(key.toLowerCase());
       if (index < 0) return null;
       const category = BUILD_MENU.find((entry) => entry.id === active);
-      return category?.items[index]?.tool ?? null;
+      if (!category) return null;
+      return visibleItems(category)[index]?.tool ?? null;
     },
     paletteOpen() {
       return open;

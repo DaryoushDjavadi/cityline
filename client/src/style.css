@@ -2947,7 +2947,7 @@ body[data-look="shot"] #life { display: none !important; }
 #rail .build-tab.active .tab-glyph { background: rgba(36, 27, 16, 0.12); }
 #rail .build-tab.active kbd { background: rgba(36, 27, 16, 0.18); color: #241b10; border-color: transparent; }
 #rail .build-tab[data-category="utility"] .tab-glyph { color: #f0cd7d; }
-#rail .build-tab[data-category="landmarks"] .tab-glyph { color: #f6e3b4; }
+#rail .build-tab[data-category="city"] .tab-glyph { color: #f6e3b4; }
 #rail .build-tab.active .tab-glyph { color: inherit; }
 #rail[data-palette="closed"] .build-palette { display: none; }
 #rail .build-palette { display: flex; flex-direction: column; gap: 6px; }
