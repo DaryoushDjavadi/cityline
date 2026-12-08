@@ -7,6 +7,16 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.91",
+    at: "8. Dez 2026, 20:21 Uhr",
+    title: "Mitspieler-Aktivität im Koop sichtbar",
+    items: [
+      "Im Koop siehst du grob, was dein Partner gerade macht: z. B. Autoscooter-Menü, Achterbahn, Stand, Bau-Werkzeug oder „Im Park“.",
+      "Die Aktivität steht in der Spielerliste, als Hinweis oben rechts und am Mitspieler-Cursor; im Park erscheint ein Label am jeweiligen Fahrgeschäft.",
+    ],
+  },
+
+  {
     version: "0.90",
     at: "8. Dez 2026, 20:17 Uhr",
     title: "Achterbahn und Besucher im Koop gleich",

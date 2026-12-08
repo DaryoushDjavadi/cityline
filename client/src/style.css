@@ -46,6 +46,7 @@ body[data-look="shot"] #quest,
 body[data-look="shot"] #toast,
 body[data-look="shot"] #save-toast,
 body[data-look="shot"] #peer-cursors,
+body[data-look="shot"] #peer-doing,
 body[data-look="shot"] #build-cursor {
   display: none !important;
 }
@@ -165,6 +166,76 @@ body[data-build="on"] #view { cursor: none; }
   letter-spacing: 0.02em;
   white-space: nowrap;
 }
+.peer-cursor em {
+  position: absolute;
+  left: 10px;
+  top: 6px;
+  padding: 1px 6px;
+  border-radius: 8px;
+  background: rgba(20, 26, 18, 0.82);
+  border: 1px solid rgba(226, 177, 90, 0.35);
+  color: #e2d3b4;
+  font-size: 10px;
+  font-style: normal;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.peer-cursor em[hidden] { display: none; }
+#peer-doing {
+  position: fixed;
+  top: max(12px, env(safe-area-inset-top));
+  right: max(12px, env(safe-area-inset-right));
+  z-index: 5;
+  display: grid;
+  gap: 4px;
+  pointer-events: none;
+  max-width: min(240px, 46vw);
+}
+#peer-doing[hidden] { display: none; }
+#peer-doing div {
+  display: grid;
+  gap: 1px;
+  padding: 6px 10px;
+  border-radius: 12px;
+  background: rgba(18, 24, 16, 0.88);
+  border: 1px solid rgba(226, 177, 90, 0.45);
+  color: #f6f1e6;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.28);
+}
+#peer-doing b {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+#peer-doing span {
+  font-size: 12px;
+  color: #e2d3b4;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pk-peer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  padding: 4px 8px;
+  border-radius: 10px;
+  background: rgba(18, 24, 16, 0.9);
+  border: 1px solid rgba(226, 177, 90, 0.55);
+  color: #f6f1e6;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.28);
+  z-index: 6;
+}
+.pk-peer[hidden] { display: none; }
 
 #topbar, #dock, #demand, #inspector, #brief, #roster, #chat, #toast, #save-toast, footer, #lobby, #notes, #level-end, #name-gate {
   position: fixed;
@@ -4625,7 +4696,7 @@ body[data-walk="on"] .walk-pick { display: none !important; }
 .walk-knob { position: absolute; left: 50%; top: 50%; width: 52px; height: 52px; margin: -26px 0 0 -26px; border-radius: 50%; background: linear-gradient(180deg, #f4c868, #d9993a); border: 2px solid rgba(58, 42, 30, 0.8); box-shadow: 0 4px 12px rgba(12, 8, 4, 0.4); }
 @media (pointer: coarse) { .walk-stick { display: block; } .walk-cross { display: none; } }
 .walk-hud.touched .walk-stick { display: block; }
-body[data-walk="on"]:not([data-park="on"]) :is(#topbar, #dock, #demand, #inspector, #brief, #roster, #chat, #build-cursor, #notes, #save-toast) { display: none !important; }
+body[data-walk="on"]:not([data-park="on"]) :is(#topbar, #dock, #demand, #inspector, #brief, #roster, #chat, #build-cursor, #notes, #save-toast, #peer-doing) { display: none !important; }
 body[data-walk="on"][data-park="on"] #park-view :is(.pk-top, .pk-build, .pk-hint, .pk-stats) { display: none !important; }
 body[data-walk="on"] #view, body[data-walk="on"] #park-canvas { cursor: none; touch-action: none; }
 .pk-walkbtn svg { vertical-align: -3px; }
