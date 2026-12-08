@@ -26,9 +26,11 @@ export const EXTERNAL_PERSON_URLS = [
   "/models/kenney/characters/character-male-a.glb",
   "/models/kenney/characters/character-male-b.glb",
   "/models/kenney/characters/character-male-c.glb",
+  "/models/kenney/characters/character-male-d.glb",
   "/models/kenney/characters/character-female-a.glb",
   "/models/kenney/characters/character-female-b.glb",
   "/models/kenney/characters/character-female-c.glb",
+  "/models/kenney/characters/character-female-d.glb",
 ] as const;
 
 export const PERSON_VARIANT_COUNT = EXTERNAL_PERSON_URLS.length;

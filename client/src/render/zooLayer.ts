@@ -120,7 +120,7 @@ export class ZooLayer {
       const stub = new THREE.BoxGeometry(0.01, 0.01, 0.01);
       stub.setAttribute("color", new THREE.BufferAttribute(new Float32Array(stub.getAttribute("position").count * 3).fill(1), 3));
       let variants = 0;
-      for (let v = 0; v < 6; v += 1) {
+      for (let v = 0; v < 8; v += 1) {
         const geo = externalPersonGeometry("idle", v);
         if (!geo) continue;
         entries.push([`visitorBody${v}`, geo]);
