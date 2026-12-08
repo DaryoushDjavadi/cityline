@@ -3046,9 +3046,21 @@ body[data-look="shot"] #life { display: none !important; }
    and the small dock (Städte / Neuigkeiten / Hammer) sits below it. */
 @media (min-width: 1101px) and (min-height: 521px) {
   #topbar { left: 14px; }
-  #topbar #quest { left: 248px; }
-  #dock { top: 92px; }
-  body[data-menu="closed"] #dock { width: 248px; }
+  /* Quest left tracks measured dock edge (--dock-right from hud.ts), not a fixed 248px —
+     three labeled dock buttons are wider than the old dock box and used to overlap the Auftrag. */
+  #topbar #quest {
+    left: calc(var(--dock-right, 270px) - var(--topbar-left, 14px) + 10px);
+    width: min(320px, calc(100vw - var(--dock-right, 270px) - 24px));
+  }
+  #dock {
+    top: 92px;
+    width: max-content;
+    max-width: min(360px, 42vw);
+  }
+  body[data-menu="closed"] #dock {
+    width: max-content;
+    max-width: min(360px, 42vw);
+  }
 }
 @media (min-width: 1101px) and (min-height: 521px) and (max-width: 1500px) {
   #topbar { gap: 8px; padding-left: 10px; }

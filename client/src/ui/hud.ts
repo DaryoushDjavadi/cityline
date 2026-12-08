@@ -689,15 +689,22 @@ export function createHud(events: HudControls): Hud {
   });
   requiredButton("#quest-hint-ok").addEventListener("click", () => hideQuestHint(true));
   const topbar = required("#topbar");
+  const dock = required("#dock");
   const syncHudEdges = () => {
     const root = document.documentElement.style;
-    root.setProperty("--hud-bottom", `${Math.round(topbar.getBoundingClientRect().bottom)}px`);
+    const top = topbar.getBoundingClientRect();
+    const dockBox = dock.getBoundingClientRect();
+    root.setProperty("--hud-bottom", `${Math.round(top.bottom)}px`);
+    root.setProperty("--topbar-left", `${Math.round(top.left)}px`);
+    // Quest sits beside the left dock; measure real width so Städte/Neuigkeiten/Zu Fuß never collide.
+    root.setProperty("--dock-right", `${Math.round(dockBox.right)}px`);
     root.setProperty("--quest-bottom", `${Math.round(quest.getBoundingClientRect().bottom)}px`);
   };
   if (typeof ResizeObserver !== "undefined") {
     const observer = new ResizeObserver(syncHudEdges);
     observer.observe(topbar);
     observer.observe(quest);
+    observer.observe(dock);
   }
   window.addEventListener("resize", syncHudEdges);
   syncHudEdges();

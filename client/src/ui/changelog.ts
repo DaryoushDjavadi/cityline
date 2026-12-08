@@ -7,6 +7,15 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.80",
+    at: "8. Dez 2026, 20:00 Uhr",
+    title: "Auftrag und Städte-Leiste überlappen nicht mehr",
+    items: [
+      "Oben links: Der Auftrag sitzt rechts neben der Leiste (Städte / Neuigkeiten / Zu Fuß / Menü) und rutscht mit, wenn die Leiste breiter ist — keine Überlappung mehr.",
+    ],
+  },
+
+  {
     version: "0.79",
     at: "7. Dez 2026, 00:47 Uhr",
     title: "Stadt mit einem Tipp starten",
