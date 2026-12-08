@@ -465,24 +465,33 @@ export function trimPosts(city: CityState, index: number): void {
   }
 }
 
+/**
+ * Floating map badges for hiring.
+ * Homes no longer get a permanent "unemployed" icon — you often can't seat everyone.
+ * Workplaces only flash open seats when someone in the city is actually looking for work.
+ */
 export function helpBadges(city: CityState): { homes: number[]; workplaces: number[] } {
   const filled = new Uint16Array(city.levels.length);
   for (let index = 0; index < city.posts.length; index += 1) {
     const workplace = city.posts[index] - 1;
     if (workplace >= 0) filled[workplace] += 1;
   }
-  const homes: number[] = [];
-  const workplaces: number[] = [];
+  let seeking = false;
   for (let index = 0; index < city.levels.length; index += 1) {
-    if (city.levels[index] <= 0) continue;
-    const zone = city.zones[index];
-    if (zone === Zone.Residential && listAdults(city, index).some((adult) => adult.workplace === null)) homes.push(index);
-    if (isWorkplace(city, index)) {
-      const openings = effectiveJobCapacity(city, index) - filled[index];
-      if (openings > 0) workplaces.push(index);
+    if (city.zones[index] !== Zone.Residential || city.levels[index] <= 0) continue;
+    if (listAdults(city, index).some((adult) => adult.workplace === null)) {
+      seeking = true;
+      break;
     }
   }
-  return { homes, workplaces };
+  const workplaces: number[] = [];
+  if (seeking) {
+    for (let index = 0; index < city.levels.length; index += 1) {
+      if (!isWorkplace(city, index)) continue;
+      if (effectiveJobCapacity(city, index) - filled[index] > 0) workplaces.push(index);
+    }
+  }
+  return { homes: [], workplaces };
 }
 
 function outageBuildings(city: CityState, bit: number): number[] {

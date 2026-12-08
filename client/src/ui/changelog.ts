@@ -7,6 +7,15 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.80",
+    at: "8. Dez 2026, 19:51 Uhr",
+    title: "Kein Dauer-Arbeitslosen-Symbol auf Häusern",
+    items: [
+      "Häuser zeigen nicht mehr dauerhaft das rote Arbeitslosen-Symbol — man kann ohnehin nicht jeden sofort anstellen. Offene Stellen am Betrieb (gelbes Symbol) erscheinen nur noch, wenn in der Stadt jemand Arbeit sucht. Anstellen geht weiter über den Betrieb.",
+    ],
+  },
+
+  {
     version: "0.79",
     at: "7. Dez 2026, 00:47 Uhr",
     title: "Stadt mit einem Tipp starten",
