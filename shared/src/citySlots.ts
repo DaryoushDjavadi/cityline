@@ -261,9 +261,7 @@ export function mergeRoomLists(local: RoomListEntry[], remote: RoomListEntry[]):
       level: row.level ?? prev?.level ?? null,
       savedAt,
       thumb: row.thumb || prev?.thumb,
-      hosts,
-      thumb: prev?.thumb || row.thumb,
-      ...(row.hosts && row.hosts.length > 0 ? { hosts: row.hosts } : {}),
+      ...(row.hosts && row.hosts.length > 0 ? { hosts: row.hosts } : hosts ? { hosts } : {}),
     });
   }
   return [...map.values()].sort((a, b) => {

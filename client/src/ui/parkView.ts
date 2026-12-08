@@ -2503,9 +2503,7 @@ export class ParkView {
     } else if (bpOf(tool)) {
       const bp = bpOf(tool)!;
       text = coarse ? `${bp.name}: antippen baut · grün = passt` : `${bp.name}: ganze Bahn anklicken (Station an einen Weg, Platz für die ganze Strecke). Grün = passt, rot = blockiert · R dreht. ${euro.format(blueprintCost(bp))} € · ${blueprintSteel(bp)} Stahl.`;
-    } else if (tool === "coaster") text = `Achterbahn: Station (3 Felder) direkt an einen Weg setzen${coarse ? "" : " · R dreht"}. ${euro.format(STATION_COST)} € · ${STATION_STEEL} Stahl.`;
-      text = coarse ? `${bp.name}: antippen baut · grün = passt` : `${bp.name}: ganze Bahn anklicken (Station an einen Weg, Platz für die ganze Strecke). Grün = passt, rot = blockiert · R dreht. ${euro.format(blueprintCost(bp))} €.`;
-    } else if (tool === "coaster") text = `Achterbahn: Station (3 Felder) setzen${coarse ? "" : " · R dreht"} — Weg darf auch danach kommen. ${euro.format(STATION_COST)} €.`;
+    } else if (tool === "coaster") text = `Achterbahn: Station (3 Felder) setzen${coarse ? "" : " · R dreht"} — Weg darf auch danach kommen. ${euro.format(STATION_COST)} € · ${STATION_STEEL} Stahl.`;
     else if (isFlat(tool)) {
       const info = FLAT_INFO[flatKindOf(tool)!];
       text = `${info.name}: 2 × 2 Felder, direkt an einen Weg setzen. Danach Preis festlegen und öffnen — ohne Streckenbau. ${euro.format(info.cost)} €.`;

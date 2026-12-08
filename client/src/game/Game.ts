@@ -190,8 +190,6 @@ const HINTS: Partial<Record<ToolId, string>> = {
   line: `Stromleitung: klicken und L ziehen. Kosten am Zeiger. Bestehende Leitungen und versorgte Gebäude sind Anschluss. Rechtsklick reißt nur die Leitung ab.`,
   pipe: `Wasserrohr: klicken und L ziehen. Kosten am Zeiger. Bestehende Rohre und versorgte Gebäude sind Anschluss. Rechtsklick reißt nur das Rohr ab.`,
   mine: `${BUILDINGS.mine.name}. Arbeiter fördern Erz; mit Schmelzofen wird Stahl für Schienen. ${BUILDINGS.mine.cost} €.`,
-  line: `Stromleitung: klicken und L ziehen. Kosten am Zeiger. Rechtsklick reißt nur die Leitung ab.`,
-  pipe: `Wasserrohr: klicken und L ziehen. Kosten am Zeiger. Rechtsklick reißt nur das Rohr ab.`,
   power: `Kraftwerk direkt neben eine Straße. ${COST.power} €.`,
   water: `Wasserwerk direkt neben eine Straße. ${COST.water} €.`,
   school: `Schule, damit Bewohner einen Abschluss bekommen. ${COST.school} €.`,
@@ -2535,7 +2533,7 @@ export class Game {
     this.hud.setPeerDoing(
       others
         .filter((player) => player.doing)
-        .map((player) => ({ name: player.name, doing: player.doing })),
+        .map((player) => ({ name: player.name, doing: player.doing ?? "" })),
     );
     this.parkView.setPeerActivity(
       others.map((player) => ({
@@ -2545,7 +2543,6 @@ export class Game {
         focus: player.focus ?? "",
       })),
     );
-    const signature = players.map((player) => `${player.id}:${player.name}:${player.doing ?? ""}:${player.focus ?? ""}`).join("|");
     this.parkView.setPeers(
       players
         .filter((player) => player.id !== this.playerId)
@@ -2558,7 +2555,9 @@ export class Game {
         })),
       { id: this.playerId, name: this.hud.playerName(), slot: this.playerSlot },
     );
-    const signature = players.map((player) => `${player.id}:${player.name}:${player.rideId ?? -1}:${player.rideSeat ?? -1}`).join("|");
+    const signature = players
+      .map((player) => `${player.id}:${player.name}:${player.doing ?? ""}:${player.focus ?? ""}:${player.rideId ?? -1}:${player.rideSeat ?? -1}`)
+      .join("|");
     if (signature === this.rosterSig) return;
     this.rosterSig = signature;
     if (players.length === 0) {
@@ -2574,8 +2573,7 @@ export class Game {
         name: player.name,
         self: player.id === this.playerId,
         present: true,
-        doing: player.doing || undefined,
-        doing: (player.rideId ?? -1) >= 0 ? "Mitfahren" : undefined,
+        doing: (player.rideId ?? -1) >= 0 ? "Mitfahren" : player.doing || undefined,
       })),
       players.length > 1 ? "Ihr seid zu zweit in diesem Raum." : "Noch warte auf die zweite Person.",
     );
@@ -2604,6 +2602,20 @@ export class Game {
     this.lastLook = time;
     this.lastDoing = doing;
     this.lastFocus = focus;
+    let x = this.camera.target.x;
+    let z = this.camera.target.z;
+    if (inPark) {
+      const gate = this.city.progress?.zoo?.gate ?? -1;
+      if (gate >= 0) {
+        const cell = cellCoords(this.city, gate);
+        const world = cellToWorld(this.city, cell.x, cell.y);
+        x = world.x;
+        z = world.z;
+      }
+    }
+    this.socket.emit("look", { x, z, doing, focus });
+  }
+
   /** Broadcast camera look + Mitfahren seat so partners see nametags in the train. */
   private emitRidePresence(time: number, inPark: boolean): void {
     if (this.mode !== "multi" || !this.socket) return;
@@ -2618,14 +2630,12 @@ export class Game {
     if (inPark) {
       const gate = this.city.progress?.zoo?.gate ?? -1;
       if (gate >= 0) {
-        // Point partners at the park lot so "Anschauen" finds the Erlebnispark.
         const cell = cellCoords(this.city, gate);
         const world = cellToWorld(this.city, cell.x, cell.y);
         x = world.x;
         z = world.z;
       }
     }
-    this.socket.emit("look", { x, z, doing, focus });
     this.socket.emit("look", { x, z, rideId: ride.rideId, rideSeat: ride.rideSeat });
   }
 
