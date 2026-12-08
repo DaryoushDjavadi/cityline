@@ -7,6 +7,16 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.105",
+    at: "8. Dez 2026, 21:25 Uhr",
+    title: "Park-Besucher im Koop wieder flüssig",
+    items: [
+      "Im Multiplayer werden freie Parkbesucher nicht mehr Tick für Tick mitgeschleppt — jeder Client simuliert sie lokal, die grobe Besucherzahl kommt weiter aus dem gemeinsamen Stadtstand.",
+      "Achterbahn- und Flachfahrgeschäfte bleiben über die Stadt-Uhr synchron; Schlangen und Einsteigen reagieren weiter auf die gemeinsamen Zug-Ankünfte. Weniger Ruckeln am Handy.",
+    ],
+  },
+
+  {
     version: "0.104",
     at: "8. Dez 2026, 21:05 Uhr",
     title: "Orbit und Schieben im Park wie in der Stadt",
