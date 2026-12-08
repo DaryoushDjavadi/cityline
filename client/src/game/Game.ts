@@ -365,6 +365,11 @@ export class Game {
     onTogglePan: () => this.setPanMode(!this.panMode),
     onToggleOrbit: () => this.setOrbitMode(!this.orbitMode),
     onCycleOverlay: () => this.cycleOverlay(),
+    onZoom: (dir) => {
+      if (this.camera.walking) return;
+      // One mouse-wheel notch towards or away from the map centre.
+      this.camera.wheel(dir > 0 ? -120 : 120);
+    },
     onCompactPanel: (panel) => this.onCompactPanel(panel),
     onRoomNameChange: (value) => saveLastRoomName(value),
     onQuality: (preset) => this.setQuality(preset),
