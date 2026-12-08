@@ -7,6 +7,16 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.110",
+    at: "8. Dez 2026, 23:10 Uhr",
+    title: "Zu Fuß am Handy per Langdruck",
+    items: [
+      "Am Handy startet „Zu Fuß“ nicht mehr per Dreifachtipp: lange auf Straße bzw. Weg drücken öffnet ein kleines Kontextmenü mit der Option „Zu Fuß“.",
+      "Ziehen bricht den Langdruck ab (Kamera wie gewohnt). Am Desktop bleibt der Knopf.",
+    ],
+  },
+
+  {
     version: "0.109",
     at: "8. Dez 2026, 22:00 Uhr",
     title: "Achterbahnen wieder flüssig",

@@ -2518,7 +2518,7 @@ input:focus-visible, button:focus-visible {
     padding-left: 8px;
     border-left: 1px solid rgba(232, 205, 150, 0.28);
   }
-  /* Zu Fuß: am Handy per Dreifachtipp, kein eigener Knopf. */
+  /* Zu Fuß: am Handy per Langdruck + Kontextmenü, kein eigener Knopf. */
   #toggle-walk { display: none !important; }
   .pk-walkbtn { display: none !important; }
   .overlay-nets { display: none; }
@@ -4809,6 +4809,57 @@ body[data-city-fb="on"] #inspector { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { #hands-up.lit #hands-btn { animation: none; } .ha-arm { transition: none; } .hu-callout { animation: none; } }
 body[data-ride="on"] #park-view .pk-goals, body[data-ride="on"] #park-view #pk-fb { display: none !important; }
+
+/* ------------------------------------------------------------ Map context menu (mobile long-press) */
+.map-ctx {
+  position: fixed;
+  z-index: 40;
+  min-width: 168px;
+  padding: 6px;
+  border-radius: 14px;
+  color: #f6ecd8;
+  pointer-events: auto;
+  background: linear-gradient(180deg, rgba(58, 40, 24, 0.97), rgba(42, 30, 18, 0.97));
+  border: 1px solid rgba(232, 190, 120, 0.55);
+  box-shadow: 0 14px 32px rgba(12, 8, 4, 0.45);
+}
+.map-ctx[hidden] { display: none; }
+.map-ctx-list { display: flex; flex-direction: column; gap: 4px; }
+.map-ctx-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 10px;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  color: #f6ecd8;
+  cursor: pointer;
+  background: rgba(255, 240, 210, 0.08);
+  text-align: left;
+}
+.map-ctx-item:hover,
+.map-ctx-item:focus-visible {
+  background: rgba(232, 180, 74, 0.28);
+  outline: none;
+}
+.map-ctx-item:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.map-ctx-item .map-ctx-ic,
+.map-ctx-item .ic {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  stroke: currentColor;
+  fill: none;
+}
+.map-ctx-item span { line-height: 1.2; }
 
 /* ------------------------------------------------------------ Zu Fuß: Startpunkt wählen */
 .walk-pick {

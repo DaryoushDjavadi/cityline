@@ -26,6 +26,7 @@ import { currentStyle, setStyle as setGfxStyle, type GfxStyle } from "../render/
 import { ParkView } from "../ui/parkView.ts";
 import { WalkMode } from "../ui/walkMode.ts";
 import { WalkStartBanner } from "../ui/walkStart.ts";
+import { MAP_LONG_PRESS_MS, MAP_LONG_PRESS_SLOP, MapContextMenu } from "../ui/mapContextMenu.ts";
 import {
   BUILDINGS,
   CELL_SIZE,
@@ -491,10 +492,15 @@ export class Game {
   private lastBuildTap = 0;
   private lastLookTap = 0;
   private lastLookCell = -1;
-  /** Compact HUD: three quick taps on the same cell enter Zu Fuß there. */
-  private walkTapAt = 0;
-  private walkTapCell = -1;
-  private walkTapCount = 0;
+  /** Compact HUD: long-press opens a Zu Fuß context menu. */
+  private readonly walkMenu = new MapContextMenu();
+  private walkHoldTimer = 0;
+  private walkHoldId = -1;
+  private walkHoldX = 0;
+  private walkHoldY = 0;
+  private walkHoldCell: { x: number; y: number } | null = null;
+  /** Swallow the click/inspect that would follow a long-press menu open. */
+  private walkMenuArmed = false;
   private buildCursorOn = false;
 
   constructor(private readonly canvas: HTMLCanvasElement) {
@@ -623,6 +629,8 @@ export class Game {
       command: (zoo) => this.applyLocal({ type: "zoo", zoo }),
       sound: (cue) => playSfx(cue),
       opened: () => {
+        this.clearWalkHold();
+        this.walkMenu.hide();
         this.cancelWalkStart();
         this.life.toggle(false);
         this.cityFb.toggle(false);
@@ -1376,6 +1384,8 @@ export class Game {
 
   private commitWalkStart(x: number, z: number, yaw: number): boolean {
     if (this.walk.active) return false;
+    this.clearWalkHold();
+    this.walkMenu.hide();
     this.walkStart.hide();
     this.walk.enter(x, z, yaw);
     document.querySelector("#toggle-walk")?.setAttribute("aria-pressed", "true");
@@ -1656,7 +1666,7 @@ export class Game {
           : "Ziehen verschiebt die Karte ohne zu drehen. Nochmal Verschieben beendet den Modus. Doppelklick auf Gebäude zoomt nah ran."
         : compact
           ? this.tool === "inspect"
-            ? "Ein Finger tippt. Ziehen mit der Lupe verschiebt, zwei Finger zoomen. Doppeltipp auf Gebäude zoomt nah ran. Dreimal auf eine Straße tippen: Zu Fuß."
+            ? "Ein Finger tippt. Ziehen mit der Lupe verschiebt, zwei Finger zoomen. Doppeltipp auf Gebäude zoomt nah ran. Lange auf eine Straße drücken: Zu Fuß."
             : ""
           : this.tool === "inspect"
             ? "Doppelklick auf Gebäude zoomt nah ran. Rechte Taste oder Drehen schaut um, Verschieben schiebt, Mausrad zoomt, Q/E dreht, WASD fährt."
@@ -1722,6 +1732,10 @@ export class Game {
       }
     }
     if (down && event.code === "Escape") {
+      if (this.walkMenu.open) {
+        this.walkMenu.hide();
+        return;
+      }
       if (this.walkStart.open) {
         this.cancelWalkStart();
         return;
@@ -1755,6 +1769,7 @@ export class Game {
   private onPointerDown(event: PointerEvent): void {
     this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     if (this.pointers.size >= 2) {
+      this.clearWalkHold();
       this.cancelStroke(false);
       this.camera.end();
       this.pinched = true;
@@ -1797,6 +1812,7 @@ export class Game {
     ) {
       if (event.button === 0) {
         this.anchor = this.pick(event);
+        this.armWalkHold(event, this.anchor);
         this.canvas.setPointerCapture(event.pointerId);
       }
       return;
@@ -1810,6 +1826,7 @@ export class Game {
     this.anchor = cell;
     if (this.tool === "inspect") {
       this.inspectDown = { x: event.clientX, y: event.clientY };
+      this.armWalkHold(event, cell);
       if (event.pointerType !== "mouse") this.canvas.setPointerCapture(event.pointerId);
       return;
     }
@@ -1824,8 +1841,14 @@ export class Game {
   private onPointerMove(event: PointerEvent): void {
     if (this.pointers.has(event.pointerId)) this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     if (this.pinch && this.pointers.size >= 2) {
+      this.clearWalkHold();
       this.movePinch();
       return;
+    }
+    if (this.walkHoldId === event.pointerId) {
+      const dx = event.clientX - this.walkHoldX;
+      const dy = event.clientY - this.walkHoldY;
+      if (Math.hypot(dx, dy) >= MAP_LONG_PRESS_SLOP) this.clearWalkHold();
     }
     if (
       this.inspectDown &&
@@ -1838,6 +1861,7 @@ export class Game {
       const dy = event.clientY - this.inspectDown.y;
       if (Math.hypot(dx, dy) >= 12) {
         // Already past the 12px pan threshold — keep mouse-style arming so the first move applies.
+        this.clearWalkHold();
         this.camera.begin(0, this.inspectDown.x, this.inspectDown.y, true, false, false);
         this.camera.move(event.clientX, event.clientY);
       }
@@ -1865,9 +1889,11 @@ export class Game {
   private onPointerUp(event: PointerEvent): void {
     this.pointers.delete(event.pointerId);
     if (this.pointers.size < 2) this.pinch = null;
+    if (this.walkHoldId === event.pointerId) this.clearWalkHold();
     if (event.type === "pointercancel") {
       this.pinched = this.pointers.size >= 2;
       this.inspectDown = null;
+      this.walkMenuArmed = false;
       this.camera.end();
       this.cancelStroke(false);
       this.building = false;
@@ -1877,6 +1903,7 @@ export class Game {
     if (this.pinched) {
       if (this.pointers.size === 0) this.pinched = false;
       this.inspectDown = null;
+      this.walkMenuArmed = false;
       this.camera.end();
       this.cancelStroke(false);
       return;
@@ -1885,12 +1912,14 @@ export class Game {
     const dragged = this.camera.didDrag();
     this.camera.end();
     this.inspectDown = null;
+    if (this.walkMenuArmed) {
+      this.walkMenuArmed = false;
+      this.cancelStroke(false);
+      this.anchor = null;
+      return;
+    }
     if (cameraDrag && event.button === 0) {
       if (!dragged && (this.panMode || this.orbitMode)) {
-        if (this.tryTripleWalk(this.anchor ?? this.pick(event))) {
-          this.anchor = null;
-          return;
-        }
         if (this.tryZoomToBuilding()) {
           this.anchor = null;
           return;
@@ -1908,10 +1937,6 @@ export class Game {
       return;
     }
     if (this.tool === "inspect") {
-      if (!dragged && this.tryTripleWalk(this.anchor ?? this.pick(event))) {
-        this.anchor = null;
-        return;
-      }
       if (this.tryZoomToBuilding()) {
         this.pickInspect();
         this.anchor = null;
@@ -1997,29 +2022,63 @@ export class Game {
     return false;
   }
 
-  /** Handy: three quick taps on the same cell start Zu Fuß there (no walk button). */
-  private tryTripleWalk(cell: { x: number; y: number } | null): boolean {
-    if (!isCompactHud() || this.walk.active || this.parkView.isOpen || this.walkStart.open) return false;
-    if (!cell) return false;
-    const index = cellIndex(this.city, cell.x, cell.y);
-    const now = performance.now();
-    if (this.walkTapCell === index && now - this.walkTapAt < 450) this.walkTapCount += 1;
-    else this.walkTapCount = 1;
-    this.walkTapCell = index;
-    this.walkTapAt = now;
-    if (this.walkTapCount < 3) return false;
-    this.walkTapCount = 0;
-    this.walkTapCell = -1;
-    this.walkTapAt = 0;
+  /** Handy: arm a long-press that opens the Zu Fuß context menu. */
+  private armWalkHold(event: PointerEvent, cell: { x: number; y: number } | null): void {
+    this.clearWalkHold();
+    if (!isCompactHud() || event.pointerType === "mouse" || event.button !== 0) return;
+    if (this.walk.active || this.parkView.isOpen || this.walkStart.open) return;
+    if (!(this.tool === "inspect" || this.panMode || this.orbitMode)) return;
+    this.walkHoldId = event.pointerId;
+    this.walkHoldX = event.clientX;
+    this.walkHoldY = event.clientY;
+    this.walkHoldCell = cell;
+    this.walkHoldTimer = window.setTimeout(() => this.openWalkMenu(), MAP_LONG_PRESS_MS);
+  }
+
+  private clearWalkHold(): void {
+    if (this.walkHoldTimer) window.clearTimeout(this.walkHoldTimer);
+    this.walkHoldTimer = 0;
+    this.walkHoldId = -1;
+    this.walkHoldCell = null;
+  }
+
+  private openWalkMenu(): void {
+    this.walkHoldTimer = 0;
+    const cell = this.walkHoldCell;
+    const x = this.walkHoldX;
+    const y = this.walkHoldY;
+    this.walkHoldId = -1;
+    this.walkHoldCell = null;
+    this.walkMenuArmed = true;
     this.lastLookTap = 0;
     this.lastLookCell = -1;
-    const start = cityWalkAt(this.city, cell.x, cell.y, this.camera.azimuth);
-    if (!start) {
-      this.flash("Hier kann man nicht laufen. Dreimal schnell auf eine Straße tippen.");
-      return true;
+    this.inspectDown = null;
+    this.camera.end();
+    try {
+      navigator.vibrate?.(12);
+    } catch {
+      /* ignore */
     }
-    this.commitWalkStart(start.x, start.z, start.yaw);
-    return true;
+    this.walkMenu.show(x, y, [
+      {
+        id: "walk",
+        label: "Zu Fuß",
+        iconHtml:
+          '<svg class="map-ctx-ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="4.6" r="2"/><path d="M12 7.6v6M12 9.4l-3.6 2.4M12 9.4l3.4 2.2M12 13.6l-3 6.4M12 13.6l3 6.4"/></svg>',
+        onPick: () => {
+          if (!cell) {
+            this.flash("Hier kann man nicht laufen. Lange auf eine Straße drücken.");
+            return;
+          }
+          const start = cityWalkAt(this.city, cell.x, cell.y, this.camera.azimuth);
+          if (!start) {
+            this.flash("Hier kann man nicht laufen. Lange auf eine Straße drücken.");
+            return;
+          }
+          this.commitWalkStart(start.x, start.z, start.yaw);
+        },
+      },
+    ]);
   }
 
   private pinchPoints(): { x: number; y: number }[] {

@@ -110,6 +110,7 @@ import { PIECE_WHY, RidePanel } from "./ridePanel.ts";
 import { blueprintThumb } from "./blueprintThumb.ts";
 import { WalkMode } from "./walkMode.ts";
 import { WalkStartBanner } from "./walkStart.ts";
+import { MAP_LONG_PRESS_MS, MAP_LONG_PRESS_SLOP, MapContextMenu } from "./mapContextMenu.ts";
 import { StaffPanel } from "./staffPanel.ts";
 import { isCompactHud } from "./layout.ts";
 
@@ -276,10 +277,15 @@ export class ParkView {
   private pendingStation = -1;
   private pendingFlat = -1;
   private previewKey = "";
-  /** Compact: three quick taps on the same path tile enter Zu Fuß. */
-  private walkTapAt = 0;
-  private walkTapTile = -1;
-  private walkTapCount = 0;
+  /** Compact: long-press opens a Zu Fuß context menu. */
+  private readonly walkMenu = new MapContextMenu();
+  private walkHoldTimer = 0;
+  private walkHoldId = -1;
+  private walkHoldX = 0;
+  private walkHoldY = 0;
+  private walkHoldTile = -1;
+  /** Swallow the click that would follow a long-press menu open. */
+  private walkMenuArmed = false;
   private readonly rideHud: HTMLElement;
   private readonly rideCamBtn: HTMLElement;
   private readonly hands: HandsUp;
@@ -429,7 +435,8 @@ export class ParkView {
       if (event.key === "Escape") {
         // One step per press: start pick → ride → editor → tool → statistics → panels → back to the city.
         event.preventDefault();
-        if (this.walkStart.open) this.cancelWalkStart();
+        if (this.walkMenu.open) this.walkMenu.hide();
+        else if (this.walkStart.open) this.cancelWalkStart();
         else if (this.scene.ridingId >= 0) this.stopRide();
         else if (this.ridePanel.editing) this.ridePanel.setEditing(false);
         else if (this.tool) this.setTool(null);
@@ -671,6 +678,8 @@ export class ParkView {
   close(): void {
     if (!this.scene) return;
     this.resumeWalk = null;
+    this.clearWalkHold();
+    this.walkMenu.hide();
     this.cancelWalkStart();
     this.walk.exit();
     this.stopRide();
@@ -1103,6 +1112,7 @@ export class ParkView {
       this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
       if (this.pointers.size === 2) {
         // Two fingers: pinch zoom + orbit/tilt, cancel any build drag (same idea as the city).
+        this.clearWalkHold();
         this.drag = null;
         this.pan = null;
         this.scene?.setGhost([], null);
@@ -1124,10 +1134,12 @@ export class ParkView {
       // Match the city: Orbit / middle-pan / right-orbit take priority over build strokes.
       if (orbitMode && event.button === 0) {
         this.pan = { x: event.clientX, y: event.clientY, moved: false, orbit: true, touch, armed: !touch, holdX: 0, holdY: 0 };
+        this.armWalkHold(event);
         return;
       }
       if ((panMode && event.button === 0) || event.button === 1) {
         this.pan = { x: event.clientX, y: event.clientY, moved: false, orbit: false, touch, armed: !touch, holdX: 0, holdY: 0 };
+        if (event.button === 0) this.armWalkHold(event);
         return;
       }
       if (event.button === 2) {
@@ -1143,6 +1155,7 @@ export class ParkView {
       }
       // Default left drag pans the park (same as city inspect drag-to-pan).
       this.pan = { x: event.clientX, y: event.clientY, moved: false, orbit: false, touch, armed: !touch, holdX: 0, holdY: 0 };
+      this.armWalkHold(event);
     });
     canvas.addEventListener("pointermove", (event) => {
       const scene = this.scene;
@@ -1150,6 +1163,7 @@ export class ParkView {
       const prev = this.pointers.get(event.pointerId);
       if (prev) this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
       if (this.pinch && this.pointers.size >= 2) {
+        this.clearWalkHold();
         const [a, b] = [...this.pointers.values()];
         const cam = resolveTwoFingerCam(this.pinch, sampleTwoFingers(a, b));
         scene.lookAt(this.pinch.lookX, this.pinch.lookZ);
@@ -1159,6 +1173,11 @@ export class ParkView {
         if (Math.abs(cam.panX) > 0.01 || Math.abs(cam.panY) > 0.01) scene.pan(cam.panX, cam.panY);
         return;
       }
+      if (this.walkHoldId === event.pointerId) {
+        const dx = event.clientX - this.walkHoldX;
+        const dy = event.clientY - this.walkHoldY;
+        if (Math.hypot(dx, dy) >= MAP_LONG_PRESS_SLOP) this.clearWalkHold();
+      }
       if (this.pan && prev) {
         const dx = event.clientX - prev.x;
         const dy = event.clientY - prev.y;
@@ -1166,6 +1185,7 @@ export class ParkView {
           this.pan.holdX += dx;
           this.pan.holdY += dy;
           if (Math.hypot(this.pan.holdX, this.pan.holdY) < 8) return;
+          this.clearWalkHold();
           this.pan.armed = true;
           this.pan.moved = true;
           return;
@@ -1198,8 +1218,10 @@ export class ParkView {
     const end = (event: PointerEvent) => {
       const had = this.pointers.has(event.pointerId);
       this.pointers.delete(event.pointerId);
+      if (this.walkHoldId === event.pointerId) this.clearWalkHold();
       if (this.pinch) {
         if (this.pointers.size < 2) this.pinch = null;
+        this.walkMenuArmed = false;
         return;
       }
       if (!had) return;
@@ -1212,6 +1234,10 @@ export class ParkView {
       }
       const pan = this.pan;
       this.pan = null;
+      if (this.walkMenuArmed) {
+        this.walkMenuArmed = false;
+        return;
+      }
       if (pan && !pan.moved && event.type === "pointerup" && event.button !== 2 && event.button !== 1) this.click(event.clientX, event.clientY);
     };
     canvas.addEventListener("pointerup", end);
@@ -1239,7 +1265,6 @@ export class ParkView {
     }
     if (this.hooks.build() && this.buildClick(clientX, clientY)) return;
     const tile = scene.pick(clientX, clientY).tile;
-    if (!this.tool && !this.hooks.build() && !this.ridePanel.editing && this.tryTripleWalk(tile)) return;
     if (this.tool === "coaster") {
       if (tile < 0) return;
       const dir = this.stationFit(tile);
@@ -1954,30 +1979,68 @@ export class ParkView {
     return this.commitWalkStart(start.x, start.z, start.yaw);
   }
 
-  /** Handy: three quick taps on the same path start Zu Fuß there. */
-  private tryTripleWalk(tile: number): boolean {
-    if (!isCompactHud() || !this.scene || this.walk.active || this.scene.ridingId >= 0 || this.walkStart.open) return false;
-    if (tile < 0) return false;
-    const now = performance.now();
-    if (this.walkTapTile === tile && now - this.walkTapAt < 450) this.walkTapCount += 1;
-    else this.walkTapCount = 1;
-    this.walkTapTile = tile;
-    this.walkTapAt = now;
-    if (this.walkTapCount < 3) return false;
-    this.walkTapCount = 0;
-    this.walkTapTile = -1;
-    this.walkTapAt = 0;
-    const grid = this.scene.walkGrid;
-    const start = parkWalkAt(grid.grid, grid.posts, tile, this.scene.azimuth);
-    if (!start) {
-      this.hooks.sound("click");
-      return true;
+  /** Handy: arm a long-press that opens the Zu Fuß context menu. */
+  private armWalkHold(event: PointerEvent): void {
+    this.clearWalkHold();
+    if (!isCompactHud() || event.pointerType === "mouse" || event.button !== 0) return;
+    if (!this.scene || this.walk.active || this.scene.ridingId >= 0 || this.walkStart.open) return;
+    if (this.tool || this.hooks.build() || this.ridePanel.editing) return;
+    const tile = this.scene.pick(event.clientX, event.clientY).tile;
+    this.walkHoldId = event.pointerId;
+    this.walkHoldX = event.clientX;
+    this.walkHoldY = event.clientY;
+    this.walkHoldTile = tile;
+    this.walkHoldTimer = window.setTimeout(() => this.openWalkMenu(), MAP_LONG_PRESS_MS);
+  }
+
+  private clearWalkHold(): void {
+    if (this.walkHoldTimer) window.clearTimeout(this.walkHoldTimer);
+    this.walkHoldTimer = 0;
+    this.walkHoldId = -1;
+    this.walkHoldTile = -1;
+  }
+
+  private openWalkMenu(): void {
+    this.walkHoldTimer = 0;
+    const tile = this.walkHoldTile;
+    const x = this.walkHoldX;
+    const y = this.walkHoldY;
+    this.walkHoldId = -1;
+    this.walkHoldTile = -1;
+    this.walkMenuArmed = true;
+    // Drop the pending pan so the remaining hold does not drag the camera under the menu.
+    this.pan = null;
+    try {
+      navigator.vibrate?.(12);
+    } catch {
+      /* ignore */
     }
-    return this.commitWalkStart(start.x, start.z, start.yaw);
+    this.walkMenu.show(x, y, [
+      {
+        id: "walk",
+        label: "Zu Fuß",
+        iconHtml: fbIcon("walk", 18),
+        onPick: () => {
+          if (!this.scene || tile < 0) {
+            this.hooks.sound("click");
+            return;
+          }
+          const grid = this.scene.walkGrid;
+          const start = parkWalkAt(grid.grid, grid.posts, tile, this.scene.azimuth);
+          if (!start) {
+            this.hooks.sound("click");
+            return;
+          }
+          this.commitWalkStart(start.x, start.z, start.yaw);
+        },
+      },
+    ]);
   }
 
   private commitWalkStart(x: number, z: number, yaw: number): boolean {
     if (!this.scene || this.walk.active) return false;
+    this.clearWalkHold();
+    this.walkMenu.hide();
     this.walkStart.hide();
     this.preview();
     this.enterWalkAt(x, z, yaw);
