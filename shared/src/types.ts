@@ -10,6 +10,8 @@ export const Zone = {
   Commercial: 2,
   Industrial: 3,
   Farm: 4,
+  /** Bergwerk: Erz abbauen, Stahl schmelzen für Schienen u. a. */
+  Mine: 5,
 } as const;
 
 export type ZoneId = (typeof Zone)[keyof typeof Zone];
@@ -65,6 +67,9 @@ export interface CityStats {
   foodCapacity: number;
   foodUsed: number;
   foodStock: number;
+  oreStock: number;
+  steelStock: number;
+  oreCapacity: number;
 }
 
 export type BiomeId = "temperate" | "arid" | "alpine" | "tropical" | "archipelago";
@@ -111,6 +116,10 @@ export interface CityState {
   goals: number;
   /** Stadtweiter Nahrungsspeicher aus Bauernhöfen und Import. */
   food: number;
+  /** Stadtweites Erz aus Bergwerken. Missing on old saves. */
+  ore?: number;
+  /** Stadtweiter Stahl (geschmolzenes Erz) für Schienen u. a. Missing on old saves. */
+  steel?: number;
   /** 0–100, export market saturation. Missing on old saves. */
   tradeHeat?: number;
   /** Delayed harbor/airport cargo. Missing on old saves. */
@@ -135,6 +144,7 @@ export type Command =
   | { type: "hire"; workplace: number; home: number; slot: number }
   | { type: "trade"; index: number; deal: string }
   | { type: "farm"; index: number; action: "livestock" | "wheat" | "irrigation" | "silo" }
+  | { type: "mine"; index: number; action: "shaft" | "furnace" | "foundry" | "smelt" }
   | { type: "choose"; event: string; option: number }
   | { type: "order"; slot: number; id: number; action: "deliver" | "skip" }
   | { type: "zoo"; zoo: ZooOp }
@@ -161,6 +171,8 @@ export interface SimMeta {
   ledger: { income: number; upkeep: number };
   goals: number;
   food: number;
+  ore?: number;
+  steel?: number;
   /** Present on newer rooms so Koop clients keep biome/forest/seed. */
   gen?: MapGen;
   tradeHeat?: number;
@@ -238,6 +250,12 @@ export function writeCity(state: CityState, packed: Uint8Array, meta: SimMeta): 
   if (typeof meta.goals === "number") state.goals = meta.goals >>> 0;
   state.food = typeof meta.food === "number" && Number.isFinite(meta.food)
     ? Math.max(0, Math.min(120, Math.floor(meta.food)))
+    : 0;
+  state.ore = typeof meta.ore === "number" && Number.isFinite(meta.ore)
+    ? Math.max(0, Math.min(200, Math.floor(meta.ore)))
+    : 0;
+  state.steel = typeof meta.steel === "number" && Number.isFinite(meta.steel)
+    ? Math.max(0, Math.min(160, Math.floor(meta.steel)))
     : 0;
   state.tradeHeat = typeof meta.tradeHeat === "number" && Number.isFinite(meta.tradeHeat)
     ? Math.max(0, Math.min(100, Math.floor(meta.tradeHeat)))

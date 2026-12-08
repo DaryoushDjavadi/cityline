@@ -36,6 +36,7 @@ const ICONS: Record<string, string> = {
   factory: `<path d="M3 20v-9l5 3v-3l5 3v-3l5 3V5h3v15Z"/><path d="M7 17h2M12 17h2"/>`,
   plant: `<path d="M3 20h18"/><path d="M5 20V9h3v11"/><path d="M10 20v-7l5-3v3l5-3v10"/><path d="M6.5 6c0-1 .8-1.6 1.6-1.6s1.4-.8 2.4-.8"/>`,
   farm: `<path d="M12 21V9"/><path d="M12 9c-2.4 0-3.5-1.8-3.5-4 2.2 0 3.5 1.6 3.5 4Zm0 0c2.4 0 3.5-1.8 3.5-4-2.2 0-3.5 1.6-3.5 4Z"/><path d="M12 14c-2.4 0-3.5-1.8-3.5-4 2.2 0 3.5 1.6 3.5 4Zm0 0c2.4 0 3.5-1.8 3.5-4-2.2 0-3.5 1.6-3.5 4Z"/><path d="M12 19c-2.4 0-3.5-1.8-3.5-4 2.2 0 3.5 1.6 3.5 4Zm0 0c2.4 0 3.5-1.8 3.5-4-2.2 0-3.5 1.6-3.5 4Z"/>`,
+  mine: `<path d="M4 20h16"/><path d="M7 20V11l5-4 5 4v9"/><path d="M10 20v-4h4v4"/><path d="M9 8.5 7 5M15 8.5l2-3.5"/><circle cx="12" cy="12.5" r="1.2"/>`,
   road: `<path d="M8 3 5 21M16 3l3 18"/><path d="M12 4v3M12 10.5v3M12 17v3"/>`,
   bridge: `<path d="M2 12h20"/><path d="M4 12c2-4 5-6 8-6s6 2 8 6"/><path d="M7 12V8.3M12 12V6M17 12V8.3"/><path d="M2 17c1.5 1 3 1 4.5 0s3-1 4.5 0 3 1 4.5 0 3-1 4.5 0"/>`,
   lamp: `<path d="M12 3v2"/><path d="M9.5 8.5a2.5 2.5 0 0 1 5 0c0 1.4-.8 2.2-1.5 3.2-.5.7-.8 1.3-.9 2.3h-1.2c-.1-1-.4-1.6-.9-2.3-.7-1-1.5-1.8-1.5-3.2Z"/><path d="M11 14h2v7h-2z"/><path d="M9 21h6"/>`,
@@ -148,11 +149,12 @@ export const BUILD_MENU: BuildCategory[] = [
     id: "trade",
     label: "Handel",
     icon: "trade",
-    blurb: "Hafen, Flughafen und Bauernhof: Nahrung erzeugen und Waren in die Welt verkaufen.",
+    blurb: "Hafen, Flughafen, Bauernhof und Bergwerk: Nahrung, Erz und Stahl für die Stadt.",
     items: [
       service("harbor", ServiceKind.Harbor, "Hafen", ["Meeresküste", "Straße, Strom, Wasser"], "Direkt an die Meeresküste, auf Sand oder Land. Der Steg ragt ins Wasser. Bringt Handel und Lieferungen."),
       service("airport", ServiceKind.Airport, "Flughafen", ["Viel freie Fläche", "Straße, Strom, Wasser"], "Schneller Handel, wenig Kapazität. Logistik-Verbund mit einem nahen Hafen."),
       building("farm", "Bauernhof", "Nahrung", "Erzeugt Nahrung mit Arbeitern. Im Infofenster Tiere kaufen oder den Hof verbessern.", ["Straße daneben", "Arbeiter", "Strom & Wasser = mehr Ertrag"]),
+      building("mine", "Bergwerk", "Stahl", "Arbeiter fördern Erz. Mit Schmelzofen wird daraus Stahl für Achterbahn-Schienen und mehr.", ["Straße daneben", "Arbeiter", "Ofen zum Einschmelzen"]),
     ],
   },
   {

@@ -30,6 +30,7 @@ import {
   DIR_NAMES,
   FLAT_INFO,
   STATION_COST,
+  STATION_STEEL,
   TILE,
   ZOO_EVERY,
   FB_CATEGORIES,
@@ -48,6 +49,7 @@ import {
   blueprintCost,
   blueprintProblem,
   blueprintStats,
+  blueprintSteel,
   coasterAtTile,
   coasterLayout,
   dragLine,
@@ -1433,7 +1435,7 @@ export class ParkView {
         return scene.coasters.setStationGhost(-1, 0, false);
       }
       const fit = this.blueprintFit(bp, this.hover);
-      const ok = !fit.problem && (this.city?.funds ?? 0) >= blueprintCost(bp);
+      const ok = !fit.problem && (this.city?.funds ?? 0) >= blueprintCost(bp) && (this.city?.steel ?? 0) >= blueprintSteel(bp);
       const key = `${bp.id}:${this.hover}:${fit.dir}:${ok}`;
       scene.coasters.setStationGhost(this.hover, fit.dir, ok);
       if (key !== this.bpKey) {
@@ -1456,7 +1458,7 @@ export class ParkView {
       scene.flats.setGhost(null, -1, false);
       if (this.hover < 0) return scene.coasters.setStationGhost(-1, 0, false);
       const fit = this.stationFit(this.hover);
-      scene.coasters.setStationGhost(this.hover, fit.dir, !fit.problem && (this.city?.funds ?? 0) >= STATION_COST);
+      scene.coasters.setStationGhost(this.hover, fit.dir, !fit.problem && (this.city?.funds ?? 0) >= STATION_COST && (this.city?.steel ?? 0) >= STATION_STEEL);
       return;
     }
     if (isHabitat(tool)) {
@@ -2049,6 +2051,7 @@ export class ParkView {
   private renderBuild(): void {
     const tab = TABS.find((entry) => entry.id === this.tab) ?? TABS[0];
     const funds = this.city?.funds ?? 0;
+    const steel = this.city?.steel ?? 0;
     const tabs = [
       `<button type="button" class="pk-tab${this.tool === null ? " on" : ""}" data-act="select" title="Auswählen und umsehen"><span>${toolIcon("select")}</span><b>Auswahl</b></button>`,
       ...TABS.map((entry) => `<button type="button" class="pk-tab${entry.id === tab.id ? " open" : ""}" data-act="tab" data-tab="${entry.id}"><span>${toolIcon(entry.icon)}</span><b>${entry.label}</b></button>`),
@@ -2075,9 +2078,14 @@ export class ParkView {
         return `<button type="button" class="pk-item${on ? " on" : ""}${poor ? " poor" : ""}" data-act="staff-act" data-kind="${role}" title="${title} ${euro.format(Math.round(ACT_INFO[role].upkeep * PER_DAY))} € Unterhalt pro Tag."><span>${toolIcon(kind)}</span><b>${nameOf(kind)}</b><small>${action?.label ?? ""}</small></button>`;
       }
       const blurb = kind === "coaster" ? COASTER_BLURB : isFlat(kind) ? FLAT_INFO[flatKindOf(kind)!].blurb : isHabitat(kind) ? HABITAT_INFO[kind].blurb : PARK_INFO[kind as ParkObject].blurb;
-      return `<button type="button" class="pk-item${this.tool === kind ? " on" : ""}${funds < cost ? " poor" : ""}" data-act="tool" data-tool="${kind}" title="${blurb}"><span>${toolIcon(kind)}</span><b>${nameOf(kind)}</b><small>${euro.format(cost)} €${kind === "path" ? " / Feld" : ""}</small></button>`;
+      const needSteel = kind === "coaster" ? STATION_STEEL : 0;
+      const poor = funds < cost || steel < needSteel;
+      const price = kind === "coaster"
+        ? `${euro.format(cost)} € · ${needSteel} Stahl`
+        : `${euro.format(cost)} €${kind === "path" ? " / Feld" : ""}`;
+      return `<button type="button" class="pk-item${this.tool === kind ? " on" : ""}${poor ? " poor" : ""}" data-act="tool" data-tool="${kind}" title="${blurb}"><span>${toolIcon(kind)}</span><b>${nameOf(kind)}</b><small>${price}</small></button>`;
     }).join("");
-    const bpCards = tab.id === "rides" ? BLUEPRINTS.map((bp) => this.blueprintCard(bp, funds)).join("") : "";
+    const bpCards = tab.id === "rides" ? BLUEPRINTS.map((bp) => this.blueprintCard(bp, funds, steel)).join("") : "";
     const rotBtn = bpOf(this.tool) ? `<button type="button" class="pk-item pk-rot" data-act="rot" title="Vorlage drehen (R)"><span>↻</span><b>Drehen</b><small>${DIR_NAMES[this.stationDir]}</small></button>` : "";
     const wideBtn = tab.id === "paths"
       ? `<button type="button" class="pk-item${this.wide ? " on" : ""}" data-act="wide" title="Breiter Weg: zwei Felder breit, die Besucher verteilen sich"><span>${toolIcon("wide")}</span><b>Breiter Weg</b><small>${this.wide ? "an · 2 Felder" : "aus · 1 Feld"}</small></button>`
@@ -2102,15 +2110,17 @@ export class ParkView {
   }
 
   /** One ready-made coaster: drawn thumbnail, name, price and the three ratings. */
-  private blueprintCard(bp: Blueprint, funds: number): string {
+  private blueprintCard(bp: Blueprint, funds: number, steel: number): string {
     const cost = blueprintCost(bp);
+    const needSteel = blueprintSteel(bp);
     const stats = blueprintStats(bp);
     const bar = (label: string, value: number, cls: string) => `<i class="bp-r ${cls}" title="${label} ${rate(value)}"><em style="width:${Math.round(Math.min(10, value) * 10)}%"></em></i>`;
     const ratings = stats
       ? `<span class="bp-rate">${bar("Aufregung", stats.excitement, "ex")}${bar("Intensität", stats.intensity, "in")}${bar("Übelkeit", stats.nausea, "na")}</span><span class="bp-num"><b class="ex">${rate(stats.excitement)}</b><b class="in">${rate(stats.intensity)}</b><b class="na">${rate(stats.nausea)}</b></span>`
       : "";
     const tool = `bp:${bp.id}`;
-    return `<button type="button" class="pk-item pk-bp${this.tool === tool ? " on" : ""}${funds < cost ? " poor" : ""}" data-act="tool" data-tool="${tool}" title="${bp.blurb}">${blueprintThumb(bp)}<b>${bp.name}</b><small>${euro.format(cost)} €</small>${ratings}</button>`;
+    const poor = funds < cost || steel < needSteel;
+    return `<button type="button" class="pk-item pk-bp${this.tool === tool ? " on" : ""}${poor ? " poor" : ""}" data-act="tool" data-tool="${tool}" title="${bp.blurb}">${blueprintThumb(bp)}<b>${bp.name}</b><small>${euro.format(cost)} € · ${needSteel} Stahl</small>${ratings}</button>`;
   }
 
   private renderTop(zoo: ZooState): void {
@@ -2193,10 +2203,11 @@ export class ParkView {
     if (editing) {
       const edited = this.zoo()?.coasters?.find((entry) => entry.id === this.ridePanel.coaster);
       const why = edited && !coasterLayout(edited).closed ? this.ridePanel.pieceProblem(edited, this.ridePanel.piece) : "";
-      bad = !!why && why !== "funds";
+      bad = !!why && why !== "funds" && why !== "steel";
       if (edited && coasterLayout(edited).closed) text = "Rundkurs geschlossen. Mit „Fertig“ weiter zur Testfahrt.";
       else if (bad) text = `✗ ${PIECE_WHY[why] ?? "Passt hier nicht."}`;
       else if (why === "funds") text = "Zu wenig Geld für dieses Teil.";
+      else if (why === "steel") text = "Zu wenig Stahl — Bergwerk bauen und Erz einschmelzen.";
       else text = coarse ? "Teil wählen (Links, Gerade, Rechts, Hoch, Runter), grün = passt, dann „Schiene bauen“. Ist Hoch oder Runter aktiv, setzen Links und Rechts eine Kurve mit derselben Neigung (auch als Kettenlift). „Mehr“ zeigt alle Teile." : "Teil wählen, dann „Schiene bauen“ (Geist grün = passt) · Pfeile: Links, Rechts, Gerade · Bild auf/ab oder Umschalt+Pfeil: Hoch/Runter · Nach Hoch/Runter setzen Links/Rechts eine Steigungs- oder Abfahrtskurve · Enter, Klick auf den Geist oder „Schiene bauen“ setzt es · Rück nimmt zurück.";
     }
     this.hint.classList.toggle("bad", bad);
@@ -2204,8 +2215,8 @@ export class ParkView {
       // text set above
     } else if (bpOf(tool)) {
       const bp = bpOf(tool)!;
-      text = coarse ? `${bp.name}: antippen baut · grün = passt` : `${bp.name}: ganze Bahn anklicken (Station an einen Weg, Platz für die ganze Strecke). Grün = passt, rot = blockiert · R dreht. ${euro.format(blueprintCost(bp))} €.`;
-    } else if (tool === "coaster") text = `Achterbahn: Station (3 Felder) direkt an einen Weg setzen${coarse ? "" : " · R dreht"}. ${euro.format(STATION_COST)} €.`;
+      text = coarse ? `${bp.name}: antippen baut · grün = passt` : `${bp.name}: ganze Bahn anklicken (Station an einen Weg, Platz für die ganze Strecke). Grün = passt, rot = blockiert · R dreht. ${euro.format(blueprintCost(bp))} € · ${blueprintSteel(bp)} Stahl.`;
+    } else if (tool === "coaster") text = `Achterbahn: Station (3 Felder) direkt an einen Weg setzen${coarse ? "" : " · R dreht"}. ${euro.format(STATION_COST)} € · ${STATION_STEEL} Stahl.`;
     else if (isFlat(tool)) {
       const info = FLAT_INFO[flatKindOf(tool)!];
       text = `${info.name}: 2 × 2 Felder, direkt an einen Weg setzen. Danach Preis festlegen und öffnen — ohne Streckenbau. ${euro.format(info.cost)} €.`;

@@ -39,6 +39,7 @@ export type ToolId =
   | "factory"
   | "plant"
   | "farm"
+  | "mine"
   | "line"
   | "pipe"
   | "power"
@@ -77,7 +78,7 @@ export interface RosterPlayer {
   present: boolean;
 }
 
-export type InspectKind = "field" | "home" | "work" | "car" | "power" | "water" | "airport" | "harbor" | "farm";
+export type InspectKind = "field" | "home" | "work" | "car" | "power" | "water" | "airport" | "harbor" | "farm" | "mine";
 
 export interface InspectStat {
   icon: "people" | "family" | "car" | "bolt" | "drop" | "book" | "home" | "work" | "food" | "plane" | "boat";
@@ -292,6 +293,8 @@ export function createHud(events: HudControls): Hud {
   const water = required("#water");
   const food = required("#food");
   const foodStock = required("#food-stock");
+  const steel = required("#steel");
+  const steelStock = required("#steel-stock");
   const traffic = required("#traffic");
   const status = required("#status");
   const hint = required("#hint");
@@ -855,6 +858,9 @@ export function createHud(events: HudControls): Hud {
       foodStock.textContent = `Bedarf ${compactMoney(meta.stats.foodUsed)} · Erzeugung ${compactMoney(meta.stats.foodCapacity)}`;
       const hungry = meta.stats.foodUsed > 0 && meta.stats.foodUsed > meta.stats.foodCapacity + meta.stats.foodStock;
       foodStock.style.color = hungry ? "#e07a6a" : "#9dca86";
+      steel.textContent = compactMoney(meta.stats.steelStock ?? meta.steel ?? 0);
+      steelStock.textContent = `Erz ${compactMoney(meta.stats.oreStock ?? meta.ore ?? 0)} · Abbau ${compactMoney(meta.stats.oreCapacity ?? 0)}`;
+      steelStock.style.color = (meta.stats.steelStock ?? 0) <= 0 && (meta.stats.oreCapacity ?? 0) <= 0 ? "#cbbfa6" : "#9dca86";
       traffic.textContent = `${meta.stats.traffic}`;
       paintDemand("r", meta.demand.residential);
       paintDemand("c", meta.demand.commercial);
@@ -1442,7 +1448,8 @@ function tradePanel(deals: InspectTrade[], onTrade: (id: string) => void): HTMLE
   const intro = document.createElement("p");
   intro.className = "insp-trade-intro";
   const farmPanel = deals.every((deal) => deal.id.startsWith("farm:"));
-  intro.textContent = farmPanel ? "Hof ausbauen" : "Handel";
+  const minePanel = deals.every((deal) => deal.id.startsWith("mine:"));
+  intro.textContent = farmPanel ? "Hof ausbauen" : minePanel ? "Bergwerk" : "Handel";
   nodes.push(intro);
   for (const side of ["import", "export"] as const) {
     const rows = deals.filter((deal) => deal.side === side);
@@ -1452,6 +1459,8 @@ function tradePanel(deals: InspectTrade[], onTrade: (id: string) => void): HTMLE
     const heading = document.createElement("h3");
     heading.textContent = farmPanel
       ? (side === "import" ? "Kaufen & ausbauen" : "Umrüsten")
+      : minePanel
+        ? (side === "import" ? "Ausbauen & schmelzen" : "Betrieb")
       : (side === "import" ? "Einkaufen" : "Verkaufen");
     block.append(heading);
     const list = document.createElement("div");
@@ -1572,6 +1581,10 @@ const STAT_TIPS: Record<string, { title: string; text: string }> = {
   food: {
     title: "Nahrung",
     text: "Vorrat in der Stadt. Darunter siehst du Bedarf und Erzeugung (Höfe). Reicht die Versorgung nicht, hungert die Stadt.",
+  },
+  steel: {
+    title: "Stahl",
+    text: "Stahl aus dem Bergwerk: Arbeiter fördern Erz, der Schmelzofen macht Stahl. Den brauchst du für Achterbahn-Schienen und Stationen.",
   },
   traffic: {
     title: "Verkehr",
@@ -1862,6 +1875,7 @@ function mark(kind: InspectKind): string {
   if (kind === "water") return glyph("drop");
   if (kind === "work") return glyph("work");
   if (kind === "farm") return glyph("food");
+  if (kind === "mine") return glyph("work");
   if (kind === "airport") return glyph("plane");
   if (kind === "harbor") return glyph("boat");
   return glyph("book");

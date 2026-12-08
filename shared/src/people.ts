@@ -226,6 +226,7 @@ export function jobCapacity(zone: number, level: number): number {
   if (zone === Zone.Commercial) return level * 3;
   if (zone === Zone.Industrial) return level * 4;
   if (zone === Zone.Farm) return 4;
+  if (zone === Zone.Mine) return 6;
   return 0;
 }
 
@@ -541,7 +542,7 @@ export function isWorkplace(city: CityState, index: number): boolean {
   if (city.services[index] === ServiceKind.Tourism) return true;
   if (city.levels[index] <= 0) return false;
   const zone = city.zones[index];
-  return zone === Zone.Commercial || zone === Zone.Industrial || zone === Zone.Farm;
+  return zone === Zone.Commercial || zone === Zone.Industrial || zone === Zone.Farm || zone === Zone.Mine;
 }
 
 function adultSlot(city: CityState, home: number, family: number, person: number): number {
@@ -564,11 +565,17 @@ function adultSlot(city: CityState, home: number, family: number, person: number
 function jobTitle(city: CityState, workplace: number, education: number, person: number): string {
   const { x, y } = cellCoords(city, workplace);
   const title = JOBS[education]?.[hash(person + workplace) % 3] ?? "Aushilfe";
-  const place = city.zones[workplace] === Zone.Industrial ? "Industrie" : city.zones[workplace] === Zone.Farm ? "Bauernhof" : "Gewerbe";
+  const place = city.zones[workplace] === Zone.Industrial
+    ? "Industrie"
+    : city.zones[workplace] === Zone.Farm
+      ? "Bauernhof"
+      : city.zones[workplace] === Zone.Mine
+        ? "Bergwerk"
+        : "Gewerbe";
   if (city.services[workplace] === ServiceKind.Harbor) return `${title === "Aushilfe" ? "Kaianlage" : title}, Hafen Feld ${x}, ${y}`;
   if (city.services[workplace] === ServiceKind.Airport) return `${title === "Aushilfe" ? "Vorfeld" : title}, Flughafen Feld ${x}, ${y}`;
   if (city.services[workplace] === ServiceKind.Tourism) return `Tourismuszentrum, Feld ${x}, ${y}`;
-  const farmJob = city.zones[workplace] === Zone.Farm ? "Feldarbeit" : title;
+  const farmJob = city.zones[workplace] === Zone.Farm ? "Feldarbeit" : city.zones[workplace] === Zone.Mine ? "Bergarbeit" : title;
   return `${farmJob}, ${place} Feld ${x}, ${y}`;
 }
 

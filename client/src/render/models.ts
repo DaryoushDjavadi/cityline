@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { farmModelKey, ServiceKind, Zone } from "../../../shared/src/index.ts";
+import { farmModelKey, mineModelKey, ServiceKind, Zone } from "../../../shared/src/index.ts";
 
 export interface BuiltModel {
   key: string;
@@ -805,6 +805,12 @@ const CATALOG: Record<string, { height: number; parts: Part[] }> = {
   farmHerdWet: { height: 7.2, parts: [...farmHerdParts(), ...farmIrrigationParts()] },
   farmHerdSilo: { height: 8.6, parts: [...farmHerdParts(), ...farmSiloParts()] },
   farmHerdWetSilo: { height: 8.6, parts: [...farmHerdParts(), ...farmIrrigationParts(), ...farmSiloParts()] },
+  mine: { height: 8.2, parts: mineBaseParts() },
+  mineShaft: { height: 9.4, parts: [...mineBaseParts(), ...mineShaftParts()] },
+  mineFurnace: { height: 9.6, parts: [...mineBaseParts(), ...mineFurnaceParts()] },
+  mineFurnaceShaft: { height: 10.2, parts: [...mineBaseParts(), ...mineShaftParts(), ...mineFurnaceParts()] },
+  mineFoundry: { height: 10.4, parts: [...mineBaseParts(), ...mineFurnaceParts(), ...mineFoundryParts()] },
+  mineFull: { height: 11.0, parts: [...mineBaseParts(), ...mineShaftParts(), ...mineFurnaceParts(), ...mineFoundryParts()] },
   harbor: {
     height: 11.2,
     parts: harborParts(),
@@ -879,6 +885,7 @@ export function modelForZone(zone: number, level: number): { key: string; height
   if (zone === Zone.Industrial && level <= 4) return { key: "factory", height: CATALOG.factory.height };
   if (zone === Zone.Industrial) return { key: "plant", height: CATALOG.plant.height };
   if (zone === Zone.Farm) return modelForFarm(0);
+  if (zone === Zone.Mine) return modelForMine(0);
   return null;
 }
 
@@ -886,6 +893,51 @@ export function modelForFarm(skills: number): { key: string; height: number } {
   const key = farmModelKey(skills);
   const entry = CATALOG[key] ?? CATALOG.farm;
   return { key: CATALOG[key] ? key : "farm", height: entry.height };
+}
+
+export function modelForMine(skills: number): { key: string; height: number } {
+  const key = mineModelKey(skills);
+  const entry = CATALOG[key] ?? CATALOG.mine;
+  return { key: CATALOG[key] ? key : "mine", height: entry.height };
+}
+
+function mineBaseParts(): Part[] {
+  return [
+    box(0, 0.12, 0, 9.0, 0.24, 8.4, 0x5a5348),
+    box(-1.6, 2.2, -1.2, 4.2, 4.2, 4.0, 0x6a6258),
+    box(2.4, 1.4, 1.6, 3.4, 2.6, 3.2, 0x4e4840),
+    box(-1.6, 4.6, -1.2, 4.6, 0.45, 4.4, 0x3a342e),
+    box(-1.6, 1.1, 1.2, 1.6, 2.0, 0.35, 0x2a2420),
+    box(0.2, 3.6, -3.2, 0.45, 3.8, 0.45, 0x8a8074),
+  ];
+}
+
+function mineShaftParts(): Part[] {
+  return [
+    box(2.6, 0.35, -2.4, 2.8, 0.5, 2.8, 0x2c2824),
+    box(2.6, 2.8, -2.4, 0.55, 5.2, 0.55, 0x9a9084),
+    box(2.6, 5.5, -2.4, 2.2, 0.35, 0.55, 0xb0a498),
+    box(1.6, 4.8, -2.4, 0.3, 2.4, 0.3, 0x6a6258),
+    box(3.6, 4.8, -2.4, 0.3, 2.4, 0.3, 0x6a6258),
+  ];
+}
+
+function mineFurnaceParts(): Part[] {
+  return [
+    box(2.5, 2.0, 1.5, 2.6, 3.6, 2.6, 0x5a3a32),
+    box(2.5, 4.0, 1.5, 1.2, 2.4, 1.2, 0x4a3028),
+    box(2.5, 5.5, 1.5, 0.7, 1.6, 0.7, 0x3a2822),
+    box(2.5, 1.0, 2.9, 1.4, 1.2, 0.4, 0xe07a3a),
+  ];
+}
+
+function mineFoundryParts(): Part[] {
+  return [
+    box(-2.8, 1.6, 2.2, 3.0, 2.8, 2.4, 0x4a5560),
+    box(-2.8, 3.2, 2.2, 2.2, 0.35, 1.8, 0x6a7580),
+    box(-3.6, 2.4, 3.2, 0.5, 1.6, 0.5, 0xc07040),
+    box(-2.0, 2.4, 3.2, 0.5, 1.6, 0.5, 0xc07040),
+  ];
 }
 
 function farmWheatParts(): Part[] {

@@ -66,7 +66,17 @@ export const PIECE_INFO: Record<PieceKind, { name: string; icon: string; cost: n
 };
 
 export const STATION_COST = 1500;
+/** Stahl für eine neue Station (aus dem Bergwerk). */
+export const STATION_STEEL = 18;
 export const STATION_LEN = 3;
+
+/** Stahlbedarf je Schienenstück (Bergwerk → Schmelze). */
+export function pieceSteel(kind: PieceKind): number {
+  if (kind === "loop") return 8;
+  if (kind === "up" || kind === "uleft" || kind === "uright" || kind === "rise2" || kind === "plunge") return 3;
+  if (kind === "down" || kind === "rise" || kind === "bleft" || kind === "bright" || kind === "rleft" || kind === "rright") return 2;
+  return 1;
+}
 export const MAX_PIECES = 80;
 export const MAX_COASTERS = 4;
 /** Highest track level (one level = LEVEL_H world units). */
@@ -636,6 +646,10 @@ const bpStats = new Map<string, CoasterStats | null>();
 export function blueprintStats(bp: Blueprint): CoasterStats | null {
   if (!bpStats.has(bp.id)) bpStats.set(bp.id, rateCoaster({ station: parkIndex(PARK_SIZE >> 1, PARK_SIZE >> 1), dir: 0, pieces: bp.pieces }, 0));
   return bpStats.get(bp.id) ?? null;
+}
+
+export function blueprintSteel(bp: Blueprint): number {
+  return STATION_STEEL + bp.pieces.reduce((sum, piece) => sum + pieceSteel(piece), 0);
 }
 
 export function blueprintCost(bp: Blueprint): number {
