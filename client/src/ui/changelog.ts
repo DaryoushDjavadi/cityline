@@ -8,10 +8,10 @@ export interface PatchNote {
 export const CHANGELOG: PatchNote[] = [
   {
     version: "0.80",
-    at: "8. Dez 2026, 20:00 Uhr",
-    title: "Auftrag und Städte-Leiste überlappen nicht mehr",
+    at: "8. Dez 2026, 20:05 Uhr",
+    title: "HUD-Panels dürfen sich nicht mehr überlappen",
     items: [
-      "Oben links: Der Auftrag sitzt rechts neben der Leiste (Städte / Neuigkeiten / Zu Fuß / Menü) und rutscht mit, wenn die Leiste breiter ist — keine Überlappung mehr.",
+      "Feste Layout-Regeln: Kopfleiste, linke Städte-Leiste und untere Bauleiste sind Ankerzonen. Der Auftrag und Briefings stapeln sich rechts daneben; Inspektor, Nachfrage, Chat und Co. teilen sich rechts einen Slot. Abstände kommen aus gemessenen Safe-Areas — Panels schieben sich nicht mehr übereinander.",
     ],
   },
 

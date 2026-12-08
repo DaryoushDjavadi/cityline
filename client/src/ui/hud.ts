@@ -22,7 +22,7 @@ import { playSfx } from "../audio/sfx.ts";
 import { paintMapPreview } from "../render/mapPreview.ts";
 import { mountBuildMenu } from "./buildMenu.ts";
 import { noteIso, sortedNotes, type PatchNote } from "./changelog.ts";
-import { isCompactHud, onCompactHudChange } from "./layout.ts";
+import { isCompactHud, mountHudLayout, onCompactHudChange } from "./layout.ts";
 import { profileInitial, type PlayerProfile } from "./profiles.ts";
 
 export type ToolId =
@@ -690,24 +690,14 @@ export function createHud(events: HudControls): Hud {
   requiredButton("#quest-hint-ok").addEventListener("click", () => hideQuestHint(true));
   const topbar = required("#topbar");
   const dock = required("#dock");
-  const syncHudEdges = () => {
-    const root = document.documentElement.style;
-    const top = topbar.getBoundingClientRect();
-    const dockBox = dock.getBoundingClientRect();
-    root.setProperty("--hud-bottom", `${Math.round(top.bottom)}px`);
-    root.setProperty("--topbar-left", `${Math.round(top.left)}px`);
-    // Quest sits beside the left dock; measure real width so Städte/Neuigkeiten/Zu Fuß never collide.
-    root.setProperty("--dock-right", `${Math.round(dockBox.right)}px`);
-    root.setProperty("--quest-bottom", `${Math.round(quest.getBoundingClientRect().bottom)}px`);
-  };
-  if (typeof ResizeObserver !== "undefined") {
-    const observer = new ResizeObserver(syncHudEdges);
-    observer.observe(topbar);
-    observer.observe(quest);
-    observer.observe(dock);
-  }
-  window.addEventListener("resize", syncHudEdges);
-  syncHudEdges();
+  mountHudLayout({
+    topbar,
+    dock,
+    quest,
+    rail: document.querySelector<HTMLElement>("#rail"),
+    brief: document.querySelector<HTMLElement>("#brief"),
+    toast: document.querySelector<HTMLElement>("#toast"),
+  });
   requiredButton("#brief-close").addEventListener("click", () => events.onCloseBrief());
   requiredButton("#open-players").addEventListener("click", () => events.onToggleRoster());
   requiredButton("#roster-close").addEventListener("click", () => events.onToggleRoster());
