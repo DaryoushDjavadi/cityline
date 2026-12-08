@@ -100,6 +100,7 @@ import {
 } from "../../../shared/src/index.ts";
 import type { Cue } from "../audio/sfx.ts";
 import { ParkScene, habitatWorld, tileWorld } from "../render/parkScene.ts";
+import { resolveTwoFingerCam, sampleTwoFingers } from "../input/twoFingerCam.ts";
 import { gfxProfile, loadGfxPreset } from "../render/quality.ts";
 import { HandsUp } from "./handsUp.ts";
 import { eventKinds } from "./handsUpGame.ts";
@@ -227,7 +228,18 @@ export class ParkView {
   private drag: { start: number; tile: number } | null = null;
   private pan: { x: number; y: number; moved: boolean; orbit: boolean; touch: boolean; armed: boolean; holdX: number; holdY: number } | null = null;
   private readonly pointers = new Map<number, { x: number; y: number }>();
-  private pinch: { dist: number; x: number; y: number; angle: number } | null = null;
+  /** Two-finger gesture start (city-style: absolute yaw/pitch/zoom from this snapshot). */
+  private pinch: {
+    dist: number;
+    midX: number;
+    midY: number;
+    angle: number;
+    distance: number;
+    azimuth: number;
+    polar: number;
+    lookX: number;
+    lookZ: number;
+  } | null = null;
   private readonly keys = new Set<string>();
   private readonly bubbles = new Map<number, { el: HTMLElement; text: string }>();
   private readonly counters = { buys: 0, looks: 0, coins: 0, money: 0, sits: 0, rides: 0, refused: 0 };
@@ -1101,12 +1113,21 @@ export class ParkView {
       canvas.setPointerCapture(event.pointerId);
       this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
       if (this.pointers.size === 2) {
-        // Two fingers: pinch zoom + orbit, cancel any build drag (same idea as the city).
+        // Two fingers: pinch zoom + orbit/tilt, cancel any build drag (same idea as the city).
         this.drag = null;
         this.pan = null;
         this.scene?.setGhost([], null);
         const [a, b] = [...this.pointers.values()];
-        this.pinch = { dist: Math.hypot(a.x - b.x, a.y - b.y), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, angle: Math.atan2(b.y - a.y, b.x - a.x) };
+        const sample = sampleTwoFingers(a, b);
+        const scene = this.scene!;
+        this.pinch = {
+          ...sample,
+          distance: scene.distance,
+          azimuth: scene.azimuth,
+          polar: scene.polarTilt,
+          lookX: scene.target.x,
+          lookZ: scene.target.z,
+        };
         return;
       }
       const { pan: panMode, orbit: orbitMode } = this.camModes();
@@ -1141,14 +1162,12 @@ export class ParkView {
       if (prev) this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
       if (this.pinch && this.pointers.size >= 2) {
         const [a, b] = [...this.pointers.values()];
-        const dist = Math.hypot(a.x - b.x, a.y - b.y);
-        const cx = (a.x + b.x) / 2;
-        const cy = (a.y + b.y) / 2;
-        const angle = Math.atan2(b.y - a.y, b.x - a.x);
-        if (dist > 0 && this.pinch.dist > 0) scene.zoom(this.pinch.dist / dist);
-        // Same rates as the city two-finger orbit.
-        scene.orbit(-(angle - this.pinch.angle), -(cy - this.pinch.y) * 0.003);
-        this.pinch = { dist, x: cx, y: cy, angle };
+        const cam = resolveTwoFingerCam(this.pinch, sampleTwoFingers(a, b));
+        scene.lookAt(this.pinch.lookX, this.pinch.lookZ);
+        scene.distance = Math.max(10, Math.min(125, cam.distance));
+        scene.azimuth = cam.azimuth;
+        scene.polarTilt = Math.max(-0.7, Math.min(0.7, cam.polar));
+        if (Math.abs(cam.panX) > 0.01 || Math.abs(cam.panY) > 0.01) scene.pan(cam.panX, cam.panY);
         return;
       }
       if (this.pan && prev) {

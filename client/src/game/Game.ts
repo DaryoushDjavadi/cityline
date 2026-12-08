@@ -5,6 +5,7 @@ import { CityRenderer } from "../render/CityRenderer.ts";
 import { buildLookCity, hourToTick } from "../render/lookCity.ts";
 import { loadGfxPreset, saveGfxPreset, type GfxPreset } from "../render/quality.ts";
 import { RtsCamera } from "../render/RtsCamera.ts";
+import { resolveTwoFingerCam, sampleTwoFingers } from "../input/twoFingerCam.ts";
 import { createHud, type LobbyPlayerCard, type ToolId } from "../ui/hud.ts";
 import { playSfx, unlockAudio, updateAudioScene } from "../audio/sfx.ts";
 import { sampleAudioScene } from "../audio/scene.ts";
@@ -2013,47 +2014,13 @@ export class Game {
   private movePinch(): void {
     if (!this.pinch || this.pointers.size < 2) return;
     const [a, b] = this.pinchPoints();
-    const dist = Math.hypot(b.x - a.x, b.y - a.y);
-    const midX = (a.x + b.x) / 2;
-    const midY = (a.y + b.y) / 2;
-    const angle = Math.atan2(b.y - a.y, b.x - a.x);
-    const scale = this.pinch.dist > 8 && dist > 8 ? this.pinch.dist / dist : 1;
-    const dAngle = angle - this.pinch.angle;
-    const dMidX = midX - this.pinch.midX;
-    const dMidY = midY - this.pinch.midY;
-    const pinchLog = Math.abs(Math.log(Math.max(scale, 1e-4)));
-    const twist = Math.abs(dAngle);
-
-    // Soft weights so pinch-zoom and finger-twist stop fighting each other on phones.
-    const zoomGate = pinchLog > 0.03 && pinchLog > twist * 0.35 ? 1 : Math.min(1, pinchLog / 0.07) * 0.5;
-    const rotateGate = twist > 0.012 ? 1 : twist / 0.012;
-    // Pitch only when the midpoint slides vertically without much twist/pinch.
-    const tiltGate =
-      Math.abs(dMidY) > 12 && twist < 0.1 && pinchLog < 0.07
-        ? Math.min(1, (Math.abs(dMidY) - 12) / 48)
-        : Math.abs(dMidY) > 28 && twist < 0.18
-          ? 0.3
-          : 0;
-
-    this.camera.azimuth = this.pinch.azimuth;
-    this.camera.polar = this.pinch.polar;
+    const cam = resolveTwoFingerCam(this.pinch, sampleTwoFingers(a, b));
     this.camera.lookAt(this.pinch.lookX, this.pinch.lookZ);
-
-    if (zoomGate > 0.05) {
-      const soft = 1 + (scale - 1) * (0.5 + 0.5 * zoomGate);
-      this.camera.setDistance(this.pinch.distance * soft);
-    } else {
-      this.camera.setDistance(this.pinch.distance);
-    }
-
-    this.camera.orbit(-dAngle * rotateGate * 0.9, -dMidY * 0.0022 * tiltGate);
-
-    // Two-finger drag pans only when the midpoint clearly slides (not during a pure twist/pinch).
-    const midSlide = Math.hypot(dMidX, dMidY);
-    const panGate =
-      midSlide > 10 && twist < 0.2 && pinchLog < 0.09 ? Math.min(1, (midSlide - 10) / 40) : 0;
-    if (panGate > 0.05) {
-      this.camera.nudge(-dMidX * 0.8 * panGate, -dMidY * (tiltGate > 0.25 ? 0.1 : 0.55) * panGate);
+    this.camera.setDistance(cam.distance);
+    this.camera.azimuth = cam.azimuth;
+    this.camera.polar = Math.max(0.38, Math.min(1.28, cam.polar));
+    if (Math.abs(cam.panX) > 0.01 || Math.abs(cam.panY) > 0.01) {
+      this.camera.nudge(cam.panX, cam.panY);
     }
   }
 
