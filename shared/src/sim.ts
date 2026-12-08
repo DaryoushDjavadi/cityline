@@ -97,6 +97,7 @@ export function buildMeta(city: CityState): SimMeta {
     stats: computeStats(city),
     ledger: cityLedger(city),
     goals: city.goals >>> 0,
+    ...(city.relaxed ? { relaxed: true } : {}),
     food: city.food,
     ...(city.gen ? { gen: { ...city.gen } } : {}),
     tradeHeat: city.tradeHeat ?? 0,
@@ -472,7 +473,7 @@ export function stepSimulation(city: CityState): void {
   city.tick += 1;
   refreshUtilities(city);
   settleShipments(city);
-  claimGoals(city);
+  if (!city.relaxed) claimGoals(city);
   stepProgress(city);
   if (city.tick % GROWTH_EVERY === 0) {
     updateDemand(city);

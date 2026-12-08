@@ -351,6 +351,7 @@ export class Game {
     onCompactPanel: (panel) => this.onCompactPanel(panel),
     onRoomNameChange: (value) => saveLastRoomName(value),
     onQuality: (preset) => this.setQuality(preset),
+    onRelaxed: (on) => this.applyLocal({ type: "relaxed", on }),
     onSave: () => {
       void this.saveCurrentCity();
     },
@@ -2659,6 +2660,7 @@ export class Game {
     }
     if (!this.beginLobbyLoad("new")) return;
     const fresh = createCity(undefined, undefined, this.hud.mapGenOptions());
+    if (this.hud.relaxedMode()) fresh.relaxed = true;
     this.adoptCity(packCells(fresh), buildMeta(fresh));
     this.city.gen = fresh.gen ? { ...fresh.gen } : undefined;
     this.activeCityId = id;
@@ -2879,7 +2881,7 @@ export class Game {
   private beginSession(level: boolean): void {
     this.hud.resetQuests();
     this.setBriefOpen(level && !isCompactHud());
-    this.hud.showQuestIntro();
+    if (!level && !this.city.relaxed) this.hud.showQuestIntro();
   }
 
   private setBriefOpen(open: boolean): void {

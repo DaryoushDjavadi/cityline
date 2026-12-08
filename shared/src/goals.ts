@@ -154,6 +154,7 @@ export function goalProgress(city: CityState, bit: number): GoalProgress {
 }
 
 export function claimGoals(city: CityState): number {
+  if (city.relaxed) return 0;
   const fresh = goalMask(city) & ~city.goals;
   if (fresh === 0) return 0;
   let pay = 0;

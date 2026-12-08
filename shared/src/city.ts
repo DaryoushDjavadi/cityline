@@ -619,6 +619,13 @@ export function applyCommand(city: CityState, command: Command): ApplyResult {
     return chooseEvent(city, command.option);
   }
 
+  if (command.type === "relaxed") {
+    if (command.on) city.relaxed = true;
+    else delete city.relaxed;
+    city.revision += 1;
+    return { ok: true, spent: 0, applied, rejected };
+  }
+
   if (command.type === "hire") {
     const { workplace, home, slot } = command;
     const openings = jobOpenings(city, workplace);

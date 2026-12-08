@@ -109,6 +109,8 @@ export interface CityState {
   demand: Demand;
   /** Bits of city contracts already paid. */
   goals: number;
+  /** Free play without tutorial contracts (quest HUD off). Missing = guided. */
+  relaxed?: boolean;
   /** Stadtweiter Nahrungsspeicher aus Bauernhöfen und Import. */
   food: number;
   /** 0–100, export market saturation. Missing on old saves. */
@@ -136,6 +138,7 @@ export type Command =
   | { type: "trade"; index: number; deal: string }
   | { type: "farm"; index: number; action: "livestock" | "wheat" | "irrigation" | "silo" }
   | { type: "choose"; event: string; option: number }
+  | { type: "relaxed"; on: boolean }
   | { type: "order"; slot: number; id: number; action: "deliver" | "skip" }
   | { type: "zoo"; zoo: ZooOp }
   | { type: "tourism"; action: "track"; home: number; slot: number; role: "janitor" | "artist" | "mascot" | "ranger" }
@@ -160,6 +163,8 @@ export interface SimMeta {
   stats: CityStats;
   ledger: { income: number; upkeep: number };
   goals: number;
+  /** Free play without tutorial contracts. */
+  relaxed?: boolean;
   food: number;
   /** Present on newer rooms so Koop clients keep biome/forest/seed. */
   gen?: MapGen;
@@ -236,6 +241,7 @@ export function writeCity(state: CityState, packed: Uint8Array, meta: SimMeta): 
   state.demand.commercial = meta.demand.commercial;
   state.demand.industrial = meta.demand.industrial;
   if (typeof meta.goals === "number") state.goals = meta.goals >>> 0;
+  state.relaxed = meta.relaxed === true ? true : undefined;
   state.food = typeof meta.food === "number" && Number.isFinite(meta.food)
     ? Math.max(0, Math.min(120, Math.floor(meta.food)))
     : 0;

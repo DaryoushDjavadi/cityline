@@ -471,7 +471,7 @@ function filterLocked(room: Room, playerId: string, command: Command): { command
       blocked,
     };
   }
-  if (command.type === "choose" || command.type === "order" || command.type === "zoo" || command.type === "tourism") return { command, blocked: [] };
+  if (command.type === "choose" || command.type === "relaxed" || command.type === "order" || command.type === "zoo" || command.type === "tourism") return { command, blocked: [] };
   if (command.type === "service" || command.type === "budget" || command.type === "gift" || command.type === "trade" || command.type === "farm") {
     // The Erlebnispark covers 3×3 cells: a lock on any of them blocks placing it.
     if (command.type === "service" && command.kind === ServiceKind.Tierpark) {

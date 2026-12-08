@@ -124,7 +124,7 @@ export function parseChatMessage(raw: unknown): ChatMessage | null {
 
 export function parseCommand(raw: unknown): Command | null {
   if (!raw || typeof raw !== "object") return null;
-  const command = raw as { type?: unknown; cells?: unknown; zone?: unknown; index?: unknown; kind?: unknown; value?: unknown; workplace?: unknown; home?: unknown; slot?: unknown; deal?: unknown; action?: unknown; layer?: unknown; event?: unknown; option?: unknown; id?: unknown };
+  const command = raw as { type?: unknown; cells?: unknown; zone?: unknown; index?: unknown; kind?: unknown; value?: unknown; workplace?: unknown; home?: unknown; slot?: unknown; deal?: unknown; action?: unknown; layer?: unknown; event?: unknown; option?: unknown; id?: unknown; on?: unknown };
   if (command.type === "road" || command.type === "bridge" || command.type === "fill" || command.type === "bulldoze" || command.type === "line" || command.type === "pipe") {
     if (!Array.isArray(command.cells)) return null;
     return { type: command.type, cells: command.cells.filter((cell) => Number.isInteger(cell)) as number[] };
@@ -182,6 +182,10 @@ export function parseCommand(raw: unknown): Command | null {
     if ((command.option as number) < 0 || (command.option as number) > 3) return null;
     return { type: "choose", event: command.event, option: command.option as number };
   }
+  if (command.type === "relaxed") {
+    if (typeof command.on !== "boolean") return null;
+    return { type: "relaxed", on: command.on };
+  }
   if (command.type === "zoo") {
     const op = parseZooOp((raw as { zoo?: unknown }).zoo);
     return op ? { type: "zoo", zoo: op } : null;
@@ -212,7 +216,7 @@ export function parseCommand(raw: unknown): Command | null {
 }
 
 export function commandCells(command: Command): number[] {
-  if (command.type === "choose" || command.type === "order" || command.type === "zoo" || command.type === "tourism") return command.type === "tourism" && command.action === "track" ? [command.home] : [];
+  if (command.type === "choose" || command.type === "relaxed" || command.type === "order" || command.type === "zoo" || command.type === "tourism") return command.type === "tourism" && command.action === "track" ? [command.home] : [];
   if (command.type === "service" || command.type === "budget" || command.type === "gift" || command.type === "trade" || command.type === "farm") return [command.index];
   if (command.type === "hire") return [command.workplace, command.home];
   return command.cells;
