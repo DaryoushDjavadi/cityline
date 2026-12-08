@@ -29,6 +29,7 @@ import {
   type Walker,
   type ZooState,
   climateAt,
+  SIM_TICK_SECONDS,
   type Climate,
 } from "../../../shared/src/index.ts";
 import { goldenAmount, nightAmount, sunElevation } from "./look.ts";
@@ -185,6 +186,11 @@ export class ParkScene {
   private readonly rain: THREE.Points;
   private readonly rainPositions: Float32Array;
   private tick = 0;
+  /** Multiplayer: lock coaster/flat/visitor motion to the shared city clock. */
+  private lockedClock = false;
+  private clockTick = 0;
+  private clockAt = 0;
+  private simTime = 0;
   private lookKey = "";
   /** Graphics style (Standard / Pixel-Art / Comic). */
   private fx!: StyleFx;
@@ -456,6 +462,30 @@ export class ParkScene {
     return { price: zoo.entry ?? ENTRY_DEFAULT, fair: this.fairCache };
   }
 
+  /**
+   * Drive park motion from the shared city tick in multiplayer so every client sees the same
+   * wagon poses and visitors. Solo keeps the free-running local clock.
+   */
+  setNetClock(tick: number, locked: boolean): void {
+    if (locked && (!this.lockedClock || tick < this.clockTick)) this.rewindSim();
+    if (!locked && this.lockedClock) {
+      // Leave the current poses in place; solo continues from here.
+    }
+    this.lockedClock = locked;
+    if (tick !== this.clockTick) {
+      this.clockTick = tick;
+      this.clockAt = performance.now();
+    }
+  }
+
+  private rewindSim(): void {
+    this.crowd.reset();
+    this.coasters.resetMotion();
+    this.flats.resetMotion();
+    this.simTime = 0;
+    this.dockEvents.length = 0;
+  }
+
   /** Rebuild the layout (only when tiles/habitats changed) and the animals. */
   sync(zoo: ZooState, tick: number): void {
     this.tick = tick;
@@ -464,8 +494,10 @@ export class ParkScene {
     const rides = parkRides(zoo);
     const rideKey = rides.map((r) => `${r.id}:${r.track.map((t) => t.tile).join(".")}:${r.state}:${r.price}:${r.cars ?? 4}:${r.excitement}:${(r.queue ?? []).join(".")}`).join(",");
     const key = `${park.tiles}|${park.entrance}|${zoo.habitats.map((h) => `${h.cell}:${h.type}`).join(",")}|${rideKey}`;
+    let layoutChanged = false;
     if (key !== this.layoutKey) {
       this.layoutKey = key;
+      layoutChanged = true;
       this.grid = occupancy(park, zoo.habitats, rides);
       this.buildLayout(zoo);
       this.crowd.setLayout(park, zoo.habitats, rides, zoo.prices, this.entryInfo(zoo));
@@ -479,6 +511,8 @@ export class ParkScene {
     this.crowd.setPrices(zoo.prices, this.entryInfo(zoo, true));
     this.coasters.setCoasters(zoo.coasters ?? [], this.grid);
     this.flats.setFlats(zoo.flats ?? []);
+    // Shared clock: a new layout must restart the deterministic park sim from t=0.
+    if (layoutChanged && this.lockedClock) this.rewindSim();
     this.staff.setState(zoo, this.grid, tick);
     const placed = zoo.habitats.map((habitat) => ({ habitat, ...habitatWorld(habitat.cell) }));
     this.dressing.setHabitats(placed.map(({ habitat, x, z }) => ({ cell: habitat.cell, type: habitat.type, x, z })));
@@ -968,9 +1002,69 @@ export class ParkScene {
   frame(dt: number, want: number): CrowdEvent[] {
     this.time += dt;
     setWindTime(this.time);
-    const events = this.crowd.update(Math.min(dt, 0.1), want);
-    // Coaster trains docking run inside coasters.update below; their events arrive next frame.
-    if (this.dockEvents.length) events.push(...this.dockEvents.splice(0));
+    const events: CrowdEvent[] = [];
+    if (this.lockedClock) {
+      // Fixed step size keeps the RNG stream identical on every client.
+      const STEP = 0.25;
+      const lag = Math.min(0.65, Math.max(0, (performance.now() - this.clockAt) / 1000));
+      const target = this.clockTick * SIM_TICK_SECONDS + lag;
+      if (target + 1e-3 < this.simTime) this.rewindSim();
+      const deadline = performance.now() + 14;
+      let steps = 0;
+      while (this.simTime + STEP <= target + 1e-6 && steps < 1200 && performance.now() < deadline) {
+        const live = target - this.simTime <= 1.01;
+        const batch = this.stepPark(STEP, want);
+        this.simTime += STEP;
+        if (live) events.push(...batch);
+        steps += 1;
+      }
+      this.paintWalkers();
+      this.coasters.paintTrains();
+    } else {
+      events.push(...this.crowd.update(Math.min(dt, 0.1), want));
+      // Coaster trains docking run inside coasters.update below; their events arrive next frame.
+      if (this.dockEvents.length) events.push(...this.dockEvents.splice(0));
+      this.paintWalkers();
+      this.coasters.update(Math.min(dt, 0.1));
+      this.flats.update(Math.min(dt, 0.1));
+      this.simTime += Math.min(dt, 0.1);
+    }
+    this.fly(dt);
+    if (this.riding) this.rideCamera(dt);
+    else if (this.walking) this.walkCamera();
+    else this.placeCamera();
+    // After the camera for this frame, so scale and UI-clamp match what is drawn.
+    this.staff.update(Math.min(dt, 0.1), this.camera, this.width, this.height, !!this.walking, this.walking || this.riding ? { top: 0, bottom: 0 } : this.inset);
+    this.zoo.setCamera(this.camera.position);
+    this.zoo.update(this.time);
+    this.updateBursts(Math.min(dt, 0.1));
+    const pose = this.selected >= 0 ? this.zoo.poses.get(this.selected) : undefined;
+    this.ring.visible = !!pose;
+    if (pose) {
+      const r = Math.max(0.35, pose.height * 0.55);
+      this.ring.position.set(pose.x, 0.08, pose.z);
+      this.ring.scale.setScalar(r * (1 + Math.sin(this.time * 4) * 0.05));
+    }
+    const climate = climateAt(this.tick);
+    this.applyClimate(climate);
+    this.stepRain(Math.min(dt, 0.1));
+    const focus = this.riding ? this.rideFocus : this.walking ? this.camera.position.clone().add(new THREE.Vector3(0, 0, -8).applyQuaternion(this.camera.quaternion)) : this.target;
+    const night = nightAmount(climate.hour);
+    const rainy = climate.weather === "rain";
+    const haze = rainy ? 0.62 : 0.45 * (1 - night * 0.35);
+    if (!this.fx.render(this.scene, this.camera, { focus, sun: this.sun, hazeRange: [0.9, 3.2], hazeAmount: haze })) this.renderer.render(this.scene, this.camera);
+    return events;
+  }
+
+  /** One coupled park step: crowd + trains + flats (docks land in the same step). */
+  private stepPark(dt: number, want: number): CrowdEvent[] {
+    const events = this.crowd.update(dt, want);
+    for (const id of this.coasters.step(dt)) events.push(...this.crowd.dock(id).events);
+    for (const id of this.flats.step(dt)) events.push(...this.crowd.dock(id).events);
+    return events;
+  }
+
+  private paintWalkers(): void {
     const used = new Map<string, number>();
     for (const walker of this.crowd.walkers) {
       if (walker.state === "gone" || walker.state === "ride") continue;
@@ -997,33 +1091,6 @@ export class ParkScene {
         if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
       }
     }
-    this.coasters.update(Math.min(dt, 0.1));
-    this.flats.update(Math.min(dt, 0.1));
-    this.fly(dt);
-    if (this.riding) this.rideCamera(dt);
-    else if (this.walking) this.walkCamera();
-    else this.placeCamera();
-    // After the camera for this frame, so scale and UI-clamp match what is drawn.
-    this.staff.update(Math.min(dt, 0.1), this.camera, this.width, this.height, !!this.walking, this.walking || this.riding ? { top: 0, bottom: 0 } : this.inset);
-    this.zoo.setCamera(this.camera.position);
-    this.zoo.update(this.time);
-    this.updateBursts(Math.min(dt, 0.1));
-    const pose = this.selected >= 0 ? this.zoo.poses.get(this.selected) : undefined;
-    this.ring.visible = !!pose;
-    if (pose) {
-      const r = Math.max(0.35, pose.height * 0.55);
-      this.ring.position.set(pose.x, 0.08, pose.z);
-      this.ring.scale.setScalar(r * (1 + Math.sin(this.time * 4) * 0.05));
-    }
-    const climate = climateAt(this.tick);
-    this.applyClimate(climate);
-    this.stepRain(Math.min(dt, 0.1));
-    const focus = this.riding ? this.rideFocus : this.walking ? this.camera.position.clone().add(new THREE.Vector3(0, 0, -8).applyQuaternion(this.camera.quaternion)) : this.target;
-    const night = nightAmount(climate.hour);
-    const rainy = climate.weather === "rain";
-    const haze = rainy ? 0.62 : 0.45 * (1 - night * 0.35);
-    if (!this.fx.render(this.scene, this.camera, { focus, sun: this.sun, hazeRange: [0.9, 3.2], hazeAmount: haze })) this.renderer.render(this.scene, this.camera);
-    return events;
   }
 
   // ------------------------------------------------------------ walk camera (Zu Fuß)

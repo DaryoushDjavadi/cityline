@@ -646,10 +646,28 @@ export class CoasterLayer {
     return b.build();
   }
 
+  /** Put every train back at its station (shared clock / multiplayer catch-up). */
+  resetMotion(): void {
+    for (const train of this.trains.values()) {
+      train.s = train.stop;
+      train.dwell = 1;
+      train.speed = 0;
+    }
+  }
+
   /** Advance the trains and place cars and riders. */
   update(dt: number): void {
-    let n = 0;
-    const r = [0, 0, 0, 0];
+    const docks = this.step(dt);
+    for (const id of docks) this.onDock?.(id);
+    this.paintTrains();
+  }
+
+  /**
+   * Advance motion by dt without painting. Returns open-ride ids that just docked
+   * (for multiplayer-locked crowd boarding).
+   */
+  step(dt: number): number[] {
+    const docks: number[] = [];
     for (const [id, train] of this.trains) {
       const path = train.path;
       if (!path.closed || path.points.length < 2) continue;
@@ -679,13 +697,24 @@ export class CoasterLayer {
           }
           if (docked) {
             train.dwell = hold();
-            if (train.state === "open") this.onDock?.(id);
+            if (train.state === "open") docks.push(id);
           }
         }
       } else {
         train.s = train.stop;
         train.speed = 0;
       }
+    }
+    return docks;
+  }
+
+  /** Place cars/riders from the current train poses. */
+  paintTrains(): void {
+    let n = 0;
+    const r = [0, 0, 0, 0];
+    for (const [id, train] of this.trains) {
+      const path = train.path;
+      if (!path.closed || path.points.length < 2) continue;
       const seated = train.riders ? this.seats?.(id) ?? train.cars * 4 : 0;
       for (let k = 0; k < train.cars && n < CAR_CAP; k += 1) {
         this.carMatrix(path, train.s - k * CAR_GAP - 0.5, this.m);

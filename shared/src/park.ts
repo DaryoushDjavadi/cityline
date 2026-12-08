@@ -773,8 +773,21 @@ export class ParkCrowd {
   /** True when the view docks trains itself (dock()); otherwise a timer does. */
   external = false;
 
+  private seed: number;
+
   constructor(seed = 1) {
-    this.random = rng(seed);
+    this.seed = seed >>> 0 || 1;
+    this.random = rng(this.seed);
+  }
+
+  /** Drop every walker and reseed (multiplayer catch-up from a shared clock). */
+  reset(): void {
+    this.walkers.length = 0;
+    this.random = rng(this.seed);
+    this.seq = 1;
+    this.spawnIn = 0;
+    this.queues.clear();
+    this.dockTimer.clear();
   }
 
   setLayout(park: ParkState, habitats: ParkHabitatRef[], rides: RideRef[] = [], prices?: Record<number, number>, entry?: { price: number; fair: number }): void {

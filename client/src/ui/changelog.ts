@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.90",
+    at: "8. Dez 2026, 20:17 Uhr",
+    title: "Achterbahn und Besucher im Koop gleich",
+    items: [
+      "Im Multiplayer laufen Achterbahn-Wagen, Flachfahrgeschäfte und Parkbesucher nach der gemeinsamen Stadt-Uhr (Server-Tick), nicht mehr jeder Client für sich.",
+      "Beim Betreten des Parks oder nach Umbauten holt die Ansicht den Stand nach, damit alle dieselbe Wagenposition und dieselben Besucher sehen.",
+      "Im Einzelspieler bleibt alles wie bisher (lokale Simulation mit Vorlauf).",
+    ],
+  },
+
+  {
     version: "0.89",
     at: "8. Dez 2026, 20:15 Uhr",
     title: "Handy-Leiste schlanker",
