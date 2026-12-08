@@ -153,7 +153,7 @@ const TABS: { id: string; label: string; icon: string; items: (ParkBuild | "coas
   { id: "rides", label: "Achterbahn", icon: "coaster", items: ["coaster", "flat:carousel", "flat:wheel", "flat:bumper"] },
   { id: "staff", label: "Personal", icon: "staff", items: ["janitor", "act:artist", "act:mascot"] },
 ];
-const COASTER_BLURB = "Station (3 Felder) direkt an einen Weg setzen, dann die Strecke Stück für Stück bauen.";
+const COASTER_BLURB = "Station (3 Felder) setzen, dann die Strecke Stück für Stück bauen. Den Weg kannst du danach anlegen.";
 
 const euro = new Intl.NumberFormat("de-DE");
 const PER_DAY = DAY_TICKS / ZOO_EVERY;
@@ -2431,6 +2431,8 @@ export class ParkView {
       const bp = bpOf(tool)!;
       text = coarse ? `${bp.name}: antippen baut · grün = passt` : `${bp.name}: ganze Bahn anklicken (Station an einen Weg, Platz für die ganze Strecke). Grün = passt, rot = blockiert · R dreht. ${euro.format(blueprintCost(bp))} € · ${blueprintSteel(bp)} Stahl.`;
     } else if (tool === "coaster") text = `Achterbahn: Station (3 Felder) direkt an einen Weg setzen${coarse ? "" : " · R dreht"}. ${euro.format(STATION_COST)} € · ${STATION_STEEL} Stahl.`;
+      text = coarse ? `${bp.name}: antippen baut · grün = passt` : `${bp.name}: ganze Bahn anklicken (Station an einen Weg, Platz für die ganze Strecke). Grün = passt, rot = blockiert · R dreht. ${euro.format(blueprintCost(bp))} €.`;
+    } else if (tool === "coaster") text = `Achterbahn: Station (3 Felder) setzen${coarse ? "" : " · R dreht"} — Weg darf auch danach kommen. ${euro.format(STATION_COST)} €.`;
     else if (isFlat(tool)) {
       const info = FLAT_INFO[flatKindOf(tool)!];
       text = `${info.name}: 2 × 2 Felder, direkt an einen Weg setzen. Danach Preis festlegen und öffnen — ohne Streckenbau. ${euro.format(info.cost)} €.`;

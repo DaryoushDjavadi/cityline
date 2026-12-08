@@ -125,11 +125,13 @@ function coaster(city: CityState): Coaster {
   return c;
 }
 
-// 1. Station: needs a path beside it, costs money, occupies tiles.
+// 1. Station: free grass is enough (path may come later), costs money, occupies tiles.
 {
   const city = park();
-  const r = run(city, { op: "cstation", tile: P(5, 30), dir: 1 });
-  ok(!r.ok && r.reason === "coaster_no_path", `station away from paths rejected (${r.reason})`);
+  const far = run(city, { op: "cstation", tile: P(5, 30), dir: 1 });
+  ok(far.ok, `station away from paths allowed (${far.reason ?? "ok"})`);
+  ok((zoo(city).coasters![0].queue?.length ?? 0) === 0, "no auto-queue without a nearby path");
+  ok(run(city, { op: "cdelete", coaster: zoo(city).coasters![0].id }).ok, "remove far station");
   ok(!run(city, { op: "cstation", tile: P(19, 7), dir: 1 }).ok, "station over a path rejected");
   const funds = city.funds;
   ok(run(city, { op: "cstation", tile: STATION, dir: 1 }).ok, "station next to the path");

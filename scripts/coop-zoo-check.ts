@@ -171,7 +171,9 @@ async function main(): Promise<void> {
   const station = await send(anna, { op: "cstation", tile: parkIndex(12, 7), dir: 1 });
   check(station.ok, `Anna setzt eine Station (${station.reason ?? "ok"})`);
   const far = await send(ben, { op: "cstation", tile: parkIndex(3, 20), dir: 0 });
-  check(!far.ok && far.reason === "coaster_no_path", `Server lehnt eine Station ohne Weg ab (${far.reason})`);
+  check(far.ok, `Station ohne Weg ist erlaubt (${far.reason ?? "ok"})`);
+  const farId = zooOf(ben)?.coasters?.find((c) => c.station === parkIndex(3, 20))?.id;
+  check(farId !== undefined && (await send(ben, { op: "cdelete", coaster: farId })).ok, "Ben entfernt die Station ohne Weg wieder");
   await wait(400);
   const rideId = zooOf(ben)?.coasters?.[0]?.id;
   check(rideId !== undefined && zooOf(anna)?.coasters?.[0]?.id === rideId, "Ben sieht dieselbe Achterbahn");
