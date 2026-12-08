@@ -84,6 +84,19 @@ export function cleanChat(value: unknown): string | null {
   return text.length > 0 ? text : null;
 }
 
+/** Visible coop activity line (ride menu, build tool, …). */
+export function cleanDoing(value: unknown): string {
+  if (typeof value !== "string") return "";
+  return value.replace(/[\u0000-\u001f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 42);
+}
+
+/** Coop focus key for shared highlights (`flat:3`, `coaster:1`, …). */
+export function cleanFocus(value: unknown): string {
+  if (typeof value !== "string") return "";
+  const focus = value.trim().toLowerCase().replace(/[^a-z0-9:_-]/g, "").slice(0, 32);
+  return focus;
+}
+
 export interface CursorPayload {
   playerId: string;
   name: string;

@@ -174,6 +174,10 @@ export interface PublicPlayer {
   slot: number;
   lookX: number;
   lookZ: number;
+  /** Short German label of what the player is doing right now (ride menu, tool, …). */
+  doing: string;
+  /** Machine key for highlights: `flat:3`, `coaster:1`, `stand:12`, `gate`, `park`, `city`. */
+  focus: string;
 }
 
 export const POST_SLOTS = 8;

@@ -468,6 +468,100 @@ export class ParkView {
     return !this.gate.hidden;
   }
 
+  /** Coop: short label + focus key so partners see the open ride menu / tool. */
+  activity(): { doing: string; focus: string } {
+    if (!this.scene) {
+      if (!this.gate.hidden) return { doing: "Park-Tor", focus: "gate" };
+      return { doing: "", focus: "city" };
+    }
+    const zoo = this.zoo();
+    if (this.scene.ridingId >= 0) {
+      const ride = zoo?.coasters?.find((entry) => entry.id === this.scene!.ridingId)
+        ?? zoo?.flats?.find((entry) => entry.id === this.scene!.ridingId);
+      return { doing: ride ? `Mitfahren · ${ride.name}` : "Mitfahren", focus: `coaster:${this.scene.ridingId}` };
+    }
+    if (this.walk.active) return { doing: "Zu Fuß im Park", focus: "park" };
+    const panel = this.ridePanel.activity();
+    if (panel) return panel;
+    if (this.hooks.build()) return { doing: "Gehege einrichten", focus: "park" };
+    if (this.boardOpen) return { doing: "Gästebuch", focus: "park" };
+    if (this.goalsOpen) return { doing: "Park-Ziele", focus: "park" };
+    if (this.tool) {
+      const flat = flatKindOf(this.tool);
+      if (flat) return { doing: `Baut ${FLAT_INFO[flat].name}`, focus: "park" };
+      if (this.tool === "coaster" || bpOf(this.tool)) return { doing: "Baut Achterbahn", focus: "park" };
+      if (isHabitat(this.tool)) return { doing: `Baut ${HABITAT_INFO[this.tool].name}`, focus: "park" };
+      if (isAct(this.tool)) return { doing: `Stellt ${ACT_INFO[this.tool.slice(4) as ActKind].name} auf`, focus: "park" };
+      if (this.tool === "path") return { doing: "Baut Wege", focus: "park" };
+      if (this.tool === "clear") return { doing: "Abriss im Park", focus: "park" };
+      if (this.tool in PARK_INFO) return { doing: `Baut ${PARK_INFO[this.tool as ParkObject].name}`, focus: "park" };
+      return { doing: "Baut im Park", focus: "park" };
+    }
+    return { doing: "Im Park", focus: "park" };
+  }
+
+  private readonly peerMarks = new Map<string, { el: HTMLElement; x: number; z: number }>();
+
+  /** Show what coop partners are looking at (open ride menus) as labels in the park. */
+  setPeerActivity(peers: { id: string; name: string; doing: string; focus: string }[]): void {
+    if (!this.scene) {
+      for (const mark of this.peerMarks.values()) mark.el.remove();
+      this.peerMarks.clear();
+      return;
+    }
+    const zoo = this.zoo();
+    const kept = new Set<string>();
+    for (const peer of peers) {
+      if (!peer.doing || !peer.focus) continue;
+      const [kind, raw] = peer.focus.split(":");
+      const id = Number(raw);
+      let x = 0;
+      let z = 0;
+      if (kind === "flat" && Number.isFinite(id)) {
+        const flat = zoo?.flats?.find((entry) => entry.id === id);
+        if (!flat) continue;
+        ({ x, z } = tileWorld(flat.tile));
+      } else if (kind === "coaster" && Number.isFinite(id)) {
+        const coaster = zoo?.coasters?.find((entry) => entry.id === id);
+        if (!coaster) continue;
+        ({ x, z } = tileWorld(coaster.station));
+      } else if (kind === "stand" && Number.isFinite(id)) {
+        ({ x, z } = tileWorld(id));
+      } else if (kind === "gate" && zoo?.park) {
+        ({ x, z } = tileWorld(zoo.park.entrance));
+      } else continue;
+      kept.add(peer.id);
+      let mark = this.peerMarks.get(peer.id);
+      if (!mark) {
+        const el = document.createElement("div");
+        el.className = "pk-peer";
+        el.setAttribute("aria-hidden", "true");
+        this.overlay.append(el);
+        mark = { el, x, z };
+        this.peerMarks.set(peer.id, mark);
+      }
+      mark.x = x;
+      mark.z = z;
+      mark.el.textContent = `${peer.name}: ${peer.doing}`;
+    }
+    for (const [id, mark] of this.peerMarks) {
+      if (kept.has(id)) continue;
+      mark.el.remove();
+      this.peerMarks.delete(id);
+    }
+  }
+
+  private placePeerMarks(): void {
+    const scene = this.scene;
+    if (!scene) return;
+    for (const mark of this.peerMarks.values()) {
+      const p = scene.project(mark.x, 2.4, mark.z);
+      mark.el.hidden = p.behind;
+      if (p.behind) continue;
+      mark.el.style.transform = `translate(${Math.round(p.x)}px, ${Math.round(p.y)}px) translate(-50%, -120%)`;
+    }
+  }
+
   private zoo(): ZooState | null {
     return this.city?.progress?.zoo ?? null;
   }
@@ -548,6 +642,8 @@ export class ParkView {
     this.walk.exit();
     this.stopRide();
     this.ridePanel.hide();
+    for (const mark of this.peerMarks.values()) mark.el.remove();
+    this.peerMarks.clear();
     this.scene.dispose();
     this.scene = null;
     this.overlay.hidden = true;
@@ -725,6 +821,7 @@ export class ParkView {
     this.placeNotes();
     this.placeDim();
     this.placePing();
+    this.placePeerMarks();
     this.hooks.frame();
   }
 

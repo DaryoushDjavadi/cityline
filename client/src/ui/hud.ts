@@ -75,6 +75,8 @@ export interface RosterPlayer {
   name: string;
   self: boolean;
   present: boolean;
+  /** What the player is doing right now (ride menu, tool, …). */
+  doing?: string;
 }
 
 export type InspectKind = "field" | "home" | "work" | "car" | "power" | "water" | "airport" | "harbor" | "farm";
@@ -240,7 +242,9 @@ export interface Hud {
   setMenuOpen: (open: boolean) => void;
   setDemandOpen: (open: boolean) => void;
   setStatsOpen: (open: boolean) => void;
-  setPeerCursors: (cursors: { id: string; name: string; x: number; y: number }[]) => void;
+  setPeerCursors: (cursors: { id: string; name: string; doing?: string; x: number; y: number }[]) => void;
+  /** Compact coop strip: what partners are doing (Autoscooter-Menü, …). */
+  setPeerDoing: (lines: { name: string; doing: string }[]) => void;
   setBuildCursor: (view: { x: number; y: number; label: string; hint?: string; kind?: "build" | "orbit" | "line" | "pipe" | "erase" } | null) => void;
   pulseFunds: (tone?: "good" | "bad") => void;
   setInspecting: (open: boolean) => void;
@@ -278,6 +282,7 @@ export function createHud(events: HudControls): Hud {
   const toggleDemand = requiredButton("#toggle-demand");
   const toggleStats = requiredButton("#toggle-stats");
   const peerCursors = required("#peer-cursors");
+  const peerDoing = required("#peer-doing");
   const buildCursor = required("#build-cursor");
   const buildCursorTool = required("#build-cursor-tool");
   const funds = required<HTMLElement>("#funds");
@@ -1118,7 +1123,9 @@ export function createHud(events: HudControls): Hud {
         const who = document.createElement("b");
         who.textContent = player.self ? `${player.name} (du)` : player.name;
         const state = document.createElement("span");
-        state.textContent = player.present ? "verbunden" : "nicht da";
+        state.textContent = player.doing
+          ? player.doing
+          : player.present ? "verbunden" : "nicht da";
         copy.append(who, state);
         row.append(copy);
         if (!player.self) {
@@ -1268,17 +1275,39 @@ export function createHud(events: HudControls): Hud {
           mark = document.createElement("div");
           mark.className = "peer-cursor";
           mark.dataset.id = cursor.id;
-          mark.append(document.createElement("i"), document.createElement("b"));
+          mark.append(document.createElement("i"), document.createElement("b"), document.createElement("em"));
           peerCursors.append(mark);
         }
         mark.style.left = `${Math.round(cursor.x)}px`;
         mark.style.top = `${Math.round(cursor.y)}px`;
         const label = mark.querySelector("b");
         if (label) label.textContent = cursor.name;
+        const doing = mark.querySelector("em");
+        if (doing) {
+          doing.textContent = cursor.doing ?? "";
+          doing.hidden = !cursor.doing;
+        }
       }
       for (const [id, node] of existing) {
         if (!kept.has(id)) node.remove();
       }
+    },
+    setPeerDoing(lines) {
+      if (lines.length === 0) {
+        peerDoing.hidden = true;
+        peerDoing.replaceChildren();
+        return;
+      }
+      peerDoing.hidden = false;
+      peerDoing.replaceChildren(...lines.map((line) => {
+        const row = document.createElement("div");
+        const who = document.createElement("b");
+        who.textContent = line.name;
+        const what = document.createElement("span");
+        what.textContent = line.doing;
+        row.append(who, what);
+        return row;
+      }));
     },
     setInspecting(open) { document.body.dataset.inspect = open ? "on" : "off"; },
     showNameGate(open, preset = "") {

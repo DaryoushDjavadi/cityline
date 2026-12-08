@@ -191,6 +191,27 @@ export class RidePanel {
     return this.open ? this.standTile : -1;
   }
 
+  /** Coop activity: what menu is open (Autoscooter, coaster, stand, gate). */
+  activity(): { doing: string; focus: string } | null {
+    if (!this.open) return null;
+    if (this.gateOn) return { doing: "Eingang · Preise", focus: "gate" };
+    if (this.standTile >= 0) {
+      const zoo = this.zoo();
+      const kind = zoo?.park ? STANDS.find((entry) => PARK_INFO[entry].code === tileAt(zoo.park!, this.standTile)) : undefined;
+      return { doing: kind ? PARK_INFO[kind].name : "Stand", focus: `stand:${this.standTile}` };
+    }
+    const flat = this.currentFlat();
+    if (flat) return { doing: flat.name, focus: `flat:${flat.id}` };
+    const coaster = this.current();
+    if (coaster) {
+      return {
+        doing: this.editing ? `Strecke · ${coaster.name}` : coaster.name,
+        focus: `coaster:${coaster.id}`,
+      };
+    }
+    return null;
+  }
+
   /** Open paint-shop choices for one coaster (nothing is sent until "Lackieren"). */
   private draft: { id: number; rail: number; support: number; train: number; cars: number; name: string } | null = null;
 

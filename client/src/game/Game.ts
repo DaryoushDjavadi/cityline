@@ -419,6 +419,8 @@ export class Game {
   private statusUntil = 0;
   private lastFrame = performance.now();
   private lastLook = 0;
+  private lastDoing = "";
+  private lastFocus = "";
   private briefOpen = true;
   private rosterOpen = false;
   private chatOpen = false;
@@ -1214,15 +1216,13 @@ export class Game {
     if (this.parkView.isOpen) {
       // Tierpark level: its own scene; the city waits (the simulation keeps running).
       this.parkView.frame(dt);
+      this.emitPresence(time, true);
       requestAnimationFrame((next) => this.frame(next));
       return;
     }
     this.walk.update(dt);
     this.camera.update(dt);
-    if (this.mode === "multi" && this.socket && time - this.lastLook > 280) {
-      this.lastLook = time;
-      this.socket.emit("look", { x: this.camera.target.x, z: this.camera.target.z });
-    }
+    this.emitPresence(time, false);
     const updateStart = performance.now();
     this.view.update(dt, this.camera.target);
     this.view.lastUpdateMs = performance.now() - updateStart;
@@ -2276,8 +2276,10 @@ export class Game {
     this.rosterSig = "";
     this.remoteCursors.clear();
     this.hud.setPeerCursors([]);
+    this.hud.setPeerDoing([]);
     this.view.setPeers([]);
     this.hud.setRoster([], "Du spielst allein.");
+    this.parkView.setPeerActivity([]);
     this.resetChat();
     this.hud.setLobbyBackVisible(this.playing);
     if (wasMulti) {
@@ -2304,12 +2306,27 @@ export class Game {
         .filter((player) => player.id !== this.playerId)
         .map((player) => ({ x: player.lookX, z: player.lookZ })),
     );
-    const signature = players.map((player) => `${player.id}:${player.name}`).join("|");
+    const others = players.filter((player) => player.id !== this.playerId);
+    this.hud.setPeerDoing(
+      others
+        .filter((player) => player.doing)
+        .map((player) => ({ name: player.name, doing: player.doing })),
+    );
+    this.parkView.setPeerActivity(
+      others.map((player) => ({
+        id: player.id,
+        name: player.name,
+        doing: player.doing ?? "",
+        focus: player.focus ?? "",
+      })),
+    );
+    const signature = players.map((player) => `${player.id}:${player.name}:${player.doing ?? ""}:${player.focus ?? ""}`).join("|");
     if (signature === this.rosterSig) return;
     this.rosterSig = signature;
     if (players.length === 0) {
       this.hud.setPlayers("");
       this.hud.setRoster([], "Niemand ist verbunden.");
+      this.hud.setPeerDoing([]);
       return;
     }
     this.hud.setPlayers(players.length > 1 ? `${players.length}/2 verbunden` : `${players.length}/2 wartet`);
@@ -2319,6 +2336,7 @@ export class Game {
         name: player.name,
         self: player.id === this.playerId,
         present: true,
+        doing: player.doing || undefined,
       })),
       players.length > 1 ? "Ihr seid zu zweit in diesem Raum." : "Noch warte auf die zweite Person.",
     );
@@ -2328,6 +2346,38 @@ export class Game {
         players.length > 1 ? "Ihr schreibt in diesem Raum." : "Noch warte auf die zweite Person.",
       );
     }
+  }
+
+  /** What this client is doing right now (for coop partners). */
+  private presenceActivity(): { doing: string; focus: string } {
+    const park = this.parkView.activity();
+    if (park.doing) return park;
+    if (this.walk.active) return { doing: "Zu Fuß in der Stadt", focus: "city" };
+    if (this.tool !== "inspect") return { doing: `Baut ${this.toolLabel()}`, focus: "city" };
+    return { doing: "Schaut sich um", focus: "city" };
+  }
+
+  private emitPresence(time: number, inPark: boolean): void {
+    if (this.mode !== "multi" || !this.socket) return;
+    const { doing, focus } = this.presenceActivity();
+    const changed = doing !== this.lastDoing || focus !== this.lastFocus;
+    if (!changed && time - this.lastLook < 280) return;
+    this.lastLook = time;
+    this.lastDoing = doing;
+    this.lastFocus = focus;
+    let x = this.camera.target.x;
+    let z = this.camera.target.z;
+    if (inPark) {
+      const gate = this.city.progress?.zoo?.gate ?? -1;
+      if (gate >= 0) {
+        // Point partners at the park lot so "Anschauen" finds the Erlebnispark.
+        const cell = cellCoords(this.city, gate);
+        const world = cellToWorld(this.city, cell.x, cell.y);
+        x = world.x;
+        z = world.z;
+      }
+    }
+    this.socket.emit("look", { x, z, doing, focus });
   }
 
   private onTick(message: TickMessage): void {
@@ -2540,13 +2590,15 @@ export class Game {
     this.peerCursorsPainted = true;
     const width = this.canvas.clientWidth || window.innerWidth;
     const height = this.canvas.clientHeight || window.innerHeight;
-    const marks: { id: string; name: string; x: number; y: number }[] = [];
+    const marks: { id: string; name: string; doing?: string; x: number; y: number }[] = [];
     for (const [id, cursor] of this.remoteCursors) {
       this.cursorNdc.set(cursor.x, 6, cursor.z).project(this.camera.camera);
       if (this.cursorNdc.z < -1 || this.cursorNdc.z > 1) continue;
+      const peer = this.peers.find((entry) => entry.id === id);
       marks.push({
         id,
         name: cursor.name,
+        doing: peer?.doing || undefined,
         x: (this.cursorNdc.x * 0.5 + 0.5) * width,
         y: (-this.cursorNdc.y * 0.5 + 0.5) * height,
       });
