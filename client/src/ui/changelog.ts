@@ -7,6 +7,15 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.84",
+    at: "8. Dez 2026, 20:05 Uhr",
+    title: "HUD-Panels dürfen sich nicht mehr überlappen",
+    items: [
+      "Feste Layout-Regeln: Kopfleiste, linke Städte-Leiste und untere Bauleiste sind Ankerzonen. Der Auftrag und Briefings stapeln sich rechts daneben; Inspektor, Nachfrage, Chat und Co. teilen sich rechts einen Slot. Abstände kommen aus gemessenen Safe-Areas — Panels schieben sich nicht mehr übereinander.",
+    ],
+  },
+
+  {
     version: "0.83",
     at: "8. Dez 2026, 19:55 Uhr",
     title: "Regen leiser",
