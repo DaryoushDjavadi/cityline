@@ -360,6 +360,38 @@ export function runSimTests(): void {
     if (stats.powerCapacity <= 0 || stats.waterCapacity <= 0) fail(`plants should add capacity ${stats.powerCapacity}/${stats.waterCapacity}`);
   }
 
+  {
+    // Supplied buildings bridge the network: a line on the far side of a powered house is live,
+    // and a shop touching that house is supplied without its own line.
+    const city = createCity();
+    city.terrain.fill(0);
+    city.funds = 120_000;
+    const road = [cellIndex(city, 4, 5), cellIndex(city, 5, 5), cellIndex(city, 6, 5), cellIndex(city, 7, 5), cellIndex(city, 8, 5)];
+    if (!applyCommand(city, { type: "road", cells: road }).ok) fail("bridge road");
+    if (!applyCommand(city, { type: "service", index: cellIndex(city, 4, 4), kind: ServiceKind.Power }).ok) fail("bridge plant");
+    if (!applyCommand(city, { type: "service", index: cellIndex(city, 4, 6), kind: ServiceKind.Water }).ok) fail("bridge water");
+    const house = cellIndex(city, 5, 4);
+    const shop = cellIndex(city, 6, 4);
+    const farLine = cellIndex(city, 7, 4);
+    if (!applyCommand(city, { type: "line", cells: [cellIndex(city, 4, 5), cellIndex(city, 5, 5)] }).ok) fail("bridge short line");
+    if (!applyCommand(city, { type: "pipe", cells: [cellIndex(city, 4, 5), cellIndex(city, 5, 5)] }).ok) fail("bridge short pipe");
+    if (!applyCommand(city, { type: "build", kind: "cottage", cells: [house] }).ok) fail("bridge house");
+    refreshUtilities(city);
+    if ((city.utility[house] & (POWER_BIT | WATER_BIT)) !== (POWER_BIT | WATER_BIT)) fail("house beside short lines should be supplied");
+    if (!applyCommand(city, { type: "build", kind: "shop", cells: [shop] }).ok) fail("bridge shop");
+    refreshUtilities(city);
+    if ((city.utility[shop] & POWER_BIT) === 0) fail("shop touching a powered house should get power");
+    if ((city.utility[shop] & WATER_BIT) === 0) fail("shop touching a watered house should get water");
+    if (!wouldReceiveSupply(city, shop, POWER_BIT) || !wouldReceiveSupply(city, shop, WATER_BIT)) fail("ghost supply should see the neighbor building");
+    if (!applyCommand(city, { type: "line", cells: [farLine] }).ok) fail("far line past house");
+    refreshUtilities(city);
+    if ((city.utility[farLine] & POWER_BIT) === 0) fail("line touching a supplied building should be live");
+    const under = cellIndex(city, 6, 5);
+    if (!applyCommand(city, { type: "pipe", cells: [under] }).ok) fail("pipe under shop");
+    refreshUtilities(city);
+    if ((city.utility[under] & WATER_BIT) === 0) fail("pipe touching a supplied building should be live");
+  }
+
   console.log("sim-tests ok");
 }
 

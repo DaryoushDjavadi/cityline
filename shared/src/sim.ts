@@ -21,9 +21,11 @@ import {
 
 export const POWER_CAPACITY = 420;
 export const WATER_CAPACITY = 520;
-/** Chebyshev radius: a building is supplied if it (or its zone group) touches a live line, pipe, lamp, or plant. */
+/** Chebyshev radius: a building is supplied if it (or its zone group) touches a live line, pipe, lamp, plant, or supplied building. */
 export const SUPPLY_REACH = 1;
 const GROWTH_EVERY = 4;
+/** How often we re-flood through newly supplied buildings so lines on the far side light up. */
+const SUPPLY_PASSES = 8;
 
 export function utilityUse(zone: number, level: number): number {
   if (level <= 0) return 0;
@@ -111,10 +113,18 @@ export function refreshUtilities(city: CityState): void {
   supplyNetwork(city, ServiceKind.Water, WATER_BIT, WATER_CAPACITY, city.pipes);
 }
 
+/** Standing building that can pass supply through (zone house/shop/factory or trade hub). */
+function isSupplyBuilding(city: CityState, index: number): boolean {
+  if (isHub(city, index)) return true;
+  return city.zones[index] !== Zone.None && city.levels[index] > 0;
+}
+
 function conducts(city: CityState, layer: Uint8Array, index: number, bit: number): boolean {
   if (isLink(layer, index)) return true;
   // Street lamps bridge power gaps and keep lines conducting through their cell.
-  return bit === POWER_BIT && city.services[index] === ServiceKind.Lamp;
+  if (bit === POWER_BIT && city.services[index] === ServiceKind.Lamp) return true;
+  // Already-supplied buildings bridge the network: a new line that touches them is live.
+  return isSupplyBuilding(city, index) && (city.utility[index] & bit) !== 0;
 }
 
 function supplyNetwork(city: CityState, kind: number, bit: number, capacityEach: number, layer: Uint8Array): void {
@@ -126,90 +136,157 @@ function supplyNetwork(city: CityState, kind: number, bit: number, capacityEach:
   if (sources.length === 0) return;
 
   const distance = new Int16Array(count);
-  distance.fill(-1);
-  const queue: number[] = [];
-  for (const source of sources) {
-    // Sources themselves count as supplied (inspect/night light).
-    city.utility[source] |= bit;
-    const { x, y } = cellCoords(city, source);
-    for (const dir of DIRS) {
-      const nx = x + dir.dx;
-      const ny = y + dir.dy;
-      if (!inBounds(city, nx, ny)) continue;
-      const next = cellIndex(city, nx, ny);
-      if (conducts(city, layer, next, bit) && distance[next] < 0) {
-        distance[next] = 0;
-        queue.push(next);
-      }
-    }
-  }
+  let liveLines = -1;
+  for (let pass = 0; pass < SUPPLY_PASSES; pass += 1) {
+    distance.fill(-1);
+    const queue: number[] = [];
+    const seed = (index: number, dist: number) => {
+      if (distance[index] >= 0 && distance[index] <= dist) return;
+      distance[index] = dist;
+      queue.push(index);
+    };
 
-  for (let head = 0; head < queue.length; head += 1) {
-    const current = queue[head];
-    const { x, y } = cellCoords(city, current);
-    city.utility[current] |= bit;
-    for (const dir of DIRS) {
-      const nx = x + dir.dx;
-      const ny = y + dir.dy;
-      if (!inBounds(city, nx, ny)) continue;
-      const next = cellIndex(city, nx, ny);
-      if (conducts(city, layer, next, bit) && distance[next] < 0) {
-        distance[next] = distance[current] + 1;
-        queue.push(next);
-      }
-    }
-  }
-
-  let remaining = 0;
-  for (const source of sources) remaining += Math.round(capacityEach * (cellBudget(city, source) / 100));
-  const seen = new Uint8Array(count);
-  const groups: { cells: number[]; distance: number; use: number }[] = [];
-  for (let index = 0; index < count; index += 1) {
-    if (seen[index] || isRoad(city, index)) continue;
-    if (isHub(city, index)) {
-      seen[index] = 1;
-      const reach = carrierDistance(city, index, layer, distance, kind);
-      if (reach >= 0) groups.push({ cells: [index], distance: reach, use: 0 });
-      continue;
-    }
-    if (city.zones[index] === Zone.None) continue;
-    const cells: number[] = [];
-    const pending = [index];
-    seen[index] = 1;
-    let use = 0;
-    let reach = 9999;
-    const zone = city.zones[index];
-    for (let cursor = 0; cursor < pending.length; cursor += 1) {
-      const current = pending[cursor];
-      cells.push(current);
-      if (city.levels[current] > 0) use += utilityUse(city.zones[current], city.levels[current]);
-      const touch = carrierDistance(city, current, layer, distance, kind);
-      if (touch >= 0) reach = Math.min(reach, touch);
-      const spot = cellCoords(city, current);
+    for (const source of sources) {
+      // Sources themselves count as supplied (inspect/night light).
+      city.utility[source] |= bit;
+      const { x, y } = cellCoords(city, source);
       for (const dir of DIRS) {
-        const nx = spot.x + dir.dx;
-        const ny = spot.y + dir.dy;
+        const nx = x + dir.dx;
+        const ny = y + dir.dy;
         if (!inBounds(city, nx, ny)) continue;
         const next = cellIndex(city, nx, ny);
-        if (seen[next] || city.zones[next] !== zone || isRoad(city, next)) continue;
-        seen[next] = 1;
-        pending.push(next);
+        if (conducts(city, layer, next, bit)) seed(next, 0);
       }
     }
-    if (reach < 9999) groups.push({ cells, distance: reach, use });
-  }
+    // Supplied buildings seed the flood so lines on their far side light up.
+    for (let index = 0; index < count; index += 1) {
+      if (!conducts(city, layer, index, bit) || isLink(layer, index)) continue;
+      if (bit === POWER_BIT && city.services[index] === ServiceKind.Lamp) continue;
+      const { x, y } = cellCoords(city, index);
+      for (const dir of DIRS) {
+        const nx = x + dir.dx;
+        const ny = y + dir.dy;
+        if (!inBounds(city, nx, ny)) continue;
+        const next = cellIndex(city, nx, ny);
+        if (isLink(layer, next) || (bit === POWER_BIT && city.services[next] === ServiceKind.Lamp)) seed(next, 0);
+      }
+    }
 
-  groups.sort((a, b) => a.distance - b.distance || a.cells[0] - b.cells[0]);
-  for (const group of groups) {
-    // Free consumers (airport) still need leftover capacity; don't light them at 0.
-    if (remaining <= 0) continue;
-    if (group.use > remaining) continue;
-    for (const cell of group.cells) city.utility[cell] |= bit;
-    remaining -= group.use;
+    for (let head = 0; head < queue.length; head += 1) {
+      const current = queue[head]!;
+      const { x, y } = cellCoords(city, current);
+      city.utility[current] |= bit;
+      for (const dir of DIRS) {
+        const nx = x + dir.dx;
+        const ny = y + dir.dy;
+        if (!inBounds(city, nx, ny)) continue;
+        const next = cellIndex(city, nx, ny);
+        if (!conducts(city, layer, next, bit)) continue;
+        const step = distance[current] + 1;
+        if (distance[next] < 0 || distance[next] > step) {
+          distance[next] = step;
+          queue.push(next);
+        }
+      }
+    }
+
+    // Drop previous building supply, keep plants / live lines / lamps, then reassign by distance.
+    for (let index = 0; index < count; index += 1) {
+      if ((city.utility[index] & bit) === 0) continue;
+      if (city.services[index] === kind) continue;
+      if (isLink(layer, index)) continue;
+      if (bit === POWER_BIT && city.services[index] === ServiceKind.Lamp) continue;
+      city.utility[index] &= ~bit;
+    }
+
+    let remaining = 0;
+    for (const source of sources) remaining += Math.round(capacityEach * (cellBudget(city, source) / 100));
+    const seen = new Uint8Array(count);
+    const groups: { cells: number[]; distance: number; use: number }[] = [];
+    for (let index = 0; index < count; index += 1) {
+      if (seen[index] || isRoad(city, index)) continue;
+      if (isHub(city, index)) {
+        seen[index] = 1;
+        const reach = carrierDistance(city, index, layer, distance, kind, bit);
+        if (reach >= 0) groups.push({ cells: [index], distance: reach, use: 0 });
+        continue;
+      }
+      if (city.zones[index] === Zone.None) continue;
+      const cells: number[] = [];
+      const pending = [index];
+      seen[index] = 1;
+      let use = 0;
+      let reach = 9999;
+      const zone = city.zones[index];
+      for (let cursor = 0; cursor < pending.length; cursor += 1) {
+        const current = pending[cursor]!;
+        cells.push(current);
+        if (city.levels[current] > 0) use += utilityUse(city.zones[current], city.levels[current]);
+        const touch = carrierDistance(city, current, layer, distance, kind, bit);
+        if (touch >= 0) reach = Math.min(reach, touch);
+        const spot = cellCoords(city, current);
+        for (const dir of DIRS) {
+          const nx = spot.x + dir.dx;
+          const ny = spot.y + dir.dy;
+          if (!inBounds(city, nx, ny)) continue;
+          const next = cellIndex(city, nx, ny);
+          if (seen[next] || city.zones[next] !== zone || isRoad(city, next)) continue;
+          seen[next] = 1;
+          pending.push(next);
+        }
+      }
+      if (reach < 9999) groups.push({ cells, distance: reach, use });
+    }
+
+    groups.sort((a, b) => a.distance - b.distance || a.cells[0] - b.cells[0]);
+    for (const group of groups) {
+      // Free consumers (airport) still need leftover capacity; don't light them at 0.
+      if (remaining <= 0) continue;
+      if (group.use > remaining) continue;
+      for (const cell of group.cells) city.utility[cell] |= bit;
+      remaining -= group.use;
+    }
+
+    // Touching a supplied building supplies you too (any zone / hub), while capacity lasts.
+    let grew = true;
+    while (grew && remaining > 0) {
+      grew = false;
+      for (let index = 0; index < count; index += 1) {
+        if ((city.utility[index] & bit) !== 0) continue;
+        if (!isSupplyBuilding(city, index)) continue;
+        if (!touchesSuppliedNeighbor(city, index, bit)) continue;
+        const use = city.zones[index] !== Zone.None && city.levels[index] > 0 ? utilityUse(city.zones[index], city.levels[index]) : 0;
+        if (use > remaining) continue;
+        city.utility[index] |= bit;
+        remaining -= use;
+        grew = true;
+      }
+    }
+
+    let nextLive = 0;
+    for (let index = 0; index < count; index += 1) {
+      if (isLink(layer, index) && (city.utility[index] & bit) !== 0) nextLive += 1;
+    }
+    if (nextLive === liveLines) break;
+    liveLines = nextLive;
   }
 }
 
-function carrierDistance(city: CityState, index: number, layer: Uint8Array, distance: Int16Array, kind: number): number {
+function touchesSuppliedNeighbor(city: CityState, index: number, bit: number): boolean {
+  const { x, y } = cellCoords(city, index);
+  for (const dir of DIRS) {
+    const nx = x + dir.dx;
+    const ny = y + dir.dy;
+    if (!inBounds(city, nx, ny)) continue;
+    const next = cellIndex(city, nx, ny);
+    if ((city.utility[next] & bit) === 0) continue;
+    if (isSupplyBuilding(city, next)) return true;
+    if (city.services[next] === (bit === POWER_BIT ? ServiceKind.Power : ServiceKind.Water)) return true;
+  }
+  return false;
+}
+
+function carrierDistance(city: CityState, index: number, layer: Uint8Array, distance: Int16Array, kind: number, bit: number): number {
   const { x, y } = cellCoords(city, index);
   const power = kind === ServiceKind.Power;
   let best = 9999;
@@ -220,6 +297,10 @@ function carrierDistance(city: CityState, index: number, layer: Uint8Array, dist
       if (!inBounds(city, nx, ny)) continue;
       const carrier = cellIndex(city, nx, ny);
       if (city.services[carrier] === kind) best = Math.min(best, 0);
+      // Touching an already-supplied building connects you to the network.
+      if ((dx !== 0 || dy !== 0) && isSupplyBuilding(city, carrier) && (city.utility[carrier] & bit) !== 0) {
+        best = Math.min(best, Math.max(Math.abs(dx), Math.abs(dy)));
+      }
       const linked = (layer[carrier] & ROAD_FLAG) !== 0 || (power && city.services[carrier] === ServiceKind.Lamp);
       if (linked && distance[carrier] >= 0) {
         best = Math.min(best, distance[carrier] + Math.max(Math.abs(dx), Math.abs(dy)));
@@ -229,7 +310,7 @@ function carrierDistance(city: CityState, index: number, layer: Uint8Array, dist
   return best === 9999 ? -1 : best;
 }
 
-/** Live line/pipe/lamp/plant within Chebyshev SUPPLY_REACH of this cell. */
+/** Live line/pipe/lamp/plant/supplied building within Chebyshev SUPPLY_REACH of this cell. */
 export function supplyTouches(city: CityState, index: number, bit: number): boolean {
   if (index < 0 || index >= city.utility.length) return false;
   if ((city.utility[index] & bit) !== 0 && (isLink(bit === POWER_BIT ? city.lines : city.pipes, index) || city.services[index] === (bit === POWER_BIT ? ServiceKind.Power : ServiceKind.Water))) {
@@ -248,6 +329,7 @@ export function supplyTouches(city: CityState, index: number, bit: number): bool
       if (city.services[carrier] === kind) return true;
       if (bit === POWER_BIT && city.services[carrier] === ServiceKind.Lamp && (city.utility[carrier] & POWER_BIT) !== 0) return true;
       if (isLink(layer, carrier) && (city.utility[carrier] & bit) !== 0) return true;
+      if (isSupplyBuilding(city, carrier) && (city.utility[carrier] & bit) !== 0) return true;
     }
   }
   return false;
@@ -276,7 +358,7 @@ function joinsSuppliedGroup(city: CityState, index: number, zone: number, bit: n
   return false;
 }
 
-/** Same shared rule the sim uses: radius, then same-zone orthogonal group, then plant/line. */
+/** Same shared rule the sim uses: plant/line/pipe, touching a supplied building, or same-zone group. */
 export function wouldReceiveSupply(city: CityState, index: number, bit: number, zone = city.zones[index] ?? Zone.None): boolean {
   if (supplyTouches(city, index, bit)) return true;
   return joinsSuppliedGroup(city, index, zone, bit);
