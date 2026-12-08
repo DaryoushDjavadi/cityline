@@ -71,6 +71,12 @@ import {
   farmYield,
   FARM_UPGRADES,
   foodRatio,
+  mineActionAvailable,
+  mineOreYield,
+  mineStatus,
+  MINE_UPGRADES,
+  SMELT_COST,
+  isMineAction,
   harborYield,
   houseHappiness,
   hubIncome,
@@ -178,6 +184,9 @@ const HINTS: Partial<Record<ToolId, string>> = {
   farm: `${BUILDINGS.farm.name}. Startet mit Getreide. Im Infofenster Tiere kaufen oder Hof verbessern. ${BUILDINGS.farm.cost} €.`,
   line: `Stromleitung: klicken und L ziehen. Kosten am Zeiger. Bestehende Leitungen und versorgte Gebäude sind Anschluss. Rechtsklick reißt nur die Leitung ab.`,
   pipe: `Wasserrohr: klicken und L ziehen. Kosten am Zeiger. Bestehende Rohre und versorgte Gebäude sind Anschluss. Rechtsklick reißt nur das Rohr ab.`,
+  mine: `${BUILDINGS.mine.name}. Arbeiter fördern Erz; mit Schmelzofen wird Stahl für Schienen. ${BUILDINGS.mine.cost} €.`,
+  line: `Stromleitung: klicken und L ziehen. Kosten am Zeiger. Rechtsklick reißt nur die Leitung ab.`,
+  pipe: `Wasserrohr: klicken und L ziehen. Kosten am Zeiger. Rechtsklick reißt nur das Rohr ab.`,
   power: `Kraftwerk direkt neben eine Straße. ${COST.power} €.`,
   water: `Wasserwerk direkt neben eine Straße. ${COST.water} €.`,
   school: `Schule, damit Bewohner einen Abschluss bekommen. ${COST.school} €.`,
@@ -220,6 +229,8 @@ const REASONS: Record<string, string> = {
   bad_room: "Der Raumname braucht mindestens zwei Buchstaben oder Ziffern.",
   level_mismatch: "Dieser Raum läuft auf einem anderen Level.",
   funds: "Für den Rest der Fläche reicht das Geld nicht.",
+  steel: "Zu wenig Stahl. Bau ein Bergwerk, stell Arbeiter an und schmelze Erz im Ofen.",
+  ore: "Zu wenig Erz im Lager. Mehr Arbeiter im Bergwerk fördern schneller.",
   locked: "Diese Felder belegt gerade der andere Spieler.",
   empty: "Nichts zu bauen.",
   rejected: "Die Fläche nimmt das so nicht an.",
@@ -3523,6 +3534,7 @@ export class Game {
     const watered = (this.city.utility[index] & WATER_BIT) !== 0;
     const workplace = isWorkplace(this.city, index);
     const farm = workplace && this.city.zones[index] === Zone.Farm;
+    const mine = workplace && this.city.zones[index] === Zone.Mine;
     const hub = isHub(this.city, index);
     const happy = families.length > 0 ? houseHappiness(this.city, index) : null;
     const occupied = this.city.levels[index] > 0 || this.city.services[index] !== ServiceKind.None;
@@ -3536,6 +3548,8 @@ export class Game {
     const meals = foodRatio(this.city);
     const harvest = farm ? farmYield(this.city, index, staff.length) : 0;
     const farmInfo = farm ? farmStatus(this.city, index) : null;
+    const dug = mine ? mineOreYield(this.city, index, staff.length) : 0;
+    const mineInfo = mine ? mineStatus(this.city, index) : null;
     this.setRosterOpen(false);
     this.setChatOpen(false);
     this.shrinkCompactHud("inspect");
@@ -3612,9 +3626,9 @@ export class Game {
       return;
     }
     this.hud.showInspect({
-      kind: service?.kind === ServiceKind.Power ? "power" : service?.kind === ServiceKind.Water ? "water" : farm ? "farm" : workplace ? "work" : families.length > 0 ? "home" : "field",
-      kicker: farm ? "Landwirtschaft" : service ? "Gebäude" : workplace ? (this.city.zones[index] === Zone.Industrial ? "Industrie" : "Gewerbe") : families.length > 0 ? "Wohnhaus" : "Feld",
-      title: service?.name ?? (farm ? (farmInfo?.livestock ? "Bauernhof mit Tieren" : "Bauernhof · Getreide") : families.length > 0 || workplace ? `Stufe ${this.city.levels[index]}` : `${cell.x}, ${cell.y}`),
+      kind: service?.kind === ServiceKind.Power ? "power" : service?.kind === ServiceKind.Water ? "water" : farm ? "farm" : mine ? "mine" : workplace ? "work" : families.length > 0 ? "home" : "field",
+      kicker: farm ? "Landwirtschaft" : mine ? "Bergbau" : service ? "Gebäude" : workplace ? (this.city.zones[index] === Zone.Industrial ? "Industrie" : "Gewerbe") : families.length > 0 ? "Wohnhaus" : "Feld",
+      title: service?.name ?? (farm ? (farmInfo?.livestock ? "Bauernhof mit Tieren" : "Bauernhof · Getreide") : mine ? (mineInfo?.modeLabel ?? "Bergwerk") : families.length > 0 || workplace ? `Stufe ${this.city.levels[index]}` : `${cell.x}, ${cell.y}`),
       stats: [
         { icon: "bolt", label: "Strom", value: powered ? "versorgt" : "ohne", tone: powered ? "good" : "bad" },
         { icon: "drop", label: "Wasser", value: watered ? "versorgt" : "ohne", tone: watered ? "good" : "bad" },
@@ -3636,6 +3650,12 @@ export class Game {
           { icon: "food" as const, label: "Nahrung", value: staff.length === 0 ? "ohne Arbeiter 0" : `${harvest} von ${staff.length} Arbeitern`, tone: harvest > 0 ? "good" as const : "bad" as const },
           { icon: "drop" as const, label: "Bewässerung", value: farmInfo.irrigation ? "angelegt" : "fehlt", tone: farmInfo.irrigation ? "good" as const : "bad" as const },
           { icon: "home" as const, label: "Silo", value: farmInfo.silo ? "steht" : "fehlt", tone: farmInfo.silo ? "good" as const : "bad" as const },
+        ] : []),
+        ...(mine && mineInfo ? [
+          { icon: "work" as const, label: "Abbau", value: staff.length === 0 ? "ohne Arbeiter 0" : `+${dug} Erz / Tick`, tone: dug > 0 ? "good" as const : "bad" as const },
+          { icon: "work" as const, label: "Erz-Lager", value: String(this.city.ore ?? 0) },
+          { icon: "work" as const, label: "Stahl-Lager", value: String(this.city.steel ?? 0), tone: (this.city.steel ?? 0) > 0 ? "good" as const : "bad" as const },
+          { icon: "bolt" as const, label: "Ofen", value: mineInfo.furnace ? (mineInfo.foundry ? "Gießerei" : "Schmelzofen") : "fehlt", tone: mineInfo.furnace ? "good" as const : "bad" as const },
         ] : []),
       ],
       families: families.map((family) => ({
@@ -3683,6 +3703,38 @@ export class Game {
             hint: !available.ok ? available.hint : !canPay ? "Zu wenig Geld in der Kasse." : null,
           };
         })
+        : mine
+        ? ([
+          ...(["shaft", "furnace", "foundry"] as const).map((action) => {
+            const upgrade = MINE_UPGRADES[action];
+            const available = mineActionAvailable(this.city, index, action);
+            const canPay = this.city.funds >= upgrade.cost;
+            const enabled = available.ok && canPay;
+            return {
+              id: `mine:${action}`,
+              name: upgrade.name,
+              side: upgrade.side,
+              detail: upgrade.detail,
+              price: `${upgrade.cost.toLocaleString("de-DE")} €`,
+              enabled,
+              hint: !available.ok ? available.hint : !canPay ? "Zu wenig Geld in der Kasse." : null,
+            };
+          }),
+          (() => {
+            const available = mineActionAvailable(this.city, index, "smelt");
+            const canPay = this.city.funds >= SMELT_COST;
+            const enabled = available.ok && canPay;
+            return {
+              id: "mine:smelt",
+              name: "Erz einschmelzen",
+              side: "export" as const,
+              detail: "Charge Erz → Stahl für Schienen und Stationen",
+              price: `${SMELT_COST.toLocaleString("de-DE")} €`,
+              enabled,
+              hint: !available.ok ? available.hint : !canPay ? "Zu wenig Geld in der Kasse." : null,
+            };
+          })(),
+        ])
         : [],
       note: farm
         ? [
@@ -3691,10 +3743,17 @@ export class Game {
           "Standard ist Getreide. Tiere bringen mehr Nahrung, sind von außen als Weide zu sehen.",
           seeking.length > 0 ? "Arbeitslose anstellen." : "",
         ].filter(Boolean).join(" ")
+        : mine
+        ? [
+          mineInfo?.modeLabel ?? "Bergwerk",
+          staff.length > 0 ? `Bergleute: ${staff.map((adult) => adult.name).join(", ")}. Erz +${dug}.` : "Ohne Arbeiter kommt kein Erz.",
+          "Schmelzofen und Gießerei machen aus Erz Stahl — den brauchen Achterbahn-Schienen.",
+          seeking.length > 0 ? "Arbeitslose anstellen." : "",
+        ].filter(Boolean).join(" ")
         : service?.blurb
         ?? (workplace ? [staff.length > 0 ? `Beschäftigt: ${staff.map((adult) => adult.name).join(", ")}` : "Noch niemand angestellt.", seeking.length > 0 ? "Arbeitslose aus der Stadt anstellen." : ""].filter(Boolean).join(" ") : null)
         ?? (happy?.beach ? "Die Bewohner gehen an den Strand — starkes Glück, grüne Smileys über den Köpfen." : null)
-        ?? (unemployedHere ? "Arbeitslose stellt man im Gewerbe, in der Industrie, am Hafen, Flughafen, auf dem Bauernhof oder im Tourismuszentrum an." : null)
+        ?? (unemployedHere ? "Arbeitslose stellt man im Gewerbe, in der Industrie, am Hafen, Flughafen, auf dem Bauernhof, im Bergwerk oder im Tourismuszentrum an." : null)
         ?? (families.length === 0 && !service ? (isRoad(this.city, index) ? "Straße" : "Hier ist nichts gebaut.") : null),
       budget: occupied ? cellBudget(this.city, index) : null,
       gift: families.length > 0 && !gifted ? `Studium finanzieren (${scholarshipCost(this.city.levels[index])} €)` : null,
@@ -3760,6 +3819,13 @@ export class Game {
       const action = deal.slice(5);
       if (!isFarmAction(action)) return;
       this.applyLocal({ type: "farm", index: this.selected, action });
+      if (this.focus === "cell") this.showCell(cellCoords(this.city, this.selected));
+      return;
+    }
+    if (deal.startsWith("mine:")) {
+      const action = deal.slice(5);
+      if (!isMineAction(action)) return;
+      this.applyLocal({ type: "mine", index: this.selected, action });
       if (this.focus === "cell") this.showCell(cellCoords(this.city, this.selected));
       return;
     }

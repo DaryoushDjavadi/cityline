@@ -5,6 +5,7 @@ import { claimGoals } from "./goals.ts";
 import { applyBoost, cloneProgress, stepProgress } from "./progress.ts";
 import { cellBudget, isLink, isRoad } from "./city.ts";
 import { farmStatus } from "./farm.ts";
+import { MINE_FURNACE, ORE_PER_WORKER, ORE_STOCK_MAX, STEEL_STOCK_MAX, mineStatus } from "./mine.ts";
 import { DIRS, ROAD_FLAG, cellCoords, cellIndex, inBounds } from "./grid.ts";
 import { isWorkplace } from "./people.ts";
 import { computeTraffic } from "./traffic.ts";
@@ -29,7 +30,7 @@ const SUPPLY_PASSES = 8;
 
 export function utilityUse(zone: number, level: number): number {
   if (level <= 0) return 0;
-  const base = zone === Zone.Industrial ? 6 : zone === Zone.Commercial ? 3 : 2;
+  const base = zone === Zone.Industrial || zone === Zone.Mine ? 6 : zone === Zone.Commercial ? 3 : 2;
   return base * level;
 }
 
@@ -73,6 +74,7 @@ export function computeStats(city: CityState): CityStats {
     if (isWorkplace(city, workplace)) jobs += 1;
   }
   const produced = foodProductionFromStaff(city, staff);
+  const oreOut = oreProductionFromStaff(city, staff);
 
   return {
     population,
@@ -86,6 +88,9 @@ export function computeStats(city: CityState): CityStats {
     foodCapacity: produced,
     foodUsed: foodNeed(population),
     foodStock: city.food,
+    oreStock: city.ore ?? 0,
+    steelStock: city.steel ?? 0,
+    oreCapacity: oreOut,
   };
 }
 
@@ -100,6 +105,8 @@ export function buildMeta(city: CityState): SimMeta {
     ledger: cityLedger(city),
     goals: city.goals >>> 0,
     food: city.food,
+    ore: city.ore ?? 0,
+    steel: city.steel ?? 0,
     ...(city.gen ? { gen: { ...city.gen } } : {}),
     tradeHeat: city.tradeHeat ?? 0,
     shipments: (city.shipments ?? []).map((entry) => ({ ...entry })),
@@ -391,6 +398,27 @@ export function farmYield(city: CityState, index: number, workers: number): numb
   return Math.max(0, Math.round(workers * FOOD_PER_WORKER * utility * (cellBudget(city, index) / 100) * mult));
 }
 
+export function mineOreYield(city: CityState, index: number, workers: number): number {
+  if (city.zones[index] !== Zone.Mine || city.levels[index] <= 0 || workers <= 0) return 0;
+  const bits = city.utility[index] & (POWER_BIT | WATER_BIT);
+  const utility = bits === (POWER_BIT | WATER_BIT) ? 1 : bits === 0 ? 0.35 : 0.65;
+  const mine = mineStatus(city, index);
+  const mult = mine?.yieldMult ?? 1;
+  return Math.max(0, Math.round(workers * ORE_PER_WORKER * utility * (cellBudget(city, index) / 100) * mult));
+}
+
+function oreProductionFromStaff(city: CityState, staff: Uint16Array): number {
+  let total = 0;
+  for (let index = 0; index < city.levels.length; index += 1) {
+    total += mineOreYield(city, index, staff[index] ?? 0);
+  }
+  return total;
+}
+
+export function oreProduction(city: CityState): number {
+  return oreProductionFromStaff(city, staffCounts(city));
+}
+
 export function foodProduction(city: CityState): number {
   return foodProductionFromStaff(city, staffCounts(city));
 }
@@ -423,6 +451,31 @@ function settleFood(city: CityState): void {
   const need = foodNeed(population);
   const available = city.food + produced;
   city.food = Math.max(0, Math.min(FOOD_STOCK_MAX, available - need));
+}
+
+/** Dig ore at mines; furnaces auto-smelt a little into steel each growth tick. */
+function settleMine(city: CityState): void {
+  const staff = staffCounts(city);
+  let ore = city.ore ?? 0;
+  let steel = city.steel ?? 0;
+  ore = Math.min(ORE_STOCK_MAX, ore + oreProductionFromStaff(city, staff));
+  for (let index = 0; index < city.levels.length; index += 1) {
+    if (city.zones[index] !== Zone.Mine || city.levels[index] <= 0) continue;
+    if ((city.skills[index] & MINE_FURNACE) === 0) continue;
+    const status = mineStatus(city, index);
+    if (!status) continue;
+    const workers = staff[index] ?? 0;
+    if (workers <= 0 || ore < 1 || steel >= STEEL_STOCK_MAX) continue;
+    // Auto-smelt: about half a worker's ore batch each tick when the furnace is hot.
+    const want = Math.max(1, Math.floor(workers * 0.5));
+    const maxSteel = Math.min(STEEL_STOCK_MAX - steel, Math.floor(ore / status.orePerSteel), want);
+    if (maxSteel <= 0) continue;
+    const used = Math.ceil(maxSteel * status.orePerSteel);
+    ore -= used;
+    steel += maxSteel;
+  }
+  city.ore = Math.max(0, Math.min(ORE_STOCK_MAX, ore));
+  city.steel = Math.max(0, Math.min(STEEL_STOCK_MAX, steel));
 }
 
 function coverage(city: CityState, kind: number): { x: number; y: number; radius: number }[] {
@@ -477,7 +530,7 @@ export function maintenanceCost(city: CityState): number {
     const level = city.levels[index];
     if (level <= 0) continue;
     const zone = city.zones[index];
-    const rate = zone === Zone.Industrial ? 3 : zone === Zone.Commercial ? 2 : zone === Zone.Residential ? 1.5 : zone === Zone.Farm ? 2 : 0;
+    const rate = zone === Zone.Industrial || zone === Zone.Mine ? 3 : zone === Zone.Commercial ? 2 : zone === Zone.Residential ? 1.5 : zone === Zone.Farm ? 2 : 0;
     if (rate === 0) continue;
     let factor = insideCoverage(city, index, police) ? 0.75 : 1;
     if (zone === Zone.Industrial && insideCoverage(city, index, fires)) factor *= 0.8;
@@ -522,6 +575,13 @@ export function cityLedger(city: CityState): { income: number; upkeep: number } 
       income += 9 * skill * utility * herd * (cellBudget(city, workplace) / 100);
       continue;
     }
+    if (zone === Zone.Mine) {
+      const utility = bits === (POWER_BIT | WATER_BIT) ? 1 : bits === 0 ? 0.45 : 0.7;
+      const mine = mineStatus(city, workplace);
+      const deep = mine?.shaft ? 1.2 : 1;
+      income += 11 * skill * utility * deep * (cellBudget(city, workplace) / 100);
+      continue;
+    }
     if (bits === 0) continue;
     const utility = bits === (POWER_BIT | WATER_BIT) ? 1 : 0.4;
     const trade = zone === Zone.Industrial && insideCoverage(city, workplace, fires) ? 1.2 : 1;
@@ -562,6 +622,7 @@ export function stepSimulation(city: CityState): void {
     const ledger = cityLedger(city);
     city.funds = Math.max(0, Math.min(5_000_000, city.funds + ledger.income - ledger.upkeep));
     settleFood(city);
+    settleMine(city);
     decayMarket(city);
   }
   city.revision += 1;

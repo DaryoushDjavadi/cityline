@@ -30,6 +30,7 @@ import {
   closeHint,
   closeRoute,
   coasterLayout,
+  pieceSteel,
   pieceProblem as rulesProblem,
   parkReport,
   priceMood,
@@ -104,6 +105,7 @@ export const PIECE_WHY: Record<string, string> = {
   coaster_chain: "Hier braucht es keinen Kettenlift: der Zug hat noch genug Schwung. Nimm „Hügel hoch“.",
   coaster_steep: "Zu steil: nach einer steilen Abfahrt erst ein ebenes Stück (Tal), dann wieder hoch.",
   funds: "Zu wenig Geld.",
+  steel: "Zu wenig Stahl — Bergwerk bauen und Erz einschmelzen.",
 };
 
 function setHtml(el: HTMLElement, html: string): void {
@@ -502,7 +504,9 @@ export class RidePanel {
     const grid = blockGrid(zoo.park, zoo.habitats, zoo.coasters ?? [], coaster.id, flatRideRefs(zoo.flats));
     const why = rulesProblem(coaster, piece, grid);
     if (why) return why;
-    return (this.city?.funds ?? 0) < PIECE_INFO[piece].cost ? "funds" : "";
+    if ((this.city?.funds ?? 0) < PIECE_INFO[piece].cost) return "funds";
+    if ((this.city?.steel ?? 0) < pieceSteel(piece)) return "steel";
+    return "";
   }
 
   render(): void {
@@ -581,7 +585,7 @@ export class RidePanel {
       const btn = (kind: PieceKind, label: string, icon: string) => {
         const problem = layout.closed ? "coaster_closed" : this.pieceProblem(coaster, kind);
         const why = problem ? PIECE_REASON[problem] ?? "Passt nicht" : "";
-        const small = problem && problem !== "funds" ? why : problem === "funds" ? "Zu wenig Geld" : `${euro.format(PIECE_INFO[kind].cost)} €`;
+        const small = problem && problem !== "funds" && problem !== "steel" ? why : problem === "funds" ? "Zu wenig Geld" : problem === "steel" ? "Zu wenig Stahl" : `${euro.format(PIECE_INFO[kind].cost)} € · ${pieceSteel(kind)} Stahl`;
         return `<button type="button" class="rp-piece${kind === this.piece ? " on" : ""}${problem ? " bad" : ""}" data-act="piece" data-piece="${kind}" title="${PIECE_WHY[problem] ?? PIECE_INFO[kind].blurb}"><span>${icon}</span><b>${label}</b><small>${small}</small></button>`;
       };
       const turn = (side: "left" | "right") => this.turnKind(side);
@@ -594,7 +598,7 @@ export class RidePanel {
       ].join("");
       const cur = layout.cursor;
       const chosenProblem = layout.closed ? null : this.pieceProblem(coaster, this.piece);
-      const chosen = layout.closed ? "" : `<p class="rp-chosen${chosenProblem && chosenProblem !== "funds" ? " bad" : ""}"><b>${PIECE_INFO[this.piece].name}</b>: ${chosenProblem ? PIECE_WHY[chosenProblem] ?? "Passt hier nicht." : PIECE_INFO[this.piece].blurb}</p>`;
+      const chosen = layout.closed ? "" : `<p class="rp-chosen${chosenProblem && chosenProblem !== "funds" && chosenProblem !== "steel" ? " bad" : ""}"><b>${PIECE_INFO[this.piece].name}</b>: ${chosenProblem ? PIECE_WHY[chosenProblem] ?? "Passt hier nicht." : PIECE_INFO[this.piece].blurb}</p>`;
       const heightBar = `<div class="rp-height" title="Höhe des Streckenendes"><span>Höhe</span><i>${Array.from({ length: MAX_LEVEL + 1 }, (_, k) => `<b class="${k <= cur.h ? "on" : ""}"></b>`).join("")}</i><em>Stufe ${cur.h} von ${MAX_LEVEL} · ${euro.format(Math.round(cur.h * LEVEL_H * UNIT_M * 10) / 10)} m</em></div>`;
       const status = layout.closed
         ? `<p class="rp-status ok">✓ Rundkurs geschlossen (${coaster.pieces.length} Teile). Jetzt eine Testfahrt starten.</p>`
@@ -603,14 +607,14 @@ export class RidePanel {
       const dropOn = ["fall", "down", "plunge", "fleft", "fright"].includes(this.piece);
       const quick = (act: string, label: string, icon: string, on: boolean, kind: PieceKind | null, title: string) => {
         const problem = kind && !layout.closed ? this.pieceProblem(coaster, kind) : layout.closed ? "coaster_closed" : "";
-        return `<button type="button" class="rp-quick${on ? " on" : ""}${problem && problem !== "funds" ? " bad" : ""}" data-act="quick" data-quick="${act}" title="${title}${problem ? ` — ${PIECE_WHY[problem] ?? "Passt hier nicht."}` : ""}"><span>${icon}</span><b>${label}</b></button>`;
+        return `<button type="button" class="rp-quick${on ? " on" : ""}${problem && problem !== "funds" && problem !== "steel" ? " bad" : ""}" data-act="quick" data-quick="${act}" title="${title}${problem ? ` — ${PIECE_WHY[problem] ?? "Passt hier nicht."}` : ""}"><span>${icon}</span><b>${label}</b></button>`;
       };
       const climbKind = layout.closed ? "rise" : this.pickKind(coaster, ["rise", "up", "rise2"], false);
       const dropKind = layout.closed ? "fall" : this.pickKind(coaster, ["fall", "down", "plunge"], false);
       const leftKind = this.slopeTurn("left") ?? this.turnKind("left");
       const rightKind = this.slopeTurn("right") ?? this.turnKind("right");
       const canBuild = !layout.closed && !chosenProblem;
-      const buildBtn = `<button type="button" data-act="place" class="zoo-primary rp-place rp-build${!coaster.pieces.length && canBuild ? " pulse" : ""}" ${canBuild ? "" : "disabled"} title="${chosenProblem ? PIECE_WHY[chosenProblem] ?? "Passt hier nicht." : "Gewähltes Teil an das Streckenende setzen"}"><span aria-hidden="true">＋</span><b>Schiene bauen</b><small>${euro.format(PIECE_INFO[this.piece].cost)} €</small></button>`;
+      const buildBtn = `<button type="button" data-act="place" class="zoo-primary rp-place rp-build${!coaster.pieces.length && canBuild ? " pulse" : ""}" ${canBuild ? "" : "disabled"} title="${chosenProblem ? PIECE_WHY[chosenProblem] ?? "Passt hier nicht." : "Gewähltes Teil an das Streckenende setzen"}"><span aria-hidden="true">＋</span><b>Schiene bauen</b><small>${euro.format(PIECE_INFO[this.piece].cost)} € · ${pieceSteel(this.piece)} Stahl</small></button>`;
       const compact = `
         <div class="rp-compact">
           ${buildBtn}

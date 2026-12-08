@@ -67,6 +67,7 @@ import {
   buildWakeGeometry,
   buildTreeModels,
   modelForFarm,
+  modelForMine,
   modelForService,
   modelForZone,
   type PersonPose,
@@ -758,8 +759,10 @@ export class CityRenderer {
         const color =
           city.zones[index] === Zone.Residential ? 0x3f9d55
           : city.zones[index] === Zone.Commercial ? 0x2f86c6
-          : city.zones[index] === Zone.Farm
+          :           city.zones[index] === Zone.Farm
             ? ((city.skills[index] & 0b1000) !== 0 ? 0x7a9a55 : 0xc4b44a)
+          : city.zones[index] === Zone.Mine
+            ? 0x7a6a5a
           : 0xd0892b;
         this.put(this.zones, zoneCount, world.x, this.heightOf(index) + 0.08, world.z, CELL_SIZE * 0.92, 1, CELL_SIZE * 0.92, 0, color);
         zoneCount += 1;
@@ -769,15 +772,17 @@ export class CityRenderer {
         const shape =
           city.zones[index] === Zone.Farm
             ? modelForFarm(city.skills[index])
+            : city.zones[index] === Zone.Mine
+              ? modelForMine(city.skills[index])
             : modelForZone(city.zones[index], city.levels[index]);
         if (shape) {
           const powered = (city.utility[index] & (POWER_BIT | WATER_BIT)) === (POWER_BIT | WATER_BIT);
           const nightWarm = this.nightLit && (city.utility[index] & POWER_BIT) !== 0;
           // Houses face their street and get a small colour variation (one fixed tint per cell).
-          const farm = city.zones[index] === Zone.Farm;
-          const tint = farm ? 0xffffff : HOUSE_TINTS[scatter(x * 7 + 3, y * 5 + 1) % HOUSE_TINTS.length];
+          const plain = city.zones[index] === Zone.Farm || city.zones[index] === Zone.Mine;
+          const tint = plain ? 0xffffff : HOUSE_TINTS[scatter(x * 7 + 3, y * 5 + 1) % HOUSE_TINTS.length];
           const base = powered ? (nightWarm ? 0xfff1d2 : 0xffffff) : 0x8d847c;
-          this.placeModel(shape.key, world.x, world.z, multiplyColor(base, tint), index, this.heightOf(index), farm ? 0 : roadFacing(city, x, y));
+          this.placeModel(shape.key, world.x, world.z, multiplyColor(base, tint), index, this.heightOf(index), plain ? 0 : roadFacing(city, x, y));
         }
       }
 
@@ -1751,6 +1756,8 @@ export class CityRenderer {
       const shape =
         (city.zones[cell] === Zone.Farm
           ? modelForFarm(city.skills[cell])
+          : city.zones[cell] === Zone.Mine
+            ? modelForMine(city.skills[cell])
           : modelForZone(city.zones[cell], city.levels[cell]))
         ?? cityServiceModel(city.services[cell]);
       const top = this.heightOf(cell) + (shape?.height ?? 4) + 3.2;

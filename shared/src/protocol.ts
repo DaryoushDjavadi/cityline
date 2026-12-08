@@ -210,6 +210,11 @@ export function parseCommand(raw: unknown): Command | null {
     if (command.action !== "livestock" && command.action !== "wheat" && command.action !== "irrigation" && command.action !== "silo") return null;
     return { type: "farm", index: command.index as number, action: command.action };
   }
+  if (command.type === "mine") {
+    if (!Number.isInteger(command.index) || typeof command.action !== "string") return null;
+    if (command.action !== "shaft" && command.action !== "furnace" && command.action !== "foundry" && command.action !== "smelt") return null;
+    return { type: "mine", index: command.index as number, action: command.action };
+  }
   if (command.type === "tourism") {
     const role = (raw as { role?: unknown }).role;
     if (role !== "janitor" && role !== "artist" && role !== "mascot" && role !== "ranger") return null;
@@ -226,7 +231,7 @@ export function parseCommand(raw: unknown): Command | null {
 
 export function commandCells(command: Command): number[] {
   if (command.type === "choose" || command.type === "order" || command.type === "zoo" || command.type === "tourism") return command.type === "tourism" && command.action === "track" ? [command.home] : [];
-  if (command.type === "service" || command.type === "budget" || command.type === "gift" || command.type === "trade" || command.type === "farm") return [command.index];
+  if (command.type === "service" || command.type === "budget" || command.type === "gift" || command.type === "trade" || command.type === "farm" || command.type === "mine") return [command.index];
   if (command.type === "hire") return [command.workplace, command.home];
   return command.cells;
 }

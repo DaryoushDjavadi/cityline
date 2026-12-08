@@ -7,6 +7,18 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.92",
+    at: "8. Dez 2026, 20:25 Uhr",
+    title: "Bergwerk, Erz und Stahl für Schienen",
+    items: [
+      "Neues Gebäude: Bergwerk (Industrie). Bewohner können dort als Bergarbeiter anheuern und fördern Erz in ein gemeinsames Lager.",
+      "Mit Schmelzofen und optionaler Gießerei schmilzt du Erz zu Stahl (manuell oder etwas automatisch). Tiefer Schacht steigert den Abbau.",
+      "Achterbahn-Stationen, Schienenstücke und Vorlagen kosten Stahl zusätzlich zum Geld. Ohne genug Stahl bleibt der Geist rot und die Knöpfe zeigen den Bedarf. Neue Städte starten mit etwas Stahl-Vorrat.",
+      "In der Stadt-Leiste gibt es die Stahl-Anzeige mit Erz-Lager und Abbau-Rate.",
+    ],
+  },
+
+  {
     version: "0.91",
     at: "8. Dez 2026, 20:21 Uhr",
     title: "Mitspieler-Aktivität im Koop sichtbar",

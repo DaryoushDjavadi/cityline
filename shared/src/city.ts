@@ -6,6 +6,7 @@ import { applyOrder } from "./orders.ts";
 import { applyZoo, isHabitatKind } from "./zoo.ts";
 
 import { FARM_IRRIGATION, FARM_LIVESTOCK, FARM_SILO, FARM_UPGRADES, farmActionAvailable, isFarmAction } from "./farm.ts";
+import { MINE_FOUNDRY, MINE_FURNACE, MINE_SHAFT, MINE_UPGRADES, SMELT_COST, isMineAction, mineActionAvailable, smeltAtMine } from "./mine.ts";
 import { demandRebate } from "./goals.ts";
 import { jobOpenings, listAdults } from "./people.ts";
 import { applyTourismCommand, isTourism, onTourismHired } from "./tourism.ts";
@@ -188,6 +189,9 @@ export function createCity(width = GRID_SIZE, height = GRID_SIZE, opts: MapGenOp
     demand: { residential: 70, commercial: 62, industrial: 58 },
     goals: 0,
     food: 0,
+    ore: 0,
+    // Small starter stock so a first station is possible before the mine is online.
+    steel: 40,
     tradeHeat: 0,
     shipments: [],
   };
@@ -573,6 +577,31 @@ export function applyCommand(city: CityState, command: Command): ApplyResult {
     else if (command.action === "wheat") city.skills[index] &= ~FARM_LIVESTOCK;
     else if (command.action === "irrigation") city.skills[index] |= FARM_IRRIGATION;
     else if (command.action === "silo") city.skills[index] |= FARM_SILO;
+    city.funds -= spent;
+    city.revision += 1;
+    return { ok: true, spent, applied: [index], rejected };
+  }
+
+  if (command.type === "mine") {
+    const index = command.index;
+    if (city.zones[index] !== Zone.Mine || city.levels[index] <= 0 || !isMineAction(command.action)) {
+      return { ok: false, reason: "rejected", spent: 0, applied, rejected: [index] };
+    }
+    const check = mineActionAvailable(city, index, command.action);
+    if (!check.ok) return { ok: false, reason: check.hint === "Zu wenig Erz im Lager." ? "ore" : "rejected", spent: 0, applied, rejected: [index] };
+    if (command.action === "smelt") {
+      if (!pay(SMELT_COST)) return { ok: false, reason: "funds", spent: 0, applied, rejected: [index] };
+      const gained = smeltAtMine(city, index);
+      if (gained <= 0) return { ok: false, reason: "ore", spent: 0, applied, rejected: [index] };
+      city.funds -= spent;
+      city.revision += 1;
+      return { ok: true, spent, applied: [index], rejected, bonus: gained };
+    }
+    const upgrade = MINE_UPGRADES[command.action];
+    if (!pay(upgrade.cost)) return { ok: false, reason: "funds", spent: 0, applied, rejected: [index] };
+    if (command.action === "shaft") city.skills[index] |= MINE_SHAFT;
+    else if (command.action === "furnace") city.skills[index] |= MINE_FURNACE;
+    else if (command.action === "foundry") city.skills[index] |= MINE_FOUNDRY;
     city.funds -= spent;
     city.revision += 1;
     return { ok: true, spent, applied: [index], rejected };

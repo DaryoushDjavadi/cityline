@@ -801,6 +801,7 @@ body[data-menu="closed"] #rail { display: none; }
 #rail button[data-tool="factory"] { --mark: #b86b3c; }
 #rail button[data-tool="plant"] { --mark: #8d5a48; }
 #rail button[data-tool="farm"] { --mark: #c4b44a; }
+#rail button[data-tool="mine"] { --mark: #8a7a68; }
 #rail button[data-tool="power"] { --mark: #e2b33a; }
 #rail button[data-tool="water"] { --mark: #3d88b5; }
 #rail button[data-tool="school"] { --mark: #c46a4a; }

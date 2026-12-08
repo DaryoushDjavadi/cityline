@@ -163,7 +163,7 @@ export function readBudget(value: number): number {
   return value >= 50 && value <= 150 ? value : 100;
 }
 
-export type BuildingId = "cottage" | "apartments" | "tower" | "shop" | "office" | "mall" | "workshop" | "factory" | "plant" | "farm";
+export type BuildingId = "cottage" | "apartments" | "tower" | "shop" | "office" | "mall" | "workshop" | "factory" | "plant" | "farm" | "mine";
 
 export interface BuildingInfo {
   id: BuildingId;
@@ -184,6 +184,7 @@ export const BUILDINGS: Record<BuildingId, BuildingInfo> = {
   factory: { id: "factory", name: "Fabrik", zone: Zone.Industrial, level: 3, cost: 2800 },
   plant: { id: "plant", name: "Industrieanlage", zone: Zone.Industrial, level: 5, cost: 6400 },
   farm: { id: "farm", name: "Bauernhof", zone: Zone.Farm, level: 1, cost: 2400 },
+  mine: { id: "mine", name: "Bergwerk", zone: Zone.Mine, level: 1, cost: 5200 },
 };
 
 export type TradeDealId = "grain" | "food_in" | "food_out" | "wares" | "parts";

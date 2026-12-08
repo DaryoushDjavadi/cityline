@@ -79,10 +79,13 @@ import {
   PIECE_KINDS,
   RIDE_STATES,
   STATION_COST,
+  STATION_STEEL,
   blockGrid,
   blueprintById,
   blueprintCost,
+  blueprintSteel,
   blueprintProblem,
+  pieceSteel,
   cleanCoasters,
   cleanPrice,
   closeRoute,
@@ -1626,7 +1629,9 @@ function applyRide(city: CityState, zoo: ZooState, op: RideOp): ApplyResult {
     const problem = stationProblem(blockGrid(park, zoo.habitats, coasters, -1, flatRideRefs(zoo.flats)), op.tile, op.dir);
     if (problem) return fail(problem);
     if (city.funds < STATION_COST) return fail("funds");
+    if ((city.steel ?? 0) < STATION_STEEL) return fail("steel");
     city.funds -= STATION_COST;
+    city.steel = Math.max(0, (city.steel ?? 0) - STATION_STEEL);
     zoo.coasterSeq = Math.max(zoo.coasterSeq ?? 1, ...coasters.map((entry) => entry.id + 1));
     const names = new Set(coasters.map((entry) => entry.name));
     let k = 1;
@@ -1650,8 +1655,11 @@ function applyRide(city: CityState, zoo: ZooState, op: RideOp): ApplyResult {
     const problem = blueprintProblem(blockGrid(park, zoo.habitats, coasters, -1, flatRideRefs(zoo.flats)), op.tile, op.dir, bp);
     if (problem) return fail(problem);
     const cost = blueprintCost(bp);
+    const steel = blueprintSteel(bp);
     if (city.funds < cost) return fail("funds");
+    if ((city.steel ?? 0) < steel) return fail("steel");
     city.funds -= cost;
+    city.steel = Math.max(0, (city.steel ?? 0) - steel);
     zoo.coasterSeq = Math.max(zoo.coasterSeq ?? 1, ...coasters.map((entry) => entry.id + 1));
     const names = new Set(coasters.map((entry) => entry.name));
     let name = bp.name;
@@ -1735,6 +1743,7 @@ function applyRide(city: CityState, zoo: ZooState, op: RideOp): ApplyResult {
     const last = coaster.pieces.pop();
     if (!last) return fail("coaster_nothing");
     city.funds += PIECE_INFO[last].cost;
+    city.steel = (city.steel ?? 0) + pieceSteel(last);
     retrack(coaster);
     return done();
   }
@@ -1753,8 +1762,11 @@ function applyRide(city: CityState, zoo: ZooState, op: RideOp): ApplyResult {
   const layout = coasterLayout({ ...coaster, pieces: [...coaster.pieces, ...add] }, grid);
   if (layout.valid < coaster.pieces.length + add.length) return fail(layout.error ?? "coaster_blocked");
   const cost = add.reduce((sum, piece) => sum + PIECE_INFO[piece].cost, 0);
+  const steel = add.reduce((sum, piece) => sum + pieceSteel(piece), 0);
   if (city.funds < cost) return fail("funds");
+  if ((city.steel ?? 0) < steel) return fail("steel");
   city.funds -= cost;
+  city.steel = Math.max(0, (city.steel ?? 0) - steel);
   coaster.pieces.push(...add);
   retrack(coaster);
   return done(cost);

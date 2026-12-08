@@ -216,6 +216,7 @@ const EMPTY_BUILDINGS: Record<BuildingId, number> = {
   factory: 0,
   plant: 0,
   farm: 0,
+  mine: 0,
 };
 
 export function levelById(id: number): LevelDef | null {
