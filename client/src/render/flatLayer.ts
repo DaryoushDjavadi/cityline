@@ -230,15 +230,6 @@ export class FlatLayer {
     this.group.add(root);
   }
 
-  /** Shared-clock catch-up: spin back to the start of a lap. */
-  resetMotion(): void {
-    for (const mesh of this.rides.values()) {
-      mesh.dock = 0;
-      mesh.spin.rotation.y = 0;
-      mesh.spin.rotation.z = 0;
-    }
-  }
-
   update(dt: number): void {
     for (const id of this.step(dt)) this.onDock(id);
   }

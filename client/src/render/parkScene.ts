@@ -29,7 +29,6 @@ import {
   type Walker,
   type ZooState,
   climateAt,
-  SIM_TICK_SECONDS,
   type Climate,
 } from "../../../shared/src/index.ts";
 import { goldenAmount, nightAmount, sunElevation } from "./look.ts";
@@ -186,11 +185,6 @@ export class ParkScene {
   private readonly rain: THREE.Points;
   private readonly rainPositions: Float32Array;
   private tick = 0;
-  /** Multiplayer: lock coaster/flat train motion to the shared city clock (not free walkers). */
-  private lockedClock = false;
-  private clockTick = 0;
-  private clockAt = 0;
-  private simTime = 0;
   private lookKey = "";
   /** Graphics style (Standard / Pixel-Art / Comic). */
   private fx!: StyleFx;
@@ -462,30 +456,6 @@ export class ParkScene {
     return { price: zoo.entry ?? ENTRY_DEFAULT, fair: this.fairCache };
   }
 
-  /**
-   * Drive coaster/flat trains from the shared city tick in multiplayer so every client sees the
-   * same wagon poses. Free-roaming visitors stay local (smooth on phones); only queue/boarding
-   * reacts to train docks. Solo keeps the free-running local clock.
-   */
-  setNetClock(tick: number, locked: boolean): void {
-    if (locked && (!this.lockedClock || tick < this.clockTick)) this.rewindTrains();
-    if (!locked && this.lockedClock) {
-      // Leave the current poses in place; solo continues from here.
-    }
-    this.lockedClock = locked;
-    if (tick !== this.clockTick) {
-      this.clockTick = tick;
-      this.clockAt = performance.now();
-    }
-  }
-
-  private rewindTrains(): void {
-    this.coasters.resetMotion();
-    this.flats.resetMotion();
-    this.simTime = 0;
-    this.dockEvents.length = 0;
-  }
-
   /** Rebuild the layout (only when tiles/habitats changed) and the animals. */
   sync(zoo: ZooState, tick: number): void {
     this.tick = tick;
@@ -494,10 +464,8 @@ export class ParkScene {
     const rides = parkRides(zoo);
     const rideKey = rides.map((r) => `${r.id}:${r.track.map((t) => t.tile).join(".")}:${r.state}:${r.price}:${r.cars ?? 4}:${r.excitement}:${(r.queue ?? []).join(".")}`).join(",");
     const key = `${park.tiles}|${park.entrance}|${zoo.habitats.map((h) => `${h.cell}:${h.type}`).join(",")}|${rideKey}`;
-    let layoutChanged = false;
     if (key !== this.layoutKey) {
       this.layoutKey = key;
-      layoutChanged = true;
       this.grid = occupancy(park, zoo.habitats, rides);
       this.buildLayout(zoo);
       this.crowd.setLayout(park, zoo.habitats, rides, zoo.prices, this.entryInfo(zoo));
@@ -511,8 +479,6 @@ export class ParkScene {
     this.crowd.setPrices(zoo.prices, this.entryInfo(zoo, true));
     this.coasters.setCoasters(zoo.coasters ?? [], this.grid);
     this.flats.setFlats(zoo.flats ?? []);
-    // Shared clock: a new layout must restart train motion from t=0 (crowd stays local).
-    if (layoutChanged && this.lockedClock) this.rewindTrains();
     this.staff.setState(zoo, this.grid, tick);
     const placed = zoo.habitats.map((habitat) => ({ habitat, ...habitatWorld(habitat.cell) }));
     this.dressing.setHabitats(placed.map(({ habitat, x, z }) => ({ cell: habitat.cell, type: habitat.type, x, z })));
@@ -1009,37 +975,13 @@ export class ParkScene {
   frame(dt: number, want: number): CrowdEvent[] {
     this.time += dt;
     setWindTime(this.time);
-    const events: CrowdEvent[] = [];
     const frameDt = Math.min(dt, 0.1);
-    if (this.lockedClock) {
-      // Catch up trains on the shared clock; keep free walkers on the local frame clock.
-      const STEP = 0.25;
-      const lag = Math.min(0.65, Math.max(0, (performance.now() - this.clockAt) / 1000));
-      const target = this.clockTick * SIM_TICK_SECONDS + lag;
-      if (target + 1e-3 < this.simTime) this.rewindTrains();
-      const deadline = performance.now() + 10;
-      let steps = 0;
-      while (this.simTime + STEP <= target + 1e-6 && steps < 800 && performance.now() < deadline) {
-        const live = target - this.simTime <= 1.01;
-        const batch = this.stepTrains(STEP, live);
-        this.simTime += STEP;
-        if (live) events.push(...batch);
-        steps += 1;
-      }
-      // Local crowd: count comes from `want` (shared zoo.visitors); queue/board react to docks above.
-      events.push(...this.crowd.update(frameDt, want));
-      if (this.dockEvents.length) events.push(...this.dockEvents.splice(0));
-      this.paintWalkers();
-      this.coasters.paintTrains();
-    } else {
-      events.push(...this.crowd.update(frameDt, want));
-      // Coaster trains docking run inside coasters.update below; their events arrive next frame.
-      if (this.dockEvents.length) events.push(...this.dockEvents.splice(0));
-      this.paintWalkers();
-      this.coasters.update(frameDt);
-      this.flats.update(frameDt);
-      this.simTime += frameDt;
-    }
+    const events = this.crowd.update(frameDt, want);
+    // Coaster trains docking run inside coasters.update below; their events arrive next frame.
+    if (this.dockEvents.length) events.push(...this.dockEvents.splice(0));
+    this.paintWalkers();
+    this.coasters.update(frameDt);
+    this.flats.update(frameDt);
     this.fly(dt);
     if (this.riding) this.rideCamera(dt);
     else if (this.walking) this.walkCamera();
@@ -1064,21 +1006,6 @@ export class ParkScene {
     const rainy = climate.weather === "rain";
     const haze = rainy ? 0.62 : 0.45 * (1 - night * 0.35);
     if (!this.fx.render(this.scene, this.camera, { focus, sun: this.sun, hazeRange: [0.9, 3.2], hazeAmount: haze })) this.renderer.render(this.scene, this.camera);
-    return events;
-  }
-
-  /**
-   * Advance synced rides only. When `board` is set, docks empty the local queue into the train
-   * (queue + riders stay meaningful without replaying every walker on the shared clock).
-   */
-  private stepTrains(dt: number, board: boolean): CrowdEvent[] {
-    const events: CrowdEvent[] = [];
-    for (const id of this.coasters.step(dt)) {
-      if (board) events.push(...this.crowd.dock(id).events);
-    }
-    for (const id of this.flats.step(dt)) {
-      if (board) events.push(...this.crowd.dock(id).events);
-    }
     return events;
   }
 
