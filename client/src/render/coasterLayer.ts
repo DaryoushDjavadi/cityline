@@ -34,6 +34,7 @@ import {
   type TrackPoint,
 } from "../../../shared/src/index.ts";
 import { ballPart as ball, box, compose, type Part } from "./models.ts";
+import { externalCoasterGeometry } from "./externalModels.ts";
 
 /** Paint of a coaster as hex colours: rails/roof, centre beam, supports, cars. */
 export function paintHex(coaster: Pick<Coaster, "id" | "paint">): { rail: number; spine: number; support: number; train: number } {
@@ -238,7 +239,15 @@ function signTexture(name: string, accent: number): THREE.CanvasTexture {
 
 /** One car: local +z forward, +y up, sits on the rails (y = 0 at the rail top). */
 let carGeo: THREE.BufferGeometry | null = null;
+let carExternal = false;
 function carGeometry(): THREE.BufferGeometry {
+  const external = externalCoasterGeometry("car");
+  if (external && (!carGeo || !carExternal)) {
+    carGeo?.dispose();
+    carGeo = external;
+    carExternal = true;
+    return carGeo;
+  }
   if (carGeo) return carGeo;
   const parts: Part[] = [
     box(0, 0.06, 0, 0.5, 0.1, 0.8, 0x3a3a40),
@@ -745,7 +754,7 @@ export class CoasterLayer {
             }
           }
         });
-        // Entrance sign at the tail: two posts and a board.
+        // Entrance: Kenney ride arch when loaded, else two posts and a board.
         const tail = line[line.length - 1];
         const tx = tail % PARK_SIZE;
         const ty = Math.floor(tail / PARK_SIZE);
@@ -753,14 +762,21 @@ export class CoasterLayer {
         if (open) {
           const px = (tx + 0.5 + open[0] * 0.5) * PARK_TILE - HALF;
           const pz = (ty + 0.5 + open[1] * 0.5) * PARK_TILE - HALF;
-          const along = open[0] !== 0 ? Z : X;
-          for (const side of [-1, 1]) {
-            c.set(px + (open[0] !== 0 ? 0 : side * PARK_TILE * 0.42), 0.55, pz + (open[0] !== 0 ? side * PARK_TILE * 0.42 : 0));
-            b.orientedBox(c, X, Y, Z, 0.05, 0.55, 0.05, wood);
+          const entrance = externalCoasterGeometry("rideEntrance");
+          if (entrance) {
+            this.m.makeRotationY(Math.atan2(open[0], open[1]));
+            this.m.setPosition(px, 0, pz);
+            b.add(entrance, this.m, colors.roof);
+          } else {
+            const along = open[0] !== 0 ? Z : X;
+            for (const side of [-1, 1]) {
+              c.set(px + (open[0] !== 0 ? 0 : side * PARK_TILE * 0.42), 0.55, pz + (open[0] !== 0 ? side * PARK_TILE * 0.42 : 0));
+              b.orientedBox(c, X, Y, Z, 0.05, 0.55, 0.05, wood);
+            }
+            c.set(px, 1.0, pz);
+            if (along === Z) b.orientedBox(c, X, Y, Z, 0.04, 0.16, PARK_TILE * 0.42, colors.roof);
+            else b.orientedBox(c, X, Y, Z, PARK_TILE * 0.42, 0.16, 0.04, colors.roof);
           }
-          c.set(px, 1.0, pz);
-          if (along === Z) b.orientedBox(c, X, Y, Z, 0.04, 0.16, PARK_TILE * 0.42, colors.roof);
-          else b.orientedBox(c, X, Y, Z, PARK_TILE * 0.42, 0.16, 0.04, colors.roof);
         }
       }
       // Station building.
@@ -771,9 +787,35 @@ export class CoasterLayer {
         this.m.setPosition(first.x, 0, first.z);
         b.add(stationGeometry(), this.m, colors.roof);
         b.add(signFrameGeometry(), this.m, 0xffffff);
+        const gate = externalCoasterGeometry("stationGate");
+        if (gate) {
+          // Boarding gates at the front of the platform (toward travel).
+          this.m.makeRotationY(Math.atan2(first.t[0], first.t[2]));
+          this.m.setPosition(first.x + first.t[0] * 1.1, 0.42, first.z + first.t[2] * 1.1);
+          b.add(gate, this.m, colors.roof);
+        }
       }
     }
     return b.build();
+  }
+
+  /** Swap in Kenney train / entrance meshes once GLBs have baked (rebuilds track). */
+  applyExternalModels(): boolean {
+    const geo = externalCoasterGeometry("car");
+    let swapped = false;
+    if (geo && this.cars.geometry !== geo) {
+      const previous = this.cars.geometry;
+      this.cars.geometry = geo;
+      if (!carExternal) previous.dispose();
+      carGeo = geo;
+      carExternal = true;
+      swapped = true;
+    }
+    if (externalCoasterGeometry("rideEntrance") || externalCoasterGeometry("stationGate")) {
+      this.trackKey = "";
+      swapped = true;
+    }
+    return swapped;
   }
 
   /** Advance the trains and place cars and riders. */

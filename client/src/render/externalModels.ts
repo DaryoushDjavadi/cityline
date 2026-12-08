@@ -7,7 +7,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 
-export type ExternalKind = "building" | "tree" | "animal" | "car";
+export type ExternalKind = "building" | "tree" | "animal" | "car" | "park" | "coaster";
 
 export interface ExternalSpec {
   /** Public URL under /models/… */
@@ -52,12 +52,31 @@ export const EXTERNAL_CARS: Record<string, ExternalSpec> = {
   van: { url: "/models/kenney/cars/van.glb", kind: "car", height: 1.95, length: 4.6 },
 };
 
+/** Coaster trains / ride props (Kenney Coaster Kit). Track stays procedural. */
+export const EXTERNAL_COASTER: Record<string, ExternalSpec> = {
+  // Kenney nose points −z; cityline trains travel +z.
+  car: { url: "/models/kenney/coaster/coaster-train.glb", kind: "coaster", height: 0.55, length: 1.05, yaw: Math.PI },
+  rideEntrance: { url: "/models/kenney/coaster/ride-entrance.glb", kind: "coaster", height: 2.4 },
+  stationGate: { url: "/models/kenney/coaster/station-gate.glb", kind: "coaster", height: 1.5, length: 2.0 },
+};
+
+/** Park stands / furniture / gate (Kenney Coaster Kit). Keys match ParkObject. */
+export const EXTERNAL_PARK: Record<string, ExternalSpec> = {
+  food: { url: "/models/kenney/coaster/stall-food.glb", kind: "park", height: 2.15 },
+  drink: { url: "/models/kenney/coaster/stall-drinks.glb", kind: "park", height: 2.2 },
+  souvenir: { url: "/models/kenney/coaster/stall-information.glb", kind: "park", height: 2.0 },
+  toilet: { url: "/models/kenney/coaster/stall-toilets.glb", kind: "park", height: 2.0 },
+  bench: { url: "/models/kenney/coaster/bench.glb", kind: "park", height: 0.78 },
+  bin: { url: "/models/kenney/coaster/trash.glb", kind: "park", height: 0.9 },
+  entrance: { url: "/models/kenney/coaster/park-entrance.glb", kind: "park", height: 3.4, length: 4.2 },
+};
+
 /** Habitat props (Kenney Nature). */
 export const EXTERNAL_PROPS: Record<string, ExternalSpec> = {
   tree: { url: "/models/kenney/nature/tree_simple.glb", kind: "tree", height: 2.4 },
   plant: { url: "/models/kenney/nature/plant_bush.glb", kind: "tree", height: 0.85 },
   rock: { url: "/models/kenney/nature/rock_largeA.glb", kind: "tree", height: 0.55 },
-};
+}
 
 /**
  * Zoo species → Quaternius where available, Kenney Cube Pets for megafauna the animal pack lacks.
@@ -83,6 +102,8 @@ const geometryCache = new Map<string, THREE.BufferGeometry>();
 const animalCache = new Map<string, THREE.BufferGeometry>();
 const propCache = new Map<string, THREE.BufferGeometry>();
 const carCache = new Map<string, THREE.BufferGeometry>();
+const coasterCache = new Map<string, THREE.BufferGeometry>();
+const parkCache = new Map<string, THREE.BufferGeometry>();
 let loading: Promise<void> | null = null;
 
 export function externalAnimalGeometry(species: string): THREE.BufferGeometry | null {
@@ -105,16 +126,26 @@ export function externalCarGeometry(kind: string): THREE.BufferGeometry | null {
   return carCache.get(kind) ?? null;
 }
 
+export function externalCoasterGeometry(key: string): THREE.BufferGeometry | null {
+  return coasterCache.get(key) ?? null;
+}
+
+export function externalParkGeometry(kind: string): THREE.BufferGeometry | null {
+  return parkCache.get(kind) ?? null;
+}
+
 /** Load and bake every packaged model once. Safe to call multiple times. */
 export function loadExternalModels(): Promise<void> {
   if (loading) return loading;
   loading = (async () => {
     const loader = new GLTFLoader();
-    const jobs: { key: string; spec: ExternalSpec; bucket: "geo" | "animal" | "prop" | "car" }[] = [
+    const jobs: { key: string; spec: ExternalSpec; bucket: "geo" | "animal" | "prop" | "car" | "coaster" | "park" }[] = [
       ...Object.entries(EXTERNAL_BUILDINGS).map(([key, spec]) => ({ key, spec, bucket: "geo" as const })),
       ...Object.entries(EXTERNAL_TREES).map(([key, spec]) => ({ key, spec, bucket: "geo" as const })),
       ...Object.entries(EXTERNAL_PROPS).map(([key, spec]) => ({ key, spec, bucket: "prop" as const })),
       ...Object.entries(EXTERNAL_CARS).map(([key, spec]) => ({ key, spec, bucket: "car" as const })),
+      ...Object.entries(EXTERNAL_COASTER).map(([key, spec]) => ({ key, spec, bucket: "coaster" as const })),
+      ...Object.entries(EXTERNAL_PARK).map(([key, spec]) => ({ key, spec, bucket: "park" as const })),
       ...Object.entries(EXTERNAL_ANIMALS).map(([key, spec]) => ({ key, spec, bucket: "animal" as const })),
     ];
     await Promise.all(
@@ -129,6 +160,10 @@ export function loadExternalModels(): Promise<void> {
             propCache.set(key, geo);
           } else if (bucket === "car") {
             carCache.set(key, geo);
+          } else if (bucket === "coaster") {
+            coasterCache.set(key, geo);
+          } else if (bucket === "park") {
+            parkCache.set(key, geo);
           } else geometryCache.set(key, geo);
         } catch (error) {
           console.warn(`[externalModels] ${key} failed`, error);
