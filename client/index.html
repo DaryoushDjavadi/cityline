@@ -400,13 +400,21 @@
 
         <div id="lobby-home" class="lobby-stage" hidden>
           <div class="lobby-toolbar">
-            <button id="lobby-switch-profile" type="button" class="profile-chip">
-              <span id="lobby-profile-avatar" class="profile-avatar" aria-hidden="true"></span>
-              <span class="profile-chip-copy">
-                <strong id="lobby-profile-label">Profil</strong>
-                <small>wechseln</small>
-              </span>
-            </button>
+            <details id="lobby-profile-panel" class="profile-panel">
+              <summary class="profile-chip" id="lobby-profile-summary">
+                <span id="lobby-profile-avatar" class="profile-avatar" aria-hidden="true"></span>
+                <span class="profile-chip-copy">
+                  <strong id="lobby-profile-label">Profil</strong>
+                  <small id="lobby-profile-hint">Profil öffnen</small>
+                </span>
+                <span class="profile-chip-chevron" aria-hidden="true"></span>
+              </summary>
+              <div class="profile-panel-body">
+                <p class="profile-panel-lead">Geräte-Profil über alle deine Städte hinweg.</p>
+                <dl id="lobby-profile-stats" class="profile-stats"></dl>
+                <button id="lobby-switch-profile" type="button">Profil wechseln</button>
+              </div>
+            </details>
             <form id="lobby-join" class="lobby-join">
               <label class="field">Beitreten
                 <span class="seed-row">

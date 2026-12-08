@@ -152,6 +152,7 @@ import {
   createProfile,
   listProfiles,
   setActiveProfile,
+  profileStats,
   type PlayerProfile,
 } from "../ui/profiles.ts";
 import { isCompactHud, onCompactHudChange } from "../ui/layout.ts";
@@ -580,7 +581,7 @@ export class Game {
     this.resize();
     window.addEventListener("resize", () => this.resize());
     this.hud.setContinueVisible(this.currentProfileCities().length > 0);
-    this.hud.setLevelUnlock(loadUnlockedLevel());
+    this.hud.setLevelUnlock(loadUnlockedLevel(this.profileId));
     this.setBriefOpen(false);
     this.hud.setRosterOpen(false);
     this.hud.setChatOpen(false);
@@ -2743,7 +2744,7 @@ export class Game {
   private startLevel(id: number, coop: boolean): void {
     const level = levelById(id);
     if (!level) return;
-    if (!isLevelOpen(id, loadUnlockedLevel())) {
+    if (!isLevelOpen(id, loadUnlockedLevel(this.profileId))) {
       this.flash("Dieses Level ist noch gesperrt.");
       return;
     }
@@ -2784,7 +2785,7 @@ export class Game {
     this.hud.setMode(mode);
     this.hud.setLobby(false);
     this.hud.setLobbyBackVisible(true);
-    this.hud.setLevelUnlock(loadUnlockedLevel(), id);
+    this.hud.setLevelUnlock(loadUnlockedLevel(this.profileId), id);
     this.beginSession(true);
   }
 
@@ -2842,7 +2843,7 @@ export class Game {
     if (!level) return;
     this.setBriefOpen(true);
     if (won) {
-      const unlocked = unlockAfterWin(level.id);
+      const unlocked = unlockAfterWin(level.id, this.profileId);
       this.hud.setLevelUnlock(unlocked, level.id);
       this.hud.showLevelEnd({
         won: true,
@@ -3054,11 +3055,17 @@ export class Game {
     this.hud.setLobby(true);
     this.hud.setLobbyStage("cities");
     this.hud.setProfiles(listProfiles(localStorage), profile.id);
+    this.hud.setProfileStats(profileStats(localStorage, profile));
     this.hud.setLobbyBackVisible(this.playing);
-    this.hud.setLevelUnlock(loadUnlockedLevel(), this.levelId || null);
+    this.hud.setLevelUnlock(loadUnlockedLevel(profile.id), this.levelId || null);
     this.hud.setRoomName(suggestCityName(this.knownCodes()));
     this.hud.setContinueVisible(this.currentProfileCities().length > 0);
     void this.refreshLobby();
+  }
+
+  private refreshProfileStats(): void {
+    const profile = this.profileId ? listProfiles(localStorage).find((entry) => entry.id === this.profileId) : null;
+    this.hud.setProfileStats(profile ? profileStats(localStorage, profile) : null);
   }
 
   private joinByCode(raw: string): void {
@@ -3164,7 +3171,8 @@ export class Game {
     this.hud.setLobby(true);
     this.hud.setLobbyStage("cities");
     this.hud.setLobbyBackVisible(this.playing && (!fromLevelEnd || !this.levelSettled));
-    this.hud.setLevelUnlock(loadUnlockedLevel(), this.levelId || null);
+    this.hud.setLevelUnlock(loadUnlockedLevel(this.profileId), this.levelId || null);
+    this.refreshProfileStats();
     if (!fromLevelEnd) this.hud.setRoomName(suggestCityName(this.knownCodes()));
     if (fromLevelEnd) this.hud.hideLevelEnd();
     if (this.playKind === "level" && this.mode === "single" && !this.levelSettled) this.rememberWorker(false);
@@ -3207,6 +3215,7 @@ export class Game {
     }
     this.hud.setRooms(mergeRoomLists(local, remote));
     this.hud.setContinueVisible(local.length > 0);
+    this.refreshProfileStats();
   }
 
   private async deleteSavedCity(code: string): Promise<void> {

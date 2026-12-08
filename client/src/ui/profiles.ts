@@ -1,10 +1,26 @@
 /** Local player profiles on this device. Names are not a server login. */
 
+import { LEVEL_COUNT, listCitySlots } from "../../../shared/src/index.ts";
+import { loadUnlockedLevel } from "./levelProgress.ts";
+
 export interface PlayerProfile {
   id: string;
   name: string;
   color: string;
   createdAt: string;
+}
+
+/** Cross-city rollup for one profile on this device. */
+export interface ProfileStats {
+  cities: number;
+  population: number;
+  funds: number;
+  levelUnlocked: number;
+  levelCount: number;
+  /** Cleared campaign levels (unlocked - 1, floored at 0). */
+  levelsCleared: number;
+  createdAt: string;
+  biggestCity: string | null;
 }
 
 export interface ProfileStore {
@@ -127,6 +143,30 @@ export function migrateLegacyName(storage: ProfileStore): PlayerProfile | null {
   } catch {
     return null;
   }
+}
+
+/** Aggregate library + campaign progress for the profile sheet in the lobby. */
+export function profileStats(storage: ProfileStore, profile: PlayerProfile): ProfileStats {
+  const cities = listCitySlots(storage, profile.id);
+  let population = 0;
+  let funds = 0;
+  let biggest: { name: string; population: number } | null = null;
+  for (const city of cities) {
+    population += city.population;
+    funds += city.funds;
+    if (!biggest || city.population > biggest.population) biggest = { name: city.name, population: city.population };
+  }
+  const levelUnlocked = loadUnlockedLevel(profile.id);
+  return {
+    cities: cities.length,
+    population,
+    funds,
+    levelUnlocked: Math.min(levelUnlocked, LEVEL_COUNT),
+    levelCount: LEVEL_COUNT,
+    levelsCleared: Math.max(0, Math.min(LEVEL_COUNT, levelUnlocked - 1)),
+    createdAt: profile.createdAt,
+    biggestCity: biggest && biggest.population > 0 ? biggest.name : null,
+  };
 }
 
 function isProfile(value: unknown): value is PlayerProfile {
