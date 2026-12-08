@@ -434,6 +434,9 @@ export class Game {
   private lastLook = 0;
   private lastDoing = "";
   private lastFocus = "";
+  private lastRideId = -2;
+  private lastRideSeat = -2;
+  private playerSlot = 0;
   private briefOpen = true;
   private rosterOpen = false;
   private chatOpen = false;
@@ -1244,12 +1247,14 @@ export class Game {
       // Tierpark level: its own scene; the city waits (the simulation keeps running).
       this.parkView.frame(dt);
       this.emitPresence(time, true);
+      this.emitRidePresence(time, true);
       requestAnimationFrame((next) => this.frame(next));
       return;
     }
     this.walk.update(dt);
     this.camera.update(dt);
     this.emitPresence(time, false);
+    this.emitRidePresence(time, false);
     const updateStart = performance.now();
     this.view.update(dt, this.camera.target);
     this.view.lastUpdateMs = performance.now() - updateStart;
@@ -2354,6 +2359,7 @@ export class Game {
         this.hud.setMode(`Koop · ${payload.room}`);
         this.lastSave = performance.now();
       }
+      this.playerSlot = payload.slot ?? 0;
       this.renderPlayers(payload.players);
       this.loadChat(payload.chat);
       this.rememberWorker(false);
@@ -2424,6 +2430,9 @@ export class Game {
     this.hud.setPeerCursors([]);
     this.hud.setPeerDoing([]);
     this.view.setPeers([]);
+    this.parkView.setPeers([], { id: "", name: this.hud.playerName(), slot: 0 });
+    this.lastRideId = -2;
+    this.lastRideSeat = -2;
     this.hud.setRoster([], "Du spielst allein.");
     this.parkView.setPeerActivity([]);
     this.resetChat();
@@ -2443,6 +2452,8 @@ export class Game {
 
   private renderPlayers(players: PublicPlayer[]): void {
     this.peers = players;
+    const self = players.find((player) => player.id === this.playerId);
+    if (self) this.playerSlot = self.slot;
     const living = new Set(players.map((player) => player.id));
     for (const id of [...this.remoteCursors.keys()]) {
       if (!living.has(id)) this.remoteCursors.delete(id);
@@ -2467,6 +2478,19 @@ export class Game {
       })),
     );
     const signature = players.map((player) => `${player.id}:${player.name}:${player.doing ?? ""}:${player.focus ?? ""}`).join("|");
+    this.parkView.setPeers(
+      players
+        .filter((player) => player.id !== this.playerId)
+        .map((player) => ({
+          id: player.id,
+          name: player.name,
+          slot: player.slot,
+          rideId: player.rideId ?? -1,
+          rideSeat: player.rideSeat ?? -1,
+        })),
+      { id: this.playerId, name: this.hud.playerName(), slot: this.playerSlot },
+    );
+    const signature = players.map((player) => `${player.id}:${player.name}:${player.rideId ?? -1}:${player.rideSeat ?? -1}`).join("|");
     if (signature === this.rosterSig) return;
     this.rosterSig = signature;
     if (players.length === 0) {
@@ -2483,6 +2507,7 @@ export class Game {
         self: player.id === this.playerId,
         present: true,
         doing: player.doing || undefined,
+        doing: (player.rideId ?? -1) >= 0 ? "Mitfahren" : undefined,
       })),
       players.length > 1 ? "Ihr seid zu zweit in diesem Raum." : "Noch warte auf die zweite Person.",
     );
@@ -2511,6 +2536,15 @@ export class Game {
     this.lastLook = time;
     this.lastDoing = doing;
     this.lastFocus = focus;
+  /** Broadcast camera look + Mitfahren seat so partners see nametags in the train. */
+  private emitRidePresence(time: number, inPark: boolean): void {
+    if (this.mode !== "multi" || !this.socket) return;
+    const ride = inPark ? this.parkView.ridePresence() : { rideId: -1, rideSeat: -1 };
+    const rideChanged = ride.rideId !== this.lastRideId || ride.rideSeat !== this.lastRideSeat;
+    if (!rideChanged && time - this.lastLook < 280) return;
+    this.lastLook = time;
+    this.lastRideId = ride.rideId;
+    this.lastRideSeat = ride.rideSeat;
     let x = this.camera.target.x;
     let z = this.camera.target.z;
     if (inPark) {
@@ -2524,6 +2558,7 @@ export class Game {
       }
     }
     this.socket.emit("look", { x, z, doing, focus });
+    this.socket.emit("look", { x, z, rideId: ride.rideId, rideSeat: ride.rideSeat });
   }
 
   private onTick(message: TickMessage): void {

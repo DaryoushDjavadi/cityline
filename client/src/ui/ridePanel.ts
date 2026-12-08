@@ -666,7 +666,7 @@ export class RidePanel {
         <div class="zoo-chip"><small>Einnahmen</small><b>${euro.format(Math.round(coaster.revenue))} €${live ? ` · ${euro.format(Math.round(live.revenue * PER_DAY))} €/Tag` : ""}</b></div>
       </div>${feedback}`}
       <div class="zoo-actions${this.editing ? " rp-full" : ""}">
-        <button type="button" class="zoo-primary" data-act="ride" ${running ? "" : "disabled"} title="${running ? "In der ersten Reihe mitfahren" : "Erst Testfahrt oder öffnen"}">🎥 Mitfahren</button>
+        <button type="button" class="zoo-primary" data-act="ride" ${running ? "" : "disabled"} title="${running ? "Einsteigen — Mitspieler sehen dich mit Namensschild" : "Erst Testfahrt oder öffnen"}">🎥 Mitfahren</button>
         ${this.editing ? "" : `<button type="button" data-act="edit">✏️ Strecke</button>`}
       </div>
       ${this.editing ? "" : this.paintBlock(coaster)}

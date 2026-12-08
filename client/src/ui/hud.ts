@@ -80,6 +80,7 @@ export interface RosterPlayer {
   self: boolean;
   present: boolean;
   /** What the player is doing right now (ride menu, tool, …). */
+  /** Optional short activity (e.g. Mitfahren). */
   doing?: string;
 }
 

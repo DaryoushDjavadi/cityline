@@ -258,6 +258,10 @@ function carGeometry(): THREE.BufferGeometry {
   return carGeo;
 }
 
+/** Local x/z of the four seats in a car (two rows of two), matching the NPC rider mesh. */
+const SEAT_LOCAL: readonly [number, number][] = [[-0.18, 0.12], [0.18, 0.12], [-0.18, -0.32], [0.18, -0.32]];
+const PLAYER_SHIRTS = [0x3d88c8, 0xe2b15a, 0xe98a5a, 0x3d8a4a];
+
 /** Two rows of two riders with raised arms (vertex colours, no tint). */
 const riderGeos: THREE.BufferGeometry[] = [];
 /** The first `count` (1…4) of a car's riders: two rows of two, arms up (vertex colours, no tint). */
@@ -265,9 +269,8 @@ function riderGeometry(count = 4): THREE.BufferGeometry {
   if (riderGeos[count]) return riderGeos[count];
   const shirts = [0x3d88c8, 0xf0b43c, 0xe98a5a, 0x3d8a4a];
   const hair = [0x3a2418, 0xe0c070, 0x6a3a1a, 0x1a1a1a];
-  const spots: [number, number][] = [[-0.18, 0.12], [0.18, 0.12], [-0.18, -0.32], [0.18, -0.32]];
   const parts: Part[] = [];
-  spots.slice(0, count).forEach(([x, z], k) => {
+  SEAT_LOCAL.slice(0, count).forEach(([x, z], k) => {
     parts.push(box(x, 0.66, z, 0.24, 0.32, 0.18, shirts[k % 4]));
     parts.push(ball(x, 0.94, z + 0.01, 0.12, 0xf0c8a0));
     parts.push(ball(x, 1.0, z - 0.02, 0.115, hair[k % 4], 0.07));
@@ -276,6 +279,82 @@ function riderGeometry(count = 4): THREE.BufferGeometry {
   });
   riderGeos[count] = compose(parts);
   return riderGeos[count];
+}
+
+/** One coop player sitting in a car (body + nametag). */
+export interface PlayerRider {
+  id: string;
+  name: string;
+  coasterId: number;
+  seat: number;
+  slot: number;
+  /** Hide the body (seat camera sits here); nametag stays for chase cams only when false. */
+  hideBody?: boolean;
+}
+
+function playerFigure(shirt: number): THREE.Group {
+  const group = new THREE.Group();
+  const mat = (hex: number) => new THREE.MeshBasicMaterial({ color: hex });
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.34, 0.2), mat(shirt));
+  body.position.set(0, 0.68, 0);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), mat(0xf0c8a0));
+  head.position.set(0, 0.96, 0.02);
+  const hair = new THREE.Mesh(new THREE.SphereGeometry(0.125, 10, 8), mat(0x3a2418));
+  hair.position.set(0, 1.02, -0.02);
+  hair.scale.set(1, 0.7, 1);
+  const armL = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.36, 0.07), mat(0xf0c8a0));
+  armL.position.set(-0.14, 1.02, 0.04);
+  armL.rotation.z = 0.4;
+  const armR = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.36, 0.07), mat(0xf0c8a0));
+  armR.position.set(0.14, 1.02, 0.04);
+  armR.rotation.z = -0.4;
+  group.add(body, head, hair, armL, armR);
+  return group;
+}
+
+function nameTagTexture(name: string): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 256;
+  canvas.height = 64;
+  const g = canvas.getContext("2d")!;
+  g.clearRect(0, 0, 256, 64);
+  g.fillStyle = "rgba(18, 24, 16, 0.88)";
+  g.strokeStyle = "rgba(226, 177, 90, 0.7)";
+  g.lineWidth = 3;
+  const round = 14;
+  g.beginPath();
+  g.moveTo(round, 8);
+  g.arcTo(248, 8, 248, 56, round);
+  g.arcTo(248, 56, 8, 56, round);
+  g.arcTo(8, 56, 8, 8, round);
+  g.arcTo(8, 8, 248, 8, round);
+  g.closePath();
+  g.fill();
+  g.stroke();
+  g.fillStyle = "#f6f1e6";
+  g.font = "bold 28px system-ui, sans-serif";
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  const label = name.trim().slice(0, 18) || "Spieler";
+  g.fillText(label, 128, 34);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+function nameTagSprite(name: string): THREE.Sprite {
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: nameTagTexture(name),
+    transparent: true,
+    depthWrite: false,
+    depthTest: false,
+  }));
+  sprite.center.set(0.5, 0);
+  sprite.scale.set(1.6, 0.4, 1);
+  sprite.position.set(0, 1.35, 0);
+  sprite.renderOrder = 12;
+  sprite.userData.name = name;
+  return sprite;
 }
 
 interface Train {
@@ -322,10 +401,20 @@ export class CoasterLayer {
   posts: { x: number; z: number; top: number }[] = [];
   /** Occupancy grid from the last setCoasters, used to keep ghost supports off illegal ground. */
   private grid: Uint8Array | null = null;
-  /** Coaster ridden in first person: its front riders are hidden (the camera sits there). */
+  /** Coaster ridden in first person: NPC riders in the local seat car are thinned; player body may hide. */
   riding = -1;
+  /** Local seat while Mitfahren (−1 = none); used to hide the own body in the seat camera. */
+  ridingSeat = -1;
+  private playerRiders: PlayerRider[] = [];
+  private readonly playerNodes = new Map<string, { root: THREE.Group; body: THREE.Group; tag: THREE.Sprite; name: string; shirt: number }>();
+  private readonly playersRoot = new THREE.Group();
   private readonly m = new THREE.Matrix4();
   private readonly color = new THREE.Color();
+  private readonly seatBasis = new THREE.Matrix4();
+  private readonly seatPos = new THREE.Vector3();
+  private readonly seatX = new THREE.Vector3();
+  private readonly seatY = new THREE.Vector3();
+  private readonly seatZ = new THREE.Vector3();
 
   constructor(private readonly scene: THREE.Scene, material: THREE.Material, low: boolean) {
     this.track = new THREE.Mesh(new THREE.BufferGeometry(), material);
@@ -353,7 +442,48 @@ export class CoasterLayer {
     this.stationGhost = new THREE.Mesh(mergeSimple([ghostGeo, arrow]), new THREE.MeshBasicMaterial({ color: 0x7cd67c, transparent: true, opacity: 0.5, depthWrite: false }));
     this.stationGhost.visible = false;
     this.stationGhost.renderOrder = 4;
-    scene.add(this.track, this.cars, ...this.riders, this.preview, this.marker, this.stationGhost, this.signs);
+    scene.add(this.track, this.cars, ...this.riders, this.preview, this.marker, this.stationGhost, this.signs, this.playersRoot);
+  }
+
+  /** Coop Mitfahrer: who sits where (nametag over the head). */
+  setPlayerRiders(riders: PlayerRider[]): void {
+    this.playerRiders = riders;
+    const kept = new Set(riders.map((rider) => rider.id));
+    for (const [id, node] of this.playerNodes) {
+      if (kept.has(id)) continue;
+      this.playersRoot.remove(node.root);
+      const map = node.tag.material.map;
+      node.tag.material.dispose();
+      map?.dispose();
+      node.body.traverse((object) => {
+        const mesh = object as THREE.Mesh;
+        if (mesh.isMesh) {
+          mesh.geometry?.dispose();
+          (mesh.material as THREE.Material)?.dispose();
+        }
+      });
+      this.playerNodes.delete(id);
+    }
+    for (const rider of riders) {
+      let node = this.playerNodes.get(rider.id);
+      const shirt = PLAYER_SHIRTS[rider.slot % PLAYER_SHIRTS.length];
+      if (!node) {
+        const body = playerFigure(shirt);
+        const tag = nameTagSprite(rider.name);
+        const root = new THREE.Group();
+        root.add(body, tag);
+        this.playersRoot.add(root);
+        node = { root, body, tag, name: rider.name, shirt };
+        this.playerNodes.set(rider.id, node);
+      } else if (node.name !== rider.name) {
+        const map = node.tag.material.map;
+        node.tag.material.map = nameTagTexture(rider.name);
+        node.tag.material.needsUpdate = true;
+        map?.dispose();
+        node.tag.userData.name = rider.name;
+        node.name = rider.name;
+      }
+    }
   }
 
   /** The name signs on the stations: lettering on both sides of the roof ridge. */
@@ -738,6 +868,7 @@ export class CoasterLayer {
       mesh.instanceMatrix.needsUpdate = true;
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     });
+    this.placePlayerRiders();
   }
 
   private carMatrix(path: TrackPath, s: number, out: THREE.Matrix4): void {
@@ -750,17 +881,64 @@ export class CoasterLayer {
     out.setPosition(at.x + y.x * 0.08, at.y + y.y * 0.08, at.z + y.z * 0.08);
   }
 
-  /** Front seat of a running train (for the ride camera), or null. */
-  pose(id: number): RidePose | null {
+  /** Place coop player figures + nametags in their seats. */
+  private placePlayerRiders(): void {
+    for (const rider of this.playerRiders) {
+      const node = this.playerNodes.get(rider.id);
+      const train = this.trains.get(rider.coasterId);
+      if (!node || !train || !train.path.closed) {
+        if (node) node.root.visible = false;
+        continue;
+      }
+      const maxSeats = Math.max(1, train.cars * 4);
+      const seat = ((rider.seat % maxSeats) + maxSeats) % maxSeats;
+      if (!this.seatMatrix(train, seat, this.seatBasis)) {
+        node.root.visible = false;
+        continue;
+      }
+      node.root.visible = true;
+      node.root.matrixAutoUpdate = false;
+      node.root.matrix.copy(this.seatBasis);
+      const hide = !!rider.hideBody;
+      node.body.visible = !hide;
+      node.tag.visible = !hide;
+    }
+  }
+
+  /** World matrix of a seat (car orientation at the seat's arc). */
+  private seatMatrix(train: Train, seat: number, out: THREE.Matrix4): boolean {
+    const car = Math.floor(seat / 4);
+    const local = seat % 4;
+    const [lx, lz] = SEAT_LOCAL[local] ?? SEAT_LOCAL[0];
+    const arc = train.s - car * CAR_GAP - 0.5;
+    this.carMatrix(train.path, arc, out);
+    this.seatX.setFromMatrixColumn(out, 0);
+    this.seatY.setFromMatrixColumn(out, 1);
+    this.seatZ.setFromMatrixColumn(out, 2);
+    this.seatPos.setFromMatrixPosition(out);
+    this.seatPos.addScaledVector(this.seatX, lx).addScaledVector(this.seatZ, lz);
+    out.setPosition(this.seatPos);
+    return true;
+  }
+
+  /**
+   * Seat camera pose for Mitfahren. Seat 0 matches the classic front-left view; other seats sit
+   * beside/behind in the same car layout.
+   */
+  pose(id: number, seat = 0): RidePose | null {
     const train = this.trains.get(id);
     if (!train || !train.path.closed) return null;
-    const at = pointAt(train.path, train.s - 0.45);
-    const ahead = pointAt(train.path, train.s + 0.9);
-    const up = new THREE.Vector3(...at.up);
-    // Look slightly ahead along the track so crests and loop entries read early.
-    const forward = new THREE.Vector3(...at.t).multiplyScalar(0.55).add(new THREE.Vector3(...ahead.t).multiplyScalar(0.45)).normalize();
-    const position = new THREE.Vector3(at.x, at.y, at.z).addScaledVector(up, 0.86).addScaledVector(forward, 0.1);
-    return { position, forward, up, kmh: Math.round(train.speed * UNIT_M * 3.6) };
+    const maxSeats = Math.max(1, train.cars * 4);
+    const index = ((seat % maxSeats) + maxSeats) % maxSeats;
+    if (!this.seatMatrix(train, index, this.seatBasis)) return null;
+    this.seatX.setFromMatrixColumn(this.seatBasis, 0);
+    this.seatY.setFromMatrixColumn(this.seatBasis, 1);
+    this.seatZ.setFromMatrixColumn(this.seatBasis, 2);
+    this.seatPos.setFromMatrixPosition(this.seatBasis);
+    const ahead = pointAt(train.path, train.s - Math.floor(index / 4) * CAR_GAP + 0.9);
+    const forward = this.seatZ.clone().multiplyScalar(0.55).add(new THREE.Vector3(...ahead.t).multiplyScalar(0.45)).normalize();
+    const position = this.seatPos.clone().addScaledVector(this.seatY, 0.86).addScaledVector(forward, 0.08);
+    return { position, forward, up: this.seatY.clone(), kmh: Math.round(train.speed * UNIT_M * 3.6) };
   }
 
   /** A point on the centre line, `ds` along the arc from the train's lead position (negative = behind). */
@@ -978,9 +1156,10 @@ export class CoasterLayer {
   }
 
   dispose(): void {
+    this.setPlayerRiders([]);
     this.track.geometry.dispose();
     this.preview.geometry.dispose();
-    this.scene.remove(this.track, this.cars, ...this.riders, this.preview, this.marker, this.stationGhost, this.signs);
+    this.scene.remove(this.track, this.cars, ...this.riders, this.preview, this.marker, this.stationGhost, this.signs, this.playersRoot);
     this.signKey = "";
     for (const mat of this.signMaterials.splice(0)) {
       mat.map?.dispose();

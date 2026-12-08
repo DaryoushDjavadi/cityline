@@ -4,6 +4,7 @@ import { applyCommand, createCity, tierparkCells } from "../../shared/src/city.t
 import { uniqueCells } from "../../shared/src/grid.ts";
 import { createLevelCity, evaluateLevel, isLevelRoom, levelById, levelRoomCode, parseLevelRoom } from "../../shared/src/levels.ts";
 import { CHAT_HISTORY, cleanChat, cleanClientId, cleanDoing, cleanFocus, cleanName, cleanRoom, commandCells, parseCommand, type ChatMessage, type LevelSync } from "../../shared/src/protocol.ts";
+import { CHAT_HISTORY, cleanChat, cleanClientId, cleanName, cleanRideId, cleanRideSeat, cleanRoom, commandCells, parseCommand, type ChatMessage, type LevelSync } from "../../shared/src/protocol.ts";
 import { buildMeta, refreshUtilities, stepSimulation } from "../../shared/src/sim.ts";
 import { packCells, ServiceKind, writeCity, type CityState, type Command, type PublicPlayer } from "../../shared/src/types.ts";
 import { deleteCity, loadCity, peekAuth, peekSave, readThumb, saveCity, savedRooms, type RoomListing } from "./persist.ts";
@@ -25,6 +26,8 @@ interface Player {
   lookZ: number;
   doing: string;
   focus: string;
+  rideId: number;
+  rideSeat: number;
 }
 
 interface Room {
@@ -189,6 +192,7 @@ export function attachCityServer(io: Server): {
     socket.on("look", (payload: unknown) => {
       if (!joined) return;
       const body = payload as { x?: unknown; z?: unknown; doing?: unknown; focus?: unknown };
+      const body = payload as { x?: unknown; z?: unknown; rideId?: unknown; rideSeat?: unknown };
       const x = Number(body?.x);
       const z = Number(body?.z);
       let changed = false;
@@ -216,6 +220,15 @@ export function attachCityServer(io: Server): {
         }
       }
       // Always refresh peers when look arrives with coords (camera follow), or when activity changed.
+      if ("rideId" in body || "rideSeat" in body) {
+        const rideId = cleanRideId(body.rideId);
+        const rideSeat = rideId < 0 ? -1 : cleanRideSeat(body.rideSeat);
+        if (rideId !== joined.player.rideId || rideSeat !== joined.player.rideSeat) {
+          joined.player.rideId = rideId;
+          joined.player.rideSeat = rideSeat;
+          changed = true;
+        }
+      }
       if (changed || (Number.isFinite(x) && Number.isFinite(z))) broadcastPlayers(joined.room);
     });
 
@@ -432,6 +445,8 @@ function seatPlayer(room: Room, socket: Socket, name: string, clientId: string):
     lookZ: 0,
     doing: "",
     focus: "city",
+    rideId: -1,
+    rideSeat: -1,
   };
   room.players.push(player);
   return player;
@@ -466,6 +481,8 @@ function publicPlayers(room: Room): PublicPlayer[] {
     lookZ: player.lookZ,
     doing: player.doing,
     focus: player.focus,
+    rideId: player.rideId,
+    rideSeat: player.rideSeat,
   }));
 }
 

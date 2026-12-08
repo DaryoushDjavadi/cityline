@@ -95,6 +95,18 @@ export function cleanFocus(value: unknown): string {
   if (typeof value !== "string") return "";
   const focus = value.trim().toLowerCase().replace(/[^a-z0-9:_-]/g, "").slice(0, 32);
   return focus;
+/** Coaster id for coop Mitfahren (−1 = not riding). */
+export function cleanRideId(value: unknown): number {
+  const id = Math.floor(Number(value));
+  if (!Number.isFinite(id) || id < 0 || id > 999) return -1;
+  return id;
+}
+
+/** Seat index on a coaster (0…31); −1 when not riding. */
+export function cleanRideSeat(value: unknown): number {
+  const seat = Math.floor(Number(value));
+  if (!Number.isFinite(seat) || seat < 0 || seat > 31) return -1;
+  return seat;
 }
 
 export interface CursorPayload {
