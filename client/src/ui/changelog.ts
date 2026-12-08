@@ -7,6 +7,15 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.80",
+    at: "8. Dez 2026, 19:55 Uhr",
+    title: "Regen leiser",
+    items: [
+      "Regen-Ambience ist deutlich leiser und weicher — weniger Zischen, weniger Wind-Boost bei Regen.",
+    ],
+  },
+
+  {
     version: "0.79",
     at: "7. Dez 2026, 00:47 Uhr",
     title: "Stadt mit einem Tipp starten",
