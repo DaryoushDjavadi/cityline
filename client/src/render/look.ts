@@ -117,12 +117,14 @@ export function seaMaterial(): THREE.ShaderMaterial {
       void main() {
         vec3 shifted = position;
         float wave = sin(position.x * 0.018 + uTime * 0.28) * 0.09
-          + sin(position.z * 0.014 - uTime * 0.22) * 0.06;
+          + sin(position.z * 0.014 - uTime * 0.22) * 0.06
+          + sin(position.x * 0.055 - position.z * 0.04 + uTime * 0.85) * 0.035
+          + sin(position.z * 0.07 + position.x * 0.03 - uTime * 0.7) * 0.028;
         shifted.y += wave;
         vNormalW = normalize(vec3(
-          -cos(position.x * 0.018 + uTime * 0.28) * 0.018,
+          -cos(position.x * 0.018 + uTime * 0.28) * 0.018 - cos(position.x * 0.055 - position.z * 0.04 + uTime * 0.85) * 0.055,
           1.0,
-          -cos(position.z * 0.014 - uTime * 0.22) * 0.014
+          -cos(position.z * 0.014 - uTime * 0.22) * 0.014 - cos(position.z * 0.07 + position.x * 0.03 - uTime * 0.7) * 0.07
         ));
         vec4 world = modelMatrix * vec4(shifted, 1.0);
         vWorld = world.xyz;
@@ -152,8 +154,14 @@ export function seaMaterial(): THREE.ShaderMaterial {
           land = texture2D(uLand, uv).r;
         }
         float nearShore = smoothstep(0.02, 0.42, land);
-        float foam = smoothstep(0.18, 0.36, land) * smoothstep(0.5, 0.34, land);
-        foam *= 0.55 + 0.45 * sin(uTime * 1.7 + vWorld.x * 0.31 + vWorld.z * 0.27);
+        float foam = smoothstep(0.16, 0.34, land) * smoothstep(0.52, 0.3, land);
+        foam *= 0.5 + 0.5 * sin(uTime * 1.7 + vWorld.x * 0.31 + vWorld.z * 0.27);
+        // Rolling whitewater bands that wash onto the beach.
+        float surf = smoothstep(0.06, 0.3, land) * smoothstep(0.5, 0.22, land);
+        float roll = sin(land * 34.0 - uTime * 2.6 + vWorld.x * 0.09 + vWorld.z * 0.07);
+        float wash = surf * smoothstep(0.05, 0.9, roll);
+        float lace = surf * smoothstep(0.55, 0.95, sin(land * 52.0 + uTime * 3.1 + vWorld.z * 0.12));
+        foam = max(foam, wash * 0.95 + lace * 0.55);
         vec3 color = mix(uDeep, uMid, 0.38);
         color = mix(color, uShallow, 0.16);
         color = mix(color, uLagoon, nearShore * mix(0.92, 0.35, uNight));
@@ -169,7 +177,9 @@ export function seaMaterial(): THREE.ShaderMaterial {
           * (1.0 - smoothstep(380.0, 1200.0, dist));
         vec3 glitter = mix(vec3(1.0, 0.86, 0.55), vec3(0.78, 0.88, 1.0), uNight);
         color += glitter * (spec * 0.12 * (1.0 - smoothstep(320.0, 980.0, dist)) + streak * mix(0.22, 0.08, uNight));
-        color = mix(color, vec3(0.94, 0.98, 1.0), foam * mix(0.45, 0.12, uNight));
+        // Specular sparkle on breaking crests near the shore.
+        color += vec3(0.92, 0.97, 1.0) * wash * mix(0.18, 0.05, uNight) * (0.4 + 0.6 * spec);
+        color = mix(color, vec3(0.95, 0.98, 1.0), foam * mix(0.62, 0.18, uNight));
         vec3 ray = normalize(vWorld - cameraPosition);
         float horizonFade = smoothstep(0.002, -0.003, ray.y) * smoothstep(1500.0, 2800.0, dist);
         vec3 hazeCol = mix(uMid, uHorizon, mix(0.32, 0.1, uNight));

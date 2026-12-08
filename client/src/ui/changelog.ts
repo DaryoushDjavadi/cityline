@@ -7,6 +7,16 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.85",
+    at: "8. Dez 2026, 20:35 Uhr",
+    title: "Kleine Brandung am Ufer",
+    items: [
+      "Am Strand und an der Küste rollt jetzt weiches Weißwasser an: kurze Schaumstreifen und hellere Wellenbänder im Meer, die zur Insel hinlaufen.",
+      "Auf Schonend bleibt die schwere Schaum-Animation aus; die leichte Bewegung im Wasser bleibt.",
+    ],
+  },
+
+  {
     version: "0.79",
     at: "7. Dez 2026, 00:47 Uhr",
     title: "Stadt mit einem Tipp starten",
