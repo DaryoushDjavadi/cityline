@@ -183,6 +183,7 @@ export interface HudControls {
   onNameReady: (name: string) => void;
   onTogglePan: () => void;
   onToggleOrbit: () => void;
+  onCycleOverlay: () => void;
   onCompactPanel: (panel: "menu" | "demand" | "stats") => void;
   onRoomNameChange?: (name: string) => void;
   onQuality: (preset: "auto" | "high" | "medium" | "low") => void;
@@ -272,7 +273,8 @@ export function createHud(events: HudControls): Hud {
   const togglePan = requiredButton("#toggle-pan");
   const togglePanHud = requiredButton("#toggle-pan-hud");
   const toggleOrbit = requiredButton("#toggle-orbit");
-  const toggleOrbitHud = requiredButton("#toggle-orbit-hud");
+  const toggleOverlayHud = requiredButton("#toggle-overlay-hud");
+  const overlayHudLabel = required("#overlay-hud-label");
   const inspectHud = requiredButton("#tool-inspect-hud");
   const buildCursorHint = required("#build-cursor-hint");
   const toggleDemand = requiredButton("#toggle-demand");
@@ -489,7 +491,7 @@ export function createHud(events: HudControls): Hud {
       paintMenu();
     }
   });
-  toggleOrbitHud.addEventListener("click", () => events.onToggleOrbit());
+  toggleOverlayHud.addEventListener("click", () => events.onCycleOverlay());
   for (const overlay of ["zones", "power", "water"] as const) {
     const input = document.querySelector<HTMLInputElement>(`#ov-${overlay}`);
     input?.addEventListener("change", () => events.onOverlay(overlay, input.checked));
@@ -1190,6 +1192,12 @@ export function createHud(events: HudControls): Hud {
       if (zones) zones.checked = overlays.zones;
       if (power) power.checked = overlays.power;
       if (water) water.checked = overlays.water;
+      const mode = overlayCycleMode(overlays);
+      toggleOverlayHud.dataset.overlay = mode;
+      const labels = { off: "Aus", zones: "Zonen", power: "Strom", water: "Wasser" } as const;
+      overlayHudLabel.textContent = labels[mode];
+      toggleOverlayHud.setAttribute("aria-label", `Ansicht: ${labels[mode]}`);
+      toggleOverlayHud.title = "Ansicht wechseln (Zonen, Strom, Wasser, aus)";
     },
     setQuality(preset) {
       if (gfx) gfx.value = preset;
@@ -1238,8 +1246,6 @@ export function createHud(events: HudControls): Hud {
     setOrbitMode(on) {
       toggleOrbit.classList.toggle("active", on);
       toggleOrbit.setAttribute("aria-pressed", String(on));
-      toggleOrbitHud.classList.toggle("active", on);
-      toggleOrbitHud.setAttribute("aria-pressed", String(on));
       document.body.dataset.orbit = on ? "on" : "off";
     },
     setBuildCursor(view) {
@@ -1814,6 +1820,17 @@ function roomRow(entry: RoomCard, options: {
   actions.append(solo, coop, remove);
   row.append(card, actions);
   return row;
+}
+
+function overlayCycleMode(overlays: { zones: boolean; power: boolean; water: boolean }): "off" | "zones" | "power" | "water" {
+  if (overlays.power && !overlays.water && !overlays.zones) return "power";
+  if (overlays.water && !overlays.power && !overlays.zones) return "water";
+  if (overlays.zones && !overlays.power && !overlays.water) return "zones";
+  if (!overlays.zones && !overlays.power && !overlays.water) return "off";
+  if (overlays.power) return "power";
+  if (overlays.water) return "water";
+  if (overlays.zones) return "zones";
+  return "off";
 }
 
 function formatSavedAt(iso?: string): string | null {

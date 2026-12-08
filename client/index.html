@@ -128,6 +128,10 @@
           <svg class="hud-icon sound-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4Z"/><path d="M15.5 9.2a4 4 0 0 1 0 5.6M18 6.8a7.4 7.4 0 0 1 0 10.4"/></svg>
           <svg class="hud-icon sound-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4Z"/><path d="m15.5 9.5 5 5M20.5 9.5l-5 5"/></svg>
         </button>
+        <button id="toggle-demand" class="hud-btn compact-only" type="button" aria-expanded="false" aria-label="Einstellungen" title="Einstellungen">
+          <svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3.5v2.2M12 18.3v2.2M3.5 12h2.2M18.3 12h2.2M6.1 6.1l1.6 1.6M16.3 16.3l1.6 1.6M6.1 17.9l1.6-1.6M16.3 7.7l1.6-1.6"/></svg>
+          <span class="hud-text">Einstell.</span>
+        </button>
         <button id="toggle-stats" class="hud-btn" type="button" aria-expanded="true" aria-controls="city-stats" aria-label="Werte ausblenden" title="Werte ausblenden">
           <svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="12" r="3"/><circle cx="16" cy="12" r="3"/><path d="M5 12h3M16 12h3"/></svg>
           <span class="hud-text">Werte</span>
@@ -162,21 +166,22 @@
             <svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="4.6" r="2"/><path d="M12 7.6v6M12 9.4l-3.6 2.4M12 9.4l3.4 2.2M12 13.6l-3 6.4M12 13.6l3 6.4"/></svg>
             <span class="hud-text">Zu Fuß</span>
           </button>
-          <button id="tool-inspect-hud" class="hud-btn compact-only" type="button" data-tool="inspect" aria-pressed="true" aria-label="Lupe" title="Lupe">
+        </div>
+        <div class="dock-look compact-only" aria-label="Karte">
+          <button id="tool-inspect-hud" class="hud-btn" type="button" data-tool="inspect" aria-pressed="true" aria-label="Lupe" title="Lupe">
             <svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15.5 15.5 4 4"/></svg>
             <span class="hud-text">Lupe</span>
           </button>
-          <button id="toggle-pan-hud" class="hud-btn compact-only" type="button" aria-pressed="false" aria-label="Verschieben" title="Verschieben">
+          <button id="toggle-pan-hud" class="hud-btn" type="button" aria-pressed="false" aria-label="Verschieben" title="Verschieben">
             <svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 11.2V7.4a1.4 1.4 0 0 1 2.8 0V11"/><path d="M10.8 10.6V6.6a1.4 1.4 0 0 1 2.8 0V11"/><path d="M13.6 11V8.3a1.4 1.4 0 0 1 2.8 0V13.2c0 3.2-1.9 5.6-5.2 5.6S6 16.4 6 13.2v-2.4a1.4 1.4 0 0 1 2.8 0V11.2"/></svg>
-            <span class="hud-text">Verschieben</span>
+            <span class="hud-text">Schieben</span>
           </button>
-          <button id="toggle-orbit-hud" class="hud-btn compact-only" type="button" aria-pressed="false" aria-label="Drehen" title="Drehen">
-            <svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5a7 7 0 1 1-6.3 4"/><path d="M5.5 5.5v3.8h3.8"/></svg>
-            <span class="hud-text">Drehen</span>
-          </button>
-          <button id="toggle-demand" class="hud-btn compact-only" type="button" aria-expanded="false" aria-label="Nachfrage" title="Nachfrage">
-            <svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 18V10M10 18V6M15 18v-7M20 18V8"/></svg>
-            <span class="hud-text">Nachfrage</span>
+          <button id="toggle-overlay-hud" class="hud-btn" type="button" data-overlay="zones" aria-label="Ansicht: Zonen" title="Ansicht wechseln (Zonen, Strom, Wasser, aus)">
+            <svg class="hud-icon ov-off" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="m7.5 7.5 9 9"/></svg>
+            <svg class="hud-icon ov-zones" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h7v7H4Z"/><path d="M13 6h7v7h-7Z"/><path d="M4 15h7v5H4Z"/><path d="M13 15h7v5h-7Z"/></svg>
+            <svg class="hud-icon ov-power" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 6 13h5l-1 9 8-12h-5Z"/></svg>
+            <svg class="hud-icon ov-water" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3s6 6.5 6 10.5a6 6 0 0 1-12 0C6 9.5 12 3 12 3Z"/></svg>
+            <span class="hud-text" id="overlay-hud-label">Zonen</span>
           </button>
         </div>
         <button id="toggle-rail" class="menu-toggle" type="button" aria-expanded="true" aria-pressed="true" aria-controls="rail" title="Baumenü">
@@ -229,7 +234,7 @@
     </div>
     <aside id="demand">
       <header class="panel-head">
-        <p>Nachfrage & Einstellungen</p>
+        <p>Einstellungen</p>
         <button id="demand-close" class="compact-only" type="button" aria-label="Schließen">×</button>
       </header>
       <label>Wohnen <b id="dem-r">0</b><i id="bar-r"></i></label>
@@ -237,9 +242,11 @@
       <label>Industrie <b id="dem-i">0</b><i id="bar-i"></i></label>
       <p id="dem-note">Ab 25 Nachfrage gibt es beim Bauen bis zu 40 % zurück. Nahrung kommt vom Bauernhof mit Arbeitern. Neue Städte brauchen kaum welche; ein Hof mit ein oder zwei Leuten reicht am Anfang.</p>
       <div class="overlays">
-        <label><input id="ov-zones" type="checkbox" checked /> Zonen</label>
-        <label><input id="ov-power" type="checkbox" /> Stromnetz</label>
-        <label><input id="ov-water" type="checkbox" /> Wassernetz</label>
+        <div class="overlay-nets">
+          <label><input id="ov-zones" type="checkbox" checked /> Zonen</label>
+          <label><input id="ov-power" type="checkbox" /> Stromnetz</label>
+          <label><input id="ov-water" type="checkbox" /> Wassernetz</label>
+        </div>
         <label class="gfx-field">Grafik
           <select id="gfx-quality">
             <option value="auto">Auto</option>

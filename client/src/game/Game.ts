@@ -348,6 +348,7 @@ export class Game {
     onNameReady: (value) => this.acceptName(value),
     onTogglePan: () => this.setPanMode(!this.panMode),
     onToggleOrbit: () => this.setOrbitMode(!this.orbitMode),
+    onCycleOverlay: () => this.cycleOverlay(),
     onCompactPanel: (panel) => this.onCompactPanel(panel),
     onRoomNameChange: (value) => saveLastRoomName(value),
     onQuality: (preset) => this.setQuality(preset),
@@ -1416,6 +1417,38 @@ export class Game {
       this.hideBuildCursor();
     }
     this.refreshHint();
+  }
+
+  /** Handy: one button cycles Zonen → Strom → Wasser → aus. */
+  private cycleOverlay(): void {
+    const order = ["zones", "power", "water", "off"] as const;
+    const current =
+      this.overlays.power && !this.overlays.water && !this.overlays.zones
+        ? "power"
+        : this.overlays.water && !this.overlays.power && !this.overlays.zones
+          ? "water"
+          : this.overlays.zones && !this.overlays.power && !this.overlays.water
+            ? "zones"
+            : !this.overlays.zones && !this.overlays.power && !this.overlays.water
+              ? "off"
+              : this.overlays.power
+                ? "power"
+                : this.overlays.water
+                  ? "water"
+                  : this.overlays.zones
+                    ? "zones"
+                    : "off";
+    const next = order[(order.indexOf(current) + 1) % order.length]!;
+    this.overlays = {
+      zones: next === "zones",
+      power: next === "power",
+      water: next === "water",
+    };
+    saveOverlays(this.overlays);
+    this.hud.setOverlays(this.overlays);
+    this.publish();
+    const labels = { off: "Keine Netze/Zonen", zones: "Zonen", power: "Stromnetz", water: "Wassernetz" } as const;
+    this.flash(labels[next]);
   }
 
   private hideBuildCursor(): void {

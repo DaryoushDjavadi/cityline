@@ -7,6 +7,16 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.80",
+    at: "8. Dez 2026, 20:15 Uhr",
+    title: "Handy-Leiste schlanker",
+    items: [
+      "Unten weniger Buttons: Drehen (Orbit) entfällt am Handy — zwei Finger reichen. Nachfrage/Einstellungen sitzen oben als Zahnrad, nicht mehr in der Bauleiste.",
+      "Ein gemeinsamer Ansichts-Button wechselt Zonen, Stromnetz, Wassernetz und aus. Lupe und Schieben stehen etwas abgesetzt neben dem Baumenü.",
+    ],
+  },
+
+  {
     version: "0.79",
     at: "7. Dez 2026, 00:47 Uhr",
     title: "Stadt mit einem Tipp starten",
