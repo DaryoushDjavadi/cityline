@@ -7,6 +7,16 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.80",
+    at: "8. Dez 2026, 19:55 Uhr",
+    title: "Leitungen über versorgte Gebäude anschließen",
+    items: [
+      "Strom und Wasser: Sobald deine Leitung oder dein Rohr ein Gebäude berührt, das schon versorgt ist, bist du am Netz. Das Gebäude leitet weiter — du musst nicht um jedes Haus herum eine eigene Leitung legen.",
+      "Ein neues Gebäude direkt neben einem versorgten Gebäude (Haus, Laden, Fabrik, Flughafen …) gilt ebenfalls als versorgt, auch ohne eigene Leitung auf der Kante. Kraftwerk, Wasserwerk, Leitungen und Rohre wie bisher.",
+    ],
+  },
+
+  {
     version: "0.79",
     at: "7. Dez 2026, 00:47 Uhr",
     title: "Stadt mit einem Tipp starten",

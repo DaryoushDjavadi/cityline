@@ -18,7 +18,7 @@ export const SERVICES: Record<number, ServiceInfo> = {
     cost: COST.power,
     upkeep: 22,
     radius: 0,
-    blurb: "Liefert Strom. Gebäude gelten als versorgt, wenn sie eine Leitung oder das Kraftwerk im Umkreis von einem Feld berühren.",
+    blurb: "Liefert Strom. Versorgt ist ein Gebäude, wenn Leitung, Kraftwerk oder ein schon versorgtes Gebäude direkt daneben liegt. Leitungen, die ein versorgtes Gebäude berühren, sind ans Netz angeschlossen.",
   },
   [ServiceKind.Water]: {
     kind: ServiceKind.Water,
@@ -26,7 +26,7 @@ export const SERVICES: Record<number, ServiceInfo> = {
     cost: COST.water,
     upkeep: 16,
     radius: 0,
-    blurb: "Speist Wasser. Gebäude gelten als versorgt, wenn sie ein Rohr oder das Wasserwerk im Umkreis von einem Feld berühren.",
+    blurb: "Speist Wasser. Versorgt ist ein Gebäude, wenn Rohr, Wasserwerk oder ein schon versorgtes Gebäude direkt daneben liegt. Rohre, die ein versorgtes Gebäude berühren, sind ans Netz angeschlossen.",
   },
   [ServiceKind.School]: {
     kind: ServiceKind.School,
