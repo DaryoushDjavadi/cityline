@@ -2231,6 +2231,9 @@ input:focus-visible, button:focus-visible {
     padding-left: 8px;
     border-left: 1px solid rgba(232, 205, 150, 0.28);
   }
+  /* Zu Fuß: am Handy per Dreifachtipp, kein eigener Knopf. */
+  #toggle-walk { display: none !important; }
+  .pk-walkbtn { display: none !important; }
   .overlay-nets { display: none; }
   #toggle-rail {
     position: relative;

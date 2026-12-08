@@ -440,6 +440,10 @@ export class Game {
   private lastBuildTap = 0;
   private lastLookTap = 0;
   private lastLookCell = -1;
+  /** Compact HUD: three quick taps on the same cell enter Zu Fuß there. */
+  private walkTapAt = 0;
+  private walkTapCell = -1;
+  private walkTapCount = 0;
   private buildCursorOn = false;
 
   constructor(private readonly canvas: HTMLCanvasElement) {
@@ -1571,7 +1575,7 @@ export class Game {
           : "Ziehen verschiebt die Karte ohne zu drehen. Nochmal Verschieben beendet den Modus. Doppelklick auf Gebäude zoomt nah ran."
         : compact
           ? this.tool === "inspect"
-            ? "Ein Finger tippt. Ziehen mit der Lupe verschiebt, zwei Finger zoomen. Doppeltipp auf Gebäude zoomt nah ran."
+            ? "Ein Finger tippt. Ziehen mit der Lupe verschiebt, zwei Finger zoomen. Doppeltipp auf Gebäude zoomt nah ran. Dreimal auf eine Straße tippen: Zu Fuß."
             : ""
           : this.tool === "inspect"
             ? "Doppelklick auf Gebäude zoomt nah ran. Rechte Taste oder Drehen schaut um, Verschieben schiebt, Mausrad zoomt, Q/E dreht, WASD fährt."
@@ -1785,9 +1789,15 @@ export class Game {
     this.camera.end();
     this.inspectDown = null;
     if (cameraDrag && event.button === 0) {
-      if (!dragged && (this.panMode || this.orbitMode) && this.tryZoomToBuilding()) {
-        this.anchor = null;
-        return;
+      if (!dragged && (this.panMode || this.orbitMode)) {
+        if (this.tryTripleWalk(this.anchor ?? this.pick(event))) {
+          this.anchor = null;
+          return;
+        }
+        if (this.tryZoomToBuilding()) {
+          this.anchor = null;
+          return;
+        }
       }
       this.cancelStroke(false);
       this.anchor = null;
@@ -1801,6 +1811,10 @@ export class Game {
       return;
     }
     if (this.tool === "inspect") {
+      if (!dragged && this.tryTripleWalk(this.anchor ?? this.pick(event))) {
+        this.anchor = null;
+        return;
+      }
       if (this.tryZoomToBuilding()) {
         this.pickInspect();
         this.anchor = null;
@@ -1869,6 +1883,31 @@ export class Game {
     this.lastLookTap = now;
     this.lastLookCell = index;
     return false;
+  }
+
+  /** Handy: three quick taps on the same cell start Zu Fuß there (no walk button). */
+  private tryTripleWalk(cell: { x: number; y: number } | null): boolean {
+    if (!isCompactHud() || this.walk.active || this.parkView.isOpen || this.walkStart.open) return false;
+    if (!cell) return false;
+    const index = cellIndex(this.city, cell.x, cell.y);
+    const now = performance.now();
+    if (this.walkTapCell === index && now - this.walkTapAt < 450) this.walkTapCount += 1;
+    else this.walkTapCount = 1;
+    this.walkTapCell = index;
+    this.walkTapAt = now;
+    if (this.walkTapCount < 3) return false;
+    this.walkTapCount = 0;
+    this.walkTapCell = -1;
+    this.walkTapAt = 0;
+    this.lastLookTap = 0;
+    this.lastLookCell = -1;
+    const start = cityWalkAt(this.city, cell.x, cell.y, this.camera.azimuth);
+    if (!start) {
+      this.flash("Hier kann man nicht laufen. Dreimal schnell auf eine Straße tippen.");
+      return true;
+    }
+    this.commitWalkStart(start.x, start.z, start.yaw);
+    return true;
   }
 
   private pinchPoints(): { x: number; y: number }[] {

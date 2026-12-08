@@ -108,6 +108,7 @@ import { blueprintThumb } from "./blueprintThumb.ts";
 import { WalkMode } from "./walkMode.ts";
 import { WalkStartBanner } from "./walkStart.ts";
 import { StaffPanel } from "./staffPanel.ts";
+import { isCompactHud } from "./layout.ts";
 
 export interface ParkHooks {
   command: (op: ZooOp) => void;
@@ -258,6 +259,10 @@ export class ParkView {
   private pendingStation = -1;
   private pendingFlat = -1;
   private previewKey = "";
+  /** Compact: three quick taps on the same path tile enter Zu Fuß. */
+  private walkTapAt = 0;
+  private walkTapTile = -1;
+  private walkTapCount = 0;
   private readonly rideHud: HTMLElement;
   private readonly rideCamBtn: HTMLElement;
   private readonly hands: HandsUp;
@@ -1045,6 +1050,7 @@ export class ParkView {
     }
     if (this.hooks.build() && this.buildClick(clientX, clientY)) return;
     const tile = scene.pick(clientX, clientY).tile;
+    if (!this.tool && !this.hooks.build() && !this.ridePanel.editing && this.tryTripleWalk(tile)) return;
     if (this.tool === "coaster") {
       if (tile < 0) return;
       const dir = this.stationFit(tile);
@@ -1675,6 +1681,28 @@ export class ParkView {
     if (!start) {
       this.walkStart.bump("Hier kann man nicht laufen. Tippe auf einen Weg.");
       return false;
+    }
+    return this.commitWalkStart(start.x, start.z, start.yaw);
+  }
+
+  /** Handy: three quick taps on the same path start Zu Fuß there. */
+  private tryTripleWalk(tile: number): boolean {
+    if (!isCompactHud() || !this.scene || this.walk.active || this.scene.ridingId >= 0 || this.walkStart.open) return false;
+    if (tile < 0) return false;
+    const now = performance.now();
+    if (this.walkTapTile === tile && now - this.walkTapAt < 450) this.walkTapCount += 1;
+    else this.walkTapCount = 1;
+    this.walkTapTile = tile;
+    this.walkTapAt = now;
+    if (this.walkTapCount < 3) return false;
+    this.walkTapCount = 0;
+    this.walkTapTile = -1;
+    this.walkTapAt = 0;
+    const grid = this.scene.walkGrid;
+    const start = parkWalkAt(grid.grid, grid.posts, tile, this.scene.azimuth);
+    if (!start) {
+      this.hooks.sound("click");
+      return true;
     }
     return this.commitWalkStart(start.x, start.z, start.yaw);
   }

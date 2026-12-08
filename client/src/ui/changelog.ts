@@ -13,6 +13,7 @@ export const CHANGELOG: PatchNote[] = [
     items: [
       "Unten weniger Buttons: Drehen (Orbit) entfällt am Handy — zwei Finger reichen. Nachfrage/Einstellungen sitzen oben als Zahnrad, nicht mehr in der Bauleiste.",
       "Ein gemeinsamer Ansichts-Button wechselt Zonen, Stromnetz, Wassernetz und aus. Lupe und Schieben stehen etwas abgesetzt neben dem Baumenü.",
+      "„Zu Fuß“-Knopf am Handy weg: dreimal schnell auf dieselbe Stelle (Straße bzw. Weg) tippen startet den First-Person-Modus dort. Am Desktop bleibt der Knopf.",
     ],
   },
 
