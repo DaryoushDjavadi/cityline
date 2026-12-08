@@ -7,6 +7,15 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.106",
+    at: "8. Dez 2026, 21:30 Uhr",
+    title: "Pixel sanft wieder scharf",
+    items: [
+      "„Pixel sanft“ nutzt wieder dieselbe Pixelgröße wie Pixel-Art (kein feineres, unscharfes Raster) und eine klarere Palette — weiterhin weichere Konturen als der starke Pixel-Look.",
+    ],
+  },
+
+  {
     version: "0.105",
     at: "8. Dez 2026, 21:25 Uhr",
     title: "Park-Besucher im Koop wieder flüssig",
@@ -31,7 +40,7 @@ export const CHANGELOG: PatchNote[] = [
     at: "8. Dez 2026, 21:00 Uhr",
     title: "Sanftere Grafikstil-Varianten",
     items: [
-      "Neben Standard, Pixel-Art und Comic gibt es drei mildere Varianten zum Ausprobieren: Kontur (dezente Outlines), Cel (weiches Cell-Shading) und Pixel sanft (Palette mit feineren Pixeln und schwächeren Konturen).",
+      "Neben Standard, Pixel-Art und Comic gibt es drei mildere Varianten zum Ausprobieren: Kontur (dezente Outlines), Cel (weiches Cell-Shading) und Pixel sanft (gleiche Pixelgröße wie Pixel-Art, weichere Konturen).",
       "Die starken Looks Pixel-Art und Comic bleiben unverändert. Stilwahl unter Nachfrage & Einstellungen › Stil.",
     ],
   },

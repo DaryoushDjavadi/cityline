@@ -43,8 +43,11 @@ export const STYLE_PROFILES: Record<GfxStyle, StyleProfile> = {
   ink: { id: "ink", label: "Kontur", pass: "comic", outline: 0, quant: 0, scaleBias: 0, ink: 0.55, hatch: 0, crease: 0.35, bands: 0, flat: 0.12, sat: 1.06 },
   /** Gentle cel bands + thin outlines, less punch than full Comic. */
   cel: { id: "cel", label: "Cel", pass: "comic", outline: 0, quant: 0, scaleBias: 0, ink: 0.4, hatch: 0, crease: 0.25, bands: 0.7, flat: 0.28, sat: 1.1 },
-  /** Palette texture of Pixel-Art, but finer pixels and softer outlines. */
-  pixelsoft: { id: "pixelsoft", label: "Pixel sanft", pass: "pixel", outline: 0.45, quant: 0.72, scaleBias: 1, ink: 0, hatch: 0, crease: 0, bands: 0, flat: 0, sat: 1 },
+  /**
+   * Same chunky art-pixel size as Pixel-Art (Nearest upscale stays sharp), but milder
+   * outlines and a slightly softer palette — not finer resolution (that looked blurry).
+   */
+  pixelsoft: { id: "pixelsoft", label: "Pixel sanft", pass: "pixel", outline: 0.68, quant: 0.9, scaleBias: 0, ink: 0, hatch: 0, crease: 0, bands: 0, flat: 0, sat: 1 },
 };
 
 export const GFX_STYLES: { id: GfxStyle; label: string }[] = (Object.keys(STYLE_PROFILES) as GfxStyle[]).map((id) => ({
