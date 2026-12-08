@@ -7,6 +7,15 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.111",
+    at: "8. Dez 2026, 23:20 Uhr",
+    title: "Gelände-Werkzeuge wieder im Menü",
+    items: [
+      "Einebenen und Anheben stehen wieder unter dem Reiter Straßen (neben Abriss und Aufschütten) — nach dem schlanken Baumenü waren sie nur noch im Code, nicht in der Palette.",
+    ],
+  },
+
+  {
     version: "0.110",
     at: "8. Dez 2026, 23:10 Uhr",
     title: "Zu Fuß am Handy per Langdruck",

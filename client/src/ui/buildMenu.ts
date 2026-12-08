@@ -58,6 +58,8 @@ const ICONS: Record<string, string> = {
   fire: `<path d="M12 21a6 6 0 0 0 6-6c0-4-3-6-4-10-1.5 2-2 3.5-2 5-1-1-1.8-2-2-3.5C8 8.5 6 11.5 6 15a6 6 0 0 0 6 6Z"/>`,
   park: `<path d="M12 21v-5"/><path d="M12 16c-3.5 0-6-2.2-6-5.2C6 7 8.8 3.5 12 3.5S18 7 18 10.8c0 3-2.5 5.2-6 5.2Z"/><path d="M9 21h6"/>`,
   fill: `<path d="M3 19h18L14.5 8.5 12 12 8.5 7Z"/><path d="M5 19v2M19 19v2"/>`,
+  flatten: `<path d="M3 14h18"/><path d="M5 14 8 8h3l2 4h3l3-6"/><path d="M4 17h16"/>`,
+  raise: `<path d="M4 18h16"/><path d="M7 18V11h10v7"/><path d="M12 11V5M9.5 7.5 12 5l2.5 2.5"/>`,
   bulldoze: `<path d="M3 13v-3h3l2-3h7v6"/><rect x="8" y="13" width="11" height="4" rx="1"/><path d="M3 10v5h5"/><circle cx="10" cy="19" r="2"/><circle cx="17" cy="19" r="2"/>`,
   wheel: `<circle cx="12" cy="10" r="6.5"/><circle cx="12" cy="10" r="1.2"/><path d="M12 3.5v13M5.5 10h13M7.4 5.4l9.2 9.2M16.6 5.4l-9.2 9.2"/><path d="M8.5 21 12 11l3.5 10M6.5 21h11"/>`,
   cityhall: `<path d="M3 20h18"/><path d="M5 20v-8h14v8"/><path d="M4 12l8-4 8 4"/><path d="M10 8V4.5h4V8"/><path d="M12 4.5V2.5M12 2.5h2.5"/><path d="M8 20v-5M12 20v-5M16 20v-5"/>`,
@@ -109,11 +111,13 @@ export const BUILD_MENU: BuildCategory[] = [
     id: "roads",
     label: "Straßen",
     icon: "road",
-    blurb: "Straßen verbinden alles. Abriss und Aufschütten liegen hier mit drin.",
+    blurb: "Straßen, Abriss, Aufschütten und Gelände formen (Einebenen / Anheben).",
     items: [
       { tool: "road", label: "Straße", name: "Straße", cost: COST.road, per: "pro Feld", blurb: "Gerade oder mit einer rechtwinkligen Ecke ziehen. Über Wasser wird die Straße zur Brücke (teurer pro Feld). Jedes Gebäude braucht eine Straße direkt daneben.", needs: ["Freies Land oder Wasser"] },
       { tool: "bulldoze", label: "Abriss", name: "Abriss", cost: 0, blurb: "Felder abreißen (ziehen geht auch). Gebäude geben einen Teil der Kosten zurück.", needs: [] },
       { tool: "fill", label: "Aufschütten", name: "Aufschütten", cost: COST.fill, per: "pro Feld", blurb: "Macht ein blaues Wasserfeld zu Land.", needs: ["Wasserfeld"] },
+      { tool: "flatten", label: "Einebenen", name: "Einebenen", cost: COST.flatten, per: "pro Feld", blurb: "Macht unebenes Land flach wie ein Baupad — gut für Straßen und Häuser an Hängen.", needs: ["Land", "kein Strand"] },
+      { tool: "raise", label: "Anheben", name: "Anheben", cost: COST.raise, per: "pro Feld / Stufe", blurb: "Hebt ein Landfeld um eine Stufe an (max. 5). Ziehen formt eine Fläche. Die Stufe wird eben.", needs: ["Land", "kein Strand"] },
     ],
   },
   {
