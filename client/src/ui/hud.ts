@@ -208,6 +208,7 @@ export interface HudControls {
   onCompactPanel: (panel: "menu" | "demand" | "stats") => void;
   onRoomNameChange?: (name: string) => void;
   onQuality: (preset: "auto" | "high" | "medium" | "low") => void;
+  onRelaxed?: (on: boolean) => void;
 }
 
 const money = new Intl.NumberFormat("de-DE");
@@ -294,6 +295,8 @@ export interface Hud {
   playerName: () => string;
   roomName: () => string;
   mapGenOptions: () => MapGenOptions;
+  /** Lobby checkbox: start the next city without tutorial contracts. */
+  relaxedMode: () => boolean;
 }
 
 export function createHud(events: HudControls): Hud {
@@ -555,7 +558,16 @@ export function createHud(events: HudControls): Hud {
   const mapLakesLabel = required("#map-lakes-label");
   const mapRiversLabel = required("#map-rivers-label");
   const mapForestLabel = required("#map-forest-label");
+  const mapRelaxed = requiredInput("#map-relaxed");
+  const optRelaxed = requiredInput("#opt-relaxed");
+  const optRelaxedRow = required("#opt-relaxed-row");
   let previewTimer = 0;
+  let syncingRelaxed = false;
+
+  optRelaxed.addEventListener("change", () => {
+    if (syncingRelaxed) return;
+    events.onRelaxed?.(optRelaxed.checked);
+  });
 
   const readMapGen = (): MapGenOptions => {
     // Pin seed into the field immediately so Solo/Koop can't race the preview timer.
@@ -877,6 +889,7 @@ export function createHud(events: HudControls): Hud {
       questKey = "";
     },
     showQuestIntro() {
+      if (document.body.dataset.relaxed === "on" || mapRelaxed.checked) return;
       let seen = false;
       try {
         seen = localStorage.getItem(QUEST_HINT_KEY) === "1";
@@ -934,7 +947,20 @@ export function createHud(events: HudControls): Hud {
       const title = cityTitle(meta.stats.population);
       rank.textContent = title.name;
       rank.title = title.next ? `${title.name} · noch ${money.format(title.left)} bis ${title.next}` : title.name;
+      const relaxed = meta.relaxed === true;
+      document.body.dataset.relaxed = relaxed ? "on" : "off";
+      syncingRelaxed = true;
+      optRelaxed.checked = relaxed;
+      syncingRelaxed = false;
+      optRelaxedRow.hidden = levelMode;
       if (levelMode) return;
+      if (relaxed) {
+        quest.hidden = true;
+        hideQuestHint(false);
+        seenGoals = meta.goals ?? 0;
+        return;
+      }
+      quest.hidden = false;
       const goals = meta.goals ?? 0;
       const done = GOALS.filter((goal) => (goals & goal.bit) !== 0).length;
       const goal = currentGoal(goals);
@@ -1544,6 +1570,7 @@ export function createHud(events: HudControls): Hud {
     playerName: () => name.value,
     roomName: () => room.value,
     mapGenOptions: () => readMapGen(),
+    relaxedMode: () => mapRelaxed.checked,
   };
 }
 

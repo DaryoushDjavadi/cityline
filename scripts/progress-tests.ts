@@ -232,6 +232,28 @@ function run(city: CityState, ticks: number): void {
   ok(parseCommand({ type: "choose", event: 5, option: 0 }) === null, "reject bad event");
 }
 
+// 10b. Relaxed Mode: no tutorial contracts, persists, toggleable.
+{
+  const city = flatTown();
+  street(city, 10, 2, 20);
+  for (let x = 2; x <= 10; x += 1) city.roads[cellIndex(city, x, 10)] = 1;
+  city.relaxed = true;
+  const before = city.goals;
+  run(city, 8);
+  ok(city.goals === before, "relaxed skips claimGoals");
+  ok(buildMeta(city).relaxed === true, "meta carries relaxed");
+  const save = cityToSave(city, "Relax");
+  const loaded = saveToCity(save);
+  ok(loaded?.relaxed === true, "relaxed survives save");
+  ok(parseCommand({ type: "relaxed", on: true })?.type === "relaxed", "parse relaxed on");
+  ok(parseCommand({ type: "relaxed", on: false })?.type === "relaxed", "parse relaxed off");
+  ok(parseCommand({ type: "relaxed", on: "yes" }) === null, "reject non-bool relaxed");
+  ok(applyCommand(city, { type: "relaxed", on: false }).ok, "toggle off");
+  ok(city.relaxed !== true, "relaxed cleared");
+  ok(buildMeta(city).relaxed === undefined, "meta omits relaxed when off");
+  ok(applyCommand(city, { type: "relaxed", on: true }).ok && city.relaxed === true, "toggle on");
+}
+
 // 11. Level rooms keep the layer off.
 {
   const level = levelById(1);

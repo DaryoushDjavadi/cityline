@@ -7,6 +7,16 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.101",
+    at: "8. Dez 2026, 20:50 Uhr",
+    title: "Relaxed Mode ohne Aufträge",
+    items: [
+      "Tutorial-Aufträge sind optional: Beim Anlegen einer Stadt gibt es „Relaxed Mode — ohne Aufträge“. Dann starten weder Quest-HUD noch die Auftrag-Einführung.",
+      "In Nachfrage & Einstellungen lässt sich Relaxed Mode jederzeit an- und ausschalten (auch im Koop). Rang, Zoo und Fortschritt bleiben davon unberührt — nur die Tutorial-Verträge pausieren.",
+    ],
+  },
+
+  {
     version: "0.100",
     at: "8. Dez 2026, 21:00 Uhr",
     title: "Zoom-Buttons am PC",

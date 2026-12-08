@@ -263,6 +263,10 @@
           <label><input id="ov-power" type="checkbox" /> Stromnetz</label>
           <label><input id="ov-water" type="checkbox" /> Wassernetz</label>
         </div>
+        <label><input id="ov-zones" type="checkbox" checked /> Zonen</label>
+        <label><input id="ov-power" type="checkbox" /> Stromnetz</label>
+        <label><input id="ov-water" type="checkbox" /> Wassernetz</label>
+        <label id="opt-relaxed-row" title="Keine Tutorial-Aufträge und kein Quest-HUD"><input id="opt-relaxed" type="checkbox" /> Relaxed Mode</label>
         <label class="gfx-field">Grafik
           <select id="gfx-quality">
             <option value="auto">Auto</option>
@@ -491,6 +495,10 @@
             <div class="lobby-create-body">
               <p class="note">Biom und Landschaft wählen — die Vorschau zeigt die Karte vor dem Start. Die Stadt öffnet als Koop-Raum, allein spielen geht trotzdem.</p>
               <label class="field">Stadtname <input id="room" value="" maxlength="24" autocomplete="off" spellcheck="false" placeholder="Zufälliger Name" /></label>
+              <label class="field map-relaxed" title="Ohne Tutorial-Aufträge und Quest-HUD — einfach bauen">
+                <input id="map-relaxed" type="checkbox" />
+                <span>Relaxed Mode <em>ohne Aufträge</em></span>
+              </label>
               <div class="row lobby-create-actions">
                 <button id="solo-new" type="button">Stadt starten</button>
                 <button id="coop-new" type="button" class="coop" hidden>Koop starten</button>
