@@ -7,6 +7,16 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.80",
+    at: "8. Dez 2026, 19:45 Uhr",
+    title: "Erste Schiene sichtbar, Schiene-bauen ohne Scrollen",
+    items: [
+      "Nach dem Setzen der Station schwenkt die Kamera steiler von oben auf den Geist der ersten Schiene, damit das Stationshäuschen die Strecke nicht verdeckt. Ab dem zweiten Teil bleibt die gewohnte Nahansicht.",
+      "Am Desktop bleibt beim Streckenbauen die kompakte Leiste mit Links, Gerade, Rechts, Hoch, Runter und „Schiene bauen“ oben im Panel sichtbar. Unten klebt die Bau-Leiste mit, falls du im Katalog scrollst — kein Abschneiden mehr, Pfeil hoch für Gerade bleibt nutzbar.",
+    ],
+  },
+
+  {
     version: "0.79",
     at: "7. Dez 2026, 00:47 Uhr",
     title: "Stadt mit einem Tipp starten",

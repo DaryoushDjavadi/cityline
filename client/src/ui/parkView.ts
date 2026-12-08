@@ -1319,15 +1319,21 @@ export class ParkView {
     const index = coaster.pieces.length;
     const ghost = next.points.filter((p) => p.piece === index);
     const tip = ghost[ghost.length - 1];
+    // First piece: bias toward the ghost so the station house is not the look target.
+    const first = coaster.pieces.length === 0;
     if (tip) {
-      x = (end.x + tip.x) * 0.5;
-      y = (end.y + tip.y) * 0.5;
-      z = (end.z + tip.z) * 0.5;
+      const w = first ? 0.28 : 0.5;
+      x = end.x * w + tip.x * (1 - w);
+      y = end.y * w + tip.y * (1 - w);
+      z = end.z * w + tip.z * (1 - w);
     }
     const compact = window.innerWidth <= 1100 || window.innerHeight <= 520;
-    const dist = compact ? 11 : 13;
-    const az = Math.atan2(-end.t[0], -end.t[2]);
-    scene.flyTo(x, z, dist, az, 0.4, y);
+    // First rail leaves the station: look from above and a bit from the side so the house does not hide the ghost.
+    const dist = first ? (compact ? 15 : 17) : compact ? 11 : 13;
+    const along = Math.atan2(-end.t[0], -end.t[2]);
+    const az = first ? along + 0.85 : along;
+    const polar = first ? 0.4 : 0.92;
+    scene.flyTo(x, z, dist, az, 0.45, y, polar);
   }
 
   startRide(id: number): boolean {
@@ -2302,7 +2308,7 @@ export class ParkView {
       animalScreen: (id: number) => this.scene?.animalScreen(id) ?? null,
       bursts: () => this.scene?.burstCount() ?? 0,
       flying: () => this.scene?.flying ?? false,
-      camera: () => (this.scene ? { x: this.scene.target.x, z: this.scene.target.z, distance: this.scene.distance } : null),
+      camera: () => (this.scene ? { x: this.scene.target.x, z: this.scene.target.z, y: this.scene.target.y, distance: this.scene.distance, azimuth: this.scene.azimuth, polar: this.scene.polarAngle } : null),
       dimOn: () => !this.dim.hidden,
       ride: () => ({ open: this.ridePanel.open, coaster: this.ridePanel.coaster, stand: this.ridePanel.stand, editing: this.ridePanel.editing, piece: this.ridePanel.piece, gate: this.ridePanel.gate }),
       crowdEntry: () => (this.scene?.crowd as unknown as { entry?: unknown })?.entry ?? null,

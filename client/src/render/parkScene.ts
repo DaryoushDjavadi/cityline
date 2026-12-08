@@ -208,8 +208,8 @@ export class ParkScene {
   private selected = -1;
   private readonly bursts: { sprite: THREE.Sprite; born: number; vx: number; vz: number }[] = [];
   private readonly glyphs = new Map<Reaction, THREE.CanvasTexture>();
-  /** Camera flight (habitat click): from → to over `duration` seconds. */
-  private flight: { t: number; duration: number; from: { x: number; z: number; y: number; d: number; a: number }; to: { x: number; z: number; y: number; d: number; a: number } } | null = null;
+  /** Camera flight (habitat click / track editor): from → to over `duration` seconds. Optional `p` is polar angle. */
+  private flight: { t: number; duration: number; from: { x: number; z: number; y: number; d: number; a: number; p: number }; to: { x: number; z: number; y: number; d: number; a: number; p: number }; polar: boolean } | null = null;
   private readonly booth: THREE.Mesh;
   /** The Feedback-Tafel: a wooden notice board beside the gate (clicking it opens the board). */
   private readonly noticeBoard: THREE.Mesh;
@@ -796,19 +796,22 @@ export class ParkScene {
 
   // ------------------------------------------------------------ camera
 
-  /** Smooth camera flight to a point (habitat click, track editor). Any manual pan/zoom/rotate stops it. */
-  flyTo(x: number, z: number, distance: number, azimuth = this.azimuth, duration = 0.75, y = 0): void {
+  /** Smooth camera flight to a point (habitat click, track editor). Any manual pan/zoom/rotate stops it. Optional `polar` sets the pitch (smaller = more from above). */
+  flyTo(x: number, z: number, distance: number, azimuth = this.azimuth, duration = 0.75, y = 0, polar?: number): void {
     // Shortest way round.
     let a = azimuth;
     while (a - this.azimuth > Math.PI) a -= Math.PI * 2;
     while (a - this.azimuth < -Math.PI) a += Math.PI * 2;
     const d = Math.max(10, Math.min(125, distance));
+    const usePolar = polar !== undefined;
+    const p = usePolar ? Math.max(0.38, Math.min(1.28, polar)) : this.polar();
     if (
       this.flight
       && Math.hypot(this.flight.to.x - x, this.flight.to.z - z) < 0.05
       && Math.abs((this.flight.to.y ?? 0) - y) < 0.05
       && Math.abs(this.flight.to.d - d) < 0.2
       && Math.abs(this.flight.to.a - a) < 0.05
+      && (!usePolar || Math.abs(this.flight.to.p - p) < 0.04)
     ) return;
     if (
       !this.flight
@@ -816,8 +819,18 @@ export class ParkScene {
       && Math.abs(this.target.y - y) < 0.08
       && Math.abs(this.distance - d) < 0.25
       && Math.abs(this.azimuth - a) < 0.08
-    ) return;
-    this.flight = { t: 0, duration, from: { x: this.target.x, z: this.target.z, y: this.target.y, d: this.distance, a: this.azimuth }, to: { x, z, y, d, a } };
+      && (!usePolar || Math.abs(this.polar() - p) < 0.04)
+    ) {
+      if (usePolar) this.bakePolar(p, d);
+      return;
+    }
+    this.flight = {
+      t: 0,
+      duration,
+      polar: usePolar,
+      from: { x: this.target.x, z: this.target.z, y: this.target.y, d: this.distance, a: this.azimuth, p: this.polar() },
+      to: { x, z, y, d, a, p },
+    };
   }
 
   get flying(): boolean {
@@ -835,7 +848,17 @@ export class ParkScene {
     this.target.z = flight.from.z + (flight.to.z - flight.from.z) * e;
     this.distance = flight.from.d + (flight.to.d - flight.from.d) * e;
     this.azimuth = flight.from.a + (flight.to.a - flight.from.a) * e;
+    if (flight.polar) {
+      const p = flight.from.p + (flight.to.p - flight.from.p) * e;
+      this.bakePolar(p, this.distance);
+    }
     if (k >= 1) this.flight = null;
+  }
+
+  /** Store a polar angle as tilt so the usual distance formula keeps it after the flight. */
+  private bakePolar(polar: number, distance: number): void {
+    const t = Math.min(1, Math.max(0, (distance - 18) / 90));
+    this.polarTilt = Math.max(-0.7, Math.min(0.7, polar - (0.98 - t * 0.3)));
   }
 
   private polar(): number {
@@ -843,6 +866,11 @@ export class ParkScene {
     // Close up the view flattens a little (like the city camera).
     const t = Math.min(1, Math.max(0, (this.distance - 18) / 90));
     return Math.max(0.38, Math.min(1.28, 0.98 - t * 0.3 + this.polarTilt));
+  }
+
+  /** Test hook: current polar angle (smaller = more from above). */
+  get polarAngle(): number {
+    return this.polar();
   }
 
   /** World-space camera up, from the quaternion (the ride camera rolls with the track and does not write camera.up). */
