@@ -6,6 +6,7 @@
  */
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 
 export type ExternalKind = "building" | "tree" | "animal" | "car" | "park" | "coaster" | "person";
 
@@ -38,8 +39,9 @@ export const PERSON_VARIANT_COUNT = EXTERNAL_PERSON_URLS.length;
 /** Pose → Kenney clip + sample time (fraction of duration for looping clips). */
 const PERSON_POSE_CLIPS: Record<string, { clip: string; at: number }> = {
   idle: { clip: "idle", at: 0.35 },
-  walkL: { clip: "walk", at: 0.12 },
-  walkR: { clip: "walk", at: 0.62 },
+  // Open stride vs passing pose — mirrored L/R frames look identical from the side.
+  walkL: { clip: "walk", at: 0.2 },
+  walkR: { clip: "walk", at: 0.45 },
   sit: { clip: "sit", at: 0.5 },
   lie: { clip: "sit", at: 0.5 },
   low: { clip: "crouch", at: 0.5 },
@@ -327,9 +329,13 @@ async function bakeAllPeople(loader: GLTFLoader): Promise<void> {
       try {
         const gltf = await loadGltf(loader, url);
         for (const [pose, sample] of Object.entries(PERSON_POSE_CLIPS)) {
-          const geo = bakeCharacterPose(gltf, sample.clip, sample.at, 1.62);
-          geo.userData.external = true;
-          personCache.set(`${pose}:${variant}`, geo);
+          try {
+            const geo = bakeCharacterPose(gltf, sample.clip, sample.at, 1.62);
+            geo.userData.external = true;
+            personCache.set(`${pose}:${variant}`, geo);
+          } catch (error) {
+            console.warn(`[externalModels] person ${url} pose ${pose} failed`, error);
+          }
         }
       } catch (error) {
         console.warn(`[externalModels] person ${url} failed`, error);
@@ -351,25 +357,24 @@ function bakeCharacterPose(
   at: number,
   height: number,
 ): THREE.BufferGeometry {
-  const root = gltf.scene;
+  // Fresh skinned clone per pose — shared-scene mixer/uncache was leaving later poses in bind pose.
+  const root = cloneSkinned(gltf.scene) as THREE.Group;
+  root.updateMatrixWorld(true);
+
   const mixer = new THREE.AnimationMixer(root);
   const clip = THREE.AnimationClip.findByName(gltf.animations, clipName) ?? gltf.animations.find((entry) => entry.name === clipName);
-  mixer.stopAllAction();
   if (clip) {
     const action = mixer.clipAction(clip);
     action.reset().play();
     const t = clip.duration > 0 ? (at % 1) * clip.duration : 0;
     mixer.setTime(t);
   }
-  // Walk/idle clips nudge the root; clear yaw so walkL/walkR face the same way.
-  root.traverse((object) => {
-    const name = object.name.toLowerCase();
-    if (name === "root" || name === "hips" || name === "armature") {
-      object.rotation.set(0, 0, 0);
-      object.quaternion.identity();
-    }
-  });
   root.updateMatrixWorld(true);
+
+  // Anchor on the root bone so the stride stays in the legs (bbox-centering erased the L/R step).
+  const rootBone = root.getObjectByName("root");
+  const rootWorld = new THREE.Vector3();
+  if (rootBone) rootWorld.setFromMatrixPosition(rootBone.matrixWorld);
 
   const pieces: THREE.BufferGeometry[] = [];
   const vertex = new THREE.Vector3();
@@ -408,11 +413,9 @@ function bakeCharacterPose(
   const size = new THREE.Vector3();
   box.getSize(size);
   const scale = height / Math.max(0.001, size.y);
-  const midX = (box.min.x + box.max.x) * 0.5;
-  const midZ = (box.min.z + box.max.z) * 0.5;
   // Kenney Mini Characters already face +z after skinning; do not yaw-flip or they walk backwards.
   const matrix = new THREE.Matrix4()
-    .makeTranslation(-midX, -box.min.y, -midZ)
+    .makeTranslation(-rootWorld.x, -box.min.y, -rootWorld.z)
     .premultiply(new THREE.Matrix4().makeScale(scale, scale, scale));
   merged.applyMatrix4(matrix);
   merged.computeVertexNormals();
