@@ -7,6 +7,19 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.126",
+    at: "9. Dez 2026, 22:46 Uhr",
+    title: "Erlebnispark: Fotopunkt, Mechaniker, Schaufütterung, Gäste-Fenster, Aussichtsplattform",
+    items: [
+      "Fotopunkt (450 €): an jeder Achterbahn und jedem Fahrgeschäft aufstellbar, die Kamera blitzt beim Vorbeifahren. Fahrgäste kaufen das Foto beim Aussteigen — Preis, Stelle an der Strecke und Einnahmen siehst du im Fahrgeschäft-Fenster.",
+      "Mechaniker und Pannen: Fahrgeschäfte nutzen sich ab und können ausfallen (Warnschild, Bahn steht). Eingestellte Mechaniker (650 €, bis zu 4) laufen zum Defekt und reparieren; ohne Mechaniker kommt nach etwa einer Minute der Notdienst (250 €). Prüfintervall pro Bahn einstellbar: nie, 2, 3, 5 oder 8 Minuten.",
+      "Schaufütterung (60 €): im Gehege-Fenster startbar. Der Pfleger füttert vor Publikum, Gäste kommen zum Zuschauen, die Tiere freuen sich, der Park wird beliebter und es gibt Trinkgeld.",
+      "Gäste anklicken: Klick oder Tipp auf einen Besucher öffnet das Gast-Fenster mit Name, Gedanken, Geld, Glück, Hunger, Durst, Energie, Übelkeit und aktueller Fahrt. „Folgen“ lässt die Kamera mitlaufen.",
+      "Aussichtsplattform: neues Fahrgeschäft (2×2) mit gläserner Kabine. Je mehr Gehege im Blickfeld, desto aufregender.",
+      "Alte Spielstände laden unverändert; Fahrgeschäfte starten ohne Defekt, mit Standard-Prüfintervall.",
+    ],
+  },
+  {
     version: "0.125",
     at: "9. Dez 2026, 22:50 Uhr",
     title: "Hafen: Straße direkt ran, Boote am Pier",
