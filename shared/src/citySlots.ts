@@ -1,6 +1,23 @@
 import { cleanRoom } from "./protocol.ts";
 import { isLevelRoom } from "./levels.ts";
 import { saveToCity, type CitySave } from "./save.ts";
+import {
+  CORRUPT_PREFIX,
+  TMP_SUFFIX,
+  atomicSet,
+  backupKey,
+  backupToSave,
+  bestBackup,
+  evictBackup,
+  needsRestore,
+  overwriteVerdict,
+  pushBackup,
+  readBackups,
+  saveSubstance,
+  stashCorrupt,
+  storageKeys,
+  type BackupInfo,
+} from "./saveGuard.ts";
 
 export const LIBRARY_KEY = "cityline-library";
 export const SLOT_PREFIX = "cityline-city:";
@@ -25,6 +42,8 @@ export interface CitySlotMeta {
   population: number;
   funds: number;
   thumb?: string;
+  /** Set when the saved city looks wiped but a backup still holds a real one. */
+  backup?: { savedAt: string; population: number };
 }
 
 interface LibraryIndex {
@@ -44,6 +63,8 @@ export interface RoomListEntry {
   thumb?: string;
   /** Players currently in the live room (from the server). */
   hosts?: string[];
+  /** A local backup of this city is much bigger than the saved one. */
+  backup?: { savedAt: string; population: number };
 }
 
 /** Someone currently online in a coop room. */
@@ -125,7 +146,7 @@ export function slotKey(id: string): string {
 
 export function listCitySlots(storage: KeyValueStore, profileId?: string): CitySlotMeta[] {
   migrateLegacySolo(storage);
-  const ids = readIndex(storage, profileId).ids;
+  const ids = adoptOrphanSlots(storage, profileId);
   const rows: CitySlotMeta[] = [];
   for (const id of ids) {
     const save = loadCitySlot(id, storage);
@@ -139,6 +160,8 @@ export function listCitySlots(storage: KeyValueStore, profileId?: string): CityS
     };
     const thumb = readThumb(save.thumb);
     if (thumb) row.thumb = thumb;
+    const backup = needsRestore(save, storage, id);
+    if (backup) row.backup = { savedAt: backup.savedAt, population: backup.population };
     rows.push(row);
   }
   return rows;
@@ -165,11 +188,9 @@ export function adoptLegacyLibrary(storage: KeyValueStore, profileId: string): v
   writeIndex(storage, { version: 1, ids: [...legacy.ids], active: legacy.active }, profileId);
 }
 
-export function loadCitySlot(id: string, storage: KeyValueStore): CitySave | null {
-  if (!cleanRoom(id)) return null;
+function parseSlot(raw: string | null): CitySave | null {
+  if (!raw) return null;
   try {
-    const raw = storage.getItem(slotKey(id));
-    if (!raw) return null;
     const parsed = JSON.parse(raw) as unknown;
     if (!saveToCity(parsed)) return null;
     return parsed as CitySave;
@@ -179,32 +200,167 @@ export function loadCitySlot(id: string, storage: KeyValueStore): CitySave | nul
 }
 
 /**
- * Write one slot. Refuses a different city's id, and refuses a blank/stale
- * snapshot over a developed city (never clobber city A with an empty B).
+ * Read one slot. If the main key is missing or unreadable, an interrupted write (`:tmp`) or the
+ * best backup is returned instead, so a bad key never looks like an empty or missing city.
  */
-export function writeCitySlot(id: string, save: CitySave, storage: KeyValueStore, profileId?: string): boolean {
-  const saveProfile = profileId;
-  const code = cleanRoom(id);
-  if (!code || isLevelRoom(code)) return false;
-  if (save.id && save.id !== code) return false;
-  const existing = loadCitySlot(code, storage);
-  if (existing && isDeveloped(existing) && !isDeveloped(save) && (save.meta?.tick ?? 0) < (existing.meta?.tick ?? 0)) {
-    return false;
+export function loadCitySlot(id: string, storage: KeyValueStore): CitySave | null {
+  if (!cleanRoom(id)) return null;
+  try {
+    const main = parseSlot(storage.getItem(slotKey(id)));
+    if (main) return main;
+    const tmp = parseSlot(storage.getItem(`${slotKey(id)}${TMP_SUFFIX}`));
+    if (tmp) return tmp;
+    const best = bestBackup(storage, id);
+    return best ? backupToSave(best.entry, id) : null;
+  } catch {
+    return null;
   }
+}
+
+export type WriteResult = "ok" | "shrink" | "older" | "quota" | "invalid";
+
+/**
+ * Write one slot. Refuses a different city's id, and refuses an empty, much smaller or older
+ * snapshot over a built city (`force` is for restoring a backup only). The old state goes into
+ * a rolling backup first; the write itself is atomic and survives a full storage by dropping
+ * the thumbnail and old backups first.
+ */
+export function writeCitySlotResult(
+  id: string,
+  save: CitySave,
+  storage: KeyValueStore,
+  profileId?: string,
+  options: { force?: boolean } = {},
+): WriteResult {
+  const code = cleanRoom(id);
+  if (!code || isLevelRoom(code)) return "invalid";
+  if (save.id && save.id !== code) return "invalid";
+  const key = slotKey(code);
+  const rawBefore = safeGet(storage, key);
+  const existing = loadCitySlot(code, storage);
+  if (existing && !options.force) {
+    const verdict = overwriteVerdict(existing, save);
+    if (verdict !== "ok") return verdict;
+  }
+  if (rawBefore && !parseSlot(rawBefore)) stashCorrupt(storage, code, rawBefore);
   const next: CitySave = { ...save, id: code, name: save.name || existing?.name || code };
   if (!next.thumb && existing?.thumb) next.thumb = existing.thumb;
-  storage.setItem(slotKey(code), JSON.stringify(next));
-  const index = readIndex(storage, saveProfile);
-  if (!index.ids.includes(code)) index.ids.push(code);
-  index.active = code;
-  writeIndex(storage, index, saveProfile);
-  return true;
+  if (existing) pushBackup(storage, code, existing, next);
+  let written = false;
+  let current = next;
+  for (let attempt = 0; attempt < 16 && !written; attempt += 1) {
+    if (atomicSet(storage, key, JSON.stringify(current))) {
+      written = true;
+      break;
+    }
+    if (current.thumb) {
+      const { thumb: _drop, ...rest } = current;
+      current = rest;
+      continue;
+    }
+    if (!evictBackup(storage, code)) break;
+  }
+  if (!written) return "quota";
+  try {
+    const index = readIndex(storage, profileId);
+    if (!index.ids.includes(code)) index.ids.push(code);
+    index.active = code;
+    writeIndex(storage, index, profileId);
+  } catch {
+    // The slot is safe; an unlisted slot is re-adopted by listCitySlots.
+  }
+  return "ok";
+}
+
+export function writeCitySlot(id: string, save: CitySave, storage: KeyValueStore, profileId?: string): boolean {
+  return writeCitySlotResult(id, save, storage, profileId) === "ok";
+}
+
+/** Put the best snapshot back as the saved city. The replaced state becomes a snapshot itself. */
+export function restoreCityBackup(id: string, storage: KeyValueStore, profileId?: string): CitySave | null {
+  const code = cleanRoom(id);
+  if (!code) return null;
+  const best = bestBackup(storage, code);
+  const save = best ? backupToSave(best.entry, code) : null;
+  if (!save) return null;
+  const current = loadCitySlot(code, storage);
+  const thumb = current?.thumb;
+  const restored: CitySave = { ...save, savedAt: new Date().toISOString() };
+  if (thumb) restored.thumb = thumb;
+  const result = writeCitySlotResult(code, restored, storage, profileId, { force: true });
+  return result === "ok" ? restored : null;
+}
+
+export function cityBackups(id: string, storage: KeyValueStore): BackupInfo[] {
+  return readBackups(storage, id).map((entry, index) => ({
+    index,
+    savedAt: entry.savedAt,
+    population: entry.population,
+    substance: entry.sub,
+  }));
+}
+
+/** How big (built cells) the saved city is. 0 when missing. */
+export function citySlotSubstance(id: string, storage: KeyValueStore): number {
+  return saveSubstance(loadCitySlot(id, storage));
+}
+
+function safeGet(storage: KeyValueStore, key: string): string | null {
+  try {
+    return storage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Slots that exist on disk but are in no library (a lost or unreadable index) join this
+ * profile's library, so a damaged index never makes cities disappear.
+ */
+function adoptOrphanSlots(storage: KeyValueStore, profileId?: string): string[] {
+  const index = readIndex(storage, profileId);
+  const known = new Set(index.ids);
+  const keys = storageKeys(storage);
+  if (keys.length === 0) return index.ids;
+  for (const key of keys) {
+    if (key.startsWith(`${LIBRARY_KEY}:`)) for (const id of readIndexKey(storage, key)) known.add(id);
+  }
+  for (const id of readIndexKey(storage, LIBRARY_KEY)) known.add(id);
+  let changed = false;
+  for (const key of keys) {
+    if (!key.startsWith(SLOT_PREFIX) || key.endsWith(TMP_SUFFIX)) continue;
+    const id = key.slice(SLOT_PREFIX.length);
+    if (!cleanRoom(id) || isLevelRoom(id) || known.has(id)) continue;
+    index.ids.push(id);
+    known.add(id);
+    changed = true;
+  }
+  if (changed) {
+    try {
+      writeIndex(storage, index, profileId);
+    } catch {
+      // Listed in memory for this call only.
+    }
+  }
+  return index.ids;
+}
+
+function readIndexKey(storage: KeyValueStore, key: string): string[] {
+  try {
+    const parsed = JSON.parse(storage.getItem(key) ?? "null") as Partial<LibraryIndex> | null;
+    return Array.isArray(parsed?.ids) ? parsed.ids.filter((id): id is string => typeof id === "string") : [];
+  } catch {
+    return [];
+  }
 }
 
 export function deleteCitySlot(id: string, storage: KeyValueStore, profileId?: string): void {
   const code = cleanRoom(id);
   if (!code) return;
   storage.removeItem(slotKey(code));
+  for (const extra of [`${slotKey(code)}${TMP_SUFFIX}`, backupKey(code), `${CORRUPT_PREFIX}${code}`]) {
+    try { storage.removeItem(extra); } catch { /* ignore */ }
+  }
   const drop = (key?: string) => {
     const index = readIndex(storage, key);
     index.ids = index.ids.filter((entry) => entry !== code);
@@ -261,6 +417,7 @@ export function mergeRoomLists(local: RoomListEntry[], remote: RoomListEntry[]):
       level: row.level ?? prev?.level ?? null,
       savedAt,
       thumb: row.thumb || prev?.thumb,
+      ...(row.backup || prev?.backup ? { backup: row.backup ?? prev?.backup } : {}),
       ...(row.hosts && row.hosts.length > 0 ? { hosts: row.hosts } : hosts ? { hosts } : {}),
     });
   }
@@ -284,11 +441,6 @@ export function loadOrCreateClientId(storage: KeyValueStore, randomId: () => str
   const id = randomId().replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 64) || `c${Date.now()}`;
   storage.setItem(CLIENT_ID_KEY, id);
   return id;
-}
-
-function isDeveloped(save: CitySave): boolean {
-  const stats = save.meta?.stats;
-  return (stats?.population ?? 0) > 0 || (stats?.jobs ?? 0) > 0;
 }
 
 function libraryKey(profileId?: string): string {
@@ -321,10 +473,28 @@ function readThumb(value: unknown): string | undefined {
 
 export class MemoryStore implements KeyValueStore {
   private readonly data = new Map<string, string>();
+  /** Max total characters (keys + values); 0 = unlimited. Mimics a full localStorage in tests. */
+  constructor(private readonly quota = 0) {}
+  get length(): number {
+    return this.data.size;
+  }
+  key(index: number): string | null {
+    return [...this.data.keys()][index] ?? null;
+  }
+  chars(): number {
+    let total = 0;
+    for (const [key, value] of this.data) total += key.length + value.length;
+    return total;
+  }
   getItem(key: string): string | null {
     return this.data.get(key) ?? null;
   }
   setItem(key: string, value: string): void {
+    if (this.quota > 0) {
+      const old = this.data.get(key);
+      const next = this.chars() - (old === undefined ? 0 : key.length + old.length) + key.length + value.length;
+      if (next > this.quota) throw new Error("QuotaExceededError");
+    }
     this.data.set(key, value);
   }
   removeItem(key: string): void {

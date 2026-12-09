@@ -123,7 +123,11 @@ import {
   parseLevelRoom,
   refreshUtilities,
   saveToCity,
-  writeCitySlot,
+  writeCitySlotResult,
+  restoreCityBackup,
+  saveSubstance,
+  EMPTY_SUBSTANCE,
+  type WriteResult,
   scholarshipCost,
   serviceInfo,
   serviceNearby,
@@ -390,6 +394,7 @@ export class Game {
     onDelete: (code) => {
       void this.deleteSavedCity(code);
     },
+    onRestoreBackup: (code) => this.restoreBackupCard(code),
     onBudget: (value) => this.setBudget(value),
     onGift: () => this.giveScholarship(),
     onHire: (home, slot) => this.hire(home, slot),
@@ -444,6 +449,13 @@ export class Game {
   private lastRooms: { code: string; players: number }[] = [];
   /** Cities whose local copy must not be uploaded this session (left coop, or server said stale/forbidden). */
   private readonly serverSyncBlocked = new Set<string>();
+  /**
+   * False from joining a coop room until its first city state arrives (and after a join that
+   * never delivered one). Until then the in-memory city is NOT the saved city and must never
+   * be written to a slot.
+   */
+  private cityReady = true;
+  private lastGuardWarn = 0;
   /** Uploads run one after another so each one carries the rev the previous one returned. */
   private pushQueue: Promise<unknown> = Promise.resolve();
   private overlays = loadOverlays();
@@ -2544,6 +2556,8 @@ export class Game {
       } else {
         this.clearLevel();
         this.activeCityId = payload.room;
+        this.cityReady = false;
+        this.seedRoomFromLocal(payload);
         // From now on the server owns this city; a local copy is only a fork of it.
         markCoopJoined(payload.room, localStorage);
         this.hud.setMode(`Koop · ${payload.room}`);
@@ -2565,6 +2579,7 @@ export class Game {
       const cells = asUint8Array(payload.cells);
       if (!cells) return;
       writeCity(this.city, cells, payload.meta);
+      this.cityReady = true;
       if (payload.level) this.applyLevelSync(payload.level);
       this.publish(payload.meta);
     });
@@ -2603,6 +2618,8 @@ export class Game {
     const wasMulti = this.mode === "multi";
     // The city keeps running locally; its autosave must never be posted over the coop room.
     if (wasMulti && this.activeCityId) this.serverSyncBlocked.add(this.activeCityId);
+    // The room never delivered its city: what is in memory is not this city, so stop saving it.
+    if (wasMulti && !this.cityReady) this.activeCityId = null;
     this.joinIntent = null;
     this.joinRetries = 0;
     this.leaveSocket();
@@ -3133,7 +3150,44 @@ export class Game {
     return best ?? direct;
   }
 
+  /** If the saved city looks wiped but a backup holds a real one, put the backup back. */
+  private healSlot(id: string): void {
+    const best = this.profileId ? listCitySlots(localStorage, this.profileId).find((slot) => slot.id === id)?.backup : undefined;
+    if (!best) return;
+    if (restoreCityBackup(id, localStorage, this.profileId ?? undefined)) {
+      this.flash("Die Stadt war leer. Das Backup wurde wiederhergestellt.");
+    }
+  }
+
+  private restoreBackupCard(code: string): void {
+    if (!restoreCityBackup(code, localStorage, this.profileId ?? undefined)) {
+      this.hud.setSaveNote("Das Backup ließ sich nicht wiederherstellen.");
+      return;
+    }
+    if (this.activeCityId === code) this.activeCityId = null;
+    this.hud.setSaveNote(`„${code}“ wurde aus dem Backup wiederhergestellt.`);
+    void this.refreshLobby();
+  }
+
+  /** Hand this room the local save if the server's city is empty (restart, new room, lost file). */
+  private seedRoomFromLocal(payload: WelcomePayload): void {
+    const local = loadCitySlot(payload.room, localStorage);
+    if (!local) return;
+    const mine = saveSubstance(local);
+    if (mine < EMPTY_SUBSTANCE) return;
+    if (payload.seedable) {
+      const { thumb: _thumb, ...rest } = local;
+      this.socket?.emit("seed", { save: rest });
+      this.flash("Dein gespeicherter Stand wird an den Server übergeben.");
+      return;
+    }
+    if ((payload.substance ?? 0) * 4 < mine) {
+      this.flash("Auf dem Server ist diese Stadt viel kleiner als dein lokaler Stand. Lokal bleibt alles gesichert.");
+    }
+  }
+
   private loadLocalCity(id: string): void {
+    this.healSlot(id);
     const save = loadCitySlot(id, localStorage);
     const loaded = save ? saveToCity(save) : null;
     if (!loaded) {
@@ -3146,6 +3200,7 @@ export class Game {
     this.mode = "single";
     this.playing = true;
     this.activeCityId = id;
+    this.cityReady = true;
     this.resetUiForCityChange();
     this.hud.setRoomName(id);
     saveLastRoomName(id);
@@ -3167,6 +3222,7 @@ export class Game {
 
   private async openCoopCity(code: string): Promise<void> {
     if (!this.beginLobbyLoad(code)) return;
+    this.healSlot(code);
     const live = this.lastRooms.find((entry) => entry.code === code && entry.players > 0);
     if (live) {
       this.join(code, this.hud.playerName());
@@ -3203,6 +3259,7 @@ export class Game {
     this.adoptCity(packCells(fresh), buildMeta(fresh));
     this.city.gen = fresh.gen ? { ...fresh.gen } : undefined;
     this.activeCityId = id;
+    this.cityReady = true;
     this.hud.setRoomName(id);
     saveLastRoomName(id);
     if (!this.persistActiveCity(typed || id)) {
@@ -3233,16 +3290,33 @@ export class Game {
 
   private persistActiveCity(displayName?: string): boolean {
     if (this.playKind === "level" || !this.activeCityId) return false;
+    // Joined a room whose city has not arrived yet: memory holds some other city.
+    if (!this.cityReady) return false;
     const id = this.activeCityId;
     const existing = loadCitySlot(id, localStorage);
     const name = (displayName && displayName.trim()) || existing?.name || id;
     const thumb = this.captureCityThumb() ?? existing?.thumb;
     const save = cityToSave(this.city, name, id, thumb);
-    if (!writeCitySlot(id, save, localStorage, this.profileId ?? undefined)) return false;
+    const written = writeCitySlotResult(id, save, localStorage, this.profileId ?? undefined);
+    if (written !== "ok") {
+      this.warnSaveRefused(written);
+      return false;
+    }
     this.hud.setContinueVisible(true);
     if (this.mode === "multi") this.publishRoomThumb();
     if (this.mode === "single" && this.mayAutoPush(id)) void this.pushCityToServer(save);
     return true;
+  }
+
+  private warnSaveRefused(result: WriteResult): void {
+    const now = performance.now();
+    if (now - this.lastGuardWarn < 60_000) return;
+    this.lastGuardWarn = now;
+    if (result === "shrink" || result === "older") {
+      this.flash("Sicherung: Diese Stadt ist viel leerer oder älter als der gespeicherte Stand und wurde nicht überschrieben. Im Menü gibt es das Backup.");
+    } else if (result === "quota") {
+      this.flash("Speicher voll: Die Stadt konnte nicht gesichert werden. Bitte alte Städte löschen.");
+    }
   }
 
   /** Background sync only for cities this device owns, or never played in coop here. */
@@ -3747,6 +3821,7 @@ export class Game {
       level: null as number | null,
       savedAt: slot.savedAt,
       thumb: slot.thumb,
+      backup: slot.backup,
     }));
     let remote: RoomListEntry[] = [];
     let online: OnlinePlayerEntry[] = [];

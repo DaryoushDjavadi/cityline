@@ -72,6 +72,8 @@ export interface RoomCard {
   savedAt?: string;
   thumb?: string;
   hosts?: string[];
+  /** A backup of this city is much bigger than the saved one. */
+  backup?: { savedAt: string; population: number };
 }
 
 export interface LobbyPlayerCard {
@@ -180,6 +182,7 @@ export interface HudControls {
   onLobbyBack: () => void;
   onSave: () => void;
   onDelete: (code: string) => void;
+  onRestoreBackup: (code: string) => void;
   onBudget: (value: number) => void;
   onGift: () => void;
   onHire: (home: number, slot: number) => void;
@@ -1547,6 +1550,7 @@ export function createHud(events: HudControls): Hud {
             events.onOpenCoop(entry.code);
           },
           onDelete: () => events.onDelete(entry.code),
+          onRestore: () => events.onRestoreBackup(entry.code),
         }));
       }
       cityGrid.replaceChildren(...cards);
@@ -1958,7 +1962,7 @@ function liveChip(icon: "people" | "home" | "work", text: string): HTMLElement {
   return chip;
 }
 
-function cityCard(entry: RoomCard, options: { onOpen: () => void; onDelete: () => void }): HTMLElement {
+function cityCard(entry: RoomCard, options: { onOpen: () => void; onDelete: () => void; onRestore?: () => void }): HTMLElement {
   const label = entry.name || entry.code;
   const card = document.createElement("article");
   card.className = "city-card";
@@ -2005,10 +2009,21 @@ function cityCard(entry: RoomCard, options: { onOpen: () => void; onDelete: () =
   if (entry.name && entry.name.toLowerCase() !== entry.code.toLowerCase()) bits.push(entry.code);
   meta.textContent = bits.join(" · ");
   body.append(title, meta);
+  if (entry.backup && options.onRestore) {
+    const restore = document.createElement("button");
+    restore.type = "button";
+    restore.className = "city-restore";
+    restore.textContent = `Backup wiederherstellen (${money.format(entry.backup.population)} Einwohner)`;
+    restore.addEventListener("click", (event) => {
+      event.stopPropagation();
+      options.onRestore?.();
+    });
+    body.append(restore);
+  }
   const open = () => options.onOpen();
   card.addEventListener("click", (event) => {
     const target = event.target;
-    if (target instanceof Element && target.closest(".city-delete")) return;
+    if (target instanceof Element && (target.closest(".city-delete") || target.closest(".city-restore"))) return;
     open();
   });
   card.addEventListener("keydown", (event) => {

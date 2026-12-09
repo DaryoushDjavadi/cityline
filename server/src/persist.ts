@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { cleanRoom } from "../../shared/src/protocol.ts";
 import { cityToSave, saveToCity, type CitySave } from "../../shared/src/save.ts";
+import { BACKUP_COUNT, BACKUP_EVERY_MS, EMPTY_SUBSTANCE, citySubstance, saveSubstance } from "../../shared/src/saveGuard.ts";
 import { refreshUtilities } from "../../shared/src/sim.ts";
 import type { CityState } from "../../shared/src/types.ts";
 
@@ -53,23 +54,80 @@ export interface OnlinePlayerListing {
   players: number;
 }
 
+/** How a room's city was found: a readable file, a rolling backup, or nothing usable. */
+export type LoadSource = "file" | "backup" | "missing" | "corrupt";
+
 export function loadCity(code: string): CityState | null {
+  return loadCityDetailed(code).city;
+}
+
+/**
+ * Load a room's city. An unreadable main file falls back to the newest readable `.bakN`. A
+ * file that exists but cannot be read at all is kept aside (`.corrupt`) and reported, so the
+ * caller never treats it as "new city" and overwrites it.
+ */
+export function loadCityDetailed(code: string): { city: CityState | null; source: LoadSource } {
+  const safe = cleanRoom(code);
+  if (!safe) return { city: null, source: "missing" };
+  const main = fileFor(safe);
+  const hasMain = existsSync(main);
+  const found = readValid(safe);
+  if (!found) {
+    const any = hasMain || backupPaths(safe).some((file) => existsSync(file));
+    if (any && hasMain) {
+      try { renameSync(main, `${main}.corrupt-${Date.now()}`); } catch { /* keep in place */ }
+    }
+    return { city: null, source: any ? "corrupt" : "missing" };
+  }
+  const city = saveToCity(found.save);
+  if (!city) return { city: null, source: "corrupt" };
+  refreshUtilities(city);
+  return { city, source: found.path === main ? "file" : "backup" };
+}
+
+export function peekSave(code: string): CitySave | null {
   try {
-    const city = saveToCity(readRaw(code));
-    if (!city) return null;
-    refreshUtilities(city);
-    return city;
+    const safe = cleanRoom(code);
+    return safe ? readValid(safe)?.save ?? null : null;
   } catch {
     return null;
   }
 }
 
-export function peekSave(code: string): CitySave | null {
+function backupPaths(safe: string): string[] {
+  const main = fileFor(safe);
+  return Array.from({ length: BACKUP_COUNT }, (_unused, index) => `${main}.bak${index + 1}`);
+}
+
+function readValid(safe: string): { save: CitySave; path: string } | null {
+  for (const file of [fileFor(safe), ...backupPaths(safe)]) {
+    try {
+      if (!existsSync(file)) continue;
+      const parsed = JSON.parse(readFileSync(file, "utf8")) as unknown;
+      if (parsed && typeof parsed === "object" && saveToCity(parsed)) return { save: parsed as CitySave, path: file };
+    } catch {
+      // try the next copy
+    }
+  }
+  return null;
+}
+
+/** Rolling copies of the previous file (.bak1 newest). A big shrink always snapshots. */
+function rotateBackups(safe: string, previous: CitySave, next: CityState): void {
   try {
-    const raw = readRaw(code);
-    return raw && saveToCity(raw) ? raw : null;
-  } catch {
-    return null;
+    const main = fileFor(safe);
+    if (!existsSync(main)) return;
+    const before = saveSubstance(previous);
+    if (before < EMPTY_SUBSTANCE) return;
+    const shrinking = citySubstance(next) < before * 0.8;
+    const [first, second, third] = backupPaths(safe);
+    const age = existsSync(first) ? Date.now() - statSync(first).mtimeMs : Infinity;
+    if (!shrinking && age < BACKUP_EVERY_MS) return;
+    if (existsSync(second)) copyFileSync(second, third);
+    if (existsSync(first)) copyFileSync(first, second);
+    copyFileSync(main, first);
+  } catch (error) {
+    console.warn("Backup der Stadt fehlgeschlagen:", error);
   }
 }
 
@@ -121,7 +179,12 @@ export function saveCity(code: string, city: CityState, name?: string, options: 
   const thumb = readThumb(options.thumb) ?? readThumb(previous?.thumb);
   const stored: CitySave & StoredAuth = { ...cityToSave(city, label, safe, thumb ?? undefined), rev };
   if (owner) stored.owner = owner;
-  writeFileSync(fileFor(safe), JSON.stringify(stored));
+  if (previous) rotateBackups(safe, previous, city);
+  // Write next to the file and rename, so a crash never leaves half a city behind.
+  const target = fileFor(safe);
+  const temp = `${target}.tmp`;
+  writeFileSync(temp, JSON.stringify(stored));
+  renameSync(temp, target);
   return rev;
 }
 
@@ -135,12 +198,18 @@ export function readThumb(value: unknown): string | undefined {
 export function deleteCity(code: string): boolean {
   const safe = cleanRoom(code);
   if (!safe) return false;
+  let removed = false;
   try {
     rmSync(fileFor(safe));
-    return true;
+    removed = true;
   } catch {
-    return false;
+    removed = false;
   }
+  // A deleted city must not come back from its own backups.
+  for (const file of backupPaths(safe)) {
+    try { rmSync(file, { force: true }); } catch { /* ignore */ }
+  }
+  return removed;
 }
 
 export function savedRooms(): RoomListing[] {
@@ -171,14 +240,6 @@ function countPopulation(city: CityState): number {
     if (city.zones[index] === 1) population += city.levels[index] * 12;
   }
   return population;
-}
-
-function readRaw(code: string): CitySave | null {
-  const safe = cleanRoom(code);
-  if (!safe) return null;
-  const parsed = JSON.parse(readFileSync(fileFor(safe), "utf8")) as unknown;
-  if (!parsed || typeof parsed !== "object") return null;
-  return parsed as CitySave;
 }
 
 function fileFor(code: string): string {
