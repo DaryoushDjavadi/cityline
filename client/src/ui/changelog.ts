@@ -7,6 +7,16 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.118",
+    at: "9. Dez 2026, 10:50 Uhr",
+    title: "Boote nur auf Wasser",
+    items: [
+      "Boote prüfen einen Rumpf-Bereich: kein Überhang mehr auf Strand oder Land.",
+      "Liegeplätze und Fischerrunden starten weiter seewärts.",
+    ],
+  },
+
+  {
     version: "0.117",
     at: "9. Dez 2026, 10:45 Uhr",
     title: "Bewohner laufen geradeaus",

@@ -1806,6 +1806,9 @@ export class CityRenderer {
     const low = this.quality.level === "low";
     for (const boat of this.boats) {
       const pose = boatPose(this.shown, boat.cell, this.flightTime + boat.phase, boat.kind, boat.lane, boat.docked);
+      // Hard reject: never draw a boat whose hull is still on land/beach.
+      const hull = boat.kind === "cargo" ? BOAT_HULL_CLEAR * 1.35 : boat.kind === "ferry" ? BOAT_HULL_CLEAR * 1.15 : BOAT_HULL_CLEAR * 0.85;
+      if (!waterFootprintClear(this.shown, pose.x, pose.z, hull)) continue;
       const mesh = boat.kind === "cargo" ? this.cargoBoats : boat.kind === "fish" ? this.fishBoats : this.ferryBoats;
       const slot = boat.kind === "cargo" ? cargo : boat.kind === "fish" ? fish : ferry;
       const cap = boat.kind === "ferry" ? 12 : 16;
@@ -2764,6 +2767,8 @@ function isHubService(kind: number): boolean {
 const BOAT_SEA_Y = -0.22;
 /** Harbor model is pushed this far seaward; docks/boats start beyond it. */
 const HARBOR_SEA_PUSH = CELL_SIZE * 0.62;
+/** Hull half-extent sampled so overhang never sits on land/beach. */
+const BOAT_HULL_CLEAR = CELL_SIZE * 0.42;
 
 function boatPose(
   city: CityState,
@@ -2778,15 +2783,16 @@ function boatPose(
   const step = waterDir(city, x, y);
   const wx = step.dx;
   const wz = step.dy;
-  // Past the harbor push into open water (CELL_SIZE=10; old 4.2 still sat on land).
-  const pierAlong = HARBOR_SEA_PUSH + (kind === "fish" ? 8.5 : 7.2 + lane * 2.4);
-  const side = kind === "fish" ? (lane % 2 === 0 ? 6.8 : -6.8) : 7.4;
+  // Start well past the shore cell — cargo hull is long, fish circle needs room.
+  const pierAlong = HARBOR_SEA_PUSH + (kind === "fish" ? 12.5 : 10.5 + lane * 2.6);
+  const side = kind === "fish" ? (lane % 2 === 0 ? 8.2 : -8.2) : 8.5;
   const dockX = origin.x + wx * pierAlong + wz * side;
   const dockZ = origin.z + wz * pierAlong - wx * side;
   const heading = Math.atan2(wx, wz);
   const bob = Math.sin(time * 1.7 + lane) * 0.07;
   const roll = Math.sin(time * 1.15 + lane * 0.7) * 0.05;
-  const keepSea = (px: number, pz: number) => keepOnWater(city, px, pz, wx, wz);
+  const hull = kind === "cargo" ? BOAT_HULL_CLEAR * 1.35 : kind === "ferry" ? BOAT_HULL_CLEAR * 1.15 : BOAT_HULL_CLEAR * 0.85;
+  const keepSea = (px: number, pz: number) => keepOnWater(city, px, pz, wx, wz, hull);
   if (docked || (kind !== "fish" && (((time % 36) + 36) % 36) / 36 < 0.02)) {
     const kept = keepSea(dockX, dockZ);
     return { x: kept.x, y: BOAT_SEA_Y + bob * 0.35, z: kept.z, rotY: heading, rx: roll * 0.25, rz: 0, speed: 0 };
@@ -2800,8 +2806,9 @@ function boatPose(
     }
     const u = (t - 0.2) / 0.8;
     const ang = u * Math.PI * 2;
-    const radius = 18 + (cell % 6);
-    const kept = keepSea(origin.x + wx * 28 + Math.cos(ang) * radius, origin.z + wz * 28 + Math.sin(ang) * radius);
+    const radius = 14 + (cell % 5);
+    // Circle center deep offshore so the loop stays over sea.
+    const kept = keepSea(origin.x + wx * 36 + Math.cos(ang) * radius, origin.z + wz * 36 + Math.sin(ang) * radius);
     return {
       x: kept.x,
       y: BOAT_SEA_Y + bob,
@@ -2845,35 +2852,82 @@ function boatPose(
   };
 }
 
-/** Snap a world point onto water by walking seaward (and sideways if needed). Never returns land. */
-function keepOnWater(city: CityState, x: number, z: number, wx: number, wz: number): { x: number; z: number } {
+/** True only when the sample and a hull disk around it are water (not beach/land). */
+function waterFootprintClear(city: CityState, x: number, z: number, radius: number): boolean {
+  const offsets: Array<[number, number]> = [
+    [0, 0],
+    [radius, 0],
+    [-radius, 0],
+    [0, radius],
+    [0, -radius],
+    [radius * 0.7, radius * 0.7],
+    [radius * 0.7, -radius * 0.7],
+    [-radius * 0.7, radius * 0.7],
+    [-radius * 0.7, -radius * 0.7],
+  ];
+  for (const [ox, oz] of offsets) {
+    const cell = worldToCell(city, x + ox, z + oz);
+    if (!cell) return false;
+    if (!isWater(city, cellIndex(city, cell.x, cell.y))) return false;
+  }
+  return true;
+}
+
+/**
+ * Snap a world point onto clear water: center + hull disk must be water.
+ * Walks seaward (then sideways) until clear; never returns land/beach.
+ */
+function keepOnWater(city: CityState, x: number, z: number, wx: number, wz: number, hull = BOAT_HULL_CLEAR): { x: number; z: number } {
   const sx = wx || 0;
   const sz = wz || 1;
-  const step = CELL_SIZE * 0.4;
+  const len = Math.hypot(sx, sz) || 1;
+  const ux = sx / len;
+  const uz = sz / len;
+  const step = CELL_SIZE * 0.35;
   let px = x;
   let pz = z;
-  const onWater = (px0: number, pz0: number): boolean => {
-    const cell = worldToCell(city, px0, pz0);
-    if (!cell) return false;
-    return isWater(city, cellIndex(city, cell.x, cell.y));
-  };
-  if (onWater(px, pz)) return { x: px, z: pz };
-  for (let i = 0; i < 14; i += 1) {
-    px += sx * step;
-    pz += sz * step;
-    if (onWater(px, pz)) return { x: px, z: pz };
+
+  const tryClear = (qx: number, qz: number): boolean => waterFootprintClear(city, qx, qz, hull);
+
+  // Always push a bit seaward first if already on a shoreline water cell.
+  if (tryClear(px, pz)) {
+    // Nudge offshore until one more step would leave clear water — stay inward of that edge.
+    let guard = 0;
+    while (guard < 6 && tryClear(px + ux * step, pz + uz * step)) {
+      px += ux * step;
+      pz += uz * step;
+      guard += 1;
+    }
+    // Prefer being deeper: if the initial point was only barely clear, keep the nudged spot.
+    return { x: px, z: pz };
   }
-  // Sideways search from the farthest seaward probe.
-  const perpX = -sz;
-  const perpZ = sx;
-  for (let side = 1; side <= 8; side += 1) {
+
+  for (let i = 0; i < 24; i += 1) {
+    px += ux * step;
+    pz += uz * step;
+    if (tryClear(px, pz)) return { x: px, z: pz };
+  }
+
+  const perpX = -uz;
+  const perpZ = ux;
+  for (let side = 1; side <= 12; side += 1) {
     for (const sign of [1, -1] as const) {
       const qx = px + perpX * side * step * sign;
       const qz = pz + perpZ * side * step * sign;
-      if (onWater(qx, qz)) return { x: qx, z: qz };
+      if (tryClear(qx, qz)) return { x: qx, z: qz };
+      // Also try a bit further seaward from that side probe.
+      const q2x = qx + ux * step * 2;
+      const q2z = qz + uz * step * 2;
+      if (tryClear(q2x, q2z)) return { x: q2x, z: q2z };
     }
   }
-  // Last resort: stay at deepest seaward probe (usually ocean / map edge water).
+
+  // Last resort: farthest seaward probe from the search (prefer ocean / map edge).
+  for (let i = 0; i < 16; i += 1) {
+    px += ux * step;
+    pz += uz * step;
+    if (tryClear(px, pz)) return { x: px, z: pz };
+  }
   return { x: px, z: pz };
 }
 
