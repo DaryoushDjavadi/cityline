@@ -25,6 +25,7 @@ import {
   type RideState,
   type TrackTile,
 } from "./park.ts";
+import { cleanRideCare, isBroken, type RideCare } from "./maint.ts";
 
 export type PieceKind = "straight" | "left" | "right" | "up" | "down" | "loop" | "rise" | "rise2" | "fall" | "plunge" | "bleft" | "bright" | "rleft" | "rright" | "fleft" | "fright" | "uleft" | "uright";
 /** Old kinds first (saves and blueprints use them); the RCT-style additions follow. */
@@ -184,7 +185,7 @@ export interface CoasterStats {
   latG: number;
 }
 
-export interface Coaster {
+export interface Coaster extends RideCare {
   id: number;
   name: string;
   /** First station tile; the station runs STATION_LEN tiles in `dir`. */
@@ -501,7 +502,7 @@ export function rideRefs(coasters: Coaster[] | undefined): RideRef[] {
     id: coaster.id,
     station: stationTiles(coaster.station, coaster.dir),
     track: trackTiles(coaster),
-    state: coaster.state,
+    state: isBroken(coaster) ? "closed" : coaster.state,
     price: coaster.price,
     excitement: coaster.stats?.excitement ?? 0,
     intensity: coaster.stats?.intensity ?? 0,
@@ -509,6 +510,8 @@ export function rideRefs(coasters: Coaster[] | undefined): RideRef[] {
     queue: coaster.queue ?? [],
     lap: coaster.stats?.lapSec ?? 20,
     cars: coasterCars(coaster),
+    ...(coaster.photo && coaster.photo.price > 0 ? { photo: coaster.photo.price } : {}),
+    ...(isBroken(coaster) ? { broken: true } : {}),
   }));
 }
 
@@ -1349,6 +1352,8 @@ export function cleanCoasters(raw: unknown, park: ParkState | undefined, habitat
       if (paint.rail >= 0 || paint.support >= 0 || paint.train >= 0) coaster.paint = full;
     }
     if (typeof r.cars === "number" && Number.isInteger(r.cars) && r.cars >= CARS_MIN && r.cars <= CARS_MAX) coaster.cars = r.cars;
+    Object.assign(coaster, cleanRideCare(r, Math.max(0, kept.length - 1)));
+    if (coaster.photo && kept.length === 0) delete coaster.photo;
     if (!coaster.stats && coaster.state === "open") coaster.state = "closed";
     if (out.some((other) => other.id === coaster.id)) coaster.id = Math.max(0, ...out.map((other) => other.id)) + 1;
     out.push(coaster);

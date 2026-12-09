@@ -90,7 +90,7 @@ interface Act {
   baseHeading: number;
 }
 
-const SIGN_ASPECT = 3.6;
+export const SIGN_ASPECT = 3.6;
 const signCache = new Map<string, THREE.CanvasTexture>();
 
 /** Cream board, brown frame, dark ink — same concept-art language as the station name signs, but smaller. */
@@ -128,7 +128,7 @@ function staffSignTexture(text: string): THREE.CanvasTexture {
   return texture;
 }
 
-function makeSign(text: string): THREE.Sprite {
+export function makeSign(text: string): THREE.Sprite {
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
     map: staffSignTexture(text),
     transparent: true,

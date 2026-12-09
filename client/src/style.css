@@ -5510,3 +5510,69 @@ body[data-walk="on"] footer { display: none !important; }
   outline: 2px solid #e2b15a;
   outline-offset: 2px;
 }
+/* ------------------------------------------------------------ Tierpark: Gast-Fenster, Wartung, Fotopunkt, Mechaniker */
+#guest-panel {
+  position: fixed; z-index: 19; left: 14px; top: 86px; width: 288px; max-height: calc(100vh - 170px); overflow: auto; display: flex; flex-direction: column; gap: 8px;
+  padding: 0 0 10px; border-radius: 14px; color: #f6ecd8; pointer-events: auto;
+  background: linear-gradient(180deg, rgba(58, 40, 24, 0.97), rgba(42, 30, 18, 0.97)); border: 1px solid rgba(232, 190, 120, 0.5);
+  box-shadow: 0 16px 40px rgba(12, 8, 4, 0.45), inset 0 1px 0 rgba(255, 220, 160, 0.12);
+}
+#guest-panel[hidden] { display: none; }
+body[data-look="shot"] #guest-panel { display: none !important; }
+#guest-panel .gp-head { display: flex; align-items: center; gap: 8px; padding: 7px 8px 7px 12px; border-radius: 13px 13px 0 0; background: linear-gradient(180deg, #7a5530, #5d4024); border-bottom: 1px solid rgba(232, 190, 120, 0.4); }
+#guest-panel .gp-head b { flex: 1; font-size: 14px; letter-spacing: 0.02em; color: #ffe9b8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#guest-panel .gp-top { display: grid; grid-template-columns: 56px 1fr auto; gap: 10px; align-items: center; padding: 0 12px; }
+#guest-panel .gp-face { display: grid; place-items: center; width: 56px; height: 56px; border-radius: 10px; background: radial-gradient(circle at 50% 35%, #8fb4c8, #46657a); border: 2px solid #c9a15f; box-shadow: inset 0 0 8px rgba(0, 0, 0, 0.35); }
+#guest-panel .gp-who { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 12px; }
+#guest-panel .gp-who small { font-size: 13px; font-weight: 700; color: #ffe9b8; }
+#guest-panel .gp-who span { color: rgba(246, 236, 216, 0.75); }
+#guest-panel .gp-follow {
+  display: inline-flex; align-items: center; gap: 5px; min-height: 34px; padding: 4px 10px; border-radius: 10px; cursor: pointer; font: inherit; font-size: 12.5px; font-weight: 700;
+  border: 1px solid rgba(232, 205, 150, 0.35); background: rgba(255, 240, 210, 0.08); color: #f6ecd8;
+}
+#guest-panel .gp-follow.on { background: rgba(120, 200, 110, 0.3); border-color: rgba(160, 225, 140, 0.75); }
+#guest-panel .gp-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 0 12px; }
+#guest-panel .gp-tabs button { min-height: 32px; border-radius: 9px 9px 0 0; cursor: pointer; font: inherit; font-size: 12.5px; font-weight: 700; border: 1px solid rgba(232, 205, 150, 0.25); border-bottom-color: transparent; background: rgba(255, 240, 210, 0.05); color: rgba(246, 236, 216, 0.75); }
+#guest-panel .gp-tabs button.on { background: rgba(255, 240, 210, 0.16); color: #fff4dc; }
+#guest-panel .gp-body { padding: 0 12px; }
+#guest-panel .gp-bar { display: grid; grid-template-columns: 74px 1fr 26px; gap: 8px; align-items: center; font-size: 12px; margin: 4px 0; }
+#guest-panel .gp-bar i { height: 9px; border-radius: 5px; background: rgba(255, 255, 255, 0.12); overflow: hidden; }
+#guest-panel .gp-bar i b { display: block; height: 100%; border-radius: 5px; transition: width 0.3s; }
+#guest-panel .gp-bar.ok i b { background: linear-gradient(90deg, #62b85a, #8fdc78); }
+#guest-panel .gp-bar.mid i b { background: linear-gradient(90deg, #d9a43a, #f2c860); }
+#guest-panel .gp-bar.bad i b { background: linear-gradient(90deg, #cf4e3e, #ee7a5a); }
+#guest-panel .gp-bar em { font-style: normal; text-align: right; color: rgba(246, 236, 216, 0.7); }
+#guest-panel .gp-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; margin: 8px 0 0; font-size: 12px; }
+#guest-panel .gp-facts div { display: flex; flex-direction: column; padding: 4px 8px; border-radius: 8px; background: rgba(255, 240, 210, 0.07); }
+#guest-panel .gp-facts .wide { grid-column: 1 / -1; }
+#guest-panel .gp-facts dt { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.06em; color: rgba(246, 236, 216, 0.6); }
+#guest-panel .gp-facts dd { margin: 0; font-weight: 700; color: #fff4dc; }
+#guest-panel .gp-thoughts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
+#guest-panel .gp-thoughts li { display: grid; grid-template-columns: 24px 1fr; gap: 8px; align-items: center; padding: 5px 8px; border-radius: 8px; background: rgba(255, 240, 210, 0.07); font-size: 12.5px; }
+#guest-panel .gp-thoughts li.good { border-left: 3px solid #8fdc78; }
+#guest-panel .gp-thoughts li.bad { border-left: 3px solid #ee7a5a; }
+#guest-panel .gp-thoughts li p { margin: 0; }
+#guest-panel .gp-gone { margin: 6px 14px 4px; font-size: 13px; color: rgba(246, 236, 216, 0.8); }
+.rp-care { margin: 0 0 8px; padding: 7px 10px; border-radius: 10px; font-size: 12.5px; background: rgba(255, 240, 210, 0.08); border: 1px solid rgba(232, 205, 150, 0.25); }
+.rp-care.bad { background: rgba(220, 90, 70, 0.28); border-color: rgba(240, 120, 100, 0.7); }
+.rp-care.warn { background: rgba(240, 190, 80, 0.25); border-color: rgba(246, 210, 120, 0.7); }
+.rp-care-row { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: rgba(246, 236, 216, 0.8); margin-bottom: 6px; }
+.rp-insp { display: flex; flex-direction: column; gap: 4px; margin-bottom: 4px; }
+.rp-insp small { font-size: 11px; color: rgba(246, 236, 216, 0.65); }
+.rp-insp div { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
+.rp-insp button {
+  min-height: 32px; border-radius: 9px; cursor: pointer; font: inherit; font-size: 12.5px; font-weight: 700;
+  border: 1px solid rgba(232, 205, 150, 0.28); background: rgba(255, 240, 210, 0.07); color: #f6ecd8;
+}
+.rp-insp button.on { background: rgba(120, 200, 110, 0.3); border-color: rgba(160, 225, 140, 0.75); }
+.rp-photo { display: flex; flex-direction: column; gap: 6px; }
+.rp-photo .rp-price { margin: 0; }
+.zoo-actions button[data-act="show"], .zoo-iconbar button[data-act="show"] { display: inline-flex; flex-direction: column; align-items: center; gap: 1px; }
+button[data-act="show"] small { font-size: 10.5px; opacity: 0.75; }
+.stf-mech { margin: 8px 0; }
+.stf-mech h4 { margin: 0 0 4px; }
+.stf-mrow { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border-radius: 10px; background: rgba(255, 240, 210, 0.07); }
+.stf-mrow .stf-who { flex: 1; min-width: 0; }
+@media (max-width: 760px) {
+  #guest-panel { left: 8px; right: 8px; top: 62px; bottom: auto; width: auto; max-height: 46vh; }
+}

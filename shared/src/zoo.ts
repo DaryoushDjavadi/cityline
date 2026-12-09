@@ -29,9 +29,15 @@ import {
   writeTiles,
   STANDS,
   PRICE_MAX,
+  PHOTO_PRICE_MAX,
+  PHOTO_FAIR,
+  pickStaffFirstName,
+  cleanStaffFirstName,
   ENTRY_DEFAULT,
   ACT_INFO,
   JANITOR,
+  MECH,
+  SHOW,
   LITTER_MAX,
   LITTER_RATE,
   MAX_ACTS,
@@ -116,9 +122,21 @@ import {
   parkRides,
   rateFlat,
   sceneryNearFlat,
+  viewFromTower,
   type FlatKind,
   type FlatRide,
 } from "./flat.ts";
+import {
+  INSPECT_DEFAULT,
+  INSPECT_TICKS,
+  PHOTO_COST,
+  PHOTO_REFUND,
+  addPhotoSale,
+  cleanJobs,
+  stepMaintenance,
+  suggestPhotoPiece,
+  type MechJob,
+} from "./maint.ts";
 
 // Plain numbers on purpose: types.ts → progressState.ts → zoo.ts is an import cycle, so no runtime
 // values from types.ts/grid.ts here. They must match ServiceKind.Zoo* and CELL_SIZE.
@@ -376,6 +394,9 @@ export interface Habitat {
   keeper: boolean;
   fed: boolean;
   watered: boolean;
+  /** Schaufütterung: tick the running show ends / tick it started (cooldown). Missing = none yet. */
+  show?: number;
+  showAt?: number;
 }
 
 export interface ZooState {
@@ -429,8 +450,12 @@ export interface ZooState {
   acts?: ParkAct[];
   /** Monotonic counter so a re-hire after firing can get a new first name. */
   staffSeq?: number;
-  /** Last staff notice (resignation), for a short toast. Missing in old saves. */
+  /** Last staff notice (resignation, breakdown), for a short toast. Missing in old saves. */
   staffNote?: { tick: number; text: string };
+  /** Hired mechanics (first names). They repair broken rides and inspect rides on their interval. */
+  mechanics?: string[];
+  /** Mechanics on their way: sim state, shown by the park view as walking figures. */
+  jobs?: MechJob[];
 }
 
 export function freshZoo(): ZooState {
@@ -741,11 +766,38 @@ export function stepZoo(city: CityState): void {
   if (city.tick % BREED_EVERY === 0) stepBreeding(city, zoo);
   // Visitors only see habitats a path leads to, and only come while the Tierpark stands.
   const pop = populationHint(city);
+  stepShows(city, zoo);
+  const first = parkReport(zoo, city.tick);
+  if (first) {
+    const note = stepMaintenance(
+      zoo,
+      {
+        tick: city.tick,
+        rand: (...parts) => zooRand(city, ...parts),
+        distance: (id) => {
+          const spot = first.summary.rides.find((ride) => ride.id === id);
+          let best = -1;
+          for (const tile of spot?.access ?? []) {
+            const d = first.summary.dist[tile];
+            if (d >= 0 && (best < 0 || d < best)) best = d;
+          }
+          return best;
+        },
+        pay: (amount) => {
+          if (city.funds < amount) return false;
+          city.funds -= amount;
+          return true;
+        },
+      },
+    );
+    if (note) zoo.staffNote = { tick: city.tick, text: note };
+  }
   const report = parkReport(zoo, city.tick);
   if (report && report.count > 0) {
     // Open roller coasters draw extra visitors (more for exciting ones).
     const thrill = report.summary.rides.filter((ride) => ride.state === "open").reduce((sum, ride) => sum + ride.excitement, 0);
-    const appeal = zooAppeal(zoo, report.shown) * report.economy.factor * (1 + Math.min(0.35, thrill * 0.035));
+    const shows = activeShows(zoo, city.tick);
+    const appeal = zooAppeal(zoo, report.shown) * report.economy.factor * (1 + Math.min(0.35, thrill * 0.035)) * (1 + Math.min(2, shows) * SHOW.appeal);
     const wet = climateAt(city.tick).weather === "rain" ? RAIN_VISIT_FACTOR : 1;
     zoo.visitors = Math.round(Math.min(appeal * 7, 25 + pop * 0.5) * report.economy.entry.factor * wet);
     stepLitter(city, zoo, report.summary);
@@ -756,11 +808,14 @@ export function stepZoo(city: CityState): void {
     cost += now.upkeep;
     claimMilestones(city, zoo);
     for (const stat of now.rides) {
-      const coaster = zoo.coasters?.find((entry) => entry.id === stat.id);
-      if (!coaster) continue;
-      coaster.riders = Math.round((coaster.riders + stat.riders) * 100) / 100;
-      coaster.revenue = Math.round((coaster.revenue + stat.revenue) * 100) / 100;
+      const ride = zoo.coasters?.find((entry) => entry.id === stat.id) ?? zoo.flats?.find((entry) => entry.id === stat.id);
+      if (!ride) continue;
+      ride.riders = Math.round((ride.riders + stat.riders) * 100) / 100;
+      ride.revenue = Math.round((ride.revenue + stat.revenue) * 100) / 100;
+      if (stat.photoRevenue) addPhotoSale(ride, stat.photos ?? 0, stat.photoRevenue);
     }
+    // Show tips: the audience of a Schaufütterung drops a few coins.
+    if (shows > 0) zoo.sales = Math.round((zoo.sales + Math.min(12, zoo.visitors * 0.2) * Math.min(2, shows)) * 10) / 10;
   } else {
     if (report) stepLitter(city, zoo, report.summary);
     zoo.visitors = 0;
@@ -772,6 +827,25 @@ export function stepZoo(city: CityState): void {
   zoo.income = Math.round((zoo.visitors * (zoo.entry ?? ENTRY_DEFAULT) * (TICKET / ENTRY_DEFAULT) + zoo.sales + (zoo.rideSales ?? 0)) * 10) / 10;
   zoo.cost = Math.round(cost * 10) / 10;
   zoo.earned = Math.round(zoo.earned + zoo.income);
+}
+
+/** How many Schaufütterungen are running at this tick. */
+export function activeShows(zoo: ZooState, tick: number): number {
+  let n = 0;
+  for (const habitat of zoo.habitats) if (typeof habitat.show === "number" && habitat.show > tick) n += 1;
+  return n;
+}
+
+/** Animals at a running show are fed and cheered up a little every step; finished shows are cleared. */
+function stepShows(city: CityState, zoo: ZooState): void {
+  for (const habitat of zoo.habitats) {
+    if (typeof habitat.show !== "number") continue;
+    if (habitat.show <= city.tick) {
+      delete habitat.show;
+      continue;
+    }
+    for (const animal of animalsIn(zoo, habitat.cell)) animal.happy = round1(Math.min(100, animal.happy + 0.5));
+  }
 }
 
 export const litterTotal = (zoo: ZooState): number => Object.values(zoo.litter ?? {}).reduce((sum, amount) => sum + amount, 0);
@@ -1001,6 +1075,8 @@ function staffForReport(zoo: ZooState, tick: number): {
   janitors: number;
   janitorWages?: number[];
   acts: { tile: number; kind: ActKind; wage?: number; mood?: number; away?: boolean }[];
+  mechanics: number;
+  shows: number;
 } {
   const crew = listStaff(zoo, tick);
   const janitors = crew.filter((entry) => entry.role === "janitor");
@@ -1009,6 +1085,8 @@ function staffForReport(zoo: ZooState, tick: number): {
   return {
     litter: litterShare(litterTotal(zoo), paths),
     janitors: janitors.length,
+    mechanics: Math.min(MECH.max, zoo.mechanics?.length ?? 0),
+    shows: activeShows(zoo, tick),
     janitorWages: janitors.length ? janitors.map((entry) => entry.wage) : undefined,
     acts: acts.map((entry) => {
       const kind = entry.role as ActKind;
@@ -1215,7 +1293,15 @@ export type ZooOp =
   | { op: "sfire"; role: StaffRole; name: string }
   /** Start or cancel a city job posting when the reserve for this role is empty. */
   | { op: "spost"; role: "janitor" | "artist" | "mascot" | "ranger" }
-  | { op: "spostcancel"; role: "janitor" | "artist" | "mascot" | "ranger" };
+  | { op: "spostcancel"; role: "janitor" | "artist" | "mascot" | "ranger" }
+  /** Hire a mechanic (Mechaniker), or let one go by first name (default: the last hired). */
+  | { op: "mech"; hire: boolean; name?: string }
+  /** Inspection interval of a ride: index into INSPECT_TICKS (0 = never). */
+  | { op: "cinspect"; coaster: number; level: number }
+  /** Fotopunkt of a ride: build one (at = track piece), move it, set the photo price, or remove it. */
+  | { op: "cphoto"; coaster: number; at?: number; price?: number; remove?: boolean }
+  /** Schaufütterung at a habitat. */
+  | { op: "show"; cell: number };
 
 export type ParkBuild = ParkObject | HabitatType;
 export const MAX_PARK_CELLS = 400;
@@ -1248,6 +1334,9 @@ export function applyZoo(city: CityState, op: ZooOp): ApplyResult {
   if (!zoo) return fail("zoo_off");
   syncPark(city, zoo);
   if (op.op === "pbuild" || op.op === "pclear") return applyPark(city, zoo, op);
+  if (op.op === "mech") return applyMech(city, zoo, op);
+  if (op.op === "cinspect" || op.op === "cphoto") return applyCare(city, zoo, op);
+  if (op.op === "show") return applyShow(city, zoo, op);
   if (op.op === "janitor" || op.op === "act" || op.op === "actfire" || op.op === "swage" || op.op === "strain" || op.op === "sfire" || op.op === "spost" || op.op === "spostcancel") return applyStaff(city, zoo, op);
   if (op.op === "cstyle" || op.op === "cstation" || op.op === "fplace" || op.op === "cblueprint" || op.op === "cpiece" || op.op === "cundo" || op.op === "cclose" || op.op === "cdelete" || op.op === "cstate" || op.op === "cprice" || op.op === "sprice" || op.op === "cqueue" || op.op === "eprice") return applyRide(city, zoo, op);
   if (op.op === "care" || op.op === "rename" || op.op === "release") {
@@ -1430,6 +1519,11 @@ function nextRideId(zoo: ZooState): number {
 function retrack(coaster: Coaster): void {
   coaster.state = "closed";
   delete coaster.stats;
+  // A Fotopunkt follows the end of a shortened track.
+  if (coaster.photo) {
+    if (coaster.pieces.length === 0) delete coaster.photo;
+    else coaster.photo.at = Math.min(coaster.photo.at, coaster.pieces.length - 1);
+  }
 }
 
 type RideOp = Extract<ZooOp, { op: "cstation" | "fplace" | "cblueprint" | "cpiece" | "cundo" | "cclose" | "cdelete" | "cstate" | "cprice" | "sprice" | "cqueue" | "eprice" | "cstyle" }>;
@@ -1532,7 +1626,7 @@ function placeFlat(city: CityState, zoo: ZooState, kind: FlatKind, tile: number)
   const info = FLAT_INFO[kind];
   if (city.funds < info.cost) return fail("funds");
   city.funds -= info.cost;
-  const ratings = rateFlat(kind, sceneryNearFlat(grid, tile));
+  const ratings = rateFlat(kind, sceneryNearFlat(grid, tile), viewFromTower(zoo.habitats, tile));
   const names = new Set(flats.map((entry) => entry.name));
   let name = info.name;
   for (let k = 2; names.has(name); k += 1) name = `${info.name} ${k}`;
@@ -1596,7 +1690,7 @@ function applyFlatOp(city: CityState, zoo: ZooState, flat: FlatRide, op: Extract
       return done();
     }
     const grid = occupancy(park, zoo.habitats, parkRides(zoo));
-    const ratings = rateFlat(flat.kind, sceneryNearFlat(grid, flat.tile));
+    const ratings = rateFlat(flat.kind, sceneryNearFlat(grid, flat.tile), viewFromTower(zoo.habitats, flat.tile));
     flat.excitement = ratings.excitement;
     flat.intensity = ratings.intensity;
     flat.nausea = ratings.nausea;
@@ -1605,6 +1699,87 @@ function applyFlatOp(city: CityState, zoo: ZooState, flat: FlatRide, op: Extract
     return done();
   }
   return fail("coaster_gone");
+}
+
+function applyMech(city: CityState, zoo: ZooState, op: Extract<ZooOp, { op: "mech" }>): ApplyResult {
+  if (!zoo.park || zoo.gate < 0) return fail("park_none");
+  const names = [...(zoo.mechanics ?? [])];
+  if (!op.hire) {
+    const at = op.name ? names.indexOf(op.name) : names.length - 1;
+    if (at < 0) return fail("mech_none");
+    names.splice(at, 1);
+    // Whoever was on the way is back at work; later mechanics move up one place.
+    zoo.jobs = (zoo.jobs ?? []).filter((job) => job.mech !== at).map((job) => (job.mech > at ? { ...job, mech: job.mech - 1 } : job));
+    if (zoo.jobs.length === 0) delete zoo.jobs;
+    if (names.length === 0) delete zoo.mechanics;
+    else zoo.mechanics = names;
+    return done();
+  }
+  if (names.length >= MECH.max) return fail("mech_max");
+  if (city.funds < MECH.cost) return fail("funds");
+  const used = [...(zoo.janitorNames ?? []), ...(zoo.acts ?? []).map((act) => act.name), ...names];
+  city.funds -= MECH.cost;
+  names.push(pickStaffFirstName(used, 17 + names.length * 7 + used.length * 3));
+  zoo.mechanics = names;
+  return done(MECH.cost);
+}
+
+function applyCare(city: CityState, zoo: ZooState, op: Extract<ZooOp, { op: "cinspect" | "cphoto" }>): ApplyResult {
+  if (!zoo.park || zoo.gate < 0) return fail("park_none");
+  const coaster = zoo.coasters?.find((entry) => entry.id === op.coaster);
+  const ride = coaster ?? zoo.flats?.find((entry) => entry.id === op.coaster);
+  if (!ride) return fail("coaster_gone");
+  if (op.op === "cinspect") {
+    if (!Number.isInteger(op.level) || op.level < 0 || op.level >= INSPECT_TICKS.length) return fail("insp_level");
+    if (op.level === INSPECT_DEFAULT) delete ride.insp;
+    else ride.insp = op.level;
+    return done();
+  }
+  if (op.remove) {
+    if (!ride.photo) return fail("photo_none");
+    city.funds += Math.round(PHOTO_COST * PHOTO_REFUND);
+    delete ride.photo;
+    return done();
+  }
+  const maxAt = coaster ? coaster.pieces.length - 1 : 0;
+  if (maxAt < 0) return fail("photo_track");
+  const at = op.at ?? ride.photo?.at ?? (coaster ? suggestPhotoPiece(coaster.pieces) : 0);
+  if (!Number.isInteger(at) || at < 0 || at > maxAt) return fail("photo_track");
+  if (op.price !== undefined && (!Number.isInteger(op.price) || op.price < 0 || op.price > PHOTO_PRICE_MAX)) return fail("photo_price");
+  if (!ride.photo) {
+    if (city.funds < PHOTO_COST) return fail("funds");
+    city.funds -= PHOTO_COST;
+    ride.photo = { at, price: op.price ?? PHOTO_FAIR };
+    return done(PHOTO_COST);
+  }
+  ride.photo.at = at;
+  if (op.price !== undefined) ride.photo.price = op.price;
+  return done();
+}
+
+function applyShow(city: CityState, zoo: ZooState, op: Extract<ZooOp, { op: "show" }>): ApplyResult {
+  if (!zoo.park || zoo.gate < 0) return fail("park_none");
+  const habitat = zoo.habitats.find((entry) => entry.cell === op.cell);
+  if (!habitat) return fail("zoo_gone");
+  const animals = animalsIn(zoo, habitat.cell);
+  if (animals.length === 0) return fail("show_empty");
+  if (typeof habitat.show === "number" && habitat.show > city.tick) return fail("show_running");
+  if (typeof habitat.showAt === "number" && city.tick - habitat.showAt < SHOW.cooldown) return fail("show_cooldown");
+  if (!summarize(zoo.park, zoo.habitats, parkRides(zoo)).habitats.some((spot) => spot.tile === habitat.cell)) return fail("show_noway");
+  if (city.funds < SHOW.cost) return fail("funds");
+  city.funds -= SHOW.cost;
+  habitat.show = city.tick + SHOW.ticks;
+  habitat.showAt = city.tick;
+  // The keeper brings the food: bowls are full, the animals perk up.
+  for (const item of habitat.items) if (item.kind === "food" || item.kind === "water") item.fill = 100;
+  habitat.fed = true;
+  habitat.watered = true;
+  for (const animal of animals) {
+    animal.happy = round1(Math.min(100, animal.happy + 6));
+    animal.health = round1(Math.min(100, animal.health + 2));
+  }
+  zoo.staffNote = { tick: city.tick, text: `Schaufütterung: ${HABITAT_INFO[habitat.type].short} — die Gäste kommen!` };
+  return done(SHOW.cost);
 }
 
 function applyRide(city: CityState, zoo: ZooState, op: RideOp): ApplyResult {
@@ -1881,6 +2056,21 @@ export function parseZooOp(raw: unknown): ZooOp | null {
       }
       return { op: r.op, role, name: r.name };
     }
+    case "mech":
+      if (typeof r.hire !== "boolean") return null;
+      if (r.name !== undefined && (typeof r.name !== "string" || r.name.length < 1 || r.name.length > 24)) return null;
+      return { op: "mech", hire: r.hire, ...(typeof r.name === "string" ? { name: r.name } : {}) };
+    case "cinspect":
+      return int(r.coaster, 0, 0x7fffffff) && int(r.level, 0, INSPECT_TICKS.length - 1) ? { op: "cinspect", coaster: r.coaster as number, level: r.level as number } : null;
+    case "cphoto": {
+      if (!int(r.coaster, 0, 0x7fffffff)) return null;
+      if (r.at !== undefined && !int(r.at, 0, MAX_PIECES)) return null;
+      if (r.price !== undefined && !int(r.price, 0, PHOTO_PRICE_MAX)) return null;
+      if (r.remove !== undefined && typeof r.remove !== "boolean") return null;
+      return { op: "cphoto", coaster: r.coaster as number, ...(r.at !== undefined ? { at: r.at as number } : {}), ...(r.price !== undefined ? { price: r.price as number } : {}), ...(r.remove ? { remove: true } : {}) };
+    }
+    case "show":
+      return cellOk ? { op: "show", cell: r.cell as number } : null;
     case "cstation":
       return int(r.tile, 0, PARK_TILES - 1) && int(r.dir, 0, 3) ? { op: "cstation", tile: r.tile as number, dir: r.dir as number } : null;
     case "fplace":
@@ -1935,7 +2125,9 @@ export function cloneZoo(raw: unknown): ZooState | undefined {
           }];
         })
         : [];
-      return [{ cell: Math.max(0, num(entry.cell) | 0), type: entry.type, items, keeper: !!entry.keeper, fed: entry.fed !== false, watered: entry.watered !== false }];
+      const show = num(entry.show) | 0;
+      const showAt = num(entry.showAt) | 0;
+      return [{ cell: Math.max(0, num(entry.cell) | 0), type: entry.type, items, keeper: !!entry.keeper, fed: entry.fed !== false, watered: entry.watered !== false, ...(show > 0 ? { show } : {}), ...(showAt > 0 ? { showAt } : {}) }];
     })
     : [];
   const animals: Animal[] = Array.isArray(z.animals)
@@ -2067,6 +2259,20 @@ function extras(z: Partial<ZooState>, park: ParkState | undefined, habitats: Hab
     const text = typeof z.staffNote.text === "string" ? z.staffNote.text.trim().slice(0, 80) : "";
     if (tick > 0 && text) out.staffNote = { tick, text };
   }
+  if (Array.isArray(z.mechanics)) {
+    const taken = [...(named.janitorNames ?? []), ...named.acts.map((act) => act.name)].map((name) => name.toLowerCase());
+    const mechanics: string[] = [];
+    for (const raw of z.mechanics.slice(0, MECH.max)) {
+      const name = cleanStaffFirstName(raw);
+      if (!name || taken.includes(name.toLowerCase())) continue;
+      taken.push(name.toLowerCase());
+      mechanics.push(name);
+    }
+    if (mechanics.length > 0) out.mechanics = mechanics;
+  }
+  const rideIds = new Set<number>([...coasters.map((c) => c.id), ...flats.map((f) => f.id)]);
+  const jobs = cleanJobs(z.jobs, rideIds, out.mechanics?.length ?? 0);
+  if (jobs.length > 0) out.jobs = jobs;
   const seqFloor = (named.janitorNames?.length ?? 0) + named.acts.length;
   if (typeof z.staffSeq === "number" && Number.isFinite(z.staffSeq)) {
     const seq = Math.max(seqFloor, Math.round(z.staffSeq));

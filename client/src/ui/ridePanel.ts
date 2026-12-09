@@ -9,6 +9,15 @@ import {
   CARS_MIN,
   CAR_COST,
   DAY_TICKS,
+  INSPECT_LABEL,
+  PHOTO_COST,
+  PHOTO_FAIR,
+  PHOTO_PRICE_MAX,
+  PHOTO_REFUND,
+  careStatus,
+  inspectIndex,
+  inspectionIn,
+  wearOf,
   LEVEL_H,
   MAX_LEVEL,
   UNIT_M,
@@ -224,6 +233,50 @@ export class RidePanel {
       this.draft = { id: coaster.id, ...paint, cars: coasterCars(coaster), name: coaster.name };
     }
     return this.draft;
+  }
+
+  /** Wartung (Defekt / Mechaniker / Prüfintervall) and the Fotopunkt of a coaster or flat ride. */
+  private careBlock(ride: Coaster | FlatRide): string {
+    const zoo = this.zoo();
+    const tick = this.city?.tick ?? 0;
+    const funds = this.city?.funds ?? 0;
+    const coaster = "pieces" in ride ? ride : null;
+    const status = careStatus(ride, zoo?.jobs, tick);
+    const mechanics = zoo?.mechanics?.length ?? 0;
+    const wear = Math.round(wearOf(ride));
+    const banner =
+      status === "broken"
+        ? `<p class="rp-care bad"><b>Defekt</b> – ${mechanics > 0 ? "ein Mechaniker macht sich gleich auf den Weg." : `ohne Mechaniker kommt nach etwa einer Minute der Notdienst (${euro.format(250)} €).`}</p>`
+        : status === "repair"
+          ? `<p class="rp-care warn"><b>Defekt</b> – ein Mechaniker ist unterwegs und repariert die Bahn.</p>`
+          : status === "inspect"
+            ? `<p class="rp-care"><b>Wartung</b> – ein Mechaniker prüft die Bahn gerade.</p>`
+            : "";
+    const level = inspectIndex(ride);
+    const next = inspectionIn(ride, tick);
+    const nextText = next < 0 ? "keine Wartung geplant" : next === 0 ? "Wartung fällig" : `nächste Wartung in ${Math.max(1, Math.round(next / 2 / 60))} Min.`;
+    const insp = INSPECT_LABEL.map((label, i) => `<button type="button" data-act="insp" data-level="${i}" class="${level === i ? "on" : ""}" aria-pressed="${level === i}">${i === 0 ? "nie" : label.replace("alle ", "").replace(" Min.", "")}</button>`).join("");
+    const photo = ride.photo;
+    const photoHtml = photo
+      ? `<div class="rp-photo">
+          <div class="zoo-chips">
+            <div class="zoo-chip"><small>Fotos verkauft</small><b>${euro.format(photo.sold ?? 0)}</b></div>
+            <div class="zoo-chip"><small>Foto-Einnahmen</small><b>${euro.format(Math.round(photo.revenue ?? 0))} €</b></div>
+          </div>
+          <div class="rp-price"><button type="button" data-act="photo-price" data-d="-1" aria-label="Foto billiger" ${photo.price <= 0 ? "disabled" : ""}>−</button><div><b>${photo.price} €</b><small>Fotopreis</small></div><button type="button" data-act="photo-price" data-d="1" aria-label="Foto teurer" ${photo.price >= PHOTO_PRICE_MAX ? "disabled" : ""}>+</button></div>
+          ${coaster ? `<div class="rp-price"><button type="button" data-act="photo-move" data-d="-1" aria-label="Fotopunkt zurück" ${photo.at <= 0 ? "disabled" : ""}>‹</button><div><b>Teil ${photo.at + 1}/${coaster.pieces.length}</b><small>Stelle an der Strecke</small></div><button type="button" data-act="photo-move" data-d="1" aria-label="Fotopunkt vor" ${photo.at >= coaster.pieces.length - 1 ? "disabled" : ""}>›</button></div>` : ""}
+          <p class="rp-feedback">Die Kamera blitzt, wenn ein Zug vorbeifährt. Fahrgäste kaufen das Foto beim Aussteigen – zum fairen Preis (${PHOTO_FAIR} €) die meisten.</p>
+          <div class="zoo-actions small"><button type="button" data-act="photo-remove">Fotopunkt entfernen · +${euro.format(Math.round(PHOTO_COST * PHOTO_REFUND))} €</button></div>
+        </div>`
+      : `<p class="rp-feedback">Eine Kamera an der Bahn knipst die Fahrgäste. Beim Aussteigen kaufen viele ein Foto – das bringt zusätzliches Geld.</p>
+         <div class="zoo-actions small"><button type="button" class="zoo-primary" data-act="photo-build" ${funds >= PHOTO_COST && (!coaster || coaster.pieces.length > 0) ? "" : "disabled"} title="${funds < PHOTO_COST ? "Zu wenig Geld" : "Kamera aufstellen"}">Fotopunkt bauen · ${euro.format(PHOTO_COST)} €</button></div>`;
+    return `
+      ${banner}
+      <h3 class="zoo-h3">Wartung</h3>
+      <div class="rp-care-row"><span>Abnutzung <b>${wear} %</b></span><span>${nextText}</span></div>
+      <div class="rp-insp" role="group" aria-label="Prüfintervall in Minuten"><small>Prüfung alle … Min.</small><div>${insp}</div></div>
+      <h3 class="zoo-h3">Fotopunkt</h3>
+      ${photoHtml}`;
   }
 
   private trainBlock(coaster: Coaster): string {
@@ -694,6 +747,7 @@ export class RidePanel {
         <button type="button" class="zoo-primary" data-act="ride" ${running ? "" : "disabled"} title="${running ? "Einsteigen — Mitspieler sehen dich mit Namensschild" : "Erst Testfahrt oder öffnen"}">🎥 Mitfahren</button>
         ${this.editing ? "" : `<button type="button" data-act="edit">✏️ Strecke</button>`}
       </div>
+      ${this.editing ? "" : this.careBlock(coaster)}
       ${this.editing ? "" : this.trainBlock(coaster)}
       ${this.editing ? "" : this.paintBlock(coaster)}
       ${this.editing ? "" : `<div class="zoo-actions small"><button type="button" data-act="delete" class="${this.confirmDelete ? "rp-danger" : ""}">${this.confirmDelete ? `Wirklich abreißen? (+${euro.format(Math.round((1500 + coaster.pieces.reduce((s, p) => s + PIECE_INFO[p].cost, 0)) / 2))} €)` : "🧹 Abreißen"}</button></div>`}`);
@@ -732,6 +786,7 @@ export class RidePanel {
         <div class="zoo-chip"><small>Fahrgäste</small><b>${euro.format(Math.round(flat.riders))}${live ? ` · ${euro.format(Math.round(live.riders * PER_DAY))}/Tag` : ""}</b></div>
         <div class="zoo-chip"><small>Einnahmen</small><b>${euro.format(Math.round(flat.revenue))} €${live ? ` · ${euro.format(Math.round(live.revenue * PER_DAY))} €/Tag` : ""}</b></div>
       </div>${feedback}
+      ${this.careBlock(flat)}
       <div class="zoo-actions small"><button type="button" data-act="delete" class="${this.confirmDelete ? "rp-danger" : ""}">${this.confirmDelete ? `Wirklich abreißen? (+${euro.format(refund)} €)` : "🧹 Abreißen"}</button></div>`);
   }
 
@@ -806,6 +861,16 @@ export class RidePanel {
       const flat = this.currentFlat();
       const now = this.gateOn ? zoo?.entry ?? ENTRY_DEFAULT : coaster ? coaster.price : flat ? flat.price : zoo ? standPrice(zoo.prices, this.standTile, STANDS.find((k) => PARK_INFO[k].code === tileAt(zoo.park!, this.standTile)) ?? "food") : 0;
       this.setPrice(now + d);
+      return;
+    }
+    const ride = coaster ?? this.currentFlat();
+    if (ride && (act === "insp" || act === "photo-build" || act === "photo-remove" || act === "photo-price" || act === "photo-move")) {
+      if (act === "insp") this.hooks.command({ op: "cinspect", coaster: ride.id, level: Number(target.dataset.level ?? 3) });
+      else if (act === "photo-build") this.hooks.command({ op: "cphoto", coaster: ride.id });
+      else if (act === "photo-remove") this.hooks.command({ op: "cphoto", coaster: ride.id, remove: true });
+      else if (act === "photo-price" && ride.photo) this.hooks.command({ op: "cphoto", coaster: ride.id, price: Math.max(0, Math.min(PHOTO_PRICE_MAX, ride.photo.price + Number(target.dataset.d ?? 0))) });
+      else if (act === "photo-move" && ride.photo) this.hooks.command({ op: "cphoto", coaster: ride.id, at: ride.photo.at + Number(target.dataset.d ?? 0) });
+      this.hooks.sound(act === "photo-remove" ? "demolish" : act === "photo-build" ? "place" : "click");
       return;
     }
     if (!coaster) {
