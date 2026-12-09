@@ -9,6 +9,9 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { CELL_SIZE } from "../../../shared/src/grid.ts";
+import { isBridge, isRoad } from "../../../shared/src/city.ts";
+import type { CityState } from "../../../shared/src/types.ts";
+import { vertexHeight } from "../../../shared/src/terrain.ts";
 
 export type RoadTileKind = "straight" | "bend" | "intersection" | "crossroad" | "end" | "bridge" | "pillar";
 
@@ -199,4 +202,120 @@ export function chooseRoadTile(mask: number, bridgeDeck = false): RoadTileChoice
 export function localSideToWorld(localSide: number, quarterTurns: number): number {
   // local sides: 0 N, 1 E, 2 S, 3 W. +90° yaw: E→N→W→S→E, i.e. index −1.
   return (((localSide - quarterTurns) % 4) + 4) % 4;
+}
+
+// ---------------------------------------------------------------------------
+// Seam-free road heights: every road cell follows the terrain triangles through
+// its four shared grid corners, so neighbouring road cells (and the terrain
+// under them) meet at identical heights along every shared edge.
+
+
+/** Land road asphalt top above the terrain surface (old flat slabs: asphalt gy+0.17 ≈ terrain). */
+export const ROAD_ASPHALT_ABOVE_TERRAIN = 0.17;
+/** Bridge deck top above its crest (procedural deck box: centre crest, height 0.16). */
+export const BRIDGE_DECK_ABOVE_CREST = 0.08;
+const ROAD_TOP_LEVEL = 0.2;
+const SPAN_TOP_LEVEL = 3.05;
+const RAMP_CREST = 1.45;
+
+const SIDE_STEPS = [
+  { dx: 0, dy: -1 },
+  { dx: 1, dy: 0 },
+  { dx: 0, dy: 1 },
+  { dx: -1, dy: 0 },
+] as const;
+
+function roadAt(city: CityState, x: number, y: number): number {
+  if (x < 0 || y < 0 || x >= city.width || y >= city.height) return -1;
+  const index = y * city.width + x;
+  return isRoad(city, index) ? index : -1;
+}
+
+/** Bridge crest of a bridge cell: low ramp next to a land road, high span over open water. */
+export function bridgeCrestLevel(city: CityState, index: number): number {
+  if (!isBridge(city, index)) return ROAD_TOP_LEVEL;
+  const x = index % city.width;
+  const y = Math.floor(index / city.width);
+  for (const side of SIDE_STEPS) {
+    const next = roadAt(city, x + side.dx, y + side.dy);
+    if (next >= 0 && !isBridge(city, next)) return RAMP_CREST;
+  }
+  return SPAN_TOP_LEVEL;
+}
+
+/** Deck top of a bridge cell (flat reference level of the cell). */
+export function bridgeDeckLevel(city: CityState, index: number): number {
+  return bridgeCrestLevel(city, index) + BRIDGE_DECK_ABOVE_CREST;
+}
+
+/**
+ * Road surface (asphalt top) height at a grid corner (vx, vy), shared by all (up to four) cells
+ * around it. Terrain corner when any touching cell is a land road (or none is a bridge);
+ * otherwise the mean deck level of the touching bridge cells.
+ */
+export function roadCornerSurface(city: CityState, vx: number, vy: number): number {
+  let land = false;
+  let bridgeSum = 0;
+  let bridgeCount = 0;
+  for (const [dx, dy] of [[-1, -1], [0, -1], [-1, 0], [0, 0]] as const) {
+    const index = roadAt(city, vx + dx, vy + dy);
+    if (index < 0) continue;
+    if (isBridge(city, index)) {
+      bridgeSum += bridgeDeckLevel(city, index);
+      bridgeCount += 1;
+    } else {
+      land = true;
+    }
+  }
+  if (!land && bridgeCount > 0) return bridgeSum / bridgeCount;
+  return vertexHeight(city, vx, vy) + ROAD_ASPHALT_ABOVE_TERRAIN;
+}
+
+/** The four grid corners of a cell in world order NW (x, y), NE, SE, SW (x, y+1). */
+export function roadCellCorners(city: CityState, x: number, y: number): [number, number, number, number] {
+  return [
+    roadCornerSurface(city, x, y),
+    roadCornerSurface(city, x + 1, y),
+    roadCornerSurface(city, x + 1, y + 1),
+    roadCornerSurface(city, x, y + 1),
+  ];
+}
+
+/**
+ * Terrain-triangulated height inside a cell. Corners world order NW, NE, SE, SW; u east, v south in [0, 1].
+ * The ground mesh splits each cell along the NW–SE diagonal.
+ */
+export function cellTriangleHeight(corners: readonly [number, number, number, number], u: number, v: number): number {
+  const [nw, ne, se, sw] = corners;
+  if (u >= v) return nw + u * (ne - nw) + v * (se - ne);
+  return nw + v * (sw - nw) + u * (se - sw);
+}
+
+/**
+ * Per-instance deformation for a tile rotated by `quarterTurns` (+90° steps):
+ * corner offsets (relative to `reference`) in the tile's local corner order, plus whether the
+ * terrain diagonal runs local NE–SW (odd quarter turns) instead of local NW–SE.
+ */
+export function roadTileDeform(
+  worldCorners: readonly [number, number, number, number],
+  quarterTurns: number,
+  reference: number,
+): { corners: [number, number, number, number]; flippedDiagonal: boolean } {
+  const k = ((quarterTurns % 4) + 4) % 4;
+  const corners = [0, 1, 2, 3].map((local) => worldCorners[(((local - k) % 4) + 4) % 4]! - reference) as [
+    number,
+    number,
+    number,
+    number,
+  ];
+  return { corners, flippedDiagonal: k % 2 === 1 };
+}
+
+/** Surface height at a world offset (dx, dz) from the cell centre. */
+export function roadSurfaceAt(
+  worldCorners: readonly [number, number, number, number],
+  dx: number,
+  dz: number,
+): number {
+  return cellTriangleHeight(worldCorners, dx / CELL_SIZE + 0.5, dz / CELL_SIZE + 0.5);
 }

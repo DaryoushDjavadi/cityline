@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.133",
+    at: "9. Dez 2026, 23:20 Uhr",
+    title: "Straßen ohne Nähte an Hängen",
+    items: [
+      "Kenney-Straßenteile folgen jetzt dem Gelände über ihre vier Gitterecken. Benachbarte Straßen teilen sich dieselben Eckenhöhen, deshalb gibt es an Hängen keine Stufe und keinen Grasspalt mehr zwischen zwei Straßenteilen.",
+      "Brücken und Rampen nutzen dieselben Eckenhöhen: Die Rampe geht ohne Stufe in die Straße am Ufer über.",
+      "Das Gelände liegt unter der Straße mindestens 0,07 tiefer, es schaut also nicht durch den Asphalt.",
+      "Autos, Fußgänger auf dem Gehweg und Straßenmasten stehen auf der neuen Straßenhöhe.",
+    ],
+  },
+  {
     version: "0.131",
     at: "9. Dez 2026, 23:05 Uhr",
     title: "Straßen und Brücken aus Kenney City Kit (Roads)",
