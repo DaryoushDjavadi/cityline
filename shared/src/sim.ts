@@ -122,11 +122,35 @@ export function refreshUtilities(city: CityState): void {
   supplyNetwork(city, ServiceKind.Water, WATER_BIT, WATER_CAPACITY, city.pipes);
 }
 
-/** Standing building that can pass supply through (zone house/shop/factory or trade hub). */
+/**
+ * Standing building that can pass supply through: zone building (house/shop/factory/farm/mine),
+ * trade hub (airport/harbor) or civic building / landmark (school, clinic, park, city hall …).
+ * Plants and lamps are handled separately (sources / line bridges).
+ */
 function isSupplyBuilding(city: CityState, index: number): boolean {
   if (isHub(city, index)) return true;
-  return city.zones[index] !== Zone.None && city.levels[index] > 0;
+  if (city.zones[index] !== Zone.None && city.levels[index] > 0) return true;
+  const service = city.services[index];
+  return (
+    service !== ServiceKind.None &&
+    service !== ServiceKind.Lamp &&
+    service !== ServiceKind.Power &&
+    service !== ServiceKind.Water &&
+    service !== ServiceKind.TierparkPart
+  );
 }
+
+/** Eight neighbours: a building touching another cell at an edge or a corner counts as next to it. */
+const AROUND = [
+  { dx: 0, dy: -1 },
+  { dx: 1, dy: 0 },
+  { dx: 0, dy: 1 },
+  { dx: -1, dy: 0 },
+  { dx: 1, dy: -1 },
+  { dx: 1, dy: 1 },
+  { dx: -1, dy: 1 },
+  { dx: -1, dy: -1 },
+] as const;
 
 function conducts(city: CityState, layer: Uint8Array, index: number, bit: number): boolean {
   if (isLink(layer, index)) return true;
@@ -258,14 +282,14 @@ function supplyNetwork(city: CityState, kind: number, bit: number, capacityEach:
 
     // Touching a supplied building supplies you too (any zone / hub), while capacity lasts.
     let grew = true;
-    while (grew && remaining > 0) {
+    while (grew) {
       grew = false;
       for (let index = 0; index < count; index += 1) {
         if ((city.utility[index] & bit) !== 0) continue;
         if (!isSupplyBuilding(city, index)) continue;
         if (!touchesSuppliedNeighbor(city, index, bit)) continue;
         const use = city.zones[index] !== Zone.None && city.levels[index] > 0 ? utilityUse(city.zones[index], city.levels[index]) : 0;
-        if (use > remaining) continue;
+        if (use > 0 && use > remaining) continue;
         city.utility[index] |= bit;
         remaining -= use;
         grew = true;
@@ -283,7 +307,7 @@ function supplyNetwork(city: CityState, kind: number, bit: number, capacityEach:
 
 function touchesSuppliedNeighbor(city: CityState, index: number, bit: number): boolean {
   const { x, y } = cellCoords(city, index);
-  for (const dir of DIRS) {
+  for (const dir of AROUND) {
     const nx = x + dir.dx;
     const ny = y + dir.dy;
     if (!inBounds(city, nx, ny)) continue;
