@@ -39,9 +39,9 @@ export const PERSON_VARIANT_COUNT = EXTERNAL_PERSON_URLS.length;
 /** Pose → Kenney clip + sample time (fraction of duration for looping clips). */
 const PERSON_POSE_CLIPS: Record<string, { clip: string; at: number }> = {
   idle: { clip: "idle", at: 0.35 },
-  // Extremes of the walk cycle (±60° legs) so the L/R flipbook reads at city scale.
+  // Open stride vs passing pose — mirrored L/R frames look identical from the side.
   walkL: { clip: "walk", at: 0.2 },
-  walkR: { clip: "walk", at: 0.7 },
+  walkR: { clip: "walk", at: 0.45 },
   sit: { clip: "sit", at: 0.5 },
   lie: { clip: "sit", at: 0.5 },
   low: { clip: "crouch", at: 0.5 },

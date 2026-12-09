@@ -1061,7 +1061,7 @@ export class ParkScene {
       const gait = Math.floor(this.time * 5.5 + walker.id * 0.7);
       const pose = walker.state === "sit" ? "sit" : walker.state === "walk" ? (gait % 2 ? "walkL" : "walkR") : "idle";
       const at = this.walkerWorld(walker);
-      const bob = walker.state === "walk" ? Math.abs(Math.sin(this.time * Math.PI * 5.5 + walker.id)) * 0.045 : 0;
+      const bob = walker.state === "walk" ? Math.abs(Math.sin(this.time * Math.PI * 5.5 + walker.id)) * 0.07 : 0;
       this.dummy.position.set(at.x, walker.state === "sit" ? 0.0 : 0.08 + bob, at.z);
       this.dummy.rotation.set(0, at.heading, 0);
       this.dummy.scale.setScalar(0.92);
