@@ -16,6 +16,7 @@
     "build": "npm run build -w cityline-client",
     "start": "npm run start -w cityline-server",
     "progress-tests": "tsx scripts/progress-tests.ts",
+    "save-tests": "tsx scripts/save-tests.ts",
     "orders-tests": "tsx scripts/orders-tests.ts",
     "coop-orders-check": "tsx scripts/coop-orders-check.ts",
     "lot-tests": "tsx scripts/tierpark-lot-tests.ts",

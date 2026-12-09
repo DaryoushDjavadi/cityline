@@ -16,6 +16,18 @@ export const CHANGELOG: PatchNote[] = [
     ],
   },
   {
+    version: "0.124",
+    at: "9. Dez 2026, 22:40 Uhr",
+    title: "Stadt nie wieder leer",
+    items: [
+      "Ursache behoben: Nach einem Server-Neustart oder in einem unbekannten Raum legte der Server eine leere Stadt an und speicherte sie. Leere Räume werden jetzt nie mehr gespeichert und bekommen deinen lokalen Stand automatisch zurück.",
+      "Eine leere oder deutlich kleinere Stadt überschreibt nie mehr eine gebaute — weder lokal noch auf dem Server.",
+      "Je Stadt 3 automatische Backups, speicherschonend und ohne Vorschaubild. Auf der Stadtkarte erscheint „Backup wiederherstellen“, wenn eine Stadt leer wirkt; beim Öffnen passiert das automatisch.",
+      "Speichern in zwei Schritten (erst Zwischenspeicher prüfen, dann tauschen); bei vollem Speicher fliegen zuerst Vorschaubild und alte Backups raus.",
+      "Beim Beitritt wird nichts gespeichert, bevor die Stadt vom Server da ist. Fehlende Städte-Listen werden aus vorhandenen Spielständen neu aufgebaut.",
+    ],
+  },
+  {
     version: "0.123",
     at: "9. Dez 2026, 22:43 Uhr",
     title: "Realistische Besucher mit echten Animationen",
@@ -36,7 +48,6 @@ export const CHANGELOG: PatchNote[] = [
       "Weniger Speicherabfall pro Bild bei Autos, Fußgängern und Parkbesuchern; Hafen lädt doppelte Teile nur einmal.",
     ],
   },
-
   {
     version: "0.119",
     at: "9. Dez 2026, 11:00 Uhr",

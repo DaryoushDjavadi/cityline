@@ -6,7 +6,9 @@ import { createLevelCity, evaluateLevel, isLevelRoom, levelById, levelRoomCode, 
 import { CHAT_HISTORY, cleanChat, cleanClientId, cleanDoing, cleanFocus, cleanName, cleanRideId, cleanRideSeat, cleanRoom, commandCells, parseCommand, type ChatMessage, type LevelSync } from "../../shared/src/protocol.ts";
 import { buildMeta, refreshUtilities, stepSimulation } from "../../shared/src/sim.ts";
 import { packCells, ServiceKind, writeCity, type CityState, type Command, type PublicPlayer } from "../../shared/src/types.ts";
-import { readThumb, deleteCity, loadCity, peekAuth, peekSave, saveCity, savedRooms, type OnlinePlayerListing, type RoomListing } from "./persist.ts";
+import { EMPTY_SUBSTANCE, citySubstance, saveSubstance } from "../../shared/src/saveGuard.ts";
+import { saveToCity } from "../../shared/src/save.ts";
+import { readThumb, deleteCity, loadCityDetailed, peekAuth, peekSave, saveCity, savedRooms, type OnlinePlayerListing, type RoomListing } from "./persist.ts";
 
 const MAX_PLAYERS = 2;
 /** 2 ticks/s. CITYLINE_TICK_MS speeds the server up for automated coop tests only. */
@@ -38,6 +40,12 @@ interface Room {
   level: LevelSync | null;
   chat: ChatMessage[];
   emptyAt: number | null;
+  /**
+   * No readable save existed when the room was made, and nobody has built or seeded anything
+   * since. A pristine room is never written to disk: a fresh empty map must not become the
+   * "saved city" (that is what hid a player's real city after a server restart).
+   */
+  pristine: boolean;
 }
 
 export interface ImportAuth {
@@ -74,7 +82,7 @@ export function attachCityServer(io: Server): {
     for (const [code, room] of rooms) {
       if (room.players.length === 0) {
         if (room.emptyAt !== null && now - room.emptyAt > EMPTY_ROOM_MS) {
-          if (!room.level) saveCity(room.code, room.city, room.name, { keepRev: true });
+          if (!room.level && !room.pristine) saveCity(room.code, room.city, room.name, { keepRev: true });
           rooms.delete(code);
         }
         continue;
@@ -83,7 +91,7 @@ export function attachCityServer(io: Server): {
       if (!frozen) {
         stepSimulation(room.city);
         if (room.level) syncLevel(room);
-        else if (room.city.tick % 8 === 0) saveCity(room.code, room.city, room.name);
+        else if (room.city.tick % 8 === 0 && !room.pristine) saveCity(room.code, room.city, room.name);
       }
       emitState(room);
     }
@@ -131,9 +139,32 @@ export function attachCityServer(io: Server): {
         players: publicPlayers(room),
         level: room.level?.id ?? null,
         chat: room.chat,
+        ...(room.level ? {} : seedInfo(room)),
       });
       emitState(room);
       broadcastPlayers(room);
+    });
+
+    // A client whose local save is bigger than this (empty) room hands it over. Only an empty
+    // room accepts it, so nobody's live progress can be replaced this way.
+    socket.on("seed", (payload: unknown) => {
+      if (!joined || joined.room.level) return;
+      const { room } = joined;
+      if (citySubstance(room.city) >= EMPTY_SUBSTANCE) {
+        socket.emit("seedResult", { ok: false, reason: "not_empty" });
+        return;
+      }
+      const next = saveToCity((payload as { save?: unknown } | null)?.save);
+      if (!next || citySubstance(next) < EMPTY_SUBSTANCE) {
+        socket.emit("seedResult", { ok: false, reason: "bad_city" });
+        return;
+      }
+      writeCity(room.city, packCells(next), buildMeta(next));
+      refreshUtilities(room.city);
+      room.pristine = false;
+      saveCity(room.code, room.city, room.name);
+      socket.emit("seedResult", { ok: true });
+      emitState(room);
     });
 
     socket.on("chat", (payload: unknown) => {
@@ -271,7 +302,10 @@ export function attachCityServer(io: Server): {
       broadcastLocks(joined.room);
       if (result.applied.length > 0) {
         if (joined.room.level) syncLevel(joined.room);
-        else saveCity(joined.room.code, joined.room.city, joined.room.name);
+        else {
+          joined.room.pristine = false;
+          saveCity(joined.room.code, joined.room.city, joined.room.name);
+        }
       }
     });
 
@@ -293,7 +327,7 @@ export function attachCityServer(io: Server): {
       broadcastLocks(room);
       broadcastPlayers(room);
       if (room.players.length === 0) {
-        if (!room.level) saveCity(room.code, room.city, room.name);
+        if (!room.level && !room.pristine) saveCity(room.code, room.city, room.name);
         room.emptyAt = Date.now();
       }
     });
@@ -313,17 +347,23 @@ export function attachCityServer(io: Server): {
       // Never replace a city while someone is playing in it; coop edits go through the socket.
       if (live && live.players.length > 0) return { ok: false, reason: "in_use" };
       const stored = peekAuth(code);
+      // An empty map on the server (fresh room, restart) may be claimed by a client that has a
+      // real city; otherwise nobody could re-seed it and the empty map would "win".
+      const nextBuilt = citySubstance(next) >= EMPTY_SUBSTANCE;
+      const storedEmpty = Boolean(stored) && saveSubstance(peekSave(code)) < EMPTY_SUBSTANCE;
+      const liveEmpty = !live || citySubstance(live.city) < EMPTY_SUBSTANCE;
+      const claimEmpty = nextBuilt && liveEmpty && (!stored || storedEmpty);
       const label = name?.trim() || live?.name || peekSave(code)?.name || code;
       let issued: string | undefined;
       let owner: string | undefined;
       if (!stored) {
-        // Only an idle in-memory room without a file (should not happen) blocks a create.
-        if (live) return { ok: false, reason: "forbidden" };
+        // An idle in-memory room without a file blocks a create, unless it is empty.
+        if (live && !claimEmpty) return { ok: false, reason: "forbidden" };
         issued = randomBytes(24).toString("base64url");
         owner = hashKey(issued);
-      } else if (stored.legacy) {
+      } else if (stored.legacy || claimEmpty) {
         // Migration: saves from before this fix have no owner. The first non-older upload claims it.
-        if (next.tick < stored.tick) return { ok: false, reason: "stale" };
+        if (!claimEmpty && next.tick < stored.tick) return { ok: false, reason: "stale" };
         issued = randomBytes(24).toString("base64url");
         owner = hashKey(issued);
       } else {
@@ -336,6 +376,7 @@ export function attachCityServer(io: Server): {
       if (live) {
         writeCity(live.city, packCells(next), buildMeta(next));
         refreshUtilities(live.city);
+        live.pristine = false;
         live.name = label;
         if (shot && "thumb" in live) (live as { thumb?: string | null }).thumb = shot;
       } else {
@@ -351,6 +392,7 @@ export function attachCityServer(io: Server): {
     listRooms() {
       const listed: RoomListing[] = savedRooms().filter((entry) => !isLevelRoom(entry.code));
       for (const room of rooms.values()) {
+        if (room.pristine && room.players.length === 0) continue;
         const existing = listed.find((entry) => entry.code === room.code);
         const summary = {
           code: room.code,
@@ -392,7 +434,7 @@ function createRoom(code: string): Room {
   if (parsed) {
     const def = levelById(parsed.level);
     if (!def) {
-      return { code, name: code, city: createCity(), players: [], locks: new Map(), level: null, chat: [], emptyAt: null };
+      return { code, name: code, city: createCity(), players: [], locks: new Map(), level: null, chat: [], emptyAt: null, pristine: false };
     }
     const city = createLevelCity(def);
     return {
@@ -404,19 +446,28 @@ function createRoom(code: string): Room {
       level: { id: def.id, startedTick: city.tick, outcome: "playing" },
       chat: [],
       emptyAt: null,
+      pristine: false,
     };
   }
   const saved = peekSave(code);
+  const loaded = loadCityDetailed(code);
   return {
     code,
     name: saved?.name || code,
-    city: loadCity(code) ?? createCity(),
+    city: loaded.city ?? createCity(),
     players: [],
     locks: new Map(),
     level: null,
     chat: [],
     emptyAt: null,
+    // Unreadable or missing: show an empty map, but never write it over anything.
+    pristine: loaded.city === null,
   };
+}
+
+function seedInfo(room: Room): { substance: number; seedable: boolean } {
+  const substance = citySubstance(room.city);
+  return { substance, seedable: substance < EMPTY_SUBSTANCE };
 }
 
 /** Place or replace a seat. Same clientId reclaims the old socket so a refresh is not room_full. */

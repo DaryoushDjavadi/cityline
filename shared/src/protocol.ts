@@ -24,6 +24,10 @@ export interface WelcomePayload {
   players: PublicPlayer[];
   level: number | null;
   chat: ChatMessage[];
+  /** Built cells in the room's city (0 = empty map). Lets a client compare with its own save. */
+  substance?: number;
+  /** The room's city is empty, so a client may seed it from its local save (`seed`). */
+  seedable?: boolean;
 }
 
 export interface ChatMessage {

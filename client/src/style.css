@@ -5370,6 +5370,16 @@ body[data-walk="on"] footer { display: none !important; }
   border-radius: 999px;
   background: rgba(16, 18, 14, 0.72);
 }
+.city-card .city-restore {
+  margin-top: 6px;
+  min-height: 34px;
+  padding: 6px 10px;
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: 8px;
+  color: #1c1a14;
+  background: #e2b15a;
+}
 .city-new {
   align-items: center;
   justify-content: center;
