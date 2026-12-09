@@ -7,6 +7,15 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.125",
+    at: "9. Dez 2026, 22:50 Uhr",
+    title: "Hafen: Straße direkt ran, Boote am Pier",
+    items: [
+      "Der Hafen steht mit Kai und Bootshäusern wieder auf seinem Küstenfeld — eine Straße auf dem Nachbarfeld schließt jetzt sichtbar direkt an den Hafen an.",
+      "Boote legen längsseits am Pier an, warten dort und fahren dann wieder raus. Sie werden nicht mehr weit aufs Meer hinausgeschoben und bleiben nur auf dem Wasser.",
+    ],
+  },
+  {
     version: "0.123",
     at: "9. Dez 2026, 22:43 Uhr",
     title: "Realistische Besucher mit echten Animationen",
