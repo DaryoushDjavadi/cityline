@@ -309,7 +309,16 @@ async function bakeHarbor(loader: GLTFLoader): Promise<THREE.BufferGeometry> {
       root.add(obj);
     }),
   );
-  return bakeScene(root, EXTERNAL_BUILDINGS.harbor!);
+  const geo = bakeScene(root, EXTERNAL_BUILDINGS.harbor!);
+  // bakeScene centers XZ; keep X centered but pin the shore edge near z≈0 so the pier
+  // extends into +z (sea) instead of straddling land and water equally.
+  geo.computeBoundingBox();
+  const box = geo.boundingBox!;
+  const shiftZ = -box.min.z - Math.min(1.2, (box.max.z - box.min.z) * 0.08);
+  geo.applyMatrix4(new THREE.Matrix4().makeTranslation(0, 0, shiftZ));
+  geo.computeBoundingBox();
+  geo.computeBoundingSphere();
+  return geo;
 }
 
 async function bakeAllPeople(loader: GLTFLoader): Promise<void> {
@@ -481,18 +490,32 @@ function paintVertexColors(geometry: THREE.BufferGeometry, mesh: THREE.Mesh): vo
       try {
         ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
         const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
-        for (let i = 0; i < count; i += 1) {
-          let u = uv.getX(i);
-          let v = uv.getY(i);
-          u = u - Math.floor(u);
-          v = v - Math.floor(v);
-          const x = Math.min(canvas.width - 1, Math.max(0, Math.floor(u * canvas.width)));
-          const y = Math.min(canvas.height - 1, Math.max(0, Math.floor((1 - v) * canvas.height)));
-          const o = (y * canvas.width + x) * 4;
-          colors[i * 3] = (data[o] / 255) * base.r;
-          colors[i * 3 + 1] = (data[o + 1] / 255) * base.g;
-          colors[i * 3 + 2] = (data[o + 2] / 255) * base.b;
-        }
+        // Kenney City Kit UVs match canvas with (1−v); Watercraft/Pirate need raw v
+        // (their atlas has a large black top band). Pick the brighter sample.
+        const sample = (flipV: boolean, target: Float32Array): number => {
+          let sum = 0;
+          for (let i = 0; i < count; i += 1) {
+            let u = uv.getX(i);
+            let v = uv.getY(i);
+            u = u - Math.floor(u);
+            v = v - Math.floor(v);
+            const x = Math.min(canvas.width - 1, Math.max(0, Math.floor(u * canvas.width)));
+            const y = Math.min(canvas.height - 1, Math.max(0, Math.floor((flipV ? 1 - v : v) * canvas.height)));
+            const o = (y * canvas.width + x) * 4;
+            const r = ((data[o] ?? 0) / 255) * base.r;
+            const g = ((data[o + 1] ?? 0) / 255) * base.g;
+            const b = ((data[o + 2] ?? 0) / 255) * base.b;
+            target[i * 3] = r;
+            target[i * 3 + 1] = g;
+            target[i * 3 + 2] = b;
+            sum += (r + g + b) / 3;
+          }
+          return sum / Math.max(1, count);
+        };
+        const alt = new Float32Array(count * 3);
+        const flipAvg = sample(true, colors);
+        const rawAvg = sample(false, alt);
+        if (rawAvg > flipAvg * 1.05) colors.set(alt);
         geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
         return;
       } catch {

@@ -864,7 +864,7 @@ export class CityRenderer {
         // Old saves keep a one-cell park: the same model at a third of its size.
         const key = service === ServiceKind.Tierpark && !lot ? "tierparkSmall" : served.key;
         // Push the harbor into the sea so the pier sits on water, not inland.
-        const harborPush = dir ? CELL_SIZE * 0.48 : 0;
+        const harborPush = dir ? HARBOR_SEA_PUSH : 0;
         const hx = world.x + (dir ? dir.dx * harborPush : 0);
         const hz = world.z + (dir ? dir.dy * harborPush : 0);
         this.placeModel(key, hx, hz, airportLit ? (nightWarm ? 0xfff1d2 : 0xffffff) : 0x8d847c, index, this.heightOf(index), facing);
@@ -1856,7 +1856,7 @@ export class CityRenderer {
       const facing = Math.atan2(dir.dx, dir.dy);
       const swing = Math.sin(this.flightTime * 0.7 + index) * 0.55;
       const lift = 0.35 + (Math.sin(this.flightTime * 1.1 + index) * 0.5 + 0.5) * 1.4;
-      const push = CELL_SIZE * 0.48;
+      const push = HARBOR_SEA_PUSH;
       const ox = dir.dx * push - 1.55 * Math.cos(facing) + 1.85 * Math.sin(facing);
       const oz = dir.dy * push + 1.55 * Math.sin(facing) + 1.85 * Math.cos(facing);
       this.putEuler(this.cranes, count, world.x + ox, this.heightOf(index) + 6.4 - lift * 0.15, world.z + oz, 1, 1, 1, 0, facing + swing, 0, 0xffffff);
@@ -2761,7 +2761,7 @@ function isHubService(kind: number): boolean {
 
 const BOAT_SEA_Y = -0.22;
 /** Harbor model is pushed this far seaward; docks/boats start beyond it. */
-const HARBOR_SEA_PUSH = CELL_SIZE * 0.48;
+const HARBOR_SEA_PUSH = CELL_SIZE * 0.62;
 
 function boatPose(
   city: CityState,
