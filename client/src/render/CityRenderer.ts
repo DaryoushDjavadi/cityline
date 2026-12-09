@@ -1514,10 +1514,11 @@ export class CityRenderer {
       const to = this.point(ped.to);
       const y = this.driveHeight(ped.from) + (this.driveHeight(ped.to) - this.driveHeight(ped.from)) * ped.t;
       const scale = (ped.child ? 0.72 : 1) * (low ? 1.05 : 1.42);
-      // Gait from clock, not path t — avoids mesh thrash when Kenney walkL/walkR swap.
-      const pose: PersonPose = low ? "low" : (Math.floor(this.flightTime * 3.2 + hashCode(ped.id) * 0.01) % 2 === 0 ? "walkL" : "walkR");
+      // Steps follow path progress (variant is stable per id — no mesh thrash).
+      const pose: PersonPose = low ? "low" : (Math.floor(ped.t * 12 + hashCode(ped.id) * 0.01) % 2 === 0 ? "walkL" : "walkR");
       const rotY = Math.atan2(to.x - from.x, to.z - from.z);
-      this.placePerson(pose, ped.x, y, ped.z, scale, rotY, ped.color, hashCode(ped.id));
+      const bob = low ? 0 : Math.abs(Math.sin(ped.t * Math.PI * 12)) * 0.05 * scale;
+      this.placePerson(pose, ped.x, y + bob, ped.z, scale, rotY, ped.color, hashCode(ped.id));
       if (ped.happy && (!low || smiles < 6) && smiles < 80) {
         this.put(this.smileys, smiles, ped.x, y + 2.15 * scale, ped.z, 1, 1, 1, 0, 0xffffff);
         smiles += 1;
@@ -1533,9 +1534,10 @@ export class CityRenderer {
       const pz = from.z + (to.z - from.z) * u;
       const gy = this.heightOf(tourist.from) + (this.heightOf(tourist.to) - this.heightOf(tourist.from)) * u;
       const scale = (tourist.child ? 0.72 : 1) * (low ? 1.05 : 1.42);
-      const pose: PersonPose = low ? "low" : (Math.floor(this.flightTime * 3.2 + tourist.phase) % 2 === 0 ? "walkL" : "walkR");
+      const pose: PersonPose = low ? "low" : (Math.floor(u * 12 + tourist.phase) % 2 === 0 ? "walkL" : "walkR");
       const rotY = Math.atan2(to.x - from.x, to.z - from.z) + (t < 0.5 ? 0 : Math.PI);
-      this.placePerson(pose, px, gy, pz, scale, rotY, tourist.color, hashCode(tourist.id));
+      const bob = low ? 0 : Math.abs(Math.sin(u * Math.PI * 12)) * 0.05 * scale;
+      this.placePerson(pose, px, gy + bob, pz, scale, rotY, tourist.color, hashCode(tourist.id));
       if (tourist.happy && smiles < 80) {
         this.put(this.smileys, smiles, px, gy + 2.15 * scale, pz, 1, 1, 1, 0, 0xffffff);
         smiles += 1;

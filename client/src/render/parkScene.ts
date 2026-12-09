@@ -1058,9 +1058,11 @@ export class ParkScene {
     const used = new Map<string, number>();
     for (const walker of this.crowd.walkers) {
       if (walker.state === "gone" || walker.state === "ride") continue;
-      const pose = walker.state === "sit" ? "sit" : walker.state === "walk" ? (Math.floor(this.time * 3.2 + walker.id * 0.7) % 2 ? "walkL" : "walkR") : "idle";
+      const gait = Math.floor(this.time * 5.5 + walker.id * 0.7);
+      const pose = walker.state === "sit" ? "sit" : walker.state === "walk" ? (gait % 2 ? "walkL" : "walkR") : "idle";
       const at = this.walkerWorld(walker);
-      this.dummy.position.set(at.x, walker.state === "sit" ? 0.0 : 0.08, at.z);
+      const bob = walker.state === "walk" ? Math.abs(Math.sin(this.time * Math.PI * 5.5 + walker.id)) * 0.045 : 0;
+      this.dummy.position.set(at.x, walker.state === "sit" ? 0.0 : 0.08 + bob, at.z);
       this.dummy.rotation.set(0, at.heading, 0);
       this.dummy.scale.setScalar(0.92);
       this.dummy.updateMatrix();

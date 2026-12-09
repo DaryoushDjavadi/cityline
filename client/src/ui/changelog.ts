@@ -7,6 +7,16 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.119",
+    at: "9. Dez 2026, 11:00 Uhr",
+    title: "Bewohner mit sichtbarer Geh-Animation",
+    items: [
+      "Kenney-Walk-Posen nutzen die Schritt-Extreme und bleiben am Körper verankert — Beine wechseln wieder klar beim Gehen.",
+      "Fußgänger in der Stadt und Parkbesucher bekommen einen leichten Schritt-Bob.",
+    ],
+  },
+
+  {
     version: "0.118",
     at: "9. Dez 2026, 10:50 Uhr",
     title: "Boote nur auf Wasser",

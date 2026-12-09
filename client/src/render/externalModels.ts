@@ -38,8 +38,9 @@ export const PERSON_VARIANT_COUNT = EXTERNAL_PERSON_URLS.length;
 /** Pose → Kenney clip + sample time (fraction of duration for looping clips). */
 const PERSON_POSE_CLIPS: Record<string, { clip: string; at: number }> = {
   idle: { clip: "idle", at: 0.35 },
-  walkL: { clip: "walk", at: 0.12 },
-  walkR: { clip: "walk", at: 0.62 },
+  // Extremes of the walk cycle (±60° legs) so the L/R flipbook reads at city scale.
+  walkL: { clip: "walk", at: 0.2 },
+  walkR: { clip: "walk", at: 0.7 },
   sit: { clip: "sit", at: 0.5 },
   lie: { clip: "sit", at: 0.5 },
   low: { clip: "crouch", at: 0.5 },
@@ -344,6 +345,19 @@ function loadGltf(loader: GLTFLoader, url: string): Promise<{ scene: THREE.Group
   });
 }
 
+/** Snap every bone back to the Kenney "static" bind so leftover clip tracks cannot leak. */
+function resetCharacterBind(gltf: { scene: THREE.Group; animations: THREE.AnimationClip[] }): void {
+  const root = gltf.scene;
+  const clip = THREE.AnimationClip.findByName(gltf.animations, "static") ?? gltf.animations[0];
+  if (!clip) return;
+  const mixer = new THREE.AnimationMixer(root);
+  mixer.clipAction(clip).reset().play();
+  mixer.setTime(0);
+  root.updateMatrixWorld(true);
+  mixer.stopAllAction();
+  mixer.uncacheRoot(root);
+}
+
 /** Pose a rigged Kenney character in place, then flatten to vertex-colored static geometry. */
 function bakeCharacterPose(
   gltf: { scene: THREE.Group; animations: THREE.AnimationClip[] },
@@ -352,6 +366,9 @@ function bakeCharacterPose(
   height: number,
 ): THREE.BufferGeometry {
   const root = gltf.scene;
+  // Idle/sit/crouch omit different bones — always start from bind or legs/arms stick from the previous pose.
+  resetCharacterBind(gltf);
+
   const mixer = new THREE.AnimationMixer(root);
   const clip = THREE.AnimationClip.findByName(gltf.animations, clipName) ?? gltf.animations.find((entry) => entry.name === clipName);
   mixer.stopAllAction();
@@ -361,15 +378,12 @@ function bakeCharacterPose(
     const t = clip.duration > 0 ? (at % 1) * clip.duration : 0;
     mixer.setTime(t);
   }
-  // Walk/idle clips nudge the root; clear yaw so walkL/walkR face the same way.
-  root.traverse((object) => {
-    const name = object.name.toLowerCase();
-    if (name === "root" || name === "hips" || name === "armature") {
-      object.rotation.set(0, 0, 0);
-      object.quaternion.identity();
-    }
-  });
   root.updateMatrixWorld(true);
+
+  // Anchor on the root bone so the stride stays in the legs (bbox-centering erased the L/R step).
+  const rootBone = root.getObjectByName("root");
+  const rootWorld = new THREE.Vector3();
+  if (rootBone) rootWorld.setFromMatrixPosition(rootBone.matrixWorld);
 
   const pieces: THREE.BufferGeometry[] = [];
   const vertex = new THREE.Vector3();
@@ -408,11 +422,9 @@ function bakeCharacterPose(
   const size = new THREE.Vector3();
   box.getSize(size);
   const scale = height / Math.max(0.001, size.y);
-  const midX = (box.min.x + box.max.x) * 0.5;
-  const midZ = (box.min.z + box.max.z) * 0.5;
   // Kenney Mini Characters already face +z after skinning; do not yaw-flip or they walk backwards.
   const matrix = new THREE.Matrix4()
-    .makeTranslation(-midX, -box.min.y, -midZ)
+    .makeTranslation(-rootWorld.x, -box.min.y, -rootWorld.z)
     .premultiply(new THREE.Matrix4().makeScale(scale, scale, scale));
   merged.applyMatrix4(matrix);
   merged.computeVertexNormals();
