@@ -1,6 +1,7 @@
 /**
- * Two-finger camera on phones: separate pinch-zoom, twist-orbit and vertical tilt
- * so a clear up/down slide actually pitches instead of only yawing.
+ * Two-finger camera on phones: pinch-zoom, twist-orbit, vertical tilt and horizontal pan
+ * at the same time. Every component is applied incrementally (step to step) and without
+ * "dominant gesture" gates, so nothing snaps back when the gesture mix changes.
  */
 
 export interface TwoFingerSample {
@@ -10,30 +11,37 @@ export interface TwoFingerSample {
   angle: number;
 }
 
-export interface TwoFingerCamStart extends TwoFingerSample {
-  distance: number;
-  azimuth: number;
-  polar: number;
-  lookX: number;
-  lookZ: number;
-}
-
-export interface TwoFingerCamResult {
-  distance: number;
-  azimuth: number;
-  polar: number;
-  /** World pan in screen-ish units (pass to camera.nudge / scene.pan). */
+export interface TwoFingerDelta {
+  /** Multiply the camera distance by this (fingers apart = zoom in = < 1). */
+  zoom: number;
+  /** Add to the camera azimuth (same sign convention as before: −twist). */
+  dAzimuth: number;
+  /** Add to the camera polar / park polarTilt. */
+  dPolar: number;
+  /** Horizontal midpoint slide in screen px (pass to camera.nudge / scene.pan). */
   panX: number;
   panY: number;
-  /** True when the gesture is mainly tilting (for HUD/debug). */
-  tilting: boolean;
 }
 
-function wrapAngle(delta: number): number {
-  let d = delta;
-  while (d > Math.PI) d -= Math.PI * 2;
-  while (d < -Math.PI) d += Math.PI * 2;
-  return d;
+export interface TouchPoint {
+  id: number;
+  x: number;
+  y: number;
+}
+
+/** Below this finger distance (CSS px) the twist angle gets noisy; twist and zoom pause, baseline keeps following. */
+const MIN_RELIABLE_DIST = 24;
+/** Max zoom change per step, guards against finger glitches. */
+const MAX_STEP_ZOOM = 1.35;
+/** Tilt per px of vertical midpoint slide (same as the old tilt-dominant rate). */
+const TILT_RATE = 0.0048;
+/** Horizontal pan per px of horizontal midpoint slide. */
+const PAN_RATE = 0.85;
+
+const ZERO: TwoFingerDelta = { zoom: 1, dAzimuth: 0, dPolar: 0, panX: 0, panY: 0 };
+
+export function wrapAngle(delta: number): number {
+  return Math.atan2(Math.sin(delta), Math.cos(delta));
 }
 
 export function sampleTwoFingers(a: { x: number; y: number }, b: { x: number; y: number }): TwoFingerSample {
@@ -45,63 +53,73 @@ export function sampleTwoFingers(a: { x: number; y: number }, b: { x: number; y:
   };
 }
 
-/**
- * Map the current two-finger pose to camera yaw/pitch/zoom relative to gesture start.
- * Prefers tilt when the midpoint moves mostly vertically — even with a bit of finger twist.
- */
-export function resolveTwoFingerCam(start: TwoFingerCamStart, now: TwoFingerSample): TwoFingerCamResult {
-  const scale = start.dist > 8 && now.dist > 8 ? start.dist / now.dist : 1;
-  const dAngle = wrapAngle(now.angle - start.angle);
-  const dMidX = now.midX - start.midX;
-  const dMidY = now.midY - start.midY;
-  const pinchLog = Math.abs(Math.log(Math.max(scale, 1e-4)));
-  const twist = Math.abs(dAngle);
-  const absX = Math.abs(dMidX);
-  const absY = Math.abs(dMidY);
-  const midSlide = Math.hypot(dMidX, dMidY);
-
-  // Vertical midpoint slide = tilt intent. Allow more twist than before (fingers wobble).
-  const tiltDominant =
-    absY > 8 &&
-    absY >= absX * 1.05 &&
-    pinchLog < 0.14 &&
-    (twist < 0.42 || absY > 18 + twist * 90);
-
-  const rotateDominant = !tiltDominant && twist > 0.016 && twist > pinchLog * 2.2;
-
-  const zoomGate =
-    pinchLog > 0.028 && pinchLog > twist * 0.3 && !tiltDominant
-      ? 1
-      : Math.min(1, pinchLog / 0.08) * (tiltDominant ? 0.25 : 0.55);
-
-  const rotateGate = tiltDominant
-    ? Math.min(0.12, twist / 0.55)
-    : rotateDominant
-      ? 1
-      : Math.min(1, twist / 0.022);
-
-  const tiltGate = tiltDominant
-    ? Math.min(1, (absY - 6) / 36)
-    : absY > 22 && twist < 0.24 && pinchLog < 0.1
-      ? 0.4
-      : 0;
-
-  const softScale = zoomGate > 0.05 ? 1 + (scale - 1) * (0.45 + 0.55 * zoomGate) : 1;
-  const tiltRate = tiltDominant ? 0.0048 : 0.0026;
-
-  const panGate =
-    !tiltDominant && midSlide > 12 && twist < 0.22 && pinchLog < 0.1
-      ? Math.min(1, (midSlide - 12) / 44)
-      : tiltDominant && absX > 14
-        ? Math.min(0.45, (absX - 14) / 50)
-        : 0;
-
+/** Step from the previous two-finger pose to the current one. */
+export function twoFingerDelta(prev: TwoFingerSample, now: TwoFingerSample): TwoFingerDelta {
+  const reliable = prev.dist >= MIN_RELIABLE_DIST && now.dist >= MIN_RELIABLE_DIST;
+  let zoom = 1;
+  let dAzimuth = 0;
+  if (reliable) {
+    zoom = Math.max(1 / MAX_STEP_ZOOM, Math.min(MAX_STEP_ZOOM, prev.dist / now.dist));
+    dAzimuth = -wrapAngle(now.angle - prev.angle);
+  }
+  const dMidX = now.midX - prev.midX;
+  const dMidY = now.midY - prev.midY;
   return {
-    distance: start.distance * softScale,
-    azimuth: start.azimuth - dAngle * rotateGate * 0.92,
-    polar: start.polar - dMidY * tiltRate * tiltGate,
-    panX: -dMidX * 0.85 * panGate,
-    panY: -dMidY * (tiltDominant ? 0.08 : 0.55) * panGate,
-    tilting: tiltDominant && tiltGate > 0.2,
+    zoom,
+    dAzimuth,
+    dPolar: -dMidY * TILT_RATE,
+    panX: -dMidX * PAN_RATE,
+    panY: 0,
   };
+}
+
+/**
+ * Tracks one two-finger gesture. Feed it the active touch pointers on every pointerdown/move/up.
+ * When fewer than two fingers are down, or the finger pair changes (finger added/lifted/replaced),
+ * the baseline is reset so the next step starts from the current pose (no jump).
+ */
+export class TwoFingerTracker {
+  private prev: TwoFingerSample | null = null;
+  private idA = -1;
+  private idB = -1;
+
+  reset(): void {
+    this.prev = null;
+    this.idA = -1;
+    this.idB = -1;
+  }
+
+  get active(): boolean {
+    return this.prev !== null;
+  }
+
+  update(points: readonly TouchPoint[]): TwoFingerDelta {
+    if (points.length < 2) {
+      this.reset();
+      return ZERO;
+    }
+    // Stable pair: the two lowest pointer ids, ordered by id, so the finger vector never flips by π.
+    let a = points[0];
+    let b: TouchPoint | null = null;
+    for (let i = 1; i < points.length; i++) {
+      const p = points[i];
+      if (p.id < a.id) {
+        b = a;
+        a = p;
+      } else if (b === null || p.id < b.id) {
+        b = p;
+      }
+    }
+    if (b === null) {
+      this.reset();
+      return ZERO;
+    }
+    const sample = sampleTwoFingers(a, b);
+    const same = this.prev !== null && this.idA === a.id && this.idB === b.id;
+    const delta = same ? twoFingerDelta(this.prev!, sample) : ZERO;
+    this.prev = sample;
+    this.idA = a.id;
+    this.idB = b.id;
+    return delta;
+  }
 }
