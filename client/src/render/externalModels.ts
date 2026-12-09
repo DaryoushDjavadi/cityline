@@ -6,6 +6,7 @@
  */
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 
 export type ExternalKind = "building" | "tree" | "animal" | "car" | "park" | "coaster" | "person";
 
@@ -328,9 +329,13 @@ async function bakeAllPeople(loader: GLTFLoader): Promise<void> {
       try {
         const gltf = await loadGltf(loader, url);
         for (const [pose, sample] of Object.entries(PERSON_POSE_CLIPS)) {
-          const geo = bakeCharacterPose(gltf, sample.clip, sample.at, 1.62);
-          geo.userData.external = true;
-          personCache.set(`${pose}:${variant}`, geo);
+          try {
+            const geo = bakeCharacterPose(gltf, sample.clip, sample.at, 1.62);
+            geo.userData.external = true;
+            personCache.set(`${pose}:${variant}`, geo);
+          } catch (error) {
+            console.warn(`[externalModels] person ${url} pose ${pose} failed`, error);
+          }
         }
       } catch (error) {
         console.warn(`[externalModels] person ${url} failed`, error);
@@ -345,19 +350,6 @@ function loadGltf(loader: GLTFLoader, url: string): Promise<{ scene: THREE.Group
   });
 }
 
-/** Snap every bone back to the Kenney "static" bind so leftover clip tracks cannot leak. */
-function resetCharacterBind(gltf: { scene: THREE.Group; animations: THREE.AnimationClip[] }): void {
-  const root = gltf.scene;
-  const clip = THREE.AnimationClip.findByName(gltf.animations, "static") ?? gltf.animations[0];
-  if (!clip) return;
-  const mixer = new THREE.AnimationMixer(root);
-  mixer.clipAction(clip).reset().play();
-  mixer.setTime(0);
-  root.updateMatrixWorld(true);
-  mixer.stopAllAction();
-  mixer.uncacheRoot(root);
-}
-
 /** Pose a rigged Kenney character in place, then flatten to vertex-colored static geometry. */
 function bakeCharacterPose(
   gltf: { scene: THREE.Group; animations: THREE.AnimationClip[] },
@@ -365,13 +357,12 @@ function bakeCharacterPose(
   at: number,
   height: number,
 ): THREE.BufferGeometry {
-  const root = gltf.scene;
-  // Idle/sit/crouch omit different bones — always start from bind or legs/arms stick from the previous pose.
-  resetCharacterBind(gltf);
+  // Fresh skinned clone per pose — shared-scene mixer/uncache was leaving later poses in bind pose.
+  const root = cloneSkinned(gltf.scene) as THREE.Group;
+  root.updateMatrixWorld(true);
 
   const mixer = new THREE.AnimationMixer(root);
   const clip = THREE.AnimationClip.findByName(gltf.animations, clipName) ?? gltf.animations.find((entry) => entry.name === clipName);
-  mixer.stopAllAction();
   if (clip) {
     const action = mixer.clipAction(clip);
     action.reset().play();
