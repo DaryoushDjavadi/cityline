@@ -7,6 +7,19 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.130",
+    at: "9. Dez 2026, 23:05 Uhr",
+    title: "Handy: Zwei-Finger-Kamera ohne Sprünge",
+    items: [
+      "Drehen, Zoomen, Neigen und Schieben mit zwei Fingern gehen jetzt gleichzeitig und flüssig — in der Stadt und im Erlebnispark.",
+      "Vorher hat die Kamera zwischen „Drehen“, „Neigen“, „Zoomen“ und „Schieben“ umgeschaltet und dabei schon gemachte Bewegungen zurückgenommen. Das sah aus wie ein Sprung.",
+      "Die Geste rechnet jetzt Schritt für Schritt weiter statt vom Startpunkt aus. Wird ein Finger abgesetzt oder neu aufgesetzt, beginnt die Geste ohne Sprung neu.",
+      "Sind die Finger sehr nah beieinander, pausieren Drehen und Zoomen kurz, damit die Kamera nicht wild ausschlägt.",
+      "Maus und Tastatur am Computer bleiben unverändert.",
+    ],
+  },
+
+  {
     version: "0.129",
     at: "9. Dez 2026, 23:00 Uhr",
     title: "Fahrgäste an der Einschienenbahn",

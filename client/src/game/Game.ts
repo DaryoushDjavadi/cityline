@@ -5,7 +5,7 @@ import { CityRenderer } from "../render/CityRenderer.ts";
 import { buildLookCity, hourToTick } from "../render/lookCity.ts";
 import { loadGfxPreset, saveGfxPreset, type GfxPreset } from "../render/quality.ts";
 import { RtsCamera } from "../render/RtsCamera.ts";
-import { resolveTwoFingerCam, sampleTwoFingers } from "../input/twoFingerCam.ts";
+import { TwoFingerTracker, type TouchPoint } from "../input/twoFingerCam.ts";
 import {
   DEMO_BUDDY_ID,
   DEMO_BUDDY_NAME,
@@ -500,17 +500,9 @@ export class Game {
   private panMode = false;
   private orbitMode = false;
   private readonly pointers = new Map<number, { x: number; y: number }>();
-  private pinch: {
-    dist: number;
-    midX: number;
-    midY: number;
-    distance: number;
-    angle: number;
-    azimuth: number;
-    polar: number;
-    lookX: number;
-    lookZ: number;
-  } | null = null;
+  /** Two-finger gesture (incremental pinch/twist/tilt/pan, shared with the park). */
+  private readonly twoFinger = new TwoFingerTracker();
+  private readonly touchPoints: TouchPoint[] = [];
   private pinched = false;
   private inspectDown: { x: number; y: number } | null = null;
   private lastCursor = 0;
@@ -1920,18 +1912,9 @@ export class Game {
       this.cancelStroke(false);
       this.camera.end();
       this.pinched = true;
-      const [a, b] = this.pinchPoints();
-      this.pinch = {
-        dist: Math.hypot(b.x - a.x, b.y - a.y),
-        midX: (a.x + b.x) / 2,
-        midY: (a.y + b.y) / 2,
-        distance: this.camera.distance,
-        angle: Math.atan2(b.y - a.y, b.x - a.x),
-        azimuth: this.camera.azimuth,
-        polar: this.camera.polar,
-        lookX: this.camera.target.x,
-        lookZ: this.camera.target.z,
-      };
+      // New baseline from the current finger pose (also when a third finger lands).
+      this.twoFinger.reset();
+      this.twoFinger.update(this.pinchPoints());
       this.canvas.setPointerCapture(event.pointerId);
       return;
     }
@@ -1987,7 +1970,7 @@ export class Game {
 
   private onPointerMove(event: PointerEvent): void {
     if (this.pointers.has(event.pointerId)) this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
-    if (this.pinch && this.pointers.size >= 2) {
+    if (this.twoFinger.active && this.pointers.size >= 2) {
       this.clearWalkHold();
       this.movePinch();
       return;
@@ -2035,7 +2018,7 @@ export class Game {
 
   private onPointerUp(event: PointerEvent): void {
     this.pointers.delete(event.pointerId);
-    if (this.pointers.size < 2) this.pinch = null;
+    if (this.pointers.size < 2) this.twoFinger.reset();
     if (this.walkHoldId === event.pointerId) this.clearWalkHold();
     if (event.type === "pointercancel") {
       this.pinched = this.pointers.size >= 2;
@@ -2228,21 +2211,19 @@ export class Game {
     ]);
   }
 
-  private pinchPoints(): { x: number; y: number }[] {
-    return [...this.pointers.values()].slice(0, 2);
+  private pinchPoints(): TouchPoint[] {
+    const out = this.touchPoints;
+    out.length = 0;
+    for (const [id, p] of this.pointers) out.push({ id, x: p.x, y: p.y });
+    return out;
   }
 
   private movePinch(): void {
-    if (!this.pinch || this.pointers.size < 2) return;
-    const [a, b] = this.pinchPoints();
-    const cam = resolveTwoFingerCam(this.pinch, sampleTwoFingers(a, b));
-    this.camera.lookAt(this.pinch.lookX, this.pinch.lookZ);
-    this.camera.setDistance(cam.distance);
-    this.camera.azimuth = cam.azimuth;
-    this.camera.polar = Math.max(0.38, Math.min(1.28, cam.polar));
-    if (Math.abs(cam.panX) > 0.01 || Math.abs(cam.panY) > 0.01) {
-      this.camera.nudge(cam.panX, cam.panY);
-    }
+    if (this.pointers.size < 2) return;
+    const cam = this.twoFinger.update(this.pinchPoints());
+    if (cam.zoom !== 1) this.camera.setDistance(this.camera.distance * cam.zoom);
+    if (cam.dAzimuth !== 0 || cam.dPolar !== 0) this.camera.orbit(cam.dAzimuth, cam.dPolar);
+    if (Math.abs(cam.panX) > 0.01) this.camera.nudge(cam.panX, 0);
   }
 
   private updateStroke(cell: { x: number; y: number }): void {
