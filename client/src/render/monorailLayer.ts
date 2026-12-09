@@ -1,0 +1,420 @@
+/**
+ * Monorail in the city view: concrete beam on pillars, stations with platforms and roofs, and trains.
+ * The static part (beam, pillars, stations) is ONE merged mesh rebuilt only when the track or what lies
+ * under it changes. Trains are a handful of small meshes whose position is a pure function of wall-clock
+ * time (`trainPose`): smooth at any frame rate, independent of the server tick, identical for every co-op
+ * player. Same idea as the coaster trains, but with no sim state at all.
+ */
+import * as THREE from "three";
+import {
+  RAIL_TRACK,
+  cellCoords,
+  cellHeight,
+  isRoad,
+  railNetwork,
+  railPoint,
+  trainPose,
+  ServiceKind,
+  type CityState,
+  type RailLine,
+} from "../../../shared/src/index.ts";
+
+const BEAM_W = 1.5;
+const BEAM_H = 1.0;
+/** Beam top above flat ground, and extra room over houses and big buildings (world units). */
+const CLEARANCE = 7.4;
+const CAR_GAP = 0.5;
+const CARS = 3;
+const TURN_STEPS = 6;
+
+const C_BEAM_TOP = 0xd8d8d1;
+const C_BEAM_SIDE = 0xc4c4bc;
+const C_BEAM_UNDER = 0x8f8f89;
+const C_PILLAR = 0xbcbcb4;
+const C_CAP = 0xa6a69f;
+const C_DECK = 0xe7e3d8;
+const C_ROOF = 0x2f5aa8;
+const C_TRIM = 0xf1f1ec;
+const C_STAIRS = 0xd0ccc0;
+
+class Soup {
+  readonly pos: number[] = [];
+  readonly nor: number[] = [];
+  readonly col: number[] = [];
+  private readonly c = new THREE.Color();
+
+  tri(a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, hint: THREE.Vector3, color: number): void {
+    const ab = new THREE.Vector3().subVectors(b, a);
+    const ac = new THREE.Vector3().subVectors(c, a);
+    const n = new THREE.Vector3().crossVectors(ab, ac);
+    if (n.lengthSq() < 1e-12) return;
+    n.normalize();
+    if (n.dot(hint) < 0) {
+      n.negate();
+      [b, c] = [c, b];
+    }
+    this.c.setHex(color);
+    for (const v of [a, b, c]) {
+      this.pos.push(v.x, v.y, v.z);
+      this.nor.push(n.x, n.y, n.z);
+      this.col.push(this.c.r, this.c.g, this.c.b);
+    }
+  }
+
+  quad(a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, d: THREE.Vector3, hint: THREE.Vector3, color: number): void {
+    this.tri(a, b, c, hint, color);
+    this.tri(a, c, d, hint, color);
+  }
+
+  /** Oriented box: centre, size (x = across, y = up, z = along), yaw about Y. */
+  box(cx: number, cy: number, cz: number, sx: number, sy: number, sz: number, yaw: number, color: number, top = color): void {
+    const cos = Math.cos(yaw);
+    const sin = Math.sin(yaw);
+    const corner = (ix: number, iy: number, iz: number): THREE.Vector3 => {
+      const lx = ix * sx * 0.5;
+      const lz = iz * sz * 0.5;
+      return new THREE.Vector3(cx + lx * cos + lz * sin, cy + iy * sy * 0.5, cz - lx * sin + lz * cos);
+    };
+    const right = new THREE.Vector3(cos, 0, -sin);
+    const fwd = new THREE.Vector3(sin, 0, cos);
+    const up = new THREE.Vector3(0, 1, 0);
+    this.quad(corner(-1, 1, -1), corner(1, 1, -1), corner(1, 1, 1), corner(-1, 1, 1), up, top);
+    this.quad(corner(-1, -1, -1), corner(1, -1, -1), corner(1, -1, 1), corner(-1, -1, 1), up.clone().negate(), color);
+    this.quad(corner(1, -1, -1), corner(1, 1, -1), corner(1, 1, 1), corner(1, -1, 1), right, color);
+    this.quad(corner(-1, -1, -1), corner(-1, 1, -1), corner(-1, 1, 1), corner(-1, -1, 1), right.clone().negate(), color);
+    this.quad(corner(-1, -1, 1), corner(1, -1, 1), corner(1, 1, 1), corner(-1, 1, 1), fwd, color);
+    this.quad(corner(-1, -1, -1), corner(1, -1, -1), corner(1, 1, -1), corner(-1, 1, -1), fwd.clone().negate(), color);
+  }
+
+  geometry(): THREE.BufferGeometry {
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.Float32BufferAttribute(this.pos, 3));
+    geometry.setAttribute("normal", new THREE.Float32BufferAttribute(this.nor, 3));
+    geometry.setAttribute("color", new THREE.Float32BufferAttribute(this.col, 3));
+    return geometry;
+  }
+}
+
+interface Built {
+  line: RailLine;
+  heights: Float32Array;
+}
+
+interface TrainView {
+  line: RailLine;
+  heights: Float32Array;
+  index: number;
+  cars: THREE.Mesh[];
+}
+
+export class MonorailLayer {
+  private readonly scene: THREE.Scene;
+  private readonly material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.04 });
+  private readonly trainMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.12, emissive: new THREE.Color(0xffd890), emissiveIntensity: 0 });
+  private readonly carGeometry: THREE.BufferGeometry;
+  private mesh: THREE.Mesh | null = null;
+  private built: Built[] = [];
+  private trains: TrainView[] = [];
+  private signature = "";
+  private shadows = true;
+
+  constructor(scene: THREE.Scene) {
+    this.scene = scene;
+    this.carGeometry = buildCarGeometry();
+  }
+
+  setShadows(on: boolean): void {
+    this.shadows = on;
+    if (this.mesh) {
+      this.mesh.castShadow = on;
+      this.mesh.receiveShadow = on;
+    }
+    for (const train of this.trains) for (const car of train.cars) car.castShadow = on;
+  }
+
+  /** Night 0–1: lit windows glow a little. */
+  setNight(night: number): void {
+    this.trainMaterial.emissiveIntensity = Math.max(0, Math.min(1, night)) * 0.22;
+  }
+
+  /** Rebuild when the track or the ground under it changed. */
+  sync(city: CityState): void {
+    const signature = this.signatureOf(city);
+    if (signature === this.signature) return;
+    this.signature = signature;
+    this.clear();
+    const net = railNetwork(city);
+    if (net.lines.length === 0) return;
+    const soup = new Soup();
+    this.built = [];
+    for (const line of net.lines) {
+      const heights = this.heightsOf(city, line);
+      this.built.push({ line, heights });
+      this.addLine(soup, city, line, heights);
+    }
+    if (soup.pos.length > 0) {
+      const mesh = new THREE.Mesh(soup.geometry(), this.material);
+      mesh.castShadow = this.shadows;
+      mesh.receiveShadow = this.shadows;
+      mesh.frustumCulled = false;
+      this.scene.add(mesh);
+      this.mesh = mesh;
+    }
+    for (const entry of this.built) {
+      for (let index = 0; index < entry.line.trains; index += 1) {
+        const cars: THREE.Mesh[] = [];
+        for (let car = 0; car < CARS; car += 1) {
+          const mesh = new THREE.Mesh(this.carGeometry, this.trainMaterial);
+          mesh.castShadow = this.shadows;
+          mesh.frustumCulled = false;
+          this.scene.add(mesh);
+          cars.push(mesh);
+        }
+        this.trains.push({ line: entry.line, heights: entry.heights, index, cars });
+      }
+    }
+    this.update(Date.now() / 1000);
+  }
+
+  /** Move the trains to where the timetable says they are at wall-clock `seconds`. */
+  update(seconds: number): void {
+    if (this.trains.length === 0 || !this.city) return;
+    for (const train of this.trains) {
+      const pose = trainPose(train.line, seconds, train.index);
+      train.cars.forEach((mesh, car) => {
+        const point = railPoint(this.city!, train.line, pose.s + (car - (CARS - 1) / 2) * CAR_GAP, train.heights);
+        mesh.position.set(point.x, point.y - BEAM_H + 0.18, point.z);
+        mesh.rotation.y = point.yaw;
+      });
+    }
+  }
+
+  private city: CityState | null = null;
+
+  /** Call every frame with the city that is shown (cheap when nothing changed). */
+  show(city: CityState): void {
+    this.city = city;
+    this.sync(city);
+  }
+
+  dispose(): void {
+    this.clear();
+    this.carGeometry.dispose();
+    this.material.dispose();
+    this.trainMaterial.dispose();
+  }
+
+  private clear(): void {
+    if (this.mesh) {
+      this.scene.remove(this.mesh);
+      this.mesh.geometry.dispose();
+      this.mesh = null;
+    }
+    for (const train of this.trains) for (const car of train.cars) this.scene.remove(car);
+    this.trains = [];
+    this.built = [];
+  }
+
+  /** Only what shapes the build: track cells and what stands under them. */
+  private signatureOf(city: CityState): string {
+    let hash = 2166136261;
+    let count = 0;
+    const mix = (value: number): void => {
+      hash = Math.imul(hash ^ (value & 0xff), 16777619);
+    };
+    for (let index = 0; index < city.rail.length; index += 1) {
+      const rail = city.rail[index]!;
+      if ((rail & RAIL_TRACK) === 0) continue;
+      count += 1;
+      mix(index);
+      mix(index >> 8);
+      mix(rail);
+      mix(city.levels[index]!);
+      mix(city.services[index]!);
+      mix(city.terrain[index]!);
+      mix(city.roads[index]!);
+      mix(city.sculpt[index]!);
+    }
+    return `${count}:${hash >>> 0}`;
+  }
+
+  private heightsOf(city: CityState, line: RailLine): Float32Array {
+    const n = line.cells.length;
+    const ys = new Float32Array(n);
+    for (let k = 0; k < n; k += 1) {
+      const cell = line.cells[k]!;
+      const { x, y } = cellCoords(city, cell);
+      const ground = city.terrain[cell] === 1 ? 0 : cellHeight(city, x, y);
+      let top = ground + CLEARANCE;
+      if (city.levels[cell]! > 0) top = Math.max(top, ground + 4.6 + city.levels[cell]! * 2.4);
+      const service = city.services[cell]!;
+      if (service !== ServiceKind.None && service !== ServiceKind.Lamp) top = Math.max(top, ground + 13);
+      ys[k] = top;
+    }
+    // Ease the beam over tall spots instead of stepping.
+    for (let pass = 0; pass < 3; pass += 1) {
+      for (let k = 0; k < n; k += 1) {
+        const prev = ys[line.loop ? (k + n - 1) % n : Math.max(0, k - 1)]!;
+        const next = ys[line.loop ? (k + 1) % n : Math.min(n - 1, k + 1)]!;
+        ys[k] = Math.max(ys[k]!, 0.5 * ys[k]! + 0.25 * (prev + next));
+      }
+    }
+    return ys;
+  }
+
+  private addLine(soup: Soup, city: CityState, line: RailLine, heights: Float32Array): void {
+    const n = line.cells.length;
+    if (n === 1) {
+      const point = railPoint(city, line, 0, heights);
+      soup.box(point.x, point.y - BEAM_H / 2, point.z, BEAM_W, BEAM_H, 5, 0, C_BEAM_SIDE, C_BEAM_TOP);
+      this.addPillar(soup, city, line.cells[0]!, point.x, point.z, point.y);
+      return;
+    }
+    // Sample points along the line: finer through corners.
+    const samples: { s: number }[] = [];
+    const first = line.loop ? -0.5 : 0;
+    const last = line.loop ? n - 0.5 : n - 1;
+    samples.push({ s: first });
+    for (let k = 0; k < n; k += 1) {
+      const lo = Math.max(first, k - 0.5);
+      const hi = Math.min(last, k + 0.5);
+      if (hi <= lo) continue;
+      const corner = this.isCorner(city, line, k);
+      const steps = corner ? TURN_STEPS : 1;
+      for (let step = 1; step <= steps; step += 1) samples.push({ s: lo + ((hi - lo) * step) / steps });
+    }
+    const points = samples.map((entry) => railPoint(city, line, entry.s, heights));
+    const m = points.length;
+    const rings: THREE.Vector3[][] = [];
+    const sides: THREE.Vector3[] = [];
+    for (let i = 0; i < m; i += 1) {
+      const p0 = points[line.loop ? (i + m - 2) % (m - 1) : Math.max(0, i - 1)]!;
+      const p1 = points[line.loop ? (i + 1) % (m - 1) : Math.min(m - 1, i + 1)]!;
+      let tx = p1.x - p0.x;
+      let tz = p1.z - p0.z;
+      const len = Math.hypot(tx, tz) || 1;
+      tx /= len;
+      tz /= len;
+      const side = new THREE.Vector3(tz, 0, -tx);
+      sides.push(side);
+      const p = points[i]!;
+      const w = BEAM_W / 2;
+      rings.push([
+        new THREE.Vector3(p.x - side.x * w, p.y - BEAM_H, p.z - side.z * w),
+        new THREE.Vector3(p.x + side.x * w, p.y - BEAM_H, p.z + side.z * w),
+        new THREE.Vector3(p.x + side.x * w, p.y, p.z + side.z * w),
+        new THREE.Vector3(p.x - side.x * w, p.y, p.z - side.z * w),
+      ]);
+    }
+    const up = new THREE.Vector3(0, 1, 0);
+    const down = new THREE.Vector3(0, -1, 0);
+    for (let i = 0; i + 1 < m; i += 1) {
+      const a = rings[i]!;
+      const b = rings[i + 1]!;
+      const side = sides[i]!;
+      soup.quad(a[3]!, a[2]!, b[2]!, b[3]!, up, C_BEAM_TOP);
+      soup.quad(a[0]!, a[1]!, b[1]!, b[0]!, down, C_BEAM_UNDER);
+      soup.quad(a[1]!, a[2]!, b[2]!, b[1]!, side, C_BEAM_SIDE);
+      soup.quad(a[0]!, a[3]!, b[3]!, b[0]!, side.clone().negate(), C_BEAM_SIDE);
+    }
+    if (!line.loop) {
+      const t0 = new THREE.Vector3(points[1]!.x - points[0]!.x, 0, points[1]!.z - points[0]!.z).normalize();
+      const t1 = new THREE.Vector3(points[m - 1]!.x - points[m - 2]!.x, 0, points[m - 1]!.z - points[m - 2]!.z).normalize();
+      soup.quad(rings[0]![0]!, rings[0]![1]!, rings[0]![2]!, rings[0]![3]!, t0.clone().negate(), C_BEAM_SIDE);
+      soup.quad(rings[m - 1]![0]!, rings[m - 1]![1]!, rings[m - 1]![2]!, rings[m - 1]![3]!, t1, C_BEAM_SIDE);
+    }
+
+    // Pillars: on free ground at corners, ends and stations, otherwise every third cell.
+    let since = 99;
+    for (let k = 0; k < n; k += 1) {
+      const cell = line.cells[k]!;
+      since += 1;
+      const station = (city.rail[cell]! & 0b100000) !== 0;
+      const end = !line.loop && (k === 0 || k === n - 1);
+      const must = station || end || this.isCorner(city, line, k);
+      const water = city.terrain[cell] === 1;
+      const free = water ? !isRoad(city, cell) : !isRoad(city, cell) && city.levels[cell] === 0 && city.services[cell] === ServiceKind.None;
+      if (!free || (!must && since < 3)) continue;
+      const point = railPoint(city, line, k, heights);
+      this.addPillar(soup, city, cell, point.x, point.z, point.y);
+      since = 0;
+    }
+    for (let k = 0; k < n; k += 1) {
+      const cell = line.cells[k]!;
+      if ((city.rail[cell]! & 0b100000) === 0) continue;
+      const point = railPoint(city, line, k, heights);
+      this.addStation(soup, city, cell, point.x, point.z, point.y, point.yaw);
+    }
+  }
+
+  private isCorner(city: CityState, line: RailLine, k: number): boolean {
+    const n = line.cells.length;
+    if (!line.loop && (k === 0 || k === n - 1)) return false;
+    const a = cellCoords(city, line.cells[(k + n - 1) % n]!);
+    const b = cellCoords(city, line.cells[k]!);
+    const c = cellCoords(city, line.cells[(k + 1) % n]!);
+    return b.x - a.x !== c.x - b.x || b.y - a.y !== c.y - b.y;
+  }
+
+  private groundAt(city: CityState, cell: number): number {
+    if (city.terrain[cell] === 1) return -1.2;
+    const { x, y } = cellCoords(city, cell);
+    return cellHeight(city, x, y);
+  }
+
+  private addPillar(soup: Soup, city: CityState, cell: number, x: number, z: number, top: number): void {
+    const ground = this.groundAt(city, cell);
+    const height = top - BEAM_H - ground;
+    if (height < 0.4) return;
+    soup.box(x, ground + height / 2, z, 1.3, height, 1.3, 0, C_PILLAR);
+    soup.box(x, top - BEAM_H - 0.3, z, 2.1, 0.6, 1.9, 0, C_CAP);
+  }
+
+  private addStation(soup: Soup, city: CityState, cell: number, x: number, z: number, top: number, yaw: number): void {
+    const cos = Math.cos(yaw);
+    const sin = Math.sin(yaw);
+    const at = (across: number, along: number): { x: number; z: number } => ({
+      x: x + across * cos + along * sin,
+      z: z - across * sin + along * cos,
+    });
+    const deckTop = top - 0.35;
+    for (const side of [-1, 1]) {
+      const p = at(side * 2.55, 0);
+      soup.box(p.x, deckTop - 0.28, p.z, 2.1, 0.56, 8, yaw, C_DECK, C_DECK);
+    }
+    // Cross head under both decks, posts and a blue roof with a white trim.
+    soup.box(x, deckTop - 0.9, z, 7.4, 0.6, 1.4, yaw, C_CAP);
+    for (const side of [-1, 1]) {
+      for (const along of [-3.2, 3.2]) {
+        const p = at(side * 3.3, along);
+        soup.box(p.x, deckTop + 1.7, p.z, 0.22, 3.4, 0.22, yaw, C_TRIM);
+      }
+    }
+    soup.box(x, deckTop + 3.55, z, 8.2, 0.35, 9, yaw, C_ROOF);
+    soup.box(x, deckTop + 3.35, z, 8.3, 0.12, 9.1, yaw, C_TRIM);
+    // Stair tower down to the street on one side.
+    const ground = this.groundAt(city, cell);
+    const tower = at(4.4, 0);
+    const towerHeight = deckTop - 0.56 - ground;
+    if (towerHeight > 0.8) {
+      soup.box(tower.x, ground + towerHeight / 2, tower.z, 1.5, towerHeight, 1.9, yaw, C_STAIRS);
+      soup.box(tower.x, deckTop - 0.46, tower.z, 1.7, 0.2, 2.1, yaw, C_ROOF);
+    }
+  }
+}
+
+function buildCarGeometry(): THREE.BufferGeometry {
+  const soup = new Soup();
+  const L = 4.6;
+  const W = 2.5;
+  soup.box(0, 0.7, 0, W, 2.0, L, 0, 0xf4f4ef, 0xd6dadf);
+  soup.box(0, 0.05, 0, W + 0.04, 0.34, L + 0.04, 0, 0x2f5aa8);
+  soup.box(0, 1.2, 0, W + 0.05, 0.66, L - 0.7, 0, 0x1c2b40);
+  // Rounded-looking cab ends: darker slab and a lower nose.
+  soup.box(0, 1.0, L / 2 + 0.03, W - 0.4, 0.85, 0.12, 0, 0x1c2b40);
+  soup.box(0, 1.0, -L / 2 - 0.03, W - 0.4, 0.85, 0.12, 0, 0x1c2b40);
+  // Skirts that hug the beam.
+  soup.box(-0.9, -0.55, 0, 0.3, 0.55, L - 0.6, 0, 0xd7dae0);
+  soup.box(0.9, -0.55, 0, 0.3, 0.55, L - 0.6, 0, 0xd7dae0);
+  return soup.geometry();
+}

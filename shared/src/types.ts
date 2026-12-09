@@ -114,6 +114,11 @@ export interface CityState {
    * Missing/zero on old saves = natural hills.
    */
   sculpt: Uint8Array;
+  /**
+   * Monorail track (elevated, on top of everything else): low nibble = links N E S W, bit 4 = track,
+   * bit 5 = station. Missing/zero on old saves = no monorail.
+   */
+  rail: Uint8Array;
   /** Per home, POST_SLOTS adults. 0 = unemployed, otherwise workplace index + 1. */
   posts: Uint16Array;
   demand: Demand;
@@ -145,7 +150,9 @@ export type Command =
   | { type: "bulldoze"; cells: number[] }
   | { type: "line"; cells: number[] }
   | { type: "pipe"; cells: number[] }
-  | { type: "strip"; cells: number[]; layer: "line" | "pipe" }
+  | { type: "strip"; cells: number[]; layer: "line" | "pipe" | "rail" }
+  | { type: "rail"; cells: number[] }
+  | { type: "station"; index: number }
   | { type: "service"; index: number; kind: ServiceId }
   | { type: "budget"; index: number; value: number }
   | { type: "gift"; index: number }
@@ -208,12 +215,12 @@ export interface PublicPlayer {
 }
 
 export const POST_SLOTS = 8;
-export const CELL_STRIDE = 11;
+export const CELL_STRIDE = 12;
 const LEGACY_STRIDE = 5;
 
 function detectCellStride(count: number, length: number): number {
   const postTail = count * POST_SLOTS * 2;
-  for (const stride of [CELL_STRIDE, 10, 9, 8, LEGACY_STRIDE]) {
+  for (const stride of [CELL_STRIDE, 11, 10, 9, 8, LEGACY_STRIDE]) {
     if (length === count * stride || length === count * stride + postTail) return stride;
   }
   return CELL_STRIDE;
@@ -236,6 +243,7 @@ export function packCells(state: CityState): Uint8Array {
     out[offset + 8] = state.skills[index];
     out[offset + 9] = state.terrain[index];
     out[offset + 10] = state.sculpt[index] ?? 0;
+    out[offset + 11] = state.rail[index] ?? 0;
   }
   const view = new DataView(out.buffer);
   for (let index = 0; index < state.posts.length; index += 1) view.setUint16(cells + index * 2, state.posts[index], true);
@@ -247,6 +255,8 @@ export function unpackCells(state: CityState, packed: Uint8Array): void {
   const stride = detectCellStride(count, packed.length);
   if (packed.length < count * stride) return;
   if (state.sculpt.length !== count) state.sculpt = new Uint8Array(count);
+  // A fresh array every load: the monorail network cache is keyed on the array identity.
+  state.rail = new Uint8Array(count);
   for (let index = 0; index < count; index += 1) {
     const offset = index * stride;
     state.roads[index] = packed[offset];
@@ -260,6 +270,7 @@ export function unpackCells(state: CityState, packed: Uint8Array): void {
     state.skills[index] = stride < 9 ? 0 : packed[offset + 8];
     state.terrain[index] = stride < 10 ? 0 : packed[offset + 9];
     state.sculpt[index] = stride < 11 ? 0 : packed[offset + 10];
+    state.rail[index] = stride < 12 ? 0 : packed[offset + 11];
   }
   const tail = packed.length - count * stride;
   state.posts.fill(0);

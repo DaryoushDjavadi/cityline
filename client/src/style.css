@@ -878,6 +878,8 @@ body[data-menu="closed"] #rail { display: none; }
 #rail button[data-tool="bulldoze"] { --mark: #a34b3c; }
 #rail button[data-tool="line"] { --mark: #e2b15a; }
 #rail button[data-tool="pipe"] { --mark: #3d88c8; }
+#rail button[data-tool="rail"], #rail button[data-tool="railstation"] { --mark: #5f8fd6; }
+#rail button[data-tool="railerase"] { --mark: #a34b3c; }
 #rail button[data-tool="cottage"] { --mark: #e7d3b0; }
 #rail button[data-tool="apartments"] { --mark: #d9d0c2; }
 #rail button[data-tool="tower"] { --mark: #8eb4c4; }

@@ -7,6 +7,19 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.127",
+    at: "9. Dez 2026, 22:50 Uhr",
+    title: "Einschienenbahn wie im Europa-Park",
+    items: [
+      "Neu im Tab „Verkehr“: Einschienenbahn-Gleis auf Stelzen. Es fährt über Straßen, Häuser und Wasser, bleibt aber eine Linie ohne Abzweig; als Ring gebaut fährt der Zug im Kreis.",
+      "Haltestellen auf gerade Gleisstücke setzen: ab zwei Haltestellen pendelt ein gemächlicher Zug und hält überall. Lange Linien bekommen einen zweiten Zug.",
+      "Bewohner im Umkreis von 4 Feldern fahren mit und zahlen Fahrkarten. Haltestelle, Gleis und Zug kosten Geld im Haushalt, Fahrkarten bringen welches rein.",
+      "Rund um laufende Haltestellen sind die Leute zufriedener und die Straßen leerer. Die Statuszeile zeigt Linien, Halte, Fahrgäste und Gewinn.",
+      "Funktioniert im Koop, wird mit der Stadt gespeichert und alte Städte laden wie gewohnt.",
+    ],
+  },
+
+  {
     version: "0.126",
     at: "9. Dez 2026, 22:46 Uhr",
     title: "Erlebnispark: Fotopunkt, Mechaniker, Schaufütterung, Gäste-Fenster, Aussichtsplattform",
