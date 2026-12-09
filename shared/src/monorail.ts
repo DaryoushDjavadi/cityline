@@ -523,3 +523,38 @@ export function railPoint(city: CityState, line: RailLine, s: number, heights?: 
   const dz = 2 * (1 - q) * (c.z - a.z) + 2 * q * (b.z - c.z);
   return { x, z, yaw: Math.atan2(dx, dz), y: w0 * ya + w1 * yc + w2 * yb };
 }
+
+/**
+ * Timetable in seconds (client animation only): when a train stops at which station.
+ * `dwellAt(line, stop)` gives every dwell window's start time inside one period.
+ */
+export interface RailDwellWindow {
+  /** Seconds from the start of the line period. */
+  start: number;
+  /** Index into `line.stops`. */
+  stop: number;
+}
+
+const windowCache = new WeakMap<RailLine, { windows: RailDwellWindow[]; period: number }>();
+
+export function railDwellWindows(line: RailLine): { windows: RailDwellWindow[]; period: number } {
+  let cached = windowCache.get(line);
+  if (cached) return cached;
+  const table = timetable(line);
+  const windows: RailDwellWindow[] = [];
+  let start = 0;
+  const n = line.cells.length;
+  for (const leg of table.legs) {
+    const cell = ((leg.from % n) + n) % n;
+    windows.push({ start, stop: line.stops.indexOf(cell) });
+    start += leg.dwell + leg.drive;
+  }
+  cached = { windows, period: table.period };
+  windowCache.set(line, cached);
+  return cached;
+}
+
+/** Line period in seconds. */
+export function railPeriod(line: RailLine): number {
+  return railDwellWindows(line).period;
+}

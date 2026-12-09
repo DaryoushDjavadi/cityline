@@ -8,6 +8,12 @@
 import * as THREE from "three";
 import {
   RAIL_TRACK,
+  RAIL_TRAIN_DWELL,
+  inBounds,
+  cellToWorld,
+  cellIndex,
+  railDwellWindows,
+  stationRiders,
   cellCoords,
   cellHeight,
   isRoad,
@@ -26,6 +32,29 @@ const CLEARANCE = 7.4;
 const CAR_GAP = 0.5;
 const CARS = 3;
 const TURN_STEPS = 6;
+const CAR_W = 2.5;
+/** Door panels on the middle car: each panel is DOOR_W long, they slide apart along the car. */
+const DOOR_W = 0.8;
+const DOOR_H = 1.7;
+/** Panel centre height in car space; the platform is about 0.47 above the car origin. */
+const DOOR_Y = 0.47 + DOOR_H / 2;
+
+/* Passenger exchange at a stop, in seconds after the train halts (dwell = 5 s). */
+const DOOR_OPEN_AT = 0.25;
+const DOOR_OPEN_TIME = 0.7;
+const ALIGHT_AT = 1.0;
+const ALIGHT_GAP = 0.55;
+const BOARD_AT = 2.4;
+const BOARD_GAP = 0.45;
+const DOOR_CLOSE_AT = RAIL_TRAIN_DWELL - 0.7;
+/** Seconds after the train leaves until new waiting people have walked up to the platform. */
+const REFILL_TIME = 7;
+/** Beyond this distance from the camera look-at no passengers are drawn. */
+const PASSENGER_CULL = 320;
+const MAX_WAITING = 4;
+const MAX_ALIGHTING = 3;
+/** Platform people are drawn a bit larger than life-size, like the street pedestrians. */
+const PERSON_SCALE = 1.42;
 
 const C_BEAM_TOP = 0xd8d8d1;
 const C_BEAM_SIDE = 0xc4c4bc;
@@ -105,6 +134,50 @@ interface TrainView {
   heights: Float32Array;
   index: number;
   cars: THREE.Mesh[];
+  /** Sliding door panels of the middle car: [side][panel]. */
+  doors: THREE.Mesh[][];
+  /** 0 closed … 1 open. */
+  doorOpen: number;
+}
+
+interface StopFx {
+  line: RailLine;
+  heights: Float32Array;
+  /** Index into `line.stops`. */
+  stop: number;
+  cell: number;
+  x: number;
+  z: number;
+  /** Platform walking height. */
+  deckY: number;
+  groundY: number;
+  /** Unit vectors: across (toward the stair side) and along the track. */
+  ax: number;
+  az: number;
+  fx: number;
+  fz: number;
+  /** Where people leave the station on the ground (a nearby road, else beside the stairs). */
+  exitX: number;
+  exitZ: number;
+  exitY: number;
+  /** People waiting on the platform (tied to the station's riders). */
+  waiting: number;
+  /** People leaving the train per stop. */
+  alighting: number;
+  seed: number;
+}
+
+/** One visible passenger for a frame. */
+export interface PassengerView {
+  x: number;
+  y: number;
+  z: number;
+  rotY: number;
+  walk: boolean;
+  /** Walk-cycle / idle phase (cycles). */
+  phase: number;
+  scale: number;
+  seed: number;
 }
 
 export class MonorailLayer {
@@ -117,10 +190,15 @@ export class MonorailLayer {
   private trains: TrainView[] = [];
   private signature = "";
   private shadows = true;
+  private readonly doorGeometry: THREE.BufferGeometry;
+  private readonly doorMaterial = new THREE.MeshStandardMaterial({ color: 0x3b6fc4, roughness: 0.5, metalness: 0.1 });
+  private stops: StopFx[] = [];
+  private seconds = 0;
 
   constructor(scene: THREE.Scene) {
     this.scene = scene;
     this.carGeometry = buildCarGeometry();
+    this.doorGeometry = buildDoorGeometry();
   }
 
   setShadows(on: boolean): void {
@@ -170,14 +248,30 @@ export class MonorailLayer {
           this.scene.add(mesh);
           cars.push(mesh);
         }
-        this.trains.push({ line: entry.line, heights: entry.heights, index, cars });
+        const doors: THREE.Mesh[][] = [];
+        for (const side of [-1, 1]) {
+          const panels: THREE.Mesh[] = [];
+          for (const half of [-1, 1]) {
+            const panel = new THREE.Mesh(this.doorGeometry, this.doorMaterial);
+            panel.userData.side = side;
+            panel.userData.half = half;
+            panel.position.set(side * (CAR_W / 2 + 0.04), DOOR_Y, half * DOOR_W / 2);
+            panel.castShadow = false;
+            cars[1]!.add(panel);
+            panels.push(panel);
+          }
+          doors.push(panels);
+        }
+        this.trains.push({ line: entry.line, heights: entry.heights, index, cars, doors, doorOpen: 0 });
       }
     }
+    this.buildStops(city);
     this.update(Date.now() / 1000);
   }
 
   /** Move the trains to where the timetable says they are at wall-clock `seconds`. */
   update(seconds: number): void {
+    this.seconds = seconds;
     if (this.trains.length === 0 || !this.city) return;
     for (const train of this.trains) {
       const pose = trainPose(train.line, seconds, train.index);
@@ -186,7 +280,194 @@ export class MonorailLayer {
         mesh.position.set(point.x, point.y - BEAM_H + 0.18, point.z);
         mesh.rotation.y = point.yaw;
       });
+      // Doors: open shortly after the halt, close shortly before the train leaves.
+      let open = 0;
+      if (pose.stopped >= 0) {
+        const elapsed = pose.phase * RAIL_TRAIN_DWELL;
+        open = Math.min(smooth((elapsed - DOOR_OPEN_AT) / DOOR_OPEN_TIME), 1 - smooth((elapsed - DOOR_CLOSE_AT) / (RAIL_TRAIN_DWELL - DOOR_CLOSE_AT)));
+        open = Math.max(0, open);
+      }
+      if (open !== train.doorOpen) {
+        train.doorOpen = open;
+        for (const panels of train.doors) {
+          panels.forEach((panel) => {
+            const half = Number(panel.userData.half);
+            panel.position.z = half * (DOOR_W / 2 + open * DOOR_W * 0.92);
+          });
+        }
+      }
     }
+  }
+
+  private buildStops(city: CityState): void {
+    this.stops = [];
+    for (const entry of this.built) {
+      const line = entry.line;
+      if (line.trains <= 0) continue;
+      for (let stop = 0; stop < line.stops.length; stop += 1) {
+        const k = line.stops[stop]!;
+        const cell = line.cells[k]!;
+        const point = railPoint(city, line, k, entry.heights);
+        const cos = Math.cos(point.yaw);
+        const sin = Math.sin(point.yaw);
+        const riders = stationRiders(city, cell);
+        const waiting = Math.max(1, Math.min(MAX_WAITING, 1 + Math.floor(riders / 12)));
+        const alighting = Math.max(1, Math.min(MAX_ALIGHTING, 1 + Math.floor(riders / 25)));
+        const stopFx: StopFx = {
+          line,
+          heights: entry.heights,
+          stop,
+          cell,
+          x: point.x,
+          z: point.z,
+          deckY: point.y - 0.35,
+          groundY: this.groundAt(city, cell),
+          ax: cos,
+          az: -sin,
+          fx: sin,
+          fz: cos,
+          exitX: 0,
+          exitZ: 0,
+          exitY: 0,
+          waiting,
+          alighting,
+          seed: hash32(cell * 7 + stop),
+        };
+        this.findExit(city, stopFx);
+        this.stops.push(stopFx);
+      }
+    }
+  }
+
+  /** Nearest road within 3 cells of the station, else the foot of the stairs. */
+  private findExit(city: CityState, stop: StopFx): void {
+    const footX = stop.x + stop.ax * 5.6;
+    const footZ = stop.z + stop.az * 5.6;
+    stop.exitX = footX;
+    stop.exitZ = footZ;
+    stop.exitY = stop.groundY;
+    const { x, y } = cellCoords(city, stop.cell);
+    let best = Infinity;
+    for (let dy = -3; dy <= 3; dy += 1) {
+      for (let dx = -3; dx <= 3; dx += 1) {
+        if (!inBounds(city, x + dx, y + dy)) continue;
+        const cell = cellIndex(city, x + dx, y + dy);
+        if (!isRoad(city, cell)) continue;
+        const world = cellToWorld(city, x + dx, y + dy);
+        const d = Math.hypot(world.x - footX, world.z - footZ);
+        if (d < best) {
+          best = d;
+          stop.exitX = world.x;
+          stop.exitZ = world.z;
+          stop.exitY = city.terrain[cell] === 1 ? 0 : cellHeight(city, x + dx, y + dy) + 0.25;
+        }
+      }
+    }
+  }
+
+  /**
+   * Passengers for this frame, deterministic from wall-clock time. Appends to `out` (reused array).
+   * `focus` is the camera look-at; far stations are skipped.
+   */
+  passengers(focus: THREE.Vector3, out: PassengerView[]): PassengerView[] {
+    out.length = 0;
+    if (this.stops.length === 0) return out;
+    for (const stop of this.stops) {
+      const dx = stop.x - focus.x;
+      const dz = stop.z - focus.z;
+      if (dx * dx + dz * dz > PASSENGER_CULL * PASSENGER_CULL) continue;
+      this.stationPassengers(stop, out);
+    }
+    return out;
+  }
+
+  private stationPassengers(stop: StopFx, out: PassengerView[]): void {
+    const visit = stationVisit(stop.line, stop.stop, this.seconds);
+    const t = visit.dwelling ? visit.elapsed : -1;
+    const local = (across: number, along: number): { x: number; z: number } => ({
+      x: stop.x + stop.ax * across + stop.fx * along,
+      z: stop.z + stop.az * across + stop.fz * along,
+    });
+
+    // Waiting people on the platform (they board while the train stands there).
+    for (let i = 0; i < stop.waiting; i += 1) {
+      const spot = local(2.75 + (i % 2) * 0.55, -2.4 + i * 1.5);
+      const door = local(1.2, -0.9 + i * 0.6);
+      const seed = hash32(stop.seed + i * 101);
+      if (t < 0) {
+        // Between trains: new people walk up from the street and wait.
+        const since = visit.sinceLeft;
+        const arrive = 1.2 + i * 0.9;
+        if (since >= 0 && since < arrive) continue;
+        if (since >= 0 && since < arrive + REFILL_TIME * 0.6) {
+          const u = smooth((since - arrive) / (REFILL_TIME * 0.6));
+          this.pushWalker(out, stop, i, u, seed, true);
+          continue;
+        }
+        out.push({ x: spot.x, y: stop.deckY, z: spot.z, rotY: Math.atan2(-stop.ax, -stop.az) + ((seed % 7) - 3) * 0.12, walk: false, phase: this.seconds * 0.3 + i * 0.37, scale: PERSON_SCALE, seed });
+        continue;
+      }
+      // Train at the station: wait, then walk to the door and vanish inside.
+      const start = BOARD_AT + i * BOARD_GAP;
+      if (t < start) {
+        out.push({ x: spot.x, y: stop.deckY, z: spot.z, rotY: Math.atan2(-stop.ax, -stop.az) + ((seed % 7) - 3) * 0.12, walk: false, phase: this.seconds * 0.3 + i * 0.37, scale: PERSON_SCALE, seed });
+        continue;
+      }
+      const u = (t - start) / 1.1;
+      if (u >= 1) continue;
+      const x = spot.x + (door.x - spot.x) * smooth(u);
+      const z = spot.z + (door.z - spot.z) * smooth(u);
+      const walked = Math.hypot(door.x - spot.x, door.z - spot.z) * smooth(u);
+      out.push({ x, y: stop.deckY, z, rotY: Math.atan2(door.x - spot.x, door.z - spot.z), walk: true, phase: walked / 1.3, scale: PERSON_SCALE, seed });
+    }
+
+    // People leaving the train: out of the door, along the platform, down the stairs, to the road.
+    if (t >= 0) {
+      for (let i = 0; i < stop.alighting; i += 1) {
+        const start = ALIGHT_AT + i * ALIGHT_GAP;
+        const u = (t - start) / 3.4;
+        if (u < 0 || u >= 1) continue;
+        this.pushWalker(out, stop, i + 10, u, hash32(stop.seed + 500 + i * 37), false);
+      }
+    }
+  }
+
+  /**
+   * Walk along the exit route. `arriving` runs it backwards (street → platform).
+   * Route: train door → platform edge → stair top → stair foot → road.
+   */
+  private pushWalker(out: PassengerView[], stop: StopFx, slot: number, u: number, seed: number, arriving: boolean): void {
+    const along = ((slot % 3) - 1) * 0.9;
+    const pts = [
+      { across: 1.15, along: along * 0.5, y: stop.deckY },
+      { across: 2.5, along, y: stop.deckY },
+      { across: 4.4, along: 0.2, y: stop.deckY },
+      { across: 5.6, along: 0.2, y: stop.groundY },
+    ];
+    const world = pts.map((p) => ({ x: stop.x + stop.ax * p.across + stop.fx * p.along, z: stop.z + stop.az * p.across + stop.fz * p.along, y: p.y }));
+    world.push({ x: stop.exitX + stop.fx * along * 0.6, z: stop.exitZ + stop.fz * along * 0.6, y: stop.exitY });
+    const lengths: number[] = [0];
+    for (let i = 1; i < world.length; i += 1) {
+      lengths.push(lengths[i - 1]! + Math.hypot(world[i]!.x - world[i - 1]!.x, world[i]!.z - world[i - 1]!.z) + Math.abs(world[i]!.y - world[i - 1]!.y) * 0.6);
+    }
+    const total = lengths[lengths.length - 1]!;
+    const progress = (arriving ? 1 - u : u) * total;
+    let seg = 1;
+    while (seg < world.length - 1 && lengths[seg]! < progress) seg += 1;
+    const a = world[seg - 1]!;
+    const b = world[seg]!;
+    const span = lengths[seg]! - lengths[seg - 1]! || 1;
+    const f = Math.max(0, Math.min(1, (progress - lengths[seg - 1]!) / span));
+    const x = a.x + (b.x - a.x) * f;
+    const z = a.z + (b.z - a.z) * f;
+    const y = a.y + (b.y - a.y) * f;
+    let hx = b.x - a.x;
+    let hz = b.z - a.z;
+    if (arriving) {
+      hx = -hx;
+      hz = -hz;
+    }
+    out.push({ x, y, z, rotY: Math.atan2(hx, hz), walk: true, phase: progress / 1.3, scale: PERSON_SCALE, seed });
   }
 
   private city: CityState | null = null;
@@ -213,6 +494,7 @@ export class MonorailLayer {
     for (const train of this.trains) for (const car of train.cars) this.scene.remove(car);
     this.trains = [];
     this.built = [];
+    this.stops = [];
   }
 
   /** Only what shapes the build: track cells and what stands under them. */
@@ -417,4 +699,49 @@ function buildCarGeometry(): THREE.BufferGeometry {
   soup.box(-0.9, -0.55, 0, 0.3, 0.55, L - 0.6, 0, 0xd7dae0);
   soup.box(0.9, -0.55, 0, 0.3, 0.55, L - 0.6, 0, 0xd7dae0);
   return soup.geometry();
+}
+
+function buildDoorGeometry(): THREE.BufferGeometry {
+  const soup = new Soup();
+  soup.box(0, 0, 0, 0.08, DOOR_H, DOOR_W, 0, 0x3b6fc4);
+  // Window strip.
+  soup.box(0, 0.25, 0, 0.1, DOOR_H * 0.42, DOOR_W - 0.16, 0, 0x1c2b40);
+  return soup.geometry();
+}
+
+function smooth(u: number): number {
+  const t = Math.max(0, Math.min(1, u));
+  return t * t * (3 - 2 * t);
+}
+
+function hash32(n: number): number {
+  let x = (n | 0) + 0x9e3779b9;
+  x = Math.imul(x ^ (x >>> 16), 0x85ebca6b);
+  x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35);
+  return ((x ^ (x >>> 16)) >>> 0);
+}
+
+/** Seconds since the most recent dwell at `stop` ended (−1 if the line never stops there), and whether a train is there now. */
+function stationVisit(line: RailLine, stop: number, seconds: number): { dwelling: boolean; elapsed: number; sinceLeft: number } {
+  const { windows, period } = railDwellWindows(line);
+  let best = -1;
+  let dwelling = false;
+  let elapsed = 0;
+  if (period <= 0) return { dwelling: false, elapsed: 0, sinceLeft: -1 };
+  for (let train = 0; train < Math.max(1, line.trains); train += 1) {
+    const offset = (period * train) / Math.max(1, line.trains);
+    for (const window of windows) {
+      if (window.stop !== stop) continue;
+      // Time since this dwell started, modulo the period.
+      const since = (((seconds + offset - window.start) % period) + period) % period;
+      if (since < RAIL_TRAIN_DWELL) {
+        dwelling = true;
+        elapsed = since;
+      } else {
+        const left = since - RAIL_TRAIN_DWELL;
+        if (best < 0 || left < best) best = left;
+      }
+    }
+  }
+  return { dwelling, elapsed, sinceLeft: best };
 }
