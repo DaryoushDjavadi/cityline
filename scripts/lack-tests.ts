@@ -29,6 +29,8 @@ function park(seed = 7, bins = 0): CityState {
   const city = createCity(GRID_SIZE, GRID_SIZE, { seed, biome: "temperate", water: 0, lakes: 0, forest: 0, rivers: 0 });
   city.terrain.fill(0);
   city.funds = 500_000;
+  // Seit 0.82 (Bergwerk) brauchen Station und Schienen Stahl; der Startvorrat von 40 reicht für diese Teststrecke mit Looping nicht.
+  city.steel = 160;
   ensureProgress(city);
   ok(applyCommand(city, { type: "road", cells: Array.from({ length: 20 }, (_, x) => cellIndex(city, x + 2, 10)) }).ok, "road");
   for (let x = 2; x < 14; x += 1) { const i = cellIndex(city, x, 12); city.zones[i] = Zone.Residential; city.levels[i] = 2; }
@@ -60,6 +62,9 @@ function ride(city: CityState): number {
   const city = park();
   const id = ride(city);
   const c = () => zoo(city).coasters!.find((entry) => entry.id === id)!;
+  // Seit 0.82 (Wagen-Upgrade) speichern neue Bahnen cars = CARS_START (1). Hier das Feld löschen,
+  // um eine alte Bahn ohne gespeicherte Wagenzahl nachzustellen: die soll weiter mit 4 Wagen fahren.
+  delete c().cars;
   // Old coaster: no paint/cars stored, defaults are today's look.
   ok(c().paint === undefined && c().cars === undefined, "a fresh coaster stores no paint");
   ok(coasterCars(c()) === CARS_DEFAULT && CARS_DEFAULT === 4, "default 4 cars");
@@ -108,14 +113,17 @@ function ride(city: CityState): number {
   // Parser: only valid values, at least one change.
   ok(parseZooOp({ op: "cstyle", coaster: 1, rail: 3 })?.op === "cstyle", "parse ok");
   ok(parseZooOp({ op: "cstyle", coaster: 1 }) === null, "parse: nothing to change");
-  ok(parseZooOp({ op: "cstyle", coaster: 1, cars: CARS_MAX + 1 }) === null && parseZooOp({ op: "cstyle", coaster: 1, cars: 1 }) === null, "parse: cars range");
+  ok(parseZooOp({ op: "cstyle", coaster: 1, cars: CARS_MAX + 1 }) === null && parseZooOp({ op: "cstyle", coaster: 1, cars: CARS_MIN - 1 }) === null, "parse: cars range");
   ok(parseZooOp({ op: "cstyle", coaster: 1, rail: PAINT_COLORS.length }) === null && parseZooOp({ op: "cstyle", coaster: 1, rail: -1 }) === null, "parse: colour range");
   ok(parseZooOp({ op: "cstyle", coaster: 1, name: "\u0001<>" }) === null, "parse: bad name");
   ok(cleanCoasterName("A<b>c") === "A b c" && cleanCoasterName("x".repeat(40))!.length === 24, "name cleaning");
 
   // Save round trip and garbage.
   const copy = cloneZoo(JSON.parse(JSON.stringify(zoo(city))))!;
-  ok(JSON.stringify(copy.coasters) === JSON.stringify(zoo(city).coasters), "paint/cars survive a save round trip");
+  // Seit 0.126 (Mechaniker) kommen die Wartungsfelder beim Laden in fester Reihenfolge (wear, serviced);
+  // die Schlüsselreihenfolge im JSON ist egal, deshalb hier inhaltlich vergleichen.
+  const stable = (v: unknown): string => JSON.stringify(v, (_k, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([p], [q]) => (p < q ? -1 : p > q ? 1 : 0))) : x));
+  ok(stable(copy.coasters) === stable(zoo(city).coasters), "paint/cars survive a save round trip");
   const bad = JSON.parse(JSON.stringify(zoo(city)));
   bad.coasters[0].paint = { rail: 99, support: "x", train: 2.5 };
   bad.coasters[0].cars = 40;
