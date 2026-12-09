@@ -1,0 +1,16 @@
+Visitors (city residents + Erlebnispark guests) — client/public/models/quaternius/people/*.glb
+
+Source packs: "Animated Men" and "Animated Women" by Quaternius (https://quaternius.com)
+  - https://quaternius.com/packs/animatedmen.html
+  - https://quaternius.com/packs/animatedwomen.html
+License: Creative Commons Zero v1.0 Universal (CC0, public domain) — https://creativecommons.org/publicdomain/zero/1.0/
+Credit is not required; given anyway: "Visitor characters and animations by Quaternius (CC0)".
+
+Files used (8 outfits): Male_Casual, Male_LongSleeve, Male_Shirt, Male_Suit,
+Female_Alternative, Female_Casual, Female_Dress, Female_TankTop.
+Clips used: Idle, Walk, Sitting, Clapping (the packs also contain Run, Jump, Punch, Roll, Death, …).
+
+Changes made: the GLB files are the unmodified web conversions (meshopt-compressed geometry, flat material
+colours, skeleton and all clips kept) from the CC0 mirror https://huggingface.co/datasets/codepawl/quaternius-glb
+("objects/animatedmen__*", "objects/animatedwomen__*"). At load time the game bakes a few key frames per clip into
+static geometry (client/src/render/visitorModels.ts) and recolours four extra looks (skin, hair, clothes).

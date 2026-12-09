@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.123",
+    at: "9. Dez 2026, 22:46 Uhr",
+    title: "Realistische Besucher mit echten Animationen",
+    items: [
+      "Bewohner und Parkbesucher sind jetzt realistisch proportionierte Menschen (Quaternius „Animated Men/Women“, CC0) statt Mini-Figuren: 8 Outfits plus 4 Varianten mit anderen Hauttönen, Haaren und Kleidung.",
+      "Echte Animationen aus den Clips: Stehen mit leichtem Wiegen, flüssiges Gehen (6 Phasen, Schritttempo passt zur Laufgeschwindigkeit), Sitzen auf Bänken und Klatschen — im Park klatschen Wartende in Schlangen und Tierfans gelegentlich.",
+      "Handy-schonend: die Animationsphasen werden einmal beim Laden vorberechnet und per Instancing gezeichnet (ca. 2.000 Dreiecke pro Figur, +2,3 MB Download); lädt etwas nicht, springen die alten Kenney-Figuren ein.",
+    ],
+  },
+
+  {
     version: "0.122",
     at: "9. Dez 2026, 22:40 Uhr",
     title: "Schneller laden und flüssiger laufen",
