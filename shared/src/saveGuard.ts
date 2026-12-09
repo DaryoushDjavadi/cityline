@@ -30,16 +30,16 @@ export function backupKey(id: string): string {
   return `${BACKUP_PREFIX}${id}`;
 }
 
-/** Number of cells with a road, zone, service, cable or pipe. Terrain and trees do not count. */
+/** Number of cells with a road, zone, service, cable, pipe or monorail. Terrain and trees do not count. */
 export function citySubstance(city: CityState): number {
   let total = 0;
   for (let index = 0; index < city.roads.length; index += 1) {
-    if (city.roads[index] || city.zones[index] || city.services[index] || city.lines[index] || city.pipes[index]) total += 1;
+    if (city.roads[index] || city.zones[index] || city.services[index] || city.lines[index] || city.pipes[index] || city.rail[index]) total += 1;
   }
   return total;
 }
 
-const STRIDES = [11, 10, 9, 8, 5];
+const STRIDES = [12, 11, 10, 9, 8, 5];
 
 /** Same count straight from packed cells (no city object needed). Returns -1 if the layout is unknown. */
 export function packedSubstance(packed: Uint8Array, count = GRID_SIZE * GRID_SIZE): number {
@@ -55,7 +55,7 @@ export function packedSubstance(packed: Uint8Array, count = GRID_SIZE * GRID_SIZ
   let total = 0;
   for (let index = 0; index < count; index += 1) {
     const offset = index * stride;
-    if (packed[offset] || packed[offset + 1] || packed[offset + 4] || (stride >= 8 && (packed[offset + 5] || packed[offset + 6]))) total += 1;
+    if (packed[offset] || packed[offset + 1] || packed[offset + 4] || (stride >= 8 && (packed[offset + 5] || packed[offset + 6])) || (stride >= 12 && packed[offset + 11])) total += 1;
   }
   return total;
 }

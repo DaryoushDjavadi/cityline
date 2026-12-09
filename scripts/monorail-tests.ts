@@ -16,6 +16,10 @@ import {
   isRailStation,
   packCells,
   parseCommand,
+  backupToSave,
+  makeBackup,
+  packedSubstance,
+  saveSubstance,
   railBooks,
   railNetwork,
   railPoint,
@@ -173,7 +177,28 @@ export function runMonorailTests(): void {
   if (parseCommand({ type: "strip", layer: "rail", cells: [4] })?.type !== "strip") fail("parse strip");
   if (canPlace(city, 0, "road") === undefined) fail("unreachable");
   void RAIL_STATION_COST;
+
+  // Save protection (0.124): backups are RLE snapshots of the packed cells and must keep the rail layer.
+  const saved = cityToSave(city, "rail-backup", "rail-id");
+  const backup = makeBackup(saved, "rail-id");
+  const fromBackup = backupToSave(backup, "rail-id");
+  if (!fromBackup) fail("backup could not be restored");
+  const back = saveToCity(fromBackup);
+  if (!back) fail("backup to city");
+  let railCells = 0;
+  for (let index = 0; index < city.rail.length; index += 1) {
+    if (city.rail[index] !== 0) railCells += 1;
+    if (back.rail[index] !== city.rail[index]) fail("rail lost in backup");
+  }
+  if (railCells === 0) fail("test city has no rail");
+  // The write guard counts monorail cells as built substance.
+  const railOnly = flat();
+  if (!applyCommand(railOnly, { type: "rail", cells: row(railOnly, 5, 14, 5) }).ok) fail("rail only");
+  const packedOnly = packCells(railOnly);
+  if (saveSubstance(cityToSave(railOnly, "r")) !== 10 || packedSubstance(packedOnly) !== 10) fail(`rail substance ${saveSubstance(cityToSave(railOnly, "r"))} ${packedSubstance(packedOnly)}`);
 }
+
+
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   runMonorailTests();
