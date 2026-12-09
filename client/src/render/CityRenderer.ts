@@ -1494,7 +1494,7 @@ export class CityRenderer {
         : visitor.pose === "lie"
           ? gy + 0.08
           : gy;
-      this.placePerson(pose, px, py, pz, scale, visitor.ox * 0.4, visitor.color);
+      this.placePerson(pose, px, py, pz, scale, visitor.ox * 0.4, visitor.color, hashCode(visitor.id));
       if (visitor.pose === "lie" && towels < 48) {
         this.put(this.towels, towels, px, gy + 0.05, pz, 1, 1, 1, visitor.ox * 0.2, TOWEL_COLORS[hashCode(visitor.id) % TOWEL_COLORS.length]);
         towels += 1;
@@ -1514,9 +1514,10 @@ export class CityRenderer {
       const to = this.point(ped.to);
       const y = this.driveHeight(ped.from) + (this.driveHeight(ped.to) - this.driveHeight(ped.from)) * ped.t;
       const scale = (ped.child ? 0.72 : 1) * (low ? 1.05 : 1.42);
-      const pose: PersonPose = low ? "low" : (Math.floor(ped.t * 8) % 2 === 0 ? "walkL" : "walkR");
+      // Gait from clock, not path t — avoids mesh thrash when Kenney walkL/walkR swap.
+      const pose: PersonPose = low ? "low" : (Math.floor(this.flightTime * 3.2 + hashCode(ped.id) * 0.01) % 2 === 0 ? "walkL" : "walkR");
       const rotY = Math.atan2(to.x - from.x, to.z - from.z);
-      this.placePerson(pose, ped.x, y, ped.z, scale, rotY, ped.color);
+      this.placePerson(pose, ped.x, y, ped.z, scale, rotY, ped.color, hashCode(ped.id));
       if (ped.happy && (!low || smiles < 6) && smiles < 80) {
         this.put(this.smileys, smiles, ped.x, y + 2.15 * scale, ped.z, 1, 1, 1, 0, 0xffffff);
         smiles += 1;
@@ -1532,9 +1533,9 @@ export class CityRenderer {
       const pz = from.z + (to.z - from.z) * u;
       const gy = this.heightOf(tourist.from) + (this.heightOf(tourist.to) - this.heightOf(tourist.from)) * u;
       const scale = (tourist.child ? 0.72 : 1) * (low ? 1.05 : 1.42);
-      const pose: PersonPose = low ? "low" : (Math.floor(u * 10) % 2 === 0 ? "walkL" : "walkR");
+      const pose: PersonPose = low ? "low" : (Math.floor(this.flightTime * 3.2 + tourist.phase) % 2 === 0 ? "walkL" : "walkR");
       const rotY = Math.atan2(to.x - from.x, to.z - from.z) + (t < 0.5 ? 0 : Math.PI);
-      this.placePerson(pose, px, gy, pz, scale, rotY, tourist.color);
+      this.placePerson(pose, px, gy, pz, scale, rotY, tourist.color, hashCode(tourist.id));
       if (tourist.happy && smiles < 80) {
         this.put(this.smileys, smiles, px, gy + 2.15 * scale, pz, 1, 1, 1, 0, 0xffffff);
         smiles += 1;
@@ -1543,9 +1544,9 @@ export class CityRenderer {
     for (const person of this.ambient.people) {
       const scale = (person.child ? 0.72 : 1) * (low ? 1.05 : 1.42);
       const pose: PersonPose = low ? "low" : person.pose;
-      // Idle chatter: a slow turn of the shoulders.
-      const sway = Math.sin(this.flightTime * 0.6 + person.phase) * 0.35;
-      this.placePerson(pose, person.x, person.y, person.z, scale, person.rotY + sway, person.color);
+      // Idle chatter: a slow turn of the shoulders (keep small — Kenney full-body reads spins easily).
+      const sway = this.externalPeople ? Math.sin(this.flightTime * 0.55 + person.phase) * 0.12 : Math.sin(this.flightTime * 0.6 + person.phase) * 0.35;
+      this.placePerson(pose, person.x, person.y, person.z, scale, person.rotY + sway, person.color, Math.round(person.phase * 1000) ^ person.color);
     }
     if (this.externalPeople) {
       for (const [key, instances] of this.peopleByKey) this.finish(instances, this.peopleSlot.get(key) ?? 0);
@@ -1560,9 +1561,10 @@ export class CityRenderer {
     this.finish(this.smileys, smiles);
   }
 
-  private placePerson(pose: PersonPose, x: number, y: number, z: number, scale: number, rotY: number, cloth: number): void {
+  private placePerson(pose: PersonPose, x: number, y: number, z: number, scale: number, rotY: number, cloth: number, seed = cloth): void {
     if (this.externalPeople) {
-      const variant = personVariantIndex((Math.round(x * 7) * 73856093) ^ (Math.round(z * 7) * 19349663) ^ cloth);
+      // Stable look per person — never derive from live x/z or the mesh swaps while walking.
+      const variant = personVariantIndex(seed ^ cloth);
       const key = `${pose}:${variant}`;
       const mesh = this.peopleByKey.get(key) ?? this.peopleByKey.get(`idle:${variant}`);
       if (!mesh) return;

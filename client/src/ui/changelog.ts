@@ -7,6 +7,16 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.117",
+    at: "9. Dez 2026, 10:45 Uhr",
+    title: "Bewohner laufen geradeaus",
+    items: [
+      "Kenney-Besucher behalten ein festes Aussehen und drehen nicht mehr wild beim Gehen.",
+      "Blickrichtung und Walk-Posen zeigen wieder in Laufrichtung.",
+    ],
+  },
+
+  {
     version: "0.116",
     at: "9. Dez 2026, 1:50 Uhr",
     title: "Kenney-Hafen und Boote",

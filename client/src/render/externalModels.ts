@@ -361,6 +361,14 @@ function bakeCharacterPose(
     const t = clip.duration > 0 ? (at % 1) * clip.duration : 0;
     mixer.setTime(t);
   }
+  // Walk/idle clips nudge the root; clear yaw so walkL/walkR face the same way.
+  root.traverse((object) => {
+    const name = object.name.toLowerCase();
+    if (name === "root" || name === "hips" || name === "armature") {
+      object.rotation.set(0, 0, 0);
+      object.quaternion.identity();
+    }
+  });
   root.updateMatrixWorld(true);
 
   const pieces: THREE.BufferGeometry[] = [];
@@ -402,11 +410,10 @@ function bakeCharacterPose(
   const scale = height / Math.max(0.001, size.y);
   const midX = (box.min.x + box.max.x) * 0.5;
   const midZ = (box.min.z + box.max.z) * 0.5;
-  // Kenney characters face −z; cityline people face +z.
+  // Kenney Mini Characters already face +z after skinning; do not yaw-flip or they walk backwards.
   const matrix = new THREE.Matrix4()
     .makeTranslation(-midX, -box.min.y, -midZ)
-    .premultiply(new THREE.Matrix4().makeScale(scale, scale, scale))
-    .premultiply(new THREE.Matrix4().makeRotationY(Math.PI));
+    .premultiply(new THREE.Matrix4().makeScale(scale, scale, scale));
   merged.applyMatrix4(matrix);
   merged.computeVertexNormals();
   merged.computeBoundingBox();
