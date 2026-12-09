@@ -7,6 +7,18 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.129",
+    at: "9. Dez 2026, 23:00 Uhr",
+    title: "Fahrgäste an der Einschienenbahn",
+    items: [
+      "An jeder Haltestelle mit Zug stehen ein paar Leute auf dem Bahnsteig und warten. Je mehr Fahrgäste die Haltestelle hat, desto mehr sind es.",
+      "Hält der Zug, öffnen sich seine Türen sichtbar (zwei Schiebetüren pro Seite). Fahrgäste steigen aus, gehen über den Bahnsteig, die Treppe hinunter und zur nächsten Straße.",
+      "Die Wartenden gehen durch die Tür in den Zug und verschwinden darin. Dann schließen sich die Türen und der Zug fährt weiter. Danach kommen neue Wartende von der Straße die Treppe herauf.",
+      "Alles läuft nur im Browser und hängt an der Uhrzeit, im Koop sehen alle ungefähr dasselbe. Weit entfernte Haltestellen werden nicht gezeichnet, damit es auf dem Handy flüssig bleibt.",
+    ],
+  },
+
+  {
     version: "0.127",
     at: "9. Dez 2026, 22:50 Uhr",
     title: "Einschienenbahn wie im Europa-Park",

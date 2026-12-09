@@ -56,7 +56,7 @@ import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js"
 import { applyLook, COLOR_GRADE, createAtmosphere, goldenAmount, nightAmount, nightWindowCompile, poseSun, seaMaterial, type Atmosphere } from "./look.ts";
 import { AmbientLayer, crowdScale, planAmbient } from "./ambient.ts";
 import { ZooLayer } from "./zooLayer.ts";
-import { MonorailLayer } from "./monorailLayer.ts";
+import { MonorailLayer, type PassengerView } from "./monorailLayer.ts";
 import { gfxProfile, loadGfxPreset, type GfxPreset, type GfxProfile } from "./quality.ts";
 import {
   buildBoatGeometry,
@@ -217,6 +217,7 @@ export class CityRenderer {
   private readonly ambient: AmbientLayer;
   zoo: ZooLayer;
   private readonly monorail: MonorailLayer;
+  private readonly railPassengers: PassengerView[] = [];
   private zooTime = 0;
   private ambientStamp = "";
   private ambientPlannedAt = 0;
@@ -1496,6 +1497,10 @@ export class CityRenderer {
       }
     }
     this.finish(this.people, 0);
+    // Monorail passengers: waiting on the platforms, boarding and leaving the trains (same shared people meshes).
+    for (const person of this.monorail.passengers(this.focus, this.railPassengers)) {
+      this.placePerson(person.walk ? "walkL" : "idle", person.x, person.y, person.z, person.scale, person.rotY, 0xffffff, person.seed, person.phase);
+    }
     let smiles = 0;
     let towels = 0;
     let umbrellas = 0;
