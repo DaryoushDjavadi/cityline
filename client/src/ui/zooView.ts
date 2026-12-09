@@ -6,7 +6,7 @@
  * Pure view over city.progress.zoo; every change goes through the "zoo" command
  * (server-authoritative in coop).
  */
-import { drawn, speciesIcon, uiIcon } from "./icons.ts";
+import { drawn, speciesIcon, toolIcon, uiIcon } from "./icons.ts";
 import {
   clashWith,
   BUY_ORIGINS,
@@ -23,6 +23,7 @@ import {
   ORIGIN_INFO,
   PET_COOLDOWN,
   REFILL_FOOD_COST,
+  SHOW,
   REFILL_WATER_COST,
   SPECIES,
   VET_COOLDOWN,
@@ -352,6 +353,7 @@ export class ZooView {
         <div class="zoo-actions small">
           <button type="button" data-act="refill">${uiIcon("food", 18)} Auffüllen · ${REFILL_FOOD_COST}/${REFILL_WATER_COST} €</button>
           <button type="button" data-act="keeper" aria-pressed="${habitat.keeper}" class="${habitat.keeper ? "on" : ""}">${uiIcon("care", 18)} Pfleger ${habitat.keeper ? "an" : "aus"} · ${KEEPER_FEE} €/2 s</button>
+          ${this.showButton(habitat, animals.length, 18)}
         </div>
         <h3 class="zoo-h3">Braucht Zuwendung</h3>
         ${needy.length ? `<div class="zoo-list">${needy.map(row).join("")}</div><p class="zoo-tip">Tier antippen zum Streicheln, Füttern oder zum Tierarzt.</p>` : `<p class="zoo-empty">Allen geht es gut.</p>`}`;
@@ -370,11 +372,26 @@ export class ZooView {
           <button type="button" data-act="shop" id="zoo-open-shop" title="Tiere aufnehmen">${uiIcon("medal", 22)}<b>Tiere</b></button>
           <button type="button" data-act="refill" title="Futter und Wasser auffüllen: ${REFILL_FOOD_COST}/${REFILL_WATER_COST} €">${uiIcon("food", 22)}<b>Auffüllen</b><small>${REFILL_FOOD_COST}/${REFILL_WATER_COST} €</small></button>
           <button type="button" data-act="keeper" aria-pressed="${habitat.keeper}" class="${habitat.keeper ? "on" : ""}" title="Pfleger ${KEEPER_FEE} € alle 2 s">${uiIcon("care", 22)}<b>Pfleger ${habitat.keeper ? "an" : "aus"}</b><small>${KEEPER_FEE} €/2 s</small></button>
+          ${this.showButton(habitat, animals.length, 22)}
         </div>
         <h3 class="zoo-h3">Bewohner</h3>
         ${animals.length ? `<div class="zoo-faces">${animals.map((entry) => `<button type="button" class="zoo-face" data-act="animal" data-id="${entry.id}" title="${esc(entry.name)}">${portrait(entry.species, 26)}<small>${esc(entry.name)}</small></button>`).join("")}</div>` : `<p class="zoo-empty">Noch leer. Nimm Tiere auf – Rettungstiere sind günstig, brauchen aber Pflege.</p>`}`;
     }
     setHtml(this.body, `${this.tabBar(tab, habitat)}${content}`);
+  }
+
+  /** Schaufütterung: start a keeper show (fills the bowls, guests gather, the animals cheer up). */
+  private showButton(habitat: Habitat, animals: number, size: number): string {
+    const tick = this.city?.tick ?? 0;
+    const running = typeof habitat.show === "number" && habitat.show > tick;
+    const cooldown = !running && typeof habitat.showAt === "number" ? habitat.showAt + SHOW.cooldown - tick : 0;
+    const poor = (this.city?.funds ?? 0) < SHOW.cost;
+    const secs = (ticks: number) => `${Math.max(1, Math.ceil(ticks / 2))} s`;
+    const label = running ? "Schaufütterung läuft" : "Schaufütterung";
+    const small = running ? `noch ${secs((habitat.show ?? tick) - tick)}` : cooldown > 0 ? `wieder in ${secs(cooldown)}` : animals === 0 ? "keine Tiere" : `${SHOW.cost} €`;
+    const off = running || cooldown > 0 || animals === 0 || poor;
+    const title = running ? "Die Gäste schauen zu." : cooldown > 0 ? "Die Tiere brauchen eine Pause." : animals === 0 ? "Ohne Tiere gibt es nichts zu füttern." : poor ? "Zu wenig Geld." : `Pfleger füttert vor Publikum: Gäste kommen, Tiere und Gäste freuen sich. ${SHOW.cost} €`;
+    return `<button type="button" data-act="show" class="${running ? "on" : ""}" ${off ? "disabled" : ""} title="${title}">${toolIcon("show", size)}<b>${label}</b><small>${small}</small></button>`;
   }
 
   private tabBar(active: string, habitat: Habitat): string {
@@ -566,7 +583,10 @@ export class ZooView {
     else if (act === "turn") this.turn();
     else if (act === "shop") this.openShop();
     else if (act === "shop-close") this.closeShop();
-    else if (act === "refill" && habitat) {
+    else if (act === "show" && habitat) {
+      this.hooks.command({ op: "show", cell: habitat.cell });
+      this.hooks.sound("cash");
+    } else if (act === "refill" && habitat) {
       this.hooks.command({ op: "refill", cell: habitat.cell });
       this.hooks.sound("cash");
     } else if (act === "keeper" && habitat) {

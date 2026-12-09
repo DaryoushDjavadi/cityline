@@ -20,6 +20,7 @@ import {
   parkIndex,
   parkXY,
   boardTile,
+  isBroken,
   parkRides,
   ENTRY_DEFAULT,
   parkReport,
@@ -42,6 +43,7 @@ import { rng, setWindTime, swayMaterial, tuftGeometry } from "./zooDecor.ts";
 import { CoasterLayer } from "./coasterLayer.ts";
 import { FlatLayer } from "./flatLayer.ts";
 import { StaffLayer } from "./staffLayer.ts";
+import { RideCareLayer } from "./rideCareLayer.ts";
 import {
   externalParkGeometry,
   externalPeopleAnimated,
@@ -247,6 +249,13 @@ export class ParkScene {
   readonly flats: FlatLayer;
   /** Litter on the paths, janitors, entertainers (drawn from the sim state). */
   readonly staff: StaffLayer;
+  /** Fotopunkt cameras, breakdown signs, Schaufütterung signs and working mechanics. */
+  readonly care: RideCareLayer;
+  /** Gäste anklicken: the chosen walker (crowd id) and its ring. */
+  private guest = -1;
+  private readonly guestRing: THREE.Mesh;
+  /** Shows already announced to the crowd (habitat → start tick). */
+  private readonly showSeen = new Map<number, number>();
   /** First-person ride ("Mitfahren"): coaster id + seat, or null for the normal park camera. */
   private riding: { id: number; seat: number; started: number } | null = null;
   private rideKmh = 0;
@@ -412,6 +421,7 @@ export class ParkScene {
     this.flats = new FlatLayer(this.scene, this.material);
     this.flats.onDock = (id) => this.dockEvents.push(...this.crowd.dock(id).events);
     this.staff = new StaffLayer(this.scene, this.material, low);
+    this.care = new RideCareLayer(this.scene, this.material, low);
     // Trains pulling in tell the crowd: riders get off, the next ones in line board.
     this.crowd.external = true;
     this.coasters.onDock = (id) => this.dockEvents.push(...this.crowd.dock(id).events);
@@ -438,7 +448,10 @@ export class ParkScene {
     this.ring = new THREE.Mesh(new THREE.RingGeometry(0.78, 1, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffe27a, transparent: true, opacity: 0.85, depthWrite: false }));
     this.ring.visible = false;
     this.ring.renderOrder = 3;
-    this.scene.add(this.buildGrid, this.spotMark, this.itemGhost, this.ring);
+    this.guestRing = new THREE.Mesh(new THREE.RingGeometry(0.72, 1, 28).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x7ad0ff, transparent: true, opacity: 0.9, depthWrite: false }));
+    this.guestRing.visible = false;
+    this.guestRing.renderOrder = 3;
+    this.scene.add(this.buildGrid, this.spotMark, this.itemGhost, this.ring, this.guestRing);
   }
 
   private readonly border: THREE.InstancedMesh;
@@ -517,7 +530,7 @@ export class ParkScene {
     const park = zoo.park;
     if (!park) return;
     const rides = parkRides(zoo);
-    const rideKey = rides.map((r) => `${r.id}:${r.track.map((t) => t.tile).join(".")}:${r.state}:${r.price}:${r.cars ?? 4}:${r.excitement}:${(r.queue ?? []).join(".")}`).join(",");
+    const rideKey = rides.map((r) => `${r.id}:${r.track.map((t) => t.tile).join(".")}:${r.state}:${r.price}:${r.photo ?? 0}:${r.cars ?? 4}:${r.excitement}:${(r.queue ?? []).join(".")}`).join(",");
     const key = `${park.tiles}|${park.entrance}|${zoo.habitats.map((h) => `${h.cell}:${h.type}`).join(",")}|${rideKey}`;
     if (key !== this.layoutKey) {
       this.layoutKey = key;
@@ -532,15 +545,32 @@ export class ParkScene {
       this.crowd.setPrices(zoo.prices, this.entryInfo(zoo));
     }
     this.crowd.setPrices(zoo.prices, this.entryInfo(zoo, true));
-    this.coasters.setCoasters(zoo.coasters ?? [], this.grid);
+    // A broken coaster stands still (its train waits in the station) until a mechanic has fixed it.
+    this.coasters.setCoasters((zoo.coasters ?? []).map((coaster) => (isBroken(coaster) ? { ...coaster, state: "closed" as const } : coaster)), this.grid);
     this.flats.setFlats(zoo.flats ?? []);
     this.staff.setState(zoo, this.grid, tick);
+    this.care.setState(zoo, this.grid, tick);
+    this.announceShows(zoo, tick);
     const placed = zoo.habitats.map((habitat) => ({ habitat, ...habitatWorld(habitat.cell) }));
     this.dressing.setHabitats(placed.map(({ habitat, x, z }) => ({ cell: habitat.cell, type: habitat.type, x, z })));
     this.dressing.setItems(placed);
     // Animals stand on the painted ground (ZooLayer adds its city plinth height of 0.25).
     const sites: ZooSite[] = placed.map(({ habitat, x, z }) => ({ cell: habitat.cell, type: habitat.type, x, y: -0.21, z, animals: zoo.animals.filter((animal) => animal.cell === habitat.cell), roads: [], keeper: habitat.keeper }));
     this.zoo.setSites(sites, tick, zoo.visitors);
+  }
+
+  /** A new Schaufütterung: guests on their way drop by, the animals perk up. */
+  private announceShows(zoo: ZooState, tick: number): void {
+    const live = new Set<number>();
+    for (const habitat of zoo.habitats) {
+      if (typeof habitat.show !== "number" || habitat.show <= tick) continue;
+      live.add(habitat.cell);
+      if (this.showSeen.get(habitat.cell) === habitat.showAt) continue;
+      this.showSeen.set(habitat.cell, habitat.showAt ?? 0);
+      this.crowd.attract(habitat.cell, 18);
+      for (const animal of zoo.animals) if (animal.cell === habitat.cell) this.react(animal.id, "feed");
+    }
+    for (const cell of [...this.showSeen.keys()]) if (!live.has(cell)) this.showSeen.delete(cell);
   }
 
   /** Which way a 1-tile object faces: toward its first neighbouring path. */
@@ -1005,6 +1035,46 @@ export class ParkScene {
     return { tile: parkIndex(tx, ty), x: hit.x, z: hit.z };
   }
 
+  /** Nearest visitor to a screen point (client px, within `reach` px of its body), or −1. People riding a train are not on the paths and cannot be picked. */
+  pickWalker(clientX: number, clientY: number, reach = 24): number {
+    const rect = this.canvas.getBoundingClientRect();
+    const sx = clientX - rect.left;
+    const sy = clientY - rect.top;
+    let best = -1;
+    let bestD = reach;
+    for (const walker of this.crowd.walkers) {
+      if (walker.state === "gone" || walker.state === "ride") continue;
+      const at = this.walkerWorld(walker);
+      const p = this.project(at.x, 0.95, at.z);
+      if (p.behind) continue;
+      const d = Math.hypot(p.x - sx, p.y - sy);
+      if (d < bestD) {
+        best = walker.id;
+        bestD = d;
+      }
+    }
+    return best;
+  }
+
+  /** Mark a visitor (blue ring under it); −1 clears. */
+  selectGuest(id: number): void {
+    this.guest = id;
+    if (id < 0) this.guestRing.visible = false;
+  }
+
+  /** The visitor with this crowd id, or undefined once they left. */
+  guestById(id: number): Walker | undefined {
+    return this.crowd.walkers.find((walker) => walker.id === id && walker.state !== "gone");
+  }
+
+  /** World position (x/z) of a visitor, for the follow camera. */
+  guestWorld(id: number): { x: number; z: number } | null {
+    const walker = this.guestById(id);
+    if (!walker || walker.state === "ride") return null;
+    const at = this.walkerWorld(walker);
+    return { x: at.x, z: at.z };
+  }
+
   /** Screen position (client px relative to the canvas) of a world point. */
   project(x: number, y: number, z: number): { x: number; y: number; behind: boolean } {
     const v = new THREE.Vector3(x, y, z).project(this.camera);
@@ -1037,6 +1107,7 @@ export class ParkScene {
     this.paintWalkers();
     this.coasters.update(frameDt);
     this.flats.update(frameDt);
+    this.care.update(frameDt, this.camera, (id) => this.coasters.trainS(id));
     this.fly(dt);
     if (this.riding) this.rideCamera(dt);
     else if (this.walking) this.walkCamera();
@@ -1052,6 +1123,13 @@ export class ParkScene {
       const r = Math.max(0.35, pose.height * 0.55);
       this.ring.position.set(pose.x, 0.08, pose.z);
       this.ring.scale.setScalar(r * (1 + Math.sin(this.time * 4) * 0.05));
+    }
+    const guest = this.guest >= 0 ? this.crowd.walkers.find((walker) => walker.id === this.guest) : undefined;
+    this.guestRing.visible = !!guest && guest.state !== "gone" && guest.state !== "ride";
+    if (guest && this.guestRing.visible) {
+      const at = this.walkerWorld(guest);
+      this.guestRing.position.set(at.x, 0.1, at.z);
+      this.guestRing.scale.setScalar(0.75 * (1 + Math.sin(this.time * 5) * 0.06));
     }
     const climate = climateAt(this.tick);
     this.applyClimate(climate);
@@ -1556,6 +1634,7 @@ export class ParkScene {
     this.coasters.dispose();
     this.flats.dispose();
     this.staff.dispose();
+    this.care.dispose();
     for (const texture of this.glyphs.values()) texture.dispose();
     this.renderer.dispose();
     this.renderer.forceContextLoss();

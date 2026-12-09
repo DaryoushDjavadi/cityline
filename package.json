@@ -28,6 +28,7 @@
     "zoo-tests": "tsx scripts/zoo-tests.ts",
     "wetter-tests": "tsx scripts/wetter-tests.ts",
     "flach-tests": "tsx scripts/flach-tests.ts",
+    "park-features-tests": "tsx scripts/park-features-tests.ts",
     "flachfahrgeschaefte-playtest": "tsx scripts/flachfahrgeschaefte-shots.mts",
     "wetter-tageszeit-playtest": "tsx scripts/wetter-tageszeit-shots.mts",
     "parkmodell-shots": "tsx scripts/parkmodell-shots.mts",

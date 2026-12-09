@@ -5,6 +5,7 @@
  * compute the same reachability, stats and visitor walks.
  */
 import { HEAT_DRINK_FACTOR, type Climate } from "./climate.ts";
+import { guestIdentity } from "./guests.ts";
 
 export const PARK_SIZE = 40;
 export const PARK_TILES = PARK_SIZE * PARK_SIZE;
@@ -94,6 +95,20 @@ export interface RideRef {
   lap?: number;
   /** Cars in the train (4 seats each); missing = 4 (legacy). New coasters start at 1. */
   cars?: number;
+  /** Fotopunkt price in € (> 0 = riders can buy a photo on the way out). */
+  photo?: number;
+  /** Out of order (the state above is already "closed" then). */
+  broken?: boolean;
+}
+
+/** What a Fotopunkt sells: fair price, and the share of riders who buy at that price. */
+export const PHOTO_FAIR = 3;
+export const PHOTO_PRICE_MAX = 10;
+export function photoShare(excitement: number, price: number): number {
+  const base = 0.12 + Math.max(0, excitement) * 0.04;
+  const f = price / PHOTO_FAIR;
+  const demand = f <= 1 ? 1 + (1 - f) * 0.35 : Math.max(0, 1 - (f - 1) * 0.9);
+  return Math.max(0, Math.min(0.65, base * demand));
 }
 
 /** Cars of a ride (4 by default when unset), its seats and the riders per step it can carry. */
@@ -426,6 +441,9 @@ export interface RideStat {
   /** People in the queue line (estimate) and their wait in seconds. */
   queue: number;
   wait: number;
+  /** Fotopunkt: photos sold per zoo step and € (0 without a Fotopunkt). */
+  photos?: number;
+  photoRevenue?: number;
 }
 
 export const ENTRY_DEFAULT = 4;
@@ -467,6 +485,10 @@ export const ACT_RADIUS = 4;
 export const ACT_MOOD_CAP = 6;
 export const ACT_SOFTEN = 0.5;
 export const JANITOR = { cost: 700, upkeep: 1.0, max: 6 };
+/** Mechaniker: repair broken rides and inspect them on the interval set per ride. */
+export const MECH = { cost: 650, upkeep: 1.0, max: 4 };
+/** Schaufütterung: one zoo-keeper show at a habitat. Visitors gather, happiness and the park mood rise. */
+export const SHOW = { cost: 60, ticks: 80, cooldown: 480, mood: 5, moodCap: 8, appeal: 0.14 };
 
 /** Role word used on the name sign ("Hausmeister Rudi"). */
 export const STAFF_ROLE = { janitor: "Hausmeister", artist: "Straßenkünstler", mascot: "Maskottchen" } as const;
@@ -560,6 +582,9 @@ export interface ParkStaff {
   /** Per-janitor upkeep per zoo step (same order as the hired janitors). Missing entries use JANITOR.upkeep. */
   janitorWages?: number[];
   acts?: { tile: number; kind: ActKind; wage?: number; mood?: number; away?: boolean }[];
+  /** Hired mechanics (upkeep) and running Schaufütterungen (mood). */
+  mechanics?: number;
+  shows?: number;
 }
 
 /** Litter pieces on the paths as a 0–1 share (a quarter piece per path tile = 1). */
@@ -612,6 +637,8 @@ export function parkEconomy(summary: ParkSummary, visitors: number, animalMood: 
   // Open rides make a day out; overpriced stands and rides annoy, bargains please a little.
   const open = summary.rides.filter((ride) => ride.state === "open" && ride.excitement > 0);
   score += Math.min(10, open.reduce((sum, ride) => sum + ride.excitement, 0));
+  // A running Schaufütterung puts people in a good mood.
+  score += Math.min(SHOW.moodCap, Math.max(0, staff?.shows ?? 0) * SHOW.mood);
   let penalty = 0;
   let bonus = 0;
   const judge = (price: number, fair: number) => {
@@ -662,6 +689,7 @@ export function parkEconomy(summary: ParkSummary, visitors: number, animalMood: 
   }
   // Staff in training still get paid (hiredActs), but add no mood (filtered out of `acts`).
   for (const act of hiredActs) upkeep += act.wage ?? ACT_INFO[act.kind].upkeep;
+  upkeep += Math.max(0, Math.min(MECH.max, staff?.mechanics ?? 0)) * MECH.upkeep;
   let rideSales = 0;
   const rides: RideStat[] = [];
   for (const ride of summary.rides) {
@@ -676,8 +704,11 @@ export function parkEconomy(summary: ParkSummary, visitors: number, animalMood: 
     if (wait > 90) qpen += Math.min(6, (wait - 90) / 40) * soften([...(ride.queue ?? []), ...ride.access]);
     const riders = Math.round(Math.min(cap, want / (1 + Math.max(0, wait - 120) / 300)) * 100) / 100;
     const revenue = Math.round(riders * ride.price * 100) / 100;
-    rides.push({ id: ride.id, price: ride.price, fair, riders, revenue, mood: priceMood(ride.price, fair), queue, wait });
-    rideSales += revenue;
+    // Fotopunkt: a share of the riders buys a photo on the way out.
+    const photos = ride.photo && ride.photo > 0 ? Math.round(riders * photoShare(ride.excitement, ride.photo) * 1000) / 1000 : 0;
+    const photoRevenue = ride.photo && photos > 0 ? Math.round(photos * ride.photo * 100) / 100 : 0;
+    rides.push({ id: ride.id, price: ride.price, fair, riders, revenue, mood: priceMood(ride.price, fair), queue, wait, ...(ride.photo ? { photos, photoRevenue } : {}) });
+    rideSales += revenue + photoRevenue;
   }
   const finalSat = Math.round(Math.max(0, satisfaction - Math.min(6, qpen)));
   return {
@@ -733,6 +764,20 @@ export interface Walker {
   laneNow?: number;
   /** Mood decided at the ride. */
   mood?: RideMood;
+  /** Guest window (Gäste anklicken): name, purse and needs. Needs run 0–100, `happy` too. */
+  name: string;
+  cash: number;
+  spent: number;
+  happy: number;
+  hunger: number;
+  thirst: number;
+  energy: number;
+  nausea: number;
+  /** Seconds in the park. */
+  age: number;
+  photos: number;
+  /** Last remark shown as a thought until `until` (seconds on the crowd clock). */
+  say?: { text: string; icon: string; tone: "good" | "bad" | "info"; until: number };
 }
 
 /** How a rider felt: thrilled, happy, queasy – or the ticket was too expensive (no ride). */
@@ -740,7 +785,7 @@ export type RideMood = "thrilled" | "happy" | "queasy" | "pricey";
 
 export type CrowdEvent =
   | { type: "buy"; kind: StandKind; tile: number; price: number; walker: number; refused?: boolean }
-  | { type: "ride"; ride: number; tile: number; price: number; walker: number; mood: RideMood }
+  | { type: "ride"; ride: number; tile: number; price: number; walker: number; mood: RideMood; photo?: number }
   | { type: "look"; habitat: number; walker: number; love: boolean }
   | { type: "sit"; tile: number; walker: number }
   | { type: "gate"; tile: number; walker: number; refused: true };
@@ -773,6 +818,8 @@ export class ParkCrowd {
   private readonly dockTimer = new Map<number, number>();
   /** True when the view docks trains itself (dock()); otherwise a timer does. */
   external = false;
+  /** Seconds the crowd has run (thought timers). */
+  time = 0;
 
   private seed: number;
 
@@ -785,6 +832,7 @@ export class ParkCrowd {
   reset(): void {
     this.walkers.length = 0;
     this.random = rng(this.seed);
+    this.time = 0;
     this.seq = 1;
     this.spawnIn = 0;
     this.queues.clear();
@@ -912,7 +960,7 @@ export class ParkCrowd {
       walker.state = "buy";
       walker.wait = 0.3 + this.random() * 0.4;
       const mood = walker.mood ?? "happy";
-      events.push({ type: "ride", ride: id, tile: ride.station[0], price: ride.price, walker: walker.id, mood });
+      events.push(this.finishRide(walker, ride, mood, ride.station[0]));
     }
     const list = this.queues.get(id) ?? [];
     let on = 0;
@@ -922,6 +970,78 @@ export class ParkCrowd {
       on += 1;
     }
     return { off, on, events };
+  }
+
+  /** Gäste: a remark that shows as a thought for a while. */
+  private say(walker: Walker, text: string, icon: string, tone: "good" | "bad" | "info", seconds = 14): void {
+    walker.say = { text, icon, tone, until: this.time + seconds };
+  }
+
+  private pay(walker: Walker, price: number): void {
+    const paid = Math.min(walker.cash, price);
+    walker.cash = Math.round((walker.cash - paid) * 100) / 100;
+    walker.spent = Math.round((walker.spent + paid) * 100) / 100;
+  }
+
+  private cheer(walker: Walker, amount: number): void {
+    walker.happy = Math.max(0, Math.min(100, walker.happy + amount));
+  }
+
+  /** The guest got off a ride: pays, feels something, maybe buys the Fotopunkt photo. Returns the crowd event. */
+  private finishRide(walker: Walker, ride: RideSpot, mood: RideMood, tile: number): CrowdEvent {
+    this.pay(walker, ride.price);
+    if (mood === "thrilled") {
+      this.cheer(walker, 16);
+      this.say(walker, "Wow, was für eine Fahrt!", "🤩", "good");
+    } else if (mood === "queasy") {
+      this.cheer(walker, -9);
+      walker.nausea = Math.min(100, walker.nausea + 48);
+      this.say(walker, "Das war zu wild für mich …", "🤢", "bad");
+    } else {
+      this.cheer(walker, 8);
+      this.say(walker, "Das hat Spaß gemacht!", "😀", "good");
+    }
+    let photo = 0;
+    if (ride.photo && ride.photo > 0 && walker.cash >= ride.photo && this.random() < photoShare(ride.excitement, ride.photo)) {
+      photo = ride.photo;
+      this.pay(walker, photo);
+      walker.photos += 1;
+      this.cheer(walker, 3);
+      this.say(walker, "Das Foto nehme ich mit!", "📷", "good");
+    }
+    return { type: "ride", ride: ride.id, tile, price: ride.price, walker: walker.id, mood, ...(photo > 0 ? { photo } : {}) };
+  }
+
+  /** Needs grow while people walk around; a bench restores energy. */
+  private needs(walker: Walker, dt: number): void {
+    walker.age += dt;
+    walker.hunger = Math.min(100, walker.hunger + dt * 0.55);
+    walker.thirst = Math.min(100, walker.thirst + dt * 0.75);
+    walker.nausea = Math.max(0, walker.nausea - dt * 1.6);
+    walker.energy = walker.state === "sit" ? Math.min(100, walker.energy + dt * 9) : Math.max(0, walker.energy - dt * (walker.state === "walk" ? 0.4 : 0.15));
+    const pull = (walker.hunger > 60 ? (walker.hunger - 60) * 0.5 : 0) + (walker.thirst > 60 ? (walker.thirst - 60) * 0.5 : 0) + walker.nausea * 0.25 + (walker.energy < 20 ? 10 : 0);
+    const target = Math.max(8, 86 - pull);
+    walker.happy += (target - walker.happy) * Math.min(1, dt * 0.06);
+  }
+
+  /** A Schaufütterung at a habitat: up to `count` walkers on their way drop by and watch. Returns how many came. */
+  attract(habitat: number, count: number): number {
+    const s = this.summary;
+    const spot = s?.habitats.find((entry) => entry.tile === habitat);
+    if (!s || !spot) return 0;
+    let came = 0;
+    for (const walker of this.walkers) {
+      if (came >= count) break;
+      if (walker.state !== "walk" || walker.goals[0]?.kind === "exit") continue;
+      if (walker.goals.some((goal) => goal.kind === "habitat" && goal.target === habitat)) continue;
+      const here = parkIndex(Math.floor(walker.x), Math.floor(walker.y));
+      if (!walkable(s.grid[here])) continue;
+      walker.goals.unshift({ kind: "habitat", target: habitat, at: spot.access[(came + walker.id) % spot.access.length] });
+      this.say(walker, "Oh, eine Schaufütterung! Da gehe ich hin.", "🍖", "good", 20);
+      this.routeTo(walker, here);
+      came += 1;
+    }
+    return came;
   }
 
   private mood(ride: RideSpot): RideMood {
@@ -1007,6 +1127,10 @@ export class ParkCrowd {
       color: Math.floor(this.random() * 8),
       speed: 1.05 + this.random() * 0.45,
       looking: -1,
+      ...(() => {
+        const who = guestIdentity(this.seed, id);
+        return { name: who.name, cash: who.cash, spent: 0, happy: 78, hunger: 8 + (id * 7) % 30, thirst: 5 + (id * 11) % 30, energy: 100 - (id * 5) % 25, nausea: 0, age: 0, photos: 0 };
+      })(),
     };
     // An entrance price above what the park is worth: some turn around at the gate.
     if (this.entry && this.random() > Math.min(1, priceFactor(this.entry.price, this.entry.fair))) {
@@ -1032,6 +1156,7 @@ export class ParkCrowd {
     const events: CrowdEvent[] = [];
     const s = this.summary;
     if (!s) return events;
+    this.time += dt;
     const open = s.habitats.length > 0;
     const active = this.walkers.filter((walker) => walker.state !== "gone").length;
     this.spawnIn -= dt;
@@ -1050,6 +1175,7 @@ export class ParkCrowd {
       }
     }
     for (const walker of this.walkers) {
+      if (walker.state !== "gone") this.needs(walker, dt);
       if (walker.state === "gone" || walker.state === "ride") continue;
       if (walker.state === "queue" || walker.state === "board") {
         this.shuffle(walker, dt);
@@ -1163,7 +1289,10 @@ export class ParkCrowd {
       walker.state = "look";
       walker.wait = 2.5 + this.random() * 3;
       walker.looking = goal.target;
-      events.push({ type: "look", habitat: goal.target, walker: walker.id, love: this.random() < 0.45 });
+      const love = this.random() < 0.45;
+      this.cheer(walker, love ? 6 : 2);
+      if (love) this.say(walker, "Die Tiere sind so süß!", "😍", "good");
+      events.push({ type: "look", habitat: goal.target, walker: walker.id, love });
     } else if (goal.kind === "food" || goal.kind === "drink" || goal.kind === "souvenir") {
       walker.state = "buy";
       // Others already at the counter: wait a little behind them (a short visible line).
@@ -1177,9 +1306,26 @@ export class ParkCrowd {
         walker.y = qy;
       }
       const price = standPrice(this.prices, goal.target, goal.kind);
-      // Too expensive: they look at the board and walk on.
-      const refused = this.random() > Math.min(1, priceFactor(price, PARK_INFO[goal.kind].price));
-      if (refused) walker.wait = 0.9;
+      // Too expensive (or the purse is empty): they look at the board and walk on.
+      const broke = walker.cash < price;
+      const refused = this.random() > Math.min(1, priceFactor(price, PARK_INFO[goal.kind].price)) || broke;
+      if (refused) {
+        walker.wait = 0.9;
+        this.cheer(walker, -5);
+        this.say(walker, broke ? "Dafür reicht mein Geld nicht." : "Das ist mir zu teuer!", broke ? "💸" : "😠", "bad");
+      } else {
+        this.pay(walker, price);
+        if (goal.kind === "food") {
+          walker.hunger = Math.max(0, walker.hunger - 65);
+          this.say(walker, "Lecker, das hat gut getan!", "🍟", "good");
+        } else if (goal.kind === "drink") {
+          walker.thirst = Math.max(0, walker.thirst - 70);
+          this.say(walker, "Das war erfrischend!", "🥤", "good");
+        } else {
+          this.cheer(walker, 7);
+          this.say(walker, "Ein schönes Andenken!", "🧸", "good");
+        }
+      }
       events.push({ type: "buy", kind: goal.kind, tile: goal.target, price, walker: walker.id, ...(refused ? { refused } : {}) });
     } else if (goal.kind === "ride") {
       const ride = this.summary?.rides.find((entry) => entry.id === goal.ride);
@@ -1189,9 +1335,12 @@ export class ParkCrowd {
         return;
       }
       const fair = rideFair(ride.excitement);
-      const tooPricey = this.random() > Math.min(1, priceFactor(ride.price, fair));
+      const broke = walker.cash < ride.price;
+      const tooPricey = this.random() > Math.min(1, priceFactor(ride.price, fair)) || broke;
       if (tooPricey) {
         walker.wait = 1;
+        this.cheer(walker, -6);
+        this.say(walker, broke ? "Für die Bahn reicht mein Geld nicht." : "Die Fahrkarte ist mir zu teuer.", broke ? "💸" : "😠", "bad");
         events.push({ type: "ride", ride: ride.id, tile: goal.target, price: 0, walker: walker.id, mood: "pricey" });
         return;
       }
@@ -1211,10 +1360,11 @@ export class ParkCrowd {
       }
       // No queue line: wait a moment at the station and ride.
       walker.wait = 3 + this.random() * 2.5;
-      events.push({ type: "ride", ride: ride.id, tile: goal.target, price: ride.price, walker: walker.id, mood: this.mood(ride) });
+      events.push(this.finishRide(walker, ride, this.mood(ride), goal.target));
     } else if (goal.kind === "bench") {
       walker.state = "sit";
       walker.wait = 4 + this.random() * 4;
+      this.cheer(walker, 4);
       events.push({ type: "sit", tile: goal.target, walker: walker.id });
     } else {
       walker.state = "buy";

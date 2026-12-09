@@ -122,11 +122,46 @@ function bumperParts(): { base: Part[]; spin: Part[] } {
   return { base, spin };
 }
 
+/** Aussichtsplattform: slim tower with a fixed deck on top; the glass cabin rides up the shaft and back down. */
+function towerParts(): { base: Part[]; spin: Part[] } {
+  const base: Part[] = [
+    box(0, 0.06, 0, 3.6, 0.12, 3.6, 0xcfc4ae),
+    cyl(0, 0.3, 0, 1.15, 0.36, 0x8e8a80),
+    cyl(0, 0.34, 0, 0.62, 0.5, 0xe8e2d2),
+    cyl(0, 4.4, 0, 0.3, 8.2, 0xd8d2c2),
+    cyl(0, 2.2, 0, 0.36, 0.14, RED),
+    cyl(0, 4.4, 0, 0.36, 0.14, CREAM),
+    cyl(0, 6.6, 0, 0.36, 0.14, RED),
+    // Fixed deck with railing and a little roof.
+    cyl(0, 8.55, 0, 1.2, 0.22, 0xe8e2d2),
+    cyl(0, 8.7, 0, 1.22, 0.06, RED),
+    cyl(0, 9.1, 0, 1.12, 0.08, 0xb8c4cc),
+    { shape: "cone", x: 0, y: 9.75, z: 0, sx: 1.35, sy: 0.8, sz: 1.35, color: RED },
+    cyl(0, 10.3, 0, 0.05, 0.5, GOLD),
+  ];
+  for (let i = 0; i < 8; i += 1) {
+    const a = (i / 8) * Math.PI * 2;
+    base.push(cyl(Math.sin(a) * 1.05, 8.95, Math.cos(a) * 1.05, 0.035, 0.7, 0xdcdcdc));
+  }
+  const spin: Part[] = [
+    cyl(0, 0, 0, 0.72, 0.78, 0x8ec8ea),
+    cyl(0, 0.42, 0, 0.8, 0.1, RED),
+    cyl(0, -0.4, 0, 0.8, 0.1, 0x6a7078),
+    cyl(0, 0, 0, 0.74, 0.1, 0xf4f0e6),
+  ];
+  return { base, spin };
+}
+
 const BUILDERS: Record<FlatKind, () => { base: Part[]; spin: Part[] }> = {
   carousel: carouselParts,
   wheel: wheelParts,
   bumper: bumperParts,
+  tower: towerParts,
 };
+
+/** Lowest and highest point of the tower cabin (spin group y). */
+const TOWER_LOW = 0.75;
+const TOWER_HIGH = 7.9;
 
 type RideMesh = {
   id: number;
@@ -178,7 +213,8 @@ export class FlatLayer {
         this.rides.set(flat.id, mesh);
         this.group.add(mesh.root);
       }
-      mesh.state = flat.state;
+      // A broken ride stands still until a mechanic has fixed it.
+      mesh.state = flat.broken ? "closed" : flat.state;
       mesh.lap = FLAT_INFO[flat.kind].lap;
       const at = flatWorld(flat.tile);
       mesh.root.position.set(at.x, 0, at.z);
@@ -189,6 +225,7 @@ export class FlatLayer {
   private spinGroup(kind: FlatKind, disc: THREE.Object3D): THREE.Group {
     const spin = new THREE.Group();
     if (kind === "wheel") spin.position.y = 2.35;
+    if (kind === "tower") spin.position.y = TOWER_LOW;
     spin.add(disc);
     return spin;
   }
@@ -239,9 +276,18 @@ export class FlatLayer {
     const docks: number[] = [];
     for (const mesh of this.rides.values()) {
       const running = mesh.state === "open" || mesh.state === "test";
-      if (!running) continue;
+      if (!running) {
+        // The tower cabin glides back down when the ride stops.
+        if (mesh.kind === "tower" && mesh.spin.position.y > TOWER_LOW) mesh.spin.position.y = Math.max(TOWER_LOW, mesh.spin.position.y - dt * 2.4);
+        continue;
+      }
       const speed = mesh.kind === "wheel" ? 0.35 : mesh.kind === "carousel" ? 0.9 : 1.4;
-      if (mesh.kind === "bumper") {
+      if (mesh.kind === "tower") {
+        // Up for the first half of the lap, back down for the second.
+        const phase = mesh.dock / Math.max(1, mesh.lap);
+        mesh.spin.position.y = TOWER_LOW + ((1 - Math.cos(phase * Math.PI * 2)) / 2) * (TOWER_HIGH - TOWER_LOW);
+        mesh.spin.rotation.y += dt * 0.25;
+      } else if (mesh.kind === "bumper") {
         mesh.spin.rotation.y += dt * speed;
       } else if (mesh.kind === "wheel") {
         mesh.spin.rotation.z -= dt * speed;

@@ -3,10 +3,15 @@
  * selected person with wage, training, dismissal and thoughts taken from the sim.
  */
 import {
+  DAY_TICKS,
   JANITOR,
   MAX_ACTS,
+  MECH,
+  jobPhase,
+  isBroken,
   SKILL_NAME,
   TRAIN_COST,
+  ZOO_EVERY,
   hireAction,
   litterShare,
   litterTotal,
@@ -45,6 +50,8 @@ export class StaffPanel {
   open = false;
   selected: { role: StaffRole; name: string } | null = null;
   private confirmFire = false;
+  /** Mechanic waiting for the second click on "Entlassen". */
+  private confirmMech = "";
   private lastHtml = "";
   private zoo: ZooState | null = null;
   private city: CityState | null = null;
@@ -114,7 +121,7 @@ export class StaffPanel {
       }).join("")}</ul>`;
     const detail = person ? this.detail(person, funds, litter, zoo.visitors) : "";
     const html = `<header class="fb-head"><h3>${toolIcon("staff", 20)} Personal</h3><button type="button" class="fb-x" data-act="stf-close" aria-label="Personal schließen">×</button></header>
-      <div class="stf-body">${list}${detail}</div>
+      <div class="stf-body">${list}${this.mechanics(zoo)}${detail}</div>
       ${this.hireBar(zoo, funds)}`;
     this.zoo = zoo;
     this.funds = funds;
@@ -126,7 +133,22 @@ export class StaffPanel {
     if (body) body.scrollTop = scroll;
   }
 
-  private hireBar(zoo: ZooState, _funds: number): string {
+  /** Mechaniker: who works in the park, what they do right now, dismissal (two clicks). */
+  private mechanics(zoo: ZooState): string {
+    const names = zoo.mechanics ?? [];
+    if (names.length === 0) return `<section class="stf-mech"><h4>Mechaniker</h4><p class="stf-empty">Niemand eingestellt. Mechaniker reparieren defekte Fahrgeschäfte und prüfen sie regelmäßig – ohne sie kommt nur der teure Notdienst.</p></section>`;
+    const tick = this.hooks.tick();
+    const rows = names.map((name, index) => {
+      const job = (zoo.jobs ?? []).find((entry) => entry.mech === index && !entry.done && jobPhase(entry, tick) !== "over");
+      const ride = job ? [...(zoo.coasters ?? []), ...(zoo.flats ?? [])].find((entry) => entry.id === job.ride) : null;
+      const doing = job && ride ? `${isBroken(ride) ? "repariert" : "prüft"}: ${ride.name}` : "Pause im Pausenraum";
+      const ask = this.confirmMech === name;
+      return `<li><div class="stf-row stf-mrow"><span class="stf-ic">${toolIcon("mechanic", 22)}</span><span class="stf-who"><b>Mechaniker ${name}</b><small>${doing} · ${euro.format(Math.round(MECH.upkeep * (DAY_TICKS / ZOO_EVERY)))} €/Tag</small></span><button type="button" class="stf-btn${ask ? " stf-danger" : ""}" data-act="${ask ? "stf-mech-fire" : "stf-mech-ask"}" data-name="${name}">${ask ? "Wirklich?" : "Entlassen"}</button></div></li>`;
+    }).join("");
+    return `<section class="stf-mech"><h4>Mechaniker (${names.length}/${MECH.max})</h4><ul class="stf-list">${rows}</ul></section>`;
+  }
+
+  private hireBar(zoo: ZooState, funds: number): string {
     const city = this.city;
     const janitors = zoo.janitors ?? 0;
     const acts = zoo.acts ?? [];
@@ -141,6 +163,9 @@ export class StaffPanel {
     const artist = city ? hireAction(city, "artist", actCount, MAX_ACTS, tick) : { kind: "post", label: "Künstler ausschreiben", title: "", enabled: true, reserve: 0 };
     const mascot = city ? hireAction(city, "mascot", actCount, MAX_ACTS, tick) : { kind: "post", label: "Maskottchen ausschreiben", title: "", enabled: true, reserve: 0 };
     const ranger = city ? hireAction(city, "ranger", 0, 0, tick) : { kind: "ranger", label: "Ranger · Einsatz folgt", title: "Ranger kannst du ausbilden und in der Reserve halten. Der Einsatz im Park folgt später.", enabled: false, reserve: 0 };
+    const mechCount = zoo.mechanics?.length ?? 0;
+    const mechFull = mechCount >= MECH.max;
+    const mechOk = !mechFull && funds >= MECH.cost;
     const artistMode = artist.kind === "hire" || artist.kind === "applied";
     const mascotMode = mascot.kind === "hire" || mascot.kind === "applied";
     const place = artistOn || mascotOn
@@ -159,6 +184,9 @@ export class StaffPanel {
         </button>
         <button type="button" class="stf-hire-btn${mascotOn ? " on" : ""}${mascot.enabled || mascotOn ? "" : " poor"}" data-act="stf-hire-act" data-kind="mascot" data-mode="${mascotMode ? "hire" : mascot.kind}" ${mascot.enabled || mascotOn ? "" : "disabled"} title="${mascot.title}">
           <span>${toolIcon("act:mascot", 20)}</span><b>Maskottchen</b><small>${mascot.label}</small>
+        </button>
+        <button type="button" class="stf-hire-btn${mechOk ? "" : " poor"}" data-act="stf-hire-mech" ${mechOk ? "" : "disabled"} title="${mechFull ? `Mehr als ${MECH.max} Mechaniker braucht der Park nicht.` : `Mechaniker reparieren defekte Fahrgeschäfte. ${euro.format(MECH.cost)} € einmalig.`}">
+          <span>${toolIcon("mechanic", 20)}</span><b>Mechaniker</b><small>${mechFull ? `${mechCount}/${MECH.max}` : `${euro.format(MECH.cost)} € · ${mechCount}/${MECH.max}`}</small>
         </button>
         <button type="button" class="stf-hire-btn${ranger.enabled ? "" : " poor"}" data-act="stf-hire-ranger" ${ranger.enabled ? "" : "disabled"} title="${ranger.title}">
           <span>${toolIcon("staff", 20)}</span><b>Ranger</b><small>${ranger.label}</small>
@@ -249,6 +277,23 @@ export class StaffPanel {
       return;
     }
     if (act === "stf-hire-ranger") return;
+    if (act === "stf-hire-mech") {
+      this.hooks.command({ op: "mech", hire: true });
+      this.hooks.sound("place");
+      return;
+    }
+    if (act === "stf-mech-ask" && name) {
+      this.confirmMech = name;
+      this.redraw();
+      this.hooks.sound("click");
+      return;
+    }
+    if (act === "stf-mech-fire" && name) {
+      this.hooks.command({ op: "mech", hire: false, name });
+      this.confirmMech = "";
+      this.hooks.sound("demolish");
+      return;
+    }
     if (act === "stf-hire-act") {
       const kind = target.dataset.kind === "mascot" ? "mascot" : "artist";
       const mode = target.dataset.mode;

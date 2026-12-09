@@ -10,6 +10,8 @@ import {
   ServiceKind,
   ACT_INFO,
   JANITOR,
+  MECH,
+  type GuestContext,
   hireAction,
   reserveByRole,
   litterShare,
@@ -107,6 +109,7 @@ import { eventKinds } from "./handsUpGame.ts";
 import { drawn, fbCategoryIcon, fbIcon, moodIcon, speciesIcon, toolIcon } from "./icons.ts";
 import { type BuildState, type ZooPark } from "./zooView.ts";
 import { PIECE_WHY, RidePanel } from "./ridePanel.ts";
+import { GuestPanel } from "./guestPanel.ts";
 import { blueprintThumb } from "./blueprintThumb.ts";
 import { WalkMode } from "./walkMode.ts";
 import { WalkStartBanner } from "./walkStart.ts";
@@ -142,7 +145,7 @@ export interface ParkHooks {
 }
 
 export type ParkTool = ParkBuild | "clear" | "coaster" | `flat:${FlatKind}` | `bp:${string}` | "act:artist" | "act:mascot" | null;
-type StaffItem = "janitor" | "act:artist" | "act:mascot";
+type StaffItem = "janitor" | "mechanic" | "act:artist" | "act:mascot";
 const isAct = (tool: ParkTool): tool is "act:artist" | "act:mascot" => tool === "act:artist" || tool === "act:mascot";
 const isFlat = (tool: string | null): tool is `flat:${FlatKind}` => typeof tool === "string" && tool.startsWith("flat:");
 const flatKindOf = (tool: string | null): FlatKind | null => (isFlat(tool) ? (tool.slice(5) as FlatKind) : null);
@@ -155,8 +158,8 @@ const TABS: { id: string; label: string; icon: string; items: (ParkBuild | "coas
   { id: "paths", label: "Wege", icon: "path", items: ["path", "entrance"] },
   { id: "stands", label: "Stände", icon: "food", items: ["food", "drink", "souvenir", "toilet"] },
   { id: "decor", label: "Deko", icon: "tree", items: ["bench", "bin", "tree", "flowers"] },
-  { id: "rides", label: "Achterbahn", icon: "coaster", items: ["coaster", "flat:carousel", "flat:wheel", "flat:bumper"] },
-  { id: "staff", label: "Personal", icon: "staff", items: ["janitor", "act:artist", "act:mascot"] },
+  { id: "rides", label: "Achterbahn", icon: "coaster", items: ["coaster", "flat:carousel", "flat:wheel", "flat:bumper", "flat:tower"] },
+  { id: "staff", label: "Personal", icon: "staff", items: ["janitor", "mechanic", "act:artist", "act:mascot"] },
 ];
 const COASTER_BLURB = "Station (3 Felder) setzen, dann die Strecke Stück für Stück bauen. Den Weg kannst du danach anlegen.";
 
@@ -171,6 +174,7 @@ function nameOf(kind: ParkBuild | "coaster" | `flat:${FlatKind}` | StaffItem): s
   if (kind === "coaster") return "Achterbahn";
   if (isFlat(kind)) return FLAT_INFO[flatKindOf(kind)!].name;
   if (kind === "janitor") return "Hausmeister";
+  if (kind === "mechanic") return "Mechaniker";
   if (kind === "act:artist" || kind === "act:mascot") return ACT_INFO[kind.slice(4) as ActKind].name;
   return isHabitat(kind) ? HABITAT_INFO[kind].short : PARK_INFO[kind as ParkObject].name;
 }
@@ -178,6 +182,7 @@ function costOf(kind: ParkBuild | "coaster" | `flat:${FlatKind}` | StaffItem): n
   if (kind === "coaster") return STATION_COST;
   if (isFlat(kind)) return FLAT_INFO[flatKindOf(kind)!].cost;
   if (kind === "janitor") return JANITOR.cost;
+  if (kind === "mechanic") return MECH.cost;
   if (kind === "act:artist" || kind === "act:mascot") return ACT_INFO[kind.slice(4) as ActKind].cost;
   return isHabitat(kind) ? HABITAT_COST[kind] : PARK_INFO[kind as ParkObject].cost;
 }
@@ -269,6 +274,8 @@ export class ParkView {
   private spot: { x: number; y: number } | null = null;
   /** Roller coaster and stand panel (ratings, state, prices, track editor). */
   readonly ridePanel: RidePanel;
+  /** Gäste anklicken: the guest window and the follow camera. */
+  readonly guestPanel: GuestPanel;
   /** Preferred station direction (R turns); the ghost picks the first that fits. */
   private stationDir = 0;
   private pendingBp = false;
@@ -392,6 +399,11 @@ export class ParkView {
         requestAnimationFrame(() => this.updateInset());
       },
     });
+    this.guestPanel = new GuestPanel({
+      sound: (cue) => this.hooks.sound(cue),
+      follow: () => {},
+      closed: () => this.scene?.selectGuest(-1),
+    });
     this.walk = new WalkMode({
       eye: WALK_EYE,
       speed: PARK_WALK_SPEED,
@@ -425,7 +437,7 @@ export class ParkView {
       onDefault: () => this.enterWalkDefault(),
       onCancel: () => this.cancelWalkStart(),
     });
-    document.body.append(this.gate, this.overlay, this.ridePanel.el);
+    document.body.append(this.gate, this.overlay, this.ridePanel.el, this.guestPanel.el);
     window.addEventListener("resize", () => this.resize());
     window.addEventListener("keydown", (event) => {
       if (!this.scene) return;
@@ -447,6 +459,7 @@ export class ParkView {
         else if (this.ridePanel.editing) this.ridePanel.setEditing(false);
         else if (this.tool) this.setTool(null);
         else if (this.ridePanel.open) this.ridePanel.hide();
+        else if (this.guestPanel.open) this.guestPanel.hide();
         else if (this.goalsOpen) this.toggleGoals(false);
         else if (this.boardOpen) this.toggleBoard(false);
         else if (this.statsOpen) this.toggleStats(false);
@@ -690,6 +703,7 @@ export class ParkView {
     this.walk.exit();
     this.stopRide();
     this.ridePanel.hide();
+    this.guestPanel.hide();
     for (const mark of this.peerMarks.values()) mark.el.remove();
     this.peerMarks.clear();
     this.scene.coasters.setPlayerRiders([]);
@@ -754,7 +768,7 @@ export class ParkView {
     }
     this.renderStars(zoo);
     this.renderHint();
-    const staffKey = `${this.tab}:${zoo.janitors ?? 0}:${zoo.acts?.length ?? 0}:${JSON.stringify(city.progress?.tourism ?? null)}`;
+    const staffKey = `${this.tab}:${zoo.janitors ?? 0}:${zoo.mechanics?.length ?? 0}:${zoo.acts?.length ?? 0}:${JSON.stringify(city.progress?.tourism ?? null)}`;
     if (staffKey !== this.staffKey) {
       this.staffKey = staffKey;
       if (this.tab === "staff") this.renderBuild();
@@ -859,6 +873,7 @@ export class ParkView {
     if (this.keys.has("KeyD") || (arrows && this.keys.has("ArrowRight"))) scene.pan(-speed * 8, 0);
     const events = scene.frame(dt, this.want(zoo?.visitors ?? 0));
     for (const event of events) this.onCrowd(event, zoo);
+    this.updateGuest(scene, zoo);
     if (scene.ridingId >= 0) {
       const speed = this.rideHud.querySelector("#rh-speed") as HTMLElement;
       const text = `${scene.speedKmh} km/h`;
@@ -876,6 +891,31 @@ export class ParkView {
     this.placePeerMarks();
     this.syncCamButtons();
     this.hooks.frame();
+  }
+
+  /** The guest window follows the live visitor; "Folgen" keeps the camera on them. */
+  private updateGuest(scene: ParkScene, zoo: ZooState | null): void {
+    if (!this.guestPanel.open) return;
+    const id = this.guestPanel.guest;
+    const walker = scene.guestById(id);
+    const ctx: GuestContext = {
+      now: scene.crowd.time,
+      rideName: (rideId) => {
+        const coaster = zoo?.coasters?.find((entry) => entry.id === rideId);
+        if (coaster) return coaster.name;
+        const flat = zoo?.flats?.find((entry) => entry.id === rideId);
+        return flat ? flat.name : undefined;
+      },
+    };
+    this.guestPanel.update(walker, ctx, performance.now());
+    if (!walker) {
+      scene.selectGuest(-1);
+      return;
+    }
+    if (this.guestPanel.follows && !this.walk.active && scene.ridingId < 0) {
+      const at = scene.guestWorld(id);
+      if (at) scene.lookAt(at.x, at.z);
+    }
   }
 
   // ------------------------------------------------------------ habitat build mode
@@ -978,6 +1018,7 @@ export class ParkView {
       if (event.mood === "pricey") this.counters.refused += 1;
       this.note(event.walker, RIDE_ICON[event.mood], event.mood);
       if (event.price > 0) this.coin(event.tile, event.price);
+      if (event.photo) this.coin(event.tile, event.photo, "Foto ");
       return;
     }
     if (event.type === "buy") {
@@ -1010,7 +1051,7 @@ export class ParkView {
     }
   }
 
-  private coin(tile: number, price: number): void {
+  private coin(tile: number, price: number, label = ""): void {
     const scene = this.scene!;
     this.counters.money += price;
     if (this.coins >= 14) return;
@@ -1019,7 +1060,7 @@ export class ParkView {
     if (p.behind || p.x < 0 || p.y < 0 || p.x > window.innerWidth || p.y > window.innerHeight) return;
     const coin = document.createElement("span");
     coin.className = "pk-coin";
-    coin.textContent = `+${price} €`;
+    coin.textContent = `${label}+${price} €`;
     coin.style.left = `${p.x.toFixed(0)}px`;
     coin.style.top = `${p.y.toFixed(0)}px`;
     this.fx.append(coin);
@@ -1324,6 +1365,15 @@ export class ParkView {
     }
     // Select: animals open their card, habitats their panel, stands tell what they earn.
     if (!this.hooks.build()) {
+      const guest = scene.pickWalker(clientX, clientY);
+      if (guest >= 0) {
+        this.ridePanel.hide();
+        this.hooks.closeHabitat();
+        scene.selectGuest(guest);
+        this.guestPanel.show(guest);
+        this.hooks.sound("click");
+        return;
+      }
       // On a stand or a coaster the building wins unless the animal is right under the pointer.
       const code = tile >= 0 ? occupancy(zoo.park, zoo.habitats, parkRides(zoo))[tile] : -1;
       const busy = code === TILE.coaster || STANDS.some((entry) => PARK_INFO[entry].code === code);
@@ -1876,6 +1926,15 @@ export class ParkView {
         this.renderBuild();
         this.hooks.sound("click");
       }
+    } else if (act === "mechanic") {
+      const n = this.zoo()?.mechanics?.length ?? 0;
+      if (n >= MECH.max) this.notice(`Mehr als ${MECH.max} Mechaniker braucht der Park nicht.`);
+      else if ((this.city?.funds ?? 0) < MECH.cost) this.notice(`Ein Mechaniker kostet ${euro.format(MECH.cost)} €.`);
+      else {
+        this.hooks.command({ op: "mech", hire: true });
+        this.hooks.sound("place");
+      }
+      this.renderBuild();
     } else if (act === "janitor-fire") {
       this.hooks.command({ op: "janitor", hire: false });
       this.renderBuild();
@@ -1891,6 +1950,7 @@ export class ParkView {
     if (tool) {
       this.hooks.closeHabitat();
       this.ridePanel.hide();
+      this.guestPanel.hide();
     }
     this.drag = null;
     this.renderBuild();
@@ -2494,6 +2554,13 @@ export class ParkView {
         const title = action?.title ?? "Hausmeister fegen den Müll von den Wegen.";
         const small = action?.label ?? `${n}/${JANITOR.max}`;
         return `<button type="button" class="pk-item${poor ? " poor" : ""}" data-act="janitor" title="${title} ${euro.format(Math.round(JANITOR.upkeep * PER_DAY))} € Unterhalt pro Tag."><span>${toolIcon("janitor")}</span><b>Hausmeister</b><small>${small}</small></button>`;
+      }
+      if (kind === "mechanic") {
+        const n = zooNow?.mechanics?.length ?? 0;
+        const full = n >= MECH.max;
+        const poor = full || funds < MECH.cost;
+        const title = full ? `Mehr als ${MECH.max} Mechaniker braucht der Park nicht.` : "Mechaniker laufen zu defekten Fahrgeschäften und reparieren sie, auch bei der Wartung.";
+        return `<button type="button" class="pk-item${poor ? " poor" : ""}" data-act="mechanic" title="${title} ${euro.format(Math.round(MECH.upkeep * PER_DAY))} € Unterhalt pro Tag."><span>${toolIcon("mechanic")}</span><b>Mechaniker</b><small>${full ? `${n}/${MECH.max}` : `${euro.format(MECH.cost)} € · ${n}/${MECH.max}`}</small></button>`;
       }
       if (kind === "act:artist" || kind === "act:mascot") {
         const role = kind.slice(4) as "artist" | "mascot";

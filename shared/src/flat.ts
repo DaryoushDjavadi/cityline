@@ -16,9 +16,10 @@ import {
   type RideRef,
   type RideState,
 } from "./park.ts";
+import { cleanRideCare, isBroken, type RideCare } from "./maint.ts";
 
-export type FlatKind = "carousel" | "wheel" | "bumper";
-export const FLAT_KINDS: FlatKind[] = ["carousel", "wheel", "bumper"];
+export type FlatKind = "carousel" | "wheel" | "bumper" | "tower";
+export const FLAT_KINDS: FlatKind[] = ["carousel", "wheel", "bumper", "tower"];
 export const FLAT_SIZE = 2;
 export const MAX_FLATS = 12;
 export const FLAT_QUEUE_COST = 15;
@@ -70,9 +71,23 @@ export const FLAT_INFO: Record<FlatKind, {
     cars: 2,
     price: 4,
   },
+  tower: {
+    name: "Aussichtsplattform",
+    blurb: "Ein hoher Aussichtsturm (2×2) mit gläserner Kabine, die langsam nach oben fährt. Je mehr Gehege und Grün ringsum, desto schöner die Aussicht. An einen Weg setzen.",
+    cost: 3200,
+    excitement: 3.2,
+    intensity: 0.8,
+    nausea: 0.4,
+    lap: 44,
+    cars: 4,
+    price: 5,
+  },
 };
 
-export interface FlatRide {
+/** Tiles around a tower within which habitats count for the view. */
+export const TOWER_VIEW_RADIUS = 9;
+
+export interface FlatRide extends RideCare {
   id: number;
   kind: FlatKind;
   name: string;
@@ -134,15 +149,29 @@ export function flatProblem(grid: Uint8Array, tile: number): string | null {
   return path ? null : "flat_no_path";
 }
 
-export function rateFlat(kind: FlatKind, scenery = 0): { excitement: number; intensity: number; nausea: number } {
+export function rateFlat(kind: FlatKind, scenery = 0, view = 0): { excitement: number; intensity: number; nausea: number } {
   const info = FLAT_INFO[kind];
-  const bonus = Math.min(1.2, scenery * 0.1);
+  // The tower sells the view: every habitat within reach adds to the excitement.
+  const bonus = Math.min(1.2, scenery * 0.1) + (kind === "tower" ? Math.min(2.4, view * 0.4) : 0);
   const clamp10 = (value: number) => Math.round(Math.max(0, Math.min(10, value)) * 10) / 10;
   return {
     excitement: clamp10(info.excitement + bonus),
     intensity: clamp10(info.intensity),
     nausea: clamp10(info.nausea),
   };
+}
+
+/** Habitats within TOWER_VIEW_RADIUS tiles of the footprint (the view from the Aussichtsplattform). */
+export function viewFromTower(habitats: ParkHabitatRef[], tile: number): number {
+  const mid = flatTiles(tile)[0];
+  if (mid === undefined) return 0;
+  const a = parkXY(mid);
+  let n = 0;
+  for (const habitat of habitats) {
+    const b = parkXY(habitat.cell);
+    if (Math.hypot(b.x + 2.5 - (a.x + 1), b.y + 2.5 - (a.y + 1)) <= TOWER_VIEW_RADIUS) n += 1;
+  }
+  return n;
 }
 
 /** Decor (trees, flowers) around the footprint, same idea as coaster scenery. */
@@ -174,7 +203,7 @@ export function flatRideRefs(flats: FlatRide[] | undefined): RideRef[] {
       id: flat.id,
       station: tiles,
       track: tiles.map((tile) => ({ tile, high: false })),
-      state: flat.state,
+      state: isBroken(flat) ? "closed" : flat.state,
       price: flat.price,
       excitement: flat.excitement,
       intensity: flat.intensity,
@@ -182,6 +211,8 @@ export function flatRideRefs(flats: FlatRide[] | undefined): RideRef[] {
       queue: flat.queue ?? [],
       lap: info.lap,
       cars: info.cars,
+      ...(flat.photo && flat.photo.price > 0 ? { photo: flat.photo.price } : {}),
+      ...(isBroken(flat) ? { broken: true } : {}),
     };
   });
 }
@@ -299,7 +330,7 @@ export function cleanFlats(raw: unknown, park: ParkState | undefined, habitats: 
     const id = typeof r.id === "number" && Number.isInteger(r.id) && r.id >= 0 ? r.id : -1;
     if (id < 0 || out.some((flat) => flat.id === id) || coasters.some((coaster) => coaster.id === id)) continue;
     const info = FLAT_INFO[kind];
-    const ratings = rateFlat(kind, sceneryNearFlat(grid, tile));
+    const ratings = rateFlat(kind, sceneryNearFlat(grid, tile), viewFromTower(habitats, tile));
     const state: RideState = r.state === "open" || r.state === "test" ? "open" : "closed";
     const price = typeof r.price === "number" && Number.isFinite(r.price) ? Math.max(0, Math.min(30, Math.round(r.price))) : info.price ?? DEFAULT_RIDE_PRICE;
     const flat: FlatRide = {
@@ -323,6 +354,8 @@ export function cleanFlats(raw: unknown, park: ParkState | undefined, habitats: 
       const queue = (r.queue as unknown[]).filter((t): t is number => typeof t === "number" && Number.isInteger(t)).slice(0, MAX_FLAT_QUEUE);
       if (queue.length && !flatQueueProblem(park, habitats, [...rides, ...flatRideRefs([flat])], flat, queue)) flat.queue = queue;
     }
+    Object.assign(flat, cleanRideCare(r, 0));
+    if (flat.photo) flat.photo.at = 0;
     for (const t of tiles) taken.add(t);
     out.push(flat);
     rides.push(...flatRideRefs([flat]));
