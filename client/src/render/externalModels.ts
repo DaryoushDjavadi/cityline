@@ -297,9 +297,16 @@ async function bakeHarbor(loader: GLTFLoader): Promise<THREE.BufferGeometry> {
   ];
 
   const root = new THREE.Group();
+  // Some pieces repeat (docks): fetch + parse each URL once.
+  const parsed = new Map<string, ReturnType<typeof loadGltf>>();
   await Promise.all(
     pieces.map(async (piece) => {
-      const gltf = await loadGltf(loader, piece.url);
+      let pending = parsed.get(piece.url);
+      if (!pending) {
+        pending = loadGltf(loader, piece.url);
+        parsed.set(piece.url, pending);
+      }
+      const gltf = await pending;
       const obj = gltf.scene.clone(true);
       obj.traverse((child) => {
         const mesh = child as THREE.Mesh;

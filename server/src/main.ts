@@ -1,3 +1,4 @@
+import compression from "compression";
 import express from "express";
 import { existsSync } from "node:fs";
 import path from "node:path";
@@ -28,9 +29,26 @@ app.use((request, response, next) => {
   next();
 });
 
+// gzip/deflate for JS, CSS, JSON and the GLB models (skipped for tiny bodies). Socket.IO traffic is handled by its own server.
+app.use(
+  compression({
+    threshold: 1024,
+    filter: (request, response) => {
+      const type = String(response.getHeader("Content-Type") ?? "");
+      if (/model\/gltf-binary|application\/octet-stream/.test(type)) return true;
+      return compression.filter(request, response);
+    },
+  }),
+);
+
 app.use(express.json({ limit: "2mb" }));
 
-const io = new Server(httpServer, { cors: { origin: true } });
+// The 64×64 city snapshot is ~110 kB raw and goes out twice a second per player; deflate shrinks it to a few kB.
+// Level 1 + no context takeover keeps CPU and per-socket memory low on the small Render instance.
+const io = new Server(httpServer, {
+  cors: { origin: true },
+  perMessageDeflate: { threshold: 1024, zlibDeflateOptions: { level: 1 }, serverNoContextTakeover: true, clientNoContextTakeover: true },
+});
 const city = attachCityServer(io);
 
 app.get("/health", (request, response) => {
@@ -100,13 +118,30 @@ app.get("/api/host", (_request, response) => {
 });
 
 if (existsSync(path.join(CLIENT_DIST, "index.html"))) {
-  app.use(express.static(CLIENT_DIST, { index: "index.html" }));
+  app.use(
+    express.static(CLIENT_DIST, {
+      index: "index.html",
+      setHeaders: (response, filePath) => {
+        const rel = path.relative(CLIENT_DIST, filePath).split(path.sep).join("/");
+        if (rel.startsWith("assets/")) {
+          // Vite content-hashes everything in /assets: safe to cache for a year.
+          response.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+        } else if (rel.startsWith("models/")) {
+          // Stable file names: cache a day, then revalidate cheaply via ETag.
+          response.setHeader("Cache-Control", "public, max-age=86400");
+        } else {
+          response.setHeader("Cache-Control", "no-cache");
+        }
+      },
+    }),
+  );
   // SPA fallback: everything that is not an API route or a real file gets index.html.
   app.get("*", (request, response, next) => {
     if (request.path.startsWith("/api/") || request.path.startsWith("/socket.io/")) {
       next();
       return;
     }
+    response.setHeader("Cache-Control", "no-cache");
     response.sendFile(path.join(CLIENT_DIST, "index.html"));
   });
   console.log(`Cityline-Client wird aus ${CLIENT_DIST} ausgeliefert`);
