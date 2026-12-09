@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.122",
+    at: "9. Dez 2026, 22:40 Uhr",
+    title: "Schneller laden und flüssiger laufen",
+    items: [
+      "Server komprimiert Skript, Styles und alle 3D-Modelle (Modelle: 7,8 MB → ca. 1,7 MB) und lässt den Browser sie zwischenspeichern — der zweite Start geht deutlich schneller.",
+      "Der Stadtstand zwischen Server und Handy wird komprimiert (ca. 110 kB pro Update → wenige kB).",
+      "Weniger Speicherabfall pro Bild bei Autos, Fußgängern und Parkbesuchern; Hafen lädt doppelte Teile nur einmal.",
+    ],
+  },
+
+  {
     version: "0.119",
     at: "9. Dez 2026, 11:00 Uhr",
     title: "Bewohner mit sichtbarer Geh-Animation",

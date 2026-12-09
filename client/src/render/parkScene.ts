@@ -6,6 +6,7 @@
  * build mode (grid, furniture preview, removal marker), animal selection and care reactions
  * (hearts, stars) live here too – there is no separate interior scene anymore.
  */
+import { personPoseKey } from "./personKey.ts";
 import * as THREE from "three";
 import {
   HABITAT_TILES,
@@ -1054,8 +1055,11 @@ export class ParkScene {
     return events;
   }
 
+  private readonly walkerUsed = new Map<string, number>();
+
   private paintWalkers(): void {
-    const used = new Map<string, number>();
+    const used = this.walkerUsed;
+    used.clear();
     for (const walker of this.crowd.walkers) {
       if (walker.state === "gone" || walker.state === "ride") continue;
       const gait = Math.floor(this.time * 5.5 + walker.id * 0.7);
@@ -1068,8 +1072,8 @@ export class ParkScene {
       this.dummy.updateMatrix();
       if (this.externalVisitors) {
         const variant = personVariantIndex(walker.id);
-        const key = `${pose}:${variant}`;
-        const mesh = this.visitorByKey.get(key) ?? this.visitorByKey.get(`idle:${variant}`);
+        const key = personPoseKey(pose, variant);
+        const mesh = this.visitorByKey.get(key) ?? this.visitorByKey.get(personPoseKey("idle", variant));
         if (!mesh) continue;
         const n = used.get(key) ?? 0;
         if (n >= mesh.instanceMatrix.count) continue;

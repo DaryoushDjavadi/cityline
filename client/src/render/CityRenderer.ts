@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { personPoseKey as personKey } from "./personKey.ts";
 import {
   CELL_SIZE,
   DIRS,
@@ -101,7 +102,12 @@ const CORNER_ROT: Record<number, number> = {
 
 const CAP = GRID_SIZE * GRID_SIZE;
 const CAR_GAP = 5.2;
+const CAR_GAP_SQ = CAR_GAP * CAR_GAP;
+/** Lazily filled cell-centre cache for point(). */
+const CELL_POINTS: Array<{ x: number; z: number } | undefined> = [];
+
 const PED_GAP = 1.15;
+const PED_GAP_SQ = PED_GAP * PED_GAP;
 
 interface Walker {
   id: string;
@@ -1326,11 +1332,11 @@ export class CityRenderer {
       if (other.id === walker.id) continue;
       const dx = other.x - walker.x;
       const dz = other.z - walker.z;
-      const dist = Math.hypot(dx, dz);
-      if (dist >= CAR_GAP) continue;
+      const distSq = dx * dx + dz * dz;
+      if (distSq >= CAR_GAP_SQ) continue;
       const ahead = dx * nx + dz * nz;
       if (ahead > 0.2) return true;
-      if (dist < CAR_GAP * 0.55) return true;
+      if (Math.sqrt(distSq) < CAR_GAP * 0.55) return true;
     }
     return false;
   }
@@ -1457,11 +1463,11 @@ export class CityRenderer {
       if (other.side !== ped.side) continue;
       const dx = other.x - ped.x;
       const dz = other.z - ped.z;
-      const dist = Math.hypot(dx, dz);
-      if (dist >= PED_GAP) continue;
+      const distSq = dx * dx + dz * dz;
+      if (distSq >= PED_GAP_SQ) continue;
       const ahead = dx * nx + dz * nz;
       if (ahead > 0.15) return true;
-      if (dist < PED_GAP * 0.6) return true;
+      if (Math.sqrt(distSq) < PED_GAP * 0.6) return true;
     }
     return false;
   }
@@ -1567,8 +1573,8 @@ export class CityRenderer {
     if (this.externalPeople) {
       // Stable look per person — never derive from live x/z or the mesh swaps while walking.
       const variant = personVariantIndex(seed ^ cloth);
-      const key = `${pose}:${variant}`;
-      const mesh = this.peopleByKey.get(key) ?? this.peopleByKey.get(`idle:${variant}`);
+      const key = personKey(pose, variant);
+      const mesh = this.peopleByKey.get(key) ?? this.peopleByKey.get(personKey("idle", variant));
       if (!mesh) return;
       const slot = this.peopleSlot.get(key) ?? 0;
       const cap = mesh.instanceMatrix.count;
@@ -1942,10 +1948,15 @@ export class CityRenderer {
     this.finish(this.planes, this.flights.length);
   }
 
+  /** World centre of a grid cell. Cached and shared (read-only): called ~10× per car/pedestrian per frame. */
   private point(index: number): { x: number; z: number } {
+    const cached = CELL_POINTS[index];
+    if (cached) return cached;
     const x = index % GRID_SIZE;
     const y = Math.floor(index / GRID_SIZE);
-    return cellToWorld({ width: GRID_SIZE, height: GRID_SIZE }, x, y);
+    const made = cellToWorld({ width: GRID_SIZE, height: GRID_SIZE }, x, y);
+    CELL_POINTS[index] = made;
+    return made;
   }
 
   private placeBadges(pool: THREE.Sprite[], material: THREE.SpriteMaterial, cells: number[], city: CityState, scale = 4.8): void {
