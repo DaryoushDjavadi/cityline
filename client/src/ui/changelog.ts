@@ -8,7 +8,7 @@ export interface PatchNote {
 export const CHANGELOG: PatchNote[] = [
   {
     version: "0.123",
-    at: "9. Dez 2026, 22:46 Uhr",
+    at: "9. Dez 2026, 22:43 Uhr",
     title: "Realistische Besucher mit echten Animationen",
     items: [
       "Bewohner und Parkbesucher sind jetzt realistisch proportionierte Menschen (Quaternius „Animated Men/Women“, CC0) statt Mini-Figuren: 8 Outfits plus 4 Varianten mit anderen Hauttönen, Haaren und Kleidung.",
