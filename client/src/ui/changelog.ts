@@ -7,6 +7,16 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.134",
+    at: "9. Dez 2026, 23:21 Uhr",
+    title: "Strom und Wasser über Nachbargebäude, auch über Eck",
+    items: [
+      "Ein Gebäude, das ein versorgtes Gebäude oder eine aktive Leitung bzw. ein Rohr berührt — auch nur über Eck — bekommt jetzt Strom und Wasser. Bisher ging das nur über die Kante, ein später daneben gebautes Gebäude blieb oft ohne Versorgung.",
+      "Schulen, Kliniken, Parks, Feuerwehr, Polizei und Wahrzeichen leiten Strom und Wasser ebenfalls an ihre Nachbarn weiter.",
+      "Die Kapazität von Kraftwerk und Wasserwerk gilt weiter: Reicht sie nicht, bleiben die weiter entfernten Gebäude ohne Versorgung.",
+    ],
+  },
+  {
     version: "0.133",
     at: "9. Dez 2026, 23:20 Uhr",
     title: "Straßen ohne Nähte an Hängen",
