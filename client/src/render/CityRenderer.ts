@@ -99,6 +99,18 @@ import {
   walkCycleDistance,
   PERSON_VARIANT_COUNT,
 } from "./externalModels.ts";
+import {
+  chooseRoadTile,
+  externalRoadTile,
+  externalRoadTilesReady,
+  loadRoadTiles,
+  localSideToWorld,
+  KENNEY_BRIDGE_DECK_SPLIT,
+  KENNEY_BRIDGE_DECK_SURFACE,
+  KENNEY_PILLAR_HEIGHT,
+  KENNEY_ROAD_SURFACE,
+  type RoadTileKind,
+} from "./roadTiles.ts";
 import { clearAnimalGeometryCache } from "./zooModels.ts";
 
 const CORNER_ROT: Record<number, number> = {
@@ -246,6 +258,11 @@ export class CityRenderer {
   private readonly carSlots = new Map<string, number>();
   private readonly corners: THREE.InstancedMesh;
   private readonly cornerCurbs: THREE.InstancedMesh;
+  /** Kenney City Kit (Roads) tiles; empty until loaded (procedural boxes are the fallback). */
+  private readonly roadTiles = new Map<RoadTileKind, THREE.InstancedMesh>();
+  private readonly roadTileSlots = new Map<RoadTileKind, number>();
+  private readonly roadTileRamps = new Map<RoadTileKind, THREE.InstancedBufferAttribute>();
+  private roadTilesReady = false;
   private readonly cables: THREE.InstancedMesh;
   private readonly poles: THREE.InstancedMesh;
   private readonly pipeMesh: THREE.InstancedMesh;
@@ -531,6 +548,7 @@ export class CityRenderer {
     }
     // Kenney / Quaternius packs: swap in when baked (procedural stays until then).
     void this.installExternalModels();
+    void this.installRoadTiles();
     const treeMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0 });
     // Trees right in front of a close camera dissolve (screen-door dither, no sorting, no CPU cost).
     const treeFade = this.treeFade;
@@ -759,6 +777,7 @@ export class CityRenderer {
     for (const key of this.modelSlot.keys()) this.modelSlot.set(key, 0);
     for (const key of this.treeSlots.keys()) this.treeSlots.set(key, 0);
     for (const key of this.rockSlots.keys()) this.rockSlots.set(key, 0);
+    for (const key of this.roadTileSlots.keys()) this.roadTileSlots.set(key, 0);
     const count = city.width * city.height;
 
     for (let index = 0; index < count; index += 1) {
@@ -766,17 +785,29 @@ export class CityRenderer {
       const world = cellToWorld(city, x, y);
       if (isBeach(city, index)) this.foamCells.push(index);
       if (isRoad(city, index) && isBridge(city, index)) {
-        const laid = this.layBridge(city, x, y, world.x, world.z, curbs, roads, poles, cables);
-        curbs = laid.curbs;
-        roads = laid.roads;
-        poles = laid.poles;
-        cables = laid.cables;
+        if (this.roadTilesReady) {
+          this.layKenneyBridge(city, x, y, world.x, world.z);
+        } else {
+          const laid = this.layBridge(city, x, y, world.x, world.z, curbs, roads, poles, cables);
+          curbs = laid.curbs;
+          roads = laid.roads;
+          poles = laid.poles;
+          cables = laid.cables;
+        }
       } else if (isRoad(city, index)) {
         const mask = city.roads[index] & 0b1111;
         const bend = CORNER_ROT[mask];
         const asphalt = this.asphaltColor(this.traffic[index] ?? 0);
         const gy = this.heightOf(index);
-        if (bend === undefined) {
+        if (this.roadTilesReady) {
+          // Flat tile at the cell height, like the procedural slabs (steps between cells on slopes stay as before).
+          this.putRoadTile(chooseRoadTile(mask), world.x, gy + ROAD_TILE_LIFT, world.z, null);
+          if ((mask === 0b0101 || mask === 0b1010) && (x + y) % 4 === 0) {
+            const east = mask === 0b1010;
+            this.put(this.poles, poles, world.x + (east ? 0 : 3.4), gy + 1.1, world.z + (east ? 3.4 : 0), 0.28, 2.2, 0.28, 0, 0xded3b4);
+            poles += 1;
+          }
+        } else if (bend === undefined) {
           const laid = this.layRoad(world.x, world.z, mask, asphalt, curbs, roads, gy);
           curbs = laid.curbs;
           roads = laid.roads;
@@ -929,6 +960,11 @@ export class CityRenderer {
     this.finish(this.cornerCurbs, bends);
     this.finish(this.asphalt, roads);
     this.finish(this.corners, bends);
+    for (const [kind, tile] of this.roadTiles) {
+      this.finish(tile, this.roadTileSlots.get(kind) ?? 0);
+      const ramp = this.roadTileRamps.get(kind);
+      if (ramp) ramp.needsUpdate = true;
+    }
     this.finish(this.markings, marks);
     this.finish(this.buildings, homes);
     this.finish(this.roofs, roofs);
@@ -2048,6 +2084,115 @@ export class CityRenderer {
     }
   }
 
+  /**
+   * Place one Kenney road tile (geometry is one cell wide, bottom at y = 0).
+   * `ramp` holds the surface deltas (world units) at the tile's local −x, +x, −z, +z edges.
+   */
+  private putRoadTile(choice: { kind: RoadTileKind; quarterTurns: number }, x: number, bottomY: number, z: number, ramp: readonly [number, number, number, number] | null): void {
+    const mesh = this.roadTiles.get(choice.kind);
+    if (!mesh) return;
+    const slot = this.roadTileSlots.get(choice.kind) ?? 0;
+    if (slot >= mesh.instanceMatrix.count) return;
+    this.put(mesh, slot, x, bottomY, z, 1, 1, 1, choice.quarterTurns * (Math.PI / 2), 0xffffff);
+    const attr = this.roadTileRamps.get(choice.kind);
+    if (attr) {
+      const array = attr.array as Float32Array;
+      if (ramp) array.set(ramp, slot * 4);
+      else array.fill(0, slot * 4, slot * 4 + 4);
+    }
+    this.roadTileSlots.set(choice.kind, slot + 1);
+  }
+
+  /**
+   * Bridge cell with Kenney pieces: deck tile chosen by the connection mask, Kenney bridge
+   * supports on straight spans, separate pillars otherwise. Ramps slope the deck from the
+   * cell centre (crest) to each connected edge (midpoint to the neighbour, land road level).
+   */
+  private layKenneyBridge(city: CityState, cellX: number, cellY: number, x: number, z: number): void {
+    const index = cellY * city.width + cellX;
+    const mask = city.roads[index] & 0b1111;
+    const center = bridgeCrest(city, index) + BRIDGE_DECK_TOP;
+    // World sides in order N, E, S, W.
+    const sides = [
+      { dx: 0, dy: -1 },
+      { dx: 1, dy: 0 },
+      { dx: 0, dy: 1 },
+      { dx: -1, dy: 0 },
+    ];
+    const edge = sides.map((side, i) => {
+      const bit = 1 << i;
+      const neighbor = neighborIndex(city, cellX, cellY, side.dx, side.dy);
+      if ((mask & bit) === 0 || neighbor === null || !isRoad(city, neighbor)) return center;
+      if (!isBridge(city, neighbor)) return this.heightOf(neighbor) + ROAD_SURFACE;
+      return (bridgeCrest(city, index) + bridgeCrest(city, neighbor)) * 0.5 + BRIDGE_DECK_TOP;
+    });
+    const sloped = edge.some((h) => Math.abs(h - center) > 0.02);
+    const choice = chooseRoadTile(mask, !sloped);
+    const useBridgePiece = choice.kind === "bridge" && externalRoadTile("bridge") !== null;
+    if (choice.kind === "bridge" && !useBridgePiece) choice.kind = "straight";
+    // Local −x, +x, −z, +z → world sides. Local +x → world E (1) at 0 turns, N (0) at 1, W (3) at 2, S (2) at 3.
+    const localPlusX = localSideToWorld(1, choice.quarterTurns);
+    const localMinusX = localSideToWorld(3, choice.quarterTurns);
+    const localPlusZ = localSideToWorld(2, choice.quarterTurns);
+    const localMinusZ = localSideToWorld(0, choice.quarterTurns);
+    const ramp: [number, number, number, number] = [
+      (edge[localMinusX] ?? center) - center,
+      (edge[localPlusX] ?? center) - center,
+      (edge[localMinusZ] ?? center) - center,
+      (edge[localPlusZ] ?? center) - center,
+    ];
+    const surfaceOffset = useBridgePiece ? KENNEY_BRIDGE_DECK_SURFACE : KENNEY_ROAD_SURFACE;
+    this.putRoadTile(choice, x, center - surfaceOffset, z, ramp);
+    if (useBridgePiece) return;
+    this.layBridgePillars(choice, mask, x, z, center, ramp);
+  }
+
+  /** Kenney bridge pillars under the deck, on both sides of every connected arm. */
+  private layBridgePillars(
+    choice: { kind: RoadTileKind; quarterTurns: number },
+    mask: number,
+    x: number,
+    z: number,
+    center: number,
+    ramp: readonly [number, number, number, number],
+  ): void {
+    const pillar = this.roadTiles.get("pillar");
+    if (!pillar) return;
+    const sides = [
+      { bit: 1, dx: 0, dz: -1 },
+      { bit: 2, dx: 1, dz: 0 },
+      { bit: 4, dx: 0, dz: 1 },
+      { bit: 8, dx: -1, dz: 0 },
+    ];
+    const connected = sides.filter((side) => (mask & side.bit) !== 0);
+    const arms = connected.length > 0 ? connected : [sides[1]!, sides[3]!];
+    // Deck underside ≈ asphalt surface − 0.1 (tile thickness 0.2, asphalt at 0.1).
+    const underside = KENNEY_ROAD_SURFACE;
+    const along = CELL_SIZE * 0.3;
+    const lateral = CELL_SIZE * 0.43;
+    const seen: Array<[number, number]> = [];
+    for (const arm of arms) {
+      for (const sign of [-1, 1]) {
+        const px = x + arm.dx * along + -arm.dz * lateral * sign;
+        const pz = z + arm.dz * along + arm.dx * lateral * sign;
+        if (seen.some(([sx, sz]) => Math.hypot(sx - px, sz - pz) < 0.5)) continue;
+        seen.push([px, pz]);
+        const slot = this.roadTileSlots.get("pillar") ?? 0;
+        if (slot >= pillar.instanceMatrix.count) return;
+        const deckBottom = center + roadRampOffset(choice.quarterTurns, ramp, px - x, pz - z) - underside - 0.02;
+        const height = Math.max(0.3, deckBottom - PILLAR_BOTTOM);
+        this.dummy.position.set(px, PILLAR_BOTTOM, pz);
+        this.dummy.rotation.set(0, 0, 0);
+        this.dummy.scale.set(1.6, height / KENNEY_PILLAR_HEIGHT, 1.6);
+        this.dummy.updateMatrix();
+        pillar.setMatrixAt(slot, this.dummy.matrix);
+        this.tint.set(0xffffff);
+        pillar.setColorAt(slot, this.tint);
+        this.roadTileSlots.set("pillar", slot + 1);
+      }
+    }
+  }
+
   private layBridge(
     city: CityState,
     cellX: number,
@@ -2245,6 +2390,72 @@ export class CityRenderer {
     this.modelSlot.set(key, slot + 1);
   }
 
+  /** Kenney road tiles arrived: build one instanced mesh per piece (with ramp attribute) and redraw. */
+  private async installRoadTiles(): Promise<void> {
+    await loadRoadTiles();
+    if (!externalRoadTilesReady() || this.roadTilesReady) return;
+    const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0.02 });
+    material.onBeforeCompile = (shader) => {
+      shader.vertexShader = shader.vertexShader
+        .replace("#include <common>", `#include <common>
+attribute vec4 aRoadRamp;
+uniform float uRoadDeckSplit;`)
+        .replace("#include <begin_vertex>", `#include <begin_vertex>
+{
+  // Bridge ramps: piecewise-linear height from the tile centre to each local edge (tile spans ±CELL/2).
+  float rx = position.x / 5.0;
+  float rz = position.z / 5.0;
+  float ox = rx < 0.0 ? aRoadRamp.x * min(1.0, -rx) : aRoadRamp.y * min(1.0, rx);
+  float oz = rz < 0.0 ? aRoadRamp.z * min(1.0, -rz) : aRoadRamp.w * min(1.0, rz);
+  // road-bridge: only the upper deck follows the ramp, columns and lower deck stay straight.
+  if (uRoadDeckSplit <= 0.0 || position.y >= uRoadDeckSplit) transformed.y += ox + oz;
+}`);
+      shader.uniforms.uRoadDeckSplit = { value: 0 };
+    };
+    material.customProgramCacheKey = () => "cityline-road-tile";
+    const kinds: RoadTileKind[] = ["straight", "bend", "intersection", "crossroad", "end", "bridge"];
+    for (const kind of kinds) {
+      const geo = externalRoadTile(kind);
+      if (!geo) continue;
+      const mat = material.clone();
+      mat.onBeforeCompile = material.onBeforeCompile;
+      mat.customProgramCacheKey = material.customProgramCacheKey;
+      if (kind === "bridge") {
+        const split = KENNEY_BRIDGE_DECK_SPLIT;
+        mat.onBeforeCompile = (shader, renderer) => {
+          material.onBeforeCompile(shader, renderer);
+          shader.uniforms.uRoadDeckSplit = { value: split };
+        };
+        // Own program: a shared program would share the uniform and could switch ramps off on the other tiles.
+        mat.customProgramCacheKey = () => "cityline-road-tile-bridge";
+      }
+      const instances = new THREE.InstancedMesh(geo, mat, CAP);
+      instances.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(CAP * 3), 3);
+      const ramp = new THREE.InstancedBufferAttribute(new Float32Array(CAP * 4), 4);
+      geo.setAttribute("aRoadRamp", ramp);
+      instances.count = 0;
+      instances.frustumCulled = false;
+      instances.receiveShadow = true;
+      this.roadTiles.set(kind, instances);
+      this.roadTileSlots.set(kind, 0);
+      this.roadTileRamps.set(kind, ramp);
+      this.scene.add(instances);
+    }
+    const pillarGeo = externalRoadTile("pillar");
+    if (pillarGeo) {
+      const pillarMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, metalness: 0.05 });
+      const pillars = new THREE.InstancedMesh(pillarGeo, pillarMat, CAP * 4);
+      pillars.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(CAP * 4 * 3), 3);
+      pillars.count = 0;
+      pillars.frustumCulled = false;
+      this.roadTiles.set("pillar", pillars);
+      this.roadTileSlots.set("pillar", 0);
+      this.scene.add(pillars);
+    }
+    this.roadTilesReady = this.roadTiles.has("straight");
+    this.staticStamp = "";
+  }
+
   /** Place one landscape rock (Kenney Nature / procedural fallback). `rubble` prefers small pieces. */
   private placeRock(
     cellX: number,
@@ -2431,6 +2642,26 @@ export class CityRenderer {
 
 const ROAD_TOP = 0.2;
 const SPAN_TOP = 3.05;
+/** Procedural road slabs: asphalt centre gy+0.11, height 0.12 → top gy+0.17. */
+const ROAD_SURFACE = 0.17;
+/** Kenney tile bottom sits this far above the cell height so its asphalt top is at gy+0.17 (no z-fighting with the terrain). */
+const ROAD_TILE_LIFT = ROAD_SURFACE - KENNEY_ROAD_SURFACE;
+/** Procedural bridge deck box: centre = crest, height 0.16 → top crest+0.08. */
+const BRIDGE_DECK_TOP = 0.08;
+/** Bottom of bridge pillars (below the water plane at −0.14). */
+const PILLAR_BOTTOM = -0.6;
+
+/** Same piecewise-linear ramp as the tile shader: deltas at local −x, +x, −z, +z edges (tile spans ±CELL_SIZE/2). */
+function roadRampOffset(quarterTurns: number, ramp: readonly [number, number, number, number], dx: number, dz: number): number {
+  const c = Math.cos(-(quarterTurns * Math.PI) / 2);
+  const sn = Math.sin(-(quarterTurns * Math.PI) / 2);
+  // World offset → tile local frame (inverse yaw).
+  const lx = (dx * c + dz * sn) / (CELL_SIZE * 0.5);
+  const lz = (-dx * sn + dz * c) / (CELL_SIZE * 0.5);
+  const ax = Math.min(1, Math.abs(lx));
+  const az = Math.min(1, Math.abs(lz));
+  return (lx < 0 ? ramp[0] * ax : ramp[1] * ax) + (lz < 0 ? ramp[2] * az : ramp[3] * az);
+}
 
 function bridgeCrest(city: CityState, index: number): number {
   if (!isBridge(city, index)) return ROAD_TOP;

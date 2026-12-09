@@ -3,6 +3,7 @@
 | Pack | Author | Use |
 |------|--------|-----|
 | City Kit (Suburban / Commercial / Industrial) | [Kenney](https://kenney.nl) | Häuser, Läden, Fabriken |
+| City Kit (Roads) | [Kenney](https://kenney.nl) | Straßen: Geraden, Kurven, Kreuzungen, Sackgassen, Brücke, Brückenpfeiler |
 | Nature Kit | [Kenney](https://kenney.nl) | Bäume, Büsche, Felsen/Geröll |
 | Car Kit | [Kenney](https://kenney.nl) | Straßenverkehr (Sedan, Hatchback, SUV, Van) |
 | Coaster Kit | [Kenney](https://kenney.nl) | Achterbahn-Wagen, Ride-Eingang, Stände, Parktor |

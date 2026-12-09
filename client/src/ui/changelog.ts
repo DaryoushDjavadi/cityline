@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.131",
+    at: "9. Dez 2026, 23:05 Uhr",
+    title: "Straßen und Brücken aus Kenney City Kit (Roads)",
+    items: [
+      "Straßen nutzen Kenney-Straßenteile (CC0): Geraden, Kurven, T-Kreuzungen, Kreuzungen und Sackgassen, passend gedreht nach den Nachbarstraßen. Kurven gehen ohne Lücke und ohne Flackern in die Nachbarfelder über.",
+      "Brücken bekommen das Kenney-Brückenteil mit Fahrbahn, Geländer und Eckpfeilern; an Kurven, Kreuzungen und Rampen tragen Kenney-Brückenpfeiler die Fahrbahn.",
+      "Rampen: Die Brückenfahrbahn steigt gleichmäßig von der Straße am Ufer bis zur hohen Spannweite, ohne Stufen.",
+      "Laden die Kenney-Teile nicht, bleiben die bisherigen Straßen und Brücken als Ersatz.",
+    ],
+  },
+  {
     version: "0.130",
     at: "9. Dez 2026, 23:05 Uhr",
     title: "Handy: Zwei-Finger-Kamera ohne Sprünge",
