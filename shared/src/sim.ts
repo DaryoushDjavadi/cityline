@@ -9,6 +9,7 @@ import { MINE_FURNACE, ORE_PER_WORKER, ORE_STOCK_MAX, STEEL_STOCK_MAX, mineStatu
 import { DIRS, ROAD_FLAG, cellCoords, cellIndex, inBounds } from "./grid.ts";
 import { isWorkplace } from "./people.ts";
 import { computeTraffic } from "./traffic.ts";
+import { railBooks } from "./monorail.ts";
 import {
   POST_SLOTS,
   POWER_BIT,
@@ -591,9 +592,11 @@ export function cityLedger(city: CityState): { income: number; upkeep: number } 
   }
   // Zoo: admission (not boosted by landmarks) and food/keeper costs.
   const zoo = city.progress && !city.progress.off ? city.progress.zoo : undefined;
+  // Monorail: ticket income (not boosted by landmarks) and running costs.
+  const rail = railBooks(city);
   return {
-    income: Math.floor(applyBoost(city, income) + (zoo?.income ?? 0)),
-    upkeep: maintenanceCost(city) + Math.round(zoo?.cost ?? 0),
+    income: Math.floor(applyBoost(city, income) + (zoo?.income ?? 0) + rail.income),
+    upkeep: maintenanceCost(city) + Math.round(zoo?.cost ?? 0) + rail.upkeep,
   };
 }
 

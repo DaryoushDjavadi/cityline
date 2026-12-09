@@ -1,6 +1,7 @@
 import { climateAt, streetActivityAt } from "./climate.ts";
 import { isRoad } from "./city.ts";
 import { cellCoords } from "./grid.ts";
+import { RAIL_TRAFFIC_RELIEF, railNetwork } from "./monorail.ts";
 import { Quadtree } from "./quadtree.ts";
 import type { CityState } from "./types.ts";
 
@@ -20,6 +21,8 @@ export function computeTraffic(city: CityState): { load: Uint8Array; score: numb
   }
 
   const nearby: { x: number; y: number; weight: number }[] = [];
+  // A working monorail station takes cars off the streets around it.
+  const relief = railNetwork(city).relief;
   let total = 0;
   let roads = 0;
   for (let index = 0; index < count; index += 1) {
@@ -29,7 +32,7 @@ export function computeTraffic(city: CityState): { load: Uint8Array; score: numb
     tree.query({ x: x - QUERY_RADIUS, y: y - QUERY_RADIUS, w: QUERY_RADIUS * 2, h: QUERY_RADIUS * 2 }, nearby);
     let weight = 0;
     for (const building of nearby) weight += building.weight;
-    const value = Math.min(255, Math.round(weight * (0.28 + activity * 1.05)));
+    const value = Math.min(255, Math.round(weight * (0.28 + activity * 1.05) * (relief[index] === 1 ? RAIL_TRAFFIC_RELIEF : 1)));
     load[index] = value;
     total += value;
     roads += 1;

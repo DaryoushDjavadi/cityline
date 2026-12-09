@@ -14,6 +14,7 @@ import {
 import { applyHubTrade } from "./trade.ts";
 import { applyOrder } from "./orders.ts";
 import { applyZoo, isHabitatKind } from "./zoo.ts";
+import { applyRail, applyStation, isRail, railBlockedService, stripRail } from "./monorail.ts";
 
 import { FARM_IRRIGATION, FARM_LIVESTOCK, FARM_SILO, FARM_UPGRADES, farmActionAvailable, isFarmAction } from "./farm.ts";
 import { MINE_FOUNDRY, MINE_FURNACE, MINE_SHAFT, MINE_UPGRADES, SMELT_COST, isMineAction, mineActionAvailable, smeltAtMine } from "./mine.ts";
@@ -111,7 +112,7 @@ export function tierparkRoadSide(city: CityState, center: number, big = true): {
 
 function lotCellFree(city: CityState, cell: number, self: number): boolean {
   if (cell !== self && city.services[cell] !== ServiceKind.None) return false;
-  if (isRoad(city, cell) || isLine(city, cell) || isPipe(city, cell)) return false;
+  if (isRoad(city, cell) || isLine(city, cell) || isPipe(city, cell) || isRail(city, cell)) return false;
   if (city.zones[cell] !== Zone.None || city.levels[cell] > 0) return false;
   return !isWater(city, cell) && !isBeach(city, cell);
 }
@@ -192,6 +193,7 @@ export function createCity(width = GRID_SIZE, height = GRID_SIZE, opts: MapGenOp
     services: new Uint8Array(count),
     lines: new Uint8Array(count),
     pipes: new Uint8Array(count),
+    rail: new Uint8Array(count),
     budget: new Uint8Array(count).fill(100),
     skills: new Uint8Array(count),
     terrain: new Uint8Array(count),
@@ -412,6 +414,7 @@ export function placeBlockReason(
   if (isBeach(city, index)) return "Am Strand (Sand) stehen nur Hafen und Wege, keine Gebäude.";
   if (isRoad(city, index) || isLine(city, index) || isPipe(city, index)) return "Feld ist belegt.";
   if (city.services[index] !== ServiceKind.None) return "Feld ist belegt.";
+  if (extra?.kind !== undefined && isRail(city, index) && railBlockedService(extra.kind)) return "Hier fährt die Einschienenbahn darüber – für dieses Gebäude erst das Gleis abreißen.";
   const landmark = extra?.kind !== undefined ? landmarkBlock(city, extra.kind) : null;
   if (landmark) return landmark;
   const park = extra?.kind !== undefined ? tierparkBlock(city, extra.kind) : null;
@@ -516,6 +519,7 @@ export function canPlace(
   }
   if (isBeach(city, index)) return false;
   if (isRoad(city, index) || isLine(city, index) || isPipe(city, index) || city.services[index] !== ServiceKind.None) return false;
+  if (extra?.kind !== undefined && isRail(city, index) && railBlockedService(extra.kind)) return false;
   if (extra?.kind !== undefined && landmarkBlock(city, extra.kind)) return false;
   if (extra?.kind !== undefined && tierparkBlock(city, extra.kind)) return false;
   return orthogonalRoad(city, index);
@@ -709,7 +713,11 @@ export function applyCommand(city: CityState, command: Command): ApplyResult {
     return { ok: true, spent: 0, applied: [workplace, home], rejected };
   }
 
+  if (command.type === "rail") return applyRail(city, command.cells);
+  if (command.type === "station") return applyStation(city, command.index);
+
   if (command.type === "strip") {
+    if (command.layer === "rail") return stripRail(city, command.cells);
     const layer = command.layer === "pipe" ? city.pipes : city.lines;
     for (const index of uniqueCells(command.cells)) {
       if (!isLink(layer, index)) {

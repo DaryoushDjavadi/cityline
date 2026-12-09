@@ -160,12 +160,20 @@ export function parseCommand(raw: unknown): Command | null {
     return { type: command.type, cells: command.cells.filter((cell) => Number.isInteger(cell)) as number[] };
   }
   if (command.type === "strip") {
-    if (!Array.isArray(command.cells) || (command.layer !== "line" && command.layer !== "pipe")) return null;
+    if (!Array.isArray(command.cells) || (command.layer !== "line" && command.layer !== "pipe" && command.layer !== "rail")) return null;
     return {
       type: "strip",
       layer: command.layer,
       cells: command.cells.filter((cell) => Number.isInteger(cell)) as number[],
     };
+  }
+  if (command.type === "rail") {
+    if (!Array.isArray(command.cells)) return null;
+    return { type: "rail", cells: (command.cells.filter((cell) => Number.isInteger(cell)) as number[]).slice(0, 4096) };
+  }
+  if (command.type === "station") {
+    if (!Number.isInteger(command.index)) return null;
+    return { type: "station", index: command.index as number };
   }
   if (command.type === "sculpt") {
     if (!Array.isArray(command.cells)) return null;
@@ -262,7 +270,7 @@ export function parseCommand(raw: unknown): Command | null {
 
 export function commandCells(command: Command): number[] {
   if (command.type === "choose" || command.type === "relaxed" || command.type === "order" || command.type === "zoo" || command.type === "tourism") return command.type === "tourism" && command.action === "track" ? [command.home] : [];
-  if (command.type === "service" || command.type === "budget" || command.type === "gift" || command.type === "trade" || command.type === "farm" || command.type === "mine") return [command.index];
+  if (command.type === "service" || command.type === "budget" || command.type === "gift" || command.type === "trade" || command.type === "farm" || command.type === "mine" || command.type === "station") return [command.index];
   if (command.type === "hire") return [command.workplace, command.home];
   return command.cells;
 }

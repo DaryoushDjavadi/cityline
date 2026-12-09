@@ -1,6 +1,6 @@
 {
   "name": "cityline",
-  "version": "0.126.0",
+  "version": "0.127.0",
   "private": true,
   "workspaces": [
     "client",
@@ -11,6 +11,7 @@
     "typecheck": "npm run typecheck -w cityline-client && npm run typecheck -w cityline-server",
     "smoke": "tsx scripts/smoke.ts",
     "harbor-tests": "tsx scripts/harbor-tests.ts",
+    "monorail-tests": "tsx scripts/monorail-tests.ts",
     "sim-tests": "tsx scripts/sim-tests.ts",
     "look-shots": "tsx scripts/look-shots.ts",
     "build": "npm run build -w cityline-client",

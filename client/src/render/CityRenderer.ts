@@ -56,6 +56,7 @@ import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js"
 import { applyLook, COLOR_GRADE, createAtmosphere, goldenAmount, nightAmount, nightWindowCompile, poseSun, seaMaterial, type Atmosphere } from "./look.ts";
 import { AmbientLayer, crowdScale, planAmbient } from "./ambient.ts";
 import { ZooLayer } from "./zooLayer.ts";
+import { MonorailLayer } from "./monorailLayer.ts";
 import { gfxProfile, loadGfxPreset, type GfxPreset, type GfxProfile } from "./quality.ts";
 import {
   buildBoatGeometry,
@@ -215,6 +216,7 @@ export class CityRenderer {
   private readonly towels: THREE.InstancedMesh;
   private readonly ambient: AmbientLayer;
   zoo: ZooLayer;
+  private readonly monorail: MonorailLayer;
   private zooTime = 0;
   private ambientStamp = "";
   private ambientPlannedAt = 0;
@@ -418,6 +420,7 @@ export class CityRenderer {
     }
     this.ambient = new AmbientLayer(this.scene);
     this.zoo = new ZooLayer(this.scene);
+    this.monorail = new MonorailLayer(this.scene);
     this.towels = mesh(buildTowelGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }), 48);
     this.umbrellas = mesh(buildUmbrellaGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55 }), 24);
     const smileMap = smileyTexture();
@@ -719,6 +722,7 @@ export class CityRenderer {
     this.syncFlights(city);
     this.syncBoats(city);
     this.syncNoticeBoard(city);
+    this.monorail.show(city);
     this.beachCrowd = beachVisitors(city, this.quality.level === "low" ? 10 : this.quality.level === "medium" ? 22 : 36);
     this.tourists = tradeTourists(city, this.quality.level === "low" ? 4 : this.quality.level === "medium" ? 8 : 12);
     this.rebuildGround(city);
@@ -1066,6 +1070,9 @@ export class CityRenderer {
     if (this.flights.length > 0) this.paintPlanes();
     if (this.boats.length > 0) this.paintBoats();
     const dayAmt = 1 - nightAmount(climate.hour);
+    this.monorail.setNight(1 - dayAmt);
+    // Wall-clock timetable: smooth at any frame rate and the same for every co-op player.
+    this.monorail.update(Date.now() / 1000);
     this.ambient.paint(this.flightTime, dayAmt, this.quality.level !== "low", this.quality.level !== "low");
     // Clouds drift slowly instead of hanging still.
     // At eye height the low clouds would hang overhead like faceted rocks: lift and widen them so they read as distant sky.
@@ -1695,6 +1702,7 @@ export class CityRenderer {
       mesh.castShadow = on;
       mesh.receiveShadow = on;
     }
+    this.monorail.setShadows(on);
   }
 
   private rebuildComposer(): void {

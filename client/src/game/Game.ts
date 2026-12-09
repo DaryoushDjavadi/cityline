@@ -108,6 +108,19 @@ import {
   jobOpenings,
   isPipe,
   isRoad,
+  isRail,
+  isRailStation,
+  canPlaceRail,
+  canPlaceStation,
+  railBlockReason,
+  stationBlockReason,
+  railCellCost,
+  railBooks,
+  railLineAt,
+  RAIL_COST,
+  RAIL_COST_WATER,
+  RAIL_STATION_COST,
+  RAIL_TICKET_PRICE,
   isWater,
   levelById,
   levelRoomCode,
@@ -203,6 +216,9 @@ const HINTS: Partial<Record<ToolId, string>> = {
   farm: `${BUILDINGS.farm.name}. Startet mit Getreide. Im Infofenster Tiere kaufen oder Hof verbessern. ${BUILDINGS.farm.cost} €.`,
   line: `Stromleitung: klicken und L ziehen. Kosten am Zeiger. Bestehende Leitungen und versorgte Gebäude sind Anschluss. Rechtsklick reißt nur die Leitung ab.`,
   pipe: `Wasserrohr: klicken und L ziehen. Kosten am Zeiger. Bestehende Rohre und versorgte Gebäude sind Anschluss. Rechtsklick reißt nur das Rohr ab.`,
+  rail: `Einschienenbahn: Gleis auf Stelzen ziehen (gerade oder mit einer Ecke), auch über Straßen, Häuser und Wasser. ${RAIL_COST} € pro Feld, über Wasser ${RAIL_COST_WATER} €. Rechtsklick reißt Gleis ab.`,
+  railstation: `Haltestelle auf ein Gleisfeld setzen. ${RAIL_STATION_COST.toLocaleString("de-DE")} €. Ab zwei Haltestellen an einem Gleis pendelt ein Zug. Bewohner im Umkreis fahren mit und zahlen Fahrkarten.`,
+  railerase: "Gleis abreißen: ziehen. Eine Haltestelle verschwindet zuerst, ein zweiter Zug über dasselbe Feld nimmt das Gleis mit.",
   mine: `${BUILDINGS.mine.name}. Arbeiter fördern Erz; mit Schmelzofen wird Stahl für Schienen. ${BUILDINGS.mine.cost} €.`,
   power: `Kraftwerk direkt neben eine Straße. ${COST.power} €.`,
   water: `Wasserwerk direkt neben eine Straße. ${COST.water} €.`,
@@ -1677,8 +1693,36 @@ export class Game {
     });
   }
 
+  /** One-line state of the monorail for the status bar: lines, stops, riders and cash flow per 2 s. */
+  private railSummary(): string {
+    const books = railBooks(this.city);
+    if (books.cells === 0) return "noch kein Gleis";
+    if (books.trains === 0) {
+      return books.stations === 0 ? "Haltestellen auf das Gleis setzen" : "mindestens zwei Haltestellen an einem Gleis nötig";
+    }
+    const net = books.income - books.upkeep;
+    return `${books.lines} Linie${books.lines === 1 ? "" : "n"} · ${books.workingStations} Halte · ${books.riders} Fahrgäste · ${net >= 0 ? "+" : "−"}${Math.abs(net).toLocaleString("de-DE")} € / 2 s`;
+  }
+
+  private railDescription(index: number): string | null {
+    if (!isRail(this.city, index)) return null;
+    const at = railLineAt(this.city, index);
+    const station = isRailStation(this.city, index);
+    const head = station ? "Haltestelle" : "Einschienenbahn";
+    if (!at) return head;
+    if (at.line.trains === 0) {
+      return `${head} · Linie ${at.number} ruht (zwei Haltestellen nötig)`;
+    }
+    return `${head} · Linie ${at.number} · ${at.line.stops.length} Halte · ${at.line.trains} Zug${at.line.trains === 1 ? "" : "e"} · Fahrkarte ${RAIL_TICKET_PRICE} € · ${this.railSummary()}`;
+  }
+
   private cursorLabel(): string {
-    if (this.erasing) return this.tool === "pipe" ? "Rohr abreißen" : "Leitung abreißen";
+    if (this.erasing) return this.tool === "pipe" ? "Rohr abreißen" : this.tool === "rail" || this.tool === "railerase" ? "Gleis abreißen" : "Leitung abreißen";
+    if (this.tool === "rail") {
+      const priced = this.strokePrice(this.strokeCells());
+      return priced.n > 0 ? `Gleis · ${priced.cost.toLocaleString("de-DE")} €` : "Gleis";
+    }
+    if (this.tool === "railstation") return `Haltestelle · ${RAIL_STATION_COST.toLocaleString("de-DE")} €`;
     if (this.tool === "line" || this.tool === "pipe") {
       const cell = this.hoverCell;
       const index = cell ? cellIndex(this.city, cell.x, cell.y) : -1;
@@ -1702,9 +1746,16 @@ export class Game {
   }
 
   private cursorHint(): string {
-    if (this.erasing) return "Leitung abreißen";
+    if (this.erasing) return this.tool === "rail" || this.tool === "railerase" ? "Gleis abreißen" : "Leitung abreißen";
     const cell = this.hoverCell;
     const index = cell ? cellIndex(this.city, cell.x, cell.y) : -1;
+    if (this.tool === "rail") {
+      const priced = this.strokePrice(this.strokeCells());
+      return `${priced.n} Feld${priced.n === 1 ? "" : "er"} · ${priced.cost.toLocaleString("de-DE")} € · ${this.railSummary()}`;
+    }
+    if (this.tool === "railstation") {
+      return (index >= 0 ? stationBlockReason(this.city, index) : null) ?? `${RAIL_STATION_COST.toLocaleString("de-DE")} € · ${this.railSummary()}`;
+    }
     if (this.tool === "line" || this.tool === "pipe") {
       const cells = this.stroke.length > 0 ? this.stroke : index >= 0 ? [index] : [];
       let n = 0;
@@ -1884,7 +1935,7 @@ export class Game {
       this.canvas.setPointerCapture(event.pointerId);
       return;
     }
-    if (event.button === 2 && (this.tool === "line" || this.tool === "pipe") && !this.panMode && !this.orbitMode) {
+    if (event.button === 2 && (this.tool === "line" || this.tool === "pipe" || this.tool === "rail" || this.tool === "railerase") && !this.panMode && !this.orbitMode) {
       const cell = this.pick(event);
       if (!cell) return;
       this.erasing = true;
@@ -1926,7 +1977,7 @@ export class Game {
       if (event.pointerType !== "mouse") this.canvas.setPointerCapture(event.pointerId);
       return;
     }
-    this.erasing = false;
+    this.erasing = this.tool === "railerase";
     this.building = true;
     this.painted.clear();
     this.denied.clear();
@@ -2199,11 +2250,11 @@ export class Game {
     this.strokeComplete = true;
     if (this.tool === "fill") {
       this.stroke = [cellIndex(this.city, cell.x, cell.y)];
-    } else if (this.tool === "road" || this.tool === "line" || this.tool === "pipe" || this.tool === "bulldoze" || this.tool === "flatten" || this.tool === "raise" || this.erasing) {
+    } else if (this.tool === "road" || this.tool === "line" || this.tool === "pipe" || this.tool === "bulldoze" || this.tool === "flatten" || this.tool === "raise" || this.tool === "rail" || this.tool === "railerase" || this.erasing) {
       const stroke = lineStroke(this.city, this.anchor.x, this.anchor.y, cell.x, cell.y);
       this.stroke = stroke.cells;
       this.strokeComplete = stroke.complete;
-    } else if (SERVICES[this.tool]) {
+    } else if (SERVICES[this.tool] || this.tool === "railstation") {
       this.stroke = [cellIndex(this.city, this.anchor.x, this.anchor.y)];
     } else if (BUILDINGS[this.tool as keyof typeof BUILDINGS]) {
       this.painted.add(cellIndex(this.city, cell.x, cell.y));
@@ -2217,7 +2268,7 @@ export class Game {
   }
 
   private refreshPreview(): void {
-    const linked = this.tool === "road" || this.tool === "line" || this.tool === "pipe" || this.tool === "bulldoze" || this.tool === "flatten" || this.tool === "raise" || this.erasing;
+    const linked = this.tool === "road" || this.tool === "line" || this.tool === "pipe" || this.tool === "bulldoze" || this.tool === "flatten" || this.tool === "raise" || this.tool === "rail" || this.tool === "railerase" || this.erasing;
     const broken = linked && (!this.strokeComplete || this.strokeHasGap());
     const legal: boolean[] = [];
     const supplied: boolean[] = [];
@@ -2249,6 +2300,7 @@ export class Game {
     if (this.tool === "line") return isLine(this.city, index);
     if (this.tool === "pipe") return isPipe(this.city, index);
     if (this.tool === "road") return isRoad(this.city, index);
+    if (this.tool === "rail") return isRail(this.city, index);
     return false;
   }
 
@@ -2268,6 +2320,10 @@ export class Game {
       const placeable = this.stroke.filter((index) => this.canUse(index) || isPipe(this.city, index));
       return !strokeConnected(this.city, placeable);
     }
+    if (this.tool === "rail") {
+      const placeable = this.stroke.filter((index) => this.canUse(index) || isRail(this.city, index));
+      return !strokeConnected(this.city, placeable);
+    }
     if (this.tool !== "road") return !strokeConnected(this.city, this.stroke);
     const placeable = this.stroke.filter((index) => this.canUse(index) || isRoad(this.city, index));
     return !strokeConnected(this.city, placeable);
@@ -2276,7 +2332,7 @@ export class Game {
   private commit(): void {
     const preview = this.stroke;
     const stripping = this.erasing;
-    const linked = this.tool === "road" || this.tool === "line" || this.tool === "pipe" || this.tool === "bulldoze" || this.tool === "flatten" || this.tool === "raise" || stripping;
+    const linked = this.tool === "road" || this.tool === "line" || this.tool === "pipe" || this.tool === "bulldoze" || this.tool === "flatten" || this.tool === "raise" || this.tool === "rail" || this.tool === "railerase" || stripping;
     const broken = linked && (!this.strokeComplete || this.strokeHasGap());
     const legal: number[] = [];
     let running = 0;
@@ -2286,6 +2342,7 @@ export class Game {
         if (stripping) {
           if (this.tool === "line" && isLine(this.city, index)) legal.push(index);
           else if (this.tool === "pipe" && isPipe(this.city, index)) legal.push(index);
+          else if ((this.tool === "rail" || this.tool === "railerase") && isRail(this.city, index)) legal.push(index);
           continue;
         }
         if (this.isExistingLink(index)) continue;
@@ -2327,7 +2384,7 @@ export class Game {
       }
     }
     const command = stripping
-      ? { type: "strip" as const, cells: legal, layer: this.tool === "pipe" ? "pipe" as const : "line" as const }
+      ? { type: "strip" as const, cells: legal, layer: this.tool === "rail" || this.tool === "railerase" ? "rail" as const : this.tool === "pipe" ? "pipe" as const : "line" as const }
       : this.command(legal);
     const result = applyCommand(this.city, command);
     if (result.applied.length > 0) {
@@ -2367,6 +2424,9 @@ export class Game {
       const label = this.tool === "road" && isWater(this.city, index) ? "Brücke" : this.toolLabel();
       return `Zu wenig Geld: ${label} kostet ${cost.toLocaleString("de-DE")} €, in der Kasse sind ${this.city.funds.toLocaleString("de-DE")} €.`;
     }
+    if (this.tool === "rail") return railBlockReason(this.city, index) ?? "Keine gültige Fläche unter dem Zeiger.";
+    if (this.tool === "railstation") return stationBlockReason(this.city, index) ?? "Keine gültige Fläche unter dem Zeiger.";
+    if (this.tool === "railerase") return "Hier gibt es kein Gleis zum Abreißen.";
     if (this.tool === "road") return placeBlockReason(this.city, index, "road") ?? "Keine gültige Fläche unter dem Zeiger.";
     if (this.tool === "line") return placeBlockReason(this.city, index, "line") ?? "Keine gültige Fläche unter dem Zeiger.";
     if (this.tool === "pipe") return placeBlockReason(this.city, index, "pipe") ?? "Keine gültige Fläche unter dem Zeiger.";
@@ -2392,6 +2452,9 @@ export class Game {
     if (this.tool === "raise") return "Anheben";
     if (this.tool === "line") return "Stromleitung";
     if (this.tool === "pipe") return "Wasserrohr";
+    if (this.tool === "rail") return "Gleis";
+    if (this.tool === "railstation") return "Haltestelle";
+    if (this.tool === "railerase") return "Gleis abreißen";
     return "Das";
   }
 
@@ -2404,6 +2467,9 @@ export class Game {
     if (BUILDINGS[this.tool as keyof typeof BUILDINGS]) return canPlace(this.city, index, "build");
     if (this.tool === "line") return canPlace(this.city, index, "line");
     if (this.tool === "pipe") return canPlace(this.city, index, "pipe");
+    if (this.tool === "rail") return this.erasing ? isRail(this.city, index) : canPlaceRail(this.city, index);
+    if (this.tool === "railerase") return isRail(this.city, index);
+    if (this.tool === "railstation") return canPlaceStation(this.city, index);
     if (this.tool === "bulldoze") return canPlace(this.city, index, "bulldoze");
     const kind = SERVICES[this.tool];
     if (kind) return canPlace(this.city, index, "service", { kind });
@@ -2412,6 +2478,7 @@ export class Game {
 
   private cellCost(index: number): number {
     if (this.tool === "road") return isWater(this.city, index) ? COST.bridge : COST.road;
+    if (this.tool === "rail") return railCellCost(this.city, index);
     return this.cost();
   }
 
@@ -2457,6 +2524,9 @@ export class Game {
     if (building) return building.cost;
     if (this.tool === "line") return COST.line;
     if (this.tool === "pipe") return COST.pipe;
+    if (this.tool === "rail") return RAIL_COST;
+    if (this.tool === "railstation") return RAIL_STATION_COST;
+    if (this.tool === "railerase") return 0;
     if (this.tool === "bulldoze" || this.tool === "inspect") return 0;
     return serviceInfo(SERVICES[this.tool] ?? 0)?.cost ?? COST.zone;
   }
@@ -2470,6 +2540,8 @@ export class Game {
     if (building) return { type: "build", cells, kind: building.id };
     if (this.tool === "line") return { type: "line", cells };
     if (this.tool === "pipe") return { type: "pipe", cells };
+    if (this.tool === "rail") return { type: "rail", cells };
+    if (this.tool === "railstation") return { type: "station", index: cells[0] ?? 0 };
     if (this.tool === "bulldoze") return { type: "bulldoze", cells };
     const index = cells[0] ?? 0;
     const kind = SERVICES[this.tool];
@@ -2984,8 +3056,12 @@ export class Game {
       return;
     }
     const index = cellIndex(this.city, cell.x, cell.y);
-    if ((this.building || this.tool === "line" || this.tool === "pipe") && (this.tool === "line" || this.tool === "pipe" || this.erasing)) {
+    if ((this.building || this.tool === "line" || this.tool === "pipe" || this.tool === "rail") && (this.tool === "line" || this.tool === "pipe" || this.tool === "rail" || this.erasing)) {
       this.hud.setStatus(this.cursorHint());
+      return;
+    }
+    if (this.tool === "railstation" || this.tool === "railerase") {
+      this.hud.setStatus(this.tool === "railerase" ? (this.railDescription(index) ?? "Gleis abreißen: ziehen.") : this.cursorHint());
       return;
     }
     if (this.tool !== "inspect" && !this.panMode && !this.orbitMode) {
@@ -3028,6 +3104,8 @@ export class Game {
     }
     const parts = [`Feld ${cell.x}, ${cell.y}`];
     if (isRoad(this.city, index)) parts.push("Straße");
+    const railText = this.railDescription(index);
+    if (railText) parts.push(railText);
     if (isLine(this.city, index)) parts.push((this.city.utility[index] & POWER_BIT) !== 0 ? "Stromleitung aktiv" : "Stromleitung ohne Strom");
     if (isPipe(this.city, index)) parts.push((this.city.utility[index] & WATER_BIT) !== 0 ? "Rohr mit Wasser" : "Rohr ohne Wasser");
     const service = serviceInfo(this.city.services[index]);
