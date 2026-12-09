@@ -28,6 +28,8 @@ function park(seed = 7): CityState {
   const city = createCity(GRID_SIZE, GRID_SIZE, { seed, biome: "temperate", water: 0, lakes: 0, forest: 0, rivers: 0 });
   city.terrain.fill(0);
   city.funds = 500_000;
+  // Seit 0.82 (Bergwerk) brauchen Station und Schienen Stahl; der Startvorrat von 40 reicht für diese Teststrecke mit Looping nicht.
+  city.steel = 160;
   ensureProgress(city);
   ok(applyCommand(city, { type: "road", cells: Array.from({ length: 20 }, (_, x) => cellIndex(city, x + 2, 10)) }).ok, "road");
   for (let x = 2; x < 14; x += 1) { const i = cellIndex(city, x, 12); city.zones[i] = Zone.Residential; city.levels[i] = 2; }
