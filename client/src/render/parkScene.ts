@@ -6,7 +6,7 @@
  * build mode (grid, furniture preview, removal marker), animal selection and care reactions
  * (hearts, stars) live here too – there is no separate interior scene anymore.
  */
-import { personPoseKey } from "./personKey.ts";
+import { personPoseKey as personKey } from "./personKey.ts";
 import * as THREE from "three";
 import {
   HABITAT_TILES,
@@ -44,8 +44,13 @@ import { FlatLayer } from "./flatLayer.ts";
 import { StaffLayer } from "./staffLayer.ts";
 import {
   externalParkGeometry,
+  externalPeopleAnimated,
   externalPeopleReady,
   externalPersonGeometry,
+  externalPersonPoseKeys,
+  personFrameKey,
+  personIdleKey,
+  walkCycleDistance,
   loadExternalModels,
   personVariantIndex,
   PERSON_VARIANT_COUNT,
@@ -79,6 +84,8 @@ function glyphTexture(kind: Reaction): THREE.CanvasTexture {
 const OBJECT_KINDS: Exclude<ParkObject, "path">[] = ["food", "drink", "souvenir", "bench", "bin", "toilet", "tree", "flowers", "entrance"];
 const CLOTHES = [0x3d88c8, 0xe24a32, 0xf0b43c, 0x3d8a4a, 0xa85a8a, 0xf2efe8, 0x2a3e5c, 0xe98a5a];
 const VISITOR_CAP = 160;
+/** Length of the clapping clip (Quaternius Clapping, 1.67 s). */
+const CHEER_SECONDS = 1.67;
 const NEIGHBOURS = [[0, -1], [1, 0], [0, 1], [-1, 0]] as const;
 
 /** World centre of a tile. */
@@ -481,13 +488,15 @@ export class ParkScene {
     }
     if (this.coasters.applyExternalModels()) this.layoutKey = "";
     if (externalPeopleReady() && !this.externalVisitors) {
-      const poses = ["idle", "walkL", "walkR", "sit"] as const;
+      // Every baked clip frame (idle sway, 6 walk frames, sit, clapping) gets one InstancedMesh per look.
+      const poses = externalPersonPoseKeys();
       const cap = Math.max(24, Math.ceil(VISITOR_CAP / PERSON_VARIANT_COUNT) + 4);
       for (const pose of poses) {
         for (let variant = 0; variant < PERSON_VARIANT_COUNT; variant += 1) {
           const geo = externalPersonGeometry(pose, variant);
           if (!geo) continue;
           const mesh = instanced(geo, this.material, cap, !this.low);
+          mesh.visible = false;
           this.visitorByKey.set(`${pose}:${variant}`, mesh);
           this.scene.add(mesh);
         }
@@ -1065,15 +1074,33 @@ export class ParkScene {
       const gait = Math.floor(this.time * 5.5 + walker.id * 0.7);
       const pose = walker.state === "sit" ? "sit" : walker.state === "walk" ? (gait % 2 ? "walkL" : "walkR") : "idle";
       const at = this.walkerWorld(walker);
-      const bob = walker.state === "walk" ? Math.abs(Math.sin(this.time * Math.PI * 5.5 + walker.id)) * 0.07 : 0;
+      const bob = walker.state === "walk" && !externalPeopleAnimated() ? Math.abs(Math.sin(this.time * Math.PI * 5.5 + walker.id)) * 0.07 : 0;
       this.dummy.position.set(at.x, walker.state === "sit" ? 0.0 : 0.08 + bob, at.z);
       this.dummy.rotation.set(0, at.heading, 0);
       this.dummy.scale.setScalar(0.92);
       this.dummy.updateMatrix();
       if (this.externalVisitors) {
         const variant = personVariantIndex(walker.id);
-        const key = personPoseKey(pose, variant);
-        const mesh = this.visitorByKey.get(key) ?? this.visitorByKey.get(personPoseKey("idle", variant));
+        // Walk frames follow ground speed (one stride cycle per ~1.2 m); queues and animal fans clap now and then.
+        const cycles = walker.speed * PARK_TILE / walkCycleDistance(0.92);
+        let logical: string = walker.state === "walk" ? "walk" : pose;
+        let phase = this.time * cycles + walker.id * 0.37;
+        if (logical === "idle") {
+          phase = this.time * 0.3 + walker.id * 0.37;
+          if ((walker.state === "queue" || walker.state === "look") && walker.id % 2 === 0) {
+            const t = (this.time + walker.id * 3.1) % 11;
+            if (t < CHEER_SECONDS) {
+              logical = "cheer";
+              phase = t / CHEER_SECONDS;
+            }
+          }
+        }
+        let key = personKey(personFrameKey(logical, phase), variant);
+        let mesh = this.visitorByKey.get(key);
+        if (!mesh) {
+          key = personKey(personIdleKey(), variant);
+          mesh = this.visitorByKey.get(key);
+        }
         if (!mesh) continue;
         const n = used.get(key) ?? 0;
         if (n >= mesh.instanceMatrix.count) continue;
@@ -1095,6 +1122,7 @@ export class ParkScene {
       for (const [key, mesh] of this.visitorByKey) {
         const n = used.get(key) ?? 0;
         mesh.count = n;
+        mesh.visible = n > 0;
         mesh.instanceMatrix.needsUpdate = true;
         if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
       }

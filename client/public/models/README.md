@@ -6,7 +6,8 @@
 | Nature Kit | [Kenney](https://kenney.nl) | Bäume, Büsche, Felsen/Geröll |
 | Car Kit | [Kenney](https://kenney.nl) | Straßenverkehr (Sedan, Hatchback, SUV, Van) |
 | Coaster Kit | [Kenney](https://kenney.nl) | Achterbahn-Wagen, Ride-Eingang, Stände, Parktor |
-| Mini Characters | [Kenney](https://kenney.nl) | Stadt-/Park-Besucher (Idle/Walk/Sit) |
+| Animated Men / Animated Women | [Quaternius](https://quaternius.com) | Stadt-/Park-Besucher: realistische Figuren (Idle, Walk, Sitting, Clapping) — `quaternius/people/` |
+| Mini Characters | [Kenney](https://kenney.nl) | Fallback-Besucher, falls die Quaternius-Figuren nicht laden |
 | Cube Pets | [Kenney](https://kenney.nl) | Zoo-Tiere ohne Quaternius-Pendant (Löwe, Elefant, …) |
 | Animals / Farm Animals / Cute Monsters | [Quaternius](https://quaternius.com) | Wolf, Zebra, Pinguin, Lama, … |
 

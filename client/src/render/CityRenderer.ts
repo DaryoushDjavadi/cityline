@@ -83,12 +83,17 @@ import {
   externalBoatsReady,
   externalBuildingGeometry,
   externalCarGeometry,
+  externalPeopleAnimated,
   externalPeopleReady,
   externalPersonGeometry,
+  externalPersonPoseKeys,
   externalRockGeometry,
   externalTreeGeometry,
   loadExternalModels,
+  personFrameKey,
+  personIdleKey,
   personVariantIndex,
+  walkCycleDistance,
   PERSON_VARIANT_COUNT,
 } from "./externalModels.ts";
 import { clearAnimalGeometryCache } from "./zooModels.ts";
@@ -1486,6 +1491,7 @@ export class CityRenderer {
     let towels = 0;
     let umbrellas = 0;
     const low = this.quality.level === "low";
+    const animatedPeople = externalPeopleAnimated();
     for (const visitor of this.beachCrowd) {
       if (!this.shown) continue;
       const { x, y } = cellCoords(this.shown, visitor.cell);
@@ -1500,7 +1506,7 @@ export class CityRenderer {
         : visitor.pose === "lie"
           ? gy + 0.08
           : gy;
-      this.placePerson(pose, px, py, pz, scale, visitor.ox * 0.4, visitor.color, hashCode(visitor.id));
+      this.placePerson(pose, px, py, pz, scale, visitor.ox * 0.4, visitor.color, hashCode(visitor.id), this.flightTime * 0.3 + (hashCode(visitor.id) % 97) / 97);
       if (visitor.pose === "lie" && towels < 48) {
         this.put(this.towels, towels, px, gy + 0.05, pz, 1, 1, 1, visitor.ox * 0.2, TOWEL_COLORS[hashCode(visitor.id) % TOWEL_COLORS.length]);
         towels += 1;
@@ -1520,11 +1526,12 @@ export class CityRenderer {
       const to = this.point(ped.to);
       const y = this.driveHeight(ped.from) + (this.driveHeight(ped.to) - this.driveHeight(ped.from)) * ped.t;
       const scale = (ped.child ? 0.72 : 1) * (low ? 1.05 : 1.42);
-      // Steps follow path progress (variant is stable per id — no mesh thrash).
-      const pose: PersonPose = low ? "low" : (Math.floor(ped.t * 12 + hashCode(ped.id) * 0.01) % 2 === 0 ? "walkL" : "walkR");
+      // Steps follow path progress, so the stride matches the distance walked (variant is stable per id).
+      const pose: PersonPose = low ? "low" : "walkL";
       const rotY = Math.atan2(to.x - from.x, to.z - from.z);
-      const bob = low ? 0 : Math.abs(Math.sin(ped.t * Math.PI * 12)) * 0.08 * scale;
-      this.placePerson(pose, ped.x, y + bob, ped.z, scale, rotY, ped.color, hashCode(ped.id));
+      const bob = low || animatedPeople ? 0 : Math.abs(Math.sin(ped.t * Math.PI * 12)) * 0.08 * scale;
+      const stride = (ped.t * CELL_SIZE) / walkCycleDistance(scale) + (hashCode(ped.id) % 53) / 53;
+      this.placePerson(pose, ped.x, y + bob, ped.z, scale, rotY, ped.color, hashCode(ped.id), stride);
       if (ped.happy && (!low || smiles < 6) && smiles < 80) {
         this.put(this.smileys, smiles, ped.x, y + 2.15 * scale, ped.z, 1, 1, 1, 0, 0xffffff);
         smiles += 1;
@@ -1540,10 +1547,11 @@ export class CityRenderer {
       const pz = from.z + (to.z - from.z) * u;
       const gy = this.heightOf(tourist.from) + (this.heightOf(tourist.to) - this.heightOf(tourist.from)) * u;
       const scale = (tourist.child ? 0.72 : 1) * (low ? 1.05 : 1.42);
-      const pose: PersonPose = low ? "low" : (Math.floor(u * 12 + tourist.phase) % 2 === 0 ? "walkL" : "walkR");
+      const pose: PersonPose = low ? "low" : "walkL";
       const rotY = Math.atan2(to.x - from.x, to.z - from.z) + (t < 0.5 ? 0 : Math.PI);
-      const bob = low ? 0 : Math.abs(Math.sin(u * Math.PI * 12)) * 0.08 * scale;
-      this.placePerson(pose, px, gy + bob, pz, scale, rotY, tourist.color, hashCode(tourist.id));
+      const bob = low || animatedPeople ? 0 : Math.abs(Math.sin(u * Math.PI * 12)) * 0.08 * scale;
+      const stride = (u * CELL_SIZE) / walkCycleDistance(scale) + tourist.phase;
+      this.placePerson(pose, px, gy + bob, pz, scale, rotY, tourist.color, hashCode(tourist.id), stride);
       if (tourist.happy && smiles < 80) {
         this.put(this.smileys, smiles, px, gy + 2.15 * scale, pz, 1, 1, 1, 0, 0xffffff);
         smiles += 1;
@@ -1554,10 +1562,14 @@ export class CityRenderer {
       const pose: PersonPose = low ? "low" : person.pose;
       // Idle chatter: a slow turn of the shoulders (keep small — Kenney full-body reads spins easily).
       const sway = this.externalPeople ? Math.sin(this.flightTime * 0.55 + person.phase) * 0.12 : Math.sin(this.flightTime * 0.6 + person.phase) * 0.35;
-      this.placePerson(pose, person.x, person.y, person.z, scale, person.rotY + sway, person.color, Math.round(person.phase * 1000) ^ person.color);
+      this.placePerson(pose, person.x, person.y, person.z, scale, person.rotY + sway, person.color, Math.round(person.phase * 1000) ^ person.color, this.flightTime * 0.3 + person.phase);
     }
     if (this.externalPeople) {
-      for (const [key, instances] of this.peopleByKey) this.finish(instances, this.peopleSlot.get(key) ?? 0);
+      for (const [key, instances] of this.peopleByKey) {
+        const used = this.peopleSlot.get(key) ?? 0;
+        this.finish(instances, used);
+        instances.visible = used > 0; // 180 frame meshes exist, only the busy ones should cost a draw call
+      }
       for (const instances of this.personBodies.values()) this.finish(instances, 0);
       for (const instances of this.personHeads.values()) this.finish(instances, 0);
     } else {
@@ -1569,12 +1581,17 @@ export class CityRenderer {
     this.finish(this.smileys, smiles);
   }
 
-  private placePerson(pose: PersonPose, x: number, y: number, z: number, scale: number, rotY: number, cloth: number, seed = cloth): void {
+  /** `phase` = animation cycles (walk stride, idle sway); the frame is picked from the clip, not toggled. */
+  private placePerson(pose: PersonPose, x: number, y: number, z: number, scale: number, rotY: number, cloth: number, seed = cloth, phase = 0): void {
     if (this.externalPeople) {
       // Stable look per person — never derive from live x/z or the mesh swaps while walking.
       const variant = personVariantIndex(seed ^ cloth);
-      const key = personKey(pose, variant);
-      const mesh = this.peopleByKey.get(key) ?? this.peopleByKey.get(personKey("idle", variant));
+      let key = personKey(personFrameKey(pose, phase), variant);
+      let mesh = this.peopleByKey.get(key);
+      if (!mesh) {
+        key = personKey(personIdleKey(), variant);
+        mesh = this.peopleByKey.get(key);
+      }
       if (!mesh) return;
       const slot = this.peopleSlot.get(key) ?? 0;
       const cap = mesh.instanceMatrix.count;
@@ -2293,8 +2310,7 @@ export class CityRenderer {
     if (externalPeopleReady() && !this.externalPeople) {
       const personMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.04 });
       const cap = Math.max(32, Math.ceil(192 / PERSON_VARIANT_COUNT) + 8);
-      const poses: PersonPose[] = ["idle", "walkL", "walkR", "sit", "lie", "low", "swim"];
-      for (const pose of poses) {
+      for (const pose of externalPersonPoseKeys()) {
         for (let variant = 0; variant < PERSON_VARIANT_COUNT; variant += 1) {
           const geo = externalPersonGeometry(pose, variant);
           if (!geo) continue;
@@ -2303,6 +2319,7 @@ export class CityRenderer {
           instances.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3);
           instances.count = 0;
           instances.frustumCulled = false;
+          instances.visible = false;
           this.peopleByKey.set(key, instances);
           this.peopleSlot.set(key, 0);
           this.scene.add(instances);

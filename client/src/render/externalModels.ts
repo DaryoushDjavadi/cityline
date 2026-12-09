@@ -7,6 +7,15 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
+import {
+  bakeVisitorLooks,
+  CHEER_FRAMES,
+  VISITOR_HEIGHT,
+  VISITOR_LOOKS,
+  VISITOR_POSE_KEYS,
+  WALK_CYCLE_HEIGHT_RATIO,
+  WALK_FRAMES,
+} from "./visitorModels.ts";
 
 export type ExternalKind = "building" | "tree" | "animal" | "car" | "park" | "coaster" | "person";
 
@@ -22,7 +31,7 @@ export interface ExternalSpec {
   yaw?: number;
 }
 
-/** Kenney Mini Characters used as city/park visitors (CC0). */
+/** Kenney Mini Characters: fallback visitors when the Quaternius people fail to load (CC0). */
 export const EXTERNAL_PERSON_URLS = [
   "/models/kenney/characters/character-male-a.glb",
   "/models/kenney/characters/character-male-b.glb",
@@ -34,7 +43,56 @@ export const EXTERNAL_PERSON_URLS = [
   "/models/kenney/characters/character-female-d.glb",
 ] as const;
 
-export const PERSON_VARIANT_COUNT = EXTERNAL_PERSON_URLS.length;
+/**
+ * Number of distinct visitor looks. Live binding: 12 with the Quaternius people, 8 if only the
+ * Kenney fallback loaded (set once loadExternalModels() has finished).
+ */
+export let PERSON_VARIANT_COUNT = VISITOR_LOOKS.length;
+
+type PeopleMode = "none" | "quaternius" | "kenney";
+let peopleMode: PeopleMode = "none";
+
+/** World distance one full walk cycle (two steps) covers for a person scaled to `scale` × VISITOR_HEIGHT. */
+export function walkCycleDistance(scale = 1): number {
+  return VISITOR_HEIGHT * WALK_CYCLE_HEIGHT_RATIO * scale;
+}
+
+const IDLE_PING_PONG = [0, 1, 2, 1];
+// Interned frame keys: picking a frame must not allocate a string per person per frame.
+const WALK_KEYS = Array.from({ length: WALK_FRAMES }, (_, i) => `walk${i}`);
+const IDLE_KEYS = IDLE_PING_PONG.map((i) => `idle${i}`);
+const CHEER_KEYS = Array.from({ length: CHEER_FRAMES }, (_, i) => `cheer${i}`);
+
+/**
+ * Logical pose + animation phase (cycles, any real number) → geometry key of a baked frame.
+ * Poses: idle, walk (walkL/walkR alias), sit, lie, low, swim, cheer.
+ * Quaternius people: walk = 6 clip frames, idle = 3-frame sway, cheer = 5-frame clapping.
+ * Kenney fallback: the legacy two-frame stride.
+ */
+export function personFrameKey(pose: string, phase = 0): string {
+  const frac = phase - Math.floor(phase);
+  const walking = pose === "walk" || pose === "walkL" || pose === "walkR";
+  if (peopleMode === "kenney") {
+    if (walking) return frac < 0.5 ? "walkL" : "walkR";
+    return pose === "cheer" ? "idle" : pose;
+  }
+  if (walking) return WALK_KEYS[Math.min(WALK_FRAMES - 1, Math.floor(frac * WALK_FRAMES))]!;
+  if (pose === "idle") return IDLE_KEYS[Math.floor(frac * IDLE_KEYS.length)] ?? "idle0";
+  if (pose === "cheer") return CHEER_KEYS[Math.min(CHEER_FRAMES - 1, Math.floor(frac * CHEER_FRAMES))]!;
+  if (pose === "sit" || pose === "lie") return "sit";
+  return "idle0";
+}
+
+/** Every geometry key the current people set provides (for building one InstancedMesh each). */
+export function externalPersonPoseKeys(): string[] {
+  if (peopleMode === "quaternius") return [...VISITOR_POSE_KEYS];
+  return Object.keys(PERSON_POSE_CLIPS);
+}
+
+/** Frame key to fall back to when a requested frame has no mesh. */
+export function personIdleKey(): string {
+  return peopleMode === "quaternius" ? "idle0" : "idle";
+}
 
 /** Pose → Kenney clip + sample time (fraction of duration for looping clips). */
 const PERSON_POSE_CLIPS: Record<string, { clip: string; at: number }> = {
@@ -199,11 +257,16 @@ export function externalBoatGeometry(kind: string): THREE.BufferGeometry | null 
 
 export function externalPersonGeometry(pose: string, variant = 0): THREE.BufferGeometry | null {
   const v = ((variant % PERSON_VARIANT_COUNT) + PERSON_VARIANT_COUNT) % PERSON_VARIANT_COUNT;
-  return personCache.get(`${pose}:${v}`) ?? personCache.get(`idle:${v}`) ?? null;
+  return personCache.get(`${pose}:${v}`) ?? personCache.get(`${personIdleKey()}:${v}`) ?? null;
 }
 
 export function externalPeopleReady(): boolean {
   return personCache.size > 0;
+}
+
+/** True for the realistic Quaternius set, whose clips already contain the walking bob. */
+export function externalPeopleAnimated(): boolean {
+  return peopleMode === "quaternius";
 }
 
 export function externalBoatsReady(): boolean {
@@ -331,6 +394,16 @@ async function bakeHarbor(loader: GLTFLoader): Promise<THREE.BufferGeometry> {
 }
 
 async function bakeAllPeople(loader: GLTFLoader): Promise<void> {
+  try {
+    const looks = await bakeVisitorLooks(loader);
+    for (const [key, geo] of looks) personCache.set(key, geo);
+    peopleMode = "quaternius";
+    PERSON_VARIANT_COUNT = VISITOR_LOOKS.length;
+    return;
+  } catch (error) {
+    console.warn("[externalModels] Quaternius visitors failed — falling back to Kenney mini characters", error);
+  }
+  PERSON_VARIANT_COUNT = EXTERNAL_PERSON_URLS.length;
   await Promise.all(
     EXTERNAL_PERSON_URLS.map(async (url, variant) => {
       try {
@@ -349,6 +422,7 @@ async function bakeAllPeople(loader: GLTFLoader): Promise<void> {
       }
     }),
   );
+  if (personCache.size > 0) peopleMode = "kenney";
 }
 
 function loadGltf(loader: GLTFLoader, url: string): Promise<{ scene: THREE.Group; animations: THREE.AnimationClip[] }> {
