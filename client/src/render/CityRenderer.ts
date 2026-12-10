@@ -162,6 +162,8 @@ interface Pedestrian {
   x: number;
   z: number;
   happy: boolean;
+  /** Cells walked in total (never resets at corners), drives the walk cycle. */
+  walked: number;
 }
 
 interface Overlays {
@@ -184,6 +186,7 @@ export class CityRenderer {
   readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
   private readonly dummy = new THREE.Object3D();
+  private readonly wireDir = new THREE.Vector3();
   private readonly tint = new THREE.Color();
   private readonly sun: THREE.DirectionalLight;
   private readonly fill: THREE.DirectionalLight;
@@ -835,27 +838,19 @@ export class CityRenderer {
           bends += 1;
         }
       }
-      if (isLine(city, index)) {
-        const live = (city.utility[index] & POWER_BIT) !== 0;
-        const color = live ? 0xf0c14a : 0x5c5348;
-        const raised = isBridge(city, index) ? bridgeCrest(city, index) + 3.4 : isWater(city, index) ? 4.6 : this.heightOf(index) + 2.45;
-        this.put(this.poles, poles, world.x, raised / 2, world.z, 0.35, raised, 0.35, 0, 0x6d6458);
-        poles += 1;
-        cables = this.layConductor(this.cables, cables, index, city.lines, world.x, world.z, raised, overlays.power ? 0.28 : 0.16, color);
+      if (isLine(city, index) || isPipe(city, index)) {
+        // 0.135: one combined utility line, shown as power poles with wires on the sidewalk side. No visible pipes.
+        const laid = this.layUtility(city, index, poles, cables);
+        poles = laid.poles;
+        cables = laid.cables;
         if (overlays.power) {
           const surface = cellSurface(city, index);
-          this.putEuler(this.power, powerCount, world.x, surface.elev + 0.42, world.z, CELL_SIZE * 0.94, 0.48, CELL_SIZE * 0.94, surface.rx, 0, surface.rz, live ? 0xffd45a : 0x6a6358);
+          this.putEuler(this.power, powerCount, world.x, surface.elev + 0.42, world.z, CELL_SIZE * 0.94, 0.48, CELL_SIZE * 0.94, surface.rx, 0, surface.rz, (city.utility[index] & POWER_BIT) !== 0 ? 0xffd45a : 0x6a6358);
           powerCount += 1;
         }
-      }
-      if (isPipe(city, index)) {
-        const live = (city.utility[index] & WATER_BIT) !== 0;
-        const color = live ? 0x3d88c8 : 0x6a7c86;
-        const pipeY = isBridge(city, index) ? bridgeCrest(city, index) + 0.45 : isWater(city, index) ? 0.55 : this.heightOf(index) + 0.22;
-        pipes = this.layConductor(this.pipeMesh, pipes, index, city.pipes, world.x, world.z, pipeY, overlays.water ? 0.48 : 0.35, color);
         if (overlays.water) {
           const surface = cellSurface(city, index);
-          this.putEuler(this.water, waterCount, world.x, surface.elev + 0.36, world.z, CELL_SIZE * 0.9, 0.42, CELL_SIZE * 0.9, surface.rx, 0, surface.rz, live ? 0x4ea6e6 : 0x6a7c86);
+          this.putEuler(this.water, waterCount, world.x, surface.elev + 0.36, world.z, CELL_SIZE * 0.9, 0.42, CELL_SIZE * 0.9, surface.rx, 0, surface.rz, (city.utility[index] & WATER_BIT) !== 0 ? 0x4ea6e6 : 0x6a7c86);
           waterCount += 1;
         }
       }
@@ -1145,7 +1140,9 @@ export class CityRenderer {
     }
     for (const ped of this.pedestrians) {
       if (this.pedBlocked(ped)) continue;
-      ped.t += dt * ped.speed * (0.7 + this.streetActivity * 0.5) * this.rainyPace;
+      const step = dt * ped.speed * (0.7 + this.streetActivity * 0.5) * this.rainyPace;
+      ped.t += step;
+      ped.walked += step;
       if (ped.t >= 1) this.advancePed(ped);
       this.placePed(ped);
     }
@@ -1438,7 +1435,9 @@ export class CityRenderer {
 
   private syncPedestrians(city: CityState): void {
     const base = this.quality.level === "low" ? 18 : this.quality.level === "medium" ? 36 : 56;
-    const roster = streetPedestrians(city, Math.round(base * (this.quality.level === "low" ? 1 : crowdScale(this.population))));
+    // 0.135: the cap also grows with the population on phones (low quality), so a city of 300+ shows more walkers by day.
+    const popScale = this.quality.level === "low" ? Math.max(1, Math.min(1.6, 0.8 + this.population / 1000)) : crowdScale(this.population);
+    const roster = streetPedestrians(city, Math.round(base * popScale));
     const previous = new Map(this.pedestrians.map((ped) => [ped.id, ped]));
     this.pedestrians = roster.map((entry) => previous.get(entry.id) ?? this.spawnPedestrian(city, entry));
   }
@@ -1471,6 +1470,7 @@ export class CityRenderer {
       side,
       x: 0,
       z: 0,
+      walked: t,
     };
   }
 
@@ -1588,10 +1588,11 @@ export class CityRenderer {
       const y = this.pedHeight(ped, this.driveHeight(ped.from) + (this.driveHeight(ped.to) - this.driveHeight(ped.from)) * ped.t);
       const scale = (ped.child ? 0.72 : 1) * (low ? 1.05 : 1.42);
       // Steps follow path progress, so the stride matches the distance walked (variant is stable per id).
-      const pose: PersonPose = low ? "low" : "walkL";
+      // Same baked walk frames as the park visitors, also on low (mobile) quality: picking a frame is just another instanced mesh.
+      const pose: PersonPose = low && !animatedPeople ? "low" : "walkL";
       const rotY = Math.atan2(to.x - from.x, to.z - from.z);
       const bob = low || animatedPeople ? 0 : Math.abs(Math.sin(ped.t * Math.PI * 12)) * 0.08 * scale;
-      const stride = (ped.t * CELL_SIZE) / walkCycleDistance(scale) + (hashCode(ped.id) % 53) / 53;
+      const stride = (ped.walked * CELL_SIZE) / walkCycleDistance(scale) + (hashCode(ped.id) % 53) / 53;
       this.placePerson(pose, ped.x, y + bob, ped.z, scale, rotY, ped.color, hashCode(ped.id), stride);
       if (ped.happy && (!low || smiles < 6) && smiles < 80) {
         this.put(this.smileys, smiles, ped.x, y + 2.15 * scale, ped.z, 1, 1, 1, 0, 0xffffff);
@@ -1608,7 +1609,8 @@ export class CityRenderer {
       const pz = from.z + (to.z - from.z) * u;
       const gy = this.heightOf(tourist.from) + (this.heightOf(tourist.to) - this.heightOf(tourist.from)) * u;
       const scale = (tourist.child ? 0.72 : 1) * (low ? 1.05 : 1.42);
-      const pose: PersonPose = low ? "low" : "walkL";
+      // Same baked walk frames as the park visitors, also on low (mobile) quality: picking a frame is just another instanced mesh.
+      const pose: PersonPose = low && !animatedPeople ? "low" : "walkL";
       const rotY = Math.atan2(to.x - from.x, to.z - from.z) + (t < 0.5 ? 0 : Math.PI);
       const bob = low || animatedPeople ? 0 : Math.abs(Math.sin(u * Math.PI * 12)) * 0.08 * scale;
       const stride = (u * CELL_SIZE) / walkCycleDistance(scale) + tourist.phase;
@@ -2345,32 +2347,98 @@ export class CityRenderer {
     this.dummy.rotation.set(0, 0, 0);
   }
 
-  private layConductor(
-    target: THREE.InstancedMesh,
-    slot: number,
-    index: number,
-    layer: Uint8Array,
-    x: number,
-    z: number,
-    y: number,
-    thickness: number,
-    color: number,
-  ): number {
-    this.put(target, slot, x, y, z, thickness * 1.8, thickness * 1.8, thickness * 1.8, 0, color);
-    slot += 1;
-    const mask = layer[index] & 0b1111;
-    const arms = [
-      { bit: 1, ox: 0, oz: -0.25, sx: thickness, sz: CELL_SIZE * 0.5 },
-      { bit: 2, ox: 0.25, oz: 0, sx: CELL_SIZE * 0.5, sz: thickness },
-      { bit: 4, ox: 0, oz: 0.25, sx: thickness, sz: CELL_SIZE * 0.5 },
-      { bit: 8, ox: -0.25, oz: 0, sx: CELL_SIZE * 0.5, sz: thickness },
-    ];
-    for (const arm of arms) {
-      if ((mask & arm.bit) === 0) continue;
-      this.put(target, slot, x + arm.ox * CELL_SIZE, y, z + arm.oz * CELL_SIZE, arm.sx, thickness, arm.sz, 0, color);
-      slot += 1;
+  /**
+   * 0.135 combined utility line: one pole per line cell on a consistent side (east of N–S runs, south of
+   * E–W runs, south-east at corners/junctions → always the same sidewalk side along a road), wires pole to
+   * pole toward the east and south neighbours with a slight sag (two pieces). Heights follow the road
+   * corner surfaces of 0.133, so poles stand on the road/sidewalk surface on slopes.
+   */
+  private utilityPole(city: CityState, index: number): { x: number; y: number; z: number; top: number; armX: number; armZ: number } {
+    const { x, y } = cellCoords(city, index);
+    const world = cellToWorld(city, x, y);
+    const mask = (city.lines[index] | city.pipes[index]) & 0b1111;
+    const vertical = (mask & 0b0101) !== 0;
+    const horizontal = (mask & 0b1010) !== 0;
+    let ox = 0;
+    let oz = 0;
+    if (vertical && horizontal) {
+      ox = UTILITY_SIDE;
+      oz = UTILITY_SIDE;
+    } else if (horizontal) oz = UTILITY_SIDE;
+    else ox = UTILITY_SIDE;
+    const px = world.x + ox;
+    const pz = world.z + oz;
+    let ground = roadSurfaceAt(roadCellCorners(city, x, y), ox, oz);
+    if (isWater(city, index) && !isBridge(city, index)) ground = Math.max(ground, BOAT_SEA_Y);
+    const top = ground + UTILITY_POLE_HEIGHT;
+    // Crossarm across the wires: N–S run → arm along x; E–W run → arm along z; corners → diagonal.
+    let armX = 1;
+    let armZ = 0;
+    if (vertical && horizontal) {
+      armX = Math.SQRT1_2;
+      armZ = Math.SQRT1_2;
+    } else if (horizontal) {
+      armX = 0;
+      armZ = 1;
     }
-    return slot;
+    return { x: px, y: ground, z: pz, top, armX, armZ };
+  }
+
+  private layUtility(city: CityState, index: number, poles: number, cables: number): { poles: number; cables: number } {
+    const pole = this.utilityPole(city, index);
+    const poleHeight = pole.top - pole.y;
+    // Pole shaft (cylinder geometry is 1 unit tall, centred).
+    this.put(this.poles, poles, pole.x, pole.y + poleHeight / 2, pole.z, 0.26, poleHeight, 0.26, 0, 0x6b4a2c);
+    poles += 1;
+    // Crossarm.
+    const armYaw = Math.atan2(pole.armX, pole.armZ);
+    this.put(this.cables, cables, pole.x, pole.top - 0.25, pole.z, 0.14, 0.14, 1.5, armYaw, 0x5a3b22);
+    cables += 1;
+    const { x, y } = cellCoords(city, index);
+    const live = (city.utility[index] & (POWER_BIT | WATER_BIT)) !== 0;
+    const wireColor = live ? 0x4a3322 : 0x6a6258;
+    for (const [dx, dy] of [[1, 0], [0, 1]] as const) {
+      const nx = x + dx;
+      const ny = y + dy;
+      if (nx >= city.width || ny >= city.height) continue;
+      const next = cellIndex(city, nx, ny);
+      if (!isLine(city, next) && !isPipe(city, next)) continue;
+      const other = this.utilityPole(city, next);
+      // Two wires, one on each end of the crossarm; each span in two pieces meeting at a slightly lower middle (sag).
+      for (const side of [-1, 1]) {
+        const ax = pole.x + pole.armX * 0.6 * side;
+        const az = pole.z + pole.armZ * 0.6 * side;
+        const bx = other.x + other.armX * 0.6 * side;
+        const bz = other.z + other.armZ * 0.6 * side;
+        const ay = pole.top - 0.32;
+        const by = other.top - 0.32;
+        const span = Math.hypot(bx - ax, bz - az);
+        const sag = Math.min(0.45, 0.05 * span);
+        const mx = (ax + bx) / 2;
+        const mz = (az + bz) / 2;
+        const my = (ay + by) / 2 - sag;
+        cables = this.wirePiece(cables, ax, ay, az, mx, my, mz, wireColor);
+        cables = this.wirePiece(cables, mx, my, mz, bx, by, bz, wireColor);
+      }
+    }
+    return { poles, cables };
+  }
+
+  /** Straight box between two points (the box geometry is 1 unit along each axis, centred). */
+  private wirePiece(slot: number, ax: number, ay: number, az: number, bx: number, by: number, bz: number, color: number): number {
+    const dx = bx - ax;
+    const dy = by - ay;
+    const dz = bz - az;
+    const len = Math.hypot(dx, dy, dz);
+    if (len < 0.01) return slot;
+    this.dummy.position.set((ax + bx) / 2, (ay + by) / 2, (az + bz) / 2);
+    this.dummy.quaternion.setFromUnitVectors(WIRE_AXIS, this.wireDir.set(dx / len, dy / len, dz / len));
+    this.dummy.scale.set(0.07, 0.07, len);
+    this.dummy.updateMatrix();
+    this.cables.setMatrixAt(slot, this.dummy.matrix);
+    this.tint.set(color);
+    this.cables.setColorAt(slot, this.tint);
+    return slot + 1;
   }
 
   private layRoad(x: number, z: number, mask: number, color: number, curbs: number, roads: number, gy = 0): { curbs: number; roads: number } {
@@ -2684,6 +2752,10 @@ const ROAD_TOP = 0.2;
 const SPAN_TOP = 3.05;
 /** Procedural road slabs: asphalt centre gy+0.11, height 0.12 → top gy+0.17. */
 const ROAD_SURFACE = 0.17;
+/** Utility poles: sideways offset from the cell centre onto the sidewalk, and pole height above the surface. */
+const UTILITY_SIDE = 3.6;
+const UTILITY_POLE_HEIGHT = 4.6;
+const WIRE_AXIS = new THREE.Vector3(0, 0, 1);
 /** Kenney tile bottom sits this far above the cell height so its asphalt top is at gy+0.17 (no z-fighting with the terrain). */
 const ROAD_TILE_LIFT = ROAD_SURFACE - KENNEY_ROAD_SURFACE;
 /** Procedural bridge deck box: centre = crest, height 0.16 → top crest+0.08. */

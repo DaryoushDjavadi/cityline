@@ -12,7 +12,8 @@ export const COST = {
   /** Raise one land cell by one step. */
   raise: 140,
   zone: 10,
-  line: 15,
+  /** Combined utility line (Strom + Wasser), 0.135: the higher of the old line (15) and pipe (18) costs. */
+  line: 18,
   pipe: 18,
   power: 7500,
   water: 5500,

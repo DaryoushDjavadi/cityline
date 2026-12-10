@@ -155,12 +155,11 @@ export const BUILD_MENU: BuildCategory[] = [
     id: "utility",
     label: "Versorgung",
     icon: "utility",
-    blurb: "Strom und Wasser: Werk bauen, dann Leitung bzw. Rohr bis zu den Häusern ziehen.",
+    blurb: "Strom und Wasser: Werk bauen, dann eine Versorgungsleitung bis zu den Häusern ziehen.",
     items: [
       service("power", ServiceKind.Power, "Kraftwerk", ["Freies Land", "danach Leitung ziehen"], undefined, "Strom"),
-      { tool: "line", label: "Stromleitung", name: "Stromleitung", cost: COST.line, per: "pro Feld", group: "Strom", blurb: "Vom Kraftwerk zu den Häusern ziehen: gerade oder mit einer Ecke, auch über Straßen und Wasser. Rechtsklick entfernt nur die Leitung.", needs: ["Beginnt am Kraftwerk oder an einer Leitung"] },
-      service("water", ServiceKind.Water, "Wasserwerk", ["Freies Land", "danach Rohr ziehen"], undefined, "Wasser"),
-      { tool: "pipe", label: "Wasserrohr", name: "Wasserrohr", cost: COST.pipe, per: "pro Feld", group: "Wasser", blurb: "Wie die Stromleitung, für Wasser. Rechtsklick entfernt nur das Rohr.", needs: ["Beginnt am Wasserwerk oder an einem Rohr"] },
+      service("water", ServiceKind.Water, "Wasserwerk", ["Freies Land", "danach Leitung ziehen"], undefined, "Wasser"),
+      { tool: "line", label: "Leitung", name: "Versorgungsleitung", cost: COST.line, per: "pro Feld", group: "Strom", blurb: "Eine Leitung für Strom und Wasser: vom Kraftwerk oder Wasserwerk zu den Häusern ziehen, gerade oder mit einer Ecke, auch über Straßen und Wasser. Rechtsklick entfernt nur die Leitung.", needs: ["Beginnt am Kraftwerk, Wasserwerk oder an einer Leitung"] },
     ],
   },
   {

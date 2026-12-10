@@ -7,6 +7,19 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.135",
+    at: "10. Dez 2026, 23:05 Uhr",
+    title: "Gehege-Menü aufgeräumt, eine Versorgungsleitung, Bewohner laufen sichtbar, Park-Kopfleiste",
+    items: [
+      "Gehege-Menü im RCT3-Stil: kompakter Kopf mit Name, Tierzahl und kleinen Balken für Gesundheit, Glück, Futter und Wasser. Darunter vier Reiter: Übersicht (Status-Hinweise, eingeklappt „Über dieses Gehege“ und „Statistik“), Tiere, Pflege (Auffüllen, Pfleger, Schaufütterung) und Gehege (Einrichten/Bauen). In der Tierkarte sind Geschichte, Gene, Stammbaum und Name & Abgabe eingeklappt.",
+      "Eine Versorgungsleitung für Strom und Wasser statt getrennter Stromleitung und Wasserrohr: ein Werkzeug „Leitung“ (18 € pro Feld, das höhere der alten Kosten). Alte Spielstände: Jedes Feld mit Stromleitung oder Rohr wird zur gemeinsamen Leitung, kein Netz reißt ab. Alte Rohr-Befehle bauen dieselbe Leitung. Strom- und Wasser-Overlay zeigen weiter getrennt, die Kapazitäten von Kraftwerk und Wasserwerk gelten weiter. Tooltip: „Leitung aktiv · Strom · Wasser“.",
+      "Darstellung: Strommasten mit Querträger und zwei leicht durchhängenden Leitungen auf einer einheitlichen Seite (Gehwegseite) der Straße. Die Drähte gehen von Mast zu Mast, auch an Ecken und Kreuzungen. Blaue Wasserrohre sind nicht mehr zu sehen. Die Masthöhe folgt der Straßenoberfläche aus 0.133.",
+      "Bewohner in der Stadt: Auf dem Handy (niedrige Grafik) bekamen gehende Bewohner und Touristen die starre „low“-Pose. Jetzt nutzen sie dieselben eingebrannten Geh-Bilder wie die Besucher im Park, im Stehen die Idle-Bilder. Der Schritttakt läuft über Ecken hinweg weiter. Die Obergrenze für Bewohner auf der Straße wächst auf dem Handy jetzt auch mit der Einwohnerzahl. Nachts („Ruhezeit“) sind weiter nur wenige unterwegs, tagsüber und zur Rushhour deutlich mehr.",
+      "Erlebnispark: Die schwebenden Gedankenblasen über den Besuchern (Herz, Tiergesicht, „Zu teuer!“) sind aus der 3D-Ansicht entfernt, samt ihrem Aufwand pro Bild. Gedanken stehen weiter im Gast-Fenster unter „Gedanken“.",
+      "Erlebnispark-Kopfleiste: eine einzige Zeile mit „← Stadt“, Zeit/Wetter, Besuchern, Zufriedenheit, €/Tag und Kasse mit gezeichneten Symbolen. Der Parkname und die Knöpfe Schieben, Drehen, Statistik, Parkwertung, Zu Fuß und Feedback liegen im Menü rechts (☰). Die Stadt-Kopfleiste bleibt unverändert.",
+    ],
+  },
+  {
     version: "0.134",
     at: "9. Dez 2026, 23:21 Uhr",
     title: "Strom und Wasser über Nachbargebäude, auch über Eck",

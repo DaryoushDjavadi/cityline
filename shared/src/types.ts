@@ -250,6 +250,38 @@ export function packCells(state: CityState): Uint8Array {
   return out;
 }
 
+/**
+ * 0.135: one combined "Versorgungsleitung" carries power and water. Old saves may have separate
+ * power lines and water pipes: every cell that had either becomes a combined line (both layers are
+ * kept identical, so older clients still see their pipes), and the masks are recomputed.
+ */
+export function mergeUtilityLayers(state: Pick<CityState, "width" | "height" | "lines" | "pipes">): void {
+  const count = state.width * state.height;
+  const LINK = 0b10000;
+  let changed = false;
+  for (let index = count; index-- > 0; ) {
+    const line = (state.lines[index] & LINK) !== 0;
+    const pipe = (state.pipes[index] & LINK) !== 0;
+    if (line === pipe) continue;
+    changed = true;
+    state.lines[index] |= LINK;
+    state.pipes[index] |= LINK;
+  }
+  if (!changed) return;
+  for (let index = 0; index < count; index += 1) {
+    if ((state.lines[index] & LINK) === 0) continue;
+    const x = index % state.width;
+    const y = Math.floor(index / state.width);
+    let mask = LINK;
+    if (y > 0 && (state.lines[index - state.width] & LINK) !== 0) mask |= 1;
+    if (x < state.width - 1 && (state.lines[index + 1] & LINK) !== 0) mask |= 2;
+    if (y < state.height - 1 && (state.lines[index + state.width] & LINK) !== 0) mask |= 4;
+    if (x > 0 && (state.lines[index - 1] & LINK) !== 0) mask |= 8;
+    state.lines[index] = mask;
+    state.pipes[index] = mask;
+  }
+}
+
 export function unpackCells(state: CityState, packed: Uint8Array): void {
   const count = state.width * state.height;
   const stride = detectCellStride(count, packed.length);
@@ -272,6 +304,7 @@ export function unpackCells(state: CityState, packed: Uint8Array): void {
     state.sculpt[index] = stride < 11 ? 0 : packed[offset + 10];
     state.rail[index] = stride < 12 ? 0 : packed[offset + 11];
   }
+  mergeUtilityLayers(state);
   const tail = packed.length - count * stride;
   state.posts.fill(0);
   if (tail !== count * POST_SLOTS * 2) return;
