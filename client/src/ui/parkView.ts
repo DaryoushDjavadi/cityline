@@ -1,7 +1,7 @@
 /**
  * Tierpark UI: the gate panel in the city ("Tierpark betreten") and the park level overlay with its
  * own canvas, top bar with stats, build bar (Gehege, Wege, Stände, Deko, Abriss), ghost previews,
- * floating +€ at stands and thought bubbles over visitors. Clicking a habitat flies the camera
+ * floating +€ at stands (no thought bubbles over visitors since 0.135). Clicking a habitat flies the camera
  * there and opens its panel; clicking an animal opens its card. The habitat build mode (furniture
  * on the habitat grid, preview, removal, dimmed surroundings) runs here too. Every change is a
  * zoo command.
@@ -106,7 +106,7 @@ import { TwoFingerTracker, type TouchPoint } from "../input/twoFingerCam.ts";
 import { gfxProfile, loadGfxPreset } from "../render/quality.ts";
 import { HandsUp } from "./handsUp.ts";
 import { eventKinds } from "./handsUpGame.ts";
-import { drawn, fbCategoryIcon, fbIcon, moodIcon, speciesIcon, toolIcon } from "./icons.ts";
+import { drawn, fbCategoryIcon, fbIcon, toolIcon } from "./icons.ts";
 import { type BuildState, type ZooPark } from "./zooView.ts";
 import { PIECE_WHY, RidePanel } from "./ridePanel.ts";
 import { GuestPanel } from "./guestPanel.ts";
@@ -151,7 +151,6 @@ const isFlat = (tool: string | null): tool is `flat:${FlatKind}` => typeof tool 
 const flatKindOf = (tool: string | null): FlatKind | null => (isFlat(tool) ? (tool.slice(5) as FlatKind) : null);
 
 
-const RIDE_ICON: Record<string, string> = { thrilled: "thrilled", happy: "happy", queasy: "queasy", pricey: "pricey" };
 
 const TABS: { id: string; label: string; icon: string; items: (ParkBuild | "coaster" | `flat:${FlatKind}` | StaffItem)[] }[] = [
   { id: "habitat", label: "Gehege", icon: "savanne", items: [...HABITAT_TYPES] },
@@ -203,6 +202,13 @@ function starRow(value: number, size: number): string {
 }
 
 
+const pkIcon = (body: string): string => `<svg class="pk-si" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
+const PK_STAT_ICON = {
+  visitors: pkIcon(`<circle cx="9" cy="8" r="2.6"/><circle cx="16.5" cy="9" r="2.1"/><path d="M3.8 19c.8-2.8 2.6-4.3 5.2-4.3s4.4 1.5 5.2 4.3"/><path d="M13.6 19c.6-2.1 1.8-3.3 3.8-3.3 1.6 0 2.8.8 3.4 2.3"/>`),
+  happy: pkIcon(`<circle cx="12" cy="12" r="8.5"/><path d="M8.4 14c1 2.4 6.2 2.4 7.2 0"/><path d="M9 9.6h.01M15 9.6h.01" stroke-width="2.6"/>`),
+  day: pkIcon(`<path d="M4 17l5-5 3.5 3.5L20 8"/><path d="M15 8h5v5"/>`),
+  funds: pkIcon(`<ellipse cx="12" cy="6.5" rx="7" ry="2.8"/><path d="M5 6.5v5c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8v-5"/><path d="M5 11.5v5c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8v-5"/>`),
+};
 const WEATHER_ICON = {
   clear: `<svg class="weather-icon weather-clear" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/></svg>`,
   cloud: `<svg class="weather-icon weather-cloud" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17h10a4 4 0 0 0 .4-8 5.5 5.5 0 0 0-10.5 1.6A3.5 3.5 0 0 0 7 17Z"/></svg>`,
@@ -236,7 +242,6 @@ export class ParkView {
   private readonly twoFinger = new TwoFingerTracker();
   private readonly touchPoints: TouchPoint[] = [];
   private readonly keys = new Set<string>();
-  private readonly bubbles = new Map<number, { el: HTMLElement; text: string }>();
   private readonly counters = { buys: 0, looks: 0, coins: 0, money: 0, sits: 0, rides: 0, refused: 0 };
   private coins = 0;
   private toastTimer = 0;
@@ -293,7 +298,6 @@ export class ParkView {
   private selfName = "Spieler";
   private selfSlot = 0;
   /** Short reactions over visitors (ride moods, "too expensive"). */
-  private readonly notes = new Map<number, { el: HTMLElement; until: number }>();
   /** For the habitat panel: camera, build mode, selection, reactions. */
   readonly bridge: ZooPark = {
     focusHabitat: (cell) => {
@@ -338,15 +342,22 @@ export class ParkView {
       <div id="pk-dim" hidden></div>
       <div id="park-fx"></div>
       <header class="pk-top">
-        <button type="button" class="zi-back" data-act="back">← Zur Stadt</button>
-        <div class="zi-title"><small>Erlebnispark</small><b id="pk-name">Erlebnispark</b></div>
-        <div class="pk-chips" id="pk-chips"></div>
-        <button type="button" class="pk-statbtn pk-cambtn" data-act="pan" aria-pressed="false" title="Verschieben (wie in der Stadt)">Schieben</button>
-        <button type="button" class="pk-statbtn pk-cambtn" data-act="orbit" aria-pressed="false" title="Drehen (wie in der Stadt)">Drehen</button>
-        <button type="button" class="pk-statbtn" data-act="stats" aria-expanded="false">📊 <span>Statistik</span></button>
-        <button type="button" class="pk-statbtn pk-starbtn" data-act="goals" aria-expanded="false" aria-label="Parkwertung und Ziele" title="Parkwertung und Ziele"><span class="pk-stars" id="pk-stars-top"></span></button>
-        <button type="button" class="pk-statbtn pk-walkbtn" data-act="walk" aria-label="Zu Fuß durch den Park" title="Zu Fuß durch den Park (Ego-Ansicht)">${fbIcon("walk", 18)} <span>Zu Fuß</span></button>
-        <button type="button" class="pk-statbtn pk-fbbtn" data-act="board" aria-expanded="false" aria-label="Feedback-Tafel">${fbIcon("board", 18)} <span>Feedback</span></button>
+        <div class="pk-top-row">
+          <button type="button" class="zi-back pk-back" data-act="back" aria-label="Zur Stadt" title="Zur Stadt"><span aria-hidden="true">←</span><b>Stadt</b></button>
+          <div class="pk-chips" id="pk-chips"></div>
+          <button type="button" class="pk-statbtn pk-menubtn" data-act="topmenu" aria-expanded="false" aria-label="Park-Menü" title="Park-Menü"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+        </div>
+        <div class="pk-menu" id="pk-menu" hidden>
+          <p class="pk-menu-name"><small>Erlebnispark</small><b id="pk-name">Erlebnispark</b></p>
+          <div class="pk-menu-grid">
+            <button type="button" class="pk-statbtn pk-cambtn" data-act="pan" aria-pressed="false" title="Verschieben (wie in der Stadt)">Schieben</button>
+            <button type="button" class="pk-statbtn pk-cambtn" data-act="orbit" aria-pressed="false" title="Drehen (wie in der Stadt)">Drehen</button>
+            <button type="button" class="pk-statbtn" data-act="stats" aria-expanded="false"><span>Statistik</span></button>
+            <button type="button" class="pk-statbtn pk-starbtn" data-act="goals" aria-expanded="false" aria-label="Parkwertung und Ziele" title="Parkwertung und Ziele"><span class="pk-stars" id="pk-stars-top"></span></button>
+            <button type="button" class="pk-statbtn pk-walkbtn" data-act="walk" aria-label="Zu Fuß durch den Park" title="Zu Fuß durch den Park (Ego-Ansicht)">${fbIcon("walk", 18)} <span>Zu Fuß</span></button>
+            <button type="button" class="pk-statbtn pk-fbbtn" data-act="board" aria-expanded="false" aria-label="Feedback-Tafel">${fbIcon("board", 18)} <span>Feedback</span></button>
+          </div>
+        </div>
       </header>
       <aside class="pk-stats" id="pk-stats" hidden></aside>
       <aside class="pk-fb" id="pk-fb" hidden aria-label="Feedback-Tafel"></aside>
@@ -361,6 +372,14 @@ export class ParkView {
       <div id="ride-hud" hidden><span class="rh-ic">${toolIcon("coaster", 24)}</span><b id="rh-name">Achterbahn</b><span id="rh-speed">0 km/h</span><button type="button" data-act="ride-exit">Aussteigen</button></div>
       <button type="button" id="ride-cam" data-act="ride-cam" hidden aria-label="Kamera wechseln (C)"><span class="rc-ic">${fbIcon("camera", 26)}</span><span class="rc-text"><small>Kamera <kbd>C</kbd></small><b id="rc-name">Im Sitz</b></span></button>`);
     this.overlay.addEventListener("click", (event) => this.onAction(event));
+    // Close the top-bar menu on a tap outside it (capture: runs before the canvas handles the tap).
+    this.overlay.addEventListener("pointerdown", (event) => {
+      const menu = this.overlay.querySelector<HTMLElement>("#pk-menu");
+      if (!menu || menu.hidden) return;
+      const target = event.target as HTMLElement;
+      if (target.closest("#pk-menu") || target.closest('[data-act="topmenu"]')) return;
+      this.toggleTopMenu(false);
+    }, true);
     this.fx = this.overlay.querySelector("#park-fx") as HTMLElement;
     this.chips = this.overlay.querySelector("#pk-chips") as HTMLElement;
     this.stats = this.overlay.querySelector("#pk-stats") as HTMLElement;
@@ -687,6 +706,7 @@ export class ParkView {
 
   close(): void {
     if (!this.scene) return;
+    this.toggleTopMenu(false);
     this.resumeWalk = null;
     this.clearWalkHold();
     this.walkMenu.hide();
@@ -702,8 +722,6 @@ export class ParkView {
     this.scene = null;
     this.overlay.hidden = true;
     this.fx.replaceChildren();
-    this.bubbles.clear();
-    this.notes.clear();
     this.coins = 0;
     this.drag = null;
     this.pan = null;
@@ -864,7 +882,7 @@ export class ParkView {
     if (this.keys.has("KeyA") || (arrows && this.keys.has("ArrowLeft"))) scene.pan(speed * 8, 0);
     if (this.keys.has("KeyD") || (arrows && this.keys.has("ArrowRight"))) scene.pan(-speed * 8, 0);
     const events = scene.frame(dt, this.want(zoo?.visitors ?? 0));
-    for (const event of events) this.onCrowd(event, zoo);
+    for (const event of events) this.onCrowd(event);
     this.updateGuest(scene, zoo);
     if (scene.ridingId >= 0) {
       const speed = this.rideHud.querySelector("#rh-speed") as HTMLElement;
@@ -876,8 +894,6 @@ export class ParkView {
     } else if (this.peers.some((peer) => peer.rideId >= 0)) {
       this.syncPlayerRiders();
     }
-    this.placeBubbles();
-    this.placeNotes();
     this.placeDim();
     this.placePing();
     this.placePeerMarks();
@@ -992,23 +1008,20 @@ export class ParkView {
 
   // ------------------------------------------------------------ crowd effects
 
-  private onCrowd(event: CrowdEvent, zoo: ZooState | null): void {
+  private onCrowd(event: CrowdEvent): void {
     const scene = this.scene!;
     this.ridePanel.onCrowd(event);
     if (event.type === "buy" && event.refused) {
       this.counters.refused += 1;
-      this.note(event.walker, "pricey", "pricey");
       return;
     }
     if (event.type === "gate") {
       this.counters.refused += 1;
-      this.note(event.walker, "pricey", "pricey");
       return;
     }
     if (event.type === "ride") {
       this.counters.rides += 1;
       if (event.mood === "pricey") this.counters.refused += 1;
-      this.note(event.walker, RIDE_ICON[event.mood], event.mood);
       if (event.price > 0) this.coin(event.tile, event.price);
       if (event.photo) this.coin(event.tile, event.photo, "Foto ");
       return;
@@ -1034,10 +1047,7 @@ export class ParkView {
       }, 1500);
     } else if (event.type === "look") {
       this.counters.looks += 1;
-      const animals = zoo ? animalsIn(zoo, event.habitat) : [];
-      const pick = animals.length ? animals[event.walker % animals.length] : null;
-      const text = event.love ? "heart" : pick ? pick.species : "think";
-      this.bubbles.set(event.walker, { el: this.bubble(text, event.love), text });
+      // 0.135: no floating thought bubbles over visitors; thoughts live in the guest window ("Gedanken").
     } else if (event.type === "sit") {
       this.counters.sits += 1;
     }
@@ -1064,62 +1074,6 @@ export class ParkView {
     }, 1500);
   }
 
-  /** A short thought over a visitor (ride mood, "too expensive") for a few seconds. */
-  private note(walker: number, text: string, kind: string): void {
-    if (this.notes.size >= 24) return;
-    this.notes.get(walker)?.el.remove();
-    const el = document.createElement("span");
-    el.className = `pk-think pk-note ${kind}`;
-    el.innerHTML = moodIcon(text, 32) + (kind === "pricey" ? "<b>Zu teuer!</b>" : "");
-    this.fx.append(el);
-    this.notes.set(walker, { el, until: performance.now() + 2600 });
-    this.bubbles.get(walker)?.el.remove();
-    this.bubbles.delete(walker);
-  }
-
-  private placeNotes(): void {
-    const scene = this.scene!;
-    const now = performance.now();
-    const walkers = new Map(scene.crowd.walkers.map((walker) => [walker.id, walker]));
-    for (const [id, note] of this.notes) {
-      const walker = walkers.get(id);
-      if (!walker || walker.state === "gone" || now > note.until) {
-        note.el.remove();
-        this.notes.delete(id);
-        continue;
-      }
-      const at = scene.walkerWorld(walker);
-      const p = scene.project(at.x, 2.25, at.z);
-      note.el.hidden = p.behind || scene.ridingId >= 0;
-      note.el.style.transform = `translate(${p.x.toFixed(0)}px, ${p.y.toFixed(0)}px) translate(-50%, -100%)`;
-    }
-  }
-
-  private bubble(text: string, love: boolean): HTMLElement {
-    const el = document.createElement("span");
-    el.className = love ? "pk-think love" : "pk-think";
-    el.innerHTML = love || text === "think" ? moodIcon(text, 32) : speciesIcon(text, 32);
-    this.fx.append(el);
-    return el;
-  }
-
-  private placeBubbles(): void {
-    const scene = this.scene!;
-    const walkers = new Map(scene.crowd.walkers.map((walker) => [walker.id, walker]));
-    for (const [id, bubble] of this.bubbles) {
-      const walker = walkers.get(id);
-      if (!walker || walker.state !== "look") {
-        bubble.el.remove();
-        this.bubbles.delete(id);
-        continue;
-      }
-      const at = scene.walkerWorld(walker);
-      const p = scene.project(at.x, 2.25, at.z);
-      bubble.el.hidden = p.behind;
-      bubble.el.style.transform = `translate(${p.x.toFixed(0)}px, ${p.y.toFixed(0)}px) translate(-50%, -100%)`;
-    }
-  }
-
   // ------------------------------------------------------------ input
 
   private camModes(): { pan: boolean; orbit: boolean } {
@@ -1127,6 +1081,17 @@ export class ParkView {
       pan: document.body.dataset.pan === "on",
       orbit: document.body.dataset.orbit === "on",
     };
+  }
+
+  /** Park top bar menu (camera modes, Statistik, Wertung, Zu Fuß, Feedback, park name). */
+  private toggleTopMenu(open?: boolean): void {
+    const menu = this.overlay.querySelector<HTMLElement>("#pk-menu");
+    const btn = this.overlay.querySelector<HTMLButtonElement>('[data-act="topmenu"]');
+    if (!menu || !btn) return;
+    const next = open ?? menu.hidden;
+    menu.hidden = !next;
+    btn.setAttribute("aria-expanded", String(next));
+    btn.classList.toggle("active", next);
   }
 
   private syncCamButtons(): void {
@@ -1843,6 +1808,7 @@ export class ParkView {
     if (act === "enter") this.open();
     else if (act === "close-gate") this.hideGate();
     else if (act === "back") this.close();
+    else if (act === "topmenu") this.toggleTopMenu();
     else if (act === "zoom-in") this.scene?.zoom(Math.exp(-0.14));
     else if (act === "zoom-out") this.scene?.zoom(Math.exp(0.14));
     else if (act === "stats") this.toggleStats(!this.statsOpen);
@@ -2617,11 +2583,11 @@ export class ParkView {
     const climateTitle = `${climate.clock} · ${climate.weatherLabel} · ${climate.tempC} °C (wie in der Stadt)`;
     const wxKind = climate.isNight && climate.weather === "clear" ? "night" : climate.weather;
     setHtml(this.chips, [
-      `<span class="zi-chip pk-climate" data-weather="${wxKind}" title="${climateTitle}"><i class="pk-wx" data-weather="${wxKind}" aria-hidden="true">${WEATHER_ICON.clear}${WEATHER_ICON.cloud}${WEATHER_ICON.rain}${WEATHER_ICON.night}</i><b>${climate.clock}</b><small>${climate.weatherLabel} · ${climate.tempC} °C</small></span>`,
-      `<span class="zi-chip" title="Besucher im Park">👥 ${zoo.visitors}</span>`,
-      `<span class="zi-chip${sat < 40 && zoo.visitors > 0 ? " bad" : ""}" title="Zufriedenheit">😊 ${sat} %</span>`,
-      `<span class="zi-chip" title="Einnahmen pro Spieltag (Eintritt + Stände)">💶 ${euro.format(perDay)} €/Tag</span>`,
-      `<span class="zi-chip pk-funds" title="Stadtkasse">🏦 ${euro.format(Math.floor(this.city?.funds ?? 0))} €</span>`,
+      `<span class="zi-chip pk-climate" data-weather="${wxKind}" title="${climateTitle}"><i class="pk-wx" data-weather="${wxKind}" aria-hidden="true">${WEATHER_ICON.clear}${WEATHER_ICON.cloud}${WEATHER_ICON.rain}${WEATHER_ICON.night}</i><b>${climate.clock}</b><small><span class="pk-wx-label">${climate.weatherLabel} · </span>${climate.tempC} °C</small></span>`,
+      `<span class="zi-chip" title="Besucher im Park">${PK_STAT_ICON.visitors}<b>${zoo.visitors}</b></span>`,
+      `<span class="zi-chip${sat < 40 && zoo.visitors > 0 ? " bad" : ""}" title="Zufriedenheit">${PK_STAT_ICON.happy}<b>${sat} %</b></span>`,
+      `<span class="zi-chip pk-perday" title="Einnahmen pro Spieltag (Eintritt + Stände)">${PK_STAT_ICON.day}<b>${euro.format(perDay)} €<small>/Tag</small></b></span>`,
+      `<span class="zi-chip pk-funds" title="Stadtkasse">${PK_STAT_ICON.funds}<b>${euro.format(Math.floor(this.city?.funds ?? 0))} €</b></span>`,
     ].join(""));
   }
 
@@ -2868,7 +2834,7 @@ export class ParkView {
       cameraFov: () => this.scene?.camera.fov ?? 0,
       tileUnder: (x: number, y: number) => this.scene?.pick(x, y).tile ?? -1,
       crowdRides: () => ((this.scene?.crowd as unknown as { summary?: { rides: { id: number; state: string; excitement: number; access: number[] }[] } })?.summary?.rides ?? []).map((r) => ({ id: r.id, state: r.state, e: r.excitement, access: r.access.length })),
-      stats: () => (this.scene ? { ...this.scene.stats(), ...this.counters, bubbles: this.bubbles.size, zoo: this.scene.zoo.stats() } : null),
+      stats: () => (this.scene ? { ...this.scene.stats(), ...this.counters, zoo: this.scene.zoo.stats() } : null),
       walkers: () => this.scene?.crowd.walkers.filter((w) => w.state !== "gone").map((w) => ({ id: w.id, x: w.x, y: w.y, state: w.state })) ?? [],
     };
   }

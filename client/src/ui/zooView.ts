@@ -136,6 +136,7 @@ export class ZooView {
   private tool: BuildTool = null;
   private rot = 0;
   private releaseArm = -1;
+  private readonly openFolds = new Set<string>();
   private readonly seenReact = new Map<number, number>();
   /** Tierpark scene bridge (null while the park is closed). */
   private parkBridge: ZooPark | null = null;
@@ -149,6 +150,13 @@ export class ZooView {
     this.body = this.panel.querySelector("#zoo-body") as HTMLElement;
     (this.panel.querySelector("#zoo-close") as HTMLButtonElement).addEventListener("click", () => this.hide());
     this.panel.addEventListener("click", (event) => this.onAction(event));
+    // Remember which folded sections (Geschichte, Gene, Stammbaum, Name …) the player opened, across re-renders.
+    this.panel.addEventListener("toggle", (event) => {
+      const fold = (event.target as HTMLElement).closest?.("details[data-fold]") as HTMLDetailsElement | null;
+      if (!fold) return;
+      if (fold.open) this.openFolds.add(fold.dataset.fold!);
+      else this.openFolds.delete(fold.dataset.fold!);
+    }, true);
     this.panel.addEventListener("keydown", (event) => {
       if (event.key === "Enter" && (event.target as HTMLElement).id === "zoo-name") this.rename();
     });
@@ -306,6 +314,7 @@ export class ZooView {
       setHtml(this.body, `<p class="zoo-empty">Das Gehege wird eingerichtet …</p>`);
       return;
     }
+    // Typing a new name: do not rebuild the card (a closed fold would hide the field).
     if (this.panel.contains(document.activeElement) && (document.activeElement as HTMLElement).tagName === "INPUT") return;
     const info = HABITAT_INFO[habitat.type];
     this.panel.classList.toggle("building", this.building);
@@ -337,47 +346,64 @@ export class ZooView {
       const sp = speciesInfo(entry.species);
       return `<button type="button" class="zoo-row" data-act="animal" data-id="${entry.id}">${portrait(entry.species, 30)}<span class="zoo-row-main"><b>${esc(entry.name)} <small>${entry.sex === "w" ? "♀" : "♂"} ${esc(sp?.name ?? "")}</small></b><span class="zoo-mini"><i style="--v:${entry.health}%" title="Gesundheit"></i><i style="--v:${entry.happy}%" title="Glück" class="happy"></i><i style="--v:${entry.trust}%" title="Vertrauen" class="trust"></i></span></span>${tagsOf(entry)}</button>`;
     };
+    const avg = (pick: (entry: Animal) => number) => (animals.length ? animals.reduce((sum, entry) => sum + pick(entry), 0) / animals.length : 0);
+    const supply = (label: string, icon: string, list: { fill?: number }[], missing: string) =>
+      `<span class="zh-stat ${list.length && pct(list) < 25 ? "bad" : !list.length ? "warn" : ""}" title="${label}"><small>${uiIcon(icon, 13)} ${label}</small>${list.length ? `<i><b style="width:${pct(list)}%"></b></i><em>${pct(list)} %</em>` : `<em>${missing}</em>`}</span>`;
+    // Compact header (RCT3 style): name + status bars, always visible above the tabs.
+    const head = `
+      <header class="zoo-head">
+        <div class="zh-title"><h2>${esc(info.name)}</h2><span>${animals.length} ${animals.length === 1 ? "Tier" : "Tiere"} · Platz ${used}/${HABITAT_SPACE}</span></div>
+        <div class="zh-stats">
+          ${animals.length ? `<span class="zh-stat health ${avg((a) => a.health) < 40 ? "bad" : ""}"><small>${uiIcon("steth", 13)} Gesundheit</small><i><b style="width:${avg((a) => a.health)}%"></b></i><em>${Math.round(avg((a) => a.health))}</em></span>
+          <span class="zh-stat happy ${avg((a) => a.happy) < 40 ? "bad" : ""}"><small>${uiIcon("care", 13)} Glück</small><i><b style="width:${avg((a) => a.happy)}%"></b></i><em>${Math.round(avg((a) => a.happy))}</em></span>` : ""}
+          ${supply("Futter", "food", food, "kein Napf")}
+          ${supply("Wasser", "water", water, "kein Trog")}
+        </div>
+      </header>`;
     const tab = this.tab;
     let content = "";
     if (tab === "animals") {
       content = `
-        <div class="zoo-actions"><button type="button" class="zoo-primary" data-act="shop">${uiIcon("medal", 18)} Tiere aufnehmen</button></div>
+        <div class="zoo-actions"><button type="button" class="zoo-primary" data-act="shop" id="zoo-open-shop">${uiIcon("medal", 18)} Tiere aufnehmen</button></div>
         ${animals.length ? `<div class="zoo-list">${animals.map(row).join("")}</div><p class="zoo-tip">Tipp: Tiere im Park direkt anklicken.</p>` : `<p class="zoo-empty">Noch leer. Nimm Tiere auf – Rettungstiere sind günstig, brauchen aber Pflege.</p>`}`;
     } else if (tab === "care") {
       const needy = animals.filter((entry) => entry.health < 60 || entry.trust < 40 || entry.happy < 40);
       content = `
-        <div class="zoo-chips">
-          <span class="zoo-chip ${pct(food) < 25 ? "bad" : ""}"><small>${uiIcon("food", 14)} Futter</small><b>${food.length ? `${pct(food)} %` : "kein Napf"}</b></span>
-          <span class="zoo-chip ${pct(water) < 25 ? "bad" : ""}"><small>${uiIcon("water", 14)} Wasser</small><b>${water.length ? `${pct(water)} %` : "kein Trog"}</b></span>
-        </div>
-        <div class="zoo-actions small">
-          <button type="button" data-act="refill">${uiIcon("food", 18)} Auffüllen · ${REFILL_FOOD_COST}/${REFILL_WATER_COST} €</button>
-          <button type="button" data-act="keeper" aria-pressed="${habitat.keeper}" class="${habitat.keeper ? "on" : ""}">${uiIcon("care", 18)} Pfleger ${habitat.keeper ? "an" : "aus"} · ${KEEPER_FEE} €/2 s</button>
-          ${this.showButton(habitat, animals.length, 18)}
-        </div>
-        <h3 class="zoo-h3">Braucht Zuwendung</h3>
-        ${needy.length ? `<div class="zoo-list">${needy.map(row).join("")}</div><p class="zoo-tip">Tier antippen zum Streicheln, Füttern oder zum Tierarzt.</p>` : `<p class="zoo-empty">Allen geht es gut.</p>`}`;
-    } else {
-      content = `
-        <h2 class="zoo-title">${esc(info.name)}</h2>
-        <p class="zoo-blurb">${esc(info.blurb)}</p>
-        <div class="zoo-chips">
-          <span class="zoo-chip"><small>Tiere</small><b>${animals.length} · Platz ${used}/${HABITAT_SPACE}</b></span>
-          <span class="zoo-chip ${pct(food) < 25 ? "bad" : ""}"><small>Futter</small><b>${food.length ? `${pct(food)} %` : "kein Napf"}</b></span>
-          <span class="zoo-chip ${pct(water) < 25 ? "bad" : ""}"><small>Wasser</small><b>${water.length ? `${pct(water)} %` : "kein Trog"}</b></span>
-          <span class="zoo-chip"><small>Besucher</small><b>${zoo?.visitors ?? 0} · +${euro.format(Math.round(zoo?.income ?? 0))} €</b></span>
-        </div>
-        <div class="zoo-iconbar">
-          <button type="button" class="zoo-primary" data-act="build" id="zoo-build" aria-pressed="false" title="Gehege einrichten">${uiIcon("hammer", 22)}<b>Bauen</b></button>
-          <button type="button" data-act="shop" id="zoo-open-shop" title="Tiere aufnehmen">${uiIcon("medal", 22)}<b>Tiere</b></button>
+        <div class="zoo-caregrid">
           <button type="button" data-act="refill" title="Futter und Wasser auffüllen: ${REFILL_FOOD_COST}/${REFILL_WATER_COST} €">${uiIcon("food", 22)}<b>Auffüllen</b><small>${REFILL_FOOD_COST}/${REFILL_WATER_COST} €</small></button>
           <button type="button" data-act="keeper" aria-pressed="${habitat.keeper}" class="${habitat.keeper ? "on" : ""}" title="Pfleger ${KEEPER_FEE} € alle 2 s">${uiIcon("care", 22)}<b>Pfleger ${habitat.keeper ? "an" : "aus"}</b><small>${KEEPER_FEE} €/2 s</small></button>
           ${this.showButton(habitat, animals.length, 22)}
         </div>
-        <h3 class="zoo-h3">Bewohner</h3>
-        ${animals.length ? `<div class="zoo-faces">${animals.map((entry) => `<button type="button" class="zoo-face" data-act="animal" data-id="${entry.id}" title="${esc(entry.name)}">${portrait(entry.species, 26)}<small>${esc(entry.name)}</small></button>`).join("")}</div>` : `<p class="zoo-empty">Noch leer. Nimm Tiere auf – Rettungstiere sind günstig, brauchen aber Pflege.</p>`}`;
+        <h3 class="zoo-h3">Braucht Zuwendung</h3>
+        ${needy.length ? `<div class="zoo-list">${needy.map(row).join("")}</div><p class="zoo-tip">Tier antippen zum Streicheln, Füttern oder zum Tierarzt.</p>` : `<p class="zoo-empty">Allen geht es gut.</p>`}`;
+    } else {
+      const hints: string[] = [];
+      if (!animals.length) hints.push("Noch keine Tiere – im Reiter „Tiere“ aufnehmen.");
+      if (!food.length) hints.push("Kein Futternapf – im Reiter „Gehege“ aufstellen.");
+      else if (pct(food) < 25) hints.push("Futter ist fast leer – im Reiter „Pflege“ auffüllen.");
+      if (!water.length) hints.push("Kein Wassertrog – im Reiter „Gehege“ aufstellen.");
+      else if (pct(water) < 25) hints.push("Wasser ist fast leer – im Reiter „Pflege“ auffüllen.");
+      const sick = animals.filter((entry) => entry.health < 40).length;
+      if (sick) hints.push(`${sick} ${sick === 1 ? "Tier ist" : "Tiere sind"} krank – im Reiter „Pflege“ zum Tierarzt.`);
+      const decor = habitat.items.filter((item) => item.kind !== "food" && item.kind !== "water").length;
+      content = `
+        <ul class="zoo-status ${hints.length ? "" : "good"}">${hints.length ? hints.map((hint) => `<li>${esc(hint)}</li>`).join("") : `<li>✓ Alles in Ordnung${habitat.keeper ? " · Pfleger kümmert sich" : ""}.</li>`}</ul>
+        ${this.fold("about", "Über dieses Gehege", `<p class="zoo-blurb">${esc(info.blurb)}</p>`)}
+        ${this.fold("stats", "Statistik", `
+          <dl class="zoo-kv">
+            <dt>Tiere</dt><dd>${animals.length} · Platz ${used}/${HABITAT_SPACE}</dd>
+            <dt>Einrichtung</dt><dd>${habitat.items.length}/${MAX_ITEMS} (davon ${food.length} Napf, ${water.length} Trog, ${decor} Deko/Spielzeug)</dd>
+            <dt>Pfleger</dt><dd>${habitat.keeper ? "an" : "aus"}</dd>
+            <dt>Tierpark-Besucher</dt><dd>${zoo?.visitors ?? 0} · +${euro.format(Math.round(zoo?.income ?? 0))} € je Schritt</dd>
+          </dl>`)}`;
     }
-    setHtml(this.body, `${this.tabBar(tab, habitat)}${content}`);
+    setHtml(this.body, `${head}${this.tabBar(tab, habitat)}${content}`);
+
+  }
+
+  /** Collapsible section for secondary info; stays open across re-renders. */
+  private fold(id: string, title: string, inner: string): string {
+    return `<details class="zoo-fold" data-fold="${id}"${this.openFolds.has(id) ? " open" : ""}><summary>${title}</summary><div class="zoo-fold-body">${inner}</div></details>`;
   }
 
   /** Schaufütterung: start a keeper show (fills the bowls, guests gather, the animals cheer up). */
@@ -399,10 +425,10 @@ export class ZooView {
     const tabs: [string, string, string][] = [
       ["overview", "Übersicht", uiIcon("overview", 18)],
       ["animals", "Tiere", speciesIcon(first, 18)],
-      ["build", "Bauen", uiIcon("hammer", 18)],
+      ["build", "Gehege", uiIcon("hammer", 18)],
       ["care", "Pflege", uiIcon("care", 18)],
     ];
-    return `<nav class="zoo-tabs" role="tablist" aria-label="Gehege">${tabs.map(([id, label, icon]) => `<button type="button" role="tab" class="zoo-tab${id === active ? " on" : ""}" aria-selected="${id === active}" data-act="ztab" data-tab="${id}">${icon}<b>${label}</b></button>`).join("")}</nav>`;
+    return `<nav class="zoo-tabs" role="tablist" aria-label="Gehege">${tabs.map(([id, label, icon]) => `<button type="button" role="tab" class="zoo-tab${id === active ? " on" : ""}" aria-selected="${id === active}" data-act="ztab" data-tab="${id}"${id === "build" ? ' id="zoo-build"' : ""}>${icon}<b>${label}</b></button>`).join("")}</nav>`;
   }
 
   /** Build mode: furniture palette, turn, remove, done. */
@@ -532,22 +558,19 @@ export class ZooView {
         ${bar("Glück", animal.happy, "happy")}
         ${bar("Vertrauen", animal.trust, "trust")}
         <div class="zoo-care-row">${care}</div>
-        <p class="zoo-story"><b>${uiIcon(ORIGIN_NAME[animal.origin], 18)} ${esc(ORIGIN_INFO[animal.origin].name)}:</b> ${esc(storyText(animal))}</p>
-        <h3 class="zoo-h3">Gene</h3>
-        <div class="zoo-genes">${genes}</div>
-        <h3 class="zoo-h3">Stammbaum</h3>
-        <div class="zoo-tree">
+        ${this.fold(`story-${animal.id}`, "Geschichte", `<p class="zoo-story"><b>${uiIcon(ORIGIN_NAME[animal.origin], 18)} ${esc(ORIGIN_INFO[animal.origin].name)}:</b> ${esc(storyText(animal))}</p>`)}
+        ${this.fold(`genes-${animal.id}`, "Gene", `<div class="zoo-genes">${genes}</div>`)}
+        ${this.fold(`tree-${animal.id}`, "Stammbaum", `<div class="zoo-tree">
           ${grand(father)}${grand(mother)}
           ${animal.family || father || mother
             ? `<div class="zt-row">${node(father, parents[0] || undefined, "Vater")}${node(mother, parents[1] || undefined, "Mutter")}</div>`
             : `<div class="zt-row"><span class="zt-node gone"><small>Herkunft</small><b>${uiIcon(ORIGIN_NAME[animal.origin], 16)} ${esc(ORIGIN_INFO[animal.origin].name)}</b></span></div>`}
           <div class="zt-row self"><span class="zt-node me"><small>${animal.lineage ? `Linie ${esc(animal.lineage)}` : "Gründer"}</small><b>${esc(animal.name)}</b></span></div>
           ${children.length ? `<div class="zt-row kids">${children.map((child) => node(child, undefined, isAdult(child, city.tick) ? "Kind" : "Jungtier")).join("")}</div>` : ""}
-        </div>
-        <h3 class="zoo-h3">Name</h3>
-        <div class="zoo-rename"><input id="zoo-name" maxlength="${NAME_MAX + 4}" value="${esc(animal.name)}" aria-label="Neuer Name" autocomplete="off"><button type="button" data-act="rename">Umbenennen</button></div>
+        </div>`)}
+        ${this.fold(`name-${animal.id}`, "Name &amp; Abgabe", `<div class="zoo-rename"><input id="zoo-name" maxlength="${NAME_MAX + 4}" value="${esc(animal.name)}" aria-label="Neuer Name" autocomplete="off"><button type="button" data-act="rename">Umbenennen</button></div>
         <p class="zoo-name-error" id="zoo-name-error" hidden></p>
-        <button type="button" class="zoo-release ${this.releaseArm === animal.id ? "armed" : ""}" data-act="release">${this.releaseArm === animal.id ? "Wirklich an ein Schutzprojekt abgeben?" : "An Schutzprojekt abgeben"}</button>
+        <button type="button" class="zoo-release ${this.releaseArm === animal.id ? "armed" : ""}" data-act="release">${this.releaseArm === animal.id ? "Wirklich an ein Schutzprojekt abgeben?" : "An Schutzprojekt abgeben"}</button>`)}
       </article>`;
   }
 

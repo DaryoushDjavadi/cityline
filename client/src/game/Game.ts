@@ -214,8 +214,8 @@ const HINTS: Partial<Record<ToolId, string>> = {
   factory: `${BUILDINGS.factory.name}, direkt an einer Straße. ${BUILDINGS.factory.cost} €.`,
   plant: `${BUILDINGS.plant.name}, direkt an einer Straße. ${BUILDINGS.plant.cost} €.`,
   farm: `${BUILDINGS.farm.name}. Startet mit Getreide. Im Infofenster Tiere kaufen oder Hof verbessern. ${BUILDINGS.farm.cost} €.`,
-  line: `Stromleitung: klicken und L ziehen. Kosten am Zeiger. Bestehende Leitungen und versorgte Gebäude sind Anschluss. Rechtsklick reißt nur die Leitung ab.`,
-  pipe: `Wasserrohr: klicken und L ziehen. Kosten am Zeiger. Bestehende Rohre und versorgte Gebäude sind Anschluss. Rechtsklick reißt nur das Rohr ab.`,
+  line: `Versorgungsleitung für Strom und Wasser: klicken und L ziehen. Kosten am Zeiger. Bestehende Leitungen und versorgte Gebäude sind Anschluss. Rechtsklick reißt nur die Leitung ab.`,
+  pipe: `Versorgungsleitung für Strom und Wasser: klicken und L ziehen. Kosten am Zeiger. Bestehende Leitungen und versorgte Gebäude sind Anschluss. Rechtsklick reißt nur die Leitung ab.`,
   rail: `Einschienenbahn: Gleis auf Stelzen ziehen (gerade oder mit einer Ecke), auch über Straßen, Häuser und Wasser. ${RAIL_COST} € pro Feld, über Wasser ${RAIL_COST_WATER} €. Rechtsklick reißt Gleis ab.`,
   railstation: `Haltestelle auf ein Gleisfeld setzen. ${RAIL_STATION_COST.toLocaleString("de-DE")} €. Ab zwei Haltestellen an einem Gleis pendelt ein Zug. Bewohner im Umkreis fahren mit und zahlen Fahrkarten.`,
   railerase: "Gleis abreißen: ziehen. Eine Haltestelle verschwindet zuerst, ein zweiter Zug über dasselbe Feld nimmt das Gleis mit.",
@@ -1709,7 +1709,7 @@ export class Game {
   }
 
   private cursorLabel(): string {
-    if (this.erasing) return this.tool === "pipe" ? "Rohr abreißen" : this.tool === "rail" || this.tool === "railerase" ? "Gleis abreißen" : "Leitung abreißen";
+    if (this.erasing) return this.tool === "rail" || this.tool === "railerase" ? "Gleis abreißen" : "Leitung abreißen";
     if (this.tool === "rail") {
       const priced = this.strokePrice(this.strokeCells());
       return priced.n > 0 ? `Gleis · ${priced.cost.toLocaleString("de-DE")} €` : "Gleis";
@@ -1757,9 +1757,7 @@ export class Game {
       }
       const cost = n * this.cost();
       const stats = buildMeta(this.city).stats;
-      const cap = this.tool === "line"
-        ? `Netz ${stats.powerUsed}/${stats.powerCapacity}`
-        : `Netz ${stats.waterUsed}/${stats.waterCapacity}`;
+      const cap = `Strom ${stats.powerUsed}/${stats.powerCapacity} · Wasser ${stats.waterUsed}/${stats.waterCapacity}`;
       return `${n} Feld${n === 1 ? "" : "er"} · ${cost.toLocaleString("de-DE")} € · ${cap}`;
     }
     if (index >= 0 && BUILDINGS[this.tool as keyof typeof BUILDINGS]) {
@@ -1860,7 +1858,8 @@ export class Game {
         return;
       }
       if (event.key === "p" || event.key === "P") {
-        this.setTool("pipe");
+        // 0.135: one combined utility line for power and water.
+        this.setTool("line");
         return;
       }
       if (event.key === "j" || event.key === "J") {
@@ -2431,8 +2430,7 @@ export class Game {
     if (this.tool === "fill") return "Aufschütten";
     if (this.tool === "flatten") return "Einebenen";
     if (this.tool === "raise") return "Anheben";
-    if (this.tool === "line") return "Stromleitung";
-    if (this.tool === "pipe") return "Wasserrohr";
+    if (this.tool === "line" || this.tool === "pipe") return "Leitung";
     if (this.tool === "rail") return "Gleis";
     if (this.tool === "railstation") return "Haltestelle";
     if (this.tool === "railerase") return "Gleis abreißen";
@@ -2503,8 +2501,7 @@ export class Game {
     if (this.tool === "raise") return COST.raise;
     const building = BUILDINGS[this.tool as keyof typeof BUILDINGS];
     if (building) return building.cost;
-    if (this.tool === "line") return COST.line;
-    if (this.tool === "pipe") return COST.pipe;
+    if (this.tool === "line" || this.tool === "pipe") return COST.line;
     if (this.tool === "rail") return RAIL_COST;
     if (this.tool === "railstation") return RAIL_STATION_COST;
     if (this.tool === "railerase") return 0;
@@ -3087,8 +3084,11 @@ export class Game {
     if (isRoad(this.city, index)) parts.push("Straße");
     const railText = this.railDescription(index);
     if (railText) parts.push(railText);
-    if (isLine(this.city, index)) parts.push((this.city.utility[index] & POWER_BIT) !== 0 ? "Stromleitung aktiv" : "Stromleitung ohne Strom");
-    if (isPipe(this.city, index)) parts.push((this.city.utility[index] & WATER_BIT) !== 0 ? "Rohr mit Wasser" : "Rohr ohne Wasser");
+    if (isLine(this.city, index) || isPipe(this.city, index)) {
+      const power = (this.city.utility[index] & POWER_BIT) !== 0;
+      const water = (this.city.utility[index] & WATER_BIT) !== 0;
+      parts.push(power && water ? "Leitung aktiv · Strom · Wasser" : power ? "Leitung aktiv · Strom" : water ? "Leitung aktiv · Wasser" : "Leitung ohne Versorgung");
+    }
     const service = serviceInfo(this.city.services[index]);
     if (service) parts.push(service.name);
     if (this.city.zones[index] === Zone.Residential) parts.push(`Wohnen Stufe ${this.city.levels[index]}`);

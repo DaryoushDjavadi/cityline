@@ -384,8 +384,7 @@ export function placeBlockReason(
     if ((!lampOnly && city.services[index] !== ServiceKind.None) || city.levels[index] > 0 || city.zones[index] !== Zone.None) {
       return "Feld ist belegt.";
     }
-    if (action === "line" && isLine(city, index)) return "Hier liegt schon eine Stromleitung.";
-    if (action === "pipe" && isPipe(city, index)) return "Hier liegt schon ein Wasserrohr.";
+    if ((action === "line" || action === "pipe") && (isLine(city, index) || isPipe(city, index))) return "Hier liegt schon eine Leitung.";
     return "Leitung geht hier nicht.";
   }
   if (action === "bulldoze") return "Hier gibt es nichts abzureißen.";
@@ -483,11 +482,11 @@ export function canPlace(
   }
   if (action === "line") {
     const free = city.services[index] === ServiceKind.None || city.services[index] === ServiceKind.Lamp;
-    return free && city.levels[index] === 0 && city.zones[index] === Zone.None && !isLine(city, index);
+    return free && city.levels[index] === 0 && city.zones[index] === Zone.None && !isLine(city, index) && !isPipe(city, index);
   }
   if (action === "pipe") {
     const free = city.services[index] === ServiceKind.None || city.services[index] === ServiceKind.Lamp;
-    return free && city.levels[index] === 0 && city.zones[index] === Zone.None && !isPipe(city, index);
+    return free && city.levels[index] === 0 && city.zones[index] === Zone.None && !isLine(city, index) && !isPipe(city, index);
   }
   if (action === "zone") {
     const zone = extra?.zone ?? Zone.None;
@@ -574,8 +573,7 @@ function costOf(action: PlaceAction, kind?: ServiceId, mode?: "flat" | "raise"):
   if (action === "fill") return COST.fill;
   if (action === "sculpt") return mode === "raise" ? COST.raise : COST.flatten;
   if (action === "zone") return COST.zone;
-  if (action === "line") return COST.line;
-  if (action === "pipe") return COST.pipe;
+  if (action === "line" || action === "pipe") return COST.line;
   if (action === "service") return serviceInfo(kind ?? 0)?.cost ?? 0;
   return 0;
 }
@@ -718,19 +716,21 @@ export function applyCommand(city: CityState, command: Command): ApplyResult {
 
   if (command.type === "strip") {
     if (command.layer === "rail") return stripRail(city, command.cells);
-    const layer = command.layer === "pipe" ? city.pipes : city.lines;
+    // 0.135: one combined utility line; stripping either old layer removes it for both.
     for (const index of uniqueCells(command.cells)) {
-      if (!isLink(layer, index)) {
+      if (!isLine(city, index) && !isPipe(city, index)) {
         rejected.push(index);
         reason ??= "rejected";
         continue;
       }
       city.funds += 5;
-      layer[index] = 0;
+      city.lines[index] = 0;
+      city.pipes[index] = 0;
       applied.push(index);
     }
     if (applied.length === 0) return { ok: false, reason: reason ?? "rejected", spent: 0, applied, rejected };
-    recomputeAround(city, layer, applied);
+    recomputeAround(city, city.lines, applied);
+    recomputeAround(city, city.pipes, applied);
     city.revision += 1;
     return { ok: true, spent: 0, applied, rejected };
   }
@@ -843,9 +843,9 @@ export function applyCommand(city: CityState, command: Command): ApplyResult {
         const next = Math.min(SCULPT_RAISE_MAX, sculptRaise(current) + 1);
         city.sculpt[index] = (current & ~0b1110) | (next << SCULPT_RAISE_SHIFT) | SCULPT_FLAT;
       }
-    } else if (command.type === "line") {
+    } else if (command.type === "line" || command.type === "pipe") {
+      // Combined "Versorgungsleitung" (old "pipe" commands from older clients build the same line).
       city.lines[index] = ROAD_FLAG;
-    } else if (command.type === "pipe") {
       city.pipes[index] = ROAD_FLAG;
     } else if (command.type === "zone") {
       releaseWork(city, index);
@@ -868,8 +868,7 @@ export function applyCommand(city: CityState, command: Command): ApplyResult {
       } else {
         if (isBridge(city, index)) city.funds += Math.floor(COST.bridge / 3);
         else if (isRoad(city, index)) city.funds += Math.floor(COST.road / 3);
-        else if (isLine(city, index)) city.funds += 5;
-        else if (isPipe(city, index)) city.funds += 5;
+        else if (isLine(city, index) || isPipe(city, index)) city.funds += 5;
         else if (city.services[index] !== ServiceKind.None) city.funds += Math.floor((serviceInfo(city.services[index])?.cost ?? 0) / 5);
         else if (city.levels[index] > 0) city.funds += refundForLevel(city.zones[index], city.levels[index]);
         city.roads[index] = 0;
@@ -888,8 +887,10 @@ export function applyCommand(city: CityState, command: Command): ApplyResult {
   if (applied.length === 0) return { ok: false, reason: reason ?? "rejected", spent: 0, applied, rejected };
   if (command.type === "fill") ensureBeaches(city);
   if (command.type === "road" || command.type === "bridge" || command.type === "bulldoze") recomputeAround(city, city.roads, cells);
-  if (command.type === "line" || command.type === "bulldoze") recomputeAround(city, city.lines, cells);
-  if (command.type === "pipe" || command.type === "bulldoze") recomputeAround(city, city.pipes, cells);
+  if (command.type === "line" || command.type === "pipe" || command.type === "bulldoze") {
+    recomputeAround(city, city.lines, cells);
+    recomputeAround(city, city.pipes, cells);
+  }
   city.funds -= spent;
   if (bonus > 0) city.funds = Math.min(5_000_000, city.funds + bonus);
   city.revision += 1;
