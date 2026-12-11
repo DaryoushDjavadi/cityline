@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.136",
+    at: "11. Dez 2026, 23:40 Uhr",
+    title: "Besucher folgen ohne Menü im Weg, Ich-Sicht, Strom- und Wassernetz korrigiert",
+    items: [
+      "Besucher folgen: Wenn du im Gast-Fenster auf „Folgen“ tippst, klappt das Fenster zu einer kleinen Leiste am oberen Rand zusammen (Name, Stimmung, „Ich-Sicht“ und „Folgen beenden“). Der Besucher bleibt frei in der Bildmitte sichtbar. Ein Tipp auf die Leiste öffnet das Fenster wieder, mit „–“ klappt es wieder ein, „Folgen beenden“ löst die Kamera.",
+      "Ich-Sicht beim Folgen (optional): Mit „Ich-Sicht“ sitzt die Kamera auf Augenhöhe des Besuchers und dreht sich weich mit seiner Blickrichtung mit, beim Gehen, Anstehen oder Sitzen. Der eigene Besucher ist dabei ausgeblendet. „Verfolgen“ bringt dich zurück in die Ansicht von hinten.",
+      "Stromnetz/Wassernetz: Öffentliche Gebäude (Schule, Klinik, Polizei, Feuerwehr, Park, Rathaus, Wahrzeichen …) neben einer Leitung oder Straßenlaterne bekamen bisher keinen Strom und kein Wasser. Jetzt werden sie versorgt, ebenso frisch ausgewiesene, noch leere Felder neben einem versorgten Gebäude.",
+      "Overlay: In der gelben Strom- und blauen Wasseransicht leuchten jetzt alle Gebäude, auch öffentliche und Wahrzeichen, sowie versorgte ausgewiesene Felder. Nicht versorgte Gebäude bleiben rot.",
+    ],
+  },
+  {
     version: "0.135",
     at: "10. Dez 2026, 23:05 Uhr",
     title: "Gehege-Menü aufgeräumt, eine Versorgungsleitung, Bewohner laufen sichtbar, Park-Kopfleiste",

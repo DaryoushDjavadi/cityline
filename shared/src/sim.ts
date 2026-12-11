@@ -286,8 +286,9 @@ function supplyNetwork(city: CityState, kind: number, bit: number, capacityEach:
       grew = false;
       for (let index = 0; index < count; index += 1) {
         if ((city.utility[index] & bit) !== 0) continue;
-        if (!isSupplyBuilding(city, index)) continue;
-        if (!touchesSuppliedNeighbor(city, index, bit)) continue;
+        // Civic/zoned buildings and freshly zoned (still empty) cells next to a supplied building or live line.
+        if (!isSupplyBuilding(city, index) && !(city.zones[index] !== Zone.None && !isRoad(city, index))) continue;
+        if (!touchesSuppliedNeighbor(city, index, bit, layer)) continue;
         const use = city.zones[index] !== Zone.None && city.levels[index] > 0 ? utilityUse(city.zones[index], city.levels[index]) : 0;
         if (use > 0 && use > remaining) continue;
         city.utility[index] |= bit;
@@ -305,7 +306,7 @@ function supplyNetwork(city: CityState, kind: number, bit: number, capacityEach:
   }
 }
 
-function touchesSuppliedNeighbor(city: CityState, index: number, bit: number): boolean {
+function touchesSuppliedNeighbor(city: CityState, index: number, bit: number, layer: Uint8Array): boolean {
   const { x, y } = cellCoords(city, index);
   for (const dir of AROUND) {
     const nx = x + dir.dx;
@@ -314,6 +315,9 @@ function touchesSuppliedNeighbor(city: CityState, index: number, bit: number): b
     const next = cellIndex(city, nx, ny);
     if ((city.utility[next] & bit) === 0) continue;
     if (isSupplyBuilding(city, next)) return true;
+    // A live line (or street lamp for power) right next to a building supplies it, also without a zoned neighbour.
+    if (isLink(layer, next)) return true;
+    if (bit === POWER_BIT && city.services[next] === ServiceKind.Lamp) return true;
     if (city.services[next] === (bit === POWER_BIT ? ServiceKind.Power : ServiceKind.Water)) return true;
   }
   return false;

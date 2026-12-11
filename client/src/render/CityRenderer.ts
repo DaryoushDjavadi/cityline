@@ -855,13 +855,13 @@ export class CityRenderer {
         }
       }
 
-      if (overlays.power && (city.levels[index] > 0 || city.services[index] === ServiceKind.Power || isHubService(city.services[index]))) {
+      if (overlays.power && (city.levels[index] > 0 || city.services[index] === ServiceKind.Power || isCivicSupply(city.services[index]) || ((city.utility[index] & POWER_BIT) !== 0 && city.zones[index] !== Zone.None && !isRoad(city, index)))) {
         const live = (city.utility[index] & POWER_BIT) !== 0;
         const surface = cellSurface(city, index);
         this.putEuler(this.power, powerCount, world.x, surface.elev + 0.4, world.z, CELL_SIZE * 0.86, 0.55, CELL_SIZE * 0.86, surface.rx, 0, surface.rz, live ? 0xffe08a : 0x8a3d36);
         powerCount += 1;
       }
-      if (overlays.water && (city.levels[index] > 0 || city.services[index] === ServiceKind.Water || isHubService(city.services[index]))) {
+      if (overlays.water && (city.levels[index] > 0 || city.services[index] === ServiceKind.Water || isCivicSupply(city.services[index]) || ((city.utility[index] & WATER_BIT) !== 0 && city.zones[index] !== Zone.None && !isRoad(city, index)))) {
         const live = (city.utility[index] & WATER_BIT) !== 0;
         const surface = cellSurface(city, index);
         this.putEuler(this.water, waterCount, world.x, surface.elev + 0.28, world.z, CELL_SIZE * 0.78, 0.42, CELL_SIZE * 0.78, surface.rx, 0, surface.rz, live ? 0x6cbcf0 : 0x4a5a66);
@@ -3138,6 +3138,11 @@ function cityServiceModel(kind: number): { key: string; height: number } | null 
 
 function isHubService(kind: number): boolean {
   return kind === ServiceKind.Airport || kind === ServiceKind.Harbor;
+}
+
+/** Any standing service building that takes power/water (civic, landmark, hub), not plants, lamps or zoo parts. */
+function isCivicSupply(kind: number): boolean {
+  return kind !== ServiceKind.None && kind !== ServiceKind.Lamp && kind !== ServiceKind.Power && kind !== ServiceKind.Water && kind !== ServiceKind.TierparkPart;
 }
 
 const BOAT_SEA_Y = -0.22;

@@ -14,6 +14,8 @@ export interface GuestPanelHooks {
   sound: (cue: Cue) => void;
   /** Camera follows the guest (true) or stops (false). */
   follow: (on: boolean) => void;
+  /** Camera at the visitor's eyes (true) or behind them again (false); only while following. */
+  ego: (on: boolean) => void;
   closed: () => void;
 }
 
@@ -24,6 +26,10 @@ export class GuestPanel {
   private id = -1;
   private tab: Tab = "status";
   private following = false;
+  /** While following: the window is folded to a small bar so the visitor stays in view. */
+  private mini = false;
+  /** While following: first-person view from the visitor's eyes. */
+  private egoOn = false;
   private last = "";
   private lastAt = 0;
 
@@ -48,9 +54,17 @@ export class GuestPanel {
     return this.open && this.following;
   }
 
+  /** First-person view of the followed visitor is on. */
+  get ego(): boolean {
+    return this.open && this.following && this.egoOn;
+  }
+
   show(id: number): void {
     this.id = id;
     this.following = false;
+    this.mini = false;
+    this.egoOn = false;
+    this.el.classList.remove("mini");
     this.el.hidden = false;
     this.last = "";
     this.lastAt = 0;
@@ -60,8 +74,12 @@ export class GuestPanel {
     if (!this.open) return;
     this.el.hidden = true;
     this.id = -1;
+    if (this.egoOn) this.hooks.ego(false);
     if (this.following) this.hooks.follow(false);
     this.following = false;
+    this.mini = false;
+    this.egoOn = false;
+    this.el.classList.remove("mini");
     this.hooks.closed();
   }
 
@@ -87,6 +105,8 @@ export class GuestPanel {
 
   private render(walker: Walker | null, ctx: GuestContext): void {
     let html: string;
+    if (!walker && this.following) this.stopFollow();
+    this.el.classList.toggle("mini", this.mini && !!walker);
     if (!walker) {
       html = `<div class="gp-head"><b>Gast</b><button type="button" class="pk-x" data-act="gp-close" aria-label="Schließen">×</button></div><p class="gp-gone">Dieser Gast hat den Park verlassen.</p>`;
     } else {
@@ -114,12 +134,23 @@ export class GuestPanel {
       const thoughts = guestThoughts(walker, ctx)
         .map((entry) => `<li class="${entry.tone}"><span>${entry.icon}</span><p>${entry.text}</p></li>`)
         .join("");
+      if (this.mini) {
+        html = `
+          <span class="gp-face" title="${guestMoodName(walker.happy)}">${moodIcon(walker.happy >= 80 ? "thrilled" : walker.happy >= 50 ? "happy" : walker.happy >= 25 ? "sad" : "angry", 28)}</span>
+          <div class="gp-mini-who"><b>${walker.name}</b><small>${this.egoOn ? "Ich-Sicht" : "Folgt"} · Tippen für Fenster</small></div>
+          <button type="button" class="gp-ego${this.egoOn ? " on" : ""}" data-act="gp-ego" aria-pressed="${this.egoOn}" title="${this.egoOn ? "Zurück zur Verfolgeransicht" : "Aus den Augen des Besuchers sehen"}">${this.egoOn ? "Verfolgen" : "Ich-Sicht"}</button>
+          <button type="button" class="gp-stop" data-act="gp-stop" title="Kamera löst sich vom Besucher">Folgen beenden</button>`;
+        if (html === this.last) return;
+        this.last = html;
+        this.el.innerHTML = drawn(html);
+        return;
+      }
       html = `
-        <div class="gp-head"><b>${walker.name}</b><button type="button" class="pk-x" data-act="gp-close" aria-label="Schließen">×</button></div>
+        <div class="gp-head"><b>${walker.name}</b>${this.following ? `<button type="button" class="pk-x gp-fold" data-act="gp-min" aria-label="Einklappen" title="Einklappen, Besucher weiter folgen">–</button>` : ""}<button type="button" class="pk-x" data-act="gp-close" aria-label="Schließen">×</button></div>
         <div class="gp-top">
           <span class="gp-face" title="${guestMoodName(walker.happy)}">${portrait}</span>
           <div class="gp-who"><small>${face} ${guestMoodName(walker.happy)}</small><span>${euro.format(walker.cash)} € im Geldbeutel</span></div>
-          <button type="button" class="gp-follow${this.following ? " on" : ""}" data-act="gp-follow" aria-pressed="${this.following}" title="Die Kamera folgt diesem Gast">${toolIcon("select", 16)} Folgen</button>
+          <div class="gp-actions"><button type="button" class="gp-follow${this.following ? " on" : ""}" data-act="gp-follow" aria-pressed="${this.following}" title="Die Kamera folgt diesem Gast">${toolIcon("select", 16)} ${this.following ? "Folgen beenden" : "Folgen"}</button>${this.following ? `<button type="button" class="gp-follow gp-ego${this.egoOn ? " on" : ""}" data-act="gp-ego" aria-pressed="${this.egoOn}" title="Aus den Augen des Besuchers sehen">${this.egoOn ? "Verfolgen" : "Ich-Sicht"}</button>` : ""}</div>
         </div>
         <div class="gp-tabs" role="tablist">
           <button type="button" role="tab" class="${this.tab === "status" ? "on" : ""}" data-act="gp-tab" data-tab="status" aria-selected="${this.tab === "status"}">Status</button>
@@ -134,7 +165,11 @@ export class GuestPanel {
 
   private onClick(event: Event): void {
     const target = (event.target as HTMLElement).closest<HTMLElement>("[data-act]");
-    if (!target) return;
+    if (!target) {
+      // Tap on the folded bar: the full window comes back (the camera keeps following).
+      if (this.mini && this.following) this.setMini(false);
+      return;
+    }
     const act = target.dataset.act;
     if (act === "gp-close") {
       this.hooks.sound("click");
@@ -145,11 +180,46 @@ export class GuestPanel {
       this.lastAt = 0;
       this.hooks.sound("click");
     } else if (act === "gp-follow") {
-      this.following = !this.following;
-      this.hooks.follow(this.following);
+      if (this.following) this.stopFollow();
+      else {
+        this.following = true;
+        this.hooks.follow(true);
+        this.mini = true; // fold the window away so the followed visitor stays in view
+      }
+      this.last = "";
+      this.lastAt = 0;
+      this.hooks.sound("click");
+    } else if (act === "gp-stop") {
+      this.stopFollow();
+      this.hooks.sound("click");
+    } else if (act === "gp-min") {
+      this.setMini(true);
+      this.hooks.sound("click");
+    } else if (act === "gp-ego") {
+      this.egoOn = !this.egoOn;
+      this.hooks.ego(this.egoOn);
       this.last = "";
       this.lastAt = 0;
       this.hooks.sound("click");
     }
+  }
+
+  private setMini(on: boolean): void {
+    this.mini = on;
+    this.el.classList.toggle("mini", on);
+    this.last = "";
+    this.lastAt = 0;
+  }
+
+  /** "Folgen beenden": camera is free again, the full window stays open. */
+  private stopFollow(): void {
+    if (this.egoOn) this.hooks.ego(false);
+    if (this.following) this.hooks.follow(false);
+    this.egoOn = false;
+    this.following = false;
+    this.mini = false;
+    this.el.classList.remove("mini");
+    this.last = "";
+    this.lastAt = 0;
   }
 }

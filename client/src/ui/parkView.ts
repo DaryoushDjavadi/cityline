@@ -12,6 +12,7 @@ import {
   JANITOR,
   MECH,
   type GuestContext,
+  type Walker,
   hireAction,
   reserveByRole,
   litterShare,
@@ -412,7 +413,14 @@ export class ParkView {
     this.guestPanel = new GuestPanel({
       sound: (cue) => this.hooks.sound(cue),
       follow: () => {},
-      closed: () => this.scene?.selectGuest(-1),
+      ego: (on) => {
+        if (on) return;
+        this.endGuestEgo();
+      },
+      closed: () => {
+        this.endGuestEgo();
+        this.scene?.selectGuest(-1);
+      },
     });
     this.walk = new WalkMode({
       eye: WALK_EYE,
@@ -922,7 +930,50 @@ export class ParkView {
     }
     if (this.guestPanel.follows && !this.walk.active && scene.ridingId < 0) {
       const at = scene.guestWorld(id);
-      if (at) scene.lookAt(at.x, at.z);
+      if (this.guestPanel.ego) {
+        // Ich-Sicht: camera at the visitor's eyes, turning smoothly with their heading.
+        if (at) this.guestEgo(scene, walker, at);
+        else if (this.egoPose) scene.setWalkPose(this.egoPose.x, this.egoPose.y, this.egoPose.z, this.egoPose.yaw, this.egoPose.pitch);
+      } else {
+        if (this.egoPose) this.endGuestEgo();
+        if (at) scene.lookAt(at.x, at.z);
+      }
+    }
+  }
+
+  /** Last eye pose of the first-person follow view (null while it is off). */
+  private egoPose: { x: number; y: number; z: number; yaw: number; pitch: number } | null = null;
+
+  private guestEgo(scene: ParkScene, walker: Walker, at: { x: number; z: number }): void {
+    const heading = scene.walkerWorld(walker).heading;
+    // Walk camera yaw 0 looks along −z; visitors face +z at heading 0.
+    const want = heading + Math.PI;
+    const prev = this.egoPose;
+    let yaw = want;
+    if (prev) {
+      let diff = (want - prev.yaw) % (Math.PI * 2);
+      if (diff > Math.PI) diff -= Math.PI * 2;
+      else if (diff < -Math.PI) diff += Math.PI * 2;
+      yaw = prev.yaw + diff * 0.12;
+    }
+    const sit = walker.state === "sit";
+    const y = (sit ? 1.0 : 1.45) + (walker.state === "walk" ? Math.abs(Math.sin(performance.now() / 1000 * Math.PI * 5.5 + walker.id)) * 0.04 : 0);
+    this.egoPose = { x: at.x, y, z: at.z, yaw, pitch: -0.05 };
+    scene.setEgoGuest(walker.id);
+    scene.setWalkPose(at.x, y, at.z, yaw, -0.05);
+  }
+
+  /** Back to the normal park camera after the first-person follow view (the follow target stays in focus). */
+  private endGuestEgo(): void {
+    if (!this.egoPose) return;
+    const last = this.egoPose;
+    this.egoPose = null;
+    const scene = this.scene;
+    if (!scene) return;
+    scene.setEgoGuest(-1);
+    if (!this.walk.active) {
+      scene.endWalk();
+      scene.lookAt(last.x, last.z);
     }
   }
 
