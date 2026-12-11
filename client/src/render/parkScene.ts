@@ -1057,6 +1057,13 @@ export class ParkScene {
   }
 
   /** Mark a visitor (blue ring under it); −1 clears. */
+  /** Visitor whose own mesh is hidden while the camera sits in their eyes (-1 = none). */
+  private egoGuest = -1;
+
+  setEgoGuest(id: number): void {
+    this.egoGuest = id;
+  }
+
   selectGuest(id: number): void {
     this.guest = id;
     if (id < 0) this.guestRing.visible = false;
@@ -1125,7 +1132,7 @@ export class ParkScene {
       this.ring.scale.setScalar(r * (1 + Math.sin(this.time * 4) * 0.05));
     }
     const guest = this.guest >= 0 ? this.crowd.walkers.find((walker) => walker.id === this.guest) : undefined;
-    this.guestRing.visible = !!guest && guest.state !== "gone" && guest.state !== "ride";
+    this.guestRing.visible = !!guest && guest.state !== "gone" && guest.state !== "ride" && guest.id !== this.egoGuest;
     if (guest && this.guestRing.visible) {
       const at = this.walkerWorld(guest);
       this.guestRing.position.set(at.x, 0.1, at.z);
@@ -1148,7 +1155,7 @@ export class ParkScene {
     const used = this.walkerUsed;
     used.clear();
     for (const walker of this.crowd.walkers) {
-      if (walker.state === "gone" || walker.state === "ride") continue;
+      if (walker.state === "gone" || walker.state === "ride" || walker.id === this.egoGuest) continue;
       const gait = Math.floor(this.time * 5.5 + walker.id * 0.7);
       const pose = walker.state === "sit" ? "sit" : walker.state === "walk" ? (gait % 2 ? "walkL" : "walkR") : "idle";
       const at = this.walkerWorld(walker);

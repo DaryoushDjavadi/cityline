@@ -5597,6 +5597,21 @@ body[data-look="shot"] #guest-panel { display: none !important; }
 #guest-panel .gp-thoughts li.good { border-left: 3px solid #8fdc78; }
 #guest-panel .gp-thoughts li.bad { border-left: 3px solid #ee7a5a; }
 #guest-panel .gp-thoughts li p { margin: 0; }
+/* 0.136: Folgen: folded bar at the top edge so the followed visitor in the middle stays free. */
+#guest-panel .gp-actions { display: flex; flex-direction: column; gap: 4px; }
+#guest-panel .gp-fold { width: 32px; font-weight: 700; }
+#guest-panel.mini {
+  flex-direction: row; align-items: center; gap: 8px; padding: 6px 8px; max-height: none; overflow: visible; cursor: pointer; width: auto; max-width: calc(100vw - 16px);
+  left: 50%; right: auto; transform: translateX(-50%);
+}
+#guest-panel.mini .gp-face { width: 34px; height: 34px; flex: none; border-radius: 8px; border-width: 1px; }
+#guest-panel.mini .gp-face svg { width: 26px; height: 26px; }
+#guest-panel .gp-mini-who { display: flex; flex-direction: column; min-width: 0; flex: 1; line-height: 1.2; }
+#guest-panel .gp-mini-who b { font-size: 13px; color: #ffe9b8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#guest-panel .gp-mini-who small { font-size: 10.5px; color: rgba(246, 236, 216, 0.65); white-space: nowrap; }
+#guest-panel.mini button { min-height: 36px; padding: 0 10px; border-radius: 9px; cursor: pointer; font: inherit; font-size: 12px; font-weight: 700; white-space: nowrap; color: #fff4dc; border: 1px solid rgba(232, 205, 150, 0.45); background: rgba(255, 240, 210, 0.1); }
+#guest-panel.mini .gp-ego.on { background: rgba(120, 200, 110, 0.3); border-color: rgba(160, 225, 140, 0.75); }
+#guest-panel.mini .gp-stop { background: rgba(200, 80, 64, 0.35); border-color: rgba(238, 122, 90, 0.7); }
 #guest-panel .gp-gone { margin: 6px 14px 4px; font-size: 13px; color: rgba(246, 236, 216, 0.8); }
 .rp-care { margin: 0 0 8px; padding: 7px 10px; border-radius: 10px; font-size: 12.5px; background: rgba(255, 240, 210, 0.08); border: 1px solid rgba(232, 205, 150, 0.25); }
 .rp-care.bad { background: rgba(220, 90, 70, 0.28); border-color: rgba(240, 120, 100, 0.7); }
@@ -5620,6 +5635,7 @@ button[data-act="show"] small { font-size: 10.5px; opacity: 0.75; }
 .stf-mrow .stf-who { flex: 1; min-width: 0; }
 @media (max-width: 760px) {
   #guest-panel { left: 8px; right: 8px; top: 62px; bottom: auto; width: auto; max-height: 46vh; }
+  #guest-panel.mini { left: 8px; right: 8px; transform: none; max-width: none; max-height: none; }
 }
 
 /* ---------------------------------------------------------------- 0.135 Park-Kopfleiste: eine Zeile (RCT3-artig)
