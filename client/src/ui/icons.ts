@@ -197,6 +197,7 @@ for (const [emoji, name] of Object.entries(EMOJI2)) EMOJI[emoji] = () => svg(HAB
 
 /** Feedback board: new drawn icons (sign board, star for wishes, angry face for complaints). */
 const FB_EXTRA: Record<string, string> = {
+  parking: `<rect x="3.5" y="3.5" width="17" height="17" rx="3.4" fill="#2f6fd0"/><path d="M9.6 17V7.4h3.2a2.9 2.9 0 010 5.8H9.6" fill="none" stroke="#fff" stroke-width="2.2"/>`,
   board: `<path d="M4 4h16v11H4z" fill="#d9a85e"/><path d="M7 8h10M7 11.4h6.4" fill="none" stroke="#6a4a22" stroke-width="1.6"/><path d="M8 15v6M16 15v6" fill="none" stroke="#8a5a2c" stroke-width="2.2"/><circle cx="6" cy="6" r=".9" fill="${OUT}" stroke="none"/><circle cx="18" cy="6" r=".9" fill="${OUT}" stroke="none"/>`,
   star: `<path d="M12 2.6l2.8 5.8 6.4.9-4.6 4.5 1.1 6.3L12 17l-5.7 3.1 1.1-6.3L2.8 9.3l6.4-.9z" fill="#f2c22e"/><path d="M9.6 8.8l2.4-4" fill="none" stroke="#fff3b8" stroke-width="1.2"/>`,
   angry: face("#e8704a", `<path d="M7.8 16.4c1.2-2.6 7.2-2.6 8.4 0" fill="none"/>`, "", `<path d="M6.4 6.4l3.6 1.8M17.6 6.4L14 8.2" fill="none" stroke-width="1.8"/>`),

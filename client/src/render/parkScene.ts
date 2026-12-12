@@ -30,7 +30,6 @@ import {
   type ParkObject,
   type Walker,
   type ZooState,
-  climateAt,
   type Climate,
 } from "../../../shared/src/index.ts";
 import { goldenAmount, nightAmount, sunElevation } from "./look.ts";
@@ -40,7 +39,9 @@ import { HabitatDressing, SPOT_SIZE, itemScale, spotFromOffset, spotOffset } fro
 import { StyleFx } from "./styleFx.ts";
 import { boothGeometry, borderGeometry, noticeBoardGeometry, outerTreeGeometry, parkObjectGeometry } from "./parkModels.ts";
 import { rng, setWindTime, swayMaterial, tuftGeometry } from "./zooDecor.ts";
-import { CoasterLayer } from "./coasterLayer.ts";
+import { CoasterLayer, type RideSound } from "./coasterLayer.ts";
+import { ParkNightLights, type ParkLightLayout } from "./parkNightLights.ts";
+import { orbitSens, panSens, viewClimate, zoomSens } from "../game/devPrefs.ts";
 import { FlatLayer } from "./flatLayer.ts";
 import { StaffLayer } from "./staffLayer.ts";
 import { RideCareLayer } from "./rideCareLayer.ts";
@@ -416,6 +417,8 @@ export class ParkScene {
     this.ghostModel.renderOrder = 4;
     this.scene.add(this.ghost, this.ghostBox, this.ghostModel);
 
+    this.nightLights = new ParkNightLights(low);
+    this.scene.add(this.nightLights.group);
     this.zoo = new ZooLayer(this.scene, 1);
     this.coasters = new CoasterLayer(this.scene, this.material, low);
     this.flats = new FlatLayer(this.scene, this.material);
@@ -455,6 +458,11 @@ export class ParkScene {
   }
 
   private readonly border: THREE.InstancedMesh;
+  /** 0.137: lanterns, stall glow, ride lights, steam and gate flags. */
+  private readonly nightLights: ParkNightLights;
+  /** 0.137: smoothed on-screen pose per visitor (no heading snaps at eye height, gentle avoidance). */
+  private readonly walkerVis = new Map<number, { x: number; z: number; h: number }>();
+  private readonly avoidGrid = new Map<number, number[]>();
 
   resize(width: number, height: number): void {
     this.width = Math.max(1, width);
@@ -646,6 +654,7 @@ export class ParkScene {
     this.paths.count = paths;
     this.paths.instanceMatrix.needsUpdate = true;
     if (this.paths.instanceColor) this.paths.instanceColor.needsUpdate = true;
+    this.nightLights.setLayout(this.lightLayout(park.entrance));
     this.curbs.count = curbs;
     this.curbs.instanceMatrix.needsUpdate = true;
     for (const [kind, mesh] of this.objects) {
@@ -673,6 +682,41 @@ export class ParkScene {
     this.border.instanceMatrix.needsUpdate = true;
     this.plantGrass();
     this.placeBoard(park);
+  }
+
+  /** 0.137: where lanterns, stall lights and ride bulbs go (from the occupancy grid). */
+  private lightLayout(entrance: number): ParkLightLayout {
+    const layout: ParkLightLayout = { lanterns: [], stalls: [], entrance: null, rides: [] };
+    for (let tile = 0; tile < PARK_TILES; tile += 1) {
+      const code = this.grid[tile];
+      const { x, y } = parkXY(tile);
+      const at = tileWorld(tile);
+      if (code === TILE.food || code === TILE.drink || code === TILE.souvenir) {
+        layout.stalls.push({ x: at.x, z: at.z, kind: code === TILE.food ? "food" : code === TILE.drink ? "drink" : "souvenir" });
+        continue;
+      }
+      if (code === TILE.coaster) {
+        if ((x + y) % 2 === 0) layout.rides.push({ x: at.x, z: at.z });
+        continue;
+      }
+      if (code !== TILE.path || (x * 7 + y * 3) % 4 !== 0) continue;
+      // Lantern on the path edge (next to grass or a building), never in the middle of the way.
+      for (const [dx, dy] of NEIGHBOURS) {
+        const nx = x + dx;
+        const ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= PARK_SIZE || ny >= PARK_SIZE) continue;
+        if (walkable(this.grid[parkIndex(nx, ny)])) continue;
+        layout.lanterns.push({ x: at.x + dx * (PARK_TILE / 2 - 0.25), z: at.z + dy * (PARK_TILE / 2 - 0.25) });
+        break;
+      }
+    }
+    if (entrance >= 0) {
+      const { x, y } = parkXY(entrance);
+      const at = tileWorld(entrance);
+      const facing = y === PARK_SIZE - 1 ? 0 : y === 0 ? Math.PI : x === 0 ? -Math.PI / 2 : Math.PI / 2;
+      layout.entrance = { x: at.x, z: at.z, facing };
+    }
+    return layout;
   }
 
   /** Grass tufts on free meadow tiles (fewer on the low preset). */
@@ -978,7 +1022,7 @@ export class ParkScene {
   /** Drag in screen pixels moves the park under the finger. */
   pan(dx: number, dy: number): void {
     this.flight = null;
-    const k = (this.distance * 1.15) / Math.max(320, this.height);
+    const k = ((this.distance * 1.15) / Math.max(320, this.height)) * panSens();
     const cos = Math.cos(this.azimuth);
     const sin = Math.sin(this.azimuth);
     this.target.x += (-dx * cos - dy * sin) * k;
@@ -988,7 +1032,7 @@ export class ParkScene {
 
   rotate(delta: number): void {
     this.flight = null;
-    this.azimuth += delta;
+    this.azimuth += delta * orbitSens();
   }
 
   /** Two-finger vertical drag: pitch, clamped like the city orbit (0.38–1.28). */
@@ -1000,13 +1044,35 @@ export class ParkScene {
   /** Same as the city camera: yaw + pitch around the focus (right-drag / Orbit mode). */
   orbit(dAzimuth: number, dPolar: number): void {
     this.flight = null;
-    this.azimuth += dAzimuth;
-    this.polarTilt = Math.max(-0.7, Math.min(0.7, this.polarTilt + dPolar));
+    // 0.137: calmer default orbit + Dev-Menü slider.
+    const k = orbitSens();
+    this.azimuth += dAzimuth * k;
+    this.polarTilt = Math.max(-0.7, Math.min(0.7, this.polarTilt + dPolar * k));
   }
 
   zoom(factor: number): void {
     this.flight = null;
-    this.distance = Math.max(10, Math.min(125, this.distance * factor));
+    this.distance = Math.max(10, Math.min(125, this.distance * Math.pow(factor, zoomSens())));
+  }
+
+  /** 0.137 Dev-Menü: camera numbers and a reset to the park overview. */
+  devCamera(): string {
+    const t = this.target;
+    return `x ${t.x.toFixed(1)} · z ${t.z.toFixed(1)} · Abstand ${this.distance.toFixed(0)} · Winkel ${((this.azimuth * 180) / Math.PI).toFixed(0)}° · Neigung ${this.polarTilt.toFixed(2)}`;
+  }
+
+  devResetCamera(): void {
+    this.flight = null;
+    this.target.set(0, 0, 14);
+    this.azimuth = 0;
+    this.distance = 74;
+    this.polarTilt = 0;
+  }
+
+  /** 0.137: what the coaster audio should play right now (riding or the loudest train nearby). */
+  rideSound(): RideSound | null {
+    const listener = this.riding ? this.rideFocus : this.walking ? this.camera.position : this.target;
+    return this.coasters.soundSample(listener, this.riding?.id ?? -1, this.walking ? 0 : this.distance);
   }
 
   lookAt(x: number, z: number, distance?: number): void {
@@ -1104,14 +1170,15 @@ export class ParkScene {
   }
 
   /** Advance visitors and animals, render. Returns crowd events (sales, looks) for the overlay. */
-  frame(dt: number, want: number): CrowdEvent[] {
-    this.time += dt;
+  frame(dt: number, want: number, simDt = dt): CrowdEvent[] {
+    // 0.137: visitors, rides, animals and staff run on game time (simDt, 0 = paused); cameras on real dt.
+    this.time += simDt;
     setWindTime(this.time);
-    const frameDt = Math.min(dt, 0.1);
-    const events = this.crowd.update(frameDt, want);
+    const frameDt = Math.min(simDt, 0.1);
+    const events = frameDt > 0 ? this.crowd.update(frameDt, want) : [];
     // Coaster trains docking run inside coasters.update below; their events arrive next frame.
     if (this.dockEvents.length) events.push(...this.dockEvents.splice(0));
-    this.paintWalkers();
+    this.paintWalkers(frameDt);
     this.coasters.update(frameDt);
     this.flats.update(frameDt);
     this.care.update(frameDt, this.camera, (id) => this.coasters.trainS(id));
@@ -1120,10 +1187,10 @@ export class ParkScene {
     else if (this.walking) this.walkCamera();
     else this.placeCamera();
     // After the camera for this frame, so scale and UI-clamp match what is drawn.
-    this.staff.update(Math.min(dt, 0.1), this.camera, this.width, this.height, !!this.walking, this.walking || this.riding ? { top: 0, bottom: 0 } : this.inset);
+    this.staff.update(frameDt, this.camera, this.width, this.height, !!this.walking, this.walking || this.riding ? { top: 0, bottom: 0 } : this.inset);
     this.zoo.setCamera(this.camera.position);
     this.zoo.update(this.time);
-    this.updateBursts(Math.min(dt, 0.1));
+    this.updateBursts(frameDt);
     const pose = this.selected >= 0 ? this.zoo.poses.get(this.selected) : undefined;
     this.ring.visible = !!pose;
     if (pose) {
@@ -1138,8 +1205,9 @@ export class ParkScene {
       this.guestRing.position.set(at.x, 0.1, at.z);
       this.guestRing.scale.setScalar(0.75 * (1 + Math.sin(this.time * 5) * 0.06));
     }
-    const climate = climateAt(this.tick);
+    const climate = viewClimate(this.tick);
     this.applyClimate(climate);
+    this.nightLights.update(this.time, nightAmount(climate.hour), this.height, this.renderer.getPixelRatio());
     this.stepRain(Math.min(dt, 0.1));
     const focus = this.riding ? this.rideFocus : this.walking ? this.camera.position.clone().add(new THREE.Vector3(0, 0, -8).applyQuaternion(this.camera.quaternion)) : this.target;
     const night = nightAmount(climate.hour);
@@ -1151,14 +1219,117 @@ export class ParkScene {
 
   private readonly walkerUsed = new Map<string, number>();
 
-  private paintWalkers(): void {
+  /**
+   * 0.137: on-screen pose per visitor — smooth heading and position (no snapping at eye height),
+   * a gentle push away from neighbours and from the player in "Zu Fuß", watchers face the habitat
+   * or ride, queues shuffle and look around, and passers-by glance at (or wave to) the player.
+   */
+  private visPose(walker: Walker, dt: number, player: THREE.Vector3 | null): { x: number; z: number; heading: number; wave: boolean } {
+    const raw = this.walkerWorld(walker);
+    let tx = raw.x;
+    let tz = raw.z;
+    let th = raw.heading;
+    let wave = false;
+    const still = walker.state === "look" || walker.state === "queue" || walker.state === "buy";
+    if (still) {
+      const fx = walker.faceX * PARK_TILE - PARK_HALF - raw.x;
+      const fz = walker.faceY * PARK_TILE - PARK_HALF - raw.z;
+      if (fx * fx + fz * fz > 0.04) th = Math.atan2(fx, fz);
+      if (walker.state === "queue") {
+        // Waiting: shift weight, look around a little.
+        th += Math.sin(this.time * 0.42 + walker.id * 1.3) * 0.45;
+        tx += Math.sin(this.time * 0.5 + walker.id) * 0.06;
+        tz += Math.cos(this.time * 0.37 + walker.id * 0.7) * 0.06;
+      } else if (walker.state === "look") {
+        th += Math.sin(this.time * 0.3 + walker.id) * 0.18;
+      }
+    }
+    if (walker.state !== "sit") {
+      // Neighbours (spatial hash of the previous frame): keep a little personal space.
+      const key = Math.floor((tx + 200) / 1.2) * 4096 + Math.floor((tz + 200) / 1.2);
+      let px = 0;
+      let pz = 0;
+      for (let ox = -1; ox <= 1; ox += 1) {
+        for (let oz = -1; oz <= 1; oz += 1) {
+          const ids = this.avoidGrid.get(key + ox * 4096 + oz);
+          if (!ids) continue;
+          for (const id of ids) {
+            if (id === walker.id) continue;
+            const other = this.walkerVis.get(id);
+            if (!other) continue;
+            const dx = tx - other.x;
+            const dz = tz - other.z;
+            const d2 = dx * dx + dz * dz;
+            if (d2 > 0.36 || d2 < 1e-6) continue;
+            const d = Math.sqrt(d2);
+            px += (dx / d) * (0.6 - d) * 0.5;
+            pz += (dz / d) * (0.6 - d) * 0.5;
+          }
+        }
+      }
+      if (player) {
+        const dx = tx - player.x;
+        const dz = tz - player.z;
+        const d = Math.hypot(dx, dz);
+        if (d < 1.4 && d > 1e-3) {
+          px += (dx / d) * (1.4 - d) * 0.7;
+          pz += (dz / d) * (1.4 - d) * 0.7;
+        }
+        // Standing guests glance at the player; every few wave briefly.
+        if (still && d < 4) {
+          const look = Math.atan2(player.x - tx, player.z - tz);
+          let diff = look - th;
+          diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+          th += diff * 0.7;
+          wave = walker.id % 4 === 0 && (this.time + walker.id) % 9 < 1.6;
+        }
+      }
+      const pl = Math.hypot(px, pz);
+      if (pl > 0.35) {
+        px *= 0.35 / pl;
+        pz *= 0.35 / pl;
+      }
+      tx += px;
+      tz += pz;
+    }
+    let vis = this.walkerVis.get(walker.id);
+    if (!vis || Math.hypot(vis.x - tx, vis.z - tz) > 3) {
+      vis = { x: tx, z: tz, h: th };
+      this.walkerVis.set(walker.id, vis);
+    } else {
+      const kp = Math.min(1, dt * 9);
+      vis.x += (tx - vis.x) * kp;
+      vis.z += (tz - vis.z) * kp;
+      let diff = th - vis.h;
+      diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+      vis.h += diff * Math.min(1, dt * 6);
+    }
+    return { x: vis.x, z: vis.z, heading: vis.h, wave };
+  }
+
+  private paintWalkers(dt = 0.016): void {
     const used = this.walkerUsed;
     used.clear();
+    const player = this.walking ? this.camera.position : null;
+    // Rebuild the avoidance hash from last frame's smoothed poses; forget visitors who left.
+    this.avoidGrid.clear();
+    const alive = new Set<number>();
+    for (const walker of this.crowd.walkers) {
+      if (walker.state === "gone" || walker.state === "ride") continue;
+      alive.add(walker.id);
+      const vis = this.walkerVis.get(walker.id);
+      if (!vis) continue;
+      const key = Math.floor((vis.x + 200) / 1.2) * 4096 + Math.floor((vis.z + 200) / 1.2);
+      const list = this.avoidGrid.get(key);
+      if (list) list.push(walker.id);
+      else this.avoidGrid.set(key, [walker.id]);
+    }
+    if (this.walkerVis.size > alive.size + 32) for (const id of [...this.walkerVis.keys()]) if (!alive.has(id)) this.walkerVis.delete(id);
     for (const walker of this.crowd.walkers) {
       if (walker.state === "gone" || walker.state === "ride" || walker.id === this.egoGuest) continue;
       const gait = Math.floor(this.time * 5.5 + walker.id * 0.7);
       const pose = walker.state === "sit" ? "sit" : walker.state === "walk" ? (gait % 2 ? "walkL" : "walkR") : "idle";
-      const at = this.walkerWorld(walker);
+      const at = this.visPose(walker, dt, player);
       const bob = walker.state === "walk" && !externalPeopleAnimated() ? Math.abs(Math.sin(this.time * Math.PI * 5.5 + walker.id)) * 0.07 : 0;
       this.dummy.position.set(at.x, walker.state === "sit" ? 0.0 : 0.08 + bob, at.z);
       this.dummy.rotation.set(0, at.heading, 0);
@@ -1172,7 +1343,10 @@ export class ParkScene {
         let phase = this.time * cycles + walker.id * 0.37;
         if (logical === "idle") {
           phase = this.time * 0.3 + walker.id * 0.37;
-          if ((walker.state === "queue" || walker.state === "look") && walker.id % 2 === 0) {
+          if (at.wave) {
+            logical = "cheer";
+            phase = ((this.time + walker.id) % 9) / 1.6;
+          } else if ((walker.state === "queue" || walker.state === "look") && walker.id % 2 === 0) {
             const t = (this.time + walker.id * 3.1) % 11;
             if (t < CHEER_SECONDS) {
               logical = "cheer";
@@ -1583,26 +1757,26 @@ export class ParkScene {
     const elev = sunElevation(climate.hour);
     const rainy = climate.weather === "rain";
     const cloudy = climate.weather === "cloud" || rainy;
-    // Compress the city's daylight so night stays only a little darker (never pitch black).
-    const shade = 0.86 + 0.14 * ((climate.daylight - 0.14) / 0.86);
+    // 0.137: a real night (same clock as the city) — dark blue, moonlit, silhouettes stay readable; lanterns do the rest.
+    const shade = Math.max(0.3, Math.min(1, 0.3 + 0.7 * ((climate.daylight - 0.14) / 0.86)));
     const wet = rainy ? 0.78 : cloudy ? 0.9 : 1;
 
     const dayBg = new THREE.Color(0xcfe3ea);
     const eveBg = new THREE.Color(0xf7c48a);
-    const nightBg = new THREE.Color(0xb9c6d4);
-    const bg = dayBg.clone().lerp(eveBg, Math.min(1, gold * 1.15) * (1 - night)).lerp(nightBg, night * 0.55);
-    if (rainy) bg.lerp(new THREE.Color(0xc5ced4), 0.35);
+    const nightBg = new THREE.Color(0x0f1a30);
+    const bg = dayBg.clone().lerp(eveBg, Math.min(1, gold * 1.15) * (1 - night)).lerp(nightBg, night * 0.94);
+    if (rainy) bg.lerp(new THREE.Color(0xc5ced4), 0.35 * (1 - night * 0.8));
     this.scene.background = bg;
     const fog = this.scene.fog as THREE.Fog;
-    fog.color.copy(bg).lerp(new THREE.Color(0xd8e6e2), 0.25);
+    fog.color.copy(bg).lerp(new THREE.Color(0xd8e6e2), 0.25 * (1 - night));
     fog.near = rainy ? 90 : 140;
     fog.far = rainy ? 220 : 320;
 
-    this.hemi.color.set(0xfff1da).lerp(new THREE.Color(0xffd089), Math.min(1, gold * 1.2)).lerp(new THREE.Color(0xe4e8f2), night);
-    this.hemi.groundColor.set(0x6e6044).lerp(new THREE.Color(0x5e625c), night);
+    this.hemi.color.set(0xfff1da).lerp(new THREE.Color(0xffd089), Math.min(1, gold * 1.2)).lerp(new THREE.Color(0x7d90c4), night);
+    this.hemi.groundColor.set(0x6e6044).lerp(new THREE.Color(0x1d222c), night);
     this.hemi.intensity = 1.45 * shade * (rainy ? 0.92 : 1);
 
-    this.sun.color.set(0xffe2b4).lerp(new THREE.Color(0xffb060), Math.min(1, gold * 1.15)).lerp(new THREE.Color(0xd8dceb), night);
+    this.sun.color.set(0xffe2b4).lerp(new THREE.Color(0xffb060), Math.min(1, gold * 1.15)).lerp(new THREE.Color(0x9fb2e2), night);
     this.sun.intensity = 2.5 * shade * wet * (0.92 + elev * 0.08);
     const heading = 0.55;
     const height = 22 + elev * 42 - gold * 12;
@@ -1610,7 +1784,7 @@ export class ParkScene {
     this.sun.position.set(Math.sin(heading) * ring, height, Math.cos(heading) * ring);
     this.sun.castShadow = !this.low && night < 0.85;
     this.rain.visible = rainy;
-    this.renderer.toneMappingExposure = 1.08 + gold * 0.04 + night * 0.05;
+    this.renderer.toneMappingExposure = 1.08 + gold * 0.04 - night * 0.16;
   }
 
   private stepRain(dt: number): void {

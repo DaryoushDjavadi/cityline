@@ -294,6 +294,35 @@ export function cityFeedback(city: CityState): FbReport {
     });
   }
 
+  // 0.137: Parkplätze – cars search and honk when the city has too few bays (8 per lot).
+  const lots = countService(city, ServiceKind.Parking);
+  const wantedBays = Math.floor(population / 25);
+  if (population > 120 && lots * 8 < wantedBays) {
+    add({
+      topic: "parking",
+      title: "Parkplätze",
+      subject: lots === 0 ? "" : "knapp",
+      category: "beschwerde",
+      icon: "parking",
+      people: people(lots === 0 ? 0.18 : 0.1),
+      target: lots > 0 ? serviceTarget(city, ServiceKind.Parking) : gate,
+      say: ["Ich kreise ewig um den Block – nirgends ein Parkplatz.", "Dieses Gehupe! Es fehlen Parkplätze.", "Ein Parkplatz in der Nähe wäre ein Traum."],
+      facts: [`${lots * 8} Stellplätze, gebraucht etwa ${wantedBays}`],
+    });
+  } else if (lots > 0) {
+    add({
+      topic: "parking",
+      title: "Parkplätze",
+      subject: "ok",
+      category: "lob",
+      icon: "parking",
+      people: people(0.06),
+      target: serviceTarget(city, ServiceKind.Parking),
+      say: ["Endlich findet man einen Parkplatz.", "Kein Gehupe mehr vor der Tür – danke für den Parkplatz."],
+      facts: [`${lots} Parkplatz${lots === 1 ? "" : "e"}`],
+    });
+  }
+
   if (countService(city, ServiceKind.School) === 0 && population > 70) {
     add({
       topic: "school",

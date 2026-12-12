@@ -45,6 +45,8 @@ export const ServiceKind = {
   TierparkPart: 21,
   /** Civic workplace: residents train here for park jobs (Hausmeister, Künstler, Maskottchen, Ranger). */
   Tourism: 22,
+  /** 0.137: Parkplatz next to a road; city cars park here instead of circling and honking. */
+  Parking: 23,
 } as const;
 
 export type ServiceId = (typeof ServiceKind)[keyof typeof ServiceKind];

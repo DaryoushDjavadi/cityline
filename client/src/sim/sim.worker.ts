@@ -14,7 +14,16 @@ interface ResetMessage {
 
 const scope = self as DedicatedWorkerGlobalScope;
 
-scope.onmessage = (event: MessageEvent<ResetMessage>) => {
+/** 0.137: game speed (0 = Pause, 0.5, 1, 2): steps per 500 ms tick, accumulated. */
+let speed = 1;
+let credit = 0;
+
+scope.onmessage = (event: MessageEvent<ResetMessage | { t: "speed"; speed: number }>) => {
+  if (event.data?.t === "speed") {
+    speed = Math.max(0, Math.min(2, Number(event.data.speed) || 0));
+    if (speed === 0) credit = 0;
+    return;
+  }
   if (event.data?.t !== "reset") return;
   generation = event.data.generation;
   running = event.data.running;
@@ -24,7 +33,12 @@ scope.onmessage = (event: MessageEvent<ResetMessage>) => {
 setInterval(() => {
   if (!running) return;
   const stamp = generation;
-  stepSimulation(city);
+  credit = Math.min(4, credit + speed);
+  if (credit < 1) return;
+  while (credit >= 1) {
+    credit -= 1;
+    stepSimulation(city);
+  }
   const cells = packCells(city);
   // Transfer instead of structured-clone copy of the cell buffer.
   scope.postMessage({

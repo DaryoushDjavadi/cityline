@@ -246,22 +246,23 @@ export function applyLook(
 
   hemi.color.copy(mixHex(goldenAmt > 0.35 ? 0xffe0b8 : 0xe8f0ff, NIGHT.hemi, nightAmt));
   hemi.groundColor.copy(mixHex(0x5a7a38, NIGHT.ground, nightAmt));
-  hemi.intensity = lerp(0.62 + (1 - goldenAmt) * 0.18, 0.98, nightAmt);
+  // 0.137: real dark night — lamps, windows and headlights carry the light.
+  hemi.intensity = lerp(0.62 + (1 - goldenAmt) * 0.18, 0.3, nightAmt);
 
   const sunDay = tmp.setRGB(1, 0.78 - goldenAmt * 0.16, 0.48 - goldenAmt * 0.16).getHex();
   sun.color.copy(mixHex(sunDay, NIGHT.moon, nightAmt));
-  sun.intensity = lerp(0.95 + elev * 0.55 + goldenAmt * 0.4, 0.62, nightAmt) * (rainy ? 0.55 : cloudy ? 0.78 : 1);
+  sun.intensity = lerp(0.95 + elev * 0.55 + goldenAmt * 0.4, 0.34, nightAmt) * (rainy ? 0.55 : cloudy ? 0.78 : 1);
   sun.castShadow = quality.shadows && !night;
 
   fill.position.set(target.x - sunDir.x * 80, 36, target.z - sunDir.z * 80);
   fill.target.position.copy(target);
   fill.target.updateMatrixWorld();
   fill.color.copy(mixHex(0x9ec0e0, NIGHT.fill, nightAmt));
-  fill.intensity = lerp(0.58, 0.42, nightAmt);
+  fill.intensity = lerp(0.58, 0.14, nightAmt);
 
   seaMaterial.uniforms.uSunDir.value.copy(sunDir);
   seaMaterial.uniforms.uNight.value = nightAmt;
-  seaMaterial.uniforms.uShade.value = lerp(rainy ? 0.84 : 1, 0.9, nightAmt);
+  seaMaterial.uniforms.uShade.value = lerp(rainy ? 0.84 : 1, 0.55, nightAmt);
   seaMaterial.uniforms.uDeep.value.copy(mixHex(0x17608c, NIGHT.seaDeep, nightAmt));
   seaMaterial.uniforms.uMid.value.copy(mixHex(0x2176a4, NIGHT.seaMid, nightAmt));
   seaMaterial.uniforms.uShallow.value.copy(mixHex(0x2c88b2, NIGHT.seaShallow, nightAmt));
@@ -270,11 +271,11 @@ export function applyLook(
 
   clouds.visible = quality.clouds && nightAmt < 0.9;
   layoutClouds(clouds, target);
-  (clouds.material as THREE.MeshBasicMaterial).color.copy(mixHex(goldenAmt > 0.4 ? 0xffe6cc : 0xfff8f0, 0xb4acd8, nightAmt));
+  (clouds.material as THREE.MeshBasicMaterial).color.copy(mixHex(goldenAmt > 0.4 ? 0xffe6cc : 0xfff8f0, 0x3a4266, nightAmt));
 
   const starMat = stars.material as THREE.PointsMaterial;
   stars.visible = quality.stars && nightAmt > 0.25 && !cloudy;
-  starMat.opacity = nightAmt * 0.75;
+  starMat.opacity = nightAmt * 0.95;
 
   moon.visible = nightAmt > 0.35 && !rainy;
   moon.position.set(target.x - sunDir.x * 340, 250, target.z - sunDir.z * 340);
@@ -286,25 +287,25 @@ export function applyLook(
 
   return {
     nightLit: nightAmt > 0.3 || day < 0.28,
-    exposure: lerp(0.98 + goldenAmt * 0.02, 1.08, nightAmt),
+    exposure: lerp(0.98 + goldenAmt * 0.02, 0.82, nightAmt),
   };
 }
 
-/** Light, readable night: blue-violet tint, never deep navy. */
+/** 0.137: deep night blue — dark and atmospheric, silhouettes still readable against the horizon glow. */
 const NIGHT = {
-  zenith: new THREE.Color(0x4d5c9e),
-  horizon: new THREE.Color(0xa496c4),
-  fog: 0x4d5c9e,
-  hemi: 0xcac6ee,
-  ground: 0x5e6c64,
-  moon: 0xd6daf6,
-  fill: 0xa8aee0,
-  // Teal-blue night sea (never black-blue).
-  seaDeep: 0x2a6a8e,
-  seaMid: 0x34789c,
-  seaShallow: 0x3f86a6,
-  lagoon: 0x6cb2c8,
-  seaHorizon: 0x9490c0,
+  zenith: new THREE.Color(0x0b1430),
+  horizon: new THREE.Color(0x2a3560),
+  fog: 0x0e1a36,
+  hemi: 0x6a7cb8,
+  ground: 0x1a2028,
+  moon: 0xa8b8e8,
+  fill: 0x5a6aa8,
+  // Dark blue night sea that still catches the moon.
+  seaDeep: 0x0c2238,
+  seaMid: 0x123048,
+  seaShallow: 0x1a3e58,
+  lagoon: 0x2a5a72,
+  seaHorizon: 0x2c3a64,
 };
 
 const mixA = new THREE.Color();
@@ -376,7 +377,7 @@ export function nightWindowCompile(shader: THREE.WebGLProgramParametersWithUnifo
      float windowMask = step(0.42, diffuseColor.b) * step(diffuseColor.g, diffuseColor.b + 0.08) * step(diffuseColor.r, 0.72) * step(0.38, diffuseColor.g);
      vec3 lamp = vec3(1.0, 0.78, 0.38);
      diffuseColor.rgb = mix(diffuseColor.rgb, lamp, windowMask * uNightWindows);
-     totalEmissiveRadiance += lamp * windowMask * uNightWindows * 1.55;`,
+     totalEmissiveRadiance += lamp * windowMask * uNightWindows * 2.3;`,
   );
 }
 

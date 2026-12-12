@@ -5,6 +5,7 @@
  * does (inspect, place a tile, open a panel). Canvas look/move stay owned by walk mode; the build menu
  * stays usable as normal DOM. Tool hotkeys pass through. Escape or the HUD button leaves.
  */
+import { lookSens } from "../game/devPrefs.ts";
 export interface WalkHost {
   /** Eye height above the ground and walking speed in world units per second. */
   eye: number;
@@ -269,7 +270,9 @@ export class WalkMode {
     else if (look.type === "mouse" && !this.locked) this.lock();
   }
 
-  private look(dx: number, dy: number, k: number): void {
+  private look(dx: number, dy: number, k0: number): void {
+    // 0.137: Dev-Menü "Zu-Fuß-Blick" sensitivity.
+    const k = k0 * lookSens();
     this.yaw -= dx * k;
     this.pitch = Math.max(-PITCH_MAX, Math.min(PITCH_MAX, this.pitch - dy * k));
   }

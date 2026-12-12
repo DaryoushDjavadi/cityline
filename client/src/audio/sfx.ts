@@ -6,7 +6,21 @@ import { loadAudioSettings, saveAudioSettings, type AudioSettings } from "./sett
 
 export type Cue =
   | "place" | "reject" | "goal" | "win" | "lose" | "click" | "demolish" | "cash"
-  | "event" | "achievement" | "rank" | "horn" | "plane" | "toggle";
+  | "event" | "achievement" | "rank" | "horn" | "plane" | "toggle"
+  /** 0.137: a car that found no parking spot honks (short double beep). */
+  | "honk";
+
+/** 0.137: coaster sound input (see CoasterLayer.soundSample); speed = game speed (0 = paused → silent). */
+export interface RideAudio {
+  kmh: number;
+  lift: boolean;
+  braking: boolean;
+  drop: number;
+  curve: number;
+  near: number;
+  onRide: boolean;
+  speed: number;
+}
 
 export interface AudioScene {
   /** 0 = street level … 1 = far overview. */
@@ -26,6 +40,7 @@ export interface AudioScene {
 }
 
 interface EngineApi {
+  ride: (sample: RideAudio | null) => void;
   apply: (settings: AudioSettings) => void;
   cue: (cue: Cue) => void;
   scene: (scene: AudioScene) => void;
@@ -76,6 +91,15 @@ export function playSfx(cue: Cue): void {
     return;
   }
   engine.cue(cue);
+}
+
+/** 0.137: call every frame in the park (null elsewhere): chain lift, rolling, wind, brakes, a very quiet cheer. */
+let rideSilent = true;
+export function updateRideAudio(sample: RideAudio | null): void {
+  if (settings.muted) sample = null;
+  if (!sample && rideSilent) return;
+  rideSilent = !sample;
+  engine?.ride(sample);
 }
 
 export function updateAudioScene(scene: AudioScene): void {

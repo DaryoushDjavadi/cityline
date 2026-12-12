@@ -1,15 +1,19 @@
 // In Vite dev the server runs separately on port 8787.
-// In a production build the same Node process serves the client, API and WebSockets.
+// In a production build the same Node process serves the client, API and WebSockets –
+// unless VITE_SERVER_URL is set (0.137: the instant static client on a CDN talks to the game server).
 const DEV_SERVER = `http://${location.hostname}:8787`;
+const REMOTE_SERVER = (import.meta.env.VITE_SERVER_URL ?? "").trim().replace(/\/+$/, "");
 
 export const isDevServer = import.meta.env.DEV;
 
 /** Origin for socket.io. */
 export function socketUrl(): string {
-  return isDevServer ? DEV_SERVER : location.origin;
+  if (isDevServer) return DEV_SERVER;
+  return REMOTE_SERVER || location.origin;
 }
 
-/** URL for an API path such as "/api/rooms". Relative in production. */
+/** URL for an API path such as "/api/rooms". Relative in production (absolute with VITE_SERVER_URL). */
 export function apiUrl(path: string): string {
-  return isDevServer ? `${DEV_SERVER}${path}` : path;
+  if (isDevServer) return `${DEV_SERVER}${path}`;
+  return REMOTE_SERVER ? `${REMOTE_SERVER}${path}` : path;
 }

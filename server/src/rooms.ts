@@ -3,6 +3,7 @@ import type { Server, Socket } from "socket.io";
 import { applyCommand, createCity, tierparkCells } from "../../shared/src/city.ts";
 import { uniqueCells } from "../../shared/src/grid.ts";
 import { createLevelCity, evaluateLevel, isLevelRoom, levelById, levelRoomCode, parseLevelRoom } from "../../shared/src/levels.ts";
+import { cleanSpeed, type GameSpeed, type SpeedClock } from "../../shared/src/protocol.ts";
 import { CHAT_HISTORY, cleanChat, cleanClientId, cleanDoing, cleanFocus, cleanName, cleanRideId, cleanRideSeat, cleanRoom, commandCells, parseCommand, type ChatMessage, type LevelSync } from "../../shared/src/protocol.ts";
 import { buildMeta, refreshUtilities, stepSimulation } from "../../shared/src/sim.ts";
 import { packCells, ServiceKind, writeCity, type CityState, type Command, type PublicPlayer } from "../../shared/src/types.ts";
@@ -62,6 +63,41 @@ export function hashKey(key: string): string {
   return createHash("sha256").update(key).digest("hex");
 }
 
+/** 0.137: per-room game speed (Pause / 0,5× / 1× / 2×) and the shared animation clock. */
+interface RoomClock {
+  speed: GameSpeed;
+  credit: number;
+  anchorWall: number;
+  anchorGame: number;
+  by?: string;
+}
+const roomClocks = new WeakMap<object, RoomClock>();
+
+function clockOf(room: object): RoomClock {
+  let clock = roomClocks.get(room);
+  if (!clock) {
+    const now = Date.now() / 1000;
+    clock = { speed: 1, credit: 0, anchorWall: now, anchorGame: now };
+    roomClocks.set(room, clock);
+  }
+  return clock;
+}
+
+function setRoomSpeed(room: object, speed: GameSpeed, by?: string): void {
+  const clock = clockOf(room);
+  const now = Date.now() / 1000;
+  clock.anchorGame = clock.anchorGame + (now - clock.anchorWall) * clock.speed;
+  clock.anchorWall = now;
+  clock.speed = speed;
+  clock.by = by;
+  if (speed === 0) clock.credit = 0;
+}
+
+function clockPayload(room: object): SpeedClock {
+  const clock = clockOf(room);
+  return { speed: clock.speed, anchorWall: clock.anchorWall, anchorGame: clock.anchorGame, serverNow: Date.now(), ...(clock.by ? { by: clock.by } : {}) };
+}
+
 function sameHash(key: string | undefined, owner: string): boolean {
   if (!key) return false;
   const left = Buffer.from(hashKey(key), "hex");
@@ -89,9 +125,15 @@ export function attachCityServer(io: Server): {
       }
       const frozen = room.level !== null && room.level.outcome !== "playing";
       if (!frozen) {
-        stepSimulation(room.city);
-        if (room.level) syncLevel(room);
-        else if (room.city.tick % 8 === 0 && !room.pristine) saveCity(room.code, room.city, room.name);
+        // 0.137: game speed — 2× runs two steps per tick, 0,5× every other tick, Pause none.
+        const clock = clockOf(room);
+        clock.credit = Math.min(4, clock.credit + clock.speed);
+        while (clock.credit >= 1) {
+          clock.credit -= 1;
+          stepSimulation(room.city);
+          if (room.level) syncLevel(room);
+          else if (room.city.tick % 8 === 0 && !room.pristine) saveCity(room.code, room.city, room.name);
+        }
       }
       emitState(room);
     }
@@ -165,6 +207,16 @@ export function attachCityServer(io: Server): {
       saveCity(room.code, room.city, room.name);
       socket.emit("seedResult", { ok: true });
       emitState(room);
+    });
+
+    // 0.137: any player in the room may change the game speed; everyone gets it at once.
+    socket.on("speed", (payload: unknown) => {
+      if (!joined) return;
+      const speed = cleanSpeed((payload as { speed?: unknown })?.speed);
+      if (speed === null) return;
+      setRoomSpeed(joined.room, speed, joined.player.name);
+      const clock = clockPayload(joined.room);
+      for (const player of joined.room.players) player.socket.emit("speed", clock);
     });
 
     socket.on("chat", (payload: unknown) => {
@@ -537,7 +589,7 @@ function publicPlayers(room: Room): PublicPlayer[] {
 }
 
 function emitState(room: Room): void {
-  const payload = { meta: buildMeta(room.city), cells: packCells(room.city), level: room.level };
+  const payload = { meta: buildMeta(room.city), cells: packCells(room.city), level: room.level, clock: clockPayload(room) };
   for (const player of room.players) player.socket.emit("state", payload);
 }
 

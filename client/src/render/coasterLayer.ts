@@ -380,6 +380,23 @@ interface Train {
   stop: number;
 }
 
+/** 0.137: input for the coaster audio (one train: the ridden one or the loudest nearby). */
+export interface RideSound {
+  /** km/h. */
+  kmh: number;
+  /** On a chain lift. */
+  lift: boolean;
+  /** Slowing down hard (brakes / station tyres). */
+  braking: boolean;
+  /** Steepness of a drop 0..1 (0 when level or climbing). */
+  drop: number;
+  /** Turning rate 0..1 (curves add wind). */
+  curve: number;
+  /** 1 = riding, otherwise falls off with distance. */
+  near: number;
+  onRide: boolean;
+}
+
 export interface RidePose {
   position: THREE.Vector3;
   forward: THREE.Vector3;
@@ -1087,6 +1104,40 @@ export class CoasterLayer {
     if (!train || train.path.points.length === 0) return { piece: -2, y: 0, upY: 1 };
     const at = pointAt(train.path, train.s);
     return { piece: train.path.points[at.i].piece, y: at.y, upY: at.up[1] };
+  }
+
+  private readonly lastSpeed = new Map<string, number>();
+
+  /** 0.137: sound parameters for the ridden train, or the loudest moving train near the listener. */
+  soundSample(listener: THREE.Vector3, ridingId: number, viewDistance: number): RideSound | null {
+    let best: RideSound | null = null;
+    let bestScore = 0;
+    for (const [id, train] of this.trains) {
+      const path = train.path;
+      if (!path.closed || path.points.length < 3) continue;
+      const prev = this.lastSpeed.get(train.key) ?? train.speed;
+      this.lastSpeed.set(train.key, train.speed);
+      const at = pointAt(path, train.s);
+      const onRide = id === ridingId;
+      const dist = Math.hypot(at.x - listener.x, at.y - listener.y, at.z - listener.z) + viewDistance * 0.35;
+      const near = onRide ? 1 : Math.max(0, 1 - dist / 70);
+      if (near <= 0.01) continue;
+      const kmh = train.speed * UNIT_M * 3.6;
+      const here = path.points[at.i];
+      const ahead = pointAt(path, train.s + 2);
+      const dy = ahead.y - at.y;
+      const drop = dy < 0 ? Math.min(1, -dy / 1.6) : 0;
+      const turn = Math.abs(at.t[0] * ahead.t[2] - at.t[2] * ahead.t[0]);
+      const braking = train.speed > 0.2 && prev - train.speed > 0.06 && (here?.station || prev - train.speed > 0.25);
+      const sound: RideSound = { kmh, lift: Boolean(here?.lift && !here.station && train.speed > 0), braking: Boolean(braking), drop, curve: Math.min(1, turn * 3), near, onRide };
+      const score = onRide ? 99 : near * (0.3 + Math.min(1, kmh / 60));
+      if (train.speed <= 0 && !onRide) continue;
+      if (score > bestScore) {
+        bestScore = score;
+        best = sound;
+      }
+    }
+    return best;
   }
 
   /** Rider seat on the path (arc position and total length), for the ride mini-game; null while the train is not running. */
