@@ -44,7 +44,7 @@ export function cityPointBlocked(city: CityState, wx: number, wz: number): boole
   const index = cellIndex(city, cell.x, cell.y);
   if (isWater(city, index) && !isBridge(city, index)) return true;
   const service = city.services[index];
-  if (service !== ServiceKind.None && service !== ServiceKind.Lamp && service !== ServiceKind.Park) return true;
+  if (service !== ServiceKind.None && service !== ServiceKind.Lamp && service !== ServiceKind.Park && service !== ServiceKind.Parking) return true;
   if (city.levels[index] > 0 && city.zones[index] !== Zone.None) return true;
   for (let dy = -1; dy <= 1; dy += 1) {
     for (let dx = -1; dx <= 1; dx += 1) {
@@ -115,7 +115,7 @@ export function cityStreetStart(city: CityState, wx: number, wz: number, reach =
     const i = cellIndex(city, x, y);
     if (city.levels[i] > 0 && city.zones[i] !== Zone.None) return 2;
     const service = city.services[i];
-    return service !== ServiceKind.None && service !== ServiceKind.Lamp && service !== ServiceKind.Park ? 1 : 0;
+    return service !== ServiceKind.None && service !== ServiceKind.Lamp && service !== ServiceKind.Park && service !== ServiceKind.Parking ? 1 : 0;
   };
   const road = (x: number, y: number): boolean => inBounds(city, x, y) && isRoad(city, cellIndex(city, x, y));
   let best = null as { x: number; y: number; yaw: number; score: number } | null;

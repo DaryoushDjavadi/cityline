@@ -59,6 +59,7 @@ import {
 } from "../../../shared/src/index.ts";
 import { drawn, toolIcon } from "./icons.ts";
 import type { Cue } from "../audio/sfx.ts";
+import { setStableHtml } from "./stableHtml.ts";
 
 export interface RideHooks {
   command: (op: ZooOp) => void;
@@ -119,9 +120,8 @@ export const PIECE_WHY: Record<string, string> = {
 };
 
 function setHtml(el: HTMLElement, html: string): void {
-  if (el.dataset.html === html) return;
-  el.dataset.html = html;
-  el.innerHTML = drawn(html);
+  // 0.137: keeps scroll positions and waits while a strip is being scrolled.
+  setStableHtml(el, html, drawn);
 }
 
 function level(value: number): string {

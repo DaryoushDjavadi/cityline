@@ -48,6 +48,7 @@ import {
   type ZooState,
 } from "../../../shared/src/index.ts";
 import type { Cue } from "../audio/sfx.ts";
+import { setStableHtml } from "./stableHtml.ts";
 
 export interface ZooHooks {
   command: (op: ZooOp) => void;
@@ -100,9 +101,8 @@ const euro = new Intl.NumberFormat("de-DE");
 const portrait = (species: string, size = 34): string => `<span class="zoo-portrait ${speciesInfo(species)?.habitat ?? ""}">${speciesIcon(species, size)}</span>`;
 /** Only touch the DOM when the markup changed (keeps hover/focus and avoids detached buttons). */
 function setHtml(el: HTMLElement, html: string): void {
-  if (el.dataset.html === html) return;
-  el.dataset.html = html;
-  el.innerHTML = drawn(html);
+  // 0.137: keeps scroll positions and waits while a strip is being scrolled.
+  setStableHtml(el, html, drawn);
 }
 const esc = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 

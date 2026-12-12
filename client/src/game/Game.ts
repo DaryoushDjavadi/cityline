@@ -15,7 +15,7 @@ import {
   saveDemoBuddyPref,
 } from "./demoBuddy.ts";
 import { createHud, type LobbyPlayerCard, type ToolId } from "../ui/hud.ts";
-import { playSfx, unlockAudio, updateAudioScene } from "../audio/sfx.ts";
+import { playSfx, unlockAudio, updateAudioScene, updateRideAudio } from "../audio/sfx.ts";
 import { sampleAudioScene } from "../audio/scene.ts";
 import { bindAudioControls } from "../ui/audioPanel.ts";
 import { CityLife } from "../ui/cityLife.ts";
@@ -173,7 +173,7 @@ import {
   type ServiceId,
   type SimMeta,
   type StatePayload,
-  type WelcomePayload, CITY_WALK_SPEED,
+  type WelcomePayload, type SpeedClock, CITY_WALK_SPEED,
   WALK_EYE,
   cityBlocked,
   cityGroundY,
@@ -192,6 +192,10 @@ import {
 } from "../ui/profiles.ts";
 import { listSeenPlayers, rememberPlayers } from "../ui/seenPlayers.ts";
 import { isCompactHud, onCompactHudChange } from "../ui/layout.ts";
+import { zoomSens } from "./devPrefs.ts";
+import { applyRoomClock, gameSpeed, resetSpeed, setLocalSpeed, setSpeedRequester } from "./gameSpeed.ts";
+import { mountTimeBar } from "../ui/timeBar.ts";
+import { mountDevMenu } from "../ui/devMenu.ts";
 
 const AUTO_SAVE_MS = (() => {
   const raw = Number(new URLSearchParams(location.search).get("autosave"));
@@ -228,6 +232,7 @@ const HINTS: Partial<Record<ToolId, string>> = {
   police: `Polizei. ${COST.police} €.`,
   fire: `Feuerwehr. ${COST.fire} €.`,
   park: `Park. ${COST.park} €.`,
+  parking: `Parkplatz neben eine Straße. ${COST.parking.toLocaleString("de-DE")} €. Acht Stellplätze – sonst suchen Autos, hupen und die Leute beschweren sich.`,
   airport: `Flughafen. ${COST.airport.toLocaleString("de-DE")} €. Schneller, teurer Handel. Logistik-Verbund mit einem Hafen in der Nähe.`,
   harbor: `Hafen direkt am Meer, auf Sand oder Land. ${COST.harbor.toLocaleString("de-DE")} €. Der Steg ragt ins Wasser. Straße, Strom und Wasser danach anschließen.`,
   wheel: `Riesenrad (Wahrzeichen) neben eine Straße. ${COST.wheel.toLocaleString("de-DE")} €. Macht die Nachbarschaft glücklich.`,
@@ -246,6 +251,7 @@ const SERVICES: Partial<Record<ToolId, ServiceId>> = {
   police: ServiceKind.Police,
   fire: ServiceKind.Fire,
   park: ServiceKind.Park,
+  parking: ServiceKind.Parking,
   university: ServiceKind.University,
   airport: ServiceKind.Airport,
   harbor: ServiceKind.Harbor,
@@ -529,6 +535,22 @@ export class Game {
     this.view = new CityRenderer(canvas);
     this.worker = new Worker(new URL("../sim/sim.worker.ts", import.meta.url), { type: "module" });
     this.worker.onmessage = (event: MessageEvent<TickMessage>) => this.onTick(event.data);
+    // 0.137: Zeitleiste. Koop: the server owns the room speed; solo: the worker steps faster/slower.
+    setSpeedRequester((speed) => {
+      if (this.mode === "multi" && this.socket) {
+        this.socket.emit("speed", { speed });
+        return;
+      }
+      setLocalSpeed(speed);
+      this.worker.postMessage({ t: "speed", speed });
+    });
+    mountTimeBar((text) => this.flash(text));
+    mountDevMenu({
+      stats: () => this.devStats(),
+      money: () => this.devMoney(),
+      cameraInfo: () => this.devCameraInfo(),
+      resetCamera: () => this.devResetCamera(),
+    });
     this.life = new CityLife({
       choose: (event, option) => {
         playSfx("cash");
@@ -1326,15 +1348,18 @@ export class Game {
   private frame(time: number): void {
     const dt = Math.min(0.05, (time - this.lastFrame) / 1000);
     this.lastFrame = time;
+    // 0.137: everything that lives (cars, people, boats, rides, animals) runs on game time; the camera on real time.
+    const simDt = dt * gameSpeed();
     if (this.parkView.isOpen) {
       // Tierpark level: its own scene; the city waits (the simulation keeps running).
-      this.parkView.frame(dt);
+      this.parkView.frame(dt, simDt);
       this.emitPresence(time, true);
       this.emitRidePresence(time, true);
       this.tickDemoBuddy(time);
       requestAnimationFrame((next) => this.frame(next));
       return;
     }
+    updateRideAudio(null);
     this.walk.update(dt);
     if (this.walk.active) {
       this.walk.hud.classList.toggle(
@@ -1346,7 +1371,7 @@ export class Game {
     this.emitPresence(time, false);
     this.emitRidePresence(time, false);
     const updateStart = performance.now();
-    this.view.update(dt, this.camera.target);
+    this.view.update(simDt, this.camera.target);
     this.view.lastUpdateMs = performance.now() - updateStart;
     this.view.render(this.camera.camera);
     this.tickDemoBuddy(time);
@@ -2220,7 +2245,7 @@ export class Game {
   private movePinch(): void {
     if (this.pointers.size < 2) return;
     const cam = this.twoFinger.update(this.pinchPoints());
-    if (cam.zoom !== 1) this.camera.setDistance(this.camera.distance * cam.zoom);
+    if (cam.zoom !== 1) this.camera.setDistance(this.camera.distance * Math.pow(cam.zoom, zoomSens()));
     if (cam.dAzimuth !== 0 || cam.dPolar !== 0) this.camera.orbit(cam.dAzimuth, cam.dPolar);
     if (Math.abs(cam.panX) > 0.01) this.camera.nudge(cam.panX, 0);
   }
@@ -2630,9 +2655,11 @@ export class Game {
       if (!cells) return;
       writeCity(this.city, cells, payload.meta);
       this.cityReady = true;
+      applyRoomClock(payload.clock);
       if (payload.level) this.applyLevelSync(payload.level);
       this.publish(payload.meta);
     });
+    socket.on("speed", (payload: SpeedClock) => applyRoomClock(payload, true));
     socket.on("players", (payload: { players: PublicPlayer[] }) => this.applyNetPlayers(payload.players));
     socket.on("chat", (payload: unknown) => {
       const message = parseChatMessage(payload);
@@ -2706,6 +2733,10 @@ export class Game {
     this.socket?.disconnect();
     this.socket = null;
     this.resetChat();
+    if (gameSpeed() !== 1) {
+      resetSpeed();
+      this.worker.postMessage({ t: "speed", speed: 1 });
+    }
   }
 
   private setDemoBuddy(on: boolean): void {
@@ -3114,6 +3145,52 @@ export class Game {
     if (zone === Zone.Industrial) return ground + 12;
     const tall = zone === Zone.Commercial ? [0, 9, 16, 34] : [0, 8, 14, 30];
     return ground + (tall[Math.min(level, 3)] ?? 30);
+  }
+
+  // ------------------------------------------------------------ 0.137 Dev-Menü hooks
+
+  private devStats(): Record<string, string | number> {
+    const park = this.parkView.isOpen ? this.parkView.devStats() : null;
+    const life = this.view.lifeStats();
+    return park
+      ? { Ansicht: "Erlebnispark", ...park, Grafik: this.view.gfxLevel().level, Verbindung: this.devNet() }
+      : {
+          Ansicht: "Stadt",
+          "Draw Calls": this.view.drawCalls,
+          Dreiecke: this.view.triangles,
+          Autos: life.cars,
+          Bewohner: life.pedestrians + life.residents,
+          Tiere: this.city.progress?.zoo?.animals.length ?? 0,
+          Grafik: this.view.gfxLevel().level,
+          Verbindung: this.devNet(),
+        };
+  }
+
+  private devNet(): string {
+    if (this.mode !== "multi") return "Solo";
+    return this.socket?.connected ? `Koop · ${this.room}` : "getrennt";
+  }
+
+  private devMoney(): string {
+    if (this.mode === "multi") return "Geld-Boost geht nur im Solo-Spiel.";
+    this.city.funds += 50_000;
+    this.rememberWorker(true);
+    this.publish();
+    return "+50.000 € gutgeschrieben.";
+  }
+
+  private devCameraInfo(): string {
+    if (this.parkView.isOpen) return this.parkView.devCamera();
+    const c = this.camera;
+    return `x ${c.target.x.toFixed(1)} · z ${c.target.z.toFixed(1)} · Abstand ${c.distance.toFixed(0)} · Winkel ${((c.azimuth * 180) / Math.PI).toFixed(0)}° · Neigung ${((c.polar * 180) / Math.PI).toFixed(0)}°`;
+  }
+
+  private devResetCamera(): void {
+    if (this.parkView.isOpen) {
+      this.parkView.devResetCamera();
+      return;
+    }
+    this.camera.resetOverview();
   }
 
   private flash(text: string): void {
@@ -4277,6 +4354,11 @@ export class Game {
           "Schmelzofen und Gießerei machen aus Erz Stahl — den brauchen Achterbahn-Schienen.",
           seeking.length > 0 ? "Arbeitslose anstellen." : "",
         ].filter(Boolean).join(" ")
+        : this.city.services[index] === ServiceKind.Parking
+        ? (() => {
+          const info = this.view.parkingInfo(index);
+          return info ? `Belegt: ${info.used} von ${info.total} Stellplätzen. ${info.used >= info.total ? "Voll – ein weiterer Parkplatz in der Nähe hilft." : "Es gibt noch freie Plätze."}` : (service?.blurb ?? null);
+        })()
         : service?.blurb
         ?? (workplace ? [staff.length > 0 ? `Beschäftigt: ${staff.map((adult) => adult.name).join(", ")}` : "Noch niemand angestellt.", seeking.length > 0 ? "Arbeitslose aus der Stadt anstellen." : ""].filter(Boolean).join(" ") : null)
         ?? (happy?.beach ? "Die Bewohner gehen an den Strand — starkes Glück, grüne Smileys über den Köpfen." : null)

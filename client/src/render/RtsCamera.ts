@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { CELL_SIZE, GRID_SIZE } from "../../../shared/src/index.ts";
+import { orbitSens, panSens, zoomSens } from "../game/devPrefs.ts";
 
 const HALF = (GRID_SIZE * CELL_SIZE) / 2;
 const ROTATE_TAP = 0.18;
@@ -111,11 +112,14 @@ export class RtsCamera {
       if (this.touchDrag) {
         // Screen-relative on phones so large/small screens feel the same; a touch softer than mouse.
         const span = Math.max(280, Math.min(this.viewW, this.viewH));
-        this.azimuth -= (dx / span) * 2.15;
-        this.polar = clamp(this.polar - (dy / span) * 1.3, 0.38, 1.28);
+        const k = orbitSens();
+        this.azimuth -= (dx / span) * 2.15 * k;
+        this.polar = clamp(this.polar - (dy / span) * 1.3 * k, 0.38, 1.28);
       } else {
-        this.azimuth -= dx * 0.005;
-        this.polar = clamp(this.polar - dy * 0.003, 0.38, 1.28);
+        // 0.137: calmer default orbit; Dev-Menü slider on top.
+        const k = orbitSens();
+        this.azimuth -= dx * 0.005 * k;
+        this.polar = clamp(this.polar - dy * 0.003 * k, 0.38, 1.28);
       }
       return;
     }
@@ -133,7 +137,7 @@ export class RtsCamera {
   wheel(deltaY: number, clientX?: number, clientY?: number, rect?: DOMRect): void {
     this.focusEase = null;
     // Mouse notches (~100) and trackpad/pinch deltas (1–10) both scale smoothly; huge deltas are capped.
-    const step = clamp(deltaY, -240, 240) * 0.0013;
+    const step = clamp(deltaY, -240, 240) * 0.0013 * zoomSens();
     this.zoomGoal = clamp((this.zoomGoal ?? this.distance) * Math.exp(step), MIN_DISTANCE, MAX_DISTANCE);
     this.zoomAnchor = clientX !== undefined && clientY !== undefined && rect ? { x: clientX, y: clientY, rect } : null;
   }
@@ -151,8 +155,9 @@ export class RtsCamera {
   /** Two-finger orbit around the focus: yaw and pitch, same clamp as right-drag. */
   orbit(dAzimuth: number, dPolar: number): void {
     this.focusEase = null;
-    this.azimuth += dAzimuth;
-    this.polar = clamp(this.polar + dPolar, 0.38, 1.28);
+    const k = orbitSens();
+    this.azimuth += dAzimuth * k;
+    this.polar = clamp(this.polar + dPolar * k, 0.38, 1.28);
   }
 
   /** 0 when zoomed out, 1 at street level. */
@@ -335,7 +340,7 @@ export class RtsCamera {
 
   /** Grab-the-map pan: the world follows the pointer. */
   private pan(dx: number, dy: number): void {
-    const scale = this.distance * 0.0014;
+    const scale = this.distance * 0.0014 * panSens();
     const rightX = Math.cos(this.azimuth);
     const rightZ = -Math.sin(this.azimuth);
     const backX = Math.sin(this.azimuth);

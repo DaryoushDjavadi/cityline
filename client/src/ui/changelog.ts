@@ -7,6 +7,23 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.137",
+    at: "12. Dez 2026, 01:10 Uhr",
+    title: "Sofort-Startbild, Zeitleiste, dunklere Nächte mit Lichtern, Parkplätze, lebendigere Stadt und Park, Dev-Menü",
+    items: [
+      "Schneller Start: Cityline zeigt sofort ein Startbild mit Logo („Cityline startet … Server wacht kurz auf“), noch bevor das Spiel geladen ist. Es blendet aus, sobald das Spiel bereit ist (antippen überspringt das Warten). Der Client kann jetzt auch getrennt vom Spielserver laufen (VITE_SERVER_URL), etwa als schnelle statische Seite.",
+      "Zeitleiste: Links am Rand ein Uhr-Knopf, der eine Leiste mit Pause, 0,5×, 1× und 2× öffnet (die Leiste bleibt offen, bis du den Knopf erneut tippst). Simulation, Autos, Bewohner, Besucher, Achterbahnen, Tiere und Pfleger folgen dem Tempo, Pause friert alles ein. Im Koop gilt das Tempo für alle, mit kurzer Meldung, wer es geändert hat.",
+      "Nacht: Stadt und Park werden nachts deutlich dunkler (tiefblauer Himmel, schwächeres Mond- und Umgebungslicht). Dafür leuchten Straßenlaternen mit Lichtkegeln auf dem Boden, Scheinwerfer, Fenster, große Gebäude, Parklaternen, Stände, Eingang und Fahrgeschäfte warm auf.",
+      "Bewohner drehen in Sackgassen jetzt sichtbar um, statt zu verschwinden oder auf die andere Straßenseite zu springen. Sie bleiben ab und zu vor Läden und Parks stehen, schauen sich um, weichen einander weich aus und laufen nicht mehr ineinander.",
+      "Neu: Parkplatz (Stadt-Menü, 1.500 €, acht Stellplätze, Straße daneben). Autos fahren ab und zu zum Parken auf einen nahen Parkplatz und stehen dort eine Weile. Findet ein Auto keinen freien Platz, kreist es mit einem durchgestrichenen P-Symbol über dem Dach und hupt hin und wieder. Bei zu wenigen Stellplätzen beschweren sich die Bewohner auf der Feedback-Tafel. Im Infofenster steht die Belegung.",
+      "Mehr Bewegung: Bäume wiegen sich im Wind, Springbrunnen sprühen, Rauch und Vögel jetzt auch auf dem Handy, an Imbissständen dampft es, am Parkeingang wehen Fahnen. Tiere gehen ab und zu zum Futtertrog oder zur Tränke, senken den Kopf zum Fressen und Trinken oder legen sich hin. Besucher jubeln und winken bei Achterbahnen.",
+      "Zoo: Die Pfleger sind jetzt animiert. Sie laufen mit Gehbewegung zwischen den Aufgaben und arbeiten am Ziel (auch auf schonender Grafik, im Tempo der Zeitleiste). Die Safari-Autos in den Gehegen sind entfernt.",
+      "Gehege-Bau-Modus: Beim Scrollen nach rechts in den Leisten springt die Ansicht nicht mehr zurück an den Anfang; das Menü wird nur noch neu aufgebaut, wenn sich wirklich etwas geändert hat, und behält die Scrollposition.",
+      "Achterbahn-Klänge: Rattern beim Hochziehen, Rauschen nach Tempo, Zischen der Bremsen, leises Klacken über die Schienenstöße und ein sehr, sehr leiser Jubel der Fahrgäste. Lauter, je näher die Kamera ist, aus in Pause.",
+      "Kamera: Drehen/Orbit ist ruhiger und weniger empfindlich. Neues Dev-Menü (in den Einstellungen und im Park-Menü ☰): Empfindlichkeit für Drehen, Schieben, Zoom und Zu-Fuß-Blick mit Live-Wert, Stats-Overlay (FPS, Bildzeit, Draw Calls, NPCs), Tageszeit- und Wetter-Vorschau, Kamera-Info und -Zurücksetzen, +50.000 € zum Testen (nur allein).",
+    ],
+  },
+  {
     version: "0.136",
     at: "11. Dez 2026, 23:40 Uhr",
     title: "Besucher folgen ohne Menü im Weg, Ich-Sicht, Strom- und Wassernetz korrigiert",

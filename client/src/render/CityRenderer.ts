@@ -1,5 +1,10 @@
 import * as THREE from "three";
 import { personPoseKey as personKey } from "./personKey.ts";
+import { CityFountains } from "./cityFountains.ts";
+import { CityParking } from "./cityParking.ts";
+import { buildParkingModel, modelForParking } from "./parkingModel.ts";
+import { viewClimate } from "../game/devPrefs.ts";
+import { gameClock } from "../game/gameSpeed.ts";
 import {
   CELL_SIZE,
   DIRS,
@@ -164,6 +169,14 @@ interface Pedestrian {
   happy: boolean;
   /** Cells walked in total (never resets at corners), drives the walk cycle. */
   walked: number;
+  /** 0.137: seconds left of a short stop (shop window, park, chat). */
+  wait?: number;
+  /** Where the stop looks at. */
+  waitYaw?: number;
+  /** Smoothed on-screen pose (no heading snaps at eye height). */
+  vx?: number;
+  vz?: number;
+  vh?: number;
 }
 
 interface Overlays {
@@ -215,6 +228,14 @@ export class CityRenderer {
   private readonly streetLamps: THREE.InstancedMesh;
   private readonly lampPoles: THREE.InstancedMesh;
   private readonly nightGlows: THREE.InstancedMesh;
+  /** 0.137: warm light pools on the street under powered lamps and headlight cones. */
+  private readonly lampPools: THREE.InstancedMesh;
+  /** 0.137: park fountain water, tree wind, frame time for smoothing. */
+  private readonly fountains: CityFountains;
+  /** 0.137: Parkplatz bays and the parking search of city cars. */
+  private readonly parking: CityParking;
+  private readonly cityWind = { value: 0 };
+  private frameDt = 0.016;
   private readonly rain: THREE.Points;
   private readonly rainPositions: Float32Array;
   private pedestrians: Pedestrian[] = [];
@@ -443,6 +464,8 @@ export class CityRenderer {
       this.scene.add(bodies, heads);
     }
     this.ambient = new AmbientLayer(this.scene);
+    this.fountains = new CityFountains(this.scene);
+    this.parking = new CityParking(this.scene);
     this.zoo = new ZooLayer(this.scene);
     this.monorail = new MonorailLayer(this.scene);
     this.towels = mesh(buildTowelGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }), 48);
@@ -469,12 +492,20 @@ export class CityRenderer {
       new THREE.MeshBasicMaterial({
         color: 0xffc070,
         transparent: true,
-        opacity: 0.12,
+        opacity: 0.17,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
       }),
       700,
     );
+    const poolGeo = new THREE.PlaneGeometry(1, 1);
+    poolGeo.rotateX(-Math.PI / 2);
+    this.lampPools = mesh(
+      poolGeo,
+      new THREE.MeshBasicMaterial({ map: poolTexture(), color: 0xffffff, transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending }),
+      560,
+    );
+    this.lampPools.renderOrder = 2;
     this.planes = mesh(buildPlaneGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.12 }), 24);
     const boatMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.12 });
     this.cargoBoats = mesh(buildBoatGeometry("cargo"), boatMat, 16);
@@ -542,7 +573,7 @@ export class CityRenderer {
       shader.uniforms.uNightWindows = this.windowNight;
     };
     litBuildings.customProgramCacheKey = () => "cityline-windows";
-    for (const model of [...buildModels(), buildTourismModel()]) {
+    for (const model of [...buildModels(), buildTourismModel(), buildParkingModel()]) {
       const instances = new THREE.InstancedMesh(model.geometry, litBuildings, 700);
       instances.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(700 * 3), 3);
       instances.count = 0;
@@ -558,10 +589,28 @@ export class CityRenderer {
     const treeMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0 });
     // Trees right in front of a close camera dissolve (screen-door dither, no sorting, no CPU cost).
     const treeFade = this.treeFade;
+    const cityWind = this.cityWind;
     treeMat.onBeforeCompile = (shader) => {
       shader.uniforms.uTreeFade = treeFade;
+      shader.uniforms.uCityWind = cityWind;
+      // 0.137: gentle wind sway (crowns move, trunks stay), per-tree phase from its position.
       shader.vertexShader = shader.vertexShader
-        .replace("#include <common>", "#include <common>\nvarying float vFadeDepth;")
+        .replace("#include <common>", "#include <common>\nvarying float vFadeDepth;\nuniform float uCityWind;")
+        .replace(
+          "#include <begin_vertex>",
+          `#include <begin_vertex>
+          {
+            float h = max(transformed.y, 0.0);
+            vec3 root = vec3(0.0);
+            #ifdef USE_INSTANCING
+              root = (instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+            #endif
+            float ph = root.x * 0.13 + root.z * 0.09;
+            float gust = 0.6 + 0.4 * sin(uCityWind * 0.37 + ph * 0.5);
+            transformed.x += sin(uCityWind * 1.35 + ph) * 0.028 * h * h * gust;
+            transformed.z += cos(uCityWind * 1.1 + ph * 1.3) * 0.02 * h * h * gust;
+          }`,
+        )
         .replace("#include <project_vertex>", "#include <project_vertex>\nvFadeDepth = -mvPosition.z;");
       shader.fragmentShader = shader.fragmentShader
         .replace("#include <common>", "#include <common>\nuniform vec2 uTreeFade;\nvarying float vFadeDepth;")
@@ -575,7 +624,7 @@ export class CityRenderer {
           }`,
         );
     };
-    treeMat.customProgramCacheKey = () => "tree-fade";
+    treeMat.customProgramCacheKey = () => "tree-fade-wind";
     for (const model of buildTreeModels()) {
       const instances = new THREE.InstancedMesh(model.geometry, treeMat, CAP);
       instances.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(CAP * 3), 3);
@@ -629,6 +678,7 @@ export class CityRenderer {
       this.lampPoles,
       this.streetLamps,
       this.nightGlows,
+      this.lampPools,
       this.planes,
       this.rain,
     );
@@ -743,6 +793,7 @@ export class CityRenderer {
     this.population = populationOf(city);
     if (this.roadsChanged(city)) this.rebuildGraph(city);
     this.syncCars(city);
+    this.syncParking(city);
     this.syncPedestrians(city);
     this.syncFlights(city);
     this.syncBoats(city);
@@ -1072,9 +1123,12 @@ export class CityRenderer {
 
   update(dt: number, target: THREE.Vector3): void {
     this.focus.copy(target);
-    const climate = climateAt(this.shown?.tick ?? 0);
+    const climate = viewClimate(this.shown?.tick ?? 0);
     this.applyClimate(climate, target);
+    this.frameDt = dt;
     this.seaTime += dt;
+    this.cityWind.value = this.seaTime;
+    this.fountains.update(this.seaTime, this.renderer.domElement.height || 800);
     this.seaMaterial.uniforms.uTime.value = this.seaTime;
     this.zooTime += dt;
     this.zoo.update(this.zooTime);
@@ -1114,9 +1168,10 @@ export class CityRenderer {
     if (this.boats.length > 0) this.paintBoats();
     const dayAmt = 1 - nightAmount(climate.hour);
     this.monorail.setNight(1 - dayAmt);
-    // Wall-clock timetable: smooth at any frame rate and the same for every co-op player.
-    this.monorail.update(Date.now() / 1000);
-    this.ambient.paint(this.flightTime, dayAmt, this.quality.level !== "low", this.quality.level !== "low");
+    // Shared game clock (0.137: follows the game speed, paused = still), the same for every co-op player.
+    this.monorail.update(gameClock());
+    // 0.137: smoke and birds also on phones (with a small budget, see syncAmbient).
+    this.ambient.paint(this.flightTime, dayAmt, true, true);
     // Clouds drift slowly instead of hanging still.
     // At eye height the low clouds would hang overhead like faceted rocks: lift and widen them so they read as distant sky.
     this.atmosphere.clouds.position.set(Math.sin(this.seaTime * 0.012) * 46, this.walking ? 70 : 0, Math.cos(this.seaTime * 0.009) * 22);
@@ -1132,13 +1187,20 @@ export class CityRenderer {
     // Refresh world positions before collision checks.
     for (const walker of this.walkers) this.placeCar(walker);
     for (const ped of this.pedestrians) this.placePed(ped);
+    // 0.137: parking search (small towns don't search yet).
+    this.parking.step(dt, this.walkers, target, this.walkers.length >= 6 && this.population >= 60);
     for (const walker of this.walkers) {
+      if (this.parking.isParked(walker.id)) continue;
       if (this.carBlocked(walker)) continue;
       walker.t += dt * walker.speed * pace;
       if (walker.t >= 1) this.advance(walker);
       this.placeCar(walker);
     }
     for (const ped of this.pedestrians) {
+      if (ped.wait !== undefined && ped.wait > 0) {
+        ped.wait -= dt;
+        continue;
+      }
       if (this.pedBlocked(ped)) continue;
       const step = dt * ped.speed * (0.7 + this.streetActivity * 0.5) * this.rainyPace;
       ped.t += step;
@@ -1244,10 +1306,19 @@ export class CityRenderer {
     this.ambientPlannedAt = now;
     const level = this.quality.level;
     const budget =
-      level === "low" ? { people: 14, smoke: 0, flocks: 0 }
+      level === "low" ? { people: 14, smoke: 28, flocks: 1 }
       : level === "medium" ? { people: 52, smoke: 96, flocks: 3 }
       : { people: 84, smoke: 156, flocks: 5 };
     this.ambient.setPlan(planAmbient(city, (index) => this.heightOf(index), lifeActivity(climate), budget, climate.isNight));
+    // 0.137: fountain water in the city parks.
+    const spots: { x: number; y: number; z: number }[] = [];
+    for (let index = 0; index < city.services.length && spots.length < 24; index += 1) {
+      if (city.services[index] !== ServiceKind.Park) continue;
+      const { x, y } = cellCoords(city, index);
+      const world = cellToWorld(city, x, y);
+      spots.push({ x: world.x, y: this.heightOf(index) + 1.05, z: world.z });
+    }
+    this.fountains.setSpots(spots, level === "low" ? 14 : 26);
   }
 
   /** Counts for tests / perf probes. */
@@ -1389,6 +1460,7 @@ export class CityRenderer {
     const nz = fz / len;
     for (const other of this.walkers) {
       if (other.id === walker.id) continue;
+      if (this.parking.isParked(other.id)) continue;
       const dx = other.x - walker.x;
       const dz = other.z - walker.z;
       const distSq = dx * dx + dz * dz;
@@ -1404,6 +1476,17 @@ export class CityRenderer {
     for (const key of this.carSlots.keys()) this.carSlots.set(key, 0);
     let lights = 0;
     for (const walker of this.walkers) {
+      const bay = this.parking.bayPose(walker.id);
+      if (bay) {
+        const parkedKind = this.carMeshes.has(walker.kind) ? walker.kind : "sedan";
+        const parkedMesh = this.carMeshes.get(parkedKind);
+        const parkedSlot = this.carSlots.get(parkedKind) ?? 0;
+        if (parkedMesh && parkedSlot < 80) {
+          this.put(parkedMesh, parkedSlot, bay.x, bay.y + 0.12, bay.z, 1, 1, 1, bay.rot, walker.color);
+          this.carSlots.set(parkedKind, parkedSlot + 1);
+        }
+        continue;
+      }
       this.placeCar(walker);
       const from = this.point(walker.from);
       const to = this.point(walker.to);
@@ -1423,14 +1506,32 @@ export class CityRenderer {
         const fz = Math.cos(rotY);
         const rx = Math.cos(rotY) * 0.52;
         const rz = -Math.sin(rotY) * 0.52;
-        this.put(this.headlights, lights, walker.x + fx * 1.9 + rx, y + 0.55, walker.z + fz * 1.9 + rz, 0.3, 0.18, 0.14, rotY, 0xfff2c4);
+        this.put(this.headlights, lights, walker.x + fx * 1.9 + rx, y + 0.55, walker.z + fz * 1.9 + rz, 0.42, 0.24, 0.16, rotY, 0xfff8dc);
         lights += 1;
-        this.put(this.headlights, lights, walker.x + fx * 1.9 - rx, y + 0.55, walker.z + fz * 1.9 - rz, 0.3, 0.18, 0.14, rotY, 0xfff2c4);
+        this.put(this.headlights, lights, walker.x + fx * 1.9 - rx, y + 0.55, walker.z + fz * 1.9 - rz, 0.42, 0.24, 0.16, rotY, 0xfff8dc);
         lights += 1;
       }
     }
     for (const [key, instances] of this.carMeshes) this.finish(instances, this.carSlots.get(key) ?? 0);
     this.finish(this.headlights, this.nightLit ? lights : 0);
+    this.parking.paint(this.walkers, (walker) => this.driveHeight((walker as Walker).from), !this.walking);
+  }
+
+  /** 0.137: Parkplatz lots of the shown city (bays survive re-syncs). */
+  private syncParking(city: CityState): void {
+    const lots: { index: number; x: number; y: number; z: number }[] = [];
+    for (let index = 0; index < city.services.length; index += 1) {
+      if (city.services[index] !== ServiceKind.Parking) continue;
+      const world = this.point(index);
+      lots.push({ index, x: world.x, y: this.heightOf(index), z: world.z });
+    }
+    this.parking.setLots(lots);
+  }
+
+  /** 0.137: occupied / total bays of a Parkplatz, plus cars that gave up searching. */
+  parkingInfo(index: number): { used: number; total: number; misses: number } | null {
+    const occ = this.parking.occupancy(index);
+    return occ ? { ...occ, misses: this.parking.misses } : null;
   }
 
   private syncPedestrians(city: CityState): void {
@@ -1484,9 +1585,32 @@ export class CityRenderer {
     const pool = forward.length > 0 ? forward : options;
     const from = ped.to;
     const ranked = [...pool].sort((a, b) => this.pedEdgeLoad(from, a, ped.side) - this.pedEdgeLoad(from, b, ped.side));
+    const next = ranked[0] ?? from;
+    // 0.137: at a dead end turn around on the same sidewalk (the side flips with the direction), never pop away.
+    if (next === ped.from && forward.length === 0) ped.side = -ped.side;
     ped.from = from;
-    ped.to = ranked[0] ?? from;
+    ped.to = next;
     ped.t = 0;
+    // Short stops: window-shopping next to shops, a look at a park.
+    const shop = this.shown ? this.besideShopOrPark(this.shown, from) : null;
+    const roll = (hashCode(ped.id) + Math.floor(ped.walked * 7)) % 100;
+    if (shop !== null && roll < 22) {
+      ped.wait = 1.4 + (roll % 5) * 0.5;
+      ped.waitYaw = shop;
+    }
+  }
+
+  /** 0.137: yaw toward a shop or park next to a road cell (or null). */
+  private besideShopOrPark(city: CityState, index: number): number | null {
+    const { x, y } = cellCoords(city, index);
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      const nx = x + dx;
+      const ny = y + dy;
+      if (nx < 0 || ny < 0 || nx >= city.width || ny >= city.height) continue;
+      const n = ny * city.width + nx;
+      if ((city.zones[n] === Zone.Commercial && city.levels[n] > 0) || city.services[n] === ServiceKind.Park) return Math.atan2(dx, dy);
+    }
+    return null;
   }
 
   private pedEdgeLoad(from: number, to: number, side: number): number {
@@ -1589,13 +1713,39 @@ export class CityRenderer {
       const scale = (ped.child ? 0.72 : 1) * (low ? 1.05 : 1.42);
       // Steps follow path progress, so the stride matches the distance walked (variant is stable per id).
       // Same baked walk frames as the park visitors, also on low (mobile) quality: picking a frame is just another instanced mesh.
-      const pose: PersonPose = low && !animatedPeople ? "low" : "walkL";
-      const rotY = Math.atan2(to.x - from.x, to.z - from.z);
-      const bob = low || animatedPeople ? 0 : Math.abs(Math.sin(ped.t * Math.PI * 12)) * 0.08 * scale;
-      const stride = (ped.walked * CELL_SIZE) / walkCycleDistance(scale) + (hashCode(ped.id) % 53) / 53;
-      this.placePerson(pose, ped.x, y + bob, ped.z, scale, rotY, ped.color, hashCode(ped.id), stride);
+      const waiting = ped.wait !== undefined && ped.wait > 0;
+      const pose: PersonPose = low && !animatedPeople ? "low" : waiting ? "idle" : "walkL";
+      let rotY = waiting && ped.waitYaw !== undefined ? ped.waitYaw : Math.atan2(to.x - from.x, to.z - from.z);
+      // 0.137: smooth turns and a gentle sidestep around the player in "Zu Fuß"; waiting people glance at you.
+      let tx = ped.x;
+      let tz = ped.z;
+      if (this.walkSpot) {
+        const dx = tx - this.walkSpot.x;
+        const dz = tz - this.walkSpot.z;
+        const d = Math.hypot(dx, dz);
+        if (d < 2.2 && d > 1e-3) {
+          tx += (dx / d) * (2.2 - d) * 0.6;
+          tz += (dz / d) * (2.2 - d) * 0.6;
+        }
+        if (d < 5 && (waiting || d < 2.5)) rotY = rotY + Math.atan2(Math.sin(Math.atan2(-dx, -dz) - rotY), Math.cos(Math.atan2(-dx, -dz) - rotY)) * (waiting ? 0.8 : 0.35);
+      }
+      if (ped.vx === undefined || ped.vz === undefined || ped.vh === undefined || Math.hypot(ped.vx - tx, ped.vz - tz) > 6) {
+        ped.vx = tx;
+        ped.vz = tz;
+        ped.vh = rotY;
+      } else {
+        const kp = Math.min(1, this.frameDt * 8);
+        ped.vx += (tx - ped.vx) * kp;
+        ped.vz += (tz - ped.vz) * kp;
+        ped.vh += Math.atan2(Math.sin(rotY - ped.vh), Math.cos(rotY - ped.vh)) * Math.min(1, this.frameDt * 7);
+      }
+      const bob = low || animatedPeople || waiting ? 0 : Math.abs(Math.sin(ped.t * Math.PI * 12)) * 0.08 * scale;
+      const stride = waiting
+        ? this.flightTime * 0.3 + (hashCode(ped.id) % 53) / 53
+        : (ped.walked * CELL_SIZE) / walkCycleDistance(scale) + (hashCode(ped.id) % 53) / 53;
+      this.placePerson(pose, ped.vx, y + bob, ped.vz, scale, ped.vh, ped.color, hashCode(ped.id), stride);
       if (ped.happy && (!low || smiles < 6) && smiles < 80) {
-        this.put(this.smileys, smiles, ped.x, y + 2.15 * scale, ped.z, 1, 1, 1, 0, 0xffffff);
+        this.put(this.smileys, smiles, ped.vx, y + 2.15 * scale, ped.vz, 1, 1, 1, 0, 0xffffff);
         smiles += 1;
       }
     }
@@ -1714,7 +1864,7 @@ export class CityRenderer {
     this.scene.background = this.atmosphere.skyMaterial.uniforms.uZenith.value;
     this.rain.visible = lookClimate.weather === "rain";
     if (this.bloom) {
-      this.bloom.strength = this.nightLit ? 0.1 : 0.05;
+      this.bloom.strength = this.nightLit ? 0.22 : 0.05;
       // Daytime bloom at 0.05 is invisible but costs ~10 full-screen passes.
       this.bloom.enabled = this.nightLit || goldenAmount(lookClimate.hour) > 0.4;
     }
@@ -1783,8 +1933,10 @@ export class CityRenderer {
       this.finish(this.lampPoles, 0);
       this.finish(this.streetLamps, 0);
       this.finish(this.nightGlows, 0);
+      this.finish(this.lampPools, 0);
       return;
     }
+    let pools = 0;
     const city = this.shown;
     const count = city.width * city.height;
     let poles = 0;
@@ -1805,12 +1957,19 @@ export class CityRenderer {
           poles += 1;
         }
         if (bulbs < 400) {
-          this.put(this.streetLamps, bulbs, px, crest + 4.35, pz, powered && this.nightLit ? 1.35 : 0.7, powered && this.nightLit ? 1.35 : 0.7, powered && this.nightLit ? 1.35 : 0.7, 0, powered ? 0xffc56a : 0x6a655c);
+          // 0.137: powered lamps glow bright and warm at night; unpowered ones stay dark grey.
+          const lit = powered && this.nightLit;
+          const s = lit ? 1.6 : 0.7;
+          this.put(this.streetLamps, bulbs, px, crest + 4.35, pz, s, s, s, 0, lit ? 0xffe0a0 : powered ? 0xffc56a : 0x4a4640);
           bulbs += 1;
         }
         if (this.nightLit && powered && glows + 1 < 700) {
-          this.put(this.nightGlows, glows, px, crest + 2.2, pz, 7.4, 3.6, 7.4, 0, 0xffb45a);
+          this.put(this.nightGlows, glows, px, crest + 2.6, pz, 9.5, 4.6, 9.5, 0, 0xffb45a);
           glows += 1;
+        }
+        if (this.nightLit && powered && pools < 400) {
+          this.put(this.lampPools, pools, px - ox * 0.5, crest + 0.12, pz - oz * 0.5, 15, 1, 15, 0, 0xffb862);
+          pools += 1;
         }
       }
       if (!this.nightLit) continue;
@@ -1820,9 +1979,15 @@ export class CityRenderer {
       if (glows >= 700) continue;
       const height = this.heightOf(index) + (city.levels[index] > 0 ? 1.2 + city.levels[index] * 0.55 : 2.4);
       const radius = city.services[index] === ServiceKind.Airport || city.services[index] === ServiceKind.Harbor ? 8 : city.levels[index] >= 5 ? 5.5 : 4.2;
-      this.put(this.nightGlows, glows, world.x, height, world.z, radius, radius * 0.45, radius, 0, 0xffe2b0);
+      this.put(this.nightGlows, glows, world.x, height, world.z, radius * 1.15, radius * 0.5, radius * 1.15, 0, 0xffe2b0);
       glows += 1;
+      const hub = city.services[index] === ServiceKind.Airport || city.services[index] === ServiceKind.Harbor;
+      if (pools < 540 && (hub || city.levels[index] >= 3)) {
+        this.put(this.lampPools, pools, world.x, this.heightOf(index) + 0.14, world.z, hub ? 22 : 10, 1, hub ? 22 : 10, 0, hub ? 0xfff0d0 : 0xffd9a0);
+        pools += 1;
+      }
     }
+    this.finish(this.lampPools, pools);
     this.finish(this.lampPoles, poles);
     this.finish(this.streetLamps, bulbs);
     this.finish(this.nightGlows, glows);
@@ -2971,6 +3136,23 @@ function peerPin(): THREE.Group {
   return group;
 }
 
+/** 0.137: soft radial light pool (street lamps, lit plazas). */
+function poolTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 64;
+  canvas.height = 64;
+  const ctx = canvas.getContext("2d");
+  if (ctx) {
+    const g = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+    g.addColorStop(0, "rgba(255,255,255,0.55)");
+    g.addColorStop(0.5, "rgba(255,255,255,0.2)");
+    g.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 64, 64);
+  }
+  return new THREE.CanvasTexture(canvas);
+}
+
 function mesh(geometry: THREE.BufferGeometry, material: THREE.Material, capacity = CAP): THREE.InstancedMesh {
   const instances = new THREE.InstancedMesh(geometry, material, capacity);
   instances.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3), 3);
@@ -3133,6 +3315,7 @@ function planePose(city: CityState, cell: number, time: number, parked = false):
 
 function cityServiceModel(kind: number): { key: string; height: number } | null {
   if (kind === ServiceKind.Tourism) return modelForTourism();
+  if (kind === ServiceKind.Parking) return modelForParking();
   return modelForService(kind);
 }
 

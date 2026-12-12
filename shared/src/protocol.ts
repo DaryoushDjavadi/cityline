@@ -45,6 +45,30 @@ export interface StatePayload {
   meta: SimMeta;
   cells: Uint8Array;
   level?: LevelSync | null;
+  /** 0.137: room game speed and the shared animation clock (all players in sync). */
+  clock?: SpeedClock;
+}
+
+/** 0.137: global game speed — Pause, 0,5×, 1×, 2×. */
+export type GameSpeed = 0 | 0.5 | 1 | 2;
+export const GAME_SPEEDS: readonly GameSpeed[] = [0, 0.5, 1, 2];
+
+/**
+ * Shared animation clock: game seconds = anchorGame + (wall seconds − anchorWall) × speed.
+ * `serverNow` (ms) lets clients correct their own clock offset.
+ */
+export interface SpeedClock {
+  speed: GameSpeed;
+  anchorWall: number;
+  anchorGame: number;
+  serverNow: number;
+  /** Name of the player who changed it last (for a short toast). */
+  by?: string;
+}
+
+export function cleanSpeed(value: unknown): GameSpeed | null {
+  const n = Number(value);
+  return (GAME_SPEEDS as readonly number[]).includes(n) ? (n as GameSpeed) : null;
 }
 
 export interface ClientCommand {

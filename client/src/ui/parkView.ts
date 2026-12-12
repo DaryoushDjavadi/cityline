@@ -117,6 +117,9 @@ import { WalkStartBanner } from "./walkStart.ts";
 import { MAP_LONG_PRESS_MS, MAP_LONG_PRESS_SLOP, MapContextMenu } from "./mapContextMenu.ts";
 import { StaffPanel } from "./staffPanel.ts";
 import { isCompactHud } from "./layout.ts";
+import { setStableHtml } from "./stableHtml.ts";
+import { updateRideAudio } from "../audio/sfx.ts";
+import { openDevMenu } from "./devMenu.ts";
 
 export interface ParkHooks {
   command: (op: ZooOp) => void;
@@ -187,9 +190,8 @@ function costOf(kind: ParkBuild | "coaster" | `flat:${FlatKind}` | StaffItem): n
   return isHabitat(kind) ? HABITAT_COST[kind] : PARK_INFO[kind as ParkObject].cost;
 }
 function setHtml(el: HTMLElement, html: string): void {
-  if (el.dataset.html === html) return;
-  el.dataset.html = html;
-  el.innerHTML = drawn(html);
+  // 0.137: keeps scroll positions and waits while a strip is being scrolled.
+  setStableHtml(el, html, drawn);
 }
 
 /** Five drawn stars, filled in halves (no emoji). */
@@ -357,6 +359,7 @@ export class ParkView {
             <button type="button" class="pk-statbtn pk-starbtn" data-act="goals" aria-expanded="false" aria-label="Parkwertung und Ziele" title="Parkwertung und Ziele"><span class="pk-stars" id="pk-stars-top"></span></button>
             <button type="button" class="pk-statbtn pk-walkbtn" data-act="walk" aria-label="Zu Fuß durch den Park" title="Zu Fuß durch den Park (Ego-Ansicht)">${fbIcon("walk", 18)} <span>Zu Fuß</span></button>
             <button type="button" class="pk-statbtn pk-fbbtn" data-act="board" aria-expanded="false" aria-label="Feedback-Tafel">${fbIcon("board", 18)} <span>Feedback</span></button>
+            <button type="button" class="pk-statbtn pk-devbtn" data-act="dev" aria-label="Dev-Menü" title="Dev-Menü: Empfindlichkeit, Stats, Tageszeit">⚙ <span>Dev</span></button>
           </div>
         </div>
       </header>
@@ -877,7 +880,8 @@ export class ParkView {
     return Math.min(visitors, window.innerWidth < 700 ? 60 : 120);
   }
 
-  frame(dt: number): void {
+  /** 0.137: `simDt` is game time (speed-scaled, 0 when paused); camera/UI use real `dt`. */
+  frame(dt: number, simDt = dt): void {
     const scene = this.scene;
     if (!scene) return;
     const zoo = this.zoo();
@@ -889,8 +893,11 @@ export class ParkView {
     if (this.keys.has("KeyS") || (arrows && this.keys.has("ArrowDown"))) scene.pan(0, -speed * 8);
     if (this.keys.has("KeyA") || (arrows && this.keys.has("ArrowLeft"))) scene.pan(speed * 8, 0);
     if (this.keys.has("KeyD") || (arrows && this.keys.has("ArrowRight"))) scene.pan(-speed * 8, 0);
-    const events = scene.frame(dt, this.want(zoo?.visitors ?? 0));
+    const events = scene.frame(dt, this.want(zoo?.visitors ?? 0), simDt);
     for (const event of events) this.onCrowd(event);
+    // 0.137: coaster sounds (chain lift, rolling, wind, brakes, very quiet cheer); silent while paused.
+    const ride = scene.rideSound();
+    updateRideAudio(ride ? { ...ride, speed: dt > 0 ? simDt / dt : 1 } : null);
     this.updateGuest(scene, zoo);
     if (scene.ridingId >= 0) {
       const speed = this.rideHud.querySelector("#rh-speed") as HTMLElement;
@@ -907,6 +914,28 @@ export class ParkView {
     this.placePeerMarks();
     this.syncCamButtons();
     this.hooks.frame();
+  }
+
+  /** 0.137 Dev-Menü: live numbers for the stats overlay. */
+  devStats(): Record<string, string | number> {
+    const scene = this.scene;
+    if (!scene) return {};
+    const s = scene.stats();
+    return {
+      "Draw Calls": s.drawCalls,
+      Dreiecke: s.triangles,
+      Besucher: s.walkers,
+      Tiere: this.zoo()?.animals.length ?? 0,
+      Bahnen: s.coasters.moving,
+    };
+  }
+
+  devCamera(): string {
+    return this.scene?.devCamera() ?? "–";
+  }
+
+  devResetCamera(): void {
+    this.scene?.devResetCamera();
   }
 
   /** The guest window follows the live visitor; "Folgen" keeps the camera on them. */
@@ -1873,6 +1902,10 @@ export class ParkView {
       this.hooks.sound("click");
     } else if (act === "stats") this.toggleStats(!this.statsOpen);
     else if (act === "board") this.toggleBoard(!this.boardOpen);
+    else if (act === "dev") {
+      this.toggleTopMenu(false);
+      openDevMenu();
+    }
     else if (act === "goals") this.toggleGoals(!this.goalsOpen);
     else if (act === "walk") {
       if (this.walk.active) this.walk.exit();

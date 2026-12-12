@@ -145,6 +145,14 @@ export const SERVICES: Record<number, ServiceInfo> = {
     radius: 0,
     blurb: "Gehört zum Erlebnispark.",
   },
+  [ServiceKind.Parking]: {
+    kind: ServiceKind.Parking,
+    name: "Parkplatz",
+    cost: COST.parking,
+    upkeep: 2,
+    radius: 0,
+    blurb: "Acht Stellplätze. Autos in der Nähe parken hier, statt mit Warnsymbol um den Block zu kreisen und zu hupen.",
+  },
   [ServiceKind.Tourism]: {
     kind: ServiceKind.Tourism,
     name: "Tourismuszentrum",

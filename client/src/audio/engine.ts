@@ -11,7 +11,7 @@
  *    jingles for events / achievements / rank-ups, UI clicks.
  */
 import type { AudioSettings } from "./settings.ts";
-import type { AudioScene, Cue } from "./sfx.ts";
+import type { AudioScene, Cue, RideAudio } from "./sfx.ts";
 
 type Ctx = AudioContext;
 
@@ -131,6 +131,12 @@ class Engine {
   private nextHonk = 0;
   private nextFlyover = 0;
   private lastCue = new Map<Cue, number>();
+  /** 0.137: coaster sound beds (built on first use). */
+  private rideBeds: { roll: GainNode; rollFilter: BiquadFilterNode; wind: GainNode; windFilter: BiquadFilterNode; hum: GainNode; humOsc: OscillatorNode; bus: GainNode } | null = null;
+  private nextClack = 0;
+  private wasBraking = false;
+  private lastCheer = 0;
+  private dropHeld = 0;
 
   constructor(settings: AudioSettings) {
     const AC = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
@@ -284,6 +290,152 @@ class Engine {
       case "lose": this.blip(now, [330, 262, 196], 0.3, 0.05, this.uiBus, "triangle"); break;
       case "horn": this.shipHorn(now); break;
       case "plane": this.flyover(now); break;
+      case "honk": this.honk(now, 0.55); this.honk(now + 0.3, 0.45); break;
+    }
+  }
+
+  // ---------------------------------------------------------------- 0.137 coaster audio
+
+  private ensureRideBeds(): NonNullable<Engine["rideBeds"]> {
+    if (this.rideBeds) return this.rideBeds;
+    const ctx = this.ctx;
+    const bus = ctx.createGain();
+    bus.gain.value = 1;
+    bus.connect(this.fxBus);
+    const loop = (buffer: AudioBuffer, type: BiquadFilterType, freq: number, q: number) => {
+      const src = ctx.createBufferSource();
+      src.buffer = buffer;
+      src.loop = true;
+      const filter = ctx.createBiquadFilter();
+      filter.type = type;
+      filter.frequency.value = freq;
+      filter.Q.value = q;
+      const gain = ctx.createGain();
+      gain.gain.value = 0;
+      src.connect(filter).connect(gain).connect(bus);
+      src.start();
+      return { gain, filter };
+    };
+    const roll = loop(this.brown, "lowpass", 260, 0.8);
+    const wind = loop(this.noise, "bandpass", 700, 0.7);
+    const humOsc = ctx.createOscillator();
+    humOsc.type = "sawtooth";
+    humOsc.frequency.value = 52;
+    const humFilter = ctx.createBiquadFilter();
+    humFilter.type = "lowpass";
+    humFilter.frequency.value = 180;
+    const hum = ctx.createGain();
+    hum.gain.value = 0;
+    humOsc.connect(humFilter).connect(hum).connect(bus);
+    humOsc.start();
+    this.rideBeds = { roll: roll.gain, rollFilter: roll.filter, wind: wind.gain, windFilter: wind.filter, hum, humOsc, bus };
+    return this.rideBeds;
+  }
+
+  ride(sample: RideAudio | null): void {
+    if (!sample && !this.rideBeds) return;
+    const beds = this.ensureRideBeds();
+    const now = this.ctx.currentTime;
+    const live = sample && sample.speed > 0 ? sample : null;
+    if (!live) {
+      for (const g of [beds.roll, beds.wind, beds.hum]) g.gain.setTargetAtTime(0, now, 0.15);
+      this.wasBraking = false;
+      return;
+    }
+    this.resume();
+    // Riding is loud and close; watching from the path is softer and falls off with distance.
+    const level = live.onRide ? 1 : 0.42 * live.near * live.near;
+    const v = Math.min(1, live.kmh / 90);
+    const tau = 0.12;
+    beds.roll.gain.setTargetAtTime(level * (live.lift ? 0.05 : 0.04 + v * 0.22), now, tau);
+    beds.rollFilter.frequency.setTargetAtTime(180 + v * 620, now, tau);
+    const rush = Math.min(1, v * v * 0.9 + live.drop * 0.6 + live.curve * 0.25);
+    beds.wind.gain.setTargetAtTime(level * (live.onRide ? 0.2 : 0.07) * rush, now, tau);
+    beds.windFilter.frequency.setTargetAtTime(500 + rush * 2200, now, tau);
+    beds.hum.gain.setTargetAtTime(live.lift ? level * 0.035 : 0, now, 0.2);
+    beds.humOsc.frequency.setTargetAtTime(48 + v * 30, now, 0.3);
+    // Chain lift: clack-clack-clack, faster with the train (and the game speed).
+    if (live.lift) {
+      const rate = Math.max(2.2, Math.min(9, (live.kmh / 12) * 4)) * Math.max(0.5, live.speed);
+      if (this.nextClack < now) this.nextClack = now;
+      while (this.nextClack < now + 0.25) {
+        this.clack(this.nextClack, level);
+        this.nextClack += 1 / rate;
+      }
+    } else this.nextClack = 0;
+    // Pneumatic brake hiss on the rising edge.
+    if (live.braking && !this.wasBraking) this.brakeHiss(now, level);
+    this.wasBraking = live.braking;
+    // Drop cheer: very, very quiet and subtle — mechanics and wind stay in front.
+    this.dropHeld = live.drop > 0.55 && v > 0.35 ? this.dropHeld + 1 : 0;
+    if (this.dropHeld === 6 && now - this.lastCheer > 9) {
+      this.lastCheer = now;
+      this.cheer(now, level);
+    }
+  }
+
+  private clack(at: number, level: number): void {
+    const ctx = this.ctx;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noise;
+    const filter = ctx.createBiquadFilter();
+    filter.type = "bandpass";
+    filter.frequency.value = 2400 + this.rand() * 500;
+    filter.Q.value = 6;
+    const amp = ctx.createGain();
+    amp.gain.setValueAtTime(0.0001, at);
+    amp.gain.exponentialRampToValueAtTime(0.05 * level + 0.0005, at + 0.003);
+    amp.gain.exponentialRampToValueAtTime(0.0001, at + 0.045);
+    src.connect(filter).connect(amp).connect(this.fxBus);
+    src.start(at, this.rand() * 2);
+    src.stop(at + 0.06);
+    // Metallic ring under the click.
+    const osc = ctx.createOscillator();
+    osc.type = "triangle";
+    osc.frequency.value = 760 + this.rand() * 60;
+    const ring = ctx.createGain();
+    ring.gain.setValueAtTime(0.0001, at);
+    ring.gain.exponentialRampToValueAtTime(0.012 * level + 0.0003, at + 0.004);
+    ring.gain.exponentialRampToValueAtTime(0.0001, at + 0.07);
+    osc.connect(ring).connect(this.fxBus);
+    osc.start(at);
+    osc.stop(at + 0.08);
+  }
+
+  private brakeHiss(at: number, level: number): void {
+    const ctx = this.ctx;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noise;
+    const filter = ctx.createBiquadFilter();
+    filter.type = "highpass";
+    filter.frequency.value = 3200;
+    const amp = ctx.createGain();
+    amp.gain.setValueAtTime(0.0001, at);
+    amp.gain.exponentialRampToValueAtTime(0.07 * level + 0.0005, at + 0.03);
+    amp.gain.exponentialRampToValueAtTime(0.0001, at + 0.75);
+    src.connect(filter).connect(amp).connect(this.fxBus);
+    src.start(at, this.rand());
+    src.stop(at + 0.8);
+  }
+
+  /** Distant crowd "whee": two soft formant-filtered noise swells, barely audible on purpose. */
+  private cheer(at: number, level: number): void {
+    const ctx = this.ctx;
+    for (const [freq, delay] of [[900, 0], [1300, 0.12]] as const) {
+      const src = ctx.createBufferSource();
+      src.buffer = this.noise;
+      const filter = ctx.createBiquadFilter();
+      filter.type = "bandpass";
+      filter.frequency.setValueAtTime(freq, at + delay);
+      filter.frequency.linearRampToValueAtTime(freq * 1.25, at + delay + 0.6);
+      filter.Q.value = 9;
+      const amp = ctx.createGain();
+      amp.gain.setValueAtTime(0.0001, at + delay);
+      amp.gain.exponentialRampToValueAtTime(0.0035 * level + 0.0001, at + delay + 0.25);
+      amp.gain.exponentialRampToValueAtTime(0.0001, at + delay + 1.1);
+      src.connect(filter).connect(amp).connect(this.fxBus);
+      src.start(at + delay, this.rand() * 2);
+      src.stop(at + delay + 1.2);
     }
   }
 
@@ -851,6 +1003,7 @@ export function createAudioEngine(settings: AudioSettings): {
   apply: (settings: AudioSettings) => void;
   cue: (cue: Cue) => void;
   scene: (scene: AudioScene) => void;
+  ride: (sample: RideAudio | null) => void;
   resume: () => void;
   suspend: () => void;
 } {
@@ -860,6 +1013,7 @@ export function createAudioEngine(settings: AudioSettings): {
     apply: (next) => engine.apply(next),
     cue: (cue) => engine.cue(cue),
     scene: (scene) => engine.setScene(scene),
+    ride: (sample) => engine.ride(sample),
     resume: () => engine.resume(),
     suspend: () => engine.suspend(),
   };

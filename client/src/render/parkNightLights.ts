@@ -1,0 +1,310 @@
+/**
+ * 0.137: park life by night and day — warm lanterns along the paths with light pools, glowing stalls,
+ * a lit entrance, twinkling ride lights, steam over food stalls and waving flags at the gate.
+ * Everything is instanced / point sprites: a handful of draw calls, cheap on phones.
+ */
+import * as THREE from "three";
+
+export interface ParkLightLayout {
+  /** Lantern spots on path edges (world x/z). */
+  lanterns: { x: number; z: number }[];
+  stalls: { x: number; z: number; kind: "food" | "drink" | "souvenir" }[];
+  entrance: { x: number; z: number; facing: number } | null;
+  /** Ride tiles (coasters, flat rides): coloured bulbs. */
+  rides: { x: number; z: number }[];
+}
+
+const GLOW_VERT = `
+attribute vec3 tint;
+attribute float size;
+attribute float phase;
+attribute float twinkle;
+uniform float uTime;
+uniform float uNight;
+uniform float uScale;
+varying vec3 vTint;
+varying float vAlpha;
+void main() {
+  vec4 mv = modelViewMatrix * vec4(position, 1.0);
+  float tw = 1.0 - twinkle * (0.5 + 0.5 * sin(uTime * (2.2 + phase * 1.7) + phase * 6.2831));
+  vAlpha = uNight * mix(1.0, tw, step(0.01, twinkle));
+  vTint = tint;
+  gl_PointSize = size * uScale / max(1.0, -mv.z);
+  gl_Position = projectionMatrix * mv;
+}`;
+
+const GLOW_FRAG = `
+varying vec3 vTint;
+varying float vAlpha;
+void main() {
+  vec2 d = gl_PointCoord - 0.5;
+  float r = length(d) * 2.0;
+  float core = smoothstep(0.35, 0.0, r);
+  float halo = smoothstep(1.0, 0.0, r) * 0.45;
+  float a = (core + halo) * vAlpha;
+  if (a < 0.01) discard;
+  gl_FragColor = vec4(vTint * (core * 1.4 + halo), a);
+}`;
+
+const STEAM_VERT = `
+attribute float phase;
+uniform float uTime;
+uniform float uScale;
+varying float vAlpha;
+void main() {
+  float t = fract(uTime * 0.32 + phase);
+  vec3 p = position + vec3(sin(uTime * 0.9 + phase * 9.0) * 0.18 * t, t * 2.2, cos(uTime * 0.7 + phase * 5.0) * 0.12 * t);
+  vec4 mv = modelViewMatrix * vec4(p, 1.0);
+  vAlpha = smoothstep(0.0, 0.15, t) * (1.0 - t) * 0.42;
+  gl_PointSize = (0.55 + t * 1.4) * uScale / max(1.0, -mv.z);
+  gl_Position = projectionMatrix * mv;
+}`;
+
+const STEAM_FRAG = `
+varying float vAlpha;
+void main() {
+  float r = length(gl_PointCoord - 0.5) * 2.0;
+  float a = smoothstep(1.0, 0.2, r) * vAlpha;
+  if (a < 0.01) discard;
+  gl_FragColor = vec4(vec3(0.97, 0.97, 0.95), a);
+}`;
+
+const FLAG_VERT = `
+uniform float uTime;
+varying vec2 vUv;
+varying float vShade;
+void main() {
+  vUv = uv;
+  vec3 p = position;
+  float k = uv.x;
+  float wave = sin(uTime * 4.2 - k * 5.0 + position.y * 0.6) * 0.16 * k;
+  p.z += wave;
+  p.y += sin(uTime * 3.1 - k * 4.0) * 0.04 * k;
+  vShade = 0.82 + wave * 1.4;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+}`;
+
+const FLAG_FRAG = `
+uniform vec3 uColor;
+uniform float uDim;
+varying vec2 vUv;
+varying float vShade;
+void main() {
+  vec3 c = mix(uColor, vec3(1.0, 0.96, 0.86), step(0.5, fract(vUv.y * 2.0)) * 0.35);
+  gl_FragColor = vec4(c * vShade * uDim, 1.0);
+}`;
+
+const RIDE_COLORS = [0xff5a6e, 0xffd24a, 0x5ad8ff, 0x9dff6a, 0xff9a3c, 0xd77bff];
+
+export class ParkNightLights {
+  readonly group = new THREE.Group();
+  private readonly glowMat: THREE.ShaderMaterial;
+  private readonly steamMat: THREE.ShaderMaterial;
+  private readonly flagMats: THREE.ShaderMaterial[] = [];
+  private glow: THREE.Points | null = null;
+  private steam: THREE.Points | null = null;
+  private readonly posts: THREE.InstancedMesh;
+  private readonly bulbs: THREE.InstancedMesh;
+  private readonly pools: THREE.InstancedMesh;
+  private readonly bulbMat: THREE.MeshBasicMaterial;
+  private readonly poolMat: THREE.MeshBasicMaterial;
+  private readonly flags = new THREE.Group();
+  private readonly cap: number;
+  private readonly dummy = new THREE.Object3D();
+
+  constructor(private readonly low: boolean) {
+    this.cap = low ? 48 : 110;
+    const uniforms = () => ({ uTime: { value: 0 }, uNight: { value: 0 }, uScale: { value: 300 } });
+    this.glowMat = new THREE.ShaderMaterial({ vertexShader: GLOW_VERT, fragmentShader: GLOW_FRAG, uniforms: uniforms(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+    this.steamMat = new THREE.ShaderMaterial({ vertexShader: STEAM_VERT, fragmentShader: STEAM_FRAG, uniforms: uniforms(), transparent: true, depthWrite: false });
+    const postGeo = new THREE.CylinderGeometry(0.05, 0.07, 2.3, 6);
+    postGeo.translate(0, 1.15, 0);
+    this.posts = new THREE.InstancedMesh(postGeo, new THREE.MeshStandardMaterial({ color: 0x2f3438, roughness: 0.6, metalness: 0.4 }), this.cap);
+    this.bulbMat = new THREE.MeshBasicMaterial({ color: 0xd9d4c6 });
+    this.bulbs = new THREE.InstancedMesh(new THREE.SphereGeometry(0.17, 10, 8), this.bulbMat, this.cap);
+    const poolTex = new THREE.CanvasTexture(radialCanvas());
+    this.poolMat = new THREE.MeshBasicMaterial({ map: poolTex, color: 0xffc679, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
+    const poolGeo = new THREE.PlaneGeometry(5.2, 5.2);
+    poolGeo.rotateX(-Math.PI / 2);
+    this.pools = new THREE.InstancedMesh(poolGeo, this.poolMat, this.cap + 24);
+    for (const mesh of [this.posts, this.bulbs, this.pools]) {
+      mesh.count = 0;
+      mesh.frustumCulled = false;
+    }
+    this.pools.renderOrder = 3;
+    this.group.add(this.posts, this.bulbs, this.pools, this.flags);
+  }
+
+  setLayout(layout: ParkLightLayout): void {
+    const lanterns = layout.lanterns.slice(0, this.cap);
+    let p = 0;
+    for (const spot of lanterns) {
+      this.dummy.position.set(spot.x, 0, spot.z);
+      this.dummy.rotation.set(0, 0, 0);
+      this.dummy.scale.setScalar(1);
+      this.dummy.updateMatrix();
+      this.posts.setMatrixAt(p, this.dummy.matrix);
+      this.dummy.position.y = 2.38;
+      this.dummy.updateMatrix();
+      this.bulbs.setMatrixAt(p, this.dummy.matrix);
+      p += 1;
+    }
+    this.posts.count = p;
+    this.bulbs.count = p;
+    this.posts.instanceMatrix.needsUpdate = true;
+    this.bulbs.instanceMatrix.needsUpdate = true;
+
+    // Light pools under lanterns and in front of stalls / the gate.
+    let n = 0;
+    const pool = (x: number, z: number, s: number) => {
+      if (n >= this.pools.instanceMatrix.count) return;
+      this.dummy.position.set(x, 0.07, z);
+      this.dummy.rotation.set(0, 0, 0);
+      this.dummy.scale.setScalar(s);
+      this.dummy.updateMatrix();
+      this.pools.setMatrixAt(n++, this.dummy.matrix);
+    };
+    for (const spot of lanterns) pool(spot.x, spot.z, 1);
+    for (const stall of layout.stalls.slice(0, 16)) pool(stall.x, stall.z, 0.9);
+    if (layout.entrance) pool(layout.entrance.x, layout.entrance.z, 1.6);
+    this.pools.count = n;
+    this.pools.instanceMatrix.needsUpdate = true;
+
+    // Glow sprites: lantern bulbs (warm), stall signs, gate, ride bulbs (coloured, twinkling).
+    const pos: number[] = [];
+    const tint: number[] = [];
+    const size: number[] = [];
+    const phase: number[] = [];
+    const twinkle: number[] = [];
+    const c = new THREE.Color();
+    const add = (x: number, y: number, z: number, color: number, s: number, ph: number, tw: number) => {
+      c.setHex(color);
+      pos.push(x, y, z);
+      tint.push(c.r, c.g, c.b);
+      size.push(s);
+      phase.push(ph);
+      twinkle.push(tw);
+    };
+    for (const spot of lanterns) add(spot.x, 2.38, spot.z, 0xffc070, 3.2, 0, 0);
+    layout.stalls.forEach((stall, i) => {
+      const color = stall.kind === "food" ? 0xffb35c : stall.kind === "drink" ? 0x7fd6ff : 0xff9ad2;
+      add(stall.x, 2.3, stall.z, color, 4.2, i * 0.37, 0);
+      add(stall.x + 0.6, 1.5, stall.z + 0.6, 0xfff0c8, 2.4, i * 0.11, 0.15);
+    });
+    if (layout.entrance) {
+      const { x, z, facing } = layout.entrance;
+      const sx = Math.cos(facing) * 2.4;
+      const sz = -Math.sin(facing) * 2.4;
+      for (const k of [-1, 1]) add(x + sx * k, 3.4, z + sz * k, 0xffd08a, 5.5, k, 0);
+      for (let i = 0; i < 7; i += 1) {
+        const t = i / 6 - 0.5;
+        add(x + sx * t * 2, 4.4 + Math.cos(t * Math.PI) * 0.4, z + sz * t * 2, RIDE_COLORS[i % RIDE_COLORS.length], 2.6, i * 0.71, 0.55);
+      }
+    }
+    const rideCap = this.low ? 60 : 160;
+    layout.rides.slice(0, rideCap).forEach((spot, i) => {
+      add(spot.x, 0.9 + (i % 3) * 0.9, spot.z, RIDE_COLORS[i % RIDE_COLORS.length], 2.4, (i * 0.618) % 1, 0.7);
+    });
+    this.group.remove(...(this.glow ? [this.glow] : []));
+    this.glow?.geometry.dispose();
+    this.glow = null;
+    if (pos.length > 0) {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+      geo.setAttribute("tint", new THREE.Float32BufferAttribute(tint, 3));
+      geo.setAttribute("size", new THREE.Float32BufferAttribute(size, 1));
+      geo.setAttribute("phase", new THREE.Float32BufferAttribute(phase, 1));
+      geo.setAttribute("twinkle", new THREE.Float32BufferAttribute(twinkle, 1));
+      this.glow = new THREE.Points(geo, this.glowMat);
+      this.glow.frustumCulled = false;
+      this.glow.renderOrder = 6;
+      this.group.add(this.glow);
+    }
+
+    // Steam over food stalls (day and night).
+    if (this.steam) {
+      this.group.remove(this.steam);
+      this.steam.geometry.dispose();
+      this.steam = null;
+    }
+    const food = layout.stalls.filter((stall) => stall.kind === "food").slice(0, this.low ? 6 : 14);
+    if (food.length > 0) {
+      const sp: number[] = [];
+      const sph: number[] = [];
+      food.forEach((stall, i) => {
+        for (let k = 0; k < 4; k += 1) {
+          sp.push(stall.x + 0.4, 2.6, stall.z - 0.3);
+          sph.push(k / 4 + i * 0.13);
+        }
+      });
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute("position", new THREE.Float32BufferAttribute(sp, 3));
+      geo.setAttribute("phase", new THREE.Float32BufferAttribute(sph, 1));
+      this.steam = new THREE.Points(geo, this.steamMat);
+      this.steam.frustumCulled = false;
+      this.steam.renderOrder = 5;
+      this.group.add(this.steam);
+    }
+
+    // Two waving flags at the gate.
+    this.flags.clear();
+    for (const mat of this.flagMats) mat.dispose();
+    this.flagMats.length = 0;
+    if (layout.entrance) {
+      const { x, z, facing } = layout.entrance;
+      const pole = new THREE.CylinderGeometry(0.05, 0.05, 5.2, 6);
+      pole.translate(0, 2.6, 0);
+      const poleMat = new THREE.MeshStandardMaterial({ color: 0xd8d2c4, metalness: 0.3, roughness: 0.5 });
+      [0xd94a3c, 0x2f7d9a].forEach((color, k) => {
+        const side = k === 0 ? -1 : 1;
+        const px = x + Math.cos(facing) * 3.6 * side + Math.sin(facing) * 1.2;
+        const pz = z - Math.sin(facing) * 3.6 * side + Math.cos(facing) * 1.2;
+        const poleMesh = new THREE.Mesh(pole, poleMat);
+        poleMesh.position.set(px, 0, pz);
+        const mat = new THREE.ShaderMaterial({ vertexShader: FLAG_VERT, fragmentShader: FLAG_FRAG, uniforms: { uTime: { value: 0 }, uColor: { value: new THREE.Color(color) }, uDim: { value: 1 } }, side: THREE.DoubleSide });
+        this.flagMats.push(mat);
+        const cloth = new THREE.PlaneGeometry(1.5, 0.9, 10, 2);
+        cloth.translate(0.75, 0, 0);
+        const flag = new THREE.Mesh(cloth, mat);
+        flag.position.set(px, 4.7, pz);
+        flag.rotation.y = facing + Math.PI / 2;
+        this.flags.add(poleMesh, flag);
+      });
+    }
+  }
+
+  /** `time` = scene game clock (paused game = still), `night` 0..1, `height` = canvas height in px. */
+  update(time: number, night: number, height: number, pixelRatio: number): void {
+    const glowOn = Math.max(0, Math.min(1, (night - 0.08) / 0.5));
+    const scale = height * pixelRatio * 0.9;
+    this.glowMat.uniforms.uTime.value = time;
+    this.glowMat.uniforms.uNight.value = glowOn;
+    this.glowMat.uniforms.uScale.value = scale;
+    this.steamMat.uniforms.uTime.value = time;
+    this.steamMat.uniforms.uScale.value = scale;
+    if (this.glow) this.glow.visible = glowOn > 0.01;
+    this.poolMat.opacity = glowOn * 0.62;
+    this.pools.visible = glowOn > 0.01;
+    this.bulbMat.color.setHex(0xd9d4c6).lerp(new THREE.Color(0xffe2a8), glowOn);
+    for (const mat of this.flagMats) {
+      mat.uniforms.uTime.value = time;
+      mat.uniforms.uDim.value = 1 - night * 0.62;
+    }
+  }
+}
+
+function radialCanvas(): HTMLCanvasElement {
+  const canvas = document.createElement("canvas");
+  canvas.width = 64;
+  canvas.height = 64;
+  const ctx = canvas.getContext("2d");
+  if (ctx) {
+    const g = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+    g.addColorStop(0, "rgba(255,255,255,1)");
+    g.addColorStop(0.45, "rgba(255,255,255,0.45)");
+    g.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 64, 64);
+  }
+  return canvas;
+}

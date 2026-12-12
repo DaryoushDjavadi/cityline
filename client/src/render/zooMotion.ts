@@ -8,6 +8,16 @@ export interface Pose {
   heading: number;
   y: number;
   roll: number;
+  /** 0.137: nose down while eating/drinking (radians, along the animal's own right axis). */
+  pitch?: number;
+}
+
+/** 0.137: every ~minute an animal walks to the trough or water to eat/drink, or lies down to rest. */
+const BREAK = 9;
+
+function smoothstep(a: number, b: number, x: number): number {
+  const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
 }
 
 function hash(n: number): number {
@@ -34,6 +44,48 @@ function base(id: number, e: number, radius: number): { x: number; z: number } {
  * Walk speed comes from the species; animals pause now and then (grazing).
  */
 export function wanderPose(animal: Animal, time: number, radius: number, scale: number, mother?: Pose): Pose {
+  const roam = roamPose(animal, time, radius, scale, mother);
+  if (mother) return roam;
+  const id = animal.id;
+  const cycle = 46 + hash(id + 41) * 22;
+  const p = ((time + hash(id + 43) * 100) % cycle + cycle) % cycle;
+  if (p >= BREAK) return roam;
+  const kind = (id + Math.floor((time + hash(id + 43) * 100) / cycle)) % 3;
+  const w = smoothstep(0, 2.6, p) * (1 - smoothstep(BREAK - 2.2, BREAK, p));
+  if (kind === 2) {
+    // Rest: settle where it was when the break began, lie low and breathe slowly.
+    const start = roamPose(animal, time - p, radius, scale);
+    return {
+      x: start.x + (roam.x - start.x) * (1 - w),
+      z: start.z + (roam.z - start.z) * (1 - w),
+      heading: start.heading,
+      y: -0.12 * scale * w + Math.sin(time * 1.6 + id) * 0.012 * scale * w,
+      roll: roam.roll * (1 - w),
+      pitch: 0.05 * w,
+    };
+  }
+  // Trough (food) and water spots near opposite corners of the habitat.
+  const side = kind === 0 ? 1 : -1;
+  const sx = -radius * 0.58 * side + (hash(id + 3) - 0.5) * 0.6;
+  const sz = radius * 0.58 * side + (hash(id + 5) - 0.5) * 0.6;
+  const x = roam.x + (sx - roam.x) * w;
+  const z = roam.z + (sz - roam.z) * w;
+  const there = w > 0.92;
+  const toward = Math.atan2(sx - roam.x, sz - roam.z);
+  const leaving = p > BREAK - 2.2;
+  const heading = there ? toward : leaving ? roam.heading : toward;
+  return {
+    x,
+    z,
+    heading,
+    y: there ? 0 : roam.y,
+    roll: there ? 0 : roam.roll,
+    // Head down at the trough, nodding while it chews / laps.
+    pitch: there ? 0.32 + Math.sin(time * (kind === 0 ? 3.2 : 4.4) + id) * 0.1 : 0,
+  };
+}
+
+function roamPose(animal: Animal, time: number, radius: number, scale: number, mother?: Pose): Pose {
   const model = animalModel(animal.species);
   const id = animal.id;
   if (mother) {

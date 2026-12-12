@@ -63,6 +63,7 @@ export type ToolId =
   | "tvtower"
   | "tierpark"
   | "tourism"
+  | "parking"
   | "bulldoze";
 
 export interface RoomCard {

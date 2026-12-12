@@ -25,7 +25,7 @@ import {
 } from "../../../shared/src/index.ts";
 import { animalGeometry, buildJeepGeometry, coatTint, patternColor } from "./zooModels.ts";
 import { buildPersonModels } from "./models.ts";
-import { externalPeopleReady, externalPersonGeometry, personVariantIndex } from "./externalModels.ts";
+import { externalPeopleReady, externalPersonGeometry, externalPersonPoseKeys, personFrameKey, personVariantIndex, walkCycleDistance } from "./externalModels.ts";
 import { wanderPose, type Pose } from "./zooMotion.ts";
 import { rng, setWindTime, swayMaterial, tuftGeometry, type DecorType } from "./zooDecor.ts";
 import { gfxProfile, loadGfxPreset } from "./quality.ts";
@@ -35,6 +35,12 @@ const SPECIES_CAP = 32;
 const LOD_CAP = 80;
 const JEEP_CAP = 24;
 const VISITOR_CAP = 120;
+/** Zoo-Pfleger: uniform look, seconds walking, then seconds tending at the bowls. */
+const KEEPER_VARIANT = 3;
+/** Safari jeeps in the habitats (removed in 0.137 on request). */
+const SAFARI_JEEPS = false as boolean;
+const KEEPER_WALK = 7;
+const KEEPER_TEND = 3.4;
 /** Beyond this camera distance animals are drawn as simple blocks. */
 export const ZOO_LOD_DISTANCE = 120;
 const INNER = 3.05;
@@ -128,8 +134,17 @@ export class ZooLayer {
       }
       this.visitorVariants = Math.max(1, variants);
       entries.push(["visitorBody", externalPersonGeometry("idle", 0) ?? person.body], ["visitorHead", stub]);
+      // 0.137: Zoo-Pfleger get their own baked walk / idle / feeding frames (one uniform variant).
+      for (const pose of externalPersonPoseKeys()) {
+        const geo = externalPersonGeometry(pose, KEEPER_VARIANT);
+        if (geo) entries.push([`keeper:${pose}`, geo]);
+      }
     } else {
       entries.push(["visitorBody", person.body], ["visitorHead", person.head]);
+      // Low-poly fallback: two-frame stride for the keepers.
+      for (const model of buildPersonModels()) {
+        if (model.key === "walkL" || model.key === "walkR") entries.push([`keeperBody:${model.key}`, model.body], [`keeperHead:${model.key}`, model.head]);
+      }
     }
     for (const species of SPECIES) {
       const geo = animalGeometry(species.id);
@@ -141,7 +156,7 @@ export class ZooLayer {
       vertices += geometry.getAttribute("position").count;
       indices += geometry.getIndex()?.count ?? geometry.getAttribute("position").count;
     }
-    const instances = SPECIES_CAP * 2 * 6 + LOD_CAP + JEEP_CAP + VISITOR_CAP * 2;
+    const instances = SPECIES_CAP * 2 * 6 + LOD_CAP + JEEP_CAP + VISITOR_CAP * 2 + 64;
     this.batch = new THREE.BatchedMesh(instances, vertices, indices, this.material);
     this.batch.sortObjects = false;
     this.batch.perObjectFrustumCulled = true;
@@ -365,31 +380,64 @@ export class ZooLayer {
           this.place("block", this.color.setHex(info.color).multiply(coatTint(animal.genes.hue)));
           continue;
         }
-        this.dummy.rotation.set(0, pose.heading + spin, pose.roll);
+        // 0.137: pitch (eating / drinking) tilts along the animal's own axis.
+        this.dummy.rotation.order = "YXZ";
+        this.dummy.rotation.set(pose.pitch ?? 0, pose.heading + spin, pose.roll);
         this.dummy.scale.set(scale * (2 - squash), scale * squash, scale * (2 - squash));
         this.place(`${animal.species}:body`, coatTint(animal.genes.hue, this.color));
         this.place(`${animal.species}:pattern`, patternColor(info.color, geo.model, animal.genes.hue, animal.genes.pattern, this.color));
       }
       if (site.keeper && !this.fenceCrowd && people < VISITOR_CAP) {
-        // Keeper walks a slow round past the bowls.
-        const a = time * 0.22 + site.cell;
-        const r = 2.2 + Math.sin(time * 0.13 + site.cell) * 0.9;
-        this.dummy.position.set(site.x + Math.cos(a) * r, site.y + 0.27, site.z + Math.sin(a) * r);
-        this.dummy.rotation.set(0, -a, 0);
+        // 0.137: the keeper walks a slow round past the bowls with a real walk cycle, then stops to tend/feed
+        // (facing the bowls in the middle) before walking on. Driven by the scene clock, so paused game = still.
+        const cycle = KEEPER_WALK + KEEPER_TEND;
+        const local = time + site.cell * 1.7;
+        const lap = Math.floor(local / cycle);
+        const inCycle = local - lap * cycle;
+        const walking = inCycle < KEEPER_WALK;
+        const walked = lap * KEEPER_WALK + Math.min(inCycle, KEEPER_WALK);
+        const a = walked * 0.22 + site.cell;
+        const r = 2.2 + Math.sin(walked * 0.13 + site.cell) * 0.9;
+        const kx = site.x + Math.cos(a) * r;
+        const kz = site.z + Math.sin(a) * r;
+        // Turn smoothly toward the habitat centre while tending.
+        const tend = walking ? 0 : Math.min(1, (inCycle - KEEPER_WALK) / 0.6) * Math.min(1, (cycle - inCycle) / 0.6);
+        const faceIn = Math.atan2(site.x - kx, site.z - kz);
+        let turn = faceIn - -a;
+        turn = Math.atan2(Math.sin(turn), Math.cos(turn));
+        const heading = -a + turn * tend;
+        const stride = (walked * 0.22 * r) / walkCycleDistance(0.92);
+        this.dummy.position.set(kx, site.y + 0.27, kz);
+        this.dummy.rotation.set(0, heading, 0);
         this.dummy.scale.setScalar(0.92);
         if (this.externalVisitors) {
-          const key = `visitorBody${personVariantIndex(site.cell) % this.visitorVariants}`;
-          this.place(this.geo.has(key) ? key : "visitorBody", this.color.setHex(0xffffff));
+          // Walking: stride frames matched to ground speed. Tending: a feeding/clapping motion, then idle sway.
+          const tendT = inCycle - KEEPER_WALK;
+          const frame = walking
+            ? personFrameKey("walk", stride)
+            : tendT < KEEPER_TEND * 0.55
+              ? personFrameKey("cheer", (tendT / 1.1) % 1)
+              : personFrameKey("idle", local * 0.4);
+          const key = `keeper:${frame}`;
+          const fallback = `visitorBody${personVariantIndex(site.cell) % this.visitorVariants}`;
+          this.place(this.geo.has(key) ? key : this.geo.has(fallback) ? fallback : "visitorBody", this.color.setHex(0xffffff));
         } else {
-          this.place("visitorBody", this.color.setHex(0x3f7a3a));
-          this.place("visitorHead", this.color.setHex(0xffffff));
+          // Low-poly fallback: alternate the stride frames with a small bob; bend a little while tending.
+          if (walking) this.dummy.position.y += Math.abs(Math.sin(stride * Math.PI * 2)) * 0.05;
+          else this.dummy.rotation.x = Math.sin(local * 3.2) * 0.12 * tend;
+          const side = walking ? ((stride % 1) < 0.5 ? "walkL" : "walkR") : "";
+          const body = side && this.geo.has(`keeperBody:${side}`) ? `keeperBody:${side}` : "visitorBody";
+          const head = side && this.geo.has(`keeperHead:${side}`) ? `keeperHead:${side}` : "visitorHead";
+          this.place(body, this.color.setHex(0x3f7a3a));
+          this.place(head, this.color.setHex(0xffffff));
         }
         people += 1;
       }
       if (site.animals.length === 0 && !site.crowdOnly) continue;
       if (site.crowdOnly && this.visitors <= 0) continue;
       // Safari jeep on the inner track (not in the petting meadow).
-      if (!site.crowdOnly && site.type !== "wiese" && jeeps < JEEP_CAP) {
+      // 0.137: no more safari jeeps driving through the habitats.
+      if (SAFARI_JEEPS && !site.crowdOnly && site.type !== "wiese" && jeeps < JEEP_CAP) {
         const perimeter = TRACK * 8;
         const s = ((time * 1.4 + site.cell * 3.7) % perimeter + perimeter) % perimeter;
         const side = Math.floor(s / (TRACK * 2));
