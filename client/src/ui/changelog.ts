@@ -7,6 +7,24 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.138",
+    at: "15. Dez 2026, 21:21 Uhr",
+    title: "Neuer Parkschild-Look, Koop bis 4 Spieler, Gebäude drehen, Bänke richtig, Bauen unter Schienen, Besuchergruppen, schneller",
+    items: [
+      "Neuer Look für Start und Menüs („Parkschild“): Startbild und Lobby zeigen ein gezeichnetes Stadt- und Parkpanorama mit Achterbahn, Riesenrad und Freifallturm, das langsam von Abend zu Nacht wechselt (Fenster und Lichterkette gehen an). Logo als Emaille-Schild mit Glühbirnen, eigene Schilder-Schrift (nur ~34 KB, mitgeliefert), dunkle Tafeln mit Creme-Schrift, Signalrot für die Hauptaktion, Städte als Eintrittskarten mit Perforation. Dieselben Farben und Kanten gelten jetzt auch für Park-Kopfleiste, Baumenü, Infofenster, Zeitleiste, Dev-Menü und Hinweise. Bei „Bewegung reduzieren“ steht alles still.",
+      "Koop: Jetzt bis zu 4 Spieler pro Raum (vorher 2). Lobby zeigt „x/4“. Ist ein Raum voll, steht in der Lobby klar „Raum voll: hier bauen schon 4 Leute …“.",
+      "Erlebnispark: Gebäude drehen in 90°-Schritten. Beim Bauen mit R (oder Z, wie in RCT3) oder dem ↻-Knopf, der Geist zeigt die Richtung. Neue Stände schauen von selbst zum Weg. Nachträglich drehen über „↻ Drehen“ im Infofenster oder das neue Werkzeug „Drehen“. Wird gespeichert und bei allen Mitspielern gleich angezeigt; alte Spielstände bleiben gültig.",
+      "Bänke: Besucher sitzen jetzt richtig herum (Rücken zur Lehne, Blick nach vorn), bei jeder Bankrichtung, und nebeneinander statt ineinander.",
+      "Unter hohen Achterbahn-Schienen darf gebaut werden: Wege, Bänke, Mülleimer und Blumen ab 2 Ebenen Höhe, Stände, Toiletten und Bäume ab 3 Ebenen. Niedrige Schienen blockieren weiter (Meldung „Schiene zu niedrig“). Stützen weichen neuen Objekten aus.",
+      "Besucher kommen jetzt auch zu zweit (~28 %) oder zu dritt (~7 %): gleiche Ziele, gleiches Tempo, nebeneinander auf dem Weg, gemeinsam auf der Bank.",
+      "Geparkte Autos lassen sich antippen: Infofenster „Geparkt“ mit „Parkplatz: X von Y belegt“.",
+      "Schneller: Start-JavaScript 1.187 → 1.110 KB (gzip 400 → 372 KB), weil die Neuigkeiten (88 KB) erst nach dem Start geladen werden. Autos und Fußgänger prüfen Abstände über ein Raster statt jeder gegen jeden. Achterbahn-Streckenberechnung wird zwischengespeichert, Zoo-Tiere werden nicht mehr jedes Bild sortiert, weniger Speicher-Müll pro Bild. Der Server liest beim Speichern (alle 8 Takte) den alten Spielstand nicht mehr jedes Mal neu ein.",
+      "Nie mehr festhängen: Verbindung weg → oben ein Schild „Verbindung weg – verbinde neu …“ mit Knopf „Neu verbinden“, verschwindet nach dem Wiederverbinden. Lobby-Kopf mit Schließen bleibt beim Scrollen oben und öffnet immer oben. „Zu wenig Geld“ sagt bei leerer Kasse, wie wieder Geld reinkommt.",
+      "RCT3-Tasten im Park: Rücktaste schließt das oberste Fenster (wie Esc, verlässt den Park aber nicht; im Achterbahn-Editor bleibt sie „zurück“), P pausiert/setzt fort, Z dreht beim Bauen.",
+      "Kleine Fixes: Pause-Knopf der Zeitleiste zeigt wieder sein Symbol. Zu Fuß am Handy: Der Joystick liegt über dem offenen Baumenü statt darunter. Live-Städte zeigen ihren Namen lesbar.",
+    ],
+  },
+  {
     version: "0.137",
     at: "12. Dez 2026, 01:10 Uhr",
     title: "Sofort-Startbild, Zeitleiste, dunklere Nächte mit Lichtern, Parkplätze, lebendigere Stadt und Park, Dev-Menü",

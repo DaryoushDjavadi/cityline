@@ -84,6 +84,9 @@ export class ZooLayer {
   private readonly dummy = new THREE.Object3D();
   private readonly color = new THREE.Color();
   private sites: Site[] = [];
+  /** 0.138: per-frame scratch and the mothers-first order per animal list (sorted once, not every frame). */
+  private readonly localScratch = new Map<number, Pose>();
+  private readonly orderedBySite = new WeakMap<readonly Site["animals"][number][], Site["animals"][number][]>();
   private visitors = 0;
   /** City view: people queue at the Tierpark gate. Park view: real visitors walk the paths instead. */
   private fenceCrowd = true;
@@ -335,9 +338,14 @@ export class ZooLayer {
     let people = 0;
     const populated = this.sites.filter((site) => site.animals.length > 0).length;
     for (const site of this.sites) {
-      const local = new Map<number, Pose>();
-      // mothers first so the young can follow
-      const ordered = [...site.animals].sort((a, b) => Number(a.mother !== undefined) - Number(b.mother !== undefined) || a.id - b.id);
+      const local = this.localScratch;
+      local.clear();
+      // mothers first so the young can follow (0.138: sorted once per state update, not every frame)
+      let ordered = this.orderedBySite.get(site.animals);
+      if (!ordered) {
+        ordered = [...site.animals].sort((a, b) => Number(a.mother !== undefined) - Number(b.mother !== undefined) || a.id - b.id);
+        this.orderedBySite.set(site.animals, ordered);
+      }
       for (const animal of ordered) {
         const info = speciesInfo(animal.species);
         if (!info) continue;

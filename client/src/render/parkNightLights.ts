@@ -94,6 +94,7 @@ void main() {
   gl_FragColor = vec4(c * vShade * uDim, 1.0);
 }`;
 
+const BULB_ON = new THREE.Color(0xffe2a8);
 const RIDE_COLORS = [0xff5a6e, 0xffd24a, 0x5ad8ff, 0x9dff6a, 0xff9a3c, 0xd77bff];
 
 export class ParkNightLights {
@@ -285,7 +286,7 @@ export class ParkNightLights {
     if (this.glow) this.glow.visible = glowOn > 0.01;
     this.poolMat.opacity = glowOn * 0.62;
     this.pools.visible = glowOn > 0.01;
-    this.bulbMat.color.setHex(0xd9d4c6).lerp(new THREE.Color(0xffe2a8), glowOn);
+    this.bulbMat.color.setHex(0xd9d4c6).lerp(BULB_ON, glowOn);
     for (const mat of this.flagMats) {
       mat.uniforms.uTime.value = time;
       mat.uniforms.uDim.value = 1 - night * 0.62;

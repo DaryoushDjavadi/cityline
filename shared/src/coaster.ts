@@ -17,6 +17,7 @@ import {
   TILE,
   inPark,
   occupancy,
+  underLevel,
   parkIndex,
   parkXY,
   type ParkHabitatRef,
@@ -373,6 +374,8 @@ export function tileBlocked(grid: Uint8Array, tile: number, low: number): string
   if (code === TILE.grass) return null;
   if (code === TILE.path && low >= CLEAR_LEVEL) return null;
   if (code === TILE.path) return "coaster_path_low";
+  // 0.138: high track may also pass over stands, benches and decor that fit below it.
+  if (code !== TILE.habitat && code !== TILE.coaster && code !== TILE.board && code !== TILE.entrance && underLevel(code) <= low) return null;
   // Elevated track may fly over a habitat (RCT3-style); supports must still find legal ground.
   if (code === TILE.habitat && low >= CLEAR_LEVEL) return null;
   if (code === TILE.habitat) return "coaster_habitat";
@@ -493,9 +496,18 @@ export function coasterLayout(coaster: Pick<Coaster, "station" | "dir" | "pieces
 }
 
 /** Tiles a coaster takes in the park (paths may stay under high track). */
-export function trackTiles(coaster: Coaster): TrackTile[] {
-  return coasterLayout(coaster).tiles.map((entry) => ({ tile: entry.tile, high: entry.low >= CLEAR_LEVEL }));
+export function trackTiles(coaster: Pick<Coaster, "station" | "dir" | "pieces">): TrackTile[] {
+  // 0.138: occupancy()/summarize() ask for the same layouts many times per tick and per pointer move;
+  // the walk over the pieces only depends on station, direction and pieces, so keep the last results.
+  const key = coaster.station + ":" + coaster.dir + ":" + coaster.pieces.join(",");
+  const hit = TRACK_MEMO.get(key);
+  if (hit) return hit;
+  const tiles = coasterLayout(coaster).tiles.map((entry) => ({ tile: entry.tile, high: entry.low >= CLEAR_LEVEL, low: entry.low }));
+  if (TRACK_MEMO.size >= 96) TRACK_MEMO.delete(TRACK_MEMO.keys().next().value as string);
+  TRACK_MEMO.set(key, tiles);
+  return tiles;
 }
+const TRACK_MEMO = new Map<string, TrackTile[]>();
 
 export function rideRefs(coasters: Coaster[] | undefined): RideRef[] {
   return (coasters ?? []).map((coaster) => ({

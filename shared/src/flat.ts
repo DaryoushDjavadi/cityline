@@ -101,6 +101,8 @@ export interface FlatRide extends RideCare {
   excitement: number;
   intensity: number;
   nausea: number;
+  /** 0.138: facing in 90° steps (0 = as built before 0.138). */
+  rot?: number;
 }
 
 export const flatTiles = (tile: number): number[] => {
@@ -346,6 +348,7 @@ export function cleanFlats(raw: unknown, park: ParkState | undefined, habitats: 
       intensity: typeof r.intensity === "number" ? ratings.intensity : ratings.intensity,
       nausea: typeof r.nausea === "number" ? ratings.nausea : ratings.nausea,
     };
+    if (typeof r.rot === "number" && Number.isInteger(r.rot) && r.rot >= 1 && r.rot <= 3) flat.rot = r.rot;
     // Always refresh ratings from kind + scenery (layout never changes).
     flat.excitement = ratings.excitement;
     flat.intensity = ratings.intensity;

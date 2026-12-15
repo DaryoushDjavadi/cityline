@@ -17,11 +17,12 @@ import {
   type LevelStatus,
   type MapGenOptions,
   type SimMeta,
+  ROOM_MAX_PLAYERS,
 } from "../../../shared/src/index.ts";
 import { playSfx } from "../audio/sfx.ts";
 import { paintMapPreview } from "../render/mapPreview.ts";
 import { mountBuildMenu } from "./buildMenu.ts";
-import { noteIso, sortedNotes, type PatchNote } from "./changelog.ts";
+import type { PatchNote } from "./changelog.ts";
 import { isCompactHud, mountHudLayout, onCompactHudChange } from "./layout.ts";
 import { profileInitial, type PlayerProfile, type ProfileStats } from "./profiles.ts";
 
@@ -435,13 +436,17 @@ export function createHud(events: HudControls): Hud {
     card.append(button);
     levelGrid.append(card);
   }
-  const notesSorted = sortedNotes();
-  const latest = notesSorted[0];
-  if (latest) {
-    required("#notes-version").textContent = latest.version;
-    notesCurrent.append(renderNote(latest, true));
-    for (const entry of notesSorted.slice(1)) notesList.append(renderNote(entry, false));
-  }
+  // 0.138: the full patch notes (~90 kB of text) load as their own small chunk right after start-up
+  // instead of riding in the main bundle; the panel fills a moment later.
+  const notesVersion = required("#notes-version");
+  void import("./changelog.ts").then(({ sortedNotes, noteIso }) => {
+    const notesSorted = sortedNotes();
+    const latest = notesSorted[0];
+    if (!latest) return;
+    notesVersion.textContent = latest.version;
+    notesCurrent.append(renderNote(latest, true, noteIso));
+    for (const entry of notesSorted.slice(1)) notesList.append(renderNote(entry, false, noteIso));
+  }).catch((error: unknown) => console.warn("[notes] changelog failed to load", error));
   const paintNotes = (open: boolean) => {
     notes.hidden = !open;
   };
@@ -824,7 +829,7 @@ export function createHud(events: HudControls): Hud {
   const paintRoomHint = () => {
     const tag = room.value.trim().toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 18) || "stadtname";
     const hintNode = document.querySelector("#level-coop-hint");
-    if (hintNode) hintNode.innerHTML = `Zehn Aufgaben, allein oder zu zweit. Level 1 ist frei. Koop-Raum: <code>l3-${tag}</code>.`;
+    if (hintNode) hintNode.innerHTML = `Zehn Aufgaben, allein oder mit bis zu ${ROOM_MAX_PLAYERS} Leuten. Level 1 ist frei. Koop-Raum: <code>l3-${tag}</code>.`;
     events.onRoomNameChange?.(room.value);
   };
   room.addEventListener("input", paintRoomHint);
@@ -1056,6 +1061,8 @@ export function createHud(events: HudControls): Hud {
     setPlayers(text) { players.textContent = text; },
     setJoined(joined) { leave.hidden = !joined; },
     setLobby(open) {
+      // 0.138: reopening starts at the top, so the close button is never scrolled out of reach.
+      if (open && lobby.hidden) lobby.querySelector(".lobby-sheet")?.scrollTo({ top: 0 });
       lobby.hidden = !open;
       if (!open) paintLobbyLoading(false);
     },
@@ -1529,9 +1536,9 @@ export function createHud(events: HudControls): Hud {
       const saved = entries.filter((entry) => entry.players === 0);
       liveBlock.hidden = live.length === 0;
       liveHeading.textContent = live.length === 1 ? "Jetzt online" : `Jetzt online (${live.length})`;
-      liveNote.textContent = live.some((entry) => entry.players < 2)
+      liveNote.textContent = live.some((entry) => entry.players < ROOM_MAX_PLAYERS)
         ? "Tippe auf eine Karte zum Beitreten — Screenshot, Spielername und freier Platz auf einen Blick."
-        : "Gerade sind alle online-Städte voll (2/2). Gleich noch einmal prüfen oder mit Raumcode beitreten.";
+        : `Gerade sind alle online-Städte voll (${ROOM_MAX_PLAYERS}/${ROOM_MAX_PLAYERS}). Gleich noch einmal prüfen oder mit Raumcode beitreten.`;
       liveList.replaceChildren(...live.map((entry) => liveCityCard(entry, () => {
         room.value = entry.code;
         events.onOpenCoop(entry.code);
@@ -1876,7 +1883,7 @@ function cityNewCard(onCreate: () => void): HTMLElement {
 }
 
 function liveCityCard(entry: RoomCard, onJoin: () => void): HTMLElement {
-  const full = entry.players >= 2;
+  const full = entry.players >= ROOM_MAX_PLAYERS;
   const label = entry.name || entry.code;
   const hosts = (entry.hosts ?? []).filter(Boolean);
   const card = document.createElement("article");
@@ -1922,7 +1929,7 @@ function liveCityCard(entry: RoomCard, onJoin: () => void): HTMLElement {
   const chips = document.createElement("div");
   chips.className = "live-chips";
   chips.append(
-    liveChip("people", full ? "2/2" : `${entry.players}/2`),
+    liveChip("people", `${Math.min(entry.players, ROOM_MAX_PLAYERS)}/${ROOM_MAX_PLAYERS}`),
     liveChip("home", entry.level ? `Level ${entry.level}` : money.format(entry.population)),
     liveChip("work", `${compactMoney(entry.funds)} €`),
   );
@@ -2117,7 +2124,7 @@ function formatSavedAt(iso?: string): string | null {
   return new Intl.DateTimeFormat("de-DE", { day: "numeric", month: "short" }).format(date);
 }
 
-function renderNote(entry: PatchNote, latest: boolean): HTMLElement {
+function renderNote(entry: PatchNote, latest: boolean, noteIso: (at: string) => string | null): HTMLElement {
   const card = document.createElement("article");
   card.className = latest ? "note-card latest" : "note-card";
   const title = document.createElement("h3");

@@ -25,6 +25,10 @@ import {
   ENTRY_DEFAULT,
   parkReport,
   walkable,
+  autoRot,
+  objectRot,
+  rotYaw,
+  type ParkState,
   type CrowdEvent,
   type ItemKind,
   type ParkObject,
@@ -90,6 +94,8 @@ const VISITOR_CAP = 160;
 /** Length of the clapping clip (Quaternius Clapping, 1.67 s). */
 const CHEER_SECONDS = 1.67;
 const NEIGHBOURS = [[0, -1], [1, 0], [0, 1], [-1, 0]] as const;
+/** 0.138: sideways seat offset on a bench by group slot (0 = alone in the middle). */
+const SEAT_SIDE = [0, -0.4, 0.4, 0];
 
 /** World centre of a tile. */
 export function tileWorld(tile: number): { x: number; z: number } {
@@ -270,9 +276,14 @@ export class ParkScene {
   private readonly rideAim = new THREE.Vector3();
   private rideAimReady = false;
   private rideFocus = new THREE.Vector3();
+  /** 0.138: per-frame scratch (no new Set / Vector3 every frame). */
+  private readonly aliveScratch = new Set<number>();
+  private readonly walkFocus = new THREE.Vector3();
   private readonly rideUp = new THREE.Vector3(0, 1, 0);
   private layoutKey = "";
   private grid: Uint8Array = new Uint8Array(PARK_TILES);
+  /** 0.138: the park the layout was built from (stored facings of stands and benches). */
+  private parkState: ParkState | null = null;
   private time = 0;
   private width = 1;
   private height = 1;
@@ -539,7 +550,8 @@ export class ParkScene {
     if (!park) return;
     const rides = parkRides(zoo);
     const rideKey = rides.map((r) => `${r.id}:${r.track.map((t) => t.tile).join(".")}:${r.state}:${r.price}:${r.photo ?? 0}:${r.cars ?? 4}:${r.excitement}:${(r.queue ?? []).join(".")}`).join(",");
-    const key = `${park.tiles}|${park.entrance}|${zoo.habitats.map((h) => `${h.cell}:${h.type}`).join(",")}|${rideKey}`;
+    this.parkState = park;
+    const key = `${park.tiles}|${park.entrance}|${park.rot ? JSON.stringify(park.rot) : ""}|${zoo.habitats.map((h) => `${h.cell}:${h.type}`).join(",")}|${rideKey}`;
     if (key !== this.layoutKey) {
       this.layoutKey = key;
       this.grid = occupancy(park, zoo.habitats, rides);
@@ -581,16 +593,9 @@ export class ParkScene {
     for (const cell of [...this.showSeen.keys()]) if (!live.has(cell)) this.showSeen.delete(cell);
   }
 
-  /** Which way a 1-tile object faces: toward its first neighbouring path. */
+  /** Which way a 1-tile object faces: 0.138 its stored facing, else toward its first neighbouring path. */
   private facing(tile: number): number {
-    const { x, y } = parkXY(tile);
-    for (const [dx, dy] of [[0, 1], [0, -1], [1, 0], [-1, 0]] as const) {
-      const nx = x + dx;
-      const ny = y + dy;
-      if (nx < 0 || ny < 0 || nx >= PARK_SIZE || ny >= PARK_SIZE) continue;
-      if (walkable(this.grid[parkIndex(nx, ny)])) return Math.atan2(dx, dy);
-    }
-    return 0;
+    return rotYaw(this.parkState ? objectRot(this.parkState, this.grid, tile) : autoRot(this.grid, tile));
   }
 
   private buildLayout(zoo: ZooState): void {
@@ -750,13 +755,14 @@ export class ParkScene {
   }
 
   /** Ghost preview: tiles (green = ok, red = blocked) or a habitat footprint. */
-  setGhost(tiles: { tile: number; ok: boolean }[], habitat: { anchor: number; ok: boolean } | null, model: Exclude<ParkObject, "path"> | null = null): void {
+  setGhost(tiles: { tile: number; ok: boolean }[], habitat: { anchor: number; ok: boolean } | null, model: Exclude<ParkObject, "path"> | null = null, rot?: number): void {
     this.ghostModel.visible = model !== null && tiles.length === 1 && tiles[0].ok;
     if (this.ghostModel.visible && model) {
       this.ghostModel.geometry = parkObjectGeometry(model);
       const at = tileWorld(tiles[0].tile);
       this.ghostModel.position.set(at.x, 0.05, at.z);
-      this.ghostModel.rotation.set(0, this.facing(tiles[0].tile), 0);
+      // 0.138: the ghost shows the facing the building will get (front = counter / seat side).
+      this.ghostModel.rotation.set(0, rot !== undefined ? rotYaw(rot) : this.facing(tiles[0].tile), 0);
     }
     let n = 0;
     for (const entry of tiles.slice(0, 420)) {
@@ -1156,14 +1162,20 @@ export class ParkScene {
 
   walkerWorld(walker: Walker): { x: number; z: number; heading: number } {
     if (walker.state === "sit") {
-      // Sit on the bench, facing the path.
-      const dx = walker.x - walker.faceX;
-      const dz = walker.y - walker.faceY;
-      const len = Math.hypot(dx, dz) || 1;
+      // 0.138: sit on the seat in front of the backrest, looking the way the bench faces (any rotation).
+      // The seated pose has its hips ~0.2 behind the model origin, so the origin goes ~0.42 in front of the
+      // bench centre (seat at +0.25). Pairs and groups share the bench side by side.
+      const bx = Math.floor(walker.faceX);
+      const by = Math.floor(walker.faceY);
+      const tile = bx >= 0 && by >= 0 && bx < PARK_SIZE && by < PARK_SIZE ? parkIndex(bx, by) : -1;
+      const yaw = tile >= 0 && this.grid[tile] === TILE.bench ? this.facing(tile) : Math.atan2(walker.x - walker.faceX, walker.y - walker.faceY);
+      const fx = Math.sin(yaw);
+      const fz = Math.cos(yaw);
+      const side = SEAT_SIDE[walker.slot ?? 0] ?? 0;
       return {
-        x: (walker.faceX + (dx / len) * 0.12) * PARK_TILE - PARK_HALF,
-        z: (walker.faceY + (dz / len) * 0.12) * PARK_TILE - PARK_HALF,
-        heading: Math.atan2(dx, dz),
+        x: (bx + 0.5) * PARK_TILE - PARK_HALF + fx * 0.42 + fz * side,
+        z: (by + 0.5) * PARK_TILE - PARK_HALF + fz * 0.42 - fx * side,
+        heading: yaw,
       };
     }
     return { x: walker.x * PARK_TILE - PARK_HALF, z: walker.y * PARK_TILE - PARK_HALF, heading: walker.heading };
@@ -1209,7 +1221,7 @@ export class ParkScene {
     this.applyClimate(climate);
     this.nightLights.update(this.time, nightAmount(climate.hour), this.height, this.renderer.getPixelRatio());
     this.stepRain(Math.min(dt, 0.1));
-    const focus = this.riding ? this.rideFocus : this.walking ? this.camera.position.clone().add(new THREE.Vector3(0, 0, -8).applyQuaternion(this.camera.quaternion)) : this.target;
+    const focus = this.riding ? this.rideFocus : this.walking ? this.walkFocus.set(0, 0, -8).applyQuaternion(this.camera.quaternion).add(this.camera.position) : this.target;
     const night = nightAmount(climate.hour);
     const rainy = climate.weather === "rain";
     const haze = rainy ? 0.62 : 0.45 * (1 - night * 0.35);
@@ -1313,7 +1325,8 @@ export class ParkScene {
     const player = this.walking ? this.camera.position : null;
     // Rebuild the avoidance hash from last frame's smoothed poses; forget visitors who left.
     this.avoidGrid.clear();
-    const alive = new Set<number>();
+    const alive = this.aliveScratch;
+    alive.clear();
     for (const walker of this.crowd.walkers) {
       if (walker.state === "gone" || walker.state === "ride") continue;
       alive.add(walker.id);

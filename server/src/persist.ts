@@ -113,11 +113,10 @@ function readValid(safe: string): { save: CitySave; path: string } | null {
 }
 
 /** Rolling copies of the previous file (.bak1 newest). A big shrink always snapshots. */
-function rotateBackups(safe: string, previous: CitySave, next: CityState): void {
+function rotateBackups(safe: string, before: number, next: CityState): void {
   try {
     const main = fileFor(safe);
     if (!existsSync(main)) return;
-    const before = saveSubstance(previous);
     if (before < EMPTY_SUBSTANCE) return;
     const shrinking = citySubstance(next) < before * 0.8;
     const [first, second, third] = backupPaths(safe);
@@ -168,23 +167,62 @@ export function peekAuth(code: string): SaveAuth | null {
 }
 
 /** Write the city to disk and return the revision that now identifies it. */
+/** What saveCity needs from the previous file (name, owner, revision, thumb, size for the backup rule). */
+interface SaveMeta {
+  name?: string;
+  owner?: string;
+  rev?: string;
+  thumb?: string;
+  substance: number;
+}
+
+/**
+ * 0.138: the running server saved every room every 8 ticks by first reading, parsing and fully validating the
+ * previous file just to learn its name, owner, revision and size. Now it remembers what it wrote itself; when
+ * the file on disk is still exactly that write (same mtime and size), the read is skipped. Any other writer
+ * changes the file, and then it is read from disk as before.
+ */
+const lastWritten = new Map<string, { mtimeMs: number; size: number; meta: SaveMeta }>();
+
+function previousMeta(safe: string): SaveMeta | null {
+  const hit = lastWritten.get(safe);
+  if (hit) {
+    try {
+      const stat = statSync(fileFor(safe));
+      if (stat.mtimeMs === hit.mtimeMs && stat.size === hit.size) return hit.meta;
+    } catch {
+      // fall through to the disk read
+    }
+    lastWritten.delete(safe);
+  }
+  const previous = peekSave(safe) as (CitySave & StoredAuth) | null;
+  return previous ? { name: previous.name, owner: previous.owner, rev: previous.rev, thumb: previous.thumb, substance: saveSubstance(previous) } : null;
+}
+
 export function saveCity(code: string, city: CityState, name?: string, options: SaveOptions = {}): string | null {
   const safe = cleanRoom(code);
   if (!safe) return null;
   mkdirSync(directory, { recursive: true });
-  const previous = peekSave(safe) as (CitySave & StoredAuth) | null;
+  const previous = previousMeta(safe);
   const label = (name && name.trim()) || previous?.name || safe;
   const owner = options.owner ?? previous?.owner;
   const rev = options.keepRev && typeof previous?.rev === "string" ? previous.rev : randomUUID();
   const thumb = readThumb(options.thumb) ?? readThumb(previous?.thumb);
   const stored: CitySave & StoredAuth = { ...cityToSave(city, label, safe, thumb ?? undefined), rev };
   if (owner) stored.owner = owner;
-  if (previous) rotateBackups(safe, previous, city);
+  if (previous) rotateBackups(safe, previous.substance, city);
   // Write next to the file and rename, so a crash never leaves half a city behind.
   const target = fileFor(safe);
   const temp = `${target}.tmp`;
-  writeFileSync(temp, JSON.stringify(stored));
+  const text = JSON.stringify(stored);
+  writeFileSync(temp, text);
   renameSync(temp, target);
+  try {
+    const stat = statSync(target);
+    lastWritten.set(safe, { mtimeMs: stat.mtimeMs, size: stat.size, meta: { name: stored.name, owner: stored.owner, rev: stored.rev, thumb: stored.thumb, substance: saveSubstance(stored) } });
+  } catch {
+    lastWritten.delete(safe);
+  }
   return rev;
 }
 

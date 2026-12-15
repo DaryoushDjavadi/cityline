@@ -62,6 +62,11 @@ export interface ParkState {
   tiles: string;
   /** Tile index of the entrance gate (on the edge). */
   entrance: number;
+  /**
+   * 0.138: explicit facing of 1-tile buildings by tile (0 = +y/south, 1 = +x/east, 2 = −y/north, 3 = −x/west).
+   * Missing entries (old saves) face their first neighbouring path, as before.
+   */
+  rot?: Record<number, number>;
 }
 
 export interface ParkHabitatRef {
@@ -73,6 +78,8 @@ export interface ParkHabitatRef {
 export interface TrackTile {
   tile: number;
   high: boolean;
+  /** 0.138: track level above the tile (coaster.ts LEVEL_H units); missing = 0 (flats, old refs). */
+  low?: number;
 }
 
 export type RideState = "closed" | "test" | "open";
@@ -143,6 +150,71 @@ export function freshPark(): ParkState {
   return park;
 }
 
+/** 0.138: 1-tile buildings that can be turned in 90° steps (benches, stands, toilets, bins, flower beds). */
+export const ROTATABLE: ParkObject[] = ["food", "drink", "souvenir", "bench", "bin", "toilet", "flowers"];
+export const isRotatableCode = (code: number): boolean => ROTATABLE.some((kind) => PARK_INFO[kind].code === code);
+/** Unit step of a facing: 0 = +y, 1 = +x, 2 = −y, 3 = −x. */
+export const ROT_DX = [0, 1, 0, -1] as const;
+export const ROT_DY = [1, 0, -1, 0] as const;
+/** Yaw (around +y, 0 = looking along +z) of a facing. */
+export const rotYaw = (rot: number): number => (((rot % 4) + 4) % 4) * (Math.PI / 2);
+
+/** Facing toward the first neighbouring path (south, north, east, west) — the default since the first park. */
+export function autoRot(grid: Uint8Array, tile: number): number {
+  const { x, y } = parkXY(tile);
+  for (const rot of [0, 2, 1, 3]) {
+    const nx = x + ROT_DX[rot];
+    const ny = y + ROT_DY[rot];
+    if (inPark(nx, ny) && walkable(grid[parkIndex(nx, ny)])) return rot;
+  }
+  return 0;
+}
+
+/** The facing a building on this tile shows: the stored one, else toward its path. */
+export function objectRot(park: ParkState, grid: Uint8Array, tile: number): number {
+  const stored = park.rot?.[tile];
+  return typeof stored === "number" ? stored : autoRot(grid, tile);
+}
+
+/**
+ * 0.138: lowest coaster level (coaster.ts LEVEL_H = 1.25 per level, rail at 0.55 + level × 1.25) that clears an
+ * object, so it can stand under the track. Paths and small decor fit under level 2 (the old path rule),
+ * stands, toilets and trees need level 3. Missing = never under a track.
+ */
+export const UNDER_LEVEL: Partial<Record<ParkObject, number>> = {
+  path: 2, bench: 2, bin: 2, flowers: 2, toilet: 3, souvenir: 3, drink: 3, food: 3, tree: 3,
+};
+/** Level needed above a tile code (Infinity = can never be under track). */
+export function underLevel(code: number): number {
+  for (const kind of PARK_OBJECTS) if (PARK_INFO[kind].code === code) return UNDER_LEVEL[kind] ?? Infinity;
+  return Infinity;
+}
+
+/** Lowest track level over each tile (−1 = no track; stations and flat rides count as level 0). */
+export function trackClearance(rides: RideRef[]): Int8Array {
+  const out = new Int8Array(PARK_TILES).fill(-1);
+  for (const ride of rides) {
+    for (const entry of ride.track) {
+      if (entry.tile < 0 || entry.tile >= PARK_TILES) continue;
+      const low = entry.high ? Math.max(2, entry.low ?? 2) : Math.min(1, entry.low ?? 0);
+      out[entry.tile] = out[entry.tile] < 0 ? low : Math.min(out[entry.tile], low);
+    }
+  }
+  return out;
+}
+
+/**
+ * 0.138: can this object be built on the tile? Free meadow, or meadow under a coaster track that runs
+ * high enough (RCT3-style). Grid = occupancy(); clearance = trackClearance() of the same rides.
+ */
+export function canBuildAt(park: ParkState, grid: Uint8Array, clearance: Int8Array, tile: number, kind: ParkObject): boolean {
+  if (tile < 0 || tile >= PARK_TILES) return false;
+  if (grid[tile] === TILE.grass) return true;
+  if (grid[tile] !== TILE.coaster || tileAt(park, tile) !== TILE.grass) return false;
+  const need = UNDER_LEVEL[kind];
+  return need !== undefined && clearance[tile] >= need;
+}
+
 export function cleanPark(raw: unknown): ParkState | undefined {
   if (!raw || typeof raw !== "object") return undefined;
   const r = raw as Partial<ParkState>;
@@ -153,8 +225,17 @@ export function cleanPark(raw: unknown): ParkState | undefined {
     tiles += String.fromCharCode(CODE_A + (code >= 0 && code < TILE.habitat && code !== TILE.entrance ? code : 0));
   }
   const entrance = typeof r.entrance === "number" && Number.isInteger(r.entrance) && isEdge(r.entrance) ? r.entrance : parkIndex(20, PARK_SIZE - 1);
-  const park = { tiles, entrance };
+  const park: ParkState = { tiles, entrance };
   writeTiles(park, new Map([[entrance, TILE.entrance]]));
+  if (r.rot && typeof r.rot === "object") {
+    const rot: Record<number, number> = {};
+    for (const [key, value] of Object.entries(r.rot as Record<string, unknown>)) {
+      const tile = Number(key);
+      if (!Number.isInteger(tile) || tile < 0 || tile >= PARK_TILES || !isRotatableCode(tileAt(park, tile))) continue;
+      if (typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 3) rot[tile] = value;
+    }
+    if (Object.keys(rot).length > 0) park.rot = rot;
+  }
   return park;
 }
 
@@ -207,10 +288,11 @@ export function occupancy(park: ParkState, habitats: ParkHabitatRef[], rides: Ri
   for (const ride of rides) {
     // The queue line is walkable (and counts as path for building/reach).
     for (const tile of ride.queue ?? []) if (tile >= 0 && tile < PARK_TILES && grid[tile] === TILE.grass) grid[tile] = TILE.path;
-    for (const { tile, high } of ride.track) {
+    for (const entry of ride.track) {
+      const { tile, high } = entry;
       if (tile < 0 || tile >= PARK_TILES || grid[tile] === TILE.habitat) continue;
-      // Paths under a high track stay walkable; everything else under a coaster is taken.
-      if (high && walkable(grid[tile])) continue;
+      // Paths under a high track stay walkable; 0.138: so do stands, benches and decor that fit below it.
+      if (high && (walkable(grid[tile]) || (grid[tile] !== TILE.grass && underLevel(grid[tile]) <= Math.max(2, entry.low ?? 2)))) continue;
       grid[tile] = TILE.coaster;
     }
   }
@@ -752,6 +834,10 @@ export interface Walker {
   /** Where the current pause looks at (tile coords). */
   faceX: number;
   faceY: number;
+  /** 0.138: visitors who came together (pairs, small groups): 1 = the one in front, 2/3 = companions. */
+  slot?: number;
+  /** 0.138: id of the companion leading the group (companions keep pace and stop together). */
+  lead?: number;
   /** Lateral lane offset so people don't walk in single file. */
   lane: number;
   color: number;
@@ -1144,6 +1230,35 @@ export class ParkCrowd {
     }
     this.routeTo(walker, this.entrance);
     this.walkers.push(walker);
+    // 0.138: about one in three come as a pair, now and then three friends: same plan, same pace, side by side.
+    const roll = this.random();
+    const extra = roll < 0.07 ? 2 : roll < 0.35 ? 1 : 0;
+    if (extra === 0) return;
+    walker.slot = 1;
+    for (let k = 0; k < extra; k += 1) {
+      const mate: Walker = {
+        ...walker,
+        id: this.seq++,
+        goals: walker.goals.map((goal) => ({ ...goal })),
+        route: [...walker.route],
+        lane: Math.max(-0.45, Math.min(0.45, walker.lane + (k === 0 ? (walker.lane > 0 ? -0.3 : 0.3) : (walker.lane > 0 ? 0.3 : -0.3)))),
+        laneNow: undefined,
+        color: Math.floor(this.random() * 8),
+        slot: k + 2,
+        lead: walker.id,
+      };
+      const who = guestIdentity(this.seed, mate.id);
+      Object.assign(mate, { name: who.name, cash: who.cash, hunger: 8 + (mate.id * 7) % 30, thirst: 5 + (mate.id * 11) % 30, energy: 100 - (mate.id * 5) % 25 });
+      this.walkers.push(mate);
+    }
+  }
+
+  /** 0.138: a companion who arrives together with the one in front waits exactly as long (they leave together). */
+  private keepTogether(walker: Walker, target: number): void {
+    if (walker.lead === undefined) return;
+    const lead = this.walkers.find((entry) => entry.id === walker.lead);
+    if (!lead || lead.state !== walker.state || lead.goals[0]?.target !== target) return;
+    walker.wait = lead.wait;
   }
 
   /** Run the crowd for a while without effects, so an opened park is already busy. */
@@ -1288,6 +1403,7 @@ export class ParkCrowd {
     if (goal.kind === "habitat") {
       walker.state = "look";
       walker.wait = 2.5 + this.random() * 3;
+      this.keepTogether(walker, goal.target);
       walker.looking = goal.target;
       const love = this.random() < 0.45;
       this.cheer(walker, love ? 6 : 2);
@@ -1364,6 +1480,7 @@ export class ParkCrowd {
     } else if (goal.kind === "bench") {
       walker.state = "sit";
       walker.wait = 4 + this.random() * 4;
+      this.keepTogether(walker, goal.target);
       this.cheer(walker, 4);
       events.push({ type: "sit", tile: goal.target, walker: walker.id });
     } else {

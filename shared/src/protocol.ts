@@ -298,3 +298,6 @@ export function commandCells(command: Command): number[] {
   if (command.type === "hire") return [command.workplace, command.home];
   return command.cells;
 }
+
+/** 0.138: players per room (was 2). */
+export const ROOM_MAX_PLAYERS = 4;

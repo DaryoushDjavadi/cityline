@@ -22,6 +22,10 @@ import {
   habitatTiles,
   isEdge,
   occupancy,
+  canBuildAt,
+  isRotatableCode,
+  trackClearance,
+  ROTATABLE,
   parkEconomy,
   parkIndex,
   summarize,
@@ -1258,12 +1262,14 @@ export type ZooOp =
   | { op: "rename"; animal: number; name: string }
   | { op: "release"; animal: number }
   /** Tierpark: build paths, stands, decor, a habitat (cells[0] = top-left tile) or move the entrance. */
-  | { op: "pbuild"; kind: ParkBuild; cells: number[] }
+  | { op: "pbuild"; kind: ParkBuild; cells: number[]; rot?: number }
+  /** 0.138: turn the building (stand, bench, toilet …) or flat ride on a park tile to face rot (0–3). */
+  | { op: "prot"; tile: number; rot: number }
   /** Tierpark: remove whatever stands on these tiles (not the entrance). */
   | { op: "pclear"; cells: number[] }
   /** Roller coaster: new station (3 tiles from `tile` in `dir`), pieces, undo, auto-close, delete. */
   | { op: "cstation"; tile: number; dir: number }
-  | { op: "fplace"; kind: FlatKind; tile: number }
+  | { op: "fplace"; kind: FlatKind; tile: number; rot?: number }
   /** Roller coaster: a ready-made layout (Blueprint id) with its station on `tile`, facing `dir`. */
   | { op: "cblueprint"; bp: string; tile: number; dir: number }
   | { op: "cpiece"; coaster: number; piece: PieceKind }
@@ -1333,7 +1339,7 @@ export function applyZoo(city: CityState, op: ZooOp): ApplyResult {
   const zoo = ensureZoo(city);
   if (!zoo) return fail("zoo_off");
   syncPark(city, zoo);
-  if (op.op === "pbuild" || op.op === "pclear") return applyPark(city, zoo, op);
+  if (op.op === "pbuild" || op.op === "pclear" || op.op === "prot") return applyPark(city, zoo, op);
   if (op.op === "mech") return applyMech(city, zoo, op);
   if (op.op === "cinspect" || op.op === "cphoto") return applyCare(city, zoo, op);
   if (op.op === "show") return applyShow(city, zoo, op);
@@ -1429,29 +1435,41 @@ export function applyZoo(city: CityState, op: ZooOp): ApplyResult {
   return done();
 }
 
-function applyPark(city: CityState, zoo: ZooState, op: Extract<ZooOp, { op: "pbuild" | "pclear" }>): ApplyResult {
+function applyPark(city: CityState, zoo: ZooState, op: Extract<ZooOp, { op: "pbuild" | "pclear" | "prot" }>): ApplyResult {
   const park = zoo.park;
   if (!park || zoo.gate < 0) return fail("park_none");
-  const grid = occupancy(park, zoo.habitats, parkRides(zoo));
+  if (op.op === "prot") {
+    const flat = flatAtTile(zoo.flats, op.tile);
+    if (flat) {
+      flat.rot = op.rot;
+      return done();
+    }
+    if (!isRotatableCode(tileAt(park, op.tile))) return fail("park_rot_none");
+    (park.rot ??= {})[op.tile] = op.rot;
+    return done();
+  }
+  const rides = parkRides(zoo);
+  const grid = occupancy(park, zoo.habitats, rides);
   if (op.op === "pclear") {
     const changes = new Map<number, number>();
     const gone = new Set<number>();
-    const rides = new Set<number>();
+    const torn = new Set<number>();
     for (const tile of op.cells) {
       if (tile < 0 || tile >= PARK_TILES) continue;
       if (grid[tile] === TILE.coaster) {
         const coaster = coasterAtTile(zoo.coasters, tile);
         const flat = flatAtTile(zoo.flats, tile);
-        if (coaster) rides.add(coaster.id);
-        else if (flat) rides.add(flat.id);
+        if (coaster) torn.add(coaster.id);
+        else if (flat) torn.add(flat.id);
       } else if (grid[tile] === TILE.habitat) {
         const habitat = habitatAtTile(zoo.habitats, tile);
         if (habitat) gone.add(habitat.cell);
       } else if (grid[tile] !== TILE.grass && grid[tile] !== TILE.entrance && grid[tile] !== TILE.board) changes.set(tile, TILE.grass);
     }
-    if (changes.size === 0 && gone.size === 0 && rides.size === 0) return fail("park_nothing");
+    if (changes.size === 0 && gone.size === 0 && torn.size === 0) return fail("park_nothing");
     writeTiles(park, changes);
-    for (const id of rides) { removeCoaster(city, zoo, id); removeFlat(city, zoo, id); }
+    dropRot(park, changes.keys());
+    for (const id of torn) { removeCoaster(city, zoo, id); removeFlat(city, zoo, id); }
     if (gone.size > 0) {
       zoo.habitats = zoo.habitats.filter((habitat) => !gone.has(habitat.cell));
       syncPark(city, zoo);
@@ -1480,13 +1498,27 @@ function applyPark(city: CityState, zoo: ZooState, op: Extract<ZooOp, { op: "pbu
     park.entrance = tile;
     return done(info.cost);
   }
-  const cells = [...new Set(op.cells)].filter((tile) => tile >= 0 && tile < PARK_TILES && grid[tile] === TILE.grass);
-  if (cells.length === 0) return fail("park_blocked");
+  // 0.138: meadow under a high enough coaster track counts as free (RCT3-style).
+  const clearance = trackClearance(rides);
+  const cells = [...new Set(op.cells)].filter((tile) => canBuildAt(park, grid, clearance, tile, kind));
+  if (cells.length === 0) return fail(op.cells.some((tile) => grid[tile] === TILE.coaster && tileAt(park, tile) === TILE.grass) ? "park_track_low" : "park_blocked");
   const cost = cells.length * info.cost;
   if (city.funds < cost) return fail("funds");
   city.funds -= cost;
   writeTiles(park, new Map(cells.map((tile) => [tile, info.code])));
+  dropRot(park, cells);
+  if (ROTATABLE.includes(kind) && typeof op.rot === "number") {
+    const rot = (park.rot ??= {});
+    for (const tile of cells) rot[tile] = op.rot;
+  }
   return done(cost);
+}
+
+/** Forget the stored facing of tiles that were cleared or rebuilt. */
+function dropRot(park: ParkState, tiles: Iterable<number>): void {
+  if (!park.rot) return;
+  for (const tile of tiles) delete park.rot[tile];
+  if (Object.keys(park.rot).length === 0) delete park.rot;
 }
 
 /** Park layout of habitats (for views): which tile code is where. */
@@ -1615,7 +1647,7 @@ function applyStaff(city: CityState, zoo: ZooState, op: Extract<ZooOp, { op: "ja
 }
 
 
-function placeFlat(city: CityState, zoo: ZooState, kind: FlatKind, tile: number): ApplyResult {
+function placeFlat(city: CityState, zoo: ZooState, kind: FlatKind, tile: number, rot?: number): ApplyResult {
   const park = zoo.park;
   if (!park || zoo.gate < 0) return fail("park_none");
   const flats = (zoo.flats ??= []);
@@ -1640,6 +1672,7 @@ function placeFlat(city: CityState, zoo: ZooState, kind: FlatKind, tile: number)
     riders: 0,
     revenue: 0,
     ...ratings,
+    ...(typeof rot === "number" && rot > 0 ? { rot } : {}),
   };
   flats.push(made);
   let spent = info.cost;
@@ -1854,7 +1887,7 @@ function applyRide(city: CityState, zoo: ZooState, op: RideOp): ApplyResult {
     }
     return done(spent);
   }
-  if (op.op === "fplace") return placeFlat(city, zoo, op.kind, op.tile);
+  if (op.op === "fplace") return placeFlat(city, zoo, op.kind, op.tile, op.rot);
   const coaster = coasters.find((entry) => entry.id === op.coaster);
   const flat = (zoo.flats ?? []).find((entry) => entry.id === (op as { coaster?: number }).coaster);
   if (!coaster && flat) return applyFlatOp(city, zoo, flat, op);
@@ -2019,7 +2052,7 @@ export function parseZooOp(raw: unknown): ZooOp | null {
       if (r.op === "pclear") return { op: "pclear", cells };
       const kind = r.kind as ParkBuild;
       if (!PARK_OBJECTS.includes(kind as ParkObject) && !HABITAT_TYPES.includes(kind as HabitatType)) return null;
-      return { op: "pbuild", kind, cells };
+      return { op: "pbuild", kind, cells, ...(int(r.rot, 0, 3) ? { rot: r.rot as number } : {}) };
     }
     case "cstyle": {
       if (!int(r.coaster, 0, 0x7fffffff)) return null;
@@ -2074,7 +2107,9 @@ export function parseZooOp(raw: unknown): ZooOp | null {
     case "cstation":
       return int(r.tile, 0, PARK_TILES - 1) && int(r.dir, 0, 3) ? { op: "cstation", tile: r.tile as number, dir: r.dir as number } : null;
     case "fplace":
-      return FLAT_KINDS.includes(r.kind as FlatKind) && int(r.tile, 0, PARK_TILES - 1) ? { op: "fplace", kind: r.kind as FlatKind, tile: r.tile as number } : null;
+      return FLAT_KINDS.includes(r.kind as FlatKind) && int(r.tile, 0, PARK_TILES - 1) ? { op: "fplace", kind: r.kind as FlatKind, tile: r.tile as number, ...(int(r.rot, 0, 3) ? { rot: r.rot as number } : {}) } : null;
+    case "prot":
+      return int(r.tile, 0, PARK_TILES - 1) && int(r.rot, 0, 3) ? { op: "prot", tile: r.tile as number, rot: r.rot as number } : null;
     case "cblueprint":
       return typeof r.bp === "string" && blueprintById(r.bp) && int(r.tile, 0, PARK_TILES - 1) && int(r.dir, 0, 3) ? { op: "cblueprint", bp: r.bp as string, tile: r.tile as number, dir: r.dir as number } : null;
     case "cpiece":
