@@ -4,6 +4,7 @@
  * Everything is instanced / point sprites: a handful of draw calls, cheap on phones.
  */
 import * as THREE from "three";
+import { GlowMap } from "./nightGlow.ts";
 
 export interface ParkLightLayout {
   /** Lantern spots on path edges (world x/z). */
@@ -112,8 +113,10 @@ export class ParkNightLights {
   private readonly flags = new THREE.Group();
   private readonly cap: number;
   private readonly dummy = new THREE.Object3D();
+  /** 0.138.1: one soft light map over the park (paths, stalls, rides lit as areas, not dots). */
+  readonly glowMap = new GlowMap();
 
-  constructor(private readonly low: boolean) {
+  constructor(private readonly low: boolean, private readonly half = 40) {
     this.cap = low ? 48 : 110;
     const uniforms = () => ({ uTime: { value: 0 }, uNight: { value: 0 }, uScale: { value: 300 } });
     this.glowMat = new THREE.ShaderMaterial({ vertexShader: GLOW_VERT, fragmentShader: GLOW_FRAG, uniforms: uniforms(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
@@ -125,7 +128,7 @@ export class ParkNightLights {
     this.bulbs = new THREE.InstancedMesh(new THREE.SphereGeometry(0.17, 10, 8), this.bulbMat, this.cap);
     const poolTex = new THREE.CanvasTexture(radialCanvas());
     this.poolMat = new THREE.MeshBasicMaterial({ map: poolTex, color: 0xffc679, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
-    const poolGeo = new THREE.PlaneGeometry(5.2, 5.2);
+    const poolGeo = new THREE.PlaneGeometry(7.5, 7.5);
     poolGeo.rotateX(-Math.PI / 2);
     this.pools = new THREE.InstancedMesh(poolGeo, this.poolMat, this.cap + 24);
     for (const mesh of [this.posts, this.bulbs, this.pools]) {
@@ -170,6 +173,15 @@ export class ParkNightLights {
     if (layout.entrance) pool(layout.entrance.x, layout.entrance.z, 1.6);
     this.pools.count = n;
     this.pools.instanceMatrix.needsUpdate = true;
+
+    // 0.138.1: area light — overlapping soft pools; the unbuilt meadow stays dark.
+    const pad = 6;
+    this.glowMap.begin(-this.half - pad, -this.half - pad, (this.half + pad) * 2, this.low ? 96 : 128);
+    for (const spot of layout.lanterns) this.glowMap.splat(spot.x, spot.z, 3.2, 0.38);
+    for (const stall of layout.stalls) this.glowMap.splat(stall.x, stall.z, 4.2, 0.6);
+    for (const ride of layout.rides) this.glowMap.splat(ride.x, ride.z, 3.0, 0.2);
+    if (layout.entrance) this.glowMap.splat(layout.entrance.x, layout.entrance.z, 7.5, 1.3);
+    this.glowMap.end();
 
     // Glow sprites: lantern bulbs (warm), stall signs, gate, ride bulbs (coloured, twinkling).
     const pos: number[] = [];
@@ -284,7 +296,8 @@ export class ParkNightLights {
     this.steamMat.uniforms.uTime.value = time;
     this.steamMat.uniforms.uScale.value = scale;
     if (this.glow) this.glow.visible = glowOn > 0.01;
-    this.poolMat.opacity = glowOn * 0.62;
+    this.poolMat.opacity = glowOn * 0.5;
+    this.glowMap.uniforms.uGlowNight.value = glowOn;
     this.pools.visible = glowOn > 0.01;
     this.bulbMat.color.setHex(0xd9d4c6).lerp(BULB_ON, glowOn);
     for (const mat of this.flagMats) {

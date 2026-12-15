@@ -177,6 +177,11 @@ export class RtsCamera {
   }
 
   /** Smooth zoom close to a world point (Doppelklick auf Gebäude). */
+  /** 0.138.1: a focus or zoom ease is running (the arrival camera then stays out of its way). */
+  get easing(): boolean {
+    return this.focusEase !== null || (this.zoomGoal ?? null) !== null;
+  }
+
   focusNear(x: number, z: number, distance = 92): void {
     const limit = HALF - 40;
     this.focusEase = {

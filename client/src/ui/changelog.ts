@@ -7,6 +7,23 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.138.1",
+    at: "15. Dez 2026, 23:46 Uhr",
+    title: "Autos parken wirklich, Laternen zurück, weiches Nachtlicht, neues Meer, neues Park-Baumenü, Intro und Ladeübergang",
+    items: [
+      "Parken: Autos fahren jetzt wirklich auf Parkplätze, stehen dort eine Weile und fahren wieder los (vorher verschwanden sie, bevor sie ankamen). Ein geparktes Auto antippen zeigt Familie, Fahrer und „Parkplatz X von Y belegt“.",
+      "Straßenlaternen sind zurück im Baumenü (Versorgung → Laterne, 120 €). Auf der Straße, an einer Stromleitung oder direkt an der Straße. Sie leuchten, sobald sie selbst Strom haben oder direkt neben einem versorgten Haus oder einer Leitung stehen. Ohne Strom bleibt die Laterne dunkel und sagt beim Bauen, warum. Im Koop sehen alle sofort die neuen Laternen.",
+      "Nachtlicht: Weiches, breites Licht statt harter Punkte. Laternen werfen große warme Lichtflecken, beleuchtete Häuser wärmen ihre Straße, Hafen und Flughafen leuchten ganze Viertel an. Fenster glühen, der Park ist nachts flächig beleuchtet (Wege, Stände, Eingang). Alles in einer Lichtkarte, ohne echte Lampen, damit es auf dem iPhone flüssig bleibt.",
+      "Meer: Neue Wasseroberfläche mit Tiefenverlauf (Lagune → Schelf → offenes Meer), Kräuselwellen, Lichtnetz im flachen Wasser, Glitzern, Schaum am Ufer. Nachts ein Mondpfad, schimmerndes Wasser statt Schwarz und warme Spiegelungen der Stadtlichter. Seen in der Stadt nutzen dasselbe Wasser.",
+      "Park-Baumenü neu, im Stil des Stadt-Menüs: Reiter wie in RCT3 (Wege, Fahrgeschäfte mit Achterbahnen/Flatrides, Läden & Stände, Gehege, Deko, Personal), Kacheln mit Symbol, Name und Preis. Gesperrte Kacheln sagen warum (Zu wenig Geld, Stahl 14/18, Max. 4 Bahnen). Reihe „Zuletzt gebaut“, Aktionsleiste mit Drehen und Abbrechen, einklappbar, mit dem Daumen bedienbar. Das Menü springt zum passenden Reiter, wenn ein Werkzeug gewählt wird.",
+      "Startbild-Intro: Der Mond geht hinter dem Riesenrad auf, die Lichterkette geht an, das Logo leuchtet Birne für Birne auf, dann gleiten die Tafeln nacheinander herein (ca. 1,7 s, beim zweiten Mal kürzer, Antippen überspringt, „Bewegung reduzieren“ blendet nur ein).",
+      "Übergang ins Spiel: Schild „«Stadt» wird geladen …“ mit echten Schritten (Spielstand, Stadt, Modelle). Die Stadt baut sich danach in einer Welle von der Mitte auf, die Kamera schwebt von oben in die normale Ansicht. Antippen überspringt, kostet keine Ladezeit.",
+      "Lobby: Beim Start gibt es kein X mehr, das auf eine leere Insel führt. X und Esc schließen die Lobby nur, wenn eine Stadt offen ist.",
+      "Koop: Der Hinweis „Name: Geschwindigkeit 2×“ kommt jetzt zuverlässig bei allen an, auch wenn der Stadttakt schneller ist als die Meldung, ohne doppelte Meldungen.",
+      "Achterbahn: Abreißen gibt jetzt auch die Hälfte des Stahls zurück (vorher nur Geld), damit ein Testbau den Park nicht ohne Stahl stehen lässt. Preis-Hinweis im Fahrgeschäft-Fenster spricht nicht mehr vom „Stand“.",
+    ],
+  },
+  {
     version: "0.138",
     at: "15. Dez 2026, 21:21 Uhr",
     title: "Neuer Parkschild-Look, Koop bis 4 Spieler, Gebäude drehen, Bänke richtig, Bauen unter Schienen, Besuchergruppen, schneller",

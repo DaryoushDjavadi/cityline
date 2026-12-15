@@ -78,9 +78,43 @@ export function mountTimeBar(toast?: (text: string) => void): { setVisible: (vis
   });
   for (const el of [toggle, bar]) el.addEventListener("pointerdown", (event) => event.stopPropagation());
 
+  // 0.138.1: co-op speed changes get their own chip next to the clock (the status line was often
+  // overwritten by the next message); identical repeats within 2 s are dropped.
+  let chip: HTMLElement | null = null;
+  let chipTimer = 0;
+  let lastKey = "";
+  let lastAt = 0;
+  const showChip = (text: string): void => {
+    if (!chip) {
+      chip = document.createElement("div");
+      chip.className = "speed-chip";
+      chip.setAttribute("role", "status");
+      chip.setAttribute("aria-live", "polite");
+      document.body.appendChild(chip);
+    }
+    chip.textContent = text;
+    const anchor = toggle.getBoundingClientRect();
+    if (anchor.width > 0) {
+      chip.style.top = `${Math.round(anchor.top + anchor.height / 2)}px`;
+      chip.style.left = `${Math.round(anchor.right + 8)}px`;
+    }
+    chip.classList.remove("on");
+    void chip.offsetWidth;
+    chip.classList.add("on");
+    window.clearTimeout(chipTimer);
+    chipTimer = window.setTimeout(() => chip?.classList.remove("on"), 2600);
+  };
   onSpeedChange((speed, by) => {
     paintSpeed(speed);
-    if (by && toast) toast(`${by}: Geschwindigkeit ${speedLabel(speed)}`);
+    if (!by) return;
+    const key = `${by}|${speed}`;
+    const now = performance.now();
+    if (key === lastKey && now - lastAt < 2000) return;
+    lastKey = key;
+    lastAt = now;
+    const text = `${by}: Geschwindigkeit ${speedLabel(speed)}`;
+    showChip(speed === 0 ? `${by} hat pausiert` : text);
+    toast?.(text);
   });
   paintOpen(readOpen());
   paintSpeed(gameSpeed());

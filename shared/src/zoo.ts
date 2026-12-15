@@ -1531,6 +1531,9 @@ function removeCoaster(city: CityState, zoo: ZooState, id: number): void {
   const coaster = zoo.coasters?.find((entry) => entry.id === id);
   if (!coaster) return;
   city.funds += Math.round(coasterCost(coaster) / 2);
+  // 0.138.1: half the steel comes back too, so tearing down a test track doesn't strand the park.
+  const steel = STATION_STEEL + coaster.pieces.reduce((sum, piece) => sum + pieceSteel(piece), 0);
+  city.steel = (city.steel ?? 0) + Math.floor(steel / 2);
   zoo.coasters = zoo.coasters!.filter((entry) => entry.id !== id);
 }
 

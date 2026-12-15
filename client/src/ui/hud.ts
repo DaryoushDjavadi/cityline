@@ -349,6 +349,8 @@ export function createHud(events: HudControls): Hud {
   const room = requiredInput("#room");
   const name = requiredInput("#name");
   const lobby = required("#lobby");
+  // 0.138.1: without an open city the lobby is the main menu — X/Esc must not close it into an empty island.
+  let lobbyLocked = true;
   const host = required("#host-note");
   required("#room-list");
   const liveBlock = required("#lobby-live");
@@ -1103,7 +1105,7 @@ export function createHud(events: HudControls): Hud {
       add.type = "button";
       add.className = "profile-add";
       add.setAttribute("aria-label", "Neues Profil");
-      add.innerHTML = `<span class="profile-avatar">+</span><b>+ Neues Profil</b>`;
+      add.innerHTML = `<span class="profile-avatar">+</span><b>Neues Profil</b>`;
       add.addEventListener("click", () => {
         profileForm.hidden = false;
         profileError.hidden = true;
@@ -1172,7 +1174,11 @@ export function createHud(events: HudControls): Hud {
       }, 2800);
     },
     setContinueVisible(visible) { requiredButton("#solo-continue").hidden = !visible; },
-    setLobbyBackVisible(visible) { requiredButton("#lobby-back").hidden = !visible; },
+    setLobbyBackVisible(visible) {
+      requiredButton("#lobby-back").hidden = !visible;
+      requiredButton("#lobby-close").hidden = !visible;
+      lobbyLocked = !visible;
+    },
     setLevelUnlock(unlocked, current = null) {
       const openId = Math.min(Math.max(1, unlocked), LEVELS.length);
       levelProgress.textContent = `Level ${openId}/${LEVELS.length}`;
@@ -1387,7 +1393,7 @@ export function createHud(events: HudControls): Hud {
         paintNotes(false);
         closed = true;
       }
-      if (!lobby.hidden) {
+      if (!lobby.hidden && !lobbyLocked) {
         lobby.hidden = true;
         closed = true;
       }
