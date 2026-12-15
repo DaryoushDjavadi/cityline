@@ -31,6 +31,13 @@ import {
   STANDS,
   BLUEPRINTS,
   DIR_NAMES,
+  autoRot,
+  objectRot,
+  tileAt,
+  canBuildAt,
+  trackClearance,
+  isRotatableCode,
+  ROTATABLE,
   FLAT_INFO,
   STATION_COST,
   STATION_STEEL,
@@ -148,7 +155,10 @@ export interface ParkHooks {
   toggleOrbit: () => void;
 }
 
-export type ParkTool = ParkBuild | "clear" | "coaster" | `flat:${FlatKind}` | `bp:${string}` | "act:artist" | "act:mascot" | null;
+/** 0.138: facing names for the ↻ button (0 = toward +y, the gate side). */
+const ROT_NAMES = ["Süden", "Osten", "Norden", "Westen"];
+
+export type ParkTool = ParkBuild | "clear" | "rotate" | "coaster" | `flat:${FlatKind}` | `bp:${string}` | "act:artist" | "act:mascot" | null;
 type StaffItem = "janitor" | "mechanic" | "act:artist" | "act:mascot";
 const isAct = (tool: ParkTool): tool is "act:artist" | "act:mascot" => tool === "act:artist" || tool === "act:mascot";
 const isFlat = (tool: string | null): tool is `flat:${FlatKind}` => typeof tool === "string" && tool.startsWith("flat:");
@@ -277,6 +287,8 @@ export class ParkView {
   readonly guestPanel: GuestPanel;
   /** Preferred station direction (R turns); the ghost picks the first that fits. */
   private stationDir = 0;
+  /** 0.138: facing for the next stand/bench/flat ride (null = automatically toward the path). */
+  private buildRot: number | null = null;
   private pendingBp = false;
   private bpKey = "";
   /** Station just placed: open its editor when it shows up in the state. */
@@ -471,7 +483,8 @@ export class ParkView {
       if (focus && (focus.tagName === "INPUT" || focus.tagName === "TEXTAREA" || focus.tagName === "SELECT" || focus.isContentEditable)) return;
       // The city is hidden while the park is open: its shortcuts must not act behind the park.
       event.stopImmediatePropagation();
-      if (event.key === "Escape") {
+      // 0.138 (RCT3): Backspace closes the top-most window like Esc, but never leaves the park.
+      if (event.key === "Escape" || (event.key === "Backspace" && !this.ridePanel.editing)) {
         // One step per press: start pick → ride → editor → tool → statistics → panels → back to the city.
         event.preventDefault();
         if (this.walkMenu.open) this.walkMenu.hide();
@@ -485,13 +498,23 @@ export class ParkView {
         else if (this.boardOpen) this.toggleBoard(false);
         else if (this.statsOpen) this.toggleStats(false);
         else if (document.body.dataset.zoo === "on") this.hooks.closeHabitat();
-        else this.close();
+        else if (event.key === "Escape") this.close();
         return;
       }
       if (this.ridePanel.editing && this.ridePanel.handleEditorKey(event)) return;
-      if (event.code === "KeyR" && (this.tool === "coaster" || bpOf(this.tool))) {
+      // 0.138 (RCT3): P pauses / resumes (room speed, server-side via the Zeitleiste).
+      if (event.code === "KeyP" && !event.repeat && !event.ctrlKey && !event.metaKey) {
+        const paused = document.body.dataset.speed === "0";
+        document.querySelector<HTMLButtonElement>(`#timebar [data-speed="${paused ? "1" : "0"}"]`)?.click();
+        return;
+      }
+      // 0.138 (RCT3): Z turns the object being placed, like R.
+      const turnKey = event.code === "KeyR" || event.code === "KeyZ";
+      if (turnKey && (this.tool === "coaster" || bpOf(this.tool))) {
         this.stationDir = (this.stationDir + 1) % 4;
         this.preview();
+      } else if (turnKey && this.rotatesTool()) {
+        this.turnBuild();
       }
       if (this.scene.ridingId >= 0) {
         if (event.code === "Space" && this.scene.rideCamIndex === 0 && !event.ctrlKey && !event.metaKey && !event.altKey) {
@@ -574,6 +597,7 @@ export class ParkView {
       if (isAct(this.tool)) return { doing: `Stellt ${ACT_INFO[this.tool.slice(4) as ActKind].name} auf`, focus: "park" };
       if (this.tool === "path") return { doing: "Baut Wege", focus: "park" };
       if (this.tool === "clear") return { doing: "Abriss im Park", focus: "park" };
+      if (this.tool === "rotate") return { doing: "Dreht Gebäude im Park", focus: "park" };
       if (this.tool in PARK_INFO) return { doing: `Baut ${PARK_INFO[this.tool as ParkObject].name}`, focus: "park" };
       return { doing: "Baut im Park", focus: "park" };
     }
@@ -1347,6 +1371,10 @@ export class ParkView {
     }
     if (this.hooks.build() && this.buildClick(clientX, clientY)) return;
     const tile = scene.pick(clientX, clientY).tile;
+    if (this.tool === "rotate") {
+      if (tile >= 0) this.turnExisting(tile);
+      return;
+    }
     if (this.tool === "coaster") {
       if (tile < 0) return;
       const dir = this.stationFit(tile);
@@ -1370,7 +1398,7 @@ export class ParkView {
       if (tile < 0) return;
       const anchor = this.flatAnchor(tile);
       this.pendingFlat = anchor;
-      this.hooks.command({ op: "fplace", kind: placeKind, tile: anchor });
+      this.hooks.command({ op: "fplace", kind: placeKind, tile: anchor, ...(this.buildRot !== null && this.buildRot > 0 ? { rot: this.buildRot } : {}) });
       this.hooks.sound("place");
       return;
     }
@@ -1432,7 +1460,9 @@ export class ParkView {
       return;
     }
     const coaster = coasterAtTile(zoo.coasters, tile);
-    if (coaster) {
+    // 0.138: a stand or bench under high track wins over the track above it (the track can be tapped elsewhere).
+    const below = tileAt(zoo.park, tile);
+    if (coaster && (below === TILE.grass || walkable(below))) {
       this.hooks.sound("click");
       this.ridePanel.showCoaster(this.city!, coaster.id);
       return;
@@ -1473,7 +1503,7 @@ export class ParkView {
 
   private commitDrag(start: number, end: number): void {
     const tool = this.tool;
-    if (!tool || tool === "coaster" || isFlat(tool) || isAct(tool) || bpOf(tool)) return;
+    if (!tool || tool === "coaster" || tool === "rotate" || isFlat(tool) || isAct(tool) || bpOf(tool)) return;
     const cells = this.dragCells(start, end);
     if (cells.length === 0) return;
     if (tool === "clear") {
@@ -1487,14 +1517,56 @@ export class ParkView {
       this.hooks.sound("demolish");
       return;
     }
+    const zoo = this.zoo();
     const grid = this.grid();
-    const free = cells.filter((tile) => grid?.[tile] === TILE.grass);
+    // 0.138: meadow under a high enough coaster track is free too.
+    const clearance = zoo ? trackClearance(parkRides(zoo)) : null;
+    const kind = tool as ParkObject;
+    const free = cells.filter((tile) => (zoo?.park && grid && clearance ? canBuildAt(zoo.park, grid, clearance, tile, kind) : grid?.[tile] === TILE.grass));
     if (free.length === 0) {
-      this.notice("Hier ist schon etwas gebaut.");
+      const underTrack = !!grid && cells.some((tile) => grid[tile] === TILE.coaster);
+      this.notice(underTrack ? "Die Schiene ist hier zu niedrig. Wege, Bänke und Deko passen ab Höhe 2 darunter, Stände, Toiletten und Bäume ab Höhe 3." : "Hier ist schon etwas gebaut.");
       return;
     }
-    this.hooks.command({ op: "pbuild", kind: tool as ParkBuild, cells: free });
+    // Stands and benches face the path by themselves, or the way you turned them (R / ↻).
+    const rot = ROTATABLE.includes(kind) && grid ? this.buildRot ?? (free.length === 1 ? autoRot(grid, free[0]) : null) : null;
+    this.hooks.command({ op: "pbuild", kind: tool as ParkBuild, cells: free, ...(rot !== null ? { rot } : {}) });
     this.hooks.sound("place");
+  }
+
+  /** 0.138: does the current tool place something that can be turned (stand, bench, flat ride)? */
+  private rotatesTool(): boolean {
+    const tool = this.tool;
+    return !!tool && (isFlat(tool) || ROTATABLE.includes(tool as ParkObject));
+  }
+
+  /** 0.138: turn the next building 90° (button ↻ or R); the first turn starts from the automatic facing. */
+  private turnBuild(): void {
+    const grid = this.grid();
+    const start = this.buildRot ?? (grid && this.hover >= 0 && this.tool && !isFlat(this.tool) ? autoRot(grid, this.hover) : 0);
+    this.buildRot = (start + 1) % 4;
+    this.renderBuild();
+    this.preview();
+    this.hooks.sound("click");
+  }
+
+  /** 0.138: Drehen tool — turn a placed stand, bench, toilet, bin, flower bed or flat ride by 90°. */
+  private turnExisting(tile: number): void {
+    const zoo = this.zoo();
+    if (!zoo?.park) return;
+    const flat = flatAtTile(zoo.flats, tile);
+    if (flat) {
+      this.hooks.command({ op: "prot", tile: flat.tile, rot: ((flat.rot ?? 0) + 1) % 4 });
+      this.hooks.sound("click");
+      return;
+    }
+    const grid = this.grid();
+    if (!grid || !isRotatableCode(tileAt(zoo.park, tile))) {
+      this.notice("Tippe auf einen Stand, eine Bank, Toilette, einen Mülleimer, ein Beet oder ein Fahrgeschäft.");
+      return;
+    }
+    this.hooks.command({ op: "prot", tile, rot: (objectRot(zoo.park, grid, tile) + 1) % 4 });
+    this.hooks.sound("click");
   }
 
   /** Path and 1-tile objects: L-shaped line; Abriss: rectangle. */
@@ -1859,12 +1931,22 @@ export class ParkView {
       const problem = flatProblem(grid, anchor);
       const ok = !problem && (this.city?.funds ?? 0) >= FLAT_INFO[kind].cost;
       scene.setGhost(flatTiles(anchor).map((tile) => ({ tile, ok })), null);
-      scene.flats.setGhost(kind, anchor, ok);
+      scene.flats.setGhost(kind, anchor, ok, this.buildRot ?? 0);
       return;
     }
     scene.flats.setGhost(null, -1, false);
-    const cells = this.drag ? this.dragCells(this.drag.start, this.drag.tile) : this.hover >= 0 ? [this.hover] : [];
     const zoo = this.zoo();
+    if (tool === "rotate") {
+      const flat = this.hover >= 0 ? flatAtTile(zoo?.flats, this.hover) : null;
+      const tiles = flat ? flatTiles(flat.tile) : this.hover >= 0 ? [this.hover] : [];
+      const ok = !!flat || (this.hover >= 0 && !!zoo?.park && isRotatableCode(tileAt(zoo.park, this.hover)));
+      scene.setGhost(tiles.map((tile) => ({ tile, ok })), null);
+      return;
+    }
+    const cells = this.drag ? this.dragCells(this.drag.start, this.drag.tile) : this.hover >= 0 ? [this.hover] : [];
+    const clearance = zoo ? trackClearance(parkRides(zoo)) : null;
+    const object = tool === "clear" || tool === "path" || tool === "entrance" ? null : (tool as Exclude<ParkObject, "path">);
+    const ghostRot = object && cells.length === 1 ? this.buildRot ?? autoRot(grid, cells[0]) : undefined;
     scene.setGhost(
       cells.map((tile) => ({
         tile,
@@ -1872,10 +1954,11 @@ export class ParkView {
           ? grid[tile] !== TILE.grass && grid[tile] !== TILE.entrance
           : tool === "entrance"
             ? isEdge(tile) && (grid[tile] === TILE.grass || grid[tile] === TILE.path) && tile !== zoo?.park?.entrance
-            : grid[tile] === TILE.grass,
+            : zoo?.park && clearance ? canBuildAt(zoo.park, grid, clearance, tile, tool as ParkObject) : grid[tile] === TILE.grass,
       })),
       null,
-      tool === "clear" || tool === "path" || tool === "entrance" ? null : (tool as Exclude<ParkObject, "path">),
+      object,
+      ghostRot,
     );
   }
 
@@ -1930,6 +2013,8 @@ export class ParkView {
       this.renderBuild();
       this.hooks.sound("click");
       if (this.tab === "staff") this.toggleStaff(true);
+    } else if (act === "rot" && !bpOf(this.tool) && this.rotatesTool()) {
+      this.turnBuild();
     } else if (act === "rot") {
       this.stationDir = (this.stationDir + 1) % 4;
       this.renderBuild();
@@ -1981,11 +2066,16 @@ export class ParkView {
       this.hooks.sound("demolish");
     } else if (act === "select") this.setTool(null);
     else if (act === "clear") this.setTool(this.tool === "clear" ? null : "clear");
+    else if (act === "rotate-tool") {
+      this.setTool(this.tool === "rotate" ? null : "rotate");
+      this.hooks.sound("click");
+    }
     else if (act === "ride-exit") this.stopRide();
     else if (act === "ride-cam") this.cycleRideCam();
   }
 
   setTool(tool: ParkTool): void {
+    if (tool !== this.tool) this.buildRot = null;
     this.tool = tool;
     if (tool) {
       this.hooks.closeHabitat();
@@ -2582,6 +2672,7 @@ export class ParkView {
     const tabs = [
       `<button type="button" class="pk-tab${this.tool === null ? " on" : ""}" data-act="select" title="Auswählen und umsehen"><span>${toolIcon("select")}</span><b>Auswahl</b></button>`,
       ...TABS.map((entry) => `<button type="button" class="pk-tab${entry.id === tab.id ? " open" : ""}" data-act="tab" data-tab="${entry.id}"><span>${toolIcon(entry.icon)}</span><b>${entry.label}</b></button>`),
+      `<button type="button" class="pk-tab${this.tool === "rotate" ? " on" : ""}" data-act="rotate-tool" title="Gebautes drehen: Stand, Bank, Toilette oder Fahrgeschäft antippen (je 90°)"><span class="pk-rot-ico">↻</span><b>Drehen</b></button>`,
       `<button type="button" class="pk-tab${this.tool === "clear" ? " on" : ""}" data-act="clear" title="Abreißen (ziehen für eine Fläche)"><span>${toolIcon("clear")}</span><b>Abriss</b></button>`,
     ].join("");
     const zooNow = this.zoo();
@@ -2620,7 +2711,11 @@ export class ParkView {
       return `<button type="button" class="pk-item${this.tool === kind ? " on" : ""}${poor ? " poor" : ""}" data-act="tool" data-tool="${kind}" title="${blurb}"><span>${toolIcon(kind)}</span><b>${nameOf(kind)}</b><small>${price}</small></button>`;
     }).join("");
     const bpCards = tab.id === "rides" ? BLUEPRINTS.map((bp) => this.blueprintCard(bp, funds, steel)).join("") : "";
-    const rotBtn = bpOf(this.tool) ? `<button type="button" class="pk-item pk-rot" data-act="rot" title="Vorlage drehen (R)"><span>↻</span><b>Drehen</b><small>${DIR_NAMES[this.stationDir]}</small></button>` : "";
+    const rotBtn = bpOf(this.tool)
+      ? `<button type="button" class="pk-item pk-rot" data-act="rot" title="Vorlage drehen (R)"><span>↻</span><b>Drehen</b><small>${DIR_NAMES[this.stationDir]}</small></button>`
+      : this.rotatesTool()
+        ? `<button type="button" class="pk-item pk-rot" data-act="rot" title="Vor dem Bauen um 90° drehen (R). Ohne Drehen schaut es zum Weg."><span>↻</span><b>Drehen</b><small>${this.buildRot === null ? "zum Weg" : ROT_NAMES[this.buildRot]}</small></button>`
+        : "";
     const wideBtn = tab.id === "paths"
       ? `<button type="button" class="pk-item${this.wide ? " on" : ""}" data-act="wide" title="Breiter Weg: zwei Felder breit, die Besucher verteilen sich"><span>${toolIcon("wide")}</span><b>Breiter Weg</b><small>${this.wide ? "an · 2 Felder" : "aus · 1 Feld"}</small></button>`
       : "";
@@ -2753,15 +2848,16 @@ export class ParkView {
     } else if (tool === "coaster") text = `Achterbahn: Station (3 Felder) setzen${coarse ? "" : " · R dreht"} — Weg darf auch danach kommen. ${euro.format(STATION_COST)} € · ${STATION_STEEL} Stahl.`;
     else if (isFlat(tool)) {
       const info = FLAT_INFO[flatKindOf(tool)!];
-      text = `${info.name}: 2 × 2 Felder, direkt an einen Weg setzen. Danach Preis festlegen und öffnen — ohne Streckenbau. ${euro.format(info.cost)} €.`;
+      text = `${info.name}: 2 × 2 Felder, direkt an einen Weg setzen${coarse ? " (↻ dreht)" : " · R dreht"}. Danach Preis festlegen und öffnen — ohne Streckenbau. ${euro.format(info.cost)} €.`;
     }
     else if (build) text = build.tool === "remove" ? "Entfernen: Gegenstand im Gehege antippen." : build.tool ? `${ITEM_INFO[build.tool].name}: freies Feld im Gehege ${coarse ? "antippen" : "anklicken"}${coarse ? "." : " · R dreht · Esc beendet."}` : "Bau-Modus: Gegenstand im Panel wählen.";
     else if (isAct(tool)) text = `${ACT_INFO[tool.slice(4) as ActKind].name}: ${coarse ? "Wegfeld antippen" : "ein Wegfeld anklicken"}, am besten an einer Schlange oder am Stand. Wirkt im Umkreis von 4 Feldern. ${euro.format(ACT_INFO[tool.slice(4) as ActKind].cost)} €. Mit Abriss wieder entlassen.`;
+    else if (tool === "rotate") text = `Drehen: Stand, Bank, Toilette, Mülleimer, Beet oder Fahrgeschäft ${coarse ? "antippen" : "anklicken"} – jedes Mal eine Vierteldrehung.`;
     else if (tool === "clear") text = "Abriss: tippen oder eine Fläche ziehen. Der Eingang bleibt stehen. Ein Künstler oder Maskottchen wird per Antippen entlassen.";
     else if (tool === "path") text = `Weg: ziehen legt eine Strecke (${PARK_INFO.path.cost} € pro Feld${this.wide ? ", zwei Felder breit" : ""}). Besucher laufen nur auf Wegen.`;
     else if (tool === "entrance") text = "Eingang: ein Feld am Rand des Parks wählen.";
     else if (isHabitat(tool)) text = `${HABITAT_INFO[tool].name}: 5 × 5 Felder, direkt an einen Weg setzen. ${euro.format(HABITAT_COST[tool])} €.`;
-    else if (tool) text = `${PARK_INFO[tool as ParkObject].name}: ${PARK_INFO[tool as ParkObject].blurb} ${euro.format(PARK_INFO[tool as ParkObject].cost)} €.`;
+    else if (tool) text = `${PARK_INFO[tool as ParkObject].name}: ${PARK_INFO[tool as ParkObject].blurb}${ROTATABLE.includes(tool as ParkObject) ? (coarse ? " ↻ dreht." : " R dreht.") : ""} ${euro.format(PARK_INFO[tool as ParkObject].cost)} €.`;
     if (this.hint.textContent !== text) {
       this.hint.textContent = text;
       // The look-around hint fades after a few seconds; tool hints stay while the tool is active.
@@ -2852,6 +2948,8 @@ export class ParkView {
       ride: () => ({ open: this.ridePanel.open, coaster: this.ridePanel.coaster, stand: this.ridePanel.stand, editing: this.ridePanel.editing, piece: this.ridePanel.piece, gate: this.ridePanel.gate }),
       crowdEntry: () => (this.scene?.crowd as unknown as { entry?: unknown })?.entry ?? null,
       crowdClear: () => { const c = this.scene?.crowd as unknown as { walkers: unknown[] } | undefined; if (c) c.walkers.length = 0; },
+      /** 0.138 (Test): Kacheln der Bänke, auf denen gerade jemand sitzt (Blickrichtung prüfen). */
+      crowdSitting: () => ((this.scene?.crowd as unknown as { walkers: { state: string; goals: { target: number }[] }[] } | undefined)?.walkers ?? []).filter((w) => w.state === "sit").map((w) => w.goals[0]?.target ?? -1),
       crowdQueue: (id: number) => this.scene?.crowd.queueLength(id) ?? 0,
       crowdRiding: (id: number) => this.scene?.crowd.riding(id) ?? 0,
       crowdStates: () => { const out: Record<string, number> = {}; for (const w of this.scene?.crowd.walkers ?? []) out[w.state] = (out[w.state] ?? 0) + 1; return out; },

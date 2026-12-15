@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { setNetLost } from "../ui/netBanner.ts";
 import { io, type Socket } from "socket.io-client";
 import { apiUrl, isDevServer, socketUrl } from "./serverUrl.ts";
 import { CityRenderer } from "../render/CityRenderer.ts";
@@ -180,6 +181,7 @@ import {
   cityStart,
   cityStreetStart,
   cityWalkAt,
+  ROOM_MAX_PLAYERS,
 } from "../../../shared/src/index.ts";
 import { isLevelOpen, loadUnlockedLevel, savePlayerName, unlockAfterWin } from "../ui/levelProgress.ts";
 import {
@@ -264,7 +266,7 @@ const SERVICES: Partial<Record<ToolId, ServiceId>> = {
 };
 
 const REASONS: Record<string, string> = {
-  room_full: "In diesem Raum bauen schon zwei Spieler.",
+  room_full: `Raum voll: hier bauen schon ${ROOM_MAX_PLAYERS} Leute. Gleich noch einmal versuchen oder eine eigene Stadt starten.`,
   bad_room: "Der Raumname braucht mindestens zwei Buchstaben oder Ziffern.",
   level_mismatch: "Dieser Raum läuft auf einem anderen Level.",
   funds: "Für den Rest der Fläche reicht das Geld nicht.",
@@ -530,6 +532,9 @@ export class Game {
   private buildCursorOn = false;
 
   constructor(private readonly canvas: HTMLCanvasElement) {
+    // 0.138: browser offline → show the connection sign at once (the socket notices only after its ping timeout).
+    window.addEventListener("offline", () => { if (this.mode === "multi") setNetLost(true, () => { if (this.socket && !this.socket.connected) this.socket.connect(); }); });
+    window.addEventListener("online", () => { if (this.socket?.connected) setNetLost(false); });
     this.camera = new RtsCamera();
     this.camera.heightAt = (x, z) => this.cameraFloor(x, z);
     this.view = new CityRenderer(canvas);
@@ -1088,6 +1093,10 @@ export class Game {
       },
       stats() {
         return buildMeta(self.city).stats;
+      },
+      /** 0.138 (Test): where a parked car is on screen (to tap it). */
+      parkedCarScreen() {
+        return self.view.parkedCarScreen(self.camera.camera, window.innerWidth, window.innerHeight);
       },
       /** Ambient life counts (cars, pedestrians, residents, smoke, birds). */
       life() {
@@ -2123,6 +2132,11 @@ export class Game {
     }
     const cell = this.anchor;
     const car = this.view.pickCar(this.camera.camera, this.pointer.x, this.pointer.y);
+    // 0.138: a tap on a parked car shows the car (and how full its Parkplatz is) instead of the lot below it.
+    if (car && this.view.parkedCar(car.id)) {
+      this.showCar(car);
+      return;
+    }
     if (cell) {
       const index = cellIndex(this.city, cell.x, cell.y);
       if (this.cellHasStructure(index)) {
@@ -2427,7 +2441,9 @@ export class Game {
     if (priced.n > 0 && priced.cost > 0 && this.city.funds < this.minPlaceCost(preview)) {
       const cost = this.minPlaceCost(preview);
       const label = this.tool === "road" && isWater(this.city, index) ? "Brücke" : this.toolLabel();
-      return `Zu wenig Geld: ${label} kostet ${cost.toLocaleString("de-DE")} €, in der Kasse sind ${this.city.funds.toLocaleString("de-DE")} €.`;
+      // 0.138: never a dead end — when the till is (nearly) empty, say how money comes back.
+      const tip = this.city.funds < 1000 ? " Tipp: Wohn- und Gewerbegebiete bringen Steuern, erledigte Aufträge Geld; Abriss teurer Dienste senkt den Unterhalt." : "";
+      return `Zu wenig Geld: ${label} kostet ${cost.toLocaleString("de-DE")} €, in der Kasse sind ${this.city.funds.toLocaleString("de-DE")} €.${tip}`;
     }
     if (this.tool === "rail") return railBlockReason(this.city, index) ?? "Keine gültige Fläche unter dem Zeiger.";
     if (this.tool === "railstation") return stationBlockReason(this.city, index) ?? "Keine gültige Fläche unter dem Zeiger.";
@@ -2590,6 +2606,7 @@ export class Game {
     socket.on("disconnect", (reason) => {
       if (!this.joinIntent || reason === "io client disconnect") return;
       this.flash("Verbindung unterbrochen. Verbinde neu…");
+      setNetLost(true, () => { if (this.socket === socket && !socket.connected) socket.connect(); });
     });
     socket.on("replaced", () => {
       this.joinIntent = null;
@@ -2617,6 +2634,7 @@ export class Game {
     });
     socket.on("welcome", (payload: WelcomePayload) => {
       this.joinRetries = 0;
+      setNetLost(false);
       this.mode = "multi";
       this.playerId = payload.playerId;
       this.room = payload.room;
@@ -2729,6 +2747,7 @@ export class Game {
   }
 
   private leaveSocket(): void {
+    setNetLost(false);
     this.socket?.removeAllListeners();
     this.socket?.disconnect();
     this.socket = null;
@@ -2871,7 +2890,7 @@ export class Game {
     const hasDemo = players.some((player) => player.id === DEMO_BUDDY_ID);
     const liveCount = players.filter((player) => player.id !== DEMO_BUDDY_ID).length;
     if (this.mode === "multi") {
-      this.hud.setPlayers(liveCount > 1 ? `${liveCount}/2 verbunden` : `${liveCount}/2 wartet`);
+      this.hud.setPlayers(liveCount > 1 ? `${liveCount}/${ROOM_MAX_PLAYERS} verbunden` : `${liveCount}/${ROOM_MAX_PLAYERS} wartet`);
     } else {
       this.hud.setPlayers(hasDemo ? "Testgast dabei" : "");
     }
@@ -2886,9 +2905,9 @@ export class Game {
       hasDemo
         ? `${DEMO_BUDDY_NAME} ist lokal da — schaut Panels an und fährt mit, baut nie.`
         : liveCount > 1
-          ? "Ihr seid zu zweit in diesem Raum."
+          ? `Ihr seid ${liveCount} in diesem Raum (max. ${ROOM_MAX_PLAYERS}).`
           : this.mode === "multi"
-            ? "Noch warte auf die zweite Person."
+            ? `Warte auf Mitspieler (bis zu ${ROOM_MAX_PLAYERS}).`
             : "Du spielst allein.",
     );
     if (this.mode === "multi") {
@@ -4369,7 +4388,8 @@ export class Game {
     });
   }
 
-  private showCar(car: { surname: string; driver: string; members: string; label: string; home: number }): void {
+  private showCar(car: { id?: string; surname: string; driver: string; members: string; label: string; home: number }): void {
+    const parked = car.id ? this.view.parkedCar(car.id) : null;
     this.zooView.hide();
     this.parkView.hideGate();
     this.focus = null;
@@ -4381,12 +4401,13 @@ export class Game {
     this.shrinkCompactHud("inspect");
     this.hud.showInspect({
       kind: "car",
-      kicker: "Unterwegs",
+      kicker: parked ? "Geparkt" : "Unterwegs",
       title: `Familie ${car.surname}`,
       stats: [
         { icon: "car", label: "Wagen", value: car.label },
         { icon: "people", label: "Fahrer", value: car.driver },
         { icon: "home", label: "Wohnort", value: `${home.x}, ${home.y}` },
+        ...(parked ? [{ icon: "car" as const, label: "Parkplatz", value: `${parked.used} von ${parked.total} belegt` }] : []),
       ],
       families: family ? [{
         surname: family.surname,

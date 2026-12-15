@@ -1,0 +1,386 @@
+/* ==========================================================================
+   0.138 · Cityline-Identität „Parkschild“
+   Emaille-Schilder und Park-Wegweiser statt Glas-Karten: dunkle Tafel (Parkgrün-Schwarz),
+   Creme-Emaille, ein Signalrot für die Hauptaktion, Marquee-Gold für Hervorhebungen.
+   Schrift: „CL Sign“ (Bungee, Schilder-Display, Subset ~8 KB) + „CL Text“ (Barlow Semi Condensed).
+   Kanten: kleine Radien (6/10 px), Keyline innen, harte „Kante“ unten statt weicher Schatten.
+   Bewegung: kurz und knackig (120–180 ms), nie schwebend; prefers-reduced-motion schaltet ab.
+   ========================================================================== */
+:root {
+  --cl-ink: #10201b;      /* Tafel */
+  --cl-ink-2: #172b24;    /* Tafel hell */
+  --cl-ink-3: #21392f;    /* Fläche / Knopf */
+  --cl-line: #33503f;     /* Kanten */
+  --cl-paper: #f3e9d2;    /* Emaille-Creme */
+  --cl-paper-2: #d9ccb0;  /* Text gedämpft */
+  --cl-muted: #9fb1a4;    /* Legende */
+  --cl-red: #e2452b;      /* Marke 1: Hauptaktion */
+  --cl-red-deep: #9c2a17;
+  --cl-gold: #f2b33d;     /* Marke 2: Hervorhebung */
+  --cl-gold-deep: #a9741a;
+  --cl-ok: #5cbf6e;
+  --cl-warn: #f2b33d;
+  --cl-bad: #e2452b;
+  --cl-info: #5aa7d8;
+  --cl-sign: "CL Sign", "Arial Black", Impact, sans-serif;
+  --cl-text: "CL Text", "Barlow Semi Condensed", "Avenir Next Condensed", "Arial Narrow", system-ui, sans-serif;
+  --cl-r: 6px;
+  --cl-r-lg: 10px;
+  --cl-edge: #07100d;
+  --cl-fast: 140ms;
+  --cl-snap: cubic-bezier(0.2, 0.9, 0.25, 1.15);
+  --cl-keyline: inset 0 0 0 1px rgba(243, 233, 210, 0.07);
+  --cl-plate-shadow: 0 4px 0 var(--cl-edge), 0 18px 40px rgba(0, 0, 0, 0.35);
+  --cl-tex: repeating-linear-gradient(135deg, rgba(243, 233, 210, 0.018) 0 2px, transparent 2px 6px);
+  font-family: var(--cl-text);
+  font-variant-numeric: tabular-nums;
+}
+body { font-family: var(--cl-text); }
+
+/* ---------- Grundknöpfe: kleine Radien, harte Kante, knackiges Drücken ---------- */
+button {
+  font-weight: 700;
+  transition: transform var(--cl-fast) var(--cl-snap), box-shadow var(--cl-fast) ease, background-color var(--cl-fast) ease, border-color var(--cl-fast) ease;
+}
+button:active:not(:disabled) { transform: translateY(1px); }
+input:focus-visible, button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid var(--cl-gold); outline-offset: 2px; }
+
+/* Primäraktion: Signalrot mit Kante */
+.cl-primary, #join-go, #solo-new, #coop-new, #gate-enter, #profile-create-go, #lobby-back, .city-card .city-restore {
+  background: var(--cl-red);
+  color: var(--cl-paper);
+  border: 0;
+  border-radius: var(--cl-r);
+  box-shadow: 0 3px 0 var(--cl-red-deep);
+  letter-spacing: 0.02em;
+}
+.cl-primary:hover, #join-go:hover, #solo-new:hover, #gate-enter:hover, #profile-create-go:hover, #lobby-back:hover { background: #ee5238; }
+.cl-primary:active, #join-go:active, #solo-new:active, #gate-enter:active, #profile-create-go:active, #lobby-back:active { box-shadow: 0 1px 0 var(--cl-red-deep); transform: translateY(2px); }
+
+/* ---------- Tafeln (Sheets) ---------- */
+.sheet {
+  border-radius: var(--cl-r-lg);
+  border: 2px solid var(--cl-line);
+  background: var(--cl-tex), var(--cl-ink);
+  box-shadow: inset 0 0 0 3px var(--cl-ink), inset 0 0 0 4px rgba(243, 233, 210, 0.12), var(--cl-plate-shadow);
+}
+.sheet h1, .sheet h2 { font-family: var(--cl-sign); font-weight: 400; letter-spacing: 0.01em; }
+
+/* ---------- Start: Poster statt Unschärfe, Tafel davor ---------- */
+body:has(#lobby-back[hidden]) #lobby:not([hidden]),
+#name-gate:not([hidden]) {
+  background: linear-gradient(180deg, rgba(8, 17, 14, 0) 40%, rgba(8, 17, 14, 0.55));
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+#lobby:not([hidden]) {
+  padding: calc(env(safe-area-inset-top) + 12px) max(10px, env(safe-area-inset-right)) calc(env(safe-area-inset-bottom) + 12px) max(10px, env(safe-area-inset-left));
+}
+.lobby-sheet, .gate-sheet {
+  background: var(--cl-tex), linear-gradient(180deg, var(--cl-ink-2), var(--cl-ink) 120px);
+  border-color: var(--cl-line);
+  animation: cl-board-in 220ms var(--cl-snap) both;
+}
+@keyframes cl-board-in { from { opacity: 0; transform: translateY(12px); } }
+.lobby-sheet { width: min(880px, calc(100% - 8px)); }
+.lobby-hero { border-bottom: 2px dashed rgba(243, 233, 210, 0.14); padding-bottom: 14px; }
+.lobby-hero h1, .gate-sheet h1 { font-size: clamp(20px, 5.6vw, 30px); line-height: 1.12; color: var(--cl-paper); }
+
+/* Mini-Logo-Schild statt Eyebrow */
+.lobby-brand .eyebrow {
+  display: inline-block;
+  width: max-content;
+  margin: 0 0 8px;
+  padding: 5px 9px 4px;
+  font: 400 13px/1 var(--cl-sign);
+  letter-spacing: 0.03em;
+  text-transform: none;
+  color: var(--cl-ink);
+  background: var(--cl-paper);
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 2px var(--cl-paper), inset 0 0 0 3.5px var(--cl-red), 0 2px 0 var(--cl-red-deep);
+  transform: rotate(-2deg);
+}
+.lobby-brand .eyebrow::before { display: none; }
+
+/* Legenden-Kicker wie auf dem Parkplan: rotes Quadrat + Versal-Etikett */
+.lobby-kicker, .sheet h3 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font: 700 12px/1.2 var(--cl-text);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--cl-gold);
+}
+.lobby-kicker::before {
+  content: "";
+  width: 9px;
+  height: 9px;
+  flex: none;
+  background: var(--cl-red);
+  box-shadow: 2px 2px 0 var(--cl-red-deep);
+}
+.note { color: var(--cl-paper-2); }
+
+/* Felder */
+#lobby input:not([type="checkbox"]):not([type="range"]), #name-gate input, .sheet select {
+  background: #0a1612;
+  border: 2px solid var(--cl-line);
+  border-radius: var(--cl-r);
+  color: var(--cl-paper);
+  font-family: var(--cl-text);
+}
+#lobby input:focus, #name-gate input:focus { border-color: var(--cl-gold); box-shadow: none; }
+.field { font-family: var(--cl-text); font-weight: 700; color: var(--cl-muted); letter-spacing: 0.14em; }
+
+/* Kopf-Knöpfe auf der Tafel */
+#lobby-close {
+  border-radius: var(--cl-r);
+  border: 2px solid var(--cl-line);
+  background: var(--cl-ink-3);
+  box-shadow: 0 3px 0 var(--cl-edge);
+  min-width: 44px;
+  min-height: 44px;
+}
+
+/* Blöcke: Sektionen wie Felder eines Parkplans */
+.lobby-block {
+  border-radius: var(--cl-r-lg);
+  border: 2px solid rgba(243, 233, 210, 0.08);
+  background: rgba(7, 16, 13, 0.45);
+  box-shadow: none;
+}
+
+/* Reiter: Emaille-Schilder; aktiver Reiter ist creme mit dunkler Schrift */
+.lobby-tabs { border-radius: var(--cl-r); border: 2px solid var(--cl-line); background: #0a1612; padding: 4px; gap: 4px; }
+.lobby-tab { border-radius: 4px; border: 0; min-height: 40px; font: 400 14px/1 var(--cl-sign); letter-spacing: 0.02em; color: var(--cl-muted); background: transparent; }
+.lobby-tab.active, .lobby-tab[aria-selected="true"] { background: var(--cl-paper); color: var(--cl-ink); box-shadow: 0 2px 0 var(--cl-paper-2); }
+
+/* Profil-Chip */
+.profile-chip {
+  border-radius: var(--cl-r);
+  border: 2px solid var(--cl-line);
+  background: var(--cl-ink-3);
+  box-shadow: 0 3px 0 var(--cl-edge);
+}
+.profile-avatar { font-family: var(--cl-sign); font-weight: 400; border-radius: 6px; box-shadow: inset 0 -4px 0 rgba(0, 0, 0, 0.25); }
+
+/* ---------- Stadt-Karten als Eintrittskarten ---------- */
+.city-grid { gap: 14px; }
+.city-card, .city-new {
+  position: relative;
+  border-radius: var(--cl-r);
+  border: 0;
+  background: var(--cl-paper);
+  color: var(--cl-ink);
+  box-shadow: 0 3px 0 var(--cl-edge);
+  transition: transform var(--cl-fast) var(--cl-snap);
+  min-height: 0;
+}
+/* Stanzlöcher der Perforation (Kreise in Tafelfarbe) */
+.city-card-body::before, .city-card-body::after, .city-new::before, .city-new::after {
+  content: "";
+  position: absolute;
+  top: -9px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #0c1915;
+}
+.city-card-body::before, .city-new::before { left: -8px; }
+.city-card-body::after, .city-new::after { right: -8px; }
+.city-new::before, .city-new::after { top: calc(50% - 8px); }
+.city-card:hover, .city-new:hover { transform: translateY(-2px) rotate(-0.4deg); }
+.city-card:active, .city-new:active { transform: translateY(1px); }
+.city-thumb { border-bottom: 0; }
+.city-thumb.placeholder {
+  font: 400 34px/1 var(--cl-sign);
+  color: var(--cl-paper);
+  background: var(--cl-tex), linear-gradient(180deg, #2a4a3b, #1a3229);
+}
+.city-card-body { position: relative; overflow: visible; padding: 12px 14px 14px; border-top: 2px dashed rgba(16, 32, 27, 0.35); }
+.city-card-body strong { font: 400 15px/1.15 var(--cl-sign); color: var(--cl-ink); letter-spacing: 0.01em; }
+.city-card-body span { color: #4b5a50; font-weight: 600; font-size: 12.5px; }
+.city-card .city-delete {
+  border-radius: 4px;
+  border: 0;
+  background: rgba(16, 32, 27, 0.82);
+  color: var(--cl-paper);
+  font-weight: 700;
+  min-height: 32px;
+}
+.city-new {
+  justify-content: center;
+  gap: 6px;
+  background: var(--cl-red);
+  color: var(--cl-paper);
+  min-height: 160px;
+  border: 0;
+}
+.city-new b { font: 400 40px/1 var(--cl-sign); }
+.city-new span { font: 400 15px/1 var(--cl-sign); letter-spacing: 0.02em; }
+.city-card.live-card { border: 0; }
+.city-card.live-card .live-tag { border-radius: 3px; }
+
+/* Profilkarten */
+.profile-card, .profile-add {
+  border-radius: var(--cl-r);
+  border: 2px solid var(--cl-line);
+  background: var(--cl-ink-3);
+  box-shadow: 0 3px 0 var(--cl-edge);
+}
+.profile-card:hover, .profile-add:hover { transform: translateY(-2px); border-color: var(--cl-gold); }
+.profile-card.active { border-color: var(--cl-gold); box-shadow: 0 3px 0 var(--cl-gold-deep); }
+.profile-card b, .profile-add b { font-family: var(--cl-sign); font-weight: 400; font-size: 14px; }
+
+/* Ladekarte */
+.lobby-loading-card { border-radius: var(--cl-r); border: 2px solid var(--cl-line); background: var(--cl-ink); }
+.lobby-spinner { border-radius: 2px; border-color: var(--cl-paper) transparent var(--cl-red) transparent; }
+
+/* Vor dem Spiel: Poster über dem (noch leeren) HUD, Tafel davor */
+body:has(#lobby:not([hidden]) #lobby-back[hidden]) :is(#topbar, #zoom-rail, #dock, #rail, #quest, #toast) { visibility: hidden; }
+
+@media (max-width: 520px) {
+  body:has(#lobby-profiles:not([hidden])) #lobby:not([hidden]) { align-items: center; }
+  .lobby-sheet { padding: 18px 14px 16px; }
+  .city-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .city-new { min-height: 140px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lobby-sheet, .gate-sheet { animation: none; }
+  .city-card, .city-new, button { transition: none; }
+}
+
+/* ==========================================================================
+   Im Spiel: dieselben Tafeln für Park- und Stadtfenster (nur Farbe/Kante/Schrift, Layout bleibt)
+   ========================================================================== */
+:is(#park-gate, #ride-panel, #guest-panel, #zoo-panel, #orders, .pk-build, .pk-stats, #park-view .pk-menu, .pk-fb, .map-ctx, .walk-pick, #dev-panel, #dev-stats, #inspector, #life-toast, #feed-ticker) {
+  background: var(--cl-tex), linear-gradient(180deg, var(--cl-ink-2), var(--cl-ink) 90px);
+  border: 2px solid var(--cl-line);
+  border-radius: var(--cl-r-lg);
+  box-shadow: inset 0 0 0 1px rgba(243, 233, 210, 0.07), 0 4px 0 var(--cl-edge), 0 14px 32px rgba(0, 0, 0, 0.32);
+  color: var(--cl-paper);
+}
+:is(#ride-panel.editing .rp-compact, #ride-panel.editing .rp-dock) { background: var(--cl-ink); border-color: var(--cl-line); }
+/* Park-Kopfleiste: eine Schilderleiste */
+.pk-top, #park-view .pk-top {
+  background: var(--cl-tex), var(--cl-ink);
+  border: 2px solid var(--cl-line);
+  border-radius: var(--cl-r-lg);
+  box-shadow: 0 3px 0 var(--cl-edge), 0 10px 24px rgba(0, 0, 0, 0.3);
+}
+#park-view .pk-back {
+  background: var(--cl-paper);
+  color: var(--cl-ink);
+  border: 0;
+  border-radius: var(--cl-r);
+  box-shadow: 0 3px 0 var(--cl-paper-2);
+  font: 400 13px/1 var(--cl-sign);
+}
+#park-view .pk-menubtn, .pk-statbtn, .pk-x, #dev-panel .dev-head button {
+  border-radius: var(--cl-r);
+  border: 2px solid var(--cl-line);
+  background: var(--cl-ink-3);
+  color: var(--cl-paper);
+  box-shadow: 0 2px 0 var(--cl-edge);
+}
+#park-view .pk-menubtn.active { background: var(--cl-gold); color: var(--cl-ink); border-color: var(--cl-gold); }
+/* Kopfzeilen der Fenster als Etikett */
+#ride-panel .panel-head p, #park-gate .panel-head p, #dev-panel h4, .pk-stats h4 { color: var(--cl-gold); font-weight: 700; letter-spacing: 0.14em; }
+#ride-panel h2, #ride-panel h3, #guest-panel h2, #park-gate h2, #dev-panel .dev-head strong { font-family: var(--cl-sign); font-weight: 400; letter-spacing: 0.01em; }
+/* Werte-Kacheln wie Plan-Legende */
+#ride-panel :is(.rp-stat, .rp-grid > div, .stat, dl > div) { border-radius: var(--cl-r); }
+
+/* Baumenü: Reiter als Schilder, aktive Auswahl creme */
+.pk-build { padding: 8px; }
+.pk-item, .pk-tab {
+  border-radius: var(--cl-r);
+  border: 2px solid var(--cl-line);
+  background: var(--cl-ink-3);
+  box-shadow: 0 2px 0 var(--cl-edge);
+}
+.pk-item:hover, .pk-tab:hover { background: #29453a; }
+.pk-item.on, .pk-tab.on { background: var(--cl-paper); color: var(--cl-ink); border-color: var(--cl-paper); box-shadow: 0 2px 0 var(--cl-paper-2); }
+.pk-item.on small { color: #4b5a50; }
+.pk-tab.open:not(.on) { border-color: var(--cl-gold); }
+.pk-tab[data-act="rotate-tool"].on, .pk-item.pk-rot.on { background: var(--cl-gold); border-color: var(--cl-gold); }
+.pk-hint { background: var(--cl-ink); border: 2px solid var(--cl-line); border-radius: var(--cl-r); color: var(--cl-paper); font-weight: 600; }
+
+/* Allgemeine Knöpfe in Fenstern */
+:is(#ride-panel, #park-gate, #guest-panel, #zoo-panel, #dev-panel, .pk-stats, #park-view .pk-menu, #inspector) button:not(.pk-x):not(.on):not([aria-pressed="true"]):not(.primary):not(.cl-primary) {
+  border-radius: var(--cl-r);
+}
+.pk-enter, #ride-panel button.primary, #park-gate button.primary { background: var(--cl-red); color: var(--cl-paper); border: 0; box-shadow: 0 3px 0 var(--cl-red-deep); border-radius: var(--cl-r); }
+
+/* Zeitleiste: Fahrplan-Schild */
+#timebar .tb-toggle, #timebar .tb-bar {
+  background: var(--cl-ink);
+  border: 2px solid var(--cl-line);
+  border-radius: var(--cl-r-lg);
+  box-shadow: 0 3px 0 var(--cl-edge), 0 8px 18px rgba(0, 0, 0, 0.3);
+  color: var(--cl-paper);
+  font-family: var(--cl-text);
+}
+#timebar .tb-toggle { font-weight: 700; font-size: 12px; }
+#timebar .tb-bar button { border-radius: var(--cl-r); background: var(--cl-ink-3); color: var(--cl-paper); font: 700 14px/1 var(--cl-text); }
+#timebar .tb-bar button.on, #timebar .tb-bar button[aria-pressed="true"] { background: var(--cl-paper); color: var(--cl-ink); border-color: var(--cl-paper); box-shadow: 0 2px 0 var(--cl-paper-2); }
+body[data-speed="0"] #timebar .tb-toggle { border-color: var(--cl-red); color: var(--cl-paper); background: var(--cl-red-deep); }
+
+/* Dev-Menü */
+#dev-panel, #dev-stats { font-family: var(--cl-text); font-size: 14px; }
+#dev-panel section { border-top: 2px dashed rgba(243, 233, 210, 0.1); }
+#dev-panel .dev-chips button, #dev-panel .dev-btn { border-radius: var(--cl-r); border: 2px solid var(--cl-line); background: var(--cl-ink-3); color: var(--cl-paper); box-shadow: 0 2px 0 var(--cl-edge); }
+#dev-panel .dev-chips button.on { background: var(--cl-paper); color: var(--cl-ink); border-color: var(--cl-paper); }
+#dev-panel .dev-money { background: var(--cl-ok); color: var(--cl-ink); border-color: var(--cl-ok); }
+#dev-panel .dev-slider input, input[type="range"] { accent-color: var(--cl-red); }
+
+/* Hinweis-Toasts: Emaille-Schild (creme, rote Keyline) */
+#toast {
+  background: var(--cl-paper);
+  color: var(--cl-ink);
+  border-radius: var(--cl-r);
+  box-shadow: inset 0 0 0 3px var(--cl-paper), inset 0 0 0 5px var(--cl-red), 0 4px 0 var(--cl-red-deep), 0 14px 30px rgba(0, 0, 0, 0.3);
+}
+#toast-kicker { color: var(--cl-red); }
+#toast-title { font-family: var(--cl-sign); font-weight: 400; color: var(--cl-ink); }
+#save-toast { background: var(--cl-ink); border: 2px solid var(--cl-ok); border-radius: var(--cl-r); box-shadow: 0 3px 0 var(--cl-edge); }
+#life-toast small { color: var(--cl-gold); }
+#life-toast strong { color: var(--cl-paper); }
+.pk-toast, .zi-toast { border-radius: var(--cl-r); }
+
+@media (prefers-reduced-motion: reduce) {
+  #life-toast.in { animation: none; }
+}
+
+/* ---------- 0.138 UI-Fixes aus den Handy-Screenshots ---------- */
+/* Pause-Knopf der Zeitleiste war leer (SVG ohne Strich) */
+#timebar .tb-bar button svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.8; stroke-linecap: round; vertical-align: middle; }
+/* Zu Fuß am Handy: offenes Baumenü verdeckte den Joystick → Stick sitzt über dem Menü */
+body[data-walk="on"][data-menu="open"]:not([data-park="on"]) .walk-stick { bottom: calc(min(34vh, 280px) + 110px + env(safe-area-inset-bottom)); }
+/* Live-Karten (dunkel): Titel hell; Lobby-Fehler als Warnschild */
+.city-card.live-card .city-card-body strong { color: var(--cl-paper); }
+.city-card.live-card .city-card-body span { color: var(--cl-paper-2); }
+.lobby-error:not([hidden]) {
+  padding: 10px 12px;
+  border-radius: var(--cl-r);
+  background: rgba(226, 69, 43, 0.14);
+  border: 2px solid var(--cl-red);
+  color: var(--cl-paper);
+  font-weight: 700;
+  animation: cl-shake 260ms var(--cl-snap);
+}
+@keyframes cl-shake { 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
+@media (prefers-reduced-motion: reduce) { .lobby-error:not([hidden]) { animation: none; } }
+/* Lobby-Kopf klebt oben: Schließen bleibt immer erreichbar */
+.lobby-sheet .lobby-hero { position: sticky; top: -18px; z-index: 3; margin: -18px -14px 0; padding: 18px 14px 12px; background: var(--cl-tex), var(--cl-ink-2); }
+@media (min-width: 521px) { .lobby-sheet .lobby-hero { top: -26px; margin: -26px -28px 0; padding: 26px 28px 14px; } }
+/* Verbindungs-Schild */
+#net-banner { position: fixed; z-index: 80; left: 50%; top: calc(env(safe-area-inset-top) + 8px); transform: translateX(-50%); display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 12px; max-width: calc(100% - 16px); background: var(--cl-paper); color: var(--cl-ink); border-radius: var(--cl-r); box-shadow: inset 0 0 0 2px var(--cl-paper), inset 0 0 0 4px var(--cl-red), 0 4px 0 var(--cl-red-deep); font: 700 14px/1.2 var(--cl-text); }
+#net-banner[hidden] { display: none; }
+#net-banner .nb-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--cl-red); flex: none; animation: p-blink 1s steps(2, jump-none) infinite; }
+#net-banner .nb-retry { min-height: 40px; padding: 0 12px; background: var(--cl-red); color: var(--cl-paper); border: 0; border-radius: var(--cl-r); box-shadow: 0 3px 0 var(--cl-red-deep); }
+@keyframes p-blink { 50% { opacity: .25; } }
+@media (prefers-reduced-motion: reduce) { #net-banner .nb-dot { animation: none; } }
+#net-banner { width: max-content; font-size: 13px; }
+#net-banner .nb-text, #net-banner .nb-retry { white-space: nowrap; }

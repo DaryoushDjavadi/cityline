@@ -47,6 +47,9 @@ import {
   rideFair,
   standPrice,
   tileAt,
+  occupancy,
+  objectRot,
+  parkRides,
   type CityState,
   type Coaster,
   type CrowdEvent,
@@ -787,7 +790,7 @@ export class RidePanel {
         <div class="zoo-chip"><small>Einnahmen</small><b>${euro.format(Math.round(flat.revenue))} €${live ? ` · ${euro.format(Math.round(live.revenue * PER_DAY))} €/Tag` : ""}</b></div>
       </div>${feedback}
       ${this.careBlock(flat)}
-      <div class="zoo-actions small"><button type="button" data-act="delete" class="${this.confirmDelete ? "rp-danger" : ""}">${this.confirmDelete ? `Wirklich abreißen? (+${euro.format(refund)} €)` : "🧹 Abreißen"}</button></div>`);
+      <div class="zoo-actions small"><button type="button" data-act="turn" title="Fahrgeschäft um 90° drehen">↻ Drehen</button><button type="button" data-act="delete" class="${this.confirmDelete ? "rp-danger" : ""}">${this.confirmDelete ? `Wirklich abreißen? (+${euro.format(refund)} €)` : "🧹 Abreißen"}</button></div>`);
   }
 
   private renderGate(zoo: ZooState): void {
@@ -833,6 +836,7 @@ export class RidePanel {
         <div class="zoo-chip"><small>Schlange</small><b>${stat?.queue ? `${stat.queue} Wartende` : "keine"}</b></div>
       </div>
       ${this.priceBlock(price, info.price, "Preis einstellen")}
+      <div class="zoo-actions small"><button type="button" data-act="turn" title="Stand um 90° drehen, z. B. damit die Theke zum Weg zeigt">↻ Drehen</button></div>
       <p class="rp-feedback">Letzte Minute: 🛒 ${seen.buys} ${seen.buys === 1 ? "Kauf" : "Käufe"}${seen.refused ? ` · 💸 ${seen.refused}× „Zu teuer“` : ""}</p>`);
   }
 
@@ -853,6 +857,17 @@ export class RidePanel {
     if (act !== "delete") this.confirmDelete = false;
     if (act === "rp-close") {
       this.hide();
+      this.hooks.sound("click");
+      return;
+    }
+    if (act === "turn") {
+      // 0.138: turn the stand or flat ride by 90° (server-side, everyone in the room sees it).
+      const flat = this.currentFlat();
+      if (flat) this.hooks.command({ op: "prot", tile: flat.tile, rot: ((flat.rot ?? 0) + 1) % 4 });
+      else if (zoo?.park && this.standTile >= 0) {
+        const grid = occupancy(zoo.park, zoo.habitats, parkRides(zoo));
+        this.hooks.command({ op: "prot", tile: this.standTile, rot: (objectRot(zoo.park, grid, this.standTile) + 1) % 4 });
+      }
       this.hooks.sound("click");
       return;
     }

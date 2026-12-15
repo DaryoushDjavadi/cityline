@@ -136,6 +136,55 @@ const CELL_POINTS: Array<{ x: number; z: number } | undefined> = [];
 const PED_GAP = 1.15;
 const PED_GAP_SQ = PED_GAP * PED_GAP;
 
+/**
+ * 0.138: uniform grid buckets for "who is near me" checks (cars and pedestrians keeping their distance).
+ * Before, every car tested every other car and every walker every other walker each frame (O(n²)).
+ * Cells are larger than the gap plus one frame of travel, so the 3×3 neighbourhood finds the same neighbours.
+ */
+class NearBuckets<T extends { x: number; z: number }> {
+  private readonly cells = new Map<number, T[]>();
+  private readonly spare: T[][] = [];
+  private readonly found: T[] = [];
+  private size = 1;
+
+  fill(items: readonly T[], size: number): void {
+    this.size = size;
+    for (const list of this.cells.values()) {
+      list.length = 0;
+      this.spare.push(list);
+    }
+    this.cells.clear();
+    for (const item of items) {
+      const key = this.key(Math.floor(item.x / size), Math.floor(item.z / size));
+      let list = this.cells.get(key);
+      if (!list) {
+        list = this.spare.pop() ?? [];
+        this.cells.set(key, list);
+      }
+      list.push(item);
+    }
+  }
+
+  /** Items in the 3×3 cells around (x, z); the returned array is reused by the next call. */
+  near(x: number, z: number): readonly T[] {
+    const out = this.found;
+    out.length = 0;
+    const cx = Math.floor(x / this.size);
+    const cz = Math.floor(z / this.size);
+    for (let dx = -1; dx <= 1; dx += 1) {
+      for (let dz = -1; dz <= 1; dz += 1) {
+        const list = this.cells.get(this.key(cx + dx, cz + dz));
+        if (list) for (const item of list) out.push(item);
+      }
+    }
+    return out;
+  }
+
+  private key(ix: number, iz: number): number {
+    return (ix + 32768) * 65536 + (iz + 32768);
+  }
+}
+
 interface Walker {
   id: string;
   home: number;
@@ -1189,6 +1238,8 @@ export class CityRenderer {
     for (const ped of this.pedestrians) this.placePed(ped);
     // 0.137: parking search (small towns don't search yet).
     this.parking.step(dt, this.walkers, target, this.walkers.length >= 6 && this.population >= 60);
+    this.carNear.fill(this.walkers, CAR_GAP + 3);
+    this.pedNear.fill(this.pedestrians, PED_GAP + 1.5);
     for (const walker of this.walkers) {
       if (this.parking.isParked(walker.id)) continue;
       if (this.carBlocked(walker)) continue;
@@ -1377,11 +1428,14 @@ export class CityRenderer {
   }
 
   pickCar(camera: THREE.Camera, ndcX: number, ndcY: number): Walker | null {
-    const point = new THREE.Vector3();
+    const point = this.pickPoint;
     let best: Walker | null = null;
     let bestDistance = 0.055;
     for (const walker of this.walkers) {
-      point.set(walker.x, 0.5, walker.z).project(camera);
+      // 0.138: parked cars stand in their bay on the Parkplatz, not on the road — pick them there.
+      const bay = this.parking.bayPose(walker.id);
+      if (bay) point.set(bay.x, bay.y + 0.5, bay.z).project(camera);
+      else point.set(walker.x, 0.5, walker.z).project(camera);
       const distance = Math.hypot(point.x - ndcX, point.y - ndcY);
       if (distance < bestDistance) {
         bestDistance = distance;
@@ -1389,6 +1443,18 @@ export class CityRenderer {
       }
     }
     return best;
+  }
+
+  /** 0.138 (Test): screen position of the first parked car that is in view. */
+  parkedCarScreen(camera: THREE.Camera, width: number, height: number): { x: number; y: number; id: string } | null {
+    const point = this.pickPoint;
+    for (const walker of this.walkers) {
+      const bay = this.parking.bayPose(walker.id);
+      if (!bay) continue;
+      point.set(bay.x, bay.y + 0.5, bay.z).project(camera);
+      if (Math.abs(point.x) < 0.8 && Math.abs(point.y) < 0.6 && point.z < 1) return { x: ((point.x + 1) / 2) * width, y: ((1 - point.y) / 2) * height, id: walker.id };
+    }
+    return null;
   }
 
   /** True when the pointer hits the city feedback notice board. */
@@ -1458,7 +1524,7 @@ export class CityRenderer {
     const len = Math.hypot(fx, fz) || 1;
     const nx = fx / len;
     const nz = fz / len;
-    for (const other of this.walkers) {
+    for (const other of this.carNear.near(walker.x, walker.z)) {
       if (other.id === walker.id) continue;
       if (this.parking.isParked(other.id)) continue;
       const dx = other.x - walker.x;
@@ -1526,6 +1592,18 @@ export class CityRenderer {
       lots.push({ index, x: world.x, y: this.heightOf(index), z: world.z });
     }
     this.parking.setLots(lots);
+  }
+
+  private readonly pickPoint = new THREE.Vector3();
+  private readonly carNear = new NearBuckets<Walker>();
+  private readonly pedNear = new NearBuckets<Pedestrian>();
+
+  /** 0.138: the Parkplatz a car is parked on and how full it is (null while driving). */
+  parkedCar(id: string): { lot: number; used: number; total: number } | null {
+    const lot = this.parking.parkedLot(id);
+    if (lot < 0) return null;
+    const occ = this.parking.occupancy(lot);
+    return occ ? { lot, ...occ } : null;
   }
 
   /** 0.137: occupied / total bays of a Parkplatz, plus cars that gave up searching. */
@@ -1644,7 +1722,7 @@ export class CityRenderer {
     const len = Math.hypot(fx, fz) || 1;
     const nx = fx / len;
     const nz = fz / len;
-    for (const other of this.pedestrians) {
+    for (const other of this.pedNear.near(ped.x, ped.z)) {
       if (other.id === ped.id) continue;
       if (other.side !== ped.side) continue;
       const dx = other.x - ped.x;

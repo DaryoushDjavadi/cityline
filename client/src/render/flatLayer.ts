@@ -218,6 +218,8 @@ export class FlatLayer {
       mesh.lap = FLAT_INFO[flat.kind].lap;
       const at = flatWorld(flat.tile);
       mesh.root.position.set(at.x, 0, at.z);
+      // 0.138: flat rides can be turned in 90° steps (Drehen); the 2×2 footprint stays the same.
+      mesh.root.rotation.y = ((flat.rot ?? 0) % 4) * (Math.PI / 2);
     }
   }
 
@@ -242,12 +244,15 @@ export class FlatLayer {
   }
 
   /** 2×2 placement ghost: a tinted copy of the ride, or hidden. */
-  setGhost(kind: FlatKind | null, tile: number, ok: boolean): void {
-    const key = kind ? `${kind}:${tile}:${ok}` : "";
+  setGhost(kind: FlatKind | null, tile: number, ok: boolean, rot = 0): void {
+    const key = kind ? `${kind}:${tile}:${ok}:${rot}` : "";
     if (key === this.ghostKey) return;
     this.ghostKey = key;
     if (this.ghost) {
       this.group.remove(this.ghost);
+      // 0.138: the tinted ghost material is made per ghost — free it (it leaked on every hover move before).
+      const tinted = (this.ghost.children[0] as THREE.Mesh | undefined)?.material;
+      if (tinted && !Array.isArray(tinted)) tinted.dispose();
       this.ghost = null;
     }
     if (!kind || tile < 0) return;
@@ -263,6 +268,7 @@ export class FlatLayer {
     root.add(new THREE.Mesh(geom.base, tint), this.spinGroup(kind, new THREE.Mesh(geom.spin, tint)));
     const at = flatWorld(tile);
     root.position.set(at.x, 0.04, at.z);
+    root.rotation.y = (rot % 4) * (Math.PI / 2);
     this.ghost = root;
     this.group.add(root);
   }

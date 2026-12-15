@@ -3,7 +3,7 @@ import type { Server, Socket } from "socket.io";
 import { applyCommand, createCity, tierparkCells } from "../../shared/src/city.ts";
 import { uniqueCells } from "../../shared/src/grid.ts";
 import { createLevelCity, evaluateLevel, isLevelRoom, levelById, levelRoomCode, parseLevelRoom } from "../../shared/src/levels.ts";
-import { cleanSpeed, type GameSpeed, type SpeedClock } from "../../shared/src/protocol.ts";
+import { cleanSpeed, ROOM_MAX_PLAYERS, type GameSpeed, type SpeedClock } from "../../shared/src/protocol.ts";
 import { CHAT_HISTORY, cleanChat, cleanClientId, cleanDoing, cleanFocus, cleanName, cleanRideId, cleanRideSeat, cleanRoom, commandCells, parseCommand, type ChatMessage, type LevelSync } from "../../shared/src/protocol.ts";
 import { buildMeta, refreshUtilities, stepSimulation } from "../../shared/src/sim.ts";
 import { packCells, ServiceKind, writeCity, type CityState, type Command, type PublicPlayer } from "../../shared/src/types.ts";
@@ -11,7 +11,7 @@ import { EMPTY_SUBSTANCE, citySubstance, saveSubstance } from "../../shared/src/
 import { saveToCity } from "../../shared/src/save.ts";
 import { readThumb, deleteCity, loadCityDetailed, peekAuth, peekSave, saveCity, savedRooms, type OnlinePlayerListing, type RoomListing } from "./persist.ts";
 
-const MAX_PLAYERS = 2;
+const MAX_PLAYERS = ROOM_MAX_PLAYERS;
 /** 2 ticks/s. CITYLINE_TICK_MS speeds the server up for automated coop tests only. */
 const TICK_MS = Math.max(20, Number(process.env.CITYLINE_TICK_MS) || 500);
 const LOCK_MS = 5000;

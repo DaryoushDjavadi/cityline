@@ -44,6 +44,9 @@ export function paintHex(coaster: Pick<Coaster, "id" | "paint">): { rail: number
 const TIE = 0x4c4c56;
 const HALF = (PARK_SIZE * PARK_TILE) / 2;
 const CAR_GAP = 1.12;
+const CAR_X = new THREE.Vector3();
+const CAR_Y = new THREE.Vector3();
+const CAR_Z = new THREE.Vector3();
 /** Where the front car stops in the station (arc length). */
 const STOP_S = STATION_LEN * PARK_TILE - 0.75;
 /** Where the front car stops for a train of n cars: today's spot, further forward only when a long train needs it to fit in the station. */
@@ -548,7 +551,11 @@ export class CoasterLayer {
   /** Rebuild tracks when they change; keep trains running where the track stayed the same. */
   setCoasters(coasters: Coaster[], grid: Uint8Array): void {
     this.grid = grid;
-    const key = coasters.map((c) => `${c.id}:${c.station}:${c.dir}:${c.pieces.join("")}:${(c.queue ?? []).join(".")}:${coasterPaint(c).rail}.${coasterPaint(c).support}`).join("|");
+    // 0.138: posts step around whatever stands below the track, so a stand or bench built under it
+    // (or removed again) re-plans them — the ground layout is part of the key.
+    let ground = 2166136261;
+    for (let i = 0; i < grid.length; i += 1) ground = Math.imul(ground ^ grid[i], 16777619);
+    const key = (ground >>> 0) + "#" + coasters.map((c) => `${c.id}:${c.station}:${c.dir}:${c.pieces.join("")}:${(c.queue ?? []).join(".")}:${coasterPaint(c).rail}.${coasterPaint(c).support}`).join("|");
     if (key !== this.trackKey) {
       this.trackKey = key;
       this.track.geometry.dispose();
@@ -923,9 +930,10 @@ export class CoasterLayer {
 
   private carMatrix(path: TrackPath, s: number, out: THREE.Matrix4): void {
     const at = pointAt(path, s);
-    const z = new THREE.Vector3(...at.t);
-    const y = new THREE.Vector3(...at.up);
-    const x = new THREE.Vector3().crossVectors(y, z).normalize();
+    // 0.138: scratch vectors (this ran per car per frame with three new vectors each time).
+    const z = CAR_Z.set(at.t[0], at.t[1], at.t[2]);
+    const y = CAR_Y.set(at.up[0], at.up[1], at.up[2]);
+    const x = CAR_X.crossVectors(y, z).normalize();
     y.crossVectors(z, x).normalize();
     out.makeBasis(x, y, z);
     out.setPosition(at.x + y.x * 0.08, at.y + y.y * 0.08, at.z + y.z * 0.08);

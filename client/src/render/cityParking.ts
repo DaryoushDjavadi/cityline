@@ -95,6 +95,12 @@ export class CityParking {
     return { used: lot.bays.filter((bay) => bay !== null).length, total: lot.bays.length };
   }
 
+  /** 0.138: city index of the lot a car is parked on, −1 when it is not parked. */
+  parkedLot(id: string): number {
+    const car = this.cars.get(id);
+    return car && car.mode === "parked" ? car.lot : -1;
+  }
+
   isParked(id: string): boolean {
     return this.cars.get(id)?.mode === "parked";
   }

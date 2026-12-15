@@ -1,0 +1,4 @@
+Cityline 0.138 bundles subsetted copies (Latin + German) of two fonts under the SIL Open Font License 1.1
+(https://openfontlicense.org):
+- cl-bungee.woff2: Bungee, Copyright 2023 The Bungee Project Authors (https://github.com/djrrb/Bungee)
+- cl-barlow-500.woff2, cl-barlow-700.woff2: Barlow Semi Condensed, Copyright 2017 The Barlow Project Authors (https://github.com/jpt/barlow)
