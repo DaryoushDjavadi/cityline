@@ -58,6 +58,7 @@ import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
+import { GlowMap, glowCompile } from "./nightGlow.ts";
 import { applyLook, COLOR_GRADE, createAtmosphere, goldenAmount, nightAmount, nightWindowCompile, poseSun, seaMaterial, type Atmosphere } from "./look.ts";
 import { AmbientLayer, crowdScale, planAmbient } from "./ambient.ts";
 import { ZooLayer } from "./zooLayer.ts";
@@ -262,6 +263,9 @@ export class CityRenderer {
   private bloom: UnrealBloomPass | null = null;
   private renderPass: RenderPass | null = null;
   private readonly windowNight = { value: 0 };
+  /** 0.138.1: one soft light map for the whole city at night (lamps, windows, hubs). */
+  private readonly glow = new GlowMap();
+  private glowSig = 0;
   private weatherOverride: Climate["weather"] | null = null;
   private frameIndex = 0;
   lastFrameMs = 16;
@@ -367,6 +371,8 @@ export class CityRenderer {
   private readonly waterOutBadges: THREE.Sprite[] = [];
   private readonly idleMaterial: THREE.SpriteMaterial;
   private readonly jobMaterial: THREE.SpriteMaterial;
+  /** 0.138.1: last camera position, so floating badges shrink when the camera is close. */
+  private readonly camPos = new THREE.Vector3(0, 400, 0);
   private readonly utilityMaterial: THREE.SpriteMaterial;
   private readonly powerOutMaterial: THREE.SpriteMaterial;
   private readonly waterOutMaterial: THREE.SpriteMaterial;
@@ -437,6 +443,10 @@ export class CityRenderer {
     const sea = new THREE.PlaneGeometry(5200, 5200, this.quality.seaSegments, this.quality.seaSegments);
     sea.rotateX(-Math.PI / 2);
     this.seaMaterial = seaMaterial();
+    // 0.138.1: the sea reflects the city light map at night.
+    this.seaMaterial.uniforms.uGlowMap = this.glow.uniforms.uGlowMap;
+    this.seaMaterial.uniforms.uGlowRect = this.glow.uniforms.uGlowRect;
+    this.seaMaterial.uniforms.uGlowNight = this.glow.uniforms.uGlowNight;
     const ocean = new THREE.Mesh(sea, this.seaMaterial);
     ocean.position.y = -0.32;
     ocean.frustumCulled = false;
@@ -446,6 +456,11 @@ export class CityRenderer {
       new THREE.BufferGeometry(),
       new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0, side: THREE.DoubleSide }),
     );
+    {
+      const groundMat = this.ground.material as THREE.MeshStandardMaterial;
+      groundMat.onBeforeCompile = (shader) => glowCompile(shader, this.glow.uniforms, 0.22, 0.012);
+      groundMat.customProgramCacheKey = () => "cityline-ground-glow";
+    }
     this.ground.frustumCulled = false;
     this.ground.renderOrder = 1;
     this.ground.receiveShadow = true;
@@ -536,17 +551,8 @@ export class CityRenderer {
       new THREE.MeshBasicMaterial({ color: 0xffc56a }),
       400,
     );
-    this.nightGlows = mesh(
-      new THREE.SphereGeometry(1, 10, 8),
-      new THREE.MeshBasicMaterial({
-        color: 0xffc070,
-        transparent: true,
-        opacity: 0.17,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-      }),
-      700,
-    );
+    // 0.138.1: soft volumetric halos (bright in the middle, fading to the rim) instead of hard-edged balls.
+    this.nightGlows = mesh(new THREE.SphereGeometry(1, 14, 10), haloMaterial(0.22), 700);
     const poolGeo = new THREE.PlaneGeometry(1, 1);
     poolGeo.rotateX(-Math.PI / 2);
     this.lampPools = mesh(
@@ -620,8 +626,10 @@ export class CityRenderer {
     litBuildings.onBeforeCompile = (shader) => {
       nightWindowCompile(shader);
       shader.uniforms.uNightWindows = this.windowNight;
+      // 0.138.1: facades pick up the street light around them.
+      glowCompile(shader, this.glow.uniforms, 0.14, 0.004);
     };
-    litBuildings.customProgramCacheKey = () => "cityline-windows";
+    litBuildings.customProgramCacheKey = () => "cityline-windows-glow";
     for (const model of [...buildModels(), buildTourismModel(), buildParkingModel()]) {
       const instances = new THREE.InstancedMesh(model.geometry, litBuildings, 700);
       instances.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(700 * 3), 3);
@@ -827,6 +835,24 @@ export class CityRenderer {
     this.pipeMesh.visible = !on;
     this.poles.visible = !on;
     this.smileys.visible = !on;
+  }
+
+  /** 0.138.1: a freshly loaded city builds itself up in a wave from the centre (~1 s, instanced scale only). */
+  introWave(city: CityState): void {
+    const now = performance.now();
+    const cx = city.width / 2;
+    const cy = city.height / 2;
+    const cells: [number, number][] = [];
+    let far = 1;
+    const count = city.width * city.height;
+    for (let index = 0; index < count; index += 1) {
+      if (city.levels[index] <= 0 && city.services[index] === ServiceKind.None) continue;
+      const { x, y } = cellCoords(city, index);
+      const d = Math.hypot(x - cx, y - cy);
+      far = Math.max(far, d);
+      cells.push([index, d]);
+    }
+    for (const [index, d] of cells) this.births.set(index, now + 120 + (d / far) * 620);
   }
 
   /** Fresh builds pop in for a short beat. */
@@ -1186,30 +1212,32 @@ export class CityRenderer {
     // Walking at eye height: the floating help badges would be giant discs in the face, so they shrink to nothing.
     const bk = this.walking ? 0 : 1;
     const pulse = 1 + Math.sin(this.badgeTime * 4.2) * 0.12;
+    // 0.138.1: up close the world-sized badges filled half the phone screen — scale them with the distance.
+    const near = (sprite: THREE.Sprite): number => Math.min(1, Math.max(0.3, sprite.position.distanceTo(this.camPos) / 80));
     for (const sprite of this.idleBadges) {
       if (!sprite.visible) continue;
       sprite.position.y = Number(sprite.userData.baseY) + bob;
-      sprite.scale.setScalar(4.8 * bk);
+      sprite.scale.setScalar(4.8 * bk * near(sprite));
     }
     for (const sprite of this.jobBadges) {
       if (!sprite.visible) continue;
       sprite.position.y = Number(sprite.userData.baseY) + bob * 0.7;
-      sprite.scale.setScalar(4.6 * bk);
+      sprite.scale.setScalar(4.6 * bk * near(sprite));
     }
     for (const sprite of this.utilityBadges) {
       if (!sprite.visible) continue;
       sprite.position.y = Number(sprite.userData.baseY) + bob;
-      sprite.scale.setScalar((Number(sprite.userData.scale) || 5.4) * pulse * bk);
+      sprite.scale.setScalar((Number(sprite.userData.scale) || 5.4) * pulse * bk * near(sprite));
     }
     for (const sprite of this.powerOutBadges) {
       if (!sprite.visible) continue;
       sprite.position.y = Number(sprite.userData.baseY) + bob;
-      sprite.scale.setScalar((Number(sprite.userData.scale) || 8.2) * pulse * bk);
+      sprite.scale.setScalar((Number(sprite.userData.scale) || 8.2) * pulse * bk * near(sprite));
     }
     for (const sprite of this.waterOutBadges) {
       if (!sprite.visible) continue;
       sprite.position.y = Number(sprite.userData.baseY) + bob;
-      sprite.scale.setScalar((Number(sprite.userData.scale) || 8.2) * pulse * bk);
+      sprite.scale.setScalar((Number(sprite.userData.scale) || 8.2) * pulse * bk * near(sprite));
     }
     if (this.birthSlots.length > 0) this.animateBirths();
     this.flightTime += dt;
@@ -1237,7 +1265,7 @@ export class CityRenderer {
     for (const walker of this.walkers) this.placeCar(walker);
     for (const ped of this.pedestrians) this.placePed(ped);
     // 0.137: parking search (small towns don't search yet).
-    this.parking.step(dt, this.walkers, target, this.walkers.length >= 6 && this.population >= 60);
+    this.parking.step(dt, this.walkers, target, this.walkers.length >= 4 && this.population >= 60);
     this.carNear.fill(this.walkers, CAR_GAP + 3);
     this.pedNear.fill(this.pedestrians, PED_GAP + 1.5);
     for (const walker of this.walkers) {
@@ -1264,6 +1292,7 @@ export class CityRenderer {
   }
 
   render(camera: THREE.Camera): void {
+    this.camPos.setFromMatrixPosition(camera.matrixWorld);
     const started = performance.now();
     this.renderer.info.reset();
     this.frameIndex += 1;
@@ -1385,6 +1414,10 @@ export class CityRenderer {
     const roster = streetCars(city, Math.min(110, Math.round(base * scale)));
     const previous = new Map(this.walkers.map((walker) => [walker.id, walker]));
     this.walkers = roster.map((car) => previous.get(car.id) ?? this.spawnCar(city, car));
+    // 0.138.1: the street roster rotates every ~10–20 s (family car shifts, duty hours). A parked car
+    // stays in its bay until its own timer sends it off, instead of vanishing with the roster.
+    const kept = new Set(roster.map((car) => car.id));
+    for (const walker of previous.values()) if (!kept.has(walker.id) && this.parking.isHeld(walker.id)) this.walkers.push(walker);
     for (const walker of this.walkers) {
       const car = roster.find((entry) => entry.id === walker.id);
       if (!car) continue;
@@ -1447,14 +1480,36 @@ export class CityRenderer {
 
   /** 0.138 (Test): screen position of the first parked car that is in view. */
   parkedCarScreen(camera: THREE.Camera, width: number, height: number): { x: number; y: number; id: string } | null {
+    // 0.138.1: the most central parked car in view (the old version took the first one only).
     const point = this.pickPoint;
+    let best: { x: number; y: number; id: string } | null = null;
+    let bestScore = Infinity;
     for (const walker of this.walkers) {
       const bay = this.parking.bayPose(walker.id);
       if (!bay) continue;
       point.set(bay.x, bay.y + 0.5, bay.z).project(camera);
-      if (Math.abs(point.x) < 0.8 && Math.abs(point.y) < 0.6 && point.z < 1) return { x: ((point.x + 1) / 2) * width, y: ((1 - point.y) / 2) * height, id: walker.id };
+      if (Math.abs(point.x) > 0.85 || Math.abs(point.y) > 0.7 || point.z >= 1) continue;
+      const score = Math.hypot(point.x, point.y);
+      if (score < bestScore) {
+        bestScore = score;
+        best = { x: ((point.x + 1) / 2) * width, y: ((1 - point.y) / 2) * height, id: walker.id };
+      }
+    }
+    return best;
+  }
+
+  /** 0.138.1 (tests): world position of the bay of the first parked car. */
+  parkedBayWorld(): { x: number; z: number } | null {
+    for (const walker of this.walkers) {
+      const bay = this.parking.bayPose(walker.id);
+      if (bay) return { x: bay.x, y: bay.y, z: bay.z, id: walker.id } as { x: number; z: number };
     }
     return null;
+  }
+
+  /** 0.138.1 (tests): parking search state plus the gate inputs. */
+  parkingDebug(): Record<string, number | boolean> {
+    return { ...this.parking.debug(), walkers: this.walkers.length, population: this.population, enabled: this.walkers.length >= 4 && this.population >= 60 };
   }
 
   /** True when the pointer hits the city feedback notice board. */
@@ -1938,6 +1993,7 @@ export class CityRenderer {
     );
     this.nightLit = stamped.nightLit;
     this.windowNight.value = Math.max(Math.min(1, nightAmount(lookClimate.hour) * 1.6), goldenAmount(lookClimate.hour) * 0.12);
+    this.glow.uniforms.uGlowNight.value = Math.min(1, nightAmount(lookClimate.hour) * 1.5);
     this.renderer.toneMappingExposure = stamped.exposure;
     this.scene.background = this.atmosphere.skyMaterial.uniforms.uZenith.value;
     this.rain.visible = lookClimate.weather === "rain";
@@ -2005,6 +2061,33 @@ export class CityRenderer {
     this.renderPass = pass;
   }
 
+  /**
+   * 0.138.1: one light map for the night: powered lamps give wide pools, lit buildings warm their block,
+   * hubs (airport, harbour) whole districts. Unbuilt land gets nothing and stays dark for contrast.
+   */
+  private paintGlowMap(city: CityState): void {
+    const pad = 3;
+    const cells = Math.max(city.width, city.height) + pad * 2;
+    const span = cells * CELL_SIZE;
+    const texPerCell = this.quality.level === "low" ? 1.5 : 2;
+    this.glow.begin((-city.width / 2 - pad) * CELL_SIZE, (-city.height / 2 - pad) * CELL_SIZE, span, cells * texPerCell);
+    const count = city.width * city.height;
+    for (let index = 0; index < count; index += 1) {
+      const service = city.services[index];
+      if ((city.utility[index] & POWER_BIT) === 0 && !(service === ServiceKind.Lamp && lampHasPower(city, index))) continue;
+      const level = city.levels[index];
+      if (service === ServiceKind.TierparkPart) continue;
+      if (service === ServiceKind.None && level <= 0) continue;
+      const { x, y } = cellCoords(city, index);
+      const world = cellToWorld(city, x, y);
+      if (service === ServiceKind.Lamp) this.glow.splat(world.x, world.z, 15, 0.95);
+      else if (service === ServiceKind.Airport || service === ServiceKind.Harbor) this.glow.splat(world.x, world.z, 26, 1.1);
+      else if (service !== ServiceKind.None) this.glow.splat(world.x, world.z, 12, 0.45);
+      else this.glow.splat(world.x, world.z, 9 + Math.min(level, 6), 0.16 + Math.min(level, 6) * 0.07);
+    }
+    this.glow.end();
+  }
+
   /** Built lamps + powered buildings add a warm night glow; the map itself stays readable. */
   private paintLocalLights(): void {
     if (!this.shown) {
@@ -2017,6 +2100,16 @@ export class CityRenderer {
     let pools = 0;
     const city = this.shown;
     const count = city.width * city.height;
+    // The shown city is updated in place: rebuild the light map only when lit cells change.
+    let glowSig = count;
+    for (let index = 0; index < count; index += 1) {
+      if ((city.utility[index] & POWER_BIT) === 0 && city.services[index] !== ServiceKind.Lamp) continue;
+      glowSig = (glowSig * 31 + index * 7 + city.services[index] * 131 + city.levels[index]) | 0;
+    }
+    if (glowSig !== this.glowSig) {
+      this.glowSig = glowSig;
+      this.paintGlowMap(city);
+    }
     let poles = 0;
     let bulbs = 0;
     let glows = 0;
@@ -2025,7 +2118,7 @@ export class CityRenderer {
       const world = cellToWorld(city, x, y);
       if (city.services[index] === ServiceKind.Lamp) {
         const crest = isRoad(city, index) ? this.driveHeight(index) : this.heightOf(index) + 0.02;
-        const powered = (city.utility[index] & POWER_BIT) !== 0;
+        const powered = lampHasPower(city, index);
         const ox = isRoad(city, index) ? 2.4 : 0;
         const oz = isRoad(city, index) ? 2.4 : 0;
         const px = world.x + ox;
@@ -2042,11 +2135,11 @@ export class CityRenderer {
           bulbs += 1;
         }
         if (this.nightLit && powered && glows + 1 < 700) {
-          this.put(this.nightGlows, glows, px, crest + 2.6, pz, 9.5, 4.6, 9.5, 0, 0xffb45a);
+          this.put(this.nightGlows, glows, px, crest + 3.2, pz, 5.5, 5.5, 5.5, 0, 0xffc070);
           glows += 1;
         }
         if (this.nightLit && powered && pools < 400) {
-          this.put(this.lampPools, pools, px - ox * 0.5, crest + 0.12, pz - oz * 0.5, 15, 1, 15, 0, 0xffb862);
+          this.put(this.lampPools, pools, px - ox * 0.5, crest + 0.12, pz - oz * 0.5, 26, 1, 26, 0, 0xffb862);
           pools += 1;
         }
       }
@@ -2759,6 +2852,8 @@ uniform float uRoadDeckSplit;`)
   if (uRoadDeckSplit <= 0.0 || position.y >= uRoadDeckSplit) transformed.y += ox;
 }`);
       shader.uniforms.uRoadDeckSplit = { value: 0 };
+      // 0.138.1: asphalt catches the light pools.
+      glowCompile(shader, this.glow.uniforms, 0.25, 0.01);
     };
     material.customProgramCacheKey = () => "cityline-road-tile";
     const kinds: RoadTileKind[] = ["straight", "bend", "intersection", "crossroad", "end", "bridge"];
@@ -2945,6 +3040,7 @@ uniform float uRoadDeckSplit;`)
     const born = this.births.get(index);
     if (born === undefined) return 1;
     const t = (performance.now() - born) / 420;
+    if (t < 0) return 0.03;
     if (t >= 1) {
       this.births.delete(index);
       return 1;
@@ -3214,6 +3310,46 @@ function peerPin(): THREE.Group {
   return group;
 }
 
+/** 0.138.1: additive halo with view-dependent falloff, so a sphere reads as a soft glow volume. */
+function haloMaterial(opacity: number): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: { uOpacity: { value: opacity } },
+    vertexShader: `
+      varying vec3 vN;
+      varying vec3 vV;
+      varying vec3 vC;
+      void main() {
+        vec4 p = vec4(position, 1.0);
+        vec3 n = normal;
+        #ifdef USE_INSTANCING
+        p = instanceMatrix * p;
+        n = mat3(instanceMatrix) * n;
+        #endif
+        vC = vec3(1.0);
+        #ifdef USE_INSTANCING_COLOR
+        vC = instanceColor;
+        #endif
+        vec4 mv = modelViewMatrix * p;
+        vN = normalize(normalMatrix * n);
+        vV = -mv.xyz;
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: `
+      uniform float uOpacity;
+      varying vec3 vN;
+      varying vec3 vV;
+      varying vec3 vC;
+      void main() {
+        float f = max(dot(normalize(vN), normalize(vV)), 0.0);
+        float a = f * f * f * uOpacity;
+        gl_FragColor = vec4(vC * a, a);
+      }`,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+}
+
 /** 0.137: soft radial light pool (street lamps, lit plazas). */
 function poolTexture(): THREE.CanvasTexture {
   const canvas = document.createElement("canvas");
@@ -3222,8 +3358,11 @@ function poolTexture(): THREE.CanvasTexture {
   const ctx = canvas.getContext("2d");
   if (ctx) {
     const g = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
-    g.addColorStop(0, "rgba(255,255,255,0.55)");
-    g.addColorStop(0.5, "rgba(255,255,255,0.2)");
+    // 0.138.1: gaussian-like falloff, no visible rim (pools overlap smoothly).
+    g.addColorStop(0, "rgba(255,255,255,0.5)");
+    g.addColorStop(0.25, "rgba(255,255,255,0.36)");
+    g.addColorStop(0.5, "rgba(255,255,255,0.16)");
+    g.addColorStop(0.75, "rgba(255,255,255,0.05)");
     g.addColorStop(1, "rgba(255,255,255,0)");
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, 64, 64);
@@ -3753,6 +3892,27 @@ function islandSurface(city: CityState): { ground: THREE.BufferGeometry; plot: T
 const HOUSE_TINTS = [0xffffff, 0xffe9d6, 0xf4efe0, 0xe4eef6, 0xfbe0dc, 0xe7f2de, 0xf7ecc8, 0xeadff0];
 
 /** Channel-wise product of two 0xRRGGBB colours. */
+/**
+ * 0.138.1: a street lamp lights up when it carries power itself or stands right next to a powered
+ * cell (house, line, plant). Lamps along a street in a supplied neighbourhood therefore glow without
+ * an extra line; a lamp alone in the countryside stays dark. Visual only — the power sim is unchanged.
+ */
+export function lampHasPower(city: CityState, index: number): boolean {
+  if ((city.utility[index] & POWER_BIT) !== 0) return true;
+  const x = index % city.width;
+  const y = Math.floor(index / city.width);
+  for (let dy = -1; dy <= 1; dy += 1) {
+    for (let dx = -1; dx <= 1; dx += 1) {
+      if (dx === 0 && dy === 0) continue;
+      const nx = x + dx;
+      const ny = y + dy;
+      if (nx < 0 || ny < 0 || nx >= city.width || ny >= city.height) continue;
+      if ((city.utility[ny * city.width + nx] & POWER_BIT) !== 0) return true;
+    }
+  }
+  return false;
+}
+
 function multiplyColor(a: number, b: number): number {
   const r = (((a >> 16) & 255) * ((b >> 16) & 255)) / 255;
   const g = (((a >> 8) & 255) * ((b >> 8) & 255)) / 255;

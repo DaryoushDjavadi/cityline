@@ -160,6 +160,8 @@ export const BUILD_MENU: BuildCategory[] = [
     items: [
       service("power", ServiceKind.Power, "Kraftwerk", ["Freies Land", "danach Leitung ziehen"], undefined, "Strom"),
       service("water", ServiceKind.Water, "Wasserwerk", ["Freies Land", "danach Leitung ziehen"], undefined, "Wasser"),
+      // 0.138.1: Laterne was dropped from the menu in 0.80 by mistake (only the tool behind it stayed).
+      service("lamp", ServiceKind.Lamp, "Laterne", ["Auf Straße oder Leitung", "oder direkt an der Straße", "Leitet Strom weiter"], "Leuchtet nachts warm und hellt die Straße drumherum auf. Auf Straße, Stromleitung oder einem Feld direkt an der Straße.", "Licht"),
       { tool: "line", label: "Leitung", name: "Versorgungsleitung", cost: COST.line, per: "pro Feld", group: "Strom", blurb: "Eine Leitung für Strom und Wasser: vom Kraftwerk oder Wasserwerk zu den Häusern ziehen, gerade oder mit einer Ecke, auch über Straßen und Wasser. Rechtsklick entfernt nur die Leitung.", needs: ["Beginnt am Kraftwerk, Wasserwerk oder an einer Leitung"] },
     ],
   },

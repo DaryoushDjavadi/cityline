@@ -21,6 +21,7 @@ interface CarPark {
   timer: number;
   lot: number;
   bay: number;
+  leftAt?: number;
 }
 
 const REACH = 75; // world units (~7 cells)
@@ -101,6 +102,23 @@ export class CityParking {
     return car && car.mode === "parked" ? car.lot : -1;
   }
 
+  /** 0.138.1 (tests): what the parking search is doing. */
+  debug(): { lots: number; bays: number; used: number; drive: number; parked: number; search: number; misses: number; time: number; minTimer: number } {
+    let drive = 0, parked = 0, search = 0, minTimer = Infinity;
+    for (const car of this.cars.values()) {
+      if (car.mode === "drive") { drive += 1; minTimer = Math.min(minTimer, car.timer); } else if (car.mode === "parked") parked += 1; else search += 1;
+    }
+    const bays = this.lots.reduce((n, lot) => n + lot.bays.length, 0);
+    const used = this.lots.reduce((n, lot) => n + lot.bays.filter((bay) => bay !== null).length, 0);
+    return { lots: this.lots.length, bays, used, drive, parked, search, misses: this.misses, time: Math.round(this.time), minTimer: Math.round(minTimer) };
+  }
+
+  /** 0.138.1: parked, or pulled out moments ago (so it visibly drives off before the roster drops it). */
+  isHeld(id: string): boolean {
+    const car = this.cars.get(id);
+    return !!car && (car.mode === "parked" || (car.leftAt !== undefined && this.time - car.leftAt < 8));
+  }
+
   isParked(id: string): boolean {
     return this.cars.get(id)?.mode === "parked";
   }
@@ -132,7 +150,9 @@ export class CityParking {
       live.add(walker.id);
       let car = this.cars.get(walker.id);
       if (!car) {
-        car = { mode: "drive", timer: 15 + rand(walker.id, 1) * 50, lot: -1, bay: -1 };
+        // 0.138.1: a roster car only drives ~10–20 s before the roster swaps it, so it has to look
+        // for a bay soon (it used to wait 15–65 s and was always gone first, so nobody ever parked).
+        car = { mode: "drive", timer: 2 + rand(walker.id, 1) * 10, lot: -1, bay: -1 };
         this.cars.set(walker.id, car);
       }
       car.timer -= dt;
@@ -228,6 +248,7 @@ export class CityParking {
 
   private leave(id: string, car: CarPark): void {
     this.release(car);
+    car.leftAt = this.time;
     car.mode = "drive";
     car.timer = 30 + rand(id, Math.floor(this.time) + 11) * 50;
     car.lot = -1;

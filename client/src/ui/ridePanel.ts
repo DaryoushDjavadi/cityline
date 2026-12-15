@@ -81,8 +81,8 @@ const euro2 = new Intl.NumberFormat("de-DE", { maximumFractionDigits: 1 });
 const STAND_ICON: Record<StandKind, string> = { food: "🍟", drink: "🥤", souvenir: "🧸" };
 
 export const MOOD_TEXT: Record<PriceMood, { icon: string; text: string }> = {
-  cheap: { icon: "😀", text: "Günstig – mehr Käufer, die Besucher freuen sich." },
-  fair: { icon: "🙂", text: "Fairer Preis – so verdient der Stand am meisten." },
+  cheap: { icon: "😀", text: "Günstig – mehr Gäste, die Besucher freuen sich." },
+  fair: { icon: "🙂", text: "Fairer Preis – so kommt am meisten Geld rein." },
   pricey: { icon: "😕", text: "Teuer – einige gehen lieber weiter." },
   rip: { icon: "😠", text: "Zu teuer! Kaum jemand kauft, die Laune im Park sinkt." },
 };

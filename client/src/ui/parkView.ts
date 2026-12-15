@@ -107,6 +107,7 @@ import {
   type FlatKind,
   type PieceKind,
   climateAt,
+  MAX_COASTERS,
 } from "../../../shared/src/index.ts";
 import type { Cue } from "../audio/sfx.ts";
 import { ParkScene, habitatWorld, tileWorld } from "../render/parkScene.ts";
@@ -166,19 +167,56 @@ const flatKindOf = (tool: string | null): FlatKind | null => (isFlat(tool) ? (to
 
 
 
-const TABS: { id: string; label: string; icon: string; items: (ParkBuild | "coaster" | `flat:${FlatKind}` | StaffItem)[] }[] = [
-  { id: "habitat", label: "Gehege", icon: "savanne", items: [...HABITAT_TYPES] },
-  { id: "paths", label: "Wege", icon: "path", items: ["path", "entrance"] },
-  { id: "stands", label: "Stände", icon: "food", items: ["food", "drink", "souvenir", "toilet"] },
-  { id: "decor", label: "Deko", icon: "tree", items: ["bench", "bin", "tree", "flowers"] },
-  { id: "rides", label: "Achterbahn", icon: "coaster", items: ["coaster", "flat:carousel", "flat:wheel", "flat:bumper", "flat:tower"] },
-  { id: "staff", label: "Personal", icon: "staff", items: ["janitor", "mechanic", "act:artist", "act:mascot"] },
+type PkItem = ParkBuild | "coaster" | `flat:${FlatKind}` | StaffItem;
+/** 0.138.1: park build menu in RCT3 order (Wege → Fahrgeschäfte → Läden → Gehege → Deko → Personal), with sub-tabs. */
+const TABS: { id: string; label: string; icon: string; blurb: string; items: PkItem[]; subs?: { id: string; label: string; items: PkItem[]; blueprints?: boolean }[] }[] = [
+  { id: "paths", label: "Wege", icon: "path", blurb: "Fußwege ziehen (auch breit) und den Eingang setzen. Ohne Weg kommt niemand zu Ständen und Fahrgeschäften.", items: ["path", "entrance"] },
+  {
+    id: "rides", label: "Fahrgeschäfte", icon: "coaster", blurb: "Achterbahnen selbst bauen oder als fertige Vorlage, dazu Flatrides. Jede Fahrt braucht einen Weg zum Eingang.",
+    items: ["coaster", "flat:carousel", "flat:wheel", "flat:bumper", "flat:tower"],
+    subs: [
+      { id: "coasters", label: "Achterbahnen", items: ["coaster"], blueprints: true },
+      { id: "flats", label: "Flatrides", items: ["flat:carousel", "flat:wheel", "flat:bumper", "flat:tower"] },
+    ],
+  },
+  { id: "stands", label: "Läden & Stände", icon: "food", blurb: "Essen, Getränke, Souvenirs und Toiletten. Direkt an einen Weg stellen; R dreht vor dem Bauen.", items: ["food", "drink", "souvenir", "toilet"] },
+  { id: "habitat", label: "Gehege", icon: "savanne", blurb: "Tiergehege (5×5). Glückliche Tiere locken Besucher an.", items: [...HABITAT_TYPES] },
+  { id: "decor", label: "Deko & Landschaft", icon: "tree", blurb: "Bänke, Mülleimer, Bäume und Blumen: halten den Park sauber und die Laune oben.", items: ["bench", "bin", "tree", "flowers"] },
+  { id: "staff", label: "Personal", icon: "staff", blurb: "Hausmeister fegen, Mechaniker reparieren, Künstler und Maskottchen machen gute Laune.", items: ["janitor", "mechanic", "act:artist", "act:mascot"] },
 ];
+const RECENT_ICON = '<svg class="ic" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>';
+const RECENT_KEY = "cityline-park-recent";
+function loadRecent(): ParkTool[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]");
+    return Array.isArray(raw) ? raw.filter((entry): entry is string => typeof entry === "string").slice(0, 6) as ParkTool[] : [];
+  } catch {
+    return [];
+  }
+}
+function saveRecent(tools: ParkTool[]): void {
+  try {
+    localStorage.setItem(RECENT_KEY, JSON.stringify(tools));
+  } catch {
+    /* private mode */
+  }
+}
 const COASTER_BLURB = "Station (3 Felder) setzen, dann die Strecke Stück für Stück bauen. Den Weg kannst du danach anlegen.";
 
 const euro = new Intl.NumberFormat("de-DE");
 const PER_DAY = DAY_TICKS / ZOO_EVERY;
 const isHabitat = (kind: ParkTool): kind is HabitatType => !!kind && (HABITAT_TYPES as string[]).includes(kind);
+
+/** Which tab (and sub-tab) offers a tool; blueprints live with the coasters. */
+function tabOfTool(tool: ParkTool): { tab: string; sub?: string } | null {
+  if (typeof tool !== "string") return null;
+  if (tool.startsWith("bp:")) return { tab: "rides", sub: "coasters" };
+  for (const tab of TABS) {
+    if ((tab.items as readonly string[]).includes(tool)) return { tab: tab.id };
+    for (const entry of tab.subs ?? []) if ((entry.items as readonly string[]).includes(tool)) return { tab: tab.id, sub: entry.id };
+  }
+  return null;
+}
 
 const bpOf = (tool: ParkTool): Blueprint | null => (typeof tool === "string" && tool.startsWith("bp:") ? blueprintById(tool.slice(3)) : null);
 const rate = (value: number) => `${Math.round(value * 10) / 10}`.replace(".", ",");
@@ -242,6 +280,10 @@ export class ParkView {
   private city: CityState | null = null;
   private gateCell = -1;
   private tab = "habitat";
+  /** 0.138.1: sub-tab inside a category (Achterbahnen / Flatrides), fold state and recently built tools. */
+  private subTab = "";
+  private folded = false;
+  private recentTools: ParkTool[] = loadRecent();
   /** Last janitor/act counts drawn in the Personal tab (refresh the bar when they change). */
   private staffKey = "";
   private tool: ParkTool = null;
@@ -2008,8 +2050,20 @@ export class ParkView {
       if (zoo) this.renderBoard(zoo);
       this.hooks.sound("click");
     } else if (act === "fb-go") this.locate({ kind: target.dataset.kind as FbTarget["kind"], tile: Number(target.dataset.tile), id: target.dataset.id ? Number(target.dataset.id) : undefined, label: target.dataset.label ?? "" });
-    else if (act === "tab") {
-      this.tab = target.dataset.tab ?? "habitat";
+    else if (act === "sub") {
+      this.subTab = target.dataset.sub ?? "";
+      this.renderBuild();
+      this.hooks.sound("click");
+    } else if (act === "fold") {
+      this.folded = !this.folded;
+      this.renderBuild();
+      this.hooks.sound("click");
+    } else if (act === "tab") {
+      const next = target.dataset.tab ?? "habitat";
+      // Tapping the open category again folds/unfolds the menu (one thumb, like the city menu).
+      if (next === this.tab && !this.tool) this.folded = !this.folded;
+      else this.folded = false;
+      this.tab = next;
       this.renderBuild();
       this.hooks.sound("click");
       if (this.tab === "staff") this.toggleStaff(true);
@@ -2076,7 +2130,21 @@ export class ParkView {
 
   setTool(tool: ParkTool): void {
     if (tool !== this.tool) this.buildRot = null;
+    if (tool && tool !== "clear" && tool !== "rotate") {
+      this.recentTools = [tool, ...this.recentTools.filter((entry) => entry !== tool)].slice(0, 6);
+      saveRecent(this.recentTools);
+    }
     this.tool = tool;
+    // 0.138.1: the menu follows the held tool (e.g. picked from "Zuletzt" or a hotkey), so tiles and
+    // the action bar never show two different things.
+    if (tool && this.tab !== "recent") {
+      const owner = tabOfTool(tool);
+      if (owner) {
+        this.tab = owner.tab;
+        if (owner.sub) this.subTab = owner.sub;
+        this.folded = false;
+      }
+    }
     if (tool) {
       this.hooks.closeHabitat();
       this.ridePanel.hide();
@@ -2666,17 +2734,24 @@ export class ParkView {
   }
 
   private renderBuild(): void {
+    // 0.138.1: same structure as the city build menu — tile strip, info/action line, icon tabs (active one with label).
+    const known = new Set<string>(TABS.flatMap((entry) => entry.items as string[]));
+    const recent = this.recentTools.filter((tool) => typeof tool === "string" && (known.has(tool) || (tool.startsWith("bp:") && !!blueprintById(tool.slice(3)))));
+    const isRecent = this.tab === "recent" && recent.length > 0;
     const tab = TABS.find((entry) => entry.id === this.tab) ?? TABS[0];
+    const sub = tab.subs ? (tab.subs.find((entry) => entry.id === this.subTab) ?? tab.subs[0]) : null;
     const funds = this.city?.funds ?? 0;
     const steel = this.city?.steel ?? 0;
+    const tabBtn = (id: string, icon: string, label: string, on: boolean, act = "tab") =>
+      `<button type="button" class="pk-tab${on ? " open" : ""}" data-act="${act}" data-tab="${id}" aria-pressed="${on}" aria-label="${label}" title="${label}"><span>${icon}</span><b>${label}</b></button>`;
     const tabs = [
-      `<button type="button" class="pk-tab${this.tool === null ? " on" : ""}" data-act="select" title="Auswählen und umsehen"><span>${toolIcon("select")}</span><b>Auswahl</b></button>`,
-      ...TABS.map((entry) => `<button type="button" class="pk-tab${entry.id === tab.id ? " open" : ""}" data-act="tab" data-tab="${entry.id}"><span>${toolIcon(entry.icon)}</span><b>${entry.label}</b></button>`),
-      `<button type="button" class="pk-tab${this.tool === "rotate" ? " on" : ""}" data-act="rotate-tool" title="Gebautes drehen: Stand, Bank, Toilette oder Fahrgeschäft antippen (je 90°)"><span class="pk-rot-ico">↻</span><b>Drehen</b></button>`,
-      `<button type="button" class="pk-tab${this.tool === "clear" ? " on" : ""}" data-act="clear" title="Abreißen (ziehen für eine Fläche)"><span>${toolIcon("clear")}</span><b>Abriss</b></button>`,
+      recent.length ? tabBtn("recent", RECENT_ICON, "Zuletzt", isRecent) : "",
+      ...TABS.map((entry) => tabBtn(entry.id, toolIcon(entry.icon), entry.label, !isRecent && entry.id === tab.id)),
     ].join("");
+    // Drehen / Abriss sit in the info line (always one tap away, the tab row stays short on phones).
+    const tools = `<button type="button" class="pk-act pk-icon${this.tool === "rotate" ? " on" : ""}" data-act="rotate-tool" aria-pressed="${this.tool === "rotate"}" aria-label="Gebautes drehen" title="Gebautes drehen: Stand, Bank, Toilette oder Fahrgeschäft antippen (je 90°)">↻</button><button type="button" class="pk-act pk-icon${this.tool === "clear" ? " on" : ""}" data-act="clear" aria-pressed="${this.tool === "clear"}" aria-label="Abriss" title="Abreißen (antippen oder Fläche ziehen)">${toolIcon("clear")}</button>`;
     const zooNow = this.zoo();
-    const items = tab.items.map((kind) => {
+    const tile = (kind: PkItem) => {
       const cost = costOf(kind);
       if (kind === "janitor") {
         const n = zooNow?.janitors ?? 0;
@@ -2691,7 +2766,8 @@ export class ParkView {
         const full = n >= MECH.max;
         const poor = full || funds < MECH.cost;
         const title = full ? `Mehr als ${MECH.max} Mechaniker braucht der Park nicht.` : "Mechaniker laufen zu defekten Fahrgeschäften und reparieren sie, auch bei der Wartung.";
-        return `<button type="button" class="pk-item${poor ? " poor" : ""}" data-act="mechanic" title="${title} ${euro.format(Math.round(MECH.upkeep * PER_DAY))} € Unterhalt pro Tag."><span>${toolIcon("mechanic")}</span><b>Mechaniker</b><small>${full ? `${n}/${MECH.max}` : `${euro.format(MECH.cost)} € · ${n}/${MECH.max}`}</small></button>`;
+        const small = full ? `voll · ${n}/${MECH.max}` : funds < MECH.cost ? "Zu wenig Geld" : `${euro.format(MECH.cost)} € · ${n}/${MECH.max}`;
+        return `<button type="button" class="pk-item${poor ? " poor" : ""}" data-act="mechanic" title="${title} ${euro.format(Math.round(MECH.upkeep * PER_DAY))} € Unterhalt pro Tag."><span>${toolIcon("mechanic")}</span><b>Mechaniker</b><small>${small}</small></button>`;
       }
       if (kind === "act:artist" || kind === "act:mascot") {
         const role = kind.slice(4) as "artist" | "mascot";
@@ -2704,28 +2780,55 @@ export class ParkView {
       }
       const blurb = kind === "coaster" ? COASTER_BLURB : isFlat(kind) ? FLAT_INFO[flatKindOf(kind)!].blurb : isHabitat(kind) ? HABITAT_INFO[kind].blurb : PARK_INFO[kind as ParkObject].blurb;
       const needSteel = kind === "coaster" ? STATION_STEEL : 0;
-      const poor = funds < cost || steel < needSteel;
+      const noMoney = funds < cost;
+      const noSteel = steel < needSteel;
       const price = kind === "coaster"
         ? `${euro.format(cost)} € · ${needSteel} Stahl`
         : `${euro.format(cost)} €${kind === "path" ? " / Feld" : ""}`;
-      return `<button type="button" class="pk-item${this.tool === kind ? " on" : ""}${poor ? " poor" : ""}" data-act="tool" data-tool="${kind}" title="${blurb}"><span>${toolIcon(kind)}</span><b>${nameOf(kind)}</b><small>${price}</small></button>`;
-    }).join("");
-    const bpCards = tab.id === "rides" ? BLUEPRINTS.map((bp) => this.blueprintCard(bp, funds, steel)).join("") : "";
-    const rotBtn = bpOf(this.tool)
-      ? `<button type="button" class="pk-item pk-rot" data-act="rot" title="Vorlage drehen (R)"><span>↻</span><b>Drehen</b><small>${DIR_NAMES[this.stationDir]}</small></button>`
-      : this.rotatesTool()
-        ? `<button type="button" class="pk-item pk-rot" data-act="rot" title="Vor dem Bauen um 90° drehen (R). Ohne Drehen schaut es zum Weg."><span>↻</span><b>Drehen</b><small>${this.buildRot === null ? "zum Weg" : ROT_NAMES[this.buildRot]}</small></button>`
-        : "";
-    const wideBtn = tab.id === "paths"
-      ? `<button type="button" class="pk-item${this.wide ? " on" : ""}" data-act="wide" title="Breiter Weg: zwei Felder breit, die Besucher verteilen sich"><span>${toolIcon("wide")}</span><b>Breiter Weg</b><small>${this.wide ? "an · 2 Felder" : "aus · 1 Feld"}</small></button>`
+      // Disabled tiles say why instead of only greying out.
+      const coastersFull = kind === "coaster" && (zooNow?.coasters?.length ?? 0) >= MAX_COASTERS;
+      const why = coastersFull ? `Max. ${MAX_COASTERS} Bahnen` : noMoney ? "Zu wenig Geld" : noSteel ? `Stahl ${steel}/${needSteel}` : "";
+      const whyTitle = noSteel && !coastersFull && !noMoney ? ` (Stahl fehlt: ${steel} von ${needSteel}. Stahl kommt aus der Stadt: Bergwerk mit Arbeitern, Erz im Ofen schmelzen.)` : why ? ` (${why}: ${price})` : "";
+      return `<button type="button" class="pk-item${this.tool === kind ? " on" : ""}${why ? " poor" : ""}" data-act="tool" data-tool="${kind}" title="${blurb}${whyTitle}"><span>${toolIcon(kind)}</span><b>${nameOf(kind)}</b><small${why ? ' class="why"' : ""}>${why || price}</small></button>`;
+    };
+    let tiles: string;
+    if (isRecent) {
+      tiles = recent.map((tool) => (typeof tool === "string" && tool.startsWith("bp:") ? (() => { const bp = blueprintById(tool.slice(3)); return bp ? this.blueprintCard(bp, funds, steel) : ""; })() : tile(tool as PkItem))).join("");
+    } else {
+      const list = sub ? sub.items : tab.items;
+      tiles = list.map(tile).join("") + (sub?.blueprints ? BLUEPRINTS.map((bp) => this.blueprintCard(bp, funds, steel)).join("") : "");
+    }
+    const subs = !isRecent && tab.subs
+      ? `<div class="pk-subs" role="tablist">${tab.subs.map((entry) => `<button type="button" class="pk-sub${entry.id === sub?.id ? " on" : ""}" data-act="sub" data-sub="${entry.id}" role="tab" aria-selected="${entry.id === sub?.id}">${entry.label}</button>`).join("")}</div>`
       : "";
+    // Info line: with a tool in hand a compact action bar (Drehen, breiter Weg, Abbrechen), otherwise the category blurb.
+    const bp = bpOf(this.tool);
+    const building = this.tool !== null && this.tool !== "clear" && this.tool !== "rotate";
+    let info: string;
+    if (building) {
+      const name = bp ? bp.name : nameOf(this.tool as PkItem);
+      const rot = bp
+        ? `<button type="button" class="pk-act" data-act="rot" title="Vorlage drehen (R)">↻ <b>${DIR_NAMES[this.stationDir]}</b></button>`
+        : this.rotatesTool()
+          ? `<button type="button" class="pk-act" data-act="rot" title="Vor dem Bauen um 90° drehen (R). Ohne Drehen schaut es zum Weg.">↻ <b>${this.buildRot === null ? "zum Weg" : ROT_NAMES[this.buildRot]}</b></button>`
+          : "";
+      const wide = this.tool === "path"
+        ? `<button type="button" class="pk-act${this.wide ? " on" : ""}" data-act="wide" aria-pressed="${this.wide}" title="Breiter Weg: zwei Felder breit">${toolIcon("wide")} <b>${this.wide ? "2 Felder" : "1 Feld"}</b></button>`
+        : "";
+      info = `<div class="pk-info pk-acting"><span class="pk-info-ic">${bp ? "▣" : toolIcon(this.tool as PkItem)}</span><b class="pk-info-name">${name}</b>${rot}${wide}<button type="button" class="pk-act pk-cancel" data-act="select" title="Abbrechen (Esc)">✕ <b>Abbrechen</b></button></div>`;
+    } else {
+      const title = isRecent ? "Zuletzt gebaut" : sub ? `${tab.label} · ${sub.label}` : tab.label;
+      const text = isRecent ? "Deine letzten Bauteile zum schnellen Weiterbauen." : this.tool === "clear" ? "Abriss: antippen oder über eine Fläche ziehen. Esc beendet." : this.tool === "rotate" ? "Drehen: Stand, Bank, Toilette oder Fahrgeschäft antippen (je 90°)." : tab.blurb;
+      info = `<div class="pk-info"><b class="pk-info-name">${title}</b><span class="pk-info-text">${text}</span>${tools}<button type="button" class="pk-act pk-fold" data-act="fold" aria-expanded="${!this.folded}" title="${this.folded ? "Baumenü aufklappen" : "Baumenü einklappen"}">${this.folded ? "▴" : "▾"}</button></div>`;
+    }
+    this.build.classList.toggle("folded", this.folded && !building);
     // Re-rendering (funds change what is affordable) must not throw the scroll position away.
     const saved = ["pk-items", "pk-tabs"].map((name) => {
       const el = this.build.querySelector<HTMLElement>(`.${name}`);
       return { name, left: el?.scrollLeft ?? 0, top: el?.scrollTop ?? 0 };
     });
     const before = this.build.dataset.html;
-    setHtml(this.build, `<div class="pk-items">${items}${bpCards}${rotBtn}${wideBtn}</div><div class="pk-tabs">${tabs}</div>`);
+    setHtml(this.build, `${subs}<div class="pk-items">${tiles}</div>${info}<div class="pk-tabs">${tabs}</div>`);
     if (before !== this.build.dataset.html) {
       for (const { name, left, top } of saved) {
         const el = this.build.querySelector<HTMLElement>(`.${name}`);
@@ -2748,8 +2851,10 @@ export class ParkView {
       ? `<span class="bp-rate">${bar("Aufregung", stats.excitement, "ex")}${bar("Intensität", stats.intensity, "in")}${bar("Übelkeit", stats.nausea, "na")}</span><span class="bp-num"><b class="ex">${rate(stats.excitement)}</b><b class="in">${rate(stats.intensity)}</b><b class="na">${rate(stats.nausea)}</b></span>`
       : "";
     const tool = `bp:${bp.id}`;
-    const poor = funds < cost || steel < needSteel;
-    return `<button type="button" class="pk-item pk-bp${this.tool === tool ? " on" : ""}${poor ? " poor" : ""}" data-act="tool" data-tool="${tool}" title="${bp.blurb}">${blueprintThumb(bp)}<b>${bp.name}</b><small>${euro.format(cost)} € · ${needSteel} Stahl</small>${ratings}</button>`;
+    const full = (this.zoo()?.coasters?.length ?? 0) >= MAX_COASTERS;
+    const why = full ? `Max. ${MAX_COASTERS} Bahnen` : funds < cost ? "Zu wenig Geld" : steel < needSteel ? `Stahl ${steel}/${needSteel}` : "";
+    const price = `${euro.format(cost)} € · ${needSteel} Stahl`;
+    return `<button type="button" class="pk-item pk-bp${this.tool === tool ? " on" : ""}${why ? " poor" : ""}" data-act="tool" data-tool="${tool}" title="${bp.blurb}${why ? ` (${why}: ${price})` : ""}">${blueprintThumb(bp)}<b>${bp.name}</b><small${why ? ' class="why"' : ""}>${why || price}</small>${ratings}</button>`;
   }
 
   private renderTop(zoo: ZooState): void {

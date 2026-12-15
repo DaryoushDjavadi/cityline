@@ -1,8 +1,9 @@
 import * as THREE from "three";
 import { setNetLost } from "../ui/netBanner.ts";
+import { showArrival, endArrival } from "../ui/arrival.ts";
 import { io, type Socket } from "socket.io-client";
 import { apiUrl, isDevServer, socketUrl } from "./serverUrl.ts";
-import { CityRenderer } from "../render/CityRenderer.ts";
+import { CityRenderer, lampHasPower } from "../render/CityRenderer.ts";
 import { buildLookCity, hourToTick } from "../render/lookCity.ts";
 import { loadGfxPreset, saveGfxPreset, type GfxPreset } from "../render/quality.ts";
 import { RtsCamera } from "../render/RtsCamera.ts";
@@ -194,7 +195,7 @@ import {
 } from "../ui/profiles.ts";
 import { listSeenPlayers, rememberPlayers } from "../ui/seenPlayers.ts";
 import { isCompactHud, onCompactHudChange } from "../ui/layout.ts";
-import { zoomSens } from "./devPrefs.ts";
+import { setDevPreview, zoomSens } from "./devPrefs.ts";
 import { applyRoomClock, gameSpeed, resetSpeed, setLocalSpeed, setSpeedRequester } from "./gameSpeed.ts";
 import { mountTimeBar } from "../ui/timeBar.ts";
 import { mountDevMenu } from "../ui/devMenu.ts";
@@ -479,6 +480,9 @@ export class Game {
    * be written to a slot.
    */
   private cityReady = true;
+  /** 0.138.1: next publish of a freshly loaded city plays the build-up wave and camera ease. */
+  private waveNext = false;
+  private camIntro: { t0: number; fromD: number; toD: number; fromP: number; toP: number } | null = null;
   private lastGuardWarn = 0;
   /** Uploads run one after another so each one carries the rev the previous one returned. */
   private pushQueue: Promise<unknown> = Promise.resolve();
@@ -1098,6 +1102,25 @@ export class Game {
       parkedCarScreen() {
         return self.view.parkedCarScreen(self.camera.camera, window.innerWidth, window.innerHeight);
       },
+      /** 0.138.1 (tests): frame the first parked car (false if none is parked). */
+      lookAtParked(distance = 20, polar = 0.9) {
+        const bay = self.view.parkedBayWorld();
+        if (!bay) return false;
+        self.camera.target.set(bay.x, 0, bay.z);
+        self.camera.distance = distance;
+        self.camera.polar = polar;
+        self.camera.update(0);
+        self.camera.camera.updateMatrixWorld(true);
+        return true;
+      },
+      /** 0.138.1 (tests): fixed look hour on this device (null = live), like the Dev-Menü. */
+      previewHour(hour: number | null, weather?: "clear" | "cloud" | "rain" | null) {
+        setDevPreview(weather === undefined ? { hour } : { hour, weather });
+      },
+      /** 0.138.1 (tests): parking search state. */
+      parkingDebug() {
+        return self.view.parkingDebug();
+      },
       /** Ambient life counts (cars, pedestrians, residents, smoke, birds). */
       life() {
         return self.view.lifeStats();
@@ -1197,6 +1220,22 @@ export class Game {
           if (self.city.services[i] === kind) return { x: i % self.city.width, y: Math.floor(i / self.city.width) };
         }
         return null;
+      },
+      /** Lamps with their power state, plus free lamp spots that touch a powered cell (tests). */
+      lampSpots() {
+        const city = self.city;
+        const lamps: { x: number; y: number; powered: boolean }[] = [];
+        const spots: { x: number; y: number }[] = [];
+        for (let i = 0; i < city.services.length; i += 1) {
+          const x = i % city.width;
+          const y = Math.floor(i / city.width);
+          if (city.services[i] === ServiceKind.Lamp) lamps.push({ x, y, powered: (city.utility[i] & POWER_BIT) !== 0 });
+          else if (spots.length < 40 && !placeBlockReason(city, i, "service", { kind: ServiceKind.Lamp })) {
+            const near = [i - 1, i + 1, i - city.width, i + city.width].some((n) => n >= 0 && n < city.services.length && (city.utility[n] & POWER_BIT) !== 0);
+            if (near) spots.push({ x, y });
+          }
+        }
+        return { lamps, spots };
       },
       countService(kind: number) {
         let n = 0;
@@ -1376,6 +1415,7 @@ export class Game {
         this.focus === "cell" || this.cityFb.isOpen || this.parkView.gateOpen || document.body.dataset.zoo === "on",
       );
     }
+    this.stepCamIntro();
     this.camera.update(dt);
     this.emitPresence(time, false);
     this.emitRidePresence(time, false);
@@ -2425,6 +2465,11 @@ export class Game {
       playSfx("reject");
       this.flash(REASONS[result.reason ?? "rejected"] ?? "Die Aktion wurde abgelehnt.");
     } else if (result.reason) this.flash(REASONS[result.reason] ?? result.reason);
+    else if (command.type === "service" && command.kind === ServiceKind.Lamp && result.applied.length > 0) {
+      // 0.138.1 QOL: a lamp without power stays dark at night — say so right away.
+      const at = command.index;
+      if ((this.city.utility[at] & POWER_BIT) === 0) this.flash("Laterne gebaut — sie leuchtet erst mit Strom (Straße/Leitung zum Kraftwerk).");
+    }
     if (result.bonus) {
       this.hud.pulseFunds("good");
       this.flash(`Nachfrage zahlt ${result.bonus.toLocaleString("de-DE")} € zurück.`);
@@ -2644,6 +2689,7 @@ export class Game {
       this.hud.setLobby(false);
       this.hud.setLobbyBackVisible(true);
       this.hud.setRoomName(payload.room);
+      this.startArrival(payload.room);
       if (payload.level) {
         this.enterLevel(payload.level, `Koop Level ${payload.level} · ${payload.room}`);
       } else {
@@ -3008,7 +3054,17 @@ export class Game {
     this.zooView.update(this.city);
     this.parkView.update(this.city);
     const syncStart = performance.now();
+    const arriving = this.waveNext && (this.mode !== "multi" || this.cityReady);
+    if (arriving) {
+      this.waveNext = false;
+      if (!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) this.view.introWave(this.city);
+    }
     this.view.sync(this.city, live);
+    if (arriving) {
+      showArrival(this.arrivalName(this.activeCityId || this.room || "Stadt"), 3);
+      endArrival(350);
+      this.startCamIntro();
+    }
     this.view.lastSyncMs = performance.now() - syncStart;
     if (this.playKind === "level") this.syncLevel();
     else this.maybeAutoSave();
@@ -3049,6 +3105,56 @@ export class Game {
       }
     }
     this.lastShipments = now.map((entry) => ({ cell: entry.cell, due: entry.due, money: entry.money, food: entry.food }));
+  }
+
+  /** 0.138.1: city state is here → sign at step 2; the next publish draws it with the build-up wave. */
+  private startArrival(name: string): void {
+    if (this.activeCityId === "look" || new URLSearchParams(location.search).has("look")) return;
+    this.waveNext = true;
+    showArrival(this.arrivalName(name), 2);
+  }
+
+  private arrivalName(key: string): string {
+    const slot = this.currentProfileCities().find((entry) => entry.id === key);
+    const raw = slot?.name || key.replace(/^level-/, "Level ");
+    return raw.length > 28 ? raw.slice(0, 27) + "…" : raw;
+  }
+
+  /** 0.138.1: from a high top-down view into the normal camera (skipped on tap / reduced motion). */
+  private startCamIntro(): void {
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    // Targets are read on the first frame, after any camera reset of the same load.
+    this.camIntro = { t0: performance.now(), fromD: NaN, toD: NaN, fromP: 0.42, toP: NaN };
+    const skip = (): void => {
+      if (this.camIntro && !Number.isNaN(this.camIntro.toD)) {
+        this.camera.distance = this.camIntro.toD;
+        this.camera.polar = this.camIntro.toP;
+      }
+      this.camIntro = null;
+      endArrival();
+    };
+    window.addEventListener("pointerdown", skip, { once: true, capture: true });
+    window.addEventListener("wheel", skip, { once: true, capture: true, passive: true });
+  }
+
+  private stepCamIntro(): void {
+    const intro = this.camIntro;
+    if (!intro) return;
+    if (Number.isNaN(intro.toD)) {
+      if (this.camera.easing) {
+        this.camIntro = null;
+        return;
+      }
+      intro.toD = this.camera.distance;
+      intro.toP = this.camera.polar;
+      intro.fromD = Math.min(intro.toD * 1.9, 520);
+      intro.t0 = performance.now();
+    }
+    const k = Math.min(1, (performance.now() - intro.t0) / 1300);
+    const e = 1 - (1 - k) ** 3;
+    this.camera.distance = intro.fromD + (intro.toD - intro.fromD) * e;
+    this.camera.polar = intro.fromP + (intro.toP - intro.fromP) * e;
+    if (k >= 1) this.camIntro = null;
   }
 
   private resetUiForCityChange(): void {
@@ -3358,6 +3464,7 @@ export class Game {
     this.cityReady = true;
     this.resetUiForCityChange();
     this.hud.setRoomName(id);
+    this.startArrival(id);
     saveLastRoomName(id);
     this.hud.setJoined(false);
     this.hud.setMode("Singleplayer");
@@ -3532,6 +3639,7 @@ export class Game {
     this.mode = "single";
     this.playing = true;
     this.resetUiForCityChange();
+    this.startArrival(`Level ${id}`);
     const fresh = createLevelCity(level);
     this.adoptCity(packCells(fresh), buildMeta(fresh));
     refreshUtilities(this.city);
@@ -3841,8 +3949,12 @@ export class Game {
   private joinByCode(raw: string): void {
     const code = raw.trim().toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 24);
     if (code.length < 2) {
-      this.flash("Bitte einen Raumcode oder Stadtnamen zum Beitreten eingeben.");
-      this.hud.setLobbyLoading(false, "Bitte einen Raumcode oder Stadtnamen zum Beitreten eingeben.");
+      // 0.138.1: say what is wrong — empty field vs. a code that is too short or only special characters.
+      const text = raw.trim()
+        ? "Der Code ist zu kurz — mindestens zwei Buchstaben oder Ziffern."
+        : "Bitte einen Raumcode oder Stadtnamen zum Beitreten eingeben.";
+      this.flash(text);
+      this.hud.setLobbyLoading(false, text);
       return;
     }
     if (!this.beginLobbyLoad("join")) return;
@@ -3854,6 +3966,7 @@ export class Game {
     this.lobbyBusy = true;
     this.lobbyLoadGen += 1;
     const gen = this.lobbyLoadGen;
+    showArrival(this.arrivalName(key), 1);
     this.hud.setLobbyLoading(true, "Lädt…", key);
     window.clearTimeout(this.lobbyLoadTimer);
     this.lobbyLoadTimer = window.setTimeout(() => {
@@ -3908,6 +4021,7 @@ export class Game {
     this.activeCityId = id;
     this.resetUiForCityChange();
     this.hud.setRoomName(id);
+    this.startArrival(id);
     saveLastRoomName(id);
     this.hud.setJoined(false);
     this.hud.setMode("Koop-Raum (allein, Server offline)");
@@ -3962,6 +4076,11 @@ export class Game {
   }
 
   private closeLobby(): void {
+    // 0.138.1: nothing loaded yet → stay in the menu (never drop onto the empty island).
+    if (!this.playing) {
+      this.hud.setLobbyStage(this.profileId ? "cities" : "profiles");
+      return;
+    }
     this.hud.setLobby(false);
     if (this.playKind === "level" && this.mode === "single" && !this.levelSettled) this.rememberWorker(true);
   }
@@ -4487,10 +4606,13 @@ export class Game {
   private applyLocal(command: Command): void {
     const result = applyCommand(this.city, command);
     if (result.applied.length > 0) refreshUtilities(this.city);
+    // 0.138.1: say why a fresh street lamp stays dark instead of leaving the player guessing.
+    const darkLamp = command.type === "service" && command.kind === ServiceKind.Lamp && result.applied.length > 0 && !lampHasPower(this.city, command.index);
     if (this.mode === "single") this.rememberWorker(true);
     this.publish();
     if (this.mode === "multi") this.socket?.emit("command", { id: crypto.randomUUID(), command });
     if (!result.ok) this.flash(REASONS[result.reason ?? "rejected"] ?? "Das geht so nicht.");
+    else if (darkLamp) this.flash("Laterne steht, bleibt aber dunkel: Ihr fehlt Strom. Neben ein versorgtes Haus oder an eine Stromleitung stellen.");
   }
 }
 

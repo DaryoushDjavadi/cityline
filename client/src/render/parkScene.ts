@@ -45,6 +45,7 @@ import { boothGeometry, borderGeometry, noticeBoardGeometry, outerTreeGeometry, 
 import { rng, setWindTime, swayMaterial, tuftGeometry } from "./zooDecor.ts";
 import { CoasterLayer, type RideSound } from "./coasterLayer.ts";
 import { ParkNightLights, type ParkLightLayout } from "./parkNightLights.ts";
+import { glowCompile } from "./nightGlow.ts";
 import { orbitSens, panSens, viewClimate, zoomSens } from "../game/devPrefs.ts";
 import { FlatLayer } from "./flatLayer.ts";
 import { StaffLayer } from "./staffLayer.ts";
@@ -428,7 +429,18 @@ export class ParkScene {
     this.ghostModel.renderOrder = 4;
     this.scene.add(this.ghost, this.ghostBox, this.ghostModel);
 
-    this.nightLights = new ParkNightLights(low);
+    this.nightLights = new ParkNightLights(low, PARK_HALF);
+    // 0.138.1: meadow, paths, curbs and park objects sample the park light map at night.
+    const glowed: [THREE.Material, number, number, string][] = [
+      [ground.material as THREE.Material, 0.14, 0.004, "park-ground-glow"],
+      [this.paths.material as THREE.Material, 0.2, 0.006, "park-path-glow"],
+      [this.curbs.material as THREE.Material, 0.16, 0.004, "park-curb-glow"],
+      [this.material, 0.12, 0.003, "park-object-glow"],
+    ];
+    for (const [mat, gain, air, key] of glowed) {
+      mat.onBeforeCompile = (shader) => glowCompile(shader, this.nightLights.glowMap.uniforms, gain, air);
+      mat.customProgramCacheKey = () => key;
+    }
     this.scene.add(this.nightLights.group);
     this.zoo = new ZooLayer(this.scene, 1);
     this.coasters = new CoasterLayer(this.scene, this.material, low);
