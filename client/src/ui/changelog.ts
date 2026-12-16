@@ -7,6 +7,18 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.141",
+    at: "16. Dez 2026, 11:36 Uhr",
+    title: "Schwerere Wirtschaft, Erlebnispark ab Dorf, echte Küste im Start-Übergang, Profile über der Titelszene",
+    items: [
+      "Wirtschaft: Städte haben jetzt laufende Kosten für Straßen (ab dem 15. Straßenfeld), Leitungen (ab der 21.) und Gebäude (Wohnhäuser 1,6, Betriebe 1,4 je Stufe und Abrechnung). Ab 48 Einwohnern sinken die Steuern je Gebäude sanft mit der Stadtgröße, höchstens um die Hälfte. Die ersten Straßen und Häuser bleiben günstig, später wächst das Geld deutlich langsamer.",
+      "Erlebnispark: lässt sich erst ab Rang Dorf (48 Einwohner) bauen. Vorher zeigt das Baumenü ihn mit Schloss und dem Hinweis „Ab Rang Dorf (48 Einwohner)“.",
+      "Start-Übergang: Die Insel auf der Seekarte ist jetzt die echte Küstenlinie der Stadt, aus denselben Landfeldern wie das Gelände und mit denselben abgerundeten Küstenecken wie im Spiel. Buchten, Seen, Halbinseln und kleine Inseln bleiben erhalten. Der verschwommene Umriss und die Platzhalter-Insel sind weg; solange die Stadt noch nicht da ist, zeigt die Karte keine Insel.",
+      "Start-Übergang flüssiger: Die Route zeichnet sich gleichmäßig, die Karte zoomt sanft auf die Insel und driftet beim Laden langsam weiter heran, ein Licht läuft zweimal an der Küste entlang, dann „wird geladen“ und die weiche Überblendung in die echte Insel.",
+      "Profilauswahl: Die Titelszene mit Riesenrad, Sonne und Mond bleibt im Hintergrund sichtbar. Die Profilauswahl füllt die ganze Seite als durchscheinende dunkle Fläche statt als deckende Karte.",
+    ],
+  },
+  {
     version: "0.140",
     at: "16. Dez 2026, 02:55 Uhr",
     title: "Gebäude per langem Druck verschieben, Seekarte mit echter Insel, Koop-Extras, Fehlerjagd",

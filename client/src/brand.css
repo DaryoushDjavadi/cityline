@@ -651,11 +651,20 @@ body[data-voyage="go"] #poster { display: block; z-index: 85; }
 #voyage .vg-chart { position: absolute; inset: 0; transform-origin: 50% 50%; will-change: transform; }
 #voyage .vg-chart svg { width: 100%; height: 100%; display: block; overflow: visible; }
 #voyage.vg-play .vg-chart { animation: vg-zoom calc(1450ms * var(--vg-slow, 1)) calc(700ms * var(--vg-slow, 1)) both; }
+/* 0.141: after the zoom the chart keeps drifting gently closer while the city loads (no stop-and-go). */
+#voyage.vg-play .vg-chart svg { animation: vg-drift calc(9000ms * var(--vg-slow, 1)) calc(2150ms * var(--vg-slow, 1)) ease-in-out both; transform-origin: 50% 50%; }
+@keyframes vg-drift { from { transform: scale(1); } to { transform: scale(1.07); } }
+#voyage.vg-has-real .vg-coast-land { animation: vg-land-in 520ms ease-out both; }
+@keyframes vg-land-in { from { opacity: 0; } to { opacity: 1; } }
+/* Coastline shimmer: one short light runs twice around the real coast (stroke-dash on pathLength). */
+#voyage .vg-coast-shine { stroke-dasharray: 9 91; stroke-dashoffset: 100; opacity: 0; }
+#voyage.vg-has-real .vg-coast-shine { animation: vg-shine 2600ms 300ms ease-in-out 2 both; }
+@keyframes vg-shine { 0% { stroke-dashoffset: 100; opacity: 0; } 15% { opacity: 0.85; } 85% { opacity: 0.85; } 100% { stroke-dashoffset: 0; opacity: 0; } }
 #voyage.vg-out .vg-chart { animation: vg-zoom-out calc(650ms * var(--vg-slow, 1)) ease-in both; }
 @keyframes vg-zoom { 0% { transform: scale(1.18); animation-timing-function: ease-out; } 29% { transform: scale(1); animation-timing-function: cubic-bezier(0.55, 0, 0.2, 1); } 100% { transform: scale(1.75); } }
 @keyframes vg-zoom-out { from { transform: scale(1.75); } to { transform: scale(2.3); } }
 #voyage .vg-real { opacity: 0; transition: opacity 320ms ease; }
-#voyage .vg-ph { transition: opacity 320ms ease; }
+#voyage .vg-ph { display: none; }
 #voyage.vg-has-real .vg-real { opacity: 1; }
 #voyage.vg-has-real .vg-ph { opacity: 0; }
 #voyage .vg-pin { opacity: 0; }
@@ -757,3 +766,47 @@ input, textarea, select, [contenteditable], #chat-log, .selectable {
 .coop-chip.out { opacity: 0; }
 @keyframes coop-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 body[data-dive="on"] #coop-fx, body[data-look="shot"] #coop-fx, body[data-voyage] #coop-fx { display: none; }
+
+/* 0.141: Profilauswahl über der Titelszene — die Szene (Riesenrad, Sonne, Mond) bleibt sichtbar,
+   die Profil-Oberfläche füllt die ganze Seite als durchscheinende dunkle Fläche, keine deckende Karte. */
+body:has(#lobby:not([hidden]) #lobby-profiles:not([hidden])) #poster { display: block; }
+#lobby:not([hidden]):has(#lobby-profiles:not([hidden])) {
+  padding: 0 !important;
+  align-items: stretch !important;
+  justify-items: stretch !important;
+  background: rgba(9, 22, 18, 0.46) !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+#lobby:has(#lobby-profiles:not([hidden])) .lobby-sheet {
+  width: 100% !important;
+  max-width: none !important;
+  height: 100% !important;
+  max-height: none !important;
+  margin: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  background: transparent !important;
+  padding:
+    max(18px, calc(env(safe-area-inset-top) + 10px))
+    max(18px, calc(env(safe-area-inset-right) + 14px))
+    max(18px, calc(env(safe-area-inset-bottom) + 14px))
+    max(18px, calc(env(safe-area-inset-left) + 14px)) !important;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+#lobby:has(#lobby-profiles:not([hidden])) .lobby-sheet > * { width: min(720px, 100%); margin-left: auto; margin-right: auto; }
+#lobby:has(#lobby-profiles:not([hidden])) :is(h1, .lobby-kicker, .note, .eyebrow) { color: #f6efdc; text-shadow: 0 2px 0 rgba(6, 14, 11, 0.85), 0 0 10px rgba(6, 14, 11, 0.8); }
+#lobby:has(#lobby-profiles:not([hidden])) .lobby-kicker { color: #f2b33d; }
+#lobby:has(#lobby-profiles:not([hidden])) #lobby-profiles { gap: 12px; }
+#lobby:has(#lobby-profiles:not([hidden])) .profile-card,
+#lobby:has(#lobby-profiles:not([hidden])) .profile-add {
+  background: rgba(10, 24, 19, 0.62);
+  border: 2px solid #d9c48f;
+  border-radius: 8px;
+  box-shadow: 0 4px 0 rgba(6, 14, 11, 0.45);
+  color: #f6efdc;
+}
+#lobby:has(#lobby-profiles:not([hidden])) .profile-card.active { border-color: #f2b33d; box-shadow: 0 4px 0 #9a6d16; }

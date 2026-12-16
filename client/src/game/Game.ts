@@ -202,7 +202,6 @@ import {
   seaSpots,
   waterCellAt,
   type SeaOp,
-  TERRAIN_WATER,
 } from "../../../shared/src/index.ts";
 import { isLevelOpen, loadUnlockedLevel, savePlayerName, unlockAfterWin } from "../ui/levelProgress.ts";
 import {
@@ -4388,8 +4387,9 @@ export class Game {
     const inGame = this.cityReady && this.playing && (!lobby || lobby.hidden) && !this.lobbyBusy;
     if (!inGame) return;
     if (voyageNeedsIsland()) {
-      const { width, height, terrain } = this.city;
-      setVoyageIsland((x, y) => terrain[y * width + x] !== TERRAIN_WATER, width, height);
+      const { width, height } = this.city;
+      // 0.141: same land mask as the ground mesh (water = sea; beach and land count as land).
+      setVoyageIsland((x, y) => !isWater(this.city, y * width + x), width, height);
     }
     voyageArrive();
     if (!voyageHolding() && this.waveNext) this.publish();

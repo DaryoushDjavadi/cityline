@@ -17,6 +17,7 @@ import {
   landmarkBlock,
   ServiceKind,
   tierparkBlock,
+  TIERPARK_RANK,
   type CityProgress,
   type CityState,
   type SimMeta,
@@ -323,7 +324,12 @@ export class CityLife {
   private updateLocks(city: CityState): void {
     const locks: Partial<Record<LandmarkTool, string | null>> = {};
     for (const mark of LANDMARKS) locks[TOOL_BY_KEY[mark.key]] = landmarkBlock(city, mark.kind);
-    locks.tierpark = city.progress?.off ? "Nur in freien Städten" : tierparkBlock(city, ServiceKind.Tierpark) ? "Steht schon" : null;
+    const parkBlock = tierparkBlock(city, ServiceKind.Tierpark);
+    locks.tierpark = city.progress?.off
+      ? "Nur in freien Städten"
+      : parkBlock
+        ? (parkBlock.includes("Rang") ? `Ab Rang ${RANKS[TIERPARK_RANK].name} (${RANKS[TIERPARK_RANK].at} Einwohner)` : "Steht schon")
+        : null;
     const key = JSON.stringify(locks);
     if (key === this.lockKey) return;
     this.lockKey = key;
