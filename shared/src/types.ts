@@ -168,6 +168,8 @@ export type Command =
   | { type: "order"; slot: number; id: number; action: "deliver" | "skip" }
   | { type: "zoo"; zoo: ZooOp }
   | { type: "sea"; sea: SeaOp }
+  /** 0.140: move one city building (service or built lot) to a free cell. Free, keeps its state. */
+  | { type: "move"; from: number; to: number }
   | { type: "tourism"; action: "track"; home: number; slot: number; role: "janitor" | "artist" | "mascot" | "ranger" }
   | { type: "tourism"; action: "post"; role: "janitor" | "artist" | "mascot" | "ranger" }
   | { type: "tourism"; action: "postcancel"; role: "janitor" | "artist" | "mascot" | "ranger" };

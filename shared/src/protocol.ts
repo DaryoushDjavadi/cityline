@@ -198,7 +198,7 @@ function parseSeaOp(raw: unknown): SeaOp | null {
 
 export function parseCommand(raw: unknown): Command | null {
   if (!raw || typeof raw !== "object") return null;
-  const command = raw as { type?: unknown; cells?: unknown; zone?: unknown; index?: unknown; kind?: unknown; value?: unknown; workplace?: unknown; home?: unknown; slot?: unknown; deal?: unknown; action?: unknown; layer?: unknown; event?: unknown; option?: unknown; id?: unknown; on?: unknown; mode?: unknown };
+  const command = raw as { type?: unknown; cells?: unknown; zone?: unknown; index?: unknown; kind?: unknown; value?: unknown; workplace?: unknown; home?: unknown; from?: unknown; to?: unknown; slot?: unknown; deal?: unknown; action?: unknown; layer?: unknown; event?: unknown; option?: unknown; id?: unknown; on?: unknown; mode?: unknown };
   if (command.type === "road" || command.type === "bridge" || command.type === "fill" || command.type === "bulldoze" || command.type === "line" || command.type === "pipe") {
     if (!Array.isArray(command.cells)) return null;
     return { type: command.type, cells: command.cells.filter((cell) => Number.isInteger(cell)) as number[] };
@@ -255,6 +255,12 @@ export function parseCommand(raw: unknown): Command | null {
   if (command.type === "budget") {
     if (!Number.isInteger(command.index) || !Number.isInteger(command.value)) return null;
     return { type: "budget", index: command.index as number, value: command.value as number };
+  }
+  if (command.type === "move") {
+    const from = Number(command.from);
+    const to = Number(command.to);
+    if (!Number.isInteger(from) || !Number.isInteger(to)) return null;
+    return { type: "move", from, to };
   }
   if (command.type === "gift") {
     if (!Number.isInteger(command.index)) return null;
@@ -320,6 +326,7 @@ export function commandCells(command: Command): number[] {
   if (command.type === "choose" || command.type === "relaxed" || command.type === "order" || command.type === "zoo" || command.type === "sea" || command.type === "tourism") return command.type === "tourism" && command.action === "track" ? [command.home] : [];
   if (command.type === "service" || command.type === "budget" || command.type === "gift" || command.type === "trade" || command.type === "farm" || command.type === "mine" || command.type === "station") return [command.index];
   if (command.type === "hire") return [command.workplace, command.home];
+  if (command.type === "move") return [command.from, command.to];
   return command.cells;
 }
 

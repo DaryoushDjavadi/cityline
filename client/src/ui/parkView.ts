@@ -355,6 +355,8 @@ export class ParkView {
   private walkHoldTile = -1;
   /** Swallow the click that would follow a long-press menu open. */
   private walkMenuArmed = false;
+  /** 0.140: long-press move in progress (finger still down, object follows it). */
+  private longMove: { id: number; from: number } | null = null;
   private readonly rideHud: HTMLElement;
   private readonly rideCamBtn: HTMLElement;
   private readonly hands: HandsUp;
@@ -1286,6 +1288,7 @@ export class ParkView {
       if (this.pointers.size === 2) {
         // Two fingers: pinch zoom + orbit/tilt, cancel any build drag (same idea as the city).
         this.clearWalkHold();
+        if (this.longMove) this.longMoveEnd(true);
         this.drag = null;
         this.pan = null;
         this.scene?.setGhost([], null);
@@ -1342,6 +1345,10 @@ export class ParkView {
         const dy = event.clientY - this.walkHoldY;
         if (Math.hypot(dx, dy) >= MAP_LONG_PRESS_SLOP) this.clearWalkHold();
       }
+      if (this.longMove) {
+        if (this.longMove.id === event.pointerId) this.longMoveTo(event.clientX, event.clientY);
+        return;
+      }
       if (this.pan && prev) {
         const dx = event.clientX - prev.x;
         const dy = event.clientY - prev.y;
@@ -1383,6 +1390,12 @@ export class ParkView {
       const had = this.pointers.has(event.pointerId);
       this.pointers.delete(event.pointerId);
       if (this.walkHoldId === event.pointerId) this.clearWalkHold();
+      if (this.longMove && this.longMove.id === event.pointerId) {
+        this.walkMenuArmed = false;
+        this.pan = null;
+        this.longMoveEnd(event.type !== "pointerup");
+        return;
+      }
       if (this.twoFinger.active) {
         if (this.pointers.size < 2) this.twoFinger.reset();
         this.walkMenuArmed = false;
@@ -2245,6 +2258,8 @@ export class ParkView {
 
   private cancelPending(): void {
     const wasMove = !!this.moving;
+    this.longMove = null;
+    this.scene?.setMoveSource(-1);
     this.pending = null;
     this.moving = null;
     this.hover = -1;
@@ -2485,15 +2500,17 @@ export class ParkView {
   /** Handy: arm a long-press that opens the Zu Fuß context menu. */
   private armWalkHold(event: PointerEvent): void {
     this.clearWalkHold();
-    if (!isCompactHud() || event.pointerType === "mouse" || event.button !== 0) return;
+    if (event.button !== 0) return;
     if (!this.scene || this.walk.active || this.scene.ridingId >= 0 || this.walkStart.open) return;
-    if (this.tool || this.hooks.build() || this.ridePanel.editing) return;
+    if (this.tool || this.hooks.build() || this.ridePanel.editing || this.pending) return;
     const tile = this.scene.pick(event.clientX, event.clientY).tile;
+    // 0.140: a long press on a stand / ride / bench / deco picks it up (also with the mouse); elsewhere Zu Fuß (touch only).
+    if (!this.movableTile(tile) && (!isCompactHud() || event.pointerType === "mouse")) return;
     this.walkHoldId = event.pointerId;
     this.walkHoldX = event.clientX;
     this.walkHoldY = event.clientY;
     this.walkHoldTile = tile;
-    this.walkHoldTimer = window.setTimeout(() => this.openWalkMenu(), MAP_LONG_PRESS_MS);
+    this.walkHoldTimer = window.setTimeout(() => this.longPress(), MAP_LONG_PRESS_MS);
   }
 
   private clearWalkHold(): void {
@@ -2501,6 +2518,76 @@ export class ParkView {
     this.walkHoldTimer = 0;
     this.walkHoldId = -1;
     this.walkHoldTile = -1;
+  }
+
+  /** A placed stand, bench, decoration or flat ride at this tile (paths, track, gates and enclosures stay). */
+  private movableTile(tile: number): boolean {
+    const zoo = this.zoo();
+    if (tile < 0 || !zoo?.park) return false;
+    if (flatAtTile(zoo.flats, tile)) return true;
+    const code = tileAt(zoo.park, tile);
+    const kind = (PARK_OBJECTS as readonly ParkObject[]).find((entry) => PARK_INFO[entry].code === code && entry !== "path" && entry !== "entrance");
+    return !!kind && !isHabitat(kind);
+  }
+
+  /** Long press landed: lift a movable object under the finger, or open the Zu Fuß menu. */
+  private longPress(): void {
+    const tile = this.walkHoldTile;
+    const id = this.walkHoldId;
+    if (!this.movableTile(tile) || !this.scene) {
+      this.openWalkMenu();
+      return;
+    }
+    this.walkHoldTimer = 0;
+    this.walkHoldId = -1;
+    this.walkHoldTile = -1;
+    this.walkMenuArmed = true;
+    this.pan = null;
+    try {
+      navigator.vibrate?.(18);
+    } catch {
+      /* ignore */
+    }
+    this.startMove(tile);
+    if (!this.moving) return;
+    this.longMove = { id, from: this.moving.from };
+    this.scene.setMoveSource(this.moving.from);
+    this.notice("Halten und ziehen – loslassen setzt ab.");
+  }
+
+  /** Finger moved while carrying an object: the ghost follows (green fits, red with reason). */
+  private longMoveTo(x: number, y: number): void {
+    const tile = this.scene?.pick(x, y).tile ?? -1;
+    if (tile < 0 || !this.pending || (this.pending.start === tile && this.pending.end === tile)) return;
+    this.pending = { start: tile, end: tile };
+    this.hover = tile;
+    this.preview();
+  }
+
+  /** Finger lifted: drop it there when it fits, otherwise keep the ✓/✕ bar with the reason. */
+  private longMoveEnd(cancelled: boolean): void {
+    const carry = this.longMove;
+    this.longMove = null;
+    if (!carry) return;
+    this.scene?.setMoveSource(-1);
+    if (cancelled || !this.pending || !this.moving) {
+      this.cancelPending();
+      return;
+    }
+    const status = this.pendingStatus();
+    const target = this.moving.flat ? this.flatAnchor(this.pending.start) : this.pending.start;
+    if (target === carry.from) {
+      // Not moved: leave the bar so it can be dragged again or cancelled.
+      this.notice("Neuen Platz antippen oder ziehen, dann ✓ Hier hin.");
+      this.preview();
+      return;
+    }
+    if (status?.ok) this.commitPending();
+    else {
+      this.hooks.sound("reject");
+      if (status?.reason) this.notice(status.reason);
+      this.preview();
+    }
   }
 
   private openWalkMenu(): void {
@@ -3226,6 +3313,20 @@ export class ParkView {
   e2e() {
     return {
       isOpen: () => this.isOpen,
+      holdState: (x: number, y: number) => {
+        const tile = this.scene ? this.scene.pick(x, y).tile : -1;
+        return {
+          tool: this.tool,
+          build: Boolean(this.hooks.build()),
+          pending: Boolean(this.pending),
+          editing: Boolean(this.ridePanel.editing),
+          walk: this.walk.active,
+          walkStart: this.walkStart.open,
+          tile,
+          movable: this.movableTile(tile),
+          longMove: this.longMove,
+        };
+      },
       gateOpen: () => this.gateOpen,
       climate: () => (this.city ? climateAt(this.city.tick) : null),
       enter: () => {

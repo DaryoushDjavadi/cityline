@@ -23,11 +23,32 @@ export function initQuestNudge(playerName: () => string): void {
   sign.className = "quest-nudge";
   sign.setAttribute("aria-hidden", "true");
   sign.textContent = "Tippen für deine erste Aufgabe";
-  quest.append(sign);
+  // 0.140: the sign lives on <body> (fixed) — inside the top bar it was clipped on the iPhone.
+  document.body.append(sign);
+  const place = () => {
+    const rect = quest.getBoundingClientRect();
+    const hidden =
+      quest.dataset.nudge !== "on" || quest.dataset.collapsed === "on" || rect.width < 40 || quest.offsetParent === null ||
+      document.body.dataset.dive === "on" || document.body.dataset.park === "on" || document.body.dataset.walk === "on" ||
+      document.querySelector("#lobby")?.hasAttribute("hidden") === false ||
+      // The first-run tip under the banner already explains it; the sign would cover its title.
+      (document.querySelector<HTMLElement>("#quest-hint-ok")?.offsetParent ?? null) !== null;
+    sign.dataset.on = hidden ? "off" : "on";
+    if (hidden) return;
+    const margin = 8;
+    const width = sign.offsetWidth;
+    const mid = rect.left + rect.width / 2;
+    const left = Math.max(margin, Math.min(window.innerWidth - margin - width, mid - width / 2));
+    sign.style.left = left + "px";
+    sign.style.top = Math.round(rect.bottom + 4) + "px";
+  };
   const sync = () => {
     const on = !seen().includes(who());
     quest.dataset.nudge = on ? "on" : "off";
+    place();
   };
+  window.addEventListener("resize", place);
+  window.setInterval(place, 400);
   button.addEventListener("click", () => {
     const list = seen();
     if (!list.includes(who())) {

@@ -1212,6 +1212,94 @@ export class CityRenderer {
     this.finish(this.locks, cells.length);
   }
 
+  /** 0.140: long-press move — the lifted building's old cell pulses, a wobbling block shows the drop spot. */
+  private moveFx: { from: THREE.Mesh; to: THREE.Mesh } | null = null;
+  private peerGhostMesh: THREE.InstancedMesh | null = null;
+  private moveOn = false;
+  /** 0.140: teammates' build ghosts, translucent pads in their slot colour. */
+  setPeerGhosts(city: CityState, list: { cells: number[]; color: number }[]): void {
+    const cap = 160;
+    if (!this.peerGhostMesh) {
+      if (list.length === 0) return;
+      this.peerGhostMesh = new THREE.InstancedMesh(
+        new THREE.BoxGeometry(1, 1, 1),
+        new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.42, depthWrite: false }),
+        cap,
+      );
+      this.peerGhostMesh.renderOrder = 11;
+      this.peerGhostMesh.frustumCulled = false;
+      this.scene.add(this.peerGhostMesh);
+    }
+    const mesh = this.peerGhostMesh;
+    const matrix = new THREE.Matrix4();
+    const color = new THREE.Color();
+    const size = city.width * city.height;
+    let count = 0;
+    for (const ghost of list) {
+      color.setHex(ghost.color);
+      for (const index of ghost.cells) {
+        if (count >= cap) break;
+        if (index < 0 || index >= size) continue;
+        const { x, y } = cellCoords(city, index);
+        const world = cellToWorld(city, x, y);
+        matrix.makeScale(CELL_SIZE * 0.9, 0.5, CELL_SIZE * 0.9);
+        matrix.setPosition(world.x, cellSurface(city, index).elev + 0.3, world.z);
+        mesh.setMatrixAt(count, matrix);
+        mesh.setColorAt(count, color);
+        count += 1;
+      }
+    }
+    mesh.count = count;
+    mesh.visible = count > 0;
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  }
+
+  setMoveGhost(city: CityState, from: number, to: number, ok: boolean, height = 6): void {
+    if (from < 0) {
+      this.moveOn = false;
+      if (this.moveFx) this.moveFx.from.visible = this.moveFx.to.visible = false;
+      return;
+    }
+    if (!this.moveFx) {
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(CELL_SIZE * 0.42, CELL_SIZE * 0.52, 4, 1, Math.PI / 4).rotateX(-Math.PI / 2),
+        new THREE.MeshBasicMaterial({ color: 0xf2b33d, transparent: true, opacity: 0.95, depthWrite: false }),
+      );
+      const block = new THREE.Mesh(
+        new THREE.BoxGeometry(CELL_SIZE * 0.72, 1, CELL_SIZE * 0.72).translate(0, 0.5, 0),
+        new THREE.MeshBasicMaterial({ color: 0x7cd67c, transparent: true, opacity: 0.5, depthWrite: false }),
+      );
+      ring.renderOrder = block.renderOrder = 30;
+      this.scene.add(ring, block);
+      this.moveFx = { from: ring, to: block };
+    }
+    this.moveOn = true;
+    const put = (mesh: THREE.Object3D, index: number, lift: number) => {
+      const { x, y } = cellCoords(city, index);
+      const world = cellToWorld(city, x, y);
+      mesh.position.set(world.x, cellSurface(city, index).elev + lift, world.z);
+    };
+    put(this.moveFx.from, from, 0.35);
+    this.moveFx.from.visible = true;
+    this.moveFx.to.visible = to >= 0 && to !== from;
+    if (to >= 0) {
+      put(this.moveFx.to, to, 0.4);
+      this.moveFx.to.scale.set(1, Math.max(1.5, height), 1);
+      (this.moveFx.to.material as THREE.MeshBasicMaterial).color.setHex(ok ? 0x7cd67c : 0xe8604c);
+    }
+  }
+
+  private wobbleMove(): void {
+    if (!this.moveOn || !this.moveFx) return;
+    const t = performance.now() / 1000;
+    const k = 1 + Math.sin(t * 8) * 0.07;
+    this.moveFx.from.scale.set(k, 1, k);
+    this.moveFx.from.rotation.y = Math.sin(t * 22) * 0.07;
+    this.moveFx.to.rotation.z = Math.sin(t * 22) * 0.05;
+    this.moveFx.to.rotation.x = Math.cos(t * 19) * 0.04;
+  }
+
   setHover(city: CityState, index: number | null, color = 0xf3e2b0): void {
     if (index === null) {
       this.hover.visible = false;
@@ -1226,6 +1314,7 @@ export class CityRenderer {
 
   update(dt: number, target: THREE.Vector3): void {
     this.focus.copy(target);
+    this.wobbleMove();
     const climate = viewClimate(this.shown?.tick ?? 0);
     this.applyClimate(climate, target);
     this.frameDt = dt;

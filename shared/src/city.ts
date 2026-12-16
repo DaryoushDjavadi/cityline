@@ -579,6 +579,82 @@ function costOf(action: PlaceAction, kind?: ServiceId, mode?: "flat" | "raise"):
   return 0;
 }
 
+// ------------------------------------------------------------------ 0.140 Verschieben
+
+/** Services that span several cells or anchor ships/planes/parks stay where they are. */
+const FIXED_SERVICES: readonly number[] = [
+  ServiceKind.Harbor, ServiceKind.Airport, ServiceKind.Tierpark, ServiceKind.TierparkPart,
+  ServiceKind.ZooSavanna, ServiceKind.ZooForest, ServiceKind.ZooWater, ServiceKind.ZooPolar, ServiceKind.ZooMeadow,
+];
+
+/** A single-cell city building that can be picked up and moved (houses, shops, factories, farms, services, lamps). */
+export function movableCell(city: CityState, index: number): boolean {
+  if (index < 0 || index >= city.services.length) return false;
+  const kind = city.services[index];
+  if (kind !== ServiceKind.None) return !FIXED_SERVICES.includes(kind);
+  return city.levels[index] > 0 && city.zones[index] !== Zone.None;
+}
+
+/** Why a building can't move from → to (null = it can). Reasons are REASONS keys. */
+export function moveProblem(city: CityState, from: number, to: number): string | null {
+  if (!movableCell(city, from)) return "move_none";
+  if (to === from) return "move_same";
+  if (to < 0 || to >= city.services.length) return "move_edge";
+  if (isWater(city, to)) return "move_water";
+  const kind = city.services[from];
+  // Judge the target with the building lifted off its old cell.
+  const saved = { zone: city.zones[from], level: city.levels[from], service: kind };
+  city.zones[from] = Zone.None;
+  city.levels[from] = 0;
+  city.services[from] = ServiceKind.None;
+  let ok: boolean;
+  try {
+    if (kind !== ServiceKind.None) ok = canPlace(city, to, "service", { kind: kind as ServiceId });
+    else ok = canPlace(city, to, "build");
+  } finally {
+    city.zones[from] = saved.zone;
+    city.levels[from] = saved.level;
+    city.services[from] = saved.service;
+  }
+  if (ok) return null;
+  if (isRoad(city, to) || isLine(city, to) || isPipe(city, to) || city.services[to] !== ServiceKind.None || city.levels[to] > 0 || city.zones[to] !== Zone.None) return "move_busy";
+  return kind === ServiceKind.None ? "move_road" : "move_spot";
+}
+
+function applyMove(city: CityState, from: number, to: number): ApplyResult {
+  const problem = moveProblem(city, from, to);
+  if (problem) return { ok: false, reason: problem, spent: 0, applied: [], rejected: [to] };
+  city.zones[to] = city.zones[from];
+  city.levels[to] = city.levels[from];
+  city.services[to] = city.services[from];
+  city.budget[to] = city.budget[from];
+  city.skills[to] = city.skills[from];
+  city.utility[to] = 0;
+  // Residents and their jobs travel with the house; workers follow their workplace.
+  for (let slot = 0; slot < POST_SLOTS; slot += 1) {
+    city.posts[to * POST_SLOTS + slot] = city.posts[from * POST_SLOTS + slot];
+    city.posts[from * POST_SLOTS + slot] = 0;
+  }
+  for (let entry = 0; entry < city.posts.length; entry += 1) if (city.posts[entry] === from + 1) city.posts[entry] = to + 1;
+  const tour = city.progress?.tourism;
+  if (tour) {
+    const fix = (ref: { home?: number } | undefined) => { if (ref && ref.home === from) ref.home = to; };
+    for (const t of tour.trainees) fix(t);
+    for (const p of tour.pool) fix(p);
+    for (const h of tour.hired) fix(h);
+    for (const p of tour.postings) fix(p.applicant);
+  }
+  for (const s of city.shipments ?? []) if (s.cell === from) s.cell = to;
+  city.zones[from] = Zone.None;
+  city.levels[from] = 0;
+  city.services[from] = ServiceKind.None;
+  city.budget[from] = 100;
+  city.skills[from] = 0;
+  city.utility[from] = 0;
+  city.revision += 1;
+  return { ok: true, spent: 0, applied: [from, to], rejected: [] };
+}
+
 export function applyCommand(city: CityState, command: Command): ApplyResult {
   const applied: number[] = [];
   const rejected: number[] = [];
@@ -675,6 +751,7 @@ export function applyCommand(city: CityState, command: Command): ApplyResult {
   }
 
   if (command.type === "zoo") return applyZoo(city, command.zoo);
+  if (command.type === "move") return applyMove(city, command.from, command.to);
   if (command.type === "sea") {
     ensureProgress(city);
     return applySea(city, command.sea);

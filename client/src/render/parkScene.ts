@@ -1194,7 +1194,43 @@ export class ParkScene {
   }
 
   /** Advance visitors and animals, render. Returns crowd events (sales, looks) for the overlay. */
+  /** 0.140: the lifted object's old spot pulses and the carried ghost wobbles (iPhone-style). */
+  private moveRing: THREE.Mesh | null = null;
+  private moveFrom = -1;
+  setMoveSource(tile: number): void {
+    this.moveFrom = tile;
+    if (tile < 0) {
+      if (this.moveRing) this.moveRing.visible = false;
+      this.ghostModel.rotation.z = 0;
+      return;
+    }
+    if (!this.moveRing) {
+      this.moveRing = new THREE.Mesh(
+        new THREE.RingGeometry(0.62, 0.8, 4, 1, Math.PI / 4).rotateX(-Math.PI / 2),
+        new THREE.MeshBasicMaterial({ color: 0xf2b33d, transparent: true, opacity: 0.9, depthWrite: false }),
+      );
+      this.moveRing.renderOrder = 5;
+      this.scene.add(this.moveRing);
+    }
+    const at = tileWorld(tile);
+    this.moveRing.position.set(at.x, 0.08, at.z);
+    this.moveRing.visible = true;
+  }
+
+  private wobbleMove(): void {
+    if (this.moveFrom < 0) return;
+    const t = performance.now() / 1000;
+    this.ghostModel.rotation.z = Math.sin(t * 22) * 0.07;
+    this.ghostModel.position.y = 0.05 + 0.12 + Math.abs(Math.sin(t * 11)) * 0.06;
+    if (this.moveRing) {
+      const k = 1 + Math.sin(t * 8) * 0.08;
+      this.moveRing.scale.set(k, 1, k);
+      this.moveRing.rotation.y = Math.sin(t * 22) * 0.06;
+    }
+  }
+
   frame(dt: number, want: number, simDt = dt): CrowdEvent[] {
+    this.wobbleMove();
     // 0.137: visitors, rides, animals and staff run on game time (simDt, 0 = paused); cameras on real dt.
     this.time += simDt;
     setWindTime(this.time);
