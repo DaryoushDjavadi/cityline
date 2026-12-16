@@ -211,17 +211,32 @@ export class SeaLayer {
   }
 
   /** Nearest boat within ~44 px of a screen point. */
-  pickBoat(camera: THREE.Camera, clientX: number, clientY: number, rect: DOMRect): number {
+  /**
+   * Boat under a tap. 0.139.1: generous radius (at least minRadius px, or the boat's own screen size
+   * when zoomed in) around hull and cabin, so a finger hits it before the water tile below.
+   */
+  pickBoat(camera: THREE.Camera, clientX: number, clientY: number, rect: DOMRect, minRadius = 44): number {
     let best = -1;
-    let bestD = 44;
+    let bestScore = Infinity;
+    const screen = (x: number, y: number, z: number) => {
+      this.v.set(x, y, z).project(camera);
+      return { x: rect.left + ((this.v.x + 1) / 2) * rect.width, y: rect.top + ((1 - this.v.y) / 2) * rect.height, z: this.v.z };
+    };
     for (const [id, view] of this.boats) {
-      this.v.set(view.x, SEA_Y + 0.8, view.z).project(camera);
-      if (this.v.z > 1) continue;
-      const sx = rect.left + ((this.v.x + 1) / 2) * rect.width;
-      const sy = rect.top + ((1 - this.v.y) / 2) * rect.height;
-      const d = Math.hypot(sx - clientX, sy - clientY);
-      if (d < bestD) {
-        bestD = d;
+      const hull = screen(view.x, SEA_Y + 0.8, view.z);
+      if (hull.z > 1) continue;
+      const cabin = screen(view.x, SEA_Y + 3.2, view.z);
+      const side = screen(view.x + 4, SEA_Y + 0.8, view.z);
+      const size = Math.hypot(side.x - hull.x, side.y - hull.y);
+      const radius = Math.max(minRadius, size * 1.3);
+      // Distance to the segment hull → cabin (the whole visible boat), not just its waterline point.
+      const dx = cabin.x - hull.x;
+      const dy = cabin.y - hull.y;
+      const len2 = dx * dx + dy * dy || 1;
+      const t = Math.max(0, Math.min(1, ((clientX - hull.x) * dx + (clientY - hull.y) * dy) / len2));
+      const d = Math.hypot(clientX - (hull.x + dx * t), clientY - (hull.y + dy * t));
+      if (d < radius && d / radius < bestScore) {
+        bestScore = d / radius;
         best = id;
       }
     }
