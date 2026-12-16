@@ -2,7 +2,8 @@ import * as THREE from "three";
 import { setNetLost } from "../ui/netBanner.ts";
 import { showArrival, endArrival } from "../ui/arrival.ts";
 import { REACTIONS, showCoopChip, slotColor } from "../ui/coopFx.ts";
-import { playVoyage, setVoyageIsland, stopVoyage, voyageActive, voyageArrive, voyageFrame, voyageHolding, voyageNeedsIsland } from "../ui/voyage.ts";
+import { coastPath } from "../ui/coastPath.ts";
+import { playVoyage, setVoyageIsland, showVoyagePath, stopVoyage, voyageIslandPath, voyageIslandShown, voyageActive, voyageArrive, voyageFrame, voyageHolding, voyageNeedsIsland } from "../ui/voyage.ts";
 import { initQuestNudge } from "../ui/questNudge.ts";
 import { io, type Socket } from "socket.io-client";
 import { apiUrl, isDevServer, socketUrl } from "./serverUrl.ts";
@@ -527,6 +528,9 @@ export class Game {
   private room = "";
   private activeCityId: string | null = null;
   private joinIntent: { room: string; name: string; level?: number } | null = null;
+  /** 0.141.1: room code of the city being opened, known before the join reply (early island outline). */
+  private pendingVoyageId = "";
+  private voyageKey = "";
   private joinRetries = 0;
   private lastRoomCodes: string[] = [];
   private lastRooms: { code: string; players: number }[] = [];
@@ -3784,6 +3788,12 @@ export class Game {
     const fresh = createCity(undefined, undefined, this.hud.mapGenOptions());
     if (this.hud.relaxedMode()) fresh.relaxed = true;
     this.adoptCity(packCells(fresh), buildMeta(fresh));
+    // 0.141.1: a new city exists locally right away — draw its island now, not after the server join.
+    {
+      const { width, height } = this.city;
+      setVoyageIsland((x, y) => !isWater(this.city, y * width + x), width, height);
+      this.cacheIslandOutline(id);
+    }
     this.city.gen = fresh.gen ? { ...fresh.gen } : undefined;
     this.activeCityId = id;
     this.cityReady = true;
@@ -3896,6 +3906,7 @@ export class Game {
         this.flash("Für Koop braucht der Stadtname mindestens zwei Buchstaben oder Ziffern.");
         return;
       }
+      this.pendingVoyageId = code;
       if (!this.beginLobbyLoad(`level-${id}`)) return;
       this.join(tag, this.hud.playerName(), id);
       return;
@@ -4376,6 +4387,7 @@ export class Game {
       this.hud.setLobbyLoading(false, text);
       return;
     }
+    this.pendingVoyageId = code;
     if (!this.beginLobbyLoad("join")) return;
     this.join(code, this.hud.playerName());
   }
@@ -4390,9 +4402,62 @@ export class Game {
       const { width, height } = this.city;
       // 0.141: same land mask as the ground mesh (water = sea; beach and land count as land).
       setVoyageIsland((x, y) => !isWater(this.city, y * width + x), width, height);
+      this.cacheIslandOutline(this.activeCityId || this.room);
+      this.cacheIslandOutline(this.voyageKey);
     }
     voyageArrive();
     if (!voyageHolding() && this.waveNext) this.publish();
+  }
+
+  /**
+   * 0.141.1: show the island outline right when the voyage starts, not only once the city snapshot is
+   * in. Source: the outline cached from the last visit, else the local save of that city (decoded in
+   * idle time so the chart animation is not stalled). The loaded city corrects it later if needed.
+   */
+  private showEarlyIsland(key: string): void {
+    this.voyageKey = key;
+    const ids = key === "new" ? [] : key === "join" || key.startsWith("level-") ? [this.pendingVoyageId, key] : [key];
+    for (const id of ids) {
+      if (!id) continue;
+      try {
+        const cached = localStorage.getItem("cityline.coast." + id);
+        if (cached && cached.startsWith("M")) {
+          showVoyagePath(cached);
+          return;
+        }
+      } catch {
+        /* storage blocked */
+      }
+      const run = (): void => {
+        if (!voyageActive() || voyageIslandShown()) return;
+        try {
+          const save = loadCitySlot(id, localStorage);
+          const city = save ? saveToCity(save) : null;
+          if (!city) return;
+          const { width, height } = city;
+          const d = coastPath((x, y) => !isWater(city, y * width + x), width, height);
+          if (!d) return;
+          showVoyagePath(d);
+          this.cacheIslandOutline(id);
+        } catch {
+          /* broken save: the snapshot will draw the island */
+        }
+      };
+      const ric = (window as unknown as { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
+      if (ric) ric(run, { timeout: 250 });
+      else window.setTimeout(run, 0);
+      return;
+    }
+  }
+
+  private cacheIslandOutline(id: string | null | undefined): void {
+    const d = voyageIslandPath();
+    if (!id || id === "new" || !d) return;
+    try {
+      localStorage.setItem("cityline.coast." + id, d);
+    } catch {
+      /* storage full or blocked */
+    }
   }
 
   private beginLobbyLoad(key: string): boolean {
@@ -4405,6 +4470,7 @@ export class Game {
     playVoyage(key === "new" ? "Neue Stadt" : key === "join" ? "Koop-Stadt" : this.arrivalName(key), () => {
       if (this.waveNext) this.publish();
     });
+    this.showEarlyIsland(key);
     this.hud.setLobbyLoading(true, "Lädt…", key);
     window.clearTimeout(this.lobbyLoadTimer);
     this.lobbyLoadTimer = window.setTimeout(() => {

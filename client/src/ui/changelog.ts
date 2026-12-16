@@ -7,6 +7,16 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.141.1",
+    at: "16. Dez 2026, 18:59 Uhr",
+    title: "Insel im Start-Übergang früh sichtbar, Küstenlücken geschlossen, sinnvollere Wege für Bewohner und Autos",
+    items: [
+      "Start-Übergang: Die echte Inselform erscheint jetzt gleich zu Beginn der Seekarte, aus dem Umriss des letzten Besuchs oder dem lokalen Spielstand der Stadt; eine neue Stadt kennt ihre Insel sofort. Sie bleibt mindestens 2 Sekunden sichtbar, bevor die Karte in die Stadt überblendet, auch wenn die Stadt schon früher geladen ist. Ein Fehler, durch den diese Wartezeit nach einem Bild übersprungen wurde, ist behoben, das kurze Aufblitzen am Ende gibt es nicht mehr.",
+      "Küste: An den abgerundeten Küstenecken blieben zwischen den seitlichen Küstenwänden kleine Keile offen, durch die Wasser oder Hintergrund durchschien. Diese Lücken werden jetzt geschlossen, die Uferlinie ist durchgehend.",
+      "Bewohner und Autos: Fußgänger und Autos gehen und fahren jetzt gezielt zu erreichbaren Zielen wie Wohnhäusern, Geschäften, Parks und Versorgung und folgen dabei einem gemerkten Weg über das verbundene Straßennetz. An einem Sackgassenende drehen sie um oder wählen ein neues Ziel, statt dort stehen zu bleiben. Autos, die sich überlappten oder sich an einer Kreuzung entgegenkamen, blockierten sich gegenseitig und standen dauerhaft; jetzt gibt nur eines nach. Ein Stillstands-Erkenner dreht festhängende Autos um und setzt sie notfalls auf eine gültige Straße zurück, auch wenn eine Straße unter ihnen entfernt oder ein Gebäude verschoben wurde. Wege werden zwischengespeichert und nur wenige pro Bild berechnet, damit es auf dem iPhone flüssig bleibt.",
+    ],
+  },
+  {
     version: "0.141",
     at: "16. Dez 2026, 11:36 Uhr",
     title: "Schwerere Wirtschaft, Erlebnispark ab Dorf, echte Küste im Start-Übergang, Profile über der Titelszene",

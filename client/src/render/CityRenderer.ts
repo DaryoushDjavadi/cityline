@@ -201,6 +201,15 @@ interface Walker {
   color: number;
   x: number;
   z: number;
+  /** 0.141.1: remaining road cells to the destination (goal). */
+  route?: number[];
+  goal?: number;
+  /** Seconds without progress (stuck detector). */
+  stuck?: number;
+  px?: number;
+  pz?: number;
+  trip?: number;
+  turned?: boolean;
 }
 
 interface Pedestrian {
@@ -227,6 +236,13 @@ interface Pedestrian {
   vx?: number;
   vz?: number;
   vh?: number;
+  /** 0.141.1: remaining road cells to the destination (goal). */
+  route?: number[];
+  goal?: number;
+  stuck?: number;
+  px?: number;
+  pz?: number;
+  trip?: number;
 }
 
 interface Overlays {
@@ -384,6 +400,15 @@ export class CityRenderer {
   private shown: CityState | null = null;
   private walkers: Walker[] = [];
   private roadStamp = "";
+  /** 0.141.1: road network version, connected components and destination road cells (cached). */
+  private graphVersion = 0;
+  private roadComp = new Map<number, number>();
+  private destCells: number[] = [];
+  private destSet = new Set<number>();
+  private destStamp = "";
+  private destCheckedAt = 0;
+  private routeCache = new Map<string, number[] | null>();
+  private planBudget = 0;
   /** Signature of everything the static grid pass draws; unchanged ticks skip the rebuild. */
   private staticStamp = "";
   /** Instances still popping in; animated in place instead of a full rebuild per frame. */
@@ -1377,6 +1402,8 @@ export class CityRenderer {
     }
     this.updateRain(dt, target, climate);
     const jam = 0.45 + (1 - this.streetActivity) * 0.7;
+    if (this.shown) this.refreshDestinations(this.shown);
+    this.planBudget = 24;
     const pace = jam * this.rainyPace;
     // Refresh world positions before collision checks.
     for (const walker of this.walkers) this.placeCar(walker);
@@ -1385,8 +1412,39 @@ export class CityRenderer {
     this.parking.step(dt, this.walkers, target, this.walkers.length >= 4 && this.population >= 60);
     this.carNear.fill(this.walkers, CAR_GAP + 3);
     this.pedNear.fill(this.pedestrians, PED_GAP + 1.5);
+    const roadList = this.graph.size > 0 ? [...this.graph.keys()] : [];
     for (const walker of this.walkers) {
-      if (this.parking.isParked(walker.id)) continue;
+      if (this.parking.isParked(walker.id)) { walker.stuck = 0; continue; }
+      if (this.edgeGone(walker.from, walker.to)) {
+        this.rehome(walker, roadList);
+        walker.route = undefined;
+        walker.goal = undefined;
+        walker.stuck = 0;
+      }
+      // Stuck detector: no movement for a while (jammed, boxed in, frozen) -> reroute, then respawn.
+      const movedC = walker.px === undefined ? 99 : Math.hypot(walker.x - walker.px, walker.z - (walker.pz ?? 0));
+      walker.px = walker.x;
+      walker.pz = walker.z;
+      walker.stuck = movedC < 0.01 ? (walker.stuck ?? 0) + dt : 0;
+      if (walker.stuck > 14) {
+        this.rehome(walker, roadList);
+        walker.route = undefined;
+        walker.goal = undefined;
+        walker.stuck = 0;
+      } else if (walker.stuck > 7 && !walker.turned) {
+        walker.route = undefined;
+        walker.goal = undefined;
+        // Turn around if possible, otherwise just head back.
+        const links = this.graph.get(walker.to) ?? [];
+        if (walker.t > 0.5 && links.includes(walker.from)) {
+          walker.t = 1 - walker.t;
+          const f = walker.from;
+          walker.from = walker.to;
+          walker.to = f;
+        }
+        walker.turned = true;
+      }
+      if (walker.stuck < 7) walker.turned = false;
       if (this.carBlocked(walker)) continue;
       walker.t += dt * walker.speed * pace;
       if (walker.t >= 1) this.advance(walker);
@@ -1395,7 +1453,30 @@ export class CityRenderer {
     for (const ped of this.pedestrians) {
       if (ped.wait !== undefined && ped.wait > 0) {
         ped.wait -= dt;
+        ped.stuck = 0;
+        ped.px = ped.x;
+        ped.pz = ped.z;
         continue;
+      }
+      if (this.edgeGone(ped.from, ped.to)) {
+        this.rehome(ped, roadList);
+        ped.route = undefined;
+        ped.goal = undefined;
+        ped.stuck = 0;
+      }
+      const movedP = ped.px === undefined ? 99 : Math.hypot(ped.x - ped.px, ped.z - (ped.pz ?? 0));
+      ped.px = ped.x;
+      ped.pz = ped.z;
+      ped.stuck = movedP < 0.005 ? (ped.stuck ?? 0) + dt : 0;
+      if (ped.stuck > 12) {
+        this.rehome(ped, roadList);
+        ped.route = undefined;
+        ped.goal = undefined;
+        ped.stuck = 0;
+      } else if (ped.stuck > 6) {
+        // Crowd in front: pick a new reachable destination instead of waiting forever.
+        ped.route = undefined;
+        ped.goal = undefined;
       }
       if (this.pedBlocked(ped)) continue;
       const step = dt * ped.speed * (0.7 + this.streetActivity * 0.5) * this.rainyPace;
@@ -1492,6 +1573,138 @@ export class CityRenderer {
       }
       this.graph.set(index, links);
     }
+    this.graphVersion += 1;
+    this.routeCache.clear();
+    this.roadComp.clear();
+    let comp = 0;
+    for (const start of this.graph.keys()) {
+      if (this.roadComp.has(start)) continue;
+      const queue = [start];
+      this.roadComp.set(start, comp);
+      while (queue.length > 0) {
+        const at = queue.pop()!;
+        for (const next of this.graph.get(at) ?? []) {
+          if (this.roadComp.has(next) || !this.graph.has(next)) continue;
+          this.roadComp.set(next, comp);
+          queue.push(next);
+        }
+      }
+      comp += 1;
+    }
+    this.destStamp = "";
+  }
+
+  /** 0.141.1: road cells next to a home, workplace, shop, park or service building. */
+  private refreshDestinations(city: CityState): void {
+    const now = performance.now();
+    if (this.destStamp !== "" && now - this.destCheckedAt < 1000) return;
+    this.destCheckedAt = now;
+    let hash = 2166136261;
+    const n = city.width * city.height;
+    for (let i = 0; i < n; i += 1) {
+      hash ^= city.zones[i]! * 7 + city.levels[i]! * 131 + city.services[i]! * 17;
+      hash = Math.imul(hash, 16777619);
+    }
+    const stamp = String(hash >>> 0) + ":" + this.graphVersion;
+    if (stamp === this.destStamp) return;
+    this.destStamp = stamp;
+    this.destCells = [];
+    this.destSet = new Set<number>();
+    for (const road of this.graph.keys()) {
+      const { x, y } = cellCoords(city, road);
+      let dest = false;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+        const nx = x + dx;
+        const ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= city.width || ny >= city.height) continue;
+        const c = ny * city.width + nx;
+        const zone = city.zones[c]!;
+        const built = city.levels[c]! > 0 && (zone === Zone.Residential || zone === Zone.Commercial || zone === Zone.Industrial || zone === Zone.Farm);
+        const service = city.services[c]! !== ServiceKind.None && city.services[c]! !== ServiceKind.Lamp;
+        if (built || service) { dest = true; break; }
+      }
+      if (dest) {
+        this.destCells.push(road);
+        this.destSet.add(road);
+      }
+    }
+  }
+
+  /** Shortest road path from -> to (without from), cached per road version. */
+  private roadPath(from: number, to: number): number[] | null {
+    if (from === to) return [];
+    const key = from + ">" + to;
+    const cached = this.routeCache.get(key);
+    if (cached !== undefined) return cached;
+    let result: number[] | null = null;
+    if (this.graph.has(from) && this.graph.has(to)) {
+      const prev = new Map<number, number>();
+      const queue = [from];
+      prev.set(from, -1);
+      for (let qi = 0; qi < queue.length; qi += 1) {
+        const at = queue[qi]!;
+        if (at === to) break;
+        for (const next of this.graph.get(at) ?? []) {
+          if (prev.has(next)) continue;
+          prev.set(next, at);
+          queue.push(next);
+        }
+      }
+      if (prev.has(to)) {
+        result = [];
+        let at = to;
+        while (at !== from) {
+          result.push(at);
+          at = prev.get(at)!;
+        }
+        result.reverse();
+      }
+    }
+    if (this.routeCache.size > 600) this.routeCache.clear();
+    this.routeCache.set(key, result);
+    return result;
+  }
+
+  /**
+   * Pick a reachable destination road for an agent standing at "at" (coming from "prev").
+   * Returns the path to it, or null when nothing sensible is reachable.
+   */
+  private planTrip(at: number, prev: number, seed: number, minSteps: number): { goal: number; path: number[] } | null {
+    const comp = this.roadComp.get(at);
+    if (comp === undefined) return null;
+    const pool = this.destCells.filter((d) => d !== at && this.roadComp.get(d) === comp);
+    const links = (this.graph.get(at) ?? []).filter((l) => this.graph.has(l));
+    if (pool.length === 0) {
+      // No destination in this network: at least leave a dead end instead of standing there.
+      const fwd = links.filter((l) => l !== prev);
+      const pick = fwd.length > 0 ? fwd : links;
+      if (pick.length === 0) return null;
+      const next = pick[Math.abs(seed) % pick.length]!;
+      return { goal: next, path: [next] };
+    }
+    let fallback: { goal: number; path: number[] } | null = null;
+    for (let k = 0; k < Math.min(6, pool.length); k += 1) {
+      const goal = pool[Math.abs(seed * 31 + k * 7919 + k * k * 17) % pool.length]!;
+      const path = this.roadPath(at, goal);
+      if (!path || path.length === 0) continue;
+      if (path.length >= minSteps && !(path.length === 1 && path[0] === prev && links.length > 1)) return { goal, path };
+      if (!fallback) fallback = { goal, path };
+    }
+    return fallback;
+  }
+
+  /** Put an agent back on a valid road edge (road removed/moved under it, isolated cell). */
+  private rehome(agent: { home: number; from: number; to: number; t: number }, roads: number[]): boolean {
+    const city = this.shown;
+    if (!city || roads.length === 0) return false;
+    const usable = roads.filter((r) => (this.graph.get(r) ?? []).length > 0);
+    const pool = usable.length > 0 ? usable : roads;
+    const near = nearestRoad(city, this.graph.has(agent.to) ? agent.to : agent.home, pool);
+    const links = this.graph.get(near) ?? [];
+    agent.from = near;
+    agent.to = links[0] ?? near;
+    agent.t = 0;
+    return links.length > 0;
   }
 
   /** Residents, park visitors, smoke and birds: replanned on city change or every ~2 in-game hours. */
@@ -1661,28 +1874,60 @@ export class CityRenderer {
     this.noticeCell = spot.cell;
   }
 
-  private advance(walker: Walker): void {
-    const options = this.graph.get(walker.to) ?? [];
-    if (options.length === 0) {
-      walker.t = 0;
-      return;
+  /**
+   * 0.141.1: next cell along the agent's cached route. Plans a new trip to a reachable destination
+   * when the route is finished or no longer valid. Returns null if nothing can be planned now.
+   */
+  private nextOnRoute(agent: { id: string; from: number; to: number; route?: number[]; goal?: number; trip?: number }, pedestrian: boolean): number | null {
+    const here = agent.to;
+    const route = agent.route;
+    const valid = route !== undefined && route.length > 0 && (this.graph.get(here) ?? []).includes(route[0]!) && this.graph.has(route[0]!);
+    if (valid) {
+      const next = route![0]!;
+      route!.shift();
+      return next;
     }
-    const forward = options.filter((index) => index !== walker.from);
-    const pool = forward.length > 0 ? forward : options;
-    const from = walker.to;
-    const ranked = [...pool].sort((a, b) => this.edgeLoad(from, a) - this.edgeLoad(from, b));
-    walker.from = from;
-    walker.to = ranked[0] ?? from;
-    walker.t = 0;
+    const atGoal = agent.goal !== undefined && agent.goal === here;
+    const broken = route !== undefined && route.length > 0;
+    if (!atGoal && !broken && route !== undefined && agent.goal !== undefined && this.destSet.has(agent.goal)) {
+      // route empty but goal not reached: inconsistent, replan
+    }
+    if (this.planBudget <= 0 && !broken) return null;
+    this.planBudget -= 1;
+    agent.trip = (agent.trip ?? 0) + 1;
+    const seed = hashCode(agent.id) + agent.trip * 131 + here;
+    const trip = this.planTrip(here, agent.from, seed, pedestrian ? 2 : 3);
+    if (!trip) {
+      agent.route = undefined;
+      agent.goal = undefined;
+      // Dead end with no destination: turn back along the only link.
+      const links = (this.graph.get(here) ?? []).filter((l) => this.graph.has(l));
+      if (links.length === 0) return null;
+      const back = links.includes(agent.from) ? agent.from : links[0]!;
+      return back;
+    }
+    agent.goal = trip.goal;
+    agent.route = trip.path.slice(1);
+    return trip.path[0]!;
   }
 
-  private edgeLoad(from: number, to: number): number {
-    let load = 0;
-    for (const other of this.walkers) {
-      if (other.from === from && other.to === to) load += 2;
-      else if (other.from === to && other.to === from) load += 1;
+  /** 0.141.1: true when the edge the agent is on no longer exists. */
+  private edgeGone(from: number, to: number): boolean {
+    if (!this.graph.has(from) || !this.graph.has(to)) return true;
+    if (from === to) return (this.graph.get(from) ?? []).length === 0;
+    return !(this.graph.get(from) ?? []).includes(to);
+  }
+
+  private advance(walker: Walker): void {
+    const next = this.nextOnRoute(walker, false);
+    if (next === null) {
+      // Wait at the end of the edge only until a plan is available; never freeze at t >= 1 forever.
+      walker.t = 0.999;
+      return;
     }
-    return load;
+    walker.from = walker.to;
+    walker.to = next;
+    walker.t = 0;
   }
 
   private placeCar(walker: Walker): void {
@@ -1709,8 +1954,22 @@ export class CityRenderer {
       const distSq = dx * dx + dz * dz;
       if (distSq >= CAR_GAP_SQ) continue;
       const ahead = dx * nx + dz * nz;
-      if (ahead > 0.2) return true;
-      if (Math.sqrt(distSq) < CAR_GAP * 0.55) return true;
+      const of = this.point(other.from);
+      const ot = this.point(other.to);
+      const ofx = ot.x - of.x;
+      const ofz = ot.z - of.z;
+      const olen = Math.hypot(ofx, ofz) || 1;
+      const sameWay = (ofx * nx + ofz * nz) / olen >= 0.5;
+      if (ahead > 0.2) {
+        // Following: wait for the car in front on the same lane.
+        if (sameWay) return true;
+        // 0.141.1: oncoming/crossing cars meeting at a junction used to block each other
+        // head-on forever. Only the car with the higher id gives way.
+        return walker.id > other.id;
+      }
+      // 0.141.1: overlapping cars side by side: only the one with the higher id waits;
+      // a car behind never blocks.
+      if (Math.sqrt(distSq) < CAR_GAP * 0.55 && Math.abs(ahead) <= 0.2 && walker.id > other.id) return true;
     }
     return false;
   }
@@ -1831,27 +2090,23 @@ export class CityRenderer {
   }
 
   private advancePed(ped: Pedestrian): void {
-    const options = this.graph.get(ped.to) ?? [];
-    if (options.length === 0) {
-      ped.t = 0;
+    const before = ped.to;
+    const arrived = ped.goal !== undefined && ped.goal === before && (ped.route?.length ?? 0) === 0;
+    const next = this.nextOnRoute(ped, true);
+    if (next === null) {
+      ped.t = 0.999;
       return;
     }
-    const forward = options.filter((index) => index !== ped.from);
-    const pool = forward.length > 0 ? forward : options;
-    const from = ped.to;
-    const ranked = [...pool].sort((a, b) => this.pedEdgeLoad(from, a, ped.side) - this.pedEdgeLoad(from, b, ped.side));
-    const next = ranked[0] ?? from;
-    // 0.137: at a dead end turn around on the same sidewalk (the side flips with the direction), never pop away.
-    if (next === ped.from && forward.length === 0) ped.side = -ped.side;
-    ped.from = from;
+    if (next === ped.from) ped.side = -ped.side;
+    ped.from = before;
     ped.to = next;
     ped.t = 0;
-    // Short stops: window-shopping next to shops, a look at a park.
-    const shop = this.shown ? this.besideShopOrPark(this.shown, from) : null;
-    const roll = (hashCode(ped.id) + Math.floor(ped.walked * 7)) % 100;
-    if (shop !== null && roll < 22) {
-      ped.wait = 1.4 + (roll % 5) * 0.5;
-      ped.waitYaw = shop;
+    // Arrived at a destination (home, shop, park, service): short stop, then the next trip.
+    if (arrived) {
+      const shop = this.shown ? this.besideShopOrPark(this.shown, before) : null;
+      const roll = (hashCode(ped.id) + (ped.trip ?? 0) * 13) % 100;
+      ped.wait = 1.2 + (roll % 6) * 0.5;
+      if (shop !== null) ped.waitYaw = shop;
     }
   }
 
@@ -1866,16 +2121,6 @@ export class CityRenderer {
       if ((city.zones[n] === Zone.Commercial && city.levels[n] > 0) || city.services[n] === ServiceKind.Park) return Math.atan2(dx, dy);
     }
     return null;
-  }
-
-  private pedEdgeLoad(from: number, to: number, side: number): number {
-    let load = 0;
-    for (const other of this.pedestrians) {
-      if (other.side !== side) continue;
-      if (other.from === from && other.to === to) load += 2;
-      else if (other.from === to && other.to === from) load += 1;
-    }
-    return load;
   }
 
   private placePed(ped: Pedestrian): void {
@@ -1908,7 +2153,8 @@ export class CityRenderer {
       if (distSq >= PED_GAP_SQ) continue;
       const ahead = dx * nx + dz * nz;
       if (ahead > 0.15) return true;
-      if (Math.sqrt(distSq) < PED_GAP * 0.6) return true;
+      // 0.141.1: no mutual blocking of overlapping pedestrians; someone behind never blocks.
+      if (Math.sqrt(distSq) < PED_GAP * 0.6 && Math.abs(ahead) <= 0.15 && ped.id > other.id) return true;
     }
     return false;
   }
@@ -3901,6 +4147,132 @@ function groundPalette(biome: BiomeId): [number, number, number] {
   return [0x90c256, 0x97c85e, 0x90c256];
 }
 
+/**
+ * 0.141.1: close the wedges between skirts. Rounding moves coast corners, so the shore edges meeting at a
+ * corner are no longer straight; each skirt runs along its own outward normal, and neighbouring skirts
+ * (two cells sharing a straight or diagonal coast corner, concave corners, inlet corners) splay apart and
+ * leave a wedge where water or the background shows through. Fill every wedge between skirt ends that
+ * meet at the same corner and is not already covered by a skirt or a corner fan.
+ */
+function closeSkirtGaps(
+  city: CityState,
+  ends: { corner: number; ox: number; oz: number; sandy: boolean; nx: number; nz: number }[],
+  pointX: Float32Array,
+  pointZ: Float32Array,
+  cols: number,
+  positions: number[],
+  addTri: (
+    ax: number, ay: number, az: number,
+    bx: number, by: number, bz: number,
+    cx: number, cy: number, cz: number,
+    ca: THREE.Color, cb: THREE.Color, cc: THREE.Color,
+    vn?: readonly [number, number, number][],
+  ) => void,
+  sand: THREE.Color,
+  earth: THREE.Color,
+  earthDeep: THREE.Color,
+): void {
+  if (ends.length === 0) return;
+  type End = (typeof ends)[number];
+  // Top-down coverage of the mesh built so far, bucketed by cell.
+  const buckets = new Map<number, number[]>();
+  const bucketKey = (bx: number, bz: number) => (bx + 4096) * 8192 + (bz + 4096);
+  for (let i = 0; i < positions.length; i += 9) {
+    const xs = [positions[i]!, positions[i + 3]!, positions[i + 6]!];
+    const zs = [positions[i + 2]!, positions[i + 5]!, positions[i + 8]!];
+    const x0 = Math.floor(Math.min(...xs) / CELL_SIZE), x1 = Math.floor(Math.max(...xs) / CELL_SIZE);
+    const z0 = Math.floor(Math.min(...zs) / CELL_SIZE), z1 = Math.floor(Math.max(...zs) / CELL_SIZE);
+    for (let bx = x0; bx <= x1; bx += 1) for (let bz = z0; bz <= z1; bz += 1) {
+      const k = bucketKey(bx, bz);
+      const list = buckets.get(k);
+      if (list) list.push(i);
+      else buckets.set(k, [i]);
+    }
+  }
+  const covered = (x: number, z: number): boolean => {
+    const list = buckets.get(bucketKey(Math.floor(x / CELL_SIZE), Math.floor(z / CELL_SIZE)));
+    if (!list) return false;
+    for (const i of list) {
+      const ax = positions[i]!, az = positions[i + 2]!;
+      const bx = positions[i + 3]!, bz = positions[i + 5]!;
+      const cx = positions[i + 6]!, cz = positions[i + 8]!;
+      const d1 = (x - bx) * (az - bz) - (ax - bx) * (z - bz);
+      const d2 = (x - cx) * (bz - cz) - (bx - cx) * (z - cz);
+      const d3 = (x - ax) * (cz - az) - (cx - ax) * (z - az);
+      const neg = d1 < -1e-6 || d2 < -1e-6 || d3 < -1e-6;
+      const pos = d1 > 1e-6 || d2 > 1e-6 || d3 > 1e-6;
+      if (!(neg && pos)) return true;
+    }
+    return false;
+  };
+  const byCorner = new Map<number, End[]>();
+  for (const e of ends) {
+    const list = byCorner.get(e.corner);
+    if (list) list.push(e);
+    else byCorner.set(e.corner, [e]);
+  }
+  for (const [corner, list] of byCorner) {
+    if (list.length < 2) continue;
+    const px = pointX[corner]!;
+    const pz = pointZ[corner]!;
+    const vx = corner % cols;
+    const vy = Math.floor(corner / cols);
+    const py = vertexHeight(city, vx, vy);
+    const ang = (e: End) => Math.atan2(e.oz - pz, e.ox - px);
+    const sorted = [...list].sort((a, b) => ang(a) - ang(b));
+    // Merge ends that land on the same spot (skirts that already meet).
+    const uniq: End[] = [];
+    for (const e of sorted) {
+      if (uniq.some((u) => Math.hypot(u.ox - e.ox, u.oz - e.oz) < 0.02)) continue;
+      uniq.push(e);
+    }
+    if (uniq.length < 2) continue;
+    for (let i = 0; i < uniq.length; i += 1) {
+      if (uniq.length === 2 && i === 1) break;
+      const a = uniq[i]!;
+      const b = uniq[(i + 1) % uniq.length]!;
+      let a0 = ang(a);
+      let d = ang(b) - a0;
+      if (uniq.length === 2) {
+        // Use the smaller of the two sectors; the other one runs through the land.
+        while (d < 0) d += Math.PI * 2;
+        if (d > Math.PI) {
+          a0 = ang(b);
+          d = Math.PI * 2 - d;
+          // swap roles below by interpolating from b to a
+        }
+      } else {
+        while (d < 0) d += Math.PI * 2;
+      }
+      if (d < 0.01 || d > Math.PI * 1.02) continue;
+      const from = uniq.length === 2 && ang(b) - ang(a) > Math.PI ? b : a;
+      const to = from === a ? b : a;
+      // Probe along the sector middle, close to the corner: a gap is open there, land or skirt is not.
+      const mid = a0 + d / 2;
+      let open = false;
+      for (const dist of [0.08, 0.16, 0.26]) {
+        if (!covered(px + Math.cos(mid) * dist * CELL_SIZE, pz + Math.sin(mid) * dist * CELL_SIZE)) { open = true; break; }
+      }
+      if (!open) continue;
+      const sandy = a.sandy && b.sandy;
+      const bottom = sandy ? WATER_Y + 0.01 : SKIRT_Y;
+      const lip = sandy ? sand : earth;
+      const deep = sandy ? sand : earthDeep;
+      const steps = Math.max(1, Math.ceil(d / 0.4));
+      for (let s = 0; s < steps; s += 1) {
+        const t0 = s / steps;
+        const t1 = (s + 1) / steps;
+        const x0 = from.ox + (to.ox - from.ox) * t0;
+        const z0 = from.oz + (to.oz - from.oz) * t0;
+        const x1 = from.ox + (to.ox - from.ox) * t1;
+        const z1 = from.oz + (to.oz - from.oz) * t1;
+        const up: [number, number, number] = [0, 1, 0];
+        addTri(px, py, pz, x1, bottom, z1, x0, bottom, z0, lip, deep, deep, [softUp(up), up, up]);
+      }
+    }
+  }
+}
+
 function islandSurface(city: CityState): { ground: THREE.BufferGeometry; plot: THREE.LineSegments["geometry"] } {
   const cols = city.width + 1;
   const rows = city.height + 1;
@@ -4042,7 +4414,10 @@ function islandSurface(city: CityState): { ground: THREE.BufferGeometry; plot: T
   ) => {
     addTri(ax, ay, az, bx, by, bz, cx, cy, cz, ac, bc, cc, vn);
   };
-  const skirt = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, cellX: number, cellY: number, sandy: boolean, r0 = 1, r1 = 1): [number, number] => {
+  // 0.141.1: every skirt end at a grid corner, so gaps between neighbouring skirts can be closed.
+  type SkirtEnd = { corner: number; ox: number; oz: number; sandy: boolean; nx: number; nz: number };
+  const skirtEnds: SkirtEnd[] = [];
+  const skirt = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, cellX: number, cellY: number, sandy: boolean, r0 = 1, r1 = 1, endA = -1, endB = -1): [number, number] => {
     const spot = cellToWorld(city, cellX, cellY);
     let nx = z0 - z1;
     let nz = x1 - x0;
@@ -4070,6 +4445,8 @@ function islandSurface(city: CityState): { ground: THREE.BufferGeometry; plot: T
     const vn1: [number, number, number][] = [lipN, sl, sl];
     addTri(x0, y0, z0, x1, y1, z1, bx1, bottom, bz1, lip, lip, deep, vn0);
     addTri(x0, y0, z0, bx1, bottom, bz1, bx0, bottom, bz0, lip, deep, deep, vn1);
+    if (endA >= 0) skirtEnds.push({ corner: endA, ox: bx0, oz: bz0, sandy, nx, nz });
+    if (endB >= 0) skirtEnds.push({ corner: endB, ox: bx1, oz: bz1, sandy, nx, nz });
     return [nx, nz];
   };
   /** Rounded fan between two skirts meeting at a convex coast corner (fills the notch). */
@@ -4131,7 +4508,7 @@ function islandSurface(city: CityState): { ground: THREE.BufferGeometry; plot: T
         const sandy = nextIndex < 0 || ocean[nextIndex] === 1 || isBeach(city, y * city.width + x);
         anySandy ||= sandy;
         const ia = corners[edge.a]!, ib = corners[edge.b]!;
-        skirtN[e] = skirt(pointX[ia], edge.ha, pointZ[ia], pointX[ib], edge.hb, pointZ[ib], x, y, sandy, reach(gx[edge.a]!, gy[edge.a]!), reach(gx[edge.b]!, gy[edge.b]!));
+        skirtN[e] = skirt(pointX[ia], edge.ha, pointZ[ia], pointX[ib], edge.hb, pointZ[ib], x, y, sandy, reach(gx[edge.a]!, gy[edge.a]!), reach(gx[edge.b]!, gy[edge.b]!), ia, ib);
       }
       // Convex corners where two skirts meet: N&E at corner 1, E&S at 2, S&W at 3, W&N at 0.
       const hs = [h0, h1, h2, h3];
@@ -4152,6 +4529,8 @@ function islandSurface(city: CityState): { ground: THREE.BufferGeometry; plot: T
       }
     }
   }
+
+  closeSkirtGaps(city, skirtEnds, pointX, pointZ, cols, positions, addTri, sand, earth, earthDeep);
 
   const ground = new THREE.BufferGeometry();
   ground.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
