@@ -7,6 +7,20 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.140",
+    at: "16. Dez 2026, 02:55 Uhr",
+    title: "Gebäude per langem Druck verschieben, Seekarte mit echter Insel, Koop-Extras, Fehlerjagd",
+    items: [
+      "Verschieben: Lang auf ein Gebäude drücken (Stadt: Häuser, Läden, Betriebe, öffentliche Gebäude; Park: Stände, Fahrgeschäfte, Bänke, Deko). Das Gebäude wackelt, mit dem Finger ziehen, grün heißt passt, rot heißt nicht. Loslassen setzt ab. Kostenlos, Werte, Bewohner und Arbeitsplätze bleiben. Straßen, Leitungen, Schienen, Gehege, Hafen, Flughafen und Erlebnispark bleiben fest.",
+      "Langer Druck auf leeren Boden oder Straße öffnet wie bisher „Zu Fuß“. Im Koop sehen alle das Verschieben sofort, ein Gebäude, an dem gerade jemand arbeitet, ist gesperrt.",
+      "iPhone: Langes Drücken markiert keinen Text mehr und zeigt kein „Kopieren“-Menü, kein Lupen-Effekt und kein Doppeltipp-Zoom im Spiel. Chat, Namensfeld und andere Eingaben bleiben markier- und kopierbar.",
+      "Start-Übergang: Die Seekarte zeigt jetzt den echten Umriss der Insel, die gerade lädt (aus den Landdaten der Stadt). Danach ein Parkschild „wird geladen“, bis die Stadt bereit ist und gezeichnet wurde, dann blendet die Karte weich in die echte Insel über. Läuft als eine durchgehende Animation, Tippen überspringt weiterhin.",
+      "Koop: Was ein Mitspieler gerade bauen will, siehst du live als Vorschau in seiner Farbe. In der Spielerliste „Folgen“: deine Kamera folgt der Person, bis du selbst tippst oder ziehst. Kurze Reaktionen als Parkschilder (Super, Danke, Hilfe?, Hierher, Moment, Los geht's) und kurze Hinweise wie „Wendi hat Schule gebaut“ oder „… gefangen“, sparsam und nie mehr als einer alle paar Sekunden.",
+      "Auftrags-Hinweis „Tippen für deine erste Aufgabe“ ist auf dem iPhone 11 und schmaleren Handys vollständig sichtbar (unter dem Auftrag, nicht mehr abgeschnitten) und verdeckt den Erklär-Hinweis nicht mehr.",
+      "Nach allen 12 Aufträgen zeigt das Auftragsbanner das nächste Stadt-Ziel: den nächsten Rang mit Einwohnerzahl, Belohnung und Bonus, bis zur Metropole. Vorher stand dort nur „Bau weiter, worauf du Lust hast“.",
+    ],
+  },
+  {
     version: "0.139.2",
     at: "16. Dez 2026, 02:00 Uhr",
     title: "Forschungsboot lässt sich auf dem iPhone antippen, Boot liegt weiter draußen",

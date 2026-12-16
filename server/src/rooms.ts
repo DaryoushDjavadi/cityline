@@ -321,6 +321,38 @@ export function attachCityServer(io: Server): {
       }
     });
 
+    // 0.140: Koop-Extras — build ghosts, reactions, milestone notes. Relayed only, rate-limited here.
+    let peerGhostAt = 0;
+    let peerReactAt = 0;
+    let peerMileAt = 0;
+    socket.on("peer", (payload: unknown) => {
+      if (!joined || !payload || typeof payload !== "object") return;
+      const body = payload as { k?: unknown; cells?: unknown; id?: unknown; text?: unknown };
+      const now = Date.now();
+      let out: Record<string, unknown> | null = null;
+      if (body.k === "g") {
+        if (now - peerGhostAt < 120) return;
+        peerGhostAt = now;
+        const size = joined.room.city.width * joined.room.city.height;
+        out = { k: "g", cells: uniqueCells(readCells(body)).filter((cell) => cell >= 0 && cell < size).slice(0, 48) };
+      } else if (body.k === "r") {
+        const id = Number(body.id);
+        if (!Number.isInteger(id) || id < 0 || id > 5 || now - peerReactAt < 1200) return;
+        peerReactAt = now;
+        out = { k: "r", id };
+      } else if (body.k === "m") {
+        const text = cleanChat(body.text)?.slice(0, 60);
+        if (!text || now - peerMileAt < 15_000) return;
+        peerMileAt = now;
+        out = { k: "m", text };
+      }
+      if (!out) return;
+      const message = { ...out, playerId: joined.player.id, name: joined.player.name, slot: joined.player.slot };
+      for (const player of joined.room.players) {
+        if (player.id !== joined.player.id) player.socket.emit("peer", message);
+      }
+    });
+
     socket.on("levelReset", () => {
       if (!joined?.room.level) return;
       resetLevel(joined.room);
@@ -649,7 +681,7 @@ function filterLocked(room: Room, playerId: string, command: Command): { command
     if (lock && lock.playerId !== playerId) blocked.push(cell);
     else allowed.push(cell);
   }
-  if (command.type === "hire") {
+  if (command.type === "hire" || command.type === "move") {
     return {
       command: blocked.length > 0 ? { type: "road", cells: [] } : command,
       blocked,

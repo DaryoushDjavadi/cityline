@@ -8,6 +8,8 @@ import {
   currentGoal,
   formatClock,
   GOALS,
+  RANKS,
+  rankFor,
   LEVELS,
   normalizeSeed,
   randomSeed,
@@ -25,6 +27,7 @@ import { mountBuildMenu } from "./buildMenu.ts";
 import type { PatchNote } from "./changelog.ts";
 import { isCompactHud, mountHudLayout, onCompactHudChange } from "./layout.ts";
 import { profileInitial, type PlayerProfile, type ProfileStats } from "./profiles.ts";
+import { REACTIONS } from "./coopFx.ts";
 
 export type ToolId =
   | "inspect"
@@ -99,6 +102,8 @@ export interface RosterPlayer {
   /** What the player is doing right now (ride menu, tool, …). */
   /** Optional short activity (e.g. Mitfahren). */
   doing?: string;
+  /** 0.140: the camera follows this player. */
+  following?: boolean;
 }
 
 export type InspectKind = "field" | "home" | "work" | "car" | "power" | "water" | "airport" | "harbor" | "farm" | "mine";
@@ -205,6 +210,10 @@ export interface HudControls {
   onToggleChat: () => void;
   onSendChat: (text: string) => void;
   onFocusPlayer: (id: string) => void;
+  /** 0.140: follow a teammate's camera (toggle). */
+  onFollowPlayer: (id: string) => void;
+  /** 0.140: send a short reaction (index into REACTIONS). */
+  onReact: (id: number) => void;
   onNameReady: (name: string) => void;
   onTogglePan: () => void;
   onToggleOrbit: () => void;
@@ -808,6 +817,16 @@ export function createHud(events: HudControls): Hud {
   requiredButton("#brief-close").addEventListener("click", () => events.onCloseBrief());
   requiredButton("#open-players").addEventListener("click", () => events.onToggleRoster());
   requiredButton("#roster-close").addEventListener("click", () => events.onToggleRoster());
+  const reactRow = document.querySelector<HTMLElement>("#roster-react");
+  if (reactRow) {
+    reactRow.replaceChildren(...REACTIONS.map((word, index) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = word;
+      button.addEventListener("click", () => events.onReact(index));
+      return button;
+    }));
+  }
   openChat.addEventListener("click", () => events.onToggleChat());
   requiredButton("#chat-close").addEventListener("click", () => events.onToggleChat());
   required("#chat-form").addEventListener("submit", (event) => {
@@ -1007,10 +1026,29 @@ export function createHud(events: HudControls): Hud {
           count: live.label,
           mini: `${done + 1}/${GOALS.length}`,
         });
+      } else if (RANKS[rankFor(meta.stats.population) + 1]) {
+        // 0.140: after the 12 jobs the banner keeps a direction — the next city rank (its reward and perk).
+        const population = meta.stats.population;
+        const next = RANKS[rankFor(population) + 1];
+        briefKicker.textContent = "Aufträge erledigt · Ausbau";
+        briefTitle.textContent = `Nächster Rang: ${next.name}`;
+        briefText.textContent = `Bring die Stadt auf ${money.format(next.at)} Einwohner. ${next.perk} Tagesaufgaben und Bestellungen bringen zusätzlich Geld.`;
+        briefPay.hidden = false;
+        briefPay.textContent = `Belohnung +${money.format(next.reward)} €`;
+        paintQuest({
+          key: `rank:${next.name}`,
+          kicker: "Ausbau",
+          title: `Rang ${next.name}`,
+          text: `${money.format(next.at)} Einwohner`,
+          pay: `+${money.format(next.reward)} €`,
+          ratio: Math.min(1, population / next.at),
+          count: `${money.format(population)}/${money.format(next.at)}`,
+          mini: "Rang",
+        });
       } else {
         briefKicker.textContent = `Aufträge ${GOALS.length}/${GOALS.length}`;
         briefTitle.textContent = "Die Stadt steht";
-        briefText.textContent = "Alle Aufträge sind bezahlt. Bau weiter, worauf du Lust hast.";
+        briefText.textContent = "Metropole erreicht, alle Aufträge bezahlt. Tagesaufgaben, Bestellungen, Erlebnispark und Meer bringen weiter Geld.";
         briefPay.hidden = true;
         paintQuest({
           key: "goal:done",
@@ -1288,7 +1326,13 @@ export function createHud(events: HudControls): Hud {
           look.type = "button";
           look.textContent = "Anschauen";
           look.addEventListener("click", () => events.onFocusPlayer(player.id));
-          row.append(look);
+          const follow = document.createElement("button");
+          follow.type = "button";
+          follow.className = "roster-follow";
+          follow.textContent = player.following ? "Folgst du" : "Folgen";
+          follow.setAttribute("aria-pressed", String(Boolean(player.following)));
+          follow.addEventListener("click", () => events.onFollowPlayer(player.id));
+          row.append(look, follow);
         }
         return row;
       }));

@@ -1,7 +1,8 @@
 import * as THREE from "three";
 import { setNetLost } from "../ui/netBanner.ts";
 import { showArrival, endArrival } from "../ui/arrival.ts";
-import { playVoyage, stopVoyage, voyageActive } from "../ui/voyage.ts";
+import { REACTIONS, showCoopChip, slotColor } from "../ui/coopFx.ts";
+import { playVoyage, setVoyageIsland, stopVoyage, voyageActive, voyageArrive, voyageFrame, voyageHolding, voyageNeedsIsland } from "../ui/voyage.ts";
 import { initQuestNudge } from "../ui/questNudge.ts";
 import { io, type Socket } from "socket.io-client";
 import { apiUrl, isDevServer, socketUrl } from "./serverUrl.ts";
@@ -63,6 +64,8 @@ import {
   cellBudget,
   cellCoords,
   cellIndex,
+  movableCell,
+  moveProblem,
   cellToWorld,
   allocateCityCode,
   cityToSave,
@@ -199,6 +202,7 @@ import {
   seaSpots,
   waterCellAt,
   type SeaOp,
+  TERRAIN_WATER,
 } from "../../../shared/src/index.ts";
 import { isLevelOpen, loadUnlockedLevel, savePlayerName, unlockAfterWin } from "../ui/levelProgress.ts";
 import {
@@ -376,6 +380,13 @@ const REASONS: Record<string, string> = {
   flat_blocked: "Hier ist schon etwas — nur auf freier Wiese neben einem Weg.",
   flat_no_path: "Setze das Geschäft direkt an einen Weg, damit Gäste anstehen können.",
   park_move_none: "Hier steht nichts, das sich verschieben lässt.",
+  move_none: "Das lässt sich nicht verschieben (Straßen, Leitungen, Hafen, Flughafen und Erlebnispark bleiben stehen).",
+  move_same: "Gleicher Platz.",
+  move_edge: "Außerhalb der Karte.",
+  move_water: "Nicht aufs Wasser.",
+  move_busy: "Da steht schon etwas.",
+  move_road: "Gebäude brauchen eine Straße direkt daneben.",
+  move_spot: "Dort passt es nicht hin.",
   flat_max: "Mehr Flachfahrgeschäfte passen gerade nicht in den Park.",
   flat_gone: "Dieses Geschäft gibt es nicht mehr.",
 };
@@ -434,6 +445,8 @@ export class Game {
     onToggleChat: () => this.setChatOpen(!this.chatOpen),
     onSendChat: (text) => this.sendChat(text),
     onFocusPlayer: (id) => this.focusPlayer(id),
+    onFollowPlayer: (id) => this.toggleFollow(id),
+    onReact: (id) => this.sendReaction(id),
     onNameReady: (value) => this.acceptName(value),
     onTogglePan: () => this.setPanMode(!this.panMode),
     onToggleOrbit: () => this.setOrbitMode(!this.orbitMode),
@@ -549,6 +562,16 @@ export class Game {
   private lastPing = -1e9;
   private chatOpen = false;
   private peers: PublicPlayer[] = [];
+  private followId: string | null = null;
+  private voyageTick = 0;
+  private followStopArmed = false;
+  private readonly peerGhosts = new Map<string, { cells: number[]; slot: number; at: number }>();
+  private peerGhostKey = "";
+  private peerGhostAt = 0;
+  private peerGhostPaintAt = 0;
+  private peerGhostDirty = false;
+  private lastReactAt = 0;
+  private lastMilestoneAt = 0;
   /** Real socket peers (without the local Testgast). */
   private netPeers: PublicPlayer[] = [];
   private readonly demoBuddy = new DemoBuddy();
@@ -572,6 +595,10 @@ export class Game {
    */
   private tapDownAt: { x: number; y: number; id: number } | null = null;
   private tapMovedFar = false;
+  /** 0.140: long-press move of a city building (finger / mouse still down). */
+  private cityMove: { id: number; from: number; to: number } | null = null;
+  /** Cells other co-op players hold right now (their strokes / moves). */
+  private foreignLocks = new Set<number>();
   private lastCursor = 0;
   private readonly remoteCursors = new Map<string, { name: string; x: number; z: number }>();
   private readonly cursorNdc = new THREE.Vector3();
@@ -988,6 +1015,17 @@ export class Game {
         if (used === "flatten") return placeBlockReason(self.city, index, "sculpt", { mode: "flat" });
         if (used === "raise") return placeBlockReason(self.city, index, "sculpt", { mode: "raise" });
         return placeBlockReason(self.city, index, used as "line");
+      },
+      coop() {
+        let ghostCells = 0;
+        for (const ghost of self.peerGhosts.values()) ghostCells += ghost.cells.length;
+        return { ghostCells, followId: self.followId, cam: { x: self.camera.target.x, z: self.camera.target.z }, playerId: self.playerId };
+      },
+      cityWidth(): number {
+        return self.city.width;
+      },
+      cellInfo(index: number) {
+        return { service: self.city.services[index], zone: self.city.zones[index], level: self.city.levels[index] };
       },
       canHarbor(x: number, y: number): boolean {
         return canPlaceHarbor(self.city, cellIndex(self.city, x, y));
@@ -1526,9 +1564,14 @@ export class Game {
     if (this.walk.active && this.seaPanel.open) this.seaPanel.hide();
     this.seaLayer.update(this.city, dt, this.seaPanel.selected, this.seaDivers());
     this.seaPanel.refresh(this.city, this.myName(), (owner) => this.foreignBoat(owner));
-    this.view.render(this.camera.camera);
+    this.stepVoyage();
+    // 0.140: while the opaque sea chart still waits, render every third frame only (warms shaders,
+    // leaves the main thread free for the load); full rate again before the crossfade.
+    if (!voyageHolding() || this.voyageTick++ % 3 === 0) this.view.render(this.camera.camera);
+    voyageFrame();
     this.tickDemoBuddy(time);
     this.paintPeerCursors();
+    this.tickCoop(time, dt);
     if (time - this.lastAudioScene > 250) {
       this.lastAudioScene = time;
       updateAudioScene(
@@ -2091,6 +2134,7 @@ export class Game {
     }
     if (this.pointers.size >= 2) {
       this.clearWalkHold();
+      if (this.cityMove) this.cityMoveEnd(false);
       this.cancelStroke(false);
       this.camera.end();
       this.pinched = true;
@@ -2152,6 +2196,10 @@ export class Game {
 
   private onPointerMove(event: PointerEvent): void {
     if (this.pointers.has(event.pointerId)) this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (this.cityMove) {
+      if (this.cityMove.id === event.pointerId) this.cityMoveTo(event);
+      return;
+    }
     if (this.tapDownAt && this.tapDownAt.id === event.pointerId && Math.hypot(event.clientX - this.tapDownAt.x, event.clientY - this.tapDownAt.y) >= 12) this.tapMovedFar = true;
     if (this.twoFinger.active && this.pointers.size >= 2) {
       this.clearWalkHold();
@@ -2200,6 +2248,14 @@ export class Game {
   }
 
   private onPointerUp(event: PointerEvent): void {
+    if (this.cityMove && this.cityMove.id === event.pointerId) {
+      this.pointers.delete(event.pointerId);
+      this.tapDownAt = null;
+      this.camera.end();
+      this.anchor = null;
+      this.cityMoveEnd(event.type === "pointerup");
+      return;
+    }
     this.pointers.delete(event.pointerId);
     if (this.pointers.size < 2) this.twoFinger.reset();
     if (this.walkHoldId === event.pointerId) this.clearWalkHold();
@@ -2361,14 +2417,17 @@ export class Game {
   /** Handy: arm a long-press that opens the Zu Fuß context menu. */
   private armWalkHold(event: PointerEvent, cell: { x: number; y: number } | null): void {
     this.clearWalkHold();
-    if (!isCompactHud() || event.pointerType === "mouse" || event.button !== 0) return;
+    if (event.button !== 0) return;
     if (this.walk.active || this.parkView.isOpen || this.walkStart.open) return;
     if (!(this.tool === "inspect" || this.panMode || this.orbitMode)) return;
+    // 0.140: a long press on a building lifts it (mouse too); on empty ground it opens Zu Fuß (touch only).
+    const onBuilding = !!cell && movableCell(this.city, cellIndex(this.city, cell.x, cell.y));
+    if (!onBuilding && (!isCompactHud() || event.pointerType === "mouse")) return;
     this.walkHoldId = event.pointerId;
     this.walkHoldX = event.clientX;
     this.walkHoldY = event.clientY;
     this.walkHoldCell = cell;
-    this.walkHoldTimer = window.setTimeout(() => this.openWalkMenu(), MAP_LONG_PRESS_MS);
+    this.walkHoldTimer = window.setTimeout(() => this.longPressMap(), MAP_LONG_PRESS_MS);
   }
 
   private clearWalkHold(): void {
@@ -2376,6 +2435,81 @@ export class Game {
     this.walkHoldTimer = 0;
     this.walkHoldId = -1;
     this.walkHoldCell = null;
+  }
+
+  /** Long press landed: lift the building under the finger, or open the Zu Fuß menu. */
+  private longPressMap(): void {
+    const cell = this.walkHoldCell;
+    const from = cell ? cellIndex(this.city, cell.x, cell.y) : -1;
+    if (from < 0 || !movableCell(this.city, from)) {
+      this.openWalkMenu();
+      return;
+    }
+    const id = this.walkHoldId;
+    this.walkHoldTimer = 0;
+    this.walkHoldId = -1;
+    this.walkHoldCell = null;
+    if (this.foreignLocks.has(from)) {
+      this.flash("Daran baut gerade jemand anderes.");
+      return;
+    }
+    this.lastLookTap = 0;
+    this.lastLookCell = -1;
+    this.inspectDown = null;
+    this.camera.end();
+    this.tapMovedFar = true;
+    try {
+      navigator.vibrate?.(18);
+    } catch {
+      /* ignore */
+    }
+    this.hud.hideInspect();
+    this.focus = null;
+    this.cityMove = { id, from, to: from };
+    if (this.mode === "multi") this.socket?.emit("lock", { cells: [from] });
+    this.view.setMoveGhost(this.city, from, -1, true);
+    this.flash("Verschieben: halten und ziehen, loslassen setzt ab. Kostenlos.");
+    playSfx("click");
+  }
+
+  private cityMoveHeight(index: number): number {
+    const level = this.city.levels[index] ?? 0;
+    return this.city.services[index] !== ServiceKind.None ? 6 : 3 + level * 2.5;
+  }
+
+  private cityMoveTo(event: PointerEvent): void {
+    const move = this.cityMove;
+    if (!move) return;
+    const cell = this.pick(event);
+    const to = cell ? cellIndex(this.city, cell.x, cell.y) : -1;
+    if (to === move.to) return;
+    move.to = to;
+    const ok = to >= 0 && to !== move.from && !this.foreignLocks.has(to) && moveProblem(this.city, move.from, to) === null;
+    this.view.setMoveGhost(this.city, move.from, to, ok, this.cityMoveHeight(move.from));
+    this.view.setHover(this.city, to >= 0 ? to : null, ok ? 0x7cd67c : 0xe8604c);
+  }
+
+  private cityMoveEnd(commit: boolean): void {
+    const move = this.cityMove;
+    this.cityMove = null;
+    if (!move) return;
+    this.view.setMoveGhost(this.city, -1, -1, false);
+    this.view.setHover(this.city, null);
+    if (this.mode === "multi") this.socket?.emit("unlock");
+    if (!commit || move.to < 0 || move.to === move.from) {
+      this.flash("Verschieben abgebrochen.");
+      return;
+    }
+    if (this.foreignLocks.has(move.to)) {
+      playSfx("reject");
+      this.flash("Daran baut gerade jemand anderes.");
+      return;
+    }
+    const result = this.applyLocal({ type: "move", from: move.from, to: move.to });
+    if (result.ok) {
+      playSfx("place");
+      this.flash("Verschoben. Werte, Bewohner und Arbeitsplätze bleiben.");
+    } else playSfx("reject");
   }
 
   private openWalkMenu(): void {
@@ -2857,6 +2991,7 @@ export class Game {
       const message = parseChatMessage(payload);
       if (message) this.receiveChat(message, false);
     });
+    socket.on("peer", (payload: unknown) => this.receivePeer(payload));
     socket.on("cursor", (payload: unknown) => {
       const cursor = parseCursor(payload);
       if (!cursor || cursor.playerId === this.playerId) return;
@@ -2870,6 +3005,7 @@ export class Game {
     });
     socket.on("locks", (payload: LockSnapshot) => {
       const foreign = payload.locks.filter((lock) => lock.playerId !== this.playerId).map((lock) => lock.cell);
+      this.foreignLocks = new Set(foreign);
       this.view.setLocks(this.city, foreign);
     });
     socket.on("lockResult", (payload: { denied: number[] }) => {
@@ -3075,6 +3211,7 @@ export class Game {
         self: this.isSelfPlayer(player.id),
         present: true,
         doing: (player.rideId ?? -1) >= 0 ? "Mitfahren" : player.doing || undefined,
+        following: this.followId === player.id,
       })),
       hasDemo
         ? `${DEMO_BUDDY_NAME} ist lokal da — schaut Panels an und fährt mit, baut nie.`
@@ -3183,7 +3320,7 @@ export class Game {
     this.zooView.update(this.city);
     this.parkView.update(this.city);
     const syncStart = performance.now();
-    const arriving = this.waveNext && (this.mode !== "multi" || this.cityReady) && !voyageActive();
+    const arriving = this.waveNext && (this.mode !== "multi" || this.cityReady) && !voyageHolding();
     if (arriving) {
       this.waveNext = false;
       if (!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) this.view.introWave(this.city);
@@ -4019,6 +4156,134 @@ export class Game {
     this.hud.setChatEnabled(false, "Chat gibt es im Koop.");
   }
 
+  /** 0.140: Koop-Extras — own build ghost out (throttled), teammates' ghosts in, follow camera. */
+  private tickCoop(time: number, dt: number): void {
+    if (this.mode !== "multi" || !this.socket) {
+      if (this.peerGhosts.size > 0) {
+        this.peerGhosts.clear();
+        this.view.setPeerGhosts(this.city, []);
+      }
+      this.followId = null;
+      return;
+    }
+    if (time - this.peerGhostAt >= 200) {
+      const cells = this.cityMove
+        ? (this.cityMove.to >= 0 ? [this.cityMove.to] : [this.cityMove.from])
+        : this.tool !== "inspect" && !this.walk.active && !this.parkView.isOpen ? this.stroke.slice(0, 48) : [];
+      const key = cells.join(",");
+      if (key !== this.peerGhostKey || (cells.length > 0 && time - this.peerGhostAt > 2500)) {
+        this.peerGhostKey = key;
+        this.peerGhostAt = time;
+        this.socket.emit("peer", { k: "g", cells });
+      }
+    }
+    if (time - this.peerGhostPaintAt > 150) {
+      this.peerGhostPaintAt = time;
+      const now = performance.now();
+      for (const [id, ghost] of this.peerGhosts) {
+        if (now - ghost.at > 5000 || !this.peers.some((peer) => peer.id === id)) {
+          this.peerGhosts.delete(id);
+          this.peerGhostDirty = true;
+        }
+      }
+      if (this.peerGhostDirty) {
+        this.peerGhostDirty = false;
+        this.view.setPeerGhosts(this.city, [...this.peerGhosts.values()].map((ghost) => ({ cells: ghost.cells, color: slotColor(ghost.slot) })));
+      }
+    }
+    if (this.followId) {
+      const peer = this.peers.find((entry) => entry.id === this.followId);
+      if (!peer) {
+        this.stopFollow("Die Person ist nicht mehr da – Folgen beendet.");
+      } else {
+        const k = Math.min(1, dt * 2.5);
+        const target = this.camera.target;
+        this.camera.lookAt(target.x + (peer.lookX - target.x) * k, target.z + (peer.lookZ - target.z) * k);
+      }
+    }
+  }
+
+  private receivePeer(payload: unknown): void {
+    if (!payload || typeof payload !== "object") return;
+    const body = payload as { k?: unknown; cells?: unknown; id?: unknown; text?: unknown; playerId?: unknown; name?: unknown; slot?: unknown };
+    const playerId = typeof body.playerId === "string" ? body.playerId : "";
+    if (!playerId || playerId === this.playerId) return;
+    const name = typeof body.name === "string" ? body.name : "Mitspieler";
+    const slot = Number.isInteger(body.slot) ? Number(body.slot) : 0;
+    if (body.k === "g") {
+      const size = this.city.width * this.city.height;
+      const cells = Array.isArray(body.cells) ? body.cells.filter((cell): cell is number => Number.isInteger(cell) && cell >= 0 && cell < size).slice(0, 48) : [];
+      if (cells.length === 0) this.peerGhosts.delete(playerId);
+      else this.peerGhosts.set(playerId, { cells, slot, at: performance.now() });
+      this.peerGhostDirty = true;
+    } else if (body.k === "r") {
+      const word = REACTIONS[Number(body.id)];
+      if (word) {
+        showCoopChip(name, word, slot, "react");
+        playSfx("click");
+      }
+    } else if (body.k === "m" && typeof body.text === "string") {
+      showCoopChip(name, body.text.slice(0, 60), slot, "mile");
+    }
+  }
+
+  private sendReaction(id: number): void {
+    const word = REACTIONS[id];
+    if (!word) return;
+    if (this.mode !== "multi" || !this.socket) {
+      this.flash("Reaktionen gehen im Koop-Spiel an alle im Raum.");
+      return;
+    }
+    const now = performance.now();
+    if (now - this.lastReactAt < 1200) return;
+    this.lastReactAt = now;
+    this.socket.emit("peer", { k: "r", id });
+    showCoopChip(this.hud.playerName() || "Du", word, this.playerSlot, "react");
+  }
+
+  /** A short note for teammates ("hat Schule gebaut"); the server throttles to one per 15 s. */
+  private noteMilestone(text: string): void {
+    if (this.mode !== "multi" || !this.socket) return;
+    const now = performance.now();
+    if (now - this.lastMilestoneAt < 15_000) return;
+    this.lastMilestoneAt = now;
+    this.socket.emit("peer", { k: "m", text });
+  }
+
+  private toggleFollow(id: string): void {
+    if (this.followId === id) {
+      this.stopFollow("Folgen beendet.");
+      return;
+    }
+    const peer = this.peers.find((entry) => entry.id === id);
+    if (!peer) {
+      this.flash("Die Person ist gerade nicht da.");
+      return;
+    }
+    this.followId = id;
+    this.rosterSig = "";
+    if (!this.followStopArmed) {
+      this.followStopArmed = true;
+      const stop = (): void => {
+        if (this.followId) this.stopFollow("Folgen beendet – du steuerst wieder selbst.");
+      };
+      this.canvas.addEventListener("pointerdown", stop, { capture: true });
+      this.canvas.addEventListener("wheel", stop, { capture: true, passive: true });
+      window.addEventListener("keydown", (event) => {
+        if (!(event.target instanceof HTMLInputElement) && !(event.target instanceof HTMLTextAreaElement)) stop();
+      });
+    }
+    this.setRosterOpen(false);
+    this.flash(`Du folgst ${peer.name}. Tippen auf die Karte beendet das.`);
+  }
+
+  private stopFollow(message?: string): void {
+    if (!this.followId) return;
+    this.followId = null;
+    this.rosterSig = "";
+    if (message) this.flash(message);
+  }
+
   private focusPlayer(id: string): void {
     const peer = this.peers.find((entry) => entry.id === id);
     if (!peer) {
@@ -4114,6 +4379,20 @@ export class Game {
     }
     if (!this.beginLobbyLoad("join")) return;
     this.join(code, this.hud.playerName());
+  }
+
+  /** 0.140: the sea chart shows the real island and crossfades once the city has rendered. */
+  private stepVoyage(): void {
+    if (!voyageActive()) return;
+    const lobby = document.getElementById("lobby");
+    const inGame = this.cityReady && this.playing && (!lobby || lobby.hidden) && !this.lobbyBusy;
+    if (!inGame) return;
+    if (voyageNeedsIsland()) {
+      const { width, height, terrain } = this.city;
+      setVoyageIsland((x, y) => terrain[y * width + x] !== TERRAIN_WATER, width, height);
+    }
+    voyageArrive();
+    if (!voyageHolding() && this.waveNext) this.publish();
   }
 
   private beginLobbyLoad(key: string): boolean {
@@ -4928,6 +5207,7 @@ export class Game {
       onCatch: (species) => {
         const res = this.seaOp({ op: "catch", boat: id, species }, true);
         const after = this.seaBoat(id);
+        if (res.ok) this.noteMilestone(`hat ${itemName(species)} gefangen`);
         if (res.ok) this.diveToast(`${itemName(species)} · +${itemPrice(species)} € im Laderaum (${after?.hold.length ?? 0}/${HOLD_MAX})`);
         else this.diveToast(REASONS[res.reason ?? ""] ?? "Daneben.");
         return res.ok;
@@ -4935,6 +5215,7 @@ export class Game {
       onFind: (findId) => {
         const spot = seaSpots(this.city).treasure.find((entry) => entry.id === findId);
         const res = this.seaOp({ op: "find", boat: id, id: findId }, true);
+        if (res.ok && spot) this.noteMilestone(`hat ${itemName(spot.kind)} geborgen`);
         if (res.ok && spot) this.diveToast(`${itemName(spot.kind)} geborgen · ${itemPrice(spot.kind).toLocaleString("de-DE")} €`);
         else this.diveToast(REASONS[res.reason ?? ""] ?? "Das geht gerade nicht.");
         return res.ok;
@@ -5175,6 +5456,10 @@ export class Game {
     if (this.mode === "single") this.rememberWorker(true);
     this.publish();
     if (this.mode === "multi") this.socket?.emit("command", { id: crypto.randomUUID(), command });
+    if (result.ok && result.applied.length > 0 && command.type === "service" && command.kind !== ServiceKind.Lamp && command.kind !== ServiceKind.TierparkPart) {
+      const name = serviceInfo(command.kind)?.name;
+      if (name) this.noteMilestone(`hat ${name} gebaut`);
+    }
     if (!result.ok && !quiet) this.flash(REASONS[result.reason ?? "rejected"] ?? "Das geht so nicht.");
     else if (darkLamp) this.flash("Laterne steht, bleibt aber dunkel: Ihr fehlt Strom. Neben ein versorgtes Haus oder an eine Stromleitung stellen.");
     return result;

@@ -635,56 +635,80 @@ body[data-dive="on"] .walk-hud.swim .walk-stick { border-color: rgba(190, 240, 2
 
 /* 0.139 · Übergang Ticket → Seekarte → Insel */
 body[data-voyage] #lobby .lobby-sheet { transform: translateY(105%); opacity: 0; transition: transform 300ms cubic-bezier(0.5, 0, 0.75, 0), opacity 300ms ease; pointer-events: none; }
-body[data-voyage="lean"] #poster { transform: scale(1.35); transform-origin: 68% 46%; transition: transform 1100ms cubic-bezier(0.4, 0, 0.2, 1); }
+/* 0.140: one CSS timeline started at once (compositor-driven; --vg-slow only stretches it for e2e shots). */
+body[data-voyage="go"] #poster { transform-origin: 50% 46%; will-change: transform; animation: vg-lean calc(1100ms * var(--vg-slow, 1)) calc(320ms * var(--vg-slow, 1)) cubic-bezier(0.4, 0, 0.2, 1) both; }
+@keyframes vg-lean { from { transform: scale(1); } to { transform: scale(1.35); } }
 body[data-voyage] #arrival { visibility: hidden; }
-body[data-voyage]:not([data-voyage="fade"]) #poster { display: block; z-index: 85; }
-#voyage { position: fixed; inset: 0; z-index: 90; pointer-events: auto; opacity: 0; transition: opacity 380ms ease; background: transparent; }
+body[data-voyage="go"] #poster { display: block; z-index: 85; }
+#voyage { position: fixed; inset: 0; z-index: 90; pointer-events: auto; background: #17332d; overflow: hidden; contain: strict; }
 #voyage[hidden] { display: none; }
-#voyage.vg-in { opacity: 1; }
-#voyage.vg-end { opacity: 0; transition: opacity 240ms ease; }
-#voyage .vg-chart { position: absolute; inset: 0; transform: scale(1.18); transform-origin: 50% 50%; transition: transform 420ms ease-out; }
-#voyage .vg-chart svg { width: 100%; height: 100%; display: block; }
-#voyage.vg-in .vg-chart { transform: scale(1); }
-#voyage.vg-zoom .vg-chart { transform: scale(1.7); transition: transform 1000ms cubic-bezier(0.55, 0, 0.2, 1); }
+#voyage.vg-play { animation: vg-fade calc(380ms * var(--vg-slow, 1)) calc(700ms * var(--vg-slow, 1)) ease both; }
+#voyage.vg-reduced { animation: vg-fade 240ms 20ms ease both; }
+#voyage.vg-out { animation: vg-fade-out calc(650ms * var(--vg-slow, 1)) ease both; pointer-events: none; }
+#voyage.vg-end { animation: vg-fade-out 240ms ease both; pointer-events: none; }
+@keyframes vg-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes vg-fade-out { from { opacity: 1; } to { opacity: 0; } }
+#voyage .vg-chart { position: absolute; inset: 0; transform-origin: 50% 50%; will-change: transform; }
+#voyage .vg-chart svg { width: 100%; height: 100%; display: block; overflow: visible; }
+#voyage.vg-play .vg-chart { animation: vg-zoom calc(1450ms * var(--vg-slow, 1)) calc(700ms * var(--vg-slow, 1)) both; }
+#voyage.vg-out .vg-chart { animation: vg-zoom-out calc(650ms * var(--vg-slow, 1)) ease-in both; }
+@keyframes vg-zoom { 0% { transform: scale(1.18); animation-timing-function: ease-out; } 29% { transform: scale(1); animation-timing-function: cubic-bezier(0.55, 0, 0.2, 1); } 100% { transform: scale(1.75); } }
+@keyframes vg-zoom-out { from { transform: scale(1.75); } to { transform: scale(2.3); } }
+#voyage .vg-real { opacity: 0; transition: opacity 320ms ease; }
+#voyage .vg-ph { transition: opacity 320ms ease; }
+#voyage.vg-has-real .vg-real { opacity: 1; }
+#voyage.vg-has-real .vg-ph { opacity: 0; }
 #voyage .vg-pin { opacity: 0; }
-#voyage.vg-in .vg-pin { animation: vg-pin 420ms 220ms cubic-bezier(0.2, 0.9, 0.25, 1.3) forwards; }
-@keyframes vg-pin { from { opacity: 0; transform: translate(244px, 190px); } to { opacity: 1; transform: translate(244px, 214px); } }
+#voyage.vg-play .vg-pin, #voyage.vg-out .vg-pin { animation: vg-pin calc(420ms * var(--vg-slow, 1)) calc(920ms * var(--vg-slow, 1)) cubic-bezier(0.2, 0.9, 0.25, 1.3) both; }
+@keyframes vg-pin { from { opacity: 0; transform: translateY(-24px); } to { opacity: 1; transform: translateY(0); } }
 #voyage .vg-route { stroke-dashoffset: 300; }
-#voyage.vg-in .vg-route { animation: vg-route 900ms ease-out forwards; }
+#voyage.vg-play .vg-route, #voyage.vg-out .vg-route { animation: vg-route calc(900ms * var(--vg-slow, 1)) calc(700ms * var(--vg-slow, 1)) ease-out both; }
 @keyframes vg-route { to { stroke-dashoffset: 0; } }
-#voyage.vg-in .vg-compass { animation: vg-spin 1600ms ease-out; transform-box: fill-box; }
+#voyage.vg-play .vg-compass { animation: vg-spin calc(1600ms * var(--vg-slow, 1)) calc(700ms * var(--vg-slow, 1)) ease-out both; transform-box: fill-box; transform-origin: center; }
 @keyframes vg-spin { from { rotate: -70deg; } to { rotate: 0deg; } }
-#voyage.vg-reduced, #voyage.vg-reduced * { transition: opacity 240ms ease !important; animation: none !important; }
+#voyage .vg-load { position: absolute; left: 50%; bottom: calc(12% + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); display: grid; gap: 5px; justify-items: center; min-width: 184px; max-width: calc(100vw - 32px); padding: 10px 18px 12px; background: #10201b; border: 2px solid #f2b33d; border-radius: 6px; color: #f3e9d2; font-family: "CL Sign", "Arial Black", sans-serif; box-shadow: 0 6px 0 rgba(0, 0, 0, 0.25); opacity: 0; }
+#voyage .vg-load b { font-size: 16px; line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+#voyage .vg-load span { font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: #f2b33d; }
+#voyage .vg-load i { display: block; width: 140px; height: 6px; background: #22423a; border-radius: 3px; overflow: hidden; }
+#voyage .vg-load em { display: block; width: 40%; height: 100%; background: #f2b33d; border-radius: 3px; animation: vg-bar 1100ms linear infinite; }
+@keyframes vg-bar { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+#voyage.vg-play .vg-load { animation: vg-load-in calc(320ms * var(--vg-slow, 1)) calc(1900ms * var(--vg-slow, 1)) ease-out both; }
+#voyage.vg-out .vg-load { opacity: 1; }
+#voyage.vg-reduced .vg-load { opacity: 1; }
+@keyframes vg-load-in { from { opacity: 0; transform: translate(-50%, 10px); } to { opacity: 1; transform: translate(-50%, 0); } }
+#voyage.vg-reduced, #voyage.vg-reduced * { transition: opacity 240ms ease !important; }
+#voyage.vg-reduced .vg-chart, #voyage.vg-reduced .vg-pin, #voyage.vg-reduced .vg-route, #voyage.vg-reduced .vg-compass, #voyage.vg-reduced .vg-load em { animation: none !important; }
 #voyage.vg-reduced .vg-pin { opacity: 1; }
-#voyage.vg-reduced .vg-chart { transform: none; }
+#voyage.vg-reduced .vg-route { stroke-dashoffset: 0; }
+#voyage.vg-reduced .vg-chart { transform: scale(1.4); }
 
 
 /* 0.139 · Auftrag antippen: sanftes Leuchten + Schild, bis einmal getippt (Layout bleibt) */
 #quest { position: relative; }
-#quest .quest-nudge { display: none; }
+.quest-nudge { display: none; }
 #quest[data-nudge="on"] .quest-main { animation: quest-glow 1.8s ease-in-out infinite; }
-#quest[data-nudge="on"] .quest-nudge {
-  display: block; position: absolute; left: 50%; bottom: 0; transform: translate(-50%, 62%);
-  z-index: 3; pointer-events: none; white-space: nowrap;
+.quest-nudge[data-on="on"] {
+  display: block; position: fixed; left: 8px; top: 0;
+  max-width: calc(100vw - 16px); box-sizing: border-box; text-align: center;
+  z-index: 6; pointer-events: none; white-space: normal;
   font: 400 11px/1 var(--cl-sign, inherit); letter-spacing: 0.04em; text-transform: uppercase;
   color: #10201b; background: #f2b33d; border: 2px solid #10201b; border-radius: 4px; padding: 5px 9px 5px 22px;
   box-shadow: 0 3px 0 rgba(16, 32, 27, 0.35);
   animation: quest-nudge-bob 1.8s ease-in-out infinite;
 }
-#quest[data-nudge="on"] .quest-nudge::before {
+.quest-nudge[data-on="on"]::before {
   content: ""; position: absolute; left: 8px; top: 50%; width: 0; height: 0; margin-top: -5px;
   border-left: 5px solid transparent; border-right: 5px solid transparent; border-bottom: 8px solid #10201b;
 }
-#quest[data-nudge="on"][data-collapsed="on"] .quest-nudge { display: none; }
-body[data-dive="on"] #quest .quest-nudge, body[data-park="on"] #quest .quest-nudge { display: none; }
+body[data-dive="on"] .quest-nudge, body[data-park="on"] .quest-nudge, body[data-look="shot"] .quest-nudge, body[data-voyage] .quest-nudge { display: none !important; }
 @keyframes quest-glow {
   0%, 100% { box-shadow: 0 0 0 0 rgba(242, 179, 61, 0); }
   50% { box-shadow: 0 0 0 3px rgba(242, 179, 61, 0.85), 0 0 18px 4px rgba(242, 179, 61, 0.45); }
 }
-@keyframes quest-nudge-bob { 0%, 100% { transform: translate(-50%, 62%); } 50% { transform: translate(-50%, 78%); } }
+@keyframes quest-nudge-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(4px); } }
 @media (prefers-reduced-motion: reduce) {
   #quest[data-nudge="on"] .quest-main { animation: none; box-shadow: 0 0 0 3px rgba(242, 179, 61, 0.85); }
-  #quest[data-nudge="on"] .quest-nudge { animation: none; }
+  .quest-nudge[data-on="on"] { animation: none; }
 }
 
 /* 0.139 · Park: Vorschau → ✓ Bauen (Daumenleiste über der Bauleiste) */
@@ -711,3 +735,25 @@ body[data-dive="on"] #quest .quest-nudge, body[data-park="on"] #quest .quest-nud
 
 /* 0.139 · Koop: Markierung setzen */
 #roster .roster-ping { display: block; width: 100%; min-height: 44px; margin: 6px 0 10px; border-radius: 8px; border: 2px solid #10201b; background: #f2b33d; color: #10201b; font: 400 14px/1 var(--cl-sign, inherit); letter-spacing: 0.03em; cursor: pointer; }
+
+/* 0.140 · Kein Text-Markieren / „Kopieren“-Menü bei langem Druck (iPhone). Eingabefelder bleiben markierbar. */
+html, body, #view, #park-canvas, button, #topbar, #dock, #rail, #inspector, #quest, #sea-panel, #park-view, .sheet {
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
+}
+html, body { touch-action: manipulation; }
+input, textarea, select, [contenteditable], #chat-log, .selectable {
+  -webkit-user-select: text; user-select: text; -webkit-touch-callout: default;
+}
+
+/* 0.140: Koop-Extras — reactions row in the roster, chips for reactions and milestones. */
+#roster .roster-react { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+#roster .roster-react button { min-height: 36px; padding: 0 10px; border-radius: 6px; border: 2px solid #f2b33d; background: #10201b; color: #f3e9d2; font: 400 13px/1 var(--cl-sign, inherit); letter-spacing: 0.03em; cursor: pointer; }
+#roster .roster-react button:active { background: #f2b33d; color: #10201b; }
+#roster .roster-follow[aria-pressed="true"] { background: #f2b33d; color: #10201b; }
+#coop-fx { position: fixed; left: 10px; bottom: calc(env(safe-area-inset-bottom, 0px) + 132px); z-index: 7; display: grid; gap: 6px; justify-items: start; max-width: min(78vw, 320px); pointer-events: none; }
+.coop-chip { display: flex; gap: 6px; align-items: baseline; padding: 6px 10px; background: #10201b; color: #f3e9d2; border: 2px solid var(--who, #f2b33d); border-left-width: 6px; border-radius: 6px; font-size: 13px; line-height: 1.25; box-shadow: 0 3px 0 rgba(0, 0, 0, 0.25); animation: coop-in 220ms ease-out both; transition: opacity 240ms ease; }
+.coop-chip b { font-family: var(--cl-sign, inherit); font-weight: 400; color: var(--who, #f2b33d); white-space: nowrap; }
+.coop-react span { font-family: var(--cl-sign, inherit); text-transform: uppercase; letter-spacing: 0.05em; }
+.coop-chip.out { opacity: 0; }
+@keyframes coop-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+body[data-dive="on"] #coop-fx, body[data-look="shot"] #coop-fx, body[data-voyage] #coop-fx { display: none; }
