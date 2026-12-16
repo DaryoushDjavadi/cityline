@@ -341,6 +341,18 @@ export function attachCityServer(io: Server): {
         socket.emit("commandResult", { id, ok: false, reason: "rejected", spent: 0, rejected: [] });
         return;
       }
+      // 0.139: the server says who built a boat or dives (never trust the client's name).
+      if (command.type === "sea" && "who" in command.sea) command.sea.who = joined.player.name;
+      // Steering, selling and scrapping stay with the boat's owner while they are in the room (diving is open to everyone).
+      if (command.type === "sea" && (command.sea.op === "move" || command.sea.op === "home" || command.sea.op === "sell" || command.sea.op === "scrap")) {
+        const boatId = command.sea.boat;
+        const boat = joined.room.city.progress?.sea?.boats.find((entry) => entry.id === boatId);
+        const me = joined.player.name;
+        if (boat && boat.owner !== me && joined.room.players.some((player) => player.name === boat.owner)) {
+          socket.emit("commandResult", { id, ok: false, reason: "sea_owner", spent: 0, applied: [], rejected: [] });
+          return;
+        }
+      }
       const owned = filterLocked(joined.room, joined.player.id, command);
       const result = applyCommand(joined.room.city, owned.command);
       if (result.applied.length > 0) refreshUtilities(joined.room.city);
@@ -352,7 +364,8 @@ export function attachCityServer(io: Server): {
       socket.emit("commandResult", { id, ...result });
       emitState(joined.room);
       broadcastLocks(joined.room);
-      if (result.applied.length > 0) {
+      const seaSave = command.type === "sea" && result.ok && command.sea.op !== "move" && command.sea.op !== "home" && command.sea.op !== "dive";
+      if (result.applied.length > 0 || seaSave) {
         if (joined.room.level) syncLevel(joined.room);
         else {
           joined.room.pristine = false;
@@ -642,7 +655,7 @@ function filterLocked(room: Room, playerId: string, command: Command): { command
       blocked,
     };
   }
-  if (command.type === "choose" || command.type === "relaxed" || command.type === "order" || command.type === "zoo" || command.type === "tourism") return { command, blocked: [] };
+  if (command.type === "choose" || command.type === "relaxed" || command.type === "order" || command.type === "zoo" || command.type === "sea" || command.type === "tourism") return { command, blocked: [] };
   if (command.type === "service" || command.type === "budget" || command.type === "gift" || command.type === "trade" || command.type === "farm" || command.type === "mine" || command.type === "station") {
     // The Erlebnispark covers 3×3 cells: a lock on any of them blocks placing it.
     if (command.type === "service" && command.kind === ServiceKind.Tierpark) {

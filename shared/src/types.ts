@@ -1,5 +1,6 @@
 import { cloneProgress, type CityProgress } from "./progressState.ts";
 import type { ZooOp } from "./zoo.ts";
+import type { SeaOp } from "./sea.ts";
 
 export const POWER_BIT = 1;
 export const WATER_BIT = 2;
@@ -166,6 +167,7 @@ export type Command =
   | { type: "relaxed"; on: boolean }
   | { type: "order"; slot: number; id: number; action: "deliver" | "skip" }
   | { type: "zoo"; zoo: ZooOp }
+  | { type: "sea"; sea: SeaOp }
   | { type: "tourism"; action: "track"; home: number; slot: number; role: "janitor" | "artist" | "mascot" | "ranger" }
   | { type: "tourism"; action: "post"; role: "janitor" | "artist" | "mascot" | "ranger" }
   | { type: "tourism"; action: "postcancel"; role: "janitor" | "artist" | "mascot" | "ranger" };

@@ -24,6 +24,10 @@ export interface WalkHost {
   escape?(): boolean;
   /** Walk mode ended (button, Escape, or the host closed). */
   ended(): void;
+  /** 0.139 Tauchen: swim in 3D between the floor and the surface (up/down keys and buttons). */
+  swim?: { floor(x: number, z: number): number; ceiling: number };
+  /** Label of the exit button (default "Beenden"). */
+  exitLabel?: string;
 }
 
 const LOOK_MOUSE = 0.0022;
@@ -31,6 +35,7 @@ const LOOK_TOUCH = 0.0042;
 const PITCH_MAX = 1.25;
 const STICK_R = 46;
 const WALK_KEYS = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "ShiftLeft", "ShiftRight"]);
+const SWIM_KEYS = new Set(["Space", "KeyE", "KeyQ", "KeyC"]);
 
 export class WalkMode {
   active = false;
@@ -45,6 +50,8 @@ export class WalkMode {
   private readonly keys = new Set<string>();
   private readonly looks = new Map<number, { x: number; y: number; sx: number; sy: number; t: number; moved: boolean; type: string }>();
   private stickPointer = -1;
+  /** Up/down buttons (touch): +1 rise, −1 sink. */
+  private vert = 0;
   private locked = false;
   private selfRelease = false;
   private canvas: HTMLCanvasElement | null = null;
@@ -54,16 +61,33 @@ export class WalkMode {
   private readonly note: HTMLElement;
   private readonly listeners: { target: EventTarget; type: string; fn: (event: any) => void; options: AddEventListenerOptions }[] = [];
 
-  constructor(private readonly host: WalkHost, where: "city" | "park") {
+  constructor(private readonly host: WalkHost, where: "city" | "park" | "dive") {
     this.hud = document.createElement("div");
     this.hud.id = `walk-hud-${where}`;
     this.hud.className = "walk-hud";
     this.hud.hidden = true;
     this.hud.innerHTML = `
-      <button type="button" class="walk-exit" aria-label="Zu Fuß beenden"><b>×</b><span>Beenden</span></button>
+      <button type="button" class="walk-exit" aria-label="${host.exitLabel ?? "Zu Fuß beenden"}"><b>${host.swim ? "↑" : "×"}</b><span>${host.exitLabel ?? "Beenden"}</span></button>
       <p class="walk-note" role="status"></p>
       <i class="walk-cross" aria-hidden="true"></i>
-      <div class="walk-stick" aria-label="Laufen"><i class="walk-knob"></i></div>`;
+      <div class="walk-stick" aria-label="${host.swim ? "Schwimmen" : "Laufen"}"><i class="walk-knob"></i></div>
+      ${host.swim ? '<div class="walk-vert"><button type="button" class="walk-up" aria-label="Aufsteigen">▲</button><button type="button" class="walk-down" aria-label="Abtauchen">▼</button></div>' : ""}`;
+    if (host.swim) this.hud.classList.add("swim");
+    for (const [sel, dir] of [[".walk-up", 1], [".walk-down", -1]] as const) {
+      const button = this.hud.querySelector(sel) as HTMLElement | null;
+      if (!button) continue;
+      button.addEventListener("pointerdown", (event) => {
+        this.vert = dir;
+        button.setPointerCapture(event.pointerId);
+        event.preventDefault();
+      });
+      const stop = () => {
+        if (this.vert === dir) this.vert = 0;
+      };
+      button.addEventListener("pointerup", stop);
+      button.addEventListener("pointercancel", stop);
+      button.addEventListener("lostpointercapture", stop);
+    }
     this.knob = this.hud.querySelector(".walk-knob") as HTMLElement;
     this.stick = this.hud.querySelector(".walk-stick") as HTMLElement;
     this.note = this.hud.querySelector(".walk-note") as HTMLElement;
@@ -158,6 +182,7 @@ export class WalkMode {
     this.releaseLock();
     this.keys.clear();
     this.looks.clear();
+    this.vert = 0;
     this.hud.hidden = true;
     this.hud.classList.remove("touched");
     delete document.body.dataset.walk;
@@ -213,7 +238,7 @@ export class WalkMode {
       this.exit();
       return;
     }
-    if (WALK_KEYS.has(event.code)) {
+    if (WALK_KEYS.has(event.code) || (this.host.swim && SWIM_KEYS.has(event.code))) {
       // Keep movement here; do not let the city RTS camera steal WASD.
       event.preventDefault();
       event.stopImmediatePropagation();
@@ -296,6 +321,25 @@ export class WalkMode {
     if (len > 1) {
       fwd /= len;
       side /= len;
+    }
+    const swim = this.host.swim;
+    if (swim) {
+      // 0.139: forward follows the view (look down + forward = dive), plus explicit up/down.
+      const run = this.keys.has("ShiftLeft") || this.keys.has("ShiftRight") ? 1.7 : 1;
+      const step = this.host.speed * run * dt;
+      const up = (this.keys.has("Space") || this.keys.has("KeyE") ? 1 : 0) - (this.keys.has("KeyC") || this.keys.has("KeyQ") ? 1 : 0) + this.vert;
+      const flat = Math.cos(this.pitch);
+      const sin = Math.sin(this.yaw);
+      const cos = Math.cos(this.yaw);
+      const dx = (-sin * fwd * flat + cos * side) * step;
+      const dz = (-cos * fwd * flat - sin * side) * step;
+      const parts = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.25));
+      for (let k = 0; k < parts; k += 1) this.slide(dx / parts, dz / parts);
+      this.y += (fwd * Math.sin(this.pitch) + Math.max(-1, Math.min(1, up)) * 0.85) * step;
+      const lo = swim.floor(this.x, this.z) + 0.7;
+      this.y = Math.min(swim.ceiling, Math.max(lo, this.y));
+      this.apply();
+      return;
     }
     if (len > 0.001) {
       const run = this.keys.has("ShiftLeft") || this.keys.has("ShiftRight") ? 1.9 : 1;

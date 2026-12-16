@@ -138,17 +138,23 @@ export function flatAtTile(flats: FlatRide[] | undefined, tile: number): FlatRid
   return null;
 }
 
-/** Why a 2×2 ride cannot go here (null = fine). Grid must already include other rides and habitats. */
+/**
+ * Why a 2×2 ride cannot go here (null = fine). Grid must already include other rides and habitats.
+ * 0.139: a path is no longer required to place it (Daryoush: build freely, connect later) — see flatHasPath.
+ */
 export function flatProblem(grid: Uint8Array, tile: number): string | null {
   const tiles = flatTiles(tile);
   if (tiles.length !== 4) return "flat_edge";
   if (tiles.some((entry) => grid[entry] !== TILE.grass)) return "flat_blocked";
-  const beside = flatSides(tile);
-  const path = beside.some((entry) => {
+  return null;
+}
+
+/** 0.139: does a path (or the gate) touch the ride? Only for the gentle "no path yet" hint. */
+export function flatHasPath(grid: Uint8Array, tile: number): boolean {
+  return flatSides(tile).some((entry) => {
     const code = grid[entry];
     return code === TILE.path || code === TILE.entrance;
   });
-  return path ? null : "flat_no_path";
 }
 
 export function rateFlat(kind: FlatKind, scenery = 0, view = 0): { excitement: number; intensity: number; nausea: number } {

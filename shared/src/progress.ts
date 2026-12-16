@@ -12,6 +12,7 @@ import { HAPPY_SMILE, houseHappiness, isWorkplace, nearBeach } from "./people.ts
 import { nextRand } from "./sim.ts";
 import { stepOrders } from "./orders.ts";
 import { stepZoo, zooMood } from "./zoo.ts";
+import { stepSea } from "./sea.ts";
 import { ServiceKind, Zone, type ApplyResult, type CityState } from "./types.ts";
 import { FIRST_EVENT_DELAY, ensureProgress, type ChallengeKind, type CityEffect, type CityProgress, type DailyChallenge, type EventId } from "./progressState.ts";
 
@@ -572,6 +573,7 @@ export function stepProgress(city: CityState): void {
   }
   stepOrders(city);
   stepZoo(city);
+  stepSea(city);
   if (p.seeded && city.tick % PROGRESS_EVERY !== 0) return;
   const m = cityMetrics(city);
   p.stats.mood = Math.round(m.mood * 10) / 10;

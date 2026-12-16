@@ -1,6 +1,7 @@
 /** Serializable progress state (no runtime imports, so types.ts can use it without cycles). */
 import type { CityState } from "./types.ts";
 import { cloneZoo, type ZooState } from "./zoo.ts";
+import { cloneSea, type SeaState } from "./sea.ts";
 
 export const FIRST_EVENT_DELAY = 360;
 export type ChallengeKind = "homes" | "pop" | "jobs" | "parks" | "trade" | "happy" | "roads";
@@ -92,6 +93,8 @@ export interface CityProgress {
   orders?: OrderBoard;
   /** Zoo: habitats' contents and animals. Missing on old saves (created on first step). */
   zoo?: ZooState;
+  /** 0.139: Forschungsboote, Fundstücke, Sammelbuch. Missing until the first boat. */
+  sea?: SeaState;
   /** Tourismuszentrum: trainees, reserve and job postings. Missing on old saves. */
   tourism?: {
     trainees: { home: number; slot: number; role?: "janitor" | "artist" | "mascot" | "ranger"; readyAt?: number }[];
@@ -176,6 +179,7 @@ export function cloneProgress(raw: unknown): CityProgress | undefined {
     challenge,
     ...(p.orders ? { orders: cloneOrders(p.orders) } : {}),
     ...(p.zoo ? { zoo: cloneZoo(p.zoo) } : {}),
+    ...(p.sea ? (() => { const sea = cloneSea(p.sea); return sea ? { sea } : {}; })() : {}),
     ...(p.tourism ? { tourism: copyTourism(p.tourism) } : {}),
   };
 }

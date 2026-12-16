@@ -137,6 +137,8 @@ export class RidePanel {
   private city: CityState | null = null;
   private coasterId = -1;
   private standTile = -1;
+  /** 0.139: "Verschieben" — the park view takes over with its preview + confirm bar. */
+  onMove: ((tile: number) => void) | null = null;
   private gateOn = false;
   editing = false;
   /** Piece shown in the preview (last hovered/used). */
@@ -790,7 +792,7 @@ export class RidePanel {
         <div class="zoo-chip"><small>Einnahmen</small><b>${euro.format(Math.round(flat.revenue))} €${live ? ` · ${euro.format(Math.round(live.revenue * PER_DAY))} €/Tag` : ""}</b></div>
       </div>${feedback}
       ${this.careBlock(flat)}
-      <div class="zoo-actions small"><button type="button" data-act="turn" title="Fahrgeschäft um 90° drehen">↻ Drehen</button><button type="button" data-act="delete" class="${this.confirmDelete ? "rp-danger" : ""}">${this.confirmDelete ? `Wirklich abreißen? (+${euro.format(refund)} €)` : "🧹 Abreißen"}</button></div>`);
+      <div class="zoo-actions small"><button type="button" data-act="turn" title="Fahrgeschäft um 90° drehen">↻ Drehen</button><button type="button" data-act="move" title="Fahrgeschäft an einen anderen Platz stellen (kostenlos)">⇄ Verschieben</button><button type="button" data-act="delete" class="${this.confirmDelete ? "rp-danger" : ""}">${this.confirmDelete ? `Wirklich abreißen? (+${euro.format(refund)} €)` : "🧹 Abreißen"}</button></div>`);
   }
 
   private renderGate(zoo: ZooState): void {
@@ -836,7 +838,7 @@ export class RidePanel {
         <div class="zoo-chip"><small>Schlange</small><b>${stat?.queue ? `${stat.queue} Wartende` : "keine"}</b></div>
       </div>
       ${this.priceBlock(price, info.price, "Preis einstellen")}
-      <div class="zoo-actions small"><button type="button" data-act="turn" title="Stand um 90° drehen, z. B. damit die Theke zum Weg zeigt">↻ Drehen</button></div>
+      <div class="zoo-actions small"><button type="button" data-act="turn" title="Stand um 90° drehen, z. B. damit die Theke zum Weg zeigt">↻ Drehen</button><button type="button" data-act="move" title="Stand an einen anderen Platz stellen (kostenlos, Preis bleibt)">⇄ Verschieben</button></div>
       <p class="rp-feedback">Letzte Minute: 🛒 ${seen.buys} ${seen.buys === 1 ? "Kauf" : "Käufe"}${seen.refused ? ` · 💸 ${seen.refused}× „Zu teuer“` : ""}</p>`);
   }
 
@@ -857,6 +859,13 @@ export class RidePanel {
     if (act !== "delete") this.confirmDelete = false;
     if (act === "rp-close") {
       this.hide();
+      this.hooks.sound("click");
+      return;
+    }
+    if (act === "move") {
+      const flat = this.currentFlat();
+      const tile = flat ? flat.tile : this.standTile;
+      if (tile >= 0) this.onMove?.(tile);
       this.hooks.sound("click");
       return;
     }
