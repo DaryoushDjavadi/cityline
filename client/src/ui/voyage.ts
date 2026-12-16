@@ -17,6 +17,15 @@ let onDone: (() => void) | null = null;
 import { coastPath } from "./coastPath.ts";
 
 let skipListener: ((event: Event) => void) | null = null;
+/** 0.141.1: when the real outline appeared, and whether the city outline already replaced an early one. */
+let islandAt = 0;
+let islandFinal = false;
+let outTimer = 0;
+const MIN_ISLAND_MS = 2000;
+
+export function voyageIslandShown(): boolean {
+  return active && hasIsland;
+}
 
 export function voyageActive(): boolean {
   return active;
@@ -24,11 +33,12 @@ export function voyageActive(): boolean {
 
 /** True while the chart still covers the game and waits for the city. */
 export function voyageHolding(): boolean {
-  return active && phase !== "out" && !(ready && played);
+  // 0.141.1: holds until the crossfade really starts (it may wait for the minimum island time).
+  return active && phase !== "out";
 }
 
 export function voyageNeedsIsland(): boolean {
-  return active && !hasIsland;
+  return active && !islandFinal;
 }
 
 function esc(text: string): string {
@@ -81,13 +91,39 @@ function chart(name: string): string {
 /** Draw the real coastline of the city (once per voyage). Returns false while there is no land yet. */
 export function setVoyageIsland(land: (x: number, y: number) => boolean, width: number, height: number): boolean {
   if (!active || !node) return true;
-  if (hasIsland) return true;
+  if (islandFinal) return true;
   const d = coastPath(land, width, height);
-  if (!d) return false;
+  if (!d) return hasIsland;
+  return showVoyagePath(d, true);
+}
+
+/**
+ * 0.141.1: show an outline — early from the cached outline / local save of this city, or the final one
+ * from the loaded city (which may correct an early outline, e.g. after land was filled in).
+ * Returns the path so the caller can cache it.
+ */
+export function showVoyagePath(d: string, final = false): boolean {
+  if (!active || !node) return false;
+  if (final) islandFinal = true;
+  const changed = !hasIsland || node.querySelector<SVGPathElement>(".vg-coast-land")?.getAttribute("d") !== d;
+  if (!changed) return true;
   hasIsland = true;
+  if (!islandAt) islandAt = performance.now();
+  node.classList.remove("vg-has-real");
+  void node.offsetWidth;
   for (const path of node.querySelectorAll<SVGPathElement>(".vg-real path")) path.setAttribute("d", d);
   node.classList.add("vg-has-real");
   return true;
+}
+
+/** Path currently shown (for caching per city). */
+export function voyageIslandPath(): string | null {
+  if (!active || !node || !hasIsland) return null;
+  return node.querySelector<SVGPathElement>(".vg-coast-land")?.getAttribute("d") || null;
+}
+
+export function voyageIslandIsFinal(): boolean {
+  return active && islandFinal;
 }
 
 /** The city is ready: let the game render its first frames under the chart, then crossfade. */
@@ -102,6 +138,19 @@ export function voyageFrame(): void {
   if (!active || phase === "out" || !ready || !played) return;
   framesAfterArrive += 1;
   if (framesAfterArrive < 3) return;
+  // 0.141.1: never crossfade right after the island appeared — keep it on screen at least 2 s.
+  if (hasIsland && !outTimer) {
+    const slowNow = Number((window as unknown as { __voyageSlow?: number }).__voyageSlow) || 1;
+    const wait = islandAt + MIN_ISLAND_MS * slowNow - performance.now();
+    if (wait > 0) {
+      outTimer = window.setTimeout(() => {
+        outTimer = 0;
+        voyageFrame();
+      }, wait);
+      timers.push(outTimer);
+      return;
+    }
+  }
   phase = "out";
   node?.classList.add("vg-out");
   // The poster stays behind the lobby only; the crossfade goes straight into the rendered island.
@@ -155,6 +204,9 @@ export function playVoyage(name: string, done: () => void): void {
   active = true;
   phase = "play";
   hasIsland = false;
+  islandAt = 0;
+  islandFinal = false;
+  outTimer = 0;
   ready = false;
   played = false;
   onDone = done;
