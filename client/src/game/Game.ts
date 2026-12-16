@@ -1024,16 +1024,6 @@ export class Game {
         for (const ghost of self.peerGhosts.values()) ghostCells += ghost.cells.length;
         return { ghostCells, followId: self.followId, cam: { x: self.camera.target.x, z: self.camera.target.z }, playerId: self.playerId };
       },
-      npcState(): unknown {
-        const v = self.view as unknown as { walkers: any[]; pedestrians: any[]; graph: Map<number, number[]>; shown: any; parking: any };
-        const city = v.shown;
-        return {
-          w: city?.width,
-          roads: city ? Array.from(city.roads) : [],
-          cars: v.walkers.map((c) => ({ id: c.id, from: c.from, to: c.to, t: c.t, x: c.x, z: c.z, goal: c.goal, route: c.route, stuck: c.stuck, parked: v.parking.isParked(c.id) })),
-          peds: v.pedestrians.map((c) => ({ id: c.id, from: c.from, to: c.to, t: c.t, x: c.x, z: c.z, goal: c.goal, stuck: c.stuck, wait: c.wait })),
-        };
-      },
       cityWidth(): number {
         return self.city.width;
       },

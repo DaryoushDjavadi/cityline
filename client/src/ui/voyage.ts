@@ -139,7 +139,9 @@ export function voyageFrame(): void {
   framesAfterArrive += 1;
   if (framesAfterArrive < 3) return;
   // 0.141.1: never crossfade right after the island appeared — keep it on screen at least 2 s.
-  if (hasIsland && !outTimer) {
+  // While the minimum-time timer runs, later frames must keep waiting (not fall through to the fade).
+  if (outTimer) return;
+  if (hasIsland) {
     const slowNow = Number((window as unknown as { __voyageSlow?: number }).__voyageSlow) || 1;
     const wait = islandAt + MIN_ISLAND_MS * slowNow - performance.now();
     if (wait > 0) {
