@@ -1954,8 +1954,22 @@ export class CityRenderer {
       const distSq = dx * dx + dz * dz;
       if (distSq >= CAR_GAP_SQ) continue;
       const ahead = dx * nx + dz * nz;
-      if (ahead > 0.2) return true;
-      if (Math.sqrt(distSq) < CAR_GAP * 0.55) return true;
+      const of = this.point(other.from);
+      const ot = this.point(other.to);
+      const ofx = ot.x - of.x;
+      const ofz = ot.z - of.z;
+      const olen = Math.hypot(ofx, ofz) || 1;
+      const sameWay = (ofx * nx + ofz * nz) / olen >= 0.5;
+      if (ahead > 0.2) {
+        // Following: wait for the car in front on the same lane.
+        if (sameWay) return true;
+        // 0.141.1: oncoming/crossing cars meeting at a junction used to block each other
+        // head-on forever. Only the car with the higher id gives way.
+        return walker.id > other.id;
+      }
+      // 0.141.1: overlapping cars side by side: only the one with the higher id waits;
+      // a car behind never blocks.
+      if (Math.sqrt(distSq) < CAR_GAP * 0.55 && Math.abs(ahead) <= 0.2 && walker.id > other.id) return true;
     }
     return false;
   }
@@ -2139,7 +2153,8 @@ export class CityRenderer {
       if (distSq >= PED_GAP_SQ) continue;
       const ahead = dx * nx + dz * nz;
       if (ahead > 0.15) return true;
-      if (Math.sqrt(distSq) < PED_GAP * 0.6) return true;
+      // 0.141.1: no mutual blocking of overlapping pedestrians; someone behind never blocks.
+      if (Math.sqrt(distSq) < PED_GAP * 0.6 && Math.abs(ahead) <= 0.15 && ped.id > other.id) return true;
     }
     return false;
   }
