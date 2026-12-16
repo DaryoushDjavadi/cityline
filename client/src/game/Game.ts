@@ -1517,7 +1517,7 @@ export class Game {
     this.view.lastUpdateMs = performance.now() - updateStart;
     if (this.walk.active && this.seaPanel.open) this.seaPanel.hide();
     this.seaLayer.update(this.city, dt, this.seaPanel.selected, this.seaDivers());
-    this.seaPanel.refresh(this.city, this.myName());
+    this.seaPanel.refresh(this.city, this.myName(), (owner) => this.foreignBoat(owner));
     this.view.render(this.camera.camera);
     this.tickDemoBuddy(time);
     this.paintPeerCursors();
@@ -2218,6 +2218,10 @@ export class Game {
       return;
     }
     if (cameraDrag && event.button === 0) {
+      if (!dragged && this.seaTap(event)) {
+        this.anchor = null;
+        return;
+      }
       if (!dragged && (this.panMode || this.orbitMode)) {
         if (this.tryZoomToBuilding()) {
           this.anchor = null;
@@ -4813,10 +4817,13 @@ export class Game {
 
   /** Inspect-mode tap: select a boat, or send the selected boat to a water spot. */
   private seaTap(event: PointerEvent): boolean {
-    // Taps on the sea panel / HUD bubble up to window: never treat them as a map tap.
-    if (event.target !== this.canvas) return false;
+    // Taps on real UI (panel, buttons, HUD) bubble up to window: never treat them as a map tap.
+    // 0.139.1: only skip actual controls — on iPhone the touch target can be a pass-through layer.
+    const target = event.target as Element | null;
+    if (target && target !== this.canvas && target.closest?.("button, input, select, textarea, a, label, #sea-panel, #sea-book, #inspector, #dock, #rail, #quest, #brief, #roster, #chat, #timebar, #lobby, #walk-ui, .sheet")) return false;
     const rect = this.canvas.getBoundingClientRect();
-    const id = this.seaLayer.pickBoat(this.camera.camera, event.clientX, event.clientY, rect);
+    const touch = event.pointerType === "touch" || event.pointerType === "pen";
+    const id = this.seaLayer.pickBoat(this.camera.camera, event.clientX, event.clientY, rect, touch ? 64 : 44);
     if (id >= 0) {
       playSfx("click");
       this.hud.hideInspect();

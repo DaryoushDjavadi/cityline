@@ -148,7 +148,7 @@ export class SeaPanel {
   }
 
   /** Re-render when something visible changed (cheap key check every frame). */
-  refresh(city: CityState, me: string): void {
+  refresh(city: CityState, me: string, foreign: (owner: string) => boolean = () => false): void {
     if (this.pendingBook) {
       this.pendingBook = false;
       this.renderBook(city);
@@ -166,7 +166,9 @@ export class SeaPanel {
     const moving = boat.path.length > 0;
     const value = boat.hold.reduce((sum, id) => sum + itemPrice(id), 0);
     const armed = performance.now() - this.scrapArmed < 3000;
-    const key = [boat.id, ready, Math.ceil((boat.readyAt - city.tick) / 2), moving, boat.diver, boat.hold.join(","), atHarbor, this.sonarLine, armed, Math.round(boat.x / 8), Math.round(boat.z / 8)].join("|");
+    // 0.139.1: a teammate's boat (owner in the room) shows info only; steering stays with them.
+    const theirs = foreign(boat.owner);
+    const key = [theirs, boat.id, ready, Math.ceil((boat.readyAt - city.tick) / 2), moving, boat.diver, boat.hold.join(","), atHarbor, this.sonarLine, armed, Math.round(boat.x / 8), Math.round(boat.z / 8)].join("|");
     if (key === this.lastKey) return;
     this.lastKey = key;
     const depth = boatDepth(city, boat);
@@ -177,8 +179,8 @@ export class SeaPanel {
         : moving
           ? "Fährt zum Ziel …"
           : atHarbor
-            ? "Liegt am Hafen. Tippe aufs Wasser, um hinauszufahren."
-            : "Liegt still. Tauchen oder weiterfahren.";
+            ? theirs ? "Liegt am Hafen." : "Liegt am Hafen. Tippe aufs Wasser, um hinauszufahren."
+            : theirs ? "Liegt still." : "Liegt still. Tauchen oder weiterfahren.";
     const counts = new Map<string, number>();
     for (const id of boat.hold) counts.set(id, (counts.get(id) ?? 0) + 1);
     const chips = [...counts].map(([id, n]) => `<li><b>${n}×</b> ${itemName(id)} <i>${euro(itemPrice(id) * n)}</i></li>`).join("");
@@ -192,6 +194,7 @@ export class SeaPanel {
         <button type="button" class="sea-x" data-act="close" aria-label="Schließen">×</button>
       </header>
       <p class="sea-status ${!ready ? "wait" : moving ? "move" : "idle"}">${status}</p>
+      ${theirs ? `<p class="sea-hint">Boot von ${escapeHtml(boat.owner)} – steuern, verkaufen und verschrotten kann nur ${escapeHtml(boat.owner)}. Mittauchen geht.</p>` : ""}
       <div class="sea-stats">
         <span class="${full ? "bad" : ""}"><em>Laderaum</em><b>${boat.hold.length}/${HOLD_MAX}</b></span>
         <span><em>Wert</em><b>${euro(value)}</b></span>
@@ -203,14 +206,14 @@ export class SeaPanel {
       <div class="sea-actions">
         <button type="button" class="cl-primary sea-dive" data-act="dive" ${canDive ? "" : "disabled"}><b>Tauchen</b><span>${diveHint}</span></button>
         ${atHarbor
-          ? `<button type="button" class="sea-sell" data-act="sell" ${boat.hold.length && !boat.diver ? "" : "disabled"}><b>Verkaufen</b><span>${boat.hold.length ? "+" + euro(value) : "nichts an Bord"}</span></button>`
-          : `<button type="button" class="sea-home" data-act="home" ${ready && !boat.diver ? "" : "disabled"}><b>Zum Hafen</b><span>${harbor ? Math.round(harbor.dist) + " m · dort verkaufen" : "kein Hafen"}</span></button>`}
+          ? `<button type="button" class="sea-sell" data-act="sell" ${boat.hold.length && !boat.diver && !theirs ? "" : "disabled"}><b>Verkaufen</b><span>${boat.hold.length ? "+" + euro(value) : "nichts an Bord"}</span></button>`
+          : `<button type="button" class="sea-home" data-act="home" ${ready && !boat.diver && !theirs ? "" : "disabled"}><b>Zum Hafen</b><span>${harbor ? Math.round(harbor.dist) + " m · dort verkaufen" : "kein Hafen"}</span></button>`}
         <button type="button" class="sea-sonar" data-act="sonar" ${ready ? "" : "disabled"}><b>Sonar</b><span>Fische & Funde orten</span></button>
         <button type="button" class="sea-bookbtn" data-act="book"><b>Sammelbuch</b><span>${bookProgress(city)}</span></button>
       </div>
       ${this.sonarLine ? `<p class="sea-sonar-line" role="status">${escapeHtml(this.sonarLine)}</p>` : ""}
-      <p class="sea-foot">${moving || boat.diver ? "" : "Tippe aufs Wasser: Das Boot fährt um Land herum dorthin."}
-        <button type="button" class="sea-scrap" data-act="scrap" ${boat.diver ? "disabled" : ""}>${armed ? `Wirklich verschrotten? +${euro(BOAT_COST / 2)}` : "Verschrotten"}</button></p>`;
+      <p class="sea-foot">${moving || boat.diver || theirs ? "" : "Tippe aufs Wasser: Das Boot fährt um Land herum dorthin."}
+        <button type="button" class="sea-scrap" data-act="scrap" ${boat.diver || theirs ? "disabled" : ""}>${armed ? `Wirklich verschrotten? +${euro(BOAT_COST / 2)}` : "Verschrotten"}</button></p>`;
   }
 
   private renderBook(city: CityState): void {

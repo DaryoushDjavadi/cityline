@@ -7,6 +7,15 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.139.1",
+    at: "16. Dez 2026, 01:27 Uhr",
+    title: "Forschungsboot lässt sich wieder antippen",
+    items: [
+      "Forschungsboot: Antippen wählt jetzt das Boot statt des Feldes darunter, auch mit der Hand (Verschieben) und auf dem iPhone. Der Tippbereich ist großzügig (mindestens Daumenbreite), das Bootsfenster mit Steuerung geht sofort auf.",
+      "Koop: Boote von Mitspielern lassen sich ebenfalls antippen und zeigen ihre Infos. Steuern, Verkaufen und Verschrotten bleiben beim Besitzer, Mittauchen geht.",
+    ],
+  },
+  {
     version: "0.139",
     at: "16. Dez 2026, 01:07 Uhr",
     title: "Forschungsboot und Tauchen, runde Küsten, Park mit Vorschau und Verschieben, Seekarten-Übergang, besserer Koop",
