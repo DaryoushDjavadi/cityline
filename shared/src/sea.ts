@@ -467,6 +467,48 @@ export function boatBerth(city: CityState, harbor: number): { x: number; z: numb
   return best ? { x: best.x, z: best.z } : null;
 }
 
+/**
+ * 0.139.2: where a new research boat appears — 2–3 tiles out on free open water, seaward of the
+ * berth, so it is easy to see and tap instead of hiding next to the quay. Falls back to a closer
+ * spot, then to the berth, if there is no room (and stays within selling range of the harbour).
+ */
+export function boatSpawnSpot(city: CityState, harbor: number, ignoreBoat = -1): { x: number; z: number } | null {
+  const berth = boatBerth(city, harbor);
+  if (!berth) return null;
+  const hw = cellToWorld(city, harbor % city.width, (harbor / city.width) | 0);
+  let dx = berth.x - hw.x;
+  let dz = berth.z - hw.z;
+  const len = Math.hypot(dx, dz);
+  if (len < 0.01) return berth;
+  dx /= len;
+  dz /= len;
+  const sea = city.progress?.sea;
+  const others = (sea?.boats ?? []).filter((b) => b.id !== ignoreBoat);
+  const water = (x: number, z: number) => waterCellAt(city, x, z) >= 0;
+  const open = (x: number, z: number) => {
+    // centre and a ring of 4 units around it on water, and the straight line from the berth clear
+    if (!water(x, z)) return false;
+    for (let k = 0; k < 8; k += 1) {
+      const a = (k / 8) * Math.PI * 2;
+      if (!water(x + Math.cos(a) * 4, z + Math.sin(a) * 4)) return false;
+    }
+    if (!clearWater(city, berth.x, berth.z, x, z)) return false;
+    if (others.some((b) => Math.hypot(b.x - x, b.z - z) < 7)) return false;
+    return Math.hypot(x - berth.x, z - berth.z) <= SELL_RANGE - 4;
+  };
+  const angles = [0, 0.35, -0.35, 0.7, -0.7, 1.05, -1.05];
+  for (const dist of [26, 22, 30, 18, 14]) {
+    for (const a of angles) {
+      const ca = Math.cos(a);
+      const sa = Math.sin(a);
+      const x = berth.x + (dx * ca - dz * sa) * dist;
+      const z = berth.z + (dx * sa + dz * ca) * dist;
+      if (open(x, z)) return { x, z };
+    }
+  }
+  return berth;
+}
+
 /** Why a boat can't be built here (null = it can). */
 export function boatBlockReason(city: CityState, harbor: number): string | null {
   if (city.services[harbor] !== HARBOR) return "Nur am Hafen.";
@@ -502,7 +544,7 @@ export function applySea(city: CityState, op: SeaOp): ApplyResult {
   if (op.op === "build") {
     const reason = boatBlockReason(city, op.harbor);
     if (reason) return fail(reason === "Zu wenig Geld." ? "funds" : "sea_boat");
-    const berth = boatBerth(city, op.harbor)!;
+    const berth = boatSpawnSpot(city, op.harbor) ?? boatBerth(city, op.harbor)!;
     city.funds -= BOAT_COST;
     sea.boats.push({ id: sea.seq++, owner: op.who.slice(0, 24) || "Crew", home: op.harbor, x: berth.x, z: berth.z, heading: 0, path: [], readyAt: city.tick + BOAT_BUILD_TICKS, hold: [], diver: "", lastCatch: 0 });
     city.revision += 1;

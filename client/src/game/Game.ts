@@ -564,6 +564,14 @@ export class Game {
   private readonly touchPoints: TouchPoint[] = [];
   private pinched = false;
   private inspectDown: { x: number; y: number } | null = null;
+  /**
+   * 0.139.2: where the current single-pointer gesture started on the map (null = not on the map).
+   * Tap vs. drag is judged from this gesture only — camera.didDrag() stays true after an earlier
+   * finger pan in Lupe mode (inspect never calls camera.begin on pointerdown), which made every
+   * later boat tap fall through to the tile selection.
+   */
+  private tapDownAt: { x: number; y: number; id: number } | null = null;
+  private tapMovedFar = false;
   private lastCursor = 0;
   private readonly remoteCursors = new Map<string, { name: string; x: number; z: number }>();
   private readonly cursorNdc = new THREE.Vector3();
@@ -2076,6 +2084,11 @@ export class Game {
 
   private onPointerDown(event: PointerEvent): void {
     this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (this.pointers.size >= 2) this.tapDownAt = null;
+    else {
+      this.tapDownAt = { x: event.clientX, y: event.clientY, id: event.pointerId };
+      this.tapMovedFar = false;
+    }
     if (this.pointers.size >= 2) {
       this.clearWalkHold();
       this.cancelStroke(false);
@@ -2139,6 +2152,7 @@ export class Game {
 
   private onPointerMove(event: PointerEvent): void {
     if (this.pointers.has(event.pointerId)) this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (this.tapDownAt && this.tapDownAt.id === event.pointerId && Math.hypot(event.clientX - this.tapDownAt.x, event.clientY - this.tapDownAt.y) >= 12) this.tapMovedFar = true;
     if (this.twoFinger.active && this.pointers.size >= 2) {
       this.clearWalkHold();
       this.movePinch();
@@ -2208,7 +2222,9 @@ export class Game {
       return;
     }
     const cameraDrag = this.camera.isDragging();
-    const dragged = this.camera.didDrag();
+    // 0.139.2: judge this gesture only (see tapDownAt). A release without a map press is never a tap.
+    const dragged = this.tapMovedFar || !this.tapDownAt || this.tapDownAt.id !== event.pointerId;
+    this.tapDownAt = null;
     this.camera.end();
     this.inspectDown = null;
     if (this.walkMenuArmed) {
@@ -2255,6 +2271,14 @@ export class Game {
     }
     if (!this.building) return;
     this.building = false;
+    // 0.139.2: with a build tool still active, a tap on a research boat opens the boat instead of building.
+    if (event.button === 0 && !dragged && this.boatUnderTap(event)) {
+      this.cancelStroke(false);
+      this.anchor = null;
+      this.setTool("inspect");
+      this.seaTap(event);
+      return;
+    }
     const now = performance.now();
     if (now - this.lastBuildTap < 340) {
       this.lastBuildTap = 0;
@@ -4791,6 +4815,10 @@ export class Game {
     this.focus = null;
     this.flash(`Forschungsboot im Bau, fertig in ${BOAT_BUILD_TICKS / 2} s. Dann aufs Wasser tippen, um hinzufahren.`);
     this.seaPanel.show(id);
+    // 0.139.2: leave any build tool / pan mode so the next tap on the boat can select it.
+    if (this.tool !== "inspect") this.setTool("inspect");
+    if (this.panMode) this.setPanMode(false);
+    if (this.orbitMode) this.setOrbitMode(false);
     const boat = this.seaBoat(id);
     if (boat) this.camera.lookAt(boat.x, boat.z);
   }
@@ -4813,6 +4841,13 @@ export class Game {
 
   private seaDivers(): { x: number; z: number }[] {
     return this.netPeers.filter((player) => (player.doing ?? "").startsWith("Taucht")).map((player) => ({ x: player.lookX, z: player.lookZ }));
+  }
+
+  /** True if a tap lands on a research boat (generous finger radius). */
+  private boatUnderTap(event: PointerEvent): boolean {
+    const rect = this.canvas.getBoundingClientRect();
+    const touch = event.pointerType === "touch" || event.pointerType === "pen";
+    return this.seaLayer.pickBoat(this.camera.camera, event.clientX, event.clientY, rect, touch ? 64 : 44) >= 0;
   }
 
   /** Inspect-mode tap: select a boat, or send the selected boat to a water spot. */
