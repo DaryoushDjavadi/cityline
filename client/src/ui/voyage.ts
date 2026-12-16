@@ -14,6 +14,8 @@ let ready = false;
 let played = false;
 let timers: number[] = [];
 let onDone: (() => void) | null = null;
+import { coastPath } from "./coastPath.ts";
+
 let skipListener: ((event: Event) => void) | null = null;
 
 export function voyageActive(): boolean {
@@ -52,8 +54,14 @@ function chart(name: string): string {
   <g class="vg-ph">
     <path d="${PLACEHOLDER}" fill="#f3e9d2" stroke="#c9b98f" stroke-width="3"/>
   </g>
-  <image class="vg-real" x="104" y="104" width="192" height="192" href="" preserveAspectRatio="xMidYMid meet"/>
-  <path d="M30 380 C80 340 96 300 140 290 S 180 262 194 238" fill="none" stroke="#e2452b" stroke-width="3" stroke-dasharray="7 7" class="vg-route"/>
+  <g class="vg-real" transform="translate(100 100) scale(2)">
+    <path class="vg-coast-glow" d="" fill="none" stroke="#f3e9d2" stroke-width="7" stroke-opacity="0.16" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
+    <path class="vg-coast-sand" d="" fill="none" stroke="#c9b98f" stroke-width="5" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
+    <path class="vg-coast-land" d="" fill="#f3e9d2" fill-rule="evenodd" stroke="none"/>
+    <path class="vg-coast-line" d="" fill="none" stroke="#e9dcb8" stroke-width="1.2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
+    <path class="vg-coast-shine" d="" fill="none" stroke="#fffaf0" stroke-width="2.2" stroke-linecap="round" pathLength="100" vector-effect="non-scaling-stroke"/>
+  </g>
+  <path d="M30 380 C80 340 96 300 140 290 S 180 262 194 238" fill="none" stroke="#e2452b" stroke-width="3" stroke-dasharray="7 7" class="vg-route" pathLength="300"/>
   <g class="vg-compass" transform="translate(52 72)" fill="none" stroke="#f3e9d2" stroke-opacity="0.75">
     <circle r="24"/><circle r="17" stroke-opacity="0.4"/>
     <path d="M0-30L5 0 0 30-5 0Z" fill="#f2b33d" stroke="none"/><path d="M-30 0L0 4 30 0 0-4Z" fill="#f3e9d2" fill-opacity="0.5" stroke="none"/>
@@ -70,68 +78,16 @@ function chart(name: string): string {
 </svg>`;
 }
 
-/**
- * Soft silhouette of the land (terrain != water) as a PNG data URL: one pixel per cell, upscaled with
- * smoothing, then thresholded into a paper fill with a sand rim. ~65k pixels, a few ms once per load.
- */
-function islandImage(land: (x: number, y: number) => boolean, width: number, height: number): string | null {
-  const small = document.createElement("canvas");
-  small.width = width + 4;
-  small.height = height + 4;
-  const sctx = small.getContext("2d");
-  if (!sctx) return null;
-  const img = sctx.createImageData(small.width, small.height);
-  let count = 0;
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
-      if (!land(x, y)) continue;
-      const o = ((y + 2) * small.width + x + 2) * 4;
-      img.data[o] = img.data[o + 1] = img.data[o + 2] = img.data[o + 3] = 255;
-      count += 1;
-    }
-  }
-  if (count === 0) return null;
-  sctx.putImageData(img, 0, 0);
-  const size = 512;
-  const big = document.createElement("canvas");
-  big.width = size;
-  big.height = size;
-  const ctx = big.getContext("2d", { willReadFrequently: true });
-  if (!ctx) return null;
-  const scale = size / Math.max(small.width, small.height);
-  const dw = small.width * scale;
-  const dh = small.height * scale;
-  ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = "high";
-  ctx.filter = `blur(${Math.max(1.5, scale * 0.45)}px)`;
-  ctx.drawImage(small, (size - dw) / 2, (size - dh) / 2, dw, dh);
-  ctx.filter = "none";
-  const data = ctx.getImageData(0, 0, size, size);
-  const px = data.data;
-  for (let i = 0; i < px.length; i += 4) {
-    const a = px[i + 3];
-    if (a > 132) {
-      px[i] = 0xf3; px[i + 1] = 0xe9; px[i + 2] = 0xd2; px[i + 3] = 255;
-    } else if (a > 92) {
-      px[i] = 0xc9; px[i + 1] = 0xb9; px[i + 2] = 0x8f; px[i + 3] = 255;
-    } else {
-      px[i + 3] = 0;
-    }
-  }
-  ctx.putImageData(data, 0, 0);
-  return big.toDataURL("image/png");
-}
-
-/** Swap the placeholder island for the real outline of the city (once per voyage). */
-export function setVoyageIsland(land: (x: number, y: number) => boolean, width: number, height: number): void {
-  if (!active || hasIsland || !node) return;
+/** Draw the real coastline of the city (once per voyage). Returns false while there is no land yet. */
+export function setVoyageIsland(land: (x: number, y: number) => boolean, width: number, height: number): boolean {
+  if (!active || !node) return true;
+  if (hasIsland) return true;
+  const d = coastPath(land, width, height);
+  if (!d) return false;
   hasIsland = true;
-  const url = islandImage(land, width, height);
-  if (!url) return;
-  const image = node.querySelector<SVGImageElement>(".vg-real");
-  if (!image) return;
-  image.setAttribute("href", url);
+  for (const path of node.querySelectorAll<SVGPathElement>(".vg-real path")) path.setAttribute("d", d);
   node.classList.add("vg-has-real");
+  return true;
 }
 
 /** The city is ready: let the game render its first frames under the chart, then crossfade. */

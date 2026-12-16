@@ -564,6 +564,47 @@ export function maintenanceCost(city: CityState): number {
   return total;
 }
 
+/**
+ * 0.141: city running costs — the economy grew far too fast (8 small houses ≈ 7k € a day, jobs and
+ * quests on top). Roads, power/water lines and buildings cost upkeep that grows with the town, so a
+ * bigger city earns noticeably less per day while the first streets and houses stay cheap.
+ */
+export const CITY_UPKEEP = { freeRoads: 14, road: 0.6, freeLines: 20, line: 0.4, home: 1.6, work: 1.4 } as const;
+
+export const SIZE_TAX = { from: 48, half: 240, floor: 0.5 } as const;
+
+/** 1 up to 48 Einwohner, then 48/(48+Einwohner-48) scaled, never below 0.5. */
+export function sizeTaxFactor(city: CityState): number {
+  let pop = 0;
+  for (let index = 0; index < city.levels.length; index += 1) {
+    if (city.zones[index] === Zone.Residential && city.levels[index] > 0) pop += city.levels[index] * 12;
+  }
+  if (pop <= SIZE_TAX.from) return 1;
+  return Math.max(SIZE_TAX.floor, SIZE_TAX.half / (SIZE_TAX.half + pop - SIZE_TAX.from));
+}
+
+export function cityUpkeep(city: CityState): number {
+  let roads = 0;
+  let lines = 0;
+  let homes = 0;
+  let works = 0;
+  for (let index = 0; index < city.levels.length; index += 1) {
+    if (city.roads[index]) roads += 1;
+    if (city.lines[index]) lines += 1;
+    if (city.pipes?.[index]) lines += 1;
+    if (city.levels[index] > 0) {
+      if (city.zones[index] === Zone.Residential) homes += city.levels[index];
+      else if (city.zones[index] !== Zone.None) works += city.levels[index];
+    }
+  }
+  const total =
+    Math.max(0, roads - CITY_UPKEEP.freeRoads) * CITY_UPKEEP.road +
+    Math.max(0, lines - CITY_UPKEEP.freeLines) * CITY_UPKEEP.line +
+    homes * CITY_UPKEEP.home +
+    works * CITY_UPKEEP.work;
+  return Math.round(total);
+}
+
 export function cityLedger(city: CityState): { income: number; upkeep: number } {
   const clinics = coverage(city, ServiceKind.Clinic);
   const parks = coverage(city, ServiceKind.Park);
@@ -618,8 +659,10 @@ export function cityLedger(city: CityState): { income: number; upkeep: number } 
   // Monorail: ticket income (not boosted by landmarks) and running costs.
   const rail = railBooks(city);
   return {
-    income: Math.floor(applyBoost(city, income) + (zoo?.income ?? 0) + rail.income),
-    upkeep: maintenanceCost(city) + Math.round(zoo?.cost ?? 0) + rail.upkeep,
+    // 0.141: from Dorf (48 Einwohner) on, taxes per building sink gently with city size (big cities
+    // earn less per house), so money grows slower later without touching the first small town.
+    income: Math.floor(applyBoost(city, income) * sizeTaxFactor(city) + (zoo?.income ?? 0) + rail.income),
+    upkeep: maintenanceCost(city) + Math.round(zoo?.cost ?? 0) + rail.upkeep + cityUpkeep(city),
   };
 }
 

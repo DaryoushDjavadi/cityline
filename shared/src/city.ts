@@ -1,4 +1,4 @@
-import { chooseEvent, landmarkBlock } from "./progress.ts";
+import { chooseEvent, landmarkBlock, populationOf, RANKS, rankFor } from "./progress.ts";
 import { buildingInfo, readBudget, refundForLevel, serviceInfo } from "./catalog.ts";
 import {
   ensureBeaches,
@@ -47,11 +47,18 @@ import {
   type ZoneId,
 } from "./types.ts";
 
+/** 0.141: rank index that unlocks the Erlebnispark (2 = Dorf, 48 Einwohner). */
+export const TIERPARK_RANK = 2;
+
 /** Tierpark: one per city, not in levels; the old habitat kinds are built inside the park now. */
 export function tierparkBlock(city: CityState, kind: number): string | null {
   if (isHabitatKind(kind)) return "Gehege baust du jetzt im Erlebnispark: Erlebnispark bauen, anklicken und „Erlebnispark betreten“.";
   if (kind !== ServiceKind.Tierpark) return null;
   if (city.progress?.off) return "Den Erlebnispark gibt es nur in freien Städten, nicht in Levels.";
+  // 0.141: not from the start — opens with rank "Dorf" (48 Einwohner), like the harbour.
+  if (Math.max(city.progress?.rank ?? 0, rankFor(populationOf(city))) < TIERPARK_RANK) {
+    return `Den Erlebnispark gibt es ab Rang ${RANKS[TIERPARK_RANK].name} (${RANKS[TIERPARK_RANK].at} Einwohner).`;
+  }
   for (let index = 0; index < city.services.length; index += 1) {
     if (city.services[index] === kind) return "Es gibt schon einen Erlebnispark. Gehege und Wege baust du darin.";
   }
