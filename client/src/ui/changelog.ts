@@ -7,6 +7,16 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.139.2",
+    at: "16. Dez 2026, 02:00 Uhr",
+    title: "Forschungsboot lässt sich auf dem iPhone antippen, Boot liegt weiter draußen",
+    items: [
+      "Forschungsboot: Nach dem Verschieben der Karte mit dem Finger (Lupe) galt der nächste Tipp intern noch als Ziehen. Deshalb wählte ein Tipp aufs Boot nur das Feld darunter. Jetzt zählt nur die aktuelle Berührung: Das Bootsfenster geht auch nach dem Schieben auf.",
+      "Ist noch ein Bauwerkzeug aktiv, öffnet ein Tipp aufs Boot das Boot statt zu bauen und wechselt zur Lupe. Nach dem Bau des Bootes ist die Lupe aktiv und das neue Boot ausgewählt.",
+      "Neue Forschungsboote erscheinen 2–3 Felder weiter draußen auf freiem Wasser statt direkt am Steg. Ist dort kein Platz, rücken sie näher an den Steg.",
+    ],
+  },
+  {
     version: "0.139.1",
     at: "16. Dez 2026, 01:27 Uhr",
     title: "Forschungsboot lässt sich wieder antippen",
