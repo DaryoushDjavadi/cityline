@@ -7,6 +7,28 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.139",
+    at: "16. Dez 2026, 01:07 Uhr",
+    title: "Forschungsboot und Tauchen, runde Küsten, Park mit Vorschau und Verschieben, Seekarten-Übergang, besserer Koop",
+    items: [
+      "Forschungsboot: Am Hafen für 5.000 € bauen (kurze Bauzeit, bis zu 2 pro Hafen). Boot antippen (goldener Ring), dann Wasser antippen: es fährt um Land herum dorthin. Mehrere Boote, nur auf dem Wasser. Echolot zeigt, was unter dem Boot schwimmt.",
+      "Tauchen: Steht das Boot, geht es mit „Tauchen“ in die Ich-Sicht unter Wasser, Steuerung wie Zu Fuß plus ▲▼ zum Auf- und Abtauchen (Luft vorerst unbegrenzt). „Auftauchen“ bringt dich zurück an Bord.",
+      "Unterwasserwelt: Nebel mit Tiefenverlauf, Lichtstrahlen und Lichtnetz am Grund, Schwebeteilchen, Sand, Felsen, Seegras, Tang, Korallen und Fächer je nach Tiefe, Fischschwärme je nach Tiefe und Gegend, ein Wrack, Amphoren und Truhen an Felsen. Auf dem iPhone 11 sparsam gebaut.",
+      "Harpune: Zielen und schießen, Fische fliehen, Treffer landen im Laderaum (12 Plätze). Schätze glitzern und werden beim Näherschwimmen geborgen. Am Hafen verkaufen (Fisch 12–240 €, Schätze 420–3.200 €), jeder Fund kommt ins Sammelbuch. Fische und Schätze kommen langsam wieder.",
+      "Hai: Kreist erst sichtbar mit Warnung, dann schubst er dich zurück an Bord. Kein Tod, der Fang bleibt. Nahe am Boot bist du sicher.",
+      "Von oben sieht man, wo viele Fische sind: kräuselndes Wasser, dunkle Schatten, kreisende Möwen und springende Fische.",
+      "Koop: Boote und Taucher sehen alle (Server entscheidet, bis 4 Spieler). Steuern und Verkaufen darf der Besitzer, tauchen dürfen alle. Namensschilder mit Tätigkeit über den Mitspielern („Taucht im Meer“, „Baut …“). Neu: „Schau hier! · Markierung setzen“ im Spielerfenster setzt für alle eine rote Markierung mit Ton, „Anschauen“ springt hin.",
+      "Küste: Ecken und Kanten der Land-Platten an der Küste sind jetzt abgerundet und abgeschrägt, mit weichem Licht statt harter Treppenstufen und einer leicht unregelmäßigen Uferlinie. Bauen, Hafen und Aufschütten bleiben aufs Feld genau.",
+      "Übergang ins Spiel: Beim Tippen auf eine Stadt gleiten die Tafeln weg, das Riesenrad-Plakat kommt näher, eine Seekarte mit Kompass und Schild „<Stadt>“ zoomt auf deine Insel und geht in „<Stadt> wird geladen …“ und die Aufbauwelle über (ca. 2 s, Antippen überspringt, „Bewegung reduzieren“ blendet nur).",
+      "Park: Erst Vorschau, dann bauen. Stände, Fahrgeschäfte, Bänke, Deko und Gehege zeigen beim Antippen einen Geist samt Größe („1×1“, „2×2“, „5×5“) und eine Leiste „✕ / ↻ / ✓ Bauen“ am Daumen (Enter/Esc am Rechner). Woanders tippen verschiebt die Vorschau. Rot mit Grund, wenn es nicht geht („Hier steht schon etwas“, „Schiene zu niedrig“, „Zu nah am Rand“, „Zu wenig Geld“). Ohne Weg daneben gibt es nur einen sanften Hinweis, gebaut werden darf trotzdem (auch Fahrgeschäfte brauchen keinen Weg mehr zum Platzieren).",
+      "Park: Verschieben. „⇄ Verschieben“ im Infofenster von Stand oder Fahrgeschäft oder das ⇄-Werkzeug (auch für Bänke und Deko): neuen Platz antippen, ✓ Hier hin. Kostenlos, Preise und Werte bleiben. Wege, Achterbahnschienen und Gehege bleiben stehen.",
+      "Park: Stände (Essen, Getränke, Souvenirs, Toiletten) zeigen mit der Theke jetzt zum Weg statt davon weg.",
+      "Alle Gebäude leiten Strom und Wasser an Nachbarn weiter: auch Kraftwerk (Wasser), Wasserwerk (Strom), Laternen (jetzt auch Wasser), Erlebnispark-Teile, Hafen, Flughafen, Parkplätze, Parks und alle öffentlichen Gebäude. Jedes Werk bleibt Quelle für seine eigene Versorgung, Kapazitäten bleiben gleich.",
+      "Schwarzes Brett: Steht in einer neuen Stadt neben der Straße und schaut zu ihr, nie mehr quer auf der Fahrbahn. Wird darüber gebaut, rückt es von selbst weiter.",
+      "Neues Spiel: Der Auftrag oben leuchtet sanft mit dem Schild „Tippen für deine erste Aufgabe“, bis er einmal angetippt wurde.",
+    ],
+  },
+  {
     version: "0.138.1",
     at: "15. Dez 2026, 23:46 Uhr",
     title: "Autos parken wirklich, Laternen zurück, weiches Nachtlicht, neues Meer, neues Park-Baumenü, Intro und Ladeübergang",

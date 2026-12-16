@@ -64,7 +64,10 @@ import {
   coasterLayout,
   dragLine,
   flatAtTile,
+  flatHasPath,
   flatProblem,
+  PARK_OBJECTS,
+  inPark,
   flatRideRefs,
   flatTiles,
   parkRides,
@@ -291,6 +294,12 @@ export class ParkView {
   private wide = false;
   private hover = -1;
   private drag: { start: number; tile: number } | null = null;
+  /** 0.139: placement waits for "✓ Bauen" — the spot (or dragged range) being previewed. */
+  private pending: { start: number; end: number } | null = null;
+  /** 0.139: "Verschieben" — the stand/bench/ride being moved (same preview + confirm). */
+  private moving: { from: number; kind: ParkObject | null; flat: FlatKind | null; id: number } | null = null;
+  private confirmBar: HTMLElement | null = null;
+  private movePick = false;
   private pan: { x: number; y: number; moved: boolean; orbit: boolean; touch: boolean; armed: boolean; holdX: number; holdY: number } | null = null;
   private readonly pointers = new Map<number, { x: number; y: number }>();
   /** Two-finger gesture (incremental pinch/twist/tilt/pan, shared with the city). */
@@ -467,6 +476,7 @@ export class ParkView {
         requestAnimationFrame(() => this.updateInset());
       },
     });
+    this.ridePanel.onMove = (tile) => this.startMove(tile);
     this.guestPanel = new GuestPanel({
       sound: (cue) => this.hooks.sound(cue),
       follow: () => {},
@@ -529,7 +539,8 @@ export class ParkView {
       if (event.key === "Escape" || (event.key === "Backspace" && !this.ridePanel.editing)) {
         // One step per press: start pick → ride → editor → tool → statistics → panels → back to the city.
         event.preventDefault();
-        if (this.walkMenu.open) this.walkMenu.hide();
+        if (this.pending || this.moving) this.cancelPending();
+        else if (this.walkMenu.open) this.walkMenu.hide();
         else if (this.walkStart.open) this.cancelWalkStart();
         else if (this.scene.ridingId >= 0) this.stopRide();
         else if (this.ridePanel.editing) this.ridePanel.setEditing(false);
@@ -541,6 +552,11 @@ export class ParkView {
         else if (this.statsOpen) this.toggleStats(false);
         else if (document.body.dataset.zoo === "on") this.hooks.closeHabitat();
         else if (event.key === "Escape") this.close();
+        return;
+      }
+      if (event.key === "Enter" && this.pending && !this.ridePanel.editing) {
+        event.preventDefault();
+        this.commitPending();
         return;
       }
       if (this.ridePanel.editing && this.ridePanel.handleEditorKey(event)) return;
@@ -555,7 +571,7 @@ export class ParkView {
       if (turnKey && (this.tool === "coaster" || bpOf(this.tool))) {
         this.stationDir = (this.stationDir + 1) % 4;
         this.preview();
-      } else if (turnKey && this.rotatesTool()) {
+      } else if (turnKey && (this.rotatesTool() || this.moving)) {
         this.turnBuild();
       }
       if (this.scene.ridingId >= 0) {
@@ -1360,7 +1376,7 @@ export class ParkView {
       const tile = scene.pick(event.clientX, event.clientY).tile;
       if (this.drag) {
         if (tile >= 0) this.drag.tile = tile;
-      } else this.hover = tile;
+      } else if (!this.pending) this.hover = tile;
       this.preview();
     });
     const end = (event: PointerEvent) => {
@@ -1376,7 +1392,10 @@ export class ParkView {
       if (this.drag) {
         const drag = this.drag;
         this.drag = null;
-        if (event.type === "pointerup") this.commitDrag(drag.start, drag.tile);
+        if (event.type === "pointerup") {
+          if (this.placeable()) this.setPending(drag.start, drag.tile);
+          else this.commitDrag(drag.start, drag.tile);
+        }
         this.preview();
         return;
       }
@@ -1391,7 +1410,7 @@ export class ParkView {
     canvas.addEventListener("pointerup", end);
     canvas.addEventListener("pointercancel", end);
     canvas.addEventListener("pointerleave", () => {
-      if (this.drag || this.pointers.size) return;
+      if (this.drag || this.pointers.size || this.pending) return;
       this.hover = -1;
       this.spot = null;
       this.buildPreview();
@@ -1413,6 +1432,17 @@ export class ParkView {
     }
     if (this.hooks.build() && this.buildClick(clientX, clientY)) return;
     const tile = scene.pick(clientX, clientY).tile;
+    if (this.movePick && !this.moving) {
+      this.movePick = false;
+      this.renderBuild();
+      if (tile >= 0) this.startMove(tile);
+      if (!this.moving) this.notice("Hier steht nichts, das sich verschieben lässt (Wege, Bahnen und Gehege bleiben stehen).");
+      return;
+    }
+    if (tile >= 0 && (this.moving || (this.tool && (isFlat(this.tool) || isHabitat(this.tool))))) {
+      this.setPending(tile, tile);
+      return;
+    }
     if (this.tool === "rotate") {
       if (tile >= 0) this.turnExisting(tile);
       return;
@@ -1894,8 +1924,27 @@ export class ParkView {
   }
 
   private preview(): void {
+    this.previewInner();
+    this.renderConfirm();
+  }
+
+  private previewInner(): void {
     const scene = this.scene;
     if (!scene) return;
+    if (this.moving && this.pending) {
+      const status = this.pendingStatus();
+      const ok = !!status?.ok;
+      scene.coasters.setStationGhost(-1, 0, false);
+      if (this.moving.flat) {
+        const anchor = this.flatAnchor(this.pending.start);
+        scene.setGhost(flatTiles(anchor).map((tile) => ({ tile, ok })), null);
+        scene.flats.setGhost(this.moving.flat, anchor, ok, this.buildRot ?? 0);
+      } else {
+        scene.flats.setGhost(null, -1, false);
+        scene.setGhost([{ tile: this.pending.start, ok }], null, this.moving.kind as Exclude<ParkObject, "path">, this.buildRot ?? undefined);
+      }
+      return;
+    }
     if (this.walkStart.open) {
       scene.coasters.setStationGhost(-1, 0, false);
       scene.flats.setGhost(null, -1, false);
@@ -1985,7 +2034,7 @@ export class ParkView {
       scene.setGhost(tiles.map((tile) => ({ tile, ok })), null);
       return;
     }
-    const cells = this.drag ? this.dragCells(this.drag.start, this.drag.tile) : this.hover >= 0 ? [this.hover] : [];
+    const cells = this.drag ? this.dragCells(this.drag.start, this.drag.tile) : this.pending ? this.dragCells(this.pending.start, this.pending.end) : this.hover >= 0 ? [this.hover] : [];
     const clearance = zoo ? trackClearance(parkRides(zoo)) : null;
     const object = tool === "clear" || tool === "path" || tool === "entrance" ? null : (tool as Exclude<ParkObject, "path">);
     const ghostRot = object && cells.length === 1 ? this.buildRot ?? autoRot(grid, cells[0]) : undefined;
@@ -2120,7 +2169,14 @@ export class ParkView {
       this.hooks.sound("demolish");
     } else if (act === "select") this.setTool(null);
     else if (act === "clear") this.setTool(this.tool === "clear" ? null : "clear");
-    else if (act === "rotate-tool") {
+    else if (act === "move-tool") {
+      const on = !this.movePick;
+      this.setTool(null);
+      this.cancelPending();
+      this.movePick = on;
+      if (on) this.notice("Verschieben: tippe auf einen Stand, eine Bank, Deko oder ein Fahrgeschäft.");
+      this.renderBuild();
+    } else if (act === "rotate-tool") {
       this.setTool(this.tool === "rotate" ? null : "rotate");
       this.hooks.sound("click");
     }
@@ -2151,10 +2207,193 @@ export class ParkView {
       this.guestPanel.hide();
     }
     this.drag = null;
+    this.pending = null;
+    if (tool) {
+      this.moving = null;
+      this.movePick = false;
+    }
     this.renderBuild();
     this.renderHint();
+    // 0.139: show the footprint at once — mobile parks the ghost mid-screen with the confirm bar,
+    // desktop starts it there and then follows the mouse.
+    if (this.placeable() && this.scene) {
+      const mid = this.scene.pick(window.innerWidth / 2, window.innerHeight * 0.42).tile;
+      if (mid >= 0) {
+        this.hover = mid;
+        if (window.matchMedia("(pointer: coarse)").matches) this.pending = { start: mid, end: mid };
+      }
+    }
     this.preview();
     this.overlay.dataset.tool = tool ?? "select";
+  }
+
+  /** 0.139: tools that place a stand, ride, bench, decoration or enclosure (preview → ✓ Bauen). */
+  private placeable(): boolean {
+    const tool = this.tool;
+    if (!tool || typeof tool !== "string") return false;
+    if (isFlat(tool) || isHabitat(tool)) return true;
+    if (tool === "path" || tool === "entrance" || tool === "clear" || tool === "rotate" || tool === "coaster" || isAct(tool) || bpOf(tool)) return false;
+    return (PARK_OBJECTS as readonly string[]).includes(tool);
+  }
+
+  private setPending(start: number, end: number): void {
+    this.pending = { start, end };
+    this.hover = start;
+    this.hooks.sound("click");
+    this.preview();
+  }
+
+  private cancelPending(): void {
+    const wasMove = !!this.moving;
+    this.pending = null;
+    this.moving = null;
+    this.hover = -1;
+    if (wasMove) this.buildRot = null;
+    this.preview();
+    this.renderHint();
+  }
+
+  /** Start moving a placed stand / bench / decoration or a flat ride (from its info window). */
+  startMove(tile: number): void {
+    const zoo = this.zoo();
+    if (!zoo?.park) return;
+    const flat = flatAtTile(zoo.flats, tile);
+    const grid = this.grid();
+    if (flat) {
+      this.setTool(null);
+      this.moving = { from: flat.tile, kind: null, flat: flat.kind, id: flat.id };
+      this.buildRot = flat.rot ?? 0;
+    } else {
+      const code = tileAt(zoo.park, tile);
+      const kind = (PARK_OBJECTS as readonly ParkObject[]).find((entry) => PARK_INFO[entry].code === code && entry !== "path" && entry !== "entrance");
+      if (!kind || !grid) return;
+      this.setTool(null);
+      this.moving = { from: tile, kind, flat: null, id: -1 };
+      this.buildRot = ROTATABLE.includes(kind) ? objectRot(zoo.park, grid, tile) : null;
+    }
+    this.ridePanel.hide();
+    this.pending = { start: this.moving.from, end: this.moving.from };
+    this.hover = this.moving.from;
+    this.notice("Verschieben: neuen Platz antippen, dann ✓ Hier hin.");
+    this.preview();
+  }
+
+  /** What the pending placement would do: fits?, the blocking reason, a gentle hint, size, price. */
+  private pendingStatus(): { ok: boolean; reason: string; hint: string; size: string; name: string; cost: number } | null {
+    const pending = this.pending;
+    const grid0 = this.grid();
+    const zoo = this.zoo();
+    if (!pending || !grid0 || !zoo?.park) return null;
+    const funds = this.city?.funds ?? 0;
+    const moving = this.moving;
+    const grid = new Uint8Array(grid0);
+    if (moving?.flat) for (const tile of flatTiles(moving.from)) grid[tile] = TILE.grass;
+    if (moving?.kind) grid[moving.from] = TILE.grass;
+    const flatKind = moving?.flat ?? (this.tool ? flatKindOf(this.tool) : null);
+    if (flatKind) {
+      const anchor = this.flatAnchor(pending.start);
+      const problem = flatProblem(grid, anchor);
+      const cost = moving ? 0 : FLAT_INFO[flatKind].cost;
+      const reason = problem === "flat_edge" ? "Zu nah am Rand" : problem ? "Zu wenig Platz – hier steht schon etwas" : funds < cost ? "Zu wenig Geld" : "";
+      const hint = !reason && !flatHasPath(grid, anchor) ? "Noch kein Weg – Gäste kommen nicht hin" : "";
+      return { ok: !reason, reason, hint, size: "2×2", name: FLAT_INFO[flatKind].name, cost };
+    }
+    const tool = this.tool;
+    if (tool && isHabitat(tool)) {
+      const anchor = this.anchorFor(pending.start);
+      const fits = habitatFits(anchor);
+      const free = fits && habitatTiles(anchor).every((tile) => grid[tile] === TILE.grass);
+      const cost = costOf(tool);
+      const reason = !fits ? "Passt hier nicht in den Park" : !free ? "Zu wenig Platz – hier steht schon etwas" : funds < cost ? "Zu wenig Geld" : "";
+      return { ok: !reason, reason, hint: "", size: "5×5", name: HABITAT_INFO[tool].short, cost };
+    }
+    const kind = moving?.kind ?? (this.placeable() ? (tool as ParkObject) : null);
+    if (!kind) return null;
+    const cells = moving ? [pending.start] : this.dragCells(pending.start, pending.end);
+    const clearance = trackClearance(parkRides(zoo));
+    const free = cells.filter((tile) => canBuildAt(zoo.park!, grid, clearance, tile, kind));
+    const cost = moving ? 0 : free.length * PARK_INFO[kind].cost;
+    const underTrack = cells.some((tile) => grid[tile] === TILE.coaster);
+    const reason = free.length === 0 ? (underTrack ? "Schiene zu niedrig" : "Hier steht schon etwas") : funds < cost ? "Zu wenig Geld" : "";
+    let hint = "";
+    if (!reason && free.length < cells.length) hint = `${free.length} von ${cells.length} Feldern frei`;
+    const needsGuests = kind === "food" || kind === "drink" || kind === "souvenir" || kind === "toilet" || kind === "bench" || kind === "bin";
+    if (!reason && !hint && needsGuests && free.length === 1) {
+      const { x, y } = parkXY(free[0]!);
+      const near = [[0, 1], [0, -1], [1, 0], [-1, 0]].some(([dx, dy]) => inPark(x + dx!, y + dy!) && walkable(grid[parkIndex(x + dx!, y + dy!)]));
+      if (!near) hint = "Noch kein Weg – Gäste kommen nicht hin";
+    }
+    const xs = cells.map((tile) => parkXY(tile).x);
+    const ys = cells.map((tile) => parkXY(tile).y);
+    const size = `${Math.max(...xs) - Math.min(...xs) + 1}×${Math.max(...ys) - Math.min(...ys) + 1}`;
+    return { ok: !reason, reason, hint, size, name: PARK_INFO[kind].name, cost };
+  }
+
+  private renderConfirm(): void {
+    const status = this.pendingStatus();
+    if (!status) {
+      if (this.confirmBar) this.confirmBar.hidden = true;
+      return;
+    }
+    if (!this.confirmBar) {
+      const bar = document.createElement("div");
+      bar.id = "pk-confirm";
+      bar.setAttribute("role", "group");
+      bar.addEventListener("pointerdown", (event) => event.stopPropagation());
+      bar.addEventListener("click", (event) => {
+        const act = (event.target as HTMLElement).closest<HTMLElement>("[data-pc]")?.dataset.pc;
+        if (act === "ok") this.commitPending();
+        else if (act === "no") this.cancelPending();
+        else if (act === "rot") this.turnBuild();
+      });
+      this.overlay.append(bar);
+      this.confirmBar = bar;
+    }
+    const turn = this.moving ? !!this.moving.flat || (this.moving.kind ? ROTATABLE.includes(this.moving.kind) : false) : this.rotatesTool();
+    const label = this.moving ? "✓ Hier hin" : `✓ Bauen${status.cost ? " · " + euro.format(status.cost) + " €" : ""}`;
+    const line = status.reason || status.hint || (this.moving ? "Neuen Platz antippen" : "Passt. Woanders tippen verschiebt die Vorschau.");
+    setHtml(this.confirmBar, `<div class="pc-info"><b class="pc-size">${status.size}</b><span class="pc-name">${status.name}</span><small class="pc-line ${status.reason ? "bad" : status.hint ? "warn" : "good"}">${line}</small></div>`
+      + `<button type="button" class="pc-no" data-pc="no" aria-label="Abbrechen">✕</button>`
+      + (turn ? `<button type="button" class="pc-rot" data-pc="rot" aria-label="Drehen">↻</button>` : "")
+      + `<button type="button" class="pc-ok" data-pc="ok" ${status.ok ? "" : "disabled"}>${label}</button>`);
+    this.confirmBar.dataset.state = status.reason ? "bad" : "ok";
+    this.confirmBar.hidden = false;
+    // Sit right above the build bar (its height changes with tabs / folding).
+    const build = this.overlay.querySelector<HTMLElement>(".pk-build");
+    const top = build && build.offsetParent ? build.getBoundingClientRect().top : window.innerHeight - 250;
+    this.confirmBar.style.bottom = Math.max(12, window.innerHeight - top + 10) + "px";
+  }
+
+  private commitPending(): void {
+    const pending = this.pending;
+    const status = this.pendingStatus();
+    if (!pending || !status) return;
+    if (!status.ok) {
+      this.hooks.sound("reject");
+      this.notice(status.reason);
+      return;
+    }
+    const moving = this.moving;
+    const tool = this.tool;
+    if (moving) {
+      const to = moving.flat ? this.flatAnchor(pending.start) : pending.start;
+      this.hooks.command({ op: "pmove", from: moving.from, to, ...(this.buildRot !== null ? { rot: this.buildRot } : {}) });
+      this.hooks.sound("place");
+      this.moving = null;
+      this.buildRot = null;
+    } else if (tool && flatKindOf(tool)) {
+      const anchor = this.flatAnchor(pending.start);
+      this.pendingFlat = anchor;
+      this.hooks.command({ op: "fplace", kind: flatKindOf(tool)!, tile: anchor, ...(this.buildRot !== null && this.buildRot > 0 ? { rot: this.buildRot } : {}) });
+      this.hooks.sound("place");
+    } else if (tool && isHabitat(tool)) {
+      this.hooks.command({ op: "pbuild", kind: tool, cells: [this.anchorFor(pending.start)] });
+      this.hooks.sound("place");
+    } else {
+      this.commitDrag(pending.start, pending.end);
+    }
+    this.pending = null;
+    this.preview();
   }
 
   private toggleStats(open: boolean): void {
@@ -2749,7 +2988,7 @@ export class ParkView {
       ...TABS.map((entry) => tabBtn(entry.id, toolIcon(entry.icon), entry.label, !isRecent && entry.id === tab.id)),
     ].join("");
     // Drehen / Abriss sit in the info line (always one tap away, the tab row stays short on phones).
-    const tools = `<button type="button" class="pk-act pk-icon${this.tool === "rotate" ? " on" : ""}" data-act="rotate-tool" aria-pressed="${this.tool === "rotate"}" aria-label="Gebautes drehen" title="Gebautes drehen: Stand, Bank, Toilette oder Fahrgeschäft antippen (je 90°)">↻</button><button type="button" class="pk-act pk-icon${this.tool === "clear" ? " on" : ""}" data-act="clear" aria-pressed="${this.tool === "clear"}" aria-label="Abriss" title="Abreißen (antippen oder Fläche ziehen)">${toolIcon("clear")}</button>`;
+    const tools = `<button type="button" class="pk-act pk-icon${this.movePick ? " on" : ""}" data-act="move-tool" aria-pressed="${this.movePick}" aria-label="Verschieben" title="Verschieben – Stand, Bank, Deko oder Fahrgeschäft antippen, neuen Platz wählen, bestätigen. Kostenlos.">⇄</button><button type="button" class="pk-act pk-icon${this.tool === "rotate" ? " on" : ""}" data-act="rotate-tool" aria-pressed="${this.tool === "rotate"}" aria-label="Gebautes drehen" title="Gebautes drehen: Stand, Bank, Toilette oder Fahrgeschäft antippen (je 90°)">↻</button><button type="button" class="pk-act pk-icon${this.tool === "clear" ? " on" : ""}" data-act="clear" aria-pressed="${this.tool === "clear"}" aria-label="Abriss" title="Abreißen (antippen oder Fläche ziehen)">${toolIcon("clear")}</button>`;
     const zooNow = this.zoo();
     const tile = (kind: PkItem) => {
       const cost = costOf(kind);

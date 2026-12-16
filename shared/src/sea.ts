@@ -1,0 +1,625 @@
+/**
+ * 0.139: Forschungsboote und Tauchen. Boats are built at a harbour, sail on water cells (BFS path,
+ * string-pulled), stop, and a diver goes down next to the boat. Catches and finds go into the boat's
+ * hold and are sold at a harbour; the city keeps a shared collection book. Everything that changes
+ * money or the shared world (boats, hold, taken treasure, book) is server-authoritative; fish swimming
+ * around is client-side scenery seeded from the same deterministic spots.
+ */
+import type { ApplyResult, CityState } from "./types.ts";
+import { CELL_SIZE, cellToWorld } from "./grid.ts";
+
+// Plain numbers on purpose (types.ts → progressState.ts → sea.ts would be an import cycle at runtime).
+const HARBOR = 11;
+const WATER = 1;
+
+export const BOAT_COST = 5000;
+/** Build time in sim ticks (2 ticks ≈ 1 s at 1×). */
+export const BOAT_BUILD_TICKS = 16;
+export const BOATS_PER_HARBOR = 2;
+export const BOATS_MAX = 6;
+export const HOLD_MAX = 12;
+/** World units per tick while sailing (≈ 1.4 cells per second at 1×). */
+export const BOAT_SPEED = 7;
+/** Taken treasure comes back after about 10 minutes (1×). */
+export const TREASURE_RESPAWN = 1200;
+/** A diver may surface this far (world units) from the boat; treasure must be within it. */
+export const DIVE_RADIUS = 120;
+/** Sell at a harbour when the boat is within this many world units of it. */
+export const SELL_RANGE = 34;
+
+export interface ResearchBoat {
+  id: number;
+  /** Player who built it (shown on the boat). */
+  owner: string;
+  /** Harbour cell it belongs to. */
+  home: number;
+  x: number;
+  z: number;
+  heading: number;
+  /** Remaining waypoints in world units (x, z pairs). */
+  path: number[];
+  readyAt: number;
+  /** Catches and finds (species / find ids) waiting to be sold. */
+  hold: string[];
+  /** Name of the player diving from this boat (empty = nobody). */
+  diver: string;
+  lastCatch: number;
+}
+
+export interface SeaState {
+  seq: number;
+  boats: ResearchBoat[];
+  /** Treasure id → tick when it is back. */
+  taken: Record<string, number>;
+  /** Collection book: species / find kind → how many the city ever brought up. */
+  book: Record<string, number>;
+  /** Money earned from the sea so far. */
+  earned: number;
+}
+
+export type SeaOp =
+  | { op: "build"; harbor: number; who: string }
+  | { op: "move"; boat: number; x: number; z: number }
+  | { op: "home"; boat: number }
+  | { op: "dive"; boat: number; who: string; on: boolean }
+  | { op: "catch"; boat: number; species: string }
+  | { op: "find"; boat: number; id: string }
+  | { op: "sell"; boat: number }
+  | { op: "scrap"; boat: number };
+
+// ------------------------------------------------------------------ species & finds
+
+export type Band = "shallow" | "mid" | "deep";
+
+export interface Species {
+  id: string;
+  name: string;
+  band: Band;
+  price: number;
+  /** Body length in world units. */
+  size: number;
+  /** Body colour, belly / stripe colour. */
+  color: number;
+  accent: number;
+  /** Swims in schools of this size range. */
+  school: [number, number];
+  /** Fast fish flee harder (and are harder to hit). */
+  speed: number;
+  blurb: string;
+}
+
+export const SEA_SPECIES: readonly Species[] = [
+  { id: "sardine", name: "Sardine", band: "shallow", price: 12, size: 0.32, color: 0x7d9db4, accent: 0xd8e6ee, school: [10, 16], speed: 1.3, blurb: "Silbern, in großen Schwärmen knapp unter der Oberfläche." },
+  { id: "doktor", name: "Doktorfisch", band: "shallow", price: 45, size: 0.45, color: 0x2f6fd0, accent: 0xf2c94c, school: [3, 6], speed: 1.0, blurb: "Leuchtend blau, knabbert Algen an Steinen und Korallen." },
+  { id: "clown", name: "Clownfisch", band: "shallow", price: 38, size: 0.3, color: 0xf0782a, accent: 0xffffff, school: [2, 4], speed: 0.8, blurb: "Bleibt nah an Korallen und Seegras." },
+  { id: "papagei", name: "Papageifisch", band: "shallow", price: 70, size: 0.7, color: 0x35b59a, accent: 0xe86fa8, school: [1, 3], speed: 0.9, blurb: "Kräftiger Schnabel, frisst Korallenkalk." },
+  { id: "makrele", name: "Makrele", band: "mid", price: 28, size: 0.55, color: 0x3d6f73, accent: 0xc9d8d4, school: [8, 14], speed: 1.4, blurb: "Schnelle Schwärme im offenen Wasser." },
+  { id: "dorade", name: "Dorade", band: "mid", price: 60, size: 0.6, color: 0xa9b3b8, accent: 0xe8c25a, school: [3, 6], speed: 1.0, blurb: "Goldenes Band zwischen den Augen." },
+  { id: "zackenbarsch", name: "Zackenbarsch", band: "mid", price: 130, size: 1.1, color: 0x7a5a3c, accent: 0xc9a36a, school: [1, 2], speed: 0.6, blurb: "Groß und neugierig, wohnt zwischen Felsen." },
+  { id: "rochen", name: "Rochen", band: "mid", price: 160, size: 1.4, color: 0x5c6670, accent: 0xd9d4c4, school: [1, 1], speed: 0.7, blurb: "Gleitet flach über den Sand." },
+  { id: "kabeljau", name: "Kabeljau", band: "deep", price: 95, size: 0.95, color: 0x6e7f5a, accent: 0xdedccb, school: [2, 5], speed: 0.8, blurb: "Kühles, tiefes Wasser." },
+  { id: "thunfisch", name: "Thunfisch", band: "deep", price: 240, size: 1.5, color: 0x24395a, accent: 0xc8d2da, school: [3, 5], speed: 1.6, blurb: "Der Schnellste im Meer. Schwer zu treffen." },
+  { id: "seeteufel", name: "Seeteufel", band: "deep", price: 190, size: 1.0, color: 0x5a4a3a, accent: 0x8f7a5e, school: [1, 1], speed: 0.5, blurb: "Liegt getarnt am Grund des Wracks." },
+];
+
+export type FindKind = "amphore" | "truhe" | "glocke";
+
+export const FINDS: Record<FindKind, { name: string; price: number; blurb: string }> = {
+  amphore: { name: "Amphore", price: 420, blurb: "Alte Tonkrüge, oft zwischen Felsen im flachen Wasser." },
+  truhe: { name: "Schatztruhe", price: 1600, blurb: "Eisenbeschlagen, mit Münzen. Liegt gern in der Tiefe." },
+  glocke: { name: "Schiffsglocke", price: 3200, blurb: "Hängt noch am Wrack. Ein Stück Inselgeschichte." },
+};
+
+export const speciesById = (id: string): Species | undefined => SEA_SPECIES.find((entry) => entry.id === id);
+
+export function itemPrice(id: string): number {
+  const fish = speciesById(id);
+  if (fish) return fish.price;
+  const find = FINDS[id as FindKind];
+  return find ? find.price : 0;
+}
+
+export function itemName(id: string): string {
+  return speciesById(id)?.name ?? FINDS[id as FindKind]?.name ?? id;
+}
+
+// ------------------------------------------------------------------ geometry
+
+/** Distance to the nearest land per water cell (in cells, 1 = right at the shore); 0 on land. */
+export function shoreDistance(city: CityState): Uint8Array {
+  const count = city.width * city.height;
+  const out = new Uint8Array(count);
+  const queue: number[] = [];
+  for (let index = 0; index < count; index += 1) {
+    if (city.terrain[index] !== WATER) continue;
+    const x = index % city.width;
+    const y = (index / city.width) | 0;
+    let shore = false;
+    for (let dy = -1; dy <= 1 && !shore; dy += 1) {
+      for (let dx = -1; dx <= 1; dx += 1) {
+        const nx = x + dx;
+        const ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= city.width || ny >= city.height) continue;
+        if (city.terrain[ny * city.width + nx] !== WATER) {
+          shore = true;
+          break;
+        }
+      }
+    }
+    if (shore) {
+      out[index] = 1;
+      queue.push(index);
+    }
+  }
+  for (let head = 0; head < queue.length; head += 1) {
+    const index = queue[head]!;
+    const x = index % city.width;
+    const y = (index / city.width) | 0;
+    const next = out[index]! + 1;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      const nx = x + dx;
+      const ny = y + dy;
+      if (nx < 0 || ny < 0 || nx >= city.width || ny >= city.height) continue;
+      const n = ny * city.width + nx;
+      if (city.terrain[n] !== WATER || out[n] !== 0) continue;
+      out[n] = Math.min(250, next);
+      queue.push(n);
+    }
+  }
+  // Water touching the map edge is open sea: treat it as deep.
+  for (let index = 0; index < count; index += 1) {
+    if (city.terrain[index] !== WATER) continue;
+    const x = index % city.width;
+    const y = (index / city.width) | 0;
+    const edge = Math.min(x, y, city.width - 1 - x, city.height - 1 - y);
+    if (edge < 3) out[index] = Math.max(out[index]!, 5 + (3 - edge) * 2);
+  }
+  return out;
+}
+
+/** Seabed depth (world units below the surface) for a shore distance. */
+export function depthFor(shore: number): number {
+  if (shore <= 0) return 0;
+  return Math.min(17, 2.2 + (shore - 1) * 2.6);
+}
+
+export function bandFor(depth: number): Band {
+  return depth < 5 ? "shallow" : depth < 9.5 ? "mid" : "deep";
+}
+
+function isWaterAt(city: CityState, x: number, z: number): boolean {
+  const cx = Math.floor(x / CELL_SIZE + city.width / 2);
+  const cy = Math.floor(z / CELL_SIZE + city.height / 2);
+  if (cx < 0 || cy < 0 || cx >= city.width || cy >= city.height) return false;
+  return city.terrain[cy * city.width + cx] === WATER;
+}
+
+/** Water cell under a world point, or −1. */
+export function waterCellAt(city: CityState, x: number, z: number): number {
+  const cx = Math.floor(x / CELL_SIZE + city.width / 2);
+  const cy = Math.floor(z / CELL_SIZE + city.height / 2);
+  if (cx < 0 || cy < 0 || cx >= city.width || cy >= city.height) return -1;
+  const index = cy * city.width + cx;
+  return city.terrain[index] === WATER ? index : -1;
+}
+
+/** Straight segment stays on water (sampled every 2.5 units, with a little side clearance). */
+export function clearWater(city: CityState, x0: number, z0: number, x1: number, z1: number): boolean {
+  const len = Math.hypot(x1 - x0, z1 - z0);
+  const steps = Math.max(1, Math.ceil(len / 2.5));
+  const nx = len > 0 ? -(z1 - z0) / len : 0;
+  const nz = len > 0 ? (x1 - x0) / len : 0;
+  for (let step = 0; step <= steps; step += 1) {
+    const t = step / steps;
+    const px = x0 + (x1 - x0) * t;
+    const pz = z0 + (z1 - z0) * t;
+    if (!isWaterAt(city, px, pz) || !isWaterAt(city, px + nx * 2, pz + nz * 2) || !isWaterAt(city, px - nx * 2, pz - nz * 2)) return false;
+  }
+  return true;
+}
+
+/** Water path from a world point to a world point: BFS over water cells, then string-pulled. Null = unreachable. */
+export function waterPath(city: CityState, fromX: number, fromZ: number, toX: number, toZ: number): number[] | null {
+  const start = waterCellAt(city, fromX, fromZ);
+  const goal = waterCellAt(city, toX, toZ);
+  if (start < 0 || goal < 0) return null;
+  if (start === goal) return [toX, toZ];
+  const count = city.width * city.height;
+  const prev = new Int32Array(count).fill(-1);
+  prev[start] = start;
+  const queue = [start];
+  const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]] as const;
+  let found = false;
+  for (let head = 0; head < queue.length && !found; head += 1) {
+    const index = queue[head]!;
+    const x = index % city.width;
+    const y = (index / city.width) | 0;
+    for (const [dx, dy] of dirs) {
+      const nx = x + dx;
+      const ny = y + dy;
+      if (nx < 0 || ny < 0 || nx >= city.width || ny >= city.height) continue;
+      const n = ny * city.width + nx;
+      if (prev[n] !== -1 || city.terrain[n] !== WATER) continue;
+      // Diagonals only when both sides are water (no corner cutting through land).
+      if (dx !== 0 && dy !== 0 && (city.terrain[y * city.width + nx] !== WATER || city.terrain[ny * city.width + x] !== WATER)) continue;
+      prev[n] = index;
+      if (n === goal) {
+        found = true;
+        break;
+      }
+      queue.push(n);
+    }
+  }
+  if (!found) return null;
+  const cells: number[] = [];
+  for (let at = goal; at !== start; at = prev[at]!) cells.push(at);
+  cells.reverse();
+  const points: [number, number][] = cells.map((index) => {
+    const world = cellToWorld(city, index % city.width, (index / city.width) | 0);
+    return [world.x, world.z];
+  });
+  points[points.length - 1] = [toX, toZ];
+  // String pulling: skip waypoints while the straight line stays on water.
+  const out: number[] = [];
+  let ax = fromX;
+  let az = fromZ;
+  let i = 0;
+  while (i < points.length) {
+    let far = i;
+    for (let j = points.length - 1; j > i; j -= 1) {
+      if (clearWater(city, ax, az, points[j]![0], points[j]![1])) {
+        far = j;
+        break;
+      }
+    }
+    out.push(points[far]![0], points[far]![1]);
+    ax = points[far]![0];
+    az = points[far]![1];
+    i = far + 1;
+  }
+  return out;
+}
+
+// ------------------------------------------------------------------ deterministic spots
+
+export interface FishSpot {
+  x: number;
+  z: number;
+  species: string;
+  count: number;
+  depth: number;
+}
+
+export interface TreasureSpot {
+  id: string;
+  kind: FindKind;
+  x: number;
+  z: number;
+  depth: number;
+  /** Wrecks carry the bell; their chest lies beside them. */
+  wreck?: boolean;
+  heading: number;
+}
+
+export interface SeaSpots {
+  fish: FishSpot[];
+  treasure: TreasureSpot[];
+  wrecks: { x: number; z: number; heading: number; depth: number }[];
+  shore: Uint8Array;
+}
+
+function mulberry(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const spotCache = new WeakMap<CityState, { sig: number; spots: SeaSpots }>();
+
+function waterSignature(city: CityState): number {
+  let sig = city.width * 131 + city.height;
+  for (let index = 0; index < city.terrain.length; index += 1) {
+    if (city.terrain[index] === WATER) sig = (Math.imul(sig, 31) + index) | 0;
+  }
+  return sig;
+}
+
+/** Fish schools, treasure and wrecks for this map (same on every client and the server). */
+export function seaSpots(city: CityState): SeaSpots {
+  const sig = waterSignature(city);
+  const cached = spotCache.get(city);
+  if (cached && cached.sig === sig) return cached.spots;
+  const shore = shoreDistance(city);
+  const rand = mulberry(((city.gen?.seed ?? 7) * 2654435761) ^ sig);
+  const water: number[] = [];
+  for (let index = 0; index < shore.length; index += 1) if (shore[index]! > 0) water.push(index);
+  const at = (index: number, jitter = 0.6) => {
+    const world = cellToWorld(city, index % city.width, (index / city.width) | 0);
+    return { x: world.x + (rand() - 0.5) * CELL_SIZE * jitter, z: world.z + (rand() - 0.5) * CELL_SIZE * jitter };
+  };
+  const pick = (list: number[]) => list[Math.floor(rand() * list.length)]!;
+  const fish: FishSpot[] = [];
+  const treasure: TreasureSpot[] = [];
+  const wrecks: SeaSpots["wrecks"] = [];
+  if (water.length > 0) {
+    const deep = water.filter((index) => shore[index]! >= 4);
+    const mid = water.filter((index) => shore[index]! >= 2 && shore[index]! <= 4);
+    const shallow = water.filter((index) => shore[index]! <= 2);
+    // Wrecks: on deeper sand, away from each other.
+    const wreckCount = Math.min(3, Math.max(deep.length > 0 ? 1 : 0, Math.floor(water.length / 260)));
+    for (let k = 0; k < wreckCount && deep.length > 0; k += 1) {
+      for (let tries = 0; tries < 20; tries += 1) {
+        const cell = pick(deep);
+        const spot = at(cell, 0.3);
+        if (wrecks.some((w) => Math.hypot(w.x - spot.x, w.z - spot.z) < 90)) continue;
+        const depth = depthFor(shore[cell]!);
+        const heading = rand() * Math.PI * 2;
+        wrecks.push({ x: spot.x, z: spot.z, heading, depth });
+        treasure.push({ id: `g${k}`, kind: "glocke", x: spot.x + Math.cos(heading) * 3.2, z: spot.z - Math.sin(heading) * 3.2, depth, wreck: true, heading });
+        treasure.push({ id: `w${k}`, kind: "truhe", x: spot.x + Math.sin(heading) * 5.5, z: spot.z + Math.cos(heading) * 5.5, depth, heading: rand() * 6.28 });
+        break;
+      }
+    }
+    // Chests: deep or mid water.
+    const chestPool = deep.length > 0 ? deep : mid;
+    const chests = Math.min(5, Math.floor(water.length / 140));
+    for (let k = 0; k < chests && chestPool.length > 0; k += 1) {
+      const cell = pick(chestPool);
+      const spot = at(cell);
+      treasure.push({ id: `c${k}`, kind: "truhe", x: spot.x, z: spot.z, depth: depthFor(shore[cell]!), heading: rand() * 6.28 });
+    }
+    // Amphorae: shallow/mid, near the rocky shore.
+    const amphPool = shallow.length > 0 ? shallow : water;
+    const amph = Math.min(10, Math.max(2, Math.floor(water.length / 55)));
+    for (let k = 0; k < amph; k += 1) {
+      const cell = pick(amphPool);
+      const spot = at(cell);
+      treasure.push({ id: `a${k}`, kind: "amphore", x: spot.x, z: spot.z, depth: depthFor(shore[cell]!), heading: rand() * 6.28 });
+    }
+    // Fish schools by depth band.
+    const schools = Math.min(16, Math.max(3, Math.floor(water.length / 34)));
+    for (let k = 0; k < schools; k += 1) {
+      const cell = pick(water);
+      const depth = depthFor(shore[cell]!);
+      const band = bandFor(depth);
+      const options = SEA_SPECIES.filter((entry) => entry.band === band && entry.id !== "seeteufel");
+      const species = options[Math.floor(rand() * options.length)]!;
+      const spot = at(cell);
+      fish.push({ x: spot.x, z: spot.z, species: species.id, count: species.school[0] + Math.floor(rand() * (species.school[1] - species.school[0] + 1)), depth });
+    }
+    for (const wreck of wrecks) fish.push({ x: wreck.x + 4, z: wreck.z - 3, species: "seeteufel", count: 1, depth: wreck.depth });
+  }
+  const spots = { fish, treasure, wrecks, shore };
+  spotCache.set(city, { sig, spots });
+  return spots;
+}
+
+// ------------------------------------------------------------------ state
+
+export function freshSea(): SeaState {
+  return { seq: 1, boats: [], taken: {}, book: {}, earned: 0 };
+}
+
+const n = (value: unknown, fallback = 0): number => (typeof value === "number" && Number.isFinite(value) ? value : fallback);
+const s = (value: unknown, max = 24): string => (typeof value === "string" ? value.slice(0, max) : "");
+
+export function cloneSea(raw: unknown): SeaState | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const r = raw as Partial<SeaState>;
+  const boats = Array.isArray(r.boats)
+    ? r.boats.slice(0, BOATS_MAX).map((b) => ({
+      id: n(b?.id) | 0,
+      owner: s(b?.owner),
+      home: n(b?.home) | 0,
+      x: n(b?.x),
+      z: n(b?.z),
+      heading: n(b?.heading),
+      path: Array.isArray(b?.path) ? b.path.slice(0, 256).map((v) => n(v)) : [],
+      readyAt: n(b?.readyAt) | 0,
+      hold: Array.isArray(b?.hold) ? b.hold.slice(0, HOLD_MAX).map((v) => s(v, 16)).filter((v) => itemPrice(v) > 0) : [],
+      diver: s(b?.diver),
+      lastCatch: n(b?.lastCatch) | 0,
+    }))
+    : [];
+  const taken: Record<string, number> = {};
+  if (r.taken && typeof r.taken === "object") for (const [key, value] of Object.entries(r.taken).slice(0, 64)) taken[key.slice(0, 8)] = n(value) | 0;
+  const book: Record<string, number> = {};
+  if (r.book && typeof r.book === "object") for (const [key, value] of Object.entries(r.book).slice(0, 40)) if (itemPrice(key) > 0) book[key] = Math.max(0, n(value) | 0);
+  return { seq: Math.max(1, n(r.seq, 1) | 0), boats, taken, book, earned: Math.max(0, n(r.earned)) };
+}
+
+function seaOf(city: CityState): SeaState | null {
+  const progress = city.progress;
+  if (!progress) return null;
+  if (!progress.sea) progress.sea = freshSea();
+  return progress.sea;
+}
+
+const fail = (reason: string): ApplyResult => ({ ok: false, reason, spent: 0, applied: [], rejected: [] });
+const done = (spent = 0): ApplyResult => ({ ok: true, spent, applied: [], rejected: [] });
+
+/** Water next to a harbour where a new boat floats (world point), or null. */
+export function boatBerth(city: CityState, harbor: number): { x: number; z: number } | null {
+  const hx = harbor % city.width;
+  const hy = (harbor / city.width) | 0;
+  let best = null as { x: number; z: number; d: number } | null;
+  for (let r = 1; r <= 3; r += 1) {
+    for (let dy = -r; dy <= r; dy += 1) {
+      for (let dx = -r; dx <= r; dx += 1) {
+        const x = hx + dx;
+        const y = hy + dy;
+        if (x < 0 || y < 0 || x >= city.width || y >= city.height) continue;
+        if (city.terrain[y * city.width + x] !== WATER) continue;
+        const d = Math.hypot(dx, dy);
+        if (!best || d < best.d) {
+          const world = cellToWorld(city, x, y);
+          best = { x: world.x, z: world.z, d };
+        }
+      }
+    }
+    if (best) break;
+  }
+  return best ? { x: best.x, z: best.z } : null;
+}
+
+/** Why a boat can't be built here (null = it can). */
+export function boatBlockReason(city: CityState, harbor: number): string | null {
+  if (city.services[harbor] !== HARBOR) return "Nur am Hafen.";
+  const sea = city.progress?.sea;
+  const here = sea?.boats.filter((boat) => boat.home === harbor).length ?? 0;
+  if (here >= BOATS_PER_HARBOR) return `Dieser Hafen hat schon ${BOATS_PER_HARBOR} Boote.`;
+  if ((sea?.boats.length ?? 0) >= BOATS_MAX) return `Höchstens ${BOATS_MAX} Forschungsboote pro Stadt.`;
+  if (!boatBerth(city, harbor)) return "Kein Wasser am Steg.";
+  if (city.funds < BOAT_COST) return "Zu wenig Geld.";
+  return null;
+}
+
+/** Nearest harbour to a world point and its distance. */
+export function nearestHarbor(city: CityState, x: number, z: number): { cell: number; dist: number; berth: { x: number; z: number } } | null {
+  let best: { cell: number; dist: number; berth: { x: number; z: number } } | null = null;
+  for (let index = 0; index < city.services.length; index += 1) {
+    if (city.services[index] !== HARBOR) continue;
+    const berth = boatBerth(city, index);
+    if (!berth) continue;
+    const dist = Math.hypot(berth.x - x, berth.z - z);
+    if (!best || dist < best.dist) best = { cell: index, dist, berth };
+  }
+  return best;
+}
+
+export function boatReady(city: CityState, boat: ResearchBoat): boolean {
+  return city.tick >= boat.readyAt;
+}
+
+export function applySea(city: CityState, op: SeaOp): ApplyResult {
+  const sea = seaOf(city);
+  if (!sea) return fail("rejected");
+  if (op.op === "build") {
+    const reason = boatBlockReason(city, op.harbor);
+    if (reason) return fail(reason === "Zu wenig Geld." ? "funds" : "sea_boat");
+    const berth = boatBerth(city, op.harbor)!;
+    city.funds -= BOAT_COST;
+    sea.boats.push({ id: sea.seq++, owner: op.who.slice(0, 24) || "Crew", home: op.harbor, x: berth.x, z: berth.z, heading: 0, path: [], readyAt: city.tick + BOAT_BUILD_TICKS, hold: [], diver: "", lastCatch: 0 });
+    city.revision += 1;
+    return done(BOAT_COST);
+  }
+  const boat = sea.boats.find((entry) => entry.id === op.boat);
+  if (!boat) return fail("sea_gone");
+  if (op.op === "scrap") {
+    if (boat.diver) return fail("sea_diving");
+    sea.boats = sea.boats.filter((entry) => entry !== boat);
+    city.funds = Math.min(5_000_000, city.funds + Math.round(BOAT_COST / 2));
+    city.revision += 1;
+    return done();
+  }
+  if (!boatReady(city, boat)) return fail("sea_building");
+  if (op.op === "move" || op.op === "home") {
+    if (boat.diver) return fail("sea_diving");
+    let tx: number;
+    let tz: number;
+    if (op.op === "home") {
+      const harbor = nearestHarbor(city, boat.x, boat.z);
+      if (!harbor) return fail("sea_no_harbor");
+      tx = harbor.berth.x;
+      tz = harbor.berth.z;
+    } else {
+      tx = op.x;
+      tz = op.z;
+    }
+    const path = waterPath(city, boat.x, boat.z, tx, tz);
+    if (!path) return fail("sea_unreachable");
+    boat.path = path.slice(0, 256);
+    return done();
+  }
+  if (op.op === "dive") {
+    if (op.on) {
+      if (boat.path.length > 0) return fail("sea_moving");
+      if (boat.diver && boat.diver !== op.who) return fail("sea_taken");
+      boat.diver = op.who.slice(0, 24) || "Taucher";
+    } else if (!boat.diver || boat.diver === op.who || !op.who) boat.diver = "";
+    return done();
+  }
+  if (op.op === "catch") {
+    const species = speciesById(op.species);
+    if (!species || !boat.diver) return fail("rejected");
+    if (boat.hold.length >= HOLD_MAX) return fail("sea_hold");
+    if (city.tick - boat.lastCatch < 2 && boat.lastCatch > 0) return fail("sea_slow");
+    boat.lastCatch = city.tick;
+    boat.hold.push(species.id);
+    sea.book[species.id] = (sea.book[species.id] ?? 0) + 1;
+    return done();
+  }
+  if (op.op === "find") {
+    if (!boat.diver) return fail("rejected");
+    if (boat.hold.length >= HOLD_MAX) return fail("sea_hold");
+    const spot = seaSpots(city).treasure.find((entry) => entry.id === op.id);
+    if (!spot) return fail("rejected");
+    if ((sea.taken[spot.id] ?? 0) > city.tick) return fail("sea_taken_find");
+    if (Math.hypot(spot.x - boat.x, spot.z - boat.z) > DIVE_RADIUS + 10) return fail("sea_far");
+    sea.taken[spot.id] = city.tick + TREASURE_RESPAWN;
+    boat.hold.push(spot.kind);
+    sea.book[spot.kind] = (sea.book[spot.kind] ?? 0) + 1;
+    return done();
+  }
+  if (op.op === "sell") {
+    if (boat.hold.length === 0) return fail("sea_empty");
+    const harbor = nearestHarbor(city, boat.x, boat.z);
+    if (!harbor || harbor.dist > SELL_RANGE) return fail("sea_not_home");
+    const total = boat.hold.reduce((sum, id) => sum + itemPrice(id), 0);
+    boat.hold = [];
+    city.funds = Math.min(5_000_000, city.funds + total);
+    sea.earned += total;
+    city.revision += 1;
+    return { ok: true, spent: 0, applied: [], rejected: [], bonus: total };
+  }
+  return fail("rejected");
+}
+
+/** Sail boats along their paths and let treasure come back. Called every sim tick. */
+export function stepSea(city: CityState): void {
+  const sea = city.progress?.sea;
+  if (!sea) return;
+  for (const boat of sea.boats) {
+    if (boat.path.length < 2) {
+      boat.path = [];
+      continue;
+    }
+    let budget = BOAT_SPEED;
+    while (budget > 0 && boat.path.length >= 2) {
+      const tx = boat.path[0]!;
+      const tz = boat.path[1]!;
+      const dx = tx - boat.x;
+      const dz = tz - boat.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist > 0.01) boat.heading = Math.atan2(dx, dz);
+      if (dist <= budget) {
+        boat.x = tx;
+        boat.z = tz;
+        boat.path.splice(0, 2);
+        budget -= dist;
+      } else {
+        boat.x += (dx / dist) * budget;
+        boat.z += (dz / dist) * budget;
+        budget = 0;
+      }
+    }
+    // Land was built under the boat (fill): nudge it to the nearest water.
+    if (waterCellAt(city, boat.x, boat.z) < 0) {
+      const berth = boatBerth(city, boat.home) ?? nearestHarbor(city, boat.x, boat.z)?.berth;
+      if (berth) {
+        boat.x = berth.x;
+        boat.z = berth.z;
+        boat.path = [];
+      }
+    }
+  }
+  if (city.tick % 20 === 0) {
+    for (const [id, until] of Object.entries(sea.taken)) if (until <= city.tick) delete sea.taken[id];
+    // Boats whose harbour is gone stay, but a missing harbour can't sell — nothing else to clean.
+  }
+}

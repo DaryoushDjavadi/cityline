@@ -1,5 +1,6 @@
 import { buildingInfo, serviceInfo, tradeDeal } from "./catalog.ts";
 import { parseZooOp } from "./zoo.ts";
+import type { SeaOp } from "./sea.ts";
 import { Zone, type Command, type PublicPlayer, type ServiceId, type SimMeta, type ZoneId } from "./types.ts";
 
 export interface JoinPayload {
@@ -176,6 +177,25 @@ export function parseChatMessage(raw: unknown): ChatMessage | null {
   };
 }
 
+function parseSeaOp(raw: unknown): SeaOp | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  const int = (value: unknown) => Number.isInteger(value) && (value as number) >= 0 && (value as number) < 0x7fffffff;
+  const num = (value: unknown) => typeof value === "number" && Number.isFinite(value) && Math.abs(value) < 100000;
+  const who = typeof r.who === "string" ? r.who.slice(0, 24) : "";
+  switch (r.op) {
+    case "build": return int(r.harbor) ? { op: "build", harbor: r.harbor as number, who } : null;
+    case "move": return int(r.boat) && num(r.x) && num(r.z) ? { op: "move", boat: r.boat as number, x: r.x as number, z: r.z as number } : null;
+    case "home": return int(r.boat) ? { op: "home", boat: r.boat as number } : null;
+    case "dive": return int(r.boat) ? { op: "dive", boat: r.boat as number, who, on: r.on === true } : null;
+    case "catch": return int(r.boat) && typeof r.species === "string" ? { op: "catch", boat: r.boat as number, species: r.species.slice(0, 16) } : null;
+    case "find": return int(r.boat) && typeof r.id === "string" ? { op: "find", boat: r.boat as number, id: r.id.slice(0, 8) } : null;
+    case "sell": return int(r.boat) ? { op: "sell", boat: r.boat as number } : null;
+    case "scrap": return int(r.boat) ? { op: "scrap", boat: r.boat as number } : null;
+    default: return null;
+  }
+}
+
 export function parseCommand(raw: unknown): Command | null {
   if (!raw || typeof raw !== "object") return null;
   const command = raw as { type?: unknown; cells?: unknown; zone?: unknown; index?: unknown; kind?: unknown; value?: unknown; workplace?: unknown; home?: unknown; slot?: unknown; deal?: unknown; action?: unknown; layer?: unknown; event?: unknown; option?: unknown; id?: unknown; on?: unknown; mode?: unknown };
@@ -278,6 +298,10 @@ export function parseCommand(raw: unknown): Command | null {
     if (command.action !== "shaft" && command.action !== "furnace" && command.action !== "foundry" && command.action !== "smelt") return null;
     return { type: "mine", index: command.index as number, action: command.action };
   }
+  if (command.type === "sea") {
+    const op = parseSeaOp((raw as { sea?: unknown }).sea);
+    return op ? { type: "sea", sea: op } : null;
+  }
   if (command.type === "tourism") {
     const role = (raw as { role?: unknown }).role;
     if (role !== "janitor" && role !== "artist" && role !== "mascot" && role !== "ranger") return null;
@@ -293,7 +317,7 @@ export function parseCommand(raw: unknown): Command | null {
 }
 
 export function commandCells(command: Command): number[] {
-  if (command.type === "choose" || command.type === "relaxed" || command.type === "order" || command.type === "zoo" || command.type === "tourism") return command.type === "tourism" && command.action === "track" ? [command.home] : [];
+  if (command.type === "choose" || command.type === "relaxed" || command.type === "order" || command.type === "zoo" || command.type === "sea" || command.type === "tourism") return command.type === "tourism" && command.action === "track" ? [command.home] : [];
   if (command.type === "service" || command.type === "budget" || command.type === "gift" || command.type === "trade" || command.type === "farm" || command.type === "mine" || command.type === "station") return [command.index];
   if (command.type === "hire") return [command.workplace, command.home];
   return command.cells;

@@ -124,20 +124,15 @@ export function refreshUtilities(city: CityState): void {
 
 /**
  * Standing building that can pass supply through: zone building (house/shop/factory/farm/mine),
- * trade hub (airport/harbor) or civic building / landmark (school, clinic, park, city hall …).
- * Plants and lamps are handled separately (sources / line bridges).
+ * trade hub (airport/harbor) or ANY service building (0.139): civic buildings, parks, parking,
+ * Tierpark parts, street lamps and also the plants — a power plant passes on water once it has
+ * water itself, a water works passes on power once it is powered. Each plant stays the source of
+ * its own resource; capacity limits are unchanged (service buildings use none).
  */
 function isSupplyBuilding(city: CityState, index: number): boolean {
   if (isHub(city, index)) return true;
   if (city.zones[index] !== Zone.None && city.levels[index] > 0) return true;
-  const service = city.services[index];
-  return (
-    service !== ServiceKind.None &&
-    service !== ServiceKind.Lamp &&
-    service !== ServiceKind.Power &&
-    service !== ServiceKind.Water &&
-    service !== ServiceKind.TierparkPart
-  );
+  return city.services[index] !== ServiceKind.None;
 }
 
 /** Eight neighbours: a building touching another cell at an edge or a corner counts as next to it. */

@@ -752,7 +752,7 @@ export class CityRenderer {
     this.scene.add(this.hover);
   }
 
-  setPeers(peers: { x: number; z: number }[]): void {
+  setPeers(peers: { x: number; z: number; name?: string; doing?: string }[]): void {
     while (this.peerMarks.length < peers.length) {
       const mark = peerPin();
       this.scene.add(mark);
@@ -766,7 +766,35 @@ export class CityRenderer {
       }
       mark.visible = true;
       mark.position.set(peer.x, 0, peer.z);
+      // 0.139: name sign with what they are doing, above their camera spot.
+      const text = peer.name ? (peer.doing ? peer.name + " · " + peer.doing : peer.name) : "";
+      if (mark.userData.label !== text) {
+        mark.userData.label = text;
+        const old = mark.getObjectByName("peer-label") as THREE.Sprite | undefined;
+        if (old) {
+          (old.material as THREE.SpriteMaterial).map?.dispose();
+          old.material.dispose();
+          mark.remove(old);
+        }
+        if (text) mark.add(peerLabel(text));
+      }
     });
+  }
+
+  /** 0.139: "Schau hier!" marker from a teammate — a red pin that stays for a few seconds. */
+  pingAt(x: number, z: number): void {
+    const pin = peerPin(0xe2452b);
+    pin.position.set(x, 0, z);
+    pin.scale.setScalar(1.25);
+    this.scene.add(pin);
+    window.setTimeout(() => {
+      this.scene.remove(pin);
+      pin.traverse((child) => {
+        const mesh = child as THREE.Mesh;
+        mesh.geometry?.dispose();
+        (mesh.material as THREE.Material | undefined)?.dispose();
+      });
+    }, 9000);
   }
 
   resize(width: number, height: number): void {
@@ -1289,6 +1317,11 @@ export class CityRenderer {
     }
     this.paintCars();
     this.paintPedestrians();
+  }
+
+  /** 0.139: extra layers (Forschungsboote) live in the city scene. */
+  attach(object: THREE.Object3D): void {
+    this.scene.add(object);
   }
 
   render(camera: THREE.Camera): void {
@@ -3294,16 +3327,46 @@ function utilityBadge(): THREE.CanvasTexture {
   return texture;
 }
 
-function peerPin(): THREE.Group {
+/** 0.139: Parkschild name plate (dark sign, cream letters) floating above a teammate's pin. */
+function peerLabel(text: string): THREE.Sprite {
+  const canvas = document.createElement("canvas");
+  const ctx = canvas.getContext("2d")!;
+  const font = "700 30px system-ui, sans-serif";
+  ctx.font = font;
+  const width = Math.min(560, Math.ceil(ctx.measureText(text).width) + 36);
+  canvas.width = width;
+  canvas.height = 52;
+  ctx.font = font;
+  ctx.fillStyle = "#10201b";
+  ctx.strokeStyle = "#f2b33d";
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.roundRect(2, 2, width - 4, 48, 8);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = "#f3e9d2";
+  ctx.textBaseline = "middle";
+  ctx.fillText(text.length > 40 ? text.slice(0, 39) + "…" : text, 18, 27);
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map, depthTest: false, transparent: true }));
+  sprite.name = "peer-label";
+  sprite.renderOrder = 20;
+  sprite.position.y = 15;
+  sprite.scale.set((width / 52) * 2.3, 2.3, 1);
+  return sprite;
+}
+
+function peerPin(color = 0xe2b15a): THREE.Group {
   const group = new THREE.Group();
   const pole = new THREE.Mesh(
     new THREE.CylinderGeometry(0.35, 0.45, 10, 8),
-    new THREE.MeshStandardMaterial({ color: 0xe2b15a, roughness: 0.45 }),
+    new THREE.MeshStandardMaterial({ color, roughness: 0.45 }),
   );
   pole.position.y = 5;
   const head = new THREE.Mesh(
     new THREE.SphereGeometry(1.6, 12, 10),
-    new THREE.MeshStandardMaterial({ color: 0xf4efe4, emissive: 0xe2b15a, emissiveIntensity: 0.35 }),
+    new THREE.MeshStandardMaterial({ color: 0xf4efe4, emissive: color, emissiveIntensity: 0.35 }),
   );
   head.position.y = 11;
   group.add(pole, head);
@@ -3726,6 +3789,19 @@ function smileyTexture(): THREE.CanvasTexture {
 }
 
 const WATER_Y = -0.14;
+/** 0.139 coast rounding: convex corner bevel and concave fill, as a fraction of a cell per axis. */
+const COAST_BEVEL = 0.3;
+const COAST_FILL = 0.16;
+function slopeNormal(nx: number, nz: number, drop: number, run: number): [number, number, number] {
+  const d = Math.max(0.01, drop);
+  const len = Math.hypot(nx * d, run, nz * d) || 1;
+  return [(nx * d) / len, run / len, (nz * d) / len];
+}
+function softUp(n: [number, number, number]): [number, number, number] {
+  const x = n[0] * 0.5, y = n[1] * 0.5 + 0.5, z = n[2] * 0.5;
+  const len = Math.hypot(x, y, z) || 1;
+  return [x / len, y / len, z / len];
+}
 const SKIRT_Y = -2.85;
 
 function groundPalette(biome: BiomeId): [number, number, number] {
@@ -3754,6 +3830,53 @@ function islandSurface(city: CityState): { ground: THREE.BufferGeometry; plot: T
       pointZ[y * cols + x] = baseZ;
     }
   }
+  // 0.139: round the coast. A grid corner touched by exactly one land cell (convex) moves toward that
+  // cell's centre, one with three land cells (concave) moves toward the water cell: the square plates
+  // become bevelled/rounded octagons. Only the ground mesh moves — the gameplay grid, pads and
+  // vertexHeight stay exactly as they are; pad (road/building) corners are never moved.
+  for (let y = 0; y < rows; y += 1) {
+    for (let x = 0; x < cols; x += 1) {
+      let land = 0;
+      let lx = 0;
+      let lz = 0;
+      let wx = 0;
+      let wz = 0;
+      let pad = false;
+      for (const [dx, dy] of [[-1, -1], [0, -1], [-1, 0], [0, 0]] as const) {
+        const cx = x + dx;
+        const cy = y + dy;
+        if (landHere(cx, cy)) {
+          land += 1;
+          lx += dx + 0.5;
+          lz += dy + 0.5;
+          if (cellFlattened(city, cy * city.width + cx)) pad = true;
+        } else {
+          wx += dx + 0.5;
+          wz += dy + 0.5;
+        }
+      }
+      if (pad || (land !== 1 && land !== 3)) continue;
+      // (lx, lz) / (wx, wz) point half a cell diagonally to the lone land / water cell.
+      const k = (land === 1 ? COAST_BEVEL : COAST_FILL) * 2 * CELL_SIZE;
+      pointX[y * cols + x] += (land === 1 ? lx : wx) * k;
+      pointZ[y * cols + x] += (land === 1 ? lz : wz) * k;
+    }
+  }
+  // Smooth (per grid corner) normals for the land top: no faceted squares in the light.
+  const smoothNormal = (vx: number, vy: number): [number, number, number] => {
+    const hx = vertexHeight(city, Math.min(cols - 1, vx + 1), vy) - vertexHeight(city, Math.max(0, vx - 1), vy);
+    const hz = vertexHeight(city, vx, Math.min(rows - 1, vy + 1)) - vertexHeight(city, vx, Math.max(0, vy - 1));
+    const nx = -hx / (2 * CELL_SIZE);
+    const nz = -hz / (2 * CELL_SIZE);
+    const len = Math.hypot(nx, 1, nz);
+    return [nx / len, 1 / len, nz / len];
+  };
+  // Shoreline noise: every corner gets its own skirt reach, shared by both edges that meet there.
+  const reach = (vx: number, vy: number) => {
+    let h = Math.imul(vx * 374761393 + vy * 668265263, 1274126177) >>> 0;
+    h = Math.imul(h ^ (h >>> 13), 1103515245) >>> 0;
+    return 0.8 + ((h & 1023) / 1023) * 0.45;
+  };
 
   const positions: number[] = [];
   const normals: number[] = [];
@@ -3796,6 +3919,7 @@ function islandSurface(city: CityState): { ground: THREE.BufferGeometry; plot: T
     bx: number, by: number, bz: number,
     cx: number, cy: number, cz: number,
     ca: THREE.Color, cb: THREE.Color, cc: THREE.Color,
+    vn?: readonly [number, number, number][],
   ) => {
     const e1x = bx - ax, e1y = by - ay, e1z = bz - az;
     const e2x = cx - ax, e2y = cy - ay, e2z = cz - az;
@@ -3805,17 +3929,31 @@ function islandSurface(city: CityState): { ground: THREE.BufferGeometry; plot: T
     const len = Math.hypot(nx, ny, nz) || 1;
     nx /= len; ny /= len; nz /= len;
     positions.push(ax, ay, az, bx, by, bz, cx, cy, cz);
-    normals.push(nx, ny, nz, nx, ny, nz, nx, ny, nz);
+    if (vn) {
+      // DoubleSide flips normals on back faces: keep the winding facing the custom normals.
+      const sx = vn[0]![0] + vn[1]![0] + vn[2]![0];
+      const sy = vn[0]![1] + vn[1]![1] + vn[2]![1];
+      const sz = vn[0]![2] + vn[1]![2] + vn[2]![2];
+      if (sx * nx + sy * ny + sz * nz < 0) {
+        positions.length -= 9;
+        positions.push(ax, ay, az, cx, cy, cz, bx, by, bz);
+        colors.push(ca.r, ca.g, ca.b, cc.r, cc.g, cc.b, cb.r, cb.g, cb.b);
+        normals.push(vn[0]![0], vn[0]![1], vn[0]![2], vn[2]![0], vn[2]![1], vn[2]![2], vn[1]![0], vn[1]![1], vn[1]![2]);
+        return;
+      }
+      for (const n of vn) normals.push(n[0], n[1], n[2]);
+    } else normals.push(nx, ny, nz, nx, ny, nz, nx, ny, nz);
     colors.push(ca.r, ca.g, ca.b, cb.r, cb.g, cb.b, cc.r, cc.g, cc.b);
   };
   const top = (
     ax: number, ay: number, az: number, ac: THREE.Color,
     bx: number, by: number, bz: number, bc: THREE.Color,
     cx: number, cy: number, cz: number, cc: THREE.Color,
+    vn?: readonly [number, number, number][],
   ) => {
-    addTri(ax, ay, az, bx, by, bz, cx, cy, cz, ac, bc, cc);
+    addTri(ax, ay, az, bx, by, bz, cx, cy, cz, ac, bc, cc, vn);
   };
-  const skirt = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, cellX: number, cellY: number, sandy: boolean) => {
+  const skirt = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, cellX: number, cellY: number, sandy: boolean, r0 = 1, r1 = 1): [number, number] => {
     const spot = cellToWorld(city, cellX, cellY);
     let nx = z0 - z1;
     let nz = x1 - x0;
@@ -3832,12 +3970,43 @@ function islandSurface(city: CityState): { ground: THREE.BufferGeometry; plot: T
     const bottom = sandy ? WATER_Y + 0.01 : SKIRT_Y;
     const lip = sandy ? sand : earth;
     const deep = sandy ? sand : earthDeep;
-    const bx0 = x0 + nx * out;
-    const bz0 = z0 + nz * out;
-    const bx1 = x1 + nx * out;
-    const bz1 = z1 + nz * out;
-    addTri(x0, y0, z0, x1, y1, z1, bx1, bottom, bz1, lip, lip, deep);
-    addTri(x0, y0, z0, bx1, bottom, bz1, bx0, bottom, bz0, lip, deep, deep);
+    const bx0 = x0 + nx * out * r0;
+    const bz0 = z0 + nz * out * r0;
+    const bx1 = x1 + nx * out * r1;
+    const bz1 = z1 + nz * out * r1;
+    // Soft lip: top normals lean halfway to "up" so the plate edge reads as a rounded shoulder.
+    const sl = slopeNormal(nx, nz, (y0 + y1) * 0.5 - bottom, out);
+    const lipN = softUp(sl);
+    const vn0: [number, number, number][] = [lipN, lipN, sl];
+    const vn1: [number, number, number][] = [lipN, sl, sl];
+    addTri(x0, y0, z0, x1, y1, z1, bx1, bottom, bz1, lip, lip, deep, vn0);
+    addTri(x0, y0, z0, bx1, bottom, bz1, bx0, bottom, bz0, lip, deep, deep, vn1);
+    return [nx, nz];
+  };
+  /** Rounded fan between two skirts meeting at a convex coast corner (fills the notch). */
+  const cornerFan = (px: number, py: number, pz: number, a: [number, number], b: [number, number], sandy: boolean, r: number) => {
+    const out = (sandy ? 3.6 : 5.2) * r;
+    const bottom = sandy ? WATER_Y + 0.01 : SKIRT_Y;
+    const lip = sandy ? sand : earth;
+    const deep = sandy ? sand : earthDeep;
+    let a0 = Math.atan2(a[1], a[0]);
+    let a1 = Math.atan2(b[1], b[0]);
+    let d = a1 - a0;
+    while (d > Math.PI) d -= Math.PI * 2;
+    while (d < -Math.PI) d += Math.PI * 2;
+    if (Math.abs(d) < 0.05) return;
+    const steps = Math.max(2, Math.ceil(Math.abs(d) / 0.4));
+    for (let s = 0; s < steps; s += 1) {
+      const t0 = a0 + (d * s) / steps;
+      const t1 = a0 + (d * (s + 1)) / steps;
+      const c0 = Math.cos(t0), s0 = Math.sin(t0), c1 = Math.cos(t1), s1 = Math.sin(t1);
+      const n0 = slopeNormal(c0, s0, py - bottom, out);
+      const n1 = slopeNormal(c1, s1, py - bottom, out);
+      const up = softUp(slopeNormal(Math.cos((t0 + t1) / 2), Math.sin((t0 + t1) / 2), py - bottom, out));
+      const vn: [number, number, number][] = d > 0 ? [up, n1, n0] : [up, n0, n1];
+      if (d > 0) addTri(px, py, pz, px + c1 * out, bottom, pz + s1 * out, px + c0 * out, bottom, pz + s0 * out, lip, deep, deep, vn);
+      else addTri(px, py, pz, px + c0 * out, bottom, pz + s0 * out, px + c1 * out, bottom, pz + s1 * out, lip, deep, deep, vn);
+    }
   };
 
   const plot: number[] = [];
@@ -3853,19 +4022,35 @@ function islandSurface(city: CityState): { ground: THREE.BufferGeometry; plot: T
       const c1 = cornerTint(x + 1, y, cb.clone());
       const c2 = cornerTint(x + 1, y + 1, cc.clone());
       const c3 = cornerTint(x, y + 1, grass.clone());
-      top(pointX[corners[0]], h0, pointZ[corners[0]], c0, pointX[corners[2]], h2, pointZ[corners[2]], c2, pointX[corners[1]], h1, pointZ[corners[1]], c1);
-      top(pointX[corners[0]], h0, pointZ[corners[0]], c0, pointX[corners[3]], h3, pointZ[corners[3]], c3, pointX[corners[2]], h2, pointZ[corners[2]], c2);
+      const n0 = smoothNormal(x, y), n1 = smoothNormal(x + 1, y), n2 = smoothNormal(x + 1, y + 1), n3 = smoothNormal(x, y + 1);
+      top(pointX[corners[0]], h0, pointZ[corners[0]], c0, pointX[corners[2]], h2, pointZ[corners[2]], c2, pointX[corners[1]], h1, pointZ[corners[1]], c1, [n0, n2, n1]);
+      top(pointX[corners[0]], h0, pointZ[corners[0]], c0, pointX[corners[3]], h3, pointZ[corners[3]], c3, pointX[corners[2]], h2, pointZ[corners[2]], c2, [n0, n3, n2]);
+      const gx = [x, x + 1, x + 1, x];
+      const gy = [y, y, y + 1, y + 1];
       const edges = [
-        { nextX: x, nextY: y - 1, a: corners[0], b: corners[1], ha: h0, hb: h1 },
-        { nextX: x + 1, nextY: y, a: corners[1], b: corners[2], ha: h1, hb: h2 },
-        { nextX: x, nextY: y + 1, a: corners[3], b: corners[2], ha: h3, hb: h2 },
-        { nextX: x - 1, nextY: y, a: corners[0], b: corners[3], ha: h0, hb: h3 },
+        { nextX: x, nextY: y - 1, a: 0, b: 1, ha: h0, hb: h1 },
+        { nextX: x + 1, nextY: y, a: 1, b: 2, ha: h1, hb: h2 },
+        { nextX: x, nextY: y + 1, a: 3, b: 2, ha: h3, hb: h2 },
+        { nextX: x - 1, nextY: y, a: 0, b: 3, ha: h0, hb: h3 },
       ];
-      for (const edge of edges) {
+      const skirtN: ([number, number] | null)[] = [null, null, null, null];
+      let anySandy = false;
+      for (let e = 0; e < 4; e += 1) {
+        const edge = edges[e]!;
         if (landHere(edge.nextX, edge.nextY)) continue;
         const nextIndex = inBounds(city, edge.nextX, edge.nextY) ? edge.nextY * city.width + edge.nextX : -1;
         const sandy = nextIndex < 0 || ocean[nextIndex] === 1 || isBeach(city, y * city.width + x);
-        skirt(pointX[edge.a], edge.ha, pointZ[edge.a], pointX[edge.b], edge.hb, pointZ[edge.b], x, y, sandy);
+        anySandy ||= sandy;
+        const ia = corners[edge.a]!, ib = corners[edge.b]!;
+        skirtN[e] = skirt(pointX[ia], edge.ha, pointZ[ia], pointX[ib], edge.hb, pointZ[ib], x, y, sandy, reach(gx[edge.a]!, gy[edge.a]!), reach(gx[edge.b]!, gy[edge.b]!));
+      }
+      // Convex corners where two skirts meet: N&E at corner 1, E&S at 2, S&W at 3, W&N at 0.
+      const hs = [h0, h1, h2, h3];
+      for (const [e1, e2, c] of [[0, 1, 1], [1, 2, 2], [2, 3, 3], [3, 0, 0]] as const) {
+        const na = skirtN[e1], nb = skirtN[e2];
+        if (!na || !nb) continue;
+        const ic = corners[c]!;
+        cornerFan(pointX[ic], hs[c]!, pointZ[ic], na, nb, anySandy, reach(gx[c]!, gy[c]!));
       }
       const east = landHere(x + 1, y);
       const south = landHere(x, y + 1);

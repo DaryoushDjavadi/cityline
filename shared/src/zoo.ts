@@ -1265,6 +1265,8 @@ export type ZooOp =
   | { op: "pbuild"; kind: ParkBuild; cells: number[]; rot?: number }
   /** 0.138: turn the building (stand, bench, toilet …) or flat ride on a park tile to face rot (0–3). */
   | { op: "prot"; tile: number; rot: number }
+  /** 0.139: move a stand / bench / decoration or a flat ride (from = any of its tiles) — free, keeps its state. */
+  | { op: "pmove"; from: number; to: number; rot?: number }
   /** Tierpark: remove whatever stands on these tiles (not the entrance). */
   | { op: "pclear"; cells: number[] }
   /** Roller coaster: new station (3 tiles from `tile` in `dir`), pieces, undo, auto-close, delete. */
@@ -1339,7 +1341,7 @@ export function applyZoo(city: CityState, op: ZooOp): ApplyResult {
   const zoo = ensureZoo(city);
   if (!zoo) return fail("zoo_off");
   syncPark(city, zoo);
-  if (op.op === "pbuild" || op.op === "pclear" || op.op === "prot") return applyPark(city, zoo, op);
+  if (op.op === "pbuild" || op.op === "pclear" || op.op === "prot" || op.op === "pmove") return applyPark(city, zoo, op);
   if (op.op === "mech") return applyMech(city, zoo, op);
   if (op.op === "cinspect" || op.op === "cphoto") return applyCare(city, zoo, op);
   if (op.op === "show") return applyShow(city, zoo, op);
@@ -1435,9 +1437,44 @@ export function applyZoo(city: CityState, op: ZooOp): ApplyResult {
   return done();
 }
 
-function applyPark(city: CityState, zoo: ZooState, op: Extract<ZooOp, { op: "pbuild" | "pclear" | "prot" }>): ApplyResult {
+function applyPark(city: CityState, zoo: ZooState, op: Extract<ZooOp, { op: "pbuild" | "pclear" | "prot" | "pmove" }>): ApplyResult {
   const park = zoo.park;
   if (!park || zoo.gate < 0) return fail("park_none");
+  if (op.op === "pmove") {
+    // 0.139: same rules as building new, minus the thing itself; free of charge, state (prices, ride
+    // stats, staff) stays because the object keeps its id / tile-keyed data moves along.
+    const rides = parkRides(zoo);
+    const flat = flatAtTile(zoo.flats, op.from);
+    if (flat) {
+      const others = parkRides({ ...zoo, flats: (zoo.flats ?? []).filter((entry) => entry.id !== flat.id) });
+      const grid = occupancy(park, zoo.habitats, others);
+      const problem = flatProblem(grid, op.to);
+      if (problem) return fail(problem);
+      flat.tile = op.to;
+      if (typeof op.rot === "number") flat.rot = op.rot;
+      return done();
+    }
+    const code = tileAt(park, op.from);
+    const kind = PARK_OBJECTS.find((entry) => PARK_INFO[entry].code === code && entry !== "path" && entry !== "entrance");
+    if (!kind) return fail("park_move_none");
+    if (op.to === op.from) {
+      if (typeof op.rot === "number" && ROTATABLE.includes(kind)) (park.rot ??= {})[op.from] = op.rot;
+      return done();
+    }
+    const grid = occupancy(park, zoo.habitats, rides);
+    grid[op.from] = TILE.grass;
+    if (!canBuildAt(park, grid, trackClearance(rides), op.to, kind)) return fail("park_blocked");
+    const oldRot = park.rot?.[op.from];
+    writeTiles(park, new Map([[op.from, TILE.grass], [op.to, code]]));
+    dropRot(park, [op.from, op.to]);
+    const rot = typeof op.rot === "number" ? op.rot : oldRot;
+    if (ROTATABLE.includes(kind) && typeof rot === "number") (park.rot ??= {})[op.to] = rot;
+    if (zoo.prices && op.from in zoo.prices) {
+      zoo.prices[op.to] = zoo.prices[op.from]!;
+      delete zoo.prices[op.from];
+    }
+    return done();
+  }
   if (op.op === "prot") {
     const flat = flatAtTile(zoo.flats, op.tile);
     if (flat) {
@@ -2047,6 +2084,10 @@ export function parseZooOp(raw: unknown): ZooOp | null {
     }
     case "release":
       return animalOk ? { op: "release", animal: r.animal as number } : null;
+    case "pmove":
+      return int(r.from, 0, PARK_TILES - 1) && int(r.to, 0, PARK_TILES - 1)
+        ? { op: "pmove", from: r.from as number, to: r.to as number, ...(int(r.rot, 0, 3) ? { rot: r.rot as number } : {}) }
+        : null;
     case "pbuild":
     case "pclear": {
       if (!Array.isArray(r.cells) || r.cells.length === 0 || r.cells.length > MAX_PARK_CELLS) return null;

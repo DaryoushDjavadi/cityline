@@ -247,6 +247,9 @@ export function externalCoasterGeometry(key: string): THREE.BufferGeometry | nul
   return coasterCache.get(key) ?? null;
 }
 
+/** Kenney stall models that face −z (turned 180° when baked). */
+const STALL_FLIP = new Set(["food", "drink", "souvenir", "toilet"]);
+
 export function externalParkGeometry(kind: string): THREE.BufferGeometry | null {
   return parkCache.get(kind) ?? null;
 }
@@ -311,6 +314,9 @@ export function loadExternalModels(): Promise<void> {
           } else if (bucket === "coaster") {
             coasterCache.set(key, geo);
           } else if (bucket === "park") {
+            // 0.139: the Kenney stalls have their counter on −z; park facings (autoRot) point +z at the
+            // path. Bake them half a turn so the serving side faces the path.
+            if (STALL_FLIP.has(key) && !(globalThis as { __noStallFlip?: boolean }).__noStallFlip) geo.rotateY(Math.PI);
             parkCache.set(key, geo);
           } else if (bucket === "boat") {
             boatCache.set(key, geo);

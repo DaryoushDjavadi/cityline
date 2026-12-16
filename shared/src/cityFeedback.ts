@@ -4,7 +4,8 @@
  * gives the same board on every client (coop) and after a reload.
  */
 import { SERVICES } from "./catalog.ts";
-import { isRoad, isWater } from "./city.ts";
+import { isLine, isRoad, isWater } from "./city.ts";
+import { isRail } from "./monorail.ts";
 import {
   type FbCategory,
   type FbComment,
@@ -108,9 +109,30 @@ export function cityNoticeSpot(city: CityState): { cell: number; yaw: number } |
     const spot = neighborSpot(city, hall);
     if (spot) return spot;
   }
+  // 0.139: no anchor building yet (new city): stand beside the road, facing it — never on it.
   const road = roadTarget(city);
   if (!road) return null;
-  return neighborSpot(city, road.tile) ?? { cell: road.tile, yaw: 0 };
+  const { x: rx, y: ry } = cellCoords(city, road.tile);
+  const roads: { cell: number; d: number }[] = [];
+  for (let cell = 0; cell < city.width * city.height; cell += 1) {
+    if (!isRoad(city, cell)) continue;
+    const { x, y } = cellCoords(city, cell);
+    roads.push({ cell, d: Math.abs(x - rx) + Math.abs(y - ry) });
+  }
+  roads.sort((a, b) => a.d - b.d || a.cell - b.cell);
+  for (const entry of roads) {
+    const spot = neighborSpot(city, entry.cell);
+    if (spot) return spot;
+  }
+  return null;
+}
+
+/** A cell the board may stand on: dry, empty and not part of any road, line or rail. */
+function boardFree(city: CityState, cell: number): boolean {
+  if (isWater(city, cell) || isRoad(city, cell) || isLine(city, cell) || isRail(city, cell)) return false;
+  if (city.services[cell] !== ServiceKind.None) return false;
+  if (city.levels[cell] > 0) return false;
+  return city.zones[cell] === Zone.None || city.zones[cell] === Zone.Farm;
 }
 
 function neighborSpot(city: CityState, around: number): { cell: number; yaw: number } | null {
@@ -126,10 +148,7 @@ function neighborSpot(city: CityState, around: number): { cell: number; yaw: num
     const ny = y + dy;
     if (!inBounds(city, nx, ny)) continue;
     const cell = cellIndex(city, nx, ny);
-    if (isWater(city, cell)) continue;
-    if (city.services[cell] !== ServiceKind.None) continue;
-    if (city.levels[cell] > 0) continue;
-    if (city.zones[cell] !== Zone.None && city.zones[cell] !== Zone.Farm) continue;
+    if (!boardFree(city, cell)) continue;
     return { cell, yaw };
   }
   return null;

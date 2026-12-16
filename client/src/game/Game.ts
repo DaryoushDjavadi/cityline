@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import { setNetLost } from "../ui/netBanner.ts";
 import { showArrival, endArrival } from "../ui/arrival.ts";
+import { playVoyage, stopVoyage, voyageActive } from "../ui/voyage.ts";
+import { initQuestNudge } from "../ui/questNudge.ts";
 import { io, type Socket } from "socket.io-client";
 import { apiUrl, isDevServer, socketUrl } from "./serverUrl.ts";
 import { CityRenderer, lampHasPower } from "../render/CityRenderer.ts";
@@ -28,6 +30,9 @@ import { currentStyle, setStyle as setGfxStyle, type GfxStyle } from "../render/
 import { ParkView } from "../ui/parkView.ts";
 import { WalkMode } from "../ui/walkMode.ts";
 import { WalkStartBanner } from "../ui/walkStart.ts";
+import { SeaLayer } from "../render/seaLayer.ts";
+import { DiveScene, type DiveInfo } from "../render/diveScene.ts";
+import { SeaPanel, boatDepth, sonarText } from "../ui/seaPanel.ts";
 import { MAP_LONG_PRESS_MS, MAP_LONG_PRESS_SLOP, MapContextMenu } from "../ui/mapContextMenu.ts";
 import {
   BUILDINGS,
@@ -183,6 +188,17 @@ import {
   cityStreetStart,
   cityWalkAt,
   ROOM_MAX_PLAYERS,
+  BOAT_BUILD_TICKS,
+  BOAT_COST,
+  BOATS_PER_HARBOR,
+  DIVE_RADIUS,
+  HOLD_MAX,
+  boatBlockReason,
+  itemName,
+  itemPrice,
+  seaSpots,
+  waterCellAt,
+  type SeaOp,
 } from "../../../shared/src/index.ts";
 import { isLevelOpen, loadUnlockedLevel, savePlayerName, unlockAfterWin } from "../ui/levelProgress.ts";
 import {
@@ -267,6 +283,21 @@ const SERVICES: Partial<Record<ToolId, ServiceId>> = {
 };
 
 const REASONS: Record<string, string> = {
+  sea_boat: "Hier geht kein weiteres Forschungsboot: höchstens 2 pro Hafen und 6 pro Stadt, und am Steg muss Wasser sein.",
+  sea_gone: "Dieses Boot gibt es nicht mehr.",
+  sea_diving: "Erst auftauchen: An diesem Boot taucht noch jemand.",
+  sea_building: "Das Boot wird noch gebaut.",
+  sea_no_harbor: "Kein Hafen mit Wasser am Steg.",
+  sea_unreachable: "Dort kommt das Boot nicht hin. Ein Ziel im offenen Wasser antippen.",
+  sea_moving: "Erst anhalten lassen, dann tauchen.",
+  sea_taken: "An diesem Boot taucht schon jemand.",
+  sea_hold: "Laderaum voll. Zum Hafen fahren und verkaufen.",
+  sea_slow: "Kurz nachladen …",
+  sea_taken_find: "Das hat schon jemand geborgen.",
+  sea_far: "Zu weit vom Boot entfernt.",
+  sea_empty: "Nichts an Bord zum Verkaufen.",
+  sea_not_home: "Verkaufen geht nur am Hafen. Fahr das Boot zurück.",
+  sea_owner: "Das ist das Boot von jemand anderem. Tauchen darfst du trotzdem.",
   room_full: `Raum voll: hier bauen schon ${ROOM_MAX_PLAYERS} Leute. Gleich noch einmal versuchen oder eine eigene Stadt starten.`,
   bad_room: "Der Raumname braucht mindestens zwei Buchstaben oder Ziffern.",
   level_mismatch: "Dieser Raum läuft auf einem anderen Level.",
@@ -344,6 +375,7 @@ const REASONS: Record<string, string> = {
   flat_edge: "Das 2×2-Feld muss ganz im Park liegen.",
   flat_blocked: "Hier ist schon etwas — nur auf freier Wiese neben einem Weg.",
   flat_no_path: "Setze das Geschäft direkt an einen Weg, damit Gäste anstehen können.",
+  park_move_none: "Hier steht nichts, das sich verschieben lässt.",
   flat_max: "Mehr Flachfahrgeschäfte passen gerade nicht in den Park.",
   flat_gone: "Dieses Geschäft gibt es nicht mehr.",
 };
@@ -355,6 +387,9 @@ interface TickMessage {
   cells: Uint8Array;
   meta: SimMeta;
 }
+
+/** 0.139: a teammate marker travels as chat text "Schau hier! [@x,y]" (server keeps it authoritative). */
+const PING_RE = /\s*\[@(\d{1,3}),(\d{1,3})\]$/;
 
 export class Game {
   private readonly city: CityState = createCity();
@@ -452,6 +487,17 @@ export class Game {
   /** First-person walk through the city ("Zu Fuß"). */
   private walk!: WalkMode;
   private walkStart!: WalkStartBanner;
+  // 0.139 Forschungsboot & Tauchen
+  private readonly seaLayer = new SeaLayer();
+  private seaPanel!: SeaPanel;
+  private dive: DiveScene | null = null;
+  private diveWalk!: WalkMode;
+  private diveBoat = -1;
+  private diveHud: HTMLElement | null = null;
+  private diveExposure = 1;
+  private diveToastUntil = 0;
+  private diveExitNote = "";
+  private diveEdgeNote = 0;
   private lastAudioScene = 0;
   private lastStats: SimMeta["stats"] | null = null;
   private building = false;
@@ -500,6 +546,7 @@ export class Game {
   private playerSlot = 0;
   private briefOpen = true;
   private rosterOpen = false;
+  private lastPing = -1e9;
   private chatOpen = false;
   private peers: PublicPlayer[] = [];
   /** Real socket peers (without the local Testgast). */
@@ -669,6 +716,40 @@ export class Game {
         this.resize();
       },
     }, "city");
+    this.view.attach(this.seaLayer.group);
+    this.seaPanel = new SeaPanel({
+      dive: (id) => this.startDive(id),
+      home: (id) => {
+        if (this.seaOp({ op: "home", boat: id }).ok) playSfx("toggle");
+      },
+      sell: (id) => this.sellBoat(id),
+      sonar: (id) => this.sonar(id),
+      scrap: (id) => {
+        if (this.seaOp({ op: "scrap", boat: id }).ok) {
+          this.seaPanel.hide();
+          this.flash(`Boot verschrottet: +${Math.round(BOAT_COST / 2).toLocaleString("de-DE")} €`);
+        }
+      },
+      close: () => this.seaPanel.hide(),
+    });
+    initQuestNudge(() => this.hud.playerName());
+    document.querySelector("#roster-ping")?.addEventListener("click", () => this.sendPing());
+    this.diveWalk = new WalkMode({
+      eye: 0,
+      speed: 4.2,
+      canvas: () => this.canvas,
+      blocked: (x, z) => this.diveBlocked(x, z),
+      groundY: (x, z) => this.dive?.floorAt(x, z) ?? -5,
+      pose: (x, y, z, yaw, pitch) => this.dive?.setPose(x, y, z, yaw, pitch),
+      pick: (clientX, clientY) => {
+        this.diveShoot(clientX, clientY);
+        return false;
+      },
+      escape: () => false,
+      ended: () => this.endDive(),
+      swim: { floor: (x, z) => this.dive?.floorAt(x, z) ?? -5, ceiling: -0.45 },
+      exitLabel: "Auftauchen",
+    }, "dive");
     this.walkStart = new WalkStartBanner({
       defaultLabel: "Hier starten",
       onDefault: () => this.enterWalkDefault(),
@@ -760,7 +841,10 @@ export class Game {
     this.publish();
     this.bootLookPreview();
     requestAnimationFrame((time) => this.frame(time));
-    if (new URLSearchParams(location.search).has("e2e")) this.attachE2e();
+    if (new URLSearchParams(location.search).has("e2e")) {
+      this.attachE2e();
+      this.attachSeaE2e();
+    }
   }
 
   /** Browser-test helper: project buildable cells so Playwright can click the real canvas. */
@@ -899,6 +983,10 @@ export class Game {
       },
       canHarbor(x: number, y: number): boolean {
         return canPlaceHarbor(self.city, cellIndex(self.city, x, y));
+      },
+      /** Cell of the city notice board (-1 = none). */
+      noticeCell(): number {
+        return self.view.noticeBoardCell();
       },
       lookAt(x: number, y: number, distance = 48, polar?: number, lift?: number, azimuth?: number) {
         const world = cellToWorld(self.city, x, y);
@@ -1408,6 +1496,11 @@ export class Game {
       return;
     }
     updateRideAudio(null);
+    if (this.dive?.active) {
+      this.frameDive(dt, time);
+      requestAnimationFrame((next) => this.frame(next));
+      return;
+    }
     this.walk.update(dt);
     if (this.walk.active) {
       this.walk.hud.classList.toggle(
@@ -1422,6 +1515,9 @@ export class Game {
     const updateStart = performance.now();
     this.view.update(simDt, this.camera.target);
     this.view.lastUpdateMs = performance.now() - updateStart;
+    if (this.walk.active && this.seaPanel.open) this.seaPanel.hide();
+    this.seaLayer.update(this.city, dt, this.seaPanel.selected, this.seaDivers());
+    this.seaPanel.refresh(this.city, this.myName());
     this.view.render(this.camera.camera);
     this.tickDemoBuddy(time);
     this.paintPeerCursors();
@@ -2136,6 +2232,10 @@ export class Game {
     if (event.button === 2 && !this.erasing) return;
     if (this.walkStart.open && event.button === 0) {
       if (!dragged) this.tryWalkStart(this.anchor ?? this.pick(event));
+      this.anchor = null;
+      return;
+    }
+    if (event.button === 0 && !dragged && this.tool === "inspect" && this.seaTap(event)) {
       this.anchor = null;
       return;
     }
@@ -2893,7 +2993,7 @@ export class Game {
     this.view.setPeers(
       players
         .filter((player) => !this.isSelfPlayer(player.id))
-        .map((player) => ({ x: player.lookX, z: player.lookZ })),
+        .map((player) => ({ x: player.lookX, z: player.lookZ, name: player.name, doing: player.doing ?? "" })),
     );
     const others = players.filter((player) => !this.isSelfPlayer(player.id));
     this.hud.setPeerDoing(
@@ -2968,6 +3068,7 @@ export class Game {
   private presenceActivity(): { doing: string; focus: string } {
     const park = this.parkView.activity();
     if (park.doing) return park;
+    if (this.dive?.active) return { doing: "Taucht im Meer", focus: "city" };
     if (this.walk.active) return { doing: "Zu Fuß in der Stadt", focus: "city" };
     if (this.tool !== "inspect") return { doing: `Baut ${this.toolLabel()}`, focus: "city" };
     return { doing: "Schaut sich um", focus: "city" };
@@ -2981,8 +3082,8 @@ export class Game {
     this.lastLook = time;
     this.lastDoing = doing;
     this.lastFocus = focus;
-    let x = this.camera.target.x;
-    let z = this.camera.target.z;
+    let x = this.dive?.active ? this.diveWalk.x : this.camera.target.x;
+    let z = this.dive?.active ? this.diveWalk.z : this.camera.target.z;
     if (inPark) {
       const gate = this.city.progress?.zoo?.gate ?? -1;
       if (gate >= 0) {
@@ -3004,8 +3105,8 @@ export class Game {
     this.lastLook = time;
     this.lastRideId = ride.rideId;
     this.lastRideSeat = ride.rideSeat;
-    let x = this.camera.target.x;
-    let z = this.camera.target.z;
+    let x = this.dive?.active ? this.diveWalk.x : this.camera.target.x;
+    let z = this.dive?.active ? this.diveWalk.z : this.camera.target.z;
     if (inPark) {
       const gate = this.city.progress?.zoo?.gate ?? -1;
       if (gate >= 0) {
@@ -3054,7 +3155,7 @@ export class Game {
     this.zooView.update(this.city);
     this.parkView.update(this.city);
     const syncStart = performance.now();
-    const arriving = this.waveNext && (this.mode !== "multi" || this.cityReady);
+    const arriving = this.waveNext && (this.mode !== "multi" || this.cityReady) && !voyageActive();
     if (arriving) {
       this.waveNext = false;
       if (!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) this.view.introWave(this.city);
@@ -3844,10 +3945,36 @@ export class Game {
     this.hud.setChatMessages(this.chatLog, this.playerId);
   }
 
+  /** 0.139: "Schau hier!" — a marker at the camera spot for everyone (rides on the server chat, throttled). */
+  private sendPing(): void {
+    if (this.mode !== "multi" || !this.socket) {
+      this.flash("Markierungen gibt es im Koop.");
+      return;
+    }
+    const now = performance.now();
+    if (now - this.lastPing < 4000) {
+      this.flash("Kurz warten – die Markierung ist noch frisch.");
+      return;
+    }
+    this.lastPing = now;
+    const cell = worldToCell(this.city, this.camera.target.x, this.camera.target.z);
+    if (!cell) return;
+    this.socket.emit("chat", { text: `Schau hier! [@${cell.x},${cell.y}]` });
+    this.setRosterOpen(false);
+  }
+
   private receiveChat(message: ChatMessage, fromHistory: boolean): void {
     if (this.chatLog.some((entry) => entry.id === message.id)) return;
     this.chatLog.push(message);
-    this.hud.setChatMessages(this.chatLog, this.playerId);
+    const ping = PING_RE.exec(message.text);
+    if (ping && !fromHistory) {
+      const at = cellToWorld(this.city, Number(ping[1]), Number(ping[2]));
+      this.view.pingAt(at.x, at.z);
+      this.seaLayer.sonar(at.x, at.z);
+      playSfx("event");
+      if (message.playerId !== this.playerId) this.flash(`${message.name}: Schau hier! Im Spielerfenster „Anschauen“ springt hin.`);
+    }
+    this.hud.setChatMessages(this.chatLog.map((entry) => (PING_RE.test(entry.text) ? { ...entry, text: entry.text.replace(PING_RE, "(Markierung gesetzt)") } : entry)), this.playerId);
     if (!fromHistory && !this.chatOpen && message.playerId !== this.playerId) {
       this.chatUnread += 1;
       this.hud.setChatUnread(this.chatUnread);
@@ -3967,6 +4094,10 @@ export class Game {
     this.lobbyLoadGen += 1;
     const gen = this.lobbyLoadGen;
     showArrival(this.arrivalName(key), 1);
+    // 0.139: Ticket → Seekarte → Insel; the build-up wave waits for it.
+    playVoyage(key === "new" ? "Neue Stadt" : key === "join" ? "Koop-Stadt" : this.arrivalName(key), () => {
+      if (this.waveNext) this.publish();
+    });
     this.hud.setLobbyLoading(true, "Lädt…", key);
     window.clearTimeout(this.lobbyLoadTimer);
     this.lobbyLoadTimer = window.setTimeout(() => {
@@ -3979,6 +4110,7 @@ export class Game {
   }
 
   private endLobbyLoad(error?: string): void {
+    if (error) stopVoyage();
     if (!this.lobbyBusy && !error) {
       this.hud.setLobbyLoading(false);
       return;
@@ -4328,7 +4460,7 @@ export class Game {
           home: adult.home,
           slot: adult.slot,
         })),
-        trade: TRADE.map((deal) => {
+        trade: [...(kind === "harbor" ? [this.boatDeal(index)] : []), ...TRADE.map((deal) => {
           const quote = quoteTrade(this.city, index, deal);
           const enabled = this.canTrade(deal.id);
           const delay = quote?.delay ?? 0;
@@ -4351,7 +4483,7 @@ export class Game {
             capacity: quote ? `${quote.used}/${quote.slots} Plätze` : "",
             profit,
           };
-        }),
+        })],
         note: [
           kind === "harbor"
             ? "Hafen: mehr Menge, niedrigere Preise, längere Lieferzeit. Schiffe fahren raus aufs Meer."
@@ -4564,6 +4696,10 @@ export class Game {
 
   private trade(deal: string): void {
     if (this.selected < 0) return;
+    if (deal === "sea:boat") {
+      this.buildBoat(this.selected);
+      return;
+    }
     if (deal.startsWith("farm:")) {
       const action = deal.slice(5);
       if (!isFarmAction(action)) return;
@@ -4603,7 +4739,393 @@ export class Game {
     if (this.focus === "cell") this.showCell(cellCoords(this.city, this.selected));
   }
 
-  private applyLocal(command: Command): void {
+  // ------------------------------------------------------------ 0.139 Forschungsboot & Tauchen
+
+  private myName(): string {
+    return this.hud.playerName() || "Du";
+  }
+
+  private seaOp(op: SeaOp, quiet = false): ReturnType<typeof applyCommand> {
+    return this.applyLocal({ type: "sea", sea: op }, quiet);
+  }
+
+  private seaBoat(id: number) {
+    return this.city.progress?.sea?.boats.find((boat) => boat.id === id) ?? null;
+  }
+
+  /** Another player owns it and is here (steering stays theirs). */
+  private foreignBoat(owner: string): boolean {
+    if (this.mode !== "multi" || owner === this.myName()) return false;
+    return this.netPeers.some((player) => player.name === owner);
+  }
+
+  private boatDeal(harbor: number) {
+    const reason = boatBlockReason(this.city, harbor);
+    const here = this.city.progress?.sea?.boats.filter((boat) => boat.home === harbor).length ?? 0;
+    return {
+      id: "sea:boat",
+      name: "Forschungsboot bauen",
+      side: "import" as const,
+      detail: "Hinausfahren, tauchen, fischen und Schätze heben.",
+      price: `${BOAT_COST.toLocaleString("de-DE")} €`,
+      enabled: reason === null,
+      hint: reason,
+      route: "Werft → Steg",
+      goods: "Boot + Harpune",
+      time: `${BOAT_BUILD_TICKS / 2} s`,
+      capacity: `${here}/${BOATS_PER_HARBOR} am Hafen`,
+      profit: "",
+    };
+  }
+
+  private buildBoat(harbor: number): void {
+    const id = this.city.progress?.sea?.seq ?? 1;
+    const result = this.seaOp({ op: "build", harbor, who: this.myName() });
+    if (!result.ok) return;
+    playSfx("horn");
+    this.hud.hideInspect();
+    this.focus = null;
+    this.flash(`Forschungsboot im Bau, fertig in ${BOAT_BUILD_TICKS / 2} s. Dann aufs Wasser tippen, um hinzufahren.`);
+    this.seaPanel.show(id);
+    const boat = this.seaBoat(id);
+    if (boat) this.camera.lookAt(boat.x, boat.z);
+  }
+
+  private sellBoat(id: number): void {
+    const result = this.seaOp({ op: "sell", boat: id });
+    if (!result.ok) return;
+    playSfx("cash");
+    this.flash(`Fang verkauft: +${(result.bonus ?? 0).toLocaleString("de-DE")} €`);
+  }
+
+  private sonar(id: number): string {
+    const boat = this.seaBoat(id);
+    if (!boat) return "";
+    const at = this.seaLayer.boatAt(id) ?? boat;
+    this.seaLayer.sonar(at.x, at.z);
+    playSfx("toggle");
+    return sonarText(this.city, boat);
+  }
+
+  private seaDivers(): { x: number; z: number }[] {
+    return this.netPeers.filter((player) => (player.doing ?? "").startsWith("Taucht")).map((player) => ({ x: player.lookX, z: player.lookZ }));
+  }
+
+  /** Inspect-mode tap: select a boat, or send the selected boat to a water spot. */
+  private seaTap(event: PointerEvent): boolean {
+    // Taps on the sea panel / HUD bubble up to window: never treat them as a map tap.
+    if (event.target !== this.canvas) return false;
+    const rect = this.canvas.getBoundingClientRect();
+    const id = this.seaLayer.pickBoat(this.camera.camera, event.clientX, event.clientY, rect);
+    if (id >= 0) {
+      playSfx("click");
+      this.hud.hideInspect();
+      this.focus = null;
+      this.seaPanel.show(id);
+      return true;
+    }
+    const selected = this.seaPanel.selected;
+    if (selected < 0) return false;
+    const boat = this.seaBoat(selected);
+    if (!boat) return false;
+    const ndc = new THREE.Vector2(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1);
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(ndc, this.camera.camera);
+    const hit = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0.22), new THREE.Vector3());
+    if (!hit || waterCellAt(this.city, hit.x, hit.z) < 0) {
+      // land: let go of the boat and inspect normally
+      this.seaPanel.hide();
+      return false;
+    }
+    if (this.foreignBoat(boat.owner)) {
+      this.flash(REASONS.sea_owner!);
+      return true;
+    }
+    if (this.city.tick < boat.readyAt) {
+      this.flash(REASONS.sea_building!);
+      return true;
+    }
+    if (boat.diver) {
+      this.flash(REASONS.sea_diving!);
+      return true;
+    }
+    if (this.seaOp({ op: "move", boat: boat.id, x: hit.x, z: hit.z }).ok) playSfx("toggle");
+    return true;
+  }
+
+  private diveBlocked(x: number, z: number): boolean {
+    const boat = this.seaBoat(this.diveBoat);
+    if (boat && Math.hypot(x - boat.x, z - boat.z) > DIVE_RADIUS) {
+      const now = performance.now();
+      if (now - this.diveEdgeNote > 4000) {
+        this.diveEdgeNote = now;
+        this.diveToast("Die Leine reicht nicht weiter. Zurück Richtung Boot.");
+      }
+      return true;
+    }
+    return (this.dive?.floorAt(x, z) ?? -5) > -0.9;
+  }
+
+  private startDive(id: number): void {
+    const boat = this.seaBoat(id);
+    if (!boat) return;
+    if (boatDepth(this.city, boat) < 2) {
+      this.flash("Zu flach zum Tauchen. Weiter rausfahren.");
+      return;
+    }
+    if (this.walk.active) this.walk.exit();
+    const result = this.seaOp({ op: "dive", boat: id, who: this.myName(), on: true });
+    if (!result.ok) return;
+    if (!this.dive) this.dive = new DiveScene(this.view.renderer, this.view.gfxLevel().level === "low");
+    this.diveBoat = id;
+    this.diveExitNote = "";
+    this.seaPanel.hide();
+    this.hud.hideInspect();
+    this.hud.closeOverlays();
+    this.dive.open(this.city, boat, {
+      onCatch: (species) => {
+        const res = this.seaOp({ op: "catch", boat: id, species }, true);
+        const after = this.seaBoat(id);
+        if (res.ok) this.diveToast(`${itemName(species)} · +${itemPrice(species)} € im Laderaum (${after?.hold.length ?? 0}/${HOLD_MAX})`);
+        else this.diveToast(REASONS[res.reason ?? ""] ?? "Daneben.");
+        return res.ok;
+      },
+      onFind: (findId) => {
+        const spot = seaSpots(this.city).treasure.find((entry) => entry.id === findId);
+        const res = this.seaOp({ op: "find", boat: id, id: findId }, true);
+        if (res.ok && spot) this.diveToast(`${itemName(spot.kind)} geborgen · ${itemPrice(spot.kind).toLocaleString("de-DE")} €`);
+        else this.diveToast(REASONS[res.reason ?? ""] ?? "Das geht gerade nicht.");
+        return res.ok;
+      },
+      onShark: (phase) => {
+        const banner = this.diveHud?.querySelector(".dive-shark") as HTMLElement | null;
+        if (phase === "warn") {
+          if (banner) banner.hidden = false;
+          playSfx("event");
+        } else if (phase === "gone") {
+          if (banner) banner.hidden = true;
+          this.diveToast("Der Hai verliert das Interesse.");
+        } else {
+          if (banner) banner.hidden = true;
+          this.diveExitNote = "Der Hai hat dich verscheucht. Du bist zurück an Bord, dein Fang ist sicher.";
+          this.diveWalk.exit();
+        }
+      },
+      say: (text) => this.diveToast(text),
+      sound: (cue) => playSfx(cue === "shot" ? "click" : cue === "hit" ? "cash" : "achievement"),
+    });
+    this.diveExposure = this.view.renderer.toneMappingExposure;
+    this.view.renderer.toneMappingExposure = 1.0;
+    document.body.dataset.dive = "on";
+    this.ensureDiveHud().hidden = false;
+    const side = boat.heading + Math.PI / 2;
+    const sx = boat.x + Math.sin(side) * 2.6;
+    const sz = boat.z + Math.cos(side) * 2.6;
+    this.diveWalk.enter(sx, sz, side + Math.PI);
+    this.diveWalk.y = -1.4;
+    this.diveWalk.pitch = -0.3;
+    const coarse = window.matchMedia("(pointer: coarse)").matches;
+    this.diveWalk.say(coarse ? "Links schwimmen · rechts umsehen · Tippen schießt · ▲▼ auf und ab" : "WASD schwimmen · Maus umsehen · Klick schießt · Leertaste/C auf und ab · Esc taucht auf");
+    this.diveToast("Fische mit der Harpune fangen, Glitzern am Grund einsammeln.");
+    playSfx("toggle");
+  }
+
+  private endDive(): void {
+    if (!this.dive?.active) return;
+    const id = this.diveBoat;
+    this.seaOp({ op: "dive", boat: id, who: this.myName(), on: false }, true);
+    this.dive.close();
+    this.diveBoat = -1;
+    delete document.body.dataset.dive;
+    if (this.diveHud) {
+      this.diveHud.hidden = true;
+      (this.diveHud.querySelector(".dive-shark") as HTMLElement).hidden = true;
+    }
+    this.view.renderer.toneMappingExposure = this.diveExposure;
+    const boat = this.seaBoat(id);
+    if (boat) {
+      this.camera.lookAt(boat.x, boat.z);
+      this.seaPanel.show(id);
+      const value = boat.hold.reduce((sum, item) => sum + itemPrice(item), 0);
+      this.flash(this.diveExitNote || (boat.hold.length ? `Aufgetaucht. An Bord: ${boat.hold.length} Stück für ${value.toLocaleString("de-DE")} €. Am Hafen verkaufen.` : "Aufgetaucht."));
+    }
+    this.diveExitNote = "";
+    this.resize();
+  }
+
+  private diveShoot(clientX: number, clientY: number): void {
+    if (!this.dive) return;
+    const boat = this.seaBoat(this.diveBoat);
+    if (boat && boat.hold.length >= HOLD_MAX) {
+      this.diveToast("Laderaum voll. Auftauchen und am Hafen verkaufen.");
+      return;
+    }
+    this.dive.shoot(clientX, clientY, this.canvas.getBoundingClientRect());
+  }
+
+  private ensureDiveHud(): HTMLElement {
+    if (this.diveHud) return this.diveHud;
+    const hud = document.createElement("div");
+    hud.id = "dive-hud";
+    hud.className = "dive-hud";
+    hud.hidden = true;
+    hud.innerHTML = `
+      <i class="dive-vignette" aria-hidden="true"></i>
+      <div class="dive-plates">
+        <div class="dive-plate"><em>Tiefe</em><b class="dive-depth">0 m</b></div>
+        <div class="dive-plate"><em>Laderaum</em><b class="dive-hold">0/${HOLD_MAX}</b></div>
+        <div class="dive-plate dive-boat"><i class="dive-arrow" aria-hidden="true">▲</i><b class="dive-boat-d">Boot</b></div>
+      </div>
+      <div class="dive-reload" aria-hidden="true"><i></i></div>
+      <p class="dive-toast" role="status"></p>
+      <p class="dive-shark" role="alert" hidden><b>Hai!</b> Schwimm zurück zum Boot oder tauch auf.</p>`;
+    document.body.append(hud);
+    this.diveHud = hud;
+    return hud;
+  }
+
+  private diveToast(text: string): void {
+    const el = this.diveHud?.querySelector(".dive-toast") as HTMLElement | null;
+    if (!el) return;
+    el.textContent = text;
+    el.classList.add("on");
+    this.diveToastUntil = performance.now() + 2600;
+  }
+
+  private frameDive(dt: number, time: number): void {
+    const dive = this.dive!;
+    this.diveWalk.update(dt);
+    const me = this.myName();
+    const peers = this.netPeers
+      .filter((player) => (player.doing ?? "").startsWith("Taucht") && player.name !== me)
+      .map((player) => ({ name: player.name, x: player.lookX, z: player.lookZ }));
+    const info = dive.update(dt, this.city, peers);
+    if (!dive.active) return;
+    dive.render();
+    this.paintDiveHud(info);
+    this.emitPresence(time, false);
+    if (!this.seaBoat(this.diveBoat)) {
+      this.diveExitNote = "Das Boot ist weg. Zurück an Land.";
+      this.diveWalk.exit();
+    }
+  }
+
+  private paintDiveHud(info: DiveInfo): void {
+    const hud = this.diveHud;
+    if (!hud) return;
+    const set = (sel: string, text: string) => {
+      const el = hud.querySelector(sel) as HTMLElement | null;
+      if (el && el.textContent !== text) el.textContent = text;
+    };
+    set(".dive-depth", `${info.depth.toLocaleString("de-DE", { maximumFractionDigits: 1, minimumFractionDigits: 1 })} m`);
+    const boat = this.seaBoat(this.diveBoat);
+    set(".dive-hold", `${boat?.hold.length ?? 0}/${HOLD_MAX}`);
+    set(".dive-boat-d", info.boatDist < 4 ? "Boot hier" : `Boot ${Math.round(info.boatDist)} m`);
+    const arrow = hud.querySelector(".dive-arrow") as HTMLElement;
+    arrow.style.transform = `rotate(${info.boatAngle.toFixed(2)}rad)`;
+    const reload = hud.querySelector(".dive-reload") as HTMLElement;
+    reload.classList.toggle("ready", info.reload <= 0);
+    hud.classList.toggle("shark", info.shark !== "none");
+    hud.style.setProperty("--dive-depth", String(Math.min(1, info.depth / 18).toFixed(2)));
+    const toast = hud.querySelector(".dive-toast") as HTMLElement;
+    if (performance.now() > this.diveToastUntil) {
+      if (info.nearTreasure) {
+        toast.textContent = "Da glitzert etwas am Grund. Hinschwimmen zum Aufheben.";
+        toast.classList.add("on");
+      } else toast.classList.remove("on");
+    }
+  }
+
+  private attachSeaE2e(): void {
+    const self = this;
+    (window as unknown as { __citylineSea: unknown }).__citylineSea = {
+      state() {
+        const sea = self.city.progress?.sea;
+        const h = [...self.city.services].findIndex((kind) => kind === ServiceKind.Harbor);
+        return { reason: h >= 0 ? boatBlockReason(self.city, h) : "no harbor", hasProgress: !!self.city.progress, funds: self.city.funds, tick: self.city.tick, boats: sea?.boats.map((b) => ({ ...b, path: [...b.path], hold: [...b.hold] })) ?? [], book: { ...(sea?.book ?? {}) }, earned: sea?.earned ?? 0, taken: { ...(sea?.taken ?? {}) }, selected: self.seaPanel.selected, diving: !!self.dive?.active };
+      },
+      harbor(): number {
+        return [...self.city.services].findIndex((kind) => kind === ServiceKind.Harbor);
+      },
+      build(harbor: number) {
+        self.buildBoat(harbor);
+      },
+      select(id: number) {
+        self.seaPanel.show(id);
+      },
+      move(id: number, x: number, z: number) {
+        return self.seaOp({ op: "move", boat: id, x, z }).ok;
+      },
+      screen(x: number, z: number) {
+        const v = new THREE.Vector3(x, -0.2, z).project(self.camera.camera);
+        const rect = self.canvas.getBoundingClientRect();
+        return { x: rect.left + ((v.x + 1) / 2) * rect.width, y: rect.top + ((1 - v.y) / 2) * rect.height };
+      },
+      /** A water point roughly dist units from a boat, preferring deeper water. */
+      waterNear(id: number, dist: number) {
+        const boat = self.seaBoat(id);
+        if (!boat) return null;
+        let best: { x: number; z: number; s: number } | null = null;
+        const shore = seaSpots(self.city).shore;
+        for (let k = 0; k < 32; k += 1) {
+          const a = (k / 32) * Math.PI * 2;
+          const x = boat.x + Math.cos(a) * dist;
+          const z = boat.z + Math.sin(a) * dist;
+          const cell = waterCellAt(self.city, x, z);
+          if (cell < 0) continue;
+          const s = shore[cell] ?? 0;
+          if (!best || s > best.s) best = { x, z, s };
+        }
+        return best;
+      },
+      dive(id: number) {
+        self.startDive(id);
+      },
+      pose(x: number, y: number, z: number, yaw: number, pitch: number) {
+        const w = self.diveWalk;
+        w.x = x;
+        w.y = y;
+        w.z = z;
+        w.yaw = yaw;
+        w.pitch = pitch;
+      },
+      walk() {
+        const w = self.diveWalk;
+        return { x: w.x, y: w.y, z: w.z, yaw: w.yaw, pitch: w.pitch };
+      },
+      debug() {
+        return self.dive?.debug() ?? null;
+      },
+      shark() {
+        self.dive?.forceShark();
+      },
+      shoot(x: number, y: number) {
+        self.diveShoot(x, y);
+      },
+      surface() {
+        self.diveWalk.exit();
+      },
+      sell(id: number) {
+        self.sellBoat(id);
+      },
+      sonar(id: number) {
+        return self.sonar(id);
+      },
+      book() {
+        self.seaPanel.bookOpen = true;
+      },
+      spots() {
+        const s = seaSpots(self.city);
+        return { fish: s.fish, treasure: s.treasure, wrecks: s.wrecks };
+      },
+      lookAt(x: number, z: number) {
+        self.camera.lookAt(x, z);
+      },
+    };
+  }
+
+
+  private applyLocal(command: Command, quiet = false): ReturnType<typeof applyCommand> {
     const result = applyCommand(this.city, command);
     if (result.applied.length > 0) refreshUtilities(this.city);
     // 0.138.1: say why a fresh street lamp stays dark instead of leaving the player guessing.
@@ -4611,8 +5133,9 @@ export class Game {
     if (this.mode === "single") this.rememberWorker(true);
     this.publish();
     if (this.mode === "multi") this.socket?.emit("command", { id: crypto.randomUUID(), command });
-    if (!result.ok) this.flash(REASONS[result.reason ?? "rejected"] ?? "Das geht so nicht.");
+    if (!result.ok && !quiet) this.flash(REASONS[result.reason ?? "rejected"] ?? "Das geht so nicht.");
     else if (darkLamp) this.flash("Laterne steht, bleibt aber dunkel: Ihr fehlt Strom. Neben ein versorgtes Haus oder an eine Stromleitung stellen.");
+    return result;
   }
 }
 

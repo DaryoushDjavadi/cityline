@@ -14,6 +14,7 @@ import {
 import { applyHubTrade } from "./trade.ts";
 import { applyOrder } from "./orders.ts";
 import { applyZoo, isHabitatKind } from "./zoo.ts";
+import { applySea } from "./sea.ts";
 import { applyRail, applyStation, isRail, railBlockedService, stripRail } from "./monorail.ts";
 
 import { FARM_IRRIGATION, FARM_LIVESTOCK, FARM_SILO, FARM_UPGRADES, farmActionAvailable, isFarmAction } from "./farm.ts";
@@ -674,6 +675,10 @@ export function applyCommand(city: CityState, command: Command): ApplyResult {
   }
 
   if (command.type === "zoo") return applyZoo(city, command.zoo);
+  if (command.type === "sea") {
+    ensureProgress(city);
+    return applySea(city, command.sea);
+  }
   if (command.type === "tourism") {
     ensureProgress(city);
     return applyTourismCommand(city, command);
