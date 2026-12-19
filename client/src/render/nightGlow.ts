@@ -136,7 +136,7 @@ uniform float uGlowNight;`)
 if (uGlowNight > 0.001) {
   float glowA = texture2D(uGlowMap, (vGlowXZ - uGlowRect.xy) * uGlowRect.zw).r;
   glowA = glowA * glowA * (3.0 - 2.0 * glowA) * uGlowNight;
-  vec3 glowC = mix(vec3(1.0, 0.62, 0.3), vec3(1.0, 0.86, 0.62), glowA);
+  vec3 glowC = mix(vec3(1.0, 0.54, 0.18), vec3(1.0, 0.84, 0.48), glowA);
   totalEmissiveRadiance += glowC * glowA * (diffuseColor.rgb * ${gain.toFixed(2)} + ${air.toFixed(3)});
 }`);
 }
