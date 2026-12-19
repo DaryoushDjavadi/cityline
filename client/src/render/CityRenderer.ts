@@ -299,6 +299,17 @@ export class CityRenderer {
   private readonly nightGlows: THREE.InstancedMesh;
   /** 0.137: warm light pools on the street under powered lamps and headlight cones. */
   private readonly lampPools: THREE.InstancedMesh;
+  /** 0.142: soft headlight cones on the road in front of moving cars at night. */
+  private readonly carCones: THREE.InstancedMesh;
+  /** 0.142: Ligne-claire architectural edge outlines merged into one LineSegments draw call. */
+  private readonly buildingOutlines: THREE.LineSegments;
+  private readonly outlineMat: THREE.LineBasicMaterial;
+  private readonly outlineCache = new Map<string, Float32Array>();
+  private readonly outlinePlacements: Array<{ key: string; x: number; y: number; z: number; scale: number; rotY: number }> = [];
+  /** 0.142: diorama roof details (HVAC, terrace planters, awnings), antennas and street crosswalks/markings. */
+  private readonly roofDetails: THREE.InstancedMesh;
+  private readonly roofMasts: THREE.InstancedMesh;
+  private readonly streetMarks: THREE.InstancedMesh;
   /** 0.137: park fountain water, tree wind, frame time for smoothing. */
   private readonly fountains: CityFountains;
   /** 0.137: Parkplatz bays and the parking search of city cars. */
@@ -483,7 +494,7 @@ export class CityRenderer {
     );
     {
       const groundMat = this.ground.material as THREE.MeshStandardMaterial;
-      groundMat.onBeforeCompile = (shader) => glowCompile(shader, this.glow.uniforms, 0.22, 0.012);
+      groundMat.onBeforeCompile = (shader) => glowCompile(shader, this.glow.uniforms, 0.30, 0.016);
       groundMat.customProgramCacheKey = () => "cityline-ground-glow";
     }
     this.ground.frustumCulled = false;
@@ -567,8 +578,8 @@ export class CityRenderer {
     );
     this.headlights = mesh(
       new THREE.BoxGeometry(1, 1, 1),
-      new THREE.MeshBasicMaterial({ color: 0xfff2c4 }),
-      160,
+      new THREE.MeshBasicMaterial({ color: 0xffffff }),
+      320,
     );
     this.lampPoles = mesh(new THREE.CylinderGeometry(0.12, 0.16, 1, 6), lit, 400);
     this.streetLamps = mesh(
@@ -582,10 +593,42 @@ export class CityRenderer {
     poolGeo.rotateX(-Math.PI / 2);
     this.lampPools = mesh(
       poolGeo,
-      new THREE.MeshBasicMaterial({ map: poolTexture(), color: 0xffffff, transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending }),
+      new THREE.MeshBasicMaterial({ map: poolTexture(), color: 0xffffff, transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending }),
       560,
     );
     this.lampPools.renderOrder = 2;
+    this.carCones = mesh(
+      poolGeo,
+      new THREE.MeshBasicMaterial({ map: poolTexture(), color: 0xffe4a8, transparent: true, opacity: 0.52, depthWrite: false, blending: THREE.AdditiveBlending }),
+      80,
+    );
+    this.carCones.renderOrder = 2;
+    this.outlineMat = new THREE.LineBasicMaterial({ color: 0x242840, transparent: true, opacity: 0.34, depthWrite: false });
+    this.outlineMat.onBeforeCompile = (shader) => {
+      shader.vertexShader = shader.vertexShader.replace(
+        "#include <project_vertex>",
+        `vec4 mvPosition = vec4( transformed, 1.0 );
+#ifdef USE_INSTANCING
+  mvPosition = instanceMatrix * mvPosition;
+#endif
+mvPosition = modelViewMatrix * mvPosition;
+mvPosition.xyz += normalize(-mvPosition.xyz) * 0.045;
+gl_Position = projectionMatrix * mvPosition;`,
+      );
+    };
+    this.outlineMat.customProgramCacheKey = () => "cityline-outline-bias";
+    this.buildingOutlines = new THREE.LineSegments(new THREE.BufferGeometry(), this.outlineMat);
+    this.buildingOutlines.frustumCulled = false;
+    this.buildingOutlines.renderOrder = 1;
+    const detailMat = new THREE.MeshStandardMaterial({ roughness: 0.84, metalness: 0.04 });
+    detailMat.onBeforeCompile = (shader) => glowCompile(shader, this.glow.uniforms, 0.22, 0.01);
+    detailMat.customProgramCacheKey = () => "cityline-detail-glow";
+    this.roofDetails = mesh(new THREE.BoxGeometry(1, 1, 1), detailMat, 1400);
+    this.roofMasts = mesh(new THREE.CylinderGeometry(0.05, 0.07, 1, 5), detailMat, 400);
+    const streetMarkMat = new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0 });
+    streetMarkMat.onBeforeCompile = (shader) => glowCompile(shader, this.glow.uniforms, 0.42, 0.022);
+    streetMarkMat.customProgramCacheKey = () => "cityline-streetmark-glow";
+    this.streetMarks = mesh(new THREE.BoxGeometry(1, 1, 1), streetMarkMat, 2400);
     this.planes = mesh(buildPlaneGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.12 }), 24);
     const boatMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.12 });
     this.cargoBoats = mesh(buildBoatGeometry("cargo"), boatMat, 16);
@@ -647,12 +690,12 @@ export class CityRenderer {
       this.scene.add(instances);
     }
     this.lakes = mesh(plane, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.32, metalness: 0.08, fog: false }));
-    const litBuildings = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0.06 });
+    const litBuildings = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.80, metalness: 0.03 });
     litBuildings.onBeforeCompile = (shader) => {
       nightWindowCompile(shader);
       shader.uniforms.uNightWindows = this.windowNight;
-      // 0.138.1: facades pick up the street light around them.
-      glowCompile(shader, this.glow.uniforms, 0.14, 0.004);
+      // 0.142: facades pick up the warm street light around them.
+      glowCompile(shader, this.glow.uniforms, 0.22, 0.010);
     };
     litBuildings.customProgramCacheKey = () => "cityline-windows-glow";
     for (const model of [...buildModels(), buildTourismModel(), buildParkingModel()]) {
@@ -757,10 +800,15 @@ export class CityRenderer {
       this.foam,
       this.tufts,
       this.headlights,
+      this.carCones,
       this.lampPoles,
       this.streetLamps,
       this.nightGlows,
       this.lampPools,
+      this.buildingOutlines,
+      this.roofDetails,
+      this.roofMasts,
+      this.streetMarks,
       this.planes,
       this.rain,
     );
@@ -958,6 +1006,10 @@ export class CityRenderer {
     let pipes = 0;
     let lakes = 0;
     let tufts = 0;
+    let roofDetailCount = 0;
+    let roofMastCount = 0;
+    let streetMarkCount = 0;
+    this.outlinePlacements.length = 0;
     this.foamCells = [];
     for (const key of this.modelSlot.keys()) this.modelSlot.set(key, 0);
     for (const key of this.treeSlots.keys()) this.treeSlots.set(key, 0);
@@ -989,14 +1041,72 @@ export class CityRenderer {
           const choice = chooseRoadTile(mask);
           const deform = roadTileDeform(roadCellCorners(city, x, y), choice.quarterTurns, gy + ROAD_SURFACE);
           this.putRoadTile(choice, world.x, gy + ROAD_TILE_LIFT, world.z, deform);
+          const rCorners = roadCellCorners(city, x, y);
+          const bits = (mask & 1 ? 1 : 0) + (mask & 2 ? 1 : 0) + (mask & 4 ? 1 : 0) + (mask & 8 ? 1 : 0);
           if ((mask === 0b0101 || mask === 0b1010) && (x + y) % 4 === 0) {
             const east = mask === 0b1010;
             const px = east ? 0 : 3.4;
             const pz = east ? 3.4 : 0;
             // Pole foot follows the deformed road surface (asphalt − 0.17 ≈ tile bottom).
-            const poleBase = roadSurfaceAt(roadCellCorners(city, x, y), px, pz) - ROAD_SURFACE;
+            const poleBase = roadSurfaceAt(rCorners, px, pz) - ROAD_SURFACE;
             this.put(this.poles, poles, world.x + px, poleBase + 1.1, world.z + pz, 0.28, 2.2, 0.28, 0, 0xded3b4);
             poles += 1;
+          }
+          // 0.142: Ligne-claire street details — crosswalks at junctions, yellow box at crossroads, sidewalk planters.
+          if (bits >= 3) {
+            const arms: Array<{ bit: number; dx: number; dz: number; alongZ: boolean }> = [
+              { bit: 1, dx: 0, dz: -3.55, alongZ: true },
+              { bit: 2, dx: 3.55, dz: 0, alongZ: false },
+              { bit: 4, dx: 0, dz: 3.55, alongZ: true },
+              { bit: 8, dx: -3.55, dz: 0, alongZ: false },
+            ];
+            for (const arm of arms) {
+              if ((mask & arm.bit) === 0 || streetMarkCount + 4 >= 2400) continue;
+              for (const offset of [-1.45, -0.48, 0.48, 1.45]) {
+                const lx = arm.alongZ ? offset : arm.dx;
+                const lz = arm.alongZ ? arm.dz : offset;
+                const sy = roadSurfaceAt(rCorners, lx, lz) + 0.03;
+                this.put(
+                  this.streetMarks,
+                  streetMarkCount,
+                  world.x + lx,
+                  sy,
+                  world.z + lz,
+                  arm.alongZ ? 0.48 : 1.05,
+                  0.035,
+                  arm.alongZ ? 1.05 : 0.48,
+                  0,
+                  0xf2ece0,
+                );
+                streetMarkCount += 1;
+              }
+            }
+            if (bits === 4 && streetMarkCount + 4 < 2400) {
+              // Subtle ochre-yellow intersection box at 4-way crossroads.
+              const boxHalf = 1.45;
+              const bars: Array<[number, number, number, number]> = [
+                [0, -boxHalf, 3.0, 0.18],
+                [0, boxHalf, 3.0, 0.18],
+                [-boxHalf, 0, 0.18, 3.0],
+                [boxHalf, 0, 0.18, 3.0],
+              ];
+              for (const [bx, bz, sx, sz] of bars) {
+                const sy = roadSurfaceAt(rCorners, bx, bz) + 0.032;
+                this.put(this.streetMarks, streetMarkCount, world.x + bx, sy, world.z + bz, sx, 0.035, sz, 0, 0xe5b842);
+                streetMarkCount += 1;
+              }
+            }
+          } else if ((mask === 0b0101 || mask === 0b1010) && (x * 3 + y * 5) % 5 === 0 && roofDetailCount + 2 < 1400) {
+            // Small terracotta planter with shrub on straight sidewalks.
+            const east = mask === 0b1010;
+            const side = ((x + y) & 1) === 0 ? 1 : -1;
+            const lx = east ? ((scatter(x, y) % 3) - 1) * 1.4 : side * 4.05;
+            const lz = east ? side * 4.05 : ((scatter(x, y) % 3) - 1) * 1.4;
+            const sy = roadSurfaceAt(rCorners, lx, lz) + 0.06;
+            this.put(this.roofDetails, roofDetailCount, world.x + lx, sy + 0.22, world.z + lz, 0.62, 0.42, 0.62, 0, 0xc66b4c);
+            roofDetailCount += 1;
+            this.put(this.roofDetails, roofDetailCount, world.x + lx, sy + 0.56, world.z + lz, 0.52, 0.36, 0.52, 0.35, 0x5c8448);
+            roofDetailCount += 1;
           }
         } else if (bend === undefined) {
           const laid = this.layRoad(world.x, world.z, mask, asphalt, curbs, roads, gy);
@@ -1075,7 +1185,14 @@ export class CityRenderer {
           const plain = city.zones[index] === Zone.Farm || city.zones[index] === Zone.Mine;
           const tint = plain ? 0xffffff : HOUSE_TINTS[scatter(x * 7 + 3, y * 5 + 1) % HOUSE_TINTS.length];
           const base = powered ? (nightWarm ? 0xfff1d2 : 0xffffff) : 0x8d847c;
-          this.placeModel(shape.key, world.x, world.z, multiplyColor(base, tint), index, this.heightOf(index), plain ? 0 : roadFacing(city, x, y));
+          const bRot = plain ? 0 : roadFacing(city, x, y);
+          const bY = this.heightOf(index);
+          this.placeModel(shape.key, world.x, world.z, multiplyColor(base, tint), index, bY, bRot);
+          if (!plain) {
+            const added = this.placeBuildingDetails(shape.key, world.x, bY, world.z, bRot, x, y, roofDetailCount, roofMastCount);
+            roofDetailCount = added.details;
+            roofMastCount = added.masts;
+          }
         }
       }
 
@@ -1151,6 +1268,10 @@ export class CityRenderer {
       if (diag) diag.needsUpdate = true;
     }
     this.finish(this.markings, marks);
+    this.finish(this.streetMarks, streetMarkCount);
+    this.finish(this.roofDetails, roofDetailCount);
+    this.finish(this.roofMasts, roofMastCount);
+    this.rebuildBuildingOutlines();
     this.finish(this.buildings, homes);
     this.finish(this.roofs, roofs);
     this.finish(this.services, plants);
@@ -1977,6 +2098,7 @@ export class CityRenderer {
   private paintCars(): void {
     for (const key of this.carSlots.keys()) this.carSlots.set(key, 0);
     let lights = 0;
+    let cones = 0;
     for (const walker of this.walkers) {
       const bay = this.parking.bayPose(walker.id);
       if (bay) {
@@ -2003,19 +2125,30 @@ export class CityRenderer {
       if (slot >= 80) continue;
       this.put(mesh, slot, walker.x, y, walker.z, 1, 1, 1, rotY, walker.color);
       this.carSlots.set(kind, slot + 1);
-      if (this.nightLit && lights + 1 < 160) {
+      if (this.nightLit && lights + 3 < 320) {
         const fx = Math.sin(rotY);
         const fz = Math.cos(rotY);
         const rx = Math.cos(rotY) * 0.52;
         const rz = -Math.sin(rotY) * 0.52;
-        this.put(this.headlights, lights, walker.x + fx * 1.9 + rx, y + 0.55, walker.z + fz * 1.9 + rz, 0.42, 0.24, 0.16, rotY, 0xfff8dc);
+        // Warm headlights
+        this.put(this.headlights, lights, walker.x + fx * 1.9 + rx, y + 0.55, walker.z + fz * 1.9 + rz, 0.44, 0.26, 0.18, rotY, 0xfff4cc);
         lights += 1;
-        this.put(this.headlights, lights, walker.x + fx * 1.9 - rx, y + 0.55, walker.z + fz * 1.9 - rz, 0.42, 0.24, 0.16, rotY, 0xfff8dc);
+        this.put(this.headlights, lights, walker.x + fx * 1.9 - rx, y + 0.55, walker.z + fz * 1.9 - rz, 0.44, 0.26, 0.18, rotY, 0xfff4cc);
         lights += 1;
+        // Crisp red taillights
+        this.put(this.headlights, lights, walker.x - fx * 1.85 + rx, y + 0.54, walker.z - fz * 1.85 + rz, 0.38, 0.20, 0.16, rotY, 0xff3b2b);
+        lights += 1;
+        this.put(this.headlights, lights, walker.x - fx * 1.85 - rx, y + 0.54, walker.z - fz * 1.85 - rz, 0.38, 0.20, 0.16, rotY, 0xff3b2b);
+        lights += 1;
+        if (cones < 80) {
+          this.put(this.carCones, cones, walker.x + fx * 4.4, y + 0.12, walker.z + fz * 4.4, 3.6, 1, 5.4, rotY, 0xffe4a8);
+          cones += 1;
+        }
       }
     }
     for (const [key, instances] of this.carMeshes) this.finish(instances, this.carSlots.get(key) ?? 0);
     this.finish(this.headlights, this.nightLit ? lights : 0);
+    this.finish(this.carCones, this.nightLit ? cones : 0);
     this.parking.paint(this.walkers, (walker) => this.driveHeight((walker as Walker).from), !this.walking);
   }
 
@@ -2360,13 +2493,20 @@ export class CityRenderer {
       this.quality,
     );
     this.nightLit = stamped.nightLit;
-    this.windowNight.value = Math.max(Math.min(1, nightAmount(lookClimate.hour) * 1.6), goldenAmount(lookClimate.hour) * 0.12);
-    this.glow.uniforms.uGlowNight.value = Math.min(1, nightAmount(lookClimate.hour) * 1.5);
+    const nightAmt = nightAmount(lookClimate.hour);
+    const goldAmt = goldenAmount(lookClimate.hour);
+    const duskGlow = Math.min(1, Math.max(nightAmt * 1.55, goldAmt * 0.42));
+    this.windowNight.value = Math.min(1, Math.max(nightAmt * 1.65, goldAmt * 0.34));
+    this.glow.uniforms.uGlowNight.value = duskGlow;
+    (this.lampPools.material as THREE.MeshBasicMaterial).opacity = 0.9 * duskGlow;
+    (this.carCones.material as THREE.MeshBasicMaterial).opacity = 0.52 * duskGlow;
+    this.outlineMat.opacity = 0.34 * (1 - nightAmt) + 0.15 * nightAmt;
+    this.outlineMat.color.set(0x242840).lerp(new THREE.Color(0x0d152c), nightAmt);
     this.renderer.toneMappingExposure = stamped.exposure;
     this.scene.background = this.atmosphere.skyMaterial.uniforms.uZenith.value;
     this.rain.visible = lookClimate.weather === "rain";
     if (this.bloom) {
-      this.bloom.strength = this.nightLit ? 0.22 : 0.05;
+      this.bloom.strength = this.nightLit ? 0.28 : 0.05;
       // Daytime bloom at 0.05 is invisible but costs ~10 full-screen passes.
       this.bloom.enabled = this.nightLit || goldenAmount(lookClimate.hour) > 0.4;
     }
@@ -2448,10 +2588,10 @@ export class CityRenderer {
       if (service === ServiceKind.None && level <= 0) continue;
       const { x, y } = cellCoords(city, index);
       const world = cellToWorld(city, x, y);
-      if (service === ServiceKind.Lamp) this.glow.splat(world.x, world.z, 15, 0.95);
-      else if (service === ServiceKind.Airport || service === ServiceKind.Harbor) this.glow.splat(world.x, world.z, 26, 1.1);
-      else if (service !== ServiceKind.None) this.glow.splat(world.x, world.z, 12, 0.45);
-      else this.glow.splat(world.x, world.z, 9 + Math.min(level, 6), 0.16 + Math.min(level, 6) * 0.07);
+      if (service === ServiceKind.Lamp) this.glow.splat(world.x, world.z, 17, 1.15);
+      else if (service === ServiceKind.Airport || service === ServiceKind.Harbor) this.glow.splat(world.x, world.z, 28, 1.25);
+      else if (service !== ServiceKind.None) this.glow.splat(world.x, world.z, 14, 0.58);
+      else this.glow.splat(world.x, world.z, 10.5 + Math.min(level, 6) * 1.15, 0.22 + Math.min(level, 6) * 0.085);
     }
     this.glow.end();
   }
@@ -2507,7 +2647,7 @@ export class CityRenderer {
           glows += 1;
         }
         if (this.nightLit && powered && pools < 400) {
-          this.put(this.lampPools, pools, px - ox * 0.5, crest + 0.12, pz - oz * 0.5, 26, 1, 26, 0, 0xffb862);
+          this.put(this.lampPools, pools, px - ox * 0.5, crest + 0.12, pz - oz * 0.5, 28, 1, 28, 0, 0xffae4a);
           pools += 1;
         }
       }
@@ -2522,7 +2662,7 @@ export class CityRenderer {
       glows += 1;
       const hub = city.services[index] === ServiceKind.Airport || city.services[index] === ServiceKind.Harbor;
       if (pools < 540 && (hub || city.levels[index] >= 3)) {
-        this.put(this.lampPools, pools, world.x, this.heightOf(index) + 0.14, world.z, hub ? 22 : 10, 1, hub ? 22 : 10, 0, hub ? 0xfff0d0 : 0xffd9a0);
+        this.put(this.lampPools, pools, world.x, this.heightOf(index) + 0.14, world.z, hub ? 24 : 12, 1, hub ? 24 : 12, 0, hub ? 0xffe6b2 : 0xffc66e);
         pools += 1;
       }
     }
@@ -3184,8 +3324,124 @@ export class CityRenderer {
     const base = key === "airport" ? 1.28 : key === "tierparkSmall" ? 0.335 : 1;
     const scale = (cell >= 0 ? this.birthScale(cell) : 1) * base;
     this.put(instances, slot, x, y, z, scale, scale, scale, rotY, color);
+    if (OUTLINE_KEYS.has(key)) this.outlinePlacements.push({ key, x, y, z, scale, rotY });
     if (cell >= 0 && this.births.has(cell)) this.birthSlots.push({ mesh: instances, slot, x, y, z, rotY, color, cell, base });
     this.modelSlot.set(key, slot + 1);
+  }
+
+  /** 0.142: miniature roof details (HVAC, terrace planters, antennas) & street-facing awnings fitted to actual model bounds. */
+  private placeBuildingDetails(
+    key: string,
+    x: number,
+    y: number,
+    z: number,
+    rotY: number,
+    cx: number,
+    cy: number,
+    details: number,
+    masts: number,
+  ): { details: number; masts: number } {
+    const instances = this.models.get(key);
+    if (!instances) return { details, masts };
+    const geo = instances.geometry;
+    if (!geo.boundingBox) geo.computeBoundingBox();
+    const box = geo.boundingBox;
+    if (!box) return { details, masts };
+    const h = box.max.y;
+    const hw = Math.max(0.8, (box.max.x - box.min.x) * 0.5);
+    const hd = Math.max(0.8, (box.max.z - box.min.z) * 0.5);
+    const seed = scatter(cx * 11 + 5, cy * 13 + 7);
+    const cos = Math.cos(rotY);
+    const sin = Math.sin(rotY);
+    const placeLocal = (lx: number, ly: number, lz: number, sx: number, sy: number, sz: number, col: number, tiltX = 0) => {
+      if (details >= 1400) return;
+      const wx = x + lx * cos + lz * sin;
+      const wz = z - lx * sin + lz * cos;
+      if (tiltX !== 0) this.putEuler(this.roofDetails, details, wx, y + ly, wz, sx, sy, sz, tiltX, rotY, 0, col);
+      else this.put(this.roofDetails, details, wx, y + ly, wz, sx, sy, sz, rotY, col);
+      details += 1;
+    };
+
+    // Street-facing awning on shops, malls, apartments and some cottages.
+    if (key === "shop" || key === "mall" || (key === "apartments" && seed % 2 === 0) || (key === "cottage" && seed % 3 === 0)) {
+      const awningColor = AWNING_COLORS[seed % AWNING_COLORS.length]!;
+      const awW = Math.min(hw * 1.15, key === "mall" ? 4.2 : 2.6);
+      const awY = key === "cottage" ? 2.15 : 2.35;
+      placeLocal(0, awY, hd + 0.36, awW, 0.14, 0.88, awningColor, 0.28);
+    }
+
+    // Flat-roof details (HVAC units, rooftop terrace planters, slender masts) — skip gabled cottages & apartments.
+    if (key !== "cottage" && key !== "apartments") {
+      const roofY = h;
+      // HVAC / vent box
+      const hx = ((seed % 3) - 1) * hw * 0.38;
+      const hz = (((seed >> 2) % 3) - 1) * hd * 0.35;
+      placeLocal(hx, roofY + 0.26, hz, 0.95, 0.5, 0.78, seed % 2 === 0 ? 0xd8d2c6 : 0xc2c6cc);
+      if (hw > 2.2 && (seed & 1) === 0) {
+        placeLocal(hx + 0.95, roofY + 0.20, hz - 0.1, 0.58, 0.38, 0.58, 0xb8bec6);
+      }
+      // Rooftop terrace planter on residential/commercial roofs
+      if ((key === "apartments" || key === "office" || key === "mall" || key === "shop") && seed % 3 !== 0) {
+        const px = -hx * 0.85;
+        const pz = -hz * 0.85;
+        placeLocal(px, roofY + 0.18, pz, 1.15, 0.34, 0.62, 0xc87454);
+        placeLocal(px, roofY + 0.44, pz, 1.0, 0.26, 0.48, 0x628a4c);
+      }
+      // Slender antenna / mast on taller buildings
+      if ((key === "tower" || key === "office" || key === "apartments" || key === "mall" || key === "plant") && seed % 2 === 0 && masts < 400) {
+        const mx = hw * 0.34;
+        const mz = -hd * 0.32;
+        const mh = key === "tower" ? 3.2 : 2.1;
+        const wx = x + mx * cos + mz * sin;
+        const wz = z - mx * sin + mz * cos;
+        this.put(this.roofMasts, masts, wx, y + roofY + mh * 0.5, wz, 1, mh, 1, 0, 0x8a929e);
+        masts += 1;
+      }
+    }
+    return { details, masts };
+  }
+
+  /** 0.142: merge architectural EdgesGeometry segments for all placed buildings into one LineSegments buffer. */
+  private rebuildBuildingOutlines(): void {
+    const MAX_FLOATS = 360_000; // 60,000 segments max — light on iPhone 11 Safari
+    let total = 0;
+    const chunks: Array<{ segs: Float32Array; x: number; y: number; z: number; scale: number; rotY: number }> = [];
+    for (const p of this.outlinePlacements) {
+      let segs = this.outlineCache.get(p.key);
+      if (!segs) {
+        const instances = this.models.get(p.key);
+        if (!instances) continue;
+        segs = extractCleanEdges(instances.geometry, 36, 0.30);
+        this.outlineCache.set(p.key, segs);
+      }
+      if (total + segs.length > MAX_FLOATS) break;
+      chunks.push({ segs, ...p });
+      total += segs.length;
+    }
+    const prev = this.buildingOutlines.geometry;
+    const geo = new THREE.BufferGeometry();
+    if (total > 0) {
+      const out = new Float32Array(total);
+      let cursor = 0;
+      for (const c of chunks) {
+        const cos = Math.cos(c.rotY) * c.scale;
+        const sin = Math.sin(c.rotY) * c.scale;
+        const sy = c.scale;
+        const s = c.segs;
+        for (let i = 0; i < s.length; i += 3) {
+          const lx = s[i]!;
+          const ly = s[i + 1]!;
+          const lz = s[i + 2]!;
+          out[cursor] = c.x + lx * cos + lz * sin;
+          out[cursor + 1] = c.y + ly * sy;
+          out[cursor + 2] = c.z - lx * sin + lz * cos;
+          cursor += 3;
+        }
+      }
+      geo.setAttribute("position", new THREE.BufferAttribute(out, 3));
+    }
+    this.buildingOutlines.geometry = geo;
+    prev.dispose();
   }
 
   /** Kenney road tiles arrived: build one instanced mesh per piece (with ramp attribute) and redraw. */
@@ -3220,8 +3476,8 @@ uniform float uRoadDeckSplit;`)
   if (uRoadDeckSplit <= 0.0 || position.y >= uRoadDeckSplit) transformed.y += ox;
 }`);
       shader.uniforms.uRoadDeckSplit = { value: 0 };
-      // 0.138.1: asphalt catches the light pools.
-      glowCompile(shader, this.glow.uniforms, 0.25, 0.01);
+      // 0.142: asphalt catches the warm Zlín street lamp pools.
+      glowCompile(shader, this.glow.uniforms, 0.42, 0.022);
     };
     material.customProgramCacheKey = () => "cityline-road-tile";
     const kinds: RoadTileKind[] = ["straight", "bend", "intersection", "crossroad", "end", "bridge"];
@@ -3304,6 +3560,7 @@ uniform float uRoadDeckSplit;`)
       if (!geo) continue;
       const previous = mesh.geometry;
       mesh.geometry = geo;
+      this.outlineCache.delete(key);
       previous.dispose();
       swapped += 1;
     }
@@ -3372,7 +3629,10 @@ uniform float uRoadDeckSplit;`)
     clearAnimalGeometryCache();
     this.zoo.dispose();
     this.zoo = new ZooLayer(this.scene);
-    if (swapped > 0) this.staticStamp = "";
+    if (swapped > 0) {
+      this.staticStamp = "";
+      this.rebuildBuildingOutlines();
+    }
   }
 
   /** Grow freshly built models in place (no full grid rebuild per frame). */
@@ -4542,7 +4802,39 @@ function islandSurface(city: CityState): { ground: THREE.BufferGeometry; plot: T
 }
 
 /** Angle that turns a model's +z side toward the first orthogonal road (Tierpark gate). */
-const HOUSE_TINTS = [0xffffff, 0xffe9d6, 0xf4efe0, 0xe4eef6, 0xfbe0dc, 0xe7f2de, 0xf7ecc8, 0xeadff0];
+const HOUSE_TINTS = [0xfcf5e8, 0xf5e2c6, 0xf0cbb8, 0xf4dfae, 0xdde8d6, 0xd5e4e8, 0xf7ece0, 0xefd4cc];
+const AWNING_COLORS = [0xc85a42, 0x3a7688, 0xd89d3c, 0x4a7b58, 0xeae0c8];
+const OUTLINE_KEYS = new Set([
+  "cottage", "apartments", "tower", "shop", "office", "mall", "workshop", "factory", "plant",
+  "power", "water", "school", "clinic", "park", "monument", "tourism", "parking", "airport", "harbor", "station",
+]);
+
+/** Extract crisp architectural edge segments above thresholdAngle, dropping tiny noisy edges. */
+function extractCleanEdges(geometry: THREE.BufferGeometry, thresholdAngle: number, minLength: number): Float32Array {
+  const edges = new THREE.EdgesGeometry(geometry, thresholdAngle);
+  const pos = edges.getAttribute("position") as THREE.BufferAttribute | undefined;
+  if (!pos || pos.count === 0) {
+    edges.dispose();
+    return new Float32Array(0);
+  }
+  const minSq = minLength * minLength;
+  const kept: number[] = [];
+  for (let i = 0; i + 1 < pos.count; i += 2) {
+    const x0 = pos.getX(i);
+    const y0 = pos.getY(i);
+    const z0 = pos.getZ(i);
+    const x1 = pos.getX(i + 1);
+    const y1 = pos.getY(i + 1);
+    const z1 = pos.getZ(i + 1);
+    const dx = x1 - x0;
+    const dy = y1 - y0;
+    const dz = z1 - z0;
+    if (dx * dx + dy * dy + dz * dz < minSq) continue;
+    kept.push(x0, y0, z0, x1, y1, z1);
+  }
+  edges.dispose();
+  return new Float32Array(kept);
+}
 
 /** Channel-wise product of two 0xRRGGBB colours. */
 /**

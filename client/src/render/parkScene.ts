@@ -492,7 +492,7 @@ export class ParkScene {
     this.height = Math.max(1, height);
     this.renderer.setSize(this.width, this.height, false);
     this.camera.aspect = this.width / this.height;
-    this.camera.fov = this.camera.aspect < 0.8 ? 58 : 45;
+    this.camera.fov = this.camera.aspect < 0.8 ? 50 : 40;
     this.applyInset();
   }
 
@@ -1822,9 +1822,9 @@ export class ParkScene {
     const shade = Math.max(0.3, Math.min(1, 0.3 + 0.7 * ((climate.daylight - 0.14) / 0.86)));
     const wet = rainy ? 0.78 : cloudy ? 0.9 : 1;
 
-    const dayBg = new THREE.Color(0xcfe3ea);
+    const dayBg = new THREE.Color(0xdce8ea);
     const eveBg = new THREE.Color(0xf7c48a);
-    const nightBg = new THREE.Color(0x0f1a30);
+    const nightBg = new THREE.Color(0x0a1534);
     const bg = dayBg.clone().lerp(eveBg, Math.min(1, gold * 1.15) * (1 - night)).lerp(nightBg, night * 0.94);
     if (rainy) bg.lerp(new THREE.Color(0xc5ced4), 0.35 * (1 - night * 0.8));
     this.scene.background = bg;
@@ -1833,8 +1833,8 @@ export class ParkScene {
     fog.near = rainy ? 90 : 140;
     fog.far = rainy ? 220 : 320;
 
-    this.hemi.color.set(0xfff1da).lerp(new THREE.Color(0xffd089), Math.min(1, gold * 1.2)).lerp(new THREE.Color(0x7d90c4), night);
-    this.hemi.groundColor.set(0x6e6044).lerp(new THREE.Color(0x1d222c), night);
+    this.hemi.color.set(0xfff2dc).lerp(new THREE.Color(0xffcf86), Math.min(1, gold * 1.2)).lerp(new THREE.Color(0x5a76c2), night);
+    this.hemi.groundColor.set(0x5f6d56).lerp(new THREE.Color(0x141d36), night);
     this.hemi.intensity = 1.45 * shade * (rainy ? 0.92 : 1);
 
     this.sun.color.set(0xffe2b4).lerp(new THREE.Color(0xffb060), Math.min(1, gold * 1.15)).lerp(new THREE.Color(0x9fb2e2), night);

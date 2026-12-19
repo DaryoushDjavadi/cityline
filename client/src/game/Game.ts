@@ -1276,9 +1276,9 @@ export class Game {
         self.rememberWorker(false);
         self.camera.lookAt(showcase.focusX, showcase.focusZ);
         self.camera.azimuth = 0.58;
-        self.camera.polar = 1.1;
+        self.camera.polar = 1.02;
         self.camera.lookLift = 10;
-        self.camera.setDistance(176);
+        self.camera.setDistance(246);
         self.publish();
         return { population: buildMeta(self.city).stats.population, rank: ensureProgress(self.city).rank };
       },
@@ -1818,9 +1818,9 @@ export class Game {
     this.camera.resetOverview();
     this.camera.lookAt(showcase.focusX, showcase.focusZ);
     this.camera.azimuth = 0.58;
-    this.camera.polar = 1.1;
+    this.camera.polar = 1.02;
     this.camera.lookLift = 10;
-    this.camera.setDistance(176);
+    this.camera.setDistance(246);
     this.publish();
   }
 
@@ -3350,8 +3350,8 @@ export class Game {
         if (this.city.terrain[index] === 1) continue;
         const world = cellToWorld(this.city, x, y);
         this.camera.lookAt(world.x, world.z - 18);
-        this.camera.distance = 175;
-        this.camera.polar = 0.98;
+        this.camera.distance = 252;
+        this.camera.polar = 0.94;
         this.camera.lookLift = 10;
         this.camera.azimuth = 0.58;
         return;

@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.142.0",
+    at: "19. Dez 2026, 03:15 Uhr",
+    title: "Diorama-Look mit feinen Kanten, Dach- und Straßendetails sowie tiefblauem Nachtmodus",
+    items: [
+      "Diorama-Perspektive & Tageslicht: Die Stadt- und Parkkamera nutzt jetzt eine ruhigere Teleobjektiv-Perspektive mit weniger Weitwinkel-Verzerrung (der Zu-Fuß-Modus bleibt unverändert). Warmes Sonnenlicht trifft auf kühle, leicht bläulich-violette Schatten und eine matte, harmonische Haus-Farbpalette in Creme, Sandstein, Terrakotta, Ocker, Salbei und Petrol.",
+      "Feine Architektur-Kanten: Gebäude tragen jetzt dezente dunkle Ligne-claire-Konturen in einem gemeinsamen Zeichenaufruf – sauber ohne Flimmern und nachts automatisch zurückgenommen.",
+      "Tiefblauer Nachtmodus & fließende Tageszeiten: Bei Nacht taucht tiefes Nachtblau/Indigo Himmel, Meer und Schatten ein, während Fenster pro Raum abwechslungsreich in warmem Bernstein, Gold oder dunklem Glas leuchten. Straßenlaternen werfen wärmere Lichtpools, fahrende Autos zeigen Scheinwerfer, rote Rücklichter und Lichtkegel auf der Straße. Alle Übergänge über Sonnenaufgang, Tag, Sonnenuntergang und Blaue Stunde laufen stufenlos ohne Sprünge.",
+      "Dach- und Straßendetails: Flachdächer erhalten kleine Klimageräte, Dachterrassen-Pflanzkübel und Antennen, Geschäfte und Häuser farbige Markisen; an Kreuzungen liegen Zebrastreifen, dezente gelbe Kreuzungsmarkierungen und kleine Pflanzkübel auf dem Gehweg.",
+    ],
+  },
+  {
     version: "0.141.1",
     at: "16. Dez 2026, 18:59 Uhr",
     title: "Insel im Start-Übergang früh sichtbar, Küstenlücken geschlossen, sinnvollere Wege für Bewohner und Autos",

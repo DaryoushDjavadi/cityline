@@ -5,20 +5,21 @@ import { orbitSens, panSens, zoomSens } from "../game/devPrefs.ts";
 const HALF = (GRID_SIZE * CELL_SIZE) / 2;
 const ROTATE_TAP = 0.18;
 /** Closest zoom: street level, houses and residents fill the screen. */
-export const MIN_DISTANCE = 7;
-export const MAX_DISTANCE = 560;
+export const MIN_DISTANCE = 10;
+export const MAX_DISTANCE = 840;
 /** Below this distance the view flattens towards a side view (Cities: Skylines style). */
-const CLOSE_START = 70;
+const CLOSE_START = 105;
 const CLOSE_POLAR = 1.36;
 /** Camera never goes below terrain/roofs + this margin. */
 const CLEARANCE = 1.1;
 
 export class RtsCamera {
-  readonly camera = new THREE.PerspectiveCamera(56, 1, 0.5, 3200);
+  /** 0.142: calmer telephoto diorama perspective (38° FOV) with less wide-angle distortion. */
+  readonly camera = new THREE.PerspectiveCamera(38, 1, 0.5, 3600);
   readonly target = new THREE.Vector3(0, 0, 0);
   azimuth = 0.7;
   polar = 0.9;
-  distance = 420;
+  distance = 620;
   lookLift = 0;
   /** Ground (+ building) height under a world point; set by the game. */
   heightAt: ((x: number, z: number) => number) | null = null;
@@ -182,7 +183,7 @@ export class RtsCamera {
     return this.focusEase !== null || (this.zoomGoal ?? null) !== null;
   }
 
-  focusNear(x: number, z: number, distance = 92): void {
+  focusNear(x: number, z: number, distance = 138): void {
     const limit = HALF - 40;
     this.focusEase = {
       x: clamp(x, -limit, limit),
@@ -196,9 +197,9 @@ export class RtsCamera {
     this.focusEase = null;
     this.target.set(18, 0, 36);
     this.azimuth = 0.58;
-    this.polar = 1.02;
+    this.polar = 0.96;
     this.lookLift = 5;
-    this.distance = 178;
+    this.distance = 262;
   }
 
   /** Eye-height pose: yaw 0 looks along −z, positive pitch looks up. The target follows so the city's detail and sound follow too. */
@@ -298,7 +299,7 @@ export class RtsCamera {
     }
     if (x !== 0 || z !== 0) {
       const length = Math.hypot(x, z);
-      const speed = this.distance * 0.9 * dt;
+      const speed = this.distance * 0.62 * dt;
       this.target.x += (x / length) * speed;
       this.target.z += (z / length) * speed;
     }
@@ -327,7 +328,7 @@ export class RtsCamera {
     this.camera.position.set(camX, camY, camZ);
     this.camera.lookAt(this.target.x, lookY, this.target.z);
     // Near plane follows the zoom so nothing close is cut off; far stays for the sky dome.
-    const near = clamp(this.distance * 0.012, 0.08, 0.5);
+    const near = clamp(this.distance * 0.012, 0.12, 0.8);
     if (Math.abs(near - this.camera.near) > 0.005) {
       this.camera.near = near;
       this.camera.updateProjectionMatrix();
@@ -345,7 +346,7 @@ export class RtsCamera {
 
   /** Grab-the-map pan: the world follows the pointer. */
   private pan(dx: number, dy: number): void {
-    const scale = this.distance * 0.0014 * panSens();
+    const scale = this.distance * 0.00095 * panSens();
     const rightX = Math.cos(this.azimuth);
     const rightZ = -Math.sin(this.azimuth);
     const backX = Math.sin(this.azimuth);
