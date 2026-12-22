@@ -69,6 +69,11 @@ const CHIMNEYS: Record<string, { x: number; y: number; z: number; size: number; 
   ],
   plant: [{ x: -3.1, y: 11.5, z: -1.6, size: 1.2, puffs: 4, tint: 0xd2cec8 }],
   power: [{ x: 2.2, y: 12.3, z: -0.6, size: 1.2, puffs: 6, tint: 0xeeeae4 }],
+  lumber: [{ x: -3.1, y: 4.45, z: -1.9, size: 0.5, puffs: 3, tint: 0xf0ece5 }],
+  lumberSawmill: [
+    { x: -3.1, y: 4.45, z: -1.9, size: 0.5, puffs: 3, tint: 0xf0ece5 },
+    { x: 3.55, y: 5.8, z: -2.45, size: 0.72, puffs: 4, tint: 0xe2ddd5 },
+  ],
 };
 
 function chimneyKey(city: CityState, index: number): string | null {
@@ -77,6 +82,7 @@ function chimneyKey(city: CityState, index: number): string | null {
   if (level <= 0) return null;
   if (city.zones[index] === Zone.Residential && level <= 2) return "cottage";
   if (city.zones[index] === Zone.Industrial) return level <= 2 ? "workshop" : level <= 4 ? "factory" : "plant";
+  if (city.zones[index] === Zone.Lumber) return (city.skills[index] & 0b1000) !== 0 ? "lumberSawmill" : "lumber";
   return null;
 }
 

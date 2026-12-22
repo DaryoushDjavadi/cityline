@@ -1,5 +1,5 @@
 import { chooseEvent, landmarkBlock, populationOf, RANKS, rankFor } from "./progress.ts";
-import { buildingInfo, readBudget, refundForLevel, serviceInfo } from "./catalog.ts";
+import { buildingInfo, readBudget, refundForLevel, serviceInfo, woodRefundForLevel, woodRefundForService } from "./catalog.ts";
 import {
   ensureBeaches,
   isBeach,
@@ -19,6 +19,7 @@ import { applyRail, applyStation, isRail, railBlockedService, stripRail } from "
 
 import { FARM_IRRIGATION, FARM_LIVESTOCK, FARM_SILO, FARM_UPGRADES, farmActionAvailable, isFarmAction } from "./farm.ts";
 import { MINE_FOUNDRY, MINE_FURNACE, MINE_SHAFT, MINE_UPGRADES, SMELT_COST, isMineAction, mineActionAvailable, smeltAtMine } from "./mine.ts";
+import { LUMBER_NURSERY, LUMBER_SAWMILL, LUMBER_TIMBERYARD, LUMBER_UPGRADES, WOOD_START, WOOD_STOCK_MAX, isLumberAction, lumberActionAvailable, sellTimberAtLumber } from "./lumber.ts";
 import { demandRebate } from "./goals.ts";
 import { jobOpenings, listAdults } from "./people.ts";
 import { applyTourismCommand, isTourism, onTourismHired } from "./tourism.ts";
@@ -213,6 +214,8 @@ export function createCity(width = GRID_SIZE, height = GRID_SIZE, opts: MapGenOp
     ore: 0,
     // Small starter stock so a first station is possible before the mine is online.
     steel: 40,
+    // Starter wood so early houses/shops can be built right away (lumber hut itself costs 0 wood).
+    wood: WOOD_START,
     tradeHeat: 0,
     shipments: [],
   };
@@ -731,6 +734,29 @@ export function applyCommand(city: CityState, command: Command): ApplyResult {
     return { ok: true, spent, applied: [index], rejected };
   }
 
+  if (command.type === "lumber") {
+    const index = command.index;
+    if (city.zones[index] !== Zone.Lumber || city.levels[index] <= 0 || !isLumberAction(command.action)) {
+      return { ok: false, reason: "rejected", spent: 0, applied, rejected: [index] };
+    }
+    const check = lumberActionAvailable(city, index, command.action);
+    if (!check.ok) return { ok: false, reason: command.action === "sell" ? "wood" : "rejected", spent: 0, applied, rejected: [index] };
+    if (command.action === "sell") {
+      const earned = sellTimberAtLumber(city, index);
+      if (earned <= 0) return { ok: false, reason: "wood", spent: 0, applied, rejected: [index] };
+      city.revision += 1;
+      return { ok: true, spent: 0, applied: [index], rejected, bonus: earned };
+    }
+    const upgrade = LUMBER_UPGRADES[command.action];
+    if (!pay(upgrade.cost)) return { ok: false, reason: "funds", spent: 0, applied, rejected: [index] };
+    if (command.action === "sawmill") city.skills[index] |= LUMBER_SAWMILL;
+    else if (command.action === "nursery") city.skills[index] |= LUMBER_NURSERY;
+    else if (command.action === "timberyard") city.skills[index] |= LUMBER_TIMBERYARD;
+    city.funds -= spent;
+    city.revision += 1;
+    return { ok: true, spent, applied: [index], rejected };
+  }
+
   if (command.type === "gift") {
     const index = command.index;
     const level = city.levels[index];
@@ -829,9 +855,14 @@ export function applyCommand(city: CityState, command: Command): ApplyResult {
     if (!canPlace(city, index, "service", { kind: command.kind })) {
       return { ok: false, reason: "rejected", spent: 0, applied, rejected: [command.index] };
     }
+    const woodNeed = serviceInfo(command.kind)?.woodCost ?? 0;
+    if (woodNeed > 0 && (city.wood ?? 0) < woodNeed) {
+      return { ok: false, reason: "wood", spent: 0, applied, rejected: [index] };
+    }
     if (!pay(costOf("service", command.kind))) {
       return { ok: false, reason: "funds", spent: 0, applied, rejected: [index] };
     }
+    if (woodNeed > 0) city.wood = Math.max(0, (city.wood ?? 0) - woodNeed);
     if (command.kind === ServiceKind.Tierpark) {
       const lot = stampTierpark(city, index);
       city.funds -= spent;
@@ -871,6 +902,8 @@ export function applyCommand(city: CityState, command: Command): ApplyResult {
       const anchor = tierparkAnchorOf(city, index);
       if (anchor >= 0 && isBigTierpark(city, anchor)) {
         city.funds += Math.floor((serviceInfo(ServiceKind.Tierpark)?.cost ?? 0) / 5);
+        const woodBack = woodRefundForService(ServiceKind.Tierpark);
+        if (woodBack > 0) city.wood = Math.min(WOOD_STOCK_MAX, (city.wood ?? 0) + woodBack);
         for (const cell of tierparkCells(city, anchor)!) {
           city.services[cell] = ServiceKind.None;
           city.budget[cell] = 100;
@@ -894,10 +927,17 @@ export function applyCommand(city: CityState, command: Command): ApplyResult {
       : command.type === "road" ? roadCellCost(city, index)
       : command.type === "sculpt" ? costOf("sculpt", undefined, command.mode)
       : costOf(command.type);
+    const buildWood = command.type === "build" ? (buildingInfo(command.kind)?.woodCost ?? 0) : 0;
+    if (buildWood > 0 && (city.wood ?? 0) < buildWood) {
+      rejected.push(index);
+      reason ??= "wood";
+      continue;
+    }
     if (cost > 0 && !pay(cost)) {
       rejected.push(index);
       continue;
     }
+    if (buildWood > 0) city.wood = Math.max(0, (city.wood ?? 0) - buildWood);
     if (command.type === "road" || command.type === "bridge") {
       releaseWork(city, index);
       const bridge = command.type === "bridge" || isWater(city, index);
@@ -958,8 +998,15 @@ export function applyCommand(city: CityState, command: Command): ApplyResult {
         if (isBridge(city, index)) city.funds += Math.floor(COST.bridge / 3);
         else if (isRoad(city, index)) city.funds += Math.floor(COST.road / 3);
         else if (isLine(city, index) || isPipe(city, index)) city.funds += 5;
-        else if (city.services[index] !== ServiceKind.None) city.funds += Math.floor((serviceInfo(city.services[index])?.cost ?? 0) / 5);
-        else if (city.levels[index] > 0) city.funds += refundForLevel(city.zones[index], city.levels[index]);
+        else if (city.services[index] !== ServiceKind.None) {
+          city.funds += Math.floor((serviceInfo(city.services[index])?.cost ?? 0) / 5);
+          const woodBack = woodRefundForService(city.services[index]);
+          if (woodBack > 0) city.wood = Math.min(WOOD_STOCK_MAX, (city.wood ?? 0) + woodBack);
+        } else if (city.levels[index] > 0) {
+          city.funds += refundForLevel(city.zones[index], city.levels[index]);
+          const woodBack = woodRefundForLevel(city.zones[index], city.levels[index]);
+          if (woodBack > 0) city.wood = Math.min(WOOD_STOCK_MAX, (city.wood ?? 0) + woodBack);
+        }
         city.roads[index] = 0;
         city.lines[index] = 0;
         city.pipes[index] = 0;
