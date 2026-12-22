@@ -72,11 +72,6 @@ function chart(name: string): string {
     <path class="vg-coast-shine" d="" fill="none" stroke="#fffaf0" stroke-width="2.2" stroke-linecap="round" pathLength="100" vector-effect="non-scaling-stroke"/>
   </g>
   <path d="M30 380 C80 340 96 300 140 290 S 180 262 194 238" fill="none" stroke="#e2452b" stroke-width="3" stroke-dasharray="7 7" class="vg-route" pathLength="300"/>
-  <g class="vg-compass" transform="translate(52 72)" fill="none" stroke="#f3e9d2" stroke-opacity="0.75">
-    <circle r="24"/><circle r="17" stroke-opacity="0.4"/>
-    <path d="M0-30L5 0 0 30-5 0Z" fill="#f2b33d" stroke="none"/><path d="M-30 0L0 4 30 0 0-4Z" fill="#f3e9d2" fill-opacity="0.5" stroke="none"/>
-    <text y="-35" fill="#f3e9d2" stroke="none" font-size="11" text-anchor="middle" font-family="CL Sign, Arial Black, sans-serif">N</text>
-  </g>
   <g transform="translate(200 206) scale(0.72)"><g class="vg-pin">
     <path d="M0 0c-8-12-12-18-12-24a12 12 0 0 1 24 0c0 6-4 12-12 24z" fill="#e2452b" stroke="#9c2a17" stroke-width="2"/>
     <circle cy="-24" r="4.5" fill="#f3e9d2"/>
@@ -232,7 +227,7 @@ export function playVoyage(name: string, done: () => void): void {
   }
   const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
   node.innerHTML = `<div class="vg-chart">${chart(name)}</div>
-    <div class="vg-load" role="status"><b>${esc(name.slice(0, 22))}</b><span>wird geladen</span><i><em></em></i><dl class="vg-facts" hidden></dl></div>`;
+    <div class="vg-load" role="status"><span>Insel wird geladen</span><i><em></em></i><dl class="vg-facts" hidden></dl></div>`;
   node.className = reduced ? "vg-reduced" : "vg-play";
   node.hidden = false;
   active = true;

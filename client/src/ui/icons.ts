@@ -152,7 +152,7 @@ const EMOJI: Record<string, () => string> = {
   "🚶": () => svg(MORE.walk, 16), "🚀": () => svg(MORE.speed, 16), "📏": () => svg(MORE.ruler, 16), "⛰️": () => svg(MORE.peak, 16),
   "⏱️": () => svg(MORE.clock, 16), "🤩": () => svg(MOOD.thrilled, 16), "🤢": () => svg(MOOD.queasy, 16), "💸": () => svg(MOOD.pricey, 16),
   "🛒": () => svg(MORE.cart, 16), "✏️": () => svg(MORE.pencil, 16), "🎥": () => svg(MORE.camera, 16), "⛔": () => svg(MORE.stop, 16),
-  "🧪": () => svg(MORE.flask, 16), "✅": () => svg(MORE.check, 16), "✓": () => svg(MORE.check, 14),
+  "🧪": () => svg(MORE.flask, 16), "✅": () => svg(MORE.check, 16), "✓": () => svg(MORE.check, 14), "🧹": () => svg(TOOL.clear, 16),
 };
 let emojiRe: RegExp | null = null;
 /** Swap the park UI's remaining emoji for drawn icons (call on HTML strings built by the park panels). */
@@ -216,3 +216,24 @@ export const fbIcon = (key: string, size = 22): string => {
 };
 /** Category badge: heart (Lob), angry face (Beschwerde), star (Wunsch). */
 export const fbCategoryIcon = (category: string, size = 16): string => svg(category === "lob" ? MOOD.heart : category === "beschwerde" ? FB_EXTRA.angry : FB_EXTRA.star, size);
+
+/** 0.145: Unified Parkschild line-art SVGs (matching City HUD icons) for Park dock tabs & Staff modal. */
+const DOCK_LINE: Record<string, string> = {
+  path: '<path d="M5 19L9 5M19 19l-4-14M12 7v3M12 13v4"/>',
+  coaster: '<path d="M3 18c2.5-9 5.5-12 8.5-9s3.5 7 5.5 7 3-4.5 4-4.5"/><path d="M6.5 18v-3.5M11.5 18v-8.5M17 18v-2"/>',
+  food: '<path d="M5 10h14l-1.5 9h-11z"/><path d="M8 10l1-5M12 10V4M16 10l-1-5"/>',
+  savanne: '<ellipse cx="12" cy="15.5" rx="4.2" ry="3.2"/><circle cx="7.2" cy="10.2" r="1.5"/><circle cx="10.2" cy="7.2" r="1.5"/><circle cx="13.8" cy="7.2" r="1.5"/><circle cx="16.8" cy="10.2" r="1.5"/>',
+  tree: '<path d="M12 20v-7"/><circle cx="12" cy="9.5" r="5.5"/>',
+  staff: '<circle cx="12" cy="8" r="3.2"/><path d="M5.5 19.5c0-3.8 2.8-6 6.5-6s6.5 2.2 6.5 6"/>',
+  janitor: '<circle cx="9.5" cy="7.5" r="2.8"/><path d="M4 19.5c0-3.6 2.4-5.5 5.5-5.5s5.5 1.9 5.5 5.5"/><path d="M18.5 7v11M16 18h5"/>',
+  "act:artist": '<circle cx="12" cy="8.5" r="2.8"/><path d="M6 19.5c0-3.5 2.6-5.5 6-5.5s6 2 6 5.5"/><path d="M9 5.5h6L12 2.5z"/>',
+  "act:mascot": '<circle cx="7.5" cy="6.8" r="2"/><circle cx="16.5" cy="6.8" r="2"/><circle cx="12" cy="13" r="6"/><circle cx="10" cy="12" r=".7" fill="currentColor" stroke="none"/><circle cx="14" cy="12" r=".7" fill="currentColor" stroke="none"/><path d="M10.2 15.2c1 1 2.6 1 3.6 0"/>',
+  mechanic: '<circle cx="9.5" cy="7.5" r="2.8"/><path d="M4 19.5c0-3.6 2.4-5.5 5.5-5.5s5.5 1.9 5.5 5.5"/><path d="M16 14.5l4-4M19.2 8.2a2 2 0 1 1-2.8 2.8"/>',
+  ranger: '<circle cx="12" cy="8.5" r="2.8"/><path d="M6 19.5c0-3.5 2.6-5.5 6-5.5s6 2 6 5.5"/><path d="M7.5 6h9M9.5 6L12 3.2 14.5 6"/>',
+};
+
+export function parkDockIcon(kind: string, size = 20): string {
+  const body = DOCK_LINE[kind];
+  if (!body) return toolIcon(kind, size);
+  return `<svg class="ic ic-line" viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
+}

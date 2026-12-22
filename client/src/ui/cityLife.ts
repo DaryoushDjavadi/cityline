@@ -127,6 +127,7 @@ export class CityLife {
     this.toastEl.id = "life-toast";
     this.toastEl.hidden = true;
     this.toastEl.setAttribute("aria-live", "polite");
+    this.toastEl.addEventListener("click", () => this.nextToast());
 
     this.ticker = document.createElement("div");
     this.ticker.id = "feed-ticker";
@@ -282,7 +283,7 @@ export class CityLife {
     if (cue) this.hooks.sound(cue);
     const pay = toast.pay ? `<em class="${toast.pay < 0 ? "neg" : ""}">${toast.pay > 0 ? "+" : "−"}${money(Math.abs(toast.pay))}</em>` : "";
     this.toastEl.dataset.tone = toast.tone;
-    this.toastEl.innerHTML = `<small>${esc(toast.kicker)}</small><strong>${esc(toast.title)}</strong><p>${esc(toast.text)}</p>${pay}`;
+    this.toastEl.innerHTML = `<div class="toast-head"><small><svg class="toast-ic" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6M18 9h1.5a2.5 2.5 0 0 0 0-5H18M4 22h16M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>${esc(toast.kicker)}</small><button type="button" class="toast-x" aria-label="Schließen">×</button></div><strong>${esc(toast.title)}</strong><p>${esc(toast.text)}</p>${pay}`;
     this.toastEl.hidden = false;
     this.toastEl.classList.remove("in");
     void this.toastEl.offsetWidth;
@@ -382,7 +383,7 @@ export class CityLife {
       const status = built
         ? `<span class="tag ok">Gebaut</span>`
         : p.rank < mark.rank
-          ? `<span class="tag lock">ab ${esc(RANKS[mark.rank].name)}</span>`
+          ? `<span class="tag lock"><svg class="lock-ic" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>ab ${esc(RANKS[mark.rank].name)}</span>`
           : `<button type="button" class="tag go" data-build="${tool}">Bauen</button>`;
       return `<li class="${built ? "built" : block ? "locked" : "ready"}"><div><b>${esc(mark.name)}</b><small>${esc(mark.text)}</small></div>${status}</li>`;
     }).join("");

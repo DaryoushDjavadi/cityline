@@ -928,3 +928,791 @@ body:has(#lobby:not([hidden]) #lobby-profiles:not([hidden])) #poster { display: 
 #ride-panel.editing .rp-dock {
   background: var(--cl-ink) !important;
 }
+
+/* ==========================================================================
+   0.145 · Vollständiger Parkschild-Schliff (alle Screens, HUDs, Menüs & Dialoge)
+   - Kein AI-Slop: keine generischen Glass-Cards, Braun/Gold-Verläufe oder 999px-Pills.
+   - Obere Stadt-HUD-Leiste (#topbar) behält ihr exaktes Layout.
+   - Klare Hierarchie, knackige Emaille-Tafeln, Mobile-first für 375×812.
+   ========================================================================== */
+
+/* ---------- 1. Start-Screen, Lobby & Stadtliste ---------- */
+.lobby-sheet .profile-chip {
+  width: 100%;
+  justify-content: flex-start;
+  border-radius: var(--cl-r);
+  border: 2px solid var(--cl-line);
+  background: var(--cl-ink-2);
+  box-shadow: 0 3px 0 var(--cl-edge);
+}
+.lobby-sheet .profile-chip:hover { border-color: var(--cl-gold); background: var(--cl-ink-3); }
+.lobby-tabs {
+  padding: 4px;
+  gap: 4px;
+  border-radius: var(--cl-r-lg);
+  border: 2px solid var(--cl-line);
+  background: var(--cl-edge);
+}
+.lobby-tab {
+  border-radius: var(--cl-r);
+  border: 0;
+  letter-spacing: 0.04em;
+}
+.lobby-tab.active {
+  background: var(--cl-paper);
+  color: var(--cl-ink);
+  box-shadow: 0 2px 0 var(--cl-paper-2);
+}
+.lobby-block {
+  border: 2px solid var(--cl-line);
+  background: var(--cl-ink-2);
+  box-shadow: inset 0 0 0 1px rgba(243, 233, 210, 0.05);
+}
+.city-grid { align-items: stretch; }
+.city-grid > * { min-width: 0; }
+.rooms-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 16px 12px;
+  text-align: center;
+  border-radius: var(--cl-r-lg);
+  border: 2px dashed var(--cl-line);
+  background: rgba(7, 16, 13, 0.45);
+  overflow: hidden;
+}
+.rooms-empty strong {
+  display: block;
+  max-width: 100%;
+  font-family: var(--cl-sign);
+  font-weight: 400;
+  font-size: 11px;
+  line-height: 1.3;
+  letter-spacing: 0.01em;
+  color: var(--cl-paper);
+  overflow-wrap: break-word;
+  word-break: normal;
+  hyphens: auto;
+  -webkit-hyphens: auto;
+}
+.rooms-empty span {
+  display: block;
+  max-width: 100%;
+  font-size: 12px;
+  line-height: 1.38;
+  color: var(--cl-paper-2);
+  overflow-wrap: break-word;
+}
+.city-card .city-delete {
+  border-radius: var(--cl-r);
+  border: 1.5px solid var(--cl-line);
+  background: var(--cl-ink);
+  color: var(--cl-paper);
+  font-weight: 700;
+  box-shadow: 0 2px 0 var(--cl-edge);
+}
+.city-card .city-delete:hover { border-color: var(--cl-red); color: #ffb4a6; }
+.lobby-create > summary, .lobby-levels > summary {
+  border-radius: var(--cl-r);
+}
+.lobby-create-state {
+  padding: 3px 8px;
+  border-radius: 4px;
+  border: 1px solid var(--cl-line);
+  background: var(--cl-ink-3);
+  color: var(--cl-gold);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* ---------- 2. Profilauswahl (Titelszene mit Riesenrad bleibt dahinter sichtbar) ---------- */
+#lobby-profiles .profile-card {
+  border-radius: var(--cl-r-lg);
+  border: 2px solid var(--cl-line);
+  background: var(--cl-tex), var(--cl-ink-2);
+  box-shadow: inset 0 0 0 1px rgba(243, 233, 210, 0.06), 0 3px 0 var(--cl-edge);
+  color: var(--cl-paper);
+  padding: 14px 10px 12px;
+}
+#lobby-profiles .profile-card:hover, #lobby-profiles .profile-card:focus-visible {
+  border-color: var(--cl-gold);
+  background: var(--cl-tex), var(--cl-ink-3);
+}
+#lobby-profiles .profile-card.add {
+  border-style: dashed;
+  border-color: var(--cl-gold-deep);
+  background: rgba(16, 32, 27, 0.86);
+}
+#lobby-profiles .profile-card.add:hover { border-color: var(--cl-gold); }
+#lobby-profiles .profile-avatar, .profile-chip .profile-avatar {
+  border-radius: var(--cl-r);
+  box-shadow: 0 2px 0 rgba(7, 16, 13, 0.55);
+}
+#lobby-profiles .profile-name {
+  font-family: var(--cl-sign);
+  font-weight: 400;
+  font-size: 14px;
+  letter-spacing: 0.02em;
+  color: var(--cl-paper);
+}
+
+/* ---------- 3. Ladebildschirm / Seekarte (.vg-load, .vg-facts) ---------- */
+#voyage .vg-load {
+  border-radius: var(--cl-r-lg);
+  border: 2px solid var(--cl-gold);
+  background: var(--cl-tex), var(--cl-ink);
+  box-shadow: inset 0 0 0 3px var(--cl-ink), inset 0 0 0 4px rgba(242, 179, 61, 0.25), 0 5px 0 var(--cl-edge), 0 18px 36px rgba(0, 0, 0, 0.45);
+  padding: 14px 18px 14px;
+}
+#voyage .vg-load > b {
+  font-family: var(--cl-sign);
+  font-weight: 400;
+  letter-spacing: 0.03em;
+  color: var(--cl-paper);
+}
+#voyage .vg-load > span {
+  color: var(--cl-gold);
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+#voyage .vg-facts {
+  border-top: 1px dashed rgba(243, 233, 210, 0.2);
+  padding-top: 10px;
+  margin-top: 10px;
+  gap: 6px;
+}
+#voyage .vg-facts > div {
+  border-radius: var(--cl-r);
+  border: 1.5px solid var(--cl-line);
+  background: var(--cl-ink-2);
+  padding: 5px 8px;
+}
+#voyage .vg-facts dt {
+  color: var(--cl-muted);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+#voyage .vg-facts dd {
+  color: var(--cl-paper);
+  font-weight: 700;
+  font-size: 13px;
+}
+
+/* ---------- 4. Stadt-HUD Bottom Dock, Baumenü & Zeitleiste (#topbar-Layout bleibt unangetastet!) ---------- */
+/* Zeitleiste: unter offenen Dialogen und auf Mobil ausgeblendet sobald ein Fenster offen ist */
+#timebar { z-index: 4; }
+body[data-life="on"] #timebar,
+body[data-inspect="on"] #timebar,
+body[data-demand="on"] #timebar,
+body[data-orders="on"] #timebar,
+body[data-roster="on"] #timebar,
+body[data-chat="on"] #timebar,
+body[data-brief="on"] #timebar,
+body:has(#notes:not([hidden])) #timebar,
+body:has(#pk-staff:not([hidden])) #timebar,
+body:has(#ride-panel:not([hidden])) #timebar,
+body:has(#park-gate:not([hidden])) #timebar,
+body:has(#zoo-panel:not([hidden])) #timebar,
+body:has(#guest-panel:not([hidden])) #timebar,
+body:has(#zoo-shop:not([hidden])) #timebar {
+  display: none;
+}
+
+/* Bottom-Dock: ruhige dunkle Emaille-Knöpfe statt gelber Dauer-Wand; nur aktive Auswahl hervorgehoben */
+#dock .hud-btn,
+#dock .menu-toggle {
+  background: var(--cl-ink-3);
+  color: var(--cl-paper);
+  border: 2px solid var(--cl-line);
+  border-radius: var(--cl-r);
+  box-shadow: 0 3px 0 var(--cl-edge), 0 6px 14px rgba(0, 0, 0, 0.28);
+  font-weight: 700;
+}
+#dock .hud-btn:hover, #dock .menu-toggle:hover { background: #29453a; border-color: #466b55; }
+#dock .hud-btn:active, #dock .menu-toggle:active { box-shadow: 0 1px 0 var(--cl-edge); transform: translateY(2px); }
+#dock .hud-btn.active,
+#dock #tool-inspect-hud.active,
+#dock #toggle-pan-hud.active,
+#dock #toggle-overlay-hud[data-overlay]:not([data-overlay="off"]) {
+  background: var(--cl-paper);
+  color: var(--cl-ink);
+  border-color: var(--cl-paper);
+  box-shadow: 0 3px 0 var(--cl-paper-2), 0 6px 14px rgba(0, 0, 0, 0.28);
+}
+#dock #toggle-rail.active,
+#dock #toggle-rail[aria-expanded="true"] {
+  background: var(--cl-gold);
+  color: var(--cl-ink);
+  border-color: var(--cl-gold);
+  box-shadow: 0 3px 0 var(--cl-gold-deep), 0 6px 14px rgba(0, 0, 0, 0.28);
+}
+#dock .dock-look { border-left: 2px solid rgba(243, 233, 210, 0.18); }
+
+/* Status-Leiste am unteren Rand: knackige Emaille-Plakette statt runder Pille */
+#status {
+  background: var(--cl-ink);
+  color: var(--cl-paper);
+  border: 2px solid var(--cl-line);
+  border-radius: var(--cl-r);
+  box-shadow: 0 3px 0 var(--cl-edge);
+  font-weight: 600;
+}
+
+/* Quest-Hinweis (Erst-Tipp): Emaille-Creme-Schild mit signalrotem Bestätigen-Knopf */
+.quest-hint {
+  background: var(--cl-paper);
+  color: var(--cl-ink);
+  border: 2px solid var(--cl-line);
+  border-radius: var(--cl-r-lg);
+  box-shadow: inset 0 0 0 2px var(--cl-paper), inset 0 0 0 3px rgba(16, 32, 27, 0.14), 0 4px 0 var(--cl-edge), 0 14px 28px rgba(0, 0, 0, 0.34);
+}
+.quest-hint p b { color: var(--cl-red-deep); font-family: var(--cl-sign); font-weight: 400; letter-spacing: 0.04em; }
+#quest-hint-ok {
+  background: var(--cl-red);
+  color: var(--cl-paper);
+  border: 0;
+  border-radius: var(--cl-r);
+  box-shadow: 0 3px 0 var(--cl-red-deep);
+  font-weight: 700;
+}
+#quest-hint-ok:hover { background: #ee5238; }
+
+/* Stadt-Baumenü (#rail): Parkschild-Kategorien & Werkzeug-Karten */
+#rail {
+  background: var(--cl-tex), var(--cl-ink);
+  border: 2px solid var(--cl-line);
+  border-radius: var(--cl-r-lg);
+  box-shadow: inset 0 0 0 1px rgba(243, 233, 210, 0.07), 0 4px 0 var(--cl-edge), 0 14px 28px rgba(0, 0, 0, 0.36);
+}
+#rail .build-tab {
+  background: var(--cl-ink-3);
+  color: var(--cl-paper);
+  border: 2px solid var(--cl-line);
+  border-radius: var(--cl-r);
+  box-shadow: 0 2px 0 var(--cl-edge);
+}
+#rail .build-tab:hover { background: #29453a; border-color: #466b55; }
+#rail .build-tab.active {
+  background: var(--cl-paper);
+  color: var(--cl-ink);
+  border-color: var(--cl-paper);
+  box-shadow: 0 2px 0 var(--cl-paper-2);
+}
+#rail .build-item {
+  background: var(--cl-ink-2);
+  color: var(--cl-paper);
+  border: 2px solid var(--cl-line);
+  border-radius: var(--cl-r);
+  box-shadow: 0 2px 0 var(--cl-edge);
+}
+#rail .build-item:hover { background: var(--cl-ink-3); border-color: #4b705a; }
+#rail .build-item.active {
+  background: var(--cl-paper);
+  color: var(--cl-ink);
+  border-color: var(--cl-gold);
+  box-shadow: 0 2px 0 var(--cl-gold-deep);
+}
+#rail .build-item .build-item-icon {
+  background: var(--cl-ink);
+  border-radius: 5px;
+  border: 1px solid rgba(243, 233, 210, 0.12);
+}
+#rail .build-item.active .build-item-icon { background: var(--cl-ink-2); color: var(--cl-paper); }
+#rail .build-item .build-item-cost { color: var(--cl-gold); font-weight: 700; }
+#rail .build-item.active .build-item-cost { color: var(--cl-red-deep); }
+#rail .build-detail {
+  background: var(--cl-edge);
+  border: 1px solid var(--cl-line);
+  border-radius: var(--cl-r);
+  color: var(--cl-paper-2);
+}
+#rail .quick-tool {
+  background: var(--cl-ink-3);
+  color: var(--cl-paper);
+  border: 2px solid var(--cl-line);
+  border-radius: var(--cl-r);
+  box-shadow: 0 2px 0 var(--cl-edge);
+}
+#rail .quick-tool.active {
+  background: var(--cl-paper);
+  color: var(--cl-ink);
+  border-color: var(--cl-paper);
+}
+
+/* ---------- 5. Stadt-Dialoge & Fenster (#life, #inspector, #demand, #orders, #brief, #roster, #chat, #notes) ---------- */
+/* Einheitliche Schließen-Knöpfe */
+#life-close, #insp-close, #demand-close, #orders-close, #brief-close, #roster-close, #chat-close, #notes-close, #lobby-close {
+  border-radius: var(--cl-r);
+  border: 2px solid var(--cl-line);
+  background: var(--cl-ink-3);
+  color: var(--cl-paper);
+  box-shadow: 0 2px 0 var(--cl-edge);
+}
+#life-close:hover, #insp-close:hover, #demand-close:hover, #orders-close:hover, #brief-close:hover, #roster-close:hover, #chat-close:hover, #notes-close:hover, #lobby-close:hover {
+  border-color: var(--cl-gold);
+  background: #29453a;
+}
+
+/* Stadt-Übersicht (#life): keine 999px-Pills, flache Emaille-Balken, scharfe Trennlinien */
+#life { border: 2px solid var(--cl-line); background: var(--cl-tex), var(--cl-ink); }
+#life section { border-top: 1px dashed rgba(243, 233, 210, 0.16); }
+#life h2 { color: var(--cl-paper); }
+#life h3 { color: var(--cl-gold); font-weight: 700; letter-spacing: 0.14em; }
+.life-bar { border-radius: 3px; background: var(--cl-edge); border: 1px solid var(--cl-line); height: 9px; }
+.life-bar i { background: var(--cl-gold); border-radius: 2px; }
+.life-challenge.done .life-bar i { background: var(--cl-ok); }
+.life-marks .tag {
+  border-radius: 4px;
+  border: 1.5px solid var(--cl-line);
+  background: var(--cl-ink-3);
+  color: var(--cl-paper-2);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+.life-marks .tag.ok { border-color: var(--cl-ok); color: var(--cl-ok); background: rgba(92, 191, 110, 0.12); }
+.life-marks .tag.go { border: 0; background: var(--cl-red); color: var(--cl-paper); box-shadow: 0 2px 0 var(--cl-red-deep); }
+.life-ach li {
+  border-radius: var(--cl-r);
+  border: 1.5px solid var(--cl-line);
+  background: var(--cl-ink-2);
+}
+.life-ach li.got {
+  background: var(--cl-ink-3);
+  border-color: var(--cl-gold);
+  box-shadow: inset 3px 0 0 var(--cl-gold);
+}
+
+/* Aufträge (#orders): Creme-Pergament-Zettel statt Braun-Verlauf */
+.order-stock {
+  border-radius: var(--cl-r);
+  border: 1.5px solid var(--cl-line);
+  background: var(--cl-ink-2);
+}
+.order-card {
+  border-radius: var(--cl-r);
+  background: var(--cl-paper);
+  color: var(--cl-ink);
+  border: 2px solid var(--cl-gold-deep);
+  box-shadow: 0 3px 0 var(--cl-edge);
+}
+.order-card::before { background: var(--cl-red); box-shadow: 0 1px 0 var(--cl-red-deep); }
+.order-deliver:not(:disabled) {
+  background: var(--cl-red);
+  color: var(--cl-paper);
+  border: 0;
+  border-radius: var(--cl-r);
+  box-shadow: 0 3px 0 var(--cl-red-deep);
+}
+
+/* Inspektor, Einstellungen, Koop, Brief, Level-End */
+.insp-stat {
+  background: var(--cl-ink-2);
+  border: 1.5px solid var(--cl-line);
+}
+#insp-gift, #brief-retry, #level-end-next, #chat-send, .roster-ping {
+  background: var(--cl-red);
+  color: var(--cl-paper);
+  border: 0;
+  border-radius: var(--cl-r);
+  box-shadow: 0 3px 0 var(--cl-red-deep);
+}
+#insp-gift:hover, #brief-retry:hover, #level-end-next:hover, #chat-send:hover, .roster-ping:hover { background: #ee5238; }
+#demand select, #demand input[type="text"], #chat input[type="text"] {
+  border-radius: var(--cl-r);
+  border: 2px solid var(--cl-line);
+  background: var(--cl-ink-2);
+  color: var(--cl-paper);
+}
+#demand button:not(#demand-close):not(.active):not([aria-pressed="true"]) {
+  border-radius: var(--cl-r);
+  border: 2px solid var(--cl-line);
+  background: var(--cl-ink-3);
+  color: var(--cl-paper);
+  box-shadow: 0 2px 0 var(--cl-edge);
+}
+#demand button.active, #demand button[aria-pressed="true"] {
+  border-radius: var(--cl-r);
+  border: 2px solid var(--cl-paper);
+  background: var(--cl-paper);
+  color: var(--cl-ink);
+  box-shadow: 0 2px 0 var(--cl-paper-2);
+}
+
+/* ---------- 6. Erlebnispark: Personal, Achterbahn-Editor, Inspektor, Feedback Board ---------- */
+/* Legacy Braun/Orange-Verläufe auf Primärknöpfen im Park durch Parkschild-Signalrot ersetzen */
+.zoo-primary, .zi-back, #ride-hud button, .pk-enter {
+  background: var(--cl-red) !important;
+  color: var(--cl-paper) !important;
+  border: 0 !important;
+  border-radius: var(--cl-r) !important;
+  box-shadow: 0 3px 0 var(--cl-red-deep) !important;
+}
+.zoo-primary:hover, .zi-back:hover, #ride-hud button:hover, .pk-enter:hover { background: #ee5238 !important; }
+.zoo-primary:disabled { opacity: 0.45; box-shadow: none !important; }
+
+/* Achterbahn-Editor & Ride-/Stand-Inspektor (#ride-panel) */
+.rp-states button {
+  border-radius: var(--cl-r);
+  border: 2px solid var(--cl-line);
+  background: var(--cl-ink-3);
+  color: var(--cl-paper);
+  box-shadow: 0 2px 0 var(--cl-edge);
+}
+.rp-states button.on[data-state="closed"] { background: var(--cl-red); border-color: var(--cl-red); color: var(--cl-paper); box-shadow: 0 2px 0 var(--cl-red-deep); }
+.rp-states button.on[data-state="test"] { background: var(--cl-gold); border-color: var(--cl-gold); color: var(--cl-ink); box-shadow: 0 2px 0 var(--cl-gold-deep); }
+.rp-states button.on[data-state="open"] { background: var(--cl-ok); border-color: var(--cl-ok); color: var(--cl-ink); box-shadow: 0 2px 0 #317a40; }
+.rp-piece {
+  border-radius: var(--cl-r);
+  border: 2px solid var(--cl-line);
+  background: var(--cl-ink-2);
+  color: var(--cl-paper);
+  box-shadow: 0 2px 0 var(--cl-edge);
+}
+.rp-piece:hover { background: var(--cl-ink-3); border-color: #4b705a; }
+.rp-piece.on {
+  background: var(--cl-paper);
+  color: var(--cl-ink);
+  border-color: var(--cl-gold);
+  box-shadow: 0 2px 0 var(--cl-gold-deep);
+}
+.rp-piece.on small { color: var(--cl-ink-3); }
+.rp-price button {
+  background: var(--cl-ink-3) !important;
+  color: var(--cl-paper) !important;
+  border: 2px solid var(--cl-line) !important;
+  border-radius: var(--cl-r) !important;
+  box-shadow: 0 2px 0 var(--cl-edge) !important;
+}
+.rp-price button:hover { border-color: var(--cl-gold) !important; background: #29453a !important; }
+.rp-bar i, .zoo-bar i { border-radius: 3px; background: var(--cl-edge); border: 1px solid var(--cl-line); }
+.rp-bar.exc i b { background: var(--cl-gold); }
+.rp-bar.int i b { background: var(--cl-red); }
+.rp-bar.nau i b { background: var(--cl-ok); }
+.zoo-bar.trust i b { background: var(--cl-info); }
+.zoo-chip {
+  border-radius: var(--cl-r);
+  border: 1.5px solid var(--cl-line);
+  background: var(--cl-ink-2);
+}
+.zoo-actions button:not(.zoo-primary):not(.rp-danger) {
+  background: var(--cl-ink-3);
+  color: var(--cl-paper);
+  border: 2px solid var(--cl-line);
+  border-radius: var(--cl-r);
+  box-shadow: 0 2px 0 var(--cl-edge);
+}
+.zoo-actions button.rp-danger {
+  background: var(--cl-red);
+  color: var(--cl-paper);
+  border: 0;
+  border-radius: var(--cl-r);
+  box-shadow: 0 2px 0 var(--cl-red-deep);
+}
+
+/* Park-Personal (#pk-staff): klare Emaille-Zeilen, Lohn-Stepper & Detail-Karte */
+.stf-row {
+  border-radius: var(--cl-r);
+  border: 2px solid var(--cl-line);
+  background: var(--cl-ink-2);
+  color: var(--cl-paper);
+  box-shadow: 0 2px 0 var(--cl-edge);
+}
+.stf-row:hover { background: var(--cl-ink-3); border-color: #4b705a; }
+.stf-row.on {
+  background: var(--cl-paper);
+  color: var(--cl-ink);
+  border-color: var(--cl-gold);
+  box-shadow: 0 2px 0 var(--cl-gold-deep);
+}
+.stf-row.on small { color: var(--cl-ink-3); }
+.stf-detail {
+  border-top: 1px dashed rgba(243, 233, 210, 0.2);
+  background: rgba(7, 16, 13, 0.32);
+  border-radius: var(--cl-r);
+  padding: 10px;
+}
+.stf-pm {
+  border-radius: var(--cl-r);
+  border: 2px solid var(--cl-line);
+  background: var(--cl-ink-3);
+  color: var(--cl-paper);
+  box-shadow: 0 2px 0 var(--cl-edge);
+}
+.stf-pm:hover:not(:disabled) { border-color: var(--cl-gold); background: #29453a; }
+
+/* Park-Feedback-Board & Besucher-Inspektor */
+.pk-fb .fb-card, .pk-fb li {
+  border-radius: var(--cl-r);
+  border-color: var(--cl-line);
+}
+#guest-panel button:not(.pk-x) {
+  border-radius: var(--cl-r);
+  border: 2px solid var(--cl-line);
+  background: var(--cl-ink-3);
+  color: var(--cl-paper);
+  box-shadow: 0 2px 0 var(--cl-edge);
+}
+#guest-panel button.on, #guest-panel button[aria-pressed="true"] {
+  background: var(--cl-gold);
+  color: var(--cl-ink);
+  border-color: var(--cl-gold);
+}
+
+/* Park-Kopfleiste auf 375px mobil sauber schärfen */
+@media (max-width: 760px) {
+  #park-view .pk-top {
+    padding: 6px 8px;
+    gap: 6px;
+  }
+  #park-view .pk-back {
+    min-height: 36px;
+    padding: 0 10px;
+  }
+  #dock .dock-controls { gap: 5px; }
+}
+
+/* Feinschliff 0.145: #status ohne Doppelrahmen, Schließen-× mittig */
+footer:has(#status) { background: none !important; border: 0 !important; box-shadow: none !important; padding: 0 !important; }
+#status { padding: 7px 14px; }
+#life-close, #insp-close, #demand-close, #orders-close, #brief-close, #roster-close, #chat-close, #notes-close, #lobby-close {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  line-height: 1;
+}
+
+/* ==========================================================================
+   0.145 Phase 2 · Blind-Review-Feinschliff
+   (Obere Stadt-HUD-Leiste #topbar bleibt im Layout unverändert; kein Blur)
+   ========================================================================== */
+
+/* 1. Einheitliche Parkschild-Line-Icons im Park-Dock & Personal-Fenster */
+#park-view .pk-tab .ic-line { width: 20px; height: 20px; color: var(--cl-paper); }
+#park-view .pk-tab.open .ic-line { color: var(--cl-ink); }
+.stf-hire-btn span { background: var(--cl-ink); color: var(--cl-paper); border: 1.5px solid var(--cl-line); border-radius: var(--cl-r); }
+.stf-hire-btn span .ic-line { width: 18px; height: 18px; }
+
+/* 2. Bau-Drawer aufräumen & Overflow auf 375px fixen */
+@media (max-width: 1100px) {
+  #rail .build-detail { display: none; }
+}
+#park-view .pk-info { display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; }
+#park-view .pk-info-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#park-view .pk-info .pk-act { flex: 0 0 auto; }
+@media (max-width: 760px) {
+  #park-view .pk-info-text { display: none; }
+}
+.pk-bp .bp-num b i { font-style: normal; opacity: 0.78; margin-right: 2px; font-weight: 700; }
+
+/* 3. Eindeutige Aktiv-/Toggle-Farblogik im Bottom-Dock (nie 3 hell gefüllte Knöpfe zugleich) */
+#dock .hud-btn.active,
+#dock #tool-inspect-hud.active,
+#dock #toggle-pan-hud.active,
+#dock #toggle-overlay-hud[data-overlay]:not([data-overlay="off"]) {
+  position: relative;
+  background: var(--cl-ink-2);
+  color: var(--cl-paper);
+  border-color: var(--cl-paper);
+  box-shadow: 0 3px 0 var(--cl-edge), 0 6px 14px rgba(0, 0, 0, 0.28);
+}
+#dock .hud-btn.active::after,
+#dock #tool-inspect-hud.active::after,
+#dock #toggle-pan-hud.active::after,
+#dock #toggle-overlay-hud[data-overlay]:not([data-overlay="off"])::after {
+  content: "";
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--cl-gold);
+}
+/* Genau ein aktives Haupt-Werkzeug/Drawer-Toggle in kräftigem Gold */
+#dock #toggle-rail.active,
+#dock #toggle-rail[aria-expanded="true"] {
+  background: var(--cl-gold);
+  color: var(--cl-ink);
+  border-color: var(--cl-gold);
+  box-shadow: 0 3px 0 var(--cl-gold-deep), 0 6px 14px rgba(0, 0, 0, 0.28);
+}
+
+/* 4. Personal-Modal: Reserve-Badge oben rechts + vollbreite Ranger-Fußzeile */
+.stf-empty { margin: 2px 2px 6px; font-size: 12.5px; color: var(--cl-paper-2); }
+.stf-hire-btn { position: relative; padding: 8px 10px 8px 12px; }
+.stf-res {
+  position: absolute;
+  bottom: 6px;
+  right: 6px;
+  font-style: normal;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.2;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: var(--cl-edge);
+  color: var(--cl-gold);
+  border: 1px solid var(--cl-line);
+}
+.stf-hire-btn b { padding-right: 0; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stf-hire-btn small { padding-right: 42px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stf-hire-btn.stf-ranger-row {
+  grid-column: 1 / -1;
+  min-height: 40px;
+  padding: 6px 10px 6px 12px;
+  grid-template-columns: 26px auto 1fr;
+  align-items: center;
+  gap: 0 8px;
+  opacity: 0.72;
+}
+.stf-hire-btn.stf-ranger-row span { width: 26px; height: 26px; }
+.stf-hire-btn.stf-ranger-row b { padding-right: 0; font-size: 13px; }
+.stf-hire-btn.stf-ranger-row small { text-align: right; color: var(--cl-muted); }
+
+/* 5. Lobby-Hierarchie: Profil-Chip volle Breite, kompakter Offline-Status-Chip, luftiger Empty-State */
+.lobby-profile { width: 100%; flex: 1 1 100%; }
+.lobby-toolbar { gap: 8px; }
+#host-note:not(:empty) {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin: 4px 0 6px;
+  padding: 5px 10px;
+  border-radius: 4px;
+  background: rgba(7, 16, 13, 0.55);
+  border: 1px solid var(--cl-line);
+  font-size: 11.5px;
+  line-height: 1.3;
+  color: var(--cl-paper-2);
+}
+#host-note:not(:empty)::before {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--cl-gold);
+}
+.rooms-empty {
+  border: 1.5px dashed rgba(243, 233, 210, 0.22);
+  background: rgba(7, 16, 13, 0.26);
+}
+
+/* 6. Modals & Bottom-Sheets: dunkles Backdrop (ohne Blur), Safe-Area-Padding & Scroll-Fade */
+body:is([data-life="on"], [data-inspect="on"], [data-demand="on"], [data-orders="on"], [data-roster="on"], [data-chat="on"], [data-brief="on"])::after,
+body:has(#pk-staff:not([hidden]))::after,
+body:has(#ride-panel:not([hidden]))::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  background: rgba(8, 16, 13, 0.72);
+  pointer-events: none;
+}
+#life, #inspector, #demand, #orders, #roster, #chat, #brief { z-index: 12; padding-bottom: max(16px, env(safe-area-inset-bottom)); }
+#pk-staff, #ride-panel { z-index: 20; padding-bottom: max(16px, env(safe-area-inset-bottom)); }
+#life { position: fixed; overflow: hidden; }
+#life::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 26px;
+  background: linear-gradient(180deg, rgba(16, 32, 27, 0), var(--cl-ink) 88%);
+  pointer-events: none;
+}
+
+/* 7. Profil-Screen: Riesenrad bleibt sichtbar, sanfter Kontrast-Scrim, einheitliche opake Karten (kein Blur) */
+#lobby:has(#lobby-profiles:not([hidden])) .lobby-head {
+  background: transparent !important;
+  border-bottom: 1px dashed rgba(243, 233, 210, 0.22);
+  box-shadow: none !important;
+}
+#lobby:has(#lobby-profiles:not([hidden])) #lobby-profiles .note {
+  display: inline-block;
+  padding: 6px 10px;
+  border-radius: var(--cl-r);
+  background: rgba(8, 18, 15, 0.76);
+  border: 1px solid rgba(243, 233, 210, 0.12);
+}
+#lobby:has(#lobby-profiles:not([hidden])) .profile-card,
+#lobby:has(#lobby-profiles:not([hidden])) .profile-add {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 132px;
+  background: rgba(16, 33, 28, 0.92) !important;
+  border: 2px solid var(--cl-line) !important;
+  border-radius: var(--cl-r-lg) !important;
+  box-shadow: 0 4px 0 var(--cl-edge) !important;
+  color: var(--cl-paper) !important;
+}
+#lobby:has(#lobby-profiles:not([hidden])) .profile-card:hover,
+#lobby:has(#lobby-profiles:not([hidden])) .profile-add:hover {
+  border-color: var(--cl-gold) !important;
+  background: rgba(23, 45, 38, 0.95) !important;
+}
+#lobby:has(#lobby-profiles:not([hidden])) .profile-avatar,
+#lobby:has(#lobby-profiles:not([hidden])) .profile-card.add .profile-avatar,
+#lobby:has(#lobby-profiles:not([hidden])) .profile-add .profile-avatar {
+  width: 46px;
+  height: 46px;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  border-radius: var(--cl-r);
+}
+
+/* 8. Fortschrittsbalken, Locked-States & Rang-Up-Toast */
+.life-bar { background: rgba(255, 255, 255, 0.14); border: 1px solid rgba(243, 233, 210, 0.16); }
+.life-marks .tag.lock {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-color: transparent;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--cl-muted);
+}
+.life-marks .tag.lock .lock-ic { flex: none; opacity: 0.8; }
+#life-toast {
+  border: 2px solid var(--cl-gold) !important;
+  box-shadow: inset 0 0 0 1px rgba(242, 179, 61, 0.25), 0 4px 0 var(--cl-edge), 0 14px 28px rgba(0, 0, 0, 0.42) !important;
+  cursor: pointer;
+}
+#life-toast .toast-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 2px; }
+#life-toast .toast-head small { display: inline-flex; align-items: center; gap: 5px; color: var(--cl-gold); font-weight: 700; letter-spacing: 0.1em; }
+#life-toast .toast-x {
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border-radius: 4px;
+  border: 1px solid var(--cl-line);
+  background: var(--cl-ink-3);
+  color: var(--cl-paper);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+/* 9. Ladebildschirm: sauber linksbündig füllender Balken */
+#voyage .vg-load > span { white-space: nowrap; text-align: center; }
+#voyage .vg-load i { background: rgba(255, 255, 255, 0.14); }
+#voyage .vg-load em {
+  width: 100%;
+  transform-origin: left center;
+  animation: vg-fill 2.6s cubic-bezier(0.2, 0.8, 0.3, 1) forwards;
+}
+@keyframes vg-fill { from { transform: scaleX(0.1); } to { transform: scaleX(0.92); } }

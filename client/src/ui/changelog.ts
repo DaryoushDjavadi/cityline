@@ -7,6 +7,18 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.145.0",
+    at: "23. Dez 2026, 00:05 Uhr",
+    title: "Komplett-Überarbeitung aller Screens, HUDs & Menüs im Parkschild-Stil (inkl. Blind-Review-Feinschliff)",
+    items: [
+      "Start, Lobby & Profilauswahl: Klare Hierarchie zwischen + Neue Stadt-Ticket und Eigene Karte, voller Profil-Chip ohne Totraum, kompakter Offline-Status-Chip, luftiger Leerzustand ohne Textüberlauf und deckende, exakt ausgerichtete Profilkarten über der sichtbaren Riesenrad-Szene.",
+      "Ladebildschirm / Seekarte: Doppelten Stadtnamen entfernt, angeschnittene Kompass-Kante beseitigt, linksbündig füllender Ladebalken und geschärfte Parkschild-Plakette.",
+      "Stadt-HUD, Dock & Baumenü: Ruhige dunkle Emaille-Knöpfe im Bottom-Dock statt gelber Dauer-Wand (nur ein aktives Werkzeug in Gold, View-Toggles mit hellem Rand und Status-Punkt), redundante Beschreibungsbox im mobilen Baumenü entfernt (~50 px mehr Spielfläche), Zeitleiste überlappt keine offenen Fenster mehr.",
+      "Dialoge, Fortschrittsbalken & Rang-Up: Dunkles Backdrop (ohne Blur) hinter offenen Fenstern, sichtbare leere Fortschritts-Tracks, Schloss-Icon bei gesperrten Wahrzeichen, Scroll-Fade am Listenende und aufgewerteter Rang-Up-Toast mit Goldrand, Pokal-Icon und Schließen-Taste.",
+      "Erlebnispark & Personal: Einheitliche Parkschild-Line-Icons im Park-Dock und Personal-Fenster, abgeschnittener Button rechts in der Park-Bauleiste auf 375 px behoben, Achterbahn-Vorlagen mit S/I/Ü-Kürzeln und klarem €-Preis, Textwände im Personal-Fenster radikal gekürzt, Reserve-Badges auf den Rollenkarten und Ranger als kompakte Demnächst-Fußzeile.",
+    ],
+  },
+  {
     version: "0.144.0",
     at: "22. Dez 2026, 23:20 Uhr",
     title: "Industrie-Überarbeitung: Holzfällerhütten, Sägewerk, animierte Holzfäller, Bauholz, sofortige Lade-Infos & Parkschild-UI",

@@ -28,7 +28,7 @@ import {
   type ZooState,
 } from "../../../shared/src/index.ts";
 import type { Cue } from "../audio/sfx.ts";
-import { toolIcon } from "./icons.ts";
+import { parkDockIcon, toolIcon } from "./icons.ts";
 
 const euro = new Intl.NumberFormat("de-DE");
 const KIND: Record<string, string> = { wunsch: "Wunsch", lob: "Lob", status: "Status" };
@@ -113,14 +113,14 @@ export class StaffPanel {
     const report = parkReport(zoo, this.hooks.tick());
     const litter = report ? litterShare(litterTotal(zoo), report.summary.paths) : 0;
     const list = crew.length === 0
-      ? `<p class="stf-empty">Noch niemand eingestellt. Mit Reserve stellst du unten sofort ein; ohne Reserve startest du eine Stellenausschreibung.</p>`
+      ? `<p class="stf-empty">Noch kein Personal im Park — unten einstellen oder ausschreiben.</p>`
       : `<ul class="stf-list">${crew.map((entry) => {
         const on = person && entry.role === person.role && entry.name === person.name;
         const status = entry.training ? "In Schulung" : `${euro.format(entry.wageDay)} €/Tag`;
         return `<li><button type="button" class="stf-row${on ? " on" : ""}" data-act="stf-pick" data-role="${entry.role}" data-name="${entry.name}"><span class="stf-ic">${toolIcon(entry.role === "janitor" ? "janitor" : entry.role === "mascot" ? "act:mascot" : "act:artist", 22)}</span><span class="stf-who"><b>${entry.label}</b><small>${status}</small></span></button></li>`;
       }).join("")}</ul>`;
     const detail = person ? this.detail(person, funds, litter, zoo.visitors) : "";
-    const html = `<header class="fb-head"><h3>${toolIcon("staff", 20)} Personal</h3><button type="button" class="fb-x" data-act="stf-close" aria-label="Personal schließen">×</button></header>
+    const html = `<header class="fb-head"><h3>${parkDockIcon("staff", 20)} Personal</h3><button type="button" class="fb-x" data-act="stf-close" aria-label="Personal schließen">×</button></header>
       <div class="stf-body">${list}${this.mechanics(zoo)}${detail}</div>
       ${this.hireBar(zoo, funds)}`;
     this.zoo = zoo;
@@ -136,7 +136,7 @@ export class StaffPanel {
   /** Mechaniker: who works in the park, what they do right now, dismissal (two clicks). */
   private mechanics(zoo: ZooState): string {
     const names = zoo.mechanics ?? [];
-    if (names.length === 0) return `<section class="stf-mech"><h4>Mechaniker</h4><p class="stf-empty">Niemand eingestellt. Mechaniker reparieren defekte Fahrgeschäfte und prüfen sie regelmäßig – ohne sie kommt nur der teure Notdienst.</p></section>`;
+    if (names.length === 0) return "";
     const tick = this.hooks.tick();
     const rows = names.map((name, index) => {
       const job = (zoo.jobs ?? []).find((entry) => entry.mech === index && !entry.done && jobPhase(entry, tick) !== "over");
@@ -173,23 +173,21 @@ export class StaffPanel {
       : "";
     return `<section class="stf-hire" aria-label="Einstellen">
       <h4>Einstellen</h4>
-      <p class="stf-hint stf-hint-short">Reserve: Hausmeister ${reserve.janitor} · Künstler ${reserve.artist} · Maskottchen ${reserve.mascot} · Ranger ${reserve.ranger}. Ranger: Einsatz im Park folgt.</p>
-      <p class="stf-hint stf-hint-long">Reserve: Hausmeister ${reserve.janitor} · Künstler ${reserve.artist} · Maskottchen ${reserve.mascot} · Ranger ${reserve.ranger}. Einstellen verbraucht die Reserve und kostet kein extra Geld; der Unterhalt pro Tag bleibt. Ranger: Einsatz im Park folgt — ausbilden und in der Reserve halten geht schon.</p>
       <div class="stf-hire-row">
         <button type="button" class="stf-hire-btn${janitor.enabled ? "" : " poor"}" data-act="stf-hire-janitor" ${janitor.enabled ? "" : "disabled"} title="${janitor.title}">
-          <span>${toolIcon("janitor", 20)}</span><b>Hausmeister</b><small>${janitor.label}</small>
+          <span>${parkDockIcon("janitor", 18)}</span><b>Hausmeister</b><small>${janitor.label.replace(/^Hausmeister\s+/i, "")}</small><em class="stf-res">Res. ${reserve.janitor}</em>
         </button>
         <button type="button" class="stf-hire-btn${artistOn ? " on" : ""}${artist.enabled || artistOn ? "" : " poor"}" data-act="stf-hire-act" data-kind="artist" data-mode="${artistMode ? "hire" : artist.kind}" ${artist.enabled || artistOn ? "" : "disabled"} title="${artist.title}">
-          <span>${toolIcon("act:artist", 20)}</span><b>Straßen&shy;künstler</b><small>${artist.label}</small>
+          <span>${parkDockIcon("act:artist", 18)}</span><b>Straßen&shy;künstler</b><small>${artist.label.replace(/^(Straßenkünstler|Künstler)\s+/i, "")}</small><em class="stf-res">Res. ${reserve.artist}</em>
         </button>
         <button type="button" class="stf-hire-btn${mascotOn ? " on" : ""}${mascot.enabled || mascotOn ? "" : " poor"}" data-act="stf-hire-act" data-kind="mascot" data-mode="${mascotMode ? "hire" : mascot.kind}" ${mascot.enabled || mascotOn ? "" : "disabled"} title="${mascot.title}">
-          <span>${toolIcon("act:mascot", 20)}</span><b>Maskottchen</b><small>${mascot.label}</small>
+          <span>${parkDockIcon("act:mascot", 18)}</span><b>Maskottchen</b><small>${mascot.label.replace(/^Maskottchen\s+/i, "")}</small><em class="stf-res">Res. ${reserve.mascot}</em>
         </button>
         <button type="button" class="stf-hire-btn${mechOk ? "" : " poor"}" data-act="stf-hire-mech" ${mechOk ? "" : "disabled"} title="${mechFull ? `Mehr als ${MECH.max} Mechaniker braucht der Park nicht.` : `Mechaniker reparieren defekte Fahrgeschäfte. ${euro.format(MECH.cost)} € einmalig.`}">
-          <span>${toolIcon("mechanic", 20)}</span><b>Mechaniker</b><small>${mechFull ? `${mechCount}/${MECH.max}` : `${euro.format(MECH.cost)} € · ${mechCount}/${MECH.max}`}</small>
+          <span>${parkDockIcon("mechanic", 18)}</span><b>Mechaniker</b><small>${mechFull ? `${mechCount}/${MECH.max}` : `${euro.format(MECH.cost)} € · ${mechCount}/${MECH.max}`}</small>
         </button>
-        <button type="button" class="stf-hire-btn${ranger.enabled ? "" : " poor"}" data-act="stf-hire-ranger" ${ranger.enabled ? "" : "disabled"} title="${ranger.title}">
-          <span>${toolIcon("staff", 20)}</span><b>Ranger</b><small>${ranger.label}</small>
+        <button type="button" class="stf-hire-btn stf-ranger-row${ranger.enabled ? "" : " poor"}" data-act="stf-hire-ranger" ${ranger.enabled ? "" : "disabled"} title="${ranger.title}">
+          <span>${parkDockIcon("ranger", 18)}</span><b>Ranger</b><small>Demnächst im Park · Res. ${reserve.ranger}</small>
         </button>
       </div>
       ${place}
