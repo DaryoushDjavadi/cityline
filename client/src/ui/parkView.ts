@@ -1049,6 +1049,21 @@ export class ParkView {
       scene.selectGuest(-1);
       return;
     }
+    // 0.143: Ich-Sicht folgt dem Besucher auch in die Achterbahn — Sitzkamera im Zug, nach dem Aussteigen zurück.
+    const egoOn = this.guestPanel.follows && this.guestPanel.ego && !this.walk.active;
+    if (egoOn && walker.state === "ride" && walker.ride !== undefined && scene.coasters.running(walker.ride)) {
+      if (scene.ridingId !== walker.ride && (scene.ridingId < 0 || this.egoRide)) {
+        if (this.egoRide) scene.stopRide();
+        this.egoRide = scene.startRide(walker.ride, walker.id % 4);
+      }
+      if (this.egoRide) return;
+    }
+    if (this.egoRide) {
+      this.egoRide = false;
+      if (scene.ridingId >= 0) scene.stopRide();
+      // Back on the path: the next frames ease the eye pose from the exit.
+      this.egoPose = null;
+    }
     if (this.guestPanel.follows && !this.walk.active && scene.ridingId < 0) {
       const at = scene.guestWorld(id);
       if (this.guestPanel.ego) {
@@ -1061,6 +1076,9 @@ export class ParkView {
       }
     }
   }
+
+  /** 0.143: the first-person follow view is riding along in the followed visitor's coaster seat. */
+  private egoRide = false;
 
   /** Last eye pose of the first-person follow view (null while it is off). */
   private egoPose: { x: number; y: number; z: number; yaw: number; pitch: number } | null = null;
