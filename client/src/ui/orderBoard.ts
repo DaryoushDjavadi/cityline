@@ -235,7 +235,7 @@ export class OrderBoardView {
       const tag = card.querySelector<HTMLElement>("[data-express]");
       if (tag) {
         const expressLeft = Math.max(0, Math.ceil((order.at + (order.until - order.at) * 0.4 - city.tick) / 2));
-        tag.textContent = express ? `⚡ Express noch ${clock(expressLeft)}` : `noch ${clock(time.seconds)}`;
+        tag.textContent = express ? `Express · noch ${clock(expressLeft)}` : `noch ${clock(time.seconds)}`;
         tag.classList.toggle("express", express);
       }
       card.classList.toggle("ready", all);
@@ -310,7 +310,7 @@ export class OrderBoardView {
     const anchor = (funds ?? this.button).getBoundingClientRect();
     const pop = document.createElement("span");
     pop.className = `order-pop${express ? " express" : ""}`;
-    pop.textContent = `${express ? "⚡ " : ""}+${euro.format(reward)} €`;
+    pop.textContent = `${express ? "Express +" : "+"}${euro.format(reward)} €`;
     pop.style.left = `${anchor.left + anchor.width / 2}px`;
     pop.style.top = `${anchor.bottom + 6}px`;
     document.body.appendChild(pop);

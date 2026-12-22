@@ -6,6 +6,7 @@ import { applyBoost, cloneProgress, stepProgress } from "./progress.ts";
 import { cellBudget, isLink, isRoad } from "./city.ts";
 import { farmStatus } from "./farm.ts";
 import { MINE_FURNACE, ORE_PER_WORKER, ORE_STOCK_MAX, STEEL_STOCK_MAX, mineStatus } from "./mine.ts";
+import { WOOD_PER_WORKER, WOOD_STOCK_MAX, hasSawmillNear, lumberStatus } from "./lumber.ts";
 import { DIRS, ROAD_FLAG, cellCoords, cellIndex, inBounds } from "./grid.ts";
 import { isWorkplace } from "./people.ts";
 import { computeTraffic } from "./traffic.ts";
@@ -76,6 +77,7 @@ export function computeStats(city: CityState): CityStats {
   }
   const produced = foodProductionFromStaff(city, staff);
   const oreOut = oreProductionFromStaff(city, staff);
+  const woodOut = woodProductionFromStaff(city, staff);
 
   return {
     population,
@@ -92,6 +94,8 @@ export function computeStats(city: CityState): CityStats {
     oreStock: city.ore ?? 0,
     steelStock: city.steel ?? 0,
     oreCapacity: oreOut,
+    woodStock: city.wood ?? 0,
+    woodCapacity: woodOut,
   };
 }
 
@@ -109,6 +113,7 @@ export function buildMeta(city: CityState): SimMeta {
     food: city.food,
     ore: city.ore ?? 0,
     steel: city.steel ?? 0,
+    wood: city.wood ?? 0,
     ...(city.gen ? { gen: { ...city.gen } } : {}),
     tradeHeat: city.tradeHeat ?? 0,
     shipments: (city.shipments ?? []).map((entry) => ({ ...entry })),
@@ -503,6 +508,36 @@ function settleMine(city: CityState): void {
   city.steel = Math.max(0, Math.min(STEEL_STOCK_MAX, steel));
 }
 
+export function lumberWoodYield(city: CityState, index: number, workers: number): number {
+  if (city.zones[index] !== Zone.Lumber || city.levels[index] <= 0) return 0;
+  const status = lumberStatus(city, index);
+  if (!status) return 0;
+  const bits = city.utility[index] & (POWER_BIT | WATER_BIT);
+  const utility = bits === (POWER_BIT | WATER_BIT) ? 1 : bits === 0 ? 0.55 : 0.8;
+  const budget = cellBudget(city, index) / 100;
+  // Base harvest even with 0 assigned workers so a new town can never stall on wood.
+  const base = workers > 0 ? 1.5 + workers * WOOD_PER_WORKER : 1.5;
+  return Math.max(1, Math.round(base * utility * budget * status.yieldMult));
+}
+
+function woodProductionFromStaff(city: CityState, staff: Uint16Array): number {
+  let total = 0;
+  for (let index = 0; index < city.levels.length; index += 1) {
+    total += lumberWoodYield(city, index, staff[index] ?? 0);
+  }
+  return total;
+}
+
+export function woodProduction(city: CityState): number {
+  return woodProductionFromStaff(city, staffCounts(city));
+}
+
+function settleLumber(city: CityState): void {
+  const staff = staffCounts(city);
+  const gained = woodProductionFromStaff(city, staff);
+  city.wood = Math.max(0, Math.min(WOOD_STOCK_MAX, (city.wood ?? 0) + gained));
+}
+
 function coverage(city: CityState, kind: number): { x: number; y: number; radius: number }[] {
   const found: { x: number; y: number; radius: number }[] = [];
   const info = serviceInfo(kind);
@@ -555,7 +590,7 @@ export function maintenanceCost(city: CityState): number {
     const level = city.levels[index];
     if (level <= 0) continue;
     const zone = city.zones[index];
-    const rate = zone === Zone.Industrial || zone === Zone.Mine ? 3 : zone === Zone.Commercial ? 2 : zone === Zone.Residential ? 1.5 : zone === Zone.Farm ? 2 : 0;
+    const rate = zone === Zone.Industrial || zone === Zone.Mine ? 3 : zone === Zone.Commercial ? 2 : zone === Zone.Residential ? 1.5 : zone === Zone.Farm || zone === Zone.Lumber ? 2 : 0;
     if (rate === 0) continue;
     let factor = insideCoverage(city, index, police) ? 0.75 : 1;
     if (zone === Zone.Industrial && insideCoverage(city, index, fires)) factor *= 0.8;
@@ -616,6 +651,13 @@ export function cityLedger(city: CityState): { income: number; upkeep: number } 
     income += hubIncome(city, index);
   }
   for (let index = 0; index < city.levels.length; index += 1) {
+    if (city.zones[index] !== Zone.Lumber || city.levels[index] <= 0) continue;
+    const lumber = lumberStatus(city, index);
+    if (lumber && lumber.passiveIncome > 0) {
+      income += lumber.passiveIncome * (cellBudget(city, index) / 100);
+    }
+  }
+  for (let index = 0; index < city.levels.length; index += 1) {
     if (city.zones[index] !== Zone.Residential || city.levels[index] <= 0) continue;
     const bits = city.utility[index] & (POWER_BIT | WATER_BIT);
     const utility = bits === (POWER_BIT | WATER_BIT) ? 1 : bits === 0 ? 0.15 : 0.45;
@@ -648,9 +690,18 @@ export function cityLedger(city: CityState): { income: number; upkeep: number } 
       income += 11 * skill * utility * deep * (cellBudget(city, workplace) / 100);
       continue;
     }
+    if (zone === Zone.Lumber) {
+      const utility = bits === (POWER_BIT | WATER_BIT) ? 1 : bits === 0 ? 0.55 : 0.8;
+      const lumber = lumberStatus(city, workplace);
+      const mill = lumber?.sawmill ? 1.25 : 1;
+      income += 10 * skill * utility * mill * (cellBudget(city, workplace) / 100);
+      continue;
+    }
     if (bits === 0) continue;
     const utility = bits === (POWER_BIT | WATER_BIT) ? 1 : 0.4;
-    const trade = zone === Zone.Industrial && insideCoverage(city, workplace, fires) ? 1.2 : 1;
+    const fireBonus = zone === Zone.Industrial && insideCoverage(city, workplace, fires) ? 1.2 : 1;
+    const sawmillBonus = zone === Zone.Industrial && hasSawmillNear(city, workplace) ? 1.15 : 1;
+    const trade = fireBonus * sawmillBonus;
     const base = zone === Zone.Industrial ? 16 : 12;
     income += base * skill * utility * trade * (cellBudget(city, workplace) / 100);
   }
@@ -693,6 +744,7 @@ export function stepSimulation(city: CityState): void {
     city.funds = Math.max(0, Math.min(5_000_000, city.funds + ledger.income - ledger.upkeep));
     settleFood(city);
     settleMine(city);
+    settleLumber(city);
     decayMarket(city);
   }
   city.revision += 1;

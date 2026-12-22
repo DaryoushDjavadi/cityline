@@ -7,6 +7,19 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.144.0",
+    at: "22. Dez 2026, 23:20 Uhr",
+    title: "Industrie-Überarbeitung: Holzfällerhütten, Sägewerk, animierte Holzfäller, Bauholz, sofortige Lade-Infos & Parkschild-UI",
+    items: [
+      "Holzfällerhütte & Holzverarbeitung: Neues Industriegebäude im Arbeit-Baumenü (ohne Holzkosten, damit keine Stadt feststeckt). Im Infofenster lässt sich die Hütte zum Sägewerk, zur Forstschule und zum Holzhandel & Lager ausbauen – mit höherem Holzertrag, Bauholz-Verkauf und +15 % Zuliefer-Bonus für nahe Fabriken und Werkstätten.",
+      "Sichtbare 3D-Holzfäller: Rund um jede Holzfällerhütte laufen animierte Arbeiter in Flanellhemd und Mütze, schwingen Äxte mit fliegenden Holzspänen, fällen Bäume sichtbar bis zum Umstürzen und Baumstumpf (aus dem neue Setzlinge nachwachsen), tragen Stämme zurück, spalten am Hackklotz und bedienen die rotierende Kreissäge im Sägewerk.",
+      "Holz als Bau-Ressource: Neue Städte starten mit 50 Holz, bestehende Spielstände erhalten automatisch 60 Holz. Wohnhäuser, Gewerbe, Industrie und ausgewählte Stadtgebäude kosten jetzt zusätzlich Holz (im Baumenü klar angezeigt); beim Abriss kommt die Hälfte zurück. Straßen, Leitungen, Kraftwerk, Wasserwerk und Holzfällerhütten bleiben holzfrei.",
+      "Aufgewertete Fabriken & Industrie: Werkstatt, Fabrik und Industrieanlage erhielten Laderampen, Vordächer, Oberlichter, Rohrbrücken sowie Holz- und Stahlstapel passend zum Diorama-Look.",
+      "Ladebildschirm-Infos sofort sichtbar: Die Stadt-Infos (Rang, Einwohner, Kasse, Tag) auf der Inselkarte erscheinen jetzt direkt ab Sekunde 0 ohne 1,9-Sekunden-Verzögerung und ziehen vorhandene Lobby- oder Speicherdaten sofort heran.",
+      "Parkschild-UI-Pass: Glassmorphism-Unschärfen, runde Standard-Blasen, riesige weiche Schatten und uneinheitliche Braun-Verläufe in Fenstern, Dialogen, Park-Panels und Modals wurden durchgängig durch die klare Parkschild-Optik (dunkles Parkgrün, Creme, Gold-Rahmen, Bungee-Überschriften, Signalrot-Aktionen) ersetzt.",
+    ],
+  },
+  {
     version: "0.143.0",
     at: "22. Dez 2026, 23:05 Uhr",
     title: "Stadt-Infos beim Laden, Park-Baumenü-Fix, größere Stände, neues Personal und ein aufgeräumter Achterbahn-Editor",

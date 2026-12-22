@@ -46,6 +46,7 @@ export type ToolId =
   | "plant"
   | "farm"
   | "mine"
+  | "lumber"
   | "line"
   | "pipe"
   | "rail"
@@ -106,7 +107,7 @@ export interface RosterPlayer {
   following?: boolean;
 }
 
-export type InspectKind = "field" | "home" | "work" | "car" | "power" | "water" | "airport" | "harbor" | "farm" | "mine";
+export type InspectKind = "field" | "home" | "work" | "car" | "power" | "water" | "airport" | "harbor" | "farm" | "mine" | "lumber";
 
 export interface InspectStat {
   icon: "people" | "family" | "car" | "bolt" | "drop" | "book" | "home" | "work" | "food" | "plane" | "boat";
@@ -346,6 +347,8 @@ export function createHud(events: HudControls): Hud {
   const water = required("#water");
   const food = required("#food");
   const foodStock = required("#food-stock");
+  const wood = required("#wood");
+  const woodStock = required("#wood-stock");
   const steel = required("#steel");
   const steelStock = required("#steel-stock");
   const traffic = required("#traffic");
@@ -979,6 +982,9 @@ export function createHud(events: HudControls): Hud {
       foodStock.textContent = `Bedarf ${compactMoney(meta.stats.foodUsed)} · Erzeugung ${compactMoney(meta.stats.foodCapacity)}`;
       const hungry = meta.stats.foodUsed > 0 && meta.stats.foodUsed > meta.stats.foodCapacity + meta.stats.foodStock;
       foodStock.style.color = hungry ? "#e07a6a" : "#9dca86";
+      wood.textContent = compactMoney(meta.stats.woodStock ?? meta.wood ?? 0);
+      woodStock.textContent = `Abbau +${compactMoney(meta.stats.woodCapacity ?? 0)}`;
+      woodStock.style.color = (meta.stats.woodStock ?? meta.wood ?? 0) <= 6 ? "#e07a6a" : "#9dca86";
       steel.textContent = compactMoney(meta.stats.steelStock ?? meta.steel ?? 0);
       steelStock.textContent = `Erz ${compactMoney(meta.stats.oreStock ?? meta.ore ?? 0)} · Abbau ${compactMoney(meta.stats.oreCapacity ?? 0)}`;
       steelStock.style.color = (meta.stats.steelStock ?? 0) <= 0 && (meta.stats.oreCapacity ?? 0) <= 0 ? "#cbbfa6" : "#9dca86";
@@ -1701,7 +1707,8 @@ function tradePanel(deals: InspectTrade[], onTrade: (id: string) => void): HTMLE
   intro.className = "insp-trade-intro";
   const farmPanel = deals.every((deal) => deal.id.startsWith("farm:"));
   const minePanel = deals.every((deal) => deal.id.startsWith("mine:"));
-  intro.textContent = farmPanel ? "Hof ausbauen" : minePanel ? "Bergwerk" : "Handel";
+  const lumberPanel = deals.every((deal) => deal.id.startsWith("lumber:"));
+  intro.textContent = farmPanel ? "Hof ausbauen" : minePanel ? "Bergwerk" : lumberPanel ? "Holzfällerhütte & Sägewerk" : "Handel";
   nodes.push(intro);
   for (const side of ["import", "export"] as const) {
     const rows = deals.filter((deal) => deal.side === side);
@@ -1713,6 +1720,8 @@ function tradePanel(deals: InspectTrade[], onTrade: (id: string) => void): HTMLE
       ? (side === "import" ? "Kaufen & ausbauen" : "Umrüsten")
       : minePanel
         ? (side === "import" ? "Ausbauen & schmelzen" : "Betrieb")
+      : lumberPanel
+        ? (side === "import" ? "Ausbauen" : "Bauholz-Verkauf")
       : (side === "import" ? "Einkaufen" : "Verkaufen");
     block.append(heading);
     const list = document.createElement("div");
@@ -1833,6 +1842,10 @@ const STAT_TIPS: Record<string, { title: string; text: string }> = {
   food: {
     title: "Nahrung",
     text: "Vorrat in der Stadt. Darunter siehst du Bedarf und Erzeugung (Höfe). Reicht die Versorgung nicht, hungert die Stadt.",
+  },
+  wood: {
+    title: "Holz",
+    text: "Bauholz aus Holzfällerhütten und Sägewerken. Häuser und viele Gebäude brauchen Holz zum Bauen. Holzfällerhütten selbst kosten kein Holz.",
   },
   steel: {
     title: "Stahl",
@@ -2208,6 +2221,7 @@ function mark(kind: InspectKind): string {
   if (kind === "work") return glyph("work");
   if (kind === "farm") return glyph("food");
   if (kind === "mine") return glyph("work");
+  if (kind === "lumber") return glyph("work");
   if (kind === "airport") return glyph("plane");
   if (kind === "harbor") return glyph("boat");
   return glyph("book");

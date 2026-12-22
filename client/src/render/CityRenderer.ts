@@ -61,6 +61,7 @@ import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js"
 import { GlowMap, glowCompile } from "./nightGlow.ts";
 import { applyLook, COLOR_GRADE, createAtmosphere, goldenAmount, nightAmount, nightWindowCompile, poseSun, seaMaterial, type Atmosphere } from "./look.ts";
 import { AmbientLayer, crowdScale, planAmbient } from "./ambient.ts";
+import { LumberLayer } from "./lumberLayer.ts";
 import { ZooLayer } from "./zooLayer.ts";
 import { MonorailLayer, type PassengerView } from "./monorailLayer.ts";
 import { gfxProfile, loadGfxPreset, type GfxPreset, type GfxProfile } from "./quality.ts";
@@ -80,6 +81,7 @@ import {
   buildRockModels,
   buildTreeModels,
   modelForFarm,
+  modelForLumber,
   modelForMine,
   modelForService,
   modelForZone,
@@ -333,6 +335,7 @@ export class CityRenderer {
   private readonly peopleSlot = new Map<string, number>();
   private readonly towels: THREE.InstancedMesh;
   private readonly ambient: AmbientLayer;
+  private readonly lumber: LumberLayer;
   zoo: ZooLayer;
   private readonly monorail: MonorailLayer;
   private readonly railPassengers: PassengerView[] = [];
@@ -564,6 +567,7 @@ export class CityRenderer {
       this.scene.add(bodies, heads);
     }
     this.ambient = new AmbientLayer(this.scene);
+    this.lumber = new LumberLayer(this.scene);
     this.fountains = new CityFountains(this.scene);
     this.parking = new CityParking(this.scene);
     this.zoo = new ZooLayer(this.scene);
@@ -1165,6 +1169,8 @@ gl_Position = projectionMatrix * mvPosition;`,
             ? ((city.skills[index] & 0b1000) !== 0 ? 0x7a9a55 : 0xc4b44a)
           : city.zones[index] === Zone.Mine
             ? 0x7a6a5a
+          : city.zones[index] === Zone.Lumber
+            ? 0x6f8a4c
           : 0xd0892b;
         const surface = cellSurface(city, index);
         this.putEuler(this.zones, zoneCount, world.x, surface.elev + 0.08, world.z, CELL_SIZE * 0.92, 1, CELL_SIZE * 0.92, surface.rx, 0, surface.rz, color);
@@ -1177,12 +1183,14 @@ gl_Position = projectionMatrix * mvPosition;`,
             ? modelForFarm(city.skills[index])
             : city.zones[index] === Zone.Mine
               ? modelForMine(city.skills[index])
+            : city.zones[index] === Zone.Lumber
+              ? modelForLumber(city.skills[index])
             : modelForZone(city.zones[index], city.levels[index]);
         if (shape) {
           const powered = (city.utility[index] & (POWER_BIT | WATER_BIT)) === (POWER_BIT | WATER_BIT);
           const nightWarm = this.nightLit && (city.utility[index] & POWER_BIT) !== 0;
           // Houses face their street and get a small colour variation (one fixed tint per cell).
-          const plain = city.zones[index] === Zone.Farm || city.zones[index] === Zone.Mine;
+          const plain = city.zones[index] === Zone.Farm || city.zones[index] === Zone.Mine || city.zones[index] === Zone.Lumber;
           const tint = plain ? 0xffffff : HOUSE_TINTS[scatter(x * 7 + 3, y * 5 + 1) % HOUSE_TINTS.length];
           const base = powered ? (nightWarm ? 0xfff1d2 : 0xffffff) : 0x8d847c;
           const bRot = plain ? 0 : roadFacing(city, x, y);
@@ -1282,6 +1290,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.finish(this.poles, poles);
     this.finish(this.pipeMesh, pipes);
     for (const [key, instances] of this.treeMeshes) this.finish(instances, this.treeSlots.get(key) ?? 0);
+    this.lumber.sync(city);
     for (const [key, instances] of this.rockMeshes) this.finish(instances, this.rockSlots.get(key) ?? 0);
     this.finish(this.stones, 0);
     this.finish(this.lakes, lakes);
@@ -1512,6 +1521,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.monorail.update(gameClock());
     // 0.137: smoke and birds also on phones (with a small budget, see syncAmbient).
     this.ambient.paint(this.flightTime, dayAmt, true, true);
+    this.lumber.paint(this.flightTime);
     // Clouds drift slowly instead of hanging still.
     // At eye height the low clouds would hang overhead like faceted rocks: lift and widen them so they read as distant sky.
     this.atmosphere.clouds.position.set(Math.sin(this.seaTime * 0.012) * 46, this.walking ? 70 : 0, Math.cos(this.seaTime * 0.009) * 22);
@@ -2932,6 +2942,8 @@ gl_Position = projectionMatrix * mvPosition;`,
           ? modelForFarm(city.skills[cell])
           : city.zones[cell] === Zone.Mine
             ? modelForMine(city.skills[cell])
+          : city.zones[cell] === Zone.Lumber
+            ? modelForLumber(city.skills[cell])
           : modelForZone(city.zones[cell], city.levels[cell]))
         ?? cityServiceModel(city.services[cell]);
       const top = this.heightOf(cell) + (shape?.height ?? 4) + 3.2;

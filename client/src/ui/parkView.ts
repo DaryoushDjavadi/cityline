@@ -424,7 +424,7 @@ export class ParkView {
             <button type="button" class="pk-statbtn pk-starbtn" data-act="goals" aria-expanded="false" aria-label="Parkwertung und Ziele" title="Parkwertung und Ziele"><span class="pk-stars" id="pk-stars-top"></span></button>
             <button type="button" class="pk-statbtn pk-walkbtn" data-act="walk" aria-label="Zu Fuß durch den Park" title="Zu Fuß durch den Park (Ego-Ansicht)">${fbIcon("walk", 18)} <span>Zu Fuß</span></button>
             <button type="button" class="pk-statbtn pk-fbbtn" data-act="board" aria-expanded="false" aria-label="Feedback-Tafel">${fbIcon("board", 18)} <span>Feedback</span></button>
-            <button type="button" class="pk-statbtn pk-devbtn" data-act="dev" aria-label="Dev-Menü" title="Dev-Menü: Empfindlichkeit, Stats, Tageszeit">⚙ <span>Dev</span></button>
+            <button type="button" class="pk-statbtn pk-devbtn" data-act="dev" aria-label="Dev-Menü" title="Dev-Menü: Empfindlichkeit, Stats, Tageszeit"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3.5v2.2M12 18.3v2.2M3.5 12h2.2M18.3 12h2.2M6.1 6.1l1.6 1.6M16.3 16.3l1.6 1.6M6.1 17.9l1.6-1.6M16.3 7.7l1.6-1.6"/></svg> <span>Dev</span></button>
           </div>
         </div>
       </header>

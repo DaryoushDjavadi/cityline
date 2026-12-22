@@ -13,6 +13,8 @@ export const Zone = {
   Farm: 4,
   /** Bergwerk: Erz abbauen, Stahl schmelzen für Schienen u. a. */
   Mine: 5,
+  /** Holzfällerhütte: Bäume fällen, Holz & Bauholz verarbeiten. */
+  Lumber: 6,
 } as const;
 
 export type ZoneId = (typeof Zone)[keyof typeof Zone];
@@ -73,6 +75,8 @@ export interface CityStats {
   oreStock: number;
   steelStock: number;
   oreCapacity: number;
+  woodStock: number;
+  woodCapacity: number;
 }
 
 export type BiomeId = "temperate" | "arid" | "alpine" | "tropical" | "archipelago";
@@ -135,6 +139,8 @@ export interface CityState {
   ore?: number;
   /** Stadtweiter Stahl (geschmolzenes Erz) für Schienen u. a. Missing on old saves. */
   steel?: number;
+  /** Stadtweites Holz aus Holzfällerhütten & Sägewerken. Missing on old saves. */
+  wood?: number;
   /** 0–100, export market saturation. Missing on old saves. */
   tradeHeat?: number;
   /** Delayed harbor/airport cargo. Missing on old saves. */
@@ -163,6 +169,7 @@ export type Command =
   | { type: "trade"; index: number; deal: string }
   | { type: "farm"; index: number; action: "livestock" | "wheat" | "irrigation" | "silo" }
   | { type: "mine"; index: number; action: "shaft" | "furnace" | "foundry" | "smelt" }
+  | { type: "lumber"; index: number; action: "sawmill" | "nursery" | "timberyard" | "sell" }
   | { type: "choose"; event: string; option: number }
   | { type: "relaxed"; on: boolean }
   | { type: "order"; slot: number; id: number; action: "deliver" | "skip" }
@@ -197,6 +204,7 @@ export interface SimMeta {
   food: number;
   ore?: number;
   steel?: number;
+  wood?: number;
   /** Present on newer rooms so Koop clients keep biome/forest/seed. */
   gen?: MapGen;
   tradeHeat?: number;
@@ -338,6 +346,9 @@ export function writeCity(state: CityState, packed: Uint8Array, meta: SimMeta): 
   state.steel = typeof meta.steel === "number" && Number.isFinite(meta.steel)
     ? Math.max(0, Math.min(160, Math.floor(meta.steel)))
     : 0;
+  state.wood = typeof meta.wood === "number" && Number.isFinite(meta.wood)
+    ? Math.max(0, Math.min(240, Math.floor(meta.wood)))
+    : 60;
   state.tradeHeat = typeof meta.tradeHeat === "number" && Number.isFinite(meta.tradeHeat)
     ? Math.max(0, Math.min(100, Math.floor(meta.tradeHeat)))
     : 0;

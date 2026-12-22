@@ -9,6 +9,8 @@ export interface BuildItem {
   label: string;
   name: string;
   cost: number;
+  /** Bauholz-Kosten (0 oder leer = holzfrei). */
+  woodCost?: number;
   /** "pro Feld" for drag tools. */
   per?: string;
   group?: string;
@@ -40,6 +42,7 @@ const ICONS: Record<string, string> = {
   workshop: `<path d="M14.5 6.5a4 4 0 0 0-5.3 5.3L4 17l3 3 5.2-5.2a4 4 0 0 0 5.3-5.3l-2.5 2.5-2.3-.7-.7-2.3Z"/>`,
   factory: `<path d="M3 20v-9l5 3v-3l5 3v-3l5 3V5h3v15Z"/><path d="M7 17h2M12 17h2"/>`,
   plant: `<path d="M3 20h18"/><path d="M5 20V9h3v11"/><path d="M10 20v-7l5-3v3l5-3v10"/><path d="M6.5 6c0-1 .8-1.6 1.6-1.6s1.4-.8 2.4-.8"/>`,
+  lumber: `<path d="M8 20v-4M8 4 4 12h2.5L3.5 16h9L9.5 12H12Z"/><path d="M14 20l6-12"/><path d="M15.5 7.5 19.5 5l1.5 3-3.5 2.5Z"/>`,
   farm: `<path d="M12 21V9"/><path d="M12 9c-2.4 0-3.5-1.8-3.5-4 2.2 0 3.5 1.6 3.5 4Zm0 0c2.4 0 3.5-1.8 3.5-4-2.2 0-3.5 1.6-3.5 4Z"/><path d="M12 14c-2.4 0-3.5-1.8-3.5-4 2.2 0 3.5 1.6 3.5 4Zm0 0c2.4 0 3.5-1.8 3.5-4-2.2 0-3.5 1.6-3.5 4Z"/><path d="M12 19c-2.4 0-3.5-1.8-3.5-4 2.2 0 3.5 1.6 3.5 4Zm0 0c2.4 0 3.5-1.8 3.5-4-2.2 0-3.5 1.6-3.5 4Z"/>`,
   road: `<path d="M8 3 5 21M16 3l3 18"/><path d="M12 4v3M12 10.5v3M12 17v3"/>`,
   rail: `<rect x="3" y="5" width="18" height="5" rx="2.5"/><path d="M7 5v5M12 5v5M17 5v5"/><path d="M2.5 12h19"/><path d="M6 12v8M18 12v8M3 20h18"/>`,
@@ -98,6 +101,7 @@ const building = (tool: keyof typeof BUILDINGS, label: string, group: string, bl
   label,
   name: BUILDINGS[tool].name,
   cost: BUILDINGS[tool].cost,
+  woodCost: BUILDINGS[tool].woodCost,
   group,
   blurb,
   needs,
@@ -105,7 +109,7 @@ const building = (tool: keyof typeof BUILDINGS, label: string, group: string, bl
 
 const service = (tool: ToolId, kind: number, label: string, needs: string[], blurb?: string, group?: string): BuildItem => {
   const info = SERVICE_INFO[kind];
-  return { tool, label, name: info.name, cost: info.cost, blurb: blurb ?? info.blurb, needs, group };
+  return { tool, label, name: info.name, cost: info.cost, woodCost: info.woodCost, blurb: blurb ?? info.blurb, needs, group };
 };
 
 /**
@@ -146,6 +150,7 @@ export const BUILD_MENU: BuildCategory[] = [
     icon: "industry",
     blurb: "Laden und Werkstatt reichen am Anfang. Größere Betriebe schalten sich mit dem Rang frei.",
     items: [
+      building("lumber", "Holzfäller", "Industrie", "Arbeiter fällen Bäume und liefern Holz für Häuser & Gebäude. Mit Sägewerk verarbeiten sie Bauholz (+15 % für nahe Fabriken).", ["Straße daneben", "Bäume in der Nähe = mehr Ertrag", "Kein Holz nötig"]),
       building("shop", "Laden", "Gewerbe", "Kleines Gewerbe mit ersten Jobs."),
       building("workshop", "Werkstatt", "Industrie", "Kleine Industrie, schafft einfache Jobs."),
       { ...building("office", "Büro", "Gewerbe", "Mehr Jobs, gut für gebildete Bewohner."), fromRank: 2 },
@@ -301,7 +306,14 @@ export function mountBuildMenu(tabsHost: HTMLElement, gridHost: HTMLElement, det
     return list.map((need, index) => `<span class="need${lock && index === 0 ? " lock" : ""}">${escapeHtml(need)}</span>`).join("");
   };
 
-  const costText = (item: BuildItem) => (item.cost > 0 ? `${money.format(item.cost)} €${item.per ? ` ${item.per}` : ""}` : "kostenlos");
+  const costText = (item: BuildItem) => {
+    const euro = item.cost > 0 ? `${money.format(item.cost)} €${item.per ? ` ${item.per}` : ""}` : "kostenlos";
+    return item.woodCost && item.woodCost > 0 ? `${euro} · ${item.woodCost} Holz` : euro;
+  };
+  const tileCostText = (item: BuildItem) => {
+    const euro = shortCost(item.cost);
+    return item.woodCost && item.woodCost > 0 ? `${euro} · ${item.woodCost}H` : euro;
+  };
 
   const paintDetail = (tool: ToolId | null) => {
     const entry = tool ? itemByTool.get(tool) : undefined;
@@ -349,7 +361,7 @@ export function mountBuildMenu(tabsHost: HTMLElement, gridHost: HTMLElement, det
     chip.innerHTML = `<i class="build-item-icon">${toolSvg(current, "tool-icon")}</i><span class="chip-name"></span><em class="chip-cost"></em><kbd>Esc</kbd>`;
     chip.dataset.tool = current;
     chip.querySelector(".chip-name")!.textContent = entry.item.label;
-    chip.querySelector(".chip-cost")!.textContent = shortCost(entry.item.cost);
+    chip.querySelector(".chip-cost")!.textContent = tileCostText(entry.item);
     chip.setAttribute("aria-label", `${entry.item.name} ausgewählt, ${costText(entry.item)}. Klicken klappt die Palette auf, Esc beendet.`);
   };
 
@@ -480,7 +492,7 @@ export function mountBuildMenu(tabsHost: HTMLElement, gridHost: HTMLElement, det
       button.setAttribute("aria-label", `${item.name}, ${item.cost > 0 ? `${money.format(item.cost)} €` : "kostenlos"}${key ? `, Taste ${key.toUpperCase()}` : ""}`);
       button.innerHTML = `<i class="build-item-icon">${toolSvg(item.tool, "tool-icon")}</i><span class="build-item-label"></span><em class="build-item-cost"></em>${key ? `<kbd class="build-item-key">${key.toUpperCase()}</kbd>` : ""}`;
       button.querySelector(".build-item-label")!.textContent = item.label;
-      button.querySelector(".build-item-cost")!.textContent = shortCost(item.cost);
+      button.querySelector(".build-item-cost")!.textContent = tileCostText(item);
       itemByTool.set(item.tool, { item, category, button });
       button.addEventListener("pointerenter", (event) => {
         if (event.pointerType !== "mouse") return;

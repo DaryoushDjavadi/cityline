@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { farmModelKey, mineModelKey, ServiceKind, Zone } from "../../../shared/src/index.ts";
+import { farmModelKey, lumberModelKey, mineModelKey, ServiceKind, Zone } from "../../../shared/src/index.ts";
 
 export interface BuiltModel {
   key: string;
@@ -671,23 +671,41 @@ const CATALOG: Record<string, { height: number; parts: Part[] }> = {
     ], { floors: 1 }),
   },
   workshop: {
-    height: 6.6,
+    height: 6.8,
     parts: dress([
-      box(0, 0.18, 0, 7.2, 0.36, 5.8, 0x6e655c),
-      box(0, 2.1, 0, 6.8, 3.4, 5.3, 0xc48a62),
-      box(0, 3.95, 0, 7.1, 0.28, 5.6, 0x8a5a3c),
-      box(0, 1.5, 2.7, 2.6, 2.2, 0.14, 0x4a4038),
-      box(-2.2, 2.3, 2.7, 1.1, 1.1, 0.1, WIN),
-      { shape: "cyl", x: 2.3, y: 4.5, z: -1.4, sx: 0.38, sy: 2.4, sz: 0.42, color: 0x6e6258 },
+      box(0, 0.18, 0, 7.6, 0.36, 6.4, 0x6e655c),
+      box(-0.4, 2.1, -0.2, 6.2, 3.4, 5.0, 0xc48a62),
+      box(-0.4, 3.95, -0.2, 6.5, 0.28, 5.3, 0x7d4f34),
+      // Loading bay door & corrugated awning
+      box(-0.4, 1.45, 2.38, 2.5, 2.1, 0.14, 0x3f3731),
+      box(-0.4, 2.68, 2.85, 2.9, 0.16, 0.9, 0x5c686e),
+      box(-0.4, 0.48, 2.75, 2.8, 0.26, 0.8, 0x877d72),
+      // Side timber & crate stack
+      box(3.1, 0.65, 0.9, 0.95, 0.62, 1.6, 0xc89a5c),
+      box(3.1, 1.22, 0.9, 0.82, 0.5, 1.45, 0xb58448),
+      box(3.15, 0.72, -1.1, 0.85, 0.76, 0.85, 0x9a6d3e),
+      box(-2.4, 2.3, 2.36, 1.1, 1.1, 0.1, WIN),
+      // Roof skylight & chimney
+      box(-1.2, 4.22, -0.2, 2.4, 0.28, 1.3, 0xa8c0c8),
+      { shape: "cyl", x: 2.0, y: 4.6, z: -1.4, sx: 0.38, sy: 2.5, sz: 0.42, color: 0x665b52 },
     ], { floors: 1 }),
   },
   factory: {
     height: 9.8,
     parts: dress([
-      box(0, 0.2, 0, 8.6, 0.4, 7.2, 0x6a6058),
-      box(0, 2.6, 0, 8.2, 4.4, 6.6, 0xb24e36),
-      ...pitch(0x8d5a40, { width: 8.5, half: 3.3, wallTop: 4.8, eave: 0.3, angle: 0.35 }),
-      box(0, 1.4, 3.4, 3.2, 2.1, 0.16, 0x3d3834),
+      box(0, 0.2, 0, 8.8, 0.4, 7.6, 0x6a6058),
+      box(0, 2.6, -0.15, 8.0, 4.4, 6.2, 0xb24e36),
+      ...pitch(0x7c4f38, { width: 8.3, half: 3.1, wallTop: 4.8, eave: 0.3, angle: 0.35 }),
+      // Rooftop skylight monitor
+      box(0, 5.75, -0.15, 4.6, 0.65, 1.4, 0x636b70),
+      box(0, 5.82, 0.56, 4.2, 0.42, 0.08, WIN),
+      // Loading dock, ramp & overhang
+      box(0, 1.4, 3.05, 3.2, 2.1, 0.16, 0x35312e),
+      box(0, 0.55, 3.45, 3.8, 0.35, 0.9, 0x857c72),
+      box(0, 2.68, 3.55, 3.7, 0.18, 1.0, 0x4f5a60),
+      // Timber & steel yard pallets
+      box(-3.3, 0.72, 3.2, 1.3, 0.65, 0.95, 0xc7995b),
+      box(3.3, 0.68, 3.2, 1.2, 0.58, 0.95, 0x7a8890),
       { shape: "cyl", x: -2.6, y: 6.4, z: -2.2, sx: 0.45, sy: 3.6, sz: 0.5, color: 0x6a5e56 },
       ...stripedStack(2.4, -2.2, 7.2, 0.55, 5.2),
     ], { frontWin: [-3.1, 3.1], floors: 1 }),
@@ -695,12 +713,21 @@ const CATALOG: Record<string, { height: number; parts: Part[] }> = {
   plant: {
     height: 12.4,
     parts: dress([
-      box(0, 0.25, 0.4, 8.8, 0.5, 7.6, 0x5c564e),
-      box(-0.8, 2.8, 0.6, 5.4, 4.6, 6.2, 0xb24e36),
-      { shape: "cyl", x: 2.7, y: 2.4, z: -1.8, sx: 1.15, sy: 4.2, sz: 1.15, color: 0xb7c3c8 },
-      { shape: "cyl", x: 2.7, y: 2.2, z: 1.5, sx: 0.9, sy: 3.6, sz: 0.9, color: 0x9aa7ad },
+      box(0, 0.25, 0.3, 9.0, 0.5, 8.0, 0x5c564e),
+      box(-0.9, 2.8, 0.4, 5.4, 4.6, 6.0, 0xb24e36),
+      // Twin steel silos + overhead pipe bridge
+      { shape: "cyl", x: 2.75, y: 2.5, z: -1.8, sx: 1.15, sy: 4.3, sz: 1.15, color: 0xb7c3c8 },
+      { shape: "cyl", x: 2.75, y: 2.25, z: 1.5, sx: 0.92, sy: 3.7, sz: 0.92, color: 0x9aa7ad },
+      box(0.95, 3.9, -1.8, 3.4, 0.34, 0.38, 0x6b767d),
+      box(0.95, 3.55, 1.5, 3.4, 0.28, 0.32, 0x6b767d),
+      box(2.75, 4.72, -1.8, 2.5, 0.25, 2.5, 0x4e555c),
+      // Loading bay + timber/steel freight pallets
+      box(-0.9, 1.5, 3.45, 2.8, 2.1, 0.16, 0x35312e),
+      box(-0.9, 0.62, 3.82, 3.4, 0.34, 0.85, 0x7f776e),
+      box(-0.9, 2.78, 3.85, 3.3, 0.16, 0.9, 0x4d5960),
+      box(2.4, 0.78, 3.4, 1.5, 0.62, 1.0, 0xc89a5c),
+      box(2.4, 1.28, 3.4, 1.3, 0.42, 0.9, 0x86949c),
       ...stripedStack(-3.1, -1.6, 7.2, 0.72, 8.4),
-      box(2.7, 4.6, -1.8, 2.5, 0.25, 2.5, 0x4e555c),
     ], { frontWin: [-1.5, 1.5], floors: 1, eave: true }),
   },
   power: {
@@ -811,6 +838,12 @@ const CATALOG: Record<string, { height: number; parts: Part[] }> = {
   mineFurnaceShaft: { height: 10.2, parts: [...mineBaseParts(), ...mineShaftParts(), ...mineFurnaceParts()] },
   mineFoundry: { height: 10.4, parts: [...mineBaseParts(), ...mineFurnaceParts(), ...mineFoundryParts()] },
   mineFull: { height: 11.0, parts: [...mineBaseParts(), ...mineShaftParts(), ...mineFurnaceParts(), ...mineFoundryParts()] },
+  lumber: { height: 6.4, parts: lumberBaseParts() },
+  lumberSawmill: { height: 7.4, parts: [...lumberBaseParts(), ...lumberSawmillParts()] },
+  lumberNursery: { height: 6.4, parts: [...lumberBaseParts(), ...lumberNurseryParts()] },
+  lumberSawmillNursery: { height: 7.4, parts: [...lumberBaseParts(), ...lumberSawmillParts(), ...lumberNurseryParts()] },
+  lumberTimberyard: { height: 7.8, parts: [...lumberBaseParts(), ...lumberSawmillParts(), ...lumberTimberyardParts()] },
+  lumberFull: { height: 7.8, parts: [...lumberBaseParts(), ...lumberSawmillParts(), ...lumberNurseryParts(), ...lumberTimberyardParts()] },
   harbor: {
     height: 8.6,
     parts: harborParts(),
@@ -911,6 +944,7 @@ export function modelForZone(zone: number, level: number): { key: string; height
   if (zone === Zone.Industrial) return { key: "plant", height: CATALOG.plant.height };
   if (zone === Zone.Farm) return modelForFarm(0);
   if (zone === Zone.Mine) return modelForMine(0);
+  if (zone === Zone.Lumber) return modelForLumber(0);
   return null;
 }
 
@@ -924,6 +958,84 @@ export function modelForMine(skills: number): { key: string; height: number } {
   const key = mineModelKey(skills);
   const entry = CATALOG[key] ?? CATALOG.mine;
   return { key: CATALOG[key] ? key : "mine", height: entry.height };
+}
+
+export function modelForLumber(skills: number): { key: string; height: number } {
+  const key = lumberModelKey(skills);
+  const entry = CATALOG[key] ?? CATALOG.lumber;
+  return { key: CATALOG[key] ? key : "lumber", height: entry.height };
+}
+
+function lumberBaseParts(): Part[] {
+  return [
+    // Compacted earth & woodchip yard pad
+    box(0, 0.12, 0, 8.6, 0.24, 8.2, 0x7b6a52),
+    // Log cabin main structure (left-rear)
+    box(-1.6, 0.36, -1.0, 4.4, 0.28, 3.8, 0x5c4a38),
+    box(-1.6, 1.55, -1.0, 4.1, 2.1, 3.4, 0x8f5d38),
+    // Horizontal log trim bands
+    box(-1.6, 0.9, -1.0, 4.24, 0.18, 3.52, 0x764a2b),
+    box(-1.6, 1.55, -1.0, 4.24, 0.18, 3.52, 0x764a2b),
+    box(-1.6, 2.2, -1.0, 4.24, 0.18, 3.52, 0x764a2b),
+    // Pitched shingle roof
+    ...pitch(0x3f4e3c, { x: -1.6, z: -1.0, width: 4.5, half: 1.9, wallTop: 2.6, eave: 0.35, angle: 0.45 }),
+    // Door & warm lit cabin window
+    box(-1.6, 1.25, 0.74, 0.92, 1.55, 0.12, 0x4f3320),
+    box(-2.85, 1.58, 0.74, 0.75, 0.75, 0.12, WIN),
+    // Small stone chimney
+    box(-3.1, 3.5, -1.9, 0.58, 1.6, 0.58, 0x6f6a63),
+    // Stacked raw logs on timber skids (front-left)
+    { shape: "cyl", x: -2.6, y: 0.55, z: 2.35, sx: 0.28, sy: 2.2, sz: 0.28, rz: Math.PI / 2, color: 0x6f4b2c },
+    { shape: "cyl", x: -2.6, y: 0.55, z: 2.95, sx: 0.28, sy: 2.2, sz: 0.28, rz: Math.PI / 2, color: 0x7d5533 },
+    { shape: "cyl", x: -2.6, y: 0.98, z: 2.65, sx: 0.26, sy: 2.15, sz: 0.26, rz: Math.PI / 2, color: 0x8a5f39 },
+    // Chopping block (Hackklotz) in the yard
+    { shape: "cyl", x: 0.8, y: 0.56, z: 2.2, sx: 0.38, sy: 0.68, sz: 0.38, color: 0x6a472a },
+    { shape: "cyl", x: 0.8, y: 0.91, z: 2.2, sx: 0.34, sy: 0.04, sz: 0.34, color: 0xd9be90 },
+    // Split firewood rack
+    box(-0.1, 0.62, 2.75, 1.15, 0.76, 0.52, 0xc9a36a),
+  ];
+}
+
+function lumberSawmillParts(): Part[] {
+  return [
+    // Open-sided sawmill shed (right side)
+    box(2.2, 0.32, -0.9, 3.6, 0.24, 4.2, 0x695c4c),
+    box(0.65, 1.55, -2.75, 0.22, 2.3, 0.22, 0x5d3d24),
+    box(3.75, 1.55, -2.75, 0.22, 2.3, 0.22, 0x5d3d24),
+    box(0.65, 1.55, 0.95, 0.22, 2.3, 0.22, 0x5d3d24),
+    box(3.75, 1.55, 0.95, 0.22, 2.3, 0.22, 0x5d3d24),
+    box(2.2, 2.82, -0.9, 3.9, 0.22, 4.5, 0x9c462e),
+    // Saw table & timber beam being cut
+    box(2.2, 0.92, -0.9, 1.3, 0.85, 2.8, 0x544a42),
+    box(2.2, 1.46, -0.9, 0.55, 0.24, 2.6, 0xd8b474),
+    // Neat sawn plank stacks (Bauholz)
+    box(2.4, 0.68, 2.3, 1.8, 0.64, 1.2, 0xdcb97b),
+    box(2.4, 1.22, 2.3, 1.6, 0.44, 1.05, 0xcda565),
+    // Brick wood-fired boiler stack
+    { shape: "cyl", x: 3.55, y: 4.15, z: -2.45, sx: 0.34, sy: 3.0, sz: 0.34, color: 0x8d4a35 },
+  ];
+}
+
+function lumberNurseryParts(): Part[] {
+  return [
+    // Sapling beds behind the cabin
+    box(-1.6, 0.3, -3.4, 3.8, 0.22, 1.15, 0x594734),
+    { shape: "cone", x: -2.8, y: 0.82, z: -3.4, sx: 0.35, sy: 0.78, sz: 0.35, color: 0x5e9a4c },
+    { shape: "cone", x: -2.0, y: 0.88, z: -3.4, sx: 0.38, sy: 0.88, sz: 0.38, color: 0x6aaa54 },
+    { shape: "cone", x: -1.2, y: 0.8, z: -3.4, sx: 0.34, sy: 0.74, sz: 0.34, color: 0x568e44 },
+    { shape: "cone", x: -0.4, y: 0.86, z: -3.4, sx: 0.36, sy: 0.84, sz: 0.36, color: 0x66a450 },
+  ];
+}
+
+function lumberTimberyardParts(): Part[] {
+  return [
+    // Timber gantry & elevated beam rack
+    box(2.4, 2.3, 3.35, 0.2, 2.6, 0.2, 0x4b555c),
+    box(3.8, 2.3, 3.35, 0.2, 2.6, 0.2, 0x4b555c),
+    box(3.1, 3.65, 3.35, 1.9, 0.24, 0.28, 0xc78930),
+    // Extra bundled golden beams ready for delivery
+    box(3.1, 1.72, 2.3, 1.35, 0.42, 0.95, 0xe4c486),
+  ];
 }
 
 function mineBaseParts(): Part[] {

@@ -6,6 +6,8 @@ export interface ServiceInfo {
   kind: ServiceId;
   name: string;
   cost: number;
+  /** Bauholz-Bedarf (0 oder weggelassen = holzfrei). */
+  woodCost?: number;
   upkeep: number;
   radius: number;
   blurb: string;
@@ -32,6 +34,7 @@ export const SERVICES: Record<number, ServiceInfo> = {
     kind: ServiceKind.School,
     name: "Schule",
     cost: COST.school,
+    woodCost: 8,
     upkeep: 10,
     radius: 12,
     blurb: "Gebildete Bewohner zahlen mehr Steuern und verdienen im Gewerbe deutlich mehr.",
@@ -40,6 +43,7 @@ export const SERVICES: Record<number, ServiceInfo> = {
     kind: ServiceKind.Clinic,
     name: "Klinik",
     cost: COST.clinic,
+    woodCost: 8,
     upkeep: 12,
     radius: 10,
     blurb: "Wohnhäuser im Umkreis zahlen ein Viertel mehr Steuern.",
@@ -48,6 +52,7 @@ export const SERVICES: Record<number, ServiceInfo> = {
     kind: ServiceKind.Police,
     name: "Polizei",
     cost: COST.police,
+    woodCost: 6,
     upkeep: 8,
     radius: 9,
     blurb: "Senkt den Unterhalt von Häusern und Betrieben im Umkreis.",
@@ -56,6 +61,7 @@ export const SERVICES: Record<number, ServiceInfo> = {
     kind: ServiceKind.Fire,
     name: "Feuerwehr",
     cost: COST.fire,
+    woodCost: 6,
     upkeep: 8,
     radius: 9,
     blurb: "Industrie im Umkreis hat weniger Unterhalt und liefert mehr.",
@@ -72,6 +78,7 @@ export const SERVICES: Record<number, ServiceInfo> = {
     kind: ServiceKind.University,
     name: "Universität",
     cost: COST.university,
+    woodCost: 14,
     upkeep: 16,
     radius: 16,
     blurb: "Macht aus Schulabsolventen Akademiker. Die verdienen im Gewerbe fast das Doppelte.",
@@ -80,6 +87,7 @@ export const SERVICES: Record<number, ServiceInfo> = {
     kind: ServiceKind.Airport,
     name: "Flughafen",
     cost: COST.airport,
+    woodCost: 18,
     upkeep: 48,
     radius: 0,
     blurb: "Schneller Handel: teurer, weniger Menge, kurze Lieferzeit. Mit einem Hafen in der Nähe entsteht ein Logistik-Verbund.",
@@ -96,6 +104,7 @@ export const SERVICES: Record<number, ServiceInfo> = {
     kind: ServiceKind.Harbor,
     name: "Hafen",
     cost: COST.harbor,
+    woodCost: 14,
     upkeep: 32,
     radius: 0,
     blurb: "Auf Sand oder Land direkt am Meer. Der Steg ragt ins Wasser. Straße danach anschließen. Fischerboote brauchen Arbeiter.",
@@ -104,6 +113,7 @@ export const SERVICES: Record<number, ServiceInfo> = {
     kind: ServiceKind.Wheel,
     name: "Riesenrad",
     cost: COST.wheel,
+    woodCost: 15,
     upkeep: 18,
     radius: 9,
     blurb: "Wahrzeichen ab Kleinstadt. Wohnhäuser im Umkreis werden deutlich glücklicher, Ausflügler bringen +70 € / 2 s.",
@@ -112,6 +122,7 @@ export const SERVICES: Record<number, ServiceInfo> = {
     kind: ServiceKind.CityHall,
     name: "Rathaus",
     cost: COST.hall,
+    woodCost: 20,
     upkeep: 30,
     radius: 11,
     blurb: "Wahrzeichen ab Stadt. +6 % auf alle Einnahmen, Ereignisse bringen mehr.",
@@ -120,6 +131,7 @@ export const SERVICES: Record<number, ServiceInfo> = {
     kind: ServiceKind.Tower,
     name: "Fernsehturm",
     cost: COST.tower,
+    woodCost: 25,
     upkeep: 40,
     radius: 14,
     blurb: "Wahrzeichen ab Großstadt. +160 € / 2 s und +3 % Einnahmen. Von überall zu sehen.",
@@ -133,6 +145,7 @@ export const SERVICES: Record<number, ServiceInfo> = {
     kind: ServiceKind.Tierpark,
     name: "Erlebnispark",
     cost: COST.tierpark,
+    woodCost: 16,
     upkeep: 12,
     radius: 10,
     blurb: "Großer Freizeitpark auf 3×3 Feldern mit Eingangstor, Riesenrad, Achterbahn und Zelten, eigenes Park-Level: Gehege, Wege, Stände und Deko bauen. Bewohner kommen zu Besuch und zahlen Eintritt.",
@@ -157,6 +170,7 @@ export const SERVICES: Record<number, ServiceInfo> = {
     kind: ServiceKind.Tourism,
     name: "Tourismuszentrum",
     cost: COST.tourism,
+    woodCost: 10,
     upkeep: 14,
     radius: 0,
     blurb: "Bewohner hier anstellen, dann eine Ausbildung wählen (Hausmeister, Straßenkünstler, Maskottchen oder Ranger). Nach drei Tagen stehen sie in der Personal-Reserve des Erlebnisparks bereit. Ohne Reserve schreibt man im Park eine Stellenausschreibung (ebenfalls drei Tage). Ranger kann man ausbilden und in der Reserve halten; der Einsatz im Park folgt später. Die Schulung eingestellter Leute im Park ist etwas anderes.",
@@ -171,7 +185,7 @@ export function readBudget(value: number): number {
   return value >= 50 && value <= 150 ? value : 100;
 }
 
-export type BuildingId = "cottage" | "apartments" | "tower" | "shop" | "office" | "mall" | "workshop" | "factory" | "plant" | "farm" | "mine";
+export type BuildingId = "cottage" | "apartments" | "tower" | "shop" | "office" | "mall" | "workshop" | "factory" | "plant" | "farm" | "mine" | "lumber";
 
 export interface BuildingInfo {
   id: BuildingId;
@@ -179,20 +193,22 @@ export interface BuildingInfo {
   zone: ZoneId;
   level: number;
   cost: number;
+  woodCost: number;
 }
 
 export const BUILDINGS: Record<BuildingId, BuildingInfo> = {
-  cottage: { id: "cottage", name: "Kleines Haus", zone: Zone.Residential, level: 1, cost: 450 },
-  apartments: { id: "apartments", name: "Mehrfamilienhaus", zone: Zone.Residential, level: 3, cost: 1600 },
-  tower: { id: "tower", name: "Hochhaus", zone: Zone.Residential, level: 5, cost: 4200 },
-  shop: { id: "shop", name: "Laden", zone: Zone.Commercial, level: 1, cost: 700 },
-  office: { id: "office", name: "Bürohaus", zone: Zone.Commercial, level: 3, cost: 2400 },
-  mall: { id: "mall", name: "Kaufhaus", zone: Zone.Commercial, level: 5, cost: 5200 },
-  workshop: { id: "workshop", name: "Werkstatt", zone: Zone.Industrial, level: 1, cost: 900 },
-  factory: { id: "factory", name: "Fabrik", zone: Zone.Industrial, level: 3, cost: 2800 },
-  plant: { id: "plant", name: "Industrieanlage", zone: Zone.Industrial, level: 5, cost: 6400 },
-  farm: { id: "farm", name: "Bauernhof", zone: Zone.Farm, level: 1, cost: 2400 },
-  mine: { id: "mine", name: "Bergwerk", zone: Zone.Mine, level: 1, cost: 5200 },
+  cottage: { id: "cottage", name: "Kleines Haus", zone: Zone.Residential, level: 1, cost: 450, woodCost: 4 },
+  apartments: { id: "apartments", name: "Mehrfamilienhaus", zone: Zone.Residential, level: 3, cost: 1600, woodCost: 10 },
+  tower: { id: "tower", name: "Hochhaus", zone: Zone.Residential, level: 5, cost: 4200, woodCost: 18 },
+  shop: { id: "shop", name: "Laden", zone: Zone.Commercial, level: 1, cost: 700, woodCost: 5 },
+  office: { id: "office", name: "Bürohaus", zone: Zone.Commercial, level: 3, cost: 2400, woodCost: 12 },
+  mall: { id: "mall", name: "Kaufhaus", zone: Zone.Commercial, level: 5, cost: 5200, woodCost: 20 },
+  workshop: { id: "workshop", name: "Werkstatt", zone: Zone.Industrial, level: 1, cost: 900, woodCost: 6 },
+  factory: { id: "factory", name: "Fabrik", zone: Zone.Industrial, level: 3, cost: 2800, woodCost: 14 },
+  plant: { id: "plant", name: "Industrieanlage", zone: Zone.Industrial, level: 5, cost: 6400, woodCost: 22 },
+  farm: { id: "farm", name: "Bauernhof", zone: Zone.Farm, level: 1, cost: 2400, woodCost: 8 },
+  mine: { id: "mine", name: "Bergwerk", zone: Zone.Mine, level: 1, cost: 5200, woodCost: 10 },
+  lumber: { id: "lumber", name: "Holzfällerhütte", zone: Zone.Lumber, level: 1, cost: 1200, woodCost: 0 },
 };
 
 export type TradeDealId = "grain" | "food_in" | "food_out" | "wares" | "parts";
@@ -226,6 +242,16 @@ export function buildingInfo(kind: string): BuildingInfo | null {
 export function refundForLevel(zone: number, level: number): number {
   const match = Object.values(BUILDINGS).find((entry) => entry.zone === zone && entry.level === level);
   return match ? Math.floor(match.cost / 4) : 20 * level;
+}
+
+export function woodRefundForLevel(zone: number, level: number): number {
+  const match = Object.values(BUILDINGS).find((entry) => entry.zone === zone && entry.level === level);
+  return match && match.woodCost > 0 ? Math.floor(match.woodCost / 2) : 0;
+}
+
+export function woodRefundForService(kind: number): number {
+  const wood = serviceInfo(kind)?.woodCost ?? 0;
+  return wood > 0 ? Math.floor(wood / 2) : 0;
 }
 
 export const FOOD_PER_WORKER = 4;

@@ -681,7 +681,7 @@ body[data-voyage="go"] #poster { display: block; z-index: 85; }
 #voyage .vg-load i { display: block; width: 140px; height: 6px; background: #22423a; border-radius: 3px; overflow: hidden; }
 #voyage .vg-load em { display: block; width: 40%; height: 100%; background: #f2b33d; border-radius: 3px; animation: vg-bar 1100ms linear infinite; }
 @keyframes vg-bar { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
-#voyage.vg-play .vg-load { animation: vg-load-in calc(320ms * var(--vg-slow, 1)) calc(1900ms * var(--vg-slow, 1)) ease-out both; }
+#voyage.vg-play .vg-load { animation: vg-load-in calc(240ms * var(--vg-slow, 1)) 0ms ease-out both; }
 #voyage.vg-out .vg-load { opacity: 1; }
 #voyage.vg-reduced .vg-load { opacity: 1; }
 #voyage .vg-facts { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 14px; margin: 6px 0 0; padding: 7px 2px 0; border-top: 1px solid rgba(242, 179, 61, 0.35); max-width: 300px; font-family: "Barlow Semi Condensed", "Arial Narrow", sans-serif; }
@@ -845,3 +845,86 @@ body:has(#lobby:not([hidden]) #lobby-profiles:not([hidden])) #poster { display: 
 .stf-hire-btn[data-kind="artist"] { --role: #d2503f; }
 .stf-hire-btn[data-kind="mascot"] { --role: #b07a4a; }
 .stf-hire-btn[data-act="stf-hire-ranger"] { --role: #6f9a5a; }
+
+
+/* ==========================================================================
+   0.144 · Holz-Icon & durchgängiger Parkschild-UI-Pass (kein Glassmorphism / AI-Slop)
+   ========================================================================== */
+.stat[data-stat="wood"] .stat-glyph { color: #d8a65a; }
+.stat[data-stat="steel"] .stat-glyph { color: #a9b8c2; }
+
+/* Glas-Unschärfe überall entfernen (ausgenommen unberührte obere Stadt-HUD-Leiste) */
+#rail, #demand, #brief, #toast, #inspector, #roster, #chat, #life, #zoo-shop,
+#ride-hud, #ride-cam, #hands-up .hu-panel, #lobby-loading:not([hidden]) {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+/* Einheitliche Parkschild-Tafeln statt runder Glas-/Braun-Verläufe */
+#inspector, #demand, #brief, #roster, #chat, #life, #event-card, #life-toast,
+#orders, #zoo-panel, .shop-card, #park-gate, .pk-stats, .pk-build, .pk-fb,
+#park-view .pk-menu, #ride-panel, #guest-panel, .map-ctx, .walk-pick, #dev-panel,
+.hu-card, .lobby-loading-card {
+  background: var(--cl-tex), var(--cl-ink) !important;
+  color: var(--cl-paper);
+  border: 2px solid var(--cl-line) !important;
+  border-radius: var(--cl-r-lg) !important;
+  box-shadow: inset 0 0 0 2px var(--cl-ink), inset 0 0 0 3px rgba(243, 233, 210, 0.08), 0 4px 0 var(--cl-edge), 0 12px 24px rgba(6, 12, 10, 0.38) !important;
+}
+
+#event-card, .hu-card, .lobby-loading-card {
+  border-color: var(--cl-gold) !important;
+}
+
+.pk-top, #ride-hud, #ride-cam, #hands-up .hu-panel, .quest-main, #build-cursor, .pk-hint {
+  background: var(--cl-ink) !important;
+  border: 2px solid var(--cl-line) !important;
+  border-radius: var(--cl-r-lg) !important;
+  box-shadow: 0 3px 0 var(--cl-edge), 0 8px 16px rgba(6, 12, 10, 0.34) !important;
+}
+
+#rail, .lobby-block, .profile-create, .city-new {
+  border-radius: var(--cl-r-lg) !important;
+}
+
+#lobby-loading:not([hidden]) {
+  background: rgba(8, 17, 14, 0.72) !important;
+}
+#zoo-shop {
+  background: rgba(8, 17, 14, 0.68) !important;
+}
+
+/* Klare Parkschild-Überschriften in allen Fenstern */
+:is(#inspector, #demand, #brief, #roster, #chat, #orders, #zoo-panel, .shop-card, #park-gate, .pk-stats, .pk-fb, #ride-panel, #guest-panel, #event-card, #dev-panel) :is(h2, .zoo-title) {
+  font-family: var(--cl-sign);
+  font-weight: 400;
+  letter-spacing: 0.02em;
+  color: var(--cl-paper);
+}
+
+:is(#inspector, #demand, #orders, #zoo-panel, #park-gate, .pk-stats, .pk-fb, #ride-panel, #guest-panel, #dev-panel) h3 {
+  font-family: var(--cl-text);
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--cl-gold);
+}
+
+/* Sub-Karten & Listen-Zeilen: knackig statt breiig */
+.insp-trade-row, .insp-stat, .order-card, .pk-stat-card, .guest-row, .map-ctx-item {
+  border-radius: var(--cl-r) !important;
+}
+.insp-trade-row button:not(:disabled) {
+  background: var(--cl-red);
+  color: var(--cl-paper);
+  border: 0;
+  border-radius: var(--cl-r);
+  box-shadow: 0 2px 0 var(--cl-red-deep);
+}
+.insp-trade-row button:not(:disabled):hover {
+  background: #ee5238;
+}
+#ride-panel.editing .rp-compact,
+#ride-panel.editing .rp-dock {
+  background: var(--cl-ink) !important;
+}

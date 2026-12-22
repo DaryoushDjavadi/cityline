@@ -100,6 +100,14 @@ import {
   MINE_UPGRADES,
   SMELT_COST,
   isMineAction,
+  lumberActionAvailable,
+  lumberWoodYield,
+  lumberStatus,
+  hasSawmillNear,
+  LUMBER_UPGRADES,
+  LUMBER_SELL_WOOD,
+  LUMBER_SELL_PAYOUT,
+  isLumberAction,
   harborYield,
   houseHappiness,
   hubIncome,
@@ -249,7 +257,8 @@ const HINTS: Partial<Record<ToolId, string>> = {
   rail: `Einschienenbahn: Gleis auf Stelzen ziehen (gerade oder mit einer Ecke), auch über Straßen, Häuser und Wasser. ${RAIL_COST} € pro Feld, über Wasser ${RAIL_COST_WATER} €. Rechtsklick reißt Gleis ab.`,
   railstation: `Haltestelle auf ein Gleisfeld setzen. ${RAIL_STATION_COST.toLocaleString("de-DE")} €. Ab zwei Haltestellen an einem Gleis pendelt ein Zug. Bewohner im Umkreis fahren mit und zahlen Fahrkarten.`,
   railerase: "Gleis abreißen: ziehen. Eine Haltestelle verschwindet zuerst, ein zweiter Zug über dasselbe Feld nimmt das Gleis mit.",
-  mine: `${BUILDINGS.mine.name}. Arbeiter fördern Erz; mit Schmelzofen wird Stahl für Schienen. ${BUILDINGS.mine.cost} €.`,
+  mine: `${BUILDINGS.mine.name}. Arbeiter fördern Erz; mit Schmelzofen wird Stahl für Schienen. ${BUILDINGS.mine.cost} € · ${BUILDINGS.mine.woodCost} Holz.`,
+  lumber: `${BUILDINGS.lumber.name}. Arbeiter fällen Bäume und liefern Bauholz. Im Infofenster zum Sägewerk ausbauen. ${BUILDINGS.lumber.cost} € (kein Holz nötig).`,
   power: `Kraftwerk direkt neben eine Straße. ${COST.power} €.`,
   water: `Wasserwerk direkt neben eine Straße. ${COST.water} €.`,
   school: `Schule, damit Bewohner einen Abschluss bekommen. ${COST.school} €.`,
@@ -310,6 +319,7 @@ const REASONS: Record<string, string> = {
   level_mismatch: "Dieser Raum läuft auf einem anderen Level.",
   funds: "Für den Rest der Fläche reicht das Geld nicht.",
   steel: "Zu wenig Stahl. Bau ein Bergwerk, stell Arbeiter an und schmelze Erz im Ofen.",
+  wood: "Zu wenig Holz – baue eine Holzfällerhütte.",
   ore: "Zu wenig Erz im Lager. Mehr Arbeiter im Bergwerk fördern schneller.",
   locked: "Diese Felder belegt gerade der andere Spieler.",
   empty: "Nichts zu bauen.",
@@ -537,6 +547,7 @@ export class Game {
   private joinRetries = 0;
   private lastRoomCodes: string[] = [];
   private lastRooms: { code: string; players: number }[] = [];
+  private lobbyRoomMeta = new Map<string, { population: number; funds: number; tick?: number }>();
   /** Cities whose local copy must not be uploaded this session (left coop, or server said stale/forbidden). */
   private readonly serverSyncBlocked = new Set<string>();
   /**
@@ -4424,19 +4435,65 @@ export class Game {
    * in. Source: the outline cached from the last visit, else the local save of that city (decoded in
    * idle time so the chart animation is not stalled). The loaded city corrects it later if needed.
    */
+  private factsFromSummary(population: number, funds: number, tick?: number): VoyageFact[] {
+    const pop = Math.max(0, Math.round(population));
+    const day = typeof tick === "number" ? Math.floor(Math.max(0, tick) / DAY_TICKS) + 1 : null;
+    if (pop <= 0 && (day === null || day <= 1)) return [{ label: "", value: "Neue Insel" }];
+    const num = new Intl.NumberFormat("de-DE");
+    const f = Math.round(funds);
+    const money = Math.abs(f) >= 1_000_000
+      ? (f / 1_000_000).toLocaleString("de-DE", { maximumFractionDigits: 1 }) + " Mio. €"
+      : num.format(f) + " €";
+    const out: VoyageFact[] = [
+      { label: "Rang", value: RANKS[rankFor(pop)]?.name ?? "Außenposten" },
+      { label: "Einwohner", value: num.format(pop) },
+      { label: "Kasse", value: money },
+    ];
+    if (day !== null) out.push({ label: "Tag", value: num.format(day) });
+    return out;
+  }
+
   private showEarlyIsland(key: string): void {
     this.voyageKey = key;
-    const ids = key === "new" ? [] : key === "join" || key.startsWith("level-") ? [this.pendingVoyageId, key] : [key];
+    if (key === "new") {
+      setVoyageFacts([{ label: "", value: "Neue Insel" }]);
+      return;
+    }
+    const ids = key === "join" || key.startsWith("level-") ? [this.pendingVoyageId, key] : [key];
+    let factsShown = false;
     for (const id of ids) {
       if (!id) continue;
-      try {
-        const facts = localStorage.getItem("cityline.facts." + id);
-        if (facts) {
-          const parsed = JSON.parse(facts) as VoyageFact[];
-          if (Array.isArray(parsed)) setVoyageFacts(parsed);
+      if (!factsShown) {
+        try {
+          const facts = localStorage.getItem("cityline.facts." + id);
+          if (facts) {
+            const parsed = JSON.parse(facts) as VoyageFact[];
+            if (Array.isArray(parsed) && parsed.length > 0) {
+              setVoyageFacts(parsed);
+              factsShown = true;
+            }
+          }
+        } catch {
+          /* storage blocked or broken entry */
         }
-      } catch {
-        /* storage blocked or broken entry */
+      }
+      if (!factsShown) {
+        try {
+          const save = loadCitySlot(id, localStorage);
+          if (save?.meta) {
+            setVoyageFacts(this.factsFromSummary(save.meta.stats?.population ?? 0, save.meta.funds ?? 0, save.meta.tick));
+            factsShown = true;
+          }
+        } catch {
+          /* ignore */
+        }
+      }
+      if (!factsShown) {
+        const roomMeta = this.lobbyRoomMeta.get(id);
+        if (roomMeta) {
+          setVoyageFacts(this.factsFromSummary(roomMeta.population, roomMeta.funds, roomMeta.tick));
+          factsShown = true;
+        }
       }
       try {
         const cached = localStorage.getItem("cityline.coast." + id);
@@ -4680,7 +4737,12 @@ export class Game {
     } catch {
       this.hud.setHost(isDevServer ? "Der Koop-Server antwortet nicht. Eine lokale Stadt geht trotzdem. Koop braucht den Server auf diesem Rechner, Port 8787." : "Der Koop-Server antwortet gerade nicht. Eine lokale Stadt geht trotzdem.");
     }
-    this.hud.setRooms(mergeRoomLists(local, remote));
+    const mergedRooms = mergeRoomLists(local, remote);
+    this.lobbyRoomMeta.clear();
+    for (const room of mergedRooms) {
+      this.lobbyRoomMeta.set(room.code, { population: room.population, funds: room.funds });
+    }
+    this.hud.setRooms(mergedRooms);
     this.hud.setLobbyPlayers(this.buildLobbyPlayers(online));
     this.hud.setContinueVisible(local.length > 0);
     this.refreshProfileStats();
@@ -4839,6 +4901,8 @@ export class Game {
     const workplace = isWorkplace(this.city, index);
     const farm = workplace && this.city.zones[index] === Zone.Farm;
     const mine = workplace && this.city.zones[index] === Zone.Mine;
+    const lumber = workplace && this.city.zones[index] === Zone.Lumber;
+    const industrialSupply = workplace && this.city.zones[index] === Zone.Industrial && hasSawmillNear(this.city, index);
     const hub = isHub(this.city, index);
     const happy = families.length > 0 ? houseHappiness(this.city, index) : null;
     const occupied = this.city.levels[index] > 0 || this.city.services[index] !== ServiceKind.None;
@@ -4854,6 +4918,8 @@ export class Game {
     const farmInfo = farm ? farmStatus(this.city, index) : null;
     const dug = mine ? mineOreYield(this.city, index, staff.length) : 0;
     const mineInfo = mine ? mineStatus(this.city, index) : null;
+    const felled = lumber ? lumberWoodYield(this.city, index, staff.length) : 0;
+    const lumberInfo = lumber ? lumberStatus(this.city, index) : null;
     this.setRosterOpen(false);
     this.setChatOpen(false);
     this.shrinkCompactHud("inspect");
@@ -4930,9 +4996,9 @@ export class Game {
       return;
     }
     this.hud.showInspect({
-      kind: service?.kind === ServiceKind.Power ? "power" : service?.kind === ServiceKind.Water ? "water" : farm ? "farm" : mine ? "mine" : workplace ? "work" : families.length > 0 ? "home" : "field",
-      kicker: farm ? "Landwirtschaft" : mine ? "Bergbau" : service ? "Gebäude" : workplace ? (this.city.zones[index] === Zone.Industrial ? "Industrie" : "Gewerbe") : families.length > 0 ? "Wohnhaus" : "Feld",
-      title: service?.name ?? (farm ? (farmInfo?.livestock ? "Bauernhof mit Tieren" : "Bauernhof · Getreide") : mine ? (mineInfo?.modeLabel ?? "Bergwerk") : families.length > 0 || workplace ? `Stufe ${this.city.levels[index]}` : `${cell.x}, ${cell.y}`),
+      kind: service?.kind === ServiceKind.Power ? "power" : service?.kind === ServiceKind.Water ? "water" : farm ? "farm" : mine ? "mine" : lumber ? "lumber" : workplace ? "work" : families.length > 0 ? "home" : "field",
+      kicker: farm ? "Landwirtschaft" : mine ? "Bergbau" : lumber ? "Holzwirtschaft" : service ? "Gebäude" : workplace ? (this.city.zones[index] === Zone.Industrial ? "Industrie" : "Gewerbe") : families.length > 0 ? "Wohnhaus" : "Feld",
+      title: service?.name ?? (farm ? (farmInfo?.livestock ? "Bauernhof mit Tieren" : "Bauernhof · Getreide") : mine ? (mineInfo?.modeLabel ?? "Bergwerk") : lumber ? (lumberInfo?.modeLabel ?? "Holzfällerhütte") : families.length > 0 || workplace ? `Stufe ${this.city.levels[index]}` : `${cell.x}, ${cell.y}`),
       stats: [
         { icon: "bolt", label: "Strom", value: powered ? "versorgt" : "ohne", tone: powered ? "good" : "bad" },
         { icon: "drop", label: "Wasser", value: watered ? "versorgt" : "ohne", tone: watered ? "good" : "bad" },
@@ -4960,6 +5026,15 @@ export class Game {
           { icon: "work" as const, label: "Erz-Lager", value: String(this.city.ore ?? 0) },
           { icon: "work" as const, label: "Stahl-Lager", value: String(this.city.steel ?? 0), tone: (this.city.steel ?? 0) > 0 ? "good" as const : "bad" as const },
           { icon: "bolt" as const, label: "Ofen", value: mineInfo.furnace ? (mineInfo.foundry ? "Gießerei" : "Schmelzofen") : "fehlt", tone: mineInfo.furnace ? "good" as const : "bad" as const },
+        ] : []),
+        ...(lumber && lumberInfo ? [
+          { icon: "work" as const, label: "Holzertrag", value: `+${felled} Holz / Zyklus`, tone: "good" as const },
+          { icon: "work" as const, label: "Wald-Umfeld", value: `${lumberInfo.forestCount} Bäume (×${lumberInfo.forestMult.toFixed(1)})`, tone: lumberInfo.forestCount > 0 ? "good" as const : undefined },
+          { icon: "work" as const, label: "Holz-Lager", value: String(this.city.wood ?? 0), tone: (this.city.wood ?? 0) > 6 ? "good" as const : "bad" as const },
+          { icon: "bolt" as const, label: "Sägewerk", value: lumberInfo.sawmill ? (lumberInfo.timberyard ? "Sägewerk & Handel" : "aktiv") : "noch nicht ausgebaut", tone: lumberInfo.sawmill ? "good" as const : undefined },
+        ] : []),
+        ...(industrialSupply ? [
+          { icon: "work" as const, label: "Sägewerk", value: "+15 % Zuliefer-Bonus", tone: "good" as const },
         ] : []),
       ],
       families: families.map((family) => ({
@@ -5039,6 +5114,37 @@ export class Game {
             };
           })(),
         ])
+        : lumber
+        ? ([
+          ...(["sawmill", "nursery", "timberyard"] as const).map((action) => {
+            const upgrade = LUMBER_UPGRADES[action];
+            const available = lumberActionAvailable(this.city, index, action);
+            const canPay = this.city.funds >= upgrade.cost;
+            const enabled = available.ok && canPay;
+            return {
+              id: `lumber:${action}`,
+              name: upgrade.name,
+              side: upgrade.side,
+              detail: upgrade.detail,
+              price: `${upgrade.cost.toLocaleString("de-DE")} €`,
+              enabled,
+              hint: !available.ok ? available.hint : !canPay ? "Zu wenig Geld in der Kasse." : null,
+            };
+          }),
+          (() => {
+            const available = lumberActionAvailable(this.city, index, "sell");
+            const payout = lumberInfo?.timberyard ? Math.round(LUMBER_SELL_PAYOUT * 1.35) : LUMBER_SELL_PAYOUT;
+            return {
+              id: "lumber:sell",
+              name: "Bauholz verkaufen",
+              side: "export" as const,
+              detail: `${LUMBER_SELL_WOOD} Holz zu veredeltem Bauholz verkaufen`,
+              price: `+${payout.toLocaleString("de-DE")} €`,
+              enabled: available.ok,
+              hint: !available.ok ? available.hint : null,
+            };
+          })(),
+        ])
         : [],
       note: farm
         ? [
@@ -5052,6 +5158,13 @@ export class Game {
           mineInfo?.modeLabel ?? "Bergwerk",
           staff.length > 0 ? `Bergleute: ${staff.map((adult) => adult.name).join(", ")}. Erz +${dug}.` : "Ohne Arbeiter kommt kein Erz.",
           "Schmelzofen und Gießerei machen aus Erz Stahl — den brauchen Achterbahn-Schienen.",
+          seeking.length > 0 ? "Arbeitslose anstellen." : "",
+        ].filter(Boolean).join(" ")
+        : lumber
+        ? [
+          lumberInfo?.modeLabel ?? "Holzfällerhütte",
+          staff.length > 0 ? `Holzfäller: ${staff.map((adult) => adult.name).join(", ")}. +${felled} Holz.` : `Grundbetrieb +${felled} Holz. Arbeiter anstellen steigert den Ertrag deutlich.`,
+          "Mit Sägewerk wird Bauholz verarbeitet und umliegende Fabriken erhalten +15 % Ertrag.",
           seeking.length > 0 ? "Arbeitslose anstellen." : "",
         ].filter(Boolean).join(" ")
         : this.city.services[index] === ServiceKind.Parking
@@ -5141,6 +5254,13 @@ export class Game {
       const action = deal.slice(5);
       if (!isMineAction(action)) return;
       this.applyLocal({ type: "mine", index: this.selected, action });
+      if (this.focus === "cell") this.showCell(cellCoords(this.city, this.selected));
+      return;
+    }
+    if (deal.startsWith("lumber:")) {
+      const action = deal.slice(7);
+      if (!isLumberAction(action)) return;
+      this.applyLocal({ type: "lumber", index: this.selected, action });
       if (this.focus === "cell") this.showCell(cellCoords(this.city, this.selected));
       return;
     }
