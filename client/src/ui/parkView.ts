@@ -118,7 +118,7 @@ import { TwoFingerTracker, type TouchPoint } from "../input/twoFingerCam.ts";
 import { gfxProfile, loadGfxPreset } from "../render/quality.ts";
 import { HandsUp } from "./handsUp.ts";
 import { eventKinds } from "./handsUpGame.ts";
-import { drawn, fbCategoryIcon, fbIcon, toolIcon } from "./icons.ts";
+import { drawn, fbCategoryIcon, fbIcon, toolIcon, parkDockIcon } from "./icons.ts";
 import { type BuildState, type ZooPark } from "./zooView.ts";
 import { PIECE_WHY, RidePanel } from "./ridePanel.ts";
 import { GuestPanel } from "./guestPanel.ts";
@@ -3103,7 +3103,7 @@ export class ParkView {
       `<button type="button" class="pk-tab${on ? " open" : ""}" data-act="${act}" data-tab="${id}" aria-pressed="${on}" aria-label="${label}" title="${label}"><span>${icon}</span><b>${label}</b></button>`;
     const tabs = [
       recent.length ? tabBtn("recent", RECENT_ICON, "Zuletzt", isRecent) : "",
-      ...TABS.map((entry) => tabBtn(entry.id, toolIcon(entry.icon), entry.label, !isRecent && entry.id === tab.id)),
+      ...TABS.map((entry) => tabBtn(entry.id, parkDockIcon(entry.icon), entry.label, !isRecent && entry.id === tab.id)),
     ].join("");
     // Drehen / Abriss sit in the info line (always one tap away, the tab row stays short on phones).
     const tools = `<button type="button" class="pk-act pk-icon${this.movePick ? " on" : ""}" data-act="move-tool" aria-pressed="${this.movePick}" aria-label="Verschieben" title="Verschieben – Stand, Bank, Deko oder Fahrgeschäft antippen, neuen Platz wählen, bestätigen. Kostenlos.">⇄</button><button type="button" class="pk-act pk-icon${this.tool === "rotate" ? " on" : ""}" data-act="rotate-tool" aria-pressed="${this.tool === "rotate"}" aria-label="Gebautes drehen" title="Gebautes drehen: Stand, Bank, Toilette oder Fahrgeschäft antippen (je 90°)">↻</button><button type="button" class="pk-act pk-icon${this.tool === "clear" ? " on" : ""}" data-act="clear" aria-pressed="${this.tool === "clear"}" aria-label="Abriss" title="Abreißen (antippen oder Fläche ziehen)">${toolIcon("clear")}</button>`;
@@ -3174,7 +3174,7 @@ export class ParkView {
         : "";
       info = `<div class="pk-info pk-acting"><span class="pk-info-ic">${bp ? "▣" : toolIcon(this.tool as PkItem)}</span><b class="pk-info-name">${name}</b>${rot}${wide}<button type="button" class="pk-act pk-cancel" data-act="select" title="Abbrechen (Esc)">✕ <b>Abbrechen</b></button></div>`;
     } else {
-      const title = isRecent ? "Zuletzt gebaut" : sub ? `${tab.label} · ${sub.label}` : tab.label;
+      const title = isRecent ? "Zuletzt gebaut" : sub ? sub.label : tab.label;
       const text = isRecent ? "Deine letzten Bauteile zum schnellen Weiterbauen." : this.tool === "clear" ? "Abriss: antippen oder über eine Fläche ziehen. Esc beendet." : this.tool === "rotate" ? "Drehen: Stand, Bank, Toilette oder Fahrgeschäft antippen (je 90°)." : tab.blurb;
       info = `<div class="pk-info"><b class="pk-info-name">${title}</b><span class="pk-info-text">${text}</span>${tools}<button type="button" class="pk-act pk-fold" data-act="fold" aria-expanded="${!this.folded}" title="${this.folded ? "Baumenü aufklappen" : "Baumenü einklappen"}">${this.folded ? "▴" : "▾"}</button></div>`;
     }
@@ -3205,13 +3205,14 @@ export class ParkView {
     const stats = blueprintStats(bp);
     const bar = (label: string, value: number, cls: string) => `<i class="bp-r ${cls}" title="${label} ${rate(value)}"><em style="width:${Math.round(Math.min(10, value) * 10)}%"></em></i>`;
     const ratings = stats
-      ? `<span class="bp-rate">${bar("Aufregung", stats.excitement, "ex")}${bar("Intensität", stats.intensity, "in")}${bar("Übelkeit", stats.nausea, "na")}</span><span class="bp-num"><b class="ex">${rate(stats.excitement)}</b><b class="in">${rate(stats.intensity)}</b><b class="na">${rate(stats.nausea)}</b></span>`
+      ? `<span class="bp-rate">${bar("Aufregung", stats.excitement, "ex")}${bar("Intensität", stats.intensity, "in")}${bar("Übelkeit", stats.nausea, "na")}</span><span class="bp-num"><b class="ex"><i>S</i> ${rate(stats.excitement)}</b><b class="in"><i>I</i> ${rate(stats.intensity)}</b><b class="na"><i>Ü</i> ${rate(stats.nausea)}</b></span>`
       : "";
     const tool = `bp:${bp.id}`;
     const full = (this.zoo()?.coasters?.length ?? 0) >= MAX_COASTERS;
     const why = full ? `Max. ${MAX_COASTERS} Bahnen` : funds < cost ? "Zu wenig Geld" : steel < needSteel ? `Stahl ${steel}/${needSteel}` : "";
     const price = `${euro.format(cost)} € · ${needSteel} Stahl`;
-    return `<button type="button" class="pk-item pk-bp${this.tool === tool ? " on" : ""}${why ? " poor" : ""}" data-act="tool" data-tool="${tool}" title="${bp.blurb}${why ? ` (${why}: ${price})` : ""}">${blueprintThumb(bp)}<b>${bp.name}</b><small${why ? ' class="why"' : ""}>${why || price}</small>${ratings}</button>`;
+    const metaLine = why ? `${euro.format(cost)} € · ${why}` : price;
+    return `<button type="button" class="pk-item pk-bp${this.tool === tool ? " on" : ""}${why ? " poor" : ""}" data-act="tool" data-tool="${tool}" title="${bp.blurb}${why ? ` (${why}: ${price})` : ""}">${blueprintThumb(bp)}<b>${bp.name}</b><small${why ? ' class="why"' : ""}>${metaLine}</small>${ratings}</button>`;
   }
 
   private renderTop(zoo: ZooState): void {

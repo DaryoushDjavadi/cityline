@@ -1602,10 +1602,10 @@ export function createHud(events: HudControls): Hud {
       const cards: HTMLElement[] = [cityNewCard(openCreatePanel)];
       if (saved.length === 0) {
         const empty = roomsEmpty(
-          live.length > 0 ? "Keine weiteren gespeicherten Städte" : "Noch keine gespeicherte Stadt",
+          live.length > 0 ? "Keine weiteren Städte" : "Noch keine Stadt",
           live.length > 0
             ? "Oben siehst du Städte, in denen gerade jemand spielt. Oder starte eine neue Stadt."
-            : "Tippe auf Neue Stadt. Die Stadt öffnet als Koop-Raum, allein spielen geht trotzdem.",
+            : "Tippe links auf Neue Stadt — startet sofort.",
         );
         cityGrid.replaceChildren(cards[0], empty);
         return;
