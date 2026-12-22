@@ -376,6 +376,8 @@ export class ParkScene {
     this.noticeBoard.castShadow = !low;
     this.noticeBoard.visible = false;
     this.scene.add(this.noticeBoard);
+    // 0.143: "Feedback Board" header plaque on top of the board (Parkschild: cream Bungee on dark green, brass rim).
+    this.noticeBoard.add(feedbackPlaque());
 
     // Border hedge + fence and trees outside.
     const border = instanced(borderGeometry(), this.material, PARK_SIZE * 4, false);
@@ -1881,4 +1883,38 @@ export class ParkScene {
     this.renderer.dispose();
     this.renderer.forceContextLoss();
   }
+}
+
+/** 0.143: readable header plaque for the Feedback-Tafel, drawn once into a canvas texture. */
+function feedbackPlaque(): THREE.Mesh {
+  const canvas = document.createElement("canvas");
+  canvas.width = 512;
+  canvas.height = 96;
+  const ctx = canvas.getContext("2d");
+  if (ctx) {
+    ctx.fillStyle = "#f2b33d";
+    ctx.fillRect(0, 0, 512, 96);
+    ctx.fillStyle = "#17332d";
+    ctx.fillRect(6, 6, 500, 84);
+    ctx.fillStyle = "#f3e9d2";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.font = '52px "CL Sign", "Bungee", "Arial Black", sans-serif';
+    ctx.fillText("FEEDBACK BOARD", 256, 52, 480);
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1.56, 0.29), new THREE.MeshBasicMaterial({ map: texture, toneMapped: false }));
+  mesh.position.set(0, 1.74, 0.11);
+  // Fonts may still be loading on first draw: redraw once they are ready.
+  document.fonts?.ready.then(() => {
+    if (!ctx) return;
+    ctx.fillStyle = "#17332d";
+    ctx.fillRect(6, 6, 500, 84);
+    ctx.fillStyle = "#f3e9d2";
+    ctx.fillText("FEEDBACK BOARD", 256, 52, 480);
+    texture.needsUpdate = true;
+  }).catch(() => undefined);
+  return mesh;
 }

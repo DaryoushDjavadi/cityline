@@ -131,6 +131,29 @@ function level(value: number): string {
   return value < 2 ? "sehr niedrig" : value < 4 ? "niedrig" : value < 6 ? "mittel" : value < 8 ? "hoch" : "sehr hoch";
 }
 
+/** 0.143: track editor icons as clean line SVGs (no emoji), one consistent stroke style. */
+const svg = (d: string) => `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const TI = {
+  left: svg('<path d="M16 20v-6a5 5 0 0 0-5-5H5"/><path d="m8 5-4 4 4 4"/>'),
+  right: svg('<path d="M8 20v-6a5 5 0 0 1 5-5h6"/><path d="m16 5 4 4-4 4"/>'),
+  straight: svg('<path d="M12 20V4"/><path d="m7 9 5-5 5 5"/>'),
+  loop: svg('<path d="M4 20c4 0 6-2 7-5"/><circle cx="12" cy="10" r="5"/><path d="M13 15c1 3 3 5 7 5"/>'),
+  chain: svg('<path d="M4 20 20 6"/><path d="m7 14 3 3M11 10.5l3 3M15 7l3 3"/>'),
+  up: svg('<path d="M3 19h4l10-8h4"/><path d="m17 7 4 4-4 4"/>'),
+  steepUp: svg('<path d="M3 20h3L17 5"/><path d="M12 4h5v5"/>'),
+  down: svg('<path d="M3 7h4l10 8h4"/><path d="m17 11 4 4-4 4"/>'),
+  steepDown: svg('<path d="M3 4h3l11 15"/><path d="M17 14v5h-5"/>'),
+  plunge: svg('<path d="M4 4h5v16"/><path d="m5 15 4 5 4-5"/><path d="M15 4h5"/>'),
+  chainLeft: svg('<path d="M18 20V12a4 4 0 0 0-4-4H5"/><path d="m8 4-4 4 4 4"/><path d="M16 15h3M16 18h3"/>'),
+  chainRight: svg('<path d="M6 20V12a4 4 0 0 1 4-4h9"/><path d="m16 4 4 4-4 4"/><path d="M5 15h3M5 18h3"/>'),
+  upLeft: svg('<path d="M18 20V12a4 4 0 0 0-4-4H5"/><path d="m8 4-4 4 4 4"/><path d="M14 18l4-4 4 4"/>'),
+  upRight: svg('<path d="M6 20V12a4 4 0 0 1 4-4h9"/><path d="m16 4 4 4-4 4"/><path d="M2 18l4-4 4 4"/>'),
+  downLeft: svg('<path d="M18 20V12a4 4 0 0 0-4-4H5"/><path d="m8 4-4 4 4 4"/><path d="M14 14l4 4 4-4"/>'),
+  downRight: svg('<path d="M6 20V12a4 4 0 0 1 4-4h9"/><path d="m16 4 4 4-4 4"/><path d="M2 14l4 4 4-4"/>'),
+  build: svg('<path d="M12 5v14M5 12h14"/>'),
+  undo: svg('<path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>'),
+};
+
 export class RidePanel {
   readonly el: HTMLElement;
   private body: HTMLElement;
@@ -673,10 +696,10 @@ export class RidePanel {
       const turn = (side: "left" | "right") => this.turnKind(side);
       const group = (title: string, items: string[], cls = "") => `<div class="rp-group ${cls}"><h4>${title}</h4><div class="rp-pieces">${items.join("")}</div></div>`;
       const pieces = [
-        group("Richtung", [btn(turn("left"), "Links", "↰"), btn("straight", "Gerade", "⬆️"), btn(turn("right"), "Rechts", "↱"), btn("loop", "Looping", "➰")], "rp-dir"),
+        group("Richtung", [btn(turn("left"), "Links", TI.left), btn("straight", "Gerade", TI.straight), btn(turn("right"), "Rechts", TI.right), btn("loop", "Looping", TI.loop)], "rp-dir"),
         `<button type="button" class="rp-bank${this.bank ? " on" : ""}" data-act="bank" title="Kurven mit Schräglage: weniger Seitenkraft, etwas teurer">Schräglage ${this.bank ? "an" : "aus"}</button>`,
-        group("Neigung", [btn("up", "Kettenlift", "⛓️"), btn("rise2", "Steil hoch", "⤴️"), btn("rise", "Hügel hoch", "↗"), btn("fall", "Sanft runter", "↘"), btn("down", "Steil runter", "⤵️"), btn("plunge", "Sturzflug", "⏬")]),
-        group("Kurve mit Neigung", [btn("uleft", "Lift links", "⛓️↰"), btn("uright", "Lift rechts", "⛓️↱"), btn("rleft", "Hoch links", "↰↗"), btn("rright", "Hoch rechts", "↱↗"), btn("fleft", "Runter links", "↰↘"), btn("fright", "Runter rechts", "↱↘")], "rp-slope-turn"),
+        group("Neigung", [btn("up", "Kettenlift", TI.chain), btn("rise2", "Steil hoch", TI.steepUp), btn("rise", "Hügel hoch", TI.up), btn("fall", "Sanft runter", TI.down), btn("down", "Steil runter", TI.steepDown), btn("plunge", "Sturzflug", TI.plunge)]),
+        group("Kurve mit Neigung", [btn("uleft", "Lift links", TI.chainLeft), btn("uright", "Lift rechts", TI.chainRight), btn("rleft", "Hoch links", TI.upLeft), btn("rright", "Hoch rechts", TI.upRight), btn("fleft", "Runter links", TI.downLeft), btn("fright", "Runter rechts", TI.downRight)], "rp-slope-turn"),
       ].join("");
       const cur = layout.cursor;
       const chosenProblem = layout.closed ? null : this.pieceProblem(coaster, this.piece);
@@ -696,24 +719,26 @@ export class RidePanel {
       const leftKind = this.slopeTurn("left") ?? this.turnKind("left");
       const rightKind = this.slopeTurn("right") ?? this.turnKind("right");
       const canBuild = !layout.closed && !chosenProblem;
-      const buildBtn = `<button type="button" data-act="place" class="zoo-primary rp-place rp-build${!coaster.pieces.length && canBuild ? " pulse" : ""}" ${canBuild ? "" : "disabled"} title="${chosenProblem ? PIECE_WHY[chosenProblem] ?? "Passt hier nicht." : "Gewähltes Teil an das Streckenende setzen"}"><span aria-hidden="true">＋</span><b>Schiene bauen</b><small>${euro.format(PIECE_INFO[this.piece].cost)} € · ${pieceSteel(this.piece)} Stahl</small></button>`;
+      const buildBtn = `<button type="button" data-act="place" class="zoo-primary rp-place rp-build${!coaster.pieces.length && canBuild ? " pulse" : ""}" ${canBuild ? "" : "disabled"} title="${chosenProblem ? PIECE_WHY[chosenProblem] ?? "Passt hier nicht." : "Gewähltes Teil an das Streckenende setzen"}"><span aria-hidden="true">${TI.build}</span><b>Schiene bauen</b><small>${euro.format(PIECE_INFO[this.piece].cost)} € · ${pieceSteel(this.piece)} Stahl</small></button>`;
       const compact = `
         <div class="rp-compact">
           ${buildBtn}
           <div class="rp-arrows">
-            ${quick("left", "Links", "↰", this.isLeftPiece(this.piece), leftKind, climbOn || dropOn ? PIECE_INFO[leftKind].name : "Kurve nach links")}
-            ${quick("straight", "Gerade", "⬆️", this.piece === "straight", "straight", "Ein Feld geradeaus")}
-            ${quick("right", "Rechts", "↱", this.isRightPiece(this.piece), rightKind, climbOn || dropOn ? PIECE_INFO[rightKind].name : "Kurve nach rechts")}
-            ${quick("up", "Hoch", "↗", climbOn, climbKind, "Hoch: Hügel, Kettenlift oder steil — je nachdem, was hier passt. Danach Links/Rechts setzt eine Kurve mit derselben Neigung.")}
-            ${quick("down", "Runter", "↘", dropOn, dropKind, "Runter: sanft, steil oder Sturzflug — je nachdem, was hier passt. Danach Links/Rechts setzt eine Abfahrtskurve.")}
+            ${quick("left", "Links", TI.left, this.isLeftPiece(this.piece), leftKind, climbOn || dropOn ? PIECE_INFO[leftKind].name : "Kurve nach links")}
+            ${quick("straight", "Gerade", TI.straight, this.piece === "straight", "straight", "Ein Feld geradeaus")}
+            ${quick("right", "Rechts", TI.right, this.isRightPiece(this.piece), rightKind, climbOn || dropOn ? PIECE_INFO[rightKind].name : "Kurve nach rechts")}
+            ${quick("up", "Hoch", TI.up, climbOn, climbKind, "Hoch: Hügel, Kettenlift oder steil — je nachdem, was hier passt. Danach Links/Rechts setzt eine Kurve mit derselben Neigung.")}
+            ${quick("down", "Runter", TI.down, dropOn, dropKind, "Runter: sanft, steil oder Sturzflug — je nachdem, was hier passt. Danach Links/Rechts setzt eine Abfahrtskurve.")}
           </div>
           <div class="rp-compact-actions">
-            <button type="button" data-act="undo" ${coaster.pieces.length ? "" : "disabled"}>↶ Rückgängig</button>
-            <button type="button" data-act="edit-done" class="zoo-primary">✓ Fertig</button>
+            <button type="button" data-act="undo" ${coaster.pieces.length ? "" : "disabled"}>${TI.undo} Rückgängig</button>
+            <button type="button" data-act="edit-done" class="zoo-primary">Fertig</button>
             <button type="button" data-act="more" class="rp-more${this.more ? " on" : ""}" aria-expanded="${this.more}">${this.more ? "Weniger" : "Mehr"}</button>
           </div>
         </div>`;
+      const info = `<div class="rp-edhead"><b class="rp-edname">${coaster.name}</b><span><small>Stahl</small>${euro.format(this.city?.steel ?? 0)}</span><span><small>Höhe</small>${euro.format(Math.round(cur.h * LEVEL_H * UNIT_M * 10) / 10)} m</span><span><small>Teile</small>${coaster.pieces.length}</span></div>`;
       editor = `
+        ${info}
         <h3 class="zoo-h3 rp-full">Strecke bauen</h3>
         ${layout.closed ? "" : heightBar}
         ${compact}
@@ -723,9 +748,9 @@ export class RidePanel {
         <div class="rp-dock">
         ${buildBtn}
         <div class="zoo-actions small rp-edit">
-          <button type="button" data-act="undo" ${coaster.pieces.length ? "" : "disabled"}>↶ Rückgängig</button>
-          <button type="button" data-act="close-track" ${!layout.closed && route && route.length ? "" : "disabled"}>🔁 Schließen${route && route.length ? `<small>${route.length} Teile · ${euro.format(routeCost)} €</small>` : ""}</button>
-          <button type="button" data-act="edit-done" class="zoo-primary">✓ Fertig</button>
+          <button type="button" data-act="undo" ${coaster.pieces.length ? "" : "disabled"}>${TI.undo} Rückgängig</button>
+          <button type="button" data-act="close-track" ${!layout.closed && route && route.length ? "" : "disabled"}>Rundkurs schließen${route && route.length ? `<small>${route.length} Teile · ${euro.format(routeCost)} €</small>` : ""}</button>
+          <button type="button" data-act="edit-done" class="zoo-primary">Fertig</button>
         </div>
         </div>
         ${status}

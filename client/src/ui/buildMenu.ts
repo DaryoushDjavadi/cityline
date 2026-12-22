@@ -49,9 +49,11 @@ const ICONS: Record<string, string> = {
   lamp: `<path d="M12 3v2"/><path d="M9.5 8.5a2.5 2.5 0 0 1 5 0c0 1.4-.8 2.2-1.5 3.2-.5.7-.8 1.3-.9 2.3h-1.2c-.1-1-.4-1.6-.9-2.3-.7-1-1.5-1.8-1.5-3.2Z"/><path d="M11 14h2v7h-2z"/><path d="M9 21h6"/>`,
   airport: `<path d="M10.5 3.5a1.5 1.5 0 0 1 3 0V9l7 4v2l-7-2v4.5l2.5 2V21L12 20l-4 1v-1.5l2.5-2V13l-7 2v-2l7-4Z"/>`,
   harbor: `<path d="M4 14h16l-2 5H6Z"/><path d="M7 14V8h3.5v6"/><path d="M12.5 14V6H18v8"/><path d="M3 19h18"/>`,
-  power: `<path d="M13 2 6 13h5l-1 9 8-12h-5Z"/>`,
+  // 0.143: a building (hall + chimney) with a small bolt, no longer just a bolt that reads like a cable.
+  power: `<path d="M3 21V11l5 3v-3l5 3V5h3v16Z"/><path d="M3 21h18"/><path d="M18 8.5 16.6 12h2.2l-1.4 3.5"/>`,
   water: `<path d="M12 3s6 6.5 6 10.5a6 6 0 0 1-12 0C6 9.5 12 3 12 3Z"/><path d="M9.5 14a2.5 2.5 0 0 0 2.5 2.5"/>`,
-  line: `<path d="M12 3 7 21M12 3l5 18M8.5 15h7M9.8 9.5h4.4M4 7h16"/>`,
+  // 0.143: a cable with connection nodes, clearly a line and not a building.
+  line: `<path d="M5 17c3-7 5-9 7-5s4 2 7-5"/><circle cx="4.5" cy="18" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19.5" cy="6" r="2"/>`,
   pipe: `<path d="M3 8h8a5 5 0 0 1 5 5v8"/><path d="M3 13h6a2 2 0 0 1 2 2v6"/>`,
   school: `<path d="M4 20V10l8-5 8 5v10"/><path d="M10 20v-5h4v5"/><circle cx="12" cy="10.5" r="1.5"/>`,
   university: `<path d="M3 9.5 12 5l9 4.5-9 4.5Z"/><path d="M7 11.5V16c1.5 1.5 3 2 5 2s3.5-.5 5-2v-4.5"/><path d="M21 9.5V15"/>`,
@@ -158,11 +160,11 @@ export const BUILD_MENU: BuildCategory[] = [
     icon: "utility",
     blurb: "Strom und Wasser: Werk bauen, dann eine Versorgungsleitung bis zu den Häusern ziehen.",
     items: [
+      { tool: "line", label: "Leitung", name: "Versorgungsleitung", cost: COST.line, per: "pro Feld", group: "Strom", blurb: "Eine Leitung für Strom und Wasser: vom Kraftwerk oder Wasserwerk zu den Häusern ziehen, gerade oder mit einer Ecke, auch über Straßen und Wasser. Rechtsklick entfernt nur die Leitung.", needs: ["Beginnt am Kraftwerk, Wasserwerk oder an einer Leitung"] },
       service("power", ServiceKind.Power, "Kraftwerk", ["Freies Land", "danach Leitung ziehen"], undefined, "Strom"),
       service("water", ServiceKind.Water, "Wasserwerk", ["Freies Land", "danach Leitung ziehen"], undefined, "Wasser"),
       // 0.138.1: Laterne was dropped from the menu in 0.80 by mistake (only the tool behind it stayed).
       service("lamp", ServiceKind.Lamp, "Laterne", ["Auf Straße oder Leitung", "oder direkt an der Straße", "Leitet Strom weiter"], "Leuchtet nachts warm und hellt die Straße drumherum auf. Auf Straße, Stromleitung oder einem Feld direkt an der Straße.", "Licht"),
-      { tool: "line", label: "Leitung", name: "Versorgungsleitung", cost: COST.line, per: "pro Feld", group: "Strom", blurb: "Eine Leitung für Strom und Wasser: vom Kraftwerk oder Wasserwerk zu den Häusern ziehen, gerade oder mit einer Ecke, auch über Straßen und Wasser. Rechtsklick entfernt nur die Leitung.", needs: ["Beginnt am Kraftwerk, Wasserwerk oder an einer Leitung"] },
     ],
   },
   {

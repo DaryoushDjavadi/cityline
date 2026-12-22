@@ -3,7 +3,7 @@ import { setNetLost } from "../ui/netBanner.ts";
 import { showArrival, endArrival } from "../ui/arrival.ts";
 import { REACTIONS, showCoopChip, slotColor } from "../ui/coopFx.ts";
 import { coastPath } from "../ui/coastPath.ts";
-import { playVoyage, setVoyageIsland, showVoyagePath, stopVoyage, voyageIslandPath, voyageIslandShown, voyageActive, voyageArrive, voyageFrame, voyageHolding, voyageNeedsIsland } from "../ui/voyage.ts";
+import { playVoyage, setVoyageIsland, showVoyagePath, stopVoyage, voyageIslandPath, voyageIslandShown, voyageActive, voyageArrive, voyageFrame, voyageHolding, voyageNeedsIsland, setVoyageFacts, type VoyageFact } from "../ui/voyage.ts";
 import { initQuestNudge } from "../ui/questNudge.ts";
 import { io, type Socket } from "socket.io-client";
 import { apiUrl, isDevServer, socketUrl } from "./serverUrl.ts";
@@ -203,6 +203,9 @@ import {
   seaSpots,
   waterCellAt,
   type SeaOp,
+  DAY_TICKS,
+  RANKS,
+  rankFor,
 } from "../../../shared/src/index.ts";
 import { isLevelOpen, loadUnlockedLevel, savePlayerName, unlockAfterWin } from "../ui/levelProgress.ts";
 import {
@@ -3793,6 +3796,7 @@ export class Game {
       const { width, height } = this.city;
       setVoyageIsland((x, y) => !isWater(this.city, y * width + x), width, height);
       this.cacheIslandOutline(id);
+      setVoyageFacts([{ label: "", value: "Neue Insel" }]);
     }
     this.city.gen = fresh.gen ? { ...fresh.gen } : undefined;
     this.activeCityId = id;
@@ -3840,6 +3844,11 @@ export class Game {
       return false;
     }
     this.hud.setContinueVisible(true);
+    try {
+      localStorage.setItem("cityline.facts." + id, JSON.stringify(this.cityFacts(this.city)));
+    } catch {
+      /* storage full or blocked */
+    }
     if (this.mode === "multi") this.publishRoomThumb();
     if (this.mode === "single" && this.mayAutoPush(id)) void this.pushCityToServer(save);
     return true;
@@ -4404,6 +4413,7 @@ export class Game {
       setVoyageIsland((x, y) => !isWater(this.city, y * width + x), width, height);
       this.cacheIslandOutline(this.activeCityId || this.room);
       this.cacheIslandOutline(this.voyageKey);
+      this.showCityFacts(this.city, [this.activeCityId || this.room, this.voyageKey]);
     }
     voyageArrive();
     if (!voyageHolding() && this.waveNext) this.publish();
@@ -4419,6 +4429,15 @@ export class Game {
     const ids = key === "new" ? [] : key === "join" || key.startsWith("level-") ? [this.pendingVoyageId, key] : [key];
     for (const id of ids) {
       if (!id) continue;
+      try {
+        const facts = localStorage.getItem("cityline.facts." + id);
+        if (facts) {
+          const parsed = JSON.parse(facts) as VoyageFact[];
+          if (Array.isArray(parsed)) setVoyageFacts(parsed);
+        }
+      } catch {
+        /* storage blocked or broken entry */
+      }
       try {
         const cached = localStorage.getItem("cityline.coast." + id);
         if (cached && cached.startsWith("M")) {
@@ -4439,6 +4458,7 @@ export class Game {
           if (!d) return;
           showVoyagePath(d);
           this.cacheIslandOutline(id);
+          this.showCityFacts(city, [id]);
         } catch {
           /* broken save: the snapshot will draw the island */
         }
@@ -4447,6 +4467,43 @@ export class Game {
       if (ric) ric(run, { timeout: 250 });
       else window.setTimeout(run, 0);
       return;
+    }
+  }
+
+  /** 0.143: key facts of a city for the loading sign; a fresh, empty island just says "Neue Insel". */
+  private cityFacts(city: CityState): VoyageFact[] {
+    const stats = buildMeta(city).stats;
+    const population = Math.max(0, Math.round(stats.population));
+    const day = Math.floor(Math.max(0, city.tick) / DAY_TICKS) + 1;
+    if (population <= 0 && day <= 1) return [{ label: "", value: "Neue Insel" }];
+    const num = new Intl.NumberFormat("de-DE");
+    const funds = Math.round(stats.funds);
+    const money = Math.abs(funds) >= 1_000_000
+      ? (funds / 1_000_000).toLocaleString("de-DE", { maximumFractionDigits: 1 }) + " Mio. €"
+      : num.format(funds) + " €";
+    return [
+      { label: "Rang", value: RANKS[rankFor(population)]?.name ?? "Außenposten" },
+      { label: "Einwohner", value: num.format(population) },
+      { label: "Kasse", value: money },
+      { label: "Tag", value: num.format(day) },
+    ];
+  }
+
+  private showCityFacts(city: CityState, ids: (string | null | undefined)[]): void {
+    let facts: VoyageFact[];
+    try {
+      facts = this.cityFacts(city);
+    } catch {
+      return;
+    }
+    setVoyageFacts(facts);
+    for (const id of ids) {
+      if (!id || id === "new" || id === "join" || id.startsWith("level-")) continue;
+      try {
+        localStorage.setItem("cityline.facts." + id, JSON.stringify(facts));
+      } catch {
+        /* storage full or blocked */
+      }
     }
   }
 

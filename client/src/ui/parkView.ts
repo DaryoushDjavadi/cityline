@@ -598,15 +598,23 @@ export class ParkView {
       if (event.code === "Space" && this.scene && this.scene.ridingId >= 0) event.preventDefault();
     });
     this.staffPanel = new StaffPanel({
-      command: (op) => this.hooks.command(op),
+      command: (op) => {
+        this.hooks.command(op);
+        if (op.op === "mech" && op.hire) this.hireFx("mechanic");
+      },
       sound: (cue) => this.hooks.sound(cue),
       locate: (role, name) => this.locateStaff(role, name),
-      layout: () => requestAnimationFrame(() => this.updateInset()),
+      // 0.143: closing the window with its × must also bring the build bar back (it was left hidden).
+      layout: () => {
+        this.overlay.classList.toggle("staff-on", this.staffPanel.open);
+        requestAnimationFrame(() => this.updateInset());
+      },
       tick: () => this.city?.tick ?? 0,
       hireJanitor: () => {
         this.hooks.command({ op: "janitor", hire: true });
         this.renderBuild();
         this.hooks.sound("place");
+        this.hireFx("janitor");
       },
       placeAct: (kind) => {
         this.setTool(this.tool === (`act:${kind}` as ParkTool) ? null : (`act:${kind}` as ParkTool));
@@ -1497,6 +1505,7 @@ export class ParkView {
       if (tile < 0) return;
       this.hooks.command({ op: "act", tile, kind: this.tool.slice(4) as ActKind });
       this.hooks.sound("place");
+      this.hireFx(this.tool, tile);
       return;
     }
     if (this.tool === "entrance") {
@@ -2128,7 +2137,7 @@ export class ParkView {
       this.tab = next;
       this.renderBuild();
       this.hooks.sound("click");
-      if (this.tab === "staff") this.toggleStaff(true);
+      if (this.tab === "staff") this.toggleStaff(!(this.staffPanel.open && this.folded));
     } else if (act === "rot" && !bpOf(this.tool) && this.rotatesTool()) {
       this.turnBuild();
     } else if (act === "rot") {
@@ -2152,7 +2161,10 @@ export class ParkView {
       const n = this.zoo()?.janitors ?? 0;
       const action = this.city ? hireAction(this.city, "janitor", n, JANITOR.max) : null;
       if (action?.kind === "post") this.hooks.command({ op: "spost", role: "janitor" });
-      else this.hooks.command({ op: "janitor", hire: true });
+      else {
+        this.hooks.command({ op: "janitor", hire: true });
+        this.hireFx("janitor");
+      }
       this.renderBuild();
       this.hooks.sound(action?.kind === "post" ? "click" : "place");
     } else if (act === "staff-act") {
@@ -2174,6 +2186,7 @@ export class ParkView {
       else {
         this.hooks.command({ op: "mech", hire: true });
         this.hooks.sound("place");
+        this.hireFx("mechanic");
       }
       this.renderBuild();
     } else if (act === "janitor-fire") {
@@ -2999,7 +3012,7 @@ export class ParkView {
         return `<article class="fb-c ${entry.category}${on ? " on" : ""}"><button type="button" class="fb-open" data-act="fb-open" data-open="comment" data-id="${attr(entry.id)}" data-kind="${entry.target?.kind ?? ""}"><span class="fb-av">${fbIcon(entry.icon, 28)}<span class="fb-badge">${fbCategoryIcon(entry.category, 14)}</span></span><div><header><b>${entry.name}</b><small>${FB_CATEGORY_NAME[entry.category]}</small></header><p>${entry.text}</p></div></button></article>`;
       }).join("") || `<p class="fb-empty">Keine Kommentare in dieser Kategorie.</p>`}</section>`;
     const html = `
-      <header class="fb-head"><h3>${fbIcon("board", 20)} Feedback-Tafel</h3><button type="button" class="fb-x" data-act="board" aria-label="Tafel schließen">×</button></header>
+      <header class="fb-head"><h3>${fbIcon("board", 20)} Feedback Board</h3><button type="button" class="fb-x" data-act="board" aria-label="Tafel schließen">×</button></header>
       <nav class="fb-tabs" aria-label="Kategorien">${tab("all", "Alle", total)}${FB_CATEGORIES.map((cat) => tab(cat, FB_CATEGORY_NAME[cat], report.counts[cat])).join("")}</nav>
       <div class="fb-body">${body}</div>`;
     // Keep the scroll position when the board refreshes while open.
@@ -3298,6 +3311,40 @@ export class ParkView {
         this.hint.classList.add("idle");
       }
     }
+  }
+
+  /**
+   * 0.143: hiring feedback right where the new staff member starts — an expanding ring in the role
+   * colour, a few brass sparks and a small Parkschild label, plus a short toast.
+   */
+  private hireFx(role: StaffItem, tile?: number): void {
+    const info: Record<StaffItem, { name: string; color: string }> = {
+      janitor: { name: "Hausmeister", color: "#f2c43a" },
+      mechanic: { name: "Mechaniker", color: "#e8742a" },
+      "act:artist": { name: "Straßenkünstler", color: "#d2503f" },
+      "act:mascot": { name: "Maskottchen", color: "#b07a4a" },
+    };
+    const look = info[role];
+    this.notice(look.name + " eingestellt");
+    const scene = this.scene;
+    const at = tile ?? this.zoo()?.park?.entrance ?? -1;
+    if (!scene || at < 0) return;
+    const w = tileWorld(at);
+    const p = scene.project(w.x, 0.4, w.z);
+    if (p.behind || p.x < 0 || p.y < 0 || p.x > window.innerWidth || p.y > window.innerHeight) return;
+    const fx = document.createElement("div");
+    fx.className = "pk-hirefx";
+    fx.style.left = p.x.toFixed(0) + "px";
+    fx.style.top = p.y.toFixed(0) + "px";
+    fx.style.setProperty("--hire", look.color);
+    let sparks = "";
+    for (let i = 0; i < 9; i += 1) {
+      const a = (i / 9) * Math.PI * 2;
+      sparks += '<i style="--dx:' + (Math.cos(a) * 46).toFixed(0) + "px;--dy:" + (Math.sin(a) * 30 - 26).toFixed(0) + "px;--d:" + (i * 25) + 'ms"></i>';
+    }
+    fx.innerHTML = '<span class="pk-hirefx-ring"></span><span class="pk-hirefx-ring two"></span>' + sparks + '<b>' + look.name + "</b>";
+    this.fx.append(fx);
+    window.setTimeout(() => fx.remove(), 1700);
   }
 
   notice(text: string): void {

@@ -189,6 +189,38 @@ function finish(): void {
   done?.();
 }
 
+export interface VoyageFact {
+  label: string;
+  value: string;
+}
+
+/**
+ * 0.143: a few key facts of the city (rank, residents, funds, day) on the loading sign. Shown from the
+ * first frame when cached, softly refreshed while the chart is open once the real city is in.
+ */
+export function setVoyageFacts(facts: VoyageFact[] | null): void {
+  if (!active || !node) return;
+  const list = node.querySelector<HTMLElement>(".vg-facts");
+  if (!list) return;
+  if (!facts || !facts.length) {
+    list.hidden = true;
+    list.innerHTML = "";
+    return;
+  }
+  const html = facts.slice(0, 5).map((f) => f.label
+    ? "<div><dt>" + esc(f.label) + "</dt><dd>" + esc(f.value) + "</dd></div>"
+    : '<div class="vg-fact-solo"><dd>' + esc(f.value) + "</dd></div>").join("");
+  if (list.innerHTML === html) return;
+  const wasHidden = list.hidden;
+  list.innerHTML = html;
+  list.hidden = false;
+  if (!wasHidden) {
+    list.classList.remove("vg-facts-new");
+    void list.offsetWidth;
+  }
+  list.classList.add("vg-facts-new");
+}
+
 /** Play the transition for a city name. Calls done() at the end (or when skipped). */
 export function playVoyage(name: string, done: () => void): void {
   if (active) finish();
@@ -200,7 +232,7 @@ export function playVoyage(name: string, done: () => void): void {
   }
   const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
   node.innerHTML = `<div class="vg-chart">${chart(name)}</div>
-    <div class="vg-load" role="status"><b>${esc(name.slice(0, 22))}</b><span>wird geladen</span><i><em></em></i></div>`;
+    <div class="vg-load" role="status"><b>${esc(name.slice(0, 22))}</b><span>wird geladen</span><i><em></em></i><dl class="vg-facts" hidden></dl></div>`;
   node.className = reduced ? "vg-reduced" : "vg-play";
   node.hidden = false;
   active = true;

@@ -63,22 +63,55 @@ export function cityBlocked(city: CityState, wx: number, wz: number, r = WALK_RA
 }
 
 /** Ground (terrain, bridge deck) height under a world point. */
+/** 0.143: crest of a bridge cell exactly like the renderer (low ramp next to a land road, high span otherwise). */
+function walkBridgeDeck(city: CityState, index: number): number {
+  const x = index % city.width;
+  const y = Math.floor(index / city.width);
+  for (const [dx, dy] of [[0, -1], [1, 0], [0, 1], [-1, 0]] as const) {
+    const nx = x + dx;
+    const ny = y + dy;
+    if (!inBounds(city, nx, ny)) continue;
+    const next = cellIndex(city, nx, ny);
+    if (isRoad(city, next) && !isBridge(city, next)) return 1.45 + 0.08;
+  }
+  return 3.05 + 0.08;
+}
+
+/** 0.143: walking surface at a grid corner — same rule as the road mesh (terrain unless only bridge decks meet). */
+function walkCorner(city: CityState, vx: number, vy: number): number {
+  let land = false;
+  let sum = 0;
+  let count = 0;
+  for (const [dx, dy] of [[-1, -1], [0, -1], [-1, 0], [0, 0]] as const) {
+    const x = vx + dx;
+    const y = vy + dy;
+    if (!inBounds(city, x, y)) continue;
+    const index = cellIndex(city, x, y);
+    if (!isRoad(city, index)) continue;
+    if (isBridge(city, index)) {
+      sum += walkBridgeDeck(city, index) - 0.17;
+      count += 1;
+    } else land = true;
+  }
+  if (!land && count > 0) return sum / count;
+  return vertexHeight(city, vx, vy);
+}
+
+/**
+ * Ground under a walker. 0.143: follows the drawn road surface corner by corner (bridge ramps included),
+ * so walking a curve next to a bridge or ramp no longer jumps to a flat deck height for one cell.
+ */
 export function cityGroundY(city: CityState, wx: number, wz: number): number {
   const u = wx / CELL_SIZE + city.width / 2;
   const v = wz / CELL_SIZE + city.height / 2;
-  const cell = worldToCell(city, wx, wz);
-  if (cell) {
-    const index = cellIndex(city, cell.x, cell.y);
-    if (isBridge(city, index)) return isWater(city, index) ? 3.05 : 1.45;
-  }
   const x0 = Math.floor(u);
   const y0 = Math.floor(v);
   const fx = u - x0;
   const fy = v - y0;
-  const h00 = vertexHeight(city, x0, y0);
-  const h10 = vertexHeight(city, x0 + 1, y0);
-  const h01 = vertexHeight(city, x0, y0 + 1);
-  const h11 = vertexHeight(city, x0 + 1, y0 + 1);
+  const h00 = walkCorner(city, x0, y0);
+  const h10 = walkCorner(city, x0 + 1, y0);
+  const h01 = walkCorner(city, x0, y0 + 1);
+  const h11 = walkCorner(city, x0 + 1, y0 + 1);
   return (h00 * (1 - fx) + h10 * fx) * (1 - fy) + (h01 * (1 - fx) + h11 * fx) * fy;
 }
 
