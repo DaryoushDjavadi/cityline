@@ -19,6 +19,8 @@ export const CHANGELOG: PatchNote[] = [
       "Größere Stände: Essens-, Getränke- und Souvenirstände sowie Toiletten sind größer. Der Tresen bleibt auf Tresenhöhe, Markise und Dach sitzen jetzt deutlich über dem Kopf, auch im Zu-Fuß-Modus. Nachtlichter und Dampf sitzen passend höher.",
       "Achterbahn-Editor: Aufgeräumt im Parkschild-Stil mit Info-Leiste (Bahnname, Stahl, Höhe, Teile), gruppierten Streckenteilen mit klaren Schienen-Symbolen statt Emojis und einer eindeutigen roten Taste „Schiene bauen“. Auf dem Handy bleibt mehr Blick auf die Strecke frei.",
       "Leitung oder Kraftwerk: Die Leitung steht jetzt zuerst und zeigt ein Kabel mit Knotenpunkten; das Kraftwerk zeigt ein Gebäude mit Schornstein und kleinem Blitz. So greift man nicht mehr aus Versehen zum Kraftwerk.",
+      "Besucher in Ich-Sicht folgen: Steigt der Besucher in eine Achterbahn, fährt die Kamera jetzt auf seinem Sitz im Zug mit; nach dem Aussteigen geht es nahtlos in der normalen Ich-Sicht auf dem Weg weiter.",
+      "Erlebnispark in der Stadt bei Nacht: Ein breiter warm-goldener Lichtschein über dem ganzen Gelände, eine Lichterkette aus warmen und bunten Lampen rundherum, ein heller Schein über dem Riesenrad und ein großer goldener Lichtteich am Boden. Der Park ist jetzt nachts ein strahlender Blickfang.",
       "Feedback Board: Über der Tafel im Park steht jetzt gut lesbar „Feedback Board“, und das Fenster heißt genauso.",
     ],
   },

@@ -2582,9 +2582,15 @@ gl_Position = projectionMatrix * mvPosition;`,
     const count = city.width * city.height;
     for (let index = 0; index < count; index += 1) {
       const service = city.services[index];
+      // 0.143: the Erlebnispark glows warm and wide over its whole lot at night (a city highlight).
+      if (service === ServiceKind.Tierpark || service === ServiceKind.TierparkPart) {
+        const at = cellToWorld(city, index % city.width, Math.floor(index / city.width));
+        if (service === ServiceKind.Tierpark) this.glow.splat(at.x, at.z, 40, 1.7);
+        else this.glow.splat(at.x, at.z, 18, 0.85);
+        continue;
+      }
       if ((city.utility[index] & POWER_BIT) === 0 && !(service === ServiceKind.Lamp && lampHasPower(city, index))) continue;
       const level = city.levels[index];
-      if (service === ServiceKind.TierparkPart) continue;
       if (service === ServiceKind.None && level <= 0) continue;
       const { x, y } = cellCoords(city, index);
       const world = cellToWorld(city, x, y);
@@ -2652,6 +2658,31 @@ gl_Position = projectionMatrix * mvPosition;`,
         }
       }
       if (!this.nightLit) continue;
+      // 0.143: Erlebnispark at night: festoon of warm and coloured bulbs around the lot, a big halo over the
+      // Riesenrad and a wide golden pool on the ground instead of a few faint dots.
+      if (city.services[index] === ServiceKind.Tierpark) {
+        const base = this.heightOf(index);
+        const big = isBigTierpark(city, index);
+        const r = big ? CELL_SIZE * 1.35 : CELL_SIZE * 0.6;
+        const n = big ? 18 : 8;
+        const tints = [0xffd27a, 0xff9a5a, 0xffe6a8, 0xff7a6a, 0xffc070, 0x9fd8ff];
+        for (let k = 0; k < n && glows < 690; k += 1) {
+          const a = (k / n) * Math.PI * 2;
+          this.put(this.nightGlows, glows, world.x + Math.cos(a) * r, base + 2.6 + (k % 2) * 0.5, world.z + Math.sin(a) * r, 3.4, 3.4, 3.4, 0, tints[k % tints.length]);
+          glows += 1;
+        }
+        if (glows < 698) {
+          this.put(this.nightGlows, glows, world.x, base + (big ? 9 : 5), world.z, big ? 16 : 9, big ? 12 : 7, big ? 16 : 9, 0, 0xffd894);
+          glows += 1;
+          this.put(this.nightGlows, glows, world.x, base + 3.4, world.z, big ? 12 : 7, 4, big ? 12 : 7, 0, 0xffc070);
+          glows += 1;
+        }
+        if (pools < 538) {
+          this.put(this.lampPools, pools, world.x, base + 0.15, world.z, big ? 44 : 22, 1, big ? 44 : 22, 0, 0xffb85a);
+          pools += 1;
+        }
+        continue;
+      }
       const building = city.levels[index] > 0 || (city.services[index] !== ServiceKind.None && city.services[index] !== ServiceKind.Lamp && city.services[index] !== ServiceKind.TierparkPart);
       if (!building) continue;
       if ((city.utility[index] & POWER_BIT) === 0) continue;
