@@ -1716,3 +1716,192 @@ body:has(#ride-panel:not([hidden]))::after {
   animation: vg-fill 2.6s cubic-bezier(0.2, 0.8, 0.3, 1) forwards;
 }
 @keyframes vg-fill { from { transform: scaleX(0.1); } to { transform: scaleX(0.92); } }
+
+/* ── 0.146 Spedition, Lieferketten & Anklickbare LKW-Karte (Parkschild-Look) ── */
+.insp-supply-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  margin-top: 8px;
+  border-radius: 10px;
+  background: #233a30;
+  border: 1px solid #3c5f4e;
+  color: #e9dec6;
+  font-size: 12px;
+  line-height: 1.35;
+}
+.insp-supply-line.boosted {
+  background: #2a4738;
+  border-color: #e2b15a;
+  color: #f8ecd2;
+}
+.insp-supply-line svg { flex: 0 0 auto; }
+
+.insp-logistics,
+.insp-truck-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 10px;
+  border-radius: 12px;
+  background: #1f342b;
+  border: 1px solid #3e614f;
+  color: #f4ebd8;
+}
+.insp-logi-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.insp-logi-head strong {
+  font-size: 13px;
+  color: #f6d58e;
+}
+.insp-logi-head span {
+  font-size: 12px;
+  color: #d6cbb5;
+  line-height: 1.35;
+}
+.insp-logi-actions,
+.insp-truck-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.insp-logi-btn {
+  flex: 1 1 auto;
+  min-height: 38px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  border: 1px solid #486e5a;
+  background: #294538;
+  color: #f4ebd8;
+  font-weight: 700;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.insp-logi-btn.primary {
+  background: #e2b15a;
+  border-color: #f3ce86;
+  color: #241b10;
+}
+.insp-logi-btn.active {
+  background: #f4ebd8;
+  border-color: #e2b15a;
+  color: #1f342b;
+}
+.insp-logi-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.insp-logi-trucks {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.insp-logi-truck-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  padding: 7px 9px;
+  border-radius: 9px;
+  border: 1px solid #3c5d4c;
+  background: #253d32;
+  color: #f4ebd8;
+  cursor: pointer;
+}
+.insp-logi-truck-row:hover {
+  border-color: #e2b15a;
+  background: #2d4a3d;
+}
+.insp-logi-truck-row > div {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.insp-logi-truck-row b {
+  font-size: 12px;
+  color: #f6e7c6;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.insp-logi-truck-row span {
+  font-size: 11px;
+  color: #cbbda3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.insp-logi-truck-row em {
+  flex: 0 0 auto;
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 7px;
+  border-radius: 6px;
+  background: #1a2c24;
+  border: 1px solid #456856;
+  color: #f0cd7d;
+}
+
+.insp-truck-cargo {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.insp-truck-cargo > div {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.insp-truck-cargo b {
+  font-size: 13.5px;
+  color: #f8e9c9;
+}
+.insp-truck-cargo span {
+  font-size: 12px;
+  color: #cfc3ac;
+}
+.insp-truck-route {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #efe3c8;
+}
+.insp-truck-bar {
+  height: 7px;
+  border-radius: 99px;
+  background: #15251e;
+  border: 1px solid #3c5f4e;
+  overflow: hidden;
+}
+.insp-truck-bar > i {
+  display: block;
+  height: 100%;
+  background: #e2b15a;
+  border-radius: 99px;
+  transition: width 0.25s linear;
+}
+.insp-truck-effect {
+  font-size: 12px;
+  color: #a9db9e;
+  font-weight: 600;
+}
+
+/* Keep 3D road & truck clearly visible above the card while inspecting/following a truck */
+body[data-inspect="on"]:has(#inspector[data-kind="truck"])::before,
+body[data-inspect="on"]:has(#inspector[data-kind="truck"])::after {
+  opacity: 0.12 !important;
+  pointer-events: none;
+}
+#inspector[data-kind="truck"] .insp-stats {
+  display: none;
+}

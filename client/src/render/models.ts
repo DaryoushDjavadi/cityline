@@ -591,6 +591,7 @@ function dress(parts: Part[], o: { frontWin?: number[]; door?: { x: number; z: n
 
 const CATALOG: Record<string, { height: number; parts: Part[] }> = {
   tierpark: { height: 15.5, parts: tierparkParts() },
+  logistics: { height: 5.4, parts: logisticsDepotParts() },
   tierparkSmall: { height: 5.2, parts: tierparkParts() },
   cottage: {
     height: 5.6,
@@ -1156,7 +1157,53 @@ export function modelForService(kind: number): { key: string; height: number } |
   if (kind === ServiceKind.ZooPolar) return { key: "zooPolar", height: CATALOG.zooPolar.height };
   if (kind === ServiceKind.ZooMeadow) return { key: "zooWiese", height: CATALOG.zooWiese.height };
   if (kind === ServiceKind.Tierpark) return { key: "tierpark", height: CATALOG.tierpark.height };
+  if (kind === ServiceKind.Logistics) return { key: "logistics", height: CATALOG.logistics.height };
   return null;
+}
+
+
+/** 0.146: Spedition — Lagerhalle mit Laderampen, Rolltoren, Vordach, Frachtkisten, Büro-Anbau & Nachtlicht. */
+function logisticsDepotParts(): Part[] {
+  return [
+    // Asphalt & concrete logistics yard pad
+    box(0, 0.12, 0, 9.2, 0.24, 9.0, 0x6f6c66),
+    // Yellow/ochre yard lane markings
+    box(-1.6, 0.26, 3.2, 0.18, 0.04, 2.2, 0xe2b15a),
+    box(1.4, 0.26, 3.2, 0.18, 0.04, 2.2, 0xe2b15a),
+    // Main warehouse hall (rear-left)
+    box(-1.1, 1.85, -1.35, 6.2, 3.2, 4.4, 0xe8dfd0),
+    // Forest-green trim fascia
+    box(-1.1, 3.45, -1.35, 6.45, 0.36, 4.65, 0x265441),
+    // Slate roof
+    box(-1.1, 3.82, -1.35, 6.55, 0.38, 4.75, 0x4b555a),
+    // Concrete loading dock apron
+    box(-1.1, 0.56, 1.25, 5.8, 0.68, 1.15, 0x9b968c),
+    // Two roll-up loading bay doors
+    box(-2.45, 1.72, 0.88, 1.85, 1.88, 0.12, 0x5c686e),
+    box(0.25, 1.72, 0.88, 1.85, 1.88, 0.12, 0x5c686e),
+    // Dock bumpers
+    box(-3.45, 0.82, 1.84, 0.22, 0.36, 0.12, 0xe2b15a),
+    box(-1.45, 0.82, 1.84, 0.22, 0.36, 0.12, 0xe2b15a),
+    box(-0.75, 0.82, 1.84, 0.22, 0.36, 0.12, 0xe2b15a),
+    box(1.25, 0.82, 1.84, 0.22, 0.36, 0.12, 0xe2b15a),
+    // Overhanging metal canopy above loading bays
+    box(-1.1, 2.86, 1.65, 6.1, 0.16, 1.6, 0xc9683b),
+    // Two-story dispatch office annex (right side)
+    box(3.05, 1.65, -1.65, 2.35, 2.9, 3.6, 0xf2e8cf),
+    box(3.05, 3.18, -1.65, 2.55, 0.26, 3.8, 0x265441),
+    // Warm lit office windows (glow at night via WIN)
+    box(3.05, 2.15, 0.18, 1.55, 0.72, 0.1, WIN),
+    box(3.05, 1.15, 0.18, 0.95, 0.65, 0.1, WIN),
+    box(4.24, 2.15, -1.65, 0.1, 0.72, 1.65, WIN),
+    // Freight crates & pallets on dock and yard
+    box(-3.55, 0.65, 2.75, 1.1, 0.82, 0.95, 0xb88248),
+    box(-3.55, 1.32, 2.75, 0.78, 0.56, 0.72, 0xc99658),
+    box(2.95, 0.62, 1.55, 1.15, 0.72, 1.05, 0x8f6239),
+    box(3.15, 0.58, 2.85, 1.05, 0.62, 0.85, 0x627a92),
+    // Yard lamp pole with warm night light
+    { shape: "cyl", x: 3.9, y: 2.3, z: 3.7, sx: 0.1, sy: 4.2, sz: 0.1, color: 0x3b3a36 },
+    box(3.7, 4.35, 3.7, 0.55, 0.18, 0.35, WIN),
+  ];
 }
 
 /** Ferris wheel: plaza, A-frame legs, booth. The rotating rim is a separate mesh. */

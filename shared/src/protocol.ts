@@ -309,6 +309,11 @@ export function parseCommand(raw: unknown): Command | null {
     if (command.action !== "sawmill" && command.action !== "nursery" && command.action !== "timberyard" && command.action !== "sell") return null;
     return { type: "lumber", index: command.index as number, action: command.action };
   }
+  if (command.type === "logistics") {
+    if (!Number.isInteger(command.index) || typeof command.action !== "string") return null;
+    if (command.action !== "hire" && command.action !== "fire") return null;
+    return { type: "logistics", index: command.index as number, action: command.action };
+  }
   if (command.type === "sea") {
     const op = parseSeaOp((raw as { sea?: unknown }).sea);
     return op ? { type: "sea", sea: op } : null;
@@ -329,7 +334,7 @@ export function parseCommand(raw: unknown): Command | null {
 
 export function commandCells(command: Command): number[] {
   if (command.type === "choose" || command.type === "relaxed" || command.type === "order" || command.type === "zoo" || command.type === "sea" || command.type === "tourism") return command.type === "tourism" && command.action === "track" ? [command.home] : [];
-  if (command.type === "service" || command.type === "budget" || command.type === "gift" || command.type === "trade" || command.type === "farm" || command.type === "mine" || command.type === "lumber" || command.type === "station") return [command.index];
+  if (command.type === "service" || command.type === "budget" || command.type === "gift" || command.type === "trade" || command.type === "farm" || command.type === "mine" || command.type === "lumber" || command.type === "logistics" || command.type === "station") return [command.index];
   if (command.type === "hire") return [command.workplace, command.home];
   if (command.type === "move") return [command.from, command.to];
   return command.cells;

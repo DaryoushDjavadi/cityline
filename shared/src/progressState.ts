@@ -2,6 +2,7 @@
 import type { CityState } from "./types.ts";
 import { cloneZoo, type ZooState } from "./zoo.ts";
 import { cloneSea, type SeaState } from "./sea.ts";
+import { cloneLogistics, type LogisticsState } from "./logistics.ts";
 
 export const FIRST_EVENT_DELAY = 360;
 export type ChallengeKind = "homes" | "pop" | "jobs" | "parks" | "trade" | "happy" | "roads";
@@ -95,6 +96,8 @@ export interface CityProgress {
   zoo?: ZooState;
   /** 0.139: Forschungsboote, Fundstücke, Sammelbuch. Missing until the first boat. */
   sea?: SeaState;
+  /** 0.146: Speditionen, Fahrer & fahrende LKWs. Missing on old saves. */
+  logistics?: LogisticsState;
   /** Tourismuszentrum: trainees, reserve and job postings. Missing on old saves. */
   tourism?: {
     trainees: { home: number; slot: number; role?: "janitor" | "artist" | "mascot" | "ranger"; readyAt?: number }[];
@@ -180,6 +183,7 @@ export function cloneProgress(raw: unknown): CityProgress | undefined {
     ...(p.orders ? { orders: cloneOrders(p.orders) } : {}),
     ...(p.zoo ? { zoo: cloneZoo(p.zoo) } : {}),
     ...(p.sea ? (() => { const sea = cloneSea(p.sea); return sea ? { sea } : {}; })() : {}),
+    ...(p.logistics ? (() => { const logistics = cloneLogistics(p.logistics); return logistics ? { logistics } : {}; })() : {}),
     ...(p.tourism ? { tourism: copyTourism(p.tourism) } : {}),
   };
 }

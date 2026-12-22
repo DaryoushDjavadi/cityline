@@ -50,6 +50,8 @@ export const ServiceKind = {
   Tourism: 22,
   /** 0.137: Parkplatz next to a road; city cars park here instead of circling and honking. */
   Parking: 23,
+  /** 0.146: Spedition mit Angestellten & fahrenden 3D-LKWs für Lieferketten. */
+  Logistics: 24,
 } as const;
 
 export type ServiceId = (typeof ServiceKind)[keyof typeof ServiceKind];
@@ -170,6 +172,7 @@ export type Command =
   | { type: "farm"; index: number; action: "livestock" | "wheat" | "irrigation" | "silo" }
   | { type: "mine"; index: number; action: "shaft" | "furnace" | "foundry" | "smelt" }
   | { type: "lumber"; index: number; action: "sawmill" | "nursery" | "timberyard" | "sell" }
+  | { type: "logistics"; index: number; action: "hire" | "fire" }
   | { type: "choose"; event: string; option: number }
   | { type: "relaxed"; on: boolean }
   | { type: "order"; slot: number; id: number; action: "deliver" | "skip" }

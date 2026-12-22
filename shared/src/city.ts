@@ -20,6 +20,7 @@ import { applyRail, applyStation, isRail, railBlockedService, stripRail } from "
 import { FARM_IRRIGATION, FARM_LIVESTOCK, FARM_SILO, FARM_UPGRADES, farmActionAvailable, isFarmAction } from "./farm.ts";
 import { MINE_FOUNDRY, MINE_FURNACE, MINE_SHAFT, MINE_UPGRADES, SMELT_COST, isMineAction, mineActionAvailable, smeltAtMine } from "./mine.ts";
 import { LUMBER_NURSERY, LUMBER_SAWMILL, LUMBER_TIMBERYARD, LUMBER_UPGRADES, WOOD_START, WOOD_STOCK_MAX, isLumberAction, lumberActionAvailable, sellTimberAtLumber } from "./lumber.ts";
+import { applyLogisticsCommand, moveLogisticsDepot, registerLogisticsDepot, removeLogisticsDepot } from "./logistics.ts";
 import { demandRebate } from "./goals.ts";
 import { jobOpenings, listAdults } from "./people.ts";
 import { applyTourismCommand, isTourism, onTourismHired } from "./tourism.ts";
@@ -655,6 +656,7 @@ function applyMove(city: CityState, from: number, to: number): ApplyResult {
     for (const p of tour.postings) fix(p.applicant);
   }
   for (const s of city.shipments ?? []) if (s.cell === from) s.cell = to;
+  moveLogisticsDepot(city, from, to);
   city.zones[from] = Zone.None;
   city.levels[from] = 0;
   city.services[from] = ServiceKind.None;
@@ -793,6 +795,10 @@ export function applyCommand(city: CityState, command: Command): ApplyResult {
     ensureProgress(city);
     return applyTourismCommand(city, command);
   }
+  if (command.type === "logistics") {
+    ensureProgress(city);
+    return applyLogisticsCommand(city, command.index, command.action);
+  }
   if (command.type === "order") {
     return applyOrder(city, command.slot, command.id, command.action);
   }
@@ -890,6 +896,10 @@ export function applyCommand(city: CityState, command: Command): ApplyResult {
     city.funds -= spent;
     city.revision += 1;
     if (command.kind === ServiceKind.Tourism) ensureProgress(city);
+    if (command.kind === ServiceKind.Logistics) {
+      ensureProgress(city);
+      registerLogisticsDepot(city, index);
+    }
     return { ok: true, spent, applied: [index], rejected };
   }
 
@@ -983,6 +993,7 @@ export function applyCommand(city: CityState, command: Command): ApplyResult {
       city.budget[index] = 100;
       city.skills[index] = 0;
     } else {
+      if (city.services[index] === ServiceKind.Logistics) removeLogisticsDepot(city, index);
       releaseWork(city, index);
       const lampOnly =
         city.services[index] === ServiceKind.Lamp &&

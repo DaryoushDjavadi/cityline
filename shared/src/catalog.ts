@@ -166,6 +166,15 @@ export const SERVICES: Record<number, ServiceInfo> = {
     radius: 0,
     blurb: "Acht Stellplätze. Autos in der Nähe parken hier, statt mit Warnsymbol um den Block zu kreisen und zu hupen.",
   },
+  [ServiceKind.Logistics]: {
+    kind: ServiceKind.Logistics,
+    name: "Spedition",
+    cost: COST.logistics,
+    woodCost: 10,
+    upkeep: 16,
+    radius: 0,
+    blurb: "Stelle bis zu 4 Fahrer ein. Jeder Fahrer schickt einen LKW über dein Straßennetz: Holz, Stahl, Lebensmittel und Waren rollen direkt zu Fabriken, Gewerbe, Park und Hafen (+18 % Lieferbonus & Erlös).",
+  },
   [ServiceKind.Tourism]: {
     kind: ServiceKind.Tourism,
     name: "Tourismuszentrum",

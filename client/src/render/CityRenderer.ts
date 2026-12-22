@@ -62,6 +62,8 @@ import { GlowMap, glowCompile } from "./nightGlow.ts";
 import { applyLook, COLOR_GRADE, createAtmosphere, goldenAmount, nightAmount, nightWindowCompile, poseSun, seaMaterial, type Atmosphere } from "./look.ts";
 import { AmbientLayer, crowdScale, planAmbient } from "./ambient.ts";
 import { LumberLayer } from "./lumberLayer.ts";
+import { TruckLayer } from "./truckLayer.ts";
+import type { LogisticsTruck } from "../../../shared/src/index.ts";
 import { ZooLayer } from "./zooLayer.ts";
 import { MonorailLayer, type PassengerView } from "./monorailLayer.ts";
 import { gfxProfile, loadGfxPreset, type GfxPreset, type GfxProfile } from "./quality.ts";
@@ -336,6 +338,7 @@ export class CityRenderer {
   private readonly towels: THREE.InstancedMesh;
   private readonly ambient: AmbientLayer;
   private readonly lumber: LumberLayer;
+  private readonly trucks: TruckLayer;
   zoo: ZooLayer;
   private readonly monorail: MonorailLayer;
   private readonly railPassengers: PassengerView[] = [];
@@ -568,6 +571,7 @@ export class CityRenderer {
     }
     this.ambient = new AmbientLayer(this.scene);
     this.lumber = new LumberLayer(this.scene);
+    this.trucks = new TruckLayer(this.scene);
     this.fountains = new CityFountains(this.scene);
     this.parking = new CityParking(this.scene);
     this.zoo = new ZooLayer(this.scene);
@@ -973,6 +977,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.population = populationOf(city);
     if (this.roadsChanged(city)) this.rebuildGraph(city);
     this.syncCars(city);
+    this.trucks.sync(city);
     this.syncParking(city);
     this.syncPedestrians(city);
     this.syncFlights(city);
@@ -1522,6 +1527,8 @@ gl_Position = projectionMatrix * mvPosition;`,
     // 0.137: smoke and birds also on phones (with a small budget, see syncAmbient).
     this.ambient.paint(this.flightTime, dayAmt, true, true);
     this.lumber.paint(this.flightTime);
+    this.trucks.setNight(1 - dayAmt);
+    this.trucks.paint(dt, this.flightTime);
     // Clouds drift slowly instead of hanging still.
     // At eye height the low clouds would hang overhead like faceted rocks: lift and widen them so they read as distant sky.
     this.atmosphere.clouds.position.set(Math.sin(this.seaTime * 0.012) * 46, this.walking ? 70 : 0, Math.cos(this.seaTime * 0.009) * 22);
@@ -1924,6 +1931,26 @@ gl_Position = projectionMatrix * mvPosition;`,
       x: 0,
       z: 0,
     };
+  }
+
+  pickTruck(camera: THREE.Camera, ndcX: number, ndcY: number, isTouch = false): LogisticsTruck | null {
+    return this.trucks.pickTruck(camera, ndcX, ndcY, isTouch);
+  }
+
+  setSelectedTruck(id: number | null): void {
+    this.trucks.setSelectedTruck(id);
+  }
+
+  truckWorldPos(id: number): { x: number; y: number; z: number } | null {
+    return this.trucks.truckWorldPos(id);
+  }
+
+  firstTruckScreen(camera: THREE.Camera, width: number, height: number): { x: number; y: number; id: number } | null {
+    return this.trucks.firstTruckScreen(camera, width, height);
+  }
+
+  truckCount(): number {
+    return this.trucks.truckCount();
   }
 
   pickCar(camera: THREE.Camera, ndcX: number, ndcY: number): Walker | null {

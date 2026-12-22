@@ -1,6 +1,6 @@
 {
   "name": "cityline",
-  "version": "0.145.0",
+  "version": "0.146.0",
   "private": true,
   "workspaces": [
     "client",
@@ -13,6 +13,7 @@
     "harbor-tests": "tsx scripts/harbor-tests.ts",
     "monorail-tests": "tsx scripts/monorail-tests.ts",
     "sim-tests": "tsx scripts/sim-tests.ts",
+    "logistics-tests": "tsx scripts/logistics-tests.ts",
     "look-shots": "tsx scripts/look-shots.ts",
     "build": "npm run build -w cityline-client",
     "start": "npm run start -w cityline-server",

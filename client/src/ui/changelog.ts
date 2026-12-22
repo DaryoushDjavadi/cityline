@@ -7,6 +7,18 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.146.0",
+    at: "23. Dez 2026, 00:48 Uhr",
+    title: "Speditionen, Fahrer, anklickbare 3D-LKWs, runde Lieferketten & neu gegliedertes 4-Tab-Baumenü",
+    items: [
+      "Spedition & Fahrer: Neues baubares Logistik-Gebäude (3.600 € · 10 Holz) im Diorama-Stil mit Lagerhalle, Laderampen, Rolltoren, Vordach, Büro-Anbau, Frachtkisten und Nachtlicht. Im Infofenster stellst du bis zu 4 Fahrer ein (250 € · 12 €/Zyklus) oder entlässt sie — jeder Fahrer schickt sofort einen eigenen LKW auf die Straße.",
+      "Echte fahrende 3D-LKWs auf dem Straßennetz: Große, klar von PKWs unterscheidbare 3D-LKWs fahren per Wegfindung über dein Straßennetz und tragen sichtbare Fracht (Holzstämme, Stahlträger, Erntekisten, Warenplane) sowie Scheinwerfer und rote Rücklichter bei Nacht.",
+      "Anklickbare LKWs (Touch & Desktop): Jeder fahrende LKW hat eine großzügige Hitbox. Ein Tipp öffnet die kompakte Parkschild-LKW-Karte mit Kennung, Fahrername, Auftrag, Fracht-Icon & Menge, Route mit Fortschrittsbalken, Erlös/Effekt sowie den Buttons „LKW verfolgen“ (Kamera fährt mit, oberer Blick bleibt frei) und „Zur Spedition“.",
+      "Runde Lieferketten & Betriebs-Transparenz: Holzfäller (Holz), Bauernhof (Lebensmittel), Bergwerk (Stahl) und Fabriken (Waren) werden per Spedition direkt an Fabriken, Gewerbe, Erlebnispark und Hafen/Flughafen geliefert (+€ Liefererlös, Ressourcen-Nachschub und +18 % Umsatz-/Produktionsbonus). Alle Betriebe zeigen jetzt eine eigene Lieferketten-Zeile im Infofenster.",
+      "Klareres 4-Tab-Baumenü & QoL: Neu gegliedert in Zonen, Logistik (Spedition, Holzfäller, Bauernhof, Bergwerk zusammen), Verkehr (Straße, Leitung vor Kraftwerk, Wasser, Schiene, Hafen/Flughafen, Gelände/Abriss) und Dienste — passt ohne Abschneiden auf 375 px, plus sofortiger Start-Hinweis beim Bau einer Spedition.",
+    ],
+  },
+  {
     version: "0.145.0",
     at: "23. Dez 2026, 00:05 Uhr",
     title: "Komplett-Überarbeitung aller Screens, HUDs & Menüs im Parkschild-Stil (inkl. Blind-Review-Feinschliff)",

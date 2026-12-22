@@ -7,6 +7,7 @@ import { cellBudget, isLink, isRoad } from "./city.ts";
 import { farmStatus } from "./farm.ts";
 import { MINE_FURNACE, ORE_PER_WORKER, ORE_STOCK_MAX, STEEL_STOCK_MAX, mineStatus } from "./mine.ts";
 import { WOOD_PER_WORKER, WOOD_STOCK_MAX, hasSawmillNear, lumberStatus } from "./lumber.ts";
+import { isSupplyBoosted, logisticsDriverUpkeep, stepLogistics, SUPPLY_INCOME_BOOST } from "./logistics.ts";
 import { DIRS, ROAD_FLAG, cellCoords, cellIndex, inBounds } from "./grid.ts";
 import { isWorkplace } from "./people.ts";
 import { computeTraffic } from "./traffic.ts";
@@ -701,7 +702,8 @@ export function cityLedger(city: CityState): { income: number; upkeep: number } 
     const utility = bits === (POWER_BIT | WATER_BIT) ? 1 : 0.4;
     const fireBonus = zone === Zone.Industrial && insideCoverage(city, workplace, fires) ? 1.2 : 1;
     const sawmillBonus = zone === Zone.Industrial && hasSawmillNear(city, workplace) ? 1.15 : 1;
-    const trade = fireBonus * sawmillBonus;
+    const supplyBonus = isSupplyBoosted(city, workplace) ? 1 + SUPPLY_INCOME_BOOST : 1;
+    const trade = fireBonus * sawmillBonus * supplyBonus;
     const base = zone === Zone.Industrial ? 16 : 12;
     income += base * skill * utility * trade * (cellBudget(city, workplace) / 100);
   }
@@ -713,7 +715,7 @@ export function cityLedger(city: CityState): { income: number; upkeep: number } 
     // 0.141: from Dorf (48 Einwohner) on, taxes per building sink gently with city size (big cities
     // earn less per house), so money grows slower later without touching the first small town.
     income: Math.floor(applyBoost(city, income) * sizeTaxFactor(city) + (zoo?.income ?? 0) + rail.income),
-    upkeep: maintenanceCost(city) + Math.round(zoo?.cost ?? 0) + rail.upkeep + cityUpkeep(city),
+    upkeep: maintenanceCost(city) + Math.round(zoo?.cost ?? 0) + rail.upkeep + cityUpkeep(city) + logisticsDriverUpkeep(city),
   };
 }
 
@@ -735,6 +737,7 @@ export function stepSimulation(city: CityState): void {
   city.tick += 1;
   refreshUtilities(city);
   settleShipments(city);
+  stepLogistics(city);
   if (!city.relaxed) claimGoals(city);
   stepProgress(city);
   if (city.tick % GROWTH_EVERY === 0) {
