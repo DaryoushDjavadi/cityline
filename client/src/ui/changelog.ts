@@ -7,6 +7,22 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.143.0",
+    at: "22. Dez 2026, 23:05 Uhr",
+    title: "Stadt-Infos beim Laden, Park-Baumenü-Fix, größere Stände, neues Personal und ein aufgeräumter Achterbahn-Editor",
+    items: [
+      "Ladebildschirm: Unter dem Stadtnamen bei der Inselkarte stehen jetzt Rang, Einwohner, Kasse und Spieltag. Beim erneuten Öffnen sind sie zusammen mit der Insel sofort da und werden sanft aktualisiert, sobald die frischen Stadtdaten eintreffen. Eine ganz neue Stadt zeigt nur „Neue Insel“ statt leerer Nullwerte.",
+      "Park-Baumenü: Wer das Personal-Fenster mit dem × geschlossen hat, bekam die Bauleiste auf dem Handy nicht mehr zurück. Jetzt erscheint sie sofort wieder; ein zweiter Tipp auf „Personal“ klappt das Fenster ebenfalls zu.",
+      "Zu Fuß in der Stadt: Die Bodenhöhe folgt jetzt genau der gezeichneten Straße, auch an Brückenrampen und Kurven daneben. Das kurze Hochspringen in Kurven ist weg.",
+      "Personal einstellen: Klare Rollen-Karten mit Farbbalken, Symbol und Preis im Parkschild-Look. Beim Einstellen zeigt sich am Einsatzort ein Ring in der Rollenfarbe mit Messing-Funken und einem Schild „Hausmeister eingestellt“, dazu ein kurzer Hinweis und Ton.",
+      "Neue Personal-Figuren: Hausmeister und Mechaniker sind jetzt richtige kleine Figuren mit Schuhen, Hosenbeinen, Gürtel, Schultern, Händen und Gesicht; der Hausmeister mit Warnweste und roter Schirmmütze, der Mechaniker mit gelbem Schutzhelm, Werkzeuggürtel, Schraubenschlüssel und rotem Werkzeugkasten.",
+      "Größere Stände: Essens-, Getränke- und Souvenirstände sowie Toiletten sind größer. Der Tresen bleibt auf Tresenhöhe, Markise und Dach sitzen jetzt deutlich über dem Kopf, auch im Zu-Fuß-Modus. Nachtlichter und Dampf sitzen passend höher.",
+      "Achterbahn-Editor: Aufgeräumt im Parkschild-Stil mit Info-Leiste (Bahnname, Stahl, Höhe, Teile), gruppierten Streckenteilen mit klaren Schienen-Symbolen statt Emojis und einer eindeutigen roten Taste „Schiene bauen“. Auf dem Handy bleibt mehr Blick auf die Strecke frei.",
+      "Leitung oder Kraftwerk: Die Leitung steht jetzt zuerst und zeigt ein Kabel mit Knotenpunkten; das Kraftwerk zeigt ein Gebäude mit Schornstein und kleinem Blitz. So greift man nicht mehr aus Versehen zum Kraftwerk.",
+      "Feedback Board: Über der Tafel im Park steht jetzt gut lesbar „Feedback Board“, und das Fenster heißt genauso.",
+    ],
+  },
+  {
     version: "0.142.0",
     at: "19. Dez 2026, 03:15 Uhr",
     title: "Diorama-Look mit feinen Kanten, Dach- und Straßendetails sowie tiefblauem Nachtmodus",

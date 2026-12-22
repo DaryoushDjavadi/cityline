@@ -219,7 +219,44 @@ const BUILDERS: Record<Exclude<ParkObject, "path">, () => Part[]> = {
 
 const cache = new Map<string, THREE.BufferGeometry>();
 
+/**
+ * 0.143: Stände waren neben den Besuchern und im Zu-Fuß-Modus viel zu klein. Tresen bleiben auf
+ * Tresenhöhe, alles darüber (Pfosten, Markise, Dach, Schild) wird gestreckt, damit das Dach deutlich
+ * über dem Kopf sitzt; die Grundfläche wächst leicht (bleibt innerhalb der Kachel).
+ */
+const BIG_STALLS = new Set(["food", "drink", "souvenir", "toilet"]);
+const STALL_TOP = 1.32;
+const STALL_SPREAD = 1.1;
+const stretched = new WeakMap<THREE.BufferGeometry, THREE.BufferGeometry>();
+
+function grownStall(source: THREE.BufferGeometry): THREE.BufferGeometry {
+  let out = stretched.get(source);
+  if (out) return out;
+  out = source.clone();
+  out.computeBoundingBox();
+  const box3 = out.boundingBox!;
+  const height = box3.max.y - Math.max(0, box3.min.y);
+  const keep = height * 0.55;
+  const k = (height * STALL_TOP - keep) / (height - keep);
+  const pos = out.getAttribute("position") as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i += 1) {
+    const y = pos.getY(i);
+    pos.setXYZ(i, pos.getX(i) * STALL_SPREAD, y > keep ? keep + (y - keep) * k : y, pos.getZ(i) * STALL_SPREAD);
+  }
+  pos.needsUpdate = true;
+  out.computeVertexNormals();
+  out.computeBoundingBox();
+  out.computeBoundingSphere();
+  stretched.set(source, out);
+  return out;
+}
+
 export function parkObjectGeometry(kind: Exclude<ParkObject, "path">): THREE.BufferGeometry {
+  const geo = baseParkObjectGeometry(kind);
+  return BIG_STALLS.has(kind) ? grownStall(geo) : geo;
+}
+
+function baseParkObjectGeometry(kind: Exclude<ParkObject, "path">): THREE.BufferGeometry {
   const external = externalParkGeometry(kind);
   if (external) return external;
   let geometry = cache.get(kind);

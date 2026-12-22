@@ -4,6 +4,7 @@
  * red warning sign over broken rides, a sign over habitats with a running Schaufütterung and the
  * mechanics walking to a ride, working on it and walking home (zoo.jobs). Nothing feeds back.
  */
+import { staffFigureParts } from "./staffFigure.ts";
 import * as THREE from "three";
 import {
   FLAT_INFO,
@@ -21,7 +22,7 @@ import {
   type MechJob,
   type ZooState,
 } from "../../../shared/src/index.ts";
-import { ballPart as ball, box, compose, cylPart as cyl } from "./models.ts";
+import { box, compose, cylPart as cyl } from "./models.ts";
 import { SIGN_ASPECT, makeSign } from "./staffLayer.ts";
 
 const HALF = (PARK_SIZE * PARK_TILE) / 2;
@@ -258,26 +259,27 @@ export class RideCareLayer {
 
   private mechanicFigure(): Mechanic {
     const group = new THREE.Group();
-    const body = new THREE.Mesh(compose([
-      box(-0.14, 0.28, 0, 0.22, 0.56, 0.22, 0x3a4a6a),
-      box(0.14, 0.28, 0, 0.22, 0.56, 0.22, 0x3a4a6a),
-      box(0, 0.86, 0, 0.5, 0.64, 0.3, 0xe8742a),
-      box(-0.34, 0.8, 0, 0.16, 0.5, 0.16, 0xe8742a),
-      box(0.34, 0.8, 0, 0.16, 0.5, 0.16, 0xe8742a),
-      box(0, 1.02, 0.17, 0.5, 0.07, 0.07, 0xfff0c8),
-      ball(0, 1.34, 0, 0.23, 0xe9cfa6),
-      cyl(0, 1.52, 0, 0.27, 0.13, 0xf2c22e),
-      ball(0, 1.54, 0, 0.21, 0xf2c22e, 0.1),
-      box(0, 1.47, 0.22, 0.3, 0.04, 0.16, 0xf2c22e),
-    ]), this.material);
+    // 0.143: real little figure — navy work trousers, orange shirt, yellow hard hat, tool belt with pouches.
+    const body = new THREE.Mesh(compose(staffFigureParts({
+      trousers: 0x2f3e5c,
+      shirt: 0xe8742a,
+      hat: { kind: "helmet", color: 0xf2c22e },
+      belt: 0x5a3e28,
+      extra: [
+        box(0, 1.1, 0.13, 0.46, 0.05, 0.02, 0xfff0c8),
+        box(-0.18, 0.7, 0.1, 0.1, 0.12, 0.07, 0x7a5434),
+        box(0.18, 0.7, 0.1, 0.1, 0.12, 0.07, 0x7a5434),
+        box(0, 0.6, 0.13, 0.3, 0.12, 0.02, 0x2f3e5c),
+      ],
+    })), this.material);
     body.castShadow = !this.low;
     group.add(body);
     // Toolbox in one hand, wrench in the other.
     const tool = new THREE.Group();
-    tool.add(new THREE.Mesh(compose([box(0, 0, 0, 0.1, 0.1, 0.62, 0x8e9aa6), cyl(0, 0, 0.34, 0.12, 0.1, 0x8e9aa6, { rx: Math.PI / 2 })]), this.material));
+    tool.add(new THREE.Mesh(compose([box(0, 0, 0, 0.07, 0.05, 0.5, 0xa8b2bc), box(0, 0, -0.14, 0.09, 0.07, 0.18, 0xc0392b), cyl(0, 0, 0.29, 0.09, 0.06, 0xa8b2bc, { rx: Math.PI / 2 }), box(0, 0, 0.36, 0.06, 0.07, 0.08, 0x2c2420)]), this.material));
     tool.position.set(0.44, 0.78, 0.18);
     group.add(tool);
-    group.add(new THREE.Mesh(compose([box(-0.44, 0.22, 0.08, 0.3, 0.2, 0.2, 0xd63b32), box(-0.44, 0.34, 0.08, 0.34, 0.04, 0.06, 0x3a2e26)]), this.material));
+    group.add(new THREE.Mesh(compose([box(-0.4, 0.5, 0.06, 0.3, 0.18, 0.16, 0xd63b32), box(-0.4, 0.6, 0.06, 0.32, 0.03, 0.17, 0xa82c25), box(-0.4, 0.66, 0.06, 0.04, 0.08, 0.04, 0x3a2e26), box(-0.4, 0.71, 0.06, 0.16, 0.03, 0.04, 0x3a2e26), box(-0.4, 0.5, 0.145, 0.06, 0.04, 0.01, 0xd8b45a)]), this.material));
     group.scale.setScalar(1.12);
     group.visible = false;
     this.root.add(group);

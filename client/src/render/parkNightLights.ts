@@ -201,8 +201,8 @@ export class ParkNightLights {
     for (const spot of lanterns) add(spot.x, 2.38, spot.z, 0xffc070, 3.2, 0, 0);
     layout.stalls.forEach((stall, i) => {
       const color = stall.kind === "food" ? 0xffb35c : stall.kind === "drink" ? 0x7fd6ff : 0xff9ad2;
-      add(stall.x, 2.3, stall.z, color, 4.2, i * 0.37, 0);
-      add(stall.x + 0.6, 1.5, stall.z + 0.6, 0xfff0c8, 2.4, i * 0.11, 0.15);
+      add(stall.x, 2.95, stall.z, color, 4.6, i * 0.37, 0);
+      add(stall.x + 0.66, 1.75, stall.z + 0.66, 0xfff0c8, 2.4, i * 0.11, 0.15);
     });
     if (layout.entrance) {
       const { x, z, facing } = layout.entrance;
@@ -246,7 +246,7 @@ export class ParkNightLights {
       const sph: number[] = [];
       food.forEach((stall, i) => {
         for (let k = 0; k < 4; k += 1) {
-          sp.push(stall.x + 0.4, 2.6, stall.z - 0.3);
+          sp.push(stall.x + 0.44, 3.35, stall.z - 0.33);
           sph.push(k / 4 + i * 0.13);
         }
       });

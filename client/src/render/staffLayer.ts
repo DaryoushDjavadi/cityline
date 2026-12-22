@@ -6,6 +6,7 @@
 import * as THREE from "three";
 import { PARK_SIZE, PARK_TILE, TILE, isTraining, listStaff, litterTargets, staffLabel, walkable, type ZooState } from "../../../shared/src/index.ts";
 import { ballPart as ball, box, compose, cylPart as cyl, buildPersonModels, type Part } from "./models.ts";
+import { staffFigureParts } from "./staffFigure.ts";
 import { clampSignRect, ownerOnScreen, signWouldMislead, type SignInset } from "./staffSignClip.ts";
 
 const HALF = (PARK_SIZE * PARK_TILE) / 2;
@@ -271,21 +272,20 @@ export class StaffLayer {
     const lane = this.janitors.length;
     // Distinctive handyman: green overalls, bright yellow high-vis vest with pale stripes, red cap, broom in the hand.
     const group = new THREE.Group();
-    const body = new THREE.Mesh(compose([
-      box(-0.14, 0.28, 0, 0.22, 0.56, 0.22, 0x2d8a4c),
-      box(0.14, 0.28, 0, 0.22, 0.56, 0.22, 0x2d8a4c),
-      box(0, 0.86, 0, 0.5, 0.64, 0.3, 0x2d8a4c),
-      box(-0.34, 0.8, 0, 0.16, 0.5, 0.16, 0x2d8a4c),
-      box(0.34, 0.8, 0, 0.16, 0.5, 0.16, 0x2d8a4c),
-      box(0, 0.88, 0.03, 0.54, 0.5, 0.34, 0xf2c43a),
-      box(0, 0.72, 0.2, 0.52, 0.07, 0.08, 0xfff6d8),
-      box(0, 1.02, 0.2, 0.52, 0.07, 0.08, 0xfff6d8),
-      box(0, 0.88, 0.2, 0.08, 0.46, 0.06, 0xfff6d8),
-      ball(0, 1.34, 0, 0.23, 0xe9cfa6),
-      cyl(0, 1.5, 0, 0.26, 0.12, 0xd63b32),
-      ball(0, 1.52, 0, 0.2, 0xd63b32, 0.1),
-      box(0, 1.46, 0.22, 0.28, 0.04, 0.16, 0xd63b32),
-    ]), this.material);
+    // 0.143: real little figure — green work trousers and shirt, high-vis vest with reflective stripes, red cap.
+    const body = new THREE.Mesh(compose(staffFigureParts({
+      trousers: 0x2d6a44,
+      shirt: 0x2d8a4c,
+      hat: { kind: "cap", color: 0xd63b32 },
+      extra: [
+        box(0, 0.97, 0.01, 0.47, 0.4, 0.28, 0xf2c43a),
+        box(0, 0.86, 0.15, 0.47, 0.05, 0.02, 0xfff6d8),
+        box(0, 1.04, 0.15, 0.47, 0.05, 0.02, 0xfff6d8),
+        box(0, 0.86, -0.15, 0.47, 0.05, 0.02, 0xfff6d8),
+        box(0.12, 1.08, 0.155, 0.08, 0.05, 0.01, 0xffffff),
+        cyl(-0.31, 0.72, 0.05, 0.09, 0.14, 0xe9e4d6),
+      ],
+    })), this.material);
     body.castShadow = !this.low;
     group.add(body);
     const broom = new THREE.Group();
