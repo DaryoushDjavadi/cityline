@@ -237,3 +237,16 @@ export function parkDockIcon(kind: string, size = 20): string {
   if (!body) return toolIcon(kind, size);
   return `<svg class="ic ic-line" viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
 }
+
+/** 0.146: Parkschild two-tone cargo & logistics SVGs (zero emojis). */
+const CARGO_ICONS: Record<string, string> = {
+  wood: `<rect x="3.5" y="13.5" width="17" height="4.5" rx="2" fill="#a86f38"/><rect x="5" y="9" width="14" height="4.5" rx="2" fill="#c48a4c"/><circle cx="5.8" cy="15.8" r="1.4" fill="#e6c896"/><circle cx="7.2" cy="11.2" r="1.4" fill="#e6c896"/>`,
+  steel: `<path d="M4 7h16v3H4zM7 10h10v4H7zM4 14h16v3H4z" fill="#7c96b0"/><path d="M6 8.5h12" fill="none" stroke="#c8d9e8" stroke-width="1.2"/>`,
+  food: `<rect x="4" y="10" width="16" height="9.5" rx="1.8" fill="#c79553"/><path d="M4 14.5h16" fill="none"/><circle cx="9" cy="8.5" r="2.6" fill="#6fa442"/><circle cx="14.5" cy="8.8" r="2.4" fill="#e29838"/>`,
+  goods: `<path d="M4.5 9 12 5l7.5 4v8.5L12 21l-7.5-3.5Z" fill="#c9683b"/><path d="M4.5 9 12 12.5 19.5 9M12 12.5V21" fill="none" stroke="#f2e8cf" stroke-width="1.5"/>`,
+  truck: `<rect x="2.5" y="7" width="11.5" height="9" rx="1.4" fill="#e2b15a"/><path d="M14 9.5h4.2l2.3 3.2V16H14Z" fill="#265441"/><rect x="15.5" y="11" width="3.2" height="2.2" fill="#c8dde6" stroke="none"/><circle cx="7" cy="17.2" r="2.1" fill="#3a2a1e"/><circle cx="17.2" cy="17.2" r="2.1" fill="#3a2a1e"/>`,
+};
+
+export function cargoIcon(kind: string, size = 18): string {
+  return svg(CARGO_ICONS[kind] ?? CARGO_ICONS.goods, size);
+}

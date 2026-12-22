@@ -37,6 +37,7 @@ export const COST = {
   tierpark: 12000,
   tourism: 10000,
   parking: 1500,
+  logistics: 3600,
 } as const;
 
 export const DIRS = [

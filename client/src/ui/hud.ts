@@ -24,6 +24,7 @@ import {
 import { playSfx } from "../audio/sfx.ts";
 import { paintMapPreview } from "../render/mapPreview.ts";
 import { mountBuildMenu } from "./buildMenu.ts";
+import { cargoIcon } from "./icons.ts";
 import type { PatchNote } from "./changelog.ts";
 import { isCompactHud, mountHudLayout, onCompactHudChange } from "./layout.ts";
 import { profileInitial, type PlayerProfile, type ProfileStats } from "./profiles.ts";
@@ -69,6 +70,7 @@ export type ToolId =
   | "tierpark"
   | "tourism"
   | "parking"
+  | "logistics"
   | "bulldoze";
 
 export interface RoomCard {
@@ -107,13 +109,50 @@ export interface RosterPlayer {
   following?: boolean;
 }
 
-export type InspectKind = "field" | "home" | "work" | "car" | "power" | "water" | "airport" | "harbor" | "farm" | "mine" | "lumber";
+export type InspectKind = "field" | "home" | "work" | "car" | "power" | "water" | "airport" | "harbor" | "farm" | "mine" | "lumber" | "logistics" | "truck";
 
 export interface InspectStat {
-  icon: "people" | "family" | "car" | "bolt" | "drop" | "book" | "home" | "work" | "food" | "plane" | "boat";
+  icon: "people" | "family" | "car" | "bolt" | "drop" | "book" | "home" | "work" | "food" | "plane" | "boat" | "truck" | "box";
   label: string;
   value: string;
   tone?: "good" | "bad";
+}
+
+export interface InspectLogisticsTruckRow {
+  id: number;
+  plate: string;
+  driverName: string;
+  cargo: "wood" | "steel" | "food" | "goods";
+  orderTitle: string;
+  route: string;
+  cargoText: string;
+}
+
+export interface InspectLogistics {
+  drivers: number;
+  maxDrivers: number;
+  hireCost: number;
+  canHire: boolean;
+  canFire: boolean;
+  hint: string;
+  trucks: InspectLogisticsTruckRow[];
+}
+
+export interface InspectTruckCard {
+  id: number;
+  plate: string;
+  driverName: string;
+  depotCell: number;
+  cargo: "wood" | "steel" | "food" | "goods";
+  cargoLabel: string;
+  loadedText: string;
+  orderTitle: string;
+  fromLabel: string;
+  toLabel: string;
+  phaseLabel: string;
+  progress: number;
+  effectLabel: string;
+  following: boolean;
 }
 
 export interface InspectPerson {
@@ -171,6 +210,9 @@ export interface InspectView {
   hires: InspectHire[];
   tracks?: InspectTrack[];
   trade?: InspectTrade[];
+  supplyLine?: { text: string; boosted: boolean } | null;
+  logistics?: InspectLogistics | null;
+  truck?: InspectTruckCard | null;
   note: string | null;
   budget: number | null;
   gift: string | null;
@@ -199,6 +241,10 @@ export interface HudControls {
   onHire: (home: number, slot: number) => void;
   onTourismTrack?: (home: number, slot: number, role: "janitor" | "artist" | "mascot" | "ranger") => void;
   onTrade: (deal: string) => void;
+  onLogistics?: (action: "hire" | "fire") => void;
+  onSelectTruck?: (id: number) => void;
+  onFollowTruck?: (id: number) => void;
+  onFocusDepot?: (cell: number) => void;
   onCloseInspect: () => void;
   onStartLevel: (id: number) => void;
   onStartLevelCoop: (id: number) => void;
@@ -1635,6 +1681,36 @@ export function createHud(events: HudControls): Hud {
       const trackRows = view.tracks ?? [];
       tracks.hidden = trackRows.length === 0;
       tracks.replaceChildren(...trackRows.map((row) => trackRow(row, (role) => events.onTourismTrack?.(row.home, row.slot, role))));
+      let logiHost = inspector.querySelector<HTMLElement>("#insp-logistics");
+      if (!logiHost) {
+        logiHost = document.createElement("div");
+        logiHost.id = "insp-logistics";
+        stats.after(logiHost);
+      }
+      const logiNodes: HTMLElement[] = [];
+      if (view.supplyLine) {
+        logiNodes.push(supplyChainBanner(view.supplyLine.text, view.supplyLine.boosted));
+      }
+      if (view.logistics) {
+        logiNodes.push(
+          logisticsDepotPanel(
+            view.logistics,
+            (act) => events.onLogistics?.(act),
+            (id) => events.onSelectTruck?.(id),
+          ),
+        );
+      }
+      if (view.truck) {
+        logiNodes.push(
+          truckDetailPanel(
+            view.truck,
+            (id) => events.onFollowTruck?.(id),
+            (cell) => events.onFocusDepot?.(cell),
+          ),
+        );
+      }
+      logiHost.hidden = logiNodes.length === 0;
+      logiHost.replaceChildren(...logiNodes);
       const deals = view.trade ?? [];
       trade.hidden = deals.length === 0;
       trade.replaceChildren(...(deals.length === 0 ? [] : tradePanel(deals, (id) => events.onTrade(id))));
@@ -1759,6 +1835,112 @@ function tradePanel(deals: InspectTrade[], onTrade: (id: string) => void): HTMLE
     nodes.push(block);
   }
   return nodes;
+}
+
+function supplyChainBanner(text: string, boosted: boolean): HTMLElement {
+  const el = document.createElement("div");
+  el.className = boosted ? "insp-supply-line boosted" : "insp-supply-line";
+  el.innerHTML = `${cargoIcon("truck", 16)}<span></span>`;
+  el.querySelector("span")!.textContent = text;
+  return el;
+}
+
+function logisticsDepotPanel(
+  info: InspectLogistics,
+  onAction: (action: "hire" | "fire") => void,
+  onSelectTruck: (id: number) => void,
+): HTMLElement {
+  const wrap = document.createElement("section");
+  wrap.className = "insp-logistics";
+
+  const head = document.createElement("div");
+  head.className = "insp-logi-head";
+  const hint = document.createElement("span");
+  hint.textContent = info.hint;
+  head.append(hint);
+
+  const actions = document.createElement("div");
+  actions.className = "insp-logi-actions";
+  const hireBtn = document.createElement("button");
+  hireBtn.type = "button";
+  hireBtn.className = "insp-logi-btn primary";
+  hireBtn.dataset.action = "hire-driver";
+  hireBtn.textContent = info.drivers >= info.maxDrivers ? "Alle 4 Fahrer besetzt" : `+ Fahrer einstellen (${info.hireCost} €)`;
+  hireBtn.disabled = !info.canHire;
+  hireBtn.addEventListener("click", () => onAction("hire"));
+
+  const fireBtn = document.createElement("button");
+  fireBtn.type = "button";
+  fireBtn.className = "insp-logi-btn";
+  fireBtn.dataset.action = "fire-driver";
+  fireBtn.textContent = "− Entlassen";
+  fireBtn.disabled = !info.canFire;
+  fireBtn.addEventListener("click", () => onAction("fire"));
+  actions.append(hireBtn, fireBtn);
+  wrap.append(head, actions);
+
+  if (info.trucks.length > 0) {
+    const list = document.createElement("div");
+    list.className = "insp-logi-trucks";
+    for (const tr of info.trucks) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "insp-logi-truck-row";
+      btn.dataset.truckId = String(tr.id);
+      btn.innerHTML = `${cargoIcon(tr.cargo, 18)}<div><b></b><span></span></div><em></em>`;
+      btn.querySelector("b")!.textContent = `${tr.plate} · ${tr.driverName}`;
+      btn.querySelector("span")!.textContent = `${tr.orderTitle} (${tr.route})`;
+      btn.querySelector("em")!.textContent = tr.cargoText;
+      btn.addEventListener("click", () => onSelectTruck(tr.id));
+      list.append(btn);
+    }
+    wrap.append(list);
+  }
+  return wrap;
+}
+
+function truckDetailPanel(
+  card: InspectTruckCard,
+  onFollow: (id: number) => void,
+  onFocusDepot: (cell: number) => void,
+): HTMLElement {
+  const wrap = document.createElement("section");
+  wrap.className = "insp-truck-card";
+
+  const cargoRow = document.createElement("div");
+  cargoRow.className = "insp-truck-cargo";
+  cargoRow.innerHTML = `${cargoIcon(card.cargo, 22)}<div><b></b><span></span></div>`;
+  cargoRow.querySelector("b")!.textContent = card.loadedText;
+  cargoRow.querySelector("span")!.textContent = `${card.orderTitle} · ${card.phaseLabel}`;
+
+  const routeRow = document.createElement("div");
+  routeRow.className = "insp-truck-route";
+  routeRow.innerHTML = `<span></span><div class="insp-truck-bar"><i style="width:${Math.round(card.progress * 100)}%"></i></div>`;
+  routeRow.querySelector("span")!.textContent = `${card.fromLabel} → ${card.toLabel} (${Math.round(card.progress * 100)} %)`;
+
+  const effect = document.createElement("div");
+  effect.className = "insp-truck-effect";
+  effect.textContent = card.effectLabel;
+
+  const actions = document.createElement("div");
+  actions.className = "insp-truck-actions";
+  const followBtn = document.createElement("button");
+  followBtn.type = "button";
+  followBtn.className = card.following ? "insp-logi-btn active" : "insp-logi-btn primary";
+  followBtn.dataset.action = "follow-truck";
+  followBtn.textContent = card.following ? "Folgen stoppen" : "LKW verfolgen";
+  followBtn.addEventListener("click", () => onFollow(card.id));
+
+  const depotBtn = document.createElement("button");
+  depotBtn.type = "button";
+  depotBtn.className = "insp-logi-btn";
+  depotBtn.dataset.action = "focus-depot";
+  depotBtn.textContent = "Zur Spedition";
+  depotBtn.addEventListener("click", () => onFocusDepot(card.depotCell));
+
+  actions.append(followBtn, depotBtn);
+  wrap.append(cargoRow, routeRow, effect, actions);
+  return wrap;
 }
 
 function tradeChip(text: string): HTMLElement {
@@ -2224,6 +2406,7 @@ function mark(kind: InspectKind): string {
   if (kind === "lumber") return glyph("work");
   if (kind === "airport") return glyph("plane");
   if (kind === "harbor") return glyph("boat");
+  if (kind === "logistics" || kind === "truck") return glyph("truck");
   return glyph("book");
 }
 
@@ -2240,6 +2423,8 @@ function glyph(icon: InspectStat["icon"] | "people"): string {
     food: `<path d="M12 3c2.4 3.2 4 6 4 8.4A4 4 0 0 1 8 11.4C8 9 9.6 6.2 12 3Z"/><path d="M12 21V12"/>`,
     plane: `<path d="M3 13.5 12 11l9 2.5-9 2.5Z"/><path d="M12 4v16"/><path d="M8 18h8"/>`,
     boat: `<path d="M4 14h16l-2 4H6Z"/><path d="M7 14V9h4v5"/><path d="M12 14V7h5v7"/>`,
+    truck: `<rect x="2.5" y="7" width="11.5" height="9" rx="1.4"/><path d="M14 9.5h4.2l2.3 3.2V16H14Z"/><circle cx="7" cy="17.2" r="2"/><circle cx="17.2" cy="17.2" r="2"/>`,
+    box: `<path d="M4.5 9 12 5l7.5 4v8.5L12 21l-7.5-3.5Z"/><path d="M4.5 9 12 12.5 19.5 9M12 12.5V21"/>`,
   };
   return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${paths[icon] ?? paths.book}</svg>`;
 }

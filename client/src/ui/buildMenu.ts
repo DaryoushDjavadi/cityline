@@ -1,7 +1,7 @@
 import { BUILDINGS, COST, RAIL_COST, RAIL_COST_WATER, RAIL_STATION_COST, SERVICES as SERVICE_INFO, ServiceKind } from "../../../shared/src/index.ts";
 import type { ToolId } from "./hud.ts";
 
-export type BuildCategoryId = "roads" | "homes" | "work" | "utility" | "city" | "zoo";
+export type BuildCategoryId = "zones" | "logistics" | "infra" | "services";
 
 export interface BuildItem {
   tool: ToolId;
@@ -43,6 +43,8 @@ const ICONS: Record<string, string> = {
   factory: `<path d="M3 20v-9l5 3v-3l5 3v-3l5 3V5h3v15Z"/><path d="M7 17h2M12 17h2"/>`,
   plant: `<path d="M3 20h18"/><path d="M5 20V9h3v11"/><path d="M10 20v-7l5-3v3l5-3v10"/><path d="M6.5 6c0-1 .8-1.6 1.6-1.6s1.4-.8 2.4-.8"/>`,
   lumber: `<path d="M8 20v-4M8 4 4 12h2.5L3.5 16h9L9.5 12H12Z"/><path d="M14 20l6-12"/><path d="M15.5 7.5 19.5 5l1.5 3-3.5 2.5Z"/>`,
+  mine: `<path d="M4 19 10 6l4 5 2-3 4 11Z"/><path d="M9.5 19v-4.5a2.5 2.5 0 0 1 5 0V19"/>`,
+  logistics: `<rect x="2.5" y="7" width="11.5" height="9" rx="1.4"/><path d="M14 9.5h4.2l2.3 3.2V16H14Z"/><circle cx="7" cy="17.2" r="2"/><circle cx="17.2" cy="17.2" r="2"/>`,
   farm: `<path d="M12 21V9"/><path d="M12 9c-2.4 0-3.5-1.8-3.5-4 2.2 0 3.5 1.6 3.5 4Zm0 0c2.4 0 3.5-1.8 3.5-4-2.2 0-3.5 1.6-3.5 4Z"/><path d="M12 14c-2.4 0-3.5-1.8-3.5-4 2.2 0 3.5 1.6 3.5 4Zm0 0c2.4 0 3.5-1.8 3.5-4-2.2 0-3.5 1.6-3.5 4Z"/><path d="M12 19c-2.4 0-3.5-1.8-3.5-4 2.2 0 3.5 1.6 3.5 4Zm0 0c2.4 0 3.5-1.8 3.5-4-2.2 0-3.5 1.6-3.5 4Z"/>`,
   road: `<path d="M8 3 5 21M16 3l3 18"/><path d="M12 4v3M12 10.5v3M12 17v3"/>`,
   rail: `<rect x="3" y="5" width="18" height="5" rx="2.5"/><path d="M7 5v5M12 5v5M17 5v5"/><path d="M2.5 12h19"/><path d="M6 12v8M18 12v8M3 20h18"/>`,
@@ -113,95 +115,82 @@ const service = (tool: ToolId, kind: number, label: string, needs: string[], blu
 };
 
 /**
- * Slim city toolbar (hotkeys 1–6). Advanced buildings appear with city rank;
- * level mode shows the full set. Erlebnispark tab is intentionally unchanged.
+ * 0.146: Clear 4-tab city toolbar (hotkeys 1–4) — fits 375 px without clipping:
+ * 1. Zonen (Wohnen, Gewerbe, Industrie)
+ * 2. Logistik (Holzfäller, Bauernhof, Bergwerk, Spedition)
+ * 3. Verkehr (Straße, Leitung vor Kraftwerk, Wasser, Schiene, Hafen/Flughafen, Gelände/Abriss)
+ * 4. Dienste (Park, Bildung, Sicherheit, Tourismus, Erlebnispark, Wahrzeichen)
  */
 export const BUILD_MENU: BuildCategory[] = [
   {
-    id: "roads",
-    label: "Verkehr",
-    icon: "road",
-    blurb: "Straßen, Einschienenbahn, Abriss, Aufschütten und Gelände formen (Einebenen / Anheben).",
-    items: [
-      { tool: "road", label: "Straße", name: "Straße", cost: COST.road, per: "pro Feld", blurb: "Gerade oder mit einer rechtwinkligen Ecke ziehen. Über Wasser wird die Straße zur Brücke (teurer pro Feld). Jedes Gebäude braucht eine Straße direkt daneben.", needs: ["Freies Land oder Wasser"] },
-      { tool: "bulldoze", label: "Abriss", name: "Abriss", cost: 0, blurb: "Felder abreißen (ziehen geht auch). Gebäude geben einen Teil der Kosten zurück.", needs: [] },
-      { tool: "fill", label: "Aufschütten", name: "Aufschütten", cost: COST.fill, per: "pro Feld", blurb: "Macht ein blaues Wasserfeld zu Land.", needs: ["Wasserfeld"] },
-      { tool: "flatten", label: "Einebenen", name: "Einebenen", cost: COST.flatten, per: "pro Feld", blurb: "Macht unebenes Land flach wie ein Baupad — gut für Straßen und Häuser an Hängen.", needs: ["Land", "kein Strand"] },
-      { tool: "raise", label: "Anheben", name: "Anheben", cost: COST.raise, per: "pro Feld / Stufe", blurb: "Hebt ein Landfeld um eine Stufe an (max. 5). Ziehen formt eine Fläche. Die Stufe wird eben.", needs: ["Land", "kein Strand"] },
-      { tool: "rail", label: "Gleis", name: "Einschienenbahn-Gleis", cost: RAIL_COST, per: `pro Feld (Wasser ${RAIL_COST_WATER} €)`, group: "Einschienenbahn", blurb: "Gleis auf Stelzen: gerade oder mit einer Ecke ziehen. Fährt über Straßen, Häuser und Wasser. Jede Strecke bleibt eine Linie ohne Abzweig; schließt du sie zum Ring, fährt der Zug im Kreis. Rechtsklick reißt Gleis ab.", needs: ["Beliebiges Feld", "nicht unter Wahrzeichen"] },
-      { tool: "railstation", label: "Haltestelle", name: "Haltestelle", cost: RAIL_STATION_COST, group: "Einschienenbahn", blurb: "Auf ein Gleisfeld setzen. Ab zwei Haltestellen an einem Gleis pendelt ein gemächlicher Zug und hält überall. Bewohner im Umkreis von 4 Feldern fahren mit und zahlen Fahrkarten, rundherum sind die Menschen zufriedener und die Straßen leerer.", needs: ["Auf Gleis", "festen Boden (kein Wasser)"] },
-      { tool: "railerase", label: "Gleis weg", name: "Gleis abreißen", cost: 0, group: "Einschienenbahn", blurb: "Ziehen reißt Gleis ab. Eine Haltestelle verschwindet zuerst, beim zweiten Mal das Gleis darunter. Gibt einen Teil des Geldes zurück.", needs: [] },
-    ],
-  },
-  {
-    id: "homes",
-    label: "Wohnen",
+    id: "zones",
+    label: "Zonen",
     icon: "homes",
-    blurb: "Erst das kleine Haus. Dichtere Wohnformen kommen mit dem Stadt-Rang dazu.",
+    blurb: "Wohnen, Gewerbe und Industrie — größere Gebäude schalten sich mit dem Stadt-Rang frei.",
     items: [
       building("cottage", "Haus", "Wohnen", "Platz für eine Familie. Günstiger Start für jede Siedlung."),
+      building("shop", "Laden", "Gewerbe", "Kleines Gewerbe mit ersten Jobs. Profitiert von Farm- & Waren-Lieferungen."),
+      building("workshop", "Werkstatt", "Industrie", "Kleine Industrie, schafft einfache Jobs und Waren."),
       { ...building("apartments", "Mehrfam.", "Wohnen", "Mehrere Familien auf einem Feld."), fromRank: 2 },
-      { ...building("tower", "Hochhaus", "Wohnen", "Viele Einwohner auf kleiner Fläche."), fromRank: 4 },
-    ],
-  },
-  {
-    id: "work",
-    label: "Arbeit",
-    icon: "industry",
-    blurb: "Laden und Werkstatt reichen am Anfang. Größere Betriebe schalten sich mit dem Rang frei.",
-    items: [
-      building("lumber", "Holzfäller", "Industrie", "Arbeiter fällen Bäume und liefern Holz für Häuser & Gebäude. Mit Sägewerk verarbeiten sie Bauholz (+15 % für nahe Fabriken).", ["Straße daneben", "Bäume in der Nähe = mehr Ertrag", "Kein Holz nötig"]),
-      building("shop", "Laden", "Gewerbe", "Kleines Gewerbe mit ersten Jobs."),
-      building("workshop", "Werkstatt", "Industrie", "Kleine Industrie, schafft einfache Jobs."),
       { ...building("office", "Büro", "Gewerbe", "Mehr Jobs, gut für gebildete Bewohner."), fromRank: 2 },
-      { ...building("factory", "Fabrik", "Industrie", "Mehr Industrie-Jobs und Waren."), fromRank: 2 },
+      { ...building("factory", "Fabrik", "Industrie", "Mehr Industrie-Jobs und Waren. Holz & Stahl aus Speditionen geben +18 % Bonus."), fromRank: 2 },
+      { ...building("tower", "Hochhaus", "Wohnen", "Viele Einwohner auf kleiner Fläche."), fromRank: 4 },
       { ...building("mall", "Kaufhaus", "Gewerbe", "Großes Gewerbe mit vielen Stellen."), fromRank: 4 },
       { ...building("plant", "Anlage", "Industrie", "Große Industrieanlage mit vielen Stellen."), fromRank: 4 },
     ],
   },
   {
-    id: "utility",
-    label: "Versorgung",
-    icon: "utility",
-    blurb: "Strom und Wasser: Werk bauen, dann eine Versorgungsleitung bis zu den Häusern ziehen.",
+    id: "logistics",
+    label: "Logistik",
+    icon: "logistics",
+    blurb: "Rohstoffe fördern und per Spedition & LKW direkt zu Fabriken, Gewerbe, Park und Hafen fahren.",
     items: [
-      { tool: "line", label: "Leitung", name: "Versorgungsleitung", cost: COST.line, per: "pro Feld", group: "Strom", blurb: "Eine Leitung für Strom und Wasser: vom Kraftwerk oder Wasserwerk zu den Häusern ziehen, gerade oder mit einer Ecke, auch über Straßen und Wasser. Rechtsklick entfernt nur die Leitung.", needs: ["Beginnt am Kraftwerk, Wasserwerk oder an einer Leitung"] },
-      service("power", ServiceKind.Power, "Kraftwerk", ["Freies Land", "danach Leitung ziehen"], undefined, "Strom"),
-      service("water", ServiceKind.Water, "Wasserwerk", ["Freies Land", "danach Leitung ziehen"], undefined, "Wasser"),
-      // 0.138.1: Laterne was dropped from the menu in 0.80 by mistake (only the tool behind it stayed).
-      service("lamp", ServiceKind.Lamp, "Laterne", ["Auf Straße oder Leitung", "oder direkt an der Straße", "Leitet Strom weiter"], "Leuchtet nachts warm und hellt die Straße drumherum auf. Auf Straße, Stromleitung oder einem Feld direkt an der Straße.", "Licht"),
+      service("logistics", ServiceKind.Logistics, "Spedition", ["Straße direkt daneben", "Fahrer im Infofenster einstellen"], undefined, "Logistik"),
+      building("lumber", "Holzfäller", "Rohstoffe", "Liefert Holz für Gebäude & Fabriken. Mit Sägewerk +15 % für nahe Fabriken.", ["Straße daneben", "Bäume in der Nähe = mehr Ertrag", "Kein Holz nötig"]),
+      building("farm", "Bauernhof", "Rohstoffe", "Liefert Lebensmittel für die Stadt & Gewerbe (+18 % per LKW).", ["Straße daneben", "Arbeiter", "Strom & Wasser = mehr Ertrag"]),
+      building("mine", "Bergwerk", "Rohstoffe", "Fördert Erz & schmilzt Stahl für Fabriken, Achterbahnen & Export.", ["Straße daneben", "Arbeiter", "Ofen zum Einschmelzen"]),
     ],
   },
   {
-    id: "city",
-    label: "Stadt",
-    icon: "civic",
-    blurb: "Hof, Schule, Klinik, Park und Polizei zuerst. Handel, Uni und Wahrzeichen folgen mit dem Rang.",
+    id: "infra",
+    label: "Verkehr",
+    icon: "road",
+    blurb: "Straßen, Versorgungsleitungen, Werke, Schiene, Häfen, Gelände und Abriss.",
     items: [
-      building("farm", "Bauernhof", "Nahrung", "Erzeugt Nahrung mit Arbeitern. Im Infofenster Tiere kaufen oder den Hof verbessern.", ["Straße daneben", "Arbeiter", "Strom & Wasser = mehr Ertrag"]),
-      building("mine", "Bergwerk", "Stahl", "Arbeiter fördern Erz. Mit Schmelzofen wird daraus Stahl für Achterbahn-Schienen und mehr.", ["Straße daneben", "Arbeiter", "Ofen zum Einschmelzen"]),
-      service("school", ServiceKind.School, "Schule", CIVIC_NEEDS),
-      service("clinic", ServiceKind.Clinic, "Klinik", CIVIC_NEEDS),
-      service("park", ServiceKind.Park, "Park", ["Straße direkt daneben"]),
-      service("parking", ServiceKind.Parking, "Parkplatz", ["Straße direkt daneben"], "Acht Stellplätze. Ohne Parkplatz kreisen Autos mit Warnsymbol und hupen."),
-      service("police", ServiceKind.Police, "Polizei", CIVIC_NEEDS),
-      { ...service("fire", ServiceKind.Fire, "Feuerwehr", CIVIC_NEEDS), fromRank: 2 },
-      { ...service("harbor", ServiceKind.Harbor, "Hafen", ["Meeresküste", "Straße, Strom, Wasser"], "Direkt an die Meeresküste, auf Sand oder Land. Der Steg ragt ins Wasser. Bringt Handel und Lieferungen."), fromRank: 2 },
-      { ...service("airport", ServiceKind.Airport, "Flughafen", ["Viel freie Fläche", "Straße, Strom, Wasser"], "Schneller Handel, wenig Kapazität. Logistik-Verbund mit einem nahen Hafen."), fromRank: 3 },
-      { ...service("university", ServiceKind.University, "Uni", CIVIC_NEEDS), fromRank: 3 },
-      { ...service("tourism", ServiceKind.Tourism, "Tourismus", CIVIC_NEEDS, "Bewohner hier ausbilden. Danach stehen sie als Reserve im Erlebnispark bereit."), fromRank: 3 },
+      { tool: "road", label: "Straße", name: "Straße", cost: COST.road, per: "pro Feld", group: "Straße", blurb: "Gerade oder mit einer rechtwinkligen Ecke ziehen. Über Wasser wird die Straße zur Brücke.", needs: ["Freies Land oder Wasser"] },
+      { tool: "line", label: "Leitung", name: "Versorgungsleitung", cost: COST.line, per: "pro Feld", group: "Netze", blurb: "Eine Leitung für Strom und Wasser: vom Kraftwerk oder Wasserwerk zu den Häusern ziehen.", needs: ["Beginnt am Werk oder an einer Leitung"] },
+      service("power", ServiceKind.Power, "Kraftwerk", ["Freies Land", "danach Leitung ziehen"], undefined, "Netze"),
+      service("water", ServiceKind.Water, "Wasserwerk", ["Freies Land", "danach Leitung ziehen"], undefined, "Netze"),
+      service("lamp", ServiceKind.Lamp, "Laterne", ["Auf Straße oder Leitung", "Leitet Strom weiter"], "Leuchtet nachts warm und hellt die Straße drumherum auf.", "Netze"),
+      service("parking", ServiceKind.Parking, "Parkplatz", ["Straße direkt daneben"], "Acht Stellplätze. Autos parken hier statt zu kreisen und zu hupen.", "Straße"),
+      { tool: "rail", label: "Gleis", name: "Einschienenbahn-Gleis", cost: RAIL_COST, per: `pro Feld (Wasser ${RAIL_COST_WATER} €)`, group: "Schiene", blurb: "Gleis auf Stelzen über Straßen, Häuser und Wasser.", needs: ["Beliebiges Feld", "nicht unter Wahrzeichen"] },
+      { tool: "railstation", label: "Haltestelle", name: "Haltestelle", cost: RAIL_STATION_COST, group: "Schiene", blurb: "Auf ein Gleisfeld setzen. Ab zwei Haltestellen pendelt ein Zug.", needs: ["Auf Gleis", "festen Boden"] },
+      { tool: "railerase", label: "Gleis weg", name: "Gleis abreißen", cost: 0, group: "Schiene", blurb: "Ziehen reißt Haltestelle oder Gleis ab.", needs: [] },
+      { ...service("harbor", ServiceKind.Harbor, "Hafen", ["Meeresküste", "Straße, Strom, Wasser"], "Direkt an die Meeresküste. Export-Ziel für Speditionen & Handel.", "Handel"), fromRank: 2 },
+      { ...service("airport", ServiceKind.Airport, "Flughafen", ["Viel freie Fläche", "Straße, Strom, Wasser"], "Schneller Handel & Export-Ziel für Speditionen.", "Handel"), fromRank: 3 },
+      { tool: "fill", label: "Aufschütten", name: "Aufschütten", cost: COST.fill, per: "pro Feld", group: "Gelände", blurb: "Macht ein blaues Wasserfeld zu Land.", needs: ["Wasserfeld"] },
+      { tool: "flatten", label: "Einebenen", name: "Einebenen", cost: COST.flatten, per: "pro Feld", group: "Gelände", blurb: "Macht unebenes Land flach wie ein Baupad.", needs: ["Land", "kein Strand"] },
+      { tool: "raise", label: "Anheben", name: "Anheben", cost: COST.raise, per: "pro Feld / Stufe", group: "Gelände", blurb: "Hebt ein Landfeld um eine Stufe an (max. 5).", needs: ["Land", "kein Strand"] },
+      { tool: "bulldoze", label: "Abriss", name: "Abriss", cost: 0, group: "Gelände", blurb: "Felder abreißen (ziehen geht auch). Gebäude geben einen Teil der Kosten zurück.", needs: [] },
+    ],
+  },
+  {
+    id: "services",
+    label: "Dienste",
+    icon: "civic",
+    blurb: "Parks, Bildung, Sicherheit, Tourismus, Erlebnispark und Wahrzeichen.",
+    items: [
+      service("park", ServiceKind.Park, "Park", ["Straße direkt daneben"], undefined, "Freizeit"),
+      service("school", ServiceKind.School, "Schule", CIVIC_NEEDS, undefined, "Bildung"),
+      service("clinic", ServiceKind.Clinic, "Klinik", CIVIC_NEEDS, undefined, "Dienste"),
+      service("police", ServiceKind.Police, "Polizei", CIVIC_NEEDS, undefined, "Dienste"),
+      service("tierpark", ServiceKind.Tierpark, "Erlebnispark", ["3×3 Felder", "Straße an einer Seite", "Einmal pro Stadt"], undefined, "Freizeit"),
+      { ...service("fire", ServiceKind.Fire, "Feuerwehr", CIVIC_NEEDS, undefined, "Dienste"), fromRank: 2 },
+      { ...service("university", ServiceKind.University, "Uni", CIVIC_NEEDS, undefined, "Bildung"), fromRank: 3 },
+      { ...service("tourism", ServiceKind.Tourism, "Tourismus", CIVIC_NEEDS, "Bewohner hier ausbilden. Danach stehen sie als Reserve im Erlebnispark bereit.", "Freizeit"), fromRank: 3 },
       { ...service("wheel", ServiceKind.Wheel, "Riesenrad", ["Rang Kleinstadt", "Straße direkt daneben"], undefined, "Wahrzeichen"), fromRank: 3 },
       { ...service("cityhall", ServiceKind.CityHall, "Rathaus", ["Rang Stadt", "Straße direkt daneben"], undefined, "Wahrzeichen"), fromRank: 4 },
       { ...service("tvtower", ServiceKind.Tower, "Fernsehturm", ["Rang Großstadt", "Straße direkt daneben"], undefined, "Wahrzeichen"), fromRank: 5 },
-    ],
-  },
-  {
-    id: "zoo",
-    label: "Zoo",
-    icon: "zoo",
-    blurb: "Erlebnispark bauen und betreten: Gehege, Wege, Stände und Deko wie im Zoo Tycoon. Glückliche Tiere locken Besucher an.",
-    items: [
-      service("tierpark", ServiceKind.Tierpark, "Erlebnispark", ["3×3 Felder", "Straße an einer Seite", "Einmal pro Stadt"], undefined, "Erlebnispark"),
     ],
   },
 ];
@@ -226,7 +215,7 @@ function loadTab(): BuildCategoryId {
   } catch {
     // Storage can be blocked; fall back to the first tab.
   }
-  return "roads";
+  return "zones";
 }
 
 export function categoryOf(tool: ToolId): BuildCategory | null {

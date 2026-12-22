@@ -101,6 +101,12 @@ import {
   SMELT_COST,
   isMineAction,
   lumberActionAvailable,
+  CARGO_INFO,
+  DRIVER_HIRE_COST,
+  depotStatus,
+  logisticsOf,
+  supplyStatusForBuilding,
+  type LogisticsTruck,
   lumberWoodYield,
   lumberStatus,
   hasSawmillNear,
@@ -287,6 +293,7 @@ const SERVICES: Partial<Record<ToolId, ServiceId>> = {
   fire: ServiceKind.Fire,
   park: ServiceKind.Park,
   parking: ServiceKind.Parking,
+  logistics: ServiceKind.Logistics,
   university: ServiceKind.University,
   airport: ServiceKind.Airport,
   harbor: ServiceKind.Harbor,
@@ -318,6 +325,7 @@ const REASONS: Record<string, string> = {
   bad_room: "Der Raumname braucht mindestens zwei Buchstaben oder Ziffern.",
   level_mismatch: "Dieser Raum läuft auf einem anderen Level.",
   funds: "Für den Rest der Fläche reicht das Geld nicht.",
+  max_drivers: "Alle 4 Fahrerplätze dieser Spedition sind besetzt.",
   steel: "Zu wenig Stahl. Bau ein Bergwerk, stell Arbeiter an und schmelze Erz im Ofen.",
   wood: "Zu wenig Holz – baue eine Holzfällerhütte.",
   ore: "Zu wenig Erz im Lager. Mehr Arbeiter im Bergwerk fördern schneller.",
@@ -486,8 +494,15 @@ export class Game {
     onHire: (home, slot) => this.hire(home, slot),
     onTourismTrack: (home, slot, role) => this.setTourismTrack(home, slot, role),
     onTrade: (deal) => this.trade(deal),
+    onLogistics: (action) => this.logisticsAction(action),
+    onSelectTruck: (id) => this.showTruckById(id),
+    onFollowTruck: (id) => this.toggleFollowTruck(id),
+    onFocusDepot: (cell) => this.focusLogisticsDepot(cell),
     onCloseInspect: () => {
       this.focus = null;
+      this.selectedTruckId = null;
+      this.followTruckId = null;
+      this.view.setSelectedTruck(null);
       this.hud.hideInspect();
     },
   });
@@ -500,8 +515,10 @@ export class Game {
   private levelSettled = false;
   private generation = 1;
   private tool: ToolId = "inspect";
-  private focus: "cell" | null = null;
+  private focus: "cell" | "truck" | null = null;
   private selected = -1;
+  private selectedTruckId: number | null = null;
+  private followTruckId: number | null = null;
   private playing = false;
   private lastSave = 0;
   private lastShipments: { cell: number; due: number; money: number; food: number }[] = [];
@@ -1253,6 +1270,35 @@ export class Game {
       parkedCarScreen() {
         return self.view.parkedCarScreen(self.camera.camera, window.innerWidth, window.innerHeight);
       },
+      /** 0.146 (Test): where a moving logistics truck is on screen (to tap it). */
+      firstTruckScreen() {
+        return self.view.firstTruckScreen(self.camera.camera, window.innerWidth, window.innerHeight);
+      },
+      /** 0.146 (Test): frame the first active logistics truck. */
+      lookAtTruck(distance = 32, polar = 0.85) {
+        const trucks = logisticsOf(self.city).trucks;
+        if (trucks.length === 0) return false;
+        const pos = self.view.truckWorldPos(trucks[0].id);
+        if (!pos) return false;
+        self.camera.target.set(pos.x, 0, pos.z);
+        self.camera.distance = distance;
+        self.camera.polar = polar;
+        self.camera.update(0);
+        self.camera.camera.updateMatrixWorld(true);
+        return true;
+      },
+      /** 0.146 (Test): current logistics state summary. */
+      logisticsDebug() {
+        const s = logisticsOf(self.city);
+        return {
+          depots: s.depots.length,
+          drivers: s.depots.reduce((sum, d) => sum + d.drivers, 0),
+          trucks: s.trucks.length,
+          renderedTrucks: self.view.truckCount(),
+          totalDeliveries: s.totalDeliveries,
+          totalEarned: s.totalEarned,
+        };
+      },
       /** 0.138.1 (tests): frame the first parked car (false if none is parked). */
       lookAtParked(distance = 20, polar = 0.9) {
         const bay = self.view.parkedBayWorld();
@@ -1572,6 +1618,16 @@ export class Game {
       );
     }
     this.stepCamIntro();
+    if (this.followTruckId !== null) {
+      const pos = this.view.truckWorldPos(this.followTruckId);
+      if (pos) {
+        const k = Math.min(1, dt * 6);
+        this.camera.target.x += (pos.x - this.camera.target.x) * k;
+        this.camera.target.z += (pos.z - this.camera.target.z) * k;
+      } else {
+        this.followTruckId = null;
+      }
+    }
     this.camera.update(dt);
     this.emitPresence(time, false);
     this.emitRidePresence(time, false);
@@ -2369,6 +2425,12 @@ export class Game {
     if (this.view.pickNoticeBoard(this.camera.camera, this.pointer.x, this.pointer.y)) {
       playSfx("click");
       this.cityFb.toggle(true);
+      return;
+    }
+    const truck = this.view.pickTruck(this.camera.camera, this.pointer.x, this.pointer.y, isCompactHud());
+    if (truck) {
+      playSfx("click");
+      this.showTruck(truck);
       return;
     }
     const cell = this.anchor;
@@ -3351,8 +3413,9 @@ export class Game {
     this.view.lastSyncMs = performance.now() - syncStart;
     if (this.playKind === "level") this.syncLevel();
     else this.maybeAutoSave();
-    // Only refresh an open building panel; never auto-switch to a car (B1).
+    // Only refresh an open building or truck panel; never auto-switch to a car (B1).
     if (this.focus === "cell" && this.selected >= 0) this.showCell(cellCoords(this.city, this.selected));
+    else if (this.focus === "truck" && this.selectedTruckId !== null) this.showTruckById(this.selectedTruckId, true);
   }
 
   private frameOpening(): void {
@@ -4193,7 +4256,7 @@ export class Game {
         this.peerGhosts.clear();
         this.view.setPeerGhosts(this.city, []);
       }
-      this.followId = null;
+      this.followId = null; this.followTruckId = null;
       return;
     }
     if (time - this.peerGhostAt >= 200) {
@@ -4894,6 +4957,9 @@ export class Game {
     this.zooView.hide();
     this.selected = index;
     this.focus = "cell";
+    this.selectedTruckId = null;
+    this.followTruckId = null;
+    this.view.setSelectedTruck(null);
     const families = houseReport(this.city, index);
     const service = serviceInfo(this.city.services[index]);
     const powered = (this.city.utility[index] & POWER_BIT) !== 0;
@@ -4923,6 +4989,47 @@ export class Game {
     this.setRosterOpen(false);
     this.setChatOpen(false);
     this.shrinkCompactHud("inspect");
+    if (this.city.services[index] === ServiceKind.Logistics) {
+      const st = depotStatus(this.city, index);
+      this.setRosterOpen(false);
+      this.setChatOpen(false);
+      this.shrinkCompactHud("inspect");
+      this.hud.showInspect({
+        kind: "logistics",
+        kicker: "Logistik",
+        title: "Spedition",
+        stats: [
+          { icon: "people", label: "Fahrer", value: `${st.drivers} / ${st.maxDrivers}`, tone: st.drivers > 0 ? "good" : "bad" },
+          { icon: "truck", label: "Aktive LKWs", value: String(st.activeTrucks), tone: st.activeTrucks > 0 ? "good" : undefined },
+          { icon: "box", label: "Lieferungen", value: `${st.deliveries} · +${st.earned} €`, tone: st.deliveries > 0 ? "good" : undefined },
+          { icon: "bolt", label: "Unterhalt", value: `${st.upkeep} € / Zyklus` },
+        ],
+        families: [],
+        hires: [],
+        logistics: {
+          drivers: st.drivers,
+          maxDrivers: st.maxDrivers,
+          hireCost: DRIVER_HIRE_COST,
+          canHire: st.drivers < st.maxDrivers && this.city.funds >= DRIVER_HIRE_COST,
+          canFire: st.drivers > 0,
+          hint: st.hint,
+          trucks: st.trucks.map((tr) => ({
+            id: tr.id,
+            plate: tr.plate,
+            driverName: tr.driverName,
+            cargo: tr.cargo,
+            orderTitle: tr.orderTitle,
+            route: `${tr.fromLabel} → ${tr.toLabel}`,
+            cargoText: tr.amount > 0 ? `${tr.amount} ${CARGO_INFO[tr.cargo].unit}` : "Anfahrt",
+          })),
+        },
+        note: null,
+        budget: cellBudget(this.city, index),
+        gift: null,
+      });
+      return;
+    }
+    const supplyInfo = supplyStatusForBuilding(this.city, index);
     if (hub) {
       const kind = this.city.services[index] === ServiceKind.Harbor ? "harbor" : "airport";
       const partner = logisticsPartner(this.city, index);
@@ -4990,6 +5097,7 @@ export class Game {
           heat > 20 ? `Exportpreise bei Marktsättigung ${Math.round(marketMultiplier(heat) * 100)} %. Erholt sich mit der Zeit.` : null,
           powered && watered ? null : "Ohne Strom oder Wasser bleibt das Gebäude dunkel — Handel geht trotzdem, Fischerei und Jobs schwächeln.",
         ].filter(Boolean).join(" "),
+        supplyLine: supplyInfo ? { text: supplyInfo.line, boosted: supplyInfo.activeBoost } : null,
         budget: cellBudget(this.city, index),
         gift: null,
       });
@@ -5177,9 +5285,110 @@ export class Game {
         ?? (happy?.beach ? "Die Bewohner gehen an den Strand — starkes Glück, grüne Smileys über den Köpfen." : null)
         ?? (unemployedHere ? "Arbeitslose stellt man im Gewerbe, in der Industrie, am Hafen, Flughafen, auf dem Bauernhof, im Bergwerk oder im Tourismuszentrum an." : null)
         ?? (families.length === 0 && !service ? (isRoad(this.city, index) ? "Straße" : "Hier ist nichts gebaut.") : null),
+      supplyLine: supplyInfo ? { text: supplyInfo.line, boosted: supplyInfo.activeBoost } : null,
       budget: occupied ? cellBudget(this.city, index) : null,
       gift: families.length > 0 && !gifted ? `Studium finanzieren (${scholarshipCost(this.city.levels[index])} €)` : null,
     });
+  }
+
+  private showTruck(truck: LogisticsTruck): void {
+    this.zooView.hide();
+    this.parkView.hideGate();
+    this.focus = "truck";
+    this.selectedTruckId = truck.id;
+    this.view.setSelectedTruck(truck.id);
+    this.setRosterOpen(false);
+    this.setChatOpen(false);
+    this.shrinkCompactHud("inspect");
+    const cargoMeta = CARGO_INFO[truck.cargo];
+    const maxStep = Math.max(1, truck.path.length - 1);
+    const progress = Math.max(0, Math.min(1, truck.step / maxStep));
+    const phaseLabel =
+      truck.phase === "to_pickup"
+        ? "Anfahrt zur Abholung"
+        : truck.phase === "to_dropoff"
+          ? "Liefert Fracht aus"
+          : "Rückfahrt zur Spedition";
+    const loadedText =
+      truck.amount > 0
+        ? `${truck.amount} ${cargoMeta.unit} geladen`
+        : `Leerfahrt (${truck.plannedAmount} ${cargoMeta.unit} bestellt)`;
+    this.hud.showInspect({
+      kind: "truck",
+      kicker: `${truck.plate} · ${truck.driverName}`,
+      title: truck.orderTitle,
+      stats: [
+        { icon: "box", label: "Fracht", value: truck.amount > 0 ? `${truck.amount} ${cargoMeta.name}` : "Leerfahrt", tone: truck.amount > 0 ? "good" : undefined },
+        { icon: "truck", label: "Status", value: truck.phase === "to_dropoff" ? "Beladen" : "Unterwegs", tone: "good" },
+      ],
+      families: [],
+      hires: [],
+      truck: {
+        id: truck.id,
+        plate: truck.plate,
+        driverName: truck.driverName,
+        depotCell: truck.depotCell,
+        cargo: truck.cargo,
+        cargoLabel: cargoMeta.name,
+        loadedText,
+        orderTitle: truck.orderTitle,
+        fromLabel: truck.fromLabel,
+        toLabel: truck.toLabel,
+        phaseLabel,
+        progress,
+        effectLabel: truck.effectLabel,
+        following: this.followTruckId === truck.id,
+      },
+      note: null,
+      budget: null,
+      gift: null,
+    });
+  }
+
+  private showTruckById(id: number, silent = false): void {
+    const truck = logisticsOf(this.city).trucks.find((t) => t.id === id);
+    if (!truck) {
+      if (!silent) this.flash("Dieser LKW ist bereits wieder im Depot.");
+      this.focus = null;
+      this.selectedTruckId = null;
+      this.followTruckId = null;
+      this.view.setSelectedTruck(null);
+      this.hud.hideInspect();
+      return;
+    }
+    this.showTruck(truck);
+  }
+
+  private toggleFollowTruck(id: number): void {
+    if (this.followTruckId === id) {
+      this.followTruckId = null;
+      this.flash("LKW-Verfolgung beendet.");
+    } else {
+      this.followTruckId = id;
+      const pos = this.view.truckWorldPos(id);
+      if (pos) this.camera.focusNear(pos.x, pos.z);
+      this.flash("Kamera folgt dem LKW.");
+    }
+    this.showTruckById(id, true);
+  }
+
+  private focusLogisticsDepot(cell: number): void {
+    const { x, y } = cellCoords(this.city, cell);
+    const world = cellToWorld(this.city, x, y);
+    this.followTruckId = null;
+    this.selectedTruckId = null;
+    this.view.setSelectedTruck(null);
+    playSfx("click");
+    this.camera.focusNear(world.x, world.z);
+    this.showCell({ x, y });
+  }
+
+  private logisticsAction(action: "hire" | "fire"): void {
+    if (this.selected < 0) return;
+    const index = this.selected;
+    playSfx("click");
+    this.applyLocal({ type: "logistics", index, action });
+    if (this.focus === "cell") this.showCell(cellCoords(this.city, index));
   }
 
   private showCar(car: { id?: string; surname: string; driver: string; members: string; label: string; home: number }): void {
@@ -5705,6 +5914,7 @@ export class Game {
     }
     if (!result.ok && !quiet) this.flash(REASONS[result.reason ?? "rejected"] ?? "Das geht so nicht.");
     else if (darkLamp) this.flash("Laterne steht, bleibt aber dunkel: Ihr fehlt Strom. Neben ein versorgtes Haus oder an eine Stromleitung stellen.");
+    else if (result.ok && command.type === "service" && command.kind === ServiceKind.Logistics) this.flash("Spedition gebaut! Tippe sie an und stelle Fahrer ein, damit LKWs losfahren.");
     return result;
   }
 }
