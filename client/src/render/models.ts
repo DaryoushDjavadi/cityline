@@ -1992,24 +1992,82 @@ export function buildCraneGeometry(): THREE.BufferGeometry {
 export function buildWakeGeometry(): THREE.BufferGeometry {
   const geo = new THREE.BufferGeometry();
   const positions = new Float32Array([
-    0.05, 0.03, 0.2, 0.55, 0.03, -2.8, 0.18, 0.03, -6.4,
-    0.05, 0.03, 0.2, 0.18, 0.03, -6.4, 0.02, 0.03, -2.2,
-    -0.05, 0.03, 0.2, -0.55, 0.03, -2.8, -0.18, 0.03, -6.4,
-    -0.05, 0.03, 0.2, -0.18, 0.03, -6.4, -0.02, 0.03, -2.2,
+    // Port outer V-wave
+    0.1, 0.03, 0.4, 0.95, 0.03, -3.4, 1.55, 0.03, -8.2,
+    0.1, 0.03, 0.4, 1.55, 0.03, -8.2, 0.62, 0.03, -7.8,
+    // Starboard outer V-wave
+    -0.1, 0.03, 0.4, -0.95, 0.03, -3.4, -1.55, 0.03, -8.2,
+    -0.1, 0.03, 0.4, -1.55, 0.03, -8.2, -0.62, 0.03, -7.8,
+    // Center prop wash ribbon
+    0.26, 0.035, -0.5, 0.42, 0.035, -5.6, -0.42, 0.035, -5.6,
+    0.26, 0.035, -0.5, -0.42, 0.035, -5.6, -0.26, 0.035, -0.5,
   ]);
-  const normals = new Float32Array(12 * 3);
-  for (let i = 0; i < 12; i += 1) normals.set([0, 1, 0], i * 3);
+  const normals = new Float32Array(18 * 3);
+  for (let i = 0; i < 18; i += 1) normals.set([0, 1, 0], i * 3);
   const colors = new Float32Array([
-    1, 1, 1, 0.9, 0.95, 1, 0.45, 0.7, 0.8,
-    1, 1, 1, 0.45, 0.7, 0.8, 0.85, 0.92, 1,
-    1, 1, 1, 0.9, 0.95, 1, 0.45, 0.7, 0.8,
-    1, 1, 1, 0.45, 0.7, 0.8, 0.85, 0.92, 1,
+    1, 1, 1, 0.92, 0.97, 1, 0.48, 0.74, 0.84,
+    1, 1, 1, 0.48, 0.74, 0.84, 0.85, 0.94, 1,
+    1, 1, 1, 0.92, 0.97, 1, 0.48, 0.74, 0.84,
+    1, 1, 1, 0.48, 0.74, 0.84, 0.85, 0.94, 1,
+    0.96, 0.99, 1, 0.56, 0.8, 0.9, 0.56, 0.8, 0.9,
+    0.96, 0.99, 1, 0.56, 0.8, 0.9, 0.96, 0.99, 1,
   ]);
   geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
   geo.setAttribute("normal", new THREE.BufferAttribute(normals, 3));
   geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
   geo.computeBoundingSphere();
   return geo;
+}
+
+/** Smooth coastal cobble cluster for sandy beaches and shorelines. */
+export function buildBeachStoneGeometry(): THREE.BufferGeometry {
+  return compose([
+    { shape: "sphere", x: 0, y: 0.08, z: 0, sx: 0.48, sy: 0.22, sz: 0.36, color: 0xb5ab9a },
+    { shape: "sphere", x: 0.34, y: 0.05, z: 0.14, sx: 0.32, sy: 0.16, sz: 0.26, color: 0xa0988a },
+    { shape: "sphere", x: -0.26, y: 0.04, z: -0.16, sx: 0.24, sy: 0.13, sz: 0.22, color: 0xc5baa6 },
+  ]);
+}
+
+/** Warm olive-gold dune grass fan for coastal beach edges. */
+export function buildBeachGrassGeometry(): THREE.BufferGeometry {
+  return compose([
+    { shape: "cone", x: 0, y: 0.32, z: 0, sx: 0.1, sy: 0.68, sz: 0.1, color: 0x9aa95c },
+    { shape: "cone", x: 0.12, y: 0.26, z: 0.06, sx: 0.085, sy: 0.56, sz: 0.085, color: 0xb4b868, rz: -0.28, rx: 0.14 },
+    { shape: "cone", x: -0.11, y: 0.27, z: -0.05, sx: 0.085, sy: 0.58, sz: 0.085, color: 0x879950, rz: 0.26, rx: -0.12 },
+    { shape: "cone", x: 0.04, y: 0.23, z: -0.11, sx: 0.08, sy: 0.5, sz: 0.08, color: 0xc4be74, rx: -0.28 },
+    { shape: "cone", x: -0.05, y: 0.24, z: 0.11, sx: 0.08, sy: 0.52, sz: 0.08, color: 0x94a458, rx: 0.26 },
+  ]);
+}
+
+/** Weathered wooden shoreline mooring pilings with dark wet base and rope collar. */
+export function buildBeachPilingGeometry(): THREE.BufferGeometry {
+  return compose([
+    { shape: "cyl", x: -0.22, y: 0.48, z: 0, sx: 0.14, sy: 1.05, sz: 0.14, color: 0x8a6d4b },
+    { shape: "cyl", x: -0.22, y: 0.14, z: 0, sx: 0.15, sy: 0.32, sz: 0.15, color: 0x544432 },
+    { shape: "cyl", x: -0.22, y: 0.72, z: 0, sx: 0.165, sy: 0.11, sz: 0.165, color: 0xcbb382 },
+    { shape: "cyl", x: 0.26, y: 0.36, z: 0.16, sx: 0.13, sy: 0.82, sz: 0.13, color: 0x7e6243, rz: 0.06 },
+    { shape: "cyl", x: 0.26, y: 0.12, z: 0.16, sx: 0.14, sy: 0.28, sz: 0.14, color: 0x4f4030, rz: 0.06 },
+    box(0.02, 0.56, 0.08, 0.52, 0.06, 0.06, 0xc4ab7a, { ry: -0.32 }),
+  ]);
+}
+
+/** Handcrafted Parkschild-palette striped beach parasol with woven towel underneath. */
+export function buildBeachParasolGeometry(): THREE.BufferGeometry {
+  const parts: Part[] = [
+    // Woven beach towel grounded on sand
+    box(0.18, 0.035, 0.12, 1.05, 0.05, 1.65, 0xf2e8d2, { ry: 0.18 }),
+    box(0.18, 0.045, 0.12, 0.82, 0.05, 0.32, 0x3b768f, { ry: 0.18 }),
+    // Wooden pole slightly tilted for handcrafted charm
+    { shape: "cyl", x: 0, y: 0.92, z: 0, sx: 0.05, sy: 1.88, sz: 0.05, color: 0xb68d58, rz: 0.08 },
+  ];
+  // Alternating cream and white (tinted via instanceColor) canopy panels
+  for (let i = 0; i < 8; i += 1) {
+    const a = (i / 8) * Math.PI * 2;
+    const col = i % 2 === 0 ? 0xf6f0e2 : 0xffffff;
+    parts.push(box(Math.sin(a) * 0.52 - 0.06, 1.78, Math.cos(a) * 0.52, 0.68, 0.09, 0.98, col, { ry: a, rx: 0.4 }));
+  }
+  parts.push({ shape: "cone", x: -0.07, y: 1.98, z: 0, sx: 0.2, sy: 0.2, sz: 0.2, color: 0xf6f0e2 });
+  return compose(parts);
 }
 
 /** Soft whitewater strip for shoreline surf (scaled/rotated per instance). */
@@ -2032,38 +2090,46 @@ export function buildBoatGeometry(kind: "cargo" | "fish" | "ferry"): THREE.Buffe
   let geo: THREE.BufferGeometry;
   if (kind === "fish") {
     geo = compose([
-      box(-0.15, 0.22, 0, 1.55, 0.32, 0.72, 0xd8c8a8),
-      { shape: "cone", x: 0.85, y: 0.22, z: 0, sx: 0.34, sy: 0.7, sz: 0.34, color: 0xc9b896, rz: -Math.PI / 2 },
-      box(-0.55, 0.52, 0, 0.75, 0.48, 0.58, 0xc44732),
-      { shape: "cyl", x: 0.05, y: 1.05, z: 0, sx: 0.045, sy: 1.35, sz: 0.045, color: 0xe7dcc4 },
-      box(0.05, 1.35, 0.28, 0.04, 0.7, 0.55, 0x6a7c86, { rx: 0.55 }),
-      box(0.05, 1.35, -0.28, 0.04, 0.7, 0.55, 0x6a7c86, { rx: -0.55 }),
-      { shape: "cyl", x: -0.55, y: 0.95, z: 0, sx: 0.06, sy: 0.45, sz: 0.06, color: 0x4e555c },
+      box(-0.15, 0.16, 0, 1.58, 0.16, 0.74, 0xc8432e),
+      box(-0.15, 0.3, 0, 1.56, 0.2, 0.72, 0xf2ead8),
+      { shape: "cone", x: 0.85, y: 0.24, z: 0, sx: 0.35, sy: 0.72, sz: 0.35, color: 0xe9dec8, rz: -Math.PI / 2 },
+      box(-0.15, 0.41, 0, 1.42, 0.04, 0.62, 0xc9a36a),
+      box(-0.52, 0.66, 0, 0.74, 0.48, 0.56, 0x28567c),
+      box(-0.52, 0.74, 0, 0.76, 0.18, 0.58, WIN),
+      box(-0.52, 0.92, 0, 0.82, 0.06, 0.64, 0xf4efe2),
+      { shape: "cyl", x: 0.05, y: 1.12, z: 0, sx: 0.045, sy: 1.42, sz: 0.045, color: 0xe7dcc4 },
+      box(0.05, 1.38, 0.28, 0.04, 0.68, 0.54, 0x6a7c86, { rx: 0.55 }),
+      box(0.05, 1.38, -0.28, 0.04, 0.68, 0.54, 0x6a7c86, { rx: -0.55 }),
+      { shape: "cyl", x: -0.55, y: 1.05, z: 0, sx: 0.06, sy: 0.42, sz: 0.06, color: 0xd94e32 },
     ]);
   } else if (kind === "ferry") {
     geo = compose([
-      box(-0.15, 0.28, 0, 2.9, 0.38, 1.15, 0xf4efe4),
-      { shape: "cone", x: 1.45, y: 0.28, z: 0, sx: 0.52, sy: 0.85, sz: 0.52, color: 0xf4efe4, rz: -Math.PI / 2 },
-      box(0, 0.62, 0, 2.6, 0.18, 1.05, 0xf7f8f8),
-      box(-0.2, 1.05, 0, 2.15, 0.72, 0.92, 0x3d88b5),
-      box(-0.2, 1.38, 0.48, 1.55, 0.38, 0.08, WIN),
-      box(-0.95, 1.72, 0, 0.9, 0.55, 0.7, 0xf4efe4),
-      box(-0.95, 1.9, 0.38, 0.55, 0.28, 0.06, WIN),
-      { shape: "cyl", x: 0.55, y: 1.85, z: 0, sx: 0.07, sy: 1.05, sz: 0.07, color: 0xc44732 },
-      box(0.9, 0.55, 0, 0.55, 0.22, 0.7, 0xe2b15a),
+      box(-0.15, 0.18, 0, 2.94, 0.18, 1.18, 0x224a6e),
+      box(-0.15, 0.34, 0, 2.92, 0.24, 1.16, 0xf4efe4),
+      { shape: "cone", x: 1.45, y: 0.28, z: 0, sx: 0.52, sy: 0.86, sz: 0.52, color: 0xf4efe4, rz: -Math.PI / 2 },
+      box(0, 0.56, 0, 2.66, 0.14, 1.08, 0xd8b47c),
+      box(-0.2, 0.98, 0, 2.18, 0.68, 0.94, 0x2f79a6),
+      box(-0.2, 1.08, 0, 2.22, 0.26, 0.98, WIN),
+      box(-0.2, 1.35, 0, 2.3, 0.08, 1.02, 0xf4efe4),
+      box(-0.92, 1.66, 0, 0.92, 0.54, 0.72, 0xf4efe4),
+      box(-0.92, 1.78, 0, 0.95, 0.22, 0.75, WIN),
+      { shape: "cyl", x: 0.55, y: 1.82, z: 0, sx: 0.08, sy: 1.02, sz: 0.08, color: 0xd8462e },
+      box(0.95, 0.52, 0, 0.55, 0.18, 0.72, 0xe2b15a),
     ]);
   } else {
     geo = compose([
-      box(-0.25, 0.42, 0, 5.4, 0.7, 1.85, 0x5c6772),
-      { shape: "cone", x: 2.7, y: 0.42, z: 0, sx: 0.92, sy: 1.35, sz: 0.92, color: 0x4e5964, rz: -Math.PI / 2 },
-      box(-0.45, 0.92, 0, 4.4, 0.42, 1.65, 0xd2b07a),
-      box(-1.85, 1.55, 0, 1.7, 0.88, 1.25, 0x3e4a52),
-      box(-1.85, 1.78, 0.64, 1.05, 0.38, 0.08, WIN),
-      { shape: "cyl", x: -1.85, y: 2.55, z: 0, sx: 0.16, sy: 1.35, sz: 0.16, color: 0xd8dde2 },
-      box(0.35, 1.28, 0.48, 1.45, 0.48, 0.85, 0xe23b32),
-      box(0.35, 1.28, -0.48, 1.45, 0.48, 0.85, 0x2f6fbe),
-      box(1.7, 1.28, 0, 1.15, 0.48, 0.85, 0xf0c12e),
-      box(0.35, 1.76, 0, 1.15, 0.48, 0.85, 0x2f9a55),
+      box(-0.25, 0.22, 0, 5.45, 0.28, 1.88, 0x9d3428),
+      box(-0.25, 0.56, 0, 5.4, 0.46, 1.85, 0x3b4856),
+      { shape: "cone", x: 2.7, y: 0.44, z: 0, sx: 0.92, sy: 1.35, sz: 0.92, color: 0x323e4a, rz: -Math.PI / 2 },
+      box(-0.45, 0.9, 0, 4.45, 0.26, 1.66, 0xcfa972),
+      box(-1.85, 1.52, 0, 1.72, 0.94, 1.28, 0xf0ece0),
+      box(-1.85, 1.76, 0, 1.76, 0.3, 1.32, WIN),
+      box(-1.85, 2.02, 0, 1.84, 0.08, 1.38, 0xcfd6db),
+      { shape: "cyl", x: -1.85, y: 2.58, z: 0, sx: 0.16, sy: 1.22, sz: 0.16, color: 0xd8462e },
+      box(0.35, 1.26, 0.48, 1.45, 0.48, 0.85, 0xe23b32),
+      box(0.35, 1.26, -0.48, 1.45, 0.48, 0.85, 0x2f6fbe),
+      box(1.7, 1.26, 0, 1.15, 0.48, 0.85, 0xf0c12e),
+      box(0.35, 1.74, 0, 1.15, 0.48, 0.85, 0x2f9a55),
     ]);
   }
   geo.rotateY(Math.PI / 2);

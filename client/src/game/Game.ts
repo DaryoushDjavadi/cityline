@@ -1688,7 +1688,7 @@ export class Game {
     this.view.update(simDt, this.camera.target);
     this.view.lastUpdateMs = performance.now() - updateStart;
     if (this.walk.active && this.seaPanel.open) this.seaPanel.hide();
-    this.seaLayer.update(this.city, dt, this.seaPanel.selected, this.seaDivers());
+    this.seaLayer.update(this.city, dt, this.seaPanel.selected, this.seaDivers(), this.view.currentNight());
     this.seaPanel.refresh(this.city, this.myName(), (owner) => this.foreignBoat(owner));
     this.stepVoyage();
     // 0.140: while the opaque sea chart still waits, render every third frame only (warms shaders,

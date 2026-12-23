@@ -1,5 +1,7 @@
 /**
- * 0.139 Forschungsboote on the city sea: boats (AoE-style selection ring, path line and flag),
+ * 0.139 / 0.152 Forschungsboote on the city sea: Studio boats (stepped hull with waterline,
+ * teak deck, railings, glazed wheelhouse, lifebuoys, waving pennant, night navigation lights),
+ * pooled trailing wake rings & V-spray, AoE-style selection ring, path line and flag,
  * fish hotspots seen from above (dark moving shadows, ripples, circling gulls, the odd jumping
  * fish), divers' bubbles and the diver-down flag, and the sonar ping. A few draw calls in total.
  */
@@ -8,53 +10,174 @@ import { seaSpots, speciesById, type CityState, type ResearchBoat } from "../../
 import { fishGeometry, merged, part } from "./diveScene.ts";
 
 const SEA_Y = -0.22;
+const MAX_WAKE_PUFFS = 128;
 
 function boatGeometry(): THREE.BufferGeometry {
   const shape = new THREE.Shape();
-  shape.moveTo(-1, -2.8);
-  shape.lineTo(1, -2.8);
-  shape.lineTo(1.05, 0.9);
-  shape.quadraticCurveTo(0.9, 2.2, 0, 3.0);
-  shape.quadraticCurveTo(-0.9, 2.2, -1.05, 0.9);
-  shape.lineTo(-1, -2.8);
-  const hull = new THREE.ExtrudeGeometry(shape, { depth: 0.95, bevelEnabled: false, curveSegments: 6 });
-  hull.rotateX(Math.PI / 2);
-  hull.translate(0, 0.55, 0);
-  const stripe = new THREE.ExtrudeGeometry(shape, { depth: 0.16, bevelEnabled: false, curveSegments: 6 });
-  stripe.rotateX(Math.PI / 2);
-  stripe.scale(1.025, 1, 1.01);
-  stripe.translate(0, 0.42, 0);
-  const deck = new THREE.ShapeGeometry(shape, 4);
+  shape.moveTo(-1.02, -2.85);
+  shape.lineTo(1.02, -2.85);
+  shape.lineTo(1.1, 0.92);
+  shape.quadraticCurveTo(0.95, 2.28, 0, 3.12);
+  shape.quadraticCurveTo(-0.95, 2.28, -1.1, 0.92);
+  shape.lineTo(-1.02, -2.85);
+
+  const parts: THREE.BufferGeometry[] = [];
+
+  // Stepped hull: deep navy lower hull, crisp terracotta antifouling waterline, warm cream bulwark, navy rub-rail
+  const lowerHull = new THREE.ExtrudeGeometry(shape, { depth: 0.62, bevelEnabled: false, curveSegments: 8 });
+  lowerHull.rotateX(Math.PI / 2);
+  lowerHull.scale(0.98, 1, 0.99);
+  lowerHull.translate(0, 0.24, 0);
+  parts.push(part(lowerHull, 0x1e4366));
+
+  const waterline = new THREE.ExtrudeGeometry(shape, { depth: 0.16, bevelEnabled: false, curveSegments: 8 });
+  waterline.rotateX(Math.PI / 2);
+  waterline.scale(1.02, 1, 1.01);
+  waterline.translate(0, 0.34, 0);
+  parts.push(part(waterline, 0xd8432c));
+
+  const upperHull = new THREE.ExtrudeGeometry(shape, { depth: 0.36, bevelEnabled: false, curveSegments: 8 });
+  upperHull.rotateX(Math.PI / 2);
+  upperHull.scale(1.01, 1, 1.005);
+  upperHull.translate(0, 0.66, 0);
+  parts.push(part(upperHull, 0xf2ede0));
+
+  const rubRail = new THREE.ExtrudeGeometry(shape, { depth: 0.08, bevelEnabled: false, curveSegments: 8 });
+  rubRail.rotateX(Math.PI / 2);
+  rubRail.scale(1.04, 1, 1.018);
+  rubRail.translate(0, 0.67, 0);
+  parts.push(part(rubRail, 0x193148));
+
+  // Warm teak-planked deck + subtle plank ribs
+  const deck = new THREE.ShapeGeometry(shape, 6);
   deck.rotateX(-Math.PI / 2);
-  deck.scale(0.92, 1, 0.94);
-  deck.translate(0, 0.565, 0);
-  const cabin = new THREE.BoxGeometry(1.45, 0.95, 1.7);
-  cabin.translate(0, 1.04, 0.45);
-  const glass = new THREE.BoxGeometry(1.48, 0.28, 1.2);
-  glass.translate(0, 1.2, 0.6);
-  const roof = new THREE.BoxGeometry(1.6, 0.1, 1.9);
-  roof.translate(0, 1.56, 0.45);
-  const mast = new THREE.CylinderGeometry(0.04, 0.05, 1.3, 5);
-  mast.translate(0, 2.2, 0.2);
-  const radar = new THREE.SphereGeometry(0.22, 8, 6);
-  radar.translate(0, 1.82, 0.9);
-  const frame = new THREE.TorusGeometry(0.85, 0.07, 5, 12, Math.PI);
-  frame.translate(0, 0.55, -2.35);
-  const winch = new THREE.CylinderGeometry(0.2, 0.2, 0.7, 8);
+  deck.scale(0.93, 1, 0.95);
+  deck.translate(0, 0.67, 0);
+  parts.push(part(deck, 0xcfa972));
+
+  for (const pz of [-2.1, -1.2, -0.3, 1.65, 2.25]) {
+    const plank = new THREE.BoxGeometry(pz > 1.9 ? 1.15 : 1.72, 0.025, 0.05);
+    plank.translate(0, 0.68, pz);
+    parts.push(part(plank, 0xb58d58));
+  }
+
+  // Perimeter railings: stanchions + top rail along port/starboard and bow pulpit
+  const railColor = 0xe8e4d8;
+  for (const side of [-1, 1]) {
+    for (const rz of [-2.55, -1.65, -0.75, 0.25, 1.2, 2.0]) {
+      const rx = side * (rz > 1.6 ? 0.68 : 0.96);
+      const post = new THREE.CylinderGeometry(0.026, 0.028, 0.36, 5);
+      post.translate(rx, 0.85, rz);
+      parts.push(part(post, railColor));
+    }
+    const sideRail = new THREE.BoxGeometry(0.045, 0.045, 3.85);
+    sideRail.translate(side * 0.96, 1.02, -0.68);
+    parts.push(part(sideRail, railColor));
+
+    const bowRail = new THREE.BoxGeometry(0.045, 0.045, 1.55);
+    bowRail.rotateY(side * -0.44);
+    bowRail.translate(side * 0.63, 1.02, 1.92);
+    parts.push(part(bowRail, railColor));
+  }
+  // Stern & bow rail caps + foredeck anchor bollard
+  const sternRail = new THREE.BoxGeometry(1.94, 0.045, 0.045);
+  sternRail.translate(0, 1.02, -2.58);
+  parts.push(part(sternRail, railColor));
+
+  const bollard = new THREE.CylinderGeometry(0.11, 0.14, 0.28, 7);
+  bollard.translate(0, 0.81, 2.38);
+  parts.push(part(bollard, 0x3b444c));
+  const bollardCap = new THREE.CylinderGeometry(0.15, 0.15, 0.05, 7);
+  bollardCap.translate(0, 0.96, 2.38);
+  parts.push(part(bollardCap, 0x2a3138));
+
+  // Glazed two-tier wheelhouse / cabin
+  const cabinBase = new THREE.BoxGeometry(1.52, 0.56, 1.88);
+  cabinBase.translate(0, 0.96, 0.42);
+  parts.push(part(cabinBase, 0xf5f0e3));
+
+  const cabinStripe = new THREE.BoxGeometry(1.56, 0.1, 1.92);
+  cabinStripe.translate(0, 0.82, 0.42);
+  parts.push(part(cabinStripe, 0x234c72));
+
+  const cabinUpper = new THREE.BoxGeometry(1.42, 0.54, 1.56);
+  cabinUpper.translate(0, 1.44, 0.48);
+  parts.push(part(cabinUpper, 0xf7f3e8));
+
+  // Wrap-around panoramic bridge glazing (front + sides)
+  const frontGlass = new THREE.BoxGeometry(1.36, 0.34, 0.08);
+  frontGlass.translate(0, 1.46, 1.25);
+  parts.push(part(frontGlass, 0x1a303f));
+
+  const sideGlass = new THREE.BoxGeometry(1.46, 0.32, 1.18);
+  sideGlass.translate(0, 1.46, 0.56);
+  parts.push(part(sideGlass, 0x1e3848));
+
+  // Sky-glint trim along upper window edge
+  const glassGlint = new THREE.BoxGeometry(1.48, 0.06, 1.22);
+  glassGlint.translate(0, 1.61, 0.58);
+  parts.push(part(glassGlint, 0x5c8ea8));
+
+  // Wheelhouse roof + brow visor + roof railing
+  const roof = new THREE.BoxGeometry(1.64, 0.1, 1.82);
+  roof.translate(0, 1.74, 0.48);
+  parts.push(part(roof, 0xd4d9dc));
+
+  const visor = new THREE.BoxGeometry(1.66, 0.07, 0.28);
+  visor.rotateX(0.18);
+  visor.translate(0, 1.73, 1.42);
+  parts.push(part(visor, 0x234c72));
+
+  // Port & Starboard orange lifebuoys mounted on cabin sides
+  for (const side of [-1, 1]) {
+    const buoy = new THREE.TorusGeometry(0.2, 0.06, 6, 12);
+    buoy.rotateY(Math.PI / 2);
+    buoy.translate(side * 0.79, 1.04, -0.05);
+    parts.push(part(buoy, 0xe85a2a));
+
+    const buoyBand = new THREE.BoxGeometry(0.08, 0.44, 0.09);
+    buoyBand.translate(side * 0.79, 1.04, -0.05);
+    parts.push(part(buoyBand, 0xf7f4ec));
+  }
+
+  // Tapered mast, yardarm crossbar, radar dome & VHF antenna
+  const mast = new THREE.CylinderGeometry(0.036, 0.056, 1.62, 6);
+  mast.translate(0, 2.55, 0.22);
+  parts.push(part(mast, 0xd8dde0));
+
+  const yard = new THREE.CylinderGeometry(0.022, 0.022, 1.12, 5);
+  yard.rotateZ(Math.PI / 2);
+  yard.translate(0, 2.86, 0.22);
+  parts.push(part(yard, 0xc9d0d4));
+
+  const radarPedestal = new THREE.CylinderGeometry(0.09, 0.12, 0.18, 6);
+  radarPedestal.translate(0, 1.88, 0.92);
+  parts.push(part(radarPedestal, 0x9aa3a8));
+
+  const radar = new THREE.SphereGeometry(0.23, 8, 6);
+  radar.scale(1.0, 0.78, 1.0);
+  radar.translate(0, 2.02, 0.92);
+  parts.push(part(radar, 0xf6f2e8));
+
+  // Stern research gantry A-frame, winch & yellow instrument crate
+  const frame = new THREE.TorusGeometry(0.86, 0.075, 6, 14, Math.PI);
+  frame.translate(0, 0.68, -2.35);
+  parts.push(part(frame, 0xf28a1e));
+
+  const winch = new THREE.CylinderGeometry(0.21, 0.21, 0.74, 8);
   winch.rotateZ(Math.PI / 2);
-  winch.translate(0, 0.75, -1.5);
-  return merged([
-    part(hull, 0x2f5f8a),
-    part(stripe, 0xe2452b),
-    part(deck, 0xd9ccb0),
-    part(cabin, 0xf3eee2),
-    part(glass, 0x1d2a33),
-    part(roof, 0xb8bfc4),
-    part(mast, 0x9aa3a8),
-    part(radar, 0xf3eee2),
-    part(frame, 0xf28a1e),
-    part(winch, 0x40484f),
-  ]);
+  winch.translate(0, 0.86, -1.52);
+  parts.push(part(winch, 0x3b434a));
+
+  const crate = new THREE.BoxGeometry(0.56, 0.36, 0.48);
+  crate.translate(0.46, 0.86, -0.88);
+  parts.push(part(crate, 0xefc038));
+
+  const crateLid = new THREE.BoxGeometry(0.6, 0.06, 0.52);
+  crateLid.translate(0.46, 1.05, -0.88);
+  parts.push(part(crateLid, 0xd49c1a));
+
+  return merged(parts);
 }
 
 function gullGeometry(): THREE.BufferGeometry {
@@ -114,16 +237,121 @@ function flagTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+function navGlowTexture(hex: string): THREE.CanvasTexture {
+  const c = document.createElement("canvas");
+  c.width = 64;
+  c.height = 64;
+  const g = c.getContext("2d")!;
+  const grad = g.createRadialGradient(32, 32, 1, 32, 32, 30);
+  grad.addColorStop(0, "rgba(255,255,255,1)");
+  grad.addColorStop(0.22, hex);
+  grad.addColorStop(0.55, hex.replace("1)", "0.28)"));
+  grad.addColorStop(1, "rgba(0,0,0,0)");
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 64, 64);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function foamRingTexture(): THREE.CanvasTexture {
+  const c = document.createElement("canvas");
+  c.width = 64;
+  c.height = 64;
+  const g = c.getContext("2d")!;
+  const grad = g.createRadialGradient(32, 32, 8, 32, 32, 31);
+  grad.addColorStop(0, "rgba(230,246,255,0)");
+  grad.addColorStop(0.45, "rgba(240,250,255,0.22)");
+  grad.addColorStop(0.72, "rgba(255,255,255,0.72)");
+  grad.addColorStop(0.88, "rgba(235,248,255,0.25)");
+  grad.addColorStop(1, "rgba(230,246,255,0)");
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 64, 64);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function wakeSprayTexture(): THREE.CanvasTexture {
+  const c = document.createElement("canvas");
+  c.width = 128;
+  c.height = 128;
+  const g = c.getContext("2d")!;
+  // Soft V-shaped dual foam arms fading smoothly aft
+  const drawArm = (sign: number) => {
+    const grad = g.createLinearGradient(64, 12, 64 + sign * 48, 124);
+    grad.addColorStop(0, "rgba(255,255,255,0.85)");
+    grad.addColorStop(0.45, "rgba(236,248,255,0.48)");
+    grad.addColorStop(1, "rgba(220,242,255,0)");
+    g.strokeStyle = grad;
+    g.lineWidth = 13;
+    g.lineCap = "round";
+    g.beginPath();
+    g.moveTo(64 + sign * 8, 14);
+    g.quadraticCurveTo(64 + sign * 28, 66, 64 + sign * 50, 122);
+    g.stroke();
+  };
+  drawArm(-1);
+  drawArm(1);
+  // Soft center prop wash
+  const center = g.createLinearGradient(64, 14, 64, 114);
+  center.addColorStop(0, "rgba(255,255,255,0.62)");
+  center.addColorStop(0.55, "rgba(232,247,255,0.24)");
+  center.addColorStop(1, "rgba(220,242,255,0)");
+  g.fillStyle = center;
+  g.beginPath();
+  g.moveTo(56, 14);
+  g.lineTo(72, 14);
+  g.lineTo(84, 114);
+  g.lineTo(44, 114);
+  g.closePath();
+  g.fill();
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function pennantTexture(): THREE.CanvasTexture {
+  const c = document.createElement("canvas");
+  c.width = 64;
+  c.height = 32;
+  const g = c.getContext("2d")!;
+  g.fillStyle = "#1e4366";
+  g.fillRect(0, 0, 64, 32);
+  g.fillStyle = "#f2b33d";
+  g.fillRect(0, 11, 64, 10);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+interface WakePuff {
+  x: number;
+  z: number;
+  vx: number;
+  vz: number;
+  yaw: number;
+  age: number;
+  maxAge: number;
+  scale0: number;
+}
+
 interface BoatView {
   group: THREE.Group;
   body: THREE.Mesh;
   label: THREE.Sprite;
   labelKey: string;
   flag: THREE.Mesh;
+  pennant: THREE.Mesh;
+  navGroup: THREE.Group;
+  navCoreMats: THREE.MeshBasicMaterial[];
+  navHaloMats: THREE.SpriteMaterial[];
+  cabinGlowMat: THREE.MeshBasicMaterial;
   x: number;
   z: number;
   heading: number;
   wake: THREE.Mesh;
+  wakeTimer: number;
 }
 
 export class SeaLayer {
@@ -132,10 +360,17 @@ export class SeaLayer {
   private readonly boatGeo = boatGeometry();
   private readonly boatMat = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true });
   private readonly flagMat = new THREE.MeshBasicMaterial({ map: flagTexture(), side: THREE.DoubleSide });
-  private readonly wakeMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false });
+  private readonly pennantMat = new THREE.MeshBasicMaterial({ map: pennantTexture(), side: THREE.DoubleSide });
+  private readonly wakeMat = new THREE.MeshBasicMaterial({ map: wakeSprayTexture(), color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+  private readonly lanternGeo = new THREE.SphereGeometry(0.068, 6, 5);
+  private readonly redGlowTex = navGlowTexture("rgba(255,66,52,1)");
+  private readonly greenGlowTex = navGlowTexture("rgba(58,238,112,1)");
+  private readonly warmGlowTex = navGlowTexture("rgba(255,238,186,1)");
   private readonly ring: THREE.Mesh;
   private readonly flag: THREE.Group;
   private readonly pathLine: THREE.Line;
+  private readonly wakeTrail: THREE.InstancedMesh;
+  private readonly wakePuffs: WakePuff[] = [];
   private readonly ripples: THREE.InstancedMesh;
   private readonly shadows: THREE.InstancedMesh;
   private readonly gulls: THREE.InstancedMesh;
@@ -168,6 +403,25 @@ export class SeaLayer {
     this.pathLine = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineDashedMaterial({ color: 0xf2b33d, dashSize: 1.4, gapSize: 1.0, transparent: true, opacity: 0.9 }));
     this.pathLine.frustumCulled = false;
     this.pathLine.visible = false;
+
+    // Pooled trailing feathered seafoam ripples behind moving research boats (single draw call)
+    const wakeRingGeo = new THREE.PlaneGeometry(2.1, 2.1).rotateX(-Math.PI / 2);
+    this.wakeTrail = new THREE.InstancedMesh(
+      wakeRingGeo,
+      new THREE.MeshBasicMaterial({
+        map: foamRingTexture(),
+        color: 0xffffff,
+        transparent: true,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        opacity: 0.62,
+      }),
+      MAX_WAKE_PUFFS,
+    );
+    this.wakeTrail.count = 0;
+    this.wakeTrail.frustumCulled = false;
+    this.wakeTrail.renderOrder = 2;
+
     const rippleGeo = new THREE.RingGeometry(0.88, 1, 40).rotateX(-Math.PI / 2);
     this.ripples = new THREE.InstancedMesh(rippleGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.55 }), 96);
     this.ripples.count = 0;
@@ -194,7 +448,7 @@ export class SeaLayer {
     this.bubbles.frustumCulled = false;
     this.ping = new THREE.Mesh(new THREE.RingGeometry(0.94, 1, 64).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x5aa7d8, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
     this.ping.visible = false;
-    this.group.add(this.ring, this.flag, this.pathLine, this.ripples, this.shadows, this.gulls, this.jumpers, this.bubbles, this.ping);
+    this.group.add(this.ring, this.flag, this.pathLine, this.wakeTrail, this.ripples, this.shadows, this.gulls, this.jumpers, this.bubbles, this.ping);
   }
 
   /** Sonar ping rings out from a boat. */
@@ -210,7 +464,6 @@ export class SeaLayer {
     return view ? { x: view.x, z: view.z } : null;
   }
 
-  /** Nearest boat within ~44 px of a screen point. */
   /**
    * Boat under a tap. 0.139.1: generous radius (at least minRadius px, or the boat's own screen size
    * when zoomed in) around hull and cabin, so a finger hits it before the water tile below.
@@ -243,17 +496,20 @@ export class SeaLayer {
     return best;
   }
 
-  update(city: CityState, dt: number, selected: number, divers: { x: number; z: number }[]): void {
+  update(city: CityState, dt: number, selected: number, divers: { x: number; z: number }[], night = 0): void {
     this.time += dt;
     const t = this.time;
     const sea = city.progress?.sea;
     const list: ResearchBoat[] = sea?.boats ?? [];
     const seen = new Set<number>();
+    const navGlow = Math.max(0, Math.min(1, (night - 0.12) / 0.55));
     for (const boat of list) {
       seen.add(boat.id);
       let view = this.boats.get(boat.id);
       if (!view) view = this.addBoat(boat);
       // smooth towards the server position (2 ticks / s)
+      const prevX = view.x;
+      const prevZ = view.z;
       const dx = boat.x - view.x;
       const dz = boat.z - view.z;
       const dist = Math.hypot(dx, dz);
@@ -269,9 +525,15 @@ export class SeaLayer {
       while (dh > Math.PI) dh -= Math.PI * 2;
       while (dh < -Math.PI) dh += Math.PI * 2;
       view.heading += dh * Math.min(1, dt * 4);
-      const moving = boat.path.length > 0 || dist > 0.3;
-      view.group.position.set(view.x, SEA_Y - 0.18 + Math.sin(t * 1.6 + boat.id) * 0.05, view.z);
-      view.group.rotation.set(Math.sin(t * 1.1 + boat.id) * 0.03, view.heading, Math.sin(t * 1.4 + boat.id * 2) * 0.04, "YXZ");
+      const speed = dt > 0.001 ? Math.hypot(view.x - prevX, view.z - prevZ) / dt : 0;
+      const moving = boat.path.length > 0 || dist > 0.3 || speed > 0.8;
+      view.group.position.set(view.x, SEA_Y - 0.18 + Math.sin(t * 1.6 + boat.id) * 0.055, view.z);
+      view.group.rotation.set(
+        Math.sin(t * 1.1 + boat.id) * 0.03 + (moving ? -0.025 : 0),
+        view.heading,
+        Math.sin(t * 1.4 + boat.id * 2) * 0.04,
+        "YXZ",
+      );
       const ready = city.tick >= boat.readyAt;
       (view.body.material as THREE.MeshLambertMaterial).opacity = ready ? 1 : 0.55;
       const sub = !ready
@@ -289,11 +551,44 @@ export class SeaLayer {
         mat.map = labelTexture(boat.owner, sub);
         mat.needsUpdate = true;
       }
+      // Waving masthead pennant & diver-down flag
+      const waveFreq = moving ? 6.8 : 3.2;
+      view.pennant.rotation.y = Math.sin(t * waveFreq + boat.id * 1.7) * 0.28;
       view.flag.visible = !!boat.diver;
-      const wakeTarget = moving ? 0.5 : 0;
+      if (view.flag.visible) {
+        view.flag.rotation.y = Math.sin(t * 4.4 + boat.id) * 0.22;
+      }
+
+      // Warm maritime navigation lights (port red, starboard green, masthead/stern white) & cabin glow at dusk/night
+      const showNav = ready && navGlow > 0.02;
+      view.navGroup.visible = showNav;
+      if (showNav) {
+        const pulse = 0.9 + 0.1 * Math.sin(t * 2.8 + boat.id * 2.1);
+        for (const mat of view.navCoreMats) mat.opacity = 0.98 * navGlow * pulse;
+        for (const mat of view.navHaloMats) mat.opacity = 0.72 * navGlow * pulse;
+        view.cabinGlowMat.opacity = 0.42 * navGlow;
+      }
+
+      // Attached V-wake ribbon + pooled trailing foam rings
+      const wakeTarget = moving ? 0.52 : 0;
       const wm = view.wake.material as THREE.MeshBasicMaterial;
       wm.opacity += (wakeTarget - wm.opacity) * Math.min(1, dt * 3);
       view.wake.visible = wm.opacity > 0.02;
+      if (view.wake.visible) {
+        const stretch = 0.92 + 0.12 * Math.sin(t * 5.2 + boat.id);
+        view.wake.scale.set(1, 1, stretch);
+      }
+      if (moving && ready) {
+        view.wakeTimer += dt;
+        if (view.wakeTimer >= 0.16) {
+          view.wakeTimer = 0;
+          const fx = Math.sin(view.heading);
+          const fz = Math.cos(view.heading);
+          this.spawnWakePuff(view.x - fx * 2.85, view.z - fz * 2.85, -fx * 0.7, -fz * 0.7, view.heading, 0.95);
+        }
+      } else {
+        view.wakeTimer = 0.16;
+      }
     }
     for (const [id, view] of this.boats) {
       if (seen.has(id)) continue;
@@ -329,6 +624,7 @@ export class SeaLayer {
       this.pathLine.visible = false;
       this.flag.visible = false;
     }
+    this.updateWakeTrail(dt);
     this.updateHotspots(city, dt);
     this.updateBubbles(divers);
     if (this.pingT >= 0) {
@@ -343,30 +639,128 @@ export class SeaLayer {
     }
   }
 
+  private spawnWakePuff(x: number, z: number, vx: number, vz: number, yaw: number, scale0: number): void {
+    if (this.wakePuffs.length >= MAX_WAKE_PUFFS) this.wakePuffs.shift();
+    this.wakePuffs.push({ x, z, vx, vz, yaw, age: 0, maxAge: 2.35, scale0 });
+  }
+
+  private updateWakeTrail(dt: number): void {
+    let w = 0;
+    for (let i = this.wakePuffs.length - 1; i >= 0; i -= 1) {
+      const p = this.wakePuffs[i]!;
+      p.age += dt;
+      if (p.age >= p.maxAge) {
+        this.wakePuffs.splice(i, 1);
+        continue;
+      }
+      p.x += p.vx * dt;
+      p.z += p.vz * dt;
+      const life = p.age / p.maxAge;
+      const radX = p.scale0 * (0.85 + life * 2.55);
+      const radZ = p.scale0 * (1.15 + life * 1.9);
+      const fade = (1 - life) * (1 - life) * 0.85;
+      this.e.set(0, p.yaw, 0);
+      this.q.setFromEuler(this.e);
+      this.m.compose(this.v.set(p.x, SEA_Y + 0.035, p.z), this.q, this.s.set(radX, 1, radZ));
+      this.wakeTrail.setMatrixAt(w, this.m);
+      this.wakeTrail.setColorAt(w, this.c.setRGB(fade * 0.92, fade * 0.97, fade));
+      w += 1;
+    }
+    this.wakeTrail.count = w;
+    this.wakeTrail.instanceMatrix.needsUpdate = true;
+    if (this.wakeTrail.instanceColor) this.wakeTrail.instanceColor.needsUpdate = true;
+  }
+
   private addBoat(boat: ResearchBoat): BoatView {
     const group = new THREE.Group();
     const body = new THREE.Mesh(this.boatGeo, this.boatMat.clone());
     body.castShadow = true;
     const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: labelTexture(boat.owner, "Forschungsboot"), depthTest: false, transparent: true }));
     label.scale.set(5.2, 1.46, 1);
-    label.position.set(0, 4.1, 0);
+    label.position.set(0, 4.35, 0);
     label.renderOrder = 20;
-    const flag = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.65), this.flagMat);
-    flag.position.set(0.45, 2.55, -0.2);
-    const wakeShape = new THREE.Shape();
-    wakeShape.moveTo(-0.9, -2.6);
-    wakeShape.lineTo(0.9, -2.6);
-    wakeShape.lineTo(3.2, -9);
-    wakeShape.lineTo(2.4, -9);
-    wakeShape.lineTo(0, -3.4);
-    wakeShape.lineTo(-2.4, -9);
-    wakeShape.lineTo(-3.2, -9);
-    const wake = new THREE.Mesh(new THREE.ShapeGeometry(wakeShape).rotateX(Math.PI / 2), this.wakeMat.clone());
-    wake.position.y = 0.2;
+
+    // Animated research pennant at masthead (pivots at mast pole)
+    const pennantGeo = new THREE.PlaneGeometry(0.72, 0.3);
+    pennantGeo.translate(-0.36, 0, 0);
+    const pennant = new THREE.Mesh(pennantGeo, this.pennantMat);
+    pennant.position.set(0, 3.16, 0.22);
+
+    // Diver-down flag on yardarm (pivots at yardarm)
+    const flagGeo = new THREE.PlaneGeometry(0.86, 0.6);
+    flagGeo.translate(0.43, 0, 0);
+    const flag = new THREE.Mesh(flagGeo, this.flagMat);
+    flag.position.set(0.08, 2.66, 0.22);
+    flag.visible = false;
+
+    // Night navigation lights (Port red, Starboard green, Masthead & Stern warm white) + cabin window glow
+    const navGroup = new THREE.Group();
+    navGroup.visible = false;
+    const navCoreMats: THREE.MeshBasicMaterial[] = [];
+    const navHaloMats: THREE.SpriteMaterial[] = [];
+    const addNavLight = (x: number, y: number, z: number, color: number, tex: THREE.Texture, haloScale = 1.05) => {
+      const coreMat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0, depthWrite: false, toneMapped: false });
+      const haloMat = new THREE.SpriteMaterial({
+        map: tex,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        toneMapped: false,
+      });
+      const core = new THREE.Mesh(this.lanternGeo, coreMat);
+      core.position.set(x, y, z);
+      const halo = new THREE.Sprite(haloMat);
+      halo.position.set(x, y, z);
+      halo.scale.set(haloScale, haloScale, 1);
+      halo.renderOrder = 8;
+      navGroup.add(core, halo);
+      navCoreMats.push(coreMat);
+      navHaloMats.push(haloMat);
+    };
+    addNavLight(-0.82, 1.72, 0.92, 0xff453a, this.redGlowTex, 1.05);   // Port (Backbord) red
+    addNavLight(0.82, 1.72, 0.92, 0x3ae872, this.greenGlowTex, 1.05);  // Starboard (Steuerbord) green
+    addNavLight(0, 3.4, 0.22, 0xfff3cf, this.warmGlowTex, 1.25);       // Masthead (Topplicht) warm white
+    addNavLight(0, 1.15, -2.54, 0xffe8b5, this.warmGlowTex, 0.92);     // Stern (Hecklicht) warm white
+
+    const cabinGlowMat = new THREE.MeshBasicMaterial({
+      color: 0xffd785,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      toneMapped: false,
+    });
+    const cabinGlow = new THREE.Mesh(new THREE.BoxGeometry(1.49, 0.31, 1.21), cabinGlowMat);
+    cabinGlow.position.set(0, 1.46, 0.56);
+    navGroup.add(cabinGlow);
+
+    // Feathered V-wake spray plane attached behind the stern
+    const wakeGeo = new THREE.PlaneGeometry(5.6, 8.2).rotateX(-Math.PI / 2);
+    wakeGeo.translate(0, 0, -6.2);
+    const wake = new THREE.Mesh(wakeGeo, this.wakeMat.clone());
+    wake.position.y = 0.23;
+    wake.renderOrder = 2;
     wake.visible = false;
-    group.add(body, label, flag, wake);
+    group.add(body, label, pennant, flag, navGroup, wake);
     this.group.add(group);
-    const view: BoatView = { group, body, label, labelKey: "", flag, x: boat.x, z: boat.z, heading: boat.heading, wake };
+    const view: BoatView = {
+      group,
+      body,
+      label,
+      labelKey: "",
+      flag,
+      pennant,
+      navGroup,
+      navCoreMats,
+      navHaloMats,
+      cabinGlowMat,
+      x: boat.x,
+      z: boat.z,
+      heading: boat.heading,
+      wake,
+      wakeTimer: 0,
+    };
     this.boats.set(boat.id, view);
     return view;
   }
@@ -418,22 +812,33 @@ export class SeaLayer {
     });
     this.shadows.count = s;
     this.shadows.instanceMatrix.needsUpdate = true;
-    // jumping fish
+
+    // Occasional jumping fish at one of the hotspots.
     this.nextJump -= dt;
-    if (this.nextJump <= 0 && spots.length > 0) {
-      this.nextJump = 1.8 + Math.random() * 3.5;
-      const spot = spots[Math.floor(Math.random() * spots.length)]!;
-      const sp = speciesById(spot.species);
+    if (this.nextJump <= 0 && spots.length > 0 && this.jumps.length < 6) {
+      this.nextJump = 2.5 + Math.random() * 4;
+      const pick = spots[Math.floor(Math.random() * spots.length)]!;
+      const sp = speciesById(pick.species);
       const a = Math.random() * Math.PI * 2;
-      this.jumps.push({ x: spot.x + (Math.random() - 0.5) * 4, z: spot.z + (Math.random() - 0.5) * 4, dx: Math.cos(a), dz: Math.sin(a), t: 0, color: new THREE.Color(sp?.color ?? 0x9fb4c4).lerp(new THREE.Color(0xffffff), 0.35) });
-      if (this.jumps.length > 8) this.jumps.shift();
+      this.jumps.push({
+        x: pick.x + (Math.random() - 0.5) * 3,
+        z: pick.z + (Math.random() - 0.5) * 3,
+        dx: Math.cos(a),
+        dz: Math.sin(a),
+        t: 0,
+        color: new THREE.Color(sp?.color ?? 0x9ec0d8),
+      });
     }
     let j = 0;
-    this.jumps = this.jumps.filter((jump) => jump.t < 1.15);
-    for (const jump of this.jumps) {
+    for (let i = this.jumps.length - 1; i >= 0; i -= 1) {
+      const jump = this.jumps[i]!;
       jump.t += dt;
-      const p = Math.min(1, jump.t / 0.9);
-      const y = SEA_Y + Math.sin(p * Math.PI) * 1.7 - 0.2;
+      const p = jump.t / 0.9;
+      if (p >= 1.25) {
+        this.jumps.splice(i, 1);
+        continue;
+      }
+      const y = SEA_Y - 0.25 + Math.sin(Math.min(1, p) * Math.PI) * 1.75;
       const x = jump.x + jump.dx * p * 3;
       const z = jump.z + jump.dz * p * 3;
       const yaw = Math.atan2(jump.dx, jump.dz);
