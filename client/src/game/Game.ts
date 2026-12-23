@@ -2842,7 +2842,8 @@ export class Game {
     const result = applyCommand(this.city, command);
     if (result.applied.length > 0) {
       refreshUtilities(this.city);
-      this.view.noteBuilt(result.applied);
+      if (this.tool === "bulldoze" || stripping) this.view.noteDemolished(result.applied);
+      else this.view.noteBuilt(result.applied);
       playSfx(this.tool === "bulldoze" || stripping ? "demolish" : "place");
     }
     if (this.mode === "single") this.rememberWorker(true);
@@ -6002,7 +6003,13 @@ export class Game {
 
   private applyLocal(command: Command, quiet = false): ReturnType<typeof applyCommand> {
     const result = applyCommand(this.city, command);
-    if (result.applied.length > 0) refreshUtilities(this.city);
+    if (result.applied.length > 0) {
+      refreshUtilities(this.city);
+      if (command.type === "bulldoze" || command.type === "strip") this.view.noteDemolished(result.applied);
+      else if (command.type === "build" || command.type === "road" || command.type === "zone" || command.type === "service" || command.type === "line" || command.type === "pipe" || command.type === "rail") {
+        this.view.noteBuilt(result.applied);
+      }
+    }
     // 0.138.1: say why a fresh street lamp stays dark instead of leaving the player guessing.
     const darkLamp = command.type === "service" && command.kind === ServiceKind.Lamp && result.applied.length > 0 && !lampHasPower(this.city, command.index);
     if (this.mode === "single") this.rememberWorker(true);

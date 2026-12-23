@@ -218,30 +218,43 @@ export function planAmbient(
   }
 
   const flocks: Flock[] = [];
-  if (built > 0 && budget.flocks > 0) {
-    const cx = sumX / built;
-    const cz = sumZ / built;
-    flocks.push({ x: cx, z: cz, y: 30, radius: 26, speed: 0.22, birds: 7, phase: 0, gull: false });
+  if (budget.flocks > 0) {
+    const cx = built > 0 ? sumX / built : 0;
+    const cz = built > 0 ? sumZ / built : 0;
+    // Always include a coastal/island gull flock circling gracefully over the town & shoreline
+    flocks.push({ x: cx + 28, z: cz + 22, y: 26, radius: 32, speed: 0.24, birds: 8, phase: 0.4, gull: true });
     for (const harbor of harbors.slice(0, 2)) {
       const { x, y } = cellCoords(city, harbor);
       const world = cellToWorld(city, x, y);
-      flocks.push({ x: world.x, z: world.z, y: 16, radius: 14, speed: 0.34, birds: 6, phase: harbor % 7, gull: true });
+      flocks.push({ x: world.x, z: world.z, y: 17, radius: 18, speed: 0.34, birds: 7, phase: harbor % 7, gull: true });
     }
     for (const park of parks.slice(0, 2)) {
       const { x, y } = cellCoords(city, park);
       const world = cellToWorld(city, x, y);
-      flocks.push({ x: world.x, z: world.z, y: 20, radius: 12, speed: -0.3, birds: 5, phase: park % 5, gull: false });
+      flocks.push({ x: world.x, z: world.z, y: 21, radius: 15, speed: -0.28, birds: 6, phase: park % 5, gull: false });
     }
+    // Second distant sea-breeze gull flock on opposite side of the island
+    flocks.push({ x: cx - 42, z: cz - 30, y: 31, radius: 36, speed: -0.19, birds: 6, phase: 2.6, gull: true });
   }
-  return { people, smoke, flocks: flocks.slice(0, budget.flocks) };
+  return { people, smoke, flocks: flocks.slice(0, Math.max(budget.flocks, 4)) };
 }
 
 function birdGeometry(): THREE.BufferGeometry {
-  // Two wings in a shallow V; flapping animates the Y scale.
+  // Sculpted gull silhouette: slender body + angled inner and outer swept wings.
+  // Flapping animates Y scale while gliding flattens the dihedral gracefully.
   const geo = new THREE.BufferGeometry();
   const v = new Float32Array([
-    0, 0, 0.35, -1.4, 0.35, -0.15, 0, 0, -0.35,
-    0, 0, 0.35, 0, 0, -0.35, 1.4, 0.35, -0.15,
+    // Body / tail diamond
+    0, 0.04, 0.72, -0.18, 0, -0.15, 0.18, 0, -0.15,
+    0, 0.02, -0.68, 0.18, 0, -0.15, -0.18, 0, -0.15,
+    // Left inner wing
+    -0.12, 0.03, 0.25, -0.95, 0.36, 0.08, -0.12, 0.01, -0.22,
+    // Left outer swept tip
+    -0.95, 0.36, 0.08, -1.85, 0.16, -0.38, -0.12, 0.01, -0.22,
+    // Right inner wing
+    0.12, 0.03, 0.25, 0.12, 0.01, -0.22, 0.95, 0.36, 0.08,
+    // Right outer swept tip
+    0.95, 0.36, 0.08, 0.12, 0.01, -0.22, 1.85, 0.16, -0.38,
   ]);
   geo.setAttribute("position", new THREE.BufferAttribute(v, 3));
   geo.computeVertexNormals();
@@ -317,14 +330,18 @@ export class AmbientLayer {
           const z = flock.z + Math.sin(a) * r;
           const y = flock.y + Math.sin(time * 0.9 + k) * 1.6 + (k % 2) * 1.2;
           const heading = Math.atan2(-Math.sin(a) * Math.sign(flock.speed), Math.cos(a) * Math.sign(flock.speed));
-          const flap = Math.sin(time * (flock.gull ? 5 : 9) + k * 1.7);
-          const s = flock.gull ? 0.95 : 0.7;
+          // Alternate active wingbeats with smooth coastal gliding
+          const glideCycle = Math.sin(time * 0.85 + k * 2.1 + flock.phase);
+          const flapAmp = glideCycle > 0.25 ? 0.22 : 1.0;
+          const flap = Math.sin(time * (flock.gull ? 6.2 : 9.5) + k * 1.7) * flapAmp + (glideCycle > 0.25 ? 0.28 : 0.1);
+          const s = flock.gull ? 1.28 : 0.88;
+          const bank = (flock.speed > 0 ? -0.22 : 0.22) + Math.sin(time * 0.9 + k) * 0.08;
           this.dummy.position.set(x, y, z);
-          this.dummy.rotation.set(0, heading, Math.sin(a) * 0.1);
-          this.dummy.scale.set(s, flap * 1.6 * s, s);
+          this.dummy.rotation.set(0, heading, bank);
+          this.dummy.scale.set(s, flap * 1.55 * s, s);
           this.dummy.updateMatrix();
           this.birds.setMatrixAt(birds, this.dummy.matrix);
-          this.tint.set(flock.gull ? 0xf6f4ee : 0x3a3640);
+          this.tint.set(flock.gull ? 0xfaf7f0 : 0x3a3640);
           this.birds.setColorAt(birds, this.tint);
           birds += 1;
         }

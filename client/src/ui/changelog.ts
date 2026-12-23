@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.150.0",
+    at: "23. Dez 2026, 20:00 Uhr",
+    title: "Natur & Insel-Atmosphäre, Studio-Wahrzeichen, Fahrzeuge & taktiler Bau-Juice",
+    items: [
+      "Vielfältige Diorama-Natur & sanftes Wind-Wiegen: Mehrstufige Baum-Silhouetten und eine kuratierte Biom-Laubpalette (satte Grüntöne mit sanften Frühlings-, Herbstgold- und vereinzelten Blüten-Akzenten) sowie ein verfeinerter Wind-Sway-Shader, der sanfte Böen über die Baumkronen laufen lässt — ganz ohne zusätzliche Drawcalls.",
+      "Lebendige Insel- & Himmels-Atmosphäre: 18 skulptierte, mehrstufige Diorama-Wolken ziehen kontinuierlich über die Insel, färben sich bei Sonnenauf- und -untergang warm gold-rosa und dunkeln nachts dezent ab; dazu kreisen detaillierte Möwen und Vögel mit realistischem Flügelschlag- und Gleit-Rhythmus über Küste, Hafen und Parks.",
+      "Studio-Wahrzeichen & Fahrzeuge: Das Rathaus (6 Säulen mit Kapitellen, klassischer Giebel mit Goldwappen, Dachgauben, 4-seitiger Uhrturm, Kupferkuppel & Blumenbeete), der Fernsehturm (Glas-Pavillon, mehrstufige Panorama-Kanzel mit Goldbändern, Richtfunk-Antennen & pulsierendes rotes Flugwarnlicht bei Nacht) sowie das Riesenrad-Wahrzeichen (Parkschild-Torbogen, Doppelring-Felge, Sonnen-Nabe & Kassenhäuschen) glänzen auf Studio-Niveau; PKWs erhielten Seitenspiegel, Kühlergrill & Dachreling und die Einschienenbahn ein modernes Parkschild-Zugdesign mit Scheinwerfern und Schlusslichtern.",
+      "Taktiler Bau- & Abriss-Juice in 3D: Beim Platzieren von Gebäuden, Straßen und Diensten lösen gepoolte 3D-Staub-Puff-Ringe, ein Boden-Impuls und ein knackiger Setz-Pop spürbares Feedback aus; beim Abreißen steigt eine passende Staub- und Schutt-Wolke auf.",
+    ],
+  },
+  {
     version: "0.149.0",
     at: "23. Dez 2026, 19:35 Uhr",
     title: "Studio-Erlebnispark, Stadtpark-Springbrunnen, Sondergebäude & Wasserleben",

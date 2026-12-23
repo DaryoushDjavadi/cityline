@@ -28,18 +28,18 @@ export function createAtmosphere(): Atmosphere {
   sky.frustumCulled = false;
   sky.renderOrder = -20;
 
-  const cloudGeo = new THREE.SphereGeometry(18, 7, 5);
+  const cloudGeo = buildDioramaCloudGeometry();
   const clouds = new THREE.InstancedMesh(
     cloudGeo,
-    new THREE.MeshBasicMaterial({ color: 0xf2e4d0, transparent: true, opacity: 0.94, depthWrite: false }),
-    8,
+    new THREE.MeshBasicMaterial({ color: 0xfff8f0, vertexColors: true, transparent: true, opacity: 0.84, depthWrite: false }),
+    18,
   );
-  clouds.count = 8;
+  clouds.count = 18;
   clouds.frustumCulled = false;
   clouds.castShadow = false;
   clouds.receiveShadow = false;
   clouds.renderOrder = -5;
-  layoutClouds(clouds, new THREE.Vector3());
+  layoutClouds(clouds, new THREE.Vector3(), 0);
 
   const starGeo = new THREE.BufferGeometry();
   const starPos = new Float32Array(700 * 3);
@@ -353,10 +353,13 @@ export function applyLook(
   const daySeaHorizon = mixA.set(0x78b8c8).lerp(mixB.set(0xf2b982), dawnAmt * 0.85).lerp(mixB.set(0xefa262), duskAmt * 0.9).getHex();
   seaMaterial.uniforms.uHorizon.value.copy(mixHex(daySeaHorizon, NIGHT.seaHorizon, nightAmt));
 
-  clouds.visible = quality.clouds && nightAmt < 0.92;
-  layoutClouds(clouds, target);
-  const dayCloud = mixA.set(0xfff8f0).lerp(mixB.set(0xffd8b8), dawnAmt * 0.8).lerp(mixB.set(0xffcaa0), duskAmt * 0.85).getHex();
-  (clouds.material as THREE.MeshBasicMaterial).color.copy(mixHex(dayCloud, 0x3a4266, nightAmt));
+  clouds.visible = quality.clouds;
+  const cloudMat = clouds.material as THREE.MeshBasicMaterial;
+  const dawnRose = mixA.set(0xfffaf2).lerp(mixB.set(0xffcfb0), dawnAmt * 0.88).lerp(mixB.set(0xffb48a), duskAmt * 0.92);
+  if (rainy) dawnRose.lerp(mixB.set(0x9ca6b6), 0.55);
+  else if (cloudy) dawnRose.lerp(mixB.set(0xd2d8e0), 0.35);
+  cloudMat.color.copy(mixHex(dawnRose.getHex(), 0x263254, nightAmt));
+  cloudMat.opacity = lerp(cloudy ? 0.9 : 0.84, 0.42, nightAmt);
 
   const starMat = stars.material as THREE.PointsMaterial;
   stars.visible = quality.stars && nightAmt > 0.15 && !cloudy;
@@ -561,23 +564,71 @@ function skyGradient(): THREE.ShaderMaterial {
   });
 }
 
-function layoutClouds(clouds: THREE.InstancedMesh, target: THREE.Vector3): void {
+function buildDioramaCloudGeometry(): THREE.BufferGeometry {
+  // Multi-puff cumulus diorama cloud with flat-ish bottom and soft top-to-bottom shading via vertex colors.
+  const puffs: Array<{ x: number; y: number; z: number; rx: number; ry: number; rz: number }> = [
+    { x: 0, y: 2.4, z: 0, rx: 17, ry: 11.5, rz: 12.5 },
+    { x: -13.5, y: 0.5, z: 1.8, rx: 13.0, ry: 8.8, rz: 10.5 },
+    { x: 14.0, y: 0.7, z: -1.2, rx: 13.5, ry: 9.0, rz: 10.5 },
+    { x: -6.5, y: 6.2, z: -2.2, rx: 11.5, ry: 9.2, rz: 9.5 },
+    { x: 6.2, y: 5.6, z: 2.2, rx: 11.0, ry: 8.4, rz: 9.2 },
+    { x: -22.5, y: -1.0, z: -0.5, rx: 8.8, ry: 5.8, rz: 7.8 },
+    { x: 23.0, y: -0.9, z: 0.9, rx: 9.2, ry: 6.0, rz: 8.0 },
+  ];
+  const pos: number[] = [];
+  const col: number[] = [];
+  const topC = new THREE.Color(0xffffff);
+  const botC = new THREE.Color(0xd2d8e4);
+  const c = new THREE.Color();
+  const base = new THREE.SphereGeometry(1, 8, 6);
+  const idx = base.getIndex();
+  const pAttr = base.getAttribute("position") as THREE.BufferAttribute;
+  for (const puff of puffs) {
+    const triCount = idx ? idx.count : pAttr.count;
+    for (let k = 0; k < triCount; k += 1) {
+      const vi = idx ? idx.getX(k) : k;
+      const vx = pAttr.getX(vi) * puff.rx + puff.x;
+      let vy = pAttr.getY(vi);
+      // Flatten underside slightly like a warm diorama cumulus cloud
+      if (vy < 0) vy *= 0.55;
+      vy = vy * puff.ry + puff.y;
+      const vz = pAttr.getZ(vi) * puff.rz + puff.z;
+      pos.push(vx, vy, vz);
+      const shade = Math.max(0, Math.min(1, (vy + 4) / 13));
+      c.copy(botC).lerp(topC, shade);
+      col.push(c.r, c.g, c.b);
+    }
+  }
+  base.dispose();
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+  geo.computeVertexNormals();
+  return geo;
+}
+
+export function layoutClouds(clouds: THREE.InstancedMesh, target: THREE.Vector3, timeSec = 0, walking = false): void {
   const az = DEFAULT_AZIMUTH;
   const fwdX = -Math.sin(az);
   const fwdZ = -Math.cos(az);
   const leftX = -Math.cos(az);
   const leftZ = Math.sin(az);
+  const span = 820;
+  const drift = timeSec * 2.8;
   for (let i = 0; i < clouds.count; i += 1) {
-    const side = (i - (clouds.count - 1) / 2) * 70;
-    const push = 200 + (i % 3) * 48;
+    // Spread clouds gracefully across foreground-high and horizon sky with seamless wrapping drift
+    const rawSide = ((i * 113 + drift * (0.75 + (i % 3) * 0.22)) % span) - span * 0.5;
+    const band = i % 3;
+    const push = (band === 0 ? 130 : band === 1 ? 215 : 295) + ((i * 37) % 45) - 22;
+    const yBase = (band === 0 ? 48 : band === 1 ? 66 : 84) + ((i * 17) % 14);
     cloudDummy.position.set(
-      target.x + fwdX * push + leftX * side,
-      88 + (i % 4) * 14,
-      target.z + fwdZ * push + leftZ * side,
+      target.x + fwdX * push + leftX * rawSide,
+      yBase + (walking ? 58 : 0),
+      target.z + fwdZ * push + leftZ * rawSide,
     );
-    cloudDummy.rotation.set(0, az + i * 0.35, 0.08 * (i % 3));
-    const s = 1.05 + (i % 3) * 0.22;
-    cloudDummy.scale.set(s * 1.7, s * 0.55, s);
+    cloudDummy.rotation.set(0, az + (i % 5) * 0.42, 0.03 * ((i % 3) - 1));
+    const s = (0.78 + (i % 4) * 0.22) * (walking ? 1.85 : 1);
+    cloudDummy.scale.set(s * 1.35, s * 0.85, s * 1.05);
     cloudDummy.updateMatrix();
     clouds.setMatrixAt(i, cloudDummy.matrix);
   }

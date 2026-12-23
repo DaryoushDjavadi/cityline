@@ -687,17 +687,34 @@ export class MonorailLayer {
 
 function buildCarGeometry(): THREE.BufferGeometry {
   const soup = new Soup();
-  const L = 4.6;
-  const W = 2.5;
-  soup.box(0, 0.7, 0, W, 2.0, L, 0, 0xf4f4ef, 0xd6dadf);
-  soup.box(0, 0.05, 0, W + 0.04, 0.34, L + 0.04, 0, 0x2f5aa8);
-  soup.box(0, 1.2, 0, W + 0.05, 0.66, L - 0.7, 0, 0x1c2b40);
-  // Rounded-looking cab ends: darker slab and a lower nose.
-  soup.box(0, 1.0, L / 2 + 0.03, W - 0.4, 0.85, 0.12, 0, 0x1c2b40);
-  soup.box(0, 1.0, -L / 2 - 0.03, W - 0.4, 0.85, 0.12, 0, 0x1c2b40);
-  // Skirts that hug the beam.
-  soup.box(-0.9, -0.55, 0, 0.3, 0.55, L - 0.6, 0, 0xd7dae0);
-  soup.box(0.9, -0.55, 0, 0.3, 0.55, L - 0.6, 0, 0xd7dae0);
+  const L = 4.75;
+  const W = 2.52;
+  // Sleek cream-white studio monorail body with bevelled roof crown
+  soup.box(0, 0.68, 0, W, 1.92, L, 0, 0xf6f3ec, 0xe4e2da);
+  soup.box(0, 1.72, 0, W - 0.42, 0.2, L - 0.45, 0, 0xd8dce0, 0xe8eaec);
+  // Roof climate pods
+  soup.box(0, 1.88, -0.95, 1.25, 0.18, 1.15, 0, 0xbec5cc, 0xd0d6dc);
+  soup.box(0, 1.88, 0.95, 1.25, 0.18, 1.15, 0, 0xbec5cc, 0xd0d6dc);
+  // Parkschild teal-gold livery stripe along lower hull
+  soup.box(0, 0.08, 0, W + 0.05, 0.36, L + 0.06, 0, 0x2f5d47);
+  soup.box(0, 0.3, 0, W + 0.06, 0.1, L + 0.07, 0, 0xe2b15a);
+  // Panoramic tinted passenger window band with subtle dividers
+  soup.box(0, 1.12, 0, W + 0.05, 0.68, L - 0.68, 0, 0x1a2a3e);
+  for (const wz of [-1.25, 0, 1.25]) {
+    soup.box(0, 1.12, wz, W + 0.07, 0.7, 0.12, 0, 0xf2efe6);
+  }
+  // Aerodynamic cab windshields & warm LED headlights / ruby taillights
+  for (const dir of [-1, 1]) {
+    const zEnd = dir * (L / 2);
+    soup.box(0, 1.06, zEnd + dir * 0.05, W - 0.42, 0.84, 0.16, 0, 0x162436);
+    soup.box(0, 0.42, zEnd + dir * 0.09, W - 0.24, 0.42, 0.18, 0, 0xe8e4da);
+    const lightCol = dir > 0 ? 0xfff0b8 : 0xe84236;
+    soup.box(-0.74, 0.44, zEnd + dir * 0.18, 0.36, 0.16, 0.06, 0, lightCol);
+    soup.box(0.74, 0.44, zEnd + dir * 0.18, 0.36, 0.16, 0.06, 0, lightCol);
+  }
+  // Articulated bogie skirts hugging the monorail beam
+  soup.box(-0.92, -0.54, 0, 0.32, 0.56, L - 0.55, 0, 0xcfd4da);
+  soup.box(0.92, -0.54, 0, 0.32, 0.56, L - 0.55, 0, 0xcfd4da);
   return soup.geometry();
 }
 
