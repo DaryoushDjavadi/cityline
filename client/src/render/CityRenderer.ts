@@ -1140,7 +1140,10 @@ gl_Position = projectionMatrix * mvPosition;`,
       if (isBeach(city, index)) this.foamCells.push(index);
       if (isRoad(city, index) && isBridge(city, index)) {
         if (this.roadTilesReady) {
-          this.layKenneyBridge(city, x, y, world.x, world.z);
+          const bLaid = this.layKenneyBridge(city, x, y, world.x, world.z, curbs, poles, cables);
+          curbs = bLaid.curbs;
+          poles = bLaid.poles;
+          cables = bLaid.cables;
         } else {
           const laid = this.layBridge(city, x, y, world.x, world.z, curbs, roads, poles, cables);
           curbs = laid.curbs;
@@ -2853,6 +2856,15 @@ gl_Position = projectionMatrix * mvPosition;`,
         else this.glow.splat(at.x, at.z, 18, 0.85);
         continue;
       }
+      if (isRoad(city, index) && isBridge(city, index)) {
+        const bx = index % city.width;
+        const by = Math.floor(index / city.width);
+        if (((bx + by) & 1) === 0) {
+          const at = cellToWorld(city, bx, by);
+          this.glow.splat(at.x, at.z, 15, 0.72);
+        }
+        continue;
+      }
       if ((city.utility[index] & POWER_BIT) === 0 && !(service === ServiceKind.Lamp && lampHasPower(city, index))) continue;
       const level = city.levels[index];
       if (service === ServiceKind.None && level <= 0) continue;
@@ -2921,9 +2933,41 @@ gl_Position = projectionMatrix * mvPosition;`,
           pools += 1;
         }
       }
+      // 0.155: Warm glowing bridge lanterns along every 2nd bridge span
+      if (isRoad(city, index) && isBridge(city, index) && ((x + y) & 1) === 0) {
+        const mask = city.roads[index] & 0b1111;
+        const corners = roadCellCorners(city, x, y);
+        const edge = CELL_SIZE * 0.46;
+        const openSides = [
+          { bit: 1, dx: 0, dz: -1 },
+          { bit: 2, dx: 1, dz: 0 },
+          { bit: 4, dx: 0, dz: 1 },
+          { bit: 8, dx: -1, dz: 0 },
+        ];
+        for (const side of openSides) {
+          if ((mask & side.bit) !== 0) continue;
+          const lx = side.dx * edge;
+          const lz = side.dz * edge;
+          const sy = roadSurfaceAt(corners, lx, lz);
+          if (bulbs < 400) {
+            const s = this.nightLit ? 1.25 : 0.62;
+            this.put(this.streetLamps, bulbs, world.x + lx, sy + 2.98, world.z + lz, s, s, s, 0, this.nightLit ? 0xffe4a0 : 0xffcb74);
+            bulbs += 1;
+          }
+          if (this.nightLit && glows < 698) {
+            this.put(this.nightGlows, glows, world.x + lx, sy + 2.8, world.z + lz, 3.8, 3.8, 3.8, 0, 0xffc872);
+            glows += 1;
+          }
+        }
+        if (this.nightLit && pools < 538) {
+          const cy = roadSurfaceAt(corners, 0, 0);
+          this.put(this.lampPools, pools, world.x, cy + 0.14, world.z, 15, 1, 15, 0, 0xffb85c);
+          pools += 1;
+        }
+      }
       if (!this.nightLit) continue;
-      // 0.143: Erlebnispark at night: festoon of warm and coloured bulbs around the lot, a big halo over the
-      // Riesenrad and a wide golden pool on the ground instead of a few faint dots.
+      // 0.143 + 0.155: Erlebnispark at night: festoon of warm and coloured bulbs around the lot,
+      // illuminated Parkschild entrance archway, halo over the Riesenrad and wide golden ground pool.
       if (city.services[index] === ServiceKind.Tierpark) {
         const base = this.heightOf(index);
         const big = isBigTierpark(city, index);
@@ -2934,6 +2978,22 @@ gl_Position = projectionMatrix * mvPosition;`,
           const a = (k / n) * Math.PI * 2;
           this.put(this.nightGlows, glows, world.x + Math.cos(a) * r, base + 2.6 + (k % 2) * 0.5, world.z + Math.sin(a) * r, 3.4, 3.4, 3.4, 0, tints[k % tints.length]);
           glows += 1;
+        }
+        // Dedicated warm entrance archway illumination oriented toward the road
+        if (big && glows + 3 < 698) {
+          const side = tierparkRoadSide(city, index) ?? { dx: 0, dy: 1 };
+          const gx = world.x + side.dx * 13.8;
+          const gz = world.z + side.dy * 13.8;
+          const tx = -side.dy;
+          const tz = side.dx;
+          for (const off of [-4.6, 0, 4.6]) {
+            this.put(this.nightGlows, glows, gx + tx * off, base + 9.2, gz + tz * off, 4.8, 4.4, 4.8, 0, 0xffe096);
+            glows += 1;
+          }
+          if (pools < 538) {
+            this.put(this.lampPools, pools, gx, base + 0.16, gz, 24, 1, 24, 0, 0xffc468);
+            pools += 1;
+          }
         }
         if (glows < 698) {
           this.put(this.nightGlows, glows, world.x, base + (big ? 9 : 5), world.z, big ? 16 : 9, big ? 12 : 7, big ? 16 : 9, 0, 0xffd894);
@@ -3419,7 +3479,16 @@ gl_Position = projectionMatrix * mvPosition;`,
    * supports on straight spans, separate pillars otherwise. Ramps slope the deck from the
    * cell centre (crest) to each connected edge (midpoint to the neighbour, land road level).
    */
-  private layKenneyBridge(city: CityState, cellX: number, cellY: number, x: number, z: number): void {
+  private layKenneyBridge(
+    city: CityState,
+    cellX: number,
+    cellY: number,
+    x: number,
+    z: number,
+    curbs: number,
+    poles: number,
+    cables: number,
+  ): { curbs: number; poles: number; cables: number } {
     const index = cellY * city.width + cellX;
     const mask = city.roads[index] & 0b1111;
     const center = bridgeCrest(city, index) + BRIDGE_DECK_TOP;
@@ -3432,8 +3501,85 @@ gl_Position = projectionMatrix * mvPosition;`,
     const surfaceOffset = useBridgePiece ? KENNEY_BRIDGE_DECK_SURFACE : KENNEY_ROAD_SURFACE;
     const deform = roadTileDeform(corners, choice.quarterTurns, center);
     this.putRoadTile(choice, x, center - surfaceOffset, z, deform);
-    if (useBridgePiece) return;
-    this.layBridgePillars(mask, x, z, corners);
+    if (!useBridgePiece) this.layBridgePillars(mask, x, z, corners);
+    return this.layBridgeDetails(cellX, cellY, x, z, mask, corners, curbs, poles, cables);
+  }
+
+  /** 0.155: Stone parapet curbs, dark-steel safety railings, water pier caissons & warm lantern posts on bridges. */
+  private layBridgeDetails(
+    cellX: number,
+    cellY: number,
+    x: number,
+    z: number,
+    mask: number,
+    corners: readonly [number, number, number, number],
+    curbs: number,
+    poles: number,
+    cables: number,
+  ): { curbs: number; poles: number; cables: number } {
+    const openSides: Array<{ bit: number; dx: number; dz: number; alongX: boolean }> = [
+      { bit: 1, dx: 0, dz: -1, alongX: true },
+      { bit: 2, dx: 1, dz: 0, alongX: false },
+      { bit: 4, dx: 0, dz: 1, alongX: true },
+      { bit: 8, dx: -1, dz: 0, alongX: false },
+    ];
+    const edge = CELL_SIZE * 0.46;
+    const railSpan = CELL_SIZE * 1.01;
+    const stone = 0xb9b0a0;
+    const iron = 0x353c45;
+    const hasLamp = ((cellX + cellY) & 1) === 0;
+    for (const side of openSides) {
+      if ((mask & side.bit) !== 0) continue;
+      const lx = side.dx * edge;
+      const lz = side.dz * edge;
+      const sy = roadSurfaceAt(corners, lx, lz);
+      // Continuous stone parapet curb along the open edge
+      if (curbs < this.curbs.instanceMatrix.count) {
+        this.put(this.curbs, curbs, x + lx, sy + 0.18, z + lz, side.alongX ? railSpan : 0.36, 0.38, side.alongX ? 0.36 : railSpan, 0, stone);
+        curbs += 1;
+      }
+      // Continuous top steel handrail bar
+      if (cables < this.cables.instanceMatrix.count) {
+        this.put(this.cables, cables, x + lx, sy + 0.86, z + lz, side.alongX ? railSpan : 0.12, 0.1, side.alongX ? 0.12 : railSpan, 0, iron);
+        cables += 1;
+      }
+      // Three slender vertical railing posts along the span
+      for (const offset of [-3.4, 0, 3.4]) {
+        if (poles >= this.poles.instanceMatrix.count) break;
+        const px = side.alongX ? offset : lx;
+        const pz = side.alongX ? lz : offset;
+        const py = roadSurfaceAt(corners, px, pz);
+        this.put(this.poles, poles, x + px, py + 0.52, z + pz, 0.14, 0.72, 0.14, 0, iron);
+        poles += 1;
+      }
+      // Warm bridge lantern post with dark-iron cap on every 2nd bridge cell
+      if (hasLamp && poles < this.poles.instanceMatrix.count) {
+        this.put(this.poles, poles, x + lx, sy + 1.55, z + lz, 0.18, 2.75, 0.18, 0, iron);
+        poles += 1;
+        if (curbs < this.curbs.instanceMatrix.count) {
+          this.put(this.curbs, curbs, x + lx, sy + 3.24, z + lz, 0.44, 0.12, 0.44, 0, iron);
+          curbs += 1;
+        }
+      }
+    }
+    // Solid stone caisson footings aligned directly under the bridge pillars
+    const connected = openSides.filter((s) => (mask & s.bit) !== 0);
+    const arms = connected.length > 0 ? connected : [openSides[1]!, openSides[3]!];
+    const along = CELL_SIZE * 0.3;
+    const lateral = CELL_SIZE * 0.43;
+    const seen: Array<[number, number]> = [];
+    for (const arm of arms) {
+      for (const sign of [-1, 1]) {
+        if (curbs >= this.curbs.instanceMatrix.count) break;
+        const px = x + arm.dx * along + -arm.dz * lateral * sign;
+        const pz = z + arm.dz * along + arm.dx * lateral * sign;
+        if (seen.some(([sx, sz]) => Math.hypot(sx - px, sz - pz) < 0.5)) continue;
+        seen.push([px, pz]);
+        this.put(this.curbs, curbs, px, -0.58, pz, 1.38, 1.3, 1.38, 0, 0x8e877c);
+        curbs += 1;
+      }
+    }
+    return { curbs, poles, cables };
   }
 
   /** Kenney bridge pillars under the deck, on both sides of every connected arm. */

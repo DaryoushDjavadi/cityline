@@ -47,6 +47,9 @@ export class WalkMode {
   /** Stick deflection −1…1 (touch). */
   private stickX = 0;
   private stickY = 0;
+  /** Subtle footstep stride phase & damped amplitude (disabled in swim & reduced motion). */
+  private bobPhase = 0;
+  private bobAmp = 0;
   private readonly keys = new Set<string>();
   private readonly looks = new Map<number, { x: number; y: number; sx: number; sy: number; t: number; moved: boolean; type: string }>();
   private stickPointer = -1;
@@ -147,7 +150,9 @@ export class WalkMode {
     this.x = x;
     this.z = z;
     this.yaw = yaw;
-    this.pitch = -0.06;
+    this.pitch = -0.02;
+    this.bobPhase = 0;
+    this.bobAmp = 0;
     this.y = this.host.groundY(x, z) + this.host.eye;
     this.keys.clear();
     this.looks.clear();
@@ -341,8 +346,9 @@ export class WalkMode {
       this.apply();
       return;
     }
-    if (len > 0.001) {
-      const run = this.keys.has("ShiftLeft") || this.keys.has("ShiftRight") ? 1.9 : 1;
+    const moving = len > 0.001;
+    const run = this.keys.has("ShiftLeft") || this.keys.has("ShiftRight") ? 1.9 : 1;
+    if (moving) {
       const step = this.host.speed * run * dt;
       const sin = Math.sin(this.yaw);
       const cos = Math.cos(this.yaw);
@@ -351,10 +357,15 @@ export class WalkMode {
       // Small sub-steps so a fast frame cannot jump through a thin fence.
       const parts = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.25));
       for (let k = 0; k < parts; k += 1) this.slide(dx / parts, dz / parts);
+      this.bobPhase += dt * (run > 1 ? 11.5 : 8.2) * Math.min(1, len);
     }
+    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+    const targetBob = moving && !reduced ? (run > 1 ? 0.058 : 0.038) * Math.min(1, len) : 0;
+    this.bobAmp += (targetBob - this.bobAmp) * Math.min(1, dt * 10);
     const goal = this.host.groundY(this.x, this.z) + this.host.eye;
     this.y += (goal - this.y) * Math.min(1, dt * 12);
-    this.apply();
+    const bobY = Math.sin(this.bobPhase) * this.bobAmp;
+    this.host.pose(this.x, this.y + bobY, this.z, this.yaw, this.pitch);
   }
 
   /** Move; if blocked, slide along one axis. */
