@@ -327,8 +327,11 @@ export class CityRenderer {
   private readonly parking: CityParking;
   private readonly cityWind = { value: 0 };
   private frameDt = 0.016;
-  private readonly rain: THREE.Points;
-  private readonly rainPositions: Float32Array;
+  private readonly rain: THREE.InstancedMesh;
+  private readonly rainDrops: Array<{ x: number; y: number; z: number; len: number; speed: number }> = [];
+  private readonly rainRipples: THREE.InstancedMesh;
+  private readonly ripplePool: Array<{ x: number; y: number; z: number; age: number; maxAge: number; maxScale: number }> = [];
+  private readonly nightOutlineColor = new THREE.Color(0x0d152c);
   private pedestrians: Pedestrian[] = [];
   private beachCrowd: BeachVisitor[] = [];
   private tourists: TradeTourist[] = [];
@@ -714,20 +717,39 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.beachGrass = mesh(buildBeachGrassGeometry(), beachMat, 320);
     this.beachPilings = mesh(buildBeachPilingGeometry(), beachMat, 140);
     this.beachParasols = mesh(buildBeachParasolGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.65 }), 90);
-    this.rainPositions = new Float32Array(900 * 3);
-    for (let i = 0; i < 900; i += 1) {
-      this.rainPositions[i * 3] = (Math.random() - 0.5) * 220;
-      this.rainPositions[i * 3 + 1] = Math.random() * 80;
-      this.rainPositions[i * 3 + 2] = (Math.random() - 0.5) * 220;
-    }
-    const rainGeo = new THREE.BufferGeometry();
-    rainGeo.setAttribute("position", new THREE.BufferAttribute(this.rainPositions, 3));
-    this.rain = new THREE.Points(
+    const rainGeo = new THREE.BoxGeometry(0.045, 1, 0.045);
+    this.rain = new THREE.InstancedMesh(
       rainGeo,
-      new THREE.PointsMaterial({ color: 0xb7c9d8, size: 0.55, transparent: true, opacity: 0.55 }),
+      new THREE.MeshBasicMaterial({ color: 0xdceeff, transparent: true, opacity: 0.44, depthWrite: false }),
+      700,
     );
+    for (let i = 0; i < 700; i += 1) {
+      this.rainDrops.push({
+        x: (Math.random() - 0.5) * 92,
+        y: Math.random() * 48,
+        z: (Math.random() - 0.5) * 92,
+        len: 2.8 + (i % 5) * 0.45,
+        speed: 46 + (i % 5) * 6,
+      });
+    }
+    this.rain.count = 700;
     this.rain.visible = false;
     this.rain.frustumCulled = false;
+    this.rain.renderOrder = 8;
+    const rippleGeo = new THREE.RingGeometry(0.32, 0.48, 16);
+    rippleGeo.rotateX(-Math.PI / 2);
+    this.rainRipples = new THREE.InstancedMesh(
+      rippleGeo,
+      new THREE.MeshBasicMaterial({ color: 0xeaf4ff, transparent: true, opacity: 0.56, depthWrite: false, side: THREE.DoubleSide }),
+      120,
+    );
+    this.rainRipples.count = 0;
+    this.rainRipples.visible = false;
+    this.rainRipples.frustumCulled = false;
+    this.rainRipples.renderOrder = 3;
+    for (let i = 0; i < 120; i += 1) {
+      this.ripplePool.push({ x: 0, y: -99, z: 0, age: Math.random() * 0.85, maxAge: 0.55 + Math.random() * 0.4, maxScale: 0.9 + Math.random() * 0.7 });
+    }
     this.cornerCurbs = mesh(cornerGeometry(0.04, 0.96, 0.02, 0.1), lit);
     this.corners = mesh(cornerGeometry(0.11, 0.89, 0.1, 0.18), lit);
     this.cables = mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4, metalness: 0.45 }), CAP * 6);
@@ -876,6 +898,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       this.streetMarks,
       this.planes,
       this.rain,
+      this.rainRipples,
     );
 
     const loop = new THREE.BufferGeometry().setFromPoints([
@@ -973,6 +996,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     if (!city) return { trees: 0, stones: 0, count: 0 };
     const m = new THREE.Matrix4();
     const p = new THREE.Vector3();
+    const sv = new THREE.Vector3();
     let trees = 0;
     let stones = 0;
     let count = 0;
@@ -981,7 +1005,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       for (let slot = 0; slot < mesh.count; slot += 1) {
         mesh.getMatrixAt(slot, m);
         p.setFromMatrixPosition(m);
-        const sy = new THREE.Vector3().setFromMatrixScale(m).y;
+        const sy = sv.setFromMatrixScale(m).y;
         worst = Math.max(worst, Math.abs(p.y - lift(sy) - cityGroundY(city, p.x, p.z)));
         count += 1;
       }
@@ -2733,16 +2757,18 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.nightLit = stamped.nightLit;
     const nightAmt = nightAmount(lookClimate.hour);
     const goldAmt = goldenAmount(lookClimate.hour);
-    const duskGlow = Math.min(1, Math.max(nightAmt * 1.55, goldAmt * 0.42));
-    this.windowNight.value = Math.min(1, Math.max(nightAmt * 1.65, goldAmt * 0.34));
+    const rainyAmt = lookClimate.weather === "rain" ? 1 : 0;
+    const duskGlow = Math.min(1, Math.max(nightAmt * 1.55, goldAmt * 0.48, rainyAmt * 0.52));
+    this.windowNight.value = Math.min(1, Math.max(nightAmt * 1.65, goldAmt * 0.38, rainyAmt * 0.58));
     this.glow.uniforms.uGlowNight.value = duskGlow;
     (this.lampPools.material as THREE.MeshBasicMaterial).opacity = 0.9 * duskGlow;
     (this.carCones.material as THREE.MeshBasicMaterial).opacity = 0.52 * duskGlow;
     this.outlineMat.opacity = 0.34 * (1 - nightAmt) + 0.15 * nightAmt;
-    this.outlineMat.color.set(0x242840).lerp(new THREE.Color(0x0d152c), nightAmt);
+    this.outlineMat.color.set(0x242840).lerp(this.nightOutlineColor, nightAmt);
     this.renderer.toneMappingExposure = stamped.exposure;
     this.scene.background = this.atmosphere.skyMaterial.uniforms.uZenith.value;
     this.rain.visible = lookClimate.weather === "rain";
+    this.rainRipples.visible = this.rain.visible;
     if (this.bloom) {
       this.bloom.strength = this.nightLit ? 0.28 : 0.05;
       // Daytime bloom at 0.05 is invisible but costs ~10 full-screen passes.
@@ -2942,20 +2968,89 @@ gl_Position = projectionMatrix * mvPosition;`,
   }
 
   private updateRain(dt: number, target: THREE.Vector3, _climate: Climate): void {
-    if (!this.rain.visible) return;
-    this.rain.position.set(target.x, 0, target.z);
-    const speed = 38 * dt;
-    for (let i = 0; i < 900; i += 1) {
-      let y = this.rainPositions[i * 3 + 1] - speed * (0.7 + (i % 5) * 0.12);
-      if (y < 0) {
-        y = 55 + Math.random() * 30;
-        this.rainPositions[i * 3] = (Math.random() - 0.5) * 220;
-        this.rainPositions[i * 3 + 2] = (Math.random() - 0.5) * 220;
-      }
-      this.rainPositions[i * 3 + 1] = y;
+    if (!this.rain.visible) {
+      this.rainRipples.visible = false;
+      return;
     }
-    const attr = this.rain.geometry.getAttribute("position") as THREE.BufferAttribute;
-    attr.needsUpdate = true;
+    this.rain.position.set(target.x, 0, target.z);
+    for (let i = 0; i < this.rainDrops.length; i += 1) {
+      const d = this.rainDrops[i]!;
+      const drop = d.speed * dt;
+      d.x += drop * 0.22;
+      d.y -= drop;
+      d.z += drop * 0.12;
+      if (d.y < 0) {
+        d.y = 36 + Math.random() * 14;
+        d.x = (Math.random() - 0.5) * 92;
+        d.z = (Math.random() - 0.5) * 92;
+      }
+      this.dummy.position.set(d.x, d.y, d.z);
+      this.dummy.rotation.set(-0.14, 0, 0.24);
+      this.dummy.scale.set(1, d.len, 1);
+      this.dummy.updateMatrix();
+      this.rain.setMatrixAt(i, this.dummy.matrix);
+    }
+    this.rain.instanceMatrix.needsUpdate = true;
+
+    // Pooled raindrop splash rings on water & wet roads around camera target (1 draw call, zero allocs)
+    const city = this.shown;
+    if (!city) {
+      this.rainRipples.visible = false;
+      return;
+    }
+    this.rainRipples.visible = true;
+    let shown = 0;
+    for (let i = 0; i < this.ripplePool.length; i += 1) {
+      const r = this.ripplePool[i]!;
+      r.age += dt;
+      if (r.age >= r.maxAge || r.y < -10) {
+        r.age = 0;
+        r.maxAge = 0.48 + Math.random() * 0.42;
+        r.maxScale = 1.05 + Math.random() * 0.8;
+        let placed = false;
+        for (let tries = 0; tries < 8; tries += 1) {
+          const wx = target.x + (Math.random() - 0.5) * 84;
+          const wz = target.z + (Math.random() - 0.5) * 84;
+          const gx = Math.floor(wx / CELL_SIZE + city.width / 2);
+          const gy = Math.floor(wz / CELL_SIZE + city.height / 2);
+          if (gx < 0 || gy < 0 || gx >= city.width || gy >= city.height) {
+            r.x = wx;
+            r.y = 0.1;
+            r.z = wz;
+            placed = true;
+            break;
+          }
+          const cell = gy * city.width + gx;
+          if (isWater(city, cell)) {
+            r.x = wx;
+            r.y = Math.max(0.18, this.heightOf(cell) + 0.22);
+            r.z = wz;
+            placed = true;
+            break;
+          }
+          if (isRoad(city, cell)) {
+            r.x = wx;
+            r.y = this.heightOf(cell) + 0.26;
+            r.z = wz;
+            placed = true;
+            break;
+          }
+        }
+        if (!placed) r.y = -99;
+      }
+      if (r.y < -10) continue;
+      const t = r.age / r.maxAge;
+      const fade = Math.sin(t * Math.PI);
+      const sc = (0.18 + t * r.maxScale) * (0.4 + 0.6 * fade);
+      this.dummy.position.set(r.x, r.y, r.z);
+      this.dummy.rotation.set(0, 0, 0);
+      this.dummy.scale.set(sc, 1, sc);
+      this.dummy.updateMatrix();
+      this.rainRipples.setMatrixAt(shown, this.dummy.matrix);
+      shown += 1;
+    }
+    this.rainRipples.count = shown;
+    this.rainRipples.instanceMatrix.needsUpdate = true;
   }
 
   private syncFlights(city: CityState): void {
@@ -3661,6 +3756,14 @@ gl_Position = projectionMatrix * mvPosition;`,
     details: number,
     masts: number,
   ): { details: number; masts: number } {
+    // 0.153–0.154: handcrafted studio models carry their own bespoke awnings, dormers, skylights & roof silhouettes.
+    if (
+      key === "cottage" || key === "apartments" || key === "tower" ||
+      key === "shop" || key === "office" || key === "mall" ||
+      key === "workshop" || key === "factory" || key === "plant"
+    ) {
+      return { details, masts };
+    }
     const instances = this.models.get(key);
     if (!instances) return { details, masts };
     const geo = instances.geometry;

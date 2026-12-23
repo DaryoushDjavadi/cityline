@@ -207,8 +207,11 @@ export class ParkScene {
   readonly target = new THREE.Vector3(0, 0, 14);
   private readonly sun: THREE.DirectionalLight;
   private readonly hemi: THREE.HemisphereLight;
-  private readonly rain: THREE.Points;
+  private readonly rain: THREE.LineSegments;
   private readonly rainPositions: Float32Array;
+  private readonly bgColor = new THREE.Color();
+  private readonly tmpColorA = new THREE.Color();
+  private readonly tmpColorB = new THREE.Color();
   private tick = 0;
   private lookKey = "";
   /** Graphics style (Standard / Pixel-Art / Comic). */
@@ -325,17 +328,25 @@ export class ParkScene {
       sun.shadow.radius = 3;
     }
     this.scene.add(hemi, sun);
-    this.rainPositions = new Float32Array(700 * 3);
+    this.rainPositions = new Float32Array(700 * 6);
     for (let i = 0; i < 700; i += 1) {
-      this.rainPositions[i * 3] = (Math.random() - 0.5) * 90;
-      this.rainPositions[i * 3 + 1] = Math.random() * 28;
-      this.rainPositions[i * 3 + 2] = (Math.random() - 0.5) * 90;
+      const rx = (Math.random() - 0.5) * 90;
+      const ry = Math.random() * 28;
+      const rz = (Math.random() - 0.5) * 90;
+      const len = 1.15 + (i % 4) * 0.22;
+      const o = i * 6;
+      this.rainPositions[o] = rx;
+      this.rainPositions[o + 1] = ry;
+      this.rainPositions[o + 2] = rz;
+      this.rainPositions[o + 3] = rx + len * 0.22;
+      this.rainPositions[o + 4] = ry - len;
+      this.rainPositions[o + 5] = rz + len * 0.14;
     }
     const rainGeo = new THREE.BufferGeometry();
     rainGeo.setAttribute("position", new THREE.BufferAttribute(this.rainPositions, 3));
-    this.rain = new THREE.Points(
+    this.rain = new THREE.LineSegments(
       rainGeo,
-      new THREE.PointsMaterial({ color: 0xb7c9d8, size: 0.42, transparent: true, opacity: 0.62, depthWrite: false }),
+      new THREE.LineBasicMaterial({ color: 0xd6e8f8, transparent: true, opacity: 0.52, depthWrite: false }),
     );
     this.rain.visible = false;
     this.rain.frustumCulled = false;
@@ -1302,7 +1313,8 @@ export class ParkScene {
     }
     const climate = viewClimate(this.tick);
     this.applyClimate(climate);
-    const nightGlow = nightAmount(climate.hour);
+    const rainLit = climate.weather === "rain" ? 0.55 : 0;
+    const nightGlow = Math.max(nightAmount(climate.hour), rainLit);
     this.coasters.setNight(nightGlow);
     this.nightLights.update(this.time, nightGlow, this.height, this.renderer.getPixelRatio());
     this.stepRain(Math.min(dt, 0.1));
@@ -1889,22 +1901,28 @@ export class ParkScene {
     const shade = Math.max(0.3, Math.min(1, 0.3 + 0.7 * ((climate.daylight - 0.14) / 0.86)));
     const wet = rainy ? 0.78 : cloudy ? 0.9 : 1;
 
-    const dayBg = new THREE.Color(0xdce8ea);
-    const eveBg = new THREE.Color(0xf7c48a);
-    const nightBg = new THREE.Color(0x0a1534);
-    const bg = dayBg.clone().lerp(eveBg, Math.min(1, gold * 1.15) * (1 - night)).lerp(nightBg, night * 0.94);
-    if (rainy) bg.lerp(new THREE.Color(0xc5ced4), 0.35 * (1 - night * 0.8));
+    const bg = this.bgColor
+      .setHex(0xdce8ea)
+      .lerp(this.tmpColorA.setHex(0xf7c48a), Math.min(1, gold * 1.15) * (1 - night))
+      .lerp(this.tmpColorB.setHex(0x0a1534), night * 0.94);
+    if (rainy) bg.lerp(this.tmpColorA.setHex(0x7c9cb8), 0.48 * (1 - night * 0.8));
     this.scene.background = bg;
     const fog = this.scene.fog as THREE.Fog;
-    fog.color.copy(bg).lerp(new THREE.Color(0xd8e6e2), 0.25 * (1 - night));
-    fog.near = rainy ? 90 : 140;
-    fog.far = rainy ? 220 : 320;
+    fog.color.copy(bg).lerp(this.tmpColorA.setHex(rainy ? 0x8eaac2 : 0xd8e6e2), 0.25 * (1 - night));
+    fog.near = rainy ? 110 : 140;
+    fog.far = rainy ? 260 : 320;
 
-    this.hemi.color.set(0xfff2dc).lerp(new THREE.Color(0xffcf86), Math.min(1, gold * 1.2)).lerp(new THREE.Color(0x5a76c2), night);
-    this.hemi.groundColor.set(0x5f6d56).lerp(new THREE.Color(0x141d36), night);
-    this.hemi.intensity = 1.45 * shade * (rainy ? 0.92 : 1);
+    this.hemi.color
+      .setHex(rainy ? 0xd2e2f2 : 0xfff2dc)
+      .lerp(this.tmpColorA.setHex(0xffcf86), Math.min(1, gold * 1.2))
+      .lerp(this.tmpColorB.setHex(0x5a76c2), night);
+    this.hemi.groundColor.setHex(rainy ? 0x4c5e5a : 0x5f6d56).lerp(this.tmpColorA.setHex(0x141d36), night);
+    this.hemi.intensity = 1.45 * shade * (rainy ? 0.9 : 1);
 
-    this.sun.color.set(0xffe2b4).lerp(new THREE.Color(0xffb060), Math.min(1, gold * 1.15)).lerp(new THREE.Color(0x9fb2e2), night);
+    this.sun.color
+      .setHex(rainy ? 0xc8dcf0 : 0xffe2b4)
+      .lerp(this.tmpColorA.setHex(0xffb060), Math.min(1, gold * 1.15))
+      .lerp(this.tmpColorB.setHex(0x9fb2e2), night);
     this.sun.intensity = 2.5 * shade * wet * (0.92 + elev * 0.08);
     const heading = 0.55;
     const height = 22 + elev * 42 - gold * 12;
@@ -1918,26 +1936,45 @@ export class ParkScene {
   private stepRain(dt: number): void {
     if (!this.rain.visible) return;
     this.rain.position.set(this.target.x, 0, this.target.z);
-    const speed = 22 * dt;
+    const speed = 28 * dt;
     for (let i = 0; i < 700; i += 1) {
-      let y = this.rainPositions[i * 3 + 1] - speed * (0.75 + (i % 5) * 0.1);
-      if (y < 0) {
-        y = 8 + Math.random() * 20;
-        this.rainPositions[i * 3] = (Math.random() - 0.5) * 90;
-        this.rainPositions[i * 3 + 2] = (Math.random() - 0.5) * 90;
+      const o = i * 6;
+      const drop = speed * (0.75 + (i % 5) * 0.1);
+      let rx = this.rainPositions[o] + drop * 0.22;
+      let ry = this.rainPositions[o + 1] - drop;
+      let rz = this.rainPositions[o + 2] + drop * 0.14;
+      if (ry < 0) {
+        ry = 12 + Math.random() * 18;
+        rx = (Math.random() - 0.5) * 90;
+        rz = (Math.random() - 0.5) * 90;
       }
-      this.rainPositions[i * 3 + 1] = y;
+      const len = 1.15 + (i % 4) * 0.22;
+      this.rainPositions[o] = rx;
+      this.rainPositions[o + 1] = ry;
+      this.rainPositions[o + 2] = rz;
+      this.rainPositions[o + 3] = rx + len * 0.22;
+      this.rainPositions[o + 4] = ry - len;
+      this.rainPositions[o + 5] = rz + len * 0.14;
     }
     const attr = this.rain.geometry.getAttribute("position") as THREE.BufferAttribute;
     attr.needsUpdate = true;
   }
 
   dispose(): void {
-    // Free the WebGL context right away: every visit makes a fresh canvas, and leaked contexts
-    // push the browser over its limit (the city context gets dropped, new scenes fail to start).
-    // (Geometries are cached and partly shared with the city, so they are not disposed here.)
+    // Free the WebGL context & owned GPU buffers right away: every visit makes a fresh canvas,
+    // and leaked contexts or buffers push the browser over its limit.
     this.rain.geometry.dispose();
-    (this.rain.material as THREE.PointsMaterial).dispose();
+    (this.rain.material as THREE.LineBasicMaterial).dispose();
+    this.buildGrid.geometry.dispose();
+    (this.buildGrid.material as THREE.Material).dispose();
+    this.spotMark.geometry.dispose();
+    (this.spotMark.material as THREE.Material).dispose();
+    this.ring.geometry.dispose();
+    (this.ring.material as THREE.Material).dispose();
+    this.guestRing.geometry.dispose();
+    (this.guestRing.material as THREE.Material).dispose();
+    this.nightLights.dispose();
+    this.zoo.dispose();
     this.fx.dispose();
     this.dressing.dispose();
     this.coasters.dispose();
@@ -1945,6 +1982,7 @@ export class ParkScene {
     this.staff.dispose();
     this.care.dispose();
     for (const texture of this.glyphs.values()) texture.dispose();
+    this.glyphs.clear();
     this.renderer.dispose();
     this.renderer.forceContextLoss();
   }

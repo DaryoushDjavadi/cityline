@@ -117,13 +117,8 @@ const PERSON_POSE_CLIPS: Record<string, { clip: string; at: number }> = {
 
 /** City building keys used by modelForZone / services catalog. */
 export const EXTERNAL_BUILDINGS: Record<string, ExternalSpec> = {
-  cottage: { url: "/models/kenney/city/building-type-a.glb", kind: "building", height: 5.6 },
-  apartments: { url: "/models/kenney/city/building-type-e.glb", kind: "building", height: 9.4 },
-  tower: { url: "/models/kenney/city/building-skyscraper-a.glb", kind: "building", height: 20.5 },
-  shop: { url: "/models/kenney/city/commercial-a.glb", kind: "building", height: 5.5 },
-  office: { url: "/models/kenney/city/commercial-e.glb", kind: "building", height: 9.2 },
-  mall: { url: "/models/kenney/city/low-detail-building-wide-a.glb", kind: "building", height: 8.4 },
-  // 0.153: workshop, factory & plant use handcrafted studio 3D models (sawtooth shed roofs, skylights, silos, night windows) in models.ts.
+  // 0.153–0.154: all residential, commercial & industrial zone stages (cottage, apartments, tower, shop, office, mall,
+  // workshop, factory, plant) use handcrafted studio 3D models in models.ts with shutters, awnings, dormers & night windows.
 };
 
 /** Harbor boats (Kenney Watercraft Kit). Keys match buildBoatGeometry kinds. */
