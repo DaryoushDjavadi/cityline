@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { compose, type Part } from "./models.ts";
 import { CELL_SIZE, ServiceKind, Zone, cellCoords, cellToWorld, isRoad, type CityState } from "../../../shared/src/index.ts";
 
 /**
@@ -37,6 +38,24 @@ interface Flock {
   birds: number;
   phase: number;
   gull: boolean;
+}
+
+interface BalloonRoute {
+  x: number;
+  z: number;
+  y: number;
+  radius: number;
+  speed: number;
+  phase: number;
+  color: number;
+  scale: number;
+}
+
+interface FireflySpot {
+  x: number;
+  y: number;
+  z: number;
+  phase: number;
 }
 
 const CLOTHES = [0xd45a3c, 0x2f7d9a, 0x3d8a4a, 0xa85a8a, 0xe2a03a, 0x3d4a8a, 0xf2efe8, 0x7a5a9a, 0xe27a5a];
@@ -101,6 +120,8 @@ export interface AmbientPlan {
   people: Lingerer[];
   smoke: SmokeSource[];
   flocks: Flock[];
+  balloons: BalloonRoute[];
+  fireflies: FireflySpot[];
 }
 
 /**
@@ -236,7 +257,51 @@ export function planAmbient(
     // Second distant sea-breeze gull flock on opposite side of the island
     flocks.push({ x: cx - 42, z: cz - 30, y: 31, radius: 36, speed: -0.19, birds: 6, phase: 2.6, gull: true });
   }
-  return { people, smoke, flocks: flocks.slice(0, Math.max(budget.flocks, 4)) };
+  const cx = built > 0 ? sumX / built : 0;
+  const cz = built > 0 ? sumZ / built : 0;
+  // 0.156: Scenic Parkschild hot-air balloons drifting gently over the island & parks
+  const balloons: BalloonRoute[] = [];
+  if (budget.flocks > 0) {
+    const balloonPalette = [0xc93b2b, 0x285a44, 0xd99b2e];
+    const balloonCount = budget.flocks >= 3 ? 3 : 2;
+    for (let b = 0; b < balloonCount; b += 1) {
+      balloons.push({
+        x: cx + (b === 0 ? -18 : b === 1 ? 34 : -42),
+        z: cz + (b === 0 ? 16 : b === 1 ? -24 : -30),
+        y: 34 + b * 5.5,
+        radius: 26 + b * 11,
+        speed: (b % 2 === 0 ? 1 : -1) * (0.042 + b * 0.011),
+        phase: b * 2.15 + 0.5,
+        color: balloonPalette[b % balloonPalette.length]!,
+        scale: 0.92 + (b % 2) * 0.16,
+      });
+    }
+  }
+
+  // 0.156: Warm meadow & lakeshore fireflies for golden hour, dusk and night
+  const fireflies: FireflySpot[] = [];
+  const fireflyMax = budget.flocks >= 5 ? 120 : budget.flocks >= 3 ? 72 : 36;
+  const stride = Math.max(1, Math.floor(count / 420));
+  for (let index = 0; index < count && fireflies.length < fireflyMax; index += stride) {
+    if (city.terrain[index] !== 0) continue;
+    const isPark = city.services[index] === ServiceKind.Park;
+    if (!isPark && (city.levels[index] > 0 || city.roads[index] > 0 || city.services[index] !== ServiceKind.None)) continue;
+    const h = mix(index * 47 + 19);
+    if (!isPark && (h % 5) !== 0) continue;
+    const { x, y } = cellCoords(city, index);
+    const world = cellToWorld(city, x, y);
+    const gy = heightOf(index);
+    const ox = (((h >>> 4) % 80) / 80 - 0.5) * CELL_SIZE * 0.85;
+    const oz = (((h >>> 12) % 80) / 80 - 0.5) * CELL_SIZE * 0.85;
+    fireflies.push({
+      x: world.x + ox,
+      y: gy + 0.85 + ((h >>> 20) % 20) * 0.1,
+      z: world.z + oz,
+      phase: (h % 1000) / 1000,
+    });
+  }
+
+  return { people, smoke, flocks: flocks.slice(0, Math.max(budget.flocks, 4)), balloons, fireflies };
 }
 
 function birdGeometry(): THREE.BufferGeometry {
@@ -261,10 +326,70 @@ function birdGeometry(): THREE.BufferGeometry {
   return geo;
 }
 
+/** 0.156: Handcrafted studio hot-air balloon (teardrop envelope + brass equatorial trim + wicker basket). */
+function balloonGeometry(): THREE.BufferGeometry {
+  const env = 0xf8f3e8;
+  const envShade = 0xe3dac6;
+  const trim = 0xd9c698;
+  const basket = 0x5c3e24;
+  const rope = 0x3b2c1e;
+  const parts: Part[] = [
+    { shape: "sphere", x: 0, y: 4.5, z: 0, sx: 2.35, sy: 2.55, sz: 2.35, color: env },
+    { shape: "sphere", x: 0, y: 3.15, z: 0, sx: 1.85, sy: 1.65, sz: 1.85, color: envShade },
+    { shape: "cyl", x: 0, y: 2.05, z: 0, sx: 1.02, sy: 0.72, sz: 1.02, color: envShade },
+    { shape: "cyl", x: 0, y: 4.45, z: 0, sx: 2.42, sy: 0.36, sz: 2.42, color: trim },
+    { shape: "cyl", x: 0, y: 7.05, z: 0, sx: 0.72, sy: 0.18, sz: 0.72, color: trim },
+    { shape: "cyl", x: 0.44, y: 1.28, z: 0.44, sx: 0.05, sy: 1.05, sz: 0.05, color: rope, rz: 0.18, rx: -0.18 },
+    { shape: "cyl", x: -0.44, y: 1.28, z: 0.44, sx: 0.05, sy: 1.05, sz: 0.05, color: rope, rz: -0.18, rx: -0.18 },
+    { shape: "cyl", x: 0.44, y: 1.28, z: -0.44, sx: 0.05, sy: 1.05, sz: 0.05, color: rope, rz: 0.18, rx: 0.18 },
+    { shape: "cyl", x: -0.44, y: 1.28, z: -0.44, sx: 0.05, sy: 1.05, sz: 0.05, color: rope, rz: -0.18, rx: 0.18 },
+    { shape: "box", x: 0, y: 0.42, z: 0, sx: 1.05, sy: 0.82, sz: 1.05, color: basket },
+    { shape: "box", x: 0, y: 0.84, z: 0, sx: 1.14, sy: 0.12, sz: 1.14, color: trim },
+  ];
+  return compose(parts);
+}
+
+const FIREFLY_VERT = [
+  "attribute float aPhase;",
+  "uniform float uTime;",
+  "uniform float uNight;",
+  "uniform float uScale;",
+  "varying float vAlpha;",
+  "void main() {",
+  "  float t = uTime * 0.65 + aPhase * 6.28318;",
+  "  vec3 p = position + vec3(sin(t * 1.15 + aPhase * 11.0) * 1.35, sin(t * 1.7 + aPhase * 7.0) * 0.55, cos(t * 0.95 + aPhase * 13.0) * 1.35);",
+  "  vec4 mv = modelViewMatrix * vec4(p, 1.0);",
+  "  float blink = pow(0.5 + 0.5 * sin(uTime * (1.8 + fract(aPhase * 5.7) * 1.9) + aPhase * 31.4), 2.2);",
+  "  vAlpha = uNight * (0.2 + 0.8 * blink);",
+  "  gl_PointSize = clamp((7.5 + 5.0 * blink) * uScale / max(18.0, -mv.z), 3.5, 13.0);",
+  "  gl_Position = projectionMatrix * mv;",
+  "}",
+].join("\n");
+
+const FIREFLY_FRAG = [
+  "varying float vAlpha;",
+  "void main() {",
+  "  vec2 d = gl_PointCoord - 0.5;",
+  "  float r = length(d) * 2.0;",
+  "  float glow = smoothstep(1.0, 0.0, r);",
+  "  float core = smoothstep(0.38, 0.0, r);",
+  "  float a = (glow * 0.55 + core * 0.85) * vAlpha;",
+  "  if (a < 0.015) discard;",
+  "  vec3 col = mix(vec3(1.0, 0.78, 0.28), vec3(1.0, 0.96, 0.72), core);",
+  "  gl_FragColor = vec4(col, a);",
+  "}",
+].join("\n");
+
 export class AmbientLayer {
   readonly smoke: THREE.InstancedMesh;
   readonly birds: THREE.InstancedMesh;
-  private plan: AmbientPlan = { people: [], smoke: [], flocks: [] };
+  readonly balloons: THREE.InstancedMesh;
+  readonly balloonGlows: THREE.InstancedMesh;
+  readonly fireflies: THREE.Points;
+  private readonly fireflyMat: THREE.ShaderMaterial;
+  private readonly fireflyPos = new Float32Array(120 * 3);
+  private readonly fireflyPhase = new Float32Array(120);
+  private plan: AmbientPlan = { people: [], smoke: [], flocks: [], balloons: [], fireflies: [] };
   private readonly dummy = new THREE.Object3D();
   private readonly tint = new THREE.Color();
   private readonly white = new THREE.Color(0xffffff);
@@ -282,11 +407,55 @@ export class AmbientLayer {
     this.birds.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(birdCap * 3), 3);
     this.birds.count = 0;
     this.birds.frustumCulled = false;
-    scene.add(this.smoke, this.birds);
+    const balloonMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.76, metalness: 0.04 });
+    this.balloons = new THREE.InstancedMesh(balloonGeometry(), balloonMat, 4);
+    this.balloons.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(4 * 3), 3);
+    this.balloons.count = 0;
+    this.balloons.frustumCulled = false;
+    this.balloons.castShadow = false;
+
+    const glowMat = new THREE.MeshBasicMaterial({ color: 0xffd57a, transparent: true, opacity: 0.95, depthWrite: false });
+    this.balloonGlows = new THREE.InstancedMesh(new THREE.SphereGeometry(0.95, 10, 8), glowMat, 4);
+    this.balloonGlows.count = 0;
+    this.balloonGlows.frustumCulled = false;
+
+    const ffGeo = new THREE.BufferGeometry();
+    ffGeo.setAttribute("position", new THREE.BufferAttribute(this.fireflyPos, 3));
+    ffGeo.setAttribute("aPhase", new THREE.BufferAttribute(this.fireflyPhase, 1));
+    ffGeo.setDrawRange(0, 0);
+    this.fireflyMat = new THREE.ShaderMaterial({
+      vertexShader: FIREFLY_VERT,
+      fragmentShader: FIREFLY_FRAG,
+      uniforms: {
+        uTime: { value: 0 },
+        uNight: { value: 0 },
+        uScale: { value: 165 },
+      },
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    this.fireflies = new THREE.Points(ffGeo, this.fireflyMat);
+    this.fireflies.frustumCulled = false;
+    this.fireflies.renderOrder = 6;
+
+    scene.add(this.smoke, this.birds, this.balloons, this.balloonGlows, this.fireflies);
   }
 
   setPlan(plan: AmbientPlan): void {
     this.plan = plan;
+    const n = Math.min(120, plan.fireflies.length);
+    for (let i = 0; i < n; i += 1) {
+      const f = plan.fireflies[i]!;
+      this.fireflyPos[i * 3] = f.x;
+      this.fireflyPos[i * 3 + 1] = f.y;
+      this.fireflyPos[i * 3 + 2] = f.z;
+      this.fireflyPhase[i] = f.phase;
+    }
+    const geo = this.fireflies.geometry;
+    (geo.getAttribute("position") as THREE.BufferAttribute).needsUpdate = true;
+    (geo.getAttribute("aPhase") as THREE.BufferAttribute).needsUpdate = true;
+    geo.setDrawRange(0, n);
   }
 
   get people(): readonly Lingerer[] {
@@ -294,7 +463,7 @@ export class AmbientLayer {
   }
 
   /** `day` 0..1 (birds roost at night). */
-  paint(time: number, day: number, smokeOn: boolean, birdsOn: boolean): void {
+  paint(time: number, day: number, smokeOn: boolean, birdsOn: boolean, rainy = false): void {
     let slot = 0;
     const cap = this.smoke.instanceMatrix.count;
     if (smokeOn) {
@@ -349,10 +518,67 @@ export class AmbientLayer {
     }
     finish(this.birds, birds);
     this.birdsShown = birds;
+
+    // 0.156: Drifting studio hot-air balloons (stay grounded in rain)
+    let bCount = 0;
+    let gCount = 0;
+    const nightAmt = 1 - day;
+    if (birdsOn && !rainy && this.plan.balloons.length > 0) {
+      for (let i = 0; i < this.plan.balloons.length && bCount < 4; i += 1) {
+        const b = this.plan.balloons[i]!;
+        const a = time * b.speed + b.phase;
+        const x = b.x + Math.cos(a) * b.radius;
+        const z = b.z + Math.sin(a) * b.radius;
+        const bob = Math.sin(time * 0.45 + b.phase * 2.3) * 1.8;
+        const y = b.y + bob;
+        const swayX = Math.sin(time * 0.55 + b.phase) * 0.045;
+        const swayZ = Math.cos(time * 0.48 + b.phase * 1.4) * 0.045;
+        this.dummy.position.set(x, y, z);
+        this.dummy.rotation.set(swayX, a * 0.35, swayZ);
+        this.dummy.scale.setScalar(b.scale);
+        this.dummy.updateMatrix();
+        this.balloons.setMatrixAt(bCount, this.dummy.matrix);
+        this.tint.setHex(b.color);
+        this.balloons.setColorAt(bCount, this.tint);
+        bCount += 1;
+
+        if (nightAmt > 0.12) {
+          const pulse = 0.55 + 0.45 * Math.sin(time * 3.1 + b.phase * 5.0);
+          const gs = b.scale * (0.75 + 0.45 * pulse) * Math.min(1, (nightAmt - 0.12) * 2.2);
+          this.dummy.position.set(x, y + 2.35 * b.scale, z);
+          this.dummy.rotation.set(0, 0, 0);
+          this.dummy.scale.setScalar(gs);
+          this.dummy.updateMatrix();
+          this.balloonGlows.setMatrixAt(gCount, this.dummy.matrix);
+          gCount += 1;
+        }
+      }
+    }
+    finish(this.balloons, bCount);
+    finish(this.balloonGlows, gCount);
+
+    // 0.156: Dusk & night meadow fireflies (100% GPU animated, zero CPU loops)
+    const ffNight = rainy ? 0 : Math.max(0, Math.min(1, nightAmt * 1.65 - 0.05));
+    this.fireflyMat.uniforms.uTime.value = time;
+    this.fireflyMat.uniforms.uNight.value = ffNight;
+    this.fireflies.visible = ffNight > 0.01 && this.plan.fireflies.length > 0;
   }
 
   stats(): { smoke: number; birds: number; people: number } {
     return { smoke: this.smoke.count, birds: this.birdsShown, people: this.plan.people.length };
+  }
+
+  dispose(): void {
+    this.smoke.geometry.dispose();
+    (this.smoke.material as THREE.Material).dispose();
+    this.birds.geometry.dispose();
+    (this.birds.material as THREE.Material).dispose();
+    this.balloons.geometry.dispose();
+    (this.balloons.material as THREE.Material).dispose();
+    this.balloonGlows.geometry.dispose();
+    (this.balloonGlows.material as THREE.Material).dispose();
+    this.fireflies.geometry.dispose();
+    this.fireflyMat.dispose();
   }
 }
 

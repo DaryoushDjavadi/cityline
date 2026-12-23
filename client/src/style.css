@@ -590,6 +590,9 @@ button { padding: 8px 12px; cursor: pointer; touch-action: manipulation; }
     background: rgba(226, 177, 90, 0.16);
   }
 }
+@media (min-width: 961px) {
+  #zoom-rail { right: max(278px, calc(env(safe-area-inset-right) + 268px)); }
+}
 body[data-demand="open"] #zoom-rail { right: max(278px, calc(env(safe-area-inset-right) + 268px)); }
 body[data-inspect="on"] #zoom-rail,
 body[data-roster="on"] #zoom-rail,
@@ -1278,7 +1281,19 @@ body[data-play="level"] #brief {
 #demand p { margin: 0 0 8px; }
 #demand label { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; margin-bottom: 8px; font-size: 13px; }
 #demand i { grid-column: 1 / -1; display: block; height: 7px; width: 0; border-radius: 99px; background: #7dbe6a; }
-.overlays { display: flex; flex-direction: column; gap: 5px; margin-top: 8px; font-size: 13px; }
+.overlays { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; font-size: 13px; }
+.overlay-nets { display: flex; flex-direction: column; gap: 6px; }
+#demand .overlays label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 0;
+  cursor: pointer;
+}
+#demand .overlays .gfx-field {
+  justify-content: space-between;
+  margin-top: 2px;
+}
 .gfx-field {
   display: flex;
   align-items: center;

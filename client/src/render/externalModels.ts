@@ -131,26 +131,12 @@ export const EXTERNAL_BOATS: Record<"cargo" | "fish" | "ferry", ExternalSpec> = 
 
 /** Forest trees (tree0…tree5). */
 export const EXTERNAL_TREES: Record<string, ExternalSpec> = {
-  tree0: { url: "/models/kenney/nature/tree_oak.glb", kind: "tree", height: 3.2 },
-  tree1: { url: "/models/kenney/nature/tree_detailed.glb", kind: "tree", height: 3.2 },
-  tree2: { url: "/models/kenney/nature/tree_fat.glb", kind: "tree", height: 3.0 },
-  tree3: { url: "/models/kenney/nature/tree_pineTallA.glb", kind: "tree", height: 3.6 },
-  tree4: { url: "/models/kenney/nature/tree_pineRoundA.glb", kind: "tree", height: 3.4 },
-  tree5: { url: "/models/kenney/nature/tree_pineDefaultA.glb", kind: "tree", height: 3.5 },
+  // 0.156: Handcrafted Studio Diorama Trees in models.ts (oak, birch, linden, spruce, fir) replace cold cyan Kenney GLBs.
 };
 
-/** Landscape rocks / rubble (Kenney Nature). Keys match buildRockModels(). */
+/** Landscape rocks / rubble (rock0…rock9). */
 export const EXTERNAL_ROCKS: Record<string, ExternalSpec> = {
-  rock0: { url: "/models/kenney/nature/rock_largeA.glb", kind: "tree", height: 1.35 },
-  rock1: { url: "/models/kenney/nature/rock_largeC.glb", kind: "tree", height: 1.15 },
-  rock2: { url: "/models/kenney/nature/rock_largeE.glb", kind: "tree", height: 1.05 },
-  rock3: { url: "/models/kenney/nature/rock_tallA.glb", kind: "tree", height: 2.1 },
-  rock4: { url: "/models/kenney/nature/rock_tallC.glb", kind: "tree", height: 1.7 },
-  rock5: { url: "/models/kenney/nature/rock_tallE.glb", kind: "tree", height: 1.85 },
-  rock6: { url: "/models/kenney/nature/rock_smallA.glb", kind: "tree", height: 0.55 },
-  rock7: { url: "/models/kenney/nature/rock_smallC.glb", kind: "tree", height: 0.48 },
-  rock8: { url: "/models/kenney/nature/rock_smallE.glb", kind: "tree", height: 0.62 },
-  rock9: { url: "/models/kenney/nature/rock_smallFlatA.glb", kind: "tree", height: 0.35 },
+  // 0.156: Handcrafted Studio Mossy Boulders & Outcrops in models.ts replace Kenney GLB blobs.
 };
 
 /** Traffic cars (Kenney Car Kit). Keys match CarKind in models.ts. */

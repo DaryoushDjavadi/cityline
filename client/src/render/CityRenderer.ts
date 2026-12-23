@@ -1348,25 +1348,59 @@ gl_Position = projectionMatrix * mvPosition;`,
         const canopy = vegetationRoll(x, y, seed);
         const jx = ((scatter(x + 3, y) % 7) - 3) * 0.7;
         const jz = ((scatter(x, y + 5) % 7) - 3) * 0.7;
-        const stoneChance = biome === "arid" ? 34 : biome === "alpine" ? 26 : 16;
-        const rockTint = biome === "arid" ? 0xc4b090 : biome === "alpine" ? 0xb8b4ae : 0xffffff;
-        if (canopy < forest * 0.72) {
+        const stoneChance = biome === "arid" ? 36 : biome === "alpine" ? 28 : 16;
+        const rockTint =
+          biome === "arid" ? 0xd29e70
+          : biome === "alpine" ? 0xa8b0b8
+          : biome === "tropical" ? 0xd6cbb8
+          : biome === "archipelago" ? 0xd2cec4
+          : 0xffffff;
+        const oasisNear = biome === "arid" && vertexSand(city, x, y) > 0.08;
+        const cellH = this.heightOf(index);
+        // Arid oases grow lush trees right along water edges even with low global forest preset.
+        const treeThreshold = oasisNear ? Math.max(forest * 0.72, 46) : forest * 0.72;
+        if (canopy < treeThreshold && !(biome === "alpine" && cellH > 5.8)) {
           const hHash = scatter(x, y);
-          const tall = (biome === "alpine" ? 2.65 : biome === "tropical" ? 2.85 : 2.15) + (hHash % 5) * 0.36;
-          const treeIdx = biome === "alpine" ? 3 + (hHash % 3) : hHash % 6;
+          const tall = (biome === "alpine" ? 2.72 : biome === "tropical" ? 2.9 : 2.15) + (hHash % 5) * 0.36;
+          const treeIdx =
+            biome === "alpine" ? 3 + (hHash % 3)
+            : oasisNear ? hHash % 3
+            : biome === "tropical" ? ((hHash % 10) < 7 ? hHash % 3 : 3 + (hHash % 3))
+            : hHash % 6;
           const key = `tree${treeIdx}`;
           const mesh = this.treeMeshes.get(key) ?? this.treeMeshes.get("tree0");
           const slot = this.treeSlots.get(key) ?? this.treeSlots.get("tree0") ?? 0;
           const tx = world.x + jx;
           const tz = world.z + jz;
           if (mesh && slot < CAP) {
-            // Curated diorama foliage tints: natural greens dominant, with subtle spring/autumn/blossom accents
+            // Curated diorama foliage tints per biome: cohesive studio warmth & natural accents
             const cRoll = scatter(x + 17, y + 29) % 24;
             let treeTint = 0xffffff;
             if (biome === "alpine") {
-              treeTint = cRoll < 6 ? 0xe6f2ec : cRoll < 13 ? 0xf2f6ee : 0xdce8dc;
+              treeTint = cellH > 3.8
+                ? (cRoll < 12 ? 0xeef6fa : 0xdcebf0)
+                : cRoll < 7 ? 0xc6ded0
+                : cRoll < 15 ? 0xd6eadc
+                : 0xb6d2c2;
             } else if (biome === "arid") {
-              treeTint = cRoll < 8 ? 0xf0e4be : cRoll < 16 ? 0xe4dca8 : 0xf4ecd0;
+              treeTint = oasisNear
+                ? (cRoll < 8 ? 0x9ad872 : cRoll < 16 ? 0xb2e488 : 0xc8ec9c)
+                : (cRoll < 8 ? 0xdcc886 : cRoll < 16 ? 0xcbbe7a : 0xe8d89a);
+            } else if (biome === "tropical") {
+              treeTint =
+                cRoll === 0 ? 0xff82aa
+                : cRoll === 1 ? 0xffb454
+                : cRoll === 2 ? 0xffe068
+                : cRoll <= 9 ? 0xc8f092
+                : cRoll <= 17 ? 0xdef6b4
+                : 0xecfad2;
+            } else if (biome === "archipelago") {
+              treeTint =
+                cRoll === 0 ? 0xffc8d6
+                : cRoll <= 2 ? 0xffe094
+                : cRoll <= 9 ? 0xe8f6be
+                : cRoll <= 17 ? 0xf4f9dc
+                : 0xffffff;
             } else if (treeIdx < 3) {
               // Broadleaf trees: rich diorama greens + warm sunlit olive, golden-amber autumn & rare blossom accents
               treeTint =
@@ -1392,8 +1426,13 @@ gl_Position = projectionMatrix * mvPosition;`,
             const oz = ((scatter(x, y + 11) % 9) - 4) * 0.55;
             this.placeRock(x, y, tx + ox, tz + oz, city, biome, rockTint, true);
           }
-        } else if (this.quality.level !== "low" && !cellFlattened(city, index) && this.heightOf(index) > 0.55 && vegetationRoll(x + 2, y + 9, seed) < 36 && tufts < 400) {
-          this.put(this.tufts, tufts, world.x + jx * 0.4, cityGroundY(city, world.x + jx * 0.4, world.z + jz * 0.4), world.z + jz * 0.4, 1.3, 1.1 + (canopy % 3) * 0.2, 1.3, (scatter(x, y) % 6) * 0.4, 0xffffff);
+        } else if (this.quality.level !== "low" && !cellFlattened(city, index) && cellH > 0.55 && !(biome === "alpine" && cellH > 4.2) && vegetationRoll(x + 2, y + 9, seed) < 36 && tufts < 400) {
+          const tuftTint =
+            biome === "arid" ? (oasisNear ? 0xa4d47c : 0xd8bc7c)
+            : biome === "alpine" ? 0xd8ece0
+            : biome === "tropical" ? 0xd4f4a8
+            : 0xffffff;
+          this.put(this.tufts, tufts, world.x + jx * 0.4, cityGroundY(city, world.x + jx * 0.4, world.z + jz * 0.4), world.z + jz * 0.4, 1.3, 1.1 + (canopy % 3) * 0.2, 1.3, (scatter(x, y) % 6) * 0.4, tuftTint);
           tufts += 1;
           if (vegetationRoll(x + 11, y + 5, seed) < stoneChance * 0.55) {
             this.placeRock(x, y, world.x + jx, world.z + jz, city, biome, rockTint, true);
@@ -1426,13 +1465,22 @@ gl_Position = projectionMatrix * mvPosition;`,
         if (roll < 24 && beachGrassCount < 320) {
           const gy = cityGroundY(city, landX, landZ);
           const sc = 0.85 + ((h >>> 4) % 4) * 0.16;
-          const tint = biome === "arid" ? 0xd9cb8c : 0xffffff;
+          const tint =
+            biome === "arid" ? 0xa8d678
+            : biome === "alpine" ? 0xc8dcd0
+            : biome === "tropical" ? 0xc6ec92
+            : 0xffffff;
           this.put(this.beachGrass, beachGrassCount, landX, gy - 0.03, landZ, sc, sc * 1.05, sc, (h % 12) * 0.52, tint);
           beachGrassCount += 1;
         } else if (roll < 42 && beachStoneCount < 260) {
           const gy = cityGroundY(city, shoreX, shoreZ);
           const sc = 0.8 + ((h >>> 3) % 5) * 0.18;
-          this.put(this.beachStones, beachStoneCount, shoreX, gy - 0.05, shoreZ, sc, sc * 0.9, sc, (h % 10) * 0.62, 0xffffff);
+          const stoneTint =
+            biome === "arid" ? 0xcfa074
+            : biome === "alpine" ? 0xa6aeb8
+            : biome === "tropical" ? 0xebe0c8
+            : 0xffffff;
+          this.put(this.beachStones, beachStoneCount, shoreX, gy - 0.05, shoreZ, sc, sc * 0.9, sc, (h % 10) * 0.62, stoneTint);
           beachStoneCount += 1;
         } else if (roll < 50 && beachPilingCount < 140) {
           const gy = cityGroundY(city, shoreX, shoreZ);
@@ -1442,7 +1490,9 @@ gl_Position = projectionMatrix * mvPosition;`,
         } else if (roll < 57 && biome !== "alpine" && beachParasolCount < 90 && this.quality.level !== "low") {
           const gy = cityGroundY(city, landX, landZ);
           if (gy > 0.18) {
-            const parasolColors = [0xd84b36, 0x2a6991, 0xe4a732, 0x2d8b7b];
+            const parasolColors = biome === "tropical"
+              ? [0xff5e5b, 0x16a3a6, 0xffbe3b, 0xf472b6]
+              : [0xd84b36, 0x2a6991, 0xe4a732, 0x2d8b7b];
             const tint = parasolColors[(h >>> 4) % parasolColors.length]!;
             this.put(this.beachParasols, beachParasolCount, landX, gy - 0.02, landZ, 1.05, 1.05, 1.05, shoreYaw + ((h % 5) - 2) * 0.25, tint);
             beachParasolCount += 1;
@@ -1715,7 +1765,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     // Shared game clock (0.137: follows the game speed, paused = still), the same for every co-op player.
     this.monorail.update(gameClock());
     // 0.137: smoke and birds also on phones (with a small budget, see syncAmbient).
-    this.ambient.paint(this.flightTime, dayAmt, true, true);
+    this.ambient.paint(this.flightTime, dayAmt, true, true, climate.weather === "rain");
     this.lumber.paint(this.flightTime);
     this.trucks.setNight(1 - dayAmt);
     this.trucks.paint(dt, this.flightTime);
@@ -2739,7 +2789,8 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.seaMaterial.uniforms.uSunDir.value.copy(sunPos).sub(target).normalize();
     this.atmosphere.sky.position.copy(target);
     this.atmosphere.stars.position.copy(target);
-    const stamp = `${lookClimate.clock}:${lookClimate.weather}:${day.toFixed(2)}:${this.quality.level}`;
+    const biome = this.shown?.gen?.biome ?? "temperate";
+    const stamp = `${lookClimate.clock}:${lookClimate.weather}:${day.toFixed(2)}:${this.quality.level}:${biome}`;
     if (stamp === this.climateStamp) return;
     this.climateStamp = stamp;
     const stamped = applyLook(
@@ -2756,6 +2807,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       this.atmosphere.sunDisc,
       target,
       this.quality,
+      biome,
     );
     this.nightLit = stamped.nightLit;
     const nightAmt = nightAmount(lookClimate.hour);
@@ -4973,10 +5025,10 @@ function softUp(n: [number, number, number]): [number, number, number] {
 const SKIRT_Y = -2.85;
 
 function groundPalette(biome: BiomeId): [number, number, number] {
-  if (biome === "arid") return [0xc4b486, 0xd0c094, 0xb6a678];
-  if (biome === "alpine") return [0x6a9a58, 0x74a462, 0x5e8e4e];
-  if (biome === "tropical") return [0x5eaa56, 0x6ab860, 0x529e4c];
-  if (biome === "archipelago") return [0x74b056, 0x80bc62, 0x68a44c];
+  if (biome === "arid") return [0xd6a66a, 0xe0b47a, 0xc8965a];
+  if (biome === "alpine") return [0x5c964c, 0x68a456, 0x508842];
+  if (biome === "tropical") return [0x50a84c, 0x5eb856, 0x469c42];
+  if (biome === "archipelago") return [0x76b85a, 0x84c668, 0x6aaa50];
   return [0x90c256, 0x97c85e, 0x90c256];
 }
 
@@ -5176,9 +5228,31 @@ function islandSurface(city: CityState): { ground: THREE.BufferGeometry; plot: T
   const normals: number[] = [];
   const colors: number[] = [];
   const grass = new THREE.Color();
-  const earth = new THREE.Color(biome === "arid" ? 0xb08650 : 0xc48442);
-  const earthDeep = new THREE.Color(biome === "arid" ? 0x8a6438 : 0x9a5a28);
-  const sand = new THREE.Color(biome === "arid" ? 0xd8c48c : 0xead6a0);
+  const earth = new THREE.Color(
+    biome === "arid" ? 0xb86e42
+    : biome === "alpine" ? 0x7a7e82
+    : biome === "tropical" ? 0xb8763e
+    : biome === "archipelago" ? 0xc08448
+    : 0xc48442,
+  );
+  const earthDeep = new THREE.Color(
+    biome === "arid" ? 0x8a4d2a
+    : biome === "alpine" ? 0x525860
+    : biome === "tropical" ? 0x8a5226
+    : biome === "archipelago" ? 0x945c2c
+    : 0x9a5a28,
+  );
+  const sand = new THREE.Color(
+    biome === "arid" ? 0xe8cea0
+    : biome === "alpine" ? 0xc2b89e
+    : biome === "tropical" ? 0xf5e2b2
+    : biome === "archipelago" ? 0xf2e1b2
+    : 0xead6a0,
+  );
+  const oasisGreen = new THREE.Color(0x78b254);
+  const terracottaRidge = new THREE.Color(0xc47b4e);
+  const alpineSlate = new THREE.Color(0x8e969e);
+  const alpineSnow = new THREE.Color(0xf2f6fa);
   const ca = new THREE.Color();
   const cb = new THREE.Color();
   const cc = new THREE.Color();
@@ -5205,6 +5279,30 @@ function islandSurface(city: CityState): { ground: THREE.BufferGeometry; plot: T
     out.setRGB(r / n, g / n, b / n);
     const h = vertexHeight(city, vx, vy);
     out.offsetHSL(0, 0.02, Math.min(0.06, h * 0.018) - Math.max(0, (h - 2.4) * 0.03));
+    if (biome === "arid") {
+      if (h > 1.8) {
+        const mesa = Math.min(0.38, (h - 1.8) * 0.14);
+        out.lerp(terracottaRidge, mesa);
+      }
+      if (mix > 0.08 && mix < 0.88) {
+        const oasis = Math.sin(((mix - 0.08) / 0.8) * Math.PI);
+        out.lerp(oasisGreen, oasis * 0.62);
+      }
+      out.lerp(sand, mix * 0.72);
+      return out;
+    }
+    if (biome === "alpine") {
+      const dither = (((vx * 17 + vy * 31) & 7) - 3.5) * 0.16;
+      const hd = h + dither;
+      if (hd > 3.2) {
+        const rockMix = Math.min(0.58, (hd - 3.2) / 2.0 * 0.58);
+        out.lerp(alpineSlate, rockMix);
+      }
+      if (hd > 4.5) {
+        const snowMix = Math.min(0.94, (hd - 4.5) / 2.4 * 0.94);
+        out.lerp(alpineSnow, snowMix);
+      }
+    }
     out.lerp(sand, mix);
     return out;
   };
