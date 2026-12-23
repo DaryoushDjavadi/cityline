@@ -817,22 +817,80 @@ const CATALOG: Record<string, { height: number; parts: Part[] }> = {
   power: {
     height: 14.5,
     parts: dress([
-      box(0, 0.3, 0, 8.2, 0.6, 7.4, 0x5a5148),
-      box(-1.2, 2.4, 0.4, 4.6, 3.6, 5.4, 0xc2b49a),
-      { shape: "cyl", x: 2.2, y: 6.4, z: -0.6, sx: 1.35, sy: 11, sz: 1.55, color: 0xd8dde2 },
-      ...stripedStack(2.2, -0.6, 11.4, 1.42, 2.2),
-      box(2.2, 2.2, 1.8, 1.6, 1.5, 1.2, 0x6e6258),
-    ], { frontWin: [-1.3, 1.3], floors: 1, eave: true }),
+      // Industrial concrete slab & curb
+      box(0, 0.22, 0, 8.6, 0.44, 7.8, 0x68635c),
+      // Brick-and-cream main turbine hall + pitched clerestory roof
+      box(-1.5, 2.2, 0.45, 4.7, 3.55, 5.4, 0xcab99c),
+      box(-1.5, 0.85, 0.45, 4.82, 0.9, 5.52, 0x9c5a44),
+      ...pitch(0x4c5864, { x: -1.5, z: 0.45, width: 4.95, half: 2.8, wallTop: 3.98, eave: 0.22, angle: 0.34, ridgeColor: 0x38424c }),
+      // Roof clerestory monitor with warm glowing skylights
+      box(-1.5, 4.62, 0.45, 3.6, 0.56, 1.25, 0x424d58),
+      box(-1.5, 4.62, 1.09, 3.1, 0.34, 0.06, 0xffe29a),
+      // Warm control-room bay on front facade
+      box(-2.45, 1.75, 3.22, 2.2, 1.9, 0.55, 0xb8a88d),
+      box(-2.45, 1.92, 3.52, 1.75, 0.92, 0.08, 0xffe3a0),
+      box(-2.45, 2.75, 3.28, 2.38, 0.16, 0.72, 0x3e4852),
+      // High industrial turbine hall windows
+      box(-0.35, 2.35, 3.18, 1.15, 1.65, 0.08, WIN),
+      box(-3.88, 2.3, 0.45, 0.08, 1.5, 3.4, WIN),
+      // Ribbed hyperbolic-style cooling tower (steam rises in BuildingAnimLayer!)
+      { shape: "cyl", x: 2.35, y: 1.5, z: -1.35, sx: 1.78, sy: 2.2, sz: 1.78, color: 0xc2c8ce },
+      { shape: "cyl", x: 2.35, y: 3.65, z: -1.35, sx: 1.48, sy: 2.4, sz: 1.48, color: 0xd0d6dc },
+      { shape: "cyl", x: 2.35, y: 5.95, z: -1.35, sx: 1.62, sy: 2.3, sz: 1.62, color: 0xd8dee4 },
+      { shape: "cyl", x: 2.35, y: 7.15, z: -1.35, sx: 1.68, sy: 0.22, sz: 1.68, color: 0x5c6670 },
+      // Vertical cooling tower ribs
+      box(2.35, 3.8, 0.22, 0.14, 6.2, 0.14, 0x9aa4ae),
+      box(3.92, 3.8, -1.35, 0.14, 6.2, 0.14, 0x9aa4ae),
+      box(0.78, 3.8, -1.35, 0.14, 6.2, 0.14, 0x9aa4ae),
+      // Red-and-white striped main smokestack
+      { shape: "cyl", x: 0.65, y: 6.3, z: -2.2, sx: 0.86, sy: 10.6, sz: 0.86, color: 0xd8dde2 },
+      ...stripedStack(0.65, -2.2, 11.2, 0.9, 2.4),
+      // Transformer yard with ceramic insulators & copper busbars
+      box(2.3, 1.32, 2.1, 2.35, 1.75, 1.85, 0x5c6670),
+      box(2.3, 2.26, 2.1, 2.48, 0.16, 1.98, 0x424a52),
+      { shape: "cyl", x: 1.55, y: 2.72, z: 2.1, sx: 0.16, sy: 0.8, sz: 0.16, color: 0xc86a42 },
+      { shape: "cyl", x: 2.3, y: 2.72, z: 2.1, sx: 0.16, sy: 0.8, sz: 0.16, color: 0xc86a42 },
+      { shape: "cyl", x: 3.05, y: 2.72, z: 2.1, sx: 0.16, sy: 0.8, sz: 0.16, color: 0xc86a42 },
+      box(2.3, 3.12, 2.1, 1.85, 0.08, 0.08, 0xd8a84a),
+    ], { floors: 1 }),
   },
   waterworks: {
-    height: 7.4,
+    height: 8.6,
     parts: dress([
-      box(0, 0.2, 0, 8, 0.4, 7.2, 0x6a7c86),
-      box(-1.8, 1.8, 0.4, 3.6, 2.8, 4.2, 0xd5e4ea),
-      { shape: "cyl", x: 1.8, y: 2.6, z: -0.4, sx: 1.7, sy: 4.6, sz: 1.7, color: 0x3d88b5 },
-      { shape: "cyl", x: 1.8, y: 5.05, z: -0.4, sx: 1.85, sy: 0.35, sz: 1.85, color: 0x2a5f80 },
-      box(-1.8, 1.7, 2.15, 1.4, 1.6, 0.12, WIN),
-    ], { eave: true, floors: 1 }),
+      // Concrete utility apron
+      box(0, 0.2, 0, 8.6, 0.4, 7.6, 0x72828c),
+      // Turquoise filtration / settling basin with stone coping
+      box(-1.85, 0.72, -1.7, 3.85, 0.72, 2.95, 0x9aa6ae),
+      box(-1.85, 0.96, -1.7, 3.35, 0.34, 2.45, 0x42a8cc),
+      box(-1.85, 1.15, -1.7, 3.4, 0.06, 0.16, 0xc2ccd2),
+      // Brick-and-cream pumping station + terracotta pitched roof
+      box(-1.85, 1.85, 1.45, 3.8, 2.8, 3.25, 0xe4edf2),
+      box(-1.85, 0.78, 1.45, 3.9, 0.7, 3.35, 0x5d7a8c),
+      ...pitch(0xb8583e, { x: -1.85, z: 1.45, width: 4.1, half: 1.72, wallTop: 3.26, eave: 0.2, angle: 0.46, ridgeColor: 0x863b28 }),
+      box(-2.6, 2.0, 3.1, 1.1, 1.25, 0.08, WIN),
+      box(-1.05, 1.48, 3.1, 0.95, 1.65, 0.1, 0x4a6474),
+      // Elevated steel-truss blue water tower
+      box(1.15, 2.15, -1.15, 0.22, 3.7, 0.22, 0x3b505e, { rz: -0.14, rx: 0.14 }),
+      box(2.95, 2.15, -1.15, 0.22, 3.7, 0.22, 0x3b505e, { rz: 0.14, rx: 0.14 }),
+      box(1.15, 2.15, 0.65, 0.22, 3.7, 0.22, 0x3b505e, { rz: -0.14, rx: -0.14 }),
+      box(2.95, 2.15, 0.65, 0.22, 3.7, 0.22, 0x3b505e, { rz: 0.14, rx: -0.14 }),
+      box(2.05, 2.1, -0.25, 2.0, 0.14, 2.0, 0x4c6676),
+      // Central riser pipe
+      { shape: "cyl", x: 2.05, y: 2.15, z: -0.25, sx: 0.42, sy: 3.7, sz: 0.42, color: 0x2c6e98 },
+      // Riveted blue cylindrical water tank + walkway gallery + conical roof + finial
+      { shape: "cyl", x: 2.05, y: 5.35, z: -0.25, sx: 1.72, sy: 2.75, sz: 1.72, color: 0x3b88b8 },
+      { shape: "cyl", x: 2.05, y: 4.08, z: -0.25, sx: 1.96, sy: 0.16, sz: 1.96, color: 0x2a5c7a },
+      { shape: "cyl", x: 2.05, y: 5.35, z: -0.25, sx: 1.78, sy: 0.12, sz: 1.78, color: 0x285f82 },
+      { shape: "cone", x: 2.05, y: 7.45, z: -0.25, sx: 1.92, sy: 1.5, sz: 1.92, color: 0x265472 },
+      { shape: "cyl", x: 2.05, y: 8.38, z: -0.25, sx: 0.08, sy: 0.55, sz: 0.08, color: 0xe2b15a },
+      // Vertical water-level gauge on front of tank
+      box(2.05, 5.35, 1.52, 0.28, 2.1, 0.08, 0xf6f4ee),
+      box(2.05, 5.05, 1.57, 0.14, 1.45, 0.05, 0x3ac2e8),
+      // External blue & copper pipelines with red valve wheels
+      { shape: "cyl", x: 0.35, y: 1.25, z: 1.05, sx: 0.2, sy: 2.6, sz: 0.2, color: 0x3b88b8, rz: Math.PI / 2 },
+      { shape: "cyl", x: 0.35, y: 1.25, z: -0.95, sx: 0.2, sy: 2.6, sz: 0.2, color: 0xc27a4a, rz: Math.PI / 2 },
+      { shape: "cyl", x: 0.45, y: 1.62, z: 1.05, sx: 0.22, sy: 0.08, sz: 0.22, color: 0xd94332 },
+    ], { floors: 1 }),
   },
   school: {
     height: 7.6,
@@ -1002,28 +1060,93 @@ const CATALOG: Record<string, { height: number; parts: Part[] }> = {
     ], { floors: 1 }),
   },
   park: {
-    height: 3.6,
+    height: 4.4,
     parts: [
-      box(0, 0.12, 0, 8.6, 0.24, 8.2, 0x6a9a58),
-      box(0, 0.2, 0, 2.4, 0.16, 2.4, 0xd7e2c8),
-      { shape: "cyl", x: 0, y: 0.7, z: 0, sx: 0.7, sy: 0.8, sz: 0.7, color: 0x8aa0a8 },
-      { shape: "sphere", x: -2.6, y: 1.7, z: -1.8, sx: 1.05, sy: 1.05, sz: 1.05, color: 0x7da85e },
-      { shape: "sphere", x: 2.5, y: 1.55, z: 1.6, sx: 0.9, sy: 0.9, sz: 0.9, color: 0x6e9854 },
+      // Lush park lawn base & cobblestone cross-paths + central sandstone fountain plaza
+      box(0, 0.12, 0, 8.8, 0.24, 8.6, 0x62964f),
+      box(0, 0.25, 0, 8.7, 0.08, 1.35, 0xd8cdb8),
+      box(0, 0.25, 0, 1.35, 0.08, 8.5, 0xd8cdb8),
+      { shape: "cyl", x: 0, y: 0.26, z: 0, sx: 2.55, sy: 0.1, sz: 2.55, color: 0xd8cdb8 },
+      // Ornate stone-rimmed tiered fountain basin with clearly visible turquoise water pool!
+      { shape: "cyl", x: 0, y: 0.5, z: 0, sx: 1.58, sy: 0.48, sz: 1.58, color: 0xbcb3a2 },
+      { shape: "cyl", x: 0, y: 0.76, z: 0, sx: 1.64, sy: 0.08, sz: 1.64, color: 0xd6cebd },
+      { shape: "cyl", x: 0, y: 0.82, z: 0, sx: 1.36, sy: 0.08, sz: 1.36, color: 0x3eb8dc },
+      { shape: "cyl", x: 0, y: 0.865, z: 0, sx: 1.18, sy: 0.03, sz: 1.18, color: 0x6cd2ee },
+      { shape: "cyl", x: 0, y: 1.08, z: 0, sx: 0.36, sy: 0.48, sz: 0.36, color: 0xa8a092 },
+      { shape: "cyl", x: 0, y: 1.34, z: 0, sx: 0.62, sy: 0.12, sz: 0.62, color: 0xc8bfb0 },
+      { shape: "cyl", x: 0, y: 1.42, z: 0, sx: 0.5, sy: 0.05, sz: 0.5, color: 0x5cc8e8 },
+      { shape: "cyl", x: 0, y: 1.56, z: 0, sx: 0.16, sy: 0.28, sz: 0.16, color: 0x688086 },
+      // Four manicured hedges & colorful flower beds in the park quadrants
+      ...([
+        [-2.35, -2.25, 0xe86b64],
+        [2.35, -2.25, 0xf2c858],
+        [-2.35, 2.25, 0xb878d8],
+        [2.35, 2.25, 0xf08c54],
+      ] as const).flatMap(([hx, hz, flower]) => [
+        box(hx, 0.52, hz, 2.4, 0.55, 0.48, 0x497d3e),
+        box(hx, 0.42, hz + (hz > 0 ? -0.42 : 0.42), 2.1, 0.26, 0.45, 0x6e4e34),
+        { shape: "sphere", x: hx - 0.65, y: 0.62, z: hz + (hz > 0 ? -0.42 : 0.42), sx: 0.22, sy: 0.18, sz: 0.22, color: flower } as Part,
+        { shape: "sphere", x: hx, y: 0.64, z: hz + (hz > 0 ? -0.42 : 0.42), sx: 0.24, sy: 0.18, sz: 0.24, color: 0xfff0b0 } as Part,
+        { shape: "sphere", x: hx + 0.65, y: 0.62, z: hz + (hz > 0 ? -0.42 : 0.42), sx: 0.22, sy: 0.18, sz: 0.22, color: flower } as Part,
+      ]),
+      // Four warm-timber park benches facing the central fountain
+      box(-1.85, 0.52, 1.35, 1.1, 0.12, 0.34, 0x9c6a3c, { ry: 0.78 }),
+      box(1.85, 0.52, 1.35, 1.1, 0.12, 0.34, 0x9c6a3c, { ry: -0.78 }),
+      box(-1.85, 0.52, -1.35, 1.1, 0.12, 0.34, 0x9c6a3c, { ry: -0.78 }),
+      box(1.85, 0.52, -1.35, 1.1, 0.12, 0.34, 0x9c6a3c, { ry: 0.78 }),
+      // Four layered shade trees in the outer corners
+      { shape: "cyl", x: -3.35, y: 1.05, z: -3.15, sx: 0.22, sy: 1.65, sz: 0.22, color: 0x6f4a2c },
+      { shape: "sphere", x: -3.35, y: 2.35, z: -3.15, sx: 1.15, sy: 1.05, sz: 1.15, color: 0x5c9648 },
+      { shape: "sphere", x: -2.95, y: 2.85, z: -2.95, sx: 0.72, sy: 0.68, sz: 0.72, color: 0x72ad58 },
+      { shape: "cyl", x: 3.35, y: 0.95, z: 3.15, sx: 0.2, sy: 1.45, sz: 0.2, color: 0x6f4a2c },
+      { shape: "sphere", x: 3.35, y: 2.1, z: 3.15, sx: 1.02, sy: 0.96, sz: 1.02, color: 0x6a9f52 },
+      { shape: "cyl", x: 3.35, y: 1.0, z: -3.15, sx: 0.2, sy: 1.5, sz: 0.2, color: 0x6f4a2c },
+      { shape: "sphere", x: 3.35, y: 2.2, z: -3.15, sx: 0.95, sy: 0.92, sz: 0.95, color: 0x528842 },
+      { shape: "cyl", x: -3.35, y: 0.95, z: 3.15, sx: 0.18, sy: 1.4, sz: 0.18, color: 0x6f4a2c },
+      { shape: "sphere", x: -3.35, y: 2.05, z: 3.15, sx: 0.92, sy: 0.88, sz: 0.92, color: 0x7ab25c },
     ],
   },
   university: {
-    height: 9.2,
+    height: 9.8,
     parts: dress([
-      box(0, 0.25, 0, 8.8, 0.5, 7.6, 0x6d645c),
-      box(0, 2.4, 0, 8.2, 3.8, 6.8, 0xe7e0d4),
-      box(-3.2, 2.3, 3.3, 0.45, 3.4, 0.45, 0xf4efe4),
-      box(-1.1, 2.3, 3.3, 0.45, 3.4, 0.45, 0xf4efe4),
-      box(1.1, 2.3, 3.3, 0.45, 3.4, 0.45, 0xf4efe4),
-      box(3.2, 2.3, 3.3, 0.45, 3.4, 0.45, 0xf4efe4),
-      box(0, 4.6, 0, 8.6, 0.4, 7.2, 0x6d5a8a),
-      { shape: "sphere", x: 0, y: 6.5, z: 0, sx: 1.7, sy: 1.7, sz: 1.7, color: 0x8d7eae },
-      { shape: "cyl", x: 0, y: 8.3, z: 0, sx: 0.1, sy: 1.5, sz: 0.1, color: 0xe2b15a },
-    ], { door: { x: 0, z: 3.4 }, floors: 1 }),
+      // Grand stone plinth & ceremonial entrance staircase
+      box(0, 0.28, 0, 9.0, 0.56, 7.8, 0x867c72),
+      box(0, 0.18, 4.05, 4.4, 0.22, 0.72, 0xbab0a0),
+      box(0, 0.38, 3.82, 3.8, 0.22, 0.5, 0xc8bfb0),
+      // Classical cream-limestone main hall + symmetrical side wings
+      box(0, 2.55, -0.1, 8.4, 4.0, 6.4, 0xede4d4),
+      box(-3.2, 2.6, 0.15, 2.2, 4.15, 6.75, 0xf2eadb),
+      box(3.2, 2.6, 0.15, 2.2, 4.15, 6.75, 0xf2eadb),
+      // Cornice band & slate mansard roof trim
+      box(0, 4.72, 0, 8.8, 0.34, 7.1, 0xd8cebc),
+      box(0, 5.18, 0, 8.3, 0.62, 6.5, 0x564c6c),
+      // Six fluted Corinthian-style portico columns
+      ...([-2.7, -1.62, -0.54, 0.54, 1.62, 2.7] as const).flatMap((cx) => [
+        { shape: "cyl", x: cx, y: 2.45, z: 3.35, sx: 0.21, sy: 3.6, sz: 0.21, color: 0xf7f2e8 } as Part,
+        box(cx, 0.68, 3.35, 0.52, 0.22, 0.52, 0xd8cebc),
+        box(cx, 4.32, 3.35, 0.52, 0.22, 0.52, 0xd8cebc),
+      ]),
+      // Classical triangular portico pediment with golden seal
+      box(0, 4.72, 3.38, 6.2, 0.42, 0.62, 0xf2eadb),
+      box(0, 5.15, 3.38, 4.4, 0.42, 0.56, 0xf2eadb),
+      box(0, 5.52, 3.38, 2.4, 0.34, 0.5, 0xf2eadb),
+      { shape: "cyl", x: 0, y: 5.05, z: 3.72, sx: 0.32, sy: 0.08, sz: 0.32, color: 0xe2b15a, rx: Math.PI / 2 },
+      // Arched wing windows & oak main portal
+      box(-3.3, 2.9, 3.55, 1.1, 1.4, 0.08, WIN),
+      box(3.3, 2.9, 3.55, 1.1, 1.4, 0.08, WIN),
+      box(-3.3, 1.4, 3.55, 1.1, 1.0, 0.08, WIN),
+      box(3.3, 1.4, 3.55, 1.1, 1.0, 0.08, WIN),
+      box(0, 1.65, 3.12, 1.55, 2.15, 0.14, 0x5c3c24),
+      // Octagonal drum + ribbed copper-patina central dome + lantern cupola + golden finial
+      { shape: "cyl", x: 0, y: 5.95, z: 0, sx: 2.05, sy: 1.05, sz: 2.05, color: 0xede4d4 },
+      { shape: "cyl", x: 0, y: 6.52, z: 0, sx: 2.15, sy: 0.16, sz: 2.15, color: 0xd8cebc },
+      { shape: "sphere", x: 0, y: 7.05, z: 0, sx: 1.92, sy: 1.55, sz: 1.92, color: 0x5d8d7c },
+      { shape: "cyl", x: 0, y: 8.65, z: 0, sx: 0.42, sy: 0.72, sz: 0.42, color: 0xf4eee2 },
+      { shape: "cone", x: 0, y: 9.22, z: 0, sx: 0.5, sy: 0.45, sz: 0.5, color: 0x487264 },
+      { shape: "cyl", x: 0, y: 9.75, z: 0, sx: 0.06, sy: 0.75, sz: 0.06, color: 0xe2b15a },
+      // Campus flagpole on front-right plaza (animated pennant in BuildingAnimLayer!)
+      { shape: "cyl", x: 3.7, y: 2.4, z: 3.85, sx: 0.06, sy: 4.1, sz: 0.06, color: 0xd8dde2 },
+    ], { floors: 1 }),
   },
   zooSavanne: { height: 3.2, parts: habitatParts("savanne") },
   zooWald: { height: 4.6, parts: habitatParts("wald") },
@@ -1699,30 +1822,46 @@ function airportParts(): Part[] {
   for (let i = 0; i < 7; i += 1) {
     marks.push(box(-2.4 + i * 1.05, 0.22, 0, 0.55, 0.03, 0.16, 0xf4efe4));
   }
+  // Runway edge marker lights along both sides
+  for (let i = 0; i < 6; i += 1) {
+    const rx = -6.2 + i * 3.0;
+    marks.push({ shape: "cyl", x: rx, y: 0.34, z: -2.42, sx: 0.1, sy: 0.18, sz: 0.1, color: 0xffe08a });
+    marks.push({ shape: "cyl", x: rx, y: 0.34, z: 2.68, sx: 0.1, sy: 0.18, sz: 0.1, color: 0xffe08a });
+  }
   return [
-    box(0, 0.08, 0, 18.5, 0.16, 10.4, 0x7bb056),
-    box(1.2, 0.2, 0.15, 17.6, 0.16, 5.1, 0x9aa1a8),
+    // Airfield grass & tarmac runway
+    box(0, 0.08, 0, 18.5, 0.16, 10.4, 0x76aa52),
+    box(1.2, 0.2, 0.15, 17.6, 0.16, 5.1, 0x8d959e),
     box(1.2, 0.26, -2.28, 17.2, 0.04, 0.14, 0xf7f4ee),
     box(1.2, 0.26, 2.55, 17.2, 0.04, 0.14, 0xf7f4ee),
     box(-7.4, 0.28, 0.15, 0.14, 0.05, 4.9, 0xf7f4ee),
     box(9.8, 0.28, 0.15, 0.14, 0.05, 4.9, 0xf7f4ee),
     ...marks,
-    box(-3.35, 0.26, 1.55, 0.55, 0.05, 0.7, 0xf7f4ee),
-    box(-2.7, 0.26, 1.55, 0.18, 0.05, 0.7, 0xf7f4ee),
-    box(-2.7, 0.26, 1.15, 0.55, 0.05, 0.16, 0xf7f4ee),
-    box(-2.7, 0.26, 1.95, 0.55, 0.05, 0.16, 0xf7f4ee),
-    box(2.35, 0.2, -3.35, 4.4, 0.16, 2.4, 0xb8bec4),
-    box(-2.35, 1.7, 3.05, 4.6, 3.0, 2.9, 0xf4efe6),
-    box(-2.35, 1.85, 4.52, 4.0, 2.05, 0.1, WIN),
-    box(-2.35, 3.35, 3.05, 4.9, 0.22, 3.15, 0xd8c49a),
-    box(-2.35, 1.15, 4.48, 1.4, 1.75, 0.12, 0x6a4a32),
-    box(2.85, 3.15, 3.15, 1.45, 5.8, 1.45, 0xf7f2e8),
-    box(2.85, 6.2, 3.15, 2.25, 0.95, 2.25, 0xe2b15a),
-    box(2.85, 6.25, 4.28, 1.45, 0.6, 0.1, WIN),
-    box(2.85, 3.7, 3.9, 1.0, 0.75, 0.08, WIN),
-    { shape: "cyl", x: 2.85, y: 8.15, z: 3.15, sx: 0.08, sy: 2.5, sz: 0.08, color: 0xe23b32 },
-    { shape: "cyl", x: 2.85, y: 9.4, z: 3.15, sx: 0.2, sy: 0.2, sz: 0.2, color: 0xf7f4ee },
-    box(3.55, 0.55, -3.2, 2.2, 0.7, 2.0, 0xf4efe4),
+    // Taxiway apron
+    box(2.35, 0.2, -3.35, 5.2, 0.16, 2.6, 0xb2b8bf),
+    // Modern panoramic glass-front terminal with overhanging wave canopy & departure concourse
+    box(-2.35, 1.75, 3.15, 5.2, 3.0, 3.0, 0xf4efe6),
+    box(-2.35, 1.9, 4.68, 4.5, 2.1, 0.1, WIN),
+    box(-2.35, 1.9, 1.62, 4.2, 1.75, 0.1, WIN),
+    box(-2.35, 3.45, 3.15, 5.7, 0.28, 3.65, 0xd8c49a),
+    box(-2.35, 3.68, 3.15, 5.3, 0.18, 2.9, 0x4c6274),
+    // Curbside drop-off canopy + entrance doors
+    box(-2.35, 1.15, 4.72, 1.55, 1.7, 0.12, 0x4c3a2c),
+    box(-2.35, 2.35, 4.95, 2.4, 0.16, 0.72, 0xe2b15a),
+    // Boarding jetway wing toward tarmac
+    box(-4.6, 1.65, 1.95, 1.1, 1.15, 1.85, 0xe6e0d4),
+    // Detailed octagonal ATC Control Tower (radar dish sits at 2.85, 7.95, 3.15 in BuildingAnimLayer!)
+    { shape: "cyl", x: 2.85, y: 3.1, z: 3.15, sx: 0.92, sy: 5.7, sz: 0.92, color: 0xf4efe6 },
+    { shape: "cyl", x: 2.85, y: 5.65, z: 3.15, sx: 1.48, sy: 0.34, sz: 1.48, color: 0xc2b8a6 },
+    { shape: "cyl", x: 2.85, y: 6.32, z: 3.15, sx: 1.38, sy: 1.05, sz: 1.38, color: 0x62a8be },
+    { shape: "cyl", x: 2.85, y: 7.0, z: 3.15, sx: 1.62, sy: 0.28, sz: 1.62, color: 0xe2b15a },
+    { shape: "cyl", x: 2.85, y: 7.45, z: 3.15, sx: 0.42, sy: 0.65, sz: 0.42, color: 0xd84638 },
+    // Curved aircraft hangar on apron + orange-white windsock mast
+    box(3.65, 1.15, -3.35, 3.2, 1.8, 2.4, 0xdfe4e8),
+    { shape: "cyl", x: 3.65, y: 2.05, z: -3.35, sx: 1.22, sy: 3.22, sz: 1.22, color: 0x5c7080, rz: Math.PI / 2 },
+    box(3.65, 0.95, -2.13, 2.35, 1.4, 0.08, 0x424d58),
+    { shape: "cyl", x: -6.8, y: 1.35, z: -3.6, sx: 0.07, sy: 2.4, sz: 0.07, color: 0xe8ecee },
+    { shape: "cone", x: -6.4, y: 2.4, z: -3.6, sx: 0.18, sy: 0.68, sz: 0.18, color: 0xe85a32, rz: -Math.PI / 2 },
   ];
 }
 

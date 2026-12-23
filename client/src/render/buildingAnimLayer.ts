@@ -3,7 +3,9 @@ import {
   cellCoords,
   cellToWorld,
   cityGroundY,
+  CELL_SIZE,
   HARBOR_SEA_PUSH,
+  isWater,
   logisticsOf,
   ServiceKind,
   waterDir,
@@ -40,6 +42,13 @@ interface SirenSpot {
   pairIndex: number;
 }
 
+interface BuoySpot {
+  x: number;
+  z: number;
+  phase: number;
+  color: number;
+}
+
 interface SmokeStack {
   x: number;
   y: number;
@@ -56,6 +65,9 @@ const MAX_HARBORS = 12;
 const MAX_FLAGS = 64;
 const MAX_SIRENS = 64;
 const MAX_SMOKE_PUFFS = 120;
+const MAX_FOUNTAINS = 48;
+const MAX_BUOYS = 32;
+const SEA_SURFACE_Y = -0.32;
 
 const CRANE_JIB_REACH = 4.65;
 const CRANE_JIB_TIP_Y = 3.55;
@@ -177,6 +189,31 @@ function buildFlagGeo(): THREE.BufferGeometry {
   ]);
 }
 
+/** Tiered shimmering water plume for Stadtpark fountains. */
+function buildFountainJetGeo(): THREE.BufferGeometry {
+  return compose([
+    // Slender shimmering central water jet
+    { shape: "cyl", x: 0, y: 0.42, z: 0, sx: 0.085, sy: 0.84, sz: 0.085, color: 0xcff4ff },
+    { shape: "sphere", x: 0, y: 0.88, z: 0, sx: 0.13, sy: 0.11, sz: 0.13, color: 0xffffff },
+    // Four delicate arching side spray streams
+    { shape: "cyl", x: 0.18, y: 0.32, z: 0, sx: 0.045, sy: 0.56, sz: 0.045, color: 0x9ce4fc, rz: -0.46 },
+    { shape: "cyl", x: -0.18, y: 0.32, z: 0, sx: 0.045, sy: 0.56, sz: 0.045, color: 0x9ce4fc, rz: 0.46 },
+    { shape: "cyl", x: 0, y: 0.32, z: 0.18, sx: 0.045, sy: 0.56, sz: 0.045, color: 0x9ce4fc, rx: 0.46 },
+    { shape: "cyl", x: 0, y: 0.32, z: -0.18, sx: 0.045, sy: 0.56, sz: 0.045, color: 0x9ce4fc, rx: -0.46 },
+    // Soft sparkling splash collar at the upper bowl
+    { shape: "cyl", x: 0, y: 0.04, z: 0, sx: 0.38, sy: 0.06, sz: 0.38, color: 0xdff7ff },
+  ]);
+}
+
+/** Bobbing harbor channel buoy (red/green tinted via instanceColor). */
+function buildBuoyGeo(): THREE.BufferGeometry {
+  return compose([
+    { shape: "cyl", x: 0, y: 0.18, z: 0, sx: 0.48, sy: 0.36, sz: 0.48, color: 0xffffff },
+    { shape: "cone", x: 0, y: 0.72, z: 0, sx: 0.32, sy: 0.72, sz: 0.32, color: 0xf4f4f4 },
+    { shape: "sphere", x: 0, y: 1.16, z: 0, sx: 0.15, sy: 0.15, sz: 0.15, color: 0xfff2b8 },
+  ]);
+}
+
 function makeInstanced(geo: THREE.BufferGeometry, mat: THREE.Material, count: number): THREE.InstancedMesh {
   const m = new THREE.InstancedMesh(geo, mat, count);
   m.count = 0;
@@ -203,6 +240,8 @@ export class BuildingAnimLayer {
   private readonly flags: THREE.InstancedMesh;
   private readonly sirens: THREE.InstancedMesh;
   private readonly smoke: THREE.InstancedMesh;
+  private readonly fountains: THREE.InstancedMesh;
+  private readonly buoys: THREE.InstancedMesh;
 
   private farmSpots: Spot[] = [];
   private mineSpots: Spot[] = [];
@@ -212,6 +251,8 @@ export class BuildingAnimLayer {
   private flagSpots: FlagSpot[] = [];
   private sirenSpots: SirenSpot[] = [];
   private smokeStacks: SmokeStack[] = [];
+  private fountainSpots: Spot[] = [];
+  private buoySpots: BuoySpot[] = [];
   private city: CityState | null = null;
 
   private readonly dummy = new THREE.Object3D();
@@ -240,7 +281,16 @@ export class BuildingAnimLayer {
     this.harborHooks = makeInstanced(buildHarborHookGeo(), mat, MAX_HARBORS);
     this.flags = makeInstanced(buildFlagGeo(), flagMat, MAX_FLAGS);
     this.sirens = makeInstanced(new THREE.SphereGeometry(0.19, 8, 6), beaconMat, MAX_SIRENS);
+    const fountainMat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.25,
+      metalness: 0.05,
+      transparent: true,
+      opacity: 0.82,
+    });
     this.smoke = makeInstanced(new THREE.IcosahedronGeometry(0.55, 1), smokeMat, MAX_SMOKE_PUFFS);
+    this.fountains = makeInstanced(buildFountainJetGeo(), fountainMat, MAX_FOUNTAINS);
+    this.buoys = makeInstanced(buildBuoyGeo(), flagMat, MAX_BUOYS);
 
     scene.add(
       this.windmills,
@@ -254,6 +304,8 @@ export class BuildingAnimLayer {
       this.flags,
       this.sirens,
       this.smoke,
+      this.fountains,
+      this.buoys,
     );
   }
 
@@ -267,6 +319,8 @@ export class BuildingAnimLayer {
     this.flagSpots = [];
     this.sirenSpots = [];
     this.smokeStacks = [];
+    this.fountainSpots = [];
+    this.buoySpots = [];
 
     const total = city.width * city.height;
     for (let i = 0; i < total; i += 1) {
@@ -306,8 +360,32 @@ export class BuildingAnimLayer {
         const wx = hx + lx * Math.cos(facing) + lz * Math.sin(facing);
         const wz = hz - lx * Math.sin(facing) + lz * Math.cos(facing);
         this.harborSpots.push({ cell: i, x: wx, y: gy + 3.53, z: wz, phase, facing });
+        // Add a pair of bobbing channel navigation buoys safely over open water offshore from the harbor.
+        const perpX = -dir.dy;
+        const perpY = dir.dx;
+        for (const [side, col] of [[-1, 0xd84336], [1, 0x2f9a58]] as const) {
+          if (this.buoySpots.length >= MAX_BUOYS) break;
+          const bx = x + dir.dx * 2 + perpX * side;
+          const by = y + dir.dy * 2 + perpY * side;
+          if (bx >= 1 && by >= 1 && bx < city.width - 1 && by < city.height - 1 && isWater(city, by * city.width + bx)) {
+            const bw = cellToWorld(city, bx, by);
+            this.buoySpots.push({
+              x: bw.x + perpX * side * CELL_SIZE * 0.15,
+              z: bw.z + perpY * side * CELL_SIZE * 0.15,
+              phase: phase + side * 1.4,
+              color: col,
+            });
+          }
+        }
       } else if (service === ServiceKind.Power && this.smokeStacks.length < 32) {
-        this.smokeStacks.push({ x: w.x - 2.1, y: gy + 8.6, z: w.z - 1.6, phase, scale: 1.25 });
+        this.smokeStacks.push({ x: w.x + 2.35, y: gy + 7.45, z: w.z - 1.35, phase, scale: 1.35 });
+        if (this.smokeStacks.length < 32) {
+          this.smokeStacks.push({ x: w.x + 0.65, y: gy + 12.1, z: w.z - 2.2, phase: phase + 1.1, scale: 0.95 });
+        }
+      } else if (service === ServiceKind.Park && this.fountainSpots.length < MAX_FOUNTAINS) {
+        this.fountainSpots.push({ cell: i, x: w.x, y: gy, z: w.z, phase });
+      } else if (service === ServiceKind.University && this.flagSpots.length < MAX_FLAGS) {
+        this.flagSpots.push({ x: w.x + 3.7, y: gy + 4.35, z: w.z + 3.85, phase, color: 0x6b5698 });
       } else if (service === ServiceKind.School && this.flagSpots.length < MAX_FLAGS) {
         this.flagSpots.push({ x: w.x + 3.55, y: gy + 5.1, z: w.z + 3.25, phase, color: 0xe2b15a });
       } else if (service === ServiceKind.Police) {
@@ -408,7 +486,7 @@ export class BuildingAnimLayer {
     // 4. Airport rotating radar dishes
     n = 0;
     for (const s of this.airportSpots) {
-      this.dummy.position.set(s.x - 2.6, s.y + 9.2, s.z - 2.4);
+      this.dummy.position.set(s.x + 2.85, s.y + 7.82, s.z + 3.15);
       this.dummy.rotation.set(0, timeSec * 1.15 + s.phase, 0);
       this.dummy.scale.setScalar(1);
       this.dummy.updateMatrix();
@@ -515,6 +593,42 @@ export class BuildingAnimLayer {
     this.smoke.count = p;
     this.smoke.visible = p > 0;
     if (p > 0) this.smoke.instanceMatrix.needsUpdate = true;
+    // 9. Stadtpark shimmering fountain plumes
+    n = 0;
+    for (const s of this.fountainSpots) {
+      const pulse = 0.86 + 0.22 * Math.sin(timeSec * 3.8 + s.phase) + 0.08 * Math.sin(timeSec * 7.3 + s.phase * 2);
+      const spread = 0.92 + 0.12 * Math.cos(timeSec * 3.1 + s.phase);
+      this.dummy.position.set(s.x, s.y + 1.66, s.z);
+      this.dummy.rotation.set(0, timeSec * 1.4 + s.phase, 0);
+      this.dummy.scale.set(spread, pulse, spread);
+      this.dummy.updateMatrix();
+      this.fountains.setMatrixAt(n++, this.dummy.matrix);
+    }
+    this.fountains.count = n;
+    this.fountains.visible = n > 0;
+    if (n > 0) this.fountains.instanceMatrix.needsUpdate = true;
+
+    // 10. Offshore bobbing harbor navigation buoys
+    n = 0;
+    for (const b of this.buoySpots) {
+      const bob = Math.sin(timeSec * 1.9 + b.phase) * 0.12;
+      const pitch = Math.sin(timeSec * 1.45 + b.phase * 1.3) * 0.14;
+      const roll = Math.cos(timeSec * 1.25 + b.phase * 0.9) * 0.16;
+      this.dummy.position.set(b.x, SEA_SURFACE_Y + bob, b.z);
+      this.dummy.rotation.set(pitch, b.phase, roll);
+      this.dummy.scale.setScalar(1);
+      this.dummy.updateMatrix();
+      this.buoys.setMatrixAt(n, this.dummy.matrix);
+      const blink = nightAmt > 0.25 ? 0.85 + 0.35 * Math.max(0, Math.sin(timeSec * 3.2 + b.phase)) : 1.0;
+      this.buoys.setColorAt(n, this.color.setHex(b.color).multiplyScalar(blink));
+      n += 1;
+    }
+    this.buoys.count = n;
+    this.buoys.visible = n > 0;
+    if (n > 0) {
+      this.buoys.instanceMatrix.needsUpdate = true;
+      if (this.buoys.instanceColor) this.buoys.instanceColor.needsUpdate = true;
+    }
   }
 
   dispose(): void {
@@ -530,6 +644,8 @@ export class BuildingAnimLayer {
       this.flags,
       this.sirens,
       this.smoke,
+      this.fountains,
+      this.buoys,
     ]) {
       m.geometry.dispose();
       (m.material as THREE.Material).dispose();

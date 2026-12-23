@@ -1875,7 +1875,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       if (city.services[index] !== ServiceKind.Park) continue;
       const { x, y } = cellCoords(city, index);
       const world = cellToWorld(city, x, y);
-      spots.push({ x: world.x, y: this.heightOf(index) + 1.05, z: world.z });
+      spots.push({ x: world.x, y: this.heightOf(index) + 1.68, z: world.z });
     }
     this.fountains.setSpots(spots, level === "low" ? 14 : 26);
   }
@@ -4314,21 +4314,22 @@ function boatPose(
   const dockX = origin.x + wx * pierAlong + wz * side;
   const dockZ = origin.z + wz * pierAlong - wx * side;
   const heading = Math.atan2(wx, wz);
-  const bob = Math.sin(time * 1.7 + lane) * 0.07;
-  const roll = Math.sin(time * 1.15 + lane * 0.7) * 0.05;
+  const bob = Math.sin(time * 1.75 + lane * 1.3) * 0.09 + Math.sin(time * 0.95 + cell) * 0.03;
+  const pitch = Math.sin(time * 1.35 + lane * 0.9) * 0.055;
+  const roll = Math.cos(time * 1.08 + lane * 0.7 + cell * 0.3) * 0.068;
   // Bow direction for the hull check follows the drawn rotation.
   const keepSea = (px: number, pz: number, bowSea: boolean) =>
     keepOnWater(city, px, pz, wx, wz, kind, bowSea ? 1 : -1);
   if (docked || (kind !== "fish" && (((time % 36) + 36) % 36) / 36 < 0.02)) {
     const kept = keepSea(dockX, dockZ, true);
-    return { x: kept.x, y: BOAT_SEA_Y + bob * 0.35, z: kept.z, rotY: heading, rx: roll * 0.25, rz: 0, speed: 0 };
+    return { x: kept.x, y: BOAT_SEA_Y + bob * 0.45, z: kept.z, rotY: heading, rx: pitch * 0.35, rz: roll * 0.45, speed: 0 };
   }
   if (kind === "fish") {
     const cycle = 22;
     const t = (((time % cycle) + cycle) % cycle) / cycle;
     if (t < 0.2) {
       const kept = keepSea(dockX, dockZ, true);
-      return { x: kept.x, y: BOAT_SEA_Y + bob * 0.4, z: kept.z, rotY: heading, rx: roll * 0.3, rz: 0, speed: 0 };
+      return { x: kept.x, y: BOAT_SEA_Y + bob * 0.5, z: kept.z, rotY: heading, rx: pitch * 0.4, rz: roll * 0.5, speed: 0 };
     }
     const u = (t - 0.2) / 0.8;
     const ang = u * Math.PI * 2;
@@ -4346,8 +4347,8 @@ function boatPose(
       y: BOAT_SEA_Y + bob,
       z: kept.z,
       rotY: rot,
-      rx: roll,
-      rz: 0,
+      rx: pitch,
+      rz: roll,
       speed: 1,
     };
   }
