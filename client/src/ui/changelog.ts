@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.157.0",
+    at: "23. Dez 2026, 23:05 Uhr",
+    title: "Alle 5 Biome im Studio-Diorama-Look & End-to-End-Release-QA",
+    items: [
+      "Alle 5 Karten-Biome (Gemäßigt, Trocken, Alpin, Tropisch, Archipel) haben eigene Studio-Atmosphären für Himmel, Sonnenlicht, Nebel und Meerwasser — ohne zusätzliche Drawcalls.",
+      "Biom-Veredelung im Detail: Trocken mit warmen Terrakotta-Dünen, sonnigen Sandstein-Felsen und grünem Oasen-Ufersaum; Alpin mit sattem Almgrün, dunklen Nadelwäldern, kühlem Bergsee-Blau und schneebedeckten Gipfeln; Tropisch mit lebendiger Türkis-Lagune, hellem Korallensand und sonnigen Dschungel-Kronen; Archipel mit frischem Insel-Blaugrün und hellen Sandbuchten.",
+      "Die Lobby-Kartenvorschau spiegelt nun für jedes Biom die echten Wasser-, Strand-, Oasen- und Schneegipfel-Farben wider.",
+      "Kompletter End-to-End-QA-Check auf Mobile (375×812) und Desktop durch Lobby, Stadtbau, Erlebnispark, Hafen/Boote, Zu-Fuß-Modus sowie alle 8 Testsuites mit 0 Fehlern bestanden.",
+    ],
+  },
+  {
     version: "0.156.0",
     at: "23. Dez 2026, 22:56 Uhr",
     title: "Studio-Natur (Bäume & Moos-Felsen), Heißluftballons, Abend-Glühwürmchen & Einstellungs-Feinschliff",
