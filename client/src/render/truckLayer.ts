@@ -365,8 +365,8 @@ export class TruckLayer {
 
       const x = w0.x + dx * frac + laneX;
       const z = w0.z + dz * frac + laneZ;
-      const y0 = cityGroundY(city, c0.x, c0.y);
-      const y1 = cityGroundY(city, c1.x, c1.y);
+      const y0 = cityGroundY(city, w0.x, w0.z);
+      const y1 = cityGroundY(city, w1.x, w1.z);
       const baseY = y0 + (y1 - y0) * frac;
       const bounce = Math.sin(timeSec * 14 + vis.id * 1.7) * 0.03;
 

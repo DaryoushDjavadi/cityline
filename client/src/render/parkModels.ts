@@ -85,25 +85,53 @@ function souvenirShop(): Part[] {
 }
 
 function bench(): Part[] {
+  const iron = 0x283630;
   return [
-    box(0, 0.42, 0.25, 1.5, 0.07, 0.42, WOOD_LIGHT),
-    box(0, 0.72, 0.02, 1.5, 0.3, 0.06, WOOD_LIGHT, { rx: -0.15 }),
-    box(-0.62, 0.21, 0.25, 0.07, 0.42, 0.38, 0x3a3a3a),
-    box(0.62, 0.21, 0.25, 0.07, 0.42, 0.38, 0x3a3a3a),
-    box(-0.62, 0.55, 0.05, 0.07, 0.5, 0.07, 0x3a3a3a),
-    box(0.62, 0.55, 0.05, 0.07, 0.5, 0.07, 0x3a3a3a),
-    // a little shrub behind
-    ball(-0.5, 0.35, -0.55, 0.42, 0x5f9a48, 0.35),
-    ball(0.45, 0.32, -0.6, 0.36, 0x6aa850, 0.3),
+    // Flagstone plinth under bench
+    box(0, 0.04, 0.22, 1.76, 0.08, 0.72, 0xcabfa8),
+    // Slatted warm timber seat (3 planks)
+    box(0, 0.44, 0.14, 1.56, 0.055, 0.13, WOOD_LIGHT),
+    box(0, 0.44, 0.29, 1.56, 0.055, 0.13, 0xc08a56),
+    box(0, 0.44, 0.44, 1.56, 0.055, 0.12, WOOD_LIGHT),
+    // Slatted backrest (2 planks, gently reclined)
+    box(0, 0.68, 0.02, 1.56, 0.11, 0.05, WOOD_LIGHT, { rx: -0.18 }),
+    box(0, 0.84, -0.01, 1.56, 0.11, 0.05, 0xc08a56, { rx: -0.18 }),
+    // Ornate forest-iron side frames, legs & curved armrests
+    box(-0.66, 0.24, 0.27, 0.07, 0.4, 0.44, iron),
+    box(0.66, 0.24, 0.27, 0.07, 0.4, 0.44, iron),
+    box(-0.66, 0.62, 0.04, 0.06, 0.56, 0.07, iron, { rx: -0.16 }),
+    box(0.66, 0.62, 0.04, 0.06, 0.56, 0.07, iron, { rx: -0.16 }),
+    box(-0.66, 0.61, 0.28, 0.07, 0.06, 0.44, iron),
+    box(0.66, 0.61, 0.28, 0.07, 0.06, 0.44, iron),
+    box(-0.66, 0.52, 0.46, 0.06, 0.2, 0.06, iron),
+    box(0.66, 0.52, 0.46, 0.06, 0.2, 0.06, iron),
+    // Flowering park shrub behind
+    ball(-0.5, 0.34, -0.52, 0.42, 0x5c9646, 0.35),
+    ball(0.42, 0.32, -0.56, 0.38, 0x6ba850, 0.32),
+    ball(-0.35, 0.56, -0.42, 0.11, 0xf2c85b, 0.1),
+    ball(0.32, 0.52, -0.45, 0.1, 0xe87b68, 0.1),
   ];
 }
 
 function bin(): Part[] {
   return [
-    cyl(0, 0.42, 0.2, 0.26, 0.84, 0x3d7a4a),
-    cyl(0, 0.86, 0.2, 0.29, 0.06, 0x2e5e38),
-    box(0, 0.5, 0.47, 0.2, 0.2, 0.02, 0xf4ead2),
-    ball(0.55, 0.28, -0.3, 0.3, 0x6aa850, 0.26),
+    // Stone base pad
+    box(0, 0.04, 0.2, 0.72, 0.08, 0.72, 0xcabfa8),
+    // Pedestal foot
+    cyl(0, 0.14, 0.2, 0.24, 0.14, 0x263830),
+    // Forest-green slatted Parkschild bin body
+    cyl(0, 0.46, 0.2, 0.27, 0.56, 0x2a5c44),
+    // Ochre brass band & cream crest plaque
+    cyl(0, 0.66, 0.2, 0.285, 0.06, 0xe2b15a),
+    box(0, 0.46, 0.47, 0.18, 0.18, 0.03, CREAM),
+    // Dark disposal opening collar
+    cyl(0, 0.8, 0.2, 0.22, 0.16, 0x1e2b26),
+    // Domed Parkschild rain hood with finial
+    { shape: "cone", x: 0, y: 0.96, z: 0.2, sx: 0.33, sy: 0.2, sz: 0.33, color: 0x214936 },
+    ball(0, 1.07, 0.2, 0.055, 0xe2b15a, 0.055),
+    // Small greenery tuft beside
+    ball(0.55, 0.26, -0.28, 0.3, 0x6aa850, 0.25),
+    ball(0.45, 0.42, -0.24, 0.09, 0xf4d06f, 0.09),
   ];
 }
 

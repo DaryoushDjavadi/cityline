@@ -1905,3 +1905,38 @@ body[data-inspect="on"]:has(#inspector[data-kind="truck"])::after {
 #inspector[data-kind="truck"] .insp-stats {
   display: none;
 }
+
+/* 0.147: Parkschild floating delivery popups (no blur, crisp readable contrast) */
+.cl-delivery-popups {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 26;
+  overflow: hidden;
+}
+.cl-delivery-pop {
+  position: absolute;
+  transform: translate(-50%, 0);
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: #1b3d2f;
+  color: #f7f0dc;
+  border: 1.5px solid #e2b15a;
+  box-shadow: 0 3px 10px rgba(14, 28, 22, 0.36);
+  font-family: var(--font-ui, system-ui, sans-serif);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  animation: cl-delivery-float 2.25s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.cl-delivery-pop--wood { border-color: #d9a45b; }
+.cl-delivery-pop--steel { border-color: #93b7d8; }
+.cl-delivery-pop--food { border-color: #9cd16b; }
+.cl-delivery-pop--goods { border-color: #eb9362; }
+@keyframes cl-delivery-float {
+  0% { opacity: 0; transform: translate(-50%, 8px) scale(0.92); }
+  14% { opacity: 1; transform: translate(-50%, -2px) scale(1); }
+  72% { opacity: 1; transform: translate(-50%, -28px) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -44px) scale(0.96); }
+}

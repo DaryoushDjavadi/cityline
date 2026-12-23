@@ -10,6 +10,9 @@ import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js
 import {
   bakeVisitorLooks,
   CHEER_FRAMES,
+  JUMP_FRAMES,
+  RUN_FRAMES,
+  STAND_FRAMES,
   VISITOR_HEIGHT,
   VISITOR_LOOKS,
   VISITOR_POSE_KEYS,
@@ -60,8 +63,11 @@ export function walkCycleDistance(scale = 1): number {
 const IDLE_PING_PONG = [0, 1, 2, 1];
 // Interned frame keys: picking a frame must not allocate a string per person per frame.
 const WALK_KEYS = Array.from({ length: WALK_FRAMES }, (_, i) => `walk${i}`);
+const RUN_KEYS = Array.from({ length: RUN_FRAMES }, (_, i) => `run${i}`);
 const IDLE_KEYS = IDLE_PING_PONG.map((i) => `idle${i}`);
+const STAND_KEYS = IDLE_PING_PONG.map((i) => `stand${Math.min(STAND_FRAMES - 1, i)}`);
 const CHEER_KEYS = Array.from({ length: CHEER_FRAMES }, (_, i) => `cheer${i}`);
+const JUMP_KEYS = Array.from({ length: JUMP_FRAMES }, (_, i) => `jump${i}`);
 
 /**
  * Logical pose + animation phase (cycles, any real number) → geometry key of a baked frame.
@@ -76,9 +82,12 @@ export function personFrameKey(pose: string, phase = 0): string {
     if (walking) return frac < 0.5 ? "walkL" : "walkR";
     return pose === "cheer" ? "idle" : pose;
   }
+  if (pose === "run") return RUN_KEYS[Math.min(RUN_FRAMES - 1, Math.floor(frac * RUN_FRAMES))]!;
   if (walking) return WALK_KEYS[Math.min(WALK_FRAMES - 1, Math.floor(frac * WALK_FRAMES))]!;
+  if (pose === "stand") return STAND_KEYS[Math.floor(frac * STAND_KEYS.length)] ?? "stand0";
   if (pose === "idle") return IDLE_KEYS[Math.floor(frac * IDLE_KEYS.length)] ?? "idle0";
   if (pose === "cheer") return CHEER_KEYS[Math.min(CHEER_FRAMES - 1, Math.floor(frac * CHEER_FRAMES))]!;
+  if (pose === "jump") return JUMP_KEYS[Math.min(JUMP_FRAMES - 1, Math.floor(frac * JUMP_FRAMES))]!;
   if (pose === "sit" || pose === "lie") return "sit";
   return "idle0";
 }
