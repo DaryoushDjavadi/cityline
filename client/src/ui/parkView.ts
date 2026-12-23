@@ -3454,6 +3454,7 @@ export class ParkView {
       },
       animalScreen: (id: number) => this.scene?.animalScreen(id) ?? null,
       bursts: () => this.scene?.burstCount() ?? 0,
+      balloons: () => this.scene?.balloonStats() ?? null,
       flying: () => this.scene?.flying ?? false,
       camera: () => (this.scene ? { x: this.scene.target.x, z: this.scene.target.z, y: this.scene.target.y, distance: this.scene.distance, azimuth: this.scene.azimuth, polar: this.scene.polarAngle } : null),
       dimOn: () => !this.dim.hidden,

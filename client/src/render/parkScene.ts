@@ -91,6 +91,17 @@ function glyphTexture(kind: Reaction): THREE.CanvasTexture {
 const OBJECT_KINDS: Exclude<ParkObject, "path">[] = ["food", "drink", "souvenir", "bench", "bin", "toilet", "tree", "flowers", "entrance"];
 const CLOTHES = [0x3d88c8, 0xe24a32, 0xf0b43c, 0x3d8a4a, 0xa85a8a, 0xf2efe8, 0x2a3e5c, 0xe98a5a];
 const VISITOR_CAP = 160;
+/** 0.159: Parkschild balloon palette (signal red, marquee gold, turquoise, park green, warm cream). */
+const BALLOON_COLORS = [0xe03b2d, 0xf5b93d, 0x2ab0a8, 0x2e9458, 0xfaf0d7] as const;
+const BALLOON_UP = new THREE.Vector3(0, 1, 0);
+
+/** Plump glossy RCT3-style balloon with tied knot at y = 0 (classic ~38 cm fairground helium proportion). */
+function balloonGeometry(): THREE.BufferGeometry {
+  const geo = new THREE.SphereGeometry(0.19, 14, 12);
+  geo.scale(1.0, 1.18, 1.0);
+  geo.translate(0, 0.23, 0);
+  return geo;
+}
 /** Length of the clapping clip (Quaternius Clapping, 1.67 s). */
 const CHEER_SECONDS = 1.67;
 const NEIGHBOURS = [[0, -1], [1, 0], [0, 1], [-1, 0]] as const;
@@ -252,6 +263,11 @@ export class ParkScene {
   /** Kenney full-body visitors keyed `${pose}:${variant}` once external packs load. */
   private externalVisitors = false;
   private readonly visitorByKey = new Map<string, THREE.InstancedMesh>();
+  /** 0.159: RCT3-style visitor balloons (2 instanced draw calls: glossy body + taut string). */
+  private readonly balloons: THREE.InstancedMesh;
+  private readonly balloonStrings: THREE.InstancedMesh;
+  private readonly balloonDir = new THREE.Vector3();
+  private readonly balloonQuat = new THREE.Quaternion();
   private readonly ghost: THREE.InstancedMesh;
   private readonly ghostBox: THREE.Mesh;
   /** Translucent preview of the stand/decor model under the cursor. */
@@ -438,6 +454,18 @@ export class ParkScene {
       this.visitorMeshes.set(model.key, { body, head });
       this.scene.add(body, head);
     }
+
+    const balloonMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.22, metalness: 0.06 });
+    this.balloons = instanced(balloonGeometry(), balloonMat, VISITOR_CAP, !low);
+    this.balloons.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(VISITOR_CAP * 3), 3);
+    this.balloons.visible = false;
+    const stringGeo = new THREE.CylinderGeometry(0.0085, 0.0085, 1, 5);
+    stringGeo.translate(0, 0.5, 0);
+    const stringMat = new THREE.MeshStandardMaterial({ color: 0xe8dec6, roughness: 0.88, metalness: 0 });
+    this.balloonStrings = instanced(stringGeo, stringMat, VISITOR_CAP, false);
+    this.balloonStrings.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(VISITOR_CAP * 3), 3);
+    this.balloonStrings.visible = false;
+    this.scene.add(this.balloons, this.balloonStrings);
 
     const ghostGeo = new THREE.BoxGeometry(PARK_TILE * 0.94, 0.12, PARK_TILE * 0.94);
     ghostGeo.translate(0, 0.12, 0);
@@ -1053,6 +1081,14 @@ export class ParkScene {
   }
 
   /** Visible care bursts (for tests). */
+  balloonStats(): { count: number; visible: boolean; m0: number[] } {
+    return {
+      count: this.balloons.count,
+      visible: this.balloons.visible,
+      m0: Array.from(this.balloons.instanceMatrix.array.slice(0, 16)).map((v) => Math.round(v * 100) / 100),
+    };
+  }
+
   burstCount(): number {
     return this.bursts.length;
   }
@@ -1534,6 +1570,7 @@ export class ParkScene {
   private paintWalkers(dt = 0.016): void {
     const used = this.walkerUsed;
     used.clear();
+    let balloonCount = 0;
     const player = this.walking ? this.camera.position : null;
     // Rebuild the avoidance hash from last frame's smoothed poses; forget visitors who left.
     this.avoidGrid.clear();
@@ -1563,6 +1600,42 @@ export class ParkScene {
       const isEnergetic = isKid || wSeed % 7 === 0;
       const lookSway = walker.state !== "walk" && walker.state !== "sit" ? Math.sin(this.time * 0.85 + walker.id * 1.1) * 0.26 : 0;
       const bob = walker.state === "walk" && !externalPeopleAnimated() ? Math.abs(Math.sin(this.time * Math.PI * 5.5 + walker.id)) * 0.07 : 0;
+      // 0.159: RCT3 visitor balloon (souvenir buyers + a cheerful ~38% of park guests).
+      const hasBalloon = walker.balloon !== undefined || walker.id % 3 === 1 || (isKid && walker.id % 2 === 0);
+      if (hasBalloon && balloonCount < VISITOR_CAP) {
+        const palIdx = walker.balloon ?? ((wSeed + walker.id) % BALLOON_COLORS.length);
+        const heading = at.heading + lookSway;
+        const rightX = Math.cos(heading) * 0.26 * wHeight * wWidth;
+        const rightZ = -Math.sin(heading) * 0.26 * wHeight * wWidth;
+        const handX = at.x + rightX;
+        const handY = (walker.state === "sit" ? 0.58 : 0.86 + bob) * wHeight;
+        const handZ = at.z + rightZ;
+        const strLen = 0.82 + ((wSeed >> 2) % 5) * 0.06;
+        const trail = walker.state === "walk" ? 0.16 : 0.04;
+        const swayX = Math.sin(this.time * 2.1 + walker.id * 1.37) * 0.11 - Math.sin(heading) * trail;
+        const swayZ = Math.cos(this.time * 1.7 + walker.id * 0.91) * 0.11 - Math.cos(heading) * trail;
+        const liftY = strLen + Math.sin(this.time * 3.1 + walker.id * 2.1) * 0.04;
+        this.balloonDir.set(swayX, liftY, swayZ);
+        const len = this.balloonDir.length();
+        this.balloonDir.divideScalar(len || 1);
+        this.balloonQuat.setFromUnitVectors(BALLOON_UP, this.balloonDir);
+        this.dummy.position.set(handX, handY, handZ);
+        this.dummy.quaternion.copy(this.balloonQuat);
+        this.dummy.scale.set(1, len, 1);
+        this.dummy.updateMatrix();
+        this.balloonStrings.setMatrixAt(balloonCount, this.dummy.matrix);
+        this.balloonStrings.setColorAt(balloonCount, this.color.setHex(0xf4ecd8));
+
+        const bScale = 0.92 + ((wSeed >> 5) % 4) * 0.06;
+        this.dummy.position.set(handX + swayX, handY + liftY, handZ + swayZ);
+        this.dummy.quaternion.copy(this.balloonQuat);
+        this.dummy.scale.set(bScale, bScale, bScale);
+        this.dummy.updateMatrix();
+        this.balloons.setMatrixAt(balloonCount, this.dummy.matrix);
+        this.balloons.setColorAt(balloonCount, this.color.setHex(BALLOON_COLORS[palIdx % BALLOON_COLORS.length]!));
+        balloonCount += 1;
+      }
+
       this.dummy.position.set(at.x, walker.state === "sit" ? 0.0 : 0.08 + bob, at.z);
       this.dummy.rotation.set(0, at.heading + lookSway, -at.turn);
       this.dummy.scale.set(wHeight * wWidth, wHeight, wHeight * wWidth);
@@ -1616,6 +1689,15 @@ export class ParkScene {
       meshes.head.setColorAt(n, this.color.setHex(0xffffff));
       used.set(pose, n + 1);
     }
+    this.balloons.count = balloonCount;
+    this.balloons.visible = balloonCount > 0;
+    this.balloons.instanceMatrix.needsUpdate = true;
+    if (this.balloons.instanceColor) this.balloons.instanceColor.needsUpdate = true;
+    this.balloonStrings.count = balloonCount;
+    this.balloonStrings.visible = balloonCount > 0;
+    this.balloonStrings.instanceMatrix.needsUpdate = true;
+    if (this.balloonStrings.instanceColor) this.balloonStrings.instanceColor.needsUpdate = true;
+
     if (this.externalVisitors) {
       for (const [key, mesh] of this.visitorByKey) {
         const n = used.get(key) ?? 0;
@@ -2085,6 +2167,12 @@ export class ParkScene {
     (this.guestRing.material as THREE.Material).dispose();
     this.planters.dispose();
     this.rideSigns.dispose();
+    this.balloons.geometry.dispose();
+    (this.balloons.material as THREE.Material).dispose();
+    this.balloons.dispose();
+    this.balloonStrings.geometry.dispose();
+    (this.balloonStrings.material as THREE.Material).dispose();
+    this.balloonStrings.dispose();
     this.nightLights.dispose();
     this.zoo.dispose();
     this.fx.dispose();
