@@ -349,6 +349,27 @@ function balloonGeometry(): THREE.BufferGeometry {
   return compose(parts);
 }
 
+/** 0.158: Smooth, slightly lumpy smoke puff (subdivided icosahedron with gentle radial wobble + soft vertex shading). */
+function buildSmokePuffGeometry(): THREE.BufferGeometry {
+  const geo = new THREE.IcosahedronGeometry(1, 2);
+  const pos = geo.getAttribute("position") as THREE.BufferAttribute;
+  const col = new Float32Array(pos.count * 3);
+  for (let i = 0; i < pos.count; i += 1) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    const wobble = 1 + 0.07 * Math.sin(x * 5.1 + y * 3.7) * Math.cos(z * 4.3 - y * 2.9);
+    pos.setXYZ(i, x * wobble, y * wobble * 0.9, z * wobble);
+    const shade = 0.86 + 0.14 * Math.max(0, Math.min(1, y * 0.5 + 0.5));
+    col[i * 3] = shade;
+    col[i * 3 + 1] = shade;
+    col[i * 3 + 2] = shade;
+  }
+  geo.setAttribute("color", new THREE.BufferAttribute(col, 3));
+  geo.computeVertexNormals();
+  return geo;
+}
+
 const FIREFLY_VERT = [
   "attribute float aPhase;",
   "uniform float uTime;",
@@ -396,8 +417,8 @@ export class AmbientLayer {
   private birdsShown = 1;
 
   constructor(scene: THREE.Scene, smokeCap = 160, birdCap = 48) {
-    const smokeMat = new THREE.MeshLambertMaterial({ color: 0xffffff, transparent: true, opacity: 0.58, depthWrite: false, flatShading: true });
-    this.smoke = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0), smokeMat, smokeCap);
+    const smokeMat = new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true, transparent: true, opacity: 0.46, depthWrite: false });
+    this.smoke = new THREE.InstancedMesh(buildSmokePuffGeometry(), smokeMat, smokeCap);
     this.smoke.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(smokeCap * 3), 3);
     this.smoke.count = 0;
     this.smoke.frustumCulled = false;
@@ -470,9 +491,10 @@ export class AmbientLayer {
       for (const source of this.plan.smoke) {
         for (let k = 0; k < source.puffs && slot < cap; k += 1) {
           const t = (time * (0.16 / source.size) + source.phase + k / source.puffs) % 1;
-          const rise = t * (6 + source.size * 6);
-          const grow = (0.6 + t * 1.9) * source.size;
-          const fade = t > 0.7 ? Math.max(0.05, (1 - t) / 0.3) : Math.min(1, 0.6 + t * 4);
+          const rise = t * (4.2 + source.size * 3.4);
+          // 0.158: soft, rounded studio smoke — billows gently instead of swelling into giant faceted crystals.
+          const grow = (0.42 + t * 0.62) * source.size * (0.82 + 0.18 * Math.sin(k * 2.1 + source.phase * 6.0));
+          const fade = t < 0.12 ? t / 0.12 : t > 0.62 ? Math.max(0.02, (1 - t) / 0.38) : 1;
           this.dummy.position.set(source.x + t * t * 3.2 + Math.sin(time * 0.8 + k) * 0.15, source.y + rise, source.z - t * 1.2);
           this.dummy.rotation.set(t * 2 + k, t * 3, 0);
           this.dummy.scale.setScalar(Math.max(0.01, grow * fade));

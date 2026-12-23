@@ -87,6 +87,12 @@ function placeAirportNear(city: ReturnType<typeof createCity>, harbor: number): 
   return -1;
 }
 
+/** Since 0.135 "pipe" builds the combined Versorgungsleitung; laying it where a line already runs is a no-op, not a failure. */
+function pipeLaid(city: CityState, res: { ok: boolean; rejected: number[] }): boolean {
+  if (res.ok) return true;
+  return res.rejected.length > 0 && res.rejected.every((i) => (city.pipes[i] ?? 0) !== 0 && (city.lines[i] ?? 0) !== 0);
+}
+
 export function runSimTests(): void {
   const deal = tradeDeal("food_out");
   if (!deal) fail("food_out missing");
@@ -338,7 +344,7 @@ export function runSimTests(): void {
     if (!applyCommand(city, { type: "service", index: cellIndex(city, 4, 3), kind: ServiceKind.Power }).ok) fail("supply plant");
     if (!applyCommand(city, { type: "service", index: cellIndex(city, 6, 3), kind: ServiceKind.Water }).ok) fail("supply water");
     if (!applyCommand(city, { type: "line", cells: [cellIndex(city, 4, 4), cellIndex(city, 5, 4)] }).ok) fail("supply line");
-    if (!applyCommand(city, { type: "pipe", cells: [cellIndex(city, 6, 4), cellIndex(city, 5, 4)] }).ok) fail("supply pipe");
+    if (!pipeLaid(city, applyCommand(city, { type: "pipe", cells: [cellIndex(city, 6, 4), cellIndex(city, 5, 4)] }))) fail("supply pipe");
     if (!applyCommand(city, { type: "build", kind: "cottage", cells: [cellIndex(city, 5, 5)] }).ok) fail("supply house");
     refreshUtilities(city);
     const house = cellIndex(city, 5, 5);
@@ -374,7 +380,7 @@ export function runSimTests(): void {
     const shop = cellIndex(city, 6, 4);
     const farLine = cellIndex(city, 7, 4);
     if (!applyCommand(city, { type: "line", cells: [cellIndex(city, 4, 5), cellIndex(city, 5, 5)] }).ok) fail("bridge short line");
-    if (!applyCommand(city, { type: "pipe", cells: [cellIndex(city, 4, 5), cellIndex(city, 5, 5)] }).ok) fail("bridge short pipe");
+    if (!pipeLaid(city, applyCommand(city, { type: "pipe", cells: [cellIndex(city, 4, 5), cellIndex(city, 5, 5)] }))) fail("bridge short pipe");
     if (!applyCommand(city, { type: "build", kind: "cottage", cells: [house] }).ok) fail("bridge house");
     refreshUtilities(city);
     if ((city.utility[house] & (POWER_BIT | WATER_BIT)) !== (POWER_BIT | WATER_BIT)) fail("house beside short lines should be supplied");
@@ -387,7 +393,7 @@ export function runSimTests(): void {
     refreshUtilities(city);
     if ((city.utility[farLine] & POWER_BIT) === 0) fail("line touching a supplied building should be live");
     const under = cellIndex(city, 6, 5);
-    if (!applyCommand(city, { type: "pipe", cells: [under] }).ok) fail("pipe under shop");
+    if (!pipeLaid(city, applyCommand(city, { type: "pipe", cells: [under] }))) fail("pipe under shop");
     refreshUtilities(city);
     if ((city.utility[under] & WATER_BIT) === 0) fail("pipe touching a supplied building should be live");
   }
