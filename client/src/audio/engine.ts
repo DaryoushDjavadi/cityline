@@ -874,50 +874,67 @@ class Engine {
     src.stop(at + 5.3);
   }
 
+  /** 0.151: Warm, gentle wood-marimba + soft low thump for placing buildings/paths (subtle pitch variation, never loud). */
   private thunk(at: number): void {
     const ctx = this.ctx;
+    const bend = 0.94 + this.rand() * 0.12;
     const osc = ctx.createOscillator();
     osc.type = "sine";
-    osc.frequency.setValueAtTime(170, at);
-    osc.frequency.exponentialRampToValueAtTime(62, at + 0.12);
+    osc.frequency.setValueAtTime(162 * bend, at);
+    osc.frequency.exponentialRampToValueAtTime(68 * bend, at + 0.11);
     const amp = ctx.createGain();
     amp.gain.setValueAtTime(0.0001, at);
-    amp.gain.exponentialRampToValueAtTime(0.16, at + 0.006);
-    amp.gain.exponentialRampToValueAtTime(0.0001, at + 0.18);
+    amp.gain.exponentialRampToValueAtTime(0.11, at + 0.006);
+    amp.gain.exponentialRampToValueAtTime(0.0001, at + 0.16);
     osc.connect(amp).connect(this.uiBus);
     osc.start(at);
-    osc.stop(at + 0.2);
-    // Wooden knock on top.
+    osc.stop(at + 0.18);
+    // Warm woody marimba overtone on top
+    const wood = ctx.createOscillator();
+    wood.type = "triangle";
+    wood.frequency.setValueAtTime(420 * bend, at);
+    wood.frequency.exponentialRampToValueAtTime(360 * bend, at + 0.065);
+    const wAmp = ctx.createGain();
+    wAmp.gain.setValueAtTime(0.0001, at);
+    wAmp.gain.exponentialRampToValueAtTime(0.032, at + 0.004);
+    wAmp.gain.exponentialRampToValueAtTime(0.0001, at + 0.075);
+    wood.connect(wAmp).connect(this.uiBus);
+    wood.start(at);
+    wood.stop(at + 0.09);
+    // Soft tactile click
     const src = ctx.createBufferSource();
     src.buffer = this.noise;
     const band = ctx.createBiquadFilter();
     band.type = "bandpass";
-    band.frequency.value = 1800;
-    band.Q.value = 3;
+    band.frequency.value = 1550 * bend;
+    band.Q.value = 3.2;
     const knock = ctx.createGain();
-    knock.gain.setValueAtTime(0.05, at);
-    knock.gain.exponentialRampToValueAtTime(0.0001, at + 0.05);
+    knock.gain.setValueAtTime(0.032, at);
+    knock.gain.exponentialRampToValueAtTime(0.0001, at + 0.042);
     src.connect(band).connect(knock).connect(this.uiBus);
     src.start(at, this.rand());
-    src.stop(at + 0.06);
+    src.stop(at + 0.05);
   }
 
+  /** 0.151: Soft, warm wooden-dust settle for demolishing (restrained gain, tactile clatter). */
   private crumble(at: number): void {
     const ctx = this.ctx;
     const src = ctx.createBufferSource();
     src.buffer = this.brown;
     const filter = ctx.createBiquadFilter();
     filter.type = "lowpass";
-    filter.frequency.setValueAtTime(1600, at);
-    filter.frequency.exponentialRampToValueAtTime(200, at + 0.45);
+    filter.frequency.setValueAtTime(1250, at);
+    filter.frequency.exponentialRampToValueAtTime(180, at + 0.36);
     const amp = ctx.createGain();
     amp.gain.setValueAtTime(0.0001, at);
-    amp.gain.exponentialRampToValueAtTime(0.22, at + 0.02);
-    amp.gain.exponentialRampToValueAtTime(0.0001, at + 0.5);
+    amp.gain.exponentialRampToValueAtTime(0.14, at + 0.018);
+    amp.gain.exponentialRampToValueAtTime(0.0001, at + 0.4);
     src.connect(filter).connect(amp).connect(this.uiBus);
     src.start(at, this.rand() * 2);
-    src.stop(at + 0.55);
-    for (let i = 0; i < 4; i += 1) this.blip(at + 0.04 + i * 0.07 + this.rand() * 0.03, [140 + this.rand() * 90], 0.06, 0.03, this.uiBus, "triangle");
+    src.stop(at + 0.44);
+    for (let i = 0; i < 3; i += 1) {
+      this.blip(at + 0.035 + i * 0.068 + this.rand() * 0.025, [135 + this.rand() * 75], 0.055, 0.022, this.uiBus, "triangle");
+    }
   }
 
   private click(at: number): void {
