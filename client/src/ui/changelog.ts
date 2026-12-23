@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.154.0",
+    at: "23. Dez 2026, 22:17 Uhr",
+    title: "Regen- & Goldene-Stunde-Atmosphäre, Studio-Wohnen & Gewerbe und Performance-Feinschliff",
+    items: [
+      "Lebendige Regen-Atmosphäre & Plätscher-Ringe: Regenwetter zeichnet jetzt feine, windgeneigte 3D-Regenstreifen in einem einzigen Drawcall sowie 120 gepoolte Regentropfen-Plätscher-Ringe auf Meer, Seen und nassen Straßen — eingebettet in ein frisches Schieferblau-Licht mit sanft leuchtenden Fenstern und Straßenlaternen statt matschigem Grau (auch im Erlebnispark).",
+      "Goldene Stunde & Morgenlicht verfeinert: Harmonische Diorama-Farben bei Sonnenaufgang und Sonnenuntergang mit warmem Bernstein-/Aprikosen-Horizont, kühlem Schatten-Fill und weicher Nebel-Tiefe.",
+      "Wohnen & Gewerbe komplett auf Studio-Niveau (Stufen 1–5+): Alle sechs Wohn- und Gewerbe-Ausbaustufen (Kleines Haus, Stadthaus/Mehrfamilienhaus, Art-Deco-Wohnturm, Eck-Café/Laden, Stadt-Kontor/Bürohaus und Grand-Emporium-Kaufhaus) nutzen jetzt handgemachte Studio-3D-Modelle mit Fensterläden, Blumenkästen, gestreiften Café- und Laden-Markisen, Balkonen, Dachgauben, gläsernen Tonnendächern und mehrfarbig warm leuchtenden Abendfenstern.",
+      "Performance- & Speicher-Audit: Per-Frame-Objekt-Allokationen in Licht-, Stadt-, Park- und Tauch-Hot-Loops eliminiert sowie fehlende GPU-Freigaben (ParkNightLights, ZooLayer und Park-Overlays) beim Schließen des Erlebnisparks ergänzt — stabiler Speicherverbrauch und konstante Mobile-Framezeiten um 2 ms.",
+    ],
+  },
+  {
     version: "0.153.0",
     at: "23. Dez 2026, 21:36 Uhr",
     title: "Holzfäller-Sägewerk, Studio-Fabriken, 3D-LKW-Fracht & lebendiger Startscreen",

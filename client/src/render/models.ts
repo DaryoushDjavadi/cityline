@@ -628,130 +628,245 @@ const CATALOG: Record<string, { height: number; parts: Part[] }> = {
   cottage: {
     height: 5.8,
     parts: dress([
-      box(0, 0.2, 0, 6.8, 0.4, 5.9, 0xa88f6e),
-      // Front stone step & small garden border
-      box(0, 0.16, 3.15, 1.8, 0.24, 0.65, 0xbdb19e),
-      box(-2.2, 0.22, 3.05, 1.6, 0.26, 0.55, 0x6f9852),
-      box(2.2, 0.22, 3.05, 1.6, 0.26, 0.55, 0x6f9852),
-      // Main plaster body + timber corner trim
-      box(0, 1.75, 0, 5.6, 2.75, 4.8, 0xffe6c4),
-      box(-2.78, 1.75, 2.38, 0.18, 2.75, 0.18, 0x7c5838),
-      box(2.78, 1.75, 2.38, 0.18, 2.75, 0.18, 0x7c5838),
-      ...pitch(0xd94d34, { width: 6.1, half: 2.55, wallTop: 3.15, eave: 0.34, angle: 0.56, ridgeColor: 0x9c3220 }),
-      // Cozy roof dormer
-      box(0, 3.95, 1.45, 1.55, 0.95, 1.25, 0xf8e2be),
-      box(0, 4.46, 1.48, 1.85, 0.22, 1.48, 0x9c3220),
-      box(0, 3.96, 2.1, 0.95, 0.58, 0.08, WIN),
-      // Door with porch canopy
-      box(0, 1.18, 2.44, 1.18, 1.92, 0.16, 0x633e28),
-      box(0, 2.28, 2.68, 1.75, 0.16, 0.68, 0x9c3220),
-      // Framed windows + flower boxes
-      box(-1.55, 2.05, 2.43, 1.05, 0.95, 0.1, 0xf6efe2),
-      box(-1.55, 2.05, 2.47, 0.86, 0.78, 0.08, WIN),
-      box(-1.55, 1.5, 2.55, 1.08, 0.2, 0.24, 0x7c5838),
-      box(-1.55, 1.64, 2.56, 0.92, 0.16, 0.18, 0xd85b48),
-      box(1.55, 2.05, 2.43, 1.05, 0.95, 0.1, 0xf6efe2),
-      box(1.55, 2.05, 2.47, 0.86, 0.78, 0.08, WIN),
-      box(1.55, 1.5, 2.55, 1.08, 0.2, 0.24, 0x7c5838),
-      box(1.55, 1.64, 2.56, 0.92, 0.16, 0.18, 0xe8b448),
-      // Brick chimney with cap
-      box(1.75, 4.6, 0.45, 0.55, 1.55, 0.55, 0x8a5244),
-      box(1.75, 5.42, 0.45, 0.72, 0.16, 0.72, 0x5c4c42),
+      box(0, 0.2, 0, 6.9, 0.4, 6.0, 0xa88f6e),
+      // Front stone steps, garden hedges & flowering shrubs
+      box(0, 0.18, 3.15, 1.9, 0.26, 0.7, 0xc4b8a4),
+      box(-2.15, 0.34, 3.05, 1.85, 0.42, 0.62, 0x5c8b44),
+      box(2.15, 0.34, 3.05, 1.85, 0.42, 0.62, 0x5c8b44),
+      { shape: "sphere", x: -2.6, y: 0.62, z: 3.08, sx: 0.22, sy: 0.2, sz: 0.22, color: 0xe66858 },
+      { shape: "sphere", x: 2.55, y: 0.62, z: 3.08, sx: 0.22, sy: 0.2, sz: 0.22, color: 0xf0be4a },
+      // Warm plaster body + stone plinth + timber corner beams
+      box(0, 0.56, 0, 5.74, 0.36, 4.94, 0x9b9082),
+      box(0, 1.82, 0, 5.6, 2.75, 4.8, 0xffe8c8),
+      box(-2.78, 1.82, 2.38, 0.2, 2.75, 0.2, 0x7c5838),
+      box(2.78, 1.82, 2.38, 0.2, 2.75, 0.2, 0x7c5838),
+      box(-2.78, 1.82, -2.38, 0.2, 2.75, 0.2, 0x7c5838),
+      box(2.78, 1.82, -2.38, 0.2, 2.75, 0.2, 0x7c5838),
+      ...pitch(0xd64d36, { width: 6.2, half: 2.58, wallTop: 3.22, eave: 0.38, angle: 0.56, ridgeColor: 0x963020 }),
+      // Cozy roof dormer with pitched hood & glowing attic window
+      box(0, 4.0, 1.48, 1.62, 0.98, 1.28, 0xf8e4c2),
+      box(0, 4.54, 1.52, 1.94, 0.22, 1.52, 0x963020),
+      box(0, 4.02, 2.13, 1.04, 0.64, 0.08, 0xf6efe2),
+      box(0, 4.02, 2.17, 0.86, 0.52, 0.08, WIN),
+      // Wooden door with porch canopy, timber posts & warm lantern
+      box(0, 1.22, 2.44, 1.18, 1.92, 0.16, 0x633e28),
+      box(0, 2.34, 2.74, 1.92, 0.18, 0.78, 0x963020, { rx: 0.18 }),
+      box(-0.78, 1.32, 2.98, 0.12, 1.85, 0.12, 0x7c5838),
+      box(0.78, 1.32, 2.98, 0.12, 1.85, 0.12, 0x7c5838),
+      box(0.68, 1.88, 2.54, 0.18, 0.24, 0.18, WIN),
+      // Framed front windows + forest-green wooden shutters + blooming flower boxes
+      box(-1.62, 2.08, 2.43, 1.08, 0.98, 0.1, 0xf6efe2),
+      box(-1.62, 2.08, 2.47, 0.86, 0.78, 0.08, WIN),
+      box(-2.26, 2.08, 2.46, 0.28, 0.96, 0.08, 0x3b6e52),
+      box(-0.98, 2.08, 2.46, 0.28, 0.96, 0.08, 0x3b6e52),
+      box(-1.62, 1.5, 2.56, 1.16, 0.22, 0.28, 0x7c5838),
+      box(-1.62, 1.66, 2.58, 0.98, 0.18, 0.22, 0x4e8242),
+      box(-1.82, 1.74, 2.6, 0.24, 0.16, 0.18, 0xe25848),
+      box(-1.42, 1.74, 2.6, 0.24, 0.16, 0.18, 0xf2be4a),
+      box(1.62, 2.08, 2.43, 1.08, 0.98, 0.1, 0xf6efe2),
+      box(1.62, 2.08, 2.47, 0.86, 0.78, 0.08, WIN),
+      box(0.98, 2.08, 2.46, 0.28, 0.96, 0.08, 0x3b6e52),
+      box(2.26, 2.08, 2.46, 0.28, 0.96, 0.08, 0x3b6e52),
+      box(1.62, 1.5, 2.56, 1.16, 0.22, 0.28, 0x7c5838),
+      box(1.62, 1.66, 2.58, 0.98, 0.18, 0.22, 0x4e8242),
+      box(1.42, 1.74, 2.6, 0.24, 0.16, 0.18, 0xf2be4a),
+      box(1.82, 1.74, 2.6, 0.24, 0.16, 0.18, 0xe25848),
+      // Brick chimney with corbelled stone cap
+      box(1.78, 4.68, 0.42, 0.58, 1.6, 0.58, 0x8e5242),
+      box(1.78, 5.52, 0.42, 0.76, 0.18, 0.76, 0x5c4c42),
     ], { floors: 1 }),
   },
   apartments: {
-    height: 9.6,
+    height: 10.6,
     parts: dress([
-      box(0, 0.22, 0, 7.8, 0.44, 6.6, 0x7d7468),
-      box(0, 4.45, 0, 7.2, 8.1, 5.9, 0xf3d8b4),
-      // Floor belt courses
-      box(0, 2.35, 2.98, 7.36, 0.18, 0.2, 0xb7aa96),
-      box(0, 4.55, 2.98, 7.36, 0.18, 0.2, 0xb7aa96),
-      box(0, 6.75, 2.98, 7.36, 0.18, 0.2, 0xb7aa96),
-      // Small projecting balconies with dark metal railings
-      box(-1.85, 4.48, 3.32, 1.75, 0.14, 0.72, 0xd4c8b4),
-      box(-1.85, 4.92, 3.64, 1.72, 0.62, 0.08, 0x3b444b),
-      box(1.85, 6.68, 3.32, 1.75, 0.14, 0.72, 0xd4c8b4),
-      box(1.85, 7.12, 3.64, 1.72, 0.62, 0.08, 0x3b444b),
-      box(-1.85, 5.35, 2.98, 1.18, 4.2, 0.1, WIN),
-      box(0, 5.55, 2.98, 1.18, 3.8, 0.1, WIN),
-      box(1.85, 5.35, 2.98, 1.18, 4.2, 0.1, WIN),
-      // Cornice, parapet & rooftop skylight + chimney
-      box(0, 8.65, 0, 7.65, 0.36, 6.35, 0x8a6a52),
-      box(0, 8.95, 0, 7.2, 0.28, 5.9, 0xd8c9b0),
-      box(-1.4, 9.2, -0.5, 2.1, 0.42, 1.6, 0x607c92),
-      box(2.1, 9.35, -1.2, 0.6, 0.9, 0.6, 0x845448),
-      box(-3.2, 2.2, 0, 0.72, 4.1, 1.5, 0xc4b8a4),
-    ], { door: { x: 0, z: 2.98 } }),
+      // Rusticated stone plinth & sidewalk border
+      box(0, 0.22, 0, 7.9, 0.44, 6.7, 0x7d7468),
+      box(0, 1.32, 0, 7.45, 1.8, 6.12, 0xcbc0ae),
+      // Warm European Stadthaus plaster body
+      box(0, 5.15, 0, 7.25, 6.0, 5.9, 0xf4dab6),
+      // Molded floor belt courses (all around)
+      box(0, 2.28, 0, 7.52, 0.2, 6.18, 0xb6a892),
+      box(0, 4.55, 0, 7.44, 0.18, 6.08, 0xc4b7a2),
+      box(0, 6.75, 0, 7.44, 0.18, 6.08, 0xc4b7a2),
+      // Ground-floor arched entry canopy & flanking shop/parlor windows
+      box(-2.25, 1.38, 3.08, 1.35, 1.15, 0.1, 0xf5ede0),
+      box(-2.25, 1.38, 3.12, 1.1, 0.92, 0.08, WIN),
+      box(2.25, 1.38, 3.08, 1.35, 1.15, 0.1, 0xf5ede0),
+      box(2.25, 1.38, 3.12, 1.1, 0.92, 0.08, WIN),
+      // Upper-story framed windows with shutters on 3 bays
+      ...[-2.15, 0, 2.15].flatMap((wx) => [
+        // 2nd floor
+        box(wx, 3.45, 2.98, 1.24, 1.36, 0.1, 0xf6efe2),
+        box(wx, 3.45, 3.02, 0.98, 1.12, 0.08, WIN),
+        box(wx - 0.72, 3.45, 3.0, 0.22, 1.32, 0.07, 0x45637a),
+        box(wx + 0.72, 3.45, 3.0, 0.22, 1.32, 0.07, 0x45637a),
+        // 3rd floor
+        box(wx, 5.65, 2.98, 1.24, 1.36, 0.1, 0xf6efe2),
+        box(wx, 5.65, 3.02, 0.98, 1.12, 0.08, WIN),
+        box(wx - 0.72, 5.65, 3.0, 0.22, 1.32, 0.07, 0x45637a),
+        box(wx + 0.72, 5.65, 3.0, 0.22, 1.32, 0.07, 0x45637a),
+      ]),
+      // French balconies with dark wrought-iron railings & terracotta flower boxes
+      box(-2.15, 4.52, 3.36, 1.88, 0.16, 0.78, 0xd8ccb8),
+      box(-2.15, 4.98, 3.7, 1.84, 0.68, 0.08, 0x354048),
+      box(-2.15, 5.18, 3.76, 1.05, 0.22, 0.22, 0xc46b48),
+      box(-2.15, 5.34, 3.76, 0.92, 0.16, 0.18, 0x5c8b44),
+      box(2.15, 6.72, 3.36, 1.88, 0.16, 0.78, 0xd8ccb8),
+      box(2.15, 7.18, 3.7, 1.84, 0.68, 0.08, 0x354048),
+      box(2.15, 7.38, 3.76, 1.05, 0.22, 0.22, 0xc46b48),
+      box(2.15, 7.54, 3.76, 0.92, 0.16, 0.18, 0xe86452),
+      // Classic slate-blue mansard roof + cornice + two attic dormers + brick chimney
+      box(0, 8.22, 0, 7.72, 0.34, 6.38, 0xd4c6b0),
+      ...pitch(0x4a5d70, { width: 7.45, half: 3.05, wallTop: 8.38, eave: 0.28, angle: 0.54, ridgeColor: 0x364656 }),
+      // Left & right attic dormers
+      box(-1.65, 9.28, 1.85, 1.48, 0.95, 1.25, 0xf4e0c0),
+      box(-1.65, 9.82, 1.88, 1.72, 0.22, 1.44, 0x364656),
+      box(-1.65, 9.28, 2.5, 0.88, 0.62, 0.08, WIN),
+      box(1.65, 9.28, 1.85, 1.48, 0.95, 1.25, 0xf4e0c0),
+      box(1.65, 9.82, 1.88, 1.72, 0.22, 1.44, 0x364656),
+      box(1.65, 9.28, 2.5, 0.88, 0.62, 0.08, WIN),
+      box(2.45, 9.95, -1.1, 0.62, 1.25, 0.62, 0x8e5242),
+      box(2.45, 10.62, -1.1, 0.78, 0.16, 0.78, 0x5c4c42),
+    ], { door: { x: 0, z: 3.06 }, floors: 3 }),
   },
   tower: {
     height: 20.5,
     parts: dress([
-      box(0, 0.25, 0, 5.8, 0.5, 5.8, 0x5e6a72),
-      box(0, 1.6, 0, 5.4, 2.2, 5.4, 0xd8cdb8),
-      box(0, 9.1, 0, 4.75, 15.2, 4.75, 0xe8cba0),
-      box(0, 4.2, 2.42, 3.9, 0.2, 0.14, 0xb8a890),
-      box(0, 8.2, 2.42, 3.9, 0.2, 0.14, 0xb8a890),
-      box(0, 12.2, 2.42, 3.9, 0.2, 0.14, 0xb8a890),
-      box(0, 16.0, 2.42, 3.9, 0.2, 0.14, 0xb8a890),
-      box(-1.15, 9.2, 2.4, 0.76, 13.4, 0.08, WIN),
-      box(0, 9.2, 2.4, 0.76, 13.4, 0.08, WIN),
-      box(1.15, 9.2, 2.4, 0.76, 13.4, 0.08, WIN),
-      box(0, 17.05, 0, 5.3, 0.72, 5.3, 0x4d5960),
-      box(0, 17.75, 0, 3.2, 0.9, 3.2, 0x62707a),
-      { shape: "cyl", x: 0, y: 19.35, z: 0, sx: 0.12, sy: 2.8, sz: 0.12, color: 0xd7dde2 },
-    ], { door: { x: 0, z: 2.72 } }),
+      // Granite plinth + warm limestone lobby podium with emerald awning
+      box(0, 0.26, 0, 6.4, 0.52, 6.4, 0x5e6870),
+      box(0, 1.65, 0, 5.9, 2.25, 5.9, 0xdcd0bc),
+      box(0, 1.45, 2.98, 3.6, 1.65, 0.12, WIN),
+      box(0, 2.52, 3.35, 3.8, 0.22, 0.95, 0x2a5c46, { rx: 0.18 }),
+      box(0, 2.86, 0, 6.22, 0.28, 6.22, 0x9c8e7a),
+      // Main sandstone residential tower shaft with terracotta corner pilasters
+      box(0, 9.45, 0, 5.05, 13.0, 5.05, 0xebd0a8),
+      box(-2.48, 9.45, 2.48, 0.34, 13.0, 0.34, 0xc88a68),
+      box(2.48, 9.45, 2.48, 0.34, 13.0, 0.34, 0xc88a68),
+      box(-2.48, 9.45, -2.48, 0.34, 13.0, 0.34, 0xc88a68),
+      box(2.48, 9.45, -2.48, 0.34, 13.0, 0.34, 0xc88a68),
+      // Rhythmic stone floor cornices & recessed glowing window bays (front + all sides via dress)
+      ...[5.2, 8.2, 11.2, 14.2].map((fy) => box(0, fy, 0, 5.36, 0.22, 5.36, 0xbca98e)),
+      ...[-1.35, 0, 1.35].map((wx) => box(wx, 9.45, 2.56, 0.88, 11.8, 0.08, WIN)),
+      // Small mid-rise Juliette balconies
+      box(0, 8.24, 2.86, 1.75, 0.16, 0.56, 0xd8ccb8),
+      box(0, 8.64, 3.12, 1.7, 0.56, 0.08, 0x354048),
+      box(0, 14.24, 2.86, 1.75, 0.16, 0.56, 0xd8ccb8),
+      box(0, 14.64, 3.12, 1.7, 0.56, 0.08, 0x354048),
+      // Stepped Art-Deco penthouse with lush rooftop terrace planters & copper-slate crown
+      box(0, 16.25, 0, 5.55, 0.56, 5.55, 0x4c5a64),
+      box(0, 17.55, 0, 3.65, 2.1, 3.65, 0xf2dfc0),
+      box(0, 17.55, 1.85, 2.4, 1.25, 0.08, WIN),
+      box(0, 17.55, -1.85, 2.4, 1.25, 0.08, WIN),
+      box(1.85, 17.55, 0, 0.08, 1.25, 2.4, WIN),
+      box(-1.85, 17.55, 0, 0.08, 1.25, 2.4, WIN),
+      // Penthouse terrace greenery planters
+      box(-2.1, 16.72, 2.1, 0.85, 0.36, 0.85, 0xc26e4c),
+      { shape: "sphere", x: -2.1, y: 17.15, z: 2.1, sx: 0.42, sy: 0.38, sz: 0.42, color: 0x568846 },
+      box(2.1, 16.72, 2.1, 0.85, 0.36, 0.85, 0xc26e4c),
+      { shape: "sphere", x: 2.1, y: 17.15, z: 2.1, sx: 0.42, sy: 0.38, sz: 0.42, color: 0x568846 },
+      // Copper-patina roof cap & slender Art-Deco finial
+      box(0, 18.78, 0, 4.05, 0.36, 4.05, 0x4c5a64),
+      { shape: "cone", x: 0, y: 19.35, z: 0, sx: 1.55, sy: 0.95, sz: 1.55, color: 0x588a7a },
+      { shape: "cyl", x: 0, y: 20.1, z: 0, sx: 0.1, sy: 1.35, sz: 0.1, color: 0xe2b15a },
+    ], { door: { x: 0, z: 2.98 }, floors: 5 }),
   },
   shop: {
-    height: 5.8,
+    height: 6.2,
     parts: dress([
-      box(0, 0.18, 0, 7.8, 0.36, 5.8, 0x8a8174),
-      box(0, 1.95, 0, 7.3, 3.2, 5.2, 0xfff0dc),
-      // Shopfront display window + wooden surround
-      box(-0.9, 1.68, 2.63, 4.1, 1.95, 0.1, 0x5c3a2a),
-      box(-0.9, 1.68, 2.68, 3.7, 1.65, 0.08, WIN),
-      // Striped café/boutique awning
-      box(-2.2, 2.95, 2.95, 1.25, 0.24, 1.15, 0xc44732, { rx: 0.26 }),
-      box(-0.95, 2.95, 2.95, 1.25, 0.24, 1.15, 0xf6ecd8, { rx: 0.26 }),
-      box(0.3, 2.95, 2.95, 1.25, 0.24, 1.15, 0xc44732, { rx: 0.26 }),
-      box(1.55, 2.95, 2.95, 1.25, 0.24, 1.15, 0xf6ecd8, { rx: 0.26 }),
-      // Roofline signboard with golden Parkschild trim
-      box(0, 4.15, 1.85, 4.4, 0.92, 0.28, 0x2a5c46),
-      box(0, 4.15, 2.0, 4.0, 0.62, 0.08, 0xe2b15a),
-      // Recessed door
-      box(2.15, 1.12, 2.62, 1.28, 1.85, 0.12, 0x5c3a2a),
-      // Outdoor planter
-      box(3.1, 0.58, 2.9, 0.65, 0.5, 0.55, 0x9c6b42),
-      { shape: "sphere", x: 3.1, y: 1.05, z: 2.9, sx: 0.42, sy: 0.44, sz: 0.42, color: 0x5c8c48 },
-    ], { eave: true, floors: 1 }),
+      box(0, 0.18, 0, 8.0, 0.36, 6.2, 0x8a8174),
+      box(0, 1.98, -0.1, 7.3, 3.25, 5.1, 0xfff0dc),
+      // Timber storefront surround + large glowing display window
+      box(-1.05, 1.68, 2.48, 4.25, 2.02, 0.14, 0x523424),
+      box(-1.05, 1.68, 2.54, 3.82, 1.68, 0.08, WIN),
+      // Window display sill with warm baked goods / wares
+      box(-1.05, 0.72, 2.66, 4.1, 0.22, 0.32, 0x8c6040),
+      // Striped red-and-cream café/boutique awning
+      box(-2.45, 2.94, 2.96, 1.18, 0.22, 1.24, 0xc84532, { rx: 0.28 }),
+      box(-1.27, 2.94, 2.96, 1.18, 0.22, 1.24, 0xf8eedb, { rx: 0.28 }),
+      box(-0.09, 2.94, 2.96, 1.18, 0.22, 1.24, 0xc84532, { rx: 0.28 }),
+      box(1.09, 2.94, 2.96, 1.18, 0.22, 1.24, 0xf8eedb, { rx: 0.28 }),
+      box(2.27, 2.94, 2.96, 1.18, 0.22, 1.24, 0xc84532, { rx: 0.28 }),
+      // Pitched terracotta roof + dormer + Parkschild dark-green & gold roof signboard
+      ...pitch(0xcf563a, { z: -0.1, width: 7.75, half: 2.75, wallTop: 3.62, eave: 0.34, angle: 0.48, ridgeColor: 0x923622 }),
+      box(0, 4.15, 2.15, 4.5, 0.88, 0.26, 0x265842),
+      box(0, 4.15, 2.29, 4.12, 0.58, 0.08, 0xe2b15a),
+      // Recessed boutique door with glazed upper half
+      box(2.15, 1.22, 2.48, 1.32, 2.02, 0.14, 0x523424),
+      box(2.15, 1.56, 2.55, 0.82, 0.88, 0.06, WIN),
+      // Sidewalk planter + cozy outdoor bistro table & parasol
+      box(3.22, 0.58, 2.86, 0.68, 0.5, 0.58, 0xa06a42),
+      { shape: "sphere", x: 3.22, y: 1.06, z: 2.86, sx: 0.42, sy: 0.44, sz: 0.42, color: 0x5c8c48 },
+      { shape: "cyl", x: -2.45, y: 0.72, z: 3.22, sx: 0.52, sy: 0.1, sz: 0.52, color: 0xf4ead8 },
+      { shape: "cyl", x: -2.45, y: 1.18, z: 3.22, sx: 0.06, sy: 1.65, sz: 0.06, color: 0x6b4b34 },
+      { shape: "cone", x: -2.45, y: 2.08, z: 3.22, sx: 0.92, sy: 0.42, sz: 0.92, color: 0x2e6f56 },
+    ], { floors: 1 }),
   },
   office: {
-    height: 13.2,
+    height: 13.8,
     parts: dress([
-      box(0, 0.3, 0, 7.4, 0.6, 7.4, 0x6a7378),
-      box(0, 1.55, 0, 6.9, 1.9, 6.9, 0xd9d3c8),
-      box(0, 7.25, 0, 5.3, 9.5, 5.3, 0xe6c8a0),
-      box(0, 4.2, 2.7, 4.4, 0.18, 0.14, 0x9a8c78),
-      box(0, 6.6, 2.7, 4.4, 0.18, 0.14, 0x9a8c78),
-      box(0, 9.0, 2.7, 4.4, 0.18, 0.14, 0x9a8c78),
-      box(0, 11.4, 2.7, 4.4, 0.18, 0.14, 0x9a8c78),
-      box(0, 7.6, 2.68, 3.9, 8.2, 0.08, WIN),
-      box(0, 12.2, 0, 5.9, 0.48, 5.9, 0x4e5960),
-      box(1.1, 12.75, -0.8, 1.6, 0.65, 1.4, 0x8d979e),
-    ], { door: { x: 0, z: 3.45, y: 1.35 }, floors: 4 }),
+      // Stone plinth + ground-floor retail arcade with glowing shopfronts & emerald/cream awnings
+      box(0, 0.28, 0, 7.6, 0.56, 7.4, 0x6a7278),
+      box(0, 1.68, 0, 7.1, 2.25, 6.8, 0xdcd5c8),
+      box(-1.85, 1.48, 3.44, 2.15, 1.45, 0.1, WIN),
+      box(1.85, 1.48, 3.44, 2.15, 1.45, 0.1, WIN),
+      // Striped retail awnings over ground-floor shopfronts
+      box(-2.35, 2.48, 3.82, 1.15, 0.18, 0.92, 0x2c644c, { rx: 0.26 }),
+      box(-1.25, 2.48, 3.82, 1.15, 0.18, 0.92, 0xf4ead6, { rx: 0.26 }),
+      box(1.25, 2.48, 3.82, 1.15, 0.18, 0.92, 0xf4ead6, { rx: 0.26 }),
+      box(2.35, 2.48, 3.82, 1.15, 0.18, 0.92, 0x2c644c, { rx: 0.26 }),
+      // Upper sandstone business townhouse body with pilasters & floor cornices
+      box(0, 7.35, 0, 5.8, 9.1, 5.6, 0xebd1ac),
+      box(-2.88, 7.35, 2.78, 0.28, 9.1, 0.28, 0xcabca6),
+      box(2.88, 7.35, 2.78, 0.28, 9.1, 0.28, 0xcabca6),
+      ...[4.6, 7.0, 9.4, 11.8].map((fy) => box(0, fy, 0, 6.12, 0.22, 5.92, 0x9f907c)),
+      ...[-1.65, 0, 1.65].map((wx) => box(wx, 7.45, 2.84, 1.12, 8.2, 0.08, WIN)),
+      // Projecting Parkschild gold & emerald hanging corner emblem
+      box(3.25, 3.6, 3.1, 0.72, 0.72, 0.14, 0x265842),
+      box(3.25, 3.6, 3.18, 0.5, 0.5, 0.06, 0xe2b15a),
+      // Slate mansard roof + twin dormers + rooftop skylight & greenery
+      ...pitch(0x475a6c, { width: 6.15, half: 2.95, wallTop: 11.92, eave: 0.26, angle: 0.52, ridgeColor: 0x334352 }),
+      box(-1.25, 12.68, 1.75, 1.25, 0.85, 1.1, 0xf2dfc0),
+      box(-1.25, 12.68, 2.32, 0.78, 0.55, 0.08, WIN),
+      box(1.25, 12.68, 1.75, 1.25, 0.85, 1.1, 0xf2dfc0),
+      box(1.25, 12.68, 2.32, 0.78, 0.55, 0.08, WIN),
+    ], { door: { x: 0, z: 3.44, y: 1.38 }, floors: 4 }),
   },
   mall: {
-    height: 7.8,
+    height: 8.6,
     parts: dress([
-      box(0, 0.2, 0, 9.0, 0.4, 7.6, 0x8b8176),
-      box(0, 2.55, 0, 8.5, 4.3, 6.9, 0xf3e7ef),
-      box(0, 4.88, 0, 8.95, 0.46, 7.35, 0xc9b8d4),
-      // Grand glass atrium entrance + canopy
-      box(0, 2.25, 3.52, 3.6, 2.8, 0.16, WIN),
-      box(0, 3.72, 3.92, 4.4, 0.24, 1.15, 0x2f5a7a),
-      box(0, 4.45, 3.55, 3.8, 0.62, 0.18, 0xe2b15a),
-      // Rooftop glass barrel skylight
-      { shape: "cyl", x: 0, y: 5.45, z: 0, sx: 1.35, sy: 5.6, sz: 1.1, color: 0x8ec5e4, rz: Math.PI / 2 },
+      // Grand European Markthalle / Kaufhaus (Grand Emporium)
+      box(0, 0.22, 0, 9.2, 0.44, 7.8, 0x8a8074),
+      box(0, 2.72, 0, 8.6, 4.6, 7.0, 0xf5e8df),
+      // Classical corner pilasters & cornice band
+      box(-4.26, 2.72, 3.46, 0.34, 4.6, 0.34, 0xd8c8b8),
+      box(4.26, 2.72, 3.46, 0.34, 4.6, 0.34, 0xd8c8b8),
+      box(-4.26, 2.72, -3.46, 0.34, 4.6, 0.34, 0xd8c8b8),
+      box(4.26, 2.72, -3.46, 0.34, 4.6, 0.34, 0xd8c8b8),
+      box(0, 5.14, 0, 9.08, 0.44, 7.46, 0xcab8c8),
+      // Flanking glowing boutique display windows + burgundy/cream striped awnings
+      box(-2.95, 1.62, 3.54, 1.95, 1.75, 0.12, WIN),
+      box(2.95, 1.62, 3.54, 1.95, 1.75, 0.12, WIN),
+      box(-3.45, 2.72, 3.92, 1.05, 0.2, 0.96, 0x9e3842, { rx: 0.26 }),
+      box(-2.45, 2.72, 3.92, 1.05, 0.2, 0.96, 0xf7eee0, { rx: 0.26 }),
+      box(2.45, 2.72, 3.92, 1.05, 0.2, 0.96, 0xf7eee0, { rx: 0.26 }),
+      box(3.45, 2.72, 3.92, 1.05, 0.2, 0.96, 0x9e3842, { rx: 0.26 }),
+      // Grand double-height glass atrium entrance + Parkschild marquee canopy
+      box(0, 2.38, 3.54, 3.2, 3.15, 0.16, WIN),
+      box(0, 4.02, 4.05, 4.2, 0.28, 1.25, 0x265842),
+      box(0, 4.68, 3.58, 4.0, 0.68, 0.22, 0x265842),
+      box(0, 4.68, 3.7, 3.65, 0.44, 0.08, 0xe2b15a),
+      // Entrance planters
+      box(-1.95, 0.62, 3.9, 0.62, 0.48, 0.62, 0x9c6a42),
+      { shape: "sphere", x: -1.95, y: 1.08, z: 3.9, sx: 0.4, sy: 0.42, sz: 0.4, color: 0x568846 },
+      box(1.95, 0.62, 3.9, 0.62, 0.48, 0.62, 0x9c6a42),
+      { shape: "sphere", x: 1.95, y: 1.08, z: 3.9, sx: 0.4, sy: 0.42, sz: 0.4, color: 0x568846 },
+      // Barrel-vaulted glass skylight roof with dark iron ribs + rooftop terrace planters
+      { shape: "cyl", x: 0, y: 5.75, z: 0, sx: 1.55, sy: 6.2, sz: 1.35, color: WIN, rz: Math.PI / 2 },
+      ...[-2.4, -0.8, 0.8, 2.4].map((rx) => ({ shape: "cyl" as const, x: rx, y: 5.75, z: 0, sx: 1.62, sy: 0.14, sz: 1.42, color: 0x3b4852, rz: Math.PI / 2 })),
+      box(-3.3, 5.55, 2.55, 1.3, 0.36, 0.72, 0xb86e4c),
+      box(-3.3, 5.86, 2.55, 1.14, 0.28, 0.56, 0x5c8b44),
+      box(3.3, 5.55, 2.55, 1.3, 0.36, 0.72, 0xb86e4c),
+      box(3.3, 5.86, 2.55, 1.14, 0.28, 0.56, 0x5c8b44),
     ], { floors: 2 }),
   },
   workshop: {

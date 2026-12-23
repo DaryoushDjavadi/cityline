@@ -732,10 +732,12 @@ export class DiveScene {
   private readonly ray = new THREE.Raycaster();
   private readonly tmpM = new THREE.Matrix4();
   private readonly tmpQ = new THREE.Quaternion();
+  private readonly tmpQ2 = new THREE.Quaternion();
   private readonly tmpE = new THREE.Euler(0, 0, 0, "YXZ");
   private readonly tmpS = new THREE.Vector3();
   private readonly tmpV = new THREE.Vector3();
   private readonly tmpW = new THREE.Vector3();
+  private readonly tmpV2 = new THREE.Vector3();
   private events: DiveEvents | null = null;
   private lowQuality: boolean;
 
@@ -1498,8 +1500,8 @@ export class DiveScene {
       }
       const toCam = Math.atan2(cam.x - d.x, cam.z - d.z);
       right.set(Math.cos(toCam), 0, -Math.sin(toCam)).multiplyScalar(d.w);
-      const fwd = new THREE.Vector3(Math.sin(toCam), 0, Math.cos(toCam));
-      const upv = up.clone().multiplyScalar(d.h);
+      const fwd = this.tmpV2.set(Math.sin(toCam), 0, Math.cos(toCam));
+      const upv = this.tmpS.copy(up).multiplyScalar(d.h);
       this.tmpM.makeBasis(right, upv, fwd);
       this.tmpM.setPosition(d.x, 0, d.z);
       this.shafts.setMatrixAt(k, this.tmpM);
@@ -1616,8 +1618,9 @@ export class DiveScene {
           const sh = SHAPE[f.sp.id] ?? [1, 1, 1];
           this.tmpS.set(sh[0] * f.sp.size, sh[1] * f.sp.size, sh[2] * f.sp.size);
           this.tmpE.set(0, Math.PI / 2, 0.6);
-          this.tmpQ.multiply(new THREE.Quaternion().setFromEuler(this.tmpE));
-          this.tmpM.compose(this.spear.position.clone().add(this.spearVel.clone().normalize().multiplyScalar(0.45)), this.tmpQ, this.tmpS);
+          this.tmpQ.multiply(this.tmpQ2.setFromEuler(this.tmpE));
+          this.tmpV2.copy(this.spearVel).normalize().multiplyScalar(0.45).add(this.spear.position);
+          this.tmpM.compose(this.tmpV2, this.tmpQ, this.tmpS);
           mesh.setMatrixAt(f.index, this.tmpM);
           continue;
         }
@@ -1837,7 +1840,7 @@ export class DiveScene {
         at = new THREE.Vector3(p.x, y, p.z);
         this.peerPos.set(p.name, at);
       }
-      const prev = at.clone();
+      const prev = this.tmpW.copy(at);
       at.lerp(this.tmpV.set(p.x, y, p.z), Math.min(1, dt * 2));
       const yaw = Math.atan2(at.x - prev.x, at.z - prev.z);
       this.tmpE.set(0.1, Number.isFinite(yaw) && at.distanceTo(prev) > 0.001 ? yaw : 0, Math.sin(this.time * 2 + k) * 0.1, "YXZ");

@@ -5,6 +5,9 @@ import type { GfxProfile } from "./quality.ts";
 const tmp = new THREE.Color();
 const tmpB = new THREE.Color();
 const cloudDummy = new THREE.Object3D();
+const _sunPos = new THREE.Vector3();
+const _sunDir = new THREE.Vector3();
+const _along = new THREE.Vector3();
 
 /** Default camera azimuth is ~0.58; sun sits front-left in that framing. */
 const DEFAULT_AZIMUTH = 0.58;
@@ -79,12 +82,12 @@ export function sunElevation(hour: number): number {
   return Math.max(0.02, Math.sin(Math.PI * Math.max(0, Math.min(1, t))));
 }
 
-export function poseSun(hour: number, target: THREE.Vector3): THREE.Vector3 {
+export function poseSun(hour: number, target: THREE.Vector3, out = _sunPos): THREE.Vector3 {
   const elev = sunElevation(hour);
   const golden = goldenAmount(hour);
   const height = 16 + elev * 88 - golden * 8;
   const ring = 108 + (1 - elev) * 70;
-  return new THREE.Vector3(
+  return out.set(
     target.x + Math.cos(DUSK_HEADING) * ring,
     height,
     target.z + Math.sin(DUSK_HEADING) * ring,
@@ -292,56 +295,64 @@ export function applyLook(
   const night = nightAmt > 0.65;
   const elev = sunElevation(climate.hour);
 
-  // 0.142: smooth transition Day → Sunset (warm amber/orange) → Blue Hour/Night (Zlín indigo) → Sunrise (rose-apricot gold) → Day.
+  // 0.154: fresh slate-blue rain & rich golden-hour diorama palette (sunrise apricot → day → amber-coral sunset → indigo night).
   const dayZenith = rainy
-    ? tmp.set(0x7a93a8)
-    : tmp.set(0x3884c4).lerp(mixB.set(0x5274b0), dawnAmt * 0.75).lerp(mixB.set(0x2d4d92), duskAmt * 0.84);
+    ? tmp.set(0x587a9e)
+    : tmp.set(0x3884c4).lerp(mixB.set(0x4d73b4), dawnAmt * 0.78).lerp(mixB.set(0x2a4b90), duskAmt * 0.86);
   const dayHorizon = rainy
-    ? tmpB.set(0xb7c4ce)
-    : tmpB.set(0xf0e4cf).lerp(mixB.set(0xfac29c), dawnAmt * 0.92).lerp(mixB.set(0xf5944c), duskAmt * 0.95);
+    ? tmpB.set(0x9db7cc)
+    : tmpB.set(0xf0e4cf).lerp(mixB.set(0xfbc69a), dawnAmt * 0.94).lerp(mixB.set(0xf69850), duskAmt * 0.96);
   const zenith = dayZenith.lerp(NIGHT.zenith, nightAmt);
   const horizon = dayHorizon.lerp(rainy ? NIGHT.zenith : NIGHT.horizon, nightAmt);
 
   skyMaterial.uniforms.uZenith.value.copy(zenith);
   skyMaterial.uniforms.uHorizon.value.copy(horizon);
   skyMaterial.uniforms.uNight.value = nightAmt;
-  skyMaterial.uniforms.uHaze.value = cloudy ? 0.35 : 0.04 + goldenAmt * 0.09;
-  skyMaterial.uniforms.uGlow.value = (0.45 + goldenAmt * 0.55) * (1 - nightAmt) + 0.04 * nightAmt;
+  skyMaterial.uniforms.uHaze.value = rainy ? 0.28 : cloudy ? 0.32 : 0.04 + goldenAmt * 0.11;
+  skyMaterial.uniforms.uGlow.value = (rainy ? 0.18 : 0.45 + goldenAmt * 0.6) * (1 - nightAmt) + 0.04 * nightAmt;
 
-  const sunPos = poseSun(climate.hour, target);
+  const sunPos = poseSun(climate.hour, target, _sunPos);
   sun.position.copy(sunPos);
   sun.target.position.copy(target);
   sun.target.updateMatrixWorld();
-  const sunDir = sunPos.clone().sub(target).normalize();
+  const sunDir = _sunDir.copy(sunPos).sub(target).normalize();
   skyMaterial.uniforms.uSunDir.value.copy(sunDir);
 
-  const dayFog = mixA.set(0xdce6e8).lerp(mixB.set(0xf0c29a), dawnAmt * 0.65).lerp(mixB.set(0xeca874), duskAmt * 0.72).getHex();
-  fog.color.copy(rainy ? zenith : mixHex(dayFog, NIGHT.fog, nightAmt));
-  fog.near = rainy ? 280 : lerp(4200, 1400, nightAmt);
-  fog.far = rainy ? 1200 : lerp(9000, 4200, nightAmt);
+  const dayFog = rainy
+    ? 0x8aa6be
+    : mixA.set(0xdce6e8).lerp(mixB.set(0xf2c69c), dawnAmt * 0.68).lerp(mixB.set(0xeea972), duskAmt * 0.74).getHex();
+  fog.color.copy(mixHex(dayFog, NIGHT.fog, nightAmt));
+  fog.near = rainy ? 380 : lerp(4200, 1400, nightAmt);
+  fog.far = rainy ? 1580 : lerp(9000, 4200, nightAmt);
 
-  const dayHemi = mixA.set(0xfff3de).lerp(mixB.set(0xffd2a8), dawnAmt * 0.75).lerp(mixB.set(0xffc88a), duskAmt * 0.82).getHex();
+  const dayHemi = rainy
+    ? 0xd2e2f2
+    : mixA.set(0xfff3de).lerp(mixB.set(0xffd4aa), dawnAmt * 0.78).lerp(mixB.set(0xffc686), duskAmt * 0.84).getHex();
   hemi.color.copy(mixHex(dayHemi, NIGHT.hemi, nightAmt));
-  hemi.groundColor.copy(mixHex(0x5c6e56, NIGHT.ground, nightAmt));
-  // 0.142: crisp cool-indigo Zlín night ambience so warm windows and street lamps pop.
-  hemi.intensity = lerp(0.68 + (1 - goldenAmt) * 0.12, 0.34, nightAmt);
+  hemi.groundColor.copy(mixHex(rainy ? 0x4b5e5a : 0x5c6e56, NIGHT.ground, nightAmt));
+  // Crisp cool-slate rain & cool-indigo night ambience so warm windows and street lamps pop.
+  hemi.intensity = lerp(rainy ? 0.62 : 0.68 + (1 - goldenAmt) * 0.12, 0.34, nightAmt);
 
-  const sunDay = mixA
-    .set(0xffebd0)
-    .lerp(mixB.set(0xffc68e), dawnAmt * 0.84)
-    .lerp(mixB.set(0xff9844), duskAmt * 0.94)
-    .getHex();
+  const sunDay = rainy
+    ? 0xc8dcf0
+    : mixA
+        .set(0xffebd0)
+        .lerp(mixB.set(0xffc992), dawnAmt * 0.86)
+        .lerp(mixB.set(0xff9642), duskAmt * 0.95)
+        .getHex();
   sun.color.copy(mixHex(sunDay, NIGHT.moon, nightAmt));
-  sun.intensity = lerp(1.12 + elev * 0.56 + goldenAmt * 0.48, 0.36, nightAmt) * (rainy ? 0.55 : cloudy ? 0.78 : 1);
+  sun.intensity = lerp(1.12 + elev * 0.56 + goldenAmt * 0.52, 0.36, nightAmt) * (rainy ? 0.62 : cloudy ? 0.8 : 1);
   sun.castShadow = quality.shadows && !night;
 
   fill.position.set(target.x - sunDir.x * 80, 36, target.z - sunDir.z * 80);
   fill.target.position.copy(target);
   fill.target.updateMatrixWorld();
   // Soft cool bluish-violet fill light for diorama shadows (warms slightly with twilight violet at dawn/dusk).
-  const dayFill = mixA.set(0x9cb4e2).lerp(mixB.set(0x929ed4), goldenAmt * 0.65).getHex();
+  const dayFill = rainy
+    ? 0x7e9cc4
+    : mixA.set(0x9cb4e2).lerp(mixB.set(0x8e9ad6), goldenAmt * 0.68).getHex();
   fill.color.copy(mixHex(dayFill, NIGHT.fill, nightAmt));
-  fill.intensity = lerp(0.56 - goldenAmt * 0.06, 0.18, nightAmt);
+  fill.intensity = lerp(rainy ? 0.52 : 0.56 - goldenAmt * 0.06, 0.18, nightAmt);
 
   seaMaterial.uniforms.uSunDir.value.copy(sunDir);
   seaMaterial.uniforms.uNight.value = nightAmt;
@@ -368,16 +379,16 @@ export function applyLook(
   moon.visible = nightAmt > 0.35 && !rainy;
   moon.position.set(target.x - sunDir.x * 340, 250, target.z - sunDir.z * 340);
 
-  sunDisc.visible = nightAmt < 0.55 && elev > 0.03;
-  const along = new THREE.Vector3(sunDir.x, 0, sunDir.z).normalize().multiplyScalar(640);
+  sunDisc.visible = nightAmt < 0.55 && elev > 0.03 && !rainy;
+  const along = _along.set(sunDir.x, 0, sunDir.z).normalize().multiplyScalar(640);
   sunDisc.position.set(target.x + along.x, 70 + elev * 50, target.z + along.z);
   const sunDiscMat = sunDisc.material as THREE.MeshBasicMaterial;
   sunDiscMat.color.copy(mixA.set(0xffeec0).lerp(mixB.set(0xffbd66), goldenAmt * 0.85));
   sunDiscMat.opacity = 0.9 * (1 - smooth(0.15, 0.55, nightAmt));
 
   return {
-    nightLit: nightAmt > 0.12 || goldenAmt > 0.55 || day < 0.28,
-    exposure: lerp(1.01 + goldenAmt * 0.04, 0.90, nightAmt),
+    nightLit: nightAmt > 0.12 || goldenAmt > 0.55 || day < 0.28 || rainy,
+    exposure: lerp(rainy ? 0.98 : 1.01 + goldenAmt * 0.05, 0.90, nightAmt),
   };
 }
 
@@ -492,9 +503,9 @@ export function nightWindowCompile(shader: THREE.WebGLProgramParametersWithUnifo
   ).replace(
     "#include <emissivemap_fragment>",
     `#include <emissivemap_fragment>
-     float blueGlass = step(diffuseColor.r + 0.025, diffuseColor.b) * step(0.35, diffuseColor.b) * step(diffuseColor.r, 0.64);
-     float darkGlass = step(0.34, diffuseColor.b) * step(diffuseColor.r, 0.52) * step(diffuseColor.g, 0.54) * step(diffuseColor.r - 0.02, diffuseColor.b);
-     float windowMask = clamp(blueGlass + darkGlass, 0.0, 1.0) * step(diffuseColor.g, diffuseColor.b + 0.06) * step(0.30, diffuseColor.g);
+     float blueGlass = step(diffuseColor.r + 0.035, diffuseColor.b) * step(0.20, diffuseColor.b) * step(diffuseColor.r, 0.58);
+     float darkGlass = step(0.22, diffuseColor.b) * step(diffuseColor.r, 0.48) * step(diffuseColor.g, 0.52) * step(diffuseColor.r + 0.01, diffuseColor.b);
+     float windowMask = clamp(blueGlass + darkGlass, 0.0, 1.0) * step(diffuseColor.g, diffuseColor.b + 0.08) * step(0.18, diffuseColor.g);
      if (windowMask > 0.5 && uNightWindows > 0.001) {
        // 0.142: per-room Zlín window variation — dark rooms, deep amber, warm gold and soft cream.
        vec3 room = floor(vWinWorld / vec3(1.15, 1.65, 1.15));

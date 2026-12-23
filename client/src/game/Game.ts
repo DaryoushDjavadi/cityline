@@ -1374,6 +1374,7 @@ export class Game {
       /** 0.138.1 (tests): fixed look hour on this device (null = live), like the Dev-Menü. */
       previewHour(hour: number | null, weather?: "clear" | "cloud" | "rain" | null) {
         setDevPreview(weather === undefined ? { hour } : { hour, weather });
+        if (weather !== undefined) self.view.setWeatherOverride(weather);
       },
       /** 0.138.1 (tests): parking search state. */
       parkingDebug() {

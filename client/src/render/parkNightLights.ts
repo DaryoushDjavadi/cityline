@@ -369,6 +369,29 @@ export class ParkNightLights {
       mat.uniforms.uDim.value = 1 - night * 0.62;
     }
   }
+
+  dispose(): void {
+    this.glow?.geometry.dispose();
+    this.glow = null;
+    this.steam?.geometry.dispose();
+    this.steam = null;
+    this.flags.traverse((o) => {
+      const m = o as THREE.Mesh;
+      m.geometry?.dispose();
+    });
+    this.flags.clear();
+    for (const mat of this.flagMats) mat.dispose();
+    this.flagMats.length = 0;
+    this.glowMat.dispose();
+    this.steamMat.dispose();
+    this.poolMat.dispose();
+    this.bulbMat.dispose();
+    this.pools.geometry.dispose();
+    this.posts.geometry.dispose();
+    (this.posts.material as THREE.Material).dispose();
+    this.bulbs.geometry.dispose();
+    this.glowMap.uniforms.uGlowMap.value.dispose();
+  }
 }
 
 function radialCanvas(): HTMLCanvasElement {
