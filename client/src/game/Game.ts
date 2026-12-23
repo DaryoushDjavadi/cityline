@@ -55,6 +55,7 @@ import {
   goalProgress,
   brushCells,
   buildMeta,
+  buildingInfo,
   adjacentToOcean,
   afterLoadCity,
   tierparkAnchorOf,
@@ -182,6 +183,7 @@ import {
   ensureBoard,
   stepOrders,
   stepProgress,
+  stepSimulation,
   EVENT_TIMEOUT,
   type EventId,
   tradeBlockReason as hubTradeReason,
@@ -235,6 +237,7 @@ import { isCompactHud, onCompactHudChange } from "../ui/layout.ts";
 import { setDevPreview, zoomSens } from "./devPrefs.ts";
 import { applyRoomClock, gameSpeed, resetSpeed, setLocalSpeed, setSpeedRequester } from "./gameSpeed.ts";
 import { mountTimeBar } from "../ui/timeBar.ts";
+import { DeliveryPopups } from "../ui/deliveryPopups.ts";
 import { mountDevMenu } from "../ui/devMenu.ts";
 
 const AUTO_SAVE_MS = (() => {
@@ -522,6 +525,8 @@ export class Game {
   private playing = false;
   private lastSave = 0;
   private lastShipments: { cell: number; due: number; money: number; food: number }[] = [];
+  private readonly deliveryPopups = new DeliveryPopups(document.body);
+  private lastSeenDeliveryId = 0;
   private life!: CityLife;
   private cityFb!: CityFeedbackBoard;
   private orders!: OrderBoardView;
@@ -1286,6 +1291,54 @@ export class Game {
         self.camera.update(0);
         self.camera.camera.updateMatrixWorld(true);
         return true;
+      },
+      /** 0.147 (Test): top up solo resources for deterministic studio showcase playtests. */
+      grantTestResources() {
+        self.city.funds = 250_000;
+        self.city.wood = 250;
+        self.city.steel = 250;
+        self.city.food = 80;
+        self.rememberWorker(true);
+        self.publish();
+      },
+      /** 0.147 (Test): frame a live walking resident close up. */
+      lookAtResident(distance = 14, polar = 1.05) {
+        const pos = self.view.firstPedestrianWorld();
+        if (!pos) return false;
+        self.camera.target.set(pos.x, 0, pos.z);
+        self.camera.distance = distance;
+        self.camera.polar = polar;
+        self.camera.lookLift = 1.0;
+        self.camera.update(0);
+        self.camera.camera.updateMatrixWorld(true);
+        return true;
+      },
+      /** 0.147 (Test): apply a simulation command and publish immediately. */
+      runCmd(cmd: Command) {
+        const res = applyCommand(self.city, cmd);
+        if (res.applied.length > 0) refreshUtilities(self.city);
+        self.rememberWorker(true);
+        self.publish();
+        return res;
+      },
+      /** 0.147 (Test): step simulation n ticks ahead and publish (including delivery popups). */
+      stepTicks(n = 1) {
+        for (let k = 0; k < n; k += 1) stepSimulation(self.city);
+        self.noticeArrivals();
+        self.rememberWorker(true);
+        self.publish();
+        return self.city.tick;
+      },
+      /** 0.147 (Test): open the Erlebnispark view on the first Tierpark lot. */
+      openParkView() {
+        for (let i = 0; i < self.city.services.length; i += 1) {
+          if (self.city.services[i] === ServiceKind.Tierpark) {
+            self.parkView.update(self.city);
+            self.parkView.open();
+            return self.parkView.isOpen;
+          }
+        }
+        return false;
       },
       /** 0.146 (Test): current logistics state summary. */
       logisticsDebug() {
@@ -2804,7 +2857,7 @@ export class Game {
     }
     if (!result.ok) {
       playSfx("reject");
-      this.flash(REASONS[result.reason ?? "rejected"] ?? "Die Aktion wurde abgelehnt.");
+      this.flash(this.formatRejectReason(result.reason, command));
     } else if (result.reason) this.flash(REASONS[result.reason] ?? result.reason);
     else if (command.type === "service" && command.kind === ServiceKind.Lamp && result.applied.length > 0) {
       // 0.138.1 QOL: a lamp without power stays dark at night — say so right away.
@@ -2815,6 +2868,36 @@ export class Game {
       this.hud.pulseFunds("good");
       this.flash(`Nachfrage zahlt ${result.bonus.toLocaleString("de-DE")} € zurück.`);
     }
+  }
+
+  private formatRejectReason(reason: string | undefined, command: Command): string {
+    const info = command.type === "service"
+      ? serviceInfo(command.kind)
+      : command.type === "build"
+        ? buildingInfo(command.kind)
+        : null;
+    if (reason === "wood") {
+      const need = info && "wood" in info && typeof info.wood === "number" ? info.wood : 0;
+      const miss = Math.max(1, need - Math.floor(this.city.wood ?? 0));
+      return need > 0
+        ? `Noch ${miss} Holz nötig — baue eine Holzfällerhütte.`
+        : REASONS.wood;
+    }
+    if (reason === "steel") {
+      const need = info && "steel" in info && typeof info.steel === "number" ? info.steel : 0;
+      const miss = Math.max(1, need - Math.floor(this.city.steel ?? 0));
+      return need > 0
+        ? `Noch ${miss} Stahl nötig — fördere Erz im Bergwerk.`
+        : REASONS.steel;
+    }
+    if (reason === "funds") {
+      const cost = info ? info.cost : 0;
+      const miss = Math.max(1, cost - Math.floor(this.city.funds));
+      return cost > 0
+        ? `Noch ${miss.toLocaleString("de-DE")} € nötig (Kasse: ${Math.floor(this.city.funds).toLocaleString("de-DE")} €).`
+        : REASONS.funds;
+    }
+    return REASONS[reason ?? "rejected"] ?? "Die Aktion wurde abgelehnt.";
   }
 
   private rejectReason(preview: number[]): string {
@@ -3451,6 +3534,23 @@ export class Game {
       }
     }
     this.lastShipments = now.map((entry) => ({ cell: entry.cell, due: entry.due, money: entry.money, food: entry.food }));
+    const logEvents = logisticsOf(this.city).recentDeliveries;
+    if (logEvents && logEvents.length > 0) {
+      const latestId = logEvents[logEvents.length - 1]!.id;
+      if (this.lastSeenDeliveryId === 0 && latestId > 3) {
+        // Loaded an older city save: don't replay historical popups.
+        this.lastSeenDeliveryId = latestId;
+      } else if (!this.parkView.isOpen && !this.dive) {
+        for (const ev of logEvents) {
+          if (ev.id > this.lastSeenDeliveryId) {
+            this.deliveryPopups.spawn(this.city, this.camera.camera, ev);
+            this.lastSeenDeliveryId = ev.id;
+          }
+        }
+      } else {
+        this.lastSeenDeliveryId = Math.max(this.lastSeenDeliveryId, latestId);
+      }
+    }
   }
 
   /** 0.138.1: city state is here → sign at step 2; the next publish draws it with the build-up wave. */

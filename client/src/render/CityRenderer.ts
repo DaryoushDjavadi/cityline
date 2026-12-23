@@ -63,6 +63,7 @@ import { applyLook, COLOR_GRADE, createAtmosphere, goldenAmount, nightAmount, ni
 import { AmbientLayer, crowdScale, planAmbient } from "./ambient.ts";
 import { LumberLayer } from "./lumberLayer.ts";
 import { TruckLayer } from "./truckLayer.ts";
+import { BuildingAnimLayer } from "./buildingAnimLayer.ts";
 import type { LogisticsTruck } from "../../../shared/src/index.ts";
 import { ZooLayer } from "./zooLayer.ts";
 import { MonorailLayer, type PassengerView } from "./monorailLayer.ts";
@@ -72,6 +73,7 @@ import {
   buildCarModels,
   buildCraneGeometry,
   buildWheelRimGeometry,
+  buildStreetLampPoleGeometry,
   buildFoamGeometry,
   buildGrassTuftGeometry,
   buildModels,
@@ -338,6 +340,7 @@ export class CityRenderer {
   private readonly towels: THREE.InstancedMesh;
   private readonly ambient: AmbientLayer;
   private readonly lumber: LumberLayer;
+  private readonly buildingAnim: BuildingAnimLayer;
   private readonly trucks: TruckLayer;
   zoo: ZooLayer;
   private readonly monorail: MonorailLayer;
@@ -572,6 +575,7 @@ export class CityRenderer {
     this.ambient = new AmbientLayer(this.scene);
     this.lumber = new LumberLayer(this.scene);
     this.trucks = new TruckLayer(this.scene);
+    this.buildingAnim = new BuildingAnimLayer(this.scene);
     this.fountains = new CityFountains(this.scene);
     this.parking = new CityParking(this.scene);
     this.zoo = new ZooLayer(this.scene);
@@ -589,7 +593,7 @@ export class CityRenderer {
       new THREE.MeshBasicMaterial({ color: 0xffffff }),
       320,
     );
-    this.lampPoles = mesh(new THREE.CylinderGeometry(0.12, 0.16, 1, 6), lit, 400);
+    this.lampPoles = mesh(buildStreetLampPoleGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.22 }), 400);
     this.streetLamps = mesh(
       new THREE.SphereGeometry(0.45, 8, 6),
       new THREE.MeshBasicMaterial({ color: 0xffc56a }),
@@ -1296,6 +1300,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.finish(this.pipeMesh, pipes);
     for (const [key, instances] of this.treeMeshes) this.finish(instances, this.treeSlots.get(key) ?? 0);
     this.lumber.sync(city);
+    this.buildingAnim.sync(city);
     for (const [key, instances] of this.rockMeshes) this.finish(instances, this.rockSlots.get(key) ?? 0);
     this.finish(this.stones, 0);
     this.finish(this.lakes, lakes);
@@ -1529,6 +1534,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.lumber.paint(this.flightTime);
     this.trucks.setNight(1 - dayAmt);
     this.trucks.paint(dt, this.flightTime);
+    this.buildingAnim.paint(this.flightTime);
     // Clouds drift slowly instead of hanging still.
     // At eye height the low clouds would hang overhead like faceted rocks: lift and widen them so they read as distant sky.
     this.atmosphere.clouds.position.set(Math.sin(this.seaTime * 0.012) * 46, this.walking ? 70 : 0, Math.cos(this.seaTime * 0.009) * 22);
@@ -1947,6 +1953,13 @@ gl_Position = projectionMatrix * mvPosition;`,
 
   firstTruckScreen(camera: THREE.Camera, width: number, height: number): { x: number; y: number; id: number } | null {
     return this.trucks.firstTruckScreen(camera, width, height);
+  }
+
+  firstPedestrianWorld(): { x: number; z: number } | null {
+    for (const p of this.pedestrians) {
+      if (p.vx !== undefined && p.vz !== undefined) return { x: p.vx, z: p.vz };
+    }
+    return this.pedestrians[0] ? { x: this.pedestrians[0].x, z: this.pedestrians[0].z } : null;
   }
 
   truckCount(): number {
@@ -2381,11 +2394,24 @@ gl_Position = projectionMatrix * mvPosition;`,
       const from = this.point(ped.from);
       const to = this.point(ped.to);
       const y = this.pedHeight(ped, this.driveHeight(ped.from) + (this.driveHeight(ped.to) - this.driveHeight(ped.from)) * ped.t);
-      const scale = (ped.child ? 0.72 : 1) * (low ? 1.05 : 1.42);
-      // Steps follow path progress, so the stride matches the distance walked (variant is stable per id).
-      // Same baked walk frames as the park visitors, also on low (mobile) quality: picking a frame is just another instanced mesh.
+      const hSeed = Math.abs(hashCode(ped.id));
+      // 0.147: individualized stature & build per resident (children, shorter/taller adults)
+      const statureH = ped.child ? 0.67 + ((hSeed % 13) / 100) : 0.91 + ((hSeed % 21) / 100);
+      const buildW = 0.93 + (((hSeed >> 4) % 15) / 100);
+      const scale = statureH * (low ? 1.05 : 1.42);
+      // Diverse gait styles: joggers/playful kids ("run"), strollers, brisk walkers, relaxed look-around ("stand"), friendly waves ("cheer")
+      const isRunner = (ped.child && hSeed % 3 === 0) || (!ped.child && hSeed % 7 === 0);
       const waiting = ped.wait !== undefined && ped.wait > 0;
-      const pose: PersonPose = low && !animatedPeople ? "low" : waiting ? "idle" : "walkL";
+      let pose: PersonPose | "run" | "jump" | "stand" | "cheer";
+      if (low && !animatedPeople) {
+        pose = "low";
+      } else if (waiting) {
+        const socialPhase = (this.flightTime + (hSeed % 17)) % 11;
+        if (ped.happy && socialPhase < 1.5 && hSeed % 3 === 0) pose = "cheer";
+        else pose = hSeed % 2 === 0 ? "stand" : "idle";
+      } else {
+        pose = isRunner ? "run" : "walkL";
+      }
       let rotY = waiting && ped.waitYaw !== undefined ? ped.waitYaw : Math.atan2(to.x - from.x, to.z - from.z);
       // 0.137: smooth turns and a gentle sidestep around the player in "Zu Fuß"; waiting people glance at you.
       let tx = ped.x;
@@ -2411,10 +2437,12 @@ gl_Position = projectionMatrix * mvPosition;`,
         ped.vh += Math.atan2(Math.sin(rotY - ped.vh), Math.cos(rotY - ped.vh)) * Math.min(1, this.frameDt * 7);
       }
       const bob = low || animatedPeople || waiting ? 0 : Math.abs(Math.sin(ped.t * Math.PI * 12)) * 0.08 * scale;
+      const cadence = isRunner ? 1.28 : (hSeed % 5 === 0 ? 0.84 : hSeed % 5 === 1 ? 1.14 : 1.0);
+      const lookSway = waiting ? Math.sin(this.flightTime * 0.9 + hSeed * 0.7) * 0.28 : 0;
       const stride = waiting
-        ? this.flightTime * 0.3 + (hashCode(ped.id) % 53) / 53
-        : (ped.walked * CELL_SIZE) / walkCycleDistance(scale) + (hashCode(ped.id) % 53) / 53;
-      this.placePerson(pose, ped.vx, y + bob, ped.vz, scale, ped.vh, ped.color, hashCode(ped.id), stride);
+        ? (pose === "cheer" ? ((this.flightTime + (hSeed % 17)) % 11) / 1.5 : this.flightTime * 0.28 + (hSeed % 53) / 53)
+        : ((ped.walked * CELL_SIZE) / walkCycleDistance(scale)) * cadence + (hSeed % 53) / 53;
+      this.placePerson(pose, ped.vx, y + bob, ped.vz, scale, ped.vh + lookSway, ped.color, hSeed, stride, buildW);
       if (ped.happy && (!low || smiles < 6) && smiles < 80) {
         this.put(this.smileys, smiles, ped.vx, y + 2.15 * scale, ped.vz, 1, 1, 1, 0, 0xffffff);
         smiles += 1;
@@ -2442,11 +2470,19 @@ gl_Position = projectionMatrix * mvPosition;`,
       }
     }
     for (const person of this.ambient.people) {
-      const scale = (person.child ? 0.72 : 1) * (low ? 1.05 : 1.42);
-      const pose: PersonPose = low ? "low" : person.pose;
-      // Idle chatter: a slow turn of the shoulders (keep small — Kenney full-body reads spins easily).
-      const sway = this.externalPeople ? Math.sin(this.flightTime * 0.55 + person.phase) * 0.12 : Math.sin(this.flightTime * 0.6 + person.phase) * 0.35;
-      this.placePerson(pose, person.x, person.y, person.z, scale, person.rotY + sway, person.color, Math.round(person.phase * 1000) ^ person.color, this.flightTime * 0.3 + person.phase);
+      const pSeed = Math.abs(Math.round(person.phase * 1000) ^ person.color);
+      const stature = person.child ? 0.68 + ((pSeed % 11) / 100) : 0.92 + ((pSeed % 19) / 100);
+      const scale = stature * (low ? 1.05 : 1.42);
+      const buildW = 0.94 + (((pSeed >> 3) % 13) / 100);
+      const waveCycle = (this.flightTime + person.phase * 4) % 13;
+      let pose: PersonPose | "run" | "jump" | "stand" | "cheer" = low ? "low" : person.pose;
+      if (!low && pose === "idle") {
+        if (waveCycle < 1.5 && pSeed % 4 === 0) pose = "cheer";
+        else if (pSeed % 2 === 0) pose = "stand";
+      }
+      const sway = this.externalPeople ? Math.sin(this.flightTime * 0.62 + person.phase) * 0.22 : Math.sin(this.flightTime * 0.6 + person.phase) * 0.35;
+      const phase = pose === "cheer" ? waveCycle / 1.5 : this.flightTime * 0.3 + person.phase;
+      this.placePerson(pose, person.x, person.y, person.z, scale, person.rotY + sway, person.color, pSeed, phase, buildW);
     }
     if (this.externalPeople) {
       for (const [key, instances] of this.peopleByKey) {
@@ -2466,7 +2502,7 @@ gl_Position = projectionMatrix * mvPosition;`,
   }
 
   /** `phase` = animation cycles (walk stride, idle sway); the frame is picked from the clip, not toggled. */
-  private placePerson(pose: PersonPose, x: number, y: number, z: number, scale: number, rotY: number, cloth: number, seed = cloth, phase = 0): void {
+  private placePerson(pose: PersonPose | "run" | "jump" | "stand" | "cheer", x: number, y: number, z: number, scale: number, rotY: number, cloth: number, seed = cloth, phase = 0, buildW = 1): void {
     if (this.externalPeople) {
       // Stable look per person — never derive from live x/z or the mesh swaps while walking.
       const variant = personVariantIndex(seed ^ cloth);
@@ -2480,20 +2516,21 @@ gl_Position = projectionMatrix * mvPosition;`,
       const slot = this.peopleSlot.get(key) ?? 0;
       const cap = mesh.instanceMatrix.count;
       if (slot >= cap) return;
-      // Kenney clothes are painted; keep instance tint white.
-      this.put(mesh, slot, x, y, z, scale, scale, scale, rotY, 0xffffff);
+      // Quaternius clothes are vertex-colored; keep instance tint white & apply individual stature.
+      this.put(mesh, slot, x, y, z, scale * buildW, scale, scale * buildW, rotY, 0xffffff);
       this.peopleSlot.set(key, slot + 1);
       return;
     }
-    const bodies = this.personBodies.get(pose);
-    const heads = this.personHeads.get(pose);
+    const fallbackPose: PersonPose = pose === "run" ? "walkL" : (pose === "jump" || pose === "stand" || pose === "cheer") ? "idle" : pose;
+    const bodies = this.personBodies.get(fallbackPose);
+    const heads = this.personHeads.get(fallbackPose);
     if (!bodies || !heads) return;
-    const slot = this.personBodySlot.get(pose) ?? 0;
+    const slot = this.personBodySlot.get(fallbackPose) ?? 0;
     if (slot >= 192) return;
-    this.put(bodies, slot, x, y, z, scale, scale, scale, rotY, cloth);
+    this.put(bodies, slot, x, y, z, scale * buildW, scale, scale * buildW, rotY, cloth);
     this.put(heads, slot, x, y, z, scale, scale, scale, rotY, 0xffffff);
-    this.personBodySlot.set(pose, slot + 1);
-    this.personHeadSlot.set(pose, slot + 1);
+    this.personBodySlot.set(fallbackPose, slot + 1);
+    this.personHeadSlot.set(fallbackPose, slot + 1);
   }
 
   private applyClimate(climate: Climate, target: THREE.Vector3): void {
@@ -2675,7 +2712,7 @@ gl_Position = projectionMatrix * mvPosition;`,
         const px = world.x + ox;
         const pz = world.z + oz;
         if (poles < 400) {
-          this.put(this.lampPoles, poles, px, crest + 2.1, pz, 1, 4.2, 1, 0, 0x6a717a);
+          this.put(this.lampPoles, poles, px, crest + 2.1, pz, 1, 4.2, 1, 0, 0xffffff);
           poles += 1;
         }
         if (bulbs < 400) {

@@ -420,7 +420,39 @@ function person(x: number, z: number, shirt: number): Part[] {
 }
 
 function lampPost(x: number, z: number): Part[] {
-  return [cyl(x, 1.5, z, 0.09, 3.0, 0x3a3f46), ball(x, 3.15, z, 0.32, LAMP), box(x, 3.5, z, 0.5, 0.1, 0.5, 0x3a3f46)];
+  const iron = 0x273b32;
+  return [
+    // Stepped cast-iron plinth & fluted post
+    cyl(x, 0.22, z, 0.2, 0.44, iron),
+    cyl(x, 0.52, z, 0.14, 0.22, iron),
+    cyl(x, 1.75, z, 0.085, 2.35, iron),
+    // Ornamental cross-bar & lantern collar
+    box(x, 2.86, z, 0.48, 0.07, 0.07, 0x3a4d44),
+    cyl(x, 2.94, z, 0.18, 0.1, iron),
+    // Warm glowing glass lantern globe
+    ball(x, 3.22, z, 0.29, LAMP),
+    // Tapered Parkschild lantern hood & brass finial
+    { shape: "cone", x, y: 3.56, z, sx: 0.38, sy: 0.28, sz: 0.38, color: iron },
+    ball(x, 3.74, z, 0.07, 0xe2b15a),
+  ];
+}
+
+/** Unit-height Parkschild street lantern post for CityRenderer's instanced street lamps (scaled by height ~4.2). */
+export function buildStreetLampPoleGeometry(): THREE.BufferGeometry {
+  const iron = 0x273b32;
+  return compose([
+    // Stepped cast-iron base (y from -0.5 to +0.5 in local unit space, centered at 0)
+    { shape: "cyl", x: 0, y: -0.44, z: 0, sx: 0.24, sy: 0.12, sz: 0.28, color: iron },
+    { shape: "cyl", x: 0, y: -0.34, z: 0, sx: 0.17, sy: 0.1, sz: 0.22, color: iron },
+    // Slender tapered post
+    { shape: "cyl", x: 0, y: 0.06, z: 0, sx: 0.095, sy: 0.78, sz: 0.13, color: iron },
+    // Decorative cross-bar near top
+    box(0, 0.4, 0, 0.62, 0.025, 0.08, 0x3d5247),
+    // Lantern cradle & finial cap (sits just above the glowing bulb placed at crest + 4.35)
+    { shape: "cyl", x: 0, y: 0.47, z: 0, sx: 0.24, sy: 0.04, sz: 0.16, color: iron },
+    { shape: "cone", x: 0, y: 0.6, z: 0, sx: 0.44, sy: 0.09, sz: 0.44, color: iron },
+    { shape: "sphere", x: 0, y: 0.655, z: 0, sx: 0.09, sy: 0.03, sz: 0.09, color: 0xe2b15a },
+  ]);
 }
 
 function round(x: number, z: number, s: number, color = 0x5c9a48): Part[] {
@@ -1040,83 +1072,191 @@ function lumberTimberyardParts(): Part[] {
 }
 
 function mineBaseParts(): Part[] {
-  return [
-    box(0, 0.12, 0, 9.0, 0.24, 8.4, 0x5a5348),
-    box(-1.6, 2.2, -1.2, 4.2, 4.2, 4.0, 0x6a6258),
-    box(2.4, 1.4, 1.6, 3.4, 2.6, 3.2, 0x4e4840),
-    box(-1.6, 4.6, -1.2, 4.6, 0.45, 4.4, 0x3a342e),
-    box(-1.6, 1.1, 1.2, 1.6, 2.0, 0.35, 0x2a2420),
-    box(0.2, 3.6, -3.2, 0.45, 3.8, 0.45, 0x8a8074),
+  const stone = 0x6c655c;
+  const darkRock = 0x4e4841;
+  const timber = 0x6f4a2b;
+  const steel = 0x525b63;
+  const parts: Part[] = [
+    // Rocky quarry yard pad
+    box(0, 0.12, 0, 9.2, 0.24, 8.6, 0x5c554c),
+    // Stepped quarry rock hillside (rear-left)
+    box(-1.6, 1.5, -1.7, 5.2, 2.8, 3.8, stone),
+    box(-2.1, 3.2, -2.0, 3.9, 1.6, 2.9, darkRock),
+    box(-0.1, 1.2, -2.5, 2.4, 2.2, 2.2, 0x625b52),
+    // Timber-reinforced mine adit / Stolleneingang facing +Z (at x = 1.9, z = -1.2)
+    box(1.9, 1.15, -1.3, 2.1, 2.1, 1.2, 0x26211d),
+    box(0.85, 1.15, -0.72, 0.26, 2.15, 0.28, timber),
+    box(2.95, 1.15, -0.72, 0.26, 2.15, 0.28, timber),
+    box(1.9, 2.28, -0.72, 2.48, 0.28, 0.34, timber),
+    box(1.9, 2.52, -1.25, 2.5, 0.35, 1.35, darkRock),
+    // Warm miner's lantern hanging at portal arch
+    ball(1.9, 2.02, -0.58, 0.16, LAMP),
+    // Steel mine rails & wooden sleepers running from portal (z = -0.6 to z = 3.5) for animated Erz-Lore
+    box(1.48, 0.28, 1.45, 0.08, 0.08, 4.3, steel),
+    box(2.32, 0.28, 1.45, 0.08, 0.08, 4.3, steel),
+    // Timber sorting hall with pitched corrugated roof & warm lit windows (left-front)
+    box(-2.35, 1.35, 1.75, 3.6, 2.3, 3.0, 0x8a7965),
+    box(-2.35, 0.42, 1.75, 3.72, 0.55, 3.12, 0x5c554c),
+    ...pitch(0x4a5258, { x: -2.35, z: 1.75, width: 3.9, half: 1.62, wallTop: 2.52, eave: 0.22, angle: 0.46 }),
+    box(-2.35, 1.45, 3.27, 1.3, 0.65, 0.08, WIN),
+    box(-0.53, 1.45, 1.75, 0.08, 0.65, 1.1, WIN),
+    // Iron & coal ore mounds in the yard
+    { shape: "cone", x: -0.1, y: 0.72, z: 2.6, sx: 1.05, sy: 1.0, sz: 1.05, color: 0x3b3835 },
+    { shape: "cone", x: 0.7, y: 0.58, z: 3.0, sx: 0.72, sy: 0.72, sz: 0.72, color: 0x7a5c46 },
+    // Steel truss A-frame Förderturm (headframe) above shaft at (2.6, *, -2.4) — winding wheel animated in BuildingAnimLayer!
+    box(2.6, 0.35, -2.4, 2.6, 0.46, 2.6, 0x36312c),
+    box(1.75, 2.85, -1.75, 0.22, 5.2, 0.22, steel, { rz: -0.14, rx: 0.14 }),
+    box(3.45, 2.85, -1.75, 0.22, 5.2, 0.22, steel, { rz: 0.14, rx: 0.14 }),
+    box(1.75, 2.85, -3.05, 0.22, 5.2, 0.22, steel, { rz: -0.14, rx: -0.14 }),
+    box(3.45, 2.85, -3.05, 0.22, 5.2, 0.22, steel, { rz: 0.14, rx: -0.14 }),
+    // Cross-bracing & top sheave deck
+    box(2.6, 2.6, -2.4, 1.85, 0.16, 1.35, 0x6b747c),
+    box(2.6, 5.25, -2.4, 1.65, 0.26, 1.45, 0x454d54),
+    // Angled hoist cable back to winding house
+    box(0.8, 3.9, -2.4, 3.6, 0.08, 0.08, 0x2c3034, { rz: 0.56 }),
   ];
+  // Wooden rail sleepers
+  for (let i = 0; i < 8; i += 1) {
+    parts.push(box(1.9, 0.24, -0.4 + i * 0.54, 1.18, 0.06, 0.14, timber));
+  }
+  return parts;
 }
 
 function mineShaftParts(): Part[] {
   return [
-    box(2.6, 0.35, -2.4, 2.8, 0.5, 2.8, 0x2c2824),
-    box(2.6, 2.8, -2.4, 0.55, 5.2, 0.55, 0x9a9084),
-    box(2.6, 5.5, -2.4, 2.2, 0.35, 0.55, 0xb0a498),
-    box(1.6, 4.8, -2.4, 0.3, 2.4, 0.3, 0x6a6258),
-    box(3.6, 4.8, -2.4, 0.3, 2.4, 0.3, 0x6a6258),
+    // Deep shaft reinforcement gantry & crane beam
+    box(2.6, 5.95, -2.4, 2.2, 0.24, 0.34, 0xc97b3b),
+    box(2.6, 4.1, -2.4, 1.5, 0.14, 1.3, 0x7b848c),
+    // Extra ore hopper beside rails
+    box(3.45, 1.25, 1.6, 1.3, 1.8, 1.6, 0x5c646c),
+    box(3.45, 2.25, 1.6, 1.5, 0.22, 1.8, 0x3f464d),
   ];
 }
 
 function mineFurnaceParts(): Part[] {
   return [
-    box(2.5, 2.0, 1.5, 2.6, 3.6, 2.6, 0x5a3a32),
-    box(2.5, 4.0, 1.5, 1.2, 2.4, 1.2, 0x4a3028),
-    box(2.5, 5.5, 1.5, 0.7, 1.6, 0.7, 0x3a2822),
-    box(2.5, 1.0, 2.9, 1.4, 1.2, 0.4, 0xe07a3a),
+    // Brick smelting blast furnace + tall tapering chimney (smoke animated in BuildingAnimLayer!)
+    box(-3.1, 1.9, -0.9, 2.3, 3.4, 2.3, 0x7c4536),
+    box(-3.1, 3.75, -0.9, 2.5, 0.26, 2.5, 0x4a3028),
+    { shape: "cyl", x: -3.1, y: 5.3, z: -0.9, sx: 0.42, sy: 3.0, sz: 0.58, color: 0x5a382e },
+    { shape: "cyl", x: -3.1, y: 6.85, z: -0.9, sx: 0.5, sy: 0.22, sz: 0.5, color: 0x36241f },
+    // Glowing molten furnace hearth
+    box(-3.1, 0.95, 0.3, 1.15, 0.95, 0.24, 0xf28735),
   ];
 }
 
 function mineFoundryParts(): Part[] {
   return [
-    box(-2.8, 1.6, 2.2, 3.0, 2.8, 2.4, 0x4a5560),
-    box(-2.8, 3.2, 2.2, 2.2, 0.35, 1.8, 0x6a7580),
-    box(-3.6, 2.4, 3.2, 0.5, 1.6, 0.5, 0xc07040),
-    box(-2.0, 2.4, 3.2, 0.5, 1.6, 0.5, 0xc07040),
+    box(-2.8, 1.55, 2.2, 2.9, 2.6, 2.2, 0x4c5863),
+    ...pitch(0x36404a, { x: -2.8, z: 2.2, width: 3.1, half: 1.2, wallTop: 2.85, eave: 0.18, angle: 0.42 }),
+    box(-3.6, 2.2, 3.32, 0.55, 0.8, 0.1, WIN),
+    box(-2.0, 2.2, 3.32, 0.55, 0.8, 0.1, WIN),
+  ];
+}
+
+function barnAndSiloParts(): Part[] {
+  const barnRed = 0xb54b38;
+  const trim = 0xf2e8cf;
+  const roof = 0x5c463c;
+  const wood = 0x7d5330;
+  return [
+    // Classic red timber-framed barn (rear-left)
+    box(-2.05, 1.55, -2.0, 4.4, 2.7, 3.4, barnRed),
+    // Stone foundation plinth
+    box(-2.05, 0.32, -2.0, 4.56, 0.36, 3.56, 0x7d766b),
+    // Cream corner & eaves trim posts
+    box(-4.22, 1.55, -0.32, 0.16, 2.7, 0.16, trim),
+    box(0.12, 1.55, -0.32, 0.16, 2.7, 0.16, trim),
+    box(-4.22, 1.55, -3.68, 0.16, 2.7, 0.16, trim),
+    box(0.12, 1.55, -3.68, 0.16, 2.7, 0.16, trim),
+    // Proper two-sided pitched gable roof + cupola
+    ...pitch(roof, { x: -2.05, z: -2.0, width: 4.75, half: 1.85, wallTop: 2.9, eave: 0.25, angle: 0.56 }),
+    box(-2.05, 4.18, -2.0, 0.82, 0.55, 0.82, trim),
+    { shape: "cone", x: -2.05, y: 4.72, z: -2.0, sx: 0.68, sy: 0.58, sz: 0.68, color: 0x265441 },
+    // Cross-braced wooden barn double doors facing +Z
+    box(-2.05, 1.05, -0.27, 1.65, 1.7, 0.1, wood),
+    box(-2.05, 1.05, -0.21, 1.72, 0.12, 0.08, trim),
+    box(-2.05, 1.88, -0.21, 1.72, 0.12, 0.08, trim),
+    box(-2.05, 1.05, -0.21, 0.1, 1.72, 0.08, trim),
+    // Warm lit loft hay window & side windows (glow at night!)
+    box(-2.05, 2.42, -0.27, 0.82, 0.62, 0.1, WIN),
+    box(-4.27, 1.65, -2.0, 0.08, 0.65, 1.2, WIN),
+    // Grain silo with concrete base, cream bands, domed cap & ladder
+    { shape: "cyl", x: 1.45, y: 0.35, z: -2.2, sx: 1.05, sy: 0.45, sz: 1.05, color: 0x868077 },
+    { shape: "cyl", x: 1.45, y: 2.2, z: -2.2, sx: 0.92, sy: 3.4, sz: 0.92, color: 0xe6dac2 },
+    { shape: "cyl", x: 1.45, y: 1.6, z: -2.2, sx: 0.96, sy: 0.1, sz: 0.96, color: 0x7c7468 },
+    { shape: "cyl", x: 1.45, y: 2.8, z: -2.2, sx: 0.96, sy: 0.1, sz: 0.96, color: 0x7c7468 },
+    { shape: "sphere", x: 1.45, y: 3.9, z: -2.2, sx: 0.96, sy: 0.68, sz: 0.96, color: 0x4c6e5d },
+    box(1.45, 2.15, -1.24, 0.24, 3.2, 0.08, 0x5c5852),
+    // Timber farm windmill tower at (3.35, *, -2.15) — rotating 4-blade rotor animated in BuildingAnimLayer!
+    box(3.35, 0.28, -2.15, 1.25, 0.32, 1.25, 0x7d766b),
+    box(2.98, 2.25, -1.8, 0.14, 3.9, 0.14, wood, { rz: -0.09, rx: 0.09 }),
+    box(3.72, 2.25, -1.8, 0.14, 3.9, 0.14, wood, { rz: 0.09, rx: 0.09 }),
+    box(2.98, 2.25, -2.5, 0.14, 3.9, 0.14, wood, { rz: -0.09, rx: -0.09 }),
+    box(3.72, 2.25, -2.5, 0.14, 3.9, 0.14, wood, { rz: 0.09, rx: -0.09 }),
+    box(3.35, 2.2, -2.15, 0.92, 0.12, 0.92, 0x6b4728),
+    box(3.35, 4.18, -2.15, 0.62, 0.56, 0.68, 0xf2e8cf),
+    // Tail vane on rear of windmill
+    box(3.35, 4.22, -2.85, 0.08, 0.55, 0.9, barnRed),
   ];
 }
 
 function farmWheatParts(): Part[] {
-  return [
+  const parts: Part[] = [
+    // Rich meadow base
     box(0, 0.1, 0, 9.2, 0.2, 8.6, 0x6d8f3c),
-    box(-2.4, 0.18, 1.9, 3.8, 0.14, 4.4, 0xd4b45a),
-    box(2.5, 0.18, 1.7, 3.4, 0.14, 3.8, 0xc9c25a),
-    box(-2.6, 0.42, 2.4, 0.35, 0.55, 0.35, 0xe2c86a),
-    box(-1.4, 0.42, 1.2, 0.35, 0.55, 0.35, 0xe2c86a),
-    box(-0.4, 0.42, 2.8, 0.35, 0.55, 0.35, 0xe2c86a),
-    box(2.0, 0.42, 2.2, 0.35, 0.55, 0.35, 0xd6c04e),
-    box(3.0, 0.42, 1.0, 0.35, 0.55, 0.35, 0xd6c04e),
-    box(-2.1, 1.7, -2.1, 4.4, 2.8, 3.4, 0xc48a4a),
-    box(-2.1, 3.55, -2.1, 4.8, 0.28, 3.8, 0x8a4a32, { rx: 0.42 }),
-    box(0.2, 1.1, -2.1, 1.4, 1.8, 0.12, 0x5c3a2a),
-    { shape: "cyl", x: 2.6, y: 2.0, z: -2.2, sx: 0.85, sy: 3.4, sz: 0.85, color: 0xd9c7a2 },
-    { shape: "cone", x: 2.6, y: 4.0, z: -2.2, sx: 1.0, sy: 0.75, sz: 1.0, color: 0x8a4a32 },
-    box(2.2, 0.55, 2.4, 1.6, 0.7, 1.1, 0x6e6258),
+    // Two neatly plowed golden wheat plots with soil borders
+    box(-2.2, 0.16, 2.0, 4.1, 0.12, 4.1, 0x7d5e3b),
+    box(2.3, 0.16, 2.0, 3.8, 0.12, 4.1, 0x7d5e3b),
+    ...barnAndSiloParts(),
+    // Rolled cylindrical hay bales
+    { shape: "cyl", x: 1.35, y: 0.48, z: 0.55, sx: 0.34, sy: 0.72, sz: 0.34, color: 0xe2c060, rz: Math.PI / 2 },
+    { shape: "cyl", x: 2.25, y: 0.48, z: 0.65, sx: 0.34, sy: 0.72, sz: 0.34, color: 0xd9b350, rz: Math.PI / 2 },
+    { shape: "cyl", x: 1.8, y: 0.98, z: 0.6, sx: 0.32, sy: 0.7, sz: 0.32, color: 0xebd076, rz: Math.PI / 2 },
+    // Wooden post-and-rail roadside fence
+    box(0, 0.48, 4.12, 8.6, 0.08, 0.08, 0x8f663e),
+    box(0, 0.72, 4.12, 8.6, 0.08, 0.08, 0x8f663e),
   ];
+  // Ordered golden wheat crop rows
+  for (let i = 0; i < 5; i += 1) {
+    const z = 0.45 + i * 0.78;
+    parts.push(box(-2.2, 0.34, z, 3.7, 0.34, 0.46, i % 2 === 0 ? 0xdec05a : 0xd2b14c));
+  }
+  for (let i = 0; i < 4; i += 1) {
+    const z = 1.25 + i * 0.78;
+    parts.push(box(2.3, 0.32, z, 3.3, 0.3, 0.44, i % 2 === 0 ? 0xc8bf52 : 0xd9c85e));
+  }
+  // Fence posts
+  for (let x = -4.2; x <= 4.21; x += 1.4) {
+    parts.push(box(x, 0.5, 4.12, 0.12, 0.76, 0.12, 0x734e2e));
+  }
+  return parts;
 }
 
 function farmHerdParts(): Part[] {
-  return [
+  const parts: Part[] = [
     box(0, 0.1, 0, 9.2, 0.2, 8.6, 0x5f8a45),
-    box(-2.2, 0.16, 1.8, 4.0, 0.12, 4.4, 0x6fa05a),
-    box(2.4, 0.16, 1.6, 3.4, 0.12, 3.8, 0x78a862),
-    box(-3.8, 0.55, 1.8, 0.18, 0.9, 4.2, 0x8a6a4a),
-    box(0.2, 0.55, 1.8, 0.18, 0.9, 4.2, 0x8a6a4a),
-    box(-1.8, 0.55, -0.3, 4.0, 0.9, 0.18, 0x8a6a4a),
-    box(-1.8, 0.55, 3.9, 4.0, 0.9, 0.18, 0x8a6a4a),
-    { shape: "cyl", x: -2.6, y: 0.55, z: 2.2, sx: 0.45, sy: 0.7, sz: 0.7, color: 0xe8e0d4 },
-    { shape: "cyl", x: -1.2, y: 0.5, z: 1.4, sx: 0.4, sy: 0.6, sz: 0.6, color: 0xd8cfc0 },
-    { shape: "cyl", x: -2.0, y: 0.48, z: 2.9, sx: 0.35, sy: 0.55, sz: 0.55, color: 0xcfc6b8 },
-    { shape: "sphere", x: 2.2, y: 0.45, z: 2.0, sx: 0.38, sy: 0.38, sz: 0.38, color: 0xf0ebe3 },
-    { shape: "sphere", x: 3.0, y: 0.42, z: 1.3, sx: 0.32, sy: 0.32, sz: 0.32, color: 0xe8e2d8 },
-    box(-2.1, 1.7, -2.1, 4.4, 2.8, 3.4, 0xc48a4a),
-    box(-2.1, 3.55, -2.1, 4.8, 0.28, 3.8, 0x8a4a32, { rx: 0.42 }),
-    box(0.2, 1.1, -2.1, 1.4, 1.8, 0.12, 0x5c3a2a),
-    { shape: "cyl", x: 2.6, y: 2.0, z: -2.2, sx: 0.85, sy: 3.4, sz: 0.85, color: 0xd9c7a2 },
-    { shape: "cone", x: 2.6, y: 4.0, z: -2.2, sx: 1.0, sy: 0.75, sz: 1.0, color: 0x8a4a32 },
+    box(-2.0, 0.16, 1.9, 4.2, 0.12, 4.2, 0x6fa05a),
+    box(2.3, 0.16, 1.8, 3.6, 0.12, 3.9, 0x78a862),
+    // Wooden paddock rails
+    box(-4.0, 0.52, 1.9, 0.12, 0.72, 4.1, 0x8a643d),
+    box(0.05, 0.52, 1.9, 0.12, 0.72, 4.1, 0x8a643d),
+    box(-2.0, 0.52, -0.15, 4.1, 0.72, 0.12, 0x8a643d),
+    box(-2.0, 0.52, 3.95, 4.1, 0.72, 0.12, 0x8a643d),
+    // Water trough
+    box(-0.7, 0.38, 0.65, 1.2, 0.38, 0.55, 0x785535),
+    box(-0.7, 0.54, 0.65, 1.04, 0.08, 0.4, 0x4ca2d8),
+    // Grazing cows & sheep
+    box(-2.6, 0.56, 2.2, 0.52, 0.5, 0.95, 0xf0eae0),
+    box(-2.6, 0.62, 2.75, 0.36, 0.36, 0.34, 0x3b3530),
+    box(-1.3, 0.52, 1.5, 0.48, 0.46, 0.88, 0x9c6d44),
+    box(-1.3, 0.58, 1.98, 0.34, 0.34, 0.32, 0x6b4628),
+    { shape: "sphere", x: 2.1, y: 0.44, z: 2.1, sx: 0.36, sy: 0.34, sz: 0.44, color: 0xf5f0e6 },
+    { shape: "sphere", x: 2.9, y: 0.42, z: 1.4, sx: 0.32, sy: 0.3, sz: 0.4, color: 0xebe5d8 },
+    { shape: "sphere", x: 2.6, y: 0.42, z: 2.8, sx: 0.33, sy: 0.31, sz: 0.42, color: 0xf2ede2 },
+    ...barnAndSiloParts(),
   ];
+  return parts;
 }
 
 function farmIrrigationParts(): Part[] {
@@ -1131,9 +1271,9 @@ function farmIrrigationParts(): Part[] {
 
 function farmSiloParts(): Part[] {
   return [
-    { shape: "cyl", x: 3.5, y: 2.8, z: -0.4, sx: 1.15, sy: 5.0, sz: 1.15, color: 0xc9b896 },
-    { shape: "cone", x: 3.5, y: 5.7, z: -0.4, sx: 1.35, sy: 1.0, sz: 1.35, color: 0x8a4a32 },
-    box(3.5, 0.35, -0.4, 1.5, 0.35, 1.5, 0x6e6258),
+    { shape: "cyl", x: 3.55, y: 2.7, z: 0.1, sx: 1.08, sy: 4.8, sz: 1.08, color: 0xdfd1b2 },
+    { shape: "sphere", x: 3.55, y: 5.1, z: 0.1, sx: 1.12, sy: 0.76, sz: 1.12, color: 0x4c6e5d },
+    box(3.55, 0.35, 0.1, 1.45, 0.35, 1.45, 0x6e6258),
   ];
 }
 
@@ -1200,9 +1340,18 @@ function logisticsDepotParts(): Part[] {
     box(-3.55, 1.32, 2.75, 0.78, 0.56, 0.72, 0xc99658),
     box(2.95, 0.62, 1.55, 1.15, 0.72, 1.05, 0x8f6239),
     box(3.15, 0.58, 2.85, 1.05, 0.62, 0.85, 0x627a92),
-    // Yard lamp pole with warm night light
-    { shape: "cyl", x: 3.9, y: 2.3, z: 3.7, sx: 0.1, sy: 4.2, sz: 0.1, color: 0x3b3a36 },
-    box(3.7, 4.35, 3.7, 0.55, 0.18, 0.35, WIN),
+    // Parkschild company roof sign above warehouse fascia
+    box(-1.1, 4.32, 0.92, 3.8, 0.72, 0.18, 0x265441),
+    box(-1.1, 4.32, 1.02, 3.4, 0.42, 0.06, 0xf2e8cf),
+    box(-1.1, 4.72, 0.92, 3.95, 0.1, 0.24, 0xe2b15a),
+    // Wooden pallet stacks & strapped freight boxes
+    box(-3.55, 0.29, 2.75, 1.24, 0.12, 1.1, 0x7a5430),
+    box(2.95, 0.29, 1.55, 1.28, 0.12, 1.18, 0x7a5430),
+    // Driveway barrier gate housing post at (2.15, *, 3.7) — animated striped barrier arm in BuildingAnimLayer!
+    box(2.15, 0.68, 3.7, 0.38, 1.12, 0.38, 0xe2b15a),
+    box(2.15, 1.28, 3.7, 0.44, 0.14, 0.44, 0x265441),
+    // Ornate Parkschild yard lantern with warm night glow
+    ...lampPost(3.85, 3.65),
   ];
 }
 

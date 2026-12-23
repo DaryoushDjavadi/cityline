@@ -87,6 +87,17 @@ export interface BuildingSupplyInfo {
   deliveries: number;
 }
 
+export interface DeliveryEvent {
+  id: number;
+  tick: number;
+  cell: number;
+  payout: number;
+  cargo: CargoKind;
+  bonusAmount: number;
+  bonusUnit: string;
+  toLabel: string;
+}
+
 export interface LogisticsState {
   nextTruckId: number;
   depots: LogisticsDepot[];
@@ -94,6 +105,8 @@ export interface LogisticsState {
   supplied: Record<number, BuildingSupplyInfo>;
   totalDeliveries: number;
   totalEarned: number;
+  /** Recent deliveries for crisp 3D/HUD popups (transient, max 10). */
+  recentDeliveries?: DeliveryEvent[];
 }
 
 export function emptyLogistics(): LogisticsState {
@@ -104,6 +117,7 @@ export function emptyLogistics(): LogisticsState {
     supplied: {},
     totalDeliveries: 0,
     totalEarned: 0,
+    recentDeliveries: [],
   };
 }
 
@@ -171,6 +185,21 @@ export function cloneLogistics(raw: unknown): LogisticsState | undefined {
       count += 1;
     }
   }
+  const recentDeliveries: DeliveryEvent[] = Array.isArray(r.recentDeliveries)
+    ? r.recentDeliveries
+      .slice(-10)
+      .filter((e): e is DeliveryEvent => !!e && typeof e === "object" && Number.isInteger(e.id) && Number.isInteger(e.cell))
+      .map((e) => ({
+        id: Math.max(1, num(e.id, 1) | 0),
+        tick: Math.max(0, num(e.tick) | 0),
+        cell: Math.max(0, num(e.cell) | 0),
+        payout: Math.max(0, num(e.payout)),
+        cargo: isCargo(e.cargo) ? e.cargo : "wood",
+        bonusAmount: Math.max(0, num(e.bonusAmount)),
+        bonusUnit: str(e.bonusUnit, 24) || "Holz",
+        toLabel: str(e.toLabel, 40) || "Betrieb",
+      }))
+    : [];
   return {
     nextTruckId: Math.max(1, num(r.nextTruckId, 1) | 0),
     depots,
@@ -178,6 +207,7 @@ export function cloneLogistics(raw: unknown): LogisticsState | undefined {
     supplied,
     totalDeliveries: Math.max(0, num(r.totalDeliveries) | 0),
     totalEarned: Math.max(0, num(r.totalEarned)),
+    recentDeliveries,
   };
 }
 
@@ -569,22 +599,40 @@ function settleDelivery(city: CityState, state: LogisticsState, truck: Logistics
   state.totalEarned += truck.payout;
 
   // Resource bonuses aligned with cargo & target.
+  let bonusAmount = 0;
+  let bonusUnit = CARGO_INFO[truck.cargo].unit;
   if (truck.cargo === "wood") {
-    const bonus = truck.toCell === truck.depotCell ? 4 : 3;
-    city.wood = Math.min(WOOD_STOCK_MAX, (city.wood ?? 0) + bonus);
+    bonusAmount = truck.toCell === truck.depotCell ? 4 : 3;
+    city.wood = Math.min(WOOD_STOCK_MAX, (city.wood ?? 0) + bonusAmount);
   } else if (truck.cargo === "steel") {
-    const bonus = city.services[truck.toCell] === ServiceKind.Tierpark ? 4 : truck.toCell === truck.depotCell ? 2 : 3;
-    city.steel = Math.min(STEEL_STOCK_MAX, (city.steel ?? 0) + bonus);
+    bonusAmount = city.services[truck.toCell] === ServiceKind.Tierpark ? 4 : truck.toCell === truck.depotCell ? 2 : 3;
+    city.steel = Math.min(STEEL_STOCK_MAX, (city.steel ?? 0) + bonusAmount);
   } else if (truck.cargo === "food") {
-    const bonus = truck.toCell === truck.depotCell ? 4 : 3;
-    city.food = Math.min(FOOD_STOCK_MAX, city.food + bonus);
+    bonusAmount = truck.toCell === truck.depotCell ? 4 : 3;
+    city.food = Math.min(FOOD_STOCK_MAX, city.food + bonusAmount);
   } else if (truck.cargo === "goods") {
     if (city.services[truck.toCell] === ServiceKind.Tierpark) {
-      city.steel = Math.min(STEEL_STOCK_MAX, (city.steel ?? 0) + 2);
+      bonusAmount = 2;
+      bonusUnit = "Stahl";
+      city.steel = Math.min(STEEL_STOCK_MAX, (city.steel ?? 0) + bonusAmount);
     } else if (city.progress?.orders) {
-      city.progress.orders.goods = Math.min(9999, city.progress.orders.goods + 2);
+      bonusAmount = 2;
+      bonusUnit = "Waren";
+      city.progress.orders.goods = Math.min(9999, city.progress.orders.goods + bonusAmount);
     }
   }
+  const events = (state.recentDeliveries ??= []);
+  events.push({
+    id: state.totalDeliveries,
+    tick: city.tick,
+    cell: truck.toCell,
+    payout: truck.payout,
+    cargo: truck.cargo,
+    bonusAmount,
+    bonusUnit,
+    toLabel: truck.toLabel,
+  });
+  if (events.length > 10) events.splice(0, events.length - 10);
 
   // Mark both consumer and producer as recently serviced by Spedition.
   const untilTick = city.tick + SUPPLY_BOOST_TICKS;

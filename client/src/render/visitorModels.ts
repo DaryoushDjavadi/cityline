@@ -33,18 +33,33 @@ export interface VisitorLook {
   recolor?: Record<string, number>;
 }
 
-/** 8 stock outfits + 4 recoloured ones with other skin tones and hair, so a crowd rarely repeats. */
+/** 24 diverse, harmonious Cityline looks (skin tones, hair, tops, jackets, dresses & pants). */
 export const VISITOR_LOOKS: VisitorLook[] = [
   ...VISITOR_FILES.map((_, file) => ({ file })),
-  { file: 0, recolor: { Skin: 0x8d5a3b, Shirt: 0xb0463c, Hair: 0x1e1a18 } },
-  { file: 2, recolor: { Skin: 0x5b3a29, Shirt: 0x3d6ea8, Hair: 0x15110f, Hair2: 0x15110f } },
-  { file: 5, recolor: { Skin: 0xe0b898, Shirt: 0xd8a64a, Hair: 0xb5651d } },
-  { file: 6, recolor: { Skin: 0x7a4c32, Dress: 0x2f6a8f, Hair: 0x1b1512 } },
+  { file: 0, recolor: { Skin: 0x8d5a3b, Shirt: 0xb84c3a, Pants: 0x364454, Hair: 0x1e1a18 } },
+  { file: 0, recolor: { Skin: 0xf0cbb0, Shirt: 0x2c634b, Pants: 0x6b5a48, Hair: 0xc9964c } },
+  { file: 1, recolor: { Skin: 0xc98f68, Shirt: 0xd9a448, Pants: 0x2e3b46, Hair: 0x3b281e } },
+  { file: 1, recolor: { Skin: 0x5d3b29, Shirt: 0xe8dfd0, Pants: 0x3e5948, Hair: 0x141110 } },
+  { file: 2, recolor: { Skin: 0x5b3a29, Shirt: 0x3d6ea8, Pants: 0x4b4742, Hair: 0x15110f, Hair2: 0x15110f } },
+  { file: 2, recolor: { Skin: 0xdfb798, Shirt: 0xc9683b, Pants: 0x2e3e4e, Hair: 0x7a4829, Hair2: 0x7a4829 } },
+  { file: 3, recolor: { Skin: 0xe6be9e, Jacket: 0x265441, Shirt: 0xf2e8cf, Pants: 0x233830, Hair: 0x8a847e } },
+  { file: 3, recolor: { Skin: 0x7c4d33, Jacket: 0x4a5568, Shirt: 0xe2b15a, Pants: 0x323b48, Hair: 0x1a1512 } },
+  { file: 4, recolor: { Skin: 0xecc4a6, Jacket: 0x8c3c36, Shirt: 0xf4ead2, Pants: 0x32404e, Hair: 0xb5651d, HairBase: 0xb5651d } },
+  { file: 4, recolor: { Skin: 0x9c6745, Jacket: 0x2c5e4a, Shirt: 0xe8c474, Pants: 0x3c3a36, Hair: 0x1c1715, HairBase: 0x1c1715 } },
+  { file: 5, recolor: { Skin: 0xe0b898, Shirt: 0xd8a64a, Pants: 0x39516b, Hair: 0xb5651d, HairBase: 0xb5651d } },
+  { file: 5, recolor: { Skin: 0x6b432e, Shirt: 0x5c8f60, Pants: 0x463d35, Hair: 0x171311, HairBase: 0x171311 } },
+  { file: 6, recolor: { Skin: 0x7a4c32, Dress: 0x2f6a8f, Hair: 0x1b1512, HairBase: 0x1b1512 } },
+  { file: 6, recolor: { Skin: 0xf2ceb2, Dress: 0xc45646, Hair: 0xd1a052, HairBase: 0xd1a052 } },
+  { file: 7, recolor: { Skin: 0xc88d67, Shirt: 0x3b7a62, Pants: 0x52463c, Hair: 0x2c1f18, HairBase: 0x2c1f18 } },
+  { file: 7, recolor: { Skin: 0xe8bfa0, Shirt: 0xd88848, Pants: 0x3a4c60, Hair: 0x9c968e, HairBase: 0x9c968e } },
 ];
 
 export const WALK_FRAMES = 6;
+export const RUN_FRAMES = 6;
 export const IDLE_FRAMES = 3;
+export const STAND_FRAMES = 3;
 export const CHEER_FRAMES = 5;
+export const JUMP_FRAMES = 5;
 /** Natural gait: two steps per clip loop. */
 export const WALK_CYCLE_SECONDS = 1.04;
 /** World distance covered per walk cycle for a person of height H (≈ 0.8 × body height). */
@@ -63,9 +78,12 @@ interface FrameSpec {
 function frameSpecs(): FrameSpec[] {
   const specs: FrameSpec[] = [];
   for (let i = 0; i < IDLE_FRAMES; i += 1) specs.push({ key: `idle${i}`, clip: /Idle$/, at: 0.08 + (i / IDLE_FRAMES) * 0.5 });
+  for (let i = 0; i < STAND_FRAMES; i += 1) specs.push({ key: `stand${i}`, clip: /Standing$/, at: 0.1 + (i / STAND_FRAMES) * 0.65 });
   for (let i = 0; i < WALK_FRAMES; i += 1) specs.push({ key: `walk${i}`, clip: /Walk$/, at: i / WALK_FRAMES });
+  for (let i = 0; i < RUN_FRAMES; i += 1) specs.push({ key: `run${i}`, clip: /Run$/, at: i / RUN_FRAMES });
   specs.push({ key: "sit", clip: /Sitting$/, at: 0.35, regroundSelf: true });
   for (let i = 0; i < CHEER_FRAMES; i += 1) specs.push({ key: `cheer${i}`, clip: /Clapping$/, at: i / CHEER_FRAMES });
+  for (let i = 0; i < JUMP_FRAMES; i += 1) specs.push({ key: `jump${i}`, clip: /Jump$/, at: 0.08 + (i / JUMP_FRAMES) * 0.72 });
   return specs;
 }
 

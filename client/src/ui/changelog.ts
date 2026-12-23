@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.147.0",
+    at: "23. Dez 2026, 18:34 Uhr",
+    title: "Studio-3D-Upgrade, lebendige Gebäude-Animationen, individuelle Bewohner & Liefer-Feedback",
+    items: [
+      "Detailliertere 3D-Modelle im Diorama-Stil: Bauernhof mit roter Fachwerk-Scheune, Satteldach, Dachreiter, Silo mit Kuppeldach & Leiter, gepflügten Feldreihen, Heuballen, Zaun & Hof-Windrad; Bergwerk mit Stahl-Förderturm, holzverstärktem Stolleneingang & Grubenlampe, Schienen, Sortierhalle & Erzhaufen; Spedition mit Parkschild-Dachschild, Paletten & Schranke; dazu verzierte Parkschild-Straßenlaternen sowie feinere Park-Bänke und -Mülleimer.",
+      "Lebendige, performante 3D-Animationen (Instancing): Drehende Bauernhof-Windräder, drehende Seilräder am Bergwerk-Förderturm, auf Schienen hin- und herfahrende Erz-Loren, öffnende Speditions-Schranken & pulsierende Hof-Warnleuchten, drehende Flughafen-Radarschüsseln sowie sanft aufsteigende Schornstein-Rauchwölkchen.",
+      "Menschlichere, individuelle Bewohner & Park-Besucher: 24 harmonische Kleidungs-, Haar- und Hautton-Varianten, individuelle Körpergrößen & Staturen (Kinder bis große Erwachsene) sowie echte Animations-Variationen (Schlendern, zügiges Gehen, Joggen/Rennen, entspanntes Stehen & Umschauen, Winken/Jubeln & fröhliches Hüpfen im Park).",
+      "Sichtbares 3D-Liefer-Feedback & klares Bau-QoL: Wenn ein Speditions-LKW ablädt, schwebt ein knackiger Parkschild-Hinweis (+€ · +Ressource) über dem Zielbetrieb; bei fehlendem Geld, Holz oder Stahl nennt das Bau-Feedback jetzt exakt die fehlende Menge. Zusätzlich wurden Höhen-Bugs bei LKWs und animierten Gebäude-Teilen auf hügeligem Gelände behoben.",
+    ],
+  },
+  {
     version: "0.146.0",
     at: "23. Dez 2026, 00:48 Uhr",
     title: "Speditionen, Fahrer, anklickbare 3D-LKWs, runde Lieferketten & neu gegliedertes 4-Tab-Baumenü",

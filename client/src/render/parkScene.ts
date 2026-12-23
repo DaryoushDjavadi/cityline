@@ -1393,28 +1393,42 @@ export class ParkScene {
       const gait = Math.floor(this.time * 5.5 + walker.id * 0.7);
       const pose = walker.state === "sit" ? "sit" : walker.state === "walk" ? (gait % 2 ? "walkL" : "walkR") : "idle";
       const at = this.visPose(walker, dt, player);
+      // 0.147: individualized stature, build & organic gait/reaction variations per park visitor
+      const wSeed = Math.abs((walker.id * 2654435761) | 0);
+      const isKid = wSeed % 6 === 0;
+      const wHeight = isKid ? 0.72 + ((wSeed % 9) / 100) : 0.87 + ((wSeed % 18) / 100);
+      const wWidth = 0.94 + (((wSeed >> 4) % 13) / 100);
+      const isEnergetic = isKid || wSeed % 7 === 0;
+      const lookSway = walker.state !== "walk" && walker.state !== "sit" ? Math.sin(this.time * 0.85 + walker.id * 1.1) * 0.26 : 0;
       const bob = walker.state === "walk" && !externalPeopleAnimated() ? Math.abs(Math.sin(this.time * Math.PI * 5.5 + walker.id)) * 0.07 : 0;
       this.dummy.position.set(at.x, walker.state === "sit" ? 0.0 : 0.08 + bob, at.z);
-      this.dummy.rotation.set(0, at.heading, 0);
-      this.dummy.scale.setScalar(0.92);
+      this.dummy.rotation.set(0, at.heading + lookSway, 0);
+      this.dummy.scale.set(wHeight * wWidth, wHeight, wHeight * wWidth);
       this.dummy.updateMatrix();
       if (this.externalVisitors) {
         const variant = personVariantIndex(walker.id);
-        // Walk frames follow ground speed (one stride cycle per ~1.2 m); queues and animal fans clap now and then.
-        const cycles = walker.speed * PARK_TILE / walkCycleDistance(0.92);
-        let logical: string = walker.state === "walk" ? "walk" : pose;
+        const cadence = isEnergetic ? 1.18 : (wSeed % 5 === 0 ? 0.84 : 1.0);
+        const cycles = (walker.speed * PARK_TILE / walkCycleDistance(wHeight)) * cadence;
+        let logical: string = walker.state === "walk" ? (isEnergetic && wSeed % 2 === 0 ? "run" : "walk") : pose;
         let phase = this.time * cycles + walker.id * 0.37;
         if (logical === "idle") {
           phase = this.time * 0.3 + walker.id * 0.37;
           if (at.wave) {
             logical = "cheer";
             phase = ((this.time + walker.id) % 9) / 1.6;
-          } else if ((walker.state === "queue" || walker.state === "look") && walker.id % 2 === 0) {
+          } else if (walker.state === "queue" || walker.state === "look") {
             const t = (this.time + walker.id * 3.1) % 11;
-            if (t < CHEER_SECONDS) {
+            if (isEnergetic && t < 1.25 && (walker.mood === "happy" || (typeof walker.mood === "number" && walker.mood >= 72))) {
+              logical = "jump";
+              phase = t / 1.25;
+            } else if (walker.id % 2 === 0 && t < CHEER_SECONDS) {
               logical = "cheer";
               phase = t / CHEER_SECONDS;
+            } else if (wSeed % 2 === 0) {
+              logical = "stand";
             }
+          } else if (wSeed % 2 === 0) {
+            logical = "stand";
           }
         }
         let key = personKey(personFrameKey(logical, phase), variant);
