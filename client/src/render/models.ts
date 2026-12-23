@@ -626,82 +626,133 @@ const CATALOG: Record<string, { height: number; parts: Part[] }> = {
   logistics: { height: 5.4, parts: logisticsDepotParts() },
   tierparkSmall: { height: 5.2, parts: tierparkParts() },
   cottage: {
-    height: 5.6,
+    height: 5.8,
     parts: dress([
-      box(0, 0.18, 0, 6.4, 0.36, 5.6, 0xb89668),
-      box(0, 1.7, 0, 5.5, 2.7, 4.7, 0xffe6c4),
-      ...pitch(0xe24a32),
-      box(0, 1.15, 2.4, 1.15, 1.9, 0.16, 0x6a4532),
-      box(-1.35, 2.05, 2.38, 0.9, 0.85, 0.12, WIN),
-      box(1.35, 2.05, 2.38, 0.9, 0.85, 0.12, WIN),
-      box(1.7, 4.55, 0.55, 0.45, 1.4, 0.45, 0x7a6c60),
+      box(0, 0.2, 0, 6.8, 0.4, 5.9, 0xa88f6e),
+      // Front stone step & small garden border
+      box(0, 0.16, 3.15, 1.8, 0.24, 0.65, 0xbdb19e),
+      box(-2.2, 0.22, 3.05, 1.6, 0.26, 0.55, 0x6f9852),
+      box(2.2, 0.22, 3.05, 1.6, 0.26, 0.55, 0x6f9852),
+      // Main plaster body + timber corner trim
+      box(0, 1.75, 0, 5.6, 2.75, 4.8, 0xffe6c4),
+      box(-2.78, 1.75, 2.38, 0.18, 2.75, 0.18, 0x7c5838),
+      box(2.78, 1.75, 2.38, 0.18, 2.75, 0.18, 0x7c5838),
+      ...pitch(0xd94d34, { width: 6.1, half: 2.55, wallTop: 3.15, eave: 0.34, angle: 0.56, ridgeColor: 0x9c3220 }),
+      // Cozy roof dormer
+      box(0, 3.95, 1.45, 1.55, 0.95, 1.25, 0xf8e2be),
+      box(0, 4.46, 1.48, 1.85, 0.22, 1.48, 0x9c3220),
+      box(0, 3.96, 2.1, 0.95, 0.58, 0.08, WIN),
+      // Door with porch canopy
+      box(0, 1.18, 2.44, 1.18, 1.92, 0.16, 0x633e28),
+      box(0, 2.28, 2.68, 1.75, 0.16, 0.68, 0x9c3220),
+      // Framed windows + flower boxes
+      box(-1.55, 2.05, 2.43, 1.05, 0.95, 0.1, 0xf6efe2),
+      box(-1.55, 2.05, 2.47, 0.86, 0.78, 0.08, WIN),
+      box(-1.55, 1.5, 2.55, 1.08, 0.2, 0.24, 0x7c5838),
+      box(-1.55, 1.64, 2.56, 0.92, 0.16, 0.18, 0xd85b48),
+      box(1.55, 2.05, 2.43, 1.05, 0.95, 0.1, 0xf6efe2),
+      box(1.55, 2.05, 2.47, 0.86, 0.78, 0.08, WIN),
+      box(1.55, 1.5, 2.55, 1.08, 0.2, 0.24, 0x7c5838),
+      box(1.55, 1.64, 2.56, 0.92, 0.16, 0.18, 0xe8b448),
+      // Brick chimney with cap
+      box(1.75, 4.6, 0.45, 0.55, 1.55, 0.55, 0x8a5244),
+      box(1.75, 5.42, 0.45, 0.72, 0.16, 0.72, 0x5c4c42),
     ], { floors: 1 }),
   },
   apartments: {
-    height: 9.4,
+    height: 9.6,
     parts: dress([
-      box(0, 0.2, 0, 7.6, 0.4, 6.4, 0x7d7468),
-      box(0, 4.4, 0, 7.1, 8, 5.8, 0xf3d8b4),
-      box(0, 2.3, 2.95, 6.4, 0.16, 0.18, 0xb7aa96),
-      box(0, 4.5, 2.95, 6.4, 0.16, 0.18, 0xb7aa96),
-      box(0, 6.7, 2.95, 6.4, 0.16, 0.18, 0xb7aa96),
-      box(-1.7, 5.3, 2.96, 1.15, 4.2, 0.1, WIN),
-      box(0, 5.5, 2.96, 1.15, 3.8, 0.1, WIN),
-      box(1.7, 5.3, 2.96, 1.15, 4.2, 0.1, WIN),
-      box(0, 8.6, 0, 7.5, 0.35, 6.2, 0x8a6a52),
-      box(-3.15, 2.2, 0, 0.7, 4, 1.4, 0xc4b8a4),
-    ], { door: { x: 0, z: 2.95 } }),
+      box(0, 0.22, 0, 7.8, 0.44, 6.6, 0x7d7468),
+      box(0, 4.45, 0, 7.2, 8.1, 5.9, 0xf3d8b4),
+      // Floor belt courses
+      box(0, 2.35, 2.98, 7.36, 0.18, 0.2, 0xb7aa96),
+      box(0, 4.55, 2.98, 7.36, 0.18, 0.2, 0xb7aa96),
+      box(0, 6.75, 2.98, 7.36, 0.18, 0.2, 0xb7aa96),
+      // Small projecting balconies with dark metal railings
+      box(-1.85, 4.48, 3.32, 1.75, 0.14, 0.72, 0xd4c8b4),
+      box(-1.85, 4.92, 3.64, 1.72, 0.62, 0.08, 0x3b444b),
+      box(1.85, 6.68, 3.32, 1.75, 0.14, 0.72, 0xd4c8b4),
+      box(1.85, 7.12, 3.64, 1.72, 0.62, 0.08, 0x3b444b),
+      box(-1.85, 5.35, 2.98, 1.18, 4.2, 0.1, WIN),
+      box(0, 5.55, 2.98, 1.18, 3.8, 0.1, WIN),
+      box(1.85, 5.35, 2.98, 1.18, 4.2, 0.1, WIN),
+      // Cornice, parapet & rooftop skylight + chimney
+      box(0, 8.65, 0, 7.65, 0.36, 6.35, 0x8a6a52),
+      box(0, 8.95, 0, 7.2, 0.28, 5.9, 0xd8c9b0),
+      box(-1.4, 9.2, -0.5, 2.1, 0.42, 1.6, 0x607c92),
+      box(2.1, 9.35, -1.2, 0.6, 0.9, 0.6, 0x845448),
+      box(-3.2, 2.2, 0, 0.72, 4.1, 1.5, 0xc4b8a4),
+    ], { door: { x: 0, z: 2.98 } }),
   },
   tower: {
     height: 20.5,
     parts: dress([
-      box(0, 0.25, 0, 5.6, 0.5, 5.6, 0x5e6a72),
-      box(0, 8.6, 0, 4.7, 16.2, 4.7, 0xe8cba0),
-      box(0, 4, 2.4, 3.6, 0.18, 0.12, WIN),
-      box(0, 8, 2.4, 3.6, 0.18, 0.12, WIN),
-      box(0, 12, 2.4, 3.6, 0.18, 0.12, WIN),
-      box(0, 16, 2.4, 3.6, 0.18, 0.12, WIN),
-      box(-1.1, 8.6, 2.38, 0.7, 14.2, 0.08, WIN),
-      box(1.1, 8.6, 2.38, 0.7, 14.2, 0.08, WIN),
-      box(0, 17.1, 0, 5.2, 0.7, 5.2, 0x4d5960),
-      { shape: "cyl", x: 0, y: 19.2, z: 0, sx: 0.12, sy: 3.2, sz: 0.12, color: 0xd7dde2 },
-    ], { door: { x: 0, z: 2.4 } }),
+      box(0, 0.25, 0, 5.8, 0.5, 5.8, 0x5e6a72),
+      box(0, 1.6, 0, 5.4, 2.2, 5.4, 0xd8cdb8),
+      box(0, 9.1, 0, 4.75, 15.2, 4.75, 0xe8cba0),
+      box(0, 4.2, 2.42, 3.9, 0.2, 0.14, 0xb8a890),
+      box(0, 8.2, 2.42, 3.9, 0.2, 0.14, 0xb8a890),
+      box(0, 12.2, 2.42, 3.9, 0.2, 0.14, 0xb8a890),
+      box(0, 16.0, 2.42, 3.9, 0.2, 0.14, 0xb8a890),
+      box(-1.15, 9.2, 2.4, 0.76, 13.4, 0.08, WIN),
+      box(0, 9.2, 2.4, 0.76, 13.4, 0.08, WIN),
+      box(1.15, 9.2, 2.4, 0.76, 13.4, 0.08, WIN),
+      box(0, 17.05, 0, 5.3, 0.72, 5.3, 0x4d5960),
+      box(0, 17.75, 0, 3.2, 0.9, 3.2, 0x62707a),
+      { shape: "cyl", x: 0, y: 19.35, z: 0, sx: 0.12, sy: 2.8, sz: 0.12, color: 0xd7dde2 },
+    ], { door: { x: 0, z: 2.72 } }),
   },
   shop: {
-    height: 5.5,
+    height: 5.8,
     parts: dress([
-      box(0, 0.18, 0, 7.6, 0.36, 5.6, 0x8a8174),
-      box(0, 1.9, 0, 7.2, 3.1, 5.1, 0xfff0dc),
-      box(0, 1.85, 2.6, 4.6, 2.1, 0.12, WIN),
-      box(0, 3.15, 2.7, 5.4, 0.28, 1.3, 0xc44732),
-      box(0, 4.15, 0, 3.4, 0.9, 0.28, 0xe2b15a),
-      box(0, 0.85, 2.58, 1.3, 1.5, 0.12, 0x5c3a2a),
+      box(0, 0.18, 0, 7.8, 0.36, 5.8, 0x8a8174),
+      box(0, 1.95, 0, 7.3, 3.2, 5.2, 0xfff0dc),
+      // Shopfront display window + wooden surround
+      box(-0.9, 1.68, 2.63, 4.1, 1.95, 0.1, 0x5c3a2a),
+      box(-0.9, 1.68, 2.68, 3.7, 1.65, 0.08, WIN),
+      // Striped café/boutique awning
+      box(-2.2, 2.95, 2.95, 1.25, 0.24, 1.15, 0xc44732, { rx: 0.26 }),
+      box(-0.95, 2.95, 2.95, 1.25, 0.24, 1.15, 0xf6ecd8, { rx: 0.26 }),
+      box(0.3, 2.95, 2.95, 1.25, 0.24, 1.15, 0xc44732, { rx: 0.26 }),
+      box(1.55, 2.95, 2.95, 1.25, 0.24, 1.15, 0xf6ecd8, { rx: 0.26 }),
+      // Roofline signboard with golden Parkschild trim
+      box(0, 4.15, 1.85, 4.4, 0.92, 0.28, 0x2a5c46),
+      box(0, 4.15, 2.0, 4.0, 0.62, 0.08, 0xe2b15a),
+      // Recessed door
+      box(2.15, 1.12, 2.62, 1.28, 1.85, 0.12, 0x5c3a2a),
+      // Outdoor planter
+      box(3.1, 0.58, 2.9, 0.65, 0.5, 0.55, 0x9c6b42),
+      { shape: "sphere", x: 3.1, y: 1.05, z: 2.9, sx: 0.42, sy: 0.44, sz: 0.42, color: 0x5c8c48 },
     ], { eave: true, floors: 1 }),
   },
   office: {
     height: 13.2,
     parts: dress([
-      box(0, 0.3, 0, 7.2, 0.6, 7.2, 0x6a7378),
-      box(0, 1.5, 0, 6.8, 1.8, 6.8, 0xd9d3c8),
-      box(0, 7.2, 0, 5.2, 9.4, 5.2, 0xe6c8a0),
-      box(0, 4.2, 2.66, 4.2, 0.14, 0.1, WIN),
-      box(0, 6.6, 2.66, 4.2, 0.14, 0.1, WIN),
-      box(0, 9, 2.66, 4.2, 0.14, 0.1, WIN),
-      box(0, 11.4, 2.66, 4.2, 0.14, 0.1, WIN),
-      box(0, 12.15, 0, 5.8, 0.45, 5.8, 0x4e5960),
-    ], { door: { x: 0, z: 3.4, y: 1.35 }, floors: 4 }),
+      box(0, 0.3, 0, 7.4, 0.6, 7.4, 0x6a7378),
+      box(0, 1.55, 0, 6.9, 1.9, 6.9, 0xd9d3c8),
+      box(0, 7.25, 0, 5.3, 9.5, 5.3, 0xe6c8a0),
+      box(0, 4.2, 2.7, 4.4, 0.18, 0.14, 0x9a8c78),
+      box(0, 6.6, 2.7, 4.4, 0.18, 0.14, 0x9a8c78),
+      box(0, 9.0, 2.7, 4.4, 0.18, 0.14, 0x9a8c78),
+      box(0, 11.4, 2.7, 4.4, 0.18, 0.14, 0x9a8c78),
+      box(0, 7.6, 2.68, 3.9, 8.2, 0.08, WIN),
+      box(0, 12.2, 0, 5.9, 0.48, 5.9, 0x4e5960),
+      box(1.1, 12.75, -0.8, 1.6, 0.65, 1.4, 0x8d979e),
+    ], { door: { x: 0, z: 3.45, y: 1.35 }, floors: 4 }),
   },
   mall: {
-    height: 7.6,
+    height: 7.8,
     parts: dress([
-      box(0, 0.2, 0, 8.8, 0.4, 7.4, 0x8b8176),
-      box(0, 2.5, 0, 8.4, 4.2, 6.8, 0xf3e7ef),
-      box(0, 4.8, 0, 8.8, 0.45, 7.2, 0xc9b8d4),
-      box(0, 2.2, 3.5, 3.2, 2.6, 0.16, WIN),
-      box(-2.2, 3.4, 3.55, 0.35, 3.2, 0.35, 0xe2b15a),
-      box(2.2, 3.4, 3.55, 0.35, 3.2, 0.35, 0xe2b15a),
-      box(0, 5.7, 0, 4.2, 0.7, 0.25, 0xc44732),
-    ], { floors: 1 }),
+      box(0, 0.2, 0, 9.0, 0.4, 7.6, 0x8b8176),
+      box(0, 2.55, 0, 8.5, 4.3, 6.9, 0xf3e7ef),
+      box(0, 4.88, 0, 8.95, 0.46, 7.35, 0xc9b8d4),
+      // Grand glass atrium entrance + canopy
+      box(0, 2.25, 3.52, 3.6, 2.8, 0.16, WIN),
+      box(0, 3.72, 3.92, 4.4, 0.24, 1.15, 0x2f5a7a),
+      box(0, 4.45, 3.55, 3.8, 0.62, 0.18, 0xe2b15a),
+      // Rooftop glass barrel skylight
+      { shape: "cyl", x: 0, y: 5.45, z: 0, sx: 1.35, sy: 5.6, sz: 1.1, color: 0x8ec5e4, rz: Math.PI / 2 },
+    ], { floors: 2 }),
   },
   workshop: {
     height: 6.8,
@@ -784,49 +835,171 @@ const CATALOG: Record<string, { height: number; parts: Part[] }> = {
     ], { eave: true, floors: 1 }),
   },
   school: {
-    height: 6.8,
+    height: 7.6,
     parts: dress([
-      box(0, 0.18, 0, 8.4, 0.36, 6.2, 0x8a7560),
-      box(0, 2, 0, 8, 3.2, 5.6, 0xf2e4d4),
-      ...pitch(0xc46a4a, { width: 8.3, half: 2.8, wallTop: 3.6, eave: 0.35, angle: 0.5 }),
-      box(0, 1.2, 2.85, 1.6, 2, 0.14, 0x5c3a2a),
-      box(-2.4, 2.2, 2.85, 1.3, 1.1, 0.1, WIN),
-      box(2.4, 2.2, 2.85, 1.3, 1.1, 0.1, WIN),
-      { shape: "cyl", x: 3.4, y: 4.6, z: 0, sx: 0.08, sy: 2.4, sz: 0.08, color: 0x6e6258 },
+      // Stone plinth & front entrance steps
+      box(0, 0.2, 0, 8.8, 0.4, 6.6, 0x8c7c68),
+      box(0, 0.16, 3.52, 2.8, 0.24, 0.72, 0xbab09e),
+      box(0, 0.34, 3.32, 2.3, 0.2, 0.45, 0xc8bfae),
+      // Main cream schoolhouse body + slightly projecting center entrance wing
+      box(0, 2.15, 0, 8.2, 3.5, 5.7, 0xf4e6d2),
+      box(0, 2.3, 2.95, 2.6, 3.7, 0.48, 0xf8eedf),
+      // Terracotta pitched roof + warm ridge
+      ...pitch(0xc46042, { width: 8.65, half: 2.95, wallTop: 3.9, eave: 0.38, angle: 0.52, ridgeColor: 0x8e3c26 }),
+      // Entrance gable pediment
+      box(0, 4.35, 3.18, 2.9, 0.28, 0.55, 0x8e3c26),
+      // Two cozy roof dormers
+      box(-2.35, 4.55, 1.55, 1.25, 0.82, 1.1, 0xf4e6d2),
+      box(-2.35, 5.02, 1.58, 1.48, 0.2, 1.28, 0x8e3c26),
+      box(-2.35, 4.55, 2.12, 0.76, 0.48, 0.08, WIN),
+      box(2.35, 4.55, 1.55, 1.25, 0.82, 1.1, 0xf4e6d2),
+      box(2.35, 5.02, 1.58, 1.48, 0.2, 1.28, 0x8e3c26),
+      box(2.35, 4.55, 2.12, 0.76, 0.48, 0.08, WIN),
+      // Central Clock & Bell Tower
+      box(0, 5.55, 0.15, 1.55, 1.7, 1.55, 0xf4e6d2),
+      box(0, 6.42, 0.15, 1.78, 0.18, 1.78, 0x8c7c68),
+      // White clock face & dark hands on front and back
+      { shape: "cyl", x: 0, y: 5.72, z: 0.96, sx: 0.46, sy: 0.08, sz: 0.46, color: 0xfbf8f1, rx: Math.PI / 2 },
+      box(0, 5.84, 1.01, 0.07, 0.28, 0.05, 0x26282c),
+      box(0.11, 5.72, 1.01, 0.22, 0.06, 0.05, 0x26282c),
+      // Open belfry with golden school bell & steep spire
+      box(-0.56, 6.85, -0.42, 0.14, 0.78, 0.14, 0xf4e6d2),
+      box(0.56, 6.85, -0.42, 0.14, 0.78, 0.14, 0xf4e6d2),
+      box(-0.56, 6.85, 0.72, 0.14, 0.78, 0.14, 0xf4e6d2),
+      box(0.56, 6.85, 0.72, 0.14, 0.78, 0.14, 0xf4e6d2),
+      { shape: "cone", x: 0, y: 6.78, z: 0.15, sx: 0.24, sy: 0.36, sz: 0.24, color: 0xe2b15a },
+      { shape: "cone", x: 0, y: 7.72, z: 0.15, sx: 1.02, sy: 1.15, sz: 1.02, color: 0x3a5b4a },
+      // Double oak school door + portico canopy
+      box(0, 1.32, 3.22, 1.56, 2.05, 0.14, 0x5c3a24),
+      box(0, 2.48, 3.45, 2.05, 0.18, 0.65, 0x8e3c26),
+      // Framed classroom windows with sills
+      box(-2.65, 2.3, 2.88, 1.55, 1.35, 0.1, 0xfbf7ee),
+      box(-2.65, 2.3, 2.92, 1.32, 1.12, 0.08, WIN),
+      box(-2.65, 1.56, 2.96, 1.68, 0.14, 0.2, 0xbab09e),
+      box(2.65, 2.3, 2.88, 1.55, 1.35, 0.1, 0xfbf7ee),
+      box(2.65, 2.3, 2.92, 1.32, 1.12, 0.08, WIN),
+      box(2.65, 1.56, 2.96, 1.68, 0.14, 0.2, 0xbab09e),
+      // Schoolyard bench & flagpole (animated flag in BuildingAnimLayer!)
+      box(-3.2, 0.62, 3.45, 1.35, 0.14, 0.42, 0x8f5f38),
+      box(-3.2, 0.48, 3.45, 1.15, 0.28, 0.14, 0x4b5358),
+      { shape: "cyl", x: 3.55, y: 2.85, z: 3.25, sx: 0.07, sy: 5.3, sz: 0.07, color: 0xe6e0d4 },
+      { shape: "sphere", x: 3.55, y: 5.54, z: 3.25, sx: 0.13, sy: 0.13, sz: 0.13, color: 0xe2b15a },
     ], { floors: 1 }),
   },
   clinic: {
-    height: 7.2,
+    height: 7.8,
     parts: dress([
-      box(0, 0.2, 0, 7.4, 0.4, 6.4, 0xb7c0c4),
-      box(0, 2.6, 0, 6.8, 4.4, 5.8, 0xf7f8f8),
-      box(0, 5.1, 0, 7.2, 0.4, 6.2, 0xd5dbde),
-      box(0, 6.1, 0, 0.45, 1.6, 0.2, 0xc44732),
-      box(0, 6.1, 0, 1.6, 0.45, 0.2, 0xc44732),
-      box(0, 2, 2.95, 2.2, 2.2, 0.12, WIN),
-    ], { floors: 1 }),
+      // Clean medical plinth & ambulance driveway apron
+      box(0, 0.2, 0, 8.2, 0.4, 6.8, 0xb4bfc5),
+      box(0, 0.12, 3.65, 4.2, 0.18, 1.2, 0x9aa4aa),
+      // Main bright cream-white hospital building + recessed mint-grey facade bands
+      box(0, 2.85, -0.25, 7.6, 4.9, 5.8, 0xf8f9f7),
+      box(0, 2.85, 2.68, 7.72, 0.22, 0.12, 0xc7d6d2),
+      box(0, 4.85, 2.68, 7.72, 0.22, 0.12, 0xc7d6d2),
+      // Emergency entrance canopy + support pillars + turquoise header
+      box(0, 2.55, 3.35, 3.4, 0.26, 1.55, 0xe8eff0),
+      box(0, 2.74, 4.08, 3.2, 0.28, 0.14, 0x2c8c78),
+      box(-1.45, 1.4, 3.92, 0.22, 2.15, 0.22, 0xd8e0e2),
+      box(1.45, 1.4, 3.92, 0.22, 2.15, 0.22, 0xd8e0e2),
+      // Automatic glass sliding entrance doors
+      box(0, 1.45, 2.7, 2.1, 2.1, 0.14, 0x456b7e),
+      box(0, 1.45, 2.74, 1.85, 1.85, 0.08, WIN),
+      // Patient ward window rows
+      box(-2.5, 1.75, 2.7, 1.45, 1.1, 0.08, WIN),
+      box(2.5, 1.75, 2.7, 1.45, 1.1, 0.08, WIN),
+      box(-2.5, 3.85, 2.7, 1.45, 1.15, 0.08, WIN),
+      box(0, 4.18, 2.72, 1.58, 1.42, 0.08, 0xffffff),
+      box(2.5, 3.85, 2.7, 1.45, 1.15, 0.08, WIN),
+      // Crisp Red Cross emblem on front facade & rooftop beacon sign
+      box(0, 4.18, 2.78, 0.34, 1.08, 0.12, 0xd23a2c),
+      box(0, 4.18, 2.78, 1.08, 0.34, 0.12, 0xd23a2c),
+      // Roof parapet, HVAC units & circular Helipad with white "H"
+      box(0, 5.45, -0.25, 8.0, 0.38, 6.2, 0xd4dcdf),
+      box(-2.6, 5.82, -1.8, 1.35, 0.55, 1.1, 0xa8b3b8),
+      { shape: "cyl", x: 1.35, y: 5.68, z: -0.3, sx: 1.65, sy: 0.12, sz: 1.65, color: 0x5c676e },
+      { shape: "cyl", x: 1.35, y: 5.74, z: -0.3, sx: 1.42, sy: 0.06, sz: 1.42, color: 0xe6c15a },
+      { shape: "cyl", x: 1.35, y: 5.76, z: -0.3, sx: 1.24, sy: 0.06, sz: 1.24, color: 0x5c676e },
+      // Helipad "H"
+      box(0.95, 5.8, -0.3, 0.22, 0.06, 1.25, 0xf8f9f7),
+      box(1.75, 5.8, -0.3, 0.22, 0.06, 1.25, 0xf8f9f7),
+      box(1.35, 5.8, -0.3, 0.78, 0.06, 0.22, 0xf8f9f7),
+      // Elevated Red Cross rooftop sign
+      box(-2.1, 6.52, 1.7, 1.75, 1.45, 0.22, 0xf8f9f7),
+      box(-2.1, 6.52, 1.82, 0.36, 1.05, 0.1, 0xd23a2c),
+      box(-2.1, 6.52, 1.82, 1.05, 0.36, 0.1, 0xd23a2c),
+    ], { floors: 2 }),
   },
   police: {
-    height: 8.4,
+    height: 8.6,
     parts: dress([
-      box(0, 0.2, 0, 7.2, 0.4, 6.2, 0x3a4a5c),
-      box(-0.6, 2.2, 0, 5.4, 3.6, 5.4, 0x355f86),
-      box(2.3, 3.4, 0, 2.2, 6, 2.4, 0x2a4c70),
-      box(2.3, 6.6, 0, 2.6, 0.4, 2.8, 0xe2b15a),
-      box(0, 1.3, 2.75, 1.5, 2.1, 0.12, 0x1d3044),
-      box(-1.8, 2.4, 2.75, 1, 1.3, 0.1, WIN),
-    ], { frontWin: [1.3], eave: true, floors: 1 }),
+      // Granite base & civic steps
+      box(0, 0.24, 0, 8.2, 0.48, 6.6, 0x3b4858),
+      box(0, 0.18, 3.55, 3.1, 0.24, 0.76, 0x9aa4ae),
+      box(0, 0.38, 3.35, 2.6, 0.2, 0.48, 0xb0bac2),
+      // Main slate-blue civic precinct + sandstone trim
+      box(-0.65, 2.55, 0, 6.2, 4.2, 5.7, 0x335c84),
+      box(-0.65, 4.78, 0, 6.6, 0.34, 6.1, 0xd8d0be),
+      box(-0.65, 5.08, 0, 6.0, 0.32, 5.5, 0x2a4868),
+      box(-0.65, 5.34, -0.3, 2.4, 0.28, 1.8, 0x7ab4d4),
+      // Classic 4-column sandstone portico + triangular pediment
+      box(-2.05, 2.25, 3.12, 0.32, 3.4, 0.32, 0xe8e0cf),
+      box(-1.15, 2.25, 3.12, 0.32, 3.4, 0.32, 0xe8e0cf),
+      box(-0.15, 2.25, 3.12, 0.32, 3.4, 0.32, 0xe8e0cf),
+      box(0.75, 2.25, 3.12, 0.32, 3.4, 0.32, 0xe8e0cf),
+      box(-0.65, 4.12, 3.14, 3.35, 0.34, 0.78, 0xe8e0cf),
+      box(-0.65, 4.52, 3.14, 2.4, 0.44, 0.66, 0x264666),
+      // Gold-and-blue Police badge emblem over portico
+      box(-0.65, 4.52, 3.5, 0.72, 0.72, 0.1, 0xe2b15a),
+      box(-0.65, 4.52, 3.56, 0.46, 0.48, 0.08, 0x1e3f64),
+      // Recessed civic doorway & framed windows
+      box(-0.65, 1.48, 2.88, 1.45, 2.15, 0.14, 0x1b2d42),
+      box(-2.8, 2.65, 2.9, 1.05, 1.35, 0.08, WIN),
+      box(1.45, 2.65, 2.9, 1.05, 1.35, 0.08, WIN),
+      // Side watchtower / dispatch wing with cornice & roof beacon bar
+      box(2.75, 3.75, -0.2, 2.35, 6.6, 2.8, 0x27496c),
+      box(2.75, 7.22, -0.2, 2.75, 0.38, 3.2, 0xe2b15a),
+      box(2.75, 5.75, 1.24, 1.35, 1.15, 0.1, WIN),
+      box(2.75, 7.52, -0.2, 1.35, 0.22, 0.44, 0x2a3440),
+      // Flagpole (animated flag in BuildingAnimLayer!)
+      { shape: "cyl", x: -3.45, y: 2.85, z: 3.15, sx: 0.07, sy: 5.2, sz: 0.07, color: 0xe6e0d4 },
+      { shape: "sphere", x: -3.45, y: 5.5, z: 3.15, sx: 0.13, sy: 0.13, sz: 0.13, color: 0xe2b15a },
+    ], { floors: 1 }),
   },
   fire: {
-    height: 8.2,
+    height: 8.6,
     parts: dress([
-      box(0, 0.2, 0, 8, 0.4, 6.4, 0x6a4038),
-      box(0, 2.2, 0, 7.6, 3.6, 5.8, 0xc44732),
-      box(-1.5, 1.4, 2.95, 1.8, 2.1, 0.12, 0xd8dde2),
-      box(1.2, 1.4, 2.95, 1.8, 2.1, 0.12, 0xd8dde2),
-      box(3.1, 3.6, -0.6, 1.5, 6.4, 1.5, 0x9a3424),
-      box(3.1, 7, -0.6, 2, 0.4, 2, 0xf0e2c8),
-    ], { frontWin: [-0.2], eave: true, floors: 1 }),
+      // Concrete apron & stone plinth
+      box(0, 0.2, 0, 8.6, 0.4, 6.8, 0x6b5148),
+      box(0, 0.1, 3.65, 7.6, 0.16, 1.15, 0x8e9398),
+      // Brick-red main firehouse + cream stone cornice
+      box(-0.55, 2.45, 0, 7.0, 4.1, 5.9, 0xc44330),
+      box(-0.55, 4.66, 0, 7.45, 0.36, 6.35, 0xf2e4cc),
+      // Two wide glazed roller-shutter bay doors with red/white warning posts
+      box(-2.15, 1.55, 2.98, 2.15, 2.35, 0.14, 0xd9e0e5),
+      box(-2.15, 2.15, 3.05, 1.82, 0.62, 0.06, WIN),
+      box(-2.15, 1.35, 3.04, 1.98, 0.08, 0.06, 0xa8b2b8),
+      box(-2.15, 0.9, 3.04, 1.98, 0.08, 0.06, 0xa8b2b8),
+      box(0.85, 1.55, 2.98, 2.15, 2.35, 0.14, 0xd9e0e5),
+      box(0.85, 2.15, 3.05, 1.82, 0.62, 0.06, WIN),
+      box(0.85, 1.35, 3.04, 1.98, 0.08, 0.06, 0xa8b2b8),
+      box(0.85, 0.9, 3.04, 1.98, 0.08, 0.06, 0xa8b2b8),
+      // Red/white bay surround posts + canopy
+      box(-3.36, 1.55, 3.02, 0.22, 2.4, 0.22, 0xf6efe2),
+      box(-0.65, 1.55, 3.02, 0.28, 2.4, 0.22, 0xf6efe2),
+      box(2.06, 1.55, 3.02, 0.22, 2.4, 0.22, 0xf6efe2),
+      box(-0.65, 2.95, 3.32, 5.9, 0.22, 0.88, 0x8f2c1f),
+      // Upper dorm windows
+      box(-2.15, 3.78, 2.98, 1.45, 0.88, 0.08, WIN),
+      box(0.85, 3.78, 2.98, 1.45, 0.88, 0.08, WIN),
+      // Classic tall hose-drying tower with vertical slits, lookout & hipped crown
+      box(3.15, 3.95, -0.55, 1.78, 7.1, 1.78, 0x9c3222),
+      box(3.15, 4.1, 0.36, 0.22, 2.6, 0.08, 0x3b221c),
+      box(3.15, 6.25, 0.36, 1.05, 0.95, 0.08, WIN),
+      box(3.15, 7.62, -0.55, 2.2, 0.36, 2.2, 0xf2e4cc),
+      { shape: "cone", x: 3.15, y: 8.22, z: -0.55, sx: 1.38, sy: 0.9, sz: 1.38, color: 0x5d281f },
+      // Roof beacon bar mount (pulsing blue lights in BuildingAnimLayer!)
+      box(-0.55, 4.96, 1.65, 1.45, 0.22, 0.44, 0x2b323a),
+    ], { floors: 1 }),
   },
   park: {
     height: 3.6,
@@ -1451,42 +1624,71 @@ function tvTowerParts(): Part[] {
 }
 
 function harborParts(): Part[] {
-  const stone = 0xc5c8cc;
-  const stoneDark = 0xa8adb4;
-  const wood = 0xd4a56a;
-  const woodDark = 0xb8884c;
-  // Compact shore pad + long pier into +z (sea). Used only until Kenney harbor bakes.
-  return [
-    box(0, 0.16, -0.35, 8.4, 0.34, 3.6, stone),
-    box(0, 0.36, -0.2, 8.0, 0.1, 3.2, stoneDark),
-    box(-2.35, 1.65, -0.55, 4.0, 2.4, 3.2, 0xf3ece0),
-    ...pitch(0xc44732, { width: 4.4, half: 1.65, wallTop: 2.85, eave: 0.3, angle: 0.5, x: -2.35, z: -0.55, ridgeColor: 0x8a2e22 }),
-    box(-2.35, 1.85, 1.08, 1.6, 1.1, 0.08, WIN),
-    box(-1.55, 0.95, 1.1, 0.85, 1.4, 0.1, 0x6a4a32),
-    { shape: "cyl", x: 3.15, y: 2.55, z: -0.4, sx: 0.5, sy: 4.6, sz: 0.5, color: 0xf7f4ee },
-    { shape: "cyl", x: 3.15, y: 1.35, z: -0.4, sx: 0.56, sy: 0.22, sz: 0.56, color: 0xe23b32 },
-    { shape: "cyl", x: 3.15, y: 2.15, z: -0.4, sx: 0.56, sy: 0.22, sz: 0.56, color: 0xe23b32 },
-    box(3.15, 5.05, -0.4, 1.3, 0.55, 1.3, 0xe23b32),
-    { shape: "cyl", x: 3.15, y: 5.75, z: -0.4, sx: 0.06, sy: 0.7, sz: 0.06, color: 0xf7f4ee },
-    box(0, 0.22, 5.6, 4.4, 0.24, 11.6, wood),
-    box(0, 0.12, 10.8, 4.8, 0.14, 1.6, woodDark),
-    box(-2.05, 0.45, 5.2, 0.14, 0.34, 10.4, woodDark),
-    box(2.05, 0.45, 5.2, 0.14, 0.34, 10.4, woodDark),
-    { shape: "cyl", x: -1.8, y: -0.42, z: 2.8, sx: 0.14, sy: 1.45, sz: 0.14, color: 0x8a6a48 },
-    { shape: "cyl", x: 1.8, y: -0.42, z: 2.8, sx: 0.14, sy: 1.45, sz: 0.14, color: 0x8a6a48 },
-    { shape: "cyl", x: -1.8, y: -0.5, z: 6.0, sx: 0.14, sy: 1.6, sz: 0.14, color: 0x8a6a48 },
-    { shape: "cyl", x: 1.8, y: -0.5, z: 6.0, sx: 0.14, sy: 1.6, sz: 0.14, color: 0x8a6a48 },
-    { shape: "cyl", x: -1.8, y: -0.58, z: 9.4, sx: 0.16, sy: 1.75, sz: 0.16, color: 0x8a6a48 },
-    { shape: "cyl", x: 1.8, y: -0.58, z: 9.4, sx: 0.16, sy: 1.75, sz: 0.16, color: 0x8a6a48 },
-    box(2.5, 0.78, 3.4, 1.7, 1.05, 1.05, 0xe23b32),
-    box(2.5, 1.85, 3.4, 1.7, 1.05, 1.05, 0x2f6fbe),
-    box(-2.5, 0.72, 3.6, 1.7, 0.95, 1.05, 0x2f9a55),
-    box(-2.5, 1.7, 3.6, 1.7, 0.95, 1.05, 0xe23b32),
-    box(2.5, 0.78, 6.8, 1.55, 1.0, 1.0, 0xf0c12e),
-    { shape: "cyl", x: 0.1, y: -0.05, z: 12.2, sx: 0.26, sy: 0.65, sz: 0.26, color: 0xe23b32 },
-    { shape: "cyl", x: 0.1, y: 0.4, z: 12.2, sx: 0.4, sy: 0.2, sz: 0.4, color: 0xf7f4ee },
-    { shape: "cyl", x: 0.1, y: 0.9, z: 12.2, sx: 0.05, sy: 0.85, sz: 0.05, color: 0xf7f4ee },
+  const stone = 0xc3c6c9;
+  const stoneDark = 0x9ea4ab;
+  const wood = 0xcf9e64;
+  const woodDark = 0x8f663c;
+  const steel = 0x3a4854;
+  const parts: Part[] = [
+    // Massive stone & timber shore quay
+    box(0, 0.2, -0.35, 9.2, 0.42, 4.2, stone),
+    box(0, 0.44, -0.2, 8.8, 0.12, 3.8, stoneDark),
+    // Yellow/dark safety edge along the waterfront quay
+    box(0, 0.48, 1.68, 9.1, 0.1, 0.18, 0xe2b15a),
+    // Warm harbor warehouse & harbormaster office on land side
+    box(-2.4, 1.85, -0.65, 4.3, 2.7, 3.3, 0xf2e8d8),
+    ...pitch(0xb94a36, { width: 4.7, half: 1.72, wallTop: 3.2, eave: 0.34, angle: 0.5, x: -2.4, z: -0.65, ridgeColor: 0x7f2d20 }),
+    box(-3.15, 1.4, 1.04, 1.65, 1.9, 0.12, 0xd4dbe0), // Warehouse roller shutter
+    box(-1.2, 1.95, 1.04, 1.4, 1.05, 0.08, WIN),       // Harbormaster office window
+    box(-1.2, 1.05, 1.06, 0.78, 1.25, 0.1, 0x5c3a24),  // Office door
+    box(-2.4, 0.56, 1.38, 4.2, 0.22, 0.72, 0xa89b86),  // Loading apron
+    // Land-facing (-z) warehouse facade details so harbor looks great from 360°
+    box(-3.2, 1.45, -2.33, 1.45, 1.75, 0.1, 0x5c3a24),
+    box(-3.2, 2.45, -2.52, 1.75, 0.14, 0.52, 0x7f2d20),
+    box(-1.35, 1.85, -2.33, 1.25, 0.95, 0.08, WIN),
+    box(-2.4, 1.85, -2.32, 4.35, 0.16, 0.1, 0xd8cbb4),
+    // Red-and-white harbor lighthouse with lantern room
+    { shape: "cyl", x: 3.45, y: 2.65, z: -0.55, sx: 0.56, sy: 4.8, sz: 0.56, color: 0xf7f4ee },
+    { shape: "cyl", x: 3.45, y: 1.4, z: -0.55, sx: 0.62, sy: 0.45, sz: 0.62, color: 0xd23a2c },
+    { shape: "cyl", x: 3.45, y: 2.55, z: -0.55, sx: 0.6, sy: 0.45, sz: 0.6, color: 0xd23a2c },
+    { shape: "cyl", x: 3.45, y: 3.7, z: -0.55, sx: 0.58, sy: 0.45, sz: 0.58, color: 0xd23a2c },
+    { shape: "cyl", x: 3.45, y: 5.28, z: -0.55, sx: 0.48, sy: 0.62, sz: 0.48, color: 0xffe69c },
+    { shape: "cone", x: 3.45, y: 5.9, z: -0.55, sx: 0.68, sy: 0.68, sz: 0.68, color: 0xd23a2c },
+    // Long timber pier extending into +z (sea)
+    box(0, 0.28, 6.2, 5.2, 0.28, 12.2, wood),
+    box(0, 0.18, 11.8, 5.6, 0.18, 1.8, woodDark),
+    box(-2.45, 0.56, 5.9, 0.16, 0.42, 11.2, woodDark),
+    box(2.45, 0.56, 5.9, 0.16, 0.42, 11.2, woodDark),
+    // Sturdy steel crane portal pedestal at (-1.65, y=0..3.3, z=3.2) — animated slewing crane sits on top!
+    box(-2.45, 1.75, 2.45, 0.34, 3.0, 0.34, steel),
+    box(-0.85, 1.75, 2.45, 0.34, 3.0, 0.34, steel),
+    box(-2.45, 1.75, 3.95, 0.34, 3.0, 0.34, steel),
+    box(-0.85, 1.75, 3.95, 0.34, 3.0, 0.34, steel),
+    box(-1.65, 3.15, 3.2, 2.05, 0.34, 1.95, 0x4c5d6b),
+    { shape: "cyl", x: -1.65, y: 3.4, z: 3.2, sx: 0.68, sy: 0.26, sz: 0.68, color: 0x2f3b45 },
+    // Warm-colored container stacks & wooden cargo crates on quay and pier
+    box(1.55, 0.96, 3.2, 1.65, 1.08, 2.5, 0xc84a36),  // Terracotta container
+    box(1.55, 2.06, 3.2, 1.65, 1.08, 2.5, 0x35648c),  // Harbor blue container
+    box(1.55, 0.96, 6.4, 1.65, 1.08, 2.4, 0xdfac3e),  // Mustard container
+    box(1.55, 2.06, 6.4, 1.65, 1.08, 2.4, 0x3c7d55),  // Forest green container
+    box(-1.55, 0.88, 6.6, 1.5, 0.95, 2.2, 0xc84a36),
+    box(-1.45, 0.72, 9.2, 1.1, 0.68, 1.1, 0xb8864c),  // Wooden cargo crate
+    box(-0.35, 0.66, 9.5, 0.85, 0.56, 0.85, 0xc99a5e),
+    // Red/white channel beacon buoy off the pier tip
+    { shape: "cyl", x: 0.15, y: 0.0, z: 13.0, sx: 0.32, sy: 0.72, sz: 0.32, color: 0xd23a2c },
+    { shape: "cyl", x: 0.15, y: 0.52, z: 13.0, sx: 0.44, sy: 0.2, sz: 0.44, color: 0xf7f4ee },
+    { shape: "cyl", x: 0.15, y: 1.05, z: 13.0, sx: 0.06, sy: 0.85, sz: 0.06, color: 0xf7f4ee },
   ];
+  // Timber pier pilings + cast-iron mooring bollards
+  for (const pz of [2.6, 5.6, 8.6, 11.4]) {
+    parts.push(
+      { shape: "cyl", x: -2.2, y: -0.45, z: pz, sx: 0.18, sy: 1.65, sz: 0.18, color: 0x6f5134 },
+      { shape: "cyl", x: 2.2, y: -0.45, z: pz, sx: 0.18, sy: 1.65, sz: 0.18, color: 0x6f5134 },
+      { shape: "cyl", x: -2.22, y: 0.58, z: pz + 0.4, sx: 0.14, sy: 0.36, sz: 0.14, color: 0x262c32 },
+      { shape: "cyl", x: 2.22, y: 0.58, z: pz + 0.4, sx: 0.14, sy: 0.36, sz: 0.14, color: 0x262c32 },
+    );
+  }
+  return parts;
 }
 
 function airportParts(): Part[] {

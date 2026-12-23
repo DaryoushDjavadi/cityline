@@ -3,8 +3,10 @@ import {
   cellCoords,
   cellToWorld,
   cityGroundY,
+  HARBOR_SEA_PUSH,
   logisticsOf,
   ServiceKind,
+  waterDir,
   Zone,
   type CityState,
 } from "../../../shared/src/index.ts";
@@ -18,6 +20,26 @@ interface Spot {
   phase: number;
 }
 
+interface HarborSpot extends Spot {
+  facing: number;
+}
+
+interface FlagSpot {
+  x: number;
+  y: number;
+  z: number;
+  phase: number;
+  color: number;
+}
+
+interface SirenSpot {
+  x: number;
+  y: number;
+  z: number;
+  phase: number;
+  pairIndex: number;
+}
+
 interface SmokeStack {
   x: number;
   y: number;
@@ -28,56 +50,52 @@ interface SmokeStack {
 
 const MAX_WINDMILLS = 48;
 const MAX_MINES = 32;
-const MAX_DEPOTS = 32;
+const MAX_DEPOTS = 24;
 const MAX_AIRPORTS = 8;
-const MAX_SMOKE_PUFFS = 128;
+const MAX_HARBORS = 12;
+const MAX_FLAGS = 64;
+const MAX_SIRENS = 64;
+const MAX_SMOKE_PUFFS = 120;
+
+const CRANE_JIB_REACH = 4.65;
+const CRANE_JIB_TIP_Y = 3.55;
 
 function buildWindmillRotorGeo(): THREE.BufferGeometry {
   const parts: Part[] = [
-    { shape: "cyl", x: 0, y: 0, z: 0, sx: 0.22, sy: 0.28, sz: 0.22, color: 0x5c463c, rx: Math.PI / 2 },
+    { shape: "cyl", x: 0, y: 0, z: 0, sx: 0.16, sy: 0.24, sz: 0.16, color: 0x3b444c, rx: Math.PI / 2 },
   ];
-  for (let i = 0; i < 4; i += 1) {
-    const a = (i * Math.PI) / 2;
-    const ca = Math.cos(a);
-    const sa = Math.sin(a);
-    // Wooden spar
-    parts.push(box(ca * 0.9, sa * 0.9, 0.04, 1.8, 0.1, 0.07, 0x7a512d, { rz: a }));
-    // Cream wooden/canvas sail blade offset slightly to one side of the spar
-    parts.push(box(ca * 1.15 - sa * 0.18, sa * 1.15 + ca * 0.18, 0.07, 1.25, 0.36, 0.04, 0xf2e8cf, { rz: a }));
-    parts.push(box(ca * 1.15 - sa * 0.18, sa * 1.15 + ca * 0.18, 0.09, 1.22, 0.06, 0.04, 0xb54b38, { rz: a }));
+  const blades = 6;
+  for (let i = 0; i < blades; i += 1) {
+    const a = (i / blades) * Math.PI * 2;
+    const cx = Math.cos(a) * 0.74;
+    const cy = Math.sin(a) * 0.74;
+    parts.push(box(cx, cy, 0, 1.18, 0.22, 0.05, i % 2 === 0 ? 0xf2e8d4 : 0xdfd3bc, { rz: a }));
   }
   return compose(parts);
 }
 
 function buildMineWheelGeo(): THREE.BufferGeometry {
-  const steel = 0x3b434b;
-  const rim = 0xc97b3b;
   const parts: Part[] = [
-    { shape: "cyl", x: 0, y: 0, z: 0, sx: 0.22, sy: 0.32, sz: 0.22, color: steel, rx: Math.PI / 2 },
+    { shape: "cyl", x: 0, y: 0, z: 0, sx: 0.22, sy: 0.28, sz: 0.22, color: 0x262c32, rx: Math.PI / 2 },
   ];
-  const r = 1.05;
-  const segs = 12;
-  for (let i = 0; i < segs; i += 1) {
-    const a = (i / segs) * Math.PI * 2;
-    parts.push(box(Math.cos(a) * r, Math.sin(a) * r, 0, 0.14, 0.6, 0.16, rim, { rz: a }));
-  }
-  for (let i = 0; i < 6; i += 1) {
-    const a = (i / 6) * Math.PI;
-    parts.push(box(0, 0, 0, r * 2, 0.1, 0.1, steel, { rz: a }));
+  const spokes = 8;
+  for (let i = 0; i < spokes; i += 1) {
+    const a = (i / spokes) * Math.PI * 2;
+    const r = 0.56;
+    parts.push(box(Math.cos(a) * r, Math.sin(a) * r, 0, 1.12, 0.09, 0.1, 0x3e4750, { rz: a }));
+    const rimA = a + Math.PI / spokes;
+    parts.push(box(Math.cos(rimA) * 1.1, Math.sin(rimA) * 1.1, 0, 0.88, 0.12, 0.16, 0x525d66, { rz: rimA + Math.PI / 2 }));
   }
   return compose(parts);
 }
 
 function buildOreCartGeo(): THREE.BufferGeometry {
   const parts: Part[] = [
-    // Iron mine cart tub
     box(0, 0.48, 0, 0.88, 0.52, 1.18, 0x454c54),
     box(0, 0.74, 0, 0.96, 0.08, 1.26, 0x626c75),
-    // Heaped iron & copper-tinted ore
     { shape: "sphere", x: 0, y: 0.82, z: -0.15, sx: 0.34, sy: 0.26, sz: 0.38, color: 0x3a3735 },
     { shape: "sphere", x: 0.14, y: 0.84, z: 0.2, sx: 0.28, sy: 0.24, sz: 0.32, color: 0x8b6246 },
     { shape: "sphere", x: -0.16, y: 0.8, z: 0.18, sx: 0.25, sy: 0.22, sz: 0.28, color: 0x52565c },
-    // 4 steel wheels
     { shape: "cyl", x: -0.42, y: 0.18, z: -0.36, sx: 0.18, sy: 0.12, sz: 0.18, color: 0x24282c, rz: Math.PI / 2 },
     { shape: "cyl", x: 0.42, y: 0.18, z: -0.36, sx: 0.18, sy: 0.12, sz: 0.18, color: 0x24282c, rz: Math.PI / 2 },
     { shape: "cyl", x: -0.42, y: 0.18, z: 0.36, sx: 0.18, sy: 0.12, sz: 0.18, color: 0x24282c, rz: Math.PI / 2 },
@@ -87,7 +105,6 @@ function buildOreCartGeo(): THREE.BufferGeometry {
 }
 
 function buildBarrierArmGeo(): THREE.BufferGeometry {
-  // Pivot at (0, 0, 0); extends along -X across the Spedition driveway
   const parts: Part[] = [
     box(-0.35, 0, 0, 0.65, 0.14, 0.12, 0xc84032),
     box(-1.0, 0, 0, 0.65, 0.14, 0.12, 0xf2e8cf),
@@ -107,6 +124,59 @@ function buildRadarDishGeo(): THREE.BufferGeometry {
   ]);
 }
 
+/** Studio slewing harbor crane turret + angled lattice jib boom + counterweight (pivot at base y=0). */
+function buildHarborCraneGeo(): THREE.BufferGeometry {
+  const yellow = 0xe8a82e;
+  const yellowDark = 0xc6861c;
+  const dark = 0x2d3740;
+  return compose([
+    // Slewing ring & machinery house
+    { shape: "cyl", x: 0, y: 0.18, z: 0, sx: 0.62, sy: 0.36, sz: 0.62, color: dark },
+    box(0, 0.85, -0.15, 1.48, 1.15, 2.05, yellow),
+    box(0, 1.48, -0.15, 1.56, 0.16, 2.15, yellowDark),
+    // Glazed operator cab at front-right
+    box(0.45, 0.92, 0.82, 0.72, 0.92, 0.78, 0x76b2d4),
+    box(0.45, 1.42, 0.82, 0.78, 0.12, 0.84, yellowDark),
+    // Rear dark concrete counterweight block
+    box(0, 0.78, -1.45, 1.42, 0.95, 0.72, 0x454e56),
+    // A-frame gantry mast
+    box(-0.42, 2.15, -0.1, 0.16, 1.65, 0.18, yellowDark, { rx: 0.18 }),
+    box(0.42, 2.15, -0.1, 0.16, 1.65, 0.18, yellowDark, { rx: 0.18 }),
+    box(0, 2.9, 0.05, 1.02, 0.18, 0.22, dark),
+    // Long angled jib boom extending along +Z to (0, CRANE_JIB_TIP_Y, CRANE_JIB_REACH)
+    box(-0.24, 2.22, 2.38, 0.14, 0.16, 5.15, yellow, { rx: -0.49 }),
+    box(0.24, 2.22, 2.38, 0.14, 0.16, 5.15, yellow, { rx: -0.49 }),
+    box(0, 2.54, 2.28, 0.12, 0.14, 4.9, yellowDark, { rx: -0.49 }),
+    // Guy cables from gantry top to jib tip
+    box(-0.22, 3.22, 2.35, 0.05, 0.05, 4.65, dark, { rx: -0.14 }),
+    box(0.22, 3.22, 2.35, 0.05, 0.05, 4.65, dark, { rx: -0.14 }),
+    // Sheave pulley at tip
+    { shape: "cyl", x: 0, y: CRANE_JIB_TIP_Y, z: CRANE_JIB_REACH, sx: 0.22, sy: 0.3, sz: 0.22, color: dark, rz: Math.PI / 2 },
+  ]);
+}
+
+/** Hanging cable, spreader hook & cargo crate suspended from crane jib tip (pivot at top y=0). */
+function buildHarborHookGeo(): THREE.BufferGeometry {
+  return compose([
+    // Vertical steel hoist cable
+    { shape: "cyl", x: 0, y: -1.15, z: 0, sx: 0.045, sy: 2.3, sz: 0.045, color: 0x262d34 },
+    // Yellow spreader bar
+    box(0, -2.35, 0, 1.15, 0.16, 0.42, 0xe8a82e),
+    // Suspended cargo crate/mini-container
+    box(0, -2.92, 0, 1.32, 0.92, 1.05, 0xc84a36),
+    box(0, -2.92, 0, 1.36, 0.12, 1.09, 0x9b3424),
+  ]);
+}
+
+/** Rippling cloth flag banner (pivot at left pole edge x=0). Uses white vertex color so instanceColor tints it! */
+function buildFlagGeo(): THREE.BufferGeometry {
+  return compose([
+    box(0.24, 0, 0, 0.48, 0.62, 0.05, 0xffffff),
+    box(0.68, -0.02, 0.04, 0.44, 0.58, 0.05, 0xf2f2f2, { ry: -0.14 }),
+    box(1.06, -0.05, 0.01, 0.36, 0.52, 0.05, 0xe6e6e6, { ry: 0.16 }),
+  ]);
+}
+
 function makeInstanced(geo: THREE.BufferGeometry, mat: THREE.Material, count: number): THREE.InstancedMesh {
   const m = new THREE.InstancedMesh(geo, mat, count);
   m.count = 0;
@@ -115,9 +185,11 @@ function makeInstanced(geo: THREE.BufferGeometry, mat: THREE.Material, count: nu
 }
 
 /**
- * 0.147: Studio-grade, ultra-performant instanced building animations:
+ * 0.147–0.148: Studio-grade, ultra-performant instanced building animations:
  * Farm windmills, Mine winding wheels & moving ore carts, Spedition barrier gates & warning beacons,
- * Airport rotating radar dishes, and soft rising chimney smoke puffs.
+ * Airport rotating radar dishes, Slewing Harbor Cranes with swinging cargo hooks,
+ * Waving civic flags (School, Police, City Hall), subtle night emergency blue lights (Fire, Police),
+ * and soft rising chimney smoke puffs.
  */
 export class BuildingAnimLayer {
   private readonly windmills: THREE.InstancedMesh;
@@ -126,12 +198,19 @@ export class BuildingAnimLayer {
   private readonly barriers: THREE.InstancedMesh;
   private readonly beacons: THREE.InstancedMesh;
   private readonly radars: THREE.InstancedMesh;
+  private readonly harborCranes: THREE.InstancedMesh;
+  private readonly harborHooks: THREE.InstancedMesh;
+  private readonly flags: THREE.InstancedMesh;
+  private readonly sirens: THREE.InstancedMesh;
   private readonly smoke: THREE.InstancedMesh;
 
   private farmSpots: Spot[] = [];
   private mineSpots: Spot[] = [];
   private depotSpots: Spot[] = [];
   private airportSpots: Spot[] = [];
+  private harborSpots: HarborSpot[] = [];
+  private flagSpots: FlagSpot[] = [];
+  private sirenSpots: SirenSpot[] = [];
   private smokeStacks: SmokeStack[] = [];
   private city: CityState | null = null;
 
@@ -140,7 +219,8 @@ export class BuildingAnimLayer {
 
   constructor(scene: THREE.Scene) {
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.58, metalness: 0.15 });
-    const beaconMat = new THREE.MeshBasicMaterial({ color: 0xffb338 });
+    const flagMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0.04 });
+    const beaconMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
     const smokeMat = new THREE.MeshStandardMaterial({
       color: 0xeae4d8,
       roughness: 0.95,
@@ -156,6 +236,10 @@ export class BuildingAnimLayer {
     this.barriers = makeInstanced(buildBarrierArmGeo(), mat, MAX_DEPOTS);
     this.beacons = makeInstanced(new THREE.SphereGeometry(0.26, 8, 6), beaconMat, MAX_DEPOTS);
     this.radars = makeInstanced(buildRadarDishGeo(), mat, MAX_AIRPORTS);
+    this.harborCranes = makeInstanced(buildHarborCraneGeo(), mat, MAX_HARBORS);
+    this.harborHooks = makeInstanced(buildHarborHookGeo(), mat, MAX_HARBORS);
+    this.flags = makeInstanced(buildFlagGeo(), flagMat, MAX_FLAGS);
+    this.sirens = makeInstanced(new THREE.SphereGeometry(0.19, 8, 6), beaconMat, MAX_SIRENS);
     this.smoke = makeInstanced(new THREE.IcosahedronGeometry(0.55, 1), smokeMat, MAX_SMOKE_PUFFS);
 
     scene.add(
@@ -165,6 +249,10 @@ export class BuildingAnimLayer {
       this.barriers,
       this.beacons,
       this.radars,
+      this.harborCranes,
+      this.harborHooks,
+      this.flags,
+      this.sirens,
       this.smoke,
     );
   }
@@ -175,6 +263,9 @@ export class BuildingAnimLayer {
     this.mineSpots = [];
     this.depotSpots = [];
     this.airportSpots = [];
+    this.harborSpots = [];
+    this.flagSpots = [];
+    this.sirenSpots = [];
     this.smokeStacks = [];
 
     const total = city.width * city.height;
@@ -187,7 +278,7 @@ export class BuildingAnimLayer {
       const { x, y } = cellCoords(city, i);
       const w = cellToWorld(city, x, y);
       const gy = cityGroundY(city, w.x, w.z);
-      const phase = ((i * 2654435761) >>> 0) % 1000 / 1000 * Math.PI * 2;
+      const phase = (((i * 2654435761) >>> 0) % 1000) / 1000 * Math.PI * 2;
 
       if (level > 0 && zone === Zone.Farm && this.farmSpots.length < MAX_WINDMILLS) {
         this.farmSpots.push({ cell: i, x: w.x, y: gy, z: w.z, phase });
@@ -204,13 +295,41 @@ export class BuildingAnimLayer {
         this.depotSpots.push({ cell: i, x: w.x, y: gy, z: w.z, phase });
       } else if (service === ServiceKind.Airport && this.airportSpots.length < MAX_AIRPORTS) {
         this.airportSpots.push({ cell: i, x: w.x, y: gy, z: w.z, phase });
+      } else if (service === ServiceKind.Harbor && this.harborSpots.length < MAX_HARBORS) {
+        const dir = waterDir(city, x, y);
+        const facing = Math.atan2(dir.dx, dir.dy);
+        const hx = w.x + dir.dx * HARBOR_SEA_PUSH;
+        const hz = w.z + dir.dy * HARBOR_SEA_PUSH;
+        // Local crane pedestal top in harborParts() is (-1.65, 3.53, 3.2)
+        const lx = -1.65;
+        const lz = 3.2;
+        const wx = hx + lx * Math.cos(facing) + lz * Math.sin(facing);
+        const wz = hz - lx * Math.sin(facing) + lz * Math.cos(facing);
+        this.harborSpots.push({ cell: i, x: wx, y: gy + 3.53, z: wz, phase, facing });
       } else if (service === ServiceKind.Power && this.smokeStacks.length < 32) {
         this.smokeStacks.push({ x: w.x - 2.1, y: gy + 8.6, z: w.z - 1.6, phase, scale: 1.25 });
+      } else if (service === ServiceKind.School && this.flagSpots.length < MAX_FLAGS) {
+        this.flagSpots.push({ x: w.x + 3.55, y: gy + 5.1, z: w.z + 3.25, phase, color: 0xe2b15a });
+      } else if (service === ServiceKind.Police) {
+        if (this.flagSpots.length < MAX_FLAGS) {
+          this.flagSpots.push({ x: w.x - 3.45, y: gy + 5.06, z: w.z + 3.15, phase, color: 0x3b78b8 });
+        }
+        if (this.sirenSpots.length + 2 <= MAX_SIRENS) {
+          this.sirenSpots.push({ x: w.x + 2.38, y: gy + 7.72, z: w.z - 0.2, phase, pairIndex: 0 });
+          this.sirenSpots.push({ x: w.x + 3.12, y: gy + 7.72, z: w.z - 0.2, phase, pairIndex: 1 });
+        }
+      } else if (service === ServiceKind.Fire) {
+        if (this.sirenSpots.length + 2 <= MAX_SIRENS) {
+          this.sirenSpots.push({ x: w.x - 0.98, y: gy + 5.16, z: w.z + 1.65, phase, pairIndex: 0 });
+          this.sirenSpots.push({ x: w.x - 0.12, y: gy + 5.16, z: w.z + 1.65, phase, pairIndex: 1 });
+        }
+      } else if (service === ServiceKind.CityHall && this.flagSpots.length < MAX_FLAGS) {
+        this.flagSpots.push({ x: w.x, y: gy + 12.92, z: w.z, phase, color: 0x2f7d58 });
       }
     }
   }
 
-  paint(timeSec: number): void {
+  paint(timeSec: number, nightAmt = 0): void {
     // 1. Farm windmills
     let n = 0;
     for (const s of this.farmSpots) {
@@ -227,7 +346,6 @@ export class BuildingAnimLayer {
     // 2. Mine winding wheels + moving ore carts
     n = 0;
     for (const s of this.mineSpots) {
-      // Winding wheel smoothly reverses direction like a real shaft hoist
       const wheelAngle = Math.sin(timeSec * 0.55 + s.phase) * 5.2;
       this.dummy.position.set(s.x + 2.6, s.y + 5.72, s.z - 2.4);
       this.dummy.rotation.set(0, 0, wheelAngle);
@@ -235,7 +353,6 @@ export class BuildingAnimLayer {
       this.dummy.updateMatrix();
       this.mineWheels.setMatrixAt(n, this.dummy.matrix);
 
-      // Ore cart rolls smoothly out of the timber portal (z = -0.3) to the yard (z = +3.0) and back
       const cartT = 0.5 - 0.5 * Math.cos(timeSec * 0.72 + s.phase);
       const cartZ = s.z - 0.3 + cartT * 3.25;
       const rumble = Math.sin(timeSec * 18 + s.phase) * 0.015;
@@ -255,38 +372,35 @@ export class BuildingAnimLayer {
       this.oreCarts.instanceMatrix.needsUpdate = true;
     }
 
-    // 3. Spedition barrier gates + pulsing amber roof beacons
-    const log = this.city ? logisticsOf(this.city) : undefined;
+    // 3. Spedition barrier gates + pulsing amber dispatch beacons
     n = 0;
-    let bCount = 0;
     for (const s of this.depotSpots) {
-      const depot = log?.depots.find((d) => d.cell === s.cell);
-      const active = (depot?.drivers ?? 0) > 0;
-      // Lift barrier smoothly in a lively dispatch cycle when depot is active
-      const lift = active ? Math.max(0, Math.sin(timeSec * 0.85 + s.phase)) * 1.15 : 0;
-      this.dummy.position.set(s.x + 2.15, s.y + 1.08, s.z + 3.7);
-      this.dummy.rotation.set(0, 0, -lift);
+      const log = this.city ? logisticsOf(this.city) : undefined;
+      const hasTrucks = log?.depots.some((d) => d.cell === s.cell && d.drivers > 0) ?? false;
+      const openWave = hasTrucks ? Math.max(0, Math.sin(timeSec * 0.85 + s.phase)) : 0;
+      const liftAngle = openWave > 0.35 ? Math.min(1, (openWave - 0.35) * 3.0) * 1.15 : 0;
+      this.dummy.position.set(s.x + 3.9, s.y + 1.05, s.z + 3.15);
+      this.dummy.rotation.set(0, 0, -liftAngle);
       this.dummy.scale.setScalar(1);
       this.dummy.updateMatrix();
-      this.barriers.setMatrixAt(n++, this.dummy.matrix);
+      this.barriers.setMatrixAt(n, this.dummy.matrix);
 
-      if (active) {
-        const pulse = 0.72 + 0.38 * Math.sin(timeSec * 6.5 + s.phase);
-        this.dummy.position.set(s.x + 3.05, s.y + 3.48, s.z - 0.1);
-        this.dummy.rotation.set(0, 0, 0);
-        this.dummy.scale.setScalar(pulse);
-        this.dummy.updateMatrix();
-        this.beacons.setMatrixAt(bCount, this.dummy.matrix);
-        this.beacons.setColorAt(bCount, this.color.setHex(pulse > 0.92 ? 0xffe07d : 0xf08c28));
-        bCount += 1;
-      }
+      const pulse = hasTrucks ? 0.55 + 0.45 * Math.sin(timeSec * 4.5 + s.phase) : 0.2;
+      this.dummy.position.set(s.x + 3.55, s.y + 4.35, s.z + 2.45);
+      this.dummy.rotation.set(0, 0, 0);
+      this.dummy.scale.setScalar(0.75 + pulse * 0.35);
+      this.dummy.updateMatrix();
+      this.beacons.setMatrixAt(n, this.dummy.matrix);
+      this.color.setHex(hasTrucks ? 0xffb830 : 0x5c6870).multiplyScalar(0.6 + pulse * 0.7);
+      this.beacons.setColorAt(n, this.color);
+      n += 1;
     }
     this.barriers.count = n;
     this.barriers.visible = n > 0;
-    if (n > 0) this.barriers.instanceMatrix.needsUpdate = true;
-    this.beacons.count = bCount;
-    this.beacons.visible = bCount > 0;
-    if (bCount > 0) {
+    this.beacons.count = n;
+    this.beacons.visible = n > 0;
+    if (n > 0) {
+      this.barriers.instanceMatrix.needsUpdate = true;
       this.beacons.instanceMatrix.needsUpdate = true;
       if (this.beacons.instanceColor) this.beacons.instanceColor.needsUpdate = true;
     }
@@ -304,7 +418,83 @@ export class BuildingAnimLayer {
     this.radars.visible = n > 0;
     if (n > 0) this.radars.instanceMatrix.needsUpdate = true;
 
-    // 5. Soft rising chimney smoke puffs (4 puffs per stack)
+    // 5. Slewing Harbor Cranes + swinging cargo hooks
+    n = 0;
+    for (const s of this.harborSpots) {
+      // Smoothly slew between quay container stack and seaward berth
+      const swing = Math.sin(timeSec * 0.42 + s.phase) * 0.68;
+      const yaw = s.facing + 0.32 + swing;
+      this.dummy.position.set(s.x, s.y, s.z);
+      this.dummy.rotation.set(0, yaw, 0);
+      this.dummy.scale.setScalar(1);
+      this.dummy.updateMatrix();
+      this.harborCranes.setMatrixAt(n, this.dummy.matrix);
+
+      // Jib tip in world space (local 0, CRANE_JIB_TIP_Y, CRANE_JIB_REACH rotated by yaw)
+      const tipX = s.x + Math.sin(yaw) * CRANE_JIB_REACH;
+      const tipZ = s.z + Math.cos(yaw) * CRANE_JIB_REACH;
+      const hoistLift = Math.sin(timeSec * 0.84 + s.phase) * 0.45;
+      const sway = Math.cos(timeSec * 0.42 + s.phase) * 0.08;
+      this.dummy.position.set(tipX, s.y + CRANE_JIB_TIP_Y + hoistLift, tipZ);
+      this.dummy.rotation.set(sway * 0.5, yaw, sway);
+      this.dummy.scale.setScalar(1);
+      this.dummy.updateMatrix();
+      this.harborHooks.setMatrixAt(n, this.dummy.matrix);
+      n += 1;
+    }
+    this.harborCranes.count = n;
+    this.harborCranes.visible = n > 0;
+    this.harborHooks.count = n;
+    this.harborHooks.visible = n > 0;
+    if (n > 0) {
+      this.harborCranes.instanceMatrix.needsUpdate = true;
+      this.harborHooks.instanceMatrix.needsUpdate = true;
+    }
+
+    // 6. Waving civic flags (School, Police, City Hall)
+    n = 0;
+    for (const f of this.flagSpots) {
+      const breezeYaw = 0.25 + Math.sin(timeSec * 2.4 + f.phase) * 0.22;
+      const flutter = Math.sin(timeSec * 5.2 + f.phase * 1.7) * 0.09;
+      this.dummy.position.set(f.x, f.y, f.z);
+      this.dummy.rotation.set(flutter * 0.5, breezeYaw, flutter);
+      this.dummy.scale.set(1 + Math.sin(timeSec * 4.1 + f.phase) * 0.04, 1, 1);
+      this.dummy.updateMatrix();
+      this.flags.setMatrixAt(n, this.dummy.matrix);
+      this.color.setHex(f.color);
+      this.flags.setColorAt(n, this.color);
+      n += 1;
+    }
+    this.flags.count = n;
+    this.flags.visible = n > 0;
+    if (n > 0) {
+      this.flags.instanceMatrix.needsUpdate = true;
+      if (this.flags.instanceColor) this.flags.instanceColor.needsUpdate = true;
+    }
+
+    // 7. Subtle alternating emergency blue lights on Fire & Police (brighter at night, calm by day)
+    n = 0;
+    const nightBoost = Math.max(0, Math.min(1, (nightAmt - 0.15) * 1.35));
+    for (const s of this.sirenSpots) {
+      const wave = 0.5 + 0.5 * Math.sin(timeSec * 4.8 + s.phase + s.pairIndex * Math.PI);
+      const glow = 0.25 + nightBoost * (0.35 + wave * 0.9);
+      this.dummy.position.set(s.x, s.y, s.z);
+      this.dummy.rotation.set(0, 0, 0);
+      this.dummy.scale.setScalar(0.85 + nightBoost * wave * 0.32);
+      this.dummy.updateMatrix();
+      this.sirens.setMatrixAt(n, this.dummy.matrix);
+      this.color.setHex(nightBoost > 0.2 && wave > 0.5 ? 0x45a8ff : 0x1c4c86).multiplyScalar(glow);
+      this.sirens.setColorAt(n, this.color);
+      n += 1;
+    }
+    this.sirens.count = n;
+    this.sirens.visible = n > 0;
+    if (n > 0) {
+      this.sirens.instanceMatrix.needsUpdate = true;
+      if (this.sirens.instanceColor) this.sirens.instanceColor.needsUpdate = true;
+    }
+
+    // 8. Soft rising chimney smoke puffs (4 puffs per stack)
     let p = 0;
     const puffsPerStack = 4;
     for (const st of this.smokeStacks) {
@@ -313,7 +503,6 @@ export class BuildingAnimLayer {
         const rise = life * 5.2 * st.scale;
         const driftX = Math.sin(timeSec * 0.6 + st.phase + k) * 0.35 + life * 1.6;
         const driftZ = Math.cos(timeSec * 0.5 + st.phase + k) * 0.25 - life * 0.5;
-        // Grow from 0.25 -> 1.15 then shrink cleanly away at the top
         const envelope = Math.sin(life * Math.PI);
         const rad = (0.35 + life * 0.85) * envelope * st.scale;
         this.dummy.position.set(st.x + driftX, st.y + rise, st.z + driftZ);
@@ -329,7 +518,19 @@ export class BuildingAnimLayer {
   }
 
   dispose(): void {
-    for (const m of [this.windmills, this.mineWheels, this.oreCarts, this.barriers, this.beacons, this.radars, this.smoke]) {
+    for (const m of [
+      this.windmills,
+      this.mineWheels,
+      this.oreCarts,
+      this.barriers,
+      this.beacons,
+      this.radars,
+      this.harborCranes,
+      this.harborHooks,
+      this.flags,
+      this.sirens,
+      this.smoke,
+    ]) {
       m.geometry.dispose();
       (m.material as THREE.Material).dispose();
     }
