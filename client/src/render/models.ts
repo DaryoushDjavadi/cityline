@@ -2360,6 +2360,60 @@ export function buildBeachParasolGeometry(): THREE.BufferGeometry {
   return compose(parts);
 }
 
+/** 0.159: Parkschild bus-stop sign ("H" plaque on dark park-green post with brass cap). */
+export function buildBusStopSignGeometry(): THREE.BufferGeometry {
+  return compose([
+    // Stone curb base + dark green metal post
+    { shape: "cyl", x: 0, y: 0.08, z: 0, sx: 0.16, sy: 0.16, sz: 0.16, color: 0xb9b09c },
+    { shape: "cyl", x: 0, y: 1.15, z: 0, sx: 0.055, sy: 2.15, sz: 0.055, color: 0x1b3d34 },
+    // Brass finial cap
+    { shape: "sphere", x: 0, y: 2.28, z: 0, sx: 0.09, sy: 0.09, sz: 0.09, color: 0xe2b14a },
+    // Small cream timetable box on the post
+    box(0, 1.25, 0.075, 0.24, 0.34, 0.07, 0xf3e9d2),
+    box(0, 1.25, 0.115, 0.19, 0.26, 0.02, 0x264b40),
+    // Parkschild sign board: gold rim, dark park-green badge, cream H-bars
+    box(0, 1.96, 0, 0.56, 0.56, 0.08, 0xf2b33d),
+    box(0, 1.96, 0, 0.44, 0.44, 0.095, 0x1c453a),
+    box(-0.085, 1.96, 0, 0.06, 0.26, 0.11, 0xf5ecd6),
+    box(0.085, 1.96, 0, 0.06, 0.26, 0.11, 0xf5ecd6),
+    box(0, 1.96, 0, 0.19, 0.055, 0.11, 0xf5ecd6),
+  ]);
+}
+
+/** 0.159: Charming signal-red street postbox on dark green plinth with cream mail-slot plaque. */
+export function buildPostboxGeometry(): THREE.BufferGeometry {
+  return compose([
+    // Dark green base plinth
+    box(0, 0.12, 0, 0.46, 0.24, 0.42, 0x1b3b32),
+    // Signal-red postbox body
+    box(0, 0.66, 0, 0.4, 0.86, 0.36, 0xc83a2b),
+    // Gently overhanging roof cap
+    box(0, 1.13, 0, 0.46, 0.1, 0.42, 0xb23022),
+    { shape: "cyl", x: 0, y: 1.21, z: 0, sx: 0.16, sy: 0.08, sz: 0.16, color: 0xc83a2b },
+    // Cream schedule plaque & dark mail slot on front
+    box(0, 0.94, 0.185, 0.26, 0.06, 0.03, 0x1b2421),
+    box(0, 0.68, 0.185, 0.22, 0.26, 0.025, 0xf3e9d2),
+    box(0, 0.72, 0.198, 0.16, 0.04, 0.015, 0xf2b33d),
+  ]);
+}
+
+/** 0.159: Corner street planter with stone/terracotta rim, lush hedge shrub & warm blossoms. */
+export function buildStreetPlanterGeometry(): THREE.BufferGeometry {
+  return compose([
+    // Terracotta planter box with cream stone lip
+    box(0, 0.22, 0, 0.72, 0.44, 0.72, 0xc66b4c),
+    box(0, 0.46, 0, 0.78, 0.08, 0.78, 0xdfd3bc),
+    // Lush layered greenery
+    { shape: "sphere", x: 0, y: 0.68, z: 0, sx: 0.36, sy: 0.3, sz: 0.36, color: 0x3f713c },
+    { shape: "sphere", x: 0.14, y: 0.66, z: 0.12, sx: 0.24, sy: 0.22, sz: 0.24, color: 0x568a48 },
+    { shape: "sphere", x: -0.15, y: 0.64, z: -0.1, sx: 0.22, sy: 0.2, sz: 0.22, color: 0x4b7d42 },
+    // Warm Parkschild blossoms (gold, cream, signal red)
+    { shape: "sphere", x: 0.16, y: 0.84, z: 0.08, sx: 0.09, sy: 0.09, sz: 0.09, color: 0xf2b33d },
+    { shape: "sphere", x: -0.14, y: 0.82, z: 0.14, sx: 0.085, sy: 0.085, sz: 0.085, color: 0xf5ecd6 },
+    { shape: "sphere", x: 0.02, y: 0.86, z: -0.15, sx: 0.085, sy: 0.085, sz: 0.085, color: 0xd84434 },
+  ]);
+}
+
 /** Soft whitewater strip for shoreline surf (scaled/rotated per instance). */
 export function buildFoamGeometry(): THREE.BufferGeometry {
   return compose([

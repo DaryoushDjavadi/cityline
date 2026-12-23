@@ -77,6 +77,9 @@ import {
   buildStreetLampPoleGeometry,
   buildBeachGrassGeometry,
   buildBeachParasolGeometry,
+  buildBusStopSignGeometry,
+  buildPostboxGeometry,
+  buildStreetPlanterGeometry,
   buildBeachPilingGeometry,
   buildBeachStoneGeometry,
   buildFoamGeometry,
@@ -321,6 +324,9 @@ export class CityRenderer {
   private readonly roofDetails: THREE.InstancedMesh;
   private readonly roofMasts: THREE.InstancedMesh;
   private readonly streetMarks: THREE.InstancedMesh;
+  private readonly streetSigns: THREE.InstancedMesh;
+  private readonly streetPostboxes: THREE.InstancedMesh;
+  private readonly streetPlanters: THREE.InstancedMesh;
   /** 0.137: park fountain water, tree wind, frame time for smoothing. */
   private readonly fountains: CityFountains;
   /** 0.137: Parkplatz bays and the parking search of city cars. */
@@ -656,10 +662,22 @@ gl_Position = projectionMatrix * mvPosition;`,
     detailMat.customProgramCacheKey = () => "cityline-detail-glow";
     this.roofDetails = mesh(new THREE.BoxGeometry(1, 1, 1), detailMat, 1400);
     this.roofMasts = mesh(new THREE.CylinderGeometry(0.05, 0.07, 1, 5), detailMat, 400);
-    const streetMarkMat = new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0 });
+    const streetMarkMat = new THREE.MeshStandardMaterial({
+      roughness: 0.88,
+      metalness: 0,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
     streetMarkMat.onBeforeCompile = (shader) => glowCompile(shader, this.glow.uniforms, 0.42, 0.022);
     streetMarkMat.customProgramCacheKey = () => "cityline-streetmark-glow";
     this.streetMarks = mesh(new THREE.BoxGeometry(1, 1, 1), streetMarkMat, 2400);
+    const streetFurnMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0.08 });
+    streetFurnMat.onBeforeCompile = (shader) => glowCompile(shader, this.glow.uniforms, 0.34, 0.015);
+    streetFurnMat.customProgramCacheKey = () => "cityline-streetfurn-glow";
+    this.streetSigns = mesh(buildBusStopSignGeometry(), streetFurnMat, 180);
+    this.streetPostboxes = mesh(buildPostboxGeometry(), streetFurnMat, 180);
+    this.streetPlanters = mesh(buildStreetPlanterGeometry(), streetFurnMat, 320);
     this.planes = mesh(buildPlaneGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.12 }), 24);
     const boatMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.12 });
     this.cargoBoats = mesh(buildBoatGeometry("cargo"), boatMat, 16);
@@ -896,6 +914,9 @@ gl_Position = projectionMatrix * mvPosition;`,
       this.roofDetails,
       this.roofMasts,
       this.streetMarks,
+      this.streetSigns,
+      this.streetPostboxes,
+      this.streetPlanters,
       this.planes,
       this.rain,
       this.rainRipples,
@@ -1126,6 +1147,9 @@ gl_Position = projectionMatrix * mvPosition;`,
     let roofDetailCount = 0;
     let roofMastCount = 0;
     let streetMarkCount = 0;
+    let streetSignCount = 0;
+    let streetPostboxCount = 0;
+    let streetPlanterCount = 0;
     this.outlinePlacements.length = 0;
     this.foamCells = [];
     for (const key of this.modelSlot.keys()) this.modelSlot.set(key, 0);
@@ -1172,31 +1196,41 @@ gl_Position = projectionMatrix * mvPosition;`,
             this.put(this.poles, poles, world.x + px, poleBase + 1.1, world.z + pz, 0.28, 2.2, 0.28, 0, 0xded3b4);
             poles += 1;
           }
-          // 0.142: Ligne-claire street details — crosswalks at junctions, yellow box at crossroads, sidewalk planters.
+          // 0.142 + 0.159: Crisp Z-fighting-free crosswalks at 3-way & 4-way junctions + Parkschild street furniture.
+          let hasRes = false;
+          let hasCom = false;
+          for (const [nx, ny] of [[x, y - 1], [x + 1, y], [x, y + 1], [x - 1, y]]) {
+            if (nx < 0 || ny < 0 || nx >= city.width || ny >= city.height) continue;
+            const ni = ny * city.width + nx;
+            if (city.levels[ni] <= 0) continue;
+            if (city.zones[ni] === Zone.Residential) hasRes = true;
+            else if (city.zones[ni] === Zone.Commercial) hasCom = true;
+          }
+          const lively = hasRes || hasCom;
           if (bits >= 3) {
             const arms: Array<{ bit: number; dx: number; dz: number; alongZ: boolean }> = [
-              { bit: 1, dx: 0, dz: -3.55, alongZ: true },
-              { bit: 2, dx: 3.55, dz: 0, alongZ: false },
-              { bit: 4, dx: 0, dz: 3.55, alongZ: true },
-              { bit: 8, dx: -3.55, dz: 0, alongZ: false },
+              { bit: 1, dx: 0, dz: -3.48, alongZ: true },
+              { bit: 2, dx: 3.48, dz: 0, alongZ: false },
+              { bit: 4, dx: 0, dz: 3.48, alongZ: true },
+              { bit: 8, dx: -3.48, dz: 0, alongZ: false },
             ];
             for (const arm of arms) {
               if ((mask & arm.bit) === 0 || streetMarkCount + 4 >= 2400) continue;
-              for (const offset of [-1.45, -0.48, 0.48, 1.45]) {
+              for (const offset of [-1.5, -0.5, 0.5, 1.5]) {
                 const lx = arm.alongZ ? offset : arm.dx;
                 const lz = arm.alongZ ? arm.dz : offset;
-                const sy = roadSurfaceAt(rCorners, lx, lz) + 0.03;
+                const sy = roadSurfaceAt(rCorners, lx, lz) + 0.036;
                 this.put(
                   this.streetMarks,
                   streetMarkCount,
                   world.x + lx,
                   sy,
                   world.z + lz,
-                  arm.alongZ ? 0.48 : 1.05,
-                  0.035,
-                  arm.alongZ ? 1.05 : 0.48,
+                  arm.alongZ ? 0.48 : 1.15,
+                  0.024,
+                  arm.alongZ ? 1.15 : 0.48,
                   0,
-                  0xf2ece0,
+                  0xf3ede0,
                 );
                 streetMarkCount += 1;
               }
@@ -1205,28 +1239,60 @@ gl_Position = projectionMatrix * mvPosition;`,
               // Subtle ochre-yellow intersection box at 4-way crossroads.
               const boxHalf = 1.45;
               const bars: Array<[number, number, number, number]> = [
-                [0, -boxHalf, 3.0, 0.18],
-                [0, boxHalf, 3.0, 0.18],
-                [-boxHalf, 0, 0.18, 3.0],
-                [boxHalf, 0, 0.18, 3.0],
+                [0, -boxHalf, 3.0, 0.16],
+                [0, boxHalf, 3.0, 0.16],
+                [-boxHalf, 0, 0.16, 3.0],
+                [boxHalf, 0, 0.16, 3.0],
               ];
               for (const [bx, bz, sx, sz] of bars) {
-                const sy = roadSurfaceAt(rCorners, bx, bz) + 0.032;
-                this.put(this.streetMarks, streetMarkCount, world.x + bx, sy, world.z + bz, sx, 0.035, sz, 0, 0xe5b842);
+                const sy = roadSurfaceAt(rCorners, bx, bz) + 0.038;
+                this.put(this.streetMarks, streetMarkCount, world.x + bx, sy, world.z + bz, sx, 0.024, sz, 0, 0xe5b842);
                 streetMarkCount += 1;
               }
             }
-          } else if ((mask === 0b0101 || mask === 0b1010) && (x * 3 + y * 5) % 5 === 0 && roofDetailCount + 2 < 1400) {
-            // Small terracotta planter with shrub on straight sidewalks.
+            // Corner street furniture strictly on outer sidewalk corners (±4.22) in lively districts.
+            if (lively) {
+              const h = scatter(x, y);
+              const corners: Array<[number, number, number]> = [
+                [-4.22, -4.22, Math.PI * 0.25],
+                [4.22, -4.22, -Math.PI * 0.25],
+                [4.22, 4.22, -Math.PI * 0.75],
+                [-4.22, 4.22, Math.PI * 0.75],
+              ];
+              const c0 = corners[h % 4]!;
+              const c1 = corners[(h + 2) % 4]!;
+              if (streetPlanterCount < 320) {
+                const sy = roadSurfaceAt(rCorners, c0[0], c0[1]) + 0.04;
+                this.put(this.streetPlanters, streetPlanterCount, world.x + c0[0], sy, world.z + c0[1], 1, 1, 1, c0[2], 0xffffff);
+                streetPlanterCount += 1;
+              }
+              if ((hasCom || (h & 3) === 0) && streetSignCount < 180) {
+                const sy = roadSurfaceAt(rCorners, c1[0], c1[1]) + 0.04;
+                this.put(this.streetSigns, streetSignCount, world.x + c1[0], sy, world.z + c1[1], 1, 1, 1, c1[2], 0xffffff);
+                streetSignCount += 1;
+              }
+            }
+          } else if (mask === 0b0101 || mask === 0b1010) {
             const east = mask === 0b1010;
-            const side = ((x + y) & 1) === 0 ? 1 : -1;
-            const lx = east ? ((scatter(x, y) % 3) - 1) * 1.4 : side * 4.05;
-            const lz = east ? side * 4.05 : ((scatter(x, y) % 3) - 1) * 1.4;
-            const sy = roadSurfaceAt(rCorners, lx, lz) + 0.06;
-            this.put(this.roofDetails, roofDetailCount, world.x + lx, sy + 0.22, world.z + lz, 0.62, 0.42, 0.62, 0, 0xc66b4c);
-            roofDetailCount += 1;
-            this.put(this.roofDetails, roofDetailCount, world.x + lx, sy + 0.56, world.z + lz, 0.52, 0.36, 0.52, 0.35, 0x5c8448);
-            roofDetailCount += 1;
+            const h = scatter(x, y);
+            // Keep clear of streetlights (placed on +3.4 when (x+y)%4===0) and utility poles.
+            const hasLamp = (x + y) % 4 === 0;
+            const side = hasLamp ? -1 : (((x + y) & 1) === 0 ? 1 : -1);
+            const along = (isLine(city, index) || isPipe(city, index)) ? (h % 2 === 0 ? -2.1 : 2.1) : ((h % 3) - 1) * 1.4;
+            const lx = east ? along : side * 4.26;
+            const lz = east ? side * 4.26 : along;
+            const sy = roadSurfaceAt(rCorners, lx, lz) + 0.04;
+            const yaw = east ? (side > 0 ? Math.PI : 0) : (side > 0 ? -Math.PI / 2 : Math.PI / 2);
+            if (lively && (x * 5 + y * 7) % 4 === 0 && streetPostboxCount < 180) {
+              this.put(this.streetPostboxes, streetPostboxCount, world.x + lx, sy, world.z + lz, 1, 1, 1, yaw, 0xffffff);
+              streetPostboxCount += 1;
+            } else if (hasCom && (x * 3 + y * 5) % 5 === 0 && streetSignCount < 180) {
+              this.put(this.streetSigns, streetSignCount, world.x + lx, sy, world.z + lz, 1, 1, 1, yaw, 0xffffff);
+              streetSignCount += 1;
+            } else if ((x * 3 + y * 5) % 5 === 0 && streetPlanterCount < 320) {
+              this.put(this.streetPlanters, streetPlanterCount, world.x + lx, sy, world.z + lz, 1, 1, 1, yaw, 0xffffff);
+              streetPlanterCount += 1;
+            }
           }
         } else if (bend === undefined) {
           const laid = this.layRoad(world.x, world.z, mask, asphalt, curbs, roads, gy);
@@ -1514,6 +1580,9 @@ gl_Position = projectionMatrix * mvPosition;`,
     }
     this.finish(this.markings, marks);
     this.finish(this.streetMarks, streetMarkCount);
+    this.finish(this.streetSigns, streetSignCount);
+    this.finish(this.streetPostboxes, streetPostboxCount);
+    this.finish(this.streetPlanters, this.quality.level === "low" ? 0 : streetPlanterCount);
     this.finish(this.roofDetails, roofDetailCount);
     this.finish(this.roofMasts, roofMastCount);
     this.rebuildBuildingOutlines();

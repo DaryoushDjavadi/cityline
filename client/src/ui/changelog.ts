@@ -7,6 +7,16 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.159.0",
+    at: "24. Dez 2026, 00:25 Uhr",
+    title: "RCT3-Besucher-Luftballons & Stadt-Straßendetails im Parkschild-Stil",
+    items: [
+      "RCT3-Luftballons für Parkbesucher: Gäste, die am Souvenirshop einkaufen (sowie ein sichtbarer Teil der Parkbesucher), tragen jetzt glänzende, rundliche Luftballons in den Parkschild-Farben (Signalrot, Goldgelb, Türkis, Waldgrün, Creme) an einer feinen Schnur über der Schulter, die beim Gehen sanft im Wind mitwippen und bei Fahrgeschäften automatisch ausgeblendet werden — komplett gebatcht in 2 InstancedMesh-Drawcalls.",
+      "Stadt-Straßendetails & Parkschild-Stadtmöbel: Z-Fighting-freie Zebrastreifen in warmem Cremeweiß an 3- und 4-Wege-Kreuzungen sowie kleine Haltestellen-Schilder im Parkschild-Stil, rote Briefkästen und bepflanzte Eck-Pflanzkübel entlang belebter Wohn- und Gewerbeviertel mit sauberem Abstand zu Fahrbahnen, Gebäuden und Lichtmasten.",
+      "Mobile-Feinschliff im Zu-Fuß-Modus: Noch mehr Luft zwischen Lauf-Joystick und ausgeklappter Bauleiste auf kleinen Handy-Bildschirmen.",
+    ],
+  },
+  {
     version: "0.158.1",
     at: "23. Dez 2026, 23:45 Uhr",
     title: "Hotfix: Weicher Studio-Schornstein-Rauch jetzt live",

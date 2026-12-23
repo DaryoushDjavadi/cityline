@@ -864,6 +864,8 @@ export interface Walker {
   photos: number;
   /** Last remark shown as a thought until `until` (seconds on the crowd clock). */
   say?: { text: string; icon: string; tone: "good" | "bad" | "info"; until: number };
+  /** 0.159: RCT3 souvenir balloon palette index (0..4) carried over the shoulder. */
+  balloon?: number;
 }
 
 /** How a rider felt: thrilled, happy, queasy – or the ticket was too expensive (no ride). */
@@ -1439,7 +1441,8 @@ export class ParkCrowd {
           this.say(walker, "Das war erfrischend!", "🥤", "good");
         } else {
           this.cheer(walker, 7);
-          this.say(walker, "Ein schönes Andenken!", "🧸", "good");
+          if (walker.balloon === undefined) walker.balloon = (walker.id * 7 + Math.floor(this.time * 3)) % 5;
+          this.say(walker, walker.id % 2 === 0 ? "Ein toller Luftballon!" : "Ein schönes Andenken!", "🧸", "good");
         }
       }
       events.push({ type: "buy", kind: goal.kind, tile: goal.target, price, walker: walker.id, ...(refused ? { refused } : {}) });

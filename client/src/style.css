@@ -5008,7 +5008,7 @@ body[data-walk="on"] .walk-stick {
   bottom: max(168px, calc(env(safe-area-inset-bottom) + 156px));
 }
 body[data-walk="on"][data-park="on"]:has(.pk-build:not(.folded)) .walk-stick {
-  bottom: max(258px, calc(env(safe-area-inset-bottom) + 248px));
+  bottom: max(292px, calc(env(safe-area-inset-bottom) + 282px));
 }
 body[data-walk="on"]:not([data-park="on"]) #inspector {
   z-index: 38;
