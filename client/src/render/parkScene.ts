@@ -376,6 +376,13 @@ export class ParkScene {
     this.noticeBoard.castShadow = !low;
     this.noticeBoard.visible = false;
     this.scene.add(this.noticeBoard);
+    const flagGeo = new THREE.BoxGeometry(0.68, 0.36, 0.04);
+    flagGeo.translate(0.34, 0, 0);
+    const flagMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.68, metalness: 0.04 });
+    this.entranceFlags = new THREE.InstancedMesh(flagGeo, flagMat, 6);
+    this.entranceFlags.count = 0;
+    this.entranceFlags.frustumCulled = false;
+    this.scene.add(this.entranceFlags);
     // 0.143: "Feedback Board" header plaque on top of the board (Parkschild: cream Bungee on dark green, brass rim).
     this.noticeBoard.add(feedbackPlaque());
 
@@ -486,7 +493,9 @@ export class ParkScene {
   /** 0.137: lanterns, stall glow, ride lights, steam and gate flags. */
   private readonly nightLights: ParkNightLights;
   /** 0.137: smoothed on-screen pose per visitor (no heading snaps at eye height, gentle avoidance). */
-  private readonly walkerVis = new Map<number, { x: number; z: number; h: number }>();
+  private readonly walkerVis = new Map<number, { x: number; z: number; h: number; turn: number }>();
+  private readonly entranceFlags: THREE.InstancedMesh;
+  private entranceFlagAnchors: { x: number; y: number; z: number; phase: number; color: number }[] = [];
   private readonly avoidGrid = new Map<number, number[]>();
 
   resize(width: number, height: number): void {
@@ -1241,6 +1250,27 @@ export class ParkScene {
     // Coaster trains docking run inside coasters.update below; their events arrive next frame.
     if (this.dockEvents.length) events.push(...this.dockEvents.splice(0));
     this.paintWalkers(frameDt);
+    if (this.entranceFlagAnchors.length > 0) {
+      let fi = 0;
+      for (const a of this.entranceFlagAnchors) {
+        const wave = Math.sin(this.time * 2.8 + a.phase) * 0.24;
+        const flutter = Math.sin(this.time * 5.5 + a.phase) * 0.08;
+        this.dummy.position.set(a.x, a.y, a.z);
+        this.dummy.rotation.set(flutter * 0.4, 0.3 + wave, flutter);
+        this.dummy.scale.setScalar(1);
+        this.dummy.updateMatrix();
+        this.entranceFlags.setMatrixAt(fi, this.dummy.matrix);
+        this.entranceFlags.setColorAt(fi, this.color.setHex(a.color));
+        fi += 1;
+      }
+      this.entranceFlags.count = fi;
+      this.entranceFlags.visible = true;
+      this.entranceFlags.instanceMatrix.needsUpdate = true;
+      if (this.entranceFlags.instanceColor) this.entranceFlags.instanceColor.needsUpdate = true;
+    } else {
+      this.entranceFlags.count = 0;
+      this.entranceFlags.visible = false;
+    }
     this.coasters.update(frameDt);
     this.flats.update(frameDt);
     this.care.update(frameDt, this.camera, (id) => this.coasters.trainS(id));
@@ -1286,7 +1316,7 @@ export class ParkScene {
    * a gentle push away from neighbours and from the player in "Zu Fuß", watchers face the habitat
    * or ride, queues shuffle and look around, and passers-by glance at (or wave to) the player.
    */
-  private visPose(walker: Walker, dt: number, player: THREE.Vector3 | null): { x: number; z: number; heading: number; wave: boolean } {
+  private visPose(walker: Walker, dt: number, player: THREE.Vector3 | null): { x: number; z: number; heading: number; wave: boolean; turn: number } {
     const raw = this.walkerWorld(walker);
     let tx = raw.x;
     let tz = raw.z;
@@ -1356,17 +1386,22 @@ export class ParkScene {
     }
     let vis = this.walkerVis.get(walker.id);
     if (!vis || Math.hypot(vis.x - tx, vis.z - tz) > 3) {
-      vis = { x: tx, z: tz, h: th };
+      vis = { x: tx, z: tz, h: th, turn: 0 };
       this.walkerVis.set(walker.id, vis);
     } else {
-      const kp = Math.min(1, dt * 9);
+      const safeDt = Math.max(0.001, Math.min(0.1, dt));
+      const kp = 1 - Math.exp(-safeDt * 8.2);
+      const kh = 1 - Math.exp(-safeDt * 5.4);
       vis.x += (tx - vis.x) * kp;
       vis.z += (tz - vis.z) * kp;
       let diff = th - vis.h;
       diff = Math.atan2(Math.sin(diff), Math.cos(diff));
-      vis.h += diff * Math.min(1, dt * 6);
+      const stepH = diff * kh;
+      vis.h += stepH;
+      const targetTurn = walker.state === "walk" ? Math.max(-0.14, Math.min(0.14, (stepH / safeDt) * 0.032)) : 0;
+      vis.turn += (targetTurn - vis.turn) * (1 - Math.exp(-safeDt * 7));
     }
-    return { x: vis.x, z: vis.z, heading: vis.h, wave };
+    return { x: vis.x, z: vis.z, heading: vis.h, wave, turn: vis.turn };
   }
 
   private paintWalkers(dt = 0.016): void {
@@ -1402,7 +1437,7 @@ export class ParkScene {
       const lookSway = walker.state !== "walk" && walker.state !== "sit" ? Math.sin(this.time * 0.85 + walker.id * 1.1) * 0.26 : 0;
       const bob = walker.state === "walk" && !externalPeopleAnimated() ? Math.abs(Math.sin(this.time * Math.PI * 5.5 + walker.id)) * 0.07 : 0;
       this.dummy.position.set(at.x, walker.state === "sit" ? 0.0 : 0.08 + bob, at.z);
-      this.dummy.rotation.set(0, at.heading + lookSway, 0);
+      this.dummy.rotation.set(0, at.heading + lookSway, -at.turn);
       this.dummy.scale.set(wHeight * wWidth, wHeight, wHeight * wWidth);
       this.dummy.updateMatrix();
       if (this.externalVisitors) {
@@ -1565,7 +1600,18 @@ export class ParkScene {
     const entrance = park.entrance;
     this.boardAt = null;
     this.noticeBoard.visible = false;
+    this.entranceFlagAnchors = [];
     if (entrance < 0) return;
+    {
+      const eAt = tileWorld(entrance);
+      const { x: ex, y: ey } = parkXY(entrance);
+      const sx = (ey === 0 || ey === PARK_SIZE - 1) ? 1 : 0;
+      const sy = (ex === 0 || ex === PARK_SIZE - 1) ? 1 : 0;
+      this.entranceFlagAnchors.push(
+        { x: eAt.x - sx * 1.95, y: 3.15, z: eAt.z - sy * 1.95, phase: 0.2, color: 0xe2b15a },
+        { x: eAt.x + sx * 1.95, y: 3.15, z: eAt.z + sy * 1.95, phase: 1.9, color: 0xc84a36 },
+      );
+    }
     const { x, y } = parkXY(entrance);
     // Inward direction (from the edge) and the sideways direction along the edge.
     const ix = x === 0 ? 1 : x === PARK_SIZE - 1 ? -1 : 0;

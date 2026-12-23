@@ -126,9 +126,6 @@ export const EXTERNAL_BUILDINGS: Record<string, ExternalSpec> = {
   workshop: { url: "/models/kenney/city/industrial-a.glb", kind: "building", height: 6.2 },
   factory: { url: "/models/kenney/city/industrial-e.glb", kind: "building", height: 10.5 },
   plant: { url: "/models/kenney/city/industrial-n.glb", kind: "building", height: 14.2 },
-  // Harbor is composed from Watercraft + Pirate docks in bakeHarbor() — placeholder URL unused.
-  // `length` caps the pier footprint (~1.5 cells into the sea); height follows.
-  harbor: { url: "/models/kenney/watercraft/boat-house-c.glb", kind: "building", height: 7.2, length: 15.5 },
 };
 
 /** Harbor boats (Kenney Watercraft Kit). Keys match buildBoatGeometry kinds. */
@@ -335,77 +332,9 @@ export function loadExternalModels(): Promise<void> {
         }
       }),
       bakeAllPeople(loader),
-      bakeHarbor(loader).then((geo) => {
-        geometryCache.set("harbor", geo);
-      }).catch((error) => {
-        console.warn("[externalModels] harbor failed", error);
-      }),
     ]);
   })();
   return loading;
-}
-
-/**
- * Compose a water-forward harbor from Kenney Watercraft (boat house, cargo) + Pirate Kit docks.
- * Local +z faces the sea (matches CityRenderer waterDir facing).
- */
-async function bakeHarbor(loader: GLTFLoader): Promise<THREE.BufferGeometry> {
-  type Piece = { url: string; x: number; y: number; z: number; s: number; yaw?: number };
-  const pieces: Piece[] = [
-    // Land-side warehouse / boat house (kept near shore, slightly seaward).
-    { url: "/models/kenney/watercraft/boat-house-c.glb", x: -2.4, y: 0, z: -0.6, s: 1.55, yaw: Math.PI },
-    { url: "/models/kenney/watercraft/boat-house-a.glb", x: 2.6, y: 0, z: -0.4, s: 1.25, yaw: Math.PI },
-    // Watchtower on the quay.
-    { url: "/models/kenney/pirate/tower-watch.glb", x: 3.8, y: 0, z: 1.2, s: 1.35 },
-    // Main pier stretches into the water (+z).
-    { url: "/models/kenney/pirate/structure-platform-dock.glb", x: 0, y: 0, z: 4.2, s: 1.7 },
-    { url: "/models/kenney/pirate/structure-platform-dock.glb", x: 0, y: 0, z: 7.6, s: 1.7 },
-    { url: "/models/kenney/pirate/structure-platform-dock-small.glb", x: -3.4, y: 0, z: 5.4, s: 1.35, yaw: Math.PI / 2 },
-    { url: "/models/kenney/pirate/structure-platform-dock-small.glb", x: 3.4, y: 0, z: 5.4, s: 1.35, yaw: -Math.PI / 2 },
-    { url: "/models/kenney/pirate/platform-planks.glb", x: 0, y: 0.02, z: 9.8, s: 1.6 },
-    { url: "/models/kenney/watercraft/ramp.glb", x: 0, y: 0, z: 1.5, s: 1.4 },
-    // Deck cargo.
-    { url: "/models/kenney/watercraft/cargo-container-a.glb", x: -1.5, y: 0.35, z: 4.6, s: 1.1 },
-    { url: "/models/kenney/watercraft/cargo-container-b.glb", x: 1.4, y: 0.35, z: 4.6, s: 1.1 },
-    { url: "/models/kenney/watercraft/cargo-pile-a.glb", x: -1.2, y: 0.25, z: 7.2, s: 1.05 },
-    { url: "/models/kenney/pirate/crate.glb", x: 1.6, y: 0.3, z: 7.0, s: 1.2 },
-    { url: "/models/kenney/pirate/barrel.glb", x: 2.3, y: 0.25, z: 6.5, s: 1.15 },
-    // Marker at the pier tip.
-    { url: "/models/kenney/watercraft/buoy.glb", x: 0.1, y: -0.15, z: 11.4, s: 1.2 },
-  ];
-
-  const root = new THREE.Group();
-  // Some pieces repeat (docks): fetch + parse each URL once.
-  const parsed = new Map<string, ReturnType<typeof loadGltf>>();
-  await Promise.all(
-    pieces.map(async (piece) => {
-      let pending = parsed.get(piece.url);
-      if (!pending) {
-        pending = loadGltf(loader, piece.url);
-        parsed.set(piece.url, pending);
-      }
-      const gltf = await pending;
-      const obj = gltf.scene.clone(true);
-      obj.traverse((child) => {
-        const mesh = child as THREE.Mesh;
-        if (mesh.isMesh) mesh.frustumCulled = false;
-      });
-      obj.position.set(piece.x, piece.y, piece.z);
-      obj.scale.setScalar(piece.s);
-      if (piece.yaw) obj.rotation.y = piece.yaw;
-      root.add(obj);
-    }),
-  );
-  const geo = bakeScene(root, EXTERNAL_BUILDINGS.harbor!);
-  // bakeScene centers XZ; keep X centered but pin the shore edge near z≈0 so the pier
-  // extends into +z (sea) instead of straddling land and water equally.
-  geo.computeBoundingBox();
-  const box = geo.boundingBox!;
-  const shiftZ = -box.min.z - Math.min(1.2, (box.max.z - box.min.z) * 0.08);
-  geo.applyMatrix4(new THREE.Matrix4().makeTranslation(0, 0, shiftZ));
-  geo.computeBoundingBox();
-  geo.computeBoundingSphere();
-  return geo;
 }
 
 async function bakeAllPeople(loader: GLTFLoader): Promise<void> {

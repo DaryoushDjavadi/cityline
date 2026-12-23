@@ -1534,7 +1534,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.lumber.paint(this.flightTime);
     this.trucks.setNight(1 - dayAmt);
     this.trucks.paint(dt, this.flightTime);
-    this.buildingAnim.paint(this.flightTime);
+    this.buildingAnim.paint(this.flightTime, 1 - dayAmt);
     // Clouds drift slowly instead of hanging still.
     // At eye height the low clouds would hang overhead like faceted rocks: lift and widen them so they read as distant sky.
     this.atmosphere.clouds.position.set(Math.sin(this.seaTime * 0.012) * 46, this.walking ? 70 : 0, Math.cos(this.seaTime * 0.009) * 22);
@@ -2886,26 +2886,8 @@ gl_Position = projectionMatrix * mvPosition;`,
   }
 
   private paintCranes(): void {
-    if (!this.shown) {
-      this.finish(this.cranes, 0);
-      return;
-    }
-    let count = 0;
-    for (let index = 0; index < this.shown.services.length && count < 8; index += 1) {
-      if (this.shown.services[index] !== ServiceKind.Harbor) continue;
-      const { x, y } = cellCoords(this.shown, index);
-      const world = cellToWorld(this.shown, x, y);
-      const dir = waterDir(this.shown, x, y);
-      const facing = Math.atan2(dir.dx, dir.dy);
-      const swing = Math.sin(this.flightTime * 0.7 + index) * 0.55;
-      const lift = 0.35 + (Math.sin(this.flightTime * 1.1 + index) * 0.5 + 0.5) * 1.4;
-      const push = HARBOR_SEA_PUSH;
-      const ox = dir.dx * push - 1.55 * Math.cos(facing) + 1.85 * Math.sin(facing);
-      const oz = dir.dy * push + 1.55 * Math.sin(facing) + 1.85 * Math.cos(facing);
-      this.putEuler(this.cranes, count, world.x + ox, this.heightOf(index) + 6.4 - lift * 0.15, world.z + oz, 1, 1, 1, 0, facing + swing, 0, 0xffffff);
-      count += 1;
-    }
-    this.finish(this.cranes, count);
+    // Replaced in 0.148 by grounded Studio slewing harbor cranes in BuildingAnimLayer.
+    this.finish(this.cranes, 0);
   }
 
   /** Soft surf / whitewater along the beach, pulsing toward the sea. */

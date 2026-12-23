@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.148.0",
+    at: "23. Dez 2026, 19:04 Uhr",
+    title: "Studio-Kerngebäude, animierter Hafenkran & Mobile-Zu-Fuß-Feinschliff",
+    items: [
+      "Kerngebäude auf Studio-3D-Niveau: Schule (Uhr-/Glockenturm, Gauben, Schulhof-Bank, Fahnenmast), Klinik (Notaufnahme-Vordach, Rotes Kreuz auf weißer Plakette, Dach-Helipad mit H), Feuerwehr (verglaste Rolltore, Schlauchturm, Dach-Blaulichter) und Polizei (4-Säulen-Portal, Wappenschild, Dach-Oberlicht, Fahnenmast & Blaulichter).",
+      "Handgefertigter Studio-Hafen & schwenkender Kran: Stein-/Holzkai mit Pollern, Containerstapel in warmen Farben, 360°-Lagerschuppen mit Hafenkontor, rot-weißer Leuchtturm und geerdeter, schwenkender Hafen-Kran samt pendelndem Fracht-Container.",
+      "Mehr lebendige Welt- & Park-Animationen: Wehende Fahnen an Schule, Polizei und Rathaus, dezent pulsierende Einsatz-Blaulichter bei Nacht, wehende Parkschild-Wimpel am Erlebnispark-Eingang sowie noch sanftere, frameraten-unabhängige Besucher-Kurven mit leichtem Kurven-Lehnen.",
+      "Mobile-First-Person-Fix: Im Zu-Fuß-Modus auf dem Handy weicht die Zeit-Steuerung (1×) sauber nach rechts aus und überlappt nicht mehr mit dem virtuellen Lauf-Joystick.",
+    ],
+  },
+  {
     version: "0.147.0",
     at: "23. Dez 2026, 18:34 Uhr",
     title: "Studio-3D-Upgrade, lebendige Gebäude-Animationen, individuelle Bewohner & Liefer-Feedback",
