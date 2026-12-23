@@ -266,8 +266,8 @@ void main() {
   float sun = max(dot(n, normalize(vec3(0.22, 1.0, 0.12))), 0.0);
   float lit = 0.3 + 0.62 * sun + 0.12 * max(n.y, 0.0);
   vec3 col = base * lit * vec3(0.92, 1.0, 1.02);
-  float ca = caustic(vW.xz) * smoothstep(0.1, 0.8, n.y) * exp(vW.y * 0.075) * uCaust;
-  col += base * ca * 0.9 + ca * vec3(0.05, 0.09, 0.1);
+  float ca = caustic(vW.xz) * smoothstep(0.08, 0.78, n.y) * exp(vW.y * 0.068) * uCaust;
+  col += base * ca * 1.15 + ca * vec3(0.08, 0.15, 0.17);
   col += base * uGlow;
   col = uwFog(col, vW);
   gl_FragColor = vec4(col, 1.0);
@@ -811,14 +811,14 @@ export class DiveScene {
     surface.frustumCulled = false;
     this.surface = surface;
     // Light shafts (instanced, yaw-billboarded on the CPU).
-    const shaftCount = this.lowQuality ? 10 : 16;
+    const shaftCount = this.lowQuality ? 14 : 24;
     const shaftGeo = new THREE.PlaneGeometry(1, 1).translate(0, -0.5, 0);
     const seeds = new Float32Array(shaftCount * 2);
     const rand = mulberry(99);
     for (let k = 0; k < shaftCount; k += 1) {
       seeds[k * 2] = rand();
-      seeds[k * 2 + 1] = 0.5 + rand() * 0.5;
-      this.shaftData.push({ x: 0, z: 0, w: 1.5 + rand() * 3.5, h: 14 + rand() * 16 });
+      seeds[k * 2 + 1] = 0.55 + rand() * 0.45;
+      this.shaftData.push({ x: 0, z: 0, w: 1.8 + rand() * 3.8, h: 16 + rand() * 18 });
     }
     shaftGeo.setAttribute("aSeed", new THREE.InstancedBufferAttribute(seeds, 2));
     this.shafts = new THREE.InstancedMesh(
@@ -830,7 +830,7 @@ export class DiveScene {
           void main(){
             vUv = uv; vec4 wp = modelMatrix * instanceMatrix * vec4(position, 1.0);
             vW = wp.xyz;
-            vA = aSeed.y * (0.6 + 0.4 * sin(uTime * 0.55 + aSeed.x * 6.283));
+            vA = aSeed.y * (0.62 + 0.25 * sin(uTime * 0.58 + aSeed.x * 6.283) + 0.13 * sin(uTime * 1.15 + aSeed.x * 13.7));
             gl_Position = projectionMatrix * viewMatrix * wp;
           }`,
         fragmentShader: `
@@ -839,10 +839,11 @@ export class DiveScene {
             vec3 d = vW - uCamPos;
             float dist = length(d);
             float side = 1.0 - abs(d.y) / max(dist, 0.001);
-            float fade = smoothstep(3.0, 9.0, dist) * (1.0 - smoothstep(30.0, 58.0, dist)) * side * side;
+            float fade = smoothstep(2.5, 8.5, dist) * (1.0 - smoothstep(32.0, 62.0, dist)) * side * side;
             float e = smoothstep(0.0, 0.5, vUv.x) * smoothstep(1.0, 0.5, vUv.x);
-            float a = pow(e, 1.7) * pow(vUv.y, 1.6) * vA * fade * uShaft;
-            gl_FragColor = vec4(vec3(0.55, 0.9, 1.0) * a * 0.42, 1.0);
+            float a = pow(e, 1.55) * pow(vUv.y, 1.45) * vA * fade * uShaft;
+            vec3 rayCol = mix(vec3(0.45, 0.88, 1.0), vec3(0.86, 0.99, 1.0), pow(vUv.y, 1.2));
+            gl_FragColor = vec4(rayCol * a * 0.54, 1.0);
           }`,
         transparent: true,
         depthWrite: false,
@@ -870,20 +871,22 @@ export class DiveScene {
       new THREE.ShaderMaterial({
         uniforms: { uTime: s.uTime, uCamPos: s.uCamPos, uScale: { value: 400 } },
         vertexShader: `
-          uniform vec3 uCamPos; uniform float uTime; uniform float uScale; varying float vA;
+          uniform vec3 uCamPos; uniform float uTime; uniform float uScale; varying float vA; varying float vSpark;
           void main(){
             vec3 box = vec3(36.0, 22.0, 36.0);
-            vec3 p = position + vec3(sin(uTime * 0.13 + position.y) * 0.6, uTime * 0.09, cos(uTime * 0.11 + position.x) * 0.6);
+            vec3 p = position + vec3(sin(uTime * 0.15 + position.y) * 0.7, uTime * 0.11, cos(uTime * 0.13 + position.x) * 0.7);
             p = mod(p - uCamPos + box * 0.5, box) - box * 0.5 + uCamPos;
             vec4 mv = viewMatrix * vec4(p, 1.0);
             float d = -mv.z;
-            vA = smoothstep(0.4, 1.4, d) * (1.0 - smoothstep(9.0, 17.0, d)) * step(p.y, -0.1);
-            gl_PointSize = uScale * (0.03 + 0.03 * fract(position.x * 7.13)) / max(d, 0.2);
+            float tw = 0.65 + 0.35 * sin(uTime * 2.1 + position.x * 3.7 + position.z * 2.9);
+            vA = smoothstep(0.4, 1.4, d) * (1.0 - smoothstep(10.0, 19.0, d)) * step(p.y, -0.1) * tw;
+            vSpark = smoothstep(-9.0, -1.0, p.y);
+            gl_PointSize = uScale * (0.035 + 0.035 * fract(position.x * 7.13)) / max(d, 0.2);
             gl_Position = projectionMatrix * mv;
           }`,
         fragmentShader: `
-          varying float vA;
-          void main(){ vec2 q = gl_PointCoord - 0.5; float a = smoothstep(0.5, 0.1, length(q)) * vA * 0.7; gl_FragColor = vec4(vec3(0.8, 0.95, 0.95) * a, a); }`,
+          varying float vA; varying float vSpark;
+          void main(){ vec2 q = gl_PointCoord - 0.5; float a = smoothstep(0.5, 0.08, length(q)) * vA * 0.82; vec3 col = mix(vec3(0.68, 0.94, 0.99), vec3(1.0, 0.97, 0.86), vSpark * 0.55); gl_FragColor = vec4(col * a, a); }`,
         transparent: true,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
@@ -892,10 +895,10 @@ export class DiveScene {
     );
     this.particles.frustumCulled = false;
     this.particles.renderOrder = 6;
-    // Breath bubbles.
+    // Breath bubbles (0..39) + ambient rising reef bubble streams (40..95).
     const bGeo = new THREE.BufferGeometry();
-    bGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(40 * 3), 3));
-    bGeo.setAttribute("aSize", new THREE.BufferAttribute(new Float32Array(40), 1));
+    bGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(96 * 3), 3));
+    bGeo.setAttribute("aSize", new THREE.BufferAttribute(new Float32Array(96), 1));
     this.bubbles = new THREE.Points(
       bGeo,
       new THREE.ShaderMaterial({
@@ -912,7 +915,7 @@ export class DiveScene {
     );
     this.bubbles.frustumCulled = false;
     this.bubbles.renderOrder = 7;
-    for (let k = 0; k < 40; k += 1) this.bubbleData.push({ x: 0, y: 0, z: 0, v: 0, life: 0 });
+    for (let k = 0; k < 96; k += 1) this.bubbleData.push({ x: 0, y: 0, z: 0, v: 0, life: 0 });
     // Boat hull from below + anchor rope.
     const hullGeo = new THREE.SphereGeometry(1, 14, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2);
     hullGeo.scale(1.05, 0.55, 2.9);
@@ -1251,9 +1254,9 @@ export class DiveScene {
       if (Math.hypot(f.x - this.cx, f.z - this.cz) < R) list.push({ ...f, key: `s${k}` });
     });
     // Local everyday schools so every dive has life around the boat (the hotspots seen from above are richer).
-    for (let k = 0; k < 8; k += 1) {
+    for (let k = 0; k < 11; k += 1) {
       const a = rand() * Math.PI * 2;
-      const r = k < 3 ? 6 + rand() * 14 : 18 + rand() * 60;
+      const r = k < 5 ? 5 + rand() * 13 : 16 + rand() * 58;
       const x = this.cx + Math.cos(a) * r;
       const z = this.cz + Math.sin(a) * r;
       const D = -this.floorAt(x, z);
@@ -1509,17 +1512,36 @@ export class DiveScene {
   private updateBubbles(dt: number, cam: THREE.Vector3): void {
     this.nextBreath -= dt;
     if (this.nextBreath <= 0) {
-      this.nextBreath = 3.6 + Math.random() * 1.2;
+      this.nextBreath = 3.2 + Math.random() * 1.1;
       let n = 0;
-      for (const b of this.bubbleData) {
+      for (let i = 0; i < 40; i += 1) {
+        const b = this.bubbleData[i]!;
         if (b.life > 0 || n >= 9) continue;
         n += 1;
         const fwd = this.tmpV.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
-        b.x = cam.x + fwd.x * 0.5 + (Math.random() - 0.5) * 0.2;
+        b.x = cam.x + fwd.x * 0.55 + (Math.random() - 0.5) * 0.24;
         b.y = cam.y - 0.15 - Math.random() * 0.15;
-        b.z = cam.z + fwd.z * 0.5 + (Math.random() - 0.5) * 0.2;
+        b.z = cam.z + fwd.z * 0.55 + (Math.random() - 0.5) * 0.24;
         b.v = 0.8 + Math.random() * 0.8;
-        b.life = 4;
+        b.life = 4.2;
+      }
+    }
+    // Ambient rising reef bubble streams around the diver (indices 40..95)
+    for (let i = 40; i < this.bubbleData.length; i += 1) {
+      const b = this.bubbleData[i]!;
+      if (b.life <= 0) {
+        const ang = (i * 2.39996) + this.time * 0.17;
+        const rad = 3.5 + ((i * 7) % 16) + Math.random() * 2.5;
+        const bx = cam.x + Math.cos(ang) * rad;
+        const bz = cam.z + Math.sin(ang) * rad;
+        const fl = this.floorAt(bx, bz);
+        if (fl < -0.9) {
+          b.x = bx;
+          b.z = bz;
+          b.y = fl + 0.15 + Math.random() * Math.max(0.2, -fl * 0.65);
+          b.v = 0.55 + Math.random() * 0.65;
+          b.life = 3.5 + Math.random() * 3.5;
+        }
       }
     }
     const pos = this.bubbles.geometry.getAttribute("position") as THREE.BufferAttribute;
@@ -1528,12 +1550,14 @@ export class DiveScene {
       if (b.life > 0) {
         b.life -= dt;
         b.y += b.v * dt;
-        b.v = Math.min(2.2, b.v + dt * 0.6);
-        b.x += Math.sin(this.time * 6 + i) * dt * 0.15;
-        if (b.y > -0.05) b.life = 0;
+        b.v = Math.min(2.1, b.v + dt * 0.45);
+        b.x += Math.sin(this.time * 5.5 + i) * dt * 0.16;
+        b.z += Math.cos(this.time * 4.8 + i * 1.3) * dt * 0.12;
+        if (b.y > -0.06) b.life = 0;
       }
       pos.setXYZ(i, b.x, b.y, b.z);
-      sizes.setX(i, b.life > 0 ? 0.035 + (i % 4) * 0.012 : 0);
+      const baseSize = i < 40 ? 0.038 + (i % 4) * 0.013 : 0.032 + (i % 5) * 0.014;
+      sizes.setX(i, b.life > 0 ? baseSize : 0);
     });
     pos.needsUpdate = true;
     sizes.needsUpdate = true;
@@ -1850,10 +1874,10 @@ const SHARED_GEOS = new Set<THREE.BufferGeometry>();
 
 /** Coral colours per shape: branching (vivid), brain (ochre/olive), fan (reds/violets), tubes (sponges). */
 const KIND_PALETTE: number[][] = [
-  [0xff7a4d, 0xe8609c, 0xf2c94c, 0xff5a4f, 0xf09a3e, 0xd94f8a],
-  [0xc9a25a, 0xb3b05a, 0xd9b38c, 0x9fae6a, 0xe0c37a],
-  [0xc2462f, 0x9b4ad0, 0xd94f8a, 0xe06a3a],
-  [0x9b6ad0, 0xf09a3e, 0xe8c547, 0x4fb0c5, 0xd9823a],
+  [0xff7648, 0xf25b9d, 0xffd04a, 0xff5249, 0x42d9cc, 0xf49738, 0xe04c8f],
+  [0xd8ae56, 0xbec05e, 0xe6be88, 0xa8be68, 0xf0cc6a],
+  [0xd64830, 0xa852e0, 0xe65392, 0xed703c, 0x52c8d8],
+  [0xa86ee0, 0xf79f3e, 0xf2cc46, 0x47ced4, 0xe87b3c],
 ];
 
 let glintTex: THREE.Texture | null = null;

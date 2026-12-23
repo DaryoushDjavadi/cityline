@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.152.0",
+    at: "23. Dez 2026, 21:03 Uhr",
+    title: "Studio-Boote mit Kielwasser & Positionslichtern, Küstenleben, Tauch-Atmosphäre & Mobile-QoL",
+    items: [
+      "Studio-Forschungsboote & Hafenflotte: Gestufter Rumpf mit roter Wasserlinie, Teak-Plankendeck, rundumlaufender Reling, verglastem zweistöckigem Steuerhaus, Rettungsringen an beiden Bordwänden, wehendem Mast-Wimpel sowie warmen maritimen Positionslichtern bei Nacht (Backbord rot, Steuerbord grün, Topp- & Hecklicht warmweiß mit weichem Radial-Glow und sanft leuchtender Kabine).",
+      "Seidige Kielwasser- & Heckwellen-Spur: Fahrende Forschungsboote und Hafenboote ziehen jetzt eine gepoolte, performante Kielwasser-Spur aus weich auslaufenden Schaum-Ringen und gefedertem V-Bug-/Heck-Gischt hinter sich her — ganz ohne Frame-Einbruch.",
+      "Lebendige Küste & Strand-Atmosphäre: Sandstrände und Uferbereiche sind jetzt sauber geerdet und instanziiert mit runden Ufersteinen, warmem Dünengras, verwitterten Holz-Anlegepfählen mit Tauwerk und fröhlichen gestreiften Sonnenschirmen samt Strandtuch belebt.",
+      "Magische Unterwasser- & Tauch-Szene plus Mobile-QoL (375×812): Verfeinerte schimmernde Unterwasser-Lichtstrahlen (God-Rays) und stärkere Meeresboden-Kaustik, funkelnde Schwebepartikel, kontinuierlich aufsteigende Riff-Luftblasen-Ströme, lebendigere Fisch-Schwärme und kräftigere Korallen-Farben (weiterhin mit unbegrenzter Luft); dazu klarere Tauch-Plaketten im Parkschild-Stil, kollisionsfreier Tauch-Hinweis über dem Touch-Joystick und perfekt ausgerichtete 4-Spalten-Werte im mobilen Boots-Panel.",
+    ],
+  },
+  {
     version: "0.151.0",
     at: "23. Dez 2026, 20:37 Uhr",
     title: "Studio-Achterbahn, 3D-Park-Stände, lebendige Gehege & sanfter Audio-Feinschliff",

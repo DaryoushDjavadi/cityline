@@ -552,10 +552,11 @@ body.cl-intro-in .city-grid > :nth-child(n + 4) { animation-delay: 300ms; }
 .sea-status { margin: 8px 0; padding: 7px 10px; border-radius: var(--cl-r); background: var(--cl-ink-2); border-left: 4px solid var(--cl-info); font-weight: 700; }
 .sea-status.wait { border-left-color: var(--cl-gold); }
 .sea-status.move { border-left-color: var(--cl-ok); }
-.sea-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 0 0 8px; }
-.sea-stats span { display: flex; flex-direction: column; gap: 2px; padding: 6px 7px; border-radius: var(--cl-r); background: var(--cl-ink-3); box-shadow: var(--cl-keyline); }
-.sea-stats em { font: 600 10px/1 var(--cl-text); font-style: normal; text-transform: uppercase; letter-spacing: 0.06em; color: var(--cl-muted); }
-.sea-stats b { font: 800 15px/1.1 var(--cl-text); }
+.sea-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; margin: 0 0 8px; }
+.sea-stats span { display: flex; flex-direction: column; gap: 2px; padding: 6px 6px; border-radius: var(--cl-r); background: var(--cl-ink-3); box-shadow: var(--cl-keyline); min-width: 0; }
+.sea-stats em { font: 600 9.5px/1 var(--cl-text); font-style: normal; text-transform: uppercase; letter-spacing: 0.05em; color: var(--cl-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sea-stats b { font: 800 14px/1.1 var(--cl-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+@media (max-width: 390px) { .sea-stats b { font-size: 13px; } }
 .sea-stats span.bad b { color: var(--cl-red); }
 .sea-hold { display: flex; flex-wrap: wrap; gap: 5px; margin: 0 0 8px; padding: 0; list-style: none; }
 .sea-hold li { padding: 3px 8px; border-radius: 999px; background: var(--cl-paper); color: var(--cl-ink); font-size: 12px; }
@@ -618,13 +619,13 @@ body[data-dive="on"] .walk-hud.swim .walk-stick { border-color: rgba(190, 240, 2
 .dive-hud.shark .dive-vignette { background: radial-gradient(ellipse at 50% 46%, transparent 45%, rgba(90, 8, 4, 0.45) 100%); animation: dive-pulse 1.1s ease-in-out infinite; }
 @keyframes dive-pulse { 50% { opacity: 0.55; } }
 .dive-plates { position: absolute; left: max(12px, env(safe-area-inset-left)); top: max(12px, env(safe-area-inset-top)); display: flex; flex-direction: column; gap: 6px; align-items: stretch; }
-.dive-plate { display: flex; align-items: center; gap: 8px; min-width: 104px; justify-content: space-between; padding: 5px 9px; border-radius: var(--cl-r); background: rgba(4, 26, 34, 0.72); box-shadow: inset 0 0 0 1px rgba(190, 240, 250, 0.18); }
+.dive-plate { display: flex; align-items: center; gap: 8px; min-width: 112px; justify-content: space-between; padding: 6px 10px; border-radius: var(--cl-r); background: rgba(6, 26, 34, 0.84); border-left: 3px solid var(--cl-gold); box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28), inset 0 0 0 1px rgba(190, 240, 250, 0.2); }
 .dive-plate em { font-style: normal; font-size: 10px; text-transform: uppercase; letter-spacing: 0.07em; color: #9fd6e2; }
 .dive-plate b { font: 800 15px/1 var(--cl-text); }
 .dive-arrow { display: inline-block; color: var(--cl-gold); font-style: normal; font-size: 15px; transition: transform 80ms linear; }
 .dive-reload { position: absolute; left: 50%; top: 50%; width: 34px; height: 34px; margin: -17px 0 0 -17px; border-radius: 50%; border: 2px solid rgba(226, 69, 43, 0.55); opacity: 0.8; }
 .dive-reload.ready { border-color: rgba(243, 233, 210, 0.55); }
-.dive-toast { position: absolute; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 164px); transform: translateX(-50%); max-width: min(440px, calc(100% - 32px)); margin: 0; padding: 7px 12px; border-radius: var(--cl-r); background: var(--cl-paper); color: var(--cl-ink); font-weight: 700; text-align: center; box-shadow: 0 3px 0 #b9a77f; opacity: 0; transition: opacity 160ms ease; }
+.dive-toast { position: absolute; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 292px); transform: translateX(-50%); max-width: min(400px, calc(100% - 28px)); margin: 0; padding: 6px 12px; border-radius: var(--cl-r); background: var(--cl-paper); color: var(--cl-ink); font-size: 12.5px; font-weight: 700; text-align: center; box-shadow: 0 3px 0 #b9a77f; opacity: 0; transition: opacity 160ms ease; }
 .dive-toast.on { opacity: 1; }
 @media (pointer: fine) { .dive-toast { bottom: 40px; } }
 .dive-shark { position: absolute; left: 50%; top: calc(max(12px, env(safe-area-inset-top)) + 8px); transform: translateX(-50%); margin: 0; padding: 8px 14px; max-width: calc(100% - 200px); min-width: 200px; border-radius: var(--cl-r); background: var(--cl-red); color: var(--cl-paper); box-shadow: 0 3px 0 var(--cl-red-deep); text-align: center; font-weight: 700; }

@@ -75,6 +75,10 @@ import {
   buildCraneGeometry,
   buildWheelRimGeometry,
   buildStreetLampPoleGeometry,
+  buildBeachGrassGeometry,
+  buildBeachParasolGeometry,
+  buildBeachPilingGeometry,
+  buildBeachStoneGeometry,
   buildFoamGeometry,
   buildGrassTuftGeometry,
   buildModels,
@@ -444,8 +448,17 @@ export class CityRenderer {
   private readonly wheelRims: THREE.InstancedMesh;
   private wheelCells: number[] = [];
   private readonly wakes: THREE.InstancedMesh;
+  private readonly harborWakeRings: THREE.InstancedMesh;
+  private readonly boatNavLights: THREE.InstancedMesh;
   private readonly foam: THREE.InstancedMesh;
   private readonly tufts: THREE.InstancedMesh;
+  private readonly beachStones: THREE.InstancedMesh;
+  private readonly beachGrass: THREE.InstancedMesh;
+  private readonly beachPilings: THREE.InstancedMesh;
+  private readonly beachParasols: THREE.InstancedMesh;
+  private harborWakePuffs: { x: number; z: number; vx: number; vz: number; yaw: number; age: number; maxAge: number; scale0: number }[] = [];
+  private harborWakeTimer = 0;
+  private lastNightAmt = 0;
   private flights: Flight[] = [];
   private boats: { cell: number; phase: number; kind: "cargo" | "fish" | "ferry"; lane: number; docked?: boolean }[] = [];
   private flightTime = 0;
@@ -671,6 +684,36 @@ gl_Position = projectionMatrix * mvPosition;`,
     );
     this.foam.renderOrder = 2;
     this.tufts = mesh(buildGrassTuftGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }), 400);
+    const wakeTexCanvas = document.createElement("canvas");
+    wakeTexCanvas.width = 64;
+    wakeTexCanvas.height = 64;
+    const wg = wakeTexCanvas.getContext("2d")!;
+    const wgrad = wg.createRadialGradient(32, 32, 8, 32, 32, 31);
+    wgrad.addColorStop(0, "rgba(230,246,255,0)");
+    wgrad.addColorStop(0.5, "rgba(240,250,255,0.22)");
+    wgrad.addColorStop(0.75, "rgba(255,255,255,0.68)");
+    wgrad.addColorStop(1, "rgba(230,246,255,0)");
+    wg.fillStyle = wgrad;
+    wg.fillRect(0, 0, 64, 64);
+    const wakeTex = new THREE.CanvasTexture(wakeTexCanvas);
+    wakeTex.colorSpace = THREE.SRGBColorSpace;
+    this.harborWakeRings = mesh(
+      new THREE.PlaneGeometry(2.1, 2.1).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ map: wakeTex, color: 0xffffff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.56 }),
+      96,
+    );
+    this.harborWakeRings.renderOrder = 2;
+    this.boatNavLights = mesh(
+      new THREE.SphereGeometry(0.14, 6, 5),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }),
+      96,
+    );
+    this.boatNavLights.renderOrder = 5;
+    const beachMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0.02 });
+    this.beachStones = mesh(buildBeachStoneGeometry(), beachMat, 260);
+    this.beachGrass = mesh(buildBeachGrassGeometry(), beachMat, 320);
+    this.beachPilings = mesh(buildBeachPilingGeometry(), beachMat, 140);
+    this.beachParasols = mesh(buildBeachParasolGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.65 }), 90);
     this.rainPositions = new Float32Array(900 * 3);
     for (let i = 0; i < 900; i += 1) {
       this.rainPositions[i * 3] = (Math.random() - 0.5) * 220;
@@ -813,8 +856,14 @@ gl_Position = projectionMatrix * mvPosition;`,
       this.cranes,
       this.wheelRims,
       this.wakes,
+      this.harborWakeRings,
+      this.boatNavLights,
       this.foam,
       this.tufts,
+      this.beachStones,
+      this.beachGrass,
+      this.beachPilings,
+      this.beachParasols,
       this.headlights,
       this.carCones,
       this.lampPoles,
@@ -1046,6 +1095,10 @@ gl_Position = projectionMatrix * mvPosition;`,
     let pipes = 0;
     let lakes = 0;
     let tufts = 0;
+    let beachStoneCount = 0;
+    let beachGrassCount = 0;
+    let beachPilingCount = 0;
+    let beachParasolCount = 0;
     let roofDetailCount = 0;
     let roofMastCount = 0;
     let streetMarkCount = 0;
@@ -1321,6 +1374,53 @@ gl_Position = projectionMatrix * mvPosition;`,
         } else if (vegetationRoll(x + 11, y + 5, seed) < stoneChance) {
           this.placeRock(x, y, world.x + jx, world.z + jz, city, biome, rockTint, false);
         }
+      } else if (
+        isBeach(city, index) &&
+        !isRoad(city, index) &&
+        !isLine(city, index) &&
+        !isPipe(city, index) &&
+        city.zones[index] === Zone.None &&
+        city.services[index] === ServiceKind.None &&
+        !isWater(city, index)
+      ) {
+        const biome = city.gen?.biome ?? "temperate";
+        const dir = waterDir(city, x, y);
+        const shoreYaw = Math.atan2(dir.dx, dir.dy);
+        const h = scatter(x * 3 + 7, y * 5 + 13);
+        const tx = -dir.dy;
+        const tz = dir.dx;
+        const along = ((h % 7) - 3) * 0.72;
+        // Dry landward offset (away from water) vs shoreline offset (towards water)
+        const landX = world.x - dir.dx * 1.9 + tx * along;
+        const landZ = world.z - dir.dy * 1.9 + tz * along;
+        const shoreX = world.x + dir.dx * 1.05 + tx * along * 0.85;
+        const shoreZ = world.z + dir.dy * 1.05 + tz * along * 0.85;
+        const roll = h % 100;
+        if (roll < 24 && beachGrassCount < 320) {
+          const gy = cityGroundY(city, landX, landZ);
+          const sc = 0.85 + ((h >>> 4) % 4) * 0.16;
+          const tint = biome === "arid" ? 0xd9cb8c : 0xffffff;
+          this.put(this.beachGrass, beachGrassCount, landX, gy - 0.03, landZ, sc, sc * 1.05, sc, (h % 12) * 0.52, tint);
+          beachGrassCount += 1;
+        } else if (roll < 42 && beachStoneCount < 260) {
+          const gy = cityGroundY(city, shoreX, shoreZ);
+          const sc = 0.8 + ((h >>> 3) % 5) * 0.18;
+          this.put(this.beachStones, beachStoneCount, shoreX, gy - 0.05, shoreZ, sc, sc * 0.9, sc, (h % 10) * 0.62, 0xffffff);
+          beachStoneCount += 1;
+        } else if (roll < 50 && beachPilingCount < 140) {
+          const gy = cityGroundY(city, shoreX, shoreZ);
+          const sc = 0.9 + ((h >>> 5) % 3) * 0.12;
+          this.put(this.beachPilings, beachPilingCount, shoreX, gy - 0.06, shoreZ, sc, sc, sc, shoreYaw + 0.15, 0xffffff);
+          beachPilingCount += 1;
+        } else if (roll < 57 && biome !== "alpine" && beachParasolCount < 90 && this.quality.level !== "low") {
+          const gy = cityGroundY(city, landX, landZ);
+          if (gy > 0.18) {
+            const parasolColors = [0xd84b36, 0x2a6991, 0xe4a732, 0x2d8b7b];
+            const tint = parasolColors[(h >>> 4) % parasolColors.length]!;
+            this.put(this.beachParasols, beachParasolCount, landX, gy - 0.02, landZ, 1.05, 1.05, 1.05, shoreYaw + ((h % 5) - 2) * 0.25, tint);
+            beachParasolCount += 1;
+          }
+        }
       }
       }
     }
@@ -1357,6 +1457,10 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.finish(this.stones, 0);
     this.finish(this.lakes, lakes);
     this.finish(this.tufts, this.quality.level === "low" ? 0 : tufts);
+    this.finish(this.beachStones, beachStoneCount);
+    this.finish(this.beachGrass, this.quality.level === "low" ? 0 : beachGrassCount);
+    this.finish(this.beachPilings, beachPilingCount);
+    this.finish(this.beachParasols, this.quality.level === "low" ? 0 : beachParasolCount);
     for (const [key, instances] of this.models) this.finish(instances, this.modelSlot.get(key) ?? 0);
     const badges = this.decorations ? helpBadges(city) : { homes: [], workplaces: [] };
     this.placeBadges(this.idleBadges, this.idleMaterial, overlays.power || overlays.water ? [] : badges.homes, city, 4.8);
@@ -1576,8 +1680,10 @@ gl_Position = projectionMatrix * mvPosition;`,
     if (this.birthSlots.length > 0) this.animateBirths();
     this.flightTime += dt;
     if (this.flights.length > 0) this.paintPlanes();
-    if (this.boats.length > 0) this.paintBoats();
-    const dayAmt = 1 - nightAmount(climate.hour);
+    const nightAmt = nightAmount(climate.hour);
+    this.lastNightAmt = nightAmt;
+    if (this.boats.length > 0) this.paintBoats(dt);
+    const dayAmt = 1 - nightAmt;
     this.monorail.setNight(1 - dayAmt);
     // Shared game clock (0.137: follows the game speed, paused = still), the same for every co-op player.
     this.monorail.update(gameClock());
@@ -1687,6 +1793,11 @@ gl_Position = projectionMatrix * mvPosition;`,
   }
 
   /** 0.139: extra layers (Forschungsboote) live in the city scene. */
+  /** Current night factor (0 = full day, 1 = deep night), including Dev-Menü preview hour. */
+  currentNight(): number {
+    return this.lastNightAmt;
+  }
+
   attach(object: THREE.Object3D): void {
     this.scene.add(object);
   }
@@ -2882,19 +2993,27 @@ gl_Position = projectionMatrix * mvPosition;`,
       }
   }
 
-  private paintBoats(): void {
+  private paintBoats(dt = 0.016): void {
     if (!this.shown) {
       this.finish(this.cargoBoats, 0);
       this.finish(this.fishBoats, 0);
       this.finish(this.ferryBoats, 0);
       this.finish(this.wakes, 0);
+      this.finish(this.harborWakeRings, 0);
+      this.finish(this.boatNavLights, 0);
       return;
     }
     let cargo = 0;
     let fish = 0;
     let ferry = 0;
     let wakes = 0;
+    let navLights = 0;
     const low = this.quality.level === "low";
+    const navGlow = Math.max(0, Math.min(1, (this.lastNightAmt - 0.14) / 0.55));
+    this.harborWakeTimer += dt;
+    const spawnWake = !low && this.harborWakeTimer >= 0.22;
+    if (spawnWake) this.harborWakeTimer = 0;
+
     for (const boat of this.boats) {
       const pose = boatPose(this.shown, boat.cell, this.flightTime + boat.phase, boat.kind, boat.lane, boat.docked);
       // Hard reject: never draw a boat whose hull is still on land/beach.
@@ -2909,15 +3028,74 @@ gl_Position = projectionMatrix * mvPosition;`,
       if (boat.kind === "cargo") cargo += 1;
       else if (boat.kind === "fish") fish += 1;
       else ferry += 1;
+      const fx = Math.sin(pose.rotY);
+      const fz = Math.cos(pose.rotY);
       if (!low && pose.speed > 0.2 && wakes < 24) {
         this.putEuler(this.wakes, wakes, pose.x, BOAT_SEA_Y + 0.04, pose.z, scale, 1, scale * (0.9 + pose.speed * 0.35), 0, pose.rotY, 0, 0xffffff);
         wakes += 1;
+        if (spawnWake) {
+          const sternDist = boat.kind === "cargo" ? 4.2 : boat.kind === "ferry" ? 2.6 : 1.5;
+          if (this.harborWakePuffs.length >= 96) this.harborWakePuffs.shift();
+          this.harborWakePuffs.push({
+            x: pose.x - fx * sternDist,
+            z: pose.z - fz * sternDist,
+            vx: -fx * 0.45,
+            vz: -fz * 0.45,
+            yaw: pose.rotY,
+            age: 0,
+            maxAge: 2.2,
+            scale0: boat.kind === "cargo" ? 1.25 : boat.kind === "ferry" ? 0.9 : 0.58,
+          });
+        }
+      }
+      // Port (red), Starboard (green) & Masthead (warm white) navigation lights at night
+      if (navGlow > 0.03 && navLights + 3 <= 96) {
+        const rx = fz;
+        const rz = -fx;
+        const halfBeam = boat.kind === "cargo" ? 1.35 : boat.kind === "ferry" ? 0.85 : 0.46;
+        const mastH = boat.kind === "cargo" ? 3.8 : boat.kind === "ferry" ? 2.75 : 1.85;
+        const sideH = boat.kind === "cargo" ? 2.1 : boat.kind === "ferry" ? 1.6 : 0.95;
+        const orb = boat.kind === "cargo" ? 1.35 : boat.kind === "ferry" ? 1.05 : 0.82;
+        // Port red
+        this.put(this.boatNavLights, navLights++, pose.x - rx * halfBeam, pose.y + sideH, pose.z - rz * halfBeam, orb, orb, orb, 0, 0xff3b30);
+        // Starboard green
+        this.put(this.boatNavLights, navLights++, pose.x + rx * halfBeam, pose.y + sideH, pose.z + rz * halfBeam, orb, orb, orb, 0, 0x36e86b);
+        // Masthead warm white
+        this.put(this.boatNavLights, navLights++, pose.x - fx * 0.6, pose.y + mastH, pose.z - fz * 0.6, orb * 1.15, orb * 1.15, orb * 1.15, 0, 0xfff1cc);
       }
     }
+
+    // Update pooled trailing wake rings for harbor traffic boats
+    let ringCount = 0;
+    if (!low) {
+      for (let i = this.harborWakePuffs.length - 1; i >= 0; i -= 1) {
+        const p = this.harborWakePuffs[i]!;
+        p.age += dt;
+        if (p.age >= p.maxAge) {
+          this.harborWakePuffs.splice(i, 1);
+          continue;
+        }
+        p.x += p.vx * dt;
+        p.z += p.vz * dt;
+        const life = p.age / p.maxAge;
+        const radX = p.scale0 * (0.8 + life * 2.4);
+        const radZ = p.scale0 * (1.1 + life * 1.8);
+        const fade = (1 - life) * (1 - life) * 0.78;
+        const shade = (Math.round(fade * 240) << 16) | (Math.round(fade * 248) << 8) | Math.round(fade * 255);
+        this.putEuler(this.harborWakeRings, ringCount, p.x, BOAT_SEA_Y + 0.03, p.z, radX, 1, radZ, 0, p.yaw, 0, shade);
+        ringCount += 1;
+      }
+    } else {
+      this.harborWakePuffs.length = 0;
+    }
+
+    (this.boatNavLights.material as THREE.MeshBasicMaterial).opacity = 0.88 * navGlow;
     this.finish(this.cargoBoats, cargo);
     this.finish(this.fishBoats, fish);
     this.finish(this.ferryBoats, ferry);
     this.finish(this.wakes, low ? 0 : wakes);
+    this.finish(this.harborWakeRings, ringCount);
+    this.finish(this.boatNavLights, navLights);
   }
 
   /** Landmark ferris wheels turn slowly (one turn ≈ 40 s). */
