@@ -433,6 +433,122 @@ export function buildInteriorDecor(type: DecorType, opts: { half: number; edge: 
   const { half, pool, low } = opts;
   const inPool = (x: number, z: number, margin = 0.6) => !!pool && Math.abs(x - pool.x) < pool.w / 2 + margin && Math.abs(z - pool.z) < pool.d / 2 + margin;
   group.add(...fence(type, opts.edge, opts.step, random));
+  // 0.151: Clean stone/timber enclosure curb, corner anchor pillars, shade shelter, watering trough & feed rack.
+  {
+    const curbColor = type === "polar" ? 0xc8d4e0 : type === "savanne" ? 0xb89f78 : type === "wald" ? 0x6f553c : 0xb5ab98;
+    const curbMat = new THREE.MeshStandardMaterial({ color: curbColor, roughness: 0.92 });
+    const e = opts.edge;
+    for (const [x, z, w, d] of [
+      [0, -e, e * 2 + 0.36, 0.32],
+      [0, e, e * 2 + 0.36, 0.32],
+      [-e, 0, 0.32, e * 2 + 0.36],
+      [e, 0, 0.32, e * 2 + 0.36],
+    ] as const) {
+      const curb = new THREE.Mesh(new THREE.BoxGeometry(w, 0.16, d), curbMat);
+      curb.position.set(x, 0.08, z);
+      curb.receiveShadow = true;
+      group.add(curb);
+    }
+    const pillarMat = new THREE.MeshStandardMaterial({ color: type === "polar" ? 0x9aa8b8 : 0x7c6e5c, roughness: 0.88 });
+    const capMat = new THREE.MeshStandardMaterial({ color: 0xe2b15a, roughness: 0.55 });
+    const ph = FENCE_STYLE[type].height + 0.24;
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.46, ph, 0.46), pillarMat);
+        pillar.position.set(sx * e, ph / 2, sz * e);
+        pillar.castShadow = true;
+        pillar.receiveShadow = true;
+        const cap = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.12, 0.56), capMat);
+        cap.position.set(sx * e, ph + 0.06, sz * e);
+        group.add(pillar, cap);
+      }
+    }
+  }
+  // Small timber shade shelter (Schatten-Unterstand) in back-left corner, safely clear of pools
+  {
+    const sx = -half + 2.85;
+    const sz = -half + 2.55;
+    if (!inPool(sx, sz, 1.5)) {
+      const postMat = new THREE.MeshStandardMaterial({ color: type === "polar" ? 0x6f7c88 : 0x6e4b2e, roughness: 0.9 });
+      const roofColor = type === "savanne" ? 0xcfa55a : type === "wald" ? 0x5c422c : type === "polar" ? 0xdbe6f0 : type === "wasser" ? 0x4d7d8a : 0xa64832;
+      const roofMat = new THREE.MeshStandardMaterial({ color: roofColor, roughness: 0.86 });
+      const floorMat = new THREE.MeshStandardMaterial({ color: type === "polar" ? 0xd4dfe8 : 0xc6b492, roughness: 0.95 });
+      const basePad = new THREE.Mesh(new THREE.BoxGeometry(2.7, 0.1, 2.2), floorMat);
+      basePad.position.set(sx, 0.05, sz);
+      basePad.receiveShadow = true;
+      group.add(basePad);
+      for (const dx of [-1.1, 1.1]) {
+        for (const dz of [-0.85, 0.85]) {
+          const h = dz < 0 ? 2.15 : 1.85;
+          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.11, h, 6), postMat);
+          post.position.set(sx + dx, h / 2, sz + dz);
+          post.castShadow = true;
+          group.add(post);
+        }
+      }
+      // Back windbreak wall + slanted shelter roof
+      const backWall = new THREE.Mesh(new THREE.BoxGeometry(2.3, 1.45, 0.14), postMat);
+      backWall.position.set(sx, 0.82, sz - 0.88);
+      backWall.castShadow = true;
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.16, 2.55), roofMat);
+      roof.position.set(sx, 2.08, sz);
+      roof.rotation.x = 0.16;
+      roof.castShadow = true;
+      roof.receiveShadow = true;
+      group.add(backWall, roof);
+    }
+  }
+  // Watering trough (Tränke) near drinking corner (+0.58, -0.58)
+  {
+    const wx = half * 0.56;
+    const wz = -half * 0.56;
+    if (!inPool(wx, wz, 0.9)) {
+      const troughMat = new THREE.MeshStandardMaterial({ color: 0x8f887d, roughness: 0.9 });
+      const waterMat = new THREE.MeshStandardMaterial({ color: 0x4cb8d8, roughness: 0.25 });
+      const rim = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.42, 0.92), troughMat);
+      rim.position.set(wx, 0.21, wz);
+      rim.castShadow = true;
+      rim.receiveShadow = true;
+      const fill = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.08, 0.68), waterMat);
+      fill.position.set(wx, 0.39, wz);
+      group.add(rim, fill);
+    }
+  }
+  // Feed/hay trough (Futtertrog) near feeding corner (-0.58, +0.58) + decorative boulder cluster
+  {
+    const fx = -half * 0.42;
+    const fz = half * 0.46;
+    if (!inPool(fx, fz, 0.9)) {
+      const woodMat = new THREE.MeshStandardMaterial({ color: 0x7c5230, roughness: 0.92 });
+      const hayMat = new THREE.MeshStandardMaterial({ color: type === "polar" ? 0x6ca2b8 : 0xe8c65c, roughness: 0.95 });
+      const boxMesh = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.42, 0.92), woodMat);
+      boxMesh.position.set(fx, 0.24, fz);
+      boxMesh.castShadow = true;
+      const hay = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.3, 0.72), hayMat);
+      hay.position.set(fx, 0.48, fz);
+      hay.castShadow = true;
+      const mound = new THREE.Mesh(new THREE.DodecahedronGeometry(0.42, 0), hayMat);
+      mound.position.set(fx, 0.62, fz);
+      mound.scale.set(1.3, 0.55, 0.75);
+      group.add(boxMesh, hay, mound);
+    }
+    // Natural layered boulder cluster near front-right corner
+    const rx = half - 1.75;
+    const rz = half - 1.55;
+    if (!inPool(rx, rz, 0.8)) {
+      const rockCol = type === "polar" ? 0xa8b8c8 : type === "savanne" ? 0xb8966a : 0x8e8a80;
+      const rockMat = new THREE.MeshStandardMaterial({ color: rockCol, roughness: 0.94, flatShading: true });
+      for (const [dx, dz, s, sy] of [[0, 0, 0.72, 0.58], [0.68, 0.22, 0.46, 0.36], [-0.52, 0.38, 0.38, 0.32]] as const) {
+        const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(1, 0), rockMat);
+        rock.position.set(rx + dx, sy * 0.65, rz + dz);
+        rock.scale.set(s, sy, s * 0.9);
+        rock.rotation.y = dx * 2.1 + dz;
+        rock.castShadow = true;
+        rock.receiveShadow = true;
+        group.add(rock);
+      }
+    }
+  }
   if (pool) group.add(...waterSet(type, pool, random, low));
   // grass
   const grassCount = low ? 260 : 800;

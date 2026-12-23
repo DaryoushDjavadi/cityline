@@ -103,14 +103,31 @@ function roamPose(animal: Animal, time: number, radius: number, scale: number, m
   const e = t - Math.sin(k * t) / k;
   const here = base(id, e, radius);
   const next = base(id, e + 0.02, radius);
-  const heading = Math.atan2(next.x - here.x, next.z - here.z);
+  const travelHeading = Math.atan2(next.x - here.x, next.z - here.z);
   const moving = 1 - Math.cos(k * t);
+  // 0.151: Organic grazing pauses (head dips to nibble, then lifts to look around curiously) + lively stride bob/sway.
+  const pauseWeight = 1 - smoothstep(0.08, 0.45, moving);
+  const phase = (time * 0.65 + hash(id + 53) * 10) % 6.283;
+  // Alternate between grazing nose-down and curious alert look-around during pauses
+  const grazing = smoothstep(0.2, 0.8, Math.sin(phase));
+  const glance = Math.sin(time * 1.15 + id * 2.3) * 0.42 * (1 - grazing * 0.7) * pauseWeight;
+  const heading = travelHeading + glance;
+  const walkWeight = smoothstep(0.2, 0.6, moving);
+  const strideBob = walkWeight * hop(model.gait, time, id, scale);
+  const idleBreath = pauseWeight * Math.sin(time * 2.1 + id) * 0.012 * scale;
+  const walkRoll =
+    model.gait === "waddle"
+      ? Math.sin(time * 7 + id) * 0.16 * walkWeight
+      : Math.sin(time * 4.8 + id) * 0.045 * walkWeight;
+  const grazePitch = pauseWeight * (grazing * (0.28 + Math.sin(time * 3.8 + id) * 0.08) - (1 - grazing) * 0.06);
+  const stridePitch = walkWeight * Math.sin(time * 5 + id) * 0.035;
   return {
     x: here.x,
     z: here.z,
     heading,
-    y: moving > 0.25 ? hop(model.gait, time, id, scale) : 0,
-    roll: model.gait === "waddle" && moving > 0.25 ? Math.sin(time * 7 + id) * 0.14 : 0,
+    y: strideBob + idleBreath,
+    roll: walkRoll,
+    pitch: grazePitch + stridePitch,
   };
 }
 

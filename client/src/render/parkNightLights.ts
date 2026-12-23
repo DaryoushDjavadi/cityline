@@ -9,12 +9,14 @@ import { GlowMap } from "./nightGlow.ts";
 export interface ParkLightLayout {
   /** Lantern spots on path edges (world x/z). */
   lanterns: { x: number; z: number }[];
-  stalls: { x: number; z: number; kind: "food" | "drink" | "souvenir" }[];
+  stalls: { x: number; z: number; kind: "food" | "drink" | "souvenir" | "toilet" }[];
   entrance: { x: number; z: number; facing: number } | null;
   /** Ride tiles (coasters, flat rides): coloured bulbs. */
   rides: { x: number; z: number }[];
   /** 0.149: 2×2 flat rides get festive glowing crowns & warm light pools at night. */
   flats?: { x: number; z: number; kind: string }[];
+  /** 0.151: Coaster stations get warm platform light pools & hanging eave lanterns. */
+  stations?: { x: number; z: number; fx: number; fz: number; length: number }[];
 }
 
 const GLOW_VERT = `
@@ -180,9 +182,14 @@ export class ParkNightLights {
     const pad = 6;
     this.glowMap.begin(-this.half - pad, -this.half - pad, (this.half + pad) * 2, this.low ? 96 : 128);
     for (const spot of layout.lanterns) this.glowMap.splat(spot.x, spot.z, 3.2, 0.38);
-    for (const stall of layout.stalls) this.glowMap.splat(stall.x, stall.z, 4.2, 0.6);
+    for (const stall of layout.stalls) this.glowMap.splat(stall.x, stall.z, stall.kind === "toilet" ? 3.2 : 4.6, stall.kind === "toilet" ? 0.36 : 0.72);
     for (const ride of layout.rides) this.glowMap.splat(ride.x, ride.z, 3.0, 0.2);
     for (const flat of layout.flats ?? []) this.glowMap.splat(flat.x, flat.z, 5.4, 0.72);
+    for (const st of layout.stations ?? []) {
+      for (const u of [0.22, 0.5, 0.78]) {
+        this.glowMap.splat(st.x + st.fx * st.length * u, st.z + st.fz * st.length * u, 4.8, 0.68);
+      }
+    }
     if (layout.entrance) this.glowMap.splat(layout.entrance.x, layout.entrance.z, 7.5, 1.3);
     this.glowMap.end();
 
@@ -239,10 +246,27 @@ export class ParkNightLights {
         add(flat.x, flat.kind === "tower" ? 11.25 : 3.52, flat.z, 0xffe49a, 3.8, fi * 0.3, 0.25);
       }
     }
+    // 0.151: Warm counter lamps under stall awnings + balanced roof-topper accent glow.
     layout.stalls.forEach((stall, i) => {
-      const color = stall.kind === "food" ? 0xffb35c : stall.kind === "drink" ? 0x7fd6ff : 0xff9ad2;
-      add(stall.x, 2.95, stall.z, color, 4.6, i * 0.37, 0);
-      add(stall.x + 0.66, 1.75, stall.z + 0.66, 0xfff0c8, 2.4, i * 0.11, 0.15);
+      if (stall.kind === "toilet") {
+        add(stall.x, 1.85, stall.z + 0.55, 0xffd488, 1.75, i * 0.29, 0);
+        return;
+      }
+      const color = stall.kind === "food" ? 0xffae52 : stall.kind === "drink" ? 0x6ec8f2 : 0xf496c2;
+      add(stall.x, 3.45, stall.z, color, 2.45, i * 0.37, 0.1);
+      add(stall.x - 0.48, 1.94, stall.z + 0.52, 0xffcf7a, 1.85, i * 0.11, 0.06);
+      add(stall.x + 0.48, 1.94, stall.z + 0.52, 0xffcf7a, 1.85, i * 0.17, 0.06);
+    });
+    // 0.151: Coaster station warm hanging eave lanterns & front gable crest glow.
+    (layout.stations ?? []).forEach((st, si) => {
+      const rx = -st.fz;
+      const rz = st.fx;
+      for (const dist of [1.1, st.length * 0.5, st.length - 1.1]) {
+        for (const side of [-0.9, 0.9]) {
+          add(st.x + st.fx * dist + rx * side, 2.13, st.z + st.fz * dist + rz * side, 0xffcc76, 2.35, si * 0.31 + dist * 0.1, 0.08);
+        }
+      }
+      add(st.x + st.fx * (st.length + 0.14), 2.86, st.z + st.fz * (st.length + 0.14), 0xffd98a, 2.4, si * 0.4, 0.14);
     });
     if (layout.entrance) {
       const { x, z, facing } = layout.entrance;
@@ -256,7 +280,7 @@ export class ParkNightLights {
     }
     const rideCap = this.low ? 60 : 160;
     layout.rides.slice(0, rideCap).forEach((spot, i) => {
-      add(spot.x, 0.9 + (i % 3) * 0.9, spot.z, RIDE_COLORS[i % RIDE_COLORS.length], 2.4, (i * 0.618) % 1, 0.7);
+      add(spot.x, 0.9 + (i % 3) * 0.9, spot.z, RIDE_COLORS[i % RIDE_COLORS.length], 1.65, (i * 0.618) % 1, 0.65);
     });
     this.group.remove(...(this.glow ? [this.glow] : []));
     this.glow?.geometry.dispose();

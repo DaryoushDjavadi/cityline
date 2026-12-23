@@ -51,7 +51,6 @@ import { FlatLayer } from "./flatLayer.ts";
 import { StaffLayer } from "./staffLayer.ts";
 import { RideCareLayer } from "./rideCareLayer.ts";
 import {
-  externalParkGeometry,
   externalPeopleAnimated,
   externalPeopleReady,
   externalPersonGeometry,
@@ -536,11 +535,9 @@ export class ParkScene {
   private async installExternalModels(): Promise<void> {
     await loadExternalModels();
     for (const [kind, mesh] of this.objects) {
-      const geo = externalParkGeometry(kind);
+      const geo = parkObjectGeometry(kind as Exclude<ParkObject, "path">);
       if (!geo || mesh.geometry === geo) continue;
-      const previous = mesh.geometry;
       mesh.geometry = geo;
-      previous.dispose();
     }
     if (this.coasters.applyExternalModels()) this.layoutKey = "";
     if (externalPeopleReady() && !this.externalVisitors) {
@@ -720,13 +717,13 @@ export class ParkScene {
 
   /** 0.137: where lanterns, stall lights and ride bulbs go (from the occupancy grid). */
   private lightLayout(entrance: number): ParkLightLayout {
-    const layout: ParkLightLayout = { lanterns: [], stalls: [], entrance: null, rides: [], flats: this.flats.flatSpots() };
+    const layout: ParkLightLayout = { lanterns: [], stalls: [], entrance: null, rides: [], flats: this.flats.flatSpots(), stations: this.coasters.stationSpots() };
     for (let tile = 0; tile < PARK_TILES; tile += 1) {
       const code = this.grid[tile];
       const { x, y } = parkXY(tile);
       const at = tileWorld(tile);
-      if (code === TILE.food || code === TILE.drink || code === TILE.souvenir) {
-        layout.stalls.push({ x: at.x, z: at.z, kind: code === TILE.food ? "food" : code === TILE.drink ? "drink" : "souvenir" });
+      if (code === TILE.food || code === TILE.drink || code === TILE.souvenir || code === TILE.toilet) {
+        layout.stalls.push({ x: at.x, z: at.z, kind: code === TILE.food ? "food" : code === TILE.drink ? "drink" : code === TILE.souvenir ? "souvenir" : "toilet" });
         continue;
       }
       if (code === TILE.coaster) {
@@ -1305,7 +1302,9 @@ export class ParkScene {
     }
     const climate = viewClimate(this.tick);
     this.applyClimate(climate);
-    this.nightLights.update(this.time, nightAmount(climate.hour), this.height, this.renderer.getPixelRatio());
+    const nightGlow = nightAmount(climate.hour);
+    this.coasters.setNight(nightGlow);
+    this.nightLights.update(this.time, nightGlow, this.height, this.renderer.getPixelRatio());
     this.stepRain(Math.min(dt, 0.1));
     const focus = this.riding ? this.rideFocus : this.walking ? this.walkFocus.set(0, 0, -8).applyQuaternion(this.camera.quaternion).add(this.camera.position) : this.target;
     const night = nightAmount(climate.hour);

@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.151.0",
+    at: "23. Dez 2026, 20:37 Uhr",
+    title: "Studio-Achterbahn, 3D-Park-Stände, lebendige Gehege & sanfter Audio-Feinschliff",
+    items: [
+      "Achterbahn auf Studio-Niveau: Handgemachtes Parkschild-Stationshaus mit gestuften Sandstein-Bahnsteigen, gestreifter gezackter Dachblende, Holzstreben, farbigen Ein-/Ausgangs-Gattern, Giebelwappen und warmen Hängelaternen bei Nacht; neue Studio-Achterbahnwagen mit aerodynamischer Front-Nase, Parkschild-Streifen, Schienen-Drehgestellen, Sitzen, Sicherheitsbügeln und sanften Nacht-Scheinwerfern; alle Schienen- und Looping-Stützen stehen jetzt auf soliden Beton- und Stahl-Fundamentsockeln.",
+      "Unverwechselbare 3D-Park-Stände & Nachtstimmung: Alle vier Park-Stände erhielten markante Studio-Silhouetten — Burger-&-Pommes-Imbiss mit riesigem 3D-Burger auf dem Dach, rot-cremefarbener Markise & Kreidetafel; Eis-&-Getränke-Pavillon mit gestreiftem Schirmdach, riesiger 3D-Eistüte & Becher mit Strohhalm; Souvenir-Boutique mit riesiger 3D-Geschenkbox samt Schleife, Plüsch-Auslage & Ballons; sowie ein neuer Parkschild-WC-Pavillon mit Dachreiter und Pflanzkübeln — abends sanft und warm unter den Markisen beleuchtet.",
+      "Veredelte Tiergehege & organisches Tier-Leben: Alle Gehege erhielten saubere Stein-/Holz-Umrandungen mit goldbekrönten Eckpfeilern, biom-passende Schatten-Unterstände, Wassertränken, goldene Heu-Futtertröge und geschichtete Felsgruppen; die Tiere bewegen sich noch lebendiger mit natürlichem Kopfheben/-senken beim Grasen, neugierigem Umschauen in Pausen und sanftem Gang-Wippen.",
+      "Dezenter Audio-Feinschliff: Bauen/Platzieren klingt jetzt als warmer, sanfter Holz-Marimba-Impuls mit feiner Tonhöhen-Variation und Abreißen als dezentes Staub-Setzen (respektvoll an die bestehenden Lautstärke- & Mute-Regeln gekoppelt; der Achterbahn-Jubel bleibt unverändert ganz leise).",
+    ],
+  },
+  {
     version: "0.150.0",
     at: "23. Dez 2026, 20:00 Uhr",
     title: "Natur & Insel-Atmosphäre, Studio-Wahrzeichen, Fahrzeuge & taktiler Bau-Juice",
