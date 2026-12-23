@@ -7,6 +7,16 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.156.0",
+    at: "23. Dez 2026, 22:56 Uhr",
+    title: "Studio-Natur (Bäume & Moos-Felsen), Heißluftballons, Abend-Glühwürmchen & Einstellungs-Feinschliff",
+    items: [
+      "Handgemachte Studio-Diorama-Natur auf der gesamten Insel: Sechs neue, warm abgestimmte 3D-Baumarten (Sonnen-Eiche mit Wurzelanläufen, Silber-Birke mit dunklen Rindenbändern, Park-Linde, gestufte Alpen-Fichte & Douglasie) sowie geschichtete Moos-Granitfelsen, Sandstein-Ausläufer und Kieselgruppen mit Grasbüscheln ersetzen die kühlen Standard-Modelle — vollständig animiert im sanften Wind.",
+      "Lebendiger Himmel & Abendmagie: Bunte Parkschild-Heißluftballons (Signalrot, Waldgrün, Goldocker) mit Weidenkorb und warm flackerndem Brennerlicht in der Dämmerung gleiten gemächlich über Stadt und Küste (bei Regen bleiben sie am Boden). Dazu tanzen abends und nachts bis zu 120 GPU-animierte, sanft blinkende Glühwürmchen über Wiesen, Parks und Seeufern.",
+      "Einstellungs-Menü & Desktop-Zoom-Leiste repariert: Doppelte Overlay-Checkboxen (Zonen/Stromnetz/Wassernetz) im Einstellungs-Panel entfernt, alle Schalter sauber linksbündig ausgerichtet und die Desktop-Zoom-Leiste (+/–) links neben dem Panel platziert, damit nichts mehr überlappt.",
+    ],
+  },
+  {
     version: "0.155.0",
     at: "23. Dez 2026, 22:37 Uhr",
     title: "Brücken, Erlebnispark-Tor, Einschienenbahn-Stationen & Zu-Fuß-Feinschliff",
