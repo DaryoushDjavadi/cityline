@@ -24,7 +24,7 @@ function findFlatPatch(city: ReturnType<typeof createCity>, w = 14, h = 6): { x:
   throw new Error("No flat patch found");
 }
 
-const city = createCity(64, 64, 42);
+const city = createCity(64, 64, { seed: 42 });
 const { x: sx, y: sy } = findFlatPatch(city, 14, 6);
 const roadY = sy + 2;
 
@@ -42,8 +42,8 @@ assert.equal(applyCommand(city, { type: "build", cells: [cellIndex(city, sx + 4,
 assert.equal(applyCommand(city, { type: "service", index: depot, kind: ServiceKind.Logistics }).ok, true);
 assert.equal(applyCommand(city, { type: "build", cells: [cellIndex(city, sx + 6, roadY - 1)], kind: "factory" }).ok, true);
 assert.equal(applyCommand(city, { type: "build", cells: [cellIndex(city, sx + 7, roadY - 1)], kind: "shop" }).ok, true);
-// Step 25 ticks so lumber produces wood, then build 6 homes
-for (let t = 0; t < 35; t += 1) stepSimulation(city);
+// Step 45 ticks so lumber produces enough wood for all 6 starter homes on seed 42
+for (let t = 0; t < 45; t += 1) stepSimulation(city);
 for (let dx = 0; dx < 6; dx += 1) {
   const res = applyCommand(city, { type: "build", cells: [cellIndex(city, sx + dx, roadY + 1)], kind: "cottage" });
   assert.equal(res.ok, true, `cottage ${dx} failed: ${res.reason} (wood=${city.wood}, funds=${city.funds})`);

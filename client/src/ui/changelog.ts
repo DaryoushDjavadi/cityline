@@ -7,6 +7,18 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.155.0",
+    at: "23. Dez 2026, 22:37 Uhr",
+    title: "Brücken, Erlebnispark-Tor, Einschienenbahn-Stationen & Zu-Fuß-Feinschliff",
+    items: [
+      "3×3-Erlebnispark-Stadteingang im Parkschild-Studio-Look: gestufte Stein-/Ziegel-Sockel mit Messingringen, geschwungener Torbogen mit goldenem Schlussstein, warmen Torbogen-Lämpchen, Mosaik-Kompass auf dem Vorplatz, Holzbänken, Formschnitt-Hecken, gestreiften Kassen-Markisen und stimmungsvoller Nachtbeleuchtung.",
+      "Brücken & Einschienenbahn-Stationen veredelt: durchgehende Steinbrüstungen und dunkle Stahlgeländer, solide Pfeilersockel, warme Brückenlaternen mit Eisenhaube und Nachtschein sowie neue Parkschild-Bahnhöfe (waldgrünes Stufendach mit Goldkrone, Glas-Windschutz, Wartebänken und beleuchteten Bahnsteig-Leisten).",
+      "Studio-Parkplatz mit rot-weißer Einfahrtsschranke, Parkschild-Kassenhäuschen, Doppel-Laterne, Radstoppern und Eck-Pflanzkübeln.",
+      "Zu-Fuß-Modus mit sanftem, bewegungsreduktions-freundlichem Schritt-Wippen, natürlichem Blickwinkel und kollisionsfreiem Parkschild-Mobile-HUD.",
+      "Balance-Test deterministisch repariert (fester Map-Seed und stabile Holz-Anlaufphase).",
+    ],
+  },
+  {
     version: "0.154.0",
     at: "23. Dez 2026, 22:17 Uhr",
     title: "Regen- & Goldene-Stunde-Atmosphäre, Studio-Wohnen & Gewerbe und Performance-Feinschliff",

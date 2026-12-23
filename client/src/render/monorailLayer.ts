@@ -62,7 +62,7 @@ const C_BEAM_UNDER = 0x8f8f89;
 const C_PILLAR = 0xbcbcb4;
 const C_CAP = 0xa6a69f;
 const C_DECK = 0xe7e3d8;
-const C_ROOF = 0x2f5aa8;
+const C_ROOF = 0x265446;
 const C_TRIM = 0xf1f1ec;
 const C_STAIRS = 0xd0ccc0;
 
@@ -184,8 +184,10 @@ export class MonorailLayer {
   private readonly scene: THREE.Scene;
   private readonly material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.04 });
   private readonly trainMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.12, emissive: new THREE.Color(0xffd890), emissiveIntensity: 0 });
+  private readonly lampMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3, metalness: 0.05, emissive: new THREE.Color(0xffd888), emissiveIntensity: 0.12 });
   private readonly carGeometry: THREE.BufferGeometry;
   private mesh: THREE.Mesh | null = null;
+  private lampMesh: THREE.Mesh | null = null;
   private built: Built[] = [];
   private trains: TrainView[] = [];
   private signature = "";
@@ -210,9 +212,11 @@ export class MonorailLayer {
     for (const train of this.trains) for (const car of train.cars) car.castShadow = on;
   }
 
-  /** Night 0–1: lit windows glow a little. */
+  /** Night 0–1: lit train windows & station canopy lamps glow warmly. */
   setNight(night: number): void {
-    this.trainMaterial.emissiveIntensity = Math.max(0, Math.min(1, night)) * 0.22;
+    const n = Math.max(0, Math.min(1, night));
+    this.trainMaterial.emissiveIntensity = n * 0.26;
+    this.lampMaterial.emissiveIntensity = 0.12 + n * 1.15;
   }
 
   /** Rebuild when the track or the ground under it changed. */
@@ -224,11 +228,12 @@ export class MonorailLayer {
     const net = railNetwork(city);
     if (net.lines.length === 0) return;
     const soup = new Soup();
+    const lampSoup = new Soup();
     this.built = [];
     for (const line of net.lines) {
       const heights = this.heightsOf(city, line);
       this.built.push({ line, heights });
-      this.addLine(soup, city, line, heights);
+      this.addLine(soup, lampSoup, city, line, heights);
     }
     if (soup.pos.length > 0) {
       const mesh = new THREE.Mesh(soup.geometry(), this.material);
@@ -237,6 +242,14 @@ export class MonorailLayer {
       mesh.frustumCulled = false;
       this.scene.add(mesh);
       this.mesh = mesh;
+    }
+    if (lampSoup.pos.length > 0) {
+      const lm = new THREE.Mesh(lampSoup.geometry(), this.lampMaterial);
+      lm.castShadow = false;
+      lm.receiveShadow = false;
+      lm.frustumCulled = false;
+      this.scene.add(lm);
+      this.lampMesh = lm;
     }
     for (const entry of this.built) {
       for (let index = 0; index < entry.line.trains; index += 1) {
@@ -483,6 +496,7 @@ export class MonorailLayer {
     this.carGeometry.dispose();
     this.material.dispose();
     this.trainMaterial.dispose();
+    this.lampMaterial.dispose();
   }
 
   private clear(): void {
@@ -490,6 +504,11 @@ export class MonorailLayer {
       this.scene.remove(this.mesh);
       this.mesh.geometry.dispose();
       this.mesh = null;
+    }
+    if (this.lampMesh) {
+      this.scene.remove(this.lampMesh);
+      this.lampMesh.geometry.dispose();
+      this.lampMesh = null;
     }
     for (const train of this.trains) for (const car of train.cars) this.scene.remove(car);
     this.trains = [];
@@ -544,7 +563,7 @@ export class MonorailLayer {
     return ys;
   }
 
-  private addLine(soup: Soup, city: CityState, line: RailLine, heights: Float32Array): void {
+  private addLine(soup: Soup, lampSoup: Soup, city: CityState, line: RailLine, heights: Float32Array): void {
     const n = line.cells.length;
     if (n === 1) {
       const point = railPoint(city, line, 0, heights);
@@ -625,7 +644,7 @@ export class MonorailLayer {
       const cell = line.cells[k]!;
       if ((city.rail[cell]! & 0b100000) === 0) continue;
       const point = railPoint(city, line, k, heights);
-      this.addStation(soup, city, cell, point.x, point.z, point.y, point.yaw);
+      this.addStation(soup, lampSoup, city, cell, point.x, point.z, point.y, point.yaw);
     }
   }
 
@@ -648,11 +667,20 @@ export class MonorailLayer {
     const ground = this.groundAt(city, cell);
     const height = top - BEAM_H - ground;
     if (height < 0.4) return;
-    soup.box(x, ground + height / 2, z, 1.3, height, 1.3, 0, C_PILLAR);
-    soup.box(x, top - BEAM_H - 0.3, z, 2.1, 0.6, 1.9, 0, C_CAP);
+    // Solid stepped stone footing plinth at ground/water level
+    soup.box(x, ground + 0.35, z, 2.2, 0.7, 2.2, 0, 0x9c998f);
+    soup.box(x, ground + 0.82, z, 1.72, 0.28, 1.72, 0, 0xb2afa5);
+    // Main column shaft with subtle Parkschild-teal collar band
+    soup.box(x, ground + height / 2, z, 1.26, height, 1.26, 0, C_PILLAR);
+    if (height > 2.4) {
+      soup.box(x, top - BEAM_H - 1.05, z, 1.4, 0.26, 1.4, 0, 0x265446);
+    }
+    // Sculpted flared T-cap bracket supporting the beam
+    soup.box(x, top - BEAM_H - 0.58, z, 1.75, 0.36, 1.65, 0, C_CAP);
+    soup.box(x, top - BEAM_H - 0.24, z, 2.35, 0.42, 2.05, 0, C_CAP);
   }
 
-  private addStation(soup: Soup, city: CityState, cell: number, x: number, z: number, top: number, yaw: number): void {
+  private addStation(soup: Soup, lampSoup: Soup, city: CityState, cell: number, x: number, z: number, top: number, yaw: number): void {
     const cos = Math.cos(yaw);
     const sin = Math.sin(yaw);
     const at = (across: number, along: number): { x: number; z: number } => ({
@@ -660,27 +688,65 @@ export class MonorailLayer {
       z: z - across * sin + along * cos,
     });
     const deckTop = top - 0.35;
+    const teal = C_ROOF;
+    const gold = 0xdca542;
+    const cream = C_TRIM;
+    const benchWood = 0x8d5e38;
+    const glass = 0xa9ccd8;
     for (const side of [-1, 1]) {
       const p = at(side * 2.55, 0);
-      soup.box(p.x, deckTop - 0.28, p.z, 2.1, 0.56, 8, yaw, C_DECK, C_DECK);
+      soup.box(p.x, deckTop - 0.28, p.z, 2.2, 0.56, 8.6, yaw, C_DECK, C_DECK);
+      // Ochre safety tactile edge strip along the trackside
+      const edge = at(side * 1.58, 0);
+      soup.box(edge.x, deckTop + 0.025, edge.z, 0.18, 0.04, 8.4, yaw, 0xe8b944);
+      // Outer safety parapet & tinted glass windbreak panels
+      const outer = at(side * 3.55, 0);
+      soup.box(outer.x, deckTop + 0.36, outer.z, 0.14, 0.72, 8.4, yaw, cream);
+      soup.box(outer.x, deckTop + 1.05, outer.z, 0.08, 0.68, 6.2, yaw, glass);
+      // Wooden waiting bench on each platform
+      const bench = at(side * 2.95, 0);
+      soup.box(bench.x, deckTop + 0.34, bench.z, 0.48, 0.14, 2.2, yaw, benchWood);
+      const legA = at(side * 2.95, -0.75);
+      const legB = at(side * 2.95, 0.75);
+      soup.box(legA.x, deckTop + 0.16, legA.z, 0.42, 0.3, 0.14, yaw, 0x454a50);
+      soup.box(legB.x, deckTop + 0.16, legB.z, 0.42, 0.3, 0.14, yaw, 0x454a50);
+      // Warm canopy light strip running under the roof over each platform
+      const strip = at(side * 2.45, 0);
+      lampSoup.box(strip.x, deckTop + 3.22, strip.z, 0.24, 0.12, 6.8, yaw, 0xffe4a0);
     }
-    // Cross head under both decks, posts and a blue roof with a white trim.
-    soup.box(x, deckTop - 0.9, z, 7.4, 0.6, 1.4, yaw, C_CAP);
+    // Sculpted cross head under both decks & Parkschild canopy posts
+    soup.box(x, deckTop - 0.9, z, 7.6, 0.64, 1.5, yaw, C_CAP);
     for (const side of [-1, 1]) {
-      for (const along of [-3.2, 3.2]) {
-        const p = at(side * 3.3, along);
-        soup.box(p.x, deckTop + 1.7, p.z, 0.22, 3.4, 0.22, yaw, C_TRIM);
+      for (const along of [-3.4, 0, 3.4]) {
+        const p = at(side * 3.4, along);
+        soup.box(p.x, deckTop + 1.72, p.z, 0.24, 3.44, 0.24, yaw, teal);
+        soup.box(p.x, deckTop + 0.22, p.z, 0.38, 0.44, 0.38, yaw, cream);
       }
     }
-    soup.box(x, deckTop + 3.55, z, 8.2, 0.35, 9, yaw, C_ROOF);
-    soup.box(x, deckTop + 3.35, z, 8.3, 0.12, 9.1, yaw, C_TRIM);
-    // Stair tower down to the street on one side.
+    // Parkschild stepped/vaulted forest-teal canopy roof with cream fascia & gold crown
+    soup.box(x, deckTop + 3.38, z, 8.6, 0.18, 9.4, yaw, cream);
+    soup.box(x, deckTop + 3.62, z, 8.4, 0.34, 9.2, yaw, teal);
+    soup.box(x, deckTop + 3.92, z, 6.2, 0.32, 8.6, yaw, teal);
+    soup.box(x, deckTop + 4.14, z, 3.2, 0.22, 8.2, yaw, gold);
+    // Overhead station signage plaque on both ends of the canopy
+    for (const end of [-4.66, 4.66]) {
+      const sign = at(0, end);
+      soup.box(sign.x, deckTop + 3.55, sign.z, 3.6, 0.56, 0.14, yaw, teal);
+      soup.box(sign.x, deckTop + 3.55, sign.z, 3.3, 0.32, 0.18, yaw, cream);
+      lampSoup.box(sign.x, deckTop + 3.22, sign.z, 2.8, 0.08, 0.2, yaw, 0xffe4a0);
+    }
+    // Stair tower down to the street on one side with glazed entry canopy & stone plinth
     const ground = this.groundAt(city, cell);
-    const tower = at(4.4, 0);
+    const tower = at(4.45, 0);
     const towerHeight = deckTop - 0.56 - ground;
     if (towerHeight > 0.8) {
-      soup.box(tower.x, ground + towerHeight / 2, tower.z, 1.5, towerHeight, 1.9, yaw, C_STAIRS);
-      soup.box(tower.x, deckTop - 0.46, tower.z, 1.7, 0.2, 2.1, yaw, C_ROOF);
+      soup.box(tower.x, ground + 0.24, tower.z, 2.1, 0.48, 2.5, yaw, 0x9c998f);
+      soup.box(tower.x, ground + towerHeight / 2, tower.z, 1.65, towerHeight, 2.05, yaw, C_STAIRS);
+      soup.box(tower.x, ground + towerHeight * 0.55, tower.z, 1.72, Math.max(0.5, towerHeight * 0.5), 0.95, yaw, glass);
+      soup.box(tower.x, deckTop - 0.42, tower.z, 1.95, 0.26, 2.35, yaw, teal);
+      soup.box(tower.x, deckTop - 0.24, tower.z, 1.5, 0.14, 1.9, yaw, gold);
+      const entry = at(5.4, 0);
+      lampSoup.box(entry.x, ground + 2.2, entry.z, 0.3, 0.22, 0.8, yaw, 0xffe4a0);
     }
   }
 }
