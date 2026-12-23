@@ -1350,10 +1350,10 @@ gl_Position = projectionMatrix * mvPosition;`,
         const jz = ((scatter(x, y + 5) % 7) - 3) * 0.7;
         const stoneChance = biome === "arid" ? 36 : biome === "alpine" ? 28 : 16;
         const rockTint =
-          biome === "arid" ? 0xd29e70
-          : biome === "alpine" ? 0xa8b0b8
-          : biome === "tropical" ? 0xd6cbb8
-          : biome === "archipelago" ? 0xd2cec4
+          biome === "arid" ? 0xf2d2aa
+          : biome === "alpine" ? 0xd4dce4
+          : biome === "tropical" ? 0xf0e6d4
+          : biome === "archipelago" ? 0xebe6dc
           : 0xffffff;
         const oasisNear = biome === "arid" && vertexSand(city, x, y) > 0.08;
         const cellH = this.heightOf(index);
@@ -1388,12 +1388,11 @@ gl_Position = projectionMatrix * mvPosition;`,
                 : (cRoll < 8 ? 0xdcc886 : cRoll < 16 ? 0xcbbe7a : 0xe8d89a);
             } else if (biome === "tropical") {
               treeTint =
-                cRoll === 0 ? 0xff82aa
-                : cRoll === 1 ? 0xffb454
-                : cRoll === 2 ? 0xffe068
-                : cRoll <= 9 ? 0xc8f092
-                : cRoll <= 17 ? 0xdef6b4
-                : 0xecfad2;
+                cRoll <= 1 ? 0xfff28a
+                : cRoll <= 3 ? 0xe8ff9e
+                : cRoll <= 10 ? 0xd0fa96
+                : cRoll <= 17 ? 0xe4fcc0
+                : 0xffffff;
             } else if (biome === "archipelago") {
               treeTint =
                 cRoll === 0 ? 0xffc8d6
@@ -1476,9 +1475,9 @@ gl_Position = projectionMatrix * mvPosition;`,
           const gy = cityGroundY(city, shoreX, shoreZ);
           const sc = 0.8 + ((h >>> 3) % 5) * 0.18;
           const stoneTint =
-            biome === "arid" ? 0xcfa074
-            : biome === "alpine" ? 0xa6aeb8
-            : biome === "tropical" ? 0xebe0c8
+            biome === "arid" ? 0xf0cfa6
+            : biome === "alpine" ? 0xd2dae2
+            : biome === "tropical" ? 0xf4ead6
             : 0xffffff;
           this.put(this.beachStones, beachStoneCount, shoreX, gy - 0.05, shoreZ, sc, sc * 0.9, sc, (h % 10) * 0.62, stoneTint);
           beachStoneCount += 1;

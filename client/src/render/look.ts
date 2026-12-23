@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import type { Climate } from "../../../shared/src/index.ts";
+import type { BiomeId, Climate } from "../../../shared/src/index.ts";
 import type { GfxProfile } from "./quality.ts";
 
 const tmp = new THREE.Color();
@@ -269,6 +269,50 @@ export function seaMaterial(): THREE.ShaderMaterial {
   });
 }
 
+interface BiomeMood {
+  zenith: number;
+  horizon: number;
+  fog: number;
+  hemi: number;
+  ground: number;
+  sun: number;
+  sunBoost: number;
+  fill: number;
+  seaDeep: number;
+  seaMid: number;
+  seaShallow: number;
+  seaLagoon: number;
+  seaHorizon: number;
+}
+
+const BIOME_MOODS: Record<BiomeId, BiomeMood> = {
+  temperate: {
+    zenith: 0x3884c4, horizon: 0xf0e4cf, fog: 0xdce6e8, hemi: 0xfff3de, ground: 0x5c6e56,
+    sun: 0xffebd0, sunBoost: 0, fill: 0x9cb4e2,
+    seaDeep: 0x17608c, seaMid: 0x2176a4, seaShallow: 0x2c88b2, seaLagoon: 0x7ee8d6, seaHorizon: 0x78b8c8,
+  },
+  arid: {
+    zenith: 0x2e7ec4, horizon: 0xf8dec0, fog: 0xecdec4, hemi: 0xfff2d4, ground: 0x8e6b48,
+    sun: 0xfff0c6, sunBoost: 0.08, fill: 0xa4b4d8,
+    seaDeep: 0x18668c, seaMid: 0x2482a6, seaShallow: 0x3aa2b8, seaLagoon: 0x72e4cc, seaHorizon: 0x96c4c6,
+  },
+  alpine: {
+    zenith: 0x2874c4, horizon: 0xe6f0f8, fog: 0xd8e6f0, hemi: 0xf4f8ff, ground: 0x526862,
+    sun: 0xfff5e4, sunBoost: 0.04, fill: 0x92b0e4,
+    seaDeep: 0x124e84, seaMid: 0x1c6aa2, seaShallow: 0x2e88be, seaLagoon: 0x7ad6e8, seaHorizon: 0x86bcd4,
+  },
+  tropical: {
+    zenith: 0x2686cc, horizon: 0xf4ebd6, fog: 0xdceee8, hemi: 0xfff6e0, ground: 0x4c7450,
+    sun: 0xfff0cc, sunBoost: 0.06, fill: 0x94bae0,
+    seaDeep: 0x0e6a8e, seaMid: 0x168ea8, seaShallow: 0x26b6c2, seaLagoon: 0x68f4dc, seaHorizon: 0x78d2d4,
+  },
+  archipelago: {
+    zenith: 0x3086cc, horizon: 0xedf2ee, fog: 0xdcece8, hemi: 0xf8f8ec, ground: 0x567260,
+    sun: 0xfff2da, sunBoost: 0.03, fill: 0x96b8e2,
+    seaDeep: 0x146690, seaMid: 0x1e82ac, seaShallow: 0x30a2c2, seaLagoon: 0x80f0e0, seaHorizon: 0x80c6d4,
+  },
+};
+
 export function applyLook(
   climate: Climate,
   hemi: THREE.HemisphereLight,
@@ -283,7 +327,9 @@ export function applyLook(
   sunDisc: THREE.Mesh,
   target: THREE.Vector3,
   quality: GfxProfile,
+  biome: BiomeId = "temperate",
 ): { nightLit: boolean; exposure: number } {
+  const mood = BIOME_MOODS[biome] ?? BIOME_MOODS.temperate;
   const day = climate.daylight;
   const rainy = climate.weather === "rain";
   const cloudy = climate.weather === "cloud" || rainy;
@@ -295,13 +341,13 @@ export function applyLook(
   const night = nightAmt > 0.65;
   const elev = sunElevation(climate.hour);
 
-  // 0.154: fresh slate-blue rain & rich golden-hour diorama palette (sunrise apricot → day → amber-coral sunset → indigo night).
+  // 0.154 + 0.156: biome-tuned diorama sky & fresh slate-blue rain / golden-hour palette.
   const dayZenith = rainy
     ? tmp.set(0x587a9e)
-    : tmp.set(0x3884c4).lerp(mixB.set(0x4d73b4), dawnAmt * 0.78).lerp(mixB.set(0x2a4b90), duskAmt * 0.86);
+    : tmp.set(mood.zenith).lerp(mixB.set(0x4d73b4), dawnAmt * 0.78).lerp(mixB.set(0x2a4b90), duskAmt * 0.86);
   const dayHorizon = rainy
     ? tmpB.set(0x9db7cc)
-    : tmpB.set(0xf0e4cf).lerp(mixB.set(0xfbc69a), dawnAmt * 0.94).lerp(mixB.set(0xf69850), duskAmt * 0.96);
+    : tmpB.set(mood.horizon).lerp(mixB.set(0xfbc69a), dawnAmt * 0.94).lerp(mixB.set(0xf69850), duskAmt * 0.96);
   const zenith = dayZenith.lerp(NIGHT.zenith, nightAmt);
   const horizon = dayHorizon.lerp(rainy ? NIGHT.zenith : NIGHT.horizon, nightAmt);
 
@@ -320,28 +366,28 @@ export function applyLook(
 
   const dayFog = rainy
     ? 0x8aa6be
-    : mixA.set(0xdce6e8).lerp(mixB.set(0xf2c69c), dawnAmt * 0.68).lerp(mixB.set(0xeea972), duskAmt * 0.74).getHex();
+    : mixA.set(mood.fog).lerp(mixB.set(0xf2c69c), dawnAmt * 0.68).lerp(mixB.set(0xeea972), duskAmt * 0.74).getHex();
   fog.color.copy(mixHex(dayFog, NIGHT.fog, nightAmt));
   fog.near = rainy ? 380 : lerp(4200, 1400, nightAmt);
   fog.far = rainy ? 1580 : lerp(9000, 4200, nightAmt);
 
   const dayHemi = rainy
     ? 0xd2e2f2
-    : mixA.set(0xfff3de).lerp(mixB.set(0xffd4aa), dawnAmt * 0.78).lerp(mixB.set(0xffc686), duskAmt * 0.84).getHex();
+    : mixA.set(mood.hemi).lerp(mixB.set(0xffd4aa), dawnAmt * 0.78).lerp(mixB.set(0xffc686), duskAmt * 0.84).getHex();
   hemi.color.copy(mixHex(dayHemi, NIGHT.hemi, nightAmt));
-  hemi.groundColor.copy(mixHex(rainy ? 0x4b5e5a : 0x5c6e56, NIGHT.ground, nightAmt));
+  hemi.groundColor.copy(mixHex(rainy ? 0x4b5e5a : mood.ground, NIGHT.ground, nightAmt));
   // Crisp cool-slate rain & cool-indigo night ambience so warm windows and street lamps pop.
   hemi.intensity = lerp(rainy ? 0.62 : 0.68 + (1 - goldenAmt) * 0.12, 0.34, nightAmt);
 
   const sunDay = rainy
     ? 0xc8dcf0
     : mixA
-        .set(0xffebd0)
+        .set(mood.sun)
         .lerp(mixB.set(0xffc992), dawnAmt * 0.86)
         .lerp(mixB.set(0xff9642), duskAmt * 0.95)
         .getHex();
   sun.color.copy(mixHex(sunDay, NIGHT.moon, nightAmt));
-  sun.intensity = lerp(1.12 + elev * 0.56 + goldenAmt * 0.52, 0.36, nightAmt) * (rainy ? 0.62 : cloudy ? 0.8 : 1);
+  sun.intensity = lerp(1.12 + mood.sunBoost + elev * 0.56 + goldenAmt * 0.52, 0.36, nightAmt) * (rainy ? 0.62 : cloudy ? 0.8 : 1);
   sun.castShadow = quality.shadows && !night;
 
   fill.position.set(target.x - sunDir.x * 80, 36, target.z - sunDir.z * 80);
@@ -350,18 +396,18 @@ export function applyLook(
   // Soft cool bluish-violet fill light for diorama shadows (warms slightly with twilight violet at dawn/dusk).
   const dayFill = rainy
     ? 0x7e9cc4
-    : mixA.set(0x9cb4e2).lerp(mixB.set(0x8e9ad6), goldenAmt * 0.68).getHex();
+    : mixA.set(mood.fill).lerp(mixB.set(0x8e9ad6), goldenAmt * 0.68).getHex();
   fill.color.copy(mixHex(dayFill, NIGHT.fill, nightAmt));
   fill.intensity = lerp(rainy ? 0.52 : 0.56 - goldenAmt * 0.06, 0.18, nightAmt);
 
   seaMaterial.uniforms.uSunDir.value.copy(sunDir);
   seaMaterial.uniforms.uNight.value = nightAmt;
   seaMaterial.uniforms.uShade.value = lerp(rainy ? 0.84 : 1, 0.55, nightAmt);
-  seaMaterial.uniforms.uDeep.value.copy(mixHex(0x17608c, NIGHT.seaDeep, nightAmt));
-  seaMaterial.uniforms.uMid.value.copy(mixHex(0x2176a4, NIGHT.seaMid, nightAmt));
-  seaMaterial.uniforms.uShallow.value.copy(mixHex(0x2c88b2, NIGHT.seaShallow, nightAmt));
-  seaMaterial.uniforms.uLagoon.value.copy(mixHex(0x7ee8d6, NIGHT.lagoon, nightAmt));
-  const daySeaHorizon = mixA.set(0x78b8c8).lerp(mixB.set(0xf2b982), dawnAmt * 0.85).lerp(mixB.set(0xefa262), duskAmt * 0.9).getHex();
+  seaMaterial.uniforms.uDeep.value.copy(mixHex(mood.seaDeep, NIGHT.seaDeep, nightAmt));
+  seaMaterial.uniforms.uMid.value.copy(mixHex(mood.seaMid, NIGHT.seaMid, nightAmt));
+  seaMaterial.uniforms.uShallow.value.copy(mixHex(mood.seaShallow, NIGHT.seaShallow, nightAmt));
+  seaMaterial.uniforms.uLagoon.value.copy(mixHex(mood.seaLagoon, NIGHT.lagoon, nightAmt));
+  const daySeaHorizon = mixA.set(mood.seaHorizon).lerp(mixB.set(0xf2b982), dawnAmt * 0.85).lerp(mixB.set(0xefa262), duskAmt * 0.9).getHex();
   seaMaterial.uniforms.uHorizon.value.copy(mixHex(daySeaHorizon, NIGHT.seaHorizon, nightAmt));
 
   clouds.visible = quality.clouds;
