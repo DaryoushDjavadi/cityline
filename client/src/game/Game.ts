@@ -1340,6 +1340,14 @@ export class Game {
         }
         return false;
       },
+      /** 0.153 (Test): focus & open the truck info card for the first active (preferring loaded) logistics truck. */
+      selectFirstTruck() {
+        const s = logisticsOf(self.city);
+        const pick = s.trucks.find((t) => t.amount > 0) ?? s.trucks[0];
+        if (!pick) return null;
+        self.showTruck(pick);
+        return { id: pick.id, cargo: pick.cargo, amount: pick.amount, phase: pick.phase };
+      },
       /** 0.146 (Test): current logistics state summary. */
       logisticsDebug() {
         const s = logisticsOf(self.city);

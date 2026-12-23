@@ -67,6 +67,7 @@ const MAX_SIRENS = 64;
 const MAX_SMOKE_PUFFS = 120;
 const MAX_FOUNTAINS = 48;
 const MAX_BUOYS = 32;
+const MAX_SAWS = 32;
 const SEA_SURFACE_Y = -0.32;
 
 const CRANE_JIB_REACH = 4.65;
@@ -205,6 +206,23 @@ function buildFountainJetGeo(): THREE.BufferGeometry {
   ]);
 }
 
+/** Gleaming toothed circular saw blade for lumber sawmills (rotates around X axis). */
+function buildSawBladeGeo(): THREE.BufferGeometry {
+  const parts: Part[] = [
+    { shape: "cyl", x: 0, y: 0, z: 0, sx: 0.56, sy: 0.055, sz: 0.56, rz: Math.PI / 2, color: 0xd4dce2 },
+    { shape: "cyl", x: 0, y: 0, z: 0, sx: 0.18, sy: 0.095, sz: 0.18, rz: Math.PI / 2, color: 0xc89a42 },
+    { shape: "cyl", x: 0, y: 0, z: 0, sx: 0.08, sy: 0.125, sz: 0.08, rz: Math.PI / 2, color: 0x3b4248 },
+  ];
+  const teeth = 10;
+  for (let i = 0; i < teeth; i += 1) {
+    const a = (i / teeth) * Math.PI * 2;
+    const cy = Math.cos(a) * 0.56;
+    const cz = Math.sin(a) * 0.56;
+    parts.push(box(0, cy, cz, 0.05, 0.16, 0.11, 0xe8eff4, { rx: -a + 0.35 }));
+  }
+  return compose(parts);
+}
+
 /** Bobbing harbor channel buoy (red/green tinted via instanceColor). */
 function buildBuoyGeo(): THREE.BufferGeometry {
   return compose([
@@ -242,6 +260,7 @@ export class BuildingAnimLayer {
   private readonly smoke: THREE.InstancedMesh;
   private readonly fountains: THREE.InstancedMesh;
   private readonly buoys: THREE.InstancedMesh;
+  private readonly sawBlades: THREE.InstancedMesh;
 
   private farmSpots: Spot[] = [];
   private mineSpots: Spot[] = [];
@@ -254,6 +273,7 @@ export class BuildingAnimLayer {
   private fountainSpots: Spot[] = [];
   private buoySpots: BuoySpot[] = [];
   private towerSpots: Spot[] = [];
+  private sawSpots: Spot[] = [];
   private city: CityState | null = null;
 
   private readonly dummy = new THREE.Object3D();
@@ -264,11 +284,11 @@ export class BuildingAnimLayer {
     const flagMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0.04 });
     const beaconMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
     const smokeMat = new THREE.MeshStandardMaterial({
-      color: 0xeae4d8,
-      roughness: 0.95,
+      color: 0xf4efe6,
+      roughness: 0.98,
       metalness: 0,
       transparent: true,
-      opacity: 0.52,
+      opacity: 0.34,
       depthWrite: false,
     });
 
@@ -289,9 +309,11 @@ export class BuildingAnimLayer {
       transparent: true,
       opacity: 0.82,
     });
-    this.smoke = makeInstanced(new THREE.IcosahedronGeometry(0.55, 1), smokeMat, MAX_SMOKE_PUFFS);
+    this.smoke = makeInstanced(new THREE.SphereGeometry(0.42, 7, 6), smokeMat, MAX_SMOKE_PUFFS);
     this.fountains = makeInstanced(buildFountainJetGeo(), fountainMat, MAX_FOUNTAINS);
     this.buoys = makeInstanced(buildBuoyGeo(), flagMat, MAX_BUOYS);
+    const sawMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.28, metalness: 0.78 });
+    this.sawBlades = makeInstanced(buildSawBladeGeo(), sawMat, MAX_SAWS);
 
     scene.add(
       this.windmills,
@@ -307,6 +329,7 @@ export class BuildingAnimLayer {
       this.smoke,
       this.fountains,
       this.buoys,
+      this.sawBlades,
     );
   }
 
@@ -323,6 +346,7 @@ export class BuildingAnimLayer {
     this.fountainSpots = [];
     this.buoySpots = [];
     this.towerSpots = [];
+    this.sawSpots = [];
 
     const total = city.width * city.height;
     for (let i = 0; i < total; i += 1) {
@@ -343,8 +367,21 @@ export class BuildingAnimLayer {
         if (this.smokeStacks.length < 32) {
           this.smokeStacks.push({ x: w.x - 3.1, y: gy + 7.1, z: w.z - 0.9, phase, scale: 1.0 });
         }
+      } else if (level > 0 && zone === Zone.Lumber) {
+        if (this.sawSpots.length < MAX_SAWS) {
+          this.sawSpots.push({ cell: i, x: w.x + 2.2, y: gy + 1.56, z: w.z - 0.9, phase });
+        }
+        if (this.smokeStacks.length < 32) {
+          this.smokeStacks.push({ x: w.x - 3.25, y: gy + 4.85, z: w.z - 1.95, phase, scale: 0.65 });
+        }
       } else if (level > 0 && zone === Zone.Industrial && this.smokeStacks.length < 32) {
-        this.smokeStacks.push({ x: w.x + 1.8, y: gy + 6.2 + Math.min(level, 3) * 1.1, z: w.z - 1.6, phase, scale: 0.9 });
+        if (level <= 2) {
+          this.smokeStacks.push({ x: w.x + 1.9, y: gy + 6.85, z: w.z - 1.75, phase, scale: 0.72 });
+        } else if (level <= 4) {
+          this.smokeStacks.push({ x: w.x + 2.25, y: gy + 10.45, z: w.z - 2.35, phase, scale: 0.95 });
+        } else {
+          this.smokeStacks.push({ x: w.x - 3.1, y: gy + 12.15, z: w.z - 1.8, phase, scale: 1.15 });
+        }
       }
 
       if (service === ServiceKind.Logistics && this.depotSpots.length < MAX_DEPOTS) {
@@ -597,11 +634,11 @@ export class BuildingAnimLayer {
     for (const st of this.smokeStacks) {
       for (let k = 0; k < puffsPerStack && p < MAX_SMOKE_PUFFS; k += 1) {
         const life = ((timeSec * 0.28 + st.phase * 0.16 + k / puffsPerStack) % 1 + 1) % 1;
-        const rise = life * 5.2 * st.scale;
-        const driftX = Math.sin(timeSec * 0.6 + st.phase + k) * 0.35 + life * 1.6;
-        const driftZ = Math.cos(timeSec * 0.5 + st.phase + k) * 0.25 - life * 0.5;
+        const rise = life * 4.2 * st.scale;
+        const driftX = Math.sin(timeSec * 0.6 + st.phase + k) * 0.28 + life * 1.35;
+        const driftZ = Math.cos(timeSec * 0.5 + st.phase + k) * 0.2 - life * 0.42;
         const envelope = Math.sin(life * Math.PI);
-        const rad = (0.35 + life * 0.85) * envelope * st.scale;
+        const rad = (0.32 + life * 0.62) * envelope * st.scale;
         this.dummy.position.set(st.x + driftX, st.y + rise, st.z + driftZ);
         this.dummy.rotation.set(life * 1.4, life * 1.1 + st.phase, 0);
         this.dummy.scale.set(rad, rad * 0.82, rad);
@@ -648,6 +685,20 @@ export class BuildingAnimLayer {
       this.buoys.instanceMatrix.needsUpdate = true;
       if (this.buoys.instanceColor) this.buoys.instanceColor.needsUpdate = true;
     }
+
+    // 11. Spinning circular saw blades on lumber sawmills
+    n = 0;
+    for (const s of this.sawSpots) {
+      const hum = Math.sin(timeSec * 32 + s.phase) * 0.008;
+      this.dummy.position.set(s.x, s.y + hum, s.z);
+      this.dummy.rotation.set(timeSec * 11.5 + s.phase, 0, 0);
+      this.dummy.scale.setScalar(1);
+      this.dummy.updateMatrix();
+      this.sawBlades.setMatrixAt(n++, this.dummy.matrix);
+    }
+    this.sawBlades.count = n;
+    this.sawBlades.visible = n > 0;
+    if (n > 0) this.sawBlades.instanceMatrix.needsUpdate = true;
   }
 
   dispose(): void {

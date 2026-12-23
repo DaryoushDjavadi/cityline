@@ -123,9 +123,7 @@ export const EXTERNAL_BUILDINGS: Record<string, ExternalSpec> = {
   shop: { url: "/models/kenney/city/commercial-a.glb", kind: "building", height: 5.5 },
   office: { url: "/models/kenney/city/commercial-e.glb", kind: "building", height: 9.2 },
   mall: { url: "/models/kenney/city/low-detail-building-wide-a.glb", kind: "building", height: 8.4 },
-  workshop: { url: "/models/kenney/city/industrial-a.glb", kind: "building", height: 6.2 },
-  factory: { url: "/models/kenney/city/industrial-e.glb", kind: "building", height: 10.5 },
-  plant: { url: "/models/kenney/city/industrial-n.glb", kind: "building", height: 14.2 },
+  // 0.153: workshop, factory & plant use handcrafted studio 3D models (sawtooth shed roofs, skylights, silos, night windows) in models.ts.
 };
 
 /** Harbor boats (Kenney Watercraft Kit). Keys match buildBoatGeometry kinds. */

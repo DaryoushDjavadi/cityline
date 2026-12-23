@@ -16,6 +16,7 @@ interface TruckVisual {
   hitbox: THREE.Mesh;
   cargoMeshes: Record<CargoKind, THREE.Mesh>;
   headlights: THREE.Mesh;
+  headlightBeams: THREE.Mesh;
   taillights: THREE.Mesh;
   selectRing: THREE.Mesh;
   /** Smoothly interpolated step along current path. */
@@ -79,78 +80,123 @@ function cylPart(x: number, y: number, z: number, r: number, len: number, color:
   return { geo, color };
 }
 
-/** Truck faces +Z in local space. Clearly larger & taller than city sedans. */
+/** Truck faces +Z in local space. Studio-detailed Spedition truck, clearly larger & taller than city sedans. */
 function buildTruckBodyGeometry(): THREE.BufferGeometry {
   const parts = [
-    // Chassis frame
-    boxPart(0, 0.42, -0.1, 1.48, 0.24, 4.1, 0x3b3a36),
-    // Flatbed deck (rear)
-    boxPart(0, 0.6, -0.7, 1.58, 0.16, 2.65, 0x8e6b43),
-    // Side rails on flatbed
-    boxPart(-0.75, 0.78, -0.7, 0.08, 0.22, 2.65, 0x6f5130),
-    boxPart(0.75, 0.78, -0.7, 0.08, 0.22, 2.65, 0x6f5130),
-    boxPart(0, 0.78, -2.0, 1.58, 0.22, 0.08, 0x6f5130),
-    // Cab (front, Parkschild forest green + cream roof)
-    boxPart(0, 1.18, 1.25, 1.54, 1.22, 1.32, 0x265441),
-    boxPart(0, 1.84, 1.22, 1.58, 0.14, 1.34, 0xf2e8cf),
-    // Ochre stripe across cab
-    boxPart(0, 0.92, 1.25, 1.58, 0.16, 1.35, 0xe2b15a),
-    // Windshield & side windows
-    boxPart(0, 1.36, 1.92, 1.32, 0.56, 0.06, 0x2c3e48),
-    boxPart(-0.78, 1.36, 1.35, 0.05, 0.48, 0.78, 0x2c3e48),
-    boxPart(0.78, 1.36, 1.35, 0.05, 0.48, 0.78, 0x2c3e48),
-    // Front bumper & grille
-    boxPart(0, 0.52, 1.98, 1.58, 0.22, 0.14, 0xc9c2b2),
-    boxPart(0, 0.84, 1.93, 1.05, 0.34, 0.06, 0x454542),
-    // 6 wheels (front axle + dual rear axles)
-    cylPart(-0.78, 0.34, 1.35, 0.34, 0.26, 0x242321, Math.PI / 2),
-    cylPart(0.78, 0.34, 1.35, 0.34, 0.26, 0x242321, Math.PI / 2),
-    cylPart(-0.78, 0.34, -0.55, 0.34, 0.28, 0x242321, Math.PI / 2),
-    cylPart(0.78, 0.34, -0.55, 0.34, 0.28, 0x242321, Math.PI / 2),
-    cylPart(-0.78, 0.34, -1.45, 0.34, 0.28, 0x242321, Math.PI / 2),
-    cylPart(0.78, 0.34, -1.45, 0.34, 0.28, 0x242321, Math.PI / 2),
+    boxPart(0, 0.42, -0.08, 1.48, 0.24, 4.18, 0x36383a),
+    boxPart(-0.76, 0.44, 0.28, 0.24, 0.26, 0.62, 0x7c868e),
+    boxPart(-0.68, 0.34, -2.06, 0.34, 0.26, 0.05, 0x222325),
+    boxPart(0.68, 0.34, -2.06, 0.34, 0.26, 0.05, 0x222325),
+    boxPart(0, 0.61, -0.7, 1.62, 0.16, 2.7, 0x926e44),
+    boxPart(-0.77, 0.79, -0.7, 0.08, 0.22, 2.7, 0x6f5130),
+    boxPart(0.77, 0.79, -0.7, 0.08, 0.22, 2.7, 0x6f5130),
+    boxPart(0, 0.79, -2.02, 1.62, 0.22, 0.08, 0x6f5130),
+    boxPart(0, 1.12, 0.62, 1.58, 0.88, 0.08, 0x5c4227),
+    boxPart(0, 1.22, 1.28, 1.56, 1.24, 1.28, 0x23523f),
+    boxPart(0, 0.86, 1.98, 1.46, 0.56, 0.36, 0x23523f),
+    boxPart(0, 1.88, 1.24, 1.6, 0.14, 1.32, 0xf3e9d2),
+    boxPart(0, 1.78, 1.94, 1.52, 0.09, 0.16, 0xf3e9d2),
+    boxPart(0, 0.94, 1.32, 1.6, 0.15, 1.36, 0xe2b15a),
+    boxPart(0, 0.94, 1.99, 1.5, 0.13, 0.38, 0xe2b15a),
+    boxPart(0, 1.4, 1.93, 1.34, 0.56, 0.06, 0x2a3f4a),
+    boxPart(0, 1.4, 1.95, 0.06, 0.58, 0.06, 0x1d4032),
+    boxPart(-0.79, 1.38, 1.36, 0.05, 0.48, 0.8, 0x2a3f4a),
+    boxPart(0.79, 1.38, 1.36, 0.05, 0.48, 0.8, 0x2a3f4a),
+    boxPart(-0.92, 1.44, 1.72, 0.12, 0.32, 0.1, 0xd5dce0),
+    boxPart(-0.84, 1.54, 1.72, 0.14, 0.04, 0.05, 0x454a4e),
+    boxPart(0.92, 1.44, 1.72, 0.12, 0.32, 0.1, 0xd5dce0),
+    boxPart(0.84, 1.54, 1.72, 0.14, 0.04, 0.05, 0x454a4e),
+    cylPart(-0.72, 1.45, 0.68, 0.065, 1.35, 0xc2cbd0),
+    boxPart(0, 0.54, 2.18, 1.62, 0.22, 0.14, 0xd4cec0),
+    boxPart(0, 0.84, 2.16, 1.02, 0.36, 0.06, 0x35393d),
+    boxPart(0, 0.94, 2.18, 0.94, 0.05, 0.05, 0xc9d1d6),
+    boxPart(0, 0.84, 2.18, 0.94, 0.05, 0.05, 0xc9d1d6),
+    boxPart(0, 0.74, 2.18, 0.94, 0.05, 0.05, 0xc9d1d6),
+    boxPart(-0.8, 0.64, 1.36, 0.24, 0.14, 0.82, 0x2b3033),
+    boxPart(0.8, 0.64, 1.36, 0.24, 0.14, 0.82, 0x2b3033),
+    boxPart(-0.8, 0.64, -1.0, 0.26, 0.12, 1.76, 0x2b3033),
+    boxPart(0.8, 0.64, -1.0, 0.26, 0.12, 1.76, 0x2b3033),
+    cylPart(-0.8, 0.34, 1.36, 0.34, 0.26, 0x222220, Math.PI / 2),
+    cylPart(-0.8, 0.34, 1.36, 0.17, 0.29, 0xc8d0d6, Math.PI / 2),
+    cylPart(0.8, 0.34, 1.36, 0.34, 0.26, 0x222220, Math.PI / 2),
+    cylPart(0.8, 0.34, 1.36, 0.17, 0.29, 0xc8d0d6, Math.PI / 2),
+    cylPart(-0.8, 0.34, -0.55, 0.34, 0.28, 0x222220, Math.PI / 2),
+    cylPart(-0.8, 0.34, -0.55, 0.17, 0.31, 0xc8d0d6, Math.PI / 2),
+    cylPart(0.8, 0.34, -0.55, 0.34, 0.28, 0x222220, Math.PI / 2),
+    cylPart(0.8, 0.34, -0.55, 0.17, 0.31, 0xc8d0d6, Math.PI / 2),
+    cylPart(-0.8, 0.34, -1.45, 0.34, 0.28, 0x222220, Math.PI / 2),
+    cylPart(-0.8, 0.34, -1.45, 0.17, 0.31, 0xc8d0d6, Math.PI / 2),
+    cylPart(0.8, 0.34, -1.45, 0.34, 0.28, 0x222220, Math.PI / 2),
+    cylPart(0.8, 0.34, -1.45, 0.17, 0.31, 0xc8d0d6, Math.PI / 2),
   ];
   return mergeColored(parts);
 }
 
 function buildCargoGeometries(): Record<CargoKind, THREE.BufferGeometry> {
-  // Wood: stacked timber logs with ochre straps
-  const wood = mergeColored([
-    cylPart(-0.36, 0.96, -0.7, 0.22, 2.35, 0x8e5c34, 0, Math.PI / 2),
-    cylPart(0.0, 0.96, -0.7, 0.22, 2.35, 0x7c4f2b, 0, Math.PI / 2),
-    cylPart(0.36, 0.96, -0.7, 0.22, 2.35, 0x98643a, 0, Math.PI / 2),
-    cylPart(-0.18, 1.32, -0.7, 0.21, 2.3, 0xa56f42, 0, Math.PI / 2),
-    cylPart(0.2, 1.32, -0.7, 0.21, 2.3, 0x875631, 0, Math.PI / 2),
-    boxPart(0, 1.15, -0.1, 1.25, 0.85, 0.08, 0xe2b15a),
-    boxPart(0, 1.15, -1.3, 1.25, 0.85, 0.08, 0xe2b15a),
-  ]);
+  const cutGrain = 0xecd2a0;
+  const logSpecs: [number, number, number, number][] = [
+    [-0.4, 0.94, 0.2, 0x8a5831],
+    [0.0, 0.94, 0.2, 0x774a28],
+    [0.4, 0.94, 0.2, 0x966238],
+    [-0.22, 1.3, 0.19, 0xa26c3f],
+    [0.22, 1.3, 0.19, 0x82532e],
+    [0.0, 1.62, 0.18, 0x98643a],
+  ];
+  const woodParts: { geo: THREE.BufferGeometry; color: number }[] = [];
+  for (const [lx, ly, r, bark] of logSpecs) {
+    woodParts.push(cylPart(lx, ly, -0.72, r, 2.5, bark, 0, Math.PI / 2));
+    woodParts.push(cylPart(lx, ly, -0.72, r * 0.78, 2.55, cutGrain, 0, Math.PI / 2));
+  }
+  for (const sz of [-0.08, -1.38]) {
+    woodParts.push(boxPart(-0.68, 1.24, sz, 0.08, 0.96, 0.08, 0x3b444b));
+    woodParts.push(boxPart(0.68, 1.24, sz, 0.08, 0.96, 0.08, 0x3b444b));
+    woodParts.push(boxPart(0, 1.24, sz, 1.36, 0.88, 0.06, 0xe2b15a));
+  }
+  const wood = mergeColored(woodParts);
 
-  // Steel: blue-grey metallic beams
-  const steel = mergeColored([
-    boxPart(-0.36, 0.92, -0.7, 0.32, 0.32, 2.35, 0x5c738a),
-    boxPart(0.0, 0.92, -0.7, 0.32, 0.32, 2.35, 0x768fa8),
-    boxPart(0.36, 0.92, -0.7, 0.32, 0.32, 2.35, 0x5c738a),
-    boxPart(-0.18, 1.26, -0.7, 0.34, 0.3, 2.25, 0x8ca6be),
-    boxPart(0.22, 1.26, -0.7, 0.34, 0.3, 2.25, 0x678099),
-  ]);
+  const steelParts: { geo: THREE.BufferGeometry; color: number }[] = [];
+  for (const bx of [-0.38, 0.38]) {
+    steelParts.push(boxPart(bx, 0.82, -0.72, 0.34, 0.08, 2.48, 0x8aa4bc));
+    steelParts.push(boxPart(bx, 1.0, -0.72, 0.1, 0.28, 2.48, 0x52677c));
+    steelParts.push(boxPart(bx, 1.18, -0.72, 0.34, 0.08, 2.48, 0x9ab4cc));
+  }
+  for (const cz of [-0.15, -1.25]) {
+    steelParts.push(cylPart(0, 1.46, cz, 0.44, 0.92, 0x7a92a8, Math.PI / 2));
+    steelParts.push(cylPart(0, 1.46, cz, 0.19, 0.96, 0x2f3a44, Math.PI / 2));
+    steelParts.push(boxPart(0, 1.46, cz, 0.1, 0.92, 0.92, 0x39444e));
+  }
+  const steel = mergeColored(steelParts);
 
-  // Food: harvest crates with green & amber produce tops
-  const food = mergeColored([
-    boxPart(-0.36, 1.02, -0.1, 0.62, 0.64, 0.95, 0xc79553),
-    boxPart(0.36, 1.02, -0.1, 0.62, 0.64, 0.95, 0xb88646),
-    boxPart(-0.36, 1.02, -1.25, 0.62, 0.64, 0.95, 0xb88646),
-    boxPart(0.36, 1.02, -1.25, 0.62, 0.64, 0.95, 0xc79553),
-    boxPart(-0.36, 1.38, -0.1, 0.52, 0.14, 0.82, 0x6fa442),
-    boxPart(0.36, 1.38, -0.1, 0.52, 0.14, 0.82, 0xe29838),
-    boxPart(-0.36, 1.38, -1.25, 0.52, 0.14, 0.82, 0xd8563a),
-    boxPart(0.36, 1.38, -1.25, 0.52, 0.14, 0.82, 0x7ab04a),
-  ]);
+  const foodParts: { geo: THREE.BufferGeometry; color: number }[] = [
+    boxPart(-0.36, 1.02, -0.1, 0.64, 0.62, 0.96, 0xc79553),
+    boxPart(0.36, 1.02, -0.1, 0.64, 0.62, 0.96, 0xb88646),
+    boxPart(-0.36, 1.02, -1.28, 0.64, 0.62, 0.96, 0xb88646),
+    boxPart(0.36, 1.02, -1.28, 0.64, 0.62, 0.96, 0xc79553),
+    cylPart(-0.36, 1.38, -0.1, 0.28, 0.24, 0x67ad42),
+    cylPart(0.36, 1.4, -0.1, 0.28, 0.26, 0xee9a32),
+    cylPart(-0.36, 1.38, -1.28, 0.28, 0.24, 0xdc4a36),
+    cylPart(0.36, 1.4, -1.28, 0.28, 0.26, 0xe8c544),
+    boxPart(-0.24, 1.48, 0.04, 0.22, 0.16, 0.22, 0x7bc252),
+    boxPart(0.24, 1.48, -1.16, 0.22, 0.16, 0.22, 0xf2d45c),
+    boxPart(-0.7, 1.36, 0.44, 0.06, 1.15, 0.06, 0x5c442a),
+    boxPart(0.7, 1.36, 0.44, 0.06, 1.15, 0.06, 0x5c442a),
+    boxPart(0, 1.92, 0.2, 1.48, 0.1, 0.58, 0xf3e9d2),
+    boxPart(-0.38, 1.95, 0.2, 0.34, 0.06, 0.6, 0x3b8c52),
+    boxPart(0.38, 1.95, 0.2, 0.34, 0.06, 0.6, 0x3b8c52),
+  ];
+  const food = mergeColored(foodParts);
 
-  // Goods: covered terracotta & cream cargo tarp box
   const goods = mergeColored([
-    boxPart(0, 1.28, -0.7, 1.46, 1.18, 2.45, 0xc9683b),
-    boxPart(0, 1.88, -0.7, 1.48, 0.12, 2.48, 0xf2e8cf),
-    boxPart(0, 1.28, -0.7, 1.5, 0.22, 2.47, 0xe2b15a),
+    boxPart(0, 0.74, -0.08, 1.44, 0.1, 1.1, 0xb88c52),
+    boxPart(0, 0.74, -1.32, 1.44, 0.1, 1.1, 0xb88c52),
+    boxPart(-0.34, 1.14, -0.08, 0.68, 0.7, 0.98, 0xd45836),
+    boxPart(0.36, 1.14, -0.08, 0.66, 0.7, 0.98, 0x2f6b52),
+    boxPart(-0.34, 1.14, -1.32, 0.68, 0.7, 0.98, 0xf0e5cc),
+    boxPart(0.36, 1.14, -1.32, 0.66, 0.7, 0.98, 0xe2a842),
+    boxPart(0.0, 1.68, -0.14, 1.12, 0.42, 0.82, 0xe6b34c),
+    boxPart(-0.1, 1.66, -1.28, 0.96, 0.38, 0.78, 0xc95a38),
+    boxPart(0, 1.32, -0.08, 1.42, 0.92, 0.06, 0x2b3236),
+    boxPart(0, 1.32, -1.32, 1.42, 0.92, 0.06, 0x2b3236),
   ]);
 
   return { wood, steel, food, goods };
@@ -158,15 +204,34 @@ function buildCargoGeometries(): Record<CargoKind, THREE.BufferGeometry> {
 
 function buildHeadlightGeometry(): THREE.BufferGeometry {
   return mergeColored([
-    boxPart(-0.52, 0.78, 1.98, 0.24, 0.18, 0.08, 0xfff4c2),
-    boxPart(0.52, 0.78, 1.98, 0.24, 0.18, 0.08, 0xfff4c2),
+    boxPart(-0.56, 0.78, 2.2, 0.24, 0.18, 0.08, 0xfff6c8),
+    boxPart(0.56, 0.78, 2.2, 0.24, 0.18, 0.08, 0xfff6c8),
+    boxPart(-0.46, 1.94, 1.88, 0.14, 0.08, 0.08, 0xffb83c),
+    boxPart(0.46, 1.94, 1.88, 0.14, 0.08, 0.08, 0xffb83c),
+  ]);
+}
+
+function buildHeadlightBeamGeometry(): THREE.BufferGeometry {
+  const left = new THREE.ConeGeometry(0.95, 3.6, 8, 1, true);
+  left.rotateX(-Math.PI / 2);
+  left.scale(1, 0.22, 1);
+  left.translate(-0.56, 0.32, 4.05);
+  const right = new THREE.ConeGeometry(0.95, 3.6, 8, 1, true);
+  right.rotateX(-Math.PI / 2);
+  right.scale(1, 0.22, 1);
+  right.translate(0.56, 0.32, 4.05);
+  return mergeColored([
+    { geo: left, color: 0xffe8a6 },
+    { geo: right, color: 0xffe8a6 },
   ]);
 }
 
 function buildTaillightGeometry(): THREE.BufferGeometry {
   return mergeColored([
-    boxPart(-0.58, 0.58, -2.06, 0.22, 0.16, 0.08, 0xff3b2f),
-    boxPart(0.58, 0.58, -2.06, 0.22, 0.16, 0.08, 0xff3b2f),
+    boxPart(-0.62, 0.56, -2.08, 0.24, 0.16, 0.08, 0xff3b2f),
+    boxPart(0.62, 0.56, -2.08, 0.24, 0.16, 0.08, 0xff3b2f),
+    boxPart(-0.76, 0.56, -2.06, 0.08, 0.12, 0.08, 0xffa832),
+    boxPart(0.76, 0.56, -2.06, 0.08, 0.12, 0.08, 0xffa832),
   ]);
 }
 
@@ -181,6 +246,7 @@ export class TruckLayer {
   private readonly bodyGeo = buildTruckBodyGeometry();
   private readonly cargoGeos = buildCargoGeometries();
   private readonly headGeo = buildHeadlightGeometry();
+  private readonly beamGeo = buildHeadlightBeamGeometry();
   private readonly tailGeo = buildTaillightGeometry();
   private readonly hitGeo = new THREE.BoxGeometry(3.6, 3.2, 5.2);
   private readonly ringGeo = new THREE.RingGeometry(1.85, 2.35, 24);
@@ -188,6 +254,14 @@ export class TruckLayer {
   private readonly bodyMat = new THREE.MeshLambertMaterial({ vertexColors: true });
   private readonly cargoMat = new THREE.MeshLambertMaterial({ vertexColors: true });
   private readonly headMat = new THREE.MeshBasicMaterial({ vertexColors: true });
+  private readonly beamMat = new THREE.MeshBasicMaterial({
+    vertexColors: true,
+    transparent: true,
+    opacity: 0.22,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+  });
   private readonly tailMat = new THREE.MeshBasicMaterial({ vertexColors: true });
   private readonly hitMat = new THREE.MeshBasicMaterial({ visible: false });
   private readonly ringMat = new THREE.MeshBasicMaterial({
@@ -221,8 +295,10 @@ export class TruckLayer {
   setNight(night: number): void {
     this.nightFactor = night;
     const on = night > 0.18;
+    this.beamMat.opacity = on ? Math.min(0.28, (night - 0.15) * 0.34) : 0;
     for (const v of this.visuals.values()) {
       v.headlights.visible = on;
+      v.headlightBeams.visible = on;
       v.taillights.visible = on;
     }
   }
@@ -286,6 +362,10 @@ export class TruckLayer {
     headlights.visible = this.nightFactor > 0.18;
     group.add(headlights);
 
+    const headlightBeams = new THREE.Mesh(this.beamGeo, this.beamMat);
+    headlightBeams.visible = this.nightFactor > 0.18;
+    group.add(headlightBeams);
+
     const taillights = new THREE.Mesh(this.tailGeo, this.tailMat);
     taillights.visible = this.nightFactor > 0.18;
     group.add(taillights);
@@ -306,6 +386,7 @@ export class TruckLayer {
       hitbox,
       cargoMeshes,
       headlights,
+      headlightBeams,
       taillights,
       selectRing,
       visualStep: truck.step,
