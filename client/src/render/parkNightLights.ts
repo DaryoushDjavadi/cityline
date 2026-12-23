@@ -99,7 +99,8 @@ void main() {
   gl_FragColor = vec4(c * vShade * uDim, 1.0);
 }`;
 
-const BULB_ON = new THREE.Color(0xffe2a8);
+const BULB_ON = new THREE.Color(0xffe8b4);
+const BUNTING_COLORS = [0xf2b33d, 0x245a42, 0xf4ead2, 0xd84c3e];
 const RIDE_COLORS = [0xff5a6e, 0xffd24a, 0x5ad8ff, 0x9dff6a, 0xff9a3c, 0xd77bff];
 
 export class ParkNightLights {
@@ -109,6 +110,8 @@ export class ParkNightLights {
   private readonly flagMats: THREE.ShaderMaterial[] = [];
   private glow: THREE.Points | null = null;
   private steam: THREE.Points | null = null;
+  private bunting: THREE.Mesh | null = null;
+  private readonly buntingMat: THREE.MeshStandardMaterial;
   private readonly posts: THREE.InstancedMesh;
   private readonly bulbs: THREE.InstancedMesh;
   private readonly pools: THREE.InstancedMesh;
@@ -131,10 +134,11 @@ export class ParkNightLights {
     this.bulbMat = new THREE.MeshBasicMaterial({ color: 0xd9d4c6 });
     this.bulbs = new THREE.InstancedMesh(new THREE.SphereGeometry(0.17, 10, 8), this.bulbMat, this.cap);
     const poolTex = new THREE.CanvasTexture(radialCanvas());
-    this.poolMat = new THREE.MeshBasicMaterial({ map: poolTex, color: 0xffc679, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
+    this.poolMat = new THREE.MeshBasicMaterial({ map: poolTex, color: 0xffb862, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
     const poolGeo = new THREE.PlaneGeometry(7.5, 7.5);
     poolGeo.rotateX(-Math.PI / 2);
-    this.pools = new THREE.InstancedMesh(poolGeo, this.poolMat, this.cap + 24);
+    this.pools = new THREE.InstancedMesh(poolGeo, this.poolMat, this.cap + 48);
+    this.buntingMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0.04, side: THREE.DoubleSide });
     for (const mesh of [this.posts, this.bulbs, this.pools]) {
       mesh.count = 0;
       mesh.frustumCulled = false;
@@ -172,25 +176,29 @@ export class ParkNightLights {
       this.dummy.updateMatrix();
       this.pools.setMatrixAt(n++, this.dummy.matrix);
     };
-    for (const spot of lanterns) pool(spot.x, spot.z, 1);
-    for (const stall of layout.stalls.slice(0, 16)) pool(stall.x, stall.z, 0.9);
-    if (layout.entrance) pool(layout.entrance.x, layout.entrance.z, 1.6);
+    for (const spot of lanterns) pool(spot.x, spot.z, 1.05);
+    for (const stall of layout.stalls.slice(0, 20)) pool(stall.x, stall.z, stall.kind === "toilet" ? 0.85 : 1.08);
+    for (const flat of (layout.flats ?? []).slice(0, 10)) pool(flat.x, flat.z, 1.38);
+    for (const st of (layout.stations ?? []).slice(0, 6)) {
+      pool(st.x + st.fx * st.length * 0.5, st.z + st.fz * st.length * 0.5, 1.32);
+    }
+    if (layout.entrance) pool(layout.entrance.x, layout.entrance.z, 1.72);
     this.pools.count = n;
     this.pools.instanceMatrix.needsUpdate = true;
 
-    // 0.138.1: area light — overlapping soft pools; the unbuilt meadow stays dark.
+    // 0.138.1 + 0.158: warm overlapping area pools over paths, stalls, stations & rides; meadow stays moonlit indigo.
     const pad = 6;
     this.glowMap.begin(-this.half - pad, -this.half - pad, (this.half + pad) * 2, this.low ? 96 : 128);
-    for (const spot of layout.lanterns) this.glowMap.splat(spot.x, spot.z, 3.2, 0.38);
-    for (const stall of layout.stalls) this.glowMap.splat(stall.x, stall.z, stall.kind === "toilet" ? 3.2 : 4.6, stall.kind === "toilet" ? 0.36 : 0.72);
-    for (const ride of layout.rides) this.glowMap.splat(ride.x, ride.z, 3.0, 0.2);
-    for (const flat of layout.flats ?? []) this.glowMap.splat(flat.x, flat.z, 5.4, 0.72);
+    for (const spot of layout.lanterns) this.glowMap.splat(spot.x, spot.z, 3.6, 0.48);
+    for (const stall of layout.stalls) this.glowMap.splat(stall.x, stall.z, stall.kind === "toilet" ? 3.5 : 5.0, stall.kind === "toilet" ? 0.44 : 0.84);
+    for (const ride of layout.rides) this.glowMap.splat(ride.x, ride.z, 3.2, 0.24);
+    for (const flat of layout.flats ?? []) this.glowMap.splat(flat.x, flat.z, 5.8, 0.84);
     for (const st of layout.stations ?? []) {
       for (const u of [0.22, 0.5, 0.78]) {
-        this.glowMap.splat(st.x + st.fx * st.length * u, st.z + st.fz * st.length * u, 4.8, 0.68);
+        this.glowMap.splat(st.x + st.fx * st.length * u, st.z + st.fz * st.length * u, 5.2, 0.82);
       }
     }
-    if (layout.entrance) this.glowMap.splat(layout.entrance.x, layout.entrance.z, 7.5, 1.3);
+    if (layout.entrance) this.glowMap.splat(layout.entrance.x, layout.entrance.z, 8.0, 1.42);
     this.glowMap.end();
 
     // Glow sprites: lantern bulbs (warm), stall signs, gate, ride bulbs (coloured, twinkling).
@@ -209,13 +217,40 @@ export class ParkNightLights {
       twinkle.push(tw);
     };
     for (const spot of lanterns) add(spot.x, 2.38, spot.z, 0xffc070, 3.2, 0, 0);
-    // 0.149: Warm festoon string-lights (Lichterketten) arching between nearby path lanterns.
+    // 0.149 + 0.158: Warm festoon string-lights & Parkschild triangular pennant bunting between nearby path lanterns.
     const stringBudget = this.low ? 12 : 32;
     let strings = 0;
+    const buntPos: number[] = [];
+    const buntCol: number[] = [];
+    const addPennantSpan = (ax: number, az: number, bx: number, bz: number, yTop: number, sagMax: number, seed: number) => {
+      const dx = bx - ax;
+      const dz = bz - az;
+      const dist = Math.hypot(dx, dz);
+      if (dist < 1.2) return;
+      const count = Math.max(5, Math.min(10, Math.round(dist * 1.45)));
+      const hw = Math.min(0.19, (dist / (count + 1)) * 0.44);
+      const ux = dx / dist;
+      const uz = dz / dist;
+      for (let k = 1; k <= count; k += 1) {
+        const u = k / (count + 1);
+        const sag = Math.sin(u * Math.PI) * sagMax;
+        const cx = ax + dx * u;
+        const cy = yTop - sag;
+        const cz = az + dz * u;
+        c.setHex(BUNTING_COLORS[(seed + k) % BUNTING_COLORS.length]!);
+        // Triangle pointing downward along the span
+        buntPos.push(
+          cx - ux * hw, cy, cz - uz * hw,
+          cx + ux * hw, cy, cz + uz * hw,
+          cx, cy - 0.34, cz,
+        );
+        for (let v = 0; v < 3; v += 1) buntCol.push(c.r, c.g, c.b);
+      }
+    };
     for (let i = 0; i < lanterns.length && strings < stringBudget; i += 1) {
       const a = lanterns[i]!;
       let bestJ = -1;
-      let bestD = 7.2;
+      let bestD = 8.8;
       for (let j = i + 1; j < lanterns.length; j += 1) {
         const b = lanterns[j]!;
         const d = Math.hypot(a.x - b.x, a.z - b.z);
@@ -231,7 +266,31 @@ export class ParkNightLights {
         const sag = Math.sin(u * Math.PI) * 0.34;
         add(a.x + (b.x - a.x) * u, 2.34 - sag, a.z + (b.z - a.z) * u, 0xffd284, 1.55, (i + k) * 0.23, 0.22);
       }
+      if (strings < (this.low ? 10 : 28)) {
+        addPennantSpan(a.x, a.z, b.x, b.z, 2.31, 0.35, i);
+      }
       strings += 1;
+    }
+    if (layout.entrance) {
+      const ex = layout.entrance.x;
+      const ez = layout.entrance.z;
+      const sx = Math.cos(layout.entrance.facing) * 1.1;
+      const sz = -Math.sin(layout.entrance.facing) * 1.1;
+      addPennantSpan(ex - sx, ez - sz, ex + sx, ez + sz, 3.04, 0.22, 3);
+    }
+    if (this.bunting) {
+      this.group.remove(this.bunting);
+      this.bunting.geometry.dispose();
+      this.bunting = null;
+    }
+    if (buntPos.length > 0) {
+      const bGeo = new THREE.BufferGeometry();
+      bGeo.setAttribute("position", new THREE.Float32BufferAttribute(buntPos, 3));
+      bGeo.setAttribute("color", new THREE.Float32BufferAttribute(buntCol, 3));
+      bGeo.computeVertexNormals();
+      this.bunting = new THREE.Mesh(bGeo, this.buntingMat);
+      this.bunting.frustumCulled = false;
+      this.group.add(this.bunting);
     }
     // 0.149: Festive twinkling crown bulbs on 2×2 flat rides.
     for (const [fi, flat] of (layout.flats ?? []).entries()) {
@@ -352,7 +411,7 @@ export class ParkNightLights {
 
   /** `time` = scene game clock (paused game = still), `night` 0..1, `height` = canvas height in px. */
   update(time: number, night: number, height: number, pixelRatio: number): void {
-    const glowOn = Math.max(0, Math.min(1, (night - 0.08) / 0.5));
+    const glowOn = Math.max(0, Math.min(1, (night - 0.04) / 0.44));
     const scale = height * pixelRatio * 0.9;
     this.glowMat.uniforms.uTime.value = time;
     this.glowMat.uniforms.uNight.value = glowOn;
@@ -360,7 +419,7 @@ export class ParkNightLights {
     this.steamMat.uniforms.uTime.value = time;
     this.steamMat.uniforms.uScale.value = scale;
     if (this.glow) this.glow.visible = glowOn > 0.01;
-    this.poolMat.opacity = glowOn * 0.5;
+    this.poolMat.opacity = glowOn * 0.40;
     this.glowMap.uniforms.uGlowNight.value = glowOn;
     this.pools.visible = glowOn > 0.01;
     this.bulbMat.color.setHex(0xd9d4c6).lerp(BULB_ON, glowOn);
@@ -375,6 +434,9 @@ export class ParkNightLights {
     this.glow = null;
     this.steam?.geometry.dispose();
     this.steam = null;
+    this.bunting?.geometry.dispose();
+    this.bunting = null;
+    this.buntingMat.dispose();
     this.flags.traverse((o) => {
       const m = o as THREE.Mesh;
       m.geometry?.dispose();

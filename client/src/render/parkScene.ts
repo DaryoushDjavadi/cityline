@@ -41,7 +41,7 @@ import { ZooLayer, type Reaction, type ZooSite } from "./zooLayer.ts";
 import { buildPersonModels } from "./models.ts";
 import { HabitatDressing, SPOT_SIZE, itemScale, spotFromOffset, spotOffset } from "./habitatDressing.ts";
 import { StyleFx } from "./styleFx.ts";
-import { boothGeometry, borderGeometry, noticeBoardGeometry, outerTreeGeometry, parkObjectGeometry } from "./parkModels.ts";
+import { boothGeometry, borderGeometry, noticeBoardGeometry, outerTreeGeometry, parkObjectGeometry, planterGeometry, rideSignPostGeometry } from "./parkModels.ts";
 import { rng, setWindTime, swayMaterial, tuftGeometry } from "./zooDecor.ts";
 import { CoasterLayer, type RideSound } from "./coasterLayer.ts";
 import { ParkNightLights, type ParkLightLayout } from "./parkNightLights.ts";
@@ -226,6 +226,8 @@ export class ParkScene {
   private readonly material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0.02 });
   private readonly paths: THREE.InstancedMesh;
   private readonly curbs: THREE.InstancedMesh;
+  private readonly planters: THREE.InstancedMesh;
+  private readonly rideSigns: THREE.InstancedMesh;
   private readonly objects = new Map<string, THREE.InstancedMesh>();
   readonly dressing: HabitatDressing;
   /** Build mode: grid over the focused habitat, furniture preview and removal marker. */
@@ -371,7 +373,9 @@ export class ParkScene {
     const curbGeo = new THREE.BoxGeometry(PARK_TILE + 0.02, 0.14, 0.16);
     curbGeo.translate(0, 0.07, 0);
     this.curbs = instanced(curbGeo, new THREE.MeshStandardMaterial({ color: 0xbfb4a0, roughness: 0.9 }), PARK_TILES * 2, false);
-    this.scene.add(this.paths, this.curbs);
+    this.planters = instanced(planterGeometry(), this.material, 64, !low);
+    this.rideSigns = instanced(rideSignPostGeometry(), this.material, 32, !low);
+    this.scene.add(this.paths, this.curbs, this.planters, this.rideSigns);
 
     for (const kind of OBJECT_KINDS) {
       const mesh = instanced(parkObjectGeometry(kind), this.material, kind === "entrance" ? 1 : 400, !low);
@@ -451,10 +455,10 @@ export class ParkScene {
     this.nightLights = new ParkNightLights(low, PARK_HALF);
     // 0.138.1: meadow, paths, curbs and park objects sample the park light map at night.
     const glowed: [THREE.Material, number, number, string][] = [
-      [ground.material as THREE.Material, 0.14, 0.004, "park-ground-glow"],
-      [this.paths.material as THREE.Material, 0.2, 0.006, "park-path-glow"],
-      [this.curbs.material as THREE.Material, 0.16, 0.004, "park-curb-glow"],
-      [this.material, 0.12, 0.003, "park-object-glow"],
+      [ground.material as THREE.Material, 0.30, 0.009, "park-ground-glow"],
+      [this.paths.material as THREE.Material, 0.48, 0.016, "park-path-glow"],
+      [this.curbs.material as THREE.Material, 0.38, 0.011, "park-curb-glow"],
+      [this.material, 0.26, 0.007, "park-object-glow"],
     ];
     for (const [mat, gain, air, key] of glowed) {
       mat.onBeforeCompile = (shader) => glowCompile(shader, this.nightLights.glowMap.uniforms, gain, air);
@@ -603,6 +607,7 @@ export class ParkScene {
     this.flats.setFlats(zoo.flats ?? []);
     if (this.flats.flatSpots().length !== prevFlats && this.lastEntrance >= 0) {
       this.nightLights.setLayout(this.lightLayout(this.lastEntrance));
+      this.placeRideSigns();
     }
     this.staff.setState(zoo, this.grid, tick);
     this.care.setState(zoo, this.grid, tick);
@@ -696,6 +701,8 @@ export class ParkScene {
     this.paths.instanceMatrix.needsUpdate = true;
     if (this.paths.instanceColor) this.paths.instanceColor.needsUpdate = true;
     this.lastEntrance = park.entrance;
+    this.placePlanters(park.entrance);
+    this.placeRideSigns();
     this.nightLights.setLayout(this.lightLayout(park.entrance));
     this.curbs.count = curbs;
     this.curbs.instanceMatrix.needsUpdate = true;
@@ -724,6 +731,108 @@ export class ParkScene {
     this.border.instanceMatrix.needsUpdate = true;
     this.plantGrass();
     this.placeBoard(park);
+  }
+
+  /** 0.158: Parkschild flower planters framing the park gate and curated path junctions (never blocking walkways). */
+  private placePlanters(entrance: number): void {
+    let n = 0;
+    const cap = this.planters.instanceMatrix.count;
+    const put = (x: number, z: number, ry: number, s = 1) => {
+      if (n >= cap) return;
+      this.dummy.position.set(x, 0, z);
+      this.dummy.rotation.set(0, ry, 0);
+      this.dummy.scale.setScalar(s);
+      this.dummy.updateMatrix();
+      this.planters.setMatrixAt(n++, this.dummy.matrix);
+    };
+    if (entrance >= 0) {
+      const { x, y } = parkXY(entrance);
+      const at = tileWorld(entrance);
+      const facing = y === PARK_SIZE - 1 ? 0 : y === 0 ? Math.PI : x === 0 ? -Math.PI / 2 : Math.PI / 2;
+      const sx = Math.cos(facing);
+      const sz = -Math.sin(facing);
+      const ox = Math.sin(facing);
+      const oz = Math.cos(facing);
+      // Pair of welcoming planters flanking the gate arch just inside the park
+      put(at.x - sx * 1.48 - ox * 0.55, at.z - sz * 1.48 - oz * 0.55, facing, 1.05);
+      put(at.x + sx * 1.48 - ox * 0.55, at.z + sz * 1.48 - oz * 0.55, facing, 1.05);
+    }
+    const used = new Set<number>();
+    for (let tile = 0; tile < PARK_TILES && n < cap; tile += 1) {
+      if (this.grid[tile] !== TILE.path) continue;
+      const { x, y } = parkXY(tile);
+      let walkCount = 0;
+      for (const [dx, dy] of NEIGHBOURS) {
+        const nx = x + dx;
+        const ny = y + dy;
+        if (nx >= 0 && ny >= 0 && nx < PARK_SIZE && ny < PARK_SIZE && walkable(this.grid[parkIndex(nx, ny)])) {
+          walkCount += 1;
+        }
+      }
+      if (walkCount < 3 || (walkCount === 3 && (x * 5 + y * 11) % 2 !== 0)) continue;
+      // Place planters on adjacent empty grass corners so walkways stay 100% unobstructed
+      const corners: [number, number][] = [[1, 1], [-1, -1], [-1, 1], [1, -1]];
+      let placedHere = 0;
+      const maxHere = walkCount >= 4 ? 2 : 1;
+      for (const [cx, cy] of corners) {
+        if (placedHere >= maxHere) break;
+        const gx = x + cx;
+        const gy = y + cy;
+        if (gx < 1 || gy < 1 || gx >= PARK_SIZE - 1 || gy >= PARK_SIZE - 1) continue;
+        const gTile = parkIndex(gx, gy);
+        if (this.grid[gTile] !== TILE.grass || used.has(gTile)) continue;
+        used.add(gTile);
+        const at = tileWorld(gTile);
+        put(at.x - cx * 0.36, at.z - cy * 0.36, ((x + y + placedHere) % 4) * (Math.PI / 2), 0.96 + ((x * 3 + y) % 3) * 0.06);
+        placedHere += 1;
+      }
+    }
+    this.planters.count = n;
+    this.planters.instanceMatrix.needsUpdate = true;
+  }
+
+  /** 0.158: Parkschild attraction entrance sign & velvet-rope bollards at the path edge of flat rides. */
+  private placeRideSigns(): void {
+    let n = 0;
+    const cap = this.rideSigns.instanceMatrix.count;
+    for (const flat of this.flats.flatSpots()) {
+      if (n >= cap) break;
+      // Find nearest walkable path tile around the 2×2 flat ride center
+      const baseX = Math.floor((flat.x + PARK_HALF) / PARK_TILE);
+      const baseY = Math.floor((flat.z + PARK_HALF) / PARK_TILE);
+      let best: { px: number; pz: number; ry: number; d: number } | null = null;
+      for (let dy = -2; dy <= 2; dy += 1) {
+        for (let dx = -2; dx <= 2; dx += 1) {
+          const tx = baseX + dx;
+          const ty = baseY + dy;
+          if (tx < 0 || ty < 0 || tx >= PARK_SIZE || ty >= PARK_SIZE) continue;
+          if (!walkable(this.grid[parkIndex(tx, ty)])) continue;
+          const pAt = tileWorld(parkIndex(tx, ty));
+          const vx = pAt.x - flat.x;
+          const vz = pAt.z - flat.z;
+          const d = Math.hypot(vx, vz);
+          if (d < 1.8 || d > 3.6) continue;
+          if (!best || d < best.d) {
+            const ax = Math.abs(vx) >= Math.abs(vz) ? Math.sign(vx) : 0;
+            const az = Math.abs(vz) > Math.abs(vx) ? Math.sign(vz) : 0;
+            best = {
+              px: flat.x + ax * (PARK_TILE - 0.12),
+              pz: flat.z + az * (PARK_TILE - 0.12),
+              ry: Math.atan2(ax, az),
+              d,
+            };
+          }
+        }
+      }
+      if (!best) continue;
+      this.dummy.position.set(best.px, 0, best.pz);
+      this.dummy.rotation.set(0, best.ry, 0);
+      this.dummy.scale.setScalar(1);
+      this.dummy.updateMatrix();
+      this.rideSigns.setMatrixAt(n++, this.dummy.matrix);
+    }
+    this.rideSigns.count = n;
+    this.rideSigns.instanceMatrix.needsUpdate = true;
   }
 
   /** 0.137: where lanterns, stall lights and ride bulbs go (from the occupancy grid). */
@@ -1314,7 +1423,8 @@ export class ParkScene {
     const climate = viewClimate(this.tick);
     this.applyClimate(climate);
     const rainLit = climate.weather === "rain" ? 0.55 : 0;
-    const nightGlow = Math.max(nightAmount(climate.hour), rainLit);
+    const duskLit = goldenAmount(climate.hour) * 0.24;
+    const nightGlow = Math.max(nightAmount(climate.hour), duskLit, rainLit);
     this.coasters.setNight(nightGlow);
     this.nightLights.update(this.time, nightGlow, this.height, this.renderer.getPixelRatio());
     this.stepRain(Math.min(dt, 0.1));
@@ -1903,8 +2013,8 @@ export class ParkScene {
 
     const bg = this.bgColor
       .setHex(0xdce8ea)
-      .lerp(this.tmpColorA.setHex(0xf7c48a), Math.min(1, gold * 1.15) * (1 - night))
-      .lerp(this.tmpColorB.setHex(0x0a1534), night * 0.94);
+      .lerp(this.tmpColorA.setHex(0xf5b87c), Math.min(1, gold * 1.15) * (1 - night))
+      .lerp(this.tmpColorB.setHex(0x0c193b), night * 0.95);
     if (rainy) bg.lerp(this.tmpColorA.setHex(0x7c9cb8), 0.48 * (1 - night * 0.8));
     this.scene.background = bg;
     const fog = this.scene.fog as THREE.Fog;
@@ -1914,15 +2024,15 @@ export class ParkScene {
 
     this.hemi.color
       .setHex(rainy ? 0xd2e2f2 : 0xfff2dc)
-      .lerp(this.tmpColorA.setHex(0xffcf86), Math.min(1, gold * 1.2))
-      .lerp(this.tmpColorB.setHex(0x5a76c2), night);
-    this.hemi.groundColor.setHex(rainy ? 0x4c5e5a : 0x5f6d56).lerp(this.tmpColorA.setHex(0x141d36), night);
-    this.hemi.intensity = 1.45 * shade * (rainy ? 0.9 : 1);
+      .lerp(this.tmpColorA.setHex(0xffcb80), Math.min(1, gold * 1.2))
+      .lerp(this.tmpColorB.setHex(0x6280cf), night);
+    this.hemi.groundColor.setHex(rainy ? 0x4c5e5a : 0x5f6d56).lerp(this.tmpColorA.setHex(0x162240), night);
+    this.hemi.intensity = 1.45 * shade * (rainy ? 0.9 : 1) + night * 0.06;
 
     this.sun.color
       .setHex(rainy ? 0xc8dcf0 : 0xffe2b4)
-      .lerp(this.tmpColorA.setHex(0xffb060), Math.min(1, gold * 1.15))
-      .lerp(this.tmpColorB.setHex(0x9fb2e2), night);
+      .lerp(this.tmpColorA.setHex(0xffac5c), Math.min(1, gold * 1.15))
+      .lerp(this.tmpColorB.setHex(0xa8bef2), night);
     this.sun.intensity = 2.5 * shade * wet * (0.92 + elev * 0.08);
     const heading = 0.55;
     const height = 22 + elev * 42 - gold * 12;
@@ -1930,7 +2040,7 @@ export class ParkScene {
     this.sun.position.set(Math.sin(heading) * ring, height, Math.cos(heading) * ring);
     this.sun.castShadow = !this.low && night < 0.85;
     this.rain.visible = rainy;
-    this.renderer.toneMappingExposure = 1.08 + gold * 0.04 - night * 0.16;
+    this.renderer.toneMappingExposure = 1.08 + gold * 0.04 - night * 0.10;
   }
 
   private stepRain(dt: number): void {
@@ -1973,6 +2083,8 @@ export class ParkScene {
     (this.ring.material as THREE.Material).dispose();
     this.guestRing.geometry.dispose();
     (this.guestRing.material as THREE.Material).dispose();
+    this.planters.dispose();
+    this.rideSigns.dispose();
     this.nightLights.dispose();
     this.zoo.dispose();
     this.fx.dispose();

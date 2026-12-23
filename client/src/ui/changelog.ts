@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.158.0",
+    at: "23. Dez 2026, 23:37 Uhr",
+    title: "Erlebnispark-Dressing im RCT3-Flair, Abend-/Nachtstimmung & Mobile-Zu-Fuß-Feinschliff",
+    items: [
+      "Erlebnispark-Dressing im Parkschild-Stil: Blumenkübel mit Holzleisten, Messingrand und bunten Blüten an Park-Kreuzungen und am Eingangstor, farbenfrohe Wimpelketten (Ocker, Waldgrün, Creme, Koralle) zwischen den Park-Laternen sowie RCT3-Eingangsschilder mit Samtseil-Pollern an Fahrgeschäften — vollständig gebatcht/instanced und sauber freigegeben.",
+      "Gemütlichere Abend- & Nachtstimmung in Park und Stadt: Wärmere Bodenlicht-Pools unter Laternen, Ständen, Fahrgeschäften und Achterbahn-Stationen, sanftes Einsetzen der Abendbeleuchtung zur goldenen Stunde sowie klarere Mondlicht-Lesbarkeit und wärmere Ufer-Spiegelungen auf dem Nachtmeer.",
+      "Mobile-UX im Zu-Fuß-Modus repariert: Das Park-Baumenü klappt beim Start von ‚Zu Fuß‘ automatisch ein (und der Einklapp-Pfeil schließt die Kartenleiste nun zuverlässig), sodass der Lauf-Joystick auf dem Handy nichts mehr überlappt.",
+      "Weicher Studio-Rauch aus Schornsteinen: Die Schornstein-Schwaden von Kraftwerk, Industrie, Sägewerk und Wohnhäusern waren riesige, kantige, halbtransparente Kristall-Brocken, die bis in den Himmel ragten. Jetzt steigen kleine, rundliche, sanft schattierte Rauchwölkchen auf, die beim Aufsteigen wachsen, im Wind abdriften und weich verblassen.",
+    ],
+  },
+  {
     version: "0.157.0",
     at: "23. Dez 2026, 23:05 Uhr",
     title: "Alle 5 Biome im Studio-Diorama-Look & End-to-End-Release-QA",

@@ -247,7 +247,7 @@ export function seaMaterial(): THREE.ShaderMaterial {
         if (uGlowNight > 0.001) {
           float g = texture2D(uGlowMap, (vWorld.xz + rp * 9.0 - uGlowRect.xy) * uGlowRect.zw).r;
           float shimmer = 0.55 + 0.45 * sin(vWorld.z * 0.6 + rp.x * 14.0 + uTime * 1.3);
-          color += vec3(1.0, 0.68, 0.34) * g * (0.35 + 0.65 * g) * shimmer * uGlowNight * 0.55;
+          color += vec3(1.0, 0.70, 0.36) * g * (0.38 + 0.62 * g) * shimmer * uGlowNight * 0.68;
         }
         // Specular sparkle on breaking crests near the shore.
         color += vec3(0.92, 0.97, 1.0) * wash * mix(0.18, 0.05, uNight) * (0.4 + 0.6 * spec);
@@ -398,7 +398,7 @@ export function applyLook(
     ? 0x7e9cc4
     : mixA.set(mood.fill).lerp(mixB.set(0x8e9ad6), goldenAmt * 0.68).getHex();
   fill.color.copy(mixHex(dayFill, NIGHT.fill, nightAmt));
-  fill.intensity = lerp(rainy ? 0.52 : 0.56 - goldenAmt * 0.06, 0.18, nightAmt);
+  fill.intensity = lerp(rainy ? 0.52 : 0.56 - goldenAmt * 0.06, 0.26, nightAmt);
 
   seaMaterial.uniforms.uSunDir.value.copy(sunDir);
   seaMaterial.uniforms.uNight.value = nightAmt;
@@ -434,19 +434,19 @@ export function applyLook(
 
   return {
     nightLit: nightAmt > 0.12 || goldenAmt > 0.55 || day < 0.28 || rainy,
-    exposure: lerp(rainy ? 0.98 : 1.01 + goldenAmt * 0.05, 0.90, nightAmt),
+    exposure: lerp(rainy ? 0.98 : 1.01 + goldenAmt * 0.05, 0.94, nightAmt),
   };
 }
 
 /** 0.142: deep Zlín night blue / indigo — strong cool contrast to warm amber windows and street lamps. */
 const NIGHT = {
-  zenith: new THREE.Color(0x08122d),
-  horizon: new THREE.Color(0x1e2f62),
-  fog: 0x0d1a3d,
-  hemi: 0x5572ba,
-  ground: 0x141d36,
-  moon: 0x90acec,
-  fill: 0x4761a8,
+  zenith: new THREE.Color(0x091432),
+  horizon: new THREE.Color(0x22366c),
+  fog: 0x0f1d44,
+  hemi: 0x5c7bc8,
+  ground: 0x162240,
+  moon: 0x9eb8f2,
+  fill: 0x5674c4,
   // Deep indigo night sea that still catches the moon and warm shore reflections.
   seaDeep: 0x081934,
   seaMid: 0x0e274a,
