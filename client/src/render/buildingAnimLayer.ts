@@ -253,6 +253,7 @@ export class BuildingAnimLayer {
   private smokeStacks: SmokeStack[] = [];
   private fountainSpots: Spot[] = [];
   private buoySpots: BuoySpot[] = [];
+  private towerSpots: Spot[] = [];
   private city: CityState | null = null;
 
   private readonly dummy = new THREE.Object3D();
@@ -321,6 +322,7 @@ export class BuildingAnimLayer {
     this.smokeStacks = [];
     this.fountainSpots = [];
     this.buoySpots = [];
+    this.towerSpots = [];
 
     const total = city.width * city.height;
     for (let i = 0; i < total; i += 1) {
@@ -403,6 +405,8 @@ export class BuildingAnimLayer {
         }
       } else if (service === ServiceKind.CityHall && this.flagSpots.length < MAX_FLAGS) {
         this.flagSpots.push({ x: w.x, y: gy + 12.92, z: w.z, phase, color: 0x2f7d58 });
+      } else if (service === ServiceKind.Tower && this.towerSpots.length < 8) {
+        this.towerSpots.push({ cell: i, x: w.x, y: gy + 34.15, z: w.z, phase });
       }
     }
   }
@@ -475,10 +479,25 @@ export class BuildingAnimLayer {
     }
     this.barriers.count = n;
     this.barriers.visible = n > 0;
-    this.beacons.count = n;
-    this.beacons.visible = n > 0;
-    if (n > 0) {
-      this.barriers.instanceMatrix.needsUpdate = true;
+    let bn = n;
+    // TV Tower pulsing red aviation warning beacons (share beacon InstancedMesh)
+    for (const t of this.towerSpots) {
+      if (bn >= MAX_DEPOTS) break;
+      const flash = 0.35 + 0.65 * Math.pow(0.5 + 0.5 * Math.sin(timeSec * 3.2 + t.phase), 2);
+      const glow = 0.75 + nightAmt * 0.65;
+      this.dummy.position.set(t.x, t.y, t.z);
+      this.dummy.rotation.set(0, 0, 0);
+      this.dummy.scale.setScalar((0.85 + flash * 0.45) * glow);
+      this.dummy.updateMatrix();
+      this.beacons.setMatrixAt(bn, this.dummy.matrix);
+      this.color.setHex(0xff3828).multiplyScalar(0.55 + flash * 1.15);
+      this.beacons.setColorAt(bn, this.color);
+      bn += 1;
+    }
+    this.beacons.count = bn;
+    this.beacons.visible = bn > 0;
+    if (n > 0) this.barriers.instanceMatrix.needsUpdate = true;
+    if (bn > 0) {
       this.beacons.instanceMatrix.needsUpdate = true;
       if (this.beacons.instanceColor) this.beacons.instanceColor.needsUpdate = true;
     }

@@ -59,11 +59,12 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { GlowMap, glowCompile } from "./nightGlow.ts";
-import { applyLook, COLOR_GRADE, createAtmosphere, goldenAmount, nightAmount, nightWindowCompile, poseSun, seaMaterial, type Atmosphere } from "./look.ts";
+import { applyLook, COLOR_GRADE, createAtmosphere, goldenAmount, layoutClouds, nightAmount, nightWindowCompile, poseSun, seaMaterial, type Atmosphere } from "./look.ts";
 import { AmbientLayer, crowdScale, planAmbient } from "./ambient.ts";
 import { LumberLayer } from "./lumberLayer.ts";
 import { TruckLayer } from "./truckLayer.ts";
 import { BuildingAnimLayer } from "./buildingAnimLayer.ts";
+import { BuildFxLayer } from "./buildFxLayer.ts";
 import type { LogisticsTruck } from "../../../shared/src/index.ts";
 import { ZooLayer } from "./zooLayer.ts";
 import { MonorailLayer, type PassengerView } from "./monorailLayer.ts";
@@ -341,6 +342,7 @@ export class CityRenderer {
   private readonly ambient: AmbientLayer;
   private readonly lumber: LumberLayer;
   private readonly buildingAnim: BuildingAnimLayer;
+  private readonly buildFx: BuildFxLayer;
   private readonly trucks: TruckLayer;
   zoo: ZooLayer;
   private readonly monorail: MonorailLayer;
@@ -576,6 +578,7 @@ export class CityRenderer {
     this.lumber = new LumberLayer(this.scene);
     this.trucks = new TruckLayer(this.scene);
     this.buildingAnim = new BuildingAnimLayer(this.scene);
+    this.buildFx = new BuildFxLayer(this.scene);
     this.fountains = new CityFountains(this.scene);
     this.parking = new CityParking(this.scene);
     this.zoo = new ZooLayer(this.scene);
@@ -743,9 +746,10 @@ gl_Position = projectionMatrix * mvPosition;`,
               root = (instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
             #endif
             float ph = root.x * 0.13 + root.z * 0.09;
-            float gust = 0.6 + 0.4 * sin(uCityWind * 0.37 + ph * 0.5);
-            transformed.x += sin(uCityWind * 1.35 + ph) * 0.028 * h * h * gust;
-            transformed.z += cos(uCityWind * 1.1 + ph * 1.3) * 0.02 * h * h * gust;
+            float gust = 0.65 + 0.45 * sin(uCityWind * 0.42 + root.x * 0.035 - root.z * 0.025);
+            float flutter = sin(uCityWind * 2.8 + ph * 2.1 + h * 1.4) * 0.012 * h;
+            transformed.x += (sin(uCityWind * 1.45 + ph) * 0.034 * h * h + flutter) * gust;
+            transformed.z += (cos(uCityWind * 1.18 + ph * 1.3) * 0.024 * h * h + flutter * 0.7) * gust;
           }`,
         )
         .replace("#include <project_vertex>", "#include <project_vertex>\nvFadeDepth = -mvPosition.z;");
@@ -968,10 +972,33 @@ gl_Position = projectionMatrix * mvPosition;`,
     for (const [index, d] of cells) this.births.set(index, now + 120 + (d / far) * 620);
   }
 
-  /** Fresh builds pop in for a short beat. */
+  /** Fresh builds pop in for a short beat with tactile ground dust & ring feedback. */
   noteBuilt(cells: readonly number[]): void {
     const now = performance.now();
-    for (const cell of cells) this.births.set(cell, now);
+    const city = this.shown;
+    const step = cells.length > 14 ? Math.ceil(cells.length / 14) : 1;
+    for (let i = 0; i < cells.length; i += 1) {
+      const cell = cells[i]!;
+      this.births.set(cell, now);
+      if (city && i % step === 0) {
+        const { x, y } = cellCoords(city, cell);
+        const w = cellToWorld(city, x, y);
+        this.buildFx.spawnBuild(w.x, cityGroundY(city, w.x, w.z), w.z);
+      }
+    }
+  }
+
+  /** Demolished cells emit a crisp rubble dust cloud. */
+  noteDemolished(cells: readonly number[]): void {
+    const city = this.shown;
+    if (!city) return;
+    const step = cells.length > 12 ? Math.ceil(cells.length / 12) : 1;
+    for (let i = 0; i < cells.length; i += step) {
+      const cell = cells[i]!;
+      const { x, y } = cellCoords(city, cell);
+      const w = cellToWorld(city, x, y);
+      this.buildFx.spawnDemolish(w.x, cityGroundY(city, w.x, w.z), w.z);
+    }
   }
 
   sync(city: CityState, overlays: Overlays): void {
@@ -1244,14 +1271,39 @@ gl_Position = projectionMatrix * mvPosition;`,
         const stoneChance = biome === "arid" ? 34 : biome === "alpine" ? 26 : 16;
         const rockTint = biome === "arid" ? 0xc4b090 : biome === "alpine" ? 0xb8b4ae : 0xffffff;
         if (canopy < forest * 0.72) {
-          const tall = (biome === "alpine" ? 2.6 : biome === "tropical" ? 2.8 : 2.1) + (scatter(x, y) % 5) * 0.35;
-          const key = biome === "alpine" ? `tree${3 + (scatter(x, y) % 3)}` : `tree${scatter(x, y) % 6}`;
+          const hHash = scatter(x, y);
+          const tall = (biome === "alpine" ? 2.65 : biome === "tropical" ? 2.85 : 2.15) + (hHash % 5) * 0.36;
+          const treeIdx = biome === "alpine" ? 3 + (hHash % 3) : hHash % 6;
+          const key = `tree${treeIdx}`;
           const mesh = this.treeMeshes.get(key) ?? this.treeMeshes.get("tree0");
           const slot = this.treeSlots.get(key) ?? this.treeSlots.get("tree0") ?? 0;
           const tx = world.x + jx;
           const tz = world.z + jz;
           if (mesh && slot < CAP) {
-            this.put(mesh, slot, tx, cityGroundY(city, tx, tz), tz, 2.4 + (canopy % 3) * 0.35, tall * 1.15, 2.4, (scatter(x, y) % 6) * 0.5, 0xffffff);
+            // Curated diorama foliage tints: natural greens dominant, with subtle spring/autumn/blossom accents
+            const cRoll = scatter(x + 17, y + 29) % 24;
+            let treeTint = 0xffffff;
+            if (biome === "alpine") {
+              treeTint = cRoll < 6 ? 0xe6f2ec : cRoll < 13 ? 0xf2f6ee : 0xdce8dc;
+            } else if (biome === "arid") {
+              treeTint = cRoll < 8 ? 0xf0e4be : cRoll < 16 ? 0xe4dca8 : 0xf4ecd0;
+            } else if (treeIdx < 3) {
+              // Broadleaf trees: rich diorama greens + warm sunlit olive, golden-amber autumn & rare blossom accents
+              treeTint =
+                cRoll === 0 ? 0xffc4d4
+                : cRoll <= 2 ? 0xffd278
+                : cRoll <= 4 ? 0xf2ae64
+                : cRoll <= 9 ? 0xedf6be
+                : cRoll <= 15 ? 0xf5f9dc
+                : cRoll <= 20 ? 0xffffff
+                : 0xdcecc8;
+            } else {
+              // Conifers: rich varied pine greens
+              treeTint = cRoll < 8 ? 0xecf6e8 : cRoll < 16 ? 0xffffff : 0xdcead8;
+            }
+            const sx = 2.3 + (canopy % 3) * 0.36 + ((hHash >>> 3) % 3) * 0.14;
+            const sz = 2.3 + ((canopy + 1) % 3) * 0.32 + ((hHash >>> 5) % 3) * 0.14;
+            this.put(mesh, slot, tx, cityGroundY(city, tx, tz), tz, sx, tall * 1.15, sz, (hHash % 12) * 0.52, treeTint);
             this.treeSlots.set(key, slot + 1);
           }
           // Geröll / Felsen neben Bäumen (nicht auf low, damit die Krone lesbar bleibt).
@@ -1535,10 +1587,11 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.trucks.setNight(1 - dayAmt);
     this.trucks.paint(dt, this.flightTime);
     this.buildingAnim.paint(this.flightTime, 1 - dayAmt);
-    // Clouds drift slowly instead of hanging still.
-    // At eye height the low clouds would hang overhead like faceted rocks: lift and widen them so they read as distant sky.
-    this.atmosphere.clouds.position.set(Math.sin(this.seaTime * 0.012) * 46, this.walking ? 70 : 0, Math.cos(this.seaTime * 0.009) * 22);
-    this.atmosphere.clouds.scale.setScalar(this.walking ? 2.4 : 1);
+    this.buildFx.update(dt);
+    // Smooth continuous cloud drift across the diorama sky (wraps seamlessly around the island).
+    this.atmosphere.clouds.position.set(0, 0, 0);
+    this.atmosphere.clouds.scale.setScalar(1);
+    if (this.atmosphere.clouds.visible) layoutClouds(this.atmosphere.clouds, target, this.seaTime, this.walking);
     if (this.shown) {
       this.paintCranes();
       this.paintFoam();
@@ -1881,9 +1934,9 @@ gl_Position = projectionMatrix * mvPosition;`,
   }
 
   /** Counts for tests / perf probes. */
-  lifeStats(): { cars: number; pedestrians: number; residents: number; smoke: number; birds: number; beach: number } {
+  lifeStats(): { cars: number; pedestrians: number; residents: number; smoke: number; birds: number; beach: number; buildFx: number } {
     const ambient = this.ambient.stats();
-    return { cars: this.walkers.length, pedestrians: this.pedestrians.length, residents: ambient.people, smoke: ambient.smoke, birds: ambient.birds, beach: this.beachCrowd.length };
+    return { cars: this.walkers.length, pedestrians: this.pedestrians.length, residents: ambient.people, smoke: ambient.smoke, birds: ambient.birds, beach: this.beachCrowd.length, buildFx: this.buildFx.activeCount() };
   }
 
   private syncCars(city: CityState): void {
@@ -3756,14 +3809,17 @@ uniform float uRoadDeckSplit;`)
   private birthScale(index: number): number {
     const born = this.births.get(index);
     if (born === undefined) return 1;
-    const t = (performance.now() - born) / 420;
+    const t = (performance.now() - born) / 380;
     if (t < 0) return 0.03;
     if (t >= 1) {
       this.births.delete(index);
       return 1;
     }
-    const u = 1 - (1 - Math.min(1, Math.max(0, t))) ** 3;
-    return 0.2 + u * 0.8;
+    // Crisp tactile overshoot-and-settle pop (0.18 -> 1.07 -> 1.0)
+    const p = Math.min(1, Math.max(0, t));
+    const u = 1 - (1 - p) ** 3;
+    const bounce = Math.sin(p * Math.PI) * 0.09 * (1 - p * 0.35);
+    return 0.18 + u * 0.82 + bounce;
   }
 
   private rebuildGround(city: CityState): void {

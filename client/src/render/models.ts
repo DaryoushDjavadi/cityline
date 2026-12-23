@@ -1206,24 +1206,34 @@ function stripedStack(x: number, z: number, y: number, radius: number, height: n
 }
 
 export function buildTreeModels(): BuiltModel[] {
-  const round = (leaf: number, leaf2: number): Part[] => [
-    { shape: "cyl", x: 0, y: 0.42, z: 0, sx: 0.18, sy: 0.84, sz: 0.18, color: 0x8a6840 },
-    { shape: "sphere", x: 0, y: 1.55, z: 0, sx: 1.05, sy: 1.05, sz: 1.05, color: leaf },
-    { shape: "sphere", x: 0.35, y: 2.05, z: 0.15, sx: 0.7, sy: 0.7, sz: 0.7, color: leaf2 },
-    { shape: "sphere", x: -0.28, y: 1.95, z: -0.22, sx: 0.62, sy: 0.62, sz: 0.62, color: leaf },
+  const oak = (leaf: number, leaf2: number, hi: number): Part[] => [
+    { shape: "cyl", x: 0, y: 0.14, z: 0, sx: 0.28, sy: 0.28, sz: 0.28, color: 0x6f5132 },
+    { shape: "cyl", x: 0, y: 0.56, z: 0, sx: 0.17, sy: 0.88, sz: 0.17, color: 0x84603a },
+    { shape: "sphere", x: 0, y: 1.52, z: 0, sx: 1.08, sy: 0.92, sz: 1.05, color: leaf },
+    { shape: "sphere", x: 0.42, y: 1.98, z: 0.18, sx: 0.72, sy: 0.66, sz: 0.72, color: leaf2 },
+    { shape: "sphere", x: -0.38, y: 1.88, z: -0.22, sx: 0.68, sy: 0.62, sz: 0.68, color: leaf },
+    { shape: "sphere", x: 0.05, y: 2.38, z: -0.08, sx: 0.64, sy: 0.56, sz: 0.62, color: hi },
   ];
-  const pine = (leaf: number, leaf2: number): Part[] => [
-    { shape: "cyl", x: 0, y: 0.4, z: 0, sx: 0.16, sy: 0.8, sz: 0.16, color: 0x7a5a38 },
-    { shape: "cone", x: 0, y: 1.45, z: 0, sx: 1.05, sy: 1.5, sz: 1.05, color: leaf },
-    { shape: "cone", x: 0, y: 2.25, z: 0, sx: 0.72, sy: 1.2, sz: 0.72, color: leaf2 },
+  const ornamental = (leaf: number, leaf2: number, bark: number): Part[] => [
+    { shape: "cyl", x: 0, y: 0.58, z: 0, sx: 0.14, sy: 1.16, sz: 0.14, color: bark },
+    { shape: "sphere", x: 0, y: 1.48, z: 0, sx: 0.92, sy: 0.78, sz: 0.92, color: leaf },
+    { shape: "sphere", x: 0.34, y: 1.92, z: -0.18, sx: 0.62, sy: 0.58, sz: 0.62, color: leaf2 },
+    { shape: "sphere", x: -0.32, y: 2.02, z: 0.2, sx: 0.6, sy: 0.56, sz: 0.6, color: leaf2 },
+    { shape: "sphere", x: 0, y: 2.34, z: 0, sx: 0.54, sy: 0.5, sz: 0.54, color: leaf },
+  ];
+  const pine = (leaf: number, leaf2: number, tip: number): Part[] => [
+    { shape: "cyl", x: 0, y: 0.42, z: 0, sx: 0.17, sy: 0.84, sz: 0.17, color: 0x735234 },
+    { shape: "cone", x: 0, y: 1.28, z: 0, sx: 1.12, sy: 1.25, sz: 1.12, color: leaf },
+    { shape: "cone", x: 0, y: 1.98, z: 0, sx: 0.86, sy: 1.15, sz: 0.86, color: leaf2 },
+    { shape: "cone", x: 0, y: 2.66, z: 0, sx: 0.56, sy: 0.96, sz: 0.56, color: tip },
   ];
   return [
-    { key: "tree0", height: 3.2, geometry: compose(round(0x86b066, 0x94bc72)) },
-    { key: "tree1", height: 3.2, geometry: compose(round(0x78a45a, 0x88b268)) },
-    { key: "tree2", height: 3.2, geometry: compose(round(0x90ba6e, 0x7eaa60)) },
-    { key: "tree3", height: 3.4, geometry: compose(pine(0x7aaa62, 0x88b86e)) },
-    { key: "tree4", height: 3.4, geometry: compose(pine(0x6e9e56, 0x7eae64)) },
-    { key: "tree5", height: 3.4, geometry: compose(pine(0x84b468, 0x74a45a)) },
+    { key: "tree0", height: 3.3, geometry: compose(oak(0x7aa65c, 0x8cb86a, 0x9cc676)) },
+    { key: "tree1", height: 3.2, geometry: compose(ornamental(0x6e9c54, 0x84b264, 0xc8bfa8)) },
+    { key: "tree2", height: 3.3, geometry: compose(oak(0x88b062, 0x9ac070, 0xa8cc7a)) },
+    { key: "tree3", height: 3.6, geometry: compose(pine(0x5e8e52, 0x6c9c5c, 0x7cac68)) },
+    { key: "tree4", height: 3.4, geometry: compose(pine(0x528248, 0x629256, 0x72a262)) },
+    { key: "tree5", height: 3.5, geometry: compose(pine(0x689858, 0x76a664, 0x84b470)) },
   ];
 }
 
@@ -1655,20 +1665,44 @@ function logisticsDepotParts(): Part[] {
 function wheelBaseParts(): Part[] {
   const legs: Part[] = [];
   for (const side of [-1, 1]) {
-    legs.push(box(-2.1, 3.6, side * 1.15, 0.32, 7.6, 0.32, 0xe8e2d6, { rz: -0.3 }));
-    legs.push(box(2.1, 3.6, side * 1.15, 0.32, 7.6, 0.32, 0xe8e2d6, { rz: 0.3 }));
+    legs.push(box(-2.1, 3.6, side * 1.15, 0.34, 7.6, 0.34, 0xede6d8, { rz: -0.3 }));
+    legs.push(box(2.1, 3.6, side * 1.15, 0.34, 7.6, 0.34, 0xede6d8, { rz: 0.3 }));
+    // Concrete footings + horizontal A-frame cross-bracing
+    legs.push(box(-3.2, 0.45, side * 1.15, 0.85, 0.65, 0.85, 0xc8bfb0));
+    legs.push(box(3.2, 0.45, side * 1.15, 0.85, 0.65, 0.85, 0xc8bfb0));
+    legs.push(box(0, 3.2, side * 1.15, 3.85, 0.22, 0.22, 0xd8d0c2));
+    legs.push(box(0, 5.1, side * 1.15, 2.35, 0.18, 0.18, 0xd8d0c2));
   }
   return [
-    box(0, 0.12, 0, 9.2, 0.24, 8.4, 0xd9cdb4),
-    box(0, 0.26, 2.9, 8.4, 0.06, 1.6, 0xe9a27a),
+    box(0, 0.12, 0, 9.4, 0.24, 8.6, 0xd6cab2),
+    box(0, 0.26, 2.9, 8.6, 0.08, 1.8, 0xe8a47c),
+    // Boarding deck platform & gold railing
+    box(0, 0.42, 0, 4.6, 0.32, 3.4, 0xc29e74),
+    box(-2.2, 0.85, 1.65, 0.12, 0.6, 0.12, 0xe2b15a),
+    box(2.2, 0.85, 1.65, 0.12, 0.6, 0.12, 0xe2b15a),
+    box(0, 1.08, 1.65, 4.5, 0.08, 0.08, 0xe2b15a),
     ...legs,
-    { shape: "cyl", x: 0, y: 7.4, z: 0, sx: 0.36, sy: 2.7, sz: 0.36, color: 0xc8c2b6, rx: Math.PI / 2 },
-    box(3.2, 0.95, 3.0, 1.9, 1.5, 1.4, 0xf4efe4),
-    box(3.2, 1.85, 3.0, 2.2, 0.32, 1.7, 0xe23b32),
-    box(3.2, 1.0, 3.72, 1.0, 0.6, 0.06, WIN),
-    { shape: "sphere", x: -3.4, y: 1.2, z: -3.0, sx: 0.95, sy: 0.95, sz: 0.95, color: 0x7da85e },
-    { shape: "sphere", x: 3.5, y: 1.1, z: -3.1, sx: 0.85, sy: 0.85, sz: 0.85, color: 0x6e9854 },
-    box(-3.4, 0.5, 3.0, 0.9, 0.7, 0.9, 0xf0cd7d),
+    // Central hub axle & brass end-caps
+    { shape: "cyl", x: 0, y: 7.4, z: 0, sx: 0.42, sy: 2.8, sz: 0.42, color: 0x3b444c, rx: Math.PI / 2 },
+    { shape: "cyl", x: 0, y: 7.4, z: 1.42, sx: 0.62, sy: 0.16, sz: 0.62, color: 0xe2b15a, rx: Math.PI / 2 },
+    { shape: "cyl", x: 0, y: 7.4, z: -1.42, sx: 0.62, sy: 0.16, sz: 0.62, color: 0xe2b15a, rx: Math.PI / 2 },
+    // Parkschild entrance arch in front
+    box(-1.35, 1.3, 3.55, 0.22, 2.2, 0.22, 0x2f5d47),
+    box(1.35, 1.3, 3.55, 0.22, 2.2, 0.22, 0x2f5d47),
+    box(0, 2.45, 3.55, 3.1, 0.52, 0.26, 0x2f5d47),
+    box(0, 2.45, 3.7, 2.6, 0.3, 0.06, 0xe2b15a),
+    // Striped ticket kiosk
+    box(3.3, 0.95, 3.0, 1.95, 1.55, 1.45, 0xf6f0e2),
+    box(3.3, 1.88, 3.0, 2.35, 0.36, 1.85, 0xd84336),
+    box(3.3, 2.12, 3.0, 1.75, 0.16, 1.35, 0xf6f0e2),
+    box(3.3, 1.04, 3.75, 1.05, 0.62, 0.08, WIN),
+    box(3.3, 0.68, 3.8, 1.25, 0.1, 0.22, 0xc99c62),
+    // Planters & ornamental trees
+    box(-3.5, 0.42, 3.0, 1.25, 0.55, 1.25, 0xb88c62),
+    { shape: "sphere", x: -3.5, y: 1.02, z: 3.0, sx: 0.68, sy: 0.62, sz: 0.68, color: 0x6ea054 },
+    { shape: "sphere", x: -3.5, y: 1.35, z: 2.95, sx: 0.36, sy: 0.32, sz: 0.36, color: 0xe68ca0 },
+    { shape: "sphere", x: -3.5, y: 1.25, z: -3.0, sx: 1.0, sy: 0.95, sz: 1.0, color: 0x7da85e },
+    { shape: "sphere", x: 3.55, y: 1.15, z: -3.1, sx: 0.9, sy: 0.88, sz: 0.9, color: 0x6a9652 },
   ];
 }
 
@@ -1676,24 +1710,34 @@ function wheelBaseParts(): Part[] {
 export function buildWheelRimGeometry(): THREE.BufferGeometry {
   const parts: Part[] = [];
   const radius = 5.6;
+  const innerRadius = 3.85;
   const ring = 24;
-  const colors = [0xe23b32, 0xf0b43c, 0x3d88c8, 0x3d8a4a, 0xa85a8a, 0xf2efe8];
+  const colors = [0xe24236, 0xf0b43c, 0x3a88c8, 0x3d8a4a, 0xb45c92, 0xf4efe4];
+  // Outer and inner decorative steel rims
   for (let i = 0; i < ring; i += 1) {
     const a = (i / ring) * Math.PI * 2;
-    const seg = (2 * Math.PI * radius) / ring + 0.05;
-    for (const z of [-0.85, 0.85]) {
-      parts.push(box(Math.cos(a) * radius, Math.sin(a) * radius, z, 0.22, seg, 0.18, 0xf4efe4, { rz: a }));
+    const seg = (2 * Math.PI * radius) / ring + 0.06;
+    const innerSeg = (2 * Math.PI * innerRadius) / ring + 0.05;
+    for (const z of [-0.88, 0.88]) {
+      parts.push(box(Math.cos(a) * radius, Math.sin(a) * radius, z, 0.24, seg, 0.18, 0xf6f2e8, { rz: a }));
+      parts.push(box(Math.cos(a) * innerRadius, Math.sin(a) * innerRadius, z, 0.14, innerSeg, 0.12, 0xe2b15a, { rz: a }));
     }
   }
+  // Hub sunburst medallion
+  parts.push({ shape: "cyl", x: 0, y: 0, z: 0, sx: 1.05, sy: 1.85, sz: 1.05, color: 0x2f5d47, rx: Math.PI / 2 });
+  parts.push({ shape: "cyl", x: 0, y: 0, z: 0, sx: 0.62, sy: 1.96, sz: 0.62, color: 0xe2b15a, rx: Math.PI / 2 });
   for (let i = 0; i < 12; i += 1) {
     const a = (i / 12) * Math.PI * 2;
-    for (const z of [-0.85, 0.85]) {
-      parts.push(box(Math.cos(a) * radius * 0.5, Math.sin(a) * radius * 0.5, z, 0.1, radius, 0.1, 0xd8d2c6, { rz: a - Math.PI / 2 }));
+    for (const z of [-0.88, 0.88]) {
+      parts.push(box(Math.cos(a) * radius * 0.5, Math.sin(a) * radius * 0.5, z, 0.11, radius, 0.11, 0xdcd6c8, { rz: a - Math.PI / 2 }));
     }
     const gx = Math.cos(a) * radius;
     const gy = Math.sin(a) * radius;
-    parts.push(box(gx, gy - 0.55, 0, 0.9, 0.75, 1.1, colors[i % colors.length]));
-    parts.push(box(gx, gy - 0.12, 0, 1.05, 0.12, 1.25, 0xf7f4ee));
+    // Cross-bar + gondola cabin with panoramic window band & canopy roof
+    parts.push({ shape: "cyl", x: gx, y: gy, z: 0, sx: 0.08, sy: 1.8, sz: 0.08, color: 0x525a62, rx: Math.PI / 2 });
+    parts.push(box(gx, gy - 0.68, 0, 0.94, 0.5, 1.12, colors[i % colors.length]));
+    parts.push(box(gx, gy - 0.34, 0, 0.86, 0.24, 1.02, WIN));
+    parts.push(box(gx, gy - 0.12, 0, 1.08, 0.14, 1.26, 0xf8f4ec));
   }
   return compose(parts);
 }
@@ -1701,48 +1745,120 @@ export function buildWheelRimGeometry(): THREE.BufferGeometry {
 function cityHallParts(): Part[] {
   const columns: Part[] = [];
   for (let i = 0; i < 6; i += 1) {
-    columns.push({ shape: "cyl", x: -2.5 + i, y: 1.75, z: 2.65, sx: 0.2, sy: 2.6, sz: 0.2, color: 0xf7f2e8 });
+    const cx = -2.5 + i;
+    columns.push({ shape: "cyl", x: cx, y: 1.85, z: 2.75, sx: 0.2, sy: 2.7, sz: 0.2, color: 0xf8f3e8 });
+    columns.push(box(cx, 0.52, 2.75, 0.46, 0.22, 0.46, 0xe5dac4));
+    columns.push(box(cx, 3.24, 2.75, 0.48, 0.18, 0.48, 0xe5dac4));
   }
   const windows: Part[] = [];
-  for (const x of [-3.2, -2.1, 2.1, 3.2]) {
-    windows.push(box(x, 1.7, 2.18, 0.6, 1.0, 0.08, WIN));
-    windows.push(box(x, 3.6, 2.18, 0.6, 0.9, 0.08, WIN));
+  for (const x of [-3.35, -2.25, 2.25, 3.35]) {
+    windows.push(box(x, 1.75, 2.18, 0.64, 1.05, 0.08, WIN));
+    windows.push(box(x, 1.18, 2.24, 0.78, 0.1, 0.14, 0xe2d6be));
+    windows.push(box(x, 3.65, 2.18, 0.64, 0.95, 0.08, WIN));
+    windows.push(box(x, 3.12, 2.24, 0.78, 0.1, 0.14, 0xe2d6be));
+    // Rear windows
+    windows.push(box(x, 1.75, -2.18, 0.64, 1.05, 0.08, WIN));
+    windows.push(box(x, 3.65, -2.18, 0.64, 0.95, 0.08, WIN));
   }
+  // 4-sided clock faces on the tower
+  const clocks: Part[] = [
+    { shape: "cyl", x: 0, y: 8.45, z: 1.15, sx: 0.78, sy: 0.1, sz: 0.78, color: 0xe2b15a, rx: Math.PI / 2 },
+    { shape: "cyl", x: 0, y: 8.45, z: 1.19, sx: 0.66, sy: 0.06, sz: 0.66, color: 0xfbf8f0, rx: Math.PI / 2 },
+    box(0, 8.58, 1.24, 0.07, 0.44, 0.04, 0x262626),
+    box(0.16, 8.46, 1.24, 0.34, 0.06, 0.04, 0x262626),
+    { shape: "cyl", x: 0, y: 8.45, z: -1.15, sx: 0.76, sy: 0.1, sz: 0.76, color: 0xe2b15a, rx: Math.PI / 2 },
+    { shape: "cyl", x: 0, y: 8.45, z: -1.19, sx: 0.64, sy: 0.06, sz: 0.64, color: 0xfbf8f0, rx: Math.PI / 2 },
+    { shape: "cyl", x: 1.15, y: 8.45, z: 0, sx: 0.76, sy: 0.1, sz: 0.76, color: 0xe2b15a, rz: Math.PI / 2 },
+    { shape: "cyl", x: 1.19, y: 8.45, z: 0, sx: 0.64, sy: 0.06, sz: 0.64, color: 0xfbf8f0, rz: Math.PI / 2 },
+    { shape: "cyl", x: -1.15, y: 8.45, z: 0, sx: 0.76, sy: 0.1, sz: 0.76, color: 0xe2b15a, rz: Math.PI / 2 },
+    { shape: "cyl", x: -1.19, y: 8.45, z: 0, sx: 0.64, sy: 0.06, sz: 0.64, color: 0xfbf8f0, rz: Math.PI / 2 },
+  ];
   return [
-    box(0, 0.15, 0, 9.4, 0.3, 8.6, 0xcfc4ae),
-    box(0, 0.38, 3.3, 4.2, 0.16, 1.4, 0xe2d8c4),
-    box(0, 2.5, 0, 8.4, 4.4, 4.2, 0xefe2c8),
-    box(0, 4.85, 0, 8.8, 0.3, 4.6, 0xd8c49a),
-    ...pitch(0xb5523a, { width: 9.1, half: 2.3, wallTop: 5.0, eave: 0.4, angle: 0.5 }),
-    box(0, 3.55, 2.55, 6.4, 0.35, 1.1, 0xe7dcc4),
+    // Grand stepped stone plaza
+    box(0, 0.14, 0, 9.5, 0.28, 8.8, 0xd2c7b2),
+    box(0, 0.34, 3.45, 4.8, 0.14, 1.55, 0xe4dac6),
+    box(0, 0.46, 3.25, 4.2, 0.12, 1.1, 0xeee5d4),
+    // Main neoclassical hall + cornice
+    box(0, 2.55, 0, 8.6, 4.5, 4.25, 0xf0e4ca),
+    box(0, 0.55, 0, 8.8, 0.5, 4.45, 0xdcd0b8),
+    box(0, 4.88, 0, 9.0, 0.34, 4.7, 0xd8c49a),
+    ...pitch(0xb34f38, { width: 9.2, half: 2.35, wallTop: 5.04, eave: 0.42, angle: 0.5 }),
+    // Roof dormers on left & right wings
+    box(-2.8, 5.45, 1.45, 1.05, 0.85, 0.85, 0xf0e4ca),
+    box(-2.8, 5.48, 1.9, 0.55, 0.55, 0.06, WIN),
+    box(-2.8, 5.95, 1.45, 1.25, 0.18, 1.0, 0x3b8668),
+    box(2.8, 5.45, 1.45, 1.05, 0.85, 0.85, 0xf0e4ca),
+    box(2.8, 5.48, 1.9, 0.55, 0.55, 0.06, WIN),
+    box(2.8, 5.95, 1.45, 1.25, 0.18, 1.0, 0x3b8668),
+    // Classical portico entablature & triangular pediment
+    box(0, 3.52, 2.65, 6.45, 0.38, 1.15, 0xe8ddc6),
+    box(0, 3.92, 2.85, 5.2, 0.42, 0.6, 0xefe4cc),
+    box(0, 4.26, 2.85, 3.4, 0.36, 0.55, 0xefe4cc),
+    box(0, 4.54, 2.85, 1.6, 0.28, 0.5, 0xefe4cc),
+    box(0, 3.96, 3.18, 1.1, 0.42, 0.08, 0xe2b15a),
     ...columns,
     ...windows,
-    box(0, 1.25, 2.2, 1.2, 1.9, 0.1, 0x6a4532),
-    box(0, 7.4, 0, 2.2, 5.0, 2.2, 0xf2e6cc),
-    { shape: "cyl", x: 0, y: 8.4, z: 1.12, sx: 0.72, sy: 0.08, sz: 0.72, color: 0xf7f4ee, rx: Math.PI / 2 },
-    box(0, 8.4, 1.18, 0.07, 0.55, 0.04, 0x2a2a2a),
-    box(0.18, 8.45, 1.18, 0.4, 0.06, 0.04, 0x2a2a2a),
-    { shape: "cone", x: 0, y: 11.0, z: 0, sx: 1.75, sy: 2.4, sz: 1.75, color: 0x3d8a6a },
-    { shape: "cyl", x: 0, y: 12.6, z: 0, sx: 0.05, sy: 1.3, sz: 0.05, color: 0x6d6458 },
-    box(0.35, 12.95, 0, 0.7, 0.42, 0.04, 0xe2b15a),
-    { shape: "sphere", x: -3.6, y: 0.9, z: 3.5, sx: 0.6, sy: 0.6, sz: 0.6, color: 0x7da85e },
-    { shape: "sphere", x: 3.6, y: 0.9, z: 3.5, sx: 0.6, sy: 0.6, sz: 0.6, color: 0x7da85e },
+    // Arched oak entrance & brass wall lanterns
+    box(0, 1.38, 2.18, 1.35, 2.05, 0.12, 0x5c3c2a),
+    box(0, 2.45, 2.18, 1.1, 0.28, 0.12, 0x8ec8ea),
+    { shape: "sphere", x: -0.95, y: 1.95, z: 2.35, sx: 0.14, sy: 0.18, sz: 0.14, color: 0xffdf8e },
+    { shape: "sphere", x: 0.95, y: 1.95, z: 2.35, sx: 0.14, sy: 0.18, sz: 0.14, color: 0xffdf8e },
+    // Clock tower, belfry gallery & verdigris copper dome spire
+    box(0, 7.45, 0, 2.28, 5.1, 2.28, 0xf3e7ce),
+    box(0, 9.75, 0, 2.58, 0.24, 2.58, 0xd8c49a),
+    ...clocks,
+    { shape: "cyl", x: 0, y: 10.35, z: 0, sx: 1.05, sy: 1.0, sz: 1.05, color: 0xe8ddc6 },
+    { shape: "cone", x: 0, y: 11.45, z: 0, sx: 1.55, sy: 1.75, sz: 1.55, color: 0x3b8a6a },
+    { shape: "sphere", x: 0, y: 12.35, z: 0, sx: 0.24, sy: 0.24, sz: 0.24, color: 0xe2b15a },
+    // Flag mast (waving animated flag sits at y: 12.92 in buildingAnimLayer)
+    { shape: "cyl", x: 0, y: 12.75, z: 0, sx: 0.05, sy: 1.1, sz: 0.05, color: 0x6d6458 },
+    // Plaza hedges & flower planters
+    box(-3.65, 0.55, 3.55, 1.45, 0.55, 0.95, 0x5c8e48),
+    box(3.65, 0.55, 3.55, 1.45, 0.55, 0.95, 0x5c8e48),
+    { shape: "sphere", x: -3.65, y: 0.92, z: 3.55, sx: 0.48, sy: 0.35, sz: 0.45, color: 0xe86e5a },
+    { shape: "sphere", x: 3.65, y: 0.92, z: 3.55, sx: 0.48, sy: 0.35, sz: 0.45, color: 0xf0be48 },
   ];
 }
 
 function tvTowerParts(): Part[] {
+  const rings: Part[] = [];
+  for (const ry of [6.2, 11.4, 16.6]) {
+    rings.push({ shape: "cyl", x: 0, y: ry, z: 0, sx: 1.06 - (ry / 40), sy: 0.26, sz: 1.06 - (ry / 40), color: 0xd8d2c6 });
+  }
   return [
-    box(0, 0.15, 0, 8.4, 0.3, 8.4, 0xcfc4ae),
-    { shape: "cyl", x: 0, y: 1.0, z: 0, sx: 2.4, sy: 1.6, sz: 2.8, color: 0xe7e0d4 },
-    { shape: "cyl", x: 0, y: 11.5, z: 0, sx: 0.72, sy: 19.5, sz: 1.05, color: 0xf2efe8 },
-    { shape: "cyl", x: 0, y: 18.6, z: 0, sx: 0.8, sy: 0.35, sz: 0.8, color: 0xe23b32 },
-    { shape: "sphere", x: 0, y: 23.2, z: 0, sx: 2.7, sy: 2.5, sz: 2.7, color: 0xd8dde2 },
-    { shape: "cyl", x: 0, y: 23.2, z: 0, sx: 2.78, sy: 0.75, sz: 2.78, color: WIN },
-    { shape: "cyl", x: 0, y: 26.6, z: 0, sx: 0.5, sy: 2.2, sz: 0.55, color: 0xf2efe8 },
-    { shape: "cyl", x: 0, y: 29.4, z: 0, sx: 0.16, sy: 3.4, sz: 0.2, color: 0xe23b32 },
-    { shape: "cyl", x: 0, y: 30.6, z: 0, sx: 0.17, sy: 0.6, sz: 0.17, color: 0xf7f4ee },
-    { shape: "cyl", x: 0, y: 32.4, z: 0, sx: 0.08, sy: 3.0, sz: 0.1, color: 0xe23b32 },
-    box(2.8, 0.6, 2.8, 1.6, 0.9, 1.6, 0x9aa1a8),
+    // Landscaped circular terrace plaza
+    box(0, 0.14, 0, 8.8, 0.28, 8.8, 0xd0c6b2),
+    { shape: "cyl", x: 0, y: 0.38, z: 0, sx: 3.7, sy: 0.24, sz: 3.7, color: 0xe2dacb },
+    // Modern glass entrance pavilion
+    { shape: "cyl", x: 0, y: 1.25, z: 0, sx: 2.65, sy: 1.55, sz: 2.65, color: 0xeae4d8 },
+    { shape: "cyl", x: 0, y: 1.18, z: 0, sx: 2.72, sy: 0.78, sz: 2.72, color: WIN },
+    { shape: "cyl", x: 0, y: 2.12, z: 0, sx: 2.95, sy: 0.24, sz: 2.95, color: 0xd6d0c4 },
+    // Tapered reinforced concrete shaft + structural collars
+    { shape: "cyl", x: 0, y: 11.6, z: 0, sx: 0.72, sy: 19.6, sz: 1.12, color: 0xf2efe8 },
+    ...rings,
+    { shape: "cyl", x: 0, y: 19.2, z: 0, sx: 0.92, sy: 0.42, sz: 0.92, color: 0xd84336 },
+    // Multi-tier panoramic observation & restaurant pod
+    { shape: "cyl", x: 0, y: 21.1, z: 0, sx: 1.55, sy: 1.1, sz: 1.55, color: 0xd8dde2 },
+    { shape: "sphere", x: 0, y: 23.2, z: 0, sx: 2.95, sy: 2.65, sz: 2.95, color: 0xe4e8ec },
+    { shape: "cyl", x: 0, y: 23.15, z: 0, sx: 3.04, sy: 0.88, sz: 3.04, color: WIN },
+    { shape: "cyl", x: 0, y: 22.66, z: 0, sx: 3.08, sy: 0.14, sz: 3.08, color: 0xe2b15a },
+    { shape: "cyl", x: 0, y: 23.66, z: 0, sx: 3.08, sy: 0.14, sz: 3.08, color: 0xe2b15a },
+    // Upper open-air viewing gallery + safety rail
+    { shape: "cyl", x: 0, y: 25.4, z: 0, sx: 1.85, sy: 0.32, sz: 1.85, color: 0xd8dde2 },
+    { shape: "cyl", x: 0, y: 25.85, z: 0, sx: 1.82, sy: 0.48, sz: 1.82, color: WIN },
+    // Technical antenna deck + microwave dishes
+    { shape: "cyl", x: 0, y: 27.1, z: 0, sx: 0.62, sy: 2.3, sz: 0.72, color: 0xf2efe8 },
+    box(0.85, 26.8, 0, 0.55, 0.42, 0.42, 0xcfd6dc),
+    box(-0.85, 26.8, 0, 0.55, 0.42, 0.42, 0xcfd6dc),
+    // Red-and-white striped broadcast mast (pulsing aviation beacon sits at y: 34.15)
+    { shape: "cyl", x: 0, y: 29.5, z: 0, sx: 0.18, sy: 3.0, sz: 0.22, color: 0xd84336 },
+    { shape: "cyl", x: 0, y: 31.3, z: 0, sx: 0.15, sy: 1.1, sz: 0.16, color: 0xf7f4ee },
+    { shape: "cyl", x: 0, y: 32.9, z: 0, sx: 0.09, sy: 2.3, sz: 0.11, color: 0xd84336 },
+    // Plaza greenery & service annex
+    box(2.9, 0.65, 2.8, 1.7, 1.0, 1.6, 0x9aa1a8),
+    { shape: "sphere", x: -3.1, y: 0.85, z: 3.0, sx: 0.75, sy: 0.7, sz: 0.75, color: 0x6ea054 },
+    { shape: "sphere", x: -3.1, y: 0.82, z: -3.0, sx: 0.68, sy: 0.65, sz: 0.68, color: 0x7aa85e },
+    { shape: "sphere", x: 3.1, y: 0.82, z: -3.0, sx: 0.72, sy: 0.68, sz: 0.72, color: 0x689850 },
   ];
 }
 
@@ -2150,6 +2266,10 @@ function sedanParts(): Part[] {
     box(0, 0.28, 2.05, 1.9, 0.22, 0.28, CAR_BUMPER),
     box(0, 0.28, -2.05, 1.9, 0.22, 0.28, CAR_BUMPER),
     box(0, 0.55, 1.55, 1.65, 0.12, 0.55, CAR_TRIM),
+    // Radiator grille & side mirrors
+    box(0, 0.44, 2.09, 0.78, 0.2, 0.08, CAR_TRIM),
+    box(-0.98, 0.76, 0.68, 0.18, 0.12, 0.14, CAR_TRIM),
+    box(0.98, 0.76, 0.68, 0.18, 0.12, 0.14, CAR_TRIM),
     ...carLights(2.12, -2.12, 1.85),
     ...carWheels(0.82, 1.25, -1.3),
   ];
@@ -2183,6 +2303,12 @@ function wagonParts(): Part[] {
     box(0, 0.28, 2.2, 1.95, 0.22, 0.28, CAR_BUMPER),
     box(0, 0.28, -2.2, 1.95, 0.22, 0.28, CAR_BUMPER),
     box(0, 0.55, 1.65, 1.7, 0.12, 0.55, CAR_TRIM),
+    // Roof rails, grille & side mirrors
+    box(-0.68, 1.12, -0.35, 0.08, 0.08, 2.2, CAR_RIM),
+    box(0.68, 1.12, -0.35, 0.08, 0.08, 2.2, CAR_RIM),
+    box(0, 0.44, 2.24, 0.82, 0.22, 0.08, CAR_TRIM),
+    box(-1.0, 0.78, 0.72, 0.18, 0.12, 0.14, CAR_TRIM),
+    box(1.0, 0.78, 0.72, 0.18, 0.12, 0.14, CAR_TRIM),
     ...carLights(2.28, -2.28, 1.9),
     ...carWheels(0.84, 1.35, -1.45),
   ];
