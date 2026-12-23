@@ -7,6 +7,15 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.158.1",
+    at: "23. Dez 2026, 23:45 Uhr",
+    title: "Hotfix: Weicher Studio-Schornstein-Rauch jetzt live",
+    items: [
+      "Weicher Studio-Rauch aus Schornsteinen ist jetzt live: Die Schwaden von Kraftwerk, Industrie, Sägewerk und Wohnhäusern steigen nun als kleine, rundliche, sanft schattierte Rauchwölkchen auf, wachsen beim Aufsteigen, driften im Wind ab und verblassen weich — statt der früheren riesigen, kantigen Kristall-Brocken.",
+      "Simulationstests für die kombinierte Versorgungsleitung aktualisiert: Wird die Leitung dort verlegt, wo bereits eine Leitung läuft, gilt das wie im Spiel als erledigt statt als Fehler.",
+    ],
+  },
+  {
     version: "0.158.0",
     at: "23. Dez 2026, 23:37 Uhr",
     title: "Erlebnispark-Dressing im RCT3-Flair, Abend-/Nachtstimmung & Mobile-Zu-Fuß-Feinschliff",

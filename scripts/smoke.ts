@@ -39,7 +39,14 @@ const roadResult = applyCommand(city, { type: "road", cells: road });
 const power = applyCommand(city, { type: "service", index: cellIndex(city, 20, 31), kind: 1 });
 const water = applyCommand(city, { type: "service", index: cellIndex(city, 22, 31), kind: 2 });
 const wired = applyCommand(city, { type: "line", cells: lines });
-const plumbed = applyCommand(city, { type: "pipe", cells: pipes });
+const plumbedResult = applyCommand(city, { type: "pipe", cells: pipes });
+// Since 0.135 "pipe" is the combined Versorgungsleitung; laying it where the line already runs is a no-op, not a failure.
+const plumbed = {
+  ...plumbedResult,
+  ok:
+    plumbedResult.ok ||
+    (plumbedResult.rejected.length > 0 && plumbedResult.rejected.every((i) => (city.pipes[i] ?? 0) !== 0 && (city.lines[i] ?? 0) !== 0)),
+};
 const zone = applyCommand(city, { type: "zone", zone: 1, cells: zoned });
 for (const index of zoned) city.levels[index] = 1;
 refreshUtilities(city);
