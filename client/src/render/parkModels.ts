@@ -425,6 +425,73 @@ export function outerTreeGeometry(kind: number): THREE.BufferGeometry {
   return geometry;
 }
 
+/** 0.158: Parkschild timber flower planter for path junctions, plazas & park gate framing. */
+export function planterGeometry(): THREE.BufferGeometry {
+  let geometry = cache.get("planter");
+  if (!geometry) {
+    const forest = 0x26543e;
+    const brass = 0xe2b15a;
+    geometry = compose([
+      // Warm flagstone base plinth
+      box(0, 0.04, 0, 0.88, 0.08, 0.88, 0xcabfa8),
+      // Forest-green slatted Parkschild planter box
+      box(0, 0.28, 0, 0.72, 0.4, 0.72, forest),
+      // Timber rim & brass accent band
+      box(0, 0.49, 0, 0.8, 0.06, 0.8, WOOD_LIGHT),
+      box(0, 0.34, 0, 0.75, 0.045, 0.75, brass),
+      // Corner timber posts
+      box(-0.35, 0.29, -0.35, 0.08, 0.46, 0.08, WOOD),
+      box(0.35, 0.29, -0.35, 0.08, 0.46, 0.08, WOOD),
+      box(-0.35, 0.29, 0.35, 0.08, 0.46, 0.08, WOOD),
+      box(0.35, 0.29, 0.35, 0.08, 0.46, 0.08, WOOD),
+      // Lush multi-tiered foliage mound
+      ball(0, 0.64, 0, 0.34, 0x528f40, 0.26),
+      ball(-0.18, 0.62, 0.14, 0.22, 0x62a04a, 0.18),
+      ball(0.19, 0.61, -0.13, 0.22, 0x4b863a, 0.18),
+      // Warm diorama blooms (marigold, coral, cream)
+      ball(-0.16, 0.82, 0.12, 0.095, 0xf4c84a, 0.08),
+      ball(0.15, 0.84, 0.08, 0.09, 0xe8705c, 0.08),
+      ball(0.02, 0.87, -0.14, 0.09, CREAM, 0.08),
+      ball(-0.22, 0.74, -0.14, 0.08, 0xf290a8, 0.07),
+      ball(0.22, 0.75, 0.18, 0.08, 0xf4c84a, 0.07),
+    ]);
+    cache.set("planter", geometry);
+  }
+  return geometry;
+}
+
+/** 0.158: RCT3-style Parkschild attraction entrance sign & brass velvet-rope bollards (faces +z). */
+export function rideSignPostGeometry(): THREE.BufferGeometry {
+  let geometry = cache.get("rideSignPost");
+  if (!geometry) {
+    const forest = 0x214936;
+    const brass = 0xe2b15a;
+    const rope = 0xb83834;
+    geometry = compose([
+      // Stone pad under sign post
+      box(0, 0.035, 0, 0.5, 0.07, 0.42, 0xcabfa8),
+      // Main forest-green post with brass finial
+      cyl(0, 0.76, 0, 0.065, 1.44, forest),
+      ball(0, 1.52, 0, 0.09, brass),
+      // Parkschild framed attraction sign plaque facing +z
+      box(0, 1.18, 0.08, 0.86, 0.42, 0.06, brass),
+      box(0, 1.18, 0.09, 0.78, 0.34, 0.06, forest),
+      box(0, 1.21, 0.125, 0.62, 0.12, 0.02, CREAM),
+      box(0, 1.07, 0.125, 0.42, 0.06, 0.02, brass),
+      // Flanking queue rope stanchions
+      cyl(-0.62, 0.34, 0.04, 0.045, 0.68, forest),
+      ball(-0.62, 0.71, 0.04, 0.065, brass),
+      cyl(0.62, 0.34, 0.04, 0.045, 0.68, forest),
+      ball(0.62, 0.71, 0.04, 0.065, brass),
+      // Gently sagging velvet ropes linking bollards to center post
+      box(-0.31, 0.56, 0.04, 0.58, 0.045, 0.045, rope, { rz: 0.06 }),
+      box(0.31, 0.56, 0.04, 0.58, 0.045, 0.045, rope, { rz: -0.06 }),
+    ]);
+    cache.set("rideSignPost", geometry);
+  }
+  return geometry;
+}
+
 /** Hedge + wooden fence segment along x, length 2 (one tile). */
 export function borderGeometry(): THREE.BufferGeometry {
   let geometry = cache.get("border");

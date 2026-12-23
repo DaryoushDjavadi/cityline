@@ -2672,7 +2672,8 @@ export class ParkView {
     if (!this.scene || this.walk.active) return;
     this.overlay.classList.add("walking");
     this.walk.enter(x, z, yaw);
-    // Keep the build bar reachable while walking (hidden only for ride/camera overlays).
+    // Keep the build bar reachable while walking, folded by default so mobile joystick stays unobstructed.
+    this.folded = true;
     this.renderBuild();
     this.renderHint();
   }
