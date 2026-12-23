@@ -308,9 +308,7 @@ export class LumberLayer {
             sawY: hutY,
             sawZ: world.z - 0.9,
           });
-          if (this.saws.length < MAX_SAWS) {
-            this.saws.push({ x: world.x + 2.2, y: hutY + 1.48, z: world.z - 0.9 });
-          }
+          // 0.153: toothed studio circular saw blades are rendered for all lumber mills in BuildingAnimLayer.
         } else {
           this.workers.push({
             hutX: world.x - 1.4,

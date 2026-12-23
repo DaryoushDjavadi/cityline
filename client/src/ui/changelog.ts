@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.153.0",
+    at: "23. Dez 2026, 21:36 Uhr",
+    title: "Holzfäller-Sägewerk, Studio-Fabriken, 3D-LKW-Fracht & lebendiger Startscreen",
+    items: [
+      "Holzfäller-Sägewerk mit rotierendem Kreissägeblatt: Handgemachte Blockbohlen- und Fachwerk-Forsthütte mit offenem Sägedach, Sägetisch, frisch geschnittenem Balken, glänzendem gezahntem Kreissägeblatt (instanziiert animiert), gestapelten Baumstämmen mit hellen Schnittflächen, goldenen Sägespäne-Haufen und hölzerner Laderampe.",
+      "Studio-Industrie & Fabriken (Stufen 1–5+): Werkstätten, Backstein-Fabriken und Großwerke nutzen jetzt eigene handgemachte 3D-Modelle statt schlichter Platzhalter — mit 3-fach-Sheddach und verglasten Oberlichtern, dunklen Stahlsprossen-Fenstern samt Steinsimsen, seitlichen Stahl-Silos, Rohrbrücken, Verladerampen, weicheren Diorama-Rauchwolken und warm leuchtenden Fabrikfenstern bei Nacht.",
+      "Speditions-LKWs mit unverwechselbarer 3D-Fracht & Nacht-Scheinwerfern: Veredelte Zugmaschinen (Kühlergrill, Chrom-Seitenspiegel, Auspuff, Radkästen, silberne Felgen, Dach-Positionsleuchten, weiche Scheinwerfer-Lichtkegel & rote Rücklichter bei Nacht) sowie auf einen Blick erkennbare 3D-Ladungen: Baumstämme mit hellen Schnittenden & Stahl-Rungen (Holz), metallische I-Träger & Stahl-Coils (Stahl), prall gefüllte Obst-/Gemüsekisten mit gestreiftem Marktdach (Lebensmittel) und verzurrte Parkschild-Versandpaletten (Waren).",
+      "Veredelter Startscreen mit Riesenrad-Atmosphäre: Die Titelszene hinter dem transparenten Vollbild-Profilscreen erstrahlt jetzt mit warmem Abendhimmel-Verlauf, weichen Sonnen- & Mond-Halos, sanft ziehenden Wolken, gleitenden Möwen, funkelnden goldenen Riesenrad-Lichtern, warm beleuchteten Gondelfenstern und schimmernder Promenaden-Reflexion — ganz ohne Unschärfe-Filter.",
+    ],
+  },
+  {
     version: "0.152.0",
     at: "23. Dez 2026, 21:03 Uhr",
     title: "Studio-Boote mit Kielwasser & Positionslichtern, Küstenleben, Tauch-Atmosphäre & Mobile-QoL",
