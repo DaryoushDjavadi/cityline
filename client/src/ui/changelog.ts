@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.149.0",
+    at: "23. Dez 2026, 19:35 Uhr",
+    title: "Studio-Erlebnispark, Stadtpark-Springbrunnen, Sondergebäude & Wasserleben",
+    items: [
+      "Erlebnispark-Personal auf Studio-Niveau: Straßenkünstler mit Frack, Brokat-Weste, Zylinder, Münz-Hut und synchroner Kaskaden-Jonglage sowie drei charmante Maskottchen-Kostüme (Park-Bär in Latzhose, Park-Fuchs mit Schal & buschigem Schwanz, Park-Löwe mit Mähne & Weste) mit beiden animierten Armen, Winken und Jubel-Drehung.",
+      "Studio-Fahrgeschäfte & Park-Nachtstimmung: Karussell (Zirkuszelt, Goldkrone, 8 geschnitzte Pferdchen mit sanftem Wippen), Riesenrad (Fachwerk-Stützen, Doppelring & 8 Gondeln), Autoscooter (offener Licht-Pavillon, dunkle Arena, 6 farbige Autos mit Stromabnehmern) und Aussichtsturm (360°-Panoramakabine) — nachts eingerahmt von warmen Lichterketten zwischen Laternen und funkelnden Fahrgeschäft-Kronen.",
+      "Stadtpark & Sondergebäude neu gebaut: Stadtpark mit türkisem Springbrunnen-Becken, animierter mehrstrahliger Fontäne, Pflasterwegen, Hecken, Blumenbeeten und Bänken; Kraftwerk mit Turbinenhalle, Transformator-Isolatoren, Kühlturm & aufsteigendem Dampf; Wasserwerk mit blauem Wasserturm, Wasserstandsanzeige, Rohrleitungen & Klärbecken; Universität mit 6-Säulen-Portal, Patina-Kuppel & Fahne; Flughafen mit Glas-Terminal, achteckigem Tower, Hangar, Windsack & geerdetem Radar sowie verfeinertem Tourismuszentrum.",
+      "Lebendigeres Wasserleben: Schiffe und Boote schaukeln jetzt natürlich in Pitch und Roll über die Wellen, und vor Häfen wiegen sich rot-grüne Kanal-Bojen sanft im Wasser.",
+    ],
+  },
+  {
     version: "0.148.0",
     at: "23. Dez 2026, 19:04 Uhr",
     title: "Studio-Kerngebäude, animierter Hafenkran & Mobile-Zu-Fuß-Feinschliff",

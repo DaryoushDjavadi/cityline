@@ -5,7 +5,7 @@
  */
 import * as THREE from "three";
 import { PARK_SIZE, PARK_TILE, TILE, isTraining, listStaff, litterTargets, staffLabel, walkable, type ZooState } from "../../../shared/src/index.ts";
-import { ballPart as ball, box, compose, cylPart as cyl, buildPersonModels, type Part } from "./models.ts";
+import { ballPart as ball, box, compose, cylPart as cyl, type Part } from "./models.ts";
 import { staffFigureParts } from "./staffFigure.ts";
 import { clampSignRect, ownerOnScreen, signWouldMislead, type SignInset } from "./staffSignClip.ts";
 
@@ -57,15 +57,6 @@ export function litterPieces(litter: Record<number, number> | undefined): Litter
   return out;
 }
 
-type Pose = "idle" | "walkL" | "walkR";
-
-interface Figure {
-  group: THREE.Group;
-  body: THREE.Mesh;
-  head: THREE.Mesh;
-  pose: Pose;
-}
-
 interface Janitor {
   group: THREE.Group;
   broom: THREE.Group;
@@ -81,11 +72,13 @@ interface Janitor {
 }
 
 interface Act {
-  fig: Figure | null;
+  isArtist: boolean;
+  body: THREE.Group;
   group: THREE.Group;
   sign: THREE.Sprite;
   name: string;
   arm: THREE.Object3D | null;
+  leftArm: THREE.Object3D | null;
   balls: THREE.Mesh[];
   phase: number;
   baseHeading: number;
@@ -155,7 +148,6 @@ export class StaffLayer {
   private readonly sheets: THREE.InstancedMesh;
   private readonly cups: THREE.InstancedMesh;
   private readonly balls: THREE.InstancedMesh;
-  private readonly poses = new Map<Pose, { body: THREE.BufferGeometry; head: THREE.BufferGeometry }>();
   private readonly janitors: Janitor[] = [];
   private acts: Act[] = [];
   private litter: Record<number, number> | undefined;
@@ -167,11 +159,9 @@ export class StaffLayer {
   private time = 0;
   private readonly dummy = new THREE.Object3D();
   private readonly color = new THREE.Color();
-  private readonly shared = { head: null as THREE.MeshStandardMaterial | null };
   private readonly scratch = new THREE.Vector3();
 
   constructor(private readonly scene: THREE.Scene, private readonly material: THREE.MeshStandardMaterial, private readonly low: boolean) {
-    for (const model of buildPersonModels()) if (model.key === "idle" || model.key === "walkL" || model.key === "walkR") this.poses.set(model.key, { body: model.body, head: model.head });
     const make = (geometry: THREE.BufferGeometry) => {
       const mesh = new THREE.InstancedMesh(geometry, material, LITTER_CAP);
       mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(LITTER_CAP * 3), 3);
@@ -186,33 +176,6 @@ export class StaffLayer {
     this.balls = make(compose([ball(0, 0.1, 0, 0.11, 0xffffff), ball(0.1, 0.07, 0.05, 0.07, 0xe9e4d6)]));
     this.root.add(this.sheets, this.cups, this.balls);
     scene.add(this.root);
-  }
-
-  private figure(shirt: number, hat: number | null): Figure {
-    const group = new THREE.Group();
-    const bodyMat = this.material.clone();
-    bodyMat.color = new THREE.Color(shirt);
-    const headMat = (this.shared.head ??= this.material.clone());
-    const geo = this.poses.get("idle")!;
-    const body = new THREE.Mesh(geo.body, bodyMat);
-    const head = new THREE.Mesh(geo.head, headMat);
-    body.castShadow = !this.low;
-    group.add(body, head);
-    if (hat !== null) {
-      const cap = new THREE.Mesh(compose([cyl(0, 1.4, 0, 0.23, 0.07, hat), ball(0, 1.4, 0, 0.2, hat, 0.14), box(0, 1.37, 0.22, 0.26, 0.03, 0.14, hat)]), this.material);
-      group.add(cap);
-    }
-    group.scale.setScalar(0.92);
-    this.root.add(group);
-    return { group, body, head, pose: "idle" };
-  }
-
-  private setPose(fig: Figure, pose: Pose): void {
-    if (fig.pose === pose) return;
-    fig.pose = pose;
-    const geo = this.poses.get(pose)!;
-    fig.body.geometry = geo.body;
-    fig.head.geometry = geo.head;
   }
 
   /** Take the sim state: litter, janitors, entertainers. Cheap when nothing changed. */
@@ -389,48 +352,184 @@ export class StaffLayer {
       group.position.set(px, 0, pz);
       const baseHeading = Math.atan2(-ox, -oz);
       this.root.add(group);
-      let fig: Figure | null = null;
+      const isArtist = entry.kind === "artist";
+      const body = new THREE.Group();
+      group.add(body);
       let arm: THREE.Object3D | null = null;
+      let leftArm: THREE.Object3D | null = null;
       const balls: THREE.Mesh[] = [];
-      if (entry.kind === "artist") {
-        fig = this.figure(0x9a5ad0, 0xd2503f);
-        this.root.remove(fig.group);
-        group.add(fig.group);
-        // Open hat on the ground with a few coins, and three juggling balls.
-        group.add(new THREE.Mesh(compose([cyl(0, 0.05, 0.62, 0.2, 0.1, 0x3a2e26), cyl(0, 0.11, 0.62, 0.15, 0.03, 0xe9c14a)]), this.material));
+      if (isArtist) {
+        // 0.149: Studio Straßenkünstler — Frack, Goldweste, Fliege, Zylinder, animierte Jonglier-Arme & Münz-Hut.
+        const coatPalette = [
+          { coat: 0x7b2c5c, vest: 0xe6b64c, trousers: 0x2a2430, tie: 0xd83b32 },
+          { coat: 0x245678, vest: 0xe89c3c, trousers: 0x242830, tie: 0xe05246 },
+          { coat: 0x2c6a4a, vest: 0xf0c858, trousers: 0x282622, tie: 0xc83a4a },
+        ];
+        const pal = coatPalette[entry.tile % coatPalette.length]!;
+        const artistMesh = new THREE.Mesh(compose(staffFigureParts({
+          trousers: pal.trousers,
+          shirt: pal.coat,
+          hair: 0x3b281c,
+          hat: { kind: "tophat", color: 0x222026, band: pal.vest },
+          skipArms: true,
+          extra: [
+            // Brokat-Weste + weißes Hemd-Dreieck + Fliege + Frackschöße
+            box(0, 0.98, 0.03, 0.36, 0.38, 0.23, pal.vest),
+            box(0, 1.12, 0.135, 0.14, 0.14, 0.03, 0xf8f3e8),
+            box(-0.055, 1.16, 0.155, 0.07, 0.045, 0.025, pal.tie, { rz: 0.18 }),
+            box(0.055, 1.16, 0.155, 0.07, 0.045, 0.025, pal.tie, { rz: -0.18 }),
+            box(0, 1.16, 0.16, 0.035, 0.035, 0.03, pal.tie),
+            // Goldknöpfe auf der Weste
+            ball(0, 1.03, 0.152, 0.018, 0xfff0b0),
+            ball(0, 0.93, 0.152, 0.018, 0xfff0b0),
+            // Frackschöße hinten
+            box(-0.12, 0.62, -0.13, 0.18, 0.36, 0.06, pal.coat, { rx: 0.12 }),
+            box(0.12, 0.62, -0.13, 0.18, 0.36, 0.06, pal.coat, { rx: 0.12 }),
+            // Kleiner Schnurrbart
+            box(-0.045, 1.325, 0.175, 0.065, 0.018, 0.02, 0x3b281c, { rz: 0.14 }),
+            box(0.045, 1.325, 0.175, 0.065, 0.018, 0.02, 0x3b281c, { rz: -0.14 }),
+          ],
+        })), this.material);
+        artistMesh.castShadow = !this.low;
+        body.add(artistMesh);
+
+        // Artikulierte Jonglier-Arme (Oberarm + angewinkelter Unterarm + weißer Handschuh)
+        const makeArm = (side: -1 | 1): THREE.Group => {
+          const g = new THREE.Group();
+          g.position.set(side * 0.27, 1.14, 0.02);
+          g.add(new THREE.Mesh(compose([
+            cyl(0, -0.14, 0.02, 0.065, 0.26, pal.coat, { rx: -0.25 }),
+            cyl(0, -0.24, 0.16, 0.058, 0.24, pal.coat, { rx: 1.15 }),
+            cyl(0, -0.22, 0.27, 0.062, 0.04, 0xf8f3e8, { rx: 1.15 }),
+            ball(0, -0.21, 0.32, 0.072, 0xfbf7ee),
+          ]), this.material));
+          body.add(g);
+          return g;
+        };
+        arm = makeArm(1);
+        leftArm = makeArm(-1);
+        body.scale.setScalar(1.12);
+
+        // Roter Bühnen-Teppich + umgedrehter Zylinder mit Goldmünzen auf dem Boden
+        const prop = new THREE.Mesh(compose([
+          cyl(0, 0.025, 0.18, 0.56, 0.03, 0x8e2a34),
+          cyl(0, 0.035, 0.18, 0.48, 0.02, 0xd8a846),
+          cyl(0, 0.06, 0.68, 0.22, 0.03, 0x222026),
+          cyl(0, 0.14, 0.68, 0.16, 0.15, 0x222026),
+          cyl(0, 0.18, 0.68, 0.145, 0.03, 0xe9c14a),
+          ball(-0.05, 0.21, 0.66, 0.035, 0xffe066),
+          ball(0.05, 0.21, 0.7, 0.035, 0xffe066),
+          ball(0.01, 0.22, 0.67, 0.03, 0xf5c040),
+        ]), this.material);
+        group.add(prop);
+
+        // Drei leuchtende Jonglierbälle
         const ballMat = this.material.clone();
-        [0xe0705e, 0xf0cf6a, 0x7aa8d8].forEach((hex) => {
-          const mesh = new THREE.Mesh(compose([ball(0, 0, 0, 0.1, hex)]), ballMat);
+        [0xe85648, 0xf5ce4e, 0x4ea8de].forEach((hex) => {
+          const mesh = new THREE.Mesh(compose([ball(0, 0, 0, 0.095, hex)]), ballMat);
           group.add(mesh);
           balls.push(mesh);
         });
       } else {
+        // 0.149: Studio Maskottchen — 3 liebevolle Park-Kostüme (Park-Bär, Park-Fuchs, Park-Löwe) mit beiden animierten Armen.
+        const variant = entry.tile % 3;
+        const fur = variant === 0 ? 0xb47948 : variant === 1 ? 0xd9682e : 0xdca03a;
+        const belly = variant === 0 ? 0xf2d9b4 : variant === 1 ? 0xfaf2e2 : 0xf6e2b2;
+        const dark = 0x28221e;
+        const outfit = variant === 0 ? 0x2b6e4c : variant === 1 ? 0xe8b948 : 0x2e5e96;
+        const accent = variant === 0 ? 0xe2463a : variant === 1 ? 0x2b6e4c : 0xe8b948;
+
         const parts: Part[] = [
-          ball(0, 0.55, 0, 0.44, 0xb07a4a, 0.5),
-          ball(0, 0.5, 0.3, 0.26, 0xe9cfa6, 0.3),
-          ball(0, 1.38, 0, 0.36, 0xb07a4a),
-          ball(-0.28, 1.68, 0, 0.13, 0xb07a4a),
-          ball(0.28, 1.68, 0, 0.13, 0xb07a4a),
-          ball(-0.28, 1.68, 0.05, 0.07, 0xe9cfa6),
-          ball(0.28, 1.68, 0.05, 0.07, 0xe9cfa6),
-          ball(0, 1.28, 0.3, 0.16, 0xe9cfa6, 0.13),
-          ball(0, 1.34, 0.44, 0.05, 0x2c2420),
-          ball(-0.13, 1.46, 0.31, 0.045, 0x2c2420),
-          ball(0.13, 1.46, 0.31, 0.045, 0x2c2420),
-          box(0, 0.98, 0.32, 0.34, 0.1, 0.06, 0xe2463a),
-          box(-0.2, 0.2, 0.05, 0.2, 0.4, 0.26, 0x8a5c36),
-          box(0.2, 0.2, 0.05, 0.2, 0.4, 0.26, 0x8a5c36),
+          // Dicke gepolsterte Pfoten/Füße + Beine
+          ball(-0.22, 0.12, 0.12, 0.17, fur, 0.11),
+          ball(0.22, 0.12, 0.12, 0.17, fur, 0.11),
+          cyl(-0.21, 0.34, 0.02, 0.14, 0.34, variant === 0 ? outfit : fur),
+          cyl(0.21, 0.34, 0.02, 0.14, 0.34, variant === 0 ? outfit : fur),
+          // Rundlicher Kostüm-Torso + heller Bauch
+          ball(0, 0.68, 0, 0.44, fur, 0.48),
+          ball(0, 0.64, 0.28, 0.27, belly, 0.32),
+          // Kostüm-Kleidung (Latzhose beim Bär, Schal beim Fuchs, Weste beim Löwen)
+          ...(variant === 0
+            ? [
+                cyl(0, 0.56, 0, 0.45, 0.26, outfit),
+                box(-0.18, 0.88, 0.33, 0.09, 0.32, 0.05, outfit),
+                box(0.18, 0.88, 0.33, 0.09, 0.32, 0.05, outfit),
+                ball(-0.18, 0.75, 0.36, 0.032, 0xf2c85b),
+                ball(0.18, 0.75, 0.36, 0.032, 0xf2c85b),
+                // Große rote Fliege
+                box(-0.11, 1.06, 0.34, 0.14, 0.09, 0.05, accent, { rz: 0.16 }),
+                box(0.11, 1.06, 0.34, 0.14, 0.09, 0.05, accent, { rz: -0.16 }),
+                ball(0, 1.06, 0.36, 0.045, accent),
+              ]
+            : variant === 1
+              ? [
+                  // Goldener Schal + buschiger Fuchsschwanz mit weißer Spitze
+                  cyl(0, 1.05, 0.02, 0.33, 0.12, outfit),
+                  box(0.14, 0.88, 0.34, 0.12, 0.32, 0.06, outfit, { rz: -0.15 }),
+                  ball(0, 0.44, -0.48, 0.22, fur, 0.18),
+                  ball(0, 0.54, -0.68, 0.18, belly, 0.16),
+                ]
+              : [
+                  // Königsblaue Weste + Löwenschwanz mit Quaste
+                  cyl(0, 0.74, -0.02, 0.45, 0.38, outfit),
+                  box(-0.22, 0.74, 0.35, 0.12, 0.34, 0.05, accent),
+                  box(0.22, 0.74, 0.35, 0.12, 0.34, 0.05, accent),
+                  cyl(0, 0.44, -0.48, 0.05, 0.38, fur, { rx: 0.85 }),
+                  ball(0, 0.54, -0.68, 0.13, 0x8a4e1e),
+                ]),
+          // Großer ausdrucksstarker Maskottchen-Kopf
+          ball(0, 1.44, 0, 0.38, fur, 0.36),
+          // Schnauze, Nase, leuchtende Augen & rosa Bäckchen
+          ball(0, 1.35, 0.32, 0.17, belly, 0.13),
+          ball(0, 1.41, 0.46, 0.055, dark, 0.042),
+          ball(-0.13, 1.52, 0.32, 0.05, dark),
+          ball(0.13, 1.52, 0.32, 0.05, dark),
+          ball(-0.115, 1.54, 0.36, 0.018, 0xffffff),
+          ball(0.145, 1.54, 0.36, 0.018, 0xffffff),
+          ball(-0.22, 1.39, 0.28, 0.06, 0xf28d88, 0.04),
+          ball(0.22, 1.39, 0.28, 0.06, 0xf28d88, 0.04),
+          // Ohren (rund für Bär/Löwe, spitz für Fuchs) + Löwenmähne
+          ...(variant === 1
+            ? [
+                { shape: "cone", x: -0.24, y: 1.84, z: 0, sx: 0.13, sy: 0.3, sz: 0.13, color: fur, rz: 0.22 } as Part,
+                { shape: "cone", x: 0.24, y: 1.84, z: 0, sx: 0.13, sy: 0.3, sz: 0.13, color: fur, rz: -0.22 } as Part,
+                { shape: "cone", x: -0.24, y: 1.82, z: 0.04, sx: 0.07, sy: 0.18, sz: 0.07, color: belly, rz: 0.22 } as Part,
+                { shape: "cone", x: 0.24, y: 1.82, z: 0.04, sx: 0.07, sy: 0.18, sz: 0.07, color: belly, rz: -0.22 } as Part,
+              ]
+            : [
+                ball(-0.29, 1.75, 0, 0.13, fur),
+                ball(0.29, 1.75, 0, 0.13, fur),
+                ball(-0.29, 1.75, 0.055, 0.075, belly),
+                ball(0.29, 1.75, 0.055, 0.075, belly),
+              ]),
+          ...(variant === 2
+            ? Array.from({ length: 10 }, (_, k) => {
+                const a = (k / 10) * Math.PI * 2;
+                return ball(Math.cos(a) * 0.39, 1.44 + Math.sin(a) * 0.37, -0.05, 0.15, 0x9b5420);
+              })
+            : []),
         ];
         const mascot = new THREE.Mesh(compose(parts), this.material);
         mascot.castShadow = !this.low;
-        group.add(mascot);
+        body.add(mascot);
+
         const waving = new THREE.Group();
-        waving.position.set(0.42, 0.85, 0);
-        waving.add(new THREE.Mesh(compose([cyl(0.1, 0.2, 0, 0.1, 0.5, 0xb07a4a, { rz: -0.5 }), ball(0.2, 0.46, 0, 0.12, 0xe9cfa6)]), this.material));
-        group.add(waving);
+        waving.position.set(0.42, 0.9, 0.04);
+        waving.add(new THREE.Mesh(compose([
+          cyl(0.11, 0.2, 0, 0.105, 0.46, fur, { rz: -0.45 }),
+          ball(0.22, 0.45, 0.02, 0.13, belly),
+        ]), this.material));
+        body.add(waving);
         arm = waving;
-        const other = new THREE.Mesh(compose([cyl(-0.5, 0.78, 0, 0.1, 0.5, 0xb07a4a, { rz: 0.5 }), ball(-0.58, 0.58, 0, 0.12, 0xe9cfa6)]), this.material);
-        group.add(other);
+
+        const other = new THREE.Group();
+        other.position.set(-0.42, 0.9, 0.04);
+        other.add(new THREE.Mesh(compose([
+          cyl(-0.11, -0.14, 0, 0.105, 0.44, fur, { rz: 0.38 }),
+          ball(-0.2, -0.36, 0.02, 0.125, belly),
+        ]), this.material));
+        body.add(other);
+        leftArm = other;
       }
       group.rotation.y = baseHeading;
       // Two posts across the figure's tile edge: a first-person walker bumps into the figure, the path stays open.
@@ -441,7 +540,7 @@ export class StaffLayer {
       const sign = makeSign(first ? staffLabel(entry.kind, first) : "");
       sign.visible = first.length > 0;
       this.root.add(sign);
-      this.acts.push({ fig, group, sign, name: first, arm, balls, phase: (entry.tile % 7) * 0.9, baseHeading });
+      this.acts.push({ isArtist, body, group, sign, name: first, arm, leftArm, balls, phase: (entry.tile % 7) * 0.9, baseHeading });
     }
   }
 
@@ -449,24 +548,33 @@ export class StaffLayer {
     this.time += dt;
     const t = this.time;
     for (const act of this.acts) {
-      const beat = t * (act.fig ? 5.2 : 4.0) + act.phase;
-      const bounce = Math.abs(Math.sin(beat)) * (act.fig ? 0.1 : 0.16);
-      if (act.fig) {
-        this.setPose(act.fig, Math.sin(beat) > 0 ? "walkL" : "walkR");
-        act.fig.group.position.y = WALK_Y + bounce;
-        act.fig.group.rotation.y = Math.sin(beat * 0.5) * 0.45;
+      const beat = t * (act.isArtist ? 4.8 : 4.2) + act.phase;
+      const bounce = Math.abs(Math.sin(beat)) * (act.isArtist ? 0.065 : 0.16);
+      if (act.isArtist) {
+        // Straßenkünstler: sanftes Mitwippen, echte Kaskaden-Jonglage mit synchronen Händen.
+        act.body.position.y = WALK_Y + bounce;
+        act.body.rotation.y = Math.sin(beat * 0.45) * 0.28;
+        act.body.rotation.z = Math.sin(beat * 0.5) * 0.05;
+        const juggleT = t * 5.4 + act.phase;
+        if (act.arm) act.arm.rotation.x = -0.35 + Math.sin(juggleT) * 0.42;
+        if (act.leftArm) act.leftArm.rotation.x = -0.35 + Math.sin(juggleT + Math.PI) * 0.42;
         act.balls.forEach((mesh, k) => {
-          const a = t * 6 + k * ((Math.PI * 2) / 3);
-          mesh.position.set(Math.cos(a) * 0.3, 1.55 + Math.abs(Math.sin(a)) * 0.35, 0.1);
+          const a = juggleT + k * ((Math.PI * 2) / 3);
+          // Echte Achter-Kaskade vor dem Körper
+          const x = Math.sin(a) * 0.34;
+          const y = 1.38 + Math.abs(Math.cos(a * 0.5)) * 0.62 + bounce;
+          const z = 0.36 + Math.sin(a * 2) * 0.07;
+          mesh.position.set(x, y, z);
         });
       } else {
-        // Mascot: bounces, waves, sways.
-        for (const child of act.group.children) child.position.y = bounce;
-        if (act.arm) {
-          act.arm.position.y = 0.85 + bounce;
-          act.arm.rotation.z = -0.4 + Math.sin(beat * 1.6) * 0.7;
-        }
-        act.group.rotation.y = act.baseHeading + Math.sin(beat * 0.5) * 0.25;
+        // Maskottchen: fröhliches Hüpfen, lebhaftes Winken mit beiden Armen, Schunkeln & kleiner Jubel-Dreh.
+        act.body.position.y = WALK_Y + bounce;
+        act.body.rotation.z = Math.sin(beat * 0.5) * 0.09;
+        const spinCycle = (t * 0.22 + act.phase) % 1;
+        const flourish = spinCycle > 0.84 ? Math.sin(((spinCycle - 0.84) / 0.16) * Math.PI) * Math.PI * 2 : 0;
+        act.group.rotation.y = act.baseHeading + Math.sin(beat * 0.5) * 0.28 + flourish;
+        if (act.arm) act.arm.rotation.z = -0.25 + Math.sin(beat * 1.8) * 0.68;
+        if (act.leftArm) act.leftArm.rotation.z = 0.15 + Math.sin(beat * 1.2 + 1.1) * 0.42;
       }
     }
     for (const janitor of this.janitors) this.stepJanitor(janitor, Math.min(dt, 0.1), t);
@@ -477,8 +585,8 @@ export class StaffLayer {
         homes.push({ sign: janitor.sign, x: janitor.x, y: 2.18 + bob, z: janitor.z });
       }
       for (const act of this.acts) {
-        const bounce = act.fig ? act.fig.group.position.y : (act.arm ? act.arm.position.y - 0.85 : 0);
-        const height = act.fig ? 2.02 + bounce : 2.28 + Math.max(0, bounce);
+        const bounce = Math.max(0, act.body.position.y - WALK_Y);
+        const height = (act.isArtist ? 2.38 : 2.32) + bounce;
         homes.push({ sign: act.sign, x: act.group.position.x, y: height, z: act.group.position.z });
       }
       const clip = walking ? { top: 0, bottom: 0 } : inset;
@@ -615,7 +723,7 @@ export class StaffLayer {
 
   /** World positions of the entertainers (tests). */
   actSpots(): { x: number; z: number; kids: number; name: string; kind: string }[] {
-    return this.acts.map((act) => ({ x: act.group.position.x, z: act.group.position.z, kids: act.group.children.length, name: act.name, kind: act.fig ? "artist" : "mascot" }));
+    return this.acts.map((act) => ({ x: act.group.position.x, z: act.group.position.z, kids: act.group.children.length, name: act.name, kind: act.isArtist ? "artist" : "mascot" }));
   }
 
   /** Name signs currently drawn (tests and screenshots). */

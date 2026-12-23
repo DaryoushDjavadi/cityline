@@ -492,6 +492,7 @@ export class ParkScene {
   private readonly border: THREE.InstancedMesh;
   /** 0.137: lanterns, stall glow, ride lights, steam and gate flags. */
   private readonly nightLights: ParkNightLights;
+  private lastEntrance = -1;
   /** 0.137: smoothed on-screen pose per visitor (no heading snaps at eye height, gentle avoidance). */
   private readonly walkerVis = new Map<number, { x: number; z: number; h: number; turn: number }>();
   private readonly entranceFlags: THREE.InstancedMesh;
@@ -590,7 +591,11 @@ export class ParkScene {
     this.crowd.setPrices(zoo.prices, this.entryInfo(zoo, true));
     // A broken coaster stands still (its train waits in the station) until a mechanic has fixed it.
     this.coasters.setCoasters((zoo.coasters ?? []).map((coaster) => (isBroken(coaster) ? { ...coaster, state: "closed" as const } : coaster)), this.grid);
+    const prevFlats = this.flats.flatSpots().length;
     this.flats.setFlats(zoo.flats ?? []);
+    if (this.flats.flatSpots().length !== prevFlats && this.lastEntrance >= 0) {
+      this.nightLights.setLayout(this.lightLayout(this.lastEntrance));
+    }
     this.staff.setState(zoo, this.grid, tick);
     this.care.setState(zoo, this.grid, tick);
     this.announceShows(zoo, tick);
@@ -682,6 +687,7 @@ export class ParkScene {
     this.paths.count = paths;
     this.paths.instanceMatrix.needsUpdate = true;
     if (this.paths.instanceColor) this.paths.instanceColor.needsUpdate = true;
+    this.lastEntrance = park.entrance;
     this.nightLights.setLayout(this.lightLayout(park.entrance));
     this.curbs.count = curbs;
     this.curbs.instanceMatrix.needsUpdate = true;
@@ -714,7 +720,7 @@ export class ParkScene {
 
   /** 0.137: where lanterns, stall lights and ride bulbs go (from the occupancy grid). */
   private lightLayout(entrance: number): ParkLightLayout {
-    const layout: ParkLightLayout = { lanterns: [], stalls: [], entrance: null, rides: [] };
+    const layout: ParkLightLayout = { lanterns: [], stalls: [], entrance: null, rides: [], flats: this.flats.flatSpots() };
     for (let tile = 0; tile < PARK_TILES; tile += 1) {
       const code = this.grid[tile];
       const { x, y } = parkXY(tile);

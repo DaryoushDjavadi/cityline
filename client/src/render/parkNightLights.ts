@@ -13,6 +13,8 @@ export interface ParkLightLayout {
   entrance: { x: number; z: number; facing: number } | null;
   /** Ride tiles (coasters, flat rides): coloured bulbs. */
   rides: { x: number; z: number }[];
+  /** 0.149: 2×2 flat rides get festive glowing crowns & warm light pools at night. */
+  flats?: { x: number; z: number; kind: string }[];
 }
 
 const GLOW_VERT = `
@@ -180,6 +182,7 @@ export class ParkNightLights {
     for (const spot of layout.lanterns) this.glowMap.splat(spot.x, spot.z, 3.2, 0.38);
     for (const stall of layout.stalls) this.glowMap.splat(stall.x, stall.z, 4.2, 0.6);
     for (const ride of layout.rides) this.glowMap.splat(ride.x, ride.z, 3.0, 0.2);
+    for (const flat of layout.flats ?? []) this.glowMap.splat(flat.x, flat.z, 5.4, 0.72);
     if (layout.entrance) this.glowMap.splat(layout.entrance.x, layout.entrance.z, 7.5, 1.3);
     this.glowMap.end();
 
@@ -199,6 +202,43 @@ export class ParkNightLights {
       twinkle.push(tw);
     };
     for (const spot of lanterns) add(spot.x, 2.38, spot.z, 0xffc070, 3.2, 0, 0);
+    // 0.149: Warm festoon string-lights (Lichterketten) arching between nearby path lanterns.
+    const stringBudget = this.low ? 12 : 32;
+    let strings = 0;
+    for (let i = 0; i < lanterns.length && strings < stringBudget; i += 1) {
+      const a = lanterns[i]!;
+      let bestJ = -1;
+      let bestD = 7.2;
+      for (let j = i + 1; j < lanterns.length; j += 1) {
+        const b = lanterns[j]!;
+        const d = Math.hypot(a.x - b.x, a.z - b.z);
+        if (d > 2.2 && d < bestD) {
+          bestD = d;
+          bestJ = j;
+        }
+      }
+      if (bestJ < 0) continue;
+      const b = lanterns[bestJ]!;
+      for (let k = 1; k <= 3; k += 1) {
+        const u = k / 4;
+        const sag = Math.sin(u * Math.PI) * 0.34;
+        add(a.x + (b.x - a.x) * u, 2.34 - sag, a.z + (b.z - a.z) * u, 0xffd284, 1.55, (i + k) * 0.23, 0.22);
+      }
+      strings += 1;
+    }
+    // 0.149: Festive twinkling crown bulbs on 2×2 flat rides.
+    for (const [fi, flat] of (layout.flats ?? []).entries()) {
+      const count = this.low ? 6 : 10;
+      const r = flat.kind === "tower" ? 1.28 : 1.85;
+      const y = flat.kind === "tower" ? 8.85 : flat.kind === "bumper" ? 2.66 : flat.kind === "wheel" ? 4.2 : 2.18;
+      for (let k = 0; k < count; k += 1) {
+        const a = (k / count) * Math.PI * 2;
+        add(flat.x + Math.sin(a) * r, y, flat.z + Math.cos(a) * r, RIDE_COLORS[(fi + k) % RIDE_COLORS.length]!, 2.35, ((fi * 7 + k) * 0.19) % 1, 0.6);
+      }
+      if (flat.kind === "carousel" || flat.kind === "tower") {
+        add(flat.x, flat.kind === "tower" ? 11.25 : 3.52, flat.z, 0xffe49a, 3.8, fi * 0.3, 0.25);
+      }
+    }
     layout.stalls.forEach((stall, i) => {
       const color = stall.kind === "food" ? 0xffb35c : stall.kind === "drink" ? 0x7fd6ff : 0xff9ad2;
       add(stall.x, 2.95, stall.z, color, 4.6, i * 0.37, 0);
