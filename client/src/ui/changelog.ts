@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.165.0",
+    at: "24. Dez 2026, 13:29 Uhr",
+    title: "Flachgeschäfte, Ranger & Tiere, mehr Animationen & Straßenkurven",
+    items: [
+      "Flachgeschäfte neu gestaltet: Riesenrad mit offenen Speichen & aufrechten Gondeln, Fachwerk-Turm, Baldachin-Karussell & frei kurvende Autoscooter inkl. sichtbarer Fahrgäste.",
+      "Gehege-Ranger mit klarer Khaki-Uniform, breitem Safari-Hut, Rucksack & Futtereimer sowie überarbeitete 3D-Tiere.",
+      "Lebendigeres Tier- & NPC-Verhalten (Grasen, Ruhen, Neugier am Zaun, Herdenabstand, Umschauen) und individuelle prozedurale Animationen (Bäume, Flaggen, Boote, Lichterketten).",
+      "Straßenkurven & Küstenstraßen-Übergänge sauber korrigiert.",
+    ],
+  },
+  {
     version: "0.164.0",
     at: "24. Dez 2026, 12:33 Uhr",
     title: "Speditions-Sprung, neue Overlays, Parkschild-Symbole & Ufer-Fix",

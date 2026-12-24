@@ -113,8 +113,13 @@ export function buildLookCity(hour = 7): LookCity {
         if (isWater(city, ri) || isBeach(city, ri)) continue;
         access.push(ri);
       }
-      if (access.length) applyCommand(city, { type: "road", cells: access });
-      if (applyCommand(city, { type: "service", index, kind: ServiceKind.Harbor }).ok) harborCell = index;
+      // Only keep access roads if the harbor actually fits here (otherwise no stray coastal road stubs).
+      const added = access.length ? applyCommand(city, { type: "road", cells: access }).applied : [];
+      if (applyCommand(city, { type: "service", index, kind: ServiceKind.Harbor }).ok) {
+        harborCell = index;
+      } else if (added.length) {
+        applyCommand(city, { type: "bulldoze", cells: added });
+      }
     }
   }
   if (harborCell >= 0) {

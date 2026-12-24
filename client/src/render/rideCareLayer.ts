@@ -424,15 +424,24 @@ export class RideCareLayer {
       const z = a.z + (b.z - a.z) * u;
       m.group.visible = true;
       const stepping = !working;
-      m.group.position.set(x, WALK_Y + (stepping ? Math.abs(Math.sin(this.clock * 8 + i)) * 0.07 : 0), z);
+      const cadence = 7.6 + ((i * 1.19) % 1.4);
+      const mPhase = i * 2.31;
+      const stepBob = stepping ? Math.abs(Math.sin(this.clock * cadence + mPhase)) * 0.07 : Math.sin(this.clock * 2.2 + mPhase) * 0.012;
+      m.group.position.set(x, WALK_Y + stepBob, z);
       const dx = b.x - a.x;
       const dz = b.z - a.z;
-      // Facing the way they walk (backwards along the route on the way home); at work: toward the ride.
       const home = t >= job.travel + job.work;
       const way = home ? -1 : 1;
-      if (Math.abs(dx) + Math.abs(dz) > 1e-4) m.group.rotation.y = Math.atan2(way * dx, way * dz);
-      m.tool.rotation.z = working ? Math.sin(this.clock * 10) * 0.7 : -0.3;
-      m.tool.rotation.x = working ? Math.sin(this.clock * 10 + 1) * 0.3 : 0;
+      const baseYaw = Math.abs(dx) + Math.abs(dz) > 1e-4 ? Math.atan2(way * dx, way * dz) : m.group.rotation.y;
+      const workCycle = (this.clock * 0.65 + mPhase) % 3.2;
+      const wrenching = working && workCycle < 2.2;
+      const inspectYaw = working && !wrenching ? Math.sin(this.clock * 2.1 + mPhase) * 0.35 : 0;
+      const leanX = wrenching ? 0.14 + Math.sin(this.clock * 9.5 + mPhase) * 0.04 : 0;
+      const rollZ = stepping ? Math.sin(this.clock * cadence + mPhase) * 0.045 : 0;
+      m.group.rotation.order = "YXZ";
+      m.group.rotation.set(leanX, baseYaw + inspectYaw, rollZ);
+      m.tool.rotation.z = wrenching ? Math.sin(this.clock * 10.5 + mPhase) * 0.72 : working ? -0.15 : -0.3 + Math.sin(this.clock * cadence + mPhase) * 0.12;
+      m.tool.rotation.x = wrenching ? Math.sin(this.clock * 10.5 + mPhase + 1) * 0.32 : 0;
       const label = m.name ? `Mechaniker ${m.name}` : "";
       m.sign.visible = label.length > 0;
       if (label && m.sign.userData.text !== label) {

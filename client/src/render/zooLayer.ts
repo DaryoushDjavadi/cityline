@@ -24,8 +24,9 @@ import {
   TIERPARK_KIND,
 } from "../../../shared/src/index.ts";
 import { animalGeometry, buildJeepGeometry, coatTint, patternColor } from "./zooModels.ts";
-import { buildPersonModels } from "./models.ts";
-import { externalPeopleReady, externalPersonGeometry, externalPersonPoseKeys, personFrameKey, personVariantIndex, walkCycleDistance } from "./externalModels.ts";
+import { buildPersonModels, compose } from "./models.ts";
+import { rangerFigureParts, type RangerPose } from "./staffFigure.ts";
+import { externalPeopleReady, externalPersonGeometry, externalPersonPoseKeys, personVariantIndex, walkCycleDistance } from "./externalModels.ts";
 import { wanderPose, type Pose } from "./zooMotion.ts";
 import { rng, setWindTime, swayMaterial, tuftGeometry, type DecorType } from "./zooDecor.ts";
 import { gfxProfile, loadGfxPreset } from "./quality.ts";
@@ -148,6 +149,10 @@ export class ZooLayer {
       for (const model of buildPersonModels()) {
         if (model.key === "walkL" || model.key === "walkR") entries.push([`keeperBody:${model.key}`, model.body], [`keeperHead:${model.key}`, model.head]);
       }
+    }
+    // 0.165: Dedicated unmistakable Park Ranger (wide-brimmed safari hat, khaki/olive uniform, backpack, feed bucket & clipboard).
+    for (const pose of ["idle", "walkL", "walkR", "tend"] as RangerPose[]) {
+      entries.push([`ranger:${pose}`, compose(rangerFigureParts(pose))]);
     }
     for (const species of SPECIES) {
       const geo = animalGeometry(species.id);
@@ -359,6 +364,29 @@ export class ZooLayer {
           // Stand still where it was picked, head slightly bobbing.
           if (!this.held) this.held = { ...pose, y: 0, roll: 0 };
           pose = { ...this.held, y: 0, roll: 0, heading: this.held.heading + Math.sin(time * 0.8) * 0.12 };
+        } else {
+          // 0.165: Gentle herd separation so habitat animals don't walk through each other, strictly inside fence bounds.
+          let sepX = 0;
+          let sepZ = 0;
+          const minGap = Math.max(0.65, geo.model.lod[0] * scale * 1.15);
+          for (const [otherId, other] of local) {
+            if (otherId === animal.id || otherId === animal.mother) continue;
+            const ox = pose.x - other.x;
+            const oz = pose.z - other.z;
+            const d2 = ox * ox + oz * oz;
+            if (d2 >= minGap * minGap || d2 < 1e-5) continue;
+            const d = Math.sqrt(d2);
+            const push = (minGap - d) * 0.55;
+            sepX += (ox / d) * push;
+            sepZ += (oz / d) * push;
+          }
+          if (sepX !== 0 || sepZ !== 0) {
+            pose = {
+              ...pose,
+              x: Math.max(-radius * 0.94, Math.min(radius * 0.94, pose.x + sepX)),
+              z: Math.max(-radius * 0.94, Math.min(radius * 0.94, pose.z + sepZ)),
+            };
+          }
         }
         local.set(animal.id, pose);
         let reactY = 0;
@@ -391,54 +419,53 @@ export class ZooLayer {
         // 0.137: pitch (eating / drinking) tilts along the animal's own axis.
         this.dummy.rotation.order = "YXZ";
         this.dummy.rotation.set(pose.pitch ?? 0, pose.heading + spin, pose.roll);
-        this.dummy.scale.set(scale * (2 - squash), scale * squash, scale * (2 - squash));
+        const breath = pose.breath ?? 1;
+        this.dummy.scale.set(scale * (2 - squash) * (2 - breath * 0.5 - 0.5), scale * squash * breath, scale * (2 - squash));
         this.place(`${animal.species}:body`, coatTint(animal.genes.hue, this.color));
         this.place(`${animal.species}:pattern`, patternColor(info.color, geo.model, animal.genes.hue, animal.genes.pattern, this.color));
       }
       if (site.keeper && !this.fenceCrowd && people < VISITOR_CAP) {
-        // 0.137: the keeper walks a slow round past the bowls with a real walk cycle, then stops to tend/feed
-        // (facing the bowls in the middle) before walking on. Driven by the scene clock, so paused game = still.
-        const cycle = KEEPER_WALK + KEEPER_TEND;
-        const local = time + site.cell * 1.7;
-        const lap = Math.floor(local / cycle);
-        const inCycle = local - lap * cycle;
-        const walking = inCycle < KEEPER_WALK;
-        const walked = lap * KEEPER_WALK + Math.min(inCycle, KEEPER_WALK);
-        const a = walked * 0.22 + site.cell;
-        const r = 2.2 + Math.sin(walked * 0.13 + site.cell) * 0.9;
+        // 0.165: Unmistakable Park Ranger patrolling the habitat with per-enclosure seeded rhythm:
+        // walks organically around the bowls, leans to pour feed while tending, and pauses to inspect animals.
+        const seed = (site.cell * 1664525 + 1013904223) >>> 0;
+        const walkDur = KEEPER_WALK + ((seed % 5) - 2) * 0.65;
+        const tendDur = KEEPER_TEND + (((seed >> 4) % 5) - 2) * 0.35;
+        const cycle = walkDur + tendDur;
+        const localT = time + (seed % 97) * 0.37;
+        const lap = Math.floor(localT / cycle);
+        const inCycle = localT - lap * cycle;
+        const walking = inCycle < walkDur;
+        const walked = lap * walkDur + Math.min(inCycle, walkDur);
+        const dir = (seed & 1) === 0 ? 1 : -1;
+        const a = walked * 0.21 * dir + (seed % 628) / 100;
+        const r = 1.95 + Math.sin(walked * 0.17 + site.cell) * 0.72;
         const kx = site.x + Math.cos(a) * r;
         const kz = site.z + Math.sin(a) * r;
-        // Turn smoothly toward the habitat centre while tending.
-        const tend = walking ? 0 : Math.min(1, (inCycle - KEEPER_WALK) / 0.6) * Math.min(1, (cycle - inCycle) / 0.6);
+        const tend = walking ? 0 : Math.min(1, (inCycle - walkDur) / 0.55) * Math.min(1, (cycle - inCycle) / 0.55);
+        const travelHeading = Math.atan2(-Math.sin(a) * dir, Math.cos(a) * dir);
         const faceIn = Math.atan2(site.x - kx, site.z - kz);
-        let turn = faceIn - -a;
+        let turn = faceIn - travelHeading;
         turn = Math.atan2(Math.sin(turn), Math.cos(turn));
-        const heading = -a + turn * tend;
-        const stride = (walked * 0.22 * r) / walkCycleDistance(0.92);
-        this.dummy.position.set(kx, site.y + 0.27, kz);
-        this.dummy.rotation.set(0, heading, 0);
-        this.dummy.scale.setScalar(0.92);
-        if (this.externalVisitors) {
-          // Walking: stride frames matched to ground speed. Tending: a feeding/clapping motion, then idle sway.
-          const tendT = inCycle - KEEPER_WALK;
-          const frame = walking
-            ? personFrameKey("walk", stride)
-            : tendT < KEEPER_TEND * 0.55
-              ? personFrameKey("cheer", (tendT / 1.1) % 1)
-              : personFrameKey("idle", local * 0.4);
-          const key = `keeper:${frame}`;
-          const fallback = `visitorBody${personVariantIndex(site.cell) % this.visitorVariants}`;
-          this.place(this.geo.has(key) ? key : this.geo.has(fallback) ? fallback : "visitorBody", this.color.setHex(0xffffff));
-        } else {
-          // Low-poly fallback: alternate the stride frames with a small bob; bend a little while tending.
-          if (walking) this.dummy.position.y += Math.abs(Math.sin(stride * Math.PI * 2)) * 0.05;
-          else this.dummy.rotation.x = Math.sin(local * 3.2) * 0.12 * tend;
-          const side = walking ? ((stride % 1) < 0.5 ? "walkL" : "walkR") : "";
-          const body = side && this.geo.has(`keeperBody:${side}`) ? `keeperBody:${side}` : "visitorBody";
-          const head = side && this.geo.has(`keeperHead:${side}`) ? `keeperHead:${side}` : "visitorHead";
-          this.place(body, this.color.setHex(0x3f7a3a));
-          this.place(head, this.color.setHex(0xffffff));
-        }
+        const tendT = inCycle - walkDur;
+        const inspecting = !walking && tendT >= tendDur * 0.55;
+        const scanYaw = inspecting ? Math.sin(localT * 1.45 + site.cell) * 0.52 : 0;
+        const heading = travelHeading + turn * tend + scanYaw;
+        const stride = (walked * 0.21 * r) / walkCycleDistance(0.92);
+        const bob = walking ? Math.abs(Math.sin(stride * Math.PI * 2)) * 0.045 : Math.sin(localT * 2.1) * 0.01;
+        const pitch = !walking && !inspecting ? (0.14 + Math.sin(localT * 4.2) * 0.07) * tend : 0;
+        const roll = walking ? Math.sin(stride * Math.PI * 2) * 0.045 : Math.sin(localT * 1.2) * 0.02;
+        this.dummy.position.set(kx, site.y + 0.27 + bob, kz);
+        this.dummy.rotation.order = "YXZ";
+        this.dummy.rotation.set(pitch, heading, roll);
+        this.dummy.scale.setScalar(0.86);
+        const pose: RangerPose = walking
+          ? (stride % 1) < 0.5
+            ? "walkL"
+            : "walkR"
+          : inspecting
+            ? "idle"
+            : "tend";
+        this.place(`ranger:${pose}`, this.color.setHex(0xffffff));
         people += 1;
       }
       if (site.animals.length === 0 && !site.crowdOnly) continue;
