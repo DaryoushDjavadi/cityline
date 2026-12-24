@@ -80,6 +80,11 @@ import {
   buildBusStopSignGeometry,
   buildPostboxGeometry,
   buildStreetPlanterGeometry,
+  buildYardHedgeGeometry,
+  buildYardFenceGeometry,
+  buildYardFlowerbedGeometry,
+  buildShoreReedGeometry,
+  buildShorePierGeometry,
   buildBeachPilingGeometry,
   buildBeachStoneGeometry,
   buildFoamGeometry,
@@ -257,6 +262,18 @@ interface Pedestrian {
   px?: number;
   pz?: number;
   trip?: number;
+  /** 0.161: continuous sidewalk/crosswalk waypoints (world space) so turns never jump or shove. */
+  waypoints?: Array<{ x: number; z: number; cross?: boolean }>;
+  /** Smoothed speed factor 0..1 (soft acceleration & braking ramp). */
+  pace?: number;
+  /** Individual natural pace variation (0.88..1.14). */
+  paceVar?: number;
+  /** Actual world distance walked (drives walk cycle with zero foot-sliding). */
+  walkDist?: number;
+  /** Previous cell for continuous corner/crosswalk routing. */
+  prevFrom?: number;
+  /** Actual movement heading (tracks true velocity vector). */
+  moveYaw?: number;
 }
 
 interface Overlays {
@@ -327,6 +344,10 @@ export class CityRenderer {
   private readonly streetSigns: THREE.InstancedMesh;
   private readonly streetPostboxes: THREE.InstancedMesh;
   private readonly streetPlanters: THREE.InstancedMesh;
+  /** 0.161: handcrafted residential & small-commercial front yards (hedges, picket fences, flowerbeds). */
+  private readonly yardHedges: THREE.InstancedMesh;
+  private readonly yardFences: THREE.InstancedMesh;
+  private readonly yardFlowers: THREE.InstancedMesh;
   /** 0.137: park fountain water, tree wind, frame time for smoothing. */
   private readonly fountains: CityFountains;
   /** 0.137: Parkplatz bays and the parking search of city cars. */
@@ -465,6 +486,9 @@ export class CityRenderer {
   private readonly beachGrass: THREE.InstancedMesh;
   private readonly beachPilings: THREE.InstancedMesh;
   private readonly beachParasols: THREE.InstancedMesh;
+  /** 0.161: lake & sheltered-coastline reeds and small wooden piers with bollards. */
+  private readonly shoreReeds: THREE.InstancedMesh;
+  private readonly shorePiers: THREE.InstancedMesh;
   private harborWakePuffs: { x: number; z: number; vx: number; vz: number; yaw: number; age: number; maxAge: number; scale0: number }[] = [];
   private harborWakeTimer = 0;
   private lastNightAmt = 0;
@@ -678,6 +702,9 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.streetSigns = mesh(buildBusStopSignGeometry(), streetFurnMat, 180);
     this.streetPostboxes = mesh(buildPostboxGeometry(), streetFurnMat, 180);
     this.streetPlanters = mesh(buildStreetPlanterGeometry(), streetFurnMat, 320);
+    this.yardHedges = mesh(buildYardHedgeGeometry(), streetFurnMat, 600);
+    this.yardFences = mesh(buildYardFenceGeometry(), streetFurnMat, 600);
+    this.yardFlowers = mesh(buildYardFlowerbedGeometry(), streetFurnMat, 450);
     this.planes = mesh(buildPlaneGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.12 }), 24);
     const boatMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.12 });
     this.cargoBoats = mesh(buildBoatGeometry("cargo"), boatMat, 16);
@@ -735,6 +762,8 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.beachGrass = mesh(buildBeachGrassGeometry(), beachMat, 320);
     this.beachPilings = mesh(buildBeachPilingGeometry(), beachMat, 140);
     this.beachParasols = mesh(buildBeachParasolGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.65 }), 90);
+    this.shoreReeds = mesh(buildShoreReedGeometry(), beachMat, 420);
+    this.shorePiers = mesh(buildShorePierGeometry(), beachMat, 64);
     const rainGeo = new THREE.BoxGeometry(0.045, 1, 0.045);
     this.rain = new THREE.InstancedMesh(
       rainGeo,
@@ -904,6 +933,8 @@ gl_Position = projectionMatrix * mvPosition;`,
       this.beachGrass,
       this.beachPilings,
       this.beachParasols,
+      this.shoreReeds,
+      this.shorePiers,
       this.headlights,
       this.carCones,
       this.lampPoles,
@@ -917,6 +948,9 @@ gl_Position = projectionMatrix * mvPosition;`,
       this.streetSigns,
       this.streetPostboxes,
       this.streetPlanters,
+      this.yardHedges,
+      this.yardFences,
+      this.yardFlowers,
       this.planes,
       this.rain,
       this.rainRipples,
@@ -1144,12 +1178,18 @@ gl_Position = projectionMatrix * mvPosition;`,
     let beachGrassCount = 0;
     let beachPilingCount = 0;
     let beachParasolCount = 0;
+    let shoreReedCount = 0;
+    let shorePierCount = 0;
+    const pierCells = new Set<number>();
     let roofDetailCount = 0;
     let roofMastCount = 0;
     let streetMarkCount = 0;
     let streetSignCount = 0;
     let streetPostboxCount = 0;
     let streetPlanterCount = 0;
+    let yardHedgeCount = 0;
+    let yardFenceCount = 0;
+    let yardFlowerCount = 0;
     this.outlinePlacements.length = 0;
     this.foamCells = [];
     for (const key of this.modelSlot.keys()) this.modelSlot.set(key, 0);
@@ -1382,6 +1422,12 @@ gl_Position = projectionMatrix * mvPosition;`,
             const added = this.placeBuildingDetails(shape.key, world.x, bY, world.z, bRot, x, y, roofDetailCount, roofMastCount);
             roofDetailCount = added.details;
             roofMastCount = added.masts;
+            if (this.quality.level !== "low" && (shape.key === "cottage" || shape.key === "apartments" || shape.key === "shop")) {
+              const yard = this.placeYardDetails(city, shape.key, world.x, world.z, bRot, x, y, yardHedgeCount, yardFenceCount, yardFlowerCount);
+              yardHedgeCount = yard.hedges;
+              yardFenceCount = yard.fences;
+              yardFlowerCount = yard.flowers;
+            }
           }
         }
       }
@@ -1505,6 +1551,25 @@ gl_Position = projectionMatrix * mvPosition;`,
         } else if (vegetationRoll(x + 11, y + 5, seed) < stoneChance) {
           this.placeRock(x, y, world.x + jx, world.z + jz, city, biome, rockTint, false);
         }
+        // 0.161: Inland lake & grassy shoreline dressing (reeds, rounded shoreline stones, small wooden piers).
+        if (this.hasWaterNeighbor(city, x, y)) {
+          const shore = this.placeShoreDetails(
+            city,
+            x,
+            y,
+            world.x,
+            world.z,
+            biome,
+            false,
+            pierCells,
+            shoreReedCount,
+            shorePierCount,
+            beachStoneCount,
+          );
+          shoreReedCount = shore.reeds;
+          shorePierCount = shore.piers;
+          beachStoneCount = shore.stones;
+        }
       } else if (
         isBeach(city, index) &&
         !isRoad(city, index) &&
@@ -1562,6 +1627,23 @@ gl_Position = projectionMatrix * mvPosition;`,
             this.put(this.beachParasols, beachParasolCount, landX, gy - 0.02, landZ, 1.05, 1.05, 1.05, shoreYaw + ((h % 5) - 2) * 0.25, tint);
             beachParasolCount += 1;
           }
+        } else {
+          const shore = this.placeShoreDetails(
+            city,
+            x,
+            y,
+            world.x,
+            world.z,
+            biome,
+            true,
+            pierCells,
+            shoreReedCount,
+            shorePierCount,
+            beachStoneCount,
+          );
+          shoreReedCount = shore.reeds;
+          shorePierCount = shore.piers;
+          beachStoneCount = shore.stones;
         }
       }
       }
@@ -1583,6 +1665,9 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.finish(this.streetSigns, streetSignCount);
     this.finish(this.streetPostboxes, streetPostboxCount);
     this.finish(this.streetPlanters, this.quality.level === "low" ? 0 : streetPlanterCount);
+    this.finish(this.yardHedges, this.quality.level === "low" ? 0 : yardHedgeCount);
+    this.finish(this.yardFences, this.quality.level === "low" ? 0 : yardFenceCount);
+    this.finish(this.yardFlowers, this.quality.level === "low" ? 0 : yardFlowerCount);
     this.finish(this.roofDetails, roofDetailCount);
     this.finish(this.roofMasts, roofMastCount);
     this.rebuildBuildingOutlines();
@@ -1606,6 +1691,8 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.finish(this.beachGrass, this.quality.level === "low" ? 0 : beachGrassCount);
     this.finish(this.beachPilings, beachPilingCount);
     this.finish(this.beachParasols, this.quality.level === "low" ? 0 : beachParasolCount);
+    this.finish(this.shoreReeds, this.quality.level === "low" ? 0 : shoreReedCount);
+    this.finish(this.shorePiers, shorePierCount);
     for (const [key, instances] of this.models) this.finish(instances, this.modelSlot.get(key) ?? 0);
     const badges = this.decorations ? helpBadges(city) : { homes: [], workplaces: [] };
     this.placeBadges(this.idleBadges, this.idleMaterial, overlays.power || overlays.water ? [] : badges.homes, city, 4.8);
@@ -1855,7 +1942,9 @@ gl_Position = projectionMatrix * mvPosition;`,
     const pace = jam * this.rainyPace;
     // Refresh world positions before collision checks.
     for (const walker of this.walkers) this.placeCar(walker);
-    for (const ped of this.pedestrians) this.placePed(ped);
+    for (const ped of this.pedestrians) {
+      if (!ped.waypoints || ped.waypoints.length === 0) this.placePed(ped);
+    }
     // 0.137: parking search (small towns don't search yet).
     this.parking.step(dt, this.walkers, target, this.walkers.length >= 4 && this.population >= 60);
     this.carNear.fill(this.walkers, CAR_GAP + 3);
@@ -1899,39 +1988,45 @@ gl_Position = projectionMatrix * mvPosition;`,
       this.placeCar(walker);
     }
     for (const ped of this.pedestrians) {
+      if (this.edgeGone(ped.from, ped.to)) {
+        this.rehome(ped, roadList);
+        ped.route = undefined;
+        ped.goal = undefined;
+        ped.waypoints = undefined;
+        ped.prevFrom = undefined;
+        ped.vx = undefined;
+        ped.vz = undefined;
+        ped.stuck = 0;
+        this.placePed(ped);
+      }
       if (ped.wait !== undefined && ped.wait > 0) {
         ped.wait -= dt;
+        ped.pace = Math.max(0, (ped.pace ?? 0) - dt * 5.5);
         ped.stuck = 0;
         ped.px = ped.x;
         ped.pz = ped.z;
         continue;
       }
-      if (this.edgeGone(ped.from, ped.to)) {
-        this.rehome(ped, roadList);
-        ped.route = undefined;
-        ped.goal = undefined;
-        ped.stuck = 0;
-      }
       const movedP = ped.px === undefined ? 99 : Math.hypot(ped.x - ped.px, ped.z - (ped.pz ?? 0));
       ped.px = ped.x;
       ped.pz = ped.z;
-      ped.stuck = movedP < 0.005 ? (ped.stuck ?? 0) + dt : 0;
+      ped.stuck = movedP < 0.004 ? (ped.stuck ?? 0) + dt : 0;
       if (ped.stuck > 12) {
         this.rehome(ped, roadList);
         ped.route = undefined;
         ped.goal = undefined;
+        ped.waypoints = undefined;
+        ped.prevFrom = undefined;
+        ped.vx = undefined;
+        ped.vz = undefined;
         ped.stuck = 0;
+        this.placePed(ped);
       } else if (ped.stuck > 6) {
         // Crowd in front: pick a new reachable destination instead of waiting forever.
         ped.route = undefined;
         ped.goal = undefined;
       }
-      if (this.pedBlocked(ped)) continue;
-      const step = dt * ped.speed * (0.7 + this.streetActivity * 0.5) * this.rainyPace;
-      ped.t += step;
-      ped.walked += step;
-      if (ped.t >= 1) this.advancePed(ped);
-      this.placePed(ped);
+      this.stepPedestrian(ped, dt);
     }
     this.paintCars();
     this.paintPedestrians();
@@ -2581,7 +2676,92 @@ gl_Position = projectionMatrix * mvPosition;`,
     };
   }
 
+  /** 0.161: continuous sidewalk/crosswalk waypoints across cell B when transitioning prevCell -> currCell -> nextCell. */
+  private buildPedWaypoints(
+    ped: Pedestrian,
+    prevCell: number,
+    currCell: number,
+    nextCell: number,
+    flipped: boolean,
+  ): Array<{ x: number; z: number; cross?: boolean }> {
+    const A = this.point(prevCell);
+    const B = this.point(currCell);
+    const C = this.point(nextCell);
+    const curb = CELL_SIZE * 0.41;
+    const d1x = B.x - A.x;
+    const d1z = B.z - A.z;
+    const l1 = Math.hypot(d1x, d1z) || 1;
+    const u1x = d1x / l1;
+    const u1z = d1z / l1;
+    const oldSide = flipped ? -ped.side : ped.side;
+    const n1x = -u1z * oldSide;
+    const n1z = u1x * oldSide;
+
+    const d2x = C.x - B.x;
+    const d2z = C.z - B.z;
+    const l2 = Math.hypot(d2x, d2z) || 1;
+    const u2x = d2x / l2;
+    const u2z = d2z / l2;
+    const n2x = -u2z * ped.side;
+    const n2z = u2x * ped.side;
+
+    const exitX = B.x + u2x * (CELL_SIZE * 0.5) + n2x * curb;
+    const exitZ = B.z + u2z * (CELL_SIZE * 0.5) + n2z * curb;
+    const roadMask = this.shown ? this.shown.roads[currCell] & 0b1111 : 0;
+    const bits = (roadMask & 1) + ((roadMask >> 1) & 1) + ((roadMask >> 2) & 1) + ((roadMask >> 3) & 1);
+    const isJunction = bits >= 3;
+
+    // U-turn: cross straight over the crosswalk to the opposite sidewalk.
+    if (flipped) {
+      return [
+        { x: B.x - u1x * 3.48 + n1x * curb, z: B.z - u1z * 3.48 + n1z * curb },
+        { x: B.x - u1x * 3.48 + n2x * curb, z: B.z - u1z * 3.48 + n2z * curb, cross: true },
+        { x: exitX, z: exitZ },
+      ];
+    }
+
+    const dot = u1x * u2x + u1z * u2z;
+    // Straight through: continuous walk straight across the crosswalk (zero lateral jump!).
+    if (dot > 0.5) {
+      if (isJunction) {
+        return [
+          { x: B.x - u1x * 3.55 + n1x * curb, z: B.z - u1z * 3.55 + n1z * curb },
+          { x: B.x + u1x * 3.55 + n2x * curb, z: B.z + u1z * 3.55 + n2z * curb, cross: true },
+          { x: exitX, z: exitZ },
+        ];
+      }
+      return [{ x: exitX, z: exitZ }];
+    }
+
+    // 90° turn: exact geometric intersection of incoming & outgoing sidewalks with a soft rounded corner fillet.
+    // Inner turns stay cleanly on the sidewalk corner; outer turns walk straight over the crosswalks!
+    const cornerX = B.x + n1x * curb + n2x * curb;
+    const cornerZ = B.z + n1z * curb + n2z * curb;
+    const isOuter = (u1x * n2x + u1z * n2z) > 0;
+    const fillet = isOuter ? 0.65 : 0.72;
+    const p1x = cornerX - u1x * fillet;
+    const p1z = cornerZ - u1z * fillet;
+    const p2x = cornerX + u2x * fillet;
+    const p2z = cornerZ + u2z * fillet;
+    if (isOuter) {
+      return [
+        { x: B.x - u1x * 3.55 + n1x * curb, z: B.z - u1z * 3.55 + n1z * curb },
+        { x: p1x, z: p1z, cross: true },
+        { x: p2x, z: p2z, cross: true },
+        { x: exitX, z: exitZ, cross: isJunction },
+      ];
+    }
+    // Inner corner: pull slightly clear of corner street furniture (±4.22).
+    const midX = (p1x + p2x) * 0.5 - (n1x + n2x) * 0.14;
+    const midZ = (p1z + p2z) * 0.5 - (n1z + n2z) * 0.14;
+    return [
+      { x: midX, z: midZ },
+      { x: exitX, z: exitZ },
+    ];
+  }
+
   private advancePed(ped: Pedestrian): void {
+    const prevFrom = ped.from;
     const before = ped.to;
     const arrived = ped.goal !== undefined && ped.goal === before && (ped.route?.length ?? 0) === 0;
     const next = this.nextOnRoute(ped, true);
@@ -2589,10 +2769,13 @@ gl_Position = projectionMatrix * mvPosition;`,
       ped.t = 0.999;
       return;
     }
-    if (next === ped.from) ped.side = -ped.side;
+    const flipped = next === prevFrom;
+    if (flipped) ped.side = -ped.side;
+    ped.prevFrom = prevFrom;
     ped.from = before;
     ped.to = next;
     ped.t = 0;
+    ped.waypoints = this.buildPedWaypoints(ped, prevFrom, before, next, flipped);
     // Arrived at a destination (home, shop, park, service): short stop, then the next trip.
     if (arrived) {
       const shop = this.shown ? this.besideShopOrPark(this.shown, before) : null;
@@ -2621,34 +2804,131 @@ gl_Position = projectionMatrix * mvPosition;`,
     const dx = to.x - from.x;
     const dz = to.z - from.z;
     const len = Math.hypot(dx, dz) || 1;
-    const curb = CELL_SIZE * 0.4;
+    const curb = CELL_SIZE * 0.41;
     const ox = (-dz / len) * curb * ped.side;
     const oz = (dx / len) * curb * ped.side;
     ped.x = from.x + dx * ped.t + ox;
     ped.z = from.z + dz * ped.t + oz;
+    if (ped.paceVar === undefined) {
+      const h = Math.abs(hashCode(ped.id));
+      ped.paceVar = 0.88 + ((h % 27) / 100);
+    }
+    if (ped.walkDist === undefined) ped.walkDist = ped.walked * CELL_SIZE;
+    if (ped.moveYaw === undefined) ped.moveYaw = Math.atan2(dx, dz);
+    if (!ped.waypoints || ped.waypoints.length === 0) {
+      const exitX = (from.x + to.x) * 0.5 + ox;
+      const exitZ = (from.z + to.z) * 0.5 + oz;
+      ped.waypoints = [{ x: exitX, z: exitZ }];
+    }
   }
 
-  private pedBlocked(ped: Pedestrian): boolean {
-    const from = this.point(ped.from);
-    const to = this.point(ped.to);
-    const fx = to.x - from.x;
-    const fz = to.z - from.z;
-    const len = Math.hypot(fx, fz) || 1;
-    const nx = fx / len;
-    const nz = fz / len;
-    for (const other of this.pedNear.near(ped.x, ped.z)) {
-      if (other.id === ped.id) continue;
-      if (other.side !== ped.side) continue;
-      const dx = other.x - ped.x;
-      const dz = other.z - ped.z;
-      const distSq = dx * dx + dz * dz;
-      if (distSq >= PED_GAP_SQ) continue;
-      const ahead = dx * nx + dz * nz;
-      if (ahead > 0.15) return true;
-      // 0.141.1: no mutual blocking of overlapping pedestrians; someone behind never blocks.
-      if (Math.sqrt(distSq) < PED_GAP * 0.6 && Math.abs(ahead) <= 0.15 && ped.id > other.id) return true;
+  /** 0.161: check if an oncoming car is about to pass right through a pedestrian's crosswalk path. */
+  private pedYieldForCar(ped: Pedestrian, dirX: number, dirZ: number): boolean {
+    const probeX = ped.x + dirX * 1.45;
+    const probeZ = ped.z + dirZ * 1.45;
+    for (const car of this.carNear.near(probeX, probeZ)) {
+      const dx = probeX - car.x;
+      const dz = probeZ - car.z;
+      const dSq = dx * dx + dz * dz;
+      if (dSq > 4.6 * 4.6) continue;
+      // Only wait if the car is close and moving toward the crossing (or already inside it).
+      if (dSq < 2.2 * 2.2) return true;
+      const cFrom = this.point(car.from);
+      const cTo = this.point(car.to);
+      const cdx = cTo.x - cFrom.x;
+      const cdz = cTo.z - cFrom.z;
+      const cLen = Math.hypot(cdx, cdz) || 1;
+      const toward = (dx * cdx + dz * cdz) / (cLen * Math.sqrt(dSq));
+      if (toward > 0.35) return true;
     }
     return false;
+  }
+
+  /** 0.161: continuous velocity-limited pedestrian stepping with crosswalk yielding, soft accel/decel & sidestepping. */
+  private stepPedestrian(ped: Pedestrian, dt: number): void {
+    if (!ped.waypoints || ped.waypoints.length === 0) this.placePed(ped);
+    const wps = ped.waypoints!;
+    while (wps.length > 0 && Math.hypot(wps[0]!.x - ped.x, wps[0]!.z - ped.z) < 0.22) {
+      wps.shift();
+    }
+    if (wps.length === 0) {
+      this.advancePed(ped);
+      if (!ped.waypoints || ped.waypoints.length === 0) return;
+    }
+    const target = ped.waypoints![0]!;
+    const dx = target.x - ped.x;
+    const dz = target.z - ped.z;
+    const dist = Math.hypot(dx, dz) || 1;
+    const dirX = dx / dist;
+    const dirZ = dz / dist;
+
+    // Gentle lateral separation from nearby pedestrians + slow down only when directly blocked.
+    let sepX = 0;
+    let sepZ = 0;
+    let crowdFactor = 1;
+    for (const other of this.pedNear.near(ped.x, ped.z)) {
+      if (other.id === ped.id) continue;
+      const ox = ped.x - other.x;
+      const oz = ped.z - other.z;
+      const dSq = ox * ox + oz * oz;
+      if (dSq >= PED_GAP_SQ || dSq < 1e-6) continue;
+      const d = Math.sqrt(dSq);
+      const ahead = (-ox) * dirX + (-oz) * dirZ;
+      if (ahead > 0.18 && d < PED_GAP * 0.92) {
+        crowdFactor = Math.min(crowdFactor, d < 0.62 ? 0 : 0.32);
+      } else if (d < PED_GAP * 0.55 && Math.abs(ahead) <= 0.18 && ped.id > other.id) {
+        crowdFactor = Math.min(crowdFactor, 0.15);
+      }
+      // Sideways nudge perpendicular to walking direction so walkers pass smoothly without clipping.
+      const lat = ox * (-dirZ) + oz * dirX;
+      const sign = lat >= 0 ? 1 : -1;
+      const push = (PED_GAP - d) * 0.55;
+      sepX += (-dirZ) * sign * push;
+      sepZ += dirX * sign * push;
+    }
+    const sepLen = Math.hypot(sepX, sepZ);
+    if (sepLen > 0.55) {
+      sepX *= 0.55 / sepLen;
+      sepZ *= 0.55 / sepLen;
+    }
+
+    // Yield at the curb before stepping into a crosswalk if a car is approaching.
+    const yielding = Boolean(target.cross) && this.pedYieldForCar(ped, dirX, dirZ);
+    const targetPace = yielding ? 0 : crowdFactor;
+    const rampRate = targetPace < (ped.pace ?? 0) ? 7.5 : 4.2;
+    ped.pace = (ped.pace ?? 0.5) + (targetPace - (ped.pace ?? 0.5)) * Math.min(1, dt * rampRate);
+    if (ped.pace < 0.015) ped.pace = 0;
+
+    const maxSpeed = ped.speed * CELL_SIZE * (ped.paceVar ?? 1) * (0.7 + this.streetActivity * 0.5) * this.rainyPace;
+    const moveStep = maxSpeed * ped.pace * dt;
+    if (moveStep > 1e-4) {
+      const stepDist = Math.min(dist, moveStep);
+      const nx = ped.x + dirX * stepDist + sepX * dt * 1.4;
+      const nz = ped.z + dirZ * stepDist + sepZ * dt * 1.4;
+      const actualDx = nx - ped.x;
+      const actualDz = nz - ped.z;
+      const actualDist = Math.hypot(actualDx, actualDz);
+      ped.x = nx;
+      ped.z = nz;
+      ped.walkDist = (ped.walkDist ?? 0) + actualDist;
+      ped.walked += actualDist / CELL_SIZE;
+      if (actualDist > 0.002) {
+        ped.moveYaw = Math.atan2(actualDx, actualDz);
+      }
+    }
+
+    // Keep ped.t smoothly in sync with cell progress for height interpolation.
+    const fromPt = this.point(ped.from);
+    const toPt = this.point(ped.to);
+    const segX = toPt.x - fromPt.x;
+    const segZ = toPt.z - fromPt.z;
+    const segLenSq = segX * segX + segZ * segZ || 1;
+    ped.t = Math.max(0, Math.min(1, ((ped.x - fromPt.x) * segX + (ped.z - fromPt.z) * segZ) / segLenSq));
+
+    if (Math.hypot(target.x - ped.x, target.z - ped.z) < 0.24) {
+      ped.waypoints!.shift();
+      if (ped.waypoints!.length === 0) this.advancePed(ped);
+    }
   }
 
   private paintPedestrians(): void {
@@ -2699,7 +2979,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       }
     }
     for (const ped of this.pedestrians) {
-      this.placePed(ped);
+      if (!ped.waypoints || ped.waypoints.length === 0) this.placePed(ped);
       const from = this.point(ped.from);
       const to = this.point(ped.to);
       const y = this.pedHeight(ped, this.driveHeight(ped.from) + (this.driveHeight(ped.to) - this.driveHeight(ped.from)) * ped.t);
@@ -2710,18 +2990,21 @@ gl_Position = projectionMatrix * mvPosition;`,
       const scale = statureH * (low ? 1.05 : 1.42);
       // Diverse gait styles: joggers/playful kids ("run"), strollers, brisk walkers, relaxed look-around ("stand"), friendly waves ("cheer")
       const isRunner = (ped.child && hSeed % 3 === 0) || (!ped.child && hSeed % 7 === 0);
-      const waiting = ped.wait !== undefined && ped.wait > 0;
+      const waiting = (ped.wait !== undefined && ped.wait > 0) || (ped.pace ?? 1) < 0.12;
       let pose: PersonPose | "run" | "jump" | "stand" | "cheer";
       if (low && !animatedPeople) {
         pose = "low";
       } else if (waiting) {
         const socialPhase = (this.flightTime + (hSeed % 17)) % 11;
-        if (ped.happy && socialPhase < 1.5 && hSeed % 3 === 0) pose = "cheer";
+        if (ped.happy && ped.wait !== undefined && ped.wait > 0 && socialPhase < 1.5 && hSeed % 3 === 0) pose = "cheer";
         else pose = hSeed % 2 === 0 ? "stand" : "idle";
       } else {
-        pose = isRunner ? "run" : "walkL";
+        pose = isRunner && (ped.pace ?? 1) > 0.65 ? "run" : "walkL";
       }
-      let rotY = waiting && ped.waitYaw !== undefined ? ped.waitYaw : Math.atan2(to.x - from.x, to.z - from.z);
+      let rotY =
+        ped.wait !== undefined && ped.wait > 0 && ped.waitYaw !== undefined
+          ? ped.waitYaw
+          : (ped.moveYaw ?? Math.atan2(to.x - from.x, to.z - from.z));
       // 0.137: smooth turns and a gentle sidestep around the player in "Zu Fuß"; waiting people glance at you.
       let tx = ped.x;
       let tz = ped.z;
@@ -2735,22 +3018,25 @@ gl_Position = projectionMatrix * mvPosition;`,
         }
         if (d < 5 && (waiting || d < 2.5)) rotY = rotY + Math.atan2(Math.sin(Math.atan2(-dx, -dz) - rotY), Math.cos(Math.atan2(-dx, -dz) - rotY)) * (waiting ? 0.8 : 0.35);
       }
-      if (ped.vx === undefined || ped.vz === undefined || ped.vh === undefined || Math.hypot(ped.vx - tx, ped.vz - tz) > 6) {
+      if (ped.vx === undefined || ped.vz === undefined || ped.vh === undefined || Math.hypot(ped.vx - tx, ped.vz - tz) > 4.5) {
         ped.vx = tx;
         ped.vz = tz;
         ped.vh = rotY;
       } else {
-        const kp = Math.min(1, this.frameDt * 8);
+        const safeDt = Math.max(0.001, Math.min(0.1, this.frameDt));
+        const kp = 1 - Math.exp(-safeDt * 18);
+        const kh = 1 - Math.exp(-safeDt * 8.5);
         ped.vx += (tx - ped.vx) * kp;
         ped.vz += (tz - ped.vz) * kp;
-        ped.vh += Math.atan2(Math.sin(rotY - ped.vh), Math.cos(rotY - ped.vh)) * Math.min(1, this.frameDt * 7);
+        ped.vh += Math.atan2(Math.sin(rotY - ped.vh), Math.cos(rotY - ped.vh)) * kh;
       }
-      const bob = low || animatedPeople || waiting ? 0 : Math.abs(Math.sin(ped.t * Math.PI * 12)) * 0.08 * scale;
-      const cadence = isRunner ? 1.28 : (hSeed % 5 === 0 ? 0.84 : hSeed % 5 === 1 ? 1.14 : 1.0);
-      const lookSway = waiting ? Math.sin(this.flightTime * 0.9 + hSeed * 0.7) * 0.28 : 0;
+      const walkDist = ped.walkDist ?? ped.walked * CELL_SIZE;
+      const bob = low || animatedPeople || waiting ? 0 : Math.abs(Math.sin((walkDist / walkCycleDistance(scale)) * Math.PI * 2)) * 0.065 * scale * (ped.pace ?? 1);
+      const cadence = isRunner ? 1.18 : (hSeed % 5 === 0 ? 0.9 : hSeed % 5 === 1 ? 1.08 : 1.0);
+      const lookSway = waiting ? Math.sin(this.flightTime * 0.9 + hSeed * 0.7) * 0.24 : 0;
       const stride = waiting
         ? (pose === "cheer" ? ((this.flightTime + (hSeed % 17)) % 11) / 1.5 : this.flightTime * 0.28 + (hSeed % 53) / 53)
-        : ((ped.walked * CELL_SIZE) / walkCycleDistance(scale)) * cadence + (hSeed % 53) / 53;
+        : (walkDist / walkCycleDistance(scale)) * cadence + (hSeed % 53) / 53;
       this.placePerson(pose, ped.vx, y + bob, ped.vz, scale, ped.vh + lookSway, ped.color, hSeed, stride, buildW);
       if (ped.happy && (!low || smiles < 6) && smiles < 80) {
         this.put(this.smileys, smiles, ped.vx, y + 2.15 * scale, ped.vz, 1, 1, 1, 0, 0xffffff);
@@ -2922,6 +3208,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       this.curbs, this.asphalt, this.corners, this.cornerCurbs, this.buildings, this.roofs,
       this.services, this.poles, this.pipeMesh, this.stones, this.people, this.planes, this.lampPoles,
       this.cargoBoats, this.fishBoats, this.ferryBoats, this.cranes, this.tufts, this.wheelRims,
+      this.yardHedges, this.yardFences, this.yardFlowers, this.shorePiers,
     ];
     for (const mesh of extras) {
       mesh.castShadow = on;
@@ -3880,22 +4167,68 @@ gl_Position = projectionMatrix * mvPosition;`,
    * pole toward the east and south neighbours with a slight sag (two pieces). Heights follow the road
    * corner surfaces of 0.133, so poles stand on the road/sidewalk surface on slopes.
    */
+  /**
+   * 0.161: Never place a utility pole on a road crossing, intersection or bridge — wires span cleanly overhead
+   * from side to side. When a utility line runs straight along a road, poles stand strictly on the outer verge
+   * (UTILITY_ROAD_VERGE = 4.72, completely outside the ±3.9 asphalt and ±4.6 curb) every 2nd cell.
+   */
+  private hasUtilityPole(city: CityState, index: number): boolean {
+    if (!isLine(city, index) && !isPipe(city, index)) return false;
+    if (!isRoad(city, index)) return true;
+    const lineMask = (city.lines[index] | city.pipes[index]) & 0b1111;
+    const straightNS = lineMask === 0b0101;
+    const straightEW = lineMask === 0b1010;
+    if (!straightNS && !straightEW) return true; // corner, T-junction, 4-way or dead-end needs an outer-verge anchor
+    if (isBridge(city, index)) return false;
+    const roadMask = city.roads[index] & 0b1111;
+    // Crossing a perpendicular road arm, an intersection, or an isolated road tile -> ZERO pole on the road!
+    if (straightNS && ((roadMask & 0b1010) !== 0 || roadMask === 0)) return false;
+    if (straightEW && ((roadMask & 0b0101) !== 0 || roadMask === 0)) return false;
+    // Running straight along the same road axis: place outer-verge pole on alternating cells for an airy look.
+    const { x, y } = cellCoords(city, index);
+    return (x + y) % 2 === 0;
+  }
+
   private utilityPole(city: CityState, index: number): { x: number; y: number; z: number; top: number; armX: number; armZ: number } {
     const { x, y } = cellCoords(city, index);
     const world = cellToWorld(city, x, y);
+    const onRoad = isRoad(city, index);
+    const offset = onRoad ? UTILITY_ROAD_VERGE : UTILITY_SIDE;
     const mask = (city.lines[index] | city.pipes[index]) & 0b1111;
     const vertical = (mask & 0b0101) !== 0;
     const horizontal = (mask & 0b1010) !== 0;
     let ox = 0;
     let oz = 0;
-    if (vertical && horizontal) {
-      ox = UTILITY_SIDE;
-      oz = UTILITY_SIDE;
-    } else if (horizontal) oz = UTILITY_SIDE;
-    else ox = UTILITY_SIDE;
+    if (onRoad) {
+      const roadMask = city.roads[index] & 0b1111;
+      const roadNS = (roadMask & 0b0101) !== 0;
+      const roadEW = (roadMask & 0b1010) !== 0;
+      if (roadNS && roadEW) {
+        // Intersection corner: outer grass/verge corner strictly outside all 4 road arms & curbs.
+        ox = offset;
+        oz = offset;
+      } else if (roadEW) {
+        // E–W road: always push pole off the asphalt onto the south verge.
+        oz = offset;
+        if (vertical && horizontal) ox = offset;
+      } else if (roadNS) {
+        // N–S road: always push pole off the asphalt onto the east verge.
+        ox = offset;
+        if (vertical && horizontal) oz = offset;
+      } else {
+        ox = offset;
+        oz = offset;
+      }
+    } else if (vertical && horizontal) {
+      ox = offset;
+      oz = offset;
+    } else if (horizontal) oz = offset;
+    else ox = offset;
     const px = world.x + ox;
     const pz = world.z + oz;
-    let ground = roadSurfaceAt(roadCellCorners(city, x, y), ox, oz);
+    let ground = onRoad
+      ? Math.max(cityGroundY(city, px, pz), roadSurfaceAt(roadCellCorners(city, x, y), ox, oz) - 0.12)
+      : roadSurfaceAt(roadCellCorners(city, x, y), ox, oz);
     if (isWater(city, index) && !isBridge(city, index)) ground = Math.max(ground, BOAT_SEA_Y);
     const top = ground + UTILITY_POLE_HEIGHT;
     // Crossarm across the wires: N–S run → arm along x; E–W run → arm along z; corners → diagonal.
@@ -3912,26 +4245,53 @@ gl_Position = projectionMatrix * mvPosition;`,
   }
 
   private layUtility(city: CityState, index: number, poles: number, cables: number): { poles: number; cables: number } {
+    if (!this.hasUtilityPole(city, index)) return { poles, cables };
     const pole = this.utilityPole(city, index);
     const poleHeight = pole.top - pole.y;
     // Pole shaft (cylinder geometry is 1 unit tall, centred).
-    this.put(this.poles, poles, pole.x, pole.y + poleHeight / 2, pole.z, 0.26, poleHeight, 0.26, 0, 0x6b4a2c);
-    poles += 1;
+    if (poles < this.poles.instanceMatrix.count) {
+      this.put(this.poles, poles, pole.x, pole.y + poleHeight / 2, pole.z, 0.26, poleHeight, 0.26, 0, 0x6b4a2c);
+      poles += 1;
+    }
     // Crossarm.
     const armYaw = Math.atan2(pole.armX, pole.armZ);
-    this.put(this.cables, cables, pole.x, pole.top - 0.25, pole.z, 0.14, 0.14, 1.5, armYaw, 0x5a3b22);
-    cables += 1;
+    if (cables < this.cables.instanceMatrix.count) {
+      this.put(this.cables, cables, pole.x, pole.top - 0.25, pole.z, 0.14, 0.14, 1.5, armYaw, 0x5a3b22);
+      cables += 1;
+    }
     const { x, y } = cellCoords(city, index);
     const live = (city.utility[index] & (POWER_BIT | WATER_BIT)) !== 0;
     const wireColor = live ? 0x4a3322 : 0x6a6258;
     for (const [dx, dy] of [[1, 0], [0, 1]] as const) {
-      const nx = x + dx;
-      const ny = y + dy;
+      let nx = x + dx;
+      let ny = y + dy;
       if (nx >= city.width || ny >= city.height) continue;
-      const next = cellIndex(city, nx, ny);
+      let next = cellIndex(city, nx, ny);
       if (!isLine(city, next) && !isPipe(city, next)) continue;
+      // Skip over any pole-less road crossing cells and span directly to the next anchor pole!
+      let steps = 1;
+      let maxClearY = -Infinity;
+      while (!this.hasUtilityPole(city, next)) {
+        const surfY = isBridge(city, next)
+          ? Math.max(this.heightOf(next), BOAT_SEA_Y + 3.0)
+          : roadSurfaceAt(roadCellCorners(city, nx, ny), 0, 0);
+        if (surfY > maxClearY) maxClearY = surfY;
+        nx += dx;
+        ny += dy;
+        if (nx >= city.width || ny >= city.height) {
+          next = -1;
+          break;
+        }
+        next = cellIndex(city, nx, ny);
+        if (!isLine(city, next) && !isPipe(city, next)) {
+          next = -1;
+          break;
+        }
+        steps += 1;
+      }
+      if (next < 0) continue;
       const other = this.utilityPole(city, next);
-      // Two wires, one on each end of the crossarm; each span in two pieces meeting at a slightly lower middle (sag).
+      const segs = steps > 1 ? 4 : 2;
       for (const side of [-1, 1]) {
         const ax = pole.x + pole.armX * 0.6 * side;
         const az = pole.z + pole.armZ * 0.6 * side;
@@ -3940,12 +4300,24 @@ gl_Position = projectionMatrix * mvPosition;`,
         const ay = pole.top - 0.32;
         const by = other.top - 0.32;
         const span = Math.hypot(bx - ax, bz - az);
-        const sag = Math.min(0.45, 0.05 * span);
-        const mx = (ax + bx) / 2;
-        const mz = (az + bz) / 2;
-        const my = (ay + by) / 2 - sag;
-        cables = this.wirePiece(cables, ax, ay, az, mx, my, mz, wireColor);
-        cables = this.wirePiece(cables, mx, my, mz, bx, by, bz, wireColor);
+        const sag = Math.min(steps > 1 ? 0.62 : 0.45, (steps > 1 ? 0.032 : 0.048) * span);
+        const minY = maxClearY > -Infinity ? maxClearY + 3.85 : -Infinity;
+        let px = ax;
+        let py = ay;
+        let pz = az;
+        for (let s = 1; s <= segs; s += 1) {
+          const t = s / segs;
+          const qx = ax + (bx - ax) * t;
+          const qz = az + (bz - az) * t;
+          const drop = 4 * t * (1 - t) * sag;
+          const qy = Math.max(minY, ay + (by - ay) * t - drop);
+          if (cables < this.cables.instanceMatrix.count) {
+            cables = this.wirePiece(cables, px, py, pz, qx, qy, qz, wireColor);
+          }
+          px = qx;
+          py = qy;
+          pz = qz;
+        }
       }
     }
     return { poles, cables };
@@ -4010,6 +4382,177 @@ gl_Position = projectionMatrix * mvPosition;`,
     if (OUTLINE_KEYS.has(key)) this.outlinePlacements.push({ key, x, y, z, scale, rotY });
     if (cell >= 0 && this.births.has(cell)) this.birthSlots.push({ mesh: instances, slot, x, y, z, rotY, color, cell, base });
     this.modelSlot.set(key, slot + 1);
+  }
+
+  /** 0.161: handcrafted residential & small-commercial front yards (hedges, picket fences, flowerbeds), strictly inside the lot. */
+  private placeYardDetails(
+    city: CityState,
+    key: "cottage" | "apartments" | "shop",
+    wx: number,
+    wz: number,
+    rotY: number,
+    cx: number,
+    cy: number,
+    hedges: number,
+    fences: number,
+    flowers: number,
+  ): { hedges: number; fences: number; flowers: number } {
+    const seed = scatter(cx * 17 + 11, cy * 23 + 5);
+    const cos = Math.cos(rotY);
+    const sin = Math.sin(rotY);
+    const putLocal = (
+      mesh: THREE.InstancedMesh,
+      slot: number,
+      cap: number,
+      lx: number,
+      lz: number,
+      extraYaw = 0,
+      scale = 1,
+    ): number => {
+      if (slot >= cap) return slot;
+      const x = wx + lx * cos + lz * sin;
+      const z = wz - lx * sin + lz * cos;
+      const gy = cityGroundY(city, x, z) - 0.03;
+      this.put(mesh, slot, x, gy, z, scale, scale, scale, rotY + extraYaw, 0xffffff);
+      return slot + 1;
+    };
+
+    if (key === "cottage") {
+      const style = seed % 3;
+      if (style === 0) {
+        // Warm picket fence flanking the front walkway
+        fences = putLocal(this.yardFences, fences, 600, -2.42, 4.24, 0, 0.96);
+        fences = putLocal(this.yardFences, fences, 600, 2.42, 4.24, 0, 0.96);
+        if ((seed & 4) !== 0) flowers = putLocal(this.yardFlowers, flowers, 450, -2.35, 3.68, 0, 0.92);
+      } else if (style === 1) {
+        // Trimmed boxwood garden hedges flanking front steps + side picket fence
+        hedges = putLocal(this.yardHedges, hedges, 600, -2.42, 4.22, 0, 0.96);
+        hedges = putLocal(this.yardHedges, hedges, 600, 2.42, 4.22, 0, 0.96);
+        if ((seed & 8) !== 0) fences = putLocal(this.yardFences, fences, 600, -4.22, 0.3, Math.PI / 2, 0.95);
+      } else {
+        // Mixed cottage garden: stone-edged flowerbeds & side hedge
+        flowers = putLocal(this.yardFlowers, flowers, 450, -2.35, 4.18, 0, 1.0);
+        flowers = putLocal(this.yardFlowers, flowers, 450, 2.35, 4.18, 0, 1.0);
+        hedges = putLocal(this.yardHedges, hedges, 600, 4.22, -0.2, Math.PI / 2, 0.95);
+      }
+    } else if (key === "apartments") {
+      if ((seed & 1) === 0) {
+        hedges = putLocal(this.yardHedges, hedges, 600, -2.68, 4.22, 0, 0.95);
+        hedges = putLocal(this.yardHedges, hedges, 600, 2.68, 4.22, 0, 0.95);
+      } else {
+        flowers = putLocal(this.yardFlowers, flowers, 450, -2.65, 4.2, 0, 0.98);
+        flowers = putLocal(this.yardFlowers, flowers, 450, 2.65, 4.2, 0, 0.98);
+      }
+    } else if (key === "shop") {
+      // Keep clear of the shop's bistro table (-2.45, +3.22) and built-in planter (+3.22, +2.86)
+      if (seed % 3 !== 2) {
+        flowers = putLocal(this.yardFlowers, flowers, 450, 3.35, 4.24, 0, 0.9);
+      }
+      if ((seed & 2) !== 0) {
+        hedges = putLocal(this.yardHedges, hedges, 600, -4.26, -0.4, Math.PI / 2, 0.92);
+      }
+    }
+    return { hedges, fences, flowers };
+  }
+
+  /** 0.161: true if an orthogonal neighbour is water. */
+  private hasWaterNeighbor(city: CityState, x: number, y: number): boolean {
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      const nx = x + dx;
+      const ny = y + dy;
+      if (nx < 0 || ny < 0 || nx >= city.width || ny >= city.height) continue;
+      if (isWater(city, cellIndex(city, nx, ny))) return true;
+    }
+    return false;
+  }
+
+  /** 0.161: check that a candidate shoreline pier cell has no harbor, bridge, road or other pier nearby. */
+  private shorePierClear(city: CityState, x: number, y: number, dir: { dx: number; dy: number }, pierCells: Set<number>): boolean {
+    const wx = x + dir.dx;
+    const wy = y + dir.dy;
+    if (wx < 0 || wy < 0 || wx >= city.width || wy >= city.height) return false;
+    const waterIdx = cellIndex(city, wx, wy);
+    if (!isWater(city, waterIdx) || isBridge(city, waterIdx)) return false;
+    for (let dy = -2; dy <= 2; dy += 1) {
+      for (let dx = -2; dx <= 2; dx += 1) {
+        const nx = x + dx;
+        const ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= city.width || ny >= city.height) continue;
+        const ni = cellIndex(city, nx, ny);
+        if (pierCells.has(ni)) return false;
+        if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1) {
+          if (city.services[ni] === ServiceKind.Harbor || isBridge(city, ni) || isRoad(city, ni)) return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  /** 0.161: lakeside & sheltered-coastline reeds, rounded stones and occasional small wooden piers. */
+  private placeShoreDetails(
+    city: CityState,
+    x: number,
+    y: number,
+    wx: number,
+    wz: number,
+    biome: string,
+    onBeach: boolean,
+    pierCells: Set<number>,
+    reeds: number,
+    piers: number,
+    stones: number,
+  ): { reeds: number; piers: number; stones: number } {
+    const dir = waterDir(city, x, y);
+    const shoreYaw = Math.atan2(dir.dx, dir.dy);
+    const h = scatter(x * 13 + 7, y * 19 + 3);
+    const tx = -dir.dy;
+    const tz = dir.dx;
+    const along = ((h % 7) - 3) * 0.7;
+    const edgeX = wx + dir.dx * 2.55 + tx * along * 0.75;
+    const edgeZ = wz + dir.dy * 2.55 + tz * along * 0.75;
+    const edgeY = cityGroundY(city, edgeX, edgeZ);
+    const roll = h % 100;
+
+    // Occasional small wooden pier extending from calm low shoreline cleanly out over the water
+    if (
+      roll < (onBeach ? 9 : 16) &&
+      edgeY < 1.15 &&
+      piers < 64 &&
+      this.shorePierClear(city, x, y, dir, pierCells)
+    ) {
+      const pierX = wx + dir.dx * 4.15;
+      const pierZ = wz + dir.dy * 4.15;
+      const bankY = cityGroundY(city, wx + dir.dx * 3.1, wz + dir.dy * 3.1);
+      const deckY = Math.max(BOAT_SEA_Y + 0.44, Math.min(bankY + 0.16, BOAT_SEA_Y + 0.78));
+      this.put(this.shorePiers, piers, pierX, deckY, pierZ, 1, 1, 1, shoreYaw, 0xffffff);
+      pierCells.add(cellIndex(city, x, y));
+      piers += 1;
+      return { reeds, piers, stones };
+    }
+
+    // Gentle lakeside / cove cattail reed tufts (biome-harmonious)
+    const reedChance = onBeach ? 28 : biome === "arid" ? 36 : 58;
+    if (roll < reedChance && reeds < 420 && edgeY < 2.2) {
+      const reedTint =
+        biome === "arid" ? 0xb4d67c
+        : biome === "alpine" ? 0xbcd4c4
+        : biome === "tropical" ? 0xc0ec88
+        : biome === "archipelago" ? 0xd4e8a8
+        : 0xffffff;
+      const sc = 0.85 + ((h >>> 4) % 4) * 0.14;
+      this.put(this.shoreReeds, reeds, edgeX, Math.max(BOAT_SEA_Y - 0.08, edgeY - 0.08), edgeZ, sc, sc * 1.05, sc, (h % 12) * 0.52, reedTint);
+      reeds += 1;
+    } else if (!onBeach && roll < 88 && stones < 260 && edgeY < 2.4) {
+      const stoneTint =
+        biome === "arid" ? 0xf0cfa6
+        : biome === "alpine" ? 0xd2dae2
+        : biome === "tropical" ? 0xf4ead6
+        : 0xffffff;
+      const sc = 0.78 + ((h >>> 3) % 5) * 0.16;
+      this.put(this.beachStones, stones, edgeX, Math.max(BOAT_SEA_Y - 0.04, edgeY - 0.05), edgeZ, sc, sc * 0.9, sc, (h % 10) * 0.62, stoneTint);
+      stones += 1;
+    }
+    return { reeds, piers, stones };
   }
 
   /** 0.142: miniature roof details (HVAC, terrace planters, antennas) & street-facing awnings fitted to actual model bounds. */
@@ -4415,7 +4958,8 @@ const SPAN_TOP = 3.05;
 const ROAD_SURFACE = 0.17;
 /** Utility poles: sideways offset from the cell centre onto the sidewalk, and pole height above the surface. */
 const UTILITY_SIDE = 3.6;
-const UTILITY_POLE_HEIGHT = 4.6;
+const UTILITY_ROAD_VERGE = 4.72;
+const UTILITY_POLE_HEIGHT = 4.95;
 const WIRE_AXIS = new THREE.Vector3(0, 0, 1);
 /** Kenney tile bottom sits this far above the cell height so its asphalt top is at gy+0.17 (no z-fighting with the terrain). */
 const ROAD_TILE_LIFT = ROAD_SURFACE - KENNEY_ROAD_SURFACE;
