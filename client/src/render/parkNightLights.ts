@@ -216,7 +216,7 @@ export class ParkNightLights {
       phase.push(ph);
       twinkle.push(tw);
     };
-    for (const spot of lanterns) add(spot.x, 2.38, spot.z, 0xffc070, 3.2, 0, 0);
+    for (const spot of lanterns) add(spot.x, 3.24, spot.z, 0xffc070, 3.2, 0, 0);
     // 0.149 + 0.158: Warm festoon string-lights & Parkschild triangular pennant bunting between nearby path lanterns.
     const stringBudget = this.low ? 12 : 32;
     let strings = 0;
@@ -263,11 +263,11 @@ export class ParkNightLights {
       const b = lanterns[bestJ]!;
       for (let k = 1; k <= 3; k += 1) {
         const u = k / 4;
-        const sag = Math.sin(u * Math.PI) * 0.34;
-        add(a.x + (b.x - a.x) * u, 2.34 - sag, a.z + (b.z - a.z) * u, 0xffd284, 1.55, (i + k) * 0.23, 0.22);
+        const sag = Math.sin(u * Math.PI) * 0.22;
+        add(a.x + (b.x - a.x) * u, 3.16 - sag, a.z + (b.z - a.z) * u, 0xffd284, 1.55, (i + k) * 0.23, 0.22);
       }
       if (strings < (this.low ? 10 : 28)) {
-        addPennantSpan(a.x, a.z, b.x, b.z, 2.31, 0.35, i);
+        addPennantSpan(a.x, a.z, b.x, b.z, 3.14, 0.22, i);
       }
       strings += 1;
     }
@@ -276,7 +276,7 @@ export class ParkNightLights {
       const ez = layout.entrance.z;
       const sx = Math.cos(layout.entrance.facing) * 1.1;
       const sz = -Math.sin(layout.entrance.facing) * 1.1;
-      addPennantSpan(ex - sx, ez - sz, ex + sx, ez + sz, 3.04, 0.22, 3);
+      addPennantSpan(ex - sx, ez - sz, ex + sx, ez + sz, 3.52, 0.18, 3);
     }
     if (this.bunting) {
       this.group.remove(this.bunting);

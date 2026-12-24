@@ -66,6 +66,9 @@ import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js"
 import { GlowMap, glowCompile } from "./nightGlow.ts";
 import { applyLook, COLOR_GRADE, createAtmosphere, goldenAmount, layoutClouds, nightAmount, nightWindowCompile, poseSun, seaMaterial, type Atmosphere } from "./look.ts";
 import { AmbientLayer, crowdScale, planAmbient } from "./ambient.ts";
+import { CityBackyardLifeLayer, type BackyardSpot } from "./cityBackyardLife.ts";
+import { CityIncidentLayer, type AccidentTriggerResult } from "./cityIncidentLayer.ts";
+import type { PoliceIncidentStatus } from "../../../shared/src/index.ts";
 import { LumberLayer } from "./lumberLayer.ts";
 import { TruckLayer } from "./truckLayer.ts";
 import { BuildingAnimLayer } from "./buildingAnimLayer.ts";
@@ -255,6 +258,7 @@ interface Pedestrian {
   x: number;
   z: number;
   happy: boolean;
+  activityLabel?: string;
   /** Cells walked in total (never resets at corners), drives the walk cycle. */
   walked: number;
   /** 0.137: seconds left of a short stop (shop window, park, chat). */
@@ -397,6 +401,11 @@ export class CityRenderer {
   private readonly peopleSlot = new Map<string, number>();
   private readonly towels: THREE.InstancedMesh;
   private readonly ambient: AmbientLayer;
+  private readonly backyardLife = new CityBackyardLifeLayer();
+  private readonly incidents = new CityIncidentLayer();
+  private activeParkPoliceCalls = 0;
+  private lastPoliceStatus: PoliceIncidentStatus = { activeAccidents: 0, activeParkCalls: 0, waitingIncidents: 0, overloaded: false, noStation: false };
+  private backyardSpots: BackyardSpot[] = [];
   private readonly lumber: LumberLayer;
   private readonly buildingAnim: BuildingAnimLayer;
   private readonly buildFx: BuildFxLayer;
@@ -586,7 +595,7 @@ export class CityRenderer {
       new THREE.LineBasicMaterial({ color: 0x6a7a48, transparent: true, opacity: 0.08 }),
     );
     this.plot.frustumCulled = false;
-    this.scene.add(this.ground, this.plot);
+    this.scene.add(this.ground, this.plot, this.backyardLife.group, this.incidents.group);
 
     const lit = new THREE.MeshStandardMaterial({ roughness: 0.82, metalness: 0.04 });
     lit.shadowSide = THREE.FrontSide;
@@ -1250,6 +1259,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     let streetPostboxCount = 0;
     let streetPlanterCount = 0;
     const yardCounts = { hedges: 0, fences: 0, flowers: 0, patios: 0, tables: 0, beds: 0, trees: 0, sheds: 0, grills: 0 };
+    this.backyardSpots = [];
     this.outlinePlacements.length = 0;
     this.foamCells = [];
     for (const key of this.modelSlot.keys()) this.modelSlot.set(key, 0);
@@ -1791,6 +1801,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.finish(this.backyardTrees, yardCounts.trees);
     this.finish(this.backyardSheds, yardCounts.sheds);
     this.finish(this.backyardGrills, yardCounts.grills);
+    this.backyardLife.setSpots(this.backyardSpots);
     this.finish(this.roofDetails, roofDetailCount);
     this.finish(this.roofMasts, roofMastCount);
     this.rebuildBuildingOutlines();
@@ -2045,6 +2056,11 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.monorail.update(gameClock());
     // 0.137: smoke and birds also on phones (with a small budget, see syncAmbient).
     this.ambient.paint(this.flightTime, dayAmt, true, true, climate.weather === "rain");
+    if (this.shown) {
+      this.backyardLife.sync(this.shown);
+      this.backyardLife.update(dt);
+      this.lastPoliceStatus = this.incidents.update(this.shown, dt, this.activeParkPoliceCalls);
+    }
     this.lumber.paint(this.flightTime);
     this.trucks.setNight(1 - dayAmt);
     this.trucks.paint(dt, this.flightTime);
@@ -2497,6 +2513,51 @@ gl_Position = projectionMatrix * mvPosition;`,
     return this.trucks.truckCount();
   }
 
+  /** 0.167: Trigger a city road accident for testing + auto-dispatch police if available. */
+  triggerTestAccident(preferNear?: { x: number; z: number }): AccidentTriggerResult | null {
+    if (!this.shown) return null;
+    const res = this.incidents.triggerTestAccident(this.shown, preferNear);
+    this.lastPoliceStatus = this.incidents.policeStatus(this.shown, this.activeParkPoliceCalls);
+    return res;
+  }
+
+  /** 0.167: Current city police capacity / overload status for feedback board & park police calls. */
+  policeStatus(): PoliceIncidentStatus {
+    if (this.shown) {
+      this.lastPoliceStatus = this.incidents.policeStatus(this.shown, this.activeParkPoliceCalls);
+    }
+    return this.lastPoliceStatus;
+  }
+
+  /** 0.167: Update active police calls from the theme park. */
+  setParkPoliceCalls(count: number): void {
+    this.activeParkPoliceCalls = Math.max(0, count);
+    if (this.shown) {
+      this.lastPoliceStatus = this.incidents.policeStatus(this.shown, this.activeParkPoliceCalls);
+    }
+  }
+
+  /** 0.167: Pick a resident currently relaxing/grilling/gardening in a backyard or walking on the street. */
+  pickResident(camera: THREE.Camera, ndcX: number, ndcY: number, isTouch = false, aspect = 1): { home: number; name: string; child: boolean; activityLabel: string } | null {
+    const yard = this.backyardLife.pick(camera, ndcX, ndcY, isTouch, aspect);
+    if (yard) return { home: yard.home, name: yard.name, child: yard.child, activityLabel: yard.activityLabel };
+    const reach = isTouch ? 0.08 : 0.045;
+    let best: Pedestrian | null = null;
+    let bestD = reach;
+    for (const ped of this.pedestrians) {
+      const y = this.heightOf(ped.from);
+      this.pickPoint.set(ped.x, y + 0.7, ped.z).project(camera);
+      if (this.pickPoint.z < -1 || this.pickPoint.z > 1) continue;
+      const d = Math.hypot((this.pickPoint.x - ndcX) * aspect, this.pickPoint.y - ndcY);
+      if (d < bestD) {
+        bestD = d;
+        best = ped;
+      }
+    }
+    if (!best) return null;
+    return { home: best.home, name: best.name, child: best.child, activityLabel: best.activityLabel ?? "Spaziert im Viertel" };
+  }
+
   pickCar(camera: THREE.Camera, ndcX: number, ndcY: number, isTouch = false, aspect = 1): Walker | null {
     const point = this.pickPoint;
     let best: Walker | null = null;
@@ -2658,6 +2719,7 @@ gl_Position = projectionMatrix * mvPosition;`,
 
   /** Hold if another car is too close ahead (or overlapping). */
   private carBlocked(walker: Walker): boolean {
+    if (this.incidents.accidentCells().has(walker.to)) return true;
     const from = this.point(walker.from);
     const to = this.point(walker.to);
     const fx = to.x - from.x;
@@ -2723,23 +2785,23 @@ gl_Position = projectionMatrix * mvPosition;`,
       if (slot >= 80) continue;
       this.put(mesh, slot, walker.x, y, walker.z, 1, 1, 1, rotY, walker.color);
       this.carSlots.set(kind, slot + 1);
-      if (this.nightLit && lights + 3 < 320) {
+      if ((this.nightLit || this.lastNightAmt > 0.22) && lights + 3 < 320) {
         const fx = Math.sin(rotY);
         const fz = Math.cos(rotY);
         const rx = Math.cos(rotY) * 0.52;
         const rz = -Math.sin(rotY) * 0.52;
-        // Warm headlights
-        this.put(this.headlights, lights, walker.x + fx * 1.9 + rx, y + 0.55, walker.z + fz * 1.9 + rz, 0.44, 0.26, 0.18, rotY, 0xfff4cc);
+        // Warm-white headlights
+        this.put(this.headlights, lights, walker.x + fx * 1.95 + rx, y + 0.56, walker.z + fz * 1.95 + rz, 0.48, 0.28, 0.2, rotY, 0xfff7dc);
         lights += 1;
-        this.put(this.headlights, lights, walker.x + fx * 1.9 - rx, y + 0.55, walker.z + fz * 1.9 - rz, 0.44, 0.26, 0.18, rotY, 0xfff4cc);
+        this.put(this.headlights, lights, walker.x + fx * 1.95 - rx, y + 0.56, walker.z + fz * 1.95 - rz, 0.48, 0.28, 0.2, rotY, 0xfff7dc);
         lights += 1;
-        // Crisp red taillights
-        this.put(this.headlights, lights, walker.x - fx * 1.85 + rx, y + 0.54, walker.z - fz * 1.85 + rz, 0.38, 0.20, 0.16, rotY, 0xff3b2b);
+        // Vivid red taillights
+        this.put(this.headlights, lights, walker.x - fx * 1.88 + rx, y + 0.55, walker.z - fz * 1.88 + rz, 0.44, 0.22, 0.18, rotY, 0xff2b20);
         lights += 1;
-        this.put(this.headlights, lights, walker.x - fx * 1.85 - rx, y + 0.54, walker.z - fz * 1.85 - rz, 0.38, 0.20, 0.16, rotY, 0xff3b2b);
+        this.put(this.headlights, lights, walker.x - fx * 1.88 - rx, y + 0.55, walker.z - fz * 1.88 - rz, 0.44, 0.22, 0.18, rotY, 0xff2b20);
         lights += 1;
         if (cones < 80) {
-          this.put(this.carCones, cones, walker.x + fx * 4.4, y + 0.12, walker.z + fz * 4.4, 3.6, 1, 5.4, rotY, 0xffe4a8);
+          this.put(this.carCones, cones, walker.x + fx * 5.0, y + 0.13, walker.z + fz * 5.0, 4.2, 1, 7.2, rotY, 0xffe8b4);
           cones += 1;
         }
       }
@@ -2790,6 +2852,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       if (old) {
         // Back in the roster while walking home: carry on as a normal walker.
         old.leaving = false;
+        old.activityLabel = entry.activityLabel;
         return old;
       }
       return this.spawnPedestrian(city, entry);
@@ -3372,8 +3435,13 @@ gl_Position = projectionMatrix * mvPosition;`,
     const duskGlow = Math.min(1, Math.max(nightAmt * 1.55, goldAmt * 0.48, rainyAmt * 0.52));
     this.windowNight.value = Math.min(1, Math.max(nightAmt * 1.65, goldAmt * 0.38, rainyAmt * 0.58));
     this.glow.uniforms.uGlowNight.value = duskGlow;
-    (this.lampPools.material as THREE.MeshBasicMaterial).opacity = 0.9 * duskGlow;
-    (this.carCones.material as THREE.MeshBasicMaterial).opacity = 0.52 * duskGlow;
+    (this.lampPools.material as THREE.MeshBasicMaterial).opacity = 0.76 * duskGlow;
+    (this.carCones.material as THREE.MeshBasicMaterial).opacity = 0.66 * duskGlow;
+    const plotMat = this.plot.material as THREE.LineBasicMaterial;
+    plotMat.opacity = 0.08 * Math.max(0, 1 - nightAmt * 1.45);
+    this.plot.visible = nightAmt < 0.7;
+    const lakeMat = this.lakes.material as THREE.MeshStandardMaterial;
+    lakeMat.color.setHex(0xffffff).lerp(new THREE.Color(0x284672), nightAmt);
     this.outlineMat.opacity = 0.34 * (1 - nightAmt) + 0.15 * nightAmt;
     this.outlineMat.color.set(0x242840).lerp(this.nightOutlineColor, nightAmt);
     this.renderer.toneMappingExposure = stamped.exposure;
@@ -4670,6 +4738,16 @@ gl_Position = projectionMatrix * mvPosition;`,
       const gy = cityGroundY(city, x, z) - 0.03;
       this.put(mesh, counts[field], x, gy, z, scale, scale, scale, rotY + extraYaw, 0xffffff);
       counts[field] += 1;
+      if (field === "grills" || field === "tables" || field === "beds") {
+        this.backyardSpots.push({
+          cell: cellIndex(city, cx, cy),
+          x,
+          y: gy + 0.03,
+          z,
+          yaw: rotY + extraYaw,
+          kind: field === "grills" ? "grill" : field === "tables" ? "table" : "bed",
+        });
+      }
     };
 
     if (key === "cottage") {
@@ -5633,10 +5711,11 @@ function poolTexture(): THREE.CanvasTexture {
   if (ctx) {
     const g = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
     // 0.138.1: gaussian-like falloff, no visible rim (pools overlap smoothly).
-    g.addColorStop(0, "rgba(255,255,255,0.5)");
-    g.addColorStop(0.25, "rgba(255,255,255,0.36)");
-    g.addColorStop(0.5, "rgba(255,255,255,0.16)");
-    g.addColorStop(0.75, "rgba(255,255,255,0.05)");
+    g.addColorStop(0, "rgba(255,255,255,0.44)");
+    g.addColorStop(0.24, "rgba(255,255,255,0.28)");
+    g.addColorStop(0.52, "rgba(255,255,255,0.11)");
+    g.addColorStop(0.76, "rgba(255,255,255,0.025)");
+    g.addColorStop(0.92, "rgba(255,255,255,0)");
     g.addColorStop(1, "rgba(255,255,255,0)");
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, 64, 64);

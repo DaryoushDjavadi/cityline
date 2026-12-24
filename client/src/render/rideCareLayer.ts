@@ -276,26 +276,43 @@ export class RideCareLayer {
   private mechanicFigure(): Mechanic {
     const group = new THREE.Group();
     // 0.143: real little figure — navy work trousers, orange shirt, yellow hard hat, tool belt with pouches.
+    // 0.167: Unverwechselbarer Techniker/Mechaniker — kräftig blau-oranger Arbeitsanzug, Werkzeuggürtel,
+    // leuchtend gelber Schutzhelm (Hardhat), großer Schraubenschlüssel rechts & roter Werkzeugkoffer links.
     const body = new THREE.Mesh(compose(staffFigureParts({
-      trousers: 0x2f3e5c,
-      shirt: 0xe8742a,
-      hat: { kind: "helmet", color: 0xf2c22e },
-      belt: 0x5a3e28,
+      trousers: 0x1e4d8c,
+      shirt: 0xf07822,
+      hat: { kind: "helmet", color: 0xffcc22 },
+      belt: 0x4b321e,
       extra: [
-        box(0, 1.1, 0.13, 0.46, 0.05, 0.02, 0xfff0c8),
-        box(-0.18, 0.7, 0.1, 0.1, 0.12, 0.07, 0x7a5434),
-        box(0.18, 0.7, 0.1, 0.1, 0.12, 0.07, 0x7a5434),
-        box(0, 0.6, 0.13, 0.3, 0.12, 0.02, 0x2f3e5c),
+        // Blaue Arbeits-Latzhose über dem orangen Hemd + Reflexstreifen
+        box(0, 0.88, 0.02, 0.45, 0.32, 0.27, 0x1e4d8c),
+        box(-0.15, 1.08, 0.14, 0.06, 0.24, 0.025, 0x1e4d8c),
+        box(0.15, 1.08, 0.14, 0.06, 0.24, 0.025, 0x1e4d8c),
+        box(0, 1.12, 0.145, 0.46, 0.055, 0.02, 0xfff2c2),
+        // Leder-Werkzeuggürtel mit Taschen
+        box(-0.2, 0.71, 0.12, 0.12, 0.14, 0.08, 0x6e4828),
+        box(0.2, 0.71, 0.12, 0.12, 0.14, 0.08, 0x6e4828),
       ],
     })), this.material);
     body.castShadow = !this.low;
     group.add(body);
-    // Toolbox in one hand, wrench in the other.
+    // Großer metallischer Schraubenschlüssel rechts & roter Werkzeugkoffer links
     const tool = new THREE.Group();
-    tool.add(new THREE.Mesh(compose([box(0, 0, 0, 0.07, 0.05, 0.5, 0xa8b2bc), box(0, 0, -0.14, 0.09, 0.07, 0.18, 0xc0392b), cyl(0, 0, 0.29, 0.09, 0.06, 0xa8b2bc, { rx: Math.PI / 2 }), box(0, 0, 0.36, 0.06, 0.07, 0.08, 0x2c2420)]), this.material));
-    tool.position.set(0.44, 0.78, 0.18);
+    tool.add(new THREE.Mesh(compose([
+      box(0, 0, 0, 0.085, 0.06, 0.64, 0xc2ccd6),
+      box(0, 0, -0.18, 0.11, 0.08, 0.2, 0xd83b32),
+      cyl(0, 0, 0.36, 0.12, 0.07, 0xc2ccd6, { rx: Math.PI / 2 }),
+      box(0, 0, 0.45, 0.075, 0.08, 0.1, 0x2c2420),
+    ]), this.material));
+    tool.position.set(0.46, 0.8, 0.2);
     group.add(tool);
-    group.add(new THREE.Mesh(compose([box(-0.4, 0.5, 0.06, 0.3, 0.18, 0.16, 0xd63b32), box(-0.4, 0.6, 0.06, 0.32, 0.03, 0.17, 0xa82c25), box(-0.4, 0.66, 0.06, 0.04, 0.08, 0.04, 0x3a2e26), box(-0.4, 0.71, 0.06, 0.16, 0.03, 0.04, 0x3a2e26), box(-0.4, 0.5, 0.145, 0.06, 0.04, 0.01, 0xd8b45a)]), this.material));
+    group.add(new THREE.Mesh(compose([
+      box(-0.42, 0.48, 0.06, 0.36, 0.22, 0.19, 0xdc362e),
+      box(-0.42, 0.6, 0.06, 0.38, 0.035, 0.2, 0xa8251e),
+      box(-0.42, 0.67, 0.06, 0.045, 0.09, 0.045, 0x2c2420),
+      box(-0.42, 0.72, 0.06, 0.18, 0.035, 0.045, 0x2c2420),
+      box(-0.42, 0.48, 0.16, 0.08, 0.05, 0.015, 0xf2c848),
+    ]), this.material));
     group.scale.setScalar(1.12);
     group.visible = false;
     this.root.add(group);

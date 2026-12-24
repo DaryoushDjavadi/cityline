@@ -425,15 +425,17 @@ export class ZooLayer {
         this.place(`${animal.species}:pattern`, patternColor(info.color, geo.model, animal.genes.hue, animal.genes.pattern, this.color));
       }
       if (site.keeper && !this.fenceCrowd && people < VISITOR_CAP) {
-        // 0.165: Unmistakable Park Ranger patrolling the habitat with per-enclosure seeded rhythm:
-        // walks organically around the bowls, leans to pour feed while tending, and pauses to inspect animals.
+        // 0.167: Ranger patrols outside on park paths ~70% of the time and only enters the habitat
+        // periodically (~14 s every ~46 s) to feed and check on the animals.
         const seed = (site.cell * 1664525 + 1013904223) >>> 0;
         const walkDur = KEEPER_WALK + ((seed % 5) - 2) * 0.65;
         const tendDur = KEEPER_TEND + (((seed >> 4) % 5) - 2) * 0.35;
-        const cycle = walkDur + tendDur;
+        const visitDur = walkDur + tendDur;
+        const patrolCycle = visitDur + 32;
         const localT = time + (seed % 97) * 0.37;
-        const lap = Math.floor(localT / cycle);
-        const inCycle = localT - lap * cycle;
+        const lap = Math.floor(localT / patrolCycle);
+        const inCycle = localT - lap * patrolCycle;
+        if (inCycle < visitDur) {
         const walking = inCycle < walkDur;
         const walked = lap * walkDur + Math.min(inCycle, walkDur);
         const dir = (seed & 1) === 0 ? 1 : -1;
@@ -441,7 +443,7 @@ export class ZooLayer {
         const r = 1.95 + Math.sin(walked * 0.17 + site.cell) * 0.72;
         const kx = site.x + Math.cos(a) * r;
         const kz = site.z + Math.sin(a) * r;
-        const tend = walking ? 0 : Math.min(1, (inCycle - walkDur) / 0.55) * Math.min(1, (cycle - inCycle) / 0.55);
+        const tend = walking ? 0 : Math.min(1, (inCycle - walkDur) / 0.55) * Math.min(1, (visitDur - inCycle) / 0.55);
         const travelHeading = Math.atan2(-Math.sin(a) * dir, Math.cos(a) * dir);
         const faceIn = Math.atan2(site.x - kx, site.z - kz);
         let turn = faceIn - travelHeading;
@@ -466,6 +468,7 @@ export class ZooLayer {
             ? "idle"
             : "tend";
         this.place(`ranger:${pose}`, this.color.setHex(0xffffff));
+        }
         people += 1;
       }
       if (site.animals.length === 0 && !site.crowdOnly) continue;

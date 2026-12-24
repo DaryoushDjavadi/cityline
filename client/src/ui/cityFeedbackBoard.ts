@@ -9,6 +9,7 @@ import {
   cityFeedback,
   cityFeedbackDetail,
   type CityState,
+  type PoliceIncidentStatus,
   type FbCategory,
   type FbPick,
   type FbTarget,
@@ -34,6 +35,7 @@ export class CityFeedbackBoard {
   private filter: FbCategory | "all" = "all";
   private pick: FbPick | null = null;
   private city: CityState | null = null;
+  private policeStatus?: PoliceIncidentStatus;
   private lastKey = "";
 
   constructor(private readonly hooks: CityFeedbackHooks) {
@@ -85,10 +87,12 @@ export class CityFeedbackBoard {
     }
   }
 
-  update(city: CityState): void {
+  update(city: CityState, policeStatus?: PoliceIncidentStatus): void {
     this.city = city;
+    this.policeStatus = policeStatus;
     if (!this.open) return;
-    const key = `${city.revision}:${city.tick}:${city.funds}|${city.food}`;
+    const pKey = policeStatus ? `${policeStatus.noStation ? 1 : 0}${policeStatus.overloaded ? 1 : 0}${policeStatus.waitingIncidents}` : "0";
+    const key = `${city.revision}:${city.tick}:${city.funds}|${city.food}|${pKey}`;
     if (key === this.lastKey) return;
     this.lastKey = key;
     this.render();
@@ -109,7 +113,7 @@ export class CityFeedbackBoard {
   private render(): void {
     const city = this.city;
     if (!city) return;
-    const report = cityFeedback(city);
+    const report = cityFeedback(city, this.policeStatus);
     const total = report.counts.lob + report.counts.beschwerde + report.counts.wunsch;
     const filter = this.filter;
     const tab = (id: FbCategory | "all", label: string, count: number) =>

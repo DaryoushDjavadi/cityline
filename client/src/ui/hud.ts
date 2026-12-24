@@ -162,6 +162,7 @@ export interface InspectPerson {
   education: string;
   job: string;
   unemployed: boolean;
+  activity?: string;
 }
 
 export interface InspectFamily {
@@ -1778,6 +1779,7 @@ function familyCard(family: InspectFamily): HTMLElement {
       tag(member.child ? "Kind" : "Erwachsen", ""),
       tag(member.education, member.education.startsWith("ohne") ? "bad" : "good"),
       tag(member.job, member.unemployed ? "bad" : ""),
+      ...(member.activity ? [tag(member.activity, "act")] : []),
     );
     copy.append(name, tags);
     row.append(copy);

@@ -377,7 +377,7 @@ export function applyLook(
   hemi.color.copy(mixHex(dayHemi, NIGHT.hemi, nightAmt));
   hemi.groundColor.copy(mixHex(rainy ? 0x4b5e5a : mood.ground, NIGHT.ground, nightAmt));
   // Crisp cool-slate rain & cool-indigo night ambience so warm windows and street lamps pop.
-  hemi.intensity = lerp(rainy ? 0.62 : 0.68 + (1 - goldenAmt) * 0.12, 0.34, nightAmt);
+  hemi.intensity = lerp(rainy ? 0.62 : 0.68 + (1 - goldenAmt) * 0.12, 0.50, nightAmt);
 
   const sunDay = rainy
     ? 0xc8dcf0
@@ -387,7 +387,7 @@ export function applyLook(
         .lerp(mixB.set(0xff9642), duskAmt * 0.95)
         .getHex();
   sun.color.copy(mixHex(sunDay, NIGHT.moon, nightAmt));
-  sun.intensity = lerp(1.12 + mood.sunBoost + elev * 0.56 + goldenAmt * 0.52, 0.36, nightAmt) * (rainy ? 0.62 : cloudy ? 0.8 : 1);
+  sun.intensity = lerp(1.12 + mood.sunBoost + elev * 0.56 + goldenAmt * 0.52, 0.54, nightAmt) * (rainy ? 0.62 : cloudy ? 0.8 : 1);
   sun.castShadow = quality.shadows && !night;
 
   fill.position.set(target.x - sunDir.x * 80, 36, target.z - sunDir.z * 80);
@@ -398,11 +398,11 @@ export function applyLook(
     ? 0x7e9cc4
     : mixA.set(mood.fill).lerp(mixB.set(0x8e9ad6), goldenAmt * 0.68).getHex();
   fill.color.copy(mixHex(dayFill, NIGHT.fill, nightAmt));
-  fill.intensity = lerp(rainy ? 0.52 : 0.56 - goldenAmt * 0.06, 0.26, nightAmt);
+  fill.intensity = lerp(rainy ? 0.52 : 0.56 - goldenAmt * 0.06, 0.34, nightAmt);
 
   seaMaterial.uniforms.uSunDir.value.copy(sunDir);
   seaMaterial.uniforms.uNight.value = nightAmt;
-  seaMaterial.uniforms.uShade.value = lerp(rainy ? 0.84 : 1, 0.55, nightAmt);
+  seaMaterial.uniforms.uShade.value = lerp(rainy ? 0.84 : 1, 0.36, nightAmt);
   seaMaterial.uniforms.uDeep.value.copy(mixHex(mood.seaDeep, NIGHT.seaDeep, nightAmt));
   seaMaterial.uniforms.uMid.value.copy(mixHex(mood.seaMid, NIGHT.seaMid, nightAmt));
   seaMaterial.uniforms.uShallow.value.copy(mixHex(mood.seaShallow, NIGHT.seaShallow, nightAmt));
@@ -434,25 +434,25 @@ export function applyLook(
 
   return {
     nightLit: nightAmt > 0.12 || goldenAmt > 0.55 || day < 0.28 || rainy,
-    exposure: lerp(rainy ? 0.98 : 1.01 + goldenAmt * 0.05, 0.94, nightAmt),
+    exposure: lerp(rainy ? 0.98 : 1.01 + goldenAmt * 0.05, 0.98, nightAmt),
   };
 }
 
 /** 0.142: deep Zlín night blue / indigo — strong cool contrast to warm amber windows and street lamps. */
 const NIGHT = {
-  zenith: new THREE.Color(0x091432),
-  horizon: new THREE.Color(0x22366c),
-  fog: 0x0f1d44,
-  hemi: 0x5c7bc8,
-  ground: 0x162240,
-  moon: 0x9eb8f2,
-  fill: 0x5674c4,
-  // Deep indigo night sea that still catches the moon and warm shore reflections.
-  seaDeep: 0x081934,
-  seaMid: 0x0e274a,
-  seaShallow: 0x163660,
-  lagoon: 0x24507a,
-  seaHorizon: 0x1e2f62,
+  zenith: new THREE.Color(0x0c193d),
+  horizon: new THREE.Color(0x243b74),
+  fog: 0x142552,
+  hemi: 0x6f92e6,
+  ground: 0x1e2f56,
+  moon: 0xb2ccf8,
+  fill: 0x6282d6,
+  // Deep indigo night sea coupled to ambient moonlight (no glowing unlit blue).
+  seaDeep: 0x06142c,
+  seaMid: 0x0a1e3e,
+  seaShallow: 0x112b52,
+  lagoon: 0x1a3b64,
+  seaHorizon: 0x1a2c5a,
 };
 
 const mixA = new THREE.Color();
@@ -681,8 +681,8 @@ export function layoutClouds(clouds: THREE.InstancedMesh, target: THREE.Vector3,
     // Spread clouds gracefully across foreground-high and horizon sky with seamless wrapping drift
     const rawSide = ((i * 113 + drift * (0.75 + (i % 3) * 0.22)) % span) - span * 0.5;
     const band = i % 3;
-    const push = (band === 0 ? 130 : band === 1 ? 215 : 295) + ((i * 37) % 45) - 22;
-    const yBase = (band === 0 ? 48 : band === 1 ? 66 : 84) + ((i * 17) % 14);
+    const push = (band === 0 ? 175 : band === 1 ? 265 : 355) + ((i * 37) % 45) - 22;
+    const yBase = (band === 0 ? 96 : band === 1 ? 118 : 142) + ((i * 17) % 16);
     cloudDummy.position.set(
       target.x + fwdX * push + leftX * rawSide,
       yBase + (walking ? 58 : 0),

@@ -49,6 +49,7 @@ import { glowCompile } from "./nightGlow.ts";
 import { orbitSens, panSens, viewClimate, zoomSens } from "../game/devPrefs.ts";
 import { FlatLayer } from "./flatLayer.ts";
 import { StaffLayer } from "./staffLayer.ts";
+import { ParkBrawlLayer, type ParkBrawlInfo } from "./parkBrawlLayer.ts";
 import { RideCareLayer } from "./rideCareLayer.ts";
 import {
   externalPeopleAnimated,
@@ -347,6 +348,7 @@ export class ParkScene {
   readonly flats: FlatLayer;
   /** Litter on the paths, janitors, entertainers (drawn from the sim state). */
   readonly staff: StaffLayer;
+  readonly brawls = new ParkBrawlLayer();
   /** Fotopunkt cameras, breakdown signs, Schaufütterung signs and working mechanics. */
   readonly care: RideCareLayer;
   /** Gäste anklicken: the chosen walker (crowd id) and its ring. */
@@ -1475,6 +1477,72 @@ export class ParkScene {
   guestById(id: number): Walker | undefined {
     return this.crowd.walkers.find((walker) => walker.id === id && walker.state !== "gone");
   }
+  /** 0.167: Trigger a park visitor brawl for testing (spawns 3 visitors if < 2 exist) & fly camera to it. */
+  triggerTestBrawl(): ParkBrawlInfo | null {
+    const entrance = this.parkState?.entrance ?? -1;
+    const info = this.brawls.triggerTestBrawl(this.crowd.walkers, this.grid, entrance, (tile, count) => {
+      const tx = (tile % PARK_SIZE) + 0.5;
+      const ty = Math.floor(tile / PARK_SIZE) + 0.5;
+      const spawned: Walker[] = [];
+      let maxId = 1000;
+      for (const w of this.crowd.walkers) if (w.id >= maxId) maxId = w.id + 1;
+      for (let i = 0; i < count; i += 1) {
+        const w: Walker = {
+          id: maxId + i,
+          x: tx + (i - 1) * 0.15,
+          y: ty,
+          heading: 0,
+          route: [tile],
+          leg: 0,
+          progress: 0,
+          goals: [],
+          state: "walk",
+          wait: 0,
+          faceX: tx,
+          faceY: ty,
+          looking: -1,
+          color: i % 8,
+          lane: 0,
+          speed: 0.9,
+          name: ["Tim", "Lena", "Max", "Sara"][i % 4]!,
+          happy: 42,
+          hunger: 25,
+          thirst: 25,
+          energy: 75,
+          nausea: 0,
+          cash: 35,
+          spent: 5,
+          photos: 0,
+          age: 60,
+        };
+        this.crowd.walkers.push(w);
+        spawned.push(w);
+      }
+      return spawned;
+    });
+    if (info) this.flyTo(info.x, info.z, 15, this.azimuth, 0.7, 0.8, 0.88);
+    return info;
+  }
+
+  pickBrawl(clientX: number, clientY: number): ParkBrawlInfo | null {
+    return this.brawls.pickBrawl(this.camera, this.canvas, clientX, clientY);
+  }
+
+  brawlForGuest(walkerId: number): ParkBrawlInfo | null {
+    return this.brawls.brawlForGuest(walkerId);
+  }
+
+  calmBrawl(brawlId: number): boolean {
+    return this.brawls.calmBrawl(brawlId, this.crowd.walkers);
+  }
+
+  dispatchPoliceToBrawl(brawlId: number): boolean {
+    return this.brawls.dispatchPolice(brawlId, this.grid, this.parkState?.entrance ?? -1);
+  }
+
+  activeParkPoliceCalls(): number {
+    return this.brawls.activePoliceCallCount();
+  }
 
   /** World position (x/z) of a visitor, for the follow camera. */
   guestWorld(id: number): { x: number; z: number } | null {
@@ -1590,6 +1658,7 @@ export class ParkScene {
     else this.placeCamera();
     // After the camera for this frame, so scale and UI-clamp match what is drawn.
     this.staff.update(frameDt, this.camera, this.width, this.height, !!this.walking, this.walking || this.riding ? { top: 0, bottom: 0 } : this.inset);
+    this.brawls.update(frameDt, this.crowd.walkers, this.grid, this.parkState?.entrance ?? -1);
     this.zoo.setCamera(this.camera.position);
     this.zoo.update(this.time);
     this.updateBursts(frameDt);
@@ -1773,7 +1842,7 @@ export class ParkScene {
     }
     if (this.walkerVis.size > alive.size + 32) for (const id of [...this.walkerVis.keys()]) if (!alive.has(id)) this.walkerVis.delete(id);
     for (const walker of this.crowd.walkers) {
-      if (walker.state === "gone" || walker.state === "ride" || walker.id === this.egoGuest) continue;
+      if (walker.state === "gone" || walker.state === "ride" || walker.id === this.egoGuest || this.brawls.isBrawling(walker.id)) continue;
       const gait = Math.floor(this.time * 5.5 + walker.id * 0.7);
       const pose = walker.state === "sit" ? "sit" : walker.state === "walk" ? (gait % 2 ? "walkL" : "walkR") : "idle";
       const at = this.visPose(walker, dt, player);

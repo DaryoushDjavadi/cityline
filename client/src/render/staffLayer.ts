@@ -6,7 +6,7 @@
 import * as THREE from "three";
 import { PARK_SIZE, PARK_TILE, TILE, isTraining, listStaff, litterTargets, staffLabel, walkable, type ZooState } from "../../../shared/src/index.ts";
 import { ballPart as ball, box, compose, cylPart as cyl, type Part } from "./models.ts";
-import { staffFigureParts } from "./staffFigure.ts";
+import { rangerFigureParts, staffFigureParts } from "./staffFigure.ts";
 import { clampSignRect, ownerOnScreen, signWouldMislead, type SignInset } from "./staffSignClip.ts";
 
 const HALF = (PARK_SIZE * PARK_TILE) / 2;
@@ -55,6 +55,18 @@ export function litterPieces(litter: Record<number, number> | undefined): Litter
     }
   }
   return out;
+}
+
+interface PathRanger {
+  group: THREE.Group;
+  sign: THREE.Sprite;
+  habitatCell: number;
+  x: number;
+  z: number;
+  heading: number;
+  target: number;
+  route: number[];
+  lane: number;
 }
 
 interface Janitor {
@@ -149,6 +161,7 @@ export class StaffLayer {
   private readonly cups: THREE.InstancedMesh;
   private readonly balls: THREE.InstancedMesh;
   private readonly janitors: Janitor[] = [];
+  private readonly rangers: PathRanger[] = [];
   private acts: Act[] = [];
   private litter: Record<number, number> | undefined;
   private litterKey = "";
@@ -198,6 +211,18 @@ export class StaffLayer {
     }
     while (this.janitors.length < want) this.addJanitor();
     for (let i = 0; i < this.janitors.length; i += 1) this.setJanitorName(this.janitors[i], working[i]?.name ?? "");
+    const keeperHabitats = (zoo.habitats ?? []).filter((h) => h.keeper);
+    while (this.rangers.length > keeperHabitats.length) {
+      const r = this.rangers.pop()!;
+      this.root.remove(r.group);
+      disposeSign(r.sign, this.root);
+    }
+    while (this.rangers.length < keeperHabitats.length) {
+      this.addPathRanger(keeperHabitats[this.rangers.length]!.cell);
+    }
+    for (let i = 0; i < this.rangers.length; i += 1) {
+      this.rangers[i]!.habitatCell = keeperHabitats[i]!.cell;
+    }
     const visibleActs = (zoo.acts ?? []).filter((act) => !isTraining(act.trainUntil, tick));
     // Rebuild when an act moves, is away for training, or the tiles around one change.
     const around = visibleActs.map((act) => [1, -1, PARK_SIZE, -PARK_SIZE].map((d) => grid[act.tile + d] ?? 0).join("")).join(",");
@@ -236,28 +261,39 @@ export class StaffLayer {
     // Distinctive handyman: green overalls, bright yellow high-vis vest with pale stripes, red cap, broom in the hand.
     const group = new THREE.Group();
     // 0.143: real little figure — green work trousers and shirt, high-vis vest with reflective stripes, red cap.
+    // 0.167: Unverwechselbarer Reiniger/Hausmeister — helle Latzhose, türkis-weiß gestreifte Reinigungsweste,
+    // Schirmmütze, deutlicher Kehrbesen rechts und kleiner Putzeimer + Kehrschaufel links.
     const body = new THREE.Mesh(compose(staffFigureParts({
-      trousers: 0x2d6a44,
-      shirt: 0x2d8a4c,
-      hat: { kind: "cap", color: 0xd63b32 },
+      trousers: 0xdce6e4,
+      shirt: 0xf4f7f5,
+      hat: { kind: "cap", color: 0x169a94 },
+      belt: 0x186e6b,
       extra: [
-        box(0, 0.97, 0.01, 0.47, 0.4, 0.28, 0xf2c43a),
-        box(0, 0.86, 0.15, 0.47, 0.05, 0.02, 0xfff6d8),
-        box(0, 1.04, 0.15, 0.47, 0.05, 0.02, 0xfff6d8),
-        box(0, 0.86, -0.15, 0.47, 0.05, 0.02, 0xfff6d8),
-        box(0.12, 1.08, 0.155, 0.08, 0.05, 0.01, 0xffffff),
-        cyl(-0.31, 0.72, 0.05, 0.09, 0.14, 0xe9e4d6),
+        // Türkise Reinigungsweste mit klaren weißen Querstreifen
+        box(0, 0.97, 0.01, 0.48, 0.42, 0.28, 0x18a39b),
+        box(0, 0.85, 0.155, 0.48, 0.055, 0.02, 0xffffff),
+        box(0, 1.03, 0.155, 0.48, 0.055, 0.02, 0xffffff),
+        box(0, 0.85, -0.155, 0.48, 0.055, 0.02, 0xffffff),
+        box(0, 1.03, -0.155, 0.48, 0.055, 0.02, 0xffffff),
+        // Latzhosen-Träger & Brusttasche
+        box(-0.14, 1.06, 0.15, 0.06, 0.24, 0.02, 0xcbdad8),
+        box(0.14, 1.06, 0.15, 0.06, 0.24, 0.02, 0xcbdad8),
+        box(0, 1.5, 0.12, 0.16, 0.035, 0.06, 0xffffff),
+        // Putzeimer & kleine Kehrschaufel in der linken Hand
+        cyl(-0.34, 0.56, 0.06, 0.13, 0.22, 0x24b4ac),
+        cyl(-0.34, 0.67, 0.06, 0.145, 0.03, 0xe8f2f0),
+        box(-0.34, 0.48, 0.22, 0.16, 0.04, 0.16, 0xf2c23a),
       ],
     })), this.material);
     body.castShadow = !this.low;
     group.add(body);
     const broom = new THREE.Group();
     broom.add(new THREE.Mesh(compose([
-      cyl(0, 0.78, 0, 0.035, 1.5, 0x8a5a32),
-      box(0, 0.08, 0, 0.46, 0.2, 0.16, 0xe0b24a),
-      box(0, 0.16, 0, 0.5, 0.05, 0.1, 0xb07830),
+      cyl(0, 0.86, 0, 0.04, 1.72, 0x9b6838),
+      box(0, 0.09, 0, 0.58, 0.22, 0.18, 0xe8be54),
+      box(0, 0.19, 0, 0.62, 0.06, 0.12, 0x18a39b),
     ]), this.material));
-    broom.position.set(0.4, 0.62, 0.12);
+    broom.position.set(0.42, 0.56, 0.14);
     group.add(broom);
     group.scale.setScalar(1.12);
     this.root.add(group);
@@ -265,6 +301,20 @@ export class StaffLayer {
     const sign = makeSign("Hausmeister");
     this.root.add(sign);
     this.janitors.push({ group, broom, sign, name: "", x: start.x, z: start.z, heading: 0, target: -2, route: [], sweep: 0, lane });
+  }
+
+  private addPathRanger(habitatCell: number): void {
+    const lane = this.rangers.length;
+    const group = new THREE.Group();
+    const body = new THREE.Mesh(compose(rangerFigureParts("idle")), this.material);
+    body.castShadow = !this.low;
+    group.add(body);
+    group.scale.setScalar(1.05);
+    this.root.add(group);
+    const start = this.entrance >= 0 ? tileCenter(this.entrance) : { x: 0, z: 0 };
+    const sign = makeSign("Ranger");
+    this.root.add(sign);
+    this.rangers.push({ group, sign, habitatCell, x: start.x, z: start.z, heading: 0, target: -2, route: [], lane });
   }
 
   private setJanitorName(janitor: Janitor, first: string): void {
@@ -420,6 +470,10 @@ export class StaffLayer {
           ball(-0.05, 0.21, 0.66, 0.035, 0xffe066),
           ball(0.05, 0.21, 0.7, 0.035, 0xffe066),
           ball(0.01, 0.22, 0.67, 0.03, 0xf5c040),
+          // Bunter schwebender Park-Luftballon an Schnur neben dem Straßenkünstler
+          cyl(-0.48, 1.35, -0.1, 0.012, 1.65, 0xf6eedc),
+          ball(-0.48, 2.38, -0.1, 0.26, 0xe84a3c, 1.18),
+          ball(-0.54, 2.46, -0.02, 0.07, 0xffb8a8),
         ]), this.material);
         group.add(prop);
 
@@ -547,6 +601,59 @@ export class StaffLayer {
   update(dt: number, camera?: THREE.PerspectiveCamera, screenW = 1280, screenH = 800, walking = false, inset: SignInset = { top: 0, bottom: 0 }): void {
     this.time += dt;
     const t = this.time;
+    // 0.167: Patrolling Park Rangers roam outside park paths when not inside a habitat feeding visit.
+    for (let ri = 0; ri < this.rangers.length; ri += 1) {
+      const r = this.rangers[ri]!;
+      const seed = (r.habitatCell * 1664525 + 1013904223) >>> 0;
+      const walkDur = 7 + ((seed % 5) - 2) * 0.65;
+      const tendDur = 3.4 + (((seed >> 4) % 5) - 2) * 0.35;
+      const visitDur = walkDur + tendDur;
+      const patrolCycle = visitDur + 32;
+      const localT = t + (seed % 97) * 0.37;
+      const inCycle = localT - Math.floor(localT / patrolCycle) * patrolCycle;
+      const insideHabitat = inCycle < visitDur;
+      r.group.visible = !insideHabitat;
+      r.sign.visible = !insideHabitat && !walking;
+      if (insideHabitat) continue;
+      if (r.route.length === 0) {
+        const cur = tileOf(r.x, r.z);
+        const startTile = cur >= 0 && walkable(this.grid[cur]!) ? cur : this.entrance;
+        // Pick a random walkable park path tile to patrol
+        let goal = -1;
+        for (let tries = 0; tries < 14; tries += 1) {
+          const cand = hash(Math.floor(t * 10) + ri * 31 + tries * 17, r.habitatCell) % (PARK_SIZE * PARK_SIZE);
+          if (walkable(this.grid[cand]!)) {
+            goal = cand;
+            break;
+          }
+        }
+        if (startTile >= 0 && goal >= 0) {
+          r.route = this.bfs(startTile, goal) ?? [];
+        }
+      }
+      if (r.route.length > 0) {
+        const next = tileCenter(r.route[0]!);
+        const dx = next.x - r.x;
+        const dz = next.z - r.z;
+        const d = Math.hypot(dx, dz);
+        const step = dt * 1.85;
+        if (d <= step) {
+          r.x = next.x;
+          r.z = next.z;
+          r.route.shift();
+        } else if (d > 0.001) {
+          r.x += (dx / d) * step;
+          r.z += (dz / d) * step;
+          r.heading = Math.atan2(dx, dz);
+        }
+      }
+      const stride = Math.abs(Math.sin(t * 6.5 + ri * 1.7)) * 0.06;
+      r.group.position.set(r.x, WALK_Y + stride, r.z);
+      r.group.rotation.y = r.heading;
+      r.group.rotation.z = Math.sin(t * 6.5 + ri * 1.7) * 0.04;
+      r.sign.position.set(r.x, WALK_Y + 2.15, r.z);
+      r.sign.scale.set(0.85, 0.85 / SIGN_ASPECT, 1);
+    }
     for (const act of this.acts) {
       const tempo = 0.88 + ((Math.abs(Math.round(act.phase * 100)) % 27) / 100);
       const beat = t * (act.isArtist ? 4.8 : 4.2) * tempo + act.phase;

@@ -540,12 +540,12 @@ export function parkLanternGeometry(): THREE.BufferGeometry {
     const brass = 0xd4a44a;
     const glass = 0xfff0c4;
     geometry = compose([
-      cyl(0, 0.1, 0, 0.14, 0.2, post),
-      cyl(0, 0.96, 0, 0.055, 1.72, post),
-      cyl(0, 1.84, 0, 0.14, 0.07, brass),
-      box(0, 2.02, 0, 0.22, 0.28, 0.22, glass),
-      cyl(0, 2.22, 0, 0.2, 0.12, post),
-      ball(0, 2.32, 0, 0.055, brass, 1),
+      cyl(0, 0.1, 0, 0.15, 0.2, post),
+      cyl(0, 1.4, 0, 0.055, 2.55, post),
+      cyl(0, 2.72, 0, 0.14, 0.07, brass),
+      box(0, 2.9, 0, 0.22, 0.28, 0.22, glass),
+      cyl(0, 3.1, 0, 0.2, 0.12, post),
+      ball(0, 3.2, 0, 0.055, brass, 1),
     ]);
     cache.set("parkLantern", geometry);
   }

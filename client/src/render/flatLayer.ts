@@ -516,6 +516,29 @@ function seatedRiderGeometry(): { body: THREE.BufferGeometry; head: THREE.Buffer
   return { body, head };
 }
 
+
+/** 0.167: Seated bumper-car driver — deeply seated inside the cockpit with arms angled forward to the steering wheel. */
+function bumperDriverGeometry(): { body: THREE.BufferGeometry; head: THREE.BufferGeometry } {
+  const body = compose([
+    // Lower torso tucked cleanly inside the cockpit seat (no dangling legs outside the car)
+    box(0, 0.18, -0.02, 0.22, 0.22, 0.15, 0xffffff),
+    // Shoulders
+    ball(-0.11, 0.26, -0.02, 0.055, 0xffffff),
+    ball(0.11, 0.26, -0.02, 0.055, 0xffffff),
+    // Forward-angled arms reaching toward the steering wheel (+Z is forward for rider)
+    cyl(-0.12, 0.22, 0.09, 0.036, 0.2, 0xffffff, { rx: 1.18, rz: -0.18 }),
+    cyl(0.12, 0.22, 0.09, 0.036, 0.2, 0xffffff, { rx: 1.18, rz: 0.18 }),
+    // Hands on the wheel
+    ball(-0.08, 0.18, 0.19, 0.034, 0xf0cfa6),
+    ball(0.08, 0.18, 0.19, 0.034, 0xf0cfa6),
+  ]);
+  const head = compose([
+    ball(0, 0.38, -0.01, 0.098, 0xf0cfa6),
+    ball(0, 0.43, -0.025, 0.092, 0x4a3426, 0.68),
+  ]);
+  return { body, head };
+}
+
 export class FlatLayer {
   readonly group = new THREE.Group();
   onDock: (id: number) => void = () => undefined;
@@ -531,6 +554,7 @@ export class FlatLayer {
   private ghost: THREE.Group | null = null;
   private ghostKey = "";
   private riderGeom: { body: THREE.BufferGeometry; head: THREE.BufferGeometry | null } | null = null;
+  private bumperDriverGeom: { body: THREE.BufferGeometry; head: THREE.BufferGeometry } | null = null;
   private externalRider: THREE.BufferGeometry | null = null;
   private readonly riderDummy = new THREE.Object3D();
   private readonly riderColor = new THREE.Color();
@@ -693,10 +717,12 @@ export class FlatLayer {
     else root.add(lights);
 
     this.riderGeom ??= seatedRiderGeometry();
+    this.bumperDriverGeom ??= bumperDriverGeometry();
     const seats = flatSeats(flat.kind);
-    const riderBody = new THREE.InstancedMesh(this.riderGeom.body, this.material, seats.length);
-    const riderHead = new THREE.InstancedMesh(this.riderGeom.head ?? this.riderGeom.body, this.material, seats.length);
-    riderHead.visible = this.riderGeom.head !== null;
+    const rGeom = flat.kind === "bumper" ? this.bumperDriverGeom : this.riderGeom;
+    const riderBody = new THREE.InstancedMesh(rGeom.body, this.material, seats.length);
+    const riderHead = new THREE.InstancedMesh(rGeom.head ?? rGeom.body, this.material, seats.length);
+    riderHead.visible = rGeom.head !== null;
     for (const m of [riderBody, riderHead]) {
       m.count = 0;
       m.castShadow = false;
@@ -779,29 +805,41 @@ export class FlatLayer {
         mesh.spin.rotation.y += dt * (0.34 + 0.12 * Math.sin(t * 0.7));
       } else if (mesh.kind === "bumper" && mesh.cars) {
         const cars = mesh.cars;
+        // 0.167: Only manned bumper cars drive & ram; unmanned cars stay peacefully parked (no ghost ramming).
+        const occupiedCount = Math.min(cars.length, mesh.riderList.length);
         const ARENA_R = 1.21;
         const MIN_DIST = 0.58;
         const stepDt = Math.min(dt, 0.05) * 0.5;
         for (let sub = 0; sub < 2; sub += 1) {
-          // 1. Playful ramming steering vs. brief post-impact cruise
+          // 1. Playful ramming steering vs. brief post-impact cruise (only for occupied cars!)
           for (let i = 0; i < cars.length; i += 1) {
             const c = cars[i]!;
+            if (i >= occupiedCount) {
+              c.vx *= Math.max(0, 1 - stepDt * 9);
+              c.vz *= Math.max(0, 1 - stepDt * 9);
+              c.spinVel *= Math.max(0, 1 - stepDt * 9);
+              c.jolt = Math.max(0, c.jolt - stepDt * 5);
+              c.sparkTime = 0;
+              c.x += c.vx * stepDt;
+              c.z += c.vz * stepDt;
+              continue;
+            }
             c.targetTimer -= stepDt;
             if (c.cruiseTimer > 0) c.cruiseTimer = Math.max(0, c.cruiseTimer - stepDt);
-            if (c.targetTimer <= 0 || c.target === i) {
-              c.target = (i + 1 + Math.floor(Math.abs(Math.sin(t * 1.9 + i * 3.17)) * (cars.length - 1))) % cars.length;
+            if (occupiedCount >= 2 && (c.targetTimer <= 0 || c.target === i || c.target >= occupiedCount)) {
+              c.target = (i + 1 + Math.floor(Math.abs(Math.sin(t * 1.9 + i * 3.17)) * (occupiedCount - 1))) % occupiedCount;
               c.targetTimer = 2.0 + ((i * 7 + Math.floor(t)) % 5) * 0.45;
             }
             let goalX: number;
             let goalZ: number;
-            if (c.cruiseTimer > 0) {
-              // Arc smoothly around arena after a bump so cars separate before next ram
+            if (occupiedCount < 2 || c.cruiseTimer > 0) {
+              // Solo driver or post-bump arc: cruise smoothly around the arena
               const curAng = Math.atan2(c.z, c.x) + c.cruiseDir * 0.85;
               goalX = Math.cos(curAng) * 0.78;
               goalZ = Math.sin(curAng) * 0.78;
             } else {
               const tgt = cars[c.target]!;
-              // Aim slightly ahead of target car for playful glancing or direct bumps
+              // Aim slightly ahead of target occupied car for playful glancing or direct bumps
               goalX = tgt.x + tgt.vx * 0.22;
               goalZ = tgt.z + tgt.vz * 0.22;
             }
@@ -853,22 +891,31 @@ export class FlatLayer {
                   const vn = rvx * nx + rvz * nz;
                   if (vn < 0) {
                     const impulse = Math.max(0.58, -(1 + 0.86) * vn * 0.52);
-                    a.vx -= nx * impulse;
-                    a.vz -= nz * impulse;
-                    b.vx += nx * impulse;
-                    b.vz += nz * impulse;
-                    // Short playful spin-jolt & recoil wobble
+                    const aManned = i < occupiedCount;
+                    const bManned = j < occupiedCount;
+                    if (aManned) {
+                      a.vx -= nx * impulse * (bManned ? 1 : 1.35);
+                      a.vz -= nz * impulse * (bManned ? 1 : 1.35);
+                    }
+                    if (bManned) {
+                      b.vx += nx * impulse * (aManned ? 1 : 1.35);
+                      b.vz += nz * impulse * (aManned ? 1 : 1.35);
+                    }
                     const cross = (rvx * nz - rvz * nx) >= 0 ? 1 : -1;
-                    a.spinVel = cross * (2.6 + impulse * 1.5);
-                    b.spinVel = -cross * (2.6 + impulse * 1.5);
-                    a.jolt = 1;
-                    b.jolt = 1;
-                    a.sparkTime = 0.24;
-                    b.sparkTime = 0.24;
-                    a.cruiseTimer = 0.65 + (i % 3) * 0.18;
-                    b.cruiseTimer = 0.65 + (j % 3) * 0.18;
-                    a.cruiseDir = cross;
-                    b.cruiseDir = -cross;
+                    if (aManned) {
+                      a.spinVel = cross * (2.6 + impulse * 1.5);
+                      a.jolt = 1;
+                      a.sparkTime = 0.24;
+                      a.cruiseTimer = 0.65 + (i % 3) * 0.18;
+                      a.cruiseDir = cross;
+                    }
+                    if (bManned) {
+                      b.spinVel = -cross * (2.6 + impulse * 1.5);
+                      b.jolt = 1;
+                      b.sparkTime = 0.24;
+                      b.cruiseTimer = 0.65 + (j % 3) * 0.18;
+                      b.cruiseDir = -cross;
+                    }
                   }
                 }
               }
@@ -965,6 +1012,7 @@ export class FlatLayer {
     this.externalRider = geometry;
     this.riderGeom = { body: geometry, head: null };
     for (const mesh of this.rides.values()) {
+      if (mesh.kind === "bumper") continue;
       mesh.riderBody.geometry = geometry;
       mesh.riderHead.visible = false;
     }
@@ -993,7 +1041,10 @@ export class FlatLayer {
       const seat = mesh.seats[i]!;
       const rider = list[i]!;
       const kid = Math.abs((rider.id * 2654435761) | 0) % 6 === 0;
-      const sc = seat.scale * (kid ? 0.8 : 1) * (this.externalRider ? (mesh.kind === "carousel" ? 0.84 : 0.74) : 1.6);
+      const isBumper = mesh.kind === "bumper";
+      const sc = isBumper
+        ? (kid ? 0.78 : 0.94)
+        : seat.scale * (kid ? 0.8 : 1) * (this.externalRider ? (mesh.kind === "carousel" ? 0.84 : 0.74) : 1.6);
 
       if (mesh.kind === "wheel" && mesh.gondolas) {
         const gIdx = Math.floor(i / 2);
@@ -1009,8 +1060,11 @@ export class FlatLayer {
       } else if (mesh.kind === "bumper" && mesh.cars) {
         const c = mesh.cars[i % mesh.cars.length]!;
         const sway = Math.sin(c.jolt * Math.PI * 2.5) * c.jolt * 0.15;
-        dummy.position.set(c.x, 0.58 + c.jolt * 0.026, c.z);
-        dummy.rotation.set(sway * 0.5, c.ry + Math.PI / 2 + sway, -sway * 0.45);
+        // Tuck driver slightly back into the seat behind the steering wheel (+X is car forward)
+        const backX = -Math.cos(c.ry) * 0.06;
+        const backZ = Math.sin(c.ry) * 0.06;
+        dummy.position.set(c.x + backX, 0.49 + c.jolt * 0.022, c.z + backZ);
+        dummy.rotation.set(sway * 0.45, c.ry + Math.PI / 2 + sway, -sway * 0.4);
       } else if (mesh.kind === "carousel") {
         const bob = Math.sin(t * 3.4 + i * Math.PI) * 0.035;
         dummy.position.set(seat.x, seat.y + bob, seat.z);
@@ -1026,13 +1080,13 @@ export class FlatLayer {
       mesh.riderHead.setMatrixAt(i, dummy.matrix);
       mesh.riderBody.setColorAt(
         i,
-        this.externalRider ? this.riderColor.setHex(0xffffff) : this.riderColor.setHex(RIDER_CLOTHES[rider.color % RIDER_CLOTHES.length]!),
+        !isBumper && this.externalRider ? this.riderColor.setHex(0xffffff) : this.riderColor.setHex(RIDER_CLOTHES[rider.color % RIDER_CLOTHES.length]!),
       );
       mesh.riderHead.setColorAt(i, this.riderColor.setHex(0xffffff));
     }
 
     mesh.riderBody.count = n;
-    mesh.riderHead.count = this.riderGeom?.head ? n : 0;
+    mesh.riderHead.count = mesh.kind === "bumper" || this.riderGeom?.head ? n : 0;
     mesh.riderBody.instanceMatrix.needsUpdate = true;
     mesh.riderHead.instanceMatrix.needsUpdate = true;
     if (mesh.riderBody.instanceColor) mesh.riderBody.instanceColor.needsUpdate = true;
