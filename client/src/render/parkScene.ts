@@ -536,7 +536,7 @@ export class ParkScene {
   private readonly nightLights: ParkNightLights;
   private lastEntrance = -1;
   /** 0.137: smoothed on-screen pose per visitor (no heading snaps at eye height, gentle avoidance). */
-  private readonly walkerVis = new Map<number, { x: number; z: number; h: number; turn: number }>();
+  private readonly walkerVis = new Map<number, { x: number; z: number; h: number; turn: number; dist: number; speed: number }>();
   private readonly entranceFlags: THREE.InstancedMesh;
   private entranceFlagAnchors: { x: number; y: number; z: number; phase: number; color: number }[] = [];
   private readonly avoidGrid = new Map<number, number[]>();
@@ -1481,7 +1481,7 @@ export class ParkScene {
    * a gentle push away from neighbours and from the player in "Zu Fuß", watchers face the habitat
    * or ride, queues shuffle and look around, and passers-by glance at (or wave to) the player.
    */
-  private visPose(walker: Walker, dt: number, player: THREE.Vector3 | null): { x: number; z: number; heading: number; wave: boolean; turn: number } {
+  private visPose(walker: Walker, dt: number, player: THREE.Vector3 | null): { x: number; z: number; heading: number; wave: boolean; turn: number; dist: number; speed: number } {
     const raw = this.walkerWorld(walker);
     let tx = raw.x;
     let tz = raw.z;
@@ -1517,10 +1517,10 @@ export class ParkScene {
             const dx = tx - other.x;
             const dz = tz - other.z;
             const d2 = dx * dx + dz * dz;
-            if (d2 > 0.36 || d2 < 1e-6) continue;
+            if (d2 > 0.52 || d2 < 1e-6) continue;
             const d = Math.sqrt(d2);
-            px += (dx / d) * (0.6 - d) * 0.5;
-            pz += (dz / d) * (0.6 - d) * 0.5;
+            px += (dx / d) * (0.72 - d) * 0.58;
+            pz += (dz / d) * (0.72 - d) * 0.58;
           }
         }
       }
@@ -1542,31 +1542,39 @@ export class ParkScene {
         }
       }
       const pl = Math.hypot(px, pz);
-      if (pl > 0.35) {
-        px *= 0.35 / pl;
-        pz *= 0.35 / pl;
+      if (pl > 0.42) {
+        px *= 0.42 / pl;
+        pz *= 0.42 / pl;
       }
       tx += px;
       tz += pz;
     }
     let vis = this.walkerVis.get(walker.id);
     if (!vis || Math.hypot(vis.x - tx, vis.z - tz) > 3) {
-      vis = { x: tx, z: tz, h: th, turn: 0 };
+      vis = { x: tx, z: tz, h: th, turn: 0, dist: 0, speed: 0 };
       this.walkerVis.set(walker.id, vis);
     } else {
       const safeDt = Math.max(0.001, Math.min(0.1, dt));
       const kp = 1 - Math.exp(-safeDt * 8.2);
       const kh = 1 - Math.exp(-safeDt * 5.4);
+      const prevX = vis.x;
+      const prevZ = vis.z;
       vis.x += (tx - vis.x) * kp;
       vis.z += (tz - vis.z) * kp;
-      let diff = th - vis.h;
+      const stepDist = Math.hypot(vis.x - prevX, vis.z - prevZ);
+      vis.dist += stepDist;
+      const instSpeed = stepDist / safeDt;
+      vis.speed += (instSpeed - vis.speed) * (1 - Math.exp(-safeDt * 7));
+      // When actually moving, gently align heading to true velocity so guests never slide sideways.
+      const moveHeading = stepDist > 0.004 && walker.state === "walk" ? Math.atan2(vis.x - prevX, vis.z - prevZ) : th;
+      let diff = moveHeading - vis.h;
       diff = Math.atan2(Math.sin(diff), Math.cos(diff));
       const stepH = diff * kh;
       vis.h += stepH;
-      const targetTurn = walker.state === "walk" ? Math.max(-0.14, Math.min(0.14, (stepH / safeDt) * 0.032)) : 0;
+      const targetTurn = walker.state === "walk" && vis.speed > 0.25 ? Math.max(-0.14, Math.min(0.14, (stepH / safeDt) * 0.032)) : 0;
       vis.turn += (targetTurn - vis.turn) * (1 - Math.exp(-safeDt * 7));
     }
-    return { x: vis.x, z: vis.z, heading: vis.h, wave, turn: vis.turn };
+    return { x: vis.x, z: vis.z, heading: vis.h, wave, turn: vis.turn, dist: vis.dist, speed: vis.speed };
   }
 
   private paintWalkers(dt = 0.016): void {
@@ -1644,9 +1652,10 @@ export class ParkScene {
       this.dummy.updateMatrix();
       if (this.externalVisitors) {
         const variant = personVariantIndex(walker.id);
-        const cadence = isEnergetic ? 1.18 : (wSeed % 5 === 0 ? 0.84 : 1.0);
+        const cadence = isEnergetic ? 1.14 : (wSeed % 5 === 0 ? 0.88 : 1.0);
+        const actuallyMoving = walker.state === "walk" && at.speed > 0.18;
         const cycles = (walker.speed * PARK_TILE / walkCycleDistance(wHeight)) * cadence;
-        let logical: string = walker.state === "walk" ? (isEnergetic && wSeed % 2 === 0 ? "run" : "walk") : pose;
+        let logical: string = actuallyMoving ? (isEnergetic && wSeed % 2 === 0 && at.speed > 1.2 ? "run" : "walk") : walker.state === "walk" ? "idle" : pose;
         let phase = this.time * cycles + walker.id * 0.37;
         if (logical === "idle") {
           phase = this.time * 0.3 + walker.id * 0.37;

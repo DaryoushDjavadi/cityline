@@ -2414,6 +2414,93 @@ export function buildStreetPlanterGeometry(): THREE.BufferGeometry {
   ]);
 }
 
+/** 0.161: Low trimmed Parkschild boxwood garden hedge with stone curb & subtle blossoms. */
+export function buildYardHedgeGeometry(): THREE.BufferGeometry {
+  return compose([
+    box(0, 0.06, 0, 2.18, 0.12, 0.56, 0xd4c8b2),
+    box(0, 0.34, 0, 2.08, 0.44, 0.44, 0x3f713b),
+    { shape: "sphere", x: -0.68, y: 0.52, z: 0.02, sx: 0.34, sy: 0.22, sz: 0.26, color: 0x4f8446 },
+    { shape: "sphere", x: 0.0, y: 0.55, z: -0.02, sx: 0.38, sy: 0.24, sz: 0.28, color: 0x568c4a },
+    { shape: "sphere", x: 0.68, y: 0.52, z: 0.02, sx: 0.34, sy: 0.22, sz: 0.26, color: 0x487d41 },
+    { shape: "sphere", x: -0.52, y: 0.64, z: 0.14, sx: 0.075, sy: 0.075, sz: 0.075, color: 0xf2b33d },
+    { shape: "sphere", x: 0.24, y: 0.66, z: 0.12, sx: 0.07, sy: 0.07, sz: 0.07, color: 0xf5ecd6 },
+    { shape: "sphere", x: 0.72, y: 0.62, z: -0.1, sx: 0.07, sy: 0.07, sz: 0.07, color: 0xd84b3a },
+  ]);
+}
+
+/** 0.161: Charming warm-cream residential picket fence segment with timber corner posts. */
+export function buildYardFenceGeometry(): THREE.BufferGeometry {
+  const parts: Part[] = [
+    box(-1.02, 0.32, 0, 0.14, 0.64, 0.14, 0x8b6946),
+    box(1.02, 0.32, 0, 0.14, 0.64, 0.14, 0x8b6946),
+    box(0, 0.19, 0, 2.04, 0.07, 0.07, 0xeae0cb),
+    box(0, 0.44, 0, 2.04, 0.07, 0.07, 0xeae0cb),
+  ];
+  for (let i = -3; i <= 3; i += 1) {
+    const px = i * 0.28;
+    parts.push(box(px, 0.3, 0.02, 0.11, 0.52, 0.055, 0xf6eedc));
+    parts.push({ shape: "cone", x: px, y: 0.6, z: 0.02, sx: 0.075, sy: 0.1, sz: 0.055, color: 0xf6eedc });
+  }
+  return compose(parts);
+}
+
+/** 0.161: Low stone-edged residential/shop flowerbed with lush foliage and warm blossoms. */
+export function buildYardFlowerbedGeometry(): THREE.BufferGeometry {
+  return compose([
+    box(0, 0.11, 0, 1.72, 0.22, 0.62, 0xcabfa8),
+    box(0, 0.18, 0, 1.54, 0.14, 0.46, 0x5c4632),
+    { shape: "sphere", x: -0.48, y: 0.3, z: 0.02, sx: 0.28, sy: 0.18, sz: 0.22, color: 0x45793e },
+    { shape: "sphere", x: 0.0, y: 0.33, z: -0.02, sx: 0.32, sy: 0.2, sz: 0.24, color: 0x568d4a },
+    { shape: "sphere", x: 0.48, y: 0.3, z: 0.03, sx: 0.28, sy: 0.18, sz: 0.22, color: 0x4c8243 },
+    { shape: "sphere", x: -0.52, y: 0.43, z: 0.05, sx: 0.09, sy: 0.09, sz: 0.09, color: 0xd84b3a },
+    { shape: "sphere", x: -0.16, y: 0.46, z: 0.06, sx: 0.09, sy: 0.09, sz: 0.09, color: 0xf2b33d },
+    { shape: "sphere", x: 0.18, y: 0.45, z: -0.06, sx: 0.085, sy: 0.085, sz: 0.085, color: 0xf6eedb },
+    { shape: "sphere", x: 0.5, y: 0.43, z: 0.04, sx: 0.09, sy: 0.09, sz: 0.09, color: 0xf2b33d },
+  ]);
+}
+
+/** 0.161: Gentle lakeside & sheltered-cove cattail reed cluster. */
+export function buildShoreReedGeometry(): THREE.BufferGeometry {
+  return compose([
+    { shape: "cone", x: 0, y: 0.62, z: 0, sx: 0.07, sy: 1.28, sz: 0.07, color: 0x6a8b46 },
+    { shape: "cyl", x: 0, y: 0.96, z: 0, sx: 0.085, sy: 0.26, sz: 0.085, color: 0x5c3c24 },
+    { shape: "cone", x: 0.16, y: 0.52, z: 0.1, sx: 0.065, sy: 1.08, sz: 0.065, color: 0x7b9c52, rz: -0.18, rx: 0.12 },
+    { shape: "cyl", x: 0.24, y: 0.82, z: 0.16, sx: 0.08, sy: 0.24, sz: 0.08, color: 0x533520, rz: -0.18, rx: 0.12 },
+    { shape: "cone", x: -0.15, y: 0.56, z: -0.08, sx: 0.065, sy: 1.16, sz: 0.065, color: 0x5c7d3c, rz: 0.16, rx: -0.1 },
+    { shape: "cyl", x: -0.22, y: 0.88, z: -0.12, sx: 0.08, sy: 0.24, sz: 0.08, color: 0x614026, rz: 0.16, rx: -0.1 },
+    { shape: "cone", x: 0.06, y: 0.42, z: -0.16, sx: 0.06, sy: 0.88, sz: 0.06, color: 0x86a45c, rx: -0.24 },
+    { shape: "cone", x: -0.1, y: 0.44, z: 0.16, sx: 0.06, sy: 0.92, sz: 0.06, color: 0x6e8f48, rx: 0.22, rz: 0.1 },
+  ]);
+}
+
+/** 0.161: Small handcrafted lakeside/cove wooden pier extending along +Z with two rope-wrapped bollards. */
+export function buildShorePierGeometry(): THREE.BufferGeometry {
+  const parts: Part[] = [
+    // Longitudinal stringers under deck
+    box(-0.72, -0.04, 0.9, 0.16, 0.14, 4.1, 0x6e5436),
+    box(0.72, -0.04, 0.9, 0.16, 0.14, 4.1, 0x6e5436),
+    // Six sturdy timber pilings reaching well into the lakebed
+    { shape: "cyl", x: -0.78, y: -0.7, z: -0.7, sx: 0.16, sy: 1.45, sz: 0.16, color: 0x56422c },
+    { shape: "cyl", x: 0.78, y: -0.7, z: -0.7, sx: 0.16, sy: 1.45, sz: 0.16, color: 0x56422c },
+    { shape: "cyl", x: -0.78, y: -0.7, z: 1.0, sx: 0.16, sy: 1.45, sz: 0.16, color: 0x523f2a },
+    { shape: "cyl", x: 0.78, y: -0.7, z: 1.0, sx: 0.16, sy: 1.45, sz: 0.16, color: 0x523f2a },
+    { shape: "cyl", x: -0.78, y: -0.7, z: 2.65, sx: 0.18, sy: 1.45, sz: 0.18, color: 0x4e3c28 },
+    { shape: "cyl", x: 0.78, y: -0.7, z: 2.65, sx: 0.18, sy: 1.45, sz: 0.18, color: 0x4e3c28 },
+    // Two mooring bollards rising above the water end with coiled rope collars
+    { shape: "cyl", x: -0.78, y: 0.34, z: 2.65, sx: 0.19, sy: 0.62, sz: 0.19, color: 0x866846 },
+    { shape: "cyl", x: -0.78, y: 0.48, z: 2.65, sx: 0.22, sy: 0.11, sz: 0.22, color: 0xcbb382 },
+    { shape: "cyl", x: 0.78, y: 0.34, z: 2.65, sx: 0.19, sy: 0.62, sz: 0.19, color: 0x7e6141 },
+    { shape: "cyl", x: 0.78, y: 0.48, z: 2.65, sx: 0.22, sy: 0.11, sz: 0.22, color: 0xcbb382 },
+  ];
+  // Eight weathered timber deck planks
+  for (let i = 0; i < 8; i += 1) {
+    const pz = -0.95 + i * 0.54;
+    const col = i % 2 === 0 ? 0x9c7b55 : 0x8f6f4b;
+    parts.push(box(0, 0.08, pz, 2.02, 0.11, 0.46, col));
+  }
+  return compose(parts);
+}
+
 /** Soft whitewater strip for shoreline surf (scaled/rotated per instance). */
 export function buildFoamGeometry(): THREE.BufferGeometry {
   return compose([

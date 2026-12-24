@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.161.0",
+    at: "24. Dez 2026, 01:21 Uhr",
+    title: "Freie Stromleitungen über Straßen, flüssige Zebrastreifen-NPCs, Vorgärten & Uferdetails",
+    items: [
+      "Stromleitungen ohne Pfosten auf der Fahrbahn: Querende Leitungen über Straßen, Kreuzungen und Brücken überspannen die Fahrbahn jetzt frei und hoch über Autos und LKWs — ohne einen einzigen Strommast auf dem Asphalt. Entlang von Straßen stehen Masten strikt auf dem äußeren Grünstreifen jenseits des Bordsteins.",
+      "Flüssige Zebrastreifen-Übergänge & besseres NPC-Verhalten: Der abrupte Gehweg-Sprung an Kreuzungen (das frühere „Nach-vorne-Schieben“ auf den ersten Metern vor dem Zebrastreifen) ist behoben — Fußgänger folgen jetzt durchgehenden Gehweg- und Ecken-Wegpunkten, bremsen bei herannahenden Autos am Bordstein ab, weichen einander sanft seitlich aus und koppeln ihren Walk-Cycle in Stadt und Park direkt an die echte Laufdistanz.",
+      "Wohn- & Gewerbe-Vorgärten: Häuser, Stadthäuser und kleine Läden erhalten liebevolle Parkschild-Vorgärten mit geschnittenen Buchsbaumhecken, warmen Holzzäunen und steingefassten Blumenbeeten — strikt innerhalb des eigenen Grundstücks und gebatcht als InstancedMesh.",
+      "See- & Uferdetails: Ruhige Binnenseen und geschützte Buchten werden jetzt von Rohrkolben-Schilfbüscheln, abgerundeten Ufersteinen und vereinzelten kleinen Holzstegen mit zwei tauumwickelten Pollern gesäumt — harmonisch abgestimmt auf alle fünf Biome.",
+    ],
+  },
+  {
     version: "0.160.0",
     at: "24. Dez 2026, 00:59 Uhr",
     title: "Nacht-Renderer-Stabilität, synchrones Park-Klima & grüne Testsuiten",
