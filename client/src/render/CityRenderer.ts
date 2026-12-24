@@ -82,6 +82,7 @@ import { MonorailLayer, type PassengerView } from "./monorailLayer.ts";
 import { gfxProfile, loadGfxPreset, type GfxPreset, type GfxProfile } from "./quality.ts";
 import {
   buildBoatGeometry,
+  compose,
   buildCarModels,
   buildCraneGeometry,
   buildWheelRimGeometry,
@@ -521,9 +522,14 @@ export class CityRenderer {
   private birthSlots: { mesh: THREE.InstancedMesh; slot: number; x: number; y: number; z: number; rotY: number; color: number; cell: number; base: number }[] = [];
   private traffic: Uint8Array<ArrayBufferLike> = new Uint8Array(CAP);
   private readonly planes: THREE.InstancedMesh;
+  private readonly planesGrounded: THREE.InstancedMesh;
+  private readonly planeNavLights: THREE.InstancedMesh;
   private readonly cargoBoats: THREE.InstancedMesh;
   private readonly fishBoats: THREE.InstancedMesh;
   private readonly ferryBoats: THREE.InstancedMesh;
+  private readonly sailBoats: THREE.InstancedMesh;
+  private readonly roadEndCaps: THREE.InstancedMesh;
+  private readonly grassWindTime = { value: 0 };
   private readonly cranes: THREE.InstancedMesh;
   private readonly wheelRims: THREE.InstancedMesh;
   private wheelCells: number[] = [];
@@ -543,7 +549,7 @@ export class CityRenderer {
   private harborWakeTimer = 0;
   private lastNightAmt = 0;
   private flights: Flight[] = [];
-  private boats: { cell: number; phase: number; kind: "cargo" | "fish" | "ferry"; lane: number; docked?: boolean }[] = [];
+  private boats: { cell: number; phase: number; kind: "cargo" | "fish" | "ferry" | "sail"; lane: number; docked?: boolean }[] = [];
   private flightTime = 0;
   private foamCells: number[] = [];
   private landMap: THREE.DataTexture | null = null;
@@ -779,11 +785,33 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.upgradeGarages = mesh(buildUpgradeGarageGeometry(), streetFurnMat, 400);
     this.upgradeGreenhouses = mesh(buildUpgradeGreenhouseGeometry(), streetFurnMat, 400);
     this.upgradeSites = mesh(buildUpgradeSiteGeometry(), streetFurnMat, 200);
-    this.planes = mesh(buildPlaneGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.12 }), 24);
-    const boatMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.12 });
+    const planeMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.16 });
+    this.planes = mesh(buildPlaneGeometry(false), planeMat, 24);
+    this.planesGrounded = mesh(buildPlaneGeometry(true), planeMat, 24);
+    this.planeNavLights = mesh(
+      new THREE.SphereGeometry(0.16, 6, 5),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }),
+      128,
+    );
+    this.planeNavLights.renderOrder = 3;
+    const boatMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.48, metalness: 0.12 });
+    boatMat.onBeforeCompile = (shader) => {
+      nightWindowCompile(shader);
+      shader.uniforms.uNightWindows = this.windowNight;
+    };
+    boatMat.customProgramCacheKey = () => "cityline-boat-night-win";
     this.cargoBoats = mesh(buildBoatGeometry("cargo"), boatMat, 16);
     this.fishBoats = mesh(buildBoatGeometry("fish"), boatMat, 16);
     this.ferryBoats = mesh(buildBoatGeometry("ferry"), boatMat, 12);
+    this.sailBoats = mesh(buildBoatGeometry("sail"), boatMat, 16);
+    // Rounded cul-de-sac / turnaround cap for isolated road cells (matches Kenney asphalt + pale sidewalk rim)
+    {
+      const capGeo = compose([
+        { shape: "cyl", x: 0, y: 0.07, z: 0, sx: CELL_SIZE * 0.46, sy: 0.14, sz: CELL_SIZE * 0.46, color: 0xc8c6be },
+        { shape: "cyl", x: 0, y: 0.12, z: 0, sx: CELL_SIZE * 0.36, sy: 0.08, sz: CELL_SIZE * 0.36, color: 0x7e838a },
+      ]);
+      this.roadEndCaps = mesh(capGeo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, metalness: 0.04 }), 320);
+    }
     this.cranes = mesh(buildCraneGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.18 }), 8);
     this.wheelRims = mesh(buildWheelRimGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.12 }), 4);
     this.noticeBoard = new THREE.Mesh(
@@ -805,7 +833,24 @@ gl_Position = projectionMatrix * mvPosition;`,
       420,
     );
     this.foam.renderOrder = 2;
-    this.tufts = mesh(buildGrassTuftGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }), 400);
+    const tuftMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0, side: THREE.DoubleSide });
+    tuftMat.onBeforeCompile = (shader) => {
+      shader.uniforms.uWindTime = this.grassWindTime;
+      shader.vertexShader = shader.vertexShader
+        .replace("#include <common>", "#include <common>\nuniform float uWindTime;")
+        .replace(
+          "#include <begin_vertex>",
+          `#include <begin_vertex>
+           #ifdef USE_INSTANCING
+           vec3 instP = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
+           float sway = sin(uWindTime * 1.9 + instP.x * 0.24 + instP.z * 0.19) * 0.11 * max(0.0, position.y);
+           transformed.x += sway;
+           transformed.z += sway * 0.55;
+           #endif`,
+        );
+    };
+    tuftMat.customProgramCacheKey = () => "cityline-grass-tuft-sway";
+    this.tufts = mesh(buildGrassTuftGeometry(), tuftMat, 1600);
     const wakeTexCanvas = document.createElement("canvas");
     wakeTexCanvas.width = 64;
     wakeTexCanvas.height = 64;
@@ -997,6 +1042,8 @@ gl_Position = projectionMatrix * mvPosition;`,
       this.cargoBoats,
       this.fishBoats,
       this.ferryBoats,
+      this.sailBoats,
+      this.roadEndCaps,
       this.cranes,
       this.wheelRims,
       this.wakes,
@@ -1039,6 +1086,8 @@ gl_Position = projectionMatrix * mvPosition;`,
       this.upgradeGreenhouses,
       this.upgradeSites,
       this.planes,
+      this.planesGrounded,
+      this.planeNavLights,
       this.rain,
       this.rainRipples,
     );
@@ -1274,6 +1323,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     let pipes = 0;
     let lakes = 0;
     let tufts = 0;
+    let roadEndCaps = 0;
     let beachStoneCount = 0;
     let beachGrassCount = 0;
     let beachPilingCount = 0;
@@ -1322,11 +1372,22 @@ gl_Position = projectionMatrix * mvPosition;`,
         const gy = this.heightOf(index);
         if (this.roadTilesReady) {
           // Follows the terrain triangles through the four shared grid corners: no step at seams on slopes.
-          const choice = chooseRoadTile(mask);
-          const deform = roadTileDeform(roadCellCorners(city, x, y), choice.quarterTurns, gy + ROAD_SURFACE);
-          this.putRoadTile(choice, world.x, gy + ROAD_TILE_LIFT, world.z, deform);
           const rCorners = roadCellCorners(city, x, y);
           const bits = (mask & 1 ? 1 : 0) + (mask & 2 ? 1 : 0) + (mask & 4 ? 1 : 0) + (mask & 8 ? 1 : 0);
+          if (bits === 0 && roadEndCaps < this.roadEndCaps.instanceMatrix.count) {
+            // Isolated single road cell: clean rounded roundabout / cul-de-sac disc instead of a cut-off stub.
+            const cy = roadSurfaceAt(rCorners, 0, 0) - 0.14;
+            this.put(this.roadEndCaps, roadEndCaps, world.x, cy, world.z, 1, 1, 1, 0, 0xffffff);
+            roadEndCaps += 1;
+            if (curbs < this.curbs.instanceMatrix.count) {
+              this.put(this.curbs, curbs, world.x, cy + 0.02, world.z, 0.001, 0.001, 0.001, 0, 0xd4cec2);
+            }
+          } else {
+            const choice = chooseRoadTile(mask);
+            const deform = roadTileDeform(rCorners, choice.quarterTurns, gy + ROAD_SURFACE);
+            this.putRoadTile(choice, world.x, gy + ROAD_TILE_LIFT, world.z, deform);
+
+          }
           if ((mask === 0b0101 || mask === 0b1010) && (x + y) % 4 === 0) {
             const east = mask === 0b1010;
             const px = east ? 0 : 3.4;
@@ -1707,14 +1768,27 @@ gl_Position = projectionMatrix * mvPosition;`,
             const oz = ((scatter(x, y + 11) % 9) - 4) * 0.55;
             this.placeRock(x, y, tx + ox, tz + oz, city, biome, rockTint, true);
           }
-        } else if (this.quality.level !== "low" && !cellFlattened(city, index) && cellH > 0.55 && !(biome === "alpine" && cellH > 4.2) && vegetationRoll(x + 2, y + 9, seed) < 36 && tufts < 400) {
-          const tuftTint =
-            biome === "arid" ? (oasisNear ? 0xa4d47c : 0xd8bc7c)
-            : biome === "alpine" ? 0xd8ece0
-            : biome === "tropical" ? 0xd4f4a8
-            : 0xffffff;
-          this.put(this.tufts, tufts, world.x + jx * 0.4, cityGroundY(city, world.x + jx * 0.4, world.z + jz * 0.4), world.z + jz * 0.4, 1.3, 1.1 + (canopy % 3) * 0.2, 1.3, (scatter(x, y) % 6) * 0.4, tuftTint);
-          tufts += 1;
+        } else if (!cellFlattened(city, index) && cellH > 0.22 && !(biome === "alpine" && cellH > 4.1)) {
+          const tuftCap = this.quality.level === "low" ? 360 : 1600;
+          const tuftChance = this.quality.level === "low" ? 34 : 68;
+          if (vegetationRoll(x + 2, y + 9, seed) < tuftChance && tufts < tuftCap) {
+            const tuftCount = this.quality.level === "low" ? 1 : 2 + (canopy % 2);
+            for (let ti = 0; ti < tuftCount && tufts < tuftCap; ti += 1) {
+              const h = scatter(x * 13 + ti * 7, y * 17 + ti * 11);
+              const ox = ((h % 11) - 5) * 0.68;
+              const oz = (((h >>> 4) % 11) - 5) * 0.68;
+              const tx = world.x + ox;
+              const tz = world.z + oz;
+              const sc = 1.15 + ((h >>> 8) % 5) * 0.16;
+              const tuftTint =
+                biome === "arid" ? (oasisNear ? 0xa4d47c : 0xd8bc7c)
+                : biome === "alpine" ? 0xd2e8d8
+                : biome === "tropical" ? 0xcdf09e
+                : (h % 9 === 0 ? 0xf2f4c4 : h % 3 === 0 ? 0xedf6d8 : 0xffffff);
+              this.put(this.tufts, tufts, tx, cityGroundY(city, tx, tz) - 0.02, tz, sc, sc * (0.95 + ((h >>> 11) % 3) * 0.15), sc, ((h >>> 13) % 12) * 0.52, tuftTint);
+              tufts += 1;
+            }
+          }
           if (vegetationRoll(x + 11, y + 5, seed) < stoneChance * 0.55) {
             this.placeRock(x, y, world.x + jx, world.z + jz, city, biome, rockTint, true);
           }
@@ -1871,7 +1945,8 @@ gl_Position = projectionMatrix * mvPosition;`,
     for (const [key, instances] of this.rockMeshes) this.finish(instances, this.rockSlots.get(key) ?? 0);
     this.finish(this.stones, 0);
     this.finish(this.lakes, lakes);
-    this.finish(this.tufts, this.quality.level === "low" ? 0 : tufts);
+    this.finish(this.tufts, tufts);
+    this.finish(this.roadEndCaps, roadEndCaps);
     this.finish(this.beachStones, beachStoneCount);
     this.finish(this.beachGrass, this.quality.level === "low" ? 0 : beachGrassCount);
     this.finish(this.beachPilings, beachPilingCount);
@@ -2060,6 +2135,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.cityWind.value = this.seaTime;
     this.fountains.update(this.seaTime, this.renderer.domElement.height || 800);
     this.seaMaterial.uniforms.uTime.value = this.seaTime;
+    this.grassWindTime.value = this.seaTime;
     this.zooTime += dt;
     this.zoo.update(this.zooTime);
     this.badgeTime += dt;
@@ -3534,7 +3610,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     const extras = [
       this.curbs, this.asphalt, this.corners, this.cornerCurbs, this.buildings, this.roofs,
       this.services, this.poles, this.pipeMesh, this.stones, this.people, this.planes, this.lampPoles,
-      this.cargoBoats, this.fishBoats, this.ferryBoats, this.cranes, this.tufts, this.wheelRims,
+      this.cargoBoats, this.fishBoats, this.ferryBoats, this.sailBoats, this.planesGrounded, this.cranes, this.tufts, this.wheelRims,
       this.yardHedges, this.yardFences, this.yardFlowers,
       this.backyardPatios, this.backyardTables, this.backyardBeds,
       this.backyardTrees, this.backyardSheds, this.backyardGrills,
@@ -3788,13 +3864,58 @@ gl_Position = projectionMatrix * mvPosition;`,
       if (!building) continue;
       if ((city.utility[index] & POWER_BIT) === 0) continue;
       if (glows >= 700) continue;
-      const height = this.heightOf(index) + (city.levels[index] > 0 ? 1.2 + city.levels[index] * 0.55 : 2.4);
-      const radius = city.services[index] === ServiceKind.Airport || city.services[index] === ServiceKind.Harbor ? 8 : city.levels[index] >= 5 ? 5.5 : 4.2;
+      const sk = city.services[index];
+      const baseH = this.heightOf(index);
+      if (sk === ServiceKind.Harbor) {
+        const dir = waterDir(city, x, y);
+        const facing = Math.atan2(dir.dx, dir.dy);
+        const hx = world.x + dir.dx * HARBOR_SEA_PUSH;
+        const hz = world.z + dir.dy * HARBOR_SEA_PUSH;
+        const cs = Math.cos(facing);
+        const sn = Math.sin(facing);
+        // Warm harbor lanterns along quay & pier + lighthouse lantern room
+        const harborLights: readonly [number, number, number, number, number][] = [
+          [3.45, 5.4, -0.55, 5.2, 0xffe6a0],  // Lighthouse lantern room
+          [-4.2, 3.05, 1.45, 3.8, 0xffc872],  // Quay west lantern
+          [4.2, 3.05, 1.45, 3.8, 0xffc872],   // Quay east lantern
+          [-2.35, 3.05, 8.6, 3.6, 0xffc872],  // Pier mid lantern
+          [2.35, 3.05, 11.4, 3.6, 0xffc872],  // Pier head lantern
+        ];
+        for (const [lx, ly, lz, rad, col] of harborLights) {
+          if (glows >= 700) break;
+          const gx = hx + lx * cs + lz * sn;
+          const gz = hz - lx * sn + lz * cs;
+          this.put(this.nightGlows, glows++, gx, baseH + ly, gz, rad, rad * 0.85, rad, 0, col);
+        }
+        if (pools < 540) {
+          this.put(this.lampPools, pools++, hx, baseH + 0.16, hz, 26, 1, 26, 0, 0xffd288);
+        }
+        continue;
+      }
+      if (sk === ServiceKind.Airport) {
+        // Warm terminal interior glow, ATC tower cab glow & runway approach lights
+        const airportLights: readonly [number, number, number, number, number][] = [
+          [-2.4, 2.2, 3.4, 7.2, 0xffe098],   // Terminal departure hall
+          [2.85, 6.3, 3.15, 4.4, 0xffe8b4],  // ATC glass control cab
+          [-7.55, 0.55, 0.15, 3.2, 0x48f084], // Green runway threshold
+          [9.85, 0.55, 0.15, 3.2, 0xff5242],  // Red runway end
+          [-8.6, 0.55, 0.15, 3.6, 0xfff0c0],  // West approach light bar
+        ];
+        for (const [lx, ly, lz, rad, col] of airportLights) {
+          if (glows >= 700) break;
+          this.put(this.nightGlows, glows++, world.x + lx, baseH + ly, world.z + lz, rad, rad * 0.6, rad, 0, col);
+        }
+        if (pools < 540) {
+          this.put(this.lampPools, pools++, world.x, baseH + 0.16, world.z, 28, 1, 28, 0, 0xffe2a4);
+        }
+        continue;
+      }
+      const height = baseH + (city.levels[index] > 0 ? 1.2 + city.levels[index] * 0.55 : 2.4);
+      const radius = city.levels[index] >= 5 ? 5.5 : 4.2;
       this.put(this.nightGlows, glows, world.x, height, world.z, radius * 1.15, radius * 0.5, radius * 1.15, 0, 0xffe2b0);
       glows += 1;
-      const hub = city.services[index] === ServiceKind.Airport || city.services[index] === ServiceKind.Harbor;
-      if (pools < 540 && (hub || city.levels[index] >= 3)) {
-        this.put(this.lampPools, pools, world.x, this.heightOf(index) + 0.14, world.z, hub ? 24 : 12, 1, hub ? 24 : 12, 0, hub ? 0xffe6b2 : 0xffc66e);
+      if (pools < 540 && city.levels[index] >= 3) {
+        this.put(this.lampPools, pools, world.x, baseH + 0.14, world.z, 12, 1, 12, 0, 0xffc66e);
         pools += 1;
       }
     }
@@ -3904,7 +4025,11 @@ gl_Position = projectionMatrix * mvPosition;`,
       }
       this.flights.push(kept.get(`${cell}:park`) ?? { cell, phase: 0, parked: true, x: 0, y: 0, z: 0, rotY: 0 });
     }
-    if (this.flights.length === 0) this.finish(this.planes, 0);
+    if (this.flights.length === 0) {
+      this.finish(this.planes, 0);
+      this.finish(this.planesGrounded, 0);
+      this.finish(this.planeNavLights, 0);
+    }
   }
 
   private syncBoats(city: CityState): void {
@@ -3914,14 +4039,16 @@ gl_Position = projectionMatrix * mvPosition;`,
     }
       const cargoN = this.quality.level === "low" ? 1 : this.quality.level === "medium" ? 2 : 3;
       const busy = Math.min(3, Math.floor(this.population / 900));
-      const fishN = this.quality.level === "low" ? 0 : (this.quality.level === "medium" ? 1 : 2) + busy;
+      const fishN = this.quality.level === "low" ? 1 : (this.quality.level === "medium" ? 1 : 2) + busy;
       const ferryN = this.quality.level === "low" ? 0 : 1;
+      const sailN = this.quality.level === "low" ? 1 : 2;
       this.boats = [];
       for (const cell of harbors) {
         this.boats.push({ cell, phase: 0, kind: "cargo", lane: 0, docked: true });
         for (let i = 0; i < cargoN; i += 1) this.boats.push({ cell, phase: i * 7.5, kind: "cargo", lane: i + 1 });
         for (let i = 0; i < fishN; i += 1) this.boats.push({ cell, phase: i * 5.2 + 1.4, kind: "fish", lane: i });
         for (let i = 0; i < ferryN; i += 1) this.boats.push({ cell, phase: 3.2, kind: "ferry", lane: 0 });
+        for (let i = 0; i < sailN; i += 1) this.boats.push({ cell, phase: i * 9.3 + 2.6, kind: "sail", lane: i + 2 });
       }
   }
 
@@ -3930,6 +4057,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       this.finish(this.cargoBoats, 0);
       this.finish(this.fishBoats, 0);
       this.finish(this.ferryBoats, 0);
+      this.finish(this.sailBoats, 0);
       this.finish(this.wakes, 0);
       this.finish(this.harborWakeRings, 0);
       this.finish(this.boatNavLights, 0);
@@ -3938,6 +4066,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     let cargo = 0;
     let fish = 0;
     let ferry = 0;
+    let sail = 0;
     let wakes = 0;
     let navLights = 0;
     const low = this.quality.level === "low";
@@ -3947,18 +4076,33 @@ gl_Position = projectionMatrix * mvPosition;`,
     if (spawnWake) this.harborWakeTimer = 0;
 
     for (const boat of this.boats) {
+      const hullKind = boat.kind === "sail" ? "fish" : boat.kind;
       const pose = boatPose(this.shown, boat.cell, this.flightTime + boat.phase, boat.kind, boat.lane, boat.docked);
       // Hard reject: never draw a boat whose hull is still on land/beach.
       // Hard reject: oriented hull must be fully on water (bow follows the drawn rotation).
-      if (!waterFootprintClear(this.shown, pose.x, pose.z, boat.kind, Math.sin(pose.rotY), Math.cos(pose.rotY))) continue;
-      const mesh = boat.kind === "cargo" ? this.cargoBoats : boat.kind === "fish" ? this.fishBoats : this.ferryBoats;
-      const slot = boat.kind === "cargo" ? cargo : boat.kind === "fish" ? fish : ferry;
+      if (!waterFootprintClear(this.shown, pose.x, pose.z, hullKind, Math.sin(pose.rotY), Math.cos(pose.rotY))) continue;
+      const mesh =
+        boat.kind === "cargo" ? this.cargoBoats
+        : boat.kind === "fish" ? this.fishBoats
+        : boat.kind === "sail" ? this.sailBoats
+        : this.ferryBoats;
+      const slot =
+        boat.kind === "cargo" ? cargo
+        : boat.kind === "fish" ? fish
+        : boat.kind === "sail" ? sail
+        : ferry;
       const cap = boat.kind === "ferry" ? 12 : 16;
       if (slot >= cap) continue;
-      const scale = this.externalBoats ? 1 : boat.kind === "cargo" ? 1.58 : boat.kind === "ferry" ? 1.18 : 0.78;
+      const scale =
+        this.externalBoats ? 1
+        : boat.kind === "cargo" ? 1.52
+        : boat.kind === "ferry" ? 1.2
+        : boat.kind === "sail" ? 1.05
+        : 0.92;
       this.putEuler(mesh, slot, pose.x, pose.y, pose.z, scale, scale, scale, pose.rx, pose.rotY, pose.rz, 0xffffff);
       if (boat.kind === "cargo") cargo += 1;
       else if (boat.kind === "fish") fish += 1;
+      else if (boat.kind === "sail") sail += 1;
       else ferry += 1;
       const fx = Math.sin(pose.rotY);
       const fz = Math.cos(pose.rotY);
@@ -4025,6 +4169,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.finish(this.cargoBoats, cargo);
     this.finish(this.fishBoats, fish);
     this.finish(this.ferryBoats, ferry);
+    this.finish(this.sailBoats, sail);
     this.finish(this.wakes, low ? 0 : wakes);
     this.finish(this.harborWakeRings, ringCount);
     this.finish(this.boatNavLights, navLights);
@@ -4110,17 +4255,63 @@ gl_Position = projectionMatrix * mvPosition;`,
   private paintPlanes(): void {
     if (!this.shown) {
       this.finish(this.planes, 0);
+      this.finish(this.planesGrounded, 0);
+      this.finish(this.planeNavLights, 0);
       return;
     }
-    this.flights.forEach((flight, slot) => {
-      const pose = planePose(this.shown!, flight.cell, this.flightTime + flight.phase, flight.parked);
+    let air = 0;
+    let ground = 0;
+    let nav = 0;
+    const scale = 2.45;
+    for (const flight of this.flights) {
+      const t = this.flightTime + flight.phase;
+      const pose = planePose(this.shown, flight.cell, t, flight.parked);
       flight.x = pose.x;
       flight.y = pose.y;
       flight.z = pose.z;
       flight.rotY = pose.rotY;
-      this.put(this.planes, slot, pose.x, pose.y, pose.z, 2.45, 2.45, 2.45, pose.rotY, 0xffffff);
-    });
-    this.finish(this.planes, this.flights.length);
+      if (pose.grounded && ground < 24) {
+        this.putEuler(this.planesGrounded, ground++, pose.x, pose.y, pose.z, scale, scale, scale, pose.roll, pose.rotY, pose.pitch, 0xffffff);
+      } else if (air < 24) {
+        this.putEuler(this.planes, air++, pose.x, pose.y, pose.z, scale, scale, scale, pose.roll, pose.rotY, pose.pitch, 0xffffff);
+      }
+      // Aviation lights: steady port-red & starboard-green wingtip lights + double-flash white strobe + pulsing red beacon
+      if (nav + 5 <= 128) {
+        const cs = Math.cos(pose.rotY);
+        const sn = Math.sin(pose.rotY);
+        // Plane local +x is nose, +z is starboard, -z is port
+        const toW = (lx: number, ly: number, lz: number): [number, number, number] => [
+          pose.x + (lx * cs + lz * sn) * scale,
+          pose.y + ly * scale,
+          pose.z + (-lx * sn + lz * cs) * scale,
+        ];
+        const strobeCycle = (t * 0.85) % 1;
+        const strobeOn = strobeCycle < 0.08 || (strobeCycle > 0.14 && strobeCycle < 0.22);
+        const beaconOn = ((t * 0.95 + 0.35) % 1) < 0.18;
+        const navSize = this.lastNightAmt > 0.2 ? 1.55 : 1.05;
+        // Port wingtip red (-z)
+        const [px, py, pz] = toW(-0.34, 0.56, -3.28);
+        this.put(this.planeNavLights, nav++, px, py, pz, navSize, navSize, navSize, 0, 0xff2e24);
+        // Starboard wingtip green (+z)
+        const [sx, sy, sz] = toW(-0.34, 0.56, 3.28);
+        this.put(this.planeNavLights, nav++, sx, sy, sz, navSize, navSize, navSize, 0, 0x28eb62);
+        // Blinking white wingtip strobes
+        if (strobeOn) {
+          const st = navSize * 1.45;
+          this.put(this.planeNavLights, nav++, px, py + 0.22, pz, st, st, st, 0, 0xffffff);
+          this.put(this.planeNavLights, nav++, sx, sy + 0.22, sz, st, st, st, 0, 0xffffff);
+        }
+        // Pulsing red top fuselage anti-collision beacon
+        if (beaconOn) {
+          const [bx, by, bz] = toW(-0.2, 0.96, 0);
+          const bs = navSize * 1.3;
+          this.put(this.planeNavLights, nav++, bx, by, bz, bs, bs, bs, 0, 0xff3020);
+        }
+      }
+    }
+    this.finish(this.planes, air);
+    this.finish(this.planesGrounded, ground);
+    this.finish(this.planeNavLights, nav);
   }
 
   /** World centre of a grid cell. Cached and shared (read-only): called ~10× per car/pedestrian per frame. */
@@ -4278,7 +4469,8 @@ gl_Position = projectionMatrix * mvPosition;`,
     const surfaceOffset = useBridgePiece ? KENNEY_BRIDGE_DECK_SURFACE : KENNEY_ROAD_SURFACE;
     const deform = roadTileDeform(corners, choice.quarterTurns, center);
     this.putRoadTile(choice, x, center - surfaceOffset, z, deform);
-    if (!useBridgePiece) this.layBridgePillars(mask, x, z, corners);
+    // 0.169: Always place solid bridge piers under every bridge span so bridges visibly rest on piers in the water.
+    this.layBridgePillars(mask, x, z, corners);
     return this.layBridgeDetails(cellX, cellY, x, z, mask, corners, curbs, poles, cables);
   }
 
@@ -4315,18 +4507,22 @@ gl_Position = projectionMatrix * mvPosition;`,
         this.put(this.curbs, curbs, x + lx, sy + 0.18, z + lz, side.alongX ? railSpan : 0.36, 0.38, side.alongX ? 0.36 : railSpan, 0, stone);
         curbs += 1;
       }
-      // Continuous top steel handrail bar
+      // Continuous top steel handrail bar + mid-height safety rail for unmistakable bridge balustrade
       if (cables < this.cables.instanceMatrix.count) {
-        this.put(this.cables, cables, x + lx, sy + 0.86, z + lz, side.alongX ? railSpan : 0.12, 0.1, side.alongX ? 0.12 : railSpan, 0, iron);
+        this.put(this.cables, cables, x + lx, sy + 0.94, z + lz, side.alongX ? railSpan : 0.15, 0.12, side.alongX ? 0.15 : railSpan, 0, iron);
         cables += 1;
       }
-      // Three slender vertical railing posts along the span
-      for (const offset of [-3.4, 0, 3.4]) {
+      if (cables < this.cables.instanceMatrix.count) {
+        this.put(this.cables, cables, x + lx, sy + 0.58, z + lz, side.alongX ? railSpan : 0.1, 0.08, side.alongX ? 0.1 : railSpan, 0, 0x4b5560);
+        cables += 1;
+      }
+      // Five slender vertical railing balusters along the span
+      for (const offset of [-4.2, -2.1, 0, 2.1, 4.2]) {
         if (poles >= this.poles.instanceMatrix.count) break;
         const px = side.alongX ? offset : lx;
         const pz = side.alongX ? lz : offset;
         const py = roadSurfaceAt(corners, px, pz);
-        this.put(this.poles, poles, x + px, py + 0.52, z + pz, 0.14, 0.72, 0.14, 0, iron);
+        this.put(this.poles, poles, x + px, py + 0.56, z + pz, 0.15, 0.78, 0.15, 0, iron);
         poles += 1;
       }
       // Warm bridge lantern post with dark-iron cap on every 2nd bridge cell
@@ -5504,7 +5700,7 @@ const ROAD_TILE_LIFT = ROAD_SURFACE - KENNEY_ROAD_SURFACE;
 /** Procedural bridge deck box: centre = crest, height 0.16 → top crest+0.08. */
 const BRIDGE_DECK_TOP = 0.08;
 /** Bottom of bridge pillars (below the water plane at −0.14). */
-const PILLAR_BOTTOM = -0.6;
+const PILLAR_BOTTOM = -1.6;
 
 function bridgeCrest(city: CityState, index: number): number {
   if (!isBridge(city, index)) return ROAD_TOP;
@@ -5979,45 +6175,60 @@ function occupancyTexture(city: CityState): THREE.DataTexture {
   return texture;
 }
 
-function planePose(city: CityState, cell: number, time: number, parked = false): { x: number; y: number; z: number; rotY: number } {
+function planePose(
+  city: CityState,
+  cell: number,
+  time: number,
+  parked = false,
+): { x: number; y: number; z: number; rotY: number; pitch: number; roll: number; grounded: boolean } {
   const { x, y } = cellCoords(city, cell);
   const origin = cellToWorld(city, x, y);
   const gy = cellHeight(city, x, y);
   if (parked) {
-    return { x: origin.x + 2.6, y: gy + 0.62, z: origin.z - 3.15, rotY: 0.12 };
+    // Parked cleanly at the jetway/apron stand with landing gear touching the tarmac
+    return { x: origin.x - 4.8, y: gy + 1.05, z: origin.z - 3.3, rotY: 0.14, pitch: 0, roll: 0, grounded: true };
   }
   const cycle = 24;
   const t = ((time % cycle) + cycle) % cycle;
   let px = origin.x;
-  let py = gy + 1.35;
-  let pz = origin.z;
+  let py = gy + 1.05;
+  let pz = origin.z + 0.15;
   let vx = 1;
   let vz = 0;
+  let pitch = 0;
+  let roll = 0;
+  let grounded = false;
   if (t < 7) {
     const u = t / 7;
     const ease = (1 - u) * (1 - u);
     px = origin.x - 88 + u * 88;
-    py = gy + 0.95 + ease * 28;
+    py = gy + 1.05 + ease * 28;
     vx = 1;
+    pitch = u > 0.82 ? 0.08 : -0.07 * (1 - u);
+    grounded = u > 0.78;
   } else if (t < 11) {
     const u = (t - 7) / 4;
     px = origin.x + u * 8;
-    py = gy + 0.95;
+    py = gy + 1.05;
     vx = 1;
+    grounded = true;
   } else if (t < 19) {
     const u = (t - 11) / 8;
     const climb = u * u * (3 - 2 * u);
     px = origin.x + 8 + u * 108;
-    py = gy + 0.95 + climb * 36;
+    py = gy + 1.05 + climb * 36;
     vx = 1;
+    pitch = Math.sin(u * Math.PI) * 0.22;
+    grounded = u < 0.14;
   } else {
     const u = (t - 19) / 5;
     px = origin.x + 116 - u * 204;
     py = gy + 30;
     pz = origin.z - 16;
     vx = -1;
+    roll = Math.sin(u * Math.PI) * 0.18;
   }
-  return { x: px, y: py, z: pz, rotY: Math.atan2(vx, vz) - Math.PI / 2 };
+  return { x: px, y: py, z: pz, rotY: Math.atan2(vx, vz) - Math.PI / 2, pitch, roll, grounded };
 }
 
 
@@ -6036,13 +6247,13 @@ function isCivicSupply(kind: number): boolean {
   return kind !== ServiceKind.None && kind !== ServiceKind.Lamp && kind !== ServiceKind.Power && kind !== ServiceKind.Water && kind !== ServiceKind.TierparkPart;
 }
 
-const BOAT_SEA_Y = -0.22;
+const BOAT_SEA_Y = -0.34;
 
 function boatPose(
   city: CityState,
   cell: number,
   time: number,
-  kind: "cargo" | "fish" | "ferry",
+  kind: "cargo" | "fish" | "ferry" | "sail",
   lane = 0,
   docked = false,
 ): { x: number; y: number; z: number; rotY: number; rx: number; rz: number; speed: number } {
@@ -6051,8 +6262,9 @@ function boatPose(
   const step = waterDir(city, x, y);
   const wx = step.dx;
   const wz = step.dy;
+  const hullKind = kind === "sail" ? "fish" : kind;
   // Berth alongside the pier (shared layout: quay on the land cell, pier out over the water).
-  const berth = harborBerthFor(city, cell, kind, lane);
+  const berth = harborBerthFor(city, cell, hullKind, lane);
   const pierAlong = berth.along;
   const side = berth.side;
   const dockX = origin.x + wx * pierAlong + wz * side;
@@ -6063,10 +6275,32 @@ function boatPose(
   const roll = Math.cos(time * 1.08 + lane * 0.7 + cell * 0.3) * 0.068;
   // Bow direction for the hull check follows the drawn rotation.
   const keepSea = (px: number, pz: number, bowSea: boolean) =>
-    keepOnWater(city, px, pz, wx, wz, kind, bowSea ? 1 : -1);
-  if (docked || (kind !== "fish" && (((time % 36) + 36) % 36) / 36 < 0.02)) {
+    keepOnWater(city, px, pz, wx, wz, hullKind, bowSea ? 1 : -1);
+  if (docked || (kind !== "fish" && kind !== "sail" && (((time % 36) + 36) % 36) / 36 < 0.02)) {
     const kept = keepSea(dockX, dockZ, true);
     return { x: kept.x, y: BOAT_SEA_Y + bob * 0.45, z: kept.z, rotY: heading, rx: pitch * 0.35, rz: roll * 0.45, speed: 0 };
+  }
+  if (kind === "sail") {
+    const cycle = 30;
+    const t = (((time % cycle) + cycle) % cycle) / cycle;
+    const ang = t * Math.PI * 2;
+    const rxR = 16 + (lane % 3) * 5;
+    const rzR = 12 + (cell % 4) * 3;
+    const cx = origin.x + wx * 30 + wz * ((lane % 2 === 0 ? 1 : -1) * 14) + Math.cos(ang) * rxR;
+    const cz = origin.z + wz * 30 - wx * ((lane % 2 === 0 ? 1 : -1) * 14) + Math.sin(ang) * rzR;
+    const rot = Math.atan2(-Math.sin(ang) * rxR, Math.cos(ang) * rzR);
+    const kept = boatHullOnWater(city, cx, cz, Math.sin(rot), Math.cos(rot), "fish")
+      ? { x: cx, z: cz }
+      : keepOnWater(city, cx, cz, wx, wz, "fish");
+    return {
+      x: kept.x,
+      y: BOAT_SEA_Y + bob * 0.85,
+      z: kept.z,
+      rotY: rot,
+      rx: pitch * 0.7,
+      rz: roll * 1.15 + 0.08, // Gentle sail heel
+      speed: 0.75,
+    };
   }
   if (kind === "fish") {
     const cycle = 22;
@@ -6417,6 +6651,66 @@ function islandSurface(city: CityState): { ground: THREE.BufferGeometry; plot: T
       pointZ[y * cols + x] += (land === 1 ? lz : wz) * k;
     }
   }
+  // 0.169: 2-pass Laplacian shoreline smoothing on all non-pad water-adjacent vertices (both inland lakes & ocean)
+  // so jagged stair-step inland water edges flow into organic curves matching coastal beaches.
+  const isShoreVertex = new Uint8Array(cols * rows);
+  for (let y = 1; y < rows - 1; y += 1) {
+    for (let x = 1; x < cols - 1; x += 1) {
+      let lCount = 0;
+      let pad = false;
+      for (const [dx, dy] of [[-1, -1], [0, -1], [-1, 0], [0, 0]] as const) {
+        if (landHere(x + dx, y + dy)) {
+          lCount += 1;
+          if (cellFlattened(city, (y + dy) * city.width + (x + dx))) pad = true;
+        }
+      }
+      if (!pad && lCount > 0 && lCount < 4) isShoreVertex[y * cols + x] = 1;
+    }
+  }
+  const tmpX = new Float32Array(cols * rows);
+  const tmpZ = new Float32Array(cols * rows);
+  for (let pass = 0; pass < 2; pass += 1) {
+    tmpX.set(pointX);
+    tmpZ.set(pointZ);
+    for (let y = 1; y < rows - 1; y += 1) {
+      for (let x = 1; x < cols - 1; x += 1) {
+        const idx = y * cols + x;
+        if (!isShoreVertex[idx]) continue;
+        let sx = 0;
+        let sz = 0;
+        let cnt = 0;
+        for (const [nx, ny] of [[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]] as const) {
+          const ni = ny * cols + nx;
+          if (isShoreVertex[ni]) {
+            sx += tmpX[ni]!;
+            sz += tmpZ[ni]!;
+            cnt += 1;
+          }
+        }
+        if (cnt >= 2) {
+          pointX[idx] = tmpX[idx]! * 0.68 + (sx / cnt) * 0.32;
+          pointZ[idx] = tmpZ[idx]! * 0.68 + (sz / cnt) * 0.32;
+        }
+      }
+    }
+  }
+  // 0.169: Detect diagonal "hourglass" (Sanduhr) corners where 2 diagonal land cells touch across 2 diagonal water cells.
+  const isHourglass = new Uint8Array(cols * rows);
+  for (let y = 1; y < rows - 1; y += 1) {
+    for (let x = 1; x < cols - 1; x += 1) {
+      const nw = landHere(x - 1, y - 1);
+      const ne = landHere(x, y - 1);
+      const sw = landHere(x - 1, y);
+      const se = landHere(x, y);
+      if ((nw && se && !ne && !sw) || (ne && sw && !nw && !se)) {
+        let pad = false;
+        for (const [dx, dy] of [[-1, -1], [0, -1], [-1, 0], [0, 0]] as const) {
+          if (landHere(x + dx, y + dy) && cellFlattened(city, (y + dy) * city.width + (x + dx))) pad = true;
+        }
+        if (!pad) isHourglass[y * cols + x] = 1;
+      }
+    }
+  }
   // Smooth (per grid corner) normals for the land top: no faceted squares in the light.
   const smoothNormal = (vx: number, vy: number): [number, number, number] => {
     const hx = vertexHeight(city, Math.min(cols - 1, vx + 1), vy) - vertexHeight(city, Math.max(0, vx - 1), vy);
@@ -6438,11 +6732,11 @@ function islandSurface(city: CityState): { ground: THREE.BufferGeometry; plot: T
   const colors: number[] = [];
   const grass = new THREE.Color();
   const earth = new THREE.Color(
-    biome === "arid" ? 0xb86e42
-    : biome === "alpine" ? 0x7a7e82
-    : biome === "tropical" ? 0xb8763e
-    : biome === "archipelago" ? 0xc08448
-    : 0xc48442,
+    biome === "arid" ? 0xc69868
+    : biome === "alpine" ? 0x868c8e
+    : biome === "tropical" ? 0x9aa86e
+    : biome === "archipelago" ? 0xb8a87e
+    : 0x9fa874,
   );
   const earthDeep = new THREE.Color(
     biome === "arid" ? 0x8a4d2a
@@ -6627,6 +6921,21 @@ function islandSurface(city: CityState): { ground: THREE.BufferGeometry; plot: T
     for (let x = 0; x < city.width; x += 1) {
       if (!landHere(x, y)) continue;
       const corners = [y * cols + x, y * cols + x + 1, (y + 1) * cols + x + 1, (y + 1) * cols + x];
+      const spot = cellToWorld(city, x, y);
+      // Pull diagonal "hourglass" corners smoothly inward toward this cell's centre so no jagged pinch forms.
+      const cxP = [0, 0, 0, 0];
+      const czP = [0, 0, 0, 0];
+      for (let ci = 0; ci < 4; ci += 1) {
+        const ic = corners[ci]!;
+        let px = pointX[ic]!;
+        let pz = pointZ[ic]!;
+        if (isHourglass[ic]) {
+          px = px * 0.72 + spot.x * 0.28;
+          pz = pz * 0.72 + spot.z * 0.28;
+        }
+        cxP[ci] = px;
+        czP[ci] = pz;
+      }
       const h0 = vertexHeight(city, x, y);
       const h1 = vertexHeight(city, x + 1, y);
       const h2 = vertexHeight(city, x + 1, y + 1);
@@ -6636,8 +6945,8 @@ function islandSurface(city: CityState): { ground: THREE.BufferGeometry; plot: T
       const c2 = cornerTint(x + 1, y + 1, cc.clone());
       const c3 = cornerTint(x, y + 1, grass.clone());
       const n0 = smoothNormal(x, y), n1 = smoothNormal(x + 1, y), n2 = smoothNormal(x + 1, y + 1), n3 = smoothNormal(x, y + 1);
-      top(pointX[corners[0]], h0, pointZ[corners[0]], c0, pointX[corners[2]], h2, pointZ[corners[2]], c2, pointX[corners[1]], h1, pointZ[corners[1]], c1, [n0, n2, n1]);
-      top(pointX[corners[0]], h0, pointZ[corners[0]], c0, pointX[corners[3]], h3, pointZ[corners[3]], c3, pointX[corners[2]], h2, pointZ[corners[2]], c2, [n0, n3, n2]);
+      top(cxP[0]!, h0, czP[0]!, c0, cxP[2]!, h2, czP[2]!, c2, cxP[1]!, h1, czP[1]!, c1, [n0, n2, n1]);
+      top(cxP[0]!, h0, czP[0]!, c0, cxP[3]!, h3, czP[3]!, c3, cxP[2]!, h2, czP[2]!, c2, [n0, n3, n2]);
       const gx = [x, x + 1, x + 1, x];
       const gy = [y, y, y + 1, y + 1];
       const edges = [
@@ -6655,15 +6964,21 @@ function islandSurface(city: CityState): { ground: THREE.BufferGeometry; plot: T
         const sandy = nextIndex < 0 || ocean[nextIndex] === 1 || isBeach(city, y * city.width + x);
         anySandy ||= sandy;
         const ia = corners[edge.a]!, ib = corners[edge.b]!;
-        skirtN[e] = skirt(pointX[ia], edge.ha, pointZ[ia], pointX[ib], edge.hb, pointZ[ib], x, y, sandy, reach(gx[edge.a]!, gy[edge.a]!), reach(gx[edge.b]!, gy[edge.b]!), ia, ib);
+        skirtN[e] = skirt(
+          cxP[edge.a]!, edge.ha, czP[edge.a]!,
+          cxP[edge.b]!, edge.hb, czP[edge.b]!,
+          x, y, sandy,
+          reach(gx[edge.a]!, gy[edge.a]!), reach(gx[edge.b]!, gy[edge.b]!),
+          isHourglass[ia] ? -1 : ia,
+          isHourglass[ib] ? -1 : ib,
+        );
       }
       // Convex corners where two skirts meet: N&E at corner 1, E&S at 2, S&W at 3, W&N at 0.
       const hs = [h0, h1, h2, h3];
       for (const [e1, e2, c] of [[0, 1, 1], [1, 2, 2], [2, 3, 3], [3, 0, 0]] as const) {
         const na = skirtN[e1], nb = skirtN[e2];
         if (!na || !nb) continue;
-        const ic = corners[c]!;
-        cornerFan(pointX[ic], hs[c]!, pointZ[ic], na, nb, anySandy, reach(gx[c]!, gy[c]!));
+        cornerFan(cxP[c]!, hs[c]!, czP[c]!, na, nb, anySandy, reach(gx[c]!, gy[c]!));
       }
       const east = landHere(x + 1, y);
       const south = landHere(x, y + 1);

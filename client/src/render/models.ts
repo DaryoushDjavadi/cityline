@@ -2208,121 +2208,253 @@ function tvTowerParts(): Part[] {
 }
 
 function harborParts(): Part[] {
-  const stone = 0xc3c6c9;
-  const stoneDark = 0x9ea4ab;
-  const wood = 0xcf9e64;
-  const woodDark = 0x8f663c;
-  const steel = 0x3a4854;
+  const stone = 0xc5c8cb;
+  const stoneMid = 0xa2a8ae;
+  const stoneWet = 0x5d666b;
+  const wood = 0xcf9f66;
+  const woodDark = 0x7d5833;
+  const steel = 0x384652;
+  const fender = 0x262c32;
+  const lampPost = 0x2a333c;
+  const lampGlow = 0xffe49c;
   const parts: Part[] = [
-    // Massive stone & timber shore quay
-    box(0, 0.2, -0.35, 9.2, 0.42, 4.2, stone),
-    box(0, 0.44, -0.2, 8.8, 0.12, 3.8, stoneDark),
-    // Yellow/dark safety edge along the waterfront quay
-    box(0, 0.48, 1.68, 9.1, 0.1, 0.18, 0xe2b15a),
-    // Warm harbor warehouse & harbormaster office on land side
-    box(-2.4, 1.85, -0.65, 4.3, 2.7, 3.3, 0xf2e8d8),
-    ...pitch(0xb94a36, { width: 4.7, half: 1.72, wallTop: 3.2, eave: 0.34, angle: 0.5, x: -2.4, z: -0.65, ridgeColor: 0x7f2d20 }),
-    box(-3.15, 1.4, 1.04, 1.65, 1.9, 0.12, 0xd4dbe0), // Warehouse roller shutter
-    box(-1.2, 1.95, 1.04, 1.4, 1.05, 0.08, WIN),       // Harbormaster office window
-    box(-1.2, 1.05, 1.06, 0.78, 1.25, 0.1, 0x5c3a24),  // Office door
-    box(-2.4, 0.56, 1.38, 4.2, 0.22, 0.72, 0xa89b86),  // Loading apron
-    // Land-facing (-z) warehouse facade details so harbor looks great from 360°
-    box(-3.2, 1.45, -2.33, 1.45, 1.75, 0.1, 0x5c3a24),
-    box(-3.2, 2.45, -2.52, 1.75, 0.14, 0.52, 0x7f2d20),
-    box(-1.35, 1.85, -2.33, 1.25, 0.95, 0.08, WIN),
-    box(-2.4, 1.85, -2.32, 4.35, 0.16, 0.1, 0xd8cbb4),
-    // Red-and-white harbor lighthouse with lantern room
-    { shape: "cyl", x: 3.45, y: 2.65, z: -0.55, sx: 0.56, sy: 4.8, sz: 0.56, color: 0xf7f4ee },
-    { shape: "cyl", x: 3.45, y: 1.4, z: -0.55, sx: 0.62, sy: 0.45, sz: 0.62, color: 0xd23a2c },
-    { shape: "cyl", x: 3.45, y: 2.55, z: -0.55, sx: 0.6, sy: 0.45, sz: 0.6, color: 0xd23a2c },
-    { shape: "cyl", x: 3.45, y: 3.7, z: -0.55, sx: 0.58, sy: 0.45, sz: 0.58, color: 0xd23a2c },
-    { shape: "cyl", x: 3.45, y: 5.28, z: -0.55, sx: 0.48, sy: 0.62, sz: 0.48, color: 0xffe69c },
-    { shape: "cone", x: 3.45, y: 5.9, z: -0.55, sx: 0.68, sy: 0.68, sz: 0.68, color: 0xd23a2c },
-    // Long timber pier extending into +z (sea)
-    box(0, 0.28, 6.2, 5.2, 0.28, 12.2, wood),
-    box(0, 0.18, 11.8, 5.6, 0.18, 1.8, woodDark),
-    box(-2.45, 0.56, 5.9, 0.16, 0.42, 11.2, woodDark),
-    box(2.45, 0.56, 5.9, 0.16, 0.42, 11.2, woodDark),
-    // Sturdy steel crane portal pedestal at (-1.65, y=0..3.3, z=3.2) — animated slewing crane sits on top!
-    box(-2.45, 1.75, 2.45, 0.34, 3.0, 0.34, steel),
-    box(-0.85, 1.75, 2.45, 0.34, 3.0, 0.34, steel),
-    box(-2.45, 1.75, 3.95, 0.34, 3.0, 0.34, steel),
-    box(-0.85, 1.75, 3.95, 0.34, 3.0, 0.34, steel),
-    box(-1.65, 3.15, 3.2, 2.05, 0.34, 1.95, 0x4c5d6b),
-    { shape: "cyl", x: -1.65, y: 3.4, z: 3.2, sx: 0.68, sy: 0.26, sz: 0.68, color: 0x2f3b45 },
-    // Warm-colored container stacks & wooden cargo crates on quay and pier
-    box(1.55, 0.96, 3.2, 1.65, 1.08, 2.5, 0xc84a36),  // Terracotta container
-    box(1.55, 2.06, 3.2, 1.65, 1.08, 2.5, 0x35648c),  // Harbor blue container
-    box(1.55, 0.96, 6.4, 1.65, 1.08, 2.4, 0xdfac3e),  // Mustard container
-    box(1.55, 2.06, 6.4, 1.65, 1.08, 2.4, 0x3c7d55),  // Forest green container
-    box(-1.55, 0.88, 6.6, 1.5, 0.95, 2.2, 0xc84a36),
-    box(-1.45, 0.72, 9.2, 1.1, 0.68, 1.1, 0xb8864c),  // Wooden cargo crate
-    box(-0.35, 0.66, 9.5, 0.85, 0.56, 0.85, 0xc99a5e),
+    // Deep masonry & concrete quay wall reaching down to y = -2.2 (zero floating / zero dark gaps)
+    box(0, -0.95, -0.25, 9.5, 2.5, 4.6, stoneMid),
+    box(0, -0.28, -0.25, 9.58, 0.34, 4.68, stoneWet), // Wet waterline algae/tide band
+    box(0, 0.34, -0.25, 9.65, 0.24, 4.72, stone),     // Concrete quay coping slab
+    box(0, 0.48, 1.98, 9.55, 0.08, 0.2, 0xe2b15a),    // Yellow waterfront safety edge
+    box(0, 0.49, 1.78, 9.4, 0.06, 0.12, 0x3a434c),    // Dark edge curb trim
+    // Side stone retaining wing-walls into the coast
+    box(-4.68, -0.65, -0.35, 0.32, 2.2, 4.5, stoneMid),
+    box(4.68, -0.65, -0.35, 0.32, 2.2, 4.5, stoneMid),
+    // Quay front stone buttress pilasters + heavy rubber fenders
+    ...[-3.8, -1.9, 1.9, 3.8].flatMap((fx): Part[] => [
+      box(fx, -0.65, 2.08, 0.55, 1.9, 0.22, stone),
+      box(fx, -0.05, 2.2, 0.28, 0.88, 0.18, fender),
+    ]),
+    // Warehouse & Harbormaster office on land side with deep stone plinth
+    box(-2.4, -0.55, -0.65, 4.5, 2.1, 3.55, stoneMid),
+    box(-2.4, 1.88, -0.65, 4.35, 2.75, 3.35, 0xf2e8d8),
+    box(-2.4, 0.68, -0.65, 4.42, 0.42, 3.42, 0xa89b86), // Brick/stone wainscot
+    ...pitch(0xb94a36, { width: 4.8, half: 1.76, wallTop: 3.25, eave: 0.36, angle: 0.5, x: -2.4, z: -0.65, ridgeColor: 0x7f2d20 }),
+    // Roof dormer overlooking the harbor basin + brick chimney
+    box(-1.25, 3.72, 0.45, 1.25, 0.88, 1.05, 0xf2e8d8),
+    box(-1.25, 3.74, 0.99, 0.86, 0.55, 0.08, WIN),
+    box(-1.25, 4.22, 0.45, 1.45, 0.16, 1.22, 0x7f2d20),
+    box(-3.65, 4.1, -1.2, 0.48, 1.15, 0.48, 0x8e4234),
+    // Warehouse waterfront facade: corrugated shutter, steel rain canopy, harbormaster bay window, door & lifebuoy
+    box(-3.2, 1.44, 1.05, 1.65, 1.88, 0.12, 0xcad2d8),
+    box(-3.2, 2.48, 1.26, 1.95, 0.12, 0.52, steel),
+    box(-1.18, 2.02, 1.12, 1.52, 1.08, 0.22, 0x3b4956), // Harbormaster projecting bay frame
+    box(-1.18, 2.02, 1.22, 1.38, 0.94, 0.08, WIN),      // Warm-lit office glass
+    box(-1.18, 1.06, 1.06, 0.78, 1.24, 0.1, 0x5c3a24),  // Timber office door
+    box(-2.4, 0.56, 1.42, 4.35, 0.22, 0.78, 0xa89b86),  // Loading apron
+    { shape: "cyl", x: -0.38, y: 1.55, z: 1.08, sx: 0.28, sy: 0.1, sz: 0.28, color: 0xd84030, rx: Math.PI / 2 },
+    // Land-facing (-z) warehouse facade details for clean 360° look
+    box(-3.2, 1.48, -2.35, 1.45, 1.76, 0.1, 0x5c3a24),
+    box(-3.2, 2.48, -2.54, 1.75, 0.14, 0.52, 0x7f2d20),
+    box(-1.35, 1.88, -2.35, 1.25, 0.95, 0.08, WIN),
+    box(-2.4, 1.88, -2.34, 4.4, 0.16, 0.1, 0xd8cbb4),
+    // Red-and-white harbor lighthouse with stone base, gallery railing & glazed lantern room
+    { shape: "cyl", x: 3.45, y: 0.72, z: -0.55, sx: 0.78, sy: 0.65, sz: 0.78, color: stoneMid },
+    { shape: "cyl", x: 3.45, y: 2.75, z: -0.55, sx: 0.56, sy: 4.5, sz: 0.56, color: 0xf7f4ee },
+    { shape: "cyl", x: 3.45, y: 1.55, z: -0.55, sx: 0.62, sy: 0.45, sz: 0.62, color: 0xd23a2c },
+    { shape: "cyl", x: 3.45, y: 2.68, z: -0.55, sx: 0.6, sy: 0.45, sz: 0.6, color: 0xd23a2c },
+    { shape: "cyl", x: 3.45, y: 3.82, z: -0.55, sx: 0.58, sy: 0.45, sz: 0.58, color: 0xd23a2c },
+    { shape: "cyl", x: 3.45, y: 4.88, z: -0.55, sx: 0.78, sy: 0.16, sz: 0.78, color: steel }, // Gallery deck
+    { shape: "cyl", x: 3.45, y: 5.34, z: -0.55, sx: 0.48, sy: 0.72, sz: 0.48, color: lampGlow },
+    { shape: "cyl", x: 3.45, y: 5.34, z: -0.55, sx: 0.52, sy: 0.12, sz: 0.52, color: steel },
+    { shape: "cone", x: 3.45, y: 6.02, z: -0.55, sx: 0.68, sy: 0.7, sz: 0.68, color: 0xd23a2c },
+    // Long timber pier extending into +z (sea) with side stringers & cross-beams
+    box(0, 0.28, 6.6, 5.3, 0.26, 12.6, wood),
+    box(0, 0.12, 6.6, 4.9, 0.2, 12.2, woodDark),
+    box(0, 0.2, 12.2, 5.7, 0.22, 1.8, woodDark),
+    box(-2.55, 0.52, 6.3, 0.18, 0.36, 11.8, woodDark),
+    box(2.55, 0.52, 6.3, 0.18, 0.36, 11.8, woodDark),
+    // Sturdy steel crane portal pedestal at (-1.65, y=0..3.53, z=3.2) — animated slewing crane sits on top!
+    box(-2.45, 1.75, 2.45, 0.34, 3.05, 0.34, steel),
+    box(-0.85, 1.75, 2.45, 0.34, 3.05, 0.34, steel),
+    box(-2.45, 1.75, 3.95, 0.34, 3.05, 0.34, steel),
+    box(-0.85, 1.75, 3.95, 0.34, 3.05, 0.34, steel),
+    // Yellow safety footing pads + diagonal cross-braces on crane portal
+    box(-2.45, 0.55, 2.45, 0.44, 0.38, 0.44, 0xe2b15a),
+    box(-0.85, 0.55, 2.45, 0.44, 0.38, 0.44, 0xe2b15a),
+    box(-2.45, 0.55, 3.95, 0.44, 0.38, 0.44, 0xe2b15a),
+    box(-0.85, 0.55, 3.95, 0.44, 0.38, 0.44, 0xe2b15a),
+    box(-1.65, 2.35, 2.45, 1.65, 0.14, 0.14, steel, { rz: 0.52 }),
+    box(-1.65, 2.35, 3.95, 1.65, 0.14, 0.14, steel, { rz: -0.52 }),
+    box(-1.65, 3.16, 3.2, 2.15, 0.36, 2.05, 0x4c5d6b),
+    { shape: "cyl", x: -1.65, y: 3.42, z: 3.2, sx: 0.72, sy: 0.26, sz: 0.72, color: 0x2f3b45 },
+    // Corrugated-look container stacks with end-frame ribs + wooden cargo pallets
+    ...[
+      { x: 1.55, y: 0.96, z: 3.2, c: 0xc84a36, trim: 0x9c3626 },
+      { x: 1.55, y: 2.06, z: 3.2, c: 0x346894, trim: 0x244c6e },
+      { x: 1.55, y: 0.96, z: 6.4, c: 0xdfac3e, trim: 0xb68828 },
+      { x: 1.55, y: 2.06, z: 6.4, c: 0x387a52, trim: 0x285a3b },
+      { x: -1.55, y: 0.92, z: 6.6, c: 0xc84a36, trim: 0x9c3626 },
+      { x: -1.55, y: 1.98, z: 6.6, c: 0x4e5e6c, trim: 0x37434d },
+    ].flatMap((ct): Part[] => [
+      box(ct.x, ct.y, ct.z, 1.65, 1.06, 2.45, ct.c),
+      box(ct.x, ct.y, ct.z - 1.18, 1.7, 1.1, 0.12, ct.trim),
+      box(ct.x, ct.y, ct.z + 1.18, 1.7, 1.1, 0.12, ct.trim),
+      box(ct.x, ct.y + 0.54, ct.z, 1.55, 0.05, 2.25, ct.trim),
+    ]),
+    // Wooden cargo crates, pallets & oil drums near pier head
+    box(-1.45, 0.72, 9.2, 1.12, 0.68, 1.12, 0xb8864c),
+    box(-0.35, 0.66, 9.5, 0.86, 0.56, 0.86, 0xc99a5e),
+    { shape: "cyl", x: 1.35, y: 0.68, z: 9.3, sx: 0.28, sy: 0.62, sz: 0.28, color: 0x346894 },
+    { shape: "cyl", x: 1.82, y: 0.68, z: 9.55, sx: 0.28, sy: 0.62, sz: 0.28, color: 0xd24632 },
     // Red/white channel beacon buoy off the pier tip
-    { shape: "cyl", x: 0.15, y: 0.0, z: 13.0, sx: 0.32, sy: 0.72, sz: 0.32, color: 0xd23a2c },
-    { shape: "cyl", x: 0.15, y: 0.52, z: 13.0, sx: 0.44, sy: 0.2, sz: 0.44, color: 0xf7f4ee },
-    { shape: "cyl", x: 0.15, y: 1.05, z: 13.0, sx: 0.06, sy: 0.85, sz: 0.06, color: 0xf7f4ee },
+    { shape: "cyl", x: 0.15, y: -0.1, z: 13.4, sx: 0.34, sy: 0.82, sz: 0.34, color: 0xd23a2c },
+    { shape: "cyl", x: 0.15, y: 0.48, z: 13.4, sx: 0.46, sy: 0.2, sz: 0.46, color: 0xf7f4ee },
+    { shape: "cyl", x: 0.15, y: 1.02, z: 13.4, sx: 0.06, sy: 0.88, sz: 0.06, color: 0xf7f4ee },
+    { shape: "sphere", x: 0.15, y: 1.48, z: 13.4, sx: 0.14, sy: 0.14, sz: 0.14, color: lampGlow },
   ];
-  // Timber pier pilings + cast-iron mooring bollards
-  for (const pz of [2.6, 5.6, 8.6, 11.4]) {
+  // Deep timber pier pilings + under-deck cross-beams + rubber fenders + T-head bollards
+  for (const pz of [2.6, 5.4, 8.2, 11.0, 12.6]) {
     parts.push(
-      { shape: "cyl", x: -2.2, y: -0.45, z: pz, sx: 0.18, sy: 1.65, sz: 0.18, color: 0x6f5134 },
-      { shape: "cyl", x: 2.2, y: -0.45, z: pz, sx: 0.18, sy: 1.65, sz: 0.18, color: 0x6f5134 },
-      { shape: "cyl", x: -2.22, y: 0.58, z: pz + 0.4, sx: 0.14, sy: 0.36, sz: 0.14, color: 0x262c32 },
-      { shape: "cyl", x: 2.22, y: 0.58, z: pz + 0.4, sx: 0.14, sy: 0.36, sz: 0.14, color: 0x262c32 },
+      { shape: "cyl", x: -2.25, y: -0.95, z: pz, sx: 0.22, sy: 2.65, sz: 0.22, color: 0x5c422a },
+      { shape: "cyl", x: 2.25, y: -0.95, z: pz, sx: 0.22, sy: 2.65, sz: 0.22, color: 0x5c422a },
+      box(0, -0.05, pz, 4.6, 0.22, 0.24, woodDark), // Under-deck cross-beam
+      // Heavy rubber fenders along pier sides
+      box(-2.68, -0.02, pz, 0.18, 0.82, 0.32, fender),
+      box(2.68, -0.02, pz, 0.18, 0.82, 0.32, fender),
+      // Cast-iron T-head mooring bollards
+      { shape: "cyl", x: -2.28, y: 0.62, z: pz + 0.35, sx: 0.13, sy: 0.38, sz: 0.13, color: fender },
+      { shape: "cyl", x: -2.28, y: 0.82, z: pz + 0.35, sx: 0.2, sy: 0.1, sz: 0.2, color: fender },
+      { shape: "cyl", x: 2.28, y: 0.62, z: pz + 0.35, sx: 0.13, sy: 0.38, sz: 0.13, color: fender },
+      { shape: "cyl", x: 2.28, y: 0.82, z: pz + 0.35, sx: 0.2, sy: 0.1, sz: 0.2, color: fender },
+    );
+  }
+  // Quay mooring bollards along waterfront
+  for (const bx of [-4.0, -0.6, 2.2, 4.2]) {
+    parts.push(
+      { shape: "cyl", x: bx, y: 0.64, z: 1.72, sx: 0.14, sy: 0.36, sz: 0.14, color: fender },
+      { shape: "cyl", x: bx, y: 0.84, z: 1.72, sx: 0.22, sy: 0.1, sz: 0.22, color: fender },
+    );
+  }
+  // Warm harbor lantern posts along quay & pier (lit warmly at night via CityRenderer nightGlows)
+  for (const [lx, lz] of [[-4.2, 1.45], [4.2, 1.45], [-2.35, 8.6], [2.35, 11.4]] as const) {
+    parts.push(
+      { shape: "cyl", x: lx, y: 1.65, z: lz, sx: 0.08, sy: 2.45, sz: 0.08, color: lampPost },
+      { shape: "sphere", x: lx, y: 2.95, z: lz, sx: 0.22, sy: 0.26, sz: 0.22, color: lampGlow },
+      { shape: "cone", x: lx, y: 3.16, z: lz, sx: 0.28, sy: 0.16, sz: 0.28, color: lampPost },
     );
   }
   return parts;
 }
 
 function airportParts(): Part[] {
+  const asphalt = 0x464d56;
+  const apron = 0xa7aeb5;
+  const white = 0xf5f2ea;
+  const yellow = 0xe8bc42;
+  const steel = 0x435464;
   const marks: Part[] = [];
-  for (let i = 0; i < 8; i += 1) {
-    marks.push(box(-4.15, 0.24, -1.55 + i * 0.44, 0.7, 0.04, 0.18, 0xf4efe4));
-  }
-  for (let i = 0; i < 7; i += 1) {
-    marks.push(box(-2.4 + i * 1.05, 0.22, 0, 0.55, 0.03, 0.16, 0xf4efe4));
-  }
-  // Runway edge marker lights along both sides
+  // Threshold piano-key bars at BOTH runway ends (west & east)
   for (let i = 0; i < 6; i += 1) {
-    const rx = -6.2 + i * 3.0;
-    marks.push({ shape: "cyl", x: rx, y: 0.34, z: -2.42, sx: 0.1, sy: 0.18, sz: 0.1, color: 0xffe08a });
-    marks.push({ shape: "cyl", x: rx, y: 0.34, z: 2.68, sx: 0.1, sy: 0.18, sz: 0.1, color: 0xffe08a });
+    const mz = -1.65 + i * 0.66;
+    marks.push(box(-6.5, 0.29, mz, 1.15, 0.04, 0.26, white));
+    marks.push(box(8.8, 0.29, mz, 1.15, 0.04, 0.26, white));
+  }
+  // Touchdown aiming-point blocks + subtle rubber skid marks
+  for (const sx of [-4.2, 6.5]) {
+    marks.push(box(sx, 0.29, -1.15, 1.45, 0.04, 0.44, white));
+    marks.push(box(sx, 0.29, 1.45, 1.45, 0.04, 0.44, white));
+    marks.push(box(sx + (sx < 0 ? 1.3 : -1.3), 0.285, 0.15, 2.2, 0.02, 1.6, 0x353b42));
+  }
+  // Dashed runway centerline
+  for (let i = 0; i < 8; i += 1) {
+    marks.push(box(-4.6 + i * 1.62, 0.29, 0.15, 0.92, 0.04, 0.18, white));
+  }
+  // Runway edge marker lights along both sides + green threshold + red end + west approach light bar
+  for (let i = 0; i < 7; i += 1) {
+    const rx = -6.8 + i * 2.65;
+    marks.push({ shape: "cyl", x: rx, y: 0.36, z: -2.52, sx: 0.1, sy: 0.22, sz: 0.1, color: 0xffe08a });
+    marks.push({ shape: "cyl", x: rx, y: 0.36, z: 2.8, sx: 0.1, sy: 0.22, sz: 0.1, color: 0xffe08a });
+  }
+  for (const tz of [-1.8, -0.6, 0.6, 1.8]) {
+    // Green threshold lights (west) & red end lights (east)
+    marks.push({ shape: "cyl", x: -7.55, y: 0.36, z: tz + 0.15, sx: 0.1, sy: 0.22, sz: 0.1, color: 0x3ee878 });
+    marks.push({ shape: "cyl", x: 9.85, y: 0.36, z: tz + 0.15, sx: 0.1, sy: 0.22, sz: 0.1, color: 0xf04838 });
+  }
+  // West approach light crossbar (ALSF)
+  for (const ax of [-8.3, -9.0]) {
+    marks.push(box(ax, 0.24, 0.15, 0.14, 0.24, 2.5, steel));
+    for (const az of [-0.9, 0.15, 1.2]) {
+      marks.push({ shape: "sphere", x: ax, y: 0.42, z: az, sx: 0.12, sy: 0.12, sz: 0.12, color: 0xfff0c2 });
+    }
   }
   return [
-    // Airfield grass & tarmac runway
-    box(0, 0.08, 0, 18.5, 0.16, 10.4, 0x76aa52),
-    box(1.2, 0.2, 0.15, 17.6, 0.16, 5.1, 0x8d959e),
-    box(1.2, 0.26, -2.28, 17.2, 0.04, 0.14, 0xf7f4ee),
-    box(1.2, 0.26, 2.55, 17.2, 0.04, 0.14, 0xf7f4ee),
-    box(-7.4, 0.28, 0.15, 0.14, 0.05, 4.9, 0xf7f4ee),
-    box(9.8, 0.28, 0.15, 0.14, 0.05, 4.9, 0xf7f4ee),
+    // Grounded airfield grass pad & concrete skirt down to y = -0.6
+    box(0.5, -0.22, 0.2, 19.6, 0.72, 11.4, 0x6ea04c),
+    // Dark charcoal asphalt runway + solid white side stripes
+    box(1.15, 0.2, 0.15, 17.8, 0.18, 5.1, asphalt),
+    box(1.15, 0.29, -2.26, 17.4, 0.04, 0.16, white),
+    box(1.15, 0.29, 2.56, 17.4, 0.04, 0.16, white),
     ...marks,
-    // Taxiway apron
-    box(2.35, 0.2, -3.35, 5.2, 0.16, 2.6, 0xb2b8bf),
-    // Modern panoramic glass-front terminal with overhanging wave canopy & departure concourse
-    box(-2.35, 1.75, 3.15, 5.2, 3.0, 3.0, 0xf4efe6),
-    box(-2.35, 1.9, 4.68, 4.5, 2.1, 0.1, WIN),
-    box(-2.35, 1.9, 1.62, 4.2, 1.75, 0.1, WIN),
-    box(-2.35, 3.45, 3.15, 5.7, 0.28, 3.65, 0xd8c49a),
-    box(-2.35, 3.68, 3.15, 5.3, 0.18, 2.9, 0x4c6274),
+    // Concrete taxiway connector & apron with yellow taxiway centerline
+    box(-0.6, 0.2, -3.55, 12.2, 0.18, 3.0, apron),
+    box(-2.4, 0.2, -2.25, 2.2, 0.18, 1.4, apron),
+    box(-2.4, 0.29, -2.55, 0.18, 0.03, 2.0, yellow),
+    box(-0.8, 0.29, -3.55, 9.6, 0.03, 0.18, yellow),
+    // Modern panoramic glass-front Terminal with overhanging wing-canopy & structural roof ribs
+    box(-2.4, 1.82, 3.4, 5.8, 3.05, 3.1, 0xf3eee4),
+    box(-2.4, 1.98, 4.98, 5.2, 2.25, 0.1, WIN),   // Expansive curbside glass front (warm glow at night)
+    box(-2.4, 1.98, 1.82, 5.0, 2.05, 0.1, WIN),   // Airside panoramic glass wall overlooking runway
+    // Vertical aluminum curtain-wall mullions
+    ...[-4.2, -3.0, -1.8, -0.6].flatMap((mx): Part[] => [
+      box(mx, 1.98, 5.02, 0.1, 2.35, 0.14, steel),
+      box(mx, 1.98, 1.78, 0.1, 2.15, 0.14, steel),
+    ]),
+    // Cantilevered sweeping overhanging roof canopy + dark structural fascia + skylights
+    box(-2.4, 3.52, 3.4, 6.55, 0.26, 4.15, 0xd8c6a0),
+    box(-2.4, 3.74, 3.4, 6.1, 0.2, 3.35, steel),
+    box(-3.6, 3.9, 3.4, 1.4, 0.18, 1.3, WIN),
+    box(-1.2, 3.9, 3.4, 1.4, 0.18, 1.3, WIN),
     // Curbside drop-off canopy + entrance doors
-    box(-2.35, 1.15, 4.72, 1.55, 1.7, 0.12, 0x4c3a2c),
-    box(-2.35, 2.35, 4.95, 2.4, 0.16, 0.72, 0xe2b15a),
-    // Boarding jetway wing toward tarmac
-    box(-4.6, 1.65, 1.95, 1.1, 1.15, 1.85, 0xe6e0d4),
-    // Detailed octagonal ATC Control Tower (radar dish sits at 2.85, 7.95, 3.15 in BuildingAnimLayer!)
-    { shape: "cyl", x: 2.85, y: 3.1, z: 3.15, sx: 0.92, sy: 5.7, sz: 0.92, color: 0xf4efe6 },
-    { shape: "cyl", x: 2.85, y: 5.65, z: 3.15, sx: 1.48, sy: 0.34, sz: 1.48, color: 0xc2b8a6 },
-    { shape: "cyl", x: 2.85, y: 6.32, z: 3.15, sx: 1.38, sy: 1.05, sz: 1.38, color: 0x62a8be },
-    { shape: "cyl", x: 2.85, y: 7.0, z: 3.15, sx: 1.62, sy: 0.28, sz: 1.62, color: 0xe2b15a },
-    { shape: "cyl", x: 2.85, y: 7.45, z: 3.15, sx: 0.42, sy: 0.65, sz: 0.42, color: 0xd84638 },
-    // Curved aircraft hangar on apron + orange-white windsock mast
-    box(3.65, 1.15, -3.35, 3.2, 1.8, 2.4, 0xdfe4e8),
-    { shape: "cyl", x: 3.65, y: 2.05, z: -3.35, sx: 1.22, sy: 3.22, sz: 1.22, color: 0x5c7080, rz: Math.PI / 2 },
-    box(3.65, 0.95, -2.13, 2.35, 1.4, 0.08, 0x424d58),
-    { shape: "cyl", x: -6.8, y: 1.35, z: -3.6, sx: 0.07, sy: 2.4, sz: 0.07, color: 0xe8ecee },
-    { shape: "cone", x: -6.4, y: 2.4, z: -3.6, sx: 0.18, sy: 0.68, sz: 0.18, color: 0xe85a32, rz: -Math.PI / 2 },
+    box(-2.4, 1.18, 5.06, 1.65, 1.75, 0.12, 0x3b4856),
+    box(-2.4, 2.38, 5.38, 2.8, 0.16, 0.85, 0xe2b15a),
+    // Articulated glass-and-steel boarding Jetway (Fluggastbrücke) extending from terminal to apron
+    { shape: "cyl", x: -5.3, y: 1.75, z: 2.35, sx: 0.62, sy: 2.6, sz: 0.62, color: 0xdfe4e8 },
+    box(-5.3, 1.95, 0.55, 0.92, 0.96, 3.1, 0xe8ecee),
+    box(-5.3, 2.02, 0.55, 0.96, 0.42, 2.6, WIN),
+    { shape: "cyl", x: -5.3, y: 0.9, z: -0.6, sx: 0.18, sy: 1.4, sz: 0.18, color: steel }, // Jetway wheel column
+    box(-5.3, 0.28, -0.6, 0.68, 0.26, 0.52, 0x262c32), // Jetway bogie wheels
+    box(-5.3, 1.95, -1.15, 1.15, 1.08, 0.58, 0x42505e), // Aircraft docking cab
+    // Architectural ATC Control Tower with flared angled glass cab (radar sits at 2.85, 7.82, 3.15!)
+    { shape: "cyl", x: 2.85, y: 0.72, z: 3.15, sx: 1.28, sy: 0.9, sz: 1.28, color: 0xc8c2b6 },
+    { shape: "cyl", x: 2.85, y: 3.15, z: 3.15, sx: 0.86, sy: 4.9, sz: 0.86, color: 0xf4efe6 },
+    { shape: "cyl", x: 2.85, y: 5.52, z: 3.15, sx: 1.56, sy: 0.34, sz: 1.56, color: 0xbcb3a2 }, // Catwalk deck
+    // Flared angled control cab (wider top than bottom via stepped frustum + panoramic glazing)
+    { shape: "cyl", x: 2.85, y: 5.95, z: 3.15, sx: 1.32, sy: 0.52, sz: 1.32, color: WIN },
+    { shape: "cyl", x: 2.85, y: 6.45, z: 3.15, sx: 1.54, sy: 0.58, sz: 1.54, color: WIN },
+    // Dark steel mullions framing the angled glass cab
+    ...[0, 1, 2, 3].map((k): Part => {
+      const a = (k * Math.PI) / 2 + Math.PI / 4;
+      return box(2.85 + Math.cos(a) * 1.4, 6.22, 3.15 + Math.sin(a) * 1.4, 0.12, 1.08, 0.12, steel);
+    }),
+    { shape: "cyl", x: 2.85, y: 6.92, z: 3.15, sx: 1.76, sy: 0.28, sz: 1.76, color: 0xe2b15a }, // Overhanging roof visor
+    { shape: "cyl", x: 2.85, y: 7.36, z: 3.15, sx: 0.44, sy: 0.62, sz: 0.44, color: 0xd84638 }, // Radar plinth
+    // Curved aircraft hangar on apron
+    box(3.85, 1.18, -3.55, 3.3, 1.85, 2.55, 0xdfe4e8),
+    { shape: "cyl", x: 3.85, y: 2.1, z: -3.55, sx: 1.28, sy: 3.34, sz: 1.28, color: 0x566a7a, rz: Math.PI / 2 },
+    box(3.85, 0.98, -2.26, 2.45, 1.45, 0.08, 0x38434e),
+    // Orange-and-white striped windsock on mast
+    { shape: "cyl", x: -7.1, y: 1.4, z: -3.85, sx: 0.07, sy: 2.5, sz: 0.07, color: 0xe8ecee },
+    { shape: "cone", x: -6.72, y: 2.48, z: -3.85, sx: 0.2, sy: 0.72, sz: 0.2, color: 0xe85a32, rz: -Math.PI / 2 },
+    { shape: "cyl", x: -6.74, y: 2.48, z: -3.85, sx: 0.16, sy: 0.22, sz: 0.16, color: white, rz: -Math.PI / 2 },
+    // Apron service vehicles (Vorfeldfahrzeuge): yellow pushback/baggage tug + luggage cart + fuel tanker
+    box(-1.6, 0.56, -4.15, 1.15, 0.52, 0.66, yellow),    // Yellow apron tractor
+    box(-1.85, 0.88, -4.15, 0.52, 0.36, 0.58, WIN),      // Tractor cab glass
+    box(-0.35, 0.48, -4.15, 0.95, 0.26, 0.58, 0x6a7682), // Baggage cart
+    box(-0.52, 0.72, -4.15, 0.32, 0.26, 0.42, 0xc84a36), // Luggage suitcase 1
+    box(-0.14, 0.7, -4.15, 0.32, 0.22, 0.42, 0x356894),  // Luggage suitcase 2
+    // White & red airport fuel truck
+    box(0.85, 0.64, -3.15, 0.72, 0.68, 0.78, white),     // Truck cab
+    box(0.85, 0.78, -3.15, 0.75, 0.28, 0.64, WIN),
+    { shape: "cyl", x: 0.05, y: 0.72, z: -3.15, sx: 0.42, sy: 1.45, sz: 0.42, color: 0xe6e2d8, rz: Math.PI / 2 },
+    { shape: "cyl", x: 0.05, y: 0.72, z: -3.15, sx: 0.44, sy: 0.32, sz: 0.44, color: 0xd84638, rz: Math.PI / 2 },
   ];
 }
 
@@ -2664,57 +2796,143 @@ export function buildFoamGeometry(): THREE.BufferGeometry {
   ]);
 }
 
+/** 0.169: 6-blade fanned grass tuft with up-facing normals & dark-base → sunlit-tip gradient (matches park meadows). */
 export function buildGrassTuftGeometry(): THREE.BufferGeometry {
-  return compose([
-    { shape: "cone", x: 0, y: 0.18, z: 0, sx: 0.16, sy: 0.36, sz: 0.16, color: 0x6eaa4a },
-    { shape: "cone", x: 0.08, y: 0.14, z: 0.04, sx: 0.12, sy: 0.28, sz: 0.12, color: 0x7eb85a },
-  ]);
+  const blades = 6;
+  const pos: number[] = [];
+  const norm: number[] = [];
+  const col: number[] = [];
+  const base = new THREE.Color(0x6da646);
+  const tip = new THREE.Color(0xa6d866);
+  for (let i = 0; i < blades; i += 1) {
+    const a = (i / blades) * Math.PI * 2 + (i % 2) * 0.28;
+    const h = 0.42 + (i % 3) * 0.14;
+    const w = 0.085 + (i % 2) * 0.025;
+    const lean = 0.12 + (i % 3) * 0.05;
+    const r = 0.06 + (i % 2) * 0.05;
+    const cx = Math.cos(a) * r;
+    const cz = Math.sin(a) * r;
+    const tx = -Math.sin(a) * w;
+    const tz = Math.cos(a) * w;
+    const lx = Math.cos(a) * lean;
+    const lz = Math.sin(a) * lean;
+    pos.push(cx - tx, 0, cz - tz, cx + tx, 0, cz + tz, cx + lx, h, cz + lz);
+    norm.push(0, 1, 0, 0, 1, 0, 0, 1, 0);
+    col.push(base.r, base.g, base.b, base.r, base.g, base.b, tip.r, tip.g, tip.b);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute("normal", new THREE.Float32BufferAttribute(norm, 3));
+  geo.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+  return geo;
 }
 
-export function buildBoatGeometry(kind: "cargo" | "fish" | "ferry"): THREE.BufferGeometry {
+export type BoatKind = "cargo" | "fish" | "ferry" | "sail";
+
+/**
+ * 0.169: Detailed studio boats with deep submerged antifouling keels (y = -0.18..+0.14)
+ * so every hull sits cleanly ON the waterline (never floating), with cabins, glazing, masts/sails & deck detail.
+ */
+export function buildBoatGeometry(kind: BoatKind): THREE.BufferGeometry {
+  const antiFoul = 0xb63828;
+  const white = 0xf5f0e4;
+  const navy = 0x224668;
+  const teak = 0xc99c62;
+  const rail = 0xdde2e6;
   let geo: THREE.BufferGeometry;
   if (kind === "fish") {
+    // Coastal fishing trawler: red keel, cream hull, teak deck, glazed wheelhouse, A-frame mast & nets
     geo = compose([
-      box(-0.15, 0.16, 0, 1.58, 0.16, 0.74, 0xc8432e),
-      box(-0.15, 0.3, 0, 1.56, 0.2, 0.72, 0xf2ead8),
-      { shape: "cone", x: 0.85, y: 0.24, z: 0, sx: 0.35, sy: 0.72, sz: 0.35, color: 0xe9dec8, rz: -Math.PI / 2 },
-      box(-0.15, 0.41, 0, 1.42, 0.04, 0.62, 0xc9a36a),
-      box(-0.52, 0.66, 0, 0.74, 0.48, 0.56, 0x28567c),
-      box(-0.52, 0.74, 0, 0.76, 0.18, 0.58, WIN),
-      box(-0.52, 0.92, 0, 0.82, 0.06, 0.64, 0xf4efe2),
-      { shape: "cyl", x: 0.05, y: 1.12, z: 0, sx: 0.045, sy: 1.42, sz: 0.045, color: 0xe7dcc4 },
-      box(0.05, 1.38, 0.28, 0.04, 0.68, 0.54, 0x6a7c86, { rx: 0.55 }),
-      box(0.05, 1.38, -0.28, 0.04, 0.68, 0.54, 0x6a7c86, { rx: -0.55 }),
-      { shape: "cyl", x: -0.55, y: 1.05, z: 0, sx: 0.06, sy: 0.42, sz: 0.06, color: 0xd94e32 },
+      box(-0.18, -0.02, 0, 1.82, 0.32, 0.86, antiFoul),     // Deep submerged antifouling hull
+      box(-0.18, 0.15, 0, 1.86, 0.06, 0.88, white),         // Crisp waterline boot-top
+      box(-0.18, 0.3, 0, 1.84, 0.26, 0.86, 0x28567c),       // Navy freeboard
+      { shape: "cone", x: 0.98, y: 0.18, z: 0, sx: 0.43, sy: 0.86, sz: 0.43, color: 0x28567c, rz: -Math.PI / 2 },
+      { shape: "cone", x: 0.92, y: 0.02, z: 0, sx: 0.41, sy: 0.78, sz: 0.41, color: antiFoul, rz: -Math.PI / 2 },
+      box(-0.18, 0.44, 0, 1.7, 0.06, 0.76, teak),           // Teak working deck
+      box(-0.56, 0.76, 0, 0.82, 0.56, 0.64, white),         // Wheelhouse cabin
+      box(-0.56, 0.84, 0, 0.86, 0.22, 0.68, WIN),           // Wrap-around glazed windows
+      box(-0.56, 1.06, 0, 0.94, 0.08, 0.72, 0x3b4d5c),      // Cabin roof visor
+      { shape: "cyl", x: -0.72, y: 1.24, z: 0, sx: 0.08, sy: 0.42, sz: 0.08, color: 0xd94e32 }, // Exhaust stack
+      { shape: "cyl", x: 0.12, y: 1.16, z: 0, sx: 0.045, sy: 1.5, sz: 0.045, color: 0xe7dcc4 }, // Mast
+      box(0.12, 1.48, 0.3, 0.045, 0.72, 0.56, 0x6a7c86, { rx: 0.55 }),
+      box(0.12, 1.48, -0.3, 0.045, 0.72, 0.56, 0x6a7c86, { rx: -0.55 }),
+      box(-0.92, 0.58, 0.22, 0.26, 0.22, 0.26, 0xe87b32),   // Orange fish crate
+      { shape: "cyl", x: -0.56, y: 0.64, z: 0.35, sx: 0.12, sy: 0.05, sz: 0.12, color: 0xe24230, rx: Math.PI / 2 },
+    ]);
+  } else if (kind === "sail") {
+    // Graceful sailing yacht: deep keel, sleek white/navy hull, teak cockpit, mast, boom, billowing mainsail + jib
+    geo = compose([
+      box(-0.08, -0.04, 0, 2.05, 0.28, 0.76, antiFoul),     // Deep waterline keel
+      box(-0.08, 0.14, 0, 2.12, 0.07, 0.8, navy),           // Navy sheer stripe
+      box(-0.08, 0.28, 0, 2.1, 0.22, 0.8, white),           // Sculpted white topsides
+      { shape: "cone", x: 1.24, y: 0.2, z: 0, sx: 0.4, sy: 0.96, sz: 0.4, color: white, rz: -Math.PI / 2 },
+      { shape: "cone", x: 1.16, y: 0.02, z: 0, sx: 0.36, sy: 0.82, sz: 0.36, color: antiFoul, rz: -Math.PI / 2 },
+      box(-0.18, 0.4, 0, 1.88, 0.06, 0.68, teak),           // Teak cockpit & deck
+      box(0.08, 0.54, 0, 0.88, 0.22, 0.52, white),          // Low coachroof cabin trunk
+      box(0.08, 0.56, 0, 0.72, 0.1, 0.55, WIN),             // Cabin porthole glazing
+      // Tall aluminum mast + spreaders + boom
+      { shape: "cyl", x: 0.16, y: 1.72, z: 0, sx: 0.045, sy: 2.65, sz: 0.045, color: 0xd0d6dc },
+      box(0.16, 2.05, 0, 0.04, 0.04, 0.68, 0xd0d6dc),       // Spreaders
+      box(-0.36, 0.86, 0, 1.08, 0.05, 0.05, 0xbec6cc),      // Boom
+      // Billowing warm-cream mainsail (slight heel angle) + foresail jib
+      box(-0.32, 1.78, 0.05, 0.96, 1.78, 0.05, 0xfcf8ee, { ry: 0.12 }),
+      box(-0.12, 2.35, 0.04, 0.55, 0.78, 0.05, 0xfcf8ee, { ry: 0.12, rz: -0.25 }),
+      box(0.62, 1.56, -0.04, 0.72, 1.48, 0.05, 0xf7f1e2, { ry: -0.14, rz: 0.24 }),
+      // Masthead wind vane / red pennant
+      box(0.06, 3.04, 0, 0.24, 0.08, 0.03, 0xe23d2e),
     ]);
   } else if (kind === "ferry") {
+    // Excursion motorboat / harbor passenger ferry: twin deck, panoramic saloon, sun deck, railings & bridge
     geo = compose([
-      box(-0.15, 0.18, 0, 2.94, 0.18, 1.18, 0x224a6e),
-      box(-0.15, 0.34, 0, 2.92, 0.24, 1.16, 0xf4efe4),
-      { shape: "cone", x: 1.45, y: 0.28, z: 0, sx: 0.52, sy: 0.86, sz: 0.52, color: 0xf4efe4, rz: -Math.PI / 2 },
-      box(0, 0.56, 0, 2.66, 0.14, 1.08, 0xd8b47c),
-      box(-0.2, 0.98, 0, 2.18, 0.68, 0.94, 0x2f79a6),
-      box(-0.2, 1.08, 0, 2.22, 0.26, 0.98, WIN),
-      box(-0.2, 1.35, 0, 2.3, 0.08, 1.02, 0xf4efe4),
-      box(-0.92, 1.66, 0, 0.92, 0.54, 0.72, 0xf4efe4),
-      box(-0.92, 1.78, 0, 0.95, 0.22, 0.75, WIN),
-      { shape: "cyl", x: 0.55, y: 1.82, z: 0, sx: 0.08, sy: 1.02, sz: 0.08, color: 0xd8462e },
-      box(0.95, 0.52, 0, 0.55, 0.18, 0.72, 0xe2b15a),
+      box(-0.15, -0.04, 0, 3.2, 0.34, 1.28, antiFoul),      // Deep submerged antifouling hull
+      box(-0.15, 0.16, 0, 3.24, 0.08, 1.3, navy),           // Navy waterline band
+      box(-0.15, 0.36, 0, 3.22, 0.32, 1.28, white),         // Crisp white hull
+      { shape: "cone", x: 1.66, y: 0.28, z: 0, sx: 0.62, sy: 1.05, sz: 0.62, color: white, rz: -Math.PI / 2 },
+      { shape: "cone", x: 1.56, y: 0.04, z: 0, sx: 0.58, sy: 0.92, sz: 0.58, color: antiFoul, rz: -Math.PI / 2 },
+      box(-0.08, 0.56, 0, 2.95, 0.12, 1.18, teak),          // Main promenade deck
+      // Lower panoramic glazed passenger saloon
+      box(-0.22, 0.98, 0, 2.38, 0.72, 1.02, 0x2d78a6),
+      box(-0.22, 1.06, 0, 2.44, 0.32, 1.06, WIN),
+      box(-0.22, 1.38, 0, 2.54, 0.1, 1.12, white),          // Upper sun deck slab
+      // Upper deck perimeter safety railings
+      box(-0.22, 1.56, 0.52, 2.42, 0.06, 0.05, rail),
+      box(-0.22, 1.56, -0.52, 2.42, 0.06, 0.05, rail),
+      // Raised glazed wheelhouse bridge + radar mast + funnel
+      box(0.55, 1.68, 0, 0.96, 0.54, 0.82, white),
+      box(0.58, 1.76, 0, 1.0, 0.26, 0.86, WIN),
+      box(0.55, 1.98, 0, 1.04, 0.08, 0.88, 0x3b4d5c),
+      { shape: "cyl", x: -0.45, y: 1.78, z: 0, sx: 0.14, sy: 0.78, sz: 0.14, color: 0xd8462e },
+      { shape: "cyl", x: -0.45, y: 2.08, z: 0, sx: 0.15, sy: 0.18, sz: 0.15, color: navy },
+      { shape: "cyl", x: 0.55, y: 2.32, z: 0, sx: 0.04, sy: 0.65, sz: 0.04, color: rail },
+      // Sun deck wooden benches + lifebuoys
+      box(-0.85, 1.52, 0.24, 0.72, 0.14, 0.2, teak),
+      box(-0.85, 1.52, -0.24, 0.72, 0.14, 0.2, teak),
+      { shape: "cyl", x: 0.1, y: 0.78, z: 0.54, sx: 0.14, sy: 0.05, sz: 0.14, color: 0xe24230, rx: Math.PI / 2 },
+      { shape: "cyl", x: 0.1, y: 0.78, z: -0.54, sx: 0.14, sy: 0.05, sz: 0.14, color: 0xe24230, rx: Math.PI / 2 },
     ]);
   } else {
+    // Coastal container freighter: deep antifouling hull, sculpted bow, container bays & stern bridge tower
     geo = compose([
-      box(-0.25, 0.22, 0, 5.45, 0.28, 1.88, 0x9d3428),
-      box(-0.25, 0.56, 0, 5.4, 0.46, 1.85, 0x3b4856),
-      { shape: "cone", x: 2.7, y: 0.44, z: 0, sx: 0.92, sy: 1.35, sz: 0.92, color: 0x323e4a, rz: -Math.PI / 2 },
-      box(-0.45, 0.9, 0, 4.45, 0.26, 1.66, 0xcfa972),
-      box(-1.85, 1.52, 0, 1.72, 0.94, 1.28, 0xf0ece0),
-      box(-1.85, 1.76, 0, 1.76, 0.3, 1.32, WIN),
-      box(-1.85, 2.02, 0, 1.84, 0.08, 1.38, 0xcfd6db),
-      { shape: "cyl", x: -1.85, y: 2.58, z: 0, sx: 0.16, sy: 1.22, sz: 0.16, color: 0xd8462e },
-      box(0.35, 1.26, 0.48, 1.45, 0.48, 0.85, 0xe23b32),
-      box(0.35, 1.26, -0.48, 1.45, 0.48, 0.85, 0x2f6fbe),
-      box(1.7, 1.26, 0, 1.15, 0.48, 0.85, 0xf0c12e),
-      box(0.35, 1.74, 0, 1.15, 0.48, 0.85, 0x2f9a55),
+      box(-0.25, -0.02, 0, 5.65, 0.44, 1.98, antiFoul),     // Deep submerged keel
+      box(-0.25, 0.24, 0, 5.7, 0.08, 2.0, white),           // Crisp Plimsoll waterline stripe
+      box(-0.25, 0.56, 0, 5.65, 0.56, 1.96, 0x354352),      // Charcoal-navy steel freeboard
+      { shape: "cone", x: 2.88, y: 0.48, z: 0, sx: 0.98, sy: 1.48, sz: 0.98, color: 0x2f3c4a, rz: -Math.PI / 2 },
+      { shape: "cone", x: 2.78, y: 0.06, z: 0, sx: 0.92, sy: 1.32, sz: 0.92, color: antiFoul, rz: -Math.PI / 2 },
+      box(-0.35, 0.9, 0, 4.85, 0.18, 1.78, 0x8f9aa4),       // Steel cargo deck
+      // Stern bridge superstructure with glazed bridge wings & radar mast
+      box(-2.0, 1.62, 0, 1.68, 1.24, 1.46, white),
+      box(-2.0, 1.88, 0, 1.74, 0.34, 1.68, WIN),            // Panoramic bridge wings
+      box(-2.0, 2.26, 0, 1.82, 0.1, 1.56, 0xc8d0d6),
+      { shape: "cyl", x: -2.25, y: 2.68, z: 0, sx: 0.2, sy: 1.05, sz: 0.2, color: 0xd8462e },
+      { shape: "cyl", x: -2.25, y: 3.12, z: 0, sx: 0.22, sy: 0.2, sz: 0.22, color: 0x262e36 },
+      { shape: "cyl", x: -1.65, y: 2.78, z: 0, sx: 0.05, sy: 1.05, sz: 0.05, color: rail },
+      // Multi-tier shipping container stacks
+      box(0.28, 1.26, 0.48, 1.52, 0.54, 0.82, 0xc84a36),
+      box(0.28, 1.26, -0.48, 1.52, 0.54, 0.82, 0x346894),
+      box(1.75, 1.26, 0.44, 1.22, 0.54, 0.78, 0xdfac3e),
+      box(1.75, 1.26, -0.44, 1.22, 0.54, 0.78, 0x387a52),
+      box(0.28, 1.8, 0.48, 1.48, 0.52, 0.8, 0xdfac3e),
+      box(0.28, 1.8, -0.48, 1.48, 0.52, 0.8, 0xc84a36),
     ]);
   }
   geo.rotateY(Math.PI / 2);
@@ -2843,19 +3061,64 @@ export function buildUmbrellaGeometry(): THREE.BufferGeometry {
   return compose(stripes);
 }
 
-export function buildPlaneGeometry(): THREE.BufferGeometry {
-  return compose([
-    box(0, 0.32, 0, 5.4, 0.55, 1.05, 0xf7f2e8),
-    { shape: "cone", x: 2.75, y: 0.34, z: 0, sx: 0.42, sy: 1.05, sz: 0.42, color: 0xf7f2e8, rz: -Math.PI / 2 },
-    box(0.15, 0.38, 0, 1.45, 0.12, 6.4, 0xe7c36a),
-    box(-2.15, 0.92, 0, 0.75, 1.05, 0.12, 0xe23b32),
-    box(2.05, 0.62, 0, 0.95, 0.38, 0.75, 0x6e7c86),
-    box(2.2, 0.82, 0, 0.16, 0.7, 1.55, 0xf7f2e8),
-    { shape: "cyl", x: 0.35, y: 0.72, z: 0, sx: 0.32, sy: 0.42, sz: 0.32, color: WIN },
-    box(-0.55, 0.14, 1.7, 0.75, 0.2, 0.22, 0x6e7c86),
-    box(-0.55, 0.14, -1.7, 0.75, 0.2, 0.22, 0x6e7c86),
-    box(-2.45, 0.22, 0, 0.7, 0.16, 1.55, 0xe23b32),
-  ]);
+/**
+ * 0.169: Detailed commercial jetliner with cylindrical fuselage, dark cockpit & passenger window row,
+ * swept wings with upturned winglets, twin under-wing turbofans, striped livery tail fin & optional landing gear.
+ */
+export function buildPlaneGeometry(gearDown = false): THREE.BufferGeometry {
+  const white = 0xf7f3eb;
+  const belly = 0xd6dce2;
+  const wingCol = 0xe8ecf0;
+  const navy = 0x24466b;
+  const coral = 0xdc4434;
+  const gold = 0xe8b644;
+  const glass = 0x1b2b3b;
+  const engineMetal = 0x5c6a76;
+  const intakeDark = 0x1c2228;
+  const parts: Part[] = [
+    // Cylindrical fuselage + tapered nose radome + tapered tail cone
+    { shape: "cyl", x: 0.05, y: 0.42, z: 0, sx: 0.48, sy: 4.55, sz: 0.48, color: white, rz: Math.PI / 2 },
+    box(0.05, 0.2, 0, 4.1, 0.22, 0.72, belly),
+    { shape: "cone", x: 2.86, y: 0.4, z: 0, sx: 0.47, sy: 1.15, sz: 0.47, color: white, rz: -Math.PI / 2 },
+    { shape: "cone", x: -2.75, y: 0.48, z: 0, sx: 0.46, sy: 1.25, sz: 0.46, color: white, rz: Math.PI / 2 },
+    // Dark wrap-around cockpit windshield + passenger window row + airline cheatline
+    box(2.22, 0.56, 0, 0.58, 0.22, 0.72, glass),
+    box(0.18, 0.5, 0.47, 3.35, 0.12, 0.05, glass),
+    box(0.18, 0.5, -0.47, 3.35, 0.12, 0.05, glass),
+    box(0.05, 0.36, 0.475, 4.15, 0.08, 0.04, navy),
+    box(0.05, 0.36, -0.475, 4.15, 0.08, 0.04, navy),
+    // Swept main wings (left +z & right -z) with upturned coral-red winglets
+    box(0.18, 0.3, 1.75, 1.28, 0.1, 3.25, wingCol, { ry: -0.32 }),
+    box(0.18, 0.3, -1.75, 1.28, 0.1, 3.25, wingCol, { ry: 0.32 }),
+    box(-0.34, 0.56, 3.24, 0.58, 0.52, 0.09, coral, { rx: 0.22 }),
+    box(-0.34, 0.56, -3.24, 0.58, 0.52, 0.09, coral, { rx: -0.22 }),
+    // Twin under-wing turbofan engines (pylon + cowling + dark intake + exhaust cone)
+    ...[-1.38, 1.38].flatMap((ez): Part[] => [
+      box(0.32, 0.16, ez, 0.65, 0.22, 0.12, engineMetal),
+      { shape: "cyl", x: 0.52, y: 0.06, z: ez, sx: 0.27, sy: 0.96, sz: 0.27, color: engineMetal, rz: Math.PI / 2 },
+      { shape: "cyl", x: 1.0, y: 0.06, z: ez, sx: 0.23, sy: 0.08, sz: 0.23, color: intakeDark, rz: Math.PI / 2 },
+      { shape: "cone", x: -0.04, y: 0.06, z: ez, sx: 0.2, sy: 0.32, sz: 0.2, color: 0x3b444c, rz: Math.PI / 2 },
+    ]),
+    // Swept vertical tail fin with 3-stripe airline livery (navy, gold, coral)
+    box(-2.45, 1.08, 0, 1.05, 1.18, 0.11, navy, { rz: 0.28 }),
+    box(-2.55, 1.22, 0, 0.96, 0.28, 0.13, gold, { rz: 0.28 }),
+    box(-2.64, 1.48, 0, 0.86, 0.3, 0.13, coral, { rz: 0.28 }),
+    // Swept horizontal stabilizers
+    box(-2.62, 0.54, 0.68, 0.62, 0.08, 1.28, wingCol, { ry: -0.28 }),
+    box(-2.62, 0.54, -0.68, 0.62, 0.08, 1.28, wingCol, { ry: 0.28 }),
+  ];
+  if (gearDown) {
+    // Tricycle landing gear for parked / runway taxiing aircraft
+    parts.push(
+      { shape: "cyl", x: 1.75, y: -0.1, z: 0, sx: 0.06, sy: 0.42, sz: 0.06, color: engineMetal },
+      { shape: "cyl", x: 1.75, y: -0.28, z: 0, sx: 0.14, sy: 0.18, sz: 0.14, color: intakeDark, rx: Math.PI / 2 },
+      { shape: "cyl", x: -0.12, y: -0.1, z: 0.62, sx: 0.07, sy: 0.44, sz: 0.07, color: engineMetal },
+      { shape: "cyl", x: -0.12, y: -0.28, z: 0.62, sx: 0.16, sy: 0.22, sz: 0.16, color: intakeDark, rx: Math.PI / 2 },
+      { shape: "cyl", x: -0.12, y: -0.1, z: -0.62, sx: 0.07, sy: 0.44, sz: 0.07, color: engineMetal },
+      { shape: "cyl", x: -0.12, y: -0.28, z: -0.62, sx: 0.16, sy: 0.22, sz: 0.16, color: intakeDark, rx: Math.PI / 2 },
+    );
+  }
+  return compose(parts);
 }
 
 export type CarKind = "sedan" | "hatch" | "wagon" | "van";

@@ -31,6 +31,7 @@ export function buildLookCity(hour = 7): LookCity {
     rivers: 18,
   });
   city.funds = 5_000_000;
+  city.wood = 240;
   city.tick = hourToTick(hour);
 
   const land = (x: number, y: number) => {

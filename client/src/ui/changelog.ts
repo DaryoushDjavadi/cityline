@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.169.0",
+    at: "24. Dez 2026, 16:37 Uhr",
+    title: "Wasser-Material, Hafen & Boote, Flughafen & Welt-Details",
+    items: [
+      "Wasser & Ozean: Einheitlicher Multi-Scale-Shader mit winkelstabilem Fresnel auf allen Zoomstufen (Tag & Nacht) ohne Farb- oder Mustersprünge.",
+      "Hafen & Boote: Massive Kaimauer bis ins Wasser mit Fendern, Pollern, Containern, Kran & warmen Laternen sowie detaillierte Fracht-, Ausflugs-, Fisch- und Segelboote sauber auf der Wasserlinie.",
+      "Flughafen & Flugzeuge: Modernes Glas-Terminal, schräge Tower-Kanzel, Jetway, Vorfeldfahrzeuge & Landebahn-Befeuerung; Jets mit gepfeilten Flügeln, Winglets, Triebwerken, Fahrwerk & blinkenden Positionslichtern.",
+      "Binnenufer, Brücken & Stadtwiese: Geglättete See-Ufer ohne Sanduhr-Ecken, klare Brücken-Geländer & Pfeiler, abgerundete Straßenenden und sanft wiegende Grasbüschel.",
+    ],
+  },
+  {
     version: "0.168.0",
     at: "24. Dez 2026, 15:43 Uhr",
     title: "Baufirma, 5 Haus-Upgrades, Bauernhof-Arbeiter & neue Quests",
