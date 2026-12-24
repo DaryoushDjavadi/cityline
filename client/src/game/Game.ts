@@ -438,8 +438,14 @@ export class Game {
   private readonly hud = createHud({
     onTool: (tool) => this.setTool(tool),
     onOverlay: (overlay, enabled) => {
+      if (enabled && (overlay === "mood" || overlay === "services" || overlay === "logistics")) {
+        this.overlays.mood = false;
+        this.overlays.services = false;
+        this.overlays.logistics = false;
+      }
       this.overlays[overlay] = enabled;
       saveOverlays(this.overlays);
+      this.hud.setOverlays(this.liveOverlays());
       this.publish();
     },
     onLeave: () => this.leave(),
@@ -1615,9 +1621,10 @@ export class Game {
         const toast = document.querySelector<HTMLElement>("#toast");
         if (toast) toast.hidden = true;
       },
-      setOverlay(flags: { zones?: boolean; power?: boolean; water?: boolean }) {
+      setOverlay(flags: Partial<OverlayFlags>) {
         self.overlays = { ...self.overlays, ...flags };
         saveOverlays(self.overlays);
+        self.hud.setOverlays(self.liveOverlays());
         self.publish();
         const stats = buildMeta(self.city).stats;
         self.hud.setStatus(`Strom ${stats.powerUsed}/${stats.powerCapacity} · Wasser ${stats.waterUsed}/${stats.waterCapacity}`);
@@ -1902,11 +1909,14 @@ export class Game {
     this.publish();
   }
 
-  private liveOverlays(): { zones: boolean; power: boolean; water: boolean } {
+  private liveOverlays(): OverlayFlags {
     return {
       zones: this.overlays.zones,
       power: this.overlays.power || this.tool === "line" || this.tool === "power",
       water: this.overlays.water || this.tool === "pipe" || this.tool === "water",
+      mood: this.overlays.mood,
+      services: this.overlays.services,
+      logistics: this.overlays.logistics,
     };
   }
 
@@ -1999,35 +2009,44 @@ export class Game {
     this.refreshHint();
   }
 
-  /** Handy: one button cycles Zonen → Strom → Wasser → aus. */
+  /** Handy: one button cycles Zonen → Strom → Wasser → Stimmung → Dienste → Logistik → aus. */
   private cycleOverlay(): void {
-    const order = ["zones", "power", "water", "off"] as const;
+    const order = ["zones", "power", "water", "mood", "services", "logistics", "off"] as const;
     const current =
-      this.overlays.power && !this.overlays.water && !this.overlays.zones
-        ? "power"
-        : this.overlays.water && !this.overlays.power && !this.overlays.zones
-          ? "water"
-          : this.overlays.zones && !this.overlays.power && !this.overlays.water
-            ? "zones"
-            : !this.overlays.zones && !this.overlays.power && !this.overlays.water
-              ? "off"
-              : this.overlays.power
-                ? "power"
-                : this.overlays.water
-                  ? "water"
-                  : this.overlays.zones
-                    ? "zones"
-                    : "off";
+      this.overlays.mood
+        ? "mood"
+        : this.overlays.services
+          ? "services"
+          : this.overlays.logistics
+            ? "logistics"
+            : this.overlays.power
+              ? "power"
+              : this.overlays.water
+                ? "water"
+                : this.overlays.zones
+                  ? "zones"
+                  : "off";
     const next = order[(order.indexOf(current) + 1) % order.length]!;
     this.overlays = {
       zones: next === "zones",
       power: next === "power",
       water: next === "water",
+      mood: next === "mood",
+      services: next === "services",
+      logistics: next === "logistics",
     };
     saveOverlays(this.overlays);
     this.hud.setOverlays(this.overlays);
     this.publish();
-    const labels = { off: "Keine Netze/Zonen", zones: "Zonen", power: "Stromnetz", water: "Wassernetz" } as const;
+    const labels = {
+      off: "Keine Overlays",
+      zones: "Zonen",
+      power: "Stromnetz",
+      water: "Wassernetz",
+      mood: "Stimmung",
+      services: "Dienst-Abdeckung",
+      logistics: "Logistik & Lieferketten",
+    } as const;
     this.flash(labels[next]);
   }
 
@@ -5168,6 +5187,7 @@ export class Game {
         families: [],
         hires: [],
         logistics: {
+          depotCell: index,
           drivers: st.drivers,
           maxDrivers: st.maxDrivers,
           hireCost: DRIVER_HIRE_COST,
@@ -5509,7 +5529,17 @@ export class Game {
   private showTruckById(id: number, silent = false): void {
     const truck = logisticsOf(this.city).trucks.find((t) => t.id === id);
     if (!truck) {
-      if (!silent) this.flash("Dieser LKW ist bereits wieder im Depot.");
+      if (!silent) {
+        playSfx("click");
+        if (this.selected >= 0 && this.city.services[this.selected] === ServiceKind.Logistics) {
+          const c = cellCoords(this.city, this.selected);
+          const w = cellToWorld(this.city, c.x, c.y);
+          this.camera.focusNear(w.x, w.z, 98);
+          this.flash("Dieser Fahrer ist gerade im Depot — Kamera auf Spedition.");
+          return;
+        }
+        this.flash("Dieser LKW ist bereits wieder im Depot.");
+      }
       this.focus = null;
       this.selectedTruckId = null;
       this.followTruckId = null;
@@ -5518,6 +5548,20 @@ export class Game {
       return;
     }
     this.showTruck(truck);
+    if (!silent) {
+      playSfx("click");
+      const pos = this.view.truckWorldPos(truck.id);
+      if (pos) {
+        this.camera.focusNear(pos.x, pos.z, 92);
+      } else {
+        const stepIdx = Math.max(0, Math.min(truck.path.length - 1, Math.floor(truck.step)));
+        const cell = truck.path[stepIdx] ?? truck.depotCell;
+        const c = cellCoords(this.city, cell);
+        const w = cellToWorld(this.city, c.x, c.y);
+        this.camera.focusNear(w.x, w.z, 92);
+      }
+      this.flash(`Kamera auf ${truck.driverName} (${truck.plate})`);
+    }
   }
 
   private toggleFollowTruck(id: number): void {
@@ -6089,22 +6133,27 @@ export class Game {
 const OVERLAY_KEY = "cityline.overlays";
 const ROOM_KEY = "cityline.lastRoom";
 
-function loadOverlays(): { zones: boolean; power: boolean; water: boolean } {
+type OverlayFlags = { zones: boolean; power: boolean; water: boolean; mood: boolean; services: boolean; logistics: boolean };
+
+function loadOverlays(): OverlayFlags {
   try {
     const raw = localStorage.getItem(OVERLAY_KEY);
-    if (!raw) return { zones: true, power: false, water: false };
-    const parsed = JSON.parse(raw) as Partial<{ zones: boolean; power: boolean; water: boolean }>;
+    if (!raw) return { zones: true, power: false, water: false, mood: false, services: false, logistics: false };
+    const parsed = JSON.parse(raw) as Partial<OverlayFlags>;
     return {
       zones: parsed.zones !== false,
       power: !!parsed.power,
       water: !!parsed.water,
+      mood: !!parsed.mood,
+      services: !!parsed.services,
+      logistics: !!parsed.logistics,
     };
   } catch {
-    return { zones: true, power: false, water: false };
+    return { zones: true, power: false, water: false, mood: false, services: false, logistics: false };
   }
 }
 
-function saveOverlays(overlays: { zones: boolean; power: boolean; water: boolean }): void {
+function saveOverlays(overlays: OverlayFlags): void {
   try {
     localStorage.setItem(OVERLAY_KEY, JSON.stringify(overlays));
   } catch {

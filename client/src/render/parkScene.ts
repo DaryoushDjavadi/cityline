@@ -73,19 +73,58 @@ const GLYPH: Record<Reaction, { text: string; color: string }> = {
 
 function glyphTexture(kind: Reaction): THREE.CanvasTexture {
   const canvas = document.createElement("canvas");
-  canvas.width = 64;
-  canvas.height = 64;
+  canvas.width = 128;
+  canvas.height = 128;
   const ctx = canvas.getContext("2d")!;
-  ctx.font = "bold 52px sans-serif";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.lineWidth = 6;
-  ctx.strokeStyle = "rgba(60,30,20,0.55)";
-  ctx.strokeText(GLYPH[kind].text, 32, 35);
-  ctx.fillStyle = GLYPH[kind].color;
-  ctx.fillText(GLYPH[kind].text, 32, 35);
+  ctx.clearRect(0, 0, 128, 128);
+  const accent = GLYPH[kind].color;
+  // Unified Parkschild mini-plaque
+  ctx.fillStyle = accent;
+  ctx.beginPath();
+  ctx.arc(64, 64, 54, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#16261f";
+  ctx.beginPath();
+  ctx.arc(64, 64, 46, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = "#f4e8cf";
+  ctx.lineWidth = 3.5;
+  ctx.beginPath();
+  ctx.arc(64, 64, 41, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.fillStyle = accent;
+  if (kind === "pet" || kind === "feed") {
+    // Crisp vector heart
+    ctx.beginPath();
+    ctx.moveTo(64, 88);
+    ctx.bezierCurveTo(36, 70, 34, 44, 50, 40);
+    ctx.bezierCurveTo(58, 38, 63, 45, 64, 50);
+    ctx.bezierCurveTo(65, 45, 70, 38, 78, 40);
+    ctx.bezierCurveTo(94, 44, 92, 70, 64, 88);
+    ctx.fill();
+  } else if (kind === "play") {
+    // Crisp 5-point vector star
+    ctx.beginPath();
+    for (let i = 0; i < 10; i += 1) {
+      const r = i % 2 === 0 ? 28 : 12;
+      const a = -Math.PI / 2 + (i * Math.PI) / 5;
+      const px = 64 + Math.cos(a) * r;
+      const py = 66 + Math.sin(a) * r;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fill();
+  } else {
+    // Crisp vector medical cross
+    ctx.beginPath();
+    ctx.roundRect(55, 38, 18, 52, 5);
+    ctx.roundRect(38, 55, 52, 18, 5);
+    ctx.fill();
+  }
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
   return texture;
 }
 const OBJECT_KINDS: Exclude<ParkObject, "path">[] = ["food", "drink", "souvenir", "bench", "bin", "toilet", "tree", "flowers", "entrance"];
