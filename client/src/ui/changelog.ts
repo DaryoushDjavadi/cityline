@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.168.0",
+    at: "24. Dez 2026, 15:43 Uhr",
+    title: "Baufirma, 5 Haus-Upgrades, Bauernhof-Arbeiter & neue Quests",
+    items: [
+      "Baufirma & Bauarbeiter: Neues 3D-Bauhof-Gebäude (Bauwagen, gelber Mini-Bagger, Baustoffe) mit bis zu 4 Bauarbeitern und klarem Engpass-Hinweis im Haus-Inspector.",
+      "5 sichtbare Haus-Upgrades: Garten-Pool (Baden & Sonnenliege, +Miete/+Stimmung), Solaranlage (+Strom), Pavillon (+Stimmung/+Miete), Carport & Gewächshaus (+Nahrung) inkl. Baustellen-Phase mit Schutzhelm-Arbeiter.",
+      "Bauernhof-Arbeiter: Sichtbare 3D-Arbeiter in Latzhose & Strohhut pflegen und ernten tagsüber draußen entlang der Feldreihen.",
+      "Neue Stadt-Quests: Aufträge für Polizei, Spedition, Baufirma und das erste fertige Haus-Upgrade (abwärtskompatibel zu bestehenden Spielständen).",
+    ],
+  },
+  {
     version: "0.167.0",
     at: "24. Dez 2026, 14:53 Uhr",
     title: "Lebendige Stadt, Polizei-Einsätze & Personal-Overhaul",

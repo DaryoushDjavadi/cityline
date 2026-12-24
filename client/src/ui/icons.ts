@@ -247,6 +247,20 @@ const CARGO_ICONS: Record<string, string> = {
   truck: `<rect x="2.5" y="7" width="11.5" height="9" rx="1.4" fill="#e2b15a"/><path d="M14 9.5h4.2l2.3 3.2V16H14Z" fill="#265441"/><rect x="15.5" y="11" width="3.2" height="2.2" fill="#c8dde6" stroke="none"/><circle cx="7" cy="17.2" r="2.1" fill="#3a2a1e"/><circle cx="17.2" cy="17.2" r="2.1" fill="#3a2a1e"/>`,
 };
 
+/** 0.168: Parkschild two-tone SVGs for Baufirma & 5 Haus-Upgrades (zero emojis). */
+const UPGRADE_ICONS: Record<string, string> = {
+  construction: `<path d="M4 15h16v3H4z" fill="#e8b532"/><path d="M6 15a6 6 0 0112 0" fill="#f5c828"/><path d="M12 7v4" stroke="#c83e2b" stroke-width="2.2"/><path d="M3 18h18" stroke="#265441" stroke-width="1.6"/>`,
+  pool: `<rect x="3" y="8" width="18" height="10" rx="2.5" fill="#e8dec8"/><rect x="4.8" y="9.8" width="14.4" height="6.4" rx="1.4" fill="#35b8e8"/><path d="M6.5 13c1.5-1.2 3 1.2 4.5 0s3 1.2 4.5 0" fill="none" stroke="#d8f6ff" stroke-width="1.4"/>`,
+  solar: `<path d="M4 16l3-9h10l3 9z" fill="#1b3a6b"/><path d="M7 7h10M5.5 11.5h13M10 7l-1 9M14 7l1 9" fill="none" stroke="#8fb4dc" stroke-width="1.2"/><circle cx="19" cy="5.5" r="2.2" fill="#f5c828" stroke="none"/>`,
+  pavilion: `<path d="M3 11l9-6 9 6z" fill="#2a5c46"/><path d="M5.5 11v8M18.5 11v8M4 19h16" fill="none" stroke="#8f663e" stroke-width="2"/><rect x="8.5" y="13.5" width="7" height="4.5" rx="0.8" fill="#9acae0"/>`,
+  garage: `<path d="M3 9l9-4 9 4v10H3z" fill="#8f663e"/><rect x="6" y="11" width="12" height="8" rx="1" fill="#454e54"/><rect x="7.5" y="14" width="9" height="3.2" rx="1" fill="#c84b36"/>`,
+  greenhouse: `<path d="M4 19v-8l8-5 8 5v8z" fill="#b6dfea"/><path d="M4 19v-8l8-5 8 5v8zM12 6v13M4 13h16" fill="none" stroke="#26543d" stroke-width="1.5"/><path d="M7 18c0-2 1.5-3 3-3M17 18c0-2-1.5-3-3-3" fill="none" stroke="#4e943c" stroke-width="1.8"/>`,
+};
+
+export function upgradeIcon(kind: string, size = 18): string {
+  return svg(UPGRADE_ICONS[kind] ?? UPGRADE_ICONS.construction, size);
+}
+
 export function cargoIcon(kind: string, size = 18): string {
   return svg(CARGO_ICONS[kind] ?? CARGO_ICONS.goods, size);
 }

@@ -146,6 +146,7 @@ export const BUILD_MENU: BuildCategory[] = [
     blurb: "Rohstoffe fördern und per Spedition & LKW direkt zu Fabriken, Gewerbe, Park und Hafen fahren.",
     items: [
       service("logistics", ServiceKind.Logistics, "Spedition", ["Straße direkt daneben", "Fahrer im Infofenster einstellen"], undefined, "Logistik"),
+      service("construction", ServiceKind.Construction, "Baufirma", ["Straße direkt daneben", "Bauarbeiter einstellen für Haus-Upgrades"], undefined, "Bauhof"),
       building("lumber", "Holzfäller", "Rohstoffe", "Liefert Holz für Gebäude & Fabriken. Mit Sägewerk +15 % für nahe Fabriken.", ["Straße daneben", "Bäume in der Nähe = mehr Ertrag", "Kein Holz nötig"]),
       building("farm", "Bauernhof", "Rohstoffe", "Liefert Lebensmittel für die Stadt & Gewerbe (+18 % per LKW).", ["Straße daneben", "Arbeiter", "Strom & Wasser = mehr Ertrag"]),
       building("mine", "Bergwerk", "Rohstoffe", "Fördert Erz & schmilzt Stahl für Fabriken, Achterbahnen & Export.", ["Straße daneben", "Arbeiter", "Ofen zum Einschmelzen"]),

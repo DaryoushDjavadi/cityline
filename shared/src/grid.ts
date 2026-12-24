@@ -38,6 +38,7 @@ export const COST = {
   tourism: 10000,
   parking: 1500,
   logistics: 3600,
+  construction: 2400,
 } as const;
 
 export const DIRS = [

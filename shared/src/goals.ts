@@ -4,6 +4,8 @@ import { BRIDGE_FLAG } from "./grid.ts";
 import { nearBeach } from "./people.ts";
 import { logisticsPartner } from "./trade.ts";
 import { POWER_BIT, ServiceKind, WATER_BIT, Zone, type CityState } from "./types.ts";
+import { logisticsOf } from "./logistics.ts";
+import { completedHouseUpgradesCount, constructionCapacity } from "./construction.ts";
 
 export interface CityGoal {
   bit: number;
@@ -25,6 +27,10 @@ export const GOALS: CityGoal[] = [
   { bit: 512, title: "Richtige Stadt", text: "120 Einwohner und acht besetzte Jobs.", reward: 20_000 },
   { bit: 1024, title: "Hafenstadt", text: "Bau einen Hafen an der Küste.", reward: 12_000 },
   { bit: 2048, title: "Logistik-Verbund", text: "Hafen und Flughafen nah beieinander, plus ein Haus am Strand.", reward: 18_000 },
+  { bit: 4096, title: "Sicherheit & Polizei", text: "Bau eine Polizeiwache, damit Streifenwagen schnell ausrücken.", reward: 8_000 },
+  { bit: 8192, title: "Spedition & Lieferketten", text: "Bau eine Spedition und stell mindestens einen Fahrer ein.", reward: 10_000 },
+  { bit: 16384, title: "Baufirma gründen", text: "Bau eine Baufirma und stell mindestens einen Bauarbeiter ein.", reward: 10_000 },
+  { bit: 32768, title: "Erstes Haus-Upgrade", text: "Stell ein Haus-Upgrade fertig (z. B. Garten-Pool oder Solaranlage).", reward: 12_000 },
 ];
 
 export interface GoalProgress {
@@ -48,6 +54,12 @@ interface GoalCounts {
   airport: boolean;
   linked: boolean;
   beachHome: boolean;
+  police: boolean;
+  logisticsDepot: boolean;
+  logisticsDrivers: number;
+  constructionCompany: boolean;
+  constructionWorkers: number;
+  houseUpgradesDone: number;
 }
 
 function countGoals(city: CityState): GoalCounts {
@@ -64,6 +76,8 @@ function countGoals(city: CityState): GoalCounts {
   let harbor = false;
   let airport = false;
   let beachHome = false;
+  let police = false;
+  let logisticsDepot = false;
   for (let index = 0; index < city.zones.length; index += 1) {
     if (isRoad(city, index) && !isBridge(city, index)) roads += 1;
     if ((city.roads[index] & BRIDGE_FLAG) !== 0) bridge = true;
@@ -71,6 +85,8 @@ function countGoals(city: CityState): GoalCounts {
     if (city.services[index] === ServiceKind.School) school = true;
     if (city.services[index] === ServiceKind.Harbor) harbor = true;
     if (city.services[index] === ServiceKind.Airport) airport = true;
+    if (city.services[index] === ServiceKind.Police) police = true;
+    if (city.services[index] === ServiceKind.Logistics) logisticsDepot = true;
     const level = city.levels[index];
     if (level <= 0) continue;
     if (city.zones[index] === Zone.Residential) {
@@ -97,11 +113,23 @@ function countGoals(city: CityState): GoalCounts {
       }
     }
   }
-  return { roads, homes, lit, jobs, population, commercial, industrial, park, school, bridge, harbor, airport, linked, beachHome };
+  const logi = logisticsOf(city);
+  const logisticsDrivers = logi.depots.reduce((sum, d) => sum + (city.services[d.cell] === ServiceKind.Logistics ? d.drivers : 0), 0);
+  const cap = constructionCapacity(city);
+  const houseUpgradesDone = completedHouseUpgradesCount(city);
+  return {
+    roads, homes, lit, jobs, population, commercial, industrial, park, school, bridge, harbor, airport, linked, beachHome,
+    police,
+    logisticsDepot,
+    logisticsDrivers,
+    constructionCompany: cap.companyCount > 0,
+    constructionWorkers: cap.totalWorkers,
+    houseUpgradesDone,
+  };
 }
 
 export function goalMask(city: CityState): number {
-  const { roads, homes, lit, jobs, population, commercial, industrial, park, school, bridge, harbor, linked, beachHome } = countGoals(city);
+  const { roads, homes, lit, jobs, population, commercial, industrial, park, school, bridge, harbor, linked, beachHome, police, logisticsDepot, logisticsDrivers, constructionCompany, constructionWorkers, houseUpgradesDone } = countGoals(city);
   let mask = 0;
   if (roads >= 6) mask |= 1;
   if (homes >= 1) mask |= 2;
@@ -115,6 +143,10 @@ export function goalMask(city: CityState): number {
   if (population >= 120 && jobs >= 8) mask |= 512;
   if (harbor) mask |= 1024;
   if (linked && beachHome) mask |= 2048;
+  if (police) mask |= 4096;
+  if (logisticsDepot && logisticsDrivers >= 1) mask |= 8192;
+  if (constructionCompany && constructionWorkers >= 1) mask |= 16384;
+  if (houseUpgradesDone >= 1) mask |= 32768;
   return mask;
 }
 
@@ -141,6 +173,16 @@ export function goalProgress(city: CityState, bit: number): GoalProgress {
       const parts = Number(c.linked) + Number(c.beachHome);
       return { ratio: parts / 2, label: `${c.linked ? "Verbund" : "ohne Verbund"} · ${c.beachHome ? "Strandhaus" : "kein Strandhaus"}` };
     }
+    case 4096: return flag(c.police);
+    case 8192: {
+      const parts = Number(c.logisticsDepot) + Number(c.logisticsDrivers >= 1);
+      return { ratio: parts / 2, label: `${c.logisticsDepot ? "Spedition" : "keine Spedition"} · ${Math.min(c.logisticsDrivers, 1)}/1 Fahrer` };
+    }
+    case 16384: {
+      const parts = Number(c.constructionCompany) + Number(c.constructionWorkers >= 1);
+      return { ratio: parts / 2, label: `${c.constructionCompany ? "Baufirma" : "keine Baufirma"} · ${Math.min(c.constructionWorkers, 1)}/1 Arbeiter` };
+    }
+    case 32768: return count(c.houseUpgradesDone, 1);
     case 512: {
       const pop = Math.min(1, c.population / 120);
       const jobs = Math.min(1, c.jobs / 8);

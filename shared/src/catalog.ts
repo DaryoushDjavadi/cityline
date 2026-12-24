@@ -166,6 +166,15 @@ export const SERVICES: Record<number, ServiceInfo> = {
     radius: 0,
     blurb: "Acht Stellplätze. Autos in der Nähe parken hier, statt mit Warnsymbol um den Block zu kreisen und zu hupen.",
   },
+  [ServiceKind.Construction]: {
+    kind: ServiceKind.Construction,
+    name: "Baufirma",
+    cost: COST.construction,
+    woodCost: 10,
+    upkeep: 14,
+    radius: 0,
+    blurb: "Stelle bis zu 4 Bauarbeiter ein. Ermöglicht sichtbare Haus-Upgrades wie Garten-Pool, Solaranlage, Pavillon, Carport und Gewächshaus.",
+  },
   [ServiceKind.Logistics]: {
     kind: ServiceKind.Logistics,
     name: "Spedition",

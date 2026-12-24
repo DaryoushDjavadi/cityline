@@ -1,6 +1,7 @@
 import { cloneProgress, type CityProgress } from "./progressState.ts";
 import type { ZooOp } from "./zoo.ts";
 import type { SeaOp } from "./sea.ts";
+import type { HouseUpgradeId } from "./construction.ts";
 
 export const POWER_BIT = 1;
 export const WATER_BIT = 2;
@@ -52,6 +53,8 @@ export const ServiceKind = {
   Parking: 23,
   /** 0.146: Spedition mit Angestellten & fahrenden 3D-LKWs für Lieferketten. */
   Logistics: 24,
+  /** 0.168: Baufirma mit Bauarbeitern für sichtbare Haus-Upgrades. */
+  Construction: 25,
 } as const;
 
 export type ServiceId = (typeof ServiceKind)[keyof typeof ServiceKind];
@@ -173,6 +176,8 @@ export type Command =
   | { type: "mine"; index: number; action: "shaft" | "furnace" | "foundry" | "smelt" }
   | { type: "lumber"; index: number; action: "sawmill" | "nursery" | "timberyard" | "sell" }
   | { type: "logistics"; index: number; action: "hire" | "fire" }
+  | { type: "construction"; index: number; action: "hire" | "fire" }
+  | { type: "houseUpgrade"; index: number; upgrade: HouseUpgradeId }
   | { type: "choose"; event: string; option: number }
   | { type: "relaxed"; on: boolean }
   | { type: "order"; slot: number; id: number; action: "deliver" | "skip" }

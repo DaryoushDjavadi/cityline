@@ -666,6 +666,7 @@ function dress(parts: Part[], o: { frontWin?: number[]; door?: { x: number; z: n
 const CATALOG: Record<string, { height: number; parts: Part[] }> = {
   tierpark: { height: 15.5, parts: tierparkParts() },
   logistics: { height: 5.4, parts: logisticsDepotParts() },
+  construction: { height: 5.4, parts: constructionCompanyParts() },
   tierparkSmall: { height: 5.2, parts: tierparkParts() },
   cottage: {
     height: 5.8,
@@ -1893,9 +1894,64 @@ export function modelForService(kind: number): { key: string; height: number } |
   if (kind === ServiceKind.ZooMeadow) return { key: "zooWiese", height: CATALOG.zooWiese.height };
   if (kind === ServiceKind.Tierpark) return { key: "tierpark", height: CATALOG.tierpark.height };
   if (kind === ServiceKind.Logistics) return { key: "logistics", height: CATALOG.logistics.height };
+  if (kind === ServiceKind.Construction) return { key: "construction", height: CATALOG.construction.height };
   return null;
 }
 
+
+/** 0.168: Baufirma — Bauhof mit Bauwagen/Büro, gelbem Mini-Bagger, Baustoff-Stapeln & Absperrbaken. */
+function constructionCompanyParts(): Part[] {
+  return [
+    // Gravel & concrete construction yard pad
+    box(0, 0.12, 0, 9.2, 0.24, 9.0, 0x827b70),
+    box(0, 0.25, 0, 8.6, 0.04, 8.4, 0x938c7f),
+    // Site office container / Bauwagen (rear-left)
+    box(-1.85, 1.38, -1.9, 4.4, 2.24, 2.8, 0xf2ead8),
+    box(-1.85, 2.58, -1.9, 4.65, 0.26, 3.05, 0x224a38),
+    // Signal-red construction stripe & roof sign
+    box(-1.85, 2.18, -0.47, 4.42, 0.26, 0.08, 0xc83e2b),
+    box(-1.85, 2.98, -1.9, 2.6, 0.52, 0.18, 0xe8b532),
+    // Office windows & door
+    box(-2.85, 1.48, -0.48, 1.25, 0.85, 0.08, 0x5c89a8),
+    box(-0.95, 1.22, -0.48, 0.88, 1.65, 0.08, 0x4b555c),
+    // Yellow mini-excavator (center-right)
+    // Rubber tracks
+    box(1.9, 0.42, -0.65, 1.15, 0.34, 2.15, 0x2f3338),
+    box(1.15, 0.42, -0.65, 0.28, 0.38, 2.2, 0x24282c),
+    box(2.65, 0.42, -0.65, 0.28, 0.38, 2.2, 0x24282c),
+    // Excavator body & cab
+    box(1.9, 0.92, -0.75, 1.55, 0.68, 1.65, 0xebaf24),
+    box(1.9, 1.62, -0.88, 1.24, 0.95, 1.18, 0xebaf24),
+    box(1.9, 1.66, -0.27, 1.02, 0.72, 0.08, 0x6ba2be),
+    box(1.9, 1.66, -1.49, 0.96, 0.64, 0.08, 0x6ba2be),
+    // Articulated yellow boom + dipper arm + bucket
+    box(2.45, 2.15, 0.35, 0.28, 0.32, 2.1, 0xebaf24, { rx: -0.62 }),
+    box(2.45, 1.72, 1.48, 0.24, 1.55, 0.26, 0xd99b18, { rx: 0.38 }),
+    box(2.45, 0.84, 1.88, 0.56, 0.44, 0.54, 0x3b4046),
+    // Stacked timber planks (front-left)
+    box(-2.45, 0.44, 1.65, 2.5, 0.34, 1.1, 0xb8864b),
+    box(-2.45, 0.76, 1.65, 2.35, 0.28, 0.96, 0xc99a5e),
+    // Brick / stone pallets (mid-left)
+    box(-2.65, 0.46, 0.15, 1.35, 0.42, 1.05, 0xb3543a),
+    box(-1.15, 0.44, 0.18, 1.15, 0.38, 0.98, 0x9b958a),
+    // Stacked grey concrete/PVC pipes (rear-right)
+    { shape: "cyl", x: 2.3, y: 0.48, z: -2.95, sx: 0.24, sy: 2.2, sz: 0.24, color: 0x7a848c, rz: Math.PI / 2 },
+    { shape: "cyl", x: 2.3, y: 0.48, z: -2.4, sx: 0.24, sy: 2.2, sz: 0.24, color: 0x869098, rz: Math.PI / 2 },
+    { shape: "cyl", x: 2.3, y: 0.88, z: -2.68, sx: 0.24, sy: 2.2, sz: 0.24, color: 0x6f7982, rz: Math.PI / 2 },
+    // Red-and-white safety barriers (Absperrbaken) at yard front
+    box(-3.2, 0.56, 3.72, 1.5, 0.22, 0.1, 0xd8382c),
+    box(-3.2, 0.56, 3.73, 0.55, 0.22, 0.11, 0xf6f2e8),
+    box(-3.8, 0.42, 3.72, 0.1, 0.72, 0.12, 0x3b4046),
+    box(-2.6, 0.42, 3.72, 0.1, 0.72, 0.12, 0x3b4046),
+    box(3.15, 0.56, 3.72, 1.5, 0.22, 0.1, 0xd8382c),
+    box(3.15, 0.56, 3.73, 0.55, 0.22, 0.11, 0xf6f2e8),
+    box(2.55, 0.42, 3.72, 0.1, 0.72, 0.12, 0x3b4046),
+    box(3.75, 0.42, 3.72, 0.1, 0.72, 0.12, 0x3b4046),
+    // Orange traffic cones
+    { shape: "cone", x: -0.95, y: 0.44, z: 3.65, sx: 0.18, sy: 0.44, sz: 0.18, color: 0xf06b22 },
+    { shape: "cone", x: 1.05, y: 0.44, z: 3.65, sx: 0.18, sy: 0.44, sz: 0.18, color: 0xf06b22 },
+  ];
+}
 
 /** 0.146: Spedition — Lagerhalle mit Laderampen, Rolltoren, Vordach, Frachtkisten, Büro-Anbau & Nachtlicht. */
 function logisticsDepotParts(): Part[] {
@@ -2925,4 +2981,125 @@ function vanParts(): Part[] {
     ...carLights(2.28, -2.4, 1.95, 0.55),
     ...carWheels(0.88, 1.4, -1.5, 0.36),
   ];
+}
+
+
+/** 0.168: House Upgrade — Backyard swimming pool with tiled coping rim, ladder, sun lounger & umbrella. */
+export function buildUpgradePoolGeometry(): THREE.BufferGeometry {
+  return compose([
+    // Cream stone pool deck / coping rim
+    box(-0.32, 0.12, 0, 2.75, 0.24, 1.65, 0xe8dec8),
+    // Bright turquoise swimming pool water basin
+    box(-0.32, 0.22, 0, 2.38, 0.14, 1.28, 0x35b8e8),
+    // Subtle sunlit shimmer strip on water
+    box(-0.55, 0.295, -0.18, 1.45, 0.02, 0.22, 0x7ee0ff),
+    // Chrome pool ladder on right edge
+    box(0.84, 0.46, -0.18, 0.05, 0.44, 0.05, 0xd8e0e6),
+    box(0.84, 0.46, 0.18, 0.05, 0.44, 0.05, 0xd8e0e6),
+    box(0.84, 0.66, 0, 0.05, 0.05, 0.38, 0xd8e0e6),
+    // Wooden sun lounger (Sonnenliege) beside the pool (+X)
+    box(1.52, 0.22, 0.06, 0.62, 0.1, 1.22, 0xa87c4f),
+    box(1.52, 0.3, 0.12, 0.54, 0.08, 0.88, 0xf6efe2),
+    box(1.52, 0.44, -0.36, 0.54, 0.08, 0.36, 0xe86c4a, { rx: 0.52 }),
+    // Sun umbrella next to the lounger
+    { shape: "cyl", x: 1.98, y: 0.78, z: -0.42, sx: 0.05, sy: 1.5, sz: 0.05, color: 0x7d5c3a },
+    { shape: "cone", x: 1.98, y: 1.58, z: -0.42, sx: 0.78, sy: 0.36, sz: 0.78, color: 0xe6a82e },
+  ]);
+}
+
+/** 0.168: House Upgrade — Roof-mounted framed dark-blue solar panels. */
+export function buildUpgradeSolarGeometry(): THREE.BufferGeometry {
+  return compose([
+    // Left solar panel bank (silver aluminum frame + deep photovoltaic blue)
+    box(-1.02, 0.12, 0, 1.72, 0.09, 1.18, 0xcbd4dc, { rx: 0.26 }),
+    box(-1.02, 0.16, 0.01, 1.56, 0.06, 1.02, 0x1b3a6b, { rx: 0.26 }),
+    box(-1.02, 0.195, 0.01, 1.54, 0.015, 0.04, 0x7fa2c9, { rx: 0.26 }),
+    box(-1.02, 0.195, 0.01, 0.04, 0.015, 1.0, 0x7fa2c9, { rx: 0.26 }),
+    // Right solar panel bank
+    box(1.02, 0.12, 0, 1.72, 0.09, 1.18, 0xcbd4dc, { rx: 0.26 }),
+    box(1.02, 0.16, 0.01, 1.56, 0.06, 1.02, 0x1b3a6b, { rx: 0.26 }),
+    box(1.02, 0.195, 0.01, 1.54, 0.015, 0.04, 0x7fa2c9, { rx: 0.26 }),
+    box(1.02, 0.195, 0.01, 0.04, 0.015, 1.0, 0x7fa2c9, { rx: 0.26 }),
+  ]);
+}
+
+/** 0.168: House Upgrade — Cozy timber-and-glass garden pavilion (Wintergarten/Pavillon). */
+export function buildUpgradePavilionGeometry(): THREE.BufferGeometry {
+  return compose([
+    // Timber deck base
+    box(0, 0.08, 0, 1.85, 0.16, 1.55, 0xa87e52),
+    // 4 corner timber posts
+    box(-0.78, 0.78, -0.62, 0.1, 1.32, 0.1, 0x735234),
+    box(0.78, 0.78, -0.62, 0.1, 1.32, 0.1, 0x735234),
+    box(-0.78, 0.78, 0.62, 0.1, 1.32, 0.1, 0x735234),
+    box(0.78, 0.78, 0.62, 0.1, 1.32, 0.1, 0x735234),
+    // Translucent-look rear & side glass panes
+    box(0, 0.76, -0.62, 1.44, 1.06, 0.05, 0x9acae0),
+    box(-0.78, 0.76, 0, 0.05, 1.06, 1.12, 0x9acae0),
+    // Cozy interior table & bench
+    box(0, 0.42, 0, 0.68, 0.08, 0.48, 0xf2ead8),
+    box(0, 0.28, -0.4, 0.96, 0.08, 0.28, 0x8f663e),
+    // Warm pitched roof
+    { shape: "cone", x: 0, y: 1.72, z: 0, sx: 1.45, sy: 0.62, sz: 1.25, color: 0x2a5c46 },
+  ]);
+}
+
+/** 0.168: House Upgrade — Attached side carport / garage with parked car. */
+export function buildUpgradeGarageGeometry(): THREE.BufferGeometry {
+  return compose([
+    // Paved driveway pad
+    box(0, 0.06, 0, 1.75, 0.12, 2.7, 0x969186),
+    // Carport support posts
+    box(-0.76, 0.88, -1.15, 0.12, 1.56, 0.12, 0x5c4632),
+    box(0.76, 0.88, -1.15, 0.12, 1.56, 0.12, 0x5c4632),
+    box(-0.76, 0.88, 1.15, 0.12, 1.56, 0.12, 0x5c4632),
+    box(0.76, 0.88, 1.15, 0.12, 1.56, 0.12, 0x5c4632),
+    // Flat dark-slate carport roof + timber fascia
+    box(0, 1.72, 0, 1.88, 0.18, 2.86, 0x454e54),
+    box(0, 1.62, 0, 1.8, 0.08, 2.78, 0x8f663e),
+    // Compact family car parked neatly inside
+    box(0, 0.42, 0.05, 1.04, 0.44, 1.88, 0xc84b36),
+    box(0, 0.74, -0.05, 0.88, 0.36, 1.04, 0x8cb8d0),
+    box(0, 0.92, -0.05, 0.86, 0.06, 0.98, 0xc84b36),
+  ]);
+}
+
+/** 0.168: House Upgrade — Small glass greenhouse (Gewächshaus) with lush interior crop rows. */
+export function buildUpgradeGreenhouseGeometry(): THREE.BufferGeometry {
+  return compose([
+    // Stone foundation
+    box(0, 0.08, 0, 1.56, 0.16, 1.24, 0x9a9284),
+    // Dark green structural frame + bright glass walls
+    box(0, 0.64, 0, 1.44, 0.98, 1.12, 0xb6dfea),
+    box(-0.72, 0.64, -0.56, 0.08, 1.04, 0.08, 0x26543d),
+    box(0.72, 0.64, -0.56, 0.08, 1.04, 0.08, 0x26543d),
+    box(-0.72, 0.64, 0.56, 0.08, 1.04, 0.08, 0x26543d),
+    box(0.72, 0.64, 0.56, 0.08, 1.04, 0.08, 0x26543d),
+    // Lush green plant rows visible inside & right in front
+    box(-0.34, 0.38, 0, 0.36, 0.36, 0.86, 0x4e943c),
+    box(0.34, 0.38, 0, 0.36, 0.36, 0.86, 0x5ba345),
+    // Pitched glass roof + ridge beam
+    box(0, 1.26, -0.28, 1.52, 0.1, 0.68, 0xc8eaf4, { rx: -0.44 }),
+    box(0, 1.26, 0.28, 1.52, 0.1, 0.68, 0xc8eaf4, { rx: 0.44 }),
+    box(0, 1.42, 0, 1.56, 0.09, 0.1, 0x26543d),
+  ]);
+}
+
+/** 0.168: Visible mini construction site while a house upgrade is being built. */
+export function buildUpgradeSiteGeometry(): THREE.BufferGeometry {
+  return compose([
+    // Gravel work patch
+    box(0, 0.05, 0, 1.9, 0.1, 1.35, 0x9b8f7a),
+    // Red-white safety barrier (Absperrbake)
+    box(0, 0.52, 0.62, 1.55, 0.2, 0.08, 0xd8382c),
+    box(0, 0.52, 0.63, 0.58, 0.2, 0.09, 0xf6f2e8),
+    box(-0.66, 0.38, 0.62, 0.08, 0.66, 0.08, 0x3b4046),
+    box(0.66, 0.38, 0.62, 0.08, 0.66, 0.08, 0x3b4046),
+    // Timber & brick material stack
+    box(-0.42, 0.26, -0.18, 0.86, 0.32, 0.58, 0xb8864b),
+    box(0.45, 0.24, -0.22, 0.64, 0.28, 0.52, 0xb3543a),
+    // Two orange safety cones
+    { shape: "cone", x: -0.82, y: 0.32, z: -0.45, sx: 0.15, sy: 0.36, sz: 0.15, color: 0xf06b22 },
+    { shape: "cone", x: 0.82, y: 0.32, z: -0.45, sx: 0.15, sy: 0.36, sz: 0.15, color: 0xf06b22 },
+  ]);
 }

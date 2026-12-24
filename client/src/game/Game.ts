@@ -103,6 +103,13 @@ import {
   isMineAction,
   lumberActionAvailable,
   CARGO_INFO,
+  constructionCapacity,
+  constructionCompanyReport,
+  HOUSE_UPGRADE_LIST,
+  HOUSE_UPGRADES,
+  houseJobsAt,
+  houseUpgradesAt,
+  type HouseUpgradeId,
   DRIVER_HIRE_COST,
   depotStatus,
   logisticsOf,
@@ -298,6 +305,7 @@ const SERVICES: Partial<Record<ToolId, ServiceId>> = {
   park: ServiceKind.Park,
   parking: ServiceKind.Parking,
   logistics: ServiceKind.Logistics,
+  construction: ServiceKind.Construction,
   university: ServiceKind.University,
   airport: ServiceKind.Airport,
   harbor: ServiceKind.Harbor,
@@ -505,6 +513,10 @@ export class Game {
     onTourismTrack: (home, slot, role) => this.setTourismTrack(home, slot, role),
     onTrade: (deal) => this.trade(deal),
     onLogistics: (action) => this.logisticsAction(action),
+        onConstruction: (action) => this.constructionAction(action),
+        onHouseUpgrade: (upgrade) => this.houseUpgradeAction(upgrade),
+        onSelectConstructionTool: () => this.setTool("construction"),
+        onFocusCell: (cell) => this.focusLogisticsDepot(cell),
     onSelectTruck: (id) => this.showTruckById(id),
     onFollowTruck: (id) => this.toggleFollowTruck(id),
     onFocusDepot: (cell) => this.focusLogisticsDepot(cell),
@@ -5264,6 +5276,57 @@ export class Game {
       });
       return;
     }
+    if (this.city.services[index] === ServiceKind.Construction) {
+      const rep = constructionCompanyReport(this.city, index);
+      if (rep) {
+        const hint =
+          rep.workers === 0
+            ? "Stelle mindestens einen Bauarbeiter ein, um in Wohnhäusern sichtbare Upgrades (Pool, Solar, Pavillon, Garage, Gewächshaus) zu bauen."
+            : rep.busyWorkers > 0
+              ? `${rep.busyWorkers} von ${rep.workers} Bauarbeitern sind gerade auf Baustellen aktiv.`
+              : `Alle ${rep.workers} Bauarbeiter sind bereit. Tippe ein Wohnhaus an und starte dort ein Upgrade.`;
+        this.hud.showInspect({
+          kind: "construction",
+          kicker: "Bauhof",
+          title: "Baufirma",
+          stats: [
+            { icon: "people", label: "Bauarbeiter", value: `${rep.workers} / ${rep.maxWorkers}`, tone: rep.workers > 0 ? "good" : "bad" },
+            { icon: "work", label: "Frei / Aktiv", value: `${rep.freeWorkers} frei · ${rep.busyWorkers} aktiv`, tone: rep.freeWorkers > 0 ? "good" : undefined },
+            { icon: "box", label: "Fertiggestellt", value: String(rep.completed), tone: rep.completed > 0 ? "good" : undefined },
+            { icon: "bolt", label: "Lohnkosten", value: `${rep.upkeep} € / Zyklus` },
+          ],
+          families: [],
+          hires: [],
+          construction: {
+            companyCell: index,
+            workers: rep.workers,
+            maxWorkers: rep.maxWorkers,
+            busyWorkers: rep.busyWorkers,
+            freeWorkers: rep.freeWorkers,
+            hireCost: rep.hireCost,
+            canHire: rep.canHire,
+            canFire: rep.canFire,
+            hint,
+            jobs: rep.jobs.map((j) => {
+              const hc = cellCoords(this.city, j.houseCell);
+              return {
+                id: j.id,
+                houseCell: j.houseCell,
+                houseLabel: `Haus ${hc.x},${hc.y}`,
+                upgrade: j.upgrade,
+                upgradeName: HOUSE_UPGRADES[j.upgrade].name,
+                workerName: j.workerName,
+                percent: Math.min(99, Math.round((j.progress / Math.max(1, j.totalTicks)) * 100)),
+              };
+            }),
+          },
+          note: null,
+          budget: cellBudget(this.city, index),
+          gift: null,
+        });
+        return;
+      }
+    }
     const supplyInfo = supplyStatusForBuilding(this.city, index);
     if (hub) {
       const kind = this.city.services[index] === ServiceKind.Harbor ? "harbor" : "airport";
@@ -5521,6 +5584,7 @@ export class Game {
         ?? (happy?.beach ? "Die Bewohner gehen an den Strand — starkes Glück, grüne Smileys über den Köpfen." : null)
         ?? (unemployedHere ? "Arbeitslose stellt man im Gewerbe, in der Industrie, am Hafen, Flughafen, auf dem Bauernhof, im Bergwerk oder im Tourismuszentrum an." : null)
         ?? (families.length === 0 && !service ? (isRoad(this.city, index) ? "Straße" : "Hier ist nichts gebaut.") : null),
+      houseUpgrades: this.city.zones[index] === Zone.Residential && this.city.levels[index] > 0 ? this.buildHouseUpgradesView(index) : null,
       supplyLine: supplyInfo ? { text: supplyInfo.line, boosted: supplyInfo.activeBoost } : null,
       budget: occupied ? cellBudget(this.city, index) : null,
       gift: families.length > 0 && !gifted ? `Studium finanzieren (${scholarshipCost(this.city.levels[index])} €)` : null,
@@ -5586,7 +5650,10 @@ export class Game {
     if (!truck) {
       if (!silent) {
         playSfx("click");
-        if (this.selected >= 0 && this.city.services[this.selected] === ServiceKind.Logistics) {
+        if (this.selected >= 0 && (this.city.services[this.selected] === ServiceKind.Construction || (this.city.zones[this.selected] === Zone.Residential && houseJobsAt(this.city, this.selected).length > 0))) {
+      if (this.focus === "cell") this.showCell(cellCoords(this.city, this.selected));
+    }
+    if (this.selected >= 0 && this.city.services[this.selected] === ServiceKind.Logistics) {
           const c = cellCoords(this.city, this.selected);
           const w = cellToWorld(this.city, c.x, c.y);
           this.camera.focusNear(w.x, w.z, 98);
@@ -5648,6 +5715,79 @@ export class Game {
     const index = this.selected;
     playSfx("click");
     this.applyLocal({ type: "logistics", index, action });
+    if (this.focus === "cell") this.showCell(cellCoords(this.city, index));
+  }
+
+  private buildHouseUpgradesView(index: number) {
+    const cap = constructionCapacity(this.city);
+    const done = houseUpgradesAt(this.city, index);
+    const jobs = houseJobsAt(this.city, index);
+    const woodHave = this.city.wood ?? 0;
+    return {
+      capacityStatus: cap.status,
+      firstCompanyCell: cap.firstCompanyCell,
+      freeWorkers: cap.freeWorkers,
+      totalWorkers: cap.totalWorkers,
+      rows: HOUSE_UPGRADE_LIST.map((meta) => {
+        if (done.includes(meta.id)) {
+          return {
+            id: meta.id,
+            name: meta.name,
+            shortBonus: meta.shortBonus,
+            costText: meta.woodCost > 0 ? `${meta.cost.toLocaleString("de-DE")} € · ${meta.woodCost} Holz` : `${meta.cost.toLocaleString("de-DE")} €`,
+            status: "done" as const,
+            canBuild: false,
+          };
+        }
+        const active = jobs.find((j) => j.upgrade === meta.id);
+        if (active) {
+          return {
+            id: meta.id,
+            name: meta.name,
+            shortBonus: meta.shortBonus,
+            costText: meta.woodCost > 0 ? `${meta.cost.toLocaleString("de-DE")} € · ${meta.woodCost} Holz` : `${meta.cost.toLocaleString("de-DE")} €`,
+            status: "building" as const,
+            percent: Math.min(99, Math.round((active.progress / Math.max(1, active.totalTicks)) * 100)),
+            workerName: active.workerName,
+            canBuild: false,
+          };
+        }
+        const hasMoney = this.city.funds >= meta.cost;
+        const hasWood = meta.woodCost <= 0 || woodHave >= meta.woodCost;
+        const canBuild = cap.status === "ready" && hasMoney && hasWood;
+        const disabledReason =
+          cap.status === "no_company" ? "Zuerst eine Baufirma bauen"
+          : cap.status === "no_workers" ? "Bauarbeiter in der Baufirma einstellen"
+          : cap.status === "all_busy" ? "Alle Bauarbeiter sind gerade beschäftigt"
+          : !hasMoney ? "Zu wenig Geld in der Kasse"
+          : !hasWood ? `Zu wenig Holz (${meta.woodCost} benötigt)`
+          : null;
+        return {
+          id: meta.id,
+          name: meta.name,
+          shortBonus: meta.shortBonus,
+          costText: meta.woodCost > 0 ? `${meta.cost.toLocaleString("de-DE")} € · ${meta.woodCost} Holz` : `${meta.cost.toLocaleString("de-DE")} €`,
+          status: "available" as const,
+          canBuild,
+          disabledReason,
+        };
+      }),
+    };
+  }
+
+  private constructionAction(action: "hire" | "fire"): void {
+    if (this.selected < 0) return;
+    const index = this.selected;
+    playSfx("click");
+    this.applyLocal({ type: "construction", index, action });
+    if (this.focus === "cell") this.showCell(cellCoords(this.city, index));
+  }
+
+  private houseUpgradeAction(upgrade: HouseUpgradeId): void {
+    if (this.selected < 0) return;
+    const index = this.selected;
+    playSfx("click");
+    this.applyLocal({ type: "houseUpgrade", index, upgrade });
     if (this.focus === "cell") this.showCell(cellCoords(this.city, index));
   }
 
@@ -6181,6 +6321,8 @@ export class Game {
     if (!result.ok && !quiet) this.flash(REASONS[result.reason ?? "rejected"] ?? "Das geht so nicht.");
     else if (darkLamp) this.flash("Laterne steht, bleibt aber dunkel: Ihr fehlt Strom. Neben ein versorgtes Haus oder an eine Stromleitung stellen.");
     else if (result.ok && command.type === "service" && command.kind === ServiceKind.Logistics) this.flash("Spedition gebaut! Tippe sie an und stelle Fahrer ein, damit LKWs losfahren.");
+    else if (result.ok && command.type === "service" && command.kind === ServiceKind.Construction) this.flash("Baufirma gebaut! Tippe sie an und stell Bauarbeiter ein für Haus-Upgrades.");
+    else if (result.ok && command.type === "houseUpgrade") this.flash(`${HOUSE_UPGRADES[command.upgrade].name} wird gebaut — Bauarbeiter sind vor Ort!`);
     return result;
   }
 }

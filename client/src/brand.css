@@ -2317,3 +2317,152 @@ body:has(#name-gate:not([hidden])) #overlay-legend { display: none !important; }
   line-height: 1.3;
   color: #f6d57a;
 }
+
+
+/* 0.168: Baufirma & Haus-Upgrades (Parkschild-Stil, kompakt & mobil-tauglich) */
+.insp-construction,
+.insp-upgrades {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 10px;
+  border-radius: 12px;
+  background: #1f342b;
+  border: 1px solid #3e614f;
+  color: #f4ebd8;
+}
+.insp-upg-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-family: var(--font-display, "Bungee", sans-serif);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #f6d58e;
+}
+.insp-upg-cap {
+  font-family: var(--font-body, "Barlow Semi Condensed", sans-serif);
+  font-size: 11px;
+  font-weight: 700;
+  color: #cde3d3;
+  text-transform: none;
+  letter-spacing: 0;
+}
+.insp-upg-alert {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: #3a1f1b;
+  border: 1.5px solid #d64531;
+  color: #fde9e2;
+  font-size: 12px;
+  line-height: 1.3;
+}
+.insp-upg-alert strong {
+  color: #ffcf70;
+  font-size: 12px;
+}
+.insp-upg-alert-btn {
+  align-self: flex-start;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid #f0b954;
+  background: #c83e2b;
+  color: #fff6e6;
+  font-weight: 700;
+  font-size: 12px;
+  cursor: pointer;
+}
+.insp-upg-alert-btn:hover {
+  background: #dc4a35;
+}
+.insp-upg-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.insp-upg-row {
+  display: grid;
+  grid-template-columns: 24px 1fr auto;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px;
+  border-radius: 9px;
+  background: #16261f;
+  border: 1px solid #304e3f;
+}
+.insp-upg-row.done {
+  background: #1d3a2c;
+  border-color: #4f8c66;
+}
+.insp-upg-row.building {
+  background: #2b2919;
+  border-color: #d9a738;
+}
+.insp-upg-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.insp-upg-info b {
+  font-size: 12.5px;
+  color: #f8f0de;
+  line-height: 1.15;
+}
+.insp-upg-info span {
+  font-size: 11px;
+  color: #c9d8cc;
+  line-height: 1.2;
+}
+.insp-upg-bar {
+  height: 5px;
+  border-radius: 99px;
+  background: #3d3822;
+  overflow: hidden;
+  margin-top: 3px;
+}
+.insp-upg-bar i {
+  display: block;
+  height: 100%;
+  background: #f2be46;
+}
+.insp-upg-btn {
+  padding: 5px 9px;
+  border-radius: 8px;
+  border: 1px solid #e2b15a;
+  background: #285641;
+  color: #fbf2de;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.insp-upg-btn:hover:not(:disabled) {
+  background: #326a50;
+}
+.insp-upg-btn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+  border-color: #4b5e54;
+}
+.insp-upg-badge {
+  padding: 3px 8px;
+  border-radius: 99px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.insp-upg-badge.done {
+  background: #2f6c47;
+  color: #e9faef;
+}
+.insp-upg-badge.building {
+  background: #5c4616;
+  color: #ffe28a;
+}

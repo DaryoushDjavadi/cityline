@@ -2,13 +2,24 @@ import * as THREE from "three";
 import { climateAt, houseReport, residentRoutine, type CityState, type ResidentActivityKind } from "../../../shared/src/index.ts";
 import { ballPart as ball, box, compose, cylPart as cyl } from "./models.ts";
 
+export type BackyardSpotKind =
+  | "grill"
+  | "table"
+  | "bed"
+  | "pool_swim"
+  | "pool_lounge"
+  | "pavilion"
+  | "greenhouse"
+  | "builder";
+
 export interface BackyardSpot {
   cell: number;
   x: number;
   y: number;
   z: number;
   yaw: number;
-  kind: "grill" | "table" | "bed";
+  kind: BackyardSpotKind;
+  workerName?: string;
 }
 
 export interface BackyardPerson {
@@ -22,7 +33,7 @@ export interface BackyardPerson {
   z: number;
   rotY: number;
   color: number;
-  kind: "grill" | "table" | "bed";
+  kind: BackyardSpotKind;
   phase: number;
 }
 
@@ -33,10 +44,28 @@ interface GrillEmitter {
   phase: number;
 }
 
+interface RippleEmitter {
+  x: number;
+  y: number;
+  z: number;
+  phase: number;
+}
+
+interface BuilderWorker {
+  x: number;
+  y: number;
+  z: number;
+  rotY: number;
+  phase: number;
+}
+
 const CLOTHES = [0xd45a3c, 0x2f7d9a, 0x3d8a4a, 0xa85a8a, 0xe2a03a, 0x3d4a8a, 0xf2efe8, 0xc86442];
-const MAX_PEOPLE = 160;
+const SWIMWEAR = [0xe85a4a, 0x2a95b8, 0xe8b532, 0x45a86a, 0xd45a8a, 0x3a64b8];
+const MAX_PEOPLE = 200;
 const MAX_EMBERS = 64;
 const MAX_PUFFS = 192;
+const MAX_RIPPLES = 96;
+const MAX_BUILDERS = 64;
 
 function mix(n: number): number {
   let h = n | 0;
@@ -57,22 +86,50 @@ function buildBackyardPersonGeometry(): THREE.BufferGeometry {
   ]);
 }
 
+/** 0.168: Construction worker with bright yellow hard hat (Schutzhelm), high-vis vest & hammer. */
+function buildConstructionWorkerGeometry(): THREE.BufferGeometry {
+  return compose([
+    box(-0.085, 0.08, 0.02, 0.11, 0.16, 0.16, 0x3d332a),
+    box(0.085, 0.08, 0.02, 0.11, 0.16, 0.16, 0x3d332a),
+    cyl(-0.085, 0.3, 0, 0.06, 0.38, 0x2f435a),
+    cyl(0.085, 0.3, 0, 0.06, 0.38, 0x2f435a),
+    // Orange high-vis vest with reflective cream stripes
+    box(0, 0.68, 0, 0.3, 0.38, 0.18, 0xf06b22),
+    box(0, 0.6, 0, 0.31, 0.05, 0.19, 0xf4f0d8),
+    box(0, 0.74, 0, 0.31, 0.05, 0.19, 0xf4f0d8),
+    // Arms + hammer in right hand
+    cyl(-0.19, 0.66, 0.08, 0.045, 0.32, 0x385878, { rx: -0.6 }),
+    cyl(0.19, 0.66, 0.12, 0.045, 0.32, 0x385878, { rx: -0.95 }),
+    cyl(0.2, 0.62, 0.28, 0.022, 0.36, 0x8a6139, { rx: 0.4 }),
+    box(0.2, 0.76, 0.34, 0.07, 0.08, 0.18, 0x4b535c),
+    // Head + bright yellow hard hat (Schutzhelm)
+    ball(0, 1.0, 0, 0.125, 0xecd0a8),
+    ball(0, 1.08, 0, 0.155, 0xf5c828, 0.72),
+    cyl(0, 1.05, 0.03, 0.18, 0.03, 0xebba1a),
+  ]);
+}
+
 /**
- * 0.167: Living residential backyards — evening grilling with warm glowing embers & rising grill smoke,
- * gardening at raised beds, and neighbors chatting around umbrella tables.
+ * 0.167 + 0.168: Living residential backyards — evening grilling with glowing embers & smoke,
+ * gardening, patio chats, swimming in backyard pools with ripples, sunbathing on loungers,
+ * pavilion evenings, greenhouse tending, and yellow-helmet construction workers on active sites.
  */
 export class CityBackyardLifeLayer {
   readonly group = new THREE.Group();
   private readonly peopleMesh: THREE.InstancedMesh;
+  private readonly builderMesh: THREE.InstancedMesh;
   private readonly emberMesh: THREE.InstancedMesh;
   private readonly smokeMesh: THREE.InstancedMesh;
+  private readonly rippleMesh: THREE.InstancedMesh;
   private readonly dummy = new THREE.Object3D();
   private readonly color = new THREE.Color();
   private readonly pickVec = new THREE.Vector3();
 
   private spots: BackyardSpot[] = [];
   private activePeople: BackyardPerson[] = [];
+  private builders: BuilderWorker[] = [];
   private grills: GrillEmitter[] = [];
+  private ripples: RippleEmitter[] = [];
   private stamp = "";
   private time = 0;
 
@@ -82,6 +139,11 @@ export class CityBackyardLifeLayer {
     this.peopleMesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(MAX_PEOPLE * 3), 3);
     this.peopleMesh.count = 0;
     this.peopleMesh.frustumCulled = false;
+
+    const bMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0.08 });
+    this.builderMesh = new THREE.InstancedMesh(buildConstructionWorkerGeometry(), bMat, MAX_BUILDERS);
+    this.builderMesh.count = 0;
+    this.builderMesh.frustumCulled = false;
 
     const eMat = new THREE.MeshBasicMaterial({ color: 0xff6b24 });
     this.emberMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(0.18, 8, 6), eMat, MAX_EMBERS);
@@ -95,7 +157,14 @@ export class CityBackyardLifeLayer {
     this.smokeMesh.count = 0;
     this.smokeMesh.frustumCulled = false;
 
-    this.group.add(this.peopleMesh, this.emberMesh, this.smokeMesh);
+    const rGeo = new THREE.RingGeometry(0.16, 0.24, 16);
+    rGeo.rotateX(-Math.PI / 2);
+    const rMat = new THREE.MeshBasicMaterial({ color: 0xd8f6ff, transparent: true, opacity: 0.52, side: THREE.DoubleSide, depthWrite: false });
+    this.rippleMesh = new THREE.InstancedMesh(rGeo, rMat, MAX_RIPPLES);
+    this.rippleMesh.count = 0;
+    this.rippleMesh.frustumCulled = false;
+
+    this.group.add(this.peopleMesh, this.builderMesh, this.emberMesh, this.smokeMesh, this.rippleMesh);
   }
 
   setSpots(spots: BackyardSpot[]): void {
@@ -111,25 +180,51 @@ export class CityBackyardLifeLayer {
     this.stamp = key;
 
     this.activePeople = [];
+    this.builders = [];
     this.grills = [];
+    this.ripples = [];
     const h = climate.hour;
     const rainy = climate.weather === "rain";
-    // Backyard life peaks in afternoon/evening (16:30–21:30), with lighter gardening/patio use 10:30–16:30.
-    const evening = h >= 16.3 && h < 21.6;
-    const daytime = h >= 10.5 && h < 16.3;
-    if (rainy || (!evening && !daytime)) {
-      this.peopleMesh.count = 0;
-      this.emberMesh.count = 0;
-      this.smokeMesh.count = 0;
-      return;
-    }
+    const evening = h >= 16.0 && h < 21.8;
+    const daytime = h >= 9.0 && h < 16.0;
 
     for (const spot of this.spots) {
+      // Active construction workers work regardless of time/weather until the job is done!
+      if (spot.kind === "builder") {
+        if (this.builders.length < MAX_BUILDERS) {
+          this.builders.push({
+            x: spot.x,
+            y: spot.y,
+            z: spot.z,
+            rotY: spot.yaw,
+            phase: ((mix(spot.cell * 41) % 100) / 100) * Math.PI * 2,
+          });
+        }
+        continue;
+      }
+
+      if (rainy || (!evening && !daytime)) continue;
       if (this.activePeople.length >= MAX_PEOPLE - 3) break;
-      const seed = mix(spot.cell * 37 + bucket * 13 + (spot.kind === "grill" ? 1 : spot.kind === "table" ? 2 : 3));
-      const chance = evening
-        ? spot.kind === "grill" ? 72 : spot.kind === "table" ? 64 : 52
-        : spot.kind === "bed" ? 38 : spot.kind === "table" ? 24 : 10;
+
+      const kindHash =
+        spot.kind === "grill" ? 1 :
+        spot.kind === "table" ? 2 :
+        spot.kind === "bed" ? 3 :
+        spot.kind === "pool_swim" ? 4 :
+        spot.kind === "pool_lounge" ? 5 :
+        spot.kind === "pavilion" ? 6 : 7;
+      const seed = mix(spot.cell * 37 + bucket * 13 + kindHash);
+
+      const chance =
+        spot.kind === "pool_swim" || spot.kind === "pool_lounge"
+          ? 88
+          : spot.kind === "pavilion"
+            ? (evening ? 82 : 52)
+            : spot.kind === "greenhouse"
+              ? (daytime ? 74 : 58)
+              : evening
+                ? spot.kind === "grill" ? 72 : spot.kind === "table" ? 64 : 52
+                : spot.kind === "bed" ? 38 : spot.kind === "table" ? 24 : 10;
       if (seed % 100 >= chance) continue;
 
       const fams = houseReport(city, spot.cell);
@@ -138,35 +233,58 @@ export class CityBackyardLifeLayer {
 
       const cos = Math.cos(spot.yaw);
       const sin = Math.sin(spot.yaw);
-      const place = (lx: number, lz: number, faceYaw: number, idx: number, kind: BackyardSpot["kind"]) => {
+      const place = (lx: number, lz: number, faceYaw: number, idx: number, kind: BackyardSpotKind) => {
         if (this.activePeople.length >= MAX_PEOPLE) return;
         const member = residents[idx % residents.length]!;
         const routine = residentRoutine(spot.cell, member.slot, member.child, null, climate);
-        const activity: ResidentActivityKind = kind === "grill" ? "grill" : kind === "bed" ? "garden" : "patio";
+        const activity: ResidentActivityKind =
+          kind === "pool_swim" ? "pool_swim" :
+          kind === "pool_lounge" ? "pool_lounge" :
+          kind === "pavilion" ? "pavilion" :
+          kind === "greenhouse" ? "greenhouse" :
+          kind === "grill" ? "grill" :
+          kind === "bed" ? "garden" : "patio";
         const activityLabel =
-          kind === "grill"
-            ? "Grillt im Garten"
-            : kind === "bed"
-              ? "Pflegt das Hochbeet"
-              : "Sitzt mit Nachbarn am Gartentisch";
+          kind === "pool_swim" ? "Schwimmt im Pool" :
+          kind === "pool_lounge" ? "Entspannt auf der Sonnenliege" :
+          kind === "pavilion" ? "Sitzt im Pavillon" :
+          kind === "greenhouse" ? "Pflegt das Gewächshaus" :
+          kind === "grill" ? "Grillt im Garten" :
+          kind === "bed" ? "Pflegt das Hochbeet" :
+          "Sitzt mit Nachbarn am Gartentisch";
+        const palette = kind === "pool_swim" || kind === "pool_lounge" ? SWIMWEAR : CLOTHES;
         this.activePeople.push({
           home: spot.cell,
           name: member.name,
           child: member.child,
-          activity: routine.location === "yard" ? routine.kind : activity,
+          activity: kind === "pool_swim" || kind === "pool_lounge" || kind === "pavilion" || kind === "greenhouse" ? activity : (routine.location === "yard" ? routine.kind : activity),
           activityLabel,
           x: spot.x + lx * cos + lz * sin,
           y: spot.y,
           z: spot.z - lx * sin + lz * cos,
           rotY: spot.yaw + faceYaw,
-          color: CLOTHES[mix(spot.cell * 19 + idx * 7) % CLOTHES.length]!,
+          color: palette[mix(spot.cell * 19 + idx * 7 + kindHash) % palette.length]!,
           kind,
           phase: ((seed + idx * 29) % 100) / 100 * Math.PI * 2,
         });
       };
 
-      if (spot.kind === "grill") {
-        // 1–3 residents around the grill & bench + warm glowing ember + smoke emitter
+      if (spot.kind === "pool_swim") {
+        place(-0.35, 0.02, Math.PI / 2, 0, "pool_swim");
+        if (residents.length > 1 && (seed % 3) !== 0) {
+          place(0.32, -0.14, -Math.PI / 2, 1, "pool_swim");
+        }
+        if (this.ripples.length < MAX_RIPPLES - 1) {
+          this.ripples.push({ x: spot.x - 0.35 * cos, y: spot.y + 0.31, z: spot.z + 0.35 * sin, phase: (seed % 100) / 100 });
+        }
+      } else if (spot.kind === "pool_lounge") {
+        place(0, 0.05, 0, residents.length > 2 ? 2 : 0, "pool_lounge");
+      } else if (spot.kind === "pavilion") {
+        place(-0.36, -0.22, 0.3, 0, "pavilion");
+        if (residents.length > 1) place(0.36, -0.22, -0.3, 1, "pavilion");
+      } else if (spot.kind === "greenhouse") {
+        place(0, 0.78, Math.PI, 0, "greenhouse");
+      } else if (spot.kind === "grill") {
         const count = 1 + (seed % 3);
         place(-0.65, 0.35, 0.9, 0, "grill");
         if (count >= 2) place(0.75, 0.25, -1.1, 1, "grill");
@@ -180,13 +298,11 @@ export class CityBackyardLifeLayer {
           });
         }
       } else if (spot.kind === "table") {
-        // 2–3 residents chatting around the umbrella table
         const count = 2 + (seed % 2);
         place(-0.78, 0.05, Math.PI / 2, 0, "table");
         place(0.78, -0.05, -Math.PI / 2, 1, "table");
         if (count >= 3) place(0.0, 0.78, Math.PI, 2, "table");
       } else {
-        // 1 resident tending the raised vegetable bed
         place(0, 0.72, Math.PI, 0, "bed");
       }
     }
@@ -199,12 +315,33 @@ export class CityBackyardLifeLayer {
     for (let i = 0; i < this.activePeople.length; i += 1) {
       const p = this.activePeople[i]!;
       const s = p.child ? 0.74 : 0.96;
-      const sway = Math.sin(t * 2.2 + p.phase) * 0.06;
-      const bend = p.kind === "bed" ? 0.22 + Math.sin(t * 2.6 + p.phase) * 0.16 : p.kind === "grill" ? Math.sin(t * 3.1 + p.phase) * 0.08 : 0;
-      const bob = p.kind === "table" ? -0.14 : Math.abs(Math.sin(t * 2.4 + p.phase)) * 0.03;
-      this.dummy.position.set(p.x, p.y + bob, p.z);
-      this.dummy.rotation.set(bend, p.rotY + sway, 0);
-      this.dummy.scale.set(s, s, s);
+      if (p.kind === "pool_swim") {
+        // Swimming in the pool: partially submerged torso bobbing & gliding gently
+        const swimGlide = Math.sin(t * 1.4 + p.phase) * 0.22;
+        const cos = Math.cos(p.rotY);
+        const sin = Math.sin(p.rotY);
+        const bob = Math.sin(t * 3.4 + p.phase) * 0.04;
+        this.dummy.position.set(p.x + sin * swimGlide, p.y - 0.36 + bob, p.z + cos * swimGlide);
+        this.dummy.rotation.set(0.32, p.rotY + Math.sin(t * 1.8 + p.phase) * 0.25, Math.sin(t * 3.4 + p.phase) * 0.14);
+        this.dummy.scale.set(s, s, s);
+      } else if (p.kind === "pool_lounge") {
+        // Reclining comfortably on the sun lounger
+        this.dummy.position.set(p.x, p.y + 0.42, p.z + 0.12);
+        this.dummy.rotation.set(-1.28, p.rotY, 0);
+        this.dummy.scale.set(s * 0.92, s * 0.92, s * 0.92);
+      } else {
+        const sway = Math.sin(t * 2.2 + p.phase) * 0.06;
+        const bend =
+          p.kind === "bed" || p.kind === "greenhouse"
+            ? 0.24 + Math.sin(t * 2.6 + p.phase) * 0.16
+            : p.kind === "grill"
+              ? Math.sin(t * 3.1 + p.phase) * 0.08
+              : 0;
+        const bob = p.kind === "table" || p.kind === "pavilion" ? -0.14 : Math.abs(Math.sin(t * 2.4 + p.phase)) * 0.03;
+        this.dummy.position.set(p.x, p.y + bob, p.z);
+        this.dummy.rotation.set(bend, p.rotY + sway, 0);
+        this.dummy.scale.set(s, s, s);
+      }
       this.dummy.updateMatrix();
       this.peopleMesh.setMatrixAt(i, this.dummy.matrix);
       this.peopleMesh.setColorAt(i, this.color.setHex(p.color));
@@ -212,6 +349,38 @@ export class CityBackyardLifeLayer {
     this.peopleMesh.count = this.activePeople.length;
     this.peopleMesh.instanceMatrix.needsUpdate = true;
     if (this.peopleMesh.instanceColor) this.peopleMesh.instanceColor.needsUpdate = true;
+
+    // Animated construction workers (yellow hard hat) hammering at active upgrade sites
+    for (let i = 0; i < this.builders.length; i += 1) {
+      const b = this.builders[i]!;
+      const hammer = Math.sin(t * 6.4 + b.phase) * 0.18;
+      const pace = Math.sin(t * 1.1 + b.phase) * 0.28;
+      const cos = Math.cos(b.rotY);
+      const sin = Math.sin(b.rotY);
+      this.dummy.position.set(b.x + pace * cos, b.y + Math.abs(Math.sin(t * 6.4 + b.phase)) * 0.03, b.z - pace * sin);
+      this.dummy.rotation.set(0.16 + hammer, b.rotY + Math.sin(t * 1.3 + b.phase) * 0.35, 0);
+      this.dummy.scale.set(1.04, 1.04, 1.04);
+      this.dummy.updateMatrix();
+      this.builderMesh.setMatrixAt(i, this.dummy.matrix);
+    }
+    this.builderMesh.count = this.builders.length;
+    this.builderMesh.instanceMatrix.needsUpdate = true;
+
+    // Expanding water ripples on active swimming pools
+    let rippleIdx = 0;
+    for (let i = 0; i < this.ripples.length && rippleIdx < MAX_RIPPLES; i += 1) {
+      const r = this.ripples[i]!;
+      const life = (t * 0.65 + r.phase) % 1;
+      const sc = 0.45 + life * 1.65;
+      this.dummy.position.set(r.x, r.y, r.z);
+      this.dummy.rotation.set(0, 0, 0);
+      this.dummy.scale.set(sc, 1, sc);
+      this.dummy.updateMatrix();
+      this.rippleMesh.setMatrixAt(rippleIdx, this.dummy.matrix);
+      rippleIdx += 1;
+    }
+    this.rippleMesh.count = rippleIdx;
+    this.rippleMesh.instanceMatrix.needsUpdate = true;
 
     let puffIdx = 0;
     for (let i = 0; i < this.grills.length; i += 1) {
@@ -224,7 +393,6 @@ export class CityBackyardLifeLayer {
       this.emberMesh.setMatrixAt(i, this.dummy.matrix);
       this.emberMesh.setColorAt(i, this.color.setHex(pulse > 0.96 ? 0xff9b3a : 0xff5418));
 
-      // 3 gentle rising smoke puffs per active grill
       for (let k = 0; k < 3 && puffIdx < MAX_PUFFS; k += 1) {
         const life = (t * 0.34 + g.phase + k / 3) % 1;
         const rise = life * 2.6;
@@ -267,9 +435,13 @@ export class CityBackyardLifeLayer {
   dispose(): void {
     this.peopleMesh.geometry.dispose();
     (this.peopleMesh.material as THREE.Material).dispose();
+    this.builderMesh.geometry.dispose();
+    (this.builderMesh.material as THREE.Material).dispose();
     this.emberMesh.geometry.dispose();
     (this.emberMesh.material as THREE.Material).dispose();
     this.smokeMesh.geometry.dispose();
     (this.smokeMesh.material as THREE.Material).dispose();
+    this.rippleMesh.geometry.dispose();
+    (this.rippleMesh.material as THREE.Material).dispose();
   }
 }
