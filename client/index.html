@@ -256,6 +256,7 @@
         </button>
       </div>
     </header>
+    <aside id="overlay-legend" hidden aria-label="Overlay-Legende"></aside>
     <div id="dock">
       <div class="dock-controls">
         <div class="dock-bar">
@@ -286,6 +287,9 @@
             <svg class="hud-icon ov-zones" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h7v7H4Z"/><path d="M13 6h7v7h-7Z"/><path d="M4 15h7v5H4Z"/><path d="M13 15h7v5h-7Z"/></svg>
             <svg class="hud-icon ov-power" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 6 13h5l-1 9 8-12h-5Z"/></svg>
             <svg class="hud-icon ov-water" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3s6 6.5 6 10.5a6 6 0 0 1-12 0C6 9.5 12 3 12 3Z"/></svg>
+            <svg class="hud-icon ov-mood" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="9.2" cy="10" r="1"/><circle cx="14.8" cy="10" r="1"/><path d="M8.5 14.5c1 1.6 2.2 2.2 3.5 2.2s2.5-.6 3.5-2.2"/></svg>
+            <svg class="hud-icon ov-services" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v6c0 4.6 3 7.8 7 9 4-1.2 7-4.4 7-9V6l-7-3Z"/><path d="M12 8v7M8.5 11.5h7"/></svg>
+            <svg class="hud-icon ov-logistics" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h11v9H3Z"/><path d="M14 10h4l3 3v3h-7Z"/><circle cx="7.5" cy="17.5" r="1.8"/><circle cx="17.5" cy="17.5" r="1.8"/></svg>
             <span class="hud-text" id="overlay-hud-label">Zonen</span>
           </button>
         </div>
@@ -347,6 +351,9 @@
           <label><input id="ov-zones" type="checkbox" checked /> Zonen</label>
           <label><input id="ov-power" type="checkbox" /> Stromnetz</label>
           <label><input id="ov-water" type="checkbox" /> Wassernetz</label>
+          <label><input id="ov-mood" type="checkbox" /> Stimmung</label>
+          <label><input id="ov-services" type="checkbox" /> Dienst-Abdeckung</label>
+          <label><input id="ov-logistics" type="checkbox" /> Logistik &amp; Lieferketten</label>
         </div>
         <label id="opt-relaxed-row" title="Keine Tutorial-Aufträge und kein Quest-HUD"><input id="opt-relaxed" type="checkbox" /> Relaxed Mode</label>
         <label id="opt-demo-buddy-row" title="Lokaler Test-Mitspieler: schaut Panels an und fährt mit — baut nie"><input id="opt-demo-buddy" type="checkbox" /> Test-Mitspieler</label>

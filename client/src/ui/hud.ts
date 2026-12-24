@@ -129,6 +129,7 @@ export interface InspectLogisticsTruckRow {
 }
 
 export interface InspectLogistics {
+  depotCell: number;
   drivers: number;
   maxDrivers: number;
   hireCost: number;
@@ -220,7 +221,7 @@ export interface InspectView {
 
 export interface HudControls {
   onTool: (tool: ToolId) => void;
-  onOverlay: (overlay: "zones" | "power" | "water", enabled: boolean) => void;
+  onOverlay: (overlay: "zones" | "power" | "water" | "mood" | "services" | "logistics", enabled: boolean) => void;
   onLeave: () => void;
   onNewSolo: () => void;
   onNewCoop: () => void;
@@ -345,7 +346,7 @@ export interface Hud {
   hideInspect: () => void;
   setPlayerName: (name: string) => void;
   setRoomName: (name: string) => void;
-  setOverlays: (overlays: { zones: boolean; power: boolean; water: boolean }) => void;
+  setOverlays: (overlays: { zones: boolean; power: boolean; water: boolean; mood: boolean; services: boolean; logistics: boolean }) => void;
   setQuality: (preset: "auto" | "high" | "medium" | "low") => void;
   /** Local test Mitspieler checkbox under Nachfrage & Einstellungen. */
   setDemoBuddy: (on: boolean) => void;
@@ -602,7 +603,7 @@ export function createHud(events: HudControls): Hud {
     }
   });
   toggleOverlayHud.addEventListener("click", () => events.onCycleOverlay());
-  for (const overlay of ["zones", "power", "water"] as const) {
+  for (const overlay of ["zones", "power", "water", "mood", "services", "logistics"] as const) {
     const input = document.querySelector<HTMLInputElement>(`#ov-${overlay}`);
     input?.addEventListener("change", () => events.onOverlay(overlay, input.checked));
   }
@@ -1442,18 +1443,25 @@ export function createHud(events: HudControls): Hud {
       chatInput.placeholder = enabled ? "Nachricht" : "Nur im Koop";
     },
     setOverlays(overlays) {
-      const zones = document.querySelector<HTMLInputElement>("#ov-zones");
-      const power = document.querySelector<HTMLInputElement>("#ov-power");
-      const water = document.querySelector<HTMLInputElement>("#ov-water");
-      if (zones) zones.checked = overlays.zones;
-      if (power) power.checked = overlays.power;
-      if (water) water.checked = overlays.water;
+      for (const key of ["zones", "power", "water", "mood", "services", "logistics"] as const) {
+        const el = document.querySelector<HTMLInputElement>(`#ov-${key}`);
+        if (el) el.checked = overlays[key];
+      }
       const mode = overlayCycleMode(overlays);
       toggleOverlayHud.dataset.overlay = mode;
-      const labels = { off: "Aus", zones: "Zonen", power: "Strom", water: "Wasser" } as const;
+      const labels = {
+        off: "Aus",
+        zones: "Zonen",
+        power: "Strom",
+        water: "Wasser",
+        mood: "Stimmung",
+        services: "Dienste",
+        logistics: "Logistik",
+      } as const;
       overlayHudLabel.textContent = labels[mode];
       toggleOverlayHud.setAttribute("aria-label", `Ansicht: ${labels[mode]}`);
-      toggleOverlayHud.title = "Ansicht wechseln (Zonen, Strom, Wasser, aus)";
+      toggleOverlayHud.title = "Ansicht wechseln (Zonen, Strom, Wasser, Stimmung, Dienste, Logistik, aus)";
+      renderOverlayLegend(overlays, (key, enabled) => events.onOverlay(key, enabled));
     },
     setQuality(preset) {
       if (gfx) gfx.value = preset;
@@ -1697,6 +1705,7 @@ export function createHud(events: HudControls): Hud {
             view.logistics,
             (act) => events.onLogistics?.(act),
             (id) => events.onSelectTruck?.(id),
+            (cell) => events.onFocusDepot?.(cell),
           ),
         );
       }
@@ -1849,6 +1858,7 @@ function logisticsDepotPanel(
   info: InspectLogistics,
   onAction: (action: "hire" | "fire") => void,
   onSelectTruck: (id: number) => void,
+  onFocusDepot: (cell: number) => void,
 ): HTMLElement {
   const wrap = document.createElement("section");
   wrap.className = "insp-logistics";
@@ -1879,7 +1889,8 @@ function logisticsDepotPanel(
   actions.append(hireBtn, fireBtn);
   wrap.append(head, actions);
 
-  if (info.trucks.length > 0) {
+  const idleDrivers = Math.max(0, info.drivers - info.trucks.length);
+  if (info.trucks.length > 0 || idleDrivers > 0) {
     const list = document.createElement("div");
     list.className = "insp-logi-trucks";
     for (const tr of info.trucks) {
@@ -1887,11 +1898,24 @@ function logisticsDepotPanel(
       btn.type = "button";
       btn.className = "insp-logi-truck-row";
       btn.dataset.truckId = String(tr.id);
-      btn.innerHTML = `${cargoIcon(tr.cargo, 18)}<div><b></b><span></span></div><em></em>`;
-      btn.querySelector("b")!.textContent = `${tr.plate} · ${tr.driverName}`;
+      btn.title = `Kamera direkt zu ${tr.driverName} (${tr.plate}) springen`;
+      btn.innerHTML = `${cargoIcon(tr.cargo, 18)}<div><b></b><span></span></div><em class="focus-pill"></em>`;
+      btn.querySelector("b")!.textContent = `${tr.driverName} · ${tr.plate}`;
       btn.querySelector("span")!.textContent = `${tr.orderTitle} (${tr.route})`;
-      btn.querySelector("em")!.textContent = tr.cargoText;
+      btn.querySelector("em")!.textContent = `${tr.cargoText} ⌖`;
       btn.addEventListener("click", () => onSelectTruck(tr.id));
+      list.append(btn);
+    }
+    for (let i = 0; i < idleDrivers; i += 1) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "insp-logi-truck-row idle";
+      btn.dataset.depotCell = String(info.depotCell);
+      btn.title = "Fahrer wartet im Depot — Kamera auf Spedition";
+      btn.innerHTML = `<span class="idle-dot" aria-hidden="true"></span><div><b></b><span></span></div><em class="focus-pill">Im Depot</em>`;
+      btn.querySelector("b")!.textContent = `Fahrer #${info.trucks.length + i + 1}`;
+      btn.querySelector("span")!.textContent = "Bereit im Depot · wartet auf Route";
+      btn.addEventListener("click", () => onFocusDepot(info.depotCell));
       list.append(btn);
     }
     wrap.append(list);
@@ -2345,15 +2369,103 @@ function lobbyPlayerRow(entry: LobbyPlayerCard, onJoin: (code: string) => void):
   return row;
 }
 
-function overlayCycleMode(overlays: { zones: boolean; power: boolean; water: boolean }): "off" | "zones" | "power" | "water" {
-  if (overlays.power && !overlays.water && !overlays.zones) return "power";
-  if (overlays.water && !overlays.power && !overlays.zones) return "water";
-  if (overlays.zones && !overlays.power && !overlays.water) return "zones";
-  if (!overlays.zones && !overlays.power && !overlays.water) return "off";
+type OverlayKey = "zones" | "power" | "water" | "mood" | "services" | "logistics";
+type OverlayState = Record<OverlayKey, boolean>;
+
+function overlayCycleMode(overlays: OverlayState): "off" | OverlayKey {
+  if (overlays.mood) return "mood";
+  if (overlays.services) return "services";
+  if (overlays.logistics) return "logistics";
   if (overlays.power) return "power";
   if (overlays.water) return "water";
   if (overlays.zones) return "zones";
   return "off";
+}
+
+const OVERLAY_LEGEND_META: Record<"mood" | "services" | "logistics" | "power" | "water", { title: string; items: { color: string; label: string }[] }> = {
+  mood: {
+    title: "Stimmung",
+    items: [
+      { color: "#45bc68", label: "Glücklich" },
+      { color: "#ebb944", label: "Neutral" },
+      { color: "#dc4f3d", label: "Unzufrieden" },
+      { color: "#389c78", label: "Park / Wahrzeichen" },
+    ],
+  },
+  services: {
+    title: "Dienst-Abdeckung",
+    items: [
+      { color: "#f2c249", label: "Dienstgebäude" },
+      { color: "#2ea866", label: "3+ Dienste" },
+      { color: "#4db5c8", label: "1–2 Dienste" },
+      { color: "#c95a4c", label: "Ohne Abdeckung" },
+    ],
+  },
+  logistics: {
+    title: "Logistik & Lieferketten",
+    items: [
+      { color: "#f2be46", label: "Spedition" },
+      { color: "#38c46e", label: "Beliefert (+18 %)" },
+      { color: "#48a8db", label: "Erzeuger / Hub" },
+      { color: "#62737c", label: "Unbeliefert" },
+    ],
+  },
+  power: {
+    title: "Stromnetz",
+    items: [
+      { color: "#ffd45a", label: "Versorgt" },
+      { color: "#8a3d36", label: "Kein Strom" },
+    ],
+  },
+  water: {
+    title: "Wassernetz",
+    items: [
+      { color: "#4ea6e6", label: "Versorgt" },
+      { color: "#4a5a66", label: "Kein Wasser" },
+    ],
+  },
+};
+
+function renderOverlayLegend(overlays: OverlayState, onOverlay: (key: OverlayKey, enabled: boolean) => void): void {
+  const host = document.querySelector<HTMLElement>("#overlay-legend");
+  if (!host) return;
+  const activeKey: "mood" | "services" | "logistics" | "power" | "water" | null =
+    overlays.mood ? "mood"
+    : overlays.services ? "services"
+    : overlays.logistics ? "logistics"
+    : overlays.power ? "power"
+    : overlays.water ? "water"
+    : null;
+  if (!activeKey) {
+    host.hidden = true;
+    host.textContent = "";
+    return;
+  }
+  const meta = OVERLAY_LEGEND_META[activeKey];
+  host.hidden = false;
+  host.textContent = "";
+  const head = document.createElement("div");
+  head.className = "ov-leg-head";
+  const title = document.createElement("strong");
+  title.textContent = meta.title;
+  const close = document.createElement("button");
+  close.type = "button";
+  close.className = "ov-leg-close";
+  close.setAttribute("aria-label", `${meta.title} ausblenden`);
+  close.textContent = "×";
+  close.addEventListener("click", () => onOverlay(activeKey, false));
+  head.append(title, close);
+  const list = document.createElement("div");
+  list.className = "ov-leg-items";
+  for (const item of meta.items) {
+    const chip = document.createElement("span");
+    chip.className = "ov-leg-item";
+    const dot = document.createElement("i");
+    dot.style.background = item.color;
+    chip.append(dot, document.createTextNode(item.label));
+    list.append(chip);
+  }
+  host.append(head, list);
 }
 
 function formatSavedAt(iso?: string): string | null {

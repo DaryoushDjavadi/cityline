@@ -47,6 +47,11 @@ import {
   HARBOR_SEA_PUSH,
   boatHullOnWater,
   harborBerthFor,
+  cellBudget,
+  isSupplyBoosted,
+  moodBonus,
+  serviceInfo,
+  serviceNearby,
   type BiomeId,
   type CityState,
   type Climate,
@@ -283,6 +288,9 @@ interface Overlays {
   zones: boolean;
   power: boolean;
   water: boolean;
+  mood?: boolean;
+  services?: boolean;
+  logistics?: boolean;
 }
 
 interface Flight {
@@ -403,6 +411,7 @@ export class CityRenderer {
   private readonly zones: THREE.InstancedMesh;
   private readonly power: THREE.InstancedMesh;
   private readonly water: THREE.InstancedMesh;
+  private readonly dataOverlay: THREE.InstancedMesh;
   private readonly preview: THREE.InstancedMesh;
   private readonly radiusRing: THREE.InstancedMesh;
   private readonly births = new Map<number, number>();
@@ -592,6 +601,8 @@ export class CityRenderer {
     this.preview = mesh(pad, flat(0xffffff, 1));
     this.power.renderOrder = 3;
     this.water.renderOrder = 3;
+    this.dataOverlay = mesh(pad, flat(0xffffff, 0.78));
+    this.dataOverlay.renderOrder = 3;
     this.preview.renderOrder = 12;
     this.radiusRing = mesh(plane, flat(0x7eb8e6, 0.18), 48);
     this.locks = mesh(plane, flat(0xff9a3c, 0.45));
@@ -908,6 +919,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       this.zones,
       this.power,
       this.water,
+      this.dataOverlay,
       this.buildings,
       this.roofs,
       this.services,
@@ -1172,6 +1184,19 @@ gl_Position = projectionMatrix * mvPosition;`,
     let zoneCount = 0;
     let powerCount = 0;
     let waterCount = 0;
+    let dataOverlayCount = 0;
+    const serviceSpots: { x: number; y: number; radius: number }[] = [];
+    if (overlays.services) {
+      for (let si = 0; si < city.services.length; si += 1) {
+        const sk = city.services[si];
+        if (sk === ServiceKind.None) continue;
+        const sinfo = serviceInfo(sk);
+        if (!sinfo || sinfo.radius <= 0) continue;
+        const sc = cellCoords(city, si);
+        const effRadius = Math.max(2, Math.round(sinfo.radius * (cellBudget(city, si) / 100)));
+        serviceSpots.push({ x: sc.x, y: sc.y, radius: effRadius });
+      }
+    }
     let cables = 0;
     let poles = 0;
     let pipes = 0;
@@ -1400,6 +1425,66 @@ gl_Position = projectionMatrix * mvPosition;`,
         const surface = cellSurface(city, index);
         this.putEuler(this.zones, zoneCount, world.x, surface.elev + 0.08, world.z, CELL_SIZE * 0.92, 1, CELL_SIZE * 0.92, surface.rx, 0, surface.rz, color);
         zoneCount += 1;
+      }
+
+      if (overlays.mood && !isWater(city, index)) {
+        let moodColor: number | null = null;
+        if (city.zones[index] === Zone.Residential && city.levels[index] > 0) {
+          const hasP = (city.utility[index] & POWER_BIT) !== 0;
+          const hasW = (city.utility[index] & WATER_BIT) !== 0;
+          let score = 0.45 + (hasP ? 0.16 : -0.22) + (hasW ? 0.16 : -0.22);
+          if (serviceNearby(city, index, ServiceKind.Park)) score += 0.12;
+          if (serviceNearby(city, index, ServiceKind.Clinic)) score += 0.1;
+          if (serviceNearby(city, index, ServiceKind.School)) score += 0.07;
+          score += moodBonus(city, index);
+          moodColor = score >= 0.74 ? 0x45bc68 : score >= 0.48 ? 0xebb944 : 0xdc4f3d;
+        } else if (city.services[index] === ServiceKind.Park || city.services[index] === ServiceKind.Wheel || city.services[index] === ServiceKind.CityHall || city.services[index] === ServiceKind.Tower || isBigTierpark(city, index)) {
+          moodColor = 0x389c78;
+        }
+        if (moodColor !== null && dataOverlayCount < this.dataOverlay.instanceMatrix.count) {
+          const surface = cellSurface(city, index);
+          this.putEuler(this.dataOverlay, dataOverlayCount, world.x, surface.elev + 0.34, world.z, CELL_SIZE * 0.88, 0.46, CELL_SIZE * 0.88, surface.rx, 0, surface.rz, moodColor);
+          dataOverlayCount += 1;
+        }
+      } else if (overlays.services && !isWater(city, index)) {
+        let svcColor: number | null = null;
+        const sk = city.services[index];
+        const sinfo = sk !== ServiceKind.None ? serviceInfo(sk) : null;
+        if (sinfo && sinfo.radius > 0) {
+          svcColor = 0xf2c249;
+        } else if (!isRoad(city, index)) {
+          let hits = 0;
+          for (const sp of serviceSpots) {
+            if (Math.max(Math.abs(sp.x - x), Math.abs(sp.y - y)) <= sp.radius) hits += 1;
+          }
+          if (hits >= 3) svcColor = 0x2ea866;
+          else if (hits === 2) svcColor = 0x52c484;
+          else if (hits === 1) svcColor = 0x4db5c8;
+          else if (city.levels[index] > 0) svcColor = 0xc95a4c;
+        }
+        if (svcColor !== null && dataOverlayCount < this.dataOverlay.instanceMatrix.count) {
+          const surface = cellSurface(city, index);
+          this.putEuler(this.dataOverlay, dataOverlayCount, world.x, surface.elev + 0.32, world.z, CELL_SIZE * 0.88, 0.42, CELL_SIZE * 0.88, surface.rx, 0, surface.rz, svcColor);
+          dataOverlayCount += 1;
+        }
+      } else if (overlays.logistics && !isWater(city, index)) {
+        let logiColor: number | null = null;
+        const sk = city.services[index];
+        const zn = city.zones[index];
+        if (sk === ServiceKind.Logistics) {
+          logiColor = 0xf2be46;
+        } else if (isSupplyBoosted(city, index)) {
+          logiColor = 0x38c46e;
+        } else if (zn === Zone.Farm || zn === Zone.Mine || zn === Zone.Lumber || sk === ServiceKind.Harbor || sk === ServiceKind.Airport) {
+          logiColor = 0x48a8db;
+        } else if ((zn === Zone.Commercial || zn === Zone.Industrial) && city.levels[index] > 0) {
+          logiColor = 0x62737c;
+        }
+        if (logiColor !== null && dataOverlayCount < this.dataOverlay.instanceMatrix.count) {
+          const surface = cellSurface(city, index);
+          this.putEuler(this.dataOverlay, dataOverlayCount, world.x, surface.elev + 0.34, world.z, CELL_SIZE * 0.88, 0.46, CELL_SIZE * 0.88, surface.rx, 0, surface.rz, logiColor);
+          dataOverlayCount += 1;
+        }
       }
 
       if (city.levels[index] > 0) {
@@ -1680,6 +1765,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.finish(this.zones, zoneCount);
     this.finish(this.power, powerCount);
     this.finish(this.water, waterCount);
+    this.finish(this.dataOverlay, dataOverlayCount);
     this.finish(this.cables, cables);
     this.finish(this.poles, poles);
     this.finish(this.pipeMesh, pipes);
@@ -3780,7 +3866,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       const push = 1.4 + crest * 2.6 + swell * 0.5;
       const ox = dir.dx * push;
       const oz = dir.dy * push;
-      const y0 = -0.08 + swell * 0.05 + crest * 0.04;
+      const y0 = -0.25 + swell * 0.03 + crest * 0.02;
       const along = 2.2 + swell * 1.4 + crest * 0.8;
       const across = 0.55 + crest * 0.55;
       this.put(this.foam, n, world.x + ox, y0, world.z + oz, along, 1, across, yaw, 0xffffff);
@@ -4244,12 +4330,14 @@ gl_Position = projectionMatrix * mvPosition;`,
    */
   private hasUtilityPole(city: CityState, index: number): boolean {
     if (!isLine(city, index) && !isPipe(city, index)) return false;
+    // 0.164: Never place overhead utility poles in open water, on bridges, or inside harbor basins.
+    if (isWater(city, index) || isBridge(city, index)) return false;
+    if (city.services[index] === ServiceKind.Harbor) return false;
     if (!isRoad(city, index)) return true;
     const lineMask = (city.lines[index] | city.pipes[index]) & 0b1111;
     const straightNS = lineMask === 0b0101;
     const straightEW = lineMask === 0b1010;
     if (!straightNS && !straightEW) return true; // corner, T-junction, 4-way or dead-end needs an outer-verge anchor
-    if (isBridge(city, index)) return false;
     const roadMask = city.roads[index] & 0b1111;
     // Crossing a perpendicular road arm, an intersection, or an isolated road tile -> ZERO pole on the road!
     if (straightNS && ((roadMask & 0b1010) !== 0 || roadMask === 0)) return false;
@@ -4332,19 +4420,25 @@ gl_Position = projectionMatrix * mvPosition;`,
     const { x, y } = cellCoords(city, index);
     const live = (city.utility[index] & (POWER_BIT | WATER_BIT)) !== 0;
     const wireColor = live ? 0x4a3322 : 0x6a6258;
-    for (const [dx, dy] of [[1, 0], [0, 1]] as const) {
+    const selfMask = (city.lines[index] | city.pipes[index]) & 0b1111;
+    for (const [dx, dy, dirBit] of [[1, 0, 2], [0, 1, 4]] as const) {
+      if ((selfMask & dirBit) === 0) continue;
       let nx = x + dx;
       let ny = y + dy;
       if (nx >= city.width || ny >= city.height) continue;
       let next = cellIndex(city, nx, ny);
       if (!isLine(city, next) && !isPipe(city, next)) continue;
-      // Skip over any pole-less road crossing cells and span directly to the next anchor pole!
+      // 0.164: Utilities run subsea/underground across harbor basins, open water and bridges — never drape messy cables over them.
+      if (city.services[next] === ServiceKind.Harbor || isWater(city, next) || isBridge(city, next)) continue;
+      // Skip over pole-less straight road/crossing cells (max 3 cells) to the next anchor pole.
       let steps = 1;
       let maxClearY = -Infinity;
       while (!this.hasUtilityPole(city, next)) {
-        const surfY = isBridge(city, next)
-          ? Math.max(this.heightOf(next), BOAT_SEA_Y + 3.0)
-          : roadSurfaceAt(roadCellCorners(city, nx, ny), 0, 0);
+        if (steps >= 3 || city.services[next] === ServiceKind.Harbor || isWater(city, next) || isBridge(city, next)) {
+          next = -1;
+          break;
+        }
+        const surfY = roadSurfaceAt(roadCellCorners(city, nx, ny), 0, 0);
         if (surfY > maxClearY) maxClearY = surfY;
         nx += dx;
         ny += dy;
@@ -4361,12 +4455,14 @@ gl_Position = projectionMatrix * mvPosition;`,
       }
       if (next < 0) continue;
       const other = this.utilityPole(city, next);
+      const armDot = pole.armX * other.armX + pole.armZ * other.armZ;
       const segs = steps > 1 ? 4 : 2;
       for (const side of [-1, 1]) {
+        const otherSide = armDot < 0 ? -side : side;
         const ax = pole.x + pole.armX * 0.6 * side;
         const az = pole.z + pole.armZ * 0.6 * side;
-        const bx = other.x + other.armX * 0.6 * side;
-        const bz = other.z + other.armZ * 0.6 * side;
+        const bx = other.x + other.armX * 0.6 * otherSide;
+        const bz = other.z + other.armZ * 0.6 * otherSide;
         const ay = pole.top - 0.32;
         const by = other.top - 0.32;
         const span = Math.hypot(bx - ax, bz - az);
@@ -4965,7 +5061,7 @@ uniform float uRoadDeckSplit;`)
     }
     let posts = 0;
     for (let index = 0; index < city.posts.length; index += 1) posts = (Math.imul(posts, 31) + city.posts[index]) | 0;
-    return `${hash >>> 0}:${posts}:${overlays.zones ? 1 : 0}${overlays.power ? 1 : 0}${overlays.water ? 1 : 0}:${this.nightLit ? 1 : 0}:${this.decorations ? 1 : 0}:${this.quality.level}:${city.width}`;
+    return `${hash >>> 0}:${posts}:${overlays.zones ? 1 : 0}${overlays.power ? 1 : 0}${overlays.water ? 1 : 0}${overlays.mood ? 1 : 0}${overlays.services ? 1 : 0}${overlays.logistics ? 1 : 0}:${this.nightLit ? 1 : 0}:${this.decorations ? 1 : 0}:${this.quality.level}:${city.width}`;
   }
 
   private birthScale(index: number): number {
@@ -5092,142 +5188,195 @@ function neighborIndex(city: CityState, x: number, y: number, dx: number, dy: nu
 }
 
 
+/** Shared 256×256 Parkschild enamel badge base (dark park-green plaque, signal outer ring, warm cream inner rim). */
+function parkschildPlaque(outerRing: string): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D | null } {
+  const canvas = document.createElement("canvas");
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return { canvas, ctx: null };
+  ctx.clearRect(0, 0, 256, 256);
+  // Subtle grounded drop shadow
+  ctx.save();
+  ctx.fillStyle = "rgba(10, 18, 14, 0.34)";
+  ctx.beginPath();
+  ctx.arc(128, 134, 114, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+  // Signal outer ring
+  ctx.fillStyle = outerRing;
+  ctx.beginPath();
+  ctx.arc(128, 126, 112, 0, Math.PI * 2);
+  ctx.fill();
+  // Dark park-green enamel core
+  ctx.fillStyle = "#16261f";
+  ctx.beginPath();
+  ctx.arc(128, 126, 98, 0, Math.PI * 2);
+  ctx.fill();
+  // Crisp warm-cream Parkschild inner rim
+  ctx.strokeStyle = "#f4e8cf";
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.arc(128, 126, 89, 0, Math.PI * 2);
+  ctx.stroke();
+  return { canvas, ctx };
+}
+
+function drawBriefcase(ctx: CanvasRenderingContext2D, fill: string, detail: string): void {
+  ctx.save();
+  // Handle arch
+  ctx.strokeStyle = fill;
+  ctx.lineWidth = 13;
+  ctx.lineJoin = "round";
+  ctx.beginPath();
+  ctx.roundRect(102, 74, 52, 26, 8);
+  ctx.stroke();
+  // Main case body
+  ctx.fillStyle = fill;
+  ctx.beginPath();
+  ctx.roundRect(68, 94, 120, 82, 14);
+  ctx.fill();
+  // Top flap seam
+  ctx.strokeStyle = detail;
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.moveTo(72, 126);
+  ctx.lineTo(184, 126);
+  ctx.stroke();
+  // Center clasp
+  ctx.fillStyle = detail;
+  ctx.beginPath();
+  ctx.roundRect(117, 117, 22, 19, 5);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawSlash(ctx: CanvasRenderingContext2D, color: string): void {
+  ctx.save();
+  ctx.lineCap = "round";
+  // Dark cutout halo for instant contrast
+  ctx.strokeStyle = "#16261f";
+  ctx.lineWidth = 28;
+  ctx.beginPath();
+  ctx.moveTo(74, 180);
+  ctx.lineTo(182, 72);
+  ctx.stroke();
+  // Signal diagonal slash
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 16;
+  ctx.beginPath();
+  ctx.moveTo(74, 180);
+  ctx.lineTo(182, 72);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function finishBadgeTexture(canvas: HTMLCanvasElement): THREE.CanvasTexture {
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  return texture;
+}
+
+/** 0.164: Unemployment badge — Parkschild enamel emblem with crossed-out briefcase (instant jobless signal). */
 function personBadge(): THREE.CanvasTexture {
-  const canvas = document.createElement("canvas");
-  canvas.width = 64;
-  canvas.height = 64;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return new THREE.CanvasTexture(canvas);
-  ctx.clearRect(0, 0, 64, 64);
-  ctx.fillStyle = "#c84b3a";
-  ctx.beginPath();
-  ctx.arc(32, 32, 28, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = "#fff8ee";
-  ctx.beginPath();
-  ctx.arc(32, 22, 8, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.beginPath();
-  ctx.roundRect(20, 32, 24, 18, 8);
-  ctx.fill();
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  return texture;
+  const { canvas, ctx } = parkschildPlaque("#dc4f3d");
+  if (!ctx) return finishBadgeTexture(canvas);
+  drawBriefcase(ctx, "#f7eedb", "#16261f");
+  drawSlash(ctx, "#e65341");
+  return finishBadgeTexture(canvas);
 }
 
+/** 0.164: Open workplace badge — Parkschild enamel emblem with gold briefcase + hiring plus pill. */
 function jobBadge(): THREE.CanvasTexture {
-  const canvas = document.createElement("canvas");
-  canvas.width = 64;
-  canvas.height = 64;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return new THREE.CanvasTexture(canvas);
-  ctx.clearRect(0, 0, 64, 64);
-  ctx.fillStyle = "#e2b15a";
+  const { canvas, ctx } = parkschildPlaque("#eab74d");
+  if (!ctx) return finishBadgeTexture(canvas);
+  drawBriefcase(ctx, "#f2c45a", "#16261f");
+  // Crisp hiring "+" pill top-right
+  ctx.fillStyle = "#16261f";
   ctx.beginPath();
-  ctx.arc(32, 32, 28, 0, Math.PI * 2);
+  ctx.arc(178, 80, 26, 0, Math.PI * 2);
   ctx.fill();
-  ctx.fillStyle = "#2a2116";
-  ctx.fillRect(18, 28, 28, 18);
-  ctx.fillRect(26, 22, 12, 8);
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  return texture;
+  ctx.fillStyle = "#52c97a";
+  ctx.beginPath();
+  ctx.arc(178, 80, 21, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = "#102117";
+  ctx.lineWidth = 7;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(168, 80);
+  ctx.lineTo(188, 80);
+  ctx.moveTo(178, 70);
+  ctx.lineTo(178, 90);
+  ctx.stroke();
+  return finishBadgeTexture(canvas);
 }
 
+/** 0.164: Power outage badge — Parkschild enamel emblem with gold lightning bolt & coral slash. */
 function powerOutBadge(): THREE.CanvasTexture {
-  const canvas = document.createElement("canvas");
-  canvas.width = 96;
-  canvas.height = 96;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return new THREE.CanvasTexture(canvas);
-  ctx.clearRect(0, 0, 96, 96);
-  ctx.fillStyle = "#2a2422";
+  const { canvas, ctx } = parkschildPlaque("#e05545");
+  if (!ctx) return finishBadgeTexture(canvas);
+  ctx.fillStyle = "#ffd666";
   ctx.beginPath();
-  ctx.arc(48, 48, 42, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = "#e36d62";
-  ctx.lineWidth = 7;
-  ctx.stroke();
-  ctx.fillStyle = "#e36d62";
-  ctx.beginPath();
-  ctx.moveTo(44, 16);
-  ctx.lineTo(26, 48);
-  ctx.lineTo(42, 48);
-  ctx.lineTo(36, 80);
-  ctx.lineTo(70, 42);
-  ctx.lineTo(52, 42);
+  ctx.moveTo(138, 60);
+  ctx.lineTo(82, 134);
+  ctx.lineTo(124, 134);
+  ctx.lineTo(112, 194);
+  ctx.lineTo(174, 118);
+  ctx.lineTo(132, 118);
   ctx.closePath();
   ctx.fill();
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  return texture;
+  drawSlash(ctx, "#e65341");
+  return finishBadgeTexture(canvas);
 }
 
+/** 0.164: Water outage badge — Parkschild enamel emblem with azure droplet & coral slash. */
 function waterOutBadge(): THREE.CanvasTexture {
-  const canvas = document.createElement("canvas");
-  canvas.width = 96;
-  canvas.height = 96;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return new THREE.CanvasTexture(canvas);
-  ctx.clearRect(0, 0, 96, 96);
-  ctx.fillStyle = "#1e2628";
+  const { canvas, ctx } = parkschildPlaque("#4ea8de");
+  if (!ctx) return finishBadgeTexture(canvas);
+  ctx.fillStyle = "#6cc8f8";
   ctx.beginPath();
-  ctx.arc(48, 48, 42, 0, Math.PI * 2);
+  ctx.moveTo(128, 60);
+  ctx.bezierCurveTo(176, 114, 176, 160, 128, 190);
+  ctx.bezierCurveTo(80, 160, 80, 114, 128, 60);
   ctx.fill();
-  ctx.strokeStyle = "#8aa0aa";
-  ctx.lineWidth = 7;
-  ctx.stroke();
-  ctx.fillStyle = "#7eb8e6";
+  // Specular highlight inside droplet
+  ctx.fillStyle = "#d9f3ff";
   ctx.beginPath();
-  ctx.moveTo(48, 18);
-  ctx.bezierCurveTo(70, 42, 70, 62, 48, 76);
-  ctx.bezierCurveTo(26, 62, 26, 42, 48, 18);
+  ctx.ellipse(112, 136, 9, 20, -0.3, 0, Math.PI * 2);
   ctx.fill();
-  ctx.fillStyle = "#2a3336";
-  ctx.beginPath();
-  ctx.moveTo(48, 34);
-  ctx.bezierCurveTo(58, 46, 58, 56, 48, 64);
-  ctx.bezierCurveTo(38, 56, 38, 46, 48, 34);
-  ctx.fill();
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  return texture;
+  drawSlash(ctx, "#e65341");
+  return finishBadgeTexture(canvas);
 }
 
-/** Amber badge: lightning + water drop for missing utilities. */
+/** 0.164: Combined utility outage badge — Parkschild enamel emblem with split lightning + water droplet. */
 function utilityBadge(): THREE.CanvasTexture {
-  const canvas = document.createElement("canvas");
-  canvas.width = 64;
-  canvas.height = 64;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return new THREE.CanvasTexture(canvas);
-  ctx.clearRect(0, 0, 64, 64);
-  ctx.fillStyle = "#1f2420";
+  const { canvas, ctx } = parkschildPlaque("#eab74d");
+  if (!ctx) return finishBadgeTexture(canvas);
+  // Lightning left
+  ctx.fillStyle = "#ffd666";
   ctx.beginPath();
-  ctx.arc(32, 32, 28, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = "#e2b15a";
-  ctx.lineWidth = 4;
-  ctx.stroke();
-  ctx.fillStyle = "#e2b15a";
-  ctx.beginPath();
-  ctx.moveTo(28, 12);
-  ctx.lineTo(18, 32);
-  ctx.lineTo(28, 32);
-  ctx.lineTo(24, 52);
-  ctx.lineTo(42, 28);
-  ctx.lineTo(32, 28);
+  ctx.moveTo(114, 68);
+  ctx.lineTo(74, 130);
+  ctx.lineTo(104, 130);
+  ctx.lineTo(94, 184);
+  ctx.lineTo(136, 116);
+  ctx.lineTo(108, 116);
   ctx.closePath();
   ctx.fill();
-  ctx.fillStyle = "#5eb0e0";
+  // Water droplet right
+  ctx.fillStyle = "#6cc8f8";
   ctx.beginPath();
-  ctx.moveTo(46, 18);
-  ctx.bezierCurveTo(52, 28, 52, 36, 46, 42);
-  ctx.bezierCurveTo(40, 36, 40, 28, 46, 18);
+  ctx.moveTo(164, 78);
+  ctx.bezierCurveTo(192, 116, 192, 152, 164, 176);
+  ctx.bezierCurveTo(136, 152, 136, 116, 164, 78);
   ctx.fill();
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  return texture;
+  ctx.fillStyle = "#d9f3ff";
+  ctx.beginPath();
+  ctx.ellipse(154, 136, 5.5, 13, -0.28, 0, Math.PI * 2);
+  ctx.fill();
+  return finishBadgeTexture(canvas);
 }
 
 /** 0.139: Parkschild name plate (dark sign, cream letters) floating above a teammate's pin. */
@@ -5692,7 +5841,6 @@ function smileyTexture(): THREE.CanvasTexture {
   return texture;
 }
 
-const WATER_Y = -0.14;
 /** 0.139 coast rounding: convex corner bevel and concave fill, as a fraction of a cell per axis. */
 const COAST_BEVEL = 0.3;
 const COAST_FILL = 0.16;
@@ -5738,6 +5886,7 @@ function closeSkirtGaps(
     vn?: readonly [number, number, number][],
   ) => void,
   sand: THREE.Color,
+  sandDeep: THREE.Color,
   earth: THREE.Color,
   earthDeep: THREE.Color,
 ): void {
@@ -5824,9 +5973,9 @@ function closeSkirtGaps(
       }
       if (!open) continue;
       const sandy = a.sandy && b.sandy;
-      const bottom = sandy ? WATER_Y + 0.01 : SKIRT_Y;
+      const bottom = SKIRT_Y;
       const lip = sandy ? sand : earth;
-      const deep = sandy ? sand : earthDeep;
+      const deep = sandy ? sandDeep : earthDeep;
       const steps = Math.max(1, Math.ceil(d / 0.4));
       for (let s = 0; s < steps; s += 1) {
         const t0 = s / steps;
@@ -5932,6 +6081,13 @@ function islandSurface(city: CityState): { ground: THREE.BufferGeometry; plot: T
     : biome === "tropical" ? 0xf5e2b2
     : biome === "archipelago" ? 0xf2e1b2
     : 0xead6a0,
+  );
+  const sandDeep = new THREE.Color(
+    biome === "arid" ? 0xb49668
+    : biome === "alpine" ? 0x8a826e
+    : biome === "tropical" ? 0xc2ad7c
+    : biome === "archipelago" ? 0xbeaa7c
+    : 0xb6a06e,
   );
   const oasisGreen = new THREE.Color(0x78b254);
   const terracottaRidge = new THREE.Color(0xc47b4e);
@@ -6045,10 +6201,10 @@ function islandSurface(city: CityState): { ground: THREE.BufferGeometry; plot: T
       nx = -nx;
       nz = -nz;
     }
-    const out = sandy ? 3.6 : 5.2;
-    const bottom = sandy ? WATER_Y + 0.01 : SKIRT_Y;
+    const out = sandy ? 4.4 : 5.2;
+    const bottom = SKIRT_Y;
     const lip = sandy ? sand : earth;
-    const deep = sandy ? sand : earthDeep;
+    const deep = sandy ? sandDeep : earthDeep;
     const bx0 = x0 + nx * out * r0;
     const bz0 = z0 + nz * out * r0;
     const bx1 = x1 + nx * out * r1;
@@ -6066,10 +6222,10 @@ function islandSurface(city: CityState): { ground: THREE.BufferGeometry; plot: T
   };
   /** Rounded fan between two skirts meeting at a convex coast corner (fills the notch). */
   const cornerFan = (px: number, py: number, pz: number, a: [number, number], b: [number, number], sandy: boolean, r: number) => {
-    const out = (sandy ? 3.6 : 5.2) * r;
-    const bottom = sandy ? WATER_Y + 0.01 : SKIRT_Y;
+    const out = (sandy ? 4.4 : 5.2) * r;
+    const bottom = SKIRT_Y;
     const lip = sandy ? sand : earth;
-    const deep = sandy ? sand : earthDeep;
+    const deep = sandy ? sandDeep : earthDeep;
     let a0 = Math.atan2(a[1], a[0]);
     let a1 = Math.atan2(b[1], b[0]);
     let d = a1 - a0;
@@ -6145,7 +6301,7 @@ function islandSurface(city: CityState): { ground: THREE.BufferGeometry; plot: T
     }
   }
 
-  closeSkirtGaps(city, skirtEnds, pointX, pointZ, cols, positions, addTri, sand, earth, earthDeep);
+  closeSkirtGaps(city, skirtEnds, pointX, pointZ, cols, positions, addTri, sand, sandDeep, earth, earthDeep);
 
   const ground = new THREE.BufferGeometry();
   ground.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));

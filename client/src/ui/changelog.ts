@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.164.0",
+    at: "24. Dez 2026, 12:33 Uhr",
+    title: "Speditions-Sprung, neue Overlays, Parkschild-Symbole & Ufer-Fix",
+    items: [
+      "Spedition: Fahrer anklickbar — Kamera springt direkt zum LKW (oder ins Depot).",
+      "Neue Overlays für Stimmung, Dienst-Abdeckung & Logistik mit kompakter Legende.",
+      "Neues Arbeitslosen-Symbol & alle schwebenden Symbole einheitlich im scharfen Parkschild-Stil.",
+      "Weiße Ufer-/Brückennaht geschlossen & Stromleitungen um Hafen und Brücke aufgeräumt.",
+    ],
+  },
+  {
     version: "0.163.0",
     at: "24. Dez 2026, 12:15 Uhr",
     title: "Besucher auf Flachgeschäften, Park-UI & NPCs",

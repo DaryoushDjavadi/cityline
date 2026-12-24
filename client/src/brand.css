@@ -1810,17 +1810,36 @@ body:has(#ride-panel:not([hidden]))::after {
   align-items: center;
   gap: 8px;
   width: 100%;
+  min-height: 46px;
   text-align: left;
-  padding: 7px 9px;
-  border-radius: 9px;
-  border: 1px solid #3c5d4c;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid #3f6652;
   background: #253d32;
   color: #f4ebd8;
   cursor: pointer;
+  transition: border-color 120ms ease, background 120ms ease, transform 90ms ease;
 }
 .insp-logi-truck-row:hover {
   border-color: #e2b15a;
-  background: #2d4a3d;
+  background: #2e4d3f;
+}
+.insp-logi-truck-row:active {
+  transform: scale(0.985);
+  border-color: #f5d48a;
+  background: #355848;
+}
+.insp-logi-truck-row.idle {
+  border-style: dashed;
+  opacity: 0.9;
+}
+.insp-logi-truck-row .idle-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 99px;
+  background: #eab74d;
+  flex: 0 0 auto;
+  margin: 0 4px;
 }
 .insp-logi-truck-row > div {
   flex: 1;
@@ -2114,5 +2133,91 @@ body:has(#name-gate:not([hidden])) #demand {
   }
   #lobby:has(#lobby-profiles:not([hidden])) .lobby-sheet > * {
     width: min(560px, 100%);
+  }
+}
+
+/* 0.164: Compact Parkschild overlay legend (no backdrop-filter, high contrast, mobile-safe) */
+#overlay-legend {
+  position: fixed;
+  left: 50%;
+  bottom: 58px;
+  transform: translateX(-50%);
+  z-index: 15;
+  max-width: min(460px, calc(100vw - 28px));
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: #172820;
+  border: 1.5px solid #e2b15a;
+  box-shadow: 0 6px 18px rgba(10, 18, 14, 0.38);
+  color: #f5ebd6;
+  pointer-events: auto;
+}
+#overlay-legend[hidden],
+body:has(#lobby:not([hidden])) #overlay-legend,
+body:has(#name-gate:not([hidden])) #overlay-legend { display: none !important; }
+.ov-leg-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+.ov-leg-head strong {
+  font-size: 12.5px;
+  letter-spacing: 0.02em;
+  color: #f6d58e;
+}
+.ov-leg-close {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  border: 1px solid #3f6350;
+  background: #233b2f;
+  color: #f5ebd6;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.ov-leg-close:hover {
+  border-color: #e2b15a;
+  background: #2e4c3d;
+}
+.ov-leg-items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 10px;
+}
+.ov-leg-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  color: #e8dec8;
+}
+.ov-leg-item i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  border: 1px solid rgba(255, 250, 240, 0.5);
+  flex: 0 0 auto;
+}
+@media (max-width: 720px) {
+  #overlay-legend {
+    left: 10px;
+    top: var(--safe-top, 124px);
+    bottom: auto;
+    transform: none;
+    max-width: calc(100vw - 20px);
+    padding: 6px 8px;
+  }
+  .ov-leg-items {
+    gap: 4px 8px;
+  }
+  .ov-leg-item {
+    font-size: 11px;
   }
 }
