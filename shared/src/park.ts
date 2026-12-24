@@ -1183,8 +1183,10 @@ export class ParkCrowd {
   private plan(): Goal[] {
     const s = this.summary!;
     const goals: Goal[] = [];
+    // 0.166: Give each visitor an organic personal preference (0 = animal lover, 1 = thrill-seeker, 2 = relaxed stroller).
+    const taste = Math.floor(this.random() * 3);
     const habitats = [...s.habitats];
-    const looks = Math.min(habitats.length, 2 + Math.floor(this.random() * 3));
+    const looks = Math.min(habitats.length, (taste === 0 ? 3 : 2) + Math.floor(this.random() * 2));
     for (let k = 0; k < looks; k += 1) {
       const index = Math.floor(this.random() * habitats.length);
       const spot = habitats.splice(index, 1)[0];
@@ -1199,17 +1201,21 @@ export class ParkCrowd {
       if (position < 0 || position >= goals.length) goals.push(goal);
       else goals.splice(position, 0, goal);
     };
-    // Open roller coasters pull people in: the more exciting, the more want to ride.
+    // Open rides pull people in, weighted by personal taste and current queue wait.
     for (const ride of s.rides) {
       if (ride.state !== "open" || ride.excitement <= 0 || ride.access.length === 0) continue;
-      if (this.random() >= Math.min(0.85, 0.25 + ride.excitement * 0.06)) continue;
+      const qLen = this.queues.get(ride.id)?.length ?? 0;
+      const tasteBoost = taste === 1 ? 0.16 : taste === 2 ? -0.08 : 0;
+      const waitPenalty = qLen >= 8 ? 0.22 : qLen >= 5 ? 0.1 : 0;
+      const chance = Math.max(0.12, Math.min(0.9, 0.25 + ride.excitement * 0.06 + tasteBoost - waitPenalty));
+      if (this.random() >= chance) continue;
       const goal: Goal = { kind: "ride", ride: ride.id, target: ride.station[0], at: this.pick(ride.access) };
       goals.splice(Math.min(goals.length, 1 + Math.floor(this.random() * 2)), 0, goal);
     }
-    add("drink", 0.5, 1);
-    add("food", 0.55, 2);
+    add("drink", taste === 2 ? 0.62 : 0.48, 1);
+    add("food", taste === 2 ? 0.65 : 0.52, 2);
     add("bin", 0.5, 3);
-    add("bench", 0.4, 3);
+    add("bench", taste === 2 ? 0.68 : 0.38, 3);
     add("toilet", 0.15, 1);
     add("souvenir", 0.3);
     goals.push({ kind: "exit", target: this.entrance, at: this.entrance });
@@ -1366,6 +1372,11 @@ export class ParkCrowd {
       }
       if (walker.state !== "walk") {
         walker.wait -= dt;
+        if (walker.state === "look") {
+          // Subtle admiring head/body look-around toward the enclosure
+          const baseYaw = Math.atan2(walker.faceX - walker.x, walker.faceY - walker.y);
+          walker.heading = baseYaw + Math.sin(this.time * 1.4 + walker.id * 1.7) * 0.24;
+        }
         if (walker.wait > 0) continue;
         walker.state = "walk";
         walker.looking = -1;
@@ -1374,6 +1385,29 @@ export class ParkCrowd {
         if (walker.goals.length === 0) {
           walker.state = "gone";
           continue;
+        }
+        // 0.166: Dynamic need-driven goal insertion (hungry -> food, thirsty -> drink, tired -> bench)
+        const nextKind = walker.goals[0]?.kind;
+        if (nextKind !== "exit") {
+          const insertNeed = (kind: "food" | "drink" | "bench") => {
+            const spots = s.spots[kind] ?? [];
+            if (spots.length === 0) return;
+            const spot = this.pick(spots);
+            if (spot.access.length === 0) return;
+            walker.goals.unshift({ kind, target: spot.tile, at: this.pick(spot.access) });
+          };
+          if (walker.hunger > 64 && nextKind !== "food") insertNeed("food");
+          else if (walker.thirst > 62 && nextKind !== "drink") insertNeed("drink");
+          else if (walker.energy < 38 && nextKind !== "bench") insertNeed("bench");
+          else if (nextKind === "ride" && walker.goals[0]?.ride !== undefined) {
+            const qLen = this.queues.get(walker.goals[0].ride)?.length ?? 0;
+            if (qLen >= 8) {
+              const alt = s.rides.find((r) => r.state === "open" && r.id !== walker.goals[0]!.ride && r.access.length > 0 && (this.queues.get(r.id)?.length ?? 0) <= 3);
+              if (alt && this.random() < 0.45) {
+                walker.goals[0] = { kind: "ride", ride: alt.id, target: alt.station[0], at: this.pick(alt.access) };
+              }
+            }
+          }
         }
         this.routeTo(walker, here);
         continue;
@@ -1391,13 +1425,33 @@ export class ParkCrowd {
         move -= step;
         const dx = b.x - a.x;
         const dy = b.y - a.y;
-        walker.heading = Math.atan2(dx, dy);
-        // Sideways: slight on a single path, across the whole width where tiles sit side by side.
+        const desiredHeading = Math.atan2(dx, dy);
+        let hDiff = desiredHeading - walker.heading;
+        hDiff = Math.atan2(Math.sin(hDiff), Math.cos(hDiff));
+        walker.heading += hDiff * Math.min(1, dt * 10);
+        // Sideways: slight on a single path, across the whole width where tiles sit side by side,
+        // plus gentle keep-right passing when encountering oncoming visitors.
+        let dodge = 0;
+        for (let oi = 0; oi < this.walkers.length; oi += 1) {
+          const other = this.walkers[oi]!;
+          if (other === walker || other.state !== "walk") continue;
+          const ox = other.x - walker.x;
+          const oy = other.y - walker.y;
+          const dSq = ox * ox + oy * oy;
+          if (dSq > 1.15 * 1.15 || dSq < 1e-4) continue;
+          const ahead = ox * dx + oy * dy;
+          if (ahead <= 0) continue;
+          const opp = Math.sin(other.heading) * dx + Math.cos(other.heading) * dy;
+          if (opp < -0.35) {
+            dodge = 0.24;
+            break;
+          }
+        }
         const side = walker.lane >= 0 ? 1 : -1;
         const wide = this.sideOpen(b.x, b.y, -dy * side, dx * side) && this.sideOpen(a.x, a.y, -dy * side, dx * side);
-        const want = walker.lane * (wide ? 2.7 : 1);
+        const want = Math.max(-0.46, Math.min(0.46, walker.lane + dodge)) * (wide ? 2.7 : 1);
         const now = walker.laneNow ?? walker.lane;
-        walker.laneNow = Math.abs(want) < Math.abs(now) ? want : now + (want - now) * Math.min(1, dt * 3);
+        walker.laneNow = Math.abs(want) < Math.abs(now) ? want : now + (want - now) * Math.min(1, dt * 4.2);
         const lane = walker.laneNow;
         walker.x = a.x + 0.5 + dx * walker.progress - dy * lane;
         walker.y = a.y + 0.5 + dy * walker.progress + dx * lane;
@@ -1549,6 +1603,7 @@ export class ParkCrowd {
     } else if (goal.kind === "bench") {
       walker.state = "sit";
       walker.wait = 4 + this.random() * 4;
+      walker.energy = Math.min(100, walker.energy + 38);
       this.keepTogether(walker, goal.target);
       this.cheer(walker, 4);
       events.push({ type: "sit", tile: goal.target, walker: walker.id });

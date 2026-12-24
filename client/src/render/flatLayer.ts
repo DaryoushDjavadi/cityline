@@ -430,13 +430,20 @@ const TOWER_HIGH = 7.9;
 
 type BumperCarAnim = {
   mesh: THREE.Mesh;
+  spark: THREE.Mesh;
   x: number;
   z: number;
+  vx: number;
+  vz: number;
   ry: number;
-  phase: number;
-  orbitR: number;
-  speed: number;
-  weaveFreq: number;
+  spinVel: number;
+  jolt: number;
+  sparkTime: number;
+  target: number;
+  targetTimer: number;
+  cruiseTimer: number;
+  cruiseDir: number;
+  baseSpeed: number;
 };
 
 type RideMesh = {
@@ -516,6 +523,8 @@ export class FlatLayer {
   private readonly cache = new Map<FlatKind, { base: THREE.BufferGeometry; spin: THREE.BufferGeometry }>();
   private readonly gondolaCache: THREE.BufferGeometry[] = [];
   private readonly bumperCarCache: THREE.BufferGeometry[] = [];
+  private readonly sparkGeom = new THREE.OctahedronGeometry(0.11, 0);
+  private readonly sparkMat = new THREE.MeshBasicMaterial({ color: 0xfff4a8, transparent: true, opacity: 0.95 });
   private readonly bulbGeom = new THREE.SphereGeometry(0.052, 6, 5);
   private readonly bulbMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
   private readonly material: THREE.MeshStandardMaterial;
@@ -629,24 +638,38 @@ export class FlatLayer {
     if (flat.kind === "bumper") {
       cars = [];
       for (let i = 0; i < 6; i += 1) {
-        const a = (i / 6) * Math.PI * 2;
-        const orbitR = 0.68 + (i % 2) * 0.42;
+        const a = (i / 6) * Math.PI * 2 + ((flat.id * 0.47) % 1.2);
+        const startR = 0.86 + (i % 2) * 0.2;
         const carMesh = new THREE.Mesh(this.bumperCarGeo(i), this.material);
-        const x = Math.sin(a) * orbitR;
-        const z = Math.cos(a) * orbitR;
-        const ry = a + Math.PI / 2;
+        const spark = new THREE.Mesh(this.sparkGeom, this.sparkMat);
+        spark.position.set(-0.22, 2.08, 0);
+        spark.visible = false;
+        carMesh.add(spark);
+        const x = Math.sin(a) * startR;
+        const z = Math.cos(a) * startR;
+        const heading = a + Math.PI * 0.65;
+        const baseSpeed = 1.05 + (i % 3) * 0.16;
+        const vx = Math.cos(heading) * baseSpeed;
+        const vz = -Math.sin(heading) * baseSpeed;
         carMesh.position.set(x, 0.42, z);
-        carMesh.rotation.y = ry;
+        carMesh.rotation.y = heading;
         spin.add(carMesh);
         cars.push({
           mesh: carMesh,
+          spark,
           x,
           z,
-          ry,
-          phase: a + ((flat.id * 1.37) % 6.28),
-          orbitR,
-          speed: (i % 2 === 0 ? 1 : -0.82) * (0.95 + (i % 3) * 0.18),
-          weaveFreq: 1.3 + (i % 3) * 0.45,
+          vx,
+          vz,
+          ry: heading,
+          spinVel: 0,
+          jolt: 0,
+          sparkTime: 0,
+          target: (i + 2 + (flat.id % 3)) % 6,
+          targetTimer: 1.4 + (i % 4) * 0.7,
+          cruiseTimer: 0,
+          cruiseDir: i % 2 === 0 ? 1 : -1,
+          baseSpeed,
         });
       }
     }
@@ -755,24 +778,151 @@ export class FlatLayer {
         mesh.spin.position.y = TOWER_LOW + lift * (TOWER_HIGH - TOWER_LOW);
         mesh.spin.rotation.y += dt * (0.34 + 0.12 * Math.sin(t * 0.7));
       } else if (mesh.kind === "bumper" && mesh.cars) {
-        for (let i = 0; i < mesh.cars.length; i += 1) {
-          const c = mesh.cars[i]!;
-          const ang = t * c.speed + c.phase;
-          const rad = Math.max(0.45, Math.min(1.26, c.orbitR + Math.sin(t * c.weaveFreq + i * 2.1) * 0.24));
-          const nx = Math.sin(ang) * rad;
-          const nz = Math.cos(ang) * rad;
-          const dx = nx - c.x;
-          const dz = nz - c.z;
-          if (dx * dx + dz * dz > 1e-6) {
-            const targetYaw = Math.atan2(-dz, dx);
+        const cars = mesh.cars;
+        const ARENA_R = 1.21;
+        const MIN_DIST = 0.58;
+        const stepDt = Math.min(dt, 0.05) * 0.5;
+        for (let sub = 0; sub < 2; sub += 1) {
+          // 1. Playful ramming steering vs. brief post-impact cruise
+          for (let i = 0; i < cars.length; i += 1) {
+            const c = cars[i]!;
+            c.targetTimer -= stepDt;
+            if (c.cruiseTimer > 0) c.cruiseTimer = Math.max(0, c.cruiseTimer - stepDt);
+            if (c.targetTimer <= 0 || c.target === i) {
+              c.target = (i + 1 + Math.floor(Math.abs(Math.sin(t * 1.9 + i * 3.17)) * (cars.length - 1))) % cars.length;
+              c.targetTimer = 2.0 + ((i * 7 + Math.floor(t)) % 5) * 0.45;
+            }
+            let goalX: number;
+            let goalZ: number;
+            if (c.cruiseTimer > 0) {
+              // Arc smoothly around arena after a bump so cars separate before next ram
+              const curAng = Math.atan2(c.z, c.x) + c.cruiseDir * 0.85;
+              goalX = Math.cos(curAng) * 0.78;
+              goalZ = Math.sin(curAng) * 0.78;
+            } else {
+              const tgt = cars[c.target]!;
+              // Aim slightly ahead of target car for playful glancing or direct bumps
+              goalX = tgt.x + tgt.vx * 0.22;
+              goalZ = tgt.z + tgt.vz * 0.22;
+            }
+            const toX = goalX - c.x;
+            const toZ = goalZ - c.z;
+            const toLen = Math.hypot(toX, toZ) || 1;
+            const desiredSpeed = c.cruiseTimer > 0 ? c.baseSpeed * 0.85 : c.baseSpeed * 1.12;
+            const dvx = (toX / toLen) * desiredSpeed;
+            const dvz = (toZ / toLen) * desiredSpeed;
+            const steerRate = c.cruiseTimer > 0 ? 3.2 : 4.1;
+            c.vx += (dvx - c.vx) * Math.min(1, stepDt * steerRate);
+            c.vz += (dvz - c.vz) * Math.min(1, stepDt * steerRate);
+            // Clamp max speed so bumps stay energetic yet readable
+            const spd = Math.hypot(c.vx, c.vz);
+            if (spd > 1.85) {
+              c.vx *= 1.85 / spd;
+              c.vz *= 1.85 / spd;
+            }
+            c.x += c.vx * stepDt;
+            c.z += c.vz * stepDt;
+          }
+
+          // 2. Hard 2D car-vs-car separation + elastic ramming bounce (2 passes = zero clipping)
+          for (let pass = 0; pass < 2; pass += 1) {
+            for (let i = 0; i < cars.length; i += 1) {
+              const a = cars[i]!;
+              for (let j = i + 1; j < cars.length; j += 1) {
+                const b = cars[j]!;
+                let dx = b.x - a.x;
+                let dz = b.z - a.z;
+                let dist = Math.hypot(dx, dz);
+                if (dist >= MIN_DIST) continue;
+                if (dist < 1e-4) {
+                  const ang = (i * 1.7 + j * 2.3) % (Math.PI * 2);
+                  dx = Math.cos(ang);
+                  dz = Math.sin(ang);
+                  dist = 1;
+                }
+                const nx = dx / dist;
+                const nz = dz / dist;
+                const overlap = (MIN_DIST - dist) * 0.5 + 0.002;
+                a.x -= nx * overlap;
+                a.z -= nz * overlap;
+                b.x += nx * overlap;
+                b.z += nz * overlap;
+                if (pass === 0) {
+                  const rvx = b.vx - a.vx;
+                  const rvz = b.vz - a.vz;
+                  const vn = rvx * nx + rvz * nz;
+                  if (vn < 0) {
+                    const impulse = Math.max(0.58, -(1 + 0.86) * vn * 0.52);
+                    a.vx -= nx * impulse;
+                    a.vz -= nz * impulse;
+                    b.vx += nx * impulse;
+                    b.vz += nz * impulse;
+                    // Short playful spin-jolt & recoil wobble
+                    const cross = (rvx * nz - rvz * nx) >= 0 ? 1 : -1;
+                    a.spinVel = cross * (2.6 + impulse * 1.5);
+                    b.spinVel = -cross * (2.6 + impulse * 1.5);
+                    a.jolt = 1;
+                    b.jolt = 1;
+                    a.sparkTime = 0.24;
+                    b.sparkTime = 0.24;
+                    a.cruiseTimer = 0.65 + (i % 3) * 0.18;
+                    b.cruiseTimer = 0.65 + (j % 3) * 0.18;
+                    a.cruiseDir = cross;
+                    b.cruiseDir = -cross;
+                  }
+                }
+              }
+            }
+
+            // 3. Circular arena bumper-wall bounce
+            for (let i = 0; i < cars.length; i += 1) {
+              const c = cars[i]!;
+              const r = Math.hypot(c.x, c.z);
+              if (r <= ARENA_R) continue;
+              const nx = c.x / r;
+              const nz = c.z / r;
+              c.x = nx * ARENA_R;
+              c.z = nz * ARENA_R;
+              const outward = c.vx * nx + c.vz * nz;
+              if (outward > 0) {
+                c.vx -= (1 + 0.78) * outward * nx;
+                c.vz -= (1 + 0.78) * outward * nz;
+                if (outward > 0.35) {
+                  c.jolt = Math.max(c.jolt, 0.55);
+                  c.sparkTime = Math.max(c.sparkTime, 0.14);
+                  c.spinVel += (i % 2 === 0 ? 1 : -1) * 1.4;
+                }
+              }
+            }
+          }
+        }
+
+        // 4. Apply visual pose, spin-jolt, wobble & pantograph spark flash
+        for (let i = 0; i < cars.length; i += 1) {
+          const c = cars[i]!;
+          c.jolt = Math.max(0, c.jolt - dt * 3.1);
+          c.sparkTime = Math.max(0, c.sparkTime - dt);
+          c.spinVel *= Math.max(0, 1 - dt * 6.5);
+          const spdSq = c.vx * c.vx + c.vz * c.vz;
+          if (spdSq > 0.015) {
+            const targetYaw = Math.atan2(-c.vz, c.vx);
             let diff = targetYaw - c.ry;
             diff = Math.atan2(Math.sin(diff), Math.cos(diff));
-            c.ry += diff * Math.min(1, dt * 8);
+            c.ry += diff * Math.min(1, dt * 7.5);
           }
-          c.x = nx;
-          c.z = nz;
-          c.mesh.position.set(c.x, 0.42 + Math.abs(Math.sin(t * 9 + i)) * 0.008, c.z);
-          c.mesh.rotation.y = c.ry;
+          c.ry += c.spinVel * dt;
+          const bounceY = Math.abs(Math.sin(t * 9 + i)) * 0.007 + c.jolt * 0.026;
+          const wobble = Math.sin(c.jolt * Math.PI * 3) * c.jolt * 0.11;
+          c.mesh.position.set(c.x, 0.42 + bounceY, c.z);
+          c.mesh.rotation.set(wobble * 0.7, c.ry, -wobble);
+          if (c.sparkTime > 0) {
+            c.spark.visible = true;
+            const s = 0.65 + (c.sparkTime / 0.24) * 1.15;
+            c.spark.scale.setScalar(s);
+            c.spark.rotation.set(t * 18, t * 23, 0);
+          } else {
+            c.spark.visible = false;
+          }
         }
       } else if (mesh.kind === "wheel") {
         mesh.spin.rotation.z -= dt * speed;
@@ -858,8 +1008,9 @@ export class FlatLayer {
         dummy.rotation.set(0, 0, gz);
       } else if (mesh.kind === "bumper" && mesh.cars) {
         const c = mesh.cars[i % mesh.cars.length]!;
-        dummy.position.set(c.x, 0.58, c.z);
-        dummy.rotation.set(0, c.ry + Math.PI / 2, 0);
+        const sway = Math.sin(c.jolt * Math.PI * 2.5) * c.jolt * 0.15;
+        dummy.position.set(c.x, 0.58 + c.jolt * 0.026, c.z);
+        dummy.rotation.set(sway * 0.5, c.ry + Math.PI / 2 + sway, -sway * 0.45);
       } else if (mesh.kind === "carousel") {
         const bob = Math.sin(t * 3.4 + i * Math.PI) * 0.035;
         dummy.position.set(seat.x, seat.y + bob, seat.z);
@@ -903,6 +1054,8 @@ export class FlatLayer {
     this.bulbMat.dispose();
     for (const g of this.gondolaCache) g.dispose();
     for (const g of this.bumperCarCache) g.dispose();
+    this.sparkGeom.dispose();
+    this.sparkMat.dispose();
     for (const geom of this.cache.values()) {
       geom.base.dispose();
       geom.spin.dispose();

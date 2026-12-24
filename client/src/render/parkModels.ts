@@ -508,3 +508,46 @@ export function borderGeometry(): THREE.BufferGeometry {
   }
   return geometry;
 }
+
+/** 0.166: Lush flowering shrub island for park path corners, entrance flanks and habitat edges. */
+export function parkBushGeometry(): THREE.BufferGeometry {
+  let geometry = cache.get("parkBush");
+  if (!geometry) {
+    geometry = compose([
+      // Low sandstone mulch ring
+      cyl(0, 0.06, 0, 0.58, 0.12, 0xcabfa8),
+      // Layered sunlit greenery
+      ball(0, 0.34, 0, 0.48, 0x457d3e, 0.78),
+      ball(-0.26, 0.28, 0.14, 0.34, 0x569148, 0.76),
+      ball(0.24, 0.3, -0.14, 0.36, 0x3d7237, 0.8),
+      ball(0.06, 0.48, 0.06, 0.3, 0x67a354, 0.75),
+      // Warm Parkschild blossoms
+      ball(-0.24, 0.46, 0.22, 0.085, 0xf2b33d, 1),
+      ball(0.18, 0.54, 0.12, 0.08, 0xe4624c, 1),
+      ball(-0.04, 0.56, -0.16, 0.075, 0xf7eed8, 1),
+      ball(0.28, 0.42, -0.18, 0.08, 0xf2b33d, 1),
+    ]);
+    cache.set("parkBush", geometry);
+  }
+  return geometry;
+}
+
+/** 0.166: Classic park-green wrought-iron pathside lantern with warm brass cap. */
+export function parkLanternGeometry(): THREE.BufferGeometry {
+  let geometry = cache.get("parkLantern");
+  if (!geometry) {
+    const post = 0x223b2e;
+    const brass = 0xd4a44a;
+    const glass = 0xfff0c4;
+    geometry = compose([
+      cyl(0, 0.1, 0, 0.14, 0.2, post),
+      cyl(0, 0.96, 0, 0.055, 1.72, post),
+      cyl(0, 1.84, 0, 0.14, 0.07, brass),
+      box(0, 2.02, 0, 0.22, 0.28, 0.22, glass),
+      cyl(0, 2.22, 0, 0.2, 0.12, post),
+      ball(0, 2.32, 0, 0.055, brass, 1),
+    ]);
+    cache.set("parkLantern", geometry);
+  }
+  return geometry;
+}

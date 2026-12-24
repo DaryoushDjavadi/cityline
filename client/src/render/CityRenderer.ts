@@ -88,6 +88,12 @@ import {
   buildYardHedgeGeometry,
   buildYardFenceGeometry,
   buildYardFlowerbedGeometry,
+  buildBackyardPatioGeometry,
+  buildBackyardUmbrellaTableGeometry,
+  buildBackyardRaisedBedGeometry,
+  buildBackyardTreeGeometry,
+  buildBackyardShedGeometry,
+  buildBackyardGrillBenchGeometry,
   buildShoreReedGeometry,
   buildShorePierGeometry,
   buildBeachPilingGeometry,
@@ -159,7 +165,6 @@ const CAR_GAP_SQ = CAR_GAP * CAR_GAP;
 const CELL_POINTS: Array<{ x: number; z: number } | undefined> = [];
 
 const PED_GAP = 1.15;
-const PED_GAP_SQ = PED_GAP * PED_GAP;
 
 /**
  * 0.138: uniform grid buckets for "who is near me" checks (cars and pedestrians keeping their distance).
@@ -316,6 +321,7 @@ export class CityRenderer {
   private readonly atmosphere: Atmosphere;
   private quality: GfxProfile;
   private composer: EffectComposer | null = null;
+  private composerTarget: THREE.WebGLRenderTarget | null = null;
   /** Graphics style (Standard / Pixel-Art / Comic). */
   private fx!: StyleFx;
   private bloom: UnrealBloomPass | null = null;
@@ -359,6 +365,12 @@ export class CityRenderer {
   private readonly yardHedges: THREE.InstancedMesh;
   private readonly yardFences: THREE.InstancedMesh;
   private readonly yardFlowers: THREE.InstancedMesh;
+  private readonly backyardPatios: THREE.InstancedMesh;
+  private readonly backyardTables: THREE.InstancedMesh;
+  private readonly backyardBeds: THREE.InstancedMesh;
+  private readonly backyardTrees: THREE.InstancedMesh;
+  private readonly backyardSheds: THREE.InstancedMesh;
+  private readonly backyardGrills: THREE.InstancedMesh;
   /** 0.137: park fountain water, tree wind, frame time for smoothing. */
   private readonly fountains: CityFountains;
   /** 0.137: Parkplatz bays and the parking search of city cars. */
@@ -517,7 +529,7 @@ export class CityRenderer {
 
   constructor(canvas: HTMLCanvasElement) {
     this.quality = gfxProfile(loadGfxPreset(), window.devicePixelRatio || 1);
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: this.quality.level !== "low", powerPreference: "high-performance" });
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
     this.renderer.setPixelRatio(this.quality.pixelRatio);
     this.renderer.info.autoReset = false;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -589,7 +601,17 @@ export class CityRenderer {
     const roadCap = CAP * 6;
     this.curbs = mesh(new THREE.BoxGeometry(1, 1, 1), lit, roadCap);
     this.asphalt = mesh(new THREE.BoxGeometry(1, 1, 1), lit, roadCap);
-    this.markings = mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+    this.markings = mesh(
+      new THREE.BoxGeometry(1, 1, 1),
+      new THREE.MeshBasicMaterial({
+        color: 0xeae3d4,
+        transparent: true,
+        opacity: 0.88,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
+      }),
+    );
     this.buildings = mesh(new THREE.BoxGeometry(1, 1, 1), lit);
     this.services = mesh(new THREE.CylinderGeometry(0.5, 0.55, 1, 10), lit);
     const plane = new THREE.PlaneGeometry(1, 1);
@@ -716,9 +738,15 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.streetSigns = mesh(buildBusStopSignGeometry(), streetFurnMat, 180);
     this.streetPostboxes = mesh(buildPostboxGeometry(), streetFurnMat, 180);
     this.streetPlanters = mesh(buildStreetPlanterGeometry(), streetFurnMat, 320);
-    this.yardHedges = mesh(buildYardHedgeGeometry(), streetFurnMat, 600);
-    this.yardFences = mesh(buildYardFenceGeometry(), streetFurnMat, 600);
-    this.yardFlowers = mesh(buildYardFlowerbedGeometry(), streetFurnMat, 450);
+    this.yardHedges = mesh(buildYardHedgeGeometry(), streetFurnMat, 1800);
+    this.yardFences = mesh(buildYardFenceGeometry(), streetFurnMat, 1800);
+    this.yardFlowers = mesh(buildYardFlowerbedGeometry(), streetFurnMat, 900);
+    this.backyardPatios = mesh(buildBackyardPatioGeometry(), streetFurnMat, 900);
+    this.backyardTables = mesh(buildBackyardUmbrellaTableGeometry(), streetFurnMat, 700);
+    this.backyardBeds = mesh(buildBackyardRaisedBedGeometry(), streetFurnMat, 700);
+    this.backyardTrees = mesh(buildBackyardTreeGeometry(), streetFurnMat, 700);
+    this.backyardSheds = mesh(buildBackyardShedGeometry(), streetFurnMat, 500);
+    this.backyardGrills = mesh(buildBackyardGrillBenchGeometry(), streetFurnMat, 600);
     this.planes = mesh(buildPlaneGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.12 }), 24);
     const boatMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.12 });
     this.cargoBoats = mesh(buildBoatGeometry("cargo"), boatMat, 16);
@@ -966,6 +994,12 @@ gl_Position = projectionMatrix * mvPosition;`,
       this.yardHedges,
       this.yardFences,
       this.yardFlowers,
+      this.backyardPatios,
+      this.backyardTables,
+      this.backyardBeds,
+      this.backyardTrees,
+      this.backyardSheds,
+      this.backyardGrills,
       this.planes,
       this.rain,
       this.rainRipples,
@@ -1215,9 +1249,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     let streetSignCount = 0;
     let streetPostboxCount = 0;
     let streetPlanterCount = 0;
-    let yardHedgeCount = 0;
-    let yardFenceCount = 0;
-    let yardFlowerCount = 0;
+    const yardCounts = { hedges: 0, fences: 0, flowers: 0, patios: 0, tables: 0, beds: 0, trees: 0, sheds: 0, grills: 0 };
     this.outlinePlacements.length = 0;
     this.foamCells = [];
     for (const key of this.modelSlot.keys()) this.modelSlot.set(key, 0);
@@ -1510,11 +1542,8 @@ gl_Position = projectionMatrix * mvPosition;`,
             const added = this.placeBuildingDetails(shape.key, world.x, bY, world.z, bRot, x, y, roofDetailCount, roofMastCount);
             roofDetailCount = added.details;
             roofMastCount = added.masts;
-            if (this.quality.level !== "low" && (shape.key === "cottage" || shape.key === "apartments" || shape.key === "shop")) {
-              const yard = this.placeYardDetails(city, shape.key, world.x, world.z, bRot, x, y, yardHedgeCount, yardFenceCount, yardFlowerCount);
-              yardHedgeCount = yard.hedges;
-              yardFenceCount = yard.fences;
-              yardFlowerCount = yard.flowers;
+            if (shape.key === "cottage" || shape.key === "apartments" || shape.key === "shop") {
+              this.placeYardDetails(city, shape.key, world.x, world.z, bRot, x, y, yardCounts);
             }
           }
         }
@@ -1753,9 +1782,15 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.finish(this.streetSigns, streetSignCount);
     this.finish(this.streetPostboxes, streetPostboxCount);
     this.finish(this.streetPlanters, this.quality.level === "low" ? 0 : streetPlanterCount);
-    this.finish(this.yardHedges, this.quality.level === "low" ? 0 : yardHedgeCount);
-    this.finish(this.yardFences, this.quality.level === "low" ? 0 : yardFenceCount);
-    this.finish(this.yardFlowers, this.quality.level === "low" ? 0 : yardFlowerCount);
+    this.finish(this.yardHedges, yardCounts.hedges);
+    this.finish(this.yardFences, yardCounts.fences);
+    this.finish(this.yardFlowers, yardCounts.flowers);
+    this.finish(this.backyardPatios, yardCounts.patios);
+    this.finish(this.backyardTables, yardCounts.tables);
+    this.finish(this.backyardBeds, yardCounts.beds);
+    this.finish(this.backyardTrees, yardCounts.trees);
+    this.finish(this.backyardSheds, yardCounts.sheds);
+    this.finish(this.backyardGrills, yardCounts.grills);
     this.finish(this.roofDetails, roofDetailCount);
     this.finish(this.roofMasts, roofMastCount);
     this.rebuildBuildingOutlines();
@@ -2144,6 +2179,9 @@ gl_Position = projectionMatrix * mvPosition;`,
     const near = camera.position.distanceTo(this.focus);
     if (near < 130) this.treeFade.value.set(near * 0.42, near * 0.68);
     else this.treeFade.value.set(0, 0);
+    // 0.166: Subtle atmospheric distance haze that softens the far horizon without washing out near/mid city.
+    this.fog.near = Math.max(210, near * 1.48);
+    this.fog.far = Math.max(780, near * 3.85);
     if (this.fx.render(this.scene, camera, { focus: this.focus, sun: this.sun, haze: this.atmosphere.skyMaterial.uniforms.uHorizon.value as THREE.Color, hazeRange: [1.8, 7], hazeAmount: 0.42 * (1 - 0.7 * (this.atmosphere.skyMaterial.uniforms.uNight.value as number)) })) {
       // stylised frame done
     } else if (this.composer && this.renderPass) {
@@ -2946,7 +2984,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     ped.z = from.z + dz * ped.t + oz;
     if (ped.paceVar === undefined) {
       const h = Math.abs(hashCode(ped.id));
-      ped.paceVar = 0.88 + ((h % 27) / 100);
+      ped.paceVar = 0.80 + ((h % 39) / 100);
     }
     if (ped.walkDist === undefined) ped.walkDist = ped.walked * CELL_SIZE;
     if (ped.moveYaw === undefined) ped.moveYaw = Math.atan2(dx, dz);
@@ -3001,23 +3039,30 @@ gl_Position = projectionMatrix * mvPosition;`,
     let sepX = 0;
     let sepZ = 0;
     let crowdFactor = 1;
+    const detectGap = PED_GAP * 1.35;
+    const detectGapSq = detectGap * detectGap;
     for (const other of this.pedNear.near(ped.x, ped.z)) {
       if (other.id === ped.id) continue;
       const ox = ped.x - other.x;
       const oz = ped.z - other.z;
       const dSq = ox * ox + oz * oz;
-      if (dSq >= PED_GAP_SQ || dSq < 1e-6) continue;
+      if (dSq >= detectGapSq || dSq < 1e-6) continue;
       const d = Math.sqrt(dSq);
       const ahead = (-ox) * dirX + (-oz) * dirZ;
-      if (ahead > 0.18 && d < PED_GAP * 0.92) {
-        crowdFactor = Math.min(crowdFactor, d < 0.62 ? 0 : 0.32);
-      } else if (d < PED_GAP * 0.55 && Math.abs(ahead) <= 0.18 && ped.id > other.id) {
-        crowdFactor = Math.min(crowdFactor, 0.15);
+      // Detect oncoming pedestrians early so both smoothly keep right instead of dead-stopping.
+      const otherYaw = other.moveYaw ?? 0;
+      const headingDot = dirX * Math.sin(otherYaw) + dirZ * Math.cos(otherYaw);
+      const oncoming = headingDot < -0.35;
+      if (d < PED_GAP) {
+        if (ahead > 0.18 && d < PED_GAP * 0.92) {
+          crowdFactor = Math.min(crowdFactor, oncoming ? 0.55 : d < 0.58 ? 0.08 : 0.38);
+        } else if (d < PED_GAP * 0.55 && Math.abs(ahead) <= 0.18 && ped.id > other.id) {
+          crowdFactor = Math.min(crowdFactor, 0.25);
+        }
       }
-      // Sideways nudge perpendicular to walking direction so walkers pass smoothly without clipping.
       const lat = ox * (-dirZ) + oz * dirX;
-      const sign = lat >= 0 ? 1 : -1;
-      const push = (PED_GAP - d) * 0.55;
+      const sign = oncoming ? 1 : lat >= 0 ? 1 : -1;
+      const push = Math.max(0, (oncoming ? detectGap : PED_GAP) - d) * (oncoming ? 0.65 : 0.55);
       sepX += (-dirZ) * sign * push;
       sepZ += dirX * sign * push;
     }
@@ -3029,16 +3074,19 @@ gl_Position = projectionMatrix * mvPosition;`,
 
     // Yield at the curb before stepping into a crosswalk if a car is approaching.
     const yielding = Boolean(target.cross) && this.pedYieldForCar(ped, dirX, dirZ);
-    // 0.165: Occasional brief organic sidewalk look-around / window-shopping pause (never inside a crosswalk).
+    // 0.166: Context-aware sidewalk pauses — window-shopping beside shops/parks, rare brief glances elsewhere.
     const pSeed = Math.abs(hashCode(ped.id));
-    const pauseCycle = 24 + (pSeed % 19);
-    const inPause = !target.cross && ((this.flightTime + (pSeed % 37)) % pauseCycle) < 2.4;
+    const interestYaw = !target.cross && this.shown ? this.besideShopOrPark(this.shown, ped.from) : null;
+    const pauseCycle = interestYaw !== null ? 16 + (pSeed % 13) : 34 + (pSeed % 23);
+    const pauseDur = interestYaw !== null ? 2.8 : 1.5;
+    const inPause = !target.cross && ((this.flightTime + (pSeed % 37)) % pauseCycle) < pauseDur;
     const targetPace = yielding || inPause ? 0 : crowdFactor;
     const rampRate = targetPace < (ped.pace ?? 0) ? 7.5 : 4.2;
     ped.pace = (ped.pace ?? 0.5) + (targetPace - (ped.pace ?? 0.5)) * Math.min(1, dt * rampRate);
     if (ped.pace < 0.015) ped.pace = 0;
 
-    const maxSpeed = ped.speed * CELL_SIZE * (ped.paceVar ?? 1) * (0.7 + this.streetActivity * 0.5) * this.rainyPace;
+    const cadenceWave = 0.94 + 0.08 * Math.sin(this.flightTime * 0.45 + (pSeed % 29));
+    const maxSpeed = ped.speed * CELL_SIZE * (ped.paceVar ?? 1) * cadenceWave * (0.7 + this.streetActivity * 0.5) * this.rainyPace;
     const moveStep = maxSpeed * ped.pace * dt;
     if (moveStep > 1e-4) {
       const stepDist = Math.min(dist, moveStep);
@@ -3061,7 +3109,14 @@ gl_Position = projectionMatrix * mvPosition;`,
         }
       }
     } else if (inPause && ped.moveYaw !== undefined) {
-      ped.moveYaw += Math.sin(this.flightTime * 1.8 + (pSeed % 17)) * 0.35 * dt;
+      if (interestYaw !== null) {
+        const lookTarget = interestYaw + Math.sin(this.flightTime * 1.4 + (pSeed % 17)) * 0.28;
+        let diff = lookTarget - ped.moveYaw;
+        diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+        ped.moveYaw += diff * Math.min(1, dt * 4.5);
+      } else {
+        ped.moveYaw += Math.sin(this.flightTime * 1.8 + (pSeed % 17)) * 0.35 * dt;
+      }
     }
 
     // Keep ped.t smoothly in sync with cell progress for height interpolation.
@@ -3326,10 +3381,15 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.rain.visible = lookClimate.weather === "rain";
     this.rainRipples.visible = this.rain.visible;
     if (this.bloom) {
-      this.bloom.strength = this.nightLit ? 0.28 : 0.05;
-      // Daytime bloom at 0.05 is invisible but costs ~10 full-screen passes.
-      this.bloom.enabled = this.nightLit || goldenAmount(lookClimate.hour) > 0.4;
+      const gold = goldenAmount(lookClimate.hour);
+      this.bloom.strength = this.nightLit ? 0.34 : gold > 0.4 ? 0.14 : 0.0;
+      this.bloom.radius = this.nightLit ? 0.56 : 0.42;
+      this.bloom.threshold = this.nightLit ? 0.80 : 0.88;
+      this.bloom.enabled = this.nightLit || gold > 0.4;
     }
+    // Keep fog color harmonised with the sky horizon for a seamless distant fade.
+    const horizonCol = this.atmosphere.skyMaterial.uniforms.uHorizon.value as THREE.Color;
+    if (horizonCol) this.fog.color.lerp(horizonCol, 0.55);
     this.paintLocalLights();
   }
 
@@ -3343,9 +3403,9 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.sun.shadow.camera.right = 240;
     this.sun.shadow.camera.top = 240;
     this.sun.shadow.camera.bottom = -240;
-    this.sun.shadow.bias = -0.0008;
-    this.sun.shadow.normalBias = 0.7;
-    this.sun.shadow.radius = 4;
+    this.sun.shadow.bias = -0.00045;
+    this.sun.shadow.normalBias = 0.38;
+    this.sun.shadow.radius = 3.2;
   }
 
   private applyShadowFlags(): void {
@@ -3355,7 +3415,10 @@ gl_Position = projectionMatrix * mvPosition;`,
       this.curbs, this.asphalt, this.corners, this.cornerCurbs, this.buildings, this.roofs,
       this.services, this.poles, this.pipeMesh, this.stones, this.people, this.planes, this.lampPoles,
       this.cargoBoats, this.fishBoats, this.ferryBoats, this.cranes, this.tufts, this.wheelRims,
-      this.yardHedges, this.yardFences, this.yardFlowers, this.shorePiers,
+      this.yardHedges, this.yardFences, this.yardFlowers,
+      this.backyardPatios, this.backyardTables, this.backyardBeds,
+      this.backyardTrees, this.backyardSheds, this.backyardGrills,
+      this.shorePiers,
     ];
     for (const mesh of extras) {
       mesh.castShadow = on;
@@ -3373,20 +3436,35 @@ gl_Position = projectionMatrix * mvPosition;`,
   }
 
   private rebuildComposer(): void {
+    this.composerTarget?.dispose();
+    this.composerTarget = null;
     this.composer = null;
     this.bloom = null;
     this.renderPass = null;
     if (!this.quality.bloom) return;
     const size = this.renderer.getSize(new THREE.Vector2());
-    const composer = new EffectComposer(this.renderer);
+    const pr = this.quality.pixelRatio;
+    // 0.166: 4x WebGL2 MSAA HalfFloat render target so post-processing preserves hardware anti-aliasing!
+    const rt = new THREE.WebGLRenderTarget(
+      Math.max(1, Math.round(size.x * pr)),
+      Math.max(1, Math.round(size.y * pr)),
+      {
+        type: THREE.HalfFloatType,
+        minFilter: THREE.LinearFilter,
+        magFilter: THREE.LinearFilter,
+        samples: this.renderer.capabilities.isWebGL2 ? 4 : 0,
+      },
+    );
+    const composer = new EffectComposer(this.renderer, rt);
     const pass = new RenderPass(this.scene, new THREE.PerspectiveCamera());
     composer.addPass(pass);
-    const bloom = new UnrealBloomPass(new THREE.Vector2(Math.max(size.x, 1), Math.max(size.y, 1)), 0.12, 0.4, 0.86);
+    const bloom = new UnrealBloomPass(new THREE.Vector2(Math.max(size.x, 1), Math.max(size.y, 1)), 0.16, 0.52, 0.82);
     composer.addPass(bloom);
     composer.addPass(new ShaderPass(COLOR_GRADE));
     composer.addPass(new OutputPass());
-    composer.setPixelRatio(this.quality.pixelRatio);
+    composer.setPixelRatio(pr);
     if (size.x > 0 && size.y > 0) composer.setSize(size.x, size.y);
+    this.composerTarget = rt;
     this.composer = composer;
     this.bloom = bloom;
     this.renderPass = pass;
@@ -4562,7 +4640,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.modelSlot.set(key, slot + 1);
   }
 
-  /** 0.161: handcrafted residential & small-commercial front yards (hedges, picket fences, flowerbeds), strictly inside the lot. */
+  /** 0.161 + 0.166: handcrafted residential front yards & varied rear backyards, strictly inside the 10×10 lot. */
   private placeYardDetails(
     city: CityState,
     key: "cottage" | "apartments" | "shop",
@@ -4571,66 +4649,132 @@ gl_Position = projectionMatrix * mvPosition;`,
     rotY: number,
     cx: number,
     cy: number,
-    hedges: number,
-    fences: number,
-    flowers: number,
-  ): { hedges: number; fences: number; flowers: number } {
+    counts: { hedges: number; fences: number; flowers: number; patios: number; tables: number; beds: number; trees: number; sheds: number; grills: number },
+  ): void {
     const seed = scatter(cx * 17 + 11, cy * 23 + 5);
+    const seed2 = scatter(cx * 31 + 7, cy * 41 + 13);
     const cos = Math.cos(rotY);
     const sin = Math.sin(rotY);
     const putLocal = (
       mesh: THREE.InstancedMesh,
-      slot: number,
+      field: keyof typeof counts,
       cap: number,
       lx: number,
       lz: number,
       extraYaw = 0,
       scale = 1,
-    ): number => {
-      if (slot >= cap) return slot;
+    ): void => {
+      if (counts[field] >= cap) return;
       const x = wx + lx * cos + lz * sin;
       const z = wz - lx * sin + lz * cos;
       const gy = cityGroundY(city, x, z) - 0.03;
-      this.put(mesh, slot, x, gy, z, scale, scale, scale, rotY + extraYaw, 0xffffff);
-      return slot + 1;
+      this.put(mesh, counts[field], x, gy, z, scale, scale, scale, rotY + extraYaw, 0xffffff);
+      counts[field] += 1;
     };
 
     if (key === "cottage") {
+      // Front yard (+Z, road side)
       const style = seed % 3;
       if (style === 0) {
-        // Warm picket fence flanking the front walkway
-        fences = putLocal(this.yardFences, fences, 600, -2.42, 4.24, 0, 0.96);
-        fences = putLocal(this.yardFences, fences, 600, 2.42, 4.24, 0, 0.96);
-        if ((seed & 4) !== 0) flowers = putLocal(this.yardFlowers, flowers, 450, -2.35, 3.68, 0, 0.92);
+        putLocal(this.yardFences, "fences", 1800, -2.42, 4.24, 0, 0.96);
+        putLocal(this.yardFences, "fences", 1800, 2.42, 4.24, 0, 0.96);
+        if ((seed & 4) !== 0) putLocal(this.yardFlowers, "flowers", 900, -2.35, 3.68, 0, 0.92);
       } else if (style === 1) {
-        // Trimmed boxwood garden hedges flanking front steps + side picket fence
-        hedges = putLocal(this.yardHedges, hedges, 600, -2.42, 4.22, 0, 0.96);
-        hedges = putLocal(this.yardHedges, hedges, 600, 2.42, 4.22, 0, 0.96);
-        if ((seed & 8) !== 0) fences = putLocal(this.yardFences, fences, 600, -4.22, 0.3, Math.PI / 2, 0.95);
+        putLocal(this.yardHedges, "hedges", 1800, -2.42, 4.22, 0, 0.96);
+        putLocal(this.yardHedges, "hedges", 1800, 2.42, 4.22, 0, 0.96);
+        if ((seed & 8) !== 0) putLocal(this.yardFences, "fences", 1800, -4.22, 0.3, Math.PI / 2, 0.95);
       } else {
-        // Mixed cottage garden: stone-edged flowerbeds & side hedge
-        flowers = putLocal(this.yardFlowers, flowers, 450, -2.35, 4.18, 0, 1.0);
-        flowers = putLocal(this.yardFlowers, flowers, 450, 2.35, 4.18, 0, 1.0);
-        hedges = putLocal(this.yardHedges, hedges, 600, 4.22, -0.2, Math.PI / 2, 0.95);
+        putLocal(this.yardFlowers, "flowers", 900, -2.35, 4.18, 0, 1.0);
+        putLocal(this.yardFlowers, "flowers", 900, 2.35, 4.18, 0, 1.0);
+        putLocal(this.yardHedges, "hedges", 1800, 4.22, -0.2, Math.PI / 2, 0.95);
+      }
+
+      // 0.166: Backyard (-Z, street-away rear inside [-4.52, -3.15])
+      const useFence = (seed2 & 1) === 0;
+      const borderMesh = useFence ? this.yardFences : this.yardHedges;
+      const borderField: "fences" | "hedges" = useFence ? "fences" : "hedges";
+      // Rear boundary enclosure (3 neat segments spanning -3.0..+3.0)
+      putLocal(borderMesh, borderField, 1800, -2.95, -4.52, Math.PI, 0.96);
+      putLocal(borderMesh, borderField, 1800, 0.0, -4.52, Math.PI, 0.96);
+      putLocal(borderMesh, borderField, 1800, 2.95, -4.52, Math.PI, 0.96);
+      // Side returns framing the backyard corners
+      putLocal(borderMesh, borderField, 1800, -4.38, -3.48, Math.PI / 2, 0.92);
+      putLocal(borderMesh, borderField, 1800, 4.38, -3.48, Math.PI / 2, 0.92);
+
+      // Flip left/right deterministically so neighboring houses feel organic
+      const flip = (seed2 & 2) === 0 ? 1 : -1;
+      const archetype = seed2 % 5;
+      // Warm timber/stone patio right behind the house
+      putLocal(this.backyardPatios, "patios", 900, flip * -0.55, -3.62, 0, 0.96);
+
+      if (archetype === 0) {
+        // Patio + sun umbrella table + raised vegetable bed + fruit tree
+        putLocal(this.backyardTables, "tables", 700, flip * -0.55, -3.66, (seed % 4) * 0.4, 0.94);
+        putLocal(this.backyardBeds, "beds", 700, flip * 1.95, -3.72, 0, 0.94);
+        putLocal(this.backyardTrees, "trees", 700, flip * -3.15, -3.65, seed * 0.5, 0.92);
+      } else if (archetype === 1) {
+        // Patio + grill & bench + miniature garden shed + flowerbed
+        putLocal(this.backyardGrills, "grills", 600, flip * -0.55, -3.68, 0, 0.95);
+        putLocal(this.backyardSheds, "sheds", 500, flip * 3.1, -3.82, 0, 0.92);
+        putLocal(this.yardFlowers, "flowers", 900, flip * -2.95, -3.95, 0, 0.9);
+      } else if (archetype === 2) {
+        // Patio + sun umbrella + garden shed + fruit tree
+        putLocal(this.backyardTables, "tables", 700, flip * -0.55, -3.66, (seed % 5) * 0.3, 0.94);
+        putLocal(this.backyardSheds, "sheds", 500, flip * -3.15, -3.82, 0, 0.92);
+        putLocal(this.backyardTrees, "trees", 700, flip * 2.75, -3.62, seed * 0.7, 0.96);
+      } else if (archetype === 3) {
+        // Kitchen-garden cottage: patio + double raised vegetable beds + fruit tree
+        putLocal(this.backyardBeds, "beds", 700, flip * 1.75, -3.74, 0, 0.96);
+        putLocal(this.backyardBeds, "beds", 700, flip * -2.85, -3.74, 0, 0.92);
+        putLocal(this.backyardTrees, "trees", 700, flip * 3.35, -3.68, seed * 0.4, 0.88);
+        putLocal(this.yardFlowers, "flowers", 900, flip * -0.55, -3.92, 0, 0.88);
+      } else {
+        // Relaxed summer yard: patio + umbrella table + grill & bench + fruit tree
+        putLocal(this.backyardTables, "tables", 700, flip * -0.55, -3.66, (seed % 3) * 0.5, 0.94);
+        putLocal(this.backyardGrills, "grills", 600, flip * 1.85, -3.72, Math.PI, 0.92);
+        putLocal(this.backyardTrees, "trees", 700, flip * -3.15, -3.65, seed * 0.6, 0.95);
       }
     } else if (key === "apartments") {
+      // Front yard (+Z)
       if ((seed & 1) === 0) {
-        hedges = putLocal(this.yardHedges, hedges, 600, -2.68, 4.22, 0, 0.95);
-        hedges = putLocal(this.yardHedges, hedges, 600, 2.68, 4.22, 0, 0.95);
+        putLocal(this.yardHedges, "hedges", 1800, -2.68, 4.22, 0, 0.95);
+        putLocal(this.yardHedges, "hedges", 1800, 2.68, 4.22, 0, 0.95);
       } else {
-        flowers = putLocal(this.yardFlowers, flowers, 450, -2.65, 4.2, 0, 0.98);
-        flowers = putLocal(this.yardFlowers, flowers, 450, 2.65, 4.2, 0, 0.98);
+        putLocal(this.yardFlowers, "flowers", 900, -2.65, 4.2, 0, 0.98);
+        putLocal(this.yardFlowers, "flowers", 900, 2.65, 4.2, 0, 0.98);
+      }
+      // 0.166: Shared courtyard backyard behind apartments (-Z, strictly in [-4.52, -3.55])
+      const useHedge = (seed2 & 1) === 0;
+      const borderMesh = useHedge ? this.yardHedges : this.yardFences;
+      const borderField: "hedges" | "fences" = useHedge ? "hedges" : "fences";
+      putLocal(borderMesh, borderField, 1800, -2.85, -4.52, Math.PI, 0.94);
+      putLocal(borderMesh, borderField, 1800, 0.0, -4.52, Math.PI, 0.94);
+      putLocal(borderMesh, borderField, 1800, 2.85, -4.52, Math.PI, 0.94);
+
+      const flip = (seed2 & 2) === 0 ? 1 : -1;
+      putLocal(this.backyardPatios, "patios", 900, 0, -3.9, 0, 0.88);
+      if ((seed2 % 3) === 0) {
+        putLocal(this.backyardTables, "tables", 700, flip * 0.2, -3.92, 0.3, 0.86);
+        putLocal(this.backyardTrees, "trees", 700, flip * -3.1, -3.92, seed * 0.4, 0.88);
+        putLocal(this.yardFlowers, "flowers", 900, flip * 2.8, -3.98, 0, 0.88);
+      } else if ((seed2 % 3) === 1) {
+        putLocal(this.backyardGrills, "grills", 600, 0, -3.94, 0, 0.88);
+        putLocal(this.backyardBeds, "beds", 700, flip * -2.65, -3.96, 0, 0.86);
+        putLocal(this.backyardTrees, "trees", 700, flip * 3.1, -3.92, seed * 0.7, 0.88);
+      } else {
+        putLocal(this.backyardTables, "tables", 700, flip * -0.15, -3.92, 0.7, 0.86);
+        putLocal(this.backyardBeds, "beds", 700, flip * 2.65, -3.96, 0, 0.86);
+        putLocal(this.backyardTrees, "trees", 700, flip * -3.1, -3.92, seed * 0.5, 0.88);
       }
     } else if (key === "shop") {
       // Keep clear of the shop's bistro table (-2.45, +3.22) and built-in planter (+3.22, +2.86)
       if (seed % 3 !== 2) {
-        flowers = putLocal(this.yardFlowers, flowers, 450, 3.35, 4.24, 0, 0.9);
+        putLocal(this.yardFlowers, "flowers", 900, 3.35, 4.24, 0, 0.9);
       }
       if ((seed & 2) !== 0) {
-        hedges = putLocal(this.yardHedges, hedges, 600, -4.26, -0.4, Math.PI / 2, 0.92);
+        putLocal(this.yardHedges, "hedges", 1800, -4.26, -0.4, Math.PI / 2, 0.92);
       }
     }
-    return { hedges, fences, flowers };
   }
 
   /** 0.161: true if an orthogonal neighbour is water. */
@@ -5286,7 +5430,10 @@ function drawSlash(ctx: CanvasRenderingContext2D, color: string): void {
 function finishBadgeTexture(canvas: HTMLCanvasElement): THREE.CanvasTexture {
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = 4;
+  texture.generateMipmaps = true;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+  texture.anisotropy = 8;
   return texture;
 }
 

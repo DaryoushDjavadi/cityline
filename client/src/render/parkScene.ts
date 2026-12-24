@@ -41,7 +41,7 @@ import { ZooLayer, type Reaction, type ZooSite } from "./zooLayer.ts";
 import { buildPersonModels } from "./models.ts";
 import { HabitatDressing, SPOT_SIZE, itemScale, spotFromOffset, spotOffset } from "./habitatDressing.ts";
 import { StyleFx } from "./styleFx.ts";
-import { boothGeometry, borderGeometry, noticeBoardGeometry, outerTreeGeometry, parkObjectGeometry, planterGeometry, rideSignPostGeometry } from "./parkModels.ts";
+import { boothGeometry, borderGeometry, noticeBoardGeometry, outerTreeGeometry, parkBushGeometry, parkLanternGeometry, parkObjectGeometry, planterGeometry, rideSignPostGeometry } from "./parkModels.ts";
 import { rng, setWindTime, swayMaterial, tuftGeometry } from "./zooDecor.ts";
 import { CoasterLayer, type RideSound } from "./coasterLayer.ts";
 import { ParkNightLights, type ParkLightLayout } from "./parkNightLights.ts";
@@ -192,9 +192,10 @@ function meadowTexture(): THREE.CanvasTexture {
     }
     ctx.globalAlpha = 1;
   };
-  blob("#6aa848", 26, 30, 90, 0.55);
-  blob("#94cc6c", 22, 25, 70, 0.5);
-  blob("#a8b870", 8, 20, 50, 0.3);
+  blob("#64a244", 30, 32, 94, 0.58);
+  blob("#96ce6c", 26, 26, 74, 0.52);
+  blob("#b0c46c", 14, 20, 54, 0.34);
+  blob("#548d3a", 12, 18, 46, 0.32);
   for (let i = 0; i < 700; i += 1) {
     ctx.fillStyle = ["#5a9440", "#9ccc70", "#4e8a3a"][i % 3];
     ctx.globalAlpha = 0.5;
@@ -211,32 +212,60 @@ function meadowTexture(): THREE.CanvasTexture {
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-  texture.anisotropy = 4;
+  texture.generateMipmaps = true;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+  texture.anisotropy = 8;
   return texture;
 }
 
-/** Gravel for paths: warm sand with pebbles, no border so tiles join seamlessly. */
+/** 0.166: Warm European park sandstone-paver & fine gravel blend (256px, seamless, mipmapped). */
 function gravelTexture(): THREE.CanvasTexture {
-  const size = 128;
+  const size = 256;
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = size;
   const ctx = canvas.getContext("2d")!;
   const random = rng(99);
-  ctx.fillStyle = "#e2cc9e";
+  ctx.fillStyle = "#e4d0a6";
   ctx.fillRect(0, 0, size, size);
-  for (let i = 0; i < 420; i += 1) {
-    ctx.fillStyle = ["#cdb586", "#efdcb2", "#c4a87a", "#d8c094", "#b89c70"][i % 5];
-    ctx.globalAlpha = 0.6 + random() * 0.4;
+  // Subtle warm stone paver grid with organic color variation
+  const cols = 4;
+  const rows = 4;
+  const pw = size / cols;
+  const ph = size / rows;
+  const tones = ["#e7d4ac", "#dec99d", "#ead9b4", "#d8c295", "#e2cea4"];
+  for (let r = 0; r < rows; r += 1) {
+    const offset = (r % 2) * (pw * 0.5);
+    for (let c = -1; c <= cols; c += 1) {
+      const px = c * pw + offset;
+      const py = r * ph;
+      ctx.fillStyle = tones[(r * 7 + (c + 2) * 3) % tones.length]!;
+      ctx.globalAlpha = 0.62;
+      ctx.fillRect(px + 2, py + 2, pw - 4, ph - 4);
+      ctx.strokeStyle = "#c3ae83";
+      ctx.lineWidth = 1.6;
+      ctx.globalAlpha = 0.34;
+      ctx.strokeRect(px + 1.5, py + 1.5, pw - 3, ph - 3);
+    }
+  }
+  // Fine decorative gravel pebbles over the sandstone pavers
+  for (let i = 0; i < 650; i += 1) {
+    ctx.fillStyle = ["#cbb487", "#f0e0ba", "#bfa477", "#d8c196", "#b69a6e"][i % 5]!;
+    ctx.globalAlpha = 0.42 + random() * 0.36;
     const x = random() * size;
     const y = random() * size;
     ctx.beginPath();
-    ctx.ellipse(x, y, 1 + random() * 1.8, 0.8 + random() * 1.2, random() * Math.PI, 0, Math.PI * 2);
+    ctx.ellipse(x, y, 1 + random() * 1.9, 0.8 + random() * 1.3, random() * Math.PI, 0, Math.PI * 2);
     ctx.fill();
   }
   ctx.globalAlpha = 1;
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.generateMipmaps = true;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+  texture.anisotropy = 8;
   return texture;
 }
 
@@ -277,6 +306,8 @@ export class ParkScene {
   private readonly paths: THREE.InstancedMesh;
   private readonly curbs: THREE.InstancedMesh;
   private readonly planters: THREE.InstancedMesh;
+  private readonly parkBushes: THREE.InstancedMesh;
+  private readonly parkLanterns: THREE.InstancedMesh;
   private readonly rideSigns: THREE.InstancedMesh;
   private readonly objects = new Map<string, THREE.InstancedMesh>();
   readonly dressing: HabitatDressing;
@@ -356,8 +387,8 @@ export class ParkScene {
 
   constructor(readonly canvas: HTMLCanvasElement, low: boolean) {
     this.low = low;
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !low, powerPreference: "high-performance" });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, low ? 1.25 : 2));
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, low ? 1.5 : 2));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.08;
@@ -427,10 +458,12 @@ export class ParkScene {
     this.paths = instanced(pathGeo, new THREE.MeshStandardMaterial({ map: gravel, roughness: 0.95 }), PARK_TILES, false);
     const curbGeo = new THREE.BoxGeometry(PARK_TILE + 0.02, 0.14, 0.16);
     curbGeo.translate(0, 0.07, 0);
-    this.curbs = instanced(curbGeo, new THREE.MeshStandardMaterial({ color: 0xbfb4a0, roughness: 0.9 }), PARK_TILES * 2, false);
-    this.planters = instanced(planterGeometry(), this.material, 64, !low);
+    this.curbs = instanced(curbGeo, new THREE.MeshStandardMaterial({ color: 0xd2c6ae, roughness: 0.88 }), PARK_TILES * 2, false);
+    this.planters = instanced(planterGeometry(), this.material, 80, !low);
+    this.parkBushes = instanced(parkBushGeometry(), this.material, 140, !low);
+    this.parkLanterns = instanced(parkLanternGeometry(), this.material, 72, !low);
     this.rideSigns = instanced(rideSignPostGeometry(), this.material, 32, !low);
-    this.scene.add(this.paths, this.curbs, this.planters, this.rideSigns);
+    this.scene.add(this.paths, this.curbs, this.planters, this.parkBushes, this.parkLanterns, this.rideSigns);
 
     for (const kind of OBJECT_KINDS) {
       const mesh = instanced(parkObjectGeometry(kind), this.material, kind === "entrance" ? 1 : 400, !low);
@@ -864,6 +897,74 @@ export class ParkScene {
     }
     this.planters.count = n;
     this.planters.instanceMatrix.needsUpdate = true;
+
+    // 0.166: Lush flowering shrub islands & pathside lanterns around entrance, walkways & habitat edges.
+    let bushN = 0;
+    let lanternN = 0;
+    const bushCap = this.parkBushes.instanceMatrix.count;
+    const lanternCap = this.parkLanterns.instanceMatrix.count;
+    const putBush = (wx: number, wz: number, rot: number, sc: number) => {
+      if (bushN >= bushCap) return;
+      this.dummy.position.set(wx, 0, wz);
+      this.dummy.rotation.set(0, rot, 0);
+      this.dummy.scale.setScalar(sc);
+      this.dummy.updateMatrix();
+      this.parkBushes.setMatrixAt(bushN++, this.dummy.matrix);
+    };
+    const putLantern = (wx: number, wz: number, rot: number) => {
+      if (lanternN >= lanternCap) return;
+      this.dummy.position.set(wx, 0, wz);
+      this.dummy.rotation.set(0, rot, 0);
+      this.dummy.scale.setScalar(0.95);
+      this.dummy.updateMatrix();
+      this.parkLanterns.setMatrixAt(lanternN++, this.dummy.matrix);
+    };
+
+    // Inviting entrance forecourt: flanking lanterns & flowering bush islands
+    if (entrance >= 0) {
+      const { x, y } = parkXY(entrance);
+      const at = tileWorld(entrance);
+      const ox = x === 0 ? -1 : x === PARK_SIZE - 1 ? 1 : 0;
+      const oz = y === 0 ? -1 : y === PARK_SIZE - 1 ? 1 : 0;
+      const sx = -oz;
+      const sz = ox;
+      const facing = Math.atan2(ox, oz);
+      putLantern(at.x - sx * 1.95 - ox * 1.25, at.z - sz * 1.95 - oz * 1.25, facing);
+      putLantern(at.x + sx * 1.95 - ox * 1.25, at.z + sz * 1.95 - oz * 1.25, facing);
+      putBush(at.x - sx * 2.55 - ox * 0.65, at.z - sz * 2.55 - oz * 0.65, facing, 1.12);
+      putBush(at.x + sx * 2.55 - ox * 0.65, at.z + sz * 2.55 - oz * 0.65, facing, 1.12);
+    }
+
+    // Pathside lanterns & flowering bushes on adjacent empty grass tiles (never blocking paths!)
+    for (let tile = 0; tile < PARK_TILES; tile += 1) {
+      if (this.grid[tile] !== TILE.grass || used.has(tile)) continue;
+      const { x, y } = parkXY(tile);
+      if (x < 1 || y < 1 || x >= PARK_SIZE - 1 || y >= PARK_SIZE - 1) continue;
+      let pathAdj = 0;
+      let pathDx = 0;
+      let pathDz = 0;
+      for (const [dx, dy] of NEIGHBOURS) {
+        if (this.grid[parkIndex(x + dx, y + dy)] === TILE.path) {
+          pathAdj += 1;
+          pathDx = dx;
+          pathDz = dy;
+        }
+      }
+      if (pathAdj === 0) continue;
+      const h = (x * 37 + y * 53) & 255;
+      const at = tileWorld(tile);
+      if (pathAdj >= 2 && h % 5 === 0 && lanternN < lanternCap) {
+        used.add(tile);
+        putLantern(at.x + pathDx * 0.35, at.z + pathDz * 0.35, Math.atan2(pathDx, pathDz));
+      } else if (h % 4 === 0 && bushN < bushCap) {
+        used.add(tile);
+        putBush(at.x + ((h % 3) - 1) * 0.22, at.z + (((h >> 2) % 3) - 1) * 0.22, (h % 6) * 1.05, 0.85 + (h % 4) * 0.1);
+      }
+    }
+    this.parkBushes.count = bushN;
+    this.parkBushes.instanceMatrix.needsUpdate = true;
+    this.parkLanterns.count = lanternN;
+    this.parkLanterns.instanceMatrix.needsUpdate = true;
   }
 
   /** 0.158: Parkschild attraction entrance sign & velvet-rope bollards at the path edge of flat rides. */
