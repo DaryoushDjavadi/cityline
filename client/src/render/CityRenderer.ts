@@ -257,6 +257,9 @@ interface Pedestrian {
   vh?: number;
   /** 0.141.1: remaining road cells to the destination (goal). */
   route?: number[];
+  /** 0.163: no longer in the roster — walks home and only disappears at the doorstep. */
+  leaving?: boolean;
+  leaveAt?: number;
   goal?: number;
   stuck?: number;
   px?: number;
@@ -2658,7 +2661,36 @@ gl_Position = projectionMatrix * mvPosition;`,
     const popScale = this.quality.level === "low" ? Math.max(1, Math.min(1.6, 0.8 + this.population / 1000)) : crowdScale(this.population);
     const roster = streetPedestrians(city, Math.round(base * popScale));
     const previous = new Map(this.pedestrians.map((ped) => [ped.id, ped]));
-    this.pedestrians = roster.map((entry) => previous.get(entry.id) ?? this.spawnPedestrian(city, entry));
+    const next = roster.map((entry) => {
+      const old = previous.get(entry.id);
+      if (old) {
+        // Back in the roster while walking home: carry on as a normal walker.
+        old.leaving = false;
+        return old;
+      }
+      return this.spawnPedestrian(city, entry);
+    });
+    // 0.163: people who dropped out of the roster (time-of-day rotation, cap window) never pop away
+    // mid-street — they head home and leave only once they reach their house.
+    const ids = new Set(roster.map((entry) => entry.id));
+    for (const ped of this.pedestrians) {
+      if (ids.has(ped.id)) continue;
+      if (!ped.leaving) {
+        ped.leaving = true;
+        ped.leaveAt = undefined;
+        const home = nearestRoad(city, ped.home, [...this.graph.keys()]);
+        ped.goal = home >= 0 ? home : undefined;
+        const path = ped.goal !== undefined ? this.roadPath(ped.to, ped.goal) : null;
+        ped.route = path ? path.slice() : undefined;
+        ped.wait = undefined;
+        ped.leaveAt = undefined;
+      }
+      const near = (cell: number) => Math.hypot(ped.x - this.point(cell).x, ped.z - this.point(cell).z) < CELL_SIZE * 1.2;
+      const atHome = ped.goal === undefined || near(ped.goal) || near(ped.home);
+      if (atHome) continue;
+      next.push(ped);
+    }
+    this.pedestrians = next;
   }
 
   private spawnPedestrian(city: CityState, entry: StreetPedestrian): Pedestrian {

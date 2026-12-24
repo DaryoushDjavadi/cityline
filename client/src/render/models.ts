@@ -1433,9 +1433,8 @@ export function buildTreeModels(): BuiltModel[] {
   // Rooted at y = 0, height ~3.2..3.7, harmonized with the warm Parkschild studio buildings & wind sway.
   const oak = (leafDark: number, leafMid: number, leafTop: number, bark = 0x765335): Part[] => [
     // Flared root buttresses & sturdy warm-bark trunk
-    { shape: "cyl", x: 0, y: 0.12, z: 0, sx: 0.34, sy: 0.24, sz: 0.34, color: 0x5c3f26 },
-    { shape: "cyl", x: 0.14, y: 0.1, z: 0.08, sx: 0.13, sy: 0.2, sz: 0.13, color: 0x62442a, rz: -0.45 },
-    { shape: "cyl", x: -0.14, y: 0.1, z: -0.07, sx: 0.13, sy: 0.2, sz: 0.13, color: 0x62442a, rz: 0.45 },
+    // 0.163: slim root flare in trunk colour instead of a chunky dark socket.
+    { shape: "cyl", x: 0, y: 0.07, z: 0, sx: 0.25, sy: 0.14, sz: 0.25, color: bark },
     { shape: "cyl", x: 0, y: 0.64, z: 0, sx: 0.2, sy: 1.05, sz: 0.2, color: bark },
     // Forked timber boughs
     { shape: "cyl", x: 0.22, y: 1.18, z: 0.06, sx: 0.095, sy: 0.52, sz: 0.095, color: bark, rz: -0.58 },
@@ -1450,7 +1449,7 @@ export function buildTreeModels(): BuiltModel[] {
   ];
   const birch = (leaf: number, leafHi: number, leafTop: number): Part[] => [
     // Slender silver-white birch trunk with characteristic dark bark bands
-    { shape: "cyl", x: 0, y: 0.12, z: 0, sx: 0.22, sy: 0.24, sz: 0.22, color: 0x5c554c },
+    { shape: "cyl", x: 0, y: 0.06, z: 0, sx: 0.16, sy: 0.12, sz: 0.16, color: 0xbdb5a6 },
     { shape: "cyl", x: 0, y: 0.76, z: 0, sx: 0.135, sy: 1.32, sz: 0.135, color: 0xe6dfd0 },
     { shape: "cyl", x: 0, y: 0.48, z: 0, sx: 0.145, sy: 0.09, sz: 0.145, color: 0x3b3530 },
     { shape: "cyl", x: 0, y: 0.88, z: 0, sx: 0.14, sy: 0.08, sz: 0.14, color: 0x3b3530 },
@@ -1464,7 +1463,7 @@ export function buildTreeModels(): BuiltModel[] {
   ];
   const linden = (leafDark: number, leafMid: number, leafTop: number): Part[] => [
     // Cozy European park linden / maple with warm sunlit crown
-    { shape: "cyl", x: 0, y: 0.14, z: 0, sx: 0.28, sy: 0.28, sz: 0.28, color: 0x62462d },
+    { shape: "cyl", x: 0, y: 0.07, z: 0, sx: 0.22, sy: 0.14, sz: 0.22, color: 0x7d5938 },
     { shape: "cyl", x: 0, y: 0.66, z: 0, sx: 0.18, sy: 1.06, sz: 0.18, color: 0x7d5938 },
     { shape: "sphere", x: 0, y: 1.56, z: 0, sx: 1.06, sy: 0.86, sz: 1.04, color: leafDark },
     { shape: "sphere", x: 0.48, y: 1.96, z: 0.14, sx: 0.74, sy: 0.68, sz: 0.74, color: leafMid },
@@ -1474,7 +1473,7 @@ export function buildTreeModels(): BuiltModel[] {
   ];
   const spruce = (tier1: number, tier2: number, tier3: number, tip: number, hScale = 1): Part[] => [
     // Sturdy tapered timber trunk + 4 overlapping evergreen conifer tiers
-    { shape: "cyl", x: 0, y: 0.12, z: 0, sx: 0.26, sy: 0.24, sz: 0.26, color: 0x5c3e26 },
+    { shape: "cyl", x: 0, y: 0.06, z: 0, sx: 0.2, sy: 0.12, sz: 0.2, color: 0x734e30 },
     { shape: "cyl", x: 0, y: 0.52 * hScale, z: 0, sx: 0.17, sy: 0.96 * hScale, sz: 0.17, color: 0x734e30 },
     { shape: "cone", x: 0, y: 1.18 * hScale, z: 0, sx: 1.18, sy: 1.12 * hScale, sz: 1.18, color: tier1 },
     { shape: "cone", x: 0, y: 1.78 * hScale, z: 0, sx: 0.96, sy: 1.06 * hScale, sz: 0.96, color: tier2, ry: 0.4 },

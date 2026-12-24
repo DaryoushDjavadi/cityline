@@ -941,10 +941,18 @@ export class ParkCrowd {
       if ((walker.state === "queue" || walker.state === "board" || walker.state === "ride") && !running.has(walker.ride ?? -1)) this.release(walker);
       else if (walker.state === "queue" && !this.summary.rides.find((ride) => ride.id === walker.ride)?.queue?.length) this.release(walker);
       if (walker.state === "queue" || walker.state === "board" || walker.state === "ride") continue;
-      const here = parkIndex(Math.floor(walker.x), Math.floor(walker.y));
+      let here = parkIndex(Math.floor(walker.x), Math.floor(walker.y));
       if (!walkable(this.summary.grid[here])) {
-        walker.state = "gone";
-        continue;
+        // 0.163: never pop a visitor away mid-park — step onto the nearest open tile instead.
+        const near = this.nearestWalkable(walker.x, walker.y);
+        if (near < 0) {
+          walker.state = "gone";
+          continue;
+        }
+        const spot = parkXY(near);
+        walker.x = spot.x + 0.5;
+        walker.y = spot.y + 0.5;
+        here = near;
       }
       const open = new Set(this.summary.rides.filter((ride) => ride.state === "open").map((ride) => ride.id));
       walker.goals = walker.goals.filter((goal) => walkable(this.summary!.grid[goal.at]) && this.summary!.dist[goal.at] >= 0 && (goal.kind !== "ride" || open.has(goal.ride!)));
@@ -972,8 +980,17 @@ export class ParkCrowd {
     const ride = this.summary?.rides.find((entry) => entry.id === walker.ride);
     const spot = ride?.queue?.[0] ?? ride?.access[0];
     const goal = walker.goals[0];
-    if (spot === undefined || !this.summary || !walkable(this.summary.grid[spot])) {
+    if (!this.summary) {
       walker.state = "gone";
+      return;
+    }
+    if (spot === undefined || !walkable(this.summary.grid[spot])) {
+      // 0.163: no exit tile at the ride — walk back to the park entrance instead of vanishing.
+      walker.goals = [{ kind: "exit", target: this.entrance, at: this.entrance }];
+      walker.ride = undefined;
+      walker.state = "walk";
+      const from = this.nearestWalkable(walker.x, walker.y);
+      if (from >= 0) this.routeTo(walker, from);
       return;
     }
     const { x, y } = parkXY(spot);
@@ -1058,6 +1075,26 @@ export class ParkCrowd {
       on += 1;
     }
     return { off, on, events };
+  }
+
+  /**
+   * 0.163: flat rides keep boarding while the platform still has free seats, without sending the
+   * current riders off. Returns how many boarded.
+   */
+  fillSeats(id: number): number {
+    const ride = this.summary?.rides.find((entry) => entry.id === id);
+    if (!ride || ride.state !== "open") return 0;
+    const boarding = this.walkers.filter((walker) => walker.state === "board" && walker.ride === id).length;
+    let free = rideSeats(ride) - this.riding(id) - boarding;
+    const list = this.queues.get(id) ?? [];
+    let on = 0;
+    while (list.length > 0 && free > 0) {
+      const walker = list.shift()!;
+      walker.state = "board";
+      on += 1;
+      free -= 1;
+    }
+    return on;
   }
 
   /** Gäste: a remark that shows as a thought for a while. */
@@ -1177,6 +1214,35 @@ export class ParkCrowd {
     add("souvenir", 0.3);
     goals.push({ kind: "exit", target: this.entrance, at: this.entrance });
     return goals;
+  }
+
+  /** Nearest walkable park tile to a position (spiral search), or −1. */
+  private nearestWalkable(x: number, y: number): number {
+    const s = this.summary;
+    if (!s) return -1;
+    const cx = Math.floor(x);
+    const cy = Math.floor(y);
+    for (let r = 0; r < 12; r += 1) {
+      let best = -1;
+      let bestD = Infinity;
+      for (let dy = -r; dy <= r; dy += 1) {
+        for (let dx = -r; dx <= r; dx += 1) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+          const nx = cx + dx;
+          const ny = cy + dy;
+          if (!inPark(nx, ny)) continue;
+          const i = parkIndex(nx, ny);
+          if (!walkable(s.grid[i]) || s.dist[i] < 0) continue;
+          const d = Math.hypot(nx + 0.5 - x, ny + 0.5 - y);
+          if (d < bestD) {
+            bestD = d;
+            best = i;
+          }
+        }
+      }
+      if (best >= 0) return best;
+    }
+    return -1;
   }
 
   private routeTo(walker: Walker, from: number): void {

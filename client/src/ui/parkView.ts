@@ -187,7 +187,6 @@ const TABS: { id: string; label: string; icon: string; blurb: string; items: PkI
   { id: "decor", label: "Deko & Landschaft", icon: "tree", blurb: "Bänke, Mülleimer, Bäume und Blumen: halten den Park sauber und die Laune oben.", items: ["bench", "bin", "tree", "flowers"] },
   { id: "staff", label: "Personal", icon: "staff", blurb: "Hausmeister fegen, Mechaniker reparieren, Künstler und Maskottchen machen gute Laune.", items: ["janitor", "mechanic", "act:artist", "act:mascot"] },
 ];
-const RECENT_ICON = '<svg class="ic" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>';
 const RECENT_KEY = "cityline-park-recent";
 function loadRecent(): ParkTool[] {
   try {
@@ -3095,7 +3094,9 @@ export class ParkView {
     // 0.138.1: same structure as the city build menu — tile strip, info/action line, icon tabs (active one with label).
     const known = new Set<string>(TABS.flatMap((entry) => entry.items as string[]));
     const recent = this.recentTools.filter((tool) => typeof tool === "string" && (known.has(tool) || (tool.startsWith("bp:") && !!blueprintById(tool.slice(3)))));
-    const isRecent = this.tab === "recent" && recent.length > 0;
+    // 0.163: no "Zuletzt gebaut" tab in the park build menu.
+    const isRecent = false;
+    void recent;
     const tab = TABS.find((entry) => entry.id === this.tab) ?? TABS[0];
     const sub = tab.subs ? (tab.subs.find((entry) => entry.id === this.subTab) ?? tab.subs[0]) : null;
     const funds = this.city?.funds ?? 0;
@@ -3103,7 +3104,6 @@ export class ParkView {
     const tabBtn = (id: string, icon: string, label: string, on: boolean, act = "tab") =>
       `<button type="button" class="pk-tab${on ? " open" : ""}" data-act="${act}" data-tab="${id}" aria-pressed="${on}" aria-label="${label}" title="${label}"><span>${icon}</span><b>${label}</b></button>`;
     const tabs = [
-      recent.length ? tabBtn("recent", RECENT_ICON, "Zuletzt", isRecent) : "",
       ...TABS.map((entry) => tabBtn(entry.id, parkDockIcon(entry.icon), entry.label, !isRecent && entry.id === tab.id)),
     ].join("");
     // Drehen / Abriss sit in the info line (always one tap away, the tab row stays short on phones).

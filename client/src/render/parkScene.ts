@@ -565,6 +565,8 @@ export class ParkScene {
   }
 
   private readonly dockEvents: CrowdEvent[] = [];
+  /** 0.163: open flat rides (for immediate boarding when the platform is empty). */
+  private flatIds: number[] = [];
   private fairKey = "";
   private fairCache = 4;
 
@@ -598,6 +600,8 @@ export class ParkScene {
         }
       }
       this.externalVisitors = this.visitorByKey.size > 0;
+      // 0.163: riders on flat rides use the same seated visitor model.
+      if (this.externalVisitors) this.flats.setRiderModel(externalPersonGeometry("sit", 0));
       if (this.externalVisitors) {
         for (const meshes of this.visitorMeshes.values()) {
           meshes.body.count = 0;
@@ -635,6 +639,7 @@ export class ParkScene {
     this.coasters.setCoasters((zoo.coasters ?? []).map((coaster) => (isBroken(coaster) ? { ...coaster, state: "closed" as const } : coaster)), this.grid);
     const prevFlats = this.flats.flatSpots().length;
     this.flats.setFlats(zoo.flats ?? []);
+    this.flatIds = (zoo.flats ?? []).filter((flat) => !flat.broken && flat.state === "open").map((flat) => flat.id);
     if (this.flats.flatSpots().length !== prevFlats && this.lastEntrance >= 0) {
       this.nightLights.setLayout(this.lightLayout(this.lastEntrance));
       this.placeRideSigns();
@@ -1434,6 +1439,7 @@ export class ParkScene {
     }
     this.coasters.update(frameDt);
     this.flats.update(frameDt);
+    this.boardIdleFlats();
     this.syncFlatRiders();
     this.care.update(frameDt, this.camera, (id) => this.coasters.trainS(id));
     this.fly(dt);
@@ -1576,6 +1582,21 @@ export class ParkScene {
       vis.turn += (targetTurn - vis.turn) * (1 - Math.exp(-safeDt * 7));
     }
     return { x: vis.x, z: vis.z, heading: vis.h, wave, turn: vis.turn, dist: vis.dist, speed: vis.speed };
+  }
+
+  /**
+   * 0.163: an open flat ride with an empty platform boards its queue right away instead of letting
+   * guests wait a whole lap (carousel 36 s, wheel 48 s) in front of empty seats.
+   */
+  private boardIdleFlats(): void {
+    for (const flat of this.flatIds) {
+      if (this.crowd.riding(flat) > 0 || this.crowd.queueLength(flat) === 0) continue;
+      if (this.crowd.walkers.some((walker) => walker.state === "board" && walker.ride === flat)) continue;
+      this.crowd.dock(flat);
+      continue;
+    }
+    // Riders already aboard: let more guests from the queue fill the remaining seats.
+    for (const flat of this.flatIds) this.crowd.fillSeats(flat);
   }
 
   /** 0.162: visitors in state "ride" on a flat ride are skipped by the walker loop — seat them on the ride. */
