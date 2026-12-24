@@ -527,11 +527,13 @@ export class SeaLayer {
       view.heading += dh * Math.min(1, dt * 4);
       const speed = dt > 0.001 ? Math.hypot(view.x - prevX, view.z - prevZ) / dt : 0;
       const moving = boat.path.length > 0 || dist > 0.3 || speed > 0.8;
-      view.group.position.set(view.x, SEA_Y - 0.18 + Math.sin(t * 1.6 + boat.id) * 0.055, view.z);
+      const bFreq = 0.88 + ((boat.id * 37) % 29) / 100;
+      const heave = Math.sin(t * 1.65 * bFreq + boat.id * 1.9) * 0.055 + Math.sin(t * 2.75 * bFreq + boat.id * 3.1) * 0.022;
+      view.group.position.set(view.x, SEA_Y - 0.18 + heave, view.z);
       view.group.rotation.set(
-        Math.sin(t * 1.1 + boat.id) * 0.03 + (moving ? -0.025 : 0),
+        Math.sin(t * 1.18 * bFreq + boat.id * 1.4) * 0.038 + Math.cos(t * 2.1 * bFreq + boat.id) * 0.015 + (moving ? -0.028 : 0),
         view.heading,
-        Math.sin(t * 1.4 + boat.id * 2) * 0.04,
+        Math.sin(t * 1.42 * bFreq + boat.id * 2.3) * 0.048 + Math.sin(t * 2.5 * bFreq + boat.id * 0.7) * 0.018,
         "YXZ",
       );
       const ready = city.tick >= boat.readyAt;
@@ -552,8 +554,8 @@ export class SeaLayer {
         mat.needsUpdate = true;
       }
       // Waving masthead pennant & diver-down flag
-      const waveFreq = moving ? 6.8 : 3.2;
-      view.pennant.rotation.y = Math.sin(t * waveFreq + boat.id * 1.7) * 0.28;
+      const waveFreq = (moving ? 6.8 : 3.2) * bFreq;
+      view.pennant.rotation.y = Math.sin(t * waveFreq + boat.id * 1.7) * 0.3 + Math.sin(t * waveFreq * 1.9 + boat.id) * 0.1;
       view.flag.visible = !!boat.diver;
       if (view.flag.visible) {
         view.flag.rotation.y = Math.sin(t * 4.4 + boat.id) * 0.22;

@@ -3029,7 +3029,11 @@ gl_Position = projectionMatrix * mvPosition;`,
 
     // Yield at the curb before stepping into a crosswalk if a car is approaching.
     const yielding = Boolean(target.cross) && this.pedYieldForCar(ped, dirX, dirZ);
-    const targetPace = yielding ? 0 : crowdFactor;
+    // 0.165: Occasional brief organic sidewalk look-around / window-shopping pause (never inside a crosswalk).
+    const pSeed = Math.abs(hashCode(ped.id));
+    const pauseCycle = 24 + (pSeed % 19);
+    const inPause = !target.cross && ((this.flightTime + (pSeed % 37)) % pauseCycle) < 2.4;
+    const targetPace = yielding || inPause ? 0 : crowdFactor;
     const rampRate = targetPace < (ped.pace ?? 0) ? 7.5 : 4.2;
     ped.pace = (ped.pace ?? 0.5) + (targetPace - (ped.pace ?? 0.5)) * Math.min(1, dt * rampRate);
     if (ped.pace < 0.015) ped.pace = 0;
@@ -3048,8 +3052,16 @@ gl_Position = projectionMatrix * mvPosition;`,
       ped.walkDist = (ped.walkDist ?? 0) + actualDist;
       ped.walked += actualDist / CELL_SIZE;
       if (actualDist > 0.002) {
-        ped.moveYaw = Math.atan2(actualDx, actualDz);
+        const desiredYaw = Math.atan2(actualDx, actualDz);
+        if (ped.moveYaw === undefined) ped.moveYaw = desiredYaw;
+        else {
+          let diff = desiredYaw - ped.moveYaw;
+          diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+          ped.moveYaw += diff * Math.min(1, dt * 8.5);
+        }
       }
+    } else if (inPause && ped.moveYaw !== undefined) {
+      ped.moveYaw += Math.sin(this.flightTime * 1.8 + (pSeed % 17)) * 0.35 * dt;
     }
 
     // Keep ped.t smoothly in sync with cell progress for height interpolation.

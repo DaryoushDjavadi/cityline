@@ -460,8 +460,9 @@ export class ParkScene {
     this.scene.add(border);
     this.border = border;
     const random = rng(321);
+    const treeSwayMat = swayMaterial(0.055);
     for (const kind of [0, 1, 2]) {
-      const trees = instanced(outerTreeGeometry(kind), this.material, 80, false);
+      const trees = instanced(outerTreeGeometry(kind), treeSwayMat, 80, false);
       let n = 0;
       for (let k = 0; k < 70; k += 1) {
         if (Math.floor(random() * 3) !== kind) continue;
@@ -1458,10 +1459,11 @@ export class ParkScene {
     if (this.entranceFlagAnchors.length > 0) {
       let fi = 0;
       for (const a of this.entranceFlagAnchors) {
-        const wave = Math.sin(this.time * 2.8 + a.phase) * 0.24;
-        const flutter = Math.sin(this.time * 5.5 + a.phase) * 0.08;
+        const gust = 0.72 + 0.35 * Math.sin(this.time * 0.65 + a.phase * 0.7);
+        const wave = (Math.sin(this.time * 2.9 + a.phase) * 0.26 + Math.sin(this.time * 4.7 + a.phase * 1.4) * 0.09) * gust;
+        const flutter = (Math.sin(this.time * 6.2 + a.phase) * 0.09 + Math.cos(this.time * 9.1 + a.phase * 0.5) * 0.04) * gust;
         this.dummy.position.set(a.x, a.y, a.z);
-        this.dummy.rotation.set(flutter * 0.4, 0.3 + wave, flutter);
+        this.dummy.rotation.set(flutter * 0.42, 0.3 + wave, flutter);
         this.dummy.scale.setScalar(1);
         this.dummy.updateMatrix();
         this.entranceFlags.setMatrixAt(fi, this.dummy.matrix);
@@ -1680,8 +1682,11 @@ export class ParkScene {
       const wHeight = isKid ? 0.72 + ((wSeed % 9) / 100) : 0.87 + ((wSeed % 18) / 100);
       const wWidth = 0.94 + (((wSeed >> 4) % 13) / 100);
       const isEnergetic = isKid || wSeed % 7 === 0;
-      const lookSway = walker.state !== "walk" && walker.state !== "sit" ? Math.sin(this.time * 0.85 + walker.id * 1.1) * 0.26 : 0;
-      const bob = walker.state === "walk" && !externalPeopleAnimated() ? Math.abs(Math.sin(this.time * Math.PI * 5.5 + walker.id)) * 0.07 : 0;
+      const glanceFreq = 0.72 + ((wSeed >> 7) % 35) / 100;
+      const strollGlance = walker.state === "walk" ? Math.sin(this.time * 0.55 * glanceFreq + walker.id * 1.7) * 0.09 : 0;
+      const lookSway = walker.state !== "walk" && walker.state !== "sit" ? Math.sin(this.time * glanceFreq + walker.id * 1.1) * 0.3 : strollGlance;
+      const idleShift = walker.state !== "walk" && walker.state !== "sit" ? Math.sin(this.time * 1.65 + walker.id * 2.1) * 0.012 : 0;
+      const bob = (walker.state === "walk" && !externalPeopleAnimated() ? Math.abs(Math.sin(this.time * Math.PI * (5.1 + (wSeed % 9) * 0.1) + walker.id)) * 0.07 : 0) + idleShift;
       // 0.159: RCT3 visitor balloon (souvenir buyers + a cheerful ~38% of park guests).
       const hasBalloon = walker.balloon !== undefined || walker.id % 3 === 1 || (isKid && walker.id % 2 === 0);
       if (hasBalloon && balloonCount < VISITOR_CAP) {
@@ -1694,9 +1699,10 @@ export class ParkScene {
         const handZ = at.z + rightZ;
         const strLen = 0.82 + ((wSeed >> 2) % 5) * 0.06;
         const trail = walker.state === "walk" ? 0.16 : 0.04;
-        const swayX = Math.sin(this.time * 2.1 + walker.id * 1.37) * 0.11 - Math.sin(heading) * trail;
-        const swayZ = Math.cos(this.time * 1.7 + walker.id * 0.91) * 0.11 - Math.cos(heading) * trail;
-        const liftY = strLen + Math.sin(this.time * 3.1 + walker.id * 2.1) * 0.04;
+        const bFreq = 0.85 + ((wSeed >> 8) % 32) / 100;
+        const swayX = (Math.sin(this.time * 2.1 * bFreq + walker.id * 1.37) * 0.11 + Math.sin(this.time * 3.7 * bFreq + walker.id) * 0.035) - Math.sin(heading) * trail;
+        const swayZ = (Math.cos(this.time * 1.7 * bFreq + walker.id * 0.91) * 0.11 + Math.cos(this.time * 2.9 * bFreq + walker.id * 0.6) * 0.03) - Math.cos(heading) * trail;
+        const liftY = strLen + Math.sin(this.time * 3.1 * bFreq + walker.id * 2.1) * 0.045;
         this.balloonDir.set(swayX, liftY, swayZ);
         const len = this.balloonDir.length();
         this.balloonDir.divideScalar(len || 1);

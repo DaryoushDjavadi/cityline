@@ -548,7 +548,8 @@ export class StaffLayer {
     this.time += dt;
     const t = this.time;
     for (const act of this.acts) {
-      const beat = t * (act.isArtist ? 4.8 : 4.2) + act.phase;
+      const tempo = 0.88 + ((Math.abs(Math.round(act.phase * 100)) % 27) / 100);
+      const beat = t * (act.isArtist ? 4.8 : 4.2) * tempo + act.phase;
       const bounce = Math.abs(Math.sin(beat)) * (act.isArtist ? 0.065 : 0.16);
       if (act.isArtist) {
         // Straßenkünstler: sanftes Mitwippen, echte Kaskaden-Jonglage mit synchronen Händen.
@@ -701,18 +702,23 @@ export class StaffLayer {
     }
     const sweeping = !moving && j.target >= 0 && j.route.length === 0;
     if (sweeping) j.sweep += dt;
-    const bob = moving ? Math.abs(Math.sin(t * 8 + j.lane)) * 0.08 : 0;
+    const cadence = 7.4 + ((j.lane * 1.37) % 1.6);
+    const phase = j.lane * 2.13;
+    const bob = moving ? Math.abs(Math.sin(t * cadence + phase)) * 0.075 : Math.sin(t * 1.9 + phase) * 0.012;
+    const swayRoll = moving ? Math.sin(t * cadence + phase) * 0.045 : sweeping ? Math.sin(t * 6.5 + phase) * 0.055 : 0;
+    const leanX = sweeping ? 0.1 + Math.sin(t * 6.5 + phase) * 0.04 : 0;
+    const idleLook = !moving && !sweeping ? Math.sin(t * 0.95 + phase) * 0.45 : 0;
     j.group.position.set(j.x, bob, j.z);
-    j.group.rotation.y = sweeping ? j.heading + Math.sin(t * 7 + j.lane) * 0.2 : j.heading;
+    j.group.rotation.order = "YXZ";
+    j.group.rotation.set(leanX, sweeping ? j.heading + Math.sin(t * 6.5 + phase) * 0.24 : j.heading + idleLook, swayRoll);
     if (sweeping) {
-      // Brush on the path, swinging in the right hand.
-      const swing = Math.sin(t * 9 + j.lane);
-      j.broom.position.set(0.42, 0.55, 0.18 + swing * 0.16);
-      j.broom.rotation.set(-1.05 + swing * 0.4, 0.15, -0.25 + swing * 0.35);
+      const swing = Math.sin(t * (8.4 + (j.lane % 3) * 0.7) + phase);
+      j.broom.position.set(0.42, 0.55, 0.18 + swing * 0.18);
+      j.broom.rotation.set(-1.05 + swing * 0.44, 0.15, -0.25 + swing * 0.38);
     } else {
-      // Carried upright at the side, brush off the ground.
+      const carrySwing = moving ? Math.sin(t * cadence + phase) * 0.14 : Math.sin(t * 1.4 + phase) * 0.03;
       j.broom.position.set(0.4, 0.62, 0.12);
-      j.broom.rotation.set(-0.45, 0.1, -0.35);
+      j.broom.rotation.set(-0.45 + carrySwing, 0.1, -0.35);
     }
   }
 
