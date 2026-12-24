@@ -205,11 +205,11 @@ export function seaMaterial(): THREE.ShaderMaterial {
         vec3 view = normalize(cameraPosition - vWorld);
         vec3 sun = normalize(uSunDir);
         vec3 h = normalize(sun + view);
-        float spec = pow(max(dot(n, h), 0.0), 90.0);
+        float spec = pow(max(dot(n, h), 0.0001), 90.0);
         // Soft caustic web in the shallows (day only).
         vec2 cp = vWorld.xz * 0.42;
         float caus = abs(sin(cp.x + uTime * 0.9 + sin(cp.y * 0.8 - uTime * 0.6) * 1.7) * sin(cp.y - uTime * 0.7 + sin(cp.x * 0.9 + uTime * 0.5) * 1.7));
-        caus = pow(1.0 - caus, 8.0) * nearShore * (1.0 - foam) * detail * (1.0 - uNight);
+        caus = pow(max(1.0 - caus, 0.0001), 8.0) * nearShore * (1.0 - foam) * detail * (1.0 - uNight);
         color += vec3(0.85, 1.0, 0.95) * caus * 0.16;
         // Slight light/dark modulation from the ripples gives the surface texture without extra passes.
         color *= 1.0 + (rp.x + rp.y) * 0.22;
@@ -226,7 +226,7 @@ export function seaMaterial(): THREE.ShaderMaterial {
         vec2 fwdXZ = normalize(camFwd.xz + vec2(0.0001));
         vec3 moon = normalize(vec3(fwdXZ.x * 0.86, 0.36, fwdXZ.y * 0.86));
         vec3 refl = reflect(-view, n);
-        float moonDot = max(dot(refl, moon), 0.0);
+        float moonDot = max(dot(refl, moon), 0.0001);
         // Only on the farther water: up close the ripple normals would turn the lobe into white marble.
         float moonFar = smoothstep(90.0, 320.0, camDist);
         float moonLobe = (pow(moonDot, 70.0) * 0.7 + pow(moonDot, 12.0) * 0.05) * moonFar;
@@ -236,12 +236,12 @@ export function seaMaterial(): THREE.ShaderMaterial {
         vec2 hv = normalize(rayN.xz + vec2(0.0001));
         vec2 moonAz = vec2(fwdXZ.x * 0.978 - fwdXZ.y * 0.208, fwdXZ.x * 0.208 + fwdXZ.y * 0.978);
         float az = dot(hv, moonAz) + (rp.x + rp.y) * 0.035;
-        float column = pow(clamp(az, 0.0, 1.0), 260.0);
+        float column = pow(clamp(az, 0.0001, 1.0), 260.0);
         float band = smoothstep(0.75, 0.08, -rayN.y);
         float glint = 0.45 + 0.55 * smoothstep(0.15, 0.6, sin(vWorld.x * 0.9 + vWorld.z * 1.3 + uTime * 1.7 + rp.x * 20.0));
         color += vec3(0.78, 0.86, 1.0) * column * band * glint * moonFar * uNight * 0.42;
         // Moonlit sky in the water: night sea never goes flat black, ripples stay readable.
-        float nightSheen = pow(1.0 - max(dot(n, view), 0.0), 3.0);
+        float nightSheen = pow(max(1.0 - max(dot(n, view), 0.0), 0.0001), 3.0);
         color += vec3(0.05, 0.075, 0.13) * uNight * (0.4 + nightSheen * 0.6);
         // Night: warm city lights spill onto the water near the shore, shimmering on the ripples.
         if (uGlowNight > 0.001) {
@@ -256,7 +256,7 @@ export function seaMaterial(): THREE.ShaderMaterial {
         float horizonFade = smoothstep(0.002, -0.003, ray.y) * smoothstep(1500.0, 2800.0, dist);
         vec3 hazeCol = mix(uMid, uHorizon, mix(0.32, 0.1, uNight));
         color = mix(color, hazeCol, horizonFade * mix(0.12, 0.06, uNight));
-        float fresnel = pow(1.0 - max(dot(n, view), 0.0), 5.0);
+        float fresnel = pow(max(1.0 - max(dot(n, view), 0.0), 0.0001), 5.0);
         color = mix(color, mix(uMid, uHorizon, 0.35), fresnel * 0.22 * (1.0 - uNight));
         color *= uShade;
         gl_FragColor = vec4(color, 1.0);
@@ -602,13 +602,13 @@ function skyGradient(): THREE.ShaderMaterial {
       void main() {
         vec3 ray = normalize(vWorld - cameraPosition);
         float h = ray.y;
-        float band = pow(clamp((h + 0.18) / 0.72, 0.0, 1.0), 0.72);
+        float band = pow(clamp((h + 0.18) / 0.72, 0.0001, 1.0), 0.72);
         vec3 color = mix(uHorizon, uZenith, band);
         vec3 sun = normalize(uSunDir);
-        float sunDot = max(dot(ray, sun), 0.0);
+        float sunDot = max(dot(ray, sun), 0.0001);
         float glow = pow(sunDot, 10.0) * uGlow * (1.0 - uNight);
         float halo = pow(sunDot, 3.8) * 0.14 * uGlow * (1.0 - uNight);
-        float low = pow(1.0 - clamp(h + 0.04, 0.0, 1.0), 4.2);
+        float low = pow(max(1.0 - clamp(h + 0.04, 0.0, 1.0), 0.0001), 4.2);
         color += vec3(1.0, 0.78, 0.42) * glow * 0.7;
         color += vec3(1.0, 0.86, 0.58) * halo * low;
         color = mix(color, uHorizon, uHaze * (1.0 - band) * 0.04);

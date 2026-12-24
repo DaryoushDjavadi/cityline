@@ -109,9 +109,9 @@ import {
   type ZooState,
   type FlatKind,
   type PieceKind,
-  climateAt,
   MAX_COASTERS,
 } from "../../../shared/src/index.ts";
+import { viewClimate } from "../game/devPrefs.ts";
 import type { Cue } from "../audio/sfx.ts";
 import { ParkScene, habitatWorld, tileWorld } from "../render/parkScene.ts";
 import { TwoFingerTracker, type TouchPoint } from "../input/twoFingerCam.ts";
@@ -3222,7 +3222,7 @@ export class ParkView {
     const name = this.overlay.querySelector("#pk-name") as HTMLElement;
     const text = `${zoo.habitats.length} Gehege · ${zoo.animals.filter((a) => a.cell >= 0).length} Tiere`;
     if (name.textContent !== text) name.textContent = text;
-    const climate = climateAt(this.city?.tick ?? 0);
+    const climate = viewClimate(this.city?.tick ?? 0);
     const climateTitle = `${climate.clock} · ${climate.weatherLabel} · ${climate.tempC} °C (wie in der Stadt)`;
     const wxKind = climate.isNight && climate.weather === "clear" ? "night" : climate.weather;
     setHtml(this.chips, [
@@ -3239,7 +3239,7 @@ export class ParkView {
     const s = summarize(zoo.park, zoo.habitats, parkRides(zoo));
     const tickets = Math.round(Math.max(0, zoo.income - zoo.sales - (zoo.rideSales ?? 0)) * PER_DAY);
     const sales = Math.round(zoo.sales * PER_DAY);
-    const climate = climateAt(this.city?.tick ?? 0);
+    const climate = viewClimate(this.city?.tick ?? 0);
     const report = parkReport(zoo, this.city?.tick ?? 0);
     const drinkSales = Math.round((report?.economy.stands.filter((stand) => stand.kind === "drink").reduce((sum, stand) => sum + stand.sales, 0) ?? 0) * PER_DAY);
     const cost = Math.round(zoo.cost * PER_DAY);
@@ -3395,7 +3395,7 @@ export class ParkView {
         };
       },
       gateOpen: () => this.gateOpen,
-      climate: () => (this.city ? climateAt(this.city.tick) : null),
+      climate: () => (this.city ? viewClimate(this.city.tick) : null),
       enter: () => {
         this.open();
         return this.isOpen;

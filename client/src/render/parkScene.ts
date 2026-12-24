@@ -610,6 +610,8 @@ export class ParkScene {
   /** Rebuild the layout (only when tiles/habitats changed) and the animals. */
   sync(zoo: ZooState, tick: number): void {
     this.tick = tick;
+    const climate = viewClimate(this.tick);
+    this.applyClimate(climate);
     const park = zoo.park;
     if (!park) return;
     const rides = parkRides(zoo);

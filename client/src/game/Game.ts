@@ -1103,6 +1103,7 @@ export class Game {
         } else e2e.lookAt(coast.x - dir.dx * 7, coast.y - dir.dy * 8, 118, 0.96, 12, inland + 0.06);
       },
       setHour(hour: number) {
+        setDevPreview({ hour: null });
         self.city.tick = Math.round(((hour % 24) / 24) * 600);
         self.rememberWorker(false);
         self.publish();
@@ -1110,6 +1111,7 @@ export class Game {
       /** Solo tests/shots: jump to an exact tick (weather + clock), then step the park once. */
       setTick(tick: number) {
         if (self.mode !== "single") return false;
+        setDevPreview({ hour: null });
         let at = Math.max(0, tick | 0);
         if (at % 4 !== 0) at += 4 - (at % 4);
         self.city.tick = at;

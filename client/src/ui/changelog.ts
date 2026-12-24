@@ -7,6 +7,16 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.160.0",
+    at: "24. Dez 2026, 00:59 Uhr",
+    title: "Nacht-Renderer-Stabilität, synchrones Park-Klima & grüne Testsuiten",
+    items: [
+      "Desktop-Nacht-Glitch behoben: Im Glühwürmchen-Shader (und den Wasser-/Himmels-Shadern) wurden alle pow()-Aufrufe gegen 0/Negativwerte abgesichert, sodass im Nacht-Bloom auf Desktop-Grafik keine NaN-Artefakte (schwarzes Rechteck) mehr entstehen; zudem skaliert der Bloom-Composer bei Resize und Qualitätswechsel nun sauber mit der Display-PixelRatio.",
+      "Synchronisierte Park-Nachtstimmung: Die Erlebnispark-Leiste, Statistik-Ansicht und 3D-Szene verwenden nun durchgängig dieselbe Klima-Vorschau (viewClimate) und ziehen Lichtstimmung und Laternen direkt beim Sync nach — ohne Diskrepanz zwischen Nacht-Uhrzeit und 3D-Beleuchtung.",
+      "Besucher-Cap & Testsuiten komplett grün: Freundesgruppen im Park (ParkCrowd.spawn) respektieren jetzt strikt das Besucher-Limit, und die Offline-Besuchermodell-Checks prüfen geerdete Posen sowie Lauf-/Sprung-Flugphasen sauber getrennt — alle zwölf Testsuiten sind wieder grün.",
+    ],
+  },
+  {
     version: "0.159.0",
     at: "24. Dez 2026, 00:25 Uhr",
     title: "RCT3-Besucher-Luftballons & Stadt-Straßendetails im Parkschild-Stil",
