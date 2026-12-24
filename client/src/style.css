@@ -5699,6 +5699,20 @@ button[data-act="show"] small { font-size: 10.5px; opacity: 0.75; }
   #park-view .pk-chips .zi-chip { padding: 0 5px; font-size: 12px; }
   #park-view .pk-back b { display: none; }
 }
+/* 0.163: iPhone 11 (375 px) — the "€/Tag" chip stays fully visible next to the menu button. */
+@media (max-width: 390px) {
+  #park-view .pk-top { padding: 4px; }
+  #park-view .pk-top-row { gap: 3px; }
+  #park-view .pk-chips { gap: 1px; justify-content: space-around; }
+  #park-view .pk-chips .zi-chip { padding: 0 3px; gap: 2px; font-size: 11px; }
+  #park-view .pk-chips .zi-chip small { font-size: 9.5px; }
+  #park-view .pk-si { width: 12px; height: 12px; }
+  #park-view .pk-climate { gap: 3px; }
+  #park-view .pk-back { padding: 0 7px; }
+  #park-view .pk-menubtn { width: 34px; min-width: 34px; }
+  #park-view .pk-chips .zi-chip { font-size: 10.5px; padding: 0 2px; }
+  #park-view .pk-chips .pk-si { display: none; }
+}
 
 /* ---------- 0.137: Zeitleiste (Geschwindigkeit) ---------- */
 #timebar {

@@ -305,7 +305,7 @@ export function flatSeats(kind: FlatKind): FlatSeat[] {
       const r = i % 2 === 0 ? 1.24 : 1.02;
       const hY = i % 2 === 0 ? 0.88 : 0.72;
       // Sit on the saddle, facing forward along the tangent.
-      seats.push({ x: Math.sin(a) * r, y: hY + 0.1, z: Math.cos(a) * r, ry: a + Math.PI / 2, scale: 1 });
+      seats.push({ x: Math.sin(a) * r, y: hY + 0.08, z: Math.cos(a) * r, ry: a + Math.PI / 2, scale: 1 });
     }
   } else if (kind === "wheel") {
     for (let i = 0; i < 8; i += 1) {
@@ -313,8 +313,10 @@ export function flatSeats(kind: FlatKind): FlatSeat[] {
       const x = Math.sin(a) * 1.68;
       const y = Math.cos(a) * 1.68;
       // Two riders per gondola cabin.
-      seats.push({ x: x - 0.09, y: y - 0.16, z: 0, ry: 0, scale: 0.82 });
-      seats.push({ x: x + 0.09, y: y - 0.16, z: 0, ry: 0, scale: 0.82 });
+      // 0.163: the gondola cabin is a solid box; seat riders just in front of it
+      // so they are actually visible instead of hidden inside the cabin.
+      seats.push({ x: x - 0.09, y: y - 0.2, z: 0.25, ry: 0, scale: 0.8 });
+      seats.push({ x: x + 0.09, y: y - 0.2, z: 0.25, ry: 0, scale: 0.8 });
     }
   } else if (kind === "bumper") {
     for (let i = 0; i < 6; i += 1) {
@@ -327,7 +329,8 @@ export function flatSeats(kind: FlatKind): FlatSeat[] {
   } else {
     for (let i = 0; i < 8; i += 1) {
       const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
-      seats.push({ x: Math.sin(a) * 0.56, y: -0.36, z: Math.cos(a) * 0.56, ry: a + Math.PI, scale: 0.95 });
+      // 0.163: the tower cabin glass is opaque in the shared material — riders stand just outside it.
+      seats.push({ x: Math.sin(a) * 0.93, y: -0.34, z: Math.cos(a) * 0.93, ry: a, scale: 0.9 });
     }
   }
   return seats;
@@ -354,7 +357,8 @@ export class FlatLayer {
   private readonly material: THREE.MeshStandardMaterial;
   private ghost: THREE.Group | null = null;
   private ghostKey = "";
-  private riderGeom: { body: THREE.BufferGeometry; head: THREE.BufferGeometry } | null = null;
+  private riderGeom: { body: THREE.BufferGeometry; head: THREE.BufferGeometry | null } | null = null;
+  private externalRider: THREE.BufferGeometry | null = null;
   private readonly riderDummy = new THREE.Object3D();
   private readonly riderColor = new THREE.Color();
 
@@ -432,7 +436,8 @@ export class FlatLayer {
     this.riderGeom ??= seatedRiderGeometry();
     const seats = flatSeats(flat.kind);
     const riderBody = new THREE.InstancedMesh(this.riderGeom.body, this.material, seats.length);
-    const riderHead = new THREE.InstancedMesh(this.riderGeom.head, this.material, seats.length);
+    const riderHead = new THREE.InstancedMesh(this.riderGeom.head ?? this.riderGeom.body, this.material, seats.length);
+    riderHead.visible = this.riderGeom.head !== null;
     for (const m of [riderBody, riderHead]) {
       m.count = 0;
       m.castShadow = false;
@@ -516,6 +521,17 @@ export class FlatLayer {
    * bumper cars, tower cabin) with their own shirt colours. Riders are children of the animated
    * spin group, so they turn, bob and rise exactly with the ride.
    */
+  /** 0.163: use the same visitor model (sit pose) as the walking guests, so riders look like people. */
+  setRiderModel(geometry: THREE.BufferGeometry | null): void {
+    if (!geometry || geometry === this.externalRider) return;
+    this.externalRider = geometry;
+    this.riderGeom = { body: geometry, head: null };
+    for (const mesh of this.rides.values()) {
+      mesh.riderBody.geometry = geometry;
+      mesh.riderHead.visible = false;
+    }
+  }
+
   setRiders(riders: { ride: number; color: number; id: number }[]): void {
     const byRide = new Map<number, { ride: number; color: number; id: number }[]>();
     for (const rider of riders) {
@@ -531,18 +547,20 @@ export class FlatLayer {
         const seat = mesh.seats[i]!;
         const rider = list[i]!;
         const kid = Math.abs((rider.id * 2654435761) | 0) % 6 === 0;
-        const sc = seat.scale * (kid ? 0.78 : 1);
+        // 0.163: visitors are ~0.9 tall; riders on the rides should read at the same size.
+        const sc = seat.scale * (kid ? 0.8 : 1) * (this.externalRider ? (mesh.kind === "carousel" ? 0.82 : 0.72) : 1.6);
         dummy.position.set(seat.x, seat.y, seat.z);
         dummy.rotation.set(0, seat.ry, 0);
         dummy.scale.set(sc, sc, sc);
         dummy.updateMatrix();
         mesh.riderBody.setMatrixAt(i, dummy.matrix);
         mesh.riderHead.setMatrixAt(i, dummy.matrix);
-        mesh.riderBody.setColorAt(i, this.riderColor.setHex(RIDER_CLOTHES[rider.color % RIDER_CLOTHES.length]!));
+        // The visitor model brings its own colours; tinting the whole body made riders look dark.
+        mesh.riderBody.setColorAt(i, this.externalRider ? this.riderColor.setHex(0xffffff) : this.riderColor.setHex(RIDER_CLOTHES[rider.color % RIDER_CLOTHES.length]!));
         mesh.riderHead.setColorAt(i, this.riderColor.setHex(0xffffff));
       }
       mesh.riderBody.count = n;
-      mesh.riderHead.count = n;
+      mesh.riderHead.count = this.riderGeom?.head ? n : 0;
       mesh.riderBody.instanceMatrix.needsUpdate = true;
       mesh.riderHead.instanceMatrix.needsUpdate = true;
       if (mesh.riderBody.instanceColor) mesh.riderBody.instanceColor.needsUpdate = true;
@@ -559,8 +577,8 @@ export class FlatLayer {
 
   dispose(): void {
     this.group.removeFromParent();
-    this.riderGeom?.body.dispose();
-    this.riderGeom?.head.dispose();
+    if (!this.externalRider) this.riderGeom?.body.dispose();
+    this.riderGeom?.head?.dispose();
     for (const geom of this.cache.values()) {
       geom.base.dispose();
       geom.spin.dispose();

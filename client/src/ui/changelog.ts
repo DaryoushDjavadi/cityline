@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.163.0",
+    at: "24. Dez 2026, 12:15 Uhr",
+    title: "Besucher auf Flachgeschäften, Park-UI & NPCs",
+    items: [
+      "Flachgeschäfte: Besucher als echte Figuren auf Karussell, Riesenrad, Autoscooter & Turm; Einsteigen sofort statt nach einer Runde.",
+      "Park: „Zuletzt“-Reiter entfernt, Kopfleiste auf dem iPhone ohne abgeschnittenes €/Tag.",
+      "NPCs verschwinden nicht mehr mitten auf Weg oder Straße.",
+      "Bäume ohne klobige dunkle Stammsockel.",
+    ],
+  },
+  {
     version: "0.162.0",
     at: "24. Dez 2026, 02:38 Uhr",
     title: "Schicker Login- & Ladebildschirm, anklickbare Autos, Besucher auf Flachgeschäften",
