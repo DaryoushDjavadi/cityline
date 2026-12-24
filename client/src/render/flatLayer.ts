@@ -286,7 +286,65 @@ type RideMesh = {
   lap: number;
   dock: number;
   time: number;
+  /** 0.162: seated riders (children of the spin group, so they follow every ride animation). */
+  riderBody: THREE.InstancedMesh;
+  riderHead: THREE.InstancedMesh;
+  seats: FlatSeat[];
 };
+
+
+const RIDER_CLOTHES = [0x3d88c8, 0xe24a32, 0xf0b43c, 0x3d8a4a, 0xa85a8a, 0xf2efe8, 0x2a3e5c, 0xe98a5a];
+
+/** 0.162: seats for riding visitors on each flat ride, in the local space of the animated (spin) group. */
+export type FlatSeat = { x: number; y: number; z: number; ry: number; scale: number };
+export function flatSeats(kind: FlatKind): FlatSeat[] {
+  const seats: FlatSeat[] = [];
+  if (kind === "carousel") {
+    for (let i = 0; i < 8; i += 1) {
+      const a = (i / 8) * Math.PI * 2;
+      const r = i % 2 === 0 ? 1.24 : 1.02;
+      const hY = i % 2 === 0 ? 0.88 : 0.72;
+      // Sit on the saddle, facing forward along the tangent.
+      seats.push({ x: Math.sin(a) * r, y: hY + 0.1, z: Math.cos(a) * r, ry: a + Math.PI / 2, scale: 1 });
+    }
+  } else if (kind === "wheel") {
+    for (let i = 0; i < 8; i += 1) {
+      const a = (i / 8) * Math.PI * 2;
+      const x = Math.sin(a) * 1.68;
+      const y = Math.cos(a) * 1.68;
+      // Two riders per gondola cabin.
+      seats.push({ x: x - 0.09, y: y - 0.16, z: 0, ry: 0, scale: 0.82 });
+      seats.push({ x: x + 0.09, y: y - 0.16, z: 0, ry: 0, scale: 0.82 });
+    }
+  } else if (kind === "bumper") {
+    for (let i = 0; i < 6; i += 1) {
+      const a = (i / 6) * Math.PI * 2;
+      const r = 0.72 + (i % 2) * 0.34;
+      const fx = Math.cos(a) * 0.23;
+      const fz = -Math.sin(a) * 0.23;
+      seats.push({ x: Math.sin(a) * r - fx * 0.2, y: 0.5, z: Math.cos(a) * r - fz * 0.2, ry: a + Math.PI / 2, scale: 0.9 });
+    }
+  } else {
+    for (let i = 0; i < 8; i += 1) {
+      const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
+      seats.push({ x: Math.sin(a) * 0.56, y: -0.36, z: Math.cos(a) * 0.56, ry: a + Math.PI, scale: 0.95 });
+    }
+  }
+  return seats;
+}
+
+/** Seated visitor: legs forward, torso, arms, head (head keeps skin colour, body takes the shirt tint). */
+function seatedRiderGeometry(): { body: THREE.BufferGeometry; head: THREE.BufferGeometry } {
+  const body = compose([
+    box(0, 0.2, 0, 0.24, 0.3, 0.18, 0xffffff),
+    box(-0.06, 0.06, 0.12, 0.09, 0.09, 0.26, 0x2d3a4a),
+    box(0.06, 0.06, 0.12, 0.09, 0.09, 0.26, 0x2d3a4a),
+    box(-0.15, 0.2, 0.04, 0.06, 0.2, 0.07, 0xffffff),
+    box(0.15, 0.2, 0.04, 0.06, 0.2, 0.07, 0xffffff),
+  ]);
+  const head = compose([ball(0, 0.44, 0, 0.1, 0xf0cfa6)]);
+  return { body, head };
+}
 
 export class FlatLayer {
   readonly group = new THREE.Group();
@@ -296,6 +354,9 @@ export class FlatLayer {
   private readonly material: THREE.MeshStandardMaterial;
   private ghost: THREE.Group | null = null;
   private ghostKey = "";
+  private riderGeom: { body: THREE.BufferGeometry; head: THREE.BufferGeometry } | null = null;
+  private readonly riderDummy = new THREE.Object3D();
+  private readonly riderColor = new THREE.Color();
 
   constructor(scene: THREE.Scene, material: THREE.MeshStandardMaterial) {
     this.material = material;
@@ -317,12 +378,18 @@ export class FlatLayer {
     for (const [id, mesh] of this.rides) {
       if (keep.has(id)) continue;
       this.group.remove(mesh.root);
+      mesh.riderBody.dispose();
+      mesh.riderHead.dispose();
       this.rides.delete(id);
     }
     for (const flat of flats) {
       let mesh = this.rides.get(flat.id);
       if (!mesh || mesh.kind !== flat.kind || mesh.tile !== flat.tile) {
-        if (mesh) this.group.remove(mesh.root);
+        if (mesh) {
+          this.group.remove(mesh.root);
+          mesh.riderBody.dispose();
+          mesh.riderHead.dispose();
+        }
         mesh = this.build(flat);
         this.rides.set(flat.id, mesh);
         this.group.add(mesh.root);
@@ -362,7 +429,18 @@ export class FlatLayer {
     const spin = this.spinGroup(flat.kind, new THREE.Mesh(geom.spin, this.material));
     root.add(base, spin);
     root.userData.flatId = flat.id;
-    return { id: flat.id, kind: flat.kind, tile: flat.tile, state: flat.state, root, spin, lap: FLAT_INFO[flat.kind].lap, dock: 0, time: 0 };
+    this.riderGeom ??= seatedRiderGeometry();
+    const seats = flatSeats(flat.kind);
+    const riderBody = new THREE.InstancedMesh(this.riderGeom.body, this.material, seats.length);
+    const riderHead = new THREE.InstancedMesh(this.riderGeom.head, this.material, seats.length);
+    for (const m of [riderBody, riderHead]) {
+      m.count = 0;
+      m.castShadow = false;
+      m.frustumCulled = false;
+      m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    }
+    spin.add(riderBody, riderHead);
+    return { id: flat.id, kind: flat.kind, tile: flat.tile, state: flat.state, root, spin, lap: FLAT_INFO[flat.kind].lap, dock: 0, time: 0, riderBody, riderHead, seats };
   }
 
   /** 2×2 placement ghost: a tinted copy of the ride, or hidden. */
@@ -433,8 +511,56 @@ export class FlatLayer {
     return docks;
   }
 
+  /**
+   * 0.162: show the visitors riding each flat ride on its seats (carousel horses, wheel gondolas,
+   * bumper cars, tower cabin) with their own shirt colours. Riders are children of the animated
+   * spin group, so they turn, bob and rise exactly with the ride.
+   */
+  setRiders(riders: { ride: number; color: number; id: number }[]): void {
+    const byRide = new Map<number, { ride: number; color: number; id: number }[]>();
+    for (const rider of riders) {
+      const list = byRide.get(rider.ride);
+      if (list) list.push(rider);
+      else byRide.set(rider.ride, [rider]);
+    }
+    const dummy = this.riderDummy;
+    for (const mesh of this.rides.values()) {
+      const list = (byRide.get(mesh.id) ?? []).sort((a, b) => a.id - b.id);
+      const n = Math.min(list.length, mesh.seats.length);
+      for (let i = 0; i < n; i += 1) {
+        const seat = mesh.seats[i]!;
+        const rider = list[i]!;
+        const kid = Math.abs((rider.id * 2654435761) | 0) % 6 === 0;
+        const sc = seat.scale * (kid ? 0.78 : 1);
+        dummy.position.set(seat.x, seat.y, seat.z);
+        dummy.rotation.set(0, seat.ry, 0);
+        dummy.scale.set(sc, sc, sc);
+        dummy.updateMatrix();
+        mesh.riderBody.setMatrixAt(i, dummy.matrix);
+        mesh.riderHead.setMatrixAt(i, dummy.matrix);
+        mesh.riderBody.setColorAt(i, this.riderColor.setHex(RIDER_CLOTHES[rider.color % RIDER_CLOTHES.length]!));
+        mesh.riderHead.setColorAt(i, this.riderColor.setHex(0xffffff));
+      }
+      mesh.riderBody.count = n;
+      mesh.riderHead.count = n;
+      mesh.riderBody.instanceMatrix.needsUpdate = true;
+      mesh.riderHead.instanceMatrix.needsUpdate = true;
+      if (mesh.riderBody.instanceColor) mesh.riderBody.instanceColor.needsUpdate = true;
+      if (mesh.riderHead.instanceColor) mesh.riderHead.instanceColor.needsUpdate = true;
+    }
+  }
+
+  /** 0.162 (tests): riders currently drawn on flat rides, per ride id. */
+  riderCounts(): Record<number, number> {
+    const out: Record<number, number> = {};
+    for (const mesh of this.rides.values()) out[mesh.id] = mesh.riderBody.count;
+    return out;
+  }
+
   dispose(): void {
     this.group.removeFromParent();
+    this.riderGeom?.body.dispose();
+    this.riderGeom?.head.dispose();
     for (const geom of this.cache.values()) {
       geom.base.dispose();
       geom.spin.dispose();

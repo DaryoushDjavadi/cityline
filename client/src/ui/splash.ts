@@ -53,9 +53,23 @@ export function finishSplash(maxWaitMs = 7000): void {
   const hide = (): void => {
     if (done) return;
     done = true;
+    window.clearInterval(hintTimer);
     playIntro(splash);
   };
   if (status) status.textContent = "Spiel geladen · Server wacht kurz auf …";
+  // 0.162: wechselnde, atmosphärische Lade-Hinweise auf der Eintrittskarte.
+  const hints = [
+    "Das Riesenrad wird beleuchtet …",
+    "Die Karussellpferde werden poliert …",
+    "Die Straßen der Stadt werden gefegt …",
+    "Die Parktore öffnen gleich …",
+  ];
+  let hintIndex = 0;
+  const hintTimer = window.setInterval(() => {
+    if (done || !status) return;
+    status.textContent = hints[hintIndex % hints.length]!;
+    hintIndex += 1;
+  }, 1400);
   const controller = typeof AbortController === "function" ? new AbortController() : null;
   window.setTimeout(() => {
     controller?.abort();

@@ -949,6 +949,11 @@ export class Game {
         self.applyLocal(command);
         return { funds: self.city.funds, revision: self.city.revision };
       },
+      tierparkCells() {
+        const out: number[] = [];
+        for (let i = 0; i < self.city.services.length; i += 1) if (self.city.services[i] === ServiceKind.Tierpark) out.push(i);
+        return { out, relaxed: !!self.city.relaxed, progress: self.city.progress ? { rank: self.city.progress.rank, off: self.city.progress.off } : null, w: self.city.width, stats: buildMeta(self.city).stats };
+      },
       zoo() {
         return JSON.parse(JSON.stringify(self.city.progress?.zoo ?? null));
       },
@@ -1276,6 +1281,27 @@ export class Game {
       /** 0.138 (Test): where a parked car is on screen (to tap it). */
       parkedCarScreen() {
         return self.view.parkedCarScreen(self.camera.camera, window.innerWidth, window.innerHeight);
+      },
+      roadCarScreens() {
+        self.camera.camera.updateMatrixWorld(true);
+        const rect = self.canvas.getBoundingClientRect();
+        return self.view.roadCarScreens(self.camera.camera, rect.width, rect.height).map((c) => ({ ...c, x: c.x + rect.left, y: c.y + rect.top }));
+      },
+      lookWorld(x: number, z: number, d: number) {
+        self.camera.target.set(x, 0, z);
+        self.camera.setDistance(d);
+        self.camera.update(0);
+      },
+      cameraDistance() {
+        return self.camera.distance;
+      },
+      setCameraDistance(d: number) {
+        self.camera.setDistance(d);
+        self.camera.update(0);
+      },
+      inspectKind() {
+        const el = document.querySelector<HTMLElement>("#inspector");
+        return { hidden: !el || el.hidden, kicker: el?.querySelector(".kicker, .eyebrow")?.textContent ?? "", text: el?.innerText?.slice(0, 160) ?? "", tool: self.tool };
       },
       /** 0.146 (Test): where a moving logistics truck is on screen (to tap it). */
       firstTruckScreen() {
@@ -2498,7 +2524,13 @@ export class Game {
       return;
     }
     const cell = this.anchor;
-    const car = this.view.pickCar(this.camera.camera, this.pointer.x, this.pointer.y);
+    const car = this.view.pickCar(
+      this.camera.camera,
+      this.pointer.x,
+      this.pointer.y,
+      isCompactHud(),
+      (this.canvas.clientWidth || window.innerWidth) / Math.max(1, this.canvas.clientHeight || window.innerHeight),
+    );
     // 0.138: a tap on a parked car shows the car (and how full its Parkplatz is) instead of the lot below it.
     if (car && this.view.parkedCar(car.id)) {
       this.showCar(car);
@@ -2507,6 +2539,12 @@ export class Game {
     if (cell) {
       const index = cellIndex(this.city, cell.x, cell.y);
       if (this.cellHasStructure(index)) {
+        // 0.162: Laternen stehen auf Straßenzellen — ein Auto auf dieser Straße gewinnt gegen die Laterne,
+        // sonst landet der Tipp auf dem „Feld darunter“ (Laternen-Infofenster) statt auf dem Auto.
+        if (car && this.cellIsRoadLampOnly(index)) {
+          this.showCar(car);
+          return;
+        }
         this.showCell(cell);
         return;
       }
@@ -2523,6 +2561,17 @@ export class Game {
     this.camera.focusNear(world.x, world.z);
     this.flash(target.label);
     if (isCompactHud()) this.cityFb.toggle(false);
+  }
+
+  /** 0.162: road cell whose only structure is a street lamp (lamps sit on the verge of road cells). */
+  private cellIsRoadLampOnly(index: number): boolean {
+    if (index < 0 || index >= this.city.levels.length) return false;
+    return (
+      isRoad(this.city, index) &&
+      this.city.services[index] === ServiceKind.Lamp &&
+      this.city.levels[index] === 0 &&
+      this.city.zones[index] === Zone.None
+    );
   }
 
   private cellHasStructure(index: number): boolean {
