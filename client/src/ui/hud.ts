@@ -19,12 +19,13 @@ import {
   type LevelStatus,
   type MapGenOptions,
   type SimMeta,
+  type HouseUpgradeId,
   ROOM_MAX_PLAYERS,
 } from "../../../shared/src/index.ts";
 import { playSfx } from "../audio/sfx.ts";
 import { paintMapPreview } from "../render/mapPreview.ts";
 import { mountBuildMenu } from "./buildMenu.ts";
-import { cargoIcon } from "./icons.ts";
+import { cargoIcon, upgradeIcon } from "./icons.ts";
 import type { PatchNote } from "./changelog.ts";
 import { isCompactHud, mountHudLayout, onCompactHudChange } from "./layout.ts";
 import { profileInitial, type PlayerProfile, type ProfileStats } from "./profiles.ts";
@@ -71,6 +72,7 @@ export type ToolId =
   | "tourism"
   | "parking"
   | "logistics"
+  | "construction"
   | "bulldoze";
 
 export interface RoomCard {
@@ -109,7 +111,7 @@ export interface RosterPlayer {
   following?: boolean;
 }
 
-export type InspectKind = "field" | "home" | "work" | "car" | "power" | "water" | "airport" | "harbor" | "farm" | "mine" | "lumber" | "logistics" | "truck";
+export type InspectKind = "field" | "home" | "work" | "car" | "power" | "water" | "airport" | "harbor" | "farm" | "mine" | "lumber" | "logistics" | "truck" | "construction";
 
 export interface InspectStat {
   icon: "people" | "family" | "car" | "bolt" | "drop" | "book" | "home" | "work" | "food" | "plane" | "boat" | "truck" | "box";
@@ -126,6 +128,49 @@ export interface InspectLogisticsTruckRow {
   orderTitle: string;
   route: string;
   cargoText: string;
+}
+
+export interface InspectConstructionJobRow {
+  id: number;
+  houseCell: number;
+  houseLabel: string;
+  upgrade: HouseUpgradeId;
+  upgradeName: string;
+  workerName: string;
+  percent: number;
+}
+
+export interface InspectConstruction {
+  companyCell: number;
+  workers: number;
+  maxWorkers: number;
+  busyWorkers: number;
+  freeWorkers: number;
+  hireCost: number;
+  canHire: boolean;
+  canFire: boolean;
+  hint: string;
+  jobs: InspectConstructionJobRow[];
+}
+
+export interface InspectHouseUpgradeRow {
+  id: HouseUpgradeId;
+  name: string;
+  shortBonus: string;
+  costText: string;
+  status: "done" | "building" | "available";
+  percent?: number;
+  workerName?: string;
+  canBuild: boolean;
+  disabledReason?: string | null;
+}
+
+export interface InspectHouseUpgrades {
+  capacityStatus: "no_company" | "no_workers" | "all_busy" | "ready";
+  firstCompanyCell: number | null;
+  freeWorkers: number;
+  totalWorkers: number;
+  rows: InspectHouseUpgradeRow[];
 }
 
 export interface InspectLogistics {
@@ -214,6 +259,8 @@ export interface InspectView {
   trade?: InspectTrade[];
   supplyLine?: { text: string; boosted: boolean } | null;
   logistics?: InspectLogistics | null;
+  construction?: InspectConstruction | null;
+  houseUpgrades?: InspectHouseUpgrades | null;
   truck?: InspectTruckCard | null;
   note: string | null;
   budget: number | null;
@@ -244,6 +291,10 @@ export interface HudControls {
   onTourismTrack?: (home: number, slot: number, role: "janitor" | "artist" | "mascot" | "ranger") => void;
   onTrade: (deal: string) => void;
   onLogistics?: (action: "hire" | "fire") => void;
+  onConstruction?: (action: "hire" | "fire") => void;
+  onHouseUpgrade?: (upgrade: HouseUpgradeId) => void;
+  onSelectConstructionTool?: () => void;
+  onFocusCell?: (cell: number) => void;
   onSelectTruck?: (id: number) => void;
   onFollowTruck?: (id: number) => void;
   onFocusDepot?: (cell: number) => void;
@@ -1719,6 +1770,25 @@ export function createHud(events: HudControls): Hud {
           ),
         );
       }
+      if (view.construction) {
+        logiNodes.push(
+          constructionCompanyPanel(
+            view.construction,
+            (act) => events.onConstruction?.(act),
+            (cell) => events.onFocusCell?.(cell),
+          ),
+        );
+      }
+      if (view.houseUpgrades) {
+        logiNodes.push(
+          houseUpgradesPanel(
+            view.houseUpgrades,
+            (upg) => events.onHouseUpgrade?.(upg),
+            () => events.onSelectConstructionTool?.(),
+            (cell) => events.onFocusCell?.(cell),
+          ),
+        );
+      }
       logiHost.hidden = logiNodes.length === 0;
       logiHost.replaceChildren(...logiNodes);
       const deals = view.trade ?? [];
@@ -1854,6 +1924,179 @@ function supplyChainBanner(text: string, boosted: boolean): HTMLElement {
   el.innerHTML = `${cargoIcon("truck", 16)}<span></span>`;
   el.querySelector("span")!.textContent = text;
   return el;
+}
+
+function constructionCompanyPanel(
+  info: InspectConstruction,
+  onAction: (action: "hire" | "fire") => void,
+  onFocusHouse: (cell: number) => void,
+): HTMLElement {
+  const wrap = document.createElement("section");
+  wrap.className = "insp-construction";
+
+  const head = document.createElement("div");
+  head.className = "insp-logi-head";
+  const hint = document.createElement("span");
+  hint.textContent = info.hint;
+  head.append(hint);
+
+  const actions = document.createElement("div");
+  actions.className = "insp-logi-actions";
+  const hireBtn = document.createElement("button");
+  hireBtn.type = "button";
+  hireBtn.className = "insp-logi-btn primary";
+  hireBtn.dataset.action = "hire-worker";
+  hireBtn.textContent = info.workers >= info.maxWorkers ? `Alle ${info.maxWorkers} Arbeiter besetzt` : `+ Bauarbeiter (${info.hireCost} €)`;
+  hireBtn.disabled = !info.canHire;
+  hireBtn.addEventListener("click", () => onAction("hire"));
+
+  const fireBtn = document.createElement("button");
+  fireBtn.type = "button";
+  fireBtn.className = "insp-logi-btn";
+  fireBtn.dataset.action = "fire-worker";
+  fireBtn.textContent = "− Entlassen";
+  fireBtn.disabled = !info.canFire;
+  fireBtn.addEventListener("click", () => onAction("fire"));
+  actions.append(hireBtn, fireBtn);
+  wrap.append(head, actions);
+
+  if (info.jobs.length > 0 || info.freeWorkers > 0) {
+    const list = document.createElement("div");
+    list.className = "insp-logi-trucks";
+    for (const job of info.jobs) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "insp-logi-truck-row";
+      btn.dataset.jobId = String(job.id);
+      btn.innerHTML = `${upgradeIcon(job.upgrade, 18)}<div><b></b><span></span></div><em class="focus-pill"></em>`;
+      btn.querySelector("b")!.textContent = `${job.workerName} · ${job.upgradeName}`;
+      btn.querySelector("span")!.textContent = `Baustelle ${job.houseLabel}`;
+      btn.querySelector("em")!.textContent = `${job.percent} % ⌖`;
+      btn.addEventListener("click", () => onFocusHouse(job.houseCell));
+      list.append(btn);
+    }
+    for (let i = 0; i < info.freeWorkers; i += 1) {
+      const row = document.createElement("div");
+      row.className = "insp-logi-truck-row idle";
+      row.innerHTML = `<span class="idle-dot" aria-hidden="true"></span><div><b></b><span></span></div><em class="focus-pill">Frei</em>`;
+      row.querySelector("b")!.textContent = `Bauarbeiter #${info.jobs.length + i + 1}`;
+      row.querySelector("span")!.textContent = "Bereit am Bauhof · wartet auf Haus-Upgrade";
+      list.append(row);
+    }
+    wrap.append(list);
+  }
+  return wrap;
+}
+
+function houseUpgradesPanel(
+  info: InspectHouseUpgrades,
+  onUpgrade: (upgrade: HouseUpgradeId) => void,
+  onSelectConstructionTool: () => void,
+  onFocusCompany: (cell: number) => void,
+): HTMLElement {
+  const wrap = document.createElement("section");
+  wrap.className = "insp-upgrades";
+  wrap.dataset.capacity = info.capacityStatus;
+
+  const title = document.createElement("div");
+  title.className = "insp-upg-title";
+  const capText =
+    info.capacityStatus === "no_company"
+      ? "Keine Baufirma"
+      : `${info.freeWorkers}/${info.totalWorkers} Bauarbeiter frei`;
+  title.innerHTML = `<span>Haus-Upgrades</span><span class="insp-upg-cap"></span>`;
+  title.querySelector(".insp-upg-cap")!.textContent = capText;
+  wrap.append(title);
+
+  if (info.capacityStatus !== "ready") {
+    const alert = document.createElement("div");
+    alert.className = "insp-upg-alert";
+    const strong = document.createElement("strong");
+    const msg = document.createElement("span");
+    const cta = document.createElement("button");
+    cta.type = "button";
+    cta.className = "insp-upg-alert-btn";
+    if (info.capacityStatus === "no_company") {
+      strong.textContent = "Baufirma nötig";
+      msg.textContent = "Bau zuerst eine Baufirma (Baumenü → Logistik) und stell dort Bauarbeiter ein, um Haus-Upgrades zu bauen.";
+      cta.textContent = "Baufirma auswählen";
+      cta.dataset.action = "pick-construction-tool";
+      cta.addEventListener("click", () => onSelectConstructionTool());
+    } else if (info.capacityStatus === "no_workers") {
+      strong.textContent = "Keine Bauarbeiter eingestellt";
+      msg.textContent = "Deine Baufirma hat noch 0 Bauarbeiter. Stell dort mindestens einen Arbeiter ein.";
+      cta.textContent = "Zur Baufirma";
+      cta.dataset.action = "focus-construction";
+      cta.addEventListener("click", () => {
+        if (info.firstCompanyCell !== null) onFocusCompany(info.firstCompanyCell);
+      });
+    } else {
+      strong.textContent = "Alle Bauarbeiter beschäftigt";
+      msg.textContent = `Aktuell sind alle ${info.totalWorkers} Bauarbeiter auf Baustellen. Warte kurz oder stell mehr Arbeiter ein.`;
+      cta.textContent = "Zur Baufirma";
+      cta.dataset.action = "focus-construction";
+      cta.addEventListener("click", () => {
+        if (info.firstCompanyCell !== null) onFocusCompany(info.firstCompanyCell);
+      });
+    }
+    alert.append(strong, msg, cta);
+    wrap.append(alert);
+  }
+
+  const list = document.createElement("div");
+  list.className = "insp-upg-list";
+  for (const row of info.rows) {
+    const el = document.createElement("div");
+    el.className = `insp-upg-row ${row.status}`;
+    el.dataset.upgrade = row.id;
+
+    const ic = document.createElement("span");
+    ic.innerHTML = upgradeIcon(row.id, 22);
+
+    const body = document.createElement("div");
+    body.className = "insp-upg-info";
+    const b = document.createElement("b");
+    b.textContent = row.name;
+    const sp = document.createElement("span");
+    sp.textContent = row.status === "building"
+      ? `Im Bau (${row.workerName ?? "Bauarbeiter"}) · ${row.shortBonus}`
+      : `${row.shortBonus} · ${row.costText}`;
+    body.append(b, sp);
+
+    if (row.status === "building") {
+      const bar = document.createElement("div");
+      bar.className = "insp-upg-bar";
+      bar.innerHTML = `<i style="width:${row.percent ?? 0}%"></i>`;
+      body.append(bar);
+    }
+
+    el.append(ic, body);
+
+    if (row.status === "done") {
+      const badge = document.createElement("span");
+      badge.className = "insp-upg-badge done";
+      badge.textContent = "Fertig";
+      el.append(badge);
+    } else if (row.status === "building") {
+      const badge = document.createElement("span");
+      badge.className = "insp-upg-badge building";
+      badge.textContent = `${row.percent ?? 0} %`;
+      el.append(badge);
+    } else {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "insp-upg-btn";
+      btn.dataset.upgradeBtn = row.id;
+      btn.textContent = "Bauen";
+      btn.disabled = !row.canBuild;
+      if (row.disabledReason) btn.title = row.disabledReason;
+      btn.addEventListener("click", () => onUpgrade(row.id));
+      el.append(btn);
+    }
+    list.append(el);
+  }
+  wrap.append(list);
+  return wrap;
 }
 
 function logisticsDepotPanel(
@@ -2521,6 +2764,7 @@ function mark(kind: InspectKind): string {
   if (kind === "airport") return glyph("plane");
   if (kind === "harbor") return glyph("boat");
   if (kind === "logistics" || kind === "truck") return glyph("truck");
+  if (kind === "construction") return upgradeIcon("construction", 20);
   return glyph("book");
 }
 

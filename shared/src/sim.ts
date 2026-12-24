@@ -8,6 +8,7 @@ import { farmStatus } from "./farm.ts";
 import { MINE_FURNACE, ORE_PER_WORKER, ORE_STOCK_MAX, STEEL_STOCK_MAX, mineStatus } from "./mine.ts";
 import { WOOD_PER_WORKER, WOOD_STOCK_MAX, hasSawmillNear, lumberStatus } from "./lumber.ts";
 import { isSupplyBoosted, logisticsDriverUpkeep, stepLogistics, SUPPLY_INCOME_BOOST } from "./logistics.ts";
+import { constructionWorkerUpkeep, greenhouseFoodProduction, houseUpgradeRentBonus, solarPowerCapacity, stepConstruction } from "./construction.ts";
 import { DIRS, ROAD_FLAG, cellCoords, cellIndex, inBounds } from "./grid.ts";
 import { isWorkplace } from "./people.ts";
 import { computeTraffic } from "./traffic.ts";
@@ -76,6 +77,7 @@ export function computeStats(city: CityState): CityStats {
     if (workplace < 0) continue;
     if (isWorkplace(city, workplace)) jobs += 1;
   }
+  powerCapacity += solarPowerCapacity(city);
   const produced = foodProductionFromStaff(city, staff);
   const oreOut = oreProductionFromStaff(city, staff);
   const woodOut = woodProductionFromStaff(city, staff);
@@ -460,6 +462,7 @@ function foodProductionFromStaff(city: CityState, staff: Uint16Array): number {
     total += farmYield(city, index, staff[index] ?? 0);
     total += harborYield(city, index, staff[index] ?? 0);
   }
+  total += greenhouseFoodProduction(city);
   return total;
 }
 
@@ -665,7 +668,7 @@ export function cityLedger(city: CityState): { income: number; upkeep: number } 
     let district = 1;
     if (insideCoverage(city, index, clinics)) district += 0.25;
     if (insideCoverage(city, index, parks)) district += 0.15;
-    district += houseHappiness(city, index).tax;
+    district += houseHappiness(city, index).tax + houseUpgradeRentBonus(city, index);
     const education = 1 + (city.skills[index] & 3) * 0.22;
     income += city.levels[index] * 12 * 1.5 * utility * district * education * (0.72 + 0.28 * meals) * (cellBudget(city, index) / 100);
   }
@@ -715,7 +718,7 @@ export function cityLedger(city: CityState): { income: number; upkeep: number } 
     // 0.141: from Dorf (48 Einwohner) on, taxes per building sink gently with city size (big cities
     // earn less per house), so money grows slower later without touching the first small town.
     income: Math.floor(applyBoost(city, income) * sizeTaxFactor(city) + (zoo?.income ?? 0) + rail.income),
-    upkeep: maintenanceCost(city) + Math.round(zoo?.cost ?? 0) + rail.upkeep + cityUpkeep(city) + logisticsDriverUpkeep(city),
+    upkeep: maintenanceCost(city) + Math.round(zoo?.cost ?? 0) + rail.upkeep + cityUpkeep(city) + logisticsDriverUpkeep(city) + constructionWorkerUpkeep(city),
   };
 }
 
@@ -738,6 +741,7 @@ export function stepSimulation(city: CityState): void {
   refreshUtilities(city);
   settleShipments(city);
   stepLogistics(city);
+  stepConstruction(city);
   if (!city.relaxed) claimGoals(city);
   stepProgress(city);
   if (city.tick % GROWTH_EVERY === 0) {

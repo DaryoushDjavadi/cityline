@@ -1,4 +1,5 @@
 import { buildingInfo, serviceInfo, tradeDeal } from "./catalog.ts";
+import { isHouseUpgradeId, type HouseUpgradeId } from "./construction.ts";
 import { parseZooOp } from "./zoo.ts";
 import type { SeaOp } from "./sea.ts";
 import { Zone, type Command, type PublicPlayer, type ServiceId, type SimMeta, type ZoneId } from "./types.ts";
@@ -314,6 +315,16 @@ export function parseCommand(raw: unknown): Command | null {
     if (command.action !== "hire" && command.action !== "fire") return null;
     return { type: "logistics", index: command.index as number, action: command.action };
   }
+  if (command.type === "construction") {
+    if (!Number.isInteger(command.index) || typeof command.action !== "string") return null;
+    if (command.action !== "hire" && command.action !== "fire") return null;
+    return { type: "construction", index: command.index as number, action: command.action };
+  }
+  if (command.type === "houseUpgrade") {
+    const upg = (raw as { upgrade?: unknown }).upgrade;
+    if (!Number.isInteger(command.index) || !isHouseUpgradeId(upg)) return null;
+    return { type: "houseUpgrade", index: command.index as number, upgrade: upg as HouseUpgradeId };
+  }
   if (command.type === "sea") {
     const op = parseSeaOp((raw as { sea?: unknown }).sea);
     return op ? { type: "sea", sea: op } : null;
@@ -334,7 +345,7 @@ export function parseCommand(raw: unknown): Command | null {
 
 export function commandCells(command: Command): number[] {
   if (command.type === "choose" || command.type === "relaxed" || command.type === "order" || command.type === "zoo" || command.type === "sea" || command.type === "tourism") return command.type === "tourism" && command.action === "track" ? [command.home] : [];
-  if (command.type === "service" || command.type === "budget" || command.type === "gift" || command.type === "trade" || command.type === "farm" || command.type === "mine" || command.type === "lumber" || command.type === "logistics" || command.type === "station") return [command.index];
+  if (command.type === "service" || command.type === "budget" || command.type === "gift" || command.type === "trade" || command.type === "farm" || command.type === "mine" || command.type === "lumber" || command.type === "logistics" || command.type === "construction" || command.type === "houseUpgrade" || command.type === "station") return [command.index];
   if (command.type === "hire") return [command.workplace, command.home];
   if (command.type === "move") return [command.from, command.to];
   return command.cells;

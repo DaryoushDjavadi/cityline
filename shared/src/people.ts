@@ -1,5 +1,6 @@
 import { moodBonus } from "./progress.ts";
 import { climateAt, isOnDuty, lifeActivity } from "./climate.ts";
+import { houseUpgradeMoodBonus, houseUpgradesAt, type HouseUpgradeId } from "./construction.ts";
 import { serviceInfo } from "./catalog.ts";
 import { ROAD_FLAG, cellCoords, cellIndex, inBounds } from "./grid.ts";
 import { isBeach, waterDir } from "./terrain.ts";
@@ -76,6 +77,10 @@ export type ResidentActivityKind =
   | "grill"
   | "garden"
   | "patio"
+  | "pool_swim"
+  | "pool_lounge"
+  | "pavilion"
+  | "greenhouse"
   | "evening_walk"
   | "sleep";
 
@@ -124,6 +129,7 @@ export function residentRoutine(
   child: boolean,
   workplace: number | null,
   climate: ReturnType<typeof climateAt>,
+  upgrades?: readonly HouseUpgradeId[],
 ): ResidentRoutine {
   const h = climate.hour;
   const seed = hash(home * 73 + (slot + 5) * 31 + Math.floor(climate.tick / 60));
@@ -179,7 +185,14 @@ export function residentRoutine(
         ? { kind: "errands", label: "Auf dem Heimweg", location: "street" }
         : { kind: "patio", label: "Entspannt zu Hause", location: "home" };
     }
+    const hasPool = !!upgrades?.includes("pool");
+    const hasPavilion = !!upgrades?.includes("pavilion");
+    const hasGreenhouse = !!upgrades?.includes("greenhouse");
     const yardRoll = seed % 10;
+    if (hasPool && yardRoll < 2) return { kind: "pool_swim", label: "Schwimmt im Pool", location: "yard" };
+    if (hasPool && yardRoll === 2) return { kind: "pool_lounge", label: "Entspannt auf der Sonnenliege", location: "yard" };
+    if (hasPavilion && yardRoll === 3) return { kind: "pavilion", label: "Sitzt im Pavillon", location: "yard" };
+    if (hasGreenhouse && yardRoll === 4) return { kind: "greenhouse", label: "Pflegt das Gewächshaus", location: "yard" };
     if (yardRoll < 3) return { kind: "grill", label: "Grillt im Garten", location: "yard" };
     if (yardRoll < 5) return { kind: "patio", label: "Sitzt mit Nachbarn am Gartentisch", location: "yard" };
     if (yardRoll < 7) return { kind: "garden", label: "Pflegt das Hochbeet", location: "yard" };
@@ -197,7 +210,7 @@ export function residentRoutine(
 export function residentActivityAt(city: CityState, home: number, slot: number, child: boolean): ResidentRoutine {
   const climate = climateAt(city.tick);
   const workplace = child || slot < 0 ? null : assignedWorkplace(city, home, slot);
-  return residentRoutine(home, slot, child, workplace, climate);
+  return residentRoutine(home, slot, child, workplace, climate, houseUpgradesAt(city, home));
 }
 
 export function houseReport(city: CityState, home: number): Household[] {
@@ -403,7 +416,8 @@ export function houseHappiness(city: CityState, home: number): { score: number; 
   const clinic = serviceNearby(city, home, ServiceKind.Clinic) ? 0.1 : 0;
   const meals = city.food > 0 ? 0.12 : 0.04;
   const rail = railRelief(city, home) ? RAIL_HAPPY_BONUS : 0;
-  const score = Math.max(0, Math.min(1, 0.28 + utility + park + clinic + meals + rail + (beach ? 0.38 : 0) + moodBonus(city, home)));
+  const upgradeMood = houseUpgradeMoodBonus(city, home);
+  const score = Math.max(0, Math.min(1, 0.28 + utility + park + clinic + meals + rail + (beach ? 0.38 : 0) + upgradeMood + moodBonus(city, home)));
   const label = beach ? "Strandglück" : score >= HAPPY_SMILE ? "sehr glücklich" : score >= 0.55 ? "zufrieden" : "unzufrieden";
   return { score, beach, tax: beach ? 0.42 : 0, label };
 }
