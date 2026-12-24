@@ -8,7 +8,7 @@ import { farmStatus } from "./farm.ts";
 import { MINE_FURNACE, ORE_PER_WORKER, ORE_STOCK_MAX, STEEL_STOCK_MAX, mineStatus } from "./mine.ts";
 import { WOOD_PER_WORKER, WOOD_STOCK_MAX, hasSawmillNear, lumberStatus } from "./lumber.ts";
 import { isSupplyBoosted, logisticsDriverUpkeep, stepLogistics, SUPPLY_INCOME_BOOST } from "./logistics.ts";
-import { constructionWorkerUpkeep, greenhouseFoodProduction, houseUpgradeRentBonus, solarPowerCapacity, stepConstruction } from "./construction.ts";
+import { constructionWorkerUpkeep, greenhouseFoodProduction, hasHouseUpgrade, HOUSE_UPGRADES, houseUpgradeRentBonus, solarPowerCapacity, stepConstruction } from "./construction.ts";
 import { DIRS, ROAD_FLAG, cellCoords, cellIndex, inBounds } from "./grid.ts";
 import { isWorkplace } from "./people.ts";
 import { computeTraffic } from "./traffic.ts";
@@ -166,10 +166,14 @@ function conducts(city: CityState, layer: Uint8Array, index: number, bit: number
 function supplyNetwork(city: CityState, kind: number, bit: number, capacityEach: number, layer: Uint8Array): void {
   const count = city.width * city.height;
   const sources: number[] = [];
+  const solarSources: number[] = [];
   for (let index = 0; index < count; index += 1) {
     if (city.services[index] === kind) sources.push(index);
+    else if (bit === POWER_BIT && city.zones[index] === Zone.Residential && city.levels[index] > 0 && hasHouseUpgrade(city, index, "solar")) {
+      solarSources.push(index);
+    }
   }
-  if (sources.length === 0) return;
+  if (sources.length === 0 && solarSources.length === 0) return;
 
   const distance = new Int16Array(count);
   let liveLines = -1;
@@ -182,7 +186,7 @@ function supplyNetwork(city: CityState, kind: number, bit: number, capacityEach:
       queue.push(index);
     };
 
-    for (const source of sources) {
+    for (const source of [...sources, ...solarSources]) {
       // Sources themselves count as supplied (inspect/night light).
       city.utility[source] |= bit;
       const { x, y } = cellCoords(city, source);
@@ -237,6 +241,10 @@ function supplyNetwork(city: CityState, kind: number, bit: number, capacityEach:
 
     let remaining = 0;
     for (const source of sources) remaining += Math.round(capacityEach * (cellBudget(city, source) / 100));
+    if (bit === POWER_BIT && solarSources.length > 0) {
+      remaining += solarSources.length * HOUSE_UPGRADES.solar.powerGen;
+      for (const sCell of solarSources) city.utility[sCell] |= bit;
+    }
     const seen = new Uint8Array(count);
     const groups: { cells: number[]; distance: number; use: number }[] = [];
     for (let index = 0; index < count; index += 1) {

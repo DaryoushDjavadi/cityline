@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.170.0",
+    at: "24. Dez 2026, 17:18 Uhr",
+    title: "Sinn-Check, Performance-Schub & Feinschliff",
+    items: [
+      "Solaranlagen & Quests: Solaranlagen auf Wohnhäusern versorgen jetzt wirklich direkt im Stromnetz (+4 Strom), und Polizei, Baufirma, Haus-Upgrade & Spedition folgen logisch im Mittelspiel statt erst nach Hafen/Flughafen.",
+      "Performance (Desktop & Mobile): Reduzierte Schatten-Draw-Calls (-111k Dreiecke/Frame auf Desktop), Mobile-DPR-Anpassung (1,25×), gedrosselte Hintergrund-Animationen auf schwachen Geräten und sauberer Composer-Dispose ohne GPU-Leaks.",
+      "Brückenrampen & Stadtwiese: Geländer und Steinbrüstungen auf Brückenauffahrten folgen jetzt sauber der Rampenneigung; Grasbüschel leuchten in warmem Wiesengrün ohne dunkle Selbstschatten.",
+      "Tests: Alle 17 Simulations- und Fortschrittstests inkl. progress-tests und flach-tests laufen wieder komplett grün.",
+    ],
+  },
+  {
     version: "0.169.0",
     at: "24. Dez 2026, 16:37 Uhr",
     title: "Wasser-Material, Hafen & Boote, Flughafen & Welt-Details",

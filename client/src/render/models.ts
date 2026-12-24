@@ -2802,8 +2802,8 @@ export function buildGrassTuftGeometry(): THREE.BufferGeometry {
   const pos: number[] = [];
   const norm: number[] = [];
   const col: number[] = [];
-  const base = new THREE.Color(0x6da646);
-  const tip = new THREE.Color(0xa6d866);
+  const base = new THREE.Color(0x7cb852);
+  const tip = new THREE.Color(0xc2eb7a);
   for (let i = 0; i < blades; i += 1) {
     const a = (i / blades) * Math.PI * 2 + (i % 2) * 0.28;
     const h = 0.42 + (i % 3) * 0.14;

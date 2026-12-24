@@ -52,15 +52,15 @@ export function gfxProfile(preset: GfxPreset, devicePixelRatio = 1): GfxProfile 
     return {
       preset,
       level,
-      pixelRatio: Math.min(devicePixelRatio || 1, 1.5),
+      pixelRatio: Math.min(devicePixelRatio || 1, 1.25),
       shadows: false,
       shadowMap: 0,
       bloom: false,
       vignette: false,
       clouds: false,
       stars: false,
-      seaSegments: 24,
-      rainCount: 280,
+      seaSegments: 16,
+      rainCount: 240,
       shadowEvery: 0,
     };
   }
@@ -90,8 +90,8 @@ export function gfxProfile(preset: GfxPreset, devicePixelRatio = 1): GfxProfile 
     vignette: false,
     clouds: true,
     stars: true,
-    seaSegments: 80,
+    seaSegments: 48,
     rainCount: 720,
-    shadowEvery: 2,
+    shadowEvery: 4,
   };
 }

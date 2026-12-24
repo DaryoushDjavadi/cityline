@@ -504,9 +504,12 @@ export class CityRenderer {
   private readonly hover: THREE.LineLoop;
   private readonly peerMarks: THREE.Group[] = [];
   private readonly graph = new Map<number, number[]>();
+  private roadList: number[] = [];
+  private animTick = 0;
   private shown: CityState | null = null;
   private walkers: Walker[] = [];
   private roadStamp = "";
+  private syncRev = -1;
   /** 0.141.1: road network version, connected components and destination road cells (cached). */
   private graphVersion = 0;
   private roadComp = new Map<number, number>();
@@ -848,8 +851,14 @@ gl_Position = projectionMatrix * mvPosition;`,
            transformed.z += sway * 0.55;
            #endif`,
         );
+      shader.fragmentShader = shader.fragmentShader.replace(
+        "#include <normal_fragment_begin>",
+        `#include <normal_fragment_begin>
+        // 0.170: Keep thin translucent grass blades lit from above on both faces instead of flipping normal to -Y.
+        normal = normalize(vNormal);`
+      );
     };
-    tuftMat.customProgramCacheKey = () => "cityline-grass-tuft-sway";
+    tuftMat.customProgramCacheKey = () => "cityline-grass-tuft-sway-v2";
     this.tufts = mesh(buildGrassTuftGeometry(), tuftMat, 1600);
     const wakeTexCanvas = document.createElement("canvas");
     wakeTexCanvas.width = 64;
@@ -932,7 +941,6 @@ gl_Position = projectionMatrix * mvPosition;`,
       instances.frustumCulled = false;
       this.rockMeshes.set(model.key, instances);
       this.rockSlots.set(model.key, 0);
-      this.shadowCasters.push(instances);
       this.scene.add(instances);
     }
     this.lakes = mesh(plane, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.32, metalness: 0.08, fog: false }));
@@ -1268,9 +1276,15 @@ gl_Position = projectionMatrix * mvPosition;`,
   sync(city: CityState, overlays: Overlays): void {
     this.shown = city;
     this.zoo.sync(city, (index) => this.heightOf(index));
-    this.traffic = computeTraffic(city).load;
-    this.population = populationOf(city);
-    if (this.roadsChanged(city)) this.rebuildGraph(city);
+    const revChanged = city.revision !== this.syncRev;
+    if (revChanged) {
+      this.syncRev = city.revision;
+      this.traffic = computeTraffic(city).load;
+      this.population = populationOf(city);
+      if (this.roadsChanged(city)) this.rebuildGraph(city);
+      this.beachCrowd = beachVisitors(city, this.quality.level === "low" ? 10 : this.quality.level === "medium" ? 22 : 36);
+      this.tourists = tradeTourists(city, this.quality.level === "low" ? 4 : this.quality.level === "medium" ? 8 : 12);
+    }
     this.syncCars(city);
     this.trucks.sync(city);
     this.syncParking(city);
@@ -1279,8 +1293,6 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.syncBoats(city);
     this.syncNoticeBoard(city);
     this.monorail.show(city);
-    this.beachCrowd = beachVisitors(city, this.quality.level === "low" ? 10 : this.quality.level === "medium" ? 22 : 36);
-    this.tourists = tradeTourists(city, this.quality.level === "low" ? 4 : this.quality.level === "medium" ? 8 : 12);
     this.rebuildGround(city);
     const stamp = this.staticSignature(city, overlays);
     this.syncAmbient(city, stamp);
@@ -2180,25 +2192,34 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.monorail.setNight(1 - dayAmt);
     // Shared game clock (0.137: follows the game speed, paused = still), the same for every co-op player.
     this.monorail.update(gameClock());
-    // 0.137: smoke and birds also on phones (with a small budget, see syncAmbient).
-    this.ambient.paint(this.flightTime, dayAmt, true, true, climate.weather === "rain");
+    // 0.170: On low/mobile, throttle secondary ambient/background animations to every 2nd frame (2× dt keeps speed identical).
+    this.animTick += 1;
+    const low = this.quality.level === "low";
+    const bgStep = !low || (this.animTick & 1) === 0;
+    const bgDt = low ? dt * 2 : dt;
+    if (bgStep) {
+      // 0.137: smoke and birds also on phones (with a small budget, see syncAmbient).
+      this.ambient.paint(this.flightTime, dayAmt, true, true, climate.weather === "rain");
+    }
     if (this.shown) {
-      this.backyardLife.sync(this.shown);
-      this.backyardLife.update(dt);
-      this.farmWorkers.sync(this.shown);
-      this.farmWorkers.update(dt);
+      if (bgStep) {
+        this.backyardLife.sync(this.shown);
+        this.backyardLife.update(bgDt);
+        this.farmWorkers.sync(this.shown);
+        this.farmWorkers.update(bgDt);
+      }
       this.lastPoliceStatus = this.incidents.update(this.shown, dt, this.activeParkPoliceCalls);
     }
-    this.lumber.paint(this.flightTime);
+    if (bgStep) this.lumber.paint(this.flightTime);
     this.trucks.setNight(1 - dayAmt);
     this.trucks.paint(dt, this.flightTime);
-    this.buildingAnim.paint(this.flightTime, 1 - dayAmt);
+    if (bgStep) this.buildingAnim.paint(this.flightTime, 1 - dayAmt);
     this.buildFx.update(dt);
     // Smooth continuous cloud drift across the diorama sky (wraps seamlessly around the island).
     this.atmosphere.clouds.position.set(0, 0, 0);
     this.atmosphere.clouds.scale.setScalar(1);
     if (this.atmosphere.clouds.visible) layoutClouds(this.atmosphere.clouds, target, this.seaTime, this.walking);
-    if (this.shown) {
+    if (this.shown && bgStep) {
       this.paintCranes();
       this.paintFoam();
       this.paintWheels();
@@ -2217,7 +2238,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.parking.step(dt, this.walkers, target, this.walkers.length >= 4 && this.population >= 60);
     this.carNear.fill(this.walkers, CAR_GAP + 3);
     this.pedNear.fill(this.pedestrians, PED_GAP + 1.5);
-    const roadList = this.graph.size > 0 ? [...this.graph.keys()] : [];
+    const roadList = this.roadList;
     for (const walker of this.walkers) {
       if (this.parking.isParked(walker.id)) { walker.stuck = 0; continue; }
       if (this.edgeGone(walker.from, walker.to)) {
@@ -2392,6 +2413,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       }
       this.graph.set(index, links);
     }
+    this.roadList = [...this.graph.keys()];
     this.graphVersion += 1;
     this.routeCache.clear();
     this.roadComp.clear();
@@ -3607,23 +3629,38 @@ gl_Position = projectionMatrix * mvPosition;`,
   private applyShadowFlags(): void {
     const on = this.quality.shadows;
     this.ground.receiveShadow = on;
-    const extras = [
-      this.curbs, this.asphalt, this.corners, this.cornerCurbs, this.buildings, this.roofs,
-      this.services, this.poles, this.pipeMesh, this.stones, this.people, this.planes, this.lampPoles,
-      this.cargoBoats, this.fishBoats, this.ferryBoats, this.sailBoats, this.planesGrounded, this.cranes, this.tufts, this.wheelRims,
-      this.yardHedges, this.yardFences, this.yardFlowers,
-      this.backyardPatios, this.backyardTables, this.backyardBeds,
-      this.backyardTrees, this.backyardSheds, this.backyardGrills,
-      this.upgradePools, this.upgradeSolars, this.upgradePavilions,
-      this.upgradeGarages, this.upgradeGreenhouses, this.upgradeSites,
+    // 0.170: Only vertical/elevated structures cast shadows; flat roads, decals & grass tufts only receive (or skip) shadows.
+    const castAndReceive = [
+      this.buildings, this.roofs,
+      this.services, this.poles, this.people, this.planes, this.lampPoles,
+      this.cargoBoats, this.fishBoats, this.ferryBoats, this.sailBoats, this.planesGrounded, this.cranes, this.wheelRims,
+      this.yardHedges, this.yardFences,
+      this.backyardTables, this.backyardTrees, this.backyardSheds, this.backyardGrills,
+      this.upgradePavilions, this.upgradeGarages, this.upgradeGreenhouses, this.upgradeSites,
       this.shorePiers,
     ];
-    for (const mesh of extras) {
+    for (const mesh of castAndReceive) {
       mesh.castShadow = on;
       mesh.receiveShadow = on;
     }
+    const receiveOnly = [
+      this.curbs, this.asphalt, this.corners, this.cornerCurbs,
+      this.pipeMesh, this.stones, this.yardFlowers,
+      this.backyardPatios, this.backyardBeds,
+      this.upgradePools, this.upgradeSolars,
+    ];
+    for (const mesh of receiveOnly) {
+      mesh.castShadow = false;
+      mesh.receiveShadow = on;
+    }
+    this.tufts.castShadow = false;
+    this.tufts.receiveShadow = false;
     for (const mesh of this.carMeshes.values()) {
-      mesh.castShadow = on;
+      mesh.castShadow = false;
+      mesh.receiveShadow = on;
+    }
+    for (const mesh of this.rockMeshes.values()) {
+      mesh.castShadow = false;
       mesh.receiveShadow = on;
     }
     for (const mesh of this.shadowCasters) {
@@ -3634,6 +3671,8 @@ gl_Position = projectionMatrix * mvPosition;`,
   }
 
   private rebuildComposer(): void {
+    this.bloom?.dispose();
+    this.composer?.dispose();
     this.composerTarget?.dispose();
     this.composerTarget = null;
     this.composer = null;
@@ -4501,19 +4540,27 @@ gl_Position = projectionMatrix * mvPosition;`,
       if ((mask & side.bit) !== 0) continue;
       const lx = side.dx * edge;
       const lz = side.dz * edge;
-      const sy = roadSurfaceAt(corners, lx, lz);
+      // 0.170: Match bridge parapet curb & steel handrails to the exact ramp slope so sloped approaches never stick out horizontally.
+      const halfSpan = CELL_SIZE * 0.5;
+      const y0 = side.alongX ? roadSurfaceAt(corners, -halfSpan, lz) : roadSurfaceAt(corners, lx, -halfSpan);
+      const y1 = side.alongX ? roadSurfaceAt(corners, halfSpan, lz) : roadSurfaceAt(corners, lx, halfSpan);
+      const sy = (y0 + y1) * 0.5;
+      const dy = y1 - y0;
+      const slopeLen = Math.hypot(railSpan, dy);
+      const rx = side.alongX ? 0 : -Math.atan2(dy, CELL_SIZE);
+      const rz = side.alongX ? Math.atan2(dy, CELL_SIZE) : 0;
       // Continuous stone parapet curb along the open edge
       if (curbs < this.curbs.instanceMatrix.count) {
-        this.put(this.curbs, curbs, x + lx, sy + 0.18, z + lz, side.alongX ? railSpan : 0.36, 0.38, side.alongX ? 0.36 : railSpan, 0, stone);
+        this.putEuler(this.curbs, curbs, x + lx, sy + 0.18, z + lz, side.alongX ? slopeLen : 0.36, 0.38, side.alongX ? 0.36 : slopeLen, rx, 0, rz, stone);
         curbs += 1;
       }
       // Continuous top steel handrail bar + mid-height safety rail for unmistakable bridge balustrade
       if (cables < this.cables.instanceMatrix.count) {
-        this.put(this.cables, cables, x + lx, sy + 0.94, z + lz, side.alongX ? railSpan : 0.15, 0.12, side.alongX ? 0.15 : railSpan, 0, iron);
+        this.putEuler(this.cables, cables, x + lx, sy + 0.94, z + lz, side.alongX ? slopeLen : 0.15, 0.12, side.alongX ? 0.15 : slopeLen, rx, 0, rz, iron);
         cables += 1;
       }
       if (cables < this.cables.instanceMatrix.count) {
-        this.put(this.cables, cables, x + lx, sy + 0.58, z + lz, side.alongX ? railSpan : 0.1, 0.08, side.alongX ? 0.1 : railSpan, 0, 0x4b5560);
+        this.putEuler(this.cables, cables, x + lx, sy + 0.58, z + lz, side.alongX ? slopeLen : 0.1, 0.08, side.alongX ? 0.1 : slopeLen, rx, 0, rz, 0x4b5560);
         cables += 1;
       }
       // Five slender vertical railing balusters along the span
@@ -5673,6 +5720,7 @@ uniform float uRoadDeckSplit;`)
   private finish(mesh: THREE.InstancedMesh, count: number): void {
     const before = mesh.count;
     mesh.count = count;
+    mesh.visible = count > 0;
     if (count === 0 && before === 0) return;
     const used = Math.max(1, count);
     mesh.instanceMatrix.clearUpdateRanges();
