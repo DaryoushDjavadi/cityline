@@ -7,6 +7,14 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.161.1",
+    at: "24. Dez 2026, 01:24 Uhr",
+    title: "Laternen immer neben der Straße oder frei",
+    items: [
+      "Straßenlaternen nie auf der Fahrbahn: Laternen auf Straßenzellen stehen jetzt strikt auf dem äußeren Gehwegrand/Grünstreifen (±4,52) abseits der Fahrspuren und Strommasten — niemals mehr auf dem Asphalt oder mitten in Kreuzungen; auf freien Feldern stehen sie weiterhin mittig.",
+    ],
+  },
+  {
     version: "0.161.0",
     at: "24. Dez 2026, 01:21 Uhr",
     title: "Freie Stromleitungen über Straßen, flüssige Zebrastreifen-NPCs, Vorgärten & Uferdetails",

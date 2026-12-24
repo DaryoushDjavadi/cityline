@@ -3316,12 +3316,33 @@ gl_Position = projectionMatrix * mvPosition;`,
       const { x, y } = cellCoords(city, index);
       const world = cellToWorld(city, x, y);
       if (city.services[index] === ServiceKind.Lamp) {
-        const crest = isRoad(city, index) ? this.driveHeight(index) : this.heightOf(index) + 0.02;
+        const onRoad = isRoad(city, index);
         const powered = lampHasPower(city, index);
-        const ox = isRoad(city, index) ? 2.4 : 0;
-        const oz = isRoad(city, index) ? 2.4 : 0;
+        // 0.161.1: Lanterns NEVER stand on asphalt/lanes — on road cells place strictly on the outer sidewalk/verge (±4.52, clear of ±3.9 asphalt and +4.72 utility poles).
+        let ox = 0;
+        let oz = 0;
+        if (onRoad) {
+          const roadMask = city.roads[index] & 0b1111;
+          const roadNS = (roadMask & 0b0101) !== 0;
+          const roadEW = (roadMask & 0b1010) !== 0;
+          const verge = 4.52;
+          if (roadNS && roadEW) {
+            ox = -verge;
+            oz = -verge;
+          } else if (roadEW) {
+            oz = -verge;
+          } else if (roadNS) {
+            ox = -verge;
+          } else {
+            ox = -verge;
+            oz = -verge;
+          }
+        }
         const px = world.x + ox;
         const pz = world.z + oz;
+        const crest = onRoad
+          ? Math.max(cityGroundY(city, px, pz), roadSurfaceAt(roadCellCorners(city, x, y), ox, oz) - 0.08)
+          : this.heightOf(index) + 0.02;
         if (poles < 400) {
           this.put(this.lampPoles, poles, px, crest + 2.1, pz, 1, 4.2, 1, 0, 0xffffff);
           poles += 1;
