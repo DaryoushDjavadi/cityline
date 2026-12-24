@@ -2458,6 +2458,105 @@ export function buildYardFlowerbedGeometry(): THREE.BufferGeometry {
   ]);
 }
 
+/** 0.166: Warm timber-deck / flagstone residential backyard patio with stepping stone. */
+export function buildBackyardPatioGeometry(): THREE.BufferGeometry {
+  const parts: Part[] = [
+    // Low stone border frame
+    box(0, 0.045, 0, 2.38, 0.09, 1.18, 0xb8ad98),
+    // Timber deck planks
+    box(0, 0.095, -0.34, 2.22, 0.045, 0.28, 0xa8825a),
+    box(0, 0.095, 0.0, 2.22, 0.045, 0.28, 0x9b7650),
+    box(0, 0.095, 0.34, 2.22, 0.045, 0.28, 0xa8825a),
+    // Stepping stone toward back door (+Z)
+    box(0, 0.04, 0.78, 0.68, 0.07, 0.34, 0xc9beaa),
+  ];
+  return compose(parts);
+}
+
+/** 0.166: Cozy backyard table, two garden stools & warm sun-umbrella. */
+export function buildBackyardUmbrellaTableGeometry(): THREE.BufferGeometry {
+  return compose([
+    // Table base & round timber tabletop
+    { shape: "cyl", x: 0, y: 0.32, z: 0, sx: 0.1, sy: 0.62, sz: 0.1, color: 0x6f5236 },
+    { shape: "cyl", x: 0, y: 0.64, z: 0, sx: 0.76, sy: 0.08, sz: 0.76, color: 0xd9c7a8 },
+    // Two little garden chairs flanking the table
+    box(-0.56, 0.26, 0.06, 0.32, 0.42, 0.32, 0x8e6b48),
+    box(-0.68, 0.52, 0.06, 0.08, 0.34, 0.32, 0x8e6b48),
+    box(0.56, 0.26, -0.06, 0.32, 0.42, 0.32, 0x8e6b48),
+    box(0.68, 0.52, -0.06, 0.08, 0.34, 0.32, 0x8e6b48),
+    // Sun umbrella pole & bright warm canopy
+    { shape: "cyl", x: 0, y: 1.08, z: 0, sx: 0.065, sy: 1.24, sz: 0.065, color: 0x5c442c },
+    { shape: "cone", x: 0, y: 1.64, z: 0, sx: 1.26, sy: 0.42, sz: 1.26, color: 0xd9563c },
+    { shape: "cone", x: 0, y: 1.72, z: 0, sx: 0.54, sy: 0.2, sz: 0.54, color: 0xf6ebd4 },
+  ]);
+}
+
+/** 0.166: Timber-framed vegetable & herb raised bed with leafy rows and tiny ripe produce. */
+export function buildBackyardRaisedBedGeometry(): THREE.BufferGeometry {
+  return compose([
+    box(0, 0.2, 0, 1.56, 0.4, 0.86, 0x8a6440),
+    box(0, 0.34, 0, 1.4, 0.18, 0.7, 0x4f3b28),
+    // Two leafy vegetable rows
+    { shape: "sphere", x: -0.44, y: 0.48, z: -0.14, sx: 0.24, sy: 0.17, sz: 0.2, color: 0x4a823f },
+    { shape: "sphere", x: 0.0, y: 0.5, z: -0.14, sx: 0.26, sy: 0.18, sz: 0.22, color: 0x5d9949 },
+    { shape: "sphere", x: 0.44, y: 0.48, z: -0.14, sx: 0.24, sy: 0.17, sz: 0.2, color: 0x4c8741 },
+    { shape: "sphere", x: -0.38, y: 0.47, z: 0.16, sx: 0.22, sy: 0.16, sz: 0.19, color: 0x629e4c },
+    { shape: "sphere", x: 0.06, y: 0.49, z: 0.16, sx: 0.24, sy: 0.17, sz: 0.2, color: 0x487d3d },
+    { shape: "sphere", x: 0.46, y: 0.47, z: 0.16, sx: 0.22, sy: 0.16, sz: 0.19, color: 0x589445 },
+    // Tiny tomatoes & marigolds
+    { shape: "sphere", x: -0.42, y: 0.6, z: -0.1, sx: 0.075, sy: 0.075, sz: 0.075, color: 0xe24b3a },
+    { shape: "sphere", x: 0.04, y: 0.62, z: -0.12, sx: 0.075, sy: 0.075, sz: 0.075, color: 0xf0b83a },
+    { shape: "sphere", x: 0.42, y: 0.59, z: 0.18, sx: 0.075, sy: 0.075, sz: 0.075, color: 0xe24b3a },
+  ]);
+}
+
+/** 0.166: Compact backyard fruit tree with slim trunk, sunlit crown & tiny golden-red fruit. */
+export function buildBackyardTreeGeometry(): THREE.BufferGeometry {
+  return compose([
+    { shape: "cyl", x: 0, y: 0.48, z: 0, sx: 0.16, sy: 0.96, sz: 0.16, color: 0x6f4f34 },
+    { shape: "sphere", x: 0, y: 1.24, z: 0, sx: 0.68, sy: 0.56, sz: 0.68, color: 0x467a3e },
+    { shape: "sphere", x: -0.26, y: 1.44, z: 0.16, sx: 0.48, sy: 0.42, sz: 0.46, color: 0x5a944a },
+    { shape: "sphere", x: 0.24, y: 1.5, z: -0.14, sx: 0.46, sy: 0.4, sz: 0.44, color: 0x6ca452 },
+    { shape: "sphere", x: 0.02, y: 1.72, z: 0.04, sx: 0.36, sy: 0.32, sz: 0.36, color: 0x7cb25a },
+    // Small fruit accents
+    { shape: "sphere", x: -0.44, y: 1.38, z: 0.28, sx: 0.08, sy: 0.08, sz: 0.08, color: 0xe5533e },
+    { shape: "sphere", x: 0.42, y: 1.44, z: 0.14, sx: 0.08, sy: 0.08, sz: 0.08, color: 0xf4be44 },
+    { shape: "sphere", x: 0.06, y: 1.56, z: -0.42, sx: 0.08, sy: 0.08, sz: 0.08, color: 0xe5533e },
+  ]);
+}
+
+/** 0.166: Miniature timber garden shed with pitched shingle roof, plank door & small window. */
+export function buildBackyardShedGeometry(): THREE.BufferGeometry {
+  return compose([
+    box(0, 0.06, 0, 1.38, 0.12, 1.12, 0xa89d8a),
+    box(0, 0.68, 0, 1.24, 1.12, 0.98, 0x9b744c),
+    // Door on +Z side (facing the house/yard)
+    box(-0.22, 0.56, 0.5, 0.42, 0.88, 0.06, 0x6c4c30),
+    // Small cream-framed garden window
+    box(0.32, 0.78, 0.5, 0.34, 0.34, 0.06, 0xf2e8d4),
+    box(0.32, 0.78, 0.52, 0.24, 0.24, 0.04, 0x6f9ab8),
+    // Pitched shingle roof
+    box(0, 1.32, -0.24, 1.42, 0.14, 0.68, 0x5d4a3d, { rx: -0.36 }),
+    box(0, 1.32, 0.24, 1.42, 0.14, 0.68, 0x5d4a3d, { rx: 0.36 }),
+    box(0, 1.46, 0, 1.44, 0.1, 0.12, 0x4b3b30),
+  ]);
+}
+
+/** 0.166: Backyard kettle barbecue grill + cozy wooden garden bench. */
+export function buildBackyardGrillBenchGeometry(): THREE.BufferGeometry {
+  return compose([
+    // Wooden bench on the left
+    box(-0.34, 0.26, 0, 0.88, 0.08, 0.36, 0xa57c52),
+    box(-0.34, 0.48, -0.15, 0.88, 0.32, 0.07, 0x966e46),
+    box(-0.68, 0.14, 0, 0.08, 0.28, 0.32, 0x464a4f),
+    box(0.0, 0.14, 0, 0.08, 0.28, 0.32, 0x464a4f),
+    // Kettle barbecue grill on the right
+    { shape: "cyl", x: 0.48, y: 0.28, z: 0, sx: 0.06, sy: 0.56, sz: 0.06, color: 0x3a3e44 },
+    { shape: "sphere", x: 0.48, y: 0.62, z: 0, sx: 0.28, sy: 0.24, sz: 0.28, color: 0x2b2f35 },
+    { shape: "sphere", x: 0.48, y: 0.72, z: 0, sx: 0.26, sy: 0.14, sz: 0.26, color: 0xc24032 },
+  ]);
+}
+
 /** 0.161: Gentle lakeside & sheltered-cove cattail reed cluster. */
 export function buildShoreReedGeometry(): THREE.BufferGeometry {
   return compose([

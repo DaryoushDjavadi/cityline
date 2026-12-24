@@ -7,6 +7,18 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.166.0",
+    at: "24. Dez 2026, 14:20 Uhr",
+    title: "Hinterhöfe, schärferes Anti-Aliasing, Park-Feinschliff, schlauere NPCs & Autoscooter-Physik",
+    items: [
+      "Wohnhäuser: Abwechslungsreiche Hinterhöfe & Gärten (Zäune, Hecken, Terrassen, Sonnenschirm-Tische, Hochbeete, Bäume, Gartenhäuser & Grillbänke).",
+      "Schärfere Fernansicht & Post-Processing: Multisample-Render-Target (MSAA), Mipmaps/Anisotropie, 2048er-Schatten, distanzabhängiger Dunst & ausgewogeneres Grading/Bloom.",
+      "Erlebnispark aufgewertet: Neue Sandstein-/Kieswege, sattere Wiesen, blühende Buschinseln & Wegeleuchten entlang der Promenaden.",
+      "Natürlicheres Verhalten: Stadt-Passanten mit Ausweichschritten & Schaufenster-/Parkpausen; Parkbesucher mit eigenen Vorlieben, Warteschlangen-Wechsel & Hunger-/Durst-Planung.",
+      "Autoscooter mit echter 2D-Kollisions- & Ramm-Physik: gezieltes Anfahren, elastischer Abprall ohne Clipping, Arena-Bande, Kontakt-Funken & mitwippende Fahrer.",
+    ],
+  },
+  {
     version: "0.165.0",
     at: "24. Dez 2026, 13:29 Uhr",
     title: "Flachgeschäfte, Ranger & Tiere, mehr Animationen & Straßenkurven",

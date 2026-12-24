@@ -52,7 +52,7 @@ export function gfxProfile(preset: GfxPreset, devicePixelRatio = 1): GfxProfile 
     return {
       preset,
       level,
-      pixelRatio: 1,
+      pixelRatio: Math.min(devicePixelRatio || 1, 1.5),
       shadows: false,
       shadowMap: 0,
       bloom: false,
@@ -68,7 +68,7 @@ export function gfxProfile(preset: GfxPreset, devicePixelRatio = 1): GfxProfile 
     return {
       preset,
       level,
-      pixelRatio: Math.min(devicePixelRatio || 1, 1.35),
+      pixelRatio: Math.min(devicePixelRatio || 1, 1.65),
       shadows: false,
       shadowMap: 0,
       bloom: false,

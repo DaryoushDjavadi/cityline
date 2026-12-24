@@ -493,9 +493,10 @@ export function goldenAmount(hour: number): number {
 export const COLOR_GRADE = {
   uniforms: {
     tDiffuse: { value: null },
-    uWarm: { value: 0.08 },
-    uContrast: { value: 0.98 },
-    uVignette: { value: 0.2 },
+    uWarm: { value: 0.075 },
+    uContrast: { value: 1.035 },
+    uSat: { value: 1.055 },
+    uVignette: { value: 0.12 },
   },
   vertexShader: `
     varying vec2 vUv;
@@ -508,15 +509,19 @@ export const COLOR_GRADE = {
     uniform sampler2D tDiffuse;
     uniform float uWarm;
     uniform float uContrast;
+    uniform float uSat;
     uniform float uVignette;
     varying vec2 vUv;
     void main() {
       vec4 src = texture2D(tDiffuse, vUv);
       vec3 color = src.rgb;
-      color *= vec3(1.0 + uWarm * 0.16, 1.0 + uWarm * 0.02, 1.0 - uWarm * 0.1);
-      color = mix(vec3(0.5), color, uContrast);
+      // Subtle warm daylight split-tint and crisp filmic contrast
+      color *= vec3(1.0 + uWarm * 0.15, 1.0 + uWarm * 0.03, 1.0 - uWarm * 0.09);
+      float luma = dot(color, vec3(0.2126, 0.7152, 0.0722));
+      color = mix(vec3(luma), color, uSat);
+      color = max(vec3(0.0), (color - 0.5) * uContrast + 0.5);
       float r = length(vUv - 0.5);
-      color *= 1.0 - smoothstep(0.42, 0.95, r) * uVignette;
+      color *= 1.0 - smoothstep(0.48, 0.98, r) * uVignette;
       gl_FragColor = vec4(color, src.a);
     }
   `,
