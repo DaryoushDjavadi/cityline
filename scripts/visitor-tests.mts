@@ -28,6 +28,7 @@ const baked = await bakeVisitorLooks(loader);
 check(baked.size === VISITOR_LOOKS.length * VISITOR_POSE_KEYS.length, `expected ${VISITOR_LOOKS.length * VISITOR_POSE_KEYS.length} frames, got ${baked.size}`);
 
 let triangles = 0;
+let maxJumpLift = 0;
 for (const [key, geo] of baked) {
   const pos = geo.getAttribute("position");
   let finite = true;
@@ -35,10 +36,24 @@ for (const [key, geo] of baked) {
   check(finite, `${key} has NaN`);
   geo.computeBoundingBox();
   const box = geo.boundingBox!;
-  check(Math.abs(box.min.y) < 0.06, `${key} feet not on the ground (${box.min.y.toFixed(3)})`);
-  check(box.max.y > VISITOR_HEIGHT * 0.7 && box.max.y < VISITOR_HEIGHT * 1.1, `${key} height ${box.max.y.toFixed(2)}`);
+  const isRun = key.startsWith("run");
+  const isJump = key.startsWith("jump");
+  if (isJump) {
+    // Jump clip intentionally lifts off the ground; feet must never sink below y = 0.
+    check(box.min.y > -0.06 && box.min.y < 0.55, `${key} jump clearance out of range (${box.min.y.toFixed(3)})`);
+    check(box.max.y > VISITOR_HEIGHT * 0.7 && box.max.y < VISITOR_HEIGHT * 1.45, `${key} jump height ${box.max.y.toFixed(2)}`);
+    maxJumpLift = Math.max(maxJumpLift, box.min.y);
+  } else if (isRun) {
+    // Run stride has a brief airborne flight phase (~0.15–0.22 m); feet must never sink below y = 0.
+    check(box.min.y > -0.06 && box.min.y < 0.28, `${key} run clearance out of range (${box.min.y.toFixed(3)})`);
+    check(box.max.y > VISITOR_HEIGHT * 0.7 && box.max.y < VISITOR_HEIGHT * 1.2, `${key} run height ${box.max.y.toFixed(2)}`);
+  } else {
+    check(Math.abs(box.min.y) < 0.06, `${key} feet not on the ground (${box.min.y.toFixed(3)})`);
+    check(box.max.y > VISITOR_HEIGHT * 0.7 && box.max.y < VISITOR_HEIGHT * 1.1, `${key} height ${box.max.y.toFixed(2)}`);
+  }
   if (key.startsWith("idle0:")) triangles += (geo.getIndex()?.count ?? 0) / 3;
 }
+check(maxJumpLift > 0.15, `jump clip should lift off the ground (${maxJumpLift.toFixed(3)})`);
 
 // Facing +z: eye-dark vertices sit in front of the head centre.
 const stock = baked.get("idle0:0")!;

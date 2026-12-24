@@ -1195,7 +1195,7 @@ export class ParkCrowd {
     walker.progress = 0;
   }
 
-  private spawn(events: CrowdEvent[]): void {
+  private spawn(events: CrowdEvent[], maxGroup = 3): void {
     const id = this.seq++;
     const { x, y } = parkXY(this.entrance);
     const walker: Walker = {
@@ -1234,7 +1234,7 @@ export class ParkCrowd {
     this.walkers.push(walker);
     // 0.138: about one in three come as a pair, now and then three friends: same plan, same pace, side by side.
     const roll = this.random();
-    const extra = roll < 0.07 ? 2 : roll < 0.35 ? 1 : 0;
+    const extra = Math.min(Math.max(0, maxGroup - 1), roll < 0.07 ? 2 : roll < 0.35 ? 1 : 0);
     if (extra === 0) return;
     walker.slot = 1;
     for (let k = 0; k < extra; k += 1) {
@@ -1278,7 +1278,7 @@ export class ParkCrowd {
     const active = this.walkers.filter((walker) => walker.state !== "gone").length;
     this.spawnIn -= dt;
     if (open && active < want && this.spawnIn <= 0) {
-      this.spawn(events);
+      this.spawn(events, want - active);
       this.spawnIn = (active < want / 2 ? 0.12 : 0.35) + this.random() * 0.4;
     }
     if (!this.external) {

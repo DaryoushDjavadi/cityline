@@ -981,8 +981,8 @@ gl_Position = projectionMatrix * mvPosition;`,
 
   resize(width: number, height: number): void {
     this.renderer.setSize(width, height, false);
+    this.composer?.setPixelRatio(this.quality.pixelRatio);
     this.composer?.setSize(width, height);
-    this.bloom?.setSize(width, height);
   }
 
   setQuality(preset: GfxPreset): void {
@@ -2951,6 +2951,8 @@ gl_Position = projectionMatrix * mvPosition;`,
     composer.addPass(bloom);
     composer.addPass(new ShaderPass(COLOR_GRADE));
     composer.addPass(new OutputPass());
+    composer.setPixelRatio(this.quality.pixelRatio);
+    if (size.x > 0 && size.y > 0) composer.setSize(size.x, size.y);
     this.composer = composer;
     this.bloom = bloom;
     this.renderPass = pass;
