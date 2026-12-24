@@ -25,6 +25,7 @@ import {
   createCity,
   ensureProgress,
   flatAtTile,
+  flatHasPath,
   flatRideRefs,
   flatTiles,
   occupancy,
@@ -105,9 +106,15 @@ function findTick(want: { weather?: "clear" | "cloud" | "rain"; hot?: boolean },
 // 1. 2×2 placement: grass next to a path, cost, occupancy, auto queue.
 {
   const city = park();
+  // 0.139: flat rides can be placed freely on grass without an adjacent path yet (hint via flatHasPath).
+  {
+    const freeCity = park();
+    const freePlace = run(freeCity, { op: "fplace", kind: "carousel", tile: P(5, 30) });
+    ok(freePlace.ok, `away from paths allowed since 0.139 (${freePlace.reason ?? "ok"})`);
+    const freeGrid = occupancy(zoo(freeCity).park!, zoo(freeCity).habitats, parkRides(zoo(freeCity)));
+    ok(!flatHasPath(freeGrid, P(5, 30)), "away from paths reports flatHasPath=false");
+  }
   const funds = city.funds;
-  const blocked = run(city, { op: "fplace", kind: "carousel", tile: P(5, 30) });
-  ok(!blocked.ok && blocked.reason === "flat_no_path", `away from paths rejected (${blocked.reason})`);
   ok(!run(city, { op: "fplace", kind: "carousel", tile: P(19, 8) }).ok, "on a path rejected");
   ok(!run(city, { op: "fplace", kind: "carousel", tile: P(21, 27) }).ok, "on a habitat rejected");
   const r = run(city, { op: "fplace", kind: "carousel", tile: CAROUSEL });

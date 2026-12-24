@@ -39,6 +39,7 @@ function flatTown(): CityState {
   const city = createCity(48, 48, { seed: 5, biome: "temperate", water: 0, lakes: 0, forest: 0, rivers: 0 });
   city.terrain.fill(0);
   city.funds = 400_000;
+  city.wood = 500;
   return city;
 }
 
