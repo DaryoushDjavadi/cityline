@@ -121,13 +121,8 @@ export const EXTERNAL_BUILDINGS: Record<string, ExternalSpec> = {
   // workshop, factory, plant) use handcrafted studio 3D models in models.ts with shutters, awnings, dormers & night windows.
 };
 
-/** Harbor boats (Kenney Watercraft Kit). Keys match buildBoatGeometry kinds. */
-export const EXTERNAL_BOATS: Record<"cargo" | "fish" | "ferry", ExternalSpec> = {
-  // Kenney bows face −z; cityline boats travel +z along waterDir.
-  cargo: { url: "/models/kenney/watercraft/ship-cargo-a.glb", kind: "building", height: 3.6, length: 9.8, yaw: Math.PI },
-  fish: { url: "/models/kenney/watercraft/boat-fishing-small.glb", kind: "building", height: 1.55, length: 3.4, yaw: Math.PI },
-  ferry: { url: "/models/kenney/watercraft/ship-ocean-liner-small.glb", kind: "building", height: 3.2, length: 8.4, yaw: Math.PI },
-};
+/** Harbor boats: 0.169 uses handcrafted studio 3D boat models in models.ts (cargo, ferry, fish, sail). */
+export const EXTERNAL_BOATS: Partial<Record<"cargo" | "fish" | "ferry", ExternalSpec>> = {};
 
 /** Forest trees (tree0…tree5). */
 export const EXTERNAL_TREES: Record<string, ExternalSpec> = {

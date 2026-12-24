@@ -156,7 +156,8 @@ export function seaMaterial(): THREE.ShaderMaterial {
       uniform float uGlowNight;
       varying vec3 vWorld;
       varying vec3 vNormalW;
-      // 0.138.1: cheap value noise for two scrolling ripple layers (no textures, one pass).
+      // 0.169: multi-scale anti-aliased water ripples (macro swell + mid waves + fine close-up shimmer)
+      // so near, mid and far zoom keep the exact same cohesive water material without colour/pattern jumps.
       float hash21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float vnoise(vec2 p) {
         vec2 i = floor(p);
@@ -164,15 +165,27 @@ export function seaMaterial(): THREE.ShaderMaterial {
         f = f * f * (3.0 - 2.0 * f);
         return mix(mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x), mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x), f.y);
       }
-      vec2 ripple(vec2 p, float t) {
-        vec2 a = p * 0.11 + vec2(t * 0.05, t * 0.03);
-        vec2 b = p * 0.23 - vec2(t * 0.04, -t * 0.06);
-        float e = 0.35;
-        float n1 = vnoise(a);
-        float n2 = vnoise(b);
-        vec2 g1 = vec2(vnoise(a + vec2(e, 0.0)) - n1, vnoise(a + vec2(0.0, e)) - n1);
-        vec2 g2 = vec2(vnoise(b + vec2(e, 0.0)) - n2, vnoise(b + vec2(0.0, e)) - n2);
-        return g1 * 0.9 + g2 * 0.6;
+      vec2 vgrad(vec2 p, float e) {
+        float n0 = vnoise(p);
+        return vec2(vnoise(p + vec2(e, 0.0)) - n0, vnoise(p + vec2(0.0, e)) - n0);
+      }
+      vec2 rippleMulti(vec2 p, float t, float midW, float fineW) {
+        // Macro swell: always present at every zoom so far ocean/lakes stay lively, never flat plastic.
+        vec2 m1 = vgrad(p * 0.036 + vec2(t * 0.022, t * 0.015), 0.32);
+        vec2 m2 = vgrad(p * 0.062 - vec2(t * 0.018, -t * 0.026), 0.32);
+        vec2 g = (m1 * 0.62 + m2 * 0.44);
+        // Mid waves: smoothly tapered at very far zoom to stay crisp without pixel shimmer.
+        if (midW > 0.01) {
+          vec2 a = vgrad(p * 0.12 + vec2(t * 0.048, t * 0.031), 0.34);
+          vec2 b = vgrad(p * 0.21 - vec2(t * 0.038, -t * 0.055), 0.34);
+          g += (a * 0.68 + b * 0.45) * midW;
+        }
+        // Fine capillary detail: close-up only, zero-mean so average hue/brightness stays identical.
+        if (fineW > 0.01) {
+          vec2 f1 = vgrad(p * 0.39 + vec2(-t * 0.065, t * 0.045), 0.35);
+          g += f1 * 0.32 * fineW;
+        }
+        return g;
       }
       void main() {
         float dist = length(vWorld.xz);
@@ -182,7 +195,10 @@ export function seaMaterial(): THREE.ShaderMaterial {
           land = texture2D(uLand, uv).r;
         }
         float camDist = length(cameraPosition - vWorld);
-        float detail = 1.0 - smoothstep(180.0, 900.0, camDist);
+        // Smooth, wide scale weights — no abrupt threshold when zooming in or out.
+        float midW = mix(0.32, 1.0, 1.0 - smoothstep(220.0, 920.0, camDist));
+        float fineW = 1.0 - smoothstep(55.0, 260.0, camDist);
+        float causFade = 1.0 - smoothstep(100.0, 420.0, camDist);
         float nearShore = smoothstep(0.02, 0.42, land);
         float foam = smoothstep(0.16, 0.34, land) * smoothstep(0.52, 0.3, land);
         foam *= 0.5 + 0.5 * sin(uTime * 1.7 + vWorld.x * 0.31 + vWorld.z * 0.27);
@@ -192,72 +208,72 @@ export function seaMaterial(): THREE.ShaderMaterial {
         float wash = surf * smoothstep(0.05, 0.9, roll);
         float lace = surf * smoothstep(0.55, 0.95, sin(land * 52.0 + uTime * 3.1 + vWorld.z * 0.12));
         foam = max(foam, wash * 0.95 + lace * 0.55);
-        // 0.138.1: depth gradient — turquoise shallows, mid blue around the island, deep navy offshore.
+        // Depth gradient — turquoise shallows, mid blue around the island, deep navy offshore.
         float box = max(abs(vWorld.x), abs(vWorld.z));
-        float offshore = smoothstep(uMapHalf * 0.85, uMapHalf * 2.4, box);
+        float offshore = smoothstep(uMapHalf * 0.9, uMapHalf * 2.6, box);
         float shelf = smoothstep(0.0, 0.18, land);
-        vec3 color = mix(uMid, uDeep * 0.82, offshore);
-        color = mix(color, uShallow * 1.08, shelf * 0.55);
-        color = mix(color, uLagoon * vec3(0.86, 1.0, 0.98), nearShore * mix(0.68, 0.3, uNight));
-        // Ripples: two noise layers bend the normal (fade with distance so the horizon stays calm).
-        vec2 rp = ripple(vWorld.xz, uTime) * detail;
-        vec3 n = normalize(vNormalW + vec3(rp.x * 0.38, 0.0, rp.y * 0.38));
+        vec3 color = mix(uMid, uDeep * 0.85, offshore);
+        color = mix(color, uShallow * 1.06, shelf * 0.52);
+        color = mix(color, uLagoon * vec3(0.86, 1.0, 0.98), nearShore * mix(0.66, 0.28, uNight));
+        // Multi-scale wave normal (consistent apparent roughness from street level to island overview).
+        vec2 rp = rippleMulti(vWorld.xz, uTime, midW, fineW);
+        vec3 n = normalize(vNormalW + vec3(rp.x * 0.34, 0.0, rp.y * 0.34));
         vec3 view = normalize(cameraPosition - vWorld);
         vec3 sun = normalize(uSunDir);
         vec3 h = normalize(sun + view);
-        float spec = pow(max(dot(n, h), 0.0001), 90.0);
-        // Soft caustic web in the shallows (day only).
-        vec2 cp = vWorld.xz * 0.42;
+        float spec = pow(max(dot(n, h), 0.0001), 160.0);
+        // Soft caustic web in the shallows (day only, gently tapered so far zoom stays clean).
+        vec2 cp = vWorld.xz * 0.40;
         float caus = abs(sin(cp.x + uTime * 0.9 + sin(cp.y * 0.8 - uTime * 0.6) * 1.7) * sin(cp.y - uTime * 0.7 + sin(cp.x * 0.9 + uTime * 0.5) * 1.7));
-        caus = pow(max(1.0 - caus, 0.0001), 8.0) * nearShore * (1.0 - foam) * detail * (1.0 - uNight);
-        color += vec3(0.85, 1.0, 0.95) * caus * 0.16;
-        // Slight light/dark modulation from the ripples gives the surface texture without extra passes.
-        color *= 1.0 + (rp.x + rp.y) * 0.22;
+        caus = pow(max(1.0 - caus, 0.0001), 8.0) * nearShore * (1.0 - foam) * causFade * (1.0 - uNight);
+        color += vec3(0.85, 1.0, 0.95) * caus * 0.10;
+        // Zero-mean wave luminance modulation keeps surface texture readable at every zoom without colour shift.
+        color *= 1.0 + clamp((rp.x + rp.y) * 0.11, -0.09, 0.09);
         vec2 sunXZ = normalize(sun.xz + vec2(0.0001));
         float along = dot(normalize(vWorld.xz + vec2(0.0001)), sunXZ);
         vec2 acrossV = vWorld.xz - sunXZ * dot(vWorld.xz, sunXZ);
-        float streak = exp(-dot(acrossV, acrossV) * 0.000055) * smoothstep(-0.15, 0.55, along)
-          * (1.0 - smoothstep(380.0, 1200.0, dist));
-        vec3 glitter = mix(vec3(1.0, 0.86, 0.55), vec3(0.78, 0.88, 1.0), uNight);
-        color += glitter * (spec * 0.26 * (1.0 - smoothstep(320.0, 980.0, dist)) + streak * mix(0.22, 0.05, uNight));
-        // Night: a moon path on the water (reflection lobe, broken up by the ripples).
-        // The moon hangs ahead of the camera (low over the horizon), so its path is always in view.
+        float streak = exp(-dot(acrossV, acrossV) * 0.00022) * smoothstep(0.1, 0.65, along)
+          * (1.0 - smoothstep(480.0, 1500.0, dist));
+        vec3 glitter = mix(vec3(1.0, 0.90, 0.68), vec3(0.78, 0.88, 1.0), uNight);
+        color += glitter * (spec * 0.22 * (1.0 - smoothstep(480.0, 1400.0, dist)) + streak * mix(0.07, 0.03, uNight));
+        // Night: smooth moon reflection and shimmering column across all zoom levels.
         vec3 camFwd = -vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]);
         vec2 fwdXZ = normalize(camFwd.xz + vec2(0.0001));
         vec3 moon = normalize(vec3(fwdXZ.x * 0.86, 0.36, fwdXZ.y * 0.86));
-        vec3 refl = reflect(-view, n);
+        vec3 nMoon = normalize(vNormalW + vec3(rp.x * 0.22, 0.0, rp.y * 0.22));
+        vec3 refl = reflect(-view, nMoon);
         float moonDot = max(dot(refl, moon), 0.0001);
-        // Only on the farther water: up close the ripple normals would turn the lobe into white marble.
-        float moonFar = smoothstep(90.0, 320.0, camDist);
-        float moonLobe = (pow(moonDot, 70.0) * 0.7 + pow(moonDot, 12.0) * 0.05) * moonFar;
+        float moonVis = smoothstep(45.0, 220.0, camDist);
+        float moonLobe = (pow(moonDot, 68.0) * 0.62 + pow(moonDot, 12.0) * 0.05) * moonVis;
         color += vec3(0.75, 0.84, 1.0) * moonLobe * uNight;
-        // Stylised moon path: a shimmering column a little right of the view centre, fading towards the shore.
         vec3 rayN = normalize(vWorld - cameraPosition);
         vec2 hv = normalize(rayN.xz + vec2(0.0001));
         vec2 moonAz = vec2(fwdXZ.x * 0.978 - fwdXZ.y * 0.208, fwdXZ.x * 0.208 + fwdXZ.y * 0.978);
-        float az = dot(hv, moonAz) + (rp.x + rp.y) * 0.035;
-        float column = pow(clamp(az, 0.0001, 1.0), 260.0);
+        float az = dot(hv, moonAz) + (rp.x + rp.y) * 0.03;
+        float column = pow(clamp(az, 0.0001, 1.0), 250.0);
         float band = smoothstep(0.75, 0.08, -rayN.y);
-        float glint = 0.45 + 0.55 * smoothstep(0.15, 0.6, sin(vWorld.x * 0.9 + vWorld.z * 1.3 + uTime * 1.7 + rp.x * 20.0));
-        color += vec3(0.78, 0.86, 1.0) * column * band * glint * moonFar * uNight * 0.42;
-        // Moonlit sky in the water: night sea never goes flat black, ripples stay readable.
-        float nightSheen = pow(max(1.0 - max(dot(n, view), 0.0), 0.0001), 3.0);
-        color += vec3(0.05, 0.075, 0.13) * uNight * (0.4 + nightSheen * 0.6);
+        float glint = 0.48 + 0.52 * smoothstep(0.15, 0.6, sin(vWorld.x * 0.85 + vWorld.z * 1.2 + uTime * 1.6 + rp.x * 16.0));
+        color += vec3(0.78, 0.86, 1.0) * column * band * glint * moonVis * uNight * 0.38;
+        // Moonlit sky in the water: night sea never goes flat black, ripples stay readable at every zoom.
+        float ndv = clamp(dot(n, view), 0.22, 1.0);
+        float nightSheen = pow(1.0 - ndv, 2.8);
+        color += vec3(0.05, 0.075, 0.13) * uNight * (0.42 + nightSheen * 0.52);
         // Night: warm city lights spill onto the water near the shore, shimmering on the ripples.
         if (uGlowNight > 0.001) {
-          float g = texture2D(uGlowMap, (vWorld.xz + rp * 9.0 - uGlowRect.xy) * uGlowRect.zw).r;
-          float shimmer = 0.55 + 0.45 * sin(vWorld.z * 0.6 + rp.x * 14.0 + uTime * 1.3);
+          float g = texture2D(uGlowMap, (vWorld.xz + rp * 8.5 - uGlowRect.xy) * uGlowRect.zw).r;
+          float shimmer = 0.58 + 0.42 * sin(vWorld.z * 0.6 + rp.x * 12.0 + uTime * 1.3);
           color += vec3(1.0, 0.70, 0.36) * g * (0.38 + 0.62 * g) * shimmer * uGlowNight * 0.68;
         }
         // Specular sparkle on breaking crests near the shore.
         color += vec3(0.92, 0.97, 1.0) * wash * mix(0.18, 0.05, uNight) * (0.4 + 0.6 * spec);
         color = mix(color, vec3(0.95, 0.98, 1.0), foam * mix(0.62, 0.18, uNight));
         vec3 ray = normalize(vWorld - cameraPosition);
-        float horizonFade = smoothstep(0.002, -0.003, ray.y) * smoothstep(1500.0, 2800.0, dist);
-        vec3 hazeCol = mix(uMid, uHorizon, mix(0.32, 0.1, uNight));
+        float horizonFade = smoothstep(0.002, -0.003, ray.y) * smoothstep(1400.0, 2700.0, dist);
+        vec3 hazeCol = mix(uDeep, uHorizon, mix(0.28, 0.08, uNight));
         color = mix(color, hazeCol, horizonFade * mix(0.12, 0.06, uNight));
-        float fresnel = pow(max(1.0 - max(dot(n, view), 0.0), 0.0001), 5.0);
-        color = mix(color, mix(uMid, uHorizon, 0.35), fresnel * 0.22 * (1.0 - uNight));
+        // Angle-stabilised Fresnel: prevents close grazing zoom from bleaching the water pale relative to far overview.
+        float fresnel = pow(1.0 - ndv, 3.2);
+        color = mix(color, mix(uMid, uShallow, 0.55), fresnel * 0.12 * (1.0 - uNight * 0.65));
         color *= uShade;
         gl_FragColor = vec4(color, 1.0);
         // Without the bloom composer (low/mobile) this renders straight to the screen:
