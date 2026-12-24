@@ -71,6 +71,8 @@ import {
   flatRideRefs,
   flatTiles,
   parkRides,
+  policeCapacity,
+  type PoliceIncidentStatus,
   stationProblem,
   trackPath,
   habitatAt,
@@ -135,6 +137,8 @@ import { openDevMenu } from "./devMenu.ts";
 export interface ParkHooks {
   command: (op: ZooOp) => void;
   sound: (cue: Cue) => void;
+  policeStatus?: () => PoliceIncidentStatus;
+  onParkPoliceCalls?: (count: number) => void;
   /** Close other city panels when the gate panel opens. */
   opened: () => void;
   /** Park level open/closed (pause the city renderer, hide the city HUD). */
@@ -412,6 +416,7 @@ export class ParkView {
         <div class="pk-top-row">
           <button type="button" class="zi-back pk-back" data-act="back" aria-label="Zur Stadt" title="Zur Stadt"><span aria-hidden="true">←</span><b>Stadt</b></button>
           <div class="pk-chips" id="pk-chips"></div>
+          <button type="button" class="pk-brawl-btn" data-act="test-brawl" aria-label="Streit testen" title="Streit unter Parkbesuchern zum Testen auslösen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2.8 19.5h18.4Z"/><path d="M12 9.5v4.5"/><circle cx="12" cy="16.8" r="0.9"/></svg><span>Streit testen</span></button>
           <button type="button" class="pk-statbtn pk-menubtn" data-act="topmenu" aria-expanded="false" aria-label="Park-Menü" title="Park-Menü"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
         </div>
         <div class="pk-menu" id="pk-menu" hidden>
@@ -480,6 +485,32 @@ export class ParkView {
     this.ridePanel.onMove = (tile) => this.startMove(tile);
     this.guestPanel = new GuestPanel({
       sound: (cue) => this.hooks.sound(cue),
+      calmBrawl: (brawlId) => {
+        if (!this.scene) return;
+        if (this.scene.calmBrawl(brawlId)) {
+          this.showBrawlNotice("Streit geschlichtet – die Besucher beruhigen sich.");
+          this.hooks.onParkPoliceCalls?.(this.scene.activeParkPoliceCalls());
+        }
+      },
+      callPolice: (brawlId) => {
+        if (!this.scene || !this.city) return;
+        const cap = policeCapacity(this.city);
+        if (cap.stations === 0) {
+          this.showBrawlNotice("Keine Polizeiwache in der Stadt – baue zuerst eine Polizeiwache.");
+          this.hooks.onParkPoliceCalls?.(1);
+          return;
+        }
+        const status = this.hooks.policeStatus?.();
+        const used = (status?.activeAccidents ?? 0) + (status?.activeParkCalls ?? 0);
+        if (used >= cap.totalUnits) {
+          this.showBrawlNotice("Polizei überlastet – alle Streifen sind im Einsatz.");
+          return;
+        }
+        if (this.scene.dispatchPoliceToBrawl(brawlId)) {
+          this.showBrawlNotice("Stadt-Polizei gerufen – Einsatzkraft eilt in den Park!");
+          this.hooks.onParkPoliceCalls?.(this.scene.activeParkPoliceCalls());
+        }
+      },
       follow: () => {},
       ego: (on) => {
         if (on) return;
@@ -738,6 +769,11 @@ export class ParkView {
   }
 
   // ------------------------------------------------------------ gate panel (city)
+
+  private showBrawlNotice(text: string): void {
+    const el = this.overlay.querySelector<HTMLElement>(".pk-hint") ?? this.overlay.querySelector<HTMLElement>(".pk-info-text");
+    if (el) el.textContent = text;
+  }
 
   showGate(city: CityState, cell: number): void {
     this.city = city;
@@ -1043,7 +1079,22 @@ export class ParkView {
         return flat ? flat.name : undefined;
       },
     };
-    this.guestPanel.update(walker, ctx, performance.now());
+    const brawlInfo = walker ? scene.brawlForGuest(walker.id) : null;
+    const cap = this.city ? policeCapacity(this.city) : { stations: 0, totalUnits: 0 };
+    const pStat = this.hooks.policeStatus?.();
+    const usedUnits = (pStat?.activeAccidents ?? 0) + (pStat?.activeParkCalls ?? 0);
+    const brawlState = brawlInfo
+      ? {
+          brawlId: brawlInfo.id,
+          participants: brawlInfo.participantIds.length,
+          hasPoliceStation: cap.stations > 0,
+          policeOverloaded: cap.stations > 0 && usedUnits >= cap.totalUnits && !brawlInfo.policeDispatched,
+          policeDispatched: brawlInfo.policeDispatched,
+          policeArrived: brawlInfo.policeArrived,
+        }
+      : null;
+    this.guestPanel.update(walker, ctx, performance.now(), brawlState);
+    this.hooks.onParkPoliceCalls?.(scene.activeParkPoliceCalls());
     if (!walker) {
       scene.selectGuest(-1);
       return;
@@ -1539,6 +1590,16 @@ export class ParkView {
     }
     // Select: animals open their card, habitats their panel, stands tell what they earn.
     if (!this.hooks.build()) {
+      const brawlHit = scene.pickBrawl(clientX, clientY);
+      if (brawlHit && brawlHit.participantIds.length > 0) {
+        const lead = brawlHit.participantIds[0]!;
+        this.ridePanel.hide();
+        this.hooks.closeHabitat();
+        scene.selectGuest(lead);
+        this.guestPanel.show(lead);
+        this.hooks.sound("click");
+        return;
+      }
       const guest = scene.pickWalker(clientX, clientY);
       if (guest >= 0) {
         this.ridePanel.hide();

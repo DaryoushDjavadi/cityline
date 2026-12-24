@@ -67,6 +67,24 @@ export interface StreetCar {
   kind: StreetCarKind;
 }
 
+export type ResidentActivityKind =
+  | "commute"
+  | "work"
+  | "errands"
+  | "stroll"
+  | "chat"
+  | "grill"
+  | "garden"
+  | "patio"
+  | "evening_walk"
+  | "sleep";
+
+export interface ResidentRoutine {
+  kind: ResidentActivityKind;
+  label: string;
+  location: "home" | "yard" | "street" | "work";
+}
+
 export interface StreetPedestrian {
   id: string;
   home: number;
@@ -74,6 +92,8 @@ export interface StreetPedestrian {
   child: boolean;
   color: number;
   happy: boolean;
+  activity: ResidentActivityKind;
+  activityLabel: string;
 }
 
 export type BeachPose = "idle" | "sit" | "lie" | "swim";
@@ -89,6 +109,95 @@ export interface BeachVisitor {
   oz: number;
   pose: BeachPose;
   happy: boolean;
+}
+
+/**
+ * 0.167: Realistic daily rhythm along the in-game clock:
+ * - 06:30–10:00: waking up, commuting to work / school / errands
+ * - 10:00–16:30: working, shopping, strolling, chatting with neighbors
+ * - 16:30–21:30: backyard grilling, gardening, patio chats & evening walks
+ * - 22:00–06:30: returning home & sleeping
+ */
+export function residentRoutine(
+  home: number,
+  slot: number,
+  child: boolean,
+  workplace: number | null,
+  climate: ReturnType<typeof climateAt>,
+): ResidentRoutine {
+  const h = climate.hour;
+  const seed = hash(home * 73 + (slot + 5) * 31 + Math.floor(climate.tick / 60));
+  const rainy = climate.weather === "rain";
+
+  // Nighttime: 22:00 – 06:30
+  if (h >= 22 || h < 6.5) {
+    if (!child && workplace !== null && isOnDuty(home, slot, workplace, climate)) {
+      return { kind: "work", label: "Nachtschicht bei der Arbeit", location: "work" };
+    }
+    return { kind: "sleep", label: "Schläft zu Hause", location: "home" };
+  }
+
+  // Morning: 06:30 – 10:00
+  if (h < 10) {
+    if (child) {
+      return h < 8.4
+        ? { kind: "commute", label: "Auf dem Weg zur Schule", location: "street" }
+        : { kind: "work", label: "In der Schule", location: "work" };
+    }
+    if (workplace !== null) {
+      return h < 8.8
+        ? { kind: "commute", label: "Auf dem Weg zur Arbeit", location: "street" }
+        : { kind: "work", label: "Bei der Arbeit", location: "work" };
+    }
+    return seed % 2 === 0
+      ? { kind: "errands", label: "Erledigt Besorgungen", location: "street" }
+      : { kind: "stroll", label: "Morgenspaziergang", location: "street" };
+  }
+
+  // Daytime: 10:00 – 16:30
+  if (h < 16.5) {
+    if (child) {
+      if (h < 13.5) return { kind: "work", label: "In der Schule", location: "work" };
+      return seed % 2 === 0
+        ? { kind: "stroll", label: "Spielt im Viertel", location: "street" }
+        : { kind: "patio", label: "Spielt im Hintergarten", location: "yard" };
+    }
+    if (workplace !== null && isOnDuty(home, slot, workplace, climate)) {
+      return { kind: "work", label: "Bei der Arbeit", location: "work" };
+    }
+    const roll = seed % 4;
+    if (roll === 0) return { kind: "errands", label: "Beim Einkaufen", location: "street" };
+    if (roll === 1) return { kind: "chat", label: "Plaudert mit Nachbarn", location: "street" };
+    if (roll === 2 && !rainy) return { kind: "garden", label: "Pflegt das Hochbeet", location: "yard" };
+    return { kind: "stroll", label: "Spaziert an der Promenade", location: "street" };
+  }
+
+  // Afternoon & Evening: 16:30 – 22:00
+  if (h < 21.6) {
+    if (rainy) {
+      return seed % 3 === 0
+        ? { kind: "errands", label: "Auf dem Heimweg", location: "street" }
+        : { kind: "patio", label: "Entspannt zu Hause", location: "home" };
+    }
+    const yardRoll = seed % 10;
+    if (yardRoll < 3) return { kind: "grill", label: "Grillt im Garten", location: "yard" };
+    if (yardRoll < 5) return { kind: "patio", label: "Sitzt mit Nachbarn am Gartentisch", location: "yard" };
+    if (yardRoll < 7) return { kind: "garden", label: "Pflegt das Hochbeet", location: "yard" };
+    if (yardRoll < 9) return { kind: "evening_walk", label: "Abendspaziergang", location: "street" };
+    return { kind: "chat", label: "Plaudert am Gartenzaun", location: "street" };
+  }
+
+  // Late evening wind-down: 21:30 – 22:00
+  return seed % 3 === 0
+    ? { kind: "evening_walk", label: "Auf dem Heimweg", location: "street" }
+    : { kind: "sleep", label: "Macht sich bettfertig", location: "home" };
+}
+
+/** Look up a resident's current daily-rhythm activity for tooltips and inspectors. */
+export function residentActivityAt(city: CityState, home: number, slot: number, child: boolean): ResidentRoutine {
+  const climate = climateAt(city.tick);
+  const workplace = child || slot < 0 ? null : assignedWorkplace(city, home, slot);
+  return residentRoutine(home, slot, child, workplace, climate);
 }
 
 export function houseReport(city: CityState, home: number): Household[] {
@@ -139,6 +248,7 @@ const PED_COLORS = [0xd45a3c, 0x2f7d9a, 0x3d8a4a, 0xa85a8a, 0xe2a03a, 0x3d4a8a, 
 /** People on the sidewalk — not those currently at work (commuters may walk). */
 export function streetPedestrians(city: CityState, limit = 56): StreetPedestrian[] {
   const climate = climateAt(city.tick);
+  const h = climate.hour;
   const night = climate.isNight;
   const activity = lifeActivity(climate);
   const rainy = climate.weather === "rain";
@@ -159,6 +269,10 @@ export function streetPedestrians(city: CityState, limit = 56): StreetPedestrian
           const chance = activity > 0.7 ? 2 : night ? 4 : 3;
           if ((hash(home * 61 + member.slot * 9 + rotate) % chance) !== 0) continue;
         }
+        const routine = residentRoutine(home, member.slot, member.child, member.child || member.slot < 0 ? null : assignedWorkplace(city, home, member.slot), climate);
+        // Residents busy sleeping stay indoors; evening backyarders appear in yards too.
+        if (routine.kind === "sleep" && night) continue;
+        const streetLabel = routine.location === "street" ? routine.label : h >= 16.5 && h < 22 ? "Abendspaziergang" : h < 10 ? "Auf dem Weg zur Arbeit" : "Spaziert im Viertel";
         walkers.push({
           id: `ped-${home}-${member.name}`,
           home,
@@ -166,6 +280,8 @@ export function streetPedestrians(city: CityState, limit = 56): StreetPedestrian
           child: member.child,
           color: PED_COLORS[hash(home * 11 + member.slot + 3) % PED_COLORS.length],
           happy: houseHappiness(city, home).score >= HAPPY_SMILE,
+          activity: routine.location === "street" ? routine.kind : h >= 16.5 && h < 22 ? "evening_walk" : "stroll",
+          activityLabel: streetLabel,
         });
       }
     }

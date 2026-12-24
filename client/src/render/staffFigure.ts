@@ -178,3 +178,66 @@ export function rangerFigureParts(pose: RangerPose = "idle"): Part[] {
   );
   return parts;
 }
+
+/**
+ * 0.167: Unverwechselbarer Stadt-Polizist — dunkelblaue Polizei-Uniform, Schirmmütze mit silbernem Emblem,
+ * Brustmarke, Schulterklappen, Gürtel mit Funkgerät und Signalkelle (für Park-Streits & Stadt-Unfälle).
+ */
+export function policeFigureParts(raisedArm = false): Part[] {
+  const navy = 0x1a2c4e;
+  const darkNavy = 0x111d36;
+  const lightShirt = 0x9ec0e6;
+  const silver = 0xe4ebf2;
+  const belt = 0x1e1d22;
+  const skin = 0xe9cfa6;
+  const parts = staffFigureParts({
+    trousers: darkNavy,
+    shirt: navy,
+    shoes: 0x18181c,
+    belt,
+    skin,
+    skipArms: true,
+    hat: { kind: "cap", color: navy },
+    extra: [
+      // Helles Hemd-Dreieck & dunkle Krawatte
+      box(0, 1.13, 0.13, 0.14, 0.14, 0.025, lightShirt),
+      box(0, 1.07, 0.142, 0.045, 0.22, 0.02, darkNavy),
+      // Schulterklappen mit silbernen Streifen
+      box(-0.18, 1.2, 0, 0.11, 0.03, 0.09, silver),
+      box(0.18, 1.2, 0, 0.11, 0.03, 0.09, silver),
+      // Markante silberne Polizei-Brustmarke (Stern/Wappen)
+      ball(0.12, 1.08, 0.145, 0.048, silver),
+      box(-0.12, 1.07, 0.14, 0.09, 0.06, 0.02, 0x263f6e),
+      // Schirmmütze: weißer Randstreifen, schwarzer Lackschirm & silbernes Mützen-Emblem
+      cyl(0, 1.5, 0, 0.215, 0.045, silver),
+      box(0, 1.47, 0.19, 0.25, 0.026, 0.15, 0x14161a),
+      ball(0, 1.54, 0.20, 0.042, silver),
+      // Funkgerät am Gürtel mit Antenne
+      box(-0.25, 0.74, 0.03, 0.075, 0.14, 0.065, 0x22252b),
+      cyl(-0.25, 0.87, 0.03, 0.012, 0.14, 0x181a1e),
+      // Linker Arm (an der Seite)
+      cyl(-0.27, 0.93, 0, 0.065, 0.42, navy),
+      ball(-0.27, 0.69, 0.01, 0.065, skin),
+    ],
+  });
+  if (raisedArm) {
+    // Rechter Arm erhoben mit Polizei-Kelle (weißer Kreis mit rotem Kern)
+    parts.push(
+      cyl(0.28, 1.18, 0.14, 0.065, 0.42, navy, { rx: -1.1 }),
+      ball(0.28, 1.32, 0.34, 0.065, skin),
+      cyl(0.28, 1.48, 0.38, 0.024, 0.32, 0x2a2d34),
+      cyl(0.28, 1.72, 0.38, 0.16, 0.045, 0xf6f2e8, { rx: Math.PI / 2 }),
+      cyl(0.28, 1.72, 0.385, 0.10, 0.052, 0xd83b32, { rx: Math.PI / 2 }),
+    );
+  } else {
+    // Rechter Arm mit Kelle in der Hand
+    parts.push(
+      cyl(0.27, 0.93, 0.04, 0.065, 0.42, navy, { rx: -0.22 }),
+      ball(0.27, 0.7, 0.12, 0.065, skin),
+      cyl(0.27, 0.8, 0.24, 0.022, 0.28, 0x2a2d34, { rx: 0.7 }),
+      cyl(0.27, 0.96, 0.36, 0.14, 0.04, 0xf6f2e8, { rx: Math.PI / 2 }),
+      cyl(0.27, 0.96, 0.365, 0.088, 0.048, 0xd83b32, { rx: Math.PI / 2 }),
+    );
+  }
+  return parts;
+}

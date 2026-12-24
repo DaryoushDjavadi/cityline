@@ -123,6 +123,7 @@ import {
   isFarmAction,
   isHub,
   houseReport,
+  residentActivityAt,
   logisticsPartner,
   marketMultiplier,
   pendingAt,
@@ -830,6 +831,9 @@ export class Game {
       swim: { floor: (x, z) => this.dive?.floorAt(x, z) ?? -5, ceiling: -0.45 },
       exitLabel: "Auftauchen",
     }, "dive");
+    document.querySelector<HTMLButtonElement>("#test-accident")?.addEventListener("click", () => {
+      this.triggerCityTestAccident();
+    });
     this.walkStart = new WalkStartBanner({
       defaultLabel: "Hier starten",
       onDefault: () => this.enterWalkDefault(),
@@ -841,6 +845,11 @@ export class Game {
       else this.beginWalkStart();
     });
     this.parkView = new ParkView({
+      policeStatus: () => this.view.policeStatus(),
+      onParkPoliceCalls: (count) => {
+        this.view.setParkPoliceCalls(count);
+        this.cityFb.update(this.city, this.view.policeStatus());
+      },
       command: (zoo) => this.applyLocal({ type: "zoo", zoo }),
       sound: (cue) => playSfx(cue),
       opened: () => {
@@ -2543,6 +2552,32 @@ export class Game {
       return;
     }
     const cell = this.anchor;
+    const resident = this.view.pickResident(
+      this.camera.camera,
+      this.pointer.x,
+      this.pointer.y,
+      isCompactHud(),
+      (this.canvas.clientWidth || window.innerWidth) / Math.max(1, this.canvas.clientHeight || window.innerHeight),
+    );
+    if (resident) {
+      playSfx("click");
+      const home = cellCoords(this.city, resident.home);
+      this.hud.showInspect({
+        kind: "home",
+        kicker: resident.child ? "Kind · Tagesrhythmus" : "Bewohner · Tagesrhythmus",
+        title: resident.name,
+        stats: [
+          { icon: "people", label: "Aktivität", value: resident.activityLabel, tone: "good" },
+          { icon: "home", label: "Zuhause", value: `Feld ${home.x},${home.y}` },
+        ],
+        families: [],
+        hires: [],
+        note: null,
+        budget: null,
+        gift: null,
+      });
+      return;
+    }
     const car = this.view.pickCar(
       this.camera.camera,
       this.pointer.x,
@@ -2583,6 +2618,25 @@ export class Game {
   }
 
   /** 0.162: road cell whose only structure is a street lamp (lamps sit on the verge of road cells). */
+  /** 0.167: Trigger a city road accident for testing & focus the camera on it. */
+  private triggerCityTestAccident(): void {
+    playSfx("click");
+    const res = this.view.triggerTestAccident(this.camera.target);
+    if (!res) {
+      this.flash("Keine Straße für einen Test-Unfall gefunden.");
+      return;
+    }
+    this.camera.focusNear(res.x, res.z);
+    if (res.noStation) {
+      this.flash("Unfall ausgelöst! Keine Polizeiwache in der Stadt – Polizeiwache bauen.");
+    } else if (res.overloaded) {
+      this.flash("Unfall ausgelöst! Polizei überlastet – Streife wartet auf freie Kapazität.");
+    } else {
+      this.flash("Auto-Unfall ausgelöst – Polizeiwagen mit Blaulicht rückt aus.");
+    }
+    this.cityFb.update(this.city, this.view.policeStatus());
+  }
+
   private cellIsRoadLampOnly(index: number): boolean {
     if (index < 0 || index >= this.city.levels.length) return false;
     return (
@@ -3557,7 +3611,7 @@ export class Game {
     this.hud.setBuildUnlock(meta.progress?.rank ?? 0, this.playKind === "level");
     this.lastStats = meta.stats;
     this.life.update(this.city, meta);
-    this.cityFb.update(this.city);
+    this.cityFb.update(this.city, this.view.policeStatus());
     this.orders.update(this.city);
     this.zooView.update(this.city);
     this.parkView.update(this.city);
@@ -5335,6 +5389,7 @@ export class Game {
           education: member.educationLabel,
           job: member.child ? "kein Beruf" : member.job,
           unemployed: member.unemployed,
+          activity: residentActivityAt(this.city, index, member.slot, member.child).label,
         })),
       })),
       hires: seeking.map((adult) => ({

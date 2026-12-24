@@ -71,11 +71,16 @@ export function syncHudLayout(handles: HudLayoutHandles): void {
   root.setProperty("--topbar-left", `${Math.round(top.left)}px`);
   root.setProperty("--dock-right", `${Math.round(dockBox.right)}px`);
 
+  const questVisible = shown(quest);
+  const questRect = questVisible ? quest.getBoundingClientRect() : null;
+
   if (isCompactHud()) {
-    // Quest lives in the topbar flex flow; only publish its bottom for brief/toast.
+    // Quest lives in the topbar flex flow; publish its true bottom + stack-top so #toast never collides with #quest.
+    const compactQuestBottom = questRect ? Math.max(safeTop, Math.round(questRect.bottom)) : safeTop;
     root.setProperty("--float-left", `${Math.round(top.left + gap)}px`);
     root.setProperty("--float-top", `${safeTop}px`);
-    root.setProperty("--quest-bottom", `${Math.round(quest.getBoundingClientRect().bottom)}px`);
+    root.setProperty("--quest-bottom", `${compactQuestBottom}px`);
+    root.setProperty("--stack-top", `${questVisible ? compactQuestBottom + gap : safeTop}px`);
     return;
   }
 
@@ -83,13 +88,14 @@ export function syncHudLayout(handles: HudLayoutHandles): void {
   root.setProperty("--float-left", `${safeLeft}px`);
   root.setProperty("--float-top", `${safeTop}px`);
 
-  const questHeight = Math.max(quest.offsetHeight, quest.getBoundingClientRect().height);
-  const questBottom = safeTop + questHeight;
+  const questHeight = questVisible ? Math.max(quest.offsetHeight, questRect?.height ?? 0) : 0;
+  const questBottom = questVisible
+    ? Math.max(safeTop + questHeight, Math.round(questRect?.bottom ?? 0))
+    : safeTop;
   root.setProperty("--quest-bottom", `${Math.round(questBottom)}px`);
 
-  // Stack cursor under quest for brief/toast (CSS consumes --stack-top).
-  // Brief and toast share the slot under the quest (only one is typically visible).
-  root.setProperty("--stack-top", `${Math.round(questBottom + gap)}px`);
+  // Stack cursor strictly under quest for brief/toast (CSS consumes --stack-top).
+  root.setProperty("--stack-top", `${Math.round(questVisible ? questBottom + gap : safeTop)}px`);
 }
 
 /** Observe anchors/panels and keep safe-area vars fresh. */

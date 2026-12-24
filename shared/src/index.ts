@@ -37,3 +37,4 @@ export * from "./walk.ts";
 export * from "./harborLayout.ts";
 export * from "./saveGuard.ts";
 export * from "./monorail.ts";
+export * from "./police.ts";

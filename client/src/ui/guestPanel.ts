@@ -10,7 +10,18 @@ import type { Cue } from "../audio/sfx.ts";
 
 const euro = new Intl.NumberFormat("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
+export interface BrawlPanelState {
+  brawlId: number;
+  participants: number;
+  hasPoliceStation: boolean;
+  policeOverloaded: boolean;
+  policeDispatched: boolean;
+  policeArrived: boolean;
+}
+
 export interface GuestPanelHooks {
+  calmBrawl?: (brawlId: number) => void;
+  callPolice?: (brawlId: number) => void;
   sound: (cue: Cue) => void;
   /** Camera follows the guest (true) or stops (false). */
   follow: (on: boolean) => void;
@@ -30,6 +41,7 @@ export class GuestPanel {
   private mini = false;
   /** While following: first-person view from the visitor's eyes. */
   private egoOn = false;
+  private brawl: BrawlPanelState | null = null;
   private last = "";
   private lastAt = 0;
 
@@ -84,7 +96,8 @@ export class GuestPanel {
   }
 
   /** Called every frame with the live walker (undefined once they left); redraws a few times a second. */
-  update(walker: Walker | undefined, ctx: GuestContext, now: number): void {
+  update(walker: Walker | undefined, ctx: GuestContext, now: number, brawl: BrawlPanelState | null = null): void {
+    this.brawl = brawl;
     if (!this.open) return;
     if (!walker) {
       this.render(null, ctx);
@@ -115,7 +128,36 @@ export class GuestPanel {
       const ride = walker.ride !== undefined ? ctx.rideName(walker.ride) : undefined;
       const mins = Math.floor(walker.age / 60);
       const time = mins >= 1 ? `${mins} Min.` : `${Math.round(walker.age)} Sek.`;
+      const b = this.brawl;
+      const policeDisabled = !b || !b.hasPoliceStation || b.policeOverloaded || b.policeDispatched;
+      const policeLabel = !b
+        ? "Polizei rufen"
+        : b.policeDispatched
+          ? b.policeArrived ? "Polizei schlichtet" : "Polizei unterwegs"
+          : !b.hasPoliceStation
+            ? "Keine Polizeiwache"
+            : b.policeOverloaded
+              ? "Polizei überlastet"
+              : "Polizei rufen";
+      const brawlNote = !b
+        ? ""
+        : !b.hasPoliceStation
+          ? '<p class="gp-brawl-note">Keine Polizeiwache in der Stadt – baue eine Polizeiwache oder schlichte direkt.</p>'
+          : b.policeOverloaded && !b.policeDispatched
+            ? '<p class="gp-brawl-note">Alle Polizeistreifen sind im Einsatz – weitere Polizeiwache bauen.</p>'
+            : b.policeDispatched
+              ? '<p class="gp-brawl-note">Stadt-Polizist eilt zum Streit und greift ein.</p>'
+              : "";
+      const brawlBox = b
+        ? '<div class="gp-brawl-box" data-brawl="' + b.brawlId + '">'
+          + '<div class="gp-brawl-head">Streit im Park · ' + b.participants + ' Besucher</div>'
+          + '<div class="gp-brawl-actions">'
+          + '<button type="button" class="gp-brawl-act calm" data-act="gp-calm" data-brawl="' + b.brawlId + '">Schlichten</button>'
+          + '<button type="button" class="gp-brawl-act police" data-act="gp-police" data-brawl="' + b.brawlId + '"' + (policeDisabled ? " disabled" : "") + '>' + policeLabel + '</button>'
+          + '</div>' + brawlNote + '</div>'
+        : "";
       const status = `
+        ${brawlBox}
         <div class="gp-bars">
           ${this.bar("Glücklich", walker.happy, true)}
           ${this.bar("Hunger", walker.hunger, false)}
@@ -194,6 +236,18 @@ export class GuestPanel {
       this.hooks.sound("click");
     } else if (act === "gp-min") {
       this.setMini(true);
+      this.hooks.sound("click");
+    } else if (act === "gp-calm") {
+      const bid = Number(target.dataset.brawl ?? -1);
+      if (bid > 0) this.hooks.calmBrawl?.(bid);
+      this.last = "";
+      this.lastAt = 0;
+      this.hooks.sound("click");
+    } else if (act === "gp-police") {
+      const bid = Number(target.dataset.brawl ?? -1);
+      if (bid > 0) this.hooks.callPolice?.(bid);
+      this.last = "";
+      this.lastAt = 0;
       this.hooks.sound("click");
     } else if (act === "gp-ego") {
       this.egoOn = !this.egoOn;

@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.167.0",
+    at: "24. Dez 2026, 14:53 Uhr",
+    title: "Lebendige Stadt, Polizei-Einsätze & Personal-Overhaul",
+    items: [
+      "Tagesrhythmus & Gartenleben: Bewohner gehen morgens zur Arbeit/Schule und grillen, gärtnern oder plaudern abends mit Rauch & Glut im Garten (anklickbar im Inspector).",
+      "Autounfälle & 3D-Polizei: Seltene Unfälle (+ „Unfall testen“) mit Blaulicht-Streifenwagen, Stau und Warnung bei fehlender oder überlasteter Polizeiwache.",
+      "Park-Streitereien & Personal: 3D-Schlägereien (+ „Streit testen“) mit Schlichten/Polizei rufen, klarere 3D-Uniformen für Putzkraft, Mechaniker & Künstler sowie auf Wegen patrouillierende Ranger.",
+      "Nacht- & Fahrgeschäft-Feinschliff: Besseres Mondlicht, ruhige unbesetzte Autoscooter mit tief im Cockpit sitzenden Fahrern und korrigiertes Toast-Layout.",
+    ],
+  },
+  {
     version: "0.166.0",
     at: "24. Dez 2026, 14:20 Uhr",
     title: "Hinterhöfe, schärferes Anti-Aliasing, Park-Feinschliff, schlauere NPCs & Autoscooter-Physik",

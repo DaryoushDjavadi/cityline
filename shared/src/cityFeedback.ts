@@ -19,6 +19,7 @@ import { cellCoords, cellIndex, inBounds } from "./grid.ts";
 import { cityMetrics } from "./progress.ts";
 import { computeStats } from "./sim.ts";
 import { ServiceKind, Zone, type CityState } from "./types.ts";
+import type { PoliceIncidentStatus } from "./police.ts";
 
 const FIRST = ["Mara", "Jonas", "Lea", "Emil", "Nora", "Theo", "Mila", "Anton", "Frieda", "Luis", "Ida", "Mats", "Greta", "Paul", "Hanna", "Oskar", "Clara", "Finn", "Lotte", "Max"];
 const LAST = "ABCDEFGHJKLMNPRSTWZ";
@@ -155,7 +156,7 @@ function neighborSpot(city: CityState, around: number): { cell: number; yaw: num
 }
 
 /** Resident feedback for a city. Empty when nobody lives there yet. */
-export function cityFeedback(city: CityState): FbReport {
+export function cityFeedback(city: CityState, policeStatus?: PoliceIncidentStatus): FbReport {
   const metrics = cityMetrics(city);
   const stats = computeStats(city);
   const population = stats.population;
@@ -170,7 +171,37 @@ export function cityFeedback(city: CityState): FbReport {
   const mood = metrics.mood;
   const gate = roadTarget(city) ?? homeTarget(city);
 
-  if (stats.powerCapacity === 0) {
+  if (policeStatus?.noStation) {
+    add({
+      topic: "police_shortage",
+      title: "Polizei",
+      subject: "missing",
+      category: "beschwerde",
+      icon: "sad",
+      people: people(0.18),
+      target: gate,
+      say: [
+        "Keine Polizeiwache in der Stadt: Vorfall wartet auf Hilfe – Polizeiwache bauen!",
+        "Unfall und Streit ohne Streife – wir brauchen dringend eine Polizeiwache.",
+      ],
+    });
+  } else if (policeStatus?.overloaded) {
+    add({
+      topic: "police_shortage",
+      title: "Polizei",
+      subject: "overloaded",
+      category: "beschwerde",
+      icon: "sad",
+      people: people(0.16),
+      target: serviceTarget(city, ServiceKind.Police) ?? gate,
+      say: [
+        "Zu wenig Polizei: Einsatz wartet auf freie Streife – weitere Polizeiwache bauen.",
+        "Alle Polizeistreifen sind gebunden – eine weitere Wache würde die Stadt entlasten.",
+      ],
+    });
+  }
+
+    if (stats.powerCapacity === 0) {
     add({
       topic: "power",
       title: "Strom",
