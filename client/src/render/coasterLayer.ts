@@ -511,8 +511,16 @@ export interface RidePose {
 export class CoasterLayer {
   private readonly track: THREE.Mesh;
   private readonly cars: THREE.InstancedMesh;
-  /** Riders in cars: one instanced mesh per head count (1…4) so cars can be part full. */
+  /** Legacy fallback riders (used only until Quaternius visitor models finish loading). */
   private readonly riders: THREE.InstancedMesh[] = [];
+  /** 0.171: High-detail seated visitor models in coaster cars (same GLB models as walking guests). */
+  private externalRiderMeshes: THREE.InstancedMesh[] = [];
+  private readonly riderSeatMat = new THREE.Matrix4();
+  private readonly riderLocalMat = new THREE.Matrix4();
+  private readonly riderScaleVec = new THREE.Vector3(0.62, 0.62, 0.62);
+  private readonly riderPosVec = new THREE.Vector3();
+  private readonly riderQuat = new THREE.Quaternion();
+  private readonly matRef: THREE.Material;
   /** Called when a train pulls into the station (riders get off, the next ones board). */
   onDock: ((id: number) => void) | null = null;
   /** How many people sit in the train (undefined = full train, no queue line). */
@@ -554,6 +562,7 @@ export class CoasterLayer {
   private readonly seatZ = new THREE.Vector3();
 
   constructor(private readonly scene: THREE.Scene, material: THREE.Material, low: boolean) {
+    this.matRef = material;
     this.track = new THREE.Mesh(new THREE.BufferGeometry(), material);
     this.track.castShadow = !low;
     this.track.receiveShadow = true;
@@ -961,6 +970,27 @@ export class CoasterLayer {
     return false;
   }
 
+  /** 0.171: Use the exact same seated Quaternius visitor models inside coaster cars as outside on the paths. */
+  setRiderGeometries(geometries: THREE.BufferGeometry[]): void {
+    const valid = geometries.filter(Boolean);
+    if (valid.length === 0 || this.externalRiderMeshes.length > 0) return;
+    const cap = Math.max(32, Math.ceil((CAR_CAP * 4) / valid.length) + 16);
+    for (const geo of valid) {
+      const mesh = new THREE.InstancedMesh(geo, this.matRef, cap);
+      mesh.count = 0;
+      mesh.visible = false;
+      mesh.frustumCulled = false;
+      mesh.castShadow = false;
+      mesh.receiveShadow = false;
+      this.scene.add(mesh);
+      this.externalRiderMeshes.push(mesh);
+    }
+    for (const legacy of this.riders) {
+      legacy.count = 0;
+      legacy.visible = false;
+    }
+  }
+
   /** Station placements for warm night lighting in ParkNightLights. */
   stationSpots(): { x: number; z: number; fx: number; fz: number; length: number }[] {
     return this.stations;
@@ -1030,7 +1060,9 @@ export class CoasterLayer {
   paintTrains(): void {
     let n = 0;
     let hl = 0;
+    const useExt = this.externalRiderMeshes.length > 0;
     const r = [0, 0, 0, 0];
+    const extCounts = useExt ? this.externalRiderMeshes.map(() => 0) : null;
     for (const [id, train] of this.trains) {
       const path = train.path;
       if (!path.closed || path.points.length < 2) continue;
@@ -1053,21 +1085,56 @@ export class CoasterLayer {
         }
         const here = Math.min(4, Math.max(0, seated - k * 4));
         if (here > 0 && !(k === 0 && id === this.riding)) {
-          const mesh = this.riders[here - 1];
-          mesh.setMatrixAt(r[here - 1], this.m);
-          mesh.setColorAt(r[here - 1], this.color.setHex(0xffffff));
-          r[here - 1] += 1;
+          if (useExt && extCounts) {
+            const countLooks = this.externalRiderMeshes.length;
+            for (let s = 0; s < here; s += 1) {
+              const [sx, sz] = SEAT_LOCAL[s]!;
+              const lookIdx = Math.abs(id * 7 + k * 5 + s) % countLooks;
+              const mesh = this.externalRiderMeshes[lookIdx]!;
+              const idx = extCounts[lookIdx]!;
+              if (idx >= mesh.instanceMatrix.count) continue;
+              // Feet tucked inside car hull (y = 0.18), hips rest directly on seat cushion (y = 0.43)
+              this.riderPosVec.set(sx, 0.18, sz + 0.04);
+              this.riderLocalMat.compose(this.riderPosVec, this.riderQuat, this.riderScaleVec);
+              this.riderSeatMat.multiplyMatrices(this.m, this.riderLocalMat);
+              mesh.setMatrixAt(idx, this.riderSeatMat);
+              mesh.setColorAt(idx, this.color.setHex(0xffffff));
+              extCounts[lookIdx] = idx + 1;
+            }
+          } else {
+            const mesh = this.riders[here - 1]!;
+            mesh.setMatrixAt(r[here - 1], this.m);
+            mesh.setColorAt(r[here - 1], this.color.setHex(0xffffff));
+            r[here - 1] += 1;
+          }
         }
       }
     }
     this.cars.count = n;
+    this.cars.visible = n > 0;
     this.cars.instanceMatrix.needsUpdate = true;
     if (this.cars.instanceColor) this.cars.instanceColor.needsUpdate = true;
-    this.riders.forEach((mesh, k) => {
-      mesh.count = r[k];
-      mesh.instanceMatrix.needsUpdate = true;
-      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-    });
+    if (useExt && extCounts) {
+      for (let i = 0; i < this.externalRiderMeshes.length; i += 1) {
+        const mesh = this.externalRiderMeshes[i]!;
+        const c = extCounts[i]!;
+        mesh.count = c;
+        mesh.visible = c > 0;
+        if (c > 0) {
+          mesh.instanceMatrix.needsUpdate = true;
+          if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+        }
+      }
+    } else {
+      this.riders.forEach((mesh, k) => {
+        mesh.count = r[k];
+        mesh.visible = r[k] > 0;
+        if (r[k] > 0) {
+          mesh.instanceMatrix.needsUpdate = true;
+          if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+        }
+      });
+    }
     const hlAttr = this.headlights.geometry.getAttribute("position") as THREE.BufferAttribute;
     hlAttr.needsUpdate = true;
     this.headlights.geometry.setDrawRange(0, hl);
@@ -1247,7 +1314,9 @@ export class CoasterLayer {
     return {
       trains: this.trains.size,
       cars: this.cars.count,
-      riders: this.riders.reduce((sum, mesh) => sum + mesh.count, 0),
+      riders: this.externalRiderMeshes.length > 0
+        ? this.externalRiderMeshes.reduce((sum, mesh) => sum + mesh.count, 0)
+        : this.riders.reduce((sum, mesh) => sum + mesh.count, 0),
       moving: [...this.trains.values()].filter((train) => train.speed > 0).length,
     };
   }
@@ -1397,7 +1466,9 @@ export class CoasterLayer {
     this.setPlayerRiders([]);
     this.track.geometry.dispose();
     this.preview.geometry.dispose();
-    this.scene.remove(this.track, this.cars, ...this.riders, this.preview, this.marker, this.stationGhost, this.signs, this.playersRoot, this.headlights);
+    this.scene.remove(this.track, this.cars, ...this.riders, ...this.externalRiderMeshes, this.preview, this.marker, this.stationGhost, this.signs, this.playersRoot, this.headlights);
+    for (const m of this.externalRiderMeshes) m.dispose();
+    this.externalRiderMeshes = [];
     this.headlights.geometry.dispose();
     this.headlightMat.dispose();
     this.signKey = "";

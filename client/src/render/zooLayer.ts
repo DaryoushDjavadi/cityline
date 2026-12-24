@@ -459,7 +459,7 @@ export class ZooLayer {
         this.dummy.position.set(kx, site.y + 0.27 + bob, kz);
         this.dummy.rotation.order = "YXZ";
         this.dummy.rotation.set(pitch, heading, roll);
-        this.dummy.scale.setScalar(0.86);
+        this.dummy.scale.setScalar(0.96);
         const pose: RangerPose = walking
           ? (stride % 1) < 0.5
             ? "walkL"

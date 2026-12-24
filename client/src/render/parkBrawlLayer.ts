@@ -350,7 +350,7 @@ export class ParkBrawlLayer {
 
     const policeGroup = new THREE.Group();
     const mesh = new THREE.Mesh(this.policeGeo, this.mat);
-    mesh.scale.setScalar(1.14);
+    mesh.scale.setScalar(1.0);
     policeGroup.add(mesh);
     policeGroup.position.set(route[0]!.x, WALK_Y, route[0]!.z);
     this.group.add(policeGroup);

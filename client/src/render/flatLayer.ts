@@ -87,9 +87,9 @@ function carouselParts(): { base: Part[]; spin: Part[] } {
     cyl(0, 0.52, 0, 0.49, 0.07, GOLD),
     cyl(0, 0.88, 0, 0.49, 0.07, GOLD),
     cyl(0, 1.12, 0, 0.4, 0.14, CREAM),
-    cyl(0, 1.56, 0, 0.3, 0.82, CREAM),
-    cyl(0, 1.38, 0, 0.34, 0.06, GOLD),
-    cyl(0, 1.84, 0, 0.35, 0.08, GOLD),
+    cyl(0, 1.92, 0, 0.3, 1.54, CREAM),
+    cyl(0, 1.58, 0, 0.34, 0.06, GOLD),
+    cyl(0, 2.56, 0, 0.35, 0.08, GOLD),
     box(0, 0.16, 1.86, 0.96, 0.12, 0.36, WOOD),
     box(0, 0.24, 1.78, 0.86, 0.06, 0.24, WOOD_LIGHT),
     cyl(-0.48, 0.92, 1.82, 0.04, 1.56, IRON),
@@ -112,23 +112,23 @@ function carouselParts(): { base: Part[]; spin: Part[] } {
     cyl(0, 0.32, 0, 1.7, 0.07, WOOD_LIGHT),
     cyl(0, 0.36, 0, 1.58, 0.02, 0x2c6a4a),
     cyl(0, 0.372, 0, 1.18, 0.015, WOOD_LIGHT),
-    cyl(0, 2.08, 0, 1.9, 0.24, CRIMSON),
-    cyl(0, 2.21, 0, 1.95, 0.06, GOLD),
-    cyl(0, 1.95, 0, 1.93, 0.05, GOLD),
-    { shape: "cone", x: 0, y: 2.66, z: 0, sx: 1.94, sy: 0.88, sz: 1.94, color: RED },
-    { shape: "cone", x: 0, y: 2.67, z: 0, sx: 1.82, sy: 0.84, sz: 1.82, color: CREAM, ry: Math.PI / 8 },
-    cyl(0, 3.12, 0, 0.26, 0.16, GOLD),
-    cyl(0, 3.24, 0, 0.18, 0.12, RED),
-    { shape: "cone", x: 0, y: 3.5, z: 0, sx: 0.13, sy: 0.44, sz: 0.13, color: GOLD },
-    ball(0, 3.74, 0, 0.08, CREAM),
+    cyl(0, 2.80, 0, 1.9, 0.24, CRIMSON),
+    cyl(0, 2.93, 0, 1.95, 0.06, GOLD),
+    cyl(0, 2.67, 0, 1.93, 0.05, GOLD),
+    { shape: "cone", x: 0, y: 3.38, z: 0, sx: 1.94, sy: 0.88, sz: 1.94, color: RED },
+    { shape: "cone", x: 0, y: 3.39, z: 0, sx: 1.82, sy: 0.84, sz: 1.82, color: CREAM, ry: Math.PI / 8 },
+    cyl(0, 3.84, 0, 0.26, 0.16, GOLD),
+    cyl(0, 3.96, 0, 0.18, 0.12, RED),
+    { shape: "cone", x: 0, y: 4.22, z: 0, sx: 0.13, sy: 0.44, sz: 0.13, color: GOLD },
+    ball(0, 4.46, 0, 0.08, CREAM),
   ];
   for (let i = 0; i < 16; i += 1) {
     const a = (i / 16) * Math.PI * 2;
     const sx = Math.sin(a) * 1.91;
     const sz = Math.cos(a) * 1.91;
-    spin.push(box(sx, 1.92, sz, 0.22, 0.1, 0.05, i % 2 === 0 ? CREAM : GOLD, { ry: a }));
+    spin.push(box(sx, 2.64, sz, 0.22, 0.1, 0.05, i % 2 === 0 ? CREAM : GOLD, { ry: a }));
     if (i % 2 === 0) {
-      spin.push(box(Math.sin(a) * 0.96, 2.62, Math.cos(a) * 0.96, 0.05, 0.05, 1.92, GOLD, { ry: a, rx: 0.43 }));
+      spin.push(box(Math.sin(a) * 0.96, 3.34, Math.cos(a) * 0.96, 0.05, 0.05, 1.92, GOLD, { ry: a, rx: 0.43 }));
     }
   }
   const horses = [0xf7f2e8, 0xc8884e, 0x3b3530, 0xe8c492, 0xf5efe6, 0x9c5a34, 0xd8a86a, 0x4b423c];
@@ -136,26 +136,26 @@ function carouselParts(): { base: Part[]; spin: Part[] } {
   const saddles = [RED, BLUE, GOLD, 0x38984c, 0xd8488a, 0xe87a2e, TEAL, 0x8648b8];
   for (let i = 0; i < 8; i += 1) {
     const a = (i / 8) * Math.PI * 2;
-    const r = i % 2 === 0 ? 1.26 : 1.02;
+    const r = i % 2 === 0 ? 1.28 : 1.02;
     const x = Math.sin(a) * r;
     const z = Math.cos(a) * r;
-    const hY = i % 2 === 0 ? 0.92 : 0.74;
+    const hY = i % 2 === 0 ? 1.04 : 0.88;
     const tangent = a + Math.PI / 2;
     const fx = Math.cos(a);
     const fz = -Math.sin(a);
-    spin.push(cyl(x, 1.18, z, 0.032, 1.66, GOLD));
+    spin.push(cyl(x, 1.52, z, 0.032, 2.34, GOLD));
     spin.push(ball(x, 0.4, z, 0.055, BRASS));
-    spin.push(box(x, hY, z, 0.2, 0.2, 0.46, horses[i]!, { ry: tangent }));
-    spin.push(ball(x + fx * 0.14, hY + 0.02, z + fz * 0.14, 0.11, horses[i]!));
-    spin.push(ball(x - fx * 0.14, hY + 0.02, z - fz * 0.14, 0.11, horses[i]!));
-    spin.push(box(x, hY + 0.08, z, 0.23, 0.09, 0.22, saddles[i]!, { ry: tangent }));
-    spin.push(box(x, hY + 0.12, z, 0.24, 0.03, 0.18, GOLD, { ry: tangent }));
-    spin.push(box(x + fx * 0.19, hY + 0.18, z + fz * 0.19, 0.11, 0.26, 0.13, horses[i]!, { ry: tangent, rx: 0.35 }));
-    spin.push(box(x + fx * 0.15, hY + 0.21, z + fz * 0.15, 0.05, 0.22, 0.08, manes[i]!, { ry: tangent, rx: 0.35 }));
-    spin.push(box(x + fx * 0.26, hY + 0.29, z + fz * 0.26, 0.1, 0.11, 0.19, horses[i]!, { ry: tangent, rx: -0.2 }));
-    spin.push(box(x - fx * 0.25, hY - 0.04, z - fz * 0.25, 0.06, 0.2, 0.07, manes[i]!, { ry: tangent, rx: -0.45 }));
-    spin.push(cyl(x + fx * 0.16, hY - 0.15, z + fz * 0.16, 0.032, 0.24, horses[i]!, { rx: -0.35 }));
-    spin.push(cyl(x - fx * 0.16, hY - 0.15, z - fz * 0.16, 0.032, 0.24, horses[i]!, { rx: 0.3 }));
+    spin.push(box(x, hY, z, 0.25, 0.25, 0.58, horses[i]!, { ry: tangent }));
+    spin.push(ball(x + fx * 0.19, hY + 0.02, z + fz * 0.19, 0.135, horses[i]!));
+    spin.push(ball(x - fx * 0.19, hY + 0.02, z - fz * 0.19, 0.135, horses[i]!));
+    spin.push(box(x, hY + 0.10, z, 0.28, 0.10, 0.27, saddles[i]!, { ry: tangent }));
+    spin.push(box(x, hY + 0.15, z, 0.29, 0.03, 0.22, GOLD, { ry: tangent }));
+    spin.push(box(x + fx * 0.24, hY + 0.22, z + fz * 0.24, 0.13, 0.32, 0.15, horses[i]!, { ry: tangent, rx: 0.35 }));
+    spin.push(box(x + fx * 0.19, hY + 0.25, z + fz * 0.19, 0.06, 0.26, 0.10, manes[i]!, { ry: tangent, rx: 0.35 }));
+    spin.push(box(x + fx * 0.32, hY + 0.35, z + fz * 0.32, 0.12, 0.13, 0.23, horses[i]!, { ry: tangent, rx: -0.2 }));
+    spin.push(box(x - fx * 0.31, hY - 0.04, z - fz * 0.31, 0.07, 0.24, 0.08, manes[i]!, { ry: tangent, rx: -0.45 }));
+    spin.push(cyl(x + fx * 0.20, hY - 0.19, z + fz * 0.20, 0.038, 0.30, horses[i]!, { rx: -0.35 }));
+    spin.push(cyl(x - fx * 0.20, hY - 0.19, z - fz * 0.20, 0.038, 0.30, horses[i]!, { rx: 0.3 }));
   }
   return { base, spin };
 }
@@ -163,25 +163,25 @@ function carouselParts(): { base: Part[]; spin: Part[] } {
 /** Open-sided panoramic Ferris wheel gondola (counter-rotated upright in FlatLayer.step). */
 function wheelGondolaGeometry(color: number): THREE.BufferGeometry {
   const parts: Part[] = [
-    cyl(0, 0, 0, 0.042, 0.5, GOLD, { rx: Math.PI / 2 }),
-    box(0, -0.09, 0.2, 0.045, 0.18, 0.045, IRON),
-    box(0, -0.09, -0.2, 0.045, 0.18, 0.045, IRON),
-    box(0, -0.18, 0, 0.44, 0.055, 0.48, CREAM),
-    box(0, -0.145, 0, 0.34, 0.04, 0.38, color),
-    box(0, -0.21, 0.23, 0.45, 0.03, 0.03, GOLD),
-    box(0, -0.21, -0.23, 0.45, 0.03, 0.03, GOLD),
-    cyl(-0.18, -0.44, 0.19, 0.018, 0.48, IRON),
-    cyl(0.18, -0.44, 0.19, 0.018, 0.48, IRON),
-    cyl(-0.18, -0.44, -0.19, 0.018, 0.48, IRON),
-    cyl(0.18, -0.44, -0.19, 0.018, 0.48, IRON),
-    box(0, -0.68, 0, 0.42, 0.06, 0.44, WOOD_DARK),
-    box(0, -0.59, 0.2, 0.42, 0.14, 0.04, color),
-    box(0, -0.59, -0.2, 0.42, 0.14, 0.04, color),
-    box(-0.2, -0.59, 0, 0.04, 0.14, 0.42, color),
-    box(0.2, -0.59, 0, 0.04, 0.14, 0.42, color),
-    box(0, -0.51, 0.2, 0.43, 0.025, 0.03, GOLD),
-    box(0, -0.51, -0.2, 0.43, 0.025, 0.03, GOLD),
-    box(0, -0.62, 0, 0.34, 0.05, 0.22, WOOD_LIGHT),
+    cyl(0, 0.18, 0, 0.042, 0.54, GOLD, { rx: Math.PI / 2 }),
+    box(0, 0.14, 0.24, 0.045, 0.14, 0.045, IRON),
+    box(0, 0.14, -0.24, 0.045, 0.14, 0.045, IRON),
+    box(0, 0.10, 0, 0.56, 0.055, 0.58, CREAM),
+    box(0, 0.135, 0, 0.44, 0.04, 0.46, color),
+    box(0, 0.07, 0.28, 0.58, 0.03, 0.03, GOLD),
+    box(0, 0.07, -0.28, 0.58, 0.03, 0.03, GOLD),
+    cyl(-0.24, -0.37, 0.24, 0.018, 0.94, IRON),
+    cyl(0.24, -0.37, 0.24, 0.018, 0.94, IRON),
+    cyl(-0.24, -0.37, -0.24, 0.018, 0.94, IRON),
+    cyl(0.24, -0.37, -0.24, 0.018, 0.94, IRON),
+    box(0, -0.84, 0, 0.54, 0.06, 0.54, WOOD_DARK),
+    box(0, -0.70, 0.25, 0.54, 0.24, 0.04, color),
+    box(0, -0.70, -0.25, 0.54, 0.24, 0.04, color),
+    box(-0.25, -0.70, 0, 0.04, 0.24, 0.52, color),
+    box(0.25, -0.70, 0, 0.04, 0.24, 0.52, color),
+    box(0, -0.57, 0.25, 0.56, 0.025, 0.03, GOLD),
+    box(0, -0.57, -0.25, 0.56, 0.025, 0.03, GOLD),
+    box(0, -0.60, 0, 0.46, 0.05, 0.28, WOOD_LIGHT),
   ];
   return compose(parts);
 }
@@ -202,19 +202,19 @@ function wheelParts(): { base: Part[]; spin: Part[] } {
     box(1.05, 0.2, 0.42, 0.32, 0.22, 0.28, STEEL),
     box(-1.05, 0.2, -0.42, 0.32, 0.22, 0.28, STEEL),
     box(1.05, 0.2, -0.42, 0.32, 0.22, 0.28, STEEL),
-    box(-0.58, 1.32, 0.42, 0.13, 2.45, 0.13, IRON, { rz: 0.36 }),
-    box(0.58, 1.32, 0.42, 0.13, 2.45, 0.13, IRON, { rz: -0.36 }),
-    box(-0.58, 1.32, -0.42, 0.13, 2.45, 0.13, IRON, { rz: 0.36 }),
-    box(0.58, 1.32, -0.42, 0.13, 2.45, 0.13, IRON, { rz: -0.36 }),
+    box(-0.58, 1.46, 0.42, 0.13, 2.74, 0.13, IRON, { rz: 0.34 }),
+    box(0.58, 1.46, 0.42, 0.13, 2.74, 0.13, IRON, { rz: -0.34 }),
+    box(-0.58, 1.46, -0.42, 0.13, 2.74, 0.13, IRON, { rz: 0.34 }),
+    box(0.58, 1.46, -0.42, 0.13, 2.74, 0.13, IRON, { rz: -0.34 }),
     box(0, 1.05, 0.42, 1.32, 0.07, 0.07, IRON),
     box(0, 1.05, -0.42, 1.32, 0.07, 0.07, IRON),
     box(0, 1.78, 0.42, 0.72, 0.06, 0.06, GOLD),
     box(0, 1.78, -0.42, 0.72, 0.06, 0.06, GOLD),
     box(-0.82, 0.78, 0, 0.07, 0.07, 0.84, IRON),
     box(0.82, 0.78, 0, 0.07, 0.07, 0.84, IRON),
-    cyl(0, 2.48, 0, 0.12, 1.04, STEEL_LIGHT, { rx: Math.PI / 2 }),
-    cyl(0, 2.48, 0.46, 0.21, 0.12, GOLD, { rx: Math.PI / 2 }),
-    cyl(0, 2.48, -0.46, 0.21, 0.12, GOLD, { rx: Math.PI / 2 }),
+    cyl(0, 2.76, 0, 0.12, 1.04, STEEL_LIGHT, { rx: Math.PI / 2 }),
+    cyl(0, 2.76, 0.46, 0.21, 0.12, GOLD, { rx: Math.PI / 2 }),
+    cyl(0, 2.76, -0.46, 0.21, 0.12, GOLD, { rx: Math.PI / 2 }),
   ];
 
   // Open-spoke truss wheel: genuinely HOLLOW double polygonal rings (NO solid blue disc!)
@@ -251,23 +251,32 @@ function wheelParts(): { base: Part[]; spin: Part[] } {
   return { base, spin };
 }
 
-/** Single retro bumper car geometry (open cockpit so the real seated rider is 100% visible!). */
+/** Single retro bumper car geometry — realistically scaled for human seated riders! */
 function bumperCarGeometry(color: number): THREE.BufferGeometry {
   const parts: Part[] = [
-    box(0, 0.08, 0, 0.56, 0.11, 0.38, 0x22262c),
-    box(0, 0.19, 0, 0.48, 0.13, 0.32, color),
-    box(0.14, 0.23, 0, 0.2, 0.09, 0.28, color),
-    box(0, 0.21, 0.165, 0.36, 0.035, 0.015, CREAM),
-    box(0, 0.21, -0.165, 0.36, 0.035, 0.015, CREAM),
-    box(0.25, 0.12, 0, 0.07, 0.08, 0.34, CREAM),
-    box(-0.25, 0.12, 0, 0.07, 0.08, 0.34, CREAM),
-    ball(0.25, 0.22, 0.1, 0.04, 0xfff0b0),
-    ball(0.25, 0.22, -0.1, 0.04, 0xfff0b0),
-    box(-0.14, 0.32, 0, 0.08, 0.18, 0.24, CREAM),
-    box(0.08, 0.31, 0, 0.04, 0.1, 0.22, 0x8ec8ea, { rz: -0.3 }),
-    cyl(0.03, 0.3, 0, 0.055, 0.02, 0x262a30, { rz: 0.7 }),
-    cyl(-0.22, 1.12, 0, 0.018, 1.92, 0xd8dee4),
-    ball(-0.22, 2.06, 0, 0.042, GOLD),
+    // Heavy rubber bumper ring around the full perimeter
+    box(0, 0.10, 0, 0.88, 0.15, 0.60, 0x22262c),
+    // Sculpted lower hull & side walls around the open cockpit
+    box(0, 0.25, 0, 0.78, 0.19, 0.50, color),
+    box(0.24, 0.33, 0, 0.30, 0.14, 0.46, color),
+    // Side chrome trim strips
+    box(0, 0.28, 0.258, 0.62, 0.045, 0.02, CREAM),
+    box(0, 0.28, -0.258, 0.62, 0.045, 0.02, CREAM),
+    // Front & rear chrome bumper guards + headlights
+    box(0.41, 0.15, 0, 0.09, 0.11, 0.52, CREAM),
+    box(-0.41, 0.15, 0, 0.09, 0.11, 0.52, CREAM),
+    ball(0.40, 0.31, 0.15, 0.052, 0xfff0b0),
+    ball(0.40, 0.31, -0.15, 0.052, 0xfff0b0),
+    // Contoured seat cushion & tall padded backrest behind driver
+    box(-0.08, 0.33, 0, 0.36, 0.07, 0.40, 0x3b3530),
+    box(-0.27, 0.52, 0, 0.10, 0.34, 0.42, CREAM),
+    // Windshield & steering column + wheel in front of driver
+    box(0.18, 0.46, 0, 0.05, 0.14, 0.38, 0x8ec8ea, { rz: -0.32 }),
+    cyl(0.12, 0.44, 0, 0.022, 0.22, 0x262a30, { rz: -0.55 }),
+    cyl(0.06, 0.53, 0, 0.085, 0.025, 0x262a30, { rz: 0.7 }),
+    // Power pole reaching the overhead ceiling grid (y = 2.86 world = 2.44 local)
+    cyl(-0.35, 1.32, 0, 0.02, 2.26, 0xd8dee4),
+    ball(-0.35, 2.44, 0, 0.048, GOLD),
   ];
   return compose(parts);
 }
@@ -287,30 +296,30 @@ function bumperParts(): { base: Part[]; spin: Part[] } {
     ...([-1, 1] as const).flatMap((sx) =>
       ([-1, 1] as const).flatMap((sz) => [
         box(sx * 1.66, 0.22, sz * 1.66, 0.26, 0.24, 0.26, STEEL),
-        cyl(sx * 1.66, 1.4, sz * 1.66, 0.075, 2.38, IRON),
-        cyl(sx * 1.66, 2.52, sz * 1.66, 0.12, 0.12, GOLD),
-        ball(sx * 1.66, 2.74, sz * 1.66, 0.11, GOLD),
+        cyl(sx * 1.66, 1.59, sz * 1.66, 0.075, 2.76, IRON),
+        cyl(sx * 1.66, 2.90, sz * 1.66, 0.12, 0.12, GOLD),
+        ball(sx * 1.66, 3.12, sz * 1.66, 0.11, GOLD),
       ]),
     ),
-    box(0, 2.48, 1.66, 3.48, 0.3, 0.14, CRIMSON),
-    box(0, 2.48, -1.66, 3.48, 0.3, 0.14, CRIMSON),
-    box(1.66, 2.48, 0, 0.14, 0.3, 3.48, CRIMSON),
-    box(-1.66, 2.48, 0, 0.14, 0.3, 3.48, CRIMSON),
-    box(0, 2.5, 1.74, 2.1, 0.16, 0.03, CREAM),
-    box(1.74, 2.5, 0, 0.03, 0.16, 2.1, CREAM),
-    box(-1.74, 2.5, 0, 0.03, 0.16, 2.1, CREAM),
-    box(0, 2.65, 1.66, 3.56, 0.06, 0.18, GOLD),
-    box(0, 2.65, -1.66, 3.56, 0.06, 0.18, GOLD),
-    box(1.66, 2.65, 0, 0.18, 0.06, 3.56, GOLD),
-    box(-1.66, 2.65, 0, 0.18, 0.06, 3.56, GOLD),
-    box(0, 2.31, 1.66, 3.5, 0.04, 0.16, GOLD),
-    box(0, 2.31, -1.66, 3.5, 0.04, 0.16, GOLD),
-    box(0, 2.47, 0, 3.24, 0.04, 0.06, STEEL_LIGHT),
-    box(0, 2.47, 0, 0.06, 0.04, 3.24, STEEL_LIGHT),
-    box(0, 2.47, 0.82, 3.24, 0.03, 0.04, 0x768692),
-    box(0, 2.47, -0.82, 3.24, 0.03, 0.04, 0x768692),
-    box(0.82, 2.47, 0, 0.04, 0.03, 3.24, 0x768692),
-    box(-0.82, 2.47, 0, 0.04, 0.03, 3.24, 0x768692),
+    box(0, 2.86, 1.66, 3.48, 0.3, 0.14, CRIMSON),
+    box(0, 2.86, -1.66, 3.48, 0.3, 0.14, CRIMSON),
+    box(1.66, 2.86, 0, 0.14, 0.3, 3.48, CRIMSON),
+    box(-1.66, 2.86, 0, 0.14, 0.3, 3.48, CRIMSON),
+    box(0, 2.88, 1.74, 2.1, 0.16, 0.03, CREAM),
+    box(1.74, 2.88, 0, 0.03, 0.16, 2.1, CREAM),
+    box(-1.74, 2.88, 0, 0.03, 0.16, 2.1, CREAM),
+    box(0, 3.03, 1.66, 3.56, 0.06, 0.18, GOLD),
+    box(0, 3.03, -1.66, 3.56, 0.06, 0.18, GOLD),
+    box(1.66, 3.03, 0, 0.18, 0.06, 3.56, GOLD),
+    box(-1.66, 3.03, 0, 0.18, 0.06, 3.56, GOLD),
+    box(0, 2.69, 1.66, 3.5, 0.04, 0.16, GOLD),
+    box(0, 2.69, -1.66, 3.5, 0.04, 0.16, GOLD),
+    box(0, 2.85, 0, 3.24, 0.04, 0.06, STEEL_LIGHT),
+    box(0, 2.85, 0, 0.06, 0.04, 3.24, STEEL_LIGHT),
+    box(0, 2.85, 0.82, 3.24, 0.03, 0.04, 0x768692),
+    box(0, 2.85, -0.82, 3.24, 0.03, 0.04, 0x768692),
+    box(0.82, 2.85, 0, 0.04, 0.03, 3.24, 0x768692),
+    box(-0.82, 2.85, 0, 0.04, 0.03, 3.24, 0x768692),
   ];
   const spin: Part[] = [box(0, 0.02, 0, 0.01, 0.01, 0.01, 0x344250)];
   return { base, spin };
@@ -374,14 +383,14 @@ function towerParts(): { base: Part[]; spin: Part[] } {
     cyl(0, -0.34, 0, 1.06, 0.04, GOLD),
     ...ringXZ(0.98, -0.18, 0.035, 0.22, 16, 0x8ec8ea),
     ...ringXZ(0.99, -0.05, 0.035, 0.035, 16, GOLD),
-    ...ringXZ(0.72, -0.22, 0.16, 0.06, 12, CREAM),
-    cyl(0, 0.56, 0, 1.06, 0.11, CRIMSON),
-    cyl(0, 0.63, 0, 1.09, 0.05, GOLD),
-    cyl(0, 0.5, 0, 1.04, 0.04, CREAM),
+    ...ringXZ(0.72, -0.02, 0.18, 0.06, 12, CREAM),
+    cyl(0, 0.94, 0, 1.06, 0.11, CRIMSON),
+    cyl(0, 1.01, 0, 1.09, 0.05, GOLD),
+    cyl(0, 0.88, 0, 1.04, 0.04, CREAM),
   ];
   for (let i = 0; i < 8; i += 1) {
     const a = (i / 8) * Math.PI * 2;
-    spin.push(cyl(Math.sin(a) * 0.96, 0.12, Math.cos(a) * 0.96, 0.025, 0.88, CREAM));
+    spin.push(cyl(Math.sin(a) * 0.96, 0.30, Math.cos(a) * 0.96, 0.025, 1.26, CREAM));
   }
   return { base, spin };
 }
@@ -399,7 +408,7 @@ function lightPositions(kind: FlatKind): { x: number; y: number; z: number; onSp
   if (kind === "carousel") {
     for (let i = 0; i < 16; i += 1) {
       const a = (i / 16) * Math.PI * 2;
-      out.push({ x: Math.sin(a) * 1.93, y: 2.08, z: Math.cos(a) * 1.93, onSpin: true });
+      out.push({ x: Math.sin(a) * 1.93, y: 2.80, z: Math.cos(a) * 1.93, onSpin: true });
     }
   } else if (kind === "wheel") {
     for (let i = 0; i < 16; i += 1) {
@@ -410,15 +419,15 @@ function lightPositions(kind: FlatKind): { x: number; y: number; z: number; onSp
   } else if (kind === "bumper") {
     for (let i = 0; i < 6; i += 1) {
       const p = -1.4 + (i / 5) * 2.8;
-      out.push({ x: p, y: 2.38, z: 1.74, onSpin: false });
-      out.push({ x: p, y: 2.38, z: -1.74, onSpin: false });
-      out.push({ x: 1.74, y: 2.38, z: p, onSpin: false });
-      out.push({ x: -1.74, y: 2.38, z: p, onSpin: false });
+      out.push({ x: p, y: 2.76, z: 1.74, onSpin: false });
+      out.push({ x: p, y: 2.76, z: -1.74, onSpin: false });
+      out.push({ x: 1.74, y: 2.76, z: p, onSpin: false });
+      out.push({ x: -1.74, y: 2.76, z: p, onSpin: false });
     }
   } else {
     for (let i = 0; i < 12; i += 1) {
       const a = (i / 12) * Math.PI * 2;
-      out.push({ x: Math.sin(a) * 1.07, y: 0.52, z: Math.cos(a) * 1.07, onSpin: true });
+      out.push({ x: Math.sin(a) * 1.07, y: 0.90, z: Math.cos(a) * 1.07, onSpin: true });
     }
   }
   return out;
@@ -476,28 +485,28 @@ export function flatSeats(kind: FlatKind): FlatSeat[] {
   if (kind === "carousel") {
     for (let i = 0; i < 8; i += 1) {
       const a = (i / 8) * Math.PI * 2;
-      const r = i % 2 === 0 ? 1.26 : 1.02;
-      const hY = i % 2 === 0 ? 0.92 : 0.74;
-      seats.push({ x: Math.sin(a) * r, y: hY + 0.1, z: Math.cos(a) * r, ry: a + Math.PI / 2, scale: 1 });
+      const r = i % 2 === 0 ? 1.28 : 1.02;
+      const hY = i % 2 === 0 ? 1.04 : 0.88;
+      seats.push({ x: Math.sin(a) * r, y: hY + 0.16, z: Math.cos(a) * r, ry: a + Math.PI / 2, scale: 1 });
     }
   } else if (kind === "wheel") {
     for (let i = 0; i < 8; i += 1) {
       const a = (i / 8) * Math.PI * 2;
       const x = Math.sin(a) * 1.68;
       const y = Math.cos(a) * 1.68;
-      seats.push({ x: x - 0.09, y: y - 0.62, z: 0.02, ry: 0, scale: 0.78 });
-      seats.push({ x: x + 0.09, y: y - 0.62, z: 0.02, ry: 0, scale: 0.78 });
+      seats.push({ x: x - 0.12, y: y - 0.82, z: 0.02, ry: 0, scale: 0.70 });
+      seats.push({ x: x + 0.12, y: y - 0.82, z: 0.02, ry: 0, scale: 0.70 });
     }
   } else if (kind === "bumper") {
     for (let i = 0; i < 6; i += 1) {
       const a = (i / 6) * Math.PI * 2;
-      const r = 0.76 + (i % 2) * 0.36;
-      seats.push({ x: Math.sin(a) * r, y: 0.56, z: Math.cos(a) * r, ry: a + Math.PI / 2, scale: 0.9 });
+      const r = 0.72 + (i % 2) * 0.34;
+      seats.push({ x: Math.sin(a) * r, y: 0.45, z: Math.cos(a) * r, ry: a + Math.PI / 2, scale: 0.78 });
     }
   } else {
     for (let i = 0; i < 8; i += 1) {
       const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
-      seats.push({ x: Math.sin(a) * 0.76, y: -0.24, z: Math.cos(a) * 0.76, ry: a, scale: 0.9 });
+      seats.push({ x: Math.sin(a) * 0.74, y: -0.30, z: Math.cos(a) * 0.74, ry: a, scale: 0.78 });
     }
   }
   return seats;
@@ -632,7 +641,7 @@ export class FlatLayer {
 
   private spinGroup(kind: FlatKind, disc: THREE.Object3D): THREE.Group {
     const spin = new THREE.Group();
-    if (kind === "wheel") spin.position.y = 2.48;
+    if (kind === "wheel") spin.position.y = 2.76;
     if (kind === "tower") spin.position.y = TOWER_LOW;
     spin.add(disc);
     return spin;
@@ -666,7 +675,7 @@ export class FlatLayer {
         const startR = 0.86 + (i % 2) * 0.2;
         const carMesh = new THREE.Mesh(this.bumperCarGeo(i), this.material);
         const spark = new THREE.Mesh(this.sparkGeom, this.sparkMat);
-        spark.position.set(-0.22, 2.08, 0);
+        spark.position.set(-0.35, 2.45, 0);
         spark.visible = false;
         carMesh.add(spark);
         const x = Math.sin(a) * startR;
@@ -719,7 +728,7 @@ export class FlatLayer {
     this.riderGeom ??= seatedRiderGeometry();
     this.bumperDriverGeom ??= bumperDriverGeometry();
     const seats = flatSeats(flat.kind);
-    const rGeom = flat.kind === "bumper" ? this.bumperDriverGeom : this.riderGeom;
+    const rGeom = this.externalRider ? this.riderGeom : (flat.kind === "bumper" ? this.bumperDriverGeom : this.riderGeom);
     const riderBody = new THREE.InstancedMesh(rGeom.body, this.material, seats.length);
     const riderHead = new THREE.InstancedMesh(rGeom.head ?? rGeom.body, this.material, seats.length);
     riderHead.visible = rGeom.head !== null;
@@ -807,8 +816,8 @@ export class FlatLayer {
         const cars = mesh.cars;
         // 0.167: Only manned bumper cars drive & ram; unmanned cars stay peacefully parked (no ghost ramming).
         const occupiedCount = Math.min(cars.length, mesh.riderList.length);
-        const ARENA_R = 1.21;
-        const MIN_DIST = 0.58;
+        const ARENA_R = 1.15;
+        const MIN_DIST = 0.78;
         const stepDt = Math.min(dt, 0.05) * 0.5;
         for (let sub = 0; sub < 2; sub += 1) {
           // 1. Playful ramming steering vs. brief post-impact cruise (only for occupied cars!)
@@ -1012,7 +1021,6 @@ export class FlatLayer {
     this.externalRider = geometry;
     this.riderGeom = { body: geometry, head: null };
     for (const mesh of this.rides.values()) {
-      if (mesh.kind === "bumper") continue;
       mesh.riderBody.geometry = geometry;
       mesh.riderHead.visible = false;
     }
@@ -1042,35 +1050,46 @@ export class FlatLayer {
       const rider = list[i]!;
       const kid = Math.abs((rider.id * 2654435761) | 0) % 6 === 0;
       const isBumper = mesh.kind === "bumper";
-      const sc = isBumper
-        ? (kid ? 0.78 : 0.94)
-        : seat.scale * (kid ? 0.8 : 1) * (this.externalRider ? (mesh.kind === "carousel" ? 0.84 : 0.74) : 1.6);
+      const sc = this.externalRider
+        ? (mesh.kind === "carousel"
+            ? (kid ? 0.68 : 0.85)
+            : mesh.kind === "bumper"
+              ? (kid ? 0.64 : 0.78)
+              : mesh.kind === "wheel"
+                ? (kid ? 0.56 : 0.70)
+                : (kid ? 0.64 : 0.78))
+        : (isBumper ? (kid ? 0.78 : 0.94) : seat.scale * (kid ? 0.8 : 1) * 1.6);
 
       if (mesh.kind === "wheel" && mesh.gondolas) {
         const gIdx = Math.floor(i / 2);
-        const side = i % 2 === 0 ? -0.095 : 0.095;
+        const side = i % 2 === 0 ? -0.12 : 0.12;
         const g = mesh.gondolas[gIdx]!;
         const gz = g.rotation.z;
         const cos = Math.cos(gz);
         const sin = Math.sin(gz);
         const lx = side;
-        const ly = -0.62;
-        dummy.position.set(g.position.x + lx * cos - ly * sin, g.position.y + lx * sin + ly * cos, 0.04);
+        // Feet on gondola floor (-0.82), hips rest on bench (-0.56), head safely under canopy (+0.10)
+        const ly = this.externalRider ? -0.82 : -0.60;
+        dummy.position.set(g.position.x + lx * cos - ly * sin, g.position.y + lx * sin + ly * cos, 0.02);
         dummy.rotation.set(0, 0, gz);
       } else if (mesh.kind === "bumper" && mesh.cars) {
         const c = mesh.cars[i % mesh.cars.length]!;
-        const sway = Math.sin(c.jolt * Math.PI * 2.5) * c.jolt * 0.15;
-        // Tuck driver slightly back into the seat behind the steering wheel (+X is car forward)
-        const backX = -Math.cos(c.ry) * 0.06;
-        const backZ = Math.sin(c.ry) * 0.06;
-        dummy.position.set(c.x + backX, 0.49 + c.jolt * 0.022, c.z + backZ);
-        dummy.rotation.set(sway * 0.45, c.ry + Math.PI / 2 + sway, -sway * 0.4);
+        const sway = Math.sin(c.jolt * Math.PI * 2.5) * c.jolt * 0.14;
+        // Seat driver cleanly inside the open cockpit behind the steering wheel (+X is car forward)
+        const backX = -Math.cos(c.ry) * 0.08;
+        const backZ = Math.sin(c.ry) * 0.08;
+        const seatY = this.externalRider ? 0.45 : 0.54;
+        dummy.position.set(c.x + backX, seatY + c.jolt * 0.02, c.z + backZ);
+        dummy.rotation.set(sway * 0.4, c.ry + Math.PI / 2 + sway, -sway * 0.35);
       } else if (mesh.kind === "carousel") {
         const bob = Math.sin(t * 3.4 + i * Math.PI) * 0.035;
-        dummy.position.set(seat.x, seat.y + bob, seat.z);
+        // Ground hips directly onto the horse saddle (external seated pose has hips ~0.39*sc above feet)
+        const hipOffset = this.externalRider ? 0.38 * sc : 0;
+        dummy.position.set(seat.x, seat.y - hipOffset + bob, seat.z);
         dummy.rotation.set(0, seat.ry, 0);
       } else {
-        dummy.position.set(seat.x, seat.y, seat.z);
+        // Observation tower: feet on cabin floor (-0.30), hips rest on bench ring (-0.02)
+        dummy.position.set(seat.x, this.externalRider ? seat.y : -0.02, seat.z);
         dummy.rotation.set(0, seat.ry, 0);
       }
 
@@ -1080,13 +1099,16 @@ export class FlatLayer {
       mesh.riderHead.setMatrixAt(i, dummy.matrix);
       mesh.riderBody.setColorAt(
         i,
-        !isBumper && this.externalRider ? this.riderColor.setHex(0xffffff) : this.riderColor.setHex(RIDER_CLOTHES[rider.color % RIDER_CLOTHES.length]!),
+        this.externalRider ? this.riderColor.setHex(0xffffff) : this.riderColor.setHex(RIDER_CLOTHES[rider.color % RIDER_CLOTHES.length]!),
       );
       mesh.riderHead.setColorAt(i, this.riderColor.setHex(0xffffff));
     }
 
     mesh.riderBody.count = n;
-    mesh.riderHead.count = mesh.kind === "bumper" || this.riderGeom?.head ? n : 0;
+    mesh.riderBody.visible = n > 0;
+    const headCount = !this.externalRider && (mesh.kind === "bumper" || this.riderGeom?.head) ? n : 0;
+    mesh.riderHead.count = headCount;
+    mesh.riderHead.visible = headCount > 0;
     mesh.riderBody.instanceMatrix.needsUpdate = true;
     mesh.riderHead.instanceMatrix.needsUpdate = true;
     if (mesh.riderBody.instanceColor) mesh.riderBody.instanceColor.needsUpdate = true;

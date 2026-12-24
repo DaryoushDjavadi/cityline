@@ -269,33 +269,33 @@ export class StaffLayer {
       hat: { kind: "cap", color: 0x169a94 },
       belt: 0x186e6b,
       extra: [
-        // Türkise Reinigungsweste mit klaren weißen Querstreifen
-        box(0, 0.97, 0.01, 0.48, 0.42, 0.28, 0x18a39b),
-        box(0, 0.85, 0.155, 0.48, 0.055, 0.02, 0xffffff),
-        box(0, 1.03, 0.155, 0.48, 0.055, 0.02, 0xffffff),
-        box(0, 0.85, -0.155, 0.48, 0.055, 0.02, 0xffffff),
-        box(0, 1.03, -0.155, 0.48, 0.055, 0.02, 0xffffff),
-        // Latzhosen-Träger & Brusttasche
-        box(-0.14, 1.06, 0.15, 0.06, 0.24, 0.02, 0xcbdad8),
-        box(0.14, 1.06, 0.15, 0.06, 0.24, 0.02, 0xcbdad8),
-        box(0, 1.5, 0.12, 0.16, 0.035, 0.06, 0xffffff),
-        // Putzeimer & kleine Kehrschaufel in der linken Hand
-        cyl(-0.34, 0.56, 0.06, 0.13, 0.22, 0x24b4ac),
-        cyl(-0.34, 0.67, 0.06, 0.145, 0.03, 0xe8f2f0),
-        box(-0.34, 0.48, 0.22, 0.16, 0.04, 0.16, 0xf2c23a),
+        // Schlanke türkise Reinigungsweste mit weißen Querstreifen
+        box(0, 1.05, 0.005, 0.305, 0.40, 0.185, 0x18a39b),
+        box(0, 0.94, 0.10, 0.305, 0.04, 0.015, 0xffffff),
+        box(0, 1.10, 0.10, 0.305, 0.04, 0.015, 0xffffff),
+        box(0, 0.94, -0.10, 0.305, 0.04, 0.015, 0xffffff),
+        box(0, 1.10, -0.10, 0.305, 0.04, 0.015, 0xffffff),
+        // Latzhosen-Träger & Mützenstreifen
+        box(-0.088, 1.12, 0.098, 0.04, 0.22, 0.015, 0xcbdad8),
+        box(0.088, 1.12, 0.098, 0.04, 0.22, 0.015, 0xcbdad8),
+        box(0, 1.505, 0.08, 0.11, 0.025, 0.045, 0xffffff),
+        // Kompakter Putzeimer & Kehrschaufel in der linken Hand
+        cyl(-0.22, 0.66, 0.04, 0.085, 0.17, 0x24b4ac),
+        cyl(-0.22, 0.745, 0.04, 0.095, 0.022, 0xe8f2f0),
+        box(-0.22, 0.60, 0.15, 0.11, 0.03, 0.11, 0xf2c23a),
       ],
     })), this.material);
     body.castShadow = !this.low;
     group.add(body);
     const broom = new THREE.Group();
     broom.add(new THREE.Mesh(compose([
-      cyl(0, 0.86, 0, 0.04, 1.72, 0x9b6838),
-      box(0, 0.09, 0, 0.58, 0.22, 0.18, 0xe8be54),
-      box(0, 0.19, 0, 0.62, 0.06, 0.12, 0x18a39b),
+      cyl(0, 0.72, 0, 0.022, 1.44, 0x9b6838),
+      box(0, 0.06, 0, 0.36, 0.14, 0.11, 0xe8be54),
+      box(0, 0.13, 0, 0.38, 0.04, 0.08, 0x18a39b),
     ]), this.material));
-    broom.position.set(0.42, 0.56, 0.14);
+    broom.position.set(0.24, 0.28, 0.10);
     group.add(broom);
-    group.scale.setScalar(1.12);
+    group.scale.setScalar(1.0);
     this.root.add(group);
     const start = this.entrance >= 0 ? tileCenter(this.entrance) : { x: 0, z: 0 };
     const sign = makeSign("Hausmeister");
@@ -309,7 +309,7 @@ export class StaffLayer {
     const body = new THREE.Mesh(compose(rangerFigureParts("idle")), this.material);
     body.castShadow = !this.low;
     group.add(body);
-    group.scale.setScalar(1.05);
+    group.scale.setScalar(1.0);
     this.root.add(group);
     const start = this.entrance >= 0 ? tileCenter(this.entrance) : { x: 0, z: 0 };
     const sign = makeSign("Ranger");
@@ -423,21 +423,18 @@ export class StaffLayer {
           hat: { kind: "tophat", color: 0x222026, band: pal.vest },
           skipArms: true,
           extra: [
-            // Brokat-Weste + weißes Hemd-Dreieck + Fliege + Frackschöße
-            box(0, 0.98, 0.03, 0.36, 0.38, 0.23, pal.vest),
-            box(0, 1.12, 0.135, 0.14, 0.14, 0.03, 0xf8f3e8),
-            box(-0.055, 1.16, 0.155, 0.07, 0.045, 0.025, pal.tie, { rz: 0.18 }),
-            box(0.055, 1.16, 0.155, 0.07, 0.045, 0.025, pal.tie, { rz: -0.18 }),
-            box(0, 1.16, 0.16, 0.035, 0.035, 0.03, pal.tie),
-            // Goldknöpfe auf der Weste
-            ball(0, 1.03, 0.152, 0.018, 0xfff0b0),
-            ball(0, 0.93, 0.152, 0.018, 0xfff0b0),
-            // Frackschöße hinten
-            box(-0.12, 0.62, -0.13, 0.18, 0.36, 0.06, pal.coat, { rx: 0.12 }),
-            box(0.12, 0.62, -0.13, 0.18, 0.36, 0.06, pal.coat, { rx: 0.12 }),
-            // Kleiner Schnurrbart
-            box(-0.045, 1.325, 0.175, 0.065, 0.018, 0.02, 0x3b281c, { rz: 0.14 }),
-            box(0.045, 1.325, 0.175, 0.065, 0.018, 0.02, 0x3b281c, { rz: -0.14 }),
+            // Schlanke Brokat-Weste + weißes Hemd-Dreieck + Fliege + Frackschöße
+            box(0, 1.06, 0.02, 0.24, 0.36, 0.155, pal.vest),
+            box(0, 1.19, 0.09, 0.095, 0.11, 0.02, 0xf8f3e8),
+            box(-0.038, 1.22, 0.105, 0.048, 0.03, 0.018, pal.tie, { rz: 0.18 }),
+            box(0.038, 1.22, 0.105, 0.048, 0.03, 0.018, pal.tie, { rz: -0.18 }),
+            box(0, 1.22, 0.108, 0.024, 0.024, 0.02, pal.tie),
+            ball(0, 1.11, 0.10, 0.013, 0xfff0b0),
+            ball(0, 1.02, 0.10, 0.013, 0xfff0b0),
+            box(-0.08, 0.72, -0.09, 0.12, 0.32, 0.04, pal.coat, { rx: 0.12 }),
+            box(0.08, 0.72, -0.09, 0.12, 0.32, 0.04, pal.coat, { rx: 0.12 }),
+            box(-0.03, 1.385, 0.115, 0.044, 0.013, 0.014, 0x3b281c, { rz: 0.14 }),
+            box(0.03, 1.385, 0.115, 0.044, 0.013, 0.014, 0x3b281c, { rz: -0.14 }),
           ],
         })), this.material);
         artistMesh.castShadow = !this.low;
@@ -446,19 +443,19 @@ export class StaffLayer {
         // Artikulierte Jonglier-Arme (Oberarm + angewinkelter Unterarm + weißer Handschuh)
         const makeArm = (side: -1 | 1): THREE.Group => {
           const g = new THREE.Group();
-          g.position.set(side * 0.27, 1.14, 0.02);
+          g.position.set(side * 0.175, 1.21, 0.015);
           g.add(new THREE.Mesh(compose([
-            cyl(0, -0.14, 0.02, 0.065, 0.26, pal.coat, { rx: -0.25 }),
-            cyl(0, -0.24, 0.16, 0.058, 0.24, pal.coat, { rx: 1.15 }),
-            cyl(0, -0.22, 0.27, 0.062, 0.04, 0xf8f3e8, { rx: 1.15 }),
-            ball(0, -0.21, 0.32, 0.072, 0xfbf7ee),
+            cyl(0, -0.12, 0.015, 0.042, 0.24, pal.coat, { rx: -0.25 }),
+            cyl(0, -0.21, 0.13, 0.038, 0.21, pal.coat, { rx: 1.15 }),
+            cyl(0, -0.195, 0.22, 0.042, 0.03, 0xf8f3e8, { rx: 1.15 }),
+            ball(0, -0.19, 0.26, 0.046, 0xfbf7ee),
           ]), this.material));
           body.add(g);
           return g;
         };
         arm = makeArm(1);
         leftArm = makeArm(-1);
-        body.scale.setScalar(1.12);
+        body.scale.setScalar(1.0);
 
         // Roter Bühnen-Teppich + umgedrehter Zylinder mit Goldmünzen auf dem Boden
         const prop = new THREE.Mesh(compose([
