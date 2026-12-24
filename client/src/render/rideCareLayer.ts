@@ -284,14 +284,13 @@ export class RideCareLayer {
       hat: { kind: "helmet", color: 0xffcc22 },
       belt: 0x4b321e,
       extra: [
-        // Blaue Arbeits-Latzhose über dem orangen Hemd + Reflexstreifen
-        box(0, 0.88, 0.02, 0.45, 0.32, 0.27, 0x1e4d8c),
-        box(-0.15, 1.08, 0.14, 0.06, 0.24, 0.025, 0x1e4d8c),
-        box(0.15, 1.08, 0.14, 0.06, 0.24, 0.025, 0x1e4d8c),
-        box(0, 1.12, 0.145, 0.46, 0.055, 0.02, 0xfff2c2),
-        // Leder-Werkzeuggürtel mit Taschen
-        box(-0.2, 0.71, 0.12, 0.12, 0.14, 0.08, 0x6e4828),
-        box(0.2, 0.71, 0.12, 0.12, 0.14, 0.08, 0x6e4828),
+        // Schlanke blaue Arbeits-Latzhose über dem orangen Hemd + Reflexstreifen
+        box(0, 0.96, 0.012, 0.295, 0.30, 0.18, 0x1e4d8c),
+        box(-0.095, 1.14, 0.095, 0.04, 0.20, 0.018, 0x1e4d8c),
+        box(0.095, 1.14, 0.095, 0.04, 0.20, 0.018, 0x1e4d8c),
+        box(0, 1.15, 0.098, 0.30, 0.04, 0.016, 0xfff2c2),
+        box(-0.125, 0.80, 0.08, 0.08, 0.095, 0.055, 0x6e4828),
+        box(0.125, 0.80, 0.08, 0.08, 0.095, 0.055, 0x6e4828),
       ],
     })), this.material);
     body.castShadow = !this.low;
@@ -299,21 +298,21 @@ export class RideCareLayer {
     // Großer metallischer Schraubenschlüssel rechts & roter Werkzeugkoffer links
     const tool = new THREE.Group();
     tool.add(new THREE.Mesh(compose([
-      box(0, 0, 0, 0.085, 0.06, 0.64, 0xc2ccd6),
-      box(0, 0, -0.18, 0.11, 0.08, 0.2, 0xd83b32),
-      cyl(0, 0, 0.36, 0.12, 0.07, 0xc2ccd6, { rx: Math.PI / 2 }),
-      box(0, 0, 0.45, 0.075, 0.08, 0.1, 0x2c2420),
+      box(0, 0, 0, 0.05, 0.038, 0.42, 0xc2ccd6),
+      box(0, 0, -0.12, 0.065, 0.05, 0.13, 0xd83b32),
+      cyl(0, 0, 0.23, 0.075, 0.045, 0xc2ccd6, { rx: Math.PI / 2 }),
+      box(0, 0, 0.29, 0.048, 0.05, 0.065, 0x2c2420),
     ]), this.material));
-    tool.position.set(0.46, 0.8, 0.2);
+    tool.position.set(0.24, 0.80, 0.14);
     group.add(tool);
     group.add(new THREE.Mesh(compose([
-      box(-0.42, 0.48, 0.06, 0.36, 0.22, 0.19, 0xdc362e),
-      box(-0.42, 0.6, 0.06, 0.38, 0.035, 0.2, 0xa8251e),
-      box(-0.42, 0.67, 0.06, 0.045, 0.09, 0.045, 0x2c2420),
-      box(-0.42, 0.72, 0.06, 0.18, 0.035, 0.045, 0x2c2420),
-      box(-0.42, 0.48, 0.16, 0.08, 0.05, 0.015, 0xf2c848),
+      box(-0.24, 0.56, 0.04, 0.24, 0.16, 0.13, 0xdc362e),
+      box(-0.24, 0.64, 0.04, 0.25, 0.025, 0.14, 0xa8251e),
+      box(-0.24, 0.69, 0.04, 0.03, 0.065, 0.03, 0x2c2420),
+      box(-0.24, 0.725, 0.04, 0.12, 0.025, 0.03, 0x2c2420),
+      box(-0.24, 0.56, 0.11, 0.055, 0.035, 0.012, 0xf2c848),
     ]), this.material));
-    group.scale.setScalar(1.12);
+    group.scale.setScalar(1.0);
     group.visible = false;
     this.root.add(group);
     const sign = makeSign("Mechaniker");

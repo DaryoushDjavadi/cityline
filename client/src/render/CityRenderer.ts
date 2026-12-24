@@ -2687,25 +2687,71 @@ gl_Position = projectionMatrix * mvPosition;`,
     }
   }
 
-  /** 0.167: Pick a resident currently relaxing/grilling/gardening in a backyard or walking on the street. */
+  /** 0.167 / 0.171: Pick a resident ONLY when the 3D ray hits their figure directly AND no house/building is closer. */
   pickResident(camera: THREE.Camera, ndcX: number, ndcY: number, isTouch = false, aspect = 1): { home: number; name: string; child: boolean; activityLabel: string } | null {
+    let candidate: { home: number; name: string; child: boolean; activityLabel: string; distance: number } | null = null;
     const yard = this.backyardLife.pick(camera, ndcX, ndcY, isTouch, aspect);
-    if (yard) return { home: yard.home, name: yard.name, child: yard.child, activityLabel: yard.activityLabel };
-    const reach = isTouch ? 0.08 : 0.045;
-    let best: Pedestrian | null = null;
-    let bestD = reach;
+    if (yard) {
+      candidate = {
+        home: yard.person.home,
+        name: yard.person.name,
+        child: yard.person.child,
+        activityLabel: yard.person.activityLabel,
+        distance: yard.distance,
+      };
+    }
+
+    this.noticeRay.setFromCamera(new THREE.Vector2(ndcX, ndcY), camera);
+    const ray = this.noticeRay.ray;
+    const box = new THREE.Box3();
+    const hit = new THREE.Vector3();
     for (const ped of this.pedestrians) {
       const y = this.heightOf(ped.from);
-      this.pickPoint.set(ped.x, y + 0.7, ped.z).project(camera);
-      if (this.pickPoint.z < -1 || this.pickPoint.z > 1) continue;
-      const d = Math.hypot((this.pickPoint.x - ndcX) * aspect, this.pickPoint.y - ndcY);
-      if (d < bestD) {
-        bestD = d;
-        best = ped;
+      const s = ped.child ? 0.72 : 1.0;
+      const halfW = (isTouch ? 0.42 : 0.28) * s;
+      box.min.set(ped.x - halfW, y, ped.z - halfW);
+      box.max.set(ped.x + halfW, y + 1.55 * s, ped.z + halfW);
+      const pt = ray.intersectBox(box, hit);
+      if (!pt) continue;
+      const dist = ray.origin.distanceTo(pt);
+      if (!candidate || dist < candidate.distance) {
+        candidate = {
+          home: ped.home,
+          name: ped.name,
+          child: ped.child,
+          activityLabel: ped.activityLabel ?? "Spaziert im Viertel",
+          distance: dist,
+        };
       }
     }
-    if (!best) return null;
-    return { home: best.home, name: best.name, child: best.child, activityLabel: best.activityLabel ?? "Spaziert im Viertel" };
+    if (!candidate) return null;
+
+    const city = this.shown;
+    if (city && candidate.home >= 0) {
+      const { x: hx, y: hy } = cellCoords(city, candidate.home);
+      for (let dy = -2; dy <= 2; dy += 1) {
+        for (let dx = -2; dx <= 2; dx += 1) {
+          const cx = hx + dx;
+          const cy = hy + dy;
+          if (cx < 0 || cy < 0 || cx >= city.width || cy >= city.height) continue;
+          const idx = cellIndex(city, cx, cy);
+          const lvl = city.levels[idx] ?? 0;
+          const svc = city.services[idx] ?? 0;
+          if (lvl <= 0 && svc === ServiceKind.None) continue;
+          const world = cellToWorld(city, cx, cy);
+          const baseY = this.heightOf(idx);
+          const h = lvl > 0 ? 1.8 + lvl * 1.15 : 2.8;
+          const half = CELL_SIZE * 0.42;
+          box.min.set(world.x - half, baseY, world.z - half);
+          box.max.set(world.x + half, baseY + h, world.z + half);
+          const bPt = ray.intersectBox(box, hit);
+          if (bPt && ray.origin.distanceTo(bPt) < candidate.distance - 0.15) {
+            return null;
+          }
+        }
+      }
+    }
+    return { home: candidate.home, name: candidate.name, child: candidate.child, activityLabel: candidate.activityLabel };
   }
 
   pickCar(camera: THREE.Camera, ndcX: number, ndcY: number, isTouch = false, aspect = 1): Walker | null {

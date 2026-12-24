@@ -390,7 +390,7 @@ export class ParkScene {
   constructor(readonly canvas: HTMLCanvasElement, low: boolean) {
     this.low = low;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, low ? 1.5 : 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, low ? 1.25 : 2));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.08;
@@ -461,14 +461,17 @@ export class ParkScene {
     const curbGeo = new THREE.BoxGeometry(PARK_TILE + 0.02, 0.14, 0.16);
     curbGeo.translate(0, 0.07, 0);
     this.curbs = instanced(curbGeo, new THREE.MeshStandardMaterial({ color: 0xd2c6ae, roughness: 0.88 }), PARK_TILES * 2, false);
-    this.planters = instanced(planterGeometry(), this.material, 80, !low);
-    this.parkBushes = instanced(parkBushGeometry(), this.material, 140, !low);
-    this.parkLanterns = instanced(parkLanternGeometry(), this.material, 72, !low);
-    this.rideSigns = instanced(rideSignPostGeometry(), this.material, 32, !low);
+    // 0.171: Small decorative props skip shadow map casting to cut shadow-pass triangles & draw calls.
+    this.planters = instanced(planterGeometry(), this.material, 80, false);
+    this.parkBushes = instanced(parkBushGeometry(), this.material, 140, false);
+    this.parkLanterns = instanced(parkLanternGeometry(), this.material, 72, false);
+    this.rideSigns = instanced(rideSignPostGeometry(), this.material, 32, false);
     this.scene.add(this.paths, this.curbs, this.planters, this.parkBushes, this.parkLanterns, this.rideSigns);
 
+    const SHADOW_OBJECTS = new Set<string>(["entrance", "tree", "food", "drink", "toilet", "souvenir"]);
     for (const kind of OBJECT_KINDS) {
-      const mesh = instanced(parkObjectGeometry(kind), this.material, kind === "entrance" ? 1 : 400, !low);
+      const mesh = instanced(parkObjectGeometry(kind), this.material, kind === "entrance" ? 1 : 400, !low && SHADOW_OBJECTS.has(kind));
+      mesh.visible = false;
       this.objects.set(kind, mesh);
       this.scene.add(mesh);
     }
@@ -531,7 +534,7 @@ export class ParkScene {
     }
 
     const balloonMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.22, metalness: 0.06 });
-    this.balloons = instanced(balloonGeometry(), balloonMat, VISITOR_CAP, !low);
+    this.balloons = instanced(balloonGeometry(), balloonMat, VISITOR_CAP, false);
     this.balloons.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(VISITOR_CAP * 3), 3);
     this.balloons.visible = false;
     const stringGeo = new THREE.CylinderGeometry(0.0085, 0.0085, 1, 5);
@@ -675,12 +678,20 @@ export class ParkScene {
         }
       }
       this.externalVisitors = this.visitorByKey.size > 0;
-      // 0.163: riders on flat rides use the same seated visitor model.
-      if (this.externalVisitors) this.flats.setRiderModel(externalPersonGeometry("sit", 0));
+      // 0.163 / 0.171: riders on flat rides and coasters use the same high-detail seated visitor models.
       if (this.externalVisitors) {
+        this.flats.setRiderModel(externalPersonGeometry("sit", 0));
+        const coasterRiderGeos: THREE.BufferGeometry[] = [];
+        for (const v of [0, 4, 8, 12, 16, 20]) {
+          const g = externalPersonGeometry("sit", v % PERSON_VARIANT_COUNT);
+          if (g) coasterRiderGeos.push(g);
+        }
+        this.coasters.setRiderGeometries(coasterRiderGeos);
         for (const meshes of this.visitorMeshes.values()) {
           meshes.body.count = 0;
+          meshes.body.visible = false;
           meshes.head.count = 0;
+          meshes.head.visible = false;
         }
       }
     }
@@ -817,8 +828,10 @@ export class ParkScene {
     this.curbs.count = curbs;
     this.curbs.instanceMatrix.needsUpdate = true;
     for (const [kind, mesh] of this.objects) {
-      mesh.count = counts.get(kind) ?? 0;
-      mesh.instanceMatrix.needsUpdate = true;
+      const c = counts.get(kind) ?? 0;
+      mesh.count = c;
+      mesh.visible = c > 0;
+      if (c > 0) mesh.instanceMatrix.needsUpdate = true;
     }
     // Border hedge with a gap at the gate.
     let b = 0;
@@ -1811,8 +1824,11 @@ export class ParkScene {
   }
 
   /** 0.162: visitors in state "ride" on a flat ride are skipped by the walker loop — seat them on the ride. */
+  private readonly flatRidersScratch: { ride: number; color: number; id: number }[] = [];
+
   private syncFlatRiders(): void {
-    const riders: { ride: number; color: number; id: number }[] = [];
+    const riders = this.flatRidersScratch;
+    riders.length = 0;
     for (const walker of this.crowd.walkers) {
       if (walker.state !== "ride" || walker.ride === undefined) continue;
       if (walker.id === this.egoGuest) continue;
@@ -1950,24 +1966,26 @@ export class ParkScene {
     }
     this.balloons.count = balloonCount;
     this.balloons.visible = balloonCount > 0;
-    this.balloons.instanceMatrix.needsUpdate = true;
-    if (this.balloons.instanceColor) this.balloons.instanceColor.needsUpdate = true;
+    if (balloonCount > 0) {
+      this.balloons.instanceMatrix.needsUpdate = true;
+      if (this.balloons.instanceColor) this.balloons.instanceColor.needsUpdate = true;
+    }
     this.balloonStrings.count = balloonCount;
     this.balloonStrings.visible = balloonCount > 0;
-    this.balloonStrings.instanceMatrix.needsUpdate = true;
-    if (this.balloonStrings.instanceColor) this.balloonStrings.instanceColor.needsUpdate = true;
+    if (balloonCount > 0) {
+      this.balloonStrings.instanceMatrix.needsUpdate = true;
+      if (this.balloonStrings.instanceColor) this.balloonStrings.instanceColor.needsUpdate = true;
+    }
 
     if (this.externalVisitors) {
       for (const [key, mesh] of this.visitorByKey) {
         const n = used.get(key) ?? 0;
         mesh.count = n;
         mesh.visible = n > 0;
-        mesh.instanceMatrix.needsUpdate = true;
-        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-      }
-      for (const meshes of this.visitorMeshes.values()) {
-        meshes.body.count = 0;
-        meshes.head.count = 0;
+        if (n > 0) {
+          mesh.instanceMatrix.needsUpdate = true;
+          if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+        }
       }
       return;
     }
@@ -1975,8 +1993,11 @@ export class ParkScene {
       const n = used.get(pose) ?? 0;
       for (const mesh of [meshes.body, meshes.head]) {
         mesh.count = n;
-        mesh.instanceMatrix.needsUpdate = true;
-        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+        mesh.visible = n > 0;
+        if (n > 0) {
+          mesh.instanceMatrix.needsUpdate = true;
+          if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+        }
       }
     }
   }

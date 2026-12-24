@@ -123,7 +123,10 @@ export class CityBackyardLifeLayer {
   private readonly rippleMesh: THREE.InstancedMesh;
   private readonly dummy = new THREE.Object3D();
   private readonly color = new THREE.Color();
-  private readonly pickVec = new THREE.Vector3();
+  private readonly pickRay = new THREE.Raycaster();
+  private readonly pickNdc = new THREE.Vector2();
+  private readonly pickBox = new THREE.Box3();
+  private readonly pickHit = new THREE.Vector3();
 
   private spots: BackyardSpot[] = [];
   private activePeople: BackyardPerson[] = [];
@@ -416,20 +419,29 @@ export class CityBackyardLifeLayer {
     if (this.smokeMesh.instanceColor) this.smokeMesh.instanceColor.needsUpdate = true;
   }
 
-  pick(camera: THREE.Camera, ndcX: number, ndcY: number, isTouch = false, aspect = 1): BackyardPerson | null {
-    const reach = isTouch ? 0.095 : 0.055;
+  /** 0.171: Tight 3D ray-vs-figure hit test so clicking a nearby house never hijacks the click to a backyard resident. */
+  pick(camera: THREE.Camera, ndcX: number, ndcY: number, isTouch = false, _aspect = 1): { person: BackyardPerson; distance: number } | null {
+    this.pickNdc.set(ndcX, ndcY);
+    this.pickRay.setFromCamera(this.pickNdc, camera);
+    const ray = this.pickRay.ray;
     let best: BackyardPerson | null = null;
-    let bestD = reach;
+    let bestDist = Infinity;
     for (const p of this.activePeople) {
-      this.pickVec.set(p.x, p.y + 0.65, p.z).project(camera);
-      if (this.pickVec.z < -1 || this.pickVec.z > 1) continue;
-      const d = Math.hypot((this.pickVec.x - ndcX) * aspect, this.pickVec.y - ndcY);
-      if (d < bestD) {
-        bestD = d;
+      const s = p.child ? 0.72 : 1.0;
+      const halfW = (isTouch ? 0.42 : 0.28) * s;
+      const height = p.kind === "pool_swim" ? 0.65 * s : p.kind === "pool_lounge" ? 0.75 * s : 1.48 * s;
+      const baseY = p.kind === "pool_swim" ? p.y - 0.15 : p.y;
+      this.pickBox.min.set(p.x - halfW, baseY, p.z - halfW);
+      this.pickBox.max.set(p.x + halfW, baseY + height, p.z + halfW);
+      const hit = ray.intersectBox(this.pickBox, this.pickHit);
+      if (!hit) continue;
+      const dist = ray.origin.distanceTo(hit);
+      if (dist < bestDist) {
+        bestDist = dist;
         best = p;
       }
     }
-    return best;
+    return best ? { person: best, distance: bestDist } : null;
   }
 
   dispose(): void {

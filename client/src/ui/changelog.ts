@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.171.0",
+    at: "24. Dez 2026, 23:55 Uhr",
+    title: "Park-Proportionen, Achterbahn-Gäste, Personal & Klick-Fix",
+    items: [
+      "Fahrgeschäfte & Sitzpositionen: Realistische Proportionen bei Karussell, Autoscooter, Riesenrad & Aussichtsturm – Gäste sitzen tief im Sattel/Wagen ohne Schweben oder Clipping ins Dach.",
+      "Achterbahn-Fahrgäste & Park-Personal: Achterbahn-Wagen nutzen jetzt dieselben hochwertigen Besucher-Modelle wie draußen; Hausmeister, Mechaniker, Künstler, Ranger & Polizei sind schlank auf Besuchergröße skaliert.",
+      "Stadt-Klick-Fix: Tipp aufs Wohnhaus öffnet immer das Haus-Overlay; nur ein direkter 3D-Tipp auf die Bewohner-Figur öffnet das Bewohner-Overlay.",
+      "Park-Performance: Schatten kleiner Deko-Props deaktiviert, leere InstancedMeshes & GPU-Buffer-Uploads übersprungen, Mobile-DPR auf 1,25× optimiert.",
+    ],
+  },
+  {
     version: "0.170.0",
     at: "24. Dez 2026, 17:18 Uhr",
     title: "Sinn-Check, Performance-Schub & Feinschliff",
