@@ -2370,22 +2370,39 @@ gl_Position = projectionMatrix * mvPosition;`,
     return this.trucks.truckCount();
   }
 
-  pickCar(camera: THREE.Camera, ndcX: number, ndcY: number): Walker | null {
+  pickCar(camera: THREE.Camera, ndcX: number, ndcY: number, isTouch = false, aspect = 1): Walker | null {
     const point = this.pickPoint;
     let best: Walker | null = null;
-    let bestDistance = 0.055;
+    // 0.162: finger-friendly hit radius on touch; distances in height-normalised screen units (aspect-corrected).
+    let bestDistance = isTouch ? 0.1 : 0.065;
     for (const walker of this.walkers) {
       // 0.138: parked cars stand in their bay on the Parkplatz, not on the road — pick them there.
       const bay = this.parking.bayPose(walker.id);
       if (bay) point.set(bay.x, bay.y + 0.5, bay.z).project(camera);
-      else point.set(walker.x, 0.5, walker.z).project(camera);
-      const distance = Math.hypot(point.x - ndcX, point.y - ndcY);
+      else {
+        const y = this.driveHeight(walker.from) + (this.driveHeight(walker.to) - this.driveHeight(walker.from)) * walker.t;
+        point.set(walker.x, y + 0.45, walker.z).project(camera);
+      }
+      const distance = Math.hypot((point.x - ndcX) * aspect, point.y - ndcY);
       if (distance < bestDistance) {
         bestDistance = distance;
         best = walker;
       }
     }
     return best;
+  }
+
+  /** 0.162 (Test): screen positions of the cars driving on roads. */
+  roadCarScreens(camera: THREE.Camera, width: number, height: number): { x: number; y: number; id: string; parked: boolean; wx: number; wz: number }[] {
+    const point = this.pickPoint;
+    const out: { x: number; y: number; id: string; parked: boolean; wx: number; wz: number }[] = [];
+    for (const walker of this.walkers) {
+      const bay = this.parking.bayPose(walker.id);
+      const y = bay ? bay.y + 0.5 : this.driveHeight(walker.from) + (this.driveHeight(walker.to) - this.driveHeight(walker.from)) * walker.t + 0.5;
+      point.set(bay ? bay.x : walker.x, y, bay ? bay.z : walker.z).project(camera);
+      out.push({ x: ((point.x + 1) / 2) * width, y: ((1 - point.y) / 2) * height, id: walker.id, parked: !!bay, wx: bay ? bay.x : walker.x, wz: bay ? bay.z : walker.z });
+    }
+    return out;
   }
 
   /** 0.138 (Test): screen position of the first parked car that is in view. */

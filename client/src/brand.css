@@ -1944,3 +1944,175 @@ body[data-inspect="on"]:has(#inspector[data-kind="truck"])::after {
   72% { opacity: 1; transform: translate(-50%, -28px) scale(1); }
   100% { opacity: 0; transform: translate(-50%, -44px) scale(0.96); }
 }
+
+/* ==========================================================================
+   0.162 · Login-/Profil-Bildschirm als Parkschild über der Titelszene
+   (Riesenrad bleibt voll sichtbar, kein Blur, keine deckende Fläche)
+   ========================================================================== */
+body:has(#splash:not(.is-gone)) #demand,
+body:has(#lobby:not([hidden]) #lobby-back[hidden]) #demand,
+body:has(#name-gate:not([hidden])) #demand {
+  visibility: hidden;
+}
+#lobby:not([hidden]):has(#lobby-profiles:not([hidden])) {
+  background:
+    radial-gradient(ellipse 120% 70% at 50% 46%, rgba(9, 22, 18, 0.18) 0%, rgba(9, 22, 18, 0.34) 62%, rgba(6, 14, 11, 0.62) 100%) !important;
+}
+#lobby:has(#lobby-profiles:not([hidden])) .lobby-sheet .lobby-hero {
+  position: relative;
+  top: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin: 0 auto 14px;
+  padding: 0;
+  background: transparent !important;
+  border: 0;
+}
+#lobby:has(#lobby-profiles:not([hidden])) .lobby-brand {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+#lobby:has(#lobby-profiles:not([hidden])) .lobby-brand .eyebrow {
+  position: relative;
+  display: inline-block;
+  margin: 8px 0 0;
+  padding: 8px 16px 6px;
+  background: var(--cl-paper);
+  color: var(--cl-ink) !important;
+  font: 400 18px/1 var(--cl-sign);
+  letter-spacing: 0.04em;
+  text-transform: none;
+  border-radius: 6px;
+  text-shadow: none !important;
+  box-shadow: inset 0 0 0 3px var(--cl-paper), inset 0 0 0 5px var(--cl-red), 0 4px 0 var(--cl-red-deep), 0 10px 22px rgba(0, 0, 0, 0.35);
+  transform: rotate(-2deg);
+}
+#lobby:has(#lobby-profiles:not([hidden])) .lobby-brand .eyebrow::before {
+  content: "";
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  top: -7px;
+  height: 8px;
+  background: radial-gradient(circle, var(--cl-gold) 0 2.8px, transparent 3.3px) 0 0 / 14px 8px repeat-x;
+}
+#lobby:has(#lobby-profiles:not([hidden])) .lobby-brand h1 {
+  margin: 0;
+  font-size: clamp(30px, 8.4vw, 46px);
+  letter-spacing: 0.03em;
+  color: var(--cl-paper) !important;
+  text-shadow: 0 3px 0 rgba(6, 14, 11, 0.9), 0 0 2px rgba(6, 14, 11, 0.9) !important;
+}
+#lobby:has(#lobby-profiles:not([hidden])) #lobby-profiles {
+  position: relative;
+  gap: 14px;
+  padding: 22px 16px 18px;
+  background: rgba(12, 28, 23, 0.9) !important;
+  border: 2px solid var(--cl-gold);
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 3px rgba(12, 28, 23, 0.9), inset 0 0 0 4px rgba(242, 179, 61, 0.45), 0 6px 0 rgba(4, 10, 8, 0.7), 0 18px 36px rgba(0, 0, 0, 0.4);
+}
+#lobby:has(#lobby-profiles:not([hidden])) #lobby-profiles::before,
+#lobby:has(#lobby-profiles:not([hidden])) #lobby-profiles::after {
+  content: "";
+  position: absolute;
+  top: -2px;
+  width: 18px;
+  height: 18px;
+  border-color: var(--cl-gold);
+  border-style: solid;
+  pointer-events: none;
+}
+#lobby:has(#lobby-profiles:not([hidden])) #lobby-profiles::before { left: -2px; border-width: 3px 0 0 3px; border-radius: 12px 0 0 0; }
+#lobby:has(#lobby-profiles:not([hidden])) #lobby-profiles::after { right: -2px; border-width: 3px 3px 0 0; border-radius: 0 12px 0 0; }
+#lobby:has(#lobby-profiles:not([hidden])) .lobby-head {
+  border-bottom: 0 !important;
+}
+#lobby:has(#lobby-profiles:not([hidden])) #lobby-profiles .lobby-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--cl-gold) !important;
+  letter-spacing: 0.22em;
+}
+#lobby:has(#lobby-profiles:not([hidden])) #lobby-profiles .note {
+  display: block;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  color: var(--cl-paper) !important;
+  text-shadow: none !important;
+  font-size: 15px;
+}
+#lobby:has(#lobby-profiles:not([hidden])) .profile-card,
+#lobby:has(#lobby-profiles:not([hidden])) .profile-add {
+  background: var(--cl-ink-2) !important;
+  border: 2px solid rgba(217, 196, 143, 0.7) !important;
+  box-shadow: inset 0 0 0 2px var(--cl-ink-2), inset 0 0 0 3px rgba(243, 233, 210, 0.14), 0 4px 0 rgba(4, 10, 8, 0.75) !important;
+  transition: transform 120ms var(--cl-snap), border-color 120ms ease;
+}
+#lobby:has(#lobby-profiles:not([hidden])) .profile-card:hover,
+#lobby:has(#lobby-profiles:not([hidden])) .profile-add:hover,
+#lobby:has(#lobby-profiles:not([hidden])) .profile-card:focus-visible,
+#lobby:has(#lobby-profiles:not([hidden])) .profile-add:focus-visible {
+  border-color: var(--cl-gold) !important;
+  transform: translateY(-2px);
+  outline: none;
+}
+#lobby:has(#lobby-profiles:not([hidden])) .profile-card:active,
+#lobby:has(#lobby-profiles:not([hidden])) .profile-add:active {
+  transform: translateY(2px);
+  box-shadow: inset 0 0 0 2px var(--cl-ink-2), inset 0 0 0 3px rgba(243, 233, 210, 0.14), 0 1px 0 rgba(4, 10, 8, 0.75) !important;
+}
+#lobby:has(#lobby-profiles:not([hidden])) .profile-create {
+  padding: 14px;
+  background: var(--cl-paper) !important;
+  color: var(--cl-ink);
+  border: 2px solid var(--cl-gold-deep) !important;
+  border-radius: 8px !important;
+  box-shadow: inset 0 0 0 2px var(--cl-paper), inset 0 0 0 3px rgba(169, 116, 26, 0.45), 0 4px 0 rgba(4, 10, 8, 0.6) !important;
+}
+#lobby:has(#lobby-profiles:not([hidden])) .profile-create .field {
+  color: var(--cl-ink);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  font-size: 12px;
+}
+#lobby:has(#lobby-profiles:not([hidden])) .profile-create input {
+  min-height: 46px;
+  margin-top: 6px;
+  background: #fffaf0 !important;
+  color: var(--cl-ink) !important;
+  border: 2px solid #b9a77f !important;
+  border-radius: 6px;
+  font-size: 17px;
+  text-transform: none;
+  letter-spacing: 0;
+}
+#lobby:has(#lobby-profiles:not([hidden])) .profile-create input:focus {
+  border-color: var(--cl-red) !important;
+  outline: 2px solid rgba(226, 69, 43, 0.35);
+  outline-offset: 1px;
+}
+#lobby:has(#lobby-profiles:not([hidden])) .profile-create button {
+  min-height: 46px;
+}
+#lobby:has(#lobby-profiles:not([hidden])) #profile-create-cancel {
+  background: var(--cl-ink-2);
+  color: var(--cl-paper);
+  border: 2px solid var(--cl-ink);
+  box-shadow: 0 3px 0 #06100d;
+}
+@media (min-width: 900px) {
+  #lobby:has(#lobby-profiles:not([hidden])) .lobby-sheet {
+    align-items: center;
+  }
+  #lobby:has(#lobby-profiles:not([hidden])) .lobby-sheet > * {
+    width: min(560px, 100%);
+  }
+}

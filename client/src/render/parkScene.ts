@@ -1434,6 +1434,7 @@ export class ParkScene {
     }
     this.coasters.update(frameDt);
     this.flats.update(frameDt);
+    this.syncFlatRiders();
     this.care.update(frameDt, this.camera, (id) => this.coasters.trainS(id));
     this.fly(dt);
     if (this.riding) this.rideCamera(dt);
@@ -1575,6 +1576,17 @@ export class ParkScene {
       vis.turn += (targetTurn - vis.turn) * (1 - Math.exp(-safeDt * 7));
     }
     return { x: vis.x, z: vis.z, heading: vis.h, wave, turn: vis.turn, dist: vis.dist, speed: vis.speed };
+  }
+
+  /** 0.162: visitors in state "ride" on a flat ride are skipped by the walker loop — seat them on the ride. */
+  private syncFlatRiders(): void {
+    const riders: { ride: number; color: number; id: number }[] = [];
+    for (const walker of this.crowd.walkers) {
+      if (walker.state !== "ride" || walker.ride === undefined) continue;
+      if (walker.id === this.egoGuest) continue;
+      riders.push({ ride: walker.ride, color: walker.color, id: walker.id });
+    }
+    this.flats.setRiders(riders);
   }
 
   private paintWalkers(dt = 0.016): void {
