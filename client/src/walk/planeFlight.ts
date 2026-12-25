@@ -1469,6 +1469,18 @@ export class PlaneFlight {
     }
   }
 
+  /** 0.187: Cleanly dispose abandoned ditching planes on scene switch or save load. */
+  clearDitching(realm?: PlaneRealm): void {
+    for (let i = this.ditching.length - 1; i >= 0; i -= 1) {
+      const d = this.ditching[i]!;
+      if (realm && d.activeRealm !== realm) continue;
+      if (d.activeRealm === "city") this.cityDitchGroup.remove(d.group);
+      else this.parkDitchGroup.remove(d.group);
+      d.dispose();
+      this.ditching.splice(i, 1);
+    }
+  }
+
   private clearActiveRigs(): void {
     if (this.extRig) {
       this.group.remove(this.extRig.root);
@@ -1494,6 +1506,7 @@ export class PlaneFlight {
     this.stickPointer = -1;
     this.stickX = 0;
     this.stickY = 0;
+    this.knobEl.style.transform = "";
     this.throttleBtn = 0;
     this.lookPointer = -1;
   }

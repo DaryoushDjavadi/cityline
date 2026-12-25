@@ -635,7 +635,7 @@ body[data-dive="on"] .walk-hud.swim .walk-stick { border-color: rgba(190, 240, 2
 .dive-shark b { font: 400 15px var(--cl-sign); margin-right: 4px; }
 @media (max-width: 520px) { .dive-shark { top: auto; bottom: calc(env(safe-area-inset-bottom) + 210px); max-width: calc(100% - 24px); } }
 .dive-hit-flash { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse at 50% 50%, rgba(196, 32, 24, 0.25) 28%, rgba(168, 18, 14, 0.72) 100%); opacity: var(--dive-hit-flash, 0); }
-.dive-monster { position: absolute; left: 50%; top: calc(max(12px, env(safe-area-inset-top)) + 8px); transform: translateX(-50%); margin: 0; padding: 8px 14px; max-width: calc(100% - 200px); min-width: 220px; border-radius: var(--cl-r); background: var(--cl-red); color: var(--cl-paper); box-shadow: 0 3px 0 var(--cl-red-deep); text-align: center; font-weight: 700; }
+.dive-monster { position: absolute; left: 50%; top: calc(max(12px, env(safe-area-inset-top)) + 8px); transform: translateX(-50%); margin: 0; padding: 8px 14px; max-width: calc(100% - 200px); min-width: 220px; border-radius: var(--cl-r); border: 2px solid #ffd98e; background: var(--cl-red); color: var(--cl-paper); box-shadow: 0 3px 0 var(--cl-red-deep); text-align: center; font-weight: 700; }
 .dive-monster[hidden] { display: none; }
 .dive-monster b { font: 400 15px var(--cl-sign); margin-right: 4px; }
 @media (max-width: 520px) { .dive-monster { top: auto; bottom: calc(env(safe-area-inset-bottom) + 210px); max-width: calc(100% - 24px); } }
@@ -3095,8 +3095,10 @@ body:has(#name-gate:not([hidden])) #overlay-legend { display: none !important; }
 
 @media (pointer: coarse) {
   .brawl-btn kbd { display: none; }
+  .brawl-exit-btn { min-height: 44px; padding: 6px 12px; font-size: 12.5px; }
 }
 @media (max-width: 480px) {
+  .brawl-exit-btn { min-height: 44px; padding: 6px 12px; font-size: 12px; }
   .brawl-top { gap: 5px; padding-left: 8px; padding-right: 8px; }
   .brawl-card { padding: 6px 7px; }
   .brawl-name { font-size: 12px; }
@@ -3162,7 +3164,7 @@ body[data-walk="on"][data-park="on"] .walk-stick {
 .brawl-combo.hidden { display: none; }
 
 /* 0.183: First-Person Hot-Air Balloon & Parachute HUD (Parkschild style, no blur, topbar untouched) */
-body[data-balloon="on"] :is(#dock, #zoom-rail, #demand, #brief, #roster, #chat, #build-cursor, #notes, #save-toast, #peer-doing, #city-fb, .walk-pick) {
+body[data-balloon="on"] :is(#dock, #rail, #toggle-rail, #timebar, #inspector, #sea-panel, .quest-nudge, #zoom-rail, #demand, #brief, #roster, #chat, #build-cursor, #notes, #save-toast, #peer-doing, #city-fb, .walk-pick) {
   display: none !important;
 }
 .balloon-hud {
@@ -3442,7 +3444,7 @@ body[data-balloon="on"] :is(#dock, #zoom-rail, #demand, #brief, #roster, #chat, 
 .insp-plane-launch:hover { filter: brightness(1.08); }
 
 /* 0.184: Airplane Flight HUD (Parkschild style, no blur, topbar untouched) */
-body[data-plane="on"] :is(#dock, #zoom-rail, #demand, #brief, #roster, #chat, #build-cursor, #notes, #save-toast, #peer-doing, #city-fb, .walk-pick, .pk-top, .pk-build, .pk-hint, .pk-stars, .pk-actions) {
+body[data-plane="on"] :is(#dock, #rail, #toggle-rail, #timebar, #inspector, #sea-panel, .quest-nudge, #zoom-rail, #demand, #brief, #roster, #chat, #build-cursor, #notes, #save-toast, #peer-doing, #city-fb, .walk-pick, .pk-top, .pk-build, .pk-hint, .pk-stars, .pk-actions, .pk-stats, .pk-menu, .pk-zoom, .pk-toast, .pk-fb, #ride-hud, #ride-cam, .brawl-pvp-invite) {
   display: none !important;
 }
 .plane-hud {
@@ -3969,6 +3971,51 @@ body[data-mine="on"] :is(#dock, #rail, #toggle-rail, #zoom-rail, #inspector, #se
   font-weight: 900;
 }
 .mine-assist-combo[hidden] { display: none; }
+
+/* 0.187: Mobile-Feinschliff (375×812 iPhone 11 Portrait) für Ballon- & Flugzeug-HUD */
+@media (max-width: 520px) {
+  .balloon-top {
+    left: 8px;
+    right: 8px;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .balloon-info { padding: 5px 10px; gap: 6px; }
+  .balloon-kicker { font-size: 10px; }
+  .balloon-alt { font-size: 15px; min-width: 38px; }
+  .balloon-top-actions { gap: 6px; }
+  .balloon-btn { padding: 0 10px; font-size: 12.5px; min-height: 44px; }
+  .balloon-hint {
+    top: max(154px, calc(env(safe-area-inset-top) + 150px));
+    max-width: calc(100% - 20px);
+    font-size: 11px;
+    text-align: center;
+  }
+
+  .plane-top {
+    left: 8px;
+    right: 8px;
+    gap: 6px;
+  }
+  .plane-info { padding: 5px 9px; }
+  .plane-kicker { font-size: 10px; }
+  .plane-metrics { font-size: 12.5px; }
+  .plane-top-actions { gap: 5px; flex-wrap: wrap; }
+  .plane-btn { padding: 0 9px; font-size: 12px; min-height: 44px; }
+  .plane-nav {
+    top: max(164px, calc(env(safe-area-inset-top) + 160px));
+    padding: 5px 12px;
+    font-size: 12.5px;
+  }
+  body[data-park="on"] .plane-nav {
+    top: max(116px, calc(env(safe-area-inset-top) + 112px));
+  }
+  .plane-hint {
+    max-width: calc(100% - 20px);
+    font-size: 11px;
+    text-align: center;
+  }
+}
 
 @media (max-width: 420px) {
   .mine-hud {

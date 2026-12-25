@@ -7,6 +7,18 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.187.0",
+    at: "25. Dez 2026, 14:43 Uhr",
+    title: "Gesamt-Feinschliff & Stil-Harmonie",
+    items: [
+      "Modus-Übergänge: Ballon, Flugzeug, Tauchen, Untergrund-Mine & Park schließen sich sauber gegenseitig aus (auch bei Save-Load, Menü & Szenenwechsel)",
+      "Flugzeug & Park: verlassene sinkende Flugzeuge & Stick-Position werden bei Szenenwechsel und Park-Ausstieg restlos aufgeräumt",
+      "Tastatur-Schutz: Stadt-Hotkeys (1–6, WASD, Werkzeuge) greifen nicht mehr versehentlich in Spezialmodi",
+      "Mobile & Parkschild-Look: Ballon-/Flugzeug-HUDs überlappungsfrei für 375 px, ≥ 44 px Touch-Buttons in der Prügelei & einheitlicher Rahmen fürs Seeungeheuer-Banner",
+      "Speicher-Hygiene: Geometrie-Cleanup bei Ballon, Prügelei & Mine ohne Per-Frame-Allokationen",
+    ],
+  },
+  {
     version: "0.186.0",
     at: "25. Dez 2026, 14:27 Uhr",
     title: "Begehbare 3D-Untergrund-Mine & paralleler Erzabbau",
