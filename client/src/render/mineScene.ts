@@ -141,6 +141,7 @@ export class MineScene {
   private comboUntil = 0;
 
   private readonly raycaster = new THREE.Raycaster();
+  private readonly tmpSparkOrigin = new THREE.Vector3();
   private readonly ndc = new THREE.Vector2();
 
   public active = false;
@@ -205,6 +206,7 @@ export class MineScene {
   public close(): void {
     this.active = false;
     this.hooks = null;
+    this.moveKeys = { fwd: false, back: false, left: false, right: false };
     if (this.scene) {
       this.scene.traverse((obj) => {
         const mesh = obj as THREE.Mesh;
@@ -333,7 +335,7 @@ export class MineScene {
     vein.progress += baseBoost * comboMult;
 
     this.spawnSparks(
-      new THREE.Vector3(vein.pos.x + vein.normalX * 0.65, 1.55 + Math.random() * 0.55, vein.pos.z + (Math.random() - 0.5) * 1.1),
+      this.tmpSparkOrigin.set(vein.pos.x + vein.normalX * 0.65, 1.55 + Math.random() * 0.55, vein.pos.z + (Math.random() - 0.5) * 1.1),
       vein.normalX,
       spec.accent,
       this.lowGfx ? 8 : 14,
@@ -482,7 +484,7 @@ export class MineScene {
           vein.flash = Math.max(vein.flash, 0.45);
           const spec = mineMaterialSpec(vein.id);
           this.spawnSparks(
-            new THREE.Vector3(vein.pos.x + vein.normalX * 0.65, 1.35 + Math.random() * 0.35, miner.pos.z),
+            this.tmpSparkOrigin.set(vein.pos.x + vein.normalX * 0.65, 1.35 + Math.random() * 0.35, miner.pos.z),
             vein.normalX,
             spec.accent,
             this.lowGfx ? 3 : 5,
@@ -565,7 +567,7 @@ export class MineScene {
     vein.flash = 1.3;
     playSfx("mineYield");
     this.spawnSparks(
-      new THREE.Vector3(vein.pos.x + vein.normalX * 0.75, 1.7, vein.pos.z),
+      this.tmpSparkOrigin.set(vein.pos.x + vein.normalX * 0.75, 1.7, vein.pos.z),
       vein.normalX,
       spec.accent,
       this.lowGfx ? 10 : 18,

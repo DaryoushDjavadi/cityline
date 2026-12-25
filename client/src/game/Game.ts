@@ -936,6 +936,7 @@ export class Game {
       },
       onFlyToCity: (kind, camMode, throttle) => {
         this.parkView.setPlaneActive(false);
+        this.plane.clearDitching("park");
         this.parkView.detachObject(this.plane.group);
         this.parkView.detachObject(this.plane.parkDitchGroup);
         this.parkView.close();
@@ -1033,7 +1034,16 @@ export class Game {
         this.zooView.park = open ? this.parkView.bridge : null;
         this.setTool("inspect");
         this.hud.hideInspect();
-        if (!open) this.resize();
+        if (!open) {
+          if (this.plane.active && this.plane.currentRealm === "park") {
+            this.plane.exit("silent");
+            this.plane.group.parent?.remove(this.plane.group);
+            this.view.attach(this.plane.group);
+          }
+          this.plane.clearDitching("park");
+          this.plane.parkDitchGroup.parent?.remove(this.plane.parkDitchGroup);
+          this.resize();
+        }
       },
       habitat: (cell) => this.zooView.showHabitat(this.city, cell),
       animal: (id) => this.zooView.showAnimal(this.city, id),
@@ -2516,6 +2526,7 @@ export class Game {
   private onKey(event: KeyboardEvent, down: boolean): void {
     const target = event.target as HTMLElement | null;
     if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)) return;
+    if (this.balloon.active || this.plane.active || this.mineScene?.active || this.dive?.active || this.parkView.isOpen) return;
     if (down && !event.ctrlKey && !event.metaKey && !event.altKey) {
       // Categories 1–6 (slim menu); R T Z U I O picks from the open palette. Also while Zu Fuß.
       const digit = /^Digit([0-9])$/.exec(event.code)?.[1];
@@ -2834,7 +2845,7 @@ export class Game {
 
   /** 0.183: Board a drifting hot-air balloon when tapped/clicked in the city sky. */
   private tryPickBalloon(event: PointerEvent): boolean {
-    if (this.balloon.active || this.walk.active || this.parkView.isOpen || this.dive?.active || this.mineScene?.active) return false;
+    if (this.balloon.active || this.plane.active || this.walk.active || this.parkView.isOpen || this.dive?.active || this.mineScene?.active) return false;
     const isTouch = event.pointerType === "touch" || isCompactHud();
     const picked = this.view.pickBalloon(this.camera.camera, event.clientX, event.clientY, isTouch);
     if (!picked) return false;
@@ -2843,6 +2854,7 @@ export class Game {
   }
 
   private enterBalloonRide(balloon: AmbientBalloonInfo): void {
+    this.exitSpecialModes({ closePark: true });
     this.clearWalkHold();
     this.walkMenu.hide();
     this.walkStart.hide();
@@ -4103,8 +4115,31 @@ export class Game {
     }
   }
 
+  /** 0.187: Guarantee clean mutual exclusion across all special 3D modes (balloon, plane, dive, mine, walk, park). */
+  private exitSpecialModes(opts: { clearDitching?: boolean; closePark?: boolean } = {}): void {
+    if (this.balloon?.active) this.balloon.exit("orbit");
+    if (this.plane?.active) {
+      const wasPark = this.plane.currentRealm === "park";
+      this.plane.exit("orbit");
+      if (wasPark) {
+        this.plane.group.parent?.remove(this.plane.group);
+        this.view.attach(this.plane.group);
+      }
+    }
+    if (opts.clearDitching) this.plane?.clearDitching();
+    if (this.dive?.active) this.endDive();
+    else if (this.diveWalk?.active) this.diveWalk.exit();
+    if (this.mineScene?.active) this.exitMine();
+    if (this.walk?.active) this.walk.exit();
+    if (this.walkStart?.open) this.cancelWalkStart();
+    this.walkMenu?.hide();
+    this.seaPanel?.hide();
+    this.wildlifeCard?.hide();
+    if (opts.closePark && this.parkView?.isOpen) this.parkView.close();
+  }
+
   private resetUiForCityChange(): void {
-    this.walk?.exit();
+    this.exitSpecialModes({ clearDitching: true, closePark: true });
     this.focus = null;
     this.selected = -1;
     this.lastShipments = [];
@@ -5340,7 +5375,7 @@ export class Game {
   }
 
   private openLobby(fromLevelEnd = false): void {
-    this.walk?.exit();
+    this.exitSpecialModes({ clearDitching: false, closePark: false });
     if (this.playing) this.persistActiveCity();
     if (!this.profileId) {
       this.showProfilePicker();
@@ -5543,10 +5578,9 @@ export class Game {
   }
 
   private startPlaneFlight(kind: PlaneKind, airportCell: number): void {
-    if (this.walk.active) this.walk.exit();
-    if (this.balloon.active) this.balloon.exit("orbit");
-    if (this.walkStart.open) this.cancelWalkStart();
-    if (this.seaPanel.open) this.seaPanel.hide();
+    this.exitSpecialModes({ closePark: true });
+    if (this.panMode) this.setPanMode(false);
+    if (this.orbitMode) this.setOrbitMode(false);
     this.hud.closeOverlays();
     this.hud.hideInspect();
     this.focus = null;
@@ -6433,11 +6467,12 @@ export class Game {
       this.flash("Kein Bergwerk auf diesem Feld.");
       return;
     }
-    if (this.dive?.active) this.diveWalk.exit();
-    if (this.walk.active) this.walk.exit();
-    if (this.balloon.active) this.balloon.exit();
-    if (this.plane.active) this.plane.exit();
+    this.exitSpecialModes({ closePark: true });
+    if (this.panMode) this.setPanMode(false);
+    if (this.orbitMode) this.setOrbitMode(false);
+    this.hud.closeOverlays();
     this.hud.hideInspect();
+    this.focus = null;
 
     const status = mineStatus(this.city, cell);
     const activeMats = mineMaterials(this.city, cell);
@@ -6726,7 +6761,7 @@ export class Game {
       this.flash("Zu flach zum Tauchen. Weiter rausfahren.");
       return;
     }
-    if (this.walk.active) this.walk.exit();
+    this.exitSpecialModes({ closePark: true });
     const result = this.seaOp({ op: "dive", boat: id, who: this.myName(), on: true });
     if (!result.ok) return;
     if (!this.dive) this.dive = new DiveScene(this.view.renderer, this.view.gfxLevel().level === "low");
@@ -6828,6 +6863,7 @@ export class Game {
     const id = this.diveBoat;
     this.seaOp({ op: "dive", boat: id, who: this.myName(), on: false }, true);
     this.dive.close();
+    if (this.diveWalk.active) this.diveWalk.exit();
     this.diveBoat = -1;
     delete document.body.dataset.dive;
     if (this.diveHud) {

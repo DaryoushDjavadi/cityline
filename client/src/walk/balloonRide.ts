@@ -663,14 +663,22 @@ export class BalloonRide {
   }
 
   private clearMeshes(): void {
+    const disposeGeos = (root: THREE.Object3D) => {
+      root.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        if (mesh.isMesh && mesh.geometry) mesh.geometry.dispose();
+      });
+    };
     if (this.balloonRig) {
       this.group.remove(this.balloonRig.root);
+      disposeGeos(this.balloonRig.root);
       this.balloonRig.mat.dispose();
       for (const m of this.balloonRig.flameMats) m.dispose();
       this.balloonRig = null;
     }
     if (this.chuteRig) {
       this.group.remove(this.chuteRig.root);
+      disposeGeos(this.chuteRig.root);
       this.chuteRig.mat.dispose();
       this.chuteRig = null;
     }

@@ -377,9 +377,19 @@ export class ParkBrawlFightRenderer {
   }
 
   private clearRigs(): void {
-    if (this.fpLeft) { this.fpRoot.remove(this.fpLeft); this.fpLeft = null; }
-    if (this.fpRight) { this.fpRoot.remove(this.fpRight); this.fpRight = null; }
-    if (this.opp) { this.group.remove(this.opp.root); this.opp = null; }
+    const disposeRig = (root: THREE.Object3D) => {
+      const seen = new Set<THREE.BufferGeometry>();
+      root.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        if (mesh.isMesh && mesh.geometry && mesh.geometry !== this.sparkGeo && mesh.geometry !== this.ringGeo && !seen.has(mesh.geometry)) {
+          seen.add(mesh.geometry);
+          mesh.geometry.dispose();
+        }
+      });
+    };
+    if (this.fpLeft) { this.fpRoot.remove(this.fpLeft); disposeRig(this.fpLeft); this.fpLeft = null; }
+    if (this.fpRight) { this.fpRoot.remove(this.fpRight); disposeRig(this.fpRight); this.fpRight = null; }
+    if (this.opp) { this.group.remove(this.opp.root); disposeRig(this.opp.root); this.opp = null; }
     for (const s of this.sparks) {
       this.group.remove(s.mesh);
       (s.mesh.material as THREE.Material).dispose();
