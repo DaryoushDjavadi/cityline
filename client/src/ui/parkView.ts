@@ -203,7 +203,8 @@ const TABS: { id: string; label: string; icon: string; blurb: string; items: PkI
     id: "rides", label: "Fahrgeschäfte", icon: "coaster", blurb: "Achterbahnen selbst bauen oder als fertige Vorlage, dazu Flatrides. Jede Fahrt braucht einen Weg zum Eingang.",
     items: ["coaster", "rafting", "flat:carousel", "flat:wheel", "flat:bumper", "flat:tower"],
     subs: [
-      { id: "coasters", label: "Achterbahnen", items: ["coaster", "rafting"], blueprints: true },
+      { id: "custom-coasters", label: "+ Selbst bauen", items: ["coaster", "rafting"] },
+      { id: "prefab-coasters", label: "Vorgefertigt", items: [], blueprints: true },
       { id: "flats", label: "Flatrides", items: ["flat:carousel", "flat:wheel", "flat:bumper", "flat:tower"] },
     ],
   },
@@ -237,10 +238,10 @@ const isHabitat = (kind: ParkTool): kind is HabitatType => !!kind && (HABITAT_TY
 /** Which tab (and sub-tab) offers a tool; blueprints live with the coasters. */
 function tabOfTool(tool: ParkTool): { tab: string; sub?: string } | null {
   if (typeof tool !== "string") return null;
-  if (tool.startsWith("bp:")) return { tab: "rides", sub: "coasters" };
+  if (tool.startsWith("bp:")) return { tab: "rides", sub: "prefab-coasters" };
   for (const tab of TABS) {
-    if ((tab.items as readonly string[]).includes(tool)) return { tab: tab.id };
     for (const entry of tab.subs ?? []) if ((entry.items as readonly string[]).includes(tool)) return { tab: tab.id, sub: entry.id };
+    if ((tab.items as readonly string[]).includes(tool)) return { tab: tab.id };
   }
   return null;
 }
@@ -250,7 +251,7 @@ const rate = (value: number) => `${Math.round(value * 10) / 10}`.replace(".", ",
 
 function nameOf(kind: ParkBuild | "coaster" | "rafting" | `flat:${FlatKind}` | StaffItem): string {
   if (kind === "coaster") return "Achterbahn";
-  if (kind === "rafting") return "Wasserrafting";
+  if (kind === "rafting") return "Wasser-Rafting";
   if (isFlat(kind)) return FLAT_INFO[flatKindOf(kind)!].name;
   if (kind === "janitor") return "Hausmeister";
   if (kind === "mechanic") return "Mechaniker";
@@ -445,7 +446,7 @@ export class ParkView {
         <div class="pk-top-row">
           <button type="button" class="zi-back pk-back" data-act="back" aria-label="Zur Stadt" title="Zur Stadt"><span aria-hidden="true">←</span><b>Stadt</b></button>
           <div class="pk-chips" id="pk-chips"></div>
-          <button type="button" class="pk-brawl-btn" data-act="test-brawl" aria-label="Streit testen" title="Streit unter Parkbesuchern zum Testen auslösen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2.8 19.5h18.4Z"/><path d="M12 9.5v4.5"/><circle cx="12" cy="16.8" r="0.9"/></svg><span>Streit testen</span></button>
+          <button type="button" class="pk-brawl-btn" data-act="test-brawl" aria-label="Streit testen" title="Streit testen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2.8 19.5h18.4Z"/><path d="M12 9.5v4.5"/><circle cx="12" cy="16.8" r="0.9"/></svg></button>
           <button type="button" class="pk-statbtn pk-menubtn" data-act="topmenu" aria-expanded="false" aria-label="Park-Menü" title="Park-Menü"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
         </div>
         <div class="pk-menu" id="pk-menu" hidden>
@@ -3583,7 +3584,8 @@ export class ParkView {
       // Disabled tiles say why instead of only greying out.
       const why = noMoney ? "Zu wenig Geld" : noSteel ? `Stahl ${steel}/${needSteel}` : "";
       const whyTitle = noSteel && !noMoney ? ` (Stahl fehlt: ${steel} von ${needSteel}. Stahl kommt aus der Stadt: Bergwerk mit Arbeitern, Erz im Ofen schmelzen.)` : why ? ` (${why}: ${price})` : "";
-      return `<button type="button" class="pk-item${this.tool === kind ? " on" : ""}${why ? " poor" : ""}" data-act="tool" data-tool="${kind}" title="${blurb}${whyTitle}"><span>${toolIcon(kind)}</span><b>${nameOf(kind)}</b><small${why ? ' class="why"' : ""}>${why || price}</small></button>`;
+      const customBadge = isTrackRide ? '<i class="pk-plus-badge" aria-hidden="true">+</i>' : "";
+      return `<button type="button" class="pk-item${isTrackRide ? " pk-custom-ride" : ""}${this.tool === kind ? " on" : ""}${why ? " poor" : ""}" data-act="tool" data-tool="${kind}" title="${blurb}${whyTitle}"><span class="pk-ic-wrap">${toolIcon(kind)}${customBadge}</span><b>${nameOf(kind)}</b><small${why ? ' class="why"' : ""}>${why || price}</small></button>`;
     };
     let tiles: string;
     if (isRecent) {

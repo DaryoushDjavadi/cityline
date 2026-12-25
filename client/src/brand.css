@@ -2257,13 +2257,6 @@ body:has(#name-gate:not([hidden])) #overlay-legend { display: none !important; }
 }
 
 /* 0.167: Parkschild test trigger buttons (City accident + Park brawl) & resident activity tag */
-#test-accident {
-  background: var(--cl-red, #c9382d);
-  color: var(--cl-paper, #f6eedc);
-  border: 2px solid var(--cl-paper, #f6eedc);
-  font-weight: 700;
-}
-#test-accident:hover { filter: brightness(1.08); }
 .insp-tag.act {
   background: rgba(242, 185, 72, 0.18);
   color: #f6d57a;
@@ -2296,8 +2289,6 @@ body:has(#name-gate:not([hidden])) #overlay-legend { display: none !important; }
 }
 #park-view .pk-brawl-btn:hover { filter: brightness(1.08); }
 @media (max-width: 520px) {
-  #test-accident { min-width: 40px; padding: 0 8px; }
-  #test-accident .hud-text { display: none !important; }
   #park-view .pk-brawl-btn { padding: 0 8px; font-size: 11.5px; min-height: 34px; }
 }
 @media (min-width: 1101px) {
@@ -4377,9 +4368,20 @@ body[data-mine="on"] :is(#life, #orders, #dock, #rail, #toggle-rail, #zoom-rail,
   .mine-blast-label { font-size: 12.5px; }
 }
 
-/* 0.194: Park-Menüknopf und „Streit testen“ auf dem Handy als 44-px-Touch-Ziel */
-@media (max-width: 520px) {
-  #park-view .pk-brawl-btn { min-height: 44px; }
+/* 0.201: Kompakter Streit-Test-Icon-Button im Park */
+#park-view .pk-brawl-btn {
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  min-height: 34px;
+  padding: 0;
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 auto;
+}
+#park-view .pk-brawl-btn svg {
+  width: 17px;
+  height: 17px;
 }
 
 /* ========== 0.197: Inspector Sticky Header, Tourism Summary, Profile Tiers, Avatar Editor & City Stat Chips ========== */
@@ -5618,15 +5620,15 @@ body[data-mine="on"] :is(#life, #orders, #dock, #rail, #toggle-rail, #zoom-rail,
 }
 .profile-delete-btn {
   position: absolute;
-  top: 5px;
-  right: 5px;
+  top: 4px;
+  right: 4px;
   z-index: 3;
-  width: 30px;
-  height: 30px;
+  width: 24px;
+  height: 24px;
   padding: 0;
   display: grid;
   place-items: center;
-  border-radius: 8px;
+  border-radius: 6px;
   border: 1.5px solid rgba(242, 229, 198, 0.34);
   background: #142b22;
   color: #e6d7b9;
@@ -5647,7 +5649,12 @@ body[data-mine="on"] :is(#life, #orders, #dock, #rail, #toggle-rail, #zoom-rail,
   stroke-linejoin: round;
 }
 #lobby-profiles .ticket-stub {
-  padding-right: 34px;
+  padding-right: 28px;
+}
+#lobby-profiles .ticket-stamp {
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
 }
 
 .cl-confirm-backdrop {
@@ -5719,4 +5726,171 @@ body[data-mine="on"] :is(#life, #orders, #dock, #rail, #toggle-rail, #zoom-rail,
   background: #cf3d22;
   color: #fff8eb;
   box-shadow: 0 2px 0 #8a2411;
+}
+
+
+/* ========== 0.201.0: Long-Press Overlay Picker, Vehicle-HUD-Cleanliness & Coaster Custom Badge ========== */
+
+#dock .dock-look {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.overlay-hud-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+#toggle-overlay-hud {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
+}
+
+#toggle-overlay-hud.picker-open {
+  border-color: var(--cl-gold, #f2b33d);
+  box-shadow: 0 0 0 2px rgba(242, 179, 61, 0.32);
+}
+
+.overlay-picker {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 65;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(64px, 1fr));
+  gap: 5px;
+  padding: 7px;
+  min-width: 282px;
+  border-radius: 10px;
+  border: 2px solid var(--cl-paper, #f3e9d2);
+  background: #13261e;
+  box-shadow: 0 4px 0 #09130f, 0 12px 24px rgba(0, 0, 0, 0.45);
+}
+
+.overlay-picker[hidden] {
+  display: none !important;
+}
+
+.overlay-picker::after {
+  content: "";
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  width: 10px;
+  height: 10px;
+  background: #13261e;
+  border-right: 2px solid var(--cl-paper, #f3e9d2);
+  border-bottom: 2px solid var(--cl-paper, #f3e9d2);
+  transform: translate(-50%, -5px) rotate(45deg);
+}
+
+.ov-pick-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 7px 4px;
+  border-radius: 7px;
+  border: 1.5px solid rgba(243, 233, 210, 0.24);
+  background: #1b3429;
+  color: var(--cl-paper, #f3e9d2);
+  font-family: var(--cl-text, system-ui, sans-serif);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.ov-pick-btn .hud-icon {
+  display: block !important;
+  width: 19px;
+  height: 19px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.ov-pick-btn:hover {
+  background: #254738;
+  border-color: rgba(243, 233, 210, 0.55);
+}
+
+.ov-pick-btn.active {
+  background: #2a5340;
+  border-color: var(--cl-gold, #f2b33d);
+  color: #fff6dc;
+  box-shadow: inset 0 0 0 1px rgba(242, 179, 61, 0.45);
+}
+
+@media (max-width: 520px) {
+  .overlay-picker {
+    left: auto;
+    right: -14px;
+    transform: none;
+    grid-template-columns: repeat(4, minmax(60px, 1fr));
+    min-width: 266px;
+  }
+  .overlay-picker::after {
+    left: auto;
+    right: 34px;
+    transform: translateY(-5px) rotate(45deg);
+  }
+}
+
+/* 0.201: Hide City chrome while Plane, Balloon, Boat, or Dive HUD is active so nothing overlaps on 375x812 */
+body:has(.plane-hud:not([hidden]), .balloon-hud:not([hidden]), #boat-hud:not([hidden]), #dive-hud:not([hidden])) :is(#topbar, #quest, #dock, #rail, #zoom-rail, #status, #city-confirm, #overlay-legend, .city-fb-pill) {
+  display: none !important;
+}
+
+body:has(.plane-hud:not([hidden]), .balloon-hud:not([hidden]), #boat-hud:not([hidden]), #dive-hud:not([hidden])) #toast {
+  top: max(68px, calc(env(safe-area-inset-top, 0px) + 64px));
+  bottom: auto !important;
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
+  max-width: min(340px, calc(100vw - 24px));
+  z-index: 62;
+}
+
+/* 0.201: Park custom coaster "+" cover badge & crisp title wrapping */
+#park-view .pk-ic-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+#park-view .pk-plus-badge {
+  position: absolute;
+  top: -4px;
+  right: -7px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--cl-gold, #f2b33d);
+  color: #10201b;
+  border: 2px solid #13261e;
+  font-style: normal;
+  font-family: var(--cl-sign, Impact, sans-serif);
+  font-size: 13px;
+  line-height: 1;
+  font-weight: 900;
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
+}
+
+#park-view .pk-custom-ride b {
+  hyphens: none;
+  word-break: keep-all;
 }

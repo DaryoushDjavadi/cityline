@@ -2370,6 +2370,128 @@ gl_Position = projectionMatrix * mvPosition;`,
       rings += 1;
     }
     this.finish(this.radiusRing, rings);
+    if (cells.length === 0 && this.buildGhostGroup) {
+      this.buildGhostGroup.visible = false;
+    }
+  }
+
+  /**
+   * 0.201: Show a crisp 3D translucent building ghost + tile outline + directional arrow
+   * on the target cell whenever a single-building placement is pending (works on touch & desktop).
+   */
+  setBuildGhost(
+    city: CityState,
+    spec: { cell: number; tool: string; rot: number; ok: boolean; serviceKind?: number; zone?: number; level?: number } | null,
+  ): void {
+    if (!spec || spec.cell < 0 || spec.cell >= city.width * city.height) {
+      if (this.buildGhostGroup) this.buildGhostGroup.visible = false;
+      return;
+    }
+    if (!this.buildGhostGroup) {
+      const group = new THREE.Group();
+      group.renderOrder = 14;
+      const mat = new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        color: 0xc8f8a4,
+        emissive: new THREE.Color(0x2d6a36),
+        emissiveIntensity: 0.35,
+        roughness: 0.55,
+        metalness: 0.05,
+        transparent: true,
+        opacity: 0.74,
+        depthWrite: false,
+      });
+      const rimMat = new THREE.MeshBasicMaterial({ color: 0xe6ff99, transparent: true, opacity: 0.92, depthWrite: false });
+      const arrowMat = new THREE.MeshBasicMaterial({ color: 0xf2b33d, transparent: true, opacity: 0.95, depthWrite: false });
+
+      const rim = new THREE.Group();
+      const s = CELL_SIZE * 0.96;
+      const t = 0.36;
+      const h = 0.22;
+      const edgeX = new THREE.BoxGeometry(s, h, t);
+      const edgeZ = new THREE.BoxGeometry(t, h, s);
+      const n = new THREE.Mesh(edgeX, rimMat); n.position.set(0, 0.24, -s * 0.5);
+      const so = new THREE.Mesh(edgeX, rimMat); so.position.set(0, 0.24, s * 0.5);
+      const w = new THREE.Mesh(edgeZ, rimMat); w.position.set(-s * 0.5, 0.24, 0);
+      const e = new THREE.Mesh(edgeZ, rimMat); e.position.set(s * 0.5, 0.24, 0);
+      rim.add(n, so, w, e);
+
+      const arrow = new THREE.Group();
+      const shaft = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.16, 1.5), arrowMat);
+      shaft.position.set(0, 0.36, CELL_SIZE * 0.42);
+      const head = new THREE.Mesh(new THREE.ConeGeometry(0.85, 1.35, 3), arrowMat);
+      head.rotation.x = Math.PI / 2;
+      head.position.set(0, 0.36, CELL_SIZE * 0.58);
+      arrow.add(shaft, head);
+
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(CELL_SIZE * 0.65, 3.2, CELL_SIZE * 0.65), mat);
+      mesh.renderOrder = 14;
+      group.add(rim, arrow, mesh);
+      this.scene.add(group);
+      this.buildGhostGroup = group;
+      this.buildGhostMesh = mesh;
+      this.buildGhostMat = mat;
+      this.buildGhostRimMat = rimMat;
+      this.buildGhostArrowMat = arrowMat;
+      this.buildGhostArrow = arrow;
+      this.buildGhostRim = rim;
+    }
+
+    let modelKey: string | null = null;
+    if (spec.serviceKind) {
+      modelKey = spec.serviceKind === ServiceKind.Parking
+        ? modelForParking().key
+        : spec.serviceKind === ServiceKind.Tourism
+          ? modelForTourism().key
+          : modelForService(spec.serviceKind as Parameters<typeof modelForService>[0])?.key ?? null;
+    } else if (spec.tool === "farm") {
+      modelKey = modelForFarm(0).key;
+    } else if (spec.tool === "mine") {
+      modelKey = modelForMine(0).key;
+    } else if (spec.tool === "lumber") {
+      modelKey = modelForLumber(0).key;
+    } else if (spec.zone) {
+      modelKey = modelForZone(spec.zone as Parameters<typeof modelForZone>[0], spec.level ?? 1)?.key ?? null;
+    }
+
+    if (modelKey && modelKey !== this.buildGhostKey) {
+      const inst = this.models.get(modelKey);
+      if (inst && this.buildGhostMesh) {
+        this.buildGhostMesh.geometry = inst.geometry;
+        this.buildGhostKey = modelKey;
+      }
+    }
+
+    const { x, y } = cellCoords(city, spec.cell);
+    const world = cellToWorld(city, x, y);
+    const surface = cellSurface(city, spec.cell);
+    const yaw = (spec.rot & 3) * (Math.PI / 2);
+
+    this.buildGhostGroup.position.set(world.x, surface.elev + 0.06, world.z);
+    if (this.buildGhostMesh) {
+      this.buildGhostMesh.rotation.set(0, yaw, 0);
+      this.buildGhostMesh.scale.setScalar(1.0);
+    }
+    if (this.buildGhostArrow) {
+      this.buildGhostArrow.rotation.set(0, yaw, 0);
+      this.buildGhostArrow.visible = spec.serviceKind !== ServiceKind.Tierpark && spec.serviceKind !== ServiceKind.Airport;
+    }
+    if (this.buildGhostRim) {
+      const spanX = spec.serviceKind === ServiceKind.Tierpark ? 3 : spec.serviceKind === ServiceKind.Airport ? 3 : 1;
+      const spanZ = spec.serviceKind === ServiceKind.Tierpark ? 3 : spec.serviceKind === ServiceKind.Airport ? 2 : 1;
+      this.buildGhostRim.scale.set(spanX, 1, spanZ);
+    }
+    if (this.buildGhostMat) {
+      this.buildGhostMat.color.setHex(spec.ok ? 0xcdf7aa : 0xff8070);
+      this.buildGhostMat.emissive.setHex(spec.ok ? 0x2d6a36 : 0x7c1c14);
+    }
+    if (this.buildGhostRimMat) {
+      this.buildGhostRimMat.color.setHex(spec.ok ? 0xd8ff88 : 0xff6b5b);
+    }
+    if (this.buildGhostArrowMat) {
+      this.buildGhostArrowMat.color.setHex(spec.ok ? 0xf2b33d : 0xff6b5b);
+    }
+    this.buildGhostGroup.visible = true;
   }
 
   setLocks(city: CityState, cells: number[]): void {
@@ -2384,6 +2506,15 @@ gl_Position = projectionMatrix * mvPosition;`,
 
   /** 0.140: long-press move — the lifted building's old cell pulses, a wobbling block shows the drop spot. */
   private moveFx: { from: THREE.Mesh; to: THREE.Mesh } | null = null;
+  /** 0.201: Translucent 3D building ghost + ground rim + facing arrow for pending build previews (mobile & desktop). */
+  private buildGhostGroup: THREE.Group | null = null;
+  private buildGhostMesh: THREE.Mesh | null = null;
+  private buildGhostMat: THREE.MeshStandardMaterial | null = null;
+  private buildGhostRimMat: THREE.MeshBasicMaterial | null = null;
+  private buildGhostArrowMat: THREE.MeshBasicMaterial | null = null;
+  private buildGhostArrow: THREE.Group | null = null;
+  private buildGhostRim: THREE.Group | null = null;
+  private buildGhostKey = "";
   private peerGhostMesh: THREE.InstancedMesh | null = null;
   private moveOn = false;
   /** 0.140: teammates' build ghosts, translucent pads in their slot colour. */
