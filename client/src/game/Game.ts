@@ -38,6 +38,7 @@ import type { AmbientBalloonInfo } from "../render/ambient.ts";
 import { WalkStartBanner } from "../ui/walkStart.ts";
 import { SeaLayer } from "../render/seaLayer.ts";
 import { DiveScene, type DiveInfo } from "../render/diveScene.ts";
+import { MineScene, type MineFrameInfo } from "../render/mineScene.ts";
 import { SeaPanel, boatDepth, sonarText } from "../ui/seaPanel.ts";
 import { MAP_LONG_PRESS_MS, MAP_LONG_PRESS_SLOP, MapContextMenu } from "../ui/mapContextMenu.ts";
 import {
@@ -102,9 +103,14 @@ import {
   farmYield,
   FARM_UPGRADES,
   foodRatio,
+  MINE_MATERIALS,
   mineActionAvailable,
+  mineMaterialSpec,
+  mineMaterialSummary,
+  mineMaterials,
   mineOreYield,
   mineStatus,
+  type MineMaterial,
   MINE_UPGRADES,
   SMELT_COST,
   isMineAction,
@@ -537,6 +543,7 @@ export class Game {
     onFollowTruck: (id) => this.toggleFollowTruck(id),
     onFocusDepot: (cell) => this.focusLogisticsDepot(cell),
     onStartPlaneFlight: (kind, airportCell) => this.startPlaneFlight(kind, airportCell),
+    onEnterMine: (mineCell) => this.enterMine(mineCell),
     onCloseInspect: () => {
       this.focus = null;
       this.selectedTruckId = null;
@@ -586,6 +593,14 @@ export class Game {
   private diveToastUntil = 0;
   private diveExitNote = "";
   private diveEdgeNote = 0;
+  private mineScene: MineScene | null = null;
+  private mineCell = -1;
+  private mineHud: HTMLElement | null = null;
+  private mineExposure = 1;
+  private mineSessionSteel = 0;
+  private mineSessionFunds = 0;
+  private mineDrag: { id: number; x: number; y: number; startX: number; startY: number; moved: boolean } | null = null;
+  private mineCleanup: (() => void) | null = null;
   private lastAudioScene = 0;
   private lastStats: SimMeta["stats"] | null = null;
   private building = false;
@@ -1865,6 +1880,11 @@ export class Game {
       requestAnimationFrame((next) => this.frame(next));
       return;
     }
+    if (this.mineScene?.active) {
+      this.frameMine(dt, time);
+      requestAnimationFrame((next) => this.frame(next));
+      return;
+    }
     this.balloon.update(dt, this.city);
     this.plane.update(dt, this.city);
     this.walk.update(dt);
@@ -2053,6 +2073,7 @@ export class Game {
     const width = this.canvas.clientWidth || window.innerWidth;
     const height = this.canvas.clientHeight || window.innerHeight;
     this.view.resize(width, height);
+    this.mineScene?.resize(width, height);
     this.camera.resize(width, height);
   }
 
@@ -2813,7 +2834,7 @@ export class Game {
 
   /** 0.183: Board a drifting hot-air balloon when tapped/clicked in the city sky. */
   private tryPickBalloon(event: PointerEvent): boolean {
-    if (this.balloon.active || this.walk.active || this.parkView.isOpen || this.dive?.active) return false;
+    if (this.balloon.active || this.walk.active || this.parkView.isOpen || this.dive?.active || this.mineScene?.active) return false;
     const isTouch = event.pointerType === "touch" || isCompactHud();
     const picked = this.view.pickBalloon(this.camera.camera, event.clientX, event.clientY, isTouch);
     if (!picked) return false;
@@ -3847,6 +3868,7 @@ export class Game {
     const park = this.parkView.activity();
     if (park.doing) return park;
     if (this.dive?.active) return { doing: "Taucht im Meer", focus: "city" };
+    if (this.mineScene?.active) return { doing: "In der Untergrund-Mine", focus: "city" };
     if (this.balloon.active) return { doing: this.balloon.phase === "parachute" ? "Am Fallschirm" : "Im Heißluftballon", focus: "city" };
     if (this.walk.active) return { doing: "Zu Fuß in der Stadt", focus: "city" };
     if (this.tool !== "inspect") return { doing: `Baut ${this.toolLabel()}`, focus: "city" };
@@ -5939,6 +5961,7 @@ export class Game {
         ?? (unemployedHere ? "Arbeitslose stellt man im Gewerbe, in der Industrie, am Hafen, Flughafen, auf dem Bauernhof, im Bergwerk oder im Tourismuszentrum an." : null)
         ?? (families.length === 0 && !service ? (isRoad(this.city, index) ? "Straße" : "Hier ist nichts gebaut.") : null),
       houseUpgrades: this.city.zones[index] === Zone.Residential && this.city.levels[index] > 0 ? this.buildHouseUpgradesView(index) : null,
+      mineEnter: mine ? { cell: index, summary: mineMaterialSummary(this.city, index), workers: staff.length } : null,
       supplyLine: supplyInfo ? { text: supplyInfo.line, boosted: supplyInfo.activeBoost } : null,
       budget: occupied ? cellBudget(this.city, index) : null,
       gift: families.length > 0 && !gifted ? `Studium finanzieren (${scholarshipCost(this.city.levels[index])} €)` : null,
@@ -6400,6 +6423,300 @@ export class Game {
       return true;
     }
     return (this.dive?.floorAt(x, z) ?? -5) > -0.9;
+  }
+
+  // ------------------------------------------------------------------ 0.186 Underground Mine
+
+  private enterMine(cell: number): void {
+    if (this.mineScene?.active) return;
+    if (this.city.zones[cell] !== Zone.Mine || this.city.levels[cell] <= 0) {
+      this.flash("Kein Bergwerk auf diesem Feld.");
+      return;
+    }
+    if (this.dive?.active) this.diveWalk.exit();
+    if (this.walk.active) this.walk.exit();
+    if (this.balloon.active) this.balloon.exit();
+    if (this.plane.active) this.plane.exit();
+    this.hud.hideInspect();
+
+    const status = mineStatus(this.city, cell);
+    const activeMats = mineMaterials(this.city, cell);
+    const staff = employeesAt(this.city, cell);
+    if (!this.mineScene) {
+      this.mineScene = new MineScene(this.view.renderer, this.view.gfxLevel().level === "low");
+    }
+    this.mineCell = cell;
+    this.mineSessionSteel = 0;
+    this.mineSessionFunds = 0;
+    this.mineExposure = this.view.renderer.toneMappingExposure;
+    this.view.renderer.toneMappingExposure = 1.05;
+
+    this.mineScene.open(activeMats, staff.length, Boolean(status?.shaft), {
+      onHarvest: (mat, assisted) => this.handleMineHarvest(mat, assisted),
+      onEnableMaterial: (mat) => {
+        if (this.mineCell < 0) return;
+        const cur = mineMaterials(this.city, this.mineCell);
+        if (!cur.includes(mat)) this.toggleMineMaterial(mat);
+      },
+    });
+
+    document.body.dataset.mine = "on";
+    const hud = this.ensureMineHud();
+    hud.hidden = false;
+    this.syncMineHudButtons();
+    this.attachMineInput();
+    this.resize();
+    playSfx("click");
+  }
+
+  private exitMine(): void {
+    if (!this.mineScene?.active) return;
+    const cell = this.mineCell;
+    this.mineCleanup?.();
+    this.mineCleanup = null;
+    this.mineDrag = null;
+    this.mineScene.close();
+    this.mineCell = -1;
+    delete document.body.dataset.mine;
+    if (this.mineHud) this.mineHud.hidden = true;
+    this.view.renderer.toneMappingExposure = this.mineExposure;
+    this.resize();
+    if (cell >= 0 && this.city.zones[cell] === Zone.Mine && this.city.levels[cell] > 0) {
+      this.selected = cell;
+      this.showCell({ x: cell % this.city.width, y: Math.floor(cell / this.city.width) });
+    }
+    const parts: string[] = [];
+    if (this.mineSessionSteel > 0) parts.push(`+${this.mineSessionSteel} Stahl`);
+    if (this.mineSessionFunds > 0) parts.push(`+${this.mineSessionFunds.toLocaleString("de-DE")} €`);
+    this.flash(parts.length > 0 ? `Zurück an der Oberfläche · Ausbeute: ${parts.join(" · ")}` : "Zurück an der Oberfläche.");
+  }
+
+  private toggleMineMaterial(mat: MineMaterial): void {
+    if (this.mineCell < 0 || !this.mineScene?.active) return;
+    const before = mineMaterials(this.city, this.mineCell);
+    const turningOn = !before.includes(mat);
+    this.applyLocal({ type: "mine", index: this.mineCell, action: "toggleMat", material: mat });
+    const after = mineMaterials(this.city, this.mineCell);
+    this.mineScene.setActiveMaterials(after);
+    if (turningOn) this.mineScene.focusVein(mat);
+    this.syncMineHudButtons();
+    playSfx("toggle");
+  }
+
+  private handleMineHarvest(mat: MineMaterial, assisted: boolean): void {
+    if (this.mineCell < 0 || !this.mineScene?.active) return;
+    const steelBefore = this.city.steel ?? 0;
+    const fundsBefore = this.city.funds;
+    this.applyLocal({ type: "mine", index: this.mineCell, action: "harvest", material: mat });
+    const steelGain = Math.max(0, (this.city.steel ?? 0) - steelBefore);
+    const fundsGain = Math.max(0, this.city.funds - fundsBefore);
+    this.mineSessionSteel += steelGain;
+    this.mineSessionFunds += fundsGain;
+    const spec = mineMaterialSpec(mat);
+    const chunks: string[] = [];
+    if (steelGain > 0) chunks.push(`+${steelGain} Stahl`);
+    if (fundsGain > 0) chunks.push(`+${fundsGain.toLocaleString("de-DE")} €`);
+    if (chunks.length === 0) chunks.push(spec.id === "iron" ? "Stahllager voll" : spec.rewardLabel);
+    this.showMineYieldPopup(`${spec.short}: ${chunks.join(" · ")}`, spec.accent, assisted);
+  }
+
+  private triggerMineAssist(target?: MineMaterial): void {
+    if (!this.mineScene?.active) return;
+    const activeMats = this.mineCell >= 0 ? mineMaterials(this.city, this.mineCell) : [];
+    if (!target && activeMats.length === 0) {
+      this.showMineYieldPopup("Erst ein Material aktivieren!", "#f0a238", false);
+      playSfx("reject");
+      return;
+    }
+    this.mineScene.assistMine(target);
+  }
+
+  private attachMineInput(): void {
+    this.mineCleanup?.();
+    const canvas = this.canvas;
+    const onPointerDown = (e: PointerEvent) => {
+      if (!this.mineScene?.active) return;
+      if (e.button !== 0 && e.pointerType === "mouse") return;
+      this.mineDrag = { id: e.pointerId, x: e.clientX, y: e.clientY, startX: e.clientX, startY: e.clientY, moved: false };
+      try { canvas.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+    };
+    const onPointerMove = (e: PointerEvent) => {
+      if (!this.mineScene?.active || !this.mineDrag || e.pointerId !== this.mineDrag.id) return;
+      const dx = e.clientX - this.mineDrag.x;
+      const dy = e.clientY - this.mineDrag.y;
+      this.mineDrag.x = e.clientX;
+      this.mineDrag.y = e.clientY;
+      if (Math.hypot(e.clientX - this.mineDrag.startX, e.clientY - this.mineDrag.startY) > 7) {
+        this.mineDrag.moved = true;
+      }
+      this.mineScene.lookBy(dx, dy);
+    };
+    const onPointerUp = (e: PointerEvent) => {
+      if (!this.mineDrag || e.pointerId !== this.mineDrag.id) return;
+      const wasTap = !this.mineDrag.moved;
+      this.mineDrag = null;
+      if (wasTap && this.mineScene?.active) {
+        const hit = this.mineScene.pickVeinAt(e.clientX, e.clientY, canvas.getBoundingClientRect());
+        if (hit) {
+          this.triggerMineAssist(hit);
+        }
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!this.mineScene?.active) return;
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (e.key === "Escape") {
+        e.preventDefault();
+        this.exitMine();
+        return;
+      }
+      if (e.code === "Space") {
+        e.preventDefault();
+        this.triggerMineAssist();
+        return;
+      }
+      const k = e.key.toLowerCase();
+      if (k === "w" || e.key === "ArrowUp") this.mineScene.setMoveKey("fwd", true);
+      else if (k === "s" || e.key === "ArrowDown") this.mineScene.setMoveKey("back", true);
+      else if (k === "a" || e.key === "ArrowLeft") this.mineScene.setMoveKey("left", true);
+      else if (k === "d" || e.key === "ArrowRight") this.mineScene.setMoveKey("right", true);
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (!this.mineScene?.active) return;
+      const k = e.key.toLowerCase();
+      if (k === "w" || e.key === "ArrowUp") this.mineScene.setMoveKey("fwd", false);
+      else if (k === "s" || e.key === "ArrowDown") this.mineScene.setMoveKey("back", false);
+      else if (k === "a" || e.key === "ArrowLeft") this.mineScene.setMoveKey("left", false);
+      else if (k === "d" || e.key === "ArrowRight") this.mineScene.setMoveKey("right", false);
+    };
+
+    canvas.addEventListener("pointerdown", onPointerDown);
+    canvas.addEventListener("pointermove", onPointerMove);
+    canvas.addEventListener("pointerup", onPointerUp);
+    canvas.addEventListener("pointercancel", onPointerUp);
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+
+    this.mineCleanup = () => {
+      canvas.removeEventListener("pointerdown", onPointerDown);
+      canvas.removeEventListener("pointermove", onPointerMove);
+      canvas.removeEventListener("pointerup", onPointerUp);
+      canvas.removeEventListener("pointercancel", onPointerUp);
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+    };
+  }
+
+  private ensureMineHud(): HTMLElement {
+    if (this.mineHud) return this.mineHud;
+    const hud = document.createElement("div");
+    hud.id = "mine-hud";
+    hud.className = "mine-hud";
+    hud.hidden = true;
+
+    const cardsHtml = MINE_MATERIALS.map((m) => `
+      <button type="button" class="mine-mat-btn" data-mat="${m.id}" aria-pressed="false">
+        <span class="mine-mat-swatch" style="background:${m.accent}"></span>
+        <span class="mine-mat-name">${m.short}</span>
+        <span class="mine-mat-reward">${m.rewardLabel}</span>
+        <span class="mine-mat-bar"><i style="background:${m.accent}"></i></span>
+      </button>`).join("");
+
+    hud.innerHTML = `
+      <div class="mine-top">
+        <div class="mine-plates">
+          <div class="mine-plate"><em>Stollen</em><b>-45 m</b></div>
+          <div class="mine-plate"><em>Stahl</em><b class="mine-steel">0</b></div>
+          <div class="mine-plate"><em>Kasse</em><b class="mine-funds">0 €</b></div>
+        </div>
+        <button type="button" class="mine-exit-btn">Zurück an die Oberfläche</button>
+      </div>
+      <div class="mine-popups" aria-live="polite"></div>
+      <p class="mine-warn" hidden>Kein Material aktiv — wähle mindestens eine Erzader aus!</p>
+      <div class="mine-dock">
+        <p class="mine-hint">Ziehen: Umschauen · Erzader antippen oder Mithelfen drücken für Turbo-Abbau</p>
+        <div class="mine-mats">${cardsHtml}</div>
+        <div class="mine-actions">
+          <button type="button" class="mine-assist-btn">
+            <span class="mine-assist-label">Mithelfen!</span>
+            <span class="mine-assist-target">Eisen</span>
+            <span class="mine-assist-combo" hidden>x2</span>
+          </button>
+        </div>
+      </div>`;
+
+    hud.querySelector(".mine-exit-btn")!.addEventListener("click", () => this.exitMine());
+    hud.querySelector(".mine-assist-btn")!.addEventListener("click", () => this.triggerMineAssist());
+    hud.querySelectorAll<HTMLButtonElement>(".mine-mat-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const mat = btn.dataset.mat as MineMaterial | undefined;
+        if (mat) this.toggleMineMaterial(mat);
+      });
+    });
+
+    document.body.append(hud);
+    this.mineHud = hud;
+    return hud;
+  }
+
+  private syncMineHudButtons(): void {
+    const hud = this.mineHud;
+    if (!hud || this.mineCell < 0) return;
+    const active = mineMaterials(this.city, this.mineCell);
+    hud.querySelectorAll<HTMLButtonElement>(".mine-mat-btn").forEach((btn) => {
+      const mat = btn.dataset.mat as MineMaterial;
+      const on = active.includes(mat);
+      btn.classList.toggle("active", on);
+      btn.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+    const warn = hud.querySelector(".mine-warn") as HTMLElement | null;
+    if (warn) warn.hidden = active.length > 0;
+  }
+
+  private showMineYieldPopup(text: string, accent: string, assisted: boolean): void {
+    const host = this.mineHud?.querySelector(".mine-popups");
+    if (!host) return;
+    const el = document.createElement("div");
+    el.className = assisted ? "mine-popup assisted" : "mine-popup";
+    el.style.borderColor = accent;
+    el.textContent = text;
+    host.append(el);
+    window.setTimeout(() => el.remove(), 1450);
+  }
+
+  private frameMine(dt: number, time: number): void {
+    const mine = this.mineScene!;
+    if (this.mineCell < 0 || this.city.zones[this.mineCell] !== Zone.Mine || this.city.levels[this.mineCell] <= 0) {
+      this.exitMine();
+      return;
+    }
+    const info = mine.update(dt);
+    if (!mine.active) return;
+    mine.render();
+    this.paintMineHud(info);
+    this.emitPresence(time, false);
+  }
+
+  private paintMineHud(info: MineFrameInfo): void {
+    const hud = this.mineHud;
+    if (!hud) return;
+    const steelEl = hud.querySelector(".mine-steel");
+    if (steelEl) steelEl.textContent = String(Math.floor(this.city.steel ?? 0));
+    const fundsEl = hud.querySelector(".mine-funds");
+    if (fundsEl) fundsEl.textContent = `${Math.floor(this.city.funds).toLocaleString("de-DE")} €`;
+
+    for (const v of info.veins) {
+      const bar = hud.querySelector(`.mine-mat-btn[data-mat="${v.id}"] .mine-mat-bar i`) as HTMLElement | null;
+      if (bar) bar.style.width = `${Math.round(v.progress * 100)}%`;
+    }
+
+    const targetEl = hud.querySelector(".mine-assist-target");
+    if (targetEl) targetEl.textContent = mineMaterialSpec(info.targetVein).short;
+    const comboEl = hud.querySelector(".mine-assist-combo") as HTMLElement | null;
+    if (comboEl) {
+      comboEl.hidden = info.combo < 2;
+      if (info.combo >= 2) comboEl.textContent = `x${info.combo}`;
+    }
   }
 
   private startDive(id: number): void {

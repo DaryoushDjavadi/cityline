@@ -23,7 +23,7 @@ import { applyWildlifeCommand } from "./wildlife.ts";
 import { applyRail, applyStation, isRail, railBlockedService, stripRail } from "./monorail.ts";
 
 import { FARM_IRRIGATION, FARM_LIVESTOCK, FARM_SILO, FARM_UPGRADES, farmActionAvailable, isFarmAction } from "./farm.ts";
-import { MINE_FOUNDRY, MINE_FURNACE, MINE_SHAFT, MINE_UPGRADES, SMELT_COST, isMineAction, mineActionAvailable, smeltAtMine } from "./mine.ts";
+import { MINE_FOUNDRY, MINE_FURNACE, MINE_SHAFT, MINE_UPGRADES, SMELT_COST, harvestAtMine, isMineAction, isMineMaterial, mineActionAvailable, smeltAtMine, toggleMineMaterialBits } from "./mine.ts";
 import { LUMBER_NURSERY, LUMBER_SAWMILL, LUMBER_TIMBERYARD, LUMBER_UPGRADES, WOOD_START, WOOD_STOCK_MAX, isLumberAction, lumberActionAvailable, sellTimberAtLumber } from "./lumber.ts";
 import { applyLogisticsCommand, moveLogisticsDepot, registerLogisticsDepot, removeLogisticsDepot } from "./logistics.ts";
 import { applyConstructionCommand, applyHouseUpgradeCommand, moveConstructionCompany, moveHouseUpgrades, registerConstructionCompany, removeConstructionCompany, removeHouseUpgrades } from "./construction.ts";
@@ -724,7 +724,26 @@ export function applyCommand(city: CityState, command: Command): ApplyResult {
 
   if (command.type === "mine") {
     const index = command.index;
-    if (city.zones[index] !== Zone.Mine || city.levels[index] <= 0 || !isMineAction(command.action)) {
+    if (city.zones[index] !== Zone.Mine || city.levels[index] <= 0) {
+      return { ok: false, reason: "rejected", spent: 0, applied, rejected: [index] };
+    }
+    if (command.action === "toggleMat") {
+      if (!isMineMaterial(command.material)) {
+        return { ok: false, reason: "rejected", spent: 0, applied, rejected: [index] };
+      }
+      city.skills[index] = toggleMineMaterialBits(city.skills[index], command.material);
+      city.revision += 1;
+      return { ok: true, spent: 0, applied: [index], rejected };
+    }
+    if (command.action === "harvest") {
+      if (!isMineMaterial(command.material)) {
+        return { ok: false, reason: "rejected", spent: 0, applied, rejected: [index] };
+      }
+      const res = harvestAtMine(city, index, command.material);
+      city.revision += 1;
+      return { ok: true, spent: 0, applied: [index], rejected, bonus: res.funds > 0 ? res.funds : res.steel };
+    }
+    if (!isMineAction(command.action)) {
       return { ok: false, reason: "rejected", spent: 0, applied, rejected: [index] };
     }
     const check = mineActionAvailable(city, index, command.action);

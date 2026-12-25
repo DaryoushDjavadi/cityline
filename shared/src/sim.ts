@@ -5,7 +5,7 @@ import { claimGoals } from "./goals.ts";
 import { applyBoost, cloneProgress, stepProgress } from "./progress.ts";
 import { cellBudget, isLink, isRoad } from "./city.ts";
 import { farmStatus } from "./farm.ts";
-import { MINE_FURNACE, ORE_PER_WORKER, ORE_STOCK_MAX, STEEL_STOCK_MAX, mineStatus } from "./mine.ts";
+import { MINE_FURNACE, ORE_PER_WORKER, ORE_STOCK_MAX, STEEL_STOCK_MAX, mineMaterialIncomeMult, mineMaterialShare, mineMaterials, mineStatus } from "./mine.ts";
 import { WOOD_PER_WORKER, WOOD_STOCK_MAX, hasSawmillNear, lumberStatus } from "./lumber.ts";
 import { isSupplyBoosted, logisticsDriverUpkeep, stepLogistics, SUPPLY_INCOME_BOOST } from "./logistics.ts";
 import { stepWildlife } from "./wildlife.ts";
@@ -442,11 +442,14 @@ export function farmYield(city: CityState, index: number, workers: number): numb
 
 export function mineOreYield(city: CityState, index: number, workers: number): number {
   if (city.zones[index] !== Zone.Mine || city.levels[index] <= 0 || workers <= 0) return 0;
+  const mats = mineMaterials(city, index);
+  if (!mats.includes("iron")) return 0;
+  const share = mineMaterialShare(mats.length);
   const bits = city.utility[index] & (POWER_BIT | WATER_BIT);
   const utility = bits === (POWER_BIT | WATER_BIT) ? 1 : bits === 0 ? 0.35 : 0.65;
   const mine = mineStatus(city, index);
   const mult = mine?.yieldMult ?? 1;
-  return Math.max(0, Math.round(workers * ORE_PER_WORKER * utility * (cellBudget(city, index) / 100) * mult));
+  return Math.max(0, Math.round(workers * ORE_PER_WORKER * utility * (cellBudget(city, index) / 100) * mult * share));
 }
 
 function oreProductionFromStaff(city: CityState, staff: Uint16Array): number {
@@ -700,7 +703,8 @@ export function cityLedger(city: CityState): { income: number; upkeep: number } 
       const utility = bits === (POWER_BIT | WATER_BIT) ? 1 : bits === 0 ? 0.45 : 0.7;
       const mine = mineStatus(city, workplace);
       const deep = mine?.shaft ? 1.2 : 1;
-      income += 11 * skill * utility * deep * (cellBudget(city, workplace) / 100);
+      const matMult = mineMaterialIncomeMult(city, workplace);
+      income += 11 * skill * utility * deep * matMult * (cellBudget(city, workplace) / 100);
       continue;
     }
     if (zone === Zone.Lumber) {
