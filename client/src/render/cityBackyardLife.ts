@@ -82,30 +82,50 @@ function buildBackyardPersonGeometry(): THREE.BufferGeometry {
     cyl(-0.18, 0.66, 0.04, 0.045, 0.3, 0xffffff, { rx: -0.35 }),
     cyl(0.18, 0.66, 0.04, 0.045, 0.3, 0xffffff, { rx: -0.35 }),
     ball(0, 1.0, 0, 0.125, 0xecd0a8),
-    ball(0, 1.06, -0.02, 0.12, 0x4a3426, 0.72),
+    ball(0, 1.05, -0.02, 0.125, 0x4a3426, 0.092),
   ]);
 }
 
-/** 0.168: Construction worker with bright yellow hard hat (Schutzhelm), high-vis vest & hammer. */
+/** 0.173: Slender construction worker with proper round yellow hard hat (Schutzhelm) & high-vis vest. */
 function buildConstructionWorkerGeometry(): THREE.BufferGeometry {
+  const skin = 0xecd0a8;
   return compose([
-    box(-0.085, 0.08, 0.02, 0.11, 0.16, 0.16, 0x3d332a),
-    box(0.085, 0.08, 0.02, 0.11, 0.16, 0.16, 0x3d332a),
-    cyl(-0.085, 0.3, 0, 0.06, 0.38, 0x2f435a),
-    cyl(0.085, 0.3, 0, 0.06, 0.38, 0x2f435a),
-    // Orange high-vis vest with reflective cream stripes
-    box(0, 0.68, 0, 0.3, 0.38, 0.18, 0xf06b22),
-    box(0, 0.6, 0, 0.31, 0.05, 0.19, 0xf4f0d8),
-    box(0, 0.74, 0, 0.31, 0.05, 0.19, 0xf4f0d8),
-    // Arms + hammer in right hand
-    cyl(-0.19, 0.66, 0.08, 0.045, 0.32, 0x385878, { rx: -0.6 }),
-    cyl(0.19, 0.66, 0.12, 0.045, 0.32, 0x385878, { rx: -0.95 }),
-    cyl(0.2, 0.62, 0.28, 0.022, 0.36, 0x8a6139, { rx: 0.4 }),
-    box(0.2, 0.76, 0.34, 0.07, 0.08, 0.18, 0x4b535c),
-    // Head + bright yellow hard hat (Schutzhelm)
-    ball(0, 1.0, 0, 0.125, 0xecd0a8),
-    ball(0, 1.08, 0, 0.155, 0xf5c828, 0.72),
-    cyl(0, 1.05, 0.03, 0.18, 0.03, 0xebba1a),
+    // Work boots & slender trousers
+    box(-0.075, 0.04, 0.03, 0.105, 0.08, 0.20, 0x3d332a),
+    box(0.075, 0.04, 0.03, 0.105, 0.08, 0.20, 0x3d332a),
+    cyl(-0.075, 0.36, 0, 0.055, 0.58, 0x2b3e54),
+    cyl(0.075, 0.36, 0, 0.055, 0.58, 0x2b3e54),
+    box(0, 0.68, 0, 0.26, 0.13, 0.16, 0x2b3e54),
+    box(0, 0.75, 0, 0.27, 0.045, 0.17, 0x4a3420),
+    // Torso with orange high-vis vest & cream reflective stripes
+    box(0, 0.96, 0, 0.28, 0.40, 0.165, 0x385878),
+    box(0, 0.95, 0, 0.295, 0.36, 0.18, 0xf06b22),
+    box(0, 0.87, 0, 0.302, 0.04, 0.188, 0xf4f0d8),
+    box(0, 1.01, 0, 0.302, 0.04, 0.188, 0xf4f0d8),
+    ball(-0.145, 1.11, 0, 0.062, 0x385878),
+    ball(0.145, 1.11, 0, 0.062, 0x385878),
+    // Left steadying arm
+    cyl(-0.18, 0.92, 0.05, 0.042, 0.38, 0x385878, { rx: -0.35 }),
+    ball(-0.18, 0.74, 0.12, 0.04, skin),
+    // Neck, head & face
+    cyl(0, 1.18, 0, 0.045, 0.07, skin),
+    ball(0, 1.30, 0, 0.115, skin),
+    ball(-0.038, 1.32, 0.105, 0.015, 0x2c2420),
+    ball(0.038, 1.32, 0.105, 0.015, 0x2c2420),
+    // Proper round yellow hard hat (ry = 0.105, NOT 0.72!)
+    ball(0, 1.375, 0, 0.135, 0xf5c828, 0.105),
+    cyl(0, 1.345, 0.012, 0.162, 0.022, 0xebba1a),
+    box(0, 1.445, 0, 0.028, 0.032, 0.19, 0xebba1a),
+  ]);
+}
+
+/** 0.173: Pivoted right arm + carpenter hammer for smooth hammering animation (origin at right shoulder). */
+function buildBuilderHammerArmGeometry(): THREE.BufferGeometry {
+  return compose([
+    cyl(0, -0.17, 0.02, 0.042, 0.36, 0x385878, { rx: -0.25 }),
+    ball(0, -0.35, 0.08, 0.04, 0xecd0a8),
+    cyl(0, -0.35, 0.24, 0.018, 0.32, 0x8a6139, { rx: Math.PI / 2 }),
+    box(0, -0.35, 0.38, 0.055, 0.11, 0.075, 0x4b535c),
   ]);
 }
 
@@ -118,6 +138,7 @@ export class CityBackyardLifeLayer {
   readonly group = new THREE.Group();
   private readonly peopleMesh: THREE.InstancedMesh;
   private readonly builderMesh: THREE.InstancedMesh;
+  private readonly builderArmMesh: THREE.InstancedMesh;
   private readonly emberMesh: THREE.InstancedMesh;
   private readonly smokeMesh: THREE.InstancedMesh;
   private readonly rippleMesh: THREE.InstancedMesh;
@@ -147,6 +168,9 @@ export class CityBackyardLifeLayer {
     this.builderMesh = new THREE.InstancedMesh(buildConstructionWorkerGeometry(), bMat, MAX_BUILDERS);
     this.builderMesh.count = 0;
     this.builderMesh.frustumCulled = false;
+    this.builderArmMesh = new THREE.InstancedMesh(buildBuilderHammerArmGeometry(), bMat, MAX_BUILDERS);
+    this.builderArmMesh.count = 0;
+    this.builderArmMesh.frustumCulled = false;
 
     const eMat = new THREE.MeshBasicMaterial({ color: 0xff6b24 });
     this.emberMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(0.18, 8, 6), eMat, MAX_EMBERS);
@@ -167,7 +191,7 @@ export class CityBackyardLifeLayer {
     this.rippleMesh.count = 0;
     this.rippleMesh.frustumCulled = false;
 
-    this.group.add(this.peopleMesh, this.builderMesh, this.emberMesh, this.smokeMesh, this.rippleMesh);
+    this.group.add(this.peopleMesh, this.builderMesh, this.builderArmMesh, this.emberMesh, this.smokeMesh, this.rippleMesh);
   }
 
   setSpots(spots: BackyardSpot[]): void {
@@ -353,21 +377,37 @@ export class CityBackyardLifeLayer {
     this.peopleMesh.instanceMatrix.needsUpdate = true;
     if (this.peopleMesh.instanceColor) this.peopleMesh.instanceColor.needsUpdate = true;
 
-    // Animated construction workers (yellow hard hat) hammering at active upgrade sites
+    // Animated construction workers (yellow hard hat) with natural arm hammering at active upgrade sites
     for (let i = 0; i < this.builders.length; i += 1) {
       const b = this.builders[i]!;
-      const hammer = Math.sin(t * 6.4 + b.phase) * 0.18;
-      const pace = Math.sin(t * 1.1 + b.phase) * 0.28;
-      const cos = Math.cos(b.rotY);
-      const sin = Math.sin(b.rotY);
-      this.dummy.position.set(b.x + pace * cos, b.y + Math.abs(Math.sin(t * 6.4 + b.phase)) * 0.03, b.z - pace * sin);
-      this.dummy.rotation.set(0.16 + hammer, b.rotY + Math.sin(t * 1.3 + b.phase) * 0.35, 0);
-      this.dummy.scale.set(1.04, 1.04, 1.04);
+      const strikeWave = Math.sin(t * 5.8 + b.phase);
+      const pace = Math.sin(t * 0.75 + b.phase) * 0.22;
+      const yaw = b.rotY + Math.sin(t * 0.9 + b.phase) * 0.2;
+      const cos = Math.cos(yaw);
+      const sin = Math.sin(yaw);
+      const wx = b.x + pace * cos;
+      const wz = b.z - pace * sin;
+      const wy = b.y + Math.abs(Math.sin(t * 3.0 + b.phase)) * 0.015;
+      this.dummy.position.set(wx, wy, wz);
+      this.dummy.rotation.order = "YXZ";
+      this.dummy.rotation.set(0.06 + Math.max(0, strikeWave) * 0.05, yaw, 0);
+      this.dummy.scale.setScalar(1.0);
       this.dummy.updateMatrix();
       this.builderMesh.setMatrixAt(i, this.dummy.matrix);
+
+      // Right shoulder world offset (+0.18 in local X, +1.11 in local Y)
+      const sx = wx + 0.18 * cos;
+      const sz = wz - 0.18 * sin;
+      this.dummy.position.set(sx, wy + 1.11, sz);
+      this.dummy.rotation.set(-0.95 + strikeWave * 0.62, yaw, -0.06);
+      this.dummy.scale.setScalar(1.0);
+      this.dummy.updateMatrix();
+      this.builderArmMesh.setMatrixAt(i, this.dummy.matrix);
     }
     this.builderMesh.count = this.builders.length;
     this.builderMesh.instanceMatrix.needsUpdate = true;
+    this.builderArmMesh.count = this.builders.length;
+    this.builderArmMesh.instanceMatrix.needsUpdate = true;
 
     // Expanding water ripples on active swimming pools
     let rippleIdx = 0;
@@ -448,6 +488,7 @@ export class CityBackyardLifeLayer {
     this.peopleMesh.geometry.dispose();
     (this.peopleMesh.material as THREE.Material).dispose();
     this.builderMesh.geometry.dispose();
+    this.builderArmMesh.geometry.dispose();
     (this.builderMesh.material as THREE.Material).dispose();
     this.emberMesh.geometry.dispose();
     (this.emberMesh.material as THREE.Material).dispose();

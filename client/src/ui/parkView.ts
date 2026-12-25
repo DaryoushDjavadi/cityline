@@ -2163,6 +2163,20 @@ export class ParkView {
     else if (act === "close-gate") this.hideGate();
     else if (act === "back") this.close();
     else if (act === "topmenu") this.toggleTopMenu();
+    else if (act === "test-brawl") {
+      this.hooks.sound("click");
+      const info = this.scene?.triggerTestBrawl();
+      if (info && info.participantIds.length > 0) {
+        const lead = info.participantIds[0]!;
+        this.ridePanel.hide();
+        this.hooks.closeHabitat();
+        this.scene?.selectGuest(lead);
+        this.guestPanel.show(lead);
+        this.showBrawlNotice("Streit im Park! Klicke auf Schlichten oder Polizei rufen.");
+      } else {
+        this.showBrawlNotice("Kein begehbarer Weg im Park – baue zuerst Wege für Besucher.");
+      }
+    }
     else if (act === "zoom-in") this.scene?.zoom(Math.exp(-0.14));
     else if (act === "zoom-out") this.scene?.zoom(Math.exp(0.14));
     else if (act === "stats") this.toggleStats(!this.statsOpen);

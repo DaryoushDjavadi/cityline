@@ -23,7 +23,7 @@ import {
   type ZooState,
   TIERPARK_KIND,
 } from "../../../shared/src/index.ts";
-import { animalGeometry, buildJeepGeometry, coatTint, patternColor } from "./zooModels.ts";
+import { ANIMAL_ANIM_POSES, animalGeometry, animalPoseGeometry, buildJeepGeometry, coatTint, patternColor, type AnimalAnimPose } from "./zooModels.ts";
 import { buildPersonModels, compose } from "./models.ts";
 import { rangerFigureParts, type RangerPose } from "./staffFigure.ts";
 import { externalPeopleReady, externalPersonGeometry, externalPersonPoseKeys, personVariantIndex, walkCycleDistance } from "./externalModels.ts";
@@ -130,10 +130,15 @@ export class ZooLayer {
       const stub = new THREE.BoxGeometry(0.01, 0.01, 0.01);
       stub.setAttribute("color", new THREE.BufferAttribute(new Float32Array(stub.getAttribute("position").count * 3).fill(1), 3));
       let variants = 0;
+      const walkPoses = externalPersonPoseKeys().filter((k) => k.startsWith("walk"));
       for (let v = 0; v < 8; v += 1) {
         const geo = externalPersonGeometry("idle", v);
         if (!geo) continue;
-        entries.push([`visitorBody${v}`, geo]);
+        entries.push(["visitorBody" + v, geo]);
+        for (const wp of walkPoses) {
+          const wgeo = externalPersonGeometry(wp, v);
+          if (wgeo) entries.push(["visitorWalk" + v + ":" + wp, wgeo]);
+        }
         variants += 1;
       }
       this.visitorVariants = Math.max(1, variants);
@@ -145,9 +150,12 @@ export class ZooLayer {
       }
     } else {
       entries.push(["visitorBody", person.body], ["visitorHead", person.head]);
-      // Low-poly fallback: two-frame stride for the keepers.
+      // Low-poly fallback: two-frame stride for keepers and Erlebnispark gate visitors.
       for (const model of buildPersonModels()) {
-        if (model.key === "walkL" || model.key === "walkR") entries.push([`keeperBody:${model.key}`, model.body], [`keeperHead:${model.key}`, model.head]);
+        if (model.key === "walkL" || model.key === "walkR") {
+          entries.push(["keeperBody:" + model.key, model.body], ["keeperHead:" + model.key, model.head]);
+          entries.push(["visitorBody:" + model.key, model.body], ["visitorHead:" + model.key, model.head]);
+        }
       }
     }
     // 0.165: Dedicated unmistakable Park Ranger (wide-brimmed safari hat, khaki/olive uniform, backpack, feed bucket & clipboard).
@@ -156,7 +164,10 @@ export class ZooLayer {
     }
     for (const species of SPECIES) {
       const geo = animalGeometry(species.id);
-      entries.push([`${species.id}:body`, geo.body], [`${species.id}:pattern`, geo.pattern]);
+      entries.push([species.id + ":pattern", geo.pattern]);
+      for (const pose of ANIMAL_ANIM_POSES) {
+        entries.push([species.id + ":body:" + pose, animalPoseGeometry(species.id, pose)]);
+      }
     }
     let vertices = 0;
     let indices = 0;
@@ -421,8 +432,15 @@ export class ZooLayer {
         this.dummy.rotation.set(pose.pitch ?? 0, pose.heading + spin, pose.roll);
         const breath = pose.breath ?? 1;
         this.dummy.scale.set(scale * (2 - squash) * (2 - breath * 0.5 - 0.5), scale * squash * breath, scale * (2 - squash));
-        this.place(`${animal.species}:body`, coatTint(animal.genes.hue, this.color));
-        this.place(`${animal.species}:pattern`, patternColor(info.color, geo.model, animal.genes.hue, animal.genes.pattern, this.color));
+        let animPose: AnimalAnimPose;
+        if (animal.id === this.holdId || (pose.moving ?? 0) < 0.22) {
+          animPose = Math.sin(time * 1.25 + animal.id * 2.17) > 0.32 ? "idle1" : "idle0";
+        } else {
+          const step = ((Math.floor(((pose.gaitPhase ?? time * 5) * 2) / Math.PI) % 4) + 4) % 4;
+          animPose = (["walk0", "walk1", "walk2", "walk1"] as const)[step]!;
+        }
+        this.place(animal.species + ":body:" + animPose, coatTint(animal.genes.hue, this.color));
+        this.place(animal.species + ":pattern", patternColor(info.color, geo.model, animal.genes.hue, animal.genes.pattern, this.color));
       }
       if (site.keeper && !this.fenceCrowd && people < VISITOR_CAP) {
         // 0.167: Ranger patrols outside on park paths ~70% of the time and only enters the habitat
@@ -488,31 +506,126 @@ export class ZooLayer {
         this.place("jeep", this.color.setHex(0xffffff));
         jeeps += 1;
       }
-      // Visitors at the fence on the road side; more visitors → more people.
+      // 0.173: Lively Erlebnispark & habitat visitors — walking in/out of the gate, strolling the forecourt,
+      // and chatting in small relaxed groups instead of standing in a stiff line on the curb.
       if (!this.fenceCrowd) continue;
       const share = site.crowdOnly ? this.visitors : this.visitors / Math.max(1, populated);
-      const crowd = Math.max(1, Math.min(6, Math.round(share / 5)));
-      for (let k = 0; k < crowd && site.roads.length > 0 && people < VISITOR_CAP; k += 1) {
-        const road = site.roads[k % site.roads.length];
-        const spread = ((k * 2.3 + site.cell * 0.7) % 6) - 3;
-        const sway = Math.sin(time * 0.6 + k * 1.7 + site.cell) * 0.35;
-        const reach = site.reach ?? 5.25;
-        const px = road.dx * reach + (road.dz !== 0 ? spread + sway : 0);
-        const pz = road.dz * reach + (road.dx !== 0 ? spread + sway : 0);
-        this.dummy.position.set(site.x + px, site.y + 0.12, site.z + pz);
-        this.dummy.rotation.set(0, Math.atan2(-road.dx, -road.dz), 0);
+      const crowd = site.crowdOnly
+        ? Math.max(3, Math.min(10, Math.round(share / 3) + 2))
+        : Math.max(1, Math.min(6, Math.round(share / 5)));
+      const walkKeys = this.externalVisitors ? externalPersonPoseKeys().filter((pk) => pk.startsWith("walk")) : [];
+      const placeVisitor = (vx: number, vz: number, heading: number, walking: boolean, phase: number, variantIdx: number) => {
+        const bob = walking ? Math.abs(Math.sin(phase * 2)) * 0.045 : Math.sin(phase * 0.8) * 0.008;
+        this.dummy.position.set(vx, site.y + 0.12 + bob, vz);
+        this.dummy.rotation.order = "YXZ";
+        this.dummy.rotation.set(walking ? 0.03 : 0, heading, walking ? Math.sin(phase) * 0.025 : 0);
         this.dummy.scale.setScalar(0.92);
         if (this.externalVisitors) {
-          const key = `visitorBody${personVariantIndex(site.cell * 17 + k) % this.visitorVariants}`;
+          const v = variantIdx % this.visitorVariants;
+          let key = "visitorBody" + v;
+          if (walking && walkKeys.length > 0) {
+            const wi = ((Math.floor((phase / Math.PI) * walkKeys.length) % walkKeys.length) + walkKeys.length) % walkKeys.length;
+            const wk = "visitorWalk" + v + ":" + walkKeys[wi];
+            if (this.geo.has(wk)) key = wk;
+          }
           this.place(this.geo.has(key) ? key : "visitorBody", this.color.setHex(0xffffff));
         } else {
-          this.place("visitorBody", this.color.setHex(CLOTHES[(k + site.cell) % CLOTHES.length]));
-          this.place("visitorHead", this.color.setHex(0xffffff));
+          const strideKey = walking ? (Math.sin(phase) >= 0 ? "walkL" : "walkR") : "";
+          const bodyKey = strideKey && this.geo.has("visitorBody:" + strideKey) ? "visitorBody:" + strideKey : "visitorBody";
+          const headKey = strideKey && this.geo.has("visitorHead:" + strideKey) ? "visitorHead:" + strideKey : "visitorHead";
+          this.place(bodyKey, this.color.setHex(CLOTHES[variantIdx % CLOTHES.length]!));
+          this.place(headKey, this.color.setHex(0xf0c9a0));
+        }
+      };
+
+      for (let k = 0; k < crowd && site.roads.length > 0 && people < VISITOR_CAP; k += 1) {
+        const road = site.roads[k % site.roads.length]!;
+        // Unit vectors: outward = (road.dx, road.dz), along sidewalk = (-road.dz, road.dx)
+        const ox = road.dx;
+        const oz = road.dz;
+        const tx = -road.dz;
+        const tz = road.dx;
+        const reach = site.reach ?? 5.25;
+        const variantIdx = personVariantIndex(site.cell * 17 + k);
+        const seed = ((site.cell * 31 + k * 97) >>> 0);
+
+        if (site.crowdOnly) {
+          const role = k % 5;
+          if (role === 0 || role === 1) {
+            // Entering / exiting walkers: walk along the sidewalk, curve into the park gate plaza, and back out
+            const speed = 0.14 + ((seed % 7) * 0.015);
+            const u = (((time * speed + (seed % 100) * 0.01) % 1) + 1) % 1;
+            const goingIn = role === 0;
+            const p = goingIn ? u : 1 - u;
+            const sideSign = (seed & 1) === 0 ? 1 : -1;
+            // Smooth L-curve from sidewalk (out = reach - 0.1, along = ±5.5) into gate (out = reach - 4.2, along = ±0.7)
+            const along0 = sideSign * (2.6 + (seed % 5) * 0.85);
+            const along1 = sideSign * (0.35 + (seed % 3) * 0.45);
+            const out0 = reach - 0.15;
+            const out1 = reach - 4.15;
+            const ease = p * p * (3 - 2 * p);
+            const along = along0 + (along1 - along0) * ease;
+            const out = out0 + (out1 - out0) * Math.pow(p, 1.35);
+            const p2 = Math.min(1, Math.max(0, p + (goingIn ? 0.02 : -0.02)));
+            const ease2 = p2 * p2 * (3 - 2 * p2);
+            const alongNext = along0 + (along1 - along0) * ease2;
+            const outNext = out0 + (out1 - out0) * Math.pow(p2, 1.35);
+            const px = ox * out + tx * along;
+            const pz = oz * out + tz * along;
+            const vx = ox * (outNext - out) + tx * (alongNext - along);
+            const vz = oz * (outNext - out) + tz * (alongNext - along);
+            const heading = Math.atan2(vx, vz);
+            placeVisitor(site.x + px, site.z + pz, heading, true, time * 5.8 + k * 1.9, variantIdx);
+          } else if (role === 2) {
+            // Forecourt stroller: leisurely figure-8 stroll in front of the park entrance with brief pauses
+            const ph = time * 0.36 + k * 2.1 + (seed % 11) * 0.3;
+            const pause = Math.sin(ph * 0.7) > 0.72;
+            const along = Math.sin(ph) * 3.6;
+            const out = reach - 1.75 + Math.sin(ph * 2) * 0.95;
+            const dAlong = Math.cos(ph) * 3.6 * 0.36;
+            const dOut = Math.cos(ph * 2) * 0.95 * 0.72;
+            const px = ox * out + tx * along;
+            const pz = oz * out + tz * along;
+            const vx = ox * dOut + tx * dAlong;
+            const vz = oz * dOut + tz * dAlong;
+            const lookGate = Math.atan2(-ox, -oz) + Math.sin(time * 0.9 + k) * 0.35;
+            const heading = pause ? lookGate : Math.atan2(vx, vz);
+            placeVisitor(site.x + px, site.z + pz, heading, !pause, time * 5.2 + k * 1.3, variantIdx);
+          } else {
+            // Casual chat pair (role 3 & role 4 form a relaxed pair facing each other on the plaza!)
+            const pairIdx = Math.floor(k / 5);
+            const member = role === 3 ? -1 : 1;
+            const clusterSide = (pairIdx % 2 === 0 ? 1 : -1) * (2.4 + (pairIdx % 3) * 1.4);
+            const clusterOut = reach - 1.35 - (pairIdx % 2) * 1.15;
+            const pairAngle = 0.35 + pairIdx * 0.9;
+            const sep = 0.56;
+            const along = clusterSide + Math.cos(pairAngle) * sep * member;
+            const out = clusterOut + Math.sin(pairAngle) * sep * member;
+            const pAlong = clusterSide - Math.cos(pairAngle) * sep * member;
+            const pOut = clusterOut - Math.sin(pairAngle) * sep * member;
+            const px = ox * out + tx * along;
+            const pz = oz * out + tz * along;
+            const toPartnerX = ox * (pOut - out) + tx * (pAlong - along);
+            const toPartnerZ = oz * (pOut - out) + tz * (pAlong - along);
+            const chatYaw = Math.atan2(toPartnerX, toPartnerZ) + Math.sin(time * 1.15 + k * 2.3) * 0.24;
+            placeVisitor(site.x + px, site.z + pz, chatYaw, false, time * 1.8 + k * 1.7, variantIdx);
+          }
+        } else {
+          // Habitat fence visitors: staggered depths, gentle strolls and varied head turns
+          const spread = ((k * 2.3 + site.cell * 0.7) % 6) - 3;
+          const walkWave = Math.sin(time * 0.55 + k * 1.7 + site.cell);
+          const sway = walkWave * 0.75;
+          const depthOff = (k % 2 === 0 ? 0.1 : -0.45);
+          const px = ox * (reach + depthOff) + tx * (spread + sway);
+          const pz = oz * (reach + depthOff) + tz * (spread + sway);
+          const moving = Math.abs(Math.cos(time * 0.55 + k * 1.7 + site.cell)) > 0.45;
+          const baseFace = Math.atan2(-ox, -oz);
+          const heading = baseFace + Math.sin(time * 0.8 + k * 1.9) * 0.38;
+          placeVisitor(site.x + px, site.z + pz, heading, moving, time * 4.8 + k * 1.5, variantIdx);
         }
         people += 1;
       }
     }
-    // Hide pooled instances that were not used this frame.
     let any = false;
     for (const [id, pool] of this.pools) {
       const n = this.used.get(id) ?? 0;

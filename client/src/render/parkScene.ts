@@ -577,6 +577,7 @@ export class ParkScene {
     this.flats.onDock = (id) => this.dockEvents.push(...this.crowd.dock(id).events);
     this.staff = new StaffLayer(this.scene, this.material, low);
     this.care = new RideCareLayer(this.scene, this.material, low);
+    this.scene.add(this.brawls.group);
     // Trains pulling in tell the crowd: riders get off, the next ones in line board.
     this.crowd.external = true;
     this.coasters.onDock = (id) => this.dockEvents.push(...this.crowd.dock(id).events);
@@ -2461,6 +2462,8 @@ export class ParkScene {
     this.flats.dispose();
     this.staff.dispose();
     this.care.dispose();
+    this.scene.remove(this.brawls.group);
+    this.brawls.dispose();
     for (const texture of this.glyphs.values()) texture.dispose();
     this.glyphs.clear();
     this.renderer.dispose();

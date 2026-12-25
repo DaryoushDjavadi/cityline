@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { PARK_SIZE, PARK_TILE, walkable, type Walker } from "../../../shared/src/index.ts";
 import { ballPart as ball, box, compose, cylPart as cyl } from "./models.ts";
-import { policeFigureParts } from "./staffFigure.ts";
+import { animateStaffRig, buildArticulatedPoliceRig, type ArticulatedStaffRig } from "./staffFigure.ts";
 
 const HALF = (PARK_SIZE * PARK_TILE) / 2;
 const WALK_Y = 0.08;
@@ -49,6 +49,7 @@ interface ActiveBrawl {
   policeDispatched: boolean;
   policeArrived: boolean;
   policeGroup: THREE.Group | null;
+  policeRig: ArticulatedStaffRig | null;
   policeRoute: { x: number; z: number }[];
   policeStep: number;
   policeProgress: number;
@@ -170,7 +171,6 @@ export class ParkBrawlLayer {
   private readonly dustMat = new THREE.MeshBasicMaterial({ color: 0xf4ead2, transparent: true, opacity: 0.58, depthWrite: false });
   private readonly starMat = new THREE.MeshBasicMaterial({ color: 0xffd23f });
   private readonly badgeMat = new THREE.SpriteMaterial({ map: makeBrawlBadgeTexture(), transparent: true, depthTest: false, depthWrite: false });
-  private readonly policeGeo = compose(policeFigureParts(true));
 
   private brawls: ActiveBrawl[] = [];
   private brawlingIds = new Set<number>();
@@ -240,8 +240,8 @@ export class ParkBrawlLayer {
       }
       if (anchorTile < 0) return null;
       picked = [...candidates];
-      if (spawnExtra && picked.length < 3) {
-        const extra = spawnExtra(anchorTile, 3 - picked.length);
+      if (spawnExtra && picked.length < 2) {
+        const extra = spawnExtra(anchorTile, Math.max(2, 3 - picked.length));
         picked.push(...extra);
       }
     }
@@ -308,6 +308,7 @@ export class ParkBrawlLayer {
       policeDispatched: false,
       policeArrived: false,
       policeGroup: null,
+      policeRig: null,
       policeRoute: [],
       policeStep: 0,
       policeProgress: 0,
@@ -348,15 +349,14 @@ export class ParkBrawlLayer {
     const tiles = bfsParkPath(grid, startTile, b.tile);
     const route = tiles.length > 0 ? tiles.map(tileCenter) : [tileCenter(startTile), { x: b.x, z: b.z }];
 
-    const policeGroup = new THREE.Group();
-    const mesh = new THREE.Mesh(this.policeGeo, this.mat);
-    mesh.scale.setScalar(1.0);
-    policeGroup.add(mesh);
+    const policeRig = buildArticulatedPoliceRig(this.mat);
+    const policeGroup = policeRig.root;
     policeGroup.position.set(route[0]!.x, WALK_Y, route[0]!.z);
     this.group.add(policeGroup);
 
     b.policeDispatched = true;
     b.policeGroup = policeGroup;
+    b.policeRig = policeRig;
     b.policeRoute = route;
     b.policeStep = 0;
     b.policeProgress = 0;
@@ -482,8 +482,8 @@ export class ParkBrawlLayer {
           const u = Math.min(1, b.policeProgress);
           const px = pa.x + (pb.x - pa.x) * u;
           const pz = pa.z + (pb.z - pa.z) * u;
-          const bounce = Math.abs(Math.sin(t * 11)) * 0.1;
-          b.policeGroup.position.set(px, WALK_Y + bounce, pz);
+          b.policeGroup.position.set(px, WALK_Y, pz);
+          if (b.policeRig) animateStaffRig(b.policeRig, t * 11.5 + b.id, true, "walk");
           if (Math.hypot(pb.x - pa.x, pb.z - pa.z) > 0.01) {
             b.policeGroup.rotation.y = Math.atan2(pb.x - pa.x, pb.z - pa.z);
           }
@@ -493,7 +493,8 @@ export class ParkBrawlLayer {
             b.policeGroup.rotation.y = Math.atan2(-1.2, -0.8);
           }
         } else {
-          b.policeGroup.rotation.z = Math.sin(t * 6) * 0.07;
+          if (b.policeRig) animateStaffRig(b.policeRig, t * 4.5 + b.id, false, "alert");
+          b.policeGroup.rotation.z = 0;
           b.resolveTimer -= dt;
           if (b.resolveTimer <= 0) {
             this.calmBrawl(b.id, walkers);
@@ -509,6 +510,5 @@ export class ParkBrawlLayer {
     this.starMat.dispose();
     this.badgeMat.map?.dispose();
     this.badgeMat.dispose();
-    this.policeGeo.dispose();
   }
 }

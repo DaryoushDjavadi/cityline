@@ -7,7 +7,7 @@ export interface BuiltModel {
   geometry: THREE.BufferGeometry;
 }
 
-type Shape = "box" | "cyl" | "cone" | "sphere";
+type Shape = "box" | "cyl" | "cone" | "sphere" | "gable";
 
 export interface Part {
   shape: Shape;
@@ -46,6 +46,29 @@ function partGeometry(part: Part, detail = 1): THREE.BufferGeometry {
     const small = part.sx < 0.3;
     geometry = new THREE.SphereGeometry(part.sx, seg(tiny ? 5 : small ? 8 : 10), seg(tiny ? 3 : small ? 6 : 7));
     if (part.sy !== part.sx || part.sz !== part.sx) geometry.scale(1, part.sy / part.sx, part.sz / part.sx);
+  } else if (part.shape === "gable") {
+    const hw = part.sx / 2;
+    const h = part.sy;
+    const hd = part.sz / 2;
+    // Triangular prism extruded along X (base y=0, apex y=h at z=0, width along Z = sz)
+    const pos = new Float32Array([
+      // +X triangle end
+      hw, 0, -hd,  hw, h, 0,  hw, 0, hd,
+      // -X triangle end
+      -hw, 0, hd,  -hw, h, 0,  -hw, 0, -hd,
+      // +Z sloped face
+      -hw, 0, hd,  hw, 0, hd,  hw, h, 0,
+      -hw, 0, hd,  hw, h, 0,  -hw, h, 0,
+      // -Z sloped face
+      hw, 0, -hd,  -hw, 0, -hd,  -hw, h, 0,
+      hw, 0, -hd,  -hw, h, 0,  hw, h, 0,
+      // bottom
+      -hw, 0, -hd,  hw, 0, -hd,  hw, 0, hd,
+      -hw, 0, -hd,  hw, 0, hd,  -hw, 0, hd,
+    ]);
+    geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    geometry.computeVertexNormals();
   } else geometry = new THREE.BoxGeometry(part.sx, part.sy, part.sz);
   if (part.rx || part.ry || part.rz) {
     geometry.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(part.rx ?? 0, part.ry ?? 0, part.rz ?? 0)));
@@ -106,8 +129,8 @@ export function compose(parts: Part[], detail = 1): THREE.BufferGeometry {
  * Gable roof: two panels resting on the wall top (wallTop at ±half depth) with an eave overhang,
  * meeting exactly at the ridge (z = 0), plus a ridge cap that covers the seam.
  */
-function pitch(color: number, opts: { width?: number; half?: number; wallTop?: number; eave?: number; angle?: number; x?: number; z?: number; ridgeColor?: number } = {}): Part[] {
-  const { width = 6.3, half = 2.35, wallTop = 3.05, eave = 0.45, angle = 0.55, x = 0, z = 0, ridgeColor = color } = opts;
+function pitch(color: number, opts: { width?: number; half?: number; wallTop?: number; eave?: number; angle?: number; x?: number; z?: number; ridgeColor?: number; gableColor?: number; gableWidth?: number } = {}): Part[] {
+  const { width = 6.3, half = 2.35, wallTop = 3.05, eave = 0.45, angle = 0.55, x = 0, z = 0, ridgeColor = color, gableColor, gableWidth } = opts;
   const t = 0.26;
   const run = half + eave;
   const tan = Math.tan(angle);
@@ -118,11 +141,17 @@ function pitch(color: number, opts: { width?: number; half?: number; wallTop?: n
   const yAt = (z: number) => wallTop + t / (2 * cos) + (half - z) * tan;
   const yc = yAt(zc);
   const ridge = yAt(0) + t / (2 * cos);
-  return [
+  const gw = gableWidth ?? Math.max(0.4, width - 0.56);
+  const gh = half * tan + t / (2 * cos);
+  const parts: Part[] = [
     box(x, yc, z - zc, width, t, len, color, { rx: -angle }),
     box(x, yc, z + zc, width, t, len, color, { rx: angle }),
     box(x, ridge, z, width + 0.05, 0.16, 0.36, ridgeColor),
   ];
+  if (gableColor !== undefined) {
+    parts.push({ shape: "gable", x, y: wallTop - 0.04, z, sx: gw, sy: gh + 0.04, sz: half * 2 - 0.04, color: gableColor });
+  }
+  return parts;
 }
 
 const WIN = 0x8ec8ea;
@@ -250,7 +279,7 @@ function habitatParts(type: "savanne" | "wald" | "wasser" | "polar" | "wiese"): 
     ...flowers,
     box(-2.4, 1.0, -2.3, 2.6, 1.6, 2.0, 0xc84a3a),
     box(-2.4, 1.0, -1.28, 0.9, 1.1, 0.06, 0xf4efe4),
-    ...pitch(0x7a4632, { x: -2.4, z: -2.3, width: 2.9, half: 1.0, wallTop: 1.8, eave: 0.22, angle: 0.6 }),
+    ...pitch(0x7a4632, { x: -2.4, z: -2.3, width: 2.9, half: 1.0, wallTop: 1.8, eave: 0.22, angle: 0.6, gableColor: 0xc84a3a, gableWidth: 2.58 }),
     cyl(2.3, 0.55, -2.4, 0.55, 0.65, 0xe2c25e, { rz: Math.PI / 2 }),
     cyl(2.9, 0.5, -1.4, 0.5, 0.6, 0xd8b852, { rz: Math.PI / 2 }),
     box(1.8, 0.45, 1.6, 1.6, 0.4, 0.5, 0x9a7650),
@@ -547,11 +576,11 @@ function tierparkParts(): Part[] {
     box(-9.6, 1.5, 12.2, 3.6, 3.0, 2.6, 0xf2e6cc), box(-9.6, 1.6, 13.55, 2.1, 1.15, 0.08, LAMP),
     box(-9.6, 2.42, 13.82, 2.7, 0.14, 0.82, 0xc0503a, { rx: 0.28 }), box(-9.6, 2.45, 13.85, 0.9, 0.14, 0.84, 0xf6ebd0, { rx: 0.28 }),
     box(-9.6, 1.0, 13.68, 2.3, 0.14, 0.36, 0x8a5a34),
-    ...pitch(0xc0503a, { x: -9.6, z: 12.2, width: 4.2, half: 1.6, wallTop: 3.0, eave: 0.3, angle: 0.5 }),
+    ...pitch(0xc0503a, { x: -9.6, z: 12.2, width: 4.2, half: 1.6, wallTop: 3.0, eave: 0.3, angle: 0.5, gableColor: 0xf2e6cc, gableWidth: 3.58 }),
     box(9.6, 1.5, 12.2, 3.6, 3.0, 2.6, 0xf2e6cc), box(9.6, 1.6, 13.55, 2.1, 1.15, 0.08, LAMP),
     box(9.6, 2.42, 13.82, 2.7, 0.14, 0.82, 0x225444, { rx: 0.28 }), box(9.6, 2.45, 13.85, 0.9, 0.14, 0.84, 0xf6ebd0, { rx: 0.28 }),
     box(9.6, 1.0, 13.68, 2.3, 0.14, 0.36, 0x8a5a34),
-    ...pitch(0xc0503a, { x: 9.6, z: 12.2, width: 4.2, half: 1.6, wallTop: 3.0, eave: 0.3, angle: 0.5 }),
+    ...pitch(0xc0503a, { x: 9.6, z: 12.2, width: 4.2, half: 1.6, wallTop: 3.0, eave: 0.3, angle: 0.5, gableColor: 0xf2e6cc, gableWidth: 3.58 }),
     // balloons at the booths
     cyl(-7.3, 1.6, 12.8, 0.03, 3.2, 0xeeeeee), ball(-7.3, 3.7, 12.8, 0.5, 0xe24a32, 0.55), ball(-6.8, 4.1, 12.6, 0.45, 0xf0b43c, 0.5), ball(-7.7, 4.0, 12.5, 0.45, 0x3a9ad0, 0.5),
     cyl(7.3, 1.6, 12.8, 0.03, 3.2, 0xeeeeee), ball(7.3, 3.7, 12.8, 0.5, 0xd05aa8, 0.55), ball(7.8, 4.1, 12.6, 0.45, 0x58b84a, 0.5), ball(6.9, 4.0, 12.5, 0.45, 0xf0b43c, 0.5),
@@ -685,7 +714,7 @@ const CATALOG: Record<string, { height: number; parts: Part[] }> = {
       box(2.78, 1.82, 2.38, 0.2, 2.75, 0.2, 0x7c5838),
       box(-2.78, 1.82, -2.38, 0.2, 2.75, 0.2, 0x7c5838),
       box(2.78, 1.82, -2.38, 0.2, 2.75, 0.2, 0x7c5838),
-      ...pitch(0xd64d36, { width: 6.2, half: 2.58, wallTop: 3.22, eave: 0.38, angle: 0.56, ridgeColor: 0x963020 }),
+      ...pitch(0xd64d36, { width: 6.2, half: 2.58, wallTop: 3.22, eave: 0.38, angle: 0.56, ridgeColor: 0x963020, gableColor: 0xffe8c8, gableWidth: 5.56 }),
       // Cozy roof dormer with pitched hood & glowing attic window
       box(0, 4.0, 1.48, 1.62, 0.98, 1.28, 0xf8e4c2),
       box(0, 4.54, 1.52, 1.94, 0.22, 1.52, 0x963020),
@@ -760,7 +789,7 @@ const CATALOG: Record<string, { height: number; parts: Part[] }> = {
       box(2.15, 7.54, 3.76, 0.92, 0.16, 0.18, 0xe86452),
       // Classic slate-blue mansard roof + cornice + two attic dormers + brick chimney
       box(0, 8.22, 0, 7.72, 0.34, 6.38, 0xd4c6b0),
-      ...pitch(0x4a5d70, { width: 7.45, half: 3.05, wallTop: 8.38, eave: 0.28, angle: 0.54, ridgeColor: 0x364656 }),
+      ...pitch(0x4a5d70, { width: 7.45, half: 3.05, wallTop: 8.38, eave: 0.28, angle: 0.54, ridgeColor: 0x364656, gableColor: 0xf4e0c0, gableWidth: 7.1 }),
       // Left & right attic dormers
       box(-1.65, 9.28, 1.85, 1.48, 0.95, 1.25, 0xf4e0c0),
       box(-1.65, 9.82, 1.88, 1.72, 0.22, 1.44, 0x364656),
@@ -830,7 +859,7 @@ const CATALOG: Record<string, { height: number; parts: Part[] }> = {
       box(1.09, 2.94, 2.96, 1.18, 0.22, 1.24, 0xf8eedb, { rx: 0.28 }),
       box(2.27, 2.94, 2.96, 1.18, 0.22, 1.24, 0xc84532, { rx: 0.28 }),
       // Pitched terracotta roof + dormer + Parkschild dark-green & gold roof signboard
-      ...pitch(0xcf563a, { z: -0.1, width: 7.75, half: 2.75, wallTop: 3.62, eave: 0.34, angle: 0.48, ridgeColor: 0x923622 }),
+      ...pitch(0xcf563a, { z: -0.1, width: 7.75, half: 2.75, wallTop: 3.62, eave: 0.34, angle: 0.48, ridgeColor: 0x923622, gableColor: 0xf6e6c8, gableWidth: 7.15 }),
       box(0, 4.15, 2.15, 4.5, 0.88, 0.26, 0x265842),
       box(0, 4.15, 2.29, 4.12, 0.58, 0.08, 0xe2b15a),
       // Recessed boutique door with glazed upper half
@@ -867,7 +896,7 @@ const CATALOG: Record<string, { height: number; parts: Part[] }> = {
       box(3.25, 3.6, 3.1, 0.72, 0.72, 0.14, 0x265842),
       box(3.25, 3.6, 3.18, 0.5, 0.5, 0.06, 0xe2b15a),
       // Slate mansard roof + twin dormers + rooftop skylight & greenery
-      ...pitch(0x475a6c, { width: 6.15, half: 2.95, wallTop: 11.92, eave: 0.26, angle: 0.52, ridgeColor: 0x334352 }),
+      ...pitch(0x475a6c, { width: 6.15, half: 2.95, wallTop: 11.92, eave: 0.26, angle: 0.52, ridgeColor: 0x334352, gableColor: 0xf2dfc0, gableWidth: 5.75 }),
       box(-1.25, 12.68, 1.75, 1.25, 0.85, 1.1, 0xf2dfc0),
       box(-1.25, 12.68, 2.32, 0.78, 0.55, 0.08, WIN),
       box(1.25, 12.68, 1.75, 1.25, 0.85, 1.1, 0xf2dfc0),
@@ -921,7 +950,7 @@ const CATALOG: Record<string, { height: number; parts: Part[] }> = {
       box(-3.68, 2.0, 2.22, 0.24, 3.2, 0.24, 0x49535a),
       box(2.68, 2.0, 2.22, 0.24, 3.2, 0.24, 0x49535a),
       box(-0.5, 3.62, -0.25, 6.65, 0.24, 5.35, 0x4b555c),
-      ...pitch(0x5b666e, { x: -0.5, z: -0.25, width: 6.7, half: 2.6, wallTop: 3.74, eave: 0.26, angle: 0.34, ridgeColor: 0x3e474e }),
+      ...pitch(0x5b666e, { x: -0.5, z: -0.25, width: 6.7, half: 2.6, wallTop: 3.74, eave: 0.26, angle: 0.34, ridgeColor: 0x3e474e, gableColor: 0x69747c, gableWidth: 6.35 }),
       box(-0.5, 4.78, -0.25, 3.6, 0.62, 1.35, 0x4a535a),
       box(-0.5, 4.82, 0.44, 3.2, 0.42, 0.08, WIN),
       box(-0.5, 4.82, -0.94, 3.2, 0.42, 0.08, WIN),
@@ -1046,7 +1075,7 @@ const CATALOG: Record<string, { height: number; parts: Part[] }> = {
       // Brick-and-cream main turbine hall + pitched clerestory roof
       box(-1.5, 2.2, 0.45, 4.7, 3.55, 5.4, 0xcab99c),
       box(-1.5, 0.85, 0.45, 4.82, 0.9, 5.52, 0x9c5a44),
-      ...pitch(0x4c5864, { x: -1.5, z: 0.45, width: 4.95, half: 2.8, wallTop: 3.98, eave: 0.22, angle: 0.34, ridgeColor: 0x38424c }),
+      ...pitch(0x4c5864, { x: -1.5, z: 0.45, width: 4.95, half: 2.8, wallTop: 3.98, eave: 0.22, angle: 0.34, ridgeColor: 0x38424c, gableColor: 0xcab99c, gableWidth: 4.66 }),
       // Roof clerestory monitor with warm glowing skylights
       box(-1.5, 4.62, 0.45, 3.6, 0.56, 1.25, 0x424d58),
       box(-1.5, 4.62, 1.09, 3.1, 0.34, 0.06, 0xffe29a),
@@ -1090,7 +1119,7 @@ const CATALOG: Record<string, { height: number; parts: Part[] }> = {
       // Brick-and-cream pumping station + terracotta pitched roof
       box(-1.85, 1.85, 1.45, 3.8, 2.8, 3.25, 0xe4edf2),
       box(-1.85, 0.78, 1.45, 3.9, 0.7, 3.35, 0x5d7a8c),
-      ...pitch(0xb8583e, { x: -1.85, z: 1.45, width: 4.1, half: 1.72, wallTop: 3.26, eave: 0.2, angle: 0.46, ridgeColor: 0x863b28 }),
+      ...pitch(0xb8583e, { x: -1.85, z: 1.45, width: 4.1, half: 1.72, wallTop: 3.26, eave: 0.2, angle: 0.46, ridgeColor: 0x863b28, gableColor: 0xe4edf2, gableWidth: 3.76 }),
       box(-2.6, 2.0, 3.1, 1.1, 1.25, 0.08, WIN),
       box(-1.05, 1.48, 3.1, 0.95, 1.65, 0.1, 0x4a6474),
       // Elevated steel-truss blue water tower
@@ -1127,7 +1156,7 @@ const CATALOG: Record<string, { height: number; parts: Part[] }> = {
       box(0, 2.15, 0, 8.2, 3.5, 5.7, 0xf4e6d2),
       box(0, 2.3, 2.95, 2.6, 3.7, 0.48, 0xf8eedf),
       // Terracotta pitched roof + warm ridge
-      ...pitch(0xc46042, { width: 8.65, half: 2.95, wallTop: 3.9, eave: 0.38, angle: 0.52, ridgeColor: 0x8e3c26 }),
+      ...pitch(0xc46042, { width: 8.65, half: 2.95, wallTop: 3.9, eave: 0.38, angle: 0.52, ridgeColor: 0x8e3c26, gableColor: 0xf8eedf, gableWidth: 8.05 }),
       // Entrance gable pediment
       box(0, 4.35, 3.18, 2.9, 0.28, 0.55, 0x8e3c26),
       // Two cozy roof dormers
