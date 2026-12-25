@@ -75,7 +75,7 @@ import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { GlowMap, glowCompile } from "./nightGlow.ts";
 import { applyLook, COLOR_GRADE, createAtmosphere, goldenAmount, layoutClouds, nightAmount, nightWindowCompile, poseSun, seaMaterial, type Atmosphere } from "./look.ts";
-import { AmbientLayer, crowdScale, planAmbient } from "./ambient.ts";
+import { AmbientLayer, crowdScale, planAmbient, type AmbientBalloonInfo } from "./ambient.ts";
 import { CityBackyardLifeLayer, type BackyardSpot } from "./cityBackyardLife.ts";
 import { FarmWorkerLayer, type FarmSpot } from "./farmWorkerLayer.ts";
 import { CityIncidentLayer, type AccidentTriggerResult } from "./cityIncidentLayer.ts";
@@ -1282,6 +1282,16 @@ gl_Position = projectionMatrix * mvPosition;`,
   }
 
   /** First-person walk: hides floating badges. */
+  /** 0.183: Hit-test floating hot-air balloons in screen pixels. */
+  pickBalloon(camera: THREE.Camera, clientX: number, clientY: number, isTouch: boolean): AmbientBalloonInfo | null {
+    return this.ambient.pickBalloon(camera, this.renderer.domElement, clientX, clientY, isTouch);
+  }
+
+  /** 0.183: Hide the ambient balloon instance currently being ridden in first person. */
+  setHiddenBalloon(index: number | null): void {
+    this.ambient.setHiddenBalloon(index);
+  }
+
   setWalking(on: boolean, x = 0, z = 0): void {
     this.walking = on;
     this.walkSpot = on ? { x, z } : null;

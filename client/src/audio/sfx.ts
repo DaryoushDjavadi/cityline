@@ -12,7 +12,9 @@ export type Cue =
   /** 0.174: Wasserrafting splashdown after a drop. */
   | "splash"
   /** 0.177: Park-Prügelei punch, heavy punch, block, dodge whoosh & boxing bell. */
-  | "punch" | "heavyPunch" | "block" | "whoosh" | "bell";
+  | "punch" | "heavyPunch" | "block" | "whoosh" | "bell"
+  /** 0.183: Hot-air balloon burner flame & parachute canopy snap. */
+  | "burner" | "chute";
 
 /** 0.137: coaster sound input (see CoasterLayer.soundSample); speed = game speed (0 = paused → silent). */
 export interface RideAudio {

@@ -206,14 +206,19 @@ export class RtsCamera {
   }
 
   /** Eye-height pose: yaw 0 looks along −z, positive pitch looks up. The target follows so the city's detail and sound follow too. */
-  setWalkPose(x: number, y: number, z: number, yaw: number, pitch: number): void {
+  setWalkPose(x: number, y: number, z: number, yaw: number, pitch: number, fovOverride?: number): void {
     if (!this.saved) {
       this.saved = { x: this.target.x, z: this.target.z, distance: this.distance, fov: this.camera.fov, near: this.camera.near };
       this.walking = true;
       this.zoomGoal = null;
       this.focusEase = null;
       this.dragging = null;
-      this.camera.fov = this.camera.aspect < 0.8 ? 78 : 70;
+      const wantFov = fovOverride ?? (this.camera.aspect < 0.8 ? 78 : 70);
+    if (Math.abs(this.camera.fov - wantFov) > 0.05 || Math.abs(this.camera.near - 0.08) > 0.005) {
+      this.camera.fov = wantFov;
+      this.camera.near = 0.08;
+      this.camera.updateProjectionMatrix();
+    }
       this.camera.near = 0.08;
       this.camera.updateProjectionMatrix();
     }

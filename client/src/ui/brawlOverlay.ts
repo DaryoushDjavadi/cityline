@@ -53,6 +53,10 @@ export class BrawlOverlay {
   private calloutTimer = 0;
   private calloutText = "";
   private calloutTone: "gold" | "red" | "blue" = "gold";
+  private comboCount = 0;
+  private comboTimer = 0;
+  private flashAlpha = 0;
+  private flashTone: "red" | "gold" | "blue" = "red";
   private remoteInvite: BrawlSnapshot | null = null;
   private dismissedInviteKey: string | null = null;
   private lastInviteHtml = "";
@@ -116,6 +120,7 @@ export class BrawlOverlay {
           <div class="brawl-bar sta"><i data-slot="opp-sta" style="width:100%"></i></div>
         </div>
       </div>
+      <div class="brawl-combo hidden" data-slot="combo"></div>
       <div class="brawl-callout hidden" data-slot="callout"></div>
       <div class="brawl-result hidden" data-slot="result"></div>
       <div class="brawl-controls" data-slot="controls">
@@ -295,6 +300,10 @@ export class BrawlOverlay {
     this.blockHeld = false;
     this.lastEventSeq = 0;
     this.calloutTimer = 0;
+    this.comboCount = 0;
+    this.comboTimer = 0;
+    this.flashAlpha = 0;
+    this.fightEl.querySelector<HTMLElement>('[data-slot="combo"]')?.classList.add("hidden");
     this.fightEl.querySelector<HTMLElement>('[data-slot="result"]')?.classList.add("hidden");
     this.fightEl.querySelector<HTMLElement>('[data-slot="controls"]')?.classList.remove("hidden");
     this.fightEl.classList.remove("hidden");
@@ -340,22 +349,85 @@ export class BrawlOverlay {
     this.fightEl.querySelector('[data-slot="local-counter"]')?.classList.toggle("hidden", local.counterWindow <= 0);
     this.fightEl.querySelector('[data-slot="opp-counter"]')?.classList.toggle("hidden", opp.counterWindow <= 0);
 
-    // Vignette hit flash
-    const vig = this.fightEl.querySelector<HTMLElement>(".brawl-vignette");
-    if (vig) vig.style.opacity = String(Math.min(0.85, local.hitFlash * 0.85));
+    // Combo decay
+    if (this.comboTimer > 0) {
+      this.comboTimer = Math.max(0, this.comboTimer - dt);
+      if (this.comboTimer <= 0) this.comboCount = 0;
+    }
 
-    // React to combat events with brief callouts
+    // React to combat events with combo tracking, vignette flash & crisp callouts
     if (match.lastEvent && match.lastEvent.seq !== this.lastEventSeq) {
       this.lastEventSeq = match.lastEvent.seq;
       const ev = match.lastEvent;
       if (ev.kind === "perfectDodge" && ev.actor === localSide) {
-        this.showCallout("PERFEKT AUSGEWICHEN! KONTER!", "gold", 1.0);
+        this.showCallout("AUSGEWICHEN! KONTER!", "gold", 1.0);
+        this.flashTone = "gold";
+        this.flashAlpha = 0.52;
       } else if (ev.kind === "counterHit" && ev.actor === localSide) {
-        this.showCallout(`KONTER-TREFFER! -${ev.dmg}`, "gold", 0.9);
+        this.comboCount += 1;
+        this.comboTimer = 2.8;
+        this.showCallout(`KONTER! -${ev.dmg}`, "gold", 0.95);
+        this.flashTone = "gold";
+        this.flashAlpha = 0.58;
+      } else if ((ev.kind === "hit" || ev.kind === "heavyHit") && ev.actor === localSide) {
+        this.comboCount += 1;
+        this.comboTimer = 2.6;
+        if (ev.kind === "heavyHit") {
+          this.showCallout(`VOLLTREFFER! -${ev.dmg}`, "gold", 0.8);
+          this.flashTone = "gold";
+          this.flashAlpha = 0.34;
+        }
+      } else if (ev.kind === "block") {
+        if (ev.target === localSide) {
+          this.flashTone = "blue";
+          this.flashAlpha = 0.45;
+          this.showCallout("GEBLOCKT!", "blue", 0.55);
+        } else {
+          this.comboCount = 0;
+        }
       } else if (ev.kind === "guardBreak") {
-        this.showCallout(ev.target === localSide ? "DECKUNG GEBROCHEN!" : "DECKUNG DURCHBROCHEN!", "red", 0.95);
+        if (ev.target === localSide) {
+          this.comboCount = 0;
+          this.flashTone = "red";
+          this.flashAlpha = 0.85;
+          this.showCallout("DECKUNG GEBROCHEN!", "red", 0.95);
+        } else {
+          this.comboCount += 1;
+          this.comboTimer = 2.8;
+          this.flashTone = "gold";
+          this.flashAlpha = 0.55;
+          this.showCallout("DECKUNG DURCHBROCHEN!", "gold", 0.95);
+        }
+      } else if ((ev.kind === "hit" || ev.kind === "heavyHit" || ev.kind === "counterHit") && ev.target === localSide) {
+        this.comboCount = 0;
+        this.flashTone = "red";
+        this.flashAlpha = ev.kind === "hit" ? 0.62 : 0.88;
       } else if (ev.kind === "ko") {
-        this.showCallout("K.O.!", "gold", 1.2);
+        this.showCallout("K.O.!", "gold", 1.3);
+        this.flashTone = ev.target === localSide ? "red" : "gold";
+        this.flashAlpha = 0.72;
+      }
+    }
+
+    // Multi-tone vignette flash (red hit / gold counter / blue block)
+    this.flashAlpha = Math.max(0, this.flashAlpha - dt * 2.6);
+    const vig = this.fightEl.querySelector<HTMLElement>(".brawl-vignette");
+    if (vig) {
+      const hitOp = Math.min(0.85, local.hitFlash * 0.85);
+      const useHit = hitOp > this.flashAlpha;
+      vig.dataset.tone = useHit ? "red" : this.flashTone;
+      vig.style.opacity = String(Math.max(hitOp, this.flashAlpha));
+    }
+
+    // Combo badge (2x+)
+    const comboEl = this.fightEl.querySelector<HTMLElement>('[data-slot="combo"]');
+    if (comboEl) {
+      if (this.comboCount >= 2 && match.phase === "fighting") {
+        const label = `${this.comboCount}× COMBO${this.comboCount >= 4 ? "!" : ""}`;
+        if (comboEl.textContent !== label) comboEl.textContent = label;
+        comboEl.className = `brawl-combo${this.comboCount >= 4 ? " hot" : ""}`;
+      } else {
+        comboEl.className = "brawl-combo hidden";
       }
     }
 
