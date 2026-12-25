@@ -579,6 +579,10 @@ export class CityRenderer {
   private readonly noticeBoard: THREE.Mesh;
   private readonly noticeRay = new THREE.Raycaster();
   private readonly noticeNdc = new THREE.Vector2();
+  private readonly peerGhostMat = new THREE.Matrix4();
+  private readonly peerGhostColor = new THREE.Color();
+  private readonly pickResBox = new THREE.Box3();
+  private readonly pickResHit = new THREE.Vector3();
   private noticeCell = -1;
 
   constructor(canvas: HTMLCanvasElement) {
@@ -2187,8 +2191,8 @@ gl_Position = projectionMatrix * mvPosition;`,
       this.scene.add(this.peerGhostMesh);
     }
     const mesh = this.peerGhostMesh;
-    const matrix = new THREE.Matrix4();
-    const color = new THREE.Color();
+    const matrix = this.peerGhostMat;
+    const color = this.peerGhostColor;
     const size = city.width * city.height;
     let count = 0;
     for (const ghost of list) {
@@ -2850,10 +2854,11 @@ gl_Position = projectionMatrix * mvPosition;`,
       };
     }
 
-    this.noticeRay.setFromCamera(new THREE.Vector2(ndcX, ndcY), camera);
+    this.noticeNdc.set(ndcX, ndcY);
+    this.noticeRay.setFromCamera(this.noticeNdc, camera);
     const ray = this.noticeRay.ray;
-    const box = new THREE.Box3();
-    const hit = new THREE.Vector3();
+    const box = this.pickResBox;
+    const hit = this.pickResHit;
     for (const ped of this.pedestrians) {
       const y = this.heightOf(ped.from);
       const s = ped.child ? 0.72 : 1.0;

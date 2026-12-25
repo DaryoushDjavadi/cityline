@@ -377,6 +377,10 @@ export class ParkScene {
   private readonly aliveScratch = new Set<number>();
   private readonly walkFocus = new THREE.Vector3();
   private readonly rideUp = new THREE.Vector3(0, 1, 0);
+  private readonly tmpCamUp = new THREE.Vector3();
+  private readonly tmpProj = new THREE.Vector3();
+  private readonly tmpRideWish = new THREE.Vector3();
+  private readonly tmpRideAim = new THREE.Vector3();
   private layoutKey = "";
   private grid: Uint8Array = new Uint8Array(PARK_TILES);
   /** 0.138: the park the layout was built from (stored facings of stands and benches). */
@@ -1361,7 +1365,7 @@ export class ParkScene {
 
   /** World-space camera up, from the quaternion (the ride camera rolls with the track and does not write camera.up). */
   cameraUp(): { x: number; y: number; z: number } {
-    const u = new THREE.Vector3(0, 1, 0).applyQuaternion(this.camera.quaternion);
+    const u = this.tmpCamUp.set(0, 1, 0).applyQuaternion(this.camera.quaternion);
     return { x: u.x, y: u.y, z: u.z };
   }
 
@@ -1617,7 +1621,7 @@ export class ParkScene {
 
   /** Screen position (client px relative to the canvas) of a world point. */
   project(x: number, y: number, z: number): { x: number; y: number; behind: boolean } {
-    const v = new THREE.Vector3(x, y, z).project(this.camera);
+    const v = this.tmpProj.set(x, y, z).project(this.camera);
     return { x: (v.x * 0.5 + 0.5) * this.width, y: (-v.y * 0.5 + 0.5) * this.height, behind: v.z > 1 };
   }
 
@@ -2308,8 +2312,8 @@ export class ParkScene {
     const front = this.coasters.frame(id, -0.45);
     const middle = this.coasters.frame(id, -2.1);
     if (!front || !middle) return;
-    const wish = new THREE.Vector3();
-    const aim = new THREE.Vector3();
+    const wish = this.tmpRideWish.set(0, 0, 0);
+    const aim = this.tmpRideAim.set(0, 0, 0);
     let follow = 8;
     let aimRate = 12;
     if (preset === 1) {

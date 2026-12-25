@@ -729,31 +729,31 @@ export function stepSea(city: CityState): void {
   const sea = city.progress?.sea;
   if (!sea) return;
   for (const boat of sea.boats) {
-    if (boat.path.length < 2) {
-      boat.path = [];
-      continue;
-    }
-    let budget = BOAT_SPEED;
-    while (budget > 0 && boat.path.length >= 2) {
-      const tx = boat.path[0]!;
-      const tz = boat.path[1]!;
-      const dx = tx - boat.x;
-      const dz = tz - boat.z;
-      const dist = Math.hypot(dx, dz);
-      if (dist > 0.01) boat.heading = Math.atan2(dx, dz);
-      if (dist <= budget) {
-        boat.x = tx;
-        boat.z = tz;
-        boat.path.splice(0, 2);
-        budget -= dist;
-      } else {
-        boat.x += (dx / dist) * budget;
-        boat.z += (dz / dist) * budget;
-        budget = 0;
+    if (boat.path.length >= 2) {
+      let budget = BOAT_SPEED;
+      while (budget > 0 && boat.path.length >= 2) {
+        const tx = boat.path[0]!;
+        const tz = boat.path[1]!;
+        const dx = tx - boat.x;
+        const dz = tz - boat.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist > 0.01) boat.heading = Math.atan2(dx, dz);
+        if (dist <= budget) {
+          boat.x = tx;
+          boat.z = tz;
+          boat.path.splice(0, 2);
+          budget -= dist;
+        } else {
+          boat.x += (dx / dist) * budget;
+          boat.z += (dz / dist) * budget;
+          budget = 0;
+        }
       }
+    } else if (boat.path.length > 0) {
+      boat.path = [];
     }
-    // Land was built under the boat (fill): nudge it to the nearest water.
-    if (waterCellAt(city, boat.x, boat.z) < 0) {
+    // Land was built under the boat (fill) — check both moving and parked boats so none strand on land.
+    if (!boat.diver && waterCellAt(city, boat.x, boat.z) < 0) {
       const berth = boatBerth(city, boat.home) ?? nearestHarbor(city, boat.x, boat.z)?.berth;
       if (berth) {
         boat.x = berth.x;

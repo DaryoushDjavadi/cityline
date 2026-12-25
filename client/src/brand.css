@@ -2639,8 +2639,7 @@ body:has(#name-gate:not([hidden])) #overlay-legend { display: none !important; }
   align-items: center;
   justify-content: center;
   padding: 16px;
-  background: rgba(11, 20, 16, 0.52);
-  backdrop-filter: blur(4px);
+  background: rgba(11, 20, 16, 0.66);
 }
 .brawl-choice-backdrop.hidden { display: none; }
 
@@ -2678,8 +2677,8 @@ body:has(#name-gate:not([hidden])) #overlay-legend { display: none !important; }
   background: rgba(244, 232, 207, 0.12);
   border: 1px solid rgba(244, 232, 207, 0.35);
   color: #f6eedc;
-  width: 32px;
-  height: 32px;
+  width: 44px;
+  height: 44px;
   border-radius: 999px;
   font-size: 20px;
   line-height: 1;
@@ -2722,7 +2721,7 @@ body:has(#name-gate:not([hidden])) #overlay-legend { display: none !important; }
   align-items: center;
   justify-content: center;
   gap: 7px;
-  min-height: 42px;
+  min-height: 44px;
   padding: 8px 12px;
   border-radius: 11px;
   border: 1.5px solid #f4e8cf;
@@ -2993,8 +2992,7 @@ body:has(#name-gate:not([hidden])) #overlay-legend { display: none !important; }
   align-items: center;
   justify-content: center;
   padding: 16px;
-  background: rgba(11, 20, 16, 0.48);
-  backdrop-filter: blur(3px);
+  background: rgba(11, 20, 16, 0.64);
 }
 .brawl-result.hidden { display: none; }
 .brawl-result-card {
@@ -3068,21 +3066,26 @@ body:has(#name-gate:not([hidden])) #overlay-legend { display: none !important; }
   color: #fff8eb;
   border: 1.5px solid #ffd98e;
   border-radius: 999px;
-  padding: 5px 12px;
+  min-height: 36px;
+  padding: 6px 13px;
   font-family: inherit;
   font-size: 13px;
   font-weight: 800;
   cursor: pointer;
   white-space: nowrap;
+  touch-action: manipulation;
 }
 .brawl-invite-x {
   background: transparent;
   border: none;
   color: #d8d0bc;
-  font-size: 18px;
+  font-size: 20px;
   line-height: 1;
   cursor: pointer;
+  min-width: 36px;
+  min-height: 36px;
   padding: 0 4px;
+  touch-action: manipulation;
 }
 
 @media (pointer: coarse) {

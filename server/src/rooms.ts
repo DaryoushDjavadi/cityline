@@ -542,6 +542,18 @@ export function attachCityServer(io: Server): {
       room.players.forEach((entry, index) => {
         entry.slot = index;
       });
+      // 0.179: release research-boat dive lock if the disconnecting player was diving.
+      const seaBoats = room.city.progress?.sea?.boats;
+      if (seaBoats && !room.players.some((entry) => entry.name === player.name)) {
+        let diverReleased = false;
+        for (const boat of seaBoats) {
+          if (boat.diver === player.name) {
+            boat.diver = "";
+            diverReleased = true;
+          }
+        }
+        if (diverReleased) emitState(room);
+      }
       broadcastLocks(room);
       broadcastPlayers(room);
       if (room.players.length === 0) {

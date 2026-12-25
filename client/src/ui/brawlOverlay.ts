@@ -54,6 +54,8 @@ export class BrawlOverlay {
   private calloutText = "";
   private calloutTone: "gold" | "red" | "blue" = "gold";
   private remoteInvite: BrawlSnapshot | null = null;
+  private dismissedInviteKey: string | null = null;
+  private lastInviteHtml = "";
 
   private readonly onKeyDown: (e: KeyboardEvent) => void;
   private readonly onKeyUp: (e: KeyboardEvent) => void;
@@ -187,14 +189,21 @@ export class BrawlOverlay {
         this.setRemoteInvite(null);
         this.hooks.onJoinRemotePvP(snap);
       } else if (btn.dataset.inviteAct === "dismiss") {
-        this.setRemoteInvite(null);
+        this.dismissedInviteKey = `${this.remoteInvite.brawlId}:${this.remoteInvite.fighters.A.playerId ?? ""}`;
+        this.inviteEl.classList.add("hidden");
       }
     });
     document.body.appendChild(this.inviteEl);
 
-    // Keyboard controls while fighting
+    // Keyboard controls while fighting (and Escape for choice modal)
     this.onKeyDown = (e: KeyboardEvent) => {
-      if (!this.fightActive) return;
+      if (!this.fightActive) {
+        if (e.code === "Escape" && this.choiceInfo) {
+          e.preventDefault();
+          this.hideChoice();
+        }
+        return;
+      }
       if (e.repeat && (e.code === "Space" || e.code === "ShiftLeft" || e.code === "ShiftRight")) return;
       if (e.code === "KeyA" || e.code === "ArrowLeft") { e.preventDefault(); this.hooks.onAction("dodgeL"); }
       else if (e.code === "KeyD" || e.code === "ArrowRight") { e.preventDefault(); this.hooks.onAction("dodgeR"); }
@@ -403,18 +412,29 @@ export class BrawlOverlay {
   }
 
   setRemoteInvite(snap: BrawlSnapshot | null): void {
+    if (!snap) {
+      this.remoteInvite = null;
+      this.dismissedInviteKey = null;
+      this.inviteEl.classList.add("hidden");
+      return;
+    }
+    const key = `${snap.brawlId}:${snap.fighters.A.playerId ?? ""}`;
     this.remoteInvite = snap;
-    if (!snap || this.fightActive) {
+    if (this.fightActive || this.dismissedInviteKey === key) {
       this.inviteEl.classList.add("hidden");
       return;
     }
     const host = escapeHtml(snap.fighters.A.name || "Freund");
-    this.inviteEl.innerHTML = `
+    const html = `
       <span class="brawl-invite-dot"></span>
       <span class="brawl-invite-text"><strong>${host}</strong> prügelt sich im Park!</span>
       <button type="button" class="brawl-invite-join" data-invite-act="join">Einsteigen (PvP)</button>
       <button type="button" class="brawl-invite-x" data-invite-act="dismiss" aria-label="Schließen">&times;</button>
     `;
+    if (html !== this.lastInviteHtml) {
+      this.lastInviteHtml = html;
+      this.inviteEl.innerHTML = html;
+    }
     this.inviteEl.classList.remove("hidden");
   }
 

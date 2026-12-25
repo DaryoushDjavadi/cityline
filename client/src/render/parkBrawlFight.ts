@@ -155,6 +155,7 @@ export class ParkBrawlFightRenderer {
   private readonly tmpLook = new THREE.Vector3();
   private readonly tmpRight = new THREE.Vector3();
   private readonly tmpUp = new THREE.Vector3(0, 1, 0);
+  private readonly tmpCurLook = new THREE.Vector3();
 
   constructor() {
     this.group.visible = false;
@@ -312,7 +313,7 @@ export class ParkBrawlFightRenderer {
     // Smoothly ease from initial park camera into first-person
     const ease = 1 - Math.pow(1 - this.entryBlend, 3);
     camera.position.lerpVectors(this.startCamPos, eyePos, ease);
-    const curLook = new THREE.Vector3().lerpVectors(this.startCamLook, lookAt, ease);
+    const curLook = this.tmpCurLook.lerpVectors(this.startCamLook, lookAt, ease);
     camera.lookAt(curLook);
     if (Math.abs(dodgeRoll) > 0.001) {
       camera.rotateZ(dodgeRoll * ease);

@@ -2400,7 +2400,7 @@ export class Game {
 
   private onKey(event: KeyboardEvent, down: boolean): void {
     const target = event.target as HTMLElement | null;
-    if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
+    if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)) return;
     if (down && !event.ctrlKey && !event.metaKey && !event.altKey) {
       // Categories 1–6 (slim menu); R T Z U I O picks from the open palette. Also while Zu Fuß.
       const digit = /^Digit([0-9])$/.exec(event.code)?.[1];
@@ -2445,6 +2445,18 @@ export class Game {
       }
       if (this.cityFb.isOpen) {
         this.cityFb.toggle(false);
+        return;
+      }
+      if (this.wildlifeCard.isOpen) {
+        this.wildlifeCard.hide();
+        return;
+      }
+      if (this.seaPanel.isBookOpen) {
+        this.seaPanel.bookOpen = false;
+        return;
+      }
+      if (this.seaPanel.open) {
+        this.seaPanel.hide();
         return;
       }
       if (this.orders.isOpen()) {

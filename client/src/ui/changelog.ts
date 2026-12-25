@@ -7,6 +7,18 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.179.0",
+    at: "25. Dez 2026, 05:08 Uhr",
+    title: "Logik-, Usability- & Performance-Feinschliff",
+    items: [
+      "Forschungsboote: kein Stranden bei Landaufschüttung & Taucher-Lock-Cleanup bei Disconnect",
+      "Wildtiere: stabilere Safari-Missionen & Bereinigung verwaister Fang-Zustände",
+      "PvP-Einladung: stabiles Banner ohne Flackern & zuverlässiges Ausblenden",
+      "Bedienung: saubere Escape-Reihenfolge (Park & Stadt) & 44px-Touchflächen",
+      "Performance: Boot-Pfad ohne GPU-Neuallokation, weniger Frame-Allokationen & kein Blur-Ballast",
+    ],
+  },
+  {
     version: "0.178.0",
     at: "25. Dez 2026, 04:58 Uhr",
     title: "Detailliertere 3D-Gebäude",
