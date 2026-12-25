@@ -119,6 +119,9 @@ export class MineScene {
   private pickPivot: THREE.Group | null = null;
   private pickSwing = 0; // 0 = idle, >0 = swinging down & back
   private camKick = 0;
+  private camRollKick = 0;
+  private camFovKick = 0;
+  private baseFov = 68;
 
   // Player camera pose
   private px = 0;
@@ -324,7 +327,9 @@ export class MineScene {
     this.comboUntil = now + 1800;
 
     this.pickSwing = 1;
-    this.camKick = 0.055;
+    this.camKick = 0.068;
+    this.camRollKick = (this.combo % 2 === 0 ? 1 : -1) * 0.032;
+    this.camFovKick = 1.8;
     vein.flash = 1;
     playSfx("pickaxeHeavy");
 
@@ -419,8 +424,10 @@ export class MineScene {
       if (m.vein) workerCounts.set(m.vein, (workerCounts.get(m.vein) ?? 0) + 1);
     }
 
+    const aimedVein = this.bestTargetVein();
     for (const vein of this.veins.values()) {
       const isActive = this.activeMats.includes(vein.id);
+      const isAimed = vein.id === aimedVein;
       const spec = mineMaterialSpec(vein.id);
       vein.sparklePhase += step * (isActive ? 3.2 : 0.7);
       vein.flash = Math.max(0, vein.flash - step * 3.6);
@@ -436,11 +443,12 @@ export class MineScene {
         }
       }
 
-      // Update vein visual glow & 3D progress bar
-      const pulse = isActive ? 0.45 + 0.3 * Math.sin(vein.sparklePhase) + vein.flash * 0.9 : 0.08;
+      // Update vein visual glow & 3D progress bar (with subtle highlight on the aimed vein)
+      const aimBoost = isAimed ? 0.28 + 0.1 * Math.sin(this.time * 5.2) : 0;
+      const pulse = (isActive ? 0.45 + 0.3 * Math.sin(vein.sparklePhase) + vein.flash * 0.95 : 0.1) + aimBoost;
       vein.oreMat.emissiveIntensity = pulse;
-      vein.accentMat.emissiveIntensity = isActive ? 0.65 + 0.45 * Math.sin(vein.sparklePhase * 1.5) + vein.flash * 1.1 : 0.1;
-      vein.beaconMat.color.set(isActive ? spec.accent : "#3c3733");
+      vein.accentMat.emissiveIntensity = (isActive ? 0.65 + 0.45 * Math.sin(vein.sparklePhase * 1.5) + vein.flash * 1.15 : 0.12) + aimBoost * 1.15;
+      vein.beaconMat.color.set(isActive || isAimed ? spec.accent : "#3c3733");
       const p = clamp(vein.progress, 0.02, 1);
       vein.barFill.scale.x = p;
       vein.barFill.position.x = -(1 - p) * 0.65;
@@ -508,7 +516,17 @@ export class MineScene {
       this.pickSwing = Math.max(0, this.pickSwing - step * 3.8);
     }
     if (this.camKick > 0) {
-      this.camKick = Math.max(0, this.camKick - step * 0.45);
+      this.camKick = Math.max(0, this.camKick * Math.exp(-step * 12) - step * 0.04);
+    }
+    if (Math.abs(this.camRollKick) > 0.0005) {
+      this.camRollKick *= Math.exp(-step * 11);
+    } else {
+      this.camRollKick = 0;
+    }
+    if (this.camFovKick > 0.02) {
+      this.camFovKick *= Math.exp(-step * 10);
+    } else {
+      this.camFovKick = 0;
     }
     if (this.pickPivot) {
       const idleBob = Math.sin(this.time * 2.2) * 0.012 + Math.sin(this.bobPhase) * 0.018;
@@ -582,7 +600,12 @@ export class MineScene {
     this.camera.rotation.order = "YXZ";
     this.camera.rotation.y = this.yaw;
     this.camera.rotation.x = this.pitch - this.camKick;
-    this.camera.rotation.z = 0;
+    this.camera.rotation.z = this.camRollKick;
+    const wantFov = this.baseFov + this.camFovKick;
+    if (Math.abs(this.camera.fov - wantFov) > 0.03) {
+      this.camera.fov = wantFov;
+      this.camera.updateProjectionMatrix();
+    }
   }
 
   // ------------------------------------------------------------------ 3D builders

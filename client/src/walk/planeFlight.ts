@@ -11,7 +11,7 @@ import {
   type CityState,
 } from "../../../shared/src/index.ts";
 import { box, compose, cylPart as cyl, type Part } from "../render/models.ts";
-import { playSfx, updatePlaneAudio } from "../audio/sfx.ts";
+import { playSfx, setAudioMode, updatePlaneAudio } from "../audio/sfx.ts";
 
 export type PlaneKind = "sport" | "biplane" | "jet";
 export type PlaneCamMode = "third" | "first";
@@ -716,6 +716,8 @@ export class PlaneFlight {
 
   private camYaw = 0;
   private camPitch = -0.14;
+  private camRoll = 0;
+  private camSide = 0;
   private fovCurrent = 68;
 
   private freefallTime = 0;
@@ -996,6 +998,9 @@ export class PlaneFlight {
     this.lookPointer = -1;
     this.knobEl.style.transform = "";
     this.fovCurrent = this.baseFov();
+    this.camRoll = 0;
+    this.camSide = 0;
+    setAudioMode("plane");
 
     this.clearActiveRigs();
     this.extRig = buildPlaneExterior(this.kind);
@@ -1239,14 +1244,14 @@ export class PlaneFlight {
       }
 
       const targetSpeed = spec.minSpeed + (spec.maxSpeed - spec.minSpeed) * this.throttle;
-      this.speed += (targetSpeed - this.speed) * Math.min(1, step * 2.4);
+      this.speed += (targetSpeed - this.speed) * (1 - Math.exp(-step * 2.6));
 
       this.yaw = wrapAngle(this.yaw - turnIn * spec.turnRate * step);
-      const targetRoll = -turnIn * 0.58;
-      this.roll += (targetRoll - this.roll) * Math.min(1, step * 5.2);
+      const targetRoll = -turnIn * 0.62;
+      this.roll += (targetRoll - this.roll) * (1 - Math.exp(-step * 5.8));
 
       const targetPitch = pitchIn * 0.42;
-      this.pitch += (targetPitch - this.pitch) * Math.min(1, step * 4.5);
+      this.pitch += (targetPitch - this.pitch) * (1 - Math.exp(-step * 4.8));
 
       const cosP = Math.cos(this.pitch);
       this.x -= Math.sin(this.yaw) * cosP * this.speed * step;
@@ -1286,7 +1291,7 @@ export class PlaneFlight {
 
       if (this.portalLockout <= 0 && (this.realm === "park" || this.hasPark)) {
         const distPortal = Math.hypot(this.portalX - this.x, this.portalZ - this.z);
-        if (distPortal < 30) {
+        if (distPortal < 38) {
           if (this.realm === "city") {
             this.host.onFlyToPark(this.kind, this.camMode, this.throttle);
           } else {
@@ -1379,7 +1384,14 @@ export class PlaneFlight {
     }
 
     const normSpeed = clamp((this.speed - spec.minSpeed) / Math.max(1, spec.maxSpeed - spec.minSpeed), 0, 1);
-    updatePlaneAudio({ throttle: this.throttle, speed: normSpeed, jet: spec.jet });
+    const bankNorm = clamp(Math.abs(this.roll) / 0.62, 0, 1);
+    updatePlaneAudio({
+      throttle: this.throttle,
+      speed: normSpeed,
+      jet: spec.jet,
+      cockpit: this.camMode === "first",
+      bank: bankNorm,
+    });
 
     if (this.extRig) {
       this.extRig.root.position.set(this.x, this.y, this.z);
@@ -1387,29 +1399,38 @@ export class PlaneFlight {
       this.extRig.root.rotation.set(this.pitch, this.yaw, this.roll);
     }
 
-    const targetFov = this.baseFov() + normSpeed * (spec.jet ? 11 : 7);
-    this.fovCurrent += (targetFov - this.fovCurrent) * Math.min(1, step * 4.5);
+    const targetFov = this.baseFov() + normSpeed * (spec.jet ? 11 : 7) + bankNorm * 2.2;
+    this.fovCurrent += (targetFov - this.fovCurrent) * (1 - Math.exp(-step * 5.2));
 
     if (this.camMode === "third") {
       const yawDiff = wrapAngle(this.yaw - this.camYaw);
-      this.camYaw = wrapAngle(this.camYaw + yawDiff * Math.min(1, step * 5.2));
+      this.camYaw = wrapAngle(this.camYaw + yawDiff * (1 - Math.exp(-step * 5.6)));
       const viewYaw = wrapAngle(this.camYaw + this.lookYawOffset);
-      const chaseDist = this.kind === "jet" ? 10.6 : 9.2;
-      const chaseHeight = 2.75 - this.pitch * 2.2;
-      const cx = this.x + Math.sin(viewYaw) * chaseDist;
-      const cz = this.z + Math.cos(viewYaw) * chaseDist;
+      const chaseDist = (this.kind === "jet" ? 10.6 : 9.2) + normSpeed * 1.1;
+      const chaseHeight = 2.75 - this.pitch * 2.15 + bankNorm * 0.35;
+      // Subtle lateral slip in banking turns makes curves feel weighted and cinematic.
+      const targetSide = -this.roll * 2.5;
+      this.camSide += (targetSide - this.camSide) * (1 - Math.exp(-step * 4.2));
+      const rightX = Math.cos(viewYaw);
+      const rightZ = -Math.sin(viewYaw);
+      const cx = this.x + Math.sin(viewYaw) * chaseDist + rightX * this.camSide;
+      const cz = this.z + Math.cos(viewYaw) * chaseDist + rightZ * this.camSide;
       const cy = Math.max(1.8, this.y + chaseHeight);
       const targetCamPitch = clamp(this.pitch * 0.55 - 0.14, -0.45, 0.35);
-      this.camPitch += (targetCamPitch - this.camPitch) * Math.min(1, step * 4.5);
-      this.host.pose(this.realm, cx, cy, cz, viewYaw, this.camPitch, this.fovCurrent, this.roll * 0.22);
+      this.camPitch += (targetCamPitch - this.camPitch) * (1 - Math.exp(-step * 5.0));
+      this.camRoll += (this.roll * 0.28 - this.camRoll) * (1 - Math.exp(-step * 5.5));
+      this.host.pose(this.realm, cx, cy, cz, viewYaw, this.camPitch, this.fovCurrent, this.camRoll);
     } else {
       const viewYaw = wrapAngle(this.yaw + this.lookYawOffset);
+      // Subtle cockpit head-lag & high-throttle micro-hum
+      this.camRoll += (this.roll * 0.68 - this.camRoll) * (1 - Math.exp(-step * 7.5));
+      const vibY = Math.sin(this.propSpin * 0.6) * (0.004 + this.throttle * 0.006);
       if (this.cockpitRig) {
-        this.cockpitRig.root.position.set(this.x, this.y, this.z);
+        this.cockpitRig.root.position.set(this.x, this.y + vibY, this.z);
         this.cockpitRig.root.rotation.order = "YXZ";
-        this.cockpitRig.root.rotation.set(this.pitch, this.yaw, this.roll * 0.65);
+        this.cockpitRig.root.rotation.set(this.pitch, this.yaw, this.camRoll);
       }
-      this.host.pose(this.realm, this.x, this.y, this.z, viewYaw, this.pitch, this.fovCurrent, this.roll * 0.65);
+      this.host.pose(this.realm, this.x, this.y + vibY, this.z, viewYaw, this.pitch, this.fovCurrent, this.camRoll);
     }
 
     const kmh = Math.round(this.speed * 5.2);
@@ -1426,14 +1447,19 @@ export class PlaneFlight {
 
     const dx = this.portalX - this.x;
     const dz = this.portalZ - this.z;
-    const dist = Math.max(0, Math.round(Math.hypot(dx, dz) - 24));
+    const dist = Math.max(0, Math.round(Math.hypot(dx, dz) - 32));
     const bearingToPortal = Math.atan2(-dx, -dz);
     const rel = wrapAngle(this.yaw - bearingToPortal);
     const deg = (rel * 180) / Math.PI;
+    const aligned = Math.abs(deg) < 24;
     this.navArrow.style.transform = `rotate(${deg.toFixed(1)}deg)`;
     this.navLabel.textContent = this.realm === "city" ? "Erlebnispark" : "Zurück zur Stadt";
-    this.navDist.textContent = `${dist} m`;
-    this.navPill.classList.toggle("near", dist < 75);
+    this.navDist.textContent = dist < 42
+      ? "Einflug …"
+      : aligned && dist < 140
+        ? `Kurs · ${dist} m`
+        : `${dist} m`;
+    this.navPill.classList.toggle("near", dist < 85 || (aligned && dist < 140));
   }
 
   private landToWalk(city: CityState): void {
@@ -1450,6 +1476,7 @@ export class PlaneFlight {
         }
       }
     }
+    playSfx("land");
     this.exit("walk");
     this.host.onLandWalk(realm, lx, lz, yaw);
   }
@@ -1464,6 +1491,7 @@ export class PlaneFlight {
     this.hud.hidden = true;
     document.body.dataset.plane = "off";
     updatePlaneAudio(null);
+    setAudioMode("normal");
     if (reason === "orbit") {
       this.host.onExitToOrbit(prevRealm);
     }

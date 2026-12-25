@@ -625,8 +625,13 @@ body[data-dive="on"] .walk-hud.swim .walk-stick { border-color: rgba(190, 240, 2
 .dive-plate em { font-style: normal; font-size: 10px; text-transform: uppercase; letter-spacing: 0.07em; color: #9fd6e2; }
 .dive-plate b { font: 800 15px/1 var(--cl-text); }
 .dive-arrow { display: inline-block; color: var(--cl-gold); font-style: normal; font-size: 15px; transition: transform 80ms linear; }
-.dive-reload { position: absolute; left: 50%; top: 50%; width: 34px; height: 34px; margin: -17px 0 0 -17px; border-radius: 50%; border: 2px solid rgba(226, 69, 43, 0.55); opacity: 0.8; }
-.dive-reload.ready { border-color: rgba(243, 233, 210, 0.55); }
+.dive-reload { position: absolute; left: 50%; top: 50%; width: 34px; height: 34px; margin: -17px 0 0 -17px; border-radius: 50%; border: 2px solid rgba(226, 69, 43, 0.65); opacity: 0.86; transition: border-color 140ms ease, transform 140ms ease; }
+.dive-reload i { position: absolute; left: 50%; top: 40px; width: 36px; height: 4px; margin-left: -18px; border-radius: 2px; background: rgba(6, 26, 34, 0.72); overflow: hidden; box-shadow: inset 0 0 0 1px rgba(190, 240, 250, 0.25); }
+.dive-reload i::after { content: ""; display: block; width: 100%; height: 100%; background: var(--cl-gold); transform-origin: left center; transform: scaleX(var(--dive-reload, 1)); transition: transform 60ms linear; }
+.dive-reload.ready { border-color: rgba(243, 233, 210, 0.68); }
+.dive-reload.ready i { opacity: 0; }
+.dive-reload.hit { animation: dive-hit-ring 260ms ease-out; }
+@keyframes dive-hit-ring { 0% { transform: scale(1.38); border-color: #ffe28a; } 100% { transform: scale(1); } }
 .dive-toast { position: absolute; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 292px); transform: translateX(-50%); max-width: min(400px, calc(100% - 28px)); margin: 0; padding: 6px 12px; border-radius: var(--cl-r); background: var(--cl-paper); color: var(--cl-ink); font-size: 12.5px; font-weight: 700; text-align: center; box-shadow: 0 3px 0 #b9a77f; opacity: 0; transition: opacity 160ms ease; }
 .dive-toast.on { opacity: 1; }
 @media (pointer: fine) { .dive-toast { bottom: 40px; } }
@@ -4031,3 +4036,57 @@ body[data-mine="on"] :is(#dock, #rail, #toggle-rail, #zoom-rail, #inspector, #se
   .mine-hint { font-size: 10.5px; }
   .mine-popups { bottom: 176px; }
 }
+
+/* 0.188: Mine aimed-vein highlight & Harbor discovery panel */
+.mine-mat-btn.targeted {
+  box-shadow: 0 0 0 2px #ffd875, 0 3px 0 #1f1712;
+}
+.insp-harbor {
+  margin: 8px 0 4px;
+  padding: 10px 11px;
+  border-radius: var(--cl-r);
+  border: 2px solid #9dc6d2;
+  background: #e9f4f7;
+  box-shadow: 0 2px 0 #7ca9b7;
+}
+.insp-harbor-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.insp-harbor-kicker {
+  margin: 0;
+  font: 400 14px/1.1 var(--cl-sign);
+  color: #16495c;
+}
+.insp-harbor-mode {
+  font-size: 10.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #d2e8ef;
+  color: #16495c;
+}
+.insp-harbor-desc {
+  margin: 0 0 8px;
+  font-size: 12px;
+  line-height: 1.35;
+  color: #24404a;
+}
+.insp-harbor-launch {
+  width: 100%;
+  min-height: 38px;
+  border: 2px solid #16495c;
+  border-radius: var(--cl-r);
+  background: #1d647c;
+  color: var(--cl-paper);
+  font: 800 13px/1 var(--cl-text);
+  cursor: pointer;
+  box-shadow: 0 2px 0 #123e4d;
+}
+.insp-harbor-launch:active { transform: scale(0.97); }
+.insp-harbor-launch:hover { filter: brightness(1.08); }

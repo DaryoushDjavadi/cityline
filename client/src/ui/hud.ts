@@ -267,6 +267,8 @@ export interface InspectView {
   airportFlight?: { cell: number; hasPark: boolean } | null;
   /** 0.186: Underground mine entry button on built Bergwerk cells. */
   mineEnter?: { cell: number; summary: string; workers: number } | null;
+  /** 0.188: Discovery hint & quick-select for research boats on Hafen cells. */
+  harborSea?: { cell: number; boats: number; firstBoatId: number } | null;
   note: string | null;
   budget: number | null;
   gift: string | null;
@@ -305,6 +307,7 @@ export interface HudControls {
   onFocusDepot?: (cell: number) => void;
   onStartPlaneFlight?: (kind: PlaneKind, airportCell: number) => void;
   onEnterMine?: (mineCell: number) => void;
+  onSelectHarborBoat?: (boatId: number) => void;
   onCloseInspect: () => void;
   onStartLevel: (id: number) => void;
   onStartLevelCoop: (id: number) => void;
@@ -1844,6 +1847,12 @@ export function createHud(events: HudControls): Hud {
           mineEnterPanel(me.summary, me.workers, () => events.onEnterMine?.(me.cell)),
         );
       }
+      if (view.harborSea) {
+        const hs = view.harborSea;
+        logiNodes.push(
+          harborSeaPanel(hs.boats, hs.firstBoatId, (id) => events.onSelectHarborBoat?.(id)),
+        );
+      }
       logiHost.hidden = logiNodes.length === 0;
       logiHost.replaceChildren(...logiNodes);
       const deals = view.trade ?? [];
@@ -2926,7 +2935,7 @@ function mineEnterPanel(summary: string, workers: number, onEnter: () => void): 
   head.className = "insp-mine-head";
   const kicker = document.createElement("p");
   kicker.className = "insp-mine-kicker";
-  kicker.textContent = "Untergrund-Stollen";
+  kicker.textContent = "In die Mine & Erze wählen";
   const badge = document.createElement("span");
   badge.className = "insp-mine-mode";
   badge.textContent = workers > 0 ? `${workers} Bergleute aktiv` : "Basis-Trupp bereit";
@@ -2944,5 +2953,38 @@ function mineEnterPanel(summary: string, workers: number, onEnter: () => void): 
   btn.textContent = "In die Mine";
   btn.addEventListener("click", onEnter);
   wrap.append(btn);
+  return wrap;
+}
+
+function harborSeaPanel(boats: number, firstBoatId: number, onSelectBoat: (id: number) => void): HTMLElement {
+  const wrap = document.createElement("section");
+  wrap.className = "insp-harbor";
+
+  const head = document.createElement("div");
+  head.className = "insp-harbor-head";
+  const kicker = document.createElement("p");
+  kicker.className = "insp-harbor-kicker";
+  kicker.textContent = "Forschungsboot & Tauchen";
+  const badge = document.createElement("span");
+  badge.className = "insp-harbor-mode";
+  badge.textContent = boats > 0 ? `${boats} Boot${boats > 1 ? "e" : ""} aktiv` : "Ozean-Expedition";
+  head.append(kicker, badge);
+  wrap.append(head);
+
+  const desc = document.createElement("p");
+  desc.className = "insp-harbor-desc";
+  desc.textContent = boats > 0
+    ? "Wähle dein Forschungsboot im Wasser, fahr aufs Meer hinaus und tauch nach Fischen, Schätzen & Seeungeheuern."
+    : "Bau unten im Handel ein Forschungsboot, schick es aufs offene Meer und tauch selbst mit der Harpune ab.";
+  wrap.append(desc);
+
+  if (boats > 0 && firstBoatId >= 0) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "insp-harbor-launch";
+    btn.textContent = "Zum Forschungsboot";
+    btn.addEventListener("click", () => onSelectBoat(firstBoatId));
+    wrap.append(btn);
+  }
   return wrap;
 }

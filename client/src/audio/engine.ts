@@ -11,7 +11,7 @@
  *    jingles for events / achievements / rank-ups, UI clicks.
  */
 import type { AudioSettings } from "./settings.ts";
-import type { AudioScene, Cue, PlaneAudio, RideAudio } from "./sfx.ts";
+import type { AudioMode, AudioScene, Cue, PlaneAudio, RideAudio } from "./sfx.ts";
 
 type Ctx = AudioContext;
 
@@ -130,6 +130,10 @@ class Engine {
   private nextCricket = 0;
   private nextHonk = 0;
   private nextFlyover = 0;
+  private nextDiveBubble = 0;
+  private nextMineDrip = 0;
+  private mode: AudioMode = "normal";
+  private modeBeds: { dive: GainNode; mine: GainNode; balloon: GainNode } | null = null;
   private lastCue = new Map<Cue, number>();
   /** 0.137: coaster sound beds (built on first use). */
   private planeBeds: {
@@ -258,23 +262,78 @@ class Engine {
     }, 600);
   }
 
+  setMode(mode: AudioMode): void {
+    if (this.mode === mode) return;
+    this.mode = mode;
+    const now = this.ctx.currentTime;
+    if (mode === "dive" || mode === "mine" || mode === "balloon" || this.modeBeds) {
+      const mb = this.ensureModeBeds();
+      mb.dive.gain.setTargetAtTime(mode === "dive" ? 0.14 : 0, now, 0.42);
+      mb.mine.gain.setTargetAtTime(mode === "mine" ? 0.095 : 0, now, 0.45);
+      mb.balloon.gain.setTargetAtTime(mode === "balloon" ? 0.048 : 0, now, 0.5);
+    }
+    this.nextDiveBubble = now + 1.1 + this.rand() * 1.4;
+    this.nextMineDrip = now + 1.5 + this.rand() * 2.2;
+    this.applySceneBeds(0.42);
+  }
+
+  private ensureModeBeds(): NonNullable<Engine["modeBeds"]> {
+    if (this.modeBeds) return this.modeBeds;
+    const ctx = this.ctx;
+    const mk = (buf: AudioBuffer, type: BiquadFilterType, freq: number, q: number, lfoHz: number, lfoDepth: number): GainNode => {
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.loop = true;
+      const filter = ctx.createBiquadFilter();
+      filter.type = type;
+      filter.frequency.value = freq;
+      filter.Q.value = q;
+      const gain = ctx.createGain();
+      gain.gain.value = 0;
+      src.connect(filter).connect(gain).connect(this.ambBus);
+      src.start();
+      const lfo = ctx.createOscillator();
+      lfo.frequency.value = lfoHz;
+      const depth = ctx.createGain();
+      depth.gain.value = lfoDepth;
+      lfo.connect(depth).connect(filter.frequency);
+      lfo.start();
+      return gain;
+    };
+    this.modeBeds = {
+      dive: mk(this.brown, "lowpass", 190, 0.9, 0.14, 48),
+      mine: mk(this.brown, "bandpass", 118, 1.8, 0.09, 22),
+      balloon: mk(this.noise, "bandpass", 410, 0.75, 0.18, 95),
+    };
+    return this.modeBeds;
+  }
+
   setScene(scene: AudioScene): void {
     this.scene = scene;
+    this.applySceneBeds(0.9);
+  }
+
+  private applySceneBeds(tau: number): void {
+    const scene = this.scene;
     const now = this.ctx.currentTime;
     const near = 1 - clamp01(scene.zoom) * 0.65;
     const day = scene.hour >= 6 && scene.hour < 21;
     const rain = scene.weather === "rain";
     const play = scene.playing ? 1 : 0.35;
-    this.ramp(this.beds.traffic.gain, play * near * (0.05 + scene.traffic * 0.5) * (day ? 1 : 0.55));
+    const enclosed = this.mode === "dive" || this.mode === "mine";
+    const outdoor = enclosed ? 0 : this.mode === "plane" ? 0.25 : 1;
+    const trafficMul = this.mode === "balloon" ? 0.35 : outdoor;
+    this.ramp(this.beds.traffic.gain, trafficMul * play * near * (0.05 + scene.traffic * 0.5) * (day ? 1 : 0.55), tau);
     this.beds.traffic.filter.frequency.setTargetAtTime(260 + scene.traffic * 320 + near * 120, now, 0.8);
-    this.ramp(this.beds.wind.gain, (0.035 + clamp01(scene.zoom) * 0.11 + scene.green * 0.035) * (rain ? 1.12 : 1));
-    this.ramp(this.beds.surf.gain, play * scene.coast * (0.1 + near * 0.32));
+    this.ramp(this.beds.wind.gain, outdoor * (0.035 + clamp01(scene.zoom) * 0.11 + scene.green * 0.035) * (rain ? 1.12 : 1), tau);
+    this.ramp(this.beds.surf.gain, outdoor * play * scene.coast * (0.1 + near * 0.32), tau);
     this.beds.surf.pan.pan.setTargetAtTime(Math.max(-0.8, Math.min(0.8, scene.coastPan)), now, 1);
-    // Soft rain bed — previously up to ~0.20 and harsh at 2.6 kHz; keep it as texture, not roar.
-    this.ramp(this.beds.rain.gain, rain ? 0.04 + near * 0.028 : 0);
-    // Music colour follows the time of day: warm and open by day, soft at night.
+    // Soft rain bed — keep it as texture, not roar.
+    this.ramp(this.beds.rain.gain, outdoor * (rain ? 0.04 + near * 0.028 : 0), tau);
+    // Music colour follows the time of day, gently warmed when underwater or underground.
     const bright = this.brightness();
-    this.musicTone.frequency.setTargetAtTime(1500 + bright * 4200, now, 2);
+    const targetTone = this.mode === "dive" ? 960 : this.mode === "mine" ? 1380 : 1500 + bright * 4200;
+    this.musicTone.frequency.setTargetAtTime(targetTone, now, enclosed ? 0.75 : 1.6);
   }
 
   cue(cue: Cue): void {
@@ -315,6 +374,9 @@ class Engine {
       case "pickaxe": this.pickaxeHit(now, false); break;
       case "pickaxeHeavy": this.pickaxeHit(now, true); break;
       case "mineYield": this.chime(now, [1046, 1318, 1568], 0.048); break;
+      case "land": this.parachuteLand(now); break;
+      case "harpoon": this.harpoonShot(now); break;
+      case "upgrade": this.upgradeSnap(now); break;
     }
   }
 
@@ -368,29 +430,33 @@ class Engine {
     const now = this.ctx.currentTime;
     if (!sample) {
       if (!this.planeBeds) return;
-      this.planeBeds.propGain.gain.setTargetAtTime(0, now, 0.12);
-      this.planeBeds.windGain.gain.setTargetAtTime(0, now, 0.12);
+      // Smooth 0.22s decay avoids any abrupt cutoff or click when jumping out or exiting flight.
+      this.planeBeds.propGain.gain.setTargetAtTime(0, now, 0.22);
+      this.planeBeds.windGain.gain.setTargetAtTime(0, now, 0.22);
       return;
     }
     const b = this.ensurePlaneBeds();
     const thr = clamp01(sample.throttle);
     const spd = clamp01(sample.speed);
+    const bank = clamp01(sample.bank ?? 0);
+    const cabin = sample.cockpit ? 0.72 : 1;
+    const windCabin = sample.cockpit ? 0.66 : 1;
     if (sample.jet) {
       const f = 92 + thr * 68;
-      b.osc1.frequency.setTargetAtTime(f, now, 0.12);
-      b.osc2.frequency.setTargetAtTime(f * 2.5, now, 0.12);
-      b.propFilter.frequency.setTargetAtTime(340 + thr * 520, now, 0.12);
-      b.propGain.gain.setTargetAtTime(0.016 + thr * 0.022, now, 0.12);
-      b.windFilter.frequency.setTargetAtTime(520 + thr * 920 + spd * 300, now, 0.12);
-      b.windGain.gain.setTargetAtTime(0.028 + thr * 0.044 + spd * 0.018, now, 0.12);
+      b.osc1.frequency.setTargetAtTime(f, now, 0.14);
+      b.osc2.frequency.setTargetAtTime(f * 2.5, now, 0.14);
+      b.propFilter.frequency.setTargetAtTime((340 + thr * 520) * cabin, now, 0.16);
+      b.propGain.gain.setTargetAtTime((0.015 + thr * 0.022) * (sample.cockpit ? 0.88 : 1), now, 0.16);
+      b.windFilter.frequency.setTargetAtTime((520 + thr * 920 + spd * 300 + bank * 260) * windCabin, now, 0.16);
+      b.windGain.gain.setTargetAtTime((0.026 + thr * 0.042 + spd * 0.018 + bank * 0.012) * windCabin, now, 0.16);
     } else {
       const f = 54 + thr * 54;
-      b.osc1.frequency.setTargetAtTime(f, now, 0.1);
-      b.osc2.frequency.setTargetAtTime(f * 1.98, now, 0.1);
-      b.propFilter.frequency.setTargetAtTime(210 + thr * 310, now, 0.1);
-      b.propGain.gain.setTargetAtTime(0.028 + thr * 0.032, now, 0.1);
-      b.windFilter.frequency.setTargetAtTime(340 + spd * 420, now, 0.12);
-      b.windGain.gain.setTargetAtTime(0.012 + spd * 0.026, now, 0.12);
+      b.osc1.frequency.setTargetAtTime(f, now, 0.12);
+      b.osc2.frequency.setTargetAtTime(f * 1.98, now, 0.12);
+      b.propFilter.frequency.setTargetAtTime((210 + thr * 310) * cabin, now, 0.15);
+      b.propGain.gain.setTargetAtTime((0.026 + thr * 0.03) * (sample.cockpit ? 0.86 : 1), now, 0.15);
+      b.windFilter.frequency.setTargetAtTime((340 + spd * 420 + bank * 180) * windCabin, now, 0.16);
+      b.windGain.gain.setTargetAtTime((0.011 + spd * 0.025 + bank * 0.01) * windCabin, now, 0.16);
     }
   }
 
@@ -792,13 +858,28 @@ class Engine {
     return { gain, filter, pan };
   }
 
-  private ramp(gain: GainNode, value: number): void {
-    gain.gain.setTargetAtTime(Math.max(0, value), this.ctx.currentTime, 0.9);
+  private ramp(gain: GainNode, value: number, tau = 0.9): void {
+    gain.gain.setTargetAtTime(Math.max(0, value), this.ctx.currentTime, tau);
   }
 
   private ambientEvents(now: number): void {
     const s = this.scene;
-    if (!this.settings.ambienceOn || !s.playing) return;
+    if (!this.settings.ambienceOn) return;
+    if (this.mode === "dive") {
+      if (now > this.nextDiveBubble) {
+        this.diveBubble(now);
+        this.nextDiveBubble = now + 2.2 + this.rand() * 3.4;
+      }
+      return;
+    }
+    if (this.mode === "mine") {
+      if (now > this.nextMineDrip) {
+        this.mineDrip(now);
+        this.nextMineDrip = now + 2.8 + this.rand() * 4.8;
+      }
+      return;
+    }
+    if (!s.playing || this.mode === "plane") return;
     const near = 1 - clamp01(s.zoom) * 0.7;
     const day = s.hour >= 5.5 && s.hour < 20.5;
     const rain = s.weather === "rain";
@@ -1227,6 +1308,18 @@ class Engine {
     wood.connect(wAmp).connect(this.uiBus);
     wood.start(at);
     wood.stop(at + 0.09);
+    // 0.188: Crisp subtle lock-in snap so placement feels tactile and settled.
+    const snap = ctx.createOscillator();
+    snap.type = "sine";
+    snap.frequency.setValueAtTime(980 * bend, at + 0.004);
+    snap.frequency.exponentialRampToValueAtTime(520 * bend, at + 0.032);
+    const sAmp = ctx.createGain();
+    sAmp.gain.setValueAtTime(0.0001, at + 0.004);
+    sAmp.gain.exponentialRampToValueAtTime(0.018, at + 0.008);
+    sAmp.gain.exponentialRampToValueAtTime(0.0001, at + 0.036);
+    snap.connect(sAmp).connect(this.uiBus);
+    snap.start(at + 0.004);
+    snap.stop(at + 0.042);
     // Soft tactile click
     const src = ctx.createBufferSource();
     src.buffer = this.noise;
@@ -1448,7 +1541,119 @@ class Engine {
     this.chime(at + 0.18, [523, 659, 784], 0.055);
   }
 
-    private blip(at: number, freqs: number[], duration: number, gain: number, bus: GainNode, type: OscillatorType = "sine"): void {
+  /** 0.188: Soft underwater bubble cluster in dive ambience. */
+  private diveBubble(at: number): void {
+    const ctx = this.ctx;
+    const count = 2 + Math.floor(this.rand() * 3);
+    const pan = ctx.createStereoPanner();
+    pan.pan.value = (this.rand() - 0.5) * 1.2;
+    pan.connect(this.ambBus);
+    for (let i = 0; i < count; i += 1) {
+      const t = at + i * (0.08 + this.rand() * 0.09);
+      const base = 260 + this.rand() * 240;
+      const osc = ctx.createOscillator();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(base, t);
+      osc.frequency.exponentialRampToValueAtTime(base * 2.1, t + 0.075);
+      const amp = ctx.createGain();
+      amp.gain.setValueAtTime(0.0001, t);
+      amp.gain.exponentialRampToValueAtTime(0.016, t + 0.015);
+      amp.gain.exponentialRampToValueAtTime(0.0001, t + 0.085);
+      osc.connect(amp).connect(pan);
+      osc.start(t);
+      osc.stop(t + 0.095);
+    }
+  }
+
+  /** 0.188: Distant reverberant water drip inside the underground mine cavern. */
+  private mineDrip(at: number): void {
+    const ctx = this.ctx;
+    const pan = ctx.createStereoPanner();
+    pan.pan.value = (this.rand() - 0.5) * 1.4;
+    pan.connect(this.fxBus);
+    const base = 920 + this.rand() * 540;
+    const osc = ctx.createOscillator();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(base, at);
+    osc.frequency.exponentialRampToValueAtTime(base * 1.45, at + 0.048);
+    const amp = ctx.createGain();
+    amp.gain.setValueAtTime(0.0001, at);
+    amp.gain.exponentialRampToValueAtTime(0.014, at + 0.006);
+    amp.gain.exponentialRampToValueAtTime(0.0001, at + 0.09);
+    osc.connect(amp).connect(pan);
+    osc.start(at);
+    osc.stop(at + 0.1);
+  }
+
+  /** 0.188: Soft grounded touchdown + canopy settle when landing by parachute. */
+  private parachuteLand(at: number): void {
+    const ctx = this.ctx;
+    const thud = ctx.createOscillator();
+    thud.type = "sine";
+    thud.frequency.setValueAtTime(118, at);
+    thud.frequency.exponentialRampToValueAtTime(46, at + 0.14);
+    const tAmp = ctx.createGain();
+    tAmp.gain.setValueAtTime(0.0001, at);
+    tAmp.gain.exponentialRampToValueAtTime(0.11, at + 0.012);
+    tAmp.gain.exponentialRampToValueAtTime(0.0001, at + 0.18);
+    thud.connect(tAmp).connect(this.uiBus);
+    thud.start(at);
+    thud.stop(at + 0.2);
+
+    const rustle = ctx.createBufferSource();
+    rustle.buffer = this.noise;
+    const filt = ctx.createBiquadFilter();
+    filt.type = "bandpass";
+    filt.frequency.setValueAtTime(1150, at + 0.03);
+    filt.frequency.exponentialRampToValueAtTime(520, at + 0.28);
+    filt.Q.value = 1.1;
+    const rAmp = ctx.createGain();
+    rAmp.gain.setValueAtTime(0.0001, at + 0.03);
+    rAmp.gain.exponentialRampToValueAtTime(0.04, at + 0.08);
+    rAmp.gain.exponentialRampToValueAtTime(0.0001, at + 0.3);
+    rustle.connect(filt).connect(rAmp).connect(this.fxBus);
+    rustle.start(at + 0.03, this.rand() * 1.5);
+    rustle.stop(at + 0.34);
+  }
+
+  /** 0.188: Crisp underwater pneumatic harpoon release + short bubble trail. */
+  private harpoonShot(at: number): void {
+    const ctx = this.ctx;
+    const twang = ctx.createOscillator();
+    twang.type = "triangle";
+    twang.frequency.setValueAtTime(360, at);
+    twang.frequency.exponentialRampToValueAtTime(115, at + 0.12);
+    const tAmp = ctx.createGain();
+    tAmp.gain.setValueAtTime(0.0001, at);
+    tAmp.gain.exponentialRampToValueAtTime(0.095, at + 0.006);
+    tAmp.gain.exponentialRampToValueAtTime(0.0001, at + 0.14);
+    twang.connect(tAmp).connect(this.uiBus);
+    twang.start(at);
+    twang.stop(at + 0.16);
+
+    const whoosh = ctx.createBufferSource();
+    whoosh.buffer = this.noise;
+    const filt = ctx.createBiquadFilter();
+    filt.type = "bandpass";
+    filt.frequency.setValueAtTime(680, at);
+    filt.frequency.exponentialRampToValueAtTime(240, at + 0.18);
+    filt.Q.value = 1.4;
+    const wAmp = ctx.createGain();
+    wAmp.gain.setValueAtTime(0.0001, at);
+    wAmp.gain.exponentialRampToValueAtTime(0.055, at + 0.015);
+    wAmp.gain.exponentialRampToValueAtTime(0.0001, at + 0.2);
+    whoosh.connect(filt).connect(wAmp).connect(this.fxBus);
+    whoosh.start(at, this.rand());
+    whoosh.stop(at + 0.22);
+  }
+
+  /** 0.188: Warm resonant snap + soft two-tone lift for upgrades & unlocks. */
+  private upgradeSnap(at: number): void {
+    this.thunk(at);
+    this.chime(at + 0.045, [784, 1046], 0.042);
+  }
+
+  private blip(at: number, freqs: number[], duration: number, gain: number, bus: GainNode, type: OscillatorType = "sine"): void {
     freqs.forEach((freq, index) => {
       const start = at + index * 0.05;
       const osc = this.ctx.createOscillator();
@@ -1469,6 +1674,7 @@ export function createAudioEngine(settings: AudioSettings): {
   apply: (settings: AudioSettings) => void;
   cue: (cue: Cue) => void;
   scene: (scene: AudioScene) => void;
+  mode: (mode: AudioMode) => void;
   ride: (sample: RideAudio | null) => void;
   plane: (sample: PlaneAudio | null) => void;
   resume: () => void;
@@ -1480,6 +1686,7 @@ export function createAudioEngine(settings: AudioSettings): {
     apply: (next) => engine.apply(next),
     cue: (cue) => engine.cue(cue),
     scene: (scene) => engine.setScene(scene),
+    mode: (mode) => engine.setMode(mode),
     ride: (sample) => engine.ride(sample),
     plane: (sample) => engine.plane(sample),
     resume: () => engine.resume(),
