@@ -4,12 +4,34 @@ import { otherSide } from "../../../shared/src/brawl.ts";
 import { ballPart as ball, box, compose, cylPart as cyl } from "./models.ts";
 
 const WALK_Y = 0.08;
-/** 0.183: Wide ring distance (~1.9x old 1.65) so full opponent incl. head, guard & windup stays framed on portrait phones. */
-const FIGHTER_DIST = 3.15;
-const EYE_HEIGHT = 1.34;
-const FOV_PORTRAIT = 74;
-const FOV_LANDSCAPE = 62;
+/** 0.197: Balanced boxing distance & eye-level framing so opponent's head, torso & fists stay centered on portrait phones and desktop. */
+const FIGHTER_DIST = 2.65;
+const EYE_HEIGHT = 1.32;
+const LOOK_AT_Y = 1.16;
+const LOOK_AT_KO_Y = 0.78;
+const FOV_PORTRAIT = 60;
+const FOV_LANDSCAPE = 52;
 const FIGHT_NEAR = 0.12;
+
+export interface BrawlCameraFraming {
+  fighterDist: number;
+  eyeY: number;
+  lookAtY: number;
+  fov: number;
+  near: number;
+}
+
+/** Pure camera framing helper for First-Person Brawl mode (portrait & landscape). */
+export function computeBrawlCameraFraming(aspect: number, oppKo = false): BrawlCameraFraming {
+  const safeAspect = Number.isFinite(aspect) && aspect > 0 ? aspect : 1;
+  return {
+    fighterDist: FIGHTER_DIST,
+    eyeY: WALK_Y + EYE_HEIGHT,
+    lookAtY: WALK_Y + (oppKo ? LOOK_AT_KO_Y : LOOK_AT_Y),
+    fov: safeAspect < 1 ? FOV_PORTRAIT : FOV_LANDSCAPE,
+    near: FIGHT_NEAR,
+  };
+}
 
 interface Spark {
   mesh: THREE.Mesh;
@@ -339,6 +361,9 @@ export class ParkBrawlFightRenderer {
     this.savedFov = opts.camera.fov;
     this.savedNear = opts.camera.near;
     this.cameraRef = opts.camera;
+    // 0.197: Clear any park UI view offset immediately so the fight horizon is never shifted upward.
+    opts.camera.clearViewOffset();
+    opts.camera.updateProjectionMatrix();
 
     this.entryBlend = 0;
     this.shake = 0;
@@ -511,13 +536,15 @@ export class ParkBrawlFightRenderer {
       dodgeRoll = -dir * 0.14 * curve;
     }
 
-    // Dynamic wide FOV (portrait ~74°, landscape ~62°) cleanly blended on entry
+    // 0.197: Ensure park viewOffset stays cleared and blend into calibrated portrait/landscape framing.
     const ease = 1 - Math.pow(1 - this.entryBlend, 3);
-    const targetFov = camera.aspect < 1 ? FOV_PORTRAIT : FOV_LANDSCAPE;
-    const desiredFov = this.savedFov + (targetFov - this.savedFov) * ease;
-    if (Math.abs(camera.fov - desiredFov) > 0.05 || Math.abs(camera.near - FIGHT_NEAR) > 0.005) {
+    const framing = computeBrawlCameraFraming(camera.aspect, opp.phase === "ko");
+    const desiredFov = this.savedFov + (framing.fov - this.savedFov) * ease;
+    const hasViewOffset = Boolean(camera.view && camera.view.enabled);
+    if (hasViewOffset || Math.abs(camera.fov - desiredFov) > 0.05 || Math.abs(camera.near - framing.near) > 0.005) {
+      if (hasViewOffset) camera.clearViewOffset();
       camera.fov = desiredFov;
-      camera.near = FIGHT_NEAR;
+      camera.near = framing.near;
       camera.updateProjectionMatrix();
     }
 
@@ -526,9 +553,9 @@ export class ParkBrawlFightRenderer {
 
     const eyePos = this.tmpPos
       .copy(this.center)
-      .addScaledVector(this.axis, -FIGHTER_DIST * 0.5)
+      .addScaledVector(this.axis, -framing.fighterDist * 0.5)
       .addScaledVector(this.tmpRight, dodgeOffset);
-    eyePos.y = WALK_Y + EYE_HEIGHT + Math.sin(this.time * 3.6) * 0.016;
+    eyePos.y = framing.eyeY + Math.sin(this.time * 3.6) * 0.016;
     if (local.phase === "ko") {
       eyePos.y = WALK_Y + 0.62;
     }
@@ -543,8 +570,8 @@ export class ParkBrawlFightRenderer {
 
     const lookAt = this.tmpLook
       .copy(this.center)
-      .addScaledVector(this.axis, FIGHTER_DIST * 0.48);
-    lookAt.y = WALK_Y + (opp.phase === "ko" ? 0.82 : 1.18);
+      .addScaledVector(this.axis, framing.fighterDist * 0.5);
+    lookAt.y = framing.lookAtY;
 
     camera.position.lerpVectors(this.startCamPos, eyePos, ease);
     const curLook = this.tmpCurLook.lerpVectors(this.startCamLook, lookAt, ease);

@@ -1374,13 +1374,18 @@ body[data-play="level"] #brief {
 .insp-head {
   position: sticky;
   top: 0;
+  z-index: 8;
   display: flex;
   flex: none;
-  gap: 12px;
+  gap: 10px;
   align-items: center;
-  padding: 14px;
-  background: rgba(20, 26, 18, 0.96);
-  border-bottom: 1px solid rgba(232, 205, 150, 0.16);
+  padding: 12px 14px;
+  background: #14221a;
+  border-bottom: 1px solid rgba(232, 205, 150, 0.22);
+}
+.insp-head > div {
+  min-width: 0;
+  flex: 1 1 auto;
 }
 #chat-note { flex: none; }
 #insp-mark {
@@ -1403,13 +1408,25 @@ body[data-play="level"] #brief {
 #inspector[data-kind="airport"] #insp-mark { background: #4e5960; }
 #inspector[data-kind="harbor"] #insp-mark { background: #2d6f98; }
 #insp-kicker { margin: 0; }
-#inspector h2 { margin: 0; font-family: var(--cl-sign); font-weight: 400; font-size: 26px; line-height: 1; }
+#inspector h2 {
+  margin: 0;
+  font-family: var(--cl-sign);
+  font-weight: 400;
+  font-size: clamp(18px, 4.8vw, 24px);
+  line-height: 1.08;
+  overflow-wrap: anywhere;
+  hyphens: auto;
+}
 #insp-close, #roster-close, #chat-close {
   margin-left: auto;
-  width: 36px;
-  height: 36px;
+  flex: 0 0 auto;
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
   padding: 0;
-  font-size: 22px;
+  font-size: 24px;
   line-height: 1;
 }
 .insp-stats, .insp-families, .insp-actions, .insp-note { padding: 0 14px; }

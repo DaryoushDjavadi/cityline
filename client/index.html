@@ -512,17 +512,25 @@
         <label class="field name-field visually-hidden">Dein Name <input id="name" value="Bürgermeister" maxlength="18" autocomplete="nickname" /></label>
 
         <div id="lobby-profiles" class="lobby-stage">
-          <p class="lobby-kicker">Profil</p>
-          <p class="note">Tippe auf dein Profil oder lege ein neues an. Jedes Profil hat seine eigenen Städte.</p>
-          <div id="profile-grid" class="profile-grid"></div>
+          <div class="profile-stage-head">
+            <div class="profile-stage-copy">
+              <p class="lobby-kicker">Profil</p>
+              <p class="note">Tippe auf dein Profil oder lege ein neues an.</p>
+            </div>
+            <button id="profile-new-btn" class="profile-new-cta" type="button">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+              <span>Neues Profil</span>
+            </button>
+          </div>
           <form id="profile-create" class="profile-create" hidden>
             <label class="field">Name <input id="profile-name" maxlength="18" autocomplete="nickname" placeholder="Dein Name" /></label>
             <div class="row">
-              <button id="profile-create-go" type="submit">Profil anlegen</button>
+              <button id="profile-create-go" type="submit">Weiter zum Charakter</button>
               <button id="profile-create-cancel" type="button">Abbrechen</button>
             </div>
             <p id="profile-create-error" class="note" hidden></p>
           </form>
+          <div id="profile-grid" class="profile-grid"></div>
         </div>
 
         <div id="lobby-home" class="lobby-stage" hidden>
@@ -539,7 +547,10 @@
               <div class="profile-panel-body">
                 <p class="profile-panel-lead">Geräte-Profil über alle deine Städte hinweg.</p>
                 <dl id="lobby-profile-stats" class="profile-stats"></dl>
-                <button id="lobby-switch-profile" type="button">Profil wechseln</button>
+                <div class="profile-panel-actions">
+                  <button id="lobby-edit-avatar" type="button">Charakter anpassen</button>
+                  <button id="lobby-switch-profile" type="button">Profil wechseln</button>
+                </div>
               </div>
             </details>
           </div>

@@ -1243,12 +1243,12 @@ export class ParkView {
     const top = (this.overlay.querySelector(".pk-top") as HTMLElement).getBoundingClientRect();
     const bar = this.build.getBoundingClientRect();
     const compact = window.innerWidth <= 1100 || window.innerHeight <= 520;
-    if (this.scene.ridingId >= 0 || this.scene.isWalking) return;
+    if (this.scene.ridingId >= 0 || this.scene.isWalking || this.scene.isBrawlFighting()) return;
     const zooPanel = document.body.dataset.zoo === "on" ? document.querySelector<HTMLElement>("#zoo-panel") : null;
     const staffOpen = this.staffPanel.open;
     const panel = zooPanel && !zooPanel.hidden ? zooPanel.getBoundingClientRect() : this.ridePanel.open ? this.ridePanel.el.getBoundingClientRect() : staffOpen && !compact ? this.staffPanel.el.getBoundingClientRect() : null;
     let side = (this.statsOpen || this.boardOpen || this.goalsOpen || staffOpen) && !compact ? (this.goalsOpen ? this.goals : this.boardOpen ? this.board : staffOpen ? this.staffPanel.el : this.stats).getBoundingClientRect().width + 12 : 0;
-    let bottom = Math.max(0, window.innerHeight - bar.top);
+    let bottom = bar.height > 0 ? Math.max(0, window.innerHeight - bar.top) : 0;
     if (panel && !compact) side = Math.max(side, window.innerWidth - panel.left);
     // Mobile: the panel is a bottom sheet over the build bar.
     if (panel && compact) bottom = Math.max(0, window.innerHeight - panel.top);

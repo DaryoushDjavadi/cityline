@@ -1,6 +1,6 @@
 {
   "name": "cityline",
-  "version": "0.196.0",
+  "version": "0.197.0",
   "private": true,
   "workspaces": [
     "client",
@@ -66,7 +66,8 @@
     "city-feedback-tests": "tsx scripts/city-feedback-tests.ts",
     "wildlife-tests": "tsx scripts/wildlife-tests.ts",
     "brawl-tests": "tsx scripts/brawl-tests.ts",
-    "mine-tests": "tsx scripts/mine-explore-tests.ts"
+    "mine-tests": "tsx scripts/mine-explore-tests.ts",
+    "release-0197-tests": "tsx scripts/release-0197-tests.ts"
   },
   "devDependencies": {
     "concurrently": "^9.2.1",

@@ -458,6 +458,46 @@ export function traineeLabel(row: TourismTrainee, tick: number): string {
   return `Ausbildung ${role}`;
 }
 
+export interface TourismStaffPartition<T extends { home: number; slot: number }> {
+  pending: { staff: T; trainee: TourismTrainee | undefined }[];
+  trainedCounts: Record<TourismRole, number>;
+  trainedTotal: number;
+  trainedSummary: string | null;
+}
+
+const SHORT_ROLE_LABEL: Record<TourismRole, string> = {
+  janitor: "Hausmeister",
+  artist: "Künstler",
+  mascot: "Maskottchen",
+  ranger: "Ranger",
+};
+
+/** 0.197: Split Tourismuszentrum staff into untrained/in-training rows vs. already-trained reserve summary. */
+export function partitionTourismStaff<T extends { home: number; slot: number }>(
+  staff: readonly T[],
+  trainees: readonly TourismTrainee[],
+  tick: number,
+): TourismStaffPartition<T> {
+  const pending: { staff: T; trainee: TourismTrainee | undefined }[] = [];
+  const trainedCounts: Record<TourismRole, number> = { janitor: 0, artist: 0, mascot: 0, ranger: 0 };
+  let trainedTotal = 0;
+  for (const person of staff) {
+    const row = trainees.find((entry) => entry.home === person.home && entry.slot === person.slot);
+    if (row && row.role && traineeReady(row, tick)) {
+      trainedCounts[row.role] += 1;
+      trainedTotal += 1;
+    } else {
+      pending.push({ staff: person, trainee: row });
+    }
+  }
+  const parts: string[] = [];
+  for (const role of ["janitor", "artist", "mascot", "ranger"] as const) {
+    if (trainedCounts[role] > 0) parts.push(`${trainedCounts[role]} ${SHORT_ROLE_LABEL[role]}`);
+  }
+  const trainedSummary = trainedTotal > 0 ? `Ausgebildet: ${parts.join(" · ")}` : null;
+  return { pending, trainedCounts, trainedTotal, trainedSummary };
+}
+
 export type TourismCommand =
   | { type: "tourism"; action: "track"; home: number; slot: number; role: TourismRole }
   | { type: "tourism"; action: "post"; role: TourismRole }

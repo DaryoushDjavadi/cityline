@@ -1,6 +1,7 @@
 /** Local player profiles on this device. Names are not a server login. */
 
 import { LEVEL_COUNT, listCitySlots } from "../../../shared/src/index.ts";
+import { avatarShirtHex, defaultAvatarForSeed, sanitizeAvatarConfig, type AvatarConfig } from "./avatarConfig.ts";
 import { loadUnlockedLevel } from "./levelProgress.ts";
 
 export interface PlayerProfile {
@@ -8,6 +9,44 @@ export interface PlayerProfile {
   name: string;
   color: string;
   createdAt: string;
+  avatar?: AvatarConfig;
+}
+
+export type LevelBadgeTier = "starter" | "bronze" | "silver" | "gold" | "platinum";
+
+export interface ProfileLevelBadge {
+  level: number;
+  tier: LevelBadgeTier;
+  tierLabel: string;
+  shortLabel: string;
+}
+
+/** 0.197: Compute player level & tiered badge nobility from unlocked campaign level. */
+export function profileLevelBadge(levelUnlocked: number, levelCount = LEVEL_COUNT): ProfileLevelBadge {
+  const safeCount = Math.max(1, Math.floor(levelCount));
+  const raw = Number.isFinite(levelUnlocked) ? Math.floor(levelUnlocked) : 1;
+  const level = Math.max(1, Math.min(safeCount + 1, raw));
+  const clearedAll = level > safeCount;
+  if (clearedAll || level >= 8) {
+    return { level: clearedAll ? safeCount : level, tier: "platinum", tierLabel: "Platin", shortLabel: `Lv. ${clearedAll ? safeCount : level}` };
+  }
+  if (level >= 6) {
+    return { level, tier: "gold", tierLabel: "Gold", shortLabel: `Lv. ${level}` };
+  }
+  if (level >= 4) {
+    return { level, tier: "silver", tierLabel: "Silber", shortLabel: `Lv. ${level}` };
+  }
+  if (level >= 2) {
+    return { level, tier: "bronze", tierLabel: "Bronze", shortLabel: `Lv. ${level}` };
+  }
+  return { level: 1, tier: "starter", tierLabel: "Einsteiger", shortLabel: "Lv. 1" };
+}
+
+/** Resolve a profile's modular avatar config with deterministic fallback for legacy profiles. */
+export function profileAvatar(profile: Pick<PlayerProfile, "id" | "name" | "avatar">): AvatarConfig {
+  return profile.avatar
+    ? sanitizeAvatarConfig(profile.avatar, profile.id || profile.name)
+    : defaultAvatarForSeed(profile.id || profile.name);
 }
 
 /** Cross-city rollup for one profile on this device. */
@@ -66,7 +105,9 @@ export function loadProfileIndex(storage: ProfileStore): ProfileIndex {
     if (!raw) return { version: 1, profiles: [], active: null };
     const parsed = JSON.parse(raw) as Partial<ProfileIndex>;
     const profiles = Array.isArray(parsed.profiles)
-      ? parsed.profiles.filter(isProfile).slice(0, MAX_PROFILES)
+      ? parsed.profiles.filter(isProfile).slice(0, MAX_PROFILES).map((entry) => (
+        entry.avatar ? { ...entry, avatar: sanitizeAvatarConfig(entry.avatar, entry.id) } : entry
+      ))
       : [];
     const active = typeof parsed.active === "string" && profiles.some((entry) => entry.id === parsed.active)
       ? parsed.active
@@ -110,22 +151,37 @@ export function setActiveProfile(storage: ProfileStore, id: string | null): Play
 }
 
 /** Create a profile. Returns null if the name is empty or the cap is reached. */
-export function createProfile(storage: ProfileStore, name: string): PlayerProfile | null {
+export function createProfile(storage: ProfileStore, name: string, avatar?: AvatarConfig): PlayerProfile | null {
   const clean = cleanProfileName(name);
   if (!clean) return null;
   const index = loadProfileIndex(storage);
   if (index.profiles.length >= MAX_PROFILES) return null;
+  const id = newProfileId();
+  const safeAvatar = avatar ? sanitizeAvatarConfig(avatar, id) : undefined;
   const profile: PlayerProfile = {
-    id: newProfileId(),
+    id,
     name: clean,
-    color: PROFILE_COLORS[index.profiles.length % PROFILE_COLORS.length] ?? PROFILE_COLORS[0],
+    color: safeAvatar ? avatarShirtHex(safeAvatar) : (PROFILE_COLORS[index.profiles.length % PROFILE_COLORS.length] ?? PROFILE_COLORS[0]),
     createdAt: new Date().toISOString(),
+    ...(safeAvatar ? { avatar: safeAvatar } : {}),
   };
   index.profiles.push(profile);
   index.active = profile.id;
   writeProfileIndex(storage, index);
   storage.setItem(NAME_KEY, profile.name);
   return profile;
+}
+
+/** Update an existing profile's modular avatar configuration & accent color. */
+export function updateProfileAvatar(storage: ProfileStore, id: string, avatar: AvatarConfig): PlayerProfile | null {
+  const index = loadProfileIndex(storage);
+  const entry = index.profiles.find((p) => p.id === id);
+  if (!entry) return null;
+  const safe = sanitizeAvatarConfig(avatar, entry.id);
+  entry.avatar = safe;
+  entry.color = avatarShirtHex(safe);
+  writeProfileIndex(storage, index);
+  return entry;
 }
 
 /**
