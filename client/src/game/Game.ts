@@ -21,7 +21,7 @@ import {
   saveDemoBuddyPref,
 } from "./demoBuddy.ts";
 import { createHud, type LobbyPlayerCard, type ToolId } from "../ui/hud.ts";
-import { playSfx, unlockAudio, updateAudioScene, updateRideAudio } from "../audio/sfx.ts";
+import { playSfx, setAudioMode, unlockAudio, updateAudioScene, updateRideAudio } from "../audio/sfx.ts";
 import { sampleAudioScene } from "../audio/scene.ts";
 import { bindAudioControls } from "../ui/audioPanel.ts";
 import { CityLife } from "../ui/cityLife.ts";
@@ -544,6 +544,14 @@ export class Game {
     onFocusDepot: (cell) => this.focusLogisticsDepot(cell),
     onStartPlaneFlight: (kind, airportCell) => this.startPlaneFlight(kind, airportCell),
     onEnterMine: (mineCell) => this.enterMine(mineCell),
+    onSelectHarborBoat: (boatId) => {
+      const boat = this.seaBoat(boatId);
+      if (!boat) return;
+      this.hud.hideInspect();
+      this.focus = null;
+      this.camera.lookAt(boat.x, boat.z);
+      this.seaPanel.show(boatId);
+    },
     onCloseInspect: () => {
       this.focus = null;
       this.selectedTruckId = null;
@@ -4136,6 +4144,7 @@ export class Game {
     this.seaPanel?.hide();
     this.wildlifeCard?.hide();
     if (opts.closePark && this.parkView?.isOpen) this.parkView.close();
+    setAudioMode("normal");
   }
 
   private resetUiForCityChange(): void {
@@ -5805,6 +5814,12 @@ export class Game {
           powered && watered ? null : "Ohne Strom oder Wasser bleibt das Gebäude dunkel — Handel geht trotzdem, Fischerei und Jobs schwächeln.",
         ].filter(Boolean).join(" "),
         airportFlight: kind === "airport" ? { cell: index, hasPark: this.hasTierpark() } : null,
+        harborSea: kind === "harbor"
+          ? (() => {
+              const boatsHere = this.city.progress?.sea?.boats.filter((b) => b.home === index) ?? [];
+              return { cell: index, boats: boatsHere.length, firstBoatId: boatsHere[0]?.id ?? -1 };
+            })()
+          : null,
         supplyLine: supplyInfo ? { text: supplyInfo.line, boosted: supplyInfo.activeBoost } : null,
         budget: cellBudget(this.city, index),
         gift: null,
@@ -6501,7 +6516,8 @@ export class Game {
     this.syncMineHudButtons();
     this.attachMineInput();
     this.resize();
-    playSfx("click");
+    setAudioMode("mine");
+    playSfx("toggle");
   }
 
   private exitMine(): void {
@@ -6514,6 +6530,7 @@ export class Game {
     this.mineCell = -1;
     delete document.body.dataset.mine;
     if (this.mineHud) this.mineHud.hidden = true;
+    setAudioMode("normal");
     this.view.renderer.toneMappingExposure = this.mineExposure;
     this.resize();
     if (cell >= 0 && this.city.zones[cell] === Zone.Mine && this.city.levels[cell] > 0) {
@@ -6741,12 +6758,15 @@ export class Game {
     if (fundsEl) fundsEl.textContent = `${Math.floor(this.city.funds).toLocaleString("de-DE")} €`;
 
     for (const v of info.veins) {
-      const bar = hud.querySelector(`.mine-mat-btn[data-mat="${v.id}"] .mine-mat-bar i`) as HTMLElement | null;
+      const btn = hud.querySelector(`.mine-mat-btn[data-mat="${v.id}"]`) as HTMLElement | null;
+      if (btn) btn.classList.toggle("targeted", v.id === info.targetVein);
+      const bar = btn?.querySelector(".mine-mat-bar i") as HTMLElement | null;
       if (bar) bar.style.width = `${Math.round(v.progress * 100)}%`;
     }
 
+    const targetSpec = mineMaterialSpec(info.targetVein);
     const targetEl = hud.querySelector(".mine-assist-target");
-    if (targetEl) targetEl.textContent = mineMaterialSpec(info.targetVein).short;
+    if (targetEl) targetEl.textContent = `${targetSpec.short} (${targetSpec.rewardLabel})`;
     const comboEl = hud.querySelector(".mine-assist-combo") as HTMLElement | null;
     if (comboEl) {
       comboEl.hidden = info.combo < 2;
@@ -6803,9 +6823,10 @@ export class Game {
       },
       onMonster: (event, detail) => {
         const banner = this.diveHud?.querySelector(".dive-monster") as HTMLElement | null;
+        const pips = (hp: number) => "●".repeat(Math.max(0, hp)) + "○".repeat(Math.max(0, 3 - hp));
         if (event === "appear") {
           if (banner) {
-            banner.innerHTML = "<b>Seeungeheuer im Wasser!</b> Mit der Harpune vertreiben oder ausweichen!";
+            banner.innerHTML = `<b>Seeungeheuer [${pips(detail?.hpLeft ?? 3)}]</b> Mit der Harpune vertreiben oder ausweichen!`;
             banner.hidden = false;
           }
           playSfx("monsterRumble");
@@ -6813,7 +6834,12 @@ export class Game {
           playSfx("monsterRumble");
         } else if (event === "hit") {
           playSfx("monsterHit");
+          this.pulseDiveReticleHit();
           const left = detail?.hpLeft ?? 1;
+          if (banner) {
+            banner.innerHTML = `<b>Seeungeheuer [${pips(left)}]</b> Noch ${left}× treffen!`;
+            banner.hidden = false;
+          }
           this.diveToast(`Treffer! Noch ${left}× mit der Harpune!`);
         } else if (event === "flee") {
           if (banner) banner.hidden = true;
@@ -6840,7 +6866,10 @@ export class Game {
         }
       },
       say: (text) => this.diveToast(text),
-      sound: (cue) => playSfx(cue === "shot" ? "click" : cue === "hit" ? "cash" : "achievement"),
+      sound: (cue) => {
+        if (cue === "hit") this.pulseDiveReticleHit();
+        playSfx(cue === "shot" ? "harpoon" : cue === "hit" ? "cash" : "achievement");
+      },
     });
     this.diveExposure = this.view.renderer.toneMappingExposure;
     this.view.renderer.toneMappingExposure = 1.0;
@@ -6855,7 +6884,16 @@ export class Game {
     const coarse = window.matchMedia("(pointer: coarse)").matches;
     this.diveWalk.say(coarse ? "Links schwimmen · rechts umsehen · Tippen schießt · ▲▼ auf und ab" : "WASD schwimmen · Maus umsehen · Klick schießt · Leertaste/C auf und ab · Esc taucht auf");
     this.diveToast("Fische mit der Harpune fangen, Glitzern am Grund einsammeln.");
-    playSfx("toggle");
+    setAudioMode("dive");
+    playSfx("splash");
+  }
+
+  private pulseDiveReticleHit(): void {
+    const reload = this.diveHud?.querySelector(".dive-reload") as HTMLElement | null;
+    if (!reload) return;
+    reload.classList.remove("hit");
+    void reload.offsetWidth;
+    reload.classList.add("hit");
   }
 
   private endDive(): void {
@@ -6866,6 +6904,7 @@ export class Game {
     if (this.diveWalk.active) this.diveWalk.exit();
     this.diveBoat = -1;
     delete document.body.dataset.dive;
+    setAudioMode("normal");
     if (this.diveHud) {
       this.diveHud.hidden = true;
       this.diveHud.classList.remove("shark", "monster");
@@ -6960,6 +6999,7 @@ export class Game {
     arrow.style.transform = `rotate(${info.boatAngle.toFixed(2)}rad)`;
     const reload = hud.querySelector(".dive-reload") as HTMLElement;
     reload.classList.toggle("ready", info.reload <= 0);
+    reload.style.setProperty("--dive-reload", (1 - info.reloadFrac).toFixed(3));
     const monsterDanger = info.monster === "stalk" || info.monster === "telegraph" || info.monster === "lunge";
     hud.classList.toggle("shark", info.shark !== "none" || monsterDanger);
     hud.classList.toggle("monster", monsterDanger);

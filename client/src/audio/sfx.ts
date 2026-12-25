@@ -18,7 +18,12 @@ export type Cue =
   /** 0.185: Underwater sea monster rumble, harpoon impact, attack bite & retreat. */
   | "monsterRumble" | "monsterHit" | "monsterBite" | "monsterFlee"
   /** 0.186: Underground mine pickaxe clink, heavy player strike & ore yield chime. */
-  | "pickaxe" | "pickaxeHeavy" | "mineYield";
+  | "pickaxe" | "pickaxeHeavy" | "mineYield"
+  /** 0.188: Parachute landing thud, underwater harpoon shot & tactile upgrade confirmation. */
+  | "land" | "harpoon" | "upgrade";
+
+/** 0.188: Active 3D special mode for smooth ambience crossfades and room/underwater acoustics. */
+export type AudioMode = "normal" | "plane" | "balloon" | "dive" | "mine";
 
 /** 0.137: coaster sound input (see CoasterLayer.soundSample); speed = game speed (0 = paused → silent). */
 export interface RideAudio {
@@ -37,6 +42,10 @@ export interface PlaneAudio {
   throttle: number;
   speed: number;
   jet: boolean;
+  /** 0.188: Cockpit view softens high frequencies into a warm cabin hum. */
+  cockpit?: boolean;
+  /** 0.188: 0..1 bank intensity adds subtle aerodynamic air rush. */
+  bank?: number;
 }
 
 export interface AudioScene {
@@ -59,6 +68,7 @@ export interface AudioScene {
 interface EngineApi {
   ride: (sample: RideAudio | null) => void;
   plane: (sample: PlaneAudio | null) => void;
+  mode: (mode: AudioMode) => void;
   apply: (settings: AudioSettings) => void;
   cue: (cue: Cue) => void;
   scene: (scene: AudioScene) => void;
@@ -71,6 +81,7 @@ let engine: EngineApi | null = null;
 let loading: Promise<void> | null = null;
 let gesture = false;
 let lastScene: AudioScene | null = null;
+let lastMode: AudioMode = "normal";
 let pendingCue: Cue | null = null;
 const listeners = new Set<(settings: AudioSettings) => void>();
 
@@ -84,6 +95,7 @@ function ensureEngine(): void {
     .then((mod) => {
       engine = mod.createAudioEngine(settings);
       if (lastScene) engine?.scene(lastScene);
+      if (lastMode !== "normal") engine?.mode(lastMode);
       if (pendingCue && engine) engine.cue(pendingCue);
       pendingCue = null;
     })
@@ -126,6 +138,13 @@ export function updatePlaneAudio(sample: PlaneAudio | null): void {
   if (!sample && planeSilent) return;
   planeSilent = !sample;
   engine?.plane(sample);
+}
+
+/** 0.188: Smoothly crossfade ambience & acoustic color when entering/leaving special 3D modes. */
+export function setAudioMode(mode: AudioMode): void {
+  if (mode === lastMode) return;
+  lastMode = mode;
+  engine?.mode(mode);
 }
 
 export function updateAudioScene(scene: AudioScene): void {

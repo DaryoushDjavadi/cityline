@@ -682,9 +682,13 @@ export interface DiveInfo {
   shark: "none" | "warn" | "near";
   /** 0.185: Underwater sea monster state. */
   monster: "none" | "stalk" | "telegraph" | "lunge" | "flee";
+  /** 0.188: Remaining sea monster hits (0..3) while active. */
+  monsterHp: number;
   /** 0..1 red hit-flash intensity right after a monster bite. */
   hitFlash: number;
   reload: number;
+  /** 0.188: 0 = ready, 1 = just fired (for smooth HUD cooldown bar). */
+  reloadFrac: number;
   fishNear: number;
 }
 
@@ -1667,8 +1671,10 @@ export class DiveScene {
       nearTreasure: near,
       shark: this.sharkPhase === "warn" ? "warn" : this.sharkPhase === "near" ? "near" : "none",
       monster: this.monsterPhase === "idle" ? "none" : this.monsterPhase,
+      monsterHp: this.monsterHp,
       hitFlash: this.monsterVignetteFlash,
       reload: this.spearState === "ready" ? this.reloadLeft : 1,
+      reloadFrac: this.spearState === "ready" ? Math.min(1, Math.max(0, this.reloadLeft / 0.85)) : 1,
       fishNear,
     };
   }

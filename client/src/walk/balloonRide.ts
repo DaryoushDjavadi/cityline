@@ -3,7 +3,7 @@ import { CELL_SIZE, cityBlocked, cityGroundY, cityStart, cityStreetStart, WALK_E
 import { box, compose, cylPart as cyl, type Part } from "../render/models.ts";
 import type { AmbientBalloonInfo } from "../render/ambient.ts";
 import { lookSens } from "../game/devPrefs.ts";
-import { playSfx } from "../audio/sfx.ts";
+import { playSfx, setAudioMode } from "../audio/sfx.ts";
 
 export type BalloonRidePhase = "idle" | "riding" | "freefall" | "parachute";
 
@@ -368,6 +368,7 @@ export class BalloonRide {
     this.syncHudPhase();
     this.hud.hidden = false;
     document.body.dataset.balloon = "on";
+    setAudioMode("balloon");
     playSfx("burner");
 
     this.on(this.canvas, "pointerdown", (e: PointerEvent) => {
@@ -474,6 +475,7 @@ export class BalloonRide {
     this.knobEl.style.transform = "";
     this.hud.hidden = true;
     delete document.body.dataset.balloon;
+    setAudioMode("normal");
     this.group.visible = false;
     this.clearMeshes();
     if (this.hiddenBalloonIdx !== null) {
@@ -638,6 +640,7 @@ export class BalloonRide {
           }
         }
         const landYaw = this.yaw;
+        playSfx("land");
         this.exit("land");
         this.host.onLandWalk(lx, lz, landYaw);
         return;

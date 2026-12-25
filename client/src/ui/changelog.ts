@@ -7,6 +7,18 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.188.0",
+    at: "25. Dez 2026, 15:03 Uhr",
+    title: "Spielgefühl, Soundscape & Feedback",
+    items: [
+      "Soundscape: weiche Übergänge & eigene Ambience-Betten fürs Tauchen (Strömung & Blasen), die Untergrund-Mine (Stollen & Tropfen) und den Ballon",
+      "Audio-Feedback: Cockpit-Dämpfung im Flugzeug, sanfter Fallschirm-Aufsetzsound, Unterwasser-Harpunen-SFX & griffigeres Einrasten beim Bauen",
+      "Flugzeug: geschmeidigeres Kamera-Damping mit Kurven-Seitenlage, breiterer Erlebnispark-Korridor & klare Kurs-/Entfernungsanzeige",
+      "Mine: knackigerer Kamera-Impact beim Mithelfen, 3D- & HUD-Highlight der anvisierten Erzader samt Ertragsanzeige",
+      "Tauchen & Hafen: Harpunen-Ladebalken mit Treffer-Ring, Seeungeheuer-Trefferpunkte im Banner & Forschungsboot-Hinweis im Hafen-Inspector",
+    ],
+  },
+  {
     version: "0.187.0",
     at: "25. Dez 2026, 14:43 Uhr",
     title: "Gesamt-Feinschliff & Stil-Harmonie",
