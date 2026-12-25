@@ -78,6 +78,20 @@ export interface OrderBoard {
   lastDone: { tick: number; id: number; slot: number; who: number; reward: number; express: boolean } | null;
 }
 
+
+/** 0.192: Per-mine underground exploration state (blasted passages & discovered veins/caches). */
+export interface MineCellExplore {
+  /** Bitmask of blasted rock walls (bits 0–7). */
+  blasted: number;
+  /** Bitmask of passages whose chamber has been entered & discovered (bits 0–7). */
+  discovered: number;
+}
+
+export interface MineExplorationState {
+  /** Keyed by cell index string (e.g. "412"). */
+  cells: Record<string, MineCellExplore>;
+}
+
 export interface CityProgress {
   v: 1;
   seeded: boolean;
@@ -104,6 +118,8 @@ export interface CityProgress {
   construction?: ConstructionState;
   /** 0.176: Wilde Tiere in der Stadt-Wildnis & Zoo-Ranger-Safari. Missing on old saves. */
   wildlife?: WildlifeState;
+  /** 0.192: Begehbare Untergrund-Minen (aufgesprengte Gänge & entdeckte Adern). Missing on old saves. */
+  mines?: MineExplorationState;
   /** Tourismuszentrum: trainees, reserve and job postings. Missing on old saves. */
   tourism?: {
     trainees: { home: number; slot: number; role?: "janitor" | "artist" | "mascot" | "ranger"; readyAt?: number }[];
@@ -192,6 +208,7 @@ export function cloneProgress(raw: unknown): CityProgress | undefined {
     ...(p.logistics ? (() => { const logistics = cloneLogistics(p.logistics); return logistics ? { logistics } : {}; })() : {}),
     ...(p.construction ? (() => { const construction = cloneConstruction(p.construction); return construction ? { construction } : {}; })() : {}),
     ...(p.wildlife ? (() => { const wildlife = cloneWildlife(p.wildlife); return wildlife ? { wildlife } : {}; })() : {}),
+    ...(p.mines ? (() => { const mines = cloneMineExploration(p.mines); return mines ? { mines } : {}; })() : {}),
     ...(p.tourism ? { tourism: copyTourism(p.tourism) } : {}),
   };
 }
@@ -302,4 +319,23 @@ function copyTourism(raw: unknown): NonNullable<CityProgress["tourism"]> | undef
 export function ensureProgress(city: CityState): CityProgress {
   if (!city.progress) city.progress = freshProgress(city.tick);
   return city.progress;
+}
+
+export function cloneMineExploration(raw: unknown): MineExplorationState | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const src = (raw as Partial<MineExplorationState>).cells;
+  if (!src || typeof src !== "object") return undefined;
+  const cells: Record<string, MineCellExplore> = {};
+  let count = 0;
+  for (const [k, v] of Object.entries(src)) {
+    if (count >= 64) break;
+    if (!/^[0-9]{1,6}$/.test(k) || !v || typeof v !== "object") continue;
+    const entry = v as Partial<MineCellExplore>;
+    const blasted = (num(entry.blasted) | 0) & 0xff;
+    const discovered = ((num(entry.discovered) | 0) & 0xff) & blasted;
+    if (blasted === 0 && discovered === 0) continue;
+    cells[k] = { blasted, discovered };
+    count += 1;
+  }
+  return count > 0 ? { cells } : undefined;
 }

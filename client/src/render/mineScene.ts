@@ -1,153 +1,316 @@
-/**
- * 0.186 Begehbare 3D-Untergrund-Mine:
- * Self-contained THREE.Scene (like diveScene.ts) rendered when entering a built Bergwerk.
- * Features an arched rock cavern with wooden support beams, hanging lanterns, rails with an
- * animated ore cart, a hoist cage, 4 distinct glinting ore veins (Iron, Coal, Copper, Gold),
- * animated miners with hardhats & pickaxes, a first-person pickaxe, sparks, and free look/walk.
- */
 import * as THREE from "three";
 import {
   MINE_MATERIALS,
-  mineMaterialShare,
+  MINE_PASSAGE_COUNT,
   mineMaterialSpec,
   type MineMaterial,
-} from "../../../shared/src/index.ts";
+  type MinePassageSpec,
+} from "../../../shared/src/mine.ts";
 import { playSfx } from "../audio/sfx.ts";
 
-export interface MineVeinState {
+export interface MineVeinProgress {
   id: MineMaterial;
   active: boolean;
-  progress: number; // 0..1
+  discovered: boolean;
+  veinCount: number;
+  progress: number;
   workers: number;
 }
 
+export interface MineNearbyWall {
+  id: number;
+  label: string;
+  deep: boolean;
+  dist: number;
+}
+
+export interface MineBlastCountdown {
+  id: number;
+  label: string;
+  remaining: number;
+}
+
 export interface MineFrameInfo {
-  veins: MineVeinState[];
-  targetVein: MineMaterial;
+  veins: MineVeinProgress[];
+  targetVein: MineMaterial | null;
+  nearbyVein: MineMaterial | null;
+  nearbyWall: MineNearbyWall | null;
+  blasting: MineBlastCountdown | null;
+  locationLabel: string;
+  blastedCount: number;
+  discoveredCount: number;
   combo: number;
-  activeCount: number;
+  assistActive: boolean;
 }
 
 export interface MineSceneHooks {
   onHarvest: (mat: MineMaterial, assisted: boolean) => void;
-  onEnableMaterial?: (mat: MineMaterial) => void;
+  onEnableMaterial: (mat: MineMaterial) => void;
+  onBlastComplete: (passageId: number) => void;
+  onDiscover: (passageId: number) => void;
 }
 
-interface VeinRig {
-  id: MineMaterial;
-  pos: THREE.Vector3;
-  normalX: number; // +1 on left wall (faces +X), -1 on right wall (faces -X)
-  group: THREE.Group;
-  hitBox: THREE.Mesh;
-  oreMat: THREE.MeshStandardMaterial;
-  accentMat: THREE.MeshStandardMaterial;
-  beaconMat: THREE.MeshBasicMaterial;
-  barFill: THREE.Mesh;
-  barMat: THREE.MeshBasicMaterial;
-  baseEmissive: THREE.Color;
-  progress: number;
-  flash: number;
-  sparklePhase: number;
+interface Box2D {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
+
+interface PassageLayout {
+  id: number;
+  parent: number;
+  /** Direction vector from parent room into this passage. */
+  dx: number;
+  dz: number;
+  wallPos: [number, number, number];
+  /** Rotation Y of the blastable rock wall so its front faces into the parent room. */
+  wallRotY: number;
+  corridor: Box2D;
+  chamber: Box2D;
+  /** Extra doorway overlap box so wall-sliding never catches on the corridor seam. */
+  seam: Box2D;
+  featurePos: [number, number, number];
+  lanternPos: [number, number, number];
+  chamberLanternPos: [number, number, number];
+}
+
+const HUB_BOX: Box2D = { minX: -5.2, maxX: 5.2, minZ: -4.8, maxZ: 4.8 };
+
+const PASSAGE_LAYOUTS: readonly PassageLayout[] = [
+  // 0: Nord-Stollen (from Hub North)
+  {
+    id: 0, parent: -1, dx: 0, dz: -1,
+    wallPos: [0, 0, -4.85], wallRotY: 0,
+    corridor: { minX: -1.75, maxX: 1.75, minZ: -10.8, maxZ: -4.5 },
+    chamber: { minX: -3.5, maxX: 3.5, minZ: -16.2, maxZ: -10.5 },
+    seam: { minX: -1.65, maxX: 1.65, minZ: -11.3, maxZ: -4.2 },
+    featurePos: [0, 0, -14.8],
+    lanternPos: [1.35, 2.55, -7.6],
+    chamberLanternPos: [-2.4, 2.9, -13.2],
+  },
+  // 1: West-Stollen (from Hub West)
+  {
+    id: 1, parent: -1, dx: -1, dz: 0,
+    wallPos: [-5.25, 0, -1.2], wallRotY: Math.PI / 2,
+    corridor: { minX: -11.2, maxX: -4.9, minZ: -2.9, maxZ: 0.5 },
+    chamber: { minX: -16.8, maxX: -10.9, minZ: -4.4, maxZ: 2.0 },
+    seam: { minX: -11.7, maxX: -4.6, minZ: -2.75, maxZ: 0.35 },
+    featurePos: [-15.4, 0, -1.2],
+    lanternPos: [-8.1, 2.55, -2.45],
+    chamberLanternPos: [-13.8, 2.9, 1.1],
+  },
+  // 2: Ost-Stollen (from Hub East)
+  {
+    id: 2, parent: -1, dx: 1, dz: 0,
+    wallPos: [5.25, 0, -1.2], wallRotY: -Math.PI / 2,
+    corridor: { minX: 4.9, maxX: 11.2, minZ: -2.9, maxZ: 0.5 },
+    chamber: { minX: 10.9, maxX: 16.8, minZ: -4.4, maxZ: 2.0 },
+    seam: { minX: 4.6, maxX: 11.7, minZ: -2.75, maxZ: 0.35 },
+    featurePos: [15.4, 0, -1.2],
+    lanternPos: [8.1, 2.55, -2.45],
+    chamberLanternPos: [13.8, 2.9, 1.1],
+  },
+  // 3: Südwest-Stollen (from Hub South-West)
+  {
+    id: 3, parent: -1, dx: 0, dz: 1,
+    wallPos: [-3.4, 0, 4.85], wallRotY: Math.PI,
+    corridor: { minX: -4.8, maxX: -2.0, minZ: 4.5, maxZ: 10.2 },
+    chamber: { minX: -6.8, maxX: -1.2, minZ: 9.9, maxZ: 15.2 },
+    seam: { minX: -4.7, maxX: -2.1, minZ: 4.2, maxZ: 10.7 },
+    featurePos: [-4.0, 0, 14.0],
+    lanternPos: [-2.35, 2.55, 7.4],
+    chamberLanternPos: [-5.6, 2.9, 12.6],
+  },
+  // 4: Südost-Stollen (from Hub South-East)
+  {
+    id: 4, parent: -1, dx: 0, dz: 1,
+    wallPos: [3.4, 0, 4.85], wallRotY: Math.PI,
+    corridor: { minX: 2.0, maxX: 4.8, minZ: 4.5, maxZ: 10.2 },
+    chamber: { minX: 1.2, maxX: 6.8, minZ: 9.9, maxZ: 15.2 },
+    seam: { minX: 2.1, maxX: 4.7, minZ: 4.2, maxZ: 10.7 },
+    featurePos: [4.0, 0, 14.0],
+    lanternPos: [2.35, 2.55, 7.4],
+    chamberLanternPos: [5.6, 2.9, 12.6],
+  },
+  // 5: Tiefer Nord-Schacht (off Chamber 0 North)
+  {
+    id: 5, parent: 0, dx: 0, dz: -1,
+    wallPos: [0, 0, -16.25], wallRotY: 0,
+    corridor: { minX: -1.65, maxX: 1.65, minZ: -21.8, maxZ: -15.9 },
+    chamber: { minX: -3.6, maxX: 3.6, minZ: -27.2, maxZ: -21.5 },
+    seam: { minX: -1.55, maxX: 1.55, minZ: -22.3, maxZ: -15.6 },
+    featurePos: [0, 0, -25.8],
+    lanternPos: [-1.25, 2.55, -18.8],
+    chamberLanternPos: [2.4, 2.9, -24.3],
+  },
+  // 6: Tiefer West-Stollen (off Chamber 1 West)
+  {
+    id: 6, parent: 1, dx: -1, dz: 0,
+    wallPos: [-16.85, 0, -1.2], wallRotY: Math.PI / 2,
+    corridor: { minX: -22.4, maxX: -16.5, minZ: -2.85, maxZ: 0.45 },
+    chamber: { minX: -27.8, maxX: -22.1, minZ: -4.4, maxZ: 2.0 },
+    seam: { minX: -22.9, maxX: -16.2, minZ: -2.7, maxZ: 0.3 },
+    featurePos: [-26.4, 0, -1.2],
+    lanternPos: [-19.4, 2.55, -2.4],
+    chamberLanternPos: [-24.9, 2.9, 1.1],
+  },
+  // 7: Tiefer Ost-Stollen (off Chamber 2 East)
+  {
+    id: 7, parent: 2, dx: 1, dz: 0,
+    wallPos: [16.85, 0, -1.2], wallRotY: -Math.PI / 2,
+    corridor: { minX: 16.5, maxX: 22.4, minZ: -2.85, maxZ: 0.45 },
+    chamber: { minX: 22.1, maxX: 27.8, minZ: -4.4, maxZ: 2.0 },
+    seam: { minX: 16.2, maxX: 22.9, minZ: -2.7, maxZ: 0.3 },
+    featurePos: [26.4, 0, -1.2],
+    lanternPos: [19.4, 2.55, -2.4],
+    chamberLanternPos: [24.9, 2.9, 1.1],
+  },
+];
+
+interface PassageRuntime {
+  spec: MinePassageSpec;
+  layout: PassageLayout;
+  wallGroup: THREE.Group;
+  wallHit: THREE.Mesh;
+  crackMat: THREE.MeshStandardMaterial;
+  tunnelGroup: THREE.Group;
+  featureGroup: THREE.Group;
+  featureHit: THREE.Mesh | null;
+  featureLight: THREE.PointLight | null;
+  glowMats: THREE.MeshStandardMaterial[];
+  pulse: number;
+  baseScale: number;
+  discoveredVisual: boolean;
 }
 
 interface MinerRig {
   group: THREE.Group;
   rightArm: THREE.Group;
-  leftArm: THREE.Group;
-  head: THREE.Group;
-  vein: MineMaterial | null;
-  slotIndex: number;
+  leftLeg: THREE.Mesh;
+  rightLeg: THREE.Mesh;
+  assignedPassage: number;
+  homePos: THREE.Vector3;
   targetPos: THREE.Vector3;
-  pos: THREE.Vector3;
-  yaw: number;
-  swingPhase: number;
+  phase: number;
   swingSpeed: number;
-  prevCycle: number;
+  lastHitCycle: number;
 }
 
 interface Spark {
   mesh: THREE.Mesh;
-  vel: THREE.Vector3;
+  vx: number;
+  vy: number;
+  vz: number;
   life: number;
   maxLife: number;
-  ownedMat?: THREE.Material;
+  spin: number;
 }
 
-const VEIN_LAYOUT: { id: MineMaterial; x: number; z: number; normalX: number }[] = [
-  { id: "iron", x: -5.3, z: 1.0, normalX: 1 },
-  { id: "coal", x: -5.3, z: -3.6, normalX: 1 },
-  { id: "copper", x: 5.3, z: 1.0, normalX: -1 },
-  { id: "gold", x: 5.3, z: -3.6, normalX: -1 },
-];
-
-const CHAMBER_MIN_X = -3.4;
-const CHAMBER_MAX_X = 3.4;
-const CHAMBER_MIN_Z = -5.4;
-const CHAMBER_MAX_Z = 5.4;
-
-function clamp(v: number, lo: number, hi: number): number {
-  return v < lo ? lo : v > hi ? hi : v;
+interface Lantern {
+  pivot: THREE.Group;
+  light: THREE.PointLight | null;
+  phase: number;
+  baseIntensity: number;
 }
 
-function wrapAngle(a: number): number {
-  while (a > Math.PI) a -= Math.PI * 2;
-  while (a < -Math.PI) a += Math.PI * 2;
-  return a;
+export type MinePickResult =
+  | { kind: "vein"; material: MineMaterial; passageId: number }
+  | { kind: "wall"; passageId: number }
+  | null;
+
+const EYE_Y = 1.62;
+const WALK_SPEED = 4.45;
+const WALL_MARGIN = 0.68;
+const BLAST_DURATION = 1.35;
+
+function insideBox(b: Box2D, x: number, z: number, margin: number): boolean {
+  return x >= b.minX + margin && x <= b.maxX - margin && z >= b.minZ + margin && z <= b.maxZ - margin;
 }
 
+function insideBoxRaw(b: Box2D, x: number, z: number): boolean {
+  return x >= b.minX && x <= b.maxX && z >= b.minZ && z <= b.maxZ;
+}
+
+/**
+ * 0.192: Walkable 3D underground mine with 8 blastable rock walls, branching tunnels & chambers,
+ * dynamite countdowns with flying rock chunks, ore vein discovery (multiple Iron veins, Coal,
+ * Copper, Gold & crystal caches), animated miners, first-person headlamp & pickaxe.
+ */
 export class MineScene {
+  public active = false;
+
   private readonly renderer: THREE.WebGLRenderer;
   private readonly lowGfx: boolean;
   private scene: THREE.Scene | null = null;
   private camera: THREE.PerspectiveCamera | null = null;
   private hooks: MineSceneHooks | null = null;
 
-  private veins = new Map<MineMaterial, VeinRig>();
-  private hitMeshes: THREE.Object3D[] = [];
+  private passages: PassageRuntime[] = [];
+  private blastedMask = 0;
+  private discoveredMask = 0;
+  private activeMats: MineMaterial[] = [];
+  private matProgress = new Map<MineMaterial, number>();
+  private workerCount = 3;
+  private deepShaft = false;
+
+  private wallHitMeshes: THREE.Object3D[] = [];
+  private veinHitMeshes: THREE.Object3D[] = [];
   private miners: MinerRig[] = [];
+  private lanterns: Lantern[] = [];
+  private headlamp: THREE.PointLight | null = null;
+  private blastFlash: THREE.PointLight | null = null;
+  private blastFlashLife = 0;
+
+  private cartGroup: THREE.Group | null = null;
+  private cartWheels: THREE.Mesh[] = [];
+  private hoistCage: THREE.Group | null = null;
+  private pickPivot: THREE.Group | null = null;
+
+  // Dynamite bundle during blast countdown
+  private dynamiteGroup: THREE.Group | null = null;
+  private dynamiteSparkLight: THREE.PointLight | null = null;
+  private blastingPassage = -1;
+  private blastRemaining = 0;
+  private fuseSparkAcc = 0;
+
+  // Spark & rock debris pool
   private sparks: Spark[] = [];
   private sparkGeo: THREE.BoxGeometry | null = null;
   private sparkMats: THREE.MeshBasicMaterial[] = [];
+  private rockDebrisGeo: THREE.DodecahedronGeometry | null = null;
+  private rockDebrisMat: THREE.MeshStandardMaterial | null = null;
+  private debris: Spark[] = [];
 
-  private lanterns: { group: THREE.Group; phase: number; light?: THREE.PointLight; baseIntensity: number }[] = [];
-  private cartGroup: THREE.Group | null = null;
-  private cartWheels: THREE.Mesh[] = [];
-  private cartT = 0;
-  private hoistCage: THREE.Group | null = null;
+  // Player walk & camera state
+  private posX = 0;
+  private posZ = 1.8;
+  private velX = 0;
+  private velZ = 0;
+  private yaw = 0; // 0 = looking -Z (North)
+  private pitch = -0.04;
+  private walkBobPhase = 0;
+  private stepTimer = 0;
+  private shakeAmt = 0;
 
-  // First-person pickaxe
-  private pickPivot: THREE.Group | null = null;
-  private pickSwing = 0; // 0 = idle, >0 = swinging down & back
-  private camKick = 0;
-  private camRollKick = 0;
-  private camFovKick = 0;
-  private baseFov = 68;
-
-  // Player camera pose
-  private px = 0;
-  private py = 1.72;
-  private pz = 4.2;
-  private yaw = 0;
-  private pitch = -0.05;
-  private autoLookYaw: number | null = null;
-  private autoLookPitch: number | null = null;
   private moveKeys = { fwd: false, back: false, left: false, right: false };
-  private bobPhase = 0;
+  private stickX = 0;
+  private stickY = 0;
 
-  // Active mining state
-  private activeMats: MineMaterial[] = ["iron"];
-  private shaftBonus = 1;
-  private workerCount = 3;
+  // Pickaxe & combo
   private time = 0;
-  private lastWorkerSfx = 0;
+  private pickSwing = 0;
+  private pickSwingPower = 1;
   private combo = 0;
-  private comboUntil = 0;
+  private comboTimer = 0;
+  private assistFlash = 0;
 
+  // Scratch objects (zero-allocation render loop)
   private readonly raycaster = new THREE.Raycaster();
-  private readonly tmpSparkOrigin = new THREE.Vector3();
-  private readonly ndc = new THREE.Vector2();
-
-  public active = false;
+  private readonly pointerNdc = new THREE.Vector2();
+  private readonly _fwd = new THREE.Vector3();
+  private readonly _right = new THREE.Vector3();
+  private readonly _camDir = new THREE.Vector3();
 
   constructor(renderer: THREE.WebGLRenderer, lowGfx = false) {
     this.renderer = renderer;
@@ -155,52 +318,67 @@ export class MineScene {
   }
 
   public open(
-    activeMaterials: MineMaterial[],
-    staffCount: number,
-    hasShaft: boolean,
+    passageSpecs: readonly MinePassageSpec[],
+    blastedMask: number,
+    discoveredMask: number,
+    activeMats: MineMaterial[],
+    workerCount: number,
+    deepShaft: boolean,
     hooks: MineSceneHooks,
   ): void {
     this.close();
     this.hooks = hooks;
-    this.activeMats = [...activeMaterials];
-    this.workerCount = clamp(Math.max(2, staffCount || 2), 2, 6);
-    this.shaftBonus = hasShaft ? 1.3 : 1;
-    this.time = 0;
-    this.lastWorkerSfx = 0;
-    this.combo = 0;
-    this.comboUntil = 0;
-    this.pickSwing = 0;
-    this.camKick = 0;
-    this.px = 0;
-    this.py = 1.72;
-    this.pz = 4.2;
+    this.blastedMask = blastedMask & 0xff;
+    this.discoveredMask = (discoveredMask & 0xff) & this.blastedMask;
+    this.activeMats = [...activeMats];
+    this.workerCount = Math.max(1, Math.min(8, workerCount || 2));
+    this.deepShaft = deepShaft;
+
+    this.matProgress.clear();
+    for (const m of MINE_MATERIALS) this.matProgress.set(m.id, 0);
+
+    this.posX = 0;
+    this.posZ = 1.8;
+    this.velX = 0;
+    this.velZ = 0;
     this.yaw = 0;
-    this.pitch = -0.05;
-    this.autoLookYaw = null;
-    this.autoLookPitch = null;
-    this.moveKeys = { fwd: false, back: false, left: false, right: false };
+    this.pitch = -0.04;
+    this.walkBobPhase = 0;
+    this.stepTimer = 0;
+    this.shakeAmt = 0;
+    this.time = 0;
+    this.pickSwing = 0;
+    this.combo = 0;
+    this.comboTimer = 0;
+    this.assistFlash = 0;
+    this.blastingPassage = -1;
+    this.blastRemaining = 0;
+    this.stickX = 0;
+    this.stickY = 0;
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x161210);
-    scene.fog = new THREE.FogExp2(0x181310, 0.048);
+    scene.background = new THREE.Color(0x130f0d);
+    scene.fog = new THREE.FogExp2(0x15100d, 0.042);
 
     const rect = this.renderer.domElement.getBoundingClientRect();
     const aspect = Math.max(0.4, (rect.width || window.innerWidth) / Math.max(1, rect.height || window.innerHeight));
-    const camera = new THREE.PerspectiveCamera(62, aspect, 0.08, 42);
+    const camera = new THREE.PerspectiveCamera(64, aspect, 0.08, 48);
     scene.add(camera);
 
     this.scene = scene;
     this.camera = camera;
 
-    this.buildLighting(scene);
-    this.buildCavern(scene);
+    this.buildLighting(scene, camera);
+    this.buildHub(scene);
     this.buildRailsAndCart(scene);
     this.buildHoistCage(scene);
-    this.buildVeins(scene);
+    this.buildPassages(scene, passageSpecs);
+    this.buildDynamiteProp(scene);
     this.buildMiners(scene, this.workerCount);
     this.buildFirstPersonPickaxe(camera);
-    this.buildSparkPool();
+    this.buildParticlePools(scene);
 
+    this.syncPassageVisibility();
     this.assignMinersToActiveVeins(true);
     this.applyCameraPose();
     this.active = true;
@@ -210,6 +388,10 @@ export class MineScene {
     this.active = false;
     this.hooks = null;
     this.moveKeys = { fwd: false, back: false, left: false, right: false };
+    this.stickX = 0;
+    this.stickY = 0;
+    this.blastingPassage = -1;
+    this.blastRemaining = 0;
     if (this.scene) {
       this.scene.traverse((obj) => {
         const mesh = obj as THREE.Mesh;
@@ -224,17 +406,27 @@ export class MineScene {
     }
     this.sparkGeo?.dispose();
     for (const m of this.sparkMats) m.dispose();
+    this.rockDebrisGeo?.dispose();
+    this.rockDebrisMat?.dispose();
     this.sparkGeo = null;
     this.sparkMats = [];
+    this.rockDebrisGeo = null;
+    this.rockDebrisMat = null;
     this.sparks = [];
-    this.veins.clear();
-    this.hitMeshes = [];
+    this.debris = [];
+    this.passages = [];
+    this.wallHitMeshes = [];
+    this.veinHitMeshes = [];
     this.miners = [];
     this.lanterns = [];
+    this.headlamp = null;
+    this.blastFlash = null;
     this.cartGroup = null;
     this.cartWheels = [];
     this.hoistCage = null;
     this.pickPivot = null;
+    this.dynamiteGroup = null;
+    this.dynamiteSparkLight = null;
     this.scene = null;
     this.camera = null;
   }
@@ -243,6 +435,14 @@ export class MineScene {
     if (!this.camera) return;
     this.camera.aspect = Math.max(0.4, width / Math.max(1, height));
     this.camera.updateProjectionMatrix();
+  }
+
+  public setExplorationState(blastedMask: number, discoveredMask: number, activeMats: MineMaterial[]): void {
+    this.blastedMask = blastedMask & 0xff;
+    this.discoveredMask = (discoveredMask & 0xff) & this.blastedMask;
+    this.activeMats = [...activeMats];
+    this.syncPassageVisibility();
+    this.assignMinersToActiveVeins(false);
   }
 
   public setActiveMaterials(mats: MineMaterial[]): void {
@@ -254,893 +454,1281 @@ export class MineScene {
     this.moveKeys[dir] = down;
   }
 
+  public setMoveStick(x: number, y: number): void {
+    this.stickX = Math.max(-1, Math.min(1, x));
+    this.stickY = Math.max(-1, Math.min(1, y));
+  }
+
   public lookBy(dx: number, dy: number): void {
-    this.autoLookYaw = null;
-    this.autoLookPitch = null;
-    this.yaw = wrapAngle(this.yaw - dx * 0.0046);
-    this.pitch = clamp(this.pitch - dy * 0.0042, -0.78, 0.72);
+    this.yaw -= dx * 0.0052;
+    this.pitch = Math.max(-0.82, Math.min(0.82, this.pitch - dy * 0.0046));
   }
 
-  public focusVein(mat: MineMaterial): void {
-    const v = this.veins.get(mat);
-    if (!v) return;
-    const dx = v.pos.x - this.px;
-    const dz = v.pos.z - this.pz;
-    const dist = Math.hypot(dx, dz);
-    this.autoLookYaw = Math.atan2(-dx, -dz);
-    this.autoLookPitch = clamp(Math.atan2(1.75 - this.py, Math.max(1, dist)), -0.35, 0.35);
+  public isBlasting(): boolean {
+    return this.blastingPassage >= 0;
   }
 
-  /** Raycast tap/click against the 4 ore veins; returns the hit material or null. */
-  public pickVeinAt(clientX: number, clientY: number, rect: DOMRect): MineMaterial | null {
-    if (!this.camera || !this.active || this.hitMeshes.length === 0) return null;
-    this.ndc.x = ((clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
-    this.ndc.y = -((clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1;
-    this.raycaster.setFromCamera(this.ndc, this.camera);
-    const hits = this.raycaster.intersectObjects(this.hitMeshes, false);
-    if (hits.length === 0) return null;
-    const id = hits[0].object.userData.vein as MineMaterial | undefined;
-    return id ?? null;
-  }
+  /** Start the 1.35 s dynamite fuse countdown on a reachable, unblasted rock wall. */
+  public startBlast(passageId: number): boolean {
+    if (!this.active || this.blastingPassage >= 0) return false;
+    const p = this.passages[passageId];
+    if (!p) return false;
+    if ((this.blastedMask & (1 << passageId)) !== 0) return false;
+    if (p.layout.parent >= 0 && (this.blastedMask & (1 << p.layout.parent)) === 0) return false;
 
-  /** Pick the vein the camera is currently facing most closely (preferring active veins). */
-  public bestTargetVein(): MineMaterial {
-    const pool = this.activeMats.length > 0 ? this.activeMats : (["iron"] as MineMaterial[]);
-    const fwdX = -Math.sin(this.yaw);
-    const fwdZ = -Math.cos(this.yaw);
-    let best: MineMaterial = pool[0];
-    let bestScore = -999;
-    for (const id of pool) {
-      const v = this.veins.get(id);
-      if (!v) continue;
-      const dx = v.pos.x - this.px;
-      const dz = v.pos.z - this.pz;
-      const dist = Math.max(0.5, Math.hypot(dx, dz));
-      const dot = (dx * fwdX + dz * fwdZ) / dist;
-      const score = dot * 2.2 - dist * 0.08;
-      if (score > bestScore) {
-        bestScore = score;
-        best = id;
-      }
+    this.blastingPassage = passageId;
+    this.blastRemaining = BLAST_DURATION;
+    this.fuseSparkAcc = 0;
+
+    if (this.dynamiteGroup) {
+      const [wx, , wz] = p.layout.wallPos;
+      // Place dynamite on the player-facing side of the wall
+      this.dynamiteGroup.position.set(
+        wx - p.layout.dx * 0.42,
+        1.15,
+        wz - p.layout.dz * 0.42,
+      );
+      this.dynamiteGroup.rotation.y = p.layout.wallRotY;
+      this.dynamiteGroup.visible = true;
     }
-    return best;
+    playSfx("mineFuse");
+    return true;
   }
 
-  /** Player actively assists mining a specific vein (or the faced active vein). */
-  public assistMine(target?: MineMaterial): { mat: MineMaterial; completed: boolean; combo: number } | null {
-    if (!this.active) return null;
-    const mat = target ?? this.bestTargetVein();
-    const vein = this.veins.get(mat);
-    if (!vein) return null;
-
-    // If the player tapped a paused vein directly in 3D, auto-enable it so tapping always feels responsive.
-    if (!this.activeMats.includes(mat) && target) {
-      this.hooks?.onEnableMaterial?.(mat);
-    }
-
-    const now = performance.now();
-    if (now < this.comboUntil) {
-      this.combo = Math.min(5, this.combo + 1);
-    } else {
-      this.combo = 1;
-    }
-    this.comboUntil = now + 1800;
-
-    this.pickSwing = 1;
-    this.camKick = 0.068;
-    this.camRollKick = (this.combo % 2 === 0 ? 1 : -1) * 0.032;
-    this.camFovKick = 1.8;
-    vein.flash = 1;
-    playSfx("pickaxeHeavy");
-
-    const spec = mineMaterialSpec(mat);
-    const comboMult = 1 + (this.combo - 1) * 0.14;
-    // Noticeable progress burst (~18% on iron, slightly less on rarer gold so gold still feels precious)
-    const baseBoost = mat === "gold" ? 0.13 : mat === "copper" ? 0.17 : 0.20;
-    vein.progress += baseBoost * comboMult;
-
-    this.spawnSparks(
-      this.tmpSparkOrigin.set(vein.pos.x + vein.normalX * 0.65, 1.55 + Math.random() * 0.55, vein.pos.z + (Math.random() - 0.5) * 1.1),
-      vein.normalX,
-      spec.accent,
-      this.lowGfx ? 8 : 14,
-      true,
+  public pickAt(clientX: number, clientY: number, rect: DOMRect): MinePickResult {
+    if (!this.camera || !this.active) return null;
+    this.pointerNdc.set(
+      ((clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1,
+      -((clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1,
     );
+    this.raycaster.setFromCamera(this.pointerNdc, this.camera);
 
-    let completed = false;
-    if (vein.progress >= 1) {
-      vein.progress -= 1;
-      completed = true;
-      this.completeVeinCycle(vein, true);
+    // Check unblasted walls first if within interaction distance
+    const activeWalls = this.wallHitMeshes.filter((m) => {
+      const id = m.userData.blastPassage as number;
+      if ((this.blastedMask & (1 << id)) !== 0) return false;
+      const layout = PASSAGE_LAYOUTS[id];
+      return layout.parent < 0 || (this.blastedMask & (1 << layout.parent)) !== 0;
+    });
+    const wallHits = this.raycaster.intersectObjects(activeWalls, false);
+    if (wallHits.length > 0 && wallHits[0].distance <= 9.5) {
+      const id = wallHits[0].object.userData.blastPassage as number;
+      if (typeof id === "number") return { kind: "wall", passageId: id };
     }
-    return { mat, completed, combo: this.combo };
+
+    // Check discovered ore veins
+    const activeVeins = this.veinHitMeshes.filter((m) => {
+      const id = m.userData.veinPassage as number;
+      return (this.discoveredMask & (1 << id)) !== 0;
+    });
+    const veinHits = this.raycaster.intersectObjects(activeVeins, false);
+    if (veinHits.length > 0 && veinHits[0].distance <= 11.5) {
+      const mat = veinHits[0].object.userData.mineVein as MineMaterial | undefined;
+      const pid = veinHits[0].object.userData.veinPassage as number | undefined;
+      if (mat && typeof pid === "number") return { kind: "vein", material: mat, passageId: pid };
+    }
+
+    return null;
+  }
+
+  public assistMine(preferred?: MineMaterial): MineMaterial | null {
+    if (!this.active) return null;
+    const nearby = this.findNearbyVein();
+    const mat = preferred ?? nearby?.material ?? this.pickTargetMaterial();
+    if (!mat) return null;
+
+    if (!this.activeMats.includes(mat)) {
+      this.hooks?.onEnableMaterial(mat);
+    }
+
+    this.combo = Math.min(5, this.combo + 1);
+    this.comboTimer = 2.6;
+    this.pickSwing = 1.0;
+    this.pickSwingPower = 0.9 + this.combo * 0.12;
+    this.assistFlash = 0.25;
+    this.shakeAmt = Math.max(this.shakeAmt, 0.045 + this.combo * 0.01);
+
+    // Find the best visual vein instance to pulse & emit sparks from
+    const veinInst = this.findBestVeinInstance(mat);
+    if (veinInst) {
+      veinInst.pulse = 1.0;
+      const [fx, , fz] = veinInst.layout.featurePos;
+      this.emitSparks(fx, 1.45, fz, mat, 8 + this.combo * 2);
+    }
+
+    const boost = 0.20 + this.combo * 0.045;
+    const cur = (this.matProgress.get(mat) ?? 0) + boost;
+    playSfx(this.combo >= 3 ? "pickaxeHeavy" : "pickaxe");
+
+    if (cur >= 1) {
+      this.matProgress.set(mat, cur - 1);
+      playSfx("mineYield");
+      this.hooks?.onHarvest(mat, true);
+    } else {
+      this.matProgress.set(mat, cur);
+    }
+    return mat;
   }
 
   public update(dt: number): MineFrameInfo {
     const step = Math.min(0.05, Math.max(0.001, dt));
     this.time += step;
 
-    // Smooth auto-turn toward a selected vein
-    if (this.autoLookYaw !== null && this.autoLookPitch !== null) {
-      const dyaw = wrapAngle(this.autoLookYaw - this.yaw);
-      const dpitch = this.autoLookPitch - this.pitch;
-      const alpha = 1 - Math.exp(-7.5 * step);
-      this.yaw = wrapAngle(this.yaw + dyaw * alpha);
-      this.pitch += dpitch * alpha;
-      if (Math.abs(dyaw) < 0.015 && Math.abs(dpitch) < 0.015) {
-        this.autoLookYaw = null;
-        this.autoLookPitch = null;
-      }
-    }
-
-    // Optional WASD movement inside cavern
-    const fwd = (this.moveKeys.fwd ? 1 : 0) - (this.moveKeys.back ? 1 : 0);
-    const strafe = (this.moveKeys.right ? 1 : 0) - (this.moveKeys.left ? 1 : 0);
-    if (fwd !== 0 || strafe !== 0) {
-      const len = Math.hypot(fwd, strafe);
-      const speed = 3.4 * step;
-      const fx = -Math.sin(this.yaw);
-      const fz = -Math.cos(this.yaw);
-      const rx = Math.cos(this.yaw);
-      const rz = -Math.sin(this.yaw);
-      this.px = clamp(this.px + ((fx * fwd + rx * strafe) / len) * speed, CHAMBER_MIN_X, CHAMBER_MAX_X);
-      this.pz = clamp(this.pz + ((fz * fwd + rz * strafe) / len) * speed, CHAMBER_MIN_Z, CHAMBER_MAX_Z);
-      this.bobPhase += step * 8.5;
-    }
-
-    // Decay combo if idle
-    if (this.combo > 0 && performance.now() > this.comboUntil) {
-      this.combo = 0;
-    }
-
-    // Animate hanging lanterns
-    for (const l of this.lanterns) {
-      l.group.rotation.z = Math.sin(this.time * 1.45 + l.phase) * 0.055;
-      l.group.rotation.x = Math.cos(this.time * 1.1 + l.phase) * 0.03;
-      if (l.light) {
-        l.light.intensity = l.baseIntensity * (0.93 + Math.sin(this.time * 7.2 + l.phase * 3) * 0.045 + Math.sin(this.time * 13.4 + l.phase) * 0.025);
-      }
-    }
-
-    // Animate ore cart on center rails
-    if (this.cartGroup) {
-      this.cartT += step * 0.34;
-      const nextZ = Math.sin(this.cartT) * 5.2;
-      const dz = nextZ - this.cartGroup.position.z;
-      this.cartGroup.position.z = nextZ;
-      for (const w of this.cartWheels) w.rotation.x += dz * 3.1;
-    }
-
-    // Subtle hoist cage bob near entrance
-    if (this.hoistCage) {
-      this.hoistCage.position.y = 0.05 + Math.sin(this.time * 1.2) * 0.06;
-    }
-
-    // Advance active veins automatically based on assigned workers
-    const activeCount = this.activeMats.length;
-    const share = mineMaterialShare(activeCount);
-    const workerCounts = new Map<MineMaterial, number>();
-    for (const m of this.miners) {
-      if (m.vein) workerCounts.set(m.vein, (workerCounts.get(m.vein) ?? 0) + 1);
-    }
-
-    const aimedVein = this.bestTargetVein();
-    for (const vein of this.veins.values()) {
-      const isActive = this.activeMats.includes(vein.id);
-      const isAimed = vein.id === aimedVein;
-      const spec = mineMaterialSpec(vein.id);
-      vein.sparklePhase += step * (isActive ? 3.2 : 0.7);
-      vein.flash = Math.max(0, vein.flash - step * 3.6);
-
-      if (isActive) {
-        const assigned = Math.max(1, workerCounts.get(vein.id) ?? 1);
-        // Scale auto-mining rate by workers, parallel share, and shaft upgrade
-        const rate = (1 / spec.cycleSec) * (0.65 + assigned * 0.38) * share * this.shaftBonus;
-        vein.progress += rate * step;
-        if (vein.progress >= 1) {
-          vein.progress -= 1;
-          this.completeVeinCycle(vein, false);
-        }
-      }
-
-      // Update vein visual glow & 3D progress bar (with subtle highlight on the aimed vein)
-      const aimBoost = isAimed ? 0.28 + 0.1 * Math.sin(this.time * 5.2) : 0;
-      const pulse = (isActive ? 0.45 + 0.3 * Math.sin(vein.sparklePhase) + vein.flash * 0.95 : 0.1) + aimBoost;
-      vein.oreMat.emissiveIntensity = pulse;
-      vein.accentMat.emissiveIntensity = (isActive ? 0.65 + 0.45 * Math.sin(vein.sparklePhase * 1.5) + vein.flash * 1.15 : 0.12) + aimBoost * 1.15;
-      vein.beaconMat.color.set(isActive || isAimed ? spec.accent : "#3c3733");
-      const p = clamp(vein.progress, 0.02, 1);
-      vein.barFill.scale.x = p;
-      vein.barFill.position.x = -(1 - p) * 0.65;
-      vein.barMat.color.set(isActive ? spec.accent : "#4e4742");
-    }
-
-    // Animate miners walking & swinging pickaxes
-    for (const miner of this.miners) {
-      const dx = miner.targetPos.x - miner.pos.x;
-      const dz = miner.targetPos.z - miner.pos.z;
-      const dist = Math.hypot(dx, dz);
-      if (dist > 0.08) {
-        const move = Math.min(dist, 2.3 * step);
-        miner.pos.x += (dx / dist) * move;
-        miner.pos.z += (dz / dist) * move;
-        miner.group.position.set(miner.pos.x, Math.abs(Math.sin(this.time * 8 + miner.slotIndex)) * 0.05, miner.pos.z);
-        miner.yaw = Math.atan2(dx, dz);
-        miner.group.rotation.y = miner.yaw;
-        miner.rightArm.rotation.x = -0.35 + Math.sin(this.time * 8 + miner.slotIndex) * 0.25;
-        miner.leftArm.rotation.x = -Math.sin(this.time * 8 + miner.slotIndex) * 0.25;
-      } else if (miner.vein && this.activeMats.includes(miner.vein)) {
-        const vein = this.veins.get(miner.vein)!;
-        const faceYaw = Math.atan2(vein.pos.x - miner.pos.x, vein.pos.z - miner.pos.z);
-        miner.yaw += wrapAngle(faceYaw - miner.yaw) * Math.min(1, step * 10);
-        miner.group.rotation.y = miner.yaw;
-        miner.group.position.set(miner.pos.x, 0, miner.pos.z);
-
-        miner.swingPhase += step * miner.swingSpeed;
-        const cycle = Math.floor(miner.swingPhase / (Math.PI * 2));
-        const phase = miner.swingPhase % (Math.PI * 2);
-        // Snappy overhead windup → fast strike down at phase ~ 4.4 rad
-        const swing = phase < 3.6
-          ? -0.25 - (phase / 3.6) * 1.45
-          : -1.7 + Math.sin(((phase - 3.6) / (Math.PI * 2 - 3.6)) * Math.PI) * 2.15;
-        miner.rightArm.rotation.x = swing;
-        miner.leftArm.rotation.x = -0.35 + swing * 0.25;
-        miner.head.rotation.x = 0.08 + Math.max(0, swing) * 0.14;
-
-        if (cycle !== miner.prevCycle) {
-          miner.prevCycle = cycle;
-          vein.flash = Math.max(vein.flash, 0.45);
-          const spec = mineMaterialSpec(vein.id);
-          this.spawnSparks(
-            this.tmpSparkOrigin.set(vein.pos.x + vein.normalX * 0.65, 1.35 + Math.random() * 0.35, miner.pos.z),
-            vein.normalX,
-            spec.accent,
-            this.lowGfx ? 3 : 5,
-            false,
-          );
-          if (this.time - this.lastWorkerSfx > 0.42) {
-            this.lastWorkerSfx = this.time;
-            playSfx("pickaxe");
-          }
-        }
-      } else {
-        // Idle rest pose if all materials are paused
-        miner.group.position.set(miner.pos.x, 0, miner.pos.z);
-        miner.rightArm.rotation.x += (-0.18 - miner.rightArm.rotation.x) * Math.min(1, step * 6);
-        miner.leftArm.rotation.x += (0 - miner.leftArm.rotation.x) * Math.min(1, step * 6);
-      }
-    }
-
-    // First-person pickaxe animation
-    if (this.pickSwing > 0) {
-      this.pickSwing = Math.max(0, this.pickSwing - step * 3.8);
-    }
-    if (this.camKick > 0) {
-      this.camKick = Math.max(0, this.camKick * Math.exp(-step * 12) - step * 0.04);
-    }
-    if (Math.abs(this.camRollKick) > 0.0005) {
-      this.camRollKick *= Math.exp(-step * 11);
-    } else {
-      this.camRollKick = 0;
-    }
-    if (this.camFovKick > 0.02) {
-      this.camFovKick *= Math.exp(-step * 10);
-    } else {
-      this.camFovKick = 0;
-    }
-    if (this.pickPivot) {
-      const idleBob = Math.sin(this.time * 2.2) * 0.012 + Math.sin(this.bobPhase) * 0.018;
-      const s = this.pickSwing;
-      // s goes 1 -> 0: wind up briefly then snap forward & down
-      const strike = s > 0.72 ? -(1 - s) * 2.8 : Math.sin((s / 0.72) * Math.PI) * 1.15;
-      this.pickPivot.position.set(0.36 - strike * 0.08, -0.34 + idleBob - strike * 0.06, -0.58 - strike * 0.14);
-      this.pickPivot.rotation.set(-0.22 - strike * 0.95, 0.28 + strike * 0.18, 0.12 - strike * 0.25);
-    }
-
-    // Update sparks
-    for (let i = this.sparks.length - 1; i >= 0; i -= 1) {
-      const sp = this.sparks[i];
-      sp.life -= step;
-      if (sp.life <= 0) {
-        this.scene?.remove(sp.mesh);
-        sp.ownedMat?.dispose();
-        this.sparks.splice(i, 1);
-        continue;
-      }
-      sp.vel.y -= 7.8 * step;
-      sp.mesh.position.addScaledVector(sp.vel, step);
-      sp.mesh.rotation.x += step * 8;
-      sp.mesh.rotation.y += step * 6;
-      const sc = clamp(sp.life / sp.maxLife, 0.15, 1);
-      sp.mesh.scale.setScalar(sc);
-    }
-
+    this.updateMovement(step);
+    this.updateDynamite(step);
+    this.checkDiscovery();
+    this.updateAmbientAnimation(step);
+    this.updateAutoMining(step);
+    this.updateMiners(step);
+    this.updatePickaxe(step);
+    this.updateParticles(step);
     this.applyCameraPose();
 
-    const veinStates: MineVeinState[] = MINE_MATERIALS.map((spec) => {
-      const v = this.veins.get(spec.id);
+    const nearbyWall = this.findNearbyWall();
+    const nearbyVein = this.findNearbyVein();
+    const targetVein = nearbyVein?.material ?? this.pickTargetMaterial();
+
+    const veins: MineVeinProgress[] = MINE_MATERIALS.map((spec) => {
+      const count = this.discoveredVeinCount(spec.id);
+      const workers = this.miners.filter((m) => {
+        if (m.assignedPassage < 0) return false;
+        const p = this.passages[m.assignedPassage];
+        return p?.spec.kind === "vein" && p.spec.material === spec.id;
+      }).length;
       return {
         id: spec.id,
         active: this.activeMats.includes(spec.id),
-        progress: v ? clamp(v.progress, 0, 1) : 0,
-        workers: workerCounts.get(spec.id) ?? 0,
+        discovered: count > 0,
+        veinCount: count,
+        progress: this.matProgress.get(spec.id) ?? 0,
+        workers,
       };
     });
 
+    let blastedCount = 0;
+    let discoveredCount = 0;
+    for (let i = 0; i < MINE_PASSAGE_COUNT; i += 1) {
+      if ((this.blastedMask & (1 << i)) !== 0) blastedCount += 1;
+      if ((this.discoveredMask & (1 << i)) !== 0) discoveredCount += 1;
+    }
+
     return {
-      veins: veinStates,
-      targetVein: this.bestTargetVein(),
+      veins,
+      targetVein,
+      nearbyVein: nearbyVein?.material ?? null,
+      nearbyWall,
+      blasting: this.blastingPassage >= 0
+        ? {
+          id: this.blastingPassage,
+          label: this.passages[this.blastingPassage]?.spec.label ?? "Stollen",
+          remaining: Math.max(0, this.blastRemaining),
+        }
+        : null,
+      locationLabel: this.currentLocationLabel(),
+      blastedCount,
+      discoveredCount,
       combo: this.combo,
-      activeCount,
+      assistActive: this.assistFlash > 0,
     };
   }
 
   public render(): void {
-    if (!this.scene || !this.camera || !this.active) return;
+    if (!this.scene || !this.camera) return;
     this.renderer.render(this.scene, this.camera);
   }
 
-  private completeVeinCycle(vein: VeinRig, assisted: boolean): void {
-    const spec = mineMaterialSpec(vein.id);
-    vein.flash = 1.3;
-    playSfx("mineYield");
-    this.spawnSparks(
-      this.tmpSparkOrigin.set(vein.pos.x + vein.normalX * 0.75, 1.7, vein.pos.z),
-      vein.normalX,
-      spec.accent,
-      this.lowGfx ? 10 : 18,
-      true,
-    );
-    this.hooks?.onHarvest(vein.id, assisted);
+  // ------------------------------------------------------------------ Movement & Collision
+
+  private isWalkable(x: number, z: number): boolean {
+    if (insideBox(HUB_BOX, x, z, WALL_MARGIN)) return true;
+    for (let i = 0; i < PASSAGE_LAYOUTS.length; i += 1) {
+      if ((this.blastedMask & (1 << i)) === 0) continue;
+      const layout = PASSAGE_LAYOUTS[i];
+      if (insideBox(layout.corridor, x, z, WALL_MARGIN)) return true;
+      if (insideBox(layout.chamber, x, z, WALL_MARGIN)) return true;
+      if (insideBox(layout.seam, x, z, WALL_MARGIN * 0.72)) return true;
+    }
+    return false;
+  }
+
+  private updateMovement(dt: number): void {
+    // Combine keyboard & virtual stick
+    const keyFwd = (this.moveKeys.fwd ? 1 : 0) - (this.moveKeys.back ? 1 : 0);
+    const keySide = (this.moveKeys.right ? 1 : 0) - (this.moveKeys.left ? 1 : 0);
+    let fwd = keyFwd - this.stickY; // stickY negative = push up = forward
+    let side = keySide + this.stickX;
+
+    const mag = Math.hypot(fwd, side);
+    if (mag > 1) {
+      fwd /= mag;
+      side /= mag;
+    }
+
+    const sinY = Math.sin(this.yaw);
+    const cosY = Math.cos(this.yaw);
+    // Forward direction at yaw=0 is (0, -1)
+    this._fwd.set(-sinY, 0, -cosY);
+    this._right.set(cosY, 0, -sinY);
+
+    const targetVx = (this._fwd.x * fwd + this._right.x * side) * WALK_SPEED;
+    const targetVz = (this._fwd.z * fwd + this._right.z * side) * WALK_SPEED;
+    const accel = 1 - Math.exp(-14 * dt);
+    this.velX += (targetVx - this.velX) * accel;
+    this.velZ += (targetVz - this.velZ) * accel;
+
+    const nx = this.posX + this.velX * dt;
+    const nz = this.posZ + this.velZ * dt;
+
+    if (this.isWalkable(nx, nz)) {
+      this.posX = nx;
+      this.posZ = nz;
+    } else if (this.isWalkable(nx, this.posZ)) {
+      this.posX = nx;
+      this.velZ = 0;
+    } else if (this.isWalkable(this.posX, nz)) {
+      this.posZ = nz;
+      this.velX = 0;
+    } else {
+      this.velX = 0;
+      this.velZ = 0;
+    }
+
+    const speed = Math.hypot(this.velX, this.velZ);
+    if (speed > 0.35) {
+      this.walkBobPhase += dt * (4.6 + speed * 1.15);
+      this.stepTimer -= dt * (speed / WALK_SPEED);
+      if (this.stepTimer <= 0) {
+        this.stepTimer = 0.44;
+        playSfx("mineStep");
+      }
+    } else {
+      this.stepTimer = Math.min(this.stepTimer, 0.12);
+    }
   }
 
   private applyCameraPose(): void {
     if (!this.camera) return;
-    this.camera.position.set(this.px, this.py + Math.sin(this.bobPhase * 2) * 0.02, this.pz);
+    const speedRatio = Math.min(1, Math.hypot(this.velX, this.velZ) / WALK_SPEED);
+    const bobY = Math.sin(this.walkBobPhase * 2) * 0.048 * speedRatio;
+    const bobX = Math.cos(this.walkBobPhase) * 0.025 * speedRatio;
+
+    const sx = this.shakeAmt > 0.001 ? (Math.random() - 0.5) * this.shakeAmt : 0;
+    const sy = this.shakeAmt > 0.001 ? (Math.random() - 0.5) * this.shakeAmt : 0;
+
+    this.camera.position.set(this.posX + bobX + sx, EYE_Y + bobY + sy, this.posZ);
     this.camera.rotation.order = "YXZ";
-    this.camera.rotation.y = this.yaw;
-    this.camera.rotation.x = this.pitch - this.camKick;
-    this.camera.rotation.z = this.camRollKick;
-    const wantFov = this.baseFov + this.camFovKick;
-    if (Math.abs(this.camera.fov - wantFov) > 0.03) {
-      this.camera.fov = wantFov;
-      this.camera.updateProjectionMatrix();
+    this.camera.rotation.set(this.pitch, this.yaw, 0);
+  }
+
+  private currentLocationLabel(): string {
+    if (insideBoxRaw(HUB_BOX, this.posX, this.posZ)) return "Hauptkammer";
+    for (const p of this.passages) {
+      if ((this.blastedMask & (1 << p.spec.id)) === 0) continue;
+      if (insideBoxRaw(p.layout.corridor, this.posX, this.posZ) || insideBoxRaw(p.layout.chamber, this.posX, this.posZ)) {
+        return p.spec.label;
+      }
+    }
+    return "Stollen";
+  }
+
+  // ------------------------------------------------------------------ Dynamite & Discovery
+
+  private updateDynamite(dt: number): void {
+    if (this.blastFlashLife > 0) {
+      this.blastFlashLife = Math.max(0, this.blastFlashLife - dt);
+      if (this.blastFlash) {
+        this.blastFlash.intensity = this.blastFlashLife > 0 ? (this.blastFlashLife / 0.35) * 18 : 0;
+      }
+    }
+
+    if (this.blastingPassage < 0) return;
+    this.blastRemaining -= dt;
+    this.fuseSparkAcc += dt;
+
+    if (this.dynamiteGroup && this.fuseSparkAcc >= 0.045) {
+      this.fuseSparkAcc = 0;
+      const p = this.dynamiteGroup.position;
+      this.emitSparks(p.x, p.y + 0.24, p.z, "coal", 2);
+      if (this.dynamiteSparkLight) {
+        this.dynamiteSparkLight.intensity = 1.6 + Math.random() * 2.2;
+      }
+    }
+
+    if (this.blastRemaining <= 0) {
+      const pid = this.blastingPassage;
+      this.blastingPassage = -1;
+      this.blastRemaining = 0;
+      if (this.dynamiteGroup) this.dynamiteGroup.visible = false;
+
+      const p = this.passages[pid];
+      if (p) {
+        const [wx, , wz] = p.layout.wallPos;
+        if (this.blastFlash) {
+          this.blastFlash.position.set(wx - p.layout.dx * 0.6, 1.5, wz - p.layout.dz * 0.6);
+          this.blastFlash.intensity = 18;
+          this.blastFlashLife = 0.35;
+        }
+        this.emitBlastDebris(wx, 1.35, wz, -p.layout.dx, -p.layout.dz);
+        this.emitSparks(wx, 1.3, wz, "gold", 16);
+      }
+
+      this.shakeAmt = 0.32;
+      playSfx("mineBlast");
+      this.hooks?.onBlastComplete(pid);
     }
   }
 
-  // ------------------------------------------------------------------ 3D builders
+  private checkDiscovery(): void {
+    for (const p of this.passages) {
+      const bit = 1 << p.spec.id;
+      if ((this.blastedMask & bit) === 0) continue;
+      if ((this.discoveredMask & bit) !== 0) continue;
 
-  private buildLighting(scene: THREE.Scene): void {
-    // Warm-slate ambient so cavern rock & workers are always crisp and readable
-    const hemi = new THREE.HemisphereLight(0xffddb0, 0x2a262c, 0.92);
+      const [fx, , fz] = p.layout.featurePos;
+      const inChamber = insideBoxRaw(p.layout.chamber, this.posX, this.posZ);
+      const dist = Math.hypot(this.posX - fx, this.posZ - fz);
+      if (inChamber || dist < 6.0) {
+        this.discoveredMask |= bit;
+        p.pulse = 1.25;
+        p.discoveredVisual = true;
+        playSfx("mineDiscover");
+        this.emitSparks(fx, 1.5, fz, p.spec.material ?? "gold", 22);
+        this.hooks?.onDiscover(p.spec.id);
+      }
+    }
+  }
+
+  private findNearbyWall(): MineNearbyWall | null {
+    if (this.blastingPassage >= 0) return null;
+    this._camDir.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
+    let best: MineNearbyWall | null = null;
+    let bestScore = Infinity;
+
+    for (const p of this.passages) {
+      const bit = 1 << p.spec.id;
+      if ((this.blastedMask & bit) !== 0) continue;
+      if (p.layout.parent >= 0 && (this.blastedMask & (1 << p.layout.parent)) === 0) continue;
+
+      const [wx, , wz] = p.layout.wallPos;
+      const dx = wx - this.posX;
+      const dz = wz - this.posZ;
+      const dist = Math.hypot(dx, dz);
+      if (dist > 6.2) continue;
+
+      const dot = dist > 0.01 ? (dx * this._camDir.x + dz * this._camDir.z) / dist : 1;
+      if (dist > 4.4 && dot < 0.55) continue;
+
+      const score = dist - dot * 1.4;
+      if (score < bestScore) {
+        bestScore = score;
+        best = { id: p.spec.id, label: p.spec.label, deep: p.spec.deep, dist };
+      }
+    }
+    return best;
+  }
+
+  private findNearbyVein(): { material: MineMaterial; passageId: number; dist: number } | null {
+    let best: { material: MineMaterial; passageId: number; dist: number } | null = null;
+    for (const p of this.passages) {
+      if (p.spec.kind !== "vein" || !p.spec.material) continue;
+      if ((this.discoveredMask & (1 << p.spec.id)) === 0) continue;
+      const [fx, , fz] = p.layout.featurePos;
+      const dist = Math.hypot(this.posX - fx, this.posZ - fz);
+      if (dist <= 5.2 && (!best || dist < best.dist)) {
+        best = { material: p.spec.material, passageId: p.spec.id, dist };
+      }
+    }
+    return best;
+  }
+
+  private findBestVeinInstance(mat: MineMaterial): PassageRuntime | null {
+    let best: PassageRuntime | null = null;
+    let bestDist = Infinity;
+    for (const p of this.passages) {
+      if (p.spec.kind !== "vein" || p.spec.material !== mat) continue;
+      if ((this.discoveredMask & (1 << p.spec.id)) === 0) continue;
+      const [fx, , fz] = p.layout.featurePos;
+      const d = Math.hypot(this.posX - fx, this.posZ - fz);
+      if (d < bestDist) {
+        bestDist = d;
+        best = p;
+      }
+    }
+    return best;
+  }
+
+  private discoveredVeinCount(mat: MineMaterial): number {
+    let count = 0;
+    for (const p of this.passages) {
+      if (p.spec.kind === "vein" && p.spec.material === mat && (this.discoveredMask & (1 << p.spec.id)) !== 0) {
+        count += 1;
+      }
+    }
+    return count;
+  }
+
+  private pickTargetMaterial(): MineMaterial | null {
+    if (this.activeMats.length === 0) return null;
+    let best: MineMaterial = this.activeMats[0];
+    let bestDist = Infinity;
+    for (const mat of this.activeMats) {
+      const inst = this.findBestVeinInstance(mat);
+      if (!inst) continue;
+      const [fx, , fz] = inst.layout.featurePos;
+      const d = Math.hypot(this.posX - fx, this.posZ - fz);
+      if (d < bestDist) {
+        bestDist = d;
+        best = mat;
+      }
+    }
+    return best;
+  }
+
+  // ------------------------------------------------------------------ Scene Building
+
+  private buildLighting(scene: THREE.Scene, camera: THREE.PerspectiveCamera): void {
+    const hemi = new THREE.HemisphereLight(0x8a7560, 0x1b1511, 0.52);
     scene.add(hemi);
 
-    const fill = new THREE.DirectionalLight(0xffc985, 0.55);
-    fill.position.set(2, 6, 4);
-    scene.add(fill);
+    const hubWarm = new THREE.PointLight(0xffb45a, 2.2, 16, 1.5);
+    hubWarm.position.set(0, 3.8, 0.2);
+    scene.add(hubWarm);
+
+    // Player's personal headlamp attached to camera
+    const headlamp = new THREE.PointLight(0xffe1b0, 2.6, 16, 1.55);
+    headlamp.position.set(0, 0.14, -0.2);
+    camera.add(headlamp);
+    this.headlamp = headlamp;
+
+    // Brief explosion flash light
+    const blastFlash = new THREE.PointLight(0xff9a38, 0, 22, 1.2);
+    scene.add(blastFlash);
+    this.blastFlash = blastFlash;
   }
 
-  private buildCavern(scene: THREE.Scene): void {
-    const rockFloorMat = new THREE.MeshStandardMaterial({ color: 0x3a3430, roughness: 0.95, metalness: 0.05 });
-    const rockWallMat = new THREE.MeshStandardMaterial({ color: 0x453d38, roughness: 0.92, metalness: 0.06, flatShading: true });
-    const rockDarkMat = new THREE.MeshStandardMaterial({ color: 0x2e2825, roughness: 0.95, metalness: 0.04, flatShading: true });
-    const woodMat = new THREE.MeshStandardMaterial({ color: 0x6b472b, roughness: 0.88, metalness: 0.04 });
-    const woodDarkMat = new THREE.MeshStandardMaterial({ color: 0x4d321d, roughness: 0.9, metalness: 0.04 });
+  private buildHub(scene: THREE.Scene): void {
+    const rockMat = new THREE.MeshStandardMaterial({ color: 0x3b332d, roughness: 0.94, metalness: 0.04 });
+    const floorMat = new THREE.MeshStandardMaterial({ color: 0x2b241f, roughness: 0.96, metalness: 0.05 });
+    const timberMat = new THREE.MeshStandardMaterial({ color: 0x6b4528, roughness: 0.88 });
 
-    // Cavern floor
-    const floor = new THREE.Mesh(new THREE.BoxGeometry(15, 0.4, 20), rockFloorMat);
-    floor.position.set(0, -0.2, -0.5);
+    // Hub floor & ceiling
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(11.4, 10.6), floorMat);
+    floor.rotation.x = -Math.PI / 2;
     scene.add(floor);
 
-    // Subtle cobblestone / dirt patches on floor
-    const dirtGeo = new THREE.CylinderGeometry(1.4, 1.8, 0.05, 7);
-    for (let i = 0; i < 8; i += 1) {
-      const patch = new THREE.Mesh(dirtGeo, i % 2 === 0 ? rockDarkMat : rockWallMat);
-      patch.position.set(((i * 3.7) % 7) - 3.5, 0.01, -6.5 + i * 1.9);
-      patch.scale.set(1.1 + (i % 3) * 0.25, 1, 0.9 + (i % 2) * 0.35);
-      scene.add(patch);
+    const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(11.4, 10.6), rockMat);
+    ceiling.rotation.x = Math.PI / 2;
+    ceiling.position.y = 4.6;
+    scene.add(ceiling);
+
+    // Solid rock corner pillars & wall segments between the 5 hub passage openings
+    const pillarGeo = new THREE.BoxGeometry(1, 4.7, 1);
+    const addWallSeg = (x: number, z: number, sx: number, sz: number) => {
+      const m = new THREE.Mesh(pillarGeo, rockMat);
+      m.position.set(x, 2.35, z);
+      m.scale.set(sx, 1, sz);
+      scene.add(m);
+    };
+
+    // North wall (opening at x ∈ [-1.75, 1.75])
+    addWallSeg(-3.7, -5.1, 3.9, 0.8);
+    addWallSeg(3.7, -5.1, 3.9, 0.8);
+    // West wall (opening at z ∈ [-2.9, 0.5])
+    addWallSeg(-5.5, -4.1, 0.8, 2.4);
+    addWallSeg(-5.5, 2.85, 0.8, 4.7);
+    // East wall (opening at z ∈ [-2.9, 0.5])
+    addWallSeg(5.5, -4.1, 0.8, 2.4);
+    addWallSeg(5.5, 2.85, 0.8, 4.7);
+    // South wall (openings at SW x ∈ [-4.8, -2.0] and SE x ∈ [2.0, 4.8]; center solid behind hoist)
+    addWallSeg(0, 5.1, 4.0, 0.8);
+    addWallSeg(-5.25, 5.1, 0.9, 0.8);
+    addWallSeg(5.25, 5.1, 0.9, 0.8);
+
+    // Timber support arches in hub
+    this.addTimberArch(scene, 0, -4.4, 0, 3.6, 3.8, timberMat);
+    this.addTimberArch(scene, -4.8, -1.2, Math.PI / 2, 3.5, 3.8, timberMat);
+    this.addTimberArch(scene, 4.8, -1.2, Math.PI / 2, 3.5, 3.8, timberMat);
+    this.addTimberArch(scene, -3.4, 4.4, 0, 2.9, 3.6, timberMat);
+    this.addTimberArch(scene, 3.4, 4.4, 0, 2.9, 3.6, timberMat);
+
+    // Decorative lanterns in hub
+    this.addLantern(scene, -2.4, 3.25, -4.1, !this.lowGfx);
+    this.addLantern(scene, 2.4, 3.25, -4.1, !this.lowGfx);
+    this.addLantern(scene, -4.4, 3.1, 1.4, false);
+    this.addLantern(scene, 4.4, 3.1, 1.4, false);
+
+    // A few ambient rock outcrops in corners
+    const rockGeo = new THREE.DodecahedronGeometry(0.55, 0);
+    const corners: [number, number, number][] = [
+      [-4.6, 0.35, -4.2], [4.6, 0.32, -4.2], [-4.6, 0.36, 3.9], [4.6, 0.34, 3.9],
+    ];
+    for (const [cx, cy, cz] of corners) {
+      const r = new THREE.Mesh(rockGeo, rockMat);
+      r.position.set(cx, cy, cz);
+      r.scale.set(1.2, 0.75, 1.1);
+      scene.add(r);
+    }
+  }
+
+  private addTimberArch(
+    scene: THREE.Object3D,
+    x: number,
+    z: number,
+    rotY: number,
+    width: number,
+    height: number,
+    mat: THREE.Material,
+  ): void {
+    const g = new THREE.Group();
+    g.position.set(x, 0, z);
+    g.rotation.y = rotY;
+    const postGeo = new THREE.BoxGeometry(0.24, height, 0.24);
+    const left = new THREE.Mesh(postGeo, mat);
+    left.position.set(-width / 2, height / 2, 0);
+    const right = new THREE.Mesh(postGeo, mat);
+    right.position.set(width / 2, height / 2, 0);
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(width + 0.45, 0.26, 0.28), mat);
+    beam.position.set(0, height - 0.12, 0);
+    g.add(left, right, beam);
+    scene.add(g);
+  }
+
+  private addLantern(parent: THREE.Object3D, x: number, y: number, z: number, withLight: boolean): void {
+    const pivot = new THREE.Group();
+    pivot.position.set(x, y, z);
+
+    const chain = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.02, 0.02, 0.42, 6),
+      new THREE.MeshStandardMaterial({ color: 0x2a2724, metalness: 0.7, roughness: 0.4 }),
+    );
+    chain.position.y = -0.21;
+    pivot.add(chain);
+
+    const glass = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.11, 0.12, 0.24, 8),
+      new THREE.MeshStandardMaterial({
+        color: 0xffd27a,
+        emissive: 0xff9830,
+        emissiveIntensity: 1.8,
+        roughness: 0.25,
+      }),
+    );
+    glass.position.y = -0.5;
+    pivot.add(glass);
+
+    const cap = new THREE.Mesh(
+      new THREE.ConeGeometry(0.16, 0.1, 8),
+      new THREE.MeshStandardMaterial({ color: 0x3b3530, metalness: 0.6, roughness: 0.5 }),
+    );
+    cap.position.y = -0.35;
+    pivot.add(cap);
+
+    let light: THREE.PointLight | null = null;
+    if (withLight) {
+      light = new THREE.PointLight(0xffae52, 1.45, 11.5, 1.7);
+      light.position.y = -0.52;
+      pivot.add(light);
     }
 
-    // Left & right rock walls with faceted boulders so the tunnel feels organic
-    const wallGeo = new THREE.BoxGeometry(1.4, 6.4, 20);
-    const leftWall = new THREE.Mesh(wallGeo, rockWallMat);
-    leftWall.position.set(-6.5, 3.0, -0.5);
-    scene.add(leftWall);
-    const rightWall = new THREE.Mesh(wallGeo, rockWallMat);
-    rightWall.position.set(6.5, 3.0, -0.5);
-    scene.add(rightWall);
-
-    // Vaulted ceiling panels (angled rock roof)
-    const roofSideGeo = new THREE.BoxGeometry(5.6, 0.9, 20);
-    const leftRoof = new THREE.Mesh(roofSideGeo, rockDarkMat);
-    leftRoof.position.set(-3.6, 5.7, -0.5);
-    leftRoof.rotation.z = 0.34;
-    scene.add(leftRoof);
-    const rightRoof = new THREE.Mesh(roofSideGeo, rockDarkMat);
-    rightRoof.position.set(3.6, 5.7, -0.5);
-    rightRoof.rotation.z = -0.34;
-    scene.add(rightRoof);
-    const topCap = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.8, 20), rockDarkMat);
-    topCap.position.set(0, 6.55, -0.5);
-    scene.add(topCap);
-
-    // Back wall with deep dark mine shaft archway
-    const backLeft = new THREE.Mesh(new THREE.BoxGeometry(5.2, 6.6, 1.4), rockWallMat);
-    backLeft.position.set(-4.3, 3.1, -8.9);
-    scene.add(backLeft);
-    const backRight = new THREE.Mesh(new THREE.BoxGeometry(5.2, 6.6, 1.4), rockWallMat);
-    backRight.position.set(4.3, 3.1, -8.9);
-    scene.add(backRight);
-    const backTop = new THREE.Mesh(new THREE.BoxGeometry(4.2, 2.8, 1.4), rockDarkMat);
-    backTop.position.set(0, 5.1, -8.9);
-    scene.add(backTop);
-    const deepShaft = new THREE.Mesh(new THREE.BoxGeometry(3.4, 3.8, 3.6), new THREE.MeshBasicMaterial({ color: 0x090707 }));
-    deepShaft.position.set(0, 1.9, -10.5);
-    scene.add(deepShaft);
-
-    // Front wall behind player (entrance shaft wall)
-    const frontWall = new THREE.Mesh(new THREE.BoxGeometry(14, 6.6, 1.2), rockDarkMat);
-    frontWall.position.set(0, 3.1, 8.8);
-    scene.add(frontWall);
-
-    // Faceted rock outcrops along upper walls for depth
-    const boulderGeo = new THREE.DodecahedronGeometry(0.95, 0);
-    for (let i = 0; i < 14; i += 1) {
-      const side = i % 2 === 0 ? -1 : 1;
-      const b = new THREE.Mesh(boulderGeo, i % 3 === 0 ? rockDarkMat : rockWallMat);
-      b.position.set(side * (5.55 + (i % 3) * 0.12), 4.0 + (i % 3) * 0.55, -7.2 + i * 1.12);
-      b.scale.set(0.85, 0.75 + (i % 2) * 0.35, 1.15);
-      b.rotation.set(i * 0.6, i * 1.1, i * 0.4);
-      scene.add(b);
-    }
-
-    // Wooden timber support arches (Stützbalken) + hanging lanterns
-    const postGeo = new THREE.BoxGeometry(0.38, 5.2, 0.38);
-    const beamGeo = new THREE.BoxGeometry(11.6, 0.42, 0.42);
-    const braceGeo = new THREE.BoxGeometry(1.4, 0.24, 0.24);
-    const lampMetalMat = new THREE.MeshStandardMaterial({ color: 0x262322, roughness: 0.6, metalness: 0.6 });
-    const lampGlowMat = new THREE.MeshBasicMaterial({ color: 0xffc663 });
-
-    const archZs = [-6.4, -2.2, 2.2, 6.0];
-    archZs.forEach((az, idx) => {
-      const lp = new THREE.Mesh(postGeo, woodMat);
-      lp.position.set(-5.55, 2.6, az);
-      scene.add(lp);
-      const rp = new THREE.Mesh(postGeo, woodMat);
-      rp.position.set(5.55, 2.6, az);
-      scene.add(rp);
-      const beam = new THREE.Mesh(beamGeo, woodDarkMat);
-      beam.position.set(0, 5.25, az);
-      scene.add(beam);
-
-      const lb = new THREE.Mesh(braceGeo, woodDarkMat);
-      lb.position.set(-4.95, 4.65, az);
-      lb.rotation.z = 0.78;
-      scene.add(lb);
-      const rb = new THREE.Mesh(braceGeo, woodDarkMat);
-      rb.position.set(4.95, 4.65, az);
-      rb.rotation.z = -0.78;
-      scene.add(rb);
-
-      // Hanging warm lanterns on alternating sides + center
-      const lanternX = idx % 2 === 0 ? -2.2 : 2.2;
-      const lGroup = new THREE.Group();
-      lGroup.position.set(lanternX, 5.05, az);
-      const chain = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.85, 5), lampMetalMat);
-      chain.position.y = -0.42;
-      lGroup.add(chain);
-      const cap = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.16, 6), lampMetalMat);
-      cap.position.y = -0.84;
-      lGroup.add(cap);
-      const glass = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.11, 0.28, 6), lampGlowMat);
-      glass.position.y = -1.03;
-      lGroup.add(glass);
-      const baseCap = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.14, 0.06, 6), lampMetalMat);
-      baseCap.position.y = -1.19;
-      lGroup.add(baseCap);
-
-      let light: THREE.PointLight | undefined;
-      if (!this.lowGfx || idx < 3) {
-        light = new THREE.PointLight(0xffb457, 14, 15, 1.5);
-        light.position.y = -1.05;
-        lGroup.add(light);
-      }
-      scene.add(lGroup);
-      this.lanterns.push({ group: lGroup, phase: idx * 1.7, light, baseIntensity: 14 });
+    parent.add(pivot);
+    this.lanterns.push({
+      pivot,
+      light,
+      phase: Math.random() * Math.PI * 2,
+      baseIntensity: light ? 1.45 : 0,
     });
-
-    // Timber props: wooden crate & barrel near entrance
-    const crate = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.85, 0.85), woodMat);
-    crate.position.set(-3.8, 0.425, 5.8);
-    crate.rotation.y = 0.25;
-    scene.add(crate);
-    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.34, 0.92, 10), woodDarkMat);
-    barrel.position.set(3.9, 0.46, 5.6);
-    scene.add(barrel);
   }
 
   private buildRailsAndCart(scene: THREE.Scene): void {
-    const sleeperMat = new THREE.MeshStandardMaterial({ color: 0x523722, roughness: 0.92 });
-    const railMat = new THREE.MeshStandardMaterial({ color: 0x8d959e, roughness: 0.42, metalness: 0.72 });
+    const railMat = new THREE.MeshStandardMaterial({ color: 0x5c646d, metalness: 0.75, roughness: 0.35 });
+    const tieMat = new THREE.MeshStandardMaterial({ color: 0x5a3c22, roughness: 0.9 });
 
-    // Wooden sleepers along center track
-    const sleeperGeo = new THREE.BoxGeometry(1.5, 0.07, 0.18);
-    for (let z = -8.2; z <= 7.0; z += 0.65) {
-      const s = new THREE.Mesh(sleeperGeo, sleeperMat);
-      s.position.set(0, 0.035, z);
-      scene.add(s);
-    }
-
-    // Two steel rails
-    const railGeo = new THREE.BoxGeometry(0.08, 0.09, 15.8);
-    for (const rx of [-0.52, 0.52]) {
+    const railGeo = new THREE.BoxGeometry(8.2, 0.05, 0.07);
+    for (const rz of [-0.36, 0.36]) {
       const r = new THREE.Mesh(railGeo, railMat);
-      r.position.set(rx, 0.1, -0.6);
+      r.position.set(0, 0.05, -0.8 + rz);
       scene.add(r);
     }
-
-    // Animated ore cart (Lore)
-    const cart = new THREE.Group();
-    cart.position.set(0, 0.14, -2.5);
-    const bodyMat = new THREE.MeshStandardMaterial({ color: 0x5b6169, roughness: 0.55, metalness: 0.65 });
-    const rimMat = new THREE.MeshStandardMaterial({ color: 0x3b3f45, roughness: 0.5, metalness: 0.7 });
-    const wheelMat = new THREE.MeshStandardMaterial({ color: 0x2c2f33, roughness: 0.45, metalness: 0.75 });
-
-    const tub = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.66, 1.56), bodyMat);
-    tub.position.y = 0.56;
-    cart.add(tub);
-    const rim = new THREE.Mesh(new THREE.BoxGeometry(1.22, 0.09, 1.66), rimMat);
-    rim.position.y = 0.89;
-    cart.add(rim);
-
-    // Ore chunks heaped inside the cart
-    const heapGeo = new THREE.DodecahedronGeometry(0.26, 0);
-    const heapColors = [0x98a9bc, 0xcf753e, 0xecc040, 0x4d525b, 0x60e5e8];
-    for (let i = 0; i < 7; i += 1) {
-      const m = new THREE.MeshStandardMaterial({
-        color: heapColors[i % heapColors.length],
-        roughness: 0.4,
-        metalness: 0.5,
-        emissive: heapColors[i % heapColors.length],
-        emissiveIntensity: 0.18,
-      });
-      const chunk = new THREE.Mesh(heapGeo, m);
-      chunk.position.set(((i % 3) - 1) * 0.28, 0.92 + (i % 2) * 0.14, ((i % 4) - 1.5) * 0.28);
-      chunk.rotation.set(i * 0.7, i * 1.2, 0);
-      cart.add(chunk);
+    const tieGeo = new THREE.BoxGeometry(0.14, 0.04, 1.02);
+    for (let x = -3.8; x <= 3.8; x += 0.65) {
+      const t = new THREE.Mesh(tieGeo, tieMat);
+      t.position.set(x, 0.02, -0.8);
+      scene.add(t);
     }
 
-    const wheelGeo = new THREE.CylinderGeometry(0.2, 0.2, 0.09, 10);
-    wheelGeo.rotateZ(Math.PI / 2);
-    for (const wx of [-0.54, 0.54]) {
-      for (const wz of [-0.46, 0.46]) {
-        const wheel = new THREE.Mesh(wheelGeo, wheelMat);
-        wheel.position.set(wx, 0.2, wz);
-        cart.add(wheel);
-        this.cartWheels.push(wheel);
+    const cart = new THREE.Group();
+    cart.position.set(-1.6, 0.06, -0.8);
+    const body = new THREE.Mesh(
+      new THREE.BoxGeometry(1.18, 0.56, 0.76),
+      new THREE.MeshStandardMaterial({ color: 0x4b535c, metalness: 0.55, roughness: 0.5 }),
+    );
+    body.position.y = 0.44;
+    cart.add(body);
+
+    const oreHeap = new THREE.Mesh(
+      new THREE.DodecahedronGeometry(0.36, 0),
+      new THREE.MeshStandardMaterial({ color: 0x8d9eb0, roughness: 0.65, metalness: 0.35 }),
+    );
+    oreHeap.position.set(0, 0.74, 0);
+    oreHeap.scale.set(1.25, 0.55, 0.85);
+    cart.add(oreHeap);
+
+    const wheelGeo = new THREE.CylinderGeometry(0.15, 0.15, 0.06, 12);
+    wheelGeo.rotateX(Math.PI / 2);
+    const wheelMat = new THREE.MeshStandardMaterial({ color: 0x262a2e, metalness: 0.7, roughness: 0.4 });
+    this.cartWheels = [];
+    for (const wx of [-0.36, 0.36]) {
+      for (const wz of [-0.36, 0.36]) {
+        const w = new THREE.Mesh(wheelGeo, wheelMat);
+        w.position.set(wx, 0.15, wz);
+        cart.add(w);
+        this.cartWheels.push(w);
       }
     }
-
     scene.add(cart);
     this.cartGroup = cart;
   }
 
   private buildHoistCage(scene: THREE.Scene): void {
     const cage = new THREE.Group();
-    cage.position.set(0, 0.05, 7.2);
-    const ironMat = new THREE.MeshStandardMaterial({ color: 0x3b4046, roughness: 0.55, metalness: 0.65 });
-    const deckMat = new THREE.MeshStandardMaterial({ color: 0x6c4c2f, roughness: 0.88 });
+    cage.position.set(0, 0, 4.05);
+    const metal = new THREE.MeshStandardMaterial({ color: 0x4d545c, metalness: 0.65, roughness: 0.42 });
+    const floor = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.1, 1.3), metal);
+    floor.position.y = 0.08;
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.1, 1.3), metal);
+    roof.position.y = 2.45;
+    cage.add(floor, roof);
 
-    const deck = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.14, 1.8), deckMat);
-    deck.position.y = 0.07;
-    cage.add(deck);
-    const roof = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.12, 1.8), ironMat);
-    roof.position.y = 2.85;
-    cage.add(roof);
-    const postGeo = new THREE.BoxGeometry(0.1, 2.8, 0.1);
-    for (const px of [-1.02, 1.02]) {
-      for (const pz of [-0.82, 0.82]) {
-        const p = new THREE.Mesh(postGeo, ironMat);
-        p.position.set(px, 1.45, pz);
-        cage.add(p);
+    const barGeo = new THREE.CylinderGeometry(0.03, 0.03, 2.38, 6);
+    for (const bx of [-0.78, 0.78]) {
+      for (const bz of [-0.58, 0.58]) {
+        const b = new THREE.Mesh(barGeo, metal);
+        b.position.set(bx, 1.26, bz);
+        cage.add(b);
       }
     }
-    const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 4.0, 6), ironMat);
-    cable.position.y = 4.85;
+    const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 2.4, 6), metal);
+    cable.position.y = 3.65;
     cage.add(cable);
 
     scene.add(cage);
     this.hoistCage = cage;
   }
 
-  private buildVeins(scene: THREE.Scene): void {
-    const rockBaseMat = new THREE.MeshStandardMaterial({ color: 0x332e2b, roughness: 0.94, flatShading: true });
-    const rackWoodMat = new THREE.MeshStandardMaterial({ color: 0x5c3c22, roughness: 0.88 });
-    const barBgMat = new THREE.MeshBasicMaterial({ color: 0x1a1715 });
+  private buildPassages(scene: THREE.Scene, specs: readonly MinePassageSpec[]): void {
+    const rockWallMat = new THREE.MeshStandardMaterial({ color: 0x38302a, roughness: 0.94, metalness: 0.05 });
+    const floorMat = new THREE.MeshStandardMaterial({ color: 0x26201c, roughness: 0.96, metalness: 0.05 });
+    const timberMat = new THREE.MeshStandardMaterial({ color: 0x674226, roughness: 0.88 });
+    const warnWoodMat = new THREE.MeshStandardMaterial({ color: 0xc98a2c, roughness: 0.7 });
+    const warnRedMat = new THREE.MeshStandardMaterial({ color: 0xb83528, roughness: 0.65 });
 
-    for (const cfg of VEIN_LAYOUT) {
-      const spec = mineMaterialSpec(cfg.id);
-      const group = new THREE.Group();
-      group.position.set(cfg.x, 0, cfg.z);
+    for (let i = 0; i < PASSAGE_LAYOUTS.length; i += 1) {
+      const layout = PASSAGE_LAYOUTS[i];
+      const spec = specs[i];
 
-      // Rock outcrop backing the vein
-      const rockOutcrop = new THREE.Mesh(new THREE.DodecahedronGeometry(1.55, 0), rockBaseMat);
-      rockOutcrop.position.set(-cfg.normalX * 0.25, 1.55, 0);
-      rockOutcrop.scale.set(0.65, 1.15, 1.45);
-      group.add(rockOutcrop);
+      // 1) Blastable rock wall blocking the passage entrance
+      const wallGroup = new THREE.Group();
+      wallGroup.position.set(layout.wallPos[0], 0, layout.wallPos[2]);
+      wallGroup.rotation.y = layout.wallRotY;
 
-      // Primary ore chunks
-      const oreMat = new THREE.MeshStandardMaterial({
-        color: spec.color,
-        roughness: cfg.id === "coal" ? 0.82 : 0.34,
-        metalness: cfg.id === "coal" ? 0.15 : 0.72,
-        emissive: new THREE.Color(spec.color),
-        emissiveIntensity: 0.4,
-        flatShading: true,
-      });
-      const accentMat = new THREE.MeshStandardMaterial({
-        color: spec.accent,
-        roughness: 0.25,
-        metalness: 0.55,
-        emissive: new THREE.Color(spec.accent),
-        emissiveIntensity: 0.7,
-        flatShading: true,
-      });
-
-      const orePositions: [number, number, number, number][] = [
-        [0.42, 1.15, -0.78, 0.36],
-        [0.52, 1.65, -0.22, 0.44],
-        [0.46, 2.15, 0.32, 0.35],
-        [0.50, 1.25, 0.72, 0.38],
-        [0.36, 0.75, 0.08, 0.32],
-        [0.44, 2.45, -0.45, 0.29],
+      const boulderGeo = new THREE.DodecahedronGeometry(0.88, 0);
+      const boulderOffsets: [number, number, number, number][] = [
+        [-0.85, 0.72, 0.06, 1.05],
+        [0.05, 0.85, -0.05, 1.15],
+        [0.88, 0.72, 0.08, 1.02],
+        [-0.68, 1.95, -0.04, 1.08],
+        [0.32, 2.05, 0.06, 1.12],
+        [0.95, 1.88, -0.02, 0.92],
+        [-0.1, 2.95, 0.02, 1.0],
       ];
-      const oreGeo = cfg.id === "gold" ? new THREE.OctahedronGeometry(1, 0) : new THREE.DodecahedronGeometry(1, 0);
-      orePositions.forEach(([ox, oy, oz, sc], i) => {
-        const mesh = new THREE.Mesh(oreGeo, i % 3 === 1 ? accentMat : oreMat);
-        mesh.position.set(cfg.normalX * ox, oy, oz);
-        mesh.scale.set(sc * 0.85, sc * (cfg.id === "gold" ? 1.35 : 1.0), sc);
-        mesh.rotation.set(i * 0.9, i * 1.3, i * 0.5);
-        group.add(mesh);
+      for (const [bx, by, bz, bs] of boulderOffsets) {
+        const b = new THREE.Mesh(boulderGeo, rockWallMat);
+        b.position.set(bx, by, bz);
+        b.scale.set(bs, bs * 0.88, 0.72);
+        b.rotation.set(bx * 0.8, by * 0.5, bz);
+        wallGroup.add(b);
+      }
+
+      // Glowing amber-orange fracture cracks so the player spots blastable walls right away
+      const crackMat = new THREE.MeshStandardMaterial({
+        color: 0xffa840,
+        emissive: 0xe66818,
+        emissiveIntensity: 0.95,
+        roughness: 0.4,
       });
+      const crack1 = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.65, 0.08), crackMat);
+      crack1.position.set(-0.22, 1.35, 0.46);
+      crack1.rotation.z = 0.24;
+      const crack2 = new THREE.Mesh(new THREE.BoxGeometry(0.07, 1.25, 0.08), crackMat);
+      crack2.position.set(0.35, 1.55, 0.46);
+      crack2.rotation.z = -0.32;
+      wallGroup.add(crack1, crack2);
 
-      // Beacon sign above vein + 3D progress bar
-      const signBoard = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.42, 1.56), rackWoodMat);
-      signBoard.position.set(cfg.normalX * 0.52, 3.15, 0);
-      group.add(signBoard);
+      // Crossed warning planks in front of the cracked rock wall
+      const plank1 = new THREE.Mesh(new THREE.BoxGeometry(2.35, 0.18, 0.07), warnWoodMat);
+      plank1.position.set(0, 1.25, 0.55);
+      plank1.rotation.z = 0.18;
+      const plank2 = new THREE.Mesh(new THREE.BoxGeometry(2.35, 0.18, 0.07), warnWoodMat);
+      plank2.position.set(0, 1.25, 0.59);
+      plank2.rotation.z = -0.18;
+      const badge = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.42, 0.08), warnRedMat);
+      badge.position.set(0, 1.25, 0.63);
+      wallGroup.add(plank1, plank2, badge);
 
-      const beaconMat = new THREE.MeshBasicMaterial({ color: spec.accent });
-      const beacon = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.16, 1.36), beaconMat);
-      beacon.position.set(cfg.normalX * 0.6, 3.23, 0);
-      group.add(beacon);
-
-      // 3D Progress bar container (rotated so X axis scales along wall Z)
-      const barHolder = new THREE.Group();
-      barHolder.position.set(cfg.normalX * 0.61, 3.04, 0);
-      barHolder.rotation.y = cfg.normalX > 0 ? Math.PI / 2 : -Math.PI / 2;
-      const barBg = new THREE.Mesh(new THREE.PlaneGeometry(1.34, 0.1), barBgMat);
-      barHolder.add(barBg);
-      const barMat = new THREE.MeshBasicMaterial({ color: spec.accent });
-      const barFill = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 0.075), barMat);
-      barFill.position.z = 0.01;
-      barHolder.add(barFill);
-      group.add(barHolder);
-
-      // Generous invisible raycast hit-box for easy tapping/clicking
-      const hitBox = new THREE.Mesh(
-        new THREE.BoxGeometry(1.4, 3.3, 2.8),
+      // Invisible tap/click hit box for the wall
+      const wallHit = new THREE.Mesh(
+        new THREE.BoxGeometry(3.1, 3.3, 1.2),
         new THREE.MeshBasicMaterial({ visible: false }),
       );
-      hitBox.position.set(cfg.normalX * 0.4, 1.65, 0);
-      hitBox.userData.vein = cfg.id;
-      group.add(hitBox);
-      this.hitMeshes.push(hitBox);
+      wallHit.position.set(0, 1.65, 0.2);
+      wallHit.userData.blastPassage = spec.id;
+      wallGroup.add(wallHit);
+      this.wallHitMeshes.push(wallHit);
+      scene.add(wallGroup);
 
-      scene.add(group);
-      this.veins.set(cfg.id, {
-        id: cfg.id,
-        pos: new THREE.Vector3(cfg.x, 0, cfg.z),
-        normalX: cfg.normalX,
-        group,
-        hitBox,
-        oreMat,
-        accentMat,
-        beaconMat,
-        barFill,
-        barMat,
-        baseEmissive: new THREE.Color(spec.color),
-        progress: 0.15 + Math.random() * 0.25,
-        flash: 0,
-        sparklePhase: Math.random() * Math.PI * 2,
+      // 2) Tunnel & Chamber behind the rock wall (hidden until blasted)
+      const tunnelGroup = new THREE.Group();
+      this.buildTunnelShell(tunnelGroup, layout, rockWallMat, floorMat, timberMat);
+
+      // Lanterns inside tunnel & chamber
+      this.addLantern(tunnelGroup, layout.lanternPos[0], layout.lanternPos[1], layout.lanternPos[2], false);
+      this.addLantern(tunnelGroup, layout.chamberLanternPos[0], layout.chamberLanternPos[1], layout.chamberLanternPos[2], !this.lowGfx);
+
+      // 3) Chamber Feature: Ore Vein OR Crystal/Treasure Cache
+      const featureGroup = new THREE.Group();
+      featureGroup.position.set(layout.featurePos[0], 0, layout.featurePos[2]);
+      const glowMats: THREE.MeshStandardMaterial[] = [];
+      let featureHit: THREE.Mesh | null = null;
+      let featureLight: THREE.PointLight | null = null;
+
+      if (spec.kind === "vein" && spec.material) {
+        const mSpec = mineMaterialSpec(spec.material);
+        const baseCol = new THREE.Color(mSpec.color);
+        const accCol = new THREE.Color(mSpec.accent);
+
+        const rockBack = new THREE.Mesh(new THREE.DodecahedronGeometry(1.15, 0), rockWallMat);
+        rockBack.position.set(0, 1.25, 0);
+        rockBack.scale.set(1.25, 1.15, 0.85);
+        featureGroup.add(rockBack);
+
+        const crystalGeo = new THREE.OctahedronGeometry(0.32, 0);
+        for (let k = 0; k < 9; k += 1) {
+          const mat = new THREE.MeshStandardMaterial({
+            color: k % 2 === 0 ? accCol : baseCol,
+            emissive: accCol,
+            emissiveIntensity: 0.42,
+            roughness: 0.28,
+            metalness: spec.material === "gold" || spec.material === "copper" ? 0.72 : 0.42,
+          });
+          glowMats.push(mat);
+          const c = new THREE.Mesh(crystalGeo, mat);
+          const ang = (k / 9) * Math.PI * 2;
+          c.position.set(
+            Math.cos(ang) * (0.42 + (k % 3) * 0.22),
+            0.72 + (k % 4) * 0.36,
+            Math.sin(ang) * 0.42,
+          );
+          c.scale.set(0.75 + (k % 3) * 0.25, 1.1 + (k % 2) * 0.45, 0.75);
+          c.rotation.set(k * 0.7, ang, k * 0.4);
+          featureGroup.add(c);
+        }
+
+        featureLight = new THREE.PointLight(accCol.getHex(), 1.35, 9.5, 1.6);
+        featureLight.position.set(-layout.dx * 1.1, 1.55, -layout.dz * 1.1);
+        featureGroup.add(featureLight);
+
+        featureHit = new THREE.Mesh(
+          new THREE.SphereGeometry(1.55, 8, 6),
+          new THREE.MeshBasicMaterial({ visible: false }),
+        );
+        featureHit.position.set(0, 1.3, 0);
+        featureHit.userData.mineVein = spec.material;
+        featureHit.userData.veinPassage = spec.id;
+        featureGroup.add(featureHit);
+        this.veinHitMeshes.push(featureHit);
+      } else {
+        // Crystal Grotto / Treasure Cache
+        const crystalCol = spec.deep ? 0x6ce8ff : 0xc07cff;
+        const chestMat = new THREE.MeshStandardMaterial({ color: 0x7c4e24, roughness: 0.78 });
+        const trimMat = new THREE.MeshStandardMaterial({ color: 0xe6b83c, metalness: 0.75, roughness: 0.3 });
+
+        const chest = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.56, 0.62), chestMat);
+        chest.position.set(0, 0.28, 0);
+        const band = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.1, 0.66), trimMat);
+        band.position.set(0, 0.42, 0);
+        featureGroup.add(chest, band);
+
+        const shardGeo = new THREE.ConeGeometry(0.18, 0.95, 5);
+        for (let k = 0; k < 6; k += 1) {
+          const mat = new THREE.MeshStandardMaterial({
+            color: crystalCol,
+            emissive: crystalCol,
+            emissiveIntensity: 0.65,
+            roughness: 0.2,
+            metalness: 0.35,
+          });
+          glowMats.push(mat);
+          const s = new THREE.Mesh(shardGeo, mat);
+          const ang = (k / 6) * Math.PI * 2;
+          s.position.set(Math.cos(ang) * 0.85, 0.45 + (k % 2) * 0.2, Math.sin(ang) * 0.85);
+          s.rotation.set((k % 2 ? 0.2 : -0.2), ang, 0.18);
+          featureGroup.add(s);
+        }
+
+        featureLight = new THREE.PointLight(crystalCol, 1.4, 9.5, 1.6);
+        featureLight.position.set(0, 1.35, 0);
+        featureGroup.add(featureLight);
+      }
+
+      tunnelGroup.add(featureGroup);
+      scene.add(tunnelGroup);
+
+      this.passages.push({
+        spec,
+        layout,
+        wallGroup,
+        wallHit,
+        crackMat,
+        tunnelGroup,
+        featureGroup,
+        featureHit,
+        featureLight,
+        glowMats,
+        pulse: 0,
+        baseScale: 1,
+        discoveredVisual: (this.discoveredMask & (1 << spec.id)) !== 0,
       });
     }
   }
 
+  private buildTunnelShell(
+    parent: THREE.Group,
+    layout: PassageLayout,
+    rockMat: THREE.Material,
+    floorMat: THREE.Material,
+    timberMat: THREE.Material,
+  ): void {
+    const addBoxRoom = (b: Box2D, height: number, openNorth: boolean, openSouth: boolean, openWest: boolean, openEast: boolean) => {
+      const w = b.maxX - b.minX;
+      const d = b.maxZ - b.minZ;
+      const cx = (b.minX + b.maxX) / 2;
+      const cz = (b.minZ + b.maxZ) / 2;
+
+      const floor = new THREE.Mesh(new THREE.PlaneGeometry(w + 0.4, d + 0.4), floorMat);
+      floor.rotation.x = -Math.PI / 2;
+      floor.position.set(cx, 0.004, cz);
+      parent.add(floor);
+
+      const ceil = new THREE.Mesh(new THREE.PlaneGeometry(w + 0.4, d + 0.4), rockMat);
+      ceil.rotation.x = Math.PI / 2;
+      ceil.position.set(cx, height, cz);
+      parent.add(ceil);
+
+      const wallThick = 0.55;
+      if (!openNorth) {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(w + wallThick, height + 0.2, wallThick), rockMat);
+        m.position.set(cx, height / 2, b.minZ - wallThick / 2);
+        parent.add(m);
+      }
+      if (!openSouth) {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(w + wallThick, height + 0.2, wallThick), rockMat);
+        m.position.set(cx, height / 2, b.maxZ + wallThick / 2);
+        parent.add(m);
+      }
+      if (!openWest) {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(wallThick, height + 0.2, d + wallThick), rockMat);
+        m.position.set(b.minX - wallThick / 2, height / 2, cz);
+        parent.add(m);
+      }
+      if (!openEast) {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(wallThick, height + 0.2, d + wallThick), rockMat);
+        m.position.set(b.maxX + wallThick / 2, height / 2, cz);
+        parent.add(m);
+      }
+    };
+
+    const isZ = layout.dz !== 0;
+    const hasChild = layout.id === 0 || layout.id === 1 || layout.id === 2;
+
+    // Corridor: open on its two ends along movement axis
+    addBoxRoom(layout.corridor, 3.35, isZ, isZ, !isZ, !isZ);
+
+    // Chamber: open toward corridor, and if it has a deep child passage, open on the far wall (blocked by child's blastable rock wall until blasted)
+    const openN = (layout.dz === 1) || (hasChild && layout.dz === -1);
+    const openS = (layout.dz === -1) || (hasChild && layout.dz === 1);
+    const openW = (layout.dx === 1) || (hasChild && layout.dx === -1);
+    const openE = (layout.dx === -1) || (hasChild && layout.dx === 1);
+    addBoxRoom(layout.chamber, 4.1, openN, openS, openW, openE);
+
+    // Timber arch inside the corridor
+    const ccx = (layout.corridor.minX + layout.corridor.maxX) / 2;
+    const ccz = (layout.corridor.minZ + layout.corridor.maxZ) / 2;
+    this.addTimberArch(parent, ccx, ccz, isZ ? 0 : Math.PI / 2, 3.1, 3.25, timberMat);
+  }
+
+  private buildDynamiteProp(scene: THREE.Scene): void {
+    const g = new THREE.Group();
+    g.visible = false;
+    const redMat = new THREE.MeshStandardMaterial({ color: 0xd42c24, roughness: 0.55 });
+    const bandMat = new THREE.MeshStandardMaterial({ color: 0x22201e, roughness: 0.8 });
+    const stickGeo = new THREE.CylinderGeometry(0.055, 0.055, 0.46, 8);
+    for (const [sx, sz] of [[-0.06, 0], [0.06, 0], [0, 0.07]]) {
+      const s = new THREE.Mesh(stickGeo, redMat);
+      s.position.set(sx, 0, sz);
+      g.add(s);
+    }
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.125, 0.125, 0.08, 10), bandMat);
+    g.add(band);
+
+    const sparkLight = new THREE.PointLight(0xffaa33, 2.2, 6.5, 1.5);
+    sparkLight.position.set(0, 0.28, 0.06);
+    g.add(sparkLight);
+    this.dynamiteSparkLight = sparkLight;
+
+    scene.add(g);
+    this.dynamiteGroup = g;
+  }
+
   private buildMiners(scene: THREE.Scene, count: number): void {
-    const shirtColors = [0xc96c3a, 0x4f7fa3, 0x6b8e55, 0xb57c3a, 0x7b6399, 0xa85858];
-    const overallMat = new THREE.MeshStandardMaterial({ color: 0x2f435a, roughness: 0.85 });
-    const bootMat = new THREE.MeshStandardMaterial({ color: 0x2a211b, roughness: 0.9 });
-    const skinMat = new THREE.MeshStandardMaterial({ color: 0xe6b994, roughness: 0.78 });
-    const helmetMat = new THREE.MeshStandardMaterial({ color: 0xf4c531, roughness: 0.35, metalness: 0.12 });
-    const headlampMat = new THREE.MeshBasicMaterial({ color: 0xfff5c2 });
-    const handleMat = new THREE.MeshStandardMaterial({ color: 0x7a4e2a, roughness: 0.85 });
-    const steelMat = new THREE.MeshStandardMaterial({ color: 0xbac4ce, roughness: 0.32, metalness: 0.8 });
+    const bodyMat = new THREE.MeshStandardMaterial({ color: 0x3b5878, roughness: 0.8 });
+    const pantsMat = new THREE.MeshStandardMaterial({ color: 0x2c343d, roughness: 0.88 });
+    const skinMat = new THREE.MeshStandardMaterial({ color: 0xe6b896, roughness: 0.72 });
+    const helmetMat = new THREE.MeshStandardMaterial({ color: 0xf0be32, roughness: 0.42, metalness: 0.15 });
+    const lampMat = new THREE.MeshStandardMaterial({ color: 0xfff2c0, emissive: 0xffd270, emissiveIntensity: 1.5 });
+    const woodMat = new THREE.MeshStandardMaterial({ color: 0x7a4e26, roughness: 0.85 });
+    const steelMat = new THREE.MeshStandardMaterial({ color: 0xaab6c4, metalness: 0.78, roughness: 0.28 });
 
     for (let i = 0; i < count; i += 1) {
       const g = new THREE.Group();
-      const shirtMat = new THREE.MeshStandardMaterial({ color: shirtColors[i % shirtColors.length], roughness: 0.82 });
-
-      // Boots & legs
-      for (const lx of [-0.12, 0.12]) {
-        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.56, 0.18), overallMat);
-        leg.position.set(lx, 0.38, 0);
-        g.add(leg);
-        const boot = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.14, 0.24), bootMat);
-        boot.position.set(lx, 0.07, 0.03);
-        g.add(boot);
-      }
-
-      // Torso
-      const torso = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.56, 0.26), shirtMat);
-      torso.position.set(0, 0.92, 0);
+      const torso = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.56, 0.26), bodyMat);
+      torso.position.y = 0.96;
       g.add(torso);
-      const bib = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.36, 0.28), overallMat);
-      bib.position.set(0, 0.84, 0);
-      g.add(bib);
 
-      // Head + yellow hardhat + headlamp
-      const head = new THREE.Group();
-      head.position.set(0, 1.38, 0);
-      const skull = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.3, 0.3), skinMat);
-      head.add(skull);
-      const dome = new THREE.Mesh(new THREE.SphereGeometry(0.21, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.55), helmetMat);
-      dome.position.y = 0.08;
-      head.add(dome);
-      const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.23, 0.23, 0.04, 10), helmetMat);
-      brim.position.y = 0.11;
-      head.add(brim);
-      const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.08, 0.06), headlampMat);
-      lamp.position.set(0, 0.17, 0.19);
-      head.add(lamp);
-      g.add(head);
+      const legGeo = new THREE.BoxGeometry(0.15, 0.58, 0.18);
+      const leftLeg = new THREE.Mesh(legGeo, pantsMat);
+      leftLeg.position.set(-0.11, 0.34, 0);
+      const rightLeg = new THREE.Mesh(legGeo, pantsMat);
+      rightLeg.position.set(0.11, 0.34, 0);
+      g.add(leftLeg, rightLeg);
 
-      // Left arm
-      const leftArm = new THREE.Group();
-      leftArm.position.set(-0.29, 1.12, 0);
-      const lMesh = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.48, 0.13), shirtMat);
-      lMesh.position.y = -0.2;
-      leftArm.add(lMesh);
-      g.add(leftArm);
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.17, 10, 8), skinMat);
+      head.position.y = 1.42;
+      const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.19, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.58), helmetMat);
+      helmet.position.y = 1.45;
+      const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.06, 0.06), lampMat);
+      lamp.position.set(0, 1.5, 0.18);
+      g.add(head, helmet, lamp);
 
-      // Right arm + pickaxe
       const rightArm = new THREE.Group();
-      rightArm.position.set(0.29, 1.12, 0);
-      const rMesh = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.48, 0.13), shirtMat);
-      rMesh.position.y = -0.2;
-      rightArm.add(rMesh);
+      rightArm.position.set(0.28, 1.15, 0.02);
+      const armMesh = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.44, 0.14), bodyMat);
+      armMesh.position.y = -0.18;
+      rightArm.add(armMesh);
 
-      const pick = new THREE.Group();
-      pick.position.set(0, -0.4, 0.08);
-      pick.rotation.x = Math.PI * 0.42;
-      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.032, 0.78, 6), handleMat);
-      shaft.position.y = 0.22;
-      pick.add(shaft);
-      const headBar = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.09, 0.56), steelMat);
-      headBar.position.y = 0.56;
-      pick.add(headBar);
-      rightArm.add(pick);
+      const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.72, 6), woodMat);
+      handle.position.set(0, -0.34, 0.26);
+      handle.rotation.x = Math.PI / 2.2;
+      const pickHead = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.06, 0.38), steelMat);
+      pickHead.position.set(0, -0.38, 0.58);
+      rightArm.add(handle, pickHead);
       g.add(rightArm);
 
+      // Idle standby position in hub until veins are discovered
+      const standbyX = -2.2 + (i % 3) * 2.1;
+      const standbyZ = 2.6 - Math.floor(i / 3) * 1.4;
+      g.position.set(standbyX, 0, standbyZ);
       scene.add(g);
+
       this.miners.push({
         group: g,
         rightArm,
-        leftArm,
-        head,
-        vein: null,
-        slotIndex: i,
-        targetPos: new THREE.Vector3(0, 0, 0),
-        pos: new THREE.Vector3(0, 0, 0),
-        yaw: 0,
-        swingPhase: i * 1.45,
-        swingSpeed: 3.7 + (i % 3) * 0.45,
-        prevCycle: 0,
+        leftLeg,
+        rightLeg,
+        assignedPassage: -1,
+        homePos: new THREE.Vector3(standbyX, 0, standbyZ),
+        targetPos: new THREE.Vector3(standbyX, 0, standbyZ),
+        phase: i * 1.35,
+        swingSpeed: 2.9 + (i % 3) * 0.35,
+        lastHitCycle: 0,
       });
     }
   }
 
   private buildFirstPersonPickaxe(camera: THREE.PerspectiveCamera): void {
     const pivot = new THREE.Group();
-    pivot.position.set(0.36, -0.34, -0.58);
+    pivot.position.set(0.46, -0.36, -0.58);
+    pivot.rotation.set(-0.22, -0.35, 0.12);
 
-    const handleMat = new THREE.MeshStandardMaterial({ color: 0x85542d, roughness: 0.78 });
-    const wrapMat = new THREE.MeshStandardMaterial({ color: 0x3f2b1b, roughness: 0.9 });
-    const steelMat = new THREE.MeshStandardMaterial({ color: 0xd0d9e3, roughness: 0.28, metalness: 0.85 });
-
-    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.026, 0.62, 8), handleMat);
-    shaft.position.y = 0.14;
-    pivot.add(shaft);
-
-    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.027, 0.028, 0.16, 8), wrapMat);
-    grip.position.y = -0.08;
-    pivot.add(grip);
-
-    const collar = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.08, 0.09), steelMat);
-    collar.position.y = 0.42;
-    pivot.add(collar);
-
-    const tipFront = new THREE.Mesh(new THREE.ConeGeometry(0.036, 0.24, 5), steelMat);
-    tipFront.position.set(0, 0.41, -0.15);
-    tipFront.rotation.x = -Math.PI * 0.56;
-    pivot.add(tipFront);
-
-    const tipBack = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.055, 0.16), steelMat);
-    tipBack.position.set(0, 0.42, 0.11);
-    tipBack.rotation.x = 0.14;
-    pivot.add(tipBack);
-
+    const handle = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.022, 0.026, 0.62, 8),
+      new THREE.MeshStandardMaterial({ color: 0x7c4e24, roughness: 0.85 }),
+    );
+    handle.position.y = 0.24;
+    const head = new THREE.Mesh(
+      new THREE.BoxGeometry(0.05, 0.07, 0.36),
+      new THREE.MeshStandardMaterial({ color: 0xc8d4e0, metalness: 0.82, roughness: 0.24 }),
+    );
+    head.position.set(0, 0.52, -0.02);
+    pivot.add(handle, head);
     camera.add(pivot);
     this.pickPivot = pivot;
   }
 
-  private buildSparkPool(): void {
-    this.sparkGeo = new THREE.BoxGeometry(0.07, 0.07, 0.07);
-    this.sparkMats = [
-      new THREE.MeshBasicMaterial({ color: 0xffde6a }),
-      new THREE.MeshBasicMaterial({ color: 0xff9b3d }),
-      new THREE.MeshBasicMaterial({ color: 0xffffff }),
-    ];
+  private buildParticlePools(scene: THREE.Scene): void {
+    this.sparkGeo = new THREE.BoxGeometry(0.06, 0.06, 0.06);
+    this.sparkMats = MINE_MATERIALS.map((m) => new THREE.MeshBasicMaterial({ color: m.accent }));
+    this.sparks = [];
+    for (let i = 0; i < 48; i += 1) {
+      const mesh = new THREE.Mesh(this.sparkGeo, this.sparkMats[i % this.sparkMats.length]);
+      mesh.visible = false;
+      scene.add(mesh);
+      this.sparks.push({ mesh, vx: 0, vy: 0, vz: 0, life: 0, maxLife: 0.5, spin: 0 });
+    }
+
+    this.rockDebrisGeo = new THREE.DodecahedronGeometry(0.18, 0);
+    this.rockDebrisMat = new THREE.MeshStandardMaterial({ color: 0x453b34, roughness: 0.92 });
+    this.debris = [];
+    for (let i = 0; i < 36; i += 1) {
+      const mesh = new THREE.Mesh(this.rockDebrisGeo, this.rockDebrisMat);
+      mesh.visible = false;
+      scene.add(mesh);
+      this.debris.push({ mesh, vx: 0, vy: 0, vz: 0, life: 0, maxLife: 1.1, spin: 0 });
+    }
   }
 
-  private spawnSparks(origin: THREE.Vector3, normalX: number, accentHex: string, count: number, bright: boolean): void {
-    if (!this.scene || !this.sparkGeo) return;
-    // Cap total active sparks for smooth mobile framerate
-    if (this.sparks.length > 55) return;
-    for (let i = 0; i < count; i += 1) {
-      const owned = bright && i % 3 === 0 ? new THREE.MeshBasicMaterial({ color: accentHex }) : undefined;
-      const mat = owned ?? this.sparkMats[i % this.sparkMats.length];
-      const mesh = new THREE.Mesh(this.sparkGeo, mat);
-      mesh.position.copy(origin);
-      this.scene.add(mesh);
-      const speed = (bright ? 2.6 : 1.7) + Math.random() * (bright ? 2.4 : 1.4);
-      const vel = new THREE.Vector3(
-        normalX * (0.6 + Math.random() * 0.9) * speed,
-        (0.55 + Math.random() * 0.95) * speed,
-        (Math.random() - 0.5) * 1.6 * speed,
-      );
-      const maxLife = 0.34 + Math.random() * 0.32;
-      this.sparks.push({ mesh, vel, life: maxLife, maxLife, ownedMat: owned });
+  private syncPassageVisibility(): void {
+    for (const p of this.passages) {
+      const bit = 1 << p.spec.id;
+      const blasted = (this.blastedMask & bit) !== 0;
+      const parentOpen = p.layout.parent < 0 || (this.blastedMask & (1 << p.layout.parent)) !== 0;
+      p.wallGroup.visible = !blasted && parentOpen;
+      p.tunnelGroup.visible = blasted;
     }
   }
 
   private assignMinersToActiveVeins(snap: boolean): void {
-    const active = this.activeMats;
-    const perVeinCount = new Map<MineMaterial, number>();
-    this.miners.forEach((miner, idx) => {
-      if (active.length === 0) {
-        miner.vein = null;
-        const standbyX = idx % 2 === 0 ? -2.2 : 2.2;
-        const standbyZ = -2.2 + Math.floor(idx / 2) * 2.0;
-        miner.targetPos.set(standbyX, 0, standbyZ);
-        if (snap) {
-          miner.pos.copy(miner.targetPos);
-          miner.group.position.copy(miner.pos);
-        }
-        return;
+    // Collect all discovered vein passages whose material is currently active
+    const activePassages: PassageRuntime[] = [];
+    for (const p of this.passages) {
+      if (p.spec.kind !== "vein" || !p.spec.material) continue;
+      if ((this.discoveredMask & (1 << p.spec.id)) === 0) continue;
+      if (!this.activeMats.includes(p.spec.material)) continue;
+      activePassages.push(p);
+    }
+
+    for (let i = 0; i < this.miners.length; i += 1) {
+      const m = this.miners[i];
+      if (activePassages.length === 0) {
+        m.assignedPassage = -1;
+        m.targetPos.copy(m.homePos);
+        if (snap) m.group.position.copy(m.homePos);
+        continue;
       }
-      const mat = active[idx % active.length];
-      const slot = perVeinCount.get(mat) ?? 0;
-      perVeinCount.set(mat, slot + 1);
-      miner.vein = mat;
-      const vein = this.veins.get(mat);
-      if (vein) {
-        const zOff = (slot === 0 ? -0.45 : slot === 1 ? 0.55 : (slot - 1) * 0.65);
-        miner.targetPos.set(vein.pos.x + vein.normalX * 1.48, 0, vein.pos.z + zOff);
-        if (snap) {
-          miner.pos.copy(miner.targetPos);
-          miner.group.position.copy(miner.pos);
-        }
+      const p = activePassages[i % activePassages.length];
+      m.assignedPassage = p.spec.id;
+      const [fx, , fz] = p.layout.featurePos;
+      const sideSlot = Math.floor(i / activePassages.length) - 0.5;
+      const tx = fx - p.layout.dx * 1.85 + (p.layout.dz !== 0 ? sideSlot * 1.05 : 0);
+      const tz = fz - p.layout.dz * 1.85 + (p.layout.dx !== 0 ? sideSlot * 1.05 : 0);
+      m.targetPos.set(tx, 0, tz);
+      if (snap) m.group.position.set(tx, 0, tz);
+    }
+  }
+
+  // ------------------------------------------------------------------ Frame Updates
+
+  private updateAmbientAnimation(dt: number): void {
+    if (this.headlamp) {
+      this.headlamp.intensity = 2.55 + Math.sin(this.time * 7.3) * 0.1 + Math.sin(this.time * 17.1) * 0.05;
+    }
+
+    for (const l of this.lanterns) {
+      l.pivot.rotation.z = Math.sin(this.time * 1.65 + l.phase) * 0.055;
+      if (l.light) {
+        l.light.intensity = l.baseIntensity * (0.93 + Math.sin(this.time * 6.4 + l.phase) * 0.07);
       }
-    });
+    }
+
+    if (this.cartGroup) {
+      const prevX = this.cartGroup.position.x;
+      const nextX = Math.sin(this.time * 0.36) * 2.5;
+      this.cartGroup.position.x = nextX;
+      const delta = (nextX - prevX) / 0.15;
+      for (const w of this.cartWheels) w.rotation.z -= delta;
+    }
+
+    if (this.hoistCage) {
+      this.hoistCage.position.y = Math.sin(this.time * 0.7) * 0.06;
+    }
+
+    // Pulse cracks on unblasted walls & glow on discovered veins
+    for (const p of this.passages) {
+      if (p.wallGroup.visible) {
+        p.crackMat.emissiveIntensity = 0.75 + Math.sin(this.time * 3.2 + p.spec.id) * 0.35;
+      }
+      if (p.pulse > 0) p.pulse = Math.max(0, p.pulse - dt * 2.8);
+      if (p.tunnelGroup.visible) {
+        const discovered = (this.discoveredMask & (1 << p.spec.id)) !== 0;
+        const active = p.spec.kind === "vein" && p.spec.material ? this.activeMats.includes(p.spec.material) : false;
+        const glow = (discovered ? (active ? 0.65 : 0.32) : 0.48) + p.pulse * 0.9 + Math.sin(this.time * 2.8 + p.spec.id) * 0.08;
+        for (const gm of p.glowMats) gm.emissiveIntensity = glow;
+        if (p.featureLight) p.featureLight.intensity = (active ? 1.65 : 1.05) + p.pulse * 1.4;
+      }
+    }
+
+    if (this.shakeAmt > 0) this.shakeAmt = Math.max(0, this.shakeAmt - dt * 0.95);
+    if (this.comboTimer > 0) {
+      this.comboTimer -= dt;
+      if (this.comboTimer <= 0) this.combo = 0;
+    }
+    if (this.assistFlash > 0) this.assistFlash = Math.max(0, this.assistFlash - dt);
+  }
+
+  private updateAutoMining(dt: number): void {
+    if (this.activeMats.length === 0) return;
+    const share = 1 / Math.pow(this.activeMats.length, 0.72);
+    const shaftMult = this.deepShaft ? 1.25 : 1;
+    const workerFactor = Math.max(0.7, this.workerCount * 0.55);
+
+    for (const mat of this.activeMats) {
+      const veins = this.discoveredVeinCount(mat);
+      if (veins <= 0) continue;
+      const spec = mineMaterialSpec(mat);
+      const veinSpeed = 1 + (veins - 1) * 0.35;
+      const rate = (workerFactor * share * shaftMult * veinSpeed) / spec.cycleSec;
+      const next = (this.matProgress.get(mat) ?? 0) + rate * dt;
+      if (next >= 1) {
+        this.matProgress.set(mat, next - 1);
+        this.hooks?.onHarvest(mat, false);
+      } else {
+        this.matProgress.set(mat, next);
+      }
+    }
+  }
+
+  private updateMiners(dt: number): void {
+    for (const m of this.miners) {
+      const dx = m.targetPos.x - m.group.position.x;
+      const dz = m.targetPos.z - m.group.position.z;
+      const dist = Math.hypot(dx, dz);
+
+      if (dist > 0.14) {
+        const step = Math.min(dist, 2.8 * dt);
+        m.group.position.x += (dx / dist) * step;
+        m.group.position.z += (dz / dist) * step;
+        m.group.rotation.y = Math.atan2(dx, dz);
+        const stride = Math.sin(this.time * 8 + m.phase) * 0.42;
+        m.leftLeg.rotation.x = stride;
+        m.rightLeg.rotation.x = -stride;
+        m.rightArm.rotation.x = -0.25;
+      } else if (m.assignedPassage >= 0) {
+        const p = this.passages[m.assignedPassage];
+        if (p) {
+          const [fx, , fz] = p.layout.featurePos;
+          m.group.rotation.y = Math.atan2(fx - m.group.position.x, fz - m.group.position.z);
+        }
+        m.leftLeg.rotation.x = 0;
+        m.rightLeg.rotation.x = 0;
+        const cycle = this.time * m.swingSpeed + m.phase;
+        m.rightArm.rotation.x = -1.25 + Math.sin(cycle) * 0.95;
+
+        const hitIdx = Math.floor((cycle + Math.PI * 0.5) / (Math.PI * 2));
+        if (hitIdx !== m.lastHitCycle && p?.spec.material) {
+          m.lastHitCycle = hitIdx;
+          const [fx, , fz] = p.layout.featurePos;
+          this.emitSparks(fx, 1.25, fz, p.spec.material, 2);
+        }
+      } else {
+        m.leftLeg.rotation.x = 0;
+        m.rightLeg.rotation.x = 0;
+        m.rightArm.rotation.x = -0.15 + Math.sin(this.time * 1.4 + m.phase) * 0.08;
+      }
+    }
+  }
+
+  private updatePickaxe(dt: number): void {
+    if (!this.pickPivot) return;
+    if (this.pickSwing > 0) {
+      this.pickSwing = Math.max(0, this.pickSwing - dt * 3.8);
+      const s = Math.sin(this.pickSwing * Math.PI);
+      this.pickPivot.rotation.set(-0.22 - s * 1.15 * this.pickSwingPower, -0.35 + s * 0.28, 0.12 + s * 0.18);
+      this.pickPivot.position.set(0.46 - s * 0.14, -0.36 - s * 0.06, -0.58 - s * 0.14);
+    } else {
+      const idle = Math.sin(this.time * 2.2) * 0.015;
+      this.pickPivot.rotation.set(-0.22 + idle, -0.35, 0.12);
+      this.pickPivot.position.set(0.46, -0.36 + idle, -0.58);
+    }
+  }
+
+  private emitSparks(x: number, y: number, z: number, mat: MineMaterial, count: number): void {
+    const matIdx = Math.max(0, MINE_MATERIALS.findIndex((m) => m.id === mat));
+    const sparkMat = this.sparkMats[matIdx] ?? this.sparkMats[0];
+    if (!sparkMat) return;
+    let spawned = 0;
+    for (const s of this.sparks) {
+      if (s.life > 0) continue;
+      s.mesh.material = sparkMat;
+      s.mesh.position.set(x + (Math.random() - 0.5) * 0.4, y + (Math.random() - 0.5) * 0.35, z + (Math.random() - 0.5) * 0.4);
+      s.vx = (Math.random() - 0.5) * 4.2;
+      s.vy = 1.4 + Math.random() * 2.8;
+      s.vz = (Math.random() - 0.5) * 4.2;
+      s.maxLife = 0.35 + Math.random() * 0.35;
+      s.life = s.maxLife;
+      s.spin = (Math.random() - 0.5) * 10;
+      s.mesh.visible = true;
+      s.mesh.scale.setScalar(1);
+      spawned += 1;
+      if (spawned >= count) break;
+    }
+  }
+
+  private emitBlastDebris(x: number, y: number, z: number, outX: number, outZ: number): void {
+    for (const d of this.debris) {
+      d.mesh.position.set(
+        x + (Math.random() - 0.5) * 2.2,
+        y + (Math.random() - 0.4) * 1.6,
+        z + (Math.random() - 0.5) * 2.2,
+      );
+      d.vx = outX * (3.2 + Math.random() * 5.2) + (Math.random() - 0.5) * 4.4;
+      d.vy = 1.8 + Math.random() * 4.2;
+      d.vz = outZ * (3.2 + Math.random() * 5.2) + (Math.random() - 0.5) * 4.4;
+      d.maxLife = 0.85 + Math.random() * 0.65;
+      d.life = d.maxLife;
+      d.spin = (Math.random() - 0.5) * 9;
+      d.mesh.visible = true;
+      d.mesh.scale.setScalar(0.65 + Math.random() * 0.9);
+    }
+  }
+
+  private updateParticles(dt: number): void {
+    for (const s of this.sparks) {
+      if (s.life <= 0) continue;
+      s.life -= dt;
+      if (s.life <= 0) {
+        s.mesh.visible = false;
+        continue;
+      }
+      s.vy -= 9.5 * dt;
+      s.mesh.position.x += s.vx * dt;
+      s.mesh.position.y = Math.max(0.05, s.mesh.position.y + s.vy * dt);
+      s.mesh.position.z += s.vz * dt;
+      s.mesh.scale.setScalar(Math.max(0.15, s.life / s.maxLife));
+    }
+    for (const d of this.debris) {
+      if (d.life <= 0) continue;
+      d.life -= dt;
+      if (d.life <= 0) {
+        d.mesh.visible = false;
+        continue;
+      }
+      d.vy -= 11.5 * dt;
+      d.mesh.position.x += d.vx * dt;
+      d.mesh.position.y = Math.max(0.12, d.mesh.position.y + d.vy * dt);
+      d.mesh.position.z += d.vz * dt;
+      d.mesh.rotation.x += d.spin * dt;
+      d.mesh.rotation.y += d.spin * 0.7 * dt;
+      const t = Math.min(1, d.life / 0.25);
+      d.mesh.scale.setScalar(Math.max(0.05, t));
+    }
   }
 }

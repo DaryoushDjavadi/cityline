@@ -175,7 +175,7 @@ export type Command =
   | { type: "hire"; workplace: number; home: number; slot: number }
   | { type: "trade"; index: number; deal: string }
   | { type: "farm"; index: number; action: "livestock" | "wheat" | "irrigation" | "silo" }
-  | { type: "mine"; index: number; action: "shaft" | "furnace" | "foundry" | "smelt" | "toggleMat" | "harvest"; material?: "iron" | "coal" | "copper" | "gold" }
+  | { type: "mine"; index: number; action: "shaft" | "furnace" | "foundry" | "smelt" | "toggleMat" | "harvest" | "blast" | "discover"; material?: "iron" | "coal" | "copper" | "gold"; passage?: number }
   | { type: "lumber"; index: number; action: "sawmill" | "nursery" | "timberyard" | "sell" }
   | { type: "logistics"; index: number; action: "hire" | "fire" }
   | { type: "construction"; index: number; action: "hire" | "fire" }

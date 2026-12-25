@@ -5,7 +5,7 @@ import { claimGoals } from "./goals.ts";
 import { applyBoost, cloneProgress, stepProgress } from "./progress.ts";
 import { cellBudget, isLink, isRoad } from "./city.ts";
 import { farmStatus } from "./farm.ts";
-import { MINE_FURNACE, ORE_PER_WORKER, ORE_STOCK_MAX, STEEL_STOCK_MAX, mineMaterialIncomeMult, mineMaterialShare, mineMaterials, mineStatus } from "./mine.ts";
+import { MINE_FURNACE, ORE_PER_WORKER, ORE_STOCK_MAX, STEEL_STOCK_MAX, mineMaterialIncomeMult, mineMaterialShare, mineMaterials, mineStatus, mineVeinBonusMult, mineVeinCount } from "./mine.ts";
 import { WOOD_PER_WORKER, WOOD_STOCK_MAX, hasSawmillNear, lumberStatus } from "./lumber.ts";
 import { isSupplyBoosted, logisticsDriverUpkeep, stepLogistics, SUPPLY_INCOME_BOOST } from "./logistics.ts";
 import { stepWildlife } from "./wildlife.ts";
@@ -448,7 +448,8 @@ export function mineOreYield(city: CityState, index: number, workers: number): n
   const bits = city.utility[index] & (POWER_BIT | WATER_BIT);
   const utility = bits === (POWER_BIT | WATER_BIT) ? 1 : bits === 0 ? 0.35 : 0.65;
   const mine = mineStatus(city, index);
-  const mult = mine?.yieldMult ?? 1;
+  const veinMult = mineVeinBonusMult(mineVeinCount(city, index, "iron"));
+  const mult = (mine?.yieldMult ?? 1) * veinMult;
   return Math.max(0, Math.round(workers * ORE_PER_WORKER * utility * (cellBudget(city, index) / 100) * mult * share));
 }
 

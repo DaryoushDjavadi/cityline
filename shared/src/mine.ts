@@ -1,5 +1,8 @@
 import type { CityState } from "./types.ts";
 import { Zone } from "./types.ts";
+import { ensureProgress, type MineCellExplore, type MineExplorationState } from "./progressState.ts";
+
+export type { MineCellExplore, MineExplorationState };
 
 /** Stored in city.skills on Mine cells (residential uses bits 0–2, farm uses 3–5). */
 export const MINE_SHAFT = 0b1000;
@@ -133,7 +136,7 @@ export function smeltAtMine(city: CityState, index: number): number {
 }
 
 /** 0.186: 4 parallel underground mine materials stored in unused city.skills bits on Zone.Mine cells.
- * Bit 6 (NO_IRON) is inverted so existing saves & newly placed mines (bits=0) default to Iron ON. */
+ * Bit 6 (NO_IRON) is inverted so Iron is enabled automatically as soon as the first Iron vein is discovered. */
 export const MINE_MAT_COAL = 0b0000_0001;
 export const MINE_MAT_COPPER = 0b0000_0010;
 export const MINE_MAT_GOLD = 0b0000_0100;
@@ -233,15 +236,11 @@ export function mineMaterialActive(bits: number, mat: MineMaterial): boolean {
   return (bits & MINE_MAT_GOLD) !== 0;
 }
 
-export function mineMaterials(city: CityState, index: number): MineMaterial[] {
-  if (city.zones[index] !== Zone.Mine || city.levels[index] <= 0) return [];
-  const bits = city.skills[index];
-  const out: MineMaterial[] = [];
-  if (mineMaterialActive(bits, "iron")) out.push("iron");
-  if (mineMaterialActive(bits, "coal")) out.push("coal");
-  if (mineMaterialActive(bits, "copper")) out.push("copper");
-  if (mineMaterialActive(bits, "gold")) out.push("gold");
-  return out;
+export function enableMineMaterialBit(bits: number, mat: MineMaterial): number {
+  if (mat === "iron") return bits & ~MINE_MAT_NO_IRON;
+  if (mat === "coal") return bits | MINE_MAT_COAL;
+  if (mat === "copper") return bits | MINE_MAT_COPPER;
+  return bits | MINE_MAT_GOLD;
 }
 
 export function toggleMineMaterialBits(bits: number, mat: MineMaterial): number {
@@ -251,6 +250,279 @@ export function toggleMineMaterialBits(bits: number, mat: MineMaterial): number 
   return bits ^ MINE_MAT_GOLD;
 }
 
+// ------------------------------------------------------------------ 0.192 Walkable Mine Exploration & Blasting
+
+export const MINE_PASSAGE_COUNT = 8;
+export const MINE_BLAST_COST_PRIMARY = 150;
+export const MINE_BLAST_COST_DEEP = 250;
+
+export interface MinePassageMeta {
+  id: number;
+  label: string;
+  /** Parent passage id (-1 = opens directly from the central start chamber). */
+  parent: number;
+  deep: boolean;
+}
+
+export const MINE_PASSAGE_META: readonly MinePassageMeta[] = [
+  { id: 0, label: "Nord-Stollen", parent: -1, deep: false },
+  { id: 1, label: "West-Stollen", parent: -1, deep: false },
+  { id: 2, label: "Ost-Stollen", parent: -1, deep: false },
+  { id: 3, label: "Südwest-Stollen", parent: -1, deep: false },
+  { id: 4, label: "Südost-Stollen", parent: -1, deep: false },
+  { id: 5, label: "Tiefer Nord-Schacht", parent: 0, deep: true },
+  { id: 6, label: "Tiefer West-Stollen", parent: 1, deep: true },
+  { id: 7, label: "Tiefer Ost-Stollen", parent: 2, deep: true },
+] as const;
+
+export interface MinePassageSpec extends MinePassageMeta {
+  kind: "vein" | "cache";
+  material?: MineMaterial;
+  cacheFunds?: number;
+  cacheLabel?: string;
+}
+
+function hashStep(state: number): number {
+  let x = state | 0;
+  x ^= x << 13;
+  x ^= x >>> 17;
+  x ^= x << 5;
+  return x >>> 0;
+}
+
+function seededShuffle<T>(items: T[], seed: number): T[] {
+  const out = [...items];
+  let s = (seed >>> 0) || 0x9e3779b9;
+  for (let i = out.length - 1; i > 0; i -= 1) {
+    s = hashStep(s);
+    const j = s % (i + 1);
+    const tmp = out[i];
+    out[i] = out[j];
+    out[j] = tmp;
+  }
+  return out;
+}
+
+/**
+ * Deterministic tunnel contents for one mine cell, derived from city seed & cell index.
+ * Primary 5 passages always hold 2× Eisen, 1× Kohle, 1× Kupfer, 1× Kristall-Grotte.
+ * Deep 3 passages always hold 1× Eisen (3rd Eisen vein!), 1× Gold & Edelsteine, 1× Edelstein-Kammer.
+ */
+export function minePassages(city: CityState, index: number): MinePassageSpec[] {
+  const baseSeed = ((city.gen?.seed ?? 1337) ^ Math.imul(index + 17, 0x9e3779b1)) >>> 0;
+  const primaryPool: Array<{ kind: "vein"; material: MineMaterial } | { kind: "cache"; cacheFunds: number; cacheLabel: string }> = [
+    { kind: "vein", material: "iron" },
+    { kind: "vein", material: "iron" },
+    { kind: "vein", material: "coal" },
+    { kind: "vein", material: "copper" },
+    { kind: "cache", cacheFunds: 240, cacheLabel: "Kristall-Grotte" },
+  ];
+  const deepPool: Array<{ kind: "vein"; material: MineMaterial } | { kind: "cache"; cacheFunds: number; cacheLabel: string }> = [
+    { kind: "vein", material: "iron" },
+    { kind: "vein", material: "gold" },
+    { kind: "cache", cacheFunds: 450, cacheLabel: "Edelstein-Kammer" },
+  ];
+  const primary = seededShuffle(primaryPool, baseSeed ^ 0x13579bdf);
+  const deep = seededShuffle(deepPool, baseSeed ^ 0x2468ace0);
+
+  return MINE_PASSAGE_META.map((meta, i) => {
+    const reward = i < 5 ? primary[i] : deep[i - 5];
+    return { ...meta, ...reward };
+  });
+}
+
+export function mineCellExplore(city: CityState, index: number): MineCellExplore {
+  const entry = city.progress?.mines?.cells?.[String(index)];
+  if (!entry) return { blasted: 0, discovered: 0 };
+  const blasted = entry.blasted & 0xff;
+  return { blasted, discovered: (entry.discovered & 0xff) & blasted };
+}
+
+function ensureMineExploreSlot(city: CityState, index: number): MineCellExplore {
+  const progress = ensureProgress(city);
+  if (!progress.mines) progress.mines = { cells: {} };
+  const key = String(index);
+  let entry = progress.mines.cells[key];
+  if (!entry) {
+    entry = { blasted: 0, discovered: 0 };
+    progress.mines.cells[key] = entry;
+  }
+  return entry;
+}
+
+export function clearMineExplore(city: CityState, index: number): void {
+  const cells = city.progress?.mines?.cells;
+  if (cells) delete cells[String(index)];
+}
+
+export function moveMineExplore(city: CityState, from: number, to: number): void {
+  const cells = city.progress?.mines?.cells;
+  if (!cells) return;
+  const entry = cells[String(from)];
+  if (!entry) return;
+  delete cells[String(from)];
+  cells[String(to)] = { blasted: entry.blasted & 0xff, discovered: (entry.discovered & 0xff) & (entry.blasted & 0xff) };
+}
+
+/** First blast in a mine is free so newly built mines can always start exploring immediately. */
+export function mineBlastCost(blastedMask: number, passageId: number): number {
+  if ((blastedMask & 0xff) === 0) return 0;
+  const meta = MINE_PASSAGE_META[passageId];
+  return meta?.deep ? MINE_BLAST_COST_DEEP : MINE_BLAST_COST_PRIMARY;
+}
+
+export function canBlastMinePassage(
+  city: CityState,
+  index: number,
+  passageId: number,
+): { ok: boolean; cost: number; hint?: string } {
+  if (city.zones[index] !== Zone.Mine || city.levels[index] <= 0) {
+    return { ok: false, cost: 0, hint: "Kein Bergwerk." };
+  }
+  if (!Number.isInteger(passageId) || passageId < 0 || passageId >= MINE_PASSAGE_COUNT) {
+    return { ok: false, cost: 0, hint: "Unbekannter Stollen." };
+  }
+  const explore = mineCellExplore(city, index);
+  const bit = 1 << passageId;
+  if ((explore.blasted & bit) !== 0) {
+    return { ok: false, cost: 0, hint: "Stollen ist bereits offen." };
+  }
+  const meta = MINE_PASSAGE_META[passageId];
+  if (meta.parent >= 0 && (explore.blasted & (1 << meta.parent)) === 0) {
+    return { ok: false, cost: 0, hint: "Erst den vorderen Stollen aufsprengen." };
+  }
+  const cost = mineBlastCost(explore.blasted, passageId);
+  if (city.funds < cost) {
+    return { ok: false, cost, hint: `Nicht genug Geld (${cost} € nötig).` };
+  }
+  return { ok: true, cost };
+}
+
+export function blastMinePassage(
+  city: CityState,
+  index: number,
+  passageId: number,
+): { ok: boolean; cost: number; reason?: string } {
+  const check = canBlastMinePassage(city, index, passageId);
+  if (!check.ok) {
+    return { ok: false, cost: 0, reason: city.funds < check.cost ? "funds" : "rejected" };
+  }
+  if (check.cost > 0) city.funds -= check.cost;
+  const slot = ensureMineExploreSlot(city, index);
+  slot.blasted = (slot.blasted | (1 << passageId)) & 0xff;
+  return { ok: true, cost: check.cost };
+}
+
+export function mineVeinCount(city: CityState, index: number, mat: MineMaterial): number {
+  if (city.zones[index] !== Zone.Mine || city.levels[index] <= 0) return 0;
+  const explore = mineCellExplore(city, index);
+  if (explore.discovered === 0) return 0;
+  const passages = minePassages(city, index);
+  let count = 0;
+  for (const p of passages) {
+    if ((explore.discovered & (1 << p.id)) !== 0 && p.kind === "vein" && p.material === mat) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+export function mineTotalVeinCount(city: CityState, index: number, mat: MineMaterial): number {
+  const passages = minePassages(city, index);
+  let count = 0;
+  for (const p of passages) {
+    if (p.kind === "vein" && p.material === mat) count += 1;
+  }
+  return count;
+}
+
+export function mineDiscoveredMaterials(city: CityState, index: number): MineMaterial[] {
+  const out: MineMaterial[] = [];
+  for (const spec of MINE_MATERIALS) {
+    if (mineVeinCount(city, index, spec.id) > 0) out.push(spec.id);
+  }
+  return out;
+}
+
+export function mineDiscoveredVeinTotal(city: CityState, index: number): number {
+  if (city.zones[index] !== Zone.Mine || city.levels[index] <= 0) return 0;
+  const explore = mineCellExplore(city, index);
+  if (explore.discovered === 0) return 0;
+  const passages = minePassages(city, index);
+  let count = 0;
+  for (const p of passages) {
+    if ((explore.discovered & (1 << p.id)) !== 0 && p.kind === "vein") count += 1;
+  }
+  return count;
+}
+
+/** Yield & speed bonus for discovering multiple veins of the same material (e.g. 2–3 Iron veins). */
+export function mineVeinBonusMult(count: number): number {
+  if (count <= 0) return 0;
+  return 1 + (count - 1) * 0.45;
+}
+
+export interface MineDiscoverResult {
+  ok: boolean;
+  spec?: MinePassageSpec;
+  bonus: number;
+  firstOfMaterial: boolean;
+  veinCount: number;
+  totalOfMaterial: number;
+}
+
+export function discoverMinePassage(city: CityState, index: number, passageId: number): MineDiscoverResult {
+  if (city.zones[index] !== Zone.Mine || city.levels[index] <= 0) {
+    return { ok: false, bonus: 0, firstOfMaterial: false, veinCount: 0, totalOfMaterial: 0 };
+  }
+  if (!Number.isInteger(passageId) || passageId < 0 || passageId >= MINE_PASSAGE_COUNT) {
+    return { ok: false, bonus: 0, firstOfMaterial: false, veinCount: 0, totalOfMaterial: 0 };
+  }
+  const explore = mineCellExplore(city, index);
+  const bit = 1 << passageId;
+  if ((explore.blasted & bit) === 0 || (explore.discovered & bit) !== 0) {
+    return { ok: false, bonus: 0, firstOfMaterial: false, veinCount: 0, totalOfMaterial: 0 };
+  }
+  const spec = minePassages(city, index)[passageId];
+  const beforeCount = spec.kind === "vein" && spec.material ? mineVeinCount(city, index, spec.material) : 0;
+
+  const slot = ensureMineExploreSlot(city, index);
+  slot.discovered = (slot.discovered | bit) & 0xff;
+
+  let bonus = 0;
+  let firstOfMaterial = false;
+  let veinCount = 0;
+  let totalOfMaterial = 0;
+
+  if (spec.kind === "vein" && spec.material) {
+    firstOfMaterial = beforeCount === 0;
+    veinCount = beforeCount + 1;
+    totalOfMaterial = mineTotalVeinCount(city, index, spec.material);
+    if (firstOfMaterial) {
+      city.skills[index] = enableMineMaterialBit(city.skills[index], spec.material);
+    }
+    bonus = spec.material === "gold" ? 220 : 100;
+    city.funds += bonus;
+  } else if (spec.kind === "cache") {
+    bonus = spec.cacheFunds ?? 240;
+    city.funds += bonus;
+  }
+
+  return { ok: true, spec, bonus, firstOfMaterial, veinCount, totalOfMaterial };
+}
+
+/** Active materials in this mine — only materials with at least 1 discovered vein can be mined. */
+export function mineMaterials(city: CityState, index: number): MineMaterial[] {
+  if (city.zones[index] !== Zone.Mine || city.levels[index] <= 0) return [];
+  const bits = city.skills[index];
+  const out: MineMaterial[] = [];
+  if (mineVeinCount(city, index, "iron") > 0 && mineMaterialActive(bits, "iron")) out.push("iron");
+  if (mineVeinCount(city, index, "coal") > 0 && mineMaterialActive(bits, "coal")) out.push("coal");
+  if (mineVeinCount(city, index, "copper") > 0 && mineMaterialActive(bits, "copper")) out.push("copper");
+  if (mineVeinCount(city, index, "gold") > 0 && mineMaterialActive(bits, "gold")) out.push("gold");
+  return out;
+}
+
 /** Parallel effort share per active material: 1.0 for 1 vein, slight parallel efficiency bonus for 2–4. */
 export function mineMaterialShare(activeCount: number): number {
   if (activeCount <= 0) return 0;
@@ -258,21 +530,31 @@ export function mineMaterialShare(activeCount: number): number {
   return 1 / Math.pow(activeCount, 0.72);
 }
 
-/** Background city-tick income multiplier from active non-iron materials (1.0 when only Iron is active). */
+/** Background city-tick income multiplier from active discovered materials. */
 export function mineMaterialIncomeMult(city: CityState, index: number): number {
   const mats = mineMaterials(city, index);
-  if (mats.length === 0) return 0.35;
+  if (mats.length === 0) return 0.25;
   const share = mineMaterialShare(mats.length);
   let bonus = 0;
-  for (const m of mats) bonus += mineMaterialSpec(m).incomeBonus * share;
+  for (const m of mats) {
+    const veins = mineVeinCount(city, index, m);
+    bonus += mineMaterialSpec(m).incomeBonus * mineVeinBonusMult(veins) * share;
+  }
   return 1 + bonus;
 }
 
 export function mineMaterialSummary(city: CityState, index: number): string {
+  const discovered = mineDiscoveredMaterials(city, index);
+  if (discovered.length === 0) return "Noch keine Ader entdeckt · Gänge aufsprengen!";
   const mats = mineMaterials(city, index);
-  if (mats.length === 0) return "Pausiert (kein Material)";
-  if (mats.length === 4) return "Alle 4 parallel";
-  return mats.map((m) => mineMaterialSpec(m).short).join(", ");
+  if (mats.length === 0) return "Pausiert (kein Material aktiv)";
+  return mats
+    .map((m) => {
+      const c = mineVeinCount(city, index, m);
+      const short = mineMaterialSpec(m).short;
+      return c > 1 ? `${short} ×${c}` : short;
+    })
+    .join(", ");
 }
 
 /** Apply one completed underground mining cycle to the city state. */
@@ -283,14 +565,17 @@ export function harvestAtMine(
 ): { steel: number; ore: number; funds: number } {
   const status = mineStatus(city, index);
   if (!status) return { steel: 0, ore: 0, funds: 0 };
+  const veins = mineVeinCount(city, index, mat);
+  if (veins <= 0) return { steel: 0, ore: 0, funds: 0 };
   const spec = mineMaterialSpec(mat);
-  const mult = status.shaft ? 1.25 : 1;
+  const veinMult = mineVeinBonusMult(veins);
+  const mult = (status.shaft ? 1.25 : 1) * veinMult;
   let steelGain = 0;
   let oreGain = 0;
   const fundsGain = Math.round(spec.funds * mult);
   if (spec.steel > 0) {
     const cur = city.steel ?? 0;
-    const add = Math.max(1, Math.round(spec.steel * (status.foundry ? 1.35 : 1)));
+    const add = Math.max(1, Math.round(spec.steel * (status.foundry ? 1.35 : 1) * veinMult));
     const next = Math.min(STEEL_STOCK_MAX, cur + add);
     steelGain = next - cur;
     city.steel = next;
