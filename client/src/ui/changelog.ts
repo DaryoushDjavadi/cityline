@@ -7,6 +7,21 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.182.0",
+    at: "25. Dez 2026, 12:05 Uhr",
+    title: "Straßen, Brücken, Fahrzeuge & Kampf-Fixes",
+    items: [
+      "Straßen: Zebrastreifen mit Haltelinien & gestrichelte Mittellinien",
+      "Brücken: Stahlträger unter dem Deck & steinerne Brückenköpfe am Ufer",
+      "Monorail: Warnbaken mit Andreaskreuz an Straßenquerungen",
+      "Fahrzeuge: Radläufe, Schweller, Spiegel & Kennzeichen; Licht ab Dämmerung",
+      "Straßenrand: Hydranten, Mülleimer & Bushaltestellen (nicht auf Grafikstufe niedrig)",
+      "Park-Prügelei: keine Besucher/Personal mehr in der Ego-Kamera",
+      "Park-Prügelei: Topbar & Bauleiste während des Kampfes ausgeblendet",
+      "First Person: Joystick sitzt weiter unten",
+    ],
+  },
+  {
     version: "0.181.0",
     at: "25. Dez 2026, 05:36 Uhr",
     title: "Lichtstimmung, Atmosphäre & Park-Optik",

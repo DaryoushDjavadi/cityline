@@ -158,6 +158,28 @@ function disposeSign(sign: THREE.Sprite, root: THREE.Object3D): void {
 }
 
 export class StaffLayer {
+  /** 0.182: Hide janitors, rangers, entertainers & their name signs within `radius` of the First-Person fight camera/centre. */
+  hideNearFight(camX: number, camZ: number, cx: number, cz: number, radius: number): void {
+    const r2 = radius * radius;
+    const near = (x: number, z: number): boolean =>
+      (x - camX) * (x - camX) + (z - camZ) * (z - camZ) < r2 || (x - cx) * (x - cx) + (z - cz) * (z - cz) < r2;
+    for (const j of this.janitors) {
+      if (!near(j.group.position.x, j.group.position.z)) continue;
+      j.group.visible = false;
+      j.sign.visible = false;
+    }
+    for (const r of this.rangers) {
+      if (!near(r.group.position.x, r.group.position.z)) continue;
+      r.group.visible = false;
+      r.sign.visible = false;
+    }
+    for (const a of this.acts) {
+      if (!near(a.group.position.x, a.group.position.z)) continue;
+      a.group.visible = false;
+      a.sign.visible = false;
+    }
+  }
+
   /** Collision posts of the entertainers for walking in first person (janitors move, like visitors, and do not block). */
   posts: { x: number; z: number; top: number }[] = [];
   private readonly root = new THREE.Group();

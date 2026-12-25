@@ -93,6 +93,11 @@ import { gfxProfile, loadGfxPreset, type GfxPreset, type GfxProfile } from "./qu
 import {
   buildBoatGeometry,
   compose,
+  type Part,
+  box,
+  buildHydrantGeometry,
+  buildLitterBinGeometry,
+  buildBusShelterGeometry,
   buildCarModels,
   buildCraneGeometry,
   buildWheelRimGeometry,
@@ -392,6 +397,10 @@ export class CityRenderer {
   private readonly streetSigns: THREE.InstancedMesh;
   private readonly streetPostboxes: THREE.InstancedMesh;
   private readonly streetPlanters: THREE.InstancedMesh;
+  /** 0.182: hydrants, litter bins & bus shelters along lively street edges. */
+  private readonly streetHydrants: THREE.InstancedMesh;
+  private readonly streetBins: THREE.InstancedMesh;
+  private readonly streetShelters: THREE.InstancedMesh;
   /** 0.161: handcrafted residential & small-commercial front yards (hedges, picket fences, flowerbeds). */
   private readonly yardHedges: THREE.InstancedMesh;
   private readonly yardFences: THREE.InstancedMesh;
@@ -799,13 +808,16 @@ gl_Position = projectionMatrix * mvPosition;`,
     });
     streetMarkMat.onBeforeCompile = (shader) => glowCompile(shader, this.glow.uniforms, 0.42, 0.022);
     streetMarkMat.customProgramCacheKey = () => "cityline-streetmark-glow";
-    this.streetMarks = mesh(new THREE.BoxGeometry(1, 1, 1), streetMarkMat, 2400);
+    this.streetMarks = mesh(new THREE.BoxGeometry(1, 1, 1), streetMarkMat, 6000);
     const streetFurnMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0.08 });
     streetFurnMat.onBeforeCompile = (shader) => glowCompile(shader, this.glow.uniforms, 0.34, 0.015);
     streetFurnMat.customProgramCacheKey = () => "cityline-streetfurn-glow";
     this.streetSigns = mesh(buildBusStopSignGeometry(), streetFurnMat, 180);
     this.streetPostboxes = mesh(buildPostboxGeometry(), streetFurnMat, 180);
     this.streetPlanters = mesh(buildStreetPlanterGeometry(), streetFurnMat, 320);
+    this.streetHydrants = mesh(buildHydrantGeometry(), streetFurnMat, 160);
+    this.streetBins = mesh(buildLitterBinGeometry(), streetFurnMat, 160);
+    this.streetShelters = mesh(buildBusShelterGeometry(), streetFurnMat, 90);
     this.yardHedges = mesh(buildYardHedgeGeometry(), streetFurnMat, 1800);
     this.yardFences = mesh(buildYardFenceGeometry(), streetFurnMat, 1800);
     this.yardFlowers = mesh(buildYardFlowerbedGeometry(), streetFurnMat, 900);
@@ -1126,6 +1138,9 @@ gl_Position = projectionMatrix * mvPosition;`,
       this.streetSigns,
       this.streetPostboxes,
       this.streetPlanters,
+      this.streetHydrants,
+      this.streetBins,
+      this.streetShelters,
       this.yardHedges,
       this.yardFences,
       this.yardFlowers,
@@ -1409,6 +1424,9 @@ gl_Position = projectionMatrix * mvPosition;`,
     let streetSignCount = 0;
     let streetPostboxCount = 0;
     let streetPlanterCount = 0;
+    let streetHydrantCount = 0;
+    let streetBinCount = 0;
+    let streetShelterCount = 0;
     const yardCounts = { hedges: 0, fences: 0, flowers: 0, patios: 0, tables: 0, beds: 0, trees: 0, sheds: 0, grills: 0, pools: 0, solars: 0, pavilions: 0, garages: 0, greenhouses: 0, sitesP1: 0, sitesP2: 0, sitesP3: 0 };
     this.backyardSpots = [];
     this.farmSpots = [];
@@ -1614,6 +1632,60 @@ gl_Position = projectionMatrix * mvPosition;`,
             } else if ((x * 3 + y * 5) % 5 === 0 && streetPlanterCount < 320) {
               this.put(this.streetPlanters, streetPlanterCount, world.x + lx, sy, world.z + lz, 1, 1, 1, yaw, 0xffffff);
               streetPlanterCount += 1;
+            }
+            // 0.182: Lively street edges — hydrants, litter bins & small glazed bus shelters on the opposite sidewalk.
+            if (lively && this.quality.level !== "low") {
+              const oSide = -side;
+              const oAlong = -along * 0.6 + 0.4;
+              const ox = east ? oAlong : oSide * 4.3;
+              const oz = east ? oSide * 4.3 : oAlong;
+              const oy = roadSurfaceAt(rCorners, ox, oz) + 0.04;
+              const oYaw = east ? (oSide > 0 ? Math.PI : 0) : (oSide > 0 ? -Math.PI / 2 : Math.PI / 2);
+              const pick = (x * 7 + y * 11) % 9;
+              if (hasCom && pick === 0 && streetShelterCount < 90) {
+                this.put(this.streetShelters, streetShelterCount, world.x + ox, oy, world.z + oz, 1, 1, 1, oYaw, 0xffffff);
+                streetShelterCount += 1;
+              } else if (pick === 3 && streetHydrantCount < 160) {
+                this.put(this.streetHydrants, streetHydrantCount, world.x + ox, oy, world.z + oz, 1, 1, 1, oYaw, 0xffffff);
+                streetHydrantCount += 1;
+              } else if (pick === 6 && streetBinCount < 160) {
+                this.put(this.streetBins, streetBinCount, world.x + ox, oy, world.z + oz, 1, 1, 1, oYaw, 0xffffff);
+                streetBinCount += 1;
+              }
+            }
+          }
+          // 0.182: Dashed centre line on straight street sections (kept clear of junction crosswalks).
+          if ((mask === 0b0101 || mask === 0b1010) && streetMarkCount + 3 < 6000) {
+            const eastWest = mask === 0b1010;
+            for (const d of [-3.1, 0, 3.1]) {
+              const mx = eastWest ? d : 0;
+              const mz = eastWest ? 0 : d;
+              const my = roadSurfaceAt(rCorners, mx, mz) + 0.036;
+              this.put(this.streetMarks, streetMarkCount, world.x + mx, my, world.z + mz, eastWest ? 1.7 : 0.2, 0.024, eastWest ? 0.2 : 1.7, 0, 0xf1ead8);
+              streetMarkCount += 1;
+            }
+          }
+          // 0.182: White stop lines on the approach lane just before each zebra crossing.
+          if (bits >= 3) {
+            const stopArms: Array<{ bit: number; dx: number; dz: number }> = [
+              { bit: 1, dx: 0, dz: -1 },
+              { bit: 2, dx: 1, dz: 0 },
+              { bit: 4, dx: 0, dz: 1 },
+              { bit: 8, dx: -1, dz: 0 },
+            ];
+            for (const arm of stopArms) {
+              if ((mask & arm.bit) === 0 || streetMarkCount >= 6000) continue;
+              // Right-hand traffic: the approaching lane is the right half when looking outward along the arm.
+              const outX = arm.dx;
+              const outZ = arm.dz;
+              const rightX = -outZ;
+              const rightZ = outX;
+              const sx = outX * 4.42 + rightX * 1.45;
+              const sz = outZ * 4.42 + rightZ * 1.45;
+              const syStop = roadSurfaceAt(rCorners, sx, sz) + 0.036;
+              const alongZ = arm.dx === 0;
+              this.put(this.streetMarks, streetMarkCount, world.x + sx, syStop, world.z + sz, alongZ ? 2.7 : 0.26, 0.024, alongZ ? 0.26 : 2.7, 0, 0xf7f2e6);
+              streetMarkCount += 1;
             }
           }
         } else if (bend === undefined) {
@@ -2146,9 +2218,13 @@ gl_Position = projectionMatrix * mvPosition;`,
     }
     this.finish(this.markings, marks);
     this.finish(this.streetMarks, streetMarkCount);
-    this.finish(this.streetSigns, streetSignCount);
-    this.finish(this.streetPostboxes, streetPostboxCount);
-    this.finish(this.streetPlanters, this.quality.level === "low" ? 0 : streetPlanterCount);
+    const lowGfx = this.quality.level === "low";
+    this.finish(this.streetSigns, lowGfx ? 0 : streetSignCount);
+    this.finish(this.streetPostboxes, lowGfx ? 0 : streetPostboxCount);
+    this.finish(this.streetPlanters, lowGfx ? 0 : streetPlanterCount);
+    this.finish(this.streetHydrants, lowGfx ? 0 : streetHydrantCount);
+    this.finish(this.streetBins, lowGfx ? 0 : streetBinCount);
+    this.finish(this.streetShelters, lowGfx ? 0 : streetShelterCount);
     this.finish(this.yardHedges, yardCounts.hedges);
     this.finish(this.yardFences, yardCounts.fences);
     this.finish(this.yardFlowers, yardCounts.flowers);
@@ -3260,8 +3336,10 @@ gl_Position = projectionMatrix * mvPosition;`,
       }
     }
     for (const [key, instances] of this.carMeshes) this.finish(instances, this.carSlots.get(key) ?? 0);
-    this.finish(this.headlights, this.nightLit ? lights : 0);
-    this.finish(this.carCones, this.nightLit ? cones : 0);
+    // 0.182: Headlights & red taillights already glow from dusk (lastNightAmt > 0.22), not only at full night.
+    const carLampsOn = this.nightLit || this.lastNightAmt > 0.22;
+    this.finish(this.headlights, carLampsOn ? lights : 0);
+    this.finish(this.carCones, carLampsOn ? cones : 0);
     this.parking.paint(this.walkers, (walker) => this.driveHeight((walker as Walker).from), !this.walking);
   }
 
@@ -4868,11 +4946,12 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.putRoadTile(choice, x, center - surfaceOffset, z, deform);
     // 0.169: Always place solid bridge piers under every bridge span so bridges visibly rest on piers in the water.
     this.layBridgePillars(mask, x, z, corners);
-    return this.layBridgeDetails(cellX, cellY, x, z, mask, corners, curbs, poles, cables);
+    return this.layBridgeDetails(city, cellX, cellY, x, z, mask, corners, curbs, poles, cables);
   }
 
   /** 0.155: Stone parapet curbs, dark-steel safety railings, water pier caissons & warm lantern posts on bridges. */
   private layBridgeDetails(
+    city: CityState,
     cellX: number,
     cellY: number,
     x: number,
@@ -4953,6 +5032,61 @@ gl_Position = projectionMatrix * mvPosition;`,
         poles += 1;
         if (curbs < this.curbs.instanceMatrix.count) {
           this.put(this.curbs, curbs, x + lx, sy + 3.24, z + lz, 0.44, 0.12, 0.44, 0, iron);
+          curbs += 1;
+        }
+      }
+    }
+    // 0.182: Steel edge girders under the deck along both open sides, following the deck slope.
+    for (const side of openSides) {
+      if ((mask & side.bit) !== 0 || cables >= this.cables.instanceMatrix.count) continue;
+      const gx = side.dx * CELL_SIZE * 0.37;
+      const gz = side.dz * CELL_SIZE * 0.37;
+      const halfSpan = CELL_SIZE * 0.5;
+      const g0 = side.alongX ? roadSurfaceAt(corners, -halfSpan, gz) : roadSurfaceAt(corners, gx, -halfSpan);
+      const g1 = side.alongX ? roadSurfaceAt(corners, halfSpan, gz) : roadSurfaceAt(corners, gx, halfSpan);
+      const gm = (g0 + g1) * 0.5;
+      const gDy = g1 - g0;
+      const gLen = Math.hypot(CELL_SIZE, gDy);
+      const grx = side.alongX ? 0 : -Math.atan2(gDy, CELL_SIZE);
+      const grz = side.alongX ? Math.atan2(gDy, CELL_SIZE) : 0;
+      this.putEuler(this.cables, cables, x + gx, gm - 0.42, z + gz, side.alongX ? gLen : 0.22, 0.46, side.alongX ? 0.22 : gLen, grx, 0, grz, 0x3d4a55);
+      cables += 1;
+    }
+    // 0.182: Stone bridge heads (Widerlager) where a bridge arm meets a land road — solid bank walls under the deck end.
+    const shoreArms = [
+      { bit: 1, dx: 0, dz: -1 },
+      { bit: 2, dx: 1, dz: 0 },
+      { bit: 4, dx: 0, dz: 1 },
+      { bit: 8, dx: -1, dz: 0 },
+    ];
+    for (const arm of shoreArms) {
+      if ((mask & arm.bit) === 0) continue;
+      const nx = cellX + arm.dx;
+      const ny = cellY + arm.dz;
+      if (nx < 0 || ny < 0 || nx >= city.width || ny >= city.height) continue;
+      const ni = ny * city.width + nx;
+      if (!isRoad(city, ni) || isBridge(city, ni)) continue;
+      const ex = arm.dx * CELL_SIZE * 0.47;
+      const ez = arm.dz * CELL_SIZE * 0.47;
+      const deckY = roadSurfaceAt(corners, ex, ez);
+      const alongX = arm.dz === 0;
+      // Cross wall under the deck end, from below the water line up to the deck underside.
+      const bottom = Math.min(BOAT_SEA_Y - 0.9, deckY - 1.2);
+      const top = deckY - 0.22;
+      if (curbs < this.curbs.instanceMatrix.count) {
+        this.put(this.curbs, curbs, x + ex, (bottom + top) * 0.5, z + ez, alongX ? 0.9 : 7.6, top - bottom, alongX ? 7.6 : 0.9, 0, 0x9a9286);
+        curbs += 1;
+      }
+      // Two wing walls flanking the approach, outside the parapets.
+      for (const sign of [-1, 1]) {
+        if (curbs >= this.curbs.instanceMatrix.count) break;
+        const wx = x + ex + (alongX ? -arm.dx * 0.5 : sign * 4.25);
+        const wz = z + ez + (alongX ? sign * 4.25 : -arm.dz * 0.5);
+        this.put(this.curbs, curbs, wx, deckY - 0.55, wz, alongX ? 1.9 : 0.55, 1.5, alongX ? 0.55 : 1.9, 0, 0xa9a193);
+        curbs += 1;
+        // Coping stone on top of each wing wall
+        if (curbs < this.curbs.instanceMatrix.count) {
+          this.put(this.curbs, curbs, wx, deckY + 0.26, wz, alongX ? 2.0 : 0.68, 0.14, alongX ? 0.68 : 2.0, 0, 0xc9c0ae);
           curbs += 1;
         }
       }
@@ -5969,7 +6103,9 @@ uniform float uRoadDeckSplit;`)
       const geo = externalCarGeometry(key);
       if (!geo) continue;
       const previous = mesh.geometry;
-      mesh.geometry = geo;
+      // 0.182: Kenney cars get dark wheel-arch lips, side skirts, mirrors & number plates merged in (same instanced draw).
+      mesh.geometry = mergeCarDetails(geo, key);
+      geo.dispose();
       previous.dispose();
       swapped += 1;
     }
@@ -6475,6 +6611,64 @@ function poolTexture(): THREE.CanvasTexture {
     ctx.fillRect(0, 0, 64, 64);
   }
   return new THREE.CanvasTexture(canvas);
+}
+
+/**
+ * 0.182: Adds crisp detail parts to a baked Kenney car (dark wheel-arch lips, side skirts, mirrors,
+ * number plates) in one merged geometry, so cars stay a single InstancedMesh draw.
+ */
+function mergeCarDetails(base: THREE.BufferGeometry, key: string): THREE.BufferGeometry {
+  base.computeBoundingBox();
+  const bb = base.boundingBox!;
+  const halfW = Math.max(Math.abs(bb.min.x), Math.abs(bb.max.x));
+  const front = bb.max.z;
+  const rear = bb.min.z;
+  const len = front - rear;
+  const tall = key === "van" || key === "wagon";
+  const trim = 0x23272b;
+  const plate = 0xf1ead8;
+  const mirror = 0x2c3036;
+  const wheelZ = len * 0.29;
+  const parts: Part[] = [];
+  for (const side of [-1, 1]) {
+    for (const z of [wheelZ, -wheelZ]) {
+      // Wheel-arch lip just outside the flank, above each wheel
+      parts.push(box(side * (halfW + 0.015), 0.66, z, 0.07, 0.09, 0.98, trim));
+    }
+    // Side skirt between the arches
+    parts.push(box(side * (halfW - 0.01), 0.2, 0, 0.06, 0.1, len * 0.36, trim));
+    // Side mirror near the windscreen base
+    parts.push(box(side * (halfW + 0.12), tall ? 1.12 : 0.98, len * 0.2, 0.22, 0.13, 0.1, mirror));
+  }
+  // Front & rear number plates on the bumpers
+  parts.push(box(0, 0.4, front + 0.015, 0.62, 0.17, 0.03, plate));
+  parts.push(box(0, 0.42, rear - 0.015, 0.62, 0.17, 0.03, plate));
+  const detail = compose(parts);
+  const merged = new THREE.BufferGeometry();
+  const names = ["position", "normal", "color"] as const;
+  const baseIndex = base.getIndex();
+  const detailIndex = detail.getIndex();
+  const baseCount = base.getAttribute("position").count;
+  const detailCount = detail.getAttribute("position").count;
+  for (const name of names) {
+    const a = base.getAttribute(name) as THREE.BufferAttribute | undefined;
+    const b = detail.getAttribute(name) as THREE.BufferAttribute;
+    const out = new Float32Array((baseCount + detailCount) * 3);
+    if (a) out.set(a.array as Float32Array, 0);
+    else if (name === "color") out.fill(1, 0, baseCount * 3);
+    out.set(b.array as Float32Array, baseCount * 3);
+    merged.setAttribute(name, new THREE.BufferAttribute(out, 3));
+  }
+  const ia = baseIndex ? baseIndex.count : baseCount;
+  const ib = detailIndex ? detailIndex.count : detailCount;
+  const index = new Uint32Array(ia + ib);
+  for (let i = 0; i < ia; i += 1) index[i] = baseIndex ? baseIndex.getX(i) : i;
+  for (let i = 0; i < ib; i += 1) index[ia + i] = (detailIndex ? detailIndex.getX(i) : i) + baseCount;
+  merged.setIndex(new THREE.BufferAttribute(index, 1));
+  merged.computeBoundingBox();
+  merged.computeBoundingSphere();
+  detail.dispose();
+  return merged;
 }
 
 function mesh(geometry: THREE.BufferGeometry, material: THREE.Material, capacity = CAP): THREE.InstancedMesh {

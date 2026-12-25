@@ -166,6 +166,37 @@ function bfsParkPath(grid: Uint8Array, startTile: number, goalTile: number): num
  * bystander reactions, and dispatched 3D city police officer.
  */
 export class ParkBrawlLayer {
+  private fightHidden = new Set<number>();
+  private fightHiddenPolice = new Set<number>();
+
+  /** 0.182: Hide other street brawls (fighters, dust, badges) near the First-Person fight; radius 0 restores them. */
+  hideNearFight(camX: number, camZ: number, cx: number, cz: number, radius: number): void {
+    const r2 = radius * radius;
+    for (const b of this.brawls) {
+      const x = b.group.position.x;
+      const z = b.group.position.z;
+      const near = radius > 0 && ((x - camX) * (x - camX) + (z - camZ) * (z - camZ) < r2 || (x - cx) * (x - cx) + (z - cz) * (z - cz) < r2);
+      const pg = b.policeGroup;
+      const policeNear = !!pg && radius > 0 && ((pg.position.x - camX) ** 2 + (pg.position.z - camZ) ** 2 < r2 || (pg.position.x - cx) ** 2 + (pg.position.z - cz) ** 2 < r2);
+      if (near) {
+        b.group.visible = false;
+        this.fightHidden.add(b.id);
+      } else if (this.fightHidden.has(b.id)) {
+        b.group.visible = b.id !== this.hiddenBrawlId;
+        this.fightHidden.delete(b.id);
+      }
+      if (pg) {
+        if (policeNear) {
+          pg.visible = false;
+          this.fightHiddenPolice.add(b.id);
+        } else if (this.fightHiddenPolice.has(b.id)) {
+          pg.visible = true;
+          this.fightHiddenPolice.delete(b.id);
+        }
+      }
+    }
+  }
+
   readonly group = new THREE.Group();
   private readonly mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0.05 });
   private readonly dustMat = new THREE.MeshBasicMaterial({ color: 0xf4ead2, transparent: true, opacity: 0.58, depthWrite: false });

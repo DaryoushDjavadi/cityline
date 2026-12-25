@@ -888,6 +888,7 @@ export class ParkView {
       this.scene.startBrawlFight(match, this.brawlLocalSide);
       this.brawlUi.showFight();
       this.overlay.classList.add("brawl-fight-on");
+      document.body.dataset.brawl = "1";
       this.hooks.sound("bell");
       this.hooks.brawlJoin({ brawlId: info.brawlId, x: info.x, z: info.z });
       return;
@@ -906,6 +907,7 @@ export class ParkView {
     this.scene.startBrawlFight(match, "A");
     this.brawlUi.showFight();
     this.overlay.classList.add("brawl-fight-on");
+    document.body.dataset.brawl = "1";
     this.hooks.sound("bell");
   }
 
@@ -956,6 +958,7 @@ export class ParkView {
     this.brawlNetMode = false;
     this.brawlUi.hideFight();
     this.overlay.classList.remove("brawl-fight-on");
+    delete document.body.dataset.brawl;
     this.scene?.stopBrawlFight(brawlId);
     if (!silent) {
       this.showBrawlNotice("Streit im Park beendet – alle Besucher beruhigen sich.");
@@ -996,6 +999,7 @@ export class ParkView {
           this.scene.startBrawlFight(match, mySide);
           this.brawlUi.showFight();
           this.overlay.classList.add("brawl-fight-on");
+          document.body.dataset.brawl = "1";
           this.hooks.sound("bell");
         } else {
           this.scene.setBrawlFightState(match, mySide);
