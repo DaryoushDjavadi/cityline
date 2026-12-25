@@ -7,6 +7,19 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.201.0",
+    at: "25. Dez 2026, 23:35 Uhr",
+    title: "Auto-Unfälle, Overlay-Menü & Fallschirm-Sicht",
+    items: [
+      "Unfälle: Automatische Verkehrsunfälle mit sichtbaren Einsatzkräften, schnellerer Räumung durch Polizei & ohne Test-Button.",
+      "Overlay-Menü: Langes Drücken auf den Overlay-Button öffnet alle Modi als Icon-Auswahl (Handy & PC).",
+      "Stadt-HUD & Bauvorschau: ∞-Button entfernt, 3D-Geistervorschau mit Ausrichtung im Baumodus immer sichtbar.",
+      "Parkplätze & Flug-HUD: Kein Z-Fighting oder Clipping mehr auf Parkplätzen; keine HUD-Überlagerung im Flugmodus.",
+      "Fallschirm: Kappe, Leinen und Hände an den Steuergriffen in First-Person und Außenansicht sichtbar.",
+      "Erlebnispark & Profil: Kleiner Streit-Icon-Button, Achterbahnen in „+ Selbst bauen“ & „Vorgefertigt“ getrennt, Profilkarte poliert.",
+    ],
+  },
+  {
     version: "0.200.0",
     at: "25. Dez 2026, 23:17 Uhr",
     title: "Test-Checkliste, Portraits, Drehen- & Overlay-Fix",

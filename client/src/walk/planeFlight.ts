@@ -13,6 +13,7 @@ import {
 } from "../../../shared/src/index.ts";
 import { box, compose, cylPart as cyl, type Part } from "../render/models.ts";
 import { playSfx, setAudioMode, updatePlaneAudio } from "../audio/sfx.ts";
+import { createParachuteRig, type ParachuteRigHandle } from "./parachuteRig.ts";
 
 export type PlaneKind = "sport" | "biplane" | "jet";
 export type PlaneCamMode = "third" | "first";
@@ -347,33 +348,6 @@ function buildPlaneCockpit(kind: PlaneKind): CockpitRig {
     dispose: () => {
       for (const g of extraGeos) g.dispose();
       for (const m of extraMats) m.dispose();
-    },
-  };
-}
-
-/** Parachute canopy rig above camera eye during descent. */
-function buildParachuteRig(): { root: THREE.Group; dispose: () => void } {
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0.03 });
-  const parts: Part[] = [];
-  const segs = 10;
-  const cols = [0xd84b36, 0xf6edd8, 0xe8b038, 0xf6edd8, 0x2f8a5b];
-  for (let i = 0; i < segs; i += 1) {
-    const a = (i / segs) * Math.PI * 2;
-    const col = cols[i % cols.length];
-    parts.push(box(Math.sin(a) * 1.15, 2.38, Math.cos(a) * 1.15, 0.85, 0.09, 1.38, col, { ry: a, rx: 0.35 }));
-    parts.push(box(Math.sin(a) * 2.15, 1.98, Math.cos(a) * 2.15, 1.35, 0.09, 1.05, col, { ry: a, rx: 0.72 }));
-    if (i % 2 === 0) {
-      parts.push(cyl(Math.sin(a) * 1.12, 0.92, Math.cos(a) * 1.12, 0.015, 2.35, 0x3b2c1e, { rx: Math.cos(a) * 0.45, rz: -Math.sin(a) * 0.45 }));
-    }
-  }
-  const geo = compose(parts);
-  const root = new THREE.Group();
-  root.add(new THREE.Mesh(geo, mat));
-  return {
-    root,
-    dispose: () => {
-      geo.dispose();
-      mat.dispose();
     },
   };
 }
@@ -744,7 +718,7 @@ export class PlaneFlight {
 
   private extRig: ExteriorRig | null = null;
   private cockpitRig: CockpitRig | null = null;
-  private chuteRig: { root: THREE.Group; dispose: () => void } | null = null;
+  private chuteRig: ParachuteRigHandle | null = null;
 
   private readonly phaseEl: HTMLElement;
   private readonly speedEl: HTMLElement;
@@ -1083,7 +1057,7 @@ export class PlaneFlight {
     this.clearActiveRigs();
     this.extRig = buildPlaneExterior(this.kind);
     this.cockpitRig = buildPlaneCockpit(this.kind);
-    this.chuteRig = buildParachuteRig();
+    this.chuteRig = createParachuteRig();
     this.chuteRig.root.visible = false;
     this.group.add(this.extRig.root, this.cockpitRig.root, this.chuteRig.root);
     this.group.visible = true;
@@ -1203,7 +1177,7 @@ export class PlaneFlight {
     this.freefallTime = 0;
     this.vy = -5.5;
     this.chuteYaw = this.yaw;
-    this.chutePitch = -0.35;
+    this.chutePitch = -0.16;
     this.x += Math.cos(this.yaw) * 1.8;
     this.z -= Math.sin(this.yaw) * 1.8;
     this.y = Math.max(this.y, 14);
@@ -1224,7 +1198,10 @@ export class PlaneFlight {
     const flying = this.phase === "takeoff" || this.phase === "flying";
     if (this.extRig) this.extRig.root.visible = flying && this.camMode === "third";
     if (this.cockpitRig) this.cockpitRig.root.visible = flying && this.camMode === "first";
-    if (this.chuteRig) this.chuteRig.root.visible = this.phase === "parachute";
+    if (this.chuteRig) {
+      this.chuteRig.root.visible = this.phase === "parachute";
+      this.chuteRig.setMode(this.camMode);
+    }
   }
 
   private syncHudPhase(): void {
@@ -1252,7 +1229,7 @@ export class PlaneFlight {
       this.hintEl.textContent = "Fallschirm öffnet sich gleich …";
     } else if (this.phase === "parachute") {
       this.phaseEl.textContent = "FALLSCHIRM";
-      this.camBtn.hidden = true;
+      this.camBtn.hidden = false;
       this.jumpBtn.hidden = true;
       this.thrWrap.hidden = true;
       this.navPill.hidden = true;
@@ -1261,7 +1238,10 @@ export class PlaneFlight {
         : "Steuere deinen Landeplatz · Schau aufs Meer für dein Flugzeug!";
     }
     const camTxt = this.camBtn.querySelector(".plane-cam-txt");
-    if (camTxt) camTxt.textContent = this.camMode === "third" ? "Cockpit" : "3rd Person";
+    if (camTxt) {
+      if (this.phase === "parachute") camTxt.textContent = this.camMode === "third" ? "1st Person" : "Außen";
+      else camTxt.textContent = this.camMode === "third" ? "Cockpit" : "3rd Person";
+    }
   }
 
   /** Update active flight + any unmanned ditching airplanes. */
@@ -1445,13 +1425,25 @@ export class PlaneFlight {
       const sway = this.phase === "parachute" ? Math.sin(performance.now() * 0.0022) * 0.06 : 0;
 
       if (this.chuteRig && this.phase === "parachute") {
+        this.chuteRig.setMode(this.camMode);
+        this.chuteRig.animate(moveX, performance.now() * 0.001);
         this.chuteRig.root.position.set(this.x, this.y, this.z);
-        this.chuteRig.root.rotation.set(0, this.chuteYaw, sway);
+        this.chuteRig.root.rotation.set(0, this.chuteYaw, sway - moveX * 0.08);
       }
 
-      const wantFov = this.host.getAspect(this.realm) < 0.85 ? 78 : 70;
+      const wantFov = this.host.getAspect(this.realm) < 0.85 ? 80 : 72;
       this.fovCurrent += (wantFov - this.fovCurrent) * Math.min(1, step * 5);
-      this.host.pose(this.realm, this.x, this.y, this.z, this.chuteYaw, this.chutePitch, this.fovCurrent, sway * 0.5);
+      if (this.phase === "parachute" && this.camMode === "third") {
+        const camBack = 7.4;
+        const camUp = 1.9;
+        const cx = this.x + Math.sin(this.chuteYaw) * camBack;
+        const cz = this.z + Math.cos(this.chuteYaw) * camBack;
+        const cy = this.y + camUp;
+        this.host.pose(this.realm, cx, cy, cz, this.chuteYaw, -0.22, this.fovCurrent, sway * 0.25);
+      } else {
+        const fpPitch = this.phase === "parachute" ? clamp(this.chutePitch, -0.45, 0.72) : this.chutePitch;
+        this.host.pose(this.realm, this.x, this.y, this.z, this.chuteYaw, fpPitch, this.fovCurrent, sway * 0.5);
+      }
 
       const spdText = `${Math.round(Math.abs(this.vy) * 3.6)} km/h`;
       if (this.lastSpeedText !== spdText) {

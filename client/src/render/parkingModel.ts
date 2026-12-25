@@ -1,12 +1,12 @@
-/** 0.137: Parkplatz – flat lot with painted bays and a blue P sign (models.ts stays untouched). */
+/** 0.137 / 0.201: Parkplatz – clean non-overlapping slab, separated paint layers, spacious bays with zero clipping. */
 import { box, compose, type Part } from "./models.ts";
 
 export const PARKING_MODEL_KEY = "parking";
 export const PARKING_MODEL_HEIGHT = 3.6;
-/** Bay centres in local lot coordinates (cell = 10 units), and the yaw a parked car faces. */
+/** 6 spacious bay centres in local lot coordinates (cell = 10 units), clear of kiosk, barrier, sign & planters. */
 export const PARKING_BAYS: { x: number; z: number; rot: number }[] = [
-  ...[-3.3, -1.1, 1.1, 3.3].map((x) => ({ x, z: 2.55, rot: 0 })),
-  ...[-3.3, -1.1, 1.1, 3.3].map((x) => ({ x, z: -2.55, rot: Math.PI })),
+  ...[-2.2, 0, 2.2].map((x) => ({ x, z: 2.35, rot: 0 })),
+  ...[-2.2, 0, 2.2].map((x) => ({ x, z: -2.35, rot: Math.PI })),
 ];
 
 function parkingParts(): Part[] {
@@ -16,61 +16,70 @@ function parkingParts(): Part[] {
   const blue = 0x2a66c4;
   const pole = 0x3b424a;
   const lamp = 0xffe4a0;
+  // Strictly separated Y layers so neither ground nor adjacent parking lots ever Z-fight:
+  // Curb: bottom 0.05 -> top 0.23; Asphalt: bottom 0.23 -> top 0.28; Paint: bottom 0.295 -> top 0.315.
   const parts: Part[] = [
-    box(0, 0.06, 0, 9.6, 0.12, 9.6, curb),
-    box(0, 0.1, 0, 9.0, 0.12, 9.0, asphalt),
+    box(0, 0.14, 0, 9.2, 0.18, 9.2, curb),
+    box(0, 0.255, 0, 8.6, 0.05, 8.6, asphalt),
   ];
-  for (const z of [2.55, -2.55]) {
-    for (const x of [-4.4, -2.2, 0, 2.2, 4.4]) parts.push(box(x, 0.17, z + (z > 0 ? 0.25 : -0.25), 0.12, 0.02, 3.4, paint));
-    parts.push(box(0, 0.17, z > 0 ? 4.3 : -4.3, 8.9, 0.02, 0.12, paint));
-    // Wheel-stop concrete curbs in every bay
-    for (const bx of [-3.3, -1.1, 1.1, 3.3]) {
-      parts.push(box(bx, 0.21, z > 0 ? 3.95 : -3.95, 1.35, 0.12, 0.22, curb));
+  for (const z of [2.35, -2.35]) {
+    // Bay divider lines for 3 wide bays (-3.3, -1.1, +1.1, +3.3)
+    for (const x of [-3.3, -1.1, 1.1, 3.3]) {
+      parts.push(box(x, 0.305, z + (z > 0 ? 0.18 : -0.18), 0.11, 0.02, 2.85, paint));
+    }
+    // Back bay border line
+    parts.push(box(0, 0.305, z > 0 ? 3.92 : -3.92, 6.72, 0.02, 0.11, paint));
+    // Wheel-stop concrete curbs cleanly behind each bay
+    for (const bx of [-2.2, 0, 2.2]) {
+      parts.push(box(bx, 0.34, z > 0 ? 3.68 : -3.68, 1.25, 0.11, 0.2, curb));
     }
   }
   // Aisle lane markings & entrance pedestrian zebra strip
-  parts.push(box(-1.5, 0.17, 0, 1.5, 0.02, 0.14, paint), box(1.5, 0.17, 0, 1.5, 0.02, 0.14, paint));
-  for (const wz of [-0.55, -0.18, 0.18, 0.55]) {
-    parts.push(box(4.15, 0.17, wz, 0.65, 0.02, 0.18, paint));
+  parts.push(
+    box(-1.55, 0.305, 0, 1.35, 0.02, 0.12, paint),
+    box(1.55, 0.305, 0, 1.35, 0.02, 0.12, paint),
+  );
+  for (const wz of [-0.48, -0.16, 0.16, 0.48]) {
+    parts.push(box(3.85, 0.305, wz, 0.56, 0.02, 0.15, paint));
   }
-  // P sign at the entrance corner
+  // P sign at the entrance corner (clear of bays)
   parts.push(
-    { shape: "cyl", x: 4.35, y: 1.7, z: -0.95, sx: 0.14, sy: 3.4, sz: 0.14, color: pole },
-    box(4.35, 3.55, -0.95, 0.12, 1.18, 1.18, blue),
-    box(4.42, 3.55, -1.13, 0.06, 0.8, 0.16, paint),
-    box(4.42, 3.8, -0.91, 0.06, 0.16, 0.36, paint),
-    box(4.42, 3.56, -0.91, 0.06, 0.16, 0.36, paint),
-    box(4.42, 3.68, -0.75, 0.06, 0.32, 0.12, paint),
+    { shape: "cyl", x: 4.05, y: 1.85, z: -0.92, sx: 0.13, sy: 3.15, sz: 0.13, color: pole },
+    box(4.05, 3.55, -0.92, 0.12, 1.12, 1.12, blue),
+    box(4.12, 3.55, -1.09, 0.06, 0.76, 0.15, paint),
+    box(4.12, 3.79, -0.88, 0.06, 0.15, 0.34, paint),
+    box(4.12, 3.56, -0.88, 0.06, 0.15, 0.34, paint),
+    box(4.12, 3.67, -0.73, 0.06, 0.3, 0.12, paint),
   );
-  // Entrance barrier gate housing & red-white striped arm (slightly raised to welcome cars)
+  // Entrance barrier gate housing & red-white striped arm (clear of right-most bays)
   parts.push(
-    box(3.75, 0.62, 0.82, 0.42, 1.0, 0.42, 0xd84c38),
-    box(3.75, 1.16, 0.82, 0.46, 0.1, 0.46, 0x3b424a),
-    box(3.75, 1.38, 0.18, 0.08, 0.1, 1.55, paint, { rx: 0.35 }),
-    box(3.75, 1.24, 0.46, 0.09, 0.11, 0.42, 0xd84c38, { rx: 0.35 }),
-    box(3.75, 1.52, -0.1, 0.09, 0.11, 0.42, 0xd84c38, { rx: 0.35 }),
+    box(3.85, 0.72, 0.85, 0.38, 0.88, 0.38, 0xd84c38),
+    box(3.85, 1.2, 0.85, 0.42, 0.09, 0.42, 0x3b424a),
+    box(3.85, 1.4, 0.24, 0.07, 0.09, 1.38, paint, { rx: 0.34 }),
+    box(3.85, 1.28, 0.5, 0.08, 0.1, 0.38, 0xd84c38, { rx: 0.34 }),
+    box(3.85, 1.52, -0.02, 0.08, 0.1, 0.38, 0xd84c38, { rx: 0.34 }),
   );
-  // Parkschild attendant / pay kiosk with pitched canopy & warm glowing window
+  // Compact Parkschild attendant / pay kiosk on the left median (clear of left-most bays)
   parts.push(
-    box(-4.2, 0.98, -0.15, 1.05, 1.72, 1.35, 0xf2e6cc),
-    box(-4.2, 0.24, -0.15, 1.15, 0.24, 1.45, 0x7b756a),
-    box(-3.66, 1.18, -0.15, 0.06, 0.72, 0.88, lamp),
-    box(-4.2, 1.94, -0.15, 1.4, 0.22, 1.65, 0x265446),
-    box(-4.2, 2.12, -0.15, 1.05, 0.18, 1.3, 0xdca542),
+    box(-3.88, 1.08, 0, 0.9, 1.56, 1.16, 0xf2e6cc),
+    box(-3.88, 0.38, 0, 0.98, 0.2, 1.24, 0x7b756a),
+    box(-3.41, 1.24, 0, 0.05, 0.66, 0.76, lamp),
+    box(-3.88, 1.96, 0, 1.18, 0.2, 1.42, 0x265446),
+    box(-3.88, 2.13, 0, 0.88, 0.16, 1.12, 0xdca542),
   );
-  // Central double-arm warm parking-lot lantern
+  // Slim central double-arm warm parking-lot lantern in the central driving aisle
   parts.push(
-    { shape: "cyl", x: 0, y: 1.9, z: 0, sx: 0.16, sy: 3.6, sz: 0.16, color: pole },
-    box(0, 0.24, 0, 0.56, 0.28, 0.56, curb),
-    box(0, 3.65, 0, 1.35, 0.1, 0.1, pole),
-    { shape: "sphere", x: -0.62, y: 3.55, z: 0, sx: 0.26, sy: 0.26, sz: 0.26, color: lamp },
-    { shape: "sphere", x: 0.62, y: 3.55, z: 0, sx: 0.26, sy: 0.26, sz: 0.26, color: lamp },
+    { shape: "cyl", x: 0, y: 1.98, z: 0, sx: 0.14, sy: 3.4, sz: 0.14, color: pole },
+    box(0, 0.4, 0, 0.42, 0.24, 0.42, curb),
+    box(0, 3.65, 0, 1.28, 0.09, 0.09, pole),
+    { shape: "sphere", x: -0.58, y: 3.56, z: 0, sx: 0.24, sy: 0.24, sz: 0.24, color: lamp },
+    { shape: "sphere", x: 0.58, y: 3.56, z: 0, sx: 0.24, sy: 0.24, sz: 0.24, color: lamp },
   );
-  // Corner stone planters with greenery
-  for (const [px, pz] of [[-4.25, 4.25], [4.25, 4.25], [-4.25, -4.25], [4.25, -4.25]] as const) {
+  // Compact corner stone planters with greenery
+  for (const [px, pz] of [[-4.06, 4.06], [4.06, 4.06], [-4.06, -4.06], [4.06, -4.06]] as const) {
     parts.push(
-      box(px, 0.28, pz, 0.78, 0.34, 0.78, curb),
-      box(px, 0.54, pz, 0.62, 0.34, 0.62, 0x4f7f44),
+      box(px, 0.4, pz, 0.58, 0.26, 0.58, curb),
+      box(px, 0.62, pz, 0.46, 0.26, 0.46, 0x4f7f44),
     );
   }
   return parts;

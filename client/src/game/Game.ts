@@ -545,6 +545,7 @@ export class Game {
     onTogglePan: () => this.setPanMode(!this.panMode),
     onToggleOrbit: () => this.setOrbitMode(!this.orbitMode),
     onCycleOverlay: () => this.cycleOverlay(),
+    onSelectOverlay: (mode) => this.selectOverlay(mode),
     onZoom: (dir) => {
       if (this.camera.walking) return;
       // One mouse-wheel notch towards or away from the map centre.
@@ -1096,9 +1097,6 @@ export class Game {
       swim: { floor: (x, z) => this.dive?.floorAt(x, z) ?? -5, ceiling: -0.45 },
       exitLabel: "Auftauchen",
     }, "dive");
-    document.querySelector<HTMLButtonElement>("#test-accident")?.addEventListener("click", () => {
-      this.triggerCityTestAccident();
-    });
     this.walkStart = new WalkStartBanner({
       defaultLabel: "Hier starten",
       onDefault: () => this.enterWalkDefault(),
@@ -2455,6 +2453,11 @@ export class Game {
                   ? "zones"
                   : "off";
     const next = order[(order.indexOf(current) + 1) % order.length]!;
+    this.selectOverlay(next);
+    return;
+  }
+
+  private selectOverlay(next: "off" | "zones" | "power" | "water" | "mood" | "services" | "logistics"): void {
     this.overlays = {
       zones: next === "zones",
       power: next === "power",
@@ -3194,23 +3197,6 @@ export class Game {
 
   /** 0.162: road cell whose only structure is a street lamp (lamps sit on the verge of road cells). */
   /** 0.167: Trigger a city road accident for testing & focus the camera on it. */
-  private triggerCityTestAccident(): void {
-    playSfx("click");
-    const res = this.view.triggerTestAccident(this.camera.target);
-    if (!res) {
-      this.flash("Keine Straße für einen Test-Unfall gefunden.");
-      return;
-    }
-    this.camera.focusNear(res.x, res.z);
-    if (res.noStation) {
-      this.flash("Unfall ausgelöst! Keine Polizeiwache in der Stadt – Polizeiwache bauen.");
-    } else if (res.overloaded) {
-      this.flash("Unfall ausgelöst! Polizei überlastet – Streife wartet auf freie Kapazität.");
-    } else {
-      this.flash("Auto-Unfall ausgelöst – Polizeiwagen mit Blaulicht rückt aus.");
-    }
-    this.cityFb.update(this.city, this.view.policeStatus());
-  }
 
   private cellIsRoadLampOnly(index: number): boolean {
     if (index < 0 || index >= this.city.levels.length) return false;
@@ -3468,12 +3454,14 @@ export class Game {
       // The Erlebnispark covers 3×3 cells around the clicked cell: show the whole lot.
       const lot = tierparkCells(this.city, this.stroke[0]) ?? this.stroke;
       this.view.setPreview(this.city, lot, lot.map(() => legal[0] === true), radius, lot.map(() => true));
+      this.view.setBuildGhost(this.city, { cell: this.stroke[0]!, tool: this.tool, rot: 0, ok: legal[0] === true, serviceKind: service });
       return;
     }
     if (service === ServiceKind.Airport && this.stroke.length === 1) {
       // The Airport covers 3×2 cells around its anchor cell: show the whole airfield lot.
       const lot = airportCells(this.city, this.stroke[0]) ?? this.stroke;
       this.view.setPreview(this.city, lot, lot.map(() => legal[0] === true), radius, lot.map(() => true));
+      this.view.setBuildGhost(this.city, { cell: this.stroke[0]!, tool: this.tool, rot: 0, ok: legal[0] === true, serviceKind: service });
       return;
     }
     if (this.tool === "fill") {
@@ -3481,6 +3469,22 @@ export class Game {
       this.updateBuildModeBar(validCount, running);
     }
     this.view.setPreview(this.city, this.stroke, legal, radius, supplied, decks);
+    if (this.stroke.length === 1 && isCityConfirmTool(this.tool)) {
+      const idx = this.stroke[0]!;
+      const bInfo = BUILDINGS[this.tool as keyof typeof BUILDINGS];
+      const rot = this.cityPlacement.hasPending ? this.cityPlacement.rot : (isCityToolRotatable(this.tool) ? defaultCityBuildingRot(this.city, idx) : 0);
+      this.view.setBuildGhost(this.city, {
+        cell: idx,
+        tool: this.tool,
+        rot,
+        ok: legal[0] === true,
+        serviceKind: service,
+        zone: bInfo?.zone,
+        level: bInfo?.level,
+      });
+    } else {
+      this.view.setBuildGhost(this.city, null);
+    }
   }
 
   private isExistingLink(index: number): boolean {
@@ -3797,6 +3801,7 @@ export class Game {
     if (!this.cityPlacement.hasPending || !this.cityPlacement.rotatable) return;
     this.cityPlacement.rotate();
     playSfx("click");
+    this.refreshPreview();
     this.renderCityConfirmBar();
   }
 

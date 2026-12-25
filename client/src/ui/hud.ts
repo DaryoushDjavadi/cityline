@@ -342,6 +342,7 @@ export interface HudControls {
   onTogglePan: () => void;
   onToggleOrbit: () => void;
   onCycleOverlay: () => void;
+  onSelectOverlay?: (mode: "off" | "zones" | "power" | "water" | "mood" | "services" | "logistics") => void;
   /** Desktop zoom buttons: +1 = heran, −1 = weg. */
   onZoom: (dir: 1 | -1) => void;
   onCompactPanel: (panel: "menu" | "demand" | "stats") => void;
@@ -453,7 +454,6 @@ export function createHud(events: HudControls): Hud {
   const inspectHud = requiredButton("#tool-inspect-hud");
   const buildCursorHint = required("#build-cursor-hint");
   const toggleDemand = requiredButton("#toggle-demand");
-  const toggleStats = requiredButton("#toggle-stats");
   const peerCursors = required("#peer-cursors");
   const peerDoing = required("#peer-doing");
   const buildCursor = required("#build-cursor");
@@ -595,7 +595,7 @@ export function createHud(events: HudControls): Hud {
       const current = lastProfiles.find((entry) => entry.id === lastActiveProfileId);
       return current?.name || profileChipLabel.textContent?.trim() || "Spieler";
     },
-    getAppVersion: () => notesVersion.textContent?.trim() || "0.200.0",
+    getAppVersion: () => notesVersion.textContent?.trim() || "0.201.0",
   });
   const selectNotesTab = (tab: "changelog" | "checklist") => {
     const isChecklist = tab === "checklist";
@@ -618,7 +618,6 @@ export function createHud(events: HudControls): Hud {
   requiredButton("#notes-close").addEventListener("click", () => paintNotes(false));
   let menuOpen = !isCompactHud();
   let demandOpen = false;
-  let statsOpen = true;
   const paintMenu = () => {
     document.body.dataset.menu = menuOpen ? "open" : "closed";
     toggleLabel.textContent = isCompactHud() ? "Bauen" : menuOpen ? "Menü zuklappen" : "Menü aufklappen";
@@ -634,12 +633,7 @@ export function createHud(events: HudControls): Hud {
     toggleDemand.classList.toggle("active", demandOpen);
   };
   const paintStatsOpen = () => {
-    document.body.dataset.stats = statsOpen ? "open" : "closed";
-    toggleStats.setAttribute("aria-expanded", String(statsOpen));
-    toggleStats.classList.toggle("active", !statsOpen);
-    const label = statsOpen ? "Werte ausblenden" : "Werte einblenden";
-    toggleStats.setAttribute("aria-label", label);
-    toggleStats.title = label;
+    document.body.dataset.stats = "open";
   };
   toggleRail.addEventListener("click", (event) => {
     event.preventDefault();
@@ -658,13 +652,7 @@ export function createHud(events: HudControls): Hud {
     demandOpen = false;
     paintDemandOpen();
   });
-  const statTips = wireStatTips();
-  toggleStats.addEventListener("click", () => {
-    statsOpen = !statsOpen;
-    paintStatsOpen();
-    statTips.hide(true);
-    if (statsOpen) events.onCompactPanel("stats");
-  });
+  wireStatTips();
   onCompactHudChange((compact) => {
     if (compact) {
       menuOpen = false;
@@ -705,7 +693,75 @@ export function createHud(events: HudControls): Hud {
       paintMenu();
     }
   });
-  toggleOverlayHud.addEventListener("click", () => events.onCycleOverlay());
+  const overlayPicker = document.querySelector<HTMLElement>("#overlay-picker");
+  const overlayHudWrap = document.querySelector<HTMLElement>("#overlay-hud-wrap");
+  let overlayHoldTimer = 0;
+  let overlayHoldOpened = false;
+  const setOverlayPickerOpen = (open: boolean) => {
+    if (!overlayPicker) return;
+    overlayPicker.hidden = !open;
+    toggleOverlayHud.setAttribute("aria-expanded", String(open));
+    toggleOverlayHud.classList.toggle("picker-open", open);
+  };
+  const clearOverlayHold = () => {
+    if (overlayHoldTimer) {
+      window.clearTimeout(overlayHoldTimer);
+      overlayHoldTimer = 0;
+    }
+  };
+  toggleOverlayHud.addEventListener("contextmenu", (ev) => ev.preventDefault());
+  toggleOverlayHud.addEventListener("pointerdown", (ev) => {
+    if (ev.button !== 0 && ev.pointerType === "mouse") return;
+    overlayHoldOpened = false;
+    clearOverlayHold();
+    overlayHoldTimer = window.setTimeout(() => {
+      overlayHoldTimer = 0;
+      overlayHoldOpened = true;
+      setOverlayPickerOpen(true);
+      playSfx("click");
+    }, 350);
+  });
+  toggleOverlayHud.addEventListener("pointerup", clearOverlayHold);
+  toggleOverlayHud.addEventListener("pointercancel", clearOverlayHold);
+  toggleOverlayHud.addEventListener("pointerleave", clearOverlayHold);
+  toggleOverlayHud.addEventListener("click", (ev) => {
+    if (overlayHoldOpened) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      overlayHoldOpened = false;
+      return;
+    }
+    if (overlayPicker && !overlayPicker.hidden) {
+      setOverlayPickerOpen(false);
+      return;
+    }
+    events.onCycleOverlay();
+  });
+  overlayPicker?.addEventListener("click", (ev) => {
+    const btn = (ev.target as HTMLElement).closest<HTMLButtonElement>(".ov-pick-btn[data-ov]");
+    if (!btn) return;
+    ev.stopPropagation();
+    const mode = btn.dataset.ov as "off" | "zones" | "power" | "water" | "mood" | "services" | "logistics";
+    setOverlayPickerOpen(false);
+    if (events.onSelectOverlay) {
+      events.onSelectOverlay(mode);
+    } else {
+      for (const k of ["zones", "power", "water", "mood", "services", "logistics"] as const) {
+        events.onOverlay(k, k === mode);
+      }
+    }
+    playSfx("click");
+  });
+  document.addEventListener("pointerdown", (ev) => {
+    if (!overlayPicker || overlayPicker.hidden) return;
+    if (overlayHudWrap?.contains(ev.target as Node)) return;
+    setOverlayPickerOpen(false);
+  });
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape" && overlayPicker && !overlayPicker.hidden) {
+      setOverlayPickerOpen(false);
+    }
+  });
   for (const overlay of ["zones", "power", "water", "mood", "services", "logistics"] as const) {
     const input = document.querySelector<HTMLInputElement>(`#ov-${overlay}`);
     input?.addEventListener("change", () => events.onOverlay(overlay, input.checked));
@@ -1668,8 +1724,7 @@ export function createHud(events: HudControls): Hud {
       demandOpen = open;
       paintDemandOpen();
     },
-    setStatsOpen(open) {
-      statsOpen = open;
+    setStatsOpen(_open) {
       paintStatsOpen();
     },
     setChatMessages(messages, selfId) {
@@ -1718,7 +1773,14 @@ export function createHud(events: HudControls): Hud {
       } as const;
       overlayHudLabel.textContent = labels[mode];
       toggleOverlayHud.setAttribute("aria-label", `Ansicht: ${labels[mode]}`);
-      toggleOverlayHud.title = "Ansicht wechseln (Zonen, Strom, Wasser, Stimmung, Dienste, Logistik, aus)";
+      toggleOverlayHud.title = "Tippen: Ansicht wechseln · Gedrückt halten: alle Ansichten";
+      if (overlayPicker) {
+        for (const btn of overlayPicker.querySelectorAll<HTMLButtonElement>(".ov-pick-btn[data-ov]")) {
+          const on = btn.dataset.ov === mode;
+          btn.classList.toggle("active", on);
+          btn.setAttribute("aria-checked", String(on));
+        }
+      }
       renderOverlayLegend(overlays, (key, enabled) => events.onOverlay(key, enabled));
     },
     setQuality(preset) {

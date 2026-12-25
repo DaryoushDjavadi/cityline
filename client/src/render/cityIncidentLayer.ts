@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import {
+  ServiceKind,
   cellCoords,
   cellToWorld,
   cityGroundY,
@@ -9,8 +10,8 @@ import {
   type CityState,
   type PoliceIncidentStatus,
 } from "../../../shared/src/index.ts";
-import { box, compose, cylPart as cyl } from "./models.ts";
-import { policeFigureParts } from "./staffFigure.ts";
+import { ballPart as ball, box, compose, cylPart as cyl, type Part } from "./models.ts";
+import { staffFigureParts } from "./staffFigure.ts";
 
 interface AccidentState {
   id: number;
@@ -22,11 +23,19 @@ interface AccidentState {
   carAColor: number;
   carBColor: number;
   age: number;
+  maxDuration: number;
   dispatchedPoliceId: number | null;
   group: THREE.Group;
   hazards: THREE.Mesh[];
   smoke: THREE.Mesh[];
   badge: THREE.Sprite;
+  cones: THREE.Group;
+}
+
+interface AnimatedResponder {
+  root: THREE.Group;
+  leftArm: THREE.Group;
+  rightArm: THREE.Group;
 }
 
 interface PoliceDispatch {
@@ -41,7 +50,8 @@ interface PoliceDispatch {
   group: THREE.Group;
   blueLeft: THREE.Mesh;
   blueRight: THREE.Mesh;
-  officer: THREE.Mesh;
+  officer: AnimatedResponder;
+  helper: AnimatedResponder;
 }
 
 export interface AccidentTriggerResult {
@@ -54,6 +64,8 @@ export interface AccidentTriggerResult {
 }
 
 const ACCIDENT_COLORS = [0xc44732, 0x2f5f86, 0xe2b33a, 0x2c6b49, 0xf4f1ea];
+/** Accidents resolve naturally even without police; emergency services clear them much faster. */
+const AUTO_RESOLVE_SEC = 52;
 
 function buildAccidentCarGeometry(bodyColor: number): THREE.BufferGeometry {
   return compose([
@@ -72,27 +84,106 @@ function buildPoliceCarGeometry(): THREE.BufferGeometry {
   const white = 0xf4f6fa;
   const glass = 0x26384e;
   return compose([
-    // Lower dark-navy police body
     box(0, 0.52, 0, 1.64, 0.58, 3.45, navy),
-    // Crisp white side doors & roof
     box(0, 0.56, -0.05, 1.68, 0.44, 1.52, white),
     box(0, 1.02, -0.08, 1.36, 0.44, 1.68, glass),
     box(0, 1.26, -0.08, 1.32, 0.08, 1.56, white),
-    // Front bullbar & headlights
     box(0, 0.44, 1.76, 1.3, 0.22, 0.14, 0x22262e),
     box(-0.52, 0.62, 1.73, 0.3, 0.16, 0.06, 0xfff5cc),
     box(0.52, 0.62, 1.73, 0.3, 0.16, 0.06, 0xfff5cc),
-    // Red taillights
     box(-0.52, 0.62, -1.73, 0.32, 0.14, 0.06, 0xff2b20),
     box(0.52, 0.62, -1.73, 0.32, 0.14, 0.06, 0xff2b20),
-    // Roof lightbar base
     box(0, 1.34, -0.04, 1.05, 0.09, 0.24, 0x262c38),
-    // Wheels
     cyl(-0.82, 0.28, 1.02, 0.28, 0.24, 0x1e2024, { rz: Math.PI / 2 }),
     cyl(0.82, 0.28, 1.02, 0.28, 0.24, 0x1e2024, { rz: Math.PI / 2 }),
     cyl(-0.82, 0.28, -1.02, 0.28, 0.24, 0x1e2024, { rz: Math.PI / 2 }),
     cyl(0.82, 0.28, -1.02, 0.28, 0.24, 0x1e2024, { rz: Math.PI / 2 }),
   ]);
+}
+
+function buildConeGeometry(): THREE.BufferGeometry {
+  return compose([
+    box(0, 0.04, 0, 0.42, 0.08, 0.42, 0x22262c),
+    cyl(0, 0.26, 0, 0.14, 0.38, 0xe85a1c),
+    cyl(0, 0.31, 0, 0.115, 0.11, 0xf6f3ea),
+    cyl(0, 0.5, 0, 0.075, 0.16, 0xe85a1c),
+  ]);
+}
+
+/**
+ * Elaborated character model for on-scene emergency responders (built from staffFigureParts,
+ * matching resident/visitor proportions — never placeholder blocks) with articulated arms.
+ */
+function buildAnimatedResponder(
+  role: "police" | "responder",
+  mat: THREE.Material,
+): AnimatedResponder {
+  const isPolice = role === "police";
+  const shirt = isPolice ? 0x213b6e : 0xe9b72c;
+  const trousers = isPolice ? 0x162238 : 0x223042;
+  const skin = isPolice ? 0xe9cfa6 : 0xdfb88d;
+  const extra: Part[] = isPolice
+    ? [
+        box(0.08, 1.13, 0.092, 0.058, 0.058, 0.015, 0xf2c94c),
+        box(0, 1.07, 0.088, 0.29, 0.04, 0.015, 0xe5f05c),
+        box(-0.08, 1.13, 0.09, 0.06, 0.08, 0.025, 0x141a24),
+        box(0, 1.525, 0.118, 0.042, 0.042, 0.016, 0xf2c94c),
+      ]
+    : [
+        // Hi-vis reflective emergency vest stripes
+        box(0, 1.09, 0, 0.295, 0.34, 0.18, 0xf0a623),
+        box(0, 1.01, 0, 0.305, 0.045, 0.188, 0xf4f6f0),
+        box(0, 1.14, 0, 0.305, 0.045, 0.188, 0xf4f6f0),
+      ];
+
+  const bodyGeo = compose(staffFigureParts({
+    trousers,
+    shirt,
+    skin,
+    hair: isPolice ? 0x3b2a1e : 0x563925,
+    hat: isPolice
+      ? { kind: "cap", color: 0x162238 }
+      : { kind: "helmet", color: 0xd93c28 },
+    skipArms: true,
+    extra,
+  }));
+
+  const root = new THREE.Group();
+  root.add(new THREE.Mesh(bodyGeo, mat));
+
+  const leftArmParts: Part[] = [
+    cyl(0, -0.2, 0, 0.042, 0.4, shirt),
+    ball(0, -0.42, 0.01, 0.042, skin),
+  ];
+  const rightArmParts: Part[] = [
+    cyl(0, -0.2, 0, 0.042, 0.4, shirt),
+    ball(0, -0.42, 0.01, 0.042, skin),
+    ...(isPolice
+      ? [
+          // Traffic control paddle (Polizeikelle) in right hand
+          cyl(0, -0.46, 0.16, 0.018, 0.28, 0x2a2d34, { rx: Math.PI / 2 }),
+          cyl(0, -0.46, 0.36, 0.115, 0.032, 0xd83226, { rx: Math.PI / 2 }),
+          cyl(0, -0.46, 0.365, 0.068, 0.036, 0xf6f6f0, { rx: Math.PI / 2 }),
+        ]
+      : [
+          // Emergency clipboard / tool kit in right hand
+          box(0, -0.43, 0.1, 0.14, 0.04, 0.19, 0x2a3b4c),
+          box(0, -0.405, 0.1, 0.11, 0.012, 0.15, 0xf5f0e2),
+        ]),
+  ];
+
+  const leftArm = new THREE.Group();
+  leftArm.position.set(-0.18, 1.21, 0);
+  leftArm.add(new THREE.Mesh(compose(leftArmParts), mat));
+
+  const rightArm = new THREE.Group();
+  rightArm.position.set(0.18, 1.21, 0);
+  rightArm.add(new THREE.Mesh(compose(rightArmParts), mat));
+
+  root.add(leftArm, rightArm);
+  // Scale slightly so figures read crisply from city overview camera while keeping slim human proportions
+  root.scale.setScalar(1.18);
+  return { root, leftArm, rightArm };
 }
 
 function makeAccidentBadgeTexture(): THREE.CanvasTexture {
@@ -102,7 +193,6 @@ function makeAccidentBadgeTexture(): THREE.CanvasTexture {
   const g = c.getContext("2d")!;
   g.clearRect(0, 0, 256, 256);
   g.lineJoin = "round";
-  // Parkschild warning triangle: dark park green outer, cream border, signal red core
   g.fillStyle = "#16261f";
   g.strokeStyle = "#16261f";
   g.lineWidth = 22;
@@ -128,7 +218,6 @@ function makeAccidentBadgeTexture(): THREE.CanvasTexture {
   g.lineTo(48, 196);
   g.closePath();
   g.fill();
-  // Crisp white exclamation + crash spark
   g.fillStyle = "#f7f0df";
   g.beginPath();
   g.roundRect(117, 94, 22, 56, 9);
@@ -148,7 +237,6 @@ function makePoliceOverloadTexture(): THREE.CanvasTexture {
   c.height = 144;
   const g = c.getContext("2d")!;
   g.clearRect(0, 0, 512, 144);
-  // Parkschild sign plaque: dark green border, cream inner edge, signal-red alert pill
   g.fillStyle = "#16261f";
   g.beginPath();
   g.roundRect(8, 12, 496, 120, 26);
@@ -175,7 +263,6 @@ function makePoliceOverloadTexture(): THREE.CanvasTexture {
 
 function bfsRoad(city: CityState, startCell: number, goalCell: number): number[] {
   const total = city.width * city.height;
-  // Find nearest road adjacent to startCell (police station sits beside a road)
   const startRoads: number[] = [];
   if (isRoad(city, startCell)) startRoads.push(startCell);
   const sc = cellCoords(city, startCell);
@@ -214,16 +301,25 @@ function bfsRoad(city: CityState, startCell: number, goalCell: number): number[]
   return path.reverse();
 }
 
+function emergencySupportCount(city: CityState): number {
+  let count = 0;
+  for (let i = 0; i < city.services.length; i += 1) {
+    const s = city.services[i];
+    if (s === ServiceKind.Fire || s === ServiceKind.Clinic) count += 1;
+  }
+  return count;
+}
+
 /**
- * 0.167: Rare city road accidents with wedged cars, blinking hazard lights, hood smoke,
- * Parkschild warning badges, auto-dispatched 3D Police Cruisers with flashing blue/white lights,
- * and "Polizei überlastet" station warning badges.
+ * 0.167 / 0.201: Occasional automatic city road accidents with wedged cars, blinking hazards,
+ * natural auto-resolution, gentle traffic slowdown, and faster clearance by dispatched Police
+ * & emergency responders visibly working on scene with elaborated character models.
  */
 export class CityIncidentLayer {
   readonly group = new THREE.Group();
   private readonly mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.48, metalness: 0.18 });
   private readonly policeCarGeo = buildPoliceCarGeometry();
-  private readonly officerGeo = compose(policeFigureParts(true));
+  private readonly coneGeo = buildConeGeometry();
   private readonly hazardMat = new THREE.MeshBasicMaterial({ color: 0xff9b1a });
   private readonly smokeMat = new THREE.MeshBasicMaterial({ color: 0xdcd8d0, transparent: true, opacity: 0.42, depthWrite: false });
   private readonly blueLightMat = new THREE.MeshBasicMaterial({ color: 0x2a88ff });
@@ -236,7 +332,7 @@ export class CityIncidentLayer {
   private overloadSprites: THREE.Sprite[] = [];
   private nextId = 1;
   private time = 0;
-  private spontaneousCooldown = 160;
+  private spontaneousCooldown = 95;
   private overloadKey = "";
 
   accidentCells(): Set<number> {
@@ -253,8 +349,7 @@ export class CityIncidentLayer {
       roads.push(i);
     }
     if (roads.length === 0) return null;
-    // Prefer a road cell near the current camera focus (or center of city) so it feels immediate
-    let chosen = roads[Math.floor(roads.length / 2)]!;
+    let chosen = roads[Math.floor((city.tick * 7 + this.nextId * 13) % roads.length)]!;
     if (preferNear) {
       let bestD = Infinity;
       for (const r of roads) {
@@ -274,7 +369,6 @@ export class CityIncidentLayer {
     const { x, y } = cellCoords(city, cell);
     const w = cellToWorld(city, x, y);
     const gy = cityGroundY(city, w.x, w.z);
-    // Align with road direction if horizontal vs vertical
     const horiz = (x + 1 < city.width && isRoad(city, cell + 1)) || (x > 0 && isRoad(city, cell - 1));
     const yaw = horiz ? Math.PI / 2 : 0;
 
@@ -286,7 +380,6 @@ export class CityIncidentLayer {
     group.position.set(w.x, gy + 0.08, w.z);
     group.rotation.y = yaw;
 
-    // Two slightly wedged/angled cars
     const carA = new THREE.Mesh(buildAccidentCarGeometry(colorA), this.mat);
     carA.position.set(-0.75, 0, -1.05);
     carA.rotation.y = 0.34;
@@ -295,7 +388,6 @@ export class CityIncidentLayer {
     carB.rotation.y = Math.PI - 0.42;
     group.add(carA, carB);
 
-    // 4 orange hazard blinkers (2 per car)
     const hazardGeo = new THREE.SphereGeometry(0.18, 6, 5);
     const hazards: THREE.Mesh[] = [];
     const hazardSpots: [number, number, number][] = [
@@ -311,7 +403,6 @@ export class CityIncidentLayer {
       hazards.push(m);
     }
 
-    // 4 light hood smoke puffs
     const smokeGeo = new THREE.DodecahedronGeometry(0.32, 0);
     const smoke: THREE.Mesh[] = [];
     for (let k = 0; k < 4; k += 1) {
@@ -321,6 +412,17 @@ export class CityIncidentLayer {
       smoke.push(sm);
     }
 
+    // Safety cones placed around the accident once responders arrive
+    const cones = new THREE.Group();
+    const coneCoords: [number, number][] = [[-2.0, -2.5], [2.0, -2.5], [-2.0, 2.5], [2.0, 2.5]];
+    for (const [cx, cz] of coneCoords) {
+      const cone = new THREE.Mesh(this.coneGeo, this.mat);
+      cone.position.set(cx, 0, cz);
+      cones.add(cone);
+    }
+    cones.visible = false;
+    group.add(cones);
+
     const badge = new THREE.Sprite(this.accidentBadgeMat);
     badge.position.set(0, 4.4, 0);
     badge.scale.set(2.4, 2.4, 1);
@@ -328,6 +430,10 @@ export class CityIncidentLayer {
     group.add(badge);
 
     this.group.add(group);
+
+    // Extra emergency stations (Fire/Clinic) slightly speed up even passive resolution
+    const support = emergencySupportCount(city);
+    const maxDuration = Math.max(28, AUTO_RESOLVE_SEC - Math.min(3, support) * 5);
 
     const acc: AccidentState = {
       id,
@@ -339,11 +445,13 @@ export class CityIncidentLayer {
       carAColor: colorA,
       carBColor: colorB,
       age: 0,
+      maxDuration,
       dispatchedPoliceId: null,
       group,
       hazards,
       smoke,
       badge,
+      cones,
     };
     this.accidents.push(acc);
 
@@ -364,7 +472,6 @@ export class CityIncidentLayer {
     const cap = policeCapacity(city);
     if (cap.stations === 0 || this.dispatches.length >= cap.totalUnits) return false;
 
-    // Pick closest police station
     let bestStation = cap.stationCells[0]!;
     let bestD = Infinity;
     for (const sc of cap.stationCells) {
@@ -390,12 +497,20 @@ export class CityIncidentLayer {
     blueRight.position.set(0.28, 1.44, -0.04);
     group.add(blueLeft, blueRight);
 
-    // 3D Police Officer stepping out once on scene
-    const officer = new THREE.Mesh(this.officerGeo, this.mat);
-    officer.position.set(1.55, 0, 0.6);
-    officer.rotation.y = -Math.PI / 2;
-    officer.visible = false;
-    group.add(officer);
+    // Two elaborated animated responders stepping out on scene:
+    // 1) Police officer directing traffic with paddle (Kelle)
+    const officer = buildAnimatedResponder("police", this.mat);
+    officer.root.position.set(1.65, 0, 1.35);
+    officer.root.rotation.y = -Math.PI * 0.35;
+    officer.root.visible = false;
+    group.add(officer.root);
+
+    // 2) Emergency helper in hi-vis vest & helmet securing/inspecting the crash site
+    const helper = buildAnimatedResponder("responder", this.mat);
+    helper.root.position.set(-1.75, 0, -0.35);
+    helper.root.rotation.y = Math.PI * 0.45;
+    helper.root.visible = false;
+    group.add(helper.root);
 
     const startC = cellCoords(city, route[0]!);
     const startW = cellToWorld(city, startC.x, startC.y);
@@ -416,6 +531,7 @@ export class CityIncidentLayer {
       blueLeft,
       blueRight,
       officer,
+      helper,
     });
     return true;
   }
@@ -429,23 +545,28 @@ export class CityIncidentLayer {
     this.time += dt;
     const t = this.time;
 
-    // Very rare spontaneous accident (~every 3.5–5 min) when city has roads & population
+    // Occasional automatic traffic accidents (~every 2.5–3.5 min) when city has roads & buildings
     this.spontaneousCooldown -= dt;
     if (this.spontaneousCooldown <= 0 && this.accidents.length < 1 && city.levels.some((l) => l > 0)) {
-      this.spontaneousCooldown = 220 + (city.tick % 90);
-      if ((city.tick % 3) === 0) this.triggerTestAccident(city);
+      this.spontaneousCooldown = 145 + (city.tick % 75);
+      if ((city.tick % 2) === 0) this.triggerTestAccident(city);
     }
 
-    // Retry dispatching police to waiting accidents if a unit freed up or a new station was built
-    for (const acc of this.accidents) {
+    // Update active accidents & naturally auto-resolve expired ones
+    for (let i = this.accidents.length - 1; i >= 0; i -= 1) {
+      const acc = this.accidents[i]!;
       acc.age += dt;
       if (acc.dispatchedPoliceId === null) this.tryDispatchPolice(city, acc);
 
-      // Blink orange hazard lights rhythmically
+      if (acc.age >= acc.maxDuration) {
+        this.group.remove(acc.group);
+        this.accidents.splice(i, 1);
+        continue;
+      }
+
       const blink = Math.sin(t * 9.5 + acc.id) > 0;
       for (const h of acc.hazards) h.visible = blink;
 
-      // Animate rising light hood smoke
       for (let k = 0; k < acc.smoke.length; k += 1) {
         const life = (t * 0.45 + k / acc.smoke.length + acc.id * 0.17) % 1;
         const sm = acc.smoke[k]!;
@@ -454,11 +575,11 @@ export class CityIncidentLayer {
         sm.scale.setScalar(Math.max(0.01, sc));
       }
 
-      // Gentle bob on accident warning badge
       acc.badge.position.y = 4.35 + Math.sin(t * 3.8 + acc.id) * 0.22;
     }
 
-    // Step police cruisers
+    // Step police cruisers & animate on-scene responders working
+    const support = emergencySupportCount(city);
     for (let i = this.dispatches.length - 1; i >= 0; i -= 1) {
       const p = this.dispatches[i]!;
       const flash = Math.floor(t * 10 + p.id) % 2 === 0;
@@ -466,7 +587,7 @@ export class CityIncidentLayer {
       p.blueRight.material = flash ? this.whiteLightMat : this.blueLightMat;
 
       if (p.phase === "enroute") {
-        const speed = 2.6; // cells per second
+        const speed = 3.0 + Math.min(2, support) * 0.35; // cells per second
         p.progress += dt * speed;
         while (p.progress >= 1 && p.step < p.route.length - 1) {
           p.progress -= 1;
@@ -487,12 +608,14 @@ export class CityIncidentLayer {
           p.group.rotation.y = Math.atan2(bw.x - aw.x, bw.z - aw.z);
         }
         if (p.step >= p.route.length - 1) {
-          // Park neatly beside the accident & step out
           p.phase = "onscene";
-          p.timer = 6.5;
-          p.officer.visible = true;
+          // Police clears chaos rapidly; extra Fire/Clinic units speed it up further
+          p.timer = Math.max(4.5, 7.2 - Math.min(3, support) * 0.8);
+          p.officer.root.visible = true;
+          p.helper.root.visible = true;
           const acc = this.accidents.find((a) => a.id === p.accidentId);
           if (acc) {
+            acc.cones.visible = true;
             const ox = Math.cos(acc.yaw) * 2.6;
             const oz = -Math.sin(acc.yaw) * 2.6;
             p.group.position.set(acc.x + ox, cityGroundY(city, acc.x + ox, acc.z + oz) + 0.08, acc.z + oz);
@@ -501,16 +624,27 @@ export class CityIncidentLayer {
         }
       } else if (p.phase === "onscene") {
         p.timer -= dt;
-        // Officer subtly waves Kelle
-        p.officer.rotation.z = Math.sin(t * 4.5) * 0.06;
-        if (p.timer <= 0) {
-          // Clear the accident cleanly
+        // Officer 1 actively directs traffic with raised paddle arm & beckoning left arm
+        p.officer.rightArm.rotation.x = -1.35 + Math.sin(t * 5.2 + p.id) * 0.35;
+        p.officer.rightArm.rotation.z = -0.22 + Math.cos(t * 4.0) * 0.14;
+        p.officer.leftArm.rotation.x = -0.55 + Math.sin(t * 3.8 + 1.2) * 0.38;
+        p.officer.root.rotation.y = -Math.PI * 0.35 + Math.sin(t * 1.9) * 0.25;
+
+        // Responder 2 actively inspects & clears the accident scene
+        p.helper.rightArm.rotation.x = -0.75 + Math.sin(t * 4.6) * 0.28;
+        p.helper.leftArm.rotation.x = -0.65 + Math.cos(t * 4.6) * 0.26;
+        p.helper.root.position.z = -0.35 + Math.sin(t * 2.2) * 0.22;
+        p.helper.root.rotation.x = 0.12 + Math.sin(t * 3.4) * 0.08;
+
+        const accStillHere = this.accidents.some((a) => a.id === p.accidentId);
+        if (p.timer <= 0 || !accStillHere) {
           const ai = this.accidents.findIndex((a) => a.id === p.accidentId);
           if (ai >= 0) {
             const removed = this.accidents.splice(ai, 1)[0]!;
             this.group.remove(removed.group);
           }
-          p.officer.visible = false;
+          p.officer.root.visible = false;
+          p.helper.root.visible = false;
           p.phase = "returning";
           p.timer = 2.0;
         }
@@ -527,7 +661,6 @@ export class CityIncidentLayer {
       }
     }
 
-    // Update "Polizei überlastet" warning badges over police stations
     const status = this.policeStatus(city, activeParkCalls);
     const cap = policeCapacity(city);
     const nextOverloadKey = status.overloaded ? cap.stationCells.join(",") : "";
@@ -558,7 +691,7 @@ export class CityIncidentLayer {
   dispose(): void {
     this.mat.dispose();
     this.policeCarGeo.dispose();
-    this.officerGeo.dispose();
+    this.coneGeo.dispose();
     this.hazardMat.dispose();
     this.smokeMat.dispose();
     this.blueLightMat.dispose();

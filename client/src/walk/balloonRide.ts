@@ -4,6 +4,7 @@ import { box, compose, cylPart as cyl, type Part } from "../render/models.ts";
 import type { AmbientBalloonInfo } from "../render/ambient.ts";
 import { lookSens } from "../game/devPrefs.ts";
 import { playSfx, setAudioMode } from "../audio/sfx.ts";
+import { createParachuteRig, type ParachuteRigHandle } from "./parachuteRig.ts";
 
 export type BalloonRidePhase = "idle" | "riding" | "freefall" | "parachute";
 
@@ -115,57 +116,6 @@ function buildBalloonRig(envelopeColor: number): {
   return { root, flameOuter, flameInner, mat, flameMats: [outerMat, innerMat] };
 }
 
-/** Build the colorful Parkschild-striped 3D parachute canopy + suspension lines overhead. */
-function buildParachuteRig(): { root: THREE.Group; mat: THREE.Material } {
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0.02, side: THREE.DoubleSide });
-  const palette = [0xc93b2b, 0xf6edd8, 0xd99b2e, 0xf6edd8, 0x285a44, 0xf6edd8, 0xc93b2b, 0xf6edd8, 0xd99b2e];
-  const lineCol = 0x2d241b;
-  const parts: Part[] = [];
-
-  const segs = palette.length;
-  for (let i = 0; i < segs; i += 1) {
-    const t = (i / (segs - 1)) * 2 - 1;
-    const ang = t * 0.88;
-    const r = 3.15;
-    const x = Math.sin(ang) * r;
-    const y = 1.05 + Math.cos(ang) * r;
-    parts.push({
-      shape: "box", x, y, z: -0.15,
-      sx: 0.78, sy: 0.14, sz: 1.95,
-      color: palette[i]!, rz: -ang,
-    });
-  }
-
-  const anchors: [number, number][] = [
-    [-2.35, -0.8], [-2.35, 0.55],
-    [-1.1, -0.85], [-1.1, 0.6],
-    [1.1, -0.85], [1.1, 0.6],
-    [2.35, -0.8], [2.35, 0.55],
-  ];
-  for (const [ax, az] of anchors) {
-    const bx = ax < 0 ? -0.34 : 0.34;
-    const bz = az < 0 ? -0.12 : 0.12;
-    const topY = 1.05 + Math.cos(Math.asin(Math.max(-0.95, Math.min(0.95, ax / 3.15)))) * 3.15;
-    const botY = 0.05;
-    const dx = ax - bx;
-    const dy = topY - botY;
-    const dz = az - bz;
-    const len = Math.hypot(dx, dy, dz);
-    const rx = Math.atan2(dz, dy);
-    const rz = -Math.atan2(dx, dy);
-    parts.push({
-      shape: "cyl",
-      x: (ax + bx) * 0.5, y: (topY + botY) * 0.5, z: (az + bz) * 0.5,
-      sx: 0.016, sy: len, sz: 0.016,
-      color: lineCol, rx, rz,
-    });
-  }
-
-  const root = new THREE.Group();
-  root.add(new THREE.Mesh(compose(parts), mat));
-  return { root, mat };
-}
-
 /**
  * 0.183: First-Person controllable Hot-Air Balloon Ride + Skydive & Parachute Landing into Zu-Fuß-Modus.
  */
@@ -205,7 +155,7 @@ export class BalloonRide {
   private lookType = "mouse";
 
   private balloonRig: ReturnType<typeof buildBalloonRig> | null = null;
-  private chuteRig: ReturnType<typeof buildParachuteRig> | null = null;
+  private chuteRig: ParachuteRigHandle | null = null;
 
   private readonly hud: HTMLDivElement;
   private readonly altEl: HTMLElement;
@@ -360,7 +310,7 @@ export class BalloonRide {
     this.balloonRig.root.position.set(this.balloonX, this.balloonY, this.balloonZ);
     this.group.add(this.balloonRig.root);
 
-    this.chuteRig = buildParachuteRig();
+    this.chuteRig = createParachuteRig();
     this.chuteRig.root.visible = false;
     this.group.add(this.chuteRig.root);
     this.group.visible = true;
@@ -619,6 +569,8 @@ export class BalloonRide {
 
       if (this.chuteRig) {
         const pop = 1 - Math.pow(1 - this.chuteOpen, 3);
+        this.chuteRig.setMode("first");
+        this.chuteRig.animate(inRight, this.time);
         this.chuteRig.root.position.set(this.x, this.y, this.z);
         this.chuteRig.root.rotation.set(
           inFwd * 0.12 + Math.sin(this.time * 1.6) * 0.03,
@@ -682,7 +634,7 @@ export class BalloonRide {
     if (this.chuteRig) {
       this.group.remove(this.chuteRig.root);
       disposeGeos(this.chuteRig.root);
-      this.chuteRig.mat.dispose();
+      this.chuteRig.dispose();
       this.chuteRig = null;
     }
   }
