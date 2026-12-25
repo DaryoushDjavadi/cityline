@@ -7,6 +7,14 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.175.1",
+    at: "25. Dez 2026, 04:22 Uhr",
+    title: "Startbildschirm-Hotfix",
+    items: [
+      "Startbildschirm-Hänger bei Holzbrücken-Prüfung behoben",
+    ],
+  },
+  {
     version: "0.175.0",
     at: "25. Dez 2026, 03:49 Uhr",
     title: "Biome, Terrain, Wildnis & Holzstege",

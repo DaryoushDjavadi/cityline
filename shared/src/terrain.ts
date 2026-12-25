@@ -682,7 +682,7 @@ export interface RusticBridgeInfo {
 }
 
 /** 0.175: Deterministic natural rustic wooden footbridge over narrow 1–2 tile streams (bulldozable via SCULPT_CLEARED). */
-export function hasRusticBridgeAt(city: CityState, index: number): RusticBridgeInfo | null {
+export function hasRusticBridgeAt(city: CityState, index: number, checkSecondary = true): RusticBridgeInfo | null {
   if (index < 0 || index >= city.terrain.length) return null;
   if (city.terrain[index] !== TERRAIN_WATER || !cellFreeForNature(city, index)) return null;
   const x = index % city.width;
@@ -702,17 +702,18 @@ export function hasRusticBridgeAt(city: CityState, index: number): RusticBridgeI
     }
     return { ...own, isPrimary: true, primaryIndex: index };
   }
+  if (!checkSecondary) return null;
   // Check if this water cell is the 2nd tile of a 2-tile bridge whose primary is West or North
   if (x > 0) {
     const leftIdx = cellIndex(city, x - 1, y);
-    const left = hasRusticBridgeAt(city, leftIdx);
+    const left = hasRusticBridgeAt(city, leftIdx, false);
     if (left && left.isPrimary && left.horizontal && left.span === 2 && left.otherIndex === index) {
       return { horizontal: true, span: 2, isPrimary: false, primaryIndex: leftIdx, otherIndex: leftIdx };
     }
   }
   if (y > 0) {
     const upIdx = cellIndex(city, x, y - 1);
-    const up = hasRusticBridgeAt(city, upIdx);
+    const up = hasRusticBridgeAt(city, upIdx, false);
     if (up && up.isPrimary && !up.horizontal && up.span === 2 && up.otherIndex === index) {
       return { horizontal: false, span: 2, isPrimary: false, primaryIndex: upIdx, otherIndex: upIdx };
     }
