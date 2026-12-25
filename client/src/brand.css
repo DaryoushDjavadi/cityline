@@ -2466,3 +2466,166 @@ body:has(#name-gate:not([hidden])) #overlay-legend { display: none !important; }
   background: #5c4616;
   color: #ffe28a;
 }
+
+/* 0.173: Freizeitpark-Ticket / Jahreskarte Look für „Wer spielt?“ (Riesenrad bleibt sichtbar!) */
+#lobby:has(#lobby-profiles:not([hidden])) .profile-card.ticket-card,
+#lobby:has(#lobby-profiles:not([hidden])) .profile-add.ticket-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  padding: 0;
+  gap: 0;
+  overflow: visible;
+  background: rgba(14, 30, 24, 0.74);
+  border: 2px solid #d9c48f;
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 1px rgba(243, 233, 210, 0.1), 0 4px 0 rgba(6, 14, 11, 0.52);
+  color: #f6efdc;
+  text-align: center;
+  min-height: 152px;
+  transition: transform 140ms ease, border-color 140ms ease, box-shadow 140ms ease, background-color 140ms ease;
+}
+#lobby:has(#lobby-profiles:not([hidden])) .profile-card.ticket-card::before,
+#lobby:has(#lobby-profiles:not([hidden])) .profile-card.ticket-card::after,
+#lobby:has(#lobby-profiles:not([hidden])) .profile-add.ticket-card::before,
+#lobby:has(#lobby-profiles:not([hidden])) .profile-add.ticket-card::after {
+  content: "";
+  position: absolute;
+  top: 29px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #0e1e18;
+  border: 2px solid #d9c48f;
+  z-index: 2;
+  pointer-events: none;
+}
+#lobby:has(#lobby-profiles:not([hidden])) .profile-card.ticket-card::before,
+#lobby:has(#lobby-profiles:not([hidden])) .profile-add.ticket-card::before {
+  left: -9px;
+  clip-path: inset(0 0 0 50%);
+}
+#lobby:has(#lobby-profiles:not([hidden])) .profile-card.ticket-card::after,
+#lobby:has(#lobby-profiles:not([hidden])) .profile-add.ticket-card::after {
+  right: -9px;
+  clip-path: inset(0 50% 0 0);
+}
+#lobby:has(#lobby-profiles:not([hidden])) .profile-card.ticket-card.active {
+  border-color: #f2b33d;
+  background: rgba(18, 40, 32, 0.82);
+  box-shadow: inset 0 0 0 1px rgba(242, 179, 61, 0.25), 0 4px 0 #9a6d16;
+}
+#lobby:has(#lobby-profiles:not([hidden])) .profile-card.ticket-card.active::before,
+#lobby:has(#lobby-profiles:not([hidden])) .profile-card.ticket-card.active::after {
+  border-color: #f2b33d;
+}
+#lobby:has(#lobby-profiles:not([hidden])) .profile-add.ticket-card {
+  border-style: dashed;
+  border-color: rgba(242, 179, 61, 0.72);
+  background: rgba(12, 26, 21, 0.62);
+}
+#lobby:has(#lobby-profiles:not([hidden])) .profile-card.ticket-card:hover,
+#lobby:has(#lobby-profiles:not([hidden])) .profile-add.ticket-card:hover {
+  transform: translateY(-2px);
+  border-color: #f2b33d;
+  background: rgba(20, 44, 35, 0.84);
+}
+#lobby-profiles .ticket-stub {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 7px 11px 6px;
+  background: rgba(242, 179, 61, 0.12);
+  border-radius: 8px 8px 0 0;
+  font-family: "Barlow Semi Condensed", "Arial Narrow", sans-serif;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #e9d7ab;
+}
+#lobby-profiles .profile-card.active .ticket-stub {
+  background: rgba(242, 179, 61, 0.24);
+  color: #f6efdc;
+}
+#lobby-profiles .ticket-kind {
+  color: #f2b33d;
+  font-weight: 800;
+}
+#lobby-profiles .ticket-perf {
+  display: block;
+  margin: 0 8px;
+  border-top: 1.5px dashed rgba(217, 196, 143, 0.52);
+}
+#lobby-profiles .ticket-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 12px 10px 11px;
+}
+#lobby-profiles .ticket-card .profile-avatar {
+  width: 44px;
+  height: 44px;
+  border-radius: 9px;
+  border: 2px solid rgba(246, 239, 220, 0.85);
+  box-shadow: 0 0 0 2px rgba(10, 24, 19, 0.65), 0 3px 0 rgba(6, 14, 11, 0.55);
+  font-family: var(--cl-sign);
+  font-size: 20px;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+}
+#lobby-profiles .ticket-add .profile-avatar {
+  background: rgba(242, 179, 61, 0.18);
+  color: #f2b33d;
+  border-style: dashed;
+  border-color: rgba(242, 179, 61, 0.8);
+}
+#lobby-profiles .ticket-card .profile-name {
+  font-family: var(--cl-sign);
+  font-weight: 400;
+  font-size: 14px;
+  letter-spacing: 0.03em;
+  color: #f6efdc;
+  line-height: 1.1;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#lobby-profiles .ticket-tag {
+  font-family: "Barlow Semi Condensed", "Arial Narrow", sans-serif;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: rgba(233, 215, 171, 0.78);
+}
+#lobby-profiles .profile-card.active .ticket-tag {
+  color: #f2b33d;
+}
+@media (max-width: 420px) {
+  #lobby:has(#lobby-profiles:not([hidden])) .profile-card.ticket-card,
+  #lobby:has(#lobby-profiles:not([hidden])) .profile-add.ticket-card {
+    min-height: 138px;
+  }
+  #lobby-profiles .ticket-stub { padding: 6px 9px 5px; font-size: 9.5px; }
+  #lobby:has(#lobby-profiles:not([hidden])) .profile-card.ticket-card::before,
+  #lobby:has(#lobby-profiles:not([hidden])) .profile-card.ticket-card::after,
+  #lobby:has(#lobby-profiles:not([hidden])) .profile-add.ticket-card::before,
+  #lobby:has(#lobby-profiles:not([hidden])) .profile-add.ticket-card::after {
+    top: 25px;
+    width: 12px;
+    height: 12px;
+  }
+  #lobby-profiles .ticket-body { padding: 10px 8px 9px; gap: 5px; }
+  #lobby-profiles .ticket-card .profile-avatar { width: 40px; height: 40px; font-size: 18px; }
+  #lobby-profiles .ticket-card .profile-name { font-size: 13px; }
+  #lobby-profiles .ticket-tag { font-size: 9px; letter-spacing: 0.07em; }
+}

@@ -5846,3 +5846,47 @@ body:has(#splash) #timebar { display: none; }
   font: 700 13px/1 system-ui, sans-serif;
   cursor: pointer;
 }
+
+/* 0.173: Ultra-kompaktes Neuigkeiten-/Patchnotes-Overlay für schnelles Scannen auf iPhone & Desktop */
+#notes .sheet {
+  padding: 14px 14px 12px;
+  gap: 8px;
+}
+#notes .notes-head {
+  padding-bottom: 6px;
+}
+#notes .note-entry,
+#notes article {
+  padding: 8px 10px;
+  margin: 0;
+  border-radius: 7px;
+}
+#notes .note-entry + .note-entry,
+#notes article + article {
+  margin-top: 6px;
+}
+#notes .note-entry h3,
+#notes article h3 {
+  font-size: 13px;
+  line-height: 1.2;
+  margin: 0 0 4px;
+}
+#notes .note-entry ul,
+#notes article ul {
+  margin: 0;
+  padding-left: 15px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+#notes .note-entry li,
+#notes article li {
+  font-size: 12px;
+  line-height: 1.28;
+  margin: 0;
+}
+#notes #notes-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}

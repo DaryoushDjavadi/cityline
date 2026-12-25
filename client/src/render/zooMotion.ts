@@ -17,6 +17,10 @@ export interface Pose {
   pitch?: number;
   /** Subtle procedural breathing/stretch scale multiplier (1 = neutral). */
   breath?: number;
+  /** 0.173: 0 = standing/resting/grazing, 1 = actively moving (drives species walk/swim/hop/waddle frames). */
+  moving?: number;
+  /** 0.173: Continuous gait phase in radians for multi-frame leg/wing/flipper animation. */
+  gaitPhase?: number;
 }
 
 const BREAK = 10.5;
@@ -80,6 +84,8 @@ export function wanderPose(animal: Animal, time: number, radius: number, scale: 
       roll: roam.roll * (1 - w) + Math.sin(time * 0.55 + id) * 0.04 * w,
       pitch: 0.06 * w + breathWave * 0.025 * w,
       breath: 1 + breathWave * 0.028 * w,
+      moving: (roam.moving ?? 0) * (1 - w),
+      gaitPhase: roam.gaitPhase,
     };
   }
 
@@ -107,6 +113,8 @@ export function wanderPose(animal: Animal, time: number, radius: number, scale: 
       // Alert slight head-up curiosity tilt while looking at visitors
       pitch: there ? -0.07 + Math.sin(time * 1.8 + id) * 0.035 : 0,
       breath: 1 + Math.sin(time * breathFreq + id) * 0.016,
+      moving: there ? 0 : 0.9,
+      gaitPhase: roam.gaitPhase,
     };
   }
 
@@ -129,6 +137,8 @@ export function wanderPose(animal: Animal, time: number, radius: number, scale: 
     roll: there ? Math.sin(time * 1.6 + id) * 0.025 : roam.roll,
     pitch: there ? 0.32 + Math.sin(time * chewFreq + id) * 0.11 : 0,
     breath: 1 + Math.sin(time * breathFreq + id) * 0.015,
+    moving: there ? 0 : 0.9,
+    gaitPhase: roam.gaitPhase,
   };
 }
 
@@ -150,6 +160,8 @@ function roamPose(animal: Animal, time: number, radius: number, scale: number, m
       y: hop(model.gait, time, id, scale),
       roll: Math.sin(time * 5.2 + id) * 0.05,
       breath: 1 + Math.sin(time * breathFreq + id) * 0.018,
+      moving: 1,
+      gaitPhase: time * 6.4 + id * 1.7,
     };
   }
   const k = 0.32 + hash(id + 5) * 0.24;
@@ -186,6 +198,8 @@ function roamPose(animal: Animal, time: number, radius: number, scale: number, m
     roll: walkRoll,
     pitch: grazePitch + stridePitch,
     breath: 1 + Math.sin(time * breathFreq + id) * 0.016,
+    moving: walkWeight,
+    gaitPhase: time * gaitFreq + id * 1.37,
   };
 }
 

@@ -4,7 +4,7 @@
  * red warning sign over broken rides, a sign over habitats with a running Schaufütterung and the
  * mechanics walking to a ride, working on it and walking home (zoo.jobs). Nothing feeds back.
  */
-import { staffFigureParts } from "./staffFigure.ts";
+import { animateStaffRig, buildArticulatedStaffRig, type ArticulatedStaffRig } from "./staffFigure.ts";
 import * as THREE from "three";
 import {
   FLAT_INFO,
@@ -57,6 +57,7 @@ interface Marker {
 
 interface Mechanic {
   group: THREE.Group;
+  rig: ArticulatedStaffRig;
   sign: THREE.Sprite;
   name: string;
   tool: THREE.Object3D;
@@ -274,17 +275,12 @@ export class RideCareLayer {
   }
 
   private mechanicFigure(): Mechanic {
-    const group = new THREE.Group();
-    // 0.143: real little figure — navy work trousers, orange shirt, yellow hard hat, tool belt with pouches.
-    // 0.167: Unverwechselbarer Techniker/Mechaniker — kräftig blau-oranger Arbeitsanzug, Werkzeuggürtel,
-    // leuchtend gelber Schutzhelm (Hardhat), großer Schraubenschlüssel rechts & roter Werkzeugkoffer links.
-    const body = new THREE.Mesh(compose(staffFigureParts({
+    const rig = buildArticulatedStaffRig({
       trousers: 0x1e4d8c,
       shirt: 0xf07822,
       hat: { kind: "helmet", color: 0xffcc22 },
       belt: 0x4b321e,
       extra: [
-        // Schlanke blaue Arbeits-Latzhose über dem orangen Hemd + Reflexstreifen
         box(0, 0.96, 0.012, 0.295, 0.30, 0.18, 0x1e4d8c),
         box(-0.095, 1.14, 0.095, 0.04, 0.20, 0.018, 0x1e4d8c),
         box(0.095, 1.14, 0.095, 0.04, 0.20, 0.018, 0x1e4d8c),
@@ -292,10 +288,17 @@ export class RideCareLayer {
         box(-0.125, 0.80, 0.08, 0.08, 0.095, 0.055, 0x6e4828),
         box(0.125, 0.80, 0.08, 0.08, 0.095, 0.055, 0x6e4828),
       ],
-    })), this.material);
-    body.castShadow = !this.low;
-    group.add(body);
-    // Großer metallischer Schraubenschlüssel rechts & roter Werkzeugkoffer links
+    }, this.material, {
+      castShadow: !this.low,
+      leftHandParts: [
+        box(-0.06, -0.62, 0.04, 0.24, 0.16, 0.13, 0xdc362e),
+        box(-0.06, -0.54, 0.04, 0.25, 0.025, 0.14, 0xa8251e),
+        box(-0.06, -0.49, 0.04, 0.03, 0.065, 0.03, 0x2c2420),
+        box(-0.06, -0.455, 0.04, 0.12, 0.025, 0.03, 0x2c2420),
+        box(-0.06, -0.62, 0.11, 0.055, 0.035, 0.012, 0xf2c848),
+      ],
+    });
+    const group = rig.root;
     const tool = new THREE.Group();
     tool.add(new THREE.Mesh(compose([
       box(0, 0, 0, 0.05, 0.038, 0.42, 0xc2ccd6),
@@ -303,22 +306,14 @@ export class RideCareLayer {
       cyl(0, 0, 0.23, 0.075, 0.045, 0xc2ccd6, { rx: Math.PI / 2 }),
       box(0, 0, 0.29, 0.048, 0.05, 0.065, 0x2c2420),
     ]), this.material));
-    tool.position.set(0.24, 0.80, 0.14);
-    group.add(tool);
-    group.add(new THREE.Mesh(compose([
-      box(-0.24, 0.56, 0.04, 0.24, 0.16, 0.13, 0xdc362e),
-      box(-0.24, 0.64, 0.04, 0.25, 0.025, 0.14, 0xa8251e),
-      box(-0.24, 0.69, 0.04, 0.03, 0.065, 0.03, 0x2c2420),
-      box(-0.24, 0.725, 0.04, 0.12, 0.025, 0.03, 0x2c2420),
-      box(-0.24, 0.56, 0.11, 0.055, 0.035, 0.012, 0xf2c848),
-    ]), this.material));
-    group.scale.setScalar(1.0);
+    tool.position.set(0.03, -0.42, 0.14);
+    rig.rightArm.add(tool);
     group.visible = false;
     this.root.add(group);
     const sign = makeSign("Mechaniker");
     sign.visible = false;
     this.root.add(sign);
-    return { group, sign, name: "", tool };
+    return { group, rig, sign, name: "", tool };
   }
 
   private syncMechanics(zoo: ZooState): void {
@@ -442,8 +437,7 @@ export class RideCareLayer {
       const stepping = !working;
       const cadence = 7.6 + ((i * 1.19) % 1.4);
       const mPhase = i * 2.31;
-      const stepBob = stepping ? Math.abs(Math.sin(this.clock * cadence + mPhase)) * 0.07 : Math.sin(this.clock * 2.2 + mPhase) * 0.012;
-      m.group.position.set(x, WALK_Y + stepBob, z);
+      m.group.position.set(x, WALK_Y, z);
       const dx = b.x - a.x;
       const dz = b.z - a.z;
       const home = t >= job.travel + job.work;
@@ -452,12 +446,11 @@ export class RideCareLayer {
       const workCycle = (this.clock * 0.65 + mPhase) % 3.2;
       const wrenching = working && workCycle < 2.2;
       const inspectYaw = working && !wrenching ? Math.sin(this.clock * 2.1 + mPhase) * 0.35 : 0;
-      const leanX = wrenching ? 0.14 + Math.sin(this.clock * 9.5 + mPhase) * 0.04 : 0;
-      const rollZ = stepping ? Math.sin(this.clock * cadence + mPhase) * 0.045 : 0;
+      animateStaffRig(m.rig, this.clock * (stepping ? cadence : 5.5) + mPhase, stepping, stepping ? "walk" : wrenching ? "wrench" : "idle");
       m.group.rotation.order = "YXZ";
-      m.group.rotation.set(leanX, baseYaw + inspectYaw, rollZ);
-      m.tool.rotation.z = wrenching ? Math.sin(this.clock * 10.5 + mPhase) * 0.72 : working ? -0.15 : -0.3 + Math.sin(this.clock * cadence + mPhase) * 0.12;
-      m.tool.rotation.x = wrenching ? Math.sin(this.clock * 10.5 + mPhase + 1) * 0.32 : 0;
+      m.group.rotation.set(0, baseYaw + inspectYaw, 0);
+      m.tool.rotation.z = wrenching ? Math.sin(this.clock * 10.5 + mPhase) * 0.52 : -0.15;
+      m.tool.rotation.x = wrenching ? Math.sin(this.clock * 10.5 + mPhase + 1) * 0.25 : 0;
       const label = m.name ? `Mechaniker ${m.name}` : "";
       m.sign.visible = label.length > 0;
       if (label && m.sign.userData.text !== label) {

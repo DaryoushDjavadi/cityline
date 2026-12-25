@@ -781,12 +781,12 @@ export function createHud(events: HudControls): Hud {
   const profileError = required("#profile-create-error");
   const lobbyTitle = required("#lobby-title");
   const cityGrid = required("#city-grid");
-  const playersList = required("#players-list");
-  const playersNote = required("#players-note");
+  const playersList = document.querySelector<HTMLElement>("#players-list");
+  const playersNote = document.querySelector<HTMLElement>("#players-note");
   const citiesPane = required("#lobby-pane-cities");
-  const playersPane = required("#lobby-pane-players");
-  const tabCities = requiredButton("#lobby-tab-cities");
-  const tabPlayers = requiredButton("#lobby-tab-players");
+  const playersPane = document.querySelector<HTMLElement>("#lobby-pane-players");
+  const tabCities = document.querySelector<HTMLButtonElement>("#lobby-tab-cities");
+  const tabPlayers = document.querySelector<HTMLButtonElement>("#lobby-tab-players");
   const lobbyLoading = required("#lobby-loading");
   const lobbyLoadingText = required("#lobby-loading-text");
   const lobbyError = required("#lobby-error");
@@ -795,21 +795,21 @@ export function createHud(events: HudControls): Hud {
   let lobbyHomeTab: "cities" | "players" = "cities";
   let playersStamp = "";
   const paintLobbyHomeTab = (tab: "cities" | "players") => {
-    lobbyHomeTab = tab;
-    const cities = tab === "cities";
+    lobbyHomeTab = playersPane ? tab : "cities";
+    const cities = lobbyHomeTab === "cities";
     citiesPane.hidden = !cities;
-    playersPane.hidden = cities;
-    tabCities.setAttribute("aria-selected", cities ? "true" : "false");
-    tabPlayers.setAttribute("aria-selected", cities ? "false" : "true");
-    tabCities.classList.toggle("active", cities);
-    tabPlayers.classList.toggle("active", !cities);
+    if (playersPane) playersPane.hidden = cities;
+    tabCities?.setAttribute("aria-selected", cities ? "true" : "false");
+    tabPlayers?.setAttribute("aria-selected", cities ? "false" : "true");
+    tabCities?.classList.toggle("active", cities);
+    tabPlayers?.classList.toggle("active", !cities);
     if (!profileStage.hidden) return;
     lobbyTitle.textContent = cities ? "Welche Stadt bauen wir?" : "Wer ist online?";
   };
-  tabCities.addEventListener("click", () => paintLobbyHomeTab("cities"));
-  tabPlayers.addEventListener("click", () => paintLobbyHomeTab("players"));
+  tabCities?.addEventListener("click", () => paintLobbyHomeTab("cities"));
+  tabPlayers?.addEventListener("click", () => paintLobbyHomeTab("players"));
   const levelProgress = required("#level-progress");
-  const joinCode = requiredInput("#join-code");
+  const joinCode = document.querySelector<HTMLInputElement>("#join-code");
   const profileChipAvatar = required("#lobby-profile-avatar");
   const profileChipLabel = required("#lobby-profile-label");
   const profileChipHint = required("#lobby-profile-hint");
@@ -851,7 +851,7 @@ export function createHud(events: HudControls): Hud {
       }
     }
     requiredButton("#solo-new").classList.toggle("loading", busy && key === "new");
-    required("#lobby-join").classList.toggle("loading", busy && key === "join");
+    document.querySelector("#lobby-join")?.classList.toggle("loading", busy && key === "join");
   };
   createPanel.addEventListener("toggle", () => {
     if (createPanel.open) refreshMapPreview();
@@ -859,9 +859,9 @@ export function createHud(events: HudControls): Hud {
 
   requiredButton("#solo-new").addEventListener("click", () => events.onNewCoop());
   requiredButton("#coop-new").addEventListener("click", () => events.onNewCoop());
-  required("#lobby-join").addEventListener("submit", (event) => {
+  document.querySelector("#lobby-join")?.addEventListener("submit", (event) => {
     event.preventDefault();
-    events.onJoinCode(joinCode.value);
+    if (joinCode) events.onJoinCode(joinCode.value);
   });
   requiredButton("#lobby-switch-profile").addEventListener("click", () => {
     profilePanel.open = false;
@@ -1230,26 +1230,42 @@ export function createHud(events: HudControls): Hud {
       paintLobbyHomeTab(tab);
     },
     setProfiles(profiles, activeId) {
-      const cards: HTMLElement[] = profiles.map((profile) => {
+      const cards: HTMLElement[] = profiles.map((profile, idx) => {
+        const isActive = profile.id === activeId;
         const card = document.createElement("button");
         card.type = "button";
-        card.className = profile.id === activeId ? "profile-card active" : "profile-card";
+        card.className = isActive ? "profile-card ticket-card active" : "profile-card ticket-card";
         card.setAttribute("aria-label", `Profil ${profile.name}`);
+        card.style.setProperty("--ticket-accent", profile.color);
+        const stub = document.createElement("span");
+        stub.className = "ticket-stub";
+        const num = String(idx + 1).padStart(2, "0");
+        stub.innerHTML = `<span class="ticket-no">PASS · #${num}</span><span class="ticket-kind">${isActive ? "AKTIV" : "JAHRESKARTE"}</span>`;
+        const perf = document.createElement("span");
+        perf.className = "ticket-perf";
+        perf.setAttribute("aria-hidden", "true");
+        const body = document.createElement("span");
+        body.className = "ticket-body";
         const avatar = document.createElement("span");
         avatar.className = "profile-avatar";
         avatar.style.background = profile.color;
         avatar.textContent = profileInitial(profile.name);
         const label = document.createElement("b");
+        label.className = "profile-name";
         label.textContent = profile.name;
-        card.append(avatar, label);
+        const tag = document.createElement("small");
+        tag.className = "ticket-tag";
+        tag.textContent = isActive ? "EINTRITT · AKTIVER PASS" : "EINTRITT · FREIE FAHRT";
+        body.append(avatar, label, tag);
+        card.append(stub, perf, body);
         card.addEventListener("click", () => events.onPickProfile(profile.id));
         return card;
       });
       const add = document.createElement("button");
       add.type = "button";
-      add.className = "profile-add";
+      add.className = "profile-add ticket-card ticket-add";
       add.setAttribute("aria-label", "Neues Profil");
-      add.innerHTML = `<span class="profile-avatar">+</span><b>Neues Profil</b>`;
+      add.innerHTML = `<span class="ticket-stub"><span class="ticket-no">KASSE</span><span class="ticket-kind">NEU</span></span><span class="ticket-perf" aria-hidden="true"></span><span class="ticket-body"><span class="profile-avatar">+</span><b class="profile-name">Neues Profil</b><small class="ticket-tag">PASS AUSSTELLEN</small></span>`;
       add.addEventListener("click", () => {
         profileForm.hidden = false;
         profileError.hidden = true;
@@ -1669,6 +1685,7 @@ export function createHud(events: HudControls): Hud {
       levelEndSheet.classList.remove("enter");
     },
     setLobbyPlayers(entries) {
+      if (!playersList || !playersNote) return;
       const stamp = entries.map((entry) => `${entry.name}:${entry.online ? "1" : "0"}:${entry.city ?? ""}:${entry.code ?? ""}:${entry.players ?? 0}:${entry.self ? "1" : "0"}`).join("|");
       if (stamp === playersStamp && playersList.childElementCount > 0) return;
       playersStamp = stamp;
