@@ -231,15 +231,32 @@ function roadAt(city: CityState, x: number, y: number): number {
   return isRoad(city, index) ? index : -1;
 }
 
-/** Bridge crest of a bridge cell: low ramp next to a land road, high span over open water. */
+/** Bridge crest of a bridge cell: low deck for 1-cell shore/stream bridges, ramp next to land, high span over open water. */
 export function bridgeCrestLevel(city: CityState, index: number): number {
   if (!isBridge(city, index)) return ROAD_TOP_LEVEL;
   const x = index % city.width;
   const y = Math.floor(index / city.width);
+  let touchesLandRoad = false;
+  let touchesBridge = false;
+  let landHeightSum = 0;
+  let landHeightCount = 0;
   for (const side of SIDE_STEPS) {
     const next = roadAt(city, x + side.dx, y + side.dy);
-    if (next >= 0 && !isBridge(city, next)) return RAMP_CREST;
+    if (next < 0) continue;
+    if (isBridge(city, next)) {
+      touchesBridge = true;
+    } else {
+      touchesLandRoad = true;
+      landHeightSum += vertexHeight(city, x + (side.dx > 0 ? 1 : 0), y + (side.dy > 0 ? 1 : 0));
+      landHeightCount += 1;
+    }
   }
+  // 0.175: A single bridge cell connected only to land roads (e.g. shore curve or 1-cell crossing) stays level with the shore instead of spiking up to a ramp crest.
+  if (touchesLandRoad && !touchesBridge) {
+    const avgLand = landHeightCount > 0 ? landHeightSum / landHeightCount : 0.2;
+    return Math.max(ROAD_TOP_LEVEL, avgLand + ROAD_ASPHALT_ABOVE_TERRAIN - BRIDGE_DECK_ABOVE_CREST + 0.08);
+  }
+  if (touchesLandRoad) return RAMP_CREST;
   return SPAN_TOP_LEVEL;
 }
 
@@ -248,27 +265,88 @@ export function bridgeDeckLevel(city: CityState, index: number): number {
   return bridgeCrestLevel(city, index) + BRIDGE_DECK_ABOVE_CREST;
 }
 
-/**
- * Road surface (asphalt top) height at a grid corner (vx, vy), shared by all (up to four) cells
- * around it. Terrain corner when any touching cell is a land road (or none is a bridge);
- * otherwise the mean deck level of the touching bridge cells.
- */
-export function roadCornerSurface(city: CityState, vx: number, vy: number): number {
+function rawRoadCornerSurface(city: CityState, vx: number, vy: number): number {
   let land = false;
   let bridgeSum = 0;
   let bridgeCount = 0;
+  const landCoords: Array<[number, number]> = [];
+  const bridgeCoords: Array<[number, number]> = [];
   for (const [dx, dy] of [[-1, -1], [0, -1], [-1, 0], [0, 0]] as const) {
-    const index = roadAt(city, vx + dx, vy + dy);
+    const cx = vx + dx;
+    const cy = vy + dy;
+    const index = roadAt(city, cx, cy);
     if (index < 0) continue;
     if (isBridge(city, index)) {
       bridgeSum += bridgeDeckLevel(city, index);
       bridgeCount += 1;
+      bridgeCoords.push([cx, cy]);
     } else {
       land = true;
+      landCoords.push([cx, cy]);
     }
+  }
+  if (bridgeCount > 0 && land) {
+    // 0.175: Only pull a bridge corner down to land height if a touching land road is orthogonally adjacent to a touching bridge cell.
+    // Diagonal unconnected land roads near a high bridge span no longer twist one bridge corner downward.
+    const orthoConnected = bridgeCoords.some(([bx, by]) =>
+      landCoords.some(([lx, ly]) => Math.abs(bx - lx) + Math.abs(by - ly) === 1),
+    );
+    if (!orthoConnected) return bridgeSum / bridgeCount;
   }
   if (!land && bridgeCount > 0) return bridgeSum / bridgeCount;
   return vertexHeight(city, vx, vy) + ROAD_ASPHALT_ABOVE_TERRAIN;
+}
+
+/**
+ * Road surface (asphalt top) height at a grid corner (vx, vy), shared by all (up to four) cells
+ * around it. Terrain corner when any orthogonally connected cell is a land road (or none is a bridge);
+ * for an unconnected outer corner of a curved shore/ramp bridge, keeps the corner planar with the
+ * other three corners so railings never shoot up diagonally into the sky.
+ */
+export function roadCornerSurface(city: CityState, vx: number, vy: number): number {
+  let bridgeX = -1;
+  let bridgeY = -1;
+  let bridgeIndex = -1;
+  let bridgeCount = 0;
+  let landCount = 0;
+  for (const [dx, dy] of [[-1, -1], [0, -1], [-1, 0], [0, 0]] as const) {
+    const cx = vx + dx;
+    const cy = vy + dy;
+    const index = roadAt(city, cx, cy);
+    if (index < 0) continue;
+    if (isBridge(city, index)) {
+      bridgeX = cx;
+      bridgeY = cy;
+      bridgeIndex = index;
+      bridgeCount += 1;
+    } else {
+      landCount += 1;
+    }
+  }
+  // Outer corner touched by exactly one bridge cell (no other roads touching this corner):
+  // if that bridge cell touches a land road, extrapolate planar height from its other 3 corners
+  // so curved shore/ramp bridge corners stay flush with the road deck instead of poking upward.
+  if (bridgeCount === 1 && landCount === 0 && bridgeIndex >= 0) {
+    let hasLandNeighbor = false;
+    for (const side of SIDE_STEPS) {
+      const next = roadAt(city, bridgeX + side.dx, bridgeY + side.dy);
+      if (next >= 0 && !isBridge(city, next)) {
+        hasLandNeighbor = true;
+        break;
+      }
+    }
+    if (hasLandNeighbor) {
+      const ox = vx === bridgeX ? bridgeX + 1 : bridgeX;
+      const oy = vy === bridgeY ? bridgeY + 1 : bridgeY;
+      const hAdjX = rawRoadCornerSurface(city, ox, vy);
+      const hAdjY = rawRoadCornerSurface(city, vx, oy);
+      const hOpp = rawRoadCornerSurface(city, ox, oy);
+      const minH = Math.min(hAdjX, hAdjY, hOpp);
+      const maxH = Math.max(hAdjX, hAdjY, hOpp);
+      return Math.max(minH, Math.min(maxH, hAdjX + hAdjY - hOpp));
+    }
+  }
+  return rawRoadCornerSurface(city, vx, vy);
 }
 
 /** The four grid corners of a cell in world order NW (x, y), NE, SE, SW (x, y+1). */

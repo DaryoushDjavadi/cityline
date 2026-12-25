@@ -2788,32 +2788,171 @@ export function buildShoreReedGeometry(): THREE.BufferGeometry {
   ]);
 }
 
-/** 0.161: Small handcrafted lakeside/cove wooden pier extending along +Z with two rope-wrapped bollards. */
+/** 0.175: Generously proportioned lakeside/coastal wooden pier extending along +Z with bollards, lantern post & moored rowboat. */
 export function buildShorePierGeometry(): THREE.BufferGeometry {
   const parts: Part[] = [
-    // Longitudinal stringers under deck
-    box(-0.72, -0.04, 0.9, 0.16, 0.14, 4.1, 0x6e5436),
-    box(0.72, -0.04, 0.9, 0.16, 0.14, 4.1, 0x6e5436),
-    // Six sturdy timber pilings reaching well into the lakebed
-    { shape: "cyl", x: -0.78, y: -0.7, z: -0.7, sx: 0.16, sy: 1.45, sz: 0.16, color: 0x56422c },
-    { shape: "cyl", x: 0.78, y: -0.7, z: -0.7, sx: 0.16, sy: 1.45, sz: 0.16, color: 0x56422c },
-    { shape: "cyl", x: -0.78, y: -0.7, z: 1.0, sx: 0.16, sy: 1.45, sz: 0.16, color: 0x523f2a },
-    { shape: "cyl", x: 0.78, y: -0.7, z: 1.0, sx: 0.16, sy: 1.45, sz: 0.16, color: 0x523f2a },
-    { shape: "cyl", x: -0.78, y: -0.7, z: 2.65, sx: 0.18, sy: 1.45, sz: 0.18, color: 0x4e3c28 },
-    { shape: "cyl", x: 0.78, y: -0.7, z: 2.65, sx: 0.18, sy: 1.45, sz: 0.18, color: 0x4e3c28 },
-    // Two mooring bollards rising above the water end with coiled rope collars
-    { shape: "cyl", x: -0.78, y: 0.34, z: 2.65, sx: 0.19, sy: 0.62, sz: 0.19, color: 0x866846 },
-    { shape: "cyl", x: -0.78, y: 0.48, z: 2.65, sx: 0.22, sy: 0.11, sz: 0.22, color: 0xcbb382 },
-    { shape: "cyl", x: 0.78, y: 0.34, z: 2.65, sx: 0.19, sy: 0.62, sz: 0.19, color: 0x7e6141 },
-    { shape: "cyl", x: 0.78, y: 0.48, z: 2.65, sx: 0.22, sy: 0.11, sz: 0.22, color: 0xcbb382 },
+    // Heavy longitudinal timber stringers under the deck
+    box(-1.32, -0.06, 2.35, 0.24, 0.2, 8.2, 0x674e32),
+    box(0, -0.06, 2.35, 0.2, 0.18, 8.1, 0x5f472e),
+    box(1.32, -0.06, 2.35, 0.24, 0.2, 8.2, 0x674e32),
+    // Timber crossbeams bracing the pilings
+    box(0, -0.26, -0.6, 3.1, 0.16, 0.22, 0x5b442b),
+    box(0, -0.26, 2.2, 3.1, 0.16, 0.22, 0x5b442b),
+    box(0, -0.26, 5.2, 3.1, 0.16, 0.22, 0x5b442b),
+    // Eight sturdy timber pilings reaching deep into the waterbed
+    { shape: "cyl", x: -1.44, y: -0.95, z: -0.8, sx: 0.26, sy: 2.1, sz: 0.26, color: 0x543f2a },
+    { shape: "cyl", x: 1.44, y: -0.95, z: -0.8, sx: 0.26, sy: 2.1, sz: 0.26, color: 0x543f2a },
+    { shape: "cyl", x: -1.44, y: -0.95, z: 1.4, sx: 0.26, sy: 2.1, sz: 0.26, color: 0x4f3b27 },
+    { shape: "cyl", x: 1.44, y: -0.95, z: 1.4, sx: 0.26, sy: 2.1, sz: 0.26, color: 0x4f3b27 },
+    { shape: "cyl", x: -1.44, y: -0.95, z: 3.6, sx: 0.27, sy: 2.1, sz: 0.27, color: 0x4b3825 },
+    { shape: "cyl", x: 1.44, y: -0.95, z: 3.6, sx: 0.27, sy: 2.1, sz: 0.27, color: 0x4b3825 },
+    { shape: "cyl", x: -1.44, y: -0.95, z: 5.85, sx: 0.3, sy: 2.1, sz: 0.3, color: 0x473523 },
+    { shape: "cyl", x: 1.44, y: -0.95, z: 5.85, sx: 0.3, sy: 2.1, sz: 0.3, color: 0x473523 },
+    // Four rope-wrapped mooring bollards along the pier
+    { shape: "cyl", x: -1.44, y: 0.44, z: 1.4, sx: 0.26, sy: 0.78, sz: 0.26, color: 0x826443 },
+    { shape: "cyl", x: -1.44, y: 0.6, z: 1.4, sx: 0.3, sy: 0.14, sz: 0.3, color: 0xd0b886 },
+    { shape: "cyl", x: 1.44, y: 0.44, z: 1.4, sx: 0.26, sy: 0.78, sz: 0.26, color: 0x7b5e3f },
+    { shape: "cyl", x: 1.44, y: 0.6, z: 1.4, sx: 0.3, sy: 0.14, sz: 0.3, color: 0xd0b886 },
+    { shape: "cyl", x: -1.44, y: 0.48, z: 5.85, sx: 0.29, sy: 0.86, sz: 0.29, color: 0x826443 },
+    { shape: "cyl", x: -1.44, y: 0.66, z: 5.85, sx: 0.33, sy: 0.16, sz: 0.33, color: 0xd4bc8a },
+    { shape: "cyl", x: 1.44, y: 0.48, z: 5.85, sx: 0.29, sy: 0.86, sz: 0.29, color: 0x7b5e3f },
+    { shape: "cyl", x: 1.44, y: 0.66, z: 5.85, sx: 0.33, sy: 0.16, sz: 0.33, color: 0xd4bc8a },
+    // Wooden dock lantern post at the far right corner
+    { shape: "cyl", x: 1.38, y: 1.25, z: 5.45, sx: 0.14, sy: 2.3, sz: 0.14, color: 0x4a3826 },
+    box(1.18, 2.26, 5.45, 0.5, 0.1, 0.1, 0x3b3026),
+    box(0.98, 2.04, 5.45, 0.26, 0.32, 0.26, 0xffe49a),
+    box(0.98, 2.22, 5.45, 0.34, 0.08, 0.34, 0x2e353b),
+    // Small wooden fisherman's crate & bench near the shore end
+    box(-1.05, 0.36, 0.35, 0.66, 0.48, 0.58, 0xb28754),
+    box(-1.05, 0.61, 0.35, 0.7, 0.06, 0.62, 0x987043),
+    // Moored wooden rowboat resting beside the pier on the water
+    box(2.45, -0.34, 3.65, 1.18, 0.34, 2.65, 0x8f5634),
+    box(2.45, -0.22, 3.65, 0.96, 0.18, 2.25, 0x6c4228),
+    box(2.45, -0.14, 3.65, 0.98, 0.07, 0.34, 0xbe9460),
+    box(2.45, -0.14, 4.55, 0.76, 0.07, 0.36, 0xbe9460),
+    box(2.45, -0.14, 2.72, 0.76, 0.07, 0.36, 0xbe9460),
+    // Side edge guard timbers along the pier deck
+    box(-1.62, 0.2, 2.35, 0.14, 0.14, 8.2, 0x765a3a),
+    box(1.62, 0.2, 2.35, 0.14, 0.14, 8.2, 0x765a3a),
   ];
-  // Eight weathered timber deck planks
-  for (let i = 0; i < 8; i += 1) {
-    const pz = -0.95 + i * 0.54;
-    const col = i % 2 === 0 ? 0x9c7b55 : 0x8f6f4b;
-    parts.push(box(0, 0.08, pz, 2.02, 0.11, 0.46, col));
+  // 14 weathered timber deck planks across the 3.4m wide pier
+  for (let i = 0; i < 14; i += 1) {
+    const pz = -1.45 + i * 0.58;
+    const col = i % 3 === 0 ? 0xa5835c : i % 3 === 1 ? 0x967550 : 0x8b6b47;
+    parts.push(box(0, 0.1, pz, 3.36, 0.13, 0.5, col));
   }
   return compose(parts);
+}
+
+/** 0.175: Charming rustic arched wooden footbridge spanning 1 water cell (10.6 units along Z, 3.2 units wide). */
+export function buildRusticWoodBridgeGeometry(): THREE.BufferGeometry {
+  const parts: Part[] = [
+    // Heavy log stringers spanning between banks
+    box(-1.26, 0.08, 0, 0.26, 0.26, 10.6, 0x62492f),
+    box(0, 0.1, 0, 0.22, 0.22, 10.5, 0x5a432b),
+    box(1.26, 0.08, 0, 0.26, 0.26, 10.6, 0x62492f),
+    // Stone abutments anchoring both ends into the banks
+    box(0, -0.18, -5.15, 3.55, 0.7, 0.9, 0x958f84),
+    box(0, -0.18, 5.15, 3.55, 0.7, 0.9, 0x958f84),
+    // Four sturdy submerged timber pilings
+    { shape: "cyl", x: -1.32, y: -0.9, z: -2.6, sx: 0.28, sy: 2.2, sz: 0.28, color: 0x4e3a26 },
+    { shape: "cyl", x: 1.32, y: -0.9, z: -2.6, sx: 0.28, sy: 2.2, sz: 0.28, color: 0x4e3a26 },
+    { shape: "cyl", x: -1.32, y: -0.9, z: 2.6, sx: 0.28, sy: 2.2, sz: 0.28, color: 0x4e3a26 },
+    { shape: "cyl", x: 1.32, y: -0.9, z: 2.6, sx: 0.28, sy: 2.2, sz: 0.28, color: 0x4e3a26 },
+    // Cross-braces between pilings
+    box(0, -0.22, -2.6, 2.9, 0.18, 0.22, 0x5c452d),
+    box(0, -0.22, 2.6, 2.9, 0.18, 0.22, 0x5c452d),
+    // Continuous rustic wooden handrails (top + mid rail on both sides)
+    box(-1.5, 1.18, 0, 0.16, 0.14, 10.2, 0x8d6c47),
+    box(1.5, 1.18, 0, 0.16, 0.14, 10.2, 0x8d6c47),
+    box(-1.5, 0.72, 0, 0.11, 0.1, 10.0, 0x7a5c3c),
+    box(1.5, 0.72, 0, 0.11, 0.1, 10.0, 0x7a5c3c),
+  ];
+  // Gentle arched timber deck planks
+  for (let i = 0; i < 18; i += 1) {
+    const t = i / 17;
+    const pz = -4.95 + t * 9.9;
+    const arch = Math.sin(t * Math.PI) * 0.26;
+    const col = i % 3 === 0 ? 0xa9865d : i % 3 === 1 ? 0x997751 : 0x8f6e49;
+    parts.push(box(0, 0.24 + arch, pz, 3.16, 0.14, 0.49, col));
+  }
+  // Vertical wooden handrail posts on both sides
+  for (const pz of [-4.8, -2.4, 0, 2.4, 4.8]) {
+    const arch = Math.cos((pz / 5.0) * (Math.PI * 0.5)) * 0.22;
+    for (const sx of [-1.5, 1.5]) {
+      parts.push(box(sx, 0.72 + arch * 0.5, pz, 0.2, 1.12, 0.2, 0x6c5134));
+    }
+  }
+  return compose(parts);
+}
+
+/** 0.175: Multi-lobed organic wilderness shrub / bush cluster (tinted per biome). */
+export function buildWildBushGeometry(): THREE.BufferGeometry {
+  return compose([
+    { shape: "sphere", x: 0, y: 0.34, z: 0, sx: 0.68, sy: 0.52, sz: 0.66, color: 0x6fa84b },
+    { shape: "sphere", x: 0.34, y: 0.26, z: 0.16, sx: 0.48, sy: 0.4, sz: 0.46, color: 0x7cb654 },
+    { shape: "sphere", x: -0.32, y: 0.28, z: -0.14, sx: 0.5, sy: 0.42, sz: 0.48, color: 0x5f9640 },
+    { shape: "sphere", x: 0.08, y: 0.46, z: -0.22, sx: 0.44, sy: 0.36, sz: 0.42, color: 0x86c05e },
+    { shape: "sphere", x: -0.16, y: 0.22, z: 0.32, sx: 0.4, sy: 0.34, sz: 0.4, color: 0x69a046 },
+  ]);
+}
+
+/** 0.175: Sunlit wildflower cluster with delicate green stems and blossom heads. */
+export function buildWildFlowerGeometry(): THREE.BufferGeometry {
+  const parts: Part[] = [
+    // Low leafy base
+    { shape: "sphere", x: 0, y: 0.1, z: 0, sx: 0.42, sy: 0.16, sz: 0.42, color: 0x68a846 },
+    // Stems + blossom heads
+    { shape: "cyl", x: -0.16, y: 0.22, z: -0.12, sx: 0.04, sy: 0.34, sz: 0.04, color: 0x5c983c },
+    { shape: "sphere", x: -0.16, y: 0.42, z: -0.12, sx: 0.17, sy: 0.11, sz: 0.17, color: 0xfff08a },
+    { shape: "cyl", x: 0.18, y: 0.24, z: 0.08, sx: 0.04, sy: 0.38, sz: 0.04, color: 0x5c983c },
+    { shape: "sphere", x: 0.18, y: 0.46, z: 0.08, sx: 0.18, sy: 0.12, sz: 0.18, color: 0xffd2e0 },
+    { shape: "cyl", x: -0.04, y: 0.26, z: 0.18, sx: 0.04, sy: 0.4, sz: 0.04, color: 0x639e40 },
+    { shape: "sphere", x: -0.04, y: 0.49, z: 0.18, sx: 0.16, sy: 0.11, sz: 0.16, color: 0xffffff },
+    { shape: "cyl", x: 0.08, y: 0.2, z: -0.2, sx: 0.04, sy: 0.3, sz: 0.04, color: 0x589238 },
+    { shape: "sphere", x: 0.08, y: 0.38, z: -0.2, sx: 0.15, sy: 0.1, sz: 0.15, color: 0xd8c2ff },
+  ];
+  return compose(parts);
+}
+
+/** 0.175: Fanned arching woodland fern / tall wild grass cluster. */
+export function buildFernGeometry(): THREE.BufferGeometry {
+  const fronds = 8;
+  const pos: number[] = [];
+  const norm: number[] = [];
+  const col: number[] = [];
+  const base = new THREE.Color(0x4b8a3a);
+  const mid = new THREE.Color(0x6db04c);
+  const tip = new THREE.Color(0x9ad468);
+  for (let i = 0; i < fronds; i += 1) {
+    const a = (i / fronds) * Math.PI * 2 + (i % 2) * 0.22;
+    const h = 0.56 + (i % 3) * 0.16;
+    const reach = 0.52 + (i % 2) * 0.16;
+    const w = 0.14 + (i % 2) * 0.03;
+    const dx = Math.cos(a);
+    const dz = Math.sin(a);
+    const tx = -dz * w;
+    const tz = dx * w;
+    const mx = dx * reach * 0.55;
+    const mz = dz * reach * 0.55;
+    const my = h * 0.72;
+    const ex = dx * reach;
+    const ez = dz * reach;
+    const ey = h * 0.52;
+    // Lower half of frond
+    pos.push(-tx * 0.45, 0.02, -tz * 0.45, tx * 0.45, 0.02, tz * 0.45, mx, my, mz);
+    norm.push(0, 1, 0, 0, 1, 0, 0, 1, 0);
+    col.push(base.r, base.g, base.b, base.r, base.g, base.b, mid.r, mid.g, mid.b);
+    // Arching upper tip of frond
+    pos.push(mx - tx * 0.7, my, mz - tz * 0.7, mx + tx * 0.7, my, mz + tz * 0.7, ex, ey, ez);
+    norm.push(0, 1, 0, 0, 1, 0, 0, 1, 0);
+    col.push(mid.r, mid.g, mid.b, mid.r, mid.g, mid.b, tip.r, tip.g, tip.b);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute("normal", new THREE.Float32BufferAttribute(norm, 3));
+  geo.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+  return geo;
 }
 
 /** Soft whitewater strip for shoreline surf (scaled/rotated per instance). */

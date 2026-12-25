@@ -32,6 +32,8 @@ import {
   isRoad,
   populationOf,
   lifeActivity,
+  hasRusticBridgeAt,
+  hasShorePierAt,
   isWater,
   occupancyStamp,
   oceanMask,
@@ -113,6 +115,10 @@ import {
   buildUpgradeSitePhase3Geometry,
   buildShoreReedGeometry,
   buildShorePierGeometry,
+  buildRusticWoodBridgeGeometry,
+  buildWildBushGeometry,
+  buildWildFlowerGeometry,
+  buildFernGeometry,
   buildBeachPilingGeometry,
   buildBeachStoneGeometry,
   buildFoamGeometry,
@@ -552,9 +558,13 @@ export class CityRenderer {
   private readonly beachGrass: THREE.InstancedMesh;
   private readonly beachPilings: THREE.InstancedMesh;
   private readonly beachParasols: THREE.InstancedMesh;
-  /** 0.161: lake & sheltered-coastline reeds and small wooden piers with bollards. */
+  /** 0.161 + 0.175: lake & sheltered-coastline reeds, larger wooden piers, rustic footbridges & rich wilderness flora. */
   private readonly shoreReeds: THREE.InstancedMesh;
   private readonly shorePiers: THREE.InstancedMesh;
+  private readonly rusticBridges: THREE.InstancedMesh;
+  private readonly wildBushes: THREE.InstancedMesh;
+  private readonly wildFlowers: THREE.InstancedMesh;
+  private readonly wildFerns: THREE.InstancedMesh;
   private harborWakePuffs: { x: number; z: number; vx: number; vz: number; yaw: number; age: number; maxAge: number; scale0: number }[] = [];
   private harborWakeTimer = 0;
   private lastNightAmt = 0;
@@ -899,8 +909,13 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.beachGrass = mesh(buildBeachGrassGeometry(), beachMat, 320);
     this.beachPilings = mesh(buildBeachPilingGeometry(), beachMat, 140);
     this.beachParasols = mesh(buildBeachParasolGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.65 }), 90);
-    this.shoreReeds = mesh(buildShoreReedGeometry(), beachMat, 420);
-    this.shorePiers = mesh(buildShorePierGeometry(), beachMat, 64);
+    this.shoreReeds = mesh(buildShoreReedGeometry(), beachMat, 520);
+    this.shorePiers = mesh(buildShorePierGeometry(), beachMat, 80);
+    this.rusticBridges = mesh(buildRusticWoodBridgeGeometry(), beachMat, 64);
+    const floraMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0.0, side: THREE.DoubleSide });
+    this.wildBushes = mesh(buildWildBushGeometry(), beachMat, 1400);
+    this.wildFlowers = mesh(buildWildFlowerGeometry(), beachMat, 1200);
+    this.wildFerns = mesh(buildFernGeometry(), floraMat, 1200);
     const rainGeo = new THREE.BoxGeometry(0.045, 1, 0.045);
     this.rain = new THREE.InstancedMesh(
       rainGeo,
@@ -1074,6 +1089,10 @@ gl_Position = projectionMatrix * mvPosition;`,
       this.beachParasols,
       this.shoreReeds,
       this.shorePiers,
+      this.rusticBridges,
+      this.wildBushes,
+      this.wildFlowers,
+      this.wildFerns,
       this.headlights,
       this.carCones,
       this.lampPoles,
@@ -1354,6 +1373,10 @@ gl_Position = projectionMatrix * mvPosition;`,
     let beachParasolCount = 0;
     let shoreReedCount = 0;
     let shorePierCount = 0;
+    let rusticBridgeCount = 0;
+    let wildBushCount = 0;
+    let wildFlowerCount = 0;
+    let wildFernCount = 0;
     const pierCells = new Set<number>();
     let roofDetailCount = 0;
     let roofMastCount = 0;
@@ -1376,6 +1399,17 @@ gl_Position = projectionMatrix * mvPosition;`,
       const { x, y } = cellCoords(city, index);
       const world = cellToWorld(city, x, y);
       if (isBeach(city, index)) this.foamCells.push(index);
+      if (isWater(city, index) && !isBridge(city, index) && rusticBridgeCount < 64) {
+        const rustic = hasRusticBridgeAt(city, index);
+        if (rustic && rustic.isPrimary) {
+          const cx = rustic.horizontal && rustic.span === 2 ? world.x + CELL_SIZE * 0.5 : world.x;
+          const cz = !rustic.horizontal && rustic.span === 2 ? world.z + CELL_SIZE * 0.5 : world.z;
+          const bridgeY = BOAT_SEA_Y + 0.52;
+          const yaw = rustic.horizontal ? Math.PI * 0.5 : 0;
+          this.put(this.rusticBridges, rusticBridgeCount, cx, bridgeY, cz, 1, 1, rustic.span === 2 ? 1.98 : 1.04, yaw, 0xffffff);
+          rusticBridgeCount += 1;
+        }
+      }
       if (isRoad(city, index) && isBridge(city, index)) {
         if (this.roadTilesReady) {
           const bLaid = this.layKenneyBridge(city, x, y, world.x, world.z, curbs, poles, cables);
@@ -1786,37 +1820,113 @@ gl_Position = projectionMatrix * mvPosition;`,
             this.put(mesh, slot, tx, cityGroundY(city, tx, tz), tz, sx, tall * 1.15, sz, (hHash % 12) * 0.52, treeTint);
             this.treeSlots.set(key, slot + 1);
           }
-          // Geröll / Felsen neben Bäumen (nicht auf low, damit die Krone lesbar bleibt).
-          if (this.quality.level !== "low" && vegetationRoll(x + 19, y + 3, seed) < (biome === "alpine" ? 48 : 32)) {
-            const ox = ((scatter(x + 7, y) % 9) - 4) * 0.55;
-            const oz = ((scatter(x, y + 11) % 9) - 4) * 0.55;
-            this.placeRock(x, y, tx + ox, tz + oz, city, biome, rockTint, true);
+          // 0.175: Woodland undergrowth (ferns, bushes & mossy boulders around trees).
+          if (this.quality.level !== "low") {
+            const hU = scatter(x * 17 + 5, y * 23 + 11);
+            const bushCap = this.quality.level === "medium" ? 800 : 1400;
+            const fernCap = this.quality.level === "medium" ? 700 : 1200;
+            const bushChance = biome === "tropical" ? 68 : biome === "temperate" ? 56 : biome === "alpine" ? 44 : biome === "archipelago" ? 50 : 28;
+            if (vegetationRoll(x + 29, y + 13, seed) < bushChance && wildBushCount < bushCap) {
+              const bx = world.x + ((hU % 9) - 4) * 0.72;
+              const bz = world.z + (((hU >>> 4) % 9) - 4) * 0.72;
+              const bsc = 0.85 + ((hU >>> 8) % 5) * 0.18;
+              const bushTint =
+                biome === "arid" ? (oasisNear ? 0x92c868 : 0xc6b474)
+                : biome === "alpine" ? 0x8eb89e
+                : biome === "tropical" ? 0x7ce678
+                : biome === "archipelago" ? 0xa6dc86
+                : (hU % 4 === 0 ? 0xcce896 : 0xffffff);
+              this.put(this.wildBushes, wildBushCount, bx, cityGroundY(city, bx, bz) - 0.04, bz, bsc, bsc * 0.9, bsc, (hU % 12) * 0.52, bushTint);
+              wildBushCount += 1;
+            }
+            const fernChance = biome === "tropical" ? 76 : biome === "temperate" ? 52 : biome === "alpine" ? 38 : biome === "archipelago" ? 44 : oasisNear ? 48 : 8;
+            if (vegetationRoll(x + 37, y + 7, seed) < fernChance && wildFernCount < fernCap) {
+              const fx = world.x + (((hU >>> 2) % 9) - 4) * 0.76;
+              const fz = world.z + (((hU >>> 6) % 9) - 4) * 0.76;
+              const fsc = 0.95 + ((hU >>> 10) % 4) * 0.22;
+              const fernTint = biome === "tropical" ? 0x8ef282 : biome === "alpine" ? 0xa8cca8 : 0xffffff;
+              this.put(this.wildFerns, wildFernCount, fx, cityGroundY(city, fx, fz) - 0.02, fz, fsc, fsc, fsc, (hU % 10) * 0.62, fernTint);
+              wildFernCount += 1;
+            }
+            if (vegetationRoll(x + 19, y + 3, seed) < (biome === "alpine" ? 56 : biome === "arid" ? 50 : 36)) {
+              const ox = ((scatter(x + 7, y) % 9) - 4) * 0.58;
+              const oz = ((scatter(x, y + 11) % 9) - 4) * 0.58;
+              this.placeRock(x, y, tx + ox, tz + oz, city, biome, rockTint, true);
+            }
           }
-        } else if (!cellFlattened(city, index) && cellH > 0.22 && !(biome === "alpine" && cellH > 4.1)) {
-          const tuftCap = this.quality.level === "low" ? 360 : 1600;
-          const tuftChance = this.quality.level === "low" ? 34 : 68;
+        } else if (!cellFlattened(city, index) && cellH > 0.16 && !(biome === "alpine" && cellH > 4.2)) {
+          const tuftCap = this.quality.level === "low" ? 420 : 1600;
+          const bushCap = this.quality.level === "low" ? 240 : this.quality.level === "medium" ? 800 : 1400;
+          const flowerCap = this.quality.level === "low" ? 180 : this.quality.level === "medium" ? 650 : 1200;
+          const fernCap = this.quality.level === "low" ? 160 : this.quality.level === "medium" ? 700 : 1200;
+          const tuftChance = this.quality.level === "low" ? 40 : biome === "arid" && !oasisNear ? 44 : 80;
           if (vegetationRoll(x + 2, y + 9, seed) < tuftChance && tufts < tuftCap) {
-            const tuftCount = this.quality.level === "low" ? 1 : 2 + (canopy % 2);
+            const tuftCount = this.quality.level === "low" ? 1 : 2 + (canopy % 3);
             for (let ti = 0; ti < tuftCount && tufts < tuftCap; ti += 1) {
               const h = scatter(x * 13 + ti * 7, y * 17 + ti * 11);
-              const ox = ((h % 11) - 5) * 0.68;
-              const oz = (((h >>> 4) % 11) - 5) * 0.68;
+              const ox = ((h % 11) - 5) * 0.72;
+              const oz = (((h >>> 4) % 11) - 5) * 0.72;
               const tx = world.x + ox;
               const tz = world.z + oz;
-              const sc = 1.15 + ((h >>> 8) % 5) * 0.16;
+              const sc = 1.12 + ((h >>> 8) % 5) * 0.18;
               const tuftTint =
-                biome === "arid" ? (oasisNear ? 0xa4d47c : 0xd8bc7c)
-                : biome === "alpine" ? 0xd2e8d8
-                : biome === "tropical" ? 0xcdf09e
+                biome === "arid" ? (oasisNear ? 0xa4d47c : 0xdcc07a)
+                : biome === "alpine" ? 0xc8e4d0
+                : biome === "tropical" ? 0xc2f294
+                : biome === "archipelago" ? 0xd8f0aa
                 : (h % 9 === 0 ? 0xf2f4c4 : h % 3 === 0 ? 0xedf6d8 : 0xffffff);
-              this.put(this.tufts, tufts, tx, cityGroundY(city, tx, tz) - 0.02, tz, sc, sc * (0.95 + ((h >>> 11) % 3) * 0.15), sc, ((h >>> 13) % 12) * 0.52, tuftTint);
+              this.put(this.tufts, tufts, tx, cityGroundY(city, tx, tz) - 0.02, tz, sc, sc * (0.95 + ((h >>> 11) % 3) * 0.18), sc, ((h >>> 13) % 12) * 0.52, tuftTint);
               tufts += 1;
             }
           }
-          if (vegetationRoll(x + 11, y + 5, seed) < stoneChance * 0.55) {
-            this.placeRock(x, y, world.x + jx, world.z + jz, city, biome, rockTint, true);
+          // 0.175: Open-meadow bushes, wildflowers, ferns & rocky slope scree
+          const hM = scatter(x * 31 + 3, y * 19 + 9);
+          const meadowBushChance = biome === "arid" ? (oasisNear ? 46 : 30) : biome === "tropical" ? 56 : biome === "alpine" ? 40 : 48;
+          if (vegetationRoll(x + 23, y + 17, seed) < meadowBushChance && wildBushCount < bushCap) {
+            const bx = world.x + ((hM % 9) - 4) * 0.74;
+            const bz = world.z + (((hM >>> 4) % 9) - 4) * 0.74;
+            const bsc = 0.78 + ((hM >>> 8) % 5) * 0.18;
+            const bushTint =
+              biome === "arid" ? (oasisNear ? 0x98cc6e : 0xd0ba7a)
+              : biome === "alpine" ? 0x92baa0
+              : biome === "tropical" ? 0x80e87a
+              : biome === "archipelago" ? 0xacdf8a
+              : (hM % 3 === 0 ? 0xd4ec9c : 0xffffff);
+            this.put(this.wildBushes, wildBushCount, bx, cityGroundY(city, bx, bz) - 0.04, bz, bsc, bsc * 0.88, bsc, (hM % 12) * 0.52, bushTint);
+            wildBushCount += 1;
           }
-        } else if (vegetationRoll(x + 11, y + 5, seed) < stoneChance) {
+          const flowerChance = biome === "temperate" ? 52 : biome === "tropical" ? 58 : biome === "archipelago" ? 46 : biome === "alpine" ? 36 : oasisNear ? 42 : 10;
+          if (vegetationRoll(x + 41, y + 29, seed) < flowerChance && wildFlowerCount < flowerCap) {
+            const fCount = this.quality.level === "low" ? 1 : 1 + (hM % 2);
+            for (let fi = 0; fi < fCount && wildFlowerCount < flowerCap; fi += 1) {
+              const hf = scatter(x * 19 + fi * 13, y * 29 + fi * 7);
+              const fx = world.x + ((hf % 11) - 5) * 0.7;
+              const fz = world.z + (((hf >>> 4) % 11) - 5) * 0.7;
+              const fsc = 1.05 + ((hf >>> 8) % 4) * 0.2;
+              const flowerTint =
+                biome === "tropical" ? (hf % 2 === 0 ? 0xffe4d0 : 0xffd2ee)
+                : biome === "alpine" ? (hf % 2 === 0 ? 0xe4f0ff : 0xffffff)
+                : biome === "arid" ? 0xffe8a8
+                : (hf % 3 === 0 ? 0xfff6d0 : 0xffffff);
+              this.put(this.wildFlowers, wildFlowerCount, fx, cityGroundY(city, fx, fz) - 0.02, fz, fsc, fsc, fsc, (hf % 12) * 0.52, flowerTint);
+              wildFlowerCount += 1;
+            }
+          }
+          const meadowFernChance = biome === "tropical" ? 54 : biome === "temperate" ? 28 : biome === "archipelago" ? 30 : biome === "alpine" ? 20 : oasisNear ? 34 : 6;
+          if (vegetationRoll(x + 53, y + 11, seed) < meadowFernChance && wildFernCount < fernCap) {
+            const fx = world.x + (((hM >>> 3) % 9) - 4) * 0.75;
+            const fz = world.z + (((hM >>> 7) % 9) - 4) * 0.75;
+            const fsc = 0.88 + ((hM >>> 11) % 4) * 0.18;
+            this.put(this.wildFerns, wildFernCount, fx, cityGroundY(city, fx, fz) - 0.02, fz, fsc, fsc, fsc, (hM % 10) * 0.62, biome === "tropical" ? 0x90f084 : 0xffffff);
+            wildFernCount += 1;
+          }
+          // Slope-aware rocks & boulders (steeper hillsides get richer scree clusters)
+          const slopeApprox = Math.abs(cellHeight(city, x + 1, y) - cellH) + Math.abs(cellHeight(city, x, y + 1) - cellH);
+          const rockRoll = slopeApprox > 0.45 ? stoneChance * 1.45 : stoneChance * 0.75;
+          if (vegetationRoll(x + 11, y + 5, seed) < rockRoll) {
+            this.placeRock(x, y, world.x + jx, world.z + jz, city, biome, rockTint, slopeApprox < 0.5);
+          }
+        } else if (vegetationRoll(x + 11, y + 5, seed) < stoneChance * 1.25) {
           this.placeRock(x, y, world.x + jx, world.z + jz, city, biome, rockTint, false);
         }
         // 0.161: Inland lake & grassy shoreline dressing (reeds, rounded shoreline stones, small wooden piers).
@@ -1979,6 +2089,10 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.finish(this.beachParasols, this.quality.level === "low" ? 0 : beachParasolCount);
     this.finish(this.shoreReeds, this.quality.level === "low" ? 0 : shoreReedCount);
     this.finish(this.shorePiers, shorePierCount);
+    this.finish(this.rusticBridges, rusticBridgeCount);
+    this.finish(this.wildBushes, wildBushCount);
+    this.finish(this.wildFlowers, wildFlowerCount);
+    this.finish(this.wildFerns, wildFernCount);
     for (const [key, instances] of this.models) this.finish(instances, this.modelSlot.get(key) ?? 0);
     const badges = this.decorations ? helpBadges(city) : { homes: [], workplaces: [] };
     this.placeBadges(this.idleBadges, this.idleMaterial, overlays.power || overlays.water ? [] : badges.homes, city, 4.8);
@@ -4607,25 +4721,42 @@ gl_Position = projectionMatrix * mvPosition;`,
       // 0.170: Match bridge parapet curb & steel handrails to the exact ramp slope so sloped approaches never stick out horizontally.
       const halfSpan = CELL_SIZE * 0.5;
       const y0 = side.alongX ? roadSurfaceAt(corners, -halfSpan, lz) : roadSurfaceAt(corners, lx, -halfSpan);
+      const ym = side.alongX ? roadSurfaceAt(corners, 0, lz) : roadSurfaceAt(corners, lx, 0);
       const y1 = side.alongX ? roadSurfaceAt(corners, halfSpan, lz) : roadSurfaceAt(corners, lx, halfSpan);
-      const sy = (y0 + y1) * 0.5;
-      const dy = y1 - y0;
-      const slopeLen = Math.hypot(railSpan, dy);
-      const rx = side.alongX ? 0 : -Math.atan2(dy, CELL_SIZE);
-      const rz = side.alongX ? Math.atan2(dy, CELL_SIZE) : 0;
-      // Continuous stone parapet curb along the open edge
-      if (curbs < this.curbs.instanceMatrix.count) {
-        this.putEuler(this.curbs, curbs, x + lx, sy + 0.18, z + lz, side.alongX ? slopeLen : 0.36, 0.38, side.alongX ? 0.36 : slopeLen, rx, 0, rz, stone);
-        curbs += 1;
-      }
-      // Continuous top steel handrail bar + mid-height safety rail for unmistakable bridge balustrade
-      if (cables < this.cables.instanceMatrix.count) {
-        this.putEuler(this.cables, cables, x + lx, sy + 0.94, z + lz, side.alongX ? slopeLen : 0.15, 0.12, side.alongX ? 0.15 : slopeLen, rx, 0, rz, iron);
-        cables += 1;
-      }
-      if (cables < this.cables.instanceMatrix.count) {
-        this.putEuler(this.cables, cables, x + lx, sy + 0.58, z + lz, side.alongX ? slopeLen : 0.1, 0.08, side.alongX ? 0.1 : slopeLen, rx, 0, rz, 0x4b5560);
-        cables += 1;
+      const sy = ym;
+      // 0.175: If a curved/ramp edge bends at the midpoint along the cell diagonal, split into 2 flush half-segments so railings never poke above or below the road surface.
+      const splitMid = Math.abs(ym - (y0 + y1) * 0.5) > 0.04;
+      const segs = splitMid
+        ? [
+            { a: -halfSpan, b: 0, ya: y0, yb: ym },
+            { a: 0, b: halfSpan, ya: ym, yb: y1 },
+          ]
+        : [{ a: -halfSpan, b: halfSpan, ya: y0, yb: y1 }];
+      for (const seg of segs) {
+        const segRun = seg.b - seg.a;
+        const segSpan = segRun * (railSpan / CELL_SIZE);
+        const segMid = (seg.a + seg.b) * 0.5;
+        const segY = (seg.ya + seg.yb) * 0.5;
+        const segDy = seg.yb - seg.ya;
+        const slopeLen = Math.hypot(segSpan, segDy * (segSpan / segRun));
+        const rx = side.alongX ? 0 : -Math.atan2(segDy, segRun);
+        const rz = side.alongX ? Math.atan2(segDy, segRun) : 0;
+        const cx = x + (side.alongX ? segMid : lx);
+        const cz = z + (side.alongX ? lz : segMid);
+        // Continuous stone parapet curb along the open edge
+        if (curbs < this.curbs.instanceMatrix.count) {
+          this.putEuler(this.curbs, curbs, cx, segY + 0.18, cz, side.alongX ? slopeLen : 0.36, 0.38, side.alongX ? 0.36 : slopeLen, rx, 0, rz, stone);
+          curbs += 1;
+        }
+        // Continuous top steel handrail bar + mid-height safety rail for unmistakable bridge balustrade
+        if (cables < this.cables.instanceMatrix.count) {
+          this.putEuler(this.cables, cables, cx, segY + 0.94, cz, side.alongX ? slopeLen : 0.15, 0.12, side.alongX ? 0.15 : slopeLen, rx, 0, rz, iron);
+          cables += 1;
+        }
+        if (cables < this.cables.instanceMatrix.count) {
+          this.putEuler(this.cables, cables, cx, segY + 0.58, cz, side.alongX ? slopeLen : 0.1, 0.08, side.alongX ? 0.1 : slopeLen, rx, 0, rz, 0x4b5560);
+          cables += 1;
+        }
       }
       // Five slender vertical railing balusters along the span
       for (const offset of [-4.2, -2.1, 0, 2.1, 4.2]) {
@@ -5331,29 +5462,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     return false;
   }
 
-  /** 0.161: check that a candidate shoreline pier cell has no harbor, bridge, road or other pier nearby. */
-  private shorePierClear(city: CityState, x: number, y: number, dir: { dx: number; dy: number }, pierCells: Set<number>): boolean {
-    const wx = x + dir.dx;
-    const wy = y + dir.dy;
-    if (wx < 0 || wy < 0 || wx >= city.width || wy >= city.height) return false;
-    const waterIdx = cellIndex(city, wx, wy);
-    if (!isWater(city, waterIdx) || isBridge(city, waterIdx)) return false;
-    for (let dy = -2; dy <= 2; dy += 1) {
-      for (let dx = -2; dx <= 2; dx += 1) {
-        const nx = x + dx;
-        const ny = y + dy;
-        if (nx < 0 || ny < 0 || nx >= city.width || ny >= city.height) continue;
-        const ni = cellIndex(city, nx, ny);
-        if (pierCells.has(ni)) return false;
-        if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1) {
-          if (city.services[ni] === ServiceKind.Harbor || isBridge(city, ni) || isRoad(city, ni)) return false;
-        }
-      }
-    }
-    return true;
-  }
-
-  /** 0.161: lakeside & sheltered-coastline reeds, rounded stones and occasional small wooden piers. */
+  /** 0.161 + 0.175: lakeside & sheltered-coastline reeds, rounded stones and larger wooden piers. */
   private placeShoreDetails(
     city: CityState,
     x: number,
@@ -5368,7 +5477,6 @@ gl_Position = projectionMatrix * mvPosition;`,
     stones: number,
   ): { reeds: number; piers: number; stones: number } {
     const dir = waterDir(city, x, y);
-    const shoreYaw = Math.atan2(dir.dx, dir.dy);
     const h = scatter(x * 13 + 7, y * 19 + 3);
     const tx = -dir.dy;
     const tz = dir.dx;
@@ -5378,19 +5486,17 @@ gl_Position = projectionMatrix * mvPosition;`,
     const edgeY = cityGroundY(city, edgeX, edgeZ);
     const roll = h % 100;
 
-    // Occasional small wooden pier extending from calm low shoreline cleanly out over the water
-    if (
-      roll < (onBeach ? 9 : 16) &&
-      edgeY < 1.15 &&
-      piers < 64 &&
-      this.shorePierClear(city, x, y, dir, pierCells)
-    ) {
-      const pierX = wx + dir.dx * 4.15;
-      const pierZ = wz + dir.dy * 4.15;
-      const bankY = cityGroundY(city, wx + dir.dx * 3.1, wz + dir.dy * 3.1);
-      const deckY = Math.max(BOAT_SEA_Y + 0.44, Math.min(bankY + 0.16, BOAT_SEA_Y + 0.78));
-      this.put(this.shorePiers, piers, pierX, deckY, pierZ, 1, 1, 1, shoreYaw, 0xffffff);
-      pierCells.add(cellIndex(city, x, y));
+    // 0.175: Larger, realistically proportioned wooden pier (shared deterministic placement with bulldoze support).
+    const idx = cellIndex(city, x, y);
+    const pierInfo = piers < 80 ? hasShorePierAt(city, idx) : null;
+    if (pierInfo) {
+      const pierYaw = Math.atan2(pierInfo.dx, pierInfo.dy);
+      const pierX = wx + pierInfo.dx * 4.4;
+      const pierZ = wz + pierInfo.dy * 4.4;
+      const bankY = cityGroundY(city, wx + pierInfo.dx * 3.0, wz + pierInfo.dy * 3.0);
+      const deckY = Math.max(BOAT_SEA_Y + 0.5, Math.min(bankY + 0.18, BOAT_SEA_Y + 0.86));
+      this.put(this.shorePiers, piers, pierX, deckY, pierZ, 1, 1, 1, pierYaw, 0xffffff);
+      pierCells.add(idx);
       piers += 1;
       return { reeds, piers, stones };
     }
@@ -6601,11 +6707,11 @@ function softUp(n: [number, number, number]): [number, number, number] {
 const SKIRT_Y = -2.85;
 
 function groundPalette(biome: BiomeId): [number, number, number] {
-  if (biome === "arid") return [0xd6a66a, 0xe0b47a, 0xc8965a];
-  if (biome === "alpine") return [0x5c964c, 0x68a456, 0x508842];
-  if (biome === "tropical") return [0x50a84c, 0x5eb856, 0x469c42];
-  if (biome === "archipelago") return [0x76b85a, 0x84c668, 0x6aaa50];
-  return [0x90c256, 0x97c85e, 0x90c256];
+  if (biome === "arid") return [0xdca86c, 0xe6b87c, 0xca9458];
+  if (biome === "alpine") return [0x589250, 0x66a25c, 0x4a8244];
+  if (biome === "tropical") return [0x46a64c, 0x58ba56, 0x3a9442];
+  if (biome === "archipelago") return [0x74ba5e, 0x84ca6c, 0x64aa52];
+  return [0x8cc054, 0x96ca5e, 0x82b44c];
 }
 
 /**
@@ -6922,15 +7028,30 @@ function islandSurface(city: CityState): { ground: THREE.BufferGeometry; plot: T
     const mix = vertexSand(city, vx, vy);
     out.setRGB(r / n, g / n, b / n);
     const h = vertexHeight(city, vx, vy);
-    out.offsetHSL(0, 0.02, Math.min(0.06, h * 0.018) - Math.max(0, (h - 2.4) * 0.03));
+    // 0.175: Organic multi-frequency ground variation + slope-based rock/earth transitions
+    const hx = vertexHeight(city, Math.min(cols - 1, vx + 1), vy) - vertexHeight(city, Math.max(0, vx - 1), vy);
+    const hz = vertexHeight(city, vx, Math.min(rows - 1, vy + 1)) - vertexHeight(city, vx, Math.max(0, vy - 1));
+    const slope = Math.hypot(hx, hz) / (2 * CELL_SIZE);
+    const patchWave = Math.sin(vx * 0.34 + vy * 0.21) * Math.cos(vy * 0.29 - vx * 0.17);
+    const fineJitter = (((vx * 37 + vy * 53) & 15) - 7.5) / 15;
+    out.offsetHSL(
+      patchWave * 0.018,
+      0.02 + patchWave * 0.03,
+      Math.min(0.065, h * 0.018) - Math.max(0, (h - 2.6) * 0.028) + patchWave * 0.026 + fineJitter * 0.018,
+    );
+    // Steep hillsides naturally expose earth / cliff rock
+    if (slope > 0.055) {
+      const cliffAmt = Math.min(0.72, (slope - 0.055) * 3.8);
+      out.lerp(biome === "alpine" ? alpineSlate : biome === "arid" ? terracottaRidge : earth, cliffAmt);
+    }
     if (biome === "arid") {
-      if (h > 1.8) {
-        const mesa = Math.min(0.38, (h - 1.8) * 0.14);
+      if (h > 1.6) {
+        const mesa = Math.min(0.52, (h - 1.6) * 0.17);
         out.lerp(terracottaRidge, mesa);
       }
       if (mix > 0.08 && mix < 0.88) {
         const oasis = Math.sin(((mix - 0.08) / 0.8) * Math.PI);
-        out.lerp(oasisGreen, oasis * 0.62);
+        out.lerp(oasisGreen, oasis * 0.68);
       }
       out.lerp(sand, mix * 0.72);
       return out;
@@ -6938,14 +7059,18 @@ function islandSurface(city: CityState): { ground: THREE.BufferGeometry; plot: T
     if (biome === "alpine") {
       const dither = (((vx * 17 + vy * 31) & 7) - 3.5) * 0.16;
       const hd = h + dither;
-      if (hd > 3.2) {
-        const rockMix = Math.min(0.58, (hd - 3.2) / 2.0 * 0.58);
+      if (hd > 2.8) {
+        const rockMix = Math.min(0.66, ((hd - 2.8) / 1.9) * 0.66);
         out.lerp(alpineSlate, rockMix);
       }
-      if (hd > 4.5) {
-        const snowMix = Math.min(0.94, (hd - 4.5) / 2.4 * 0.94);
+      if (hd > 4.2) {
+        const snowMix = Math.min(0.95, ((hd - 4.2) / 2.2) * 0.95);
         out.lerp(alpineSnow, snowMix);
       }
+    }
+    if (biome === "tropical" && h > 1.8) {
+      // Sunlit emerald jungle ridges
+      out.offsetHSL(-0.015, 0.06, Math.min(0.05, (h - 1.8) * 0.015));
     }
     out.lerp(sand, mix);
     return out;

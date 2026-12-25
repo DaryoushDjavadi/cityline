@@ -594,15 +594,42 @@
                 <canvas id="map-preview" width="256" height="256" aria-label="Kartenvorschau"></canvas>
                 <div class="map-gen-controls">
                   <label class="field">Biom
-                    <select id="map-biome">
+                    <select id="map-biome" class="biome-select-native">
                       <option value="temperate">Gemäßigt</option>
                       <option value="arid">Trocken</option>
                       <option value="alpine">Alpin</option>
                       <option value="tropical">Tropisch</option>
                       <option value="archipelago">Archipel</option>
                     </select>
+                    <div id="map-biome-cards" class="biome-cards" role="radiogroup" aria-label="Biom wählen">
+                      <button type="button" class="biome-card is-active" data-biome="temperate" aria-pressed="true">
+                        <span class="biome-swatch biome-swatch-temperate"></span>
+                        <span class="biome-card-name">Gemäßigt</span>
+                        <span class="biome-card-tag">Flusstal</span>
+                      </button>
+                      <button type="button" class="biome-card" data-biome="arid" aria-pressed="false">
+                        <span class="biome-swatch biome-swatch-arid"></span>
+                        <span class="biome-card-name">Trocken</span>
+                        <span class="biome-card-tag">Oasen</span>
+                      </button>
+                      <button type="button" class="biome-card" data-biome="alpine" aria-pressed="false">
+                        <span class="biome-swatch biome-swatch-alpine"></span>
+                        <span class="biome-card-name">Alpin</span>
+                        <span class="biome-card-tag">Bergseen</span>
+                      </button>
+                      <button type="button" class="biome-card" data-biome="tropical" aria-pressed="false">
+                        <span class="biome-swatch biome-swatch-tropical"></span>
+                        <span class="biome-card-name">Tropisch</span>
+                        <span class="biome-card-tag">Lagunen</span>
+                      </button>
+                      <button type="button" class="biome-card" data-biome="archipelago" aria-pressed="false">
+                        <span class="biome-swatch biome-swatch-archipelago"></span>
+                        <span class="biome-card-name">Archipel</span>
+                        <span class="biome-card-tag">Inselwelt</span>
+                      </button>
+                    </div>
                   </label>
-                  <p id="map-biome-blurb" class="map-gen-blurb">Klassische Insel mit Fluss und Wald.</p>
+                  <p id="map-biome-blurb" class="map-gen-blurb">Sanfte Hügel, fruchtbare Flusstäler, Mischwald und sonnige Buchten.</p>
                   <label class="field seed-field">Seed
                     <span class="seed-row">
                       <input id="map-seed" type="text" inputmode="numeric" maxlength="12" autocomplete="off" spellcheck="false" />

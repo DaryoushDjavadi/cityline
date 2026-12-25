@@ -27,11 +27,11 @@ export interface BiomePreset {
 }
 
 export const BIOMES: BiomePreset[] = [
-  { id: "temperate", label: "Gemäßigt", blurb: "Klassische Insel mit Fluss und Wald.", water: 42, lakes: 48, forest: 50, rivers: 55 },
-  { id: "arid", label: "Trocken", blurb: "Weniger Wasser, spärlicher Bewuchs, mehr Stein.", water: 58, lakes: 12, forest: 14, rivers: 22 },
-  { id: "alpine", label: "Alpin", blurb: "Zerklüftete Küste, dichter Nadelwald, klare Seen.", water: 40, lakes: 45, forest: 68, rivers: 72 },
-  { id: "tropical", label: "Tropisch", blurb: "Üppiger Wald und viele Binnengewässer.", water: 36, lakes: 78, forest: 85, rivers: 48 },
-  { id: "archipelago", label: "Archipel", blurb: "Mehrere Inseln im offenen Meer.", water: 74, lakes: 28, forest: 38, rivers: 18 },
+  { id: "temperate", label: "Gemäßigt", blurb: "Sanfte Hügel, fruchtbare Flusstäler, Mischwald und sonnige Buchten.", water: 40, lakes: 46, forest: 54, rivers: 60 },
+  { id: "arid", label: "Trocken", blurb: "Terrakotta-Tafelberge, goldene Dünen, Felsplateaus und grüne Oasen.", water: 52, lakes: 18, forest: 16, rivers: 28 },
+  { id: "alpine", label: "Alpin", blurb: "Steile Schneegipfel, tiefe Fjorde, klare Bergseen und dichter Nadelwald.", water: 38, lakes: 52, forest: 70, rivers: 76 },
+  { id: "tropical", label: "Tropisch", blurb: "Türkisfarbene Lagunen, Korallensand, Dschungelhügel und üppige Flora.", water: 38, lakes: 76, forest: 86, rivers: 52 },
+  { id: "archipelago", label: "Archipel", blurb: "Sonnige Inselwelt mit geschützten Buchten, Sandbänken und seichtem Meer.", water: 70, lakes: 24, forest: 44, rivers: 20 },
 ];
 
 export function biomePreset(id: BiomeId): BiomePreset {
@@ -385,6 +385,8 @@ export const SCULPT_FLAT = 0b1;
 export const SCULPT_RAISE_SHIFT = 1;
 export const SCULPT_RAISE_MASK = 0b1110;
 export const SCULPT_RAISE_MAX = 5;
+/** Natural shore pier / rustic wooden bridge cleared by bulldoze or building (bit 4). */
+export const SCULPT_CLEARED = 0b10000;
 /** World units per raise step. */
 export const SCULPT_RAISE_STEP = 0.85;
 
@@ -394,6 +396,11 @@ export function sculptRaise(value: number): number {
 
 export function sculptIsFlat(value: number): boolean {
   return (value & SCULPT_FLAT) !== 0;
+}
+
+export function isNatureCleared(city: CityState, index: number): boolean {
+  if (index < 0 || index >= city.sculpt.length) return false;
+  return ((city.sculpt[index] ?? 0) & SCULPT_CLEARED) !== 0;
 }
 
 export function cellFlattened(city: CityState, index: number): boolean {
@@ -420,15 +427,41 @@ export function rawHill(city: CityState, x: number, y: number): number {
   const index = cellIndex(city, x, y);
   if (city.terrain[index] === TERRAIN_WATER) return -0.14;
   const seed = city.gen.seed >>> 0;
-  const n = fbm(x, y, seed + 77, 0.042);
-  const ridge = fbm(x, y, seed + 201, 0.09);
-  const roll = fbm(x, y, seed + 411, 0.021);
-  const alpine = city.gen.biome === "alpine" ? 1.22 : 1;
+  const biome = city.gen.biome;
+  const roll = fbm(x, y, seed + 411, 0.022);
+  const n = fbm(x, y, seed + 77, 0.048);
+  const ridgeRaw = fbm(x, y, seed + 201, 0.088);
+  const ridge = 1 - Math.abs(ridgeRaw * 2 - 1);
+  const micro = (fbm(x, y, seed + 619, 0.19) - 0.5) * 0.52;
   const inland = waterDistance(city, x, y);
-  const lift = Math.max(0, (n - 0.12) * 7.2 + (ridge - 0.34) * 4.1 + (roll - 0.38) * 8.6);
-  let height = (lift * (0.1 + Math.min(1, inland / 6) * 1.7) + Math.max(0, inland - 2) * 0.42) * alpine;
-  if (city.terrain[index] === TERRAIN_BEACH) height = 0.05 + n * 0.12;
-  else if (touchesWater(city, x, y)) height = Math.max(0.05, height * 0.12);
+  const coastRamp = 0.12 + Math.min(1, inland / 5.5) * 1.68;
+
+  let height = 0;
+  if (biome === "alpine") {
+    const peak = Math.max(0, (n - 0.14) * 6.8 + Math.pow(ridge, 1.5) * 5.2 + (roll - 0.34) * 8.4);
+    height = (peak * coastRamp + Math.max(0, inland - 2) * 0.52) * 1.24 + micro * 1.15;
+  } else if (biome === "arid") {
+    const rawMesa = Math.max(0, (n - 0.18) * 5.8 + (ridge - 0.42) * 3.6 + (roll - 0.36) * 7.2) * coastRamp;
+    // Soft stepped sandstone plateaus / canyon terraces
+    const step = 1.65;
+    const band = Math.floor(rawMesa / step);
+    const frac = (rawMesa - band * step) / step;
+    const terraced = (band + smoothstep(0.32, 0.72, frac)) * step;
+    const dune = (valueNoise(x * 0.14, y * 0.07, seed + 887) - 0.5) * 0.45;
+    height = terraced * 0.86 + Math.max(0, inland - 2) * 0.28 + dune + micro * 0.55;
+  } else if (biome === "tropical") {
+    const mound = Math.max(0, (n - 0.16) * 6.2 + ridge * 3.4 + (roll - 0.4) * 7.4);
+    height = mound * coastRamp * 0.88 + Math.max(0, inland - 2) * 0.32 + micro * 0.85;
+  } else if (biome === "archipelago") {
+    const dome = Math.max(0, (n - 0.14) * 5.6 + ridge * 2.8 + (roll - 0.36) * 6.4);
+    height = dome * (0.14 + Math.min(1, inland / 4.2) * 1.45) + Math.max(0, inland - 1) * 0.26 + micro * 0.75;
+  } else {
+    const lift = Math.max(0, (n - 0.12) * 6.8 + (ridge - 0.32) * 3.9 + (roll - 0.36) * 8.2);
+    height = lift * coastRamp + Math.max(0, inland - 2) * 0.38 + micro;
+  }
+
+  if (city.terrain[index] === TERRAIN_BEACH) height = 0.05 + n * 0.14 + Math.max(0, micro * 0.18);
+  else if (touchesWater(city, x, y)) height = Math.max(0.06, height * 0.16 + Math.max(0, micro * 0.2));
   return Math.max(0, Math.min(9.5, height));
 }
 
@@ -481,7 +514,16 @@ export function cellHeight(city: CityState, x: number, y: number): number {
   if (!inBounds(city, x, y)) return 0;
   const index = cellIndex(city, x, y);
   const raw = rawHill(city, x, y);
-  let height = cellFlattened(city, index) ? 0.16 * 0.88 + raw * 0.12 : raw;
+  // 0.175: Auto-flattening creates a clean terraced pad at natural hillside elevation instead of digging a deep pit.
+  let height = raw;
+  if (cellFlattened(city, index)) {
+    const manualFlat = ((city.sculpt[index] ?? 0) & SCULPT_FLAT) !== 0;
+    if (manualFlat && (city.roads[index] & ROAD_FLAG) === 0 && city.levels[index] === 0 && city.services[index] === ServiceKind.None) {
+      height = 0.16 * 0.88 + raw * 0.12;
+    } else {
+      height = raw <= 0.55 ? 0.16 + raw * 0.28 : Math.min(3.8, 0.314 + (raw - 0.55) * 0.5);
+    }
+  }
   height += sculptRaise(city.sculpt[index] ?? 0) * SCULPT_RAISE_STEP;
   return Math.max(0, Math.min(9.5, height));
 }
@@ -557,4 +599,199 @@ export function vegetationRoll(x: number, y: number, seed: number): number {
   let hash = Math.imul(x + 1, 374761393) ^ Math.imul(y + 3, 668265263) ^ Math.imul(seed, 1274126177);
   hash = Math.imul(hash ^ (hash >>> 13), 2246822519);
   return ((hash ^ (hash >>> 16)) >>> 0) % 100;
+}
+
+function natureHash(x: number, y: number, seed: number): number {
+  let h = Math.imul(x + 17, 374761393) ^ Math.imul(y + 29, 668265263) ^ Math.imul(seed + 7, 1274126177);
+  h = Math.imul(h ^ (h >>> 13), 2246822519);
+  return (h ^ (h >>> 16)) >>> 0;
+}
+
+function cellFreeForNature(city: CityState, index: number): boolean {
+  if (index < 0 || index >= city.terrain.length) return false;
+  if ((city.roads[index] & ROAD_FLAG) !== 0) return false;
+  if (city.levels[index] > 0 || city.zones[index] !== 0) return false;
+  if (city.services[index] !== ServiceKind.None) return false;
+  if (isNatureCleared(city, index)) return false;
+  return true;
+}
+
+function dryBankReady(city: CityState, x: number, y: number): boolean {
+  if (!inBounds(city, x, y)) return false;
+  const idx = cellIndex(city, x, y);
+  if (city.terrain[idx] === TERRAIN_WATER) return false;
+  if (!cellFreeForNature(city, idx)) return false;
+  return true;
+}
+
+function rusticBridgePrimaryCheck(city: CityState, x: number, y: number): { horizontal: boolean; span: 1 | 2; otherIndex?: number } | null {
+  if (!inBounds(city, x, y)) return null;
+  const idx = cellIndex(city, x, y);
+  if (city.terrain[idx] !== TERRAIN_WATER || !cellFreeForNature(city, idx)) return null;
+  const seed = city.gen?.seed ?? 1;
+  // Deterministic spacing: at most one candidate per 6x6 region so rustic bridges stay charming and well-spaced.
+  const h = natureHash(x, y, seed + 503);
+  if ((h % 100) >= 34) return null;
+  // Keep clear of nearby player roads/bridges/harbors
+  for (let dy = -1; dy <= 1; dy += 1) {
+    for (let dx = -1; dx <= 1; dx += 1) {
+      if (!inBounds(city, x + dx, y + dy)) continue;
+      const ni = cellIndex(city, x + dx, y + dy);
+      if ((city.roads[ni] & ROAD_FLAG) !== 0 || city.services[ni] === ServiceKind.Harbor) return null;
+    }
+  }
+  // Check East–West crossing (water runs roughly N–S)
+  if (dryBankReady(city, x - 1, y)) {
+    if (dryBankReady(city, x + 1, y)) {
+      if ((x + y * 3) % 4 === 0 || (h % 100) < 22) {
+        return { horizontal: true, span: 1 };
+      }
+    } else if (inBounds(city, x + 1, y) && inBounds(city, x + 2, y)) {
+      const idx2 = cellIndex(city, x + 1, y);
+      if (city.terrain[idx2] === TERRAIN_WATER && cellFreeForNature(city, idx2) && dryBankReady(city, x + 2, y)) {
+        if ((h % 100) < 24) {
+          return { horizontal: true, span: 2, otherIndex: idx2 };
+        }
+      }
+    }
+  }
+  // Check North–South crossing (water runs roughly E–W)
+  if (dryBankReady(city, x, y - 1)) {
+    if (dryBankReady(city, x, y + 1)) {
+      if ((x * 3 + y) % 4 === 0 || (h % 100) < 22) {
+        return { horizontal: false, span: 1 };
+      }
+    } else if (inBounds(city, x, y + 1) && inBounds(city, x, y + 2)) {
+      const idx2 = cellIndex(city, x, y + 1);
+      if (city.terrain[idx2] === TERRAIN_WATER && cellFreeForNature(city, idx2) && dryBankReady(city, x, y + 2)) {
+        if ((h % 100) < 24) {
+          return { horizontal: false, span: 2, otherIndex: idx2 };
+        }
+      }
+    }
+  }
+  return null;
+}
+
+export interface RusticBridgeInfo {
+  horizontal: boolean;
+  span: 1 | 2;
+  isPrimary: boolean;
+  primaryIndex: number;
+  otherIndex?: number;
+}
+
+/** 0.175: Deterministic natural rustic wooden footbridge over narrow 1–2 tile streams (bulldozable via SCULPT_CLEARED). */
+export function hasRusticBridgeAt(city: CityState, index: number): RusticBridgeInfo | null {
+  if (index < 0 || index >= city.terrain.length) return null;
+  if (city.terrain[index] !== TERRAIN_WATER || !cellFreeForNature(city, index)) return null;
+  const x = index % city.width;
+  const y = (index / city.width) | 0;
+  const own = rusticBridgePrimaryCheck(city, x, y);
+  if (own) {
+    // Reject if a nearby cell with lower index also has a primary rustic bridge (prevents clustering)
+    for (let dy = -3; dy <= 3; dy += 1) {
+      for (let dx = -3; dx <= 3; dx += 1) {
+        if (dx === 0 && dy === 0) continue;
+        const nx = x + dx;
+        const ny = y + dy;
+        if (!inBounds(city, nx, ny)) continue;
+        const ni = cellIndex(city, nx, ny);
+        if (ni < index && rusticBridgePrimaryCheck(city, nx, ny) !== null) return null;
+      }
+    }
+    return { ...own, isPrimary: true, primaryIndex: index };
+  }
+  // Check if this water cell is the 2nd tile of a 2-tile bridge whose primary is West or North
+  if (x > 0) {
+    const leftIdx = cellIndex(city, x - 1, y);
+    const left = hasRusticBridgeAt(city, leftIdx);
+    if (left && left.isPrimary && left.horizontal && left.span === 2 && left.otherIndex === index) {
+      return { horizontal: true, span: 2, isPrimary: false, primaryIndex: leftIdx, otherIndex: leftIdx };
+    }
+  }
+  if (y > 0) {
+    const upIdx = cellIndex(city, x, y - 1);
+    const up = hasRusticBridgeAt(city, upIdx);
+    if (up && up.isPrimary && !up.horizontal && up.span === 2 && up.otherIndex === index) {
+      return { horizontal: false, span: 2, isPrimary: false, primaryIndex: upIdx, otherIndex: upIdx };
+    }
+  }
+  return null;
+}
+
+export interface ShorePierInfo {
+  dx: number;
+  dy: number;
+  waterIndex: number;
+}
+
+function shorePierCandidate(city: CityState, x: number, y: number): ShorePierInfo | null {
+  if (!inBounds(city, x, y)) return null;
+  const idx = cellIndex(city, x, y);
+  if (city.terrain[idx] === TERRAIN_WATER || !cellFreeForNature(city, idx)) return null;
+  const onBeach = city.terrain[idx] === TERRAIN_BEACH;
+  const seed = city.gen?.seed ?? 1;
+  const roll = natureHash(x * 13 + 7, y * 19 + 3, seed + 109) % 100;
+  if (roll >= (onBeach ? 11 : 18)) return null;
+  let dir: { dx: number; dy: number } | null = null;
+  for (const d of DIRS) {
+    const nx = x + d.dx;
+    const ny = y + d.dy;
+    if (inBounds(city, nx, ny) && city.terrain[cellIndex(city, nx, ny)] === TERRAIN_WATER) {
+      dir = d;
+      break;
+    }
+  }
+  if (!dir) return null;
+  const wx = x + dir.dx;
+  const wy = y + dir.dy;
+  const waterIdx = cellIndex(city, wx, wy);
+  if (!cellFreeForNature(city, waterIdx)) return null;
+  if (rusticBridgePrimaryCheck(city, wx, wy) !== null) return null;
+  for (let dy = -1; dy <= 1; dy += 1) {
+    for (let dx = -1; dx <= 1; dx += 1) {
+      if (!inBounds(city, x + dx, y + dy)) continue;
+      const ni = cellIndex(city, x + dx, y + dy);
+      if (city.services[ni] === ServiceKind.Harbor || (city.roads[ni] & ROAD_FLAG) !== 0) return null;
+    }
+  }
+  return { dx: dir.dx, dy: dir.dy, waterIndex: waterIdx };
+}
+
+/** 0.175: Deterministic larger wooden shoreline pier (bulldozable via SCULPT_CLEARED on land or water cell). */
+export function hasShorePierAt(city: CityState, index: number): ShorePierInfo | null {
+  if (index < 0 || index >= city.terrain.length) return null;
+  const x = index % city.width;
+  const y = (index / city.width) | 0;
+  const cand = shorePierCandidate(city, x, y);
+  if (!cand) return null;
+  for (let dy = -3; dy <= 3; dy += 1) {
+    for (let dx = -3; dx <= 3; dx += 1) {
+      if (dx === 0 && dy === 0) continue;
+      const nx = x + dx;
+      const ny = y + dy;
+      if (!inBounds(city, nx, ny)) continue;
+      const ni = cellIndex(city, nx, ny);
+      if (ni < index && shorePierCandidate(city, nx, ny) !== null) return null;
+    }
+  }
+  return cand;
+}
+
+/** If a water cell is occupied by an adjacent shoreline pier, returns that pier's land anchor cell index. */
+export function shorePierOverWater(city: CityState, waterIndex: number): number | null {
+  if (waterIndex < 0 || waterIndex >= city.terrain.length) return null;
+  if (city.terrain[waterIndex] !== TERRAIN_WATER) return null;
+  const wx = waterIndex % city.width;
+  const wy = (waterIndex / city.width) | 0;
+  for (const dir of DIRS) {
+    const lx = wx + dir.dx;
+    const ly = wy + dir.dy;
+    if (!inBounds(city, lx, ly)) continue;
+    const landIdx = cellIndex(city, lx, ly);
+    const pier = hasShorePierAt(city, landIdx);
+    if (pier && pier.waterIndex === waterIndex) return landIdx;
+  }
+  return null;
 }

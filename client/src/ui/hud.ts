@@ -675,6 +675,7 @@ export function createHud(events: HudControls): Hud {
   }
   const mapPreview = required<HTMLCanvasElement>("#map-preview");
   const mapBiome = required<HTMLSelectElement>("#map-biome");
+  const mapBiomeCards = document.querySelectorAll<HTMLButtonElement>("#map-biome-cards .biome-card");
   const mapBiomeBlurb = required("#map-biome-blurb");
   const mapSeed = requiredInput("#map-seed");
   const mapSeedRoll = requiredButton("#map-seed-roll");
@@ -717,8 +718,18 @@ export function createHud(events: HudControls): Hud {
     };
   };
 
+  const syncBiomeCards = (id: BiomeId) => {
+    mapBiome.value = id;
+    for (const card of mapBiomeCards) {
+      const active = card.dataset.biome === id;
+      card.classList.toggle("is-active", active);
+      card.setAttribute("aria-pressed", active ? "true" : "false");
+    }
+  };
+
   const applyBiomeDefaults = (id: BiomeId, keepSeed: boolean) => {
     const preset = biomePreset(id);
+    syncBiomeCards(preset.id);
     mapBiomeBlurb.textContent = preset.blurb;
     mapWater.value = String(preset.water);
     mapLakes.value = String(preset.lakes);
@@ -750,6 +761,14 @@ export function createHud(events: HudControls): Hud {
     applyBiomeDefaults(mapBiome.value as BiomeId, true);
     refreshMapPreview();
   });
+  for (const card of mapBiomeCards) {
+    card.addEventListener("click", () => {
+      const id = card.dataset.biome as BiomeId | undefined;
+      if (!id) return;
+      applyBiomeDefaults(id, true);
+      refreshMapPreview();
+    });
+  }
   mapSeedRoll.addEventListener("click", () => {
     mapSeed.value = String(randomSeed());
     refreshMapPreview();
