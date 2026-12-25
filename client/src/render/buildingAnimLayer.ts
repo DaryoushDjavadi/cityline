@@ -260,7 +260,7 @@ function buildSailboatGeo(): THREE.BufferGeometry {
   return compose([
     // Warm timber hull & deck
     box(0, 0.14, 0, 0.78, 0.32, 1.85, 0x8b5a34),
-    box(0, 0.30, 0.08, 0.68, 0.08, 1.56, 0xd8bc92),
+    box(0, 0.32, 0.08, 0.68, 0.08, 1.56, 0xd8bc92),
     // White cabin coaming
     box(0, 0.44, -0.22, 0.44, 0.24, 0.58, 0xf2ede0),
     // Slender mast + boom

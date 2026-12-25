@@ -3652,8 +3652,8 @@ export function buildBoatGeometry(kind: BoatKind): THREE.BufferGeometry {
     // Graceful sailing yacht: deep keel, sleek white/navy hull, teak cockpit, mast, boom, billowing mainsail + jib
     geo = compose([
       box(-0.08, -0.04, 0, 2.05, 0.28, 0.76, antiFoul),     // Deep waterline keel
-      box(-0.08, 0.14, 0, 2.12, 0.07, 0.8, navy),           // Navy sheer stripe
-      box(-0.08, 0.28, 0, 2.1, 0.22, 0.8, white),           // Sculpted white topsides
+      box(-0.08, 0.14, 0, 2.14, 0.07, 0.84, navy),          // Navy sheer stripe (proud of hull)
+      box(-0.08, 0.29, 0, 2.1, 0.22, 0.8, white),           // Sculpted white topsides
       { shape: "cone", x: 1.24, y: 0.2, z: 0, sx: 0.4, sy: 0.96, sz: 0.4, color: white, rz: -Math.PI / 2 },
       { shape: "cone", x: 1.16, y: 0.02, z: 0, sx: 0.36, sy: 0.82, sz: 0.36, color: antiFoul, rz: -Math.PI / 2 },
       box(-0.18, 0.4, 0, 1.88, 0.06, 0.68, teak),           // Teak cockpit & deck
