@@ -664,6 +664,11 @@ export class Game {
   private readonly cursorNdc = new THREE.Vector3();
   private peerCursorsPainted = false;
   private lastBuildTap = 0;
+  /** 0.174: Active city build-mode bar (above bottom dock, never touches #topbar) & subtle 6s Undo pill. */
+  private buildModeBar!: HTMLElement;
+  private undoPill!: HTMLButtonElement;
+  private undoTimer: number | null = null;
+  private lastUndo: { cells: number[]; layer: "bulldoze" | "line" | "pipe" | "rail"; label: string; spent: number } | null = null;
   private lastLookTap = 0;
   private lastLookCell = -1;
   /** Compact HUD: long-press opens a Zu Fuß context menu. */
@@ -702,6 +707,7 @@ export class Game {
       cameraInfo: () => this.devCameraInfo(),
       resetCamera: () => this.devResetCamera(),
     });
+    this.initBuildModeUi();
     this.life = new CityLife({
       choose: (event, option) => {
         playSfx("cash");
@@ -1929,10 +1935,102 @@ export class Game {
     this.refreshHint();
     this.cancelStroke(false);
     if (tool === "inspect") this.hideBuildCursor();
+    this.updateBuildModeBar();
     this.publish();
   }
 
-  private liveOverlays(): OverlayFlags {
+  /** 0.174: Mount compact Parkschild build-mode bar & subtle 6s Rückgängig pill above the bottom dock. */
+  private initBuildModeUi(): void {
+    const bar = document.createElement("div");
+    bar.id = "city-build-banner";
+    bar.className = "city-build-banner";
+    bar.hidden = true;
+    bar.setAttribute("role", "status");
+    bar.innerHTML = `
+      <span class="cbb-tag">BAUMODUS</span>
+      <b class="cbb-label"></b>
+      <button type="button" class="cbb-exit" aria-label="Baumodus beenden">× <span>Beenden</span></button>
+    `;
+    bar.querySelector<HTMLButtonElement>(".cbb-exit")?.addEventListener("click", () => {
+      playSfx("click");
+      this.setTool("inspect");
+    });
+    document.body.append(bar);
+    this.buildModeBar = bar;
+
+    const pill = document.createElement("button");
+    pill.id = "city-undo-pill";
+    pill.type = "button";
+    pill.className = "city-undo-pill";
+    pill.hidden = true;
+    pill.setAttribute("aria-label", "Letzte Platzierung rückgängig machen");
+    pill.addEventListener("click", () => this.performUndo());
+    document.body.append(pill);
+    this.undoPill = pill;
+    this.updateBuildModeBar();
+  }
+
+  private updateBuildModeBar(): void {
+    if (!this.buildModeBar) return;
+    const active = this.tool !== "inspect";
+    this.buildModeBar.hidden = !active;
+    if (!active) return;
+    const labelEl = this.buildModeBar.querySelector<HTMLElement>(".cbb-label");
+    if (labelEl) {
+      const unitCost = this.tool === "bulldoze" || this.tool === "railerase" ? 0 : this.cellCost(-1);
+      labelEl.textContent = unitCost > 0
+        ? `${this.toolLabel()} · ${unitCost.toLocaleString("de-DE")} €`
+        : this.toolLabel();
+    }
+  }
+
+  private offerUndo(entry: { cells: number[]; layer: "bulldoze" | "line" | "pipe" | "rail"; label: string; spent: number }): void {
+    this.lastUndo = entry;
+    if (this.undoTimer !== null) window.clearTimeout(this.undoTimer);
+    this.undoPill.innerHTML = `<b>Rückgängig</b><span>${entry.label}</span>`;
+    this.undoPill.hidden = false;
+    this.undoPill.classList.remove("fading");
+    void this.undoPill.offsetWidth;
+    this.undoPill.classList.add("fading");
+    this.undoTimer = window.setTimeout(() => {
+      this.undoPill.hidden = true;
+      this.undoPill.classList.remove("fading");
+      this.lastUndo = null;
+      this.undoTimer = null;
+    }, 6200);
+  }
+
+  private performUndo(): void {
+    const entry = this.lastUndo;
+    if (!entry) return;
+    this.lastUndo = null;
+    if (this.undoTimer !== null) {
+      window.clearTimeout(this.undoTimer);
+      this.undoTimer = null;
+    }
+    this.undoPill.hidden = true;
+    this.undoPill.classList.remove("fading");
+    const fundsBefore = this.city.funds;
+    const undoCmd: Command = entry.layer === "bulldoze"
+      ? { type: "bulldoze", cells: entry.cells }
+      : { type: "strip", cells: entry.cells, layer: entry.layer };
+    const res = applyCommand(this.city, undoCmd);
+    if (res.applied.length > 0) {
+      if (this.mode === "single" && entry.spent > 0) {
+        const alreadyRefunded = Math.max(0, this.city.funds - fundsBefore);
+        const topUp = Math.max(0, entry.spent - alreadyRefunded);
+        if (topUp > 0) this.city.funds += topUp;
+      }
+      refreshUtilities(this.city);
+      this.view.noteDemolished(res.applied);
+      playSfx("demolish");
+      if (this.mode === "single") this.rememberWorker(true);
+      if (this.mode === "multi") this.socket?.emit("command", { id: crypto.randomUUID(), command: undoCmd });
+      this.publish();
+    }
+  }
+
+    private liveOverlays(): OverlayFlags {
     return {
       zones: this.overlays.zones,
       power: this.overlays.power || this.tool === "line" || this.tool === "power",
@@ -2990,7 +3088,13 @@ export class Game {
     if (result.applied.length > 0) {
       refreshUtilities(this.city);
       if (this.tool === "bulldoze" || stripping) this.view.noteDemolished(result.applied);
-      else this.view.noteBuilt(result.applied);
+      else {
+        this.view.noteBuilt(result.applied);
+        if (this.tool !== "flatten" && this.tool !== "raise" && command.type !== "fill") {
+          const layer = command.type === "line" ? "line" : command.type === "pipe" ? "pipe" : command.type === "rail" ? "rail" : "bulldoze";
+          this.offerUndo({ cells: [...result.applied], layer, label: this.toolLabel(), spent: result.spent ?? running });
+        }
+      }
       playSfx(this.tool === "bulldoze" || stripping ? "demolish" : "place");
     }
     if (this.mode === "single") this.rememberWorker(true);

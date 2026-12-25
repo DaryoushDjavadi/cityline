@@ -26,7 +26,10 @@ import {
   simulate,
   trackPath,
   walkable,
+  isRafting,
+  splashSpots,
   type Coaster,
+  type CoasterKind,
   type PieceKind,
   type RideRun,
   type RideState,
@@ -35,6 +38,7 @@ import {
 } from "../../../shared/src/index.ts";
 import { ballPart as ball, box, compose, type Part } from "./models.ts";
 import { externalCoasterGeometry } from "./externalModels.ts";
+import { waterNormalTexture } from "./look.ts";
 
 /** Paint of a coaster as hex colours: rails/roof, centre beam, supports, cars. */
 export function paintHex(coaster: Pick<Coaster, "id" | "paint">): { rail: number; spine: number; support: number; train: number } {
@@ -264,6 +268,17 @@ function stationGeometry(): THREE.BufferGeometry {
   parts.push(box(0, 2.86, L + 0.125, 1.06, 0.26, 0.05, cream));
   parts.push(box(-0.22, 2.86, L + 0.16, 0.4, 0.055, 0.02, 0xffffff, { rz: 0.48 }));
   parts.push(box(0.18, 2.84, L + 0.16, 0.4, 0.055, 0.02, 0xffffff, { rz: -0.4 }));
+  // 0.174: Warm ceiling lantern globes along the ridge + RCT-style boarding air-gates on platforms.
+  for (const lz of [L * 0.22, L * 0.5, L * 0.78]) {
+    parts.push(box(0, 2.74, lz, 0.04, 0.18, 0.04, 0x2c3038));
+    parts.push(ball(0, 2.6, lz, 0.09, 0xfff0c4));
+  }
+  for (const gz of [L * 0.28, L * 0.52, L * 0.76]) {
+    for (const side of [-1, 1]) {
+      parts.push(box(side * 0.62, 0.62, gz - 0.18, 0.04, 0.34, 0.04, 0x3b434d));
+      parts.push(box(side * 0.62, 0.68, gz, 0.03, 0.22, 0.34, 0xf2c64a));
+    }
+  }
   stationGeo = compose(parts);
   return stationGeo;
 }
@@ -372,7 +387,97 @@ function carGeometry(): THREE.BufferGeometry {
 }
 
 /** Local x/z of the four seats in a car (two rows of two), matching the NPC rider mesh. */
+let raftGeo: THREE.BufferGeometry | null = null;
+/** 0.174: Round inflatable Wasserrafting boat (8-sided bright ring, dark inner floor, central grab ring). */
+function raftBoatGeometry(): THREE.BufferGeometry {
+  if (raftGeo) return raftGeo;
+  const floor = 0x2a3542;
+  const rope = 0xf4ead2;
+  const steel = 0xd4dce4;
+  const accent = 0x1d2630;
+  const parts: Part[] = [
+    // Inner circular floor & low bench pads
+    box(0, 0.14, 0, 0.86, 0.1, 0.86, floor),
+    box(0, 0.14, 0, 0.86, 0.1, 0.86, floor, { ry: Math.PI / 4 }),
+    // Central stainless grab-wheel hub
+    box(0, 0.34, 0, 0.1, 0.34, 0.1, accent),
+    box(0, 0.5, 0, 0.34, 0.05, 0.06, steel),
+    box(0, 0.5, 0, 0.06, 0.05, 0.34, steel),
+  ];
+  const segs = 8;
+  const R = 0.52;
+  for (let i = 0; i < segs; i += 1) {
+    const a = (i / segs) * Math.PI * 2;
+    const cx = Math.sin(a) * R;
+    const cz = Math.cos(a) * R;
+    // Inflatable tube segment (white → tinted by train color, default bright orange/yellow)
+    parts.push(box(cx, 0.28, cz, 0.44, 0.26, 0.24, 0xffffff, { ry: a }));
+    // Dark rubber rub-strake & cream grab-rope loops around the outside
+    parts.push(box(Math.sin(a) * (R + 0.125), 0.28, Math.cos(a) * (R + 0.125), 0.42, 0.06, 0.03, accent, { ry: a }));
+    if (i % 2 === 0) {
+      parts.push(box(Math.sin(a) * (R + 0.13), 0.36, Math.cos(a) * (R + 0.13), 0.28, 0.035, 0.03, rope, { ry: a }));
+    }
+    // Inner seat cushion
+    parts.push(box(Math.sin(a) * (R - 0.15), 0.24, Math.cos(a) * (R - 0.15), 0.22, 0.08, 0.16, 0x3b4858, { ry: a }));
+  }
+  raftGeo = compose(parts);
+  return raftGeo;
+}
+
+/** 0.174: Flowing Wasserrafting canal water shader with shared procedural bump/normal map & whitewater foam. */
+function raftWaterMaterial(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: true,
+    side: THREE.DoubleSide,
+    uniforms: {
+      uTime: { value: 0 },
+      uNormalMap: { value: waterNormalTexture() },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      varying float vSlope;
+      varying vec3 vWorld;
+      attribute float aSlope;
+      void main() {
+        vUv = uv;
+        vSlope = aSlope;
+        vec4 w = modelMatrix * vec4(position, 1.0);
+        vWorld = w.xyz;
+        gl_Position = projectionMatrix * viewMatrix * w;
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform sampler2D uNormalMap;
+      varying vec2 vUv;
+      varying float vSlope;
+      varying vec3 vWorld;
+      void main() {
+        float flow = uTime * (1.35 + vSlope * 1.4);
+        vec2 uv1 = vec2(vUv.x * 1.6, vUv.y * 0.42 - flow * 0.38);
+        vec2 uv2 = vec2(vUv.x * 2.4 + 0.3, vUv.y * 0.68 - flow * 0.56);
+        vec2 bn1 = texture2D(uNormalMap, uv1).xy * 2.0 - 1.0;
+        vec2 bn2 = texture2D(uNormalMap, uv2).xy * 2.0 - 1.0;
+        vec3 n = normalize(vec3((bn1.x + bn2.x) * 0.28, 1.0, (bn1.y + bn2.y) * 0.28));
+        vec3 view = normalize(cameraPosition - vWorld);
+        vec3 sun = normalize(vec3(0.45, 0.82, 0.35));
+        float spec = pow(max(dot(n, normalize(sun + view)), 0.001), 64.0);
+        // Deep turquoise center, brighter foamy edges + frothy whitewater on drops!
+        float edge = smoothstep(0.32, 0.5, abs(vUv.x - 0.5));
+        float streak = smoothstep(0.25, 0.85, sin(vUv.y * 3.8 - flow * 4.2 + bn1.x * 4.0) * 0.5 + 0.5);
+        float rapids = clamp(edge * 0.55 + vSlope * 0.72 * (0.45 + 0.55 * streak) + streak * 0.14, 0.0, 1.0);
+        vec3 base = mix(vec3(0.11, 0.49, 0.66), vec3(0.22, 0.69, 0.78), 0.5 + 0.5 * bn1.y);
+        vec3 col = mix(base, vec3(0.92, 0.98, 1.0), rapids * 0.76);
+        col += vec3(1.0, 0.96, 0.88) * spec * 0.42;
+        gl_FragColor = vec4(col, 0.92);
+      }
+    `,
+  });
+}
+
 const SEAT_LOCAL: readonly [number, number][] = [[-0.18, 0.12], [0.18, 0.12], [-0.18, -0.32], [0.18, -0.32]];
+const RAFT_SEAT_LOCAL: readonly [number, number][] = [[-0.24, 0.22], [0.24, 0.22], [-0.24, -0.22], [0.24, -0.22]];
 const PLAYER_SHIRTS = [0x3d88c8, 0xe2b15a, 0xe98a5a, 0x3d8a4a];
 
 /** Two rows of two riders with raised arms (vertex colours, no tint). */
@@ -482,6 +587,10 @@ interface Train {
   riders: boolean;
   cars: number;
   stop: number;
+  kind: CoasterKind;
+  splashes: number[];
+  spin: number;
+  splashCd: number;
 }
 
 /** 0.137: input for the coaster audio (one train: the ridden one or the loudest nearby). */
@@ -511,6 +620,14 @@ export interface RidePose {
 export class CoasterLayer {
   private readonly track: THREE.Mesh;
   private readonly cars: THREE.InstancedMesh;
+  private readonly rafts: THREE.InstancedMesh;
+  private readonly raftWater: THREE.Mesh;
+  private readonly raftWaterMat: THREE.ShaderMaterial;
+  private readonly splashMesh: THREE.InstancedMesh;
+  private readonly droplets: { x: number; y: number; z: number; vx: number; vy: number; vz: number; age: number; life: number; size: number }[] = [];
+  private readonly spinMat = new THREE.Matrix4();
+  /** 0.174: Called when a Wasserrafting boat hits a splashdown after a drop. */
+  onSplash?: () => void;
   /** Legacy fallback riders (used only until Quaternius visitor models finish loading). */
   private readonly riders: THREE.InstancedMesh[] = [];
   /** 0.171: High-detail seated visitor models in coaster cars (same GLB models as walking guests). */
@@ -570,6 +687,21 @@ export class CoasterLayer {
     this.cars.count = 0;
     this.cars.frustumCulled = false;
     this.cars.castShadow = !low;
+    this.rafts = new THREE.InstancedMesh(raftBoatGeometry(), material, CAR_CAP);
+    this.rafts.count = 0;
+    this.rafts.frustumCulled = false;
+    this.rafts.castShadow = !low;
+    this.raftWaterMat = raftWaterMaterial();
+    this.raftWater = new THREE.Mesh(new THREE.BufferGeometry(), this.raftWaterMat);
+    this.raftWater.visible = false;
+    this.raftWater.renderOrder = 2;
+    const dropGeo = new THREE.IcosahedronGeometry(0.11, 0);
+    const dropMat = new THREE.MeshBasicMaterial({ color: 0xeaf8ff, transparent: true, opacity: 0.88, depthWrite: false });
+    this.splashMesh = new THREE.InstancedMesh(dropGeo, dropMat, 140);
+    this.splashMesh.count = 0;
+    this.splashMesh.visible = false;
+    this.splashMesh.frustumCulled = false;
+    this.splashMesh.renderOrder = 7;
     for (let k = 1; k <= 4; k += 1) {
       const mesh = new THREE.InstancedMesh(riderGeometry(k), material, CAR_CAP);
       mesh.count = 0;
@@ -604,7 +736,7 @@ export class CoasterLayer {
     this.headlights.frustumCulled = false;
     this.headlights.visible = false;
     this.headlights.renderOrder = 6;
-    scene.add(this.track, this.cars, ...this.riders, this.preview, this.marker, this.stationGhost, this.signs, this.playersRoot, this.headlights);
+    scene.add(this.track, this.raftWater, this.cars, this.rafts, this.splashMesh, ...this.riders, this.preview, this.marker, this.stationGhost, this.signs, this.playersRoot, this.headlights);
   }
 
   /** Coop Mitfahrer: who sits where (nametag over the head). */
@@ -688,7 +820,7 @@ export class CoasterLayer {
     // (or removed again) re-plans them — the ground layout is part of the key.
     let ground = 2166136261;
     for (let i = 0; i < grid.length; i += 1) ground = Math.imul(ground ^ grid[i], 16777619);
-    const key = (ground >>> 0) + "#" + coasters.map((c) => `${c.id}:${c.station}:${c.dir}:${c.pieces.join("")}:${(c.queue ?? []).join(".")}:${coasterPaint(c).rail}.${coasterPaint(c).support}`).join("|");
+    const key = (ground >>> 0) + "#" + coasters.map((c) => `${c.id}:${c.kind ?? "c"}:${c.station}:${c.dir}:${c.pieces.join("")}:${(c.queue ?? []).join(".")}:${coasterPaint(c).rail}.${coasterPaint(c).support}`).join("|");
     if (key !== this.trackKey) {
       this.trackKey = key;
       this.track.geometry.dispose();
@@ -698,12 +830,14 @@ export class CoasterLayer {
     const seen = new Set<number>();
     for (const coaster of coasters) {
       seen.add(coaster.id);
-      const k = `${coaster.station}:${coaster.dir}:${coaster.pieces.join("")}`;
+      const kind: CoasterKind = isRafting(coaster) ? "rafting" : "coaster";
+      const k = `${kind}:${coaster.station}:${coaster.dir}:${coaster.pieces.join("")}`;
       let train = this.trains.get(coaster.id);
       if (!train || train.key !== k) {
         const path = trackPath(coaster);
         const cars = coasterCars(coaster);
-        train = { key: k, path, run: simulate(path), state: coaster.state, s: stopFor(cars), dwell: 1, speed: 0, color: paintHex(coaster).train, riders: false, cars, stop: stopFor(cars) };
+        const splashes = kind === "rafting" ? splashSpots(coaster, path) : [];
+        train = { key: k, path, run: simulate(path), state: coaster.state, s: stopFor(cars), dwell: 1, speed: 0, color: paintHex(coaster).train, riders: false, cars, stop: stopFor(cars), kind, splashes, spin: 0, splashCd: 0 };
         this.trains.set(coaster.id, train);
       }
       train.color = paintHex(coaster).train;
@@ -726,6 +860,10 @@ export class CoasterLayer {
 
   private buildTracks(coasters: Coaster[], grid: Uint8Array): THREE.BufferGeometry {
     const b = new MeshBuilder();
+    const wPos: number[] = [];
+    const wUv: number[] = [];
+    const wSlope: number[] = [];
+    const wIdx: number[] = [];
     this.posts = [];
     this.stations = [];
     const c = new THREE.Vector3();
@@ -739,19 +877,64 @@ export class CoasterLayer {
       const SUPPORT = hex.support;
       const path = trackPath(coaster);
       const pts = path.points;
-      const rails: { c: THREE.Vector3; s: THREE.Vector3; u: THREE.Vector3 }[][] = [[], [], []];
-      for (const p of pts) {
-        t.set(...p.t);
-        u.set(...p.up);
-        s.crossVectors(u, t).normalize();
-        const base = new THREE.Vector3(p.x, p.y, p.z);
-        rails[0].push({ c: base.clone().addScaledVector(s, 0.3).addScaledVector(u, 0.04), s: s.clone(), u: u.clone() });
-        rails[1].push({ c: base.clone().addScaledVector(s, -0.3).addScaledVector(u, 0.04), s: s.clone(), u: u.clone() });
-        rails[2].push({ c: base.clone().addScaledVector(u, -0.16), s: s.clone(), u: u.clone() });
+      const rafting = isRafting(coaster);
+      if (rafting) {
+        // 0.174: U-shaped Wasserrafting water channel (stone/slate floor & angled walls + timber/steel rim + animated water ribbon).
+        const floorRing: { c: THREE.Vector3; s: THREE.Vector3; u: THREE.Vector3 }[] = [];
+        const wallL: { c: THREE.Vector3; s: THREE.Vector3; u: THREE.Vector3 }[] = [];
+        const wallR: { c: THREE.Vector3; s: THREE.Vector3; u: THREE.Vector3 }[] = [];
+        const rimL: { c: THREE.Vector3; s: THREE.Vector3; u: THREE.Vector3 }[] = [];
+        const rimR: { c: THREE.Vector3; s: THREE.Vector3; u: THREE.Vector3 }[] = [];
+        const wBase = wPos.length / 3;
+        for (let pi = 0; pi < pts.length; pi += 1) {
+          const p = pts[pi];
+          t.set(...p.t);
+          u.set(...p.up);
+          s.crossVectors(u, t).normalize();
+          const base = new THREE.Vector3(p.x, p.y, p.z);
+          floorRing.push({ c: base.clone().addScaledVector(u, -0.12), s: s.clone(), u: u.clone() });
+          wallL.push({ c: base.clone().addScaledVector(s, -0.78).addScaledVector(u, 0.16), s: s.clone(), u: u.clone() });
+          wallR.push({ c: base.clone().addScaledVector(s, 0.78).addScaledVector(u, 0.16), s: s.clone(), u: u.clone() });
+          rimL.push({ c: base.clone().addScaledVector(s, -0.82).addScaledVector(u, 0.44), s: s.clone(), u: u.clone() });
+          rimR.push({ c: base.clone().addScaledVector(s, 0.82).addScaledVector(u, 0.44), s: s.clone(), u: u.clone() });
+          // Flowing water surface strip inside the trough
+          const slope = Math.max(0, -p.t[1]);
+          const wl = base.clone().addScaledVector(s, -0.68).addScaledVector(u, 0.11);
+          const wr = base.clone().addScaledVector(s, 0.68).addScaledVector(u, 0.11);
+          wPos.push(wl.x, wl.y, wl.z, wr.x, wr.y, wr.z);
+          wUv.push(0, p.s, 1, p.s);
+          wSlope.push(slope, slope);
+          if (pi > 0) {
+            const i0 = wBase + (pi - 1) * 2;
+            const i1 = wBase + pi * 2;
+            wIdx.push(i0, i0 + 1, i1, i0 + 1, i1 + 1, i1);
+          }
+        }
+        if (path.closed && pts.length > 2) {
+          const i0 = wBase + (pts.length - 1) * 2;
+          const i1 = wBase;
+          wIdx.push(i0, i0 + 1, i1, i0 + 1, i1 + 1, i1);
+        }
+        b.tube(floorRing, 0.76, 0.09, 0x5c6773, path.closed);
+        b.tube(wallL, 0.09, 0.28, colors.spine, path.closed);
+        b.tube(wallR, 0.09, 0.28, colors.spine, path.closed);
+        b.tube(rimL, 0.11, 0.055, colors.rail, path.closed);
+        b.tube(rimR, 0.11, 0.055, colors.rail, path.closed);
+      } else {
+        const rails: { c: THREE.Vector3; s: THREE.Vector3; u: THREE.Vector3 }[][] = [[], [], []];
+        for (const p of pts) {
+          t.set(...p.t);
+          u.set(...p.up);
+          s.crossVectors(u, t).normalize();
+          const base = new THREE.Vector3(p.x, p.y, p.z);
+          rails[0].push({ c: base.clone().addScaledVector(s, 0.3).addScaledVector(u, 0.04), s: s.clone(), u: u.clone() });
+          rails[1].push({ c: base.clone().addScaledVector(s, -0.3).addScaledVector(u, 0.04), s: s.clone(), u: u.clone() });
+          rails[2].push({ c: base.clone().addScaledVector(u, -0.16), s: s.clone(), u: u.clone() });
+        }
+        b.tube(rails[0], 0.06, 0.06, colors.rail, path.closed);
+        b.tube(rails[1], 0.06, 0.06, colors.rail, path.closed);
+        b.tube(rails[2], 0.1, 0.12, colors.spine, path.closed);
       }
-      b.tube(rails[0], 0.055, 0.055, colors.rail, path.closed);
-      b.tube(rails[1], 0.055, 0.055, colors.rail, path.closed);
-      b.tube(rails[2], 0.09, 0.11, colors.spine, path.closed);
 
       // Chain lift: a dark trough and repeating links between the rails (straight and curved lifts).
       const chainPts = pts.filter((p) => p.lift && !p.station);
@@ -772,7 +955,28 @@ export class CoasterLayer {
           u.set(...p.up);
           s.crossVectors(u, t).normalize();
           c.set(p.x, p.y, p.z).addScaledVector(u, 0.02);
-          b.orientedBox(c, s, u, t, 0.08, 0.03, 0.055, 0x3a3a38);
+          b.orientedBox(c, s, u, t, rafting ? 0.38 : 0.08, 0.03, rafting ? 0.075 : 0.055, rafting ? 0x3c444d : 0x3a3a38);
+        }
+        // 0.174: Lift drive motor box at crest + side catwalk rail on classic coasters
+        const topLift = chainPts[chainPts.length - 1];
+        t.set(...topLift.t);
+        u.set(...topLift.up);
+        s.crossVectors(u, t).normalize();
+        c.set(topLift.x, topLift.y, topLift.z).addScaledVector(u, -0.22);
+        b.orientedBox(c, s, u, t, 0.28, 0.14, 0.24, 0x3b424c);
+        if (!rafting) {
+          let nextWalk = chainPts[0].s;
+          for (const p of chainPts) {
+            if (p.s < nextWalk) continue;
+            nextWalk = p.s + 0.55;
+            t.set(...p.t);
+            u.set(...p.up);
+            s.crossVectors(u, t).normalize();
+            c.set(p.x, p.y, p.z).addScaledVector(s, 0.58).addScaledVector(u, -0.05);
+            b.orientedBox(c, s, u, t, 0.18, 0.025, 0.26, 0x6f757e);
+            c.set(p.x, p.y, p.z).addScaledVector(s, 0.74).addScaledVector(u, 0.24);
+            b.orientedBox(c, s, u, t, 0.025, 0.28, 0.025, 0x454b54);
+          }
         }
       }
       // Ties and support pillars by arc length.
@@ -784,9 +988,20 @@ export class CoasterLayer {
         u.set(...p.up);
         s.crossVectors(u, t).normalize();
         if (p.s >= nextTie) {
-          nextTie = p.s + 0.62;
-          c.set(p.x, p.y, p.z).addScaledVector(u, -0.04);
-          b.orientedBox(c, s, u, t, 0.36, 0.035, 0.05, TIE);
+          nextTie = p.s + (rafting ? 0.95 : 0.58);
+          if (rafting) {
+            // Outer structural timber/steel cradle rib under the water trough
+            c.set(p.x, p.y, p.z).addScaledVector(u, -0.21);
+            b.orientedBox(c, s, u, t, 0.92, 0.055, 0.08, 0x4a3b2c);
+          } else {
+            c.set(p.x, p.y, p.z).addScaledVector(u, -0.04);
+            b.orientedBox(c, s, u, t, 0.37, 0.036, 0.052, TIE);
+            // Rail-clamp brackets & centre spine collar
+            c.set(p.x, p.y, p.z).addScaledVector(s, 0.3).addScaledVector(u, -0.01);
+            b.orientedBox(c, s, u, t, 0.075, 0.055, 0.065, colors.spine);
+            c.set(p.x, p.y, p.z).addScaledVector(s, -0.3).addScaledVector(u, -0.01);
+            b.orientedBox(c, s, u, t, 0.075, 0.055, 0.065, colors.spine);
+          }
         }
         if (p.s >= nextPost && !p.station) {
           // Upright track only (not upside down in a loop). Posts stand on grass, never in a
@@ -958,6 +1173,21 @@ export class CoasterLayer {
         this.stations.push({ x: first.x, z: first.z, fx: first.t[0], fz: first.t[2], length: STATION_LEN * PARK_TILE });
       }
     }
+    // 0.174: Upload merged Wasserrafting animated water ribbon geometry
+    this.raftWater.geometry.dispose();
+    if (wPos.length > 0) {
+      const wg = new THREE.BufferGeometry();
+      wg.setAttribute("position", new THREE.Float32BufferAttribute(wPos, 3));
+      wg.setAttribute("uv", new THREE.Float32BufferAttribute(wUv, 2));
+      wg.setAttribute("aSlope", new THREE.Float32BufferAttribute(wSlope, 1));
+      wg.setIndex(wIdx);
+      wg.computeVertexNormals();
+      this.raftWater.geometry = wg;
+      this.raftWater.visible = true;
+    } else {
+      this.raftWater.geometry = new THREE.BufferGeometry();
+      this.raftWater.visible = false;
+    }
     return b.build();
   }
 
@@ -1015,6 +1245,8 @@ export class CoasterLayer {
    * (for multiplayer-locked crowd boarding).
    */
   step(dt: number): number[] {
+    this.raftWaterMat.uniforms.uTime.value += dt;
+    this.stepSplashes(dt);
     const docks: number[] = [];
     for (const [id, train] of this.trains) {
       const path = train.path;
@@ -1031,6 +1263,19 @@ export class CoasterLayer {
           train.speed = v;
           const before = train.s;
           train.s += v * dt;
+          if (train.kind === "rafting") {
+            train.spin += dt * (0.45 + v * 0.22);
+            if (train.splashCd > 0) train.splashCd -= dt;
+            for (const spot of train.splashes) {
+              if (before < spot && train.s >= spot) {
+                this.spawnSplash(path, spot, v);
+                if (train.splashCd <= 0) {
+                  train.splashCd = 0.7;
+                  this.onSplash?.();
+                }
+              }
+            }
+          }
           let docked = false;
           if (before < train.stop && train.s >= train.stop) {
             train.s = train.stop;
@@ -1059,6 +1304,7 @@ export class CoasterLayer {
   /** Place cars/riders from the current train poses. */
   paintTrains(): void {
     let n = 0;
+    let rn = 0;
     let hl = 0;
     const useExt = this.externalRiderMeshes.length > 0;
     const r = [0, 0, 0, 0];
@@ -1067,11 +1313,21 @@ export class CoasterLayer {
       const path = train.path;
       if (!path.closed || path.points.length < 2) continue;
       const seated = train.riders ? this.seats?.(id) ?? train.cars * 4 : 0;
-      for (let k = 0; k < train.cars && n < CAR_CAP; k += 1) {
-        this.carMatrix(path, train.s - k * CAR_GAP - 0.5, this.m);
-        this.cars.setMatrixAt(n, this.m);
-        this.cars.setColorAt(n, this.color.setHex(train.color));
-        n += 1;
+      const isRaft = train.kind === "rafting";
+      const gap = isRaft ? 1.55 : CAR_GAP;
+      for (let k = 0; k < train.cars && (isRaft ? rn < CAR_CAP : n < CAR_CAP); k += 1) {
+        this.carMatrix(path, train.s - k * gap - 0.5, this.m);
+        if (isRaft) {
+          this.spinMat.makeRotationY(train.spin + k * 1.7);
+          this.m.multiply(this.spinMat);
+          this.rafts.setMatrixAt(rn, this.m);
+          this.rafts.setColorAt(rn, this.color.setHex(train.color));
+          rn += 1;
+        } else {
+          this.cars.setMatrixAt(n, this.m);
+          this.cars.setColorAt(n, this.color.setHex(train.color));
+          n += 1;
+        }
         if (k === 0 && hl + 2 <= MAX_COASTERS * 2) {
           const e = this.m.elements;
           for (const side of [-0.24, 0.24]) {
@@ -1088,7 +1344,7 @@ export class CoasterLayer {
           if (useExt && extCounts) {
             const countLooks = this.externalRiderMeshes.length;
             for (let s = 0; s < here; s += 1) {
-              const [sx, sz] = SEAT_LOCAL[s]!;
+              const [sx, sz] = (isRaft ? RAFT_SEAT_LOCAL : SEAT_LOCAL)[s]!;
               const lookIdx = Math.abs(id * 7 + k * 5 + s) % countLooks;
               const mesh = this.externalRiderMeshes[lookIdx]!;
               const idx = extCounts[lookIdx]!;
@@ -1114,6 +1370,10 @@ export class CoasterLayer {
     this.cars.visible = n > 0;
     this.cars.instanceMatrix.needsUpdate = true;
     if (this.cars.instanceColor) this.cars.instanceColor.needsUpdate = true;
+    this.rafts.count = rn;
+    this.rafts.visible = rn > 0;
+    this.rafts.instanceMatrix.needsUpdate = true;
+    if (this.rafts.instanceColor) this.rafts.instanceColor.needsUpdate = true;
     if (useExt && extCounts) {
       for (let i = 0; i < this.externalRiderMeshes.length; i += 1) {
         const mesh = this.externalRiderMeshes[i]!;
@@ -1141,7 +1401,68 @@ export class CoasterLayer {
     this.placePlayerRiders();
   }
 
-  private carMatrix(path: TrackPath, s: number, out: THREE.Matrix4): void {
+  /** 0.174: Burst of 3D water spray plumes on both sides when a Wasserrafting boat splashes down after a drop. */
+  private spawnSplash(path: TrackPath, s: number, speed: number): void {
+    const at = pointAt(path, s);
+    const z = CAR_Z.set(at.t[0], at.t[1], at.t[2]).normalize();
+    const y = CAR_Y.set(at.up[0], at.up[1], at.up[2]).normalize();
+    const x = CAR_X.crossVectors(y, z).normalize();
+    const power = Math.min(1.5, Math.max(0.75, speed / 4.2));
+    for (let i = 0; i < 18; i += 1) {
+      if (this.droplets.length >= 140) this.droplets.shift();
+      const side = i % 2 === 0 ? 1 : -1;
+      const spread = (Math.random() - 0.5) * 0.7;
+      const outV = (1.35 + Math.random() * 1.35) * power * side;
+      const upV = (2.6 + Math.random() * 1.9) * power;
+      const fwdV = (0.4 + Math.random() * 1.1) * power;
+      this.droplets.push({
+        x: at.x + x.x * side * 0.55 + z.x * spread,
+        y: at.y + 0.25,
+        z: at.z + x.z * side * 0.55 + z.z * spread,
+        vx: x.x * outV + z.x * fwdV,
+        vy: upV,
+        vz: x.z * outV + z.z * fwdV,
+        age: 0,
+        life: 0.55 + Math.random() * 0.35,
+        size: 0.85 + Math.random() * 0.9,
+      });
+    }
+  }
+
+  private stepSplashes(dt: number): void {
+    if (this.droplets.length === 0) {
+      if (this.splashMesh.visible) {
+        this.splashMesh.count = 0;
+        this.splashMesh.visible = false;
+      }
+      return;
+    }
+    let alive = 0;
+    const g = 9.2;
+    for (let i = 0; i < this.droplets.length; i += 1) {
+      const d = this.droplets[i];
+      d.age += dt;
+      if (d.age >= d.life) continue;
+      d.vy -= g * dt;
+      d.x += d.vx * dt;
+      d.y += d.vy * dt;
+      d.z += d.vz * dt;
+      if (d.y < 0.05) continue;
+      const k = 1 - d.age / d.life;
+      const sc = d.size * (0.45 + 0.9 * Math.sin(k * Math.PI));
+      this.m.makeScale(sc, sc * 1.15, sc);
+      this.m.setPosition(d.x, d.y, d.z);
+      this.splashMesh.setMatrixAt(alive, this.m);
+      this.droplets[alive] = d;
+      alive += 1;
+    }
+    this.droplets.length = alive;
+    this.splashMesh.count = alive;
+    this.splashMesh.visible = alive > 0;
+    if (alive > 0) this.splashMesh.instanceMatrix.needsUpdate = true;
+  }
+
+    private carMatrix(path: TrackPath, s: number, out: THREE.Matrix4): void {
     const at = pointAt(path, s);
     // 0.138: scratch vectors (this ran per car per frame with three new vectors each time).
     const z = CAR_Z.set(at.t[0], at.t[1], at.t[2]);

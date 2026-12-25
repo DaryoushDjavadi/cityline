@@ -8,7 +8,9 @@ export type Cue =
   | "place" | "reject" | "goal" | "win" | "lose" | "click" | "demolish" | "cash"
   | "event" | "achievement" | "rank" | "horn" | "plane" | "toggle"
   /** 0.137: a car that found no parking spot honks (short double beep). */
-  | "honk";
+  | "honk"
+  /** 0.174: Wasserrafting splashdown after a drop. */
+  | "splash";
 
 /** 0.137: coaster sound input (see CoasterLayer.soundSample); speed = game speed (0 = paused → silent). */
 export interface RideAudio {

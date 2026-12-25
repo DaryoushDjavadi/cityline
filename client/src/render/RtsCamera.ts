@@ -27,6 +27,9 @@ export class RtsCamera {
   /** First-person walk ("Zu Fuß"): camera pose set by the walk mode; the orbit state is kept and comes back on exit. */
   walking = false;
   private saved: { x: number; z: number; distance: number; fov: number; near: number } | null = null;
+  /** 0.174: Damped ground elevation and camera Y so tilting near hills glides instead of snapping. */
+  private smoothGround: number | null = null;
+  private smoothCamY: number | null = null;
   private readonly keys = new Set<string>();
   private dragging: "pan" | "orbit" | null = null;
   private dragMoved = false;
@@ -232,6 +235,8 @@ export class RtsCamera {
     this.camera.fov = saved.fov;
     this.camera.near = saved.near;
     this.camera.updateProjectionMatrix();
+    this.smoothGround = null;
+    this.smoothCamY = null;
   }
 
   update(dt: number): void {
@@ -304,11 +309,11 @@ export class RtsCamera {
       this.target.z += (z / length) * speed;
     }
 
-    this.pose();
+    this.pose(dt);
   }
 
-  /** Places the camera: orbit pose, flatter and lower close up, never inside terrain or roofs. */
-  private pose(): void {
+  /** Places the camera: orbit pose, flatter and lower close up, smoothly cushioned above terrain. */
+  private pose(dt = 0): void {
     const limit = HALF - 40;
     this.target.x = clamp(this.target.x, -limit, limit);
     this.target.z = clamp(this.target.z, -limit, limit);
@@ -316,15 +321,33 @@ export class RtsCamera {
 
     const close = this.closeness();
     const polar = this.polar + (Math.max(this.polar, CLOSE_POLAR) - this.polar) * close;
-    const ground = this.heightAt ? this.heightAt(this.target.x, this.target.z) : 0;
+    const rawGround = this.heightAt ? this.heightAt(this.target.x, this.target.z) : 0;
+    if (this.smoothGround === null || dt <= 0) this.smoothGround = rawGround;
+    else this.smoothGround += (rawGround - this.smoothGround) * (1 - Math.exp(-Math.min(dt, 0.1) * 11));
+    const ground = this.smoothGround;
     // Up close we look at street/eye level of the ground under the target, not at y=0.
     const lookY = this.lookLift + (groundEye(ground) - this.lookLift) * close;
     const height = Math.cos(polar);
     const ring = Math.sin(polar);
-    let camY = lookY + this.distance * height;
+    const rawCamY = lookY + this.distance * height;
     const camX = this.target.x + this.distance * ring * Math.sin(this.azimuth);
     const camZ = this.target.z + this.distance * ring * Math.cos(this.azimuth);
-    if (this.heightAt) camY = Math.max(camY, this.heightAt(camX, camZ) + CLEARANCE);
+    let desiredCamY = rawCamY;
+    let hardFloor = -Infinity;
+    if (this.heightAt) {
+      const terrainH = this.heightAt(camX, camZ);
+      const minY = terrainH + CLEARANCE;
+      desiredCamY = softMax(rawCamY, minY, 2.4);
+      hardFloor = terrainH + 0.9;
+    }
+    if (this.smoothCamY === null || dt <= 0) {
+      this.smoothCamY = desiredCamY;
+    } else {
+      const alpha = 1 - Math.exp(-Math.min(dt, 0.1) * 15);
+      this.smoothCamY += (desiredCamY - this.smoothCamY) * alpha;
+    }
+    const camY = Math.max(this.smoothCamY, hardFloor);
+    this.smoothCamY = camY;
     this.camera.position.set(camX, camY, camZ);
     this.camera.lookAt(this.target.x, lookY, this.target.z);
     // Near plane follows the zoom so nothing close is cut off; far stays for the sky dome.
@@ -359,6 +382,14 @@ export class RtsCamera {
 /** Eye point a bit above the ground (people are ~1.7 units, houses ~5–8). */
 function groundEye(ground: number): number {
   return ground + 1.8;
+}
+
+/** Smooth C1 maximum with softness `k`: cushions camera height above terrain without a hard jump. */
+function softMax(a: number, b: number, k: number): number {
+  const diff = a - b;
+  if (diff > k * 3) return a;
+  if (diff < -k * 3) return b;
+  return b + 0.5 * (diff + Math.sqrt(diff * diff + k * k));
 }
 
 function clamp(value: number, min: number, max: number): number {

@@ -1363,9 +1363,13 @@ export class ParkScene {
   private placeCamera(): void {
     const polar = this.polar();
     const d = this.distance;
+    const rawY = this.target.y + Math.cos(polar) * d;
+    const minY = 2.2;
+    const diff = rawY - minY;
+    const camY = diff > 4.2 ? rawY : minY + 0.5 * (diff + Math.sqrt(diff * diff + 1.96));
     this.camera.position.set(
       this.target.x + Math.sin(this.azimuth) * Math.sin(polar) * d,
-      this.target.y + Math.cos(polar) * d,
+      camY,
       this.target.z + Math.cos(this.azimuth) * Math.sin(polar) * d,
     );
     this.camera.lookAt(this.target);

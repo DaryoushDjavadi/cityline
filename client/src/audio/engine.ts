@@ -291,6 +291,7 @@ class Engine {
       case "horn": this.shipHorn(now); break;
       case "plane": this.flyover(now); break;
       case "honk": this.honk(now, 0.55); this.honk(now + 0.3, 0.45); break;
+      case "splash": this.splash(now); break;
     }
   }
 
@@ -802,7 +803,34 @@ class Engine {
     osc.stop(at + 0.32);
   }
 
-  private honk(at: number, level: number): void {
+  /** 0.174: Crisp water splashdown burst for Wasserrafting boats hitting flat water after a drop. */
+  private splash(at: number): void {
+    const ctx = this.ctx;
+    const dur = 0.42;
+    const len = Math.floor(ctx.sampleRate * dur);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i += 1) {
+      const env = Math.pow(1 - i / len, 1.65);
+      data[i] = (Math.random() * 2 - 1) * env;
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const filt = ctx.createBiquadFilter();
+    filt.type = "bandpass";
+    filt.frequency.setValueAtTime(1150, at);
+    filt.frequency.exponentialRampToValueAtTime(420, at + dur);
+    filt.Q.value = 0.85;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.001, at);
+    gain.gain.linearRampToValueAtTime(0.11, at + 0.025);
+    gain.gain.exponentialRampToValueAtTime(0.001, at + dur);
+    src.connect(filt).connect(gain).connect(this.uiBus);
+    src.start(at);
+    src.stop(at + dur + 0.02);
+  }
+
+    private honk(at: number, level: number): void {
     const ctx = this.ctx;
     const amp = ctx.createGain();
     const filter = ctx.createBiquadFilter();
