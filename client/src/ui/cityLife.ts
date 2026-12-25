@@ -11,6 +11,7 @@ import {
   RANKS,
   challengeProgress,
   challengeText,
+  cityEconomyBreakdown,
   cityMetrics,
   eventDef,
   incomeBoost,
@@ -89,6 +90,7 @@ export class CityLife {
   private lastRender = 0;
   private lockKey = "";
   private cardKey = "";
+  private econOpen = false;
 
   constructor(private readonly hooks: CityLifeHooks) {
     this.button = document.getElementById("open-city") as HTMLButtonElement;
@@ -108,6 +110,12 @@ export class CityLife {
       this.hooks.pickTool(target.dataset.build as LandmarkTool);
       this.toggle(false);
     });
+    this.body.addEventListener("toggle", (event) => {
+      const target = event.target as HTMLElement;
+      if (target instanceof HTMLDetailsElement && target.classList.contains("life-econ-details")) {
+        this.econOpen = target.open;
+      }
+    }, true);
 
     this.card = document.createElement("section");
     this.card.id = "event-card";
@@ -403,8 +411,55 @@ export class CityLife {
         : `<p class="life-meta">Noch ist es still. Sobald Leute einziehen, erzählen sie, was sie bewegt.</p>`
     }</section>`;
 
+    const econ = cityEconomyBreakdown(city);
+    const netTone = econ.net > 0 ? "good" : econ.net < 0 ? "bad" : "";
+    const netSign = econ.net >= 0 ? "+" : "−";
+    const pwrTone = econ.chains.power.capacity > 0 && econ.chains.power.used <= econ.chains.power.capacity ? (econ.chains.power.used >= econ.chains.power.capacity * 0.9 ? "warn" : "good") : econ.chains.power.used > 0 ? "bad" : "";
+    const watTone = econ.chains.water.capacity > 0 && econ.chains.water.used <= econ.chains.water.capacity ? (econ.chains.water.used >= econ.chains.water.capacity * 0.9 ? "warn" : "good") : econ.chains.water.used > 0 ? "bad" : "";
+    const foodTone = econ.chains.food.need <= 0 || econ.chains.food.produced >= econ.chains.food.need ? "good" : econ.chains.food.stock > econ.chains.food.need * 2 ? "warn" : "bad";
+    const woodTone = econ.chains.wood.stock > 6 ? "good" : "bad";
+    const steelStatus = econ.chains.steel.mines === 0
+      ? "Kein Bergwerk"
+      : econ.chains.steel.minesWithoutVein > 0 && econ.chains.steel.oreProduced === 0
+        ? "Ader aufsprengen"
+        : econ.chains.steel.autoSmelt > 0
+          ? `+${econ.chains.steel.oreProduced} Erz → +${econ.chains.steel.autoSmelt} Stahl (${econ.chains.steel.steelStock}/${econ.chains.steel.steelMax})`
+          : `+${econ.chains.steel.oreProduced} Erz · Ofen fehlt (${econ.chains.steel.steelStock} Stahl)`;
+    const steelTone = econ.chains.steel.autoSmelt > 0 ? "good" : econ.chains.steel.mines > 0 ? "warn" : "";
+    const sizePct = Math.round(econ.incomeParts.sizeTaxFactor * 100);
+    const synHtml = econ.synergies.length
+      ? `<div class="life-chips">${econ.synergies.map((s) => `<span class="life-chip">${esc(s)}</span>`).join("")}</div>`
+      : "";
+    const econHtml = `<section class="life-econ">` +
+      `<h3>Wirtschaft & Ketten <span class="life-econ-net ${netTone}">${netSign}${money(Math.abs(econ.net))} / 2 s</span></h3>` +
+      `<ul class="life-list">` +
+      `<li class="${pwrTone}"><span>Strom</span><b>${econ.chains.power.used} / ${econ.chains.power.capacity}</b></li>` +
+      `<li class="${watTone}"><span>Wasser</span><b>${econ.chains.water.used} / ${econ.chains.water.capacity}</b></li>` +
+      `<li class="${foodTone}"><span>Nahrung</span><b>+${econ.chains.food.produced} / −${econ.chains.food.need} · Lager ${econ.chains.food.stock}</b></li>` +
+      `<li class="${woodTone}"><span>Holz</span><b>+${econ.chains.wood.produced} · Lager ${econ.chains.wood.stock}</b></li>` +
+      `<li class="${steelTone}"><span>Erz → Stahl</span><b>${esc(steelStatus)}</b></li>` +
+      `</ul>` +
+      synHtml +
+      `<details class="life-econ-details"${this.econOpen ? " open" : ""}>` +
+      `<summary class="life-econ-summary">Bilanz: +${money(econ.income)} Einnahmen · −${money(econ.upkeep)} Unterhalt</summary>` +
+      `<ul class="life-list life-econ-break">` +
+      `<li class="good"><span>Wohnen & Steuern</span><b>+${money(econ.incomeParts.residential)}</b></li>` +
+      `<li class="good"><span>Gewerbe & Industrie</span><b>+${money(econ.incomeParts.commercial + econ.incomeParts.industrial)}</b></li>` +
+      `<li class="good"><span>Bergwerk, Farm & Holz</span><b>+${money(econ.incomeParts.resources)}</b></li>` +
+      (econ.incomeParts.hubs > 0 ? `<li class="good"><span>Hafen & Flughafen</span><b>+${money(econ.incomeParts.hubs)}</b></li>` : "") +
+      (econ.incomeParts.parkAndRail > 0 ? `<li class="good"><span>Erlebnispark & Monorail</span><b>+${money(econ.incomeParts.parkAndRail)}</b></li>` : "") +
+      (econ.incomeParts.boostBonus > 0 ? `<li class="good"><span>Wahrzeichen- & Event-Boni</span><b>+${money(econ.incomeParts.boostBonus)}</b></li>` : "") +
+      (sizePct < 100 ? `<li><span>Stadtgrößen-Steuerfaktor</span><b>${sizePct} %</b></li>` : "") +
+      `<li class="bad"><span>Gebäude & Dienste</span><b>−${money(econ.upkeepParts.buildingsAndServices)}</b></li>` +
+      `<li class="bad"><span>Straßen & Leitungen</span><b>−${money(econ.upkeepParts.infrastructure)}</b></li>` +
+      (econ.upkeepParts.fleetAndCrew > 0 ? `<li class="bad"><span>Spedition & Bauhof</span><b>−${money(econ.upkeepParts.fleetAndCrew)}</b></li>` : "") +
+      (econ.upkeepParts.parkAndRail > 0 ? `<li class="bad"><span>Park & Monorail-Betrieb</span><b>−${money(econ.upkeepParts.parkAndRail)}</b></li>` : "") +
+      `</ul></details>` +
+      `<p class="life-tip"><b>Tipp:</b> ${esc(econ.nextTip)}</p>` +
+      `</section>`;
+
     const scroll = this.body.scrollTop;
-    this.body.innerHTML = rankHtml + challengeHtml + moodHtml + marksHtml + achHtml + feedHtml;
+    this.body.innerHTML = rankHtml + econHtml + challengeHtml + moodHtml + marksHtml + achHtml + feedHtml;
     this.body.scrollTop = scroll;
   }
 }

@@ -3979,8 +3979,9 @@ gl_Position = projectionMatrix * mvPosition;`,
     const nightAmt = nightAmount(lookClimate.hour);
     const goldAmt = goldenAmount(lookClimate.hour);
     const rainyAmt = lookClimate.weather === "rain" ? 1 : 0;
-    const duskGlow = Math.min(1, Math.max(nightAmt * 1.55, goldAmt * 0.48, rainyAmt * 0.52));
-    this.windowNight.value = Math.min(1, Math.max(nightAmt * 1.65, goldAmt * 0.38, rainyAmt * 0.58));
+    // 0.195: Smoother golden-hour & dusk warmth so lit shopfronts, windows & street pools glow invitingly at evening.
+    const duskGlow = Math.min(1, Math.max(nightAmt * 1.58, goldAmt * 0.56, rainyAmt * 0.54));
+    this.windowNight.value = Math.min(1, Math.max(nightAmt * 1.68, goldAmt * 0.46, rainyAmt * 0.6));
     this.glow.uniforms.uGlowNight.value = duskGlow;
     // 0.181: warmer, slightly stronger lamp pools at dusk & night.
     (this.lampPools.material as THREE.MeshBasicMaterial).opacity = 0.84 * duskGlow;
@@ -4139,10 +4140,12 @@ gl_Position = projectionMatrix * mvPosition;`,
       if (service === ServiceKind.None && level <= 0) continue;
       const { x, y } = cellCoords(city, index);
       const world = cellToWorld(city, x, y);
-      if (service === ServiceKind.Lamp) this.glow.splat(world.x, world.z, 17, 1.15);
-      else if (service === ServiceKind.Airport || service === ServiceKind.Harbor) this.glow.splat(world.x, world.z, 28, 1.25);
-      else if (service !== ServiceKind.None) this.glow.splat(world.x, world.z, 14, 0.58);
-      else this.glow.splat(world.x, world.z, 10.5 + Math.min(level, 6) * 1.15, 0.22 + Math.min(level, 6) * 0.085);
+      if (service === ServiceKind.Lamp) this.glow.splat(world.x, world.z, 17.5, 1.2);
+      else if (service === ServiceKind.Airport || service === ServiceKind.Harbor) this.glow.splat(world.x, world.z, 29, 1.3);
+      else if (service === ServiceKind.Wheel || service === ServiceKind.CityHall || service === ServiceKind.Tower) this.glow.splat(world.x, world.z, 24, 1.05);
+      else if (service !== ServiceKind.None) this.glow.splat(world.x, world.z, 14.5, 0.64);
+      else if (city.zones[index] === Zone.Commercial) this.glow.splat(world.x, world.z, 12.2 + Math.min(level, 6) * 1.35, 0.34 + Math.min(level, 6) * 0.11);
+      else this.glow.splat(world.x, world.z, 10.8 + Math.min(level, 6) * 1.18, 0.25 + Math.min(level, 6) * 0.09);
     }
     this.glow.end();
   }

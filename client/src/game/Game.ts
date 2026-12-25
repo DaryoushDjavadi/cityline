@@ -150,7 +150,11 @@ import {
   harborYield,
   houseHappiness,
   hubIncome,
+  hasActiveTierpark,
+  isSupplyBoosted,
   hubSlots,
+  mineAutoSmeltRate,
+  mineDiscoveredVeinTotal,
   isBeach,
   isFarmAction,
   isHub,
@@ -5954,6 +5958,8 @@ export class Game {
           { icon: "bolt", label: "Strom", value: powered ? "an" : "fehlt", tone: powered ? "good" : "bad" },
           { icon: "drop", label: "Wasser", value: watered ? "an" : "fehlt", tone: watered ? "good" : "bad" },
           { icon: kind === "harbor" ? "boat" : "plane", label: "Ertrag", value: `+${earn} € / 2 s`, tone: "good" },
+          ...(partner !== null ? [{ icon: "truck" as const, label: "Logistik", value: "Hafen ↔ Flughafen (+85 €)", tone: "good" as const }] : []),
+          ...(hasActiveTierpark(this.city) ? [{ icon: "people" as const, label: "Park-Bonus", value: "+45 € / 2 s (Tourismus)", tone: "good" as const }] : []),
           { icon: "work", label: "Handel", value: `${used}/${slots} Plätze` },
           { icon: "food", label: "Stadtnahrung", value: String(this.city.food) },
           { icon: "people", label: "Markt", value: heat <= 12 ? "frei" : `satt ${heat}%`, tone: heat >= 70 ? "bad" : "good" },
@@ -6040,12 +6046,16 @@ export class Game {
           { icon: "drop" as const, label: "Bewässerung", value: farmInfo.irrigation ? "angelegt" : "fehlt", tone: farmInfo.irrigation ? "good" as const : "bad" as const },
           { icon: "home" as const, label: "Silo", value: farmInfo.silo ? "steht" : "fehlt", tone: farmInfo.silo ? "good" as const : "bad" as const },
         ] : []),
-        ...(mine && mineInfo ? [
-          { icon: "work" as const, label: "Abbau", value: staff.length === 0 ? "ohne Arbeiter 0" : `+${dug} Erz / Tick`, tone: dug > 0 ? "good" as const : "bad" as const },
-          { icon: "work" as const, label: "Erz-Lager", value: String(this.city.ore ?? 0) },
-          { icon: "work" as const, label: "Stahl-Lager", value: String(this.city.steel ?? 0), tone: (this.city.steel ?? 0) > 0 ? "good" as const : "bad" as const },
-          { icon: "bolt" as const, label: "Ofen", value: mineInfo.furnace ? (mineInfo.foundry ? "Gießerei" : "Schmelzofen") : "fehlt", tone: mineInfo.furnace ? "good" as const : "bad" as const },
-        ] : []),
+        ...(mine && mineInfo ? (() => {
+          const veins = mineDiscoveredVeinTotal(this.city, index);
+          const smeltRate = mineAutoSmeltRate(this.city, index, staff.length);
+          return [
+            { icon: "work" as const, label: "Abbau", value: veins === 0 ? "Stollen aufsprengen" : staff.length === 0 ? "ohne Arbeiter 0" : `+${dug} Erz / Zyklus`, tone: dug > 0 ? "good" as const : "bad" as const },
+            { icon: "work" as const, label: "Adern", value: `${veins} entdeckt`, tone: veins > 0 ? "good" as const : "bad" as const },
+            { icon: "work" as const, label: "Erz / Stahl", value: `${this.city.ore ?? 0} Erz · ${this.city.steel ?? 0} Stahl`, tone: (this.city.steel ?? 0) > 0 ? "good" as const : "bad" as const },
+            { icon: "bolt" as const, label: "Ofen", value: mineInfo.furnace ? `${mineInfo.foundry ? "Gießerei" : "Schmelzofen"} (+${smeltRate} Stahl)` : "fehlt", tone: mineInfo.furnace ? "good" as const : "bad" as const },
+          ];
+        })() : []),
         ...(lumber && lumberInfo ? [
           { icon: "work" as const, label: "Holzertrag", value: `+${felled} Holz / Zyklus`, tone: "good" as const },
           { icon: "work" as const, label: "Wald-Umfeld", value: `${lumberInfo.forestCount} Bäume (×${lumberInfo.forestMult.toFixed(1)})`, tone: lumberInfo.forestCount > 0 ? "good" as const : undefined },
@@ -6054,6 +6064,9 @@ export class Game {
         ] : []),
         ...(industrialSupply ? [
           { icon: "work" as const, label: "Sägewerk", value: "+15 % Zuliefer-Bonus", tone: "good" as const },
+        ] : []),
+        ...(isSupplyBoosted(this.city, index) ? [
+          { icon: "truck" as const, label: "Spedition", value: "+20 % Lieferbonus", tone: "good" as const },
         ] : []),
       ],
       families: families.map((family) => ({

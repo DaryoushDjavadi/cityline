@@ -251,9 +251,66 @@ export function streetCars(city: CityState, limit = 72): StreetCar[] {
       });
     }
   }
-  if (cars.length <= cap) return cars;
-  const start = Math.floor(city.tick / 40) % cars.length;
-  return Array.from({ length: cap }, (_, offset) => cars[(start + offset) % cars.length]);
+  // 0.195: Utility, delivery & shuttle vehicles around active workplaces & hubs (reuses existing instanced car meshes).
+  const utilityCars: StreetCar[] = [];
+  const utilShift = Math.floor(city.tick / (climate.rushHour ? 16 : 26));
+  for (let index = 0; index < city.levels.length; index += 1) {
+    const svc = city.services[index];
+    const zone = city.zones[index];
+    const level = city.levels[index];
+    const powered = (city.utility[index] & 1) !== 0;
+    if (svc === ServiceKind.Airport || svc === ServiceKind.Harbor) {
+      if (activity < 0.18 && (hash(index * 23 + utilShift) % 2) !== 0) continue;
+      const isAirport = svc === ServiceKind.Airport;
+      utilityCars.push({
+        id: "util-" + String(index) + "-" + (isAirport ? "taxi" : "shuttle"),
+        home: index,
+        surname: isAirport ? "Flughafen-Dienst" : "Hafen-Logistik",
+        driver: isAirport ? "Flughafen-Taxi" : "Hafen-Shuttle",
+        members: isAirport ? "Flughafen-Transfer" : "Hafen-Zulieferung",
+        label: isAirport ? "Flughafen-Taxi" : "Hafen-Shuttle",
+        color: isAirport ? 0xe8b838 : 0x3b7fa8,
+        kind: isAirport ? "sedan" : "van",
+      });
+      continue;
+    }
+    if (level <= 0 || !powered) continue;
+    if (zone !== Zone.Industrial && zone !== Zone.Commercial && zone !== Zone.Mine && zone !== Zone.Lumber && zone !== Zone.Farm) continue;
+    // Quiet night: only occasional commercial/industrial night deliveries.
+    if (activity < 0.25) {
+      if ((zone !== Zone.Commercial && zone !== Zone.Industrial) || (hash(index * 29 + utilShift) % 4) !== 0) continue;
+    } else if (!climate.rushHour && (hash(index * 31 + utilShift) % 2) !== 0) {
+      continue;
+    }
+    const spec =
+      zone === Zone.Industrial ? { label: "Werk-Lieferwagen", who: "Industrie-Versand", color: 0xc98a3a, kind: "van" as const }
+      : zone === Zone.Commercial ? { label: "Kurier-Transporter", who: "Stadt-Kurier", color: 0xe6e0d2, kind: "van" as const }
+      : zone === Zone.Mine ? { label: "Erz-Transporter", who: "Bergbau-Fuhrpark", color: 0x6f7a86, kind: "van" as const }
+      : zone === Zone.Lumber ? { label: "Holz-Transporter", who: "Forstbetrieb", color: 0x8f623c, kind: "van" as const }
+      : { label: "Hof-Lieferwagen", who: "Frische-Lieferung", color: 0x5c8a4c, kind: "wagon" as const };
+    utilityCars.push({
+      id: "util-" + String(index) + "-" + String(zone),
+      home: index,
+      surname: spec.who,
+      driver: spec.label,
+      members: spec.who,
+      label: spec.label,
+      color: spec.color,
+      kind: spec.kind,
+    });
+  }
+
+  const maxUtil = Math.min(utilityCars.length, Math.max(2, Math.round(cap * 0.32)));
+  const maxFamily = Math.max(0, cap - maxUtil);
+  const pickedFamily = cars.length <= maxFamily
+    ? cars
+    : Array.from({ length: maxFamily }, (_, offset) => cars[((Math.floor(city.tick / 40) % cars.length) + offset) % cars.length]);
+  const pickedUtil = utilityCars.length <= maxUtil
+    ? utilityCars
+    : Array.from({ length: maxUtil }, (_, offset) => utilityCars[((Math.floor(city.tick / 34) % utilityCars.length) + offset) % utilityCars.length]);
+  const combined = [...pickedFamily, ...pickedUtil];
+  if (combined.length <= cap) return combined;
+  return combined.slice(0, cap);
 }
 
 const PED_COLORS = [0xd45a3c, 0x2f7d9a, 0x3d8a4a, 0xa85a8a, 0xe2a03a, 0x3d4a8a, 0xf2efe8];
