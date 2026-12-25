@@ -94,6 +94,61 @@ export function poseSun(hour: number, target: THREE.Vector3, out = _sunPos): THR
   );
 }
 
+let cachedWaterNormal: THREE.DataTexture | null = null;
+
+/** 0.174: Tileable 128×128 procedural tangent-space normal map for subtle animated water micro-waves (ocean, lakes, rivers, rafting). */
+export function waterNormalTexture(): THREE.DataTexture {
+  if (cachedWaterNormal) return cachedWaterNormal;
+  const size = 128;
+  const heights = new Float32Array(size * size);
+  const tau = Math.PI * 2;
+  for (let y = 0; y < size; y += 1) {
+    const v = (y / size) * tau;
+    for (let x = 0; x < size; x += 1) {
+      const u = (x / size) * tau;
+      // Periodic multi-directional capillary waves (exact wrap at u,v = 2π)
+      const h =
+        Math.sin(u * 2 + v * 1) * 0.34 +
+        Math.cos(u * 1 - v * 3 + 0.7) * 0.28 +
+        Math.sin(u * 4 + v * 3 + 1.4) * 0.18 +
+        Math.cos(u * 5 - v * 4 + 2.1) * 0.13 +
+        Math.sin(u * 7 + v * 6 + 0.3) * 0.08 +
+        Math.cos(u * 9 - v * 7 + 1.9) * 0.05;
+      heights[y * size + x] = h;
+    }
+  }
+  const data = new Uint8Array(size * size * 4);
+  const strength = 1.65;
+  for (let y = 0; y < size; y += 1) {
+    const ym = (y - 1 + size) % size;
+    const yp = (y + 1) % size;
+    for (let x = 0; x < size; x += 1) {
+      const xm = (x - 1 + size) % size;
+      const xp = (x + 1) % size;
+      const dx = (heights[y * size + xp] - heights[y * size + xm]) * strength;
+      const dy = (heights[yp * size + x] - heights[ym * size + x]) * strength;
+      const invLen = 1 / Math.hypot(dx, dy, 1);
+      const nx = -dx * invLen;
+      const ny = -dy * invLen;
+      const nz = invLen;
+      const o = (y * size + x) * 4;
+      data[o] = Math.round((nx * 0.5 + 0.5) * 255);
+      data[o + 1] = Math.round((ny * 0.5 + 0.5) * 255);
+      data[o + 2] = Math.round((nz * 0.5 + 0.5) * 255);
+      data[o + 3] = 255;
+    }
+  }
+  const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.generateMipmaps = true;
+  tex.needsUpdate = true;
+  cachedWaterNormal = tex;
+  return tex;
+}
+
 export function seaMaterial(): THREE.ShaderMaterial {
   const blank = new THREE.DataTexture(new Uint8Array([0]), 1, 1, THREE.RedFormat);
   blank.needsUpdate = true;
@@ -116,6 +171,7 @@ export function seaMaterial(): THREE.ShaderMaterial {
       uGlowMap: { value: blank },
       uGlowRect: { value: new THREE.Vector4(0, 0, 0, 0) },
       uGlowNight: { value: 0 },
+      uNormalMap: { value: waterNormalTexture() },
     },
     vertexShader: `
       uniform float uTime;
@@ -154,6 +210,7 @@ export function seaMaterial(): THREE.ShaderMaterial {
       uniform sampler2D uGlowMap;
       uniform vec4 uGlowRect;
       uniform float uGlowNight;
+      uniform sampler2D uNormalMap;
       varying vec3 vWorld;
       varying vec3 vNormalW;
       // 0.169: multi-scale anti-aliased water ripples (macro swell + mid waves + fine close-up shimmer)
@@ -217,7 +274,14 @@ export function seaMaterial(): THREE.ShaderMaterial {
         color = mix(color, uLagoon * vec3(0.86, 1.0, 0.98), nearShore * mix(0.66, 0.28, uNight));
         // Multi-scale wave normal (consistent apparent roughness from street level to island overview).
         vec2 rp = rippleMulti(vWorld.xz, uTime, midW, fineW);
-        vec3 n = normalize(vNormalW + vec3(rp.x * 0.34, 0.0, rp.y * 0.34));
+        // 0.174: Dual-scrolling mipmapped bump/normal map for crisp, subtle micro-waves & sun glints at every zoom.
+        vec2 bmUv1 = vWorld.xz * 0.042 + vec2(uTime * 0.024, uTime * 0.017);
+        vec2 bmUv2 = vec2(vWorld.x * 0.071 - vWorld.z * 0.029, vWorld.x * 0.029 + vWorld.z * 0.071) + vec2(-uTime * 0.031, uTime * 0.022);
+        vec2 bn1 = texture2D(uNormalMap, bmUv1).xy * 2.0 - 1.0;
+        vec2 bn2 = texture2D(uNormalMap, bmUv2).xy * 2.0 - 1.0;
+        float bumpW = mix(0.28, 1.0, midW);
+        vec2 bumpXZ = (bn1 * 0.58 + bn2 * 0.42) * 0.24 * bumpW;
+        vec3 n = normalize(vNormalW + vec3(rp.x * 0.30 + bumpXZ.x, 0.0, rp.y * 0.30 + bumpXZ.y));
         vec3 view = normalize(cameraPosition - vWorld);
         vec3 sun = normalize(uSunDir);
         vec3 h = normalize(sun + view);
@@ -235,7 +299,8 @@ export function seaMaterial(): THREE.ShaderMaterial {
         float streak = exp(-dot(acrossV, acrossV) * 0.00022) * smoothstep(0.1, 0.65, along)
           * (1.0 - smoothstep(480.0, 1500.0, dist));
         vec3 glitter = mix(vec3(1.0, 0.90, 0.68), vec3(0.78, 0.88, 1.0), uNight);
-        color += glitter * (spec * 0.22 * (1.0 - smoothstep(480.0, 1400.0, dist)) + streak * mix(0.07, 0.03, uNight));
+        float microSpec = pow(max(dot(n, h), 0.0001), 42.0) * bumpW;
+        color += glitter * ((spec * 0.26 + microSpec * 0.065) * (1.0 - smoothstep(480.0, 1400.0, dist)) + streak * mix(0.075, 0.03, uNight));
         // Night: smooth moon reflection and shimmering column across all zoom levels.
         vec3 camFwd = -vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]);
         vec2 fwdXZ = normalize(camFwd.xz + vec2(0.0001));

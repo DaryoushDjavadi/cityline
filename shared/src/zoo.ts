@@ -109,6 +109,7 @@ import {
   sceneryNear,
   stationProblem,
   type Coaster,
+  type CoasterKind,
   type PieceKind,
 } from "./coaster.ts";
 import {
@@ -1270,7 +1271,7 @@ export type ZooOp =
   /** Tierpark: remove whatever stands on these tiles (not the entrance). */
   | { op: "pclear"; cells: number[] }
   /** Roller coaster: new station (3 tiles from `tile` in `dir`), pieces, undo, auto-close, delete. */
-  | { op: "cstation"; tile: number; dir: number }
+  | { op: "cstation"; tile: number; dir: number; kind?: CoasterKind }
   | { op: "fplace"; kind: FlatKind; tile: number; rot?: number }
   /** Roller coaster: a ready-made layout (Blueprint id) with its station on `tile`, facing `dir`. */
   | { op: "cblueprint"; bp: string; tile: number; dir: number }
@@ -1883,9 +1884,23 @@ function applyRide(city: CityState, zoo: ZooState, op: RideOp): ApplyResult {
     city.steel = Math.max(0, (city.steel ?? 0) - STATION_STEEL);
     zoo.coasterSeq = Math.max(zoo.coasterSeq ?? 1, ...coasters.map((entry) => entry.id + 1));
     const names = new Set(coasters.map((entry) => entry.name));
+    const isRaft = op.kind === "rafting";
+    const baseName = isRaft ? "Wasserrafting" : "Achterbahn";
     let k = 1;
-    while (names.has(`Achterbahn ${k}`)) k += 1;
-    const made: Coaster = { id: zoo.coasterSeq++, name: `Achterbahn ${k}`, station: op.tile, dir: op.dir, pieces: [], state: "closed", price: DEFAULT_RIDE_PRICE, riders: 0, revenue: 0, cars: CARS_START };
+    while (names.has(`${baseName} ${k}`)) k += 1;
+    const made: Coaster = {
+      id: zoo.coasterSeq++,
+      ...(isRaft ? { kind: "rafting" as const, paint: { rail: 7, support: 9, train: 5 } } : {}),
+      name: `${baseName} ${k}`,
+      station: op.tile,
+      dir: op.dir,
+      pieces: [],
+      state: "closed",
+      price: DEFAULT_RIDE_PRICE,
+      riders: 0,
+      revenue: 0,
+      cars: CARS_START,
+    };
     coasters.push(made);
     // A queue line from the nearest path to the station comes with it when the money is there.
     const queue = autoQueue(park, zoo.habitats, coasters, made, flatRideRefs(zoo.flats));
@@ -1913,7 +1928,19 @@ function applyRide(city: CityState, zoo: ZooState, op: RideOp): ApplyResult {
     const names = new Set(coasters.map((entry) => entry.name));
     let name = bp.name;
     for (let k = 2; names.has(name); k += 1) name = `${bp.name} ${k}`;
-    const made: Coaster = { id: zoo.coasterSeq++, name, station: op.tile, dir: op.dir, pieces: [...bp.pieces], state: "closed", price: DEFAULT_RIDE_PRICE, riders: 0, revenue: 0, cars: CARS_START };
+    const made: Coaster = {
+      id: zoo.coasterSeq++,
+      ...(bp.kind === "rafting" ? { kind: "rafting" as const, paint: { rail: 7, support: 9, train: 5 } } : {}),
+      name,
+      station: op.tile,
+      dir: op.dir,
+      pieces: [...bp.pieces],
+      state: "closed",
+      price: DEFAULT_RIDE_PRICE,
+      riders: 0,
+      revenue: 0,
+      cars: CARS_START,
+    };
     coasters.push(made);
     let spent = cost;
     // Ratings are known right away (the layout is proven), so it can open without a test run.
@@ -2148,8 +2175,11 @@ export function parseZooOp(raw: unknown): ZooOp | null {
     }
     case "show":
       return cellOk ? { op: "show", cell: r.cell as number } : null;
-    case "cstation":
-      return int(r.tile, 0, PARK_TILES - 1) && int(r.dir, 0, 3) ? { op: "cstation", tile: r.tile as number, dir: r.dir as number } : null;
+    case "cstation": {
+      if (!int(r.tile, 0, PARK_TILES - 1) || !int(r.dir, 0, 3)) return null;
+      if (r.kind !== undefined && r.kind !== "coaster" && r.kind !== "rafting") return null;
+      return { op: "cstation", tile: r.tile as number, dir: r.dir as number, ...(r.kind === "rafting" ? { kind: "rafting" as const } : {}) };
+    }
     case "fplace":
       return FLAT_KINDS.includes(r.kind as FlatKind) && int(r.tile, 0, PARK_TILES - 1) ? { op: "fplace", kind: r.kind as FlatKind, tile: r.tile as number, ...(int(r.rot, 0, 3) ? { rot: r.rot as number } : {}) } : null;
     case "prot":

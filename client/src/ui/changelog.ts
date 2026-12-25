@@ -7,6 +7,19 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.174.0",
+    at: "25. Dez 2026, 03:22 Uhr",
+    title: "Achterbahnen, Wasserrafting & Kamera",
+    items: [
+      "Neuer Park-Bahntyp: Wasserrafting mit Spritz-Effekt",
+      "Achterbahn-Optik & RCT3-Info-Overlay überarbeitet",
+      "Animierte Bump-Map für alle Wasserflächen",
+      "Sanfte Kamera-Geländekollision beim Neigen",
+      "First-Person: tiefer Joystick & schmaleres Baumenü",
+      "Stadt-Baumodus-Anzeige & dezentes Rückgängig",
+    ],
+  },
+  {
     version: "0.173.0",
     at: "25. Dez 2026, 02:25 Uhr",
     title: "Tiere, Ranger, Tickets & Feinschliff",

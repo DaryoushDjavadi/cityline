@@ -186,7 +186,21 @@ export interface CoasterStats {
   latG: number;
 }
 
+export type CoasterKind = "coaster" | "rafting";
+
+/** Coaster ride type (missing on old saves = classic steel roller coaster). */
+export function coasterKind(coaster: { kind?: CoasterKind } | null | undefined): CoasterKind {
+  return coaster?.kind === "rafting" ? "rafting" : "coaster";
+}
+
+/** True when a ride is a Wasserrafting (River Rapids) water ride. */
+export function isRafting(coaster: { kind?: CoasterKind } | null | undefined): boolean {
+  return coaster?.kind === "rafting";
+}
+
 export interface Coaster extends RideCare {
+  /** Ride type: classic roller coaster (default/omitted) or Wasserrafting water channel. */
+  kind?: CoasterKind;
   id: number;
   name: string;
   /** First station tile; the station runs STATION_LEN tiles in `dir`. */
@@ -640,6 +654,7 @@ export interface Blueprint {
   name: string;
   blurb: string;
   pieces: PieceKind[];
+  kind?: CoasterKind;
 }
 
 const seq = (text: string): PieceKind[] =>
@@ -651,6 +666,18 @@ export const BLUEPRINTS: Blueprint[] = [
   { id: "panorama", name: "Panorama-Tour", blurb: "Zwei Hügel und lange Geraden: schnell und mit Aussicht.", pieces: seq("SSUUUDDRSUUDRSSSSSSSSSSRSSSSR") },
   { id: "berg", name: "Bergbahn", blurb: "Hoher Kettenlift, steile Abfahrt, viel Tempo. Nichts für schwache Mägen.", pieces: seq("SUUUUDDRSSSRSSSSSSSSSSRSSSR") },
   { id: "looping", name: "Looping-Blitz", blurb: "Lift, Abfahrt und ein Looping. Die aufregendste Vorlage.", pieces: seq("UUUUDDRSOSRSSSSSSSSSRSSSSR") },
+  {
+    id: "wildwasser",
+    name: "Wildwasser-Rafting",
+    blurb: "Strömende Wasserrinne mit Förderband-Lift, steilen Kurven und Spritz-Abfahrten.",
+    kind: "rafting",
+    pieces: [
+      "straight", "up", "up", "up", "down", "fall", "straight", "bright",
+      "up", "up", "down", "straight", "bright",
+      "straight", "up", "fall", "straight", "straight", "straight", "straight", "straight", "straight", "straight", "bright",
+      "straight", "straight", "straight", "straight", "bright",
+    ],
+  },
 ];
 
 export function blueprintById(id: unknown): Blueprint | null {
@@ -713,7 +740,8 @@ export function openRun(path: TrackPath): { stallAt: number; end: number } {
  * then the RCT rules: no valley kink right after a steep drop, no chain lift when the train still
  * has plenty of speed, and unpowered climbs need enough momentum to crest.
  */
-export function pieceProblem(coaster: Pick<Coaster, "station" | "dir" | "pieces">, piece: PieceKind, grid?: Uint8Array): string | null {
+export function pieceProblem(coaster: Pick<Coaster, "station" | "dir" | "pieces"> & { kind?: CoasterKind }, piece: PieceKind, grid?: Uint8Array): string | null {
+  if (isRafting(coaster) && piece === "loop") return "rafting_no_loop";
   const next = { station: coaster.station, dir: coaster.dir, pieces: [...coaster.pieces, piece] };
   const layout = coasterLayout(next, grid);
   if (layout.valid <= coaster.pieces.length) return layout.error ?? "coaster_blocked";
@@ -1204,6 +1232,23 @@ const clamp10 = (value: number) => round2(Math.max(0, Math.min(10, value)));
  * RCT-style ratings from a successful run: speed, drops, loops, curves, g-forces, height, length
  * and nearby scenery (habitats, trees and flower beds within a few tiles of the track).
  */
+/** Arc-length positions where a descending piece transitions onto a flat/straight piece (splashdown!). */
+export function splashSpots(coaster: Pick<Coaster, "station" | "dir" | "pieces">, path?: TrackPath): number[] {
+  const p = path ?? trackPath(coaster);
+  const spots: number[] = [];
+  const pieces = coaster.pieces;
+  for (let i = 1; i < pieces.length; i += 1) {
+    const prev = pieces[i - 1];
+    const curr = pieces[i];
+    if (!DESCENT[prev]) continue;
+    if (DESCENT[curr] || CLIMB[curr] || curr === "loop") continue;
+    // Find first track point belonging to piece i
+    const pt = p.points.find((q) => q.piece === i);
+    if (pt) spots.push(pt.s);
+  }
+  return spots;
+}
+
 export function rateCoaster(coaster: Pick<Coaster, "station" | "dir" | "pieces">, scenery: number): CoasterStats | null {
   const path = trackPath(coaster);
   const run = simulate(path);
@@ -1331,13 +1376,15 @@ export function cleanCoasters(raw: unknown, park: ParkState | undefined, habitat
     const dir = num(r.dir) & 3;
     const grid = blockGrid(park, habitats, out);
     if (stationProblem(grid, station, dir)) continue;
-    const pieces = Array.isArray(r.pieces) ? r.pieces.filter((piece): piece is PieceKind => PIECE_KINDS.includes(piece as PieceKind)).slice(0, MAX_PIECES) : [];
+    const kind: CoasterKind | undefined = r.kind === "rafting" ? "rafting" : undefined;
+    const pieces = Array.isArray(r.pieces) ? r.pieces.filter((piece): piece is PieceKind => PIECE_KINDS.includes(piece as PieceKind) && !(kind === "rafting" && piece === "loop")).slice(0, MAX_PIECES) : [];
     const layout = coasterLayout({ station, dir, pieces }, grid);
     const kept = pieces.slice(0, layout.valid);
     const closed = coasterLayout({ station, dir, pieces: kept }).closed;
     const coaster: Coaster = {
       id: num(r.id) >>> 0,
-      name: cleanCoasterName(r.name) ?? `Achterbahn ${out.length + 1}`,
+      ...(kind ? { kind } : {}),
+      name: cleanCoasterName(r.name) ?? `${kind === "rafting" ? "Wasserrafting" : "Achterbahn"} ${out.length + 1}`,
       station,
       dir,
       pieces: kept,

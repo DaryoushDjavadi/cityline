@@ -4971,15 +4971,16 @@ body[data-walk="on"] .walk-pick { display: none !important; }
 body[data-walk="on"]:not([data-park="on"]) :is(#topbar, #demand, #brief, #roster, #chat, #build-cursor, #notes, #save-toast, #peer-doing) { display: none !important; }
 body[data-walk="on"]:not([data-park="on"]) #dock .dock-bar,
 body[data-walk="on"]:not([data-park="on"]) #dock .dock-look { display: none !important; }
+/* 0.174: Narrower, cleaner First-Person build menu tucked bottom-right so the left thumb joystick sits low & free. */
 body[data-walk="on"]:not([data-park="on"]) #dock {
   display: flex !important;
-  left: 50%;
-  right: auto;
+  left: auto;
+  right: max(10px, env(safe-area-inset-right));
   top: auto;
-  bottom: max(10px, env(safe-area-inset-bottom));
-  width: min(720px, calc(100vw - 20px));
-  max-height: min(42vh, 340px);
-  transform: translateX(-50%);
+  bottom: max(12px, env(safe-area-inset-bottom));
+  width: min(360px, calc(100vw - 140px));
+  max-height: min(32vh, 224px);
+  transform: none;
   z-index: 37;
 }
 body[data-walk="on"]:not([data-park="on"]) #dock .dock-controls {
@@ -5007,11 +5008,38 @@ body[data-walk="on"] .walk-note {
   right: max(12px, env(safe-area-inset-right));
   text-align: right;
 }
+/* 0.174: Low bottom-left thumb zone for the First-Person virtual joystick (city & park). */
 body[data-walk="on"] .walk-stick {
-  bottom: max(168px, calc(env(safe-area-inset-bottom) + 156px));
+  left: max(14px, env(safe-area-inset-left));
+  bottom: max(16px, calc(env(safe-area-inset-bottom) + 12px));
+  width: 106px;
+  height: 106px;
 }
-body[data-walk="on"][data-park="on"]:has(.pk-build:not(.folded)) .walk-stick {
-  bottom: max(292px, calc(env(safe-area-inset-bottom) + 282px));
+body[data-walk="on"] .walk-knob {
+  width: 46px;
+  height: 46px;
+  margin: -23px 0 0 -23px;
+}
+body[data-walk="on"][data-park="on"] #park-view .pk-build {
+  left: auto !important;
+  right: max(10px, env(safe-area-inset-right)) !important;
+  bottom: max(12px, env(safe-area-inset-bottom)) !important;
+  transform: none !important;
+  width: min(350px, calc(100vw - 138px)) !important;
+  max-height: min(32vh, 220px);
+  padding: 6px 8px;
+}
+body[data-walk="on"][data-park="on"] #park-view .pk-build .pk-items {
+  max-height: 92px;
+  gap: 5px;
+}
+body[data-walk="on"][data-park="on"] #park-view .pk-build .pk-item {
+  min-width: 72px;
+  padding: 4px 6px;
+  font-size: 11px;
+}
+body[data-walk="on"]:not([data-park="on"]) #dock #rail {
+  max-height: min(24vh, 170px);
 }
 body[data-walk="on"]:not([data-park="on"]) #inspector {
   z-index: 38;
@@ -5890,3 +5918,214 @@ body:has(#splash) #timebar { display: none; }
   flex-direction: column;
   gap: 6px;
 }
+
+
+/* ------------------------------------------------------------ 0.174: Active City Build-Mode Bar & Subtle Undo Pill */
+.city-build-banner {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--safe-bottom, 84px) + 10px);
+  transform: translateX(-50%);
+  z-index: 28;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px 6px 12px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, rgba(24, 53, 42, 0.96), rgba(15, 36, 29, 0.96));
+  border: 1.5px solid rgba(226, 177, 90, 0.78);
+  box-shadow: 0 8px 24px rgba(8, 16, 12, 0.42);
+  color: #f6eddb;
+  font-family: var(--font-ui, "Barlow Semi Condensed", system-ui, sans-serif);
+  font-size: 13px;
+  pointer-events: auto;
+  max-width: calc(100vw - 24px);
+}
+.city-build-banner[hidden] { display: none !important; }
+body[data-park="on"] .city-build-banner,
+body[data-walk="on"] .city-build-banner { display: none !important; }
+.cbb-tag {
+  font-family: var(--font-display, "Bungee", sans-serif);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: #18352a;
+  background: #e2b15a;
+  padding: 2px 7px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.cbb-label {
+  font-weight: 700;
+  color: #fff8e8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cbb-exit {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid rgba(246, 237, 219, 0.32);
+  background: rgba(214, 50, 31, 0.88);
+  color: #fff8e8;
+  font: inherit;
+  font-weight: 700;
+  font-size: 12px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.cbb-exit:hover { background: #e13d29; }
+
+.city-undo-pill {
+  position: fixed;
+  right: max(14px, env(safe-area-inset-right));
+  bottom: calc(var(--safe-bottom, 84px) + 12px);
+  z-index: 27;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(226, 177, 90, 0.55);
+  background: rgba(20, 42, 34, 0.88);
+  color: #f6eddb;
+  font-family: var(--font-ui, "Barlow Semi Condensed", system-ui, sans-serif);
+  font-size: 12px;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(8, 16, 12, 0.32);
+  pointer-events: auto;
+  transition: transform 0.14s ease, background 0.14s ease;
+}
+.city-undo-pill[hidden] { display: none !important; }
+body[data-park="on"] .city-undo-pill { display: none !important; }
+.city-undo-pill b { color: #f2c64a; font-weight: 800; }
+.city-undo-pill span { color: rgba(246, 237, 219, 0.82); max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.city-undo-pill:hover { background: rgba(30, 62, 50, 0.96); transform: translateY(-1px); }
+.city-undo-pill.fading { animation: city-undo-fade 6.2s ease-out forwards; }
+@keyframes city-undo-fade {
+  0%, 72% { opacity: 0.96; }
+  100% { opacity: 0; }
+}
+@media (max-width: 600px) {
+  .city-build-banner { bottom: calc(var(--safe-bottom, 80px) + 8px); font-size: 12px; gap: 7px; padding: 5px 8px 5px 10px; }
+  .city-undo-pill { bottom: calc(var(--safe-bottom, 80px) + 46px); right: 10px; font-size: 11.5px; padding: 5px 10px; }
+}
+
+.pk-fp-place {
+  background: linear-gradient(180deg, #3fae5a, #2c7c40) !important;
+  color: #fff8e8 !important;
+  border-color: rgba(226, 255, 224, 0.45) !important;
+}
+
+/* ------------------------------------------------------------ 0.174: RCT3-Style Parkschild Coaster Info Overlay */
+.rp-hero {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 8px 10px;
+  margin-bottom: 10px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, rgba(24, 53, 42, 0.92), rgba(34, 72, 56, 0.85));
+  border: 1px solid rgba(226, 177, 90, 0.45);
+}
+.rp-hero-ic {
+  width: 38px;
+  height: 38px;
+  flex: 0 0 38px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  background: rgba(246, 237, 219, 0.12);
+  border: 1px solid rgba(226, 177, 90, 0.35);
+}
+.rp-hero-ic svg { width: 26px; height: 26px; }
+.rp-hero-meta { min-width: 0; }
+.rp-hero-meta .zoo-title { margin: 0; font-size: 17px; line-height: 1.15; color: #fff8e8; }
+.rp-badge {
+  display: inline-block;
+  margin-top: 3px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+.rp-badge.steel { background: rgba(226, 177, 90, 0.2); color: #f4d28b; border: 1px solid rgba(226, 177, 90, 0.4); }
+.rp-badge.raft { background: rgba(52, 181, 173, 0.22); color: #8ff0ea; border: 1px solid rgba(52, 181, 173, 0.5); }
+
+.rp-traffic {
+  display: grid !important;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.rp-lamp {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 6px !important;
+  font-weight: 700;
+  font-size: 12px;
+}
+.rp-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  display: inline-block;
+  flex: 0 0 9px;
+  opacity: 0.35;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.45);
+}
+.rp-lamp.red .rp-dot { background: #e04638; }
+.rp-lamp.amber .rp-dot { background: #f0b63a; }
+.rp-lamp.green .rp-dot { background: #41c463; }
+.rp-lamp.on .rp-dot { opacity: 1; box-shadow: 0 0 8px currentColor; }
+.rp-lamp.red.on .rp-dot { color: #e04638; }
+.rp-lamp.amber.on .rp-dot { color: #f0b63a; }
+.rp-lamp.green.on .rp-dot { color: #41c463; }
+
+.rp-primary-bar {
+  margin-bottom: 10px;
+}
+
+.rp-rcards {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 7px;
+  margin: 0 0 10px;
+}
+.rp-rcard {
+  padding: 7px 8px;
+  border-radius: 10px;
+  background: rgba(24, 53, 42, 0.52);
+  border: 1px solid rgba(226, 177, 90, 0.25);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.rp-rcard small { font-size: 10px; text-transform: uppercase; letter-spacing: 0.05em; opacity: 0.8; }
+.rp-rcard b { font-size: 18px; line-height: 1.05; font-variant-numeric: tabular-nums; color: #fff8e8; }
+.rp-rcard i { display: block; height: 5px; border-radius: 99px; background: rgba(255, 255, 255, 0.12); overflow: hidden; }
+.rp-rcard i span { display: block; height: 100%; border-radius: 99px; }
+.rp-rcard.exc i span { background: #41c463; }
+.rp-rcard.int i span { background: #f0b63a; }
+.rp-rcard.nau i span { background: #e05b46; }
+.rp-rcard em { font-style: normal; font-size: 10.5px; opacity: 0.84; }
+
+.rp-kpis {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+  margin: 0 0 10px;
+}
+.rp-kpi {
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(246, 237, 219, 0.06);
+  border: 1px solid rgba(246, 237, 219, 0.12);
+}
+.rp-kpi small { display: block; font-size: 10.5px; opacity: 0.76; }
+.rp-kpi b { font-size: 13.5px; font-variant-numeric: tabular-nums; color: #fff8e8; }

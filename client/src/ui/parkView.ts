@@ -166,7 +166,7 @@ export interface ParkHooks {
 /** 0.138: facing names for the ↻ button (0 = toward +y, the gate side). */
 const ROT_NAMES = ["Süden", "Osten", "Norden", "Westen"];
 
-export type ParkTool = ParkBuild | "clear" | "rotate" | "coaster" | `flat:${FlatKind}` | `bp:${string}` | "act:artist" | "act:mascot" | null;
+export type ParkTool = ParkBuild | "clear" | "rotate" | "coaster" | "rafting" | `flat:${FlatKind}` | `bp:${string}` | "act:artist" | "act:mascot" | null;
 type StaffItem = "janitor" | "mechanic" | "act:artist" | "act:mascot";
 const isAct = (tool: ParkTool): tool is "act:artist" | "act:mascot" => tool === "act:artist" || tool === "act:mascot";
 const isFlat = (tool: string | null): tool is `flat:${FlatKind}` => typeof tool === "string" && tool.startsWith("flat:");
@@ -174,15 +174,15 @@ const flatKindOf = (tool: string | null): FlatKind | null => (isFlat(tool) ? (to
 
 
 
-type PkItem = ParkBuild | "coaster" | `flat:${FlatKind}` | StaffItem;
+type PkItem = ParkBuild | "coaster" | "rafting" | `flat:${FlatKind}` | StaffItem;
 /** 0.138.1: park build menu in RCT3 order (Wege → Fahrgeschäfte → Läden → Gehege → Deko → Personal), with sub-tabs. */
 const TABS: { id: string; label: string; icon: string; blurb: string; items: PkItem[]; subs?: { id: string; label: string; items: PkItem[]; blueprints?: boolean }[] }[] = [
   { id: "paths", label: "Wege", icon: "path", blurb: "Fußwege ziehen (auch breit) und den Eingang setzen. Ohne Weg kommt niemand zu Ständen und Fahrgeschäften.", items: ["path", "entrance"] },
   {
     id: "rides", label: "Fahrgeschäfte", icon: "coaster", blurb: "Achterbahnen selbst bauen oder als fertige Vorlage, dazu Flatrides. Jede Fahrt braucht einen Weg zum Eingang.",
-    items: ["coaster", "flat:carousel", "flat:wheel", "flat:bumper", "flat:tower"],
+    items: ["coaster", "rafting", "flat:carousel", "flat:wheel", "flat:bumper", "flat:tower"],
     subs: [
-      { id: "coasters", label: "Achterbahnen", items: ["coaster"], blueprints: true },
+      { id: "coasters", label: "Achterbahnen", items: ["coaster", "rafting"], blueprints: true },
       { id: "flats", label: "Flatrides", items: ["flat:carousel", "flat:wheel", "flat:bumper", "flat:tower"] },
     ],
   },
@@ -227,16 +227,17 @@ function tabOfTool(tool: ParkTool): { tab: string; sub?: string } | null {
 const bpOf = (tool: ParkTool): Blueprint | null => (typeof tool === "string" && tool.startsWith("bp:") ? blueprintById(tool.slice(3)) : null);
 const rate = (value: number) => `${Math.round(value * 10) / 10}`.replace(".", ",");
 
-function nameOf(kind: ParkBuild | "coaster" | `flat:${FlatKind}` | StaffItem): string {
+function nameOf(kind: ParkBuild | "coaster" | "rafting" | `flat:${FlatKind}` | StaffItem): string {
   if (kind === "coaster") return "Achterbahn";
+  if (kind === "rafting") return "Wasserrafting";
   if (isFlat(kind)) return FLAT_INFO[flatKindOf(kind)!].name;
   if (kind === "janitor") return "Hausmeister";
   if (kind === "mechanic") return "Mechaniker";
   if (kind === "act:artist" || kind === "act:mascot") return ACT_INFO[kind.slice(4) as ActKind].name;
   return isHabitat(kind) ? HABITAT_INFO[kind].short : PARK_INFO[kind as ParkObject].name;
 }
-function costOf(kind: ParkBuild | "coaster" | `flat:${FlatKind}` | StaffItem): number {
-  if (kind === "coaster") return STATION_COST;
+function costOf(kind: ParkBuild | "coaster" | "rafting" | `flat:${FlatKind}` | StaffItem): number {
+  if (kind === "coaster" || kind === "rafting") return STATION_COST;
   if (isFlat(kind)) return FLAT_INFO[flatKindOf(kind)!].cost;
   if (kind === "janitor") return JANITOR.cost;
   if (kind === "mechanic") return MECH.cost;
@@ -600,7 +601,7 @@ export class ParkView {
       }
       // 0.138 (RCT3): Z turns the object being placed, like R.
       const turnKey = event.code === "KeyR" || event.code === "KeyZ";
-      if (turnKey && (this.tool === "coaster" || bpOf(this.tool))) {
+      if (turnKey && (this.tool === "coaster" || this.tool === "rafting" || bpOf(this.tool))) {
         this.stationDir = (this.stationDir + 1) % 4;
         this.preview();
       } else if (turnKey && (this.rotatesTool() || this.moving)) {
@@ -690,7 +691,7 @@ export class ParkView {
     if (this.tool) {
       const flat = flatKindOf(this.tool);
       if (flat) return { doing: `Baut ${FLAT_INFO[flat].name}`, focus: "park" };
-      if (this.tool === "coaster" || bpOf(this.tool)) return { doing: "Baut Achterbahn", focus: "park" };
+      if (this.tool === "coaster" || this.tool === "rafting" || bpOf(this.tool)) return { doing: this.tool === "rafting" ? "Baut Wasserrafting" : "Baut Achterbahn", focus: "park" };
       if (isHabitat(this.tool)) return { doing: `Baut ${HABITAT_INFO[this.tool].name}`, focus: "park" };
       if (isAct(this.tool)) return { doing: `Stellt ${ACT_INFO[this.tool.slice(4) as ActKind].name} auf`, focus: "park" };
       if (this.tool === "path") return { doing: "Baut Wege", focus: "park" };
@@ -823,6 +824,7 @@ export class ParkView {
     const low = gfxProfile(loadGfxPreset(), window.devicePixelRatio || 1).level === "low";
     try {
       this.scene = new ParkScene(canvas, low);
+      this.scene.coasters.onSplash = () => this.hooks.sound("splash");
     } catch (error) {
       // No WebGL context: stay in the city instead of an empty park without a way back.
       console.warn("Tierpark nicht verfügbar", error);
@@ -1013,7 +1015,20 @@ export class ParkView {
     if (!scene) return;
     const zoo = this.zoo();
     this.walk.update(dt);
-    if (this.walk.active) this.walk.hud.classList.toggle("hush", this.ridePanel.open || this.boardOpen || document.querySelector("#zoo-panel:not([hidden])") !== null);
+    if (this.walk.active) {
+      this.walk.hud.classList.toggle("hush", this.ridePanel.open || this.boardOpen || document.querySelector("#zoo-panel:not([hidden])") !== null);
+      if (this.tool && !this.pending) {
+        const cv = this.overlay.querySelector<HTMLCanvasElement>("#park-canvas");
+        if (cv) {
+          const rect = cv.getBoundingClientRect();
+          const hit = scene.pick(rect.left + rect.width * 0.5, rect.top + rect.height * 0.53);
+          if (hit.tile >= 0 && hit.tile !== this.hover) {
+            this.hover = hit.tile;
+            this.preview();
+          }
+        }
+      }
+    }
     const speed = 40 * dt;
     const arrows = !this.ridePanel.editing;
     if (this.keys.has("KeyW") || (arrows && this.keys.has("ArrowUp"))) scene.pan(0, speed * 8);
@@ -1392,7 +1407,7 @@ export class ParkView {
         this.pan = { x: event.clientX, y: event.clientY, moved: false, orbit: true, touch, armed: !touch, holdX: 0, holdY: 0 };
         return;
       }
-      const buildDrag = event.button === 0 && this.tool && this.tool !== "entrance" && this.tool !== "coaster" && !isFlat(this.tool) && !isAct(this.tool) && !bpOf(this.tool) && !isHabitat(this.tool);
+      const buildDrag = event.button === 0 && this.tool && this.tool !== "entrance" && this.tool !== "coaster" && this.tool !== "rafting" && !isFlat(this.tool) && !isAct(this.tool) && !bpOf(this.tool) && !isHabitat(this.tool);
       if (buildDrag) {
         const tile = this.scene!.pick(event.clientX, event.clientY).tile;
         if (tile >= 0) this.drag = { start: tile, tile };
@@ -1536,11 +1551,11 @@ export class ParkView {
       if (tile >= 0) this.turnExisting(tile);
       return;
     }
-    if (this.tool === "coaster") {
+    if (this.tool === "coaster" || this.tool === "rafting") {
       if (tile < 0) return;
       const dir = this.stationFit(tile);
       this.pendingStation = tile;
-      this.hooks.command({ op: "cstation", tile, dir: dir.dir });
+      this.hooks.command({ op: "cstation", tile, dir: dir.dir, ...(this.tool === "rafting" ? { kind: "rafting" as const } : {}) });
       this.hooks.sound("place");
       return;
     }
@@ -2285,7 +2300,17 @@ export class ParkView {
       this.hooks.command({ op: "janitor", hire: false });
       this.renderBuild();
       this.hooks.sound("demolish");
-    } else if (act === "select") this.setTool(null);
+    } else if (act === "fp-place") {
+      const cv = this.overlay.querySelector<HTMLCanvasElement>("#park-canvas");
+      if (cv) {
+        const rect = cv.getBoundingClientRect();
+        this.walkAct(rect.left + rect.width * 0.5, rect.top + rect.height * 0.53);
+      }
+    } else if (act === "select") {
+      this.movePick = false;
+      this.cancelPending();
+      this.setTool(null);
+    }
     else if (act === "clear") this.setTool(this.tool === "clear" ? null : "clear");
     else if (act === "move-tool") {
       const on = !this.movePick;
@@ -2338,7 +2363,7 @@ export class ParkView {
       const mid = this.scene.pick(window.innerWidth / 2, window.innerHeight * 0.42).tile;
       if (mid >= 0) {
         this.hover = mid;
-        if (window.matchMedia("(pointer: coarse)").matches) this.pending = { start: mid, end: mid };
+        if (window.matchMedia("(pointer: coarse)").matches && !this.walk.active) this.pending = { start: mid, end: mid };
       }
     }
     this.preview();
@@ -2845,6 +2870,7 @@ export class ParkView {
       const stroke =
         this.tool !== "entrance" &&
         this.tool !== "coaster" &&
+        this.tool !== "rafting" &&
         !isFlat(this.tool) &&
         !isAct(this.tool) &&
         !bpOf(this.tool) &&
@@ -3211,15 +3237,16 @@ export class ParkView {
         const title = action?.title ?? `${ACT_INFO[role].name}: macht gute Laune in der Nähe.`;
         return `<button type="button" class="pk-item${on ? " on" : ""}${poor ? " poor" : ""}" data-act="staff-act" data-kind="${role}" title="${title} ${euro.format(Math.round(ACT_INFO[role].upkeep * PER_DAY))} € Unterhalt pro Tag."><span>${toolIcon(kind)}</span><b>${nameOf(kind)}</b><small>${action?.label ?? ""}</small></button>`;
       }
-      const blurb = kind === "coaster" ? COASTER_BLURB : isFlat(kind) ? FLAT_INFO[flatKindOf(kind)!].blurb : isHabitat(kind) ? HABITAT_INFO[kind].blurb : PARK_INFO[kind as ParkObject].blurb;
-      const needSteel = kind === "coaster" ? STATION_STEEL : 0;
+      const isTrackRide = kind === "coaster" || kind === "rafting";
+      const blurb = kind === "rafting" ? "Wildwasser-Rinne mit runden Booten, Abfahrten, steilen Kurven und Spritz-Effekt (keine Loopings)." : kind === "coaster" ? COASTER_BLURB : isFlat(kind) ? FLAT_INFO[flatKindOf(kind)!].blurb : isHabitat(kind) ? HABITAT_INFO[kind].blurb : PARK_INFO[kind as ParkObject].blurb;
+      const needSteel = isTrackRide ? STATION_STEEL : 0;
       const noMoney = funds < cost;
       const noSteel = steel < needSteel;
-      const price = kind === "coaster"
+      const price = isTrackRide
         ? `${euro.format(cost)} € · ${needSteel} Stahl`
         : `${euro.format(cost)} €${kind === "path" ? " / Feld" : ""}`;
       // Disabled tiles say why instead of only greying out.
-      const coastersFull = kind === "coaster" && (zooNow?.coasters?.length ?? 0) >= MAX_COASTERS;
+      const coastersFull = isTrackRide && (zooNow?.coasters?.length ?? 0) >= MAX_COASTERS;
       const why = coastersFull ? `Max. ${MAX_COASTERS} Bahnen` : noMoney ? "Zu wenig Geld" : noSteel ? `Stahl ${steel}/${needSteel}` : "";
       const whyTitle = noSteel && !coastersFull && !noMoney ? ` (Stahl fehlt: ${steel} von ${needSteel}. Stahl kommt aus der Stadt: Bergwerk mit Arbeitern, Erz im Ofen schmelzen.)` : why ? ` (${why}: ${price})` : "";
       return `<button type="button" class="pk-item${this.tool === kind ? " on" : ""}${why ? " poor" : ""}" data-act="tool" data-tool="${kind}" title="${blurb}${whyTitle}"><span>${toolIcon(kind)}</span><b>${nameOf(kind)}</b><small${why ? ' class="why"' : ""}>${why || price}</small></button>`;
@@ -3236,10 +3263,10 @@ export class ParkView {
       : "";
     // Info line: with a tool in hand a compact action bar (Drehen, breiter Weg, Abbrechen), otherwise the category blurb.
     const bp = bpOf(this.tool);
-    const building = this.tool !== null && this.tool !== "clear" && this.tool !== "rotate";
+    const building = this.tool !== null || this.movePick;
     let info: string;
     if (building) {
-      const name = bp ? bp.name : nameOf(this.tool as PkItem);
+      const name = this.movePick ? "Verschieben" : this.tool === "clear" ? "Abriss" : this.tool === "rotate" ? "Drehen" : bp ? bp.name : nameOf(this.tool as PkItem);
       const rot = bp
         ? `<button type="button" class="pk-act" data-act="rot" title="Vorlage drehen (R)">↻ <b>${DIR_NAMES[this.stationDir]}</b></button>`
         : this.rotatesTool()
@@ -3248,13 +3275,17 @@ export class ParkView {
       const wide = this.tool === "path"
         ? `<button type="button" class="pk-act${this.wide ? " on" : ""}" data-act="wide" aria-pressed="${this.wide}" title="Breiter Weg: zwei Felder breit">${toolIcon("wide")} <b>${this.wide ? "2 Felder" : "1 Feld"}</b></button>`
         : "";
-      info = `<div class="pk-info pk-acting"><span class="pk-info-ic">${bp ? "▣" : toolIcon(this.tool as PkItem)}</span><b class="pk-info-name">${name}</b>${rot}${wide}<button type="button" class="pk-act pk-cancel" data-act="select" title="Abbrechen (Esc)">✕ <b>Abbrechen</b></button></div>`;
+      const fpPlace = this.walk.active && this.tool && this.tool !== "rotate" && this.hover >= 0
+        ? `<button type="button" class="pk-act pk-fp-place" data-act="fp-place" title="An der Vorschau platzieren"><b>Platzieren</b></button>`
+        : "";
+      const infoIc = this.movePick ? "⇄" : this.tool === "rotate" ? "↻" : bp ? "▣" : toolIcon(this.tool as PkItem);
+      info = `<div class="pk-info pk-acting"><span class="pk-info-ic">${infoIc}</span><b class="pk-info-name">${name}</b>${rot}${wide}${fpPlace}<button type="button" class="pk-act pk-cancel" data-act="select" title="Baumodus beenden (Esc)">✕ <b>Beenden</b></button></div>`;
     } else {
       const title = isRecent ? "Zuletzt gebaut" : sub ? sub.label : tab.label;
       const text = isRecent ? "Deine letzten Bauteile zum schnellen Weiterbauen." : this.tool === "clear" ? "Abriss: antippen oder über eine Fläche ziehen. Esc beendet." : this.tool === "rotate" ? "Drehen: Stand, Bank, Toilette oder Fahrgeschäft antippen (je 90°)." : tab.blurb;
       info = `<div class="pk-info"><b class="pk-info-name">${title}</b><span class="pk-info-text">${text}</span>${tools}<button type="button" class="pk-act pk-fold" data-act="fold" aria-expanded="${!this.folded}" title="${this.folded ? "Baumenü aufklappen" : "Baumenü einklappen"}">${this.folded ? "▴" : "▾"}</button></div>`;
     }
-    this.build.classList.toggle("folded", this.folded && !building);
+    this.build.classList.toggle("folded", this.folded && !(building && !this.walk.active));
     // Re-rendering (funds change what is affordable) must not throw the scroll position away.
     const saved = ["pk-items", "pk-tabs"].map((name) => {
       const el = this.build.querySelector<HTMLElement>(`.${name}`);

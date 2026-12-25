@@ -35,6 +35,7 @@ import {
   PARK_TILE,
   openRun,
   pieceProblem,
+  splashSpots,
   softenLifts,
   TILE,
   Zone,
@@ -490,7 +491,7 @@ function coaster(city: CityState): Coaster {
 
 // 16. Ready-made coasters (Vorlagen): five proven circuits, placed whole with rotation.
 {
-  ok(BLUEPRINTS.length >= 3 && BLUEPRINTS.length <= 5, `3-5 layouts (${BLUEPRINTS.length})`);
+  ok(BLUEPRINTS.length >= 3 && BLUEPRINTS.length <= 7, `3-7 layouts (${BLUEPRINTS.length})`);
   ok(new Set(BLUEPRINTS.map((bp) => bp.name)).size === BLUEPRINTS.length && new Set(BLUEPRINTS.map((bp) => bp.id)).size === BLUEPRINTS.length, "unique names and ids");
   const empty = new Uint8Array(1600).fill(TILE.grass);
   const seenStats = new Set<string>();
@@ -892,6 +893,16 @@ function coaster(city: CityState): Coaster {
   const grid = blockGrid(z.park!, z.habitats, z.coasters ?? [], ride.id);
   const parkFeet = loopSupportFeet(grid, ride, groundApproach.length);
   ok(parkFeet && parkFeet.every((foot) => supportGroundOk(grid[foot.tile])), "built park loop has all four A-frame feet on grass");
+}
+
+// 0.174: Wasserrafting (River Rapids) — no loops allowed, splashdowns detected, save preserves kind.
+{
+  const raftBp = blueprintById("wildwasser");
+  ok(Boolean(raftBp && raftBp.kind === "rafting"), "wildwasser blueprint exists with kind=rafting");
+  const raftCoaster = { station: P(20, 20), dir: 0, pieces: ["straight", "up", "up", "down"] as PieceKind[], kind: "rafting" as const };
+  ok(pieceProblem(raftCoaster, "loop") === "rafting_no_loop", "rafting rejects loop piece");
+  const spots = splashSpots({ station: P(20, 20), dir: 0, pieces: raftBp!.pieces });
+  ok(spots.length >= 2, `rafting blueprint has splashdown spots (${spots.length})`);
 }
 
 console.log(`coaster-tests: ${checks} checks ok`);
