@@ -17,6 +17,8 @@ export interface ParkLightLayout {
   flats?: { x: number; z: number; kind: string }[];
   /** 0.151: Coaster stations get warm platform light pools & hanging eave lanterns. */
   stations?: { x: number; z: number; fx: number; fz: number; length: number }[];
+  /** 0.189: Decorative park fountain gets shimmering evening underwater uplights & glow pool. */
+  fountain?: { x: number; z: number } | null;
 }
 
 const GLOW_VERT = `
@@ -183,6 +185,7 @@ export class ParkNightLights {
       pool(st.x + st.fx * st.length * 0.5, st.z + st.fz * st.length * 0.5, 1.32);
     }
     if (layout.entrance) pool(layout.entrance.x, layout.entrance.z, 1.72);
+    if (layout.fountain) pool(layout.fountain.x, layout.fountain.z, 1.25);
     this.pools.count = n;
     this.pools.instanceMatrix.needsUpdate = true;
 
@@ -199,6 +202,7 @@ export class ParkNightLights {
       }
     }
     if (layout.entrance) this.glowMap.splat(layout.entrance.x, layout.entrance.z, 8.0, 1.42);
+    if (layout.fountain) this.glowMap.splat(layout.fountain.x, layout.fountain.z, 4.8, 0.78);
     this.glowMap.end();
 
     // Glow sprites: lantern bulbs (warm), stall signs, gate, ride bulbs (coloured, twinkling).
@@ -315,6 +319,12 @@ export class ParkNightLights {
       add(stall.x, 3.45, stall.z, color, 2.45, i * 0.37, 0.1);
       add(stall.x - 0.48, 1.94, stall.z + 0.52, 0xffcf7a, 1.85, i * 0.11, 0.06);
       add(stall.x + 0.48, 1.94, stall.z + 0.52, 0xffcf7a, 1.85, i * 0.17, 0.06);
+      // 0.189: Warm RCT3-style fairy-bulb fascia garland along stall awning
+      if (!this.low) {
+        for (let k = -1; k <= 1; k += 1) {
+          add(stall.x + k * 0.42, 2.28, stall.z + 0.68, k === 0 ? color : 0xffe09c, 1.35, ((i * 3 + k + 2) * 0.27) % 1, 0.28);
+        }
+      }
     });
     // 0.151: Coaster station warm hanging eave lanterns & front gable crest glow.
     (layout.stations ?? []).forEach((st, si) => {
@@ -336,10 +346,31 @@ export class ParkNightLights {
         const t = i / 6 - 0.5;
         add(x + sx * t * 2, 4.4 + Math.cos(t * Math.PI) * 0.4, z + sz * t * 2, RIDE_COLORS[i % RIDE_COLORS.length], 2.6, i * 0.71, 0.55);
       }
+      // 0.189: Warm welcoming festoon arch lights across the entrance bunting
+      for (let i = 1; i <= 5; i += 1) {
+        const u = i / 6;
+        const sag = Math.sin(u * Math.PI) * 0.18;
+        const t = u - 0.5;
+        add(x + sx * t * 1.15, 3.55 - sag, z + sz * t * 1.15, 0xffdca0, 1.85, i * 0.19, 0.2);
+      }
+    }
+    // 0.189: Shimmering aqua-gold evening basin uplights on the park fountain
+    if (layout.fountain) {
+      const fx = layout.fountain.x;
+      const fz = layout.fountain.z;
+      const uCount = this.low ? 3 : 5;
+      for (let k = 0; k < uCount; k += 1) {
+        const a = (k / uCount) * Math.PI * 2;
+        const col = k % 2 === 0 ? 0x86e8ff : 0xffe09a;
+        add(fx + Math.cos(a) * 0.56, 0.68, fz + Math.sin(a) * 0.56, col, 2.1, (k * 0.31) % 1, 0.35);
+      }
+      add(fx, 1.62, fz, 0xbef4ff, 2.45, 0.42, 0.28);
     }
     const rideCap = this.low ? 60 : 160;
     layout.rides.slice(0, rideCap).forEach((spot, i) => {
-      add(spot.x, 0.9 + (i % 3) * 0.9, spot.z, RIDE_COLORS[i % RIDE_COLORS.length], 1.65, (i * 0.618) % 1, 0.65);
+      // Smooth wave phase along coaster tiles creates a classic gentle carnival chase glow
+      const chasePhase = (i * 0.16) % 1;
+      add(spot.x, 0.9 + (i % 3) * 0.9, spot.z, RIDE_COLORS[i % RIDE_COLORS.length], 1.82, chasePhase, 0.62);
     });
     this.group.remove(...(this.glow ? [this.glow] : []));
     this.glow?.geometry.dispose();

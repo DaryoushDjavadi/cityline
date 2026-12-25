@@ -2541,7 +2541,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       this.wildlife.sync(this.shown);
       this.wildlife.paint(dt);
     }
-    if (bgStep) this.buildingAnim.paint(this.flightTime, 1 - dayAmt);
+    if (bgStep) this.buildingAnim.paint(this.flightTime, 1 - dayAmt, this.quality.level);
     this.buildFx.update(dt);
     // 0.181: keep drifting clouds through golden hour/dusk; hide only in deep night.
     this.atmosphere.clouds.visible = this.quality.clouds && nightAmt < 0.8;

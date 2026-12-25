@@ -7,6 +7,18 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.189.0",
+    at: "25. Dez 2026, 15:17 Uhr",
+    title: "3D-Welt-Details & Erlebnispark-Atmosphäre",
+    items: [
+      "Industrie & Kraftwerke: qualitätsgestufte, farblich differenzierte Dampf- und Rauchfahnen über Kühltürmen, Bergwerken & Fabriken",
+      "Flughafen: laufende Anflug-Blitzlichter (ALSF), farbige Bahn-/Endlichter bei Dämmerung & Nacht sowie beweglicher Windsack",
+      "Küste & Hafen: blinkende Rot-/Grün-Nachtlichter auf Hafenbojen & sanft schaukelnde, kreuzende Küsten-Segelboote",
+      "Erlebnispark-Abendlicht: Lichterketten an Ständen & Eingangsbogen, leuchtender Brunnen mit Unterwasser-Spots & laufende Achterbahn-Akzentlichter",
+      "Park-Leben: zweistufige Brunnen-Wasserfontäne mit Abend-Schimmer sowie Post-Ride-Jubel & fröhliches Hüpfen der Besucher am Brunnen",
+    ],
+  },
+  {
     version: "0.188.0",
     at: "25. Dez 2026, 15:03 Uhr",
     title: "Spielgefühl, Soundscape & Feedback",

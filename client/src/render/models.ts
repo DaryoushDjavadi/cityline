@@ -3081,10 +3081,8 @@ function airportParts(): Part[] {
     box(3.85, 1.18, -3.55, 3.3, 1.85, 2.55, 0xdfe4e8),
     { shape: "cyl", x: 3.85, y: 2.1, z: -3.55, sx: 1.28, sy: 3.34, sz: 1.28, color: 0x566a7a, rz: Math.PI / 2 },
     box(3.85, 0.98, -2.26, 2.45, 1.45, 0.08, 0x38434e),
-    // Orange-and-white striped windsock on mast
+    // Windsock mast (animated striped windsock pivots from mast top in BuildingAnimLayer!)
     { shape: "cyl", x: -7.1, y: 1.4, z: -3.85, sx: 0.07, sy: 2.5, sz: 0.07, color: 0xe8ecee },
-    { shape: "cone", x: -6.72, y: 2.48, z: -3.85, sx: 0.2, sy: 0.72, sz: 0.2, color: 0xe85a32, rz: -Math.PI / 2 },
-    { shape: "cyl", x: -6.74, y: 2.48, z: -3.85, sx: 0.16, sy: 0.22, sz: 0.16, color: white, rz: -Math.PI / 2 },
     // Apron service vehicles (Vorfeldfahrzeuge): yellow pushback/baggage tug + luggage cart + fuel tanker
     box(-1.6, 0.56, -4.15, 1.15, 0.52, 0.66, yellow),    // Yellow apron tractor
     box(-1.85, 0.88, -4.15, 0.52, 0.36, 0.58, WIN),      // Tractor cab glass
@@ -4349,3 +4347,4 @@ export function buildBusShelterGeometry(): THREE.BufferGeometry {
     box(0.7, 1.6, -0.46, 0.36, 0.3, 0.03, 0xf3e9d2),
   ]);
 }
+
