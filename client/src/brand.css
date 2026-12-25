@@ -1645,9 +1645,9 @@ footer:has(#status) { background: none !important; border: 0 !important; box-sha
 }
 
 /* 6. Modals & Bottom-Sheets: dunkles Backdrop (ohne Blur), Safe-Area-Padding & Scroll-Fade */
-body:is([data-life="on"], [data-inspect="on"], [data-demand="on"], [data-orders="on"], [data-roster="on"], [data-chat="on"], [data-brief="on"])::after,
-body:has(#pk-staff:not([hidden]))::after,
-body:has(#ride-panel:not([hidden]))::after {
+body:not([data-plane="on"]):not([data-walk="on"]):not([data-balloon="on"]):not([data-mine="on"]):not([data-dive="on"]):is([data-life="on"], [data-inspect="on"], [data-demand="on"], [data-orders="on"], [data-roster="on"], [data-chat="on"], [data-brief="on"])::after,
+body:not([data-plane="on"]):not([data-walk="on"]):not([data-balloon="on"]):not([data-mine="on"]):not([data-dive="on"]):has(#pk-staff:not([hidden]))::after,
+body:not([data-plane="on"]):not([data-walk="on"]):not([data-balloon="on"]):not([data-mine="on"]):not([data-dive="on"]):has(#ride-panel:not([hidden]))::after {
   content: "";
   position: fixed;
   inset: 0;
@@ -3293,7 +3293,7 @@ body[data-walk="on"][data-park="on"] .walk-stick {
 .brawl-combo.hidden { display: none; }
 
 /* 0.183: First-Person Hot-Air Balloon & Parachute HUD (Parkschild style, no blur, topbar untouched) */
-body[data-balloon="on"] :is(#dock, #rail, #toggle-rail, #timebar, #inspector, #sea-panel, .quest-nudge, #zoom-rail, #demand, #brief, #roster, #chat, #build-cursor, #notes, #save-toast, #peer-doing, #city-fb, .walk-pick) {
+body[data-balloon="on"] :is(#life, #orders, #dock, #rail, #toggle-rail, #timebar, #inspector, #sea-panel, .quest-nudge, #zoom-rail, #demand, #brief, #roster, #chat, #build-cursor, #notes, #save-toast, #peer-doing, #city-fb, .walk-pick) {
   display: none !important;
 }
 .balloon-hud {
@@ -3573,7 +3573,7 @@ body[data-balloon="on"] :is(#dock, #rail, #toggle-rail, #timebar, #inspector, #s
 .insp-plane-launch:hover { filter: brightness(1.08); }
 
 /* 0.184: Airplane Flight HUD (Parkschild style, no blur, topbar untouched) */
-body[data-plane="on"] :is(#dock, #rail, #toggle-rail, #timebar, #inspector, #sea-panel, .quest-nudge, #zoom-rail, #demand, #brief, #roster, #chat, #build-cursor, #notes, #save-toast, #peer-doing, #city-fb, .walk-pick, .pk-top, .pk-build, .pk-hint, .pk-stars, .pk-actions, .pk-stats, .pk-menu, .pk-zoom, .pk-toast, .pk-fb, #ride-hud, #ride-cam, .brawl-pvp-invite) {
+body[data-plane="on"] :is(#topbar, #life, #orders, #dock, #rail, #toggle-rail, #timebar, #inspector, #sea-panel, .quest-nudge, #zoom-rail, #demand, #brief, #roster, #chat, #build-cursor, #notes, #save-toast, #peer-doing, #city-fb, .walk-pick, .pk-top, .pk-build, .pk-hint, .pk-stars, .pk-actions, .pk-stats, .pk-menu, .pk-zoom, .pk-toast, .pk-fb, #ride-hud, #ride-cam, .brawl-pvp-invite) {
   display: none !important;
 }
 .plane-hud {
@@ -3590,7 +3590,7 @@ body[data-plane="on"] :is(#dock, #rail, #toggle-rail, #timebar, #inspector, #sea
 
 .plane-top {
   position: absolute;
-  top: max(60px, calc(env(safe-area-inset-top) + 56px));
+  top: max(12px, env(safe-area-inset-top));
   left: 10px;
   right: 10px;
   display: flex;
@@ -3853,7 +3853,7 @@ body[data-park="on"] .plane-nav {
 .insp-mine-launch:active { transform: scale(0.97); }
 .insp-mine-launch:hover { filter: brightness(1.08); }
 
-body[data-mine="on"] :is(#dock, #rail, #toggle-rail, #zoom-rail, #inspector, #sea-panel, #toast, #timebar, #demand, #brief, #roster, #chat, #build-cursor, #notes, #save-toast, #peer-doing, #city-fb, .walk-pick, .quest-nudge, #coop-fx) {
+body[data-mine="on"] :is(#life, #orders, #dock, #rail, #toggle-rail, #zoom-rail, #inspector, #sea-panel, #toast, #timebar, #demand, #brief, #roster, #chat, #build-cursor, #notes, #save-toast, #peer-doing, #city-fb, .walk-pick, .quest-nudge, #coop-fx) {
   display: none !important;
 }
 
@@ -5310,4 +5310,413 @@ body[data-mine="on"] :is(#dock, #rail, #toggle-rail, #zoom-rail, #inspector, #se
 .lobby-loading-card .lobby-loading-tip {
   position: static;
   margin-top: 2px;
+}
+
+
+/* 0.200: #notes Parkschild tabs & Test-Checkliste */
+.notes-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0 0 14px;
+  padding: 4px;
+  border-radius: 12px;
+  background: #10241d;
+  border: 1.5px solid rgba(242, 229, 198, 0.24);
+}
+.notes-tab {
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: 9px;
+  border: 1.5px solid transparent;
+  background: transparent;
+  color: #dcd1b8;
+  font-family: 'Barlow Semi Condensed', 'Trebuchet MS', sans-serif;
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.notes-tab.active {
+  background: #f5ebd4;
+  color: #152b22;
+  border-color: #d9a43c;
+  box-shadow: 0 2px 0 #b88422;
+}
+#notes-pane-checklist[hidden],
+#notes-pane-changelog[hidden] {
+  display: none;
+}
+
+.tcl-top {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding: 12px;
+  border-radius: 12px;
+  background: #132a22;
+  border: 1.5px solid rgba(242, 229, 198, 0.24);
+}
+.tcl-progress-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.tcl-count {
+  font-family: 'Bungee', 'Barlow Semi Condensed', sans-serif;
+  font-size: 14px;
+  letter-spacing: 0.02em;
+  color: #f6eedb;
+}
+.tcl-pct {
+  font-size: 13px;
+  font-weight: 800;
+  color: #f0c259;
+}
+.tcl-bar {
+  height: 10px;
+  border-radius: 999px;
+  background: #0c1b16;
+  border: 1px solid rgba(242, 229, 198, 0.2);
+  overflow: hidden;
+}
+.tcl-bar-fill {
+  display: block;
+  height: 100%;
+  background: #3d9a63;
+  transition: width 0.2s ease;
+}
+.tcl-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.tcl-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.tcl-pill {
+  min-height: 36px;
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(242, 229, 198, 0.28);
+  background: #173329;
+  color: #e6dac1;
+  font-family: 'Barlow Semi Condensed', 'Trebuchet MS', sans-serif;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.tcl-pill.active {
+  background: #e5b249;
+  color: #162920;
+  border-color: #f7e4b2;
+}
+.tcl-copy-btn {
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: 9px;
+  border: 1.5px solid rgba(242, 229, 198, 0.34);
+  background: #1d3c31;
+  color: #f6eedb;
+  font-family: 'Barlow Semi Condensed', 'Trebuchet MS', sans-serif;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.tcl-copy-btn:hover {
+  background: #254a3d;
+}
+.tcl-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.tcl-empty {
+  margin: 12px 0;
+  text-align: center;
+  color: #d7ccb5;
+  font-size: 14px;
+}
+.tcl-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 11px;
+  border-radius: 12px;
+  background: #142c24;
+  border: 1.5px solid rgba(242, 229, 198, 0.24);
+}
+.tcl-card.is-tested {
+  border-color: #4ea86f;
+  background: #163326;
+}
+.tcl-card-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.tcl-check {
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  border: 2px solid #d9c79f;
+  background: #0e201a;
+  color: #f6eedb;
+  cursor: pointer;
+}
+.tcl-check.checked {
+  background: #2f8a58;
+  border-color: #9be0b5;
+  color: #ffffff;
+}
+.tcl-check svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.tcl-check-box {
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  border: 2px solid rgba(242, 229, 198, 0.5);
+}
+.tcl-meta {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.tcl-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.tcl-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 1.25;
+  color: #fbf4e4;
+}
+.tcl-ver {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #224436;
+  border: 1px solid rgba(240, 194, 89, 0.5);
+  color: #f0c259;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+}
+.tcl-desc {
+  margin: 3px 0 0;
+  font-size: 13px;
+  line-height: 1.35;
+  color: #d6cbb4;
+}
+.tcl-note {
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+  min-height: 54px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1.5px solid rgba(242, 229, 198, 0.25);
+  background: #0d1f19;
+  color: #fbf4e4;
+  font-family: 'Barlow Semi Condensed', 'Trebuchet MS', sans-serif;
+  font-size: 13.5px;
+  line-height: 1.35;
+}
+.tcl-note::placeholder {
+  color: #93a39a;
+}
+.tcl-note:focus {
+  outline: none;
+  border-color: #e5b249;
+}
+.tcl-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.tcl-status {
+  font-size: 12px;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #10241d;
+  color: #bfb8a6;
+  border: 1px solid rgba(242, 229, 198, 0.16);
+}
+.tcl-status.ok {
+  background: #1e4d34;
+  color: #c8f5d8;
+  border-color: #4ea86f;
+}
+.tcl-status.local {
+  background: #332a17;
+  color: #f3d286;
+  border-color: rgba(229, 178, 73, 0.45);
+}
+.tcl-status.sending {
+  background: #233c47;
+  color: #cce9f5;
+  border-color: #6bb2cc;
+}
+.tcl-send-btn {
+  min-height: 40px;
+  padding: 7px 14px;
+  border-radius: 9px;
+  border: 1.5px solid #f7e4b2;
+  background: #cf4326;
+  color: #fff8eb;
+  font-family: 'Barlow Semi Condensed', 'Trebuchet MS', sans-serif;
+  font-size: 13.5px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  box-shadow: 0 2px 0 #8d2914;
+  cursor: pointer;
+}
+.tcl-send-btn:active {
+  transform: translateY(1px);
+  box-shadow: none;
+}
+.tcl-send-btn:disabled {
+  opacity: 0.65;
+  cursor: progress;
+}
+
+/* 0.200: Profile card delete button & Parkschild confirmation modal */
+.profile-card-wrap {
+  position: relative;
+  display: flex;
+  min-width: 0;
+}
+.profile-card-wrap > .profile-card {
+  width: 100%;
+}
+.profile-delete-btn {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  z-index: 3;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  border: 1.5px solid rgba(242, 229, 198, 0.34);
+  background: #142b22;
+  color: #e6d7b9;
+  cursor: pointer;
+}
+.profile-delete-btn:hover {
+  background: #b8361c;
+  border-color: #f7e4b2;
+  color: #fff8eb;
+}
+.profile-delete-btn svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#lobby-profiles .ticket-stub {
+  padding-right: 34px;
+}
+
+.cl-confirm-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(8, 17, 14, 0.78);
+}
+.cl-confirm-backdrop[hidden] {
+  display: none;
+}
+.cl-confirm-card {
+  width: min(360px, 100%);
+  padding: 18px;
+  border-radius: 16px;
+  background: #152d24;
+  color: #fbf4e4;
+  border: 2.5px solid #f4e6c8;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+  font-family: 'Barlow Semi Condensed', 'Trebuchet MS', sans-serif;
+}
+.cl-confirm-kicker {
+  margin: 0 0 4px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #e8b54c;
+}
+.cl-confirm-card h3 {
+  margin: 0 0 8px;
+  font-family: 'Bungee', 'Barlow Semi Condensed', sans-serif;
+  font-size: 16px;
+  line-height: 1.3;
+  color: #fff8eb;
+}
+.cl-confirm-text {
+  margin: 0 0 16px;
+  font-size: 14px;
+  line-height: 1.4;
+  color: #d7ccb5;
+}
+.cl-confirm-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.cl-confirm-cancel,
+.cl-confirm-danger {
+  min-height: 44px;
+  padding: 9px 14px;
+  border-radius: 10px;
+  font-family: 'Barlow Semi Condensed', 'Trebuchet MS', sans-serif;
+  font-size: 14px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.cl-confirm-cancel {
+  border: 1.5px solid rgba(244, 230, 200, 0.4);
+  background: #1e3f33;
+  color: #fbf4e4;
+}
+.cl-confirm-danger {
+  border: 1.5px solid #f7e4b2;
+  background: #cf3d22;
+  color: #fff8eb;
+  box-shadow: 0 2px 0 #8a2411;
 }

@@ -489,9 +489,16 @@
           </div>
           <button id="notes-close" type="button" aria-label="Schließen">×</button>
         </header>
-        <div id="notes-current"></div>
-        <h2>Verlauf</h2>
-        <div id="notes-list"></div>
+        <nav class="notes-tabs" role="tablist" aria-label="Was ist neu Bereiche">
+          <button id="notes-tab-changelog" type="button" class="notes-tab active" role="tab" aria-selected="true" aria-controls="notes-pane-changelog">Patchnotes</button>
+          <button id="notes-tab-checklist" type="button" class="notes-tab" role="tab" aria-selected="false" aria-controls="notes-pane-checklist">Test-Checkliste</button>
+        </nav>
+        <div id="notes-pane-changelog" role="tabpanel" aria-labelledby="notes-tab-changelog">
+          <div id="notes-current"></div>
+          <h2>Verlauf</h2>
+          <div id="notes-list"></div>
+        </div>
+        <div id="notes-pane-checklist" role="tabpanel" aria-labelledby="notes-tab-checklist" hidden></div>
       </section>
     </div>
     <div id="lobby">
@@ -580,7 +587,6 @@
               <button id="save-city" type="button">Diese Stadt speichern</button>
             </header>
             <p id="save-note" class="note"></p>
-            <p id="host-note" class="note"></p>
             <div id="city-grid" class="city-grid"></div>
             <div id="room-list" class="rooms visually-hidden" hidden></div>
           </section>
@@ -714,6 +720,17 @@
         </div>
       </section>
     </div>
-    <script type="module" src="/src/main.ts"></script>
+      <div id="profile-delete-modal" class="cl-confirm-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="profile-delete-title">
+      <div class="cl-confirm-card">
+        <p class="cl-confirm-kicker">Profil löschen</p>
+        <h3 id="profile-delete-title">Profil wirklich löschen?</h3>
+        <p id="profile-delete-text" class="cl-confirm-text">Das Profil wird von diesem Gerät entfernt.</p>
+        <div class="cl-confirm-actions">
+          <button id="profile-delete-cancel" type="button" class="cl-confirm-cancel">Abbrechen</button>
+          <button id="profile-delete-confirm" type="button" class="cl-confirm-danger">Löschen</button>
+        </div>
+      </div>
+    </div>
+  <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

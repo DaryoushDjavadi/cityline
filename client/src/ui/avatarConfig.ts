@@ -204,20 +204,22 @@ export function renderAvatarPortraitSvg(config: AvatarConfig): string {
   }
 
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
-    <rect width="100" height="100" rx="14" fill="#213b2d"/>
-    <circle cx="50" cy="52" r="42" fill="#2c4e3b" opacity="0.55"/>
+    <rect width="100" height="100" rx="14" fill="#355c47"/>
+    <circle cx="50" cy="52" r="42" fill="#46765c" opacity="0.45"/>
     ${hairBack}
-    <polygon points="18,100 28,74 72,74 82,100" fill="${shirt}"/>
-    <rect x="43" y="65" width="14" height="14" rx="4" fill="${skin}"/>
-    <circle cx="26" cy="50" r="6" fill="${skin}"/>
-    <circle cx="74" cy="50" r="6" fill="${skin}"/>
-    <polygon points="30,30 70,30 74,55 62,72 38,72 26,55" fill="${skin}"/>
+    <path d="M18,100 L28,75 Q50,70 72,75 L82,100 Z" fill="${shirt}"/>
+    <rect x="43" y="65" width="14" height="14" rx="5" fill="${skin}"/>
+    <circle cx="27" cy="50" r="5.5" fill="${skin}"/>
+    <circle cx="73" cy="50" r="5.5" fill="${skin}"/>
+    <ellipse cx="50" cy="49" rx="22" ry="23" fill="${skin}"/>
+    <ellipse cx="35" cy="56" rx="5" ry="3" fill="#f28c7d" opacity="0.35"/>
+    <ellipse cx="65" cy="56" rx="5" ry="3" fill="#f28c7d" opacity="0.35"/>
     ${hairFront}
-    <circle cx="39" cy="48" r="3.6" fill="#1b1815"/>
-    <circle cx="61" cy="48" r="3.6" fill="#1b1815"/>
-    <circle cx="40.2" cy="46.8" r="1.2" fill="#ffffff"/>
-    <circle cx="62.2" cy="46.8" r="1.2" fill="#ffffff"/>
-    <path d="M43 60 Q50 65 57 60" fill="none" stroke="#6d3a2c" stroke-width="2.6" stroke-linecap="round"/>
+    <ellipse cx="40" cy="48" rx="3.4" ry="4" fill="#231b17"/>
+    <ellipse cx="60" cy="48" rx="3.4" ry="4" fill="#231b17"/>
+    <circle cx="41.2" cy="46.4" r="1.3" fill="#ffffff"/>
+    <circle cx="61.2" cy="46.4" r="1.3" fill="#ffffff"/>
+    <path d="M43 59 Q50 65 57 59" fill="none" stroke="#9b4d40" stroke-width="2.6" stroke-linecap="round"/>
     ${accSvg}
   </svg>`;
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;

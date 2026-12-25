@@ -6246,7 +6246,16 @@ uniform float uRoadDeckSplit;`)
     for (let index = 0; index < city.posts.length; index += 1) posts = (Math.imul(posts, 31) + city.posts[index]) | 0;
     const con = city.progress?.construction;
     const conSig = con ? `${con.totalCompleted}:${con.jobs.map((j) => `${j.houseCell}-${j.upgrade}`).join(",")}` : "";
-    return `${hash >>> 0}:${posts}:${overlays.zones ? 1 : 0}${overlays.power ? 1 : 0}${overlays.water ? 1 : 0}${overlays.mood ? 1 : 0}${overlays.services ? 1 : 0}${overlays.logistics ? 1 : 0}:${this.nightLit ? 1 : 0}:${this.decorations ? 1 : 0}:${this.quality.level}:${city.width}:${conSig}`;
+    const rotMap = city.progress?.buildingRot;
+    let rotSig = "";
+    if (rotMap) {
+      const rotKeys = Object.keys(rotMap);
+      if (rotKeys.length > 0) {
+        rotKeys.sort((a, b) => Number(a) - Number(b));
+        rotSig = rotKeys.map((k) => `${k}:${rotMap[Number(k)]}`).join(",");
+      }
+    }
+    return `${hash >>> 0}:${posts}:${overlays.zones ? 1 : 0}${overlays.power ? 1 : 0}${overlays.water ? 1 : 0}${overlays.mood ? 1 : 0}${overlays.services ? 1 : 0}${overlays.logistics ? 1 : 0}:${this.nightLit ? 1 : 0}:${this.decorations ? 1 : 0}:${this.quality.level}:${city.width}:${conSig}:${rotSig}`;
   }
 
   private birthScale(index: number): number {

@@ -7,6 +7,18 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.200.0",
+    at: "25. Dez 2026, 23:17 Uhr",
+    title: "Test-Checkliste, Portraits, Drehen- & Overlay-Fix",
+    items: [
+      "Gebäude drehen: 90°-Drehung jetzt sofort sichtbar in 3D; Inspector schließt direkt danach (Stadt & Park)",
+      "Freundlichere 3D-Charaktere & Portraits: weiche Kopfform, Knopfaugen mit Glanzpunkt, warme Wangen & weiches Licht",
+      "„Was ist neu“ mit neuem Tab „Test-Checkliste“ zum Abhaken & Feedback direkt an den Bot senden",
+      "Kein grauer/schwarzer Schleier mehr im Sportflieger- oder Spezialmodus; kein Lobby-Teilen-Hinweisblock mehr",
+      "Profile unter „Wer spielt?“ lassen sich jetzt mit Bestätigung löschen",
+    ],
+  },
+  {
     version: "0.199.1",
     at: "25. Dez 2026, 22:20 Uhr",
     title: "Lade-Karten, Dock-Tipp & Profil-Level",
