@@ -8,6 +8,7 @@
 import * as THREE from "three";
 import { seaSpots, speciesById, type CityState, type ResearchBoat } from "../../../shared/src/index.ts";
 import { fishGeometry, merged, part } from "./diveScene.ts";
+import { SurfaceSeaMonster } from "./seaMonster.ts";
 
 const SEA_Y = -0.22;
 const MAX_WAKE_PUFFS = 128;
@@ -379,6 +380,7 @@ export class SeaLayer {
   private readonly jumpers: THREE.InstancedMesh;
   private readonly bubbles: THREE.InstancedMesh;
   private readonly ping: THREE.Mesh;
+  private readonly seaMonster = new SurfaceSeaMonster();
   private pingT = -1;
   private time = 0;
   private jumps: { x: number; z: number; dx: number; dz: number; t: number; color: THREE.Color }[] = [];
@@ -454,7 +456,7 @@ export class SeaLayer {
     this.bubbles.frustumCulled = false;
     this.ping = new THREE.Mesh(new THREE.RingGeometry(0.94, 1, 64).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x5aa7d8, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
     this.ping.visible = false;
-    this.group.add(this.ring, this.flag, this.pathLine, this.wakeTrail, this.ripples, this.shadows, this.gulls, this.jumpers, this.bubbles, this.ping);
+    this.group.add(this.ring, this.flag, this.pathLine, this.wakeTrail, this.ripples, this.shadows, this.gulls, this.jumpers, this.bubbles, this.ping, this.seaMonster.group);
   }
 
   /** Sonar ping rings out from a boat. */
@@ -502,7 +504,7 @@ export class SeaLayer {
     return best;
   }
 
-  update(city: CityState, dt: number, selected: number, divers: { x: number; z: number }[], night = 0): void {
+  update(city: CityState, dt: number, selected: number, divers: { x: number; z: number }[], night = 0, lowQuality = false): void {
     this.time += dt;
     const t = this.time;
     const sea = city.progress?.sea;
@@ -660,6 +662,7 @@ export class SeaLayer {
     this.updateWakeTrail(dt);
     this.updateHotspots(city, dt);
     this.updateBubbles(divers);
+    this.seaMonster.update(city, dt, list, lowQuality);
     if (this.pingT >= 0) {
       this.pingT += dt;
       const r = 4 + this.pingT * 55;
@@ -917,5 +920,25 @@ export class SeaLayer {
     });
     this.bubbles.count = b;
     this.bubbles.instanceMatrix.needsUpdate = true;
+  }
+
+  dispose(): void {
+    this.seaMonster.dispose();
+    for (const [, view] of this.boats) {
+      const mat = view.label.material as THREE.SpriteMaterial;
+      mat.map?.dispose();
+      mat.dispose();
+      (view.body.material as THREE.Material).dispose();
+    }
+    this.boats.clear();
+    this.boatGeo.dispose();
+    this.boatMat.dispose();
+    this.flagMat.dispose();
+    this.pennantMat.dispose();
+    this.wakeMat.dispose();
+    this.lanternGeo.dispose();
+    this.redGlowTex.dispose();
+    this.greenGlowTex.dispose();
+    this.warmGlowTex.dispose();
   }
 }

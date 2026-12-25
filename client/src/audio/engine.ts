@@ -308,6 +308,10 @@ class Engine {
       case "bell": this.brawlBell(now); break;
       case "burner": this.balloonBurner(now); break;
       case "chute": this.chuteOpen(now); break;
+      case "monsterRumble": this.monsterRumble(now); break;
+      case "monsterHit": this.monsterHit(now); break;
+      case "monsterBite": this.monsterBite(now); break;
+      case "monsterFlee": this.monsterFlee(now); break;
     }
   }
 
@@ -1273,7 +1277,130 @@ class Engine {
     });
   }
 
-  private blip(at: number, freqs: number[], duration: number, gain: number, bus: GainNode, type: OscillatorType = "sine"): void {
+  /** 0.185: Deep underwater leviathan rumble & low moan. */
+  private monsterRumble(at: number): void {
+    const ctx = this.ctx;
+    const dur = 1.65;
+    const filt = ctx.createBiquadFilter();
+    filt.type = "lowpass";
+    filt.frequency.setValueAtTime(160, at);
+    filt.frequency.exponentialRampToValueAtTime(240, at + 0.45);
+    filt.frequency.exponentialRampToValueAtTime(90, at + dur);
+    const amp = ctx.createGain();
+    amp.gain.setValueAtTime(0.0001, at);
+    amp.gain.exponentialRampToValueAtTime(0.18, at + 0.35);
+    amp.gain.setValueAtTime(0.16, at + 1.0);
+    amp.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+    for (const [f0, f1, type] of [[54, 41, "sawtooth"], [38, 31, "sine"], [81, 63, "triangle"]] as const) {
+      const osc = ctx.createOscillator();
+      osc.type = type;
+      osc.frequency.setValueAtTime(f0, at);
+      osc.frequency.exponentialRampToValueAtTime(f1, at + dur);
+      osc.connect(filt);
+      osc.start(at);
+      osc.stop(at + dur + 0.04);
+    }
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.brown;
+    const nGain = ctx.createGain();
+    nGain.gain.setValueAtTime(0.0001, at);
+    nGain.gain.exponentialRampToValueAtTime(0.11, at + 0.4);
+    nGain.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+    noise.connect(nGain).connect(filt);
+    noise.start(at, this.rand() * 2);
+    noise.stop(at + dur + 0.04);
+    filt.connect(amp).connect(this.fxBus);
+  }
+
+  /** 0.185: Dull underwater harpoon impact + monster recoil groan. */
+  private monsterHit(at: number): void {
+    const ctx = this.ctx;
+    const osc = ctx.createOscillator();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(145, at);
+    osc.frequency.exponentialRampToValueAtTime(48, at + 0.24);
+    const amp = ctx.createGain();
+    amp.gain.setValueAtTime(0.0001, at);
+    amp.gain.exponentialRampToValueAtTime(0.24, at + 0.012);
+    amp.gain.exponentialRampToValueAtTime(0.0001, at + 0.28);
+    osc.connect(amp).connect(this.uiBus);
+    osc.start(at);
+    osc.stop(at + 0.3);
+
+    const groan = ctx.createOscillator();
+    groan.type = "sawtooth";
+    groan.frequency.setValueAtTime(92, at + 0.05);
+    groan.frequency.exponentialRampToValueAtTime(56, at + 0.48);
+    const gFilt = ctx.createBiquadFilter();
+    gFilt.type = "lowpass";
+    gFilt.frequency.value = 260;
+    const gAmp = ctx.createGain();
+    gAmp.gain.setValueAtTime(0.0001, at + 0.05);
+    gAmp.gain.exponentialRampToValueAtTime(0.1, at + 0.11);
+    gAmp.gain.exponentialRampToValueAtTime(0.0001, at + 0.5);
+    groan.connect(gFilt).connect(gAmp).connect(this.fxBus);
+    groan.start(at + 0.05);
+    groan.stop(at + 0.54);
+  }
+
+  /** 0.185: Underwater sea monster bite / alarm jolt. */
+  private monsterBite(at: number): void {
+    const ctx = this.ctx;
+    const thud = ctx.createOscillator();
+    thud.type = "sawtooth";
+    thud.frequency.setValueAtTime(180, at);
+    thud.frequency.exponentialRampToValueAtTime(34, at + 0.32);
+    const filt = ctx.createBiquadFilter();
+    filt.type = "lowpass";
+    filt.frequency.setValueAtTime(620, at);
+    filt.frequency.exponentialRampToValueAtTime(110, at + 0.32);
+    const amp = ctx.createGain();
+    amp.gain.setValueAtTime(0.0001, at);
+    amp.gain.exponentialRampToValueAtTime(0.28, at + 0.01);
+    amp.gain.exponentialRampToValueAtTime(0.0001, at + 0.36);
+    thud.connect(filt).connect(amp).connect(this.uiBus);
+    thud.start(at);
+    thud.stop(at + 0.38);
+
+    const src = ctx.createBufferSource();
+    src.buffer = this.noise;
+    const bp = ctx.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.frequency.setValueAtTime(750, at);
+    bp.frequency.exponentialRampToValueAtTime(190, at + 0.22);
+    bp.Q.value = 1.4;
+    const nAmp = ctx.createGain();
+    nAmp.gain.setValueAtTime(0.0001, at);
+    nAmp.gain.exponentialRampToValueAtTime(0.22, at + 0.012);
+    nAmp.gain.exponentialRampToValueAtTime(0.0001, at + 0.24);
+    src.connect(bp).connect(nAmp).connect(this.uiBus);
+    src.start(at, this.rand());
+    src.stop(at + 0.26);
+
+    this.blip(at + 0.08, [311, 233], 0.22, 0.065, this.uiBus, "triangle");
+  }
+
+  /** 0.185: Sea monster driven off — descending retreat groan + victory shimmer. */
+  private monsterFlee(at: number): void {
+    const ctx = this.ctx;
+    const osc = ctx.createOscillator();
+    osc.type = "sawtooth";
+    osc.frequency.setValueAtTime(78, at);
+    osc.frequency.exponentialRampToValueAtTime(34, at + 0.85);
+    const filt = ctx.createBiquadFilter();
+    filt.type = "lowpass";
+    filt.frequency.value = 180;
+    const amp = ctx.createGain();
+    amp.gain.setValueAtTime(0.0001, at);
+    amp.gain.exponentialRampToValueAtTime(0.11, at + 0.08);
+    amp.gain.exponentialRampToValueAtTime(0.0001, at + 0.9);
+    osc.connect(filt).connect(amp).connect(this.fxBus);
+    osc.start(at);
+    osc.stop(at + 0.95);
+    this.chime(at + 0.18, [523, 659, 784], 0.055);
+  }
+
+    private blip(at: number, freqs: number[], duration: number, gain: number, bus: GainNode, type: OscillatorType = "sine"): void {
     freqs.forEach((freq, index) => {
       const start = at + index * 0.05;
       const osc = this.ctx.createOscillator();
