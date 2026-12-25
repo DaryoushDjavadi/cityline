@@ -15,6 +15,7 @@ import {
   STAND_FRAMES,
   VISITOR_HEIGHT,
   VISITOR_LOOKS,
+  type RoleLookKey,
   VISITOR_POSE_KEYS,
   WALK_CYCLE_HEIGHT_RATIO,
   WALK_FRAMES,
@@ -236,6 +237,14 @@ export function externalParkGeometry(kind: string): THREE.BufferGeometry | null 
 
 export function externalBoatGeometry(kind: string): THREE.BufferGeometry | null {
   return boatCache.get(kind) ?? null;
+}
+
+export type { RoleLookKey };
+
+export function externalRoleGeometry(role: RoleLookKey, pose: string): THREE.BufferGeometry | null {
+  return personCache.get(`${pose}:role:${role}`)
+    ?? personCache.get(`${personIdleKey()}:role:${role}`)
+    ?? externalPersonGeometry(pose, 0);
 }
 
 export function externalPersonGeometry(pose: string, variant = 0): THREE.BufferGeometry | null {

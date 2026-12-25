@@ -31,6 +31,13 @@ export function initQuestNudge(playerName: () => string): void {
       quest.dataset.nudge !== "on" || quest.dataset.collapsed === "on" || rect.width < 40 || quest.offsetParent === null ||
       document.body.dataset.dive === "on" || document.body.dataset.park === "on" || document.body.dataset.walk === "on" ||
       document.querySelector("#lobby")?.hasAttribute("hidden") === false ||
+      document.querySelector("#notes")?.hasAttribute("hidden") === false ||
+      document.querySelector("#level-end")?.hasAttribute("hidden") === false ||
+      document.querySelector("#name-gate")?.hasAttribute("hidden") === false ||
+      document.querySelector("#avatar-editor:not([hidden])") !== null ||
+      document.querySelector(".avatar-editor-backdrop:not([hidden])") !== null ||
+      document.querySelector(".sea-book:not([hidden])") !== null ||
+      document.querySelector("[role='dialog']:not([hidden])") !== null ||
       // The first-run tip under the banner already explains it; the sign would cover its title.
       (document.querySelector<HTMLElement>("#quest-hint-ok")?.offsetParent ?? null) !== null;
     sign.dataset.on = hidden ? "off" : "on";

@@ -13,8 +13,10 @@ let framesAfterArrive = 0;
 let ready = false;
 let played = false;
 let timers: number[] = [];
+let stopLoading: (() => void) | null = null;
 let onDone: (() => void) | null = null;
 import { coastPath } from "./coastPath.ts";
+import { startLoadingTicker } from "./loadingTips.ts";
 
 let skipListener: ((event: Event) => void) | null = null;
 /** 0.141.1: when the real outline appeared, and whether the city outline already replaced an early one. */
@@ -161,6 +163,8 @@ export function stopVoyage(): void {
 }
 
 function finish(): void {
+  stopLoading?.();
+  stopLoading = null;
   if (!active) return;
   active = false;
   phase = "out";
@@ -227,7 +231,19 @@ export function playVoyage(name: string, done: () => void): void {
   }
   const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
   node.innerHTML = `<div class="vg-chart">${chart(name)}</div>
-    <div class="vg-load" role="status"><span>Insel wird geladen</span><i><em></em></i><dl class="vg-facts" hidden></dl></div>`;
+    <div class="vg-load" role="status">
+      <div class="vg-load-head"><em class="vg-load-badge">Lädt …</em><span class="vg-status">Insel wird geladen …</span></div>
+      <i><em></em></i>
+      <p class="vg-tip"></p>
+      <dl class="vg-facts" hidden></dl>
+    </div>`;
+  stopLoading?.();
+  const statusEl = node.querySelector<HTMLElement>(".vg-status");
+  const tipEl = node.querySelector<HTMLElement>(".vg-tip");
+  stopLoading = startLoadingTicker((frame) => {
+    if (statusEl) statusEl.textContent = frame.message;
+    if (tipEl) tipEl.textContent = frame.tip;
+  });
   node.className = reduced ? "vg-reduced" : "vg-play";
   node.hidden = false;
   active = true;

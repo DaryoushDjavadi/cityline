@@ -1638,7 +1638,7 @@ body[data-hint="off"] #hint { display: none; }
 
 #notes:not([hidden]) {
   inset: 0;
-  z-index: 6;
+  z-index: 32;
   display: grid;
   place-items: center;
   background: rgba(16, 20, 14, 0.72);

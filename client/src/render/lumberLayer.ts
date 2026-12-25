@@ -1,4 +1,7 @@
 import * as THREE from "three";
+import { compose } from "./models.ts";
+import { staffFigureParts } from "./staffFigure.ts";
+import { externalPeopleReady, externalRoleGeometry, type RoleLookKey } from "./externalModels.ts";
 import {
   LUMBER_SAWMILL,
   ServiceKind,
@@ -159,10 +162,9 @@ export class LumberLayer {
   private saws: SawSpin[] = [];
   private stamp = "";
 
-  private readonly legs: THREE.InstancedMesh;
-  private readonly torso: THREE.InstancedMesh;
-  private readonly head: THREE.InstancedMesh;
-  private readonly beanie: THREE.InstancedMesh;
+  private readonly fallbackFigure: THREE.InstancedMesh;
+  private readonly extMeshes = new Map<string, THREE.InstancedMesh>();
+  private extReady = false;
   private readonly axe: THREE.InstancedMesh;
   private readonly carryLog: THREE.InstancedMesh;
   private readonly workTrees: THREE.InstancedMesh;
@@ -185,10 +187,8 @@ export class LumberLayer {
       return m;
     };
 
-    this.legs = make(new THREE.BoxGeometry(0.32, 0.56, 0.24), mat, MAX_WORKERS);
-    this.torso = make(new THREE.BoxGeometry(0.42, 0.56, 0.28), mat, MAX_WORKERS);
-    this.head = make(new THREE.SphereGeometry(0.18, 7, 6), mat, MAX_WORKERS);
-    this.beanie = make(new THREE.ConeGeometry(0.19, 0.18, 7), mat, MAX_WORKERS);
+    const fallbackGeo = compose(staffFigureParts({ trousers: 0x35404d, shirt: 0xc83e2b, hat: { kind: "cap", color: 0x2a332e } }));
+    this.fallbackFigure = make(fallbackGeo, vcolMat, MAX_WORKERS);
     this.axe = make(createAxeGeometry(), vcolMat, MAX_WORKERS);
     this.carryLog = make(new THREE.CylinderGeometry(0.13, 0.14, 1.35, 6), mat, MAX_WORKERS);
     this.workTrees = make(createPineGeometry(), vcolMat, MAX_TREES);
@@ -197,6 +197,32 @@ export class LumberLayer {
     this.sawBlades = make(new THREE.CylinderGeometry(0.46, 0.46, 0.05, 12), metalMat, MAX_SAWS);
 
     scene.add(this.group);
+    this.refreshExternalModels();
+  }
+
+  refreshExternalModels(): void {
+    if (this.extReady || !externalPeopleReady()) return;
+    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.65, metalness: 0.04 });
+    const roleKeys: readonly RoleLookKey[] = ["lumber0", "lumber1", "lumber2"];
+    const poses = ["idle0", "walk0", "walk3"] as const;
+    let built = 0;
+    for (const rk of roleKeys) {
+      for (const pose of poses) {
+        const geo = externalRoleGeometry(rk, pose);
+        if (!geo) continue;
+        const m = new THREE.InstancedMesh(geo, mat, MAX_WORKERS);
+        m.count = 0;
+        m.frustumCulled = false;
+        this.extMeshes.set(`${rk}:${pose}`, m);
+        this.group.add(m);
+        built += 1;
+      }
+    }
+    if (built > 0) {
+      this.extReady = true;
+      this.fallbackFigure.count = 0;
+      this.fallbackFigure.visible = false;
+    }
   }
 
   /** Rebuild worker & work-tree assignments whenever lumber huts change. */
@@ -328,10 +354,8 @@ export class LumberLayer {
   }
 
   private clearCounts(): void {
-    this.legs.count = 0;
-    this.torso.count = 0;
-    this.head.count = 0;
-    this.beanie.count = 0;
+    this.fallbackFigure.count = 0;
+    for (const m of this.extMeshes.values()) m.count = 0;
     this.axe.count = 0;
     this.carryLog.count = 0;
     this.workTrees.count = 0;
@@ -344,6 +368,9 @@ export class LumberLayer {
   paint(time: number): void {
     if (this.workers.length === 0) return;
 
+    const extSlots = new Map<string, number>();
+    for (const k of this.extMeshes.keys()) extSlots.set(k, 0);
+    const roleKeys: readonly RoleLookKey[] = ["lumber0", "lumber1", "lumber2"];
     let wSlot = 0;
     let axeSlot = 0;
     let logSlot = 0;
@@ -485,37 +512,26 @@ export class LumberLayer {
       const bob = walkAmt > 0 ? Math.abs(Math.sin(time * 8.5 + w.phase)) * 0.1 : 0;
       const lean = chopPhase >= 0 && w.role !== "sawyer" ? Math.sin(chopPhase) * 0.18 : 0;
 
-      // Legs
-      DUMMY.position.set(px, py + 0.28 + bob * 0.4, pz);
-      DUMMY.rotation.set(0, facing, 0);
-      DUMMY.scale.set(1, 1, 1);
-      DUMMY.updateMatrix();
-      this.legs.setMatrixAt(wSlot, DUMMY.matrix);
-      this.legs.setColorAt(wSlot, COLOR.setHex(0x35404d));
-
-      // Torso (flannel shirt)
-      DUMMY.position.set(px, py + 0.82 + bob, pz);
+      DUMMY.position.set(px, py + bob * 0.25, pz);
+      DUMMY.rotation.order = "YXZ";
       DUMMY.rotation.set(lean, facing, 0);
-      DUMMY.scale.set(1, 1, 1);
+      DUMMY.scale.setScalar(0.98);
       DUMMY.updateMatrix();
-      this.torso.setMatrixAt(wSlot, DUMMY.matrix);
-      this.torso.setColorAt(wSlot, COLOR.setHex(w.shirt));
-
-      // Head
-      DUMMY.position.set(px, py + 1.26 + bob, pz);
-      DUMMY.rotation.set(0, facing, 0);
-      DUMMY.scale.set(1, 1, 1);
-      DUMMY.updateMatrix();
-      this.head.setMatrixAt(wSlot, DUMMY.matrix);
-      this.head.setColorAt(wSlot, COLOR.setHex(0xebc39e));
-
-      // Knit beanie
-      DUMMY.position.set(px, py + 1.43 + bob, pz);
-      DUMMY.rotation.set(-0.1, facing, 0);
-      DUMMY.scale.set(1, 1, 1);
-      DUMMY.updateMatrix();
-      this.beanie.setMatrixAt(wSlot, DUMMY.matrix);
-      this.beanie.setColorAt(wSlot, COLOR.setHex(0x2a332e));
+      if (this.extReady) {
+        const rk = roleKeys[wSlot % roleKeys.length]!;
+        const pose = walkAmt > 0.1 ? ((Math.floor(time * 4.5 + w.phase) & 1) === 0 ? "walk0" : "walk3") : "idle0";
+        const key = `${rk}:${pose}`;
+        const mesh = this.extMeshes.get(key) ?? this.extMeshes.get(`${rk}:idle0`);
+        if (mesh) {
+          const slot = extSlots.get(key) ?? 0;
+          if (slot < MAX_WORKERS) {
+            mesh.setMatrixAt(slot, DUMMY.matrix);
+            extSlots.set(key, slot + 1);
+          }
+        }
+      } else {
+        this.fallbackFigure.setMatrixAt(wSlot, DUMMY.matrix);
+      }
 
       // Axe (held in right hand, swinging during chopPhase)
       if (!carrying && w.role !== "sawyer" && axeSlot < MAX_WORKERS) {
@@ -586,10 +602,11 @@ export class LumberLayer {
       sawSlot += 1;
     }
 
-    this.finish(this.legs, wSlot, true);
-    this.finish(this.torso, wSlot, true);
-    this.finish(this.head, wSlot, true);
-    this.finish(this.beanie, wSlot, true);
+    if (this.extReady) {
+      for (const [k, m] of this.extMeshes) this.finish(m, extSlots.get(k) ?? 0, false);
+    } else {
+      this.finish(this.fallbackFigure, wSlot, false);
+    }
     this.finish(this.axe, axeSlot, false);
     this.finish(this.carryLog, logSlot, true);
     this.finish(this.workTrees, treeSlot, false);

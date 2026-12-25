@@ -4277,84 +4277,114 @@ export function buildUpgradeGreenhouseGeometry(): THREE.BufferGeometry {
   ]);
 }
 
-/** 0.172: Live construction site — Phase 1 (0–33 %): excavation, foundation stakes, barrier, cones & material stacks. */
+/** 0.199: Live construction site — Phase 1 (0–33 %): compact excavation pad, wooden formwork, brick pallet, timber planks, wheelbarrow & striped barrier strictly within 2.60 × 1.76. */
 export function buildUpgradeSitePhase1Geometry(): THREE.BufferGeometry {
   return compose([
-    // Excavated earth & gravel foundation pad (3.0 × 2.1)
-    box(0, 0.07, 0, 3.0, 0.14, 2.1, 0x9b8d75),
-    box(-0.15, 0.12, -0.08, 2.25, 0.08, 1.38, 0x766652),
-    // Wooden foundation formwork frame (Schalung)
-    box(-0.15, 0.22, -0.78, 2.36, 0.18, 0.08, 0xc89b5a),
-    box(-0.15, 0.22, 0.62, 2.36, 0.18, 0.08, 0xc89b5a),
-    box(-1.32, 0.22, -0.08, 0.08, 0.18, 1.46, 0xc89b5a),
-    box(1.02, 0.22, -0.08, 0.08, 0.18, 1.46, 0xc89b5a),
-    // Red-white safety barrier (Absperrbake)
-    box(0, 0.68, 0.96, 2.1, 0.24, 0.09, 0xd8382c),
-    box(0, 0.68, 0.97, 0.72, 0.24, 0.1, 0xf6f2e8),
-    box(-0.88, 0.44, 0.96, 0.09, 0.82, 0.09, 0x3b4046),
-    box(0.88, 0.44, 0.96, 0.09, 0.82, 0.09, 0x3b4046),
-    // Timber & red brick material stacks
-    box(-0.88, 0.34, -0.25, 1.05, 0.38, 0.68, 0xb8864b),
-    box(0.86, 0.32, -0.28, 0.82, 0.36, 0.62, 0xb3543a),
-    // 4 orange traffic cones at corners
-    { shape: "cone", x: -1.36, y: 0.34, z: -0.9, sx: 0.18, sy: 0.44, sz: 0.18, color: 0xf06b22 },
-    { shape: "cone", x: 1.36, y: 0.34, z: -0.9, sx: 0.18, sy: 0.44, sz: 0.18, color: 0xf06b22 },
-    { shape: "cone", x: -1.36, y: 0.34, z: 0.9, sx: 0.18, sy: 0.44, sz: 0.18, color: 0xf06b22 },
-    { shape: "cone", x: 1.36, y: 0.34, z: 0.9, sx: 0.18, sy: 0.44, sz: 0.18, color: 0xf06b22 },
+    // Compact gravel pad & excavated soil bed (strictly inside ±1.28 × ±0.86)
+    box(0, 0.06, 0, 2.52, 0.12, 1.68, 0xa89b84),
+    box(-0.12, 0.10, -0.06, 1.84, 0.07, 1.12, 0x7c6952),
+    // Wooden foundation formwork frame (Schalung) + corner stakes
+    box(-0.12, 0.19, -0.60, 1.92, 0.16, 0.07, 0xc89a58),
+    box(-0.12, 0.19, 0.48, 1.92, 0.16, 0.07, 0xc89a58),
+    box(-1.06, 0.19, -0.06, 0.07, 0.16, 1.14, 0xc89a58),
+    box(0.82, 0.19, -0.06, 0.07, 0.16, 1.14, 0xc89a58),
+    box(-1.08, 0.28, -0.62, 0.07, 0.36, 0.07, 0x8f6236),
+    box(0.84, 0.28, -0.62, 0.07, 0.36, 0.07, 0x8f6236),
+    box(-1.08, 0.28, 0.50, 0.07, 0.36, 0.07, 0x8f6236),
+    box(0.84, 0.28, 0.50, 0.07, 0.36, 0.07, 0x8f6236),
+    // Stacked timber planks (Bretterstapel) on left
+    box(-0.66, 0.22, -0.18, 0.84, 0.07, 0.48, 0xc69454),
+    box(-0.66, 0.30, -0.18, 0.80, 0.07, 0.44, 0xd4a464),
+    box(-0.66, 0.38, -0.18, 0.76, 0.07, 0.40, 0xb88446),
+    // Red brick pallet (Ziegelpalette) on wooden pallet
+    box(0.42, 0.16, -0.22, 0.62, 0.06, 0.48, 0x9c7240),
+    box(0.42, 0.30, -0.22, 0.54, 0.24, 0.42, 0xb94f36),
+    box(0.42, 0.44, -0.22, 0.48, 0.08, 0.36, 0xc95e42),
+    // Compact wheelbarrow (Schubkarre) on right
+    box(0.98, 0.34, 0.18, 0.34, 0.18, 0.46, 0x2f684c),
+    { shape: "cyl", x: 0.98, y: 0.16, z: 0.44, sx: 0.12, sy: 0.07, sz: 0.12, color: 0x2c3035, rz: Math.PI / 2 },
+    box(0.90, 0.30, -0.12, 0.04, 0.04, 0.34, 0x8f6236),
+    box(1.06, 0.30, -0.12, 0.04, 0.04, 0.34, 0x8f6236),
+    // Clean red-white striped safety barrier (Absperrbake) along front
+    box(-0.08, 0.58, 0.76, 1.76, 0.20, 0.07, 0xd8382c),
+    box(-0.56, 0.58, 0.77, 0.30, 0.20, 0.08, 0xf6f2e8),
+    box(0.08, 0.58, 0.77, 0.30, 0.20, 0.08, 0xf6f2e8),
+    box(0.64, 0.58, 0.77, 0.24, 0.20, 0.08, 0xf6f2e8),
+    box(-0.84, 0.38, 0.76, 0.07, 0.72, 0.07, 0x3b4046),
+    box(0.68, 0.38, 0.76, 0.07, 0.72, 0.07, 0x3b4046),
+    // 4 compact orange cones strictly inside bounds (±1.18, ±0.78)
+    { shape: "cone", x: -1.18, y: 0.28, z: -0.76, sx: 0.14, sy: 0.36, sz: 0.14, color: 0xf06b22 },
+    { shape: "cone", x: 1.18, y: 0.28, z: -0.76, sx: 0.14, sy: 0.36, sz: 0.14, color: 0xf06b22 },
+    { shape: "cone", x: -1.18, y: 0.28, z: 0.76, sx: 0.14, sy: 0.36, sz: 0.14, color: 0xf06b22 },
+    { shape: "cone", x: 1.18, y: 0.28, z: 0.76, sx: 0.14, sy: 0.36, sz: 0.14, color: 0xf06b22 },
   ]);
 }
 
-/** 0.172: Live construction site — Phase 2 (33–66 %): concrete slab, rising shell, steel scaffolding & cement mixer. */
+/** 0.199: Live construction site — Phase 2 (33–66 %): poured concrete slab, timber-framed masonry shell, steel scaffolding with planks, tool chest & mixer strictly within 2.60 × 1.76. */
 export function buildUpgradeSitePhase2Geometry(): THREE.BufferGeometry {
   return compose([
-    // Gravel pad + poured concrete foundation slab
-    box(0, 0.07, 0, 3.1, 0.14, 2.2, 0x9b8d75),
-    box(-0.1, 0.18, -0.05, 2.45, 0.22, 1.55, 0xb8b4ac),
-    // Rising masonry / timber framing shell (Rohbau)
-    box(-0.1, 0.96, -0.74, 2.25, 1.35, 0.18, 0xd4a977),
-    box(-1.14, 0.96, -0.05, 0.18, 1.35, 1.38, 0xd4a977),
-    box(0.94, 0.82, -0.05, 0.18, 1.06, 1.38, 0xc89968),
-    // Corner timber studs & top beam
-    box(-1.14, 1.15, 0.62, 0.14, 1.72, 0.14, 0x8f6236),
-    box(0.94, 1.15, 0.62, 0.14, 1.72, 0.14, 0x8f6236),
-    box(-0.1, 1.88, -0.74, 2.32, 0.14, 0.16, 0x8f6236),
-    // Steel tubular scaffolding (Baugerüst) along rear & right side + wooden planks
-    box(-1.38, 1.12, -0.96, 0.07, 2.15, 0.07, 0x7b8590),
-    box(1.18, 1.12, -0.96, 0.07, 2.15, 0.07, 0x7b8590),
-    box(-0.1, 1.25, -0.96, 2.6, 0.08, 0.36, 0xc89b5a),
-    box(-0.1, 1.98, -0.96, 2.6, 0.06, 0.06, 0x7b8590),
-    // Yellow-orange cement mixer on right side
-    { shape: "cyl", x: 1.32, y: 0.68, z: 0.35, sx: 0.32, sy: 0.52, sz: 0.32, color: 0xf08c20 },
-    box(1.32, 0.32, 0.35, 0.44, 0.38, 0.38, 0x3b4046),
-    // Safety barrier & cones in front
-    box(-0.2, 0.68, 1.0, 2.0, 0.24, 0.09, 0xd8382c),
-    box(-0.2, 0.68, 1.01, 0.7, 0.24, 0.1, 0xf6f2e8),
-    box(-1.02, 0.44, 1.0, 0.09, 0.82, 0.09, 0x3b4046),
-    box(0.62, 0.44, 1.0, 0.09, 0.82, 0.09, 0x3b4046),
-    { shape: "cone", x: -1.42, y: 0.34, z: 0.96, sx: 0.18, sy: 0.44, sz: 0.18, color: 0xf06b22 },
-    { shape: "cone", x: 1.42, y: 0.34, z: 0.96, sx: 0.18, sy: 0.44, sz: 0.18, color: 0xf06b22 },
+    // Gravel pad + clean concrete slab
+    box(0, 0.06, 0, 2.54, 0.12, 1.70, 0xa59a86),
+    box(-0.10, 0.16, -0.06, 1.98, 0.18, 1.24, 0xc4bfb6),
+    // Rising warm sandstone masonry shell (Rohbau) with timber framing
+    box(-0.10, 0.86, -0.60, 1.84, 1.22, 0.15, 0xdfc196),
+    box(-0.96, 0.86, -0.06, 0.15, 1.22, 1.12, 0xdfc196),
+    box(0.76, 0.74, -0.06, 0.15, 0.98, 1.12, 0xd4b284),
+    // Timber corner studs & lintel beams
+    box(-0.96, 1.04, 0.48, 0.12, 1.54, 0.12, 0x8f6236),
+    box(0.76, 1.04, 0.48, 0.12, 1.54, 0.12, 0x8f6236),
+    box(-0.96, 1.04, -0.60, 0.12, 1.54, 0.12, 0x8f6236),
+    box(0.76, 1.04, -0.60, 0.12, 1.54, 0.12, 0x8f6236),
+    box(-0.10, 1.66, -0.60, 1.90, 0.12, 0.14, 0x8f6236),
+    box(-0.10, 1.66, 0.48, 1.90, 0.10, 0.12, 0x9c6e40),
+    // Clean steel scaffolding (Baugerüst) along rear with wooden catwalk planks & safety rail
+    box(-1.14, 1.00, -0.78, 0.06, 1.92, 0.06, 0x7b8692),
+    box(0.94, 1.00, -0.78, 0.06, 1.92, 0.06, 0x7b8692),
+    box(-0.10, 1.10, -0.78, 2.16, 0.07, 0.26, 0xcba060),
+    box(-0.10, 1.76, -0.78, 2.16, 0.05, 0.05, 0x7b8692),
+    box(-0.10, 1.44, -0.78, 2.16, 0.04, 0.04, 0x7b8692),
+    // Compact orange cement mixer on right
+    { shape: "cyl", x: 1.04, y: 0.60, z: 0.22, sx: 0.24, sy: 0.44, sz: 0.24, color: 0xf08c20 },
+    box(1.04, 0.28, 0.22, 0.34, 0.32, 0.32, 0x3b4046),
+    // Red steel tool chest (Werkzeugkiste) on front-left
+    box(-0.98, 0.28, 0.44, 0.40, 0.26, 0.26, 0xc83a2b),
+    box(-0.98, 0.42, 0.44, 0.42, 0.05, 0.28, 0xa82e22),
+    // Striped safety barrier & cones
+    box(-0.14, 0.58, 0.78, 1.66, 0.20, 0.07, 0xd8382c),
+    box(-0.56, 0.58, 0.79, 0.28, 0.20, 0.08, 0xf6f2e8),
+    box(0.08, 0.58, 0.79, 0.28, 0.20, 0.08, 0xf6f2e8),
+    box(-0.84, 0.38, 0.78, 0.07, 0.72, 0.07, 0x3b4046),
+    box(0.56, 0.38, 0.78, 0.07, 0.72, 0.07, 0x3b4046),
+    { shape: "cone", x: -1.18, y: 0.28, z: 0.76, sx: 0.14, sy: 0.36, sz: 0.14, color: 0xf06b22 },
+    { shape: "cone", x: 1.18, y: 0.28, z: 0.76, sx: 0.14, sy: 0.36, sz: 0.14, color: 0xf06b22 },
   ]);
 }
 
-/** 0.172: Live construction site — Phase 3 (66–99 %): near-finished structure with roof rafters, ladder & finishing touches. */
+/** 0.199: Live construction site — Phase 3 (66–99 %): near-finished pavilion/structure with roof rafters, aluminum ladder, timber stack & tool crate strictly within 2.60 × 1.76. */
 export function buildUpgradeSitePhase3Geometry(): THREE.BufferGeometry {
   return compose([
-    // Clean stone/concrete pad
-    box(0, 0.09, 0, 3.1, 0.18, 2.2, 0xd8d0be),
-    // Finished walls & glazed/tiled infill
-    box(-0.1, 1.15, -0.76, 2.38, 1.95, 0.16, 0xeadbc2),
-    box(-1.2, 1.15, -0.04, 0.16, 1.95, 1.56, 0xeadbc2),
-    box(1.0, 1.15, -0.04, 0.16, 1.95, 1.56, 0x9acae0),
-    // Roof frame / rafters nearly complete
-    box(-0.1, 2.24, -0.35, 2.55, 0.14, 1.1, 0x3b6e52, { rx: -0.36 }),
-    box(-0.1, 2.24, 0.35, 2.55, 0.14, 1.1, 0x3b6e52, { rx: 0.36 }),
-    // Leaning aluminum ladder on right side
-    box(1.24, 1.15, 0.35, 0.06, 2.15, 0.06, 0xd2dae2, { rz: 0.24 }),
-    box(1.24, 1.15, 0.65, 0.06, 2.15, 0.06, 0xd2dae2, { rz: 0.24 }),
-    // Tool crate + 2 remaining orange cones
-    box(-1.22, 0.34, 0.78, 0.56, 0.38, 0.42, 0xd48e32),
-    { shape: "cone", x: -1.44, y: 0.34, z: 1.0, sx: 0.18, sy: 0.44, sz: 0.18, color: 0xf06b22 },
-    { shape: "cone", x: 1.44, y: 0.34, z: 1.0, sx: 0.18, sy: 0.44, sz: 0.18, color: 0xf06b22 },
+    // Clean stone/concrete terrace pad
+    box(0, 0.07, 0, 2.54, 0.14, 1.70, 0xdcd5c6),
+    // Finished cream walls & glazed side panel
+    box(-0.10, 1.02, -0.60, 1.94, 1.76, 0.14, 0xefe3ce),
+    box(-1.00, 1.02, -0.04, 0.14, 1.76, 1.24, 0xefe3ce),
+    box(0.80, 1.02, -0.04, 0.14, 1.76, 1.24, 0x9acae0),
+    // Roof frame, ridge beam & timber rafters
+    box(-0.10, 2.02, -0.28, 2.12, 0.12, 0.90, 0x3b6e52, { rx: -0.36 }),
+    box(-0.10, 2.02, 0.28, 2.12, 0.12, 0.90, 0x3b6e52, { rx: 0.36 }),
+    box(-0.10, 2.22, 0, 2.16, 0.10, 0.12, 0x8f6236),
+    // Leaning aluminum ladder with rungs on right
+    box(1.02, 1.02, 0.18, 0.05, 1.92, 0.05, 0xd2dae2, { rz: 0.22 }),
+    box(1.02, 1.02, 0.44, 0.05, 1.92, 0.05, 0xd2dae2, { rz: 0.22 }),
+    box(1.04, 0.56, 0.31, 0.04, 0.04, 0.28, 0xc2ccd6),
+    box(1.00, 1.02, 0.31, 0.04, 0.04, 0.28, 0xc2ccd6),
+    box(0.95, 1.48, 0.31, 0.04, 0.04, 0.28, 0xc2ccd6),
+    // Wooden tool crate & tidy leftover planks on front-left
+    box(-0.96, 0.28, 0.56, 0.44, 0.30, 0.34, 0xd48e32),
+    box(-0.32, 0.20, 0.62, 0.66, 0.12, 0.26, 0xc89a58),
+    // 2 remaining safety cones strictly inside bounds
+    { shape: "cone", x: -1.18, y: 0.28, z: 0.78, sx: 0.14, sy: 0.36, sz: 0.14, color: 0xf06b22 },
+    { shape: "cone", x: 1.18, y: 0.28, z: 0.78, sx: 0.14, sy: 0.36, sz: 0.14, color: 0xf06b22 },
   ]);
 }
 

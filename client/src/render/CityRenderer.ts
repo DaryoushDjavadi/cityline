@@ -85,6 +85,7 @@ import type { PoliceIncidentStatus, WildAnimalState } from "../../../shared/src/
 import { LumberLayer } from "./lumberLayer.ts";
 import { TruckLayer } from "./truckLayer.ts";
 import { ConstructionVanLayer } from "./constructionVanLayer.ts";
+import { computeSitePlacement, computeSiteWorkers } from "./constructionLayout.ts";
 import { WildlifeLayer } from "./wildlifeLayer.ts";
 import { BuildingAnimLayer } from "./buildingAnimLayer.ts";
 import { BuildFxLayer } from "./buildFxLayer.ts";
@@ -5598,43 +5599,33 @@ gl_Position = projectionMatrix * mvPosition;`,
     for (const job of jobs) {
       if (job.status === "driving_to_site") continue;
       const phase = constructionJobPhase(job);
-      const lx =
-        job.upgrade === "garage" ? 3.65 :
-        job.upgrade === "greenhouse" ? -3.45 :
-        job.upgrade === "pavilion" ? 3.2 :
-        job.upgrade === "solar" ? -2.45 : -0.15;
-      const lz =
-        job.upgrade === "garage" ? 0.85 :
-        job.upgrade === "solar" ? 3.55 : -3.65;
-      const p = worldOf(lx, lz);
+      const site = computeSitePlacement(job.upgrade);
+      const p = worldOf(site.lx, site.lz);
+      const siteYaw = rotY + site.localYaw;
       if (phase === 1 && counts.sitesP1 < 200) {
-        this.put(this.upgradeSitesP1, counts.sitesP1++, p.x, p.y, p.z, 1.0, 1.0, 1.0, rotY, 0xffffff);
+        this.put(this.upgradeSitesP1, counts.sitesP1++, p.x, p.y, p.z, 1.0, 1.0, 1.0, siteYaw, 0xffffff);
       } else if (phase === 2 && counts.sitesP2 < 200) {
-        this.put(this.upgradeSitesP2, counts.sitesP2++, p.x, p.y, p.z, 1.0, 1.0, 1.0, rotY, 0xffffff);
+        this.put(this.upgradeSitesP2, counts.sitesP2++, p.x, p.y, p.z, 1.0, 1.0, 1.0, siteYaw, 0xffffff);
       } else if (phase === 3 && counts.sitesP3 < 200) {
-        this.put(this.upgradeSitesP3, counts.sitesP3++, p.x, p.y, p.z, 1.0, 1.0, 1.0, rotY, 0xffffff);
+        this.put(this.upgradeSitesP3, counts.sitesP3++, p.x, p.y, p.z, 1.0, 1.0, 1.0, siteYaw, 0xffffff);
       }
-      // Two visible animated construction workers on site: one working at the structure, one ferrying materials from the roadside van
-      const w1 = worldOf(lx - 0.55, lz + 0.45);
-      this.backyardSpots.push({
-        cell,
-        x: w1.x,
-        y: w1.y + 0.04,
-        z: w1.z,
-        yaw: rotY + Math.PI,
-        kind: "builder",
-        workerName: job.workerName,
-      });
-      const w2 = worldOf(lx + 0.78, lz + 0.72);
-      this.backyardSpots.push({
-        cell,
-        x: w2.x,
-        y: w2.y + 0.04,
-        z: w2.z,
-        yaw: rotY + Math.PI * 0.75,
-        kind: "builder",
-        workerName: job.workerName,
-      });
+      // 0.199: Distinct construction workers safely clamped within lot bounds & clear of house walls
+      for (const worker of computeSiteWorkers(cell, job.upgrade)) {
+        const wp = worldOf(worker.lx, worker.lz);
+        this.backyardSpots.push({
+          cell,
+          x: wp.x,
+          y: wp.y + 0.02,
+          z: wp.z,
+          yaw: rotY + worker.localYaw,
+          kind: "builder",
+          workerName: job.workerName,
+          role: worker.role,
+          outfit: worker.outfit,
+          helmetColor: worker.helmetColor,
+          phase: worker.phase,
+        });
+      }
     }
   }
 
@@ -6172,6 +6163,9 @@ uniform float uRoadDeckSplit;`)
         }
       }
       this.externalPeople = this.peopleByKey.size > 0;
+      this.backyardLife.refreshExternalModels();
+      this.lumber.refreshExternalModels();
+      this.farmWorkers.refreshExternalModels();
     }
     // Rebuild the city zoo batch so animals / gate visitors pick up external meshes.
     clearAnimalGeometryCache();
