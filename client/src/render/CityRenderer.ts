@@ -34,6 +34,7 @@ import {
   lifeActivity,
   hasRusticBridgeAt,
   hasShorePierAt,
+  shorePierOverWater,
   isWater,
   occupancyStamp,
   oceanMask,
@@ -41,6 +42,10 @@ import {
   isBigTierpark,
   tierparkRoadSide,
   vegetationRoll,
+  natureCluster,
+  terrainNoise,
+  computeVertexHeights,
+  computeVertexSands,
   vertexHeight,
   cityGroundY,
   scatterHash as scatter,
@@ -115,6 +120,7 @@ import {
   buildUpgradeSitePhase2Geometry,
   buildUpgradeSitePhase3Geometry,
   buildShoreReedGeometry,
+  buildWaterLilyGeometry,
   buildShorePierGeometry,
   buildRusticWoodBridgeGeometry,
   buildWildBushGeometry,
@@ -562,6 +568,7 @@ export class CityRenderer {
   private readonly beachParasols: THREE.InstancedMesh;
   /** 0.161 + 0.175: lake & sheltered-coastline reeds, larger wooden piers, rustic footbridges & rich wilderness flora. */
   private readonly shoreReeds: THREE.InstancedMesh;
+  private readonly waterLilies: THREE.InstancedMesh;
   private readonly shorePiers: THREE.InstancedMesh;
   private readonly rusticBridges: THREE.InstancedMesh;
   private readonly wildBushes: THREE.InstancedMesh;
@@ -916,6 +923,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.beachPilings = mesh(buildBeachPilingGeometry(), beachMat, 140);
     this.beachParasols = mesh(buildBeachParasolGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.65 }), 90);
     this.shoreReeds = mesh(buildShoreReedGeometry(), beachMat, 520);
+    this.waterLilies = mesh(buildWaterLilyGeometry(), beachMat, 360);
     this.shorePiers = mesh(buildShorePierGeometry(), beachMat, 80);
     this.rusticBridges = mesh(buildRusticWoodBridgeGeometry(), beachMat, 64);
     const floraMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0.0, side: THREE.DoubleSide });
@@ -1094,6 +1102,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       this.beachPilings,
       this.beachParasols,
       this.shoreReeds,
+      this.waterLilies,
       this.shorePiers,
       this.rusticBridges,
       this.wildBushes,
@@ -1384,7 +1393,9 @@ gl_Position = projectionMatrix * mvPosition;`,
     let wildBushCount = 0;
     let wildFlowerCount = 0;
     let wildFernCount = 0;
+    let waterLilyCount = 0;
     const pierCells = new Set<number>();
+    const ocean = oceanMask(city);
     let roofDetailCount = 0;
     let roofMastCount = 0;
     let streetMarkCount = 0;
@@ -1406,15 +1417,53 @@ gl_Position = projectionMatrix * mvPosition;`,
       const { x, y } = cellCoords(city, index);
       const world = cellToWorld(city, x, y);
       if (isBeach(city, index)) this.foamCells.push(index);
-      if (isWater(city, index) && !isBridge(city, index) && rusticBridgeCount < 64) {
+      if (isWater(city, index) && !isBridge(city, index)) {
         const rustic = hasRusticBridgeAt(city, index);
-        if (rustic && rustic.isPrimary) {
+        if (rustic && rustic.isPrimary && rusticBridgeCount < 64) {
           const cx = rustic.horizontal && rustic.span === 2 ? world.x + CELL_SIZE * 0.5 : world.x;
           const cz = !rustic.horizontal && rustic.span === 2 ? world.z + CELL_SIZE * 0.5 : world.z;
           const bridgeY = BOAT_SEA_Y + 0.52;
           const yaw = rustic.horizontal ? Math.PI * 0.5 : 0;
           this.put(this.rusticBridges, rusticBridgeCount, cx, bridgeY, cz, 1, 1, rustic.span === 2 ? 1.98 : 1.04, yaw, 0xffffff);
           rusticBridgeCount += 1;
+        } else if (
+          !rustic &&
+          ocean[index] === 0 &&
+          this.quality.level !== "low" &&
+          waterLilyCount < 360 &&
+          !isRoad(city, index) &&
+          city.services[index] === ServiceKind.None &&
+          shorePierOverWater(city, index) === null
+        ) {
+          // 0.180: Sheltered inland lake & stream lily pads near banks (never on ocean/bridges/piers).
+          const biomeW = city.gen?.biome ?? "temperate";
+          const seedW = city.gen?.seed ?? 1;
+          let nearBank = false;
+          for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+            const nx = x + dx;
+            const ny = y + dy;
+            if (inBounds(city, nx, ny) && !isWater(city, cellIndex(city, nx, ny))) {
+              nearBank = true;
+              break;
+            }
+          }
+          const lilyChance = biomeW === "tropical" ? 42 : biomeW === "temperate" ? 30 : biomeW === "archipelago" ? 26 : biomeW === "alpine" ? 12 : 16;
+          if (nearBank && vegetationRoll(x + 71, y + 43, seedW) < lilyChance) {
+            const hl = scatter(x * 23 + 5, y * 31 + 11);
+            const lCount = (hl & 1) === 0 ? 1 : 2;
+            for (let li = 0; li < lCount && waterLilyCount < 360; li += 1) {
+              const hli = scatter(x * 17 + li * 19, y * 29 + li * 13);
+              const lx = world.x + ((hli % 9) - 4) * 0.72;
+              const lz = world.z + (((hli >>> 4) % 9) - 4) * 0.72;
+              const lsc = 0.85 + ((hli >>> 8) % 4) * 0.22;
+              const lilyTint =
+                biomeW === "tropical" ? (hli % 3 === 0 ? 0xd8ffb8 : 0xffffff)
+                : biomeW === "alpine" ? 0xd8eedc
+                : (hli % 4 === 0 ? 0xe8f8c8 : 0xffffff);
+              this.put(this.waterLilies, waterLilyCount, lx, BOAT_SEA_Y + 0.018, lz, lsc, lsc, lsc, (hli % 12) * 0.52, lilyTint);
+              waterLilyCount += 1;
+            }
+          }
         }
       }
       if (isRoad(city, index) && isBridge(city, index)) {
@@ -1763,25 +1812,45 @@ gl_Position = projectionMatrix * mvPosition;`,
           : biome === "tropical" ? 0xf0e6d4
           : biome === "archipelago" ? 0xebe6dc
           : 0xffffff;
-        const oasisNear = biome === "arid" && vertexSand(city, x, y) > 0.08;
+        const shoreSand = vertexSand(city, x, y);
+        const oasisNear = biome === "arid" && shoreSand > 0.08;
+        const nearCoast = shoreSand > 0.18;
         const cellH = this.heightOf(index);
-        // Arid oases grow lush trees right along water edges even with low global forest preset.
-        const treeThreshold = oasisNear ? Math.max(forest * 0.72, 46) : forest * 0.72;
+        // 0.180: Organic multi-octave grove clustering creates real woodlands, clearings & coastal copses.
+        const grove = natureCluster(x, y, seed);
+        const groveMod = grove > 0.56 ? 1.48 : grove > 0.42 ? 1.0 : grove > 0.3 ? 0.52 : 0.18;
+        const baseForest = oasisNear ? Math.max(forest * 0.78, 56) : forest * 0.74;
+        const treeThreshold = Math.min(94, baseForest * groveMod);
         if (canopy < treeThreshold && !(biome === "alpine" && cellH > 5.8)) {
           const hHash = scatter(x, y);
-          const tall = (biome === "alpine" ? 2.72 : biome === "tropical" ? 2.9 : 2.15) + (hHash % 5) * 0.36;
-          const treeIdx =
-            biome === "alpine" ? 3 + (hHash % 3)
-            : oasisNear ? hHash % 3
-            : biome === "tropical" ? ((hHash % 10) < 7 ? hHash % 3 : 3 + (hHash % 3))
-            : hHash % 6;
+          const groveTone = terrainNoise(x, y, seed + 511, 0.075);
+          const tall = (biome === "alpine" ? 2.68 : biome === "tropical" ? 2.86 : 2.12) + (hHash % 6) * 0.34;
+          let treeIdx = hHash % 6;
+          if (biome === "alpine") {
+            treeIdx = cellH < 1.25 && (hHash % 7) === 0 ? 1 : 3 + (hHash % 3);
+          } else if (biome === "arid") {
+            treeIdx = oasisNear ? ((hHash % 10) < 7 ? 6 : 5) : ((hHash % 10) < 6 ? 7 : 5);
+          } else if (biome === "tropical") {
+            treeIdx = nearCoast
+              ? ((hHash % 10) < 7 ? 6 : hHash % 3)
+              : ((hHash % 10) < 4 ? 6 : (hHash % 10) < 8 ? hHash % 3 : 5);
+          } else if (biome === "archipelago") {
+            treeIdx = nearCoast
+              ? ((hHash % 10) < 5 ? 6 : (hHash % 10) < 8 ? 5 : 7)
+              : ((hHash % 10) < 3 ? 7 : (hHash % 10) < 6 ? 5 : hHash % 3);
+          } else {
+            // Temperate: regional groves (pine/spruce stands on higher ridges, broadleaf copses in valleys)
+            if (cellH > 2.4 && groveTone > 0.48) treeIdx = 3 + (hHash % 3);
+            else if (groveTone < 0.34) treeIdx = (hHash % 10) < 8 ? hHash % 3 : 7;
+            else treeIdx = (hHash % 12) === 0 ? 7 : hHash % 6;
+          }
           const key = `tree${treeIdx}`;
           const mesh = this.treeMeshes.get(key) ?? this.treeMeshes.get("tree0");
           const slot = this.treeSlots.get(key) ?? this.treeSlots.get("tree0") ?? 0;
           const tx = world.x + jx;
           const tz = world.z + jz;
           if (mesh && slot < CAP) {
-            // Curated diorama foliage tints per biome: cohesive studio warmth & natural accents
+            // Curated diorama foliage tints per biome with regional grove harmony
             const cRoll = scatter(x + 17, y + 29) % 24;
             let treeTint = 0xffffff;
             if (biome === "alpine") {
@@ -1792,39 +1861,45 @@ gl_Position = projectionMatrix * mvPosition;`,
                 : 0xb6d2c2;
             } else if (biome === "arid") {
               treeTint = oasisNear
-                ? (cRoll < 8 ? 0x9ad872 : cRoll < 16 ? 0xb2e488 : 0xc8ec9c)
-                : (cRoll < 8 ? 0xdcc886 : cRoll < 16 ? 0xcbbe7a : 0xe8d89a);
+                ? (cRoll < 8 ? 0x9cd874 : cRoll < 16 ? 0xb4e68a : 0xc8ee9e)
+                : (cRoll < 8 ? 0xd8c688 : cRoll < 16 ? 0xc8bc7c : 0xe4d69c);
             } else if (biome === "tropical") {
-              treeTint =
-                cRoll <= 1 ? 0xfff28a
-                : cRoll <= 3 ? 0xe8ff9e
-                : cRoll <= 10 ? 0xd0fa96
-                : cRoll <= 17 ? 0xe4fcc0
+              treeTint = treeIdx === 6
+                ? (cRoll < 10 ? 0xe6fcc0 : cRoll < 18 ? 0xffffff : 0xd2f49c)
+                : cRoll <= 1 ? 0xfff08a
+                : cRoll <= 4 ? 0xe4fc9c
+                : cRoll <= 12 ? 0xcff896
                 : 0xffffff;
             } else if (biome === "archipelago") {
-              treeTint =
-                cRoll === 0 ? 0xffc8d6
+              treeTint = treeIdx === 6
+                ? (cRoll < 12 ? 0xf2f9d4 : 0xffffff)
+                : cRoll === 0 ? 0xffc8d6
                 : cRoll <= 2 ? 0xffe094
                 : cRoll <= 9 ? 0xe8f6be
                 : cRoll <= 17 ? 0xf4f9dc
                 : 0xffffff;
             } else if (treeIdx < 3) {
-              // Broadleaf trees: rich diorama greens + warm sunlit olive, golden-amber autumn & rare blossom accents
-              treeTint =
-                cRoll === 0 ? 0xffc4d4
-                : cRoll <= 2 ? 0xffd278
-                : cRoll <= 4 ? 0xf2ae64
-                : cRoll <= 9 ? 0xedf6be
-                : cRoll <= 15 ? 0xf5f9dc
-                : cRoll <= 20 ? 0xffffff
-                : 0xdcecc8;
+              // Broadleaf trees: coherent warm sunlit olive, golden-amber autumn groves & rare blossom accents
+              if (groveTone > 0.72 && cRoll < 8) {
+                treeTint = cRoll < 3 ? 0xffd076 : cRoll < 6 ? 0xf4b268 : 0xffe08e;
+              } else {
+                treeTint =
+                  cRoll === 0 ? 0xffc4d4
+                  : cRoll <= 2 ? 0xffd47c
+                  : cRoll <= 9 ? 0xedf6be
+                  : cRoll <= 16 ? 0xf5f9dc
+                  : cRoll <= 21 ? 0xffffff
+                  : 0xdcecc8;
+              }
             } else {
-              // Conifers: rich varied pine greens
+              // Conifers & cypresses: rich varied pine greens
               treeTint = cRoll < 8 ? 0xecf6e8 : cRoll < 16 ? 0xffffff : 0xdcead8;
             }
-            const sx = 2.3 + (canopy % 3) * 0.36 + ((hHash >>> 3) % 3) * 0.14;
-            const sz = 2.3 + ((canopy + 1) % 3) * 0.32 + ((hHash >>> 5) % 3) * 0.14;
-            this.put(mesh, slot, tx, cityGroundY(city, tx, tz), tz, sx, tall * 1.15, sz, (hHash % 12) * 0.52, treeTint);
+            const sx = (treeIdx === 7 ? 1.85 : 2.25) + (canopy % 3) * 0.34 + ((hHash >>> 3) % 3) * 0.14;
+            const sz = (treeIdx === 7 ? 1.85 : 2.25) + ((canopy + 1) % 3) * 0.32 + ((hHash >>> 5) % 3) * 0.14;
+            const leanX = (((hHash >>> 7) % 7) - 3) * 0.017;
+            const leanZ = (((hHash >>> 10) % 7) - 3) * 0.017;
+            this.putEuler(mesh, slot, tx, cityGroundY(city, tx, tz) - 0.04, tz, sx, tall * 1.14, sz, leanX, (hHash % 12) * 0.52, leanZ, treeTint);
             this.treeSlots.set(key, slot + 1);
           }
           // 0.175: Woodland undergrowth (ferns, bushes & mossy boulders around trees).
@@ -1902,19 +1977,26 @@ gl_Position = projectionMatrix * mvPosition;`,
             this.put(this.wildBushes, wildBushCount, bx, cityGroundY(city, bx, bz) - 0.04, bz, bsc, bsc * 0.88, bsc, (hM % 12) * 0.52, bushTint);
             wildBushCount += 1;
           }
-          const flowerChance = biome === "temperate" ? 52 : biome === "tropical" ? 58 : biome === "archipelago" ? 46 : biome === "alpine" ? 36 : oasisNear ? 42 : 10;
+          // 0.180: Sunlit open clearings bloom with coherent wildflower meadow patches
+          const meadowBoost = grove < 0.44 ? 1.38 : 0.72;
+          const flowerBase = biome === "temperate" ? 52 : biome === "tropical" ? 58 : biome === "archipelago" ? 48 : biome === "alpine" ? 38 : oasisNear ? 46 : 10;
+          const flowerChance = Math.min(92, flowerBase * meadowBoost);
           if (vegetationRoll(x + 41, y + 29, seed) < flowerChance && wildFlowerCount < flowerCap) {
-            const fCount = this.quality.level === "low" ? 1 : 1 + (hM % 2);
+            const patchTone = terrainNoise(x, y, seed + 733, 0.12);
+            const fCount = this.quality.level === "low" ? 1 : grove < 0.36 ? 2 + (hM % 2) : 1 + (hM % 2);
             for (let fi = 0; fi < fCount && wildFlowerCount < flowerCap; fi += 1) {
               const hf = scatter(x * 19 + fi * 13, y * 29 + fi * 7);
               const fx = world.x + ((hf % 11) - 5) * 0.7;
               const fz = world.z + (((hf >>> 4) % 11) - 5) * 0.7;
               const fsc = 1.05 + ((hf >>> 8) % 4) * 0.2;
               const flowerTint =
-                biome === "tropical" ? (hf % 2 === 0 ? 0xffe4d0 : 0xffd2ee)
-                : biome === "alpine" ? (hf % 2 === 0 ? 0xe4f0ff : 0xffffff)
+                biome === "tropical" ? (patchTone > 0.55 ? 0xffd2ee : 0xffe4b8)
+                : biome === "alpine" ? (patchTone > 0.52 ? 0xd8ecff : 0xffffff)
                 : biome === "arid" ? 0xffe8a8
-                : (hf % 3 === 0 ? 0xfff6d0 : 0xffffff);
+                : patchTone < 0.34 ? 0xfff2a6
+                : patchTone < 0.62 ? 0xffffff
+                : patchTone < 0.82 ? 0xe4d6ff
+                : 0xffd8cc;
               this.put(this.wildFlowers, wildFlowerCount, fx, cityGroundY(city, fx, fz) - 0.02, fz, fsc, fsc, fsc, (hf % 12) * 0.52, flowerTint);
               wildFlowerCount += 1;
             }
@@ -1977,7 +2059,17 @@ gl_Position = projectionMatrix * mvPosition;`,
         const shoreX = world.x + dir.dx * 1.05 + tx * along * 0.85;
         const shoreZ = world.z + dir.dy * 1.05 + tz * along * 0.85;
         const roll = h % 100;
-        if (roll < 24 && beachGrassCount < 320) {
+        if ((biome === "tropical" || biome === "archipelago") && roll < 11) {
+          const gy = cityGroundY(city, landX, landZ);
+          const palmMesh = this.treeMeshes.get("tree6");
+          const palmSlot = this.treeSlots.get("tree6") ?? 0;
+          if (palmMesh && palmSlot < CAP && gy > 0.12) {
+            const psc = 2.05 + ((h >>> 4) % 4) * 0.24;
+            const ptall = 2.4 + ((h >>> 6) % 4) * 0.3;
+            this.putEuler(palmMesh, palmSlot, landX, gy - 0.05, landZ, psc, ptall, psc, 0.02, shoreYaw + ((h % 5) - 2) * 0.35, 0.02, 0xf2fad4);
+            this.treeSlots.set("tree6", palmSlot + 1);
+          }
+        } else if (roll < 24 && beachGrassCount < 320) {
           const gy = cityGroundY(city, landX, landZ);
           const sc = 0.85 + ((h >>> 4) % 4) * 0.16;
           const tint =
@@ -2095,6 +2187,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.finish(this.beachPilings, beachPilingCount);
     this.finish(this.beachParasols, this.quality.level === "low" ? 0 : beachParasolCount);
     this.finish(this.shoreReeds, this.quality.level === "low" ? 0 : shoreReedCount);
+    this.finish(this.waterLilies, this.quality.level === "low" ? 0 : waterLilyCount);
     this.finish(this.shorePiers, shorePierCount);
     this.finish(this.rusticBridges, rusticBridgeCount);
     this.finish(this.wildBushes, wildBushCount);
@@ -6973,10 +7066,14 @@ function islandSurface(city: CityState): { ground: THREE.BufferGeometry; plot: T
       }
     }
   }
+  // 0.180: O(N) precomputed vertex heights & sand weights (eliminates redundant per-corner terrain scans).
+  const vHeight = computeVertexHeights(city);
+  const vSand = computeVertexSands(city);
+  const vH = (vx: number, vy: number) => vHeight[vy * cols + vx]!;
   // Smooth (per grid corner) normals for the land top: no faceted squares in the light.
   const smoothNormal = (vx: number, vy: number): [number, number, number] => {
-    const hx = vertexHeight(city, Math.min(cols - 1, vx + 1), vy) - vertexHeight(city, Math.max(0, vx - 1), vy);
-    const hz = vertexHeight(city, vx, Math.min(rows - 1, vy + 1)) - vertexHeight(city, vx, Math.max(0, vy - 1));
+    const hx = vH(Math.min(cols - 1, vx + 1), vy) - vH(Math.max(0, vx - 1), vy);
+    const hz = vH(vx, Math.min(rows - 1, vy + 1)) - vH(vx, Math.max(0, vy - 1));
     const nx = -hx / (2 * CELL_SIZE);
     const nz = -hz / (2 * CELL_SIZE);
     const len = Math.hypot(nx, 1, nz);
@@ -7021,10 +7118,32 @@ function islandSurface(city: CityState): { ground: THREE.BufferGeometry; plot: T
     : biome === "archipelago" ? 0xbeaa7c
     : 0xb6a06e,
   );
-  const oasisGreen = new THREE.Color(0x78b254);
-  const terracottaRidge = new THREE.Color(0xc47b4e);
-  const alpineSlate = new THREE.Color(0x8e969e);
+  const wetSand = new THREE.Color(
+    biome === "arid" ? 0xc29e6c
+    : biome === "alpine" ? 0x928a74
+    : biome === "tropical" ? 0xcfb986
+    : biome === "archipelago" ? 0xcab686
+    : 0xc2ab76,
+  );
+  const mossyBank = new THREE.Color(
+    biome === "arid" ? 0x74aa4e
+    : biome === "alpine" ? 0x467a4c
+    : biome === "tropical" ? 0x369644
+    : biome === "archipelago" ? 0x5ca44e
+    : 0x629e44,
+  );
+  const cliffRock = new THREE.Color(
+    biome === "arid" ? 0xc47b4e
+    : biome === "alpine" ? 0x86909a
+    : biome === "tropical" ? 0x6a7a62
+    : biome === "archipelago" ? 0xb8b29e
+    : 0x8f8c7a,
+  );
+  const oasisGreen = new THREE.Color(0x74b050);
+  const terracottaRidge = new THREE.Color(0xc47648);
+  const alpineSlate = new THREE.Color(0x88929c);
   const alpineSnow = new THREE.Color(0xf2f6fa);
+  const mapSeed = city.gen?.seed ?? 1;
   const ca = new THREE.Color();
   const cb = new THREE.Color();
   const cc = new THREE.Color();
@@ -7033,10 +7152,20 @@ function islandSurface(city: CityState): { ground: THREE.BufferGeometry; plot: T
     let g = 0;
     let b = 0;
     let n = 0;
+    let freshWaterNear = false;
+    let flatTouch = 0;
+    let naturalTouch = 0;
     for (const [dx, dy] of [[-1, -1], [-1, 0], [0, -1], [0, 0]] as const) {
       const cx = vx + dx;
       const cy = vy + dy;
-      if (!inBounds(city, cx, cy) || isWater(city, cy * city.width + cx)) continue;
+      if (!inBounds(city, cx, cy)) continue;
+      const ci = cy * city.width + cx;
+      if (isWater(city, ci)) {
+        if (ocean[ci] === 0) freshWaterNear = true;
+        continue;
+      }
+      if (cellFlattened(city, ci)) flatTouch += 1;
+      else naturalTouch += 1;
       grass.set(palette[(cx + cy) & 1] ?? palette[0]);
       r += grass.r;
       g += grass.g;
@@ -7044,57 +7173,82 @@ function islandSurface(city: CityState): { ground: THREE.BufferGeometry; plot: T
       n += 1;
     }
     if (n === 0) {
-      out.copy(sand);
+      out.copy(wetSand);
       return out;
     }
-    const mix = vertexSand(city, vx, vy);
+    const mix = vSand[vy * cols + vx]!;
     out.setRGB(r / n, g / n, b / n);
-    const h = vertexHeight(city, vx, vy);
-    // 0.175: Organic multi-frequency ground variation + slope-based rock/earth transitions
-    const hx = vertexHeight(city, Math.min(cols - 1, vx + 1), vy) - vertexHeight(city, Math.max(0, vx - 1), vy);
-    const hz = vertexHeight(city, vx, Math.min(rows - 1, vy + 1)) - vertexHeight(city, vx, Math.max(0, vy - 1));
+    const h = vH(vx, vy);
+    // 0.180: Seeded macro + micro organic ground variation, mossy banks & natural cliff/sand transitions.
+    const hx = vH(Math.min(cols - 1, vx + 1), vy) - vH(Math.max(0, vx - 1), vy);
+    const hz = vH(vx, Math.min(rows - 1, vy + 1)) - vH(vx, Math.max(0, vy - 1));
     const slope = Math.hypot(hx, hz) / (2 * CELL_SIZE);
-    const patchWave = Math.sin(vx * 0.34 + vy * 0.21) * Math.cos(vy * 0.29 - vx * 0.17);
-    const fineJitter = (((vx * 37 + vy * 53) & 15) - 7.5) / 15;
+    const macroN = (terrainNoise(vx, vy, mapSeed + 223, 0.065) - 0.5) * 2.0;
+    const microN = (terrainNoise(vx, vy, mapSeed + 641, 0.24) - 0.5) * 2.0;
     out.offsetHSL(
-      patchWave * 0.018,
-      0.02 + patchWave * 0.03,
-      Math.min(0.065, h * 0.018) - Math.max(0, (h - 2.6) * 0.028) + patchWave * 0.026 + fineJitter * 0.018,
+      macroN * 0.022 + microN * 0.008,
+      0.015 + macroN * 0.045,
+      Math.min(0.065, h * 0.017) - Math.max(0, (h - 2.6) * 0.026) + macroN * 0.032 + microN * 0.018,
     );
-    // Steep hillsides naturally expose earth / cliff rock
-    if (slope > 0.055) {
-      const cliffAmt = Math.min(0.72, (slope - 0.055) * 3.8);
-      out.lerp(biome === "alpine" ? alpineSlate : biome === "arid" ? terracottaRidge : earth, cliffAmt);
+    // Lush mossy bank along inland rivers & lakes
+    if (freshWaterNear && h < 1.35) {
+      const mossAmt = (1 - Math.min(1, h / 1.35)) * (biome === "arid" ? 0.58 : 0.44);
+      out.lerp(mossyBank, mossAmt);
+    }
+    // Steep hillsides expose biome-authentic cliff rock & earth
+    if (slope > 0.048) {
+      const cliffAmt = Math.min(0.76, (slope - 0.048) * 4.0);
+      out.lerp(cliffRock, cliffAmt);
+    }
+    // Soft earthy terrace shoulder where flattened pads meet sloped hillsides
+    if (flatTouch > 0 && naturalTouch > 0 && slope > 0.032) {
+      out.lerp(earth, Math.min(0.28, (slope - 0.032) * 2.6));
     }
     if (biome === "arid") {
-      if (h > 1.6) {
-        const mesa = Math.min(0.52, (h - 1.6) * 0.17);
+      if (h > 1.5) {
+        const mesa = Math.min(0.56, (h - 1.5) * 0.18);
         out.lerp(terracottaRidge, mesa);
       }
       if (mix > 0.08 && mix < 0.88) {
         const oasis = Math.sin(((mix - 0.08) / 0.8) * Math.PI);
-        out.lerp(oasisGreen, oasis * 0.68);
+        out.lerp(oasisGreen, oasis * 0.72);
       }
-      out.lerp(sand, mix * 0.72);
+      if (mix > 0.01) {
+        const wetAmt = mix > 0.45 && h < 0.24 ? Math.min(1, (0.24 - h) / 0.24) * 0.42 : 0;
+        out.lerp(sand, mix * 0.72);
+        if (wetAmt > 0) out.lerp(wetSand, wetAmt);
+      }
       return out;
     }
     if (biome === "alpine") {
-      const dither = (((vx * 17 + vy * 31) & 7) - 3.5) * 0.16;
+      const dither = (microN * 0.45 + macroN * 0.35) * 0.55;
       const hd = h + dither;
-      if (hd > 2.8) {
-        const rockMix = Math.min(0.66, ((hd - 2.8) / 1.9) * 0.66);
+      if (hd > 2.65) {
+        const rockMix = Math.min(0.7, ((hd - 2.65) / 1.85) * 0.7);
         out.lerp(alpineSlate, rockMix);
       }
-      if (hd > 4.2) {
-        const snowMix = Math.min(0.95, ((hd - 4.2) / 2.2) * 0.95);
+      if (hd > 4.05) {
+        const snowMix = Math.min(0.96, ((hd - 4.05) / 2.15) * 0.96);
         out.lerp(alpineSnow, snowMix);
       }
     }
-    if (biome === "tropical" && h > 1.8) {
+    if (biome === "tropical" && h > 1.65) {
       // Sunlit emerald jungle ridges
-      out.offsetHSL(-0.015, 0.06, Math.min(0.05, (h - 1.8) * 0.015));
+      out.offsetHSL(-0.015, 0.065, Math.min(0.055, (h - 1.65) * 0.016));
     }
-    out.lerp(sand, mix);
+    if (biome === "archipelago" && h > 1.5) {
+      // Sun-bleached limestone hilltop glow
+      out.lerp(cliffRock, Math.min(0.28, (h - 1.5) * 0.08));
+    }
+    if (mix > 0.01) {
+      // Smooth damp-shore-to-dry-beach sand gradient
+      const shoreSandMix = freshWaterNear ? mix * 0.48 : mix;
+      out.lerp(sand, shoreSandMix);
+      if (mix > 0.38 && h < 0.26) {
+        const wetAmt = Math.min(0.48, ((0.26 - h) / 0.26) * (mix - 0.3) * 0.72);
+        out.lerp(wetSand, wetAmt);
+      }
+    }
     return out;
   };
   const addTri = (
@@ -7217,10 +7371,10 @@ function islandSurface(city: CityState): { ground: THREE.BufferGeometry; plot: T
         cxP[ci] = px;
         czP[ci] = pz;
       }
-      const h0 = vertexHeight(city, x, y);
-      const h1 = vertexHeight(city, x + 1, y);
-      const h2 = vertexHeight(city, x + 1, y + 1);
-      const h3 = vertexHeight(city, x, y + 1);
+      const h0 = vH(x, y);
+      const h1 = vH(x + 1, y);
+      const h2 = vH(x + 1, y + 1);
+      const h3 = vH(x, y + 1);
       const c0 = cornerTint(x, y, ca.clone());
       const c1 = cornerTint(x + 1, y, cb.clone());
       const c2 = cornerTint(x + 1, y + 1, cc.clone());

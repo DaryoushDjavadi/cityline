@@ -1641,13 +1641,67 @@ export function buildTreeModels(): BuiltModel[] {
     { shape: "cone", x: 0, y: 2.54, z: 0, sx: 0.54, sy: 0.78, sz: 0.54, color: tier3, ry: 1.5 },
     { shape: "cone", x: 0, y: 2.98, z: 0, sx: 0.34, sy: 0.68, sz: 0.34, color: tip },
   ];
+  // 0.180: Picturesque umbrella / Scots pine with warm reddish-brown bark & layered flat-topped canopy
+  const umbrellaPine = (leafDark: number, leafMid: number, leafTop: number): Part[] => [
+    { shape: "cyl", x: 0, y: 0.08, z: 0, sx: 0.22, sy: 0.16, sz: 0.22, color: 0x784a2e },
+    { shape: "cyl", x: 0.04, y: 0.86, z: 0, sx: 0.17, sy: 1.5, sz: 0.17, color: 0x8d5836, rz: -0.05 },
+    { shape: "cyl", x: 0.12, y: 1.66, z: 0.04, sx: 0.12, sy: 0.65, sz: 0.12, color: 0x96603c, rz: -0.22 },
+    { shape: "cyl", x: -0.14, y: 1.6, z: -0.08, sx: 0.1, sy: 0.56, sz: 0.1, color: 0x8a5434, rz: 0.34 },
+    { shape: "sphere", x: 0.06, y: 2.02, z: 0.02, sx: 1.32, sy: 0.56, sz: 1.24, color: leafDark },
+    { shape: "sphere", x: -0.46, y: 2.16, z: -0.24, sx: 0.88, sy: 0.44, sz: 0.84, color: leafMid },
+    { shape: "sphere", x: 0.52, y: 2.24, z: 0.22, sx: 0.84, sy: 0.42, sz: 0.82, color: leafMid },
+    { shape: "sphere", x: 0.04, y: 2.48, z: -0.04, sx: 0.96, sy: 0.44, sz: 0.92, color: leafTop },
+  ];
+  // 0.180: Curved coastal / oasis palm with ringed trunk, coconuts & radiating arched palm fronds
+  const palm = (frondDark: number, frondMid: number, frondTop: number): Part[] => {
+    const parts: Part[] = [
+      // Graceful curved ringed palm trunk
+      { shape: "cyl", x: 0, y: 0.28, z: 0, sx: 0.24, sy: 0.56, sz: 0.24, color: 0x866544, rz: -0.08 },
+      { shape: "cyl", x: 0.06, y: 0.82, z: 0.02, sx: 0.21, sy: 0.58, sz: 0.21, color: 0x93704c, rz: -0.15 },
+      { shape: "cyl", x: 0.16, y: 1.36, z: 0.04, sx: 0.18, sy: 0.58, sz: 0.18, color: 0x866544, rz: -0.2 },
+      { shape: "cyl", x: 0.29, y: 1.88, z: 0.06, sx: 0.155, sy: 0.56, sz: 0.155, color: 0x9a7752, rz: -0.16 },
+      { shape: "cyl", x: 0.38, y: 2.34, z: 0.07, sx: 0.135, sy: 0.44, sz: 0.135, color: 0x8e6b48, rz: -0.08 },
+      // Small coconut cluster tucked under the crown
+      { shape: "sphere", x: 0.34, y: 2.48, z: 0.17, sx: 0.15, sy: 0.15, sz: 0.15, color: 0x6b4628 },
+      { shape: "sphere", x: 0.48, y: 2.46, z: 0.03, sx: 0.14, sy: 0.14, sz: 0.14, color: 0x764f2e },
+      { shape: "sphere", x: 0.32, y: 2.46, z: -0.04, sx: 0.14, sy: 0.14, sz: 0.14, color: 0x634024 },
+      // Central sunlit frond rosette
+      { shape: "sphere", x: 0.4, y: 2.64, z: 0.07, sx: 0.44, sy: 0.26, sz: 0.44, color: frondTop },
+    ];
+    // 7 radiating arched palm fronds (inner lift + drooping outer tip)
+    const cx = 0.4;
+    const cy = 2.6;
+    const cz = 0.07;
+    for (let i = 0; i < 7; i += 1) {
+      const ang = (i / 7) * Math.PI * 2 + 0.25;
+      const dx = Math.cos(ang);
+      const dz = Math.sin(ang);
+      const colInner = i % 2 === 0 ? frondTop : frondMid;
+      const colOuter = i % 2 === 0 ? frondMid : frondDark;
+      parts.push(
+        { shape: "box", x: cx + dx * 0.48, y: cy + 0.14, z: cz + dz * 0.48, sx: 0.72, sy: 0.08, sz: 0.28, color: colInner, ry: -ang, rz: 0.16 },
+        { shape: "box", x: cx + dx * 1.02, y: cy - 0.08, z: cz + dz * 1.02, sx: 0.68, sy: 0.07, sz: 0.22, color: colOuter, ry: -ang, rz: -0.52 },
+      );
+    }
+    return parts;
+  };
+  // 0.180: Slender Mediterranean cypress spire with warm layered foliage
+  const cypress = (leafDark: number, leafMid: number, leafTop: number): Part[] => [
+    { shape: "cyl", x: 0, y: 0.26, z: 0, sx: 0.14, sy: 0.52, sz: 0.14, color: 0x6e4d32 },
+    { shape: "sphere", x: 0, y: 0.88, z: 0, sx: 0.56, sy: 0.74, sz: 0.56, color: leafDark },
+    { shape: "sphere", x: 0.03, y: 1.48, z: -0.02, sx: 0.52, sy: 0.82, sz: 0.52, color: leafMid },
+    { shape: "sphere", x: -0.02, y: 2.08, z: 0.02, sx: 0.44, sy: 0.78, sz: 0.44, color: leafMid },
+    { shape: "cone", x: 0, y: 2.78, z: 0, sx: 0.36, sy: 0.96, sz: 0.36, color: leafTop },
+  ];
   return [
     { key: "tree0", height: 3.3, geometry: compose(oak(0x5c8e42, 0x74a452, 0x8eba62)) },
     { key: "tree1", height: 3.25, geometry: compose(birch(0x78a854, 0x90be64, 0xa8cf72)) },
     { key: "tree2", height: 3.35, geometry: compose(linden(0x689648, 0x82ae58, 0x9ac268)) },
     { key: "tree3", height: 3.65, geometry: compose(spruce(0x3f6e40, 0x4d7e4a, 0x5c8e54, 0x6fa062, 1.06)) },
     { key: "tree4", height: 3.55, geometry: compose(fir(0x37643b, 0x457446, 0x548452, 0x679660)) },
-    { key: "tree5", height: 3.45, geometry: compose(spruce(0x4a7a46, 0x5a8c52, 0x6b9c5e, 0x7eae6c, 0.96)) },
+    { key: "tree5", height: 3.35, geometry: compose(umbrellaPine(0x467442, 0x598a4e, 0x71a05d)) },
+    { key: "tree6", height: 3.45, geometry: compose(palm(0x488838, 0x5fa444, 0x7cc052)) },
+    { key: "tree7", height: 3.45, geometry: compose(cypress(0x385e38, 0x477242, 0x5b884e)) },
   ];
 }
 
@@ -3343,6 +3397,17 @@ export function buildShoreReedGeometry(): THREE.BufferGeometry {
     { shape: "cyl", x: -0.22, y: 0.88, z: -0.12, sx: 0.08, sy: 0.24, sz: 0.08, color: 0x614026, rz: 0.16, rx: -0.1 },
     { shape: "cone", x: 0.06, y: 0.42, z: -0.16, sx: 0.06, sy: 0.88, sz: 0.06, color: 0x86a45c, rx: -0.24 },
     { shape: "cone", x: -0.1, y: 0.44, z: 0.16, sx: 0.06, sy: 0.92, sz: 0.06, color: 0x6e8f48, rx: 0.22, rz: 0.1 },
+  ]);
+}
+
+/** 0.180: Calm-water floating lily pad cluster with a delicate blossom for inland lakes & streams. */
+export function buildWaterLilyGeometry(): THREE.BufferGeometry {
+  return compose([
+    { shape: "cyl", x: 0, y: 0.025, z: 0, sx: 0.62, sy: 0.04, sz: 0.58, color: 0x4d8e42 },
+    { shape: "cyl", x: 0.48, y: 0.02, z: 0.24, sx: 0.44, sy: 0.036, sz: 0.42, color: 0x5ca04c },
+    { shape: "cyl", x: -0.38, y: 0.02, z: 0.36, sx: 0.36, sy: 0.034, sz: 0.34, color: 0x44823a },
+    { shape: "sphere", x: 0.06, y: 0.09, z: -0.02, sx: 0.18, sy: 0.12, sz: 0.18, color: 0xffd8e4 },
+    { shape: "sphere", x: 0.06, y: 0.13, z: -0.02, sx: 0.08, sy: 0.07, sz: 0.08, color: 0xffe484 },
   ]);
 }
 
