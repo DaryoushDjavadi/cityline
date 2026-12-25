@@ -3,6 +3,7 @@
  * is built it fades out; while the server is still waking up (free hosting sleeps) the text says so.
  */
 import { apiUrl } from "../game/serverUrl.ts";
+import { startLoadingTicker } from "./loadingTips.ts";
 
 /**
  * 0.138.1: start-screen intro (pure CSS on top of the poster). The moon rises behind the turning wheel,
@@ -53,23 +54,20 @@ export function finishSplash(maxWaitMs = 7000): void {
   const hide = (): void => {
     if (done) return;
     done = true;
-    window.clearInterval(hintTimer);
+    stopTicker();
     playIntro(splash);
   };
-  if (status) status.textContent = "Spiel geladen · Server wacht kurz auf …";
-  // 0.162: wechselnde, atmosphärische Lade-Hinweise auf der Eintrittskarte.
-  const hints = [
-    "Das Riesenrad wird beleuchtet …",
-    "Die Karussellpferde werden poliert …",
-    "Die Straßen der Stadt werden gefegt …",
-    "Die Parktore öffnen gleich …",
-  ];
-  let hintIndex = 0;
-  const hintTimer = window.setInterval(() => {
-    if (done || !status) return;
-    status.textContent = hints[hintIndex % hints.length]!;
-    hintIndex += 1;
-  }, 1400);
+  let tipEl = splash.querySelector<HTMLElement>(".splash-tip");
+  if (!tipEl && status?.parentElement) {
+    tipEl = document.createElement("p");
+    tipEl.className = "splash-tip";
+    status.after(tipEl);
+  }
+  const stopTicker = startLoadingTicker((frame) => {
+    if (done) return;
+    if (status) status.textContent = `Lädt · ${frame.message}`;
+    if (tipEl) tipEl.textContent = frame.tip;
+  });
   const controller = typeof AbortController === "function" ? new AbortController() : null;
   window.setTimeout(() => {
     controller?.abort();

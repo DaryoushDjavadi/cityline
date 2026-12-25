@@ -34,6 +34,25 @@ export interface VisitorLook {
 }
 
 /** 24 diverse, harmonious Cityline looks (skin tones, hair, tops, jackets, dresses & pants). */
+export type RoleLookKey =
+  | "builder0" | "builder1" | "builder2" | "builder3"
+  | "lumber0" | "lumber1" | "lumber2"
+  | "farmer0" | "farmer1" | "farmer2";
+
+/** 0.199: Workwear recolours of the Quaternius resident/visitor models (builders, lumberjacks, farmers). */
+export const ROLE_LOOKS: Record<RoleLookKey, VisitorLook> = {
+  builder0: { file: 1, recolor: { Skin: 0xe8c4a0, Shirt: 0xf06b22, Pants: 0x2b3e54, Hair: 0x3b281e } },
+  builder1: { file: 0, recolor: { Skin: 0xc98f68, Shirt: 0xd8e030, Pants: 0x35404e, Hair: 0x1e1a18 } },
+  builder2: { file: 2, recolor: { Skin: 0xdfb798, Shirt: 0x2f6aa8, Pants: 0x243e5e, Hair: 0x5c3a22, Hair2: 0x5c3a22 } },
+  builder3: { file: 3, recolor: { Skin: 0x7c4d33, Jacket: 0xf06b22, Shirt: 0xf4eee0, Pants: 0x2d3844, Hair: 0x1a1512 } },
+  lumber0: { file: 1, recolor: { Skin: 0xe6be9e, Shirt: 0xc83e2b, Pants: 0x2c4a6b, Hair: 0x4a2f1e } },
+  lumber1: { file: 2, recolor: { Skin: 0xd29c74, Shirt: 0x356b43, Pants: 0x3b444f, Hair: 0x2b1e16, Hair2: 0x2b1e16 } },
+  lumber2: { file: 0, recolor: { Skin: 0xf0cbb0, Shirt: 0xd48b2c, Pants: 0x2f435a, Hair: 0x7a4829 } },
+  farmer0: { file: 1, recolor: { Skin: 0xe8c4a0, Shirt: 0x5c8f52, Pants: 0x2f5a8c, Hair: 0x5c3a22 } },
+  farmer1: { file: 5, recolor: { Skin: 0xd8a882, Shirt: 0xe0b44a, Pants: 0x2f5a8c, Hair: 0x3b281e, HairBase: 0x3b281e } },
+  farmer2: { file: 0, recolor: { Skin: 0x8d5a3b, Shirt: 0xd46a44, Pants: 0x32527a, Hair: 0x1a1512 } },
+};
+
 export const VISITOR_LOOKS: VisitorLook[] = [
   ...VISITOR_FILES.map((_, file) => ({ file })),
   { file: 0, recolor: { Skin: 0x8d5a3b, Shirt: 0xb84c3a, Pants: 0x364454, Hair: 0x1e1a18 } },
@@ -116,7 +135,14 @@ export async function bakeVisitorLooks(
       out.set(`${key}:${index}`, look.recolor && baked[look.file] ? recoloured(geo, look.recolor) : geo);
     }
   });
-  if (out.size === 0) throw new Error("no visitor models loaded");
+  for (const [roleKey, look] of Object.entries(ROLE_LOOKS) as [RoleLookKey, VisitorLook][]) {
+    const model = baked[look.file] ?? spare;
+    if (!model) continue;
+    for (const [key, geo] of model.frames) {
+      out.set(`${key}:role:${roleKey}`, look.recolor && baked[look.file] ? recoloured(geo, look.recolor) : geo);
+    }
+  }
+    if (out.size === 0) throw new Error("no visitor models loaded");
   return out;
 }
 

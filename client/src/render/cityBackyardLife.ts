@@ -1,6 +1,16 @@
 import * as THREE from "three";
 import { climateAt, houseReport, residentRoutine, type CityState, type ResidentActivityKind } from "../../../shared/src/index.ts";
-import { ballPart as ball, box, compose, cylPart as cyl } from "./models.ts";
+import { box, compose, cylPart as cyl, ballPart as ball } from "./models.ts";
+import { staffFigureParts } from "./staffFigure.ts";
+import {
+  externalPeopleReady,
+  externalPersonGeometry,
+  externalRoleGeometry,
+  personFrameKey,
+  PERSON_VARIANT_COUNT,
+  type RoleLookKey,
+} from "./externalModels.ts";
+import type { BuilderRole } from "./constructionLayout.ts";
 
 export type BackyardSpotKind =
   | "grill"
@@ -20,6 +30,10 @@ export interface BackyardSpot {
   yaw: number;
   kind: BackyardSpotKind;
   workerName?: string;
+  role?: BuilderRole;
+  outfit?: number;
+  helmetColor?: number;
+  phase?: number;
 }
 
 export interface BackyardPerson {
@@ -35,6 +49,7 @@ export interface BackyardPerson {
   color: number;
   kind: BackyardSpotKind;
   phase: number;
+  variant: number;
 }
 
 interface GrillEmitter {
@@ -57,10 +72,15 @@ interface BuilderWorker {
   z: number;
   rotY: number;
   phase: number;
+  role: BuilderRole;
+  outfit: number;
+  helmetColor: number;
 }
 
 const CLOTHES = [0xd45a3c, 0x2f7d9a, 0x3d8a4a, 0xa85a8a, 0xe2a03a, 0x3d4a8a, 0xf2efe8, 0xc86442];
 const SWIMWEAR = [0xe85a4a, 0x2a95b8, 0xe8b532, 0x45a86a, 0xd45a8a, 0x3a64b8];
+const BUILDER_ROLE_KEYS: readonly RoleLookKey[] = ["builder0", "builder1", "builder2", "builder3"];
+const RESIDENT_SLOTS = 8;
 const MAX_PEOPLE = 200;
 const MAX_EMBERS = 64;
 const MAX_PUFFS = 192;
@@ -74,74 +94,89 @@ function mix(n: number): number {
   return (h ^ (h >>> 16)) >>> 0;
 }
 
-function buildBackyardPersonGeometry(): THREE.BufferGeometry {
+function buildFallbackResidentGeometry(): THREE.BufferGeometry {
+  return compose(staffFigureParts({ trousers: 0x3a485a, shirt: 0xd8c8a8, hat: null }));
+}
+
+function buildFallbackBuilderGeometry(): THREE.BufferGeometry {
+  return compose(
+    staffFigureParts({
+      trousers: 0x2b3e54,
+      shirt: 0xf06b22,
+      hat: null,
+      extra: [
+        box(0, 1.00, 0, 0.30, 0.04, 0.19, 0xf4f0d8),
+        box(0, 1.12, 0, 0.30, 0.04, 0.19, 0xf4f0d8),
+      ],
+    }),
+  );
+}
+
+/** 0.199: Crisp safety hard hat (tinted per worker via instanceColor: yellow, foreman white, orange). */
+function buildHardHatGeometry(): THREE.BufferGeometry {
   return compose([
-    cyl(-0.08, 0.24, 0, 0.055, 0.44, 0x3a4252),
-    cyl(0.08, 0.24, 0, 0.055, 0.44, 0x3a4252),
-    box(0, 0.68, 0, 0.28, 0.36, 0.16, 0xffffff),
-    cyl(-0.18, 0.66, 0.04, 0.045, 0.3, 0xffffff, { rx: -0.35 }),
-    cyl(0.18, 0.66, 0.04, 0.045, 0.3, 0xffffff, { rx: -0.35 }),
-    ball(0, 1.0, 0, 0.125, 0xecd0a8),
-    ball(0, 1.05, -0.02, 0.125, 0x4a3426, 0.092),
+    ball(0, 0.045, 0, 0.145, 0xffffff, 0.115),
+    cyl(0, 0.015, 0.018, 0.175, 0.024, 0xf4f4f0),
+    box(0, 0.118, 0, 0.032, 0.032, 0.21, 0xf0f0ea),
   ]);
 }
 
-/** 0.173: Slender construction worker with proper round yellow hard hat (Schutzhelm) & high-vis vest. */
-function buildConstructionWorkerGeometry(): THREE.BufferGeometry {
-  const skin = 0xecd0a8;
+/** 0.199: Carpenter hammer (origin at handle grip). */
+function buildHammerToolGeometry(): THREE.BufferGeometry {
   return compose([
-    // Work boots & slender trousers
-    box(-0.075, 0.04, 0.03, 0.105, 0.08, 0.20, 0x3d332a),
-    box(0.075, 0.04, 0.03, 0.105, 0.08, 0.20, 0x3d332a),
-    cyl(-0.075, 0.36, 0, 0.055, 0.58, 0x2b3e54),
-    cyl(0.075, 0.36, 0, 0.055, 0.58, 0x2b3e54),
-    box(0, 0.68, 0, 0.26, 0.13, 0.16, 0x2b3e54),
-    box(0, 0.75, 0, 0.27, 0.045, 0.17, 0x4a3420),
-    // Torso with orange high-vis vest & cream reflective stripes
-    box(0, 0.96, 0, 0.28, 0.40, 0.165, 0x385878),
-    box(0, 0.95, 0, 0.295, 0.36, 0.18, 0xf06b22),
-    box(0, 0.87, 0, 0.302, 0.04, 0.188, 0xf4f0d8),
-    box(0, 1.01, 0, 0.302, 0.04, 0.188, 0xf4f0d8),
-    ball(-0.145, 1.11, 0, 0.062, 0x385878),
-    ball(0.145, 1.11, 0, 0.062, 0x385878),
-    // Left steadying arm
-    cyl(-0.18, 0.92, 0.05, 0.042, 0.38, 0x385878, { rx: -0.35 }),
-    ball(-0.18, 0.74, 0.12, 0.04, skin),
-    // Neck, head & face
-    cyl(0, 1.18, 0, 0.045, 0.07, skin),
-    ball(0, 1.30, 0, 0.115, skin),
-    ball(-0.038, 1.32, 0.105, 0.015, 0x2c2420),
-    ball(0.038, 1.32, 0.105, 0.015, 0x2c2420),
-    // Proper round yellow hard hat (ry = 0.105, NOT 0.72!)
-    ball(0, 1.375, 0, 0.135, 0xf5c828, 0.105),
-    cyl(0, 1.345, 0.012, 0.162, 0.022, 0xebba1a),
-    box(0, 1.445, 0, 0.028, 0.032, 0.19, 0xebba1a),
+    cyl(0, 0, 0.18, 0.022, 0.38, 0x8f6236, { rx: Math.PI / 2 }),
+    box(0, 0.01, 0.35, 0.065, 0.13, 0.085, 0x4b535c),
   ]);
 }
 
-/** 0.173: Pivoted right arm + carpenter hammer for smooth hammering animation (origin at right shoulder). */
-function buildBuilderHammerArmGeometry(): THREE.BufferGeometry {
+/** 0.199: Carpenter handsaw (origin at wooden grip). */
+function buildSawToolGeometry(): THREE.BufferGeometry {
   return compose([
-    cyl(0, -0.17, 0.02, 0.042, 0.36, 0x385878, { rx: -0.25 }),
-    ball(0, -0.35, 0.08, 0.04, 0xecd0a8),
-    cyl(0, -0.35, 0.24, 0.018, 0.32, 0x8a6139, { rx: Math.PI / 2 }),
-    box(0, -0.35, 0.38, 0.055, 0.11, 0.075, 0x4b535c),
+    box(0, 0.02, 0.04, 0.045, 0.11, 0.12, 0x9c6230),
+    box(0, 0.01, 0.30, 0.016, 0.09, 0.44, 0xc8d2dc),
+  ]);
+}
+
+/** 0.199: Foreman clipboard with rolled/pinned blue construction plan. */
+function buildClipboardToolGeometry(): THREE.BufferGeometry {
+  return compose([
+    box(0, 0, 0.16, 0.28, 0.025, 0.36, 0x8c5e34),
+    box(0, 0.018, 0.16, 0.23, 0.01, 0.30, 0x2c6ca8),
+    box(0, 0.024, 0.16, 0.17, 0.008, 0.22, 0xeef5fc),
+    box(0, 0.024, 0.01, 0.10, 0.025, 0.04, 0xc4ccd4),
+  ]);
+}
+
+/** 0.199: Construction shovel (origin at upper shaft grip). */
+function buildShovelToolGeometry(): THREE.BufferGeometry {
+  return compose([
+    cyl(0, -0.34, 0.14, 0.022, 0.88, 0x8f6236, { rx: 0.32 }),
+    box(0, -0.74, 0.28, 0.20, 0.03, 0.26, 0x56606a, { rx: 0.35 }),
   ]);
 }
 
 /**
- * 0.167 + 0.168: Living residential backyards — evening grilling with glowing embers & smoke,
- * gardening, patio chats, swimming in backyard pools with ripples, sunbathing on loungers,
- * pavilion evenings, greenhouse tending, and yellow-helmet construction workers on active sites.
+ * 0.167–0.199: Living residential backyards & construction sites using the real Quaternius
+ * resident/visitor character models, varied outfits, hard hats, tools, and distinct worker animations.
  */
 export class CityBackyardLifeLayer {
   readonly group = new THREE.Group();
-  private readonly peopleMesh: THREE.InstancedMesh;
-  private readonly builderMesh: THREE.InstancedMesh;
-  private readonly builderArmMesh: THREE.InstancedMesh;
+  private readonly fallbackPeopleMesh: THREE.InstancedMesh;
+  private readonly fallbackBuilderMesh: THREE.InstancedMesh;
+  private readonly helmetMesh: THREE.InstancedMesh;
+  private readonly hammerMesh: THREE.InstancedMesh;
+  private readonly sawMesh: THREE.InstancedMesh;
+  private readonly clipboardMesh: THREE.InstancedMesh;
+  private readonly shovelMesh: THREE.InstancedMesh;
   private readonly emberMesh: THREE.InstancedMesh;
   private readonly smokeMesh: THREE.InstancedMesh;
   private readonly rippleMesh: THREE.InstancedMesh;
+
+  private readonly extResidentIdle: THREE.InstancedMesh[] = [];
+  private readonly extResidentSit: THREE.InstancedMesh[] = [];
+  private readonly extBuilderMeshes = new Map<string, THREE.InstancedMesh>();
+  private extPeopleReady = false;
+
   private readonly dummy = new THREE.Object3D();
   private readonly color = new THREE.Color();
   private readonly pickRay = new THREE.Raycaster();
@@ -158,19 +193,38 @@ export class CityBackyardLifeLayer {
   private time = 0;
 
   constructor() {
-    const pMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.04 });
-    this.peopleMesh = new THREE.InstancedMesh(buildBackyardPersonGeometry(), pMat, MAX_PEOPLE);
-    this.peopleMesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(MAX_PEOPLE * 3), 3);
-    this.peopleMesh.count = 0;
-    this.peopleMesh.frustumCulled = false;
+    const pMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0.04 });
+    this.fallbackPeopleMesh = new THREE.InstancedMesh(buildFallbackResidentGeometry(), pMat, MAX_PEOPLE);
+    this.fallbackPeopleMesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(MAX_PEOPLE * 3), 3);
+    this.fallbackPeopleMesh.count = 0;
+    this.fallbackPeopleMesh.frustumCulled = false;
 
-    const bMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0.08 });
-    this.builderMesh = new THREE.InstancedMesh(buildConstructionWorkerGeometry(), bMat, MAX_BUILDERS);
-    this.builderMesh.count = 0;
-    this.builderMesh.frustumCulled = false;
-    this.builderArmMesh = new THREE.InstancedMesh(buildBuilderHammerArmGeometry(), bMat, MAX_BUILDERS);
-    this.builderArmMesh.count = 0;
-    this.builderArmMesh.frustumCulled = false;
+    const bMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.68, metalness: 0.08 });
+    this.fallbackBuilderMesh = new THREE.InstancedMesh(buildFallbackBuilderGeometry(), bMat, MAX_BUILDERS);
+    this.fallbackBuilderMesh.count = 0;
+    this.fallbackBuilderMesh.frustumCulled = false;
+
+    const hMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.12 });
+    this.helmetMesh = new THREE.InstancedMesh(buildHardHatGeometry(), hMat, MAX_BUILDERS);
+    this.helmetMesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(MAX_BUILDERS * 3), 3);
+    this.helmetMesh.count = 0;
+    this.helmetMesh.frustumCulled = false;
+
+    this.hammerMesh = new THREE.InstancedMesh(buildHammerToolGeometry(), bMat, MAX_BUILDERS);
+    this.hammerMesh.count = 0;
+    this.hammerMesh.frustumCulled = false;
+
+    this.sawMesh = new THREE.InstancedMesh(buildSawToolGeometry(), bMat, MAX_BUILDERS);
+    this.sawMesh.count = 0;
+    this.sawMesh.frustumCulled = false;
+
+    this.clipboardMesh = new THREE.InstancedMesh(buildClipboardToolGeometry(), bMat, MAX_BUILDERS);
+    this.clipboardMesh.count = 0;
+    this.clipboardMesh.frustumCulled = false;
+
+    this.shovelMesh = new THREE.InstancedMesh(buildShovelToolGeometry(), bMat, MAX_BUILDERS);
+    this.shovelMesh.count = 0;
+    this.shovelMesh.frustumCulled = false;
 
     const eMat = new THREE.MeshBasicMaterial({ color: 0xff6b24 });
     this.emberMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(0.18, 8, 6), eMat, MAX_EMBERS);
@@ -191,7 +245,70 @@ export class CityBackyardLifeLayer {
     this.rippleMesh.count = 0;
     this.rippleMesh.frustumCulled = false;
 
-    this.group.add(this.peopleMesh, this.builderMesh, this.builderArmMesh, this.emberMesh, this.smokeMesh, this.rippleMesh);
+    this.group.add(
+      this.fallbackPeopleMesh,
+      this.fallbackBuilderMesh,
+      this.helmetMesh,
+      this.hammerMesh,
+      this.sawMesh,
+      this.clipboardMesh,
+      this.shovelMesh,
+      this.emberMesh,
+      this.smokeMesh,
+      this.rippleMesh,
+    );
+    this.refreshExternalModels();
+  }
+
+  /** 0.199: Swap backyard residents & construction workers onto the real Quaternius character models once loaded. */
+  refreshExternalModels(): void {
+    if (this.extPeopleReady || !externalPeopleReady()) return;
+    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.04 });
+    let built = 0;
+
+    for (let v = 0; v < RESIDENT_SLOTS; v += 1) {
+      const variant = (v * 3) % Math.max(1, PERSON_VARIANT_COUNT);
+      const idleGeo = externalPersonGeometry("idle0", variant);
+      const sitGeo = externalPersonGeometry("sit", variant) ?? idleGeo;
+      if (idleGeo) {
+        const m = new THREE.InstancedMesh(idleGeo, mat, 40);
+        m.count = 0;
+        m.frustumCulled = false;
+        this.extResidentIdle.push(m);
+        this.group.add(m);
+        built += 1;
+      }
+      if (sitGeo) {
+        const m = new THREE.InstancedMesh(sitGeo, mat, 40);
+        m.count = 0;
+        m.frustumCulled = false;
+        this.extResidentSit.push(m);
+        this.group.add(m);
+        built += 1;
+      }
+    }
+
+    const builderPoses = ["idle0", "stand0", "cheer0"];
+    for (const roleKey of BUILDER_ROLE_KEYS) {
+      for (const pose of builderPoses) {
+        const geo = externalRoleGeometry(roleKey, pose);
+        if (!geo) continue;
+        const m = new THREE.InstancedMesh(geo, mat, MAX_BUILDERS);
+        m.count = 0;
+        m.frustumCulled = false;
+        this.extBuilderMeshes.set(`${roleKey}:${pose}`, m);
+        this.group.add(m);
+        built += 1;
+      }
+    }
+
+    if (built > 0) {
+      this.extPeopleReady = true;
+      this.fallbackPeopleMesh.count = 0;
+      this.fallbackPeopleMesh.visible = false;
+      this.fallbackBuilderMesh.count = 0;
+      this.fallbackBuilderMesh.visible = false;
+    }
   }
 
   setSpots(spots: BackyardSpot[]): void {
@@ -215,16 +332,21 @@ export class CityBackyardLifeLayer {
     const evening = h >= 16.0 && h < 21.8;
     const daytime = h >= 9.0 && h < 16.0;
 
-    for (const spot of this.spots) {
-      // Active construction workers work regardless of time/weather until the job is done!
+    for (let sIdx = 0; sIdx < this.spots.length; sIdx += 1) {
+      const spot = this.spots[sIdx]!;
       if (spot.kind === "builder") {
         if (this.builders.length < MAX_BUILDERS) {
+          const fallbackSeed = mix(spot.cell * 41 + sIdx * 131);
+          const roles: BuilderRole[] = ["hammer", "saw", "inspect", "shovel"];
           this.builders.push({
             x: spot.x,
             y: spot.y,
             z: spot.z,
             rotY: spot.yaw,
-            phase: ((mix(spot.cell * 41) % 100) / 100) * Math.PI * 2,
+            phase: spot.phase ?? ((fallbackSeed % 1000) / 1000) * Math.PI * 2,
+            role: spot.role ?? roles[fallbackSeed % roles.length]!,
+            outfit: spot.outfit ?? (fallbackSeed >>> 3) % BUILDER_ROLE_KEYS.length,
+            helmetColor: spot.helmetColor ?? 0xf5c828,
           });
         }
         continue;
@@ -293,6 +415,7 @@ export class CityBackyardLifeLayer {
           color: palette[mix(spot.cell * 19 + idx * 7 + kindHash) % palette.length]!,
           kind,
           phase: ((seed + idx * 29) % 100) / 100 * Math.PI * 2,
+          variant: mix(spot.cell * 13 + idx * 17 + kindHash) % RESIDENT_SLOTS,
         });
       };
 
@@ -302,35 +425,27 @@ export class CityBackyardLifeLayer {
           place(0.45, 0.16, -Math.PI / 2, 1, "pool_swim");
         }
         if (this.ripples.length < MAX_RIPPLES - 1) {
-          this.ripples.push({ x: spot.x - 0.45 * cos, y: spot.y + 0.32, z: spot.z + 0.45 * sin, phase: (seed % 100) / 100 });
+          this.ripples.push({ x: spot.x - 0.35 * cos, y: spot.y + 0.16, z: spot.z + 0.35 * sin, phase: (seed % 100) / 100 });
+          this.ripples.push({ x: spot.x + 0.4 * cos, y: spot.y + 0.16, z: spot.z - 0.4 * sin, phase: ((seed + 47) % 100) / 100 });
         }
       } else if (spot.kind === "pool_lounge") {
-        place(0, 0.04, 0, residents.length > 2 ? 2 : 0, "pool_lounge");
+        place(0.0, 0.0, Math.PI, 2, "pool_lounge");
       } else if (spot.kind === "pavilion") {
-        place(-0.42, -0.45, 0.15, 0, "pavilion");
-        if (residents.length > 1) place(0.42, 0.48, Math.PI - 0.15, 1, "pavilion");
+        place(-0.48, 0.18, Math.PI / 2, 0, "pavilion");
+        if (residents.length > 1) place(0.48, -0.12, -Math.PI / 2, 1, "pavilion");
       } else if (spot.kind === "greenhouse") {
-        place(0, 1.25, Math.PI, 0, "greenhouse");
+        place(0.0, 0.92, Math.PI, 0, "greenhouse");
       } else if (spot.kind === "grill") {
-        const count = 1 + (seed % 3);
-        place(-0.65, 0.35, 0.9, 0, "grill");
-        if (count >= 2) place(0.75, 0.25, -1.1, 1, "grill");
-        if (count >= 3) place(0.05, 0.85, Math.PI, 2, "grill");
+        place(-0.45, 0.65, Math.PI, 0, "grill");
+        if (residents.length > 1) place(0.85, 0.32, -Math.PI / 2, 1, "grill");
         if (this.grills.length < MAX_EMBERS) {
-          this.grills.push({
-            x: spot.x - 0.1 * cos,
-            y: spot.y + 0.88,
-            z: spot.z + 0.1 * sin,
-            phase: (seed % 100) / 100,
-          });
+          this.grills.push({ x: spot.x - 0.45 * cos, y: spot.y + 0.72, z: spot.z + 0.45 * sin, phase: (seed % 100) / 100 });
         }
       } else if (spot.kind === "table") {
-        const count = 2 + (seed % 2);
-        place(-0.78, 0.05, Math.PI / 2, 0, "table");
-        place(0.78, -0.05, -Math.PI / 2, 1, "table");
-        if (count >= 3) place(0.0, 0.78, Math.PI, 2, "table");
+        place(-0.72, 0.0, Math.PI / 2, 0, "table");
+        if (residents.length > 1) place(0.72, 0.0, -Math.PI / 2, 1, "table");
       } else {
-        place(0, 0.72, Math.PI, 0, "bed");
+        place(0.0, 0.68, Math.PI, 0, "bed");
       }
     }
   }
@@ -339,77 +454,236 @@ export class CityBackyardLifeLayer {
     this.time += dt;
     const t = this.time;
 
-    for (let i = 0; i < this.activePeople.length; i += 1) {
-      const p = this.activePeople[i]!;
-      const s = p.child ? 0.74 : 0.96;
-      if (p.kind === "pool_swim") {
-        // Swimming in the pool: partially submerged torso bobbing & gliding gently
-        const swimGlide = Math.sin(t * 1.4 + p.phase) * 0.22;
-        const cos = Math.cos(p.rotY);
-        const sin = Math.sin(p.rotY);
-        const bob = Math.sin(t * 3.4 + p.phase) * 0.04;
-        this.dummy.position.set(p.x + sin * swimGlide, p.y - 0.36 + bob, p.z + cos * swimGlide);
-        this.dummy.rotation.set(0.32, p.rotY + Math.sin(t * 1.8 + p.phase) * 0.25, Math.sin(t * 3.4 + p.phase) * 0.14);
-        this.dummy.scale.set(s, s, s);
-      } else if (p.kind === "pool_lounge") {
-        // Reclining comfortably on the full-size sun lounger
-        this.dummy.position.set(p.x, p.y + 0.5, p.z + 0.12);
-        this.dummy.rotation.set(-1.28, p.rotY, 0);
-        this.dummy.scale.set(s * 0.92, s * 0.92, s * 0.92);
-      } else {
-        const sway = Math.sin(t * 2.2 + p.phase) * 0.06;
-        const bend =
-          p.kind === "bed" || p.kind === "greenhouse"
-            ? 0.24 + Math.sin(t * 2.6 + p.phase) * 0.16
-            : p.kind === "grill"
-              ? Math.sin(t * 3.1 + p.phase) * 0.08
-              : 0;
-        const bob = p.kind === "table" || p.kind === "pavilion" ? -0.14 : Math.abs(Math.sin(t * 2.4 + p.phase)) * 0.03;
-        this.dummy.position.set(p.x, p.y + bob, p.z);
-        this.dummy.rotation.set(bend, p.rotY + sway, 0);
-        this.dummy.scale.set(s, s, s);
-      }
-      this.dummy.updateMatrix();
-      this.peopleMesh.setMatrixAt(i, this.dummy.matrix);
-      this.peopleMesh.setColorAt(i, this.color.setHex(p.color));
-    }
-    this.peopleMesh.count = this.activePeople.length;
-    this.peopleMesh.instanceMatrix.needsUpdate = true;
-    if (this.peopleMesh.instanceColor) this.peopleMesh.instanceColor.needsUpdate = true;
+    // 1. Backyard residents (real Quaternius models when loaded, clean fallback otherwise)
+    if (this.extPeopleReady) {
+      const idleSlots = new Array<number>(this.extResidentIdle.length).fill(0);
+      const sitSlots = new Array<number>(this.extResidentSit.length).fill(0);
+      for (let i = 0; i < this.activePeople.length; i += 1) {
+        const p = this.activePeople[i]!;
+        const s = p.child ? 0.74 : 0.96;
+        const sitting = p.kind === "table" || p.kind === "pavilion" || p.kind === "pool_lounge";
+        const pool = sitting ? this.extResidentSit : this.extResidentIdle;
+        const slots = sitting ? sitSlots : idleSlots;
+        if (pool.length === 0) continue;
+        const idx = p.variant % pool.length;
+        const mesh = pool[idx]!;
+        const slot = slots[idx]!;
+        if (slot >= 40) continue;
 
-    // Animated construction workers (yellow hard hat) with natural arm hammering at active upgrade sites
+        if (p.kind === "pool_swim") {
+          const swimX = Math.sin(t * 0.75 + p.phase) * 0.85;
+          const swimZ = Math.cos(t * 0.55 + p.phase) * 0.35;
+          const bob = Math.sin(t * 3.4 + p.phase) * 0.04;
+          this.dummy.position.set(p.x + swimX, p.y - 0.58 + bob, p.z + swimZ);
+          this.dummy.rotation.set(0.16, p.rotY + Math.sin(t * 0.75 + p.phase) * 0.4, 0);
+          this.dummy.scale.set(s, s, s);
+        } else if (p.kind === "pool_lounge") {
+          this.dummy.position.set(p.x, p.y + 0.14, p.z);
+          this.dummy.rotation.set(-0.28, p.rotY, 0);
+          this.dummy.scale.set(s, s, s);
+        } else if (p.kind === "table" || p.kind === "pavilion") {
+          const bob = Math.sin(t * 1.6 + p.phase) * 0.02;
+          this.dummy.position.set(p.x, p.y + 0.08 + bob, p.z);
+          this.dummy.rotation.set(0, p.rotY + Math.sin(t * 0.8 + p.phase) * 0.12, 0);
+          this.dummy.scale.set(s, s, s);
+        } else if (p.kind === "bed" || p.kind === "greenhouse") {
+          const bend = 0.24 + Math.sin(t * 2.1 + p.phase) * 0.12;
+          this.dummy.position.set(p.x, p.y, p.z);
+          this.dummy.rotation.set(bend, p.rotY, 0);
+          this.dummy.scale.set(s, s, s);
+        } else {
+          const bob = Math.sin(t * 2.2 + p.phase) * 0.02;
+          this.dummy.position.set(p.x, p.y + bob, p.z);
+          this.dummy.rotation.set(0.05, p.rotY + Math.sin(t * 1.1 + p.phase) * 0.16, 0);
+          this.dummy.scale.set(s, s, s);
+        }
+        this.dummy.updateMatrix();
+        mesh.setMatrixAt(slot, this.dummy.matrix);
+        slots[idx] = slot + 1;
+      }
+      for (let k = 0; k < this.extResidentIdle.length; k += 1) {
+        const m = this.extResidentIdle[k]!;
+        m.count = idleSlots[k]!;
+        m.instanceMatrix.needsUpdate = true;
+      }
+      for (let k = 0; k < this.extResidentSit.length; k += 1) {
+        const m = this.extResidentSit[k]!;
+        m.count = sitSlots[k]!;
+        m.instanceMatrix.needsUpdate = true;
+      }
+    } else {
+      for (let i = 0; i < this.activePeople.length; i += 1) {
+        const p = this.activePeople[i]!;
+        const s = p.child ? 0.72 : 1.0;
+        const bob = Math.sin(t * 2.0 + p.phase) * 0.02;
+        this.dummy.position.set(p.x, p.y + bob, p.z);
+        this.dummy.rotation.set(0, p.rotY, 0);
+        this.dummy.scale.setScalar(s);
+        this.dummy.updateMatrix();
+        this.fallbackPeopleMesh.setMatrixAt(i, this.dummy.matrix);
+        this.fallbackPeopleMesh.setColorAt(i, this.color.setHex(p.color));
+      }
+      this.fallbackPeopleMesh.count = this.activePeople.length;
+      this.fallbackPeopleMesh.instanceMatrix.needsUpdate = true;
+      if (this.fallbackPeopleMesh.instanceColor) this.fallbackPeopleMesh.instanceColor.needsUpdate = true;
+    }
+
+    // 2. Construction workers: real Quaternius characters + hard hats + 4 distinct role animations & tools
+    const builderSlots = new Map<string, number>();
+    for (const key of this.extBuilderMeshes.keys()) builderSlots.set(key, 0);
+    let hammerSlot = 0;
+    let sawSlot = 0;
+    let clipboardSlot = 0;
+    let shovelSlot = 0;
+    let fallbackBuilderSlot = 0;
+
     for (let i = 0; i < this.builders.length; i += 1) {
       const b = this.builders[i]!;
-      const strikeWave = Math.sin(t * 5.8 + b.phase);
-      const pace = Math.sin(t * 0.75 + b.phase) * 0.22;
-      const yaw = b.rotY + Math.sin(t * 0.9 + b.phase) * 0.2;
+      const ph = b.phase;
+      let pitch = 0;
+      let yawOffset = 0;
+      let bobY = 0;
+      let pose = "idle0";
+
+      if (b.role === "hammer") {
+        const strike = Math.sin(t * 5.6 + ph);
+        pitch = 0.08 + Math.max(0, strike) * 0.14;
+        yawOffset = Math.sin(t * 1.1 + ph) * 0.10;
+        bobY = Math.abs(strike) * 0.018;
+        pose = strike > 0.25 ? "cheer0" : "stand0";
+      } else if (b.role === "saw") {
+        const saw = Math.sin(t * 6.4 + ph);
+        pitch = 0.18 + saw * 0.09;
+        yawOffset = -0.18 + saw * 0.08;
+        bobY = Math.abs(saw) * 0.012;
+        pose = "stand0";
+      } else if (b.role === "inspect") {
+        const nod = Math.sin(t * 2.1 + ph);
+        pitch = 0.06 + nod * 0.05;
+        yawOffset = Math.sin(t * 0.85 + ph) * 0.26;
+        bobY = 0;
+        pose = "idle0";
+      } else {
+        // shovel
+        const scoop = Math.sin(t * 3.2 + ph);
+        pitch = 0.14 + Math.max(0, -scoop) * 0.22;
+        yawOffset = scoop * 0.18;
+        bobY = Math.max(0, scoop) * 0.025;
+        pose = scoop > 0.35 ? "stand0" : "idle0";
+      }
+
+      const yaw = b.rotY + yawOffset;
       const cos = Math.cos(yaw);
       const sin = Math.sin(yaw);
-      const wx = b.x + pace * cos;
-      const wz = b.z - pace * sin;
-      const wy = b.y + Math.abs(Math.sin(t * 3.0 + b.phase)) * 0.015;
+      const wx = b.x;
+      const wy = b.y + bobY;
+      const wz = b.z;
+
       this.dummy.position.set(wx, wy, wz);
       this.dummy.rotation.order = "YXZ";
-      this.dummy.rotation.set(0.06 + Math.max(0, strikeWave) * 0.05, yaw, 0);
-      this.dummy.scale.setScalar(1.0);
+      this.dummy.rotation.set(pitch, yaw, 0);
+      this.dummy.scale.setScalar(0.98);
       this.dummy.updateMatrix();
-      this.builderMesh.setMatrixAt(i, this.dummy.matrix);
 
-      // Right shoulder world offset (+0.18 in local X, +1.11 in local Y)
-      const sx = wx + 0.18 * cos;
-      const sz = wz - 0.18 * sin;
-      this.dummy.position.set(sx, wy + 1.11, sz);
-      this.dummy.rotation.set(-0.95 + strikeWave * 0.62, yaw, -0.06);
+      if (this.extPeopleReady) {
+        const roleKey = BUILDER_ROLE_KEYS[b.outfit % BUILDER_ROLE_KEYS.length]!;
+        const meshKey = `${roleKey}:${pose}`;
+        const mesh = this.extBuilderMeshes.get(meshKey) ?? this.extBuilderMeshes.get(`${roleKey}:idle0`);
+        if (mesh) {
+          const slot = builderSlots.get(meshKey) ?? 0;
+          if (slot < MAX_BUILDERS) {
+            mesh.setMatrixAt(slot, this.dummy.matrix);
+            builderSlots.set(meshKey, slot + 1);
+          }
+        }
+      } else if (fallbackBuilderSlot < MAX_BUILDERS) {
+        this.fallbackBuilderMesh.setMatrixAt(fallbackBuilderSlot, this.dummy.matrix);
+        fallbackBuilderSlot += 1;
+      }
+
+      // Hard hat seated cleanly on top of the 1.62 m Quaternius head (tilts with torso pitch)
+      const headForward = Math.sin(pitch) * 1.48;
+      const headHeight = Math.cos(pitch) * 1.50;
+      this.dummy.position.set(wx + sin * headForward, wy + headHeight, wz + cos * headForward);
+      this.dummy.rotation.order = "YXZ";
+      this.dummy.rotation.set(pitch * 0.85, yaw, 0);
       this.dummy.scale.setScalar(1.0);
       this.dummy.updateMatrix();
-      this.builderArmMesh.setMatrixAt(i, this.dummy.matrix);
+      this.helmetMesh.setMatrixAt(i, this.dummy.matrix);
+      this.helmetMesh.setColorAt(i, this.color.setHex(b.helmetColor));
+
+      // Role-specific animated tool held at right/front hand
+      const handRightX = cos * 0.22;
+      const handRightZ = -sin * 0.22;
+      const handFwdX = sin * 0.24;
+      const handFwdZ = cos * 0.24;
+
+      if (b.role === "hammer" && hammerSlot < MAX_BUILDERS) {
+        const swing = Math.sin(t * 5.6 + ph);
+        this.dummy.position.set(wx + handRightX + handFwdX, wy + 1.06 + swing * 0.14, wz + handRightZ + handFwdZ);
+        this.dummy.rotation.order = "YXZ";
+        this.dummy.rotation.set(-0.55 + swing * 0.92, yaw, -0.08);
+        this.dummy.scale.setScalar(1.0);
+        this.dummy.updateMatrix();
+        this.hammerMesh.setMatrixAt(hammerSlot++, this.dummy.matrix);
+      } else if (b.role === "saw" && sawSlot < MAX_BUILDERS) {
+        const thrust = Math.sin(t * 6.4 + ph) * 0.18;
+        this.dummy.position.set(
+          wx + handRightX + sin * (0.26 + thrust),
+          wy + 0.96,
+          wz + handRightZ + cos * (0.26 + thrust),
+        );
+        this.dummy.rotation.order = "YXZ";
+        this.dummy.rotation.set(0.18, yaw, 0);
+        this.dummy.scale.setScalar(1.0);
+        this.dummy.updateMatrix();
+        this.sawMesh.setMatrixAt(sawSlot++, this.dummy.matrix);
+      } else if (b.role === "inspect" && clipboardSlot < MAX_BUILDERS) {
+        const tilt = Math.sin(t * 2.1 + ph) * 0.08;
+        this.dummy.position.set(wx + sin * 0.30, wy + 1.04, wz + cos * 0.30);
+        this.dummy.rotation.order = "YXZ";
+        this.dummy.rotation.set(-0.48 + tilt, yaw, 0);
+        this.dummy.scale.setScalar(1.0);
+        this.dummy.updateMatrix();
+        this.clipboardMesh.setMatrixAt(clipboardSlot++, this.dummy.matrix);
+      } else if (b.role === "shovel" && shovelSlot < MAX_BUILDERS) {
+        const scoop = Math.sin(t * 3.2 + ph);
+        this.dummy.position.set(
+          wx + handRightX * 0.6 + sin * (0.26 + scoop * 0.08),
+          wy + 0.96 + scoop * 0.12,
+          wz + handRightZ * 0.6 + cos * (0.26 + scoop * 0.08),
+        );
+        this.dummy.rotation.order = "YXZ";
+        this.dummy.rotation.set(0.25 - scoop * 0.45, yaw, 0.06);
+        this.dummy.scale.setScalar(1.0);
+        this.dummy.updateMatrix();
+        this.shovelMesh.setMatrixAt(shovelSlot++, this.dummy.matrix);
+      }
     }
-    this.builderMesh.count = this.builders.length;
-    this.builderMesh.instanceMatrix.needsUpdate = true;
-    this.builderArmMesh.count = this.builders.length;
-    this.builderArmMesh.instanceMatrix.needsUpdate = true;
 
-    // Expanding water ripples on active swimming pools
+    if (this.extPeopleReady) {
+      for (const [key, mesh] of this.extBuilderMeshes) {
+        mesh.count = builderSlots.get(key) ?? 0;
+        mesh.instanceMatrix.needsUpdate = true;
+      }
+    } else {
+      this.fallbackBuilderMesh.count = fallbackBuilderSlot;
+      this.fallbackBuilderMesh.instanceMatrix.needsUpdate = true;
+    }
+
+    this.helmetMesh.count = this.builders.length;
+    this.helmetMesh.instanceMatrix.needsUpdate = true;
+    if (this.helmetMesh.instanceColor) this.helmetMesh.instanceColor.needsUpdate = true;
+    this.hammerMesh.count = hammerSlot;
+    this.hammerMesh.instanceMatrix.needsUpdate = true;
+    this.sawMesh.count = sawSlot;
+    this.sawMesh.instanceMatrix.needsUpdate = true;
+    this.clipboardMesh.count = clipboardSlot;
+    this.clipboardMesh.instanceMatrix.needsUpdate = true;
+    this.shovelMesh.count = shovelSlot;
+    this.shovelMesh.instanceMatrix.needsUpdate = true;
+
+    // 3. Expanding water ripples on active swimming pools
     let rippleIdx = 0;
     for (let i = 0; i < this.ripples.length && rippleIdx < MAX_RIPPLES; i += 1) {
       const r = this.ripples[i]!;
@@ -425,6 +699,7 @@ export class CityBackyardLifeLayer {
     this.rippleMesh.count = rippleIdx;
     this.rippleMesh.instanceMatrix.needsUpdate = true;
 
+    // 4. Grill embers & smoke
     let puffIdx = 0;
     for (let i = 0; i < this.grills.length; i += 1) {
       const g = this.grills[i]!;
@@ -459,7 +734,6 @@ export class CityBackyardLifeLayer {
     if (this.smokeMesh.instanceColor) this.smokeMesh.instanceColor.needsUpdate = true;
   }
 
-  /** 0.171: Tight 3D ray-vs-figure hit test so clicking a nearby house never hijacks the click to a backyard resident. */
   pick(camera: THREE.Camera, ndcX: number, ndcY: number, isTouch = false, _aspect = 1): { person: BackyardPerson; distance: number } | null {
     this.pickNdc.set(ndcX, ndcY);
     this.pickRay.setFromCamera(this.pickNdc, camera);
@@ -469,7 +743,7 @@ export class CityBackyardLifeLayer {
     for (const p of this.activePeople) {
       const s = p.child ? 0.72 : 1.0;
       const halfW = (isTouch ? 0.42 : 0.28) * s;
-      const height = p.kind === "pool_swim" ? 0.65 * s : p.kind === "pool_lounge" ? 0.75 * s : 1.48 * s;
+      const height = p.kind === "pool_swim" ? 0.65 * s : p.kind === "pool_lounge" ? 0.75 * s : 1.56 * s;
       const baseY = p.kind === "pool_swim" ? p.y - 0.15 : p.y;
       this.pickBox.min.set(p.x - halfW, baseY, p.z - halfW);
       this.pickBox.max.set(p.x + halfW, baseY + height, p.z + halfW);
@@ -485,16 +759,27 @@ export class CityBackyardLifeLayer {
   }
 
   dispose(): void {
-    this.peopleMesh.geometry.dispose();
-    (this.peopleMesh.material as THREE.Material).dispose();
-    this.builderMesh.geometry.dispose();
-    this.builderArmMesh.geometry.dispose();
-    (this.builderMesh.material as THREE.Material).dispose();
+    this.fallbackPeopleMesh.geometry.dispose();
+    (this.fallbackPeopleMesh.material as THREE.Material).dispose();
+    this.fallbackBuilderMesh.geometry.dispose();
+    this.helmetMesh.geometry.dispose();
+    (this.helmetMesh.material as THREE.Material).dispose();
+    this.hammerMesh.geometry.dispose();
+    this.sawMesh.geometry.dispose();
+    this.clipboardMesh.geometry.dispose();
+    this.shovelMesh.geometry.dispose();
+    (this.fallbackBuilderMesh.material as THREE.Material).dispose();
     this.emberMesh.geometry.dispose();
     (this.emberMesh.material as THREE.Material).dispose();
     this.smokeMesh.geometry.dispose();
     (this.smokeMesh.material as THREE.Material).dispose();
     this.rippleMesh.geometry.dispose();
     (this.rippleMesh.material as THREE.Material).dispose();
+    for (const m of this.extResidentIdle) m.dispose();
+    for (const m of this.extResidentSit) m.dispose();
+    for (const m of this.extBuilderMeshes.values()) m.dispose();
   }
 }
+
+// Keep unused import lint quiet if personFrameKey is used by future poses
+void personFrameKey;

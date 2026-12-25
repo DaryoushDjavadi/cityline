@@ -30,6 +30,8 @@ import { cargoIcon, upgradeIcon } from "./icons.ts";
 import type { PatchNote } from "./changelog.ts";
 import { isCompactHud, mountHudLayout, onCompactHudChange } from "./layout.ts";
 import { renderAvatarPortrait } from "../render/avatarBuilder.ts";
+import { startLoadingTicker } from "./loadingTips.ts";
+import { wireActionButton } from "./actionButton.ts";
 import { defaultAvatarForSeed, type AvatarConfig } from "./avatarConfig.ts";
 import { AvatarEditor } from "./avatarEditor.ts";
 import { cityStatTiers, SVG_STAT_CLOCK, SVG_STAT_COIN, SVG_STAT_PEOPLE } from "./cityStats.ts";
@@ -866,11 +868,28 @@ export function createHud(events: HudControls): Hud {
     createPanel.scrollIntoView({ block: "nearest", behavior: "smooth" });
     refreshMapPreview();
   };
+  let stopLobbyLoadingTicker: (() => void) | null = null;
+  let lobbyLoadingTip = lobbyLoading.querySelector<HTMLElement>(".lobby-loading-tip");
+  if (!lobbyLoadingTip) {
+    lobbyLoadingTip = document.createElement("p");
+    lobbyLoadingTip.className = "lobby-loading-tip";
+    lobbyLoading.append(lobbyLoadingTip);
+  }
   const paintLobbyLoading = (busy: boolean, message?: string, key?: string) => {
     roomsBusy = busy;
     lobby.dataset.loading = busy ? "on" : "off";
     lobbyLoading.hidden = !busy;
-    lobbyLoadingText.textContent = message || "Lädt…";
+    stopLobbyLoadingTicker?.();
+    stopLobbyLoadingTicker = null;
+    if (busy) {
+      stopLobbyLoadingTicker = startLoadingTicker((frame) => {
+        lobbyLoadingText.textContent = `Lädt · ${frame.message}`;
+        if (lobbyLoadingTip) lobbyLoadingTip.textContent = frame.tip;
+      });
+    } else {
+      lobbyLoadingText.textContent = message || "Lädt…";
+      if (lobbyLoadingTip) lobbyLoadingTip.textContent = "";
+    }
     if (busy) {
       lobbyError.hidden = true;
       lobbyError.textContent = "";
@@ -1847,100 +1866,158 @@ export function createHud(events: HudControls): Hud {
       cityGrid.replaceChildren(...cards);
     },
     showInspect(view) {
+      // 0.199: Never tear down inspector buttons mid-tap on iOS/touch — defer until pointerup.
+      if (inspector.dataset.ptrDown === "on") {
+        (inspector as unknown as { __deferredView?: InspectView }).__deferredView = view;
+        return;
+      }
+      if (!inspector.dataset.ptrWired) {
+        inspector.dataset.ptrWired = "on";
+        inspector.addEventListener("pointerdown", () => { inspector.dataset.ptrDown = "on"; });
+        const flush = () => {
+          if (inspector.dataset.ptrDown !== "on") return;
+          inspector.dataset.ptrDown = "off";
+          const deferred = (inspector as unknown as { __deferredView?: InspectView }).__deferredView;
+          if (deferred) {
+            (inspector as unknown as { __deferredView?: InspectView }).__deferredView = undefined;
+            window.setTimeout(() => {
+              if (!inspector.hidden && inspector.dataset.ptrDown !== "on") this.showInspect(deferred);
+            }, 60);
+          }
+        };
+        inspector.addEventListener("pointerup", flush);
+        inspector.addEventListener("pointercancel", flush);
+        window.addEventListener("pointerup", flush);
+      }
       inspector.hidden = false;
       document.body.dataset.inspect = "on";
       inspector.dataset.kind = view.kind;
       required("#insp-mark").innerHTML = mark(view.kind);
       required("#insp-kicker").textContent = view.kicker;
       required("#insp-title").textContent = view.title;
-      stats.replaceChildren(...view.stats.map(statCard));
-      families.replaceChildren(...view.families.map(familyCard));
-      hires.replaceChildren(...view.hires.map((hire) => hireRow(hire, () => events.onHire(hire.home, hire.slot))));
+
+      const sigCache = ((inspector as unknown as { __sigs?: Record<string, string> }).__sigs ??= {});
+      const statsSig = JSON.stringify(view.stats);
+      if (sigCache.stats !== statsSig) {
+        sigCache.stats = statsSig;
+        stats.replaceChildren(...view.stats.map(statCard));
+      }
+      const famSig = JSON.stringify(view.families);
+      if (sigCache.families !== famSig) {
+        sigCache.families = famSig;
+        families.replaceChildren(...view.families.map(familyCard));
+      }
+      const hiresSig = JSON.stringify(view.hires);
+      if (sigCache.hires !== hiresSig) {
+        sigCache.hires = hiresSig;
+        hires.replaceChildren(...view.hires.map((hire) => hireRow(hire, () => events.onHire(hire.home, hire.slot))));
+      }
       const trackRows = view.tracks ?? [];
       const trackSummary = view.tracksSummary ?? null;
       tracks.hidden = trackRows.length === 0 && !trackSummary;
-      const trackNodes: HTMLElement[] = [];
-      if (trackSummary) {
-        const sumEl = document.createElement("p");
-        sumEl.className = "insp-tracks-summary";
-        sumEl.textContent = trackRows.length === 0 ? `Alle ausgebildet · ${trackSummary}` : trackSummary;
-        trackNodes.push(sumEl);
+      const tracksSig = JSON.stringify({ trackRows, trackSummary });
+      if (sigCache.tracks !== tracksSig) {
+        sigCache.tracks = tracksSig;
+        const trackNodes: HTMLElement[] = [];
+        if (trackSummary) {
+          const sumEl = document.createElement("p");
+          sumEl.className = "insp-tracks-summary";
+          sumEl.textContent = trackRows.length === 0 ? `Alle ausgebildet · ${trackSummary}` : trackSummary;
+          trackNodes.push(sumEl);
+        }
+        for (const row of trackRows) {
+          trackNodes.push(trackRow(row, (role) => events.onTourismTrack?.(row.home, row.slot, role)));
+        }
+        tracks.replaceChildren(...trackNodes);
       }
-      for (const row of trackRows) {
-        trackNodes.push(trackRow(row, (role) => events.onTourismTrack?.(row.home, row.slot, role)));
-      }
-      tracks.replaceChildren(...trackNodes);
       let logiHost = inspector.querySelector<HTMLElement>("#insp-logistics");
       if (!logiHost) {
         logiHost = document.createElement("div");
         logiHost.id = "insp-logistics";
         stats.after(logiHost);
       }
-      const logiNodes: HTMLElement[] = [];
-      if (view.supplyLine) {
-        logiNodes.push(supplyChainBanner(view.supplyLine.text, view.supplyLine.boosted));
+      const logiSig = JSON.stringify({
+        supplyLine: view.supplyLine ?? null,
+        logistics: view.logistics ?? null,
+        truck: view.truck ?? null,
+        construction: view.construction ?? null,
+        houseUpgrades: view.houseUpgrades ?? null,
+        airportFlight: view.airportFlight ?? null,
+        mineEnter: view.mineEnter ?? null,
+        harborSea: view.harborSea ?? null,
+      });
+      if (sigCache.logi !== logiSig) {
+        sigCache.logi = logiSig;
+        const logiNodes: HTMLElement[] = [];
+        if (view.supplyLine) {
+          logiNodes.push(supplyChainBanner(view.supplyLine.text, view.supplyLine.boosted));
+        }
+        if (view.logistics) {
+          logiNodes.push(
+            logisticsDepotPanel(
+              view.logistics,
+              (act) => events.onLogistics?.(act),
+              (id) => events.onSelectTruck?.(id),
+              (cell) => events.onFocusDepot?.(cell),
+            ),
+          );
+        }
+        if (view.truck) {
+          logiNodes.push(
+            truckDetailPanel(
+              view.truck,
+              (id) => events.onFollowTruck?.(id),
+              (cell) => events.onFocusDepot?.(cell),
+            ),
+          );
+        }
+        if (view.construction) {
+          logiNodes.push(
+            constructionCompanyPanel(
+              view.construction,
+              (act) => events.onConstruction?.(act),
+              (cell) => events.onFocusCell?.(cell),
+            ),
+          );
+        }
+        if (view.houseUpgrades) {
+          logiNodes.push(
+            houseUpgradesPanel(
+              view.houseUpgrades,
+              (upg) => events.onHouseUpgrade?.(upg),
+              () => events.onSelectConstructionTool?.(),
+              (cell) => events.onFocusCell?.(cell),
+            ),
+          );
+        }
+        if (view.airportFlight) {
+          const af = view.airportFlight;
+          logiNodes.push(
+            airportFlightPanel(af.hasPark, (kind) => events.onStartPlaneFlight?.(kind, af.cell)),
+          );
+        }
+        if (view.mineEnter) {
+          const me = view.mineEnter;
+          logiNodes.push(
+            mineEnterPanel(me.summary, me.workers, () => events.onEnterMine?.(me.cell)),
+          );
+        }
+        if (view.harborSea) {
+          const hs = view.harborSea;
+          logiNodes.push(
+            harborSeaPanel(hs.boats, hs.firstBoatId, (id) => events.onSelectHarborBoat?.(id)),
+          );
+        }
+        logiHost.hidden = logiNodes.length === 0;
+        logiHost.replaceChildren(...logiNodes);
       }
-      if (view.logistics) {
-        logiNodes.push(
-          logisticsDepotPanel(
-            view.logistics,
-            (act) => events.onLogistics?.(act),
-            (id) => events.onSelectTruck?.(id),
-            (cell) => events.onFocusDepot?.(cell),
-          ),
-        );
-      }
-      if (view.truck) {
-        logiNodes.push(
-          truckDetailPanel(
-            view.truck,
-            (id) => events.onFollowTruck?.(id),
-            (cell) => events.onFocusDepot?.(cell),
-          ),
-        );
-      }
-      if (view.construction) {
-        logiNodes.push(
-          constructionCompanyPanel(
-            view.construction,
-            (act) => events.onConstruction?.(act),
-            (cell) => events.onFocusCell?.(cell),
-          ),
-        );
-      }
-      if (view.houseUpgrades) {
-        logiNodes.push(
-          houseUpgradesPanel(
-            view.houseUpgrades,
-            (upg) => events.onHouseUpgrade?.(upg),
-            () => events.onSelectConstructionTool?.(),
-            (cell) => events.onFocusCell?.(cell),
-          ),
-        );
-      }
-      if (view.airportFlight) {
-        const af = view.airportFlight;
-        logiNodes.push(
-          airportFlightPanel(af.hasPark, (kind) => events.onStartPlaneFlight?.(kind, af.cell)),
-        );
-      }
-      if (view.mineEnter) {
-        const me = view.mineEnter;
-        logiNodes.push(
-          mineEnterPanel(me.summary, me.workers, () => events.onEnterMine?.(me.cell)),
-        );
-      }
-      if (view.harborSea) {
-        const hs = view.harborSea;
-        logiNodes.push(
-          harborSeaPanel(hs.boats, hs.firstBoatId, (id) => events.onSelectHarborBoat?.(id)),
-        );
-      }
-      logiHost.hidden = logiNodes.length === 0;
-      logiHost.replaceChildren(...logiNodes);
       const deals = view.trade ?? [];
       trade.hidden = deals.length === 0;
-      trade.replaceChildren(...(deals.length === 0 ? [] : tradePanel(deals, (id) => events.onTrade(id), (reason) => events.onBlockedAction?.(reason))));
+      const tradeSig = JSON.stringify(deals);
+      if (sigCache.trade !== tradeSig) {
+        sigCache.trade = tradeSig;
+        trade.replaceChildren(...(deals.length === 0 ? [] : tradePanel(deals, (id) => events.onTrade(id), (reason) => events.onBlockedAction?.(reason))));
+      }
       note.hidden = view.note === null;
       note.textContent = view.note ?? "";
       budgetWrap.hidden = view.budget === null;
@@ -1955,6 +2032,8 @@ export function createHud(events: HudControls): Hud {
     hideInspect() {
       inspector.hidden = true;
       document.body.dataset.inspect = "off";
+      (inspector as unknown as { __deferredView?: InspectView }).__deferredView = undefined;
+      (inspector as unknown as { __sigs?: Record<string, string> }).__sigs = {};
     },
     playerName: () => name.value,
     roomName: () => room.value,
@@ -2061,7 +2140,7 @@ function tradePanel(deals: InspectTrade[], onTrade: (id: string) => void, onBloc
         button.title = reason;
         button.addEventListener("click", () => onBlocked?.(`${deal.name}: ${reason}`));
       } else {
-        button.addEventListener("click", () => onTrade(deal.id));
+        wireActionButton(button, `trade:${deal.id}`, () => onTrade(deal.id));
       }
       button.setAttribute("aria-label", `${side === "import" ? "Kaufen" : "Verkaufen"}: ${deal.name} für ${deal.price}`);
       row.append(copy, button);
@@ -2103,7 +2182,7 @@ function constructionCompanyPanel(
   hireBtn.dataset.action = "hire-worker";
   hireBtn.textContent = info.workers >= info.maxWorkers ? `Alle ${info.maxWorkers} Arbeiter besetzt` : `+ Bauarbeiter (${info.hireCost} €)`;
   hireBtn.disabled = !info.canHire;
-  hireBtn.addEventListener("click", () => onAction("hire"));
+  wireActionButton(hireBtn, "logistics:hire", () => onAction("hire"));
 
   const fireBtn = document.createElement("button");
   fireBtn.type = "button";
@@ -2252,7 +2331,7 @@ function houseUpgradesPanel(
         btn.setAttribute("aria-disabled", "true");
         if (row.disabledReason) btn.title = row.disabledReason;
       }
-      btn.addEventListener("click", () => onUpgrade(row.id));
+      wireActionButton(btn, `house-upgrade:${row.id}`, () => onUpgrade(row.id));
       el.append(btn);
     }
     list.append(el);
@@ -2392,7 +2471,7 @@ function hireRow(hire: InspectHire, onHire: () => void): HTMLElement {
   const button = document.createElement("button");
   button.type = "button";
   button.textContent = "Anstellen";
-  button.addEventListener("click", onHire);
+  wireActionButton(button, `hire:${hire.home}:${hire.slot}`, onHire);
   row.append(copy, button);
   return row;
 }
@@ -2420,7 +2499,7 @@ function trackRow(track: InspectTrack, onTrack: (role: "janitor" | "artist" | "m
     button.type = "button";
     button.textContent = role.label;
     button.className = track.role === role.id ? "on" : "";
-    button.addEventListener("click", () => onTrack(role.id));
+    wireActionButton(button, `track:${track.home}:${track.slot}:${role.id}`, () => onTrack(role.id));
     actions.append(button);
   }
   row.append(copy, actions);

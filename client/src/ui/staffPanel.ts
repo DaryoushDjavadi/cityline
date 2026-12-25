@@ -29,6 +29,8 @@ import {
 } from "../../../shared/src/index.ts";
 import type { Cue } from "../audio/sfx.ts";
 import { parkDockIcon, toolIcon } from "./icons.ts";
+import { setStableHtml } from "./stableHtml.ts";
+import { syncActionButtonVisual, triggerActionWithProgress } from "./actionButton.ts";
 
 const euro = new Intl.NumberFormat("de-DE");
 const KIND: Record<string, string> = { wunsch: "Wunsch", lob: "Lob", status: "Status" };
@@ -64,8 +66,23 @@ export class StaffPanel {
     this.el.hidden = true;
     this.el.setAttribute("aria-label", "Personal");
     this.el.lang = "de";
+    this.el.addEventListener("pointerdown", () => { this.pointerDown = true; });
+    const release = () => {
+      if (!this.pointerDown) return;
+      this.pointerDown = false;
+      if (this.deferredRender) {
+        const d = this.deferredRender;
+        this.deferredRender = null;
+        this.render(d.zoo, d.funds, d.city);
+      }
+    };
+    this.el.addEventListener("pointerup", release);
+    this.el.addEventListener("pointercancel", release);
+    window.addEventListener("pointerup", release);
     this.el.addEventListener("click", (event) => this.onClick(event));
   }
+  private pointerDown = false;
+  private deferredRender: { zoo: ZooState; funds: number; city?: CityState | null } | null = null;
 
   show(zoo: ZooState, funds: number, city?: CityState | null): void {
     this.open = true;
@@ -108,6 +125,10 @@ export class StaffPanel {
 
   render(zoo: ZooState, funds: number, city?: CityState | null): void {
     if (city !== undefined) this.city = city ?? null;
+    if (this.pointerDown) {
+      this.deferredRender = { zoo, funds, city };
+      return;
+    }
     const crew = this.crew(zoo);
     const person = this.pick(zoo);
     const report = parkReport(zoo, this.hooks.tick());
@@ -128,7 +149,11 @@ export class StaffPanel {
     const scroll = this.el.querySelector<HTMLElement>(".stf-body")?.scrollTop ?? 0;
     if (html === this.lastHtml) return;
     this.lastHtml = html;
-    this.el.innerHTML = html;
+    setStableHtml(this.el, html, (h) => h);
+    for (const btn of this.el.querySelectorAll<HTMLButtonElement>(".stf-hire-btn, [data-act='stf-train']")) {
+      const k = `stf:${btn.dataset.act ?? ""}:${btn.dataset.kind ?? btn.dataset.role ?? ""}:${btn.dataset.name ?? ""}`;
+      syncActionButtonVisual(btn, k);
+    }
     const body = this.el.querySelector<HTMLElement>(".stf-body");
     if (body) body.scrollTop = scroll;
   }
@@ -252,9 +277,14 @@ export class StaffPanel {
       return;
     }
     if (act === "stf-train" && role && name) {
-      this.hooks.command({ op: "strain", role, name });
-      this.confirmFire = false;
-      this.hooks.sound("place");
+      const btn = target instanceof HTMLButtonElement ? target : null;
+      const run = () => {
+        this.hooks.command({ op: "strain", role, name });
+        this.confirmFire = false;
+        this.hooks.sound("place");
+      };
+      if (btn) triggerActionWithProgress(btn, `stf:stf-train:${role}:${name}`, run);
+      else run();
       return;
     }
     if (act === "stf-fire-ask") {
@@ -265,17 +295,31 @@ export class StaffPanel {
       return;
     }
     if (act === "stf-hire-janitor") {
-      const city = this.city;
-      const zoo = this.zoo;
-      if (city && zoo) {
-        const action = hireAction(city, "janitor", zoo.janitors ?? 0, JANITOR.max, this.hooks.tick());
-        if (action.kind === "post") this.hooks.postJob("janitor");
-        else this.hooks.hireJanitor();
-      } else this.hooks.hireJanitor();
+      const btn = target instanceof HTMLButtonElement ? target : null;
+      const run = () => {
+        const city = this.city;
+        const zoo = this.zoo;
+        if (city && zoo) {
+          const action = hireAction(city, "janitor", zoo.janitors ?? 0, JANITOR.max, this.hooks.tick());
+          if (action.kind === "post") this.hooks.postJob("janitor");
+          else this.hooks.hireJanitor();
+        } else this.hooks.hireJanitor();
+      };
+      if (btn) triggerActionWithProgress(btn, "stf:stf-hire-janitor::", run);
+      else run();
       return;
     }
+
     if (act === "stf-hire-ranger") return;
     if (act === "stf-hire-mech") {
+      const btn = target instanceof HTMLButtonElement ? target : null;
+      if (btn) {
+        triggerActionWithProgress(btn, "stf:stf-hire-mech::", () => {
+          this.hooks.command({ op: "mech", hire: true });
+          this.hooks.sound("place");
+        });
+        return;
+      }
       this.hooks.command({ op: "mech", hire: true });
       this.hooks.sound("place");
       return;
