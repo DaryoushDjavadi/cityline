@@ -50,6 +50,8 @@ import { orbitSens, panSens, viewClimate, zoomSens } from "../game/devPrefs.ts";
 import { FlatLayer } from "./flatLayer.ts";
 import { StaffLayer } from "./staffLayer.ts";
 import { ParkBrawlLayer, type ParkBrawlInfo } from "./parkBrawlLayer.ts";
+import { ParkBrawlFightRenderer } from "./parkBrawlFight.ts";
+import type { BrawlMatchState, BrawlSide } from "../../../shared/src/brawl.ts";
 import { RideCareLayer } from "./rideCareLayer.ts";
 import {
   externalPeopleAnimated,
@@ -349,6 +351,8 @@ export class ParkScene {
   /** Litter on the paths, janitors, entertainers (drawn from the sim state). */
   readonly staff: StaffLayer;
   readonly brawls = new ParkBrawlLayer();
+  private readonly brawlFight = new ParkBrawlFightRenderer();
+  private brawlFightState: { match: BrawlMatchState; localSide: BrawlSide } | null = null;
   /** Fotopunkt cameras, breakdown signs, Schaufütterung signs and working mechanics. */
   readonly care: RideCareLayer;
   /** Gäste anklicken: the chosen walker (crowd id) and its ring. */
@@ -578,6 +582,7 @@ export class ParkScene {
     this.staff = new StaffLayer(this.scene, this.material, low);
     this.care = new RideCareLayer(this.scene, this.material, low);
     this.scene.add(this.brawls.group);
+    this.scene.add(this.brawlFight.group);
     // Trains pulling in tell the crowd: riders get off, the next ones in line board.
     this.crowd.external = true;
     this.coasters.onDock = (id) => this.dockEvents.push(...this.crowd.dock(id).events);
@@ -1562,6 +1567,46 @@ export class ParkScene {
     return this.brawls.activePoliceCallCount();
   }
 
+  getBrawl(brawlId: number): ParkBrawlInfo | null {
+    return this.brawls.getBrawl(brawlId);
+  }
+
+  /** 0.177: Enter First-Person Park-Prügelei fight mode at the given brawl spot. */
+  startBrawlFight(match: BrawlMatchState, localSide: BrawlSide): void {
+    this.brawlFightState = { match, localSide };
+    this.brawls.setHiddenBrawl(match.brawlId);
+    const local = match.fighters[localSide];
+    const opp = match.fighters[localSide === "A" ? "B" : "A"];
+    this.brawlFight.start({
+      x: match.x,
+      z: match.z,
+      localSide,
+      localShirt: local.shirtColor,
+      oppShirt: opp.shirtColor,
+      camera: this.camera,
+      camTarget: this.target,
+    });
+  }
+
+  /** 0.177: Keep the 3D fight renderer synced with the latest match state (Solo or Multiplayer). */
+  setBrawlFightState(match: BrawlMatchState, localSide: BrawlSide): void {
+    this.brawlFightState = { match, localSide };
+  }
+
+  /** 0.177: Exit First-Person fight mode and restore normal park camera. */
+  stopBrawlFight(clearBrawlId?: number): void {
+    this.brawlFightState = null;
+    this.brawlFight.stop();
+    this.brawls.setHiddenBrawl(null);
+    if (typeof clearBrawlId === "number") {
+      this.brawls.calmBrawl(clearBrawlId, this.crowd.walkers);
+    }
+  }
+
+  isBrawlFighting(): boolean {
+    return this.brawlFight.isActive();
+  }
+
   /** World position (x/z) of a visitor, for the follow camera. */
   guestWorld(id: number): { x: number; z: number } | null {
     const walker = this.guestById(id);
@@ -1671,7 +1716,9 @@ export class ParkScene {
     this.syncFlatRiders();
     this.care.update(frameDt, this.camera, (id) => this.coasters.trainS(id));
     this.fly(dt);
-    if (this.riding) this.rideCamera(dt);
+    if (this.brawlFightState && this.brawlFight.isActive()) {
+      this.brawlFight.update(frameDt, this.brawlFightState.match, this.brawlFightState.localSide, this.camera);
+    } else if (this.riding) this.rideCamera(dt);
     else if (this.walking) this.walkCamera();
     else this.placeCamera();
     // After the camera for this frame, so scale and UI-clamp match what is drawn.
@@ -2468,6 +2515,8 @@ export class ParkScene {
     this.care.dispose();
     this.scene.remove(this.brawls.group);
     this.brawls.dispose();
+    this.scene.remove(this.brawlFight.group);
+    this.brawlFight.dispose();
     for (const texture of this.glyphs.values()) texture.dispose();
     this.glyphs.clear();
     this.renderer.dispose();

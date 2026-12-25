@@ -40,3 +40,4 @@ export * from "./saveGuard.ts";
 export * from "./monorail.ts";
 export * from "./police.ts";
 export * from "./wildlife.ts";
+export * from "./brawl.ts";

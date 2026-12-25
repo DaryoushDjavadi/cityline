@@ -135,6 +135,17 @@ import { isCompactHud } from "./layout.ts";
 import { setStableHtml } from "./stableHtml.ts";
 import { updateRideAudio } from "../audio/sfx.ts";
 import { openDevMenu } from "./devMenu.ts";
+import { BrawlOverlay, type BrawlChoiceInfo } from "./brawlOverlay.ts";
+import {
+  applyBrawlAction,
+  createBrawlMatch,
+  forfeitBrawlFighter,
+  stepBrawlMatch,
+  type BrawlAction,
+  type BrawlMatchState,
+  type BrawlSide,
+  type BrawlSnapshot,
+} from "../../../shared/src/brawl.ts";
 
 export interface ParkHooks {
   command: (op: ZooOp) => void;
@@ -163,6 +174,12 @@ export interface ParkHooks {
   /** Same Schieben/Drehen modes as the city HUD. */
   togglePan: () => void;
   toggleOrbit: () => void;
+  /** 0.177: Multiplayer Park-Prügelei PvP sync hooks (optional in singleplayer). */
+  isMulti?: () => boolean;
+  localPlayer?: () => { id: string; name: string };
+  brawlJoin?: (payload: { brawlId: number; x: number; z: number }) => void;
+  brawlAction?: (action: BrawlAction) => void;
+  brawlLeave?: () => void;
 }
 
 /** 0.138: facing names for the ↻ button (0 = toward +y, the gate side). */
@@ -342,6 +359,12 @@ export class ParkView {
   readonly ridePanel: RidePanel;
   /** Gäste anklicken: the guest window and the follow camera. */
   readonly guestPanel: GuestPanel;
+  private readonly brawlUi: BrawlOverlay;
+  private brawlMatch: BrawlMatchState | null = null;
+  private brawlLocalSide: BrawlSide = "A";
+  private brawlNetMode = false;
+  private brawlLastSfxSeq = 0;
+  private brawlRemoteSnap: BrawlSnapshot | null = null;
   /** Preferred station direction (R turns); the ghost picks the first that fits. */
   private stationDir = 0;
   /** 0.138: facing for the next stand/bench/flat ride (null = automatically toward the path). */
@@ -523,6 +546,38 @@ export class ParkView {
         this.endGuestEgo();
         this.scene?.selectGuest(-1);
       },
+    });
+    this.brawlUi = new BrawlOverlay(this.overlay, {
+      onCalm: (brawlId) => {
+        if (!this.scene) return;
+        if (this.scene.calmBrawl(brawlId)) {
+          this.showBrawlNotice("Streit geschlichtet – die Besucher beruhigen sich.");
+          this.hooks.onParkPoliceCalls?.(this.scene.activeParkPoliceCalls());
+        }
+      },
+      onPolice: (brawlId) => {
+        if (!this.scene || !this.city) return;
+        const cap = policeCapacity(this.city);
+        if (cap.stations === 0) {
+          this.showBrawlNotice("Keine Polizeiwache in der Stadt – baue zuerst eine Polizeiwache.");
+          this.hooks.onParkPoliceCalls?.(1);
+          return;
+        }
+        const status = this.hooks.policeStatus?.();
+        const used = (status?.activeAccidents ?? 0) + (status?.activeParkCalls ?? 0);
+        if (used >= cap.totalUnits) {
+          this.showBrawlNotice("Polizei überlastet – alle Streifen sind im Einsatz.");
+          return;
+        }
+        if (this.scene.dispatchPoliceToBrawl(brawlId)) {
+          this.showBrawlNotice("Stadt-Polizei gerufen – Einsatzkraft eilt in den Park!");
+          this.hooks.onParkPoliceCalls?.(this.scene.activeParkPoliceCalls());
+        }
+      },
+      onFight: (info) => this.startBrawlMinigame(info),
+      onAction: (action) => this.handleBrawlInput(action),
+      onExit: () => this.exitBrawlMinigame(),
+      onJoinRemotePvP: (snap) => this.joinRemotePvPBrawl(snap),
     });
     this.walk = new WalkMode({
       eye: WALK_EYE,
@@ -773,6 +828,207 @@ export class ParkView {
 
   // ------------------------------------------------------------ gate panel (city)
 
+  // ------------------------------------------------------------ 0.177 Park-Prügelei & Multiplayer PvP
+
+  private openBrawlChoice(info: { id: number; x: number; z: number; participantIds: number[]; policeDispatched: boolean; policeArrived: boolean }): void {
+    const cap = this.city ? policeCapacity(this.city) : { stations: 0, totalUnits: 0 };
+    const pStat = this.hooks.policeStatus?.();
+    const usedUnits = (pStat?.activeAccidents ?? 0) + (pStat?.activeParkCalls ?? 0);
+    const remote = this.brawlRemoteSnap;
+    const meId = this.hooks.localPlayer?.().id ?? "";
+    const pvpJoinable = Boolean(
+      this.hooks.isMulti?.()
+      && remote
+      && remote.phase !== "finished"
+      && remote.fighters.B.playerId === null
+      && remote.fighters.A.playerId !== meId,
+    );
+    this.brawlUi.showChoice({
+      brawlId: info.id,
+      x: info.x,
+      z: info.z,
+      participants: info.participantIds.length,
+      hasPoliceStation: cap.stations > 0,
+      policeOverloaded: cap.stations > 0 && usedUnits >= cap.totalUnits && !info.policeDispatched,
+      policeDispatched: info.policeDispatched,
+      policeArrived: info.policeArrived,
+      pvpJoinable,
+      pvpHostName: pvpJoinable ? remote?.fighters.A.name : undefined,
+    });
+  }
+
+  private startBrawlMinigame(info: BrawlChoiceInfo): void {
+    if (!this.scene) return;
+    this.walk.exit();
+    this.stopRide();
+    this.guestPanel.hide();
+    this.ridePanel.hide();
+    this.hooks.closeHabitat();
+    this.setTool(null);
+
+    const isMulti = Boolean(this.hooks.isMulti?.());
+    const me = this.hooks.localPlayer?.() ?? { id: "", name: "Du" };
+    this.brawlNetMode = isMulti;
+    this.brawlLocalSide = info.pvpJoinable ? "B" : "A";
+    this.brawlLastSfxSeq = 0;
+
+    if (isMulti && this.hooks.brawlJoin) {
+      const match = createBrawlMatch({
+        brawlId: info.brawlId,
+        x: info.x,
+        z: info.z,
+        playerAId: info.pvpJoinable ? (this.brawlRemoteSnap?.fighters.A.playerId ?? "host") : me.id,
+        playerAName: info.pvpJoinable ? (this.brawlRemoteSnap?.fighters.A.name ?? "Freund") : me.name,
+        playerBId: info.pvpJoinable ? me.id : null,
+        playerBName: info.pvpJoinable ? me.name : "Park-Raufbold",
+      });
+      this.brawlMatch = match;
+      this.scene.startBrawlFight(match, this.brawlLocalSide);
+      this.brawlUi.showFight();
+      this.overlay.classList.add("brawl-fight-on");
+      this.hooks.sound("bell");
+      this.hooks.brawlJoin({ brawlId: info.brawlId, x: info.x, z: info.z });
+      return;
+    }
+
+    const match = createBrawlMatch({
+      brawlId: info.brawlId,
+      x: info.x,
+      z: info.z,
+      playerAId: "local",
+      playerAName: me.name || "Du",
+      playerBId: null,
+      playerBName: "Park-Raufbold",
+    });
+    this.brawlMatch = match;
+    this.scene.startBrawlFight(match, "A");
+    this.brawlUi.showFight();
+    this.overlay.classList.add("brawl-fight-on");
+    this.hooks.sound("bell");
+  }
+
+  private handleBrawlInput(action: BrawlAction): void {
+    if (!this.brawlMatch || this.brawlMatch.phase === "finished") return;
+    if (action === "dodgeL" || action === "dodgeR") this.hooks.sound("whoosh");
+    if (this.brawlNetMode && this.hooks.brawlAction) {
+      this.hooks.brawlAction(action);
+      return;
+    }
+    applyBrawlAction(this.brawlMatch, this.brawlLocalSide, action);
+  }
+
+  private stepActiveBrawl(dt: number): void {
+    if (!this.brawlMatch || !this.scene) return;
+    if (!this.brawlNetMode) {
+      stepBrawlMatch(this.brawlMatch, dt);
+    }
+    this.playBrawlEventSfx(this.brawlMatch);
+    this.scene.setBrawlFightState(this.brawlMatch, this.brawlLocalSide);
+    this.brawlUi.updateFight(this.brawlMatch, this.brawlLocalSide, dt);
+  }
+
+  private playBrawlEventSfx(match: BrawlMatchState): void {
+    const ev = match.lastEvent;
+    if (!ev || ev.seq === this.brawlLastSfxSeq) return;
+    this.brawlLastSfxSeq = ev.seq;
+    if (ev.kind === "hit") this.hooks.sound("punch");
+    else if (ev.kind === "heavyHit" || ev.kind === "counterHit" || ev.kind === "guardBreak") this.hooks.sound("heavyPunch");
+    else if (ev.kind === "block") this.hooks.sound("block");
+    else if (ev.kind === "perfectDodge") this.hooks.sound("whoosh");
+    else if (ev.kind === "ko") {
+      this.hooks.sound("heavyPunch");
+      this.hooks.sound("bell");
+    }
+  }
+
+  private exitBrawlMinigame(silent = false): void {
+    const prev = this.brawlMatch;
+    if (!prev) return;
+    const brawlId = prev.brawlId;
+    if (this.brawlNetMode && this.hooks.brawlLeave) {
+      this.hooks.brawlLeave();
+    } else if (prev.phase !== "finished") {
+      forfeitBrawlFighter(prev, this.brawlLocalSide);
+    }
+    this.brawlMatch = null;
+    this.brawlNetMode = false;
+    this.brawlUi.hideFight();
+    this.overlay.classList.remove("brawl-fight-on");
+    this.scene?.stopBrawlFight(brawlId);
+    if (!silent) {
+      this.showBrawlNotice("Streit im Park beendet – alle Besucher beruhigen sich.");
+    }
+  }
+
+  /** 0.177: Called by Game.ts when a multiplayer "brawlState" arrives from the server. */
+  receiveNetBrawl(snap: BrawlSnapshot | null): void {
+    this.brawlRemoteSnap = snap;
+    const me = this.hooks.localPlayer?.() ?? { id: "", name: "Du" };
+    if (!snap) {
+      this.brawlUi.setRemoteInvite(null);
+      if (this.brawlMatch && this.brawlNetMode) {
+        this.exitBrawlMinigame(true);
+      }
+      return;
+    }
+
+    const mySide: BrawlSide | null =
+      snap.fighters.A.playerId === me.id ? "A"
+      : snap.fighters.B.playerId === me.id ? "B"
+      : null;
+
+    if (mySide) {
+      this.brawlUi.setRemoteInvite(null);
+      const match: BrawlMatchState = {
+        ...snap,
+        fighters: { A: { ...snap.fighters.A }, B: { ...snap.fighters.B } },
+        lastEvent: snap.lastEvent ? { ...snap.lastEvent } : null,
+        aiTimer: 0,
+      };
+      this.brawlLocalSide = mySide;
+      this.brawlNetMode = true;
+      const wasActive = this.brawlMatch !== null;
+      this.brawlMatch = match;
+      if (this.scene) {
+        if (!wasActive) {
+          this.scene.startBrawlFight(match, mySide);
+          this.brawlUi.showFight();
+          this.overlay.classList.add("brawl-fight-on");
+          this.hooks.sound("bell");
+        } else {
+          this.scene.setBrawlFightState(match, mySide);
+        }
+        this.playBrawlEventSfx(match);
+        this.brawlUi.updateFight(match, mySide, 0.05);
+      }
+      return;
+    }
+
+    if (snap.phase !== "finished" && snap.fighters.B.playerId === null && snap.fighters.A.playerId) {
+      this.brawlUi.setRemoteInvite(snap);
+    } else {
+      this.brawlUi.setRemoteInvite(null);
+    }
+  }
+
+  private joinRemotePvPBrawl(snap: BrawlSnapshot): void {
+    if (!this.city) return;
+    if (!this.scene) this.open();
+    if (!this.scene) return;
+    this.startBrawlMinigame({
+      brawlId: snap.brawlId,
+      x: snap.x,
+      z: snap.z,
+      participants: 2,
+      hasPoliceStation: false,
+      policeOverloaded: false,
+      policeDispatched: false,
+      policeArrived: false,
+      pvpJoinable: true,
+      pvpHostName: snap.fighters.A.name,
+    });
+  }
+
   private showBrawlNotice(text: string): void {
     const el = this.overlay.querySelector<HTMLElement>(".pk-hint") ?? this.overlay.querySelector<HTMLElement>(".pk-info-text");
     if (el) el.textContent = text;
@@ -854,6 +1110,8 @@ export class ParkView {
     this.clearWalkHold();
     this.walkMenu.hide();
     this.cancelWalkStart();
+    this.exitBrawlMinigame(true);
+    this.brawlUi.hideChoice();
     this.walk.exit();
     this.stopRide();
     this.ridePanel.hide();
@@ -1033,11 +1291,15 @@ export class ParkView {
       }
     }
     const speed = 40 * dt;
-    const arrows = !this.ridePanel.editing;
-    if (this.keys.has("KeyW") || (arrows && this.keys.has("ArrowUp"))) scene.pan(0, speed * 8);
-    if (this.keys.has("KeyS") || (arrows && this.keys.has("ArrowDown"))) scene.pan(0, -speed * 8);
-    if (this.keys.has("KeyA") || (arrows && this.keys.has("ArrowLeft"))) scene.pan(speed * 8, 0);
-    if (this.keys.has("KeyD") || (arrows && this.keys.has("ArrowRight"))) scene.pan(-speed * 8, 0);
+    if (!this.brawlMatch) {
+      const arrows = !this.ridePanel.editing;
+      if (this.keys.has("KeyW") || (arrows && this.keys.has("ArrowUp"))) scene.pan(0, speed * 8);
+      if (this.keys.has("KeyS") || (arrows && this.keys.has("ArrowDown"))) scene.pan(0, -speed * 8);
+      if (this.keys.has("KeyA") || (arrows && this.keys.has("ArrowLeft"))) scene.pan(speed * 8, 0);
+      if (this.keys.has("KeyD") || (arrows && this.keys.has("ArrowRight"))) scene.pan(-speed * 8, 0);
+    } else {
+      this.stepActiveBrawl(dt);
+    }
     const events = scene.frame(dt, this.want(zoo?.visitors ?? 0), simDt);
     for (const event of events) this.onCrowd(event);
     // 0.137: coaster sounds (chain lift, rolling, wind, brakes, very quiet cheer); silent while paused.
@@ -1610,11 +1872,10 @@ export class ParkView {
     if (!this.hooks.build()) {
       const brawlHit = scene.pickBrawl(clientX, clientY);
       if (brawlHit && brawlHit.participantIds.length > 0) {
-        const lead = brawlHit.participantIds[0]!;
         this.ridePanel.hide();
         this.hooks.closeHabitat();
-        scene.selectGuest(lead);
-        this.guestPanel.show(lead);
+        this.guestPanel.hide();
+        this.openBrawlChoice(brawlHit);
         this.hooks.sound("click");
         return;
       }
@@ -2185,12 +2446,11 @@ export class ParkView {
       this.hooks.sound("click");
       const info = this.scene?.triggerTestBrawl();
       if (info && info.participantIds.length > 0) {
-        const lead = info.participantIds[0]!;
         this.ridePanel.hide();
         this.hooks.closeHabitat();
-        this.scene?.selectGuest(lead);
-        this.guestPanel.show(lead);
-        this.showBrawlNotice("Streit im Park! Klicke auf Schlichten oder Polizei rufen.");
+        this.guestPanel.hide();
+        this.openBrawlChoice(info);
+        this.showBrawlNotice("Streit im Park! Schlichten, Polizei rufen oder selbst kämpfen!");
       } else {
         this.showBrawlNotice("Kein begehbarer Weg im Park – baue zuerst Wege für Besucher.");
       }

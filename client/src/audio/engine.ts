@@ -292,6 +292,11 @@ class Engine {
       case "plane": this.flyover(now); break;
       case "honk": this.honk(now, 0.55); this.honk(now + 0.3, 0.45); break;
       case "splash": this.splash(now); break;
+      case "punch": this.brawlPunch(now, false); break;
+      case "heavyPunch": this.brawlPunch(now, true); break;
+      case "block": this.brawlBlock(now); break;
+      case "whoosh": this.brawlWhoosh(now); break;
+      case "bell": this.brawlBell(now); break;
     }
   }
 
@@ -828,6 +833,102 @@ class Engine {
     src.connect(filt).connect(gain).connect(this.uiBus);
     src.start(at);
     src.stop(at + dur + 0.02);
+  }
+
+  /** 0.177: Punchy thud + crisp slap for Park-Prügelei jab & heavy hits. */
+  private brawlPunch(at: number, heavy: boolean): void {
+    const ctx = this.ctx;
+    // Low body thump
+    const osc = ctx.createOscillator();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(heavy ? 145 : 185, at);
+    osc.frequency.exponentialRampToValueAtTime(heavy ? 36 : 52, at + (heavy ? 0.19 : 0.12));
+    const amp = ctx.createGain();
+    amp.gain.setValueAtTime(heavy ? 0.28 : 0.19, at);
+    amp.gain.exponentialRampToValueAtTime(0.001, at + (heavy ? 0.21 : 0.13));
+    osc.connect(amp).connect(this.uiBus);
+    osc.start(at);
+    osc.stop(at + (heavy ? 0.23 : 0.15));
+
+    // Impact noise crack
+    const dur = heavy ? 0.14 : 0.085;
+    const len = Math.floor(ctx.sampleRate * dur);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i += 1) {
+      data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.2);
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const filt = ctx.createBiquadFilter();
+    filt.type = "bandpass";
+    filt.frequency.value = heavy ? 900 : 1400;
+    filt.Q.value = 0.9;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(heavy ? 0.2 : 0.13, at);
+    g.gain.exponentialRampToValueAtTime(0.001, at + dur);
+    src.connect(filt).connect(g).connect(this.uiBus);
+    src.start(at);
+    src.stop(at + dur + 0.01);
+  }
+
+  /** 0.177: Dull padded guard thud when blocking a strike. */
+  private brawlBlock(at: number): void {
+    const ctx = this.ctx;
+    const osc = ctx.createOscillator();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(115, at);
+    osc.frequency.exponentialRampToValueAtTime(48, at + 0.09);
+    const amp = ctx.createGain();
+    amp.gain.setValueAtTime(0.18, at);
+    amp.gain.exponentialRampToValueAtTime(0.001, at + 0.11);
+    osc.connect(amp).connect(this.uiBus);
+    osc.start(at);
+    osc.stop(at + 0.12);
+  }
+
+  /** 0.177: Fast air whoosh for dodge & whiffed swings. */
+  private brawlWhoosh(at: number): void {
+    const ctx = this.ctx;
+    const dur = 0.18;
+    const len = Math.floor(ctx.sampleRate * dur);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i += 1) {
+      const t = i / len;
+      data[i] = (Math.random() * 2 - 1) * Math.sin(t * Math.PI);
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const filt = ctx.createBiquadFilter();
+    filt.type = "bandpass";
+    filt.frequency.setValueAtTime(450, at);
+    filt.frequency.exponentialRampToValueAtTime(1600, at + dur * 0.45);
+    filt.frequency.exponentialRampToValueAtTime(380, at + dur);
+    filt.Q.value = 1.4;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.001, at);
+    g.gain.linearRampToValueAtTime(0.11, at + dur * 0.35);
+    g.gain.exponentialRampToValueAtTime(0.001, at + dur);
+    src.connect(filt).connect(g).connect(this.uiBus);
+    src.start(at);
+    src.stop(at + dur + 0.02);
+  }
+
+  /** 0.177: Classic metallic ring bell for fight start & K.O.! */
+  private brawlBell(at: number): void {
+    const ctx = this.ctx;
+    for (const [freq, level, decay] of [[1046, 0.14, 0.65], [1568, 0.08, 0.5], [2489, 0.05, 0.35]] as const) {
+      const osc = ctx.createOscillator();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(freq, at);
+      const amp = ctx.createGain();
+      amp.gain.setValueAtTime(level, at);
+      amp.gain.exponentialRampToValueAtTime(0.0008, at + decay);
+      osc.connect(amp).connect(this.uiBus);
+      osc.start(at);
+      osc.stop(at + decay + 0.02);
+    }
   }
 
     private honk(at: number, level: number): void {

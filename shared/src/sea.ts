@@ -203,6 +203,91 @@ export function waterCellAt(city: CityState, x: number, z: number): number {
   return city.terrain[index] === WATER ? index : -1;
 }
 
+/** World center of a grid cell. */
+function waterCellWorld(city: CityState, index: number): { x: number; z: number } {
+  const cx = index % city.width;
+  const cy = (index / city.width) | 0;
+  return {
+    x: (cx + 0.5 - city.width / 2) * CELL_SIZE,
+    z: (cy + 0.5 - city.height / 2) * CELL_SIZE,
+  };
+}
+
+/** Find the nearest WATER cell around grid coords (cx, cy) within maxRadius cells, or -1. */
+export function nearestWaterCell(city: CityState, cx: number, cy: number, maxRadius: number): number {
+  const baseX = Math.max(0, Math.min(city.width - 1, cx));
+  const baseY = Math.max(0, Math.min(city.height - 1, cy));
+  const direct = baseY * city.width + baseX;
+  if (city.terrain[direct] === WATER) return direct;
+  let best = -1;
+  let bestDist2 = Infinity;
+  for (let r = 1; r <= maxRadius; r += 1) {
+    for (let dy = -r; dy <= r; dy += 1) {
+      for (let dx = -r; dx <= r; dx += 1) {
+        if (Math.abs(dx) !== r && Math.abs(dy) !== r) continue;
+        const nx = baseX + dx;
+        const ny = baseY + dy;
+        if (nx < 0 || ny < 0 || nx >= city.width || ny >= city.height) continue;
+        const idx = ny * city.width + nx;
+        if (city.terrain[idx] !== WATER) continue;
+        const d2 = (nx - cx) * (nx - cx) + (ny - cy) * (ny - cy);
+        if (d2 < bestDist2) {
+          bestDist2 = d2;
+          best = idx;
+        }
+      }
+    }
+    if (best >= 0) return best;
+  }
+  return -1;
+}
+
+/**
+ * 0.177: Resolve a water tap target for research boat movement.
+ * - Direct WATER cell inside the 64×64 grid -> exact (x, z).
+ * - Outside the 64×64 grid (visible open sea beyond the map border) -> clamped to the nearest WATER edge cell.
+ * - Just across the shoreline/harbor rim (within 0.65 cells of a WATER cell) -> snapped to that WATER cell.
+ * - Real land tap inside the map -> null (closes the boat panel so normal inspect works).
+ */
+export function clampSeaTarget(city: CityState, x: number, z: number): { x: number; z: number; cell: number; clamped: boolean } | null {
+  const fx = x / CELL_SIZE + city.width / 2;
+  const fy = z / CELL_SIZE + city.height / 2;
+  const cx = Math.floor(fx);
+  const cy = Math.floor(fy);
+  const outside = cx < 0 || cy < 0 || cx >= city.width || cy >= city.height;
+  if (!outside) {
+    const idx = cy * city.width + cx;
+    if (city.terrain[idx] === WATER) return { x, z, cell: idx, clamped: false };
+    // Allow slight shoreline/pier tolerance (0.65 cell from an adjacent WATER cell center)
+    let best = -1;
+    let bestDist = Infinity;
+    for (let dy = -1; dy <= 1; dy += 1) {
+      for (let dx = -1; dx <= 1; dx += 1) {
+        if (dx === 0 && dy === 0) continue;
+        const nx = cx + dx;
+        const ny = cy + dy;
+        if (nx < 0 || ny < 0 || nx >= city.width || ny >= city.height) continue;
+        const nIdx = ny * city.width + nx;
+        if (city.terrain[nIdx] !== WATER) continue;
+        const d = Math.hypot(fx - (nx + 0.5), fy - (ny + 0.5));
+        if (d <= 0.95 && d < bestDist) {
+          bestDist = d;
+          best = nIdx;
+        }
+      }
+    }
+    if (best >= 0) {
+      const pos = waterCellWorld(city, best);
+      return { x: pos.x, z: pos.z, cell: best, clamped: true };
+    }
+    return null;
+  }
+  const edge = nearestWaterCell(city, cx, cy, 10);
+  if (edge < 0) return null;
+  const pos = waterCellWorld(city, edge);
+  return { x: pos.x, z: pos.z, cell: edge, clamped: true };
+}
+
 /** Straight segment stays on water (sampled every 2.5 units, with a little side clearance). */
 export function clearWater(city: CityState, x0: number, z0: number, x1: number, z1: number): boolean {
   const len = Math.hypot(x1 - x0, z1 - z0);
@@ -220,10 +305,27 @@ export function clearWater(city: CityState, x0: number, z0: number, x1: number, 
 
 /** Water path from a world point to a world point: BFS over water cells, then string-pulled. Null = unreachable. */
 export function waterPath(city: CityState, fromX: number, fromZ: number, toX: number, toZ: number): number[] | null {
-  const start = waterCellAt(city, fromX, fromZ);
-  const goal = waterCellAt(city, toX, toZ);
+  let start = waterCellAt(city, fromX, fromZ);
+  if (start < 0) {
+    const scx = Math.floor(fromX / CELL_SIZE + city.width / 2);
+    const scy = Math.floor(fromZ / CELL_SIZE + city.height / 2);
+    start = nearestWaterCell(city, scx, scy, 3);
+  }
+  let goal = waterCellAt(city, toX, toZ);
+  let gx = toX;
+  let gz = toZ;
+  if (goal < 0) {
+    const gcx = Math.floor(toX / CELL_SIZE + city.width / 2);
+    const gcy = Math.floor(toZ / CELL_SIZE + city.height / 2);
+    goal = nearestWaterCell(city, gcx, gcy, 2);
+    if (goal >= 0) {
+      const pos = waterCellWorld(city, goal);
+      gx = pos.x;
+      gz = pos.z;
+    }
+  }
   if (start < 0 || goal < 0) return null;
-  if (start === goal) return [toX, toZ];
+  if (start === goal) return [gx, gz];
   const count = city.width * city.height;
   const prev = new Int32Array(count).fill(-1);
   prev[start] = start;

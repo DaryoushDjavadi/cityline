@@ -360,3 +360,43 @@ export function commandCells(command: Command): number[] {
 
 /** 0.138: players per room (was 2). */
 export const ROOM_MAX_PLAYERS = 4;
+
+// 0.177: Park-Prügelei PvP protocol parsers
+import type { BrawlAction, BrawlSnapshot } from "./brawl.ts";
+
+const BRAWL_ACTIONS = new Set<BrawlAction>(["jabL", "jabR", "heavy", "dodgeL", "dodgeR", "blockStart", "blockEnd"]);
+
+export interface BrawlJoinPayload {
+  brawlId: number;
+  x: number;
+  z: number;
+}
+
+export function parseBrawlJoin(raw: unknown): BrawlJoinPayload | null {
+  if (!raw || typeof raw !== "object") return null;
+  const body = raw as { brawlId?: unknown; x?: unknown; z?: unknown };
+  const brawlId = Math.floor(Number(body.brawlId));
+  const x = Number(body.x);
+  const z = Number(body.z);
+  if (!Number.isFinite(brawlId) || brawlId < 0 || brawlId > 1_000_000) return null;
+  if (!Number.isFinite(x) || !Number.isFinite(z) || Math.abs(x) > 500 || Math.abs(z) > 500) return null;
+  return { brawlId, x, z };
+}
+
+export function parseBrawlAction(raw: unknown): BrawlAction | null {
+  if (!raw || typeof raw !== "object") return null;
+  const action = (raw as { action?: unknown }).action;
+  if (typeof action !== "string") return null;
+  return BRAWL_ACTIONS.has(action as BrawlAction) ? (action as BrawlAction) : null;
+}
+
+export function parseBrawlSnapshot(raw: unknown): BrawlSnapshot | null {
+  if (!raw || typeof raw !== "object") return null;
+  const s = raw as Partial<BrawlSnapshot>;
+  if (typeof s.brawlId !== "number" || !Number.isFinite(s.brawlId)) return null;
+  if (typeof s.x !== "number" || typeof s.z !== "number") return null;
+  if (s.phase !== "countdown" && s.phase !== "fighting" && s.phase !== "finished") return null;
+  if (!s.fighters || !s.fighters.A || !s.fighters.B) return null;
+  if (typeof s.fighters.A.hp !== "number" || typeof s.fighters.B.hp !== "number") return null;
+  return s as BrawlSnapshot;
+}
