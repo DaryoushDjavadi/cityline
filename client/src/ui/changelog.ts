@@ -7,6 +7,18 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.176.0",
+    at: "25. Dez 2026, 04:24 Uhr",
+    title: "Wilde Tiere & Ranger-Safari",
+    items: [
+      "Wilde Tiere streifen durch unbebaute Wildnis",
+      "Nähe zu Häusern löst Wildtier-Alarm aus",
+      "Klick-Overlay mit Straßen-Check & Aktionen",
+      "3D-Safari-Truck & animierte Zoo-Ranger",
+      "Wildtiere verjagen oder ins Zoo-Gehege fangen",
+    ],
+  },
+  {
     version: "0.175.1",
     at: "25. Dez 2026, 04:22 Uhr",
     title: "Startbildschirm-Hotfix",

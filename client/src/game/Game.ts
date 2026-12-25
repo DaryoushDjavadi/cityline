@@ -28,6 +28,7 @@ import { CityLife } from "../ui/cityLife.ts";
 import { CityFeedbackBoard } from "../ui/cityFeedbackBoard.ts";
 import { OrderBoardView } from "../ui/orderBoard.ts";
 import { ZooView } from "../ui/zooView.ts";
+import { WildlifeCard } from "../ui/wildlifeCard.ts";
 import { currentStyle, setStyle as setGfxStyle, type GfxStyle } from "../render/styleFx.ts";
 import { ParkView } from "../ui/parkView.ts";
 import { WalkMode } from "../ui/walkMode.ts";
@@ -39,6 +40,9 @@ import { MAP_LONG_PRESS_MS, MAP_LONG_PRESS_SLOP, MapContextMenu } from "../ui/ma
 import {
   BUILDINGS,
   CELL_SIZE,
+  activeWildlife,
+  speciesInfo,
+  type WildAnimalState,
   COST,
   LEVEL_COUNT,
   POWER_BIT,
@@ -358,6 +362,11 @@ const REASONS: Record<string, string> = {
   zoo_wrong_habitat: "Diese Art passt nicht in dieses Gehege.",
   zoo_predator: "Raubtiere leben nur mit Artgenossen – das gäbe Ärger im Gehege.",
   zoo_full: "Im Gehege ist kein Platz mehr.",
+  wildlife_off: "Wilde Tiere erscheinen nur in freien Städten.",
+  wildlife_gone: "Dieses Wildtier ist bereits fort.",
+  wildlife_busy: "Der Zoo-Ranger ist bereits unterwegs zu diesem Tier.",
+  wildlife_no_road: "Bau eine Straße in diese Region, damit der Zoo-Ranger ausrücken kann.",
+  wildlife_no_habitat: "Im Erlebnispark fehlt noch ein passendes freies Gehege.",
   zoo_items_full: "Mehr Einrichtung passt nicht ins Gehege.",
   zoo_spot_taken: "Der Platz ist schon belegt.",
   zoo_full_bowls: "Napf und Trog sind schon voll.",
@@ -552,6 +561,8 @@ export class Game {
   private cityFb!: CityFeedbackBoard;
   private orders!: OrderBoardView;
   private zooView!: ZooView;
+  private wildlifeCard!: WildlifeCard;
+  private lastWildlifeAlertTick = -1;
   private parkView!: ParkView;
   /** First-person walk through the city ("Zu Fuß"). */
   private walk!: WalkMode;
@@ -773,6 +784,22 @@ export class Game {
         }
       },
     });
+    this.wildlifeCard = new WildlifeCard({
+      onAction: (id, action) => {
+        playSfx("click");
+        this.applyLocal({ type: "wildlife", id, action });
+        this.wildlifeCard.sync(this.city, false);
+      },
+      onFocusAnimal: (animal: WildAnimalState) => {
+        const pos = this.view.wildAnimalWorldPos(animal.id);
+        if (pos) this.camera.focusNear(pos.x, pos.z);
+        else this.camera.focusNear((animal.x - this.city.width / 2) * CELL_SIZE, (animal.y - this.city.height / 2) * CELL_SIZE);
+        this.view.setSelectedWildAnimal(animal.id);
+      },
+      onClose: () => {
+        this.view.setSelectedWildAnimal(null);
+      },
+    });
     this.zooView = new ZooView({
       command: (zoo) => this.applyLocal({ type: "zoo", zoo }),
       sound: (cue) => playSfx(cue),
@@ -880,6 +907,9 @@ export class Game {
         this.cityFb.toggle(false);
         this.orders.toggle(false);
         this.zooView.hide();
+    this.wildlifeCard?.hide();
+    this.view?.setSelectedWildAnimal(null);
+    this.lastWildlifeAlertTick = this.city.progress?.wildlife?.lastAlert?.tick ?? -1;
         this.focus = null;
         this.hud.hideInspect();
         this.setRosterOpen(false);
@@ -1864,6 +1894,11 @@ export class Game {
       this.parkView.hideGate();
       return true;
     }
+    if (this.wildlifeCard.isOpen) {
+      this.wildlifeCard.hide();
+      this.view.setSelectedWildAnimal(null);
+      return true;
+    }
     if (this.hud.closeOverlays()) return true;
     if (this.focus) {
       this.focus = null;
@@ -2655,6 +2690,16 @@ export class Game {
     if (this.view.pickNoticeBoard(this.camera.camera, this.pointer.x, this.pointer.y)) {
       playSfx("click");
       this.cityFb.toggle(true);
+      return;
+    }
+    const aspect = (this.canvas.clientWidth || window.innerWidth) / Math.max(1, this.canvas.clientHeight || window.innerHeight);
+    const wild = this.view.pickWildAnimal(this.camera.camera, this.pointer.x, this.pointer.y, isCompactHud(), aspect);
+    if (wild) {
+      playSfx("click");
+      this.focus = null;
+      this.hud.hideInspect();
+      this.view.setSelectedWildAnimal(wild.id);
+      this.wildlifeCard.show(this.city, wild.id);
       return;
     }
     const truck = this.view.pickTruck(this.camera.camera, this.pointer.x, this.pointer.y, isCompactHud());
@@ -3728,6 +3773,7 @@ export class Game {
     this.hud.setStats(meta, (bit) => goalProgress(this.city, bit));
     this.hud.setBuildUnlock(meta.progress?.rank ?? 0, this.playKind === "level");
     this.lastStats = meta.stats;
+    this.syncWildlifeUi();
     this.life.update(this.city, meta);
     this.cityFb.update(this.city, this.view.policeStatus());
     this.orders.update(this.city);
@@ -3853,6 +3899,31 @@ export class Game {
     this.camera.distance = intro.fromD + (intro.toD - intro.fromD) * e;
     this.camera.polar = intro.fromP + (intro.toP - intro.fromP) * e;
     if (k >= 1) this.camIntro = null;
+  }
+
+  private syncWildlifeUi(): void {
+    if (!this.wildlifeCard) return;
+    const suppressPill = !this.playing || this.parkView.isOpen || this.walk.active;
+    this.wildlifeCard.sync(this.city, suppressPill);
+    const alert = activeWildlife(this.city)?.lastAlert;
+    if (!alert) return;
+    if (this.lastWildlifeAlertTick < 0) {
+      this.lastWildlifeAlertTick = alert.tick;
+      return;
+    }
+    if (alert.tick > this.lastWildlifeAlertTick) {
+      this.lastWildlifeAlertTick = alert.tick;
+      const spName = speciesInfo(alert.species)?.name ?? alert.species;
+      if (alert.kind === "attack") {
+        this.flash("Wildes Tier in der Nähe der Häuser! (" + spName + ")");
+      } else if (alert.kind === "captured") {
+        const who = alert.animalName ? alert.animalName + " (" + spName + ")" : spName;
+        const where = alert.habitatName ? " im " + alert.habitatName : " im Zoo";
+        this.flash("Eingefangen: " + who + " lebt jetzt" + where + "!");
+      } else {
+        this.flash(spName + " wurde vom Zoo-Ranger sicher in die Wildnis verjagt.");
+      }
+    }
   }
 
   private resetUiForCityChange(): void {

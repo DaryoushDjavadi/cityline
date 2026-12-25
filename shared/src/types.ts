@@ -187,7 +187,8 @@ export type Command =
   | { type: "move"; from: number; to: number }
   | { type: "tourism"; action: "track"; home: number; slot: number; role: "janitor" | "artist" | "mascot" | "ranger" }
   | { type: "tourism"; action: "post"; role: "janitor" | "artist" | "mascot" | "ranger" }
-  | { type: "tourism"; action: "postcancel"; role: "janitor" | "artist" | "mascot" | "ranger" };
+  | { type: "tourism"; action: "postcancel"; role: "janitor" | "artist" | "mascot" | "ranger" }
+  | { type: "wildlife"; id: number; action: "chase" | "capture" };
 
 export interface ApplyResult {
   ok: boolean;
