@@ -3103,3 +3103,17 @@ body:has(#name-gate:not([hidden])) #overlay-legend { display: none !important; }
   .brawl-btn-lbl { font-size: 11.5px; }
   .brawl-callout { font-size: 16px; }
 }
+
+/* 0.182: First-Person Park-Prügelei — Park-Topbar, Bauleiste & störende Park-Panels ausblenden, solange der Kampf läuft. */
+#park-view.brawl-fight-on :is(.pk-top, .pk-build, .pk-stats, .pk-hint, .pk-menu, .pk-zoom, .pk-toast, .pk-fb, #ride-hud, #ride-cam, .brawl-pvp-invite),
+body[data-brawl="1"] :is(#timebar, #park-staff, .staff-panel, #guest-panel, .ride-panel) {
+  display: none !important;
+}
+.brawl-hud { z-index: 90; }
+
+/* 0.182: Virtueller Joystick in First Person (Stadt & Park) ganz unten in der Daumenzone. */
+body[data-walk="on"] .walk-stick,
+body[data-walk="on"][data-menu="open"]:not([data-park="on"]) .walk-stick,
+body[data-walk="on"][data-park="on"] .walk-stick {
+  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+}

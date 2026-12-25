@@ -646,6 +646,35 @@ export class MonorailLayer {
       const point = railPoint(city, line, k, heights);
       this.addStation(soup, lampSoup, city, cell, point.x, point.z, point.y, point.yaw);
     }
+    // 0.182: Where the elevated monorail crosses a street, red/white warning posts with a small
+    // crossed-board sign stand on both sidewalk edges, facing along the road.
+    for (let k = 0; k < n; k += 1) {
+      const cell = line.cells[k]!;
+      if (!isRoad(city, cell) || (city.rail[cell]! & 0b100000) !== 0) continue;
+      const point = railPoint(city, line, k, heights);
+      const prev = cellCoords(city, line.cells[(k + n - 1) % n]!);
+      const next = cellCoords(city, line.cells[(k + 1) % n]!);
+      const alongX = Math.abs(next.x - prev.x) >= Math.abs(next.y - prev.y);
+      // Perpendicular to the track: posts stand beside the track on the road's sidewalks.
+      const px = alongX ? 0 : 1;
+      const pz = alongX ? 1 : 0;
+      const ground = this.groundAt(city, cell) + 0.18;
+      const yaw = alongX ? Math.PI / 2 : 0;
+      for (const sign of [-1, 1]) {
+        const x = point.x + px * sign * 4.35;
+        const z = point.z + pz * sign * 4.35;
+        soup.box(x, ground + 0.08, z, 0.42, 0.16, 0.42, yaw, 0x8e877c);
+        soup.box(x, ground + 0.55, z, 0.14, 0.8, 0.14, yaw, 0xf1ead8);
+        soup.box(x, ground + 1.05, z, 0.15, 0.28, 0.15, yaw, 0xc8352a);
+        soup.box(x, ground + 1.42, z, 0.14, 0.46, 0.14, yaw, 0xf1ead8);
+        // Crossed warning boards (Andreaskreuz look) — two diagonal boards approximated by stepped boxes.
+        for (const lean of [-1, 1]) {
+          for (let step = -2; step <= 2; step += 1) {
+            soup.box(x + (alongX ? 0 : lean * step * 0.13), ground + 2.02 + step * 0.1, z + (alongX ? lean * step * 0.13 : 0), alongX ? 0.06 : 0.16, 0.12, alongX ? 0.16 : 0.06, yaw, step === 0 ? 0xc8352a : 0xf4efe4);
+          }
+        }
+      }
+    }
   }
 
   private isCorner(city: CityState, line: RailLine, k: number): boolean {

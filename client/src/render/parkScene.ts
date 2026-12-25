@@ -1723,6 +1723,16 @@ export class ParkScene {
     return this.brawlFight.isActive();
   }
 
+  /** 0.182: True if (x, z) lies inside the hidden ring around the active First-Person fight (camera or centre). */
+  private brawlFightHideRadius(x: number, z: number): boolean {
+    if (!this.brawlFight.isActive()) return false;
+    const r = 5.5;
+    const cam = this.camera.position;
+    if ((x - cam.x) * (x - cam.x) + (z - cam.z) * (z - cam.z) < r * r) return true;
+    const c = this.brawlFight.brawlCenter();
+    return !!c && (x - c.x) * (x - c.x) + (z - c.z) * (z - c.z) < r * r;
+  }
+
   /** World position (x/z) of a visitor, for the follow camera. */
   guestWorld(id: number): { x: number; z: number } | null {
     const walker = this.guestById(id);
@@ -1839,6 +1849,17 @@ export class ParkScene {
     else this.placeCamera();
     // After the camera for this frame, so scale and UI-clamp match what is drawn.
     this.staff.update(frameDt, this.camera, this.width, this.height, !!this.walking, this.walking || this.riding ? { top: 0, bottom: 0 } : this.inset);
+    // 0.182: Hide staff, mechanics & their name signs near the First-Person fight camera.
+    if (this.brawlFight.isActive()) {
+      const c = this.brawlFight.brawlCenter();
+      const cx = this.camera.position.x;
+      const cz = this.camera.position.z;
+      this.staff.hideNearFight(cx, cz, c?.x ?? cx, c?.z ?? cz, 5.5);
+      this.care.hideNearFight(cx, cz, c?.x ?? cx, c?.z ?? cz, 5.5);
+      this.brawls.hideNearFight(cx, cz, c?.x ?? cx, c?.z ?? cz, 5.5);
+    } else {
+      this.brawls.hideNearFight(0, 0, 0, 0, 0);
+    }
     this.brawls.update(frameDt, this.crowd.walkers, this.grid, this.parkState?.entrance ?? -1);
     this.zoo.setCamera(this.camera.position);
     this.zoo.update(this.time);
@@ -2031,6 +2052,9 @@ export class ParkScene {
       const gait = Math.floor(this.time * 5.5 + walker.id * 0.7);
       const pose = walker.state === "sit" ? "sit" : walker.state === "walk" ? (gait % 2 ? "walkL" : "walkR") : "idle";
       const at = this.visPose(walker, dt, player);
+      // 0.182: During the First-Person Park-Prügelei nobody may walk through the ego camera:
+      // hide every other visitor (and their balloon) within ~5.5 units of the camera or the fight centre.
+      if (this.brawlFightHideRadius(at.x, at.z)) continue;
       // 0.147: individualized stature, build & organic gait/reaction variations per park visitor
       const wSeed = Math.abs((walker.id * 2654435761) | 0);
       const isKid = wSeed % 6 === 0;

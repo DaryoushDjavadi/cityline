@@ -117,6 +117,19 @@ function warnSign(): THREE.CanvasTexture {
 }
 
 export class RideCareLayer {
+  /** 0.182: Hide mechanics & their name signs within `radius` of the First-Person fight camera/centre. */
+  hideNearFight(camX: number, camZ: number, cx: number, cz: number, radius: number): void {
+    const r2 = radius * radius;
+    for (const m of this.mechanics) {
+      const x = m.group.position.x;
+      const z = m.group.position.z;
+      if ((x - camX) * (x - camX) + (z - camZ) * (z - camZ) < r2 || (x - cx) * (x - cx) + (z - cz) * (z - cz) < r2) {
+        m.group.visible = false;
+        m.sign.visible = false;
+      }
+    }
+  }
+
   private readonly root = new THREE.Group();
   private cams: PhotoCam[] = [];
   private camKey = "";

@@ -3930,6 +3930,17 @@ function carWheel(x: number, y: number, z: number): Part[] {
   ];
 }
 
+/** 0.182: dark wheel-arch lips over each wheel so the wheels sit in visible arches. */
+function carArches(track: number, zFront: number, zRear: number, y = 0.34): Part[] {
+  const parts: Part[] = [];
+  for (const side of [-1, 1]) {
+    for (const z of [zFront, zRear]) {
+      parts.push(box(side * (track + 0.13), y + 0.3, z, 0.08, 0.1, 0.86, CAR_TRIM));
+    }
+  }
+  return parts;
+}
+
 function carWheels(track: number, zFront: number, zRear: number, y = 0.34): Part[] {
   return [
     ...carWheel(-track, y, zFront),
@@ -3977,6 +3988,11 @@ function sedanParts(): Part[] {
     box(0.98, 0.76, 0.68, 0.18, 0.12, 0.14, CAR_TRIM),
     ...carLights(2.12, -2.12, 1.85),
     ...carWheels(0.82, 1.25, -1.3),
+    ...carArches(0.82, 1.25, -1.3),
+    // Side skirts & front number plate
+    box(-0.93, 0.24, -0.02, 0.06, 0.12, 2.1, CAR_TRIM),
+    box(0.93, 0.24, -0.02, 0.06, 0.12, 2.1, CAR_TRIM),
+    box(0, 0.3, 2.2, 0.5, 0.12, 0.03, 0xf1ead8),
   ];
 }
 
@@ -3993,6 +4009,10 @@ function hatchParts(): Part[] {
     box(0, 0.26, -1.7, 1.75, 0.2, 0.24, CAR_BUMPER),
     ...carLights(1.82, -1.78, 1.7, 0.46),
     ...carWheels(0.74, 1.05, -1.1),
+    ...carArches(0.74, 1.05, -1.1),
+    box(-0.86, 0.23, -0.02, 0.06, 0.12, 1.7, CAR_TRIM),
+    box(0.86, 0.23, -0.02, 0.06, 0.12, 1.7, CAR_TRIM),
+    box(0, 0.28, 1.88, 0.46, 0.11, 0.03, 0xf1ead8),
   ];
 }
 
@@ -4016,6 +4036,10 @@ function wagonParts(): Part[] {
     box(1.0, 0.78, 0.72, 0.18, 0.12, 0.14, CAR_TRIM),
     ...carLights(2.28, -2.28, 1.9),
     ...carWheels(0.84, 1.35, -1.45),
+    ...carArches(0.84, 1.35, -1.45),
+    box(-0.96, 0.24, -0.05, 0.06, 0.12, 2.3, CAR_TRIM),
+    box(0.96, 0.24, -0.05, 0.06, 0.12, 2.3, CAR_TRIM),
+    box(0, 0.3, 2.35, 0.5, 0.12, 0.03, 0xf1ead8),
   ];
 }
 
@@ -4034,6 +4058,11 @@ function vanParts(): Part[] {
     box(0, 1.45, -0.2, 1.8, 0.08, 3.8, CAR_TRIM),
     ...carLights(2.28, -2.4, 1.95, 0.55),
     ...carWheels(0.88, 1.4, -1.5, 0.36),
+    ...carArches(0.88, 1.4, -1.5, 0.36),
+    box(0, 0.34, 2.36, 0.5, 0.12, 0.03, 0xf1ead8),
+    // Sliding-door rail line on both flanks
+    box(-0.99, 0.72, -0.5, 0.03, 0.05, 2.6, CAR_TRIM),
+    box(0.99, 0.72, -0.5, 0.03, 0.05, 2.6, CAR_TRIM),
   ];
 }
 
@@ -4272,4 +4301,51 @@ export function buildUpgradeSitePhase3Geometry(): THREE.BufferGeometry {
 /** Backwards-compatible alias for Phase 1 site geometry. */
 export function buildUpgradeSiteGeometry(): THREE.BufferGeometry {
   return buildUpgradeSitePhase1Geometry();
+}
+
+/** 0.182: Signal-red street hydrant with brass caps, side outlets & a small top nut. */
+export function buildHydrantGeometry(): THREE.BufferGeometry {
+  return compose([
+    box(0, 0.06, 0, 0.5, 0.12, 0.5, 0x8e877c),
+    { shape: "cyl", x: 0, y: 0.5, z: 0, sx: 0.17, sy: 0.78, sz: 0.17, color: 0xc8352a },
+    { shape: "cyl", x: 0, y: 0.86, z: 0, sx: 0.22, sy: 0.08, sz: 0.22, color: 0xd9b25a },
+    { shape: "sphere", x: 0, y: 0.95, z: 0, sx: 0.19, sy: 0.14, sz: 0.19, color: 0xc8352a },
+    { shape: "cyl", x: 0, y: 1.08, z: 0, sx: 0.06, sy: 0.08, sz: 0.06, color: 0xd9b25a },
+    { shape: "cyl", x: -0.22, y: 0.58, z: 0, sx: 0.08, sy: 0.14, sz: 0.08, color: 0xd9b25a, rz: Math.PI / 2 },
+    { shape: "cyl", x: 0.22, y: 0.58, z: 0, sx: 0.08, sy: 0.14, sz: 0.08, color: 0xd9b25a, rz: Math.PI / 2 },
+    { shape: "cyl", x: 0, y: 0.5, z: 0.2, sx: 0.1, sy: 0.12, sz: 0.1, color: 0xd9b25a, rx: Math.PI / 2 },
+  ]);
+}
+
+/** 0.182: Dark-green street litter bin with a steel rim and a slotted lid. */
+export function buildLitterBinGeometry(): THREE.BufferGeometry {
+  return compose([
+    { shape: "cyl", x: 0, y: 0.05, z: 0, sx: 0.3, sy: 0.1, sz: 0.3, color: 0x3a3f42 },
+    { shape: "cyl", x: 0, y: 0.5, z: 0, sx: 0.27, sy: 0.82, sz: 0.27, color: 0x24503f },
+    { shape: "cyl", x: 0, y: 0.9, z: 0, sx: 0.3, sy: 0.06, sz: 0.3, color: 0xb9c0c4 },
+    { shape: "cyl", x: 0, y: 0.97, z: 0, sx: 0.26, sy: 0.08, sz: 0.26, color: 0x1b3b32 },
+    box(0, 0.5, 0.265, 0.2, 0.1, 0.02, 0x14261f),
+  ]);
+}
+
+/** 0.182: Small glazed bus shelter (glass back & side, dark-green frame, flat roof, bench) facing +z. */
+export function buildBusShelterGeometry(): THREE.BufferGeometry {
+  return compose([
+    box(0, 0.05, 0, 2.5, 0.1, 1.15, 0xbdb5a6),
+    // Back glass panel with dark-green posts
+    box(0, 1.15, -0.5, 2.3, 1.95, 0.05, 0x9fc4d2),
+    box(-1.18, 1.15, -0.5, 0.1, 2.05, 0.1, 0x1b3d34),
+    box(1.18, 1.15, -0.5, 0.1, 2.05, 0.1, 0x1b3d34),
+    // Side glass panel at the left end
+    box(-1.18, 1.15, 0, 0.05, 1.95, 0.95, 0x9fc4d2),
+    // Flat roof with a slight overhang and a warm trim edge
+    box(0, 2.22, 0, 2.6, 0.1, 1.3, 0x1b3d34),
+    box(0, 2.15, 0.62, 2.6, 0.06, 0.06, 0xe2b14a),
+    // Wooden bench with legs
+    box(0.1, 0.5, -0.3, 1.7, 0.08, 0.36, 0x9a6a3e),
+    box(-0.6, 0.28, -0.3, 0.08, 0.4, 0.3, 0x2c3036),
+    box(0.8, 0.28, -0.3, 0.08, 0.4, 0.3, 0x2c3036),
+    // Small route plaque on the back glass
+    box(0.7, 1.6, -0.46, 0.36, 0.3, 0.03, 0xf3e9d2),
+  ]);
 }
