@@ -2771,6 +2771,15 @@ export class Game {
   }
 
   /** 0.196: Shield taps landing on or right at the edge of the bottom dock controls from bleeding into 3D picks. */
+  /** 0.199.1: true when the pointer release lands on any HUD/UI element instead of the 3D canvas. */
+  private pointerEndedOnUi(event: PointerEvent): boolean {
+    const target = event.target;
+    if (target instanceof Element && target !== this.canvas && !this.canvas.contains(target)) return true;
+    const hit = document.elementFromPoint(event.clientX, event.clientY);
+    if (hit && hit !== this.canvas && !this.canvas.contains(hit)) return true;
+    return this.isNearDockUi(event.clientX, event.clientY, event.pointerType !== "mouse");
+  }
+
   private isNearDockUi(clientX: number, clientY: number, isTouch: boolean): boolean {
     const pad = isTouch ? 6 : 2;
     const controls = document.querySelector("#dock .dock-controls") as HTMLElement | null;
@@ -2949,13 +2958,22 @@ export class Game {
     }
     const cameraDrag = this.camera.isDragging();
     // 0.139.2: judge this gesture only (see tapDownAt). A release without a map press is never a tap.
-    const dragged = this.tapMovedFar || !this.tapDownAt || this.tapDownAt.id !== event.pointerId;
+    const startedOnMap = !!this.tapDownAt && this.tapDownAt.id === event.pointerId;
+    const dragged = this.tapMovedFar || !startedOnMap;
+    // 0.199.1: a release that began or ended on HUD/UI (dock buttons, menus, panels) never picks or inspects.
+    const releasedOnUi = this.pointerEndedOnUi(event);
     this.tapDownAt = null;
     this.camera.end();
     this.inspectDown = null;
     if (this.walkMenuArmed) {
       this.walkMenuArmed = false;
       this.cancelStroke(false);
+      this.anchor = null;
+      return;
+    }
+    if (!startedOnMap || releasedOnUi) {
+      if (this.building) this.cancelStroke(false);
+      this.building = false;
       this.anchor = null;
       return;
     }

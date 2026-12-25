@@ -80,7 +80,6 @@ import {
   CARS_START,
   coasterCars,
   coasterPaint,
-  MAX_COASTERS,
   MAX_PIECES,
   MAX_QUEUE,
   QUEUE_COST,
@@ -1875,7 +1874,6 @@ function applyRide(city: CityState, zoo: ZooState, op: RideOp): ApplyResult {
     return done();
   }
   if (op.op === "cstation") {
-    if (coasters.length >= MAX_COASTERS) return fail("coaster_max");
     const problem = stationProblem(blockGrid(park, zoo.habitats, coasters, -1, flatRideRefs(zoo.flats)), op.tile, op.dir);
     if (problem) return fail(problem);
     if (city.funds < STATION_COST) return fail("funds");
@@ -1915,7 +1913,6 @@ function applyRide(city: CityState, zoo: ZooState, op: RideOp): ApplyResult {
   if (op.op === "cblueprint") {
     const bp = blueprintById(op.bp);
     if (!bp) return fail("coaster_gone");
-    if (coasters.length >= MAX_COASTERS) return fail("coaster_max");
     const problem = blueprintProblem(blockGrid(park, zoo.habitats, coasters, -1, flatRideRefs(zoo.flats)), op.tile, op.dir, bp);
     if (problem) return fail(problem);
     const cost = blueprintCost(bp);

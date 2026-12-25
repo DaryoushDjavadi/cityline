@@ -116,7 +116,6 @@ import {
   type ZooState,
   type FlatKind,
   type PieceKind,
-  MAX_COASTERS,
 } from "../../../shared/src/index.ts";
 import { viewClimate } from "../game/devPrefs.ts";
 import type { Cue } from "../audio/sfx.ts";
@@ -3582,9 +3581,8 @@ export class ParkView {
         ? `${euro.format(cost)} € · ${needSteel} Stahl`
         : `${euro.format(cost)} €${kind === "path" ? " / Feld" : ""}`;
       // Disabled tiles say why instead of only greying out.
-      const coastersFull = isTrackRide && (zooNow?.coasters?.length ?? 0) >= MAX_COASTERS;
-      const why = coastersFull ? `Max. ${MAX_COASTERS} Bahnen` : noMoney ? "Zu wenig Geld" : noSteel ? `Stahl ${steel}/${needSteel}` : "";
-      const whyTitle = noSteel && !coastersFull && !noMoney ? ` (Stahl fehlt: ${steel} von ${needSteel}. Stahl kommt aus der Stadt: Bergwerk mit Arbeitern, Erz im Ofen schmelzen.)` : why ? ` (${why}: ${price})` : "";
+      const why = noMoney ? "Zu wenig Geld" : noSteel ? `Stahl ${steel}/${needSteel}` : "";
+      const whyTitle = noSteel && !noMoney ? ` (Stahl fehlt: ${steel} von ${needSteel}. Stahl kommt aus der Stadt: Bergwerk mit Arbeitern, Erz im Ofen schmelzen.)` : why ? ` (${why}: ${price})` : "";
       return `<button type="button" class="pk-item${this.tool === kind ? " on" : ""}${why ? " poor" : ""}" data-act="tool" data-tool="${kind}" title="${blurb}${whyTitle}"><span>${toolIcon(kind)}</span><b>${nameOf(kind)}</b><small${why ? ' class="why"' : ""}>${why || price}</small></button>`;
     };
     let tiles: string;
@@ -3651,8 +3649,7 @@ export class ParkView {
       ? `<span class="bp-rate">${bar("Aufregung", stats.excitement, "ex")}${bar("Intensität", stats.intensity, "in")}${bar("Übelkeit", stats.nausea, "na")}</span><span class="bp-num"><b class="ex"><i>S</i> ${rate(stats.excitement)}</b><b class="in"><i>I</i> ${rate(stats.intensity)}</b><b class="na"><i>Ü</i> ${rate(stats.nausea)}</b></span>`
       : "";
     const tool = `bp:${bp.id}`;
-    const full = (this.zoo()?.coasters?.length ?? 0) >= MAX_COASTERS;
-    const why = full ? `Max. ${MAX_COASTERS} Bahnen` : funds < cost ? "Zu wenig Geld" : steel < needSteel ? `Stahl ${steel}/${needSteel}` : "";
+    const why = funds < cost ? "Zu wenig Geld" : steel < needSteel ? `Stahl ${steel}/${needSteel}` : "";
     const price = `${euro.format(cost)} € · ${needSteel} Stahl`;
     const metaLine = why ? `${euro.format(cost)} € · ${why}` : price;
     return `<button type="button" class="pk-item pk-bp${this.tool === tool ? " on" : ""}${why ? " poor" : ""}" data-act="tool" data-tool="${tool}" title="${bp.blurb}${why ? ` (${why}: ${price})` : ""}">${blueprintThumb(bp)}<b>${bp.name}</b><small${why ? ' class="why"' : ""}>${metaLine}</small>${ratings}</button>`;

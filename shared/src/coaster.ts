@@ -1369,7 +1369,7 @@ export function cleanCoasters(raw: unknown, park: ParkState | undefined, habitat
   if (!Array.isArray(raw) || !park) return [];
   const out: Coaster[] = [];
   const num = (value: unknown, fallback = 0) => (typeof value === "number" && Number.isFinite(value) ? value : fallback);
-  for (const entry of raw.slice(0, MAX_COASTERS)) {
+  for (const entry of raw) {
     if (!entry || typeof entry !== "object") continue;
     const r = entry as Partial<Coaster>;
     const station = num(r.station, -1) | 0;

@@ -7,6 +7,16 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.199.1",
+    at: "25. Dez 2026, 22:20 Uhr",
+    title: "Lade-Karten, Dock-Tipp & Profil-Level",
+    items: [
+      "Lade-Karte: kompakte „Lädt …“-Pille, Status nicht mehr von der Tipp-Box verdeckt; Karten-Zoom weiter draußen",
+      "Dock-Buttons öffnen kein Feld-Overlay mehr; Profil-Level aus Städten, Einwohnern, Kasse & Kampagne",
+      "Weniger Deko-Stege & Holzbrücken; keine Land-Pflanzen im Wasser; kein Limit von 4 Achterbahnen",
+    ],
+  },
+  {
     version: "0.199.0",
     at: "25. Dez 2026, 20:05 Uhr",
     title: "Baustellen-Overhaul, Lade-Tipps & Erster-Klick-Fix",

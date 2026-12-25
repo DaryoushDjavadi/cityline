@@ -709,6 +709,8 @@ function dryBankReady(city: CityState, x: number, y: number): boolean {
   if (!inBounds(city, x, y)) return false;
   const idx = cellIndex(city, x, y);
   if (city.terrain[idx] === TERRAIN_WATER) return false;
+  // 0.199.1: no footbridges onto sand spits / beach tongues.
+  if (city.terrain[idx] === TERRAIN_BEACH) return false;
   if (!cellFreeForNature(city, idx)) return false;
   return true;
 }
@@ -720,7 +722,8 @@ function rusticBridgePrimaryCheck(city: CityState, x: number, y: number): { hori
   const seed = city.gen?.seed ?? 1;
   // Deterministic spacing: at most one candidate per 6x6 region so rustic bridges stay charming and well-spaced.
   const h = natureHash(x, y, seed + 503);
-  if ((h % 100) >= 34) return null;
+  // 0.199.1: rustic footbridges are rare (about a quarter of the former candidates).
+  if ((h % 100) >= 9) return null;
   // Keep clear of nearby player roads/bridges/harbors
   for (let dy = -1; dy <= 1; dy += 1) {
     for (let dx = -1; dx <= 1; dx += 1) {
@@ -779,8 +782,8 @@ export function hasRusticBridgeAt(city: CityState, index: number, checkSecondary
   const own = rusticBridgePrimaryCheck(city, x, y);
   if (own) {
     // Reject if a nearby cell with lower index also has a primary rustic bridge (prevents clustering)
-    for (let dy = -3; dy <= 3; dy += 1) {
-      for (let dx = -3; dx <= 3; dx += 1) {
+    for (let dy = -8; dy <= 8; dy += 1) {
+      for (let dx = -8; dx <= 8; dx += 1) {
         if (dx === 0 && dy === 0) continue;
         const nx = x + dx;
         const ny = y + dy;
@@ -823,7 +826,8 @@ function shorePierCandidate(city: CityState, x: number, y: number): ShorePierInf
   const onBeach = city.terrain[idx] === TERRAIN_BEACH;
   const seed = city.gen?.seed ?? 1;
   const roll = natureHash(x * 13 + 7, y * 19 + 3, seed + 109) % 100;
-  if (roll >= (onBeach ? 11 : 18)) return null;
+  // 0.199.1: shoreline piers about a quarter as often as before.
+  if (roll >= (onBeach ? 3 : 5)) return null;
   let dir: { dx: number; dy: number } | null = null;
   for (const d of DIRS) {
     const nx = x + d.dx;
@@ -856,8 +860,8 @@ export function hasShorePierAt(city: CityState, index: number): ShorePierInfo | 
   const y = (index / city.width) | 0;
   const cand = shorePierCandidate(city, x, y);
   if (!cand) return null;
-  for (let dy = -3; dy <= 3; dy += 1) {
-    for (let dx = -3; dx <= 3; dx += 1) {
+  for (let dy = -8; dy <= 8; dy += 1) {
+    for (let dx = -8; dx <= 8; dx += 1) {
       if (dx === 0 && dy === 0) continue;
       const nx = x + dx;
       const ny = y + dy;

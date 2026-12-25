@@ -35,8 +35,7 @@ import { wireActionButton } from "./actionButton.ts";
 import { defaultAvatarForSeed, type AvatarConfig } from "./avatarConfig.ts";
 import { AvatarEditor } from "./avatarEditor.ts";
 import { cityStatTiers, SVG_STAT_CLOCK, SVG_STAT_COIN, SVG_STAT_PEOPLE } from "./cityStats.ts";
-import { loadUnlockedLevel } from "./levelProgress.ts";
-import { cleanProfileName, MAX_PROFILES, profileAvatar, profileInitial, profileLevelBadge, type LevelBadgeTier, type PlayerProfile, type ProfileStats } from "./profiles.ts";
+import { cleanProfileName, MAX_PROFILES, profileAvatar, profileInitial, profileLevelBadgeFromStats, profileStats, type LevelBadgeTier, type PlayerProfile, type ProfileStats } from "./profiles.ts";
 import { REACTIONS } from "./coopFx.ts";
 
 export type ToolId =
@@ -873,7 +872,7 @@ export function createHud(events: HudControls): Hud {
   if (!lobbyLoadingTip) {
     lobbyLoadingTip = document.createElement("p");
     lobbyLoadingTip.className = "lobby-loading-tip";
-    lobbyLoading.append(lobbyLoadingTip);
+    (lobbyLoading.querySelector(".lobby-loading-card") ?? lobbyLoading).append(lobbyLoadingTip);
   }
   const paintLobbyLoading = (busy: boolean, message?: string, key?: string) => {
     roomsBusy = busy;
@@ -1346,7 +1345,7 @@ export function createHud(events: HudControls): Hud {
       profileNewBtn.title = profiles.length >= MAX_PROFILES ? "Höchstens 8 Profile pro Gerät" : "Neues Profil erstellen";
       const cards: HTMLElement[] = profiles.map((profile, idx) => {
         const isActive = profile.id === activeId;
-        const badge = profileLevelBadge(loadUnlockedLevel(profile.id));
+        const badge = profileLevelBadgeFromStats(profileStats(localStorage, profile));
         const avatarCfg = profileAvatar(profile);
         const portraitUrl = renderAvatarPortrait(avatarCfg);
         const card = document.createElement("button");

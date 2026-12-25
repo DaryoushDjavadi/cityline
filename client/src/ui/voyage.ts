@@ -52,7 +52,7 @@ const PLACEHOLDER = "M200 132c30-6 62 10 68 40 5 24-8 40-3 58 5 22-16 38-40 35-1
 function chart(name: string): string {
   const label = esc(name.slice(0, 22));
   const w = Math.max(84, Math.min(168, label.length * 9.5 + 30));
-  return `<svg viewBox="0 0 400 400" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+  return `<svg viewBox="0 0 400 400" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
   <defs>
     <pattern id="vg-hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(35)"><line x1="0" y1="0" x2="0" y2="8" stroke="#2c4c44" stroke-width="1.2"/></pattern>
     <pattern id="vg-grid" width="50" height="50" patternUnits="userSpaceOnUse"><path d="M50 0H0V50" fill="none" stroke="#f3e9d2" stroke-opacity="0.12" stroke-width="1"/></pattern>
@@ -232,8 +232,9 @@ export function playVoyage(name: string, done: () => void): void {
   const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
   node.innerHTML = `<div class="vg-chart">${chart(name)}</div>
     <div class="vg-load" role="status">
-      <div class="vg-load-head"><em class="vg-load-badge">Lädt …</em><span class="vg-status">Insel wird geladen …</span></div>
-      <i><em></em></i>
+      <em class="vg-load-badge">Lädt …</em>
+      <i class="vg-bar"><em></em></i>
+      <span class="vg-status">Insel wird geladen …</span>
       <p class="vg-tip"></p>
       <dl class="vg-facts" hidden></dl>
     </div>`;
