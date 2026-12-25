@@ -7,6 +7,16 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.193.0",
+    at: "25. Dez 2026, 16:28 Uhr",
+    title: "Performance-, Mobile- & Logik-Feinschliff",
+    items: [
+      "Performance & GPU-Hygiene: gecachte HUD-Updates in Mine, Tauchen & Flugzeug (keine unnötigen Frame-DOM-Writes), weniger Per-Frame-Allokationen & vollständiges Aufräumen von Boot- und Unterwasser-Meshes",
+      "Mobile-Layout (iPhone 11): „Rückgängig“-Toast sauber über Werkzeugleiste & Baubanner positioniert, größere Touch-Flächen (≥ 44 px) für Upgrades, Tauch-Abbruch & Flächen-Aufschütten, Bauleisten in Spezialmodi ausgeblendet",
+      "Edge-Cases: Fallschirm-Absprung während des Wolken-Übergangs räumt Wolken-Effekte sauber auf; Direkt-Tauchen bricht sauber ab, falls der Zielplatz während der Anfahrt aufgeschüttet wird",
+    ],
+  },
+  {
     version: "0.192.0",
     at: "25. Dez 2026, 16:13 Uhr",
     title: "Begehbare Mine: Rumlaufen, Aufsprengen & Adern entdecken",

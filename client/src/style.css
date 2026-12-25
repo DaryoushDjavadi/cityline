@@ -6015,7 +6015,11 @@ body:has(#splash) #timebar { display: none; }
 }
 .city-build-banner[hidden] { display: none !important; }
 body[data-park="on"] .city-build-banner,
-body[data-walk="on"] .city-build-banner { display: none !important; }
+body[data-walk="on"] .city-build-banner,
+body[data-dive="on"] .city-build-banner,
+body[data-mine="on"] .city-build-banner,
+body[data-plane="on"] .city-build-banner,
+body[data-balloon="on"] .city-build-banner { display: none !important; }
 .cbb-tag {
   font-family: var(--font-display, "Bungee", sans-serif);
   font-size: 10px;
@@ -6053,25 +6057,31 @@ body[data-walk="on"] .city-build-banner { display: none !important; }
 .city-undo-pill {
   position: fixed;
   right: max(14px, env(safe-area-inset-right));
-  bottom: calc(var(--safe-bottom, 84px) + 12px);
+  bottom: calc(max(var(--safe-bottom, 84px), 84px) + 18px);
   z-index: 27;
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  padding: 6px 12px;
+  min-height: 38px;
+  padding: 7px 13px;
   border-radius: 999px;
   border: 1px solid rgba(226, 177, 90, 0.55);
-  background: rgba(20, 42, 34, 0.88);
+  background: rgba(20, 42, 34, 0.92);
   color: #f6eddb;
   font-family: var(--font-ui, "Barlow Semi Condensed", system-ui, sans-serif);
-  font-size: 12px;
+  font-size: 12.5px;
   cursor: pointer;
   box-shadow: 0 4px 14px rgba(8, 16, 12, 0.32);
   pointer-events: auto;
   transition: transform 0.14s ease, background 0.14s ease;
 }
 .city-undo-pill[hidden] { display: none !important; }
-body[data-park="on"] .city-undo-pill { display: none !important; }
+body[data-park="on"] .city-undo-pill,
+body[data-walk="on"] .city-undo-pill,
+body[data-dive="on"] .city-undo-pill,
+body[data-mine="on"] .city-undo-pill,
+body[data-plane="on"] .city-undo-pill,
+body[data-balloon="on"] .city-undo-pill { display: none !important; }
 .city-undo-pill b { color: #f2c64a; font-weight: 800; }
 .city-undo-pill span { color: rgba(246, 237, 219, 0.82); max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .city-undo-pill:hover { background: rgba(30, 62, 50, 0.96); transform: translateY(-1px); }
@@ -6081,8 +6091,23 @@ body[data-park="on"] .city-undo-pill { display: none !important; }
   100% { opacity: 0; }
 }
 @media (max-width: 600px) {
-  .city-build-banner { bottom: calc(var(--safe-bottom, 80px) + 8px); font-size: 12px; gap: 7px; padding: 5px 8px 5px 10px; }
-  .city-undo-pill { bottom: calc(var(--safe-bottom, 80px) + 46px); right: 10px; font-size: 11.5px; padding: 5px 10px; }
+  .city-build-banner {
+    bottom: calc(max(var(--safe-bottom, 80px), env(safe-area-inset-bottom) + 76px) + 10px);
+    font-size: 12px;
+    gap: 6px;
+    padding: 5px 8px 5px 10px;
+    flex-wrap: wrap;
+    justify-content: center;
+    border-radius: 16px;
+  }
+  .city-build-banner .cbb-exit { min-height: 36px; padding: 6px 11px; }
+  .city-undo-pill {
+    bottom: calc(max(var(--safe-bottom, 80px), env(safe-area-inset-bottom) + 76px) + 66px);
+    right: max(10px, env(safe-area-inset-right));
+    min-height: 44px;
+    font-size: 12.5px;
+    padding: 8px 13px;
+  }
 }
 
 .pk-fp-place {

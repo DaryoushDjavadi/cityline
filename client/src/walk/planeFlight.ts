@@ -775,6 +775,14 @@ export class PlaneFlight {
 
   private canvas: HTMLCanvasElement | null = null;
   private cleanups: (() => void)[] = [];
+  private lastSpeedText = "";
+  private lastAltText = "";
+  private lastThrText = "";
+  private lastNavArrow = "";
+  private lastNavLabel = "";
+  private lastNavDist = "";
+  private lastNavNear = false;
+  private lastCloudOpacity = "";
 
   constructor(host: PlaneFlightHost) {
     this.host = host;
@@ -1163,6 +1171,7 @@ export class PlaneFlight {
 
   jump(): void {
     if (!this.active || (this.phase !== "flying" && this.phase !== "takeoff")) return;
+    if (this.cloudTrans) this.resetCloudTransition();
 
     let ditchX = this.x - Math.sin(this.yaw) * 48;
     let ditchZ = this.z - Math.cos(this.yaw) * 48;
@@ -1444,8 +1453,16 @@ export class PlaneFlight {
       this.fovCurrent += (wantFov - this.fovCurrent) * Math.min(1, step * 5);
       this.host.pose(this.realm, this.x, this.y, this.z, this.chuteYaw, this.chutePitch, this.fovCurrent, sway * 0.5);
 
-      this.speedEl.textContent = `${Math.round(Math.abs(this.vy) * 3.6)} km/h`;
-      this.altEl.textContent = `${Math.max(0, Math.round(this.y - ground))} m`;
+      const spdText = `${Math.round(Math.abs(this.vy) * 3.6)} km/h`;
+      if (this.lastSpeedText !== spdText) {
+        this.lastSpeedText = spdText;
+        this.speedEl.textContent = spdText;
+      }
+      const altText = `${Math.max(0, Math.round(this.y - ground))} m`;
+      if (this.lastAltText !== altText) {
+        this.lastAltText = altText;
+        this.altEl.textContent = altText;
+      }
 
       if (this.y <= ground + WALK_EYE + 0.15) {
         this.landToWalk(city);
@@ -1512,11 +1529,21 @@ export class PlaneFlight {
       this.host.pose(this.realm, this.x, this.y + vibY, this.z, viewYaw, this.pitch, this.fovCurrent, this.camRoll);
     }
 
-    const kmh = Math.round(this.speed * 5.2);
-    const alt = Math.max(0, Math.round(this.y));
-    this.speedEl.textContent = `${kmh} km/h`;
-    this.altEl.textContent = `${alt} m`;
-    this.thrEl.textContent = `${Math.round(this.throttle * 100)}%`;
+    const kmhText = `${Math.round(this.speed * 5.2)} km/h`;
+    if (this.lastSpeedText !== kmhText) {
+      this.lastSpeedText = kmhText;
+      this.speedEl.textContent = kmhText;
+    }
+    const altText = `${Math.max(0, Math.round(this.y))} m`;
+    if (this.lastAltText !== altText) {
+      this.lastAltText = altText;
+      this.altEl.textContent = altText;
+    }
+    const thrText = `${Math.round(this.throttle * 100)}%`;
+    if (this.lastThrText !== thrText) {
+      this.lastThrText = thrText;
+      this.thrEl.textContent = thrText;
+    }
   }
 
   private updateCorridorNav(): void {
@@ -1531,14 +1558,30 @@ export class PlaneFlight {
     const rel = wrapAngle(this.yaw - bearingToPortal);
     const deg = (rel * 180) / Math.PI;
     const aligned = Math.abs(deg) < 24;
-    this.navArrow.style.transform = `rotate(${deg.toFixed(1)}deg)`;
-    this.navLabel.textContent = this.realm === "city" ? "Erlebnispark" : "Zurück zur Stadt";
-    this.navDist.textContent = dist < 42
+    const arrowTf = `rotate(${deg.toFixed(1)}deg)`;
+    if (this.lastNavArrow !== arrowTf) {
+      this.lastNavArrow = arrowTf;
+      this.navArrow.style.transform = arrowTf;
+    }
+    const labelText = this.realm === "city" ? "Erlebnispark" : "Zurück zur Stadt";
+    if (this.lastNavLabel !== labelText) {
+      this.lastNavLabel = labelText;
+      this.navLabel.textContent = labelText;
+    }
+    const distText = dist < 42
       ? "Einflug …"
       : aligned && dist < 140
         ? `Kurs · ${dist} m`
         : `${dist} m`;
-    this.navPill.classList.toggle("near", dist < 85 || (aligned && dist < 140));
+    if (this.lastNavDist !== distText) {
+      this.lastNavDist = distText;
+      this.navDist.textContent = distText;
+    }
+    const near = dist < 85 || (aligned && dist < 140);
+    if (this.lastNavNear !== near) {
+      this.lastNavNear = near;
+      this.navPill.classList.toggle("near", near);
+    }
   }
 
   private landToWalk(city: CityState): void {
@@ -1589,7 +1632,11 @@ export class PlaneFlight {
         return;
       }
     }
-    this.cloudVeil.style.opacity = alpha.toFixed(3);
+    const opStr = alpha.toFixed(3);
+    if (this.lastCloudOpacity !== opStr) {
+      this.lastCloudOpacity = opStr;
+      this.cloudVeil.style.opacity = opStr;
+    }
     this.cloudPuffMat.opacity = alpha * 0.72;
     // Anchor 3D cloud puffs around the aircraft and stream them past the wings
     this.cloudPuffsGroup.position.set(this.x, this.y, this.z);
@@ -1604,6 +1651,7 @@ export class PlaneFlight {
 
   private resetCloudTransition(): void {
     this.cloudTrans = null;
+    this.lastCloudOpacity = "0";
     this.cloudVeil.hidden = true;
     this.cloudVeil.style.opacity = "0";
     this.cloudPuffsGroup.visible = false;
