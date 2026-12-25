@@ -4933,3 +4933,149 @@ body[data-mine="on"] :is(#dock, #rail, #toggle-rail, #zoom-rail, #inspector, #se
 .av-btn-primary:hover {
   background: #e45030;
 }
+
+/* 0.198: Unified placement confirmation bar (Stadt & Erlebnispark) + Inspector Drehen button */
+.build-confirm-bar {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 60;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  width: min(360px, calc(100vw - 16px));
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #10201b;
+  color: #f3e9d2;
+  border: 2px solid #f2b33d;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
+  font-family: var(--cl-text, "Barlow Semi Condensed", sans-serif);
+}
+.build-confirm-bar[hidden] { display: none; }
+.build-confirm-bar[data-state="bad"] { border-color: #e2452b; }
+.build-confirm-bar.bcb--park {
+  border-color: #f2b33d;
+  box-shadow: 0 4px 0 #091310, 0 12px 28px rgba(0, 0, 0, 0.5);
+}
+.build-confirm-bar.bcb--park[data-state="bad"] { border-color: #e2452b; }
+.build-confirm-bar .bcb-info {
+  flex: 1 1 100%;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 8px;
+  align-items: center;
+}
+.build-confirm-bar .bcb-size {
+  grid-row: span 2;
+  font: 400 14px/1 var(--cl-sign, "Bungee", sans-serif);
+  background: #f3e9d2;
+  color: #10201b;
+  border-radius: 5px;
+  padding: 7px 6px;
+}
+.build-confirm-bar .bcb-name {
+  font-weight: 700;
+  font-size: 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.build-confirm-bar .bcb-line {
+  font-size: 12px;
+  opacity: 0.95;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.build-confirm-bar .bcb-line.bad { color: #ff8a73; font-weight: 700; }
+.build-confirm-bar .bcb-line.warn { color: #f2b33d; }
+.build-confirm-bar .bcb-line.good { color: #9fd38a; }
+.build-confirm-bar .bcb-actions {
+  flex: 1 1 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.build-confirm-bar .bcb-btn {
+  min-height: 44px;
+  min-width: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: 8px;
+  border: 2px solid #f3e9d2;
+  background: transparent;
+  color: #f3e9d2;
+  font: 700 14px/1 var(--cl-text, "Barlow Semi Condensed", sans-serif);
+  cursor: pointer;
+  padding: 0 10px;
+}
+.build-confirm-bar .bcb-btn:active { transform: translateY(1px); }
+.build-confirm-bar .bcb-cancel { border-color: #d6c8ad; color: #f3e9d2; }
+.build-confirm-bar .bcb-rotate { border-color: #f2b33d; color: #f2b33d; }
+.build-confirm-bar .bcb-ok {
+  flex: 1;
+  background: #f2b33d;
+  color: #10201b;
+  border-color: #f2b33d;
+  font-family: var(--cl-sign, "Bungee", sans-serif);
+  font-weight: 400;
+  font-size: 13px;
+  letter-spacing: 0.02em;
+}
+.build-confirm-bar .bcb-ok:disabled {
+  background: #4a5a54;
+  border-color: #4a5a54;
+  color: #c8c0ad;
+  cursor: not-allowed;
+}
+.build-confirm-bar .bcb-icon {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex-shrink: 0;
+}
+
+#insp-rotate.insp-rotate-btn {
+  min-height: 44px;
+  padding: 0 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border-radius: 8px;
+  border: 2px solid #10201b;
+  background: #f2b33d;
+  color: #10201b;
+  font: 700 14px/1 var(--cl-text, "Barlow Semi Condensed", sans-serif);
+  cursor: pointer;
+  box-shadow: 0 2px 0 #10201b;
+}
+#insp-rotate.insp-rotate-btn[hidden] { display: none; }
+#insp-rotate.insp-rotate-btn:active { transform: translateY(1px); box-shadow: none; }
+.insp-btn-ico,
+.rp-btn-ico {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex-shrink: 0;
+}
+.zoo-actions.small button {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}

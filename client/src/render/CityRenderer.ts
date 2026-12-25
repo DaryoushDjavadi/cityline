@@ -15,6 +15,8 @@ import {
   cellCoords,
   cellHeight,
   cellToWorld,
+  cityBuildingRot,
+  cityRotYaw,
   climateAt,
   inBounds,
   cellIndex,
@@ -1840,7 +1842,8 @@ gl_Position = projectionMatrix * mvPosition;`,
           const plain = city.zones[index] === Zone.Farm || city.zones[index] === Zone.Mine || city.zones[index] === Zone.Lumber;
           const tint = plain ? 0xffffff : HOUSE_TINTS[scatter(x * 7 + 3, y * 5 + 1) % HOUSE_TINTS.length];
           const base = powered ? (nightWarm ? 0xfff1d2 : 0xffffff) : 0x8d847c;
-          const bRot = plain ? 0 : roadFacing(city, x, y);
+          const storedRot = cityBuildingRot(city, index);
+          const bRot = storedRot !== null ? cityRotYaw(storedRot) : (plain ? 0 : roadFacing(city, x, y));
           const bY = this.heightOf(index);
           this.placeModel(shape.key, world.x, world.z, multiplyColor(base, tint), index, bY, bRot);
           if (city.zones[index] === Zone.Farm) {
@@ -1881,7 +1884,8 @@ gl_Position = projectionMatrix * mvPosition;`,
         const bigAir = service === ServiceKind.Airport && isBigAirport(city, index);
         const lotSide = lot ? tierparkRoadSide(city, index) : null;
         const dir = service === ServiceKind.Harbor ? waterDir(city, x, y) : null;
-        const facing = dir ? Math.atan2(dir.dx, dir.dy) : lotSide ? Math.atan2(lotSide.dx, lotSide.dy) : service === ServiceKind.Tierpark ? roadFacing(city, x, y) : 0;
+        const storedServiceRot = (!dir && !lot && !bigAir) ? cityBuildingRot(city, index) : null;
+        const facing = storedServiceRot !== null ? cityRotYaw(storedServiceRot) : dir ? Math.atan2(dir.dx, dir.dy) : lotSide ? Math.atan2(lotSide.dx, lotSide.dy) : service === ServiceKind.Tierpark ? roadFacing(city, x, y) : 0;
         // Old saves keep a one-cell park or airport: compact models that fit strictly inside 1×1.
         const key =
           service === ServiceKind.Tierpark && !lot ? "tierparkSmall"

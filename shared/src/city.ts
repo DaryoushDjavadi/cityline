@@ -157,7 +157,10 @@ function stampAirport(city: CityState, anchor: number): number[] {
     city.pipes[cell] = 0;
     city.budget[cell] = 100;
     city.skills[cell] = 0;
+    clearBuildingRot(city, cell);
   });
+  recomputeAround(city, city.lines, cells);
+  recomputeAround(city, city.pipes, cells);
   return cells;
 }
 
@@ -201,7 +204,8 @@ export function tierparkRoadSide(city: CityState, center: number, big = true): {
 
 function lotCellFree(city: CityState, cell: number, self: number): boolean {
   if (cell !== self && city.services[cell] !== ServiceKind.None) return false;
-  if (isRoad(city, cell) || isLine(city, cell) || isPipe(city, cell) || isRail(city, cell)) return false;
+  // 0.198: Lines/pipes can be overbuilt cleanly (buildings conduct power & water seamlessly).
+  if (isRoad(city, cell) || isRail(city, cell)) return false;
   if (city.zones[cell] !== Zone.None || city.levels[cell] > 0) return false;
   return !isWater(city, cell) && !isBeach(city, cell);
 }
@@ -224,7 +228,10 @@ function stampTierpark(city: CityState, center: number): number[] {
     city.pipes[cell] = 0;
     city.budget[cell] = 100;
     city.skills[cell] = 0;
+    clearBuildingRot(city, cell);
   });
+  recomputeAround(city, city.lines, cells);
+  recomputeAround(city, city.pipes, cells);
   return cells;
 }
 
@@ -510,7 +517,7 @@ export function placeBlockReason(
   }
   if (isWater(city, index) && action === "service") return "Auf Wasser kann man nicht bauen.";
   if (isBeach(city, index)) return "Am Strand (Sand) stehen nur Hafen und Wege, keine Gebäude.";
-  if (isRoad(city, index) || isLine(city, index) || isPipe(city, index)) return "Feld ist belegt.";
+  if (isRoad(city, index)) return "Feld ist belegt.";
   if (city.services[index] !== ServiceKind.None) return "Feld ist belegt.";
   if (extra?.kind !== undefined && isRail(city, index) && railBlockedService(extra.kind)) return "Hier fährt die Einschienenbahn darüber – für dieses Gebäude erst das Gleis abreißen.";
   const landmark = extra?.kind !== undefined ? landmarkBlock(city, extra.kind) : null;
@@ -577,7 +584,8 @@ export function canPlace(
   }
   if (action === "build") {
     if (isBeach(city, index)) return false;
-    if (isRoad(city, index) || isLine(city, index) || isPipe(city, index) || city.services[index] !== ServiceKind.None) return false;
+    // 0.198: Allow building directly over utility lines/pipes (buildings conduct power & water).
+    if (isRoad(city, index) || city.services[index] !== ServiceKind.None) return false;
     if (city.zones[index] !== Zone.None || city.levels[index] > 0) return false;
     return nearRoad(city, index);
   }
@@ -593,7 +601,8 @@ export function canPlace(
     const zone = extra?.zone ?? Zone.None;
     if (zone !== Zone.Residential && zone !== Zone.Commercial && zone !== Zone.Industrial) return false;
     if (isBeach(city, index)) return false;
-    if (isRoad(city, index) || isLine(city, index) || isPipe(city, index) || city.services[index] !== ServiceKind.None) return false;
+    // 0.198: Allow zoning directly over utility lines/pipes.
+    if (isRoad(city, index) || city.services[index] !== ServiceKind.None) return false;
     if (city.levels[index] > 0) return false;
     if (city.zones[index] === zone) return false;
     return nearRoad(city, index);
@@ -621,7 +630,8 @@ export function canPlace(
     return isRoad(city, index) || isLine(city, index) || orthogonalRoad(city, index);
   }
   if (isBeach(city, index)) return false;
-  if (isRoad(city, index) || isLine(city, index) || isPipe(city, index) || city.services[index] !== ServiceKind.None) return false;
+  // 0.198: Normal 1x1 land services can overbuild utility lines/pipes cleanly.
+  if (isRoad(city, index) || city.services[index] !== ServiceKind.None) return false;
   if (extra?.kind !== undefined && isRail(city, index) && railBlockedService(extra.kind)) return false;
   if (extra?.kind !== undefined && landmarkBlock(city, extra.kind)) return false;
   if (extra?.kind !== undefined && tierparkBlock(city, extra.kind)) return false;
@@ -720,7 +730,7 @@ export function moveProblem(city: CityState, from: number, to: number): string |
     city.services[from] = saved.service;
   }
   if (ok) return null;
-  if (isRoad(city, to) || isLine(city, to) || isPipe(city, to) || city.services[to] !== ServiceKind.None || city.levels[to] > 0 || city.zones[to] !== Zone.None) return "move_busy";
+  if (isRoad(city, to) || city.services[to] !== ServiceKind.None || city.levels[to] > 0 || city.zones[to] !== Zone.None) return "move_busy";
   return kind === ServiceKind.None ? "move_road" : "move_spot";
 }
 
@@ -728,9 +738,16 @@ function applyMove(city: CityState, from: number, to: number): ApplyResult {
   const problem = moveProblem(city, from, to);
   if (problem) return { ok: false, reason: problem, spent: 0, applied: [], rejected: [to] };
   if (city.zones[from] === Zone.Mine) moveMineExplore(city, from, to);
+  if (isLine(city, to) || isPipe(city, to)) {
+    city.lines[to] = 0;
+    city.pipes[to] = 0;
+    recomputeAround(city, city.lines, [to]);
+    recomputeAround(city, city.pipes, [to]);
+  }
   city.zones[to] = city.zones[from];
   city.levels[to] = city.levels[from];
   city.services[to] = city.services[from];
+  moveBuildingRot(city, from, to);
   city.budget[to] = city.budget[from];
   city.skills[to] = city.skills[from];
   city.utility[to] = 0;
@@ -762,6 +779,74 @@ function applyMove(city: CityState, from: number, to: number): ApplyResult {
   return { ok: true, spent: 0, applied: [from, to], rejected: [] };
 }
 
+
+/** 0.198: Yaw (radians around +Y) for a city building facing 0=+z/south, 1=+x/east, 2=-z/north, 3=-x/west. */
+export const cityRotYaw = (rot: number): number => (((rot % 4) + 4) % 4) * (Math.PI / 2);
+
+/** 0.198: Stored explicit facing (0–3) for a city cell, or null when auto-facing applies. */
+export function cityBuildingRot(city: CityState, index: number): number | null {
+  const value = city.progress?.buildingRot?.[index];
+  return typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 3 ? value : null;
+}
+
+/** 0.198: Default auto-facing (0–3) for a city building before explicit rotation. */
+export function defaultCityBuildingRot(city: CityState, index: number): number {
+  const service = city.services[index];
+  if (service !== ServiceKind.None) {
+    if (service === ServiceKind.Tierpark && !isBigTierpark(city, index)) {
+      const { x, y } = cellCoords(city, index);
+      for (const [dx, dy, rot] of [[0, 1, 0], [0, -1, 2], [1, 0, 1], [-1, 0, 3]] as const) {
+        if (inBounds(city, x + dx, y + dy) && isRoad(city, cellIndex(city, x + dx, y + dy))) return rot;
+      }
+    }
+    return 0;
+  }
+  const zone = city.zones[index];
+  if (zone === Zone.Farm || zone === Zone.Mine || zone === Zone.Lumber) return 0;
+  const { x, y } = cellCoords(city, index);
+  for (const [dx, dy, rot] of [[0, 1, 0], [0, -1, 2], [1, 0, 1], [-1, 0, 3]] as const) {
+    if (inBounds(city, x + dx, y + dy) && isRoad(city, cellIndex(city, x + dx, y + dy))) return rot;
+  }
+  return 0;
+}
+
+/** 0.198: Whether the placed structure on this city cell can be rotated in-place by 90°. */
+export function canRotateCityCell(city: CityState, index: number): boolean {
+  if (index < 0 || index >= city.roads.length) return false;
+  const service = city.services[index];
+  if (service !== ServiceKind.None) {
+    if (
+      service === ServiceKind.Lamp ||
+      service === ServiceKind.Harbor ||
+      service === ServiceKind.TierparkPart ||
+      service === ServiceKind.AirportPart
+    ) return false;
+    if (service === ServiceKind.Tierpark && isBigTierpark(city, index)) return false;
+    if (service === ServiceKind.Airport && isBigAirport(city, index)) return false;
+    return true;
+  }
+  return city.zones[index] !== Zone.None && city.levels[index] > 0;
+}
+
+function setBuildingRot(city: CityState, index: number, rot: number): void {
+  const prog = ensureProgress(city);
+  (prog.buildingRot ??= {})[index] = ((rot % 4) + 4) % 4;
+}
+
+function clearBuildingRot(city: CityState, index: number): void {
+  const map = city.progress?.buildingRot;
+  if (!map || !(index in map)) return;
+  delete map[index];
+  if (Object.keys(map).length === 0) delete city.progress!.buildingRot;
+}
+
+function moveBuildingRot(city: CityState, from: number, to: number): void {
+  const old = cityBuildingRot(city, from);
+  clearBuildingRot(city, from);
+  if (old !== null) setBuildingRot(city, to, old);
+  else clearBuildingRot(city, to);
+}
+
 export function applyCommand(city: CityState, command: Command): ApplyResult {
   const applied: number[] = [];
   const rejected: number[] = [];
@@ -777,6 +862,18 @@ export function applyCommand(city: CityState, command: Command): ApplyResult {
     spent += cost;
     return true;
   };
+
+  if (command.type === "rotate") {
+    const index = command.index;
+    if (!canRotateCityCell(city, index)) {
+      return { ok: false, reason: "rejected", spent: 0, applied, rejected: [index] };
+    }
+    const current = cityBuildingRot(city, index) ?? defaultCityBuildingRot(city, index);
+    const nextRot = typeof command.rot === "number" ? (((command.rot % 4) + 4) % 4) : ((current + 1) & 3);
+    setBuildingRot(city, index, nextRot);
+    city.revision += 1;
+    return { ok: true, spent: 0, applied: [index], rejected };
+  }
 
   if (command.type === "budget") {
     const occupied = city.services[command.index] !== ServiceKind.None || city.levels[command.index] > 0;
@@ -1044,6 +1141,8 @@ export function applyCommand(city: CityState, command: Command): ApplyResult {
     }
     city.budget[index] = 100;
     city.skills[index] = 0;
+    if (typeof command.rot === "number" && canRotateCityCell(city, index)) setBuildingRot(city, index, command.rot);
+    else clearBuildingRot(city, index);
     city.funds -= spent;
     city.revision += 1;
     if (command.kind === ServiceKind.Tourism) ensureProgress(city);
@@ -1132,10 +1231,16 @@ export function applyCommand(city: CityState, command: Command): ApplyResult {
         continue;
       }
       releaseWork(city, index);
+      if (isLine(city, index) || isPipe(city, index)) {
+        city.lines[index] = 0;
+        city.pipes[index] = 0;
+      }
       city.zones[index] = info.zone;
       city.levels[index] = info.level;
       city.budget[index] = 100;
       city.skills[index] = 0;
+      if (typeof command.rot === "number") setBuildingRot(city, index, command.rot);
+      else clearBuildingRot(city, index);
       const demand =
         info.zone === Zone.Residential ? city.demand.residential
         : info.zone === Zone.Commercial ? city.demand.commercial
@@ -1159,10 +1264,15 @@ export function applyCommand(city: CityState, command: Command): ApplyResult {
       city.pipes[index] = ROAD_FLAG;
     } else if (command.type === "zone") {
       releaseWork(city, index);
+      if (isLine(city, index) || isPipe(city, index)) {
+        city.lines[index] = 0;
+        city.pipes[index] = 0;
+      }
       city.zones[index] = command.zone;
       city.levels[index] = 0;
       city.budget[index] = 100;
       city.skills[index] = 0;
+      clearBuildingRot(city, index);
     } else {
       if (city.services[index] === ServiceKind.Logistics) removeLogisticsDepot(city, index);
       if (city.services[index] === ServiceKind.Construction) removeConstructionCompany(city, index);
@@ -1225,6 +1335,7 @@ export function applyCommand(city: CityState, command: Command): ApplyResult {
         city.services[index] = ServiceKind.None;
         city.budget[index] = 100;
         city.skills[index] = 0;
+        clearBuildingRot(city, index);
       }
     }
     applied.push(index);
@@ -1233,7 +1344,7 @@ export function applyCommand(city: CityState, command: Command): ApplyResult {
   if (applied.length === 0) return { ok: false, reason: reason ?? "rejected", spent: 0, applied, rejected };
   if (command.type === "fill") ensureBeaches(city);
   if (command.type === "road" || command.type === "bridge" || command.type === "bulldoze") recomputeAround(city, city.roads, cells);
-  if (command.type === "line" || command.type === "pipe" || command.type === "bulldoze") {
+  if (command.type === "line" || command.type === "pipe" || command.type === "bulldoze" || command.type === "build" || command.type === "zone") {
     recomputeAround(city, city.lines, cells);
     recomputeAround(city, city.pipes, cells);
   }

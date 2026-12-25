@@ -875,7 +875,7 @@ export class RidePanel {
         <div class="zoo-chip"><small>Auslastung</small><b>${this.loadText(flat, live, state === "open")}</b></div>
       </div>${feedback}
       ${this.careBlock(flat)}
-      <div class="zoo-actions small"><button type="button" data-act="turn" title="Fahrgeschäft um 90° drehen">↻ Drehen</button><button type="button" data-act="move" title="Fahrgeschäft an einen anderen Platz stellen (kostenlos)">⇄ Verschieben</button><button type="button" data-act="delete" class="${this.confirmDelete ? "rp-danger" : ""}">${this.confirmDelete ? `Wirklich abreißen? (+${euro.format(refund)} €)` : "🧹 Abreißen"}</button></div>`);
+      <div class="zoo-actions small"><button type="button" data-act="turn" title="Fahrgeschäft um 90° drehen"><svg class="rp-btn-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg><span>Drehen</span></button><button type="button" data-act="move" title="Fahrgeschäft an einen anderen Platz stellen (kostenlos)"><svg class="rp-btn-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M15 8l4 4-4 4M9 8l-4 4 4 4"/></svg><span>Verschieben</span></button><button type="button" data-act="delete" class="${this.confirmDelete ? "rp-danger" : ""}">${this.confirmDelete ? `Wirklich abreißen? (+${euro.format(refund)} €)` : "🧹 Abreißen"}</button></div>`);
   }
 
   private renderGate(zoo: ZooState): void {
@@ -921,7 +921,7 @@ export class RidePanel {
         <div class="zoo-chip"><small>Schlange</small><b>${stat?.queue ? `${stat.queue} Wartende` : "keine"}</b></div>
       </div>
       ${this.priceBlock(price, info.price, "Preis einstellen")}
-      <div class="zoo-actions small"><button type="button" data-act="turn" title="Stand um 90° drehen, z. B. damit die Theke zum Weg zeigt">↻ Drehen</button><button type="button" data-act="move" title="Stand an einen anderen Platz stellen (kostenlos, Preis bleibt)">⇄ Verschieben</button></div>
+      <div class="zoo-actions small"><button type="button" data-act="turn" title="Stand um 90° drehen, z. B. damit die Theke zum Weg zeigt"><svg class="rp-btn-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg><span>Drehen</span></button><button type="button" data-act="move" title="Stand an einen anderen Platz stellen (kostenlos, Preis bleibt)"><svg class="rp-btn-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M15 8l4 4-4 4M9 8l-4 4 4 4"/></svg><span>Verschieben</span></button></div>
       <p class="rp-feedback">Letzte Minute: 🛒 ${seen.buys} ${seen.buys === 1 ? "Kauf" : "Käufe"}${seen.refused ? ` · 💸 ${seen.refused}× „Zu teuer“` : ""}</p>`);
   }
 

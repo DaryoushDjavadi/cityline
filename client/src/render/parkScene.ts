@@ -19,6 +19,7 @@ import {
   occupancy,
   parkIndex,
   parkXY,
+  pickParkRay,
   boardTile,
   isBroken,
   parkRides,
@@ -399,7 +400,6 @@ export class ParkScene {
   private height = 1;
   private readonly ray = new THREE.Raycaster();
   private readonly ndc = new THREE.Vector2();
-  private readonly plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   private readonly dummy = new THREE.Object3D();
   private readonly color = new THREE.Color();
   private readonly inset = { right: 0, bottom: 0, top: 0 };
@@ -1603,17 +1603,14 @@ export class ParkScene {
     this.target.z = Math.max(-r, Math.min(r, this.target.z));
   }
 
-  /** Tile under a screen point (client coordinates), or −1. */
-  pick(clientX: number, clientY: number): { tile: number; x: number; z: number } {
+  /** 0.198: 3D AABB + ground tile under a screen point (client coordinates), or −1. */
+  pick(clientX: number, clientY: number, mode: "inspect" | "ground" = "inspect"): { tile: number; x: number; z: number; kind?: "object" | "ground"; t?: number } {
     const rect = this.canvas.getBoundingClientRect();
     this.ndc.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
     this.ray.setFromCamera(this.ndc, this.camera);
-    const hit = new THREE.Vector3();
-    if (!this.ray.ray.intersectPlane(this.plane, hit)) return { tile: -1, x: 0, z: 0 };
-    const tx = Math.floor((hit.x + PARK_HALF) / PARK_TILE);
-    const ty = Math.floor((hit.z + PARK_HALF) / PARK_TILE);
-    if (tx < 0 || ty < 0 || tx >= PARK_SIZE || ty >= PARK_SIZE) return { tile: -1, x: hit.x, z: hit.z };
-    return { tile: parkIndex(tx, ty), x: hit.x, z: hit.z };
+    const hit = pickParkRay(this.grid, this.ray.ray.origin, this.ray.ray.direction, mode);
+    if (!hit) return { tile: -1, x: 0, z: 0 };
+    return { tile: hit.tile, x: hit.x, z: hit.z, kind: hit.kind, t: hit.t };
   }
 
   /** Nearest visitor to a screen point (client px, within `reach` px of its body), or −1. People riding a train are not on the paths and cannot be picked. */
