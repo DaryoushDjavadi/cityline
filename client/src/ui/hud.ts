@@ -1,3 +1,4 @@
+import { PLANE_SPECS, type PlaneKind } from "../walk/planeFlight.ts";
 import { currentStyle, isGfxStyle, setStyle } from "../render/styleFx.ts";
 import {
   BIOMES,
@@ -263,6 +264,7 @@ export interface InspectView {
   construction?: InspectConstruction | null;
   houseUpgrades?: InspectHouseUpgrades | null;
   truck?: InspectTruckCard | null;
+  airportFlight?: { cell: number; hasPark: boolean } | null;
   note: string | null;
   budget: number | null;
   gift: string | null;
@@ -299,6 +301,7 @@ export interface HudControls {
   onSelectTruck?: (id: number) => void;
   onFollowTruck?: (id: number) => void;
   onFocusDepot?: (cell: number) => void;
+  onStartPlaneFlight?: (kind: PlaneKind, airportCell: number) => void;
   onCloseInspect: () => void;
   onStartLevel: (id: number) => void;
   onStartLevelCoop: (id: number) => void;
@@ -1826,6 +1829,12 @@ export function createHud(events: HudControls): Hud {
           ),
         );
       }
+      if (view.airportFlight) {
+        const af = view.airportFlight;
+        logiNodes.push(
+          airportFlightPanel(af.hasPark, (kind) => events.onStartPlaneFlight?.(kind, af.cell)),
+        );
+      }
       logiHost.hidden = logiNodes.length === 0;
       logiHost.replaceChildren(...logiNodes);
       const deals = view.trade ?? [];
@@ -2844,4 +2853,58 @@ function requiredButton(selector: string): HTMLButtonElement {
 
 function requiredInput(selector: string): HTMLInputElement {
   return required(selector);
+}
+
+let lastSelectedPlane: PlaneKind = "sport";
+
+function airportFlightPanel(hasPark: boolean, onStart: (kind: PlaneKind) => void): HTMLElement {
+  const wrap = document.createElement("section");
+  wrap.className = "insp-plane";
+  const kinds: PlaneKind[] = ["sport", "biplane", "jet"];
+  let chosen: PlaneKind = lastSelectedPlane;
+
+  const head = document.createElement("div");
+  head.className = "insp-plane-head";
+  head.innerHTML = `<p class="insp-plane-kicker">Flugzeug selber fliegen</p><span class="insp-plane-mode">3rd Person &amp; Cockpit</span>`;
+  wrap.append(head);
+
+  const grid = document.createElement("div");
+  grid.className = "insp-plane-grid";
+  const cards: HTMLButtonElement[] = [];
+  for (const k of kinds) {
+    const spec = PLANE_SPECS[k];
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = `insp-plane-card${k === chosen ? " active" : ""}`;
+    btn.innerHTML = `<span class="insp-plane-swatch" style="background:${spec.swatch}"></span><span class="insp-plane-name">${spec.name}</span><span class="insp-plane-badge">${spec.badge}</span>`;
+    btn.addEventListener("click", () => {
+      chosen = k;
+      lastSelectedPlane = k;
+      for (const c of cards) c.classList.toggle("active", c === btn);
+      desc.textContent = spec.tagline;
+    });
+    cards.push(btn);
+    grid.append(btn);
+  }
+  wrap.append(grid);
+
+  const desc = document.createElement("p");
+  desc.className = "insp-plane-desc";
+  desc.textContent = PLANE_SPECS[chosen].tagline;
+  wrap.append(desc);
+
+  if (hasPark) {
+    const parkHint = document.createElement("p");
+    parkHint.className = "insp-plane-park";
+    parkHint.textContent = "Ozean-Pfeil im Flug zeigt den Direktflug zum Erlebnispark (inkl. Fallschirmsprung!).";
+    wrap.append(parkHint);
+  }
+
+  const launch = document.createElement("button");
+  launch.type = "button";
+  launch.className = "insp-plane-launch";
+  launch.textContent = "Abheben";
+  launch.addEventListener("click", () => onStart(chosen));
+  wrap.append(launch);
+  return wrap;
 }

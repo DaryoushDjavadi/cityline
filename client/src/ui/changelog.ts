@@ -7,6 +7,18 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.184.0",
+    at: "25. Dez 2026, 13:56 Uhr",
+    title: "Flughafen-Flugzeug, Cockpit & Direktflug zum Erlebnispark",
+    items: [
+      "Flughafen: Sportflieger, Doppeldecker oder Küsten-Jet wählen & direkt von der Landebahn abheben",
+      "Flugmodus: Third-Person & First-Person Cockpit (C / Button), Joystick/WASD, Schub & Motor-Sound",
+      "Direktflug: Ozean-Richtungspfeil führt direkt zum Erlebnispark (und wieder zurück zur Stadt)",
+      "Fallschirmsprung: über Stadt oder Erlebnispark abspringen & nahtlos zu Fuß landen",
+      "Notwasserung: das verlassene Flugzeug gleitet aufs Meer, spritzt auf, raucht & geht unter",
+    ],
+  },
+  {
     version: "0.183.0",
     at: "25. Dez 2026, 13:33 Uhr",
     title: "Park-Prügelei-Overhaul & steuerbarer Heißluftballon",

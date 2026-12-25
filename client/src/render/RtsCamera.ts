@@ -206,27 +206,29 @@ export class RtsCamera {
   }
 
   /** Eye-height pose: yaw 0 looks along −z, positive pitch looks up. The target follows so the city's detail and sound follow too. */
-  setWalkPose(x: number, y: number, z: number, yaw: number, pitch: number, fovOverride?: number): void {
+  setWalkPose(x: number, y: number, z: number, yaw: number, pitch: number, fovOverride?: number, roll = 0): void {
     if (!this.saved) {
       this.saved = { x: this.target.x, z: this.target.z, distance: this.distance, fov: this.camera.fov, near: this.camera.near };
       this.walking = true;
       this.zoomGoal = null;
       this.focusEase = null;
       this.dragging = null;
-      const wantFov = fovOverride ?? (this.camera.aspect < 0.8 ? 78 : 70);
+    }
+    const wantFov = fovOverride ?? (this.camera.aspect < 0.8 ? 78 : 70);
     if (Math.abs(this.camera.fov - wantFov) > 0.05 || Math.abs(this.camera.near - 0.08) > 0.005) {
       this.camera.fov = wantFov;
-      this.camera.near = 0.08;
-      this.camera.updateProjectionMatrix();
-    }
       this.camera.near = 0.08;
       this.camera.updateProjectionMatrix();
     }
     this.target.set(x, 0, z);
     this.distance = MIN_DISTANCE;
     this.camera.position.set(x, y, z);
+    this.camera.up.set(0, 1, 0);
     const cp = Math.cos(pitch);
     this.camera.lookAt(x - Math.sin(yaw) * cp, y + Math.sin(pitch), z - Math.cos(yaw) * cp);
+    if (Math.abs(roll) > 0.0005) {
+      this.camera.rotateZ(roll);
+    }
   }
 
   /** Back to the orbit camera exactly where it was. */
@@ -234,6 +236,7 @@ export class RtsCamera {
     const saved = this.saved;
     this.saved = null;
     this.walking = false;
+    this.camera.up.set(0, 1, 0);
     if (!saved) return;
     this.target.set(saved.x, 0, saved.z);
     this.distance = saved.distance;

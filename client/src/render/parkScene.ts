@@ -334,7 +334,7 @@ export class ParkScene {
   /** Park tile and world position of the board; null when the park has no gate yet. */
   boardAt: { tile: number; x: number; z: number } | null = null;
   /** First-person walk ("Zu Fuß") pose; null = the normal park camera. */
-  private walking: { x: number; y: number; z: number; yaw: number; pitch: number } | null = null;
+  private walking: { x: number; y: number; z: number; yaw: number; pitch: number; fov?: number; roll?: number } | null = null;
   private readonly grass: THREE.InstancedMesh;
   private readonly visitorMeshes = new Map<string, { body: THREE.InstancedMesh; head: THREE.InstancedMesh }>();
   /** Kenney full-body visitors keyed `${pose}:${variant}` once external packs load. */
@@ -461,10 +461,15 @@ export class ParkScene {
     const outsideTex = meadow.clone();
     outsideTex.repeat.set(14, 14);
     outsideTex.needsUpdate = true;
-    const outside = new THREE.Mesh(new THREE.PlaneGeometry(560, 560).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: outsideTex, color: 0xb8c8a4, roughness: 1 }));
+    // 0.184: Park sits on a sunny coastal island surrounded by open ocean (visible from the air & for plane ditching).
+    const outside = new THREE.Mesh(new THREE.CircleGeometry(142, 48).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: outsideTex, color: 0xb8c8a4, roughness: 1 }));
     outside.position.y = -0.04;
     outside.receiveShadow = true;
-    this.scene.add(outside, ground);
+    const shore = new THREE.Mesh(new THREE.RingGeometry(136, 152, 48).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xe6d4a4, roughness: 0.94 }));
+    shore.position.y = -0.08;
+    const ocean = new THREE.Mesh(new THREE.RingGeometry(146, 520, 48).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x3b86b6, roughness: 0.36, metalness: 0.08 }));
+    ocean.position.y = -0.26;
+    this.scene.add(ocean, shore, outside, ground);
 
     const gravel = gravelTexture();
     const pathGeo = new THREE.BoxGeometry(PARK_TILE, 0.08, PARK_TILE);
@@ -2198,15 +2203,19 @@ export class ParkScene {
   // ------------------------------------------------------------ walk camera (Zu Fuß)
 
   /** Eye-height pose (yaw 0 looks along −z). The first call switches the camera over. */
-  setWalkPose(x: number, y: number, z: number, yaw: number, pitch: number): void {
-    if (!this.walking) {
+  setWalkPose(x: number, y: number, z: number, yaw: number, pitch: number, fovOverride?: number, roll = 0): void {
+    const first = !this.walking;
+    if (first) {
       this.flight = null;
       this.camera.near = 0.08;
-      this.camera.fov = this.camera.aspect < 0.8 ? 78 : 70;
       this.camera.clearViewOffset();
+    }
+    const wantFov = fovOverride ?? (this.camera.aspect < 0.8 ? 78 : 70);
+    if (first || Math.abs(this.camera.fov - wantFov) > 0.05) {
+      this.camera.fov = wantFov;
       this.camera.updateProjectionMatrix();
     }
-    this.walking = { x, y, z, yaw, pitch };
+    this.walking = { x, y, z, yaw, pitch, fov: fovOverride, roll };
     this.walkCamera();
   }
 
@@ -2227,7 +2236,11 @@ export class ParkScene {
     if (!w) return;
     const cp = Math.cos(w.pitch);
     this.camera.position.set(w.x, w.y, w.z);
+    this.camera.up.set(0, 1, 0);
     this.camera.lookAt(w.x - Math.sin(w.yaw) * cp, w.y + Math.sin(w.pitch), w.z - Math.cos(w.yaw) * cp);
+    if (w.roll && Math.abs(w.roll) > 0.0005) {
+      this.camera.rotateZ(w.roll);
+    }
     this.camera.updateMatrixWorld();
     // The park level's detail and animal behaviour follow the walker.
     this.target.set(w.x, 0, w.z);

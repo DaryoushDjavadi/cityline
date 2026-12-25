@@ -33,6 +33,7 @@ import { currentStyle, setStyle as setGfxStyle, type GfxStyle } from "../render/
 import { ParkView } from "../ui/parkView.ts";
 import { WalkMode } from "../ui/walkMode.ts";
 import { BalloonRide } from "../walk/balloonRide.ts";
+import { PlaneFlight, type PlaneKind } from "../walk/planeFlight.ts";
 import type { AmbientBalloonInfo } from "../render/ambient.ts";
 import { WalkStartBanner } from "../ui/walkStart.ts";
 import { SeaLayer } from "../render/seaLayer.ts";
@@ -535,6 +536,7 @@ export class Game {
     onSelectTruck: (id) => this.showTruckById(id),
     onFollowTruck: (id) => this.toggleFollowTruck(id),
     onFocusDepot: (cell) => this.focusLogisticsDepot(cell),
+    onStartPlaneFlight: (kind, airportCell) => this.startPlaneFlight(kind, airportCell),
     onCloseInspect: () => {
       this.focus = null;
       this.selectedTruckId = null;
@@ -571,6 +573,7 @@ export class Game {
   /** First-person walk through the city ("Zu Fuß"). */
   private walk!: WalkMode;
   private balloon!: BalloonRide;
+  private plane!: PlaneFlight;
   private walkStart!: WalkStartBanner;
   // 0.139 Forschungsboot & Tauchen
   private readonly seaLayer = new SeaLayer();
@@ -869,7 +872,70 @@ export class Game {
       getAspect: () => (this.canvas.clientWidth || window.innerWidth) / Math.max(1, this.canvas.clientHeight || window.innerHeight),
     });
     this.view.attach(this.balloon.group);
-        this.view.attach(this.seaLayer.group);
+    this.plane = new PlaneFlight({
+      canvas: (realm) => (realm === "park" ? this.parkView.getCanvas() : this.canvas),
+      pose: (realm, x, y, z, yaw, pitch, fovOverride, roll) => {
+        if (realm === "park") {
+          this.parkView.setPlanePose(x, y, z, yaw, pitch, fovOverride, roll);
+        } else {
+          this.view.setWalking(true, x, z);
+          this.camera.setWalkPose(x, y, z, yaw, pitch, fovOverride, roll);
+        }
+      },
+      onLandWalk: (realm, x, z, yaw) => {
+        if (realm === "park") {
+          this.parkView.setPlaneActive(false);
+          this.parkView.endPlanePose();
+          this.parkView.landWalkFromSky(x, z, yaw);
+        } else {
+          this.commitWalkStart(x, z, yaw);
+        }
+      },
+      onExitToOrbit: (realm) => {
+        if (realm === "park") {
+          this.parkView.setPlaneActive(false);
+          this.parkView.endPlanePose();
+        } else {
+          this.view.setWalking(false);
+          this.camera.endWalk();
+          this.focus = null;
+          this.hud.hideInspect();
+          this.resize();
+        }
+      },
+      onFlyToPark: (kind, camMode, throttle) => {
+        this.plane.group.parent?.remove(this.plane.group);
+        this.view.setWalking(false);
+        this.camera.endWalk();
+        this.parkView.update(this.city);
+        this.parkView.open();
+        if (!this.parkView.isOpen) {
+          this.view.attach(this.plane.group);
+          this.plane.exit("orbit");
+          return;
+        }
+        this.parkView.setPlaneActive(true);
+        this.parkView.attachObject(this.plane.group);
+        this.parkView.attachObject(this.plane.parkDitchGroup);
+        this.plane.startInPark(kind, camMode, throttle);
+      },
+      onFlyToCity: (kind, camMode, throttle) => {
+        this.parkView.setPlaneActive(false);
+        this.parkView.detachObject(this.plane.group);
+        this.parkView.detachObject(this.plane.parkDitchGroup);
+        this.parkView.close();
+        this.view.attach(this.plane.group);
+        this.plane.returnToCityFromPark(this.city, kind, camMode, throttle);
+      },
+      getAspect: (realm) => {
+        const c = realm === "park" ? this.parkView.getCanvas() : this.canvas;
+        return ((c?.clientWidth || window.innerWidth) / Math.max(1, c?.clientHeight || window.innerHeight));
+      },
+      flash: (text) => this.flash(text),
+    });
+    this.view.attach(this.plane.group);
+    this.view.attach(this.plane.cityDitchGroup);
+    this.view.attach(this.seaLayer.group);
     this.seaPanel = new SeaPanel({
       dive: (id) => this.startDive(id),
       home: (id) => {
@@ -913,6 +979,7 @@ export class Game {
     });
     document.querySelector("#toggle-walk")?.addEventListener("click", () => {
       if (this.balloon.active) this.balloon.exit("orbit");
+      if (this.plane.active) this.plane.exit("orbit");
     if (this.walk.active) this.walk.exit();
       else if (this.walkStart.open) this.cancelWalkStart();
       else this.beginWalkStart();
@@ -1784,6 +1851,7 @@ export class Game {
     const simDt = dt * gameSpeed();
     if (this.parkView.isOpen) {
       // Tierpark level: its own scene; the city waits (the simulation keeps running).
+      this.plane.update(dt, this.city);
       this.parkView.frame(dt, simDt);
       this.emitPresence(time, true);
       this.emitRidePresence(time, true);
@@ -1798,6 +1866,7 @@ export class Game {
       return;
     }
     this.balloon.update(dt, this.city);
+    this.plane.update(dt, this.city);
     this.walk.update(dt);
     if (this.walk.active) {
       this.walk.hud.classList.toggle(
@@ -1822,7 +1891,7 @@ export class Game {
     const updateStart = performance.now();
     this.view.update(simDt, this.camera.target);
     this.view.lastUpdateMs = performance.now() - updateStart;
-    if ((this.walk.active || this.balloon.active) && this.seaPanel.open) this.seaPanel.hide();
+    if ((this.walk.active || this.balloon.active || this.plane.active) && this.seaPanel.open) this.seaPanel.hide();
     this.seaLayer.update(this.city, dt, this.seaPanel.selected, this.seaDivers(), this.view.currentNight());
     this.seaPanel.refresh(this.city, this.myName(), (owner) => this.foreignBoat(owner));
     this.stepVoyage();
@@ -1854,7 +1923,7 @@ export class Game {
 
   /** "Zu Fuß": pick a street (or other standable tile), then walk at eye height. */
   private beginWalkStart(): boolean {
-    if (this.walk.active || this.balloon.active || this.parkView.isOpen || this.walkStart.open) return false;
+    if (this.walk.active || this.balloon.active || this.plane.active || this.parkView.isOpen || this.walkStart.open) return false;
     this.hud.closeOverlays();
     this.hud.hideInspect();
     this.focus = null;
@@ -1870,7 +1939,7 @@ export class Game {
 
   /** Current default: a street near where the camera looks. Also used by e2e. */
   private enterWalkDefault(): boolean {
-    if (this.walk.active || this.balloon.active || this.parkView.isOpen) return false;
+    if (this.walk.active || this.balloon.active || this.plane.active || this.parkView.isOpen) return false;
     const start = cityStreetStart(this.city, this.camera.target.x, this.camera.target.z);
     if (!start) {
       if (this.walkStart.open) this.walkStart.bump("Hier ist kein Platz zum Laufen. Tippe auf eine Straße.");
@@ -2459,7 +2528,7 @@ export class Game {
         return;
       }
     }
-    if (this.balloon.active) return;
+    if (this.balloon.active || this.plane.active) return;
     if (down && event.code === "Escape") {
       if (this.walkMenu.open) {
         this.walkMenu.hide();
@@ -5443,6 +5512,27 @@ export class Game {
     await this.refreshLobby();
   }
 
+  private hasTierpark(): boolean {
+    if (this.city.progress?.off) return false;
+    for (let i = 0; i < this.city.services.length; i += 1) {
+      if (this.city.services[i] === ServiceKind.Tierpark) return true;
+    }
+    return false;
+  }
+
+  private startPlaneFlight(kind: PlaneKind, airportCell: number): void {
+    if (this.walk.active) this.walk.exit();
+    if (this.balloon.active) this.balloon.exit("orbit");
+    if (this.walkStart.open) this.cancelWalkStart();
+    if (this.seaPanel.open) this.seaPanel.hide();
+    this.hud.closeOverlays();
+    this.hud.hideInspect();
+    this.focus = null;
+    this.plane.group.parent?.remove(this.plane.group);
+    this.view.attach(this.plane.group);
+    this.plane.startFromAirport(this.city, airportCell, kind, this.hasTierpark());
+  }
+
   private showCell(cell: { x: number; y: number }): void {
     let index = cellIndex(this.city, cell.x, cell.y);
     // Any cell of the 3×3 Erlebnispark opens its gate panel.
@@ -5658,6 +5748,7 @@ export class Game {
           heat > 20 ? `Exportpreise bei Marktsättigung ${Math.round(marketMultiplier(heat) * 100)} %. Erholt sich mit der Zeit.` : null,
           powered && watered ? null : "Ohne Strom oder Wasser bleibt das Gebäude dunkel — Handel geht trotzdem, Fischerei und Jobs schwächeln.",
         ].filter(Boolean).join(" "),
+        airportFlight: kind === "airport" ? { cell: index, hasPark: this.hasTierpark() } : null,
         supplyLine: supplyInfo ? { text: supplyInfo.line, boosted: supplyInfo.activeBoost } : null,
         budget: cellBudget(this.city, index),
         gift: null,

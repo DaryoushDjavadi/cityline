@@ -1,3 +1,4 @@
+import type * as THREE from "three";
 /**
  * Tierpark UI: the gate panel in the city ("Tierpark betreten") and the park level overlay with its
  * own canvas, top bar with stats, build bar (Gehege, Wege, Stände, Deko, Abriss), ghost previews,
@@ -347,6 +348,7 @@ export class ParkView {
   private readonly board: HTMLElement;
   /** First-person walk through the park ("Zu Fuß"). */
   private readonly walk: WalkMode;
+  private planeActive = false;
   private readonly walkStart: WalkStartBanner;
   /** If the current ride started from Zu Fuß, hop back onto a path at the station when it ends. */
   private resumeWalk: { x: number; z: number; yaw: number; id: number } | null = null;
@@ -616,8 +618,8 @@ export class ParkView {
     window.addEventListener("resize", () => this.resize());
     window.addEventListener("keydown", (event) => {
       if (!this.scene) return;
-      if (this.walk.active) {
-        // Walk mode owns WASD/Esc (capture). Still block city hotkeys from reaching Game.
+      if (this.walk.active || this.planeActive) {
+        // Walk / plane mode owns WASD/Esc (capture). Still block city hotkeys from reaching Game.
         event.stopImmediatePropagation();
         return;
       }
@@ -1109,8 +1111,44 @@ export class ParkView {
     this.hooks.sound("toggle");
   }
 
+  /** 0.184: Airplane flight hooks for flying over the Erlebnispark & parachuting in. */
+  setPlaneActive(on: boolean): void {
+    this.planeActive = on;
+  }
+
+  getCanvas(): HTMLCanvasElement | null {
+    return this.scene?.canvas ?? null;
+  }
+
+  attachObject(obj: THREE.Object3D): void {
+    this.scene?.scene.add(obj);
+  }
+
+  detachObject(obj: THREE.Object3D): void {
+    this.scene?.scene.remove(obj);
+  }
+
+  setPlanePose(x: number, y: number, z: number, yaw: number, pitch: number, fovOverride?: number, roll = 0): void {
+    this.scene?.setWalkPose(x, y, z, yaw, pitch, fovOverride, roll);
+  }
+
+  endPlanePose(): void {
+    this.scene?.endWalk();
+  }
+
+  landWalkFromSky(x: number, z: number, yaw: number): boolean {
+    const scene = this.scene;
+    if (!scene || this.walk.active) return false;
+    const grid = scene.walkGrid;
+    const entrance = this.zoo()?.park?.entrance ?? parkIndex(PARK_SIZE >> 1, PARK_SIZE - 1);
+    const at = parkStart(grid.grid, grid.posts, x, z) ?? parkStart(grid.grid, grid.posts, tileWorld(entrance).x, tileWorld(entrance).z);
+    if (!at) return false;
+    return this.commitWalkStart(at.x, at.z, yaw);
+  }
+
   close(): void {
     if (!this.scene) return;
+    this.planeActive = false;
     this.toggleTopMenu(false);
     this.resumeWalk = null;
     this.clearWalkHold();

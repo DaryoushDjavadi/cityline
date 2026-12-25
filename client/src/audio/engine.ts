@@ -11,7 +11,7 @@
  *    jingles for events / achievements / rank-ups, UI clicks.
  */
 import type { AudioSettings } from "./settings.ts";
-import type { AudioScene, Cue, RideAudio } from "./sfx.ts";
+import type { AudioScene, Cue, PlaneAudio, RideAudio } from "./sfx.ts";
 
 type Ctx = AudioContext;
 
@@ -132,6 +132,15 @@ class Engine {
   private nextFlyover = 0;
   private lastCue = new Map<Cue, number>();
   /** 0.137: coaster sound beds (built on first use). */
+  private planeBeds: {
+    bus: GainNode;
+    osc1: OscillatorNode;
+    osc2: OscillatorNode;
+    propFilter: BiquadFilterNode;
+    propGain: GainNode;
+    windFilter: BiquadFilterNode;
+    windGain: GainNode;
+  } | null = null;
   private rideBeds: { roll: GainNode; rollFilter: BiquadFilterNode; wind: GainNode; windFilter: BiquadFilterNode; hum: GainNode; humOsc: OscillatorNode; bus: GainNode } | null = null;
   private nextClack = 0;
   private wasBraking = false;
@@ -299,6 +308,82 @@ class Engine {
       case "bell": this.brawlBell(now); break;
       case "burner": this.balloonBurner(now); break;
       case "chute": this.chuteOpen(now); break;
+    }
+  }
+
+  // ---------------------------------------------------------------- 0.184 airplane engine audio
+
+  private ensurePlaneBeds(): NonNullable<Engine["planeBeds"]> {
+    if (this.planeBeds) return this.planeBeds;
+    const ctx = this.ctx;
+    const bus = ctx.createGain();
+    bus.gain.value = 1;
+    bus.connect(this.fxBus);
+
+    const propFilter = ctx.createBiquadFilter();
+    propFilter.type = "lowpass";
+    propFilter.frequency.value = 260;
+    propFilter.Q.value = 1.1;
+    const propGain = ctx.createGain();
+    propGain.gain.value = 0;
+
+    const osc1 = ctx.createOscillator();
+    osc1.type = "sawtooth";
+    osc1.frequency.value = 68;
+    const osc2 = ctx.createOscillator();
+    osc2.type = "triangle";
+    osc2.frequency.value = 136;
+    const osc2Gain = ctx.createGain();
+    osc2Gain.gain.value = 0.45;
+    osc1.connect(propFilter);
+    osc2.connect(osc2Gain).connect(propFilter);
+    propFilter.connect(propGain).connect(bus);
+    osc1.start();
+    osc2.start();
+
+    const windSrc = ctx.createBufferSource();
+    windSrc.buffer = this.noise;
+    windSrc.loop = true;
+    const windFilter = ctx.createBiquadFilter();
+    windFilter.type = "bandpass";
+    windFilter.frequency.value = 460;
+    windFilter.Q.value = 0.85;
+    const windGain = ctx.createGain();
+    windGain.gain.value = 0;
+    windSrc.connect(windFilter).connect(windGain).connect(bus);
+    windSrc.start();
+
+    this.planeBeds = { bus, osc1, osc2, propFilter, propGain, windFilter, windGain };
+    return this.planeBeds;
+  }
+
+  plane(sample: PlaneAudio | null): void {
+    const now = this.ctx.currentTime;
+    if (!sample) {
+      if (!this.planeBeds) return;
+      this.planeBeds.propGain.gain.setTargetAtTime(0, now, 0.12);
+      this.planeBeds.windGain.gain.setTargetAtTime(0, now, 0.12);
+      return;
+    }
+    const b = this.ensurePlaneBeds();
+    const thr = clamp01(sample.throttle);
+    const spd = clamp01(sample.speed);
+    if (sample.jet) {
+      const f = 92 + thr * 68;
+      b.osc1.frequency.setTargetAtTime(f, now, 0.12);
+      b.osc2.frequency.setTargetAtTime(f * 2.5, now, 0.12);
+      b.propFilter.frequency.setTargetAtTime(340 + thr * 520, now, 0.12);
+      b.propGain.gain.setTargetAtTime(0.016 + thr * 0.022, now, 0.12);
+      b.windFilter.frequency.setTargetAtTime(520 + thr * 920 + spd * 300, now, 0.12);
+      b.windGain.gain.setTargetAtTime(0.028 + thr * 0.044 + spd * 0.018, now, 0.12);
+    } else {
+      const f = 54 + thr * 54;
+      b.osc1.frequency.setTargetAtTime(f, now, 0.1);
+      b.osc2.frequency.setTargetAtTime(f * 1.98, now, 0.1);
+      b.propFilter.frequency.setTargetAtTime(210 + thr * 310, now, 0.1);
+      b.propGain.gain.setTargetAtTime(0.028 + thr * 0.032, now, 0.1);
+      b.windFilter.frequency.setTargetAtTime(340 + spd * 420, now, 0.12);
+      b.windGain.gain.setTargetAtTime(0.012 + spd * 0.026, now, 0.12);
     }
   }
 
@@ -1210,6 +1295,7 @@ export function createAudioEngine(settings: AudioSettings): {
   cue: (cue: Cue) => void;
   scene: (scene: AudioScene) => void;
   ride: (sample: RideAudio | null) => void;
+  plane: (sample: PlaneAudio | null) => void;
   resume: () => void;
   suspend: () => void;
 } {
@@ -1220,6 +1306,7 @@ export function createAudioEngine(settings: AudioSettings): {
     cue: (cue) => engine.cue(cue),
     scene: (scene) => engine.setScene(scene),
     ride: (sample) => engine.ride(sample),
+    plane: (sample) => engine.plane(sample),
     resume: () => engine.resume(),
     suspend: () => engine.suspend(),
   };
