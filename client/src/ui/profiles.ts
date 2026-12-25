@@ -42,6 +42,29 @@ export function profileLevelBadge(levelUnlocked: number, levelCount = LEVEL_COUN
   return { level: 1, tier: "starter", tierLabel: "Einsteiger", shortLabel: "Lv. 1" };
 }
 
+/**
+ * 0.199.1: overall player level from the whole profile — cleared campaign levels, built cities,
+ * total population and total funds — not only the campaign unlock.
+ */
+export function profileOverallLevel(stats: Pick<ProfileStats, "cities" | "population" | "funds" | "levelsCleared">): number {
+  const cities = Math.max(0, Number.isFinite(stats.cities) ? stats.cities : 0);
+  const population = Math.max(0, Number.isFinite(stats.population) ? stats.population : 0);
+  const funds = Math.max(0, Number.isFinite(stats.funds) ? stats.funds : 0);
+  const cleared = Math.max(0, Number.isFinite(stats.levelsCleared) ? stats.levelsCleared : 0);
+  const points = cleared * 1.5 + cities * 0.9 + population / 220 + funds / 35000;
+  return Math.max(1, 1 + Math.floor(points));
+}
+
+/** Badge for the overall profile level. Tiers stay compatible with profileLevelBadge. */
+export function profileLevelBadgeFromStats(stats: Pick<ProfileStats, "cities" | "population" | "funds" | "levelsCleared">): ProfileLevelBadge {
+  const level = profileOverallLevel(stats);
+  if (level >= 8) return { level, tier: "platinum", tierLabel: "Platin", shortLabel: `Lv. ${level}` };
+  if (level >= 6) return { level, tier: "gold", tierLabel: "Gold", shortLabel: `Lv. ${level}` };
+  if (level >= 4) return { level, tier: "silver", tierLabel: "Silber", shortLabel: `Lv. ${level}` };
+  if (level >= 2) return { level, tier: "bronze", tierLabel: "Bronze", shortLabel: `Lv. ${level}` };
+  return { level: 1, tier: "starter", tierLabel: "Einsteiger", shortLabel: "Lv. 1" };
+}
+
 /** Resolve a profile's modular avatar config with deterministic fallback for legacy profiles. */
 export function profileAvatar(profile: Pick<PlayerProfile, "id" | "name" | "avatar">): AvatarConfig {
   return profile.avatar

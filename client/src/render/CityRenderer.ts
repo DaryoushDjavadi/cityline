@@ -1998,8 +1998,10 @@ gl_Position = projectionMatrix * mvPosition;`,
             const sz = (treeIdx === 7 ? 1.85 : 2.25) + ((canopy + 1) % 3) * 0.32 + ((hHash >>> 5) % 3) * 0.14;
             const leanX = (((hHash >>> 7) % 7) - 3) * 0.017;
             const leanZ = (((hHash >>> 10) % 7) - 3) * 0.017;
-            this.putEuler(mesh, slot, tx, cityGroundY(city, tx, tz) - 0.04, tz, sx, tall * 1.14, sz, leanX, (hHash % 12) * 0.52, leanZ, treeTint);
-            this.treeSlots.set(key, slot + 1);
+            if (this.isDryLandDecor(city, tx, tz)) {
+              this.putEuler(mesh, slot, tx, cityGroundY(city, tx, tz) - 0.04, tz, sx, tall * 1.14, sz, leanX, (hHash % 12) * 0.52, leanZ, treeTint);
+              this.treeSlots.set(key, slot + 1);
+            }
           }
           // 0.175: Woodland undergrowth (ferns, bushes & mossy boulders around trees).
           if (this.quality.level !== "low") {
@@ -2017,8 +2019,10 @@ gl_Position = projectionMatrix * mvPosition;`,
                 : biome === "tropical" ? 0x7ce678
                 : biome === "archipelago" ? 0xa6dc86
                 : (hU % 4 === 0 ? 0xcce896 : 0xffffff);
-              this.put(this.wildBushes, wildBushCount, bx, cityGroundY(city, bx, bz) - 0.04, bz, bsc, bsc * 0.9, bsc, (hU % 12) * 0.52, bushTint);
-              wildBushCount += 1;
+              if (this.isDryLandDecor(city, bx, bz)) {
+                this.put(this.wildBushes, wildBushCount, bx, cityGroundY(city, bx, bz) - 0.04, bz, bsc, bsc * 0.9, bsc, (hU % 12) * 0.52, bushTint);
+                wildBushCount += 1;
+              }
             }
             const fernChance = biome === "tropical" ? 76 : biome === "temperate" ? 52 : biome === "alpine" ? 38 : biome === "archipelago" ? 44 : oasisNear ? 48 : 8;
             if (vegetationRoll(x + 37, y + 7, seed) < fernChance && wildFernCount < fernCap) {
@@ -2026,8 +2030,10 @@ gl_Position = projectionMatrix * mvPosition;`,
               const fz = world.z + (((hU >>> 6) % 9) - 4) * 0.76;
               const fsc = 0.95 + ((hU >>> 10) % 4) * 0.22;
               const fernTint = biome === "tropical" ? 0x8ef282 : biome === "alpine" ? 0xa8cca8 : 0xffffff;
-              this.put(this.wildFerns, wildFernCount, fx, cityGroundY(city, fx, fz) - 0.02, fz, fsc, fsc, fsc, (hU % 10) * 0.62, fernTint);
-              wildFernCount += 1;
+              if (this.isDryLandDecor(city, fx, fz)) {
+                this.put(this.wildFerns, wildFernCount, fx, cityGroundY(city, fx, fz) - 0.02, fz, fsc, fsc, fsc, (hU % 10) * 0.62, fernTint);
+                wildFernCount += 1;
+              }
             }
             if (vegetationRoll(x + 19, y + 3, seed) < (biome === "alpine" ? 56 : biome === "arid" ? 50 : 36)) {
               const ox = ((scatter(x + 7, y) % 9) - 4) * 0.58;
@@ -2056,8 +2062,10 @@ gl_Position = projectionMatrix * mvPosition;`,
                 : biome === "tropical" ? 0xc2f294
                 : biome === "archipelago" ? 0xd8f0aa
                 : (h % 9 === 0 ? 0xf2f4c4 : h % 3 === 0 ? 0xedf6d8 : 0xffffff);
-              this.put(this.tufts, tufts, tx, cityGroundY(city, tx, tz) - 0.02, tz, sc, sc * (0.95 + ((h >>> 11) % 3) * 0.18), sc, ((h >>> 13) % 12) * 0.52, tuftTint);
-              tufts += 1;
+              if (this.isDryLandDecor(city, tx, tz)) {
+                this.put(this.tufts, tufts, tx, cityGroundY(city, tx, tz) - 0.02, tz, sc, sc * (0.95 + ((h >>> 11) % 3) * 0.18), sc, ((h >>> 13) % 12) * 0.52, tuftTint);
+                tufts += 1;
+              }
             }
           }
           // 0.175: Open-meadow bushes, wildflowers, ferns & rocky slope scree
@@ -2073,8 +2081,10 @@ gl_Position = projectionMatrix * mvPosition;`,
               : biome === "tropical" ? 0x80e87a
               : biome === "archipelago" ? 0xacdf8a
               : (hM % 3 === 0 ? 0xd4ec9c : 0xffffff);
-            this.put(this.wildBushes, wildBushCount, bx, cityGroundY(city, bx, bz) - 0.04, bz, bsc, bsc * 0.88, bsc, (hM % 12) * 0.52, bushTint);
-            wildBushCount += 1;
+            if (this.isDryLandDecor(city, bx, bz)) {
+              this.put(this.wildBushes, wildBushCount, bx, cityGroundY(city, bx, bz) - 0.04, bz, bsc, bsc * 0.88, bsc, (hM % 12) * 0.52, bushTint);
+              wildBushCount += 1;
+            }
           }
           // 0.180: Sunlit open clearings bloom with coherent wildflower meadow patches
           const meadowBoost = grove < 0.44 ? 1.38 : 0.72;
@@ -2096,8 +2106,10 @@ gl_Position = projectionMatrix * mvPosition;`,
                 : patchTone < 0.62 ? 0xffffff
                 : patchTone < 0.82 ? 0xe4d6ff
                 : 0xffd8cc;
-              this.put(this.wildFlowers, wildFlowerCount, fx, cityGroundY(city, fx, fz) - 0.02, fz, fsc, fsc, fsc, (hf % 12) * 0.52, flowerTint);
-              wildFlowerCount += 1;
+              if (this.isDryLandDecor(city, fx, fz)) {
+                this.put(this.wildFlowers, wildFlowerCount, fx, cityGroundY(city, fx, fz) - 0.02, fz, fsc, fsc, fsc, (hf % 12) * 0.52, flowerTint);
+                wildFlowerCount += 1;
+              }
             }
           }
           const meadowFernChance = biome === "tropical" ? 54 : biome === "temperate" ? 28 : biome === "archipelago" ? 30 : biome === "alpine" ? 20 : oasisNear ? 34 : 6;
@@ -2105,8 +2117,10 @@ gl_Position = projectionMatrix * mvPosition;`,
             const fx = world.x + (((hM >>> 3) % 9) - 4) * 0.75;
             const fz = world.z + (((hM >>> 7) % 9) - 4) * 0.75;
             const fsc = 0.88 + ((hM >>> 11) % 4) * 0.18;
-            this.put(this.wildFerns, wildFernCount, fx, cityGroundY(city, fx, fz) - 0.02, fz, fsc, fsc, fsc, (hM % 10) * 0.62, biome === "tropical" ? 0x90f084 : 0xffffff);
-            wildFernCount += 1;
+            if (this.isDryLandDecor(city, fx, fz)) {
+              this.put(this.wildFerns, wildFernCount, fx, cityGroundY(city, fx, fz) - 0.02, fz, fsc, fsc, fsc, (hM % 10) * 0.62, biome === "tropical" ? 0x90f084 : 0xffffff);
+              wildFernCount += 1;
+            }
           }
           // Slope-aware rocks & boulders (steeper hillsides get richer scree clusters)
           const slopeApprox = Math.abs(cellHeight(city, x + 1, y) - cellH) + Math.abs(cellHeight(city, x, y + 1) - cellH);
@@ -2176,7 +2190,7 @@ gl_Position = projectionMatrix * mvPosition;`,
             : biome === "alpine" ? 0xc8dcd0
             : biome === "tropical" ? 0xc6ec92
             : 0xffffff;
-          this.put(this.beachGrass, beachGrassCount, landX, gy - 0.03, landZ, sc, sc * 1.05, sc, (h % 12) * 0.52, tint);
+          if (this.isDryLandDecor(city, landX, landZ)) this.put(this.beachGrass, beachGrassCount, landX, gy - 0.03, landZ, sc, sc * 1.05, sc, (h % 12) * 0.52, tint);
           beachGrassCount += 1;
         } else if (roll < 42 && beachStoneCount < 260) {
           const gy = cityGroundY(city, shoreX, shoreZ);
@@ -6064,6 +6078,32 @@ uniform float uRoadDeckSplit;`)
   }
 
   /** Place one landscape rock (Kenney Nature / procedural fallback). `rubble` prefers small pieces. */
+
+  /** 0.199.1: land decorations only where the exact spot is dry land, not on a smoothed coast corner in the water. */
+  private isDryLandDecor(city: CityState, wx: number, wz: number): boolean {
+    const cx = Math.floor(wx / CELL_SIZE + city.width / 2);
+    const cy = Math.floor(wz / CELL_SIZE + city.height / 2);
+    if (cx < 0 || cy < 0 || cx >= city.width || cy >= city.height) return false;
+    const index = cy * city.width + cx;
+    if (isWater(city, index)) return false;
+    if (cityGroundY(city, wx, wz) <= BOAT_SEA_Y + 0.18) return false;
+    const centerX = (cx + 0.5 - city.width / 2) * CELL_SIZE;
+    const centerZ = (cy + 0.5 - city.height / 2) * CELL_SIZE;
+    for (let dy = -1; dy <= 1; dy += 1) {
+      for (let dx = -1; dx <= 1; dx += 1) {
+        if (dx === 0 && dy === 0) continue;
+        const nx = cx + dx;
+        const ny = cy + dy;
+        if (nx < 0 || ny < 0 || nx >= city.width || ny >= city.height) continue;
+        if (!isWater(city, ny * city.width + nx)) continue;
+        const toward = (wx - centerX) * dx + (wz - centerZ) * dy;
+        const limit = dx !== 0 && dy !== 0 ? 1.4 : 2.4;
+        if (toward > limit) return false;
+      }
+    }
+    return true;
+  }
+
   private placeRock(
     cellX: number,
     cellY: number,
@@ -6084,6 +6124,7 @@ uniform float uRoadDeckSplit;`)
     const slot = this.rockSlots.get(key) ?? this.rockSlots.get("rock0") ?? 0;
     if (!mesh || slot >= CAP) return;
     const s = rubble ? 0.85 + (pick % 4) * 0.18 : 1.05 + (pick % 5) * 0.22;
+    if (!this.isDryLandDecor(city, wx, wz)) return;
     this.put(mesh, slot, wx, cityGroundY(city, wx, wz), wz, s, s, s, (pick % 7) * 0.55, tint);
     this.rockSlots.set(key, slot + 1);
   }

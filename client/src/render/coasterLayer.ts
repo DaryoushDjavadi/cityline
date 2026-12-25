@@ -7,7 +7,6 @@
 import * as THREE from "three";
 import {
   CARS_MAX,
-  MAX_COASTERS,
   PAINT_COLORS,
   PARK_SIZE,
   PARK_TILE,
@@ -55,7 +54,7 @@ const CAR_Z = new THREE.Vector3();
 const STOP_S = STATION_LEN * PARK_TILE - 0.75;
 /** Where the front car stops for a train of n cars: today's spot, further forward only when a long train needs it to fit in the station. */
 const stopFor = (cars: number): number => Math.max(STOP_S, 1 + CAR_GAP * (cars - 1));
-const CAR_CAP = MAX_COASTERS * CARS_MAX + 4;
+const CAR_CAP = 48 * CARS_MAX + 4;
 
 class MeshBuilder {
   readonly pos: number[] = [];
@@ -665,7 +664,7 @@ export class CoasterLayer {
   private readonly playersRoot = new THREE.Group();
   /** 0.151: Soft warm front headlights on the lead car of each coaster train at night. */
   private readonly headlights: THREE.Points;
-  private readonly headlightPos = new Float32Array(MAX_COASTERS * 2 * 3);
+  private readonly headlightPos = new Float32Array(48 * 2 * 3);
   private readonly headlightMat: THREE.PointsMaterial;
   private nightLevel = 0;
   /** Station world transforms for night lighting in ParkNightLights. */
@@ -1328,7 +1327,7 @@ export class CoasterLayer {
           this.cars.setColorAt(n, this.color.setHex(train.color));
           n += 1;
         }
-        if (k === 0 && hl + 2 <= MAX_COASTERS * 2) {
+        if (k === 0 && hl + 2 <= 48 * 2) {
           const e = this.m.elements;
           for (const side of [-0.24, 0.24]) {
             const lx = side, ly = 0.28, lz = 0.62;

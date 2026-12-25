@@ -20,6 +20,7 @@ import {
   isActionPending,
 } from "../client/src/ui/actionButton.ts";
 import { CHANGELOG } from "../client/src/ui/changelog.ts";
+import { profileLevelBadgeFromStats, profileOverallLevel } from "../client/src/ui/profiles.ts";
 import type { HouseUpgradeId } from "../shared/src/index.ts";
 
 let passed = 0;
@@ -124,6 +125,23 @@ test("changelog has 0.199.0 and keeps 0.196.0–0.199.0 compact", () => {
       assert.ok(item.length <= 150, `Changelog item too verbose in ${v}: (${item.length}) ${item}`);
     }
   }
+});
+
+
+test("overall profile level grows with cities, population, funds and campaign progress", () => {
+  const empty = { cities: 0, population: 0, funds: 0, levelsCleared: 0 };
+  assert.equal(profileOverallLevel(empty), 1);
+  assert.equal(profileLevelBadgeFromStats(empty).tier, "starter");
+  const few = { cities: 2, population: 350, funds: 60000, levelsCleared: 0 };
+  const fewLevel = profileOverallLevel(few);
+  assert.ok(fewLevel >= 2 && fewLevel <= 6, `few cities should reach Lv. 2–6, got ${fewLevel}`);
+  const dary = { cities: 6, population: 2400, funds: 900000, levelsCleared: 0 };
+  assert.ok(profileOverallLevel(dary) >= 6, "many free cities should leave Lv. 1");
+  const big = { cities: 10, population: 12000, funds: 4000000, levelsCleared: 7 };
+  const bigBadge = profileLevelBadgeFromStats(big);
+  assert.ok(bigBadge.level > 8, `large progress should exceed Lv. 8, got ${bigBadge.level}`);
+  assert.equal(bigBadge.tier, "platinum");
+  assert.ok(profileOverallLevel({ cities: 1, population: 80, funds: 20000, levelsCleared: 0 }) >= 2);
 });
 
 console.log(`All ${passed} release-0199 tests passed!`);

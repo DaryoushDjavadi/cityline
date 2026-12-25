@@ -690,7 +690,7 @@ body[data-voyage="go"] #poster { display: block; z-index: 85; }
 #voyage.vg-play .vg-chart { animation: vg-zoom calc(1450ms * var(--vg-slow, 1)) calc(700ms * var(--vg-slow, 1)) both; }
 /* 0.141: after the zoom the chart keeps drifting gently closer while the city loads (no stop-and-go). */
 #voyage.vg-play .vg-chart svg { animation: vg-drift calc(9000ms * var(--vg-slow, 1)) calc(2150ms * var(--vg-slow, 1)) ease-in-out both; transform-origin: 50% 50%; }
-@keyframes vg-drift { from { transform: scale(1); } to { transform: scale(1.07); } }
+@keyframes vg-drift { from { transform: scale(1); } to { transform: scale(1.025); } }
 #voyage.vg-has-real .vg-coast-land { animation: vg-land-in 520ms ease-out both; }
 @keyframes vg-land-in { from { opacity: 0; } to { opacity: 1; } }
 /* Coastline shimmer: one short light runs twice around the real coast (stroke-dash on pathLength). */
@@ -698,8 +698,8 @@ body[data-voyage="go"] #poster { display: block; z-index: 85; }
 #voyage.vg-has-real .vg-coast-shine { animation: vg-shine 2600ms 300ms ease-in-out 2 both; }
 @keyframes vg-shine { 0% { stroke-dashoffset: 100; opacity: 0; } 15% { opacity: 0.85; } 85% { opacity: 0.85; } 100% { stroke-dashoffset: 0; opacity: 0; } }
 #voyage.vg-out .vg-chart { animation: vg-zoom-out calc(650ms * var(--vg-slow, 1)) ease-in both; }
-@keyframes vg-zoom { 0% { transform: scale(1.18); animation-timing-function: ease-out; } 29% { transform: scale(1); animation-timing-function: cubic-bezier(0.55, 0, 0.2, 1); } 100% { transform: scale(1.75); } }
-@keyframes vg-zoom-out { from { transform: scale(1.75); } to { transform: scale(2.3); } }
+@keyframes vg-zoom { 0% { transform: scale(1.02); animation-timing-function: ease-out; } 29% { transform: scale(0.92); animation-timing-function: cubic-bezier(0.55, 0, 0.2, 1); } 100% { transform: scale(1.06); } }
+@keyframes vg-zoom-out { from { transform: scale(1.06); } to { transform: scale(1.22); } }
 #voyage .vg-real { opacity: 0; transition: opacity 320ms ease; }
 #voyage .vg-ph { display: none; }
 #voyage.vg-has-real .vg-real { opacity: 1; }
@@ -734,7 +734,7 @@ body[data-voyage="go"] #poster { display: block; z-index: 85; }
 #voyage.vg-reduced .vg-chart, #voyage.vg-reduced .vg-pin, #voyage.vg-reduced .vg-route, #voyage.vg-reduced .vg-compass, #voyage.vg-reduced .vg-load em { animation: none !important; }
 #voyage.vg-reduced .vg-pin { opacity: 1; }
 #voyage.vg-reduced .vg-route { stroke-dashoffset: 0; }
-#voyage.vg-reduced .vg-chart { transform: scale(1.4); }
+#voyage.vg-reduced .vg-chart { transform: scale(0.96); }
 
 
 /* 0.139 · Auftrag antippen: sanftes Leuchten + Schild, bis einmal getippt (Layout bleibt) */
@@ -5193,4 +5193,121 @@ body[data-mine="on"] :is(#dock, #rail, #toggle-rail, #zoom-rail, #inspector, #se
 @keyframes cl-act-fill {
   from { transform: scaleX(0.06); }
   to { transform: scaleX(1); }
+}
+
+/* 0.199.1: Lade-Karte im sauberen Spaltenfluss – kompakte „Lädt …“-Pille, runder Spinner, keine Überlappung */
+#voyage .vg-load {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  height: auto;
+  width: min(300px, calc(100vw - 40px));
+  max-width: calc(100vw - 32px);
+  box-sizing: border-box;
+}
+#voyage .vg-load > em.vg-load-badge,
+.vg-load-badge,
+.ar-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: auto;
+  height: auto;
+  min-height: 0;
+  flex: 0 0 auto;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--cl-gold, #f2b33d);
+  color: var(--cl-ink, #10201b);
+  font: 700 11px/1.2 var(--cl-text);
+  font-style: normal;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  transform: none;
+  animation: none;
+}
+#voyage .vg-load > em.vg-load-badge::before,
+.vg-load-badge::before,
+.ar-badge::before {
+  content: "";
+  display: block;
+  box-sizing: border-box;
+  width: 14px;
+  height: 14px;
+  min-width: 14px;
+  flex: 0 0 14px;
+  border-radius: 50%;
+  border: 2px solid var(--cl-ink, #10201b);
+  border-top-color: transparent;
+  animation: cl-load-spin 0.75s linear infinite;
+}
+#voyage .vg-load > i.vg-bar,
+#voyage .vg-load > i {
+  display: block;
+  position: relative;
+  flex: 0 0 auto;
+  width: min(180px, 70%);
+  height: 8px;
+  margin: 0;
+}
+#voyage .vg-load > i > em {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+#voyage .vg-load .vg-status {
+  display: block;
+  position: static;
+  height: auto;
+  max-width: 100%;
+  margin: 0;
+  padding: 0 4px;
+  line-height: 1.3;
+  text-align: center;
+  white-space: normal;
+  overflow: visible;
+}
+#voyage .vg-load .vg-tip {
+  position: static;
+  height: auto;
+  margin: 2px 0 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+#voyage .vg-load .vg-facts {
+  position: static;
+  height: auto;
+  max-width: 100%;
+  margin-top: 2px;
+}
+#arrival {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  height: auto;
+}
+#arrival .ar-head {
+  flex-direction: column;
+  gap: 6px;
+}
+#arrival .ar-flavor {
+  height: auto;
+  line-height: 1.3;
+  margin: 0;
+}
+#arrival .ar-tip {
+  position: static;
+  height: auto;
+  margin: 2px 0 0;
+}
+.lobby-loading-card {
+  height: auto;
+}
+.lobby-loading-card .lobby-loading-tip {
+  position: static;
+  margin-top: 2px;
 }
