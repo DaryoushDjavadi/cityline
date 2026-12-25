@@ -368,29 +368,29 @@ interface BiomeMood {
 
 const BIOME_MOODS: Record<BiomeId, BiomeMood> = {
   temperate: {
-    zenith: 0x3884c4, horizon: 0xf0e4cf, fog: 0xdce6e8, hemi: 0xfff3de, ground: 0x5c6e56,
-    sun: 0xffebd0, sunBoost: 0, fill: 0x9cb4e2,
-    seaDeep: 0x17608c, seaMid: 0x2176a4, seaShallow: 0x2c88b2, seaLagoon: 0x7ee8d6, seaHorizon: 0x78b8c8,
+    zenith: 0x3686c8, horizon: 0xf2e6d0, fog: 0xdde8ea, hemi: 0xfff4e0, ground: 0x5a7052,
+    sun: 0xffecd0, sunBoost: 0.01, fill: 0x9cb6e4,
+    seaDeep: 0x165e8c, seaMid: 0x2078a8, seaShallow: 0x2e90b8, seaLagoon: 0x7ce6d4, seaHorizon: 0x78bac8,
   },
   arid: {
-    zenith: 0x2e7ec4, horizon: 0xf8dec0, fog: 0xecdec4, hemi: 0xfff2d4, ground: 0x8e6b48,
-    sun: 0xfff0c6, sunBoost: 0.08, fill: 0xa4b4d8,
-    seaDeep: 0x18668c, seaMid: 0x2482a6, seaShallow: 0x3aa2b8, seaLagoon: 0x72e4cc, seaHorizon: 0x96c4c6,
+    zenith: 0x2a76be, horizon: 0xfad6b0, fog: 0xf2dac0, hemi: 0xfff0cc, ground: 0x9c6e44,
+    sun: 0xffebb6, sunBoost: 0.11, fill: 0xb0b8d4,
+    seaDeep: 0x186086, seaMid: 0x227e9e, seaShallow: 0x3ea4b4, seaLagoon: 0x76e0c4, seaHorizon: 0xa4c6c0,
   },
   alpine: {
-    zenith: 0x2874c4, horizon: 0xe6f0f8, fog: 0xd8e6f0, hemi: 0xf4f8ff, ground: 0x526862,
-    sun: 0xfff5e4, sunBoost: 0.04, fill: 0x92b0e4,
-    seaDeep: 0x124e84, seaMid: 0x1c6aa2, seaShallow: 0x2e88be, seaLagoon: 0x7ad6e8, seaHorizon: 0x86bcd4,
+    zenith: 0x1f68be, horizon: 0xdff0fc, fog: 0xd2e4f4, hemi: 0xf0f7ff, ground: 0x4c6266,
+    sun: 0xfff8ec, sunBoost: 0.05, fill: 0x8aaee6,
+    seaDeep: 0x0f467c, seaMid: 0x18669e, seaShallow: 0x2c8cc4, seaLagoon: 0x7cdaf0, seaHorizon: 0x84bed8,
   },
   tropical: {
-    zenith: 0x2686cc, horizon: 0xf4ebd6, fog: 0xdceee8, hemi: 0xfff6e0, ground: 0x4c7450,
-    sun: 0xfff0cc, sunBoost: 0.06, fill: 0x94bae0,
-    seaDeep: 0x0e6a8e, seaMid: 0x168ea8, seaShallow: 0x26b6c2, seaLagoon: 0x68f4dc, seaHorizon: 0x78d2d4,
+    zenith: 0x1e88d2, horizon: 0xf6eed4, fog: 0xd8f0ea, hemi: 0xfff7de, ground: 0x44784a,
+    sun: 0xfff1c4, sunBoost: 0.08, fill: 0x8ec0e4,
+    seaDeep: 0x0b688c, seaMid: 0x1296b0, seaShallow: 0x22c4cc, seaLagoon: 0x62fae2, seaHorizon: 0x72d8d8,
   },
   archipelago: {
-    zenith: 0x3086cc, horizon: 0xedf2ee, fog: 0xdcece8, hemi: 0xf8f8ec, ground: 0x567260,
-    sun: 0xfff2da, sunBoost: 0.03, fill: 0x96b8e2,
-    seaDeep: 0x146690, seaMid: 0x1e82ac, seaShallow: 0x30a2c2, seaLagoon: 0x80f0e0, seaHorizon: 0x80c6d4,
+    zenith: 0x2a8ad4, horizon: 0xe8f4f2, fog: 0xd8eeec, hemi: 0xf6faf2, ground: 0x527462,
+    sun: 0xfff3d8, sunBoost: 0.04, fill: 0x90bce6,
+    seaDeep: 0x126290, seaMid: 0x1a86b4, seaShallow: 0x2eb0ce, seaLagoon: 0x82f6e6, seaHorizon: 0x7ccad8,
   },
 };
 

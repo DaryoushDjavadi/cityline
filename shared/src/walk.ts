@@ -63,17 +63,32 @@ export function cityBlocked(city: CityState, wx: number, wz: number, r = WALK_RA
 }
 
 /** Ground (terrain, bridge deck) height under a world point. */
-/** 0.143: crest of a bridge cell exactly like the renderer (low ramp next to a land road, high span otherwise). */
+/** 0.143 + 0.175: crest of a bridge cell matching roadTiles.ts (flat shore deck for 1-cell bridges, ramp next to land, high span over water). */
 function walkBridgeDeck(city: CityState, index: number): number {
   const x = index % city.width;
   const y = Math.floor(index / city.width);
+  let touchesLandRoad = false;
+  let touchesBridge = false;
+  let landSum = 0;
+  let landCount = 0;
   for (const [dx, dy] of [[0, -1], [1, 0], [0, 1], [-1, 0]] as const) {
     const nx = x + dx;
     const ny = y + dy;
     if (!inBounds(city, nx, ny)) continue;
     const next = cellIndex(city, nx, ny);
-    if (isRoad(city, next) && !isBridge(city, next)) return 1.45 + 0.08;
+    if (!isRoad(city, next)) continue;
+    if (isBridge(city, next)) touchesBridge = true;
+    else {
+      touchesLandRoad = true;
+      landSum += vertexHeight(city, x + (dx > 0 ? 1 : 0), y + (dy > 0 ? 1 : 0));
+      landCount += 1;
+    }
   }
+  if (touchesLandRoad && !touchesBridge) {
+    const avgLand = landCount > 0 ? landSum / landCount : 0.2;
+    return Math.max(0.28, avgLand + 0.25);
+  }
+  if (touchesLandRoad) return 1.45 + 0.08;
   return 3.05 + 0.08;
 }
 

@@ -1,27 +1,27 @@
 import { cellCoords, cellHeight, vegetationRoll, vertexSand, type CityState } from "../../../shared/src/index.ts";
 
 const LAND: Record<string, [number, number, number]> = {
-  temperate: [132, 184, 78],
-  arid: [214, 166, 106],
-  alpine: [100, 154, 82],
-  tropical: [80, 168, 76],
-  archipelago: [118, 184, 90],
+  temperate: [130, 186, 80],
+  arid: [218, 164, 102],
+  alpine: [92, 148, 84],
+  tropical: [68, 170, 74],
+  archipelago: [114, 186, 92],
 };
 
 const TREE: Record<string, [number, number, number]> = {
-  temperate: [74, 144, 68],
-  arid: [152, 158, 92],
-  alpine: [54, 110, 82],
-  tropical: [44, 136, 62],
-  archipelago: [66, 144, 74],
+  temperate: [68, 138, 62],
+  arid: [134, 152, 82],
+  alpine: [44, 98, 76],
+  tropical: [36, 128, 56],
+  archipelago: [60, 142, 74],
 };
 
 const BEACH: Record<string, [number, number, number]> = {
   temperate: [234, 214, 160],
-  arid: [232, 206, 160],
-  alpine: [208, 212, 206],
-  tropical: [245, 226, 178],
-  archipelago: [242, 225, 178],
+  arid: [238, 206, 154],
+  alpine: [198, 204, 202],
+  tropical: [250, 232, 184],
+  archipelago: [246, 228, 182],
 };
 
 const WATER_DEEP: Record<string, [number, number, number]> = {
@@ -70,23 +70,34 @@ export function paintMapPreview(canvas: HTMLCanvasElement, city: CityState): voi
       g = beachCol[1];
       b = beachCol[2];
     } else if (!water) {
-      const shade = ((x * 13 + y * 7) % 5) - 2;
-      r = land[0] + shade * 4;
-      g = land[1] + shade * 3;
-      b = land[2] + shade * 2;
       const h = cellHeight(city, x, y);
-      if (biome === "alpine" && h > 4.2) {
-        r = 240;
-        g = 244;
-        b = 248;
+      const hN = y > 0 ? cellHeight(city, x, y - 1) : h;
+      const hW = x > 0 ? cellHeight(city, x - 1, y) : h;
+      const hillShade = Math.max(-22, Math.min(22, ((h - hN) + (h - hW)) * 14));
+      const shade = (((x * 13 + y * 7) % 5) - 2) * 3 + hillShade;
+      r = Math.max(0, Math.min(255, Math.round(land[0] + shade)));
+      g = Math.max(0, Math.min(255, Math.round(land[1] + shade * 0.9)));
+      b = Math.max(0, Math.min(255, Math.round(land[2] + shade * 0.7)));
+      if (biome === "alpine" && h > 4.0) {
+        r = 242;
+        g = 246;
+        b = 250;
+      } else if (biome === "alpine" && h > 2.7) {
+        r = Math.round(138 + hillShade * 0.7);
+        g = Math.round(146 + hillShade * 0.7);
+        b = Math.round(154 + hillShade * 0.7);
+      } else if (biome === "arid" && h > 2.1) {
+        r = Math.min(255, Math.round(196 + hillShade * 0.8));
+        g = Math.min(255, Math.round(118 + hillShade * 0.5));
+        b = Math.min(255, Math.round(76 + hillShade * 0.4));
       } else if (biome === "arid" && vertexSand(city, x, y) > 0.1) {
-        r = 120;
-        g = 178;
-        b = 84;
+        r = 104;
+        g = 176;
+        b = 78;
       } else if (vegetationRoll(x, y, seed) < forest * 0.72) {
-        r = tree[0];
-        g = tree[1];
-        b = tree[2];
+        r = Math.max(0, Math.min(255, Math.round(tree[0] + hillShade * 0.45)));
+        g = Math.max(0, Math.min(255, Math.round(tree[1] + hillShade * 0.45)));
+        b = Math.max(0, Math.min(255, Math.round(tree[2] + hillShade * 0.45)));
       }
     } else {
       const deep = ((x + y) % 4) === 0;

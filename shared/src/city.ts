@@ -2,14 +2,18 @@ import { chooseEvent, landmarkBlock, populationOf, RANKS, rankFor } from "./prog
 import { buildingInfo, readBudget, refundForLevel, serviceInfo, woodRefundForLevel, woodRefundForService } from "./catalog.ts";
 import {
   ensureBeaches,
+  hasRusticBridgeAt,
+  hasShorePierAt,
   isBeach,
   isCoastalLand,
   restoreMissingCoast,
+  SCULPT_CLEARED,
   SCULPT_FLAT,
   SCULPT_RAISE_MAX,
   SCULPT_RAISE_SHIFT,
   sculptIsFlat,
   sculptRaise,
+  shorePierOverWater,
 } from "./terrain.ts";
 import { applyHubTrade } from "./trade.ts";
 import { applyOrder } from "./orders.ts";
@@ -517,7 +521,10 @@ export function canPlace(
       isPipe(city, index) ||
       city.zones[index] !== 0 ||
       city.levels[index] !== 0 ||
-      city.services[index] !== 0
+      city.services[index] !== 0 ||
+      hasRusticBridgeAt(city, index) !== null ||
+      hasShorePierAt(city, index) !== null ||
+      shorePierOverWater(city, index) !== null
     );
   }
   const info = serviceInfo(extra?.kind ?? ServiceKind.None);
@@ -969,6 +976,7 @@ export function applyCommand(city: CityState, command: Command): ApplyResult {
       city.roads[index] = bridge ? ROAD_FLAG | BRIDGE_FLAG : ROAD_FLAG;
       city.zones[index] = Zone.None;
       city.levels[index] = 0;
+      city.sculpt[index] = (city.sculpt[index] ?? 0) | SCULPT_CLEARED;
     } else if (command.type === "build") {
       const info = buildingInfo(command.kind);
       if (!info) {
@@ -989,6 +997,7 @@ export function applyCommand(city: CityState, command: Command): ApplyResult {
       bonus += demandRebate(demand, info.cost);
     } else if (command.type === "fill") {
       city.terrain[index] = 0;
+      city.sculpt[index] = (city.sculpt[index] ?? 0) | SCULPT_CLEARED;
     } else if (command.type === "sculpt") {
       const current = city.sculpt[index] ?? 0;
       if (command.mode === "flat") {
@@ -1016,7 +1025,33 @@ export function applyCommand(city: CityState, command: Command): ApplyResult {
         city.services[index] === ServiceKind.Lamp &&
         city.levels[index] === 0 &&
         city.zones[index] === Zone.None;
-      if (lampOnly) {
+      const hasPlayerStructure =
+        isRoad(city, index) ||
+        isLine(city, index) ||
+        isPipe(city, index) ||
+        city.zones[index] !== Zone.None ||
+        city.levels[index] > 0 ||
+        city.services[index] !== ServiceKind.None;
+      if (!hasPlayerStructure) {
+        // 0.175: Bulldoze natural wooden shoreline piers and rustic wooden footbridges cleanly.
+        const rustic = hasRusticBridgeAt(city, index);
+        if (rustic) {
+          city.sculpt[index] = (city.sculpt[index] ?? 0) | SCULPT_CLEARED;
+          if (rustic.otherIndex !== undefined) {
+            city.sculpt[rustic.otherIndex] = (city.sculpt[rustic.otherIndex] ?? 0) | SCULPT_CLEARED;
+          }
+        }
+        const pier = hasShorePierAt(city, index);
+        if (pier) {
+          city.sculpt[index] = (city.sculpt[index] ?? 0) | SCULPT_CLEARED;
+          city.sculpt[pier.waterIndex] = (city.sculpt[pier.waterIndex] ?? 0) | SCULPT_CLEARED;
+        }
+        const anchor = shorePierOverWater(city, index);
+        if (anchor !== null) {
+          city.sculpt[anchor] = (city.sculpt[anchor] ?? 0) | SCULPT_CLEARED;
+          city.sculpt[index] = (city.sculpt[index] ?? 0) | SCULPT_CLEARED;
+        }
+      } else if (lampOnly) {
         // Peel the lamp first; keep the road/line/pipe under it for a second click.
         city.funds += Math.floor((serviceInfo(ServiceKind.Lamp)?.cost ?? 0) / 5);
         city.services[index] = ServiceKind.None;

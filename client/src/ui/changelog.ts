@@ -7,6 +7,19 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.175.0",
+    at: "25. Dez 2026, 03:49 Uhr",
+    title: "Biome, Terrain, Wildnis & Holzstege",
+    items: [
+      "Alle 5 Biome optisch & spielerisch überarbeitet",
+      "Neue Biom-Auswahlkarten beim Stadt-Erstellen",
+      "Feineres Terrain-Noise & Auto-Einebnen beim Bauen",
+      "Reichere Wildnis: Büsche, Blumen, Farne & Felsen",
+      "Größere Holzstege & kleine Holzbrücken (löschbar)",
+      "Leitplanken an Ufer- & Brückenkurven begradigt",
+    ],
+  },
+  {
     version: "0.174.0",
     at: "25. Dez 2026, 03:22 Uhr",
     title: "Achterbahnen, Wasserrafting & Kamera",
