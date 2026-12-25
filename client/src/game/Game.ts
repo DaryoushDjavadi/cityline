@@ -43,6 +43,13 @@ import { MineScene, type MineFrameInfo } from "../render/mineScene.ts";
 import { SeaPanel, boatDepth, sonarText } from "../ui/seaPanel.ts";
 import { MAP_LONG_PRESS_MS, MAP_LONG_PRESS_SLOP, MapContextMenu } from "../ui/mapContextMenu.ts";
 import {
+  PlacementController,
+  isCityConfirmTool,
+  isCityToolRotatable,
+  mountBuildConfirmBar,
+  type BuildConfirmBar,
+} from "../ui/buildConfirmBar.ts";
+import {
   BUILDINGS,
   CELL_SIZE,
   activeWildlife,
@@ -59,6 +66,10 @@ import {
   Zone,
   applyCommand,
   asUint8Array,
+  canRotateCityCell,
+  defaultCityBuildingRot,
+  pickCityRay,
+  type CityPickHit,
   beachVisitors,
   cleanChat,
   goalProgress,
@@ -551,6 +562,7 @@ export class Game {
     onRestoreBackup: (code) => this.restoreBackupCard(code),
     onBudget: (value) => this.setBudget(value),
     onGift: () => this.giveScholarship(),
+    onRotate: () => this.rotateInspectedBuilding(),
     onHire: (home, slot) => this.hire(home, slot),
     onTourismTrack: (home, slot, role) => this.setTourismTrack(home, slot, role),
     onTrade: (deal) => this.trade(deal),
@@ -783,6 +795,11 @@ export class Game {
   private tapMovedFar = false;
   /** 0.140: long-press move of a city building (finger / mouse still down). */
   private cityMove: { id: number; from: number; to: number } | null = null;
+  /** 0.198: Unified single-placement preview & confirmation controller (shared with Erlebnispark). */
+  private cityPlacement = new PlacementController<{ x: number; y: number }>();
+  private cityConfirmBar: BuildConfirmBar | null = null;
+  /** 0.198: Latest 3D ray pick hit (building volume vs terrain) for inspect prioritization. */
+  private lastPickHit: CityPickHit | null = null;
   /** Cells other co-op players hold right now (their strokes / moves). */
   private foreignLocks = new Set<number>();
   private lastCursor = 0;
@@ -2182,6 +2199,8 @@ export class Game {
 
   private setTool(tool: ToolId): void {
     this.tool = tool;
+    this.cityPlacement.setTool(isCityToolRotatable(tool), 0);
+    this.cityConfirmBar?.hide();
     this.hud.setTool(tool);
     if (this.panMode) {
       this.panMode = false;
@@ -2658,6 +2677,21 @@ export class Game {
         this.hud.selectBuildCategory(Number(digit) - 1);
         return;
       }
+      if ((event.code === "KeyR" || event.key === "r" || event.key === "R") && this.cityPlacement.hasPending) {
+        event.preventDefault();
+        this.rotateCityPreview();
+        return;
+      }
+      if (event.code === "Enter" && this.cityPlacement.hasPending) {
+        event.preventDefault();
+        this.commitCityConfirm();
+        return;
+      }
+      if ((event.code === "KeyR" || event.key === "r" || event.key === "R") && this.tool === "inspect" && this.focus === "cell" && this.selected >= 0 && canRotateCityCell(this.city, this.selected)) {
+        event.preventDefault();
+        this.rotateInspectedBuilding();
+        return;
+      }
       const picked = event.key.length === 1 ? this.hud.paletteTool(event.key) : null;
       if (picked) {
         event.preventDefault();
@@ -2681,6 +2715,10 @@ export class Game {
     }
     if (this.balloon.active || this.plane.active) return;
     if (down && event.code === "Escape") {
+      if (this.cityPlacement.hasPending) {
+        this.cancelCityConfirm();
+        return;
+      }
       if (this.waterDivePrompt && !this.waterDivePrompt.hidden) {
         this.hideWaterDivePrompt();
         return;
@@ -2997,6 +3035,11 @@ export class Game {
       this.seaTap(event);
       return;
     }
+    if (isCityConfirmTool(this.tool)) {
+      const target = this.pick(event, "ground") ?? this.anchor;
+      if (target) this.placeCityPreview(target);
+      return;
+    }
     const now = performance.now();
     if (now - this.lastBuildTap < 340) {
       this.lastBuildTap = 0;
@@ -3041,6 +3084,12 @@ export class Game {
       this.cityFb.toggle(true);
       return;
     }
+    // 0.198: If the 3D ray directly hit a building volume, prefer that building over tiny actors behind it.
+    const hit = this.lastPickHit;
+    if (hit && hit.kind === "building" && this.cellHasStructure(hit.index)) {
+      this.showCell(hit.cell);
+      return;
+    }
     const aspect = (this.canvas.clientWidth || window.innerWidth) / Math.max(1, this.canvas.clientHeight || window.innerHeight);
     const wild = this.view.pickWildAnimal(this.camera.camera, this.pointer.x, this.pointer.y, isCompactHud(), aspect);
     if (wild) {
@@ -3057,13 +3106,13 @@ export class Game {
       this.showTruck(truck);
       return;
     }
-    const cell = this.anchor;
+    const cell = hit ? hit.cell : this.anchor;
     const resident = this.view.pickResident(
       this.camera.camera,
       this.pointer.x,
       this.pointer.y,
       isCompactHud(),
-      (this.canvas.clientWidth || window.innerWidth) / Math.max(1, this.canvas.clientHeight || window.innerHeight),
+      aspect,
     );
     if (resident) {
       playSfx("click");
@@ -3367,8 +3416,7 @@ export class Game {
     } else if (SERVICES[this.tool] || this.tool === "railstation") {
       this.stroke = [cellIndex(this.city, this.anchor.x, this.anchor.y)];
     } else if (BUILDINGS[this.tool as keyof typeof BUILDINGS]) {
-      this.painted.add(cellIndex(this.city, cell.x, cell.y));
-      this.stroke = [...this.painted];
+      this.stroke = [cellIndex(this.city, cell.x, cell.y)];
     } else {
       for (const index of brushCells(this.city, cell.x, cell.y, 1)) this.painted.add(index);
       this.stroke = [...this.painted];
@@ -3449,7 +3497,7 @@ export class Game {
     return !strokeConnected(this.city, placeable);
   }
 
-  private commit(): void {
+  private commit(rot?: number): void {
     const preview = this.stroke;
     const stripping = this.erasing;
     const linked = this.tool === "road" || this.tool === "line" || this.tool === "pipe" || this.tool === "bulldoze" || this.tool === "flatten" || this.tool === "raise" || this.tool === "rail" || this.tool === "railerase" || stripping;
@@ -3505,7 +3553,7 @@ export class Game {
     }
     const command = stripping
       ? { type: "strip" as const, cells: legal, layer: this.tool === "rail" || this.tool === "railerase" ? "rail" as const : this.tool === "pipe" ? "pipe" as const : "line" as const }
-      : this.command(legal);
+      : this.command(legal, rot);
     const result = applyCommand(this.city, command);
     if (result.applied.length > 0) {
       refreshUtilities(this.city);
@@ -3693,13 +3741,13 @@ export class Game {
     return serviceInfo(SERVICES[this.tool] ?? 0)?.cost ?? COST.zone;
   }
 
-  private command(cells: number[]): Command {
+  private command(cells: number[], rot?: number): Command {
     if (this.tool === "road") return { type: "road", cells };
     if (this.tool === "fill") return { type: "fill", cells };
     if (this.tool === "flatten") return { type: "sculpt", mode: "flat", cells };
     if (this.tool === "raise") return { type: "sculpt", mode: "raise", cells };
     const building = BUILDINGS[this.tool as keyof typeof BUILDINGS];
-    if (building) return { type: "build", cells, kind: building.id };
+    if (building) return { type: "build", cells, kind: building.id, ...(typeof rot === "number" ? { rot } : {}) };
     if (this.tool === "line") return { type: "line", cells };
     if (this.tool === "pipe") return { type: "pipe", cells };
     if (this.tool === "rail") return { type: "rail", cells };
@@ -3707,8 +3755,124 @@ export class Game {
     if (this.tool === "bulldoze") return { type: "bulldoze", cells };
     const index = cells[0] ?? 0;
     const kind = SERVICES[this.tool];
-    if (kind) return { type: "service", index, kind };
+    if (kind) return { type: "service", index, kind, ...(typeof rot === "number" ? { rot } : {}) };
     return { type: "zone", cells, zone: Zone.Residential };
+  }
+
+
+  /** 0.198: Place or move the pending single-building preview in the city and show the shared confirm bar. */
+  private placeCityPreview(cell: { x: number; y: number }): void {
+    const idx = cellIndex(this.city, cell.x, cell.y);
+    const autoRot = isCityToolRotatable(this.tool) ? defaultCityBuildingRot(this.city, idx) : 0;
+    this.cityPlacement.tap(cell, autoRot);
+    this.anchor = cell;
+    this.stroke = [idx];
+    this.strokeComplete = true;
+    this.refreshPreview();
+    this.renderCityConfirmBar();
+    playSfx("click");
+  }
+
+  private rotateCityPreview(): void {
+    if (!this.cityPlacement.hasPending || !this.cityPlacement.rotatable) return;
+    this.cityPlacement.rotate();
+    playSfx("click");
+    this.renderCityConfirmBar();
+  }
+
+  private cancelCityConfirm(): void {
+    this.cityPlacement.cancel();
+    this.cityConfirmBar?.hide();
+    this.cancelStroke(false);
+  }
+
+  private commitCityConfirm(): void {
+    const anchor = this.cityPlacement.anchor;
+    if (!anchor) return;
+    const idx = cellIndex(this.city, anchor.x, anchor.y);
+    const ok = this.canUse(idx) && !this.denied.has(idx) && this.city.funds >= this.cellCost(idx);
+    const confirmed = this.cityPlacement.confirm(ok);
+    if (!confirmed) {
+      playSfx("reject");
+      this.flash(this.rejectReason([idx]));
+      return;
+    }
+    this.cityConfirmBar?.hide();
+    this.stroke = [idx];
+    this.commit(this.cityPlacement.rotatable ? confirmed.rot : undefined);
+  }
+
+  private renderCityConfirmBar(): void {
+    const anchor = this.cityPlacement.anchor;
+    if (!anchor || !isCityConfirmTool(this.tool)) {
+      this.cityConfirmBar?.hide();
+      return;
+    }
+    if (!this.cityConfirmBar) {
+      this.cityConfirmBar = mountBuildConfirmBar(document.body, {
+        id: "city-confirm",
+        theme: "city",
+        onConfirm: () => this.commitCityConfirm(),
+        onCancel: () => this.cancelCityConfirm(),
+        onRotate: () => this.rotateCityPreview(),
+        bottomOffset: () => {
+          const rail = document.querySelector<HTMLElement>("#rail");
+          if (rail && rail.offsetParent) {
+            const top = rail.getBoundingClientRect().top;
+            if (top > 0 && top < window.innerHeight) return window.innerHeight - top + 10;
+          }
+          const dock = document.querySelector<HTMLElement>("#dock");
+          if (dock && dock.offsetParent) {
+            const top = dock.getBoundingClientRect().top;
+            if (top > 0 && top < window.innerHeight) return window.innerHeight - top + 10;
+          }
+          return 120;
+        },
+      });
+    }
+    const idx = cellIndex(this.city, anchor.x, anchor.y);
+    const cost = this.cellCost(idx);
+    const bInfo = BUILDINGS[this.tool as keyof typeof BUILDINGS];
+    const sKind = SERVICES[this.tool];
+    const sInfo = sKind ? serviceInfo(sKind) : null;
+    const woodNeed = bInfo?.woodCost ?? sInfo?.woodCost ?? 0;
+    const woodMissing = woodNeed > 0 && (this.city.wood ?? 0) < woodNeed;
+    const fundsMissing = cost > 0 && this.city.funds < cost;
+    const canPlaceHere = this.canUse(idx) && !this.denied.has(idx);
+    const ok = canPlaceHere && !fundsMissing && !woodMissing;
+
+    let reason = "";
+    if (!canPlaceHere) reason = this.rejectReason([idx]);
+    else if (woodMissing) reason = "Noch " + Math.max(1, woodNeed - Math.floor(this.city.wood ?? 0)) + " Holz nötig.";
+    else if (fundsMissing) reason = "Zu wenig Geld (" + cost.toLocaleString("de-DE") + " € nötig).";
+
+    const dirLabels = ["Süd", "Ost", "Nord", "West"];
+    const dirNote = this.cityPlacement.rotatable ? " · Ausrichtung: " + dirLabels[this.cityPlacement.rot] : "";
+    const hint = ok && !this.ghostSupplied(idx) && this.tool !== "power" && this.tool !== "water" && this.tool !== "lamp"
+      ? "Noch ohne Strom/Wasser" + dirNote
+      : "";
+    const size = sKind === ServiceKind.Tierpark ? "3×3" : sKind === ServiceKind.Airport ? "3×2" : "1×1";
+    const costSuffix = cost > 0 ? " · " + cost.toLocaleString("de-DE") + " €" : "";
+    const woodSuffix = woodNeed > 0 ? " · " + woodNeed + "H" : "";
+
+    this.cityConfirmBar.update({
+      ok,
+      size,
+      name: this.toolLabel(),
+      confirmLabel: "Bauen" + costSuffix + woodSuffix,
+      line: reason || hint || ("Passt" + dirNote + ". Woanders tippen verschiebt die Vorschau."),
+      tone: reason ? "bad" : hint ? "warn" : "good",
+      canRotate: this.cityPlacement.rotatable,
+    });
+  }
+
+  /** 0.198: Rotate the currently inspected city building 90° clockwise via the command pipeline. */
+  private rotateInspectedBuilding(): void {
+    if (this.focus !== "cell" || this.selected < 0) return;
+    if (!canRotateCityCell(this.city, this.selected)) return;
+    playSfx("click");
+    this.applyLocal({ type: "rotate", index: this.selected });
+    this.showCell(cellCoords(this.city, this.selected));
   }
 
   private cancelStroke(announce: boolean): void {
@@ -4551,21 +4715,26 @@ export class Game {
     this.hud.setPeerCursors(marks);
   }
 
-  private pick(event: PointerEvent): { x: number; y: number } | null {
+  private pick(event: PointerEvent, modeOverride?: "inspect" | "ground"): { x: number; y: number } | null {
     const rect = this.canvas.getBoundingClientRect();
     this.pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
     this.pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
     this.raycaster.setFromCamera(this.pointer, this.camera.camera);
-    const point = this.raycaster.ray.intersectPlane(this.ground, this.hit);
-    if (!point) return null;
-    if (this.tool === "fill") return this.fillTarget(point.x, point.z);
-    const cell = worldToCell(this.city, point.x, point.z);
-    if (!cell) return null;
+    const mode = modeOverride ?? (this.tool === "inspect" ? "inspect" : "ground");
+    const hit = pickCityRay(this.city, this.raycaster.ray.origin, this.raycaster.ray.direction, mode);
+    if (mode === "inspect") this.lastPickHit = hit;
+    if (!hit) {
+      const point = this.raycaster.ray.intersectPlane(this.ground, this.hit);
+      if (!point) return null;
+      if (this.tool === "fill") return this.fillTarget(point.x, point.z);
+      return worldToCell(this.city, point.x, point.z);
+    }
+    if (this.tool === "fill") return this.fillTarget(hit.point.x, hit.point.z);
     if (this.tool === "harbor") {
-      const snapped = resolveHarborCell(this.city, cellIndex(this.city, cell.x, cell.y));
+      const snapped = resolveHarborCell(this.city, hit.index);
       return cellCoords(this.city, snapped);
     }
-    return cell;
+    return hit.cell;
   }
 
   private rectStroke(ax: number, ay: number, bx: number, by: number): number[] {
@@ -5909,6 +6078,7 @@ export class Game {
         note: null,
         budget: cellBudget(this.city, index),
         gift: null,
+        canRotate: canRotateCityCell(this.city, index),
       });
       return;
     }
@@ -5959,6 +6129,7 @@ export class Game {
           note: null,
           budget: cellBudget(this.city, index),
           gift: null,
+          canRotate: canRotateCityCell(this.city, index),
         });
         return;
       }
@@ -6243,6 +6414,7 @@ export class Game {
       supplyLine: supplyInfo ? { text: supplyInfo.line, boosted: supplyInfo.activeBoost } : null,
       budget: occupied ? cellBudget(this.city, index) : null,
       gift: families.length > 0 && !gifted ? `Studium finanzieren (${scholarshipCost(this.city.levels[index])} €)` : null,
+      canRotate: canRotateCityCell(this.city, index),
     });
   }
 

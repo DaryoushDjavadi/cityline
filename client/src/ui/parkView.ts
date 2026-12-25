@@ -1,4 +1,5 @@
 import type * as THREE from "three";
+import { mountBuildConfirmBar, type BuildConfirmBar } from "./buildConfirmBar.ts";
 /**
  * Tierpark UI: the gate panel in the city ("Tierpark betreten") and the park level overlay with its
  * own canvas, top bar with stats, build bar (Gehege, Wege, Stände, Deko, Abriss), ghost previews,
@@ -323,7 +324,7 @@ export class ParkView {
   private pending: { start: number; end: number } | null = null;
   /** 0.139: "Verschieben" — the stand/bench/ride being moved (same preview + confirm). */
   private moving: { from: number; kind: ParkObject | null; flat: FlatKind | null; id: number } | null = null;
-  private confirmBar: HTMLElement | null = null;
+  private confirmBar: BuildConfirmBar | null = null;
   private movePick = false;
   private pan: { x: number; y: number; moved: boolean; orbit: boolean; touch: boolean; armed: boolean; holdX: number; holdY: number } | null = null;
   private readonly pointers = new Map<number, { x: number; y: number }>();
@@ -1782,7 +1783,7 @@ export class ParkView {
         this.buildPreview();
         return;
       }
-      const tile = scene.pick(event.clientX, event.clientY).tile;
+      const tile = scene.pick(event.clientX, event.clientY, this.tool || this.moving ? "ground" : "inspect").tile;
       if (this.drag) {
         if (tile >= 0) this.drag.tile = tile;
       } else if (!this.pending) this.hover = tile;
@@ -1846,7 +1847,7 @@ export class ParkView {
       return;
     }
     if (this.hooks.build() && this.buildClick(clientX, clientY)) return;
-    const tile = scene.pick(clientX, clientY).tile;
+    const tile = scene.pick(clientX, clientY, this.tool || this.moving ? "ground" : "inspect").tile;
     if (this.movePick && !this.moving) {
       this.movePick = false;
       this.renderBuild();
@@ -2786,36 +2787,35 @@ export class ParkView {
   private renderConfirm(): void {
     const status = this.pendingStatus();
     if (!status) {
-      if (this.confirmBar) this.confirmBar.hidden = true;
+      this.confirmBar?.hide();
       return;
     }
     if (!this.confirmBar) {
-      const bar = document.createElement("div");
-      bar.id = "pk-confirm";
-      bar.setAttribute("role", "group");
-      bar.addEventListener("pointerdown", (event) => event.stopPropagation());
-      bar.addEventListener("click", (event) => {
-        const act = (event.target as HTMLElement).closest<HTMLElement>("[data-pc]")?.dataset.pc;
-        if (act === "ok") this.commitPending();
-        else if (act === "no") this.cancelPending();
-        else if (act === "rot") this.turnBuild();
+      this.confirmBar = mountBuildConfirmBar(this.overlay, {
+        id: "pk-confirm",
+        theme: "park",
+        onConfirm: () => this.commitPending(),
+        onCancel: () => this.cancelPending(),
+        onRotate: () => this.turnBuild(),
+        bottomOffset: () => {
+          const build = this.overlay.querySelector<HTMLElement>(".pk-build");
+          const top = build && build.offsetParent ? build.getBoundingClientRect().top : window.innerHeight - 250;
+          return window.innerHeight - top + 10;
+        },
       });
-      this.overlay.append(bar);
-      this.confirmBar = bar;
     }
-    const turn = this.moving ? !!this.moving.flat || (this.moving.kind ? ROTATABLE.includes(this.moving.kind) : false) : this.rotatesTool();
-    const label = this.moving ? "✓ Hier hin" : `✓ Bauen${status.cost ? " · " + euro.format(status.cost) + " €" : ""}`;
+    const canRotate = this.moving ? !!this.moving.flat || (this.moving.kind ? ROTATABLE.includes(this.moving.kind) : false) : this.rotatesTool();
+    const confirmLabel = this.moving ? "Hier hin" : `Bauen${status.cost ? " · " + euro.format(status.cost) + " €" : ""}`;
     const line = status.reason || status.hint || (this.moving ? "Neuen Platz antippen" : "Passt. Woanders tippen verschiebt die Vorschau.");
-    setHtml(this.confirmBar, `<div class="pc-info"><b class="pc-size">${status.size}</b><span class="pc-name">${status.name}</span><small class="pc-line ${status.reason ? "bad" : status.hint ? "warn" : "good"}">${line}</small></div>`
-      + `<button type="button" class="pc-no" data-pc="no" aria-label="Abbrechen">✕</button>`
-      + (turn ? `<button type="button" class="pc-rot" data-pc="rot" aria-label="Drehen">↻</button>` : "")
-      + `<button type="button" class="pc-ok" data-pc="ok" ${status.ok ? "" : "disabled"}>${label}</button>`);
-    this.confirmBar.dataset.state = status.reason ? "bad" : "ok";
-    this.confirmBar.hidden = false;
-    // Sit right above the build bar (its height changes with tabs / folding).
-    const build = this.overlay.querySelector<HTMLElement>(".pk-build");
-    const top = build && build.offsetParent ? build.getBoundingClientRect().top : window.innerHeight - 250;
-    this.confirmBar.style.bottom = Math.max(12, window.innerHeight - top + 10) + "px";
+    this.confirmBar.update({
+      ok: status.ok,
+      size: status.size,
+      name: status.name,
+      confirmLabel,
+      line,
+      tone: status.reason ? "bad" : status.hint ? "warn" : "good",
+      canRotate,
+    });
   }
 
   private commitPending(): void {

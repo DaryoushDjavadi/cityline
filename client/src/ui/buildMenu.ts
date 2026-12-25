@@ -1,7 +1,7 @@
 import { BUILDINGS, COST, SERVICES as SERVICE_INFO, ServiceKind } from "../../../shared/src/index.ts";
 import type { ToolId } from "./hud.ts";
 
-export type BuildCategoryId = "zones" | "logistics" | "infra" | "services" | "terrain";
+export type BuildCategoryId = "city" | "economy" | "supply" | "transport" | "leisure";
 
 export interface BuildItem {
   tool: ToolId;
@@ -116,84 +116,85 @@ const service = (tool: ToolId, kind: number, label: string, needs: string[], blu
 };
 
 /**
- * 0.146: Clear 4-tab city toolbar (hotkeys 1–4) — fits 375 px without clipping:
- * 1. Zonen (Wohnen, Gewerbe, Industrie)
- * 2. Logistik (Holzfäller, Bauernhof, Bergwerk, Spedition)
- * 3. Verkehr (Straße, Leitung vor Kraftwerk, Wasser, Schiene, Hafen/Flughafen, Gelände/Abriss)
- * 4. Dienste (Park, Bildung, Sicherheit, Tourismus, Erlebnispark, Wahrzeichen)
+ * 0.198: Aufgeräumtes 5-Tab-Stadt-Baumenü (Hotkeys 1–5) — klar, flach, ohne Suchen auf iPhone 11 & Desktop:
+ * 1. Stadt (Wohnen, Bildung, Gesundheit, Sicherheit, Baufirma, Rathaus)
+ * 2. Wirtschaft (Gewerbe, Industrie, Rohstoffe)
+ * 3. Versorgung (Kraftwerk, Wasserwerk, Leitung, Laterne)
+ * 4. Verkehr (Straße, Parkplatz, Spedition, Hafen, Flughafen)
+ * 5. Freizeit (Park, Erlebnispark, Tourismus, Wahrzeichen, Gelände & Abriss)
  */
 export const BUILD_MENU: BuildCategory[] = [
   {
-    id: "zones",
-    label: "Zonen",
+    id: "city",
+    label: "Stadt",
     icon: "homes",
-    blurb: "Wohnen, Gewerbe und Industrie — größere Gebäude schalten sich mit dem Stadt-Rang frei.",
+    blurb: "Wohnhäuser, Bildung, Sicherheit, Gesundheit, Baufirma und Rathaus.",
     items: [
       building("cottage", "Haus", "Wohnen", "Platz für eine Familie. Günstiger Start für jede Siedlung."),
-      building("shop", "Laden", "Gewerbe", "Kleines Gewerbe mit ersten Jobs. Profitiert von Farm- & Waren-Lieferungen."),
-      building("workshop", "Werkstatt", "Industrie", "Kleine Industrie, schafft einfache Jobs und Waren."),
       { ...building("apartments", "Mehrfam.", "Wohnen", "Mehrere Familien auf einem Feld."), fromRank: 2 },
-      { ...building("office", "Büro", "Gewerbe", "Mehr Jobs, gut für gebildete Bewohner."), fromRank: 2 },
-      { ...building("factory", "Fabrik", "Industrie", "Mehr Industrie-Jobs und Waren. Holz & Stahl aus Speditionen geben +18 % Bonus."), fromRank: 2 },
       { ...building("tower", "Hochhaus", "Wohnen", "Viele Einwohner auf kleiner Fläche."), fromRank: 4 },
-      { ...building("mall", "Kaufhaus", "Gewerbe", "Großes Gewerbe mit vielen Stellen."), fromRank: 4 },
-      { ...building("plant", "Anlage", "Industrie", "Große Industrieanlage mit vielen Stellen."), fromRank: 4 },
+      service("school", ServiceKind.School, "Schule", CIVIC_NEEDS, undefined, "Bildung"),
+      { ...service("university", ServiceKind.University, "Uni", CIVIC_NEEDS, undefined, "Bildung"), fromRank: 3 },
+      service("clinic", ServiceKind.Clinic, "Klinik", CIVIC_NEEDS, undefined, "Gesundheit"),
+      service("police", ServiceKind.Police, "Polizei", CIVIC_NEEDS, undefined, "Sicherheit"),
+      { ...service("fire", ServiceKind.Fire, "Feuerwehr", CIVIC_NEEDS, undefined, "Sicherheit"), fromRank: 2 },
+      service("construction", ServiceKind.Construction, "Baufirma", ["Straße direkt daneben", "Bauarbeiter einstellen für Haus-Upgrades"], undefined, "Stadtbau"),
+      { ...service("cityhall", ServiceKind.CityHall, "Rathaus", ["Rang Stadt", "Straße direkt daneben"], undefined, "Wahrzeichen"), fromRank: 4 },
     ],
   },
   {
-    id: "logistics",
-    label: "Logistik",
-    icon: "logistics",
-    blurb: "Rohstoffe fördern und per Spedition & LKW direkt zu Fabriken, Gewerbe, Park und Hafen fahren.",
+    id: "economy",
+    label: "Wirtschaft",
+    icon: "industry",
+    blurb: "Gewerbe, Industrie und Rohstoffbetriebe für Jobs, Waren und Bauholz.",
     items: [
-      service("logistics", ServiceKind.Logistics, "Spedition", ["Straße direkt daneben", "Fahrer im Infofenster einstellen"], undefined, "Logistik"),
-      service("construction", ServiceKind.Construction, "Baufirma", ["Straße direkt daneben", "Bauarbeiter einstellen für Haus-Upgrades"], undefined, "Bauhof"),
+      building("shop", "Laden", "Gewerbe", "Kleines Gewerbe mit ersten Jobs. Profitiert von Farm- & Waren-Lieferungen."),
+      { ...building("office", "Büro", "Gewerbe", "Mehr Jobs, gut für gebildete Bewohner."), fromRank: 2 },
+      { ...building("mall", "Kaufhaus", "Gewerbe", "Großes Gewerbe mit vielen Stellen."), fromRank: 4 },
+      building("workshop", "Werkstatt", "Industrie", "Kleine Industrie, schafft einfache Jobs und Waren."),
+      { ...building("factory", "Fabrik", "Industrie", "Mehr Industrie-Jobs und Waren. Holz & Stahl aus Speditionen geben +18 % Bonus."), fromRank: 2 },
+      { ...building("plant", "Anlage", "Industrie", "Große Industrieanlage mit vielen Stellen."), fromRank: 4 },
       building("lumber", "Holzfäller", "Rohstoffe", "Liefert Holz für Gebäude & Fabriken. Mit Sägewerk +15 % für nahe Fabriken.", ["Straße daneben", "Bäume in der Nähe = mehr Ertrag", "Kein Holz nötig"]),
       building("farm", "Bauernhof", "Rohstoffe", "Liefert Lebensmittel für die Stadt & Gewerbe (+18 % per LKW).", ["Straße daneben", "Arbeiter", "Strom & Wasser = mehr Ertrag"]),
       building("mine", "Bergwerk", "Rohstoffe", "Fördert Erz & schmilzt Stahl für Fabriken, Achterbahnen & Export.", ["Straße daneben", "Arbeiter", "Ofen zum Einschmelzen"]),
     ],
   },
   {
-    id: "infra",
+    id: "supply",
+    label: "Versorgung",
+    icon: "utility",
+    blurb: "Strom, Wasser, Versorgungsleitungen und Straßenlaternen.",
+    items: [
+      service("power", ServiceKind.Power, "Kraftwerk", ["Freies Land", "danach Leitung ziehen"], undefined, "Strom"),
+      service("water", ServiceKind.Water, "Wasserwerk", ["Freies Land", "danach Leitung ziehen"], undefined, "Wasser"),
+      { tool: "line", label: "Leitung", name: "Versorgungsleitung", cost: COST.line, per: "pro Feld", group: "Netze", blurb: "Eine Leitung für Strom und Wasser — darf später direkt mit Häusern überbaut werden.", needs: ["Beginnt am Werk oder an einer Leitung"] },
+      service("lamp", ServiceKind.Lamp, "Laterne", ["Auf Straße oder Leitung", "Leitet Strom weiter"], "Leuchtet nachts warm und hellt die Straße drumherum auf.", "Licht"),
+    ],
+  },
+  {
+    id: "transport",
     label: "Verkehr",
     icon: "road",
-    blurb: "Straßen, Versorgungsleitungen, Werke, Häfen und Flughäfen.",
+    blurb: "Straßen, Parkplätze, Spedition, Hafen und Flughafen.",
     items: [
       { tool: "road", label: "Straße", name: "Straße", cost: COST.road, per: "pro Feld", group: "Straße", blurb: "Gerade oder mit einer rechtwinkligen Ecke ziehen. Über Wasser wird die Straße zur Brücke.", needs: ["Freies Land oder Wasser"] },
-      { tool: "line", label: "Leitung", name: "Versorgungsleitung", cost: COST.line, per: "pro Feld", group: "Netze", blurb: "Eine Leitung für Strom und Wasser: vom Kraftwerk oder Wasserwerk zu den Häusern ziehen.", needs: ["Beginnt am Werk oder an einer Leitung"] },
-      service("power", ServiceKind.Power, "Kraftwerk", ["Freies Land", "danach Leitung ziehen"], undefined, "Netze"),
-      service("water", ServiceKind.Water, "Wasserwerk", ["Freies Land", "danach Leitung ziehen"], undefined, "Netze"),
-      service("lamp", ServiceKind.Lamp, "Laterne", ["Auf Straße oder Leitung", "Leitet Strom weiter"], "Leuchtet nachts warm und hellt die Straße drumherum auf.", "Netze"),
       service("parking", ServiceKind.Parking, "Parkplatz", ["Straße direkt daneben"], "Acht Stellplätze. Autos parken hier statt zu kreisen und zu hupen.", "Straße"),
+      service("logistics", ServiceKind.Logistics, "Spedition", ["Straße direkt daneben", "Fahrer im Infofenster einstellen"], undefined, "Logistik"),
       { ...service("harbor", ServiceKind.Harbor, "Hafen", ["Meeresküste", "Straße, Strom, Wasser"], "Direkt an die Meeresküste. Export-Ziel für Speditionen & Handel.", "Handel"), fromRank: 2 },
       { ...service("airport", ServiceKind.Airport, "Flughafen", ["Viel freie Fläche", "Straße, Strom, Wasser"], "Schneller Handel & Export-Ziel für Speditionen.", "Handel"), fromRank: 3 },
     ],
   },
   {
-    id: "services",
-    label: "Dienste",
-    icon: "civic",
-    blurb: "Parks, Bildung, Sicherheit, Tourismus, Erlebnispark und Wahrzeichen.",
+    id: "leisure",
+    label: "Freizeit",
+    icon: "park",
+    blurb: "Parks, Erlebnispark, Tourismus, Wahrzeichen sowie Gelände- & Abriss-Werkzeuge.",
     items: [
       service("park", ServiceKind.Park, "Park", ["Straße direkt daneben"], undefined, "Freizeit"),
-      service("school", ServiceKind.School, "Schule", CIVIC_NEEDS, undefined, "Bildung"),
-      service("clinic", ServiceKind.Clinic, "Klinik", CIVIC_NEEDS, undefined, "Dienste"),
-      service("police", ServiceKind.Police, "Polizei", CIVIC_NEEDS, undefined, "Dienste"),
       service("tierpark", ServiceKind.Tierpark, "Erlebnispark", ["3×3 Felder", "Straße an einer Seite", "Einmal pro Stadt"], undefined, "Freizeit"),
-      { ...service("fire", ServiceKind.Fire, "Feuerwehr", CIVIC_NEEDS, undefined, "Dienste"), fromRank: 2 },
-      { ...service("university", ServiceKind.University, "Uni", CIVIC_NEEDS, undefined, "Bildung"), fromRank: 3 },
       { ...service("tourism", ServiceKind.Tourism, "Tourismus", CIVIC_NEEDS, "Bewohner hier ausbilden. Danach stehen sie als Reserve im Erlebnispark bereit.", "Freizeit"), fromRank: 3 },
       { ...service("wheel", ServiceKind.Wheel, "Riesenrad", ["Rang Kleinstadt", "Straße direkt daneben"], undefined, "Wahrzeichen"), fromRank: 3 },
-      { ...service("cityhall", ServiceKind.CityHall, "Rathaus", ["Rang Stadt", "Straße direkt daneben"], undefined, "Wahrzeichen"), fromRank: 4 },
       { ...service("tvtower", ServiceKind.Tower, "Fernsehturm", ["Rang Großstadt", "Straße direkt daneben"], undefined, "Wahrzeichen"), fromRank: 5 },
-    ],
-  },
-  {
-    id: "terrain",
-    label: "Gelände",
-    icon: "terrain",
-    blurb: "Aufschütten, Gelände anheben, einebnen und Abriss — alle Terraforming-Werkzeuge an einem Ort.",
-    items: [
       { tool: "fill", label: "Aufschütten", name: "Aufschütten", cost: COST.fill, per: "pro Feld", group: "Gelände", blurb: "Macht ein blaues Wasserfeld zu Land.", needs: ["Wasserfeld"] },
       { tool: "raise", label: "Anheben", name: "Anheben", cost: COST.raise, per: "pro Feld / Stufe", group: "Gelände", blurb: "Hebt ein Landfeld um eine Stufe an (max. 5).", needs: ["Land", "kein Strand"] },
       { tool: "flatten", label: "Einebenen", name: "Einebenen", cost: COST.flatten, per: "pro Feld", group: "Gelände", blurb: "Macht unebenes Land flach wie ein Baupad.", needs: ["Land", "kein Strand"] },
@@ -222,7 +223,7 @@ function loadTab(): BuildCategoryId {
   } catch {
     // Storage can be blocked; fall back to the first tab.
   }
-  return "zones";
+  return "city";
 }
 
 export function categoryOf(tool: ToolId): BuildCategory | null {

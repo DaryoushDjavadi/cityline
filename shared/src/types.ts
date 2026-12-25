@@ -161,7 +161,7 @@ export type Command =
   | { type: "bridge"; cells: number[] }
   | { type: "fill"; cells: number[] }
   | { type: "sculpt"; cells: number[]; mode: "flat" | "raise" }
-  | { type: "build"; cells: number[]; kind: string }
+  | { type: "build"; cells: number[]; kind: string; rot?: number }
   | { type: "zone"; cells: number[]; zone: ZoneId }
   | { type: "bulldoze"; cells: number[] }
   | { type: "line"; cells: number[] }
@@ -169,7 +169,7 @@ export type Command =
   | { type: "strip"; cells: number[]; layer: "line" | "pipe" | "rail" }
   | { type: "rail"; cells: number[] }
   | { type: "station"; index: number }
-  | { type: "service"; index: number; kind: ServiceId }
+  | { type: "service"; index: number; kind: ServiceId; rot?: number }
   | { type: "budget"; index: number; value: number }
   | { type: "gift"; index: number }
   | { type: "hire"; workplace: number; home: number; slot: number }
@@ -187,6 +187,8 @@ export type Command =
   | { type: "sea"; sea: SeaOp }
   /** 0.140: move one city building (service or built lot) to a free cell. Free, keeps its state. */
   | { type: "move"; from: number; to: number }
+  /** 0.198: rotate one placed city building by 90° clockwise (or to explicit 0–3 facing). */
+  | { type: "rotate"; index: number; rot?: number }
   | { type: "tourism"; action: "track"; home: number; slot: number; role: "janitor" | "artist" | "mascot" | "ranger" }
   | { type: "tourism"; action: "post"; role: "janitor" | "artist" | "mascot" | "ranger" }
   | { type: "tourism"; action: "postcancel"; role: "janitor" | "artist" | "mascot" | "ranger" }

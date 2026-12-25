@@ -120,6 +120,8 @@ export interface CityProgress {
   wildlife?: WildlifeState;
   /** 0.192: Begehbare Untergrund-Minen (aufgesprengte Gänge & entdeckte Adern). Missing on old saves. */
   mines?: MineExplorationState;
+  /** 0.198: Explizite Ausrichtung von Stadt-Gebäuden (0=+z/Süd, 1=+x/Ost, 2=-z/Nord, 3=-x/West). */
+  buildingRot?: Record<number, number>;
   /** Tourismuszentrum: trainees, reserve and job postings. Missing on old saves. */
   tourism?: {
     trainees: { home: number; slot: number; role?: "janitor" | "artist" | "mascot" | "ranger"; readyAt?: number }[];
@@ -209,6 +211,7 @@ export function cloneProgress(raw: unknown): CityProgress | undefined {
     ...(p.construction ? (() => { const construction = cloneConstruction(p.construction); return construction ? { construction } : {}; })() : {}),
     ...(p.wildlife ? (() => { const wildlife = cloneWildlife(p.wildlife); return wildlife ? { wildlife } : {}; })() : {}),
     ...(p.mines ? (() => { const mines = cloneMineExploration(p.mines); return mines ? { mines } : {}; })() : {}),
+    ...(p.buildingRot ? (() => { const buildingRot = cloneBuildingRot(p.buildingRot); return buildingRot ? { buildingRot } : {}; })() : {}),
     ...(p.tourism ? { tourism: copyTourism(p.tourism) } : {}),
   };
 }
@@ -338,4 +341,19 @@ export function cloneMineExploration(raw: unknown): MineExplorationState | undef
     count += 1;
   }
   return count > 0 ? { cells } : undefined;
+}
+
+function cloneBuildingRot(raw: unknown): Record<number, number> | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const out: Record<number, number> = {};
+  let count = 0;
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    const cell = Number(key);
+    if (!Number.isInteger(cell) || cell < 0 || cell >= 65536) continue;
+    if (typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 3) {
+      out[cell] = value;
+      count += 1;
+    }
+  }
+  return count > 0 ? out : undefined;
 }

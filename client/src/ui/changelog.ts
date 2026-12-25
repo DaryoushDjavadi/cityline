@@ -7,6 +7,18 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.198.0",
+    at: "25. Dez 2026, 19:36 Uhr",
+    title: "Einheitlicher Baumodus, Gebäude-Drehen & 3D-Picking",
+    items: [
+      "Einheitlicher Baumodus (Stadt & Park): gemeinsame Vorschau- & Bestätigungsleiste (Vorschau antippen, Drehen, Bauen, Abbrechen); Straßen, Leitungen & Gelände bleiben direkt ziehbar",
+      "Gebäude drehen im Inspector: 90°-Drehen-Button mit SVG-Icon für drehbare Gebäude in Stadt & Park (inkl. Save- & Koop-Sync)",
+      "Über Leitungen bauen: Häuser, Zonen & Land-Gebäude lassen sich direkt auf Strom-/Wasserleitungen setzen, das Netz bleibt nahtlos verbunden",
+      "Stadt-Baumenü aufgeräumt: 5 klare Kategorien (Stadt, Wirtschaft, Versorgung, Verkehr, Freizeit) für schnelles Finden auf iPhone & Desktop",
+      "3D-Klick-Erkennung verbessert: echte Gebäude-3D-Boxen (nächster Treffer gewinnt) & höhenkorrektes Terrain-Picking statt flacher Bodenebene",
+    ],
+  },
+  {
     version: "0.197.0",
     at: "25. Dez 2026, 19:08 Uhr",
     title: "Charakter-Editor, Profil-Level-Badges & Kampf-Kamera-Fix",
