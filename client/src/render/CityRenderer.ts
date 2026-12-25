@@ -39,6 +39,7 @@ import {
   occupancyStamp,
   oceanMask,
   cellFlattened,
+  isBigAirport,
   isBigTierpark,
   tierparkRoadSide,
   vegetationRoll,
@@ -1877,15 +1878,19 @@ gl_Position = projectionMatrix * mvPosition;`,
           !isHubService(service) || (city.utility[index] & (POWER_BIT | WATER_BIT)) === (POWER_BIT | WATER_BIT);
         const nightWarm = this.nightLit && airportLit && (city.utility[index] & POWER_BIT) !== 0;
         const lot = service === ServiceKind.Tierpark && isBigTierpark(city, index);
+        const bigAir = service === ServiceKind.Airport && isBigAirport(city, index);
         const lotSide = lot ? tierparkRoadSide(city, index) : null;
         const dir = service === ServiceKind.Harbor ? waterDir(city, x, y) : null;
         const facing = dir ? Math.atan2(dir.dx, dir.dy) : lotSide ? Math.atan2(lotSide.dx, lotSide.dy) : service === ServiceKind.Tierpark ? roadFacing(city, x, y) : 0;
-        // Old saves keep a one-cell park: the same model at a third of its size.
-        const key = service === ServiceKind.Tierpark && !lot ? "tierparkSmall" : served.key;
-        // Push the harbor into the sea so the pier sits on water, not inland.
+        // Old saves keep a one-cell park or airport: compact models that fit strictly inside 1×1.
+        const key =
+          service === ServiceKind.Tierpark && !lot ? "tierparkSmall"
+          : service === ServiceKind.Airport && !bigAir ? "airportSmall"
+          : served.key;
+        // Push the harbor into the sea; center the 3×2 airport on its 6-cell lot (+CELL_SIZE/2 in Z).
         const harborPush = dir ? HARBOR_SEA_PUSH : 0;
         const hx = world.x + (dir ? dir.dx * harborPush : 0);
-        const hz = world.z + (dir ? dir.dy * harborPush : 0);
+        const hz = world.z + (dir ? dir.dy * harborPush : bigAir ? CELL_SIZE * 0.5 : 0);
         this.placeModel(key, hx, hz, airportLit ? (nightWarm ? 0xfff1d2 : 0xffffff) : 0x8d847c, index, this.heightOf(index), facing);
       } else if (!isRoad(city, index) && !isLine(city, index) && !isPipe(city, index) && city.zones[index] === Zone.None && city.services[index] === ServiceKind.None && !isWater(city, index) && !isBeach(city, index)) {
         const forest = city.gen?.forest ?? 50;
@@ -4292,7 +4297,7 @@ gl_Position = projectionMatrix * mvPosition;`,
         }
         continue;
       }
-      const building = city.levels[index] > 0 || (city.services[index] !== ServiceKind.None && city.services[index] !== ServiceKind.Lamp && city.services[index] !== ServiceKind.TierparkPart);
+      const building = city.levels[index] > 0 || (city.services[index] !== ServiceKind.None && city.services[index] !== ServiceKind.Lamp && city.services[index] !== ServiceKind.TierparkPart && city.services[index] !== ServiceKind.AirportPart);
       if (!building) continue;
       if ((city.utility[index] & POWER_BIT) === 0) continue;
       if (glows >= 700) continue;
@@ -4325,20 +4330,26 @@ gl_Position = projectionMatrix * mvPosition;`,
         continue;
       }
       if (sk === ServiceKind.Airport) {
-        // Warm terminal interior glow, ATC tower cab glow & runway approach lights
-        const airportLights: readonly [number, number, number, number, number][] = [
-          [-2.4, 2.2, 3.4, 7.2, 0xffe098],   // Terminal departure hall
-          [2.85, 6.3, 3.15, 4.4, 0xffe8b4],  // ATC glass control cab
-          [-7.55, 0.55, 0.15, 3.2, 0x48f084], // Green runway threshold
-          [9.85, 0.55, 0.15, 3.2, 0xff5242],  // Red runway end
-          [-8.6, 0.55, 0.15, 3.6, 0xfff0c0],  // West approach light bar
-        ];
+        const bigAir = isBigAirport(city, index);
+        const cz = world.z + (bigAir ? CELL_SIZE * 0.5 : 0);
+        const airportLights: readonly [number, number, number, number, number][] = bigAir
+          ? [
+              [-5.4, 2.2, 7.0, 7.6, 0xffe098],    // Terminal departure hall
+              [2.0, 6.3, 7.0, 4.4, 0xffe8b4],     // ATC glass control cab
+              [-13.85, 0.55, -5.4, 3.2, 0x48f084], // Green runway threshold
+              [13.85, 0.55, -5.4, 3.2, 0xff5242],  // Red runway end
+              [-14.22, 0.55, -5.4, 3.4, 0xfff0c0], // West approach light bar
+            ]
+          : [
+              [-1.6, 1.6, 3.0, 4.5, 0xffe098],
+              [2.4, 4.0, 3.0, 3.0, 0xffe8b4],
+            ];
         for (const [lx, ly, lz, rad, col] of airportLights) {
           if (glows >= 700) break;
-          this.put(this.nightGlows, glows++, world.x + lx, baseH + ly, world.z + lz, rad, rad * 0.6, rad, 0, col);
+          this.put(this.nightGlows, glows++, world.x + lx, baseH + ly, cz + lz, rad, rad * 0.6, rad, 0, col);
         }
         if (pools < 540) {
-          this.put(this.lampPools, pools++, world.x, baseH + 0.16, world.z, 28, 1, 28, 0, 0xffe2a4);
+          this.put(this.lampPools, pools++, world.x, baseH + 0.16, cz, bigAir ? 32 : 14, 1, bigAir ? 22 : 14, 0, 0xffe2a4);
         }
         continue;
       }
@@ -4747,9 +4758,10 @@ gl_Position = projectionMatrix * mvPosition;`,
     let air = 0;
     let ground = 0;
     let nav = 0;
-    const scale = 2.45;
     for (const flight of this.flights) {
       const t = this.flightTime + flight.phase;
+      const bigAir = isBigAirport(this.shown, flight.cell);
+      const scale = flight.parked ? (bigAir ? 1.32 : 0.72) : (bigAir ? 1.65 : 1.05);
       const pose = planePose(this.shown, flight.cell, t, flight.parked);
       flight.x = pose.x;
       flight.y = pose.y;
@@ -6808,49 +6820,64 @@ function planePose(
   const { x, y } = cellCoords(city, cell);
   const origin = cellToWorld(city, x, y);
   const gy = cellHeight(city, x, y);
+  const big = isBigAirport(city, cell);
+  const lotX = origin.x;
+  const lotZ = origin.z + (big ? CELL_SIZE * 0.5 : 0);
+  const gearY = gy + (big ? 0.68 : 0.42);
   if (parked) {
-    // Parked cleanly at the jetway/apron stand with landing gear touching the tarmac
-    return { x: origin.x - 4.8, y: gy + 1.05, z: origin.z - 3.3, rotY: 0.14, pitch: 0, roll: 0, grounded: true };
+    // Parked squarely inside the apron parking bay (zero clipping into neighboring roads)
+    return big
+      ? { x: lotX - 5.2, y: gearY, z: lotZ + 2.0, rotY: 0.06, pitch: 0, roll: 0, grounded: true }
+      : { x: lotX - 1.1, y: gearY, z: lotZ + 0.55, rotY: 0.08, pitch: 0, roll: 0, grounded: true };
   }
-  const cycle = 24;
+  const runwayZ = lotZ + (big ? -5.4 : -2.2);
+  const touchX = lotX + (big ? -11.4 : -3.4);
+  const liftX = lotX + (big ? 6.2 : 1.6);
+  const cycle = 26;
   const t = ((time % cycle) + cycle) % cycle;
-  let px = origin.x;
-  let py = gy + 1.05;
-  let pz = origin.z + 0.15;
+  let px = lotX;
+  let py = gearY;
+  let pz = runwayZ;
   let vx = 1;
   let vz = 0;
   let pitch = 0;
   let roll = 0;
   let grounded = false;
-  if (t < 7) {
-    const u = t / 7;
-    const ease = (1 - u) * (1 - u);
-    px = origin.x - 88 + u * 88;
-    py = gy + 1.05 + ease * 28;
+  if (t < 7.5) {
+    // High obstacle-clearing approach, descending steeply into the runway threshold
+    const u = t / 7.5;
+    const rem = 1 - u;
+    px = touchX - rem * 96;
+    // Stay well above nearby rooftops until final approach over the airfield edge
+    py = gearY + Math.pow(rem, 1.35) * 54;
     vx = 1;
-    pitch = u > 0.82 ? 0.08 : -0.07 * (1 - u);
-    grounded = u > 0.78;
-  } else if (t < 11) {
-    const u = (t - 7) / 4;
-    px = origin.x + u * 8;
-    py = gy + 1.05;
+    pitch = u > 0.88 ? 0.09 : -0.16 * Math.min(1, rem * 1.4);
+    grounded = u > 0.94;
+  } else if (t < 12.0) {
+    // Roll smoothly down the center of the asphalt runway and accelerate for takeoff
+    const u = (t - 7.5) / 4.5;
+    const accel = u * u * 0.4 + u * 0.6;
+    px = touchX + accel * (liftX - touchX);
+    py = gearY;
     vx = 1;
+    pitch = u > 0.82 ? ((u - 0.82) / 0.18) * 0.24 : 0;
     grounded = true;
-  } else if (t < 19) {
-    const u = (t - 11) / 8;
-    const climb = u * u * (3 - 2 * u);
-    px = origin.x + 8 + u * 108;
-    py = gy + 1.05 + climb * 36;
+  } else if (t < 20.5) {
+    // Steep, clean climb-out clearing all surrounding buildings and trees
+    const u = (t - 12.0) / 8.5;
+    px = liftX + u * 112;
+    py = gearY + Math.pow(u, 0.92) * 56;
     vx = 1;
-    pitch = Math.sin(u * Math.PI) * 0.22;
-    grounded = u < 0.14;
+    pitch = Math.max(0.06, (1 - u * 0.65) * 0.34);
+    grounded = false;
   } else {
-    const u = (t - 19) / 5;
-    px = origin.x + 116 - u * 204;
-    py = gy + 30;
-    pz = origin.z - 16;
+    // High return circuit well above the city
+    const u = (t - 20.5) / 5.5;
+    px = liftX + 112 - u * (liftX + 112 - (touchX - 96));
+    py = gearY + 56;
+    pz = runwayZ - 26;
     vx = -1;
-    roll = Math.sin(u * Math.PI) * 0.18;
+    roll = Math.sin(u * Math.PI) * 0.2;
   }
   return { x: px, y: py, z: pz, rotY: Math.atan2(vx, vz) - Math.PI / 2, pitch, roll, grounded };
 }
@@ -6868,7 +6895,7 @@ function isHubService(kind: number): boolean {
 
 /** Any standing service building that takes power/water (civic, landmark, hub), not plants, lamps or zoo parts. */
 function isCivicSupply(kind: number): boolean {
-  return kind !== ServiceKind.None && kind !== ServiceKind.Lamp && kind !== ServiceKind.Power && kind !== ServiceKind.Water && kind !== ServiceKind.TierparkPart;
+  return kind !== ServiceKind.None && kind !== ServiceKind.Lamp && kind !== ServiceKind.Power && kind !== ServiceKind.Water && kind !== ServiceKind.TierparkPart && kind !== ServiceKind.AirportPart;
 }
 
 const BOAT_SEA_Y = -0.34;

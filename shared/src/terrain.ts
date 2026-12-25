@@ -380,17 +380,18 @@ function beachBlocked(city: CityState, index: number): boolean {
   return service !== ServiceKind.None && service !== ServiceKind.Harbor && service !== ServiceKind.Lamp;
 }
 
-/** Paint empty coastal land as Strand. Occupied cells and old buildings stay as they are. */
+/** Paint empty coastal land as Strand. Occupied cells, old buildings and reclaimed landfill stay buildable land. */
 export function ensureBeaches(city: CityState): void {
   const ocean = oceanMask(city);
   for (let index = 0; index < city.terrain.length; index += 1) {
     if (city.terrain[index] === TERRAIN_WATER) continue;
+    const reclaimed = isReclaimed(city, index);
     const coastal = adjacentToOcean(city, index, ocean);
     if (city.terrain[index] === TERRAIN_BEACH) {
-      if (!coastal && city.services[index] !== ServiceKind.Harbor) city.terrain[index] = TERRAIN_LAND;
+      if (reclaimed || (!coastal && city.services[index] !== ServiceKind.Harbor)) city.terrain[index] = TERRAIN_LAND;
       continue;
     }
-    if (coastal && !beachBlocked(city, index)) city.terrain[index] = TERRAIN_BEACH;
+    if (coastal && !reclaimed && !beachBlocked(city, index)) city.terrain[index] = TERRAIN_BEACH;
   }
 }
 
@@ -402,6 +403,8 @@ export const SCULPT_RAISE_MASK = 0b1110;
 export const SCULPT_RAISE_MAX = 5;
 /** Natural shore pier / rustic wooden bridge cleared by bulldoze or building (bit 4). */
 export const SCULPT_CLEARED = 0b10000;
+/** 0.191: Cell reclaimed from water via Aufschütten (bit 5); stays buildable land even at the ocean edge. */
+export const SCULPT_RECLAIMED = 0b100000;
 /** World units per raise step. */
 export const SCULPT_RAISE_STEP = 0.85;
 
@@ -416,6 +419,11 @@ export function sculptIsFlat(value: number): boolean {
 export function isNatureCleared(city: CityState, index: number): boolean {
   if (index < 0 || index >= city.sculpt.length) return false;
   return ((city.sculpt[index] ?? 0) & SCULPT_CLEARED) !== 0;
+}
+
+export function isReclaimed(city: CityState, index: number): boolean {
+  if (index < 0 || index >= city.sculpt.length) return false;
+  return ((city.sculpt[index] ?? 0) & SCULPT_RECLAIMED) !== 0;
 }
 
 export function cellFlattened(city: CityState, index: number): boolean {

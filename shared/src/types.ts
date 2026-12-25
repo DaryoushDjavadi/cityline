@@ -55,6 +55,8 @@ export const ServiceKind = {
   Logistics: 24,
   /** 0.168: Baufirma mit Bauarbeitern für sichtbare Haus-Upgrades. */
   Construction: 25,
+  /** 0.191: The other five cells of the 3×2 Airport airfield lot (Airport cell is north-middle). */
+  AirportPart: 26,
 } as const;
 
 export type ServiceId = (typeof ServiceKind)[keyof typeof ServiceKind];

@@ -49,7 +49,7 @@ function degree(mask: number): number {
 
 /** Services whose tall silhouettes would poke through the track. */
 export function railBlockedService(kind: number): boolean {
-  return kind === ServiceKind.Tierpark || kind === ServiceKind.TierparkPart || kind === ServiceKind.Wheel || kind === ServiceKind.Tower || kind === ServiceKind.CityHall || kind === ServiceKind.Airport;
+  return kind === ServiceKind.Tierpark || kind === ServiceKind.TierparkPart || kind === ServiceKind.Wheel || kind === ServiceKind.Tower || kind === ServiceKind.CityHall || kind === ServiceKind.Airport || kind === ServiceKind.AirportPart;
 }
 
 export function railCellCost(city: CityState, index: number): number {

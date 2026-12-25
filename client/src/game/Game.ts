@@ -66,6 +66,8 @@ import {
   buildingInfo,
   adjacentToOcean,
   afterLoadCity,
+  airportAnchorOf,
+  airportCells,
   tierparkAnchorOf,
   tierparkRoadSide,
   tierparkCells,
@@ -539,6 +541,10 @@ export class Game {
     onLogistics: (action) => this.logisticsAction(action),
         onConstruction: (action) => this.constructionAction(action),
         onHouseUpgrade: (upgrade) => this.houseUpgradeAction(upgrade),
+        onBlockedAction: (reason) => {
+          playSfx("reject");
+          this.flash(reason);
+        },
         onSelectConstructionTool: () => this.setTool("construction"),
         onFocusCell: (cell) => this.focusLogisticsDepot(cell),
     onSelectTruck: (id) => this.showTruckById(id),
@@ -571,6 +577,7 @@ export class Game {
   private levelSettled = false;
   private generation = 1;
   private tool: ToolId = "inspect";
+  private fillMode: "rect" | "line" = "rect";
   private focus: "cell" | "truck" | null = null;
   private selected = -1;
   private selectedTruckId: number | null = null;
@@ -936,7 +943,7 @@ export class Game {
           this.resize();
         }
       },
-      onFlyToPark: (kind, camMode, throttle) => {
+      onFlyToPark: (kind, camMode, throttle, speed, roll, pitch) => {
         this.plane.group.parent?.remove(this.plane.group);
         this.view.setWalking(false);
         this.camera.endWalk();
@@ -950,16 +957,16 @@ export class Game {
         this.parkView.setPlaneActive(true);
         this.parkView.attachObject(this.plane.group);
         this.parkView.attachObject(this.plane.parkDitchGroup);
-        this.plane.startInPark(kind, camMode, throttle);
+        this.plane.startInPark(kind, camMode, throttle, speed, roll, pitch);
       },
-      onFlyToCity: (kind, camMode, throttle) => {
+      onFlyToCity: (kind, camMode, throttle, speed, roll, pitch) => {
         this.parkView.setPlaneActive(false);
         this.plane.clearDitching("park");
         this.parkView.detachObject(this.plane.group);
         this.parkView.detachObject(this.plane.parkDitchGroup);
         this.parkView.close();
         this.view.attach(this.plane.group);
-        this.plane.returnToCityFromPark(this.city, kind, camMode, throttle);
+        this.plane.returnToCityFromPark(this.city, kind, camMode, throttle, speed, roll, pitch);
       },
       getAspect: (realm) => {
         const c = realm === "park" ? this.parkView.getCanvas() : this.canvas;
@@ -2135,8 +2142,21 @@ export class Game {
     bar.innerHTML = `
       <span class="cbb-tag">BAUMODUS</span>
       <b class="cbb-label"></b>
+      <span class="cbb-fill-modes" hidden>
+        <button type="button" class="cbb-fmode active" data-fill-mode="rect" aria-pressed="true">Fläche</button>
+        <button type="button" class="cbb-fmode" data-fill-mode="line" aria-pressed="false">Linie</button>
+      </span>
       <button type="button" class="cbb-exit" aria-label="Baumodus beenden">× <span>Beenden</span></button>
     `;
+    bar.querySelectorAll<HTMLButtonElement>(".cbb-fmode").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const next = btn.dataset.fillMode === "line" ? "line" : "rect";
+        this.fillMode = next;
+        playSfx("click");
+        this.updateBuildModeBar();
+        this.refreshHint();
+      });
+    });
     bar.querySelector<HTMLButtonElement>(".cbb-exit")?.addEventListener("click", () => {
       playSfx("click");
       this.setTool("inspect");
@@ -2156,17 +2176,30 @@ export class Game {
     this.updateBuildModeBar();
   }
 
-  private updateBuildModeBar(): void {
+  private updateBuildModeBar(fillCount?: number, fillTotal?: number): void {
     if (!this.buildModeBar) return;
     const active = this.tool !== "inspect";
     this.buildModeBar.hidden = !active;
     if (!active) return;
+    const modeWrap = this.buildModeBar.querySelector<HTMLElement>(".cbb-fill-modes");
+    if (modeWrap) {
+      modeWrap.hidden = this.tool !== "fill";
+      modeWrap.querySelectorAll<HTMLButtonElement>(".cbb-fmode").forEach((btn) => {
+        const on = btn.dataset.fillMode === this.fillMode;
+        btn.classList.toggle("active", on);
+        btn.setAttribute("aria-pressed", on ? "true" : "false");
+      });
+    }
     const labelEl = this.buildModeBar.querySelector<HTMLElement>(".cbb-label");
     if (labelEl) {
-      const unitCost = this.tool === "bulldoze" || this.tool === "railerase" ? 0 : this.cellCost(-1);
-      labelEl.textContent = unitCost > 0
-        ? `${this.toolLabel()} · ${unitCost.toLocaleString("de-DE")} €`
-        : this.toolLabel();
+      if (this.tool === "fill" && fillCount !== undefined && fillCount > 0 && fillTotal !== undefined) {
+        labelEl.textContent = `Aufschütten · ${fillCount} ${fillCount === 1 ? "Feld" : "Felder"} · ${fillTotal.toLocaleString("de-DE")} €`;
+      } else {
+        const unitCost = this.tool === "bulldoze" || this.tool === "railerase" ? 0 : this.cellCost(-1);
+        labelEl.textContent = unitCost > 0
+          ? `${this.toolLabel()} · ${unitCost.toLocaleString("de-DE")} €`
+          : this.toolLabel();
+      }
     }
   }
 
@@ -3239,7 +3272,13 @@ export class Game {
     if (!this.anchor) return;
     this.strokeComplete = true;
     if (this.tool === "fill") {
-      this.stroke = [cellIndex(this.city, cell.x, cell.y)];
+      if (this.fillMode === "line") {
+        const stroke = lineStroke(this.city, this.anchor.x, this.anchor.y, cell.x, cell.y);
+        this.stroke = stroke.cells;
+        this.strokeComplete = stroke.complete;
+      } else {
+        this.stroke = this.rectStroke(this.anchor.x, this.anchor.y, cell.x, cell.y);
+      }
     } else if (this.tool === "road" || this.tool === "line" || this.tool === "pipe" || this.tool === "bulldoze" || this.tool === "flatten" || this.tool === "raise" || this.tool === "rail" || this.tool === "railerase" || this.erasing) {
       const stroke = lineStroke(this.city, this.anchor.x, this.anchor.y, cell.x, cell.y);
       this.stroke = stroke.cells;
@@ -3281,6 +3320,16 @@ export class Game {
       const lot = tierparkCells(this.city, this.stroke[0]) ?? this.stroke;
       this.view.setPreview(this.city, lot, lot.map(() => legal[0] === true), radius, lot.map(() => true));
       return;
+    }
+    if (service === ServiceKind.Airport && this.stroke.length === 1) {
+      // The Airport covers 3×2 cells around its anchor cell: show the whole airfield lot.
+      const lot = airportCells(this.city, this.stroke[0]) ?? this.stroke;
+      this.view.setPreview(this.city, lot, lot.map(() => legal[0] === true), radius, lot.map(() => true));
+      return;
+    }
+    if (this.tool === "fill") {
+      const validCount = legal.filter(Boolean).length;
+      this.updateBuildModeBar(validCount, running);
     }
     this.view.setPreview(this.city, this.stroke, legal, radius, supplied, decks);
   }
@@ -3589,6 +3638,7 @@ export class Game {
     this.erasing = false;
     this.lockSig = "";
     this.view.setPreview(this.city, [], []);
+    if (this.tool === "fill") this.updateBuildModeBar();
     if (this.mode === "multi") this.socket?.emit("unlock");
     if (announce) this.flash("Bau abgebrochen.");
   }
@@ -4437,8 +4487,26 @@ export class Game {
     return cell;
   }
 
+  private rectStroke(ax: number, ay: number, bx: number, by: number): number[] {
+    const maxSpan = 11; // up to 12×12 = 144 cells per drag
+    const cx = bx > ax ? Math.min(bx, ax + maxSpan) : Math.max(bx, ax - maxSpan);
+    const cy = by > ay ? Math.min(by, ay + maxSpan) : Math.max(by, ay - maxSpan);
+    const x0 = Math.max(0, Math.min(ax, cx));
+    const x1 = Math.min(this.city.width - 1, Math.max(ax, cx));
+    const y0 = Math.max(0, Math.min(ay, cy));
+    const y1 = Math.min(this.city.height - 1, Math.max(ay, cy));
+    const out: number[] = [];
+    for (let y = y0; y <= y1; y += 1) {
+      for (let x = x0; x <= x1; x += 1) {
+        out.push(cellIndex(this.city, x, y));
+      }
+    }
+    return out;
+  }
+
   private fillTarget(worldX: number, worldZ: number): { x: number; y: number } | null {
     const direct = worldToCell(this.city, worldX, worldZ);
+    if (this.anchor && direct) return direct;
     if (direct && canPlace(this.city, cellIndex(this.city, direct.x, direct.y), "fill")) return direct;
     const cx = worldX / CELL_SIZE + this.city.width / 2;
     const cy = worldZ / CELL_SIZE + this.city.height / 2;
@@ -5658,6 +5726,9 @@ export class Game {
 
   private showCell(cell: { x: number; y: number }): void {
     let index = cellIndex(this.city, cell.x, cell.y);
+    // Any cell of the 3×2 Airport opens its Airport inspector (trade & flight).
+    const airAnchor = airportAnchorOf(this.city, index);
+    if (airAnchor >= 0) index = airAnchor;
     // Any cell of the 3×3 Erlebnispark opens its gate panel.
     const lotAnchor = tierparkAnchorOf(this.city, index);
     if (lotAnchor >= 0 && !this.city.progress?.off) index = lotAnchor;
@@ -6240,12 +6311,14 @@ export class Game {
         const hasMoney = this.city.funds >= meta.cost;
         const hasWood = meta.woodCost <= 0 || woodHave >= meta.woodCost;
         const canBuild = cap.status === "ready" && hasMoney && hasWood;
+        const moneyMissing = Math.max(0, meta.cost - this.city.funds);
+        const woodMissing = Math.max(0, meta.woodCost - woodHave);
         const disabledReason =
-          cap.status === "no_company" ? "Zuerst eine Baufirma bauen"
-          : cap.status === "no_workers" ? "Bauarbeiter in der Baufirma einstellen"
-          : cap.status === "all_busy" ? "Alle Bauarbeiter sind gerade beschäftigt"
-          : !hasMoney ? "Zu wenig Geld in der Kasse"
-          : !hasWood ? `Zu wenig Holz (${meta.woodCost} benötigt)`
+          cap.status === "no_company" ? "Baufirma fehlt (Baumenü → Logistik)"
+          : cap.status === "no_workers" ? "Kein Bauarbeiter in der Baufirma eingestellt"
+          : cap.status === "all_busy" ? `Alle ${cap.totalWorkers} Bauarbeiter sind gerade beschäftigt`
+          : !hasMoney ? `Fehlen ${moneyMissing.toLocaleString("de-DE")} € in der Kasse`
+          : !hasWood ? `Fehlen ${woodMissing} Holz (${meta.woodCost} benötigt)`
           : null;
         return {
           id: meta.id,
@@ -6271,6 +6344,13 @@ export class Game {
   private houseUpgradeAction(upgrade: HouseUpgradeId): void {
     if (this.selected < 0) return;
     const index = this.selected;
+    const view = this.buildHouseUpgradesView(index);
+    const row = view.rows.find((r) => r.id === upgrade);
+    if (row && !row.canBuild && row.status === "available") {
+      playSfx("reject");
+      this.flash(`${row.name} nicht möglich: ${row.disabledReason ?? "Derzeit gesperrt."}`);
+      return;
+    }
     playSfx("click");
     this.applyLocal({ type: "houseUpgrade", index, upgrade });
     if (this.focus === "cell") this.showCell(cellCoords(this.city, index));

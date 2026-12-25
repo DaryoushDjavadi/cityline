@@ -9,6 +9,7 @@ import {
   restoreMissingCoast,
   SCULPT_CLEARED,
   SCULPT_FLAT,
+  SCULPT_RECLAIMED,
   SCULPT_RAISE_MAX,
   SCULPT_RAISE_SHIFT,
   sculptIsFlat,
@@ -86,6 +87,78 @@ export function tierparkCells(city: CityState, center: number): number[] | null 
   const out = [center];
   for (const [dx, dy] of LOT_RING) out.push(cellIndex(city, x + dx, y + dy));
   return out;
+}
+
+/* ---- Airport lot: 3×2 cells (dx ∈ {-1, 0, +1}, dy ∈ {0, 1}); anchor is north-middle (0, 0) ---- */
+
+const AIRPORT_RING: readonly [number, number][] = [[-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]];
+
+/** The six cells of the 3×2 Airport airfield lot around its anchor cell (null if out of bounds). */
+export function airportCells(city: CityState, anchor: number): number[] | null {
+  const { x, y } = cellCoords(city, anchor);
+  if (x < 1 || x > city.width - 2 || y < 0 || y > city.height - 2) return null;
+  const out = [anchor];
+  for (const [dx, dy] of AIRPORT_RING) out.push(cellIndex(city, x + dx, y + dy));
+  return out;
+}
+
+/** True for the full 3×2 Airport lot; legacy saves have a 1×1 Airport cell. */
+export function isBigAirport(city: CityState, anchor: number): boolean {
+  if (city.services[anchor] !== ServiceKind.Airport) return false;
+  const cells = airportCells(city, anchor);
+  return cells !== null && cells.every((cell, k) => k === 0 || city.services[cell] === ServiceKind.AirportPart);
+}
+
+/** The Airport anchor cell an Airport or AirportPart cell belongs to, or -1. */
+export function airportAnchorOf(city: CityState, index: number): number {
+  const kind = city.services[index];
+  if (kind === ServiceKind.Airport) return index;
+  if (kind !== ServiceKind.AirportPart) return -1;
+  const { x, y } = cellCoords(city, index);
+  for (const [dx, dy] of AIRPORT_RING) {
+    const ax = x - dx;
+    const ay = y - dy;
+    if (!inBounds(city, ax, ay)) continue;
+    const other = cellIndex(city, ax, ay);
+    if (city.services[other] === ServiceKind.Airport) return other;
+  }
+  return -1;
+}
+
+/** True if at least one road cell touches the outer perimeter of the 3×2 Airport lot. */
+export function airportHasRoad(city: CityState, anchor: number): boolean {
+  const { x, y } = cellCoords(city, anchor);
+  for (let dx = -1; dx <= 1; dx += 1) {
+    if (inBounds(city, x + dx, y - 1) && isRoad(city, cellIndex(city, x + dx, y - 1))) return true;
+    if (inBounds(city, x + dx, y + 2) && isRoad(city, cellIndex(city, x + dx, y + 2))) return true;
+  }
+  for (let dy = 0; dy <= 1; dy += 1) {
+    if (inBounds(city, x - 2, y + dy) && isRoad(city, cellIndex(city, x - 2, y + dy))) return true;
+    if (inBounds(city, x + 2, y + dy) && isRoad(city, cellIndex(city, x + 2, y + dy))) return true;
+  }
+  return false;
+}
+
+/** All six cells of the 3×2 Airport lot are free and bordered by a road on at least one side. */
+export function airportLotFree(city: CityState, anchor: number, self = -1): boolean {
+  const cells = airportCells(city, anchor);
+  if (!cells) return false;
+  return cells.every((cell) => lotCellFree(city, cell, self)) && airportHasRoad(city, anchor);
+}
+
+function stampAirport(city: CityState, anchor: number): number[] {
+  const cells = airportCells(city, anchor)!;
+  cells.forEach((cell, k) => {
+    city.services[cell] = k === 0 ? ServiceKind.Airport : ServiceKind.AirportPart;
+    city.zones[cell] = Zone.None;
+    city.levels[cell] = 0;
+    city.roads[cell] = 0;
+    city.lines[cell] = 0;
+    city.pipes[cell] = 0;
+    city.budget[cell] = 100;
+    city.skills[cell] = 0;
+  });
+  return cells;
 }
 
 /** True for the large (3×3) lot; old saves have a bare one-cell Tierpark. */
@@ -427,6 +500,12 @@ export function placeBlockReason(
     if (!cells.every((cell) => lotCellFree(city, cell, -1))) return "Der Erlebnispark braucht 3×3 freie Felder (ohne Straße, Gebäude, Wasser, Strand).";
     return "Eine Straße muss an eine Seite der 3×3 Fläche grenzen. Mitte der Fläche anklicken.";
   }
+  if (action === "service" && extra?.kind === ServiceKind.Airport) {
+    const cells = airportCells(city, index);
+    if (!cells) return "Der Flughafen braucht 3×2 Felder (Breite × Tiefe) und darf nicht am Kartenrand stehen.";
+    if (!cells.every((cell) => lotCellFree(city, cell, -1))) return "Der Flughafen braucht 3×2 freie Felder (ohne Straße, Gebäude, Wasser, Strand).";
+    return "Eine Straße muss an eine Seite der 3×2 Flughafen-Fläche grenzen.";
+  }
   if (isWater(city, index) && action === "service") return "Auf Wasser kann man nicht bauen.";
   if (isBeach(city, index)) return "Am Strand (Sand) stehen nur Hafen und Wege, keine Gebäude.";
   if (isRoad(city, index) || isLine(city, index) || isPipe(city, index)) return "Feld ist belegt.";
@@ -486,7 +565,9 @@ export function canPlace(
   }
   if (action === "service" && extra?.kind === ServiceKind.Harbor) return canPlaceHarbor(city, index);
   if (action === "service" && extra?.kind === ServiceKind.TierparkPart) return false;
+  if (action === "service" && extra?.kind === ServiceKind.AirportPart) return false;
   if (action === "service" && extra?.kind === ServiceKind.Tierpark) return tierparkBlock(city, extra.kind) === null && tierparkLotFree(city, index);
+  if (action === "service" && extra?.kind === ServiceKind.Airport) return airportLotFree(city, index);
   if (action !== "bulldoze" && isWater(city, index)) return false;
   if (action === "road") {
     const free = city.services[index] === ServiceKind.None || city.services[index] === ServiceKind.Lamp;
@@ -603,7 +684,7 @@ function costOf(action: PlaceAction, kind?: ServiceId, mode?: "flat" | "raise"):
 
 /** Services that span several cells or anchor ships/planes/parks stay where they are. */
 const FIXED_SERVICES: readonly number[] = [
-  ServiceKind.Harbor, ServiceKind.Airport, ServiceKind.Tierpark, ServiceKind.TierparkPart,
+  ServiceKind.Harbor, ServiceKind.Airport, ServiceKind.AirportPart, ServiceKind.Tierpark, ServiceKind.TierparkPart,
   ServiceKind.ZooSavanna, ServiceKind.ZooForest, ServiceKind.ZooWater, ServiceKind.ZooPolar, ServiceKind.ZooMeadow,
 ];
 
@@ -917,6 +998,12 @@ export function applyCommand(city: CityState, command: Command): ApplyResult {
       city.revision += 1;
       return { ok: true, spent, applied: lot, rejected };
     }
+    if (command.kind === ServiceKind.Airport) {
+      const lot = stampAirport(city, index);
+      city.funds -= spent;
+      city.revision += 1;
+      return { ok: true, spent, applied: lot, rejected };
+    }
     const keepLinks = command.kind === ServiceKind.Lamp;
     city.services[index] = command.kind;
     if (!keepLinks) {
@@ -961,6 +1048,20 @@ export function applyCommand(city: CityState, command: Command): ApplyResult {
         const woodBack = woodRefundForService(ServiceKind.Tierpark);
         if (woodBack > 0) city.wood = Math.min(WOOD_STOCK_MAX, (city.wood ?? 0) + woodBack);
         for (const cell of tierparkCells(city, anchor)!) {
+          city.services[cell] = ServiceKind.None;
+          city.budget[cell] = 100;
+          city.skills[cell] = 0;
+          applied.push(cell);
+        }
+        continue;
+      }
+      const airAnchor = airportAnchorOf(city, index);
+      if (airAnchor >= 0 && isBigAirport(city, airAnchor)) {
+        releaseWork(city, airAnchor);
+        city.funds += Math.floor((serviceInfo(ServiceKind.Airport)?.cost ?? 0) / 5);
+        const woodBack = woodRefundForService(ServiceKind.Airport);
+        if (woodBack > 0) city.wood = Math.min(WOOD_STOCK_MAX, (city.wood ?? 0) + woodBack);
+        for (const cell of airportCells(city, airAnchor)!) {
           city.services[cell] = ServiceKind.None;
           city.budget[cell] = 100;
           city.skills[cell] = 0;
@@ -1021,7 +1122,7 @@ export function applyCommand(city: CityState, command: Command): ApplyResult {
       bonus += demandRebate(demand, info.cost);
     } else if (command.type === "fill") {
       city.terrain[index] = 0;
-      city.sculpt[index] = (city.sculpt[index] ?? 0) | SCULPT_CLEARED;
+      city.sculpt[index] = (city.sculpt[index] ?? 0) | SCULPT_CLEARED | SCULPT_RECLAIMED;
     } else if (command.type === "sculpt") {
       const current = city.sculpt[index] ?? 0;
       if (command.mode === "flat") {

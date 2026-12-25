@@ -300,6 +300,7 @@ export interface HudControls {
   onLogistics?: (action: "hire" | "fire") => void;
   onConstruction?: (action: "hire" | "fire") => void;
   onHouseUpgrade?: (upgrade: HouseUpgradeId) => void;
+  onBlockedAction?: (reason: string) => void;
   onSelectConstructionTool?: () => void;
   onFocusCell?: (cell: number) => void;
   onSelectTruck?: (id: number) => void;
@@ -1857,7 +1858,7 @@ export function createHud(events: HudControls): Hud {
       logiHost.replaceChildren(...logiNodes);
       const deals = view.trade ?? [];
       trade.hidden = deals.length === 0;
-      trade.replaceChildren(...(deals.length === 0 ? [] : tradePanel(deals, (id) => events.onTrade(id))));
+      trade.replaceChildren(...(deals.length === 0 ? [] : tradePanel(deals, (id) => events.onTrade(id), (reason) => events.onBlockedAction?.(reason))));
       note.hidden = view.note === null;
       note.textContent = view.note ?? "";
       budgetWrap.hidden = view.budget === null;
@@ -1922,7 +1923,7 @@ function familyCard(family: InspectFamily): HTMLElement {
   return card;
 }
 
-function tradePanel(deals: InspectTrade[], onTrade: (id: string) => void): HTMLElement[] {
+function tradePanel(deals: InspectTrade[], onTrade: (id: string) => void, onBlocked?: (reason: string) => void): HTMLElement[] {
   const nodes: HTMLElement[] = [];
   const intro = document.createElement("p");
   intro.className = "insp-trade-intro";
@@ -1970,9 +1971,16 @@ function tradePanel(deals: InspectTrade[], onTrade: (id: string) => void): HTMLE
       const button = document.createElement("button");
       button.type = "button";
       button.textContent = deal.price;
-      button.disabled = !deal.enabled;
+      if (!deal.enabled) {
+        button.classList.add("is-locked");
+        button.setAttribute("aria-disabled", "true");
+        const reason = deal.hint || deal.detail || "Derzeit nicht verfügbar.";
+        button.title = reason;
+        button.addEventListener("click", () => onBlocked?.(`${deal.name}: ${reason}`));
+      } else {
+        button.addEventListener("click", () => onTrade(deal.id));
+      }
       button.setAttribute("aria-label", `${side === "import" ? "Kaufen" : "Verkaufen"}: ${deal.name} für ${deal.price}`);
-      if (deal.enabled) button.addEventListener("click", () => onTrade(deal.id));
       row.append(copy, button);
       list.append(row);
     }
@@ -2132,6 +2140,11 @@ function houseUpgradesPanel(
       bar.className = "insp-upg-bar";
       bar.innerHTML = `<i style="width:${row.percent ?? 0}%"></i>`;
       body.append(bar);
+    } else if (row.status === "available" && !row.canBuild && row.disabledReason) {
+      const reasonEl = document.createElement("em");
+      reasonEl.className = "insp-upg-reason";
+      reasonEl.textContent = row.disabledReason;
+      body.append(reasonEl);
     }
 
     el.append(ic, body);
@@ -2149,11 +2162,13 @@ function houseUpgradesPanel(
     } else {
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.className = "insp-upg-btn";
+      btn.className = row.canBuild ? "insp-upg-btn" : "insp-upg-btn is-locked";
       btn.dataset.upgradeBtn = row.id;
       btn.textContent = "Bauen";
-      btn.disabled = !row.canBuild;
-      if (row.disabledReason) btn.title = row.disabledReason;
+      if (!row.canBuild) {
+        btn.setAttribute("aria-disabled", "true");
+        if (row.disabledReason) btn.title = row.disabledReason;
+      }
       btn.addEventListener("click", () => onUpgrade(row.id));
       el.append(btn);
     }
