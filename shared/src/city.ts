@@ -315,6 +315,8 @@ export { generateTerrain as pourTerrain };
 export function afterLoadCity(city: CityState): void {
   restoreMissingCoast(city);
   upgradeLegacyTierpark(city);
+  // 0.196: Monorail & Haltestelle vorerst pausiert – Altdaten beim Laden sauber leeren, Save-/Koop-Format bleibt unverändert.
+  city.rail.fill(0);
 }
 
 /**

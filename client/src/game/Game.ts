@@ -2728,8 +2728,22 @@ export class Game {
     }
   }
 
+  /** 0.196: Shield taps landing on or right at the edge of the bottom dock controls from bleeding into 3D picks. */
+  private isNearDockUi(clientX: number, clientY: number, isTouch: boolean): boolean {
+    const pad = isTouch ? 6 : 2;
+    const controls = document.querySelector("#dock .dock-controls") as HTMLElement | null;
+    if (controls && controls.offsetParent !== null) {
+      const r = controls.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0 && clientX >= r.left - pad && clientX <= r.right + pad && clientY >= r.top - pad && clientY <= r.bottom + pad) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   private onPointerDown(event: PointerEvent): void {
     if (this.balloon.active) return;
+    if (this.isNearDockUi(event.clientX, event.clientY, event.pointerType !== "mouse")) return;
     this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     if (this.pointers.size >= 2) this.tapDownAt = null;
     else {
@@ -6439,7 +6453,22 @@ export class Game {
     this.setRosterOpen(false);
     this.setChatOpen(false);
     this.shrinkCompactHud("inspect");
-    this.hud.showInspect({
+    const isUtility = Boolean(car.id?.startsWith("util-"));
+    this.hud.showInspect(isUtility ? {
+      kind: "car",
+      kicker: parked ? "Geparkt · Nutzfahrzeug" : "Nutzfahrzeug",
+      title: car.surname,
+      stats: [
+        { icon: "car", label: "Fahrzeug", value: car.label },
+        { icon: "home", label: "Standort", value: `${home.x}, ${home.y}` },
+        ...(parked ? [{ icon: "car" as const, label: "Parkplatz", value: `${parked.used} von ${parked.total} belegt` }] : []),
+      ],
+      families: [],
+      hires: [],
+      note: car.members && car.members !== car.surname ? `Einsatz: ${car.members}` : "Liefer- und Versorgungsfahrt im Stadtverkehr.",
+      budget: null,
+      gift: null,
+    } : {
       kind: "car",
       kicker: parked ? "Geparkt" : "Unterwegs",
       title: `Familie ${car.surname}`,

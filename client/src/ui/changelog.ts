@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.196.0",
+    at: "25. Dez 2026, 18:46 Uhr",
+    title: "Live-Test-Feinschliff, feste Kartenvorschau & Monorail pausiert",
+    items: [
+      "Neue Karte erstellen: Kartenvorschau bleibt beim Scrollen der Slider (Meer, Seen, Flüsse, Wald) oben angepinnt – Änderungen sind sofort live sichtbar",
+      "Monorail & Haltestelle: vorerst aus dem Baumenü und aktiven Spiel genommen (bestehende Spielstände laden weiterhin sauber)",
+      "Touch- & Dock-Abschirmung (iPhone 11): Tipps am Bauhammer oder zwischen Dock-Buttons klicken nicht mehr auf Fahrzeuge dahinter durch; Dock-, Baubanner- & Schließen-Buttons auf mindestens 44 px vergrößert",
+      "Nutzfahrzeug-Inspector: Lieferwagen, Kurier-Transporter & Shuttles erscheinen sauber als Nutzfahrzeug mit Standort statt als „Familie“",
+    ],
+  },
+  {
     version: "0.195.0",
     at: "25. Dez 2026, 16:51 Uhr",
     title: "Stadt-Lebendigkeit, Produktionsketten & Langzeit-Balance",

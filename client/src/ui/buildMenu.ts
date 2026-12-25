@@ -1,4 +1,4 @@
-import { BUILDINGS, COST, RAIL_COST, RAIL_COST_WATER, RAIL_STATION_COST, SERVICES as SERVICE_INFO, ServiceKind } from "../../../shared/src/index.ts";
+import { BUILDINGS, COST, SERVICES as SERVICE_INFO, ServiceKind } from "../../../shared/src/index.ts";
 import type { ToolId } from "./hud.ts";
 
 export type BuildCategoryId = "zones" | "logistics" | "infra" | "services" | "terrain";
@@ -157,7 +157,7 @@ export const BUILD_MENU: BuildCategory[] = [
     id: "infra",
     label: "Verkehr",
     icon: "road",
-    blurb: "Straßen, Versorgungsleitungen, Werke, Schiene, Häfen und Flughäfen.",
+    blurb: "Straßen, Versorgungsleitungen, Werke, Häfen und Flughäfen.",
     items: [
       { tool: "road", label: "Straße", name: "Straße", cost: COST.road, per: "pro Feld", group: "Straße", blurb: "Gerade oder mit einer rechtwinkligen Ecke ziehen. Über Wasser wird die Straße zur Brücke.", needs: ["Freies Land oder Wasser"] },
       { tool: "line", label: "Leitung", name: "Versorgungsleitung", cost: COST.line, per: "pro Feld", group: "Netze", blurb: "Eine Leitung für Strom und Wasser: vom Kraftwerk oder Wasserwerk zu den Häusern ziehen.", needs: ["Beginnt am Werk oder an einer Leitung"] },
@@ -165,9 +165,6 @@ export const BUILD_MENU: BuildCategory[] = [
       service("water", ServiceKind.Water, "Wasserwerk", ["Freies Land", "danach Leitung ziehen"], undefined, "Netze"),
       service("lamp", ServiceKind.Lamp, "Laterne", ["Auf Straße oder Leitung", "Leitet Strom weiter"], "Leuchtet nachts warm und hellt die Straße drumherum auf.", "Netze"),
       service("parking", ServiceKind.Parking, "Parkplatz", ["Straße direkt daneben"], "Acht Stellplätze. Autos parken hier statt zu kreisen und zu hupen.", "Straße"),
-      { tool: "rail", label: "Gleis", name: "Einschienenbahn-Gleis", cost: RAIL_COST, per: `pro Feld (Wasser ${RAIL_COST_WATER} €)`, group: "Schiene", blurb: "Gleis auf Stelzen über Straßen, Häuser und Wasser.", needs: ["Beliebiges Feld", "nicht unter Wahrzeichen"] },
-      { tool: "railstation", label: "Haltestelle", name: "Haltestelle", cost: RAIL_STATION_COST, group: "Schiene", blurb: "Auf ein Gleisfeld setzen. Ab zwei Haltestellen pendelt ein Zug.", needs: ["Auf Gleis", "festen Boden"] },
-      { tool: "railerase", label: "Gleis weg", name: "Gleis abreißen", cost: 0, group: "Schiene", blurb: "Ziehen reißt Haltestelle oder Gleis ab.", needs: [] },
       { ...service("harbor", ServiceKind.Harbor, "Hafen", ["Meeresküste", "Straße, Strom, Wasser"], "Direkt an die Meeresküste. Export-Ziel für Speditionen & Handel.", "Handel"), fromRank: 2 },
       { ...service("airport", ServiceKind.Airport, "Flughafen", ["Viel freie Fläche", "Straße, Strom, Wasser"], "Schneller Handel & Export-Ziel für Speditionen.", "Handel"), fromRank: 3 },
     ],

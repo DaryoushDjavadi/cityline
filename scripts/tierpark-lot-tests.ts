@@ -24,6 +24,7 @@ function town(seed = 11): CityState {
   city.terrain.fill(0);
   city.funds = 200_000;
   ensureProgress(city);
+  city.progress!.rank = 2;
   ok(applyCommand(city, { type: "road", cells: Array.from({ length: 20 }, (_, x) => at(city, x + 2, 10)) }).ok, "road built");
   return city;
 }

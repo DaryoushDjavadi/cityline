@@ -248,7 +248,7 @@ body[data-build="on"] #view { cursor: none; }
 
 #topbar, #dock, #demand, #brief, #toast, #save-toast, footer { pointer-events: none; }
 
-#topbar button, #dock .dock-bar button, #dock .dock-look button, #toggle-rail, #rail, #rail button, #demand label, #demand button, #inspector, #inspector button, #inspector input, #roster, #roster button, #chat, #chat-log, #chat-note, #chat button, #chat input, footer, #lobby, #notes, #brief button, #level-end, #name-gate {
+#topbar button, #dock .dock-controls, #dock .dock-bar, #dock .dock-look, #dock .dock-bar button, #dock .dock-look button, #toggle-rail, #rail, #rail button, #demand label, #demand button, #inspector, #inspector button, #inspector input, #roster, #roster button, #chat, #chat-log, #chat-note, #chat button, #chat input, footer, #lobby, #notes, #brief button, #level-end, #name-gate {
   pointer-events: auto;
 }
 
@@ -1720,7 +1720,7 @@ body[data-hint="off"] #hint { display: none; }
 }
 .lobby-create-body {
   min-height: 0;
-  max-height: min(52vh, 540px);
+  max-height: min(62dvh, 560px);
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -1741,16 +1741,43 @@ body[data-hint="off"] #hint { display: none; }
   margin: 12px 0 14px;
   min-width: 0;
 }
+.map-preview-wrap {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  justify-content: center;
+  padding: 6px 0 10px;
+  background: var(--cl-ink-2, #172b24);
+  border-bottom: 1px solid rgba(232, 205, 150, 0.2);
+  border-radius: 8px 8px 0 0;
+}
 #map-preview {
-  width: min(100%, 200px);
-  max-width: 200px;
+  width: min(100%, 148px);
+  max-width: 148px;
   aspect-ratio: 1;
-  justify-self: center;
   border-radius: 12px;
   border: 1px solid rgba(232, 205, 150, 0.28);
   background: #1a2830;
   image-rendering: pixelated;
   display: block;
+}
+@media (min-width: 720px) {
+  .map-gen {
+    grid-template-columns: 204px minmax(0, 1fr);
+    align-items: start;
+    gap: 16px;
+  }
+  .map-preview-wrap {
+    padding: 2px 0;
+    background: transparent;
+    border-bottom: 0;
+    border-radius: 0;
+  }
+  #map-preview {
+    width: 200px;
+    max-width: 200px;
+  }
 }
 .map-gen-controls {
   display: grid;
@@ -6066,6 +6093,37 @@ body[data-balloon="on"] .city-build-banner { display: none !important; }
   white-space: nowrap;
 }
 .cbb-exit:hover { background: #e13d29; }
+@media (pointer: coarse), (max-width: 820px) {
+  .city-build-banner .cbb-exit { min-height: 44px; padding: 8px 13px; }
+  #life-close, #insp-close, #demand-close, #orders-close, #brief-close, #roster-close, #chat-close, #notes-close, #lobby-close {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
+  #dock .dock-controls {
+    gap: 4px;
+  }
+  #dock .dock-bar {
+    gap: 4px;
+  }
+  #dock .dock-look {
+    gap: 4px;
+    margin-left: 0;
+    padding-left: 6px;
+  }
+  #dock .hud-btn,
+  #dock #toggle-rail {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .map-slider input[type="range"] {
+    min-height: 44px;
+  }
+  #map-seed-roll {
+    min-height: 44px;
+  }
+}
 
 .city-undo-pill {
   position: fixed;
@@ -6113,7 +6171,7 @@ body[data-balloon="on"] .city-undo-pill { display: none !important; }
     justify-content: center;
     border-radius: 16px;
   }
-  .city-build-banner .cbb-exit { min-height: 36px; padding: 6px 11px; }
+  .city-build-banner .cbb-exit { min-height: 44px; padding: 8px 13px; }
   .city-undo-pill {
     bottom: calc(max(var(--safe-bottom, 80px), env(safe-area-inset-bottom) + 76px) + 66px);
     right: max(10px, env(safe-area-inset-right));
