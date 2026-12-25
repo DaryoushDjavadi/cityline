@@ -105,6 +105,8 @@ import {
   CARGO_INFO,
   constructionCapacity,
   constructionCompanyReport,
+  constructionJobPhase,
+  constructionPhaseLabel,
   HOUSE_UPGRADE_LIST,
   HOUSE_UPGRADES,
   houseJobsAt,
@@ -5747,8 +5749,9 @@ export class Game {
             shortBonus: meta.shortBonus,
             costText: meta.woodCost > 0 ? `${meta.cost.toLocaleString("de-DE")} € · ${meta.woodCost} Holz` : `${meta.cost.toLocaleString("de-DE")} €`,
             status: "building" as const,
-            percent: Math.min(99, Math.round((active.progress / Math.max(1, active.totalTicks)) * 100)),
+            percent: active.status === "driving_to_site" ? 0 : Math.min(99, Math.round((active.progress / Math.max(1, active.totalTicks)) * 100)),
             workerName: active.workerName,
+            phaseLabel: active.status === "driving_to_site" ? "Anfahrt zur Baustelle" : constructionPhaseLabel(constructionJobPhase(active)),
             canBuild: false,
           };
         }

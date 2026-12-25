@@ -1,7 +1,7 @@
 import { BUILDINGS, COST, RAIL_COST, RAIL_COST_WATER, RAIL_STATION_COST, SERVICES as SERVICE_INFO, ServiceKind } from "../../../shared/src/index.ts";
 import type { ToolId } from "./hud.ts";
 
-export type BuildCategoryId = "zones" | "logistics" | "infra" | "services";
+export type BuildCategoryId = "zones" | "logistics" | "infra" | "services" | "terrain";
 
 export interface BuildItem {
   tool: ToolId;
@@ -71,6 +71,7 @@ const ICONS: Record<string, string> = {
   fill: `<path d="M3 19h18L14.5 8.5 12 12 8.5 7Z"/><path d="M5 19v2M19 19v2"/>`,
   flatten: `<path d="M3 14h18"/><path d="M5 14 8 8h3l2 4h3l3-6"/><path d="M4 17h16"/>`,
   raise: `<path d="M4 18h16"/><path d="M7 18V11h10v7"/><path d="M12 11V5M9.5 7.5 12 5l2.5 2.5"/>`,
+  terrain: `<path d="M3 19h18"/><path d="M4 19 9.5 10l4 5 2.8-3.5L20 19"/><path d="M14.5 5v4.5M12.5 7 14.5 5l2 2"/>`,
   bulldoze: `<path d="M3 13v-3h3l2-3h7v6"/><rect x="8" y="13" width="11" height="4" rx="1"/><path d="M3 10v5h5"/><circle cx="10" cy="19" r="2"/><circle cx="17" cy="19" r="2"/>`,
   wheel: `<circle cx="12" cy="10" r="6.5"/><circle cx="12" cy="10" r="1.2"/><path d="M12 3.5v13M5.5 10h13M7.4 5.4l9.2 9.2M16.6 5.4l-9.2 9.2"/><path d="M8.5 21 12 11l3.5 10M6.5 21h11"/>`,
   cityhall: `<path d="M3 20h18"/><path d="M5 20v-8h14v8"/><path d="M4 12l8-4 8 4"/><path d="M10 8V4.5h4V8"/><path d="M12 4.5V2.5M12 2.5h2.5"/><path d="M8 20v-5M12 20v-5M16 20v-5"/>`,
@@ -156,7 +157,7 @@ export const BUILD_MENU: BuildCategory[] = [
     id: "infra",
     label: "Verkehr",
     icon: "road",
-    blurb: "Straßen, Versorgungsleitungen, Werke, Schiene, Häfen, Gelände und Abriss.",
+    blurb: "Straßen, Versorgungsleitungen, Werke, Schiene, Häfen und Flughäfen.",
     items: [
       { tool: "road", label: "Straße", name: "Straße", cost: COST.road, per: "pro Feld", group: "Straße", blurb: "Gerade oder mit einer rechtwinkligen Ecke ziehen. Über Wasser wird die Straße zur Brücke.", needs: ["Freies Land oder Wasser"] },
       { tool: "line", label: "Leitung", name: "Versorgungsleitung", cost: COST.line, per: "pro Feld", group: "Netze", blurb: "Eine Leitung für Strom und Wasser: vom Kraftwerk oder Wasserwerk zu den Häusern ziehen.", needs: ["Beginnt am Werk oder an einer Leitung"] },
@@ -169,10 +170,6 @@ export const BUILD_MENU: BuildCategory[] = [
       { tool: "railerase", label: "Gleis weg", name: "Gleis abreißen", cost: 0, group: "Schiene", blurb: "Ziehen reißt Haltestelle oder Gleis ab.", needs: [] },
       { ...service("harbor", ServiceKind.Harbor, "Hafen", ["Meeresküste", "Straße, Strom, Wasser"], "Direkt an die Meeresküste. Export-Ziel für Speditionen & Handel.", "Handel"), fromRank: 2 },
       { ...service("airport", ServiceKind.Airport, "Flughafen", ["Viel freie Fläche", "Straße, Strom, Wasser"], "Schneller Handel & Export-Ziel für Speditionen.", "Handel"), fromRank: 3 },
-      { tool: "fill", label: "Aufschütten", name: "Aufschütten", cost: COST.fill, per: "pro Feld", group: "Gelände", blurb: "Macht ein blaues Wasserfeld zu Land.", needs: ["Wasserfeld"] },
-      { tool: "flatten", label: "Einebenen", name: "Einebenen", cost: COST.flatten, per: "pro Feld", group: "Gelände", blurb: "Macht unebenes Land flach wie ein Baupad.", needs: ["Land", "kein Strand"] },
-      { tool: "raise", label: "Anheben", name: "Anheben", cost: COST.raise, per: "pro Feld / Stufe", group: "Gelände", blurb: "Hebt ein Landfeld um eine Stufe an (max. 5).", needs: ["Land", "kein Strand"] },
-      { tool: "bulldoze", label: "Abriss", name: "Abriss", cost: 0, group: "Gelände", blurb: "Felder abreißen (ziehen geht auch). Gebäude geben einen Teil der Kosten zurück.", needs: [] },
     ],
   },
   {
@@ -192,6 +189,18 @@ export const BUILD_MENU: BuildCategory[] = [
       { ...service("wheel", ServiceKind.Wheel, "Riesenrad", ["Rang Kleinstadt", "Straße direkt daneben"], undefined, "Wahrzeichen"), fromRank: 3 },
       { ...service("cityhall", ServiceKind.CityHall, "Rathaus", ["Rang Stadt", "Straße direkt daneben"], undefined, "Wahrzeichen"), fromRank: 4 },
       { ...service("tvtower", ServiceKind.Tower, "Fernsehturm", ["Rang Großstadt", "Straße direkt daneben"], undefined, "Wahrzeichen"), fromRank: 5 },
+    ],
+  },
+  {
+    id: "terrain",
+    label: "Gelände",
+    icon: "terrain",
+    blurb: "Aufschütten, Gelände anheben, einebnen und Abriss — alle Terraforming-Werkzeuge an einem Ort.",
+    items: [
+      { tool: "fill", label: "Aufschütten", name: "Aufschütten", cost: COST.fill, per: "pro Feld", group: "Gelände", blurb: "Macht ein blaues Wasserfeld zu Land.", needs: ["Wasserfeld"] },
+      { tool: "raise", label: "Anheben", name: "Anheben", cost: COST.raise, per: "pro Feld / Stufe", group: "Gelände", blurb: "Hebt ein Landfeld um eine Stufe an (max. 5).", needs: ["Land", "kein Strand"] },
+      { tool: "flatten", label: "Einebenen", name: "Einebenen", cost: COST.flatten, per: "pro Feld", group: "Gelände", blurb: "Macht unebenes Land flach wie ein Baupad.", needs: ["Land", "kein Strand"] },
+      { tool: "bulldoze", label: "Abriss", name: "Abriss", cost: 0, group: "Gelände", blurb: "Felder abreißen (ziehen geht auch). Gebäude geben einen Teil der Kosten zurück.", needs: [] },
     ],
   },
 ];
