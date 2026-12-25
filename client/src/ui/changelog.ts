@@ -7,6 +7,19 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.181.0",
+    at: "25. Dez 2026, 05:36 Uhr",
+    title: "Lichtstimmung, Atmosphäre & Park-Optik",
+    items: [
+      "Licht: wärmere Golden Hour, rosa-violette Dämmerung & Mondhof am Nachthimmel",
+      "Nacht: etwas heller & besser lesbar, wärmere Laternen-Lichtkegel",
+      "Wolken bleiben bis in die Dämmerung sichtbar",
+      "Meer: kleine Segelboote weit draußen (mittlere/hohe Grafik)",
+      "Erlebnispark: Springbrunnen mit Wasserspiel, Satteldach & Laternen am Eingangstor",
+      "Park: eingefasste Blumenbeete, hellere Wegeinfassungen & wärmere Parklaternen",
+    ],
+  },
+  {
     version: "0.180.0",
     at: "25. Dez 2026, 05:23 Uhr",
     title: "Terrain- & Vegetations-Optikpass",

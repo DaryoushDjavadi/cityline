@@ -552,6 +552,9 @@ export class CityRenderer {
   private readonly fishBoats: THREE.InstancedMesh;
   private readonly ferryBoats: THREE.InstancedMesh;
   private readonly sailBoats: THREE.InstancedMesh;
+  /** 0.181: small decorative sailboats far out on the open sea (medium/high only). */
+  private readonly offshoreSails: THREE.InstancedMesh;
+  private offshore: { x: number; z: number; phase: number }[] = [];
   private readonly roadEndCaps: THREE.InstancedMesh;
   private readonly grassWindTime = { value: 0 };
   private readonly cranes: THREE.InstancedMesh;
@@ -620,7 +623,7 @@ export class CityRenderer {
     this.atmosphere = createAtmosphere();
     this.atmosphere.clouds.visible = this.quality.clouds;
     this.atmosphere.stars.visible = this.quality.stars;
-    this.scene.add(this.atmosphere.sky, this.atmosphere.clouds, this.atmosphere.stars, this.atmosphere.moon, this.atmosphere.sunDisc);
+    this.scene.add(this.atmosphere.sky, this.atmosphere.clouds, this.atmosphere.stars, this.atmosphere.moon, this.atmosphere.moonHalo, this.atmosphere.sunDisc);
 
     const sea = new THREE.PlaneGeometry(5200, 5200, this.quality.seaSegments, this.quality.seaSegments);
     sea.rotateX(-Math.PI / 2);
@@ -839,6 +842,8 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.fishBoats = mesh(buildBoatGeometry("fish"), boatMat, 16);
     this.ferryBoats = mesh(buildBoatGeometry("ferry"), boatMat, 12);
     this.sailBoats = mesh(buildBoatGeometry("sail"), boatMat, 16);
+    this.offshoreSails = mesh(buildBoatGeometry("sail"), boatMat, 4);
+    this.scene.add(this.offshoreSails);
     // Rounded cul-de-sac / turnaround cap for isolated road cells (matches Kenney asphalt + pale sidewalk rim)
     {
       const capGeo = compose([
@@ -1216,7 +1221,8 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.configureSunShadow();
     this.applyShadowFlags();
     this.rebuildComposer();
-    this.atmosphere.clouds.visible = this.quality.clouds && !this.nightLit;
+    // 0.181: clouds stay through golden hour & dusk (fade only in deep night) instead of vanishing at dusk.
+    this.atmosphere.clouds.visible = this.quality.clouds && this.lastNightAmt < 0.8;
     this.atmosphere.stars.visible = this.quality.stars && this.nightLit;
     this.climateStamp = "";
   }
@@ -1338,6 +1344,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.syncPedestrians(city);
     this.syncFlights(city);
     this.syncBoats(city);
+    this.syncOffshoreSails(city);
     this.syncNoticeBoard(city);
     this.monorail.show(city);
     this.rebuildGround(city);
@@ -2416,6 +2423,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     const nightAmt = nightAmount(climate.hour);
     this.lastNightAmt = nightAmt;
     if (this.boats.length > 0) this.paintBoats(dt);
+    if (this.offshore.length > 0) this.paintOffshoreSails();
     const dayAmt = 1 - nightAmt;
     this.monorail.setNight(1 - dayAmt);
     // Shared game clock (0.137: follows the game speed, paused = still), the same for every co-op player.
@@ -2449,6 +2457,8 @@ gl_Position = projectionMatrix * mvPosition;`,
     }
     if (bgStep) this.buildingAnim.paint(this.flightTime, 1 - dayAmt);
     this.buildFx.update(dt);
+    // 0.181: keep drifting clouds through golden hour/dusk; hide only in deep night.
+    this.atmosphere.clouds.visible = this.quality.clouds && nightAmt < 0.8;
     // Smooth continuous cloud drift across the diorama sky (wraps seamlessly around the island).
     this.atmosphere.clouds.position.set(0, 0, 0);
     this.atmosphere.clouds.scale.setScalar(1);
@@ -3866,6 +3876,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       this.atmosphere.clouds,
       this.atmosphere.stars,
       this.atmosphere.moon,
+      this.atmosphere.moonHalo,
       this.atmosphere.sunDisc,
       target,
       this.quality,
@@ -3878,7 +3889,8 @@ gl_Position = projectionMatrix * mvPosition;`,
     const duskGlow = Math.min(1, Math.max(nightAmt * 1.55, goldAmt * 0.48, rainyAmt * 0.52));
     this.windowNight.value = Math.min(1, Math.max(nightAmt * 1.65, goldAmt * 0.38, rainyAmt * 0.58));
     this.glow.uniforms.uGlowNight.value = duskGlow;
-    (this.lampPools.material as THREE.MeshBasicMaterial).opacity = 0.76 * duskGlow;
+    // 0.181: warmer, slightly stronger lamp pools at dusk & night.
+    (this.lampPools.material as THREE.MeshBasicMaterial).opacity = 0.84 * duskGlow;
     (this.carCones.material as THREE.MeshBasicMaterial).opacity = 0.66 * duskGlow;
     const plotMat = this.plot.material as THREE.LineBasicMaterial;
     plotMat.opacity = 0.08 * Math.max(0, 1 - nightAmt * 1.45);
@@ -4505,6 +4517,59 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.finish(this.wakes, low ? 0 : wakes);
     this.finish(this.harborWakeRings, ringCount);
     this.finish(this.boatNavLights, navLights);
+  }
+
+
+  /** 0.181: pick a few open-sea spots near the map edge, well away from land, for distant sailboats. */
+  private syncOffshoreSails(city: CityState): void {
+    this.offshore = [];
+    if (this.quality.level === "low") {
+      this.finish(this.offshoreSails, 0);
+      return;
+    }
+    const want = this.quality.level === "medium" ? 2 : 3;
+    const w = city.width;
+    const h = city.height;
+    const clear = (x: number, y: number, r: number): boolean => {
+      for (let dy = -r; dy <= r; dy += 1) {
+        for (let dx = -r; dx <= r; dx += 1) {
+          if (!inBounds(city, x + dx, y + dy) || !isWater(city, cellIndex(city, x + dx, y + dy))) return false;
+        }
+      }
+      return true;
+    };
+    const cands: { x: number; z: number }[] = [];
+    for (let y = 1; y < h - 1; y += 2) {
+      for (let x = 1; x < w - 1; x += 2) {
+        const edge = Math.min(x, y, w - 1 - x, h - 1 - y);
+        if (edge > 7) continue;
+        if (!clear(x, y, 3)) continue;
+        const world = cellToWorld(city, x, y);
+        cands.push({ x: world.x, z: world.z });
+      }
+    }
+    const stride = Math.max(1, Math.floor(cands.length / 11));
+    for (let k = 0; k < cands.length && this.offshore.length < want; k += 1) {
+      const c = cands[(k * stride + 3) % cands.length]!;
+      if (this.offshore.some((o) => Math.hypot(o.x - c.x, o.z - c.z) < CELL_SIZE * 9)) continue;
+      this.offshore.push({ x: c.x, z: c.z, phase: this.offshore.length * 2.3 });
+    }
+    if (this.offshore.length === 0) this.finish(this.offshoreSails, 0);
+  }
+
+  private paintOffshoreSails(): void {
+    let n = 0;
+    for (const s of this.offshore) {
+      const t = this.flightTime * 0.05 + s.phase;
+      const x = s.x + Math.sin(t) * CELL_SIZE * 1.1;
+      const z = s.z + Math.sin(t * 0.7 + 1.3) * CELL_SIZE * 0.9;
+      const vx = Math.cos(t) * 1.1;
+      const vz = Math.cos(t * 0.7 + 1.3) * 0.63;
+      const bob = Math.sin(this.flightTime * 1.1 + s.phase) * 0.07;
+      const heel = 0.07 + Math.sin(this.flightTime * 0.6 + s.phase) * 0.03;
+      this.putEuler(this.offshoreSails, n++, x, BOAT_SEA_Y + bob, z, 0.9, 0.9, 0.9, 0.02, Math.atan2(vx, vz), heel, 0xffffff);
+    }
+    this.finish(this.offshoreSails, n);
   }
 
   /** Landmark ferris wheels turn slowly (one turn ≈ 40 s). */

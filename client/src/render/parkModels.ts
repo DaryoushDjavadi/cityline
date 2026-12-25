@@ -276,7 +276,23 @@ function tree(): Part[] {
 }
 
 function flowers(): Part[] {
-  const parts: Part[] = [box(0, 0.1, 0, 1.6, 0.2, 1.6, 0x7a5a3c), box(0, 0.06, 0, 1.75, 0.12, 1.75, 0xb8aa94)];
+  const parts: Part[] = [
+    box(0, 0.1, 0, 1.6, 0.2, 1.6, 0x7a5a3c),
+    box(0, 0.06, 0, 1.75, 0.12, 1.75, 0xb8aa94),
+    // 0.181: low sandstone edging with timber corner posts and a trimmed hedge ribbon inside.
+    box(0, 0.17, -0.86, 1.84, 0.14, 0.1, 0xd8ccb4),
+    box(0, 0.17, 0.86, 1.84, 0.14, 0.1, 0xd8ccb4),
+    box(-0.86, 0.17, 0, 0.1, 0.14, 1.84, 0xd8ccb4),
+    box(0.86, 0.17, 0, 0.1, 0.14, 1.84, 0xd8ccb4),
+    box(-0.86, 0.2, -0.86, 0.14, 0.26, 0.14, WOOD),
+    box(0.86, 0.2, -0.86, 0.14, 0.26, 0.14, WOOD),
+    box(-0.86, 0.2, 0.86, 0.14, 0.26, 0.14, WOOD),
+    box(0.86, 0.2, 0.86, 0.14, 0.26, 0.14, WOOD),
+    ball(-0.62, 0.24, -0.62, 0.16, 0x4f8a40, 0.12),
+    ball(0.62, 0.24, 0.62, 0.16, 0x5a9446, 0.12),
+    ball(0.62, 0.24, -0.62, 0.15, 0x4a8240, 0.12),
+    ball(-0.62, 0.24, 0.62, 0.15, 0x569148, 0.12),
+  ];
   const tones = [0xf4d04a, 0xf28aa8, 0xffffff, 0xb59ae4, 0xe24a32, 0xf2a03c];
   for (let i = 0; i < 16; i += 1) {
     const x = -0.6 + (i % 4) * 0.4 + ((i * 7) % 3) * 0.04;
@@ -298,7 +314,15 @@ function gate(): Part[] {
     ball(0, 3.7, 0.16, 0.22, 0xe0a040),
     ball(-0.17, 3.9, 0.16, 0.08, 0xe0a040),
     ball(0.17, 3.9, 0.16, 0.08, 0xe0a040),
-    box(0, 4.2, 0, 3.0, 0.14, 0.7, 0x4f7e3c),
+    // 0.181: closed pitched Parkschild roof with cream gables, ridge & brass finials instead of a flat slab.
+    ...pitch(0x3f6e3a, { x: 0, z: 0, width: 3.1, half: 0.42, wallTop: 4.14, eave: 0.16, angle: 0.62, ridgeColor: 0x2f5530, gableColor: CREAM }),
+    ball(0, 4.62, 0.5, 0.07, 0xe2b15a),
+    ball(0, 4.62, -0.5, 0.07, 0xe2b15a),
+    // Stone plinths under the gate posts & warm gate lanterns
+    box(-1.1, 0.14, 0, 0.62, 0.28, 0.62, 0xcfc3aa),
+    box(1.1, 0.14, 0, 0.62, 0.28, 0.62, 0xcfc3aa),
+    box(-1.1, 2.55, 0.3, 0.16, 0.22, 0.16, 0xffe6a8),
+    box(1.1, 2.55, 0.3, 0.16, 0.22, 0.16, 0xffe6a8),
     cyl(-1.1, 4.6, 0, 0.04, 0.8, 0x5a4030),
     box(-0.86, 4.85, 0, 0.45, 0.28, 0.03, 0xe24a32),
     cyl(1.1, 4.6, 0, 0.04, 0.8, 0x5a4030),
@@ -532,18 +556,46 @@ export function parkBushGeometry(): THREE.BufferGeometry {
   return geometry;
 }
 
+/** 0.181: Parkschild plaza fountain — round sandstone basin, brass-trimmed centre column & upper bowl. */
+export function parkFountainGeometry(): THREE.BufferGeometry {
+  let geometry = cache.get("parkFountain");
+  if (!geometry) {
+    const stone = 0xd6cbb2;
+    const stoneDark = 0xb9ad93;
+    const brass = 0xe2b15a;
+    geometry = compose([
+      cyl(0, 0.05, 0, 1.32, 0.1, stoneDark),
+      cyl(0, 0.24, 0, 1.18, 0.36, stone),
+      cyl(0, 0.43, 0, 1.24, 0.08, 0xe6dcc4),
+      // water surface (tinted, sits just below the rim)
+      cyl(0, 0.38, 0, 1.08, 0.03, 0x5fb4d8),
+      // centre pedestal, brass ring, upper bowl
+      cyl(0, 0.62, 0, 0.2, 0.5, stone),
+      cyl(0, 0.86, 0, 0.24, 0.06, brass),
+      cyl(0, 1.0, 0, 0.52, 0.16, stone),
+      cyl(0, 1.09, 0, 0.44, 0.03, 0x6cc0e0),
+      cyl(0, 1.26, 0, 0.1, 0.34, stone),
+      ball(0, 1.48, 0, 0.12, brass, 0.12),
+    ]);
+    cache.set("parkFountain", geometry);
+  }
+  return geometry;
+}
+
 /** 0.166: Classic park-green wrought-iron pathside lantern with warm brass cap. */
 export function parkLanternGeometry(): THREE.BufferGeometry {
   let geometry = cache.get("parkLantern");
   if (!geometry) {
     const post = 0x223b2e;
     const brass = 0xd4a44a;
-    const glass = 0xfff0c4;
     geometry = compose([
       cyl(0, 0.1, 0, 0.15, 0.2, post),
       cyl(0, 1.4, 0, 0.055, 2.55, post),
       cyl(0, 2.72, 0, 0.14, 0.07, brass),
-      box(0, 2.9, 0, 0.22, 0.28, 0.22, glass),
+      // 0.181: little wrought-iron scroll brackets and a warmer glass lantern.
+      box(0.13, 2.62, 0, 0.2, 0.035, 0.035, post, { rz: 0.5 }),
+      box(-0.13, 2.62, 0, 0.2, 0.035, 0.035, post, { rz: -0.5 }),
+      box(0, 2.9, 0, 0.24, 0.3, 0.24, 0xffe2a0),
       cyl(0, 3.1, 0, 0.2, 0.12, post),
       ball(0, 3.2, 0, 0.055, brass, 1),
     ]);

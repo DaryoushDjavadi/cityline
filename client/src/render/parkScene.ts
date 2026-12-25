@@ -41,7 +41,7 @@ import { ZooLayer, type Reaction, type ZooSite } from "./zooLayer.ts";
 import { buildPersonModels } from "./models.ts";
 import { HabitatDressing, SPOT_SIZE, itemScale, spotFromOffset, spotOffset } from "./habitatDressing.ts";
 import { StyleFx } from "./styleFx.ts";
-import { boothGeometry, borderGeometry, noticeBoardGeometry, outerTreeGeometry, parkBushGeometry, parkLanternGeometry, parkObjectGeometry, planterGeometry, rideSignPostGeometry } from "./parkModels.ts";
+import { boothGeometry, borderGeometry, noticeBoardGeometry, outerTreeGeometry, parkBushGeometry, parkFountainGeometry, parkLanternGeometry, parkObjectGeometry, planterGeometry, rideSignPostGeometry } from "./parkModels.ts";
 import { rng, setWindTime, swayMaterial, tuftGeometry } from "./zooDecor.ts";
 import { CoasterLayer, type RideSound } from "./coasterLayer.ts";
 import { ParkNightLights, type ParkLightLayout } from "./parkNightLights.ts";
@@ -312,6 +312,10 @@ export class ParkScene {
   private readonly parkBushes: THREE.InstancedMesh;
   private readonly parkLanterns: THREE.InstancedMesh;
   private readonly rideSigns: THREE.InstancedMesh;
+  /** 0.181: decorative plaza fountain on a grass tile beside a path junction (+ animated spray). */
+  private fountain: THREE.Mesh | null = null;
+  private fountainSpray: THREE.Points | null = null;
+  private fountainSprayMat: THREE.ShaderMaterial | null = null;
   private readonly objects = new Map<string, THREE.InstancedMesh>();
   readonly dressing: HabitatDressing;
   /** Build mode: grid over the focused habitat, furniture preview and removal marker. */
@@ -468,7 +472,7 @@ export class ParkScene {
     this.paths = instanced(pathGeo, new THREE.MeshStandardMaterial({ map: gravel, roughness: 0.95 }), PARK_TILES, false);
     const curbGeo = new THREE.BoxGeometry(PARK_TILE + 0.02, 0.14, 0.16);
     curbGeo.translate(0, 0.07, 0);
-    this.curbs = instanced(curbGeo, new THREE.MeshStandardMaterial({ color: 0xd2c6ae, roughness: 0.88 }), PARK_TILES * 2, false);
+    this.curbs = instanced(curbGeo, new THREE.MeshStandardMaterial({ color: 0xdccfb4, roughness: 0.84 }), PARK_TILES * 2, false);
     // 0.171: Small decorative props skip shadow map casting to cut shadow-pass triangles & draw calls.
     this.planters = instanced(planterGeometry(), this.material, 80, false);
     this.parkBushes = instanced(parkBushGeometry(), this.material, 140, false);
@@ -579,6 +583,7 @@ export class ParkScene {
       mat.customProgramCacheKey = () => key;
     }
     this.scene.add(this.nightLights.group);
+    this.buildFountain();
     this.zoo = new ZooLayer(this.scene, 1);
     this.coasters = new CoasterLayer(this.scene, this.material, low);
     this.flats = new FlatLayer(this.scene, this.material);
@@ -617,6 +622,112 @@ export class ParkScene {
     this.guestRing.visible = false;
     this.guestRing.renderOrder = 3;
     this.scene.add(this.buildGrid, this.spotMark, this.itemGhost, this.ring, this.guestRing);
+  }
+
+
+  /** 0.181: fountain body + GPU-animated spray (one mesh, one points draw call). */
+  private buildFountain(): void {
+    this.fountain = new THREE.Mesh(parkFountainGeometry(), this.material);
+    this.fountain.castShadow = !this.low;
+    this.fountain.visible = false;
+    const drops = this.low ? 18 : 36;
+    const pos = new Float32Array(drops * 3);
+    const phase = new Float32Array(drops);
+    const angle = new Float32Array(drops);
+    for (let i = 0; i < drops; i += 1) {
+      pos[i * 3 + 1] = 1.5;
+      phase[i] = i / drops;
+      angle[i] = (i * 2.39996) % (Math.PI * 2);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute("phase", new THREE.BufferAttribute(phase, 1));
+    geo.setAttribute("angle", new THREE.BufferAttribute(angle, 1));
+    this.fountainSprayMat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      uniforms: { uTime: { value: 0 }, uScale: { value: 260 } },
+      vertexShader: `
+        attribute float phase;
+        attribute float angle;
+        uniform float uTime;
+        uniform float uScale;
+        varying float vAlpha;
+        void main() {
+          float t = fract(uTime * 0.62 + phase);
+          float r = t * 0.62;
+          float h = 1.25 * t - 1.35 * t * t;
+          vec3 p = position + vec3(cos(angle) * r, h, sin(angle) * r);
+          vec4 mv = modelViewMatrix * vec4(p, 1.0);
+          vAlpha = smoothstep(0.0, 0.08, t) * (1.0 - smoothstep(0.82, 1.0, t)) * 0.85;
+          gl_PointSize = 0.26 * uScale / max(1.0, -mv.z);
+          gl_Position = projectionMatrix * mv;
+        }`,
+      fragmentShader: `
+        varying float vAlpha;
+        void main() {
+          float r = length(gl_PointCoord - 0.5) * 2.0;
+          float a = smoothstep(1.0, 0.25, r) * vAlpha;
+          if (a < 0.02) discard;
+          gl_FragColor = vec4(0.84, 0.94, 1.0, a);
+        }`,
+    });
+    this.fountainSpray = new THREE.Points(geo, this.fountainSprayMat);
+    this.fountainSpray.frustumCulled = false;
+    this.fountainSpray.visible = false;
+    this.fountainSpray.renderOrder = 3;
+    this.scene.add(this.fountain, this.fountainSpray);
+  }
+
+  /**
+   * 0.181: place the fountain on an empty grass tile diagonally off a path junction, preferring spots
+   * a few tiles in from the entrance. Never on walkways; purely visual (no save data).
+   */
+  private placeFountain(entrance: number): void {
+    if (!this.fountain || !this.fountainSpray) return;
+    let best: { tile: number; score: number } | null = null;
+    const ex = entrance >= 0 ? parkXY(entrance) : { x: PARK_SIZE / 2, y: PARK_SIZE - 1 };
+    for (let tile = 0; tile < PARK_TILES; tile += 1) {
+      if (this.grid[tile] !== TILE.grass) continue;
+      const { x, y } = parkXY(tile);
+      if (x < 2 || y < 2 || x >= PARK_SIZE - 2 || y >= PARK_SIZE - 2) continue;
+      let junction = false;
+      for (const [cx, cy] of [[1, 1], [-1, -1], [-1, 1], [1, -1]] as const) {
+        const jx = x + cx;
+        const jy = y + cy;
+        if (this.grid[parkIndex(jx, jy)] !== TILE.path) continue;
+        let walk = 0;
+        for (const [dx, dy] of NEIGHBOURS) {
+          const nx = jx + dx;
+          const ny = jy + dy;
+          if (nx >= 0 && ny >= 0 && nx < PARK_SIZE && ny < PARK_SIZE && walkable(this.grid[parkIndex(nx, ny)])) walk += 1;
+        }
+        if (walk >= 3) junction = true;
+      }
+      if (!junction) continue;
+      // keep clear of neighbouring objects: all 4 orthogonal neighbours should be grass or path
+      let clear = true;
+      for (const [dx, dy] of NEIGHBOURS) {
+        const c = this.grid[parkIndex(x + dx, y + dy)];
+        if (c !== TILE.grass && c !== TILE.path) clear = false;
+      }
+      if (!clear) continue;
+      const d = Math.hypot(x - ex.x, y - ex.y);
+      const score = Math.abs(d - 6) + ((x * 7 + y * 3) % 5) * 0.1;
+      if (!best || score < best.score) best = { tile, score };
+    }
+    if (!best) {
+      this.fountain.visible = false;
+      this.fountainSpray.visible = false;
+      return;
+    }
+    const at = tileWorld(best.tile);
+    this.fountain.position.set(at.x, 0, at.z);
+    this.fountain.scale.setScalar(0.74);
+    this.fountain.visible = true;
+    this.fountainSpray.position.set(at.x, 0, at.z);
+    this.fountainSpray.scale.setScalar(0.74);
+    this.fountainSpray.visible = true;
   }
 
   private readonly border: THREE.InstancedMesh;
@@ -835,6 +946,7 @@ export class ParkScene {
     this.placePlanters(park.entrance);
     this.placeRideSigns();
     this.nightLights.setLayout(this.lightLayout(park.entrance));
+    this.placeFountain(park.entrance);
     this.curbs.count = curbs;
     this.curbs.instanceMatrix.needsUpdate = true;
     for (const [kind, mesh] of this.objects) {
@@ -1753,6 +1865,7 @@ export class ParkScene {
     this.coasters.setNight(nightGlow);
     this.nightLights.update(this.time, nightGlow, this.height, this.renderer.getPixelRatio());
     this.stepRain(Math.min(dt, 0.1));
+    if (this.fountainSprayMat && this.fountainSpray?.visible) this.fountainSprayMat.uniforms.uTime.value = this.time;
     const focus = this.riding ? this.rideFocus : this.walking ? this.walkFocus.set(0, 0, -8).applyQuaternion(this.camera.quaternion).add(this.camera.position) : this.target;
     const night = nightAmount(climate.hour);
     const rainy = climate.weather === "rain";
@@ -2432,7 +2545,7 @@ export class ParkScene {
     const bg = this.bgColor
       .setHex(0xdce8ea)
       .lerp(this.tmpColorA.setHex(0xf5b87c), Math.min(1, gold * 1.15) * (1 - night))
-      .lerp(this.tmpColorB.setHex(0x0c193b), night * 0.95);
+      .lerp(this.tmpColorB.setHex(0x12224a), night * 0.95);
     if (rainy) bg.lerp(this.tmpColorA.setHex(0x7c9cb8), 0.48 * (1 - night * 0.8));
     this.scene.background = bg;
     const fog = this.scene.fog as THREE.Fog;
@@ -2458,7 +2571,8 @@ export class ParkScene {
     this.sun.position.set(Math.sin(heading) * ring, height, Math.cos(heading) * ring);
     this.sun.castShadow = !this.low && night < 0.85;
     this.rain.visible = rainy;
-    this.renderer.toneMappingExposure = 1.08 + gold * 0.04 - night * 0.10;
+    // 0.181: warmer golden hour, and nights stay a touch brighter so paths & visitors remain readable.
+    this.renderer.toneMappingExposure = 1.08 + gold * 0.06 - night * 0.06;
   }
 
   private stepRain(dt: number): void {
@@ -2502,6 +2616,10 @@ export class ParkScene {
     this.guestRing.geometry.dispose();
     (this.guestRing.material as THREE.Material).dispose();
     this.planters.dispose();
+    if (this.fountainSpray) {
+      this.fountainSpray.geometry.dispose();
+      this.fountainSprayMat?.dispose();
+    }
     this.rideSigns.dispose();
     this.balloons.geometry.dispose();
     (this.balloons.material as THREE.Material).dispose();
