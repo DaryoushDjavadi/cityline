@@ -74,10 +74,11 @@ import { AmbientLayer, crowdScale, planAmbient } from "./ambient.ts";
 import { CityBackyardLifeLayer, type BackyardSpot } from "./cityBackyardLife.ts";
 import { FarmWorkerLayer, type FarmSpot } from "./farmWorkerLayer.ts";
 import { CityIncidentLayer, type AccidentTriggerResult } from "./cityIncidentLayer.ts";
-import type { PoliceIncidentStatus } from "../../../shared/src/index.ts";
+import type { PoliceIncidentStatus, WildAnimalState } from "../../../shared/src/index.ts";
 import { LumberLayer } from "./lumberLayer.ts";
 import { TruckLayer } from "./truckLayer.ts";
 import { ConstructionVanLayer } from "./constructionVanLayer.ts";
+import { WildlifeLayer } from "./wildlifeLayer.ts";
 import { BuildingAnimLayer } from "./buildingAnimLayer.ts";
 import { BuildFxLayer } from "./buildFxLayer.ts";
 import type { LogisticsTruck } from "../../../shared/src/index.ts";
@@ -431,6 +432,7 @@ export class CityRenderer {
   private readonly ambient: AmbientLayer;
   private readonly backyardLife = new CityBackyardLifeLayer();
   private readonly constructionVans = new ConstructionVanLayer();
+  private readonly wildlife = new WildlifeLayer();
   private readonly farmWorkers = new FarmWorkerLayer();
   private readonly incidents = new CityIncidentLayer();
   private activeParkPoliceCalls = 0;
@@ -638,7 +640,7 @@ export class CityRenderer {
       new THREE.LineBasicMaterial({ color: 0x6a7a48, transparent: true, opacity: 0.08 }),
     );
     this.plot.frustumCulled = false;
-    this.scene.add(this.ground, this.plot, this.backyardLife.group, this.constructionVans.group, this.farmWorkers.group, this.incidents.group);
+    this.scene.add(this.ground, this.plot, this.backyardLife.group, this.constructionVans.group, this.wildlife.group, this.farmWorkers.group, this.incidents.group);
 
     const lit = new THREE.MeshStandardMaterial({ roughness: 0.82, metalness: 0.04 });
     lit.shadowSide = THREE.FrontSide;
@@ -1318,6 +1320,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.syncCars(city);
     this.trucks.sync(city);
     this.constructionVans.sync(city);
+    this.wildlife.sync(city);
     this.syncParking(city);
     this.syncPedestrians(city);
     this.syncFlights(city);
@@ -2344,6 +2347,8 @@ gl_Position = projectionMatrix * mvPosition;`,
     if (this.shown) {
       this.constructionVans.sync(this.shown);
       this.constructionVans.paint(dt);
+      this.wildlife.sync(this.shown);
+      this.wildlife.paint(dt);
     }
     if (bgStep) this.buildingAnim.paint(this.flightTime, 1 - dayAmt);
     this.buildFx.update(dt);
@@ -2766,6 +2771,18 @@ gl_Position = projectionMatrix * mvPosition;`,
       x: 0,
       z: 0,
     };
+  }
+
+  pickWildAnimal(camera: THREE.Camera, ndcX: number, ndcY: number, isTouch = false, aspect = 1): WildAnimalState | null {
+    return this.wildlife.pickWildAnimal(camera, ndcX, ndcY, isTouch, aspect);
+  }
+
+  setSelectedWildAnimal(id: number | null): void {
+    this.wildlife.setSelected(id);
+  }
+
+  wildAnimalWorldPos(id: number): { x: number; y: number; z: number } | null {
+    return this.wildlife.wildAnimalWorldPos(id);
   }
 
   pickTruck(camera: THREE.Camera, ndcX: number, ndcY: number, isTouch = false): LogisticsTruck | null {

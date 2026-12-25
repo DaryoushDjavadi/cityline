@@ -340,11 +340,18 @@ export function parseCommand(raw: unknown): Command | null {
     if ((command.slot as number) < 0 || (command.slot as number) > 7) return null;
     return { type: "tourism", action: "track", home: command.home as number, slot: command.slot as number, role };
   }
+  if (command.type === "wildlife") {
+    const id = (raw as { id?: unknown }).id;
+    const action = (raw as { action?: unknown }).action;
+    if (typeof id !== "number" || !Number.isInteger(id) || id < 1) return null;
+    if (action !== "chase" && action !== "capture") return null;
+    return { type: "wildlife", id, action };
+  }
   return null;
 }
 
 export function commandCells(command: Command): number[] {
-  if (command.type === "choose" || command.type === "relaxed" || command.type === "order" || command.type === "zoo" || command.type === "sea" || command.type === "tourism") return command.type === "tourism" && command.action === "track" ? [command.home] : [];
+  if (command.type === "choose" || command.type === "relaxed" || command.type === "order" || command.type === "zoo" || command.type === "sea" || command.type === "tourism" || command.type === "wildlife") return command.type === "tourism" && command.action === "track" ? [command.home] : [];
   if (command.type === "service" || command.type === "budget" || command.type === "gift" || command.type === "trade" || command.type === "farm" || command.type === "mine" || command.type === "lumber" || command.type === "logistics" || command.type === "construction" || command.type === "houseUpgrade" || command.type === "station") return [command.index];
   if (command.type === "hire") return [command.workplace, command.home];
   if (command.type === "move") return [command.from, command.to];

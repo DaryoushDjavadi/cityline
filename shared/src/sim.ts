@@ -8,6 +8,7 @@ import { farmStatus } from "./farm.ts";
 import { MINE_FURNACE, ORE_PER_WORKER, ORE_STOCK_MAX, STEEL_STOCK_MAX, mineStatus } from "./mine.ts";
 import { WOOD_PER_WORKER, WOOD_STOCK_MAX, hasSawmillNear, lumberStatus } from "./lumber.ts";
 import { isSupplyBoosted, logisticsDriverUpkeep, stepLogistics, SUPPLY_INCOME_BOOST } from "./logistics.ts";
+import { stepWildlife } from "./wildlife.ts";
 import { constructionWorkerUpkeep, greenhouseFoodProduction, hasHouseUpgrade, HOUSE_UPGRADES, houseUpgradeRentBonus, solarPowerCapacity, stepConstruction } from "./construction.ts";
 import { DIRS, ROAD_FLAG, cellCoords, cellIndex, inBounds } from "./grid.ts";
 import { isWorkplace } from "./people.ts";
@@ -752,6 +753,7 @@ export function stepSimulation(city: CityState): void {
   stepConstruction(city);
   if (!city.relaxed) claimGoals(city);
   stepProgress(city);
+  stepWildlife(city);
   if (city.tick % GROWTH_EVERY === 0) {
     updateDemand(city);
     educate(city);

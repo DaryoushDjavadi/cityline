@@ -4,6 +4,7 @@ import { cloneZoo, type ZooState } from "./zoo.ts";
 import { cloneSea, type SeaState } from "./sea.ts";
 import { cloneLogistics, type LogisticsState } from "./logistics.ts";
 import { cloneConstruction, type ConstructionState } from "./construction.ts";
+import { cloneWildlife, type WildlifeState } from "./wildlife.ts";
 
 export const FIRST_EVENT_DELAY = 360;
 export type ChallengeKind = "homes" | "pop" | "jobs" | "parks" | "trade" | "happy" | "roads";
@@ -101,6 +102,8 @@ export interface CityProgress {
   logistics?: LogisticsState;
   /** 0.168: Baufirmen, Bauarbeiter & Haus-Upgrades (Baustellen & fertige Upgrades). */
   construction?: ConstructionState;
+  /** 0.176: Wilde Tiere in der Stadt-Wildnis & Zoo-Ranger-Safari. Missing on old saves. */
+  wildlife?: WildlifeState;
   /** Tourismuszentrum: trainees, reserve and job postings. Missing on old saves. */
   tourism?: {
     trainees: { home: number; slot: number; role?: "janitor" | "artist" | "mascot" | "ranger"; readyAt?: number }[];
@@ -188,6 +191,7 @@ export function cloneProgress(raw: unknown): CityProgress | undefined {
     ...(p.sea ? (() => { const sea = cloneSea(p.sea); return sea ? { sea } : {}; })() : {}),
     ...(p.logistics ? (() => { const logistics = cloneLogistics(p.logistics); return logistics ? { logistics } : {}; })() : {}),
     ...(p.construction ? (() => { const construction = cloneConstruction(p.construction); return construction ? { construction } : {}; })() : {}),
+    ...(p.wildlife ? (() => { const wildlife = cloneWildlife(p.wildlife); return wildlife ? { wildlife } : {}; })() : {}),
     ...(p.tourism ? { tourism: copyTourism(p.tourism) } : {}),
   };
 }

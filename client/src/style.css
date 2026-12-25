@@ -6202,3 +6202,194 @@ body[data-park="on"] .city-undo-pill { display: none !important; }
 }
 .rp-kpi small { display: block; font-size: 10.5px; opacity: 0.76; }
 .rp-kpi b { font-size: 13.5px; font-variant-numeric: tabular-nums; color: #fff8e8; }
+
+/* 0.176 · Wildtier-Parkschild-Overlay & dezente Warn-Pille */
+.wildlife-card {
+  position: fixed;
+  right: 16px;
+  bottom: 92px;
+  z-index: 44;
+  width: min(328px, calc(100vw - 24px));
+  padding: 13px 14px 14px;
+  border-radius: var(--cl-r-lg, 10px);
+  border: 1.5px solid var(--cl-line, #33503f);
+  background: var(--cl-ink, #10201b);
+  background-image: var(--cl-tex);
+  color: var(--cl-paper, #f3e9d2);
+  box-shadow: var(--cl-plate-shadow, 0 4px 0 #07100d, 0 18px 40px rgba(0, 0, 0, 0.35)), var(--cl-keyline);
+  font-family: var(--cl-text);
+}
+.wildlife-card[hidden] { display: none !important; }
+.wildlife-card .wl-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.wildlife-card .eyebrow {
+  margin: 0 0 2px;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--cl-gold, #f2b33d);
+}
+.wildlife-card h3 {
+  margin: 0;
+  font-family: var(--cl-sign);
+  font-size: 20px;
+  line-height: 1.1;
+  color: var(--cl-paper, #f3e9d2);
+}
+.wildlife-card .wl-close {
+  border: 1px solid var(--cl-line, #33503f);
+  background: var(--cl-ink-2, #172b24);
+  color: var(--cl-paper, #f3e9d2);
+  width: 30px;
+  height: 30px;
+  border-radius: var(--cl-r, 6px);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+.wildlife-card .wl-status {
+  display: inline-block;
+  padding: 4px 9px;
+  border-radius: var(--cl-r, 6px);
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  margin-bottom: 9px;
+}
+.wildlife-card .wl-tone-good { background: rgba(92, 191, 110, 0.18); color: #8ee59d; border: 1px solid rgba(92, 191, 110, 0.45); }
+.wildlife-card .wl-tone-warn { background: rgba(242, 179, 61, 0.18); color: var(--cl-gold, #f2b33d); border: 1px solid rgba(242, 179, 61, 0.5); }
+.wildlife-card .wl-tone-bad { background: rgba(226, 69, 43, 0.24); color: #ff9c8a; border: 1px solid rgba(226, 69, 43, 0.65); }
+.wildlife-card .wl-tone-info { background: rgba(90, 167, 216, 0.2); color: #9ad2f5; border: 1px solid rgba(90, 167, 216, 0.5); }
+.wildlife-card .wl-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+  color: var(--cl-paper-2, #d9ccb0);
+  margin-bottom: 9px;
+}
+.wildlife-card .wl-link {
+  border: 0;
+  background: transparent;
+  color: var(--cl-gold, #f2b33d);
+  font-weight: 700;
+  font-size: 12.5px;
+  cursor: pointer;
+  padding: 2px 4px;
+  text-decoration: underline;
+}
+.wildlife-card .wl-row {
+  display: flex;
+  justify-content: space-between;
+  padding: 7px 9px;
+  border-radius: var(--cl-r, 6px);
+  background: var(--cl-ink-2, #172b24);
+  border: 1px solid var(--cl-line, #33503f);
+  font-size: 13px;
+  margin-bottom: 10px;
+}
+.wildlife-card .wl-row.wl-ok b { color: #8ee59d; }
+.wildlife-card .wl-notice {
+  padding: 9px 10px;
+  border-radius: var(--cl-r, 6px);
+  background: rgba(242, 179, 61, 0.14);
+  border: 1px solid rgba(242, 179, 61, 0.45);
+  color: var(--cl-paper, #f3e9d2);
+  font-size: 13px;
+  line-height: 1.35;
+}
+.wildlife-card .wl-actions {
+  display: grid;
+  gap: 7px;
+}
+.wildlife-card .wl-btn {
+  width: 100%;
+  padding: 9px 11px;
+  border-radius: var(--cl-r, 6px);
+  border: 1.5px solid var(--cl-line, #33503f);
+  font-family: var(--cl-text);
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform var(--cl-fast, 140ms) var(--cl-snap);
+}
+.wildlife-card .wl-btn:active:not(:disabled) { transform: translateY(1px); }
+.wildlife-card .wl-btn-chase {
+  background: var(--cl-ink-3, #21392f);
+  color: var(--cl-paper, #f3e9d2);
+  border-color: var(--cl-line, #33503f);
+}
+.wildlife-card .wl-btn-capture {
+  background: var(--cl-red, #e2452b);
+  color: #fffaf0;
+  border-color: var(--cl-red-deep, #9c2a17);
+  box-shadow: 0 2px 0 var(--cl-red-deep, #9c2a17);
+}
+.wildlife-card .wl-btn:disabled {
+  opacity: 0.46;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+.wildlife-card .wl-hint,
+.wildlife-card .wl-mission-note {
+  margin: 8px 0 0;
+  font-size: 12.5px;
+  line-height: 1.35;
+  color: var(--cl-muted, #9fb1a4);
+}
+.wildlife-card .wl-mission-note {
+  color: var(--cl-gold, #f2b33d);
+  font-weight: 600;
+}
+.wildlife-alert-pill {
+  position: fixed;
+  left: 14px;
+  bottom: 92px;
+  z-index: 42;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 11px;
+  border-radius: var(--cl-r, 6px);
+  border: 1.5px solid rgba(226, 69, 43, 0.72);
+  background: var(--cl-ink, #10201b);
+  color: var(--cl-paper, #f3e9d2);
+  box-shadow: 0 3px 0 #07100d, 0 10px 24px rgba(0, 0, 0, 0.32);
+  font-family: var(--cl-text);
+  font-size: 13px;
+  cursor: pointer;
+}
+.wildlife-alert-pill[hidden] { display: none !important; }
+.wildlife-alert-pill .wl-pill-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--cl-red, #e2452b);
+  flex: none;
+}
+.wildlife-alert-pill .wl-pill-cta {
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: var(--cl-red, #e2452b);
+  color: #fffaf0;
+  font-weight: 700;
+  font-size: 12px;
+}
+@media (max-width: 720px) {
+  .wildlife-card {
+    right: 10px;
+    left: 10px;
+    width: auto;
+    bottom: 84px;
+  }
+  .wildlife-alert-pill {
+    left: 10px;
+    bottom: 84px;
+    max-width: calc(100vw - 20px);
+  }
+}

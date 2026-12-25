@@ -2440,3 +2440,112 @@ export function itemWorldOffset(x: number, y: number): { dx: number; dz: number 
   const step = (CELL_SIZE * 0.78) / ITEM_GRID;
   return { dx: (x + 0.5) * step - CELL_SIZE * 0.39, dz: (y + 0.5) * step - CELL_SIZE * 0.39 };
 }
+
+export interface WildHabitatCheck {
+  ok: boolean;
+  habitatCell?: number;
+  habitatName?: string;
+  neededHabitat: string;
+  reason?: string;
+}
+
+/** Check whether the city's Erlebnispark has a suitable free habitat for a captured wild animal. */
+export function findHabitatForWildSpecies(city: CityState, speciesId: string): WildHabitatCheck {
+  const info = speciesInfo(speciesId);
+  if (!info) return { ok: false, neededHabitat: "Gehege", reason: "Unbekannte Tierart." };
+  const neededHabitat = HABITAT_INFO[info.habitat].name;
+  let hasPark = false;
+  for (let i = 0; i < city.services.length; i += 1) {
+    if (city.services[i] === TIERPARK_KIND) {
+      hasPark = true;
+      break;
+    }
+  }
+  const zoo = city.progress && !city.progress.off ? city.progress.zoo : undefined;
+  if (!hasPark || !zoo) {
+    return { ok: false, neededHabitat, reason: `Erlebnispark mit ${neededHabitat} benötigt.` };
+  }
+  if (zoo.animals.length >= MAX_ANIMALS) {
+    return { ok: false, neededHabitat, reason: "Der Zoo hat bereits die maximale Tierzahl erreicht." };
+  }
+  const matching = zoo.habitats.filter((h) => h.type === info.habitat);
+  if (matching.length === 0) {
+    return { ok: false, neededHabitat, reason: `Es fehlt noch ein ${neededHabitat} im Erlebnispark.` };
+  }
+  let sawClash = false;
+  for (const h of matching) {
+    if (clashWith(zoo, h.cell, info.id)) {
+      sawClash = true;
+      continue;
+    }
+    if (spaceUsed(zoo, h.cell) + info.space <= HABITAT_SPACE) {
+      return { ok: true, habitatCell: h.cell, habitatName: neededHabitat, neededHabitat };
+    }
+  }
+  return {
+    ok: false,
+    neededHabitat,
+    reason: sawClash
+      ? `${neededHabitat} belegt (Raubtier-Regel – eigenes Gehege nötig).`
+      : `Kein freier Platz im ${neededHabitat}.`,
+  };
+}
+
+/** Place a wild animal captured by Zoo-Rangers directly into its matching Zoo habitat. */
+export function captureWildAnimalIntoZoo(
+  city: CityState,
+  speciesId: string,
+  preferredCell?: number,
+): { ok: boolean; animalName?: string; habitatCell?: number; habitatName?: string; reason?: string } {
+  const info = speciesInfo(speciesId);
+  if (!info) return { ok: false, reason: "unknown_species" };
+  const zoo = ensureZoo(city);
+  if (!zoo) return { ok: false, reason: "zoo_off" };
+  syncPark(city, zoo);
+  if (zoo.animals.length >= MAX_ANIMALS) return { ok: false, reason: "zoo_full" };
+
+  let target = preferredCell !== undefined ? habitatAt(zoo, preferredCell) : null;
+  if (
+    !target ||
+    target.type !== info.habitat ||
+    clashWith(zoo, target.cell, info.id) ||
+    spaceUsed(zoo, target.cell) + info.space > HABITAT_SPACE
+  ) {
+    const check = findHabitatForWildSpecies(city, speciesId);
+    if (!check.ok || check.habitatCell === undefined) return { ok: false, reason: check.reason ?? "zoo_no_habitat" };
+    target = habitatAt(zoo, check.habitatCell);
+  }
+  if (!target) return { ok: false, reason: "zoo_no_habitat" };
+
+  const id = zoo.seq++;
+  const origin = ORIGIN_INFO.wild;
+  const roll = (n: number) => zooRand(city, id, n, 41);
+  const genes = randomGenes(city, id * 17 + 5);
+  const sameSpecies = animalsIn(zoo, target.cell).filter((entry) => entry.species === info.id);
+  const sex: "m" | "w" =
+    sameSpecies.length > 0
+      ? sameSpecies.filter((entry) => entry.sex === "w").length <= sameSpecies.filter((entry) => entry.sex === "m").length
+        ? "w"
+        : "m"
+      : roll(1) < 0.5
+        ? "w"
+        : "m";
+  const name = randomName(city, id * 13, zoo.animals.map((entry) => entry.name), sex);
+  zoo.animals.push({
+    id,
+    name,
+    species: info.id,
+    cell: target.cell,
+    sex,
+    born: city.tick - info.grow - Math.floor(roll(2) * 300),
+    health: round1(clamp(origin.health + (roll(3) - 0.5) * 8, 25, 100)),
+    trust: round1(clamp(origin.trust + (roll(4) - 0.5) * 10, 10, 100)),
+    happy: origin.happy,
+    genes,
+    origin: "wild",
+    story: Math.floor(roll(5) * 3),
+    gen: 0,
+  });
+  zoo.bought += 1;
+  return { ok: true, animalName: name, habitatCell: target.cell, habitatName: HABITAT_INFO[target.type].name };
+}
