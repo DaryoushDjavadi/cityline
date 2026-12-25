@@ -866,6 +866,8 @@ export interface Walker {
   say?: { text: string; icon: string; tone: "good" | "bad" | "info"; until: number };
   /** 0.159: RCT3 souvenir balloon palette index (0..4) carried over the shoulder. */
   balloon?: number;
+  /** 0.194: snack in hand after a purchase: 0 = food, 1 = drink (visual only, crowd is not saved). */
+  snack?: 0 | 1;
 }
 
 /** How a rider felt: thrilled, happy, queasy – or the ticket was too expensive (no ride). */
@@ -1555,9 +1557,11 @@ export class ParkCrowd {
         this.pay(walker, price);
         if (goal.kind === "food") {
           walker.hunger = Math.max(0, walker.hunger - 65);
+          walker.snack = 0;
           this.say(walker, "Lecker, das hat gut getan!", "🍟", "good");
         } else if (goal.kind === "drink") {
           walker.thirst = Math.max(0, walker.thirst - 70);
+          walker.snack = 1;
           this.say(walker, "Das war erfrischend!", "🥤", "good");
         } else {
           this.cheer(walker, 7);
