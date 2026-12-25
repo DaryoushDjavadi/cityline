@@ -572,10 +572,11 @@ export class BalloonRide {
         this.chuteRig.setMode("first");
         this.chuteRig.animate(inRight, this.time);
         this.chuteRig.root.position.set(this.x, this.y, this.z);
+        this.chuteRig.root.rotation.order = "YXZ";
         this.chuteRig.root.rotation.set(
-          inFwd * 0.12 + Math.sin(this.time * 1.6) * 0.03,
+          this.pitch * 0.78 + inFwd * 0.08 + Math.sin(this.time * 1.6) * 0.02,
           this.yaw,
-          -inRight * 0.18 + Math.cos(this.time * 1.3) * 0.03,
+          -inRight * 0.14 + Math.cos(this.time * 1.3) * 0.025,
         );
         this.chuteRig.root.scale.set(0.2 + pop * 0.8, 0.35 + pop * 0.65, 0.2 + pop * 0.8);
       }

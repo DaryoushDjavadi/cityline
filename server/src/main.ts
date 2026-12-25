@@ -1,6 +1,6 @@
 import compression from "compression";
 import express from "express";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { networkInterfaces } from "node:os";
@@ -107,7 +107,59 @@ app.delete("/api/cities/:code", (request, response) => {
   response.json({ ok: true, code });
 });
 
-// 0.200: In-game test-checklist feedback endpoint with optional signed webhook forwarding.
+// 0.200 / 0.202: Shared persistent test-checklist feedback status + optional signed webhook forwarding.
+interface FeedbackStatusItem {
+  tested: boolean;
+  submitted: boolean;
+  playerName?: string;
+  updatedAt: string;
+}
+type FeedbackStatusMap = Record<string, FeedbackStatusItem>;
+
+const FEEDBACK_DATA_DIR = process.env.DATA_DIR
+  ? path.resolve(process.env.DATA_DIR)
+  : path.join(REPO_ROOT, "data", "rooms");
+const FEEDBACK_STATUS_FILE = path.join(FEEDBACK_DATA_DIR, "feedback-status.json");
+
+function loadFeedbackStatus(): FeedbackStatusMap {
+  try {
+    if (!existsSync(FEEDBACK_STATUS_FILE)) return {};
+    const parsed = JSON.parse(readFileSync(FEEDBACK_STATUS_FILE, "utf8")) as { items?: FeedbackStatusMap };
+    if (!parsed || typeof parsed !== "object" || !parsed.items || typeof parsed.items !== "object") return {};
+    const out: FeedbackStatusMap = {};
+    for (const [id, entry] of Object.entries(parsed.items)) {
+      if (!entry || typeof entry !== "object") continue;
+      out[id] = {
+        tested: Boolean(entry.tested),
+        submitted: Boolean(entry.submitted),
+        ...(typeof entry.playerName === "string" && entry.playerName ? { playerName: entry.playerName.slice(0, 64) } : {}),
+        updatedAt: typeof entry.updatedAt === "string" ? entry.updatedAt : new Date().toISOString(),
+      };
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+const feedbackStatus: FeedbackStatusMap = loadFeedbackStatus();
+
+function saveFeedbackStatus(): void {
+  try {
+    mkdirSync(FEEDBACK_DATA_DIR, { recursive: true });
+    const tmp = `${FEEDBACK_STATUS_FILE}.tmp-${process.pid}-${Date.now()}`;
+    writeFileSync(tmp, JSON.stringify({ version: 1, items: feedbackStatus }, null, 2), "utf8");
+    renameSync(tmp, FEEDBACK_STATUS_FILE);
+  } catch (error) {
+    console.warn("[feedback] failed to persist status", error);
+  }
+}
+
+app.get("/api/feedback/status", (_request, response) => {
+  response.setHeader("Cache-Control", "no-store");
+  response.json({ ok: true, items: feedbackStatus });
+});
+
 const feedbackRateHits = new Map<string, number[]>();
 const FEEDBACK_WINDOW_MS = 5 * 60 * 1000;
 const FEEDBACK_MAX_PER_WINDOW = 30;
@@ -161,9 +213,24 @@ app.post("/api/feedback", express.json({ limit: "16kb" }), async (request, respo
     sentAt: typeof body?.sentAt === "string" ? body.sentAt.trim().slice(0, 64) : new Date(now).toISOString(),
   };
 
+  // 0.202: Synchronize submitted/tested checklist status across all players & devices.
+  const isDone = payload.tested || payload.note.length > 0 || Boolean(body?.submitted);
+  if (isDone) {
+    feedbackStatus[featureId] = {
+      tested: true,
+      submitted: true,
+      ...(payload.playerName ? { playerName: payload.playerName } : {}),
+      updatedAt: payload.sentAt,
+    };
+    saveFeedbackStatus();
+  } else if (body?.tested === false && !payload.note) {
+    delete feedbackStatus[featureId];
+    saveFeedbackStatus();
+  }
+
   const webhookUrl = process.env.CITYLINE_FEEDBACK_WEBHOOK_URL?.trim();
   if (!webhookUrl) {
-    response.json({ ok: true, forwarded: false });
+    response.json({ ok: true, forwarded: false, status: feedbackStatus[featureId] ?? null });
     return;
   }
 

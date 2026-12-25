@@ -7,6 +7,16 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.202.0",
+    at: "26. Dez 2026, 00:38 Uhr",
+    title: "Ausdrucksstarke Charaktere & Playtest-Polish",
+    items: [
+      "Charaktere & Portraits: Mimik, Sommersprossen & Bärte, neue Frisuren, Outfits, Accessoires & Portrait-Hintergründe",
+      "Fallschirm First-Person: Kappe oben, Leinen und beide Hände an den Griffen sichtbar (iPhone & PC)",
+      "Test-Checkliste: Abgeschickte Einträge verschwinden aus „Offen“ und sind für alle Spieler synchronisiert",
+    ],
+  },
+  {
     version: "0.201.0",
     at: "25. Dez 2026, 23:35 Uhr",
     title: "Auto-Unfälle, Overlay-Menü & Fallschirm-Sicht",

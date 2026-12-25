@@ -1135,7 +1135,7 @@ export class PlaneFlight {
   }
 
   toggleCamera(): void {
-    if (!this.active || (this.phase !== "flying" && this.phase !== "takeoff")) return;
+    if (!this.active || (this.phase !== "flying" && this.phase !== "takeoff" && this.phase !== "parachute")) return;
     this.camMode = this.camMode === "third" ? "first" : "third";
     this.lookYawOffset = 0;
     this.syncRigVisibility();
@@ -1428,7 +1428,11 @@ export class PlaneFlight {
         this.chuteRig.setMode(this.camMode);
         this.chuteRig.animate(moveX, performance.now() * 0.001);
         this.chuteRig.root.position.set(this.x, this.y, this.z);
-        this.chuteRig.root.rotation.set(0, this.chuteYaw, sway - moveX * 0.08);
+        this.chuteRig.root.rotation.order = "YXZ";
+        const fpPitch = clamp(this.chutePitch, -0.45, 0.72);
+        const rigPitch = this.camMode === "first" ? fpPitch * 0.78 : 0;
+        const rigRoll = this.camMode === "first" ? sway * 0.5 - moveX * 0.08 : sway - moveX * 0.08;
+        this.chuteRig.root.rotation.set(rigPitch, this.chuteYaw, rigRoll);
       }
 
       const wantFov = this.host.getAspect(this.realm) < 0.85 ? 80 : 72;
