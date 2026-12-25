@@ -3,7 +3,8 @@ import type { Server, Socket } from "socket.io";
 import { applyCommand, createCity, tierparkCells } from "../../shared/src/city.ts";
 import { uniqueCells } from "../../shared/src/grid.ts";
 import { createLevelCity, evaluateLevel, isLevelRoom, levelById, levelRoomCode, parseLevelRoom } from "../../shared/src/levels.ts";
-import { cleanSpeed, ROOM_MAX_PLAYERS, type GameSpeed, type SpeedClock } from "../../shared/src/protocol.ts";
+import { cleanSpeed, parseBrawlAction, parseBrawlJoin, ROOM_MAX_PLAYERS, type GameSpeed, type SpeedClock } from "../../shared/src/protocol.ts";
+import { applyBrawlAction, createBrawlMatch, forfeitBrawlFighter, joinBrawlFighterB, snapshotBrawl, stepBrawlMatch, type BrawlMatchState } from "../../shared/src/brawl.ts";
 import { CHAT_HISTORY, cleanChat, cleanClientId, cleanDoing, cleanFocus, cleanName, cleanRideId, cleanRideSeat, cleanRoom, commandCells, parseCommand, type ChatMessage, type LevelSync } from "../../shared/src/protocol.ts";
 import { buildMeta, refreshUtilities, stepSimulation } from "../../shared/src/sim.ts";
 import { packCells, ServiceKind, writeCity, type CityState, type Command, type PublicPlayer } from "../../shared/src/types.ts";
@@ -96,6 +97,70 @@ function setRoomSpeed(room: object, speed: GameSpeed, by?: string): void {
 function clockPayload(room: object): SpeedClock {
   const clock = clockOf(room);
   return { speed: clock.speed, anchorWall: clock.anchorWall, anchorGame: clock.anchorGame, serverNow: Date.now(), ...(clock.by ? { by: clock.by } : {}) };
+}
+
+/** 0.177: per-room authoritative Park-Prügelei 1v1 PvP / AI brawl state. */
+interface RoomBrawl {
+  match: BrawlMatchState;
+  timer: ReturnType<typeof setInterval> | null;
+  lastTick: number;
+  finishedAt: number | null;
+}
+const roomBrawls = new WeakMap<Room, RoomBrawl>();
+
+function broadcastBrawl(room: Room): void {
+  const entry = roomBrawls.get(room);
+  const payload = entry ? snapshotBrawl(entry.match) : null;
+  for (const player of room.players) player.socket.emit("brawlState", payload);
+}
+
+function clearRoomBrawl(room: Room): void {
+  const entry = roomBrawls.get(room);
+  if (!entry) return;
+  if (entry.timer) clearInterval(entry.timer);
+  roomBrawls.delete(room);
+  broadcastBrawl(room);
+}
+
+function startRoomBrawlLoop(room: Room, entry: RoomBrawl): void {
+  if (entry.timer) clearInterval(entry.timer);
+  entry.lastTick = Date.now();
+  entry.timer = setInterval(() => {
+    const cur = roomBrawls.get(room);
+    if (!cur || cur !== entry || room.players.length === 0) {
+      if (entry.timer) clearInterval(entry.timer);
+      entry.timer = null;
+      return;
+    }
+    const now = Date.now();
+    const dt = Math.min(0.1, Math.max(0.01, (now - entry.lastTick) / 1000));
+    entry.lastTick = now;
+    if (entry.match.phase !== "finished") {
+      stepBrawlMatch(entry.match, dt);
+      broadcastBrawl(room);
+      if ((entry.match.phase as BrawlMatchState["phase"]) === "finished") entry.finishedAt = now;
+    } else if (entry.finishedAt && now - entry.finishedAt > 4500) {
+      clearRoomBrawl(room);
+    }
+  }, 50);
+}
+
+function leaveRoomBrawl(room: Room, playerId: string): void {
+  const entry = roomBrawls.get(room);
+  if (!entry) return;
+  const side =
+    entry.match.fighters.A.playerId === playerId ? "A"
+    : entry.match.fighters.B.playerId === playerId ? "B"
+    : null;
+  if (!side) return;
+  const otherHuman = side === "A" ? entry.match.fighters.B.playerId : entry.match.fighters.A.playerId;
+  if (otherHuman && entry.match.phase !== "finished") {
+    forfeitBrawlFighter(entry.match, side);
+    entry.finishedAt = Date.now();
+    broadcastBrawl(room);
+  } else {
+    clearRoomBrawl(room);
+  }
 }
 
 function sameHash(key: string | undefined, owner: string): boolean {
@@ -353,6 +418,61 @@ export function attachCityServer(io: Server): {
       }
     });
 
+    // 0.177: Park-Prügelei 1v1 PvP & AI room sync
+    socket.on("brawlJoin", (payload: unknown) => {
+      if (!joined) return;
+      const req = parseBrawlJoin(payload);
+      if (!req) return;
+      const { room, player } = joined;
+      const existing = roomBrawls.get(room);
+      if (existing && existing.match.phase !== "finished") {
+        if (existing.match.fighters.A.playerId === player.id || existing.match.fighters.B.playerId === player.id) {
+          socket.emit("brawlState", snapshotBrawl(existing.match));
+          return;
+        }
+        if (existing.match.fighters.B.playerId === null) {
+          joinBrawlFighterB(existing.match, player.id, player.name);
+          broadcastBrawl(room);
+          return;
+        }
+        socket.emit("brawlState", snapshotBrawl(existing.match));
+        return;
+      }
+      if (existing?.timer) clearInterval(existing.timer);
+      const match = createBrawlMatch({
+        brawlId: req.brawlId,
+        x: req.x,
+        z: req.z,
+        playerAId: player.id,
+        playerAName: player.name,
+      });
+      const entry: RoomBrawl = { match, timer: null, lastTick: Date.now(), finishedAt: null };
+      roomBrawls.set(room, entry);
+      startRoomBrawlLoop(room, entry);
+      broadcastBrawl(room);
+    });
+
+    socket.on("brawlAction", (payload: unknown) => {
+      if (!joined) return;
+      const action = parseBrawlAction(payload);
+      if (!action) return;
+      const entry = roomBrawls.get(joined.room);
+      if (!entry || entry.match.phase === "finished") return;
+      const side =
+        entry.match.fighters.A.playerId === joined.player.id ? "A"
+        : entry.match.fighters.B.playerId === joined.player.id ? "B"
+        : null;
+      if (!side) return;
+      if (applyBrawlAction(entry.match, side, action)) {
+        broadcastBrawl(joined.room);
+      }
+    });
+
+    socket.on("brawlLeave", () => {
+      if (!joined) return;
+      leaveRoomBrawl(joined.room, joined.player.id);
+    });
+
     socket.on("levelReset", () => {
       if (!joined?.room.level) return;
       resetLevel(joined.room);
@@ -413,6 +533,7 @@ export function attachCityServer(io: Server): {
       // Replaced by a later socket of the same client — leave the living seat alone.
       if (player.socket !== socket) return;
       releaseLocks(room, player.id);
+      leaveRoomBrawl(room, player.id);
       for (const other of room.players) {
         if (other.id === player.id) continue;
         other.socket.emit("cursorGone", { playerId: player.id });

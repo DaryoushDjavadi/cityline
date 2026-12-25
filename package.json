@@ -1,6 +1,6 @@
 {
   "name": "cityline",
-  "version": "0.176.0",
+  "version": "0.177.0",
   "private": true,
   "workspaces": [
     "client",
@@ -64,7 +64,8 @@
     "schienen-ueber-gehege-playtest": "tsx scripts/schienen-ueber-gehege-shots.mts",
     "schiene-sicht-playtest": "tsx scripts/schiene-sicht-shots.mts",
     "city-feedback-tests": "tsx scripts/city-feedback-tests.ts",
-    "wildlife-tests": "tsx scripts/wildlife-tests.ts"
+    "wildlife-tests": "tsx scripts/wildlife-tests.ts",
+    "brawl-tests": "tsx scripts/brawl-tests.ts"
   },
   "devDependencies": {
     "concurrently": "^9.2.1",

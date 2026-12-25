@@ -7,6 +7,18 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.177.0",
+    at: "25. Dez 2026, 04:43 Uhr",
+    title: "Park-Prügelei, PvP & Forschungsboote",
+    items: [
+      "Streit-Klick: Schlichten, Polizei oder Kämpfen",
+      "First-Person-Prügelei mit Fäusten & Konter-Dodge",
+      "Koop-PvP: Freunde steigen als Gegner ein",
+      "Touch- & Desktop-Steuerung plus Box-Sounds",
+      "Forschungsboote: Offenes Meer & iPhone-Touch gefixt",
+    ],
+  },
+  {
     version: "0.176.0",
     at: "25. Dez 2026, 04:24 Uhr",
     title: "Wilde Tiere & Ranger-Safari",

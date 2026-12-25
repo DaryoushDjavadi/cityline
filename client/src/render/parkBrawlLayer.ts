@@ -173,11 +173,33 @@ export class ParkBrawlLayer {
   private readonly badgeMat = new THREE.SpriteMaterial({ map: makeBrawlBadgeTexture(), transparent: true, depthTest: false, depthWrite: false });
 
   private brawls: ActiveBrawl[] = [];
+  private hiddenBrawlId: number | null = null;
   private brawlingIds = new Set<number>();
   private nextId = 1;
   private time = 0;
   private spontaneousTimer = 190;
   private readonly projVec = new THREE.Vector3();
+
+  setHiddenBrawl(brawlId: number | null): void {
+    this.hiddenBrawlId = brawlId;
+    for (const b of this.brawls) {
+      if (b.id === this.hiddenBrawlId) continue;
+      b.group.visible = b.id !== brawlId;
+    }
+  }
+
+  getBrawl(brawlId: number): ParkBrawlInfo | null {
+    const b = this.brawls.find((entry) => entry.id === brawlId);
+    if (!b) return null;
+    return {
+      id: b.id,
+      x: b.x,
+      z: b.z,
+      participantIds: b.fighters.map((f) => f.walkerId),
+      policeDispatched: b.policeDispatched,
+      policeArrived: b.policeArrived,
+    };
+  }
 
   isBrawling(walkerId: number): boolean {
     return this.brawlingIds.has(walkerId);

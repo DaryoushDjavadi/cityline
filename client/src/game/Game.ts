@@ -232,6 +232,8 @@ import {
   itemPrice,
   seaSpots,
   waterCellAt,
+  clampSeaTarget,
+  parseBrawlSnapshot,
   type SeaOp,
   DAY_TICKS,
   RANKS,
@@ -937,6 +939,11 @@ export class Game {
       flash: (text) => this.flash(text),
       togglePan: () => this.setPanMode(!this.panMode),
       toggleOrbit: () => this.setOrbitMode(!this.orbitMode),
+      isMulti: () => this.mode === "multi" && Boolean(this.socket?.connected),
+      localPlayer: () => ({ id: this.playerId, name: this.myName() }),
+      brawlJoin: (payload) => this.socket?.emit("brawlJoin", payload),
+      brawlAction: (action) => this.socket?.emit("brawlAction", { action }),
+      brawlLeave: () => this.socket?.emit("brawlLeave"),
     });
     bindAudioControls();
     this.bindInput();
@@ -2538,7 +2545,8 @@ export class Game {
       if (this.cityMove.id === event.pointerId) this.cityMoveTo(event);
       return;
     }
-    if (this.tapDownAt && this.tapDownAt.id === event.pointerId && Math.hypot(event.clientX - this.tapDownAt.x, event.clientY - this.tapDownAt.y) >= 12) this.tapMovedFar = true;
+    const tapSlop = event.pointerType === "touch" || event.pointerType === "pen" ? 20 : 12;
+    if (this.tapDownAt && this.tapDownAt.id === event.pointerId && Math.hypot(event.clientX - this.tapDownAt.x, event.clientY - this.tapDownAt.y) >= tapSlop) this.tapMovedFar = true;
     if (this.twoFinger.active && this.pointers.size >= 2) {
       this.clearWalkHold();
       this.movePinch();
@@ -2649,7 +2657,9 @@ export class Game {
       this.anchor = null;
       return;
     }
-    if (event.button === 0 && !dragged && this.tool === "inspect" && this.seaTap(event)) {
+    if (event.button === 0 && !dragged && (this.tool === "inspect" || this.seaPanel.selected >= 0) && this.seaTap(event)) {
+      this.cancelStroke(false);
+      this.building = false;
       this.anchor = null;
       return;
     }
@@ -3451,6 +3461,9 @@ export class Game {
       if (message) this.receiveChat(message, false);
     });
     socket.on("peer", (payload: unknown) => this.receivePeer(payload));
+    socket.on("brawlState", (payload: unknown) => {
+      this.parkView.receiveNetBrawl(payload ? parseBrawlSnapshot(payload) : null);
+    });
     socket.on("cursor", (payload: unknown) => {
       const cursor = parseCursor(payload);
       if (!cursor || cursor.playerId === this.playerId) return;
@@ -3502,6 +3515,7 @@ export class Game {
     this.hud.setPeerDoing([]);
     this.view.setPeers([]);
     this.parkView.setPeers([], { id: "", name: this.hud.playerName(), slot: 0 });
+    this.parkView.receiveNetBrawl(null);
     this.lastRideId = -2;
     this.lastRideSeat = -2;
     this.parkView.setPeerActivity([]);
@@ -6170,6 +6184,7 @@ export class Game {
     const id = this.seaLayer.pickBoat(this.camera.camera, event.clientX, event.clientY, rect, touch ? 64 : 44);
     if (id >= 0) {
       playSfx("click");
+      if (this.tool !== "inspect") this.setTool("inspect");
       this.hud.hideInspect();
       this.focus = null;
       this.seaPanel.show(id);
@@ -6183,8 +6198,9 @@ export class Game {
     const ray = new THREE.Raycaster();
     ray.setFromCamera(ndc, this.camera.camera);
     const hit = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0.22), new THREE.Vector3());
-    if (!hit || waterCellAt(this.city, hit.x, hit.z) < 0) {
-      // land: let go of the boat and inspect normally
+    const seaTarget = hit ? clampSeaTarget(this.city, hit.x, hit.z) : null;
+    if (!seaTarget) {
+      // Real tap on land inside the map: let go of the boat and inspect normally
       this.seaPanel.hide();
       return false;
     }
@@ -6200,7 +6216,13 @@ export class Game {
       this.flash(REASONS.sea_diving!);
       return true;
     }
-    if (this.seaOp({ op: "move", boat: boat.id, x: hit.x, z: hit.z }).ok) playSfx("toggle");
+    if (this.seaOp({ op: "move", boat: boat.id, x: seaTarget.x, z: seaTarget.z }).ok) {
+      playSfx("toggle");
+      this.seaLayer.sonar(seaTarget.x, seaTarget.z);
+      if (gameSpeed() === 0) {
+        this.flash("Zeit ist pausiert – starte die Zeit, damit das Boot losfährt.");
+      }
+    }
     return true;
   }
 

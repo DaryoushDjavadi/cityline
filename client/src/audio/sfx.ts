@@ -10,7 +10,9 @@ export type Cue =
   /** 0.137: a car that found no parking spot honks (short double beep). */
   | "honk"
   /** 0.174: Wasserrafting splashdown after a drop. */
-  | "splash";
+  | "splash"
+  /** 0.177: Park-Prügelei punch, heavy punch, block, dodge whoosh & boxing bell. */
+  | "punch" | "heavyPunch" | "block" | "whoosh" | "bell";
 
 /** 0.137: coaster sound input (see CoasterLayer.soundSample); speed = game speed (0 = paused → silent). */
 export interface RideAudio {
