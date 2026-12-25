@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.194.0",
+    at: "25. Dez 2026, 16:41 Uhr",
+    title: "Erlebnispark-Tiefe & RCT3-Feinschliff",
+    items: [
+      "Parkwertung: Überblick mit Wertung, Sauberkeit, Stimmung & Gewinn sowie Top-Gäste-Gedanken mit Besucherzahl – Antippen zeigt den Ort",
+      "Attraktions-Inspector: RCT3-Trio Nervenkitzel / Intensität / Übelkeit mit Einordnung, dazu Fahrgäste, Auslastung & Umsatz pro Tag",
+      "Park-Leben: Gäste tragen nach dem Kauf Pommes oder Getränk in der Hand (eine Instanz-Zeichenrunde)",
+      "Handy: Park-Kopfleiste, Bauleiste, Inspector & Feedback-Tafel mit Touch-Zielen ab 44 px",
+    ],
+  },
+  {
     version: "0.193.0",
     at: "25. Dez 2026, 16:28 Uhr",
     title: "Performance-, Mobile- & Logik-Feinschliff",

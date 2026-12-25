@@ -86,6 +86,7 @@ import {
   itemSize,
   occupancy,
   parkFeedback,
+  guestThoughtLines,
   feedbackDetail,
   fbGoLabel,
   parkRating,
@@ -3290,6 +3291,32 @@ export class ParkView {
     if (this.goalsOpen) this.renderGoals(zoo, rating);
   }
 
+  /** 0.194: compact overview strip (Wertung · Sauberkeit · Stimmung · Gewinn) and the aggregated guest thoughts. */
+  private thoughtsBlock(zoo: ZooState, rating: NonNullable<ReturnType<typeof parkRating>>): string {
+    const clean = rating.stars.parts.find((part) => part.key === "clean")?.value ?? 0;
+    const mood = Math.round(zoo.satisfaction);
+    const profit = Math.round(zoo.income * PER_DAY) - Math.round(zoo.cost * PER_DAY);
+    const kpi = (label: string, value: string, tone = "") => `<div class="gl-kpi ${tone}"><small>${label}</small><b>${value}</b></div>`;
+    const strip = `<div class="gl-kpis" aria-label="Park-Überblick">
+        ${kpi("Wertung", `${rating.stars.score} / 100`)}
+        ${kpi("Sauberkeit", `${clean}`, clean < 40 ? "bad" : clean >= 70 ? "good" : "")}
+        ${kpi("Stimmung", `${mood} %`, mood < 40 && zoo.visitors > 0 ? "bad" : mood >= 70 ? "good" : "")}
+        ${kpi("Gewinn / Tag", `${euro.format(profit)} €`, profit < 0 ? "bad" : "good")}
+      </div>`;
+    const report = parkFeedback(zoo);
+    if (!report || report.visitors <= 0) return `${strip}<h4>Gäste-Gedanken</h4><p class="gl-none">Noch keine Gäste im Park – ihre Gedanken erscheinen hier, sobald Besucher kommen.</p>`;
+    const attr = (value: string) => value.replace(/"/g, "&quot;");
+    const lines = guestThoughtLines(report, 6);
+    const items = lines.map((line) => {
+      const go = line.target
+        ? ` data-act="fb-go" data-kind="${line.target.kind}" data-tile="${line.target.tile}"${line.target.id !== undefined ? ` data-id="${line.target.id}"` : ""} data-label="${attr(line.target.label)}" title="${attr(line.target.label)} zeigen"`
+        : " disabled";
+      return `<li class="${line.category}"><button type="button" class="gl-th"${go}><span class="gl-th-ic">${fbIcon(line.icon, 20)}</span><span class="gl-th-t">„${line.text}“<small>${FB_CATEGORY_NAME[line.category]}</small></span><i class="gl-th-n" title="${line.count} Besucher">${line.count}</i></button></li>`;
+    }).join("");
+    return `${strip}<h4>Gäste-Gedanken <small>${report.visitors} Besucher</small></h4>
+      <ul class="gl-thoughts">${items || `<li class="gl-none">Gerade keine besonderen Gedanken.</li>`}</ul>`;
+  }
+
   private renderGoals(zoo: ZooState, known?: NonNullable<ReturnType<typeof parkRating>>): void {
     const rating = known ?? parkRating(zoo);
     if (!rating) return;
@@ -3311,6 +3338,7 @@ export class ParkView {
       <div class="fb-head"><h3>${fbIcon("star", 20)} Parkwertung</h3><button type="button" class="fb-x" data-act="goals" aria-label="Schließen">×</button></div>
       <div class="fb-body gl-body">
         <div class="gl-score"><span class="gl-big">${starRow(rating.stars.stars, 30)}</span><b>${stars} von 5</b><small>Wertung ${rating.stars.score} / 100</small></div>
+        ${this.thoughtsBlock(zoo, rating)}
         <ul class="gl-parts">${parts}</ul>
         <p class="gl-tip">Am meisten fehlt: <b>${weak.name}</b>. ${weak.tip}</p>
         <h4>Ziele und Prämien</h4>

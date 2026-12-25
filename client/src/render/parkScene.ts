@@ -136,6 +136,9 @@ const VISITOR_CAP = 160;
 /** 0.159: Parkschild balloon palette (signal red, marquee gold, turquoise, park green, warm cream). */
 const BALLOON_COLORS = [0xe03b2d, 0xf5b93d, 0x2ab0a8, 0x2e9458, 0xfaf0d7] as const;
 const BALLOON_UP = new THREE.Vector3(0, 1, 0);
+/** 0.194: snack colours (fries gold, waffle) and drink colours (turquoise, signal red). */
+const SNACK_COLORS = [0xf2b632, 0xd99e4c] as const;
+const DRINK_COLORS = [0x2ab0a8, 0xc9382d] as const;
 
 /** Plump glossy RCT3-style balloon with tied knot at y = 0 (classic ~38 cm fairground helium proportion). */
 function balloonGeometry(): THREE.BufferGeometry {
@@ -343,6 +346,8 @@ export class ParkScene {
   /** 0.159: RCT3-style visitor balloons (2 instanced draw calls: glossy body + taut string). */
   private readonly balloons: THREE.InstancedMesh;
   private readonly balloonStrings: THREE.InstancedMesh;
+  /** 0.194: snacks in visitors' hands (food cone / drink cup), one instanced draw call. */
+  private readonly snacks: THREE.InstancedMesh;
   private readonly balloonDir = new THREE.Vector3();
   private readonly balloonQuat = new THREE.Quaternion();
   private readonly ghost: THREE.InstancedMesh;
@@ -561,6 +566,13 @@ export class ParkScene {
     this.balloonStrings.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(VISITOR_CAP * 3), 3);
     this.balloonStrings.visible = false;
     this.scene.add(this.balloons, this.balloonStrings);
+    // 0.194: a small cup with a snack on top; instance colour tints the snack (food warm, drink cool).
+    const snackGeo = new THREE.CylinderGeometry(0.075, 0.055, 0.2, 7);
+    snackGeo.translate(0, 0.1, 0);
+    this.snacks = instanced(snackGeo, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6 }), VISITOR_CAP, false);
+    this.snacks.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(VISITOR_CAP * 3), 3);
+    this.snacks.visible = false;
+    this.scene.add(this.snacks);
 
     const ghostGeo = new THREE.BoxGeometry(PARK_TILE * 0.94, 0.12, PARK_TILE * 0.94);
     ghostGeo.translate(0, 0.12, 0);
@@ -2053,6 +2065,7 @@ export class ParkScene {
     const used = this.walkerUsed;
     used.clear();
     let balloonCount = 0;
+    let snackCount = 0;
     const player = this.walking ? this.camera.position : null;
     // Rebuild the avoidance hash from last frame's smoothed poses; forget visitors who left.
     this.avoidGrid.clear();
@@ -2145,6 +2158,20 @@ export class ParkScene {
         balloonCount += 1;
       }
 
+      // 0.194: visitors who bought food or a drink carry it in the free (left) hand.
+      if (walker.snack !== undefined && snackCount < VISITOR_CAP && walker.state !== "queue") {
+        const heading = at.heading + lookSway;
+        const leftX = -Math.cos(heading) * 0.27 * wHeight * wWidth;
+        const leftZ = Math.sin(heading) * 0.27 * wHeight * wWidth;
+        this.dummy.position.set(at.x + leftX, (walker.state === "sit" ? 0.5 : 0.74 + bob) * wHeight, at.z + leftZ);
+        this.dummy.rotation.set(0, heading, 0);
+        this.dummy.scale.set(wHeight, wHeight, wHeight);
+        this.dummy.updateMatrix();
+        this.snacks.setMatrixAt(snackCount, this.dummy.matrix);
+        this.snacks.setColorAt(snackCount, this.color.setHex(walker.snack === 0 ? SNACK_COLORS[wSeed % 2]! : DRINK_COLORS[(wSeed >> 3) % 2]!));
+        snackCount += 1;
+      }
+
       this.dummy.position.set(at.x, walker.state === "sit" ? 0.0 : 0.08 + bob, at.z);
       this.dummy.rotation.set(0, at.heading + lookSway, -at.turn);
       this.dummy.scale.set(wHeight * wWidth, wHeight, wHeight * wWidth);
@@ -2201,6 +2228,12 @@ export class ParkScene {
       meshes.head.setMatrixAt(n, this.dummy.matrix);
       meshes.head.setColorAt(n, this.color.setHex(0xffffff));
       used.set(pose, n + 1);
+    }
+    this.snacks.count = snackCount;
+    this.snacks.visible = snackCount > 0;
+    if (snackCount > 0) {
+      this.snacks.instanceMatrix.needsUpdate = true;
+      if (this.snacks.instanceColor) this.snacks.instanceColor.needsUpdate = true;
     }
     this.balloons.count = balloonCount;
     this.balloons.visible = balloonCount > 0;
@@ -2704,6 +2737,9 @@ export class ParkScene {
     this.balloonStrings.geometry.dispose();
     (this.balloonStrings.material as THREE.Material).dispose();
     this.balloonStrings.dispose();
+    this.snacks.geometry.dispose();
+    (this.snacks.material as THREE.Material).dispose();
+    this.snacks.dispose();
     this.nightLights.dispose();
     this.zoo.dispose();
     this.fx.dispose();

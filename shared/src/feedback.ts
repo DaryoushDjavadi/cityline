@@ -279,6 +279,26 @@ export function parkFeedback(zoo: ZooState): FbReport | null {
   return { visitors, comments: comments.slice(0, 48), topics, counts };
 }
 
+/** 0.194: one aggregated guest thought for the park overview (RCT3 "guest thoughts" list). */
+export interface GuestThoughtLine {
+  topic: string;
+  category: FbCategory;
+  icon: string;
+  /** A guest sentence, e.g. "Ich habe Hunger, aber nirgends gibt es etwas zu essen." */
+  text: string;
+  /** Visitors who share this thought. */
+  count: number;
+  target: FbTarget | null;
+}
+
+/** Top guest thoughts, strongest first: the board's topics with a matching guest sentence. */
+export function guestThoughtLines(report: FbReport, limit = 6): GuestThoughtLine[] {
+  return report.topics.slice(0, limit).map((topic) => {
+    const said = report.comments.find((entry) => entry.topic === topic.topic && entry.category === topic.category);
+    return { topic: topic.topic, category: topic.category, icon: topic.icon, text: said?.text ?? topic.title, count: topic.count, target: topic.target };
+  });
+}
+
 /** Label for the deliberate “show me this place” button in a comment’s detail. */
 export function fbGoLabel(target: FbTarget): string {
   if (target.kind === "habitat") return "Gehege zeigen";

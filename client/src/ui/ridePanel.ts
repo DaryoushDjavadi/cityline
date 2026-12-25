@@ -44,6 +44,9 @@ import {
   pieceSteel,
   pieceProblem as rulesProblem,
   parkReport,
+  RIDE_CAP,
+  SEATS,
+  rideSeats,
   priceMood,
   rideFair,
   standPrice,
@@ -59,6 +62,7 @@ import {
   type StandKind,
   type ZooOp,
   type FlatRide,
+  type RideStat,
   type ZooState,
 } from "../../../shared/src/index.ts";
 import { drawn, toolIcon } from "./icons.ts";
@@ -128,6 +132,25 @@ export const PIECE_WHY: Record<string, string> = {
 function setHtml(el: HTMLElement, html: string): void {
   // 0.137: keeps scroll positions and waits while a strip is being scrolled.
   setStableHtml(el, html, drawn);
+}
+
+/** 0.194: RCT3 rating trio (Nervenkitzel / Intensität / Übelkeit) with a short verdict. */
+function rideVerdict(excitement: number, intensity: number, nausea: number): { text: string; tone: string } {
+  if (excitement <= 0) return { text: "Noch keine Bewertung.", tone: "" };
+  if (nausea >= 7) return { text: "Vielen Gästen wird übel – sanftere Kurven oder weniger Drehungen helfen.", tone: "bad" };
+  if (intensity >= 8.5) return { text: "Extrem intensiv – nur für Mutige, Familien bleiben eher weg.", tone: "warn" };
+  if (excitement < 3) return { text: "Etwas zahm – mehr Tempo, Höhe oder Kurven steigern den Nervenkitzel.", tone: "warn" };
+  if (excitement >= 6 && nausea < 5) return { text: "Publikumsliebling: viel Nervenkitzel und gut verträglich.", tone: "good" };
+  if (intensity >= 7) return { text: "Intensiv, aber für die meisten Gäste gut machbar.", tone: "" };
+  return { text: "Solide Fahrt für die meisten Gäste.", tone: "" };
+}
+
+function ratingTrio(excitement: number, intensity: number, nausea: number): string {
+  const card = (label: string, value: number, cls: string) =>
+    `<div class="rp-rcard ${cls}"><small>${label}</small><b>${value.toFixed(1)}</b><i><span style="width:${Math.min(100, value * 10)}%"></span></i><em>${level(value)}</em></div>`;
+  const verdict = rideVerdict(excitement, intensity, nausea);
+  return `<div class="rp-rcards">${card("Nervenkitzel", excitement, "exc")}${card("Intensität", intensity, "int")}${card("Übelkeit", nausea, "nau")}</div>
+    <p class="rp-verdict ${verdict.tone}">${verdict.text}</p>`;
 }
 
 function level(value: number): string {
@@ -635,6 +658,15 @@ export class RidePanel {
     }
   }
 
+  /** 0.194: riders per step against what the ride can carry (same capacity the economy uses). */
+  private loadText(ride: object, live: RideStat | undefined, open: boolean): string {
+    if (!open) return "geschlossen";
+    if (!live) return "–";
+    const cap = (RIDE_CAP * rideSeats(ride as { cars?: number })) / SEATS;
+    if (!(cap > 0)) return "–";
+    return `${Math.max(0, Math.min(100, Math.round((live.riders / cap) * 100)))} %`;
+  }
+
   private priceBlock(price: number, fair: number, label: string): string {
     const mood = priceMood(price, fair);
     return `
@@ -681,16 +713,16 @@ export class RidePanel {
     const waitTxt = (coaster.queue?.length ?? 0) > 0
       ? (waitSec >= 60 ? `${Math.floor(waitSec / 60)}m ${waitSec % 60}s` : `${waitSec} s`)
       : "–";
-    const rateCard = (label: string, value: number, cls: string) =>
-      `<div class="rp-rcard ${cls}"><small>${label}</small><b>${value.toFixed(1)}</b><i><span style="width:${Math.min(100, value * 10)}%"></span></i><em>${level(value)}</em></div>`;
     const ratings = stats
-      ? `<div class="rp-rcards">${rateCard("Erregung", stats.excitement, "exc")}${rateCard("Intensität", stats.intensity, "int")}${rateCard("Übelkeit", stats.nausea, "nau")}</div>
+      ? `${ratingTrio(stats.excitement, stats.intensity, stats.nausea)}
          <div class="rp-kpis">
            <div class="rp-kpi"><small>Max. Tempo</small><b>${stats.maxKmh} km/h</b></div>
            <div class="rp-kpi"><small>Streckenlänge</small><b>${stats.length} m</b></div>
            <div class="rp-kpi"><small>Max. Höhe</small><b>${euro2.format(stats.maxHeight)} m</b></div>
            <div class="rp-kpi"><small>Wartezeit · Gäste</small><b>${waitTxt} · ${live?.queue ?? 0}</b></div>
-           <div class="rp-kpi"><small>Einnahmen</small><b>${euro.format(Math.round(coaster.revenue))} €</b></div>
+           <div class="rp-kpi"><small>Fahrgäste</small><b>${euro.format(Math.round(coaster.riders))}${live ? ` · ${euro.format(Math.round(live.riders * PER_DAY))}/Tag` : ""}</b></div>
+           <div class="rp-kpi"><small>Auslastung</small><b>${this.loadText(coaster, live, state === "open")}</b></div>
+           <div class="rp-kpi"><small>Einnahmen</small><b>${euro.format(Math.round(coaster.revenue))} €${live ? ` · ${euro.format(Math.round(live.revenue * PER_DAY))} €/Tag` : ""}</b></div>
            <div class="rp-kpi"><small>Unterhalt / Tag</small><b>${euro.format(upkeepDay)} €</b></div>
          </div>`
       : `<p class="zoo-empty rp-norate">${layout.closed ? "Noch keine Bewertung — starte eine Testfahrt für die RCT-Kennzahlen." : "Erst den Rundkurs zur Station schließen, dann Testfahrt starten."}</p>`;
@@ -818,9 +850,7 @@ export class RidePanel {
     const report = parkReport(zoo);
     const live = report?.economy.rides.find((entry) => entry.id === flat.id);
     const state = flat.state === "open" || flat.state === "test" ? "open" : "closed";
-    const bar = (label: string, value: number, cls: string) =>
-      `<div class="zoo-bar rp-bar ${cls}"><span>${label}</span><i><b style="width:${Math.min(100, value * 10)}%"></b></i><em>${value.toFixed(1)}</em><small>${level(value)}</small></div>`;
-    const ratings = `${bar("Aufregung", flat.excitement, "exc")}${bar("Intensität", flat.intensity, "int")}${bar("Übelkeit", flat.nausea, "nau")}`;
+    const ratings = ratingTrio(flat.excitement, flat.intensity, flat.nausea);
     const moods = this.recent(`c${flat.id}`);
     const feedback = state === "open"
       ? `<p class="rp-feedback">Letzte Minute: ${moods.moods.thrilled ? `🤩 ${moods.moods.thrilled} ` : ""}${moods.moods.happy ? `😀 ${moods.moods.happy} ` : ""}${moods.moods.queasy ? `🤢 ${moods.moods.queasy} ` : ""}${moods.refused ? `💸 ${moods.refused}× „Zu teuer“` : ""}${moods.buys + moods.refused === 0 ? "noch keine Fahrgäste" : ""}</p>`
@@ -833,8 +863,8 @@ export class RidePanel {
       <p class="zoo-blurb">${info.blurb}</p>
       <label class="rp-field"><span>Name am Schild</span><input class="rp-name" type="text" maxlength="24" value="${flat.name.replace(/&/g, "&amp;").replace(/"/g, "&quot;")}" data-act="flat-name" autocomplete="off" aria-label="Name des Geschäfts"></label>
       <div class="rp-states">
-        ${stateBtn("closed", "⛔ Geschlossen")}
-        ${stateBtn("open", "✅ Geöffnet", "Besucher dürfen mitfahren")}
+        ${stateBtn("closed", "Geschlossen")}
+        ${stateBtn("open", "Geöffnet", "Besucher dürfen mitfahren")}
       </div>
       <h3 class="zoo-h3">Bewertung</h3>${ratings}
       ${this.priceBlock(flat.price, rideFair(flat.excitement), "Ticketpreis")}
@@ -842,6 +872,7 @@ export class RidePanel {
       <div class="zoo-chips">
         <div class="zoo-chip"><small>Fahrgäste</small><b>${euro.format(Math.round(flat.riders))}${live ? ` · ${euro.format(Math.round(live.riders * PER_DAY))}/Tag` : ""}</b></div>
         <div class="zoo-chip"><small>Einnahmen</small><b>${euro.format(Math.round(flat.revenue))} €${live ? ` · ${euro.format(Math.round(live.revenue * PER_DAY))} €/Tag` : ""}</b></div>
+        <div class="zoo-chip"><small>Auslastung</small><b>${this.loadText(flat, live, state === "open")}</b></div>
       </div>${feedback}
       ${this.careBlock(flat)}
       <div class="zoo-actions small"><button type="button" data-act="turn" title="Fahrgeschäft um 90° drehen">↻ Drehen</button><button type="button" data-act="move" title="Fahrgeschäft an einen anderen Platz stellen (kostenlos)">⇄ Verschieben</button><button type="button" data-act="delete" class="${this.confirmDelete ? "rp-danger" : ""}">${this.confirmDelete ? `Wirklich abreißen? (+${euro.format(refund)} €)` : "🧹 Abreißen"}</button></div>`);

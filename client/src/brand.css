@@ -4375,3 +4375,8 @@ body[data-mine="on"] :is(#dock, #rail, #toggle-rail, #zoom-rail, #inspector, #se
   .mine-blast-btn { padding: 8px 12px; }
   .mine-blast-label { font-size: 12.5px; }
 }
+
+/* 0.194: Park-Menüknopf und „Streit testen“ auf dem Handy als 44-px-Touch-Ziel */
+@media (max-width: 520px) {
+  #park-view .pk-brawl-btn { min-height: 44px; }
+}
