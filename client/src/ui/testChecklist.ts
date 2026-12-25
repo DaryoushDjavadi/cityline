@@ -1,4 +1,4 @@
-/** 0.200: In-game "Test-Checkliste" tab inside #notes with localStorage persistence & automatic bot feedback webhook. */
+/** 0.200 / 0.202: In-game "Test-Checkliste" tab inside #notes with server-synced status & bot feedback webhook. */
 
 import { apiUrl } from "../game/serverUrl.ts";
 
@@ -11,16 +11,66 @@ export interface ChecklistFeature {
 
 export interface ChecklistEntryState {
   tested: boolean;
+  submitted?: boolean;
   note: string;
+  playerName?: string;
   sentAt?: string;
   forwarded?: boolean;
 }
 
-export type ChecklistFilter = "all" | "open" | "tested";
+export type ChecklistFilter = "open" | "tested" | "all";
 
 export const CHECKLIST_STORAGE_KEY = "cityline-test-checklist-v1";
 
 export const CHECKLIST_FEATURES: ChecklistFeature[] = [
+  {
+    id: "expressive-avatars-0202",
+    version: "0.202",
+    title: "Ausdrucksstarke Charaktere & Portraits",
+    desc: "Mimik (Freundlich/Grinsen/Schmunzeln), Sommersprossen & Bärte, neue Frisuren, Outfits, Accessoires & 3/4-Studio-Portraits.",
+  },
+  {
+    id: "parachute-fp-0202",
+    version: "0.202",
+    title: "Fallschirm in First-Person (iPhone & PC)",
+    desc: "Bunte Kappe oben, Leinen seitlich und beide Hände an den Steuergriffen sofort im Bild — auch auf 375×812.",
+  },
+  {
+    id: "auto-accidents-0201",
+    version: "0.201",
+    title: "Automatische Unfälle & Einsatzkräfte",
+    desc: "Kein Unfall-Button mehr; gelegentliche Unfälle lösen sich selbst auf, Polizei & Einsatzkräfte räumen sichtbar schneller.",
+  },
+  {
+    id: "overlay-longpress-0201",
+    version: "0.201",
+    title: "Long-Press-Overlay-Menü",
+    desc: "Langes Gedrückthalten auf dem Overlay-Button klappt alle Modi als Icon-Auswahl nach oben auf (Handy & PC).",
+  },
+  {
+    id: "mobile-build-preview-0201",
+    version: "0.201",
+    title: "3D-Bauvorschau auf Handy",
+    desc: "Geistervorschau inkl. Feld-Markierung & Ausrichtungs-Pfeil bleibt im Baumodus immer klar sichtbar.",
+  },
+  {
+    id: "parking-no-clip-0201",
+    version: "0.201",
+    title: "Parkplätze ohne Clipping",
+    desc: "Kein Z-Fighting der Asphaltflächen und kein Hineinragen geparkter Autos in Schranke oder Häuschen.",
+  },
+  {
+    id: "flight-hud-parachute-0201",
+    version: "0.201",
+    title: "Flug-HUD ohne Überlagerungen",
+    desc: "Stadt-Topbar und Aufträge überlagern im Flug- oder Fahrzeugmodus keine Flieger-Buttons mehr.",
+  },
+  {
+    id: "coaster-tabs-0201",
+    version: "0.201",
+    title: "Achterbahn-Tabs „+ Selbst bauen / Vorgefertigt“",
+    desc: "Klare Trennung zwischen eigenem Streckenbau (+-Badge) und vorgefertigten Bauplänen; kompakter Streit-Button.",
+  },
   {
     id: "building-rotate",
     version: "0.200",
@@ -97,6 +147,13 @@ export const CHECKLIST_FEATURES: ChecklistFeature[] = [
 
 type StoredMap = Record<string, ChecklistEntryState>;
 
+interface ServerStatusItem {
+  tested?: boolean;
+  submitted?: boolean;
+  playerName?: string;
+  updatedAt?: string;
+}
+
 function loadState(): StoredMap {
   try {
     const raw = localStorage.getItem(CHECKLIST_STORAGE_KEY);
@@ -108,7 +165,9 @@ function loadState(): StoredMap {
       if (!item || typeof item !== "object") continue;
       out[feat.id] = {
         tested: Boolean(item.tested),
-        note: typeof item.note === "string" ? item.note : "",
+        submitted: Boolean(item.submitted),
+        note: typeof item.note === "string" ? item.note.slice(0, 1500) : "",
+        playerName: typeof item.playerName === "string" ? item.playerName : undefined,
         sentAt: typeof item.sentAt === "string" ? item.sentAt : undefined,
         forwarded: typeof item.forwarded === "boolean" ? item.forwarded : undefined,
       };
@@ -135,24 +194,73 @@ export interface TestChecklistOptions {
 
 export function mountTestChecklist(options: TestChecklistOptions): { refresh: () => void } {
   const state: StoredMap = loadState();
-  let filter: ChecklistFilter = "all";
+  // 0.202: Default to "open" so submitted/tested items vanish immediately from the active list.
+  let filter: ChecklistFilter = "open";
   let copyNotice = "";
   let copyTimer = 0;
+  let toastNotice = "";
+  let toastTimer = 0;
+  let syncInFlight = false;
 
   const entryOf = (id: string): ChecklistEntryState => {
-    if (!state[id]) state[id] = { tested: false, note: "" };
+    if (!state[id]) state[id] = { tested: false, submitted: false, note: "" };
     return state[id]!;
   };
 
+  const isDone = (entry: ChecklistEntryState): boolean => Boolean(entry.tested || entry.submitted);
+
+  const showToast = (msg: string) => {
+    toastNotice = msg;
+    window.clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(() => {
+      toastNotice = "";
+      render();
+    }, 3200);
+  };
+
+  const syncFromServer = async () => {
+    if (syncInFlight) return;
+    syncInFlight = true;
+    try {
+      const res = await fetch(apiUrl("/api/feedback/status"), { cache: "no-store" });
+      if (!res.ok) return;
+      const data = (await res.json().catch(() => null)) as { ok?: boolean; items?: Record<string, ServerStatusItem> } | null;
+      if (!data?.ok || !data.items) return;
+      let changed = false;
+      for (const feat of CHECKLIST_FEATURES) {
+        const remote = data.items[feat.id];
+        if (!remote) continue;
+        const entry = entryOf(feat.id);
+        if ((remote.tested || remote.submitted) && (!entry.tested || !entry.submitted)) {
+          entry.tested = true;
+          entry.submitted = true;
+          entry.note = "";
+          if (remote.playerName) entry.playerName = remote.playerName;
+          if (remote.updatedAt) entry.sentAt = remote.updatedAt;
+          changed = true;
+        }
+      }
+      if (changed) {
+        saveState(state);
+        render();
+      }
+    } catch {
+      /* offline or local static preview */
+    } finally {
+      syncInFlight = false;
+    }
+  };
+
   const render = () => {
-    const testedCount = CHECKLIST_FEATURES.filter((f) => entryOf(f.id).tested).length;
+    const doneCount = CHECKLIST_FEATURES.filter((f) => isDone(entryOf(f.id))).length;
     const totalCount = CHECKLIST_FEATURES.length;
-    const pct = totalCount > 0 ? Math.round((testedCount / totalCount) * 100) : 0;
+    const openCount = totalCount - doneCount;
+    const pct = totalCount > 0 ? Math.round((doneCount / totalCount) * 100) : 0;
 
     const visible = CHECKLIST_FEATURES.filter((f) => {
-      const tested = entryOf(f.id).tested;
-      if (filter === "open") return !tested;
-      if (filter === "tested") return tested;
+      const done = isDone(entryOf(f.id));
+      if (filter === "open") return !done;
+      if (filter === "tested") return done;
       return true;
     });
 
@@ -166,7 +274,7 @@ export function mountTestChecklist(options: TestChecklistOptions): { refresh: ()
     progressWrap.className = "tcl-progress-wrap";
     const progressText = document.createElement("div");
     progressText.className = "tcl-progress-row";
-    progressText.innerHTML = `<strong class="tcl-count">${testedCount} / ${totalCount} getestet</strong><span class="tcl-pct">${pct} %</span>`;
+    progressText.innerHTML = `<strong class="tcl-count">${doneCount} / ${totalCount} erledigt</strong><span class="tcl-pct">${pct} %</span>`;
     const bar = document.createElement("div");
     bar.className = "tcl-bar";
     const fill = document.createElement("span");
@@ -183,9 +291,9 @@ export function mountTestChecklist(options: TestChecklistOptions): { refresh: ()
     filters.setAttribute("role", "tablist");
     filters.setAttribute("aria-label", "Filter");
     const filterDefs: Array<{ id: ChecklistFilter; label: string }> = [
+      { id: "open", label: `Offen (${openCount})` },
+      { id: "tested", label: `Erledigt (${doneCount})` },
       { id: "all", label: `Alle (${totalCount})` },
-      { id: "open", label: `Offen (${totalCount - testedCount})` },
-      { id: "tested", label: `Getestet (${testedCount})` },
     ];
     for (const def of filterDefs) {
       const btn = document.createElement("button");
@@ -206,10 +314,10 @@ export function mountTestChecklist(options: TestChecklistOptions): { refresh: ()
     copyBtn.textContent = copyNotice || "Alles kopieren";
     copyBtn.addEventListener("click", async () => {
       const lines = [
-        `# Cityline Test-Checkliste (${options.getAppVersion()}) — ${testedCount}/${totalCount} getestet`,
+        `# Cityline Test-Checkliste (${options.getAppVersion()}) — ${doneCount}/${totalCount} erledigt`,
         ...CHECKLIST_FEATURES.map((f) => {
           const e = entryOf(f.id);
-          const mark = e.tested ? "[x]" : "[ ]";
+          const mark = isDone(e) ? "[x]" : "[ ]";
           const notePart = e.note.trim() ? ` — ${e.note.trim()}` : "";
           return `- ${mark} ${f.title} (v${f.version})${notePart}`;
         }),
@@ -232,6 +340,14 @@ export function mountTestChecklist(options: TestChecklistOptions): { refresh: ()
     top.append(progressWrap, controls);
     options.container.append(top);
 
+    if (toastNotice) {
+      const banner = document.createElement("p");
+      banner.className = "tcl-banner";
+      banner.setAttribute("role", "status");
+      banner.textContent = toastNotice;
+      options.container.append(banner);
+    }
+
     // Feature cards
     const list = document.createElement("div");
     list.className = "tcl-list";
@@ -239,14 +355,15 @@ export function mountTestChecklist(options: TestChecklistOptions): { refresh: ()
     if (visible.length === 0) {
       const empty = document.createElement("p");
       empty.className = "tcl-empty";
-      empty.textContent = filter === "open" ? "Alle Features abgehakt — stark!" : "Noch keine Features in diesem Filter.";
+      empty.textContent = filter === "open" ? "Alle offenen Punkte sind erledigt — stark!" : "Noch keine Einträge in diesem Filter.";
       list.append(empty);
     }
 
     for (const feat of visible) {
       const entry = entryOf(feat.id);
+      const done = isDone(entry);
       const card = document.createElement("article");
-      card.className = entry.tested ? "tcl-card is-tested" : "tcl-card";
+      card.className = done ? "tcl-card is-tested" : "tcl-card";
       card.dataset.featureId = feat.id;
 
       const head = document.createElement("div");
@@ -254,15 +371,17 @@ export function mountTestChecklist(options: TestChecklistOptions): { refresh: ()
 
       const checkBtn = document.createElement("button");
       checkBtn.type = "button";
-      checkBtn.className = entry.tested ? "tcl-check checked" : "tcl-check";
+      checkBtn.className = done ? "tcl-check checked" : "tcl-check";
       checkBtn.setAttribute("role", "checkbox");
-      checkBtn.setAttribute("aria-checked", String(entry.tested));
-      checkBtn.setAttribute("aria-label", `${feat.title} als getestet markieren`);
-      checkBtn.innerHTML = entry.tested
+      checkBtn.setAttribute("aria-checked", String(done));
+      checkBtn.setAttribute("aria-label", `${feat.title} als erledigt markieren`);
+      checkBtn.innerHTML = done
         ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l4 4L19 7"/></svg>'
         : '<span class="tcl-check-box" aria-hidden="true"></span>';
       checkBtn.addEventListener("click", () => {
-        entry.tested = !entry.tested;
+        const next = !done;
+        entry.tested = next;
+        if (!next) entry.submitted = false;
         saveState(state);
         render();
       });
@@ -303,9 +422,9 @@ export function mountTestChecklist(options: TestChecklistOptions): { refresh: ()
 
       const badge = document.createElement("span");
       badge.className = "tcl-status";
-      if (entry.sentAt && entry.forwarded) {
+      if (entry.submitted || (entry.sentAt && entry.forwarded)) {
         badge.classList.add("ok");
-        badge.textContent = "Gesendet ✓";
+        badge.textContent = entry.playerName ? `Erledigt (${entry.playerName}) ✓` : "Gesendet & erledigt ✓";
       } else if (entry.sentAt) {
         badge.classList.add("local");
         badge.textContent = "Lokal gespeichert";
@@ -313,20 +432,20 @@ export function mountTestChecklist(options: TestChecklistOptions): { refresh: ()
         badge.classList.add("local");
         badge.textContent = "Lokal gespeichert";
       } else {
-        badge.textContent = "Bereit";
+        badge.textContent = "Offen";
       }
 
       const sendBtn = document.createElement("button");
       sendBtn.type = "button";
       sendBtn.className = "tcl-send-btn";
-      sendBtn.textContent = "An Bot senden";
+      sendBtn.textContent = "Abschicken";
       sendBtn.addEventListener("click", async () => {
         sendBtn.disabled = true;
         badge.className = "tcl-status sending";
         badge.textContent = "Sende …";
         const sentAt = new Date().toISOString();
-        entry.note = noteInput.value;
-        saveState(state);
+        const trimmedNote = noteInput.value.trim();
+        const playerName = options.getPlayerName();
         try {
           const response = await fetch(apiUrl("/api/feedback"), {
             method: "POST",
@@ -335,29 +454,35 @@ export function mountTestChecklist(options: TestChecklistOptions): { refresh: ()
               featureId: feat.id,
               featureTitle: feat.title,
               version: feat.version,
-              tested: entry.tested,
-              note: entry.note.trim(),
-              playerName: options.getPlayerName(),
+              tested: true,
+              submitted: true,
+              note: trimmedNote,
+              playerName,
               appVersion: options.getAppVersion(),
               sentAt,
             }),
           });
           const data = (await response.json().catch(() => null)) as { ok?: boolean; forwarded?: boolean } | null;
-          if (response.ok && data?.ok) {
-            entry.sentAt = sentAt;
-            entry.forwarded = Boolean(data.forwarded);
-            saveState(state);
-            badge.className = data.forwarded ? "tcl-status ok" : "tcl-status local";
-            badge.textContent = data.forwarded ? "Gesendet ✓" : "Lokal gespeichert";
-          } else {
-            badge.className = "tcl-status local";
-            badge.textContent = "Lokal gespeichert";
-          }
+          entry.tested = true;
+          entry.submitted = true;
+          entry.note = "";
+          entry.playerName = playerName || entry.playerName;
+          entry.sentAt = sentAt;
+          entry.forwarded = Boolean(response.ok && data?.ok && data?.forwarded);
+          saveState(state);
+          showToast(`„${feat.title}“ abgeschickt & erledigt ✓`);
+          render();
+          void syncFromServer();
         } catch {
-          badge.className = "tcl-status local";
-          badge.textContent = "Lokal gespeichert";
-        } finally {
-          sendBtn.disabled = false;
+          entry.tested = true;
+          entry.submitted = true;
+          entry.note = "";
+          entry.playerName = playerName || entry.playerName;
+          entry.sentAt = sentAt;
+          entry.forwarded = false;
+          saveState(state);
+          showToast(`„${feat.title}“ lokal als erledigt gespeichert`);
+          render();
         }
       });
 
@@ -370,5 +495,11 @@ export function mountTestChecklist(options: TestChecklistOptions): { refresh: ()
   };
 
   render();
-  return { refresh: render };
+  void syncFromServer();
+  return {
+    refresh: () => {
+      render();
+      void syncFromServer();
+    },
+  };
 }

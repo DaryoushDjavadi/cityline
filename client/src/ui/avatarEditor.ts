@@ -1,8 +1,11 @@
-/** 0.197: Parkschild-styled modular Low-Poly Character Editor (mobile-first for iPhone 11 375x812). */
+/** 0.197 / 0.202: Parkschild-styled modular expressive Character Editor (mobile-first for iPhone 11 375x812). */
 
 import { AvatarPreviewStage } from "../render/avatarBuilder.ts";
 import {
   AVATAR_ACCESSORIES,
+  AVATAR_BACKDROPS,
+  AVATAR_EXPRESSIONS,
+  AVATAR_FACIAL_DETAILS,
   AVATAR_HAIR_COLORS,
   AVATAR_HAIR_STYLES,
   AVATAR_PANTS_COLORS,
@@ -61,7 +64,7 @@ export class AvatarEditor {
           <span class="av-drag-hint">Zum Drehen ziehen</span>
         </div>
         <div class="av-tabs" role="tablist">
-          <button type="button" role="tab" class="av-tab on" data-av-tab="head" aria-selected="true">Kopf &amp; Haare</button>
+          <button type="button" role="tab" class="av-tab on" data-av-tab="head" aria-selected="true">Gesicht &amp; Haare</button>
           <button type="button" role="tab" class="av-tab" data-av-tab="outfit" aria-selected="false">Kleidung</button>
           <button type="button" role="tab" class="av-tab" data-av-tab="extras" aria-selected="false">Extras</button>
         </div>
@@ -116,8 +119,8 @@ export class AvatarEditor {
     this.updateTabs();
     this.renderOptions();
     this.stage = new AvatarPreviewStage(this.stageHost, this.config);
-    requestAnimationFrame(() => this.stage?.resize());
     window.addEventListener("resize", this.onResize);
+    requestAnimationFrame(() => this.stage?.resize());
   }
 
   isOpen(): boolean {
@@ -216,6 +219,8 @@ export class AvatarEditor {
 
     if (this.tab === "head") {
       nodes.push(
+        makePillGroup("Ausdruck", AVATAR_EXPRESSIONS, cfg.expression, (id) => { cfg.expression = id; }),
+        makePillGroup("Gesichtsdetail", AVATAR_FACIAL_DETAILS, cfg.facialDetail, (id) => { cfg.facialDetail = id; }),
         makeSwatchGroup("Hautton", AVATAR_SKINS, cfg.skin, (i) => { cfg.skin = i; }),
         makePillGroup("Frisur", AVATAR_HAIR_STYLES, cfg.hairStyle, (id) => { cfg.hairStyle = id; }),
         makeSwatchGroup("Haarfarbe", AVATAR_HAIR_COLORS, cfg.hairColor, (i) => { cfg.hairColor = i; }),
@@ -229,6 +234,7 @@ export class AvatarEditor {
     } else {
       nodes.push(
         makePillGroup("Accessoire", AVATAR_ACCESSORIES, cfg.accessory, (id) => { cfg.accessory = id; }),
+        makeSwatchGroup("Portrait-Hintergrund", AVATAR_BACKDROPS, cfg.backdrop, (i) => { cfg.backdrop = i; }),
       );
     }
 
