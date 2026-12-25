@@ -28,6 +28,13 @@ export interface RideAudio {
   speed: number;
 }
 
+/** 0.184: continuous player-flown airplane engine sound (null when not flying). */
+export interface PlaneAudio {
+  throttle: number;
+  speed: number;
+  jet: boolean;
+}
+
 export interface AudioScene {
   /** 0 = street level … 1 = far overview. */
   zoom: number;
@@ -47,6 +54,7 @@ export interface AudioScene {
 
 interface EngineApi {
   ride: (sample: RideAudio | null) => void;
+  plane: (sample: PlaneAudio | null) => void;
   apply: (settings: AudioSettings) => void;
   cue: (cue: Cue) => void;
   scene: (scene: AudioScene) => void;
@@ -108,6 +116,14 @@ export function updateRideAudio(sample: RideAudio | null): void {
   engine?.ride(sample);
 }
 
+let planeSilent = true;
+export function updatePlaneAudio(sample: PlaneAudio | null): void {
+  if (settings.muted) sample = null;
+  if (!sample && planeSilent) return;
+  planeSilent = !sample;
+  engine?.plane(sample);
+}
+
 export function updateAudioScene(scene: AudioScene): void {
   lastScene = scene;
   engine?.scene(scene);
@@ -120,7 +136,13 @@ export function getAudioSettings(): AudioSettings {
 export function setAudioSettings(patch: Partial<AudioSettings>): AudioSettings {
   settings = { ...settings, ...patch };
   saveAudioSettings(settings);
-  if (engine) engine.apply(settings);
+  if (engine) {
+    engine.apply(settings);
+    if (settings.muted && !planeSilent) {
+      planeSilent = true;
+      engine.plane(null);
+    }
+  }
   else ensureEngine();
   for (const listener of listeners) listener({ ...settings });
   return { ...settings };
