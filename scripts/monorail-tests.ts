@@ -151,10 +151,10 @@ export function runMonorailTests(): void {
   if (!applyCommand(city, { type: "strip", layer: "rail", cells: [track[1]] }).ok || isRail(city, track[1])) fail("strip track");
   if ((city.rail[track[0]] & 2) !== 0 || (city.rail[track[2]] & 8) !== 0) fail("neighbours still linked");
 
-  // Save/load and wire format.
+  // Save/load and wire format (0.196: monorail paused — saveToCity cleanly strips legacy rail while wire format stays intact).
   const copy = saveToCity(cityToSave(city, "rail"));
   if (!copy) fail("save");
-  for (let index = 0; index < city.rail.length; index += 1) if (copy.rail[index] !== city.rail[index]) fail("rail not saved");
+  if (copy.rail.some((value) => value !== 0)) fail("paused monorail should strip rail on load");
   const packed = packCells(city);
   const mirror = flat();
   writeCity(mirror, packed, buildMeta(city));
@@ -188,9 +188,9 @@ export function runMonorailTests(): void {
   let railCells = 0;
   for (let index = 0; index < city.rail.length; index += 1) {
     if (city.rail[index] !== 0) railCells += 1;
-    if (back.rail[index] !== city.rail[index]) fail("rail lost in backup");
   }
   if (railCells === 0) fail("test city has no rail");
+  if (back.rail.some((value) => value !== 0)) fail("backup restore should strip paused monorail cleanly");
   // The write guard counts monorail cells as built substance.
   const railOnly = flat();
   if (!applyCommand(railOnly, { type: "rail", cells: row(railOnly, 5, 14, 5) }).ok) fail("rail only");

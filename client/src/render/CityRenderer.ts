@@ -4,7 +4,6 @@ import { CityFountains } from "./cityFountains.ts";
 import { CityParking } from "./cityParking.ts";
 import { buildParkingModel, modelForParking } from "./parkingModel.ts";
 import { viewClimate } from "../game/devPrefs.ts";
-import { gameClock } from "../game/gameSpeed.ts";
 import {
   CELL_SIZE,
   DIRS,
@@ -1372,7 +1371,8 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.syncBoats(city);
     this.syncOffshoreSails(city);
     this.syncNoticeBoard(city);
-    this.monorail.show(city);
+    // 0.196: Monorail & Haltestelle vorerst pausiert.
+    if (city.rail.some((v) => v !== 0)) this.monorail.show(city);
     this.rebuildGround(city);
     const stamp = this.staticSignature(city, overlays);
     this.syncAmbient(city, stamp);
@@ -2516,9 +2516,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     if (this.boats.length > 0) this.paintBoats(dt);
     if (this.offshore.length > 0) this.paintOffshoreSails();
     const dayAmt = 1 - nightAmt;
-    this.monorail.setNight(1 - dayAmt);
-    // Shared game clock (0.137: follows the game speed, paused = still), the same for every co-op player.
-    this.monorail.update(gameClock());
+    // 0.196: Monorail vorerst pausiert – keine Per-Frame-Updates ohne aktive Gleise.
     // 0.170: On low/mobile, throttle secondary ambient/background animations to every 2nd frame (2× dt keeps speed identical).
     this.animTick += 1;
     const low = this.quality.level === "low";
@@ -3105,8 +3103,8 @@ gl_Position = projectionMatrix * mvPosition;`,
   pickCar(camera: THREE.Camera, ndcX: number, ndcY: number, isTouch = false, aspect = 1): Walker | null {
     const point = this.pickPoint;
     let best: Walker | null = null;
-    // 0.162: finger-friendly hit radius on touch; distances in height-normalised screen units (aspect-corrected).
-    let bestDistance = isTouch ? 0.1 : 0.065;
+    // 0.196: tightened touch hit radius (was 0.1) so taps near bottom dock don't grab distant cars.
+    let bestDistance = isTouch ? 0.072 : 0.065;
     for (const walker of this.walkers) {
       // 0.138: parked cars stand in their bay on the Parkplatz, not on the road — pick them there.
       const bay = this.parking.bayPose(walker.id);

@@ -447,13 +447,13 @@ export class CityLife {
       `<li class="good"><span>Gewerbe & Industrie</span><b>+${money(econ.incomeParts.commercial + econ.incomeParts.industrial)}</b></li>` +
       `<li class="good"><span>Bergwerk, Farm & Holz</span><b>+${money(econ.incomeParts.resources)}</b></li>` +
       (econ.incomeParts.hubs > 0 ? `<li class="good"><span>Hafen & Flughafen</span><b>+${money(econ.incomeParts.hubs)}</b></li>` : "") +
-      (econ.incomeParts.parkAndRail > 0 ? `<li class="good"><span>Erlebnispark & Monorail</span><b>+${money(econ.incomeParts.parkAndRail)}</b></li>` : "") +
+      (econ.incomeParts.parkAndRail > 0 ? `<li class="good"><span>Erlebnispark</span><b>+${money(econ.incomeParts.parkAndRail)}</b></li>` : "") +
       (econ.incomeParts.boostBonus > 0 ? `<li class="good"><span>Wahrzeichen- & Event-Boni</span><b>+${money(econ.incomeParts.boostBonus)}</b></li>` : "") +
       (sizePct < 100 ? `<li><span>Stadtgrößen-Steuerfaktor</span><b>${sizePct} %</b></li>` : "") +
       `<li class="bad"><span>Gebäude & Dienste</span><b>−${money(econ.upkeepParts.buildingsAndServices)}</b></li>` +
       `<li class="bad"><span>Straßen & Leitungen</span><b>−${money(econ.upkeepParts.infrastructure)}</b></li>` +
       (econ.upkeepParts.fleetAndCrew > 0 ? `<li class="bad"><span>Spedition & Bauhof</span><b>−${money(econ.upkeepParts.fleetAndCrew)}</b></li>` : "") +
-      (econ.upkeepParts.parkAndRail > 0 ? `<li class="bad"><span>Park & Monorail-Betrieb</span><b>−${money(econ.upkeepParts.parkAndRail)}</b></li>` : "") +
+      (econ.upkeepParts.parkAndRail > 0 ? `<li class="bad"><span>Erlebnispark-Betrieb</span><b>−${money(econ.upkeepParts.parkAndRail)}</b></li>` : "") +
       `</ul></details>` +
       `<p class="life-tip"><b>Tipp:</b> ${esc(econ.nextTip)}</p>` +
       `</section>`;
