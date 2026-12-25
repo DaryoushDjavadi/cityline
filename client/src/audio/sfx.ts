@@ -20,7 +20,9 @@ export type Cue =
   /** 0.186: Underground mine pickaxe clink, heavy player strike & ore yield chime. */
   | "pickaxe" | "pickaxeHeavy" | "mineYield"
   /** 0.188: Parachute landing thud, underwater harpoon shot & tactile upgrade confirmation. */
-  | "land" | "harpoon" | "upgrade";
+  | "land" | "harpoon" | "upgrade"
+  /** 0.192: Walkable underground mine fuse hiss, dynamite rock blast, vein discovery chime & stone footstep. */
+  | "mineFuse" | "mineBlast" | "mineDiscover" | "mineStep";
 
 /** 0.188: Active 3D special mode for smooth ambience crossfades and room/underwater acoustics. */
 export type AudioMode = "normal" | "plane" | "balloon" | "dive" | "mine";

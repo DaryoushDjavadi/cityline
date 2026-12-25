@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.192.0",
+    at: "25. Dez 2026, 16:13 Uhr",
+    title: "Begehbare Mine: Rumlaufen, Aufsprengen & Adern entdecken",
+    items: [
+      "Frei in der 3D-Mine rumlaufen: WASD/Pfeiltasten oder virtueller Touch-Joystick, 360°-Umschauen, flackernde Grubenlampe & Schritt-SFX",
+      "8 aufsprengbare Stollen: Dynamit an brüchige Felswände setzen, Countdown („In Deckung!“) abwarten & neue Gänge samt fliegenden Felsbrocken freisprengen (erste Sprengung gratis)",
+      "Erzadern erst entdecken: am Start hat die Mine noch keine Ader — sprenge Stollen auf und finde bis zu 3 Eisen-Adern (jede weitere steigert deinen Ertrag), Kohle, Kupfer, Gold & Kristall-Schätze",
+      "Arbeiter & Mithelfen: Bergarbeiter schürfen automatisch an deinen entdeckten Adern; per Klick oder Leertaste hilfst du direkt mit",
+    ],
+  },
+  {
     version: "0.191.0",
     at: "25. Dez 2026, 15:58 Uhr",
     title: "Flughafen-Overhaul, Wolken-Übergang & Flächen-Aufschütten",

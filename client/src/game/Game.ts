@@ -106,12 +106,20 @@ import {
   FARM_UPGRADES,
   foodRatio,
   MINE_MATERIALS,
+  MINE_PASSAGE_COUNT,
+  canBlastMinePassage,
   mineActionAvailable,
+  mineBlastCost,
+  mineCellExplore,
+  mineDiscoveredMaterials,
   mineMaterialSpec,
   mineMaterialSummary,
   mineMaterials,
   mineOreYield,
+  minePassages,
   mineStatus,
+  mineTotalVeinCount,
+  mineVeinCount,
   type MineMaterial,
   MINE_UPGRADES,
   SMELT_COST,
@@ -621,6 +629,8 @@ export class Game {
   private mineScene: MineScene | null = null;
   private mineCell = -1;
   private mineHud: HTMLElement | null = null;
+  private mineNearbyWallId = -1;
+  private mineDiscoverTimer: number | null = null;
   private mineExposure = 1;
   private mineSessionSteel = 0;
   private mineSessionFunds = 0;
@@ -6829,7 +6839,7 @@ export class Game {
     return (this.dive?.floorAt(x, z) ?? -5) > -0.9;
   }
 
-  // ------------------------------------------------------------------ 0.186 Underground Mine
+  // ------------------------------------------------------------------ 0.192 Walkable Underground Mine
 
   private enterMine(cell: number): void {
     if (this.mineScene?.active) return;
@@ -6846,23 +6856,29 @@ export class Game {
 
     const status = mineStatus(this.city, cell);
     const activeMats = mineMaterials(this.city, cell);
+    const explore = mineCellExplore(this.city, cell);
+    const passages = minePassages(this.city, cell);
     const staff = employeesAt(this.city, cell);
     if (!this.mineScene) {
       this.mineScene = new MineScene(this.view.renderer, this.view.gfxLevel().level === "low");
     }
     this.mineCell = cell;
+    this.mineNearbyWallId = -1;
     this.mineSessionSteel = 0;
     this.mineSessionFunds = 0;
     this.mineExposure = this.view.renderer.toneMappingExposure;
-    this.view.renderer.toneMappingExposure = 1.05;
+    this.view.renderer.toneMappingExposure = 1.08;
 
-    this.mineScene.open(activeMats, staff.length, Boolean(status?.shaft), {
+    this.mineScene.open(passages, explore.blasted, explore.discovered, activeMats, staff.length, Boolean(status?.shaft), {
       onHarvest: (mat, assisted) => this.handleMineHarvest(mat, assisted),
       onEnableMaterial: (mat) => {
         if (this.mineCell < 0) return;
+        if (mineVeinCount(this.city, this.mineCell, mat) <= 0) return;
         const cur = mineMaterials(this.city, this.mineCell);
         if (!cur.includes(mat)) this.toggleMineMaterial(mat);
       },
+      onBlastComplete: (passageId) => this.handleMineBlastComplete(passageId),
+      onDiscover: (passageId) => this.handleMineDiscover(passageId),
     });
 
     document.body.dataset.mine = "on";
@@ -6881,6 +6897,11 @@ export class Game {
     this.mineCleanup?.();
     this.mineCleanup = null;
     this.mineDrag = null;
+    this.mineNearbyWallId = -1;
+    if (this.mineDiscoverTimer !== null) {
+      window.clearTimeout(this.mineDiscoverTimer);
+      this.mineDiscoverTimer = null;
+    }
     this.mineScene.close();
     this.mineCell = -1;
     delete document.body.dataset.mine;
@@ -6900,12 +6921,14 @@ export class Game {
 
   private toggleMineMaterial(mat: MineMaterial): void {
     if (this.mineCell < 0 || !this.mineScene?.active) return;
-    const before = mineMaterials(this.city, this.mineCell);
-    const turningOn = !before.includes(mat);
+    if (mineVeinCount(this.city, this.mineCell, mat) <= 0) {
+      this.showMineYieldPopup("Erst diese Erzader im Stollen entdecken!", "#f0a238", false);
+      playSfx("reject");
+      return;
+    }
     this.applyLocal({ type: "mine", index: this.mineCell, action: "toggleMat", material: mat });
     const after = mineMaterials(this.city, this.mineCell);
     this.mineScene.setActiveMaterials(after);
-    if (turningOn) this.mineScene.focusVein(mat);
     this.syncMineHudButtons();
     playSfx("toggle");
   }
@@ -6927,11 +6950,99 @@ export class Game {
     this.showMineYieldPopup(`${spec.short}: ${chunks.join(" · ")}`, spec.accent, assisted);
   }
 
+  private triggerMineBlast(passageId?: number): void {
+    if (this.mineCell < 0 || !this.mineScene?.active) return;
+    if (this.mineScene.isBlasting()) return;
+    const id = passageId ?? this.mineNearbyWallId;
+    if (id < 0) {
+      this.showMineYieldPopup("Lauf näher an eine brüchige Felswand!", "#f0a238", false);
+      playSfx("reject");
+      return;
+    }
+    const check = canBlastMinePassage(this.city, this.mineCell, id);
+    if (!check.ok) {
+      this.showMineYieldPopup(check.hint ?? "Kann hier nicht sprengen.", "#e06c50", false);
+      playSfx("reject");
+      return;
+    }
+    this.mineScene.startBlast(id);
+  }
+
+  private handleMineBlastComplete(passageId: number): void {
+    if (this.mineCell < 0 || !this.mineScene?.active) return;
+    const res = this.applyLocal({ type: "mine", index: this.mineCell, action: "blast", passage: passageId });
+    const explore = mineCellExplore(this.city, this.mineCell);
+    const activeMats = mineMaterials(this.city, this.mineCell);
+    this.mineScene.setExplorationState(explore.blasted, explore.discovered, activeMats);
+    this.syncMineHudButtons();
+    if (res.ok) {
+      const spec = minePassages(this.city, this.mineCell)[passageId];
+      this.showMineYieldPopup(`${spec?.label ?? "Stollen"} freigesprengt — lauf hinein!`, "#f6c967", true);
+    }
+  }
+
+  private handleMineDiscover(passageId: number): void {
+    if (this.mineCell < 0 || !this.mineScene?.active) return;
+    const fundsBefore = this.city.funds;
+    const res = this.applyLocal({ type: "mine", index: this.mineCell, action: "discover", passage: passageId });
+    if (!res.ok) return;
+    const fundsGain = Math.max(0, this.city.funds - fundsBefore);
+    this.mineSessionFunds += fundsGain;
+    const explore = mineCellExplore(this.city, this.mineCell);
+    const activeMats = mineMaterials(this.city, this.mineCell);
+    this.mineScene.setExplorationState(explore.blasted, explore.discovered, activeMats);
+    this.syncMineHudButtons();
+
+    const spec = minePassages(this.city, this.mineCell)[passageId];
+    if (spec?.kind === "vein" && spec.material) {
+      const mSpec = mineMaterialSpec(spec.material);
+      const count = mineVeinCount(this.city, this.mineCell, spec.material);
+      const total = mineTotalVeinCount(this.city, this.mineCell, spec.material);
+      const title = total > 1
+        ? `Neue ${mSpec.name}-Ader entdeckt! (${count}/${total})`
+        : `${mSpec.name}-Ader entdeckt!`;
+      const sub = count > 1
+        ? `+${Math.round((count - 1) * 45)} % Ertrag · +${fundsGain} € Fundprämie`
+        : `Arbeiter starten automatisch · +${fundsGain} € Fundprämie`;
+      this.showMineDiscoverBanner(title, sub, mSpec.accent);
+      this.noteMilestone(`hat eine ${mSpec.name}-Ader in der Mine entdeckt`);
+    } else if (spec?.kind === "cache") {
+      this.showMineDiscoverBanner(
+        `${spec.cacheLabel ?? "Kristall-Fund"} entdeckt!`,
+        `Schatz geborgen · +${fundsGain.toLocaleString("de-DE")} €`,
+        "#78e4ff",
+      );
+      this.noteMilestone("hat einen Kristall-Schatz in der Mine gefunden");
+    }
+  }
+
+  private showMineDiscoverBanner(title: string, sub: string, accent: string): void {
+    const banner = this.mineHud?.querySelector(".mine-discover-banner") as HTMLElement | null;
+    if (!banner) return;
+    const tEl = banner.querySelector("strong");
+    const sEl = banner.querySelector("span");
+    if (tEl) tEl.textContent = title;
+    if (sEl) sEl.textContent = sub;
+    banner.style.borderColor = accent;
+    banner.hidden = false;
+    if (this.mineDiscoverTimer !== null) window.clearTimeout(this.mineDiscoverTimer);
+    this.mineDiscoverTimer = window.setTimeout(() => {
+      banner.hidden = true;
+      this.mineDiscoverTimer = null;
+    }, 3400);
+  }
+
   private triggerMineAssist(target?: MineMaterial): void {
-    if (!this.mineScene?.active) return;
-    const activeMats = this.mineCell >= 0 ? mineMaterials(this.city, this.mineCell) : [];
+    if (!this.mineScene?.active || this.mineCell < 0) return;
+    const discovered = mineDiscoveredMaterials(this.city, this.mineCell);
+    if (discovered.length === 0) {
+      this.showMineYieldPopup("Erst einen Gang aufsprengen & eine Erzader finden!", "#f0a238", false);
+      playSfx("reject");
+      return;
+    }
+    const activeMats = mineMaterials(this.city, this.mineCell);
     if (!target && activeMats.length === 0) {
-      this.showMineYieldPopup("Erst ein Material aktivieren!", "#f0a238", false);
+      this.showMineYieldPopup("Aktiviere erst eine entdeckte Erzader!", "#f0a238", false);
       playSfx("reject");
       return;
     }
@@ -6963,9 +7074,11 @@ export class Game {
       const wasTap = !this.mineDrag.moved;
       this.mineDrag = null;
       if (wasTap && this.mineScene?.active) {
-        const hit = this.mineScene.pickVeinAt(e.clientX, e.clientY, canvas.getBoundingClientRect());
-        if (hit) {
-          this.triggerMineAssist(hit);
+        const hit = this.mineScene.pickAt(e.clientX, e.clientY, canvas.getBoundingClientRect());
+        if (hit?.kind === "wall") {
+          this.triggerMineBlast(hit.passageId);
+        } else if (hit?.kind === "vein") {
+          this.triggerMineAssist(hit.material);
         }
       }
     };
@@ -6983,6 +7096,11 @@ export class Game {
         return;
       }
       const k = e.key.toLowerCase();
+      if (k === "e") {
+        e.preventDefault();
+        this.triggerMineBlast();
+        return;
+      }
       if (k === "w" || e.key === "ArrowUp") this.mineScene.setMoveKey("fwd", true);
       else if (k === "s" || e.key === "ArrowDown") this.mineScene.setMoveKey("back", true);
       else if (k === "a" || e.key === "ArrowLeft") this.mineScene.setMoveKey("left", true);
@@ -6997,20 +7115,74 @@ export class Game {
       else if (k === "d" || e.key === "ArrowRight") this.mineScene.setMoveKey("right", false);
     };
 
+    const stick = this.mineHud?.querySelector(".mine-stick") as HTMLElement | null;
+    const knob = stick?.querySelector(".mine-stick-knob") as HTMLElement | null;
+    let stickPtr = -1;
+    const updateStick = (clientX: number, clientY: number) => {
+      if (!stick || !knob || !this.mineScene) return;
+      const r = stick.getBoundingClientRect();
+      const cx = r.left + r.width / 2;
+      const cy = r.top + r.height / 2;
+      const maxR = r.width * 0.36;
+      const dx = clientX - cx;
+      const dy = clientY - cy;
+      const dist = Math.hypot(dx, dy);
+      const clamped = Math.min(dist, maxR);
+      const nx = dist > 0.001 ? (dx / dist) * (clamped / maxR) : 0;
+      const ny = dist > 0.001 ? (dy / dist) * (clamped / maxR) : 0;
+      knob.style.transform = `translate(${nx * maxR}px, ${ny * maxR}px)`;
+      this.mineScene.setMoveStick(nx, ny);
+    };
+    const resetStick = () => {
+      stickPtr = -1;
+      if (knob) knob.style.transform = "translate(0px, 0px)";
+      this.mineScene?.setMoveStick(0, 0);
+    };
+    const onStickDown = (e: PointerEvent) => {
+      if (!this.mineScene?.active) return;
+      e.stopPropagation();
+      stickPtr = e.pointerId;
+      try { stick?.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+      updateStick(e.clientX, e.clientY);
+    };
+    const onStickMove = (e: PointerEvent) => {
+      if (e.pointerId !== stickPtr) return;
+      e.stopPropagation();
+      updateStick(e.clientX, e.clientY);
+    };
+    const onStickUp = (e: PointerEvent) => {
+      if (e.pointerId !== stickPtr) return;
+      e.stopPropagation();
+      resetStick();
+    };
+    const onTouchReveal = () => {
+      this.mineHud?.classList.add("touched");
+    };
+
     canvas.addEventListener("pointerdown", onPointerDown);
     canvas.addEventListener("pointermove", onPointerMove);
     canvas.addEventListener("pointerup", onPointerUp);
     canvas.addEventListener("pointercancel", onPointerUp);
+    canvas.addEventListener("touchstart", onTouchReveal, { passive: true, once: true });
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
+    stick?.addEventListener("pointerdown", onStickDown);
+    stick?.addEventListener("pointermove", onStickMove);
+    stick?.addEventListener("pointerup", onStickUp);
+    stick?.addEventListener("pointercancel", onStickUp);
 
     this.mineCleanup = () => {
+      resetStick();
       canvas.removeEventListener("pointerdown", onPointerDown);
       canvas.removeEventListener("pointermove", onPointerMove);
       canvas.removeEventListener("pointerup", onPointerUp);
       canvas.removeEventListener("pointercancel", onPointerUp);
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
+      stick?.removeEventListener("pointerdown", onStickDown);
+      stick?.removeEventListener("pointermove", onStickMove);
+      stick?.removeEventListener("pointerup", onStickUp);
+      stick?.removeEventListener("pointercancel", onStickUp);
     };
   }
 
@@ -7022,37 +7194,58 @@ export class Game {
     hud.hidden = true;
 
     const cardsHtml = MINE_MATERIALS.map((m) => `
-      <button type="button" class="mine-mat-btn" data-mat="${m.id}" aria-pressed="false">
+      <button type="button" class="mine-mat-btn locked" data-mat="${m.id}" aria-pressed="false">
         <span class="mine-mat-swatch" style="background:${m.accent}"></span>
-        <span class="mine-mat-name">${m.short}</span>
-        <span class="mine-mat-reward">${m.rewardLabel}</span>
+        <span class="mine-mat-name">${m.short} <em class="mine-mat-count"></em></span>
+        <span class="mine-mat-reward">Unentdeckt</span>
         <span class="mine-mat-bar"><i style="background:${m.accent}"></i></span>
       </button>`).join("");
 
     hud.innerHTML = `
       <div class="mine-top">
         <div class="mine-plates">
-          <div class="mine-plate"><em>Stollen</em><b>-45 m</b></div>
+          <div class="mine-plate"><em>Ort</em><b class="mine-loc">Hauptkammer</b></div>
+          <div class="mine-plate"><em>Stollen</em><b class="mine-passages">0/${MINE_PASSAGE_COUNT}</b></div>
           <div class="mine-plate"><em>Stahl</em><b class="mine-steel">0</b></div>
           <div class="mine-plate"><em>Kasse</em><b class="mine-funds">0 €</b></div>
         </div>
         <button type="button" class="mine-exit-btn">Zurück an die Oberfläche</button>
       </div>
+      <div class="mine-discover-banner" hidden>
+        <strong></strong>
+        <span></span>
+      </div>
+      <div class="mine-blast-banner" hidden>
+        <strong>In Deckung!</strong>
+        <span class="mine-blast-time">Sprengung in 1,3 s…</span>
+      </div>
       <div class="mine-popups" aria-live="polite"></div>
-      <p class="mine-warn" hidden>Kein Material aktiv — wähle mindestens eine Erzader aus!</p>
-      <div class="mine-dock">
-        <p class="mine-hint">Ziehen: Umschauen · Erzader antippen oder Mithelfen drücken für Turbo-Abbau</p>
-        <div class="mine-mats">${cardsHtml}</div>
-        <div class="mine-actions">
-          <button type="button" class="mine-assist-btn">
-            <span class="mine-assist-label">Mithelfen!</span>
-            <span class="mine-assist-target">Eisen</span>
-            <span class="mine-assist-combo" hidden>x2</span>
-          </button>
+      <div class="mine-bottom-wrap">
+        <p class="mine-warn" hidden>Noch keine Erzader entdeckt – lauf zu einer brüchigen Felswand und sprenge einen Gang auf!</p>
+        <div class="mine-controls-row">
+          <div class="mine-stick" aria-label="Laufen">
+            <div class="mine-stick-knob"></div>
+          </div>
+          <div class="mine-ctx-actions">
+            <button type="button" class="mine-blast-btn" hidden>
+              <span class="mine-blast-label">Gang aufsprengen</span>
+              <span class="mine-blast-meta">Gratis</span>
+            </button>
+            <button type="button" class="mine-assist-btn" hidden>
+              <span class="mine-assist-label">Mithelfen!</span>
+              <span class="mine-assist-target">Eisen</span>
+              <span class="mine-assist-combo" hidden>x2</span>
+            </button>
+          </div>
+        </div>
+        <div class="mine-dock">
+          <p class="mine-hint">WASD / Joystick: Laufen · Ziehen: Umschauen · E / Tippen auf Felswand: Aufsprengen · Leertaste: Mithelfen</p>
+          <div class="mine-mats">${cardsHtml}</div>
         </div>
       </div>`;
 
     hud.querySelector(".mine-exit-btn")!.addEventListener("click", () => this.exitMine());
+    hud.querySelector(".mine-blast-btn")!.addEventListener("click", () => this.triggerMineBlast());
     hud.querySelector(".mine-assist-btn")!.addEventListener("click", () => this.triggerMineAssist());
     hud.querySelectorAll<HTMLButtonElement>(".mine-mat-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -7070,14 +7263,33 @@ export class Game {
     const hud = this.mineHud;
     if (!hud || this.mineCell < 0) return;
     const active = mineMaterials(this.city, this.mineCell);
+    const discovered = mineDiscoveredMaterials(this.city, this.mineCell);
     hud.querySelectorAll<HTMLButtonElement>(".mine-mat-btn").forEach((btn) => {
       const mat = btn.dataset.mat as MineMaterial;
+      const spec = mineMaterialSpec(mat);
+      const count = mineVeinCount(this.city, this.mineCell, mat);
+      const isDiscovered = count > 0;
       const on = active.includes(mat);
+      btn.classList.toggle("locked", !isDiscovered);
       btn.classList.toggle("active", on);
       btn.setAttribute("aria-pressed", on ? "true" : "false");
+      const countEl = btn.querySelector(".mine-mat-count");
+      if (countEl) countEl.textContent = count > 1 ? `×${count}` : "";
+      const rewardEl = btn.querySelector(".mine-mat-reward");
+      if (rewardEl) rewardEl.textContent = isDiscovered ? spec.rewardLabel : "Unentdeckt";
     });
     const warn = hud.querySelector(".mine-warn") as HTMLElement | null;
-    if (warn) warn.hidden = active.length > 0;
+    if (warn) {
+      if (discovered.length === 0) {
+        warn.textContent = "Noch keine Erzader entdeckt – lauf zu einer brüchigen Felswand und sprenge einen Gang auf!";
+        warn.hidden = false;
+      } else if (active.length === 0) {
+        warn.textContent = "Kein Material aktiv – wähle mindestens eine entdeckte Erzader aus!";
+        warn.hidden = false;
+      } else {
+        warn.hidden = true;
+      }
+    }
   }
 
   private showMineYieldPopup(text: string, accent: string, assisted: boolean): void {
@@ -7106,7 +7318,12 @@ export class Game {
 
   private paintMineHud(info: MineFrameInfo): void {
     const hud = this.mineHud;
-    if (!hud) return;
+    if (!hud || this.mineCell < 0) return;
+
+    const locEl = hud.querySelector(".mine-loc");
+    if (locEl) locEl.textContent = info.locationLabel;
+    const passEl = hud.querySelector(".mine-passages");
+    if (passEl) passEl.textContent = `${info.blastedCount}/${MINE_PASSAGE_COUNT}`;
     const steelEl = hud.querySelector(".mine-steel");
     if (steelEl) steelEl.textContent = String(Math.floor(this.city.steel ?? 0));
     const fundsEl = hud.querySelector(".mine-funds");
@@ -7119,13 +7336,48 @@ export class Game {
       if (bar) bar.style.width = `${Math.round(v.progress * 100)}%`;
     }
 
-    const targetSpec = mineMaterialSpec(info.targetVein);
-    const targetEl = hud.querySelector(".mine-assist-target");
-    if (targetEl) targetEl.textContent = `${targetSpec.short} (${targetSpec.rewardLabel})`;
-    const comboEl = hud.querySelector(".mine-assist-combo") as HTMLElement | null;
-    if (comboEl) {
-      comboEl.hidden = info.combo < 2;
-      if (info.combo >= 2) comboEl.textContent = `x${info.combo}`;
+    const blastBanner = hud.querySelector(".mine-blast-banner") as HTMLElement | null;
+    if (blastBanner) {
+      if (info.blasting) {
+        blastBanner.hidden = false;
+        const timeEl = blastBanner.querySelector(".mine-blast-time");
+        if (timeEl) timeEl.textContent = `${info.blasting.label} · ${info.blasting.remaining.toFixed(1).replace(".", ",")} s`;
+      } else {
+        blastBanner.hidden = true;
+      }
+    }
+
+    this.mineNearbyWallId = info.nearbyWall ? info.nearbyWall.id : -1;
+    const blastBtn = hud.querySelector(".mine-blast-btn") as HTMLButtonElement | null;
+    if (blastBtn) {
+      if (info.nearbyWall && !info.blasting) {
+        const explore = mineCellExplore(this.city, this.mineCell);
+        const cost = mineBlastCost(explore.blasted, info.nearbyWall.id);
+        blastBtn.hidden = false;
+        const lbl = blastBtn.querySelector(".mine-blast-label");
+        const meta = blastBtn.querySelector(".mine-blast-meta");
+        if (lbl) lbl.textContent = `${info.nearbyWall.label} aufsprengen`;
+        if (meta) meta.textContent = cost === 0 ? "Gratis-Startsprengung" : `${cost} € Dynamit`;
+      } else {
+        blastBtn.hidden = true;
+      }
+    }
+
+    const assistBtn = hud.querySelector(".mine-assist-btn") as HTMLButtonElement | null;
+    if (assistBtn) {
+      if (info.targetVein) {
+        assistBtn.hidden = false;
+        const targetSpec = mineMaterialSpec(info.targetVein);
+        const targetEl = assistBtn.querySelector(".mine-assist-target");
+        if (targetEl) targetEl.textContent = `${targetSpec.short} (${targetSpec.rewardLabel})`;
+        const comboEl = assistBtn.querySelector(".mine-assist-combo") as HTMLElement | null;
+        if (comboEl) {
+          comboEl.hidden = info.combo < 2;
+          if (info.combo >= 2) comboEl.textContent = `x${info.combo}`;
+        }
+      } else {
+        assistBtn.hidden = true;
+      }
     }
   }
 

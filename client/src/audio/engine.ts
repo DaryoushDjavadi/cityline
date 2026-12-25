@@ -377,6 +377,10 @@ class Engine {
       case "land": this.parachuteLand(now); break;
       case "harpoon": this.harpoonShot(now); break;
       case "upgrade": this.upgradeSnap(now); break;
+      case "mineFuse": this.mineFuse(now); break;
+      case "mineBlast": this.mineBlast(now); break;
+      case "mineDiscover": this.mineDiscover(now); break;
+      case "mineStep": this.mineStep(now); break;
     }
   }
 
@@ -1652,6 +1656,80 @@ class Engine {
     this.thunk(at);
     this.chime(at + 0.045, [784, 1046], 0.042);
   }
+
+  private mineFuse(at: number): void {
+    const ctx = this.ctx;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noise;
+    src.loop = true;
+    const filter = ctx.createBiquadFilter();
+    filter.type = "bandpass";
+    filter.frequency.setValueAtTime(3400, at);
+    filter.frequency.linearRampToValueAtTime(4800, at + 1.25);
+    filter.Q.value = 2.8;
+    const amp = ctx.createGain();
+    amp.gain.setValueAtTime(0.0001, at);
+    amp.gain.exponentialRampToValueAtTime(0.048, at + 0.08);
+    amp.gain.setValueAtTime(0.042, at + 1.05);
+    amp.gain.exponentialRampToValueAtTime(0.0001, at + 1.32);
+    src.connect(filter).connect(amp).connect(this.fxBus);
+    src.start(at);
+    src.stop(at + 1.35);
+  }
+
+  private mineBlast(at: number): void {
+    const ctx = this.ctx;
+    // Deep subterranean boom
+    const osc = ctx.createOscillator();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(118, at);
+    osc.frequency.exponentialRampToValueAtTime(28, at + 0.65);
+    const boomAmp = ctx.createGain();
+    boomAmp.gain.setValueAtTime(0.001, at);
+    boomAmp.gain.exponentialRampToValueAtTime(0.28, at + 0.018);
+    boomAmp.gain.exponentialRampToValueAtTime(0.0001, at + 0.72);
+    osc.connect(boomAmp).connect(this.fxBus);
+    osc.start(at);
+    osc.stop(at + 0.76);
+
+    // Rock fracture + tumbling rubble noise
+    const src = ctx.createBufferSource();
+    src.buffer = this.noise;
+    src.loop = true;
+    const lp = ctx.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.frequency.setValueAtTime(1850, at);
+    lp.frequency.exponentialRampToValueAtTime(220, at + 0.95);
+    const nAmp = ctx.createGain();
+    nAmp.gain.setValueAtTime(0.001, at);
+    nAmp.gain.exponentialRampToValueAtTime(0.22, at + 0.025);
+    nAmp.gain.exponentialRampToValueAtTime(0.0001, at + 1.05);
+    src.connect(lp).connect(nAmp).connect(this.fxBus);
+    src.start(at);
+    src.stop(at + 1.1);
+  }
+
+  private mineDiscover(at: number): void {
+    this.arp(at, [72, 76, 79, 84, 88], 0.075, 0.068);
+    this.chime(at + 0.14, [1568, 2093, 2637], 0.04);
+  }
+
+  private mineStep(at: number): void {
+    const ctx = this.ctx;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noise;
+    const filter = ctx.createBiquadFilter();
+    filter.type = "bandpass";
+    filter.frequency.value = 520 + this.rand() * 260;
+    filter.Q.value = 2.0;
+    const amp = ctx.createGain();
+    amp.gain.setValueAtTime(0.0001, at);
+    amp.gain.exponentialRampToValueAtTime(0.022, at + 0.008);
+    amp.gain.exponentialRampToValueAtTime(0.0001, at + 0.065);
+    src.connect(filter).connect(amp).connect(this.fxBus);
+    src.start(at, this.rand() * 0.4, 0.08);
+  }
+
 
   private blip(at: number, freqs: number[], duration: number, gain: number, bus: GainNode, type: OscillatorType = "sine"): void {
     freqs.forEach((freq, index) => {

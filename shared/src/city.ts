@@ -24,7 +24,7 @@ import { applyWildlifeCommand } from "./wildlife.ts";
 import { applyRail, applyStation, isRail, railBlockedService, stripRail } from "./monorail.ts";
 
 import { FARM_IRRIGATION, FARM_LIVESTOCK, FARM_SILO, FARM_UPGRADES, farmActionAvailable, isFarmAction } from "./farm.ts";
-import { MINE_FOUNDRY, MINE_FURNACE, MINE_SHAFT, MINE_UPGRADES, SMELT_COST, harvestAtMine, isMineAction, isMineMaterial, mineActionAvailable, smeltAtMine, toggleMineMaterialBits } from "./mine.ts";
+import { MINE_FOUNDRY, MINE_FURNACE, MINE_SHAFT, MINE_UPGRADES, SMELT_COST, blastMinePassage, clearMineExplore, discoverMinePassage, harvestAtMine, isMineAction, isMineMaterial, mineActionAvailable, mineVeinCount, moveMineExplore, smeltAtMine, toggleMineMaterialBits } from "./mine.ts";
 import { LUMBER_NURSERY, LUMBER_SAWMILL, LUMBER_TIMBERYARD, LUMBER_UPGRADES, WOOD_START, WOOD_STOCK_MAX, isLumberAction, lumberActionAvailable, sellTimberAtLumber } from "./lumber.ts";
 import { applyLogisticsCommand, moveLogisticsDepot, registerLogisticsDepot, removeLogisticsDepot } from "./logistics.ts";
 import { applyConstructionCommand, applyHouseUpgradeCommand, moveConstructionCompany, moveHouseUpgrades, registerConstructionCompany, removeConstructionCompany, removeHouseUpgrades } from "./construction.ts";
@@ -725,6 +725,7 @@ export function moveProblem(city: CityState, from: number, to: number): string |
 function applyMove(city: CityState, from: number, to: number): ApplyResult {
   const problem = moveProblem(city, from, to);
   if (problem) return { ok: false, reason: problem, spent: 0, applied: [], rejected: [to] };
+  if (city.zones[from] === Zone.Mine) moveMineExplore(city, from, to);
   city.zones[to] = city.zones[from];
   city.levels[to] = city.levels[from];
   city.services[to] = city.services[from];
@@ -808,8 +809,26 @@ export function applyCommand(city: CityState, command: Command): ApplyResult {
     if (city.zones[index] !== Zone.Mine || city.levels[index] <= 0) {
       return { ok: false, reason: "rejected", spent: 0, applied, rejected: [index] };
     }
+    if (command.action === "blast") {
+      const passage = command.passage ?? -1;
+      const res = blastMinePassage(city, index, passage);
+      if (!res.ok) {
+        return { ok: false, reason: res.reason ?? "rejected", spent: 0, applied, rejected: [index] };
+      }
+      city.revision += 1;
+      return { ok: true, spent: res.cost, applied: [index], rejected };
+    }
+    if (command.action === "discover") {
+      const passage = command.passage ?? -1;
+      const res = discoverMinePassage(city, index, passage);
+      if (!res.ok) {
+        return { ok: false, reason: "rejected", spent: 0, applied, rejected: [index] };
+      }
+      city.revision += 1;
+      return { ok: true, spent: 0, applied: [index], rejected, bonus: res.bonus };
+    }
     if (command.action === "toggleMat") {
-      if (!isMineMaterial(command.material)) {
+      if (!isMineMaterial(command.material) || mineVeinCount(city, index, command.material) <= 0) {
         return { ok: false, reason: "rejected", spent: 0, applied, rejected: [index] };
       }
       city.skills[index] = toggleMineMaterialBits(city.skills[index], command.material);
@@ -817,7 +836,7 @@ export function applyCommand(city: CityState, command: Command): ApplyResult {
       return { ok: true, spent: 0, applied: [index], rejected };
     }
     if (command.action === "harvest") {
-      if (!isMineMaterial(command.material)) {
+      if (!isMineMaterial(command.material) || mineVeinCount(city, index, command.material) <= 0) {
         return { ok: false, reason: "rejected", spent: 0, applied, rejected: [index] };
       }
       const res = harvestAtMine(city, index, command.material);
@@ -1007,6 +1026,7 @@ export function applyCommand(city: CityState, command: Command): ApplyResult {
     const keepLinks = command.kind === ServiceKind.Lamp;
     city.services[index] = command.kind;
     if (!keepLinks) {
+      if (city.zones[index] === Zone.Mine) clearMineExplore(city, index);
       city.zones[index] = Zone.None;
       city.levels[index] = 0;
       city.roads[index] = 0;
