@@ -311,6 +311,14 @@ export class MineScene {
   private readonly _fwd = new THREE.Vector3();
   private readonly _right = new THREE.Vector3();
   private readonly _camDir = new THREE.Vector3();
+  private readonly veinsScratch: MineVeinProgress[] = MINE_MATERIALS.map((spec) => ({
+    id: spec.id,
+    active: false,
+    discovered: false,
+    veinCount: 0,
+    progress: 0,
+    workers: 0,
+  }));
 
   constructor(renderer: THREE.WebGLRenderer, lowGfx = false) {
     this.renderer = renderer;
@@ -392,6 +400,11 @@ export class MineScene {
     this.stickY = 0;
     this.blastingPassage = -1;
     this.blastRemaining = 0;
+    this.blastFlashLife = 0;
+    this.fuseSparkAcc = 0;
+    if (this.dynamiteGroup) this.dynamiteGroup.visible = false;
+    if (this.blastFlash) this.blastFlash.intensity = 0;
+    if (this.dynamiteSparkLight) this.dynamiteSparkLight.intensity = 0;
     if (this.scene) {
       this.scene.traverse((obj) => {
         const mesh = obj as THREE.Mesh;
@@ -588,22 +601,24 @@ export class MineScene {
     const nearbyVein = this.findNearbyVein();
     const targetVein = nearbyVein?.material ?? this.pickTargetMaterial();
 
-    const veins: MineVeinProgress[] = MINE_MATERIALS.map((spec) => {
+    const veins = this.veinsScratch;
+    for (let i = 0; i < MINE_MATERIALS.length; i += 1) {
+      const spec = MINE_MATERIALS[i]!;
       const count = this.discoveredVeinCount(spec.id);
-      const workers = this.miners.filter((m) => {
-        if (m.assignedPassage < 0) return false;
+      let workers = 0;
+      for (let j = 0; j < this.miners.length; j += 1) {
+        const m = this.miners[j]!;
+        if (m.assignedPassage < 0) continue;
         const p = this.passages[m.assignedPassage];
-        return p?.spec.kind === "vein" && p.spec.material === spec.id;
-      }).length;
-      return {
-        id: spec.id,
-        active: this.activeMats.includes(spec.id),
-        discovered: count > 0,
-        veinCount: count,
-        progress: this.matProgress.get(spec.id) ?? 0,
-        workers,
-      };
-    });
+        if (p?.spec.kind === "vein" && p.spec.material === spec.id) workers += 1;
+      }
+      const slot = veins[i]!;
+      slot.active = this.activeMats.includes(spec.id);
+      slot.discovered = count > 0;
+      slot.veinCount = count;
+      slot.progress = this.matProgress.get(spec.id) ?? 0;
+      slot.workers = workers;
+    }
 
     let blastedCount = 0;
     let discoveredCount = 0;

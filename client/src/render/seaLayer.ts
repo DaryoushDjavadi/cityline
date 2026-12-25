@@ -644,9 +644,7 @@ export class SeaLayer {
     for (const [id, view] of this.boats) {
       if (seen.has(id)) continue;
       this.group.remove(view.group);
-      const mat = view.label.material as THREE.SpriteMaterial;
-      mat.map?.dispose();
-      mat.dispose();
+      this.disposeBoatView(view);
       this.boats.delete(id);
     }
     // selection ring + animated path line + target flag (works for selected boat OR active direct-dive boat)
@@ -996,7 +994,9 @@ export class SeaLayer {
   private updateBubbles(divers: { x: number; z: number }[]): void {
     let b = 0;
     const t = this.time;
-    divers.slice(0, 4).forEach((d, k) => {
+    const count = Math.min(divers.length, 4);
+    for (let k = 0; k < count; k += 1) {
+      const d = divers[k]!;
       for (let i = 0; i < 10 && b < 48; i += 1) {
         const phase = (t * 0.9 + i * 0.137 + k * 0.31) % 1;
         const a = i * 2.39996;
@@ -1006,32 +1006,75 @@ export class SeaLayer {
         this.m.compose(this.v.set(d.x + Math.cos(a) * rr, SEA_Y + 0.02, d.z + Math.sin(a) * rr), this.q, this.s.set(size, size * 0.45, size));
         this.bubbles.setMatrixAt(b++, this.m);
       }
-    });
+    }
     this.bubbles.count = b;
     this.bubbles.instanceMatrix.needsUpdate = true;
   }
 
+  private disposeBoatView(view: BoatView): void {
+    const labelMat = view.label.material as THREE.SpriteMaterial;
+    labelMat.map?.dispose();
+    labelMat.dispose();
+    (view.body.material as THREE.Material).dispose();
+    view.pennant.geometry.dispose();
+    view.flag.geometry.dispose();
+    view.wake.geometry.dispose();
+    (view.wake.material as THREE.Material).dispose();
+    for (const m of view.navCoreMats) m.dispose();
+    for (const m of view.navHaloMats) m.dispose();
+    view.cabinGlowMat.dispose();
+    view.navGroup.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (mesh.geometry && mesh.geometry !== this.lanternGeo) mesh.geometry.dispose();
+    });
+  }
+
   dispose(): void {
     this.seaMonster.dispose();
-    for (const [, view] of this.boats) {
-      const mat = view.label.material as THREE.SpriteMaterial;
-      mat.map?.dispose();
-      mat.dispose();
-      (view.body.material as THREE.Material).dispose();
-    }
+    for (const [, view] of this.boats) this.disposeBoatView(view);
     this.boats.clear();
     this.boatGeo.dispose();
     this.boatMat.dispose();
+    (this.flagMat.map as THREE.Texture | null)?.dispose();
     this.flagMat.dispose();
+    (this.pennantMat.map as THREE.Texture | null)?.dispose();
     this.pennantMat.dispose();
+    (this.wakeMat.map as THREE.Texture | null)?.dispose();
     this.wakeMat.dispose();
     this.lanternGeo.dispose();
     this.redGlowTex.dispose();
     this.greenGlowTex.dispose();
     this.warmGlowTex.dispose();
+    this.ring.geometry.dispose();
+    (this.ring.material as THREE.Material).dispose();
+    this.flag.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (mesh.geometry) mesh.geometry.dispose();
+      const mat = mesh.material as THREE.Material | THREE.Material[] | undefined;
+      if (Array.isArray(mat)) for (const m of mat) m.dispose();
+      else mat?.dispose();
+    });
+    this.pathLine.geometry.dispose();
+    (this.pathLine.material as THREE.Material).dispose();
     this.routeDots.geometry.dispose();
     (this.routeDots.material as THREE.Material).dispose();
     this.diveRing.geometry.dispose();
     (this.diveRing.material as THREE.Material).dispose();
+    this.wakeTrail.geometry.dispose();
+    const wtMat = this.wakeTrail.material as THREE.MeshBasicMaterial;
+    wtMat.map?.dispose();
+    wtMat.dispose();
+    this.ripples.geometry.dispose();
+    (this.ripples.material as THREE.Material).dispose();
+    this.shadows.geometry.dispose();
+    (this.shadows.material as THREE.Material).dispose();
+    this.gulls.geometry.dispose();
+    (this.gulls.material as THREE.Material).dispose();
+    this.jumpers.geometry.dispose();
+    (this.jumpers.material as THREE.Material).dispose();
+    this.bubbles.geometry.dispose();
+    (this.bubbles.material as THREE.Material).dispose();
+    this.ping.geometry.dispose();
+    (this.ping.material as THREE.Material).dispose();
   }
 }

@@ -1239,7 +1239,11 @@ export class DiveScene {
         const mesh = o as THREE.Mesh;
         if (mesh.geometry && !SHARED_GEOS.has(mesh.geometry)) mesh.geometry.dispose();
         const mat = mesh.material as THREE.Material | THREE.Material[] | undefined;
-        if (mat && !Array.isArray(mat)) mat.dispose();
+        if (Array.isArray(mat)) {
+          for (const m of mat) m.dispose();
+        } else if (mat) {
+          mat.dispose();
+        }
       });
     }
     this.fixed.length = 0;
@@ -2549,7 +2553,9 @@ export class DiveScene {
 
   private updatePeers(dt: number, peers: { name: string; x: number; z: number }[]): void {
     let k = 0;
-    for (const p of peers.slice(0, 4)) {
+    const count = Math.min(peers.length, 4);
+    for (let i = 0; i < count; i += 1) {
+      const p = peers[i]!;
       let at = this.peerPos.get(p.name);
       const floor = this.floorAt(p.x, p.z);
       const y = Math.max(floor + 1.2, Math.min(-1.2, floor * 0.5));

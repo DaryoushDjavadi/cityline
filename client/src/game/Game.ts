@@ -621,7 +621,29 @@ export class Game {
   private waterDivePrompt: HTMLElement | null = null;
   private waterDiveCloser: ((e: PointerEvent) => void) | null = null;
   private autoDiveBar: HTMLElement | null = null;
+  private autoDiveTextEl: HTMLElement | null = null;
   private pendingAutoDive: { boatId: number; x: number; z: number } | null = null;
+  private diveHudRefs: {
+    depth: HTMLElement;
+    hold: HTMLElement;
+    boatDist: HTMLElement;
+    arrow: HTMLElement;
+    reload: HTMLElement;
+    lock: HTMLElement | null;
+    toast: HTMLElement;
+    lastArrow: string;
+    lastReloadVar: string;
+    lastHitFlash: string;
+    lastDepthVar: string;
+    lastLockText: string;
+    lastLockVisible: boolean;
+    lastLockMonster: boolean;
+    lastShark: boolean;
+    lastMonster: boolean;
+    lastReady: boolean;
+    lastLocked: boolean;
+    lastMonsterLock: boolean;
+  } | null = null;
   private diveExposure = 1;
   private diveToastUntil = 0;
   private diveExitNote = "";
@@ -629,6 +651,33 @@ export class Game {
   private mineScene: MineScene | null = null;
   private mineCell = -1;
   private mineHud: HTMLElement | null = null;
+  private mineHudRefs: {
+    loc: HTMLElement | null;
+    passages: HTMLElement | null;
+    steel: HTMLElement | null;
+    funds: HTMLElement | null;
+    blastBanner: HTMLElement | null;
+    blastTime: HTMLElement | null;
+    blastBtn: HTMLButtonElement | null;
+    blastLabel: HTMLElement | null;
+    blastMeta: HTMLElement | null;
+    assistBtn: HTMLButtonElement | null;
+    assistTarget: HTMLElement | null;
+    assistCombo: HTMLElement | null;
+    matBtns: Map<MineMaterial, { btn: HTMLElement; bar: HTMLElement | null; lastPct: number; lastTargeted: boolean }>;
+    lastLoc: string;
+    lastPassages: string;
+    lastSteel: number;
+    lastFunds: number;
+    lastBlastVisible: boolean;
+    lastBlastTime: string;
+    lastBlastBtnVisible: boolean;
+    lastBlastBtnId: number;
+    lastBlastCost: number;
+    lastAssistVisible: boolean;
+    lastAssistTarget: string;
+    lastCombo: number;
+  } | null = null;
   private mineNearbyWallId = -1;
   private mineDiscoverTimer: number | null = null;
   private mineExposure = 1;
@@ -6759,6 +6808,7 @@ export class Game {
     });
     document.body.append(bar);
     this.autoDiveBar = bar;
+    this.autoDiveTextEl = bar.querySelector(".adb-text") as HTMLElement | null;
     return bar;
   }
 
@@ -6799,6 +6849,14 @@ export class Game {
       this.cancelPendingAutoDive();
       return;
     }
+    // 0.193: If the target water tile inside the grid was filled/reclaimed during approach, cancel cleanly.
+    const gx = Math.floor(req.x / CELL_SIZE + this.city.width / 2);
+    const gy = Math.floor(req.z / CELL_SIZE + this.city.height / 2);
+    if (gx >= 0 && gy >= 0 && gx < this.city.width && gy < this.city.height && waterCellAt(this.city, req.x, req.z) < 0) {
+      this.cancelPendingAutoDive();
+      this.flash("Tauchplatz wurde aufgeschüttet – Anfahrt abgebrochen.");
+      return;
+    }
     // If boat was redirected elsewhere by the player, cancel auto-dive
     if (boat.path.length >= 2) {
       const endX = boat.path[boat.path.length - 2]!;
@@ -6807,19 +6865,24 @@ export class Game {
         this.cancelPendingAutoDive();
         return;
       }
-      const txt = this.autoDiveBar?.querySelector(".adb-text") as HTMLElement | null;
+      const txt = this.autoDiveTextEl;
       if (txt) {
         const dist = Math.round(Math.hypot(boat.x - req.x, boat.z - req.z));
-        txt.textContent =
+        const nextText =
           gameSpeed() === 0
             ? "Zeit pausiert – starte die Zeit für die Anfahrt."
             : `Forschungsboot fährt zum Tauchplatz (${dist} m)…`;
+        if (txt.textContent !== nextText) txt.textContent = nextText;
       }
       return;
     }
     if (Math.hypot(boat.x - req.x, boat.z - req.z) < 5.5) {
       const boatId = req.boatId;
       this.cancelPendingAutoDive();
+      if (boatDepth(this.city, boat) < 2) {
+        this.flash("Hier ist es zu flach zum Tauchen.");
+        return;
+      }
       this.startDive(boatId);
     } else {
       this.cancelPendingAutoDive();
@@ -7256,6 +7319,43 @@ export class Game {
 
     document.body.append(hud);
     this.mineHud = hud;
+    const matBtns = new Map<MineMaterial, { btn: HTMLElement; bar: HTMLElement | null; lastPct: number; lastTargeted: boolean }>();
+    hud.querySelectorAll<HTMLElement>(".mine-mat-btn").forEach((btn) => {
+      const mat = btn.dataset.mat as MineMaterial | undefined;
+      if (mat) {
+        matBtns.set(mat, { btn, bar: btn.querySelector(".mine-mat-bar i") as HTMLElement | null, lastPct: -1, lastTargeted: false });
+      }
+    });
+    const blastBanner = hud.querySelector(".mine-blast-banner") as HTMLElement | null;
+    const blastBtn = hud.querySelector(".mine-blast-btn") as HTMLButtonElement | null;
+    const assistBtn = hud.querySelector(".mine-assist-btn") as HTMLButtonElement | null;
+    this.mineHudRefs = {
+      loc: hud.querySelector(".mine-loc") as HTMLElement | null,
+      passages: hud.querySelector(".mine-passages") as HTMLElement | null,
+      steel: hud.querySelector(".mine-steel") as HTMLElement | null,
+      funds: hud.querySelector(".mine-funds") as HTMLElement | null,
+      blastBanner,
+      blastTime: blastBanner?.querySelector(".mine-blast-time") as HTMLElement | null,
+      blastBtn,
+      blastLabel: blastBtn?.querySelector(".mine-blast-label") as HTMLElement | null,
+      blastMeta: blastBtn?.querySelector(".mine-blast-meta") as HTMLElement | null,
+      assistBtn,
+      assistTarget: assistBtn?.querySelector(".mine-assist-target") as HTMLElement | null,
+      assistCombo: assistBtn?.querySelector(".mine-assist-combo") as HTMLElement | null,
+      matBtns,
+      lastLoc: "",
+      lastPassages: "",
+      lastSteel: -1,
+      lastFunds: -1,
+      lastBlastVisible: false,
+      lastBlastTime: "",
+      lastBlastBtnVisible: false,
+      lastBlastBtnId: -2,
+      lastBlastCost: -1,
+      lastAssistVisible: false,
+      lastAssistTarget: "",
+      lastCombo: -1,
+    };
     return hud;
   }
 
@@ -7317,66 +7417,99 @@ export class Game {
   }
 
   private paintMineHud(info: MineFrameInfo): void {
-    const hud = this.mineHud;
-    if (!hud || this.mineCell < 0) return;
+    const r = this.mineHudRefs;
+    if (!r || this.mineCell < 0) return;
 
-    const locEl = hud.querySelector(".mine-loc");
-    if (locEl) locEl.textContent = info.locationLabel;
-    const passEl = hud.querySelector(".mine-passages");
-    if (passEl) passEl.textContent = `${info.blastedCount}/${MINE_PASSAGE_COUNT}`;
-    const steelEl = hud.querySelector(".mine-steel");
-    if (steelEl) steelEl.textContent = String(Math.floor(this.city.steel ?? 0));
-    const fundsEl = hud.querySelector(".mine-funds");
-    if (fundsEl) fundsEl.textContent = `${Math.floor(this.city.funds).toLocaleString("de-DE")} €`;
-
-    for (const v of info.veins) {
-      const btn = hud.querySelector(`.mine-mat-btn[data-mat="${v.id}"]`) as HTMLElement | null;
-      if (btn) btn.classList.toggle("targeted", v.id === info.targetVein);
-      const bar = btn?.querySelector(".mine-mat-bar i") as HTMLElement | null;
-      if (bar) bar.style.width = `${Math.round(v.progress * 100)}%`;
+    if (r.loc && r.lastLoc !== info.locationLabel) {
+      r.lastLoc = info.locationLabel;
+      r.loc.textContent = info.locationLabel;
+    }
+    const passStr = `${info.blastedCount}/${MINE_PASSAGE_COUNT}`;
+    if (r.passages && r.lastPassages !== passStr) {
+      r.lastPassages = passStr;
+      r.passages.textContent = passStr;
+    }
+    const steelInt = Math.floor(this.city.steel ?? 0);
+    if (r.steel && r.lastSteel !== steelInt) {
+      r.lastSteel = steelInt;
+      r.steel.textContent = String(steelInt);
+    }
+    const fundsInt = Math.floor(this.city.funds);
+    if (r.funds && r.lastFunds !== fundsInt) {
+      r.lastFunds = fundsInt;
+      r.funds.textContent = `${fundsInt.toLocaleString("de-DE")} €`;
     }
 
-    const blastBanner = hud.querySelector(".mine-blast-banner") as HTMLElement | null;
-    if (blastBanner) {
-      if (info.blasting) {
-        blastBanner.hidden = false;
-        const timeEl = blastBanner.querySelector(".mine-blast-time");
-        if (timeEl) timeEl.textContent = `${info.blasting.label} · ${info.blasting.remaining.toFixed(1).replace(".", ",")} s`;
-      } else {
-        blastBanner.hidden = true;
+    for (let i = 0; i < info.veins.length; i += 1) {
+      const v = info.veins[i]!;
+      const entry = r.matBtns.get(v.id);
+      if (!entry) continue;
+      const targeted = v.id === info.targetVein;
+      if (entry.lastTargeted !== targeted) {
+        entry.lastTargeted = targeted;
+        entry.btn.classList.toggle("targeted", targeted);
+      }
+      const pct = Math.round(v.progress * 100);
+      if (entry.bar && entry.lastPct !== pct) {
+        entry.lastPct = pct;
+        entry.bar.style.width = `${pct}%`;
+      }
+    }
+
+    if (r.blastBanner) {
+      const showBlast = !!info.blasting;
+      if (r.lastBlastVisible !== showBlast) {
+        r.lastBlastVisible = showBlast;
+        r.blastBanner.hidden = !showBlast;
+      }
+      if (info.blasting && r.blastTime) {
+        const bText = `${info.blasting.label} · ${info.blasting.remaining.toFixed(1).replace(".", ",")} s`;
+        if (r.lastBlastTime !== bText) {
+          r.lastBlastTime = bText;
+          r.blastTime.textContent = bText;
+        }
       }
     }
 
     this.mineNearbyWallId = info.nearbyWall ? info.nearbyWall.id : -1;
-    const blastBtn = hud.querySelector(".mine-blast-btn") as HTMLButtonElement | null;
-    if (blastBtn) {
-      if (info.nearbyWall && !info.blasting) {
+    if (r.blastBtn) {
+      const showBtn = !!(info.nearbyWall && !info.blasting);
+      if (r.lastBlastBtnVisible !== showBtn) {
+        r.lastBlastBtnVisible = showBtn;
+        r.blastBtn.hidden = !showBtn;
+      }
+      if (showBtn && info.nearbyWall) {
         const explore = mineCellExplore(this.city, this.mineCell);
         const cost = mineBlastCost(explore.blasted, info.nearbyWall.id);
-        blastBtn.hidden = false;
-        const lbl = blastBtn.querySelector(".mine-blast-label");
-        const meta = blastBtn.querySelector(".mine-blast-meta");
-        if (lbl) lbl.textContent = `${info.nearbyWall.label} aufsprengen`;
-        if (meta) meta.textContent = cost === 0 ? "Gratis-Startsprengung" : `${cost} € Dynamit`;
-      } else {
-        blastBtn.hidden = true;
+        if (r.lastBlastBtnId !== info.nearbyWall.id) {
+          r.lastBlastBtnId = info.nearbyWall.id;
+          if (r.blastLabel) r.blastLabel.textContent = `${info.nearbyWall.label} aufsprengen`;
+        }
+        if (r.lastBlastCost !== cost) {
+          r.lastBlastCost = cost;
+          if (r.blastMeta) r.blastMeta.textContent = cost === 0 ? "Gratis-Startsprengung" : `${cost} € Dynamit`;
+        }
       }
     }
 
-    const assistBtn = hud.querySelector(".mine-assist-btn") as HTMLButtonElement | null;
-    if (assistBtn) {
+    if (r.assistBtn) {
+      const showAssist = !!info.targetVein;
+      if (r.lastAssistVisible !== showAssist) {
+        r.lastAssistVisible = showAssist;
+        r.assistBtn.hidden = !showAssist;
+      }
       if (info.targetVein) {
-        assistBtn.hidden = false;
         const targetSpec = mineMaterialSpec(info.targetVein);
-        const targetEl = assistBtn.querySelector(".mine-assist-target");
-        if (targetEl) targetEl.textContent = `${targetSpec.short} (${targetSpec.rewardLabel})`;
-        const comboEl = assistBtn.querySelector(".mine-assist-combo") as HTMLElement | null;
-        if (comboEl) {
-          comboEl.hidden = info.combo < 2;
-          if (info.combo >= 2) comboEl.textContent = `x${info.combo}`;
+        const tText = `${targetSpec.short} (${targetSpec.rewardLabel})`;
+        if (r.assistTarget && r.lastAssistTarget !== tText) {
+          r.lastAssistTarget = tText;
+          r.assistTarget.textContent = tText;
         }
-      } else {
-        assistBtn.hidden = true;
+        if (r.assistCombo && r.lastCombo !== info.combo) {
+          r.lastCombo = info.combo;
+          r.assistCombo.hidden = info.combo < 2;
+          if (info.combo >= 2) r.assistCombo.textContent = `x${info.combo}`;
+        }
       }
     }
   }
@@ -7576,6 +7709,27 @@ export class Game {
       <p class="dive-monster" role="alert" hidden><b>Seeungeheuer im Wasser!</b> Mit der Harpune vertreiben oder ausweichen!</p>`;
     document.body.append(hud);
     this.diveHud = hud;
+    this.diveHudRefs = {
+      depth: hud.querySelector(".dive-depth") as HTMLElement,
+      hold: hud.querySelector(".dive-hold") as HTMLElement,
+      boatDist: hud.querySelector(".dive-boat-d") as HTMLElement,
+      arrow: hud.querySelector(".dive-arrow") as HTMLElement,
+      reload: hud.querySelector(".dive-reload") as HTMLElement,
+      lock: hud.querySelector(".dive-lock") as HTMLElement | null,
+      toast: hud.querySelector(".dive-toast") as HTMLElement,
+      lastArrow: "",
+      lastReloadVar: "",
+      lastHitFlash: "",
+      lastDepthVar: "",
+      lastLockText: "",
+      lastLockVisible: false,
+      lastLockMonster: false,
+      lastShark: false,
+      lastMonster: false,
+      lastReady: false,
+      lastLocked: false,
+      lastMonsterLock: false,
+    };
     return hud;
   }
 
@@ -7619,47 +7773,81 @@ export class Game {
 
   private paintDiveHud(info: DiveInfo): void {
     const hud = this.diveHud;
-    if (!hud) return;
-    const set = (sel: string, text: string) => {
-      const el = hud.querySelector(sel) as HTMLElement | null;
-      if (el && el.textContent !== text) el.textContent = text;
-    };
-    set(".dive-depth", `${info.depth.toLocaleString("de-DE", { maximumFractionDigits: 1, minimumFractionDigits: 1 })} m`);
+    const r = this.diveHudRefs;
+    if (!hud || !r) return;
+    const depthText = `${info.depth.toFixed(1).replace(".", ",")} m`;
+    if (r.depth.textContent !== depthText) r.depth.textContent = depthText;
     const boat = this.seaBoat(this.diveBoat);
-    set(".dive-hold", `${boat?.hold.length ?? 0}/${HOLD_MAX}`);
-    set(".dive-boat-d", info.boatDist < 4 ? "Boot hier" : `Boot ${Math.round(info.boatDist)} m`);
-    const arrow = hud.querySelector(".dive-arrow") as HTMLElement;
-    arrow.style.transform = `rotate(${info.boatAngle.toFixed(2)}rad)`;
-    const reload = hud.querySelector(".dive-reload") as HTMLElement;
-    reload.classList.toggle("ready", info.reload <= 0);
-    reload.classList.toggle("locked", !!info.aimTarget && info.reload <= 0);
-    reload.classList.toggle("monster-lock", info.aimTarget?.kind === "monster");
-    reload.style.setProperty("--dive-reload", (1 - info.reloadFrac).toFixed(3));
-    const lockEl = hud.querySelector(".dive-lock") as HTMLElement | null;
-    if (lockEl) {
+    const holdText = `${boat?.hold.length ?? 0}/${HOLD_MAX}`;
+    if (r.hold.textContent !== holdText) r.hold.textContent = holdText;
+    const boatText = info.boatDist < 4 ? "Boot hier" : `Boot ${Math.round(info.boatDist)} m`;
+    if (r.boatDist.textContent !== boatText) r.boatDist.textContent = boatText;
+
+    const arrowTf = `rotate(${info.boatAngle.toFixed(2)}rad)`;
+    if (r.lastArrow !== arrowTf) {
+      r.lastArrow = arrowTf;
+      r.arrow.style.transform = arrowTf;
+    }
+
+    const ready = info.reload <= 0;
+    const locked = !!info.aimTarget && ready;
+    const monsterLock = info.aimTarget?.kind === "monster";
+    if (r.lastReady !== ready) { r.lastReady = ready; r.reload.classList.toggle("ready", ready); }
+    if (r.lastLocked !== locked) { r.lastLocked = locked; r.reload.classList.toggle("locked", locked); }
+    if (r.lastMonsterLock !== monsterLock) { r.lastMonsterLock = monsterLock; r.reload.classList.toggle("monster-lock", monsterLock); }
+    const reloadVar = (1 - info.reloadFrac).toFixed(3);
+    if (r.lastReloadVar !== reloadVar) {
+      r.lastReloadVar = reloadVar;
+      r.reload.style.setProperty("--dive-reload", reloadVar);
+    }
+
+    if (r.lock) {
+      const showLock = !!info.aimTarget;
+      if (r.lastLockVisible !== showLock) {
+        r.lastLockVisible = showLock;
+        r.lock.hidden = !showLock;
+      }
       if (info.aimTarget) {
         const label =
           info.aimTarget.kind === "monster"
             ? "Seeungeheuer im Visier"
             : `${info.aimTarget.name} · ${info.aimTarget.price} €${info.aimTarget.rare ? " · Groß" : ""}`;
-        if (lockEl.textContent !== label) lockEl.textContent = label;
-        lockEl.classList.toggle("monster", info.aimTarget.kind === "monster");
-        lockEl.hidden = false;
-      } else {
-        lockEl.hidden = true;
+        if (r.lastLockText !== label) {
+          r.lastLockText = label;
+          r.lock.textContent = label;
+        }
+        const isMon = info.aimTarget.kind === "monster";
+        if (r.lastLockMonster !== isMon) {
+          r.lastLockMonster = isMon;
+          r.lock.classList.toggle("monster", isMon);
+        }
       }
     }
+
     const monsterDanger = info.monster === "stalk" || info.monster === "telegraph" || info.monster === "lunge";
-    hud.classList.toggle("shark", info.shark !== "none" || monsterDanger);
-    hud.classList.toggle("monster", monsterDanger);
-    hud.style.setProperty("--dive-hit-flash", info.hitFlash.toFixed(3));
-    hud.style.setProperty("--dive-depth", String(Math.min(1, info.depth / 18).toFixed(2)));
-    const toast = hud.querySelector(".dive-toast") as HTMLElement;
+    const sharkDanger = info.shark !== "none" || monsterDanger;
+    if (r.lastShark !== sharkDanger) { r.lastShark = sharkDanger; hud.classList.toggle("shark", sharkDanger); }
+    if (r.lastMonster !== monsterDanger) { r.lastMonster = monsterDanger; hud.classList.toggle("monster", monsterDanger); }
+
+    const hitVar = info.hitFlash.toFixed(3);
+    if (r.lastHitFlash !== hitVar) {
+      r.lastHitFlash = hitVar;
+      hud.style.setProperty("--dive-hit-flash", hitVar);
+    }
+    const depthVar = Math.min(1, info.depth / 18).toFixed(2);
+    if (r.lastDepthVar !== depthVar) {
+      r.lastDepthVar = depthVar;
+      hud.style.setProperty("--dive-depth", depthVar);
+    }
+
     if (performance.now() > this.diveToastUntil) {
       if (info.nearTreasure) {
-        toast.textContent = "Da glitzert etwas am Grund. Hinschwimmen zum Aufheben.";
-        toast.classList.add("on");
-      } else toast.classList.remove("on");
+        const msg = "Da glitzert etwas am Grund. Hinschwimmen zum Aufheben.";
+        if (r.toast.textContent !== msg) r.toast.textContent = msg;
+        r.toast.classList.add("on");
+      } else {
+        r.toast.classList.remove("on");
+      }
     }
   }
 
@@ -7756,6 +7944,7 @@ export class Game {
     const result = applyCommand(this.city, command);
     if (result.applied.length > 0) {
       refreshUtilities(this.city);
+      if (command.type === "fill") this.hideWaterDivePrompt();
       if (command.type === "bulldoze" || command.type === "strip") this.view.noteDemolished(result.applied);
       else if (command.type === "build" || command.type === "road" || command.type === "zone" || command.type === "service" || command.type === "line" || command.type === "pipe" || command.type === "rail") {
         this.view.noteBuilt(result.applied);
@@ -7766,7 +7955,7 @@ export class Game {
     if (this.mode === "single") this.rememberWorker(true);
     this.publish();
     if (this.mode === "multi") this.socket?.emit("command", { id: crypto.randomUUID(), command });
-    if (result.ok && result.applied.length > 0 && command.type === "service" && command.kind !== ServiceKind.Lamp && command.kind !== ServiceKind.TierparkPart) {
+    if (result.ok && result.applied.length > 0 && command.type === "service" && command.kind !== ServiceKind.Lamp && command.kind !== ServiceKind.TierparkPart && command.kind !== ServiceKind.AirportPart) {
       const name = serviceInfo(command.kind)?.name;
       if (name) this.noteMilestone(`hat ${name} gebaut`);
     }
