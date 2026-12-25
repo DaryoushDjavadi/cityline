@@ -22,6 +22,8 @@ export interface Atmosphere {
   clouds: THREE.InstancedMesh;
   stars: THREE.Points;
   moon: THREE.Mesh;
+  /** 0.181: soft additive halo around the moon. */
+  moonHalo: THREE.Sprite;
   sunDisc: THREE.Mesh;
 }
 
@@ -68,13 +70,29 @@ export function createAtmosphere(): Atmosphere {
   );
   moon.frustumCulled = false;
 
+  // 0.181: soft moon halo (one additive quad facing the default view is enough; billboarded in applyLook).
+  const moonHalo = new THREE.Sprite(
+    new THREE.SpriteMaterial({
+      map: moonHaloTexture(),
+      color: 0xc8d8ff,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      fog: false,
+    }),
+  );
+  moonHalo.frustumCulled = false;
+  moonHalo.renderOrder = -17;
+  moonHalo.visible = false;
+
   const sunDisc = new THREE.Mesh(
     new THREE.SphereGeometry(9, 16, 12),
     new THREE.MeshBasicMaterial({ color: 0xffe2a8, transparent: true, opacity: 0.9, depthWrite: false }),
   );
   sunDisc.frustumCulled = false;
 
-  return { sky, skyMaterial, clouds, stars, moon, sunDisc };
+  return { sky, skyMaterial, clouds, stars, moon, moonHalo, sunDisc };
 }
 
 export function sunElevation(hour: number): number {
@@ -410,6 +428,7 @@ export function applyLook(
   clouds: THREE.InstancedMesh,
   stars: THREE.Points,
   moon: THREE.Mesh,
+  moonHalo: THREE.Sprite,
   sunDisc: THREE.Mesh,
   target: THREE.Vector3,
   quality: GfxProfile,
@@ -442,6 +461,9 @@ export function applyLook(
   skyMaterial.uniforms.uNight.value = nightAmt;
   skyMaterial.uniforms.uHaze.value = rainy ? 0.28 : cloudy ? 0.32 : 0.04 + goldenAmt * 0.11;
   skyMaterial.uniforms.uGlow.value = (rainy ? 0.18 : 0.45 + goldenAmt * 0.6) * (1 - nightAmt) + 0.04 * nightAmt;
+  // 0.181: golden-hour warmth band + dusk rose/violet belt + moonlit halo direction.
+  skyMaterial.uniforms.uGolden.value = goldenAmt * (rainy ? 0.35 : 1);
+  skyMaterial.uniforms.uTwilight.value = twilightAmount(climate.hour) * (rainy ? 0.3 : cloudy ? 0.6 : 1);
 
   const sunPos = poseSun(climate.hour, target, _sunPos);
   sun.position.copy(sunPos);
@@ -510,6 +532,11 @@ export function applyLook(
 
   moon.visible = nightAmt > 0.35 && !rainy;
   moon.position.set(target.x - sunDir.x * 340, 250, target.z - sunDir.z * 340);
+  moonHalo.visible = moon.visible && quality.stars;
+  moonHalo.position.copy(moon.position);
+  moonHalo.scale.set(64, 64, 1);
+  moonHalo.material.opacity = 0.55 * smooth(0.35, 0.9, nightAmt);
+  skyMaterial.uniforms.uMoonDir.value.copy(moon.position).sub(target).normalize();
 
   sunDisc.visible = nightAmt < 0.55 && elev > 0.03 && !rainy;
   const along = _along.set(sunDir.x, 0, sunDir.z).normalize().multiplyScalar(640);
@@ -527,8 +554,8 @@ export function applyLook(
 /** 0.142: deep Zlín night blue / indigo — strong cool contrast to warm amber windows and street lamps. */
 const NIGHT = {
   zenith: new THREE.Color(0x0c193d),
-  horizon: new THREE.Color(0x243b74),
-  fog: 0x142552,
+  horizon: new THREE.Color(0x2a427e),
+  fog: 0x172a5a,
   hemi: 0x6f92e6,
   ground: 0x1e2f56,
   moon: 0xb2ccf8,
@@ -574,6 +601,13 @@ export function duskAmount(hour: number): number {
 
 export function goldenAmount(hour: number): number {
   return Math.max(dawnAmount(hour), duskAmount(hour));
+}
+
+/** 0.181: blue-hour / twilight belt (after sunset ~18:45–20:40, before sunrise ~04:30–06:10). */
+export function twilightAmount(hour: number): number {
+  const h = ((hour % 24) + 24) % 24;
+  if (h >= 12) return smooth(18.0, 19.3, h) * (1 - smooth(19.9, 21.2, h));
+  return smooth(4.2, 5.2, h) * (1 - smooth(5.9, 6.9, h));
 }
 
 export const COLOR_GRADE = {
@@ -673,6 +707,9 @@ function skyGradient(): THREE.ShaderMaterial {
       uHaze: { value: 0.1 },
       uGlow: { value: 0.7 },
       uSunDir: { value: new THREE.Vector3(0.6, 0.25, -0.4) },
+      uGolden: { value: 0 },
+      uTwilight: { value: 0 },
+      uMoonDir: { value: new THREE.Vector3(0, 1, 0) },
     },
     vertexShader: `
       varying vec3 vWorld;
@@ -689,6 +726,9 @@ function skyGradient(): THREE.ShaderMaterial {
       uniform float uHaze;
       uniform float uGlow;
       uniform vec3 uSunDir;
+      uniform float uGolden;
+      uniform float uTwilight;
+      uniform vec3 uMoonDir;
       varying vec3 vWorld;
       void main() {
         vec3 ray = normalize(vWorld - cameraPosition);
@@ -704,6 +744,18 @@ function skyGradient(): THREE.ShaderMaterial {
         color += vec3(1.0, 0.86, 0.58) * halo * low;
         color = mix(color, uHorizon, uHaze * (1.0 - band) * 0.04);
         color = mix(color, vec3(0.30, 0.33, 0.58), uNight * 0.22);
+        // 0.181: golden hour — warm amber horizon band concentrated toward the sun side.
+        float sunSide = 0.45 + 0.55 * max(dot(normalize(vec3(ray.x, 0.0, ray.z) + vec3(0.0001)), normalize(vec3(sun.x, 0.0, sun.z) + vec3(0.0001))), 0.0);
+        float lowBand = pow(max(1.0 - clamp(h + 0.02, 0.0, 1.0), 0.0001), 2.6);
+        color += vec3(1.0, 0.52, 0.22) * lowBand * uGolden * sunSide * 0.20 * (1.0 - uNight * 0.6);
+        // 0.181: twilight — rosy belt just above the horizon fading into violet higher up (blue hour).
+        float roseBelt = smoothstep(-0.02, 0.10, h) * (1.0 - smoothstep(0.16, 0.40, h));
+        float violetBelt = smoothstep(0.18, 0.42, h) * (1.0 - smoothstep(0.45, 0.85, h));
+        color = mix(color, vec3(0.86, 0.46, 0.56), roseBelt * uTwilight * (0.35 + 0.35 * sunSide));
+        color = mix(color, vec3(0.36, 0.30, 0.62), violetBelt * uTwilight * 0.30);
+        // 0.181: cool moonlit halo in the night sky opposite the sun.
+        float moonDot = max(dot(ray, normalize(uMoonDir)), 0.0);
+        color += vec3(0.42, 0.52, 0.82) * pow(moonDot, 6.0) * 0.16 * uNight;
         gl_FragColor = vec4(color, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -781,4 +833,30 @@ export function layoutClouds(clouds: THREE.InstancedMesh, target: THREE.Vector3,
     clouds.setMatrixAt(i, cloudDummy.matrix);
   }
   clouds.instanceMatrix.needsUpdate = true;
+}
+
+let cachedMoonHalo: THREE.DataTexture | null = null;
+
+/** 0.181: radial soft halo texture for the moon (32×32, generated once). */
+function moonHaloTexture(): THREE.DataTexture {
+  if (cachedMoonHalo) return cachedMoonHalo;
+  const size = 32;
+  const data = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      const dx = (x + 0.5) / size - 0.5;
+      const dy = (y + 0.5) / size - 0.5;
+      const r = Math.min(1, Math.hypot(dx, dy) * 2);
+      const a = Math.pow(1 - r, 2.4);
+      const o = (y * size + x) * 4;
+      data[o] = 255;
+      data[o + 1] = 255;
+      data[o + 2] = 255;
+      data[o + 3] = Math.round(a * 255);
+    }
+  }
+  const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat, THREE.UnsignedByteType);
+  tex.needsUpdate = true;
+  cachedMoonHalo = tex;
+  return tex;
 }
