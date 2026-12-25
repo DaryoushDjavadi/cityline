@@ -312,6 +312,9 @@ class Engine {
       case "monsterHit": this.monsterHit(now); break;
       case "monsterBite": this.monsterBite(now); break;
       case "monsterFlee": this.monsterFlee(now); break;
+      case "pickaxe": this.pickaxeHit(now, false); break;
+      case "pickaxeHeavy": this.pickaxeHit(now, true); break;
+      case "mineYield": this.chime(now, [1046, 1318, 1568], 0.048); break;
     }
   }
 
@@ -961,6 +964,51 @@ class Engine {
     src.connect(filt).connect(g).connect(this.uiBus);
     src.start(at);
     src.stop(at + dur + 0.01);
+  }
+
+  /** 0.186: Metallic pickaxe ring + rock chip crunch in the underground mine. */
+  private pickaxeHit(at: number, heavy: boolean): void {
+    const ctx = this.ctx;
+    const bend = 0.9 + this.rand() * 0.2;
+    const vol = heavy ? 0.12 : 0.042;
+    // Metallic clink overtone
+    const ring = ctx.createOscillator();
+    ring.type = "triangle";
+    ring.frequency.setValueAtTime((heavy ? 1820 : 1620) * bend, at);
+    ring.frequency.exponentialRampToValueAtTime((heavy ? 1140 : 1080) * bend, at + (heavy ? 0.13 : 0.08));
+    const rAmp = ctx.createGain();
+    rAmp.gain.setValueAtTime(0.0001, at);
+    rAmp.gain.exponentialRampToValueAtTime(vol, at + 0.004);
+    rAmp.gain.exponentialRampToValueAtTime(0.0001, at + (heavy ? 0.16 : 0.09));
+    ring.connect(rAmp).connect(this.uiBus);
+    ring.start(at);
+    ring.stop(at + 0.18);
+    // Stone impact thud + chip noise
+    const thud = ctx.createOscillator();
+    thud.type = "sine";
+    thud.frequency.setValueAtTime((heavy ? 190 : 155) * bend, at);
+    thud.frequency.exponentialRampToValueAtTime(58 * bend, at + 0.09);
+    const tAmp = ctx.createGain();
+    tAmp.gain.setValueAtTime(0.0001, at);
+    tAmp.gain.exponentialRampToValueAtTime(heavy ? 0.14 : 0.04, at + 0.005);
+    tAmp.gain.exponentialRampToValueAtTime(0.0001, at + 0.11);
+    thud.connect(tAmp).connect(this.uiBus);
+    thud.start(at);
+    thud.stop(at + 0.12);
+    // Rock grit burst
+    const src = ctx.createBufferSource();
+    src.buffer = this.noise;
+    const bp = ctx.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.frequency.value = (heavy ? 2400 : 1900) * bend;
+    bp.Q.value = 1.8;
+    const nAmp = ctx.createGain();
+    nAmp.gain.setValueAtTime(0.0001, at);
+    nAmp.gain.exponentialRampToValueAtTime(heavy ? 0.09 : 0.025, at + 0.006);
+    nAmp.gain.exponentialRampToValueAtTime(0.0001, at + (heavy ? 0.12 : 0.065));
+    src.connect(bp).connect(nAmp).connect(this.uiBus);
+    src.start(at, this.rand() * 0.5);
+    src.stop(at + 0.14);
   }
 
   /** 0.177: Dull padded guard thud when blocking a strike. */

@@ -265,6 +265,8 @@ export interface InspectView {
   houseUpgrades?: InspectHouseUpgrades | null;
   truck?: InspectTruckCard | null;
   airportFlight?: { cell: number; hasPark: boolean } | null;
+  /** 0.186: Underground mine entry button on built Bergwerk cells. */
+  mineEnter?: { cell: number; summary: string; workers: number } | null;
   note: string | null;
   budget: number | null;
   gift: string | null;
@@ -302,6 +304,7 @@ export interface HudControls {
   onFollowTruck?: (id: number) => void;
   onFocusDepot?: (cell: number) => void;
   onStartPlaneFlight?: (kind: PlaneKind, airportCell: number) => void;
+  onEnterMine?: (mineCell: number) => void;
   onCloseInspect: () => void;
   onStartLevel: (id: number) => void;
   onStartLevelCoop: (id: number) => void;
@@ -1835,6 +1838,12 @@ export function createHud(events: HudControls): Hud {
           airportFlightPanel(af.hasPark, (kind) => events.onStartPlaneFlight?.(kind, af.cell)),
         );
       }
+      if (view.mineEnter) {
+        const me = view.mineEnter;
+        logiNodes.push(
+          mineEnterPanel(me.summary, me.workers, () => events.onEnterMine?.(me.cell)),
+        );
+      }
       logiHost.hidden = logiNodes.length === 0;
       logiHost.replaceChildren(...logiNodes);
       const deals = view.trade ?? [];
@@ -2906,5 +2915,34 @@ function airportFlightPanel(hasPark: boolean, onStart: (kind: PlaneKind) => void
   launch.textContent = "Abheben";
   launch.addEventListener("click", () => onStart(chosen));
   wrap.append(launch);
+  return wrap;
+}
+
+function mineEnterPanel(summary: string, workers: number, onEnter: () => void): HTMLElement {
+  const wrap = document.createElement("section");
+  wrap.className = "insp-mine";
+
+  const head = document.createElement("div");
+  head.className = "insp-mine-head";
+  const kicker = document.createElement("p");
+  kicker.className = "insp-mine-kicker";
+  kicker.textContent = "Untergrund-Stollen";
+  const badge = document.createElement("span");
+  badge.className = "insp-mine-mode";
+  badge.textContent = workers > 0 ? `${workers} Bergleute aktiv` : "Basis-Trupp bereit";
+  head.append(kicker, badge);
+  wrap.append(head);
+
+  const desc = document.createElement("p");
+  desc.className = "insp-mine-desc";
+  desc.textContent = `Aktiver Abbau: ${summary}. Unten kannst du Eisen, Kohle, Kupfer & Gold parallel steuern und selbst mithelfen.`;
+  wrap.append(desc);
+
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "insp-mine-launch";
+  btn.textContent = "In die Mine";
+  btn.addEventListener("click", onEnter);
+  wrap.append(btn);
   return wrap;
 }

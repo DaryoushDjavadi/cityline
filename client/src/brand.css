@@ -3667,3 +3667,320 @@ body[data-park="on"] .plane-nav {
   color: #ffd266;
   font-variant-numeric: tabular-nums;
 }
+
+/* 0.186: Underground Mine Inspector Entry & HUD (Parkschild style, no blur, topbar untouched) */
+.insp-mine {
+  margin-top: 10px;
+  padding: 10px 12px 12px;
+  border-radius: 14px;
+  background: rgba(34, 28, 24, 0.94);
+  border: 2px solid #e5b769;
+  color: #fbf5e6;
+}
+.insp-mine-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.insp-mine-kicker {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #f3c46b;
+}
+.insp-mine-mode {
+  font-size: 11px;
+  font-weight: 700;
+  color: #d8cfc1;
+}
+.insp-mine-desc {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.35;
+  color: #efe5d5;
+}
+.insp-mine-launch {
+  margin-top: 10px;
+  width: 100%;
+  min-height: 46px;
+  border-radius: 12px;
+  border: 2px solid #ffe09a;
+  background: linear-gradient(180deg, #cf7728 0%, #9f5114 100%);
+  color: #fff9ec;
+  font-family: inherit;
+  font-size: 14.5px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.34);
+}
+.insp-mine-launch:active { transform: scale(0.97); }
+.insp-mine-launch:hover { filter: brightness(1.08); }
+
+body[data-mine="on"] :is(#dock, #rail, #toggle-rail, #zoom-rail, #inspector, #sea-panel, #toast, #timebar, #demand, #brief, #roster, #chat, #build-cursor, #notes, #save-toast, #peer-doing, #city-fb, .walk-pick, .quest-nudge, #coop-fx) {
+  display: none !important;
+}
+
+.mine-hud {
+  position: fixed;
+  inset: 0;
+  z-index: 44;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  color: var(--cl-paper);
+  font: 600 13px/1.25 var(--cl-text);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: calc(max(58px, env(safe-area-inset-top) + 52px)) max(10px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+}
+.mine-hud[hidden] { display: none; }
+
+.mine-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.mine-plates {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.mine-plate {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: rgba(24, 20, 17, 0.92);
+  border: 2px solid #d4a65a;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.36);
+}
+.mine-plate em {
+  font-style: normal;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #d9c5a0;
+}
+.mine-plate b {
+  font: 800 14px/1 var(--cl-text);
+  color: #fff6e5;
+}
+.mine-exit-btn {
+  pointer-events: auto;
+  min-height: 44px;
+  padding: 8px 14px;
+  border-radius: 11px;
+  border: 2px solid #f4ddb0;
+  background: linear-gradient(180deg, #3c332c 0%, #241e1a 100%);
+  color: #fff6e5;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.36);
+}
+.mine-exit-btn:active { transform: scale(0.96); }
+.mine-exit-btn:hover { filter: brightness(1.1); }
+
+.mine-popups {
+  position: absolute;
+  left: 50%;
+  bottom: 184px;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  pointer-events: none;
+}
+.mine-popup {
+  padding: 5px 12px;
+  border-radius: 10px;
+  background: rgba(24, 20, 17, 0.94);
+  border: 2px solid #f3c46b;
+  color: #fff7e6;
+  font-size: 13px;
+  font-weight: 800;
+  white-space: nowrap;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.4);
+  animation: mine-pop-rise 1.4s ease-out forwards;
+}
+.mine-popup.assisted {
+  font-size: 14px;
+  background: rgba(48, 34, 18, 0.96);
+}
+@keyframes mine-pop-rise {
+  0% { opacity: 0; transform: translateY(10px) scale(0.94); }
+  14% { opacity: 1; transform: translateY(0) scale(1); }
+  80% { opacity: 1; transform: translateY(-20px); }
+  100% { opacity: 0; transform: translateY(-34px); }
+}
+
+.mine-warn {
+  margin: 0 auto 8px;
+  padding: 7px 12px;
+  border-radius: 10px;
+  background: rgba(158, 62, 24, 0.95);
+  border: 2px solid #ffd28a;
+  color: #fff8ec;
+  font-size: 12.5px;
+  font-weight: 800;
+  text-align: center;
+  max-width: min(440px, 96vw);
+}
+.mine-warn[hidden] { display: none; }
+
+.mine-dock {
+  pointer-events: auto;
+  width: min(560px, 100%);
+  margin: 0 auto;
+  padding: 8px 9px 9px;
+  border-radius: 15px;
+  background: rgba(25, 21, 18, 0.94);
+  border: 2px solid #d4a65a;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.mine-hint {
+  margin: 0;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 700;
+  color: #d9c5a0;
+}
+.mine-mats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+.mine-mat-btn {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
+  padding: 7px 6px 6px;
+  min-height: 58px;
+  border-radius: 10px;
+  border: 2px solid rgba(212, 182, 134, 0.28);
+  background: rgba(44, 38, 33, 0.88);
+  color: #d6cab8;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.08s ease, border-color 0.12s ease, background 0.12s ease;
+}
+.mine-mat-btn:active { transform: scale(0.96); }
+.mine-mat-btn.active {
+  border-color: #f3c46b;
+  background: linear-gradient(180deg, #4b3d30 0%, #31271f 100%);
+  color: #fff8ea;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.32);
+}
+.mine-mat-swatch {
+  display: block;
+  width: 22px;
+  height: 5px;
+  border-radius: 999px;
+  opacity: 0.65;
+}
+.mine-mat-btn.active .mine-mat-swatch { opacity: 1; }
+.mine-mat-name {
+  font-size: 12px;
+  font-weight: 900;
+  line-height: 1.1;
+}
+.mine-mat-reward {
+  font-size: 10px;
+  font-weight: 700;
+  color: #e6c98e;
+  line-height: 1.15;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mine-mat-bar {
+  margin-top: auto;
+  display: block;
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(12, 10, 9, 0.72);
+  overflow: hidden;
+}
+.mine-mat-bar i {
+  display: block;
+  width: 0%;
+  height: 100%;
+  border-radius: 999px;
+  transition: width 80ms linear;
+}
+
+.mine-actions {
+  display: flex;
+  gap: 8px;
+}
+.mine-assist-btn {
+  flex: 1;
+  min-height: 48px;
+  padding: 8px 14px;
+  border-radius: 12px;
+  border: 2px solid #ffe09a;
+  background: linear-gradient(180deg, #d87c29 0%, #a55314 100%);
+  color: #fffaf0;
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 900;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.36);
+}
+.mine-assist-btn:active { transform: scale(0.97); }
+.mine-assist-btn:hover { filter: brightness(1.07); }
+.mine-assist-target {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(26, 18, 12, 0.42);
+  font-size: 12px;
+  font-weight: 800;
+}
+.mine-assist-combo {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #ffe082;
+  color: #2c1b09;
+  font-size: 12px;
+  font-weight: 900;
+}
+.mine-assist-combo[hidden] { display: none; }
+
+@media (max-width: 420px) {
+  .mine-hud {
+    padding: calc(max(54px, env(safe-area-inset-top) + 48px)) 8px max(8px, env(safe-area-inset-bottom)) 8px;
+  }
+  .mine-plate { padding: 5px 8px; }
+  .mine-plate b { font-size: 13px; }
+  .mine-exit-btn { font-size: 12px; padding: 8px 10px; }
+  .mine-mats { gap: 4px; }
+  .mine-mat-btn { padding: 6px 5px 5px; min-height: 54px; }
+  .mine-mat-name { font-size: 11px; }
+  .mine-mat-reward { font-size: 9.5px; }
+  .mine-hint { font-size: 10.5px; }
+  .mine-popups { bottom: 176px; }
+}

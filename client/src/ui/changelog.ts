@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.186.0",
+    at: "25. Dez 2026, 14:27 Uhr",
+    title: "Begehbare 3D-Untergrund-Mine & paralleler Erzabbau",
+    items: [
+      "Bergwerk: per Button „In die Mine“ direkt in den begehbaren 3D-Stollen mit Stützbalken, Laternen & fahrender Lore",
+      "4 Erzadern parallel: Eisen (Stahl), Kohle (€-Bonus), Kupfer (€ & Stahl) und Gold & Edelsteine frei kombinierbar",
+      "Auto-Abbau: Bergarbeiter verteilen sich auf aktive Adern, schürfen selbstständig & wirken auch nach dem Verlassen weiter",
+      "Mithelfen: Erzader antippen oder „Mithelfen!“-Button / Leertaste für First-Person-Spitzhacke, Funken & Turbo-Abbau",
+    ],
+  },
+  {
     version: "0.185.0",
     at: "25. Dez 2026, 14:10 Uhr",
     title: "Seeungeheuer im Ozean & beim Tauchen",

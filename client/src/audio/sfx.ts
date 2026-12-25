@@ -16,7 +16,9 @@ export type Cue =
   /** 0.183: Hot-air balloon burner flame & parachute canopy snap. */
   | "burner" | "chute"
   /** 0.185: Underwater sea monster rumble, harpoon impact, attack bite & retreat. */
-  | "monsterRumble" | "monsterHit" | "monsterBite" | "monsterFlee";
+  | "monsterRumble" | "monsterHit" | "monsterBite" | "monsterFlee"
+  /** 0.186: Underground mine pickaxe clink, heavy player strike & ore yield chime. */
+  | "pickaxe" | "pickaxeHeavy" | "mineYield";
 
 /** 0.137: coaster sound input (see CoasterLayer.soundSample); speed = game speed (0 = paused → silent). */
 export interface RideAudio {
