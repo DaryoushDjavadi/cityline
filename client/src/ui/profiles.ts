@@ -195,6 +195,31 @@ export function createProfile(storage: ProfileStore, name: string, avatar?: Avat
   return profile;
 }
 
+/** 0.200: Delete a local profile on this device. Returns remaining profiles and clears NAME_KEY if empty. */
+export function deleteProfile(
+  storage: ProfileStore,
+  id: string,
+): { deleted: boolean; wasActive: boolean; remaining: PlayerProfile[] } {
+  const index = loadProfileIndex(storage);
+  const exists = index.profiles.some((entry) => entry.id === id);
+  if (!exists) return { deleted: false, wasActive: false, remaining: index.profiles };
+  const wasActive = index.active === id;
+  const remaining = index.profiles.filter((entry) => entry.id !== id);
+  const nextActive = wasActive ? null : index.active;
+  storage.setItem(
+    PROFILES_KEY,
+    JSON.stringify({
+      version: 1,
+      profiles: remaining.slice(0, MAX_PROFILES),
+      active: nextActive && remaining.some((entry) => entry.id === nextActive) ? nextActive : null,
+    } satisfies ProfileIndex),
+  );
+  if (wasActive || remaining.length === 0) {
+    storage.removeItem(NAME_KEY);
+  }
+  return { deleted: true, wasActive, remaining };
+}
+
 /** Update an existing profile's modular avatar configuration & accent color. */
 export function updateProfileAvatar(storage: ProfileStore, id: string, avatar: AvatarConfig): PlayerProfile | null {
   const index = loadProfileIndex(storage);

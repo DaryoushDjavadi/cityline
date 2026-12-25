@@ -28,6 +28,7 @@ import { paintMapPreview } from "../render/mapPreview.ts";
 import { mountBuildMenu } from "./buildMenu.ts";
 import { cargoIcon, upgradeIcon } from "./icons.ts";
 import type { PatchNote } from "./changelog.ts";
+import { mountTestChecklist } from "./testChecklist.ts";
 import { isCompactHud, mountHudLayout, onCompactHudChange } from "./layout.ts";
 import { renderAvatarPortrait } from "../render/avatarBuilder.ts";
 import { startLoadingTicker } from "./loadingTips.ts";
@@ -295,6 +296,7 @@ export interface HudControls {
   onPickProfile: (id: string) => void;
   onCreateProfile: (name: string, avatar?: AvatarConfig) => void;
   onUpdateProfileAvatar?: (avatar: AvatarConfig) => void;
+  onDeleteProfile?: (id: string) => void;
   onSwitchProfile: () => void;
   onJoinCode: (code: string) => void;
   onOpenLobby: () => void;
@@ -484,7 +486,7 @@ export function createHud(events: HudControls): Hud {
   const lobby = required("#lobby");
   // 0.138.1: without an open city the lobby is the main menu — X/Esc must not close it into an empty island.
   let lobbyLocked = true;
-  const host = required("#host-note");
+  const host = document.querySelector<HTMLElement>("#host-note");
   required("#room-list");
   const liveBlock = required("#lobby-live");
   const liveList = required("#live-rooms");
@@ -583,8 +585,34 @@ export function createHud(events: HudControls): Hud {
     notesCurrent.append(renderNote(latest, true, noteIso));
     for (const entry of notesSorted.slice(1)) notesList.append(renderNote(entry, false, noteIso));
   }).catch((error: unknown) => console.warn("[notes] changelog failed to load", error));
+  const notesTabChangelog = requiredButton("#notes-tab-changelog");
+  const notesTabChecklist = requiredButton("#notes-tab-checklist");
+  const notesPaneChangelog = required("#notes-pane-changelog");
+  const notesPaneChecklist = required("#notes-pane-checklist");
+  const checklist = mountTestChecklist({
+    container: notesPaneChecklist,
+    getPlayerName: () => {
+      const current = lastProfiles.find((entry) => entry.id === lastActiveProfileId);
+      return current?.name || profileChipLabel.textContent?.trim() || "Spieler";
+    },
+    getAppVersion: () => notesVersion.textContent?.trim() || "0.200.0",
+  });
+  const selectNotesTab = (tab: "changelog" | "checklist") => {
+    const isChecklist = tab === "checklist";
+    notesTabChangelog.classList.toggle("active", !isChecklist);
+    notesTabChangelog.setAttribute("aria-selected", String(!isChecklist));
+    notesTabChecklist.classList.toggle("active", isChecklist);
+    notesTabChecklist.setAttribute("aria-selected", String(isChecklist));
+    notesPaneChangelog.hidden = isChecklist;
+    notesPaneChecklist.hidden = !isChecklist;
+    if (isChecklist) checklist.refresh();
+  };
+  notesTabChangelog.addEventListener("click", () => selectNotesTab("changelog"));
+  notesTabChecklist.addEventListener("click", () => selectNotesTab("checklist"));
+
   const paintNotes = (open: boolean) => {
     notes.hidden = !open;
+    if (open && !notesPaneChecklist.hidden) checklist.refresh();
   };
   requiredButton("#open-notes").addEventListener("click", () => paintNotes(notes.hidden));
   requiredButton("#notes-close").addEventListener("click", () => paintNotes(false));
@@ -820,6 +848,35 @@ export function createHud(events: HudControls): Hud {
   const profileForm = required<HTMLFormElement>("#profile-create");
   const profileName = requiredInput("#profile-name");
   const profileError = required("#profile-create-error");
+  const profileDeleteModal = document.querySelector<HTMLElement>("#profile-delete-modal");
+  const profileDeleteTitle = document.querySelector<HTMLElement>("#profile-delete-title");
+  const profileDeleteText = document.querySelector<HTMLElement>("#profile-delete-text");
+  const profileDeleteCancel = document.querySelector<HTMLButtonElement>("#profile-delete-cancel");
+  const profileDeleteConfirm = document.querySelector<HTMLButtonElement>("#profile-delete-confirm");
+  let pendingDeleteProfileId: string | null = null;
+  const closeProfileDeleteConfirm = () => {
+    pendingDeleteProfileId = null;
+    if (profileDeleteModal) profileDeleteModal.hidden = true;
+  };
+  const openProfileDeleteConfirm = (profile: PlayerProfile) => {
+    if (!profileDeleteModal || !profileDeleteTitle || !profileDeleteText) {
+      events.onDeleteProfile?.(profile.id);
+      return;
+    }
+    pendingDeleteProfileId = profile.id;
+    profileDeleteTitle.textContent = `Profil „${profile.name}“ wirklich löschen?`;
+    profileDeleteText.textContent = "Das Profil wird von diesem Gerät entfernt.";
+    profileDeleteModal.hidden = false;
+  };
+  profileDeleteCancel?.addEventListener("click", closeProfileDeleteConfirm);
+  profileDeleteModal?.addEventListener("click", (ev) => {
+    if (ev.target === profileDeleteModal) closeProfileDeleteConfirm();
+  });
+  profileDeleteConfirm?.addEventListener("click", () => {
+    const id = pendingDeleteProfileId;
+    closeProfileDeleteConfirm();
+    if (id) events.onDeleteProfile?.(id);
+  });
   const lobbyTitle = required("#lobby-title");
   const cityGrid = required("#city-grid");
   const playersList = document.querySelector<HTMLElement>("#players-list");
@@ -1384,7 +1441,21 @@ export function createHud(events: HudControls): Hud {
         body.append(avatar, label, lvl, tag);
         card.append(stub, perf, body);
         card.addEventListener("click", () => events.onPickProfile(profile.id));
-        return card;
+
+        const wrap = document.createElement("div");
+        wrap.className = "profile-card-wrap";
+        const delBtn = document.createElement("button");
+        delBtn.type = "button";
+        delBtn.className = "profile-delete-btn";
+        delBtn.setAttribute("aria-label", `Profil ${profile.name} löschen`);
+        delBtn.title = `Profil ${profile.name} löschen`;
+        delBtn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-13M9 7V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3"/></svg>';
+        delBtn.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          openProfileDeleteConfirm(profile);
+        });
+        wrap.append(card, delBtn);
+        return wrap;
       });
       profileGrid.replaceChildren(...cards);
       if (profiles.length === 0) {
@@ -1437,7 +1508,7 @@ export function createHud(events: HudControls): Hud {
       profileError.hidden = !text;
       if (text) profileForm.hidden = false;
     },
-    setHost(text) { host.textContent = text; },
+    setHost(text) { if (host) host.textContent = text; },
     setSaveNote(text) { required("#save-note").textContent = text; },
     showSaveToast(text = "Stadt gespeichert") {
       saveToast.textContent = text;

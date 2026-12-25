@@ -281,6 +281,7 @@ import { isLevelOpen, loadUnlockedLevel, savePlayerName, unlockAfterWin } from "
 import {
   migrateLegacyName,
   createProfile,
+  deleteProfile,
   updateProfileAvatar,
   listProfiles,
   setActiveProfile,
@@ -522,6 +523,7 @@ export class Game {
     onPickProfile: (id) => this.pickProfile(id),
     onCreateProfile: (name, avatar) => this.makeProfile(name, avatar),
     onUpdateProfileAvatar: (avatar) => this.updateCurrentProfileAvatar(avatar),
+    onDeleteProfile: (id) => this.removeProfile(id),
     onSwitchProfile: () => this.showProfilePicker(),
     onJoinCode: (code) => this.joinByCode(code),
     onOpenLobby: () => this.openLobby(),
@@ -3884,13 +3886,15 @@ export class Game {
     });
   }
 
-  /** 0.198: Rotate the currently inspected city building 90° clockwise via the command pipeline. */
+  /** 0.198 / 0.200: Rotate the currently inspected city building 90° clockwise and close the inspector overlay. */
   private rotateInspectedBuilding(): void {
     if (this.focus !== "cell" || this.selected < 0) return;
     if (!canRotateCityCell(this.city, this.selected)) return;
     playSfx("click");
     this.applyLocal({ type: "rotate", index: this.selected });
-    this.showCell(cellCoords(this.city, this.selected));
+    this.focus = null;
+    this.selected = -1;
+    this.hud.hideInspect();
   }
 
   private cancelStroke(announce: boolean): void {
@@ -4512,6 +4516,7 @@ export class Game {
     this.walkMenu?.hide();
     this.hideWaterDivePrompt();
     this.cancelPendingAutoDive();
+    this.closeAllPanels();
     this.seaPanel?.hide();
     this.wildlifeCard?.hide();
     if (opts.closePark && this.parkView?.isOpen) this.parkView.close();
@@ -5478,6 +5483,17 @@ export class Game {
     this.applyProfile(profile);
   }
 
+  private removeProfile(id: string): void {
+    const result = deleteProfile(localStorage, id);
+    if (!result.deleted) return;
+    if (this.profileId === id || result.wasActive) {
+      this.profileId = null;
+    }
+    this.hud.setProfileError("");
+    this.showProfilePicker();
+    this.flash("Profil gelöscht.");
+  }
+
   private updateCurrentProfileAvatar(avatar: AvatarConfig): void {
     if (!this.profileId) return;
     const updated = updateProfileAvatar(localStorage, this.profileId, avatar);
@@ -5841,7 +5857,7 @@ export class Game {
         const localHost = host.urls.length > 0 ? host.urls.join(", ") : `http://${location.host}`;
         this.hud.setHost(`Im gleichen Netzwerk öffnen andere Geräte ${localHost}. Aus einem anderen WLAN ist dieser Rechner nicht erreichbar.`);
       } else {
-        this.hud.setHost(`Freunde öffnen ${location.origin}. Freie Städte teilt ihr über den Stadtnamen, Level über l3-stadtname.`);
+        this.hud.setHost("");
       }
     } catch {
       this.hud.setHost(isDevServer ? "Der Koop-Server antwortet nicht. Eine lokale Stadt geht trotzdem. Koop braucht den Server auf diesem Rechner, Port 8787." : "Der Koop-Server antwortet gerade nicht. Eine lokale Stadt geht trotzdem.");
@@ -5988,13 +6004,29 @@ export class Game {
     return false;
   }
 
+  /** 0.200: Reliably close every panel/modal and clear stale body backdrop flags before entering a 3D mode. */
+  private closeAllPanels(): void {
+    this.life?.toggle(false);
+    this.orders?.toggle(false);
+    this.setRosterOpen(false);
+    this.setChatOpen(false);
+    this.hud.closeOverlays();
+    this.hud.hideInspect();
+    this.focus = null;
+    const ds = document.body.dataset;
+    ds.inspect = "off";
+    ds.life = "off";
+    ds.orders = "off";
+    ds.roster = "off";
+    ds.chat = "off";
+    if (ds.demand === "open" || ds.demand === "on") ds.demand = "closed";
+  }
+
   private startPlaneFlight(kind: PlaneKind, airportCell: number): void {
     this.exitSpecialModes({ closePark: true });
     if (this.panMode) this.setPanMode(false);
     if (this.orbitMode) this.setOrbitMode(false);
-    this.hud.closeOverlays();
-    this.hud.hideInspect();
-    this.focus = null;
+    this.closeAllPanels();
     this.plane.group.parent?.remove(this.plane.group);
     this.view.attach(this.plane.group);
     this.plane.startFromAirport(this.city, airportCell, kind, this.hasTierpark());

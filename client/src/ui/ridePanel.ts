@@ -953,7 +953,7 @@ export class RidePanel {
       return;
     }
     if (act === "turn") {
-      // 0.138: turn the stand or flat ride by 90° (server-side, everyone in the room sees it).
+      // 0.138 / 0.200: turn the stand or flat ride by 90° and close the inspector so the rotated object is clearly visible.
       const flat = this.currentFlat();
       if (flat) this.hooks.command({ op: "prot", tile: flat.tile, rot: ((flat.rot ?? 0) + 1) % 4 });
       else if (zoo?.park && this.standTile >= 0) {
@@ -961,6 +961,7 @@ export class RidePanel {
         this.hooks.command({ op: "prot", tile: this.standTile, rot: (objectRot(zoo.park, grid, this.standTile) + 1) % 4 });
       }
       this.hooks.sound("click");
+      this.hide();
       return;
     }
     if (act === "price") {

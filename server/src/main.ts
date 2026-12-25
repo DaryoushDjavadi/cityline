@@ -4,6 +4,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { networkInterfaces } from "node:os";
+import { createHmac } from "node:crypto";
 import { createServer } from "node:http";
 import { Server } from "socket.io";
 import { isLevelRoom } from "../../shared/src/levels.ts";
@@ -104,6 +105,94 @@ app.delete("/api/cities/:code", (request, response) => {
     return;
   }
   response.json({ ok: true, code });
+});
+
+// 0.200: In-game test-checklist feedback endpoint with optional signed webhook forwarding.
+const feedbackRateHits = new Map<string, number[]>();
+const FEEDBACK_WINDOW_MS = 5 * 60 * 1000;
+const FEEDBACK_MAX_PER_WINDOW = 30;
+
+function feedbackClientKey(request: express.Request): string {
+  const fwd = request.headers["x-forwarded-for"];
+  const first = typeof fwd === "string" ? fwd.split(",")[0]?.trim() : Array.isArray(fwd) ? fwd[0]?.trim() : "";
+  return first || request.socket.remoteAddress || "unknown";
+}
+
+function allowFeedbackHit(ip: string, now: number): boolean {
+  const prev = feedbackRateHits.get(ip) ?? [];
+  const fresh = prev.filter((t) => now - t < FEEDBACK_WINDOW_MS);
+  if (fresh.length >= FEEDBACK_MAX_PER_WINDOW) {
+    feedbackRateHits.set(ip, fresh);
+    return false;
+  }
+  fresh.push(now);
+  feedbackRateHits.set(ip, fresh);
+  if (feedbackRateHits.size > 500) {
+    for (const [k, hits] of feedbackRateHits) {
+      const kept = hits.filter((t) => now - t < FEEDBACK_WINDOW_MS);
+      if (kept.length === 0) feedbackRateHits.delete(k);
+      else feedbackRateHits.set(k, kept);
+    }
+  }
+  return true;
+}
+
+app.post("/api/feedback", express.json({ limit: "16kb" }), async (request, response) => {
+  const now = Date.now();
+  if (!allowFeedbackHit(feedbackClientKey(request), now)) {
+    response.status(429).json({ ok: false, reason: "rate_limited" });
+    return;
+  }
+  const body = request.body as Record<string, unknown> | undefined;
+  const featureId = typeof body?.featureId === "string" ? body.featureId.trim().slice(0, 80) : "";
+  const featureTitle = typeof body?.featureTitle === "string" ? body.featureTitle.trim().slice(0, 140) : "";
+  if (!featureId || !featureTitle) {
+    response.status(400).json({ ok: false, reason: "bad_feedback" });
+    return;
+  }
+  const payload = {
+    featureId,
+    featureTitle,
+    version: typeof body?.version === "string" ? body.version.trim().slice(0, 32) : "",
+    tested: Boolean(body?.tested),
+    note: typeof body?.note === "string" ? body.note.trim().slice(0, 2000) : "",
+    playerName: typeof body?.playerName === "string" ? body.playerName.trim().slice(0, 64) : "",
+    appVersion: typeof body?.appVersion === "string" ? body.appVersion.trim().slice(0, 32) : "",
+    sentAt: typeof body?.sentAt === "string" ? body.sentAt.trim().slice(0, 64) : new Date(now).toISOString(),
+  };
+
+  const webhookUrl = process.env.CITYLINE_FEEDBACK_WEBHOOK_URL?.trim();
+  if (!webhookUrl) {
+    response.json({ ok: true, forwarded: false });
+    return;
+  }
+
+  const rawBody = JSON.stringify(payload);
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  const secret = process.env.CITYLINE_FEEDBACK_WEBHOOK_SECRET?.trim();
+  if (secret) {
+    const ts = Math.floor(Date.now() / 1000);
+    const sig = createHmac("sha256", secret).update(`${ts}.${rawBody}`).digest("hex");
+    headers["X-Cityline-Signature"] = `t=${ts},v1=${sig}`;
+  }
+
+  try {
+    const res = await fetch(webhookUrl, {
+      method: "POST",
+      headers,
+      body: rawBody,
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) {
+      console.warn(`[feedback] webhook responded with HTTP ${res.status}`);
+      response.json({ ok: true, forwarded: false });
+      return;
+    }
+    response.json({ ok: true, forwarded: true });
+  } catch (error) {
+    console.warn("[feedback] webhook forward failed", error);
+    response.json({ ok: true, forwarded: false });
+  }
 });
 
 app.get("/api/host", (_request, response) => {
