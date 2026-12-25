@@ -29,7 +29,12 @@ import { mountBuildMenu } from "./buildMenu.ts";
 import { cargoIcon, upgradeIcon } from "./icons.ts";
 import type { PatchNote } from "./changelog.ts";
 import { isCompactHud, mountHudLayout, onCompactHudChange } from "./layout.ts";
-import { profileInitial, type PlayerProfile, type ProfileStats } from "./profiles.ts";
+import { renderAvatarPortrait } from "../render/avatarBuilder.ts";
+import { defaultAvatarForSeed, type AvatarConfig } from "./avatarConfig.ts";
+import { AvatarEditor } from "./avatarEditor.ts";
+import { cityStatTiers, SVG_STAT_CLOCK, SVG_STAT_COIN, SVG_STAT_PEOPLE } from "./cityStats.ts";
+import { loadUnlockedLevel } from "./levelProgress.ts";
+import { cleanProfileName, MAX_PROFILES, profileAvatar, profileInitial, profileLevelBadge, type LevelBadgeTier, type PlayerProfile, type ProfileStats } from "./profiles.ts";
 import { REACTIONS } from "./coopFx.ts";
 
 export type ToolId =
@@ -258,6 +263,7 @@ export interface InspectView {
   families: InspectFamily[];
   hires: InspectHire[];
   tracks?: InspectTrack[];
+  tracksSummary?: string | null;
   trade?: InspectTrade[];
   supplyLine?: { text: string; boosted: boolean } | null;
   logistics?: InspectLogistics | null;
@@ -284,7 +290,8 @@ export interface HudControls {
   onOpenSolo: (code: string) => void;
   onOpenCoop: (code: string) => void;
   onPickProfile: (id: string) => void;
-  onCreateProfile: (name: string) => void;
+  onCreateProfile: (name: string, avatar?: AvatarConfig) => void;
+  onUpdateProfileAvatar?: (avatar: AvatarConfig) => void;
   onSwitchProfile: () => void;
   onJoinCode: (code: string) => void;
   onOpenLobby: () => void;
@@ -898,7 +905,31 @@ export function createHud(events: HudControls): Hud {
   });
   requiredButton("#zoom-in").addEventListener("click", () => events.onZoom(1));
   requiredButton("#zoom-out").addEventListener("click", () => events.onZoom(-1));
-  requiredButton("#lobby-switch-profile").addEventListener("click", () => events.onSwitchProfile());
+  const avatarEditor = new AvatarEditor(document.body);
+  let lastProfiles: PlayerProfile[] = [];
+  let lastActiveProfileId: string | null = null;
+  const profileNewBtn = requiredButton("#profile-new-btn");
+  const openProfileCreate = () => {
+    profileForm.hidden = false;
+    profileError.hidden = true;
+    profileError.textContent = "";
+    profileName.value = "";
+    profileName.focus();
+  };
+  profileNewBtn.addEventListener("click", openProfileCreate);
+  requiredButton("#lobby-edit-avatar").addEventListener("click", () => {
+    const active = lastProfiles.find((p) => p.id === lastActiveProfileId) ?? lastProfiles[0] ?? null;
+    if (!active) return;
+    profilePanel.open = false;
+    avatarEditor.open({
+      title: "Charakter anpassen",
+      subtitle: active.name,
+      confirmLabel: "Speichern",
+      initial: profileAvatar(active),
+      onConfirm: (cfg) => events.onUpdateProfileAvatar?.(cfg),
+      onCancel: () => {},
+    });
+  });
   requiredButton("#profile-create-cancel").addEventListener("click", () => {
     profileForm.hidden = true;
     profileError.hidden = true;
@@ -906,7 +937,33 @@ export function createHud(events: HudControls): Hud {
   });
   profileForm.addEventListener("submit", (event) => {
     event.preventDefault();
-    events.onCreateProfile(profileName.value);
+    const clean = cleanProfileName(profileName.value);
+    if (!clean) {
+      profileError.textContent = "Bitte einen Namen eingeben.";
+      profileError.hidden = false;
+      profileName.focus();
+      return;
+    }
+    if (lastProfiles.length >= MAX_PROFILES) {
+      profileError.textContent = "Mehr Profile passen auf diesem Gerät nicht (höchstens 8).";
+      profileError.hidden = false;
+      return;
+    }
+    profileError.hidden = true;
+    profileError.textContent = "";
+    avatarEditor.open({
+      title: "Dein Charakter",
+      subtitle: clean,
+      confirmLabel: "Profil erstellen",
+      initial: defaultAvatarForSeed(clean),
+      onConfirm: (cfg) => {
+        profileForm.hidden = true;
+        events.onCreateProfile(clean, cfg);
+      },
+      onCancel: () => {
+        profileName.focus();
+      },
+    });
   });
   requiredButton("#solo-continue").addEventListener("click", () => events.onContinue());
   requiredButton("#lobby-back").addEventListener("click", () => events.onLobbyBack());
@@ -1259,12 +1316,20 @@ export function createHud(events: HudControls): Hud {
       paintLobbyHomeTab(tab);
     },
     setProfiles(profiles, activeId) {
+      lastProfiles = profiles;
+      lastActiveProfileId = activeId;
+      profileNewBtn.disabled = profiles.length >= MAX_PROFILES;
+      profileNewBtn.title = profiles.length >= MAX_PROFILES ? "Höchstens 8 Profile pro Gerät" : "Neues Profil erstellen";
       const cards: HTMLElement[] = profiles.map((profile, idx) => {
         const isActive = profile.id === activeId;
+        const badge = profileLevelBadge(loadUnlockedLevel(profile.id));
+        const avatarCfg = profileAvatar(profile);
+        const portraitUrl = renderAvatarPortrait(avatarCfg);
         const card = document.createElement("button");
         card.type = "button";
         card.className = isActive ? "profile-card ticket-card active" : "profile-card ticket-card";
-        card.setAttribute("aria-label", `Profil ${profile.name}`);
+        card.dataset.tier = badge.tier;
+        card.setAttribute("aria-label", `Profil ${profile.name}, ${badge.shortLabel} ${badge.tierLabel}`);
         card.style.setProperty("--ticket-accent", profile.color);
         const stub = document.createElement("span");
         stub.className = "ticket-stub";
@@ -1277,40 +1342,41 @@ export function createHud(events: HudControls): Hud {
         body.className = "ticket-body";
         const avatar = document.createElement("span");
         avatar.className = "profile-avatar";
-        avatar.style.background = profile.color;
-        avatar.textContent = profileInitial(profile.name);
+        avatar.dataset.tier = badge.tier;
+        const img = document.createElement("img");
+        img.className = "profile-avatar-img";
+        img.src = portraitUrl;
+        img.alt = "";
+        avatar.append(img);
         const label = document.createElement("b");
         label.className = "profile-name";
         label.textContent = profile.name;
+        const lvl = document.createElement("span");
+        lvl.className = "profile-level-badge";
+        lvl.dataset.tier = badge.tier;
+        lvl.innerHTML = `${tierEmblemSvg(badge.tier)}<span>${badge.shortLabel} · ${badge.tierLabel}</span>`;
         const tag = document.createElement("small");
         tag.className = "ticket-tag";
-        tag.textContent = isActive ? "EINTRITT · AKTIVER PASS" : "EINTRITT · FREIE FAHRT";
-        body.append(avatar, label, tag);
+        tag.textContent = isActive ? "AKTIVER PASS" : "FREIE FAHRT";
+        body.append(avatar, label, lvl, tag);
         card.append(stub, perf, body);
         card.addEventListener("click", () => events.onPickProfile(profile.id));
         return card;
       });
-      const add = document.createElement("button");
-      add.type = "button";
-      add.className = "profile-add ticket-card ticket-add";
-      add.setAttribute("aria-label", "Neues Profil");
-      add.innerHTML = `<span class="ticket-stub"><span class="ticket-no">KASSE</span><span class="ticket-kind">NEU</span></span><span class="ticket-perf" aria-hidden="true"></span><span class="ticket-body"><span class="profile-avatar">+</span><b class="profile-name">Neues Profil</b><small class="ticket-tag">PASS AUSSTELLEN</small></span>`;
-      add.addEventListener("click", () => {
-        profileForm.hidden = false;
-        profileError.hidden = true;
-        profileError.textContent = "";
-        profileName.value = "";
-        profileName.focus();
-      });
-      profileGrid.replaceChildren(...cards, add);
+      profileGrid.replaceChildren(...cards);
       if (profiles.length === 0) {
         profileForm.hidden = false;
         profileName.focus();
       }
       const current = profiles.find((entry) => entry.id === activeId) ?? null;
       if (current) {
+        const currentUrl = renderAvatarPortrait(profileAvatar(current));
+        const chipImg = document.createElement("img");
+        chipImg.className = "profile-avatar-img";
+        chipImg.src = currentUrl;
+        chipImg.alt = "";
         profileChipAvatar.style.background = current.color;
-        profileChipAvatar.textContent = profileInitial(current.name);
+        profileChipAvatar.replaceChildren(chipImg);
         profileChipLabel.textContent = current.name;
       }
     },
@@ -1786,8 +1852,19 @@ export function createHud(events: HudControls): Hud {
       families.replaceChildren(...view.families.map(familyCard));
       hires.replaceChildren(...view.hires.map((hire) => hireRow(hire, () => events.onHire(hire.home, hire.slot))));
       const trackRows = view.tracks ?? [];
-      tracks.hidden = trackRows.length === 0;
-      tracks.replaceChildren(...trackRows.map((row) => trackRow(row, (role) => events.onTourismTrack?.(row.home, row.slot, role))));
+      const trackSummary = view.tracksSummary ?? null;
+      tracks.hidden = trackRows.length === 0 && !trackSummary;
+      const trackNodes: HTMLElement[] = [];
+      if (trackSummary) {
+        const sumEl = document.createElement("p");
+        sumEl.className = "insp-tracks-summary";
+        sumEl.textContent = trackRows.length === 0 ? `Alle ausgebildet · ${trackSummary}` : trackSummary;
+        trackNodes.push(sumEl);
+      }
+      for (const row of trackRows) {
+        trackNodes.push(trackRow(row, (role) => events.onTourismTrack?.(row.home, row.slot, role)));
+      }
+      tracks.replaceChildren(...trackNodes);
       let logiHost = inspector.querySelector<HTMLElement>("#insp-logistics");
       if (!logiHost) {
         logiHost = document.createElement("div");
@@ -2603,16 +2680,36 @@ function cityCard(entry: RoomCard, options: { onOpen: () => void; onDelete: () =
   body.className = "city-card-body";
   const title = document.createElement("strong");
   title.textContent = label;
-  const meta = document.createElement("span");
-  const bits = [
-    `${money.format(entry.population)} Einwohner`,
-    `${compactMoney(entry.funds)} €`,
-  ];
+  const tiers = cityStatTiers(entry.population, entry.funds);
+  const statsWrap = document.createElement("div");
+  statsWrap.className = "city-stats";
+
+  const popChip = document.createElement("span");
+  popChip.className = "city-stat-chip city-stat-pop";
+  popChip.dataset.tier = tiers.population;
+  popChip.innerHTML = `${SVG_STAT_PEOPLE}<span>${money.format(entry.population)} Einw.</span>`;
+  statsWrap.append(popChip);
+
+  const fundsChip = document.createElement("span");
+  fundsChip.className = "city-stat-chip city-stat-funds";
+  fundsChip.dataset.tier = tiers.funds;
+  fundsChip.innerHTML = `${SVG_STAT_COIN}<span>${compactMoney(entry.funds)} €</span>`;
+  statsWrap.append(fundsChip);
+
   const played = formatSavedAt(entry.savedAt);
-  if (played) bits.push(`Zuletzt ${played}`);
-  if (entry.name && entry.name.toLowerCase() !== entry.code.toLowerCase()) bits.push(entry.code);
-  meta.textContent = bits.join(" · ");
-  body.append(title, meta);
+  if (played) {
+    const timeChip = document.createElement("span");
+    timeChip.className = "city-stat-chip city-stat-time";
+    timeChip.innerHTML = `${SVG_STAT_CLOCK}<span>${played}</span>`;
+    statsWrap.append(timeChip);
+  }
+  if (entry.name && entry.name.toLowerCase() !== entry.code.toLowerCase()) {
+    const codeChip = document.createElement("span");
+    codeChip.className = "city-stat-chip city-stat-code";
+    codeChip.textContent = entry.code;
+    statsWrap.append(codeChip);
+  }
+  body.append(title, statsWrap);
   if (entry.backup && options.onRestore) {
     const restore = document.createElement("button");
     restore.type = "button";
@@ -3002,4 +3099,20 @@ function harborSeaPanel(boats: number, firstBoatId: number, onSelectBoat: (id: n
     wrap.append(btn);
   }
   return wrap;
+}
+
+function tierEmblemSvg(tier: LevelBadgeTier): string {
+  if (tier === "platinum") {
+    return '<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M12 2l3 6.2 6.8.9-4.9 4.7 1.2 6.8L12 17.3 5.9 20.6l1.2-6.8L2.2 9.1 9 8.2z"/></svg>';
+  }
+  if (tier === "gold") {
+    return '<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M3 18h18v2H3v-2zm0-2l2-9 4.5 4L12 5l2.5 6L19 7l2 9H3z"/></svg>';
+  }
+  if (tier === "silver") {
+    return '<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M12 3l2.6 5.4 6 .8-4.3 4.2 1 5.9L12 16.5l-5.3 2.8 1-5.9-4.3-4.2 6-.8z"/></svg>';
+  }
+  if (tier === "bronze") {
+    return '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="12" cy="10" r="5.5"/><path d="M9 15l-1.5 6 4.5-2.2L16.5 21 15 15"/></svg>';
+  }
+  return '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M4 9h16v6H4z"/><path d="M9 9v6"/></svg>';
 }

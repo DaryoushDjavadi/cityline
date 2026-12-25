@@ -775,7 +775,9 @@ export class ParkScene {
     this.height = Math.max(1, height);
     this.renderer.setSize(this.width, this.height, false);
     this.camera.aspect = this.width / this.height;
-    this.camera.fov = this.camera.aspect < 0.8 ? 50 : 40;
+    if (!this.brawlFight.isActive()) {
+      this.camera.fov = this.camera.aspect < 0.8 ? 50 : 40;
+    }
     this.applyInset();
   }
 
@@ -787,6 +789,11 @@ export class ParkScene {
   }
 
   private applyInset(): void {
+    if (this.brawlFight.isActive()) {
+      this.camera.clearViewOffset();
+      this.camera.updateProjectionMatrix();
+      return;
+    }
     const { right, bottom, top } = this.inset;
     if (right > 0 || bottom > 0 || top > 0) this.camera.setViewOffset(this.width, this.height, right / 2, (bottom - top) / 2, this.width, this.height);
     else this.camera.clearViewOffset();
@@ -1744,6 +1751,8 @@ export class ParkScene {
   stopBrawlFight(clearBrawlId?: number): void {
     this.brawlFightState = null;
     this.brawlFight.stop();
+    this.camera.fov = this.camera.aspect < 0.8 ? 50 : 40;
+    this.applyInset();
     this.brawls.setHiddenBrawl(null);
     if (typeof clearBrawlId === "number") {
       this.brawls.calmBrawl(clearBrawlId, this.crowd.walkers);

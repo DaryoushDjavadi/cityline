@@ -20,6 +20,7 @@ import {
   loadDemoBuddyPref,
   saveDemoBuddyPref,
 } from "./demoBuddy.ts";
+import type { AvatarConfig } from "../ui/avatarConfig.ts";
 import { createHud, type LobbyPlayerCard, type ToolId } from "../ui/hud.ts";
 import { playSfx, setAudioMode, unlockAudio, updateAudioScene, updateRideAudio } from "../audio/sfx.ts";
 import { sampleAudioScene } from "../audio/scene.ts";
@@ -209,6 +210,7 @@ import {
   serviceNearby,
   unemployedAdults,
   isTourism,
+  partitionTourismStaff,
   tourismOf,
   traineeLabel,
   reserveByRole,
@@ -268,6 +270,7 @@ import { isLevelOpen, loadUnlockedLevel, savePlayerName, unlockAfterWin } from "
 import {
   migrateLegacyName,
   createProfile,
+  updateProfileAvatar,
   listProfiles,
   setActiveProfile,
   profileStats,
@@ -506,7 +509,8 @@ export class Game {
     onOpenSolo: (code) => { void this.openCoopCity(code); },
     onOpenCoop: (code) => { void this.openCoopCity(code); },
     onPickProfile: (id) => this.pickProfile(id),
-    onCreateProfile: (name) => this.makeProfile(name),
+    onCreateProfile: (name, avatar) => this.makeProfile(name, avatar),
+    onUpdateProfileAvatar: (avatar) => this.updateCurrentProfileAvatar(avatar),
     onSwitchProfile: () => this.showProfilePicker(),
     onJoinCode: (code) => this.joinByCode(code),
     onOpenLobby: () => this.openLobby(),
@@ -5273,8 +5277,8 @@ export class Game {
     this.applyProfile(profile);
   }
 
-  private makeProfile(name: string): void {
-    const profile = createProfile(localStorage, name);
+  private makeProfile(name: string, avatar?: AvatarConfig): void {
+    const profile = createProfile(localStorage, name, avatar);
     if (!profile) {
       const reason = !name.trim()
         ? "Bitte einen Namen eingeben."
@@ -5285,6 +5289,14 @@ export class Game {
     if (listProfiles(localStorage).length === 1) adoptLegacyLibrary(localStorage, profile.id);
     this.hud.setProfileError("");
     this.applyProfile(profile);
+  }
+
+  private updateCurrentProfileAvatar(avatar: AvatarConfig): void {
+    if (!this.profileId) return;
+    const updated = updateProfileAvatar(localStorage, this.profileId, avatar);
+    if (!updated) return;
+    this.hud.setProfiles(listProfiles(localStorage), updated.id);
+    this.flash("Charakter gespeichert.");
   }
 
   private applyProfile(profile: PlayerProfile): void {
@@ -6101,18 +6113,20 @@ export class Game {
         home: adult.home,
         slot: adult.slot,
       })),
-      tracks: isTourism(this.city, index)
-        ? staff.map((adult) => {
-          const row = tourismOf(this.city).trainees.find((entry) => entry.home === adult.home && entry.slot === adult.slot);
-          return {
+      ...(() => {
+        if (!isTourism(this.city, index)) return { tracks: undefined, tracksSummary: null };
+        const part = partitionTourismStaff(staff, tourismOf(this.city).trainees, this.city.tick);
+        return {
+          tracks: part.pending.map(({ staff: adult, trainee: row }) => ({
             name: adult.name,
             detail: row ? traineeLabel(row, this.city.tick) : "Noch keine Ausbildung gewählt",
             home: adult.home,
             slot: adult.slot,
             role: row?.role,
-          };
-        })
-        : undefined,
+          })),
+          tracksSummary: part.trainedSummary,
+        };
+      })(),
       trade: farm
         ? (["livestock", "wheat", "irrigation", "silo"] as const).map((action) => {
           const upgrade = FARM_UPGRADES[action];

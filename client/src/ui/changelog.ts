@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.197.0",
+    at: "25. Dez 2026, 19:08 Uhr",
+    title: "Charakter-Editor, Profil-Level-Badges & Kampf-Kamera-Fix",
+    items: [
+      "Kampf-Kamera (iPhone & Desktop): Park-Ansichts-Offset im Kampf abgeschaltet und Framing zentriert – Gegner steht komplett mit Kopf, Oberkörper & Fäusten mittig im Bild",
+      "Tourismuszentrum & Gebäude-Inspector: fertig ausgebildete Mitarbeiter verschwinden aus der Ausbildungsliste (kompakte Reserve-Zeile oben); langer Titel schneidet den 44-px-Schließen-Button nicht mehr ab und der Sticky-Header deckt sauber ab",
+      "Modularer Low-Poly-Charakter-Editor: nach der Namenseingabe (und jederzeit im Profilmenü) mit 3D-Vorschau, Haut/Haaren/Kleidung/Extras, Zufalls-Button & Gesichts-Nahaufnahme als Profil-Icon",
+      "Profil- & Stadt-Karten: gestufte Spieler-Level-Badges (Einsteiger bis Platin), prominenter „+ Neues Profil“-Button oben, einzeiliger Ticket-Header & farbige Stadt-Stats mit Icons",
+    ],
+  },
+  {
     version: "0.196.0",
     at: "25. Dez 2026, 18:46 Uhr",
     title: "Live-Test-Feinschliff, feste Kartenvorschau & Monorail pausiert",
