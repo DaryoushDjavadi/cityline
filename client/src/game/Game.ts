@@ -32,6 +32,8 @@ import { WildlifeCard } from "../ui/wildlifeCard.ts";
 import { currentStyle, setStyle as setGfxStyle, type GfxStyle } from "../render/styleFx.ts";
 import { ParkView } from "../ui/parkView.ts";
 import { WalkMode } from "../ui/walkMode.ts";
+import { BalloonRide } from "../walk/balloonRide.ts";
+import type { AmbientBalloonInfo } from "../render/ambient.ts";
 import { WalkStartBanner } from "../ui/walkStart.ts";
 import { SeaLayer } from "../render/seaLayer.ts";
 import { DiveScene, type DiveInfo } from "../render/diveScene.ts";
@@ -568,6 +570,7 @@ export class Game {
   private parkView!: ParkView;
   /** First-person walk through the city ("Zu Fuß"). */
   private walk!: WalkMode;
+  private balloon!: BalloonRide;
   private walkStart!: WalkStartBanner;
   // 0.139 Forschungsboot & Tauchen
   private readonly seaLayer = new SeaLayer();
@@ -846,7 +849,27 @@ export class Game {
         this.resize();
       },
     }, "city");
-    this.view.attach(this.seaLayer.group);
+    this.balloon = new BalloonRide({
+      canvas: () => this.canvas,
+      pose: (x, y, z, yaw, pitch, fovOverride) => {
+        this.view.setWalking(true, x, z);
+        this.camera.setWalkPose(x, y, z, yaw, pitch, fovOverride);
+      },
+      setHiddenBalloon: (index) => this.view.setHiddenBalloon(index),
+      onLandWalk: (x, z, yaw) => {
+        this.commitWalkStart(x, z, yaw);
+      },
+      onExitToOrbit: () => {
+        this.view.setWalking(false);
+        this.camera.endWalk();
+        this.focus = null;
+        this.hud.hideInspect();
+        this.resize();
+      },
+      getAspect: () => (this.canvas.clientWidth || window.innerWidth) / Math.max(1, this.canvas.clientHeight || window.innerHeight),
+    });
+    this.view.attach(this.balloon.group);
+        this.view.attach(this.seaLayer.group);
     this.seaPanel = new SeaPanel({
       dive: (id) => this.startDive(id),
       home: (id) => {
@@ -889,7 +912,8 @@ export class Game {
       onCancel: () => this.cancelWalkStart(),
     });
     document.querySelector("#toggle-walk")?.addEventListener("click", () => {
-      if (this.walk.active) this.walk.exit();
+      if (this.balloon.active) this.balloon.exit("orbit");
+    if (this.walk.active) this.walk.exit();
       else if (this.walkStart.open) this.cancelWalkStart();
       else this.beginWalkStart();
     });
@@ -1773,6 +1797,7 @@ export class Game {
       requestAnimationFrame((next) => this.frame(next));
       return;
     }
+    this.balloon.update(dt, this.city);
     this.walk.update(dt);
     if (this.walk.active) {
       this.walk.hud.classList.toggle(
@@ -1797,7 +1822,7 @@ export class Game {
     const updateStart = performance.now();
     this.view.update(simDt, this.camera.target);
     this.view.lastUpdateMs = performance.now() - updateStart;
-    if (this.walk.active && this.seaPanel.open) this.seaPanel.hide();
+    if ((this.walk.active || this.balloon.active) && this.seaPanel.open) this.seaPanel.hide();
     this.seaLayer.update(this.city, dt, this.seaPanel.selected, this.seaDivers(), this.view.currentNight());
     this.seaPanel.refresh(this.city, this.myName(), (owner) => this.foreignBoat(owner));
     this.stepVoyage();
@@ -1829,7 +1854,7 @@ export class Game {
 
   /** "Zu Fuß": pick a street (or other standable tile), then walk at eye height. */
   private beginWalkStart(): boolean {
-    if (this.walk.active || this.parkView.isOpen || this.walkStart.open) return false;
+    if (this.walk.active || this.balloon.active || this.parkView.isOpen || this.walkStart.open) return false;
     this.hud.closeOverlays();
     this.hud.hideInspect();
     this.focus = null;
@@ -1845,7 +1870,7 @@ export class Game {
 
   /** Current default: a street near where the camera looks. Also used by e2e. */
   private enterWalkDefault(): boolean {
-    if (this.walk.active || this.parkView.isOpen) return false;
+    if (this.walk.active || this.balloon.active || this.parkView.isOpen) return false;
     const start = cityStreetStart(this.city, this.camera.target.x, this.camera.target.z);
     if (!start) {
       if (this.walkStart.open) this.walkStart.bump("Hier ist kein Platz zum Laufen. Tippe auf eine Straße.");
@@ -2434,6 +2459,7 @@ export class Game {
         return;
       }
     }
+    if (this.balloon.active) return;
     if (down && event.code === "Escape") {
       if (this.walkMenu.open) {
         this.walkMenu.hide();
@@ -2473,7 +2499,7 @@ export class Game {
       return;
     }
     if (["KeyW", "KeyA", "KeyS", "KeyD", "KeyQ", "KeyE"].includes(event.code)) {
-      if (this.walk.active) return;
+      if (this.walk.active || this.balloon.active) return;
       event.preventDefault();
       if (down && (event.code === "KeyQ" || event.code === "KeyE") && !event.repeat) {
         this.camera.nudgeRotate(event.code);
@@ -2483,6 +2509,7 @@ export class Game {
   }
 
   private onPointerDown(event: PointerEvent): void {
+    if (this.balloon.active) return;
     this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     if (this.pointers.size >= 2) this.tapDownAt = null;
     else {
@@ -2552,6 +2579,7 @@ export class Game {
   }
 
   private onPointerMove(event: PointerEvent): void {
+    if (this.balloon.active) return;
     if (this.pointers.has(event.pointerId)) this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     if (this.cityMove) {
       if (this.cityMove.id === event.pointerId) this.cityMoveTo(event);
@@ -2606,6 +2634,7 @@ export class Game {
   }
 
   private onPointerUp(event: PointerEvent): void {
+    if (this.balloon.active) return;
     if (this.cityMove && this.cityMove.id === event.pointerId) {
       this.pointers.delete(event.pointerId);
       this.tapDownAt = null;
@@ -2675,6 +2704,12 @@ export class Game {
       this.anchor = null;
       return;
     }
+    if (event.button === 0 && !dragged && !this.walk.active && this.tryPickBalloon(event)) {
+      this.cancelStroke(false);
+      this.building = false;
+      this.anchor = null;
+      return;
+    }
     if (this.tool === "inspect") {
       if (this.tryZoomToBuilding()) {
         this.pickInspect();
@@ -2707,7 +2742,31 @@ export class Game {
     this.commit();
   }
 
-  /** Prefer buildings/services over cars when the cell under the pointer is occupied. */
+  /** 0.183: Board a drifting hot-air balloon when tapped/clicked in the city sky. */
+  private tryPickBalloon(event: PointerEvent): boolean {
+    if (this.balloon.active || this.walk.active || this.parkView.isOpen || this.dive?.active) return false;
+    const isTouch = event.pointerType === "touch" || isCompactHud();
+    const picked = this.view.pickBalloon(this.camera.camera, event.clientX, event.clientY, isTouch);
+    if (!picked) return false;
+    this.enterBalloonRide(picked);
+    return true;
+  }
+
+  private enterBalloonRide(balloon: AmbientBalloonInfo): void {
+    this.clearWalkHold();
+    this.walkMenu.hide();
+    this.walkStart.hide();
+    this.hud.closeOverlays();
+    this.hud.hideInspect();
+    this.seaPanel.hide();
+    this.wildlifeCard.hide();
+    this.focus = null;
+    if (this.panMode) this.setPanMode(false);
+    if (this.orbitMode) this.setOrbitMode(false);
+    this.balloon.enter(balloon, this.city, this.camera.azimuth);
+  }
+
+    /** Prefer buildings/services over cars when the cell under the pointer is occupied. */
   private pickInspect(): void {
     if (this.view.pickNoticeBoard(this.camera.camera, this.pointer.x, this.pointer.y)) {
       playSfx("click");
@@ -3719,6 +3778,7 @@ export class Game {
     const park = this.parkView.activity();
     if (park.doing) return park;
     if (this.dive?.active) return { doing: "Taucht im Meer", focus: "city" };
+    if (this.balloon.active) return { doing: this.balloon.phase === "parachute" ? "Am Fallschirm" : "Im Heißluftballon", focus: "city" };
     if (this.walk.active) return { doing: "Zu Fuß in der Stadt", focus: "city" };
     if (this.tool !== "inspect") return { doing: `Baut ${this.toolLabel()}`, focus: "city" };
     return { doing: "Schaut sich um", focus: "city" };
@@ -3929,7 +3989,7 @@ export class Game {
 
   private syncWildlifeUi(): void {
     if (!this.wildlifeCard) return;
-    const suppressPill = !this.playing || this.parkView.isOpen || this.walk.active;
+    const suppressPill = !this.playing || this.parkView.isOpen || this.walk.active || this.balloon.active;
     this.wildlifeCard.sync(this.city, suppressPill);
     const alert = activeWildlife(this.city)?.lastAlert;
     if (!alert) return;

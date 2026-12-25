@@ -7,6 +7,18 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.183.0",
+    at: "25. Dez 2026, 13:33 Uhr",
+    title: "Park-Prügelei-Overhaul & steuerbarer Heißluftballon",
+    items: [
+      "Park-Prügelei: Kamera weiter weg & größeres FOV (Gegner komplett im Bild)",
+      "Park-Prügelei: neue Boxer-Animationen, Mimik, Hit-Stop, Combos & Trefferfunken",
+      "Stadt: Heißluftballons anklicken & in First-Person im Korb mitfahren",
+      "Ballon steuern: Joystick/WASD zum Lenken, Brenner/Sinken für Höhe, 360°-Umschauen",
+      "Fallschirmsprung: aus dem Ballon springen, im Gleitflug steuern & nahtlos zu Fuß landen",
+    ],
+  },
+  {
     version: "0.182.0",
     at: "25. Dez 2026, 12:05 Uhr",
     title: "Straßen, Brücken, Fahrzeuge & Kampf-Fixes",

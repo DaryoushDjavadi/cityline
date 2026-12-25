@@ -51,6 +51,15 @@ interface BalloonRoute {
   scale: number;
 }
 
+export interface AmbientBalloonInfo {
+  index: number;
+  x: number;
+  y: number;
+  z: number;
+  color: number;
+  scale: number;
+}
+
 interface FireflySpot {
   x: number;
   y: number;
@@ -261,19 +270,19 @@ export function planAmbient(
   const cz = built > 0 ? sumZ / built : 0;
   // 0.156: Scenic Parkschild hot-air balloons drifting gently over the island & parks
   const balloons: BalloonRoute[] = [];
-  if (budget.flocks > 0) {
+  {
     const balloonPalette = [0xc93b2b, 0x285a44, 0xd99b2e];
     const balloonCount = budget.flocks >= 3 ? 3 : 2;
     for (let b = 0; b < balloonCount; b += 1) {
       balloons.push({
-        x: cx + (b === 0 ? -18 : b === 1 ? 34 : -42),
-        z: cz + (b === 0 ? 16 : b === 1 ? -24 : -30),
-        y: 34 + b * 5.5,
-        radius: 26 + b * 11,
+        x: cx + (b === 0 ? -14 : b === 1 ? 28 : -38),
+        z: cz + (b === 0 ? 14 : b === 1 ? -22 : -28),
+        y: 31 + b * 5.5,
+        radius: 22 + b * 10,
         speed: (b % 2 === 0 ? 1 : -1) * (0.042 + b * 0.011),
         phase: b * 2.15 + 0.5,
         color: balloonPalette[b % balloonPalette.length]!,
-        scale: 0.92 + (b % 2) * 0.16,
+        scale: 0.96 + (b % 2) * 0.16,
       });
     }
   }
@@ -416,6 +425,9 @@ export class AmbientLayer {
   private readonly tint = new THREE.Color();
   private readonly white = new THREE.Color(0xffffff);
   private birdsShown = 1;
+  private hiddenBalloon: number | null = null;
+  private liveBalloons: AmbientBalloonInfo[] = [];
+  private readonly tmpProj = new THREE.Vector3();
 
   constructor(scene: THREE.Scene, smokeCap = 160, birdCap = 48) {
     const smokeMat = new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true, transparent: true, opacity: 0.46, depthWrite: false });
@@ -542,18 +554,21 @@ export class AmbientLayer {
     finish(this.birds, birds);
     this.birdsShown = birds;
 
-    // 0.156: Drifting studio hot-air balloons (stay grounded in rain)
+    // 0.156 + 0.183: Drifting studio hot-air balloons (clickable for first-person flight!)
     let bCount = 0;
     let gCount = 0;
     const nightAmt = 1 - day;
-    if (birdsOn && !rainy && this.plan.balloons.length > 0) {
+    this.liveBalloons.length = 0;
+    if (birdsOn && this.plan.balloons.length > 0) {
       for (let i = 0; i < this.plan.balloons.length && bCount < 4; i += 1) {
+        if (this.hiddenBalloon === i) continue;
         const b = this.plan.balloons[i]!;
         const a = time * b.speed + b.phase;
         const x = b.x + Math.cos(a) * b.radius;
         const z = b.z + Math.sin(a) * b.radius;
-        const bob = Math.sin(time * 0.45 + b.phase * 2.3) * 1.8;
+        const bob = Math.sin(time * 0.45 + b.phase * 2.3) * (rainy ? 1.0 : 1.8);
         const y = b.y + bob;
+        this.liveBalloons.push({ index: i, x, y, z, color: b.color, scale: b.scale });
         const swayX = Math.sin(time * 0.55 + b.phase) * 0.045;
         const swayZ = Math.cos(time * 0.48 + b.phase * 1.4) * 0.045;
         this.dummy.position.set(x, y, z);
@@ -585,6 +600,45 @@ export class AmbientLayer {
     this.fireflyMat.uniforms.uTime.value = time;
     this.fireflyMat.uniforms.uNight.value = ffNight;
     this.fireflies.visible = ffNight > 0.01 && this.plan.fireflies.length > 0;
+  }
+
+  setHiddenBalloon(index: number | null): void {
+    this.hiddenBalloon = index;
+  }
+
+  getBalloons(): readonly AmbientBalloonInfo[] {
+    return this.liveBalloons;
+  }
+
+  /** 0.183: Screen-space hit test against floating hot-air balloons (generous 56px touch / 40px mouse radius). */
+  pickBalloon(
+    camera: THREE.Camera,
+    canvas: HTMLCanvasElement,
+    clientX: number,
+    clientY: number,
+    isTouch: boolean,
+  ): AmbientBalloonInfo | null {
+    if (this.liveBalloons.length === 0) return null;
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    const maxPx = isTouch ? 56 : 40;
+    let best: AmbientBalloonInfo | null = null;
+    let bestD = maxPx;
+    for (const b of this.liveBalloons) {
+      // Test both envelope center (+3.8*scale) and basket (+0.6*scale) so tapping anywhere on the balloon hits
+      for (const yOff of [3.8 * b.scale, 1.2 * b.scale]) {
+        this.tmpProj.set(b.x, b.y + yOff, b.z).project(camera);
+        if (this.tmpProj.z < -1 || this.tmpProj.z > 1) continue;
+        const sx = rect.left + (this.tmpProj.x * 0.5 + 0.5) * rect.width;
+        const sy = rect.top + (-this.tmpProj.y * 0.5 + 0.5) * rect.height;
+        const d = Math.hypot(sx - clientX, sy - clientY);
+        if (d < bestD) {
+          bestD = d;
+          best = b;
+        }
+      }
+    }
+    return best;
   }
 
   stats(): { smoke: number; birds: number; people: number } {

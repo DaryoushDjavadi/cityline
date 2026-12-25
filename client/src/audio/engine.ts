@@ -297,6 +297,8 @@ class Engine {
       case "block": this.brawlBlock(now); break;
       case "whoosh": this.brawlWhoosh(now); break;
       case "bell": this.brawlBell(now); break;
+      case "burner": this.balloonBurner(now); break;
+      case "chute": this.chuteOpen(now); break;
     }
   }
 
@@ -916,6 +918,64 @@ class Engine {
   }
 
   /** 0.177: Classic metallic ring bell for fight start & K.O.! */
+  /** 0.183: Warm filtered gas burner roar for climbing in the hot-air balloon. */
+  private balloonBurner(at: number): void {
+    const ctx = this.ctx;
+    const dur = 0.55;
+    const len = Math.floor(ctx.sampleRate * dur);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i += 1) {
+      const t = i / len;
+      const env = Math.sin(Math.min(1, t * 4.5) * (Math.PI / 2)) * Math.pow(1 - t, 0.85);
+      data[i] = (Math.random() * 2 - 1) * env;
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const filt = ctx.createBiquadFilter();
+    filt.type = "bandpass";
+    filt.frequency.setValueAtTime(240, at);
+    filt.frequency.linearRampToValueAtTime(380, at + 0.14);
+    filt.frequency.exponentialRampToValueAtTime(190, at + dur);
+    filt.Q.value = 0.75;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.001, at);
+    g.gain.linearRampToValueAtTime(0.16, at + 0.08);
+    g.gain.exponentialRampToValueAtTime(0.001, at + dur);
+    src.connect(filt).connect(g).connect(this.uiBus);
+    src.start(at);
+    src.stop(at + dur + 0.02);
+  }
+
+  /** 0.183: Crisp fabric snap + airy decelerating whoosh when the parachute opens. */
+  private chuteOpen(at: number): void {
+    const ctx = this.ctx;
+    const dur = 0.42;
+    const len = Math.floor(ctx.sampleRate * dur);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i += 1) {
+      const t = i / len;
+      const snap = t < 0.14 ? Math.sin((t / 0.14) * Math.PI) * 1.35 : 0;
+      const tail = Math.pow(1 - t, 1.3) * 0.7;
+      data[i] = (Math.random() * 2 - 1) * (snap + tail);
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const filt = ctx.createBiquadFilter();
+    filt.type = "bandpass";
+    filt.frequency.setValueAtTime(1100, at);
+    filt.frequency.exponentialRampToValueAtTime(320, at + dur);
+    filt.Q.value = 0.85;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.001, at);
+    g.gain.linearRampToValueAtTime(0.22, at + 0.04);
+    g.gain.exponentialRampToValueAtTime(0.001, at + dur);
+    src.connect(filt).connect(g).connect(this.uiBus);
+    src.start(at);
+    src.stop(at + dur + 0.02);
+  }
+
   private brawlBell(at: number): void {
     const ctx = this.ctx;
     for (const [freq, level, decay] of [[1046, 0.14, 0.65], [1568, 0.08, 0.5], [2489, 0.05, 0.35]] as const) {
