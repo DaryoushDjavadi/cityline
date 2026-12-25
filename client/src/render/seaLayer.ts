@@ -369,6 +369,8 @@ export class SeaLayer {
   private readonly ring: THREE.Mesh;
   private readonly flag: THREE.Group;
   private readonly pathLine: THREE.Line;
+  private readonly pathPositions = new Float32Array(258 * 3);
+  private readonly pathDistances = new Float32Array(258);
   private readonly wakeTrail: THREE.InstancedMesh;
   private readonly wakePuffs: WakePuff[] = [];
   private readonly ripples: THREE.InstancedMesh;
@@ -400,7 +402,11 @@ export class SeaLayer {
     const base = new THREE.Mesh(new THREE.RingGeometry(1.1, 1.45, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xf2b33d, transparent: true, opacity: 0.85, depthWrite: false }));
     this.flag.add(pole, cloth, base);
     this.flag.visible = false;
-    this.pathLine = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineDashedMaterial({ color: 0xf2b33d, dashSize: 1.4, gapSize: 1.0, transparent: true, opacity: 0.9 }));
+    const pathGeo = new THREE.BufferGeometry();
+    pathGeo.setAttribute("position", new THREE.BufferAttribute(this.pathPositions, 3));
+    pathGeo.setAttribute("lineDistance", new THREE.BufferAttribute(this.pathDistances, 1));
+    pathGeo.setDrawRange(0, 0);
+    this.pathLine = new THREE.Line(pathGeo, new THREE.LineDashedMaterial({ color: 0xf2b33d, dashSize: 1.4, gapSize: 1.0, transparent: true, opacity: 0.9 }));
     this.pathLine.frustumCulled = false;
     this.pathLine.visible = false;
 
@@ -595,7 +601,9 @@ export class SeaLayer {
     for (const [id, view] of this.boats) {
       if (seen.has(id)) continue;
       this.group.remove(view.group);
-      (view.label.material as THREE.SpriteMaterial).map?.dispose();
+      const mat = view.label.material as THREE.SpriteMaterial;
+      mat.map?.dispose();
+      mat.dispose();
       this.boats.delete(id);
     }
     // selection ring + path line + target flag
@@ -607,15 +615,38 @@ export class SeaLayer {
       const k = 1 + Math.sin(t * 4) * 0.04;
       this.ring.scale.set(k, 1, k);
       if (sel.path.length >= 2) {
-        const pts: THREE.Vector3[] = [new THREE.Vector3(selView.x, SEA_Y + 0.08, selView.z)];
-        for (let i = 0; i + 1 < sel.path.length; i += 2) pts.push(new THREE.Vector3(sel.path[i]!, SEA_Y + 0.08, sel.path[i + 1]!));
-        this.pathLine.geometry.dispose();
-        this.pathLine.geometry = new THREE.BufferGeometry().setFromPoints(pts);
-        this.pathLine.computeLineDistances();
+        const pos = this.pathPositions;
+        const dists = this.pathDistances;
+        const maxPts = dists.length;
+        let count = 0;
+        pos[0] = selView.x;
+        pos[1] = SEA_Y + 0.08;
+        pos[2] = selView.z;
+        dists[0] = 0;
+        count = 1;
+        let prevX = selView.x;
+        let prevZ = selView.z;
+        let acc = 0;
+        for (let i = 0; i + 1 < sel.path.length && count < maxPts; i += 2) {
+          const px = sel.path[i]!;
+          const pz = sel.path[i + 1]!;
+          acc += Math.hypot(px - prevX, pz - prevZ);
+          const o = count * 3;
+          pos[o] = px;
+          pos[o + 1] = SEA_Y + 0.08;
+          pos[o + 2] = pz;
+          dists[count] = acc;
+          prevX = px;
+          prevZ = pz;
+          count += 1;
+        }
+        const geo = this.pathLine.geometry;
+        (geo.getAttribute("position") as THREE.BufferAttribute).needsUpdate = true;
+        (geo.getAttribute("lineDistance") as THREE.BufferAttribute).needsUpdate = true;
+        geo.setDrawRange(0, count);
         this.pathLine.visible = true;
-        const last = pts[pts.length - 1]!;
         this.flag.visible = true;
-        this.flag.position.set(last.x, SEA_Y, last.z);
+        this.flag.position.set(prevX, SEA_Y, prevZ);
         this.flag.rotation.y = t * 0.8;
       } else {
         this.pathLine.visible = false;

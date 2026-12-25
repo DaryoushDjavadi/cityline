@@ -627,9 +627,11 @@ export class ParkView {
       event.stopImmediatePropagation();
       // 0.138 (RCT3): Backspace closes the top-most window like Esc, but never leaves the park.
       if (event.key === "Escape" || (event.key === "Backspace" && !this.ridePanel.editing)) {
-        // One step per press: start pick → ride → editor → tool → statistics → panels → back to the city.
+        // One step per press: brawl → start pick → ride → editor → tool → statistics → panels → back to the city.
         event.preventDefault();
-        if (this.pending || this.moving) this.cancelPending();
+        if (this.brawlMatch) this.exitBrawlMinigame();
+        else if (this.brawlUi.isChoiceOpen()) this.brawlUi.hideChoice();
+        else if (this.pending || this.moving) this.cancelPending();
         else if (this.walkMenu.open) this.walkMenu.hide();
         else if (this.walkStart.open) this.cancelWalkStart();
         else if (this.scene.ridingId >= 0) this.stopRide();
@@ -1128,6 +1130,7 @@ export class ParkView {
     this.pan = null;
     this.pointers.clear();
     this.twoFinger.reset();
+    this.toggleGoals(false);
     this.toggleStats(false);
     this.toggleBoard(false);
     this.toggleStaff(false);

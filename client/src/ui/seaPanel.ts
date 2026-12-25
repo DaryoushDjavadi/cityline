@@ -127,8 +127,15 @@ export class SeaPanel {
     if (!value) this.book.hidden = true;
   }
 
+  get isBookOpen(): boolean {
+    return !this.book.hidden;
+  }
+
   show(boatId: number): void {
-    if (this.boatId !== boatId) this.sonarLine = "";
+    if (this.boatId !== boatId) {
+      this.sonarLine = "";
+      this.scrapArmed = 0;
+    }
     this.boatId = boatId;
     this.open = true;
     this.root.hidden = false;
@@ -139,6 +146,8 @@ export class SeaPanel {
   hide(): void {
     this.open = false;
     this.root.hidden = true;
+    this.book.hidden = true;
+    this.scrapArmed = 0;
     this.boatId = -1;
     delete document.body.dataset.sea;
   }
@@ -175,7 +184,7 @@ export class SeaPanel {
     const status = !ready
       ? `Wird gebaut · noch ${Math.max(1, Math.ceil((boat.readyAt - city.tick) / 2))} s`
       : boat.diver
-        ? boat.diver === me ? "Du bist unten." : `${boat.diver} taucht gerade.`
+        ? boat.diver === me ? "Du bist unten." : `${escapeHtml(boat.diver)} taucht gerade.`
         : moving
           ? "Fährt zum Ziel …"
           : atHarbor
@@ -185,7 +194,7 @@ export class SeaPanel {
     for (const id of boat.hold) counts.set(id, (counts.get(id) ?? 0) + 1);
     const chips = [...counts].map(([id, n]) => `<li><b>${n}×</b> ${itemName(id)} <i>${euro(itemPrice(id) * n)}</i></li>`).join("");
     const canDive = ready && !moving && (!boat.diver || boat.diver === me);
-    const diveHint = !ready ? "Erst fertig bauen." : moving ? "Erst anhalten lassen." : boat.diver && boat.diver !== me ? `${boat.diver} ist unten.` : depth < 2 ? "Flach hier" : `ca. ${Math.round(depth)} m tief`;
+    const diveHint = !ready ? "Erst fertig bauen." : moving ? "Erst anhalten lassen." : boat.diver && boat.diver !== me ? `${escapeHtml(boat.diver)} ist unten.` : depth < 2 ? "Flach hier" : `ca. ${Math.round(depth)} m tief`;
     const full = boat.hold.length >= HOLD_MAX;
     this.root.innerHTML = `
       <header class="sea-head">

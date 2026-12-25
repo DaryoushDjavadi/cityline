@@ -360,7 +360,7 @@ export function cloneWildlife(raw: unknown): WildlifeState | undefined {
         .map((m) => ({
           id: Math.max(1, num(m.id, 1) | 0),
           wildId: Math.max(1, num(m.wildId, 1) | 0),
-          action: m.action === "capture" ? "capture" : "chase",
+          action: (m.action === "capture" ? "capture" : "chase") as SafariAction,
           phase: (["driving_out", "on_foot", "returning"] as const).includes(m.phase) ? m.phase : "driving_out",
           startCell: Math.max(0, num(m.startCell, 0) | 0),
           roadCell: Math.max(0, num(m.roadCell, 0) | 0),
@@ -370,6 +370,7 @@ export function cloneWildlife(raw: unknown): WildlifeState | undefined {
           species: typeof m.species === "string" && speciesInfo(m.species) ? m.species : "wolf",
           ...(typeof m.habitatCell === "number" && Number.isInteger(m.habitatCell) && m.habitatCell >= 0 ? { habitatCell: m.habitatCell } : {}),
         }))
+        .filter((m) => m.route.length > 0)
     : [];
   const la = r.lastAlert;
   const lastAlert: WildlifeAlert | undefined =
@@ -591,6 +592,10 @@ export function stepWildlife(city: CityState): void {
         m.phaseTicks = 0;
       }
     } else if (m.phase === "on_foot") {
+      if (!wild) {
+        finishedMissionIds.add(m.id);
+        continue;
+      }
       m.phaseTicks += 1;
       if (wild) {
         if (m.action === "chase") {
@@ -670,6 +675,7 @@ export function stepWildlife(city: CityState): void {
   }
   if (despawnAnimalIds.size > 0) {
     wl.animals = wl.animals.filter((a) => !despawnAnimalIds.has(a.id));
+    despawnAnimalIds.clear();
   }
 
   // 3. Step free-roaming wild animals & check building proximity threat.
@@ -677,7 +683,10 @@ export function stepWildlife(city: CityState): void {
   for (const m of wl.missions) missionByWild.set(m.wildId, m);
 
   for (const animal of wl.animals) {
-    if (animal.mood === "captured") continue;
+    if (animal.mood === "captured") {
+      if (!missionByWild.has(animal.id)) despawnAnimalIds.add(animal.id);
+      continue;
+    }
     const m = missionByWild.get(animal.id);
     if (m && m.phase === "on_foot") continue;
     if (animal.mood === "fleeing") {
