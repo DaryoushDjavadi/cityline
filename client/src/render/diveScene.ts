@@ -663,6 +663,11 @@ export interface DiveEvents {
   /** Touched a treasure. Return false when it could not be taken. */
   onFind(id: string): boolean;
   onShark(phase: "warn" | "gone" | "push"): void;
+  /** 0.185: Underwater sea monster events. */
+  onMonster?: (
+    event: "appear" | "telegraph" | "hit" | "flee" | "hurt" | "emergency" | "retreat",
+    detail?: { hpLeft?: number; playerHits?: number },
+  ) => void;
   say(text: string): void;
   sound(cue: "shot" | "hit" | "find"): void;
 }
@@ -675,6 +680,10 @@ export interface DiveInfo {
   boatAngle: number;
   nearTreasure: string | null;
   shark: "none" | "warn" | "near";
+  /** 0.185: Underwater sea monster state. */
+  monster: "none" | "stalk" | "telegraph" | "lunge" | "flee";
+  /** 0..1 red hit-flash intensity right after a monster bite. */
+  hitFlash: number;
   reload: number;
   fishNear: number;
 }
@@ -723,6 +732,29 @@ export class DiveScene {
   private sharkT = 0;
   private sharkPos = new THREE.Vector3();
   private sharkYaw = 0;
+  // 0.185: Underwater sea monster (Leviathan)
+  private monsterRoot = new THREE.Group();
+  private monsterHead = new THREE.Group();
+  private monsterJaw!: THREE.Mesh;
+  private monsterSkinMat!: THREE.ShaderMaterial;
+  private monsterEyeMat!: THREE.MeshBasicMaterial;
+  private monsterSegs: THREE.Mesh[] = [];
+  private monsterTail!: THREE.Mesh;
+  private monsterPhase: "idle" | "stalk" | "telegraph" | "lunge" | "flee" = "idle";
+  private monsterAt = 0;
+  private monsterT = 0;
+  private monsterPos = new THREE.Vector3();
+  private monsterYaw = 0;
+  private monsterPitch = 0;
+  private monsterLungeDir = new THREE.Vector3();
+  private monsterHp = 3;
+  private monsterPlayerHits = 0;
+  private monsterHitFlash = 0;
+  private monsterShake = 0;
+  private monsterVignetteFlash = 0;
+  private monsterOrbitDir = 1;
+  private monsterOrbitAngle = 0;
+  private monsterLungeHit = false;
   private time = 0;
   private yaw = 0;
   private pitch = 0;
@@ -953,6 +985,132 @@ export class DiveScene {
     // A non-instanced mesh can't use the aPhase attribute; wiggle comes from the swim path instead.
     this.shark.scale.set(3.6 * 0.75, 3.6 * 0.7, 3.6);
     this.shark.visible = false;
+    // 0.185: Underwater Sea Monster (articulated head + jaw + glowing eyes + 7 body segments + tail fluke).
+    this.monsterSkinMat = uwMaterial(s, { vertexColors: true, glow: 0.04 });
+    this.monsterEyeMat = new THREE.MeshBasicMaterial({ color: 0xffbe3b, toneMapped: false });
+    this.monsterRoot = new THREE.Group();
+    this.monsterHead = new THREE.Group();
+
+    const skullParts: THREE.BufferGeometry[] = [];
+    const cranium = new THREE.SphereGeometry(0.68, 8, 6);
+    cranium.scale(0.86, 0.72, 1.32);
+    cranium.translate(0, 0.16, 0.1);
+    skullParts.push(part(cranium, 0x164a51, 0.09, 201));
+
+    const snout = new THREE.ConeGeometry(0.46, 1.4, 7);
+    snout.rotateX(Math.PI / 2);
+    snout.scale(0.95, 0.56, 1);
+    snout.translate(0, 0.14, 1.15);
+    skullParts.push(part(snout, 0x1b5c63, 0.09, 202));
+
+    // Upper teeth
+    for (let i = 0; i < 4; i += 1) {
+      for (const side of [-1, 1]) {
+        const tooth = new THREE.ConeGeometry(0.055, 0.22, 4);
+        tooth.rotateX(Math.PI);
+        tooth.translate(side * (0.28 - i * 0.04), -0.06, 0.72 + i * 0.24);
+        skullParts.push(part(tooth, 0xebe6d5, 0.04, 210 + i * 2 + side));
+      }
+    }
+
+    // Swept dorsal head crests
+    for (let i = 0; i < 3; i += 1) {
+      const crest = new THREE.ConeGeometry(0.14 - i * 0.02, 0.76 - i * 0.12, 4);
+      crest.rotateX(-0.55);
+      crest.scale(0.42, 1, 1);
+      crest.translate(0, 0.68 - i * 0.06, -0.05 - i * 0.36);
+      skullParts.push(part(crest, 0x2f9484, 0.08, 220 + i));
+    }
+
+    // Cheek fins
+    for (const side of [-1, 1]) {
+      const fin = new THREE.ConeGeometry(0.22, 1.1, 4);
+      fin.rotateZ(side * 1.18);
+      fin.rotateY(side * -0.4);
+      fin.scale(0.45, 1, 0.42);
+      fin.translate(side * 0.66, 0.06, -0.2);
+      skullParts.push(part(fin, 0x278075, 0.08, 230 + side));
+    }
+
+    const skullMesh = new THREE.Mesh(merged(skullParts), this.monsterSkinMat);
+    this.monsterHead.add(skullMesh);
+
+    // Articulated lower jaw (pivots at back of head)
+    const jawParts: THREE.BufferGeometry[] = [];
+    const jawBone = new THREE.BoxGeometry(0.58, 0.2, 1.28);
+    jawBone.translate(0, -0.08, 0.62);
+    jawParts.push(part(jawBone, 0x5c948e, 0.06, 240));
+    for (let i = 0; i < 3; i += 1) {
+      for (const side of [-1, 1]) {
+        const lt = new THREE.ConeGeometry(0.048, 0.18, 4);
+        lt.translate(side * (0.22 - i * 0.03), 0.06, 0.65 + i * 0.24);
+        jawParts.push(part(lt, 0xebe6d5, 0.04, 245 + i * 2 + side));
+      }
+    }
+    this.monsterJaw = new THREE.Mesh(merged(jawParts), this.monsterSkinMat);
+    this.monsterJaw.position.set(0, -0.14, 0.18);
+    this.monsterHead.add(this.monsterJaw);
+
+    // Glowing eyes
+    const eyeGeo = new THREE.SphereGeometry(0.115, 7, 6);
+    for (const side of [-1, 1]) {
+      const eye = new THREE.Mesh(eyeGeo, this.monsterEyeMat);
+      eye.position.set(side * 0.44, 0.3, 0.56);
+      this.monsterHead.add(eye);
+    }
+    this.monsterRoot.add(this.monsterHead);
+
+    // 7 articulated body segments + pectoral fins on segment 0
+    const segParts: THREE.BufferGeometry[] = [];
+    const segCore = new THREE.SphereGeometry(0.68, 8, 6);
+    segCore.scale(0.84, 0.86, 1.38);
+    segParts.push(part(segCore, 0x16464d, 0.09, 260));
+    const segBelly = new THREE.SphereGeometry(0.55, 6, 5);
+    segBelly.scale(0.72, 0.46, 1.12);
+    segBelly.translate(0, -0.34, 0);
+    segParts.push(part(segBelly, 0x629992, 0.06, 261));
+    const segSpine = new THREE.ConeGeometry(0.14, 0.68, 4);
+    segSpine.rotateX(-0.35);
+    segSpine.scale(0.36, 1, 1);
+    segSpine.translate(0, 0.72, -0.05);
+    segParts.push(part(segSpine, 0x2f9484, 0.08, 262));
+    const segGeo = merged(segParts);
+
+    const pecParts: THREE.BufferGeometry[] = [segGeo.clone()];
+    for (const side of [-1, 1]) {
+      const pec = new THREE.ConeGeometry(0.28, 1.45, 4);
+      pec.rotateZ(side * 1.35);
+      pec.rotateY(side * -0.45);
+      pec.scale(0.45, 1, 0.32);
+      pec.translate(side * 0.92, -0.14, -0.05);
+      pecParts.push(part(pec, 0x24786e, 0.08, 270 + side));
+    }
+    const frontSegGeo = merged(pecParts);
+
+    this.monsterSegs = [];
+    for (let i = 0; i < 7; i += 1) {
+      const seg = new THREE.Mesh(i === 0 ? frontSegGeo : segGeo, this.monsterSkinMat);
+      this.monsterSegs.push(seg);
+      this.monsterRoot.add(seg);
+    }
+
+    // Tail fluke
+    const tailParts: THREE.BufferGeometry[] = [];
+    const stalk = new THREE.ConeGeometry(0.4, 1.75, 6);
+    stalk.rotateX(-Math.PI / 2);
+    stalk.translate(0, 0, -0.72);
+    tailParts.push(part(stalk, 0x16464d, 0.08, 280));
+    for (const dir of [-1, 1]) {
+      const fluke = new THREE.ConeGeometry(0.26, 1.25, 4);
+      fluke.rotateX(dir > 0 ? -0.95 : -2.25);
+      fluke.scale(0.26, 1, 0.88);
+      fluke.translate(0, dir * 0.42, -1.66);
+      tailParts.push(part(fluke, 0x2f9484, 0.08, 285 + dir));
+    }
+    this.monsterTail = new THREE.Mesh(merged(tailParts), this.monsterSkinMat);
+    this.monsterRoot.add(this.monsterTail);
+    this.monsterRoot.visible = false;
+
     // Other divers (co-op).
     this.peerMesh = new THREE.InstancedMesh(diverGeometry(), uwMaterial(s, { vertexColors: true }), 4);
     this.peerMesh.count = 0;
@@ -977,12 +1135,25 @@ export class DiveScene {
     this.spearFish = null;
     this.sharkPhase = "idle";
     this.sharkAt = 70 + Math.random() * 60;
+    this.monsterPhase = "idle";
+    this.monsterT = 0;
+    this.monsterHp = 3;
+    this.monsterPlayerHits = 0;
+    this.monsterHitFlash = 0;
+    this.monsterShake = 0;
+    this.monsterVignetteFlash = 0;
+    this.monsterLungeHit = false;
+    this.monsterRoot.visible = false;
+    this.monsterSkinMat.uniforms.uGlow!.value = 0.04;
+    this.monsterEyeMat.color.setHex(0xffbe3b);
     this.root.clear();
-    this.root.add(this.dome, this.surface, this.shafts, this.particles, this.bubbles, this.boatHull, this.rope, this.shark, this.peerMesh);
+    this.root.add(this.dome, this.surface, this.shafts, this.particles, this.bubbles, this.boatHull, this.rope, this.shark, this.monsterRoot, this.peerMesh);
     this.gun.add(this.spear);
     this.spear.position.set(0.03, 0.03, -0.25);
     this.spear.rotation.set(0, Math.PI, 0);
     this.buildHeights(city);
+    const boatFloor = -this.floorAt(this.cx, this.cz);
+    this.monsterAt = boatFloor >= 7.5 ? 12 + Math.random() * 8 : 15 + Math.random() * 10;
     this.buildFloor();
     const seed = (Math.round(this.cx / 20) * 73856093) ^ (Math.round(this.cz / 20) * 19349663);
     this.scatter(city, seed >>> 0);
@@ -994,9 +1165,20 @@ export class DiveScene {
     }
   }
 
+  /** 0.185: True while an underwater sea monster is actively menacing the diver. */
+  isMonsterActive(): boolean {
+    return this.monsterPhase !== "idle" && this.monsterPhase !== "flee";
+  }
+
   close(): void {
     if (!this.active) return;
     this.active = false;
+    this.monsterPhase = "idle";
+    this.monsterRoot.visible = false;
+    this.monsterShake = 0;
+    this.monsterHitFlash = 0;
+    this.monsterVignetteFlash = 0;
+    this.monsterPlayerHits = 0;
     for (const obj of this.fixed) {
       obj.traverse((o) => {
         const mesh = o as THREE.Mesh;
@@ -1424,9 +1606,13 @@ export class DiveScene {
     const depth = Math.max(0, -cam.y);
     this.shared.uDensity.value = 0.9 + sat(depth / 16) * 0.55;
     this.shared.uCaust.value = 1.25 - sat(depth / 18) * 0.5;
-    // camera: gentle swim sway
+    // camera: gentle swim sway + brief camera jolt when hit by sea monster
     this.sway += dt;
-    this.tmpE.set(this.pitch + Math.sin(this.sway * 1.3) * 0.006, this.yaw, Math.sin(this.sway * 0.8) * 0.018, "YXZ");
+    this.monsterShake = Math.max(0, this.monsterShake - dt * 2.4);
+    this.monsterVignetteFlash = Math.max(0, this.monsterVignetteFlash - dt * 1.5);
+    const shakeP = this.monsterShake > 0 ? Math.sin(this.time * 42) * 0.075 * this.monsterShake : 0;
+    const shakeR = this.monsterShake > 0 ? Math.cos(this.time * 36) * 0.11 * this.monsterShake : 0;
+    this.tmpE.set(this.pitch + Math.sin(this.sway * 1.3) * 0.006 + shakeP, this.yaw, Math.sin(this.sway * 0.8) * 0.018 + shakeR, "YXZ");
     this.camera.quaternion.setFromEuler(this.tmpE);
     const size = new THREE.Vector2();
     this.renderer.getSize(size);
@@ -1451,6 +1637,7 @@ export class DiveScene {
     this.updateSpear(dt, cam);
     this.updateTreasure(cam, city);
     this.updateShark(dt, cam);
+    this.updateMonster(dt, cam);
     this.updatePeers(dt, peers);
     // gun recoil
     this.kick = Math.max(0, this.kick - dt * 4);
@@ -1479,6 +1666,8 @@ export class DiveScene {
       boatAngle: -ang,
       nearTreasure: near,
       shark: this.sharkPhase === "warn" ? "warn" : this.sharkPhase === "near" ? "near" : "none",
+      monster: this.monsterPhase === "idle" ? "none" : this.monsterPhase,
+      hitFlash: this.monsterVignetteFlash,
       reload: this.spearState === "ready" ? this.reloadLeft : 1,
       fishNear,
     };
@@ -1563,6 +1752,20 @@ export class DiveScene {
     });
     pos.needsUpdate = true;
     sizes.needsUpdate = true;
+  }
+
+  private spawnBubbleBurst(origin: THREE.Vector3, count: number): void {
+    let spawned = 0;
+    for (let i = 0; i < 40 && spawned < count; i += 1) {
+      const b = this.bubbleData[i]!;
+      if (b.life > 0.4) continue;
+      b.x = origin.x + (Math.random() - 0.5) * 1.1;
+      b.y = origin.y + (Math.random() - 0.5) * 0.8;
+      b.z = origin.z + (Math.random() - 0.5) * 1.1;
+      b.v = 1.1 + Math.random() * 1.3;
+      b.life = 1.8 + Math.random() * 1.4;
+      spawned += 1;
+    }
   }
 
   private updateFish(dt: number, cam: THREE.Vector3): void {
@@ -1673,6 +1876,25 @@ export class DiveScene {
         const move = this.tmpV.copy(this.spearVel).multiplyScalar(dt / steps);
         this.spearPos.add(move);
         this.spearDist += move.length();
+        // 0.185: hit the underwater sea monster?
+        if (this.monsterPhase !== "idle" && this.monsterPhase !== "flee") {
+          let hitMonster = false;
+          if (this.monsterHead.position.distanceTo(this.spearPos) < 1.55) {
+            hitMonster = true;
+          } else {
+            for (let i = 0; i < 4 && i < this.monsterSegs.length; i += 1) {
+              if (this.monsterSegs[i]!.position.distanceTo(this.spearPos) < 1.3) {
+                hitMonster = true;
+                break;
+              }
+            }
+          }
+          if (hitMonster) {
+            this.onMonsterHarpoonHit(this.spearPos);
+            this.spearState = "back";
+            break;
+          }
+        }
         // hit a fish?
         for (const s of this.schools) {
           if (s.center.distanceTo(this.spearPos) > s.radius + 4) continue;
@@ -1764,7 +1986,7 @@ export class DiveScene {
     const safe = (boat ? Math.hypot(boat.x - cam.x, boat.z - cam.z) < 7 : false) || cam.y > -1.1;
     if (this.sharkPhase === "idle") {
       this.shark.visible = false;
-      if (this.time > this.sharkAt && !safe && cam.y < -2.5) {
+      if (this.time > this.sharkAt && !safe && cam.y < -2.5 && this.monsterPhase === "idle") {
         this.sharkPhase = "warn";
         this.sharkT = 0;
         const a = this.yaw + Math.PI * 0.6;
@@ -1828,6 +2050,253 @@ export class DiveScene {
     }
     this.shark.position.copy(this.sharkPos);
     this.shark.rotation.set(0, this.sharkYaw + Math.sin(this.time * 3.2) * 0.12, 0, "YXZ");
+  }
+
+  private onMonsterHarpoonHit(hitPos: THREE.Vector3): void {
+    this.monsterHp -= 1;
+    this.monsterHitFlash = 1;
+    this.spawnBubbleBurst(hitPos, this.lowQuality ? 8 : 16);
+    if (this.monsterHp <= 0) {
+      this.monsterPhase = "flee";
+      this.monsterT = 0;
+      this.events?.onMonster?.("flee", { hpLeft: 0 });
+    } else {
+      // Interrupt telegraph or lunge & recoil back to circling
+      if (this.monsterPhase === "telegraph" || this.monsterPhase === "lunge") {
+        this.monsterPhase = "stalk";
+        this.monsterT = 0;
+        this.monsterLungeHit = false;
+      }
+      this.events?.onMonster?.("hit", { hpLeft: this.monsterHp });
+    }
+  }
+
+  private updateMonster(dt: number, cam: THREE.Vector3): void {
+    const boat = this.boat;
+    const nearBoat = boat ? Math.hypot(boat.x - cam.x, boat.z - cam.z) < 6.5 : false;
+    const atSurface = cam.y > -0.95;
+
+    if (this.monsterPhase === "idle") {
+      this.monsterRoot.visible = false;
+      if (this.time > this.monsterAt && !nearBoat && !atSurface && cam.y < -1.2 && this.sharkPhase === "idle") {
+        this.monsterPhase = "stalk";
+        this.monsterT = 0;
+        this.monsterHp = 3;
+        this.monsterLungeHit = false;
+        this.monsterOrbitDir = Math.random() < 0.5 ? 1 : -1;
+        // Emerge from underwater fog roughly in front-side of the diver so it is dramatic and clearly visible
+        const spawnAng = this.yaw + Math.PI + (Math.random() < 0.5 ? 0.45 : -0.45);
+        this.monsterOrbitAngle = spawnAng;
+        const dist = 23;
+        const sx = cam.x + Math.sin(spawnAng) * dist;
+        const sz = cam.z + Math.cos(spawnAng) * dist;
+        const fl = this.floorAt(sx, sz);
+        const sy = Math.max(fl + 1.8, Math.min(-1.6, cam.y - 1.4));
+        this.monsterPos.set(sx, sy, sz);
+        this.monsterYaw = Math.atan2(cam.x - sx, cam.z - sz);
+        this.monsterPitch = 0;
+        this.monsterRoot.visible = true;
+        this.events?.onMonster?.("appear", { hpLeft: this.monsterHp });
+      }
+      return;
+    }
+
+    this.monsterRoot.visible = true;
+    this.monsterT += dt;
+
+    // Retreating to the boat or surface during stalking makes the monster break off
+    if ((nearBoat || atSurface) && this.monsterPhase !== "flee") {
+      this.monsterPhase = "flee";
+      this.monsterT = 0;
+      this.events?.onMonster?.("retreat");
+    }
+
+    let speed = 5.4;
+    let jawOpen = 0.08 + Math.sin(this.time * 2.4) * 0.04;
+    let waveFreq = 4.6;
+    let waveAmp = 0.42;
+
+    if (this.monsterPhase === "stalk") {
+      this.monsterOrbitAngle += this.monsterOrbitDir * dt * 0.42;
+      const desiredR = Math.max(10.5, 16.5 - this.monsterT * 1.15);
+      const tx = cam.x + Math.sin(this.monsterOrbitAngle) * desiredR;
+      const tz = cam.z + Math.cos(this.monsterOrbitAngle) * desiredR;
+      const fl = this.floorAt(tx, tz);
+      const ty = Math.max(fl + 1.5, Math.min(-1.3, cam.y - 0.5 + Math.sin(this.time * 1.5) * 0.9));
+      const dir = this.tmpW.set(tx - this.monsterPos.x, ty - this.monsterPos.y, tz - this.monsterPos.z);
+      const len = dir.length();
+      if (len > 0.01) {
+        const wantYaw = Math.atan2(dir.x, dir.z);
+        let dy = wantYaw - this.monsterYaw;
+        while (dy > Math.PI) dy -= Math.PI * 2;
+        while (dy < -Math.PI) dy += Math.PI * 2;
+        this.monsterYaw += dy * Math.min(1, dt * 2.6);
+        const wantPitch = Math.max(-0.55, Math.min(0.55, -Math.asin(Math.max(-1, Math.min(1, dir.y / len)))));
+        this.monsterPitch += (wantPitch - this.monsterPitch) * Math.min(1, dt * 2.4);
+      }
+      speed = 6.2;
+      this.monsterPos.x += Math.sin(this.monsterYaw) * Math.cos(this.monsterPitch) * speed * dt;
+      this.monsterPos.z += Math.cos(this.monsterYaw) * Math.cos(this.monsterPitch) * speed * dt;
+      this.monsterPos.y += -Math.sin(this.monsterPitch) * speed * dt;
+
+      if (this.monsterT >= 4.2 && this.monsterPos.distanceTo(cam) < 16) {
+        this.monsterPhase = "telegraph";
+        this.monsterT = 0;
+        this.monsterLungeHit = false;
+        this.events?.onMonster?.("telegraph", { hpLeft: this.monsterHp });
+      }
+    } else if (this.monsterPhase === "telegraph") {
+      // Clear wind-up: faces the diver, coils back slightly, opens jaw wide & flares glowing crimson eyes
+      const toCam = this.tmpW.subVectors(cam, this.monsterPos);
+      const dist = Math.max(0.01, toCam.length());
+      const wantYaw = Math.atan2(toCam.x, toCam.z);
+      let dy = wantYaw - this.monsterYaw;
+      while (dy > Math.PI) dy -= Math.PI * 2;
+      while (dy < -Math.PI) dy += Math.PI * 2;
+      this.monsterYaw += dy * Math.min(1, dt * 5.2);
+      const wantPitch = Math.max(-0.6, Math.min(0.6, -Math.asin(Math.max(-1, Math.min(1, toCam.y / dist)))));
+      this.monsterPitch += (wantPitch - this.monsterPitch) * Math.min(1, dt * 5.2);
+
+      // Slight coil-back motion
+      const p = Math.min(1, this.monsterT / 1.15);
+      this.monsterPos.addScaledVector(toCam.normalize(), -1.2 * dt * (1 - p));
+      jawOpen = 0.15 + p * 0.62;
+      waveFreq = 8.0;
+      waveAmp = 0.55;
+
+      if (this.monsterT >= 1.15) {
+        // Lock lunge direction so strafing / swimming sideways lets the player dodge!
+        this.monsterLungeDir.subVectors(cam, this.monsterPos).normalize();
+        this.monsterPhase = "lunge";
+        this.monsterT = 0;
+        this.spawnBubbleBurst(this.monsterPos, this.lowQuality ? 5 : 10);
+      }
+    } else if (this.monsterPhase === "lunge") {
+      // Slight gentle steering (still very dodgeable!)
+      const toCam = this.tmpW.subVectors(cam, this.monsterPos);
+      const dist = toCam.length();
+      if (dist > 3.2 && this.monsterT < 0.45) {
+        this.monsterLungeDir.lerp(toCam.normalize(), dt * 0.55).normalize();
+      }
+      speed = 13.8;
+      this.monsterPos.addScaledVector(this.monsterLungeDir, speed * dt);
+      this.monsterYaw = Math.atan2(this.monsterLungeDir.x, this.monsterLungeDir.z);
+      this.monsterPitch = Math.max(-0.65, Math.min(0.65, -Math.asin(Math.max(-1, Math.min(1, this.monsterLungeDir.y)))));
+      jawOpen = 0.72;
+      waveFreq = 10.5;
+      waveAmp = 0.48;
+
+      if (!this.monsterLungeHit && this.monsterPos.distanceTo(cam) < 2.75) {
+        this.monsterLungeHit = true;
+        this.monsterPlayerHits += 1;
+        this.monsterShake = 1;
+        this.monsterVignetteFlash = 1;
+        this.spawnBubbleBurst(cam, this.lowQuality ? 8 : 14);
+        if (this.monsterPlayerHits >= 2) {
+          this.monsterPhase = "flee";
+          this.monsterT = 0;
+          this.events?.onMonster?.("emergency", { playerHits: this.monsterPlayerHits });
+          return;
+        } else {
+          // Push monster past & back into stalking so the player has a fair chance to retaliate or surface
+          this.monsterPhase = "stalk";
+          this.monsterT = 0;
+          this.monsterOrbitAngle = Math.atan2(this.monsterPos.x - cam.x, this.monsterPos.z - cam.z) + this.monsterOrbitDir * 0.9;
+          this.events?.onMonster?.("hurt", { playerHits: this.monsterPlayerHits, hpLeft: this.monsterHp });
+        }
+      } else if (this.monsterT >= 1.25) {
+        this.monsterPhase = "stalk";
+        this.monsterT = 0;
+        this.monsterOrbitAngle = Math.atan2(this.monsterPos.x - cam.x, this.monsterPos.z - cam.z);
+      }
+    } else if (this.monsterPhase === "flee") {
+      // Swim away and dive deep into the abyss
+      const away = this.tmpW.subVectors(this.monsterPos, cam);
+      away.y = -0.35;
+      if (away.lengthSq() < 0.01) away.set(1, -0.35, 0);
+      away.normalize();
+      const wantYaw = Math.atan2(away.x, away.z);
+      let dy = wantYaw - this.monsterYaw;
+      while (dy > Math.PI) dy -= Math.PI * 2;
+      while (dy < -Math.PI) dy += Math.PI * 2;
+      this.monsterYaw += dy * Math.min(1, dt * 3.8);
+      this.monsterPitch += (0.35 - this.monsterPitch) * Math.min(1, dt * 2.5);
+      speed = 11.5;
+      this.monsterPos.x += Math.sin(this.monsterYaw) * speed * dt;
+      this.monsterPos.z += Math.cos(this.monsterYaw) * speed * dt;
+      this.monsterPos.y -= 2.4 * dt;
+      waveFreq = 9.5;
+      waveAmp = 0.55;
+
+      if (this.monsterT >= 4.2 || this.monsterPos.distanceTo(cam) > 38) {
+        this.monsterPhase = "idle";
+        this.monsterT = 0;
+        this.monsterRoot.visible = false;
+        const depthNow = Math.max(0, -cam.y);
+        this.monsterAt = this.time + (depthNow >= 7 ? 24 + Math.random() * 16 : 34 + Math.random() * 20);
+        return;
+      }
+    }
+
+    // Keep monster above seabed and below surface
+    const flNow = this.floorAt(this.monsterPos.x, this.monsterPos.z);
+    if (this.monsterPhase !== "flee") {
+      this.monsterPos.y = Math.max(flNow + 1.1, Math.min(-1.05, this.monsterPos.y));
+    }
+
+    // Hit flash & eye color
+    this.monsterHitFlash = Math.max(0, this.monsterHitFlash - dt * 3.2);
+    this.monsterSkinMat.uniforms.uGlow!.value = 0.04 + this.monsterHitFlash * 0.9;
+    if (this.monsterHitFlash > 0.25) {
+      this.monsterEyeMat.color.setHex(0xe8ffff);
+    } else if (this.monsterPhase === "telegraph" || this.monsterPhase === "lunge") {
+      const pulse = 0.5 + 0.5 * Math.sin(this.time * 24);
+      this.monsterEyeMat.color.setRGB(1, 0.22 + pulse * 0.25, 0.08);
+    } else {
+      this.monsterEyeMat.color.setHex(0xffbe3b);
+    }
+
+    // Pose articulated head, jaw, 7 body segments & tail along a sinuous spine
+    const fwdX = Math.sin(this.monsterYaw) * Math.cos(this.monsterPitch);
+    const fwdY = -Math.sin(this.monsterPitch);
+    const fwdZ = Math.cos(this.monsterYaw) * Math.cos(this.monsterPitch);
+    const rightX = Math.cos(this.monsterYaw);
+    const rightZ = -Math.sin(this.monsterYaw);
+
+    const headSway = Math.sin(this.time * waveFreq) * 0.16;
+    this.monsterHead.position.set(
+      this.monsterPos.x + rightX * headSway,
+      this.monsterPos.y,
+      this.monsterPos.z + rightZ * headSway,
+    );
+    this.monsterHead.rotation.set(this.monsterPitch, this.monsterYaw + headSway * 0.35, Math.sin(this.time * waveFreq) * 0.08, "YXZ");
+    this.monsterJaw.rotation.x = jawOpen;
+
+    for (let i = 0; i < this.monsterSegs.length; i += 1) {
+      const seg = this.monsterSegs[i]!;
+      const back = 1.25 + i * 1.12;
+      const ph = this.time * waveFreq - (i + 1) * 0.65;
+      const lat = Math.sin(ph) * waveAmp * (0.65 + i * 0.12);
+      const vert = Math.cos(ph * 0.7) * 0.16;
+      const taper = 1.0 - i * 0.09;
+      seg.position.set(
+        this.monsterPos.x - fwdX * back + rightX * lat,
+        this.monsterPos.y - fwdY * back + vert,
+        this.monsterPos.z - fwdZ * back + rightZ * lat,
+      );
+      seg.scale.setScalar(taper);
+      seg.rotation.set(this.monsterPitch, this.monsterYaw + Math.cos(ph) * 0.22, 0, "YXZ");
+    }
+
+    const tailBack = 1.25 + this.monsterSegs.length * 1.12;
+    const tailPh = this.time * waveFreq - (this.monsterSegs.length + 1) * 0.65;
+    const tailLat = Math.sin(tailPh) * waveAmp * 1.55;
+    this.monsterTail.position.set(
+      this.monsterPos.x - fwdX * tailBack + rightX * tailLat,
+      this.monsterPos.y - fwdY * tailBack + Math.cos(tailPh * 0.7) * 0.2,
+      this.monsterPos.z - fwdZ * tailBack + rightZ * tailLat,
+    );
+    this.monsterTail.rotation.set(this.monsterPitch, this.monsterYaw + Math.cos(tailPh) * 0.35, 0, "YXZ");
   }
 
   private updatePeers(dt: number, peers: { name: string; x: number; z: number }[]): void {

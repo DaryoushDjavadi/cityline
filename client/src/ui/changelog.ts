@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.185.0",
+    at: "25. Dez 2026, 14:10 Uhr",
+    title: "Seeungeheuer im Ozean & beim Tauchen",
+    items: [
+      "Ozean: 3D-Seeungeheuer taucht draußen im tiefen Meer mit Wellenringen & Gischt auf",
+      "Tauchen: Unterwasser-Seeungeheuer kann jederzeit mit tiefem Grollen aus dem Nebel angreifen",
+      "Abwehr: mit 3 Harpunen-Treffern vertreiben (+150 € Prämie), seitlich ausweichen oder auftauchen",
+      "Treffer & Schutz: 1. Biss warnt mit Kamera-Ruck, 2. Biss löst sicheren Notaufstieg zum Boot aus",
+    ],
+  },
+  {
     version: "0.184.0",
     at: "25. Dez 2026, 13:56 Uhr",
     title: "Flughafen-Flugzeug, Cockpit & Direktflug zum Erlebnispark",

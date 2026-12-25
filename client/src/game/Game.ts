@@ -1892,7 +1892,7 @@ export class Game {
     this.view.update(simDt, this.camera.target);
     this.view.lastUpdateMs = performance.now() - updateStart;
     if ((this.walk.active || this.balloon.active || this.plane.active) && this.seaPanel.open) this.seaPanel.hide();
-    this.seaLayer.update(this.city, dt, this.seaPanel.selected, this.seaDivers(), this.view.currentNight());
+    this.seaLayer.update(this.city, dt, this.seaPanel.selected, this.seaDivers(), this.view.currentNight(), this.view.gfxLevel().level === "low");
     this.seaPanel.refresh(this.city, this.myName(), (owner) => this.foreignBoat(owner));
     this.stepVoyage();
     // 0.140: while the opaque sea chart still waits, render every third frame only (warms shaders,
@@ -6449,6 +6449,44 @@ export class Game {
           this.diveWalk.exit();
         }
       },
+      onMonster: (event, detail) => {
+        const banner = this.diveHud?.querySelector(".dive-monster") as HTMLElement | null;
+        if (event === "appear") {
+          if (banner) {
+            banner.innerHTML = "<b>Seeungeheuer im Wasser!</b> Mit der Harpune vertreiben oder ausweichen!";
+            banner.hidden = false;
+          }
+          playSfx("monsterRumble");
+        } else if (event === "telegraph") {
+          playSfx("monsterRumble");
+        } else if (event === "hit") {
+          playSfx("monsterHit");
+          const left = detail?.hpLeft ?? 1;
+          this.diveToast(`Treffer! Noch ${left}× mit der Harpune!`);
+        } else if (event === "flee") {
+          if (banner) banner.hidden = true;
+          playSfx("monsterFlee");
+          this.city.funds += 150;
+          if (this.mode !== "multi") this.rememberWorker(true);
+          this.publish();
+          this.diveToast("Seeungeheuer vertrieben! +150 € Prämie");
+        } else if (event === "hurt") {
+          playSfx("monsterBite");
+          if (banner) {
+            banner.innerHTML = "<b>Angeschlagen!</b> Wehre dich oder tauche sofort auf!";
+            banner.hidden = false;
+          }
+          this.diveToast("Angeschlagen! Wehre dich oder tauche sofort auf!");
+        } else if (event === "emergency") {
+          playSfx("monsterBite");
+          if (banner) banner.hidden = true;
+          this.diveExitNote = "Notaufstieg! Das Seeungeheuer hat dich zurück ans Boot gejagt.";
+          this.diveWalk.exit();
+        } else if (event === "retreat") {
+          if (banner) banner.hidden = true;
+          this.diveToast("Das Seeungeheuer zieht sich in die Tiefe zurück.");
+        }
+      },
       say: (text) => this.diveToast(text),
       sound: (cue) => playSfx(cue === "shot" ? "click" : cue === "hit" ? "cash" : "achievement"),
     });
@@ -6477,7 +6515,11 @@ export class Game {
     delete document.body.dataset.dive;
     if (this.diveHud) {
       this.diveHud.hidden = true;
+      this.diveHud.classList.remove("shark", "monster");
+      this.diveHud.style.setProperty("--dive-hit-flash", "0");
       (this.diveHud.querySelector(".dive-shark") as HTMLElement).hidden = true;
+      const mb = this.diveHud.querySelector(".dive-monster") as HTMLElement | null;
+      if (mb) mb.hidden = true;
     }
     this.view.renderer.toneMappingExposure = this.diveExposure;
     const boat = this.seaBoat(id);
@@ -6494,7 +6536,7 @@ export class Game {
   private diveShoot(clientX: number, clientY: number): void {
     if (!this.dive) return;
     const boat = this.seaBoat(this.diveBoat);
-    if (boat && boat.hold.length >= HOLD_MAX) {
+    if (boat && boat.hold.length >= HOLD_MAX && !this.dive.isMonsterActive()) {
       this.diveToast("Laderaum voll. Auftauchen und am Hafen verkaufen.");
       return;
     }
@@ -6509,6 +6551,7 @@ export class Game {
     hud.hidden = true;
     hud.innerHTML = `
       <i class="dive-vignette" aria-hidden="true"></i>
+      <i class="dive-hit-flash" aria-hidden="true"></i>
       <div class="dive-plates">
         <div class="dive-plate"><em>Tiefe</em><b class="dive-depth">0 m</b></div>
         <div class="dive-plate"><em>Laderaum</em><b class="dive-hold">0/${HOLD_MAX}</b></div>
@@ -6516,7 +6559,8 @@ export class Game {
       </div>
       <div class="dive-reload" aria-hidden="true"><i></i></div>
       <p class="dive-toast" role="status"></p>
-      <p class="dive-shark" role="alert" hidden><b>Hai!</b> Schwimm zurück zum Boot oder tauch auf.</p>`;
+      <p class="dive-shark" role="alert" hidden><b>Hai!</b> Schwimm zurück zum Boot oder tauch auf.</p>
+      <p class="dive-monster" role="alert" hidden><b>Seeungeheuer im Wasser!</b> Mit der Harpune vertreiben oder ausweichen!</p>`;
     document.body.append(hud);
     this.diveHud = hud;
     return hud;
@@ -6563,7 +6607,10 @@ export class Game {
     arrow.style.transform = `rotate(${info.boatAngle.toFixed(2)}rad)`;
     const reload = hud.querySelector(".dive-reload") as HTMLElement;
     reload.classList.toggle("ready", info.reload <= 0);
-    hud.classList.toggle("shark", info.shark !== "none");
+    const monsterDanger = info.monster === "stalk" || info.monster === "telegraph" || info.monster === "lunge";
+    hud.classList.toggle("shark", info.shark !== "none" || monsterDanger);
+    hud.classList.toggle("monster", monsterDanger);
+    hud.style.setProperty("--dive-hit-flash", info.hitFlash.toFixed(3));
     hud.style.setProperty("--dive-depth", String(Math.min(1, info.depth / 18).toFixed(2)));
     const toast = hud.querySelector(".dive-toast") as HTMLElement;
     if (performance.now() > this.diveToastUntil) {

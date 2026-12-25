@@ -634,6 +634,11 @@ body[data-dive="on"] .walk-hud.swim .walk-stick { border-color: rgba(190, 240, 2
 .dive-shark[hidden] { display: none; }
 .dive-shark b { font: 400 15px var(--cl-sign); margin-right: 4px; }
 @media (max-width: 520px) { .dive-shark { top: auto; bottom: calc(env(safe-area-inset-bottom) + 210px); max-width: calc(100% - 24px); } }
+.dive-hit-flash { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse at 50% 50%, rgba(196, 32, 24, 0.25) 28%, rgba(168, 18, 14, 0.72) 100%); opacity: var(--dive-hit-flash, 0); }
+.dive-monster { position: absolute; left: 50%; top: calc(max(12px, env(safe-area-inset-top)) + 8px); transform: translateX(-50%); margin: 0; padding: 8px 14px; max-width: calc(100% - 200px); min-width: 220px; border-radius: var(--cl-r); background: var(--cl-red); color: var(--cl-paper); box-shadow: 0 3px 0 var(--cl-red-deep); text-align: center; font-weight: 700; }
+.dive-monster[hidden] { display: none; }
+.dive-monster b { font: 400 15px var(--cl-sign); margin-right: 4px; }
+@media (max-width: 520px) { .dive-monster { top: auto; bottom: calc(env(safe-area-inset-bottom) + 210px); max-width: calc(100% - 24px); } }
 @media (prefers-reduced-motion: reduce) { .dive-hud.shark .dive-vignette { animation: none; } }
 
 
