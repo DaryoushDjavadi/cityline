@@ -15,7 +15,16 @@ import {
   cellCoords,
   cellHeight,
   cellIndex,
+  cityEconomyBreakdown,
+  cityLedger,
   cityToSave,
+  hubIncome,
+  MINE_FOUNDRY,
+  MINE_FURNACE,
+  mineAutoSmeltRate,
+  PARK_HUB_SYNERGY,
+  streetCars,
+  Zone,
   createCity,
   houseHappiness,
   hubSlots,
@@ -396,6 +405,61 @@ export function runSimTests(): void {
     if (!pipeLaid(city, applyCommand(city, { type: "pipe", cells: [under] }))) fail("pipe under shop");
     refreshUtilities(city);
     if ((city.utility[under] & WATER_BIT) === 0) fail("pipe touching a supplied building should be live");
+  }
+
+  {
+    // 0.195: cityEconomyBreakdown matches cityLedger, tracks chains/synergies, foundry boosts auto-smelt,
+    // Tierpark adds PARK_HUB_SYNERGY to hubs, and streetCars spawns utility/delivery vehicles.
+    const city = createCity(undefined, undefined, { seed: 9195, biome: "temperate", water: 0, lakes: 0, forest: 0, rivers: 0 });
+    city.terrain.fill(0);
+    city.funds = 250_000;
+    const road = [cellIndex(city, 5, 6), cellIndex(city, 6, 6), cellIndex(city, 7, 6), cellIndex(city, 8, 6), cellIndex(city, 9, 6)];
+    if (!applyCommand(city, { type: "road", cells: road }).ok) fail("0195 road");
+    if (!applyCommand(city, { type: "service", index: cellIndex(city, 5, 5), kind: ServiceKind.Power }).ok) fail("0195 power");
+    if (!applyCommand(city, { type: "service", index: cellIndex(city, 6, 5), kind: ServiceKind.Water }).ok) fail("0195 water");
+    if (!applyCommand(city, { type: "line", cells: road }).ok) fail("0195 lines");
+    if (!pipeLaid(city, applyCommand(city, { type: "pipe", cells: road }))) fail("0195 pipes");
+    const home = cellIndex(city, 7, 5);
+    const shop = cellIndex(city, 8, 5);
+    const mine = cellIndex(city, 9, 5);
+    if (!applyCommand(city, { type: "build", kind: "cottage", cells: [home] }).ok) fail("0195 cottage");
+    if (!applyCommand(city, { type: "build", kind: "shop", cells: [shop] }).ok) fail("0195 shop");
+    city.zones[mine] = Zone.Mine;
+    city.levels[mine] = 1;
+    city.skills[mine] = MINE_FURNACE;
+    refreshUtilities(city);
+
+    // Foundry boosts auto-smelt throughput for 4 workers (2 -> 3)
+    const smeltBase = mineAutoSmeltRate(city, mine, 4);
+    city.skills[mine] = MINE_FURNACE | MINE_FOUNDRY;
+    const smeltFoundry = mineAutoSmeltRate(city, mine, 4);
+    if (smeltBase !== 2 || smeltFoundry !== 3) fail(`foundry smelt ${smeltBase} -> ${smeltFoundry}`);
+
+    // Breakdown matches cityLedger exactly and spots undiscovered iron vein tip
+    const ledger = cityLedger(city);
+    const breakdown = cityEconomyBreakdown(city);
+    if (breakdown.income !== ledger.income || breakdown.upkeep !== ledger.upkeep) fail(`breakdown mismatch ${breakdown.income}/${breakdown.upkeep} vs ${ledger.income}/${ledger.upkeep}`);
+    if (breakdown.net !== ledger.income - ledger.upkeep) fail("breakdown net mismatch");
+    if (breakdown.chains.steel.minesWithoutVein !== 1) fail("expected 1 mine without iron vein");
+    if (!breakdown.nextTip.includes("Eisenader")) fail(`expected mine vein tip, got: ${breakdown.nextTip}`);
+    if (!breakdown.synergies.some((s) => s.includes("Gießerei"))) fail("expected foundry synergy tag");
+
+    // Park-Tourism synergy boosts hub income by PARK_HUB_SYNERGY
+    const airport = cellIndex(city, 7, 7);
+    city.services[airport] = ServiceKind.Airport;
+    const incBefore = hubIncome(city, airport);
+    city.services[cellIndex(city, 12, 12)] = ServiceKind.Tierpark;
+    const incAfter = hubIncome(city, airport);
+    if (incAfter !== incBefore + PARK_HUB_SYNERGY) fail(`park hub synergy ${incBefore} -> ${incAfter}`);
+    const bdWithPark = cityEconomyBreakdown(city);
+    if (!bdWithPark.synergies.some((s) => s.includes("Park-Tourismus"))) fail("expected Park-Tourismus synergy");
+
+    // Utility/delivery/shuttle vehicles spawn during daytime around active shop, mine & airport
+    city.tick = Math.round(DAY_TICKS * 0.5); // midday
+    const cars = streetCars(city, 40);
+    const utilCars = cars.filter((c) => c.id.startsWith("util-"));
+    if (utilCars.length === 0) fail("expected utility/delivery cars during daytime");
+    if (!utilCars.some((c) => c.label === "Flughafen-Taxi")) fail("expected Flughafen-Taxi near airport");
   }
 
   console.log("sim-tests ok");

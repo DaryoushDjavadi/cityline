@@ -8,6 +8,7 @@ function isRoadCell(city: CityState, index: number): boolean {
 }
 
 export const TOURISM_INCOME = 85;
+export const PARK_HUB_SYNERGY = 45;
 export const LOGISTICS_RANGE = 14;
 export const LOGISTICS_ROAD = 28;
 export const AIRPORT_JOBS = 4;
@@ -294,6 +295,13 @@ export function harborYield(city: CityState, index: number, workers: number): nu
   return Math.max(0, Math.round(workers * HARBOR_FOOD_PER_WORKER * utility * (budget / 100)));
 }
 
+export function hasActiveTierpark(city: CityState): boolean {
+  for (let i = 0; i < city.services.length; i += 1) {
+    if (city.services[i] === ServiceKind.Tierpark) return true;
+  }
+  return false;
+}
+
 export function hubIncome(city: CityState, index: number): number {
   const kind = hubId(city, index);
   if (!kind) return 0;
@@ -301,7 +309,8 @@ export function hubIncome(city: CityState, index: number): number {
   const base = kind === "harbor" ? HARBOR_INCOME : AIRPORT_INCOME;
   const linked = logisticsPartner(city, index) !== null;
   const tourism = linked ? TOURISM_INCOME : 0;
-  return Math.round((base + tourism) * (budget / 100));
+  const parkBonus = hasActiveTierpark(city) ? PARK_HUB_SYNERGY : 0;
+  return Math.round((base + tourism + parkBonus) * (budget / 100));
 }
 
 export function cloneShipments(list: Shipment[] | undefined): Shipment[] {

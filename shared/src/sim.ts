@@ -1,6 +1,6 @@
 import { FOOD_PER_WORKER, FOOD_STOCK_MAX, foodNeed, serviceInfo } from "./catalog.ts";
 import { houseHappiness } from "./people.ts";
-import { decayMarket, harborYield, hubIncome, isHub, settleShipments } from "./trade.ts";
+import { decayMarket, harborYield, hasActiveTierpark, hubIncome, isHub, logisticsPartner, settleShipments } from "./trade.ts";
 import { claimGoals } from "./goals.ts";
 import { applyBoost, cloneProgress, stepProgress } from "./progress.ts";
 import { cellBudget, isLink, isRoad } from "./city.ts";
@@ -500,6 +500,15 @@ function settleFood(city: CityState): void {
   city.food = Math.max(0, Math.min(FOOD_STOCK_MAX, available - need));
 }
 
+/** 0.195: Auto-smelt steel throughput per growth tick at a mine with a furnace (Foundry boosts throughput). */
+export function mineAutoSmeltRate(city: CityState, index: number, workers: number): number {
+  if (city.zones[index] !== Zone.Mine || city.levels[index] <= 0 || workers <= 0) return 0;
+  if ((city.skills[index] & MINE_FURNACE) === 0) return 0;
+  const status = mineStatus(city, index);
+  if (!status) return 0;
+  return status.foundry ? Math.max(1, Math.ceil(workers * 0.75)) : Math.max(1, Math.floor(workers * 0.5));
+}
+
 /** Dig ore at mines; furnaces auto-smelt a little into steel each growth tick. */
 function settleMine(city: CityState): void {
   const staff = staffCounts(city);
@@ -513,8 +522,7 @@ function settleMine(city: CityState): void {
     if (!status) continue;
     const workers = staff[index] ?? 0;
     if (workers <= 0 || ore < 1 || steel >= STEEL_STOCK_MAX) continue;
-    // Auto-smelt: about half a worker's ore batch each tick when the furnace is hot.
-    const want = Math.max(1, Math.floor(workers * 0.5));
+    const want = mineAutoSmeltRate(city, index, workers);
     const maxSteel = Math.min(STEEL_STOCK_MAX - steel, Math.floor(ore / status.orePerSteel), want);
     if (maxSteel <= 0) continue;
     const used = Math.ceil(maxSteel * status.orePerSteel);
@@ -733,6 +741,243 @@ export function cityLedger(city: CityState): { income: number; upkeep: number } 
     // earn less per house), so money grows slower later without touching the first small town.
     income: Math.floor(applyBoost(city, income) * sizeTaxFactor(city) + (zoo?.income ?? 0) + rail.income),
     upkeep: maintenanceCost(city) + Math.round(zoo?.cost ?? 0) + rail.upkeep + cityUpkeep(city) + logisticsDriverUpkeep(city) + constructionWorkerUpkeep(city),
+  };
+}
+
+export interface EconomyBreakdown {
+  income: number;
+  upkeep: number;
+  net: number;
+  incomeParts: {
+    residential: number;
+    commercial: number;
+    industrial: number;
+    resources: number;
+    hubs: number;
+    parkAndRail: number;
+    boostBonus: number;
+    sizeTaxFactor: number;
+  };
+  upkeepParts: {
+    buildingsAndServices: number;
+    infrastructure: number;
+    fleetAndCrew: number;
+    parkAndRail: number;
+  };
+  chains: {
+    power: { used: number; capacity: number };
+    water: { used: number; capacity: number };
+    food: { produced: number; need: number; stock: number; max: number; ratio: number };
+    wood: { produced: number; stock: number; max: number };
+    steel: {
+      oreProduced: number;
+      autoSmelt: number;
+      oreStock: number;
+      oreMax: number;
+      steelStock: number;
+      steelMax: number;
+      mines: number;
+      minesWithoutVein: number;
+      minesWithoutFurnace: number;
+    };
+  };
+  synergies: string[];
+  nextTip: string;
+}
+
+/** 0.195: Transparent breakdown of city economy, production chains, synergies and next bottleneck tip. */
+export function cityEconomyBreakdown(city: CityState): EconomyBreakdown {
+  const clinics = coverage(city, ServiceKind.Clinic);
+  const parks = coverage(city, ServiceKind.Park);
+  const fires = coverage(city, ServiceKind.Fire);
+  const meals = foodRatio(city);
+  const staff = staffCounts(city);
+
+  let hubsRaw = 0;
+  let residentialRaw = 0;
+  let commercialRaw = 0;
+  let industrialRaw = 0;
+  let resourcesRaw = 0;
+
+  let hubLinked = false;
+  let hasHarbor = false;
+  let hasAirport = false;
+  let hasSawmillSynergy = false;
+  let hasSupplySynergy = false;
+  let hasFoundry = false;
+  let mines = 0;
+  let minesWithoutVein = 0;
+  let minesWithoutFurnace = 0;
+  let autoSmelt = 0;
+  let unservedHomes = 0;
+
+  for (let index = 0; index < city.services.length; index += 1) {
+    const svc = city.services[index];
+    if (svc === ServiceKind.Harbor) hasHarbor = true;
+    if (svc === ServiceKind.Airport) hasAirport = true;
+    if (!isHub(city, index)) continue;
+    hubsRaw += hubIncome(city, index);
+    if (logisticsPartner(city, index) !== null) hubLinked = true;
+  }
+
+  for (let index = 0; index < city.levels.length; index += 1) {
+    const level = city.levels[index];
+    if (level <= 0) continue;
+    const zone = city.zones[index];
+    if (zone === Zone.Lumber) {
+      const lumber = lumberStatus(city, index);
+      if (lumber && lumber.passiveIncome > 0) {
+        resourcesRaw += lumber.passiveIncome * (cellBudget(city, index) / 100);
+      }
+    } else if (zone === Zone.Mine) {
+      mines += 1;
+      const ms = mineStatus(city, index);
+      if (mineVeinCount(city, index, "iron") <= 0) minesWithoutVein += 1;
+      if (!ms?.furnace) minesWithoutFurnace += 1;
+      if (ms?.foundry) hasFoundry = true;
+      autoSmelt += mineAutoSmeltRate(city, index, staff[index] ?? 0);
+    } else if (zone === Zone.Residential) {
+      const bits = city.utility[index] & (POWER_BIT | WATER_BIT);
+      if (bits !== (POWER_BIT | WATER_BIT)) unservedHomes += 1;
+      const utility = bits === (POWER_BIT | WATER_BIT) ? 1 : bits === 0 ? 0.15 : 0.45;
+      let district = 1;
+      if (insideCoverage(city, index, clinics)) district += 0.25;
+      if (insideCoverage(city, index, parks)) district += 0.15;
+      district += houseHappiness(city, index).tax + houseUpgradeRentBonus(city, index);
+      const education = 1 + (city.skills[index] & 3) * 0.22;
+      residentialRaw += level * 12 * 1.5 * utility * district * education * (0.72 + 0.28 * meals) * (cellBudget(city, index) / 100);
+    }
+  }
+
+  for (let index = 0; index < city.posts.length; index += 1) {
+    const workplace = city.posts[index] - 1;
+    if (workplace < 0 || !isWorkplace(city, workplace)) continue;
+    const zone = city.zones[workplace];
+    const bits = city.utility[workplace] & (POWER_BIT | WATER_BIT);
+    const home = Math.floor(index / POST_SLOTS);
+    const education = city.skills[home] & 3;
+    const skill = zone === Zone.Commercial ? 1 + education * 0.45 : 1 + education * 0.12;
+    if (zone === Zone.Farm) {
+      const utility = bits === (POWER_BIT | WATER_BIT) ? 1 : bits === 0 ? 0.5 : 0.75;
+      const farm = farmStatus(city, workplace);
+      const herd = farm?.livestock ? 1.25 : 1;
+      resourcesRaw += 9 * skill * utility * herd * (cellBudget(city, workplace) / 100);
+      continue;
+    }
+    if (zone === Zone.Mine) {
+      const utility = bits === (POWER_BIT | WATER_BIT) ? 1 : bits === 0 ? 0.45 : 0.7;
+      const mine = mineStatus(city, workplace);
+      const deep = mine?.shaft ? 1.2 : 1;
+      const matMult = mineMaterialIncomeMult(city, workplace);
+      resourcesRaw += 11 * skill * utility * deep * matMult * (cellBudget(city, workplace) / 100);
+      continue;
+    }
+    if (zone === Zone.Lumber) {
+      const utility = bits === (POWER_BIT | WATER_BIT) ? 1 : bits === 0 ? 0.55 : 0.8;
+      const lumber = lumberStatus(city, workplace);
+      const mill = lumber?.sawmill ? 1.25 : 1;
+      resourcesRaw += 10 * skill * utility * mill * (cellBudget(city, workplace) / 100);
+      continue;
+    }
+    if (bits === 0) continue;
+    const utility = bits === (POWER_BIT | WATER_BIT) ? 1 : 0.4;
+    const fireBonus = zone === Zone.Industrial && insideCoverage(city, workplace, fires) ? 1.2 : 1;
+    const sawmillBonus = zone === Zone.Industrial && hasSawmillNear(city, workplace) ? 1.15 : 1;
+    const supplyBonus = isSupplyBoosted(city, workplace) ? 1 + SUPPLY_INCOME_BOOST : 1;
+    if (sawmillBonus > 1) hasSawmillSynergy = true;
+    if (supplyBonus > 1) hasSupplySynergy = true;
+    const trade = fireBonus * sawmillBonus * supplyBonus;
+    const base = zone === Zone.Industrial ? 16 : 12;
+    const earn = base * skill * utility * trade * (cellBudget(city, workplace) / 100);
+    if (zone === Zone.Industrial) industrialRaw += earn;
+    else commercialRaw += earn;
+  }
+
+  const baseSum = hubsRaw + residentialRaw + commercialRaw + industrialRaw + resourcesRaw;
+  const boostedSum = applyBoost(city, baseSum);
+  const sizeFactor = sizeTaxFactor(city);
+  const zoo = city.progress && !city.progress.off ? city.progress.zoo : undefined;
+  const rail = railBooks(city);
+  const parkAndRailIncome = (zoo?.income ?? 0) + rail.income;
+  const totalIncome = Math.floor(boostedSum * sizeFactor + parkAndRailIncome);
+
+  const buildingsAndServices = maintenanceCost(city);
+  const infrastructure = cityUpkeep(city);
+  const fleetAndCrew = logisticsDriverUpkeep(city) + constructionWorkerUpkeep(city);
+  const parkAndRailUpkeep = Math.round(zoo?.cost ?? 0) + rail.upkeep;
+  const totalUpkeep = buildingsAndServices + infrastructure + fleetAndCrew + parkAndRailUpkeep;
+
+  const stats = computeStats(city);
+  const foodProd = foodProductionFromStaff(city, staff);
+  const woodProd = woodProductionFromStaff(city, staff);
+  const oreProd = oreProductionFromStaff(city, staff);
+  const need = foodNeed(stats.population);
+
+  const synergies: string[] = [];
+  if (hubLinked) synergies.push("Hafen ↔ Flughafen (+85 €/Hub)");
+  if ((hasHarbor || hasAirport) && hasActiveTierpark(city)) synergies.push("Park-Tourismus (+45 €/Hub)");
+  if (hasSawmillSynergy) synergies.push("Sägewerk → Industrie (+15 %)");
+  if (hasSupplySynergy) synergies.push("Spedition-Lieferbonus (+20 %)");
+  if (hasFoundry) synergies.push("Gießerei-Schnellschmelze");
+
+  let nextTip = "Gute Balance — Überschuss in Wahrzeichen, Erlebnispark oder Logistik investieren.";
+  if (stats.powerCapacity > 0 && stats.powerUsed >= stats.powerCapacity * 0.9) {
+    nextTip = "Stromnetz am Limit — neues Kraftwerk oder Solar-Upgrades auf Wohnhäusern bauen.";
+  } else if (stats.waterCapacity > 0 && stats.waterUsed >= stats.waterCapacity * 0.9) {
+    nextTip = "Wasserversorgung knapp — weiteres Wasserwerk spart Steuerverluste.";
+  } else if (unservedHomes > 0) {
+    nextTip = String(unservedHomes) + " Wohnhäuser ohne vollen Strom-/Wasser-Anschluss — Leitungen verbinden bringt sofort mehr Steuern.";
+  } else if (need > 0 && foodProd < need && city.food < need * 2) {
+    nextTip = "Nahrung knapp — Bauernhof ausbauen, Arbeiter anstellen oder Hafen-Fischerei nutzen.";
+  } else if (minesWithoutVein > 0) {
+    nextTip = "Bergwerk erkunden & Eisenader aufsprengen — erst dann läuft die Erz- & Stahlproduktion an.";
+  } else if (mines > 0 && minesWithoutFurnace > 0 && (city.steel ?? 0) < 20) {
+    nextTip = "Schmelzofen im Bergwerk bauen — schmilzt Erz automatisch zu Stahl für Achterbahnen.";
+  } else if (hasHarbor && hasAirport && !hubLinked) {
+    nextTip = "Hafen und Flughafen per Straße verbinden — bringt +85 €/Hub, Extraplatz und bessere Kurse.";
+  } else if (totalIncome <= totalUpkeep && stats.population > 0) {
+    nextTip = "Bilanz im Minus — Gewerbe/Industrie besetzen, Spedition einsetzen oder teure Dienste prüfen.";
+  }
+
+  return {
+    income: totalIncome,
+    upkeep: totalUpkeep,
+    net: totalIncome - totalUpkeep,
+    incomeParts: {
+      residential: Math.round(residentialRaw * sizeFactor),
+      commercial: Math.round(commercialRaw * sizeFactor),
+      industrial: Math.round(industrialRaw * sizeFactor),
+      resources: Math.round(resourcesRaw * sizeFactor),
+      hubs: Math.round(hubsRaw * sizeFactor),
+      parkAndRail: Math.round(parkAndRailIncome),
+      boostBonus: Math.round((boostedSum - baseSum) * sizeFactor),
+      sizeTaxFactor: sizeFactor,
+    },
+    upkeepParts: {
+      buildingsAndServices,
+      infrastructure,
+      fleetAndCrew,
+      parkAndRail: parkAndRailUpkeep,
+    },
+    chains: {
+      power: { used: stats.powerUsed, capacity: stats.powerCapacity },
+      water: { used: stats.waterUsed, capacity: stats.waterCapacity },
+      food: { produced: foodProd, need, stock: city.food, max: FOOD_STOCK_MAX, ratio: meals },
+      wood: { produced: woodProd, stock: city.wood ?? 0, max: WOOD_STOCK_MAX },
+      steel: {
+        oreProduced: oreProd,
+        autoSmelt,
+        oreStock: city.ore ?? 0,
+        oreMax: ORE_STOCK_MAX,
+        steelStock: city.steel ?? 0,
+        steelMax: STEEL_STOCK_MAX,
+        mines,
+        minesWithoutVein,
+        minesWithoutFurnace,
+      },
+    },
+    synergies,
+    nextTip,
   };
 }
 

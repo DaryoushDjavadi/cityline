@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.195.0",
+    at: "25. Dez 2026, 16:51 Uhr",
+    title: "Stadt-Lebendigkeit, Produktionsketten & Langzeit-Balance",
+    items: [
+      "Nutz- & Lieferverkehr: Kurier-, Werk-, Erz-, Holz- und Hof-Transporter sowie Hafen-Shuttle & Flughafen-Taxi beleben aktive Viertel je nach Tageszeit (instanziert, ohne Extra-Draw-Calls)",
+      "Abend- & Nacht-Wärme: Gewerbeviertel & Wahrzeichen strahlen zur Goldenen Stunde und nachts wärmer in Straßen & Plätze",
+      "Wirtschaft & Ketten: neue Übersicht in „Deine Stadt“ mit Bilanz-Aufschlüsselung, Strom/Wasser/Nahrung/Holz/Stahl-Status, Synergien & Ausbau-Tipp sowie klarere Synergie- & Schmelz-Infos in Gebäude-Inspectors",
+      "Langzeit-Balance: Gießerei steigert die Auto-Schmelze spürbar (+50 % Durchsatz für Achterbahn-Stahl); Erlebnispark bringt Hafen & Flughafen +45 € Park-Tourismus-Synergie",
+    ],
+  },
+  {
     version: "0.194.0",
     at: "25. Dez 2026, 16:41 Uhr",
     title: "Erlebnispark-Tiefe & RCT3-Feinschliff",
