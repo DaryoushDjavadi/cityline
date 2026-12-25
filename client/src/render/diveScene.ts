@@ -149,8 +149,8 @@ uniform vec3 uFogTop;
 uniform vec3 uFogDeep;
 uniform float uDensity;
 vec3 fogColorFor(vec3 dir) {
-  float camDepth = clamp(-uCamPos.y / 20.0, 0.0, 1.0);
-  float t = clamp(0.46 + camDepth * 0.42 - dir.y * 1.25, 0.0, 1.0);
+  float camDepth = clamp(-uCamPos.y / 16.0, 0.0, 1.0);
+  float t = clamp(0.48 + camDepth * 0.44 - dir.y * 1.25, 0.0, 1.0);
   t = t * t * (3.0 - 2.0 * t);
   return mix(uFogTop, uFogDeep, t);
 }
@@ -159,8 +159,11 @@ vec3 uwFog(vec3 col, vec3 wp) {
   float dist = length(d);
   vec3 dir = d / max(dist, 0.001);
   // Light that reached this point from the surface lost its red first.
-  col *= exp(min(wp.y, 0.0) * vec3(0.085, 0.032, 0.02));
-  vec3 f = 1.0 - exp(-dist * uDensity * vec3(0.088, 0.052, 0.045));
+  col *= exp(min(wp.y, 0.0) * vec3(0.095, 0.036, 0.024));
+  // 0.190: Shorter, moodier underwater visibility — shallow clearer, deep mysterious.
+  vec3 expF = 1.0 - exp(-dist * uDensity * vec3(0.145, 0.098, 0.086));
+  float farClamp = smoothstep(13.0, 31.0, dist);
+  vec3 f = clamp(max(expF, vec3(farClamp * 0.94)), 0.0, 1.0);
   return mix(col, fogColorFor(dir), f);
 }
 `;
@@ -643,11 +646,14 @@ interface Fish {
   hooked: boolean;
   index: number;
   yaw: number;
+  rare: boolean;
 }
 
 interface Treasure {
   spot: TreasureSpot;
   mesh: THREE.Mesh;
+  outline: THREE.Mesh;
+  ring: THREE.Mesh;
   glint: THREE.Sprite;
   pos: THREE.Vector3;
   pending: boolean;
@@ -690,6 +696,8 @@ export interface DiveInfo {
   /** 0.188: 0 = ready, 1 = just fired (for smooth HUD cooldown bar). */
   reloadFrac: number;
   fishNear: number;
+  /** 0.190: Currently aimed target under the crosshair (for lock-on ring & name/value badge). */
+  aimTarget: { name: string; price: number; kind: "fish" | "monster"; rare: boolean; dist: number } | null;
 }
 
 export class DiveScene {
@@ -723,7 +731,12 @@ export class DiveScene {
   private boatHull!: THREE.Mesh;
   private rope!: THREE.Mesh;
   private gun = new THREE.Group();
+  private gunBands!: THREE.Mesh;
+  private gunMuzzle = new THREE.Object3D();
   private spear!: THREE.Mesh;
+  private spearLine!: THREE.Line;
+  private readonly spearLinePos = new Float32Array(6);
+  private spearBubbleAcc = 0;
   private spearState: "ready" | "fly" | "back" = "ready";
   private spearPos = new THREE.Vector3();
   private spearVel = new THREE.Vector3();
@@ -774,6 +787,9 @@ export class DiveScene {
   private readonly tmpV = new THREE.Vector3();
   private readonly tmpW = new THREE.Vector3();
   private readonly tmpV2 = new THREE.Vector3();
+  private readonly tmpDir = new THREE.Vector3();
+  private readonly tmpSize = new THREE.Vector2();
+  private readonly tmpNdc = new THREE.Vector2();
   private events: DiveEvents | null = null;
   private lowQuality: boolean;
 
@@ -783,7 +799,7 @@ export class DiveScene {
       uTime: { value: 0 },
       uCamPos: { value: new THREE.Vector3() },
       uFogTop: { value: new THREE.Color(0x4cc0d6) },
-      uFogDeep: { value: new THREE.Color(0x05243f) },
+      uFogDeep: { value: new THREE.Color(0x031a30) },
       uDensity: { value: 1 },
       uCaustTex: { value: caustics() },
       uCaust: { value: 1 },
@@ -835,7 +851,7 @@ export class DiveScene {
             vec3 col = mix(tir, sky, win);
             col += vec3(0.5, 0.8, 0.88) * exp(-pow((cosT - 0.67) * 18.0, 2.0)) * 0.25;
             float dist = length(vW - uCamPos);
-            float f = 1.0 - exp(-dist * uDensity * 0.028);
+            float f = 1.0 - exp(-dist * uDensity * 0.052);
             col = mix(col, fogColorFor(d) * 1.08, f);
             gl_FragColor = vec4(col, 1.0);
             #include <tonemapping_fragment>
@@ -959,26 +975,60 @@ export class DiveScene {
     hullGeo.scale(1.05, 0.55, 2.9);
     this.boatHull = new THREE.Mesh(hullGeo, uwMaterial(s, { color: 0x2b3640 }));
     this.rope = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1, 4).translate(0, -0.5, 0), uwMaterial(s, { color: 0xc9b98f }));
-    // Harpoon held in view.
+    // 0.190: Detailed 3D First-Person Harpoon Speargun (barrel, grip, trigger guard, muzzle, side reel, tensioned power bands)
     const gunBody = new THREE.Mesh(
       merged([
-        part(new THREE.CylinderGeometry(0.035, 0.04, 0.75, 8).rotateX(Math.PI / 2), 0x23282e),
-        part(new THREE.BoxGeometry(0.05, 0.16, 0.08).translate(0, -0.1, 0.18), 0x15181c),
-        part(new THREE.CylinderGeometry(0.012, 0.012, 0.5, 4).rotateX(Math.PI / 2).translate(0.03, 0.03, 0.05), 0xe2452b),
+        // Main anodized barrel + dorsal rail
+        part(new THREE.CylinderGeometry(0.036, 0.042, 0.88, 8).rotateX(Math.PI / 2), 0x243038),
+        part(new THREE.BoxGeometry(0.03, 0.018, 0.76).translate(0, 0.038, -0.02), 0x455866),
+        // Muzzle head + iron sight notch
+        part(new THREE.BoxGeometry(0.095, 0.062, 0.09).translate(0, 0.008, -0.44), 0x1c252b),
+        part(new THREE.BoxGeometry(0.016, 0.032, 0.016).translate(0, 0.052, -0.44), 0xf2b33d),
+        // Ergonomic handle + teak cheek inlay + trigger guard
+        part(new THREE.BoxGeometry(0.056, 0.18, 0.088).rotateX(0.22).translate(0, -0.1, 0.25), 0x182026),
+        part(new THREE.BoxGeometry(0.062, 0.11, 0.052).rotateX(0.22).translate(0, -0.095, 0.25), 0xa87642),
+        part(new THREE.BoxGeometry(0.018, 0.05, 0.09).translate(0, -0.065, 0.16), 0x2f3b44),
+        // Side line reel drum
+        part(new THREE.CylinderGeometry(0.048, 0.048, 0.036, 10).rotateZ(Math.PI / 2).translate(-0.046, -0.022, -0.1), 0xd4a438),
+        part(new THREE.CylinderGeometry(0.028, 0.028, 0.044, 8).rotateZ(Math.PI / 2).translate(-0.046, -0.022, -0.1), 0xf0e6c8),
       ]),
-      uwMaterial(s, { vertexColors: true }),
+      uwMaterial(s, { vertexColors: true, glow: 0.06 }),
     );
+    // Twin tensioned rubber power bands (visibly snap forward on fire & stretch back on reload)
+    this.gunBands = new THREE.Mesh(
+      merged([
+        part(new THREE.CylinderGeometry(0.011, 0.011, 0.56, 5).rotateX(Math.PI / 2).translate(0.042, 0.026, -0.15), 0xe2452b),
+        part(new THREE.CylinderGeometry(0.011, 0.011, 0.56, 5).rotateX(Math.PI / 2).translate(-0.042, 0.026, -0.15), 0xe2452b),
+      ]),
+      uwMaterial(s, { vertexColors: true, glow: 0.08 }),
+    );
+    this.gunMuzzle.position.set(0, 0.032, -0.49);
+    // Detailed barbed steel spear with bright hi-vis tail fin
     this.spear = new THREE.Mesh(
       merged([
-        part(new THREE.CylinderGeometry(0.007, 0.007, 1.3, 5).rotateX(Math.PI / 2), 0x7d8a92),
-        part(new THREE.ConeGeometry(0.022, 0.12, 6).rotateX(Math.PI / 2).translate(0, 0, 0.7), 0xc8d2d8),
+        part(new THREE.CylinderGeometry(0.01, 0.01, 1.36, 6).rotateX(Math.PI / 2), 0x9aa9b2),
+        part(new THREE.ConeGeometry(0.028, 0.16, 6).rotateX(Math.PI / 2).translate(0, 0, 0.74), 0xe4eef4),
+        // Twin barbs behind tip
+        part(new THREE.BoxGeometry(0.065, 0.012, 0.09).rotateY(0.35).translate(0, 0, 0.62), 0xc8d8e2),
+        part(new THREE.BoxGeometry(0.065, 0.012, 0.09).rotateY(-0.35).translate(0, 0, 0.62), 0xc8d8e2),
+        // Hi-vis gold/orange tail collar for tracking in water
+        part(new THREE.CylinderGeometry(0.018, 0.015, 0.14, 6).rotateX(Math.PI / 2).translate(0, 0, -0.58), 0xffb838),
       ]),
-      uwMaterial(s, { vertexColors: true, glow: 0.05 }),
+      uwMaterial(s, { vertexColors: true, glow: 0.14 }),
     );
-    this.gun.add(gunBody);
-    this.gun.position.set(0.24, -0.25, -0.5);
+    // Taut 3D tether line from speargun muzzle to flying/reeling spear (zero per-frame allocs)
+    const lineGeo = new THREE.BufferGeometry();
+    lineGeo.setAttribute("position", new THREE.BufferAttribute(this.spearLinePos, 3));
+    this.spearLine = new THREE.Line(
+      lineGeo,
+      new THREE.LineBasicMaterial({ color: 0xf4ecd6, transparent: true, opacity: 0.85, depthWrite: false }),
+    );
+    this.spearLine.frustumCulled = false;
+    this.spearLine.visible = false;
+    this.gun.add(gunBody, this.gunBands, this.gunMuzzle);
+    this.gun.position.set(0.24, -0.24, -0.48);
     this.gun.rotation.set(0.05, 0.06, 0);
-    this.gun.scale.setScalar(0.62);
+    this.gun.scale.setScalar(0.64);
     this.camera.add(this.gun);
     // Shark.
     const sharkGeo = fishGeometry(1.6);
@@ -1151,9 +1201,10 @@ export class DiveScene {
     this.monsterSkinMat.uniforms.uGlow!.value = 0.04;
     this.monsterEyeMat.color.setHex(0xffbe3b);
     this.root.clear();
-    this.root.add(this.dome, this.surface, this.shafts, this.particles, this.bubbles, this.boatHull, this.rope, this.shark, this.monsterRoot, this.peerMesh);
+    this.spearLine.visible = false;
+    this.root.add(this.dome, this.surface, this.shafts, this.particles, this.bubbles, this.boatHull, this.rope, this.shark, this.monsterRoot, this.peerMesh, this.spearLine);
     this.gun.add(this.spear);
-    this.spear.position.set(0.03, 0.03, -0.25);
+    this.spear.position.set(0, 0.044, -0.32);
     this.spear.rotation.set(0, Math.PI, 0);
     this.buildHeights(city);
     const boatFloor = -this.floorAt(this.cx, this.cz);
@@ -1483,6 +1534,7 @@ export class DiveScene {
       for (let k = 0; k < count; k += 1) {
         const off = new THREE.Vector3((rand() - 0.5) * 2, (rand() - 0.5) * (bottom ? 0 : 0.8), (rand() - 0.5) * 2).multiplyScalar(school.radius);
         const key = `${entry.key}:${k}`;
+        const rare = (sp.price >= 60 && rand() < 0.18) || (sp.price >= 130 && k === 0);
         const fish: Fish = {
           key,
           sp,
@@ -1494,6 +1546,7 @@ export class DiveScene {
           hooked: false,
           index: perSpecies.get(sp.id) ?? 0,
           yaw: rand() * Math.PI * 2,
+          rare,
         };
         perSpecies.set(sp.id, fish.index + 1);
         school.fish.push(fish);
@@ -1524,6 +1577,13 @@ export class DiveScene {
       });
       const mesh = new THREE.InstancedMesh(geo, mat, count);
       mesh.frustumCulled = false;
+      const normalCol = new THREE.Color(0xffffff);
+      const rareCol = new THREE.Color(0xffe596);
+      for (const sc of schools) {
+        if (sc.sp.id !== id) continue;
+        for (const f of sc.fish) mesh.setColorAt(f.index, f.rare ? rareCol : normalCol);
+      }
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
       this.fishMeshes.set(id, mesh);
       this.keep(mesh);
     }
@@ -1544,26 +1604,65 @@ export class DiveScene {
       mesh.rotation.set(0.06, w.heading, 0.32, "YXZ");
       this.keep(mesh);
     }
+    const ringGeo = new THREE.RingGeometry(0.62, 0.88, 28).rotateX(-Math.PI / 2);
     for (const t of spots.treasure) {
       if (Math.hypot(t.x - this.cx, t.z - this.cz) > R) continue;
-      const mesh = new THREE.Mesh(geos[t.kind], uwMaterial(this.shared, { vertexColors: true, glow: t.kind === "truhe" ? 0.12 : 0.05 }));
+      const baseGeo = geos[t.kind];
+      const mesh = new THREE.Mesh(baseGeo, uwMaterial(this.shared, { vertexColors: true, glow: t.kind === "truhe" ? 0.14 : 0.08 }));
       const y = this.floorAt(t.x, t.z);
       mesh.position.set(t.x, y + (t.kind === "amphore" ? 0.26 : -0.08), t.z);
       if (t.kind === "amphore") mesh.rotation.set(0, t.heading, Math.PI / 2 - 0.2, "YXZ");
       else if (t.kind === "glocke") mesh.rotation.set(0.9, t.heading, 0.3, "YXZ");
       else mesh.rotation.set(0.12, t.heading, -0.08, "YXZ");
-      if (t.kind === "glocke") mesh.scale.setScalar(1.6);
-      if (t.kind === "amphore") mesh.scale.setScalar(1.35);
+      const baseScale = t.kind === "glocke" ? 1.6 : t.kind === "amphore" ? 1.35 : 1.0;
+      mesh.scale.setScalar(baseScale);
+
+      // 0.190: Clearly visible blinking BackSide outline shell (cuts gently through underwater fog)
+      const outlineMat = new THREE.MeshBasicMaterial({
+        color: 0xffe484,
+        side: THREE.BackSide,
+        transparent: true,
+        opacity: 0.85,
+        depthWrite: false,
+        toneMapped: false,
+      });
+      const outline = new THREE.Mesh(baseGeo, outlineMat);
+      outline.position.copy(mesh.position);
+      outline.rotation.copy(mesh.rotation);
+      outline.scale.setScalar(baseScale * 1.13);
+      outline.renderOrder = 3;
+
+      // Pulsing seabed highlight ring around collectible
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: 0x8ef4ff,
+        transparent: true,
+        opacity: 0.72,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        toneMapped: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+      });
+      const ring = new THREE.Mesh(ringGeo.clone(), ringMat);
+      ring.position.set(t.x, y + 0.08, t.z);
+      ring.renderOrder = 3;
+
       const glint = new THREE.Sprite(new THREE.SpriteMaterial({ map: glintTex, color: 0xffe29a, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
-      glint.position.set(t.x, y + 0.7, t.z);
-      glint.scale.setScalar(1.2);
+      glint.position.set(t.x, y + 0.75, t.z);
+      glint.scale.setScalar(1.3);
       const taken = (sea?.taken[t.id] ?? 0) > city.tick;
       mesh.visible = !taken;
+      outline.visible = !taken;
+      ring.visible = !taken;
       glint.visible = !taken;
       this.keep(mesh);
+      this.keep(outline);
+      this.keep(ring);
       this.keep(glint);
-      this.treasures.push({ spot: t, mesh, glint, pos: new THREE.Vector3(t.x, y + 0.35, t.z), pending: false });
+      this.treasures.push({ spot: t, mesh, outline, ring, glint, pos: new THREE.Vector3(t.x, y + 0.35, t.z), pending: false });
     }
+    ringGeo.dispose();
   }
 
   // ------------------------------------------------------------ input
@@ -1574,21 +1673,58 @@ export class DiveScene {
     this.pitch = pitch;
   }
 
-  /** Fire the harpoon towards a screen point. */
+  /** Fire the harpoon towards a screen point (with generous aim-assist magnetism for crisp desktop & mobile feel). */
   shoot(clientX: number, clientY: number, rect: DOMRect): "fired" | "reload" {
     if (this.spearState !== "ready" || this.reloadLeft > 0) return "reload";
-    const ndc = new THREE.Vector2(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
-    this.ray.setFromCamera(ndc, this.camera);
+    this.tmpNdc.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
+    this.ray.setFromCamera(this.tmpNdc, this.camera);
     this.spear.updateWorldMatrix(true, false);
     this.spear.getWorldPosition(this.spearPos);
-    this.spearPos.addScaledVector(this.ray.ray.direction, 0.3);
-    this.spearVel.copy(this.ray.ray.direction).multiplyScalar(30);
+    this.tmpDir.copy(this.ray.ray.direction);
+
+    // Gentle aim magnetism: if a fish or sea monster is within a fair cone of the shot ray, steer straight into it
+    const origin = this.ray.ray.origin;
+    let bestScore = 0.095; // ~5.4° cone
+    let lockPos: THREE.Vector3 | null = null;
+    if (this.monsterPhase !== "idle" && this.monsterPhase !== "flee") {
+      const toM = this.tmpV.subVectors(this.monsterHead.position, origin);
+      const md = toM.length();
+      if (md > 0.6 && md < 20) {
+        const ang = Math.acos(Math.min(1, Math.max(-1, toM.dot(this.tmpDir) / md)));
+        if (ang < 0.14) {
+          bestScore = ang;
+          lockPos = this.monsterHead.position;
+        }
+      }
+    }
+    for (const s of this.schools) {
+      if (s.center.distanceTo(origin) > 22) continue;
+      for (const f of s.fish) {
+        if (!f.alive || f.hooked) continue;
+        const toF = this.tmpV.subVectors(f.pos, origin);
+        const fd = toF.length();
+        if (fd < 0.5 || fd > 18) continue;
+        const ang = Math.acos(Math.min(1, Math.max(-1, toF.dot(this.tmpDir) / fd)));
+        if (ang < bestScore) {
+          bestScore = ang;
+          lockPos = f.pos;
+        }
+      }
+    }
+    if (lockPos) {
+      this.tmpDir.subVectors(lockPos, this.spearPos).normalize();
+    }
+
+    this.spearPos.addScaledVector(this.tmpDir, 0.25);
+    this.spearVel.copy(this.tmpDir).multiplyScalar(34);
     this.spearDist = 0;
+    this.spearBubbleAcc = 0;
     this.spearState = "fly";
     this.gun.remove(this.spear);
     this.root.add(this.spear);
     this.spear.position.copy(this.spearPos);
     this.spear.lookAt(this.tmpV.copy(this.spearPos).add(this.spearVel));
+    this.spearLine.visible = true;
     this.events?.sound("shot");
     this.kick = 1;
     return "fired";
@@ -1608,8 +1744,8 @@ export class DiveScene {
     this.shared.uTime.value = t;
     this.shared.uCamPos.value.copy(cam);
     const depth = Math.max(0, -cam.y);
-    this.shared.uDensity.value = 0.9 + sat(depth / 16) * 0.55;
-    this.shared.uCaust.value = 1.25 - sat(depth / 18) * 0.5;
+    this.shared.uDensity.value = 1.15 + sat(depth / 12) * 0.85;
+    this.shared.uCaust.value = 1.25 - sat(depth / 15) * 0.6;
     // camera: gentle swim sway + brief camera jolt when hit by sea monster
     this.sway += dt;
     this.monsterShake = Math.max(0, this.monsterShake - dt * 2.4);
@@ -1618,7 +1754,7 @@ export class DiveScene {
     const shakeR = this.monsterShake > 0 ? Math.cos(this.time * 36) * 0.11 * this.monsterShake : 0;
     this.tmpE.set(this.pitch + Math.sin(this.sway * 1.3) * 0.006 + shakeP, this.yaw, Math.sin(this.sway * 0.8) * 0.018 + shakeR, "YXZ");
     this.camera.quaternion.setFromEuler(this.tmpE);
-    const size = new THREE.Vector2();
+    const size = this.tmpSize;
     this.renderer.getSize(size);
     if (size.y > 0 && Math.abs(this.camera.aspect - size.x / size.y) > 0.001) {
       this.camera.aspect = size.x / size.y;
@@ -1643,9 +1779,49 @@ export class DiveScene {
     this.updateShark(dt, cam);
     this.updateMonster(dt, cam);
     this.updatePeers(dt, peers);
-    // gun recoil
-    this.kick = Math.max(0, this.kick - dt * 4);
-    this.gun.position.set(0.22, -0.24 + Math.sin(this.sway * 1.7) * 0.006, -0.48 + this.kick * 0.08);
+    // 0.190: Smooth gun swim sway, snappy recoil kickback + muzzle flip, and tensioned rubber band animation
+    this.kick = Math.max(0, this.kick - dt * 4.6);
+    const reloadTilt = this.spearState === "ready" && this.reloadLeft > 0 ? Math.sin(sat(this.reloadLeft / 0.7) * Math.PI) * 0.14 : 0;
+    this.gun.position.set(
+      0.24 + Math.cos(this.sway * 1.1) * 0.005,
+      -0.24 + Math.sin(this.sway * 1.8) * 0.008 - reloadTilt * 0.08,
+      -0.48 + this.kick * 0.095,
+    );
+    this.gun.rotation.set(0.05 + this.kick * 0.18 - reloadTilt * 0.5, 0.06, -this.kick * 0.04);
+    const bandStretch = this.spearState === "ready" ? 1 - sat(this.reloadLeft / 0.7) * 0.42 : 0.45;
+    this.gunBands.scale.set(1, 1, bandStretch);
+    this.gunBands.position.z = -(1 - bandStretch) * 0.24;
+
+    // Crosshair lock-on detection for HUD reticle & target badge (zero allocations)
+    this.camera.getWorldDirection(this.tmpDir);
+    let aimTarget: DiveInfo["aimTarget"] = null;
+    let bestAng = 0.09;
+    if (this.monsterPhase !== "idle" && this.monsterPhase !== "flee") {
+      const toM = this.tmpV.subVectors(this.monsterHead.position, cam);
+      const md = toM.length();
+      if (md > 0.6 && md < 20) {
+        const a = Math.acos(Math.min(1, Math.max(-1, toM.dot(this.tmpDir) / md)));
+        if (a < 0.14) {
+          bestAng = a;
+          aimTarget = { name: "Seeungeheuer", price: 150, kind: "monster", rare: true, dist: md };
+        }
+      }
+    }
+    for (const s of this.schools) {
+      if (s.center.distanceTo(cam) > 21) continue;
+      for (const f of s.fish) {
+        if (!f.alive || f.hooked) continue;
+        const toF = this.tmpV.subVectors(f.pos, cam);
+        const fd = toF.length();
+        if (fd < 0.6 || fd > 17.5) continue;
+        const a = Math.acos(Math.min(1, Math.max(-1, toF.dot(this.tmpDir) / fd)));
+        if (a < bestAng) {
+          bestAng = a;
+          aimTarget = { name: f.sp.name, price: f.sp.price, kind: "fish", rare: f.rare, dist: fd };
+        }
+      }
+    }
+
     const dx = (boat?.x ?? this.cx) - cam.x;
     const dz = (boat?.z ?? this.cz) - cam.z;
     let ang = Math.atan2(-dx, -dz) - this.yaw;
@@ -1674,8 +1850,9 @@ export class DiveScene {
       monsterHp: this.monsterHp,
       hitFlash: this.monsterVignetteFlash,
       reload: this.spearState === "ready" ? this.reloadLeft : 1,
-      reloadFrac: this.spearState === "ready" ? Math.min(1, Math.max(0, this.reloadLeft / 0.85)) : 1,
+      reloadFrac: this.spearState === "ready" ? Math.min(1, Math.max(0, this.reloadLeft / 0.7)) : 1,
       fishNear,
+      aimTarget,
     };
   }
 
@@ -1825,8 +2002,10 @@ export class DiveScene {
           this.tmpQ.copy(this.spear.quaternion);
           this.tmpS.set(1, 1, 1).multiplyScalar(f.sp.size);
           const sh = SHAPE[f.sp.id] ?? [1, 1, 1];
-          this.tmpS.set(sh[0] * f.sp.size, sh[1] * f.sp.size, sh[2] * f.sp.size);
-          this.tmpE.set(0, Math.PI / 2, 0.6);
+          const fScale = f.sp.size * (f.rare ? 1.22 : 1.0);
+        this.tmpS.set(sh[0] * fScale, sh[1] * fScale, sh[2] * fScale);
+          const wriggle = Math.sin(this.time * 28) * 0.34;
+          this.tmpE.set(wriggle * 0.4, Math.PI / 2 + wriggle, 0.6);
           this.tmpQ.multiply(this.tmpQ2.setFromEuler(this.tmpE));
           this.tmpV2.copy(this.spearVel).normalize().multiplyScalar(0.45).add(this.spear.position);
           this.tmpM.compose(this.tmpV2, this.tmpQ, this.tmpS);
@@ -1870,10 +2049,43 @@ export class DiveScene {
     }
   }
 
-  private updateSpear(dt: number, cam: THREE.Vector3): void {
+  private spawnSpearBubble(p: THREE.Vector3): void {
+    for (let k = 0; k < 40; k += 1) {
+      const b = this.bubbleData[k]!;
+      if (b.life <= 0) {
+        b.x = p.x + (Math.random() - 0.5) * 0.14;
+        b.y = p.y + (Math.random() - 0.5) * 0.14;
+        b.z = p.z + (Math.random() - 0.5) * 0.14;
+        b.v = 0.45 + Math.random() * 0.45;
+        b.life = 0.85 + Math.random() * 0.6;
+        return;
+      }
+    }
+  }
+
+  private updateSpearLine(): void {
+    if (this.spearState === "ready") {
+      this.spearLine.visible = false;
+      return;
+    }
+    this.gunMuzzle.updateWorldMatrix(true, false);
+    this.gunMuzzle.getWorldPosition(this.tmpV2);
+    const lp = this.spearLinePos;
+    lp[0] = this.tmpV2.x;
+    lp[1] = this.tmpV2.y;
+    lp[2] = this.tmpV2.z;
+    lp[3] = this.spearPos.x;
+    lp[4] = this.spearPos.y;
+    lp[5] = this.spearPos.z;
+    (this.spearLine.geometry.getAttribute("position") as THREE.BufferAttribute).needsUpdate = true;
+    this.spearLine.visible = true;
+  }
+
+  private updateSpear(dt: number, _cam: THREE.Vector3): void {
     if (this.spearState === "ready") {
       this.reloadLeft = Math.max(0, this.reloadLeft - dt);
       this.spear.visible = this.reloadLeft <= 0.35;
+      this.spearLine.visible = false;
       return;
     }
     if (this.spearState === "fly") {
@@ -1882,14 +2094,19 @@ export class DiveScene {
         const move = this.tmpV.copy(this.spearVel).multiplyScalar(dt / steps);
         this.spearPos.add(move);
         this.spearDist += move.length();
+        this.spearBubbleAcc += move.length();
+        if (this.spearBubbleAcc >= 0.45) {
+          this.spearBubbleAcc = 0;
+          this.spawnSpearBubble(this.spearPos);
+        }
         // 0.185: hit the underwater sea monster?
         if (this.monsterPhase !== "idle" && this.monsterPhase !== "flee") {
           let hitMonster = false;
-          if (this.monsterHead.position.distanceTo(this.spearPos) < 1.55) {
+          if (this.monsterHead.position.distanceTo(this.spearPos) < 1.65) {
             hitMonster = true;
           } else {
             for (let i = 0; i < 4 && i < this.monsterSegs.length; i += 1) {
-              if (this.monsterSegs[i]!.position.distanceTo(this.spearPos) < 1.3) {
+              if (this.monsterSegs[i]!.position.distanceTo(this.spearPos) < 1.35) {
                 hitMonster = true;
                 break;
               }
@@ -1903,10 +2120,10 @@ export class DiveScene {
         }
         // hit a fish?
         for (const s of this.schools) {
-          if (s.center.distanceTo(this.spearPos) > s.radius + 4) continue;
+          if (s.center.distanceTo(this.spearPos) > s.radius + 4.5) continue;
           for (const f of s.fish) {
             if (!f.alive || f.hooked) continue;
-            const r = f.sp.size * 0.5 + 0.28;
+            const r = f.sp.size * (f.rare ? 0.62 : 0.54) + 0.34;
             if (f.pos.distanceTo(this.spearPos) < r) {
               const ok = this.events?.onCatch(f.sp.id) ?? false;
               s.fear = 1;
@@ -1922,29 +2139,35 @@ export class DiveScene {
             }
           }
           if (this.spearState !== "fly") break;
-          if (s.center.distanceTo(this.spearPos) < 7) s.fear = Math.max(s.fear, 0.9);
+          // Lively near-miss reaction: nearby fish dart away from the whizzing spear
+          if (s.center.distanceTo(this.spearPos) < 6.5) s.fear = Math.max(s.fear, 0.88);
         }
-        if (this.spearState === "fly" && (this.spearDist > 17 || this.spearPos.y < this.floorAt(this.spearPos.x, this.spearPos.z) + 0.05 || this.spearPos.y > -0.05)) {
+        if (this.spearState === "fly" && (this.spearDist > 18 || this.spearPos.y < this.floorAt(this.spearPos.x, this.spearPos.z) + 0.05 || this.spearPos.y > -0.05)) {
           this.spearState = "back";
         }
       }
       this.spear.position.copy(this.spearPos);
+      this.updateSpearLine();
       return;
     }
-    // back: reel in towards the diver
-    const home = this.tmpV.copy(cam).add(this.tmpW.set(0, -0.2, 0));
+    // back: reel in towards the speargun muzzle (with hooked fish wriggling)
+    this.gunMuzzle.updateWorldMatrix(true, false);
+    const home = this.gunMuzzle.getWorldPosition(this.tmpV);
     const toHome = this.tmpW.subVectors(home, this.spearPos);
     const d = toHome.length();
-    const move = Math.min(d, 22 * dt);
-    this.spearPos.addScaledVector(toHome.normalize(), move);
+    const reelSpeed = this.spearFish ? 16 : 24;
+    const move = Math.min(d, reelSpeed * dt);
+    if (d > 0.001) this.spearPos.addScaledVector(toHome.divideScalar(d), move);
     this.spear.position.copy(this.spearPos);
-    if (d < 0.8) {
+    this.updateSpearLine();
+    if (d < 0.72) {
       this.root.remove(this.spear);
       this.gun.add(this.spear);
-      this.spear.position.set(0.03, 0.03, -0.25);
+      this.spear.position.set(0, 0.044, -0.32);
       this.spear.rotation.set(0, Math.PI, 0);
       this.spearState = "ready";
-      this.reloadLeft = 0.7;
+      this.spearLine.visible = false;
+      this.reloadLeft = 0.65;
       if (this.spearFish) {
         this.spearFish.hooked = false;
         this.spearFish = null;
@@ -1958,24 +2181,43 @@ export class DiveScene {
       const takenNow = (sea?.taken[tr.spot.id] ?? 0) > city.tick;
       if (takenNow && !tr.pending) {
         tr.mesh.visible = false;
+        tr.outline.visible = false;
+        tr.ring.visible = false;
         tr.glint.visible = false;
         continue;
       }
       if (!takenNow && !tr.mesh.visible && !tr.pending) {
         tr.mesh.visible = true;
+        tr.outline.visible = true;
+        tr.ring.visible = true;
         tr.glint.visible = true;
       }
       if (!tr.mesh.visible) continue;
       const d = tr.pos.distanceTo(cam);
-      const pulse = 0.55 + 0.45 * Math.sin(this.time * 2.4 + tr.pos.x);
+      const blink = 0.5 + 0.5 * Math.sin(this.time * 4.4 + tr.pos.x * 0.37);
+      const fogVis = sat((28 - d) / 12);
+
+      // Blinking BackSide outline shell — clearly stands out in the denser underwater haze
+      const outMat = tr.outline.material as THREE.MeshBasicMaterial;
+      outMat.opacity = (0.35 + blink * 0.6) * fogVis;
+      outMat.color.setHex(blink > 0.5 ? 0xffe88c : 0x7ef2ff);
+
+      // Pulsing seabed highlight ring
+      const ringMat = tr.ring.material as THREE.MeshBasicMaterial;
+      ringMat.opacity = (0.28 + blink * 0.52) * fogVis;
+      const rs = 0.92 + blink * 0.28;
+      tr.ring.scale.set(rs, 1, rs);
+
       const mat = tr.glint.material as THREE.SpriteMaterial;
-      mat.opacity = pulse * sat((26 - d) / 14) * 0.55;
-      tr.glint.scale.setScalar(0.7 + pulse * 0.4);
-      if (d < 2.4 && !tr.pending) {
+      mat.opacity = (0.45 + blink * 0.5) * fogVis * 0.68;
+      tr.glint.scale.setScalar(0.85 + blink * 0.45);
+      if (d < 2.6 && !tr.pending) {
         tr.pending = true;
         const ok = this.events?.onFind(tr.spot.id) ?? false;
         if (ok) {
           tr.mesh.visible = false;
+          tr.outline.visible = false;
+          tr.ring.visible = false;
           tr.glint.visible = false;
           this.events?.sound("find");
         }

@@ -24,41 +24,41 @@ function boatGeometry(): THREE.BufferGeometry {
 
   const parts: THREE.BufferGeometry[] = [];
 
-  // Stepped hull: deep navy lower hull, crisp terracotta antifouling waterline, warm cream bulwark, navy rub-rail
-  const lowerHull = new THREE.ExtrudeGeometry(shape, { depth: 0.62, bevelEnabled: false, curveSegments: 8 });
+  // Stepped hull: cleanly separated Y-tiers so zero coplanar faces exist on 16/24-bit mobile depth buffers
+  const lowerHull = new THREE.ExtrudeGeometry(shape, { depth: 0.56, bevelEnabled: false, curveSegments: 8 });
   lowerHull.rotateX(Math.PI / 2);
   lowerHull.scale(0.98, 1, 0.99);
-  lowerHull.translate(0, 0.24, 0);
+  lowerHull.translate(0, 0.2, 0);
   parts.push(part(lowerHull, 0x1e4366));
 
-  const waterline = new THREE.ExtrudeGeometry(shape, { depth: 0.16, bevelEnabled: false, curveSegments: 8 });
+  const waterline = new THREE.ExtrudeGeometry(shape, { depth: 0.14, bevelEnabled: false, curveSegments: 8 });
   waterline.rotateX(Math.PI / 2);
   waterline.scale(1.02, 1, 1.01);
-  waterline.translate(0, 0.34, 0);
+  waterline.translate(0, 0.33, 0);
   parts.push(part(waterline, 0xd8432c));
 
-  const upperHull = new THREE.ExtrudeGeometry(shape, { depth: 0.36, bevelEnabled: false, curveSegments: 8 });
+  const upperHull = new THREE.ExtrudeGeometry(shape, { depth: 0.31, bevelEnabled: false, curveSegments: 8 });
   upperHull.rotateX(Math.PI / 2);
   upperHull.scale(1.01, 1, 1.005);
-  upperHull.translate(0, 0.66, 0);
+  upperHull.translate(0, 0.62, 0);
   parts.push(part(upperHull, 0xf2ede0));
 
-  const rubRail = new THREE.ExtrudeGeometry(shape, { depth: 0.08, bevelEnabled: false, curveSegments: 8 });
+  const rubRail = new THREE.ExtrudeGeometry(shape, { depth: 0.07, bevelEnabled: false, curveSegments: 8 });
   rubRail.rotateX(Math.PI / 2);
-  rubRail.scale(1.04, 1, 1.018);
-  rubRail.translate(0, 0.67, 0);
+  rubRail.scale(1.045, 1, 1.02);
+  rubRail.translate(0, 0.64, 0);
   parts.push(part(rubRail, 0x193148));
 
-  // Warm teak-planked deck + subtle plank ribs
-  const deck = new THREE.ShapeGeometry(shape, 6);
-  deck.rotateX(-Math.PI / 2);
-  deck.scale(0.93, 1, 0.95);
-  deck.translate(0, 0.67, 0);
+  // Solid extruded teak deck sitting cleanly +0.04 above rubRail/upperHull (no coplanar ShapeGeometry!)
+  const deck = new THREE.ExtrudeGeometry(shape, { depth: 0.04, bevelEnabled: false, curveSegments: 8 });
+  deck.rotateX(Math.PI / 2);
+  deck.scale(0.94, 1, 0.96);
+  deck.translate(0, 0.68, 0);
   parts.push(part(deck, 0xcfa972));
 
   for (const pz of [-2.1, -1.2, -0.3, 1.65, 2.25]) {
-    const plank = new THREE.BoxGeometry(pz > 1.9 ? 1.15 : 1.72, 0.025, 0.05);
-    plank.translate(0, 0.68, pz);
+    const plank = new THREE.BoxGeometry(pz > 1.9 ? 1.15 : 1.72, 0.024, 0.05);
+    plank.translate(0, 0.7, pz);
     parts.push(part(plank, 0xb58d58));
   }
 
@@ -359,10 +359,10 @@ export class SeaLayer {
   readonly group = new THREE.Group();
   private readonly boats = new Map<number, BoatView>();
   private readonly boatGeo = boatGeometry();
-  private readonly boatMat = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true });
-  private readonly flagMat = new THREE.MeshBasicMaterial({ map: flagTexture(), side: THREE.DoubleSide });
-  private readonly pennantMat = new THREE.MeshBasicMaterial({ map: pennantTexture(), side: THREE.DoubleSide });
-  private readonly wakeMat = new THREE.MeshBasicMaterial({ map: wakeSprayTexture(), color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+  private readonly boatMat = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: false });
+  private readonly flagMat = new THREE.MeshBasicMaterial({ map: flagTexture(), side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+  private readonly pennantMat = new THREE.MeshBasicMaterial({ map: pennantTexture(), side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+  private readonly wakeMat = new THREE.MeshBasicMaterial({ map: wakeSprayTexture(), color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   private readonly lanternGeo = new THREE.SphereGeometry(0.068, 6, 5);
   private readonly redGlowTex = navGlowTexture("rgba(255,66,52,1)");
   private readonly greenGlowTex = navGlowTexture("rgba(58,238,112,1)");
@@ -372,6 +372,11 @@ export class SeaLayer {
   private readonly pathLine: THREE.Line;
   private readonly pathPositions = new Float32Array(258 * 3);
   private readonly pathDistances = new Float32Array(258);
+  private readonly routeDots: THREE.InstancedMesh;
+  private readonly diveRing: THREE.Mesh;
+  private autoDiveBoatId = -1;
+  private autoDiveX = 0;
+  private autoDiveZ = 0;
   private readonly wakeTrail: THREE.InstancedMesh;
   private readonly wakePuffs: WakePuff[] = [];
   private readonly ripples: THREE.InstancedMesh;
@@ -395,13 +400,14 @@ export class SeaLayer {
   constructor() {
     this.group.name = "sea-layer";
     const ringGeo = new THREE.RingGeometry(3.7, 4.25, 48).rotateX(-Math.PI / 2);
-    this.ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0xf2b33d, transparent: true, opacity: 0.95, depthWrite: false }));
+    this.ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0xf2b33d, transparent: true, opacity: 0.95, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
     this.ring.renderOrder = 3;
     this.ring.visible = false;
     this.flag = new THREE.Group();
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.4, 5).translate(0, 1.2, 0), new THREE.MeshLambertMaterial({ color: 0xf3e9d2 }));
-    const cloth = new THREE.Mesh(new THREE.BufferGeometry().setAttribute("position", new THREE.BufferAttribute(new Float32Array([0, 2.4, 0, 0, 1.6, 0, 1.1, 2.0, 0]), 3)), new THREE.MeshBasicMaterial({ color: 0xf2b33d, side: THREE.DoubleSide }));
-    const base = new THREE.Mesh(new THREE.RingGeometry(1.1, 1.45, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xf2b33d, transparent: true, opacity: 0.85, depthWrite: false }));
+    const cloth = new THREE.Mesh(new THREE.BufferGeometry().setAttribute("position", new THREE.BufferAttribute(new Float32Array([0.08, 2.4, 0, 0.08, 1.6, 0, 1.18, 2.0, 0]), 3)), new THREE.MeshBasicMaterial({ color: 0xf2b33d, side: THREE.DoubleSide }));
+    const base = new THREE.Mesh(new THREE.RingGeometry(1.1, 1.45, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xf2b33d, transparent: true, opacity: 0.85, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+    base.position.y = 0.06;
     this.flag.add(pole, cloth, base);
     this.flag.visible = false;
     const pathGeo = new THREE.BufferGeometry();
@@ -411,6 +417,25 @@ export class SeaLayer {
     this.pathLine = new THREE.Line(pathGeo, new THREE.LineDashedMaterial({ color: 0xf2b33d, dashSize: 1.4, gapSize: 1.0, transparent: true, opacity: 0.9 }));
     this.pathLine.frustumCulled = false;
     this.pathLine.visible = false;
+
+    // 0.190: Animated flowing route dots along the boat's travel path + pulsing dive target ring (zero per-frame allocs)
+    const dotGeo = new THREE.CircleGeometry(0.42, 12).rotateX(-Math.PI / 2);
+    this.routeDots = new THREE.InstancedMesh(
+      dotGeo,
+      new THREE.MeshBasicMaterial({ color: 0xffe48a, transparent: true, opacity: 0.92, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }),
+      64,
+    );
+    this.routeDots.count = 0;
+    this.routeDots.frustumCulled = false;
+    this.routeDots.renderOrder = 4;
+
+    const diveRingGeo = new THREE.RingGeometry(1.55, 2.05, 36).rotateX(-Math.PI / 2);
+    this.diveRing = new THREE.Mesh(
+      diveRingGeo,
+      new THREE.MeshBasicMaterial({ color: 0x6ce8ff, transparent: true, opacity: 0.9, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }),
+    );
+    this.diveRing.renderOrder = 4;
+    this.diveRing.visible = false;
 
     // Pooled trailing feathered seafoam ripples behind moving research boats (single draw call)
     const wakeRingGeo = new THREE.PlaneGeometry(2.1, 2.1).rotateX(-Math.PI / 2);
@@ -456,14 +481,25 @@ export class SeaLayer {
     this.bubbles.frustumCulled = false;
     this.ping = new THREE.Mesh(new THREE.RingGeometry(0.94, 1, 64).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x5aa7d8, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
     this.ping.visible = false;
-    this.group.add(this.ring, this.flag, this.pathLine, this.wakeTrail, this.ripples, this.shadows, this.gulls, this.jumpers, this.bubbles, this.ping, this.seaMonster.group);
+    this.group.add(this.ring, this.flag, this.pathLine, this.routeDots, this.diveRing, this.wakeTrail, this.ripples, this.shadows, this.gulls, this.jumpers, this.bubbles, this.ping, this.seaMonster.group);
   }
 
   /** Sonar ping rings out from a boat. */
   sonar(x: number, z: number): void {
-    this.ping.position.set(x, SEA_Y + 0.05, z);
+    this.ping.position.set(x, SEA_Y + 0.06, z);
     this.pingT = 0;
     this.ping.visible = true;
+  }
+
+  /** 0.190: Highlight an active direct-dive destination & keep the boat's animated route visible. */
+  setAutoDiveTarget(boatId: number, x: number, z: number): void {
+    this.autoDiveBoatId = boatId;
+    this.autoDiveX = x;
+    this.autoDiveZ = z;
+  }
+
+  clearAutoDiveTarget(): void {
+    this.autoDiveBoatId = -1;
   }
 
   /** Displayed (smoothed) position of a boat. */
@@ -545,7 +581,12 @@ export class SeaLayer {
         "YXZ",
       );
       const ready = city.tick >= boat.readyAt;
-      (view.body.material as THREE.MeshLambertMaterial).opacity = ready ? 1 : 0.55;
+      const bodyMat = view.body.material as THREE.MeshLambertMaterial;
+      if (bodyMat.transparent === ready) {
+        bodyMat.transparent = !ready;
+        bodyMat.needsUpdate = true;
+      }
+      bodyMat.opacity = ready ? 1 : 0.55;
       const sub = !ready
         ? `Im Bau · ${Math.max(1, Math.ceil((boat.readyAt - city.tick) / 2))} s`
         : boat.diver
@@ -608,7 +649,7 @@ export class SeaLayer {
       mat.dispose();
       this.boats.delete(id);
     }
-    // selection ring + path line + target flag
+    // selection ring + animated path line + target flag (works for selected boat OR active direct-dive boat)
     const sel = list.find((b) => b.id === selected);
     const selView = sel ? this.boats.get(sel.id) : undefined;
     if (sel && selView) {
@@ -616,48 +657,93 @@ export class SeaLayer {
       this.ring.position.set(selView.x, SEA_Y + 0.06, selView.z);
       const k = 1 + Math.sin(t * 4) * 0.04;
       this.ring.scale.set(k, 1, k);
-      if (sel.path.length >= 2) {
-        const pos = this.pathPositions;
-        const dists = this.pathDistances;
-        const maxPts = dists.length;
-        let count = 0;
-        pos[0] = selView.x;
-        pos[1] = SEA_Y + 0.08;
-        pos[2] = selView.z;
-        dists[0] = 0;
-        count = 1;
-        let prevX = selView.x;
-        let prevZ = selView.z;
-        let acc = 0;
-        for (let i = 0; i + 1 < sel.path.length && count < maxPts; i += 2) {
-          const px = sel.path[i]!;
-          const pz = sel.path[i + 1]!;
-          acc += Math.hypot(px - prevX, pz - prevZ);
-          const o = count * 3;
-          pos[o] = px;
-          pos[o + 1] = SEA_Y + 0.08;
-          pos[o + 2] = pz;
-          dists[count] = acc;
-          prevX = px;
-          prevZ = pz;
-          count += 1;
-        }
-        const geo = this.pathLine.geometry;
-        (geo.getAttribute("position") as THREE.BufferAttribute).needsUpdate = true;
-        (geo.getAttribute("lineDistance") as THREE.BufferAttribute).needsUpdate = true;
-        geo.setDrawRange(0, count);
-        this.pathLine.visible = true;
-        this.flag.visible = true;
-        this.flag.position.set(prevX, SEA_Y, prevZ);
-        this.flag.rotation.y = t * 0.8;
-      } else {
-        this.pathLine.visible = false;
-        this.flag.visible = false;
-      }
     } else {
       this.ring.visible = false;
+    }
+
+    const autoBoat = this.autoDiveBoatId >= 0 ? list.find((b) => b.id === this.autoDiveBoatId) : undefined;
+    const routeBoat = autoBoat && autoBoat.path.length >= 2 ? autoBoat : sel && sel.path.length >= 2 ? sel : undefined;
+    const routeView = routeBoat ? this.boats.get(routeBoat.id) : undefined;
+    const isAutoDiveRoute = !!autoBoat && routeBoat?.id === autoBoat.id;
+
+    if (routeBoat && routeView && routeBoat.path.length >= 2) {
+      const pos = this.pathPositions;
+      const dists = this.pathDistances;
+      const maxPts = dists.length;
+      let count = 0;
+      pos[0] = routeView.x;
+      pos[1] = SEA_Y + 0.09;
+      pos[2] = routeView.z;
+      dists[0] = 0;
+      count = 1;
+      let prevX = routeView.x;
+      let prevZ = routeView.z;
+      let acc = 0;
+      for (let i = 0; i + 1 < routeBoat.path.length && count < maxPts; i += 2) {
+        const px = routeBoat.path[i]!;
+        const pz = routeBoat.path[i + 1]!;
+        acc += Math.hypot(px - prevX, pz - prevZ);
+        const o = count * 3;
+        pos[o] = px;
+        pos[o + 1] = SEA_Y + 0.09;
+        pos[o + 2] = pz;
+        dists[count] = acc;
+        prevX = px;
+        prevZ = pz;
+        count += 1;
+      }
+      const geo = this.pathLine.geometry;
+      (geo.getAttribute("position") as THREE.BufferAttribute).needsUpdate = true;
+      (geo.getAttribute("lineDistance") as THREE.BufferAttribute).needsUpdate = true;
+      geo.setDrawRange(0, count);
+      const lineMat = this.pathLine.material as THREE.LineDashedMaterial;
+      lineMat.color.setHex(isAutoDiveRoute ? 0x6ce8ff : 0xf2b33d);
+      this.pathLine.visible = true;
+      this.flag.visible = true;
+      this.flag.position.set(prevX, SEA_Y, prevZ);
+      this.flag.rotation.y = t * 0.8;
+
+      // Flowing animated beads sliding along the route polyline (zero allocations)
+      const spacing = 3.2;
+      const phase = (t * 4.4) % spacing;
+      let dotIdx = 0;
+      let seg = 0;
+      this.q.identity();
+      for (let d = phase; d < acc && dotIdx < 64; d += spacing) {
+        while (seg + 1 < count - 1 && dists[seg + 1]! < d) seg += 1;
+        const d0 = dists[seg]!;
+        const d1 = dists[seg + 1]!;
+        const f = d1 > d0 ? (d - d0) / (d1 - d0) : 0;
+        const x0 = pos[seg * 3]!;
+        const z0 = pos[seg * 3 + 2]!;
+        const x1 = pos[(seg + 1) * 3]!;
+        const z1 = pos[(seg + 1) * 3 + 2]!;
+        const pulse = 0.8 + 0.25 * Math.sin(t * 6 - dotIdx * 0.7);
+        this.m.compose(
+          this.v.set(x0 + (x1 - x0) * f, SEA_Y + 0.11, z0 + (z1 - z0) * f),
+          this.q,
+          this.s.set(pulse, 1, pulse),
+        );
+        this.routeDots.setMatrixAt(dotIdx++, this.m);
+      }
+      (this.routeDots.material as THREE.MeshBasicMaterial).color.setHex(isAutoDiveRoute ? 0x8ef4ff : 0xffe48a);
+      this.routeDots.count = dotIdx;
+      this.routeDots.instanceMatrix.needsUpdate = true;
+    } else {
       this.pathLine.visible = false;
       this.flag.visible = false;
+      this.routeDots.count = 0;
+      this.routeDots.instanceMatrix.needsUpdate = true;
+    }
+
+    if (this.autoDiveBoatId >= 0 && autoBoat) {
+      this.diveRing.visible = true;
+      this.diveRing.position.set(this.autoDiveX, SEA_Y + 0.08, this.autoDiveZ);
+      const p = 0.9 + 0.28 * Math.sin(t * 4.5);
+      this.diveRing.scale.set(p, 1, p);
+      (this.diveRing.material as THREE.MeshBasicMaterial).opacity = 0.65 + 0.3 * Math.sin(t * 4.5);
+    } else {
+      this.diveRing.visible = false;
     }
     this.updateWakeTrail(dt);
     this.updateHotspots(city, dt);
@@ -716,17 +802,17 @@ export class SeaLayer {
     label.position.set(0, 4.35, 0);
     label.renderOrder = 20;
 
-    // Animated research pennant at masthead (pivots at mast pole)
+    // Animated research pennant at masthead (clears mast cylinder cleanly to prevent clipping/Z-fighting)
     const pennantGeo = new THREE.PlaneGeometry(0.72, 0.3);
-    pennantGeo.translate(-0.36, 0, 0);
+    pennantGeo.translate(-0.42, 0, 0);
     const pennant = new THREE.Mesh(pennantGeo, this.pennantMat);
-    pennant.position.set(0, 3.16, 0.22);
+    pennant.position.set(-0.02, 3.18, 0.22);
 
-    // Diver-down flag on yardarm (pivots at yardarm)
+    // Diver-down flag on yardarm (clears mast & yardarm cleanly)
     const flagGeo = new THREE.PlaneGeometry(0.86, 0.6);
-    flagGeo.translate(0.43, 0, 0);
+    flagGeo.translate(0.46, 0, 0);
     const flag = new THREE.Mesh(flagGeo, this.flagMat);
-    flag.position.set(0.08, 2.66, 0.22);
+    flag.position.set(0.1, 2.64, 0.22);
     flag.visible = false;
 
     // Night navigation lights (Port red, Starboard green, Masthead & Stern warm white) + cabin window glow
@@ -766,8 +852,11 @@ export class SeaLayer {
       depthWrite: false,
       blending: THREE.AdditiveBlending,
       toneMapped: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
     });
-    const cabinGlow = new THREE.Mesh(new THREE.BoxGeometry(1.49, 0.31, 1.21), cabinGlowMat);
+    const cabinGlow = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.3, 1.24), cabinGlowMat);
     cabinGlow.position.set(0, 1.46, 0.56);
     navGroup.add(cabinGlow);
 
@@ -940,5 +1029,9 @@ export class SeaLayer {
     this.redGlowTex.dispose();
     this.greenGlowTex.dispose();
     this.warmGlowTex.dispose();
+    this.routeDots.geometry.dispose();
+    (this.routeDots.material as THREE.Material).dispose();
+    this.diveRing.geometry.dispose();
+    (this.diveRing.material as THREE.Material).dispose();
   }
 }

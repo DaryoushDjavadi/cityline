@@ -242,6 +242,8 @@ import {
   seaSpots,
   waterCellAt,
   clampSeaTarget,
+  depthFor,
+  type ResearchBoat,
   parseBrawlSnapshot,
   type SeaOp,
   DAY_TICKS,
@@ -597,6 +599,14 @@ export class Game {
   private diveWalk!: WalkMode;
   private diveBoat = -1;
   private diveHud: HTMLElement | null = null;
+  private diveStreak = 0;
+  private diveStreakUntil = 0;
+  private diveCatchPopTimer = 0;
+  private rightDownAt: { x: number; y: number } | null = null;
+  private waterDivePrompt: HTMLElement | null = null;
+  private waterDiveCloser: ((e: PointerEvent) => void) | null = null;
+  private autoDiveBar: HTMLElement | null = null;
+  private pendingAutoDive: { boatId: number; x: number; z: number } | null = null;
   private diveExposure = 1;
   private diveToastUntil = 0;
   private diveExitNote = "";
@@ -1931,6 +1941,7 @@ export class Game {
     this.view.lastUpdateMs = performance.now() - updateStart;
     if ((this.walk.active || this.balloon.active || this.plane.active) && this.seaPanel.open) this.seaPanel.hide();
     this.seaLayer.update(this.city, dt, this.seaPanel.selected, this.seaDivers(), this.view.currentNight(), this.view.gfxLevel().level === "low");
+      this.updatePendingAutoDive();
     this.seaPanel.refresh(this.city, this.myName(), (owner) => this.foreignBoat(owner));
     this.stepVoyage();
     // 0.140: while the opaque sea chart still waits, render every third frame only (warms shaders,
@@ -2570,6 +2581,10 @@ export class Game {
     }
     if (this.balloon.active || this.plane.active) return;
     if (down && event.code === "Escape") {
+      if (this.waterDivePrompt && !this.waterDivePrompt.hidden) {
+        this.hideWaterDivePrompt();
+        return;
+      }
       if (this.walkMenu.open) {
         this.walkMenu.hide();
         return;
@@ -2637,6 +2652,7 @@ export class Game {
       this.canvas.setPointerCapture(event.pointerId);
       return;
     }
+    this.rightDownAt = event.button === 2 ? { x: event.clientX, y: event.clientY } : null;
     if (event.button === 2 && (this.tool === "line" || this.tool === "pipe" || this.tool === "rail" || this.tool === "railerase") && !this.panMode && !this.orbitMode) {
       const cell = this.pick(event);
       if (!cell) return;
@@ -2669,6 +2685,12 @@ export class Game {
     if (event.button !== 0) return;
     const cell = this.pick(event);
     if (!cell) {
+      if (this.tool === "inspect") {
+        this.inspectDown = { x: event.clientX, y: event.clientY };
+        this.armWalkHold(event, null);
+        if (event.pointerType !== "mouse") this.canvas.setPointerCapture(event.pointerId);
+        return;
+      }
       if (this.tool === "fill") this.flash("Das offene Meer hat keine Felder. Aufschütten geht auf den blauen Feldern an der Küste.");
       return;
     }
@@ -2801,7 +2823,29 @@ export class Game {
       return;
     }
     if (event.button !== 0 && event.button !== 2) return;
-    if (event.button === 2 && !this.erasing) return;
+    if (event.button === 2) {
+      const rdown = this.rightDownAt;
+      this.rightDownAt = null;
+      if (!this.erasing) {
+        if (
+          rdown &&
+          Math.hypot(event.clientX - rdown.x, event.clientY - rdown.y) < 10 &&
+          !this.walk.active &&
+          !this.parkView.isOpen &&
+          !this.walkStart.open &&
+          !this.dive?.active &&
+          !this.mineScene?.active &&
+          !this.plane?.active &&
+          !this.balloon?.active
+        ) {
+          const spot = this.pickWaterSpot(event.clientX, event.clientY);
+          if (spot) {
+            this.openWaterDivePrompt(event.clientX, event.clientY, spot);
+          }
+        }
+        return;
+      }
+    }
     if (this.walkStart.open && event.button === 0) {
       if (!dragged) this.tryWalkStart(this.anchor ?? this.pick(event));
       this.anchor = null;
@@ -3055,6 +3099,18 @@ export class Game {
     const cell = this.walkHoldCell;
     const from = cell ? cellIndex(this.city, cell.x, cell.y) : -1;
     if (from < 0 || !movableCell(this.city, from)) {
+      const spot = this.pickWaterSpot(this.walkHoldX, this.walkHoldY);
+      if (spot) {
+        const x = this.walkHoldX;
+        const y = this.walkHoldY;
+        this.clearWalkHold();
+        this.walkMenuArmed = true;
+        this.inspectDown = null;
+        this.camera.end();
+        try { navigator.vibrate?.(12); } catch { /* ignore */ }
+        this.openWaterDivePrompt(x, y, spot);
+        return;
+      }
       this.openWalkMenu();
       return;
     }
@@ -4141,6 +4197,8 @@ export class Game {
     if (this.walk?.active) this.walk.exit();
     if (this.walkStart?.open) this.cancelWalkStart();
     this.walkMenu?.hide();
+    this.hideWaterDivePrompt();
+    this.cancelPendingAutoDive();
     this.seaPanel?.hide();
     this.wildlifeCard?.hide();
     if (opts.closePark && this.parkView?.isOpen) this.parkView.close();
@@ -6461,6 +6519,223 @@ export class Game {
     return true;
   }
 
+  /** 0.190: Raycast a screen point onto water; returns null when clicking on land. */
+  private pickWaterSpot(clientX: number, clientY: number): { x: number; z: number; depth: number } | null {
+    const rect = this.canvas.getBoundingClientRect();
+    const ndc = new THREE.Vector2(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(ndc, this.camera.camera);
+    const hit = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0.22), new THREE.Vector3());
+    if (!hit) return null;
+    // Check if inside map grid: must be a water cell, never land
+    const insideX = hit.x >= -this.city.width && hit.x <= this.city.width;
+    const insideZ = hit.z >= -this.city.height && hit.z <= this.city.height;
+    if (insideX && insideZ && waterCellAt(this.city, hit.x, hit.z) < 0) return null;
+    const seaTarget = clampSeaTarget(this.city, hit.x, hit.z);
+    if (!seaTarget) return null;
+    if (Math.hypot(hit.x - seaTarget.x, hit.z - seaTarget.z) > 6) return null;
+    const shore = seaSpots(this.city).shore;
+    const dCell = seaTarget.cell >= 0 ? (shore[seaTarget.cell] ?? 6) : 8;
+    const depth = depthFor(dCell);
+    return { x: seaTarget.x, z: seaTarget.z, depth };
+  }
+
+  private hideWaterDivePrompt(): void {
+    if (this.waterDivePrompt) this.waterDivePrompt.hidden = true;
+    if (this.waterDiveCloser) {
+      window.removeEventListener("pointerdown", this.waterDiveCloser, true);
+      this.waterDiveCloser = null;
+    }
+  }
+
+  /** 0.190: Compact Parkschild prompt "Hier tauchen?" on right-click / mobile long-press over water. */
+  private openWaterDivePrompt(clientX: number, clientY: number, spot: { x: number; z: number; depth: number }): void {
+    this.hideWaterDivePrompt();
+    if (!this.waterDivePrompt) {
+      const el = document.createElement("div");
+      el.id = "water-dive-prompt";
+      el.className = "water-dive-prompt";
+      el.hidden = true;
+      el.setAttribute("role", "dialog");
+      el.setAttribute("aria-label", "Hier tauchen?");
+      document.body.append(el);
+      this.waterDivePrompt = el;
+    }
+    const el = this.waterDivePrompt;
+    const zoneLabel = spot.depth >= 12 ? "Tiefsee" : spot.depth >= 6 ? "Mitteltiefe" : "Flachwasser";
+    const depthLabel = `${zoneLabel} (ca. ${Math.max(1, Math.round(spot.depth))} m)`;
+    const boats = this.city.progress?.sea?.boats ?? [];
+    const ownBoats = boats.filter((b) => !this.foreignBoat(b.owner));
+    const readyBoats = ownBoats.filter((b) => this.city.tick >= b.readyAt && !b.diver);
+    let nearest: ResearchBoat | null = null;
+    let bestD = Infinity;
+    for (const b of readyBoats) {
+      const d = Math.hypot(b.x - spot.x, b.z - spot.z);
+      if (d < bestD) {
+        bestD = d;
+        nearest = b;
+      }
+    }
+
+    if (nearest && spot.depth >= 2) {
+      el.innerHTML = `
+        <div class="wdp-head"><strong>Hier tauchen?</strong><span>${depthLabel}</span></div>
+        <div class="wdp-actions">
+          <button type="button" class="wdp-btn wdp-go">Tauchen</button>
+          <button type="button" class="wdp-btn wdp-cancel">Abbrechen</button>
+        </div>`;
+      el.querySelector(".wdp-go")?.addEventListener("click", (e) => {
+        e.stopPropagation();
+        this.hideWaterDivePrompt();
+        this.startAutoDiveTo(nearest!, spot);
+      });
+      el.querySelector(".wdp-cancel")?.addEventListener("click", (e) => {
+        e.stopPropagation();
+        this.hideWaterDivePrompt();
+      });
+    } else if (ownBoats.length === 0) {
+      const harborCell = [...this.city.services].findIndex((k) => k === ServiceKind.Harbor);
+      el.innerHTML = `
+        <div class="wdp-head"><strong>Hier tauchen?</strong><span>Kein Forschungsboot vorhanden – baue zuerst eines am Hafen.</span></div>
+        <div class="wdp-actions">
+          ${harborCell >= 0 ? '<button type="button" class="wdp-btn wdp-go">Zum Hafen</button>' : ""}
+          <button type="button" class="wdp-btn wdp-cancel">Schließen</button>
+        </div>`;
+      if (harborCell >= 0) {
+        el.querySelector(".wdp-go")?.addEventListener("click", (e) => {
+          e.stopPropagation();
+          this.hideWaterDivePrompt();
+          const hx = harborCell % this.city.width;
+          const hy = (harborCell / this.city.width) | 0;
+          const w = cellToWorld(this.city, hx, hy);
+          this.camera.lookAt(w.x, w.z);
+          this.showCell({ x: hx, y: hy });
+        });
+      }
+      el.querySelector(".wdp-cancel")?.addEventListener("click", (e) => {
+        e.stopPropagation();
+        this.hideWaterDivePrompt();
+      });
+    } else {
+      const msg =
+        spot.depth < 2
+          ? "Hier ist es zu flach zum Tauchen (mind. 2 m Tiefe nötig)."
+          : ownBoats.some((b) => this.city.tick < b.readyAt)
+            ? "Dein Forschungsboot wird noch gebaut."
+            : "An deinem Forschungsboot taucht gerade schon jemand.";
+      el.innerHTML = `
+        <div class="wdp-head"><strong>Hier tauchen?</strong><span>${msg}</span></div>
+        <div class="wdp-actions">
+          <button type="button" class="wdp-btn wdp-cancel">Schließen</button>
+        </div>`;
+      el.querySelector(".wdp-cancel")?.addEventListener("click", (e) => {
+        e.stopPropagation();
+        this.hideWaterDivePrompt();
+      });
+    }
+
+    el.hidden = false;
+    const pad = 10;
+    const w = el.offsetWidth || 240;
+    const h = el.offsetHeight || 96;
+    const left = Math.max(pad, Math.min(clientX - w / 2, window.innerWidth - w - pad));
+    const top = Math.max(pad, Math.min(clientY - h - 16, window.innerHeight - h - pad));
+    el.style.left = `${Math.round(left)}px`;
+    el.style.top = `${Math.round(top)}px`;
+
+    this.waterDiveCloser = (ev: PointerEvent) => {
+      if (el.contains(ev.target as Node)) return;
+      this.hideWaterDivePrompt();
+    };
+    window.setTimeout(() => {
+      if (this.waterDiveCloser) window.addEventListener("pointerdown", this.waterDiveCloser, true);
+    }, 0);
+    playSfx("click");
+  }
+
+  private ensureAutoDiveBar(): HTMLElement {
+    if (this.autoDiveBar) return this.autoDiveBar;
+    const bar = document.createElement("div");
+    bar.id = "auto-dive-bar";
+    bar.className = "auto-dive-bar";
+    bar.hidden = true;
+    bar.innerHTML = `
+      <span class="adb-text">Forschungsboot fährt zum Tauchplatz…</span>
+      <button type="button" class="adb-cancel">Abbrechen</button>`;
+    bar.querySelector(".adb-cancel")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      this.cancelPendingAutoDive();
+      this.flash("Anfahrt zum Tauchplatz abgebrochen.");
+    });
+    document.body.append(bar);
+    this.autoDiveBar = bar;
+    return bar;
+  }
+
+  private startAutoDiveTo(boat: ResearchBoat, spot: { x: number; z: number; depth: number }): void {
+    // Already right there? Dive immediately!
+    if (Math.hypot(boat.x - spot.x, boat.z - spot.z) < 4.5 && boat.path.length === 0) {
+      this.startDive(boat.id);
+      return;
+    }
+    const res = this.seaOp({ op: "move", boat: boat.id, x: spot.x, z: spot.z });
+    if (!res.ok) return;
+    this.pendingAutoDive = { boatId: boat.id, x: spot.x, z: spot.z };
+    this.seaLayer.setAutoDiveTarget(boat.id, spot.x, spot.z);
+    this.seaLayer.sonar(spot.x, spot.z);
+    playSfx("toggle");
+    const bar = this.ensureAutoDiveBar();
+    const txt = bar.querySelector(".adb-text") as HTMLElement | null;
+    if (txt) {
+      txt.textContent =
+        gameSpeed() === 0
+          ? "Zeit pausiert – starte die Zeit, damit das Boot zum Tauchplatz fährt."
+          : "Forschungsboot fährt zum Tauchplatz…";
+    }
+    bar.hidden = false;
+  }
+
+  private cancelPendingAutoDive(): void {
+    this.pendingAutoDive = null;
+    this.seaLayer.clearAutoDiveTarget();
+    if (this.autoDiveBar) this.autoDiveBar.hidden = true;
+  }
+
+  private updatePendingAutoDive(): void {
+    const req = this.pendingAutoDive;
+    if (!req) return;
+    const boat = this.seaBoat(req.boatId);
+    if (!boat || boat.diver || this.foreignBoat(boat.owner)) {
+      this.cancelPendingAutoDive();
+      return;
+    }
+    // If boat was redirected elsewhere by the player, cancel auto-dive
+    if (boat.path.length >= 2) {
+      const endX = boat.path[boat.path.length - 2]!;
+      const endZ = boat.path[boat.path.length - 1]!;
+      if (Math.hypot(endX - req.x, endZ - req.z) > 8) {
+        this.cancelPendingAutoDive();
+        return;
+      }
+      const txt = this.autoDiveBar?.querySelector(".adb-text") as HTMLElement | null;
+      if (txt) {
+        const dist = Math.round(Math.hypot(boat.x - req.x, boat.z - req.z));
+        txt.textContent =
+          gameSpeed() === 0
+            ? "Zeit pausiert – starte die Zeit für die Anfahrt."
+            : `Forschungsboot fährt zum Tauchplatz (${dist} m)…`;
+      }
+      return;
+    }
+    if (Math.hypot(boat.x - req.x, boat.z - req.z) < 5.5) {
+      const boatId = req.boatId;
+      this.cancelPendingAutoDive();
+      this.startDive(boatId);
+    } else {
+      this.cancelPendingAutoDive();
+    }
+  }
+
   private diveBlocked(x: number, z: number): boolean {
     const boat = this.seaBoat(this.diveBoat);
     if (boat && Math.hypot(x - boat.x, z - boat.z) > DIVE_RADIUS) {
@@ -6787,6 +7062,8 @@ export class Game {
     if (!this.dive) this.dive = new DiveScene(this.view.renderer, this.view.gfxLevel().level === "low");
     this.diveBoat = id;
     this.diveExitNote = "";
+    this.diveStreak = 0;
+    this.diveStreakUntil = 0;
     this.seaPanel.hide();
     this.hud.hideInspect();
     this.hud.closeOverlays();
@@ -6794,9 +7071,19 @@ export class Game {
       onCatch: (species) => {
         const res = this.seaOp({ op: "catch", boat: id, species }, true);
         const after = this.seaBoat(id);
-        if (res.ok) this.noteMilestone(`hat ${itemName(species)} gefangen`);
-        if (res.ok) this.diveToast(`${itemName(species)} · +${itemPrice(species)} € im Laderaum (${after?.hold.length ?? 0}/${HOLD_MAX})`);
-        else this.diveToast(REASONS[res.reason ?? ""] ?? "Daneben.");
+        if (res.ok) {
+          const now = performance.now();
+          this.diveStreak = now < this.diveStreakUntil ? this.diveStreak + 1 : 1;
+          this.diveStreakUntil = now + 12000;
+          const price = itemPrice(species);
+          const name = itemName(species);
+          this.noteMilestone(`hat ${name} gefangen`);
+          this.showDiveCatchPop(name, price, this.diveStreak);
+          if (this.diveStreak >= 3 || price >= 130) playSfx("achievement");
+          this.diveToast(`${name} · +${price} € im Laderaum (${after?.hold.length ?? 0}/${HOLD_MAX})`);
+        } else {
+          this.diveToast(REASONS[res.reason ?? ""] ?? "Daneben.");
+        }
         return res.ok;
       },
       onFind: (findId) => {
@@ -6950,6 +7237,8 @@ export class Game {
         <div class="dive-plate dive-boat"><i class="dive-arrow" aria-hidden="true">▲</i><b class="dive-boat-d">Boot</b></div>
       </div>
       <div class="dive-reload" aria-hidden="true"><i></i></div>
+      <div class="dive-lock" aria-hidden="true" hidden></div>
+      <div class="dive-catch-pop" aria-hidden="true"></div>
       <p class="dive-toast" role="status"></p>
       <p class="dive-shark" role="alert" hidden><b>Hai!</b> Schwimm zurück zum Boot oder tauch auf.</p>
       <p class="dive-monster" role="alert" hidden><b>Seeungeheuer im Wasser!</b> Mit der Harpune vertreiben oder ausweichen!</p>`;
@@ -6964,6 +7253,18 @@ export class Game {
     el.textContent = text;
     el.classList.add("on");
     this.diveToastUntil = performance.now() + 2600;
+  }
+
+  private showDiveCatchPop(name: string, price: number, streak: number): void {
+    const el = this.diveHud?.querySelector(".dive-catch-pop") as HTMLElement | null;
+    if (!el) return;
+    const bonus = streak >= 2 ? ` · ${streak}× Serie` : "";
+    el.textContent = `+${name} · ${price} €${bonus}`;
+    el.classList.remove("show");
+    void el.offsetWidth;
+    el.classList.add("show");
+    if (this.diveCatchPopTimer) window.clearTimeout(this.diveCatchPopTimer);
+    this.diveCatchPopTimer = window.setTimeout(() => el.classList.remove("show"), 1650);
   }
 
   private frameDive(dt: number, time: number): void {
@@ -6999,7 +7300,23 @@ export class Game {
     arrow.style.transform = `rotate(${info.boatAngle.toFixed(2)}rad)`;
     const reload = hud.querySelector(".dive-reload") as HTMLElement;
     reload.classList.toggle("ready", info.reload <= 0);
+    reload.classList.toggle("locked", !!info.aimTarget && info.reload <= 0);
+    reload.classList.toggle("monster-lock", info.aimTarget?.kind === "monster");
     reload.style.setProperty("--dive-reload", (1 - info.reloadFrac).toFixed(3));
+    const lockEl = hud.querySelector(".dive-lock") as HTMLElement | null;
+    if (lockEl) {
+      if (info.aimTarget) {
+        const label =
+          info.aimTarget.kind === "monster"
+            ? "Seeungeheuer im Visier"
+            : `${info.aimTarget.name} · ${info.aimTarget.price} €${info.aimTarget.rare ? " · Groß" : ""}`;
+        if (lockEl.textContent !== label) lockEl.textContent = label;
+        lockEl.classList.toggle("monster", info.aimTarget.kind === "monster");
+        lockEl.hidden = false;
+      } else {
+        lockEl.hidden = true;
+      }
+    }
     const monsterDanger = info.monster === "stalk" || info.monster === "telegraph" || info.monster === "lunge";
     hud.classList.toggle("shark", info.shark !== "none" || monsterDanger);
     hud.classList.toggle("monster", monsterDanger);

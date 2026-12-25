@@ -7,6 +7,18 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.190.0",
+    at: "25. Dez 2026, 15:37 Uhr",
+    title: "Harpune, Direkt-Tauchen & Unterwasser-Feinschliff",
+    items: [
+      "Harpune & Fischen: neue 3D-Harpune mit Rückstoß & Gummibändern, fliegender Speer mit Seil & Blasenbahn, Ziel-Hilfe im Fadenkreuz, Fang-Popups & seltene große Fische",
+      "Direkt-Tauchen: Rechtsklick (am Handy langes Tippen) auf Wasser fragt „Hier tauchen?“, schickt dein Forschungsboot mit animierter Route hin & taucht automatisch ab",
+      "Meeresgrund-Funde: einsammelbare Truhen, Amphoren & Glocken blinken jetzt mit klarer Leucht-Kontur & Bodenring",
+      "Unterwasser-Sichtweite: dichterer, tiefenabhängiger Nebel für stimmungsvolle Tiefsee-Atmosphäre",
+      "Boot-Grafik: Z-Fighting und Flackern an Deck, Plane/Wimpel und Rumpf der Boote behoben",
+    ],
+  },
+  {
     version: "0.189.0",
     at: "25. Dez 2026, 15:17 Uhr",
     title: "3D-Welt-Details & Erlebnispark-Atmosphäre",
