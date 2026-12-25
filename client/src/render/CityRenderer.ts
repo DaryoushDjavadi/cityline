@@ -50,6 +50,7 @@ import {
   cellBudget,
   isSupplyBoosted,
   houseUpgradesAt,
+  constructionJobPhase,
   houseJobsAt,
   moodBonus,
   serviceInfo,
@@ -74,6 +75,7 @@ import { CityIncidentLayer, type AccidentTriggerResult } from "./cityIncidentLay
 import type { PoliceIncidentStatus } from "../../../shared/src/index.ts";
 import { LumberLayer } from "./lumberLayer.ts";
 import { TruckLayer } from "./truckLayer.ts";
+import { ConstructionVanLayer } from "./constructionVanLayer.ts";
 import { BuildingAnimLayer } from "./buildingAnimLayer.ts";
 import { BuildFxLayer } from "./buildFxLayer.ts";
 import type { LogisticsTruck } from "../../../shared/src/index.ts";
@@ -106,7 +108,9 @@ import {
   buildUpgradePavilionGeometry,
   buildUpgradeGarageGeometry,
   buildUpgradeGreenhouseGeometry,
-  buildUpgradeSiteGeometry,
+  buildUpgradeSitePhase1Geometry,
+  buildUpgradeSitePhase2Geometry,
+  buildUpgradeSitePhase3Geometry,
   buildShoreReedGeometry,
   buildShorePierGeometry,
   buildBeachPilingGeometry,
@@ -390,7 +394,9 @@ export class CityRenderer {
   private readonly upgradePavilions: THREE.InstancedMesh;
   private readonly upgradeGarages: THREE.InstancedMesh;
   private readonly upgradeGreenhouses: THREE.InstancedMesh;
-  private readonly upgradeSites: THREE.InstancedMesh;
+  private readonly upgradeSitesP1: THREE.InstancedMesh;
+  private readonly upgradeSitesP2: THREE.InstancedMesh;
+  private readonly upgradeSitesP3: THREE.InstancedMesh;
   /** 0.137: park fountain water, tree wind, frame time for smoothing. */
   private readonly fountains: CityFountains;
   /** 0.137: Parkplatz bays and the parking search of city cars. */
@@ -418,6 +424,7 @@ export class CityRenderer {
   private readonly towels: THREE.InstancedMesh;
   private readonly ambient: AmbientLayer;
   private readonly backyardLife = new CityBackyardLifeLayer();
+  private readonly constructionVans = new ConstructionVanLayer();
   private readonly farmWorkers = new FarmWorkerLayer();
   private readonly incidents = new CityIncidentLayer();
   private activeParkPoliceCalls = 0;
@@ -621,7 +628,7 @@ export class CityRenderer {
       new THREE.LineBasicMaterial({ color: 0x6a7a48, transparent: true, opacity: 0.08 }),
     );
     this.plot.frustumCulled = false;
-    this.scene.add(this.ground, this.plot, this.backyardLife.group, this.farmWorkers.group, this.incidents.group);
+    this.scene.add(this.ground, this.plot, this.backyardLife.group, this.constructionVans.group, this.farmWorkers.group, this.incidents.group);
 
     const lit = new THREE.MeshStandardMaterial({ roughness: 0.82, metalness: 0.04 });
     lit.shadowSide = THREE.FrontSide;
@@ -787,7 +794,9 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.upgradePavilions = mesh(buildUpgradePavilionGeometry(), streetFurnMat, 400);
     this.upgradeGarages = mesh(buildUpgradeGarageGeometry(), streetFurnMat, 400);
     this.upgradeGreenhouses = mesh(buildUpgradeGreenhouseGeometry(), streetFurnMat, 400);
-    this.upgradeSites = mesh(buildUpgradeSiteGeometry(), streetFurnMat, 200);
+    this.upgradeSitesP1 = mesh(buildUpgradeSitePhase1Geometry(), streetFurnMat, 200);
+    this.upgradeSitesP2 = mesh(buildUpgradeSitePhase2Geometry(), streetFurnMat, 200);
+    this.upgradeSitesP3 = mesh(buildUpgradeSitePhase3Geometry(), streetFurnMat, 200);
     const planeMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.16 });
     this.planes = mesh(buildPlaneGeometry(false), planeMat, 24);
     this.planesGrounded = mesh(buildPlaneGeometry(true), planeMat, 24);
@@ -1092,7 +1101,9 @@ gl_Position = projectionMatrix * mvPosition;`,
       this.upgradePavilions,
       this.upgradeGarages,
       this.upgradeGreenhouses,
-      this.upgradeSites,
+      this.upgradeSitesP1,
+      this.upgradeSitesP2,
+      this.upgradeSitesP3,
       this.planes,
       this.planesGrounded,
       this.planeNavLights,
@@ -1287,6 +1298,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     }
     this.syncCars(city);
     this.trucks.sync(city);
+    this.constructionVans.sync(city);
     this.syncParking(city);
     this.syncPedestrians(city);
     this.syncFlights(city);
@@ -1349,7 +1361,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     let streetSignCount = 0;
     let streetPostboxCount = 0;
     let streetPlanterCount = 0;
-    const yardCounts = { hedges: 0, fences: 0, flowers: 0, patios: 0, tables: 0, beds: 0, trees: 0, sheds: 0, grills: 0, pools: 0, solars: 0, pavilions: 0, garages: 0, greenhouses: 0, sites: 0 };
+    const yardCounts = { hedges: 0, fences: 0, flowers: 0, patios: 0, tables: 0, beds: 0, trees: 0, sheds: 0, grills: 0, pools: 0, solars: 0, pavilions: 0, garages: 0, greenhouses: 0, sitesP1: 0, sitesP2: 0, sitesP3: 0 };
     this.backyardSpots = [];
     this.farmSpots = [];
     this.outlinePlacements.length = 0;
@@ -1935,7 +1947,9 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.finish(this.upgradePavilions, yardCounts.pavilions);
     this.finish(this.upgradeGarages, yardCounts.garages);
     this.finish(this.upgradeGreenhouses, yardCounts.greenhouses);
-    this.finish(this.upgradeSites, yardCounts.sites);
+    this.finish(this.upgradeSitesP1, yardCounts.sitesP1);
+    this.finish(this.upgradeSitesP2, yardCounts.sitesP2);
+    this.finish(this.upgradeSitesP3, yardCounts.sitesP3);
     this.backyardLife.setSpots(this.backyardSpots);
     this.farmWorkers.setSpots(this.farmSpots);
     this.finish(this.roofDetails, roofDetailCount);
@@ -2213,6 +2227,10 @@ gl_Position = projectionMatrix * mvPosition;`,
     if (bgStep) this.lumber.paint(this.flightTime);
     this.trucks.setNight(1 - dayAmt);
     this.trucks.paint(dt, this.flightTime);
+    if (this.shown) {
+      this.constructionVans.sync(this.shown);
+      this.constructionVans.paint(dt);
+    }
     if (bgStep) this.buildingAnim.paint(this.flightTime, 1 - dayAmt);
     this.buildFx.update(dt);
     // Smooth continuous cloud drift across the diorama sky (wraps seamlessly around the island).
@@ -3682,7 +3700,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       this.cargoBoats, this.fishBoats, this.ferryBoats, this.sailBoats, this.planesGrounded, this.cranes, this.wheelRims,
       this.yardHedges, this.yardFences,
       this.backyardTables, this.backyardTrees, this.backyardSheds, this.backyardGrills,
-      this.upgradePavilions, this.upgradeGarages, this.upgradeGreenhouses, this.upgradeSites,
+      this.upgradePavilions, this.upgradeGarages, this.upgradeGreenhouses, this.upgradeSitesP1, this.upgradeSitesP2, this.upgradeSitesP3,
       this.shorePiers,
     ];
     for (const mesh of castAndReceive) {
@@ -5060,7 +5078,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     bY: number,
     wz: number,
     rotY: number,
-    counts: { pools: number; solars: number; pavilions: number; garages: number; greenhouses: number; sites: number },
+    counts: { pools: number; solars: number; pavilions: number; garages: number; greenhouses: number; sitesP1: number; sitesP2: number; sitesP3: number },
   ): void {
     const upgs = houseUpgradesAt(city, cell);
     const jobs = houseJobsAt(city, cell);
@@ -5074,53 +5092,74 @@ gl_Position = projectionMatrix * mvPosition;`,
       return { x, y: cityGroundY(city, x, z) - 0.02, z };
     };
 
-    const roofY = key === "tower" ? bY + 13.8 : key === "apartments" ? bY + 8.35 : bY + 4.65;
+    const roofY = key === "tower" ? bY + 13.8 : key === "apartments" ? bY + 8.35 : bY + 4.38;
 
     for (const id of upgs) {
       if (id === "pool" && counts.pools < 400) {
-        const p = worldOf(-0.25, -3.62);
-        this.put(this.upgradePools, counts.pools++, p.x, p.y, p.z, 0.95, 0.95, 0.95, rotY, 0xffffff);
-        const swim = worldOf(-0.55, -3.62);
+        // 0.172: Generous human-scale backyard swimming pool (4.15 × 2.30) centered cleanly in rear garden
+        const p = worldOf(-0.15, -3.65);
+        this.put(this.upgradePools, counts.pools++, p.x, p.y, p.z, 1.0, 1.0, 1.0, rotY, 0xffffff);
+        const swim = worldOf(-0.62, -3.65);
         this.backyardSpots.push({ cell, x: swim.x, y: swim.y + 0.02, z: swim.z, yaw: rotY, kind: "pool_swim" });
-        const lounge = worldOf(1.18, -3.56);
+        const lounge = worldOf(1.37, -3.57);
         this.backyardSpots.push({ cell, x: lounge.x, y: lounge.y + 0.02, z: lounge.z, yaw: rotY, kind: "pool_lounge" });
       } else if (id === "solar" && counts.solars < 400) {
-        const sc = key === "tower" ? 1.15 : key === "apartments" ? 1.05 : 0.96;
-        const p = worldOf(0, key === "cottage" ? -1.05 : 0);
+        const sc = key === "tower" ? 1.15 : key === "apartments" ? 1.06 : 1.0;
+        const p = worldOf(0, key === "cottage" ? -1.12 : 0);
         this.put(this.upgradeSolars, counts.solars++, p.x, roofY, p.z, sc, sc, sc, rotY + (key === "cottage" ? Math.PI : 0), 0xffffff);
       } else if (id === "pavilion" && counts.pavilions < 400) {
-        const p = worldOf(2.85, -3.55);
-        this.put(this.upgradePavilions, counts.pavilions++, p.x, p.y, p.z, 0.88, 0.88, 0.88, rotY, 0xffffff);
-        this.backyardSpots.push({ cell, x: p.x, y: p.y + 0.16, z: p.z, yaw: rotY, kind: "pavilion" });
+        const p = worldOf(3.35, -3.65);
+        this.put(this.upgradePavilions, counts.pavilions++, p.x, p.y, p.z, 1.0, 1.0, 1.0, rotY, 0xffffff);
+        this.backyardSpots.push({ cell, x: p.x, y: p.y + 0.2, z: p.z, yaw: rotY, kind: "pavilion" });
       } else if (id === "garage" && counts.garages < 400) {
-        const p = worldOf(3.65, 0.35);
-        this.put(this.upgradeGarages, counts.garages++, p.x, p.y, p.z, 0.88, 0.88, 0.88, rotY, 0xffffff);
+        const gx = key === "apartments" ? 3.92 : 3.72;
+        const gs = key === "apartments" ? 0.86 : 1.0;
+        const p = worldOf(gx, 0.85);
+        this.put(this.upgradeGarages, counts.garages++, p.x, p.y, p.z, gs, gs, gs, rotY, 0xffffff);
       } else if (id === "greenhouse" && counts.greenhouses < 400) {
-        const p = worldOf(-3.1, -3.58);
-        this.put(this.upgradeGreenhouses, counts.greenhouses++, p.x, p.y, p.z, 0.88, 0.88, 0.88, rotY, 0xffffff);
+        const p = worldOf(-3.55, -3.65);
+        this.put(this.upgradeGreenhouses, counts.greenhouses++, p.x, p.y, p.z, 1.0, 1.0, 1.0, rotY, 0xffffff);
         this.backyardSpots.push({ cell, x: p.x, y: p.y + 0.04, z: p.z, yaw: rotY, kind: "greenhouse" });
       }
     }
 
     for (const job of jobs) {
-      if (counts.sites >= 200) break;
+      if (job.status === "driving_to_site") continue;
+      const phase = constructionJobPhase(job);
       const lx =
-        job.upgrade === "garage" ? 3.55 :
-        job.upgrade === "greenhouse" ? -2.95 :
-        job.upgrade === "pavilion" ? 2.65 :
-        job.upgrade === "solar" ? -2.6 : -0.3;
+        job.upgrade === "garage" ? 3.65 :
+        job.upgrade === "greenhouse" ? -3.45 :
+        job.upgrade === "pavilion" ? 3.2 :
+        job.upgrade === "solar" ? -2.45 : -0.15;
       const lz =
-        job.upgrade === "garage" ? 0.55 :
-        job.upgrade === "solar" ? 3.45 : -3.55;
+        job.upgrade === "garage" ? 0.85 :
+        job.upgrade === "solar" ? 3.55 : -3.65;
       const p = worldOf(lx, lz);
-      this.put(this.upgradeSites, counts.sites++, p.x, p.y, p.z, 0.92, 0.92, 0.92, rotY, 0xffffff);
-      const workerPos = worldOf(lx + 0.25, lz + 0.15);
+      if (phase === 1 && counts.sitesP1 < 200) {
+        this.put(this.upgradeSitesP1, counts.sitesP1++, p.x, p.y, p.z, 1.0, 1.0, 1.0, rotY, 0xffffff);
+      } else if (phase === 2 && counts.sitesP2 < 200) {
+        this.put(this.upgradeSitesP2, counts.sitesP2++, p.x, p.y, p.z, 1.0, 1.0, 1.0, rotY, 0xffffff);
+      } else if (phase === 3 && counts.sitesP3 < 200) {
+        this.put(this.upgradeSitesP3, counts.sitesP3++, p.x, p.y, p.z, 1.0, 1.0, 1.0, rotY, 0xffffff);
+      }
+      // Two visible animated construction workers on site: one working at the structure, one ferrying materials from the roadside van
+      const w1 = worldOf(lx - 0.55, lz + 0.45);
       this.backyardSpots.push({
         cell,
-        x: workerPos.x,
-        y: workerPos.y + 0.08,
-        z: workerPos.z,
+        x: w1.x,
+        y: w1.y + 0.04,
+        z: w1.z,
         yaw: rotY + Math.PI,
+        kind: "builder",
+        workerName: job.workerName,
+      });
+      const w2 = worldOf(lx + 0.78, lz + 0.72);
+      this.backyardSpots.push({
+        cell,
+        x: w2.x,
+        y: w2.y + 0.04,
+        z: w2.z,
+        yaw: rotY + Math.PI * 0.75,
         kind: "builder",
         workerName: job.workerName,
       });
@@ -5136,7 +5175,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     rotY: number,
     cx: number,
     cy: number,
-    counts: { hedges: number; fences: number; flowers: number; patios: number; tables: number; beds: number; trees: number; sheds: number; grills: number; pools: number; solars: number; pavilions: number; garages: number; greenhouses: number; sites: number },
+    counts: { hedges: number; fences: number; flowers: number; patios: number; tables: number; beds: number; trees: number; sheds: number; grills: number; pools: number; solars: number; pavilions: number; garages: number; greenhouses: number; sitesP1: number; sitesP2: number; sitesP3: number },
   ): void {
     const seed = scatter(cx * 17 + 11, cy * 23 + 5);
     const seed2 = scatter(cx * 31 + 7, cy * 41 + 13);
@@ -5186,23 +5225,24 @@ gl_Position = projectionMatrix * mvPosition;`,
         putLocal(this.yardHedges, "hedges", 1800, 4.22, -0.2, Math.PI / 2, 0.95);
       }
 
-      // 0.166: Backyard (-Z, street-away rear inside [-4.52, -3.15])
-      const useFence = (seed2 & 1) === 0;
-      const borderMesh = useFence ? this.yardFences : this.yardHedges;
-      const borderField: "fences" | "hedges" = useFence ? "fences" : "hedges";
-      // Rear boundary enclosure (3 neat segments spanning -3.0..+3.0)
-      putLocal(borderMesh, borderField, 1800, -2.95, -4.52, Math.PI, 0.96);
-      putLocal(borderMesh, borderField, 1800, 0.0, -4.52, Math.PI, 0.96);
-      putLocal(borderMesh, borderField, 1800, 2.95, -4.52, Math.PI, 0.96);
-      // Side returns framing the backyard corners
-      putLocal(borderMesh, borderField, 1800, -4.38, -3.48, Math.PI / 2, 0.92);
-      putLocal(borderMesh, borderField, 1800, 4.38, -3.48, Math.PI / 2, 0.92);
-
-      // 0.168: If this house has yard upgrades or active construction, leave the rear yard clear for them!
+      // 0.168 + 0.172: Check yard upgrades first so generous pool/greenhouse/pavilion never clip into rear/side fences
       const cellId = cellIndex(city, cx, cy);
       const upgs = houseUpgradesAt(city, cellId);
       const activeJobs = houseJobsAt(city, cellId);
       const yardOccupied = upgs.includes("pool") || upgs.includes("pavilion") || upgs.includes("greenhouse") || activeJobs.some((j) => j.upgrade !== "solar" && j.upgrade !== "garage");
+
+      // 0.166: Backyard (-Z, street-away rear inside [-4.88, -3.15])
+      const useFence = (seed2 & 1) === 0;
+      const borderMesh = useFence ? this.yardFences : this.yardHedges;
+      const borderField: "fences" | "hedges" = useFence ? "fences" : "hedges";
+      const rearZ = yardOccupied ? -4.9 : -4.52;
+      putLocal(borderMesh, borderField, 1800, -2.95, rearZ, Math.PI, 0.96);
+      putLocal(borderMesh, borderField, 1800, 0.0, rearZ, Math.PI, 0.96);
+      putLocal(borderMesh, borderField, 1800, 2.95, rearZ, Math.PI, 0.96);
+      if (!yardOccupied) {
+        putLocal(borderMesh, borderField, 1800, -4.38, -3.48, Math.PI / 2, 0.92);
+        putLocal(borderMesh, borderField, 1800, 4.38, -3.48, Math.PI / 2, 0.92);
+      }
       // Flip left/right deterministically so neighboring houses feel organic
       const flip = (seed2 & 2) === 0 ? 1 : -1;
       const archetype = seed2 % 5;

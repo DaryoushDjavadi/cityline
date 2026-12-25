@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.172.0",
+    at: "25. Dez 2026, 02:10 Uhr",
+    title: "Haus-Upgrades, Baustellen-Auto & Gelände-Kategorie",
+    items: [
+      "Haus-Upgrades: Pool, Gewächshaus, Pavillon, Carport & Solar realistisch skaliert.",
+      "Baustellen-Auto fährt zum Haus, parkt dort und kehrt danach zurück.",
+      "Live-Baustelle: 2–3 Min. in 3 Phasen mit Bauarbeitern.",
+      "Eigener Tab „Gelände“: Aufschütten, Anheben, Einebnen, Abriss.",
+    ],
+  },
+  {
     version: "0.171.0",
     at: "24. Dez 2026, 23:55 Uhr",
     title: "Park-Proportionen, Achterbahn-Gäste, Personal & Klick-Fix",

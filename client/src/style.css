@@ -3357,8 +3357,8 @@ body[data-look="shot"] #life { display: none !important; }
   #rail .rail-quick { display: none; }
   #rail .build-tabs {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 5px;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 4px;
     padding-top: 2px;
   }
   #rail .build-tab { flex-direction: column; min-width: 0; min-height: 54px; font-size: 10.5px; gap: 3px; padding: 5px 2px; }

@@ -161,6 +161,7 @@ export interface InspectHouseUpgradeRow {
   status: "done" | "building" | "available";
   percent?: number;
   workerName?: string;
+  phaseLabel?: string;
   canBuild: boolean;
   disabledReason?: string | null;
 }
@@ -2059,7 +2060,7 @@ function houseUpgradesPanel(
     b.textContent = row.name;
     const sp = document.createElement("span");
     sp.textContent = row.status === "building"
-      ? `Im Bau (${row.workerName ?? "Bauarbeiter"}) · ${row.shortBonus}`
+      ? `${row.phaseLabel ?? "Im Bau"} (${row.workerName ?? "Bauarbeiter"}) · ${row.shortBonus}`
       : `${row.shortBonus} · ${row.costText}`;
     body.append(b, sp);
 

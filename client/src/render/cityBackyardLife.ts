@@ -273,20 +273,20 @@ export class CityBackyardLifeLayer {
       };
 
       if (spot.kind === "pool_swim") {
-        place(-0.35, 0.02, Math.PI / 2, 0, "pool_swim");
+        place(-0.55, -0.12, Math.PI / 2, 0, "pool_swim");
         if (residents.length > 1 && (seed % 3) !== 0) {
-          place(0.32, -0.14, -Math.PI / 2, 1, "pool_swim");
+          place(0.45, 0.16, -Math.PI / 2, 1, "pool_swim");
         }
         if (this.ripples.length < MAX_RIPPLES - 1) {
-          this.ripples.push({ x: spot.x - 0.35 * cos, y: spot.y + 0.31, z: spot.z + 0.35 * sin, phase: (seed % 100) / 100 });
+          this.ripples.push({ x: spot.x - 0.45 * cos, y: spot.y + 0.32, z: spot.z + 0.45 * sin, phase: (seed % 100) / 100 });
         }
       } else if (spot.kind === "pool_lounge") {
-        place(0, 0.05, 0, residents.length > 2 ? 2 : 0, "pool_lounge");
+        place(0, 0.04, 0, residents.length > 2 ? 2 : 0, "pool_lounge");
       } else if (spot.kind === "pavilion") {
-        place(-0.36, -0.22, 0.3, 0, "pavilion");
-        if (residents.length > 1) place(0.36, -0.22, -0.3, 1, "pavilion");
+        place(-0.42, -0.45, 0.15, 0, "pavilion");
+        if (residents.length > 1) place(0.42, 0.48, Math.PI - 0.15, 1, "pavilion");
       } else if (spot.kind === "greenhouse") {
-        place(0, 0.78, Math.PI, 0, "greenhouse");
+        place(0, 1.25, Math.PI, 0, "greenhouse");
       } else if (spot.kind === "grill") {
         const count = 1 + (seed % 3);
         place(-0.65, 0.35, 0.9, 0, "grill");
@@ -328,8 +328,8 @@ export class CityBackyardLifeLayer {
         this.dummy.rotation.set(0.32, p.rotY + Math.sin(t * 1.8 + p.phase) * 0.25, Math.sin(t * 3.4 + p.phase) * 0.14);
         this.dummy.scale.set(s, s, s);
       } else if (p.kind === "pool_lounge") {
-        // Reclining comfortably on the sun lounger
-        this.dummy.position.set(p.x, p.y + 0.42, p.z + 0.12);
+        // Reclining comfortably on the full-size sun lounger
+        this.dummy.position.set(p.x, p.y + 0.5, p.z + 0.12);
         this.dummy.rotation.set(-1.28, p.rotY, 0);
         this.dummy.scale.set(s * 0.92, s * 0.92, s * 0.92);
       } else {

@@ -1,5 +1,8 @@
 import { ServiceKind, Zone, type ApplyResult, type CityState } from "./types.ts";
 import { WOOD_STOCK_MAX } from "./lumber.ts";
+import { findRoadPath } from "./logistics.ts";
+
+export const CONSTRUCTION_VAN_CELLS_PER_TICK = 1.5;
 
 export const MAX_WORKERS_PER_COMPANY = 4;
 export const WORKER_HIRE_COST = 260;
@@ -35,7 +38,7 @@ export const HOUSE_UPGRADES: Record<HouseUpgradeId, HouseUpgradeMeta> = {
     name: "Garten-Pool",
     cost: 1200,
     woodCost: 2,
-    buildTicks: 18,
+    buildTicks: 340,
     rentBonus: 0.24,
     moodBonus: 0.16,
     powerGen: 0,
@@ -48,7 +51,7 @@ export const HOUSE_UPGRADES: Record<HouseUpgradeId, HouseUpgradeMeta> = {
     name: "Solaranlage",
     cost: 950,
     woodCost: 0,
-    buildTicks: 14,
+    buildTicks: 260,
     rentBonus: 0.06,
     moodBonus: 0.05,
     powerGen: 4,
@@ -61,7 +64,7 @@ export const HOUSE_UPGRADES: Record<HouseUpgradeId, HouseUpgradeMeta> = {
     name: "Pavillon",
     cost: 900,
     woodCost: 5,
-    buildTicks: 15,
+    buildTicks: 300,
     rentBonus: 0.16,
     moodBonus: 0.14,
     powerGen: 0,
@@ -74,7 +77,7 @@ export const HOUSE_UPGRADES: Record<HouseUpgradeId, HouseUpgradeMeta> = {
     name: "Carport & Garage",
     cost: 800,
     woodCost: 4,
-    buildTicks: 12,
+    buildTicks: 240,
     rentBonus: 0.18,
     moodBonus: 0.08,
     powerGen: 0,
@@ -87,7 +90,7 @@ export const HOUSE_UPGRADES: Record<HouseUpgradeId, HouseUpgradeMeta> = {
     name: "Gewächshaus",
     cost: 850,
     woodCost: 3,
-    buildTicks: 14,
+    buildTicks: 280,
     rentBonus: 0.08,
     moodBonus: 0.10,
     powerGen: 0,
@@ -120,6 +123,9 @@ export interface ConstructionCompany {
   completed: number;
 }
 
+export type ConstructionJobStatus = "driving_to_site" | "building" | "returning";
+export type ConstructionSitePhase = 1 | 2 | 3;
+
 export interface ConstructionJob {
   id: number;
   companyCell: number;
@@ -129,6 +135,27 @@ export interface ConstructionJob {
   startedTick: number;
   totalTicks: number;
   progress: number;
+  /** 0.172: live van & site lifecycle; omitted in legacy saves (defaults to "building"). */
+  status?: ConstructionJobStatus;
+  /** Road cell indices from company to house (or house to company when returning). */
+  path?: number[];
+  /** Float step along path. */
+  pathStep?: number;
+  /** Road cell adjacent to house where the construction van parks during building. */
+  parkCell?: number;
+}
+
+export function constructionJobPhase(job: Pick<ConstructionJob, "progress" | "totalTicks">): ConstructionSitePhase {
+  const ratio = job.progress / Math.max(1, job.totalTicks);
+  if (ratio < 1 / 3) return 1;
+  if (ratio < 2 / 3) return 2;
+  return 3;
+}
+
+export function constructionPhaseLabel(phase: ConstructionSitePhase): string {
+  if (phase === 1) return "Phase 1/3 · Aushub & Fundament";
+  if (phase === 2) return "Phase 2/3 · Rohbau & Gerüst";
+  return "Phase 3/3 · Ausbau & Feinschliff";
 }
 
 export interface ConstructionState {
@@ -193,7 +220,20 @@ export function cloneConstruction(raw: unknown): ConstructionState | undefined {
       .map((j) => {
         const meta = HOUSE_UPGRADES[j.upgrade];
         const totalTicks = Math.max(1, num(j.totalTicks, meta.buildTicks) | 0);
-        return {
+        const status: ConstructionJobStatus =
+          j.status === "driving_to_site" || j.status === "building" || j.status === "returning"
+            ? j.status
+            : "building";
+        const path = Array.isArray(j.path)
+          ? j.path.slice(0, 512).filter((c): c is number => typeof c === "number" && Number.isInteger(c) && c >= 0)
+          : undefined;
+        const pathStep = path && path.length > 0
+          ? Math.max(0, Math.min(path.length - 1, num(j.pathStep, 0)))
+          : 0;
+        const parkCell = typeof j.parkCell === "number" && Number.isInteger(j.parkCell) && j.parkCell >= 0
+          ? j.parkCell
+          : (path && path.length > 0 && status !== "returning" ? path[path.length - 1] : undefined);
+        const out: ConstructionJob = {
           id: Math.max(1, num(j.id, 1) | 0),
           companyCell: Math.max(0, num(j.companyCell) | 0),
           houseCell: j.houseCell | 0,
@@ -202,7 +242,14 @@ export function cloneConstruction(raw: unknown): ConstructionState | undefined {
           startedTick: Math.max(0, num(j.startedTick) | 0),
           totalTicks,
           progress: Math.max(0, Math.min(totalTicks, num(j.progress))),
+          status,
         };
+        if (path && path.length > 0) {
+          out.path = path;
+          out.pathStep = pathStep;
+        }
+        if (parkCell !== undefined) out.parkCell = parkCell;
+        return out;
       })
     : [];
   return {
@@ -309,7 +356,11 @@ export function hasHouseUpgrade(city: CityState, cell: number, upgrade: HouseUpg
 export function houseJobsAt(city: CityState, cell: number): ConstructionJob[] {
   const state = city.progress?.construction;
   if (!state) return [];
-  return state.jobs.filter((j) => j.houseCell === cell);
+  return state.jobs.filter((j) => j.houseCell === cell && j.status !== "returning");
+}
+
+export function constructionVehicles(city: CityState): readonly ConstructionJob[] {
+  return city.progress?.construction?.jobs ?? [];
 }
 
 export function totalConstructionWorkers(city: CityState): number {
@@ -325,9 +376,11 @@ export function totalConstructionWorkers(city: CityState): number {
 export function activeConstructionJobsCount(city: CityState, companyCell?: number): number {
   const state = city.progress?.construction;
   if (!state) return 0;
-  if (companyCell === undefined) return state.jobs.length;
   let n = 0;
-  for (const j of state.jobs) if (j.companyCell === companyCell) n += 1;
+  for (const j of state.jobs) {
+    if (j.status === "returning") continue;
+    if (companyCell === undefined || j.companyCell === companyCell) n += 1;
+  }
   return n;
 }
 
@@ -353,7 +406,7 @@ export function constructionCapacity(city: CityState): ConstructionCapacitySumma
     const rec = state.companies.find((c) => c.cell === i);
     totalWorkers += rec?.workers ?? 0;
   }
-  const busyWorkers = state.jobs.length;
+  const busyWorkers = activeConstructionJobsCount(city);
   const freeWorkers = Math.max(0, totalWorkers - busyWorkers);
   const status: ConstructionCapacitySummary["status"] =
     companyCount === 0
@@ -487,7 +540,7 @@ export function applyHouseUpgradeCommand(
   if (existing.includes(upgrade)) {
     return { ok: false, reason: "owned", spent: 0, applied: [], rejected: [index] };
   }
-  if (state.jobs.some((j) => j.houseCell === index && j.upgrade === upgrade)) {
+  if (state.jobs.some((j) => j.houseCell === index && j.upgrade === upgrade && j.status !== "returning")) {
     return { ok: false, reason: "building", spent: 0, applied: [], rejected: [index] };
   }
   // Find a company with a free worker (prefer nearest to house).
@@ -527,6 +580,8 @@ export function applyHouseUpgradeCommand(
 
   const id = state.nextJobId++;
   const workerName = WORKER_NAMES[(chosen.cell * 3 + id) % WORKER_NAMES.length]!;
+  const route = findRoadPath(city, chosen.cell, index, 400);
+  const hasRoute = !!route && route.length > 0;
   state.jobs.push({
     id,
     companyCell: chosen.cell,
@@ -536,6 +591,10 @@ export function applyHouseUpgradeCommand(
     startedTick: city.tick,
     totalTicks: meta.buildTicks,
     progress: 0,
+    status: hasRoute ? "driving_to_site" : "building",
+    path: hasRoute ? route : undefined,
+    pathStep: 0,
+    parkCell: hasRoute ? route[route.length - 1] : undefined,
   });
   city.revision += 1;
   return { ok: true, spent: meta.cost, applied: [index], rejected: [] };
@@ -547,7 +606,19 @@ export function stepConstruction(city: CityState): void {
 
   const remaining: ConstructionJob[] = [];
   for (const job of state.jobs) {
-    // Drop job if house or company disappeared.
+    const status = job.status ?? "building";
+    if (status === "returning") {
+      if (city.services[job.companyCell] !== ServiceKind.Construction || !job.path || job.path.length <= 1) {
+        continue;
+      }
+      job.pathStep = (job.pathStep ?? 0) + CONSTRUCTION_VAN_CELLS_PER_TICK;
+      if (job.pathStep < job.path.length - 1) {
+        remaining.push(job);
+      }
+      continue;
+    }
+
+    // Drop active job if house or company disappeared.
     if (
       city.zones[job.houseCell] !== Zone.Residential ||
       city.levels[job.houseCell] <= 0 ||
@@ -555,6 +626,26 @@ export function stepConstruction(city: CityState): void {
     ) {
       continue;
     }
+
+    if (status === "driving_to_site") {
+      if (!job.path || job.path.length <= 1) {
+        job.status = "building";
+        job.pathStep = 0;
+        remaining.push(job);
+        continue;
+      }
+      job.pathStep = (job.pathStep ?? 0) + CONSTRUCTION_VAN_CELLS_PER_TICK;
+      if (job.pathStep >= job.path.length - 1) {
+        job.pathStep = job.path.length - 1;
+        job.parkCell = job.path[job.path.length - 1];
+        job.status = "building";
+        city.revision += 1;
+      }
+      remaining.push(job);
+      continue;
+    }
+
+    const phaseBefore = constructionJobPhase(job);
     job.progress = Math.min(job.totalTicks, job.progress + 1);
     if (job.progress >= job.totalTicks) {
       const list = state.upgrades[job.houseCell] ?? [];
@@ -565,7 +656,20 @@ export function stepConstruction(city: CityState): void {
       state.totalCompleted += 1;
       const comp = state.companies.find((c) => c.cell === job.companyCell);
       if (comp) comp.completed += 1;
+      city.revision += 1;
+
+      const returnPath =
+        job.path && job.path.length > 1
+          ? [...job.path].reverse()
+          : findRoadPath(city, job.houseCell, job.companyCell, 400);
+      if (returnPath && returnPath.length > 1) {
+        job.status = "returning";
+        job.path = returnPath;
+        job.pathStep = 0;
+        remaining.push(job);
+      }
     } else {
+      if (constructionJobPhase(job) !== phaseBefore) city.revision += 1;
       remaining.push(job);
     }
   }
@@ -590,7 +694,7 @@ export function constructionCompanyReport(city: CityState, cell: number): Constr
   if (city.services[cell] !== ServiceKind.Construction) return null;
   const state = constructionOf(city);
   const comp = state.companies.find((c) => c.cell === cell) ?? { cell, workers: 0, completed: 0 };
-  const jobs = state.jobs.filter((j) => j.companyCell === cell);
+  const jobs = state.jobs.filter((j) => j.companyCell === cell && j.status !== "returning");
   const busyWorkers = jobs.length;
   const freeWorkers = Math.max(0, comp.workers - busyWorkers);
   return {
