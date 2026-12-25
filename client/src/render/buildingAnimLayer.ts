@@ -13,6 +13,7 @@ import {
   type CityState,
 } from "../../../shared/src/index.ts";
 import { box, compose, type Part } from "./models.ts";
+import type { GfxLevel } from "./quality.ts";
 
 interface Spot {
   cell: number;
@@ -55,6 +56,16 @@ interface SmokeStack {
   z: number;
   phase: number;
   scale: number;
+  kind: "steam" | "smoke";
+}
+
+interface SailboatSpot {
+  x: number;
+  z: number;
+  radius: number;
+  speed: number;
+  phase: number;
+  color: number;
 }
 
 const MAX_WINDMILLS = 48;
@@ -68,6 +79,8 @@ const MAX_SMOKE_PUFFS = 120;
 const MAX_FOUNTAINS = 48;
 const MAX_BUOYS = 32;
 const MAX_SAWS = 32;
+const MAX_RUNWAY_LIGHTS = MAX_AIRPORTS * 24;
+const MAX_SAILBOATS = 14;
 const SEA_SURFACE_Y = -0.32;
 
 const CRANE_JIB_REACH = 4.65;
@@ -232,6 +245,33 @@ function buildBuoyGeo(): THREE.BufferGeometry {
   ]);
 }
 
+/** Orange-and-white striped airport windsock pivoting cleanly around mast top (0, 0, 0). */
+function buildWindsockGeo(): THREE.BufferGeometry {
+  return compose([
+    { shape: "cyl", x: 0.08, y: 0, z: 0, sx: 0.04, sy: 0.16, sz: 0.04, color: 0xd8dfe4, rz: Math.PI / 2 },
+    { shape: "cyl", x: 0.28, y: 0, z: 0, sx: 0.18, sy: 0.24, sz: 0.18, color: 0xe85a32, rz: Math.PI / 2 },
+    { shape: "cyl", x: 0.50, y: 0, z: 0, sx: 0.15, sy: 0.22, sz: 0.15, color: 0xf5f2ea, rz: Math.PI / 2 },
+    { shape: "cone", x: 0.72, y: 0, z: 0, sx: 0.13, sy: 0.28, sz: 0.13, color: 0xe85a32, rz: -Math.PI / 2 },
+  ]);
+}
+
+/** Charming miniature coastal sailboat / fishing cutter (single instanced draw call). */
+function buildSailboatGeo(): THREE.BufferGeometry {
+  return compose([
+    // Warm timber hull & deck
+    box(0, 0.14, 0, 0.78, 0.32, 1.85, 0x8b5a34),
+    box(0, 0.30, 0.08, 0.68, 0.08, 1.56, 0xd8bc92),
+    // White cabin coaming
+    box(0, 0.44, -0.22, 0.44, 0.24, 0.58, 0xf2ede0),
+    // Slender mast + boom
+    { shape: "cyl", x: 0, y: 1.28, z: 0.16, sx: 0.045, sy: 1.95, sz: 0.045, color: 0xc8a472 },
+    box(0, 0.68, -0.18, 0.04, 0.04, 0.78, 0xc8a472),
+    // Billowing white/cream mainsail & jib (subtly tinted per boat via instanceColor)
+    box(0.03, 1.38, -0.12, 0.06, 1.28, 0.66, 0xf8f4ea, { ry: 0.14 }),
+    box(-0.02, 1.22, 0.52, 0.05, 0.96, 0.44, 0xf2ece0, { ry: -0.12 }),
+  ]);
+}
+
 function makeInstanced(geo: THREE.BufferGeometry, mat: THREE.Material, count: number): THREE.InstancedMesh {
   const m = new THREE.InstancedMesh(geo, mat, count);
   m.count = 0;
@@ -260,7 +300,11 @@ export class BuildingAnimLayer {
   private readonly smoke: THREE.InstancedMesh;
   private readonly fountains: THREE.InstancedMesh;
   private readonly buoys: THREE.InstancedMesh;
+  private readonly buoyLights: THREE.InstancedMesh;
   private readonly sawBlades: THREE.InstancedMesh;
+  private readonly windsocks: THREE.InstancedMesh;
+  private readonly runwayLights: THREE.InstancedMesh;
+  private readonly sailboats: THREE.InstancedMesh;
 
   private farmSpots: Spot[] = [];
   private mineSpots: Spot[] = [];
@@ -274,6 +318,7 @@ export class BuildingAnimLayer {
   private buoySpots: BuoySpot[] = [];
   private towerSpots: Spot[] = [];
   private sawSpots: Spot[] = [];
+  private sailboatSpots: SailboatSpot[] = [];
   private city: CityState | null = null;
 
   private readonly dummy = new THREE.Object3D();
@@ -312,8 +357,12 @@ export class BuildingAnimLayer {
     this.smoke = makeInstanced(new THREE.SphereGeometry(0.42, 7, 6), smokeMat, MAX_SMOKE_PUFFS);
     this.fountains = makeInstanced(buildFountainJetGeo(), fountainMat, MAX_FOUNTAINS);
     this.buoys = makeInstanced(buildBuoyGeo(), flagMat, MAX_BUOYS);
+    this.buoyLights = makeInstanced(new THREE.SphereGeometry(0.19, 7, 5), beaconMat, MAX_BUOYS);
     const sawMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.28, metalness: 0.78 });
     this.sawBlades = makeInstanced(buildSawBladeGeo(), sawMat, MAX_SAWS);
+    this.windsocks = makeInstanced(buildWindsockGeo(), flagMat, MAX_AIRPORTS);
+    this.runwayLights = makeInstanced(new THREE.SphereGeometry(0.17, 6, 5), beaconMat, MAX_RUNWAY_LIGHTS);
+    this.sailboats = makeInstanced(buildSailboatGeo(), flagMat, MAX_SAILBOATS);
 
     scene.add(
       this.windmills,
@@ -329,7 +378,11 @@ export class BuildingAnimLayer {
       this.smoke,
       this.fountains,
       this.buoys,
+      this.buoyLights,
       this.sawBlades,
+      this.windsocks,
+      this.runwayLights,
+      this.sailboats,
     );
   }
 
@@ -347,6 +400,7 @@ export class BuildingAnimLayer {
     this.buoySpots = [];
     this.towerSpots = [];
     this.sawSpots = [];
+    this.sailboatSpots = [];
 
     const total = city.width * city.height;
     for (let i = 0; i < total; i += 1) {
@@ -365,22 +419,22 @@ export class BuildingAnimLayer {
       } else if (level > 0 && zone === Zone.Mine && this.mineSpots.length < MAX_MINES) {
         this.mineSpots.push({ cell: i, x: w.x, y: gy, z: w.z, phase });
         if (this.smokeStacks.length < 32) {
-          this.smokeStacks.push({ x: w.x - 3.1, y: gy + 7.1, z: w.z - 0.9, phase, scale: 1.0 });
+          this.smokeStacks.push({ x: w.x - 3.1, y: gy + 7.1, z: w.z - 0.9, phase, scale: 1.0, kind: "smoke" });
         }
       } else if (level > 0 && zone === Zone.Lumber) {
         if (this.sawSpots.length < MAX_SAWS) {
           this.sawSpots.push({ cell: i, x: w.x + 2.2, y: gy + 1.56, z: w.z - 0.9, phase });
         }
         if (this.smokeStacks.length < 32) {
-          this.smokeStacks.push({ x: w.x - 3.25, y: gy + 4.85, z: w.z - 1.95, phase, scale: 0.65 });
+          this.smokeStacks.push({ x: w.x - 3.25, y: gy + 4.85, z: w.z - 1.95, phase, scale: 0.65, kind: "smoke" });
         }
       } else if (level > 0 && zone === Zone.Industrial && this.smokeStacks.length < 32) {
         if (level <= 2) {
-          this.smokeStacks.push({ x: w.x + 1.9, y: gy + 6.85, z: w.z - 1.75, phase, scale: 0.72 });
+          this.smokeStacks.push({ x: w.x + 1.9, y: gy + 6.85, z: w.z - 1.75, phase, scale: 0.72, kind: "smoke" });
         } else if (level <= 4) {
-          this.smokeStacks.push({ x: w.x + 2.25, y: gy + 10.45, z: w.z - 2.35, phase, scale: 0.95 });
+          this.smokeStacks.push({ x: w.x + 2.25, y: gy + 10.45, z: w.z - 2.35, phase, scale: 0.95, kind: "smoke" });
         } else {
-          this.smokeStacks.push({ x: w.x - 3.1, y: gy + 12.15, z: w.z - 1.8, phase, scale: 1.15 });
+          this.smokeStacks.push({ x: w.x - 3.1, y: gy + 12.15, z: w.z - 1.8, phase, scale: 1.15, kind: "smoke" });
         }
       }
 
@@ -417,9 +471,9 @@ export class BuildingAnimLayer {
           }
         }
       } else if (service === ServiceKind.Power && this.smokeStacks.length < 32) {
-        this.smokeStacks.push({ x: w.x + 2.35, y: gy + 7.45, z: w.z - 1.35, phase, scale: 1.35 });
+        this.smokeStacks.push({ x: w.x + 2.35, y: gy + 7.45, z: w.z - 1.35, phase, scale: 1.35, kind: "steam" });
         if (this.smokeStacks.length < 32) {
-          this.smokeStacks.push({ x: w.x + 0.65, y: gy + 12.1, z: w.z - 2.2, phase: phase + 1.1, scale: 0.95 });
+          this.smokeStacks.push({ x: w.x + 0.65, y: gy + 12.1, z: w.z - 2.2, phase: phase + 1.1, scale: 0.95, kind: "smoke" });
         }
       } else if (service === ServiceKind.Park && this.fountainSpots.length < MAX_FOUNTAINS) {
         this.fountainSpots.push({ cell: i, x: w.x, y: gy, z: w.z, phase });
@@ -446,9 +500,62 @@ export class BuildingAnimLayer {
         this.towerSpots.push({ cell: i, x: w.x, y: gy + 34.15, z: w.z, phase });
       }
     }
+
+    // 0.189: Scenic coastal sailboats / fishing cutters safely anchored over open water near harbors & shoreline.
+    const sailColors = [0xffffff, 0xf8e7c4, 0xf4d2c6, 0xdbeaf4, 0xf5ecd8];
+    const isOpenWater = (cx: number, cy: number): boolean => {
+      if (cx < 2 || cy < 2 || cx >= city.width - 2 || cy >= city.height - 2) return false;
+      for (let dy = -1; dy <= 1; dy += 1) {
+        for (let dx = -1; dx <= 1; dx += 1) {
+          if (!isWater(city, (cy + dy) * city.width + (cx + dx))) return false;
+        }
+      }
+      return true;
+    };
+    const addSailboat = (cx: number, cy: number, seed: number) => {
+      if (this.sailboatSpots.length >= MAX_SAILBOATS || !isOpenWater(cx, cy)) return;
+      const bw = cellToWorld(city, cx, cy);
+      for (const existing of this.sailboatSpots) {
+        if (Math.hypot(existing.x - bw.x, existing.z - bw.z) < CELL_SIZE * 2.4) return;
+      }
+      this.sailboatSpots.push({
+        x: bw.x,
+        z: bw.z,
+        radius: 3.2 + (seed % 5) * 0.75,
+        speed: (seed % 2 === 0 ? 1 : -1) * (0.14 + (seed % 4) * 0.03),
+        phase: (seed % 628) / 100,
+        color: sailColors[seed % sailColors.length]!,
+      });
+    };
+    // Prefer waters offshore from harbors first
+    for (const h of this.harborSpots) {
+      const { x, y } = cellCoords(city, h.cell);
+      const dir = waterDir(city, x, y);
+      const perpX = -dir.dy;
+      const perpY = dir.dx;
+      addSailboat(x + dir.dx * 3 + perpX * 2, y + dir.dy * 3 + perpY * 2, h.cell * 3 + 1);
+      addSailboat(x + dir.dx * 4 - perpX * 2, y + dir.dy * 4 - perpY * 2, h.cell * 5 + 2);
+    }
+    // Fill remaining scenic spots along calm coastal waters (2..4 tiles offshore)
+    const stride = Math.max(3, Math.floor(total / 140));
+    for (let i = 0; i < total && this.sailboatSpots.length < MAX_SAILBOATS; i += stride) {
+      if (!isWater(city, i)) continue;
+      const { x, y } = cellCoords(city, i);
+      // Must be near the coast (within ~5 tiles of land) so boats stay visible around the island
+      let nearLand = false;
+      for (const [dx, dy] of [[4, 0], [-4, 0], [0, 4], [0, -4]] as const) {
+        const nx = x + dx;
+        const ny = y + dy;
+        if (nx >= 0 && ny >= 0 && nx < city.width && ny < city.height && !isWater(city, ny * city.width + nx)) {
+          nearLand = true;
+          break;
+        }
+      }
+      if (nearLand) addSailboat(x, y, i);
+    }
   }
 
-  paint(timeSec: number, nightAmt = 0): void {
+  paint(timeSec: number, nightAmt = 0, gfxLevel: GfxLevel = "high"): void {
     // 1. Farm windmills
     let n = 0;
     for (const s of this.farmSpots) {
@@ -539,18 +646,80 @@ export class BuildingAnimLayer {
       if (this.beacons.instanceColor) this.beacons.instanceColor.needsUpdate = true;
     }
 
-    // 4. Airport rotating radar dishes
+    // 4. Airport rotating radar dishes, fluttering windsocks & dusk/night runway approach lights
     n = 0;
+    let rn = 0;
+    const runwayLit = nightAmt > 0.12 && this.airportSpots.length > 0;
+    const runwayFade = Math.max(0, Math.min(1, (nightAmt - 0.12) * 1.65));
+    const rabbitStep = Math.floor(timeSec * 3.8) % 4;
     for (const s of this.airportSpots) {
       this.dummy.position.set(s.x + 2.85, s.y + 7.82, s.z + 3.15);
       this.dummy.rotation.set(0, timeSec * 1.15 + s.phase, 0);
       this.dummy.scale.setScalar(1);
       this.dummy.updateMatrix();
-      this.radars.setMatrixAt(n++, this.dummy.matrix);
+      this.radars.setMatrixAt(n, this.dummy.matrix);
+
+      // Animated striped windsock pivoting at mast top (-7.1, 2.48, -3.85)
+      const windYaw = 0.28 + Math.sin(timeSec * 0.95 + s.phase) * 0.34;
+      const flutter = Math.sin(timeSec * 6.4 + s.phase * 1.3) * 0.08;
+      this.dummy.position.set(s.x - 7.1, s.y + 2.48, s.z - 3.85);
+      this.dummy.rotation.set(flutter * 0.4, windYaw, -0.06 + flutter);
+      this.dummy.scale.setScalar(1);
+      this.dummy.updateMatrix();
+      this.windsocks.setMatrixAt(n, this.dummy.matrix);
+      n += 1;
+
+      if (runwayLit && rn + 24 <= MAX_RUNWAY_LIGHTS) {
+        const setLight = (lx: number, ly: number, lz: number, hex: number, sc: number, intensity: number) => {
+          this.dummy.position.set(s.x + lx, s.y + ly, s.z + lz);
+          this.dummy.rotation.set(0, 0, 0);
+          this.dummy.scale.setScalar(sc * (0.65 + runwayFade * 0.55));
+          this.dummy.updateMatrix();
+          this.runwayLights.setMatrixAt(rn, this.dummy.matrix);
+          this.runwayLights.setColorAt(rn, this.color.setHex(hex).multiplyScalar(intensity * runwayFade));
+          rn += 1;
+        };
+        // West ALSF sequenced approach lights ("rabbit" chase towards runway threshold)
+        const approachX = [-9.0, -8.3] as const;
+        for (let ai = 0; ai < 2; ai += 1) {
+          const flash = rabbitStep === ai ? 1.85 : 0.65;
+          const sc = rabbitStep === ai ? 1.25 : 0.82;
+          for (const az of [-0.9, 0.15, 1.2]) {
+            setLight(approachX[ai]!, 0.48, az, 0xfff3cc, sc, flash);
+          }
+        }
+        // Green threshold lights (west) — light up on step 2 of chase
+        const threshBoost = rabbitStep === 2 ? 1.55 : 0.95;
+        for (const tz of [-1.65, -0.45, 0.75, 1.95]) {
+          setLight(-7.55, 0.46, tz, 0x3ef080, 0.85, threshBoost);
+        }
+        // Warm amber runway edge lights (5 pairs along both sides)
+        for (let ei = 0; ei < 5; ei += 1) {
+          const ex = -5.6 + ei * 3.45;
+          const edgePulse = 0.88 + 0.14 * Math.sin(timeSec * 2.2 + ei * 0.9 + s.phase);
+          setLight(ex, 0.46, -2.52, 0xffd87a, 0.76, edgePulse);
+          setLight(ex, 0.46, 2.8, 0xffd87a, 0.76, edgePulse);
+        }
+        // Ruby-red runway end lights (east)
+        for (const tz of [-1.65, -0.45, 0.75, 1.95]) {
+          setLight(9.85, 0.46, tz, 0xff4838, 0.82, 1.05);
+        }
+      }
     }
     this.radars.count = n;
     this.radars.visible = n > 0;
-    if (n > 0) this.radars.instanceMatrix.needsUpdate = true;
+    this.windsocks.count = n;
+    this.windsocks.visible = n > 0;
+    if (n > 0) {
+      this.radars.instanceMatrix.needsUpdate = true;
+      this.windsocks.instanceMatrix.needsUpdate = true;
+    }
+    this.runwayLights.count = rn;
+    this.runwayLights.visible = rn > 0;
+    if (rn > 0) {
+      this.runwayLights.instanceMatrix.needsUpdate = true;
+      if (this.runwayLights.instanceColor) this.runwayLights.instanceColor.needsUpdate = true;
+    }
 
     // 5. Slewing Harbor Cranes + swinging cargo hooks
     n = 0;
@@ -628,27 +797,34 @@ export class BuildingAnimLayer {
       if (this.sirens.instanceColor) this.sirens.instanceColor.needsUpdate = true;
     }
 
-    // 8. Soft rising chimney smoke puffs (4 puffs per stack)
+    // 8. Soft rising chimney smoke & cooling-tower steam puffs (gfx-scaled, 0 per-frame allocations)
     let p = 0;
-    const puffsPerStack = 4;
     for (const st of this.smokeStacks) {
+      const puffsPerStack = gfxLevel === "low" ? (st.kind === "steam" ? 2 : 1) : gfxLevel === "medium" ? 3 : 4;
+      const isSteam = st.kind === "steam";
+      const speed = isSteam ? 0.24 : 0.29;
       for (let k = 0; k < puffsPerStack && p < MAX_SMOKE_PUFFS; k += 1) {
-        const life = ((timeSec * 0.28 + st.phase * 0.16 + k / puffsPerStack) % 1 + 1) % 1;
-        const rise = life * 4.2 * st.scale;
-        const driftX = Math.sin(timeSec * 0.6 + st.phase + k) * 0.28 + life * 1.35;
+        const life = ((timeSec * speed + st.phase * 0.16 + k / puffsPerStack) % 1 + 1) % 1;
+        const rise = life * (isSteam ? 5.1 : 4.2) * st.scale;
+        const driftX = Math.sin(timeSec * 0.6 + st.phase + k) * 0.28 + life * (isSteam ? 1.1 : 1.45);
         const driftZ = Math.cos(timeSec * 0.5 + st.phase + k) * 0.2 - life * 0.42;
         const envelope = Math.sin(life * Math.PI);
-        const rad = (0.32 + life * 0.62) * envelope * st.scale;
+        const rad = (isSteam ? 0.42 + life * 0.78 : 0.32 + life * 0.62) * envelope * st.scale;
         this.dummy.position.set(st.x + driftX, st.y + rise, st.z + driftZ);
         this.dummy.rotation.set(life * 1.4, life * 1.1 + st.phase, 0);
-        this.dummy.scale.set(rad, rad * 0.82, rad);
+        this.dummy.scale.set(rad, rad * (isSteam ? 0.92 : 0.82), rad);
         this.dummy.updateMatrix();
-        this.smoke.setMatrixAt(p++, this.dummy.matrix);
+        this.smoke.setMatrixAt(p, this.dummy.matrix);
+        this.smoke.setColorAt(p, this.color.setHex(isSteam ? 0xf8fafc : 0xd8d1c6));
+        p += 1;
       }
     }
     this.smoke.count = p;
     this.smoke.visible = p > 0;
-    if (p > 0) this.smoke.instanceMatrix.needsUpdate = true;
+    if (p > 0) {
+      this.smoke.instanceMatrix.needsUpdate = true;
+      if (this.smoke.instanceColor) this.smoke.instanceColor.needsUpdate = true;
+    }
     // 9. Stadtpark shimmering fountain plumes
     n = 0;
     for (const s of this.fountainSpots) {
@@ -664,8 +840,11 @@ export class BuildingAnimLayer {
     this.fountains.visible = n > 0;
     if (n > 0) this.fountains.instanceMatrix.needsUpdate = true;
 
-    // 10. Offshore bobbing harbor navigation buoys
+    // 10. Offshore bobbing harbor navigation buoys + dusk/night flashing channel beacons
     n = 0;
+    let bl = 0;
+    const buoyLit = nightAmt > 0.15;
+    const buoyFade = Math.max(0, Math.min(1, (nightAmt - 0.15) * 1.55));
     for (const b of this.buoySpots) {
       const bob = Math.sin(timeSec * 1.9 + b.phase) * 0.12;
       const pitch = Math.sin(timeSec * 1.45 + b.phase * 1.3) * 0.14;
@@ -675,8 +854,21 @@ export class BuildingAnimLayer {
       this.dummy.scale.setScalar(1);
       this.dummy.updateMatrix();
       this.buoys.setMatrixAt(n, this.dummy.matrix);
-      const blink = nightAmt > 0.25 ? 0.85 + 0.35 * Math.max(0, Math.sin(timeSec * 3.2 + b.phase)) : 1.0;
+      const blink = buoyLit ? 0.85 + 0.35 * Math.max(0, Math.sin(timeSec * 3.2 + b.phase)) : 1.0;
       this.buoys.setColorAt(n, this.color.setHex(b.color).multiplyScalar(blink));
+      if (buoyLit) {
+        const flash = Math.pow(Math.max(0, Math.sin(timeSec * 2.8 + b.phase)), 2);
+        const topX = b.x + Math.sin(roll) * 1.15;
+        const topZ = b.z + Math.sin(pitch) * 1.15;
+        this.dummy.position.set(topX, SEA_SURFACE_Y + bob + 1.18, topZ);
+        this.dummy.rotation.set(0, 0, 0);
+        this.dummy.scale.setScalar(0.7 + flash * 0.75 * buoyFade);
+        this.dummy.updateMatrix();
+        this.buoyLights.setMatrixAt(bl, this.dummy.matrix);
+        const beaconHex = b.color === 0xd84336 ? 0xff4e40 : 0x42f582;
+        this.buoyLights.setColorAt(bl, this.color.setHex(beaconHex).multiplyScalar((0.45 + flash * 1.35) * buoyFade));
+        bl += 1;
+      }
       n += 1;
     }
     this.buoys.count = n;
@@ -684,6 +876,12 @@ export class BuildingAnimLayer {
     if (n > 0) {
       this.buoys.instanceMatrix.needsUpdate = true;
       if (this.buoys.instanceColor) this.buoys.instanceColor.needsUpdate = true;
+    }
+    this.buoyLights.count = bl;
+    this.buoyLights.visible = bl > 0;
+    if (bl > 0) {
+      this.buoyLights.instanceMatrix.needsUpdate = true;
+      if (this.buoyLights.instanceColor) this.buoyLights.instanceColor.needsUpdate = true;
     }
 
     // 11. Spinning circular saw blades on lumber sawmills
@@ -699,9 +897,39 @@ export class BuildingAnimLayer {
     this.sawBlades.count = n;
     this.sawBlades.visible = n > 0;
     if (n > 0) this.sawBlades.instanceMatrix.needsUpdate = true;
+
+    // 12. Gently bobbing & tacking coastal sailboats / fishing cutters
+    const sailCap = gfxLevel === "low" ? 6 : gfxLevel === "medium" ? 10 : MAX_SAILBOATS;
+    let sn = 0;
+    for (let i = 0; i < this.sailboatSpots.length && sn < sailCap; i += 1) {
+      const sb = this.sailboatSpots[i]!;
+      const ang = timeSec * sb.speed + sb.phase;
+      const sx = sb.x + Math.cos(ang) * sb.radius;
+      const sz = sb.z + Math.sin(ang) * sb.radius * 0.72;
+      const vx = -Math.sin(ang) * sb.radius * sb.speed;
+      const vz = Math.cos(ang) * sb.radius * 0.72 * sb.speed;
+      const yaw = Math.atan2(vx, vz);
+      const bob = Math.sin(timeSec * 1.85 + sb.phase * 1.7) * 0.08;
+      const pitch = Math.sin(timeSec * 1.5 + sb.phase) * 0.06;
+      const heel = (sb.speed >= 0 ? 0.09 : -0.09) + Math.cos(timeSec * 1.35 + sb.phase * 1.2) * 0.06;
+      this.dummy.position.set(sx, SEA_SURFACE_Y + bob, sz);
+      this.dummy.rotation.set(pitch, yaw, heel);
+      this.dummy.scale.setScalar(1);
+      this.dummy.updateMatrix();
+      this.sailboats.setMatrixAt(sn, this.dummy.matrix);
+      this.sailboats.setColorAt(sn, this.color.setHex(sb.color));
+      sn += 1;
+    }
+    this.sailboats.count = sn;
+    this.sailboats.visible = sn > 0;
+    if (sn > 0) {
+      this.sailboats.instanceMatrix.needsUpdate = true;
+      if (this.sailboats.instanceColor) this.sailboats.instanceColor.needsUpdate = true;
+    }
   }
 
   dispose(): void {
+    const mats = new Set<THREE.Material>();
     for (const m of [
       this.windmills,
       this.mineWheels,
@@ -716,9 +944,15 @@ export class BuildingAnimLayer {
       this.smoke,
       this.fountains,
       this.buoys,
+      this.buoyLights,
+      this.sawBlades,
+      this.windsocks,
+      this.runwayLights,
+      this.sailboats,
     ]) {
       m.geometry.dispose();
-      (m.material as THREE.Material).dispose();
+      mats.add(m.material as THREE.Material);
     }
+    for (const mat of mats) mat.dispose();
   }
 }

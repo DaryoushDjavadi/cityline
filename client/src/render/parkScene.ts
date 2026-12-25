@@ -635,46 +635,58 @@ export class ParkScene {
     this.fountain = new THREE.Mesh(parkFountainGeometry(), this.material);
     this.fountain.castShadow = !this.low;
     this.fountain.visible = false;
-    const drops = this.low ? 18 : 36;
+    const drops = this.low ? 22 : 48;
     const pos = new Float32Array(drops * 3);
     const phase = new Float32Array(drops);
     const angle = new Float32Array(drops);
+    const tier = new Float32Array(drops);
     for (let i = 0; i < drops; i += 1) {
       pos[i * 3 + 1] = 1.5;
       phase[i] = i / drops;
       angle[i] = (i * 2.39996) % (Math.PI * 2);
+      // 0 = crisp tall center plume, 1 = wide graceful arcing outer ring
+      tier[i] = i % 3 === 0 ? 0 : 1;
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
     geo.setAttribute("phase", new THREE.BufferAttribute(phase, 1));
     geo.setAttribute("angle", new THREE.BufferAttribute(angle, 1));
+    geo.setAttribute("tier", new THREE.BufferAttribute(tier, 1));
     this.fountainSprayMat = new THREE.ShaderMaterial({
       transparent: true,
       depthWrite: false,
-      uniforms: { uTime: { value: 0 }, uScale: { value: 260 } },
+      uniforms: { uTime: { value: 0 }, uScale: { value: 260 }, uNight: { value: 0 } },
       vertexShader: `
         attribute float phase;
         attribute float angle;
+        attribute float tier;
         uniform float uTime;
         uniform float uScale;
         varying float vAlpha;
+        varying float vTier;
         void main() {
-          float t = fract(uTime * 0.62 + phase);
-          float r = t * 0.62;
-          float h = 1.25 * t - 1.35 * t * t;
+          float speed = mix(0.76, 0.58, tier);
+          float t = fract(uTime * speed + phase);
+          float r = t * mix(0.24, 0.78, tier);
+          float h = mix(1.65, 1.18, tier) * t - mix(1.78, 1.32, tier) * t * t;
           vec3 p = position + vec3(cos(angle) * r, h, sin(angle) * r);
           vec4 mv = modelViewMatrix * vec4(p, 1.0);
-          vAlpha = smoothstep(0.0, 0.08, t) * (1.0 - smoothstep(0.82, 1.0, t)) * 0.85;
-          gl_PointSize = 0.26 * uScale / max(1.0, -mv.z);
+          vAlpha = smoothstep(0.0, 0.08, t) * (1.0 - smoothstep(0.8, 1.0, t)) * mix(0.92, 0.82, tier);
+          vTier = tier;
+          gl_PointSize = mix(0.3, 0.24, tier) * uScale / max(1.0, -mv.z);
           gl_Position = projectionMatrix * mv;
         }`,
       fragmentShader: `
+        uniform float uNight;
         varying float vAlpha;
+        varying float vTier;
         void main() {
           float r = length(gl_PointCoord - 0.5) * 2.0;
-          float a = smoothstep(1.0, 0.25, r) * vAlpha;
+          float a = smoothstep(1.0, 0.22, r) * vAlpha;
           if (a < 0.02) discard;
-          gl_FragColor = vec4(0.84, 0.94, 1.0, a);
+          vec3 dayCol = mix(vec3(0.92, 0.98, 1.0), vec3(0.82, 0.94, 1.0), vTier);
+          vec3 nightCol = mix(vec3(0.76, 0.96, 1.0), vec3(1.0, 0.92, 0.72), vTier * 0.45);
+          gl_FragColor = vec4(mix(dayCol, nightCol, uNight * 0.85), a);
         }`,
     });
     this.fountainSpray = new THREE.Points(geo, this.fountainSprayMat);
@@ -739,8 +751,9 @@ export class ParkScene {
   /** 0.137: lanterns, stall glow, ride lights, steam and gate flags. */
   private readonly nightLights: ParkNightLights;
   private lastEntrance = -1;
-  /** 0.137: smoothed on-screen pose per visitor (no heading snaps at eye height, gentle avoidance). */
-  private readonly walkerVis = new Map<number, { x: number; z: number; h: number; turn: number; dist: number; speed: number }>();
+  /** 0.137 + 0.189: smoothed on-screen pose & post-ride joy window per visitor (zero per-frame allocs). */
+  private readonly walkerVis = new Map<number, { x: number; z: number; h: number; turn: number; dist: number; speed: number; joyUntil: number }>();
+  private readonly recentRiders = new Set<number>();
   private readonly entranceFlags: THREE.InstancedMesh;
   private entranceFlagAnchors: { x: number; y: number; z: number; phase: number; color: number }[] = [];
   private readonly avoidGrid = new Map<number, number[]>();
@@ -950,8 +963,8 @@ export class ParkScene {
     this.lastEntrance = park.entrance;
     this.placePlanters(park.entrance);
     this.placeRideSigns();
-    this.nightLights.setLayout(this.lightLayout(park.entrance));
     this.placeFountain(park.entrance);
+    this.nightLights.setLayout(this.lightLayout(park.entrance));
     this.curbs.count = curbs;
     this.curbs.instanceMatrix.needsUpdate = true;
     for (const [kind, mesh] of this.objects) {
@@ -1155,7 +1168,8 @@ export class ParkScene {
 
   /** 0.137: where lanterns, stall lights and ride bulbs go (from the occupancy grid). */
   private lightLayout(entrance: number): ParkLightLayout {
-    const layout: ParkLightLayout = { lanterns: [], stalls: [], entrance: null, rides: [], flats: this.flats.flatSpots(), stations: this.coasters.stationSpots() };
+    const fountain = this.fountain?.visible ? { x: this.fountain.position.x, z: this.fountain.position.z } : null;
+    const layout: ParkLightLayout = { lanterns: [], stalls: [], entrance: null, rides: [], flats: this.flats.flatSpots(), stations: this.coasters.stationSpots(), fountain };
     for (let tile = 0; tile < PARK_TILES; tile += 1) {
       const code = this.grid[tile];
       const { x, y } = parkXY(tile);
@@ -1891,7 +1905,10 @@ export class ParkScene {
     this.coasters.setNight(nightGlow);
     this.nightLights.update(this.time, nightGlow, this.height, this.renderer.getPixelRatio());
     this.stepRain(Math.min(dt, 0.1));
-    if (this.fountainSprayMat && this.fountainSpray?.visible) this.fountainSprayMat.uniforms.uTime.value = this.time;
+    if (this.fountainSprayMat && this.fountainSpray?.visible) {
+      this.fountainSprayMat.uniforms.uTime.value = this.time;
+      this.fountainSprayMat.uniforms.uNight.value = nightGlow;
+    }
     const focus = this.riding ? this.rideFocus : this.walking ? this.walkFocus.set(0, 0, -8).applyQuaternion(this.camera.quaternion).add(this.camera.position) : this.target;
     const night = nightAmount(climate.hour);
     const rainy = climate.weather === "rain";
@@ -1907,7 +1924,7 @@ export class ParkScene {
    * a gentle push away from neighbours and from the player in "Zu Fuß", watchers face the habitat
    * or ride, queues shuffle and look around, and passers-by glance at (or wave to) the player.
    */
-  private visPose(walker: Walker, dt: number, player: THREE.Vector3 | null): { x: number; z: number; heading: number; wave: boolean; turn: number; dist: number; speed: number } {
+  private visPose(walker: Walker, dt: number, player: THREE.Vector3 | null): { x: number; z: number; heading: number; wave: boolean; turn: number; dist: number; speed: number; joyUntil: number } {
     const raw = this.walkerWorld(walker);
     let tx = raw.x;
     let tz = raw.z;
@@ -1977,7 +1994,7 @@ export class ParkScene {
     }
     let vis = this.walkerVis.get(walker.id);
     if (!vis || Math.hypot(vis.x - tx, vis.z - tz) > 3) {
-      vis = { x: tx, z: tz, h: th, turn: 0, dist: 0, speed: 0 };
+      vis = { x: tx, z: tz, h: th, turn: 0, dist: 0, speed: 0, joyUntil: vis?.joyUntil ?? 0 };
       this.walkerVis.set(walker.id, vis);
     } else {
       const safeDt = Math.max(0.001, Math.min(0.1, dt));
@@ -2000,7 +2017,7 @@ export class ParkScene {
       const targetTurn = walker.state === "walk" && vis.speed > 0.25 ? Math.max(-0.14, Math.min(0.14, (stepH / safeDt) * 0.032)) : 0;
       vis.turn += (targetTurn - vis.turn) * (1 - Math.exp(-safeDt * 7));
     }
-    return { x: vis.x, z: vis.z, heading: vis.h, wave, turn: vis.turn, dist: vis.dist, speed: vis.speed };
+    return { x: vis.x, z: vis.z, heading: vis.h, wave, turn: vis.turn, dist: vis.dist, speed: vis.speed, joyUntil: vis.joyUntil };
   }
 
   /**
@@ -2042,9 +2059,19 @@ export class ParkScene {
     const alive = this.aliveScratch;
     alive.clear();
     for (const walker of this.crowd.walkers) {
-      if (walker.state === "gone" || walker.state === "ride") continue;
+      if (walker.state === "ride") {
+        this.recentRiders.add(walker.id);
+        continue;
+      }
+      if (walker.state === "gone") {
+        this.recentRiders.delete(walker.id);
+        continue;
+      }
       alive.add(walker.id);
       const vis = this.walkerVis.get(walker.id);
+      if (this.recentRiders.delete(walker.id) && vis) {
+        vis.joyUntil = this.time + 3.8;
+      }
       if (!vis) continue;
       const key = Math.floor((vis.x + 200) / 1.2) * 4096 + Math.floor((vis.z + 200) / 1.2);
       const list = this.avoidGrid.get(key);
@@ -2070,7 +2097,17 @@ export class ParkScene {
       const strollGlance = walker.state === "walk" ? Math.sin(this.time * 0.55 * glanceFreq + walker.id * 1.7) * 0.09 : 0;
       const lookSway = walker.state !== "walk" && walker.state !== "sit" ? Math.sin(this.time * glanceFreq + walker.id * 1.1) * 0.3 : strollGlance;
       const idleShift = walker.state !== "walk" && walker.state !== "sit" ? Math.sin(this.time * 1.65 + walker.id * 2.1) * 0.012 : 0;
-      const bob = (walker.state === "walk" && !externalPeopleAnimated() ? Math.abs(Math.sin(this.time * Math.PI * (5.1 + (wSeed % 9) * 0.1) + walker.id)) * 0.07 : 0) + idleShift;
+      const isHappyGuest = walker.mood === "happy" || (typeof walker.mood === "number" && walker.mood >= 70);
+      const nearFountain =
+        this.fountain?.visible === true &&
+        walker.state !== "sit" &&
+        Math.hypot(at.x - this.fountain.position.x, at.z - this.fountain.position.z) < 3.6;
+      const fountainJoy = nearFountain && isHappyGuest && ((this.time + walker.id * 2.3) % 8.5) < 1.5;
+      const celebrating = (at.joyUntil > this.time && walker.state !== "sit") || fountainJoy;
+      const joyHop = celebrating
+        ? Math.abs(Math.sin(this.time * (walker.state === "walk" ? 7.2 : 6.4) + walker.id)) * (walker.state === "walk" ? 0.065 : 0.11)
+        : 0;
+      const bob = (walker.state === "walk" && !externalPeopleAnimated() ? Math.abs(Math.sin(this.time * Math.PI * (5.1 + (wSeed % 9) * 0.1) + walker.id)) * 0.07 : 0) + idleShift + joyHop;
       // 0.159: RCT3 visitor balloon (souvenir buyers + a cheerful ~38% of park guests).
       const hasBalloon = walker.balloon !== undefined || walker.id % 3 === 1 || (isKid && walker.id % 2 === 0);
       if (hasBalloon && balloonCount < VISITOR_CAP) {
@@ -2121,7 +2158,10 @@ export class ParkScene {
         let phase = this.time * cycles + walker.id * 0.37;
         if (logical === "idle") {
           phase = this.time * 0.3 + walker.id * 0.37;
-          if (at.wave) {
+          if (celebrating) {
+            logical = isEnergetic || walker.id % 2 === 0 ? "jump" : "cheer";
+            phase = ((this.time * 1.15 + walker.id * 0.31) % 1.2) / 1.2;
+          } else if (at.wave) {
             logical = "cheer";
             phase = ((this.time + walker.id) % 9) / 1.6;
           } else if (walker.state === "queue" || walker.state === "look") {
