@@ -695,7 +695,7 @@ function dress(parts: Part[], o: { frontWin?: number[]; door?: { x: number; z: n
 const CATALOG: Record<string, { height: number; parts: Part[] }> = {
   tierpark: { height: 15.5, parts: tierparkParts() },
   logistics: { height: 5.4, parts: logisticsDepotParts() },
-  construction: { height: 5.4, parts: constructionCompanyParts() },
+  construction: { height: 6.4, parts: constructionCompanyParts() },
   tierparkSmall: { height: 5.2, parts: tierparkParts() },
   cottage: {
     height: 5.8,
@@ -1238,6 +1238,44 @@ const CATALOG: Record<string, { height: number; parts: Part[] }> = {
       box(-2.1, 6.52, 1.7, 1.75, 1.45, 0.22, 0xf8f9f7),
       box(-2.1, 6.52, 1.82, 0.36, 1.05, 0.1, 0xd23a2c),
       box(-2.1, 6.52, 1.82, 1.05, 0.36, 0.1, 0xd23a2c),
+      // ---- 0.178 detail pass ----
+      // Ward window frames, mullions & sills
+      ...[[-2.5, 1.75], [2.5, 1.75], [-2.5, 3.85], [2.5, 3.85]].flatMap(([wx, wy]): Part[] => [
+        box(wx, wy, 2.69, 1.62, 1.26, 0.05, 0xe4ecea),
+        box(wx, wy, 2.72, wx < 0 ? 1.45 : 1.45, 1.1, 0.05, WIN),
+        box(wx, wy, 2.75, 0.05, 1.1, 0.03, 0xe4ecea),
+        box(wx, wy - 0.66, 2.76, 1.74, 0.08, 0.16, 0xc7d6d2),
+      ]),
+      // Entrance: glass door mullion, handles, canopy edge stripe & sliding-door sign
+      box(0, 1.45, 2.79, 0.06, 1.85, 0.03, 0xdfe8e6),
+      box(-0.14, 1.4, 2.8, 0.04, 0.4, 0.03, 0xd8dde2),
+      box(0.14, 1.4, 2.8, 0.04, 0.4, 0.03, 0xd8dde2),
+      box(0, 2.74, 4.16, 3.2, 0.1, 0.04, 0xd23a2c),
+      box(0, 2.42, 3.35, 3.44, 0.06, 1.58, 0xc7d6d2),
+      // Roof parapet rim & HVAC louvers
+      box(0, 5.7, 2.8, 8.0, 0.16, 0.12, 0xe4ecea),
+      box(0, 5.7, -3.3, 8.0, 0.16, 0.12, 0xe4ecea),
+      box(-3.95, 5.7, -0.25, 0.12, 0.16, 6.2, 0xe4ecea),
+      box(3.95, 5.7, -0.25, 0.12, 0.16, 6.2, 0xe4ecea),
+      box(-2.6, 5.82, -1.24, 1.2, 0.36, 0.04, 0x7d888e),
+      ...[5.72, 5.82, 5.92].map((ly): Part => box(-2.6, ly, -1.21, 1.1, 0.03, 0.02, 0x5c676e)),
+      // Rooftop sign posts
+      box(-2.75, 5.95, 1.7, 0.08, 0.7, 0.08, 0x8a949a),
+      box(-1.45, 5.95, 1.7, 0.08, 0.7, 0.08, 0x8a949a),
+      // Rettungseinfahrt: red lane markings, bollards & ambulance bay sign
+      box(-1.9, 0.22, 3.7, 0.1, 0.02, 1.0, 0xd23a2c),
+      box(1.9, 0.22, 3.7, 0.1, 0.02, 1.0, 0xd23a2c),
+      ...[-1.9, 1.9].flatMap((bx): Part[] => [
+        { shape: "cyl", x: bx, y: 0.55, z: 4.05, sx: 0.09, sy: 0.7, sz: 0.09, color: 0xd8dde2 },
+        { shape: "cyl", x: bx, y: 0.78, z: 4.05, sx: 0.095, sy: 0.12, sz: 0.095, color: 0xd23a2c },
+      ]),
+      // Side wing: entrance ramp handrail & planter boxes
+      box(-3.3, 0.5, 3.35, 0.9, 0.36, 0.5, 0x9aa4aa),
+      box(-3.3, 0.78, 3.35, 0.8, 0.22, 0.4, 0x4e8242),
+      box(3.3, 0.5, 3.35, 0.9, 0.36, 0.5, 0x9aa4aa),
+      box(3.3, 0.78, 3.35, 0.8, 0.22, 0.4, 0x4e8242),
+      ball(-3.3, 0.98, 3.35, 0.12, 0xe66858),
+      ball(3.3, 0.98, 3.35, 0.12, 0xf0be4a),
     ], { floors: 2 }),
   },
   police: {
@@ -1274,6 +1312,44 @@ const CATALOG: Record<string, { height: number; parts: Part[] }> = {
       // Flagpole (animated flag in BuildingAnimLayer!)
       { shape: "cyl", x: -3.45, y: 2.85, z: 3.15, sx: 0.07, sy: 5.2, sz: 0.07, color: 0xe6e0d4 },
       { shape: "sphere", x: -3.45, y: 5.5, z: 3.15, sx: 0.13, sy: 0.13, sz: 0.13, color: 0xe2b15a },
+      // ---- 0.178 detail pass ----
+      // Framed front windows with mullions & sills
+      ...[-2.8, 1.45].flatMap((wx): Part[] => [
+        box(wx, 2.65, 2.89, 1.22, 1.52, 0.05, 0xe8e0cf),
+        box(wx, 2.65, 2.92, 1.05, 1.35, 0.05, WIN),
+        box(wx, 2.65, 2.95, 0.05, 1.35, 0.03, 0xe8e0cf),
+        box(wx, 2.65, 2.95, 1.05, 0.05, 0.03, 0xe8e0cf),
+        box(wx, 1.9, 2.96, 1.34, 0.1, 0.16, 0xd8d0be),
+      ]),
+      // Upper floor window row
+      ...[-2.8, -1.75, 0.45, 1.5].flatMap((wx): Part[] => [
+        box(wx, 3.95, 2.88, 0.78, 0.9, 0.05, 0xe8e0cf),
+        box(wx, 3.95, 2.91, 0.62, 0.74, 0.05, WIN),
+      ]),
+      // Door frame, transom & wall lanterns beside the entrance
+      box(-0.65, 1.48, 2.9, 1.62, 2.3, 0.06, 0xe8e0cf),
+      box(-0.65, 1.48, 2.93, 1.45, 2.15, 0.05, 0x1b2d42),
+      box(-0.65, 2.2, 2.96, 1.3, 0.4, 0.03, WIN),
+      ball(-1.75, 2.2, 3.0, 0.12, LAMP),
+      ball(0.45, 2.2, 3.0, 0.12, LAMP),
+      // Portico pediment cornice lines & column bases
+      box(-0.65, 4.78, 3.14, 3.0, 0.1, 0.7, 0xe8e0cf),
+      ...[-2.05, -1.15, -0.15, 0.75].map((cx): Part => box(cx, 0.62, 3.12, 0.44, 0.2, 0.44, 0xd8d0be)),
+      // Watchtower: string courses, framed window, corner trim
+      box(2.75, 4.9, -0.2, 2.42, 0.12, 2.86, 0xd8d0be),
+      box(2.75, 2.4, -0.2, 2.42, 0.12, 2.86, 0xd8d0be),
+      box(2.75, 5.75, 1.22, 1.52, 1.32, 0.05, 0xe8e0cf),
+      box(2.75, 5.75, 1.26, 1.35, 1.15, 0.05, WIN),
+      box(2.75, 5.75, 1.29, 0.05, 1.15, 0.03, 0xe8e0cf),
+      box(1.6, 3.75, 1.18, 0.12, 6.6, 0.1, 0xd8d0be),
+      box(3.9, 3.75, 1.18, 0.12, 6.6, 0.1, 0xd8d0be),
+      // Blue light bar housing rim on tower roof
+      box(2.75, 7.44, -0.2, 1.5, 0.08, 0.56, 0x1e3f64),
+      // Entrance steps side walls & front sign plate
+      box(-1.75, 0.36, 3.45, 0.24, 0.4, 0.7, 0x8a949e),
+      box(0.45, 0.36, 3.45, 0.24, 0.4, 0.7, 0x8a949e),
+      box(-3.45, 1.2, 3.3, 0.7, 0.5, 0.08, 0x1e3f64),
+      box(-3.45, 1.2, 3.35, 0.56, 0.36, 0.03, 0xe2b15a),
     ], { floors: 1 }),
   },
   fire: {
@@ -1310,6 +1386,52 @@ const CATALOG: Record<string, { height: number; parts: Part[] }> = {
       { shape: "cone", x: 3.15, y: 8.22, z: -0.55, sx: 1.38, sy: 0.9, sz: 1.38, color: 0x5d281f },
       // Roof beacon bar mount (pulsing blue lights in BuildingAnimLayer!)
       box(-0.55, 4.96, 1.65, 1.45, 0.22, 0.44, 0x2b323a),
+      // ---- 0.178 detail pass ----
+      // Flat roof parapet, stairwell housing & ventilation
+      box(-0.55, 4.98, -2.88, 7.1, 0.34, 0.18, 0xf2e4cc),
+      box(-3.98, 4.98, 0, 0.18, 0.34, 5.95, 0xf2e4cc),
+      box(2.88, 4.98, 0, 0.18, 0.34, 5.95, 0xf2e4cc),
+      box(-2.9, 5.05, -1.6, 1.5, 0.9, 1.4, 0xb03a2a),
+      box(-2.9, 5.54, -1.6, 1.66, 0.1, 1.56, 0x6e2a20),
+      box(-2.9, 5.1, -0.88, 0.6, 0.6, 0.05, 0x5c3c2a),
+      box(0.9, 4.98, -1.5, 1.1, 0.42, 0.9, 0x9aa3a8),
+      { shape: "cyl", x: 0.9, y: 5.26, z: -1.5, sx: 0.34, sy: 0.16, sz: 0.34, color: 0x6d777d },
+      // Bay door frames, panel grid & lintel sign band
+      ...[-2.15, 0.85].flatMap((dx): Part[] => [
+        box(dx - 1.1, 1.55, 3.0, 0.1, 2.45, 0.16, 0xf6efe2),
+        box(dx + 1.1, 1.55, 3.0, 0.1, 2.45, 0.16, 0xf6efe2),
+        box(dx, 2.78, 3.0, 2.3, 0.12, 0.16, 0xf6efe2),
+        box(dx, 1.75, 3.07, 0.05, 1.6, 0.03, 0xa8b2b8),
+        box(dx - 0.6, 1.75, 3.07, 0.05, 1.6, 0.03, 0xa8b2b8),
+        box(dx + 0.6, 1.75, 3.07, 0.05, 1.6, 0.03, 0xa8b2b8),
+      ]),
+      box(-0.65, 3.22, 3.1, 5.6, 0.34, 0.08, 0xf6efe2),
+      box(-0.65, 3.22, 3.15, 3.2, 0.16, 0.03, 0x9c3222),
+      // Upper windows: frames & sills
+      ...[-2.15, 0.85].flatMap((dx): Part[] => [
+        box(dx, 3.78, 2.97, 1.62, 1.04, 0.05, 0xf6efe2),
+        box(dx, 3.78, 3.0, 1.45, 0.88, 0.05, WIN),
+        box(dx, 3.78, 3.03, 0.05, 0.88, 0.03, 0xf6efe2),
+        box(dx, 3.2, 3.04, 1.74, 0.1, 0.16, 0xf2e4cc),
+      ]),
+      // Hose tower: corner pilasters, slit frames, gallery railing
+      box(2.28, 3.95, 0.32, 0.12, 7.1, 0.1, 0xf2e4cc),
+      box(4.02, 3.95, 0.32, 0.12, 7.1, 0.1, 0xf2e4cc),
+      box(4.06, 3.95, -0.55, 0.08, 7.1, 1.78, 0x8e2e20),
+      box(3.15, 7.86, -0.55, 2.24, 0.08, 2.24, 0x5d281f),
+      box(3.15, 7.98, 0.52, 2.1, 0.22, 0.06, 0xf2e4cc),
+      // Side personnel door & wall lantern
+      box(-3.7, 1.3, 2.97, 0.7, 1.8, 0.08, 0x5c3c2a),
+      box(-3.7, 2.28, 3.0, 0.86, 0.1, 0.1, 0xf6efe2),
+      ball(-3.7, 2.62, 3.08, 0.12, LAMP),
+      // Apron bay guide lines, hydrant & hose reel
+      box(-2.15, 0.19, 3.75, 0.1, 0.02, 0.9, 0xf2ead8),
+      box(0.85, 0.19, 3.75, 0.1, 0.02, 0.9, 0xf2ead8),
+      { shape: "cyl", x: 3.75, y: 0.52, z: 3.55, sx: 0.16, sy: 0.66, sz: 0.16, color: 0xc8352a },
+      { shape: "cyl", x: 3.75, y: 0.88, z: 3.55, sx: 0.2, sy: 0.1, sz: 0.2, color: 0xa82a20 },
+      box(3.75, 0.62, 3.55, 0.56, 0.12, 0.12, 0xc8352a),
+      { shape: "cyl", x: -4.0, y: 0.62, z: 3.3, sx: 0.34, sy: 0.22, sz: 0.34, color: 0xd8d2c4, rz: Math.PI / 2 },
+      { shape: "cyl", x: -4.0, y: 0.62, z: 3.3, sx: 0.22, sy: 0.26, sz: 0.22, color: 0xc8352a, rz: Math.PI / 2 },
     ], { floors: 1 }),
   },
   park: {
@@ -1623,7 +1745,7 @@ function lumberBaseParts(): Part[] {
     box(0.32, 1.62, 0.76, 0.22, 2.35, 0.22, 0x4e321d),
     box(-3.82, 1.62, -2.76, 0.22, 2.35, 0.22, 0x4e321d),
     box(0.32, 1.62, -2.76, 0.22, 2.35, 0.22, 0x4e321d),
-    ...pitch(0x3a5240, { x: -1.75, z: -1.0, width: 4.7, half: 1.98, wallTop: 2.75, eave: 0.38, angle: 0.46, ridgeColor: 0x2b3d30 }),
+    ...pitch(0x3a5240, { x: -1.75, z: -1.0, width: 4.7, half: 1.98, wallTop: 2.75, eave: 0.38, angle: 0.46, ridgeColor: 0x2b3d30, gableColor: 0x8a5a36, gableWidth: 4.02 }),
     box(-1.55, 1.26, 0.78, 0.92, 1.58, 0.12, 0x4d311d),
     box(-1.55, 2.1, 0.82, 1.12, 0.14, 0.16, 0x3b2415),
     box(-2.95, 1.65, 0.78, 0.82, 0.82, 0.12, WIN),
@@ -1660,6 +1782,57 @@ function lumberBaseParts(): Part[] {
     { shape: "cyl", x: 0.45, y: 0.56, z: 2.25, sx: 0.36, sy: 0.68, sz: 0.36, color: 0x6a472a },
     { shape: "cyl", x: 0.45, y: 0.91, z: 2.25, sx: 0.32, sy: 0.04, sz: 0.32, color: cutEnd },
     box(-0.35, 0.62, 2.85, 1.05, 0.74, 0.48, 0xc9a36a),
+    // ---- 0.178 detail pass: Blockhaus ----
+    // Stone plinth, log-end corners (Blockbau-Vorstöße) & framed windows with shutters
+    box(-1.75, 0.3, -1.0, 4.3, 0.18, 3.7, 0x7d766b),
+    ...[0.92, 1.56, 2.2].flatMap((ly): Part[] => [
+      box(-3.86, ly, 0.82, 0.3, 0.14, 0.3, 0xc9a36a),
+      box(0.36, ly, 0.82, 0.3, 0.14, 0.3, 0xc9a36a),
+      box(-3.86, ly, -2.82, 0.3, 0.14, 0.3, 0xc9a36a),
+      box(0.36, ly, -2.82, 0.3, 0.14, 0.3, 0xc9a36a),
+    ]),
+    box(-2.95, 1.65, 0.8, 1.02, 1.0, 0.06, 0xe8dcc2),
+    box(-2.95, 1.65, 0.83, 0.82, 0.82, 0.05, WIN),
+    box(-2.95, 1.65, 0.86, 0.05, 0.82, 0.03, 0xe8dcc2),
+    box(-2.95, 1.65, 0.86, 0.82, 0.05, 0.03, 0xe8dcc2),
+    box(-3.56, 1.65, 0.84, 0.2, 0.9, 0.05, 0x3f5a46),
+    box(-2.34, 1.65, 0.84, 0.2, 0.9, 0.05, 0x3f5a46),
+    box(-2.95, 1.1, 0.88, 1.1, 0.1, 0.16, 0x5a3b22),
+    box(-3.86, 1.65, -1.0, 0.06, 1.0, 1.34, 0xe8dcc2),
+    box(-3.9, 1.65, -1.0, 0.05, 0.82, 1.15, WIN),
+    // Door frame, threshold step & small porch canopy
+    box(-1.55, 1.26, 0.8, 1.12, 1.7, 0.06, 0x3b2415),
+    box(-1.55, 1.26, 0.83, 0.92, 1.58, 0.05, 0x5a3a22),
+    box(-1.55, 1.5, 0.86, 0.06, 1.1, 0.03, 0x3b2415),
+    box(-1.2, 1.2, 0.87, 0.08, 0.08, 0.04, 0x2a2a28),
+    box(-1.55, 0.32, 1.05, 1.3, 0.14, 0.5, 0x8d8478),
+    box(-1.55, 2.32, 1.12, 1.5, 0.1, 0.7, 0x3a5240, { rx: 0.25 }),
+    // Gable window & ridge finial, chimney cap bands
+    box(-1.75, 3.25, 0.98, 0.62, 0.5, 0.06, 0xe8dcc2),
+    box(-1.75, 3.25, 1.01, 0.46, 0.36, 0.04, WIN),
+    box(-3.25, 4.2, -1.95, 0.7, 0.1, 0.7, 0x5e5852),
+    // Firewood stack in the rack + axe in the chopping block
+    ...[-0.7, -0.4, -0.1, 0.2].flatMap((lx): Part[] => [
+      { shape: "cyl", x: lx, y: 0.48, z: 2.86, sx: 0.13, sy: 0.5, sz: 0.13, color: 0x7a5230, rx: Math.PI / 2 },
+      { shape: "cyl", x: lx, y: 0.48, z: 3.1, sx: 0.1, sy: 0.03, sz: 0.1, color: 0xebd1a0, rx: Math.PI / 2 },
+      { shape: "cyl", x: lx + 0.15, y: 0.72, z: 2.86, sx: 0.12, sy: 0.5, sz: 0.12, color: 0x86593a, rx: Math.PI / 2 },
+    ]),
+    box(0.45, 1.12, 2.25, 0.06, 0.42, 0.06, 0xa87a48, { rz: 0.35 }),
+    box(0.36, 1.3, 2.25, 0.22, 0.14, 0.05, 0x8d959a),
+    // Saw shed: rafters under the mono roof, braces, saw guard & log infeed rollers
+    box(0.65, 2.62, -0.9, 0.12, 0.12, 3.9, 0x6b4728),
+    box(3.75, 2.62, -0.9, 0.12, 0.12, 3.9, 0x6b4728),
+    box(2.2, 2.7, -2.75, 3.2, 0.1, 0.12, 0x6b4728),
+    box(2.2, 2.7, 0.95, 3.2, 0.1, 0.12, 0x6b4728),
+    box(0.65, 2.3, -2.5, 0.08, 0.6, 0.08, 0x5a3b22, { rx: 0.7 }),
+    box(3.75, 2.3, -2.5, 0.08, 0.6, 0.08, 0x5a3b22, { rx: 0.7 }),
+    box(2.2, 1.78, -0.9, 0.08, 0.5, 0.08, 0xd23a2c),
+    box(2.2, 2.02, -0.9, 0.5, 0.08, 0.3, 0xe2b15a),
+    ...[-2.3, -2.75, 0.5, 0.95].map((rz): Part => ({ shape: "cyl", x: 2.2, y: 1.46, z: rz, sx: 0.09, sy: 1.3, sz: 0.09, color: 0x8d959a, rz: Math.PI / 2 })),
+    // Extra log pile end-on at the right edge + bark chips
+    { shape: "cyl", x: 3.75, y: 0.52, z: 2.2, sx: 0.24, sy: 1.6, sz: 0.24, color: 0x6f4a2b, rx: Math.PI / 2 },
+    { shape: "cyl", x: 3.75, y: 0.52, z: 3.01, sx: 0.19, sy: 0.03, sz: 0.19, color: 0xebd1a0, rx: Math.PI / 2 },
+    { shape: "cyl", x: 4.15, y: 0.5, z: 2.6, sx: 0.22, sy: 1.5, sz: 0.22, color: 0x7e5533, rx: Math.PI / 2 },
   ];
 }
 
@@ -1671,6 +1844,19 @@ function lumberSawmillParts(): Part[] {
     box(2.2, 1.56, 2.55, 1.25, 0.28, 0.82, 0xe5c485),
     { shape: "cyl", x: 3.6, y: 4.25, z: -2.5, sx: 0.36, sy: 3.2, sz: 0.36, color: 0x8d4a35 },
     { shape: "cyl", x: 3.6, y: 5.88, z: -2.5, sx: 0.42, sy: 0.16, sz: 0.42, color: 0x45494d },
+    // 0.178: Spänesilo with hopper cone, legs, ladder & bands + ridge vent on the saw hall
+    { shape: "cyl", x: 4.0, y: 3.3, z: 1.25, sx: 0.62, sy: 2.2, sz: 0.62, color: 0xa9a196 },
+    { shape: "cyl", x: 4.0, y: 3.6, z: 1.25, sx: 0.66, sy: 0.1, sz: 0.66, color: 0x6e675e },
+    { shape: "cone", x: 4.0, y: 1.75, z: 1.25, sx: 0.62, sy: 0.9, sz: 0.62, color: 0x8d867c, rx: Math.PI },
+    { shape: "cone", x: 4.0, y: 4.62, z: 1.25, sx: 0.68, sy: 0.46, sz: 0.68, color: 0x5d564e },
+    box(3.5, 1.1, 0.8, 0.1, 1.7, 0.1, 0x4b555c),
+    box(4.5, 1.1, 0.8, 0.1, 1.7, 0.1, 0x4b555c),
+    box(3.5, 1.1, 1.7, 0.1, 1.7, 0.1, 0x4b555c),
+    box(4.5, 1.1, 1.7, 0.1, 1.7, 0.1, 0x4b555c),
+    box(4.0, 2.9, 1.9, 0.26, 3.0, 0.05, 0x5c5852),
+    ...[1.9, 2.5, 3.1, 3.7].map((ly): Part => box(4.0, ly, 1.93, 0.3, 0.04, 0.04, 0x5c5852)),
+    box(1.2, 3.95, -0.9, 0.7, 0.36, 0.7, 0x5e6a60),
+    box(1.2, 4.16, -0.9, 0.84, 0.08, 0.84, 0x3f4a44),
   ];
 }
 
@@ -1693,6 +1879,12 @@ function lumberTimberyardParts(): Part[] {
     box(3.1, 3.65, 3.35, 1.9, 0.24, 0.28, 0xc78930),
     // Extra bundled golden beams ready for delivery
     box(3.1, 1.72, 2.3, 1.35, 0.42, 0.95, 0xe4c486),
+    // 0.178: stacked board bundles with sticker strips on the rack
+    box(3.1, 2.2, 2.3, 1.3, 0.3, 0.9, 0xd9b676),
+    box(3.1, 2.4, 2.3, 1.34, 0.06, 0.94, 0x8a653f),
+    box(3.1, 2.62, 2.3, 1.2, 0.3, 0.86, 0xe8c98a),
+    box(2.4, 3.3, 3.35, 0.08, 0.5, 0.08, 0x4b555c, { rz: 0.6 }),
+    box(3.8, 3.3, 3.35, 0.08, 0.5, 0.08, 0x4b555c, { rz: -0.6 }),
   ];
 }
 
@@ -1722,7 +1914,7 @@ function mineBaseParts(): Part[] {
     // Timber sorting hall with pitched corrugated roof & warm lit windows (left-front)
     box(-2.35, 1.35, 1.75, 3.6, 2.3, 3.0, 0x8a7965),
     box(-2.35, 0.42, 1.75, 3.72, 0.55, 3.12, 0x5c554c),
-    ...pitch(0x4a5258, { x: -2.35, z: 1.75, width: 3.9, half: 1.62, wallTop: 2.52, eave: 0.22, angle: 0.46 }),
+    ...pitch(0x4a5258, { x: -2.35, z: 1.75, width: 3.9, half: 1.62, wallTop: 2.52, eave: 0.22, angle: 0.46, ridgeColor: 0x363d42, gableColor: 0x8a7965, gableWidth: 3.5 }),
     box(-2.35, 1.45, 3.27, 1.3, 0.65, 0.08, WIN),
     box(-0.53, 1.45, 1.75, 0.08, 0.65, 1.1, WIN),
     // Iron & coal ore mounds in the yard
@@ -1744,6 +1936,35 @@ function mineBaseParts(): Part[] {
   for (let i = 0; i < 8; i += 1) {
     parts.push(box(1.9, 0.24, -0.4 + i * 0.54, 1.18, 0.06, 0.14, timber));
   }
+  // ---- 0.178 detail pass ----
+  // Sorting hall: framed window with mullions, plank door, corner posts & roof vent
+  parts.push(
+    box(-2.35, 1.45, 3.28, 1.5, 0.84, 0.05, 0xe6dcc8),
+    box(-2.35, 1.45, 3.31, 1.3, 0.65, 0.04, WIN),
+    box(-2.35, 1.45, 3.34, 0.06, 0.65, 0.03, 0xe6dcc8),
+    box(-2.35, 1.45, 3.34, 1.3, 0.06, 0.03, 0xe6dcc8),
+    box(-2.35, 1.06, 3.34, 1.6, 0.08, 0.14, 0x6b5d4c),
+    box(-0.55, 1.45, 1.75, 0.05, 0.84, 1.3, 0xe6dcc8),
+    box(-4.1, 1.35, 3.2, 0.16, 2.3, 0.16, timber),
+    box(-0.6, 1.35, 3.2, 0.16, 2.3, 0.16, timber),
+    box(-3.75, 1.2, 3.27, 0.7, 1.5, 0.06, 0x4e3420),
+    box(-3.75, 1.2, 3.3, 0.05, 1.5, 0.03, 0x36241a),
+    box(-2.35, 3.5, 1.75, 0.6, 0.3, 0.6, 0x5d666c),
+    // Mine portal: plank lining & warning plate
+    box(1.9, 1.1, -0.68, 1.85, 1.9, 0.04, 0x1a1613),
+    box(1.9, 2.3, -0.52, 0.5, 0.3, 0.04, 0xe2b15a),
+    // Headframe: diagonal cross braces & ladder
+    box(2.6, 3.9, -1.72, 1.6, 0.1, 0.1, steel, { rz: 0.75 }),
+    box(2.6, 3.9, -1.72, 1.6, 0.1, 0.1, steel, { rz: -0.75 }),
+    box(2.6, 1.5, -1.74, 1.8, 0.1, 0.1, steel, { rz: 0.7 }),
+    box(2.6, 1.5, -1.74, 1.8, 0.1, 0.1, steel, { rz: -0.7 }),
+    box(3.5, 2.8, -2.4, 0.05, 5.0, 0.3, 0x6b747c),
+    // Rock debris & timber props by the quarry face
+    box(-0.2, 0.42, -3.6, 1.2, 0.4, 0.5, 0x6f675d),
+    box(0.6, 0.36, -3.8, 0.6, 0.28, 0.4, 0x5e564d),
+    { shape: "cyl", x: -3.55, y: 0.42, z: -3.3, sx: 0.14, sy: 1.7, sz: 0.14, color: timber, rz: Math.PI / 2 },
+    { shape: "cyl", x: -3.55, y: 0.68, z: -3.05, sx: 0.13, sy: 1.7, sz: 0.13, color: 0x7d5533, rz: Math.PI / 2 },
+  );
   return parts;
 }
 
@@ -1755,6 +1976,13 @@ function mineShaftParts(): Part[] {
     // Extra ore hopper beside rails
     box(3.45, 1.25, 1.6, 1.3, 1.8, 1.6, 0x5c646c),
     box(3.45, 2.25, 1.6, 1.5, 0.22, 1.8, 0x3f464d),
+    // 0.178: Förderband from hopper toward the sorting hall + legs
+    box(1.2, 1.25, 3.75, 3.6, 0.1, 0.5, 0x2f3338, { rz: 0.18 }),
+    box(1.2, 1.34, 3.52, 3.6, 0.16, 0.06, 0xc9a24a, { rz: 0.18 }),
+    box(1.2, 1.34, 3.98, 3.6, 0.16, 0.06, 0xc9a24a, { rz: 0.18 }),
+    box(-0.3, 0.62, 3.75, 0.1, 0.8, 0.1, 0x525b63),
+    box(2.6, 0.95, 3.75, 0.1, 1.4, 0.1, 0x525b63),
+    box(3.45, 1.0, 2.45, 0.5, 0.4, 0.3, 0x3f464d),
   ];
 }
 
@@ -1767,15 +1995,45 @@ function mineFurnaceParts(): Part[] {
     { shape: "cyl", x: -3.1, y: 6.85, z: -0.9, sx: 0.5, sy: 0.22, sz: 0.5, color: 0x36241f },
     // Glowing molten furnace hearth
     box(-3.1, 0.95, 0.3, 1.15, 0.95, 0.24, 0xf28735),
+    // 0.178: iron bands, tuyere pipes, tapping spout & glowing slag runner
+    box(-3.1, 1.6, -0.9, 2.36, 0.12, 2.36, 0x3a3d40),
+    box(-3.1, 2.8, -0.9, 2.36, 0.12, 2.36, 0x3a3d40),
+    { shape: "cyl", x: -3.1, y: 4.0, z: -0.9, sx: 0.62, sy: 0.3, sz: 0.62, color: 0x4a3028 },
+    { shape: "cyl", x: -1.85, y: 1.3, z: -0.9, sx: 0.12, sy: 1.4, sz: 0.12, color: 0x5c646c, rz: Math.PI / 2 },
+    { shape: "cyl", x: -1.2, y: 2.3, z: -0.9, sx: 0.12, sy: 2.2, sz: 0.12, color: 0x5c646c },
+    { shape: "cyl", x: -1.2, y: 3.35, z: -0.2, sx: 0.12, sy: 1.5, sz: 0.12, color: 0x5c646c, rx: Math.PI / 2 },
+    box(-3.1, 0.5, 0.62, 0.5, 0.16, 0.6, 0x3a3028),
+    box(-3.1, 0.42, 1.2, 0.36, 0.08, 0.8, 0xff9a3c),
+    box(-3.1, 0.36, 1.75, 0.7, 0.2, 0.5, 0x4a4038),
+    box(-3.1, 0.46, 1.75, 0.5, 0.06, 0.36, 0xe8702a),
+    // Charging ramp to the furnace top
+    box(-3.1, 2.0, -2.45, 0.9, 0.12, 1.6, 0x525b63, { rx: -0.62 }),
+    box(-3.62, 1.9, -2.45, 0.08, 0.3, 1.6, 0xc9a24a, { rx: -0.62 }),
+    box(-2.58, 1.9, -2.45, 0.08, 0.3, 1.6, 0xc9a24a, { rx: -0.62 }),
   ];
 }
 
 function mineFoundryParts(): Part[] {
   return [
     box(-2.8, 1.55, 2.2, 2.9, 2.6, 2.2, 0x4c5863),
-    ...pitch(0x36404a, { x: -2.8, z: 2.2, width: 3.1, half: 1.2, wallTop: 2.85, eave: 0.18, angle: 0.42 }),
+    ...pitch(0x36404a, { x: -2.8, z: 2.2, width: 3.1, half: 1.2, wallTop: 2.85, eave: 0.18, angle: 0.42, ridgeColor: 0x283038, gableColor: 0x4c5863, gableWidth: 2.8 }),
     box(-3.6, 2.2, 3.32, 0.55, 0.8, 0.1, WIN),
     box(-2.0, 2.2, 3.32, 0.55, 0.8, 0.1, WIN),
+    // 0.178: foundry plinth, pilasters, framed windows, sliding door, roof monitor & ingot stack
+    box(-2.8, 0.4, 2.2, 3.0, 0.32, 2.3, 0x6e655c),
+    box(-4.2, 1.55, 3.26, 0.16, 2.6, 0.16, 0x39434c),
+    box(-1.4, 1.55, 3.26, 0.16, 2.6, 0.16, 0x39434c),
+    box(-3.6, 2.2, 3.34, 0.7, 0.96, 0.05, 0xd8d2c4),
+    box(-2.0, 2.2, 3.34, 0.7, 0.96, 0.05, 0xd8d2c4),
+    box(-3.6, 2.2, 3.38, 0.05, 0.8, 0.03, 0xd8d2c4),
+    box(-2.0, 2.2, 3.38, 0.05, 0.8, 0.03, 0xd8d2c4),
+    box(-2.8, 1.2, 3.32, 0.95, 1.7, 0.08, 0x2f373e),
+    box(-2.8, 1.2, 3.37, 0.06, 1.7, 0.03, 0x6b747c),
+    box(-2.8, 3.55, 2.2, 1.6, 0.5, 0.9, 0x424d56),
+    box(-2.8, 3.58, 2.67, 1.4, 0.3, 0.05, WIN),
+    box(-0.95, 0.42, 3.5, 0.7, 0.18, 0.3, 0x8a9096),
+    box(-0.95, 0.6, 3.5, 0.66, 0.18, 0.28, 0x9aa0a6),
+    box(-0.95, 0.78, 3.5, 0.62, 0.18, 0.26, 0x8a9096),
   ];
 }
 
@@ -1795,7 +2053,7 @@ function barnAndSiloParts(): Part[] {
     box(-4.22, 1.55, -3.68, 0.16, 2.7, 0.16, trim),
     box(0.12, 1.55, -3.68, 0.16, 2.7, 0.16, trim),
     // Proper two-sided pitched gable roof + cupola
-    ...pitch(roof, { x: -2.05, z: -2.0, width: 4.75, half: 1.85, wallTop: 2.9, eave: 0.25, angle: 0.56 }),
+    ...pitch(roof, { x: -2.05, z: -2.0, width: 4.75, half: 1.85, wallTop: 2.9, eave: 0.25, angle: 0.56, ridgeColor: 0x46342c, gableColor: barnRed, gableWidth: 4.3 }),
     box(-2.05, 4.18, -2.0, 0.82, 0.55, 0.82, trim),
     { shape: "cone", x: -2.05, y: 4.72, z: -2.0, sx: 0.68, sy: 0.58, sz: 0.68, color: 0x265441 },
     // Cross-braced wooden barn double doors facing +Z
@@ -1823,6 +2081,40 @@ function barnAndSiloParts(): Part[] {
     box(3.35, 4.18, -2.15, 0.62, 0.56, 0.68, 0xf2e8cf),
     // Tail vane on rear of windmill
     box(3.35, 4.22, -2.85, 0.08, 0.55, 0.9, barnRed),
+    // ---- 0.178 detail pass: Fachwerk barn ----
+    // Timber framing on the front (+z) and both gable sides, diagonal braces
+    box(-2.05, 2.78, -0.28, 4.3, 0.14, 0.08, trim),
+    box(-2.05, 1.95, -0.28, 4.3, 0.1, 0.07, trim),
+    box(-3.15, 1.55, -0.28, 0.12, 2.6, 0.07, trim),
+    box(-0.95, 1.55, -0.28, 0.12, 2.6, 0.07, trim),
+    box(-3.68, 1.2, -0.27, 0.9, 0.09, 0.06, trim, { rz: 0.75 }),
+    box(-0.42, 1.2, -0.27, 0.9, 0.09, 0.06, trim, { rz: -0.75 }),
+    box(-4.27, 2.78, -2.0, 0.08, 0.12, 3.3, trim),
+    box(0.17, 2.78, -2.0, 0.08, 0.12, 3.3, trim),
+    box(-4.27, 1.55, -3.1, 0.07, 2.6, 0.1, trim),
+    box(0.17, 1.55, -0.95, 0.07, 2.6, 0.1, trim),
+    // Front gable: loft hatch with hoist beam & pulley, hay peeking out
+    box(-2.05, 3.32, -0.2, 0.9, 0.72, 0.08, wood),
+    box(-2.05, 3.32, -0.15, 0.7, 0.54, 0.04, 0x3b2a1c),
+    box(-2.05, 3.78, 0.1, 0.16, 0.14, 0.7, wood),
+    { shape: "cyl", x: -2.05, y: 3.62, z: 0.4, sx: 0.08, sy: 0.06, sz: 0.08, color: 0x3b4046, rz: Math.PI / 2 },
+    box(-2.05, 3.2, -0.13, 0.5, 0.22, 0.04, 0xe2c060),
+    // Barn door diagonal braces & hinges
+    box(-2.42, 1.05, -0.2, 0.08, 1.5, 0.04, trim, { rz: 0.42 }),
+    box(-1.68, 1.05, -0.2, 0.08, 1.5, 0.04, trim, { rz: -0.42 }),
+    box(-2.8, 1.55, -0.19, 0.18, 0.08, 0.04, 0x2e2a26),
+    box(-1.3, 1.55, -0.19, 0.18, 0.08, 0.04, 0x2e2a26),
+    box(-2.05, 0.26, 0.05, 1.9, 0.1, 0.5, 0x8d8478),
+    // Silo: ladder rungs, roof ribs & fill pipe
+    ...[0.9, 1.4, 1.9, 2.4, 2.9, 3.4].map((ly): Part => box(1.45, ly, -1.2, 0.3, 0.05, 0.05, 0x6e6a64)),
+    box(1.31, 2.15, -1.2, 0.05, 3.2, 0.05, 0x5c5852),
+    box(1.59, 2.15, -1.2, 0.05, 3.2, 0.05, 0x5c5852),
+    { shape: "cyl", x: 1.45, y: 4.62, z: -2.2, sx: 0.1, sy: 0.3, sz: 0.1, color: 0x5c5852 },
+    { shape: "cyl", x: 2.3, y: 2.0, z: -2.9, sx: 0.1, sy: 3.4, sz: 0.1, color: 0x7c848a },
+    { shape: "cyl", x: 1.95, y: 3.75, z: -2.9, sx: 0.1, sy: 0.8, sz: 0.1, color: 0x7c848a, rz: Math.PI / 2 },
+    // Windmill: cross bracing between legs
+    box(3.35, 1.5, -1.78, 0.8, 0.07, 0.07, wood, { rz: 0.7 }),
+    box(3.35, 1.5, -2.52, 0.8, 0.07, 0.07, wood, { rz: -0.7 }),
   ];
 }
 
@@ -1855,6 +2147,26 @@ function farmWheatParts(): Part[] {
   for (let x = -4.2; x <= 4.21; x += 1.4) {
     parts.push(box(x, 0.5, 4.12, 0.12, 0.76, 0.12, 0x734e2e));
   }
+  // 0.178: green tractor parked by the barn + square straw bales
+  parts.push(
+    box(0.55, 0.62, -0.05, 1.25, 0.5, 0.72, 0x3f7a3a),
+    box(0.15, 0.98, -0.05, 0.5, 0.3, 0.62, 0x356a32),
+    box(1.0, 1.12, -0.05, 0.62, 0.62, 0.66, 0x3f7a3a),
+    box(1.0, 1.2, 0.29, 0.5, 0.42, 0.04, WIN),
+    box(1.0, 1.2, -0.39, 0.5, 0.42, 0.04, WIN),
+    box(1.0, 1.48, -0.05, 0.76, 0.08, 0.8, 0x2d5528),
+    { shape: "cyl", x: 0.78, y: 1.25, z: 0.2, sx: 0.05, sy: 0.5, sz: 0.05, color: 0x3a3d40 },
+    { shape: "cyl", x: 0.05, y: 0.42, z: 0.36, sx: 0.22, sy: 0.14, sz: 0.22, color: 0x26282a, rx: Math.PI / 2 },
+    { shape: "cyl", x: 0.05, y: 0.42, z: -0.46, sx: 0.22, sy: 0.14, sz: 0.22, color: 0x26282a, rx: Math.PI / 2 },
+    { shape: "cyl", x: 1.05, y: 0.58, z: 0.4, sx: 0.4, sy: 0.2, sz: 0.4, color: 0x26282a, rx: Math.PI / 2 },
+    { shape: "cyl", x: 1.05, y: 0.58, z: -0.5, sx: 0.4, sy: 0.2, sz: 0.4, color: 0x26282a, rx: Math.PI / 2 },
+    { shape: "cyl", x: 1.05, y: 0.58, z: 0.51, sx: 0.18, sy: 0.03, sz: 0.18, color: 0xd8c26a, rx: Math.PI / 2 },
+    { shape: "cyl", x: 1.05, y: 0.58, z: -0.61, sx: 0.18, sy: 0.03, sz: 0.18, color: 0xd8c26a, rx: Math.PI / 2 },
+    box(3.3, 0.46, 3.55, 0.8, 0.5, 0.55, 0xd9b350),
+    box(3.3, 0.46, 3.55, 0.82, 0.08, 0.57, 0xb8923c),
+    box(2.45, 0.46, 3.6, 0.8, 0.5, 0.55, 0xe2c060),
+    box(2.9, 0.94, 3.57, 0.8, 0.46, 0.55, 0xd2ad4c),
+  );
   return parts;
 }
 
@@ -1881,6 +2193,18 @@ function farmHerdParts(): Part[] {
     { shape: "sphere", x: 2.6, y: 0.42, z: 2.8, sx: 0.33, sy: 0.31, sz: 0.42, color: 0xf2ede2 },
     ...barnAndSiloParts(),
   ];
+  // 0.178: paddock posts, second rail & hay feeder
+  for (const [px, pz] of [[-4.0, -0.15], [-4.0, 1.9], [-4.0, 3.95], [0.05, -0.15], [0.05, 1.9], [0.05, 3.95], [-2.0, -0.15], [-2.0, 3.95]] as const) {
+    parts.push(box(px, 0.56, pz, 0.16, 0.9, 0.16, 0x6e4c2c));
+  }
+  parts.push(
+    box(-4.0, 0.82, 1.9, 0.08, 0.08, 4.1, 0x9a7044),
+    box(0.05, 0.82, 1.9, 0.08, 0.08, 4.1, 0x9a7044),
+    box(-2.0, 0.82, -0.15, 4.1, 0.08, 0.08, 0x9a7044),
+    box(-2.0, 0.82, 3.95, 4.1, 0.08, 0.08, 0x9a7044),
+    box(-3.3, 0.42, 0.6, 0.9, 0.42, 0.6, 0x7d5a36),
+    box(-3.3, 0.66, 0.6, 0.76, 0.16, 0.48, 0xe2c060),
+  );
   return parts;
 }
 
@@ -1899,6 +2223,13 @@ function farmSiloParts(): Part[] {
     { shape: "cyl", x: 3.55, y: 2.7, z: 0.1, sx: 1.08, sy: 4.8, sz: 1.08, color: 0xdfd1b2 },
     { shape: "sphere", x: 3.55, y: 5.1, z: 0.1, sx: 1.12, sy: 0.76, sz: 1.12, color: 0x4c6e5d },
     box(3.55, 0.35, 0.1, 1.45, 0.35, 1.45, 0x6e6258),
+    // 0.178: ladder, bands & cap vent
+    box(3.42, 2.7, 1.2, 0.05, 4.6, 0.05, 0x5c5852),
+    box(3.68, 2.7, 1.2, 0.05, 4.6, 0.05, 0x5c5852),
+    ...[1.0, 1.7, 2.4, 3.1, 3.8, 4.5].map((ly): Part => box(3.55, ly, 1.22, 0.3, 0.05, 0.04, 0x6e6a64)),
+    { shape: "cyl", x: 3.55, y: 1.6, z: 0.1, sx: 1.11, sy: 0.08, sz: 1.11, color: 0x8a7e68 },
+    { shape: "cyl", x: 3.55, y: 3.6, z: 0.1, sx: 1.11, sy: 0.08, sz: 1.11, color: 0x8a7e68 },
+    { shape: "cyl", x: 3.55, y: 5.9, z: 0.1, sx: 0.12, sy: 0.26, sz: 0.12, color: 0x3d584a },
   ];
 }
 
@@ -1928,58 +2259,218 @@ export function modelForService(kind: number): { key: string; height: number } |
 }
 
 
-/** 0.168: Baufirma — Bauhof mit Bauwagen/Büro, gelbem Mini-Bagger, Baustoff-Stapeln & Absperrbaken. */
+/** 0.178: Baufirma — Büro-/Werkstattgebäude mit Satteldach, überdachtes Materiallager, Baukran, Bauzaun, Mulde & Bagger. */
 function constructionCompanyParts(): Part[] {
-  return [
-    // Gravel & concrete construction yard pad
+  const yellow = 0xe6b02e;
+  const black = 0x2b2b2a;
+  const cream = 0xf1e6cf;
+  const green = 0x2c5542;
+  const timber = 0x7a5430;
+  const parts: Part[] = [
+    // Gravel & concrete construction yard pad with compacted drive lane
     box(0, 0.12, 0, 9.2, 0.24, 9.0, 0x827b70),
     box(0, 0.25, 0, 8.6, 0.04, 8.4, 0x938c7f),
-    // Site office container / Bauwagen (rear-left)
-    box(-1.85, 1.38, -1.9, 4.4, 2.24, 2.8, 0xf2ead8),
-    box(-1.85, 2.58, -1.9, 4.65, 0.26, 3.05, 0x224a38),
-    // Signal-red construction stripe & roof sign
-    box(-1.85, 2.18, -0.47, 4.42, 0.26, 0.08, 0xc83e2b),
-    box(-1.85, 2.98, -1.9, 2.6, 0.52, 0.18, 0xe8b532),
-    // Office windows & door
-    box(-2.85, 1.48, -0.48, 1.25, 0.85, 0.08, 0x5c89a8),
-    box(-0.95, 1.22, -0.48, 0.88, 1.65, 0.08, 0x4b555c),
-    // Yellow mini-excavator (center-right)
-    // Rubber tracks
-    box(1.9, 0.42, -0.65, 1.15, 0.34, 2.15, 0x2f3338),
-    box(1.15, 0.42, -0.65, 0.28, 0.38, 2.2, 0x24282c),
-    box(2.65, 0.42, -0.65, 0.28, 0.38, 2.2, 0x24282c),
-    // Excavator body & cab
-    box(1.9, 0.92, -0.75, 1.55, 0.68, 1.65, 0xebaf24),
-    box(1.9, 1.62, -0.88, 1.24, 0.95, 1.18, 0xebaf24),
-    box(1.9, 1.66, -0.27, 1.02, 0.72, 0.08, 0x6ba2be),
-    box(1.9, 1.66, -1.49, 0.96, 0.64, 0.08, 0x6ba2be),
-    // Articulated yellow boom + dipper arm + bucket
-    box(2.45, 2.15, 0.35, 0.28, 0.32, 2.1, 0xebaf24, { rx: -0.62 }),
-    box(2.45, 1.72, 1.48, 0.24, 1.55, 0.26, 0xd99b18, { rx: 0.38 }),
-    box(2.45, 0.84, 1.88, 0.56, 0.44, 0.54, 0x3b4046),
-    // Stacked timber planks (front-left)
-    box(-2.45, 0.44, 1.65, 2.5, 0.34, 1.1, 0xb8864b),
-    box(-2.45, 0.76, 1.65, 2.35, 0.28, 0.96, 0xc99a5e),
-    // Brick / stone pallets (mid-left)
-    box(-2.65, 0.46, 0.15, 1.35, 0.42, 1.05, 0xb3543a),
-    box(-1.15, 0.44, 0.18, 1.15, 0.38, 0.98, 0x9b958a),
-    // Stacked grey concrete/PVC pipes (rear-right)
-    { shape: "cyl", x: 2.3, y: 0.48, z: -2.95, sx: 0.24, sy: 2.2, sz: 0.24, color: 0x7a848c, rz: Math.PI / 2 },
-    { shape: "cyl", x: 2.3, y: 0.48, z: -2.4, sx: 0.24, sy: 2.2, sz: 0.24, color: 0x869098, rz: Math.PI / 2 },
-    { shape: "cyl", x: 2.3, y: 0.88, z: -2.68, sx: 0.24, sy: 2.2, sz: 0.24, color: 0x6f7982, rz: Math.PI / 2 },
-    // Red-and-white safety barriers (Absperrbaken) at yard front
-    box(-3.2, 0.56, 3.72, 1.5, 0.22, 0.1, 0xd8382c),
-    box(-3.2, 0.56, 3.73, 0.55, 0.22, 0.11, 0xf6f2e8),
-    box(-3.8, 0.42, 3.72, 0.1, 0.72, 0.12, 0x3b4046),
-    box(-2.6, 0.42, 3.72, 0.1, 0.72, 0.12, 0x3b4046),
-    box(3.15, 0.56, 3.72, 1.5, 0.22, 0.1, 0xd8382c),
-    box(3.15, 0.56, 3.73, 0.55, 0.22, 0.11, 0xf6f2e8),
-    box(2.55, 0.42, 3.72, 0.1, 0.72, 0.12, 0x3b4046),
-    box(3.75, 0.42, 3.72, 0.1, 0.72, 0.12, 0x3b4046),
-    // Orange traffic cones
-    { shape: "cone", x: -0.95, y: 0.44, z: 3.65, sx: 0.18, sy: 0.44, sz: 0.18, color: 0xf06b22 },
-    { shape: "cone", x: 1.05, y: 0.44, z: 3.65, sx: 0.18, sy: 0.44, sz: 0.18, color: 0xf06b22 },
+    box(0.2, 0.27, 2.4, 3.2, 0.02, 3.6, 0x8a8376),
+
+    // ---- Büro & Werkstatt (rear-left) with closed gable roof ----
+    box(-2.05, 0.4, -2.25, 4.35, 0.32, 3.15, 0x8c857a),
+    box(-2.05, 1.62, -2.25, 4.15, 2.2, 2.95, cream),
+    // Timber corner posts
+    box(-4.1, 1.62, -0.8, 0.14, 2.2, 0.14, timber),
+    box(0.0, 1.62, -0.8, 0.14, 2.2, 0.14, timber),
+    box(-4.1, 1.62, -3.7, 0.14, 2.2, 0.14, timber),
+    box(0.0, 1.62, -3.7, 0.14, 2.2, 0.14, timber),
+    ...pitch(0x3b5246, { x: -2.05, z: -2.25, width: 4.6, half: 1.62, wallTop: 2.72, eave: 0.34, angle: 0.52, ridgeColor: 0x283a30, gableColor: cream, gableWidth: 4.05 }),
+    // Black-yellow warning band along the front wall under the eaves
+    box(-2.05, 2.5, -0.75, 4.17, 0.26, 0.06, yellow),
   ];
+  for (let i = 0; i < 7; i += 1) {
+    parts.push(box(-3.85 + i * 0.6, 2.5, -0.71, 0.28, 0.26, 0.04, black));
+  }
+  parts.push(
+    // Framed windows with mullions, sills & shutters (front)
+    box(-3.15, 1.55, -0.76, 1.2, 0.98, 0.08, 0xf7f1e4),
+    box(-3.15, 1.55, -0.72, 1.0, 0.8, 0.06, WIN),
+    box(-3.15, 1.55, -0.68, 0.06, 0.8, 0.04, 0xf7f1e4),
+    box(-3.15, 1.55, -0.68, 1.0, 0.06, 0.04, 0xf7f1e4),
+    box(-3.15, 1.0, -0.68, 1.32, 0.1, 0.18, 0xd8ccb4),
+    box(-3.85, 1.55, -0.73, 0.2, 0.96, 0.06, green),
+    box(-2.45, 1.55, -0.73, 0.2, 0.96, 0.06, green),
+    // Side window (left gable side)
+    box(-4.15, 1.6, -2.25, 0.08, 0.9, 1.1, 0xf7f1e4),
+    box(-4.19, 1.6, -2.25, 0.06, 0.72, 0.92, WIN),
+    // Entrance door with frame, step, canopy & lantern
+    box(-0.95, 1.25, -0.76, 1.0, 1.9, 0.1, 0x5a3d2a),
+    box(-0.95, 2.26, -0.74, 1.2, 0.12, 0.12, 0xf7f1e4),
+    box(-1.5, 2.26, -0.74, 0.12, 1.95, 0.12, 0xf7f1e4),
+    box(-0.4, 2.26, -0.74, 0.12, 1.95, 0.12, 0xf7f1e4),
+    box(-0.95, 1.62, -0.7, 0.62, 0.62, 0.05, WIN),
+    box(-0.62, 1.2, -0.68, 0.08, 0.08, 0.06, 0xe2b15a),
+    box(-0.95, 0.34, -0.5, 1.3, 0.16, 0.5, 0xb8afa0),
+    box(-0.95, 2.5, -0.42, 1.45, 0.1, 0.62, green, { rx: 0.2 }),
+    ball(-0.95, 2.3, -0.62, 0.09, LAMP),
+    // Firmentafel on the front gable + small roof vent
+    box(-2.05, 3.12, -0.66, 2.3, 0.62, 0.08, green),
+    box(-2.05, 3.12, -0.61, 2.05, 0.4, 0.04, yellow),
+    box(-2.75, 3.12, -0.58, 0.42, 0.22, 0.03, black),
+    box(-2.15, 3.12, -0.58, 0.5, 0.22, 0.03, black),
+    box(-1.45, 3.12, -0.58, 0.55, 0.22, 0.03, black),
+    box(-3.2, 3.75, -2.9, 0.5, 0.7, 0.5, 0x6d675f),
+    box(-3.2, 4.12, -2.9, 0.62, 0.1, 0.62, 0x4a4640),
+
+    // ---- Überdachtes Materiallager (rear-right) ----
+    box(2.45, 0.3, -2.75, 3.9, 0.12, 2.9, 0x8f887c),
+    box(0.75, 1.45, -3.95, 0.18, 2.3, 0.18, timber),
+    box(4.15, 1.45, -3.95, 0.18, 2.3, 0.18, timber),
+    box(0.75, 1.35, -1.55, 0.18, 2.1, 0.18, timber),
+    box(4.15, 1.35, -1.55, 0.18, 2.1, 0.18, timber),
+    // Back wall of planks
+    box(2.45, 1.4, -4.08, 3.6, 2.1, 0.1, 0x9a6a3e),
+    box(2.45, 0.95, -4.02, 3.6, 0.1, 0.06, 0x7a5230),
+    box(2.45, 1.55, -4.02, 3.6, 0.1, 0.06, 0x7a5230),
+    // Mono-pitch corrugated roof with fascia
+    box(2.45, 2.72, -2.75, 4.05, 0.14, 3.05, 0x5d6a62, { rx: -0.12 }),
+    box(2.45, 2.5, -1.25, 4.1, 0.22, 0.1, 0x3f4a44),
+    // Knee braces
+    box(0.75, 2.25, -1.8, 0.1, 0.7, 0.1, timber, { rx: 0.7 }),
+    box(4.15, 2.25, -1.8, 0.1, 0.7, 0.1, timber, { rx: 0.7 }),
+
+    // Holzstapel on bearers
+    box(1.35, 0.4, -2.9, 0.12, 0.1, 1.9, timber),
+    box(2.25, 0.4, -2.9, 0.12, 0.1, 1.9, timber),
+    box(1.8, 0.52, -2.9, 1.25, 0.16, 1.9, 0xc49a5c),
+    box(1.8, 0.68, -2.9, 1.2, 0.14, 1.85, 0xd2aa6a),
+    box(1.8, 0.83, -2.9, 1.22, 0.14, 1.8, 0xc9a060),
+    box(1.8, 0.98, -2.9, 1.1, 0.14, 1.75, 0xd8b476),
+    // Ziegelpaletten
+    box(3.25, 0.42, -3.2, 1.2, 0.12, 1.0, timber),
+    box(3.25, 0.72, -3.2, 1.1, 0.48, 0.92, 0xb4543a),
+    box(3.25, 0.98, -3.2, 1.1, 0.05, 0.92, 0x8e3e2a),
+    box(3.25, 1.2, -3.2, 1.02, 0.4, 0.86, 0xc0603f),
+    // Grey block pallet beside bricks
+    box(3.3, 0.42, -2.05, 1.1, 0.12, 0.9, timber),
+    box(3.3, 0.68, -2.05, 1.0, 0.4, 0.82, 0xa39d92),
+
+    // Betonrohre stacked outside the shelter (right edge)
+    { shape: "cyl", x: 3.35, y: 0.62, z: -0.55, sx: 0.34, sy: 1.7, sz: 0.34, color: 0x9aa1a6, rz: Math.PI / 2 },
+    { shape: "cyl", x: 3.35, y: 0.62, z: -0.55, sx: 0.24, sy: 1.74, sz: 0.24, color: 0x5e656a, rz: Math.PI / 2 },
+    { shape: "cyl", x: 3.35, y: 0.62, z: 0.2, sx: 0.34, sy: 1.7, sz: 0.34, color: 0x8e969b, rz: Math.PI / 2 },
+    { shape: "cyl", x: 3.35, y: 0.62, z: 0.2, sx: 0.24, sy: 1.74, sz: 0.24, color: 0x565d62, rz: Math.PI / 2 },
+    { shape: "cyl", x: 3.35, y: 1.2, z: -0.18, sx: 0.34, sy: 1.7, sz: 0.34, color: 0xa4aaae, rz: Math.PI / 2 },
+    { shape: "cyl", x: 3.35, y: 1.2, z: -0.18, sx: 0.24, sy: 1.74, sz: 0.24, color: 0x5e656a, rz: Math.PI / 2 },
+
+    // Kabeltrommel (upright wooden cable reel)
+    { shape: "cyl", x: -0.55, y: 0.78, z: 1.05, sx: 0.52, sy: 0.1, sz: 0.52, color: 0xb98a52, rz: Math.PI / 2 },
+    { shape: "cyl", x: -0.05, y: 0.78, z: 1.05, sx: 0.52, sy: 0.1, sz: 0.52, color: 0xb98a52, rz: Math.PI / 2 },
+    { shape: "cyl", x: -0.3, y: 0.78, z: 1.05, sx: 0.32, sy: 0.42, sz: 0.32, color: 0x3a3f45, rz: Math.PI / 2 },
+    { shape: "cyl", x: -0.59, y: 0.78, z: 1.05, sx: 0.16, sy: 0.04, sz: 0.16, color: 0x6e5236, rz: Math.PI / 2 },
+
+    // ---- Kleiner Baukran (left-front yard) ----
+    box(-3.55, 0.36, 1.35, 1.3, 0.24, 1.3, 0x9a948a),
+    box(-3.55, 0.52, 1.35, 0.9, 0.12, 0.9, 0x6e6a62),
+    // Lattice mast chords
+    box(-3.72, 2.75, 1.18, 0.1, 4.4, 0.1, yellow),
+    box(-3.38, 2.75, 1.18, 0.1, 4.4, 0.1, yellow),
+    box(-3.72, 2.75, 1.52, 0.1, 4.4, 0.1, yellow),
+    box(-3.38, 2.75, 1.52, 0.1, 4.4, 0.1, yellow),
+    box(-3.55, 4.95, 1.35, 0.5, 0.3, 0.5, 0xd29a1e),
+    // Slewing head + counter-jib with ballast
+    box(-3.55, 5.25, 1.35, 0.62, 0.42, 0.62, yellow),
+    box(-3.55, 5.62, 1.35, 0.12, 0.5, 0.12, yellow),
+    box(-3.55, 5.5, 0.35, 0.22, 0.16, 1.5, yellow),
+    box(-3.55, 5.36, -0.25, 0.5, 0.36, 0.42, 0x6b6f74),
+    // Long jib toward the yard centre with tie bars
+    box(-1.55, 5.52, 1.35, 3.6, 0.16, 0.26, yellow),
+    box(-2.6, 5.78, 1.35, 0.06, 0.5, 0.06, 0xd29a1e),
+    box(-1.5, 5.8, 1.35, 0.06, 0.55, 0.06, 0xd29a1e),
+    box(-2.05, 6.02, 1.35, 2.4, 0.04, 0.04, 0x4a4a48),
+    box(-3.55, 5.95, 1.35, 0.06, 0.7, 0.06, 0xd29a1e),
+    // Trolley, hoist cable & hook block
+    box(-0.75, 5.38, 1.35, 0.3, 0.14, 0.34, 0x3b4046),
+    box(-0.75, 4.35, 1.35, 0.04, 1.95, 0.04, 0x2c3034),
+    box(-0.75, 3.3, 1.35, 0.22, 0.26, 0.18, 0xd23a2c),
+
+    // ---- Gelber Mini-Bagger (center) ----
+    box(1.55, 0.42, 0.55, 1.15, 0.34, 2.05, 0x2f3338),
+    box(0.82, 0.42, 0.55, 0.26, 0.38, 2.1, 0x24282c),
+    box(2.28, 0.42, 0.55, 0.26, 0.38, 2.1, 0x24282c),
+    box(1.55, 0.9, 0.45, 1.5, 0.64, 1.6, yellow),
+    box(1.55, 0.72, -0.42, 1.3, 0.4, 0.22, 0x3b4046),
+    // Cab with roof, glass & beacon
+    box(1.2, 1.58, 0.3, 0.95, 0.9, 1.1, yellow),
+    box(1.2, 1.62, 0.87, 0.78, 0.66, 0.06, 0x6ba2be),
+    box(1.2, 1.62, -0.27, 0.72, 0.6, 0.06, 0x6ba2be),
+    box(0.71, 1.62, 0.3, 0.06, 0.62, 0.86, 0x6ba2be),
+    box(1.2, 2.08, 0.3, 1.1, 0.1, 1.25, 0xd29a1e),
+    { shape: "cyl", x: 1.2, y: 2.2, z: 0.05, sx: 0.08, sy: 0.14, sz: 0.08, color: 0xf08a2a },
+    // Boom, dipper, bucket & hydraulic ram
+    box(2.05, 1.55, 1.35, 0.26, 0.3, 1.7, yellow, { rx: -0.7 }),
+    box(2.05, 1.55, 2.25, 0.22, 1.35, 0.24, 0xd99b18, { rx: 0.42 }),
+    box(2.05, 0.78, 2.62, 0.58, 0.42, 0.5, 0x3b4046),
+    box(2.05, 0.6, 2.8, 0.6, 0.08, 0.16, 0x555b62),
+    box(2.05, 1.2, 0.95, 0.1, 0.1, 0.9, 0xb8bec4, { rx: -0.5 }),
+
+    // ---- Schuttmulde / Absetzcontainer (front-left) ----
+    box(-2.55, 0.62, 3.05, 2.3, 0.72, 1.25, 0x3f6f8f),
+    box(-2.55, 0.98, 3.05, 2.1, 0.08, 1.05, 0x345d78),
+    box(-2.55, 0.86, 3.68, 2.32, 0.16, 0.05, yellow),
+    box(-2.55, 0.86, 2.42, 2.32, 0.16, 0.05, yellow),
+    { shape: "cone", x: -2.9, y: 1.12, z: 3.05, sx: 0.55, sy: 0.42, sz: 0.5, color: 0x9a8f80 },
+    { shape: "cone", x: -2.15, y: 1.08, z: 3.0, sx: 0.45, sy: 0.34, sz: 0.42, color: 0x8a7f72 },
+    box(-3.3, 0.5, 3.05, 0.12, 0.5, 0.12, 0x2f3338),
+    box(-1.8, 0.5, 3.05, 0.12, 0.5, 0.12, 0x2f3338),
+
+    // Sand pile & cement bags near office front
+    { shape: "cone", x: -3.75, y: 0.62, z: 0.05, sx: 0.62, sy: 0.7, sz: 0.62, color: 0xd8c08a },
+    box(-1.0, 0.38, 0.05, 0.9, 0.2, 0.55, 0xd9d2c2),
+    box(-1.0, 0.56, 0.05, 0.86, 0.18, 0.5, 0xcfc7b6),
+    box(-0.95, 0.72, 0.08, 0.8, 0.16, 0.48, 0xe2dbcb),
+  );
+  // Mast bracing rungs
+  for (let i = 0; i < 6; i += 1) {
+    const y = 0.9 + i * 0.72;
+    parts.push(box(-3.55, y, 1.18, 0.4, 0.06, 0.06, 0xd29a1e), box(-3.55, y, 1.52, 0.4, 0.06, 0.06, 0xd29a1e));
+  }
+  // ---- Bauzaun sections (left & right edges) ----
+  for (const side of [-1, 1]) {
+    const fx = side * 4.42;
+    for (const fz of [-2.8, -1.2, 0.4]) {
+      parts.push(
+        box(fx, 0.95, fz - 0.85, 0.08, 1.35, 1.5, 0xb9c0c4),
+        box(fx, 0.95, fz - 0.85, 0.1, 0.08, 1.56, 0x8d959a),
+        box(fx, 1.62, fz - 0.85, 0.1, 0.08, 1.56, 0x8d959a),
+        box(fx, 0.3, fz - 1.57, 0.5, 0.1, 0.16, 0x6e7478),
+      );
+    }
+    parts.push(box(fx, 0.95, -3.68, 0.1, 1.4, 0.1, 0x7d858a), box(fx, 0.95, 0.42, 0.1, 1.4, 0.1, 0x7d858a));
+  }
+  // Front Bauzaun with a gate gap for the drive lane
+  for (const fx of [-3.9, -2.3]) {
+    parts.push(
+      box(fx, 0.95, 4.25, 1.5, 1.3, 0.08, 0xb9c0c4),
+      box(fx, 1.6, 4.25, 1.56, 0.08, 0.1, 0x8d959a),
+      box(fx - 0.75, 0.95, 4.25, 0.1, 1.4, 0.1, 0x7d858a),
+    );
+  }
+  parts.push(
+    box(-1.55, 0.95, 4.25, 0.1, 1.4, 0.1, 0x7d858a),
+    // Warning sign on the fence
+    box(-3.1, 1.25, 4.31, 0.62, 0.46, 0.04, yellow),
+    box(-3.1, 1.25, 4.34, 0.3, 0.26, 0.02, black),
+    // Orange traffic cones with white bands & bases
+    ...[-0.6, 1.0, 2.3].flatMap((cx): Part[] => [
+      box(cx, 0.29, 3.95, 0.42, 0.05, 0.42, 0xd85a1c),
+      { shape: "cone", x: cx, y: 0.56, z: 3.95, sx: 0.17, sy: 0.52, sz: 0.17, color: 0xf06b22 },
+      { shape: "cyl", x: cx, y: 0.58, z: 3.95, sx: 0.12, sy: 0.08, sz: 0.12, color: 0xf6f2e8 },
+    ]),
+    // Red-white Absperrbake at the right front corner
+    box(3.55, 0.78, 4.1, 1.4, 0.22, 0.08, 0xd8382c),
+    box(3.55, 0.78, 4.12, 0.46, 0.22, 0.06, 0xf6f2e8),
+    box(3.0, 0.5, 4.1, 0.1, 0.62, 0.1, 0x3b4046),
+    box(4.1, 0.5, 4.1, 0.1, 0.62, 0.1, 0x3b4046),
+    box(3.0, 1.02, 4.12, 0.16, 0.2, 0.1, 0xf0b43c),
+  );
+  return parts;
 }
 
 /** 0.146: Spedition — Lagerhalle mit Laderampen, Rolltoren, Vordach, Frachtkisten, Büro-Anbau & Nachtlicht. */
@@ -2028,10 +2519,77 @@ function logisticsDepotParts(): Part[] {
     box(-3.55, 0.29, 2.75, 1.24, 0.12, 1.1, 0x7a5430),
     box(2.95, 0.29, 1.55, 1.28, 0.12, 1.18, 0x7a5430),
     // Driveway barrier gate housing post at (2.15, *, 3.7) — animated striped barrier arm in BuildingAnimLayer!
-    box(2.15, 0.68, 3.7, 0.38, 1.12, 0.38, 0xe2b15a),
-    box(2.15, 1.28, 3.7, 0.44, 0.14, 0.44, 0x265441),
+    // 0.178: post moved under the animated barrier arm pivot (3.9, 1.05, 3.15)
+    box(3.9, 0.66, 3.15, 0.38, 1.12, 0.38, 0xe2b15a),
+    box(3.9, 1.24, 3.15, 0.44, 0.12, 0.44, 0x265441),
+    box(3.9, 0.3, 3.15, 0.56, 0.12, 0.56, 0x8a857c),
     // Ornate Parkschild yard lantern with warm night glow
     ...lampPost(3.85, 3.65),
+    // ---- 0.178 detail pass ----
+    // Warehouse plinth, corner pilasters & clerestory strip under the fascia
+    box(-1.1, 0.42, -1.35, 6.32, 0.36, 4.52, 0x9a948a),
+    box(-4.16, 1.9, 0.86, 0.22, 3.1, 0.22, 0x265441),
+    box(1.96, 1.9, 0.86, 0.22, 3.1, 0.22, 0x265441),
+    box(-4.16, 1.9, -3.56, 0.22, 3.1, 0.22, 0x265441),
+    box(1.96, 1.9, -3.56, 0.22, 3.1, 0.22, 0x265441),
+    box(-1.1, 3.12, 0.87, 5.6, 0.42, 0.06, 0x3b4a52),
+    ...[-3.6, -2.6, -1.6, -0.6, 0.4, 1.4].map((mx): Part => box(mx, 3.12, 0.9, 0.07, 0.42, 0.05, 0xd8d2c4)),
+    // Rolltor-Lamellen on both loading bay doors + door frames
+    ...[-2.45, 0.25].flatMap((dx): Part[] => [
+      box(dx, 1.72, 0.95, 2.05, 2.06, 0.06, 0x3f4a50),
+      box(dx, 1.72, 0.97, 1.85, 1.88, 0.06, 0x6b777e),
+      ...[1.05, 1.38, 1.71, 2.04, 2.37].map((ly): Part => box(dx, ly, 1.01, 1.85, 0.05, 0.03, 0x4b565c)),
+      box(dx, 0.86, 1.02, 1.9, 0.12, 0.05, 0xe2b15a),
+    ]),
+    // Canopy brackets & fascia edge
+    box(-3.6, 2.62, 1.2, 0.1, 0.5, 0.1, 0x8a4a2a, { rx: -0.7 }),
+    box(1.4, 2.62, 1.2, 0.1, 0.5, 0.1, 0x8a4a2a, { rx: -0.7 }),
+    box(-1.1, 2.8, 2.44, 6.14, 0.2, 0.06, 0xa8542e),
+    // Roof: parapet rim, skylights & ventilation units
+    box(-1.1, 4.06, -3.66, 6.6, 0.22, 0.14, 0x3d464b),
+    box(-1.1, 4.06, 0.96, 6.6, 0.22, 0.14, 0x3d464b),
+    box(-4.32, 4.06, -1.35, 0.14, 0.22, 4.75, 0x3d464b),
+    box(2.12, 4.06, -1.35, 0.14, 0.22, 4.75, 0x3d464b),
+    box(-2.6, 4.08, -1.9, 1.5, 0.14, 1.1, 0x8fb6c8),
+    box(-0.6, 4.08, -1.9, 1.5, 0.14, 1.1, 0x8fb6c8),
+    box(0.9, 4.2, -2.6, 1.1, 0.42, 0.9, 0x9aa3a8),
+    { shape: "cyl", x: 0.9, y: 4.5, z: -2.6, sx: 0.36, sy: 0.2, sz: 0.36, color: 0x6d777d },
+    box(-3.3, 4.18, -0.4, 0.9, 0.36, 0.8, 0x9aa3a8),
+    // Dispatch office: plinth, framed windows with mullions, door, roof parapet
+    box(3.05, 0.36, -1.65, 2.45, 0.28, 3.7, 0x9a948a),
+    box(3.05, 2.15, 0.2, 1.75, 0.9, 0.06, 0xf7f1e4),
+    box(3.05, 2.15, 0.23, 1.55, 0.72, 0.06, WIN),
+    box(3.05, 2.15, 0.27, 0.06, 0.72, 0.03, 0xf7f1e4),
+    box(3.05, 1.66, 0.24, 1.85, 0.08, 0.14, 0xd8ccb4),
+    box(4.26, 2.15, -1.65, 0.06, 0.9, 1.85, 0xf7f1e4),
+    box(4.29, 2.15, -1.65, 0.05, 0.72, 1.65, WIN),
+    box(4.29, 2.15, -1.65, 0.03, 0.72, 0.06, 0xf7f1e4),
+    box(3.05, 0.95, 0.17, 0.8, 1.3, 0.08, 0x3d4a40),
+    box(3.05, 1.25, 0.22, 0.56, 0.5, 0.04, WIN),
+    box(3.05, 3.4, -1.65, 2.62, 0.18, 3.86, 0x1d4233),
+    // Office side: string course between floors
+    box(4.24, 1.62, -1.65, 0.06, 0.1, 3.6, 0x265441),
+    // Shipping container on the yard (corrugated ribs + end frame)
+    box(-3.5, 0.86, -3.75, 2.3, 1.12, 1.05, 0xb5563a),
+    box(-3.5, 0.86, -3.75, 2.36, 1.18, 0.08, 0x8c3f2a),
+    ...[-4.3, -3.9, -3.5, -3.1, -2.7].map((rx): Part => box(rx, 0.86, -3.21, 0.06, 1.0, 0.04, 0x9a4630)),
+    box(-2.33, 0.86, -3.75, 0.06, 1.14, 1.08, 0x8c3f2a),
+    // Pallet jack & stacked pallets near the dock
+    box(1.55, 0.36, 2.7, 0.5, 0.12, 1.1, 0xd8a030),
+    box(1.55, 0.62, 3.2, 0.42, 0.5, 0.12, 0xd8a030),
+    { shape: "cyl", x: 1.55, y: 0.34, z: 2.25, sx: 0.08, sy: 0.08, sz: 0.08, color: 0x2a2d30, rz: Math.PI / 2 },
+    box(0.2, 0.34, 3.55, 1.1, 0.1, 0.9, 0x9a7448),
+    box(0.2, 0.46, 3.55, 1.1, 0.1, 0.9, 0xa8824f),
+    box(0.2, 0.58, 3.55, 1.1, 0.1, 0.9, 0x9a7448),
+    // Truck bay guide lines & wheel stops
+    box(-2.45, 0.27, 3.0, 0.1, 0.02, 2.4, 0xf2ead8),
+    box(0.25, 0.27, 3.0, 0.1, 0.02, 2.4, 0xf2ead8),
+    box(-2.45, 0.34, 2.0, 1.4, 0.12, 0.16, 0x3a3d40),
+    box(0.25, 0.34, 2.0, 1.4, 0.12, 0.16, 0x3a3d40),
+    // Dock stairs with handrail
+    box(1.75, 0.42, 1.5, 0.6, 0.36, 0.4, 0x8f8a80),
+    box(1.75, 0.32, 1.85, 0.6, 0.18, 0.32, 0x9b968c),
+    box(2.08, 0.95, 1.6, 0.05, 0.05, 0.8, 0xe2b15a, { rx: 0.5 }),
   ];
 }
 
@@ -2156,7 +2714,7 @@ function cityHallParts(): Part[] {
     box(0, 2.55, 0, 8.6, 4.5, 4.25, 0xf0e4ca),
     box(0, 0.55, 0, 8.8, 0.5, 4.45, 0xdcd0b8),
     box(0, 4.88, 0, 9.0, 0.34, 4.7, 0xd8c49a),
-    ...pitch(0xb34f38, { width: 9.2, half: 2.35, wallTop: 5.04, eave: 0.42, angle: 0.5 }),
+    ...pitch(0xb34f38, { width: 9.2, half: 2.35, wallTop: 5.04, eave: 0.42, angle: 0.5, ridgeColor: 0x8a3a28, gableColor: 0xf0e4ca, gableWidth: 8.5 }),
     // Roof dormers on left & right wings
     box(-2.8, 5.45, 1.45, 1.05, 0.85, 0.85, 0xf0e4ca),
     box(-2.8, 5.48, 1.9, 0.55, 0.55, 0.06, WIN),
@@ -2265,7 +2823,7 @@ function harborParts(): Part[] {
     box(-2.4, -0.55, -0.65, 4.5, 2.1, 3.55, stoneMid),
     box(-2.4, 1.88, -0.65, 4.35, 2.75, 3.35, 0xf2e8d8),
     box(-2.4, 0.68, -0.65, 4.42, 0.42, 3.42, 0xa89b86), // Brick/stone wainscot
-    ...pitch(0xb94a36, { width: 4.8, half: 1.76, wallTop: 3.25, eave: 0.36, angle: 0.5, x: -2.4, z: -0.65, ridgeColor: 0x7f2d20 }),
+    ...pitch(0xb94a36, { width: 4.8, half: 1.76, wallTop: 3.25, eave: 0.36, angle: 0.5, x: -2.4, z: -0.65, ridgeColor: 0x7f2d20, gableColor: 0xf2e8d8, gableWidth: 4.26 }),
     // Roof dormer overlooking the harbor basin + brick chimney
     box(-1.25, 3.72, 0.45, 1.25, 0.88, 1.05, 0xf2e8d8),
     box(-1.25, 3.74, 0.99, 0.86, 0.55, 0.08, WIN),

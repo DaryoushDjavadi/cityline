@@ -7,6 +7,20 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.178.0",
+    at: "25. Dez 2026, 04:58 Uhr",
+    title: "Detailliertere 3D-Gebäude",
+    items: [
+      "Baufirma: Büro mit Satteldach, Materiallager, Baukran, Bauzaun & Mulde",
+      "Spedition: Rolltor-Lamellen, Dachaufbauten, Container & Fensterrahmen",
+      "Holzfäller: geschlossener Giebel, Spänesilo, Brennholz & Bretterstapel",
+      "Bauernhof: Fachwerk-Scheune, Silo-Leitern, Traktor & Koppelpfosten",
+      "Mine/Stahlwerk: Förderband, Ofenbänder, Schlackenrinne & Gießerei-Details",
+      "Feuerwehr, Krankenhaus & Polizei: Rahmen, Dachaufbauten & Hofdetails",
+      "Hafen & Rathaus: Giebel geschlossen",
+    ],
+  },
+  {
     version: "0.177.0",
     at: "25. Dez 2026, 04:43 Uhr",
     title: "Park-Prügelei, PvP & Forschungsboote",
