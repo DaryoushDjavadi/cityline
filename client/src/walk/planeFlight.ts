@@ -8,6 +8,7 @@ import {
   cityGroundY,
   cityStart,
   cityStreetStart,
+  isBigAirport,
   type CityState,
 } from "../../../shared/src/index.ts";
 import { box, compose, cylPart as cyl, type Part } from "../render/models.ts";
@@ -91,8 +92,8 @@ export interface PlaneFlightHost {
   pose(realm: PlaneRealm, x: number, y: number, z: number, yaw: number, pitch: number, fovOverride?: number, roll?: number): void;
   onLandWalk(realm: PlaneRealm, x: number, z: number, yaw: number): void;
   onExitToOrbit(realm: PlaneRealm): void;
-  onFlyToPark(kind: PlaneKind, camMode: PlaneCamMode, throttle: number): void;
-  onFlyToCity(kind: PlaneKind, camMode: PlaneCamMode, throttle: number): void;
+  onFlyToPark(kind: PlaneKind, camMode: PlaneCamMode, throttle: number, speed: number, roll: number, pitch: number): void;
+  onFlyToCity(kind: PlaneKind, camMode: PlaneCamMode, throttle: number, speed: number, roll: number, pitch: number): void;
   getAspect(realm: PlaneRealm): number;
   flash(text: string): void;
 }
@@ -760,6 +761,17 @@ export class PlaneFlight {
   private readonly navDist: HTMLElement;
   private readonly stickEl: HTMLElement;
   private readonly knobEl: HTMLElement;
+  private readonly cloudVeil: HTMLElement;
+  private readonly cloudPuffsGroup = new THREE.Group();
+  private readonly cloudPuffGeo: THREE.SphereGeometry;
+  private readonly cloudPuffMat: THREE.MeshBasicMaterial;
+  private readonly cloudPuffs: { mesh: THREE.Mesh; ox: number; oy: number; oz: number; sc: number }[] = [];
+  private cloudTrans: {
+    target: "park" | "city";
+    phase: "in" | "out";
+    t: number;
+    swapped: boolean;
+  } | null = null;
 
   private canvas: HTMLCanvasElement | null = null;
   private cleanups: (() => void)[] = [];
@@ -797,6 +809,39 @@ export class PlaneFlight {
       '</div>',
     ].join("\n");
     document.body.append(this.hud);
+
+    this.cloudVeil = document.createElement("div");
+    this.cloudVeil.className = "plane-cloud-veil";
+    this.cloudVeil.hidden = true;
+    this.cloudVeil.innerHTML = '<div class="pcv-bank a"></div><div class="pcv-bank b"></div><div class="pcv-bank c"></div>';
+    document.body.append(this.cloudVeil);
+
+    this.cloudPuffGeo = new THREE.SphereGeometry(1, 10, 8);
+    this.cloudPuffMat = new THREE.MeshBasicMaterial({
+      color: 0xf7fbff,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      fog: false,
+    });
+    const puffOffsets: readonly [number, number, number, number][] = [
+      [-6.5, 1.4, -14, 4.4],
+      [6.2, -0.8, -17, 4.8],
+      [-3.4, -2.2, -10, 3.6],
+      [4.0, 2.5, -12, 4.0],
+      [0.2, 0.4, -20, 5.6],
+      [-8.2, -0.6, -22, 5.0],
+      [8.0, 1.2, -24, 5.2],
+    ];
+    for (const [ox, oy, oz, sc] of puffOffsets) {
+      const m = new THREE.Mesh(this.cloudPuffGeo, this.cloudPuffMat);
+      m.scale.set(sc * 1.45, sc * 0.72, sc * 1.1);
+      m.position.set(ox, oy, oz);
+      this.cloudPuffsGroup.add(m);
+      this.cloudPuffs.push({ mesh: m, ox, oy, oz, sc });
+    }
+    this.cloudPuffsGroup.visible = false;
+    this.group.add(this.cloudPuffsGroup);
 
     this.phaseEl = this.hud.querySelector(".plane-kicker")!;
     this.speedEl = this.hud.querySelector(".plane-spd")!;
@@ -888,9 +933,10 @@ export class PlaneFlight {
     return this.phase;
   }
 
-  /** Start a flight from the city airport runway with smooth takeoff. */
+  /** Start a flight aligned squarely on the airport runway with a clean, obstacle-clearing climb. */
   startFromAirport(city: CityState, airportCell: number, kind: PlaneKind, hasPark: boolean): void {
     this.cleanupBindings();
+    this.resetCloudTransition();
     this.realm = "city";
     this.kind = kind;
     this.camMode = "third";
@@ -900,9 +946,11 @@ export class PlaneFlight {
     this.portalLockout = 2.0;
 
     const { x: cx, y: cy } = cellCoords(city, airportCell);
-    const wx = (cx + 0.5 - city.width * 0.5) * CELL_SIZE;
-    const wz = (cy + 0.5 - city.height * 0.5) * CELL_SIZE;
-    const gy = cityGroundY(city, wx, wz);
+    const big = isBigAirport(city, airportCell);
+    const lotX = (cx + 0.5 - city.width * 0.5) * CELL_SIZE;
+    const lotZ = (cy + 0.5 - city.height * 0.5) * CELL_SIZE + (big ? CELL_SIZE * 0.5 : 0);
+    const runwayZ = lotZ + (big ? -5.4 : -2.2);
+    const gy = cityGroundY(city, lotX, runwayZ);
 
     const ocean = detectOceanDirection(city);
     this.oceanDirX = ocean.dx;
@@ -911,41 +959,53 @@ export class PlaneFlight {
     this.portalX = this.oceanDirX * (halfWorld + 42);
     this.portalZ = this.oceanDirZ * (halfWorld + 42);
 
-    this.yaw = Math.atan2(-this.oceanDirX, -this.oceanDirZ);
+    // Roll along the E-W runway toward whichever end points closer to the ocean
+    const headingWest = ocean.dx < -0.15;
+    const startOffset = big ? 10.6 : 3.2;
+    this.x = lotX + (headingWest ? startOffset : -startOffset);
+    this.z = runwayZ;
+    this.y = gy + 0.85;
+    this.yaw = headingWest ? Math.PI * 0.5 : -Math.PI * 0.5;
     this.camYaw = this.yaw;
-    this.pitch = 0.02;
+    this.pitch = 0.01;
     this.roll = 0;
-    this.x = wx;
-    this.y = gy + 1.15;
-    this.z = wz;
-    this.throttle = 0.85;
-    this.speed = 6;
+    this.throttle = 0.88;
+    this.speed = 5.5;
     this.lookYawOffset = 0;
 
     this.mountRigsAndBind();
     playSfx("plane");
   }
 
-  /** Enter the Erlebnispark airspace directly from the city ocean corridor. */
-  startInPark(kind: PlaneKind, camMode: PlaneCamMode, throttle: number): void {
+  /** Enter the Erlebnispark airspace seamlessly out of the cloud bank from the city ocean corridor. */
+  startInPark(
+    kind: PlaneKind,
+    camMode: PlaneCamMode,
+    throttle: number,
+    speed?: number,
+    roll = 0,
+    pitch = -0.04,
+  ): void {
     this.cleanupBindings();
     this.realm = "park";
     this.kind = kind;
     this.camMode = camMode;
     this.hasPark = true;
     this.phase = "flying";
-    this.portalLockout = 3.0;
+    this.portalLockout = 3.2;
 
     this.x = 0;
-    this.y = 38;
-    this.z = 92;
+    this.y = 40;
+    this.z = 96;
     this.yaw = 0;
     this.camYaw = 0;
-    this.pitch = -0.04;
-    this.roll = 0;
+    this.pitch = clamp(pitch, -0.18, 0.18);
+    this.roll = clamp(roll, -0.45, 0.45);
     this.throttle = clamp(throttle, 0.35, 1);
     const spec = PLANE_SPECS[kind];
-    this.speed = spec.minSpeed + (spec.maxSpeed - spec.minSpeed) * this.throttle;
+    this.speed = speed !== undefined
+      ? clamp(speed, spec.minSpeed, spec.maxSpeed)
+      : spec.minSpeed + (spec.maxSpeed - spec.minSpeed) * this.throttle;
     this.oceanDirX = 0;
     this.oceanDirZ = 1;
     this.portalX = 0;
@@ -956,15 +1016,23 @@ export class PlaneFlight {
     this.host.flash("Anflug auf deinen Erlebnispark! Tipp auf Abspringen für den Fallschirm.");
   }
 
-  /** Fly back from the Erlebnispark into the city sky. */
-  returnToCityFromPark(city: CityState, kind: PlaneKind, camMode: PlaneCamMode, throttle: number): void {
+  /** Fly back seamlessly out of the cloud bank from the Erlebnispark into the city sky. */
+  returnToCityFromPark(
+    city: CityState,
+    kind: PlaneKind,
+    camMode: PlaneCamMode,
+    throttle: number,
+    speed?: number,
+    roll = 0,
+    pitch = -0.03,
+  ): void {
     this.cleanupBindings();
     this.realm = "city";
     this.kind = kind;
     this.camMode = camMode;
     this.hasPark = true;
     this.phase = "flying";
-    this.portalLockout = 3.5;
+    this.portalLockout = 3.6;
 
     const ocean = detectOceanDirection(city);
     this.oceanDirX = ocean.dx;
@@ -978,11 +1046,13 @@ export class PlaneFlight {
     this.z = this.oceanDirZ * (halfWorld - 6);
     this.yaw = Math.atan2(this.oceanDirX, this.oceanDirZ);
     this.camYaw = this.yaw;
-    this.pitch = -0.03;
-    this.roll = 0;
+    this.pitch = clamp(pitch, -0.18, 0.18);
+    this.roll = clamp(roll, -0.45, 0.45);
     this.throttle = clamp(throttle, 0.35, 1);
     const spec = PLANE_SPECS[kind];
-    this.speed = spec.minSpeed + (spec.maxSpeed - spec.minSpeed) * this.throttle;
+    this.speed = speed !== undefined
+      ? clamp(speed, spec.minSpeed, spec.maxSpeed)
+      : spec.minSpeed + (spec.maxSpeed - spec.minSpeed) * this.throttle;
     this.lookYawOffset = 0;
 
     this.mountRigsAndBind();
@@ -1207,17 +1277,20 @@ export class PlaneFlight {
 
     if (this.phase === "takeoff") {
       this.takeoffTimer += step;
-      const t = clamp(this.takeoffTimer / 2.1, 0, 1);
+      const t = clamp(this.takeoffTimer / 2.25, 0, 1);
       const targetSpd = spec.cruiseSpeed;
-      this.speed += (targetSpd - this.speed) * Math.min(1, step * 2.2);
-      this.pitch = t > 0.35 ? clamp((t - 0.35) * 0.48, 0, 0.28) : 0.02;
+      this.speed += (targetSpd - this.speed) * Math.min(1, step * 2.5);
+      // Roll down the asphalt runway, rotate nose-up before the threshold, and climb steeply over buildings
+      const liftT = 0.34;
+      this.pitch = t > liftT ? clamp(((t - liftT) / (1 - liftT)) * 0.36, 0, 0.34) : 0.01;
       this.x -= Math.sin(this.yaw) * this.speed * step;
       this.z -= Math.cos(this.yaw) * this.speed * step;
-      if (t > 0.35) {
-        this.y += Math.sin(this.pitch) * this.speed * step + 3.2 * step;
+      if (t > liftT) {
+        const climbEase = clamp((t - liftT) / 0.28, 0, 1);
+        this.y += (Math.sin(this.pitch) * this.speed + 8.5 * climbEase) * step;
       }
       this.camYaw = this.yaw;
-      if (this.takeoffTimer >= 2.1) {
+      if (this.takeoffTimer >= 2.25) {
         this.phase = "flying";
         this.syncHudPhase();
       }
@@ -1289,16 +1362,22 @@ export class PlaneFlight {
 
       this.updateCorridorNav();
 
-      if (this.portalLockout <= 0 && (this.realm === "park" || this.hasPark)) {
+      if (!this.cloudTrans && this.portalLockout <= 0 && (this.realm === "park" || this.hasPark)) {
         const distPortal = Math.hypot(this.portalX - this.x, this.portalZ - this.z);
-        if (distPortal < 38) {
-          if (this.realm === "city") {
-            this.host.onFlyToPark(this.kind, this.camMode, this.throttle);
-          } else {
-            this.host.onFlyToCity(this.kind, this.camMode, this.throttle);
-          }
-          return;
+        if (distPortal < 44) {
+          this.cloudTrans = {
+            target: this.realm === "city" ? "park" : "city",
+            phase: "in",
+            t: 0,
+            swapped: false,
+          };
+          this.cloudVeil.hidden = false;
+          this.cloudPuffsGroup.visible = true;
         }
+      }
+
+      if (this.cloudTrans) {
+        this.stepCloudTransition(step);
       }
 
       this.applyFlightPose(step, spec);
@@ -1481,10 +1560,70 @@ export class PlaneFlight {
     this.host.onLandWalk(realm, lx, lz, yaw);
   }
 
+  private stepCloudTransition(step: number): void {
+    const tr = this.cloudTrans;
+    if (!tr) return;
+    tr.t += step;
+    const inDur = 0.65;
+    const outDur = 0.85;
+    let alpha = 0;
+    if (tr.phase === "in") {
+      const u = clamp(tr.t / inDur, 0, 1);
+      alpha = u * u * (3 - 2 * u);
+      if (u >= 1 && !tr.swapped) {
+        tr.swapped = true;
+        tr.phase = "out";
+        tr.t = 0;
+        alpha = 1;
+        if (tr.target === "park") {
+          this.host.onFlyToPark(this.kind, this.camMode, this.throttle, this.speed, this.roll, this.pitch);
+        } else {
+          this.host.onFlyToCity(this.kind, this.camMode, this.throttle, this.speed, this.roll, this.pitch);
+        }
+      }
+    } else {
+      const u = clamp(tr.t / outDur, 0, 1);
+      alpha = 1 - u * u * (3 - 2 * u);
+      if (u >= 1) {
+        this.resetCloudTransition();
+        return;
+      }
+    }
+    this.cloudVeil.style.opacity = alpha.toFixed(3);
+    this.cloudPuffMat.opacity = alpha * 0.72;
+    // Anchor 3D cloud puffs around the aircraft and stream them past the wings
+    this.cloudPuffsGroup.position.set(this.x, this.y, this.z);
+    this.cloudPuffsGroup.rotation.set(0, this.yaw, 0);
+    const rush = (tr.phase === "in" ? tr.t : inDur + tr.t) * 28;
+    for (let i = 0; i < this.cloudPuffs.length; i += 1) {
+      const p = this.cloudPuffs[i]!;
+      const zLoop = ((p.oz + rush + 26) % 34) - 26;
+      p.mesh.position.set(p.ox, p.oy, zLoop);
+    }
+  }
+
+  private resetCloudTransition(): void {
+    this.cloudTrans = null;
+    this.cloudVeil.hidden = true;
+    this.cloudVeil.style.opacity = "0";
+    this.cloudPuffsGroup.visible = false;
+    this.cloudPuffMat.opacity = 0;
+  }
+
+  dispose(): void {
+    this.exit("silent");
+    this.clearDitching();
+    this.cloudPuffGeo.dispose();
+    this.cloudPuffMat.dispose();
+    this.cloudVeil.remove();
+    this.hud.remove();
+  }
+
   exit(reason: "orbit" | "walk" | "silent" = "orbit"): void {
     if (!this.active) return;
     const prevRealm = this.realm;
     this.phase = "idle";
+    this.resetCloudTransition();
     this.cleanupBindings();
     this.clearActiveRigs();
     this.group.visible = false;

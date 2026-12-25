@@ -5,6 +5,7 @@ import {
   cityGroundY,
   CELL_SIZE,
   HARBOR_SEA_PUSH,
+  isBigAirport,
   isWater,
   logisticsOf,
   ServiceKind,
@@ -21,6 +22,10 @@ interface Spot {
   y: number;
   z: number;
   phase: number;
+}
+
+interface AirportSpot extends Spot {
+  big: boolean;
 }
 
 interface HarborSpot extends Spot {
@@ -309,7 +314,7 @@ export class BuildingAnimLayer {
   private farmSpots: Spot[] = [];
   private mineSpots: Spot[] = [];
   private depotSpots: Spot[] = [];
-  private airportSpots: Spot[] = [];
+  private airportSpots: AirportSpot[] = [];
   private harborSpots: HarborSpot[] = [];
   private flagSpots: FlagSpot[] = [];
   private sirenSpots: SirenSpot[] = [];
@@ -441,7 +446,8 @@ export class BuildingAnimLayer {
       if (service === ServiceKind.Logistics && this.depotSpots.length < MAX_DEPOTS) {
         this.depotSpots.push({ cell: i, x: w.x, y: gy, z: w.z, phase });
       } else if (service === ServiceKind.Airport && this.airportSpots.length < MAX_AIRPORTS) {
-        this.airportSpots.push({ cell: i, x: w.x, y: gy, z: w.z, phase });
+        const big = isBigAirport(city, i);
+        this.airportSpots.push({ cell: i, x: w.x, y: gy, z: w.z + (big ? CELL_SIZE * 0.5 : 0), phase, big });
       } else if (service === ServiceKind.Harbor && this.harborSpots.length < MAX_HARBORS) {
         const dir = waterDir(city, x, y);
         const facing = Math.atan2(dir.dx, dir.dy);
@@ -653,18 +659,29 @@ export class BuildingAnimLayer {
     const runwayFade = Math.max(0, Math.min(1, (nightAmt - 0.12) * 1.65));
     const rabbitStep = Math.floor(timeSec * 3.8) % 4;
     for (const s of this.airportSpots) {
-      this.dummy.position.set(s.x + 2.85, s.y + 7.82, s.z + 3.15);
-      this.dummy.rotation.set(0, timeSec * 1.15 + s.phase, 0);
-      this.dummy.scale.setScalar(1);
+      if (s.big) {
+        this.dummy.position.set(s.x + 2.0, s.y + 7.82, s.z + 7.0);
+        this.dummy.rotation.set(0, timeSec * 1.15 + s.phase, 0);
+        this.dummy.scale.setScalar(1);
+      } else {
+        this.dummy.position.set(s.x + 2.4, s.y + 5.15, s.z + 3.0);
+        this.dummy.rotation.set(0, timeSec * 1.15 + s.phase, 0);
+        this.dummy.scale.setScalar(0.75);
+      }
       this.dummy.updateMatrix();
       this.radars.setMatrixAt(n, this.dummy.matrix);
 
-      // Animated striped windsock pivoting at mast top (-7.1, 2.48, -3.85)
+      // Animated striped windsock pivoting at mast top
       const windYaw = 0.28 + Math.sin(timeSec * 0.95 + s.phase) * 0.34;
       const flutter = Math.sin(timeSec * 6.4 + s.phase * 1.3) * 0.08;
-      this.dummy.position.set(s.x - 7.1, s.y + 2.48, s.z - 3.85);
+      if (s.big) {
+        this.dummy.position.set(s.x - 12.8, s.y + 2.48, s.z - 0.8);
+        this.dummy.scale.setScalar(1);
+      } else {
+        this.dummy.position.set(s.x - 3.8, s.y + 2.18, s.z + 0.4);
+        this.dummy.scale.setScalar(0.75);
+      }
       this.dummy.rotation.set(flutter * 0.4, windYaw, -0.06 + flutter);
-      this.dummy.scale.setScalar(1);
       this.dummy.updateMatrix();
       this.windsocks.setMatrixAt(n, this.dummy.matrix);
       n += 1;
@@ -679,30 +696,41 @@ export class BuildingAnimLayer {
           this.runwayLights.setColorAt(rn, this.color.setHex(hex).multiplyScalar(intensity * runwayFade));
           rn += 1;
         };
-        // West ALSF sequenced approach lights ("rabbit" chase towards runway threshold)
-        const approachX = [-9.0, -8.3] as const;
-        for (let ai = 0; ai < 2; ai += 1) {
-          const flash = rabbitStep === ai ? 1.85 : 0.65;
-          const sc = rabbitStep === ai ? 1.25 : 0.82;
-          for (const az of [-0.9, 0.15, 1.2]) {
-            setLight(approachX[ai]!, 0.48, az, 0xfff3cc, sc, flash);
+        if (s.big) {
+          const rz = -5.4;
+          // West ALSF approach crossbar ("rabbit" chase towards threshold)
+          const flash = rabbitStep === 0 || rabbitStep === 1 ? 1.85 : 0.72;
+          const sc = rabbitStep === 0 || rabbitStep === 1 ? 1.22 : 0.82;
+          for (const az of [-1.2, 0, 1.2]) {
+            setLight(-14.22, 0.48, rz + az, 0xfff3cc, sc, flash);
           }
-        }
-        // Green threshold lights (west) — light up on step 2 of chase
-        const threshBoost = rabbitStep === 2 ? 1.55 : 0.95;
-        for (const tz of [-1.65, -0.45, 0.75, 1.95]) {
-          setLight(-7.55, 0.46, tz, 0x3ef080, 0.85, threshBoost);
-        }
-        // Warm amber runway edge lights (5 pairs along both sides)
-        for (let ei = 0; ei < 5; ei += 1) {
-          const ex = -5.6 + ei * 3.45;
-          const edgePulse = 0.88 + 0.14 * Math.sin(timeSec * 2.2 + ei * 0.9 + s.phase);
-          setLight(ex, 0.46, -2.52, 0xffd87a, 0.76, edgePulse);
-          setLight(ex, 0.46, 2.8, 0xffd87a, 0.76, edgePulse);
-        }
-        // Ruby-red runway end lights (east)
-        for (const tz of [-1.65, -0.45, 0.75, 1.95]) {
-          setLight(9.85, 0.46, tz, 0xff4838, 0.82, 1.05);
+          // Green threshold lights (west)
+          const threshBoost = rabbitStep === 2 ? 1.55 : 0.95;
+          for (const tz of [-1.8, -0.6, 0.6, 1.8]) {
+            setLight(-13.85, 0.46, rz + tz, 0x3ef080, 0.85, threshBoost);
+          }
+          // Warm amber runway edge lights (5 pairs along both sides)
+          for (let ei = 0; ei < 5; ei += 1) {
+            const ex = -10.4 + ei * 5.2;
+            const edgePulse = 0.88 + 0.14 * Math.sin(timeSec * 2.2 + ei * 0.9 + s.phase);
+            setLight(ex, 0.46, rz - 3.02, 0xffd87a, 0.78, edgePulse);
+            setLight(ex, 0.46, rz + 3.02, 0xffd87a, 0.78, edgePulse);
+          }
+          // Ruby-red runway end lights (east)
+          for (const tz of [-1.8, -0.6, 0.6, 1.8]) {
+            setLight(13.85, 0.46, rz + tz, 0xff4838, 0.82, 1.05);
+          }
+        } else {
+          const rz = -2.2;
+          for (const tz of [-0.8, 0.8]) {
+            setLight(-4.35, 0.42, rz + tz, 0x3ef080, 0.65, 1.1);
+            setLight(4.35, 0.42, rz + tz, 0xff4838, 0.65, 1.0);
+          }
+          for (let ei = 0; ei < 4; ei += 1) {
+            const ex = -3.0 + ei * 2.0;
+            setLight(ex, 0.42, rz - 1.32, 0xffd87a, 0.58, 0.92);
+            setLight(ex, 0.42, rz + 1.32, 0xffd87a, 0.58, 0.92);
+          }
         }
       }
     }

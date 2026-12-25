@@ -90,7 +90,15 @@ export const SERVICES: Record<number, ServiceInfo> = {
     woodCost: 18,
     upkeep: 48,
     radius: 0,
-    blurb: "Schneller Handel: teurer, weniger Menge, kurze Lieferzeit. Mit einem Hafen in der Nähe entsteht ein Logistik-Verbund.",
+    blurb: "Großer Regionalflughafen auf 3×2 Feldern mit Start- und Landebahn, Vorfeld, Hangar & Tower. Schneller Handel und eigene Flüge!",
+  },
+  [ServiceKind.AirportPart]: {
+    kind: ServiceKind.AirportPart,
+    name: "Flughafen (Rollfeld)",
+    cost: 0,
+    upkeep: 0,
+    radius: 0,
+    blurb: "Gehört zum Flughafen.",
   },
   [ServiceKind.Lamp]: {
     kind: ServiceKind.Lamp,

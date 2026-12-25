@@ -1556,6 +1556,10 @@ const CATALOG: Record<string, { height: number; parts: Part[] }> = {
     height: 10.4,
     parts: airportParts(),
   },
+  airportSmall: {
+    height: 6.4,
+    parts: airportSmallParts(),
+  },
   wheel: { height: 15.5, parts: wheelBaseParts() },
   cityhall: { height: 13.5, parts: cityHallParts() },
   tvtower: { height: 34, parts: tvTowerParts() },
@@ -2985,115 +2989,173 @@ function harborParts(): Part[] {
   return parts;
 }
 
+/**
+ * 0.191: Overhauled 3×2 Airport airfield (30 × 20 world units).
+ * Every vertex is strictly inside x ∈ [-14.5, +14.5], z ∈ [-9.5, +9.5] so nothing clips into adjacent roads.
+ */
 function airportParts(): Part[] {
-  const asphalt = 0x464d56;
-  const apron = 0xa7aeb5;
+  const asphalt = 0x434a54;
+  const apron = 0xa7aeb6;
+  const taxi = 0x8f97a0;
   const white = 0xf5f2ea;
   const yellow = 0xe8bc42;
   const steel = 0x435464;
   const marks: Part[] = [];
-  // Threshold piano-key bars at BOTH runway ends (west & east)
+  const rz = -5.4; // Runway centerline Z
+
+  // Threshold piano-key zebra bars at BOTH runway ends (west & east)
   for (let i = 0; i < 6; i += 1) {
-    const mz = -1.65 + i * 0.66;
-    marks.push(box(-6.5, 0.29, mz, 1.15, 0.04, 0.26, white));
-    marks.push(box(8.8, 0.29, mz, 1.15, 0.04, 0.26, white));
+    const mz = rz - 2.0 + i * 0.8;
+    marks.push(box(-12.55, 0.29, mz, 1.35, 0.04, 0.32, white));
+    marks.push(box(12.55, 0.29, mz, 1.35, 0.04, 0.32, white));
   }
   // Touchdown aiming-point blocks + subtle rubber skid marks
-  for (const sx of [-4.2, 6.5]) {
-    marks.push(box(sx, 0.29, -1.15, 1.45, 0.04, 0.44, white));
-    marks.push(box(sx, 0.29, 1.45, 1.45, 0.04, 0.44, white));
-    marks.push(box(sx + (sx < 0 ? 1.3 : -1.3), 0.285, 0.15, 2.2, 0.02, 1.6, 0x353b42));
+  for (const sx of [-9.4, 9.4]) {
+    marks.push(box(sx, 0.29, rz - 1.35, 1.75, 0.04, 0.46, white));
+    marks.push(box(sx, 0.29, rz + 1.35, 1.75, 0.04, 0.46, white));
+    marks.push(box(sx + (sx < 0 ? 1.6 : -1.6), 0.285, rz, 2.6, 0.02, 1.8, 0x333940));
   }
-  // Dashed runway centerline
-  for (let i = 0; i < 8; i += 1) {
-    marks.push(box(-4.6 + i * 1.62, 0.29, 0.15, 0.92, 0.04, 0.18, white));
+  // Dashed runway centerline (11 crisp dashes)
+  for (let i = 0; i < 11; i += 1) {
+    marks.push(box(-10.0 + i * 2.0, 0.29, rz, 1.15, 0.04, 0.2, white));
   }
-  // Runway edge marker lights along both sides + green threshold + red end + west approach light bar
+  // Runway edge marker lights along both sides (7 pairs)
   for (let i = 0; i < 7; i += 1) {
-    const rx = -6.8 + i * 2.65;
-    marks.push({ shape: "cyl", x: rx, y: 0.36, z: -2.52, sx: 0.1, sy: 0.22, sz: 0.1, color: 0xffe08a });
-    marks.push({ shape: "cyl", x: rx, y: 0.36, z: 2.8, sx: 0.1, sy: 0.22, sz: 0.1, color: 0xffe08a });
+    const rx = -11.4 + i * 3.8;
+    marks.push({ shape: "cyl", x: rx, y: 0.36, z: rz - 3.02, sx: 0.1, sy: 0.22, sz: 0.1, color: 0xffe08a });
+    marks.push({ shape: "cyl", x: rx, y: 0.36, z: rz + 3.02, sx: 0.1, sy: 0.22, sz: 0.1, color: 0xffe08a });
   }
+  // Green threshold lights (west) & red end lights (east)
   for (const tz of [-1.8, -0.6, 0.6, 1.8]) {
-    // Green threshold lights (west) & red end lights (east)
-    marks.push({ shape: "cyl", x: -7.55, y: 0.36, z: tz + 0.15, sx: 0.1, sy: 0.22, sz: 0.1, color: 0x3ee878 });
-    marks.push({ shape: "cyl", x: 9.85, y: 0.36, z: tz + 0.15, sx: 0.1, sy: 0.22, sz: 0.1, color: 0xf04838 });
+    marks.push({ shape: "cyl", x: -13.85, y: 0.36, z: rz + tz, sx: 0.1, sy: 0.22, sz: 0.1, color: 0x3ee878 });
+    marks.push({ shape: "cyl", x: 13.85, y: 0.36, z: rz + tz, sx: 0.1, sy: 0.22, sz: 0.1, color: 0xf04838 });
   }
-  // West approach light crossbar (ALSF)
-  for (const ax of [-8.3, -9.0]) {
-    marks.push(box(ax, 0.24, 0.15, 0.14, 0.24, 2.5, steel));
-    for (const az of [-0.9, 0.15, 1.2]) {
-      marks.push({ shape: "sphere", x: ax, y: 0.42, z: az, sx: 0.12, sy: 0.12, sz: 0.12, color: 0xfff0c2 });
-    }
+  // West approach light crossbar (ALSF, strictly inside x >= -14.35)
+  marks.push(box(-14.22, 0.24, rz, 0.14, 0.24, 2.8, steel));
+  for (const az of [-1.2, 0, 1.2]) {
+    marks.push({ shape: "sphere", x: -14.22, y: 0.42, z: rz + az, sx: 0.12, sy: 0.12, sz: 0.12, color: 0xfff0c2 });
   }
+  // Painted aircraft parking stand markings on the apron (Gate 1 & Gate 2)
+  for (const gx of [-5.2, 2.6]) {
+    marks.push(box(gx, 0.29, 2.0, 4.4, 0.03, 0.14, yellow));
+    marks.push(box(gx + 2.2, 0.29, 2.0, 0.14, 0.03, 1.2, yellow));
+    marks.push(box(gx - 2.3, 0.29, 0.35, 4.8, 0.025, 0.1, white));
+    marks.push(box(gx - 2.3, 0.29, 3.65, 4.8, 0.025, 0.1, white));
+  }
+
   return [
-    // Grounded airfield grass pad & concrete skirt down to y = -0.6
-    box(0.5, -0.22, 0.2, 19.6, 0.72, 11.4, 0x6ea04c),
-    // Dark charcoal asphalt runway + solid white side stripes
-    box(1.15, 0.2, 0.15, 17.8, 0.18, 5.1, asphalt),
-    box(1.15, 0.29, -2.26, 17.4, 0.04, 0.16, white),
-    box(1.15, 0.29, 2.56, 17.4, 0.04, 0.16, white),
+    // Grounded airfield grass pad & concrete skirt down to y = -0.6 (29.0 × 19.0 inside 30 × 20 lot)
+    box(0, -0.22, 0, 29.0, 0.72, 19.0, 0x6ea04c),
+    // Subtle perimeter curb border
+    box(0, 0.16, -9.38, 28.8, 0.1, 0.18, 0xc9c4b8),
+    box(0, 0.16, 9.38, 28.8, 0.1, 0.18, 0xc9c4b8),
+    // Generous dark asphalt runway + solid white side stripes
+    box(0, 0.2, rz, 27.2, 0.18, 5.6, asphalt),
+    box(0, 0.29, rz - 2.6, 26.8, 0.04, 0.16, white),
+    box(0, 0.29, rz + 2.6, 26.8, 0.04, 0.16, white),
     ...marks,
-    // Concrete taxiway connector & apron with yellow taxiway centerline
-    box(-0.6, 0.2, -3.55, 12.2, 0.18, 3.0, apron),
-    box(-2.4, 0.2, -2.25, 2.2, 0.18, 1.4, apron),
-    box(-2.4, 0.29, -2.55, 0.18, 0.03, 2.0, yellow),
-    box(-0.8, 0.29, -3.55, 9.6, 0.03, 0.18, yellow),
-    // Modern panoramic glass-front Terminal with overhanging wing-canopy & structural roof ribs
-    box(-2.4, 1.82, 3.4, 5.8, 3.05, 3.1, 0xf3eee4),
-    box(-2.4, 1.98, 4.98, 5.2, 2.25, 0.1, WIN),   // Expansive curbside glass front (warm glow at night)
-    box(-2.4, 1.98, 1.82, 5.0, 2.05, 0.1, WIN),   // Airside panoramic glass wall overlooking runway
-    // Vertical aluminum curtain-wall mullions
-    ...[-4.2, -3.0, -1.8, -0.6].flatMap((mx): Part[] => [
-      box(mx, 1.98, 5.02, 0.1, 2.35, 0.14, steel),
-      box(mx, 1.98, 1.78, 0.1, 2.15, 0.14, steel),
+    // Parallel Taxiway + two runway connectors with yellow centerlines
+    box(0, 0.2, -1.1, 23.0, 0.18, 2.0, taxi),
+    box(-9.8, 0.2, -2.3, 2.4, 0.18, 1.4, taxi),
+    box(9.8, 0.2, -2.3, 2.4, 0.18, 1.4, taxi),
+    box(0, 0.29, -1.1, 20.6, 0.03, 0.18, yellow),
+    box(-9.8, 0.29, -2.1, 0.18, 0.03, 2.2, yellow),
+    box(9.8, 0.29, -2.1, 0.18, 0.03, 2.2, yellow),
+    // Wide concrete Apron (Vorfeld) between taxiway and terminal/hangar
+    box(-0.6, 0.2, 2.2, 22.8, 0.18, 4.6, apron),
+    // Modern panoramic glass-front Terminal (South-West, strictly inside z <= 9.0)
+    box(-5.4, 1.82, 7.0, 7.4, 3.05, 3.2, 0xf3eee4),
+    box(-5.4, 1.98, 8.62, 6.8, 2.25, 0.1, WIN),   // Curbside glass front
+    box(-5.4, 1.98, 5.38, 6.6, 2.05, 0.1, WIN),   // Airside panoramic glass overlooking apron & runway
+    ...[-7.8, -6.2, -4.6, -3.0].flatMap((mx): Part[] => [
+      box(mx, 1.98, 8.66, 0.1, 2.35, 0.14, steel),
+      box(mx, 1.98, 5.34, 0.1, 2.15, 0.14, steel),
     ]),
-    // Cantilevered sweeping overhanging roof canopy + dark structural fascia + skylights
-    box(-2.4, 3.52, 3.4, 6.55, 0.26, 4.15, 0xd8c6a0),
-    box(-2.4, 3.74, 3.4, 6.1, 0.2, 3.35, steel),
-    box(-3.6, 3.9, 3.4, 1.4, 0.18, 1.3, WIN),
-    box(-1.2, 3.9, 3.4, 1.4, 0.18, 1.3, WIN),
-    // Curbside drop-off canopy + entrance doors
-    box(-2.4, 1.18, 5.06, 1.65, 1.75, 0.12, 0x3b4856),
-    box(-2.4, 2.38, 5.38, 2.8, 0.16, 0.85, 0xe2b15a),
-    // Articulated glass-and-steel boarding Jetway (Fluggastbrücke) extending from terminal to apron
-    { shape: "cyl", x: -5.3, y: 1.75, z: 2.35, sx: 0.62, sy: 2.6, sz: 0.62, color: 0xdfe4e8 },
-    box(-5.3, 1.95, 0.55, 0.92, 0.96, 3.1, 0xe8ecee),
-    box(-5.3, 2.02, 0.55, 0.96, 0.42, 2.6, WIN),
-    { shape: "cyl", x: -5.3, y: 0.9, z: -0.6, sx: 0.18, sy: 1.4, sz: 0.18, color: steel }, // Jetway wheel column
-    box(-5.3, 0.28, -0.6, 0.68, 0.26, 0.52, 0x262c32), // Jetway bogie wheels
-    box(-5.3, 1.95, -1.15, 1.15, 1.08, 0.58, 0x42505e), // Aircraft docking cab
-    // Architectural ATC Control Tower with flared angled glass cab (radar sits at 2.85, 7.82, 3.15!)
-    { shape: "cyl", x: 2.85, y: 0.72, z: 3.15, sx: 1.28, sy: 0.9, sz: 1.28, color: 0xc8c2b6 },
-    { shape: "cyl", x: 2.85, y: 3.15, z: 3.15, sx: 0.86, sy: 4.9, sz: 0.86, color: 0xf4efe6 },
-    { shape: "cyl", x: 2.85, y: 5.52, z: 3.15, sx: 1.56, sy: 0.34, sz: 1.56, color: 0xbcb3a2 }, // Catwalk deck
-    // Flared angled control cab (wider top than bottom via stepped frustum + panoramic glazing)
-    { shape: "cyl", x: 2.85, y: 5.95, z: 3.15, sx: 1.32, sy: 0.52, sz: 1.32, color: WIN },
-    { shape: "cyl", x: 2.85, y: 6.45, z: 3.15, sx: 1.54, sy: 0.58, sz: 1.54, color: WIN },
-    // Dark steel mullions framing the angled glass cab
+    // Cantilevered wing canopy + roof skylights
+    box(-5.4, 3.52, 7.0, 8.2, 0.26, 4.0, 0xd8c6a0),
+    box(-5.4, 3.74, 7.0, 7.6, 0.2, 3.3, steel),
+    box(-7.0, 3.9, 7.0, 1.6, 0.18, 1.3, WIN),
+    box(-3.8, 3.9, 7.0, 1.6, 0.18, 1.3, WIN),
+    // Curbside entrance canopy
+    box(-5.4, 1.18, 8.68, 1.8, 1.75, 0.12, 0x3b4856),
+    box(-5.4, 2.38, 8.95, 3.0, 0.16, 0.65, 0xe2b15a),
+    // Articulated boarding Jetway (Fluggastbrücke) from terminal north to Gate 1
+    { shape: "cyl", x: -7.8, y: 1.75, z: 5.2, sx: 0.62, sy: 2.6, sz: 0.62, color: 0xdfe4e8 },
+    box(-7.8, 1.95, 4.0, 0.92, 0.96, 2.5, 0xe8ecee),
+    box(-7.8, 2.02, 4.0, 0.96, 0.42, 2.0, WIN),
+    { shape: "cyl", x: -7.8, y: 0.9, z: 3.0, sx: 0.18, sy: 1.4, sz: 0.18, color: steel },
+    box(-7.8, 0.28, 3.0, 0.68, 0.26, 0.52, 0x262c32),
+    box(-7.8, 1.95, 2.6, 1.15, 1.08, 0.58, 0x42505e),
+    // Architectural ATC Control Tower (radar sits at 2.0, 7.82, 7.0!)
+    { shape: "cyl", x: 2.0, y: 0.72, z: 7.0, sx: 1.28, sy: 0.9, sz: 1.28, color: 0xc8c2b6 },
+    { shape: "cyl", x: 2.0, y: 3.15, z: 7.0, sx: 0.86, sy: 4.9, sz: 0.86, color: 0xf4efe6 },
+    { shape: "cyl", x: 2.0, y: 5.52, z: 7.0, sx: 1.56, sy: 0.34, sz: 1.56, color: 0xbcb3a2 },
+    { shape: "cyl", x: 2.0, y: 5.95, z: 7.0, sx: 1.32, sy: 0.52, sz: 1.32, color: WIN },
+    { shape: "cyl", x: 2.0, y: 6.45, z: 7.0, sx: 1.54, sy: 0.58, sz: 1.54, color: WIN },
     ...[0, 1, 2, 3].map((k): Part => {
       const a = (k * Math.PI) / 2 + Math.PI / 4;
-      return box(2.85 + Math.cos(a) * 1.4, 6.22, 3.15 + Math.sin(a) * 1.4, 0.12, 1.08, 0.12, steel);
+      return box(2.0 + Math.cos(a) * 1.4, 6.22, 7.0 + Math.sin(a) * 1.4, 0.12, 1.08, 0.12, steel);
     }),
-    { shape: "cyl", x: 2.85, y: 6.92, z: 3.15, sx: 1.76, sy: 0.28, sz: 1.76, color: 0xe2b15a }, // Overhanging roof visor
-    { shape: "cyl", x: 2.85, y: 7.36, z: 3.15, sx: 0.44, sy: 0.62, sz: 0.44, color: 0xd84638 }, // Radar plinth
-    // Curved aircraft hangar on apron
-    box(3.85, 1.18, -3.55, 3.3, 1.85, 2.55, 0xdfe4e8),
-    { shape: "cyl", x: 3.85, y: 2.1, z: -3.55, sx: 1.28, sy: 3.34, sz: 1.28, color: 0x566a7a, rz: Math.PI / 2 },
-    box(3.85, 0.98, -2.26, 2.45, 1.45, 0.08, 0x38434e),
-    // Windsock mast (animated striped windsock pivots from mast top in BuildingAnimLayer!)
-    { shape: "cyl", x: -7.1, y: 1.4, z: -3.85, sx: 0.07, sy: 2.5, sz: 0.07, color: 0xe8ecee },
-    // Apron service vehicles (Vorfeldfahrzeuge): yellow pushback/baggage tug + luggage cart + fuel tanker
-    box(-1.6, 0.56, -4.15, 1.15, 0.52, 0.66, yellow),    // Yellow apron tractor
-    box(-1.85, 0.88, -4.15, 0.52, 0.36, 0.58, WIN),      // Tractor cab glass
-    box(-0.35, 0.48, -4.15, 0.95, 0.26, 0.58, 0x6a7682), // Baggage cart
-    box(-0.52, 0.72, -4.15, 0.32, 0.26, 0.42, 0xc84a36), // Luggage suitcase 1
-    box(-0.14, 0.7, -4.15, 0.32, 0.22, 0.42, 0x356894),  // Luggage suitcase 2
-    // White & red airport fuel truck
-    box(0.85, 0.64, -3.15, 0.72, 0.68, 0.78, white),     // Truck cab
-    box(0.85, 0.78, -3.15, 0.75, 0.28, 0.64, WIN),
-    { shape: "cyl", x: 0.05, y: 0.72, z: -3.15, sx: 0.42, sy: 1.45, sz: 0.42, color: 0xe6e2d8, rz: Math.PI / 2 },
-    { shape: "cyl", x: 0.05, y: 0.72, z: -3.15, sx: 0.44, sy: 0.32, sz: 0.44, color: 0xd84638, rz: Math.PI / 2 },
+    { shape: "cyl", x: 2.0, y: 6.92, z: 7.0, sx: 1.76, sy: 0.28, sz: 1.76, color: 0xe2b15a },
+    { shape: "cyl", x: 2.0, y: 7.36, z: 7.0, sx: 0.44, sy: 0.62, sz: 0.44, color: 0xd84638 },
+    // Spacious Curved Aircraft Hangar (South-East, open toward apron)
+    box(9.2, 1.45, 6.6, 5.4, 2.35, 3.8, 0xdfe4e8),
+    { shape: "cyl", x: 9.2, y: 2.62, z: 6.6, sx: 1.9, sy: 5.44, sz: 1.9, color: 0x566a7a, rz: Math.PI / 2 },
+    box(9.2, 1.25, 4.68, 4.1, 1.95, 0.08, 0x323d47),
+    // Windsock mast (animated windsock pivots at -12.8, 2.48, -0.8)
+    { shape: "cyl", x: -12.8, y: 1.4, z: -0.8, sx: 0.07, sy: 2.5, sz: 0.07, color: 0xe8ecee },
+    // Apron service vehicles: yellow baggage tug + cart + fuel truck
+    box(-1.6, 0.56, 3.85, 1.15, 0.52, 0.66, yellow),
+    box(-1.85, 0.88, 3.85, 0.52, 0.36, 0.58, WIN),
+    box(-0.35, 0.48, 3.85, 0.95, 0.26, 0.58, 0x6a7682),
+    box(-0.52, 0.72, 3.85, 0.32, 0.26, 0.42, 0xc84a36),
+    box(-0.14, 0.7, 3.85, 0.32, 0.22, 0.42, 0x356894),
+    box(5.6, 0.64, 3.4, 0.72, 0.68, 0.78, white),
+    box(5.6, 0.78, 3.4, 0.75, 0.28, 0.64, WIN),
+    { shape: "cyl", x: 4.8, y: 0.72, z: 3.4, sx: 0.42, sy: 1.45, sz: 0.42, color: 0xe6e2d8, rz: Math.PI / 2 },
+    { shape: "cyl", x: 4.8, y: 0.72, z: 3.4, sx: 0.44, sy: 0.32, sz: 0.44, color: 0xd84638, rz: Math.PI / 2 },
+  ];
+}
+
+/**
+ * 0.191: Compact 1×1 Airport fallback for legacy saves (strictly inside x,z ∈ [-4.65, +4.65]).
+ * Guarantees zero clipping into neighboring roads even on pre-0.191 saves.
+ */
+function airportSmallParts(): Part[] {
+  const asphalt = 0x434a54;
+  const apron = 0xa7aeb6;
+  const white = 0xf5f2ea;
+  const yellow = 0xe8bc42;
+  const rz = -2.2;
+  const marks: Part[] = [];
+  for (let i = 0; i < 4; i += 1) {
+    const mz = rz - 0.75 + i * 0.5;
+    marks.push(box(-3.8, 0.29, mz, 0.55, 0.04, 0.18, white));
+    marks.push(box(3.8, 0.29, mz, 0.55, 0.04, 0.18, white));
+  }
+  for (let i = 0; i < 5; i += 1) {
+    marks.push(box(-2.6 + i * 1.3, 0.29, rz, 0.7, 0.04, 0.14, white));
+  }
+  return [
+    box(0, -0.22, 0, 9.2, 0.72, 9.2, 0x6ea04c),
+    box(0, 0.2, rz, 8.6, 0.18, 2.5, asphalt),
+    box(0, 0.29, rz - 1.12, 8.4, 0.04, 0.1, white),
+    box(0, 0.29, rz + 1.12, 8.4, 0.04, 0.1, white),
+    ...marks,
+    box(0, 0.2, 0.45, 7.6, 0.18, 2.2, apron),
+    box(0, 0.29, 0.1, 6.2, 0.03, 0.12, yellow),
+    // Compact Terminal
+    box(-1.6, 1.3, 3.0, 4.0, 2.1, 2.2, 0xf3eee4),
+    box(-1.6, 1.4, 4.12, 3.4, 1.4, 0.1, WIN),
+    box(-1.6, 1.4, 1.88, 3.4, 1.3, 0.1, WIN),
+    box(-1.6, 2.48, 3.0, 4.5, 0.22, 2.7, 0xd8c6a0),
+    // Compact ATC Tower (radar at 2.4, 5.2, 3.0)
+    { shape: "cyl", x: 2.4, y: 1.9, z: 3.0, sx: 0.62, sy: 3.4, sz: 0.62, color: 0xf4efe6 },
+    { shape: "cyl", x: 2.4, y: 3.85, z: 3.0, sx: 1.05, sy: 0.75, sz: 1.05, color: WIN },
+    { shape: "cyl", x: 2.4, y: 4.38, z: 3.0, sx: 1.25, sy: 0.22, sz: 1.25, color: 0xe2b15a },
+    { shape: "cyl", x: 2.4, y: 4.75, z: 3.0, sx: 0.32, sy: 0.45, sz: 0.32, color: 0xd84638 },
+    // Windsock mast
+    { shape: "cyl", x: -3.8, y: 1.2, z: 0.4, sx: 0.06, sy: 2.1, sz: 0.06, color: 0xe8ecee },
   ];
 }
 

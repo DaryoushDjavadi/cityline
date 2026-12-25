@@ -7,6 +7,18 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.191.0",
+    at: "25. Dez 2026, 15:58 Uhr",
+    title: "Flughafen-Overhaul, Wolken-Übergang & Flächen-Aufschütten",
+    items: [
+      "Flughafen-Overhaul (3×2): großzügige Start- und Landebahn, Taxiway, Vorfeld mit Stellplätzen, Terminal, Hangar & Tower — 100 % innerhalb der eigenen Felder ohne Straßen-Clipping (inkl. kompaktem 1×1-Fallback für ältere Spielstände)",
+      "Freie Flugbahnen: KI- und Selbstflug-Flugzeuge rollen mittig auf der Runway an und steigen/landen steil genug über Nachbargebäude & Bäume hinweg",
+      "Nahtloser Flug-Übergang: zwischen Stadt und Erlebnispark fliegst du jetzt weich durch eine helle 3D-Wolkenbank — Tempo, Kamera & Motorensound laufen ohne Schnitt weiter",
+      "Gelände-Aufschütten: per Ziehen als ganze Rechteck-Fläche oder Linie mit Live-Vorschau & Gesamtkosten — und aufgeschüttete Ex-Wasserfelder bleiben jetzt immer sofort bebaubar",
+      "Gesperrte Gebäude-Upgrades: Pool & Co. zeigen direkt am Button, was fehlt, und nennen beim Antippen den genauen Grund",
+    ],
+  },
+  {
     version: "0.190.0",
     at: "25. Dez 2026, 15:37 Uhr",
     title: "Harpune, Direkt-Tauchen & Unterwasser-Feinschliff",
