@@ -7,6 +7,18 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.180.0",
+    at: "25. Dez 2026, 05:23 Uhr",
+    title: "Terrain- & Vegetations-Optikpass",
+    items: [
+      "Terrain: weichere Flussläufe, nasser Ufersand, moosige Bachufer & Felshänge in allen 5 Biomen",
+      "Bäume: neue Küsten-/Oasen-Palmen, Zypressen, Schirmkiefern & natürliche Stammneigung",
+      "Flora: organische Waldgruppen, sonnige Blumenwiesen-Lichtung & Seerosen in ruhigen Seen",
+      "Wasser & Licht: klarerer Tiefenverlauf, feiner Uferschaum & wärmere Biom-Stimmung",
+      "Performance: O(N)-Höhen-Vorberechnung für schnelleren Terrain-Aufbau",
+    ],
+  },
+  {
     version: "0.179.0",
     at: "25. Dez 2026, 05:08 Uhr",
     title: "Logik-, Usability- & Performance-Feinschliff",

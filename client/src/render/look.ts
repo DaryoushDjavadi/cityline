@@ -264,14 +264,19 @@ export function seaMaterial(): THREE.ShaderMaterial {
         float roll = sin(land * 34.0 - uTime * 2.6 + vWorld.x * 0.09 + vWorld.z * 0.07);
         float wash = surf * smoothstep(0.05, 0.9, roll);
         float lace = surf * smoothstep(0.55, 0.95, sin(land * 52.0 + uTime * 3.1 + vWorld.z * 0.12));
-        foam = max(foam, wash * 0.95 + lace * 0.55);
-        // Depth gradient — turquoise shallows, mid blue around the island, deep navy offshore.
+        // 0.180: Subtle organic shoreline foam lip right where shallow water laps the sand.
+        float shoreWave = 0.65 + 0.35 * sin(uTime * 1.9 + vWorld.x * 0.24 - vWorld.z * 0.21);
+        float shoreLip = smoothstep(0.28, 0.44, land) * (1.0 - smoothstep(0.46, 0.60, land)) * shoreWave * 0.62;
+        foam = max(foam, max(wash * 0.95 + lace * 0.55, shoreLip));
+        // Depth gradient — translucent turquoise shallows, sunlit shelf, rich mid-blue & deep ocean offshore.
         float box = max(abs(vWorld.x), abs(vWorld.z));
-        float offshore = smoothstep(uMapHalf * 0.9, uMapHalf * 2.6, box);
-        float shelf = smoothstep(0.0, 0.18, land);
-        vec3 color = mix(uMid, uDeep * 0.85, offshore);
-        color = mix(color, uShallow * 1.06, shelf * 0.52);
-        color = mix(color, uLagoon * vec3(0.86, 1.0, 0.98), nearShore * mix(0.66, 0.28, uNight));
+        float offshore = smoothstep(uMapHalf * 0.82, uMapHalf * 2.45, box);
+        float shelf = smoothstep(0.0, 0.24, land);
+        float innerShallow = smoothstep(0.16, 0.50, land);
+        vec3 color = mix(uMid, uDeep * 0.82, offshore);
+        color = mix(color, uShallow * 1.08, shelf * 0.62);
+        color = mix(color, uLagoon * vec3(0.88, 1.02, 0.98), nearShore * mix(0.68, 0.28, uNight));
+        color = mix(color, uLagoon * vec3(0.96, 1.05, 1.0), innerShallow * mix(0.26, 0.08, uNight));
         // Multi-scale wave normal (consistent apparent roughness from street level to island overview).
         vec2 rp = rippleMulti(vWorld.xz, uTime, midW, fineW);
         // 0.174: Dual-scrolling mipmapped bump/normal map for crisp, subtle micro-waves & sun glints at every zoom.
@@ -289,18 +294,18 @@ export function seaMaterial(): THREE.ShaderMaterial {
         // Soft caustic web in the shallows (day only, gently tapered so far zoom stays clean).
         vec2 cp = vWorld.xz * 0.40;
         float caus = abs(sin(cp.x + uTime * 0.9 + sin(cp.y * 0.8 - uTime * 0.6) * 1.7) * sin(cp.y - uTime * 0.7 + sin(cp.x * 0.9 + uTime * 0.5) * 1.7));
-        caus = pow(max(1.0 - caus, 0.0001), 8.0) * nearShore * (1.0 - foam) * causFade * (1.0 - uNight);
-        color += vec3(0.85, 1.0, 0.95) * caus * 0.10;
+        caus = pow(max(1.0 - caus, 0.0001), 7.2) * nearShore * (1.0 - foam) * causFade * (1.0 - uNight);
+        color += vec3(0.86, 1.0, 0.96) * caus * 0.135;
         // Zero-mean wave luminance modulation keeps surface texture readable at every zoom without colour shift.
-        color *= 1.0 + clamp((rp.x + rp.y) * 0.11, -0.09, 0.09);
+        color *= 1.0 + clamp((rp.x + rp.y) * 0.12, -0.095, 0.095);
         vec2 sunXZ = normalize(sun.xz + vec2(0.0001));
         float along = dot(normalize(vWorld.xz + vec2(0.0001)), sunXZ);
         vec2 acrossV = vWorld.xz - sunXZ * dot(vWorld.xz, sunXZ);
         float streak = exp(-dot(acrossV, acrossV) * 0.00022) * smoothstep(0.1, 0.65, along)
           * (1.0 - smoothstep(480.0, 1500.0, dist));
-        vec3 glitter = mix(vec3(1.0, 0.90, 0.68), vec3(0.78, 0.88, 1.0), uNight);
-        float microSpec = pow(max(dot(n, h), 0.0001), 42.0) * bumpW;
-        color += glitter * ((spec * 0.26 + microSpec * 0.065) * (1.0 - smoothstep(480.0, 1400.0, dist)) + streak * mix(0.075, 0.03, uNight));
+        vec3 glitter = mix(vec3(1.0, 0.92, 0.72), vec3(0.78, 0.88, 1.0), uNight);
+        float microSpec = pow(max(dot(n, h), 0.0001), 44.0) * bumpW;
+        color += glitter * ((spec * 0.30 + microSpec * 0.08) * (1.0 - smoothstep(480.0, 1450.0, dist)) + streak * mix(0.085, 0.032, uNight));
         // Night: smooth moon reflection and shimmering column across all zoom levels.
         vec3 camFwd = -vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]);
         vec2 fwdXZ = normalize(camFwd.xz + vec2(0.0001));
@@ -368,29 +373,29 @@ interface BiomeMood {
 
 const BIOME_MOODS: Record<BiomeId, BiomeMood> = {
   temperate: {
-    zenith: 0x3686c8, horizon: 0xf2e6d0, fog: 0xdde8ea, hemi: 0xfff4e0, ground: 0x5a7052,
-    sun: 0xffecd0, sunBoost: 0.01, fill: 0x9cb6e4,
-    seaDeep: 0x165e8c, seaMid: 0x2078a8, seaShallow: 0x2e90b8, seaLagoon: 0x7ce6d4, seaHorizon: 0x78bac8,
+    zenith: 0x3282c8, horizon: 0xf4e8d2, fog: 0xdfeae9, hemi: 0xfff5e2, ground: 0x566e4e,
+    sun: 0xffecc8, sunBoost: 0.03, fill: 0x98b4e4,
+    seaDeep: 0x135484, seaMid: 0x1c74a4, seaShallow: 0x2e98be, seaLagoon: 0x7ae8d6, seaHorizon: 0x7abcc8,
   },
   arid: {
-    zenith: 0x2a76be, horizon: 0xfad6b0, fog: 0xf2dac0, hemi: 0xfff0cc, ground: 0x9c6e44,
-    sun: 0xffebb6, sunBoost: 0.11, fill: 0xb0b8d4,
-    seaDeep: 0x186086, seaMid: 0x227e9e, seaShallow: 0x3ea4b4, seaLagoon: 0x76e0c4, seaHorizon: 0xa4c6c0,
+    zenith: 0x2874be, horizon: 0xfbd8b2, fog: 0xf2dcc2, hemi: 0xfff1ce, ground: 0x9e6e42,
+    sun: 0xffeab2, sunBoost: 0.12, fill: 0xb0b6d6,
+    seaDeep: 0x145880, seaMid: 0x1e7c9e, seaShallow: 0x3ca8b8, seaLagoon: 0x78e4c8, seaHorizon: 0xa6c8c2,
   },
   alpine: {
-    zenith: 0x1f68be, horizon: 0xdff0fc, fog: 0xd2e4f4, hemi: 0xf0f7ff, ground: 0x4c6266,
-    sun: 0xfff8ec, sunBoost: 0.05, fill: 0x8aaee6,
-    seaDeep: 0x0f467c, seaMid: 0x18669e, seaShallow: 0x2c8cc4, seaLagoon: 0x7cdaf0, seaHorizon: 0x84bed8,
+    zenith: 0x1d64bc, horizon: 0xe0f0fc, fog: 0xd4e6f4, hemi: 0xf2f8ff, ground: 0x4a6266,
+    sun: 0xfff6e6, sunBoost: 0.07, fill: 0x86ace6,
+    seaDeep: 0x0d4076, seaMid: 0x16629c, seaShallow: 0x2c90c6, seaLagoon: 0x7edef2, seaHorizon: 0x86c0da,
   },
   tropical: {
-    zenith: 0x1e88d2, horizon: 0xf6eed4, fog: 0xd8f0ea, hemi: 0xfff7de, ground: 0x44784a,
-    sun: 0xfff1c4, sunBoost: 0.08, fill: 0x8ec0e4,
-    seaDeep: 0x0b688c, seaMid: 0x1296b0, seaShallow: 0x22c4cc, seaLagoon: 0x62fae2, seaHorizon: 0x72d8d8,
+    zenith: 0x1c86d2, horizon: 0xf7efd6, fog: 0xdaf2ec, hemi: 0xfff8e0, ground: 0x427848,
+    sun: 0xfff0c0, sunBoost: 0.09, fill: 0x8cc0e4,
+    seaDeep: 0x0a6086, seaMid: 0x1094b0, seaShallow: 0x24c8d0, seaLagoon: 0x66fae4, seaHorizon: 0x74dad8,
   },
   archipelago: {
-    zenith: 0x2a8ad4, horizon: 0xe8f4f2, fog: 0xd8eeec, hemi: 0xf6faf2, ground: 0x527462,
-    sun: 0xfff3d8, sunBoost: 0.04, fill: 0x90bce6,
-    seaDeep: 0x126290, seaMid: 0x1a86b4, seaShallow: 0x2eb0ce, seaLagoon: 0x82f6e6, seaHorizon: 0x7ccad8,
+    zenith: 0x2686d4, horizon: 0xeaf4f0, fog: 0xdaf0ee, hemi: 0xf8faf2, ground: 0x507260,
+    sun: 0xfff2d4, sunBoost: 0.06, fill: 0x8ebce6,
+    seaDeep: 0x105c8c, seaMid: 0x1884b4, seaShallow: 0x2cb4d0, seaLagoon: 0x80f6e6, seaHorizon: 0x7eccda,
   },
 };
 

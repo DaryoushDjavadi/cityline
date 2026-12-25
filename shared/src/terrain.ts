@@ -146,37 +146,52 @@ function carveArchipelago(city: CityState, gen: MapGen, random: () => number): v
 function carveRiver(city: CityState, random: () => number, gen: MapGen): void {
   let x = city.width * (0.35 + random() * 0.3);
   let y = city.height * (0.35 + random() * 0.3);
-  // Prefer starting on land.
-  for (let attempt = 0; attempt < 12; attempt += 1) {
-    const sx = Math.round(8 + random() * (city.width - 16));
-    const sy = Math.round(8 + random() * (city.height - 16));
+  // Prefer starting inland on higher ground.
+  for (let attempt = 0; attempt < 16; attempt += 1) {
+    const sx = Math.round(10 + random() * (city.width - 20));
+    const sy = Math.round(10 + random() * (city.height - 20));
     if (!isWaterCell(city, sx, sy)) {
       x = sx;
       y = sy;
       break;
     }
   }
-  const angle = random() * Math.PI * 2;
-  let dx = Math.cos(angle);
-  let dy = Math.sin(angle);
-  const steps = Math.round(city.width * (0.55 + gen.rivers / 180));
-  const wide = gen.rivers > 70 && random() < 0.45;
+  // Flow generally outward toward the coast with gentle organic meandering.
+  const outAngle = Math.atan2(y - city.height * 0.5, x - city.width * 0.5) + (random() - 0.5) * 1.4;
+  let heading = outAngle;
+  const meanderFreq = 0.14 + random() * 0.1;
+  const meanderPhase = random() * Math.PI * 2;
+  const meanderAmp = gen.biome === "alpine" ? 0.36 : 0.28;
+  const steps = Math.round(city.width * (0.62 + gen.rivers / 165));
+  const wide = gen.rivers > 65 && random() < 0.5;
+  let prevX = Math.round(x);
+  let prevY = Math.round(y);
   for (let step = 0; step < steps; step += 1) {
     const ix = Math.round(x);
     const iy = Math.round(y);
     if (!inBounds(city, ix, iy)) break;
-    stampWater(city, ix, iy, wide && step % 5 === 0 ? 1 : step % 7 === 0 ? 1 : 0);
-    if (random() < 0.38) {
-      const turn = (random() - 0.5) * (gen.biome === "alpine" ? 1.15 : 0.85);
-      const cos = Math.cos(turn);
-      const sin = Math.sin(turn);
-      const nextX = dx * cos - dy * sin;
-      const nextY = dx * sin + dy * cos;
-      dx = nextX;
-      dy = nextY;
+    // Avoid diagonal pinches by bridging orthogonal step when both axes advance.
+    if (step > 0 && ix !== prevX && iy !== prevY) {
+      stampWater(city, ix, prevY, 0);
     }
-    x += dx * (0.85 + random() * 0.35);
-    y += dy * (0.85 + random() * 0.35);
+    stampWater(city, ix, iy, 0);
+    // Natural gentle widening along river normal (and slight estuary widening near the end).
+    const progress = step / Math.max(1, steps - 1);
+    const nx = -Math.sin(heading);
+    const ny = Math.cos(heading);
+    if (wide || progress > 0.72) {
+      const side = (step & 1) === 0 ? 1 : -1;
+      stampWater(city, Math.round(ix + nx * side), Math.round(iy + ny * side), 0);
+    }
+    if (progress > 0.86) {
+      stampWater(city, Math.round(ix - nx), Math.round(iy - ny), 0);
+    }
+    prevX = ix;
+    prevY = iy;
+    const bend = Math.sin(step * meanderFreq + meanderPhase) * meanderAmp * 0.32 + (random() - 0.5) * 0.24;
+    heading += bend;
+    x += Math.cos(heading) * 0.82;
+    y += Math.sin(heading) * 0.82;
   }
 }
 
@@ -592,6 +607,72 @@ function hash2(x: number, y: number, seed: number): number {
 
 function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, Math.round(value)));
+}
+
+/** O(N) precomputed vertex heights ((width+1)*(height+1)), mathematically identical to vertexHeight(). */
+export function computeVertexHeights(city: CityState): Float32Array {
+  const w = city.width;
+  const h = city.height;
+  const cellH = new Float32Array(w * h);
+  const cellFlat = new Uint8Array(w * h);
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) {
+      const i = y * w + x;
+      cellH[i] = cellHeight(city, x, y);
+      cellFlat[i] = cellFlattened(city, i) ? 1 : 0;
+    }
+  }
+  const cols = w + 1;
+  const rows = h + 1;
+  const out = new Float32Array(cols * rows);
+  for (let vy = 0; vy < rows; vy += 1) {
+    for (let vx = 0; vx < cols; vx += 1) {
+      let sum = 0;
+      let count = 0;
+      let flatSum = 0;
+      let flatCount = 0;
+      for (const [dx, dy] of [[-1, -1], [-1, 0], [0, -1], [0, 0]] as const) {
+        const cx = vx + dx;
+        const cy = vy + dy;
+        if (cx < 0 || cy < 0 || cx >= w || cy >= h) continue;
+        const ci = cy * w + cx;
+        const ch = cellH[ci]!;
+        sum += ch;
+        count += 1;
+        if (cellFlat[ci]) {
+          flatSum += ch;
+          flatCount += 1;
+        }
+      }
+      out[vy * cols + vx] = flatCount > 0 ? flatSum / flatCount : count > 0 ? sum / count : 0;
+    }
+  }
+  return out;
+}
+
+/** O(N) precomputed vertex sand weights ((width+1)*(height+1)), matching vertexSand(). */
+export function computeVertexSands(city: CityState): Float32Array {
+  const cols = city.width + 1;
+  const rows = city.height + 1;
+  const out = new Float32Array(cols * rows);
+  for (let vy = 0; vy < rows; vy += 1) {
+    for (let vx = 0; vx < cols; vx += 1) {
+      out[vy * cols + vx] = vertexSand(city, vx, vy);
+    }
+  }
+  return out;
+}
+
+/** Smooth 0..1 deterministic multi-octave terrain noise for natural ground & biome shading. */
+export function terrainNoise(x: number, y: number, seed: number, scale = 0.08): number {
+  return fbm(x, y, seed >>> 0, scale);
+}
+
+/** Smooth 0..1 organic grove/clearing field for clustered trees, wildflowers, ferns & rocks. */
+export function natureCluster(x: number, y: number, seed: number): number {
+  const macro = fbm(x, y, (seed >>> 0) + 131, 0.085);
+  const detail = valueNoise(x * 0.22, y * 0.22, (seed >>> 0) + 317);
+  return Math.max(0, Math.min(1, macro * 0.72 + detail * 0.28));
 }
 
 /** Stable 0–99 roll for vegetation, seed-aware. */
