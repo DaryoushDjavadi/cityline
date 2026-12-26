@@ -37,7 +37,7 @@ import {
   type ZooState,
   type Climate,
 } from "../../../shared/src/index.ts";
-import { goldenAmount, nightAmount, sunElevation } from "./look.ts";
+import { goldenAmount, nightAmount, sunElevation, skyGradient } from "./look.ts";
 import { ZooLayer, type Reaction, type ZooSite } from "./zooLayer.ts";
 import { buildPersonModels } from "./models.ts";
 import { HabitatDressing, SPOT_SIZE, itemScale, spotFromOffset, spotOffset } from "./habitatDressing.ts";
@@ -294,6 +294,7 @@ export class ParkScene {
   readonly target = new THREE.Vector3(0, 0, 14);
   private readonly sun: THREE.DirectionalLight;
   private readonly hemi: THREE.HemisphereLight;
+  private readonly sky: THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial>;
   private readonly rain: THREE.LineSegments;
   private readonly rainPositions: Float32Array;
   private readonly bgColor = new THREE.Color();
@@ -430,6 +431,14 @@ export class ParkScene {
     // Warm late-morning light like the concept art.
     this.scene.background = new THREE.Color(0xcfe3ea);
     this.scene.fog = new THREE.Fog(0xd8e6e2, 165, 380);
+    this.sky = new THREE.Mesh(new THREE.SphereGeometry(420, 32, 16), skyGradient());
+    this.sky.frustumCulled = false;
+    this.sky.renderOrder = -20;
+    this.sky.onBeforeRender = (_renderer, _scene, camera) => {
+      this.sky.position.copy(camera.position);
+      this.sky.updateMatrixWorld();
+    };
+    this.scene.add(this.sky);
     const hemi = new THREE.HemisphereLight(0xfff1da, 0x6e6044, 1.45);
     const sun = new THREE.DirectionalLight(0xffe2b4, 2.5);
     this.hemi = hemi;
@@ -2799,26 +2808,35 @@ export class ParkScene {
     const bg = this.bgColor
       .setHex(0xdce8ea)
       .lerp(this.tmpColorA.setHex(0xf5b87c), Math.min(1, gold * 1.15) * (1 - night))
-      .lerp(this.tmpColorB.setHex(0x12224a), night * 0.95);
+      .lerp(this.tmpColorB.setHex(0x3a5290), night * 0.95);
     if (rainy) bg.lerp(this.tmpColorA.setHex(0x7c9cb8), 0.48 * (1 - night * 0.8));
     this.scene.background = bg;
     const fog = this.scene.fog as THREE.Fog;
     fog.color.copy(bg).lerp(this.tmpColorA.setHex(rainy ? 0x8eaac2 : 0xd8e6e2), 0.25 * (1 - night));
+    // Himmelskuppel: Horizont in Nebelfarbe, nach oben dunkler.
+    const u = this.sky.material.uniforms;
+    u.uHorizon!.value.copy(fog.color);
+    u.uZenith!.value.copy(bg).multiplyScalar(0.55 + 0.1 * (1 - night)).lerp(this.tmpColorA.setHex(rainy ? 0x587a9e : 0x3282c8), 0.6 * (1 - night) * (1 - gold * 0.6));
+    u.uNight!.value = night;
+    u.uGolden!.value = gold * (rainy ? 0.35 : 1);
+    u.uGlow!.value = rainy ? 0.1 : 0.4;
+    u.uSunDir!.value.set(Math.sin(0.55), 0.2 + elev * 0.8, Math.cos(0.55)).normalize();
+    u.uMoonDir!.value.set(-0.45, 0.55, -0.7).normalize();
     fog.near = rainy ? 110 : 140;
     fog.far = rainy ? 260 : 320;
 
     this.hemi.color
       .setHex(rainy ? 0xd2e2f2 : 0xfff2dc)
       .lerp(this.tmpColorA.setHex(0xffcb80), Math.min(1, gold * 1.2))
-      .lerp(this.tmpColorB.setHex(0x6280cf), night);
-    this.hemi.groundColor.setHex(rainy ? 0x4c5e5a : 0x5f6d56).lerp(this.tmpColorA.setHex(0x162240), night);
-    this.hemi.intensity = 1.45 * shade * (rainy ? 0.9 : 1) + night * 0.06;
+      .lerp(this.tmpColorB.setHex(0x93abec), night);
+    this.hemi.groundColor.setHex(rainy ? 0x4c5e5a : 0x5f6d56).lerp(this.tmpColorA.setHex(0x3a4a70), night);
+    this.hemi.intensity = 1.45 * shade * (rainy ? 0.9 : 1) + night * 0.7;
 
     this.sun.color
       .setHex(rainy ? 0xc8dcf0 : 0xffe2b4)
       .lerp(this.tmpColorA.setHex(0xffac5c), Math.min(1, gold * 1.15))
       .lerp(this.tmpColorB.setHex(0xa8bef2), night);
-    this.sun.intensity = 2.5 * shade * wet * (0.92 + elev * 0.08);
+    this.sun.intensity = 2.5 * shade * wet * (0.92 + elev * 0.08) + night * 0.5;
     const heading = 0.55;
     const height = 22 + elev * 42 - gold * 12;
     const ring = 36 + (1 - elev) * 22;

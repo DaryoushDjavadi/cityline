@@ -889,7 +889,7 @@ export class CityRenderer {
       400,
     );
     // 0.138.1: soft volumetric halos (bright in the middle, fading to the rim) instead of hard-edged balls.
-    this.nightGlows = mesh(new THREE.SphereGeometry(1, 14, 10), haloMaterial(0.22), 700);
+    this.nightGlows = mesh(new THREE.SphereGeometry(1, 14, 10), haloMaterial(0.11), 700);
     const poolGeo = new THREE.PlaneGeometry(1, 1);
     poolGeo.rotateX(-Math.PI / 2);
     this.lampPools = mesh(
@@ -4422,9 +4422,9 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.rainRipples.visible = this.rain.visible;
     if (this.bloom) {
       const gold = goldenAmount(lookClimate.hour);
-      this.bloom.strength = this.nightLit ? 0.34 : gold > 0.4 ? 0.14 : 0.0;
-      this.bloom.radius = this.nightLit ? 0.56 : 0.42;
-      this.bloom.threshold = this.nightLit ? 0.80 : 0.88;
+      this.bloom.strength = this.nightLit ? 0.17 : gold > 0.4 ? 0.1 : 0.0;
+      this.bloom.radius = this.nightLit ? 0.36 : 0.34;
+      this.bloom.threshold = this.nightLit ? 0.9 : 0.92;
       this.bloom.enabled = this.nightLit || gold > 0.4;
     }
     // Keep fog color harmonised with the sky horizon for a seamless distant fade.

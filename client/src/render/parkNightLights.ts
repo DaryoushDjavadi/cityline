@@ -36,7 +36,8 @@ void main() {
   float tw = 1.0 - twinkle * (0.5 + 0.5 * sin(uTime * (2.2 + phase * 1.7) + phase * 6.2831));
   vAlpha = uNight * mix(1.0, tw, step(0.01, twinkle));
   vTint = tint;
-  gl_PointSize = size * uScale / max(1.0, -mv.z);
+  // Kleiner Schein um die Lampe; gedeckelt, damit er aus der Nähe nicht den Bildschirm füllt.
+  gl_PointSize = min(size * uScale * 0.4 / max(1.0, -mv.z), 96.0);
   gl_Position = projectionMatrix * mv;
 }`;
 
@@ -47,10 +48,10 @@ void main() {
   vec2 d = gl_PointCoord - 0.5;
   float r = length(d) * 2.0;
   float core = smoothstep(0.35, 0.0, r);
-  float halo = smoothstep(1.0, 0.0, r) * 0.45;
+  float halo = smoothstep(1.0, 0.0, r) * 0.24;
   float a = (core + halo) * vAlpha;
   if (a < 0.01) discard;
-  gl_FragColor = vec4(vTint * (core * 1.4 + halo), a);
+  gl_FragColor = vec4(vTint * (core * 1.2 + halo), a);
 }`;
 
 const STEAM_VERT = `
