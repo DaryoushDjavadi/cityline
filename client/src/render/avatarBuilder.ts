@@ -46,8 +46,88 @@ function addPart(
   return mesh;
 }
 
+/** Joint heights of the articulated rider rig (avatar units, feet at y = 0). */
+export const RIDER_JOINTS = {
+  hipsY: 0.6,
+  spineY: 0.72,
+  hipX: 0.125,
+  hipY: 0.56,
+  shoulderX: 0.255,
+  shoulderY: 1.08,
+  ankleY: 0.09,
+  thigh: 0.24,
+  shin: 0.24,
+  upperArm: 0.21,
+  forearm: 0.21,
+} as const;
+
+/** Two-part leg with knee and ankle joint. Returns a foot group that takes the shoe parts. */
+function addJointedLeg(
+  root: THREE.Group,
+  hip: THREE.Group,
+  side: -1 | 1,
+  bottom: string,
+  skinMat: THREE.Material,
+  pantsMat: THREE.Material,
+): THREE.Group {
+  const J = RIDER_JOINTS;
+  const bareLeg = bottom === "shorts" || bottom === "skirt";
+  const legMat = bareLeg ? skinMat : pantsMat;
+  const knee = new THREE.Group();
+  knee.position.y = -J.thigh;
+  const ankle = new THREE.Group();
+  ankle.position.y = -J.shin;
+  hip.add(knee);
+  knee.add(ankle);
+  const r = bareLeg ? 0.07 : 0.088;
+  addPart(hip, new THREE.SphereGeometry(bottom === "shorts" ? 0.095 : r * 1.06, 14, 10), bottom === "shorts" ? pantsMat : legMat, 0, 0, 0);
+  addPart(hip, new THREE.CylinderGeometry(r, r * 0.94, J.thigh, 14), legMat, 0, -J.thigh * 0.5, 0);
+  if (bottom === "shorts") addPart(hip, new THREE.CylinderGeometry(0.095, 0.098, 0.17, 14), pantsMat, 0, -0.085, 0);
+  if (bottom === "cargo") addPart(hip, new THREE.BoxGeometry(0.05, 0.12, 0.11), pantsMat, side * 0.085, -0.15, 0);
+  addPart(knee, new THREE.SphereGeometry(r * 0.95, 14, 10), legMat, 0, 0, 0);
+  addPart(knee, new THREE.CylinderGeometry(r * 0.93, r * 0.86, J.shin, 14), legMat, 0, -J.shin * 0.5, 0);
+  if (!bareLeg) addPart(knee, new THREE.CylinderGeometry(0.086, 0.088, 0.045, 14), pantsMat, 0, -J.shin + 0.02, 0);
+  // Shoe parts use hip-relative heights; shift them so the ankle joint is the foot origin.
+  const foot = new THREE.Group();
+  foot.position.y = J.hipY - J.ankleY;
+  ankle.add(foot);
+  const key = side === -1 ? "left" : "right";
+  root.userData[key + "Knee"] = knee;
+  root.userData[key + "Ankle"] = ankle;
+  return foot;
+}
+
+/** Two-part arm with elbow and hand joint. */
+function addJointedArm(
+  root: THREE.Group,
+  shoulder: THREE.Group,
+  side: -1 | 1,
+  shortSleeve: boolean,
+  skinMat: THREE.Material,
+  shirtMat: THREE.Material,
+  cuffMat: THREE.Material,
+): void {
+  const J = RIDER_JOINTS;
+  const elbow = new THREE.Group();
+  elbow.position.y = -J.upperArm;
+  const hand = new THREE.Group();
+  hand.position.y = -J.forearm;
+  shoulder.add(elbow);
+  elbow.add(hand);
+  const lowMat = shortSleeve ? skinMat : shirtMat;
+  addPart(shoulder, new THREE.CylinderGeometry(0.07, 0.064, J.upperArm, 12), shirtMat, 0, -J.upperArm * 0.5, 0);
+  addPart(elbow, new THREE.SphereGeometry(shortSleeve ? 0.058 : 0.064, 12, 10), lowMat, 0, 0, 0);
+  addPart(elbow, new THREE.CylinderGeometry(shortSleeve ? 0.056 : 0.063, shortSleeve ? 0.05 : 0.056, J.forearm, 12), lowMat, 0, -J.forearm * 0.5, 0);
+  if (shortSleeve) addPart(shoulder, new THREE.CylinderGeometry(0.067, 0.067, 0.024, 12), cuffMat, 0, -J.upperArm + 0.03, 0);
+  else addPart(elbow, new THREE.CylinderGeometry(0.061, 0.061, 0.036, 12), cuffMat, 0, -J.forearm + 0.035, 0);
+  addPart(hand, new THREE.SphereGeometry(0.06, 12, 10), skinMat, 0, -0.02, 0);
+  const key = side === -1 ? "left" : "right";
+  root.userData[key + "Elbow"] = elbow;
+  root.userData[key + "Hand"] = hand;
+}
+
 /** Build an expressive, modular stylized resident character rig (height ~1.58m, feet at y = 0). */
-export function buildAvatarRig(config: AvatarConfig, options?: { portraitPose?: boolean }): THREE.Group {
+export function buildAvatarRig(config: AvatarConfig, options?: { portraitPose?: boolean; articulated?: boolean }): THREE.Group {
   const skinCol = AVATAR_SKINS[config.skin]?.num ?? AVATAR_SKINS[0]!.num;
   const hairCol = AVATAR_HAIR_COLORS[config.hairColor]?.num ?? AVATAR_HAIR_COLORS[0]!.num;
   const shirtCol = AVATAR_SHIRT_COLORS[config.shirtColor]?.num ?? AVATAR_SHIRT_COLORS[0]!.num;
@@ -93,6 +173,28 @@ export function buildAvatarRig(config: AvatarConfig, options?: { portraitPose?: 
   const freckleMat = makeMat(0x9d5a3b, 0.8);
 
   const root = new THREE.Group();
+  // Articulated riders (snowboard, wakeboard, surf) get real hip, spine, knee and elbow joints.
+  // The offset groups keep every part at the same coordinates as in the plain rig.
+  const jointed = options?.articulated === true;
+  let hipsParent: THREE.Group = root;
+  let bodyParent: THREE.Group = root;
+  if (jointed) {
+    const hips = new THREE.Group();
+    hips.position.y = RIDER_JOINTS.hipsY;
+    hipsParent = new THREE.Group();
+    hipsParent.position.y = -RIDER_JOINTS.hipsY;
+    hips.add(hipsParent);
+    root.add(hips);
+    const spine = new THREE.Group();
+    spine.position.y = RIDER_JOINTS.spineY;
+    bodyParent = new THREE.Group();
+    bodyParent.position.y = -RIDER_JOINTS.spineY;
+    spine.add(bodyParent);
+    hipsParent.add(spine);
+    root.userData.hips = hips;
+    root.userData.spine = spine;
+    root.userData.body = bodyParent;
+  }
 
   // Legs & shoes (y: 0..0.62) — wrapped in hip pivots at y = 0.56 so characters can sit cleanly (e.g. chairlift)
   const bare = config.shirtStyle === "dress" ? "skirt" : config.bottomStyle;
@@ -101,10 +203,13 @@ export function buildAvatarRig(config: AvatarConfig, options?: { portraitPose?: 
     const hipY = 0.56;
     const legPivot = new THREE.Group();
     legPivot.position.set(lx, hipY, 0);
-    root.add(legPivot);
+    hipsParent.add(legPivot);
     if (side === -1) root.userData.leftLeg = legPivot;
     else root.userData.rightLeg = legPivot;
-    if (bare === "shorts" || bare === "skirt") {
+    let foot: THREE.Group = legPivot;
+    if (jointed) {
+      foot = addJointedLeg(root, legPivot, side, bare, skinMat, pantsMat);
+    } else if (bare === "shorts" || bare === "skirt") {
       addPart(legPivot, new THREE.CylinderGeometry(0.072, 0.064, 0.48, 14), skinMat, 0, 0.34 - hipY, 0);
       if (bare === "shorts") addPart(legPivot, new THREE.CylinderGeometry(0.092, 0.09, 0.2, 14), pantsMat, 0, 0.5 - hipY, 0);
     } else {
@@ -114,102 +219,102 @@ export function buildAvatarRig(config: AvatarConfig, options?: { portraitPose?: 
       if (bare === "cargo") addPart(legPivot, new THREE.BoxGeometry(0.05, 0.13, 0.11), pantsMat, side * 0.09, 0.38 - hipY, 0);
     }
     if (config.shoeStyle === "boots") {
-      addPart(legPivot, new THREE.CylinderGeometry(0.092, 0.092, 0.15, 14), shoeMat, 0, 0.14 - hipY, 0);
-      addPart(legPivot, new THREE.BoxGeometry(0.168, 0.11, 0.26), shoeMat, 0, 0.065 - hipY, 0.038);
-      addPart(legPivot, new THREE.BoxGeometry(0.174, 0.03, 0.27), pantsMat, 0, 0.015 - hipY, 0.038);
+      addPart(foot, new THREE.CylinderGeometry(0.092, 0.092, 0.15, 14), shoeMat, 0, 0.14 - hipY, 0);
+      addPart(foot, new THREE.BoxGeometry(0.168, 0.11, 0.26), shoeMat, 0, 0.065 - hipY, 0.038);
+      addPart(foot, new THREE.BoxGeometry(0.174, 0.03, 0.27), pantsMat, 0, 0.015 - hipY, 0.038);
     } else if (config.shoeStyle === "sandals") {
-      addPart(legPivot, new THREE.BoxGeometry(0.13, 0.06, 0.21), skinMat, 0, 0.06 - hipY, 0.035);
-      addPart(legPivot, new THREE.BoxGeometry(0.15, 0.035, 0.24), shoeMat, 0, 0.018 - hipY, 0.035);
-      addPart(legPivot, new THREE.BoxGeometry(0.14, 0.018, 0.035), shoeMat, 0, 0.095 - hipY, 0.06);
+      addPart(foot, new THREE.BoxGeometry(0.13, 0.06, 0.21), skinMat, 0, 0.06 - hipY, 0.035);
+      addPart(foot, new THREE.BoxGeometry(0.15, 0.035, 0.24), shoeMat, 0, 0.018 - hipY, 0.035);
+      addPart(foot, new THREE.BoxGeometry(0.14, 0.018, 0.035), shoeMat, 0, 0.095 - hipY, 0.06);
     } else {
-      addPart(legPivot, new THREE.BoxGeometry(0.15, 0.095, 0.24), shoeMat, 0, 0.06 - hipY, 0.035);
-      addPart(legPivot, new THREE.BoxGeometry(0.156, 0.025, 0.25), soleMat, 0, 0.015 - hipY, 0.035);
+      addPart(foot, new THREE.BoxGeometry(0.15, 0.095, 0.24), shoeMat, 0, 0.06 - hipY, 0.035);
+      addPart(foot, new THREE.BoxGeometry(0.156, 0.025, 0.25), soleMat, 0, 0.015 - hipY, 0.035);
     }
   }
   if (bare === "skirt" && config.shirtStyle !== "dress") {
-    addPart(root, new THREE.CylinderGeometry(0.2, 0.29, 0.24, 18), pantsMat, 0, 0.54, 0, 0, 0, 0, 1, 1, 0.72);
+    addPart(hipsParent, new THREE.CylinderGeometry(0.2, 0.29, 0.24, 18), pantsMat, 0, 0.54, 0, 0, 0, 0, 1, 1, 0.72);
   }
 
   // Pelvis / waistband + belt accent
-  addPart(root, new THREE.BoxGeometry(0.39, 0.14, 0.23), pantsMat, 0, 0.62, 0);
-  addPart(root, new THREE.BoxGeometry(0.405, 0.036, 0.242), shoeMat, 0, 0.68, 0);
-  addPart(root, new THREE.BoxGeometry(0.062, 0.044, 0.03), goldMat, 0, 0.68, 0.118);
+  addPart(hipsParent, new THREE.BoxGeometry(0.39, 0.14, 0.23), pantsMat, 0, 0.62, 0);
+  addPart(hipsParent, new THREE.BoxGeometry(0.405, 0.036, 0.242), shoeMat, 0, 0.68, 0);
+  addPart(hipsParent, new THREE.BoxGeometry(0.062, 0.044, 0.03), goldMat, 0, 0.68, 0.118);
 
   // Torso (y: 0.69..1.16)
-  addPart(root, new THREE.BoxGeometry(0.44, 0.46, 0.25), shirtMat, 0, 0.92, 0);
+  addPart(bodyParent, new THREE.BoxGeometry(0.44, 0.46, 0.25), shirtMat, 0, 0.92, 0);
 
   // Shirt / Outfit style details
   if (config.shirtStyle === "tee") {
     // Ribbed crew-neck collar ring + subtle chest pocket
-    addPart(root, new THREE.TorusGeometry(0.095, 0.018, 10, 20), shirtDarkMat, 0, 1.148, 0.006, Math.PI * 0.5, 0, 0);
-    addPart(root, new THREE.BoxGeometry(0.085, 0.085, 0.018), shirtDarkMat, 0.11, 0.98, 0.126);
+    addPart(bodyParent, new THREE.TorusGeometry(0.095, 0.018, 10, 20), shirtDarkMat, 0, 1.148, 0.006, Math.PI * 0.5, 0, 0);
+    addPart(bodyParent, new THREE.BoxGeometry(0.085, 0.085, 0.018), shirtDarkMat, 0.11, 0.98, 0.126);
   } else if (config.shirtStyle === "striped") {
     // Crisp maritime/park stripes + cream collar trim
-    addPart(root, new THREE.TorusGeometry(0.095, 0.018, 10, 20), creamMat, 0, 1.148, 0.006, Math.PI * 0.5, 0, 0);
+    addPart(bodyParent, new THREE.TorusGeometry(0.095, 0.018, 10, 20), creamMat, 0, 1.148, 0.006, Math.PI * 0.5, 0, 0);
     for (const sy of [0.77, 0.87, 0.97, 1.07]) {
-      addPart(root, new THREE.BoxGeometry(0.448, 0.042, 0.258), creamMat, 0, sy, 0);
+      addPart(bodyParent, new THREE.BoxGeometry(0.448, 0.042, 0.258), creamMat, 0, sy, 0);
     }
   } else if (config.shirtStyle === "polo") {
     // Crisp folded collar + placket + 2 tiny buttons
-    addPart(root, new THREE.BoxGeometry(0.25, 0.068, 0.264), creamMat, 0, 1.132, 0.008);
-    addPart(root, new THREE.BoxGeometry(0.068, 0.16, 0.03), creamMat, 0, 1.045, 0.126);
-    addPart(root, new THREE.SphereGeometry(0.012, 8, 8), shirtDarkMat, 0, 1.08, 0.142);
-    addPart(root, new THREE.SphereGeometry(0.012, 8, 8), shirtDarkMat, 0, 1.02, 0.142);
+    addPart(bodyParent, new THREE.BoxGeometry(0.25, 0.068, 0.264), creamMat, 0, 1.132, 0.008);
+    addPart(bodyParent, new THREE.BoxGeometry(0.068, 0.16, 0.03), creamMat, 0, 1.045, 0.126);
+    addPart(bodyParent, new THREE.SphereGeometry(0.012, 8, 8), shirtDarkMat, 0, 1.08, 0.142);
+    addPart(bodyParent, new THREE.SphereGeometry(0.012, 8, 8), shirtDarkMat, 0, 1.02, 0.142);
   } else if (config.shirtStyle === "hoodie") {
     // Kangaroo pocket, cozy back hood, white drawstrings with gold aglets & bottom hem
-    addPart(root, new THREE.BoxGeometry(0.29, 0.14, 0.048), shirtDarkMat, 0, 0.79, 0.132);
-    addPart(root, new THREE.BoxGeometry(0.452, 0.052, 0.262), shirtDarkMat, 0, 0.71, 0);
-    addPart(root, new THREE.SphereGeometry(0.155, 16, 12), shirtMat, 0, 1.155, -0.095, 0, 0, 0, 1.15, 0.68, 0.85);
-    addPart(root, new THREE.TorusGeometry(0.115, 0.026, 10, 20), shirtDarkMat, 0, 1.14, -0.005, Math.PI * 0.48, 0, 0);
+    addPart(bodyParent, new THREE.BoxGeometry(0.29, 0.14, 0.048), shirtDarkMat, 0, 0.79, 0.132);
+    addPart(bodyParent, new THREE.BoxGeometry(0.452, 0.052, 0.262), shirtDarkMat, 0, 0.71, 0);
+    addPart(bodyParent, new THREE.SphereGeometry(0.155, 16, 12), shirtMat, 0, 1.155, -0.095, 0, 0, 0, 1.15, 0.68, 0.85);
+    addPart(bodyParent, new THREE.TorusGeometry(0.115, 0.026, 10, 20), shirtDarkMat, 0, 1.14, -0.005, Math.PI * 0.48, 0, 0);
     for (const side of [-1, 1] as const) {
-      addPart(root, new THREE.CylinderGeometry(0.009, 0.009, 0.15, 8), creamMat, side * 0.052, 1.045, 0.135);
-      addPart(root, new THREE.CylinderGeometry(0.011, 0.011, 0.022, 8), goldMat, side * 0.052, 0.968, 0.135);
+      addPart(bodyParent, new THREE.CylinderGeometry(0.009, 0.009, 0.15, 8), creamMat, side * 0.052, 1.045, 0.135);
+      addPart(bodyParent, new THREE.CylinderGeometry(0.011, 0.011, 0.022, 8), goldMat, side * 0.052, 0.968, 0.135);
     }
   } else if (config.shirtStyle === "jacket") {
     // Open denim/leather jacket over cream tee, sculpted lapels, collar & brass buttons
-    addPart(root, new THREE.BoxGeometry(0.15, 0.44, 0.258), creamMat, 0, 0.92, 0.008);
-    addPart(root, new THREE.BoxGeometry(0.165, 0.465, 0.268), shirtMat, -0.148, 0.92, 0.008);
-    addPart(root, new THREE.BoxGeometry(0.165, 0.465, 0.268), shirtMat, 0.148, 0.92, 0.008);
+    addPart(bodyParent, new THREE.BoxGeometry(0.15, 0.44, 0.258), creamMat, 0, 0.92, 0.008);
+    addPart(bodyParent, new THREE.BoxGeometry(0.165, 0.465, 0.268), shirtMat, -0.148, 0.92, 0.008);
+    addPart(bodyParent, new THREE.BoxGeometry(0.165, 0.465, 0.268), shirtMat, 0.148, 0.92, 0.008);
     // Collar + lapels
-    addPart(root, new THREE.BoxGeometry(0.24, 0.075, 0.16), shirtDarkMat, 0, 1.155, -0.05);
-    addPart(root, new THREE.BoxGeometry(0.082, 0.16, 0.042), shirtDarkMat, -0.095, 1.075, 0.134, 0, 0, 0.28);
-    addPart(root, new THREE.BoxGeometry(0.082, 0.16, 0.042), shirtDarkMat, 0.095, 1.075, 0.134, 0, 0, -0.28);
+    addPart(bodyParent, new THREE.BoxGeometry(0.24, 0.075, 0.16), shirtDarkMat, 0, 1.155, -0.05);
+    addPart(bodyParent, new THREE.BoxGeometry(0.082, 0.16, 0.042), shirtDarkMat, -0.095, 1.075, 0.134, 0, 0, 0.28);
+    addPart(bodyParent, new THREE.BoxGeometry(0.082, 0.16, 0.042), shirtDarkMat, 0.095, 1.075, 0.134, 0, 0, -0.28);
     // Chest pockets + brass buttons
     for (const side of [-1, 1] as const) {
-      addPart(root, new THREE.BoxGeometry(0.085, 0.075, 0.02), shirtDarkMat, side * 0.145, 0.95, 0.144);
-      addPart(root, new THREE.SphereGeometry(0.013, 8, 8), goldMat, side * 0.08, 0.87, 0.146);
-      addPart(root, new THREE.SphereGeometry(0.013, 8, 8), goldMat, side * 0.08, 0.78, 0.146);
+      addPart(bodyParent, new THREE.BoxGeometry(0.085, 0.075, 0.02), shirtDarkMat, side * 0.145, 0.95, 0.144);
+      addPart(bodyParent, new THREE.SphereGeometry(0.013, 8, 8), goldMat, side * 0.08, 0.87, 0.146);
+      addPart(bodyParent, new THREE.SphereGeometry(0.013, 8, 8), goldMat, side * 0.08, 0.78, 0.146);
     }
   } else if (config.shirtStyle === "sweater") {
-    addPart(root, new THREE.CylinderGeometry(0.094, 0.11, 0.07, 16), shirtDarkMat, 0, 1.165, 0);
-    addPart(root, new THREE.BoxGeometry(0.452, 0.06, 0.262), shirtDarkMat, 0, 0.72, 0);
-    addPart(root, new THREE.BoxGeometry(0.448, 0.055, 0.258), creamMat, 0, 0.98, 0);
+    addPart(bodyParent, new THREE.CylinderGeometry(0.094, 0.11, 0.07, 16), shirtDarkMat, 0, 1.165, 0);
+    addPart(bodyParent, new THREE.BoxGeometry(0.452, 0.06, 0.262), shirtDarkMat, 0, 0.72, 0);
+    addPart(bodyParent, new THREE.BoxGeometry(0.448, 0.055, 0.258), creamMat, 0, 0.98, 0);
   } else if (config.shirtStyle === "suit") {
-    addPart(root, new THREE.BoxGeometry(0.13, 0.3, 0.02), creamMat, 0, 1.0, 0.126);
-    addPart(root, new THREE.BoxGeometry(0.042, 0.25, 0.018), shirtDarkMat, 0, 0.99, 0.142);
-    for (const side of [-1, 1] as const) addPart(root, new THREE.BoxGeometry(0.07, 0.24, 0.028), shirtDarkMat, side * 0.085, 1.045, 0.134, 0, 0, side * -0.3);
-    for (const y of [0.84, 0.77]) addPart(root, new THREE.SphereGeometry(0.012, 8, 8), goldMat, 0, y, 0.132);
+    addPart(bodyParent, new THREE.BoxGeometry(0.13, 0.3, 0.02), creamMat, 0, 1.0, 0.126);
+    addPart(bodyParent, new THREE.BoxGeometry(0.042, 0.25, 0.018), shirtDarkMat, 0, 0.99, 0.142);
+    for (const side of [-1, 1] as const) addPart(bodyParent, new THREE.BoxGeometry(0.07, 0.24, 0.028), shirtDarkMat, side * 0.085, 1.045, 0.134, 0, 0, side * -0.3);
+    for (const y of [0.84, 0.77]) addPart(bodyParent, new THREE.SphereGeometry(0.012, 8, 8), goldMat, 0, y, 0.132);
   } else if (config.shirtStyle === "hivis") {
     const vestMat = makeMat(0xf2b21c, 0.6);
     const stripeMat = makeMat(0xe8eef0, 0.3, 0.3);
-    for (const side of [-1, 1] as const) addPart(root, new THREE.BoxGeometry(0.17, 0.42, 0.272), vestMat, side * 0.14, 0.91, 0);
-    for (const y of [0.8, 0.9]) for (const side of [-1, 1] as const) addPart(root, new THREE.BoxGeometry(0.174, 0.035, 0.278), stripeMat, side * 0.14, y, 0);
+    for (const side of [-1, 1] as const) addPart(bodyParent, new THREE.BoxGeometry(0.17, 0.42, 0.272), vestMat, side * 0.14, 0.91, 0);
+    for (const y of [0.8, 0.9]) for (const side of [-1, 1] as const) addPart(bodyParent, new THREE.BoxGeometry(0.174, 0.035, 0.278), stripeMat, side * 0.14, y, 0);
   } else if (config.shirtStyle === "dress") {
-    addPart(root, new THREE.CylinderGeometry(0.205, 0.33, 0.4, 20), shirtMat, 0, 0.55, 0, 0, 0, 0, 1, 1, 0.72);
-    addPart(root, new THREE.CylinderGeometry(0.332, 0.336, 0.035, 20), creamMat, 0, 0.36, 0, 0, 0, 0, 1, 1, 0.72);
-    addPart(root, new THREE.BoxGeometry(0.452, 0.045, 0.262), shirtDarkMat, 0, 0.73, 0);
+    addPart(bodyParent, new THREE.CylinderGeometry(0.205, 0.33, 0.4, 20), shirtMat, 0, 0.55, 0, 0, 0, 0, 1, 1, 0.72);
+    addPart(bodyParent, new THREE.CylinderGeometry(0.332, 0.336, 0.035, 20), creamMat, 0, 0.36, 0, 0, 0, 0, 1, 1, 0.72);
+    addPart(bodyParent, new THREE.BoxGeometry(0.452, 0.045, 0.262), shirtDarkMat, 0, 0.73, 0);
   } else if (config.shirtStyle === "overalls") {
     // Charming dungarees/overalls in pants color over shirt
-    addPart(root, new THREE.TorusGeometry(0.095, 0.016, 10, 20), shirtDarkMat, 0, 1.148, 0.006, Math.PI * 0.5, 0, 0);
+    addPart(bodyParent, new THREE.TorusGeometry(0.095, 0.016, 10, 20), shirtDarkMat, 0, 1.148, 0.006, Math.PI * 0.5, 0, 0);
     // Front & back bib
-    addPart(root, new THREE.BoxGeometry(0.29, 0.24, 0.035), pantsMat, 0, 0.86, 0.125);
-    addPart(root, new THREE.BoxGeometry(0.29, 0.22, 0.03), pantsMat, 0, 0.85, -0.122);
+    addPart(bodyParent, new THREE.BoxGeometry(0.29, 0.24, 0.035), pantsMat, 0, 0.86, 0.125);
+    addPart(bodyParent, new THREE.BoxGeometry(0.29, 0.22, 0.03), pantsMat, 0, 0.85, -0.122);
     // Bib pocket
-    addPart(root, new THREE.BoxGeometry(0.14, 0.095, 0.022), pantsMat, 0, 0.885, 0.146);
+    addPart(bodyParent, new THREE.BoxGeometry(0.14, 0.095, 0.022), pantsMat, 0, 0.885, 0.146);
     // Shoulder straps + brass buckles
     for (const side of [-1, 1] as const) {
-      addPart(root, new THREE.BoxGeometry(0.062, 0.22, 0.265), pantsMat, side * 0.115, 1.055, 0);
-      addPart(root, new THREE.SphereGeometry(0.018, 10, 8), goldMat, side * 0.115, 0.96, 0.146);
+      addPart(bodyParent, new THREE.BoxGeometry(0.062, 0.22, 0.265), pantsMat, side * 0.115, 1.055, 0);
+      addPart(bodyParent, new THREE.SphereGeometry(0.018, 10, 8), goldMat, side * 0.115, 0.96, 0.146);
     }
   }
 
@@ -219,7 +324,7 @@ export function buildAvatarRig(config: AvatarConfig, options?: { portraitPose?: 
     const sy = 1.08;
     const armPivot = new THREE.Group();
     armPivot.position.set(sx, sy, 0);
-    root.add(armPivot);
+    bodyParent.add(armPivot);
     if (side === -1) root.userData.leftArm = armPivot;
     else root.userData.rightArm = armPivot;
 
@@ -232,6 +337,10 @@ export function buildAvatarRig(config: AvatarConfig, options?: { portraitPose?: 
       config.shirtStyle === "hivis" ||
       config.shirtStyle === "dress";
     addPart(armPivot, new THREE.SphereGeometry(0.088, 14, 12), shirtMat, 0, 0, 0);
+    if (jointed) {
+      addJointedArm(root, armPivot, side, isShortSleeve, skinMat, shirtMat, config.shirtStyle === "striped" ? creamMat : shirtDarkMat);
+      continue;
+    }
     if (isShortSleeve) {
       addPart(armPivot, new THREE.CylinderGeometry(0.068, 0.064, 0.16, 12), shirtMat, ax, 1.01 - sy, 0, 0, 0, side * 0.08);
       addPart(armPivot, new THREE.CylinderGeometry(0.067, 0.067, 0.024, 12), config.shirtStyle === "striped" ? creamMat : shirtDarkMat, ax + side * 0.006, 0.935 - sy, 0, 0, 0, side * 0.08);
@@ -244,7 +353,7 @@ export function buildAvatarRig(config: AvatarConfig, options?: { portraitPose?: 
   }
 
   // Soft neck
-  addPart(root, new THREE.CylinderGeometry(0.076, 0.084, 0.11, 16), skinMat, 0, 1.18, 0);
+  addPart(bodyParent, new THREE.CylinderGeometry(0.076, 0.084, 0.11, 16), skinMat, 0, 1.18, 0);
 
   // Head group (centered at y = 1.37)
   const head = new THREE.Group();
@@ -254,7 +363,7 @@ export function buildAvatarRig(config: AvatarConfig, options?: { portraitPose?: 
     // Lively friendly 3/4 portrait head tilt
     head.rotation.set(0.02, -0.05, -0.038);
   }
-  root.add(head);
+  bodyParent.add(head);
 
   // Smooth, friendly rounded head with gentle cheek contour
   addPart(head, new THREE.SphereGeometry(0.208, 28, 20), skinMat, 0, 0, 0, 0, 0, 0, 0.99, 1.03, 0.96);
@@ -272,11 +381,22 @@ export function buildAvatarRig(config: AvatarConfig, options?: { portraitPose?: 
   for (const side of [-1, 1] as const) {
     const ex = side * 0.068;
     const eyeScaleY = config.expression === "cool" ? 0.96 : 1.15;
+    // Riders blink, so each eye gets its own group there
+    let eye: THREE.Group = head;
+    if (jointed) {
+      const lift = new THREE.Group();
+      lift.position.y = 0.022;
+      eye = new THREE.Group();
+      eye.position.y = -0.022;
+      lift.add(eye);
+      head.add(lift);
+      ((root.userData.eyes ??= []) as THREE.Object3D[]).push(lift);
+    }
     // Rich dark oval eye
-    addPart(head, new THREE.SphereGeometry(0.0275, 16, 12), eyeMat, ex, 0.022, 0.178, 0, 0, 0, 0.94, eyeScaleY, 0.56);
+    addPart(eye, new THREE.SphereGeometry(0.0275, 16, 12), eyeMat, ex, 0.022, 0.178, 0, 0, 0, 0.94, eyeScaleY, 0.56);
     // Subtle upper lash/eyelid arc for warmth & definition
     addPart(
-      head,
+      eye,
       new THREE.TorusGeometry(0.028, 0.0045, 8, 16, Math.PI * 0.72),
       lidMat,
       ex,
@@ -287,9 +407,9 @@ export function buildAvatarRig(config: AvatarConfig, options?: { portraitPose?: 
       Math.PI * 0.14,
     );
     // Primary upper-right white catchlight
-    addPart(head, new THREE.SphereGeometry(0.0092, 10, 8), catchlightMat, ex + 0.0085, 0.032, 0.194);
+    addPart(eye, new THREE.SphereGeometry(0.0092, 10, 8), catchlightMat, ex + 0.0085, 0.032, 0.194);
     // Secondary lower-left micro sparkle catchlight
-    addPart(head, new THREE.SphereGeometry(0.0046, 8, 8), catchlightMat, ex - 0.0085, 0.013, 0.193);
+    addPart(eye, new THREE.SphereGeometry(0.0046, 8, 8), catchlightMat, ex - 0.0085, 0.013, 0.193);
 
     // Expression-tuned eyebrow
     let browY = 0.074;
@@ -543,9 +663,9 @@ export function buildAvatarRig(config: AvatarConfig, options?: { portraitPose?: 
   } else if (config.accessory === "scarf") {
     const scarfMat = makeMat(0xd64527, 0.78);
     const scarfStripeMat = makeMat(0xf4e8cf, 0.78);
-    addPart(root, new THREE.TorusGeometry(0.115, 0.042, 12, 22), scarfMat, 0, 1.155, 0.008, Math.PI * 0.48, 0, 0);
-    addPart(root, new THREE.BoxGeometry(0.092, 0.22, 0.046), scarfMat, 0.082, 1.03, 0.138, 0, 0, -0.14);
-    addPart(root, new THREE.BoxGeometry(0.094, 0.028, 0.048), scarfStripeMat, 0.095, 0.96, 0.14, 0, 0, -0.14);
+    addPart(bodyParent, new THREE.TorusGeometry(0.115, 0.042, 12, 22), scarfMat, 0, 1.155, 0.008, Math.PI * 0.48, 0, 0);
+    addPart(bodyParent, new THREE.BoxGeometry(0.092, 0.22, 0.046), scarfMat, 0.082, 1.03, 0.138, 0, 0, -0.14);
+    addPart(bodyParent, new THREE.BoxGeometry(0.094, 0.028, 0.048), scarfStripeMat, 0.095, 0.96, 0.14, 0, 0, -0.14);
   } else if (config.accessory === "headphones") {
     const shell = makeMat(0x2a2e30, 0.4, 0.2);
     addPart(head, new THREE.TorusGeometry(0.232, 0.017, 10, 24, Math.PI), shell, 0, 0.02, -0.02);
@@ -555,9 +675,9 @@ export function buildAvatarRig(config: AvatarConfig, options?: { portraitPose?: 
     }
   } else if (config.accessory === "backpack") {
     const bag = makeMat(0x8a5a34, 0.8);
-    addPart(root, new THREE.BoxGeometry(0.32, 0.36, 0.15), bag, 0, 0.93, -0.2);
-    addPart(root, new THREE.BoxGeometry(0.24, 0.14, 0.05), shirtDarkMat, 0, 0.85, -0.29);
-    for (const side of [-1, 1] as const) addPart(root, new THREE.BoxGeometry(0.048, 0.42, 0.28), bag, side * 0.15, 0.97, 0);
+    addPart(bodyParent, new THREE.BoxGeometry(0.32, 0.36, 0.15), bag, 0, 0.93, -0.2);
+    addPart(bodyParent, new THREE.BoxGeometry(0.24, 0.14, 0.05), shirtDarkMat, 0, 0.85, -0.29);
+    for (const side of [-1, 1] as const) addPart(bodyParent, new THREE.BoxGeometry(0.048, 0.42, 0.28), bag, side * 0.15, 0.97, 0);
   } else if (config.accessory === "tophat") {
     const felt = makeMat(0x25242a, 0.55);
     addPart(head, new THREE.CylinderGeometry(0.28, 0.28, 0.025, 24), felt, 0, 0.165, -0.01);
@@ -589,6 +709,8 @@ export function buildAvatarRig(config: AvatarConfig, options?: { portraitPose?: 
   }
   const outer = new THREE.Group();
   outer.add(figure);
+  // Joints were only stored on the inner group, so callers never found them (stiff surfers, standing lift guests).
+  Object.assign(outer.userData, root.userData);
   return outer;
 }
 

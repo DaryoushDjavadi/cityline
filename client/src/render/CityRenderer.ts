@@ -759,10 +759,15 @@ export class CityRenderer {
                // Snow: wind-drift ripples, cool blue hollow shading, and subtle sun sparkle
                if (isSnow > 0.01) {
                  float drift = tNoise(vec2(wp.x * 0.22 + wp.y * 0.08, wp.y * 0.55));
-                 float sparkle = pow(tHash(floor(wp * 3.8)), 22.0) * 0.38 * tNearFade;
+                 // Single round crystals instead of lit squares, only close to the camera
+                 vec2 gp = wp * 5.5;
+                 vec2 gi = floor(gp);
+                 vec2 gc = vec2(tHash(gi + 3.7), tHash(gi + 9.1)) * 0.6 + 0.2;
+                 float sparkle = step(0.93, tHash(gi)) * (1.0 - smoothstep(0.05, 0.16, length(fract(gp) - gc))) * 0.5 * (1.0 - smoothstep(8.0, 34.0, tDist));
                  vec3 coolHollow = vec3(0.80, 0.88, 0.98);
                  vec3 sCol = mix(coolHollow, diffuseColor.rgb * 1.03, smoothstep(0.22, 0.72, drift));
-                 sCol += vec3(sparkle);
+                 // The warm sun and the green bounce light would turn snow beige
+                 sCol = sCol * vec3(1.08, 1.17, 1.34) + vec3(sparkle);
                  diffuseColor.rgb = mix(diffuseColor.rgb, sCol, isSnow * max(tMacroFade * 0.75, tNearFade));
                }
                // Sand: soft wind ripples & fine grain
@@ -780,7 +785,7 @@ export class CityRenderer {
              }`,
           );
       };
-      groundMat.customProgramCacheKey = () => "cityline-ground-glow-detail-v2";
+      groundMat.customProgramCacheKey = () => "cityline-ground-glow-detail-v3";
     }
     this.ground.frustumCulled = false;
     this.ground.renderOrder = 1;
@@ -2932,6 +2937,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       night: this.seaMaterial.uniforms.uNight.value,
       sunDir: this.seaMaterial.uniforms.uSunDir.value,
       time: this.seaTime,
+      camera: this.viewCamera ?? undefined,
     });
     this.updateRain(dt, target, climate);
     const jam = 0.45 + (1 - this.streetActivity) * 0.7;
@@ -3058,7 +3064,11 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.scene.add(object);
   }
 
+  /** Camera of the last frame, for level of detail. */
+  private viewCamera: THREE.Camera | null = null;
+
   render(camera: THREE.Camera): void {
+    this.viewCamera = camera;
     this.camPos.setFromMatrixPosition(camera.matrixWorld);
     const started = performance.now();
     this.renderer.info.reset();
@@ -5058,7 +5068,7 @@ gl_Position = projectionMatrix * mvPosition;`,
         : boat.kind === "ferry" ? 1.2
         : boat.kind === "sail" ? 1.05
         : 0.92;
-      this.putEuler(mesh, slot, pose.x, pose.y, pose.z, scale, scale, scale, pose.rx, pose.rotY, pose.rz, 0xffffff);
+      this.putEuler(mesh, slot, pose.x, pose.y + this.surfWaves.liftAt(pose.x, pose.z), pose.z, scale, scale, scale, pose.rx, pose.rotY, pose.rz, 0xffffff);
       if (boat.kind === "cargo") cargo += 1;
       else if (boat.kind === "fish") fish += 1;
       else if (boat.kind === "sail") sail += 1;

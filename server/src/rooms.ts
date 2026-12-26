@@ -1,3 +1,4 @@
+import { cleanWakePose, emptyWakeSeats, leaveWakeSeat, swapWakeSeats, takeWakeSeat, type WakeSeats } from "../../shared/src/wakeCoop.ts";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import type { Server, Socket } from "socket.io";
 import { applyCommand, createCity, tierparkCells } from "../../shared/src/city.ts";
@@ -41,6 +42,8 @@ interface Room {
   locks: Map<number, { playerId: string; at: number }>;
   level: LevelSync | null;
   chat: ChatMessage[];
+  /** Coop wakeboard: who drives, who rides. Not saved. */
+  wake?: WakeSeats;
   emptyAt: number | null;
   /**
    * No readable save existed when the room was made, and nobody has built or seeded anything
@@ -251,6 +254,7 @@ export function attachCityServer(io: Server): {
       });
       emitState(room);
       broadcastPlayers(room);
+      if (room.wake) sendWakeSeats(room);
     });
 
     // A client whose local save is bigger than this (empty) room hands it over. Only an empty
@@ -384,6 +388,36 @@ export function attachCityServer(io: Server): {
       for (const player of joined.room.players) {
         if (player.id === joined.player.id) continue;
         player.socket.emit("cursor", cursor);
+      }
+    });
+
+    // Coop wakeboard: seats (helm / rope), role swap and pose relay
+    socket.on("wakeSeat", (payload: unknown) => {
+      if (!joined) return;
+      const { room, player } = joined;
+      const want = (payload as { role?: unknown } | null)?.role;
+      const seats = (room.wake ??= emptyWakeSeats());
+      if (want !== "driver" && want !== "rider") {
+        if (leaveWakeSeat(seats, player.id)) sendWakeSeats(room);
+        return;
+      }
+      takeWakeSeat(seats, { id: player.id, name: player.name }, want);
+      sendWakeSeats(room);
+    });
+    socket.on("wakeSwap", () => {
+      if (!joined?.room.wake) return;
+      if (swapWakeSeats(joined.room.wake, joined.player.id)) sendWakeSeats(joined.room);
+    });
+    let lastWakeAt = 0;
+    socket.on("wakePose", (payload: unknown) => {
+      if (!joined?.room.wake) return;
+      const now = Date.now();
+      if (now - lastWakeAt < 35) return;
+      const pose = cleanWakePose(payload, joined.room.wake, joined.player.id);
+      if (!pose) return;
+      lastWakeAt = now;
+      for (const player of joined.room.players) {
+        if (player.id !== joined.player.id) player.socket.emit("wakePose", pose);
       }
     });
 
@@ -578,6 +612,7 @@ export function attachCityServer(io: Server): {
       if (player.socket !== socket) return;
       releaseLocks(room, player.id);
       leaveRoomBrawl(room, player.id);
+      if (room.wake && leaveWakeSeat(room.wake, player.id)) sendWakeSeats(room);
       for (const other of room.players) {
         if (other.id === player.id) continue;
         other.socket.emit("cursorGone", { playerId: player.id });
@@ -809,6 +844,10 @@ function syncLevel(room: Room): void {
   const status = evaluateLevel(def, room.city, room.level.startedTick);
   if (status.won) room.level.outcome = "won";
   else if (status.failed) room.level.outcome = "lost";
+}
+
+function sendWakeSeats(room: Room): void {
+  for (const player of room.players) player.socket.emit("wakeSeats", room.wake ?? emptyWakeSeats());
 }
 
 function publicPlayers(room: Room): PublicPlayer[] {

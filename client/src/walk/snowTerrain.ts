@@ -1,0 +1,227 @@
+/** Snow the rider really feels: natural kickers along the run, board contact with the slope, and the track left behind. */
+import * as THREE from "three";
+import { CELL_SIZE, activeSnowCannonSprays, localSnowDepthMeters, sampleLiveTerrainHeight, type CityState, type FunparkObstacle, type SkiRunRoute } from "../../../shared/src/index.ts";
+
+export interface SnowJump {
+  x: number;
+  z: number;
+  yaw: number;
+  /** Run-up length, width and lip height. */
+  length: number;
+  width: number;
+  height: number;
+}
+
+const JUMP_PLAN = [
+  { at: 0.17, side: 3.4, height: 1.25 },
+  { at: 0.33, side: -4.2, height: 1.7 },
+  { at: 0.5, side: 2.4, height: 1.45 },
+  { at: 0.66, side: -3.2, height: 2.1 },
+  { at: 0.82, side: 3.6, height: 1.5 },
+] as const;
+
+/** Kickers shovelled next to the marked run. Same place for everybody on the same mountain. */
+export function planSnowJumps(city: CityState, route: SkiRunRoute, obstacles: readonly FunparkObstacle[]): SnowJump[] {
+  const px = Math.cos(route.upYaw);
+  const pz = -Math.sin(route.upYaw);
+  const dx = Math.sin(route.downYaw);
+  const dz = Math.cos(route.downYaw);
+  const out: SnowJump[] = [];
+  if (route.length < 70) return out;
+  const sprays = activeSnowCannonSprays(city);
+  for (const plan of JUMP_PLAN) {
+    const x = route.summit.x + px * (12 + plan.side) + dx * route.length * plan.at;
+    const z = route.summit.z + pz * (12 + plan.side) + dz * route.length * plan.at;
+    if (obstacles.some((o) => Math.hypot(o.x - x, o.z - z) < 14)) continue;
+    // Nobody shovels a kicker on grass
+    if (localSnowDepthMeters(city, x, z, undefined, sprays) < 0.2) continue;
+    const gx = Math.floor(x / CELL_SIZE + city.width / 2);
+    const gy = Math.floor(z / CELL_SIZE + city.height / 2);
+    let free = true;
+    for (let oy = -1; oy <= 1; oy += 1) {
+      for (let ox = -1; ox <= 1; ox += 1) {
+        const i = (gy + oy) * city.width + gx + ox;
+        if (city.services[i] || city.roads[i] || city.zones[i]) free = false;
+      }
+    }
+    if (free) out.push({ x, z, yaw: route.downYaw, length: 6.4, width: 5, height: plan.height });
+  }
+  return out;
+}
+
+/** Height a kicker adds at a point: a hollow curve up to a sharp lip, soft at the sides. */
+export function snowJumpHeight(jumps: readonly SnowJump[], x: number, z: number): number {
+  let h = 0;
+  for (const j of jumps) {
+    const dx = x - j.x;
+    const dz = z - j.z;
+    const along = dx * Math.sin(j.yaw) + dz * Math.cos(j.yaw);
+    const across = dx * Math.cos(j.yaw) - dz * Math.sin(j.yaw);
+    if (along < -j.length || along > 0 || Math.abs(across) > j.width * 0.5) continue;
+    const u = (along + j.length) / j.length;
+    const side = Math.min(1, (j.width * 0.5 - Math.abs(across)) / 0.9);
+    h = Math.max(h, j.height * Math.pow(u, 1.55) * side);
+  }
+  return h;
+}
+
+/** Snow wedges with a blue lip line and two flexible poles, like in a real park. */
+export function buildSnowJumps(city: CityState, jumps: readonly SnowJump[]): THREE.Group {
+  const group = new THREE.Group();
+  const snow = new THREE.MeshStandardMaterial({ color: 0xf1f6fc, roughness: 0.94, side: THREE.DoubleSide });
+  const dye = new THREE.MeshStandardMaterial({ color: 0x2f7fd0, roughness: 0.9 });
+  const pole = new THREE.MeshStandardMaterial({ color: 0xe8502f, roughness: 0.6 });
+  const NA = 12;
+  const NC = 10;
+  for (const j of jumps) {
+    const sin = Math.sin(j.yaw);
+    const cos = Math.cos(j.yaw);
+    const ground = (along: number, across: number): [number, number, number] => {
+      const x = j.x + sin * along + cos * across;
+      const z = j.z + cos * along - sin * across;
+      return [x, sampleLiveTerrainHeight(city, x, z), z];
+    };
+    const pos: number[] = [];
+    const idx: number[] = [];
+    // Top, then one extra row that drops down behind the lip
+    for (let a = 0; a <= NA + 1; a += 1) {
+      for (let c = 0; c <= NC; c += 1) {
+        const last = a === NA + 1;
+        const along = last ? 1.1 : -j.length + (a / NA) * j.length;
+        const across = (c / NC - 0.5) * j.width * (last ? 1.12 : 1);
+        const g = ground(along, across);
+        const top = last ? -0.15 : snowJumpHeight([j], j.x + sin * (along - 0.001) + cos * across * 0.998, j.z + cos * (along - 0.001) - sin * across * 0.998);
+        pos.push(g[0], g[1] + top + (top > 0 ? 0.03 : -0.06), g[2]);
+        if (a <= NA && c < NC) {
+          const i = a * (NC + 1) + c;
+          idx.push(i, i + NC + 1, i + 1, i + 1, i + NC + 1, i + NC + 2);
+        }
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    geo.setIndex(idx);
+    geo.computeVertexNormals();
+    const mesh = new THREE.Mesh(geo, snow);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    group.add(mesh);
+    const lip = ground(-0.16, 0);
+    const line = new THREE.Mesh(new THREE.BoxGeometry(j.width * 0.72, 0.05, 0.16), dye);
+    line.position.set(lip[0], lip[1] + j.height * 0.97 + 0.04, lip[2]);
+    line.rotation.y = j.yaw;
+    group.add(line);
+    for (const side of [-1, 1]) {
+      const at = ground(-0.4, side * (j.width * 0.5 + 0.35));
+      const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.05, 2.5, 6), pole);
+      stick.position.set(at[0], at[1] + 1.1, at[2]);
+      group.add(stick);
+      const flag = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.3, 0.02), pole);
+      flag.position.set(at[0] + 0.25, at[1] + 2.15, at[2]);
+      group.add(flag);
+    }
+  }
+  return group;
+}
+
+export interface BoardContact {
+  /** Height of the board centre so that nothing dips into the ground. */
+  y: number;
+  /** Nose-down angle that lays the board flat between nose and tail. */
+  pitch: number;
+}
+
+/**
+ * Lay a board on uneven ground: it rests on its nose and tail, or on the hump between them, never inside it.
+ * `yaw` is the direction of travel.
+ */
+export function restBoard(height: (x: number, z: number) => number, x: number, z: number, yaw: number, half: number): BoardContact {
+  const s = Math.sin(yaw) * half;
+  const c = Math.cos(yaw) * half;
+  const nose = height(x + s, z + c);
+  const tail = height(x - s, z - c);
+  const mid = height(x, z);
+  const noseIn = height(x + s * 0.5, z + c * 0.5);
+  const tailIn = height(x - s * 0.5, z - c * 0.5);
+  const pitch = Math.atan2(tail - nose, half * 2);
+  const line = (nose + tail) * 0.5;
+  const quarter = (nose - tail) * 0.25;
+  const y = Math.max(line, mid, noseIn - quarter, tailIn + quarter);
+  return { y, pitch };
+}
+
+const TRACK = 150;
+const ROWS = 6;
+/** Offset across, height and tint of the groove: berm, edge, floor, floor, edge, berm. */
+const GROOVE = [
+  [-1.5, 0, 0], [-1, 0.09, 0.2], [-0.55, 0, 1], [0.55, 0, 1], [1, 0.09, 0.2], [1.5, 0, 0],
+] as const;
+
+/** Carved groove in the snow behind the board. */
+export class SnowTrack {
+  readonly mesh: THREE.Mesh;
+  private readonly geo = new THREE.BufferGeometry();
+  private readonly pos = new THREE.BufferAttribute(new Float32Array(TRACK * ROWS * 3), 3);
+  private readonly col = new THREE.BufferAttribute(new Float32Array(TRACK * ROWS * 4), 4);
+  private readonly points: { x: number; y: number; z: number; rx: number; rz: number; w: number; press: number }[] = [];
+
+  constructor() {
+    this.geo.setAttribute("position", this.pos);
+    this.geo.setAttribute("color", this.col);
+    const idx: number[] = [];
+    for (let r = 0; r < TRACK - 1; r += 1) {
+      for (let c = 0; c < ROWS - 1; c += 1) {
+        const i = r * ROWS + c;
+        idx.push(i, i + ROWS, i + 1, i + 1, i + ROWS, i + ROWS + 1);
+      }
+    }
+    this.geo.setIndex(idx);
+    this.mesh = new THREE.Mesh(this.geo, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }));
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = 2;
+  }
+
+  /** `press` 0 = in the air, 1 = deep edge. */
+  update(x: number, y: number, z: number, press: number, wide: number, height: (x: number, z: number) => number): void {
+    const p = this.points;
+    const last = p[1] ?? p[0];
+    const dx = last ? x - last.x : 0;
+    const dz = last ? z - last.z : 0;
+    const step = Math.hypot(dx, dz);
+    if (step > 12) p.length = 0;
+    const len = Math.max(step, 0.001);
+    const live = { x, y, z, rx: dz / len, rz: -dx / len, w: wide, press };
+    if (p.length === 0) p.push(live, { ...live });
+    else {
+      p[0] = live;
+      if (step > 0.6) {
+        p.unshift({ ...live });
+        if (p.length > TRACK) p.pop();
+      }
+    }
+    for (let r = 0; r < TRACK; r += 1) {
+      const q = p[Math.min(r, p.length - 1)]!;
+      const fade = Math.min(1, (TRACK - r) / 30) * q.press;
+      for (let c = 0; c < ROWS; c += 1) {
+        const g = GROOVE[c]!;
+        const px = q.x + q.rx * g[0] * q.w;
+        const pz = q.z + q.rz * g[0] * q.w;
+        // Only the fresh part follows the ground exactly, older rows stay as they are
+        const i = r * ROWS + c;
+        this.pos.setXYZ(i, px, (fade > 0 ? height(px, pz) : q.y) + 0.04 + g[1] * q.press, pz);
+        this.col.setXYZW(i, 0.52, 0.65, 0.83, g[2] * fade * 0.62);
+      }
+    }
+    this.pos.needsUpdate = true;
+    this.col.needsUpdate = true;
+  }
+
+  clear(): void {
+    this.points.length = 0;
+  }
+
+  dispose(): void {
+    this.geo.dispose();
+    (this.mesh.material as THREE.Material).dispose();
+  }
+}

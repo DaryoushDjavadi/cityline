@@ -17,6 +17,8 @@ import {
   type CityState,
 } from "../../../shared/src/index.ts";
 import { buildAvatarRig } from "../render/avatarBuilder.ts";
+import { poseSitting } from "../render/riderRig.ts";
+import { BoatCrew } from "./boatCrew.ts";
 import { defaultAvatarForSeed, type AvatarConfig } from "../ui/avatarConfig.ts";
 
 /** Visible water surface Y matching Cityline's sea plane without z-fighting. */
@@ -42,13 +44,15 @@ export interface WakeBoatState {
 
 /**
  * Pluggable boat steering/path interface.
- * Today: AutoLoopBoatController. Later: CustomRouteBoatController or CoopPlayerBoatController.
+ * AutoLoopBoatController (computer), PlayerBoatController and RemoteBoatController (wakeboardDrive.ts).
  */
 export interface WakeBoatController {
   readonly state: WakeBoatState;
   step(dt: number, elapsed: number): WakeBoatState;
   setSpeedFactor?(factor: number): void;
   getLoopPoints?(): ReadonlyArray<{ x: number; z: number }>;
+  /** A human steers: tight turns, so the rider trails behind instead of swinging round at once. */
+  readonly freeDrive?: boolean;
 }
 
 export interface WakeSample {
@@ -62,6 +66,9 @@ export interface WakeSample {
   distBehind: number;
   /** Local outward slope normal sign (-1 left crest, +1 right crest, 0 flat). */
   crestSide: number;
+  /** Distance of the lip from the centre line, and its height right here. */
+  crestOffset: number;
+  crestHeight: number;
 }
 
 export interface WakeHistoryPoint {
@@ -246,6 +253,10 @@ export class AutoLoopBoatController implements WakeBoatController {
   private readonly baseSpeed: number;
   private speedFactor = 1.0;
   private prevYaw = 0;
+  /** Offset to the loop after taking over from a player; fades out. */
+  private offX = 0;
+  private offZ = 0;
+  private offYaw = 0;
 
   constructor(loopPoints: { x: number; z: number }[], baseSpeed = 16.5) {
     this.loopPts = loopPoints;
@@ -277,6 +288,31 @@ export class AutoLoopBoatController implements WakeBoatController {
     this.speedFactor = Math.max(0.7, Math.min(1.32, factor));
   }
 
+  /** Take over a moving boat without a jump: join the loop at the nearest point. */
+  takeOver(from: { x: number; z: number; yaw: number; speed: number }): void {
+    let best = Infinity;
+    for (let i = 0; i < 120; i += 1) {
+      const p = this.curve.getPointAt(i / 120);
+      const d = Math.hypot(p.x - from.x, p.z - from.z);
+      if (d < best) {
+        best = d;
+        this.arcDist = (i / 120) * this.totalLength;
+      }
+    }
+    const u = this.arcDist / this.totalLength;
+    const p = this.curve.getPointAt(u);
+    const t = this.curve.getTangentAt(u);
+    this.prevYaw = Math.atan2(t.x, t.z);
+    this.offX = from.x - p.x;
+    this.offZ = from.z - p.z;
+    this.offYaw = Math.atan2(Math.sin(from.yaw - this.prevYaw), Math.cos(from.yaw - this.prevYaw));
+    this.state.speed = from.speed;
+    this.state.x = from.x;
+    this.state.z = from.z;
+    this.state.yaw = from.yaw;
+    this.updateTowerWorld();
+  }
+
   getLoopPoints(): ReadonlyArray<{ x: number; z: number }> {
     return this.loopPts;
   }
@@ -304,10 +340,14 @@ export class AutoLoopBoatController implements WakeBoatController {
     const targetRoll = Math.max(-0.22, Math.min(0.22, -this.state.turnRate * 0.42));
     const targetPitch = 0.035 + (this.state.speed / this.baseSpeed) * 0.025 + Math.sin(elapsed * 2.6) * 0.015;
 
-    this.state.x = pos.x;
+    const fade = Math.exp(-clampedDt * 0.7);
+    this.offX *= fade;
+    this.offZ *= fade;
+    this.offYaw *= fade;
+    this.state.x = pos.x + this.offX;
     this.state.y = WAKE_WATER_Y + bob;
-    this.state.z = pos.z;
-    this.state.yaw = yaw;
+    this.state.z = pos.z + this.offZ;
+    this.state.yaw = yaw + this.offYaw;
     this.state.roll += (targetRoll - this.state.roll) * Math.min(1, clampedDt * 5);
     this.state.pitch += (targetPitch - this.state.pitch) * Math.min(1, clampedDt * 5);
 
@@ -333,6 +373,7 @@ export interface WakeboardBoatRig {
   hull: THREE.Group;
   propeller: THREE.Object3D;
   driver: THREE.Group;
+  crew: BoatCrew;
 }
 
 /**
@@ -497,204 +538,15 @@ export function buildWakeboardBoatRig(driverConfig?: AvatarConfig): WakeboardBoa
     accessory: "sunglasses",
     shirtStyle: "polo",
   };
-  const driver = buildAvatarRig(cfg);
+  const driver = buildAvatarRig(cfg, { articulated: true });
   driver.scale.setScalar(0.84);
-  driver.position.set(0.46, 0.52, 0.24);
+  driver.position.set(0.46, 0.37, 0.2);
+  poseSitting(driver, { foot: [0.13, 0.16, 0.36], hand: [0.17, 0.92, 0.56], bend: 0.1 });
   // Seated driver faces forward (+Z)
   hull.add(driver);
 
-  return { root, hull, propeller, driver };
-}
+  const crew = new BoatCrew();
+  hull.add(crew.group);
 
-/**
- * Dynamic 3D V-shaped wake trail behind the towboat.
- * Renders two raised foamy V-wake crests and provides exact physics height/crest sampling for the wakeboarder.
- */
-export class WakeTrail {
-  readonly mesh: THREE.Mesh;
-  readonly history: WakeHistoryPoint[] = [];
-  private readonly maxSamples = 36;
-  private readonly cols = 9; // cross-section vertices from far port (-1) to far starboard (+1)
-  private readonly geo: THREE.BufferGeometry;
-  private readonly posAttr: THREE.BufferAttribute;
-  private readonly colAttr: THREE.BufferAttribute;
-  private totalDist = 0;
-
-  // Normalized lateral profile across the wake: -1..+1, with crests at ±0.62
-  private readonly profileU = [-1.0, -0.78, -0.62, -0.38, 0.0, 0.38, 0.62, 0.78, 1.0];
-
-  constructor() {
-    const vertCount = this.maxSamples * this.cols;
-    const positions = new Float32Array(vertCount * 3);
-    const colors = new Float32Array(vertCount * 3);
-    const indices: number[] = [];
-
-    for (let r = 0; r < this.maxSamples - 1; r += 1) {
-      for (let c = 0; c < this.cols - 1; c += 1) {
-        const a = r * this.cols + c;
-        const b = a + 1;
-        const d = (r + 1) * this.cols + c;
-        const e = d + 1;
-        indices.push(a, d, b, b, d, e);
-      }
-    }
-
-    this.geo = new THREE.BufferGeometry();
-    this.posAttr = new THREE.BufferAttribute(positions, 3);
-    this.colAttr = new THREE.BufferAttribute(colors, 3);
-    this.geo.setAttribute("position", this.posAttr);
-    this.geo.setAttribute("color", this.colAttr);
-    this.geo.setIndex(indices);
-
-    const mat = new THREE.MeshBasicMaterial({
-      vertexColors: true,
-      transparent: true,
-      opacity: 0.78,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    });
-    this.mesh = new THREE.Mesh(this.geo, mat);
-    this.mesh.frustumCulled = false;
-  }
-
-  reset(boat: WakeBoatState): void {
-    this.history.length = 0;
-    this.totalDist = 0;
-    const sinY = Math.sin(boat.yaw);
-    const cosY = Math.cos(boat.yaw);
-    // Pre-seed trailing wake behind the boat so V-wake is immediately visible on frame 1!
-    for (let i = 0; i < this.maxSamples; i += 1) {
-      const back = 2.4 + i * 1.15;
-      this.history.push({
-        x: boat.x - sinY * back,
-        z: boat.z - cosY * back,
-        yaw: boat.yaw,
-        speed: boat.speed,
-        dist: -back,
-      });
-    }
-    this.rebuildGeometry(0);
-  }
-
-  update(boat: WakeBoatState, dt: number, elapsed: number): void {
-    const sinY = Math.sin(boat.yaw);
-    const cosY = Math.cos(boat.yaw);
-    const sternX = boat.x - sinY * 2.4;
-    const sternZ = boat.z - cosY * 2.4;
-
-    if (this.history.length === 0) {
-      this.reset(boat);
-      return;
-    }
-
-    const head = this.history[0]!;
-    const stepD = Math.hypot(sternX - head.x, sternZ - head.z);
-    if (stepD >= 0.85) {
-      this.totalDist += stepD;
-      this.history.unshift({
-        x: sternX,
-        z: sternZ,
-        yaw: boat.yaw,
-        speed: boat.speed,
-        dist: this.totalDist,
-      });
-      if (this.history.length > this.maxSamples) {
-        this.history.pop();
-      }
-    } else {
-      head.x = sternX;
-      head.z = sternZ;
-      head.yaw = boat.yaw;
-      head.speed = boat.speed;
-    }
-
-    this.rebuildGeometry(elapsed);
-    void dt;
-  }
-
-  private rebuildGeometry(elapsed: number): void {
-    const pos = this.posAttr.array as Float32Array;
-    const col = this.colAttr.array as Float32Array;
-    const count = this.history.length;
-    if (count < 2) return;
-
-    const headDist = this.history[0]!.dist;
-
-    for (let r = 0; r < this.maxSamples; r += 1) {
-      const h = this.history[Math.min(r, count - 1)]!;
-      const distBehind = Math.max(0, headDist - h.dist);
-      // V-wake half-width widens behind the boat stern
-      const halfWidth = 1.65 + distBehind * 0.29;
-      const fade = Math.max(0, 1 - r / (this.maxSamples - 1));
-      const rightX = Math.cos(h.yaw);
-      const rightZ = -Math.sin(h.yaw);
-
-      for (let c = 0; c < this.cols; c += 1) {
-        const u = this.profileU[c]!;
-        const absU = Math.abs(u);
-        const idx = (r * this.cols + c) * 3;
-
-        const wx = h.x + rightX * (u * halfWidth);
-        const wz = h.z + rightZ * (u * halfWidth);
-
-        // Two prominent V-wake crests at |u| ≈ 0.62, frothy trough in the middle, tapering to 0 at edges
-        const crestBell = Math.exp(-Math.pow((absU - 0.62) / 0.19, 2));
-        const propWash = Math.exp(-Math.pow(absU / 0.28, 2)) * 0.35;
-        const ripple = Math.sin(elapsed * 7.5 - distBehind * 0.9 + c * 0.7) * 0.04;
-        const wy = WAKE_WATER_Y + 0.04 + (crestBell * 0.66 + propWash * 0.22 + ripple) * (0.25 + fade * 0.75);
-
-        pos[idx] = wx;
-        pos[idx + 1] = wy;
-        pos[idx + 2] = wz;
-
-        // Crisp white foam on the V crests & prop wash, bright turquoise in trough
-        const foam = Math.min(1, crestBell * 0.95 + propWash * 0.75) * (0.35 + fade * 0.65);
-        col[idx] = 0.24 + foam * 0.74;
-        col[idx + 1] = 0.64 + foam * 0.34;
-        col[idx + 2] = 0.76 + foam * 0.23;
-      }
-    }
-
-    this.posAttr.needsUpdate = true;
-    this.colAttr.needsUpdate = true;
-  }
-
-  /**
-   * Sample the V-wake height & ramp crest factor at world (wx, wz) for wakeboard physics!
-   */
-  sampleAt(wx: number, wz: number, boat: WakeBoatState): WakeSample {
-    // Transform rider position into boat's local stern frame
-    const dx = wx - boat.x;
-    const dz = wz - boat.z;
-    const sinY = Math.sin(boat.yaw);
-    const cosY = Math.cos(boat.yaw);
-
-    // Forward projection along boat heading (negative = behind boat)
-    const fwd = dx * sinY + dz * cosY;
-    const distBehind = Math.max(0, -fwd - 2.2);
-    // Lateral offset (+ = starboard, - = port)
-    const lateralOffset = dx * cosY - dz * sinY;
-
-    if (distBehind < 1.5 || distBehind > 44) {
-      return { height: 0, crestFactor: 0, lateralOffset, distBehind, crestSide: 0 };
-    }
-
-    const halfWidth = 1.65 + distBehind * 0.29;
-    const crestOffset = halfWidth * 0.62;
-    const absLat = Math.abs(lateralOffset);
-
-    // Gaussian ridge at ±crestOffset
-    const distToCrest = Math.abs(absLat - crestOffset);
-    const crestFactor = Math.exp(-Math.pow(distToCrest / 1.35, 2));
-    const speedScale = Math.min(1.2, Math.max(0.5, boat.speed / 15));
-    const height = crestFactor * 0.72 * speedScale;
-    const crestSide = crestFactor > 0.35 ? Math.sign(lateralOffset || 1) : 0;
-
-    return { height, crestFactor, lateralOffset, distBehind, crestSide };
-  }
-
-  dispose(): void {
-    this.geo.dispose();
-    (this.mesh.material as THREE.Material).dispose();
-  }
+  return { root, hull, propeller, driver, crew };
 }

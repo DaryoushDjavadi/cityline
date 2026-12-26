@@ -9,11 +9,17 @@
  * iPhone 11 keeps up.
  */
 import * as THREE from "three";
+import { DiveSurf, SURF_CEILING_CUT, makeSurfCeilingUniforms } from "./diveSurf.ts";
+import { PointPool, type SurfWaveSim } from "./surfWaves.ts";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import {
   CELL_SIZE,
   DIVE_RADIUS,
   SEA_SPECIES,
+  findSurfSpots,
+  reefAt,
+  surfLocalToWorld,
+  type SurfBreakSpot,
   depthFor,
   seaSpots,
   speciesById,
@@ -511,6 +517,46 @@ function chestGeometry(): THREE.BufferGeometry {
   return merged([part(body, wood, 0.2, 1), part(lid, 0x5a3a1e, 0.2, 2), part(bandA, gold), part(bandB, gold), part(lock, gold)]);
 }
 
+/** Giant clam, open a hand's width, with the black pearl inside. */
+function clamGeometry(): THREE.BufferGeometry {
+  const shell = (up: number): THREE.BufferGeometry => {
+    const g = new THREE.SphereGeometry(0.62, 26, 8, 0, Math.PI * 2, 0, Math.PI / 2);
+    const p = g.getAttribute("position") as THREE.BufferAttribute;
+    for (let i = 0; i < p.count; i += 1) {
+      const a = Math.atan2(p.getZ(i), p.getX(i));
+      const rim = 1 - p.getY(i) / 0.62;
+      const wave = 1 + Math.cos(a * 9) * 0.09 * rim;
+      p.setXYZ(i, p.getX(i) * wave * 1.12, p.getY(i) * 0.62 + Math.cos(a * 9) * 0.05 * rim, p.getZ(i) * wave * 0.82);
+    }
+    if (up < 0) g.rotateX(Math.PI);
+    g.rotateX(up > 0 ? -0.62 : 0);
+    g.translate(0, up > 0 ? 0.5 : 0.36, up > 0 ? -0.12 : 0);
+    return g;
+  };
+  const flesh = new THREE.SphereGeometry(0.5, 16, 6).scale(1.06, 0.22, 0.78).translate(0, 0.38, 0.03);
+  const pearl = new THREE.SphereGeometry(0.16, 14, 10).translate(0, 0.54, 0.16);
+  return merged([part(shell(-1), 0xb9a68c, 0.25, 3), part(shell(1), 0xc9b79c, 0.25, 7), part(flesh, 0x3aa6b8, 0.3, 2), part(pearl, 0x2a2440)]);
+}
+
+/** Lost balsa longboard with a red stripe and a bite of coral growth. */
+function longboardGeometry(): THREE.BufferGeometry {
+  const outline = (w: number, l: number): THREE.Shape => {
+    const sh = new THREE.Shape();
+    sh.moveTo(0, l);
+    sh.bezierCurveTo(w * 0.9, l * 0.86, w, l * 0.3, w, 0);
+    sh.bezierCurveTo(w, -l * 0.5, w * 0.8, -l * 0.9, w * 0.45, -l);
+    sh.lineTo(-w * 0.45, -l);
+    sh.bezierCurveTo(-w * 0.8, -l * 0.9, -w, -l * 0.5, -w, 0);
+    sh.bezierCurveTo(-w, l * 0.3, -w * 0.9, l * 0.86, 0, l);
+    return sh;
+  };
+  const deck = new THREE.ExtrudeGeometry(outline(0.31, 1.45), { depth: 0.07, bevelEnabled: true, bevelSize: 0.03, bevelThickness: 0.03, bevelSegments: 2, curveSegments: 10 }).rotateX(Math.PI / 2);
+  const stripe = new THREE.BoxGeometry(0.05, 0.02, 2.6).translate(0, 0.04, -0.04);
+  const band = new THREE.BoxGeometry(0.56, 0.02, 0.16).translate(0, 0.042, 0.62);
+  const fin = new THREE.ConeGeometry(0.13, 0.32, 4).scale(0.18, 1, 1).rotateX(Math.PI).translate(0, -0.24, -1.12);
+  return merged([part(deck, 0xe2c48c, 0.14, 5), part(stripe, 0x5c3a22), part(band, 0xd0402c), part(fin, 0x7a2f22)]);
+}
+
 function amphoraGeometry(): THREE.BufferGeometry {
   const pts = [
     [0.0, 0], [0.06, 0.0], [0.13, 0.08], [0.22, 0.28], [0.25, 0.48], [0.2, 0.7], [0.11, 0.84], [0.075, 0.96], [0.1, 1.02], [0.09, 1.04],
@@ -608,6 +654,8 @@ function diverGeometry(): THREE.BufferGeometry {
 // ------------------------------------------------------------------ world model
 
 const SHAPE: Record<string, [number, number, number]> = {
+  barrakuda: [0.62, 0.52, 1.12],
+  napoleon: [1.25, 1.5, 0.95],
   sardine: [0.85, 0.75, 1],
   doktor: [0.8, 1.45, 1],
   clown: [1, 1.2, 1],
@@ -620,7 +668,7 @@ const SHAPE: Record<string, [number, number, number]> = {
   thunfisch: [1.15, 1.0, 1],
   seeteufel: [2.2, 0.7, 1],
 };
-const PATTERN: Record<string, number> = { clown: 1, makrele: 2, thunfisch: 2, sardine: 0, zackenbarsch: 3, seeteufel: 3 };
+const PATTERN: Record<string, number> = { clown: 1, makrele: 2, thunfisch: 2, sardine: 0, zackenbarsch: 3, seeteufel: 3, barrakuda: 2, napoleon: 3 };
 
 interface School {
   key: string;
@@ -659,9 +707,16 @@ interface Treasure {
   pending: boolean;
 }
 
+const NO_PUSH = { x: 0, z: 0 };
+const LINE_POINTS = 18;
+/** From this price on a fish pulls back and has to be played on the line. */
+const FIGHT_PRICE = 90;
+
 /** Fish caught here stay gone for a while, even across dives (key → ms timestamp when back). */
 const caughtUntil = new Map<string, number>();
 const FISH_RESPAWN_MS = 150_000;
+
+const REEF_WAVE_FRAG = `varying vec3 vW; varying vec3 vN; varying vec3 vData;`;
 
 export interface DiveEvents {
   /** A fish was speared. Return false when the server/hold refused (the fish slips off). */
@@ -675,7 +730,7 @@ export interface DiveEvents {
     detail?: { hpLeft?: number; playerHits?: number },
   ) => void;
   say(text: string): void;
-  sound(cue: "shot" | "hit" | "find"): void;
+  sound(cue: "shot" | "hit" | "find" | "hook" | "reel" | "snap" | "wash"): void;
 }
 
 export interface DiveInfo {
@@ -696,6 +751,11 @@ export interface DiveInfo {
   /** 0.188: 0 = ready, 1 = just fired (for smooth HUD cooldown bar). */
   reloadFrac: number;
   fishNear: number;
+  /** Current of the breaking waves (world units per second). */
+  push: { x: number; z: number };
+  onReef: boolean;
+  /** Big fish on the line. */
+  fight: { name: string; progress: number; tension: number; burst: boolean } | null;
   /** 0.190: Currently aimed target under the crosshair (for lock-on ring & name/value badge). */
   aimTarget: { name: string; price: number; kind: "fish" | "monster"; rare: boolean; dist: number } | null;
 }
@@ -735,7 +795,7 @@ export class DiveScene {
   private gunMuzzle = new THREE.Object3D();
   private spear!: THREE.Mesh;
   private spearLine!: THREE.Line;
-  private readonly spearLinePos = new Float32Array(6);
+  private readonly spearLinePos = new Float32Array(LINE_POINTS * 3);
   private spearBubbleAcc = 0;
   private spearState: "ready" | "fly" | "back" = "ready";
   private spearPos = new THREE.Vector3();
@@ -773,6 +833,12 @@ export class DiveScene {
   private monsterOrbitAngle = 0;
   private monsterLungeHit = false;
   private time = 0;
+  private readonly ceiling = makeSurfCeilingUniforms();
+  private surf: DiveSurf | null = null;
+  private reefs: SurfBreakSpot[] = [];
+  private tumble = 0;
+  // Fighting a big fish on the line
+  private fight: { fish: Fish; progress: number; tension: number; burst: boolean; next: number; strength: number } | null = null;
   private yaw = 0;
   private pitch = 0;
   private sway = 0;
@@ -834,10 +900,11 @@ export class DiveScene {
     const surface = new THREE.Mesh(
       new THREE.PlaneGeometry(520, 520, 1, 1).rotateX(Math.PI / 2),
       new THREE.ShaderMaterial({
-        uniforms: { ...s },
+        uniforms: { ...s, ...this.ceiling },
         vertexShader: `varying vec3 vW; void main(){ vec4 wp = modelMatrix * vec4(position, 1.0); vW = wp.xyz; gl_Position = projectionMatrix * viewMatrix * wp; }`,
-        fragmentShader: `varying vec3 vW;` + FOG_GLSL + CAUSTIC_GLSL + `
+        fragmentShader: `varying vec3 vW;` + FOG_GLSL + CAUSTIC_GLSL + SURF_CEILING_CUT + `
           void main(){
+            if (underWave(vW.xz)) discard;
             vec3 d = normalize(vW - uCamPos);
             vec2 p = vW.xz;
             float r = texture2D(uCaustTex, p * 0.045 + vec2(uTime * 0.012, -uTime * 0.008)).r;
@@ -1174,7 +1241,7 @@ export class DiveScene {
   // ------------------------------------------------------------ open / close
 
   /** Build the reef around the boat. */
-  open(city: CityState, boat: ResearchBoat, events: DiveEvents): void {
+  open(city: CityState, boat: ResearchBoat, events: DiveEvents, sims: readonly SurfWaveSim[] = []): void {
     this.close();
     this.active = true;
     this.city = city;
@@ -1202,10 +1269,13 @@ export class DiveScene {
     this.monsterEyeMat.color.setHex(0xffbe3b);
     this.root.clear();
     this.spearLine.visible = false;
-    this.root.add(this.dome, this.surface, this.shafts, this.particles, this.bubbles, this.boatHull, this.rope, this.shark, this.monsterRoot, this.peerMesh, this.spearLine);
+    this.root.add(this.dome, this.surface, this.shafts, this.particles, this.bubbles, this.boatHull, this.rope, this.shark, this.monsterRoot, this.peerMesh, this.spearLine, this.sparks.points);
     this.gun.add(this.spear);
     this.spear.position.set(0, 0.044, -0.32);
     this.spear.rotation.set(0, Math.PI, 0);
+    this.fight = null;
+    this.tumble = 0;
+    this.reefs = findSurfSpots(city).filter((r) => Math.hypot(r.originX - this.cx, r.originZ - this.cz) < this.half + 60);
     this.buildHeights(city);
     const boatFloor = -this.floorAt(this.cx, this.cz);
     this.monsterAt = boatFloor >= 7.5 ? 12 + Math.random() * 8 : 15 + Math.random() * 10;
@@ -1214,10 +1284,61 @@ export class DiveScene {
     this.scatter(city, seed >>> 0);
     this.buildFish(city, seed >>> 0);
     this.buildTreasure(city);
+    const near = sims
+      .filter((sim) => !sim.calm && Math.hypot(sim.spot.originX - this.cx, sim.spot.originZ - this.cz) < this.half + 50)
+      .sort((a, b) => Math.hypot(a.spot.originX - this.cx, a.spot.originZ - this.cz) - Math.hypot(b.spot.originX - this.cx, b.spot.originZ - this.cz))[0];
+    if (near) {
+      this.surf = new DiveSurf(near, this.ceiling, this.waveCeilingMaterial());
+      this.keep(this.surf.group);
+      this.surf.update(0, this.camera.position);
+    }
     for (const d of this.shaftData) {
       d.x = this.cx + (Math.random() - 0.5) * 60;
       d.z = this.cz + (Math.random() - 0.5) * 60;
     }
+  }
+
+  /** On a surf reef right now? */
+  onReef(): boolean {
+    const c = this.camera.position;
+    return this.reefs.some((r) => reefAt(r, c.x, c.z) > 0.25);
+  }
+
+  /** Any surf reef within swimming range of the boat. */
+  get hasReef(): boolean {
+    return this.reefs.some((r) => Math.hypot(r.originX - this.cx, r.originZ - this.cz) < DIVE_RADIUS);
+  }
+
+  /** The wave itself as water ceiling: sky through the glassy face, white where it breaks. */
+  private waveCeilingMaterial(): THREE.ShaderMaterial {
+    return new THREE.ShaderMaterial({
+      uniforms: { ...this.shared },
+      vertexShader: `attribute vec3 aWaveData; ` + REEF_WAVE_FRAG + ` void main(){ vec4 wp = modelMatrix * vec4(position, 1.0); vW = wp.xyz; vN = normal; vData = aWaveData; gl_Position = projectionMatrix * viewMatrix * wp; }`,
+      fragmentShader: REEF_WAVE_FRAG + FOG_GLSL + CAUSTIC_GLSL + `
+        void main(){
+          vec3 d = normalize(vW - uCamPos);
+          vec3 n = normalize(vN);
+          if (dot(n, d) < 0.0) n = -n;
+          vec2 p = vW.xz;
+          float r = texture2D(uCaustTex, p * 0.06 + vec2(uTime * 0.05, -uTime * 0.03)).r;
+          float r2 = texture2D(uCaustTex, p * 0.11 - vec2(uTime * 0.06, uTime * 0.05)).r;
+          float cosT = dot(d, n) + (r - 0.5) * 0.16 + (r2 - 0.5) * 0.1;
+          float win = smoothstep(0.52, 0.76, cosT);
+          vec3 sky = mix(vec3(0.42, 0.78, 0.88), vec3(0.93, 1.0, 1.0), clamp(r * r2 * 3.0 + vData.z * 0.35, 0.0, 1.0));
+          vec3 tir = mix(uFogTop * 0.55, uFogTop * 1.35, r * 0.5 + r2 * 0.3 + vData.z * 0.3);
+          vec3 col = mix(tir, sky, win);
+          float foam = clamp(max(vData.x * 1.15, vData.y * 0.8) + (r2 - 0.5) * 0.7 * step(0.05, vData.x + vData.y), 0.0, 1.0);
+          foam = smoothstep(0.25, 0.75, foam);
+          vec3 white = mix(vec3(0.55, 0.82, 0.88), vec3(0.97, 1.0, 1.0), r * 0.6 + r2 * 0.5);
+          col = mix(col, white, foam * 0.92);
+          float f = 1.0 - exp(-length(vW - uCamPos) * uDensity * 0.045);
+          col = mix(col, fogColorFor(d) * 1.08, f);
+          gl_FragColor = vec4(col, 1.0);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
+      side: THREE.DoubleSide,
+    });
   }
 
   /** 0.185: True while an underwater sea monster is actively menacing the diver. */
@@ -1247,6 +1368,9 @@ export class DiveScene {
       });
     }
     this.fixed.length = 0;
+    this.surf?.dispose();
+    this.surf = null;
+    this.fight = null;
     this.fishMeshes.clear();
     this.schools = [];
     this.treasures = [];
@@ -1295,9 +1419,20 @@ export class DiveScene {
       for (let i = 0; i < this.n; i += 1) {
         const x = x0 + i * this.step;
         const z = z0 + j * this.step;
-        const D = this.baseDepth(city, shore, x, z);
+        let D = this.baseDepth(city, shore, x, z);
+        for (const r of this.reefs) {
+          const v = reefAt(r, x, z);
+          if (v <= 0.01 || D < 3) continue;
+          // Coral ridges with sandy channels between them, both running toward the beach
+          const along = (x - r.originX) * r.alongDirX + (z - r.originZ) * r.alongDirZ;
+          const across = (x - r.originX) * r.shoreDirX + (z - r.originZ) * r.shoreDirZ;
+          const ch = sat((Math.sin(along * 0.3 + Math.sin(across * 0.16) * 0.9) - 0.38) / 0.42);
+          const top = 3.5 + (fbm(x * 0.09 + 9, z * 0.09) - 0.5) * 2.4 + ch * ch * (3 - 2 * ch) * 3.4;
+          const k = sat(v * 1.7);
+          D += (Math.min(D, top) - D) * k * k * (3 - 2 * k);
+        }
         const deep = sat(D / 4);
-        const big = (fbm(x * 0.028, z * 0.028) - 0.5) * 3.2 * deep;
+        const big = (fbm(x * 0.028, z * 0.028) - 0.5) * 3.2 * deep * sat((D - 3) / 5);
         const ripple = Math.sin(x * 0.42 + 1.8 * Math.sin(z * 0.13)) * 0.12 * deep;
         this.heights[j * this.n + i] = -(D + big) + ripple;
       }
@@ -1334,6 +1469,7 @@ export class DiveScene {
     const silt = new THREE.Color(0x8c8a76);
     const rock = new THREE.Color(0x6d665a);
     const weed = new THREE.Color(0x5d6f3c);
+    const reefTint = new THREE.Color(0x9a6f63);
     const c = new THREE.Color();
     for (let i = 0; i < p.count; i += 1) {
       const x = p.getX(i);
@@ -1346,6 +1482,7 @@ export class DiveScene {
       if (r > 0.6) c.lerp(rock, sat((r - 0.6) * 6));
       const w = fbm(x * 0.05 - 7, z * 0.05 + 21);
       if (w > 0.58 && D < 10) c.lerp(weed, sat((w - 0.58) * 5) * 0.6);
+      for (const r of this.reefs) c.lerp(reefTint, sat((reefAt(r, x, z) - 0.2) * 1.4) * sat((7 - D) / 2.4) * 0.75);
       const speck = 0.88 + hash2(Math.round(x * 3), Math.round(z * 3)) * 0.18;
       colors[i * 3] = c.r * speck;
       colors[i * 3 + 1] = c.g * speck;
@@ -1425,6 +1562,45 @@ export class DiveScene {
         coralColors[kind]!.push(new THREE.Color(pal[Math.floor(rand() * pal.length)]!).multiplyScalar(0.85 + rand() * 0.3));
       }
     }
+    // Surf reefs: dense coral gardens on the ridges, rock arches at the outer edge
+    for (const r of this.reefs) {
+      const n = low ? 420 : 760;
+      for (let k = 0; k < n; k += 1) {
+        const w = surfLocalToWorld(r, (rand() - 0.5) * r.zoneLength, (rand() - 0.5) * r.zoneDepth * 1.3);
+        if (Math.hypot(w.x - this.cx, w.z - this.cz) > R || reefAt(r, w.x, w.z) < 0.35) continue;
+        const D = -this.floorAt(w.x, w.z);
+        if (D < 1.6 || D > 6.4) continue;
+        if (rand() < 0.2) {
+          const size = 0.5 + rand() * 1.5;
+          rocks.push(place(w.x, w.z, size * 1.3, size * 0.8, size * 1.2, 0.6, size * 0.3));
+          rockColors.push(new THREE.Color(rand() < 0.5 ? 0x8b6a5e : 0x6f7d55).multiplyScalar(0.75 + rand() * 0.45));
+          continue;
+        }
+        const kind = Math.floor(rand() * 4);
+        const size = (0.7 + rand() * 1.5) * (kind === 1 ? 1.25 : 1);
+        corals[kind]!.push(place(w.x, w.z, size, size * (0.8 + rand() * 0.5), size, 0.28, 0.06));
+        const pal = KIND_PALETTE[kind] ?? palette;
+        coralColors[kind]!.push(new THREE.Color(pal[Math.floor(rand() * pal.length)]!).multiplyScalar(0.9 + rand() * 0.35));
+      }
+      for (const share of [-0.24, 0.02, 0.27]) {
+        const c = surfLocalToWorld(r, share * r.zoneLength, r.zoneDepth * 0.02);
+        if (Math.hypot(c.x - this.cx, c.z - this.cz) > R) continue;
+        const base = this.floorAt(c.x, c.z);
+        const top = Math.min(5.2, -base - 1.1);
+        if (top < 2) continue;
+        for (let k = 0; k <= 8; k += 1) {
+          const a = (k / 8) * Math.PI;
+          const px = Math.cos(a) * 3.6;
+          e.set(rand() * 3, rand() * 3, rand() * 3);
+          q.setFromEuler(e);
+          const size = 1.25 + rand() * 0.5;
+          pos.set(c.x + r.alongDirX * px, base - 0.3 + Math.sin(a) * top, c.z + r.alongDirZ * px);
+          scl.set(size, size, size);
+          rocks.push(m.clone().compose(pos, q, scl));
+          rockColors.push(new THREE.Color(0x7f6a5c).multiplyScalar(0.8 + rand() * 0.35));
+        }
+      }
+    }
     const tries = low ? 2600 : 4200;
     for (let k = 0; k < tries; k += 1) {
       const a = rand() * Math.PI * 2;
@@ -1496,6 +1672,15 @@ export class DiveScene {
     spots.fish.forEach((f, k) => {
       if (Math.hypot(f.x - this.cx, f.z - this.cz) < R) list.push({ ...f, key: `s${k}` });
     });
+    this.reefs.forEach((r, ri) => {
+      const names = ["napoleon", "barrakuda", "doktor", "papagei", "clown", "doktor", "sardine", "barrakuda", "papagei"];
+      names.forEach((species, k) => {
+        const w = surfLocalToWorld(r, ((k + 0.5) / names.length - 0.5) * r.zoneLength * 0.74, (rand() - 0.4) * 20);
+        if (Math.hypot(w.x - this.cx, w.z - this.cz) > R || -this.floorAt(w.x, w.z) < 1.8) return;
+        const sp = speciesById(species)!;
+        list.push({ x: w.x, z: w.z, species, count: sp.school[0] + Math.floor(rand() * (sp.school[1] - sp.school[0] + 1)), key: `r${ri}_${k}` });
+      });
+    });
     // Local everyday schools so every dive has life around the boat (the hotspots seen from above are richer).
     for (let k = 0; k < 11; k += 1) {
       const a = rand() * Math.PI * 2;
@@ -1505,7 +1690,7 @@ export class DiveScene {
       const D = -this.floorAt(x, z);
       if (D < 1.4) continue;
       const band = D < 5 ? "shallow" : D < 9.5 ? "mid" : "deep";
-      const options = SEA_SPECIES.filter((sp) => (sp.band === band || (band === "deep" && sp.band === "mid" && sp.id !== "rochen")) && sp.id !== "seeteufel");
+      const options = SEA_SPECIES.filter((sp) => (sp.band === band || (band === "deep" && sp.band === "mid" && sp.id !== "rochen")) && sp.id !== "seeteufel" && !sp.reef);
       const sp = options[Math.floor(rand() * options.length)]!;
       const count = Math.max(1, Math.round((sp.school[0] + rand() * (sp.school[1] - sp.school[0])) * 0.7));
       list.push({ x, z, species: sp.id, count, key: `l${Math.round(this.cx)}_${Math.round(this.cz)}_${k}` });
@@ -1599,7 +1784,7 @@ export class DiveScene {
     const spots = seaSpots(city);
     const sea = city.progress?.sea;
     const R = this.half - 8;
-    const geos = { truhe: chestGeometry(), amphore: amphoraGeometry(), glocke: bellGeometry() };
+    const geos = { truhe: chestGeometry(), amphore: amphoraGeometry(), glocke: bellGeometry(), perle: clamGeometry(), longboard: longboardGeometry() };
     const glintTex = glintTexture();
     for (const w of spots.wrecks) {
       if (Math.hypot(w.x - this.cx, w.z - this.cz) > R + 10) continue;
@@ -1614,11 +1799,12 @@ export class DiveScene {
       const baseGeo = geos[t.kind];
       const mesh = new THREE.Mesh(baseGeo, uwMaterial(this.shared, { vertexColors: true, glow: t.kind === "truhe" ? 0.14 : 0.08 }));
       const y = this.floorAt(t.x, t.z);
-      mesh.position.set(t.x, y + (t.kind === "amphore" ? 0.26 : -0.08), t.z);
+      mesh.position.set(t.x, y + (t.kind === "amphore" ? 0.26 : t.kind === "longboard" ? 0.55 : -0.08), t.z);
       if (t.kind === "amphore") mesh.rotation.set(0, t.heading, Math.PI / 2 - 0.2, "YXZ");
       else if (t.kind === "glocke") mesh.rotation.set(0.9, t.heading, 0.3, "YXZ");
+      else if (t.kind === "longboard") mesh.rotation.set(0.5, t.heading, 0.35, "YXZ");
       else mesh.rotation.set(0.12, t.heading, -0.08, "YXZ");
-      const baseScale = t.kind === "glocke" ? 1.6 : t.kind === "amphore" ? 1.35 : 1.0;
+      const baseScale = t.kind === "longboard" || t.kind === "perle" ? 1.25 : t.kind === "glocke" ? 1.6 : t.kind === "amphore" ? 1.35 : 1.0;
       mesh.scale.setScalar(baseScale);
 
       // 0.190: Clearly visible blinking BackSide outline shell (cuts gently through underwater fog)
@@ -1678,7 +1864,11 @@ export class DiveScene {
   }
 
   /** Fire the harpoon towards a screen point (with generous aim-assist magnetism for crisp desktop & mobile feel). */
-  shoot(clientX: number, clientY: number, rect: DOMRect): "fired" | "reload" {
+  shoot(clientX: number, clientY: number, rect: DOMRect): "fired" | "reload" | "pull" {
+    if (this.fight) {
+      this.haul();
+      return "pull";
+    }
     if (this.spearState !== "ready" || this.reloadLeft > 0) return "reload";
     this.tmpNdc.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
     this.ray.setFromCamera(this.tmpNdc, this.camera);
@@ -1720,7 +1910,7 @@ export class DiveScene {
     }
 
     this.spearPos.addScaledVector(this.tmpDir, 0.25);
-    this.spearVel.copy(this.tmpDir).multiplyScalar(34);
+    this.spearVel.copy(this.tmpDir).multiplyScalar(44);
     this.spearDist = 0;
     this.spearBubbleAcc = 0;
     this.spearState = "fly";
@@ -1735,6 +1925,7 @@ export class DiveScene {
   }
 
   private kick = 0;
+  private readonly sparks = new PointPool(60, 0.09, 0.95, 0.5, 2.6, -40);
 
   // ------------------------------------------------------------ per frame
 
@@ -1754,8 +1945,8 @@ export class DiveScene {
     this.sway += dt;
     this.monsterShake = Math.max(0, this.monsterShake - dt * 2.4);
     this.monsterVignetteFlash = Math.max(0, this.monsterVignetteFlash - dt * 1.5);
-    const shakeP = this.monsterShake > 0 ? Math.sin(this.time * 42) * 0.075 * this.monsterShake : 0;
-    const shakeR = this.monsterShake > 0 ? Math.cos(this.time * 36) * 0.11 * this.monsterShake : 0;
+    const shakeP = (this.monsterShake > 0 ? Math.sin(this.time * 42) * 0.075 * this.monsterShake : 0) + Math.sin(this.time * 5.1) * 0.12 * this.tumble;
+    const shakeR = (this.monsterShake > 0 ? Math.cos(this.time * 36) * 0.11 * this.monsterShake : 0) + Math.sin(this.time * 3.7) * 0.3 * this.tumble;
     this.tmpE.set(this.pitch + Math.sin(this.sway * 1.3) * 0.006 + shakeP, this.yaw, Math.sin(this.sway * 0.8) * 0.018 + shakeR, "YXZ");
     this.camera.quaternion.setFromEuler(this.tmpE);
     const size = this.tmpSize;
@@ -1775,10 +1966,20 @@ export class DiveScene {
       this.rope.position.set(boat.x + 1.2, -0.1, boat.z);
       this.rope.scale.set(1, Math.max(0.5, -floor - 0.1), 1);
     }
+    if (this.surf) {
+      this.surf.update(dt, cam);
+      const wash = this.surf.push.tumble;
+      if (wash > 0.35 && this.tumble <= 0.35) {
+        this.events?.sound("wash");
+        this.events?.say("Waschgang! Tiefer tauchen, dort ist es ruhig.");
+      }
+      this.tumble += (wash - this.tumble) * Math.min(1, dt * 5);
+    }
     this.updateShafts(cam);
     this.updateBubbles(dt, cam);
     this.updateFish(dt, cam);
     this.updateSpear(dt, cam);
+    this.sparks.update(dt);
     this.updateTreasure(cam, city);
     this.updateShark(dt, cam);
     this.updateMonster(dt, cam);
@@ -1856,7 +2057,10 @@ export class DiveScene {
       reload: this.spearState === "ready" ? this.reloadLeft : 1,
       reloadFrac: this.spearState === "ready" ? Math.min(1, Math.max(0, this.reloadLeft / 0.7)) : 1,
       fishNear,
-      aimTarget,
+      push: this.surf?.push ?? NO_PUSH,
+      onReef: this.onReef(),
+      fight: this.fight ? { name: this.fight.fish.sp.name, progress: Math.min(1, this.fight.progress), tension: Math.min(1, this.fight.tension), burst: this.fight.burst } : null,
+      aimTarget: this.fight ? null : aimTarget,
     };
   }
 
@@ -2075,14 +2279,94 @@ export class DiveScene {
     this.gunMuzzle.updateWorldMatrix(true, false);
     this.gunMuzzle.getWorldPosition(this.tmpV2);
     const lp = this.spearLinePos;
-    lp[0] = this.tmpV2.x;
-    lp[1] = this.tmpV2.y;
-    lp[2] = this.tmpV2.z;
-    lp[3] = this.spearPos.x;
-    lp[4] = this.spearPos.y;
-    lp[5] = this.spearPos.z;
+    // Slack while flying out, tight and humming when a fish pulls
+    const dist = this.tmpV2.distanceTo(this.spearPos);
+    const pull = this.fight ? 0.35 + this.fight.tension * 0.65 : this.spearState === "back" ? 0.6 : 0;
+    const sag = Math.min(1.1, dist * 0.07) * (1 - pull);
+    const hum = this.fight ? 0.02 + this.fight.tension * 0.03 : 0;
+    for (let i = 0; i < LINE_POINTS; i += 1) {
+      const u = i / (LINE_POINTS - 1);
+      const belly = 4 * u * (1 - u);
+      const wave = Math.sin(u * 15 + this.time * 26) * belly;
+      lp[i * 3] = this.tmpV2.x + (this.spearPos.x - this.tmpV2.x) * u + wave * hum;
+      lp[i * 3 + 1] = this.tmpV2.y + (this.spearPos.y - this.tmpV2.y) * u - belly * sag + wave * hum + (this.spearState === "fly" ? Math.sin(u * 9 - this.time * 18) * 0.05 * belly : 0);
+      lp[i * 3 + 2] = this.tmpV2.z + (this.spearPos.z - this.tmpV2.z) * u;
+    }
     (this.spearLine.geometry.getAttribute("position") as THREE.BufferAttribute).needsUpdate = true;
     this.spearLine.visible = true;
+  }
+
+  /** A few silver scales where the spear hits. */
+  private scales(at: THREE.Vector3, count: number): void {
+    for (let i = 0; i < count; i += 1) {
+      this.sparks.emit(at.x, at.y, at.z, (Math.random() - 0.5) * 3.4, (Math.random() - 0.3) * 2.6, (Math.random() - 0.5) * 3.4, 0.5 + Math.random() * 0.7);
+    }
+  }
+
+  /** Pull on the line. Good while the fish rests, risky while it runs. */
+  private haul(): void {
+    const f = this.fight;
+    if (!f) return;
+    this.kick = Math.max(this.kick, 0.35);
+    if (f.burst) f.tension += 0.3;
+    else {
+      f.progress += 0.15 / f.strength;
+      f.tension += 0.04;
+    }
+    this.events?.sound("reel");
+  }
+
+  /** Big fish on the line. Returns true once it is beaten (or the line has snapped). */
+  private playFish(dt: number): boolean {
+    const f = this.fight!;
+    f.next -= dt;
+    if (f.next <= 0) {
+      f.burst = !f.burst;
+      f.next = f.burst ? 0.65 + Math.random() * 0.55 : 1.1 + Math.random() * 0.9;
+    }
+    f.tension = Math.max(0, f.tension - dt * (f.burst ? 0.12 : 0.55));
+    if (!f.burst) f.progress += (dt * 0.13) / f.strength;
+    const t = this.time;
+    const home = this.gunMuzzle.getWorldPosition(this.tmpV);
+    const away = this.tmpW.subVectors(this.spearPos, home);
+    const d = Math.max(0.5, away.length());
+    away.divideScalar(d);
+    // It runs out and to the side, and tires the more line comes back
+    const want = 3 + (1 - f.progress) * 7 + (f.burst ? 2.6 : 0);
+    const radial = (want - d) * 1.7;
+    const side = Math.sin(t * 2.3 + f.strength * 7) * (f.burst ? 4.6 : 1.8);
+    this.spearVel.set(away.x * radial - away.z * side, Math.sin(t * 3.1) * (f.burst ? 1.7 : 0.6) + away.y * radial, away.z * radial + away.x * side);
+    this.spearPos.addScaledVector(this.spearVel, dt);
+    this.spearPos.y = Math.min(-0.7, Math.max(this.floorAt(this.spearPos.x, this.spearPos.z) + 0.6, this.spearPos.y));
+    this.spear.position.copy(this.spearPos);
+    // The shaft points the way the fish swims
+    this.spear.lookAt(this.tmpV2.copy(this.spearPos).addScaledVector(away, 1.2).addScaledVector(this.spearVel, 0.12));
+    this.spearVel.copy(away);
+    if (f.burst && Math.random() < dt * 14) this.spawnSpearBubble(this.spearPos);
+    this.updateSpearLine();
+    if (f.tension >= 1) {
+      f.fish.hooked = false;
+      f.fish.alive = true;
+      f.fish.pos.copy(this.spearPos);
+      f.fish.school.fear = 1;
+      this.spearFish = null;
+      this.fight = null;
+      this.events?.say("Die Leine ist gerissen! Nicht ziehen, wenn der Fisch wegzieht.");
+      this.events?.sound("snap");
+      return true;
+    }
+    if (f.progress < 1) return false;
+    const ok = this.events?.onCatch(f.fish.sp.id) ?? false;
+    if (ok) {
+      caughtUntil.set(f.fish.key, performance.now() + FISH_RESPAWN_MS);
+      this.events?.sound("hit");
+    } else {
+      f.fish.hooked = false;
+      f.fish.alive = true;
+      this.spearFish = null;
+    }
+    this.fight = null;
+    return true;
   }
 
   private updateSpear(dt: number, _cam: THREE.Vector3): void {
@@ -2095,6 +2379,8 @@ export class DiveScene {
     if (this.spearState === "fly") {
       const steps = 4;
       for (let k = 0; k < steps && this.spearState === "fly"; k += 1) {
+        this.spearVel.multiplyScalar(Math.exp(-0.75 * (dt / steps)));
+        this.spearVel.y -= 1.6 * (dt / steps);
         const move = this.tmpV.copy(this.spearVel).multiplyScalar(dt / steps);
         this.spearPos.add(move);
         this.spearDist += move.length();
@@ -2129,8 +2415,23 @@ export class DiveScene {
             if (!f.alive || f.hooked) continue;
             const r = f.sp.size * (f.rare ? 0.62 : 0.54) + 0.34;
             if (f.pos.distanceTo(this.spearPos) < r) {
-              const ok = this.events?.onCatch(f.sp.id) ?? false;
               s.fear = 1;
+              this.scales(f.pos, f.sp.price >= FIGHT_PRICE ? 16 : 9);
+              if (f.sp.price >= FIGHT_PRICE || f.rare) {
+                // Head shot: most of the strength is gone at once
+                this.tmpV2.set(Math.sin(f.yaw), 0, Math.cos(f.yaw)).multiplyScalar(f.sp.size * 0.36).add(f.pos);
+                const head = this.tmpV2.distanceTo(this.spearPos) < f.sp.size * 0.3 + 0.12;
+                f.alive = false;
+                f.hooked = true;
+                this.spearFish = f;
+                this.fight = { fish: f, progress: head ? 0.6 : 0.12, tension: 0, burst: false, next: 0.7, strength: Math.min(2.2, 0.75 + f.sp.price / 220) };
+                this.kick = Math.max(this.kick, 0.6);
+                this.events?.say(head ? "Volltreffer! Jetzt einholen." : `${f.sp.name} hängt! Tippen zum Einholen, loslassen wenn die Leine rot wird.`);
+                this.events?.sound("hook");
+                this.spearState = "back";
+                break;
+              }
+              const ok = this.events?.onCatch(f.sp.id) ?? false;
               if (ok) {
                 f.alive = false;
                 f.hooked = true;
@@ -2147,6 +2448,7 @@ export class DiveScene {
           if (s.center.distanceTo(this.spearPos) < 6.5) s.fear = Math.max(s.fear, 0.88);
         }
         if (this.spearState === "fly" && (this.spearDist > 18 || this.spearPos.y < this.floorAt(this.spearPos.x, this.spearPos.z) + 0.05 || this.spearPos.y > -0.05)) {
+          if (this.spearPos.y < -0.6 && this.spearDist <= 18) this.scales(this.spearPos, 8);
           this.spearState = "back";
         }
       }
@@ -2154,6 +2456,7 @@ export class DiveScene {
       this.updateSpearLine();
       return;
     }
+    if (this.fight && !this.playFish(dt)) return;
     // back: reel in towards the speargun muzzle (with hooked fish wriggling)
     this.gunMuzzle.updateWorldMatrix(true, false);
     const home = this.gunMuzzle.getWorldPosition(this.tmpV);

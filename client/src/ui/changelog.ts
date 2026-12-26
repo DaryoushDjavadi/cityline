@@ -7,6 +7,22 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.214.0",
+    at: "26. Dez 2026, 19:00 Uhr",
+    title: "Extremsport: Welle, Wake & Powder",
+    items: [
+      "Surfen neu: Wellen brechen sauber von der Seite, mit Lippe, Röhre und Weißwasser über sichtbaren Riffen. Mehrere Spots mit eigenem Charakter, mindestens 100 Meter vor der Küste.",
+      "Kurz bremsen, dann rollt die Röhre über dich (×5 Punkte). Zu lange bremsen heißt Waschgang, Gas geben holt schnelle Abschnitte ein.",
+      "Wakeboard zu zweit: einer fährt das Boot, einer hängt am Seil, Rollen tauschbar. Fehlt jemand, übernimmt der Computer.",
+      "Das Boot zieht eine echte Heckwelle, gesprungen wird an der Welle. Hinten jubeln zwei Mitfahrer.",
+      "Snowboard: Spin so lange du drückst. Quer gelandet heißt Sturz, danach steht der Fahrer wieder auf.",
+      "Snowboards fahren nur auf Schnee. Bei wenig Schnee bremst das Board und zeigt es an, im Wasser geht es unter. Im Stand kannst du absteigen (F) und zu Fuß weiter.",
+      "Tauchen an den Surfriffen: Wellen brechen über dir, dazu Perlen und ein verschollenes Longboard. Große Fische kämpfen an der Harpune.",
+      "Alle Fahrer bewegen sich natürlich: Knie, Hüfte, Arme und Blick folgen Brett und Gelände.",
+      "Schnee ist wieder weiß statt beige.",
+    ],
+  },
+  {
     version: "0.213.0",
     at: "26. Dez 2026, 17:00 Uhr",
     title: "Bug melden & echter Ladebalken",

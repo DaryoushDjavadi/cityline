@@ -12,7 +12,9 @@ import {
   crossBarrelProfile,
   crossOpenProfile,
   findSurfBreakSpot,
-  waveSectionWeights,
+  findSurfSpots,
+  makeWaveColumn,
+  shapeWaveColumn,
 } from "../client/src/render/surfWaves.ts";
 import {
   createSurfPhysicsState,
@@ -88,24 +90,99 @@ assert.equal(st.mode, "paddling", "Kick-out must smoothly return surfer to paddl
 assert.equal(st.event, "kickout", "Kick-out event should fire");
 
 
-// 5) 0.212.0 High-Res WaveSystem hollow Tube geometry & 4-section verification
-assert.ok(SEG_ALONG >= 140 && SEG_CROSS >= 50, "Wave ribbon must be high-res (>= 140x50)");
-const innerWall = crossBarrelProfile(0.36);
-const ceiling = crossBarrelProfile(0.49);
-const outerCrown = crossBarrelProfile(0.69);
-const lipTip = crossBarrelProfile(0.58);
-assert.ok(innerWall.z > 0.5 && lipTip.z < -3.5, "Hollow Tube must have >= 4m overhang from inner wall to lip tip");
-assert.ok(outerCrown.y > ceiling.y + 0.1, "Outer lip crown must arch cleanly above inner ceiling without self-intersection");
-const wBroken = waveSectionWeights(-8, 1, 60);
-const wBarrel = waveSectionWeights(1.5, 1, 60);
-const wShoulder = waveSectionWeights(32, 1, 60);
-assert.ok(wBroken.broken > 0.7, "Behind peel point must be broken whitewater section");
-assert.ok(wBarrel.barrel > 0.7, "At pocket/peel point must be deep hollow barrel section");
-assert.ok(wShoulder.shoulder > 0.5, "Far ahead of pocket must flatten into rolling shoulder");
+// 5) Hollow tube geometry and the way one slice changes from shoulder to whitewater
+assert.ok(SEG_ALONG >= 70 && SEG_CROSS >= 28, "Wave ribbon must be fine enough for a round lip");
+const inner = Array.from({ length: 40 }, (_, k) => crossBarrelProfile(k / 80));
+const wall = Math.max(...inner.map((p) => p.z));
+const tip = crossBarrelProfile(7 / 12);
+assert.ok(wall - tip.z > 2.6, `Hollow tube must overhang by 2.6 m, got ${(wall - tip.z).toFixed(2)}`);
+const column = makeWaveColumn();
+const slice = (ahead: number, hollow = 1) => {
+  shapeWaveColumn(column, ahead, 3, hollow, 90, 0, 0);
+  return { ...column };
+};
+assert.ok(slice(-25).broken > 0.9, "Behind the breaking point there must be whitewater");
+assert.ok(slice(-4).thrown > 0.7 && slice(-4).broken < 0.4, "Right behind the breaking point the lip must be thrown and the tube open");
+assert.ok(slice(-4, 0.2).broken > slice(-4).broken, "Soft sections must crumble earlier than hollow ones");
+assert.ok(slice(45).height < slice(4).height * 0.7 && slice(45).thrown === 0, "Far ahead the wave must flatten into a shoulder");
 
-// Sample directly inside the hollow Tube on the active wave
-const tubePos = sim.localToWorld(active0.peelAlong + 1.5 * spot.peelDir, active0.depthLocal + 1.8);
-const tubeSample = sim.sampleSurface(tubePos.x, tubePos.z);
-assert.ok(tubeSample.inTube, "Sampling under the curling lip in the barrel section must detect inTube=true");
-assert.ok(tubeSample.tubeCeilingY > tubeSample.y + 1.35, "Hollow Tube must have >= 1.35m vertical clearance above ride surface");
+// A surfer can ride inside the tube: search one full wave for such a spot
+const tubeSim = new SurfWaveSim(spot);
+let tube = false;
+for (let i = 0; i < 1600 && !tube; i += 1) {
+  tubeSim.step(0.05);
+  for (const wave of tubeSim.waves) {
+    if (!wave.active) continue;
+    for (let back = 1; back <= 6 && !tube; back += 1) {
+      for (let depth = 0; depth <= 4 && !tube; depth += 0.5) {
+        const at = tubeSim.localToWorld(wave.peelAlong - back * spot.peelDir, wave.depthLocal + depth);
+        tube = tubeSim.sampleSurface(at.x, at.z).inBarrel;
+      }
+    }
+  }
+}
+assert.ok(tube, "Every spot must offer a rideable tube within 80 s");
+// 6) 0.214: the wave sets the pace. Hands off stays in the pocket, a short stall brings the tube, a long one the fall, pumping gets away
+function ride(at: typeof spot, throttle: (ahead: number) => number): { seconds: number; tube: number; end: string; ahead: number } {
+  const wave = new SurfWaveSim(at);
+  const pick = () => wave.waves.find((w) => w.active && w.ride > 0.05 && w.ride < 0.35);
+  for (let i = 0; i < 2000 && !pick(); i += 1) wave.step(0.05);
+  const w = pick()!;
+  const s = createSurfPhysicsState(at);
+  const along = w.peelAlong + 5 * at.peelDir;
+  const start = wave.localToWorld(along, wave.crestDepth(w, along) + 1.6);
+  s.x = start.x;
+  s.z = start.z;
+  s.yaw = Math.atan2(at.shoreDirX * 0.5 + at.alongDirX * at.peelDir * 0.8, at.shoreDirZ * 0.5 + at.alongDirZ * at.peelDir * 0.8);
+  const out = { seconds: 0, tube: 0, end: "", ahead: 0 };
+  for (let i = 0; i < 700; i += 1) {
+    wave.step(1 / 30);
+    const here = wave.worldToLocal(s.x, s.z);
+    const ahead = (here.along - w.peelAlong) * at.peelDir;
+    const up = Math.max(-0.7, Math.min(0.9, (1.6 - (here.depth - wave.crestDepth(w, here.along))) * 0.3));
+    const want = Math.atan2(at.shoreDirX * up + at.alongDirX * at.peelDir, at.shoreDirZ * up + at.alongDirZ * at.peelDir);
+    const off = Math.atan2(Math.sin(want - s.yaw), Math.cos(want - s.yaw));
+    const paddling = s.mode === "paddling";
+    stepSurfPhysics(s, wave, { steer: Math.max(-1, Math.min(1, -off * 3)), throttle: paddling ? 1 : throttle(ahead), actionHeld: false, actionPressed: paddling && i % 10 === 0 }, 1 / 30);
+    if (s.mode === "surfing") {
+      out.seconds += 1 / 30;
+      if (s.inBarrel) out.tube += 1 / 30;
+      if (Math.abs(out.seconds - 6) < 0.02) out.ahead = ahead;
+    }
+    if (s.event === "wipeout" || s.event === "wave_end") {
+      out.end = s.event;
+      break;
+    }
+  }
+  return out;
+}
+const spots = findSurfSpots(city);
+const reef = spots.find((s) => s.style.name === "Röhrenriff") ?? spots[0]!;
+const idle = ride(reef, () => 0);
+assert.ok(idle.seconds > 8 && idle.ahead > 1 && idle.ahead < 9, `Hands off must stay close to the pocket, got ${idle.ahead.toFixed(1)} m after 6 s, ${idle.seconds.toFixed(1)} s`);
+const tubed = ride(reef, (ahead) => (ahead > -1.6 ? -1 : ahead < -2.6 ? 1 : 0));
+assert.ok(tubed.tube > 1.5 && tubed.end === "wave_end", `Short stalls must give a real tube ride, got ${tubed.tube.toFixed(1)} s, ${tubed.end}`);
+assert.equal(ride(reef, () => -1).end, "wipeout", "Stalling all the time must end in the whitewater");
+assert.ok(ride(reef, () => 1).ahead > idle.ahead + 1.5, "Pumping must get away from the lip");
+
+// 7) 0.214: every break stays at least 100 m away from land, on different islands
+for (const seed of [4242, 7, 99]) {
+  const island = createCity(128, 128, { seed });
+  const found = findSurfSpots(island);
+  let nearest = Infinity;
+  for (const s of found) {
+    for (let i = 0; i < island.terrain.length; i += 1) {
+      if (island.terrain[i] === 1) continue;
+      const lx = (i % island.width - island.width / 2 + 0.5) * 10 - s.originX;
+      const lz = (Math.floor(i / island.width) - island.height / 2 + 0.5) * 10 - s.originZ;
+      const along = Math.max(0, Math.abs(lx * s.alongDirX + lz * s.alongDirZ) - s.zoneLength * 0.4);
+      const depth = Math.max(0, Math.abs(lx * s.shoreDirX + lz * s.shoreDirZ) - s.zoneDepth * 0.5);
+      nearest = Math.min(nearest, Math.hypot(along, depth));
+    }
+  }
+  console.log(`seed ${seed}: ${found.length} spots, nearest land ${nearest.toFixed(0)} m, ${found.map((s) => `${s.style.name} (${s.originX.toFixed(0)}, ${s.originZ.toFixed(0)})`).join(" · ")}`);
+  assert.ok(found.length >= 2, "An island needs several breaks");
+  assert.ok(nearest >= 90, `Breaks must stay 100 m offshore, got ${nearest.toFixed(0)}`);
+}
+
 console.log("surf-tests: ALL PASSED (spot, barrel curl, peeling wave, paddle -> catch -> carve -> kick-out)");

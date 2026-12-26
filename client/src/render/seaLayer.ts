@@ -540,6 +540,9 @@ export class SeaLayer {
     return best;
   }
 
+  /** Extra height from surf waves at a place. */
+  liftAt: ((x: number, z: number) => number) | null = null;
+
   update(city: CityState, dt: number, selected: number, divers: { x: number; z: number }[], night = 0, lowQuality = false): void {
     this.time += dt;
     const t = this.time;
@@ -573,7 +576,7 @@ export class SeaLayer {
       const moving = boat.path.length > 0 || dist > 0.3 || speed > 0.8;
       const bFreq = 0.88 + ((boat.id * 37) % 29) / 100;
       const heave = Math.sin(t * 1.65 * bFreq + boat.id * 1.9) * 0.055 + Math.sin(t * 2.75 * bFreq + boat.id * 3.1) * 0.022;
-      view.group.position.set(view.x, SEA_Y - 0.18 + heave, view.z);
+      view.group.position.set(view.x, SEA_Y - 0.18 + heave + (this.liftAt?.(view.x, view.z) ?? 0), view.z);
       view.group.rotation.set(
         Math.sin(t * 1.18 * bFreq + boat.id * 1.4) * 0.038 + Math.cos(t * 2.1 * bFreq + boat.id) * 0.015 + (moving ? -0.028 : 0),
         view.heading,

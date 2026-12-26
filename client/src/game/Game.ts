@@ -40,7 +40,8 @@ import { BalloonRide } from "../walk/balloonRide.ts";
 import { PlaneFlight, type PlaneKind } from "../walk/planeFlight.ts";
 import { PitbikeRide } from "../walk/pitbikeRide.ts";
 import { ExcavatorRide } from "../walk/excavatorRide.ts";
-import { WakeboardRide, type WakeboardTrickKind } from "../walk/wakeboardRide.ts";
+import { emptyWakeSeats, takeWakeSeat, wakeRoleOf, type WakeBoatPose, type WakePosePayload, type WakeRole, type WakeSeats } from "../../../shared/src/wakeCoop.ts";
+import { WakeboardRide, type WakeCrew, type WakeboardTrickKind } from "../walk/wakeboardRide.ts";
 import { SurfRide } from "../walk/surfRide.ts";
 import { SnowboardRide, type SnowboardTrickKind } from "../walk/snowboardRide.ts";
 import { pickCityTerrainRay, sampleLiveTerrainHeight, worldToTileFloat, type TerrainBrushMode, type TerrainMaterialId } from "../../../shared/src/index.ts";
@@ -643,7 +644,7 @@ export class Game {
     },
     onStartPlaneFlight: (kind, airportCell) => this.startPlaneFlight(kind, airportCell),
     onEnterMine: (mineCell) => this.enterMine(mineCell),
-    onStartWakeboarding: (harborCell) => this.startWakeboarding(harborCell),
+    onStartWakeboarding: (harborCell, role) => this.startWakeboarding(harborCell, role),
     onStartSurfing: (harborCell) => this.startSurfing(harborCell),
     onStartSnowboarding: (cell, rideLift) => this.startSnowboarding(cell, rideLift),
     onSnowCannonMode: (mode: SnowCannonMode) => {
@@ -700,6 +701,11 @@ export class Game {
   private readonly pitbikeRide = new PitbikeRide();
   private readonly excavatorRide = new ExcavatorRide();
   private readonly wakeboardRide = new WakeboardRide();
+  /** Coop partners on the water while this player does something else. */
+  private readonly wakeWatch = new WakeboardRide();
+  private wakeSeats: WakeSeats = emptyWakeSeats();
+  private wakeBoat: WakeBoatPose | null = null;
+  private wakeHarbor = -1;
   private readonly surfRide = new SurfRide();
   private readonly snowboardRide = new SnowboardRide();
   private tfBrushSize: "small" | "medium" | "large" = "medium";
@@ -1467,7 +1473,7 @@ export class Game {
       excavatorOrbit(dYaw: number, dPitch: number) {
         self.excavatorRide.orbitBy(dYaw, dPitch);
       },
-      startWakeboarding(harborCell?: number) {
+      startWakeboarding(harborCell?: number, role: WakeRole = "rider") {
         let cell = harborCell ?? -1;
         if (cell < 0) {
           for (let i = 0; i < self.city.services.length; i += 1) {
@@ -1477,13 +1483,19 @@ export class Game {
             }
           }
         }
-        self.startWakeboarding(cell);
+        self.startWakeboarding(cell, role);
       },
       wakeboardState() {
         return self.wakeboardRide.state;
       },
       wakeboardSteer(value: number | null) {
         self.wakeboardRide.setScriptSteer(value);
+      },
+      wakeboardSwap() {
+        self.wakeboardRide.requestSwap();
+      },
+      wakeboardSpin(held: boolean) {
+        self.wakeboardRide.setSpinHeld(held);
       },
       wakeboardJump() {
         return self.wakeboardRide.triggerJump();
@@ -2216,6 +2228,7 @@ export class Game {
     }
     this.balloon.update(dt, this.city);
     this.plane.update(dt, this.city);
+    if (this.wakeWatch.active) this.wakeWatch.step(dt);
     if (this.wakeboardRide.active) {
       this.wakeboardRide.step(dt);
     }
@@ -2255,6 +2268,7 @@ export class Game {
     this.view.update(simDt, this.camera.target);
     this.view.lastUpdateMs = performance.now() - updateStart;
     if ((this.walk.active || this.balloon.active || this.plane.active || this.wakeboardRide.active || this.surfRide.active || this.snowboardRide.active) && this.seaPanel.open) this.seaPanel.hide();
+    this.seaLayer.liftAt ??= (x, z) => this.view.surfWaves.liftAt(x, z);
     this.seaLayer.update(this.city, dt, this.seaPanel.selected, this.seaDivers(), this.view.currentNight(), this.view.gfxLevel().level === "low");
       this.updatePendingAutoDive();
     this.seaPanel.refresh(this.city, this.myName(), (owner) => this.foreignBoat(owner));
@@ -2386,7 +2400,7 @@ export class Game {
   }
 
   /** 0.206: Launch Wakeboarding on the open water next to the selected Harbor. */
-  startWakeboarding(harborCell: number): void {
+  startWakeboarding(harborCell: number, wanted: WakeRole = "rider"): void {
     this.exitSpecialModes({ closePark: true });
     if (this.panMode) this.setPanMode(false);
     if (this.orbitMode) this.setOrbitMode(false);
@@ -2395,6 +2409,17 @@ export class Game {
     this.view.setTerrainBrush(null);
     if (this.tfBar) this.tfBar.hidden = true;
     const riderConfig = listProfiles(localStorage).find((p) => p.id === this.profileId)?.avatar;
+    const online = !!this.socket?.connected && this.mode === "multi";
+    const trial: WakeSeats = { ...this.wakeSeats };
+    const role = online ? takeWakeSeat(trial, { id: this.playerId, name: this.hud.playerName() }, wanted) : wanted;
+    if (!role) {
+      this.flash("Boot und Seil sind gerade besetzt. Schau zu oder warte kurz.");
+      return;
+    }
+    const partnerThere = online && !!(trial.driver && trial.rider);
+    if (partnerThere && role !== wanted) this.flash(role === "driver" ? "Am Seil ist schon jemand. Du fährst das Boot." : "Das Boot hat schon einen Fahrer. Du bist am Seil.");
+    this.wakeWatch.stop(false);
+    this.wakeHarbor = harborCell;
     this.wakeboardRide.start(
       {
         scene: this.view.getScene(),
@@ -2403,6 +2428,19 @@ export class Game {
         city: this.city,
         harborCell,
         riderConfig,
+        crew: online ? this.wakeCrewFor(trial, role) : { role, driver: null, rider: null },
+        startBoat: partnerThere ? this.wakeBoat : null,
+        onPose: (pose) => {
+          if (this.mode === "multi" && this.socket?.connected) this.socket.emit("wakePose", pose);
+        },
+        onSwap: () => {
+          if (this.mode !== "multi" || !this.socket?.connected) return false;
+          this.socket.emit("wakeSwap");
+          return true;
+        },
+        onEnd: () => {
+          this.socket?.emit("wakeSeat", { role: "none" });
+        },
         onExit: (bx, bz) => {
           this.camera.lookAt(bx, bz);
           this.camera.update(0);
@@ -2410,10 +2448,64 @@ export class Game {
       },
       "3p",
     );
+    if (online) this.socket?.emit("wakeSeat", { role });
+  }
+
+  private wakeCrewFor(seats: WakeSeats, role: WakeRole | "watch"): WakeCrew {
+    const ask = seats.swapAsk;
+    return {
+      role,
+      driver: role === "driver" ? null : seats.driver?.name ?? null,
+      rider: role === "rider" ? null : seats.rider?.name ?? null,
+      swap: !ask || role === "watch" ? null : ask === this.playerId ? "out" : "in",
+    };
+  }
+
+  /** The room says who drives and who rides. */
+  private receiveWakeSeats(seats: WakeSeats): void {
+    this.wakeSeats = seats;
+    const role = wakeRoleOf(seats, this.playerId);
+    if (this.wakeboardRide.active) {
+      if (role) this.wakeboardRide.setCrew(this.wakeCrewFor(seats, role));
+      else if (seats.driver && seats.rider) {
+        this.wakeboardRide.stop(true);
+        this.flash("Boot und Seil sind gerade besetzt.");
+      }
+      return;
+    }
+    if (!seats.driver && !seats.rider) {
+      this.wakeWatch.stop(false);
+      this.wakeBoat = null;
+    } else if (this.wakeWatch.active) {
+      this.wakeWatch.setCrew(this.wakeCrewFor(seats, "watch"));
+    }
+  }
+
+  private receiveWakePose(pose: WakePosePayload): void {
+    if (pose.boat) this.wakeBoat = pose.boat;
+    if (this.wakeboardRide.active) {
+      this.wakeboardRide.receivePose(pose);
+      return;
+    }
+    if (!this.wakeWatch.active) {
+      // Partners are on the water: show them from the first boat position on
+      if (!this.wakeBoat || (!this.wakeSeats.driver && !this.wakeSeats.rider)) return;
+      this.wakeWatch.start({
+        scene: this.view.getScene(),
+        camera: this.camera.camera,
+        canvas: this.canvas,
+        city: this.city,
+        harborCell: this.wakeHarbor,
+        crew: this.wakeCrewFor(this.wakeSeats, "watch"),
+        startBoat: this.wakeBoat,
+        onExit: () => {},
+      });
+    }
+    this.wakeWatch.receivePose(pose);
   }
 
   /** 0.210: Launch 3D Surfing Mode on the coastal breaking waves off the island. */
-  startSurfing(harborCell: number): void {
+  startSurfing(harborCell: number, near?: { x: number; z: number }): void {
     this.exitSpecialModes({ closePark: true });
     if (this.panMode) this.setPanMode(false);
     if (this.orbitMode) this.setOrbitMode(false);
@@ -2422,7 +2514,8 @@ export class Game {
     this.view.setTerrainBrush(null);
     if (this.tfBar) this.tfBar.hidden = true;
     this.view.surfWaves.sync(this.city);
-    const sim = this.view.surfWaves.sim;
+    const start = near ?? (harborCell >= 0 ? cellToWorld(this.city, harborCell % this.city.width, Math.floor(harborCell / this.city.width)) : null);
+    const sim = start ? this.view.surfWaves.nearest(start.x, start.z) : this.view.surfWaves.sim;
     if (!sim) return;
     const riderConfig = listProfiles(localStorage).find((p) => p.id === this.profileId)?.avatar;
     this.surfRide.start(
@@ -2432,6 +2525,7 @@ export class Game {
         canvas: this.canvas,
         city: this.city,
         sim,
+        sims: this.view.surfWaves.sims,
         harborCell,
         riderConfig,
         onExit: (sx, sz) => {
@@ -2462,6 +2556,11 @@ export class Game {
         if (this.socket && this.socket.connected) {
           this.socket.emit("snowboard", pose);
         }
+      },
+      onDismount: (x, z, yaw) => {
+        // Off the board and on foot, right where the rider stopped
+        this.camera.lookAt(x, z);
+        if (this.commitWalkStart(x, z, yaw)) this.hud.setMenuOpen(false);
       },
       onStop: () => {
         const s = this.snowboardRide.state;
@@ -4731,6 +4830,8 @@ export class Game {
       }
       this.playerSlot = payload.slot ?? 0;
       this.applyNetPlayers(payload.players);
+      // Back after a connection gap: take the seat on the water again
+      if (this.wakeboardRide.active) socket.emit("wakeSeat", { role: this.wakeboardRide.state.role });
       this.loadChat(payload.chat);
       this.rememberWorker(false);
       this.beginSession(Boolean(payload.level));
@@ -4765,6 +4866,8 @@ export class Game {
       if (!cursor || cursor.playerId === this.playerId) return;
       this.remoteCursors.set(cursor.playerId, { name: cursor.name, x: cursor.x, z: cursor.z });
     });
+    socket.on("wakeSeats", (seats: WakeSeats) => this.receiveWakeSeats(seats));
+    socket.on("wakePose", (pose: WakePosePayload) => this.receiveWakePose(pose));
     socket.on("snowboard", (payload: unknown) => {
       if (!payload || typeof payload !== "object") return;
       const p = payload as SnowboardPosePayload;
@@ -4814,6 +4917,10 @@ export class Game {
     this.hud.setJoined(false);
     this.hud.setMode("Singleplayer");
     this.hud.setPlayers("");
+    this.wakeWatch.stop(false);
+    this.wakeSeats = emptyWakeSeats();
+    this.wakeBoat = null;
+    if (this.wakeboardRide.active) this.wakeboardRide.setCrew({ role: this.wakeboardRide.state.role, driver: null, rider: null });
     this.peers = [];
     this.netPeers = [];
     this.rosterSig = "";
@@ -7886,7 +7993,7 @@ export class Game {
       this.waterDivePrompt = el;
     }
     const el = this.waterDivePrompt;
-    const surfSpot = this.view.surfWaves.sim?.spot ?? null;
+    const surfSpot = this.view.surfWaves.nearest(spot.x, spot.z)?.spot ?? null;
     let nearSurfWave = false;
     if (surfSpot) {
       const dx = spot.x - surfSpot.originX;
@@ -7905,7 +8012,7 @@ export class Game {
       el.querySelector(".wdp-surf")?.addEventListener("click", (e) => {
         e.stopPropagation();
         this.hideWaterDivePrompt();
-        this.startSurfing(surfHarborCell);
+        this.startSurfing(surfHarborCell, { x: spot.x, z: spot.z });
       });
     };
     const zoneLabel = spot.depth >= 12 ? "Tiefsee" : spot.depth >= 6 ? "Mitteltiefe" : "Flachwasser";
@@ -8833,9 +8940,9 @@ export class Game {
       say: (text) => this.diveToast(text),
       sound: (cue) => {
         if (cue === "hit") this.pulseDiveReticleHit();
-        playSfx(cue === "shot" ? "harpoon" : cue === "hit" ? "cash" : "achievement");
+        playSfx(({ shot: "harpoon", hit: "cash", find: "achievement", hook: "monsterHit", reel: "click", snap: "whoosh", wash: "splash" } as const)[cue]);
       },
-    });
+    }, this.view.surfWaves.sims);
     this.diveExposure = this.view.renderer.toneMappingExposure;
     this.view.renderer.toneMappingExposure = 1.0;
     document.body.dataset.dive = "on";
@@ -8848,7 +8955,7 @@ export class Game {
     this.diveWalk.pitch = -0.3;
     const coarse = window.matchMedia("(pointer: coarse)").matches;
     this.diveWalk.say(coarse ? "Links schwimmen · rechts umsehen · Tippen schießt · ▲▼ auf und ab" : "WASD schwimmen · Maus umsehen · Klick schießt · Leertaste/C auf und ab · Esc taucht auf");
-    this.diveToast("Fische mit der Harpune fangen, Glitzern am Grund einsammeln.");
+    this.diveToast(this.dive.hasReef ? "Hier ist ein Surfriff! Dort liegen Perlen, und die Wellen brechen über dir." : "Fische mit der Harpune fangen, Glitzern am Grund einsammeln.");
     setAudioMode("dive");
     playSfx("splash");
   }
@@ -8916,6 +9023,7 @@ export class Game {
       </div>
       <div class="dive-reload" aria-hidden="true"><i></i></div>
       <div class="dive-lock" aria-hidden="true" hidden></div>
+      <div class="dive-fight" hidden><b></b><i class="dive-fight-bar"><u></u></i><span></span></div>
       <div class="dive-catch-pop" aria-hidden="true"></div>
       <p class="dive-toast" role="status"></p>
       <p class="dive-shark" role="alert" hidden><b>Hai!</b> Schwimm zurück zum Boot oder tauch auf.</p>
@@ -8975,6 +9083,15 @@ export class Game {
       .map((player) => ({ name: player.name, x: player.lookX, z: player.lookZ }));
     const info = dive.update(dt, this.city, peers);
     if (!dive.active) return;
+    // The waves above drag the diver along
+    if (info.push.x !== 0 || info.push.z !== 0) {
+      const nx = this.diveWalk.x + info.push.x * dt;
+      const nz = this.diveWalk.z + info.push.z * dt;
+      if (!this.diveBlocked(nx, nz)) {
+        this.diveWalk.x = nx;
+        this.diveWalk.z = nz;
+      }
+    }
     dive.render();
     this.paintDiveHud(info);
     this.emitPresence(time, false);
@@ -9012,6 +9129,20 @@ export class Game {
     if (r.lastReloadVar !== reloadVar) {
       r.lastReloadVar = reloadVar;
       r.reload.style.setProperty("--dive-reload", reloadVar);
+    }
+
+    const fightEl = hud.querySelector(".dive-fight") as HTMLElement;
+    fightEl.hidden = !info.fight;
+    if (info.fight) {
+      const f = info.fight;
+      fightEl.classList.toggle("burst", f.burst);
+      fightEl.style.setProperty("--p", f.progress.toFixed(3));
+      fightEl.style.setProperty("--t", f.tension.toFixed(3));
+      const head = fightEl.firstElementChild as HTMLElement;
+      if (head.textContent !== f.name) head.textContent = f.name;
+      const tip = f.burst ? "Er zieht! Nicht ziehen" : "Tippen: einholen";
+      const tipEl = fightEl.lastElementChild as HTMLElement;
+      if (tipEl.textContent !== tip) tipEl.textContent = tip;
     }
 
     if (r.lock) {
@@ -9055,7 +9186,7 @@ export class Game {
 
     if (performance.now() > this.diveToastUntil) {
       if (info.nearTreasure) {
-        const msg = "Da glitzert etwas am Grund. Hinschwimmen zum Aufheben.";
+        const msg = info.nearTreasure === "perle" ? "Eine Riesenmuschel! Hinschwimmen und die Perle holen." : info.nearTreasure === "longboard" ? "Da steckt ein altes Surfbrett im Riff!" : "Da glitzert etwas am Grund. Hinschwimmen zum Aufheben.";
         if (r.toast.textContent !== msg) r.toast.textContent = msg;
         r.toast.classList.add("on");
       } else {
