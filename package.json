@@ -1,6 +1,6 @@
 {
   "name": "cityline",
-  "version": "0.214.0",
+  "version": "0.215.0",
   "private": true,
   "workspaces": [
     "client",
@@ -50,6 +50,7 @@
     "walk-tests": "tsx scripts/walk-tests.ts",
     "rider-tests": "tsx scripts/rider-tests.ts",
     "coop-wake-check": "tsx scripts/coop-wake-check.ts",
+    "nature-lod-tests": "tsx scripts/nature-lod-tests.ts",
     "surf-tests": "tsx scripts/surf-tests.ts",
     "ego-playtest": "tsx scripts/ego-shots.mts",
     "zu-fuss-playtest": "tsx scripts/zu-fuss-wege-kamera-shots.mts",

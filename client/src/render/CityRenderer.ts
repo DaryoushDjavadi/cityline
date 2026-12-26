@@ -103,6 +103,7 @@ import { BuildingAnimLayer } from "./buildingAnimLayer.ts";
 import { BuildFxLayer } from "./buildFxLayer.ts";
 import type { LogisticsTruck } from "../../../shared/src/index.ts";
 import { MonorailLayer, type PassengerView } from "./monorailLayer.ts";
+import { NatureLod } from "./natureLod.ts";
 import { gfxProfile, loadGfxPreset, type GfxPreset, type GfxProfile } from "./quality.ts";
 import {
   buildBoatGeometry,
@@ -532,6 +533,7 @@ export class CityRenderer {
   private readonly pipeMesh: THREE.InstancedMesh;
   private readonly roofs: THREE.InstancedMesh;
   private readonly treeMeshes = new Map<string, THREE.InstancedMesh>();
+  private natureLod: NatureLod | null = null;
   /** x: fully hidden below this view depth, y: fully visible above (0 = off). */
   private readonly treeFade = { value: new THREE.Vector2(0, 0) };
   private readonly focus = new THREE.Vector3();
@@ -1223,6 +1225,8 @@ gl_Position = projectionMatrix * mvPosition;`,
       this.shadowCasters.push(instances);
       this.scene.add(instances);
     }
+    this.natureLod = new NatureLod(this.scene);
+    for (const mesh of [...this.treeMeshes.values(), ...this.rockMeshes.values(), this.beachStones, this.wildBushes, this.wildFlowers]) this.natureLod.add(mesh);
     this.rebuildComposer();
     this.applyShadowFlags();
     this.idleMaterial = new THREE.SpriteMaterial({ map: personBadge(), transparent: true, depthWrite: false });
@@ -3077,6 +3081,8 @@ gl_Position = projectionMatrix * mvPosition;`,
       this.renderer.shadowMap.needsUpdate = true;
     }
     this.faceSmileys(camera);
+    const low = this.quality.level === "low";
+    this.natureLod?.update(camera, this.renderer.domElement.height, { fullPx: low ? 34 : 26, minPx: low ? 1.3 : 0.7, cells: low ? 4 : 5 }, this.quality.shadows ? 24 : 2);
     const near = camera.position.distanceTo(this.focus);
     if (near < 130) this.treeFade.value.set(near * 0.42, near * 0.68);
     else this.treeFade.value.set(0, 0);
@@ -4471,6 +4477,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     // Keep fog color harmonised with the sky horizon for a seamless distant fade.
     const horizonCol = this.atmosphere.skyMaterial.uniforms.uHorizon.value as THREE.Color;
     if (horizonCol) this.fog.color.lerp(horizonCol, 0.55);
+    this.fog.color.lerp(DAY_HAZE, 0.75 * (this.atmosphere.skyMaterial.uniforms.uDay.value as number));
     this.paintLocalLights();
   }
 
@@ -6890,6 +6897,8 @@ uniform float uRoadDeckSplit;`)
   }
 }
 
+/** Colour of the distance on a clear day, matches the sky at the horizon. */
+const DAY_HAZE = new THREE.Color(0xc4e2f4);
 const ROAD_TOP = 0.2;
 const SPAN_TOP = 3.05;
 /** Procedural road slabs: asphalt centre gy+0.11, height 0.12 → top gy+0.17. */

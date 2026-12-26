@@ -188,7 +188,8 @@ body[data-build="on"] #view { cursor: none; }
 .peer-cursor em[hidden] { display: none; }
 #peer-doing {
   position: fixed;
-  top: max(12px, env(safe-area-inset-top));
+  /* Below the top bar: it used to cover the buttons there */
+  top: calc(var(--safe-top, 66px) + 4px);
   right: max(12px, env(safe-area-inset-right));
   z-index: 5;
   display: grid;
@@ -3901,7 +3902,9 @@ body[data-look="shot"] #orders { display: none !important; }
 @media (min-width: 1101px) and (min-height: 521px) {
   #topbar { top: 10px; }
   .top-actions .hud-text { display: none; }
-  #dock { top: 66px; }
+  #dock { top: var(--safe-top, 66px); }
+  /* Left of the settings column */
+  #peer-doing { right: 276px; }
   /* Quest / right column tops come from layout.ts safe-area vars — do not hardcode over them. */
   #topbar #quest { top: var(--float-top, var(--safe-top, 66px)); }
   #orders, #life,

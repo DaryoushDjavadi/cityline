@@ -39,7 +39,7 @@ import {
 } from "../../../shared/src/index.ts";
 import { goldenAmount, nightAmount, sunElevation, skyGradient } from "./look.ts";
 import { ZooLayer, type Reaction, type ZooSite } from "./zooLayer.ts";
-import { buildPersonModels } from "./models.ts";
+import { buildWildFlowerGeometry, buildPersonModels } from "./models.ts";
 import { HabitatDressing, SPOT_SIZE, itemScale, spotFromOffset, spotOffset } from "./habitatDressing.ts";
 import { StyleFx } from "./styleFx.ts";
 import { boothGeometry, borderGeometry, noticeBoardGeometry, outerTreeGeometry, parkBushGeometry, parkFountainGeometry, parkLanternGeometry, parkObjectGeometry, planterGeometry, rideSignPostGeometry } from "./parkModels.ts";
@@ -480,7 +480,7 @@ export class ParkScene {
 
     const meadow = meadowTexture();
     meadow.repeat.set(6, 6);
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(PARK_HALF * 2, PARK_HALF * 2).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: meadow, roughness: 1 }));
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(PARK_HALF * 2, PARK_HALF * 2).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: meadow, color: 0xc2dcc0, roughness: 1 }));
     ground.receiveShadow = true;
     const outsideTex = meadow.clone();
     outsideTex.repeat.set(14, 14);
@@ -573,7 +573,7 @@ export class ParkScene {
     }
     this.wildBushes = instanced(parkBushGeometry(), this.material, low ? 100 : 240, false);
     this.wildBushes.count = 0;
-    this.wildFlowers = instanced(parkObjectGeometry("flowers"), this.material, low ? 90 : 220, false);
+    this.wildFlowers = instanced(buildWildFlowerGeometry(), this.material, low ? 160 : 420, false);
     this.wildFlowers.count = 0;
     this.scene.add(this.wildBushes, this.wildFlowers);
 
@@ -1339,8 +1339,8 @@ export class ParkScene {
         continue;
       }
       // Wildflower & meadow clusters
-      if (h >= 400 && h < 452 && flowerCount < flowerCap) {
-        const sc = 0.62 + ((h % 9) / 8) * 0.32;
+      if (h >= 400 && h < 465 && flowerCount < flowerCap) {
+        const sc = 0.75 + ((h % 9) / 8) * 0.6;
         this.dummy.position.set(at.x + jitterX * 0.6, 0, at.z + jitterZ * 0.6);
         this.dummy.rotation.set(0, rot, 0);
         this.dummy.scale.setScalar(sc);
@@ -2810,15 +2810,16 @@ export class ParkScene {
     const bg = this.bgColor
       .setHex(0xdce8ea)
       .lerp(this.tmpColorA.setHex(0xf5b87c), Math.min(1, gold * 1.15) * (1 - night))
-      .lerp(this.tmpColorB.setHex(0x3a5290), night * 0.95);
+      .lerp(this.tmpColorB.setHex(0x22336c), night * 0.96);
     if (rainy) bg.lerp(this.tmpColorA.setHex(0x7c9cb8), 0.48 * (1 - night * 0.8));
     this.scene.background = bg;
     const fog = this.scene.fog as THREE.Fog;
-    fog.color.copy(bg).lerp(this.tmpColorA.setHex(rainy ? 0x8eaac2 : 0xd8e6e2), 0.25 * (1 - night));
+    fog.color.copy(bg).lerp(this.tmpColorA.setHex(rainy ? 0x8eaac2 : 0xd8e6e2), 0.25 * (1 - night)).lerp(this.tmpColorA.setHex(0xbfe0f2), rainy ? 0 : 0.8 * (1 - night) * (1 - gold));
     // Himmelskuppel: Horizont in Nebelfarbe, nach oben dunkler.
     const u = this.sky.material.uniforms;
     u.uHorizon!.value.copy(fog.color);
-    u.uZenith!.value.copy(bg).multiplyScalar(0.55 + 0.1 * (1 - night)).lerp(this.tmpColorA.setHex(rainy ? 0x587a9e : 0x3282c8), 0.6 * (1 - night) * (1 - gold * 0.6));
+    u.uDay!.value = rainy ? 0 : (1 - night) * (1 - gold);
+        u.uZenith!.value.copy(bg).multiplyScalar(0.55 + 0.1 * (1 - night)).lerp(this.tmpColorA.setHex(rainy ? 0x587a9e : 0x3282c8), 0.6 * (1 - night) * (1 - gold * 0.6));
     u.uNight!.value = night;
     u.uGolden!.value = gold * (rainy ? 0.35 : 1);
     u.uGlow!.value = rainy ? 0.1 : 0.4;

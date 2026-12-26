@@ -7,6 +7,19 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.215.0",
+    at: "26. Dez 2026, 20:30 Uhr",
+    title: "Frische Insel & flottes Handy",
+    items: [
+      "Läuft deutlich leichter, vor allem auf dem Handy: Gezeichnet wird nur noch, was zu sehen ist. Das spart rund 80 % der Dreiecke.",
+      "Hügel sind wieder grün. Hohes Gelände wurde bisher fast schwarz.",
+      "Klarer blauer Himmel, runde Wolken, helleres Meer am Horizont und weichere Schneekanten.",
+      "Schattenseiten von Bäumen, Häusern und Ballons sind nicht mehr schwarz.",
+      "Erlebnispark: Wildblumen statt wahllos verteilter Beete auf der Wiese, Pitbike-Fahrer im Rennanzug.",
+      "Die Karte deines Mitspielers verdeckt nicht mehr die Knöpfe oben rechts.",
+    ],
+  },
+  {
     version: "0.214.0",
     at: "26. Dez 2026, 19:00 Uhr",
     title: "Extremsport: Welle, Wake & Powder",
