@@ -6156,7 +6156,7 @@ body.pitbike-mode .gp {
 
 body.pitbike-mode :is(#hud, #settings-open, #speed-wrap, #zoom-wrap, .zoom-wrap, .time-wrap, #city-tools, #topbar-right) { display: none !important; }
 
-body.pitbike-mode :is(#demand, #brief, #roster, #chat, #build-cursor, #notes, #save-toast, #peer-doing, #rail, #zoom-rail, #speed, #sim-speed, .speed-rail, #time-controls) { display: none !important; }
+body.pitbike-mode :is(#demand, #brief, #roster, #chat, #build-cursor, #notes, #save-toast, #peer-doing, #rail, #zoom-rail, #speed, #sim-speed, .speed-rail, #time-controls, #status, #hint, #toast, .toast, #tf-brush-bar, #city-confirm, #city-build-banner, #net-banner) { display: none !important; }
 
 
 /* ==========================================================================

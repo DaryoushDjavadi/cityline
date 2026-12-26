@@ -8,6 +8,7 @@
  * - Safe low-height landing catch & transient trick popups ("BACKFLIP!", "WHIP!", "AIR TIME")
  */
 import * as THREE from "three";
+import { disposeObject3D } from "../render/dispose3d.ts";
 import { buildPitbikeCockpit, buildPitbikeGroup, type PitbikeCockpitRig, type PitbikeRig } from "../render/pitbikeModel.ts";
 import { updatePitbikeAudio } from "../audio/sfx.ts";
 import type { AvatarConfig } from "../ui/avatarConfig.ts";
@@ -211,16 +212,17 @@ export class PitbikeRide {
 
     if (this.bikeRig) {
       prevHost.scene.remove(this.bikeRig.root);
-      this.bikeRig.root.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
+      disposeObject3D(this.bikeRig.root);
       this.bikeRig = null;
     }
     if (this.cockpitRig) {
       prevHost.camera.remove(this.cockpitRig.root);
-      this.cockpitRig.root.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
+      disposeObject3D(this.cockpitRig.root);
       this.cockpitRig = null;
     }
     if (this.dustMesh) {
       prevHost.scene.remove(this.dustMesh);
+      this.dustMesh.dispose();
       this.dustMesh = null;
     }
     if (this.hud) {

@@ -1,6 +1,7 @@
 /** 0.207: Dynamic 3D Ski Resort Layer — animated Sessellift with real resident riders, piste poles, active Schneekanone snow-mist plumes, alpine staff, and multiplayer remote snowboarders. */
 
 import * as THREE from "three";
+import { disposeObject3D } from "./dispose3d.ts";
 import {
   ServiceKind,
   cellCoords,
@@ -165,7 +166,56 @@ export class SkiResortLayer {
   private readonly snowMat = new THREE.MeshStandardMaterial({ color: 0xf4f8fc, roughness: 0.85 });
   private readonly timberMat = new THREE.MeshStandardMaterial({ color: 0x7b4e2d, roughness: 0.78 });
 
+  // 0.208: Shared geometries for lift stations, towers, cables, chairs & piste poles (dramatically fewer GPU geometries)
+  private readonly stationBaseGeo = new THREE.BoxGeometry(5.6, 0.5, 5.2);
+  private readonly stationCabinGeo = new THREE.BoxGeometry(3.2, 2.8, 3.2);
+  private readonly stationRoofGeo = new THREE.BoxGeometry(3.6, 0.3, 3.6);
+  private readonly stationPortalGeo = new THREE.BoxGeometry(0.36, 4.8, 0.36);
+  private readonly stationTopBarGeo = new THREE.BoxGeometry(3.4, 0.38, 3.2);
+  private readonly stationWheelGeo = new THREE.CylinderGeometry(1.45, 1.45, 0.2, 16);
+  private readonly towerMastGeo = new THREE.CylinderGeometry(0.24, 0.38, 6.6, 8);
+  private readonly towerCrossGeo = new THREE.BoxGeometry(4.4, 0.32, 0.42);
+  private readonly towerSheaveGeo = new THREE.BoxGeometry(0.32, 0.34, 1.4);
+  private readonly cableUnitGeo = new THREE.CylinderGeometry(0.055, 0.055, 1, 5);
+  private readonly chairHangerGeo = new THREE.CylinderGeometry(0.045, 0.045, 1.55, 6);
+  private readonly chairSeatGeo = new THREE.BoxGeometry(1.45, 0.14, 0.72);
+  private readonly chairBackGeo = new THREE.BoxGeometry(1.45, 0.75, 0.12);
+  private readonly chairBarGeo = new THREE.BoxGeometry(1.45, 0.06, 0.06);
+  private readonly pistePoleGeo = new THREE.CylinderGeometry(0.075, 0.075, 2.35, 6);
+  private readonly pisteFlagGeo = new THREE.BoxGeometry(0.42, 0.24, 0.05);
+  private readonly upAxis = new THREE.Vector3(0, 1, 0);
+  private readonly tmpDir = new THREE.Vector3();
+  private readonly sharedGeos: ReadonlySet<THREE.BufferGeometry>;
+  private readonly sharedMats: ReadonlySet<THREE.Material>;
+
   constructor() {
+    this.sharedGeos = new Set<THREE.BufferGeometry>([
+      this.stationBaseGeo,
+      this.stationCabinGeo,
+      this.stationRoofGeo,
+      this.stationPortalGeo,
+      this.stationTopBarGeo,
+      this.stationWheelGeo,
+      this.towerMastGeo,
+      this.towerCrossGeo,
+      this.towerSheaveGeo,
+      this.cableUnitGeo,
+      this.chairHangerGeo,
+      this.chairSeatGeo,
+      this.chairBackGeo,
+      this.chairBarGeo,
+      this.pistePoleGeo,
+      this.pisteFlagGeo,
+    ]);
+    this.sharedMats = new Set<THREE.Material>([
+      this.steelMat,
+      this.cableMat,
+      this.chairMat,
+      this.redMat,
+      this.blueMat,
+      this.snowMat,
+      this.timberMat,
+    ]);
     this.group.name = "ski-resort-layer";
     this.group.add(this.liftsGroup, this.staffGroup, this.remoteGroup);
 
@@ -277,19 +327,19 @@ export class SkiResortLayer {
     const summitGrp = new THREE.Group();
     summitGrp.position.set(summit.x, summit.y, summit.z);
     summitGrp.rotation.y = upYaw + Math.PI;
-    const base = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.5, 5.2), this.steelMat);
+    const base = new THREE.Mesh(this.stationBaseGeo, this.steelMat);
     base.position.y = 0.25;
-    const cabin = new THREE.Mesh(new THREE.BoxGeometry(3.2, 2.8, 3.2), this.timberMat);
+    const cabin = new THREE.Mesh(this.stationCabinGeo, this.timberMat);
     cabin.position.set(-1.1, 1.8, -0.4);
-    const roof = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.3, 3.6), this.snowMat);
+    const roof = new THREE.Mesh(this.stationRoofGeo, this.snowMat);
     roof.position.set(-1.1, 3.35, -0.4);
-    const portalL = new THREE.Mesh(new THREE.BoxGeometry(0.36, 4.8, 0.36), this.steelMat);
+    const portalL = new THREE.Mesh(this.stationPortalGeo, this.steelMat);
     portalL.position.set(1.2, 2.5, -1.1);
-    const portalR = new THREE.Mesh(new THREE.BoxGeometry(0.36, 4.8, 0.36), this.steelMat);
+    const portalR = new THREE.Mesh(this.stationPortalGeo, this.steelMat);
     portalR.position.set(1.2, 2.5, 1.1);
-    const topBar = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.38, 3.2), this.chairMat);
+    const topBar = new THREE.Mesh(this.stationTopBarGeo, this.chairMat);
     topBar.position.set(1.2, 4.85, 0);
-    const wheel = new THREE.Mesh(new THREE.CylinderGeometry(1.45, 1.45, 0.2, 16), this.redMat);
+    const wheel = new THREE.Mesh(this.stationWheelGeo, this.redMat);
     wheel.position.set(1.2, 4.35, 0);
     summitGrp.add(base, cabin, roof, portalL, portalR, topBar, wheel);
     group.add(summitGrp);
@@ -312,13 +362,13 @@ export class SkiResortLayer {
         const tower = new THREE.Group();
         tower.position.set(wx, wy, wz);
         tower.rotation.y = upYaw;
-        const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.38, 6.6, 8), this.steelMat);
+        const mast = new THREE.Mesh(this.towerMastGeo, this.steelMat);
         mast.position.y = 3.3;
-        const cross = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.32, 0.42), this.steelMat);
+        const cross = new THREE.Mesh(this.towerCrossGeo, this.steelMat);
         cross.position.y = 6.35;
-        const sheaveL = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.34, 1.4), this.redMat);
+        const sheaveL = new THREE.Mesh(this.towerSheaveGeo, this.redMat);
         sheaveL.position.set(-cableHalfSep, 6.45, 0);
-        const sheaveR = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.34, 1.4), this.redMat);
+        const sheaveR = new THREE.Mesh(this.towerSheaveGeo, this.redMat);
         sheaveR.position.set(cableHalfSep, 6.45, 0);
         tower.add(mast, cross, sheaveL, sheaveR);
         group.add(tower);
@@ -331,9 +381,11 @@ export class SkiResortLayer {
         const a = pts[i]!;
         const b = pts[i + 1]!;
         const segLen = a.distanceTo(b);
-        const seg = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, segLen, 5), this.cableMat);
+        const seg = new THREE.Mesh(this.cableUnitGeo, this.cableMat);
+        seg.scale.set(1, segLen, 1);
         seg.position.copy(a).add(b).multiplyScalar(0.5);
-        seg.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
+        this.tmpDir.copy(b).sub(a).normalize();
+        seg.quaternion.setFromUnitVectors(this.upAxis, this.tmpDir);
         group.add(seg);
       }
     }
@@ -346,13 +398,13 @@ export class SkiResortLayer {
       const phase = (i % chairsPerSide) / chairsPerSide;
       const chair = new THREE.Group();
 
-      const hanger = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 1.55, 6), this.steelMat);
+      const hanger = new THREE.Mesh(this.chairHangerGeo, this.steelMat);
       hanger.position.y = -0.78;
-      const seat = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.14, 0.72), this.chairMat);
+      const seat = new THREE.Mesh(this.chairSeatGeo, this.chairMat);
       seat.position.set(0, -1.55, 0);
-      const back = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.75, 0.12), this.chairMat);
+      const back = new THREE.Mesh(this.chairBackGeo, this.chairMat);
       back.position.set(0, -1.2, -0.32);
-      const bar = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.06, 0.06), this.redMat);
+      const bar = new THREE.Mesh(this.chairBarGeo, this.redMat);
       bar.position.set(0, -1.12, 0.34);
       chair.add(hanger, seat, back, bar);
 
@@ -372,12 +424,12 @@ export class SkiResortLayer {
     // 5. Red & blue piste marker poles lining the downhill ski corridor
     for (const pole of poles) {
       const poleMesh = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.075, 0.075, 2.35, 6),
+        this.pistePoleGeo,
         pole.color === "red" ? this.redMat : this.blueMat,
       );
       poleMesh.position.set(pole.x, pole.y + 1.15, pole.z);
       const flag = new THREE.Mesh(
-        new THREE.BoxGeometry(0.42, 0.24, 0.05),
+        this.pisteFlagGeo,
         pole.color === "red" ? this.redMat : this.blueMat,
       );
       flag.position.set(pole.x + 0.2, pole.y + 2.1, pole.z);
@@ -543,10 +595,7 @@ export class SkiResortLayer {
   }
 
   private disposeObject(obj: THREE.Object3D): void {
-    obj.traverse((node) => {
-      const m = node as THREE.Mesh;
-      if (m.isMesh && m.geometry) m.geometry.dispose();
-    });
+    disposeObject3D(obj, this.sharedGeos, this.sharedMats);
   }
 
   dispose(): void {
@@ -556,12 +605,8 @@ export class SkiResortLayer {
     this.remotes.clear();
     this.plumeMesh.geometry.dispose();
     (this.plumeMesh.material as THREE.Material).dispose();
-    this.steelMat.dispose();
-    this.cableMat.dispose();
-    this.chairMat.dispose();
-    this.redMat.dispose();
-    this.blueMat.dispose();
-    this.snowMat.dispose();
-    this.timberMat.dispose();
+    this.plumeMesh.dispose();
+    for (const g of this.sharedGeos) g.dispose();
+    for (const m of this.sharedMats) m.dispose();
   }
 }

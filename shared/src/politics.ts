@@ -425,11 +425,36 @@ function evaluateResidentPolitics(
  * Full political & family directory snapshot for the city.
  * Deterministic for coop & cleanly extensible for future elections/parties.
  */
+const politicsCache = new WeakMap<CityState, { sig: string; summary: CityPoliticsSummary }>();
+
+function politicsCacheSignature(
+  city: CityState,
+  supermarkets: readonly { index: number; tier: string }[],
+  gasStations: readonly { index: number; tier: string }[],
+): string {
+  let svcHash = 0;
+  let resHash = 0;
+  for (let i = 0; i < city.services.length; i += 1) {
+    const sk = city.services[i];
+    if (sk !== 0) svcHash = (svcHash * 31 + i * 7 + sk) | 0;
+    const lv = city.levels[i];
+    if (lv > 0 && city.zones[i] === Zone.Residential) {
+      resHash = (resHash * 31 + i * 13 + lv) | 0;
+    }
+  }
+  const mSig = supermarkets.map((m) => m.index + ":" + m.tier).join(",");
+  const gSig = gasStations.map((g) => g.index + ":" + g.tier).join(",");
+  return `${city.tick}|${svcHash}|${resHash}|${mSig}|${gSig}`;
+}
+
 export function cityPoliticsSummary(city: CityState): CityPoliticsSummary {
   const { supermarkets, gasStations } = collectRetailCells(city);
   const foodRadius = serviceInfo(ServiceKind.Supermarket)?.radius ?? 10;
   const fuelRadius = serviceInfo(ServiceKind.GasStation)?.radius ?? 11;
 
+  const cacheSig = politicsCacheSignature(city, supermarkets, gasStations);
+  const cached = politicsCache.get(city);
+  if (cached && cached.sig === cacheSig) return cached.summary;
   const counts: Record<PoliticalLeaning, number> = { mitte: 0, rechts: 0, links: 0, oeko: 0 };
   const familiesOut: FamilyDirectoryEntry[] = [];
 
@@ -586,7 +611,7 @@ export function cityPoliticsSummary(city: CityState): CityPoliticsSummary {
 
   familiesOut.sort((a, b) => a.surname.localeCompare(b.surname, "de") || a.home - b.home);
 
-  return {
+  const summary: CityPoliticsSummary = {
     totalResidents,
     totalFamilies: familiesOut.length,
     counts,
@@ -598,4 +623,6 @@ export function cityPoliticsSummary(city: CityState): CityPoliticsSummary {
     demands,
     families: familiesOut,
   };
+  politicsCache.set(city, { sig: cacheSig, summary });
+  return summary;
 }

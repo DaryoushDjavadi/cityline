@@ -68,6 +68,9 @@ import {
   serviceInfo,
   serviceNearby,
   sampleLiveTerrainHeight,
+  computeSkiRunRoute,
+  isSkiService,
+  localSnowDepthAt,
   snowLineForBiome,
   type BiomeId,
   type CityState,
@@ -1468,6 +1471,46 @@ gl_Position = projectionMatrix * mvPosition;`,
     let wildBushCount = 0;
     let wildFlowerCount = 0;
     let wildFernCount = 0;
+
+    // 0.208: Suppress summer wildflowers, ferns, tall grass tufts & leafy bushes on snowy mountain slopes and ski pistes.
+    const snowLineY = snowLineForBiome(city.gen?.biome ?? "temperate");
+    const pisteSegments: Array<{ x0: number; z0: number; x1: number; z1: number; rSq: number }> = [];
+    for (let i = 0; i < city.services.length; i += 1) {
+      const sk = city.services[i];
+      if (sk === ServiceKind.SkiLift) {
+        const route = computeSkiRunRoute(city, i);
+        pisteSegments.push({
+          x0: route.valley.x,
+          z0: route.valley.z,
+          x1: route.summit.x,
+          z1: route.summit.z,
+          rSq: 24 * 24,
+        });
+      } else if (isSkiService(sk)) {
+        const p = cellToWorld(city, i % city.width, Math.floor(i / city.width));
+        pisteSegments.push({ x0: p.x, z0: p.z, x1: p.x, z1: p.z, rSq: 13 * 13 });
+      }
+    }
+    const isWinterCleanSpot = (wx: number, wz: number, hVal: number): boolean => {
+      if (hVal >= snowLineY - 0.35) return true;
+      if (localSnowDepthAt(city, wx, wz, hVal) >= 18) return true;
+      for (let pi = 0; pi < pisteSegments.length; pi += 1) {
+        const seg = pisteSegments[pi]!;
+        const dx = seg.x1 - seg.x0;
+        const dz = seg.z1 - seg.z0;
+        const lenSq = dx * dx + dz * dz;
+        let t = 0;
+        if (lenSq > 0.001) {
+          t = Math.max(0, Math.min(1, ((wx - seg.x0) * dx + (wz - seg.z0) * dz) / lenSq));
+        }
+        const px = seg.x0 + dx * t;
+        const pz = seg.z0 + dz * t;
+        const ddx = wx - px;
+        const ddz = wz - pz;
+        if (ddx * ddx + ddz * ddz <= seg.rSq) return true;
+      }
+      return false;
+    };
     let waterLilyCount = 0;
     const pierCells = new Set<number>();
     const ocean = oceanMask(city);
@@ -2033,11 +2076,12 @@ gl_Position = projectionMatrix * mvPosition;`,
           }
           // 0.175: Woodland undergrowth (ferns, bushes & mossy boulders around trees).
           if (this.quality.level !== "low") {
+            const winterUndergrowth = isWinterCleanSpot(world.x, world.z, cellH);
             const hU = scatter(x * 17 + 5, y * 23 + 11);
             const bushCap = this.quality.level === "medium" ? 800 : 1400;
             const fernCap = this.quality.level === "medium" ? 700 : 1200;
             const bushChance = biome === "tropical" ? 68 : biome === "temperate" ? 56 : biome === "alpine" ? 44 : biome === "archipelago" ? 50 : 28;
-            if (vegetationRoll(x + 29, y + 13, seed) < bushChance && wildBushCount < bushCap) {
+            if (!winterUndergrowth && vegetationRoll(x + 29, y + 13, seed) < bushChance && wildBushCount < bushCap) {
               const bx = world.x + ((hU % 9) - 4) * 0.72;
               const bz = world.z + (((hU >>> 4) % 9) - 4) * 0.72;
               const bsc = 0.85 + ((hU >>> 8) % 5) * 0.18;
@@ -2053,7 +2097,7 @@ gl_Position = projectionMatrix * mvPosition;`,
               }
             }
             const fernChance = biome === "tropical" ? 76 : biome === "temperate" ? 52 : biome === "alpine" ? 38 : biome === "archipelago" ? 44 : oasisNear ? 48 : 8;
-            if (vegetationRoll(x + 37, y + 7, seed) < fernChance && wildFernCount < fernCap) {
+            if (!winterUndergrowth && vegetationRoll(x + 37, y + 7, seed) < fernChance && wildFernCount < fernCap) {
               const fx = world.x + (((hU >>> 2) % 9) - 4) * 0.76;
               const fz = world.z + (((hU >>> 6) % 9) - 4) * 0.76;
               const fsc = 0.95 + ((hU >>> 10) % 4) * 0.22;
@@ -2069,7 +2113,7 @@ gl_Position = projectionMatrix * mvPosition;`,
               this.placeRock(x, y, tx + ox, tz + oz, city, biome, rockTint, true);
             }
           }
-        } else if (!cellFlattened(city, index) && cellH > 0.16 && !(biome === "alpine" && cellH > 4.2)) {
+        } else if (!cellFlattened(city, index) && cellH > 0.16 && !isWinterCleanSpot(world.x, world.z, cellH)) {
           const tuftCap = this.quality.level === "low" ? 420 : 1600;
           const bushCap = this.quality.level === "low" ? 240 : this.quality.level === "medium" ? 800 : 1400;
           const flowerCap = this.quality.level === "low" ? 180 : this.quality.level === "medium" ? 650 : 1200;

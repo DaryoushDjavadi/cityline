@@ -7,6 +7,16 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.208.0",
+    at: "26. Dez 2026, 04:11 Uhr",
+    title: "Optimierungs- & Polish-Run",
+    items: [
+      "GPU-Speicher & FPS: Geometrie-/Material-Leaks in Pitbike, Bagger, Wakeboard & Snowboard behoben, Sessellift-Geometrien geteilt & Chunk-Terrain-Buffer wiederverwendet.",
+      "HUD & Mobil-Feinschliff: Terraforming-Pinselleiste ohne Überlappung über Bau-Leiste; Status-Toasts in allen Fahrmodi sauber ausgeblendet.",
+      "Saubere Winterpisten & Politik-Cache: Sommerblumen/-farne/-gras auf Schneebergen & Pisten ausgeblendet; Familien-/Politik-Übersicht pro Tick gecacht.",
+    ],
+  },
+  {
     version: "0.207.0",
     at: "26. Dez 2026, 03:42 Uhr",
     title: "Skigebiet, Snowboard, Funpark & Schneeanlagen",

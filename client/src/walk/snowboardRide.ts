@@ -1,6 +1,7 @@
 /** 0.207: Interactive 3D Snowboard Mode (1P & 3P) — authentic downhill carving, snow spray, Funpark Kickers/Rails/Boxes/Pipes, Tricks & Combos, optional skippable Sessellift ride, WebAudio & Multiplayer pose broadcast. */
 
 import * as THREE from "three";
+import { disposeObject3D } from "../render/dispose3d.ts";
 import {
   CELL_SIZE,
   ServiceKind,
@@ -127,6 +128,8 @@ export class SnowboardRide {
   private camMode: SnowboardCamMode = "3p";
   private readonly camPos = new THREE.Vector3();
   private readonly camLook = new THREE.Vector3();
+  private readonly tmpCamTarget = new THREE.Vector3();
+  private readonly tmpLookTarget = new THREE.Vector3();
   private camInit = false;
 
   // Input state
@@ -795,8 +798,8 @@ export class SnowboardRide {
     // 3P chase camera
     const backDist = 9.5 + Math.min(3.2, this.speed * 0.1);
     const camHeight = 4.6 + (this.airborne ? 1.1 : 0);
-    const targetPos = new THREE.Vector3(this.x - fwdX * backDist, this.y + camHeight, this.z - fwdZ * backDist);
-    const targetLook = new THREE.Vector3(this.x + fwdX * 8, this.y + 1.7, this.z + fwdZ * 8);
+    const targetPos = this.tmpCamTarget.set(this.x - fwdX * backDist, this.y + camHeight, this.z - fwdZ * backDist);
+    const targetLook = this.tmpLookTarget.set(this.x + fwdX * 8, this.y + 1.7, this.z + fwdZ * 8);
 
     if (!this.camInit) {
       this.camPos.copy(targetPos);
@@ -965,13 +968,11 @@ export class SnowboardRide {
         this.scene.remove(this.sprayMesh);
         this.sprayMesh.geometry.dispose();
         (this.sprayMesh.material as THREE.Material).dispose();
+        this.sprayMesh.dispose();
         this.sprayMesh = null;
       }
     }
-    this.root.traverse((n) => {
-      const m = n as THREE.Mesh;
-      if (m.isMesh && m.geometry) m.geometry.dispose();
-    });
+    disposeObject3D(this.root);
     this.root.clear();
     this.riderGroup = null;
 

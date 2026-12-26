@@ -4,6 +4,7 @@
  * First-Person (cab view) & Third-Person, plus free Camera Zoom & Orbit Rotation in BOTH 3P and 1P!
  */
 import * as THREE from "three";
+import { disposeObject3D } from "../render/dispose3d.ts";
 import { buildExcavatorRig, type ExcavatorRig } from "../render/excavatorModel.ts";
 import { updateExcavatorAudio } from "../audio/sfx.ts";
 import type { AvatarConfig } from "../ui/avatarConfig.ts";
@@ -206,6 +207,7 @@ export class ExcavatorRide {
 
     if (this.rig) {
       host.scene.remove(this.rig.root);
+      disposeObject3D(this.rig.root);
       this.rig = null;
     }
     if (this.dustMesh) {
