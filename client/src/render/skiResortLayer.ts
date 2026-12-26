@@ -150,6 +150,8 @@ export class SkiResortLayer {
   private readonly liftsGroup = new THREE.Group();
   private readonly staffGroup = new THREE.Group();
   private readonly remoteGroup = new THREE.Group();
+  private readonly previewGroup = new THREE.Group();
+  private lastPreviewSig = "";
 
   private lifts: LiftVisual[] = [];
   private emitters: CannonPlumeEmitter[] = [];
@@ -221,7 +223,7 @@ export class SkiResortLayer {
       this.timberMat,
     ]);
     this.group.name = "ski-resort-layer";
-    this.group.add(this.liftsGroup, this.staffGroup, this.remoteGroup);
+    this.group.add(this.liftsGroup, this.staffGroup, this.remoteGroup, this.previewGroup);
 
     const plumeGeo = new THREE.IcosahedronGeometry(0.42, 0);
     const plumeMat = new THREE.MeshBasicMaterial({
@@ -263,7 +265,8 @@ export class SkiResortLayer {
       const s = city.services[i];
       if (s === ServiceKind.SkiLift) {
         liftCells.push(i);
-        parts.push("L" + i + ":" + (cityBuildingRot(city, i) ?? -1));
+        const sc = city.progress?.skiLifts?.[i]?.summitCell ?? -1;
+        parts.push("L" + i + ":" + (cityBuildingRot(city, i) ?? -1) + ":" + sc);
       } else if (s === ServiceKind.SnowCannon) {
         const active = isSnowCannonActive(city, i) ? 1 : 0;
         if (active) cannonCells.push(i);
@@ -349,7 +352,7 @@ export class SkiResortLayer {
     group.add(summitGrp);
 
     // 2. Intermediate 3D steel lift towers
-    const towerCount = Math.max(2, Math.min(5, Math.floor(length / 22)));
+    const towerCount = Math.max(2, Math.min(12, Math.floor(length / 36)));
     const cablePtsUp: THREE.Vector3[] = [];
     const cablePtsDown: THREE.Vector3[] = [];
     for (let i = 0; i <= towerCount + 1; i += 1) {
@@ -396,7 +399,7 @@ export class SkiResortLayer {
 
     // 4. Moving 2-seater chairs carrying real resident character models (buildAvatarRig!)
     const chairs: LiftVisual["chairs"] = [];
-    const chairsPerSide = 4;
+    const chairsPerSide = Math.max(4, Math.min(10, Math.floor(length / 45)));
     for (let i = 0; i < chairsPerSide * 2; i += 1) {
       const goingUp = i < chairsPerSide;
       const phase = (i % chairsPerSide) / chairsPerSide;
@@ -588,6 +591,105 @@ export class SkiResortLayer {
 
   remoteCount(): number {
     return this.remotes.size;
+  }
+
+  /**
+   * 0.211: Live 3D 2-point chairlift placement preview.
+   * Shows Talstation ghost, Gipfelstation ghost, taut lift cable & terrain-following pylons.
+   */
+  setPreview(city: CityState, valleyCell: number | null, summitCell: number | null, valid: boolean): void {
+    const sig = `${valleyCell ?? -1}:${summitCell ?? -1}:${valid ? 1 : 0}:td${city.terrainDeltas?.rev ?? 0}`;
+    if (sig === this.lastPreviewSig) return;
+    this.lastPreviewSig = sig;
+    this.clearGroup(this.previewGroup);
+    if (valleyCell === null) return;
+
+    const tintColor = valid ? 0x3ad17c : 0xef5b4c;
+    const ghostMat = new THREE.MeshStandardMaterial({
+      color: tintColor,
+      emissive: valid ? 0x165c34 : 0x6b1d16,
+      emissiveIntensity: 0.42,
+      roughness: 0.5,
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+    });
+    const cableGhostMat = new THREE.MeshBasicMaterial({
+      color: valid ? 0x7effb0 : 0xff7b6b,
+      transparent: true,
+      opacity: 0.9,
+    });
+
+    const vc = cellCoords(city, valleyCell);
+    const vw = cellToWorld(city, vc.x, vc.y);
+    const vy = sampleLiveTerrainHeight(city, vw.x, vw.z);
+
+    const vGrp = new THREE.Group();
+    vGrp.position.set(vw.x, vy, vw.z);
+    const vBase = new THREE.Mesh(this.stationBaseGeo, ghostMat);
+    vBase.position.y = 0.25;
+    const vCabin = new THREE.Mesh(this.stationCabinGeo, ghostMat);
+    vCabin.position.set(-1.1, 1.8, -0.4);
+    const vWheel = new THREE.Mesh(this.stationWheelGeo, cableGhostMat);
+    vWheel.position.set(1.2, 4.35, 0);
+    vGrp.add(vBase, vCabin, vWheel);
+    this.previewGroup.add(vGrp);
+
+    if (summitCell === null || summitCell === valleyCell) return;
+
+    const sc = cellCoords(city, summitCell);
+    const sw = cellToWorld(city, sc.x, sc.y);
+    const sy = sampleLiveTerrainHeight(city, sw.x, sw.z);
+    const dx = sw.x - vw.x;
+    const dz = sw.z - vw.z;
+    const length = Math.hypot(dx, dz);
+    if (length < 4) return;
+    const upYaw = Math.atan2(dx, dz);
+    vGrp.rotation.y = upYaw;
+
+    const sGrp = new THREE.Group();
+    sGrp.position.set(sw.x, sy, sw.z);
+    sGrp.rotation.y = upYaw + Math.PI;
+    const sBase = new THREE.Mesh(this.stationBaseGeo, ghostMat);
+    sBase.position.y = 0.25;
+    const sCabin = new THREE.Mesh(this.stationCabinGeo, ghostMat);
+    sCabin.position.set(-1.1, 1.8, -0.4);
+    const sWheel = new THREE.Mesh(this.stationWheelGeo, cableGhostMat);
+    sWheel.position.set(1.2, 4.35, 0);
+    sGrp.add(sBase, sCabin, sWheel);
+    this.previewGroup.add(sGrp);
+
+    const towerCount = Math.max(1, Math.min(12, Math.floor(length / 36)));
+    const pts: THREE.Vector3[] = [];
+    for (let i = 0; i <= towerCount + 1; i += 1) {
+      const t = i / (towerCount + 1);
+      const wx = vw.x + dx * t;
+      const wz = vw.z + dz * t;
+      const wy = sampleLiveTerrainHeight(city, wx, wz);
+      const topY = wy + (i === 0 || i === towerCount + 1 ? 4.4 : 6.4);
+      pts.push(new THREE.Vector3(wx, topY, wz));
+      if (i > 0 && i <= towerCount) {
+        const tower = new THREE.Group();
+        tower.position.set(wx, wy, wz);
+        tower.rotation.y = upYaw;
+        const mast = new THREE.Mesh(this.towerMastGeo, ghostMat);
+        mast.position.y = 3.3;
+        const cross = new THREE.Mesh(this.towerCrossGeo, ghostMat);
+        cross.position.y = 6.35;
+        tower.add(mast, cross);
+        this.previewGroup.add(tower);
+      }
+    }
+    for (let i = 0; i < pts.length - 1; i += 1) {
+      const a = pts[i]!;
+      const b = pts[i + 1]!;
+      const seg = new THREE.Mesh(this.cableUnitGeo, cableGhostMat);
+      seg.scale.set(2.2, a.distanceTo(b), 2.2);
+      seg.position.copy(a).add(b).multiplyScalar(0.5);
+      this.tmpDir.copy(b).sub(a).normalize();
+      seg.quaternion.setFromUnitVectors(this.upAxis, this.tmpDir);
+      this.previewGroup.add(seg);
+    }
   }
 
   private clearGroup(g: THREE.Group): void {

@@ -1,4 +1,4 @@
-export const GRID_SIZE = 64;
+export const GRID_SIZE = 128;
 export const CELL_SIZE = 10;
 export const ROAD_FLAG = 0b10000;
 export const BRIDGE_FLAG = 0b100000;

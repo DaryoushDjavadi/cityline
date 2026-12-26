@@ -47,3 +47,4 @@ export * from "./pitbike.ts";
 export * from "./politics.ts";
 export * from "./terraforming.ts";
 export * from "./ski.ts";
+export * from "./moneytown.ts";

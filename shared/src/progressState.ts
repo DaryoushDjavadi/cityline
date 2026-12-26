@@ -122,6 +122,8 @@ export interface CityProgress {
   mines?: MineExplorationState;
   /** 0.198: Explizite Ausrichtung von Stadt-Gebäuden (0=+z/Süd, 1=+x/Ost, 2=-z/Nord, 3=-x/West). */
   buildingRot?: Record<number, number>;
+  /** 0.211: 2-point chairlift endpoints keyed by valley station cell index. */
+  skiLifts?: Record<number, { summitCell: number }>;
   /** Tourismuszentrum: trainees, reserve and job postings. Missing on old saves. */
   tourism?: {
     trainees: { home: number; slot: number; role?: "janitor" | "artist" | "mascot" | "ranger"; readyAt?: number }[];
@@ -150,6 +152,21 @@ const num = (value: unknown, fallback = 0): number => (typeof value === "number"
 const str = (value: unknown, max = 160): string => (typeof value === "string" ? value.slice(0, max) : "");
 
 /** Defensive copy for meta/save transport (also sanitizes untrusted input). */
+function cloneSkiLifts(raw: Record<number, { summitCell: number }> | undefined): Record<number, { summitCell: number }> | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const out: Record<number, { summitCell: number }> = {};
+  let any = false;
+  for (const [k, v] of Object.entries(raw)) {
+    const idx = Number(k);
+    if (!Number.isInteger(idx) || idx < 0 || !v || typeof v !== "object") continue;
+    const sc = Number((v as { summitCell?: unknown }).summitCell);
+    if (!Number.isInteger(sc) || sc < 0) continue;
+    out[idx] = { summitCell: sc };
+    any = true;
+  }
+  return any ? out : undefined;
+}
+
 export function cloneProgress(raw: unknown): CityProgress | undefined {
   if (!raw || typeof raw !== "object") return undefined;
   const p = raw as Partial<CityProgress>;
@@ -212,6 +229,7 @@ export function cloneProgress(raw: unknown): CityProgress | undefined {
     ...(p.wildlife ? (() => { const wildlife = cloneWildlife(p.wildlife); return wildlife ? { wildlife } : {}; })() : {}),
     ...(p.mines ? (() => { const mines = cloneMineExploration(p.mines); return mines ? { mines } : {}; })() : {}),
     ...(p.buildingRot ? (() => { const buildingRot = cloneBuildingRot(p.buildingRot); return buildingRot ? { buildingRot } : {}; })() : {}),
+    ...(p.skiLifts ? (() => { const skiLifts = cloneSkiLifts(p.skiLifts); return skiLifts ? { skiLifts } : {}; })() : {}),
     ...(p.tourism ? { tourism: copyTourism(p.tourism) } : {}),
   };
 }

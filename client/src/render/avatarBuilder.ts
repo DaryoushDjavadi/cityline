@@ -94,30 +94,36 @@ export function buildAvatarRig(config: AvatarConfig, options?: { portraitPose?: 
 
   const root = new THREE.Group();
 
-  // Legs & shoes (y: 0..0.62)
+  // Legs & shoes (y: 0..0.62) — wrapped in hip pivots at y = 0.56 so characters can sit cleanly (e.g. chairlift)
   const bare = config.shirtStyle === "dress" ? "skirt" : config.bottomStyle;
   for (const side of [-1, 1] as const) {
     const lx = side * 0.125;
+    const hipY = 0.56;
+    const legPivot = new THREE.Group();
+    legPivot.position.set(lx, hipY, 0);
+    root.add(legPivot);
+    if (side === -1) root.userData.leftLeg = legPivot;
+    else root.userData.rightLeg = legPivot;
     if (bare === "shorts" || bare === "skirt") {
-      addPart(root, new THREE.CylinderGeometry(0.072, 0.064, 0.48, 14), skinMat, lx, 0.34, 0);
-      if (bare === "shorts") addPart(root, new THREE.CylinderGeometry(0.092, 0.09, 0.2, 14), pantsMat, lx, 0.5, 0);
+      addPart(legPivot, new THREE.CylinderGeometry(0.072, 0.064, 0.48, 14), skinMat, 0, 0.34 - hipY, 0);
+      if (bare === "shorts") addPart(legPivot, new THREE.CylinderGeometry(0.092, 0.09, 0.2, 14), pantsMat, 0, 0.5 - hipY, 0);
     } else {
-      addPart(root, new THREE.CylinderGeometry(0.088, 0.08, 0.48, 14), pantsMat, lx, 0.34, 0);
+      addPart(legPivot, new THREE.CylinderGeometry(0.088, 0.08, 0.48, 14), pantsMat, 0, 0.34 - hipY, 0);
       // Trouser cuff
-      addPart(root, new THREE.CylinderGeometry(0.085, 0.085, 0.045, 14), pantsMat, lx, 0.12, 0);
-      if (bare === "cargo") addPart(root, new THREE.BoxGeometry(0.05, 0.13, 0.11), pantsMat, lx + side * 0.09, 0.38, 0);
+      addPart(legPivot, new THREE.CylinderGeometry(0.085, 0.085, 0.045, 14), pantsMat, 0, 0.12 - hipY, 0);
+      if (bare === "cargo") addPart(legPivot, new THREE.BoxGeometry(0.05, 0.13, 0.11), pantsMat, side * 0.09, 0.38 - hipY, 0);
     }
     if (config.shoeStyle === "boots") {
-      addPart(root, new THREE.CylinderGeometry(0.092, 0.092, 0.15, 14), shoeMat, lx, 0.14, 0);
-      addPart(root, new THREE.BoxGeometry(0.168, 0.11, 0.26), shoeMat, lx, 0.065, 0.038);
-      addPart(root, new THREE.BoxGeometry(0.174, 0.03, 0.27), pantsMat, lx, 0.015, 0.038);
+      addPart(legPivot, new THREE.CylinderGeometry(0.092, 0.092, 0.15, 14), shoeMat, 0, 0.14 - hipY, 0);
+      addPart(legPivot, new THREE.BoxGeometry(0.168, 0.11, 0.26), shoeMat, 0, 0.065 - hipY, 0.038);
+      addPart(legPivot, new THREE.BoxGeometry(0.174, 0.03, 0.27), pantsMat, 0, 0.015 - hipY, 0.038);
     } else if (config.shoeStyle === "sandals") {
-      addPart(root, new THREE.BoxGeometry(0.13, 0.06, 0.21), skinMat, lx, 0.06, 0.035);
-      addPart(root, new THREE.BoxGeometry(0.15, 0.035, 0.24), shoeMat, lx, 0.018, 0.035);
-      addPart(root, new THREE.BoxGeometry(0.14, 0.018, 0.035), shoeMat, lx, 0.095, 0.06);
+      addPart(legPivot, new THREE.BoxGeometry(0.13, 0.06, 0.21), skinMat, 0, 0.06 - hipY, 0.035);
+      addPart(legPivot, new THREE.BoxGeometry(0.15, 0.035, 0.24), shoeMat, 0, 0.018 - hipY, 0.035);
+      addPart(legPivot, new THREE.BoxGeometry(0.14, 0.018, 0.035), shoeMat, 0, 0.095 - hipY, 0.06);
     } else {
-      addPart(root, new THREE.BoxGeometry(0.15, 0.095, 0.24), shoeMat, lx, 0.06, 0.035);
-      addPart(root, new THREE.BoxGeometry(0.156, 0.025, 0.25), soleMat, lx, 0.015, 0.035);
+      addPart(legPivot, new THREE.BoxGeometry(0.15, 0.095, 0.24), shoeMat, 0, 0.06 - hipY, 0.035);
+      addPart(legPivot, new THREE.BoxGeometry(0.156, 0.025, 0.25), soleMat, 0, 0.015 - hipY, 0.035);
     }
   }
   if (bare === "skirt" && config.shirtStyle !== "dress") {

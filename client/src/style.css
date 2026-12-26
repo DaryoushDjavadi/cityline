@@ -659,7 +659,8 @@ body[data-look="shot"] #zoom-rail { display: none; }
 #toggle-overlay-hud[data-overlay="water"] .ov-water,
 #toggle-overlay-hud[data-overlay="mood"] .ov-mood,
 #toggle-overlay-hud[data-overlay="services"] .ov-services,
-#toggle-overlay-hud[data-overlay="logistics"] .ov-logistics { display: block !important; }
+#toggle-overlay-hud[data-overlay="logistics"] .ov-logistics,
+#toggle-overlay-hud[data-overlay="contour"] .ov-contour { display: block !important; }
 
 #dock {
   left: 14px;

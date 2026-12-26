@@ -72,7 +72,6 @@ import {
   LEVEL_COUNT,
   POWER_BIT,
   ServiceKind,
-  habitatTypeOf,
   stepZoo,
   TRADE,
   WATER_BIT,
@@ -125,7 +124,9 @@ import {
   rememberCityPush,
   wasCoopJoined,
   listAllCityIds,
+  ensureMoneytownSlot,
   listCitySlots,
+  validateSkiLiftSpan,
   adoptLegacyLibrary,
   loadCitySlot,
   loadOrCreateClientId,
@@ -359,7 +360,7 @@ const HINTS: Partial<Record<ToolId, string>> = {
   wheel: `Riesenrad (Wahrzeichen) neben eine Straße. ${COST.wheel.toLocaleString("de-DE")} €. Macht die Nachbarschaft glücklich.`,
   supermarket: `Supermarkt neben eine Straße. ${COST.supermarket.toLocaleString("de-DE")} €. Versorgt Haushalte; Lebensmittelpreis im Inspector einstellbar.`,
   gasstation: `Tankstelle neben eine Straße. ${COST.gasStation.toLocaleString("de-DE")} €. Versorgt Pendler; Spritpreis im Inspector einstellbar.`,
-  ski_lift: `Sessellift an einem echten Berg platzieren (${COST.skiLift.toLocaleString("de-DE")} €). Braucht hohen Gipfel & deutlichen Hang.`,
+  ski_lift: `2-Punkt-Sessellift (${COST.skiLift.toLocaleString("de-DE")} €): erst 1/2 Talstation wählen, dann 2/2 Gipfelstation am Berg.`,
   ski_lodge: `Berghütte am Hang (${COST.skiLodge.toLocaleString("de-DE")} €). Steigert Wintertourismus & Einnahmen.`,
   ski_rental: `Equipment-Verleih an der Piste (${COST.skiRental.toLocaleString("de-DE")} €). Snowboard- & Ski-Verleih.`,
   snow_cannon: `Schneekanone (${COST.snowCannon.toLocaleString("de-DE")} €). Erzeugt aktiven Kunstschnee für die Piste (Auto / Ein / Aus).`,
@@ -818,6 +819,8 @@ export class Game {
   /** Uploads run one after another so each one carries the rev the previous one returned. */
   private pushQueue: Promise<unknown> = Promise.resolve();
   private overlays = loadOverlays();
+  /** 0.211: Step 1 of 2-point chairlift placement (valley station cell index). */
+  private skiLiftValleyCell: number | null = null;
   private strokeComplete = true;
   private erasing = false;
   private hoverCell: { x: number; y: number } | null = null;
@@ -2738,6 +2741,8 @@ export class Game {
 
   private setTool(tool: ToolId): void {
     this.tool = tool;
+    this.skiLiftValleyCell = null;
+    this.view.setSkiLiftPreview(this.city, null, null, true);
     this.cityPlacement.setTool(isCityToolRotatable(tool), 0);
     this.cityConfirmBar?.hide();
     this.hud.setTool(tool);
@@ -2894,6 +2899,7 @@ export class Game {
       mood: this.overlays.mood,
       services: this.overlays.services,
       logistics: this.overlays.logistics,
+      contour: this.overlays.contour,
     };
   }
 
@@ -2988,9 +2994,11 @@ export class Game {
 
   /** Handy: one button cycles Zonen → Strom → Wasser → Stimmung → Dienste → Logistik → aus. */
   private cycleOverlay(): void {
-    const order = ["zones", "power", "water", "mood", "services", "logistics", "off"] as const;
+    const order = ["zones", "power", "water", "mood", "services", "logistics", "contour", "off"] as const;
     const current =
-      this.overlays.mood
+      this.overlays.contour
+        ? "contour"
+        : this.overlays.mood
         ? "mood"
         : this.overlays.services
           ? "services"
@@ -3008,7 +3016,7 @@ export class Game {
     return;
   }
 
-  private selectOverlay(next: "off" | "zones" | "power" | "water" | "mood" | "services" | "logistics"): void {
+  private selectOverlay(next: "off" | "zones" | "power" | "water" | "mood" | "services" | "logistics" | "contour"): void {
     this.overlays = {
       zones: next === "zones",
       power: next === "power",
@@ -3016,6 +3024,7 @@ export class Game {
       mood: next === "mood",
       services: next === "services",
       logistics: next === "logistics",
+      contour: next === "contour",
     };
     saveOverlays(this.overlays);
     this.hud.setOverlays(this.overlays);
@@ -3028,6 +3037,7 @@ export class Game {
       mood: "Stimmung",
       services: "Dienst-Abdeckung",
       logistics: "Logistik & Lieferketten",
+      contour: "Höhenlinien (Taste G)",
     } as const;
     this.flash(labels[next]);
   }
@@ -3266,6 +3276,12 @@ export class Game {
       if (event.key === "j" || event.key === "J") {
         if (this.walk.active) return;
         this.orders.toggle();
+        return;
+      }
+      if (event.key === "g" || event.key === "G") {
+        if (this.walk.active || this.snowboardRide.active || this.surfRide.active) return;
+        event.preventDefault();
+        this.selectOverlay(this.overlays.contour ? "off" : "contour");
         return;
       }
     }
@@ -4043,6 +4059,24 @@ export class Game {
     }
     const service = SERVICES[this.tool];
     const radius = service ? (serviceInfo(service)?.radius ?? 0) : 0;
+    if (service === ServiceKind.SkiLift && this.stroke.length === 1) {
+      const idx = this.stroke[0]!;
+      if (this.skiLiftValleyCell === null) {
+        const vOk = this.canPlaceSkiValley(idx);
+        this.view.setPreview(this.city, [idx], [vOk], 0, [true]);
+        this.view.setBuildGhost(this.city, null);
+        this.view.setSkiLiftPreview(this.city, idx, null, vOk);
+      } else {
+        const span = validateSkiLiftSpan(this.city, this.skiLiftValleyCell, idx);
+        const sOk = span.ok && this.city.funds >= COST.skiLift;
+        this.view.setPreview(this.city, [this.skiLiftValleyCell, idx], [true, sOk], 0, [true, true]);
+        this.view.setBuildGhost(this.city, null);
+        this.view.setSkiLiftPreview(this.city, this.skiLiftValleyCell, idx, sOk);
+      }
+      return;
+    } else {
+      this.view.setSkiLiftPreview(this.city, null, null, true);
+    }
     if (service === ServiceKind.Tierpark && this.stroke.length === 1) {
       // The Erlebnispark covers 3×3 cells around the clicked cell: show the whole lot.
       const lot = tierparkCells(this.city, this.stroke[0]) ?? this.stroke;
@@ -4398,9 +4432,26 @@ export class Game {
     this.renderCityConfirmBar();
   }
 
+  private canPlaceSkiValley(idx: number): boolean {
+    if (idx < 0 || idx >= this.city.width * this.city.height) return false;
+    if (isWater(this.city, idx) || isBeach(this.city, idx) || isRoad(this.city, idx)) return false;
+    if (this.city.services[idx] !== ServiceKind.None || this.city.levels[idx] > 0 || this.city.zones[idx] !== Zone.None) return false;
+    return !this.denied.has(idx);
+  }
+
   private cancelCityConfirm(): void {
+    if (this.tool === "ski_lift" && this.skiLiftValleyCell !== null) {
+      this.skiLiftValleyCell = null;
+      this.view.setSkiLiftPreview(this.city, null, null, true);
+      this.cityPlacement.cancel();
+      this.cityConfirmBar?.hide();
+      this.cancelStroke(false);
+      this.flash("Talstation zurückgesetzt — bitte 1/2: Talstation wählen.");
+      return;
+    }
     this.cityPlacement.cancel();
     this.cityConfirmBar?.hide();
+    this.view.setSkiLiftPreview(this.city, null, null, true);
     this.cancelStroke(false);
   }
 
@@ -4408,6 +4459,44 @@ export class Game {
     const anchor = this.cityPlacement.anchor;
     if (!anchor) return;
     const idx = cellIndex(this.city, anchor.x, anchor.y);
+
+    // 0.211: 2-Point Chairlift placement (Step 1: Talstation -> Step 2: Gipfelstation)
+    if (this.tool === "ski_lift") {
+      if (this.skiLiftValleyCell === null) {
+        if (!this.canPlaceSkiValley(idx)) {
+          playSfx("reject");
+          this.flash("Talstation muss auf einem freien Landfeld stehen.");
+          return;
+        }
+        this.skiLiftValleyCell = idx;
+        this.cityPlacement.cancel();
+        this.cityConfirmBar?.hide();
+        this.view.setSkiLiftPreview(this.city, idx, null, true);
+        playSfx("click");
+        this.flash("1/2 Talstation gesetzt — jetzt 2/2: Gipfelstation oben am Berg antippen!");
+        return;
+      }
+      const span = validateSkiLiftSpan(this.city, this.skiLiftValleyCell, idx);
+      if (!span.ok) {
+        playSfx("reject");
+        this.flash(span.reason ?? "Gipfelstation hier nicht möglich.");
+        return;
+      }
+      if (this.city.funds < COST.skiLift) {
+        playSfx("reject");
+        this.flash(`Zu wenig Geld (${COST.skiLift.toLocaleString("de-DE")} € nötig).`);
+        return;
+      }
+      const valley = this.skiLiftValleyCell;
+      this.skiLiftValleyCell = null;
+      this.cityPlacement.cancel();
+      this.cityConfirmBar?.hide();
+      this.view.setSkiLiftPreview(this.city, null, null, true);
+      this.applyLocal({ type: "service", index: valley, kind: ServiceKind.SkiLift, summitCell: idx });
+      this.cancelStroke(false);
+      return;
+    }
+
     const ok = this.canUse(idx) && !this.denied.has(idx) && this.city.funds >= this.cellCost(idx);
     const confirmed = this.cityPlacement.confirm(ok);
     if (!confirmed) {
@@ -4449,6 +4538,41 @@ export class Game {
       });
     }
     const idx = cellIndex(this.city, anchor.x, anchor.y);
+    if (this.tool === "ski_lift") {
+      if (this.skiLiftValleyCell === null) {
+        const ok = this.canPlaceSkiValley(idx);
+        this.cityConfirmBar.update({
+          ok,
+          size: "1/2",
+          name: "1/2: Talstation wählen",
+          confirmLabel: "Talstation setzen",
+          line: ok
+            ? "Passt als Startpunkt im Tal. Danach wählst du oben am Berg die Gipfelstation."
+            : "Talstation muss auf einem freien, trockenen Landfeld stehen.",
+          tone: ok ? "good" : "bad",
+          canRotate: false,
+        });
+        return;
+      }
+      const span = validateSkiLiftSpan(this.city, this.skiLiftValleyCell, idx);
+      const fundsMissing = this.city.funds < COST.skiLift;
+      const ok = span.ok && !fundsMissing;
+      const gainStr = `+${Math.round(span.gain)} m · ${Math.round(span.span)} m`;
+      this.cityConfirmBar.update({
+        ok,
+        size: "2/2",
+        name: "2/2: Gipfelstation wählen",
+        confirmLabel: `Lift bauen · ${COST.skiLift.toLocaleString("de-DE")} €`,
+        line: !span.ok
+          ? (span.reason ?? "Ungültige Strecke.")
+          : fundsMissing
+            ? `Zu wenig Geld (${COST.skiLift.toLocaleString("de-DE")} € nötig).`
+            : `Höhenunterschied ${gainStr} — bereit zum Bau!`,
+        tone: ok ? "good" : "bad",
+        canRotate: false,
+      });
+      return;
+    }
     const cost = this.cellCost(idx);
     const bInfo = BUILDINGS[this.tool as keyof typeof BUILDINGS];
     const sKind = SERVICES[this.tool];
@@ -5557,7 +5681,9 @@ export class Game {
   }
 
   private currentProfileCities() {
-    return this.profileId ? listCitySlots(localStorage, this.profileId) : [];
+    if (!this.profileId) return [];
+    ensureMoneytownSlot(localStorage, this.profileId);
+    return listCitySlots(localStorage, this.profileId);
   }
 
   private persistActiveCity(displayName?: string): boolean {
@@ -6666,13 +6792,6 @@ export class Game {
       return;
     }
     this.parkView.hideGate();
-    if (habitatTypeOf(this.city.services[index]) && !this.city.progress?.off) {
-      this.focus = null;
-      this.selected = index;
-      this.hud.hideInspect();
-      this.zooView.showHabitat(this.city, index);
-      return;
-    }
     this.zooView.hide();
     this.selected = index;
     this.focus = "cell";
@@ -9009,12 +9128,12 @@ export class Game {
 const OVERLAY_KEY = "cityline.overlays";
 const ROOM_KEY = "cityline.lastRoom";
 
-type OverlayFlags = { zones: boolean; power: boolean; water: boolean; mood: boolean; services: boolean; logistics: boolean };
+type OverlayFlags = { zones: boolean; power: boolean; water: boolean; mood: boolean; services: boolean; logistics: boolean; contour: boolean };
 
 function loadOverlays(): OverlayFlags {
   try {
     const raw = localStorage.getItem(OVERLAY_KEY);
-    if (!raw) return { zones: true, power: false, water: false, mood: false, services: false, logistics: false };
+    if (!raw) return { zones: true, power: false, water: false, mood: false, services: false, logistics: false, contour: false };
     const parsed = JSON.parse(raw) as Partial<OverlayFlags>;
     return {
       zones: parsed.zones !== false,
@@ -9023,9 +9142,10 @@ function loadOverlays(): OverlayFlags {
       mood: !!parsed.mood,
       services: !!parsed.services,
       logistics: !!parsed.logistics,
+      contour: !!parsed.contour,
     };
   } catch {
-    return { zones: true, power: false, water: false, mood: false, services: false, logistics: false };
+    return { zones: true, power: false, water: false, mood: false, services: false, logistics: false, contour: false };
   }
 }
 

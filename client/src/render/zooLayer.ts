@@ -11,7 +11,6 @@ import {
   cellCoords,
   cellToWorld,
   growthScale,
-  habitatTypeOf,
   inBounds,
   cellIndex,
   isRoad,
@@ -28,8 +27,7 @@ import { buildPersonModels, compose } from "./models.ts";
 import { rangerFigureParts, type RangerPose } from "./staffFigure.ts";
 import { externalPeopleReady, externalPersonGeometry, externalPersonPoseKeys, personVariantIndex, walkCycleDistance } from "./externalModels.ts";
 import { wanderPose, type Pose } from "./zooMotion.ts";
-import { rng, setWindTime, swayMaterial, tuftGeometry, type DecorType } from "./zooDecor.ts";
-import { gfxProfile, loadGfxPreset } from "./quality.ts";
+import { setWindTime } from "./zooDecor.ts";
 
 
 const SPECIES_CAP = 32;
@@ -67,14 +65,6 @@ export interface ZooSite {
 export type Reaction = "pet" | "play" | "feed" | "vet";
 type Site = ZooSite;
 
-const GRASS_SITES = 48;
-const OUTSIDE_GRASS: Record<DecorType, { colors: number[]; height: [number, number]; density: number }> = {
-  savanne: { colors: [0xd8c070, 0xc8ac5c, 0xb8a050], height: [0.45, 0.75], density: 1 },
-  wald: { colors: [0x4f8e3c, 0x5c9c44, 0x6aa84c], height: [0.35, 0.6], density: 0.8 },
-  wasser: { colors: [0x6aa84a, 0x5c9c42, 0x78b454], height: [0.35, 0.6], density: 0.7 },
-  polar: { colors: [0xc0b894, 0xd0c8a8], height: [0.25, 0.4], density: 0.25 },
-  wiese: { colors: [0x6cb84a, 0x7cc858, 0x88cc60], height: [0.3, 0.5], density: 1 },
-};
 
 /** Gleiche Form bis auf kaum sichtbare Abweichungen (unter 4 cm). */
 function sameShape(a: THREE.BufferGeometry, b: THREE.BufferGeometry): boolean {
@@ -113,23 +103,13 @@ export class ZooLayer {
   private readonly reactions = new Map<number, { kind: Reaction; start: number }>();
   private now = 0;
 
-  /** Wind-swayed grass tufts inside every habitat (one instanced draw call). */
-  private readonly grass: THREE.InstancedMesh;
-  private grassKey = "";
-  private readonly grassPer: number;
 
   private readonly scene: THREE.Scene;
   private externalVisitors = false;
   private visitorVariants = 1;
 
-  constructor(scene: THREE.Scene, grassPer?: number) {
+  constructor(scene: THREE.Scene) {
     this.scene = scene;
-    this.grassPer = grassPer ?? (gfxProfile(loadGfxPreset(), window.devicePixelRatio || 1).level === "low" ? 28 : 90);
-    this.grass = new THREE.InstancedMesh(tuftGeometry(6, 9), swayMaterial(0.8), GRASS_SITES * this.grassPer);
-    this.grass.count = 0;
-    this.grass.frustumCulled = false;
-    this.grass.receiveShadow = true;
-    scene.add(this.grass);
     const block = new THREE.BoxGeometry(1, 1, 1);
     block.translate(0, 0.5, 0);
     block.deleteAttribute("uv");
@@ -212,9 +192,8 @@ export class ZooLayer {
 
   /** Remove GPU objects (city view recreates this layer after external models load). */
   dispose(): void {
-    this.scene.remove(this.batch, this.grass);
+    this.scene.remove(this.batch);
     this.batch.dispose();
-    this.grass.dispose();
     this.material.dispose();
     this.geo.clear();
     this.pools.clear();
@@ -272,27 +251,6 @@ export class ZooLayer {
       const side = big ? tierparkRoadSide(city, zoo.gate) : null;
       this.sites.push({ cell: zoo.gate, type: "wiese", x: world.x, y: heightOf(zoo.gate), z: world.z, animals: [], roads: side ? [{ dx: side.dx, dz: side.dy }] : roads.slice(0, 1), crowdOnly: true, reach: big ? 15.9 : 5.25 });
     }
-    for (const habitat of zoo.habitats) {
-      if (!habitatTypeOf(city.services[habitat.cell])) continue;
-      const { x, y } = cellCoords(city, habitat.cell);
-      const world = cellToWorld(city, x, y);
-      const roads: { dx: number; dz: number }[] = [];
-      for (const dir of DIRS) {
-        const nx = x + dir.dx;
-        const ny = y + dir.dy;
-        if (inBounds(city, nx, ny) && isRoad(city, cellIndex(city, nx, ny))) roads.push({ dx: dir.dx, dz: dir.dy });
-      }
-      this.sites.push({
-        cell: habitat.cell,
-        type: habitat.type,
-        x: world.x,
-        y: heightOf(habitat.cell),
-        z: world.z,
-        animals: zoo.animals.filter((animal) => animal.cell === habitat.cell),
-        roads,
-      });
-    }
-    this.plantGrass();
   }
 
   /** Park level: habitats placed by the park view (world coordinates of their centres). */
@@ -301,9 +259,6 @@ export class ZooLayer {
     this.tick = tick;
     this.visitors = visitors;
     this.fenceCrowd = false;
-    // The park dresses habitats itself (HabitatDressing): no extra tufts here.
-    this.grass.count = 0;
-    this.grassKey = "";
   }
 
   /** Keep one animal still (selected in the park); −1 lets it wander again. */
@@ -318,51 +273,6 @@ export class ZooLayer {
     this.reactions.set(id, { kind, start: this.now });
   }
 
-  /** Re-scatter grass only when the set of habitats (or their height) changed. */
-  private plantGrass(): void {
-    const key = this.sites.map((site) => `${site.cell}:${site.type}:${site.y.toFixed(2)}`).join("|");
-    if (key === this.grassKey) return;
-    this.grassKey = key;
-    const m = new THREE.Matrix4();
-    const q = new THREE.Quaternion();
-    const s = new THREE.Vector3();
-    const p = new THREE.Vector3();
-    const c = new THREE.Color();
-    let n = 0;
-    for (const site of this.sites.filter((entry) => !entry.crowdOnly).slice(0, GRASS_SITES)) {
-      const random = rng(site.cell * 31 + 7);
-      const look = OUTSIDE_GRASS[site.type as DecorType];
-      const want = Math.round(this.grassPer * look.density);
-      for (let k = 0, tries = 0; k < want && tries < want * 5; tries += 1) {
-        // inside the safari track, plus a band along the fence
-        const band = random() < 0.3;
-        let x: number;
-        let z: number;
-        if (band) {
-          const t = (random() * 2 - 1) * 4.3;
-          const d = 4.1 + random() * 0.35;
-          const side = Math.floor(random() * 4);
-          [x, z] = side === 0 ? [t, -d] : side === 1 ? [t, d] : side === 2 ? [-d, t] : [d, t];
-        } else {
-          x = (random() * 2 - 1) * 3.3;
-          z = (random() * 2 - 1) * 3.3;
-        }
-        if (site.type === "wasser" && Math.abs(x - 0.2) < 2.95 && Math.abs(z - 0.1) < 2.65) continue;
-        if (site.type === "polar" && Math.abs(x + 0.6) < 2.35 && Math.abs(z - 0.6) < 1.95) continue;
-        const h = look.height[0] + random() * (look.height[1] - look.height[0]);
-        q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, random() * Math.PI * 2);
-        s.set(h * (0.9 + random() * 0.4), h, h * (0.9 + random() * 0.4));
-        p.set(site.x + x, site.y + 0.24, site.z + z);
-        this.grass.setMatrixAt(n, m.compose(p, q, s));
-        this.grass.setColorAt(n, c.setHex(look.colors[Math.floor(random() * look.colors.length)]).multiplyScalar(0.9 + random() * 0.2));
-        n += 1;
-        k += 1;
-      }
-    }
-    this.grass.count = n;
-    this.grass.instanceMatrix.needsUpdate = true;
-    if (this.grass.instanceColor) this.grass.instanceColor.needsUpdate = true;
-  }
 
   setCamera(position: THREE.Vector3): void {
     this.camera.copy(position);
@@ -666,6 +576,6 @@ export class ZooLayer {
   stats(): { animals: number; far: number; jeeps: number; visitors: number; meshes: number; grass: number } {
     let far = 0;
     for (const pose of this.poses.values()) if (pose.far) far += 1;
-    return { animals: this.poses.size, far, jeeps: this.counts.jeeps, visitors: this.counts.visitors, meshes: (this.batch.visible ? 1 : 0) + (this.grass.count > 0 ? 1 : 0), grass: this.grass.count };
+    return { animals: this.poses.size, far, jeeps: this.counts.jeeps, visitors: this.counts.visitors, meshes: (this.batch.visible ? 1 : 0), grass: 0 };
   }
 }

@@ -353,6 +353,7 @@ interface Overlays {
   mood?: boolean;
   services?: boolean;
   logistics?: boolean;
+  contour?: boolean;
 }
 
 interface Flight {
@@ -653,7 +654,7 @@ export class CityRenderer {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.shadowMap.autoUpdate = false;
     this.scene.background = new THREE.Color(0x7eb3d8);
-    this.fog = new THREE.Fog(0x3f8fc8, 2400, 5200);
+    this.fog = new THREE.Fog(0x3f8fc8, 3200, 7800);
     this.scene.fog = this.fog;
 
     this.hemi = new THREE.HemisphereLight(0xfff6ea, 0x4d6a40, 1.05);
@@ -669,7 +670,7 @@ export class CityRenderer {
     this.atmosphere.stars.visible = this.quality.stars;
     this.scene.add(this.atmosphere.sky, this.atmosphere.clouds, this.atmosphere.stars, this.atmosphere.moon, this.atmosphere.moonHalo, this.atmosphere.sunDisc);
 
-    const sea = new THREE.PlaneGeometry(5200, 5200, this.quality.seaSegments, this.quality.seaSegments);
+    const sea = new THREE.PlaneGeometry(8400, 8400, this.quality.seaSegments, this.quality.seaSegments);
     sea.rotateX(-Math.PI / 2);
     this.seaMaterial = seaMaterial();
     // 0.138.1: the sea reflects the city light map at night.
@@ -889,7 +890,7 @@ export class CityRenderer {
       400,
     );
     // 0.138.1: soft volumetric halos (bright in the middle, fading to the rim) instead of hard-edged balls.
-    this.nightGlows = mesh(new THREE.SphereGeometry(1, 14, 10), haloMaterial(0.22), 700);
+    this.nightGlows = mesh(new THREE.SphereGeometry(1, 14, 10), haloMaterial(0.11), 700);
     const poolGeo = new THREE.PlaneGeometry(1, 1);
     poolGeo.rotateX(-Math.PI / 2);
     this.lampPools = mesh(
@@ -2674,6 +2675,16 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.buildGhostGroup.visible = true;
   }
 
+  /** 0.211: Live 3D 2-point chairlift preview (Talstation -> Gipfelstation + cable + pylons). */
+  setSkiLiftPreview(
+    city: CityState,
+    valleyCell: number | null,
+    summitCell: number | null,
+    valid: boolean,
+  ): void {
+    this.skiResort.setPreview(city, valleyCell, summitCell, valid);
+  }
+
   setLocks(city: CityState, cells: number[]): void {
     cells.forEach((index, slot) => {
       const { x, y } = cellCoords(city, index);
@@ -4422,9 +4433,9 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.rainRipples.visible = this.rain.visible;
     if (this.bloom) {
       const gold = goldenAmount(lookClimate.hour);
-      this.bloom.strength = this.nightLit ? 0.34 : gold > 0.4 ? 0.14 : 0.0;
-      this.bloom.radius = this.nightLit ? 0.56 : 0.42;
-      this.bloom.threshold = this.nightLit ? 0.80 : 0.88;
+      this.bloom.strength = this.nightLit ? 0.17 : gold > 0.4 ? 0.1 : 0.0;
+      this.bloom.radius = this.nightLit ? 0.36 : 0.34;
+      this.bloom.threshold = this.nightLit ? 0.9 : 0.92;
       this.bloom.enabled = this.nightLit || gold > 0.4;
     }
     // Keep fog color harmonised with the sky horizon for a seamless distant fade.
@@ -5379,7 +5390,8 @@ gl_Position = projectionMatrix * mvPosition;`,
   private heightOf(index: number): number {
     if (!this.shown) return 0;
     const { x, y } = cellCoords(this.shown, index);
-    return cellHeight(this.shown, x, y);
+    const w = cellToWorld(this.shown, x, y);
+    return sampleLiveTerrainHeight(this.shown, w.x, w.z);
   }
 
   private faceSmileys(camera: THREE.Camera): void {
@@ -6768,7 +6780,7 @@ uniform float uRoadDeckSplit;`)
         rotSig = rotKeys.map((k) => `${k}:${rotMap[Number(k)]}`).join(",");
       }
     }
-    return `${hash >>> 0}:${posts}:${overlays.zones ? 1 : 0}${overlays.power ? 1 : 0}${overlays.water ? 1 : 0}${overlays.mood ? 1 : 0}${overlays.services ? 1 : 0}${overlays.logistics ? 1 : 0}:${this.nightLit ? 1 : 0}:${this.decorations ? 1 : 0}:${this.quality.level}:${city.width}:${conSig}:${rotSig}`;
+    return `${hash >>> 0}:${posts}:${overlays.zones ? 1 : 0}${overlays.power ? 1 : 0}${overlays.water ? 1 : 0}${overlays.mood ? 1 : 0}${overlays.services ? 1 : 0}${overlays.logistics ? 1 : 0}${overlays.contour ? 1 : 0}:${this.nightLit ? 1 : 0}:${this.decorations ? 1 : 0}:${this.quality.level}:${city.width}:${conSig}:${rotSig}:td${city.terrainDeltas?.rev ?? 0}`;
   }
 
   private birthScale(index: number): number {
@@ -6980,10 +6992,12 @@ class TerrainOverlayMesh {
 /** Match a pad to the ground mesh: average corner height plus pitch/roll along the slope. */
 function cellSurface(city: CityState, index: number): { elev: number; rx: number; rz: number } {
   const { x, y } = cellCoords(city, index);
-  const h0 = vertexHeight(city, x, y);
-  const h1 = vertexHeight(city, x + 1, y);
-  const h2 = vertexHeight(city, x + 1, y + 1);
-  const h3 = vertexHeight(city, x, y + 1);
+  const w = cellToWorld(city, x, y);
+  const half = CELL_SIZE * 0.5;
+  const h0 = sampleLiveTerrainHeight(city, w.x - half, w.z - half);
+  const h1 = sampleLiveTerrainHeight(city, w.x + half, w.z - half);
+  const h2 = sampleLiveTerrainHeight(city, w.x + half, w.z + half);
+  const h3 = sampleLiveTerrainHeight(city, w.x - half, w.z + half);
   const elev = (h0 + h1 + h2 + h3) * 0.25;
   const dHx = ((h1 - h0) + (h2 - h3)) * 0.5;
   const dHz = ((h3 - h0) + (h2 - h1)) * 0.5;

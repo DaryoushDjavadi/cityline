@@ -5,17 +5,17 @@ import { ServiceKind, type CityState, type TerrainBrushMode, type TerrainDeltaMa
 /** Sub-cells per tile edge (2 => 2x2 sub-cells per tile, (w*2+1)*(h*2+1) sub-vertices). */
 export const TERRAIN_SUB_DIV = 2;
 /** Tiles per chunk edge (8 => 8x8 tiles per chunk). */
-export const TERRAIN_CHUNK_TILES = 8;
+export const TERRAIN_CHUNK_TILES = 16;
 /** Quantization step for stored height deltas in world units (1/20 unit = 0.05). */
 export const TERRAIN_DELTA_STEP = 0.05;
 /** Water surface Y level in world units (matches CityRenderer sea plane). */
 export const TERRAIN_WATER_LEVEL = -0.14;
 /** Min/max height delta relative to base terrain. */
 export const TERRAIN_DELTA_MIN = -3.4;
-export const TERRAIN_DELTA_MAX = 18.0;
+export const TERRAIN_DELTA_MAX = 36.0;
 /** Min/max absolute world terrain height. */
 export const TERRAIN_HEIGHT_MIN = -1.25;
-export const TERRAIN_HEIGHT_MAX = 26.0;
+export const TERRAIN_HEIGHT_MAX = 68.0;
 /** Angle-of-repose max height difference between adjacent sub-vertices (5 world units apart). */
 const MAX_SLOPE_STEP = 1.35;
 
@@ -84,7 +84,7 @@ export function cloneTerrainDeltas(raw: TerrainDeltaMap | undefined): TerrainDel
   if (raw.h && typeof raw.h === "object") {
     for (const [k, v] of Object.entries(raw.h)) {
       if (typeof v === "number" && Number.isFinite(v) && v !== 0) {
-        h[k] = Math.max(-200, Math.min(400, Math.round(v)));
+        h[k] = Math.max(-200, Math.min(800, Math.round(v)));
         hasAny = true;
       }
     }

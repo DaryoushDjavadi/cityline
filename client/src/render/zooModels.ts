@@ -7,14 +7,11 @@
 import * as THREE from "three";
 import { box, compose, type Part } from "./models.ts";
 import { quadruped, RIGS, type RigPose } from "./animalRig.ts";
+import { SPECIALS } from "./animalSpecials.ts";
 import { externalPropGeometry } from "./externalModels.ts";
 
-const EYE = 0x1a1816;
-const EYE_SHINE = 0xfaf7f0;
-const NOSE = 0x2e2622;
 const ball = (x: number, y: number, z: number, rx: number, ry: number, rz: number, color: number): Part => ({ shape: "sphere", x, y, z, sx: rx, sy: ry, sz: rz, color });
 const cyl = (x: number, y: number, z: number, r: number, h: number, color: number, rot?: Partial<Pick<Part, "rx" | "ry" | "rz">>): Part => ({ shape: "cyl", x, y, z, sx: r, sy: h, sz: r, color, ...rot });
-const cone = (x: number, y: number, z: number, r: number, h: number, color: number, rot?: Partial<Pick<Part, "rx" | "ry" | "rz">>): Part => ({ shape: "cone", x, y, z, sx: r, sy: h, sz: r, color, ...rot });
 
 export type AnimalAnimPose =
   | "walk0" | "walk1" | "walk2" | "walk3" | "walk4" | "walk5"
@@ -23,39 +20,7 @@ export type AnimalAnimPose =
   | "sleep0" | "sleep1";
 export const ANIMAL_ANIM_POSES: readonly AnimalAnimPose[] = ["idle0", "idle1", "idle2", "walk0", "walk1", "walk2", "walk3", "walk4", "walk5", "eat0", "eat1", "eat2", "sleep0", "sleep1"];
 
-/** Four tapered legs with diagonal stride swing + hoof/paw lift when moving. */
-function legs(halfW: number, halfL: number, height: number, r: number, color: number, hoof?: number, stride = 0): Part[] {
-  const parts: Part[] = [];
-  const corners: [number, number, number][] = [
-    [-halfW, -halfL, -stride],
-    [halfW, -halfL, stride],
-    [-halfW, halfL, stride],
-    [halfW, halfL, -stride],
-  ];
-  for (const [x, z, swing] of corners) {
-    const angle = swing * 0.42;
-    const dz = Math.sin(angle) * height * 0.48;
-    const lift = Math.max(0, swing) * Math.min(0.14, height * 0.16);
-    parts.push({ shape: "cyl", x, y: height / 2 + lift * 0.5, z: z + dz * 0.55, sx: r * 1.14, sy: height, sz: r * 0.82, color, rx: -angle });
-    if (hoof !== undefined) {
-      parts.push({ shape: "cyl", x, y: 0.055 + lift, z: z + dz, sx: r * 0.92, sy: 0.11, sz: r * 1.0, color: hoof });
-    } else {
-      parts.push(ball(x, r * 0.44 + lift, z + dz + r * 0.28, r * 1.02, r * 0.52, r * 1.22, color));
-    }
-  }
-  return parts;
-}
 
-/** Expressive dark eyes with subtle warm specular catchlights. */
-function eyes(x: number, y: number, z: number, r = 0.05): Part[] {
-  const sr = r * 0.36;
-  return [
-    ball(-x, y, z, r, r, r, EYE),
-    ball(x, y, z, r, r, r, EYE),
-    ball(-x + r * 0.25, y + r * 0.32, z + r * 0.72, sr, sr, sr, EYE_SHINE),
-    ball(x + r * 0.25, y + r * 0.32, z + r * 0.72, sr, sr, sr, EYE_SHINE),
-  ];
-}
 
 export type PatternStyle = "stripes" | "spots" | "patches" | "mane";
 
@@ -69,30 +34,9 @@ export interface AnimalModel {
   gait: "walk" | "hop" | "waddle" | "swim";
 }
 
-function spots(len: number, y: number, h: number, w: number, color: number, count = 8, r = 0.13): Part[] {
-  const parts: Part[] = [];
-  for (let i = 0; i < count; i += 1) {
-    const side = i % 2 === 0 ? -1 : 1;
-    const z = -len / 2 + ((i + 0.5) * len) / count;
-    const dy = ((i * 37) % 7) / 7 - 0.5;
-    parts.push(ball(side * w / 2, y + dy * h * 0.6, z, r * 0.45, r, r, color));
-  }
-  return parts;
-}
 
 function parsePose(pose: AnimalAnimPose): RigPose {
   return { kind: pose.slice(0, -1) as RigPose["kind"], i: Number(pose.slice(-1)) };
-}
-
-/** Phasen für die handgebauten Arten (Affe, Känguru, Seehund, Vögel, Kaninchen). */
-function poseFactors(pose: AnimalAnimPose): { s: number; mid: number; idle: number } {
-  const { kind, i } = parsePose(pose);
-  const t = (i / 6) * Math.PI * 2;
-  return {
-    s: kind === "walk" ? Math.cos(t) : 0,
-    mid: kind === "walk" ? Math.abs(Math.sin(t)) : 0,
-    idle: kind === "idle" ? i * 0.5 : 0,
-  };
 }
 
 /** Fressen (Oberkörper nach vorn unten) und Schlafen (zusammengekauert) für die handgebauten Arten. */
@@ -133,193 +77,26 @@ const RIG_META: Record<string, RigMeta> = {
   camel: { style: "patches", accent: 0x8a6438, lod: [0.7, 2.35, 1.85], speed: 0.3, gait: "walk" },
   arcticfox: { style: "patches", accent: 0xb4c0cc, lod: [0.32, 0.68, 0.95], speed: 0.55, gait: "walk" },
   deer: { style: "spots", accent: 0xf2e6c8, lod: [0.46, 1.65, 1.15], speed: 0.45, gait: "walk" },
+  kangaroo: { style: "patches", accent: 0x6e4a2e, lod: [0.52, 1.48, 1.05], speed: 0.6, gait: "hop" },
+  monkey: { style: "patches", accent: 0xd8b088, lod: [0.46, 1.04, 0.52], speed: 0.55, gait: "hop" },
+  seal: { style: "spots", accent: 0x3a3e44, lod: [0.56, 0.62, 1.35], speed: 0.35, gait: "swim" },
+  flamingo: { style: "patches", accent: 0xd8406a, lod: [0.36, 1.56, 0.62], speed: 0.3, gait: "walk" },
+  penguin: { style: "patches", accent: 0xf4b634, lod: [0.36, 0.8, 0.36], speed: 0.3, gait: "waddle" },
+  rabbit: { style: "patches", accent: 0x6e5440, lod: [0.24, 0.44, 0.38], speed: 0.5, gait: "hop" },
   tortoise: { style: "patches", accent: 0xc8a04c, lod: [0.7, 0.55, 0.95], speed: 0.09, gait: "walk" },
 };
 
 function buildAnimal(species: string, pose: AnimalAnimPose): AnimalModel {
-  const rig = RIGS[species];
-  const meta = RIG_META[species];
-  if (rig && meta) return { ...quadruped(rig, parsePose(pose)), ...meta };
-  const model = (MODELS[species] ?? MODELS.rabbit!)(pose);
-  const height = model.lod[1];
-  return { ...model, body: settle(model.body, pose, height), pattern: settle(model.pattern, pose, height) };
+  const id = RIG_META[species] ? species : "rabbit";
+  const meta = RIG_META[id]!;
+  const parsed = parsePose(pose);
+  const rig = RIGS[id];
+  if (rig) return { ...quadruped(rig, parsed), ...meta };
+  const parts = SPECIALS[id]!(parsed);
+  // Der Flamingo hat eigene Fress- und Schlafhaltungen.
+  if (id === "flamingo") return { ...parts, ...meta };
+  return { body: settle(parts.body, pose, meta.lod[1]), pattern: settle(parts.pattern, pose, meta.lod[1]), ...meta };
 }
-
-const MODELS: Record<string, (pose?: AnimalAnimPose) => AnimalModel> = {
-  kangaroo: (pose = "idle0") => {
-    const { s, mid, idle } = poseFactors(pose);
-    const leap = mid;
-    const footZ = leap ? -0.14 : s === 1 ? -0.04 : s === -1 ? 0.26 : 0.16;
-    const footY = leap ? 0.22 : 0.1;
-    const footRx = leap ? 0.65 : s === -1 ? -0.25 : 0;
-    const tailRx = leap ? -1.45 : -1.08 + idle * 0.1;
-    const earTilt = idle * 0.22;
-    return {
-      body: [
-        box(-0.16, footY, footZ, 0.13, 0.08, 0.52, 0xa26f46, { rx: footRx }),
-        box(0.16, footY, footZ, 0.13, 0.08, 0.52, 0xa26f46, { rx: footRx }),
-        ball(-0.16, 0.38 + leap * 0.08, -0.05 - leap * 0.08, 0.14, 0.27, 0.23, 0xb47e52),
-        ball(0.16, 0.38 + leap * 0.08, -0.05 - leap * 0.08, 0.14, 0.27, 0.23, 0xb47e52),
-        ball(0, 0.8 + leap * 0.05, 0.05 + leap * 0.08, 0.27, 0.43, 0.27, 0xb88254),
-        ball(0, 0.69 + leap * 0.05, 0.23 + leap * 0.08, 0.18, 0.24, 0.09, 0xe8caa2),
-        cyl(-0.16, 0.9 + leap * 0.06, 0.24 + leap * 0.12, 0.04, 0.24, 0xa67248, { rx: 1.05 + leap * 0.35 }),
-        cyl(0.16, 0.9 + leap * 0.06, 0.24 + leap * 0.12, 0.04, 0.24, 0xa67248, { rx: 1.05 + leap * 0.35 }),
-        ball(0, 1.24 + leap * 0.04, 0.17 + leap * 0.12, 0.145, 0.155, 0.22, 0xbc8656),
-        ball(0, 1.22 + leap * 0.04, 0.37 + leap * 0.12, 0.042, 0.035, 0.035, NOSE),
-        cone(-0.075, 1.46 + leap * 0.04, 0.13 + leap * 0.1, 0.052, 0.22, 0xa47046, { rz: 0.14 + earTilt, rx: -leap * 0.25 }),
-        cone(0.075, 1.46 + leap * 0.04, 0.13 + leap * 0.1, 0.052, 0.22, 0xa47046, { rz: -0.14 - earTilt, rx: -leap * 0.25 }),
-        ...eyes(0.078, 1.29 + leap * 0.04, 0.32 + leap * 0.12, 0.032),
-        cyl(0, 0.32 + leap * 0.12, -0.46 - leap * 0.06, 0.075, 0.88, 0xa26f46, { rx: tailRx }),
-      ],
-      pattern: [ball(0, 0.96, -0.02, 0.24, 0.24, 0.22, 0xffffff)],
-      style: "patches",
-      accent: 0x6e4a2e,
-      lod: [0.52, 1.48, 1.05],
-      speed: 0.6,
-      gait: "hop",
-    };
-  },
-  monkey: (pose = "idle0") => {
-    const { s, mid, idle } = poseFactors(pose);
-    const armSwing = s * 0.55 + mid * 0.35;
-    const tailWag = s * 0.35 + idle * 0.45;
-    return {
-      body: [
-        ...legs(0.12, 0.14, 0.3, 0.06, 0x725236, undefined, s * 1.15),
-        ball(0, 0.5, 0, 0.19, 0.27, 0.2, 0x7c5c3e),
-        ball(0, 0.48, 0.12, 0.13, 0.18, 0.1, 0xe6c8a4),
-        ball(0, 0.84, 0.04, 0.165, 0.165, 0.155, 0x7c5c3e),
-        ball(0, 0.82, 0.16, 0.115, 0.105, 0.065, 0xead0ac),
-        ball(-0.18, 0.86, 0.02, 0.065, 0.075, 0.032, 0xdfb992),
-        ball(0.18, 0.86, 0.02, 0.065, 0.075, 0.032, 0xdfb992),
-        ...eyes(0.055, 0.87, 0.21, 0.026),
-        cyl(-0.23, 0.52, 0.06 + armSwing * 0.12, 0.042, 0.4, 0x725236, { rz: 0.38, rx: -armSwing }),
-        cyl(0.23, 0.52, 0.06 - armSwing * 0.12, 0.042, 0.4, 0x725236, { rz: -0.38, rx: armSwing }),
-        cyl(tailWag * 0.12, 0.64, -0.32, 0.032, 0.64, 0x725236, { rx: 0.7, rz: tailWag }),
-        ball(tailWag * 0.28, 0.9, -0.52, 0.052, 0.052, 0.052, 0x725236),
-      ],
-      pattern: [ball(0, 0.5, 0.09, 0.13, 0.18, 0.13, 0xffffff)],
-      style: "patches",
-      accent: 0xd8b088,
-      lod: [0.46, 1.04, 0.52],
-      speed: 0.55,
-      gait: "hop",
-    };
-  },
-  seal: (pose = "idle0") => {
-    const { s, idle } = poseFactors(pose);
-    const stroke = s * 0.52;
-    const tailSwish = s * 0.34;
-    const headLift = idle * 0.06 + Math.abs(s) * 0.03;
-    return {
-      body: [
-        ball(0, 0.23, 0, 0.27, 0.23, 0.62, 0x7d848c),
-        ball(0, 0.42 + headLift, 0.52, 0.18, 0.18, 0.19, 0x868d94),
-        ball(0, 0.37 + headLift, 0.66, 0.09, 0.065, 0.065, 0xa8aeb4),
-        ball(0, 0.39 + headLift, 0.72, 0.032, 0.025, 0.025, NOSE),
-        ...eyes(0.085, 0.47 + headLift, 0.64, 0.032),
-        box(-0.27, 0.09 + Math.max(0, stroke) * 0.05, 0.22 + stroke * 0.14, 0.28, 0.044, 0.15, 0x6a7078, { ry: 0.5 + stroke, rz: stroke * 0.25 }),
-        box(0.27, 0.09 + Math.max(0, -stroke) * 0.05, 0.22 - stroke * 0.14, 0.28, 0.044, 0.15, 0x6a7078, { ry: -0.5 + stroke, rz: stroke * 0.25 }),
-        box(-0.09 + tailSwish * 0.18, 0.1, -0.64, 0.16, 0.042, 0.24, 0x6a7078, { ry: 0.25 + tailSwish }),
-        box(0.09 + tailSwish * 0.18, 0.1, -0.64, 0.16, 0.042, 0.24, 0x6a7078, { ry: -0.25 + tailSwish }),
-      ],
-      pattern: spots(1.02, 0.31, 0.21, 0.52, 0xffffff, 10, 0.075),
-      style: "spots",
-      accent: 0x3a3e44,
-      lod: [0.56, 0.62, 1.35],
-      speed: 0.35,
-      gait: "swim",
-    };
-  },
-  flamingo: (pose = "idle0") => {
-    const { s, idle } = poseFactors(pose);
-    const lRx = s * 0.38;
-    const rRx = -s * 0.38;
-    const lLift = Math.max(0, s) * 0.1;
-    const rLift = Math.max(0, -s) * 0.1;
-    const neckDip = idle * 0.16;
-    return {
-      body: [
-        cyl(-0.055, 0.38 + lLift, s * 0.14, 0.025, 0.78, 0xe47a94, { rx: -lRx }),
-        cyl(0.055, 0.38 + rLift, -s * 0.14, 0.025, 0.78, 0xe47a94, { rx: -rRx }),
-        ball(0, 0.89, 0, 0.185, 0.16, 0.3, 0xf692a8),
-        box(0, 0.91, -0.26, 0.25, 0.075, 0.18, 0x2a2224),
-        { ...ball(-0.16, 0.91, -0.02, 0.04, 0.11, 0.22, 0xeb7894), rz: 0.15 + Math.abs(s) * 0.12 },
-        { ...ball(0.16, 0.91, -0.02, 0.04, 0.11, 0.22, 0xeb7894), rz: -0.15 - Math.abs(s) * 0.12 },
-        cyl(0, 1.18 - neckDip * 0.4, 0.16 + neckDip * 0.5, 0.032, 0.62, 0xf692a8, { rx: 0.26 + neckDip * 1.4 }),
-        ball(0, 1.5 - neckDip * 0.9, 0.23 + neckDip * 0.9, 0.068, 0.068, 0.078, 0xf8a0b4),
-        cone(0, 1.44 - neckDip * 0.9, 0.33 + neckDip * 0.9, 0.032, 0.13, 0x2a2224, { rx: 2.2 }),
-        ...eyes(0.044, 1.52 - neckDip * 0.9, 0.26 + neckDip * 0.9, 0.017),
-      ],
-      pattern: [ball(0, 0.95, -0.04, 0.16, 0.12, 0.22, 0xffffff)],
-      style: "patches",
-      accent: 0xd8406a,
-      lod: [0.36, 1.56, 0.62],
-      speed: 0.3,
-      gait: "walk",
-    };
-  },
-  penguin: (pose = "idle0") => {
-    const { s, idle } = poseFactors(pose);
-    const flap = Math.abs(s) * 0.42 + idle * 0.38;
-    const lFootZ = 0.065 + s * 0.065;
-    const rFootZ = 0.065 - s * 0.065;
-    const lFootY = 0.025 + Math.max(0, s) * 0.035;
-    const rFootY = 0.025 + Math.max(0, -s) * 0.035;
-    return {
-      body: [
-        ball(0, 0.34, 0, 0.18, 0.32, 0.17, 0x262b34),
-        ball(0, 0.32, 0.085, 0.14, 0.26, 0.105, 0xf6f4f0),
-        ball(0, 0.69, 0.02, 0.12, 0.12, 0.12, 0x262b34),
-        cone(0, 0.67, 0.15, 0.034, 0.1, 0xf2a02e, { rx: Math.PI / 2 }),
-        ...eyes(0.055, 0.72, 0.11, 0.02),
-        box(-0.18 - flap * 0.06, 0.38 + flap * 0.05, 0, 0.042, 0.27, 0.11, 0x262b34, { rz: 0.28 + flap }),
-        box(0.18 + flap * 0.06, 0.38 + flap * 0.05, 0, 0.042, 0.27, 0.11, 0x262b34, { rz: -0.28 - flap }),
-        box(-0.065, lFootY, lFootZ, 0.078, 0.032, 0.115, 0xf2a02e),
-        box(0.065, rFootY, rFootZ, 0.078, 0.032, 0.115, 0xf2a02e),
-      ],
-      pattern: [
-        ball(0, 0.63, 0.07, 0.11, 0.055, 0.085, 0xffffff),
-        ball(-0.105, 0.66, 0.05, 0.042, 0.065, 0.042, 0xffffff),
-        ball(0.105, 0.66, 0.05, 0.042, 0.065, 0.042, 0xffffff),
-      ],
-      style: "patches",
-      accent: 0xf4b634,
-      lod: [0.36, 0.8, 0.36],
-      speed: 0.3,
-      gait: "waddle",
-    };
-  },
-  rabbit: (pose = "idle0") => {
-    const { s, mid, idle } = poseFactors(pose);
-    const leap = mid;
-    const earBack = leap * 0.35;
-    const earPerk = idle * 0.16;
-    return {
-      body: [
-        ball(-0.08, 0.04 + leap * 0.04, -0.04 - leap * 0.12, 0.05, 0.04, 0.09, 0xd4c0a6),
-        ball(0.08, 0.04 + leap * 0.04, -0.04 - leap * 0.12, 0.05, 0.04, 0.09, 0xd4c0a6),
-        ball(-0.065, 0.05 + leap * 0.05, 0.13 + leap * 0.09 + s * 0.03, 0.035, 0.035, 0.055, 0xd8c4aa),
-        ball(0.065, 0.05 + leap * 0.05, 0.13 + leap * 0.09 - s * 0.03, 0.035, 0.035, 0.055, 0xd8c4aa),
-        ball(0, 0.17 + leap * 0.04, 0, 0.13, 0.13, 0.18 + leap * 0.04, 0xdecbb2),
-        ball(0, 0.29 + leap * 0.04, 0.16 + leap * 0.04, 0.09, 0.085, 0.095, 0xe2d0b8),
-        ball(0, 0.27 + leap * 0.04, 0.25 + leap * 0.04, 0.022, 0.018, 0.018, 0xd89498),
-        { ...ball(-0.052, 0.43 + leap * 0.04, 0.12, 0.025, 0.12, 0.038, 0xd4c0a6), rx: -0.22 - earBack, rz: 0.24 - earPerk },
-        { ...ball(0.052, 0.43 + leap * 0.04, 0.12, 0.025, 0.12, 0.038, 0xd4c0a6), rx: -0.22 - earBack, rz: -0.24 + earPerk },
-        { ...ball(-0.052, 0.43 + leap * 0.04, 0.135, 0.014, 0.082, 0.018, 0xebb6ba), rx: -0.22 - earBack, rz: 0.24 - earPerk },
-        { ...ball(0.052, 0.43 + leap * 0.04, 0.135, 0.014, 0.082, 0.018, 0xebb6ba), rx: -0.22 - earBack, rz: -0.24 + earPerk },
-        ball(0, 0.18 + leap * 0.03, -0.18 - leap * 0.04, 0.052, 0.052, 0.052, 0xffffff),
-        ...eyes(0.054, 0.32 + leap * 0.04, 0.21 + leap * 0.04, 0.018),
-      ],
-      pattern: [ball(0, 0.21, -0.02, 0.105, 0.075, 0.125, 0xffffff), ball(0, 0.32, 0.2, 0.042, 0.052, 0.032, 0xffffff)],
-      style: "patches",
-      accent: 0x6e5440,
-      lod: [0.24, 0.44, 0.38],
-      speed: 0.5,
-      gait: "hop",
-    };
-  },
-};
 
 const cache = new Map<string, { model: AnimalModel; body: THREE.BufferGeometry; pattern: THREE.BufferGeometry }>();
 const poseCache = new Map<string, THREE.BufferGeometry>();

@@ -11,7 +11,9 @@ import {
   HARBOR_MODEL_LAND_EDGE,
   HARBOR_PIER_TIP_ALONG,
   HARBOR_SEA_PUSH,
+  isCoastalLand,
   isWater,
+  oceanMask,
   ServiceKind,
   waterDir,
 } from "../shared/src/index.ts";
@@ -30,12 +32,29 @@ let harbors = 0;
 let landNeighbours = 0;
 for (const seed of SEEDS) {
   const base = createCity(undefined, undefined, { seed, biome: "temperate", water: 42, lakes: 10, forest: 20, rivers: 10 });
+  const ocean = oceanMask(base);
   for (let y = 1; y < base.height - 1; y += 1) {
     for (let x = 1; x < base.width - 1; x += 1) {
       const index = cellIndex(base, x, y);
-      if (isWater(base, index) || !canPlace(base, index, "service", { kind: ServiceKind.Harbor })) continue;
-      const city = createCity(undefined, undefined, { seed, biome: "temperate", water: 42, lakes: 10, forest: 20, rivers: 10 });
-      city.funds = 2_000_000;
+      if (!isCoastalLand(base, index, ocean) || !canPlace(base, index, "service", { kind: ServiceKind.Harbor })) continue;
+      // Clone base arrays instead of regenerating 128x128 terrain thousands of times
+      const city = {
+        ...base,
+        funds: 2_000_000,
+        roads: new Uint8Array(base.roads),
+        zones: new Uint8Array(base.zones),
+        levels: new Uint8Array(base.levels),
+        utility: new Uint8Array(base.utility),
+        services: new Uint8Array(base.services),
+        lines: new Uint8Array(base.lines),
+        pipes: new Uint8Array(base.pipes),
+        budget: new Uint8Array(base.budget),
+        skills: new Uint8Array(base.skills),
+        terrain: new Uint8Array(base.terrain),
+        sculpt: new Uint8Array(base.sculpt),
+        rail: new Uint8Array(base.rail),
+        posts: new Uint16Array(base.posts),
+      };
       if (!applyCommand(city, { type: "service", index, kind: ServiceKind.Harbor }).ok) continue;
       if (city.services[index] !== ServiceKind.Harbor) continue;
       harbors += 1;

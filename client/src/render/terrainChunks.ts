@@ -113,9 +113,84 @@ export class TerrainChunkManager {
   private lastDeltaRev = -1;
   private lastSnowSignature = "";
   private receiveShadow = true;
+  private readonly contourUniforms = {
+    uContourEnabled: { value: 0.0 },
+    uSnowLine: { value: 21.0 },
+  };
 
   constructor(private readonly material: THREE.MeshStandardMaterial) {
     this.group.name = "terrain-chunks";
+    this.attachContourShader(material);
+  }
+
+  /**
+   * 0.211: Crisp screen-space derivative (fwidth) topographic contour lines in the terrain shader.
+   * Minor lines every 2 m, bold major lines every 10 m, plus subtle icy-blue snowline band.
+   * Updates live at 60 FPS while terraforming with zero extra geometry!
+   */
+  private attachContourShader(mat: THREE.MeshStandardMaterial): void {
+    const prevCompile = mat.onBeforeCompile;
+    const prevKey = mat.customProgramCacheKey;
+    mat.customProgramCacheKey = () => (prevKey ? prevKey.call(mat) + "-contour-v1" : "terrain-contour-v1");
+    mat.onBeforeCompile = (shader, renderer) => {
+      if (prevCompile) prevCompile.call(mat, shader, renderer);
+      shader.uniforms.uContourEnabled = this.contourUniforms.uContourEnabled;
+      shader.uniforms.uSnowLine = this.contourUniforms.uSnowLine;
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          "#include <common>",
+          "#include <common>\nvarying float vContourWorldY;",
+        )
+        .replace(
+          "#include <worldpos_vertex>",
+          "#include <worldpos_vertex>\nvContourWorldY = (modelMatrix * vec4(transformed, 1.0)).y;",
+        );
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          "#include <common>",
+          "#include <common>\nuniform float uContourEnabled;\nuniform float uSnowLine;\nvarying float vContourWorldY;",
+        )
+        .replace(
+          "#include <dithering_fragment>",
+          `if (uContourEnabled > 0.5 && vContourWorldY > 0.08) {
+            float minorStep = 2.0;
+            float majorStep = 10.0;
+            float mCoord = vContourWorldY / minorStep;
+            float mDist = abs(fract(mCoord + 0.5) - 0.5) / max(fwidth(mCoord), 0.0005);
+            float minorLine = 1.0 - smoothstep(0.55, 1.35, mDist);
+
+            float MCoord = vContourWorldY / majorStep;
+            float MDist = abs(fract(MCoord + 0.5) - 0.5) / max(fwidth(MCoord), 0.0005);
+            float majorLine = 1.0 - smoothstep(0.85, 1.85, MDist);
+
+            float snowDist = abs(vContourWorldY - uSnowLine) / max(fwidth(vContourWorldY), 0.002);
+            float snowBand = 1.0 - smoothstep(1.2, 2.8, snowDist);
+
+            // Subtle hypsometric warmth/cool tint by altitude
+            float altNorm = clamp(vContourWorldY / 52.0, 0.0, 1.0);
+            vec3 elevTint = mix(vec3(0.95, 1.0, 0.92), vec3(0.88, 0.94, 1.04), altNorm);
+            gl_FragColor.rgb *= mix(vec3(1.0), elevTint, 0.28);
+
+            vec3 minorCol = vec3(0.11, 0.16, 0.13);
+            vec3 majorCol = vec3(0.06, 0.09, 0.07);
+            vec3 snowCol = vec3(0.24, 0.68, 0.96);
+
+            gl_FragColor.rgb = mix(gl_FragColor.rgb, minorCol, minorLine * 0.34);
+            gl_FragColor.rgb = mix(gl_FragColor.rgb, majorCol, majorLine * 0.74);
+            gl_FragColor.rgb = mix(gl_FragColor.rgb, snowCol, snowBand * 0.72);
+          }
+          #include <dithering_fragment>`,
+        );
+    };
+    mat.needsUpdate = true;
+  }
+
+  /** Toggle topographic contour-line overlay ("Höhen", key G). */
+  setContourOverlay(enabled: boolean, snowLine?: number): void {
+    this.contourUniforms.uContourEnabled.value = enabled ? 1.0 : 0.0;
+    if (typeof snowLine === "number" && Number.isFinite(snowLine)) {
+      this.contourUniforms.uSnowLine.value = snowLine;
+    }
   }
 
   setReceiveShadow(on: boolean): void {

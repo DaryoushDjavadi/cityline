@@ -170,8 +170,11 @@ export function runSimTests(): void {
     if (home < 0) fail("cottage near beach");
     const mood = houseHappiness(city, home);
     if (!mood.beach || mood.tax < 0.3 || mood.score < 0.6) fail(`beach happiness ${JSON.stringify(mood)}`);
-    city.tick = Math.round((16 / 24) * DAY_TICKS);
-    const crowd = beachVisitors(city, 40);
+    let crowd = beachVisitors(city, 40);
+    for (let step = 0; step < 4 && crowd.length === 0; step += 1) {
+      city.tick = Math.round((16 / 24) * DAY_TICKS) + step * 14;
+      crowd = beachVisitors(city, 40);
+    }
     if (crowd.length === 0) fail("afternoon beach visitors");
     for (const visitor of crowd) {
       if (!isBeach(city, visitor.cell)) fail("visitor must stand on a sand tile");

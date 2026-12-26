@@ -3,7 +3,8 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameS
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { cleanRoom } from "../../shared/src/protocol.ts";
-import { cityToSave, saveToCity, type CitySave } from "../../shared/src/save.ts";
+import { SAVE_VERSION, cityToSave, saveToCity, type CitySave } from "../../shared/src/save.ts";
+import { MONEYTOWN_ID, MONEYTOWN_NAME, createMoneytownCity } from "../../shared/src/moneytown.ts";
 import { BACKUP_COUNT, BACKUP_EVERY_MS, EMPTY_SUBSTANCE, citySubstance, saveSubstance } from "../../shared/src/saveGuard.ts";
 import { refreshUtilities } from "../../shared/src/sim.ts";
 import type { CityState } from "../../shared/src/types.ts";
@@ -25,18 +26,53 @@ export function storageInfo(): { directory: string; envConfigured: boolean; room
   return { directory, envConfigured: Boolean(process.env.DATA_DIR), roomCount };
 }
 
-/** Copy bundled seed cities into an empty/new data dir without overwriting existing saves. */
+/**
+ * 0.211: Purge legacy v1 (64x64) room saves after the big-map reset, copy any valid v2 seeds,
+ * and ensure the starter sandbox city "Moneytown" is always ready in the data dir.
+ */
 function seedRooms(): void {
   try {
     mkdirSync(directory, { recursive: true });
-    if (!existsSync(seedDirectory)) return;
-    for (const name of readdirSync(seedDirectory)) {
-      if (!name.endsWith(".json")) continue;
-      const target = path.join(directory, name);
-      if (!existsSync(target)) copyFileSync(path.join(seedDirectory, name), target);
+
+    // 1. Purge incompatible v1 saves and their backups cleanly
+    for (const name of readdirSync(directory)) {
+      if (name === "feedback-status.json") continue;
+      if (!name.includes(".json")) continue;
+      const full = path.join(directory, name);
+      try {
+        const parsed = JSON.parse(readFileSync(full, "utf8")) as { version?: unknown; gridSize?: unknown };
+        if (parsed?.version !== SAVE_VERSION) {
+          rmSync(full, { force: true });
+        }
+      } catch {
+        // Corrupt or unreadable legacy file
+        if (name.includes(".bak") || name.includes(".corrupt")) {
+          rmSync(full, { force: true });
+        }
+      }
+    }
+
+    // 2. Copy any valid v2 bundled seeds
+    if (existsSync(seedDirectory)) {
+      for (const name of readdirSync(seedDirectory)) {
+        if (!name.endsWith(".json")) continue;
+        const target = path.join(directory, name);
+        if (!existsSync(target)) copyFileSync(path.join(seedDirectory, name), target);
+      }
+    }
+
+    // 3. Auto-seed "Moneytown" if missing
+    const mtTarget = path.join(directory, `${MONEYTOWN_ID}.json`);
+    if (!existsSync(mtTarget)) {
+      const mtCity = createMoneytownCity();
+      const stored: CitySave & StoredAuth = {
+        ...cityToSave(mtCity, MONEYTOWN_NAME, MONEYTOWN_ID),
+        rev: randomUUID(),
+      };
+      writeFileSync(mtTarget, JSON.stringify(stored));
     }
   } catch (error) {
-    console.warn("Seed-Städte konnten nicht kopiert werden:", error);
+    console.warn("Seed-Städte konnten nicht initialisiert werden:", error);
   }
 }
 
@@ -261,19 +297,20 @@ export function deleteCity(code: string): boolean {
 export function savedRooms(): RoomListing[] {
   try {
     return readdirSync(directory)
-      .filter((name) => name.endsWith(".json"))
-      .map((name) => {
+      .filter((name) => name.endsWith(".json") && name !== "feedback-status.json")
+      .flatMap((name) => {
         const code = name.slice(0, -5);
         const raw = peekSave(code);
-        const city = raw ? loadCity(code) : null;
-        return {
+        if (!raw) return [];
+        const city = loadCity(code);
+        return [{
           code,
-          name: raw?.name || code,
-          savedAt: raw?.savedAt ?? "",
-          population: city ? countPopulation(city) : raw?.meta?.stats?.population ?? 0,
-          funds: city?.funds ?? raw?.meta?.funds ?? 0,
+          name: raw.name || code,
+          savedAt: raw.savedAt ?? "",
+          population: city ? countPopulation(city) : raw.meta?.stats?.population ?? 0,
+          funds: city?.funds ?? raw.meta?.funds ?? 0,
           players: 0,
-        };
+        }];
       });
   } catch {
     return [];

@@ -296,7 +296,15 @@ export function parseCommand(raw: unknown): Command | null {
     if (typeof command.kind !== "number" || !serviceInfo(command.kind)) return null;
     const rot = (raw as { rot?: unknown }).rot;
     if (rot !== undefined && (!Number.isInteger(rot) || (rot as number) < 0 || (rot as number) > 3)) return null;
-    return { type: "service", index: command.index as number, kind: command.kind as ServiceId, ...(typeof rot === "number" ? { rot } : {}) };
+    const summitCell = (raw as { summitCell?: unknown }).summitCell;
+    if (summitCell !== undefined && (!Number.isInteger(summitCell) || (summitCell as number) < 0)) return null;
+    return {
+      type: "service",
+      index: command.index as number,
+      kind: command.kind as ServiceId,
+      ...(typeof rot === "number" ? { rot } : {}),
+      ...(typeof summitCell === "number" ? { summitCell } : {}),
+    };
   }
   if (command.type === "budget") {
     if (!Number.isInteger(command.index) || !Number.isInteger(command.value)) return null;
