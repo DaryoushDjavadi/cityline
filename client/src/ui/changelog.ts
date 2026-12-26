@@ -15,6 +15,7 @@ export const CHANGELOG: PatchNote[] = [
       "Natürliche Baumgrenze für alle Biome: keine Laubbäume mehr im Schnee, Nadelwald dünnt zur Schneegrenze sauber aus.",
       "Terraforming auf 128×128 ruckelfrei: nur geänderte Chunks neu gebaut, Objekt-Rebuild erst beim Loslassen & 27× schnelleres buildMeta (PR #199).",
       "Moneytown startet jetzt dauerhaft mit echten 10,0 Mio. € (höheres Geldlimit) und die doppelte „Strom · Wasser“-Anzeige ist bereinigt.",
+      "Issue #197: Keine Bäume/Felsen mehr auf Skipisten, glatte Wellen-Lippe (depthWrite) & frischer bläulicher Schneeschatten.",
     ],
   },
   {
