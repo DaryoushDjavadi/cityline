@@ -67,6 +67,8 @@ export interface StreetCar {
   label: string;
   color: number;
   kind: StreetCarKind;
+  /** Festes Fahrzeugmodell aus dem Fuhrpark (Dienst-, Liefer- und Baustellenfahrzeuge). */
+  model?: string;
 }
 
 export type ResidentActivityKind =
@@ -272,6 +274,24 @@ export function streetCars(city: CityState, limit = 72): StreetCar[] {
         label: isAirport ? "Flughafen-Taxi" : "Hafen-Shuttle",
         color: isAirport ? 0xe8b838 : 0x3b7fa8,
         kind: isAirport ? "sedan" : "van",
+        model: isAirport ? "taxi" : "bus",
+      });
+      continue;
+    }
+    // Einsatzwagen, Schulbus und Baumaschinen fahren von ihren Gebäuden aus Streife bzw. Runden.
+    const duty = dutyVehicle(svc, hash(index * 37 + utilShift));
+    if (duty) {
+      if (activity < 0.18 && (hash(index * 41 + utilShift) % 3) !== 0) continue;
+      utilityCars.push({
+        id: "util-" + String(index) + "-" + duty.model,
+        home: index,
+        surname: duty.who,
+        driver: duty.label,
+        members: duty.who,
+        label: duty.label,
+        color: 0xffffff,
+        kind: "van",
+        model: duty.model,
       });
       continue;
     }
@@ -298,6 +318,11 @@ export function streetCars(city: CityState, limit = 72): StreetCar[] {
       label: spec.label,
       color: spec.color,
       kind: spec.kind,
+      model:
+        zone === Zone.Mine ? "kipper"
+        : zone === Zone.Lumber || zone === Zone.Farm ? "pickup"
+        : zone === Zone.Industrial ? (["liefer", "mischer", "abschlepp"] as const)[hash(index * 43) % 3]
+        : "liefer",
     });
   }
 
@@ -312,6 +337,23 @@ export function streetCars(city: CityState, limit = 72): StreetCar[] {
   const combined = [...pickedFamily, ...pickedUtil];
   if (combined.length <= cap) return combined;
   return combined.slice(0, cap);
+}
+
+function dutyVehicle(service: number, roll: number): { model: string; label: string; who: string } | null {
+  switch (service) {
+    case ServiceKind.Police: {
+      const model = (["streife", "streife", "poltrans", "polsuv"] as const)[roll % 4];
+      return { model, label: "Polizeistreife", who: "Polizei" };
+    }
+    case ServiceKind.Fire: return { model: "feuer", label: "Feuerwehr", who: "Feuerwache" };
+    case ServiceKind.Clinic: return { model: "rtw", label: "Rettungswagen", who: "Klinik" };
+    case ServiceKind.School: return { model: "bus", label: "Schulbus", who: "Schule" };
+    case ServiceKind.Construction: {
+      const model = (["kipper", "mischer", "walze", "bagger", "radlader", "kran"] as const)[roll % 6];
+      return { model, label: "Baufahrzeug", who: "Baufirma" };
+    }
+    default: return null;
+  }
 }
 
 const PED_COLORS = [0xd45a3c, 0x2f7d9a, 0x3d8a4a, 0xa85a8a, 0xe2a03a, 0x3d4a8a, 0xf2efe8];

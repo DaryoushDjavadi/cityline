@@ -7,6 +7,16 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.209.0",
+    at: "26. Dez 2026, 11:25 Uhr",
+    title: "Neuer Fuhrpark",
+    items: [
+      "Neue Low-Poly-Fahrzeuge im Pixel-Look: Familienautos in ihren Farben, dazu dreckige und kaputte Exemplare.",
+      "Polizei, Feuerwehr, Rettungswagen, Schulbus, Taxi und Baufahrzeuge sind im Stadtverkehr unterwegs.",
+      "Unfälle zeigen ramponierte Autos; neben Baustellen steht eine Baumaschine.",
+    ],
+  },
+  {
     version: "0.208.0",
     at: "26. Dez 2026, 04:11 Uhr",
     title: "Optimierungs- & Polish-Run",
