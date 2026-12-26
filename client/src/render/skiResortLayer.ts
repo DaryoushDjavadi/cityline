@@ -35,6 +35,10 @@ export function makeWinterAvatarConfig(seed: number): AvatarConfig {
     pantsColor: (s * 2) % 5,
     accessory: accessories[s % accessories.length]!,
     backdrop: 0,
+    bottomStyle: "jeans",
+    shoeStyle: "boots",
+    build: "normal",
+    height: "medium",
   };
 }
 

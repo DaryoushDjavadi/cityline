@@ -237,6 +237,14 @@ export const SPECIES: SpeciesInfo[] = [
   { id: "rabbit", name: "Kaninchen", plural: "Kaninchen", habitat: "wiese", price: 250, space: 1, eat: 0.1, appeal: 0.7, gestation: 120, grow: 480, color: 0xd8c8b0, size: 0.35 },
   { id: "goat", name: "Ziege", plural: "Ziegen", habitat: "wiese", price: 450, space: 1, eat: 0.2, appeal: 0.8, gestation: 160, grow: 560, color: 0xeee6d6, size: 0.7 },
   { id: "alpaca", name: "Alpaka", plural: "Alpakas", habitat: "wiese", price: 900, space: 2, eat: 0.3, appeal: 1.1, gestation: 220, grow: 720, color: 0xf2e2c4, size: 1.05 },
+  { id: "tiger", name: "Tiger", plural: "Tiger", habitat: "wald", price: 3400, space: 2, eat: 0.55, appeal: 1.8, gestation: 260, grow: 900, color: 0xe8842c, size: 1.15, predator: true },
+  { id: "panda", name: "Großer Panda", plural: "Große Pandas", habitat: "wald", price: 4800, space: 3, eat: 0.9, appeal: 2.1, gestation: 340, grow: 1100, color: 0xf6f4ee, size: 1.1 },
+  { id: "hippo", name: "Flusspferd", plural: "Flusspferde", habitat: "wasser", price: 4400, space: 4, eat: 1.1, appeal: 1.8, gestation: 340, grow: 1100, color: 0x8c7a86, size: 1.4 },
+  { id: "rhino", name: "Nashorn", plural: "Nashörner", habitat: "savanne", price: 4600, space: 4, eat: 1, appeal: 1.8, gestation: 340, grow: 1150, color: 0x8e8e88, size: 1.5 },
+  { id: "camel", name: "Kamel", plural: "Kamele", habitat: "savanne", price: 1900, space: 2, eat: 0.5, appeal: 1.3, gestation: 280, grow: 900, color: 0xcfa468, size: 1.6 },
+  { id: "arcticfox", name: "Polarfuchs", plural: "Polarfüchse", habitat: "polar", price: 1300, space: 1, eat: 0.2, appeal: 1.3, gestation: 170, grow: 600, color: 0xf2f4f6, size: 0.55, predator: true },
+  { id: "deer", name: "Hirsch", plural: "Hirsche", habitat: "wiese", price: 1100, space: 2, eat: 0.4, appeal: 1.2, gestation: 240, grow: 850, color: 0xa86c3c, size: 1.1 },
+  { id: "tortoise", name: "Schildkröte", plural: "Schildkröten", habitat: "wiese", price: 700, space: 1, eat: 0.1, appeal: 1.1, gestation: 300, grow: 1300, color: 0x8a9a54, size: 0.45 },
 ];
 
 export function speciesInfo(id: string): SpeciesInfo | null {

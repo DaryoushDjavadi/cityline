@@ -448,10 +448,11 @@ export class WildlifeLayer {
       vis.walkPhase += dt * (vis.mood === "attacking" || vis.mood === "fleeing" ? 9.5 : moving ? 5.8 : 2.1);
       let wantPose: AnimalAnimPose = "idle0";
       if (moving) {
-        const frame = Math.floor(vis.walkPhase) % 3;
-        wantPose = frame === 0 ? "walk0" : frame === 1 ? "walk1" : "walk2";
+        wantPose = `walk${Math.floor(vis.walkPhase * 2) % 6}` as AnimalAnimPose;
       } else {
-        wantPose = Math.floor(vis.walkPhase) % 2 === 0 ? "idle0" : "idle1";
+        // Abwechselnd umschauen und grasen.
+        const beat = Math.floor(vis.walkPhase / 6) % 3;
+        wantPose = (beat === 2 ? `eat${Math.floor(vis.walkPhase * 1.6) % 3}` : `idle${Math.floor(vis.walkPhase) % 3}`) as AnimalAnimPose;
       }
       if (wantPose !== vis.pose) {
         vis.pose = wantPose;
