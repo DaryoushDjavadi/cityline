@@ -1906,7 +1906,7 @@ gl_Position = projectionMatrix * mvPosition;`,
               ? modelForMine(city.skills[index])
             : city.zones[index] === Zone.Lumber
               ? modelForLumber(city.skills[index])
-            : modelForZone(city.zones[index], city.levels[index]);
+            : modelForZone(city.zones[index], city.levels[index], index);
         if (shape) {
           const powered = (city.utility[index] & (POWER_BIT | WATER_BIT)) === (POWER_BIT | WATER_BIT);
           const nightWarm = this.nightLit && (city.utility[index] & POWER_BIT) !== 0;
@@ -2523,7 +2523,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     } else if (spec.tool === "lumber") {
       modelKey = modelForLumber(0).key;
     } else if (spec.zone) {
-      modelKey = modelForZone(spec.zone as Parameters<typeof modelForZone>[0], spec.level ?? 1)?.key ?? null;
+      modelKey = modelForZone(spec.zone as Parameters<typeof modelForZone>[0], spec.level ?? 1, spec.cell)?.key ?? null;
     }
 
     if (modelKey && modelKey !== this.buildGhostKey) {
@@ -5129,7 +5129,7 @@ gl_Position = projectionMatrix * mvPosition;`,
             ? modelForMine(city.skills[cell])
           : city.zones[cell] === Zone.Lumber
             ? modelForLumber(city.skills[cell])
-          : modelForZone(city.zones[cell], city.levels[cell]))
+          : modelForZone(city.zones[cell], city.levels[cell], cell))
         ?? cityServiceModel(city.services[cell]);
       const top = this.heightOf(cell) + (shape?.height ?? 4) + 3.2;
       const sprite = pool[slot];

@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { buildingVariants, variantKey } from "./buildingVariants.ts";
 import { farmModelKey, lumberModelKey, mineModelKey, ServiceKind, Zone } from "../../../shared/src/index.ts";
 
 export interface BuiltModel {
@@ -1758,14 +1759,26 @@ export function buildRockModels(): BuiltModel[] {
 }
 
 export function buildModels(): BuiltModel[] {
-  return Object.entries(CATALOG).map(([key, entry]) => ({
+  return Object.entries({ ...CATALOG, ...buildingVariants({ box, pitch, win: WIN }) }).map(([key, entry]) => ({
     key,
     height: entry.height,
     geometry: compose(entry.parts),
   }));
 }
 
-export function modelForZone(zone: number, level: number): { key: string; height: number } | null {
+/** `seed` (Feldindex) wählt den Entwurf; ohne Angabe kommt das Grundmodell. */
+export function modelForZone(zone: number, level: number, seed?: number): { key: string; height: number } | null {
+  const base = baseModelForZone(zone, level);
+  if (!base || seed === undefined) return base;
+  const key = variantKey(base.key, seed);
+  if (key === base.key) return base;
+  variantHeights ??= new Map(Object.entries(buildingVariants({ box, pitch, win: WIN })).map(([k, v]) => [k, v.height]));
+  return { key, height: variantHeights.get(key) ?? base.height };
+}
+
+let variantHeights: Map<string, number> | null = null;
+
+function baseModelForZone(zone: number, level: number): { key: string; height: number } | null {
   if (level <= 0) return null;
   if (zone === Zone.Residential && level <= 2) return { key: "cottage", height: CATALOG.cottage.height };
   if (zone === Zone.Residential && level <= 4) return { key: "apartments", height: CATALOG.apartments.height };

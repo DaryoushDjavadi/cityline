@@ -8,18 +8,17 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import {
-  bakeVisitorLooks,
   CHEER_FRAMES,
   JUMP_FRAMES,
   RUN_FRAMES,
   STAND_FRAMES,
   VISITOR_HEIGHT,
-  VISITOR_LOOKS,
   type RoleLookKey,
   VISITOR_POSE_KEYS,
   WALK_CYCLE_HEIGHT_RATIO,
   WALK_FRAMES,
 } from "./visitorModels.ts";
+import { buildCharacterLooks, CHARACTER_LOOK_COUNT } from "./characterModels.ts";
 
 export type ExternalKind = "building" | "tree" | "animal" | "car" | "park" | "coaster" | "person";
 
@@ -51,7 +50,7 @@ export const EXTERNAL_PERSON_URLS = [
  * Number of distinct visitor looks. Live binding: 12 with the Quaternius people, 8 if only the
  * Kenney fallback loaded (set once loadExternalModels() has finished).
  */
-export let PERSON_VARIANT_COUNT = VISITOR_LOOKS.length;
+export let PERSON_VARIANT_COUNT = CHARACTER_LOOK_COUNT;
 
 type PeopleMode = "none" | "quaternius" | "kenney";
 let peopleMode: PeopleMode = "none";
@@ -322,13 +321,14 @@ export function loadExternalModels(): Promise<void> {
 
 async function bakeAllPeople(loader: GLTFLoader): Promise<void> {
   try {
-    const looks = await bakeVisitorLooks(loader);
+    // Eigene modulare Figuren (characterModels.ts); Modus-Name bleibt, weil er nur das Pose-Format meint.
+    const looks = buildCharacterLooks();
     for (const [key, geo] of looks) personCache.set(key, geo);
     peopleMode = "quaternius";
-    PERSON_VARIANT_COUNT = VISITOR_LOOKS.length;
+    PERSON_VARIANT_COUNT = CHARACTER_LOOK_COUNT;
     return;
   } catch (error) {
-    console.warn("[externalModels] Quaternius visitors failed — falling back to Kenney mini characters", error);
+    console.warn("[externalModels] characters failed — falling back to Kenney mini characters", error);
   }
   PERSON_VARIANT_COUNT = EXTERNAL_PERSON_URLS.length;
   await Promise.all(
