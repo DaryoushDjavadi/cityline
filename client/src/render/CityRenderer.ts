@@ -94,7 +94,8 @@ import type { PoliceIncidentStatus, WildAnimalState } from "../../../shared/src/
 import { LumberLayer } from "./lumberLayer.ts";
 import { TruckLayer } from "./truckLayer.ts";
 import { ConstructionVanLayer } from "./constructionVanLayer.ts";
-import { fleetKeyFor, fleetModels, loadFleet } from "./cityFleet.ts";
+import { fleetKeyFor, fleetModels, loadFleet, wheelSpinMaterial } from "./cityFleet.ts";
+import { civilianVariantFor } from "./characterModels.ts";
 import { computeSitePlacement, computeSiteWorkers } from "./constructionLayout.ts";
 import { WildlifeLayer } from "./wildlifeLayer.ts";
 import { BuildingAnimLayer } from "./buildingAnimLayer.ts";
@@ -179,7 +180,6 @@ import {
   loadExternalModels,
   personFrameKey,
   personIdleKey,
-  personVariantIndex,
   walkCycleDistance,
   PERSON_VARIANT_COUNT,
 } from "./externalModels.ts";
@@ -288,6 +288,12 @@ interface Walker {
   pz?: number;
   trip?: number;
   turned?: boolean;
+  /** 0.209.1: dropped from the street roster; drives home instead of popping away mid-road. */
+  leaving?: boolean;
+  /** Wheel spin angle in radians, advanced by travelled distance. */
+  wheelSpin?: number;
+  wheelX?: number;
+  wheelZ?: number;
 }
 
 interface Pedestrian {
@@ -510,7 +516,7 @@ export class CityRenderer {
   private readonly carMeshes = new Map<string, THREE.InstancedMesh>();
   private readonly carSlots = new Map<string, number>();
   /** Eigener Fuhrpark: je Modell feste Teile und einfärbbarer Lack als eigene InstancedMeshes. */
-  private readonly fleetMeshes = new Map<string, { parts: { mesh: THREE.InstancedMesh; tinted: boolean }[]; count: number; size: [number, number, number] }>();
+  private readonly fleetMeshes = new Map<string, { parts: { mesh: THREE.InstancedMesh; tinted: boolean }[]; wheels: THREE.InstancedMesh | null; radius: number; count: number; size: [number, number, number] }>();
   private readonly corners: THREE.InstancedMesh;
   private readonly cornerCurbs: THREE.InstancedMesh;
   /** Kenney City Kit (Roads) tiles; empty until loaded (procedural boxes are the fallback). */
@@ -2815,9 +2821,19 @@ gl_Position = projectionMatrix * mvPosition;`,
       walker.pz = walker.z;
       walker.stuck = movedC < 0.01 ? (walker.stuck ?? 0) + dt : 0;
       if (walker.stuck > 14) {
-        this.rehome(walker, roadList);
+        // 0.209.1: never teleport a car that is still on a valid road (looked like a mid-street despawn).
+        if (this.edgeGone(walker.from, walker.to)) this.rehome(walker, roadList);
+        else {
+          const links = this.graph.get(walker.to) ?? [];
+          if (links.includes(walker.from)) {
+            walker.t = Math.max(0, Math.min(0.999, 1 - walker.t));
+            const f = walker.from;
+            walker.from = walker.to;
+            walker.to = f;
+          }
+        }
         walker.route = undefined;
-        walker.goal = undefined;
+        if (!walker.leaving) walker.goal = undefined;
         walker.stuck = 0;
       } else if (walker.stuck > 7 && !walker.turned) {
         walker.route = undefined;
@@ -2837,6 +2853,10 @@ gl_Position = projectionMatrix * mvPosition;`,
       walker.t += dt * walker.speed * pace;
       if (walker.t >= 1) this.advance(walker);
       this.placeCar(walker);
+      this.advanceWheelSpin(walker);
+    }
+    if (this.walkers.some((walker) => walker.leaving)) {
+      this.walkers = this.walkers.filter((walker) => !walker.leaving || this.parking.isHeld(walker.id) || !this.carReachedHome(walker));
     }
     for (const ped of this.pedestrians) {
       if (this.edgeGone(ped.from, ped.to)) {
@@ -3155,11 +3175,32 @@ gl_Position = projectionMatrix * mvPosition;`,
     const scale = this.quality.level === "low" ? 1 : crowdScale(this.population);
     const roster = streetCars(city, Math.min(110, Math.round(base * scale)));
     const previous = new Map(this.walkers.map((walker) => [walker.id, walker]));
-    this.walkers = roster.map((car) => previous.get(car.id) ?? this.spawnCar(city, car));
+    this.walkers = roster.map((car) => {
+      const old = previous.get(car.id);
+      if (old) old.leaving = false;
+      return old ?? this.spawnCar(city, car);
+    });
     // 0.138.1: the street roster rotates every ~10–20 s (family car shifts, duty hours). A parked car
     // stays in its bay until its own timer sends it off, instead of vanishing with the roster.
+    // 0.209.1: driving cars that leave the roster keep going and retire only once they reach home.
     const kept = new Set(roster.map((car) => car.id));
-    for (const walker of previous.values()) if (!kept.has(walker.id) && this.parking.isHeld(walker.id)) this.walkers.push(walker);
+    const roads = [...this.graph.keys()];
+    for (const walker of previous.values()) {
+      if (kept.has(walker.id)) continue;
+      if (this.parking.isHeld(walker.id)) {
+        this.walkers.push(walker);
+        continue;
+      }
+      if (!walker.leaving) {
+        walker.leaving = true;
+        const home = nearestRoad(city, walker.home, roads);
+        walker.goal = home >= 0 ? home : undefined;
+        const path = walker.goal !== undefined ? this.roadPath(walker.to, walker.goal) : null;
+        walker.route = path ? path.slice() : undefined;
+      }
+      if (this.carReachedHome(walker)) continue;
+      this.walkers.push(walker);
+    }
     for (const walker of this.walkers) {
       const car = roster.find((entry) => entry.id === walker.id);
       if (!car) continue;
@@ -3486,6 +3527,34 @@ gl_Position = projectionMatrix * mvPosition;`,
     walker.t = 0;
   }
 
+  private carReachedHome(walker: Walker): boolean {
+    const city = this.shown;
+    if (!city) return false;
+    const home = nearestRoad(city, walker.home, this.roadList.length ? this.roadList : [...this.graph.keys()]);
+    const spot = this.point(home);
+    return Math.hypot(walker.x - spot.x, walker.z - spot.z) < CELL_SIZE * 0.85;
+  }
+
+  private advanceWheelSpin(walker: Walker): void {
+    if (walker.wheelX === undefined || walker.wheelZ === undefined) {
+      walker.wheelX = walker.x;
+      walker.wheelZ = walker.z;
+      return;
+    }
+    const dx = walker.x - walker.wheelX;
+    const dz = walker.z - walker.wheelZ;
+    walker.wheelX = walker.x;
+    walker.wheelZ = walker.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist < 1e-4 || dist > 6) return;
+    const from = this.point(walker.from);
+    const to = this.point(walker.to);
+    const fx = to.x - from.x;
+    const fz = to.z - from.z;
+    const sign = dx * fx + dz * fz < 0 ? -1 : 1;
+    walker.wheelSpin = (walker.wheelSpin ?? 0) + (sign * dist) / 0.38;
+  }
+
   private placeCar(walker: Walker): void {
     const from = this.point(walker.from);
     const to = this.point(walker.to);
@@ -3591,7 +3660,10 @@ gl_Position = projectionMatrix * mvPosition;`,
       }
     }
     for (const [key, instances] of this.carMeshes) this.finish(instances, this.carSlots.get(key) ?? 0);
-    for (const entry of this.fleetMeshes.values()) for (const part of entry.parts) this.finish(part.mesh, entry.count);
+    for (const entry of this.fleetMeshes.values()) {
+      for (const part of entry.parts) this.finish(part.mesh, entry.count);
+      if (entry.wheels) this.finish(entry.wheels, entry.count);
+    }
     // 0.182: Headlights & red taillights already glow from dusk (lastNightAmt > 0.22), not only at full night.
     const carLampsOn = this.nightLit || this.lastNightAmt > 0.22;
     this.finish(this.headlights, carLampsOn ? lights : 0);
@@ -4007,7 +4079,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       const { x, y } = cellCoords(this.shown, visitor.cell);
       const world = cellToWorld(this.shown, x, y);
       const gy = this.heightOf(visitor.cell);
-      const scale = (visitor.child ? 0.7 : 1) * (low ? 1.05 : visitor.pose === "swim" ? 2.15 : 1.42);
+      const scale = (visitor.child ? 1.02 : 1.06) * (low ? 1.0 : visitor.pose === "swim" ? 1.15 : 1.0);
       const pose: PersonPose = low ? "low" : visitor.pose === "lie" ? "lie" : visitor.pose === "sit" ? "sit" : visitor.pose === "swim" ? "swim" : "idle";
       const px = world.x + visitor.ox;
       const pz = world.z + visitor.oz;
@@ -4016,7 +4088,7 @@ gl_Position = projectionMatrix * mvPosition;`,
         : visitor.pose === "lie"
           ? gy + 0.08
           : gy;
-      this.placePerson(pose, px, py, pz, scale, visitor.ox * 0.4, visitor.color, hashCode(visitor.id), this.flightTime * 0.3 + (hashCode(visitor.id) % 97) / 97);
+      this.placePerson(pose, px, py, pz, scale, visitor.ox * 0.4, visitor.color, hashCode(visitor.id), this.flightTime * 0.3 + (hashCode(visitor.id) % 97) / 97, 1, visitor.child);
       if (visitor.pose === "lie" && towels < 48) {
         this.put(this.towels, towels, px, gy + 0.05, pz, 1, 1, 1, visitor.ox * 0.2, TOWEL_COLORS[hashCode(visitor.id) % TOWEL_COLORS.length]);
         towels += 1;
@@ -4037,9 +4109,9 @@ gl_Position = projectionMatrix * mvPosition;`,
       const y = this.pedHeight(ped, this.driveHeight(ped.from) + (this.driveHeight(ped.to) - this.driveHeight(ped.from)) * ped.t);
       const hSeed = Math.abs(hashCode(ped.id));
       // 0.147: individualized stature & build per resident (children, shorter/taller adults)
-      const statureH = ped.child ? 0.67 + ((hSeed % 13) / 100) : 0.91 + ((hSeed % 21) / 100);
+      const statureH = ped.child ? 1.0 + ((hSeed % 13) / 100) : 1.02 + ((hSeed % 16) / 100);
       const buildW = 0.93 + (((hSeed >> 4) % 15) / 100);
-      const scale = statureH * (low ? 1.05 : 1.42);
+      const scale = statureH * (low ? 1.02 : 1.06);
       // Diverse gait styles: joggers/playful kids ("run"), strollers, brisk walkers, relaxed look-around ("stand"), friendly waves ("cheer")
       const isRunner = (ped.child && hSeed % 3 === 0) || (!ped.child && hSeed % 7 === 0);
       const waiting = (ped.wait !== undefined && ped.wait > 0) || (ped.pace ?? 1) < 0.12;
@@ -4089,7 +4161,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       const stride = waiting
         ? (pose === "cheer" ? ((this.flightTime + (hSeed % 17)) % 11) / 1.5 : this.flightTime * 0.28 + (hSeed % 53) / 53)
         : (walkDist / walkCycleDistance(scale)) * cadence + (hSeed % 53) / 53;
-      this.placePerson(pose, ped.vx, y + bob, ped.vz, scale, ped.vh + lookSway, ped.color, hSeed, stride, buildW);
+      this.placePerson(pose, ped.vx, y + bob, ped.vz, scale, ped.vh + lookSway, ped.color, hSeed, stride, buildW, ped.child);
       if (ped.happy && (!low || smiles < 6) && smiles < 80) {
         this.put(this.smileys, smiles, ped.vx, y + 2.15 * scale, ped.vz, 1, 1, 1, 0, 0xffffff);
         smiles += 1;
@@ -4104,13 +4176,13 @@ gl_Position = projectionMatrix * mvPosition;`,
       const px = from.x + (to.x - from.x) * u;
       const pz = from.z + (to.z - from.z) * u;
       const gy = this.heightOf(tourist.from) + (this.heightOf(tourist.to) - this.heightOf(tourist.from)) * u;
-      const scale = (tourist.child ? 0.72 : 1) * (low ? 1.05 : 1.42);
+      const scale = tourist.child ? 1.04 : 1.08;
       // Same baked walk frames as the park visitors, also on low (mobile) quality: picking a frame is just another instanced mesh.
       const pose: PersonPose = low && !animatedPeople ? "low" : "walkL";
       const rotY = Math.atan2(to.x - from.x, to.z - from.z) + (t < 0.5 ? 0 : Math.PI);
       const bob = low || animatedPeople ? 0 : Math.abs(Math.sin(u * Math.PI * 12)) * 0.08 * scale;
       const stride = (u * CELL_SIZE) / walkCycleDistance(scale) + tourist.phase;
-      this.placePerson(pose, px, gy + bob, pz, scale, rotY, tourist.color, hashCode(tourist.id), stride);
+      this.placePerson(pose, px, gy + bob, pz, scale, rotY, tourist.color, hashCode(tourist.id), stride, 1, tourist.child);
       if (tourist.happy && smiles < 80) {
         this.put(this.smileys, smiles, px, gy + 2.15 * scale, pz, 1, 1, 1, 0, 0xffffff);
         smiles += 1;
@@ -4118,8 +4190,8 @@ gl_Position = projectionMatrix * mvPosition;`,
     }
     for (const person of this.ambient.people) {
       const pSeed = Math.abs(Math.round(person.phase * 1000) ^ person.color);
-      const stature = person.child ? 0.68 + ((pSeed % 11) / 100) : 0.92 + ((pSeed % 19) / 100);
-      const scale = stature * (low ? 1.05 : 1.42);
+      const stature = person.child ? 1.0 + ((pSeed % 11) / 100) : 1.02 + ((pSeed % 15) / 100);
+      const scale = stature * (low ? 1.02 : 1.06);
       const buildW = 0.94 + (((pSeed >> 3) % 13) / 100);
       const waveCycle = (this.flightTime + person.phase * 4) % 13;
       let pose: PersonPose | "run" | "jump" | "stand" | "cheer" = low ? "low" : person.pose;
@@ -4129,7 +4201,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       }
       const sway = this.externalPeople ? Math.sin(this.flightTime * 0.62 + person.phase) * 0.22 : Math.sin(this.flightTime * 0.6 + person.phase) * 0.35;
       const phase = pose === "cheer" ? waveCycle / 1.5 : this.flightTime * 0.3 + person.phase;
-      this.placePerson(pose, person.x, person.y, person.z, scale, person.rotY + sway, person.color, pSeed, phase, buildW);
+      this.placePerson(pose, person.x, person.y, person.z, scale, person.rotY + sway, person.color, pSeed, phase, buildW, person.child);
     }
     if (this.externalPeople) {
       for (const [key, instances] of this.peopleByKey) {
@@ -4149,10 +4221,10 @@ gl_Position = projectionMatrix * mvPosition;`,
   }
 
   /** `phase` = animation cycles (walk stride, idle sway); the frame is picked from the clip, not toggled. */
-  private placePerson(pose: PersonPose | "run" | "jump" | "stand" | "cheer", x: number, y: number, z: number, scale: number, rotY: number, cloth: number, seed = cloth, phase = 0, buildW = 1): void {
+  private placePerson(pose: PersonPose | "run" | "jump" | "stand" | "cheer", x: number, y: number, z: number, scale: number, rotY: number, cloth: number, seed = cloth, phase = 0, buildW = 1, child = false): void {
     if (this.externalPeople) {
       // Stable look per person — never derive from live x/z or the mesh swaps while walking.
-      const variant = personVariantIndex(seed ^ cloth);
+      const variant = civilianVariantFor(seed ^ cloth, child);
       let key = personKey(personFrameKey(pose, phase), variant);
       let mesh = this.peopleByKey.get(key);
       if (!mesh) {
@@ -6429,7 +6501,18 @@ uniform float uRoadDeckSplit;`)
         this.scene.add(instances);
         parts.push({ mesh: instances, tinted });
       }
-      this.fleetMeshes.set(model.key, { parts, count: 0, size: model.size });
+      let wheels: THREE.InstancedMesh | null = null;
+      if (model.wheels) {
+        wheels = new THREE.InstancedMesh(model.wheels, wheelSpinMaterial(model.material), 80);
+        wheels.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(80 * 3), 3);
+        model.wheels.setAttribute("aSpin", new THREE.InstancedBufferAttribute(new Float32Array(80), 1));
+        wheels.count = 0;
+        wheels.visible = false;
+        wheels.frustumCulled = false;
+        wheels.receiveShadow = true;
+        this.scene.add(wheels);
+      }
+      this.fleetMeshes.set(model.key, { parts, wheels, radius: model.wheelRadius || 0.38, count: 0, size: model.size });
     }
   }
 
@@ -6438,6 +6521,14 @@ uniform float uRoadDeckSplit;`)
     const entry = this.fleetMeshes.get(fleetKeyFor(walker));
     if (!entry || entry.count >= 80) return false;
     for (const part of entry.parts) this.put(part.mesh, entry.count, x, y, z, 1, 1, 1, rotY, part.tinted ? walker.color : 0xffffff);
+    if (entry.wheels) {
+      this.put(entry.wheels, entry.count, x, y, z, 1, 1, 1, rotY, 0xffffff);
+      const spin = entry.wheels.geometry.getAttribute("aSpin") as THREE.InstancedBufferAttribute | undefined;
+      if (spin) {
+        spin.setX(entry.count, walker.wheelSpin ?? 0);
+        spin.needsUpdate = true;
+      }
+    }
     entry.count += 1;
     return true;
   }

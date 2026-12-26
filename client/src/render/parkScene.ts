@@ -64,9 +64,9 @@ import {
   personIdleKey,
   walkCycleDistance,
   loadExternalModels,
-  personVariantIndex,
   PERSON_VARIANT_COUNT,
 } from "./externalModels.ts";
+import { civilianVariantFor } from "./characterModels.ts";
 
 export const PARK_HALF = (PARK_SIZE * PARK_TILE) / 2;
 const GLYPH: Record<Reaction, { text: string; color: string }> = {
@@ -2239,7 +2239,7 @@ export class ParkScene {
       // 0.147: individualized stature, build & organic gait/reaction variations per park visitor
       const wSeed = Math.abs((walker.id * 2654435761) | 0);
       const isKid = wSeed % 6 === 0;
-      const wHeight = isKid ? 0.72 + ((wSeed % 9) / 100) : 0.87 + ((wSeed % 18) / 100);
+      const wHeight = isKid ? 1.02 + ((wSeed % 9) / 100) : 1.04 + ((wSeed % 14) / 100);
       const wWidth = 0.94 + (((wSeed >> 4) % 13) / 100);
       const isEnergetic = isKid || wSeed % 7 === 0;
       const glanceFreq = 0.72 + ((wSeed >> 7) % 35) / 100;
@@ -2313,7 +2313,7 @@ export class ParkScene {
       this.dummy.scale.set(wHeight * wWidth, wHeight, wHeight * wWidth);
       this.dummy.updateMatrix();
       if (this.externalVisitors) {
-        const variant = personVariantIndex(walker.id);
+        const variant = civilianVariantFor(walker.id, isKid);
         const cadence = isEnergetic ? 1.14 : (wSeed % 5 === 0 ? 0.88 : 1.0);
         const actuallyMoving = walker.state === "walk" && at.speed > 0.18;
         const cycles = (walker.speed * PARK_TILE / walkCycleDistance(wHeight)) * cadence;

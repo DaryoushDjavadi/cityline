@@ -44,6 +44,7 @@ import {
   wouldReceiveSupply,
   writeCity,
 } from "../shared/src/index.ts";
+import { applyTerrainBrush, TERRAIN_DELTA_MAX, TERRAIN_DELTA_STEP } from "../shared/src/terraforming.ts";
 
 function fail(message: string): never {
   throw new Error(message);
@@ -460,6 +461,29 @@ export function runSimTests(): void {
     const utilCars = cars.filter((c) => c.id.startsWith("util-"));
     if (utilCars.length === 0) fail("expected utility/delivery cars during daytime");
     if (!utilCars.some((c) => c.label === "Flughafen-Taxi")) fail("expected Flughafen-Taxi near airport");
+  }
+
+  {
+    // 0.209.1: a mountain raised to TERRAIN_DELTA_MAX must survive ticks and writeCity roundtrips.
+    const city = createCity(undefined, undefined, { seed: 2091, biome: "temperate", water: 20, lakes: 4, forest: 8, rivers: 4 });
+    const tx = Math.floor(city.width / 2);
+    const tz = Math.floor(city.height / 2);
+    for (let i = 0; i < 160; i += 1) {
+      applyTerrainBrush(city, { tx, tz, radius: 3.2, mode: "raise", strength: 1.4, slump: false });
+    }
+    const peak = Math.max(0, ...Object.values(city.terrainDeltas?.h ?? {}));
+    const maxQ = Math.round(TERRAIN_DELTA_MAX / TERRAIN_DELTA_STEP);
+    if (peak <= 200) fail(`mountain did not rise above the old clamp: ${peak}`);
+    void maxQ;
+    const before = JSON.stringify(city.terrainDeltas?.h ?? {});
+    for (let i = 0; i < 12; i += 1) stepSimulation(city);
+    const afterTicks = Math.max(0, ...Object.values(city.terrainDeltas?.h ?? {}));
+    if (afterTicks < peak - 1) fail(`mountain dropped during ticks: ${peak} -> ${afterTicks}`);
+    writeCity(city, packCells(city), buildMeta(city));
+    const afterLoad = Math.max(0, ...Object.values(city.terrainDeltas?.h ?? {}));
+    if (afterLoad < peak - 1) fail(`mountain snapped back after state sync: ${peak} -> ${afterLoad}`);
+    if (afterLoad <= 200 && peak > 200) fail(`terrain delta clamp cut the mountain: ${peak} -> ${afterLoad}`);
+    void before;
   }
 
   console.log("sim-tests ok");

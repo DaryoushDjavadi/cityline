@@ -60,12 +60,18 @@ export function syncHudLayout(handles: HudLayoutHandles): void {
   const safeLeft = Math.round(Math.max(dockBox.right, top.left + 14)) + gap;
   const safeRight = 14;
   const safeBottom = railBox ? Math.max(gap, Math.round(window.innerHeight - railBox.top) + gap) : 24;
+  // 0.209.1: compact HUD moves #dock to the bottom; floats must clear that stack, not only #rail.
+  let bottomUi = safeBottom;
+  if (shown(dock) && dockBox.height > 0 && dockBox.top > window.innerHeight * 0.42) {
+    bottomUi = Math.max(bottomUi, Math.round(window.innerHeight - dockBox.top) + gap);
+  }
 
   root.setProperty("--hud-gap", `${gap}px`);
   root.setProperty("--safe-top", `${safeTop}px`);
   root.setProperty("--safe-left", `${safeLeft}px`);
   root.setProperty("--safe-right", `${safeRight}px`);
   root.setProperty("--safe-bottom", `${safeBottom}px`);
+  root.setProperty("--bottom-ui", `${bottomUi}px`);
   // Legacy aliases used across style.css
   root.setProperty("--hud-bottom", `${Math.round(top.bottom)}px`);
   root.setProperty("--topbar-left", `${Math.round(top.left)}px`);

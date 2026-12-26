@@ -409,7 +409,7 @@ export function writeCity(state: CityState, packed: Uint8Array, meta: SimMeta): 
     const h: Record<string, number> = {};
     if (raw.h && typeof raw.h === "object") {
       for (const [k, v] of Object.entries(raw.h)) {
-        if (typeof v === "number" && Number.isFinite(v) && v !== 0) h[k] = Math.max(-200, Math.min(200, Math.round(v)));
+        if (typeof v === "number" && Number.isFinite(v) && v !== 0) h[k] = Math.max(-200, Math.min(400, Math.round(v)));
       }
     }
     let m: Record<string, TerrainMaterialId> | undefined;

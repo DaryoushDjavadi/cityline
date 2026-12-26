@@ -136,12 +136,31 @@ function poseFor(key: string): Pose {
   const i = Number(key.slice(name.length) || 0);
   const still: Limb = { a: 0, bend: 0.04 };
   const rest = (sway: number): Pose => ({ legs: [still, still], arms: [{ a: sway, bend: 0.18, out: 0.1 }, { a: -sway, bend: 0.18, out: 0.1 }], lean: 0, lift: 0 });
+  if (name === "idle" || name === "stand") {
+    const t = (i / 3) * Math.PI * 2;
+    const breath = Math.sin(t) * 0.02;
+    const shift = Math.sin(t + (name === "stand" ? 0.9 : 0));
+    const wave = i === 2 ? 0.85 : 0.05;
+    const stretch = i === 1 && name === "stand" ? 0.45 : 0;
+    return {
+      legs: [
+        { a: shift * 0.08, bend: 0.05 + Math.max(0, shift) * 0.1 },
+        { a: -shift * 0.05, bend: 0.08 + Math.max(0, -shift) * 0.08 },
+      ],
+      arms: [
+        { a: 0.16 + Math.sin(t) * 0.14 + stretch, bend: 0.48, out: 0.3 },
+        { a: -0.05 + wave + Math.cos(t) * 0.1, bend: 0.38 + wave * 0.35, out: 0.26 + (i === 1 ? 0.16 : 0) },
+      ],
+      lean: shift * 0.07,
+      lift: breath,
+    };
+  }
   if (name === "walk" || name === "run") {
     const t = (i / 6) * Math.PI * 2;
     const run = name === "run";
     const leg = (p: number): Limb => ({ a: Math.sin(t + p) * (run ? 0.85 : 0.46), bend: (run ? 0.35 : 0.06) + Math.max(0, Math.cos(t + p)) * (run ? 1.25 : 0.7) });
-    const arm = (p: number): Limb => ({ a: -Math.sin(t + p) * (run ? 0.9 : 0.42), bend: run ? 1.45 : 0.3, out: 0.08 });
-    return { legs: [leg(0), leg(Math.PI)], arms: [arm(0), arm(Math.PI)], lean: run ? 0.2 : 0.04, lift: run ? Math.abs(Math.sin(t)) * 0.07 : 0 };
+    const arm = (p: number): Limb => ({ a: -Math.sin(t + p) * (run ? 1.05 : 0.64), bend: run ? 1.45 : 0.5, out: 0.16 });
+    return { legs: [leg(0), leg(Math.PI)], arms: [arm(0), arm(Math.PI)], lean: run ? 0.22 : 0.05 + Math.sin(t) * 0.045, lift: Math.abs(Math.sin(t)) * (run ? 0.08 : 0.05) };
   }
   if (name === "work") {
     const swing = [1, 0.55, 0, 0.45][i]!;
@@ -277,6 +296,7 @@ function figure(body: Body, pose: Pose): Part[] {
   }
 
   // Kopf
+  const headStart = parts.length;
   const hy = sh + 0.23;
   const hz = lean(hy);
   const at = (x: number, y: number, z: number, r: number, color: number, sy = r, sz = r) => parts.push(orb(x, hy + y, hz + z, r, color, sy, sz));
@@ -352,6 +372,27 @@ function figure(body: Body, pose: Pose): Part[] {
     parts.push(box(0.165 * w, hip - 0.08, 0.06, 0.022, 0.13, 0.022, 0x8e969c));
   }
 
+  if (body.size < 0.85) {
+    // Kinder: größerer Kopf und kürzere Beine, damit sie nicht wie geschrumpfte Erwachsene wirken.
+    const neck = (sh + 0.06);
+    for (let i = headStart; i < parts.length; i += 1) {
+      const p = parts[i]!;
+      const k = 1.24;
+      p.x *= k;
+      p.z *= k;
+      p.y = neck + (p.y - neck) * k;
+      p.sx *= k;
+      p.sy *= k;
+      p.sz *= k;
+    }
+    for (let i = 0; i < headStart; i += 1) {
+      const p = parts[i]!;
+      if (p.y < hip + 0.02) {
+        p.y *= 0.9;
+        p.sy *= 0.92;
+      }
+    }
+  }
   if (body.size !== 1) {
     for (const p of parts) {
       p.x *= body.size;
@@ -424,4 +465,14 @@ export function buildCharacterLooks(): Map<string, THREE.BufferGeometry> {
   CIVILIAN_LOOKS.forEach((look, index) => add(look, String(index)));
   for (const [role, look] of Object.entries(ROLE_CHARACTERS)) add(look, `role:${role}`, [...VISITOR_POSE_KEYS, ...WORK_POSE_KEYS]);
   return out;
+}
+
+const CHILD_LOOKS = [10, 11, 22, 23];
+const ADULT_LOOKS = Array.from({ length: CHARACTER_LOOK_COUNT }, (_, i) => i).filter((i) => !CHILD_LOOKS.includes(i));
+
+/** Kinder bekommen nur kindliche, bartlose Looks; Erwachsene nie die Kinderkörper. */
+export function civilianVariantFor(seed: number, child: boolean): number {
+  const list = child ? CHILD_LOOKS : ADULT_LOOKS;
+  const i = Math.abs(Math.trunc(seed)) % list.length;
+  return list[i]!;
 }

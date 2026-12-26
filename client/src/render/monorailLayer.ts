@@ -54,7 +54,7 @@ const PASSENGER_CULL = 320;
 const MAX_WAITING = 4;
 const MAX_ALIGHTING = 3;
 /** Platform people are drawn a bit larger than life-size, like the street pedestrians. */
-const PERSON_SCALE = 1.42;
+const PERSON_SCALE = 1.06;
 
 const C_BEAM_TOP = 0xd8d8d1;
 const C_BEAM_SIDE = 0xc4c4bc;
