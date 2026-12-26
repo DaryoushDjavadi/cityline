@@ -7,7 +7,7 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
-    version: "0.215.0",
+    version: "0.215.1",
     at: "26. Dez 2026, 20:30 Uhr",
     title: "Frische Insel & flottes Handy",
     items: [
@@ -17,6 +17,7 @@ export const CHANGELOG: PatchNote[] = [
       "Schattenseiten von Bäumen, Häusern und Ballons sind nicht mehr schwarz.",
       "Erlebnispark: Wildblumen statt wahllos verteilter Beete auf der Wiese, Pitbike-Fahrer im Rennanzug.",
       "Die Karte deines Mitspielers verdeckt nicht mehr die Knöpfe oben rechts.",
+      "Meldungen nach einem Ereignis verschwinden nicht mehr unter dem Einstellungsmenü.",
     ],
   },
   {
