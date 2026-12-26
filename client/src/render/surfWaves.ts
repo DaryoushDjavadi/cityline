@@ -17,6 +17,7 @@ import {
   type CityState,
 } from "../../../shared/src/index.ts";
 import { disposeObject3D } from "./dispose3d.ts";
+import { softDotTexture } from "./softDot.ts";
 
 /** Visible water surface Y matching Cityline's sea plane without z-fighting. */
 export const SURF_WATER_Y = 0.14;
@@ -829,6 +830,7 @@ export class SurfWavesLayer {
     this.sprayMat = new THREE.PointsMaterial({
       color: 0xf4fbff,
       size: 0.72,
+      map: softDotTexture(),
       transparent: true,
       opacity: 0.76,
       depthWrite: false,
