@@ -6157,3 +6157,508 @@ body.pitbike-mode .gp {
 body.pitbike-mode :is(#hud, #settings-open, #speed-wrap, #zoom-wrap, .zoom-wrap, .time-wrap, #city-tools, #topbar-right) { display: none !important; }
 
 body.pitbike-mode :is(#demand, #brief, #roster, #chat, #build-cursor, #notes, #save-toast, #peer-doing, #rail, #zoom-rail, #speed, #sim-speed, .speed-rail, #time-controls) { display: none !important; }
+
+
+/* ==========================================================================
+   0.204 · Bewohner- & Familien-Verzeichnis, Preis-Regler & Rathaus-Forderungen
+   Parkschild-Design (ohne backdrop-filter: blur, ohne Emojis)
+   ========================================================================== */
+#open-families {
+  background: var(--cl-ink-2);
+  color: var(--cl-paper);
+  border: 2px solid var(--cl-line);
+  border-radius: var(--cl-r);
+  box-shadow: 0 3px 0 var(--cl-edge);
+}
+#open-families[aria-pressed="true"] {
+  border-color: var(--cl-gold);
+  background: var(--cl-ink-3);
+  color: var(--cl-gold);
+}
+
+#family-dir.family-dir {
+  position: fixed;
+  top: calc(env(safe-area-inset-top) + 64px);
+  left: 14px;
+  bottom: calc(env(safe-area-inset-bottom) + 92px);
+  width: min(460px, calc(100vw - 28px));
+  z-index: 42;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  background: var(--cl-ink);
+  background-image: var(--cl-tex);
+  color: var(--cl-paper);
+  border: 2px solid var(--cl-line);
+  border-radius: var(--cl-r-lg);
+  box-shadow: var(--cl-keyline), var(--cl-plate-shadow);
+  overflow: hidden;
+  font-family: var(--cl-text);
+}
+#family-dir[hidden] { display: none !important; }
+body[data-look="shot"] #family-dir,
+body[data-park="on"] #family-dir,
+body[data-walk="on"] #family-dir,
+body[data-balloon="on"] #family-dir,
+body[data-plane="on"] #family-dir,
+body[data-mine="on"] #family-dir { display: none !important; }
+
+.fd-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--cl-line);
+}
+.fd-kicker {
+  display: block;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--cl-gold);
+}
+.fd-head h2 {
+  margin: 2px 0 0;
+  font: 400 18px/1.1 var(--cl-sign);
+  color: var(--cl-paper);
+  letter-spacing: 0.02em;
+}
+.fd-head-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.fd-count-pill {
+  padding: 4px 8px;
+  background: var(--cl-ink-2);
+  border: 1px solid var(--cl-line);
+  border-radius: var(--cl-r);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--cl-paper-2);
+  white-space: nowrap;
+}
+.fd-close {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  background: var(--cl-ink-3);
+  color: var(--cl-paper);
+  border: 1px solid var(--cl-line);
+  border-radius: var(--cl-r);
+  box-shadow: 0 2px 0 var(--cl-edge);
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+.fd-overview {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px;
+  background: var(--cl-ink-2);
+  border: 1px solid var(--cl-line);
+  border-radius: var(--cl-r);
+}
+.fd-bar-track {
+  display: flex;
+  height: 14px;
+  width: 100%;
+  background: var(--cl-ink);
+  border: 1px solid var(--cl-line);
+  border-radius: 4px;
+  overflow: hidden;
+}
+.fd-bar-seg {
+  display: block;
+  height: 100%;
+  transition: width 160ms ease;
+}
+.fd-bar-empty {
+  width: 100%;
+  text-align: center;
+  font-size: 11px;
+  color: var(--cl-muted);
+  line-height: 12px;
+}
+.fd-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  font-size: 12px;
+  color: var(--cl-paper-2);
+}
+.fd-leg-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.fd-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+}
+.fd-prices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.fd-price-chip {
+  padding: 3px 7px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  background: var(--cl-ink-3);
+  border: 1px solid var(--cl-line);
+  color: var(--cl-paper);
+}
+.fd-price-chip.expensive {
+  border-color: var(--cl-red);
+  color: #ffb4a8;
+}
+.fd-price-chip.cheap {
+  border-color: var(--cl-ok);
+  color: #b7efc1;
+}
+.fd-price-chip.muted {
+  color: var(--cl-muted);
+}
+
+.fd-demands {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 10px;
+  background: #281917;
+  border: 1px solid var(--cl-red);
+  border-radius: var(--cl-r);
+}
+.fd-demands-head {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #ff9c8c;
+}
+.fd-demand-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 5px;
+  border-top: 1px solid rgba(226, 69, 43, 0.28);
+}
+.fd-demand-row:first-of-type { padding-top: 0; border-top: 0; }
+.fd-demand-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12px;
+}
+.fd-demand-copy strong { color: var(--cl-paper); font-size: 13px; }
+.fd-demand-copy span { color: var(--cl-paper-2); line-height: 1.25; }
+
+.fd-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.fd-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.fd-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 8px;
+  background: var(--cl-ink-2);
+  color: var(--cl-paper-2);
+  border: 1px solid var(--cl-line);
+  border-radius: var(--cl-r);
+  font-size: 12px;
+  cursor: pointer;
+}
+.fd-filter.active {
+  background: var(--cl-ink-3);
+  border-color: var(--cl-gold);
+  color: var(--cl-paper);
+}
+.fd-search {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  background: var(--cl-ink-2);
+  color: var(--cl-paper);
+  border: 1px solid var(--cl-line);
+  border-radius: var(--cl-r);
+  font: 600 13px/1.2 var(--cl-text);
+}
+.fd-search::placeholder { color: var(--cl-muted); }
+
+.fd-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-right: 2px;
+}
+.fd-empty {
+  padding: 18px 12px;
+  text-align: center;
+  color: var(--cl-muted);
+  font-size: 13px;
+  background: var(--cl-ink-2);
+  border: 1px dashed var(--cl-line);
+  border-radius: var(--cl-r);
+}
+.fd-family {
+  background: var(--cl-ink-2);
+  border: 1px solid var(--cl-line);
+  border-radius: var(--cl-r);
+  padding: 9px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.fd-family-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid rgba(243, 233, 210, 0.08);
+}
+.fd-family-title {
+  display: block;
+  font-size: 14px;
+  color: var(--cl-paper);
+}
+.fd-family-sub {
+  display: block;
+  font-size: 11px;
+  color: var(--cl-muted);
+}
+.fd-jump-btn {
+  flex: none;
+  padding: 5px 9px;
+  background: var(--cl-ink-3);
+  color: var(--cl-gold);
+  border: 1px solid var(--cl-gold-deep);
+  border-radius: var(--cl-r);
+  box-shadow: 0 2px 0 var(--cl-edge);
+  font-size: 11px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.fd-jump-btn:hover { background: #29473a; }
+.fd-members {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.fd-member {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.fd-avatar {
+  width: 34px;
+  height: 34px;
+  border-radius: 6px;
+  border: 1px solid var(--cl-line);
+  background: var(--cl-ink);
+  flex: none;
+  object-fit: cover;
+}
+.fd-member-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.fd-member-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.fd-member-name {
+  font-size: 13px;
+  color: var(--cl-paper);
+}
+.fd-leaning-badge {
+  padding: 2px 7px;
+  border-radius: 4px;
+  border: 1px solid currentColor;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.fd-member-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--cl-paper-2);
+}
+.fd-reasons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.fd-reason {
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--cl-ink);
+  border: 1px solid var(--cl-line);
+  font-size: 10px;
+  color: var(--cl-muted);
+}
+
+/* Inspector: Retail Price Control & Rathaus Politics Panel */
+.insp-retail-panel,
+.insp-politics-panel {
+  margin-top: 8px;
+  padding: 10px;
+  background: var(--cl-ink-2);
+  border: 1px solid var(--cl-line);
+  border-radius: var(--cl-r);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.insp-retail-title {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--cl-gold);
+}
+.insp-price-btns {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.insp-price-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 7px 6px;
+  background: var(--cl-ink-3);
+  color: var(--cl-paper-2);
+  border: 2px solid var(--cl-line);
+  border-radius: var(--cl-r);
+  box-shadow: 0 2px 0 var(--cl-edge);
+  cursor: pointer;
+}
+.insp-price-btn strong { font-size: 12px; color: var(--cl-paper); }
+.insp-price-btn span { font-size: 11px; color: var(--cl-muted); }
+.insp-price-btn.active {
+  border-color: var(--cl-gold);
+  background: #274438;
+}
+.insp-price-btn.active.expensive {
+  border-color: var(--cl-red);
+  background: #3a1f1c;
+}
+.insp-price-btn.active.cheap {
+  border-color: var(--cl-ok);
+  background: #1d3c28;
+}
+.insp-retail-hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--cl-paper-2);
+}
+.insp-politics-open {
+  padding: 7px 10px;
+  background: var(--cl-ink-3);
+  color: var(--cl-gold);
+  border: 1px solid var(--cl-gold-deep);
+  border-radius: var(--cl-r);
+  box-shadow: 0 2px 0 var(--cl-edge);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+@media (max-width: 760px) {
+  #family-dir.family-dir {
+    top: calc(env(safe-area-inset-top) + 56px);
+    left: 8px;
+    right: 8px;
+    width: auto;
+    bottom: calc(env(safe-area-inset-bottom) + 74px);
+    padding: 10px;
+    gap: 8px;
+  }
+  .fd-head h2 { font-size: 16px; }
+  .fd-count-pill { font-size: 11px; padding: 3px 6px; }
+}
+
+/* 0.204 · Pitbike Virtual Joystick (Lenken + Vor/Zurück-Lehnen / Rider Weight) */
+.pb-joy-pad {
+  position: relative;
+  width: 116px;
+  height: 116px;
+  border-radius: 50%;
+  background: var(--cl-ink);
+  border: 2px solid var(--cl-gold);
+  box-shadow: inset 0 0 0 2px rgba(243, 233, 210, 0.08), 0 4px 0 var(--cl-edge);
+  touch-action: none;
+  user-select: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: grab;
+}
+.pb-joy-pad.on {
+  border-color: var(--cl-red);
+  cursor: grabbing;
+}
+.pb-joy-pad::before,
+.pb-joy-pad::after {
+  content: "";
+  position: absolute;
+  background: rgba(243, 233, 210, 0.14);
+  pointer-events: none;
+}
+.pb-joy-pad::before { width: 1px; height: 74%; }
+.pb-joy-pad::after { height: 1px; width: 74%; }
+.pb-joy-knob {
+  position: relative;
+  z-index: 2;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background: var(--cl-red);
+  border: 2px solid var(--cl-paper);
+  box-shadow: 0 3px 0 var(--cl-red-deep), 0 6px 14px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+  will-change: transform;
+}
+.pb-joy-hint {
+  position: absolute;
+  font: 800 9px/1 var(--cl-text);
+  letter-spacing: 0.06em;
+  color: var(--cl-muted);
+  pointer-events: none;
+  text-transform: uppercase;
+}
+.pb-joy-up { top: 7px; }
+.pb-joy-dn { bottom: 7px; }
+.pb-joy-lt { left: 8px; }
+.pb-joy-rt { right: 8px; }

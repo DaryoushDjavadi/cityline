@@ -696,6 +696,8 @@ const CATALOG: Record<string, { height: number; parts: Part[] }> = {
   tierpark: { height: 15.5, parts: tierparkParts() },
   logistics: { height: 5.4, parts: logisticsDepotParts() },
   construction: { height: 6.4, parts: constructionCompanyParts() },
+  supermarket: { height: 4.4, parts: supermarketParts() },
+  gasStation: { height: 4.2, parts: gasStationParts() },
   tierparkSmall: { height: 5.2, parts: tierparkParts() },
   cottage: {
     height: 5.8,
@@ -2313,9 +2315,115 @@ export function modelForService(kind: number): { key: string; height: number } |
   if (kind === ServiceKind.Tierpark) return { key: "tierpark", height: CATALOG.tierpark.height };
   if (kind === ServiceKind.Logistics) return { key: "logistics", height: CATALOG.logistics.height };
   if (kind === ServiceKind.Construction) return { key: "construction", height: CATALOG.construction.height };
+  if (kind === ServiceKind.Supermarket) return { key: "supermarket", height: CATALOG.supermarket.height };
+  if (kind === ServiceKind.GasStation) return { key: "gasStation", height: CATALOG.gasStation.height };
   return null;
 }
 
+
+/** 0.204: Supermarkt — moderner Nahversorger mit gestreifter Markise, Einkaufswagen-Box, Parkstreifen & Dachschild. */
+function supermarketParts(): Part[] {
+  const cream = 0xf3e9d2;
+  const darkGreen = 0x213f33;
+  const red = 0xd9452c;
+  const glass = 0x8cc2d8;
+  const asphalt = 0x4b5154;
+  const parts: Part[] = [
+    // Concrete & parking apron
+    box(0, 0.11, 0, 9.4, 0.22, 9.2, 0x9b9589),
+    box(0, 0.23, 2.55, 8.6, 0.04, 3.6, asphalt),
+    // Parking bay white stripes
+    box(-3.2, 0.26, 2.8, 0.1, 0.02, 2.5, 0xeee8d8),
+    box(-1.6, 0.26, 2.8, 0.1, 0.02, 2.5, 0xeee8d8),
+    box(0.0, 0.26, 2.8, 0.1, 0.02, 2.5, 0xeee8d8),
+    box(1.6, 0.26, 2.8, 0.1, 0.02, 2.5, 0xeee8d8),
+    // Main market hall (rear)
+    box(-0.3, 1.75, -1.55, 7.6, 3.0, 4.4, cream),
+    // Dark green base plinth & roofline fascia
+    box(-0.3, 0.4, -1.55, 7.72, 0.34, 4.52, darkGreen),
+    box(-0.3, 3.32, -1.55, 7.82, 0.36, 4.62, darkGreen),
+    box(-0.3, 3.56, -1.55, 7.5, 0.14, 4.3, 0x6f7572),
+    // Large storefront glass windows & sliding entrance
+    box(-2.45, 1.55, 0.67, 2.1, 1.8, 0.08, glass),
+    box(1.85, 1.55, 0.67, 2.1, 1.8, 0.08, glass),
+    box(-0.3, 1.35, 0.68, 1.6, 2.0, 0.1, 0x6ca9c4),
+    box(-0.3, 1.35, 0.72, 0.08, 2.0, 0.06, darkGreen),
+    // Striped red & cream awning (Markise)
+    ...Array.from({ length: 8 }, (_, i): Part =>
+      box(-3.1 + i * 0.8, 2.68, 1.15, 0.78, 0.14, 1.05, i % 2 === 0 ? red : cream),
+    ),
+    // Roofline sign board (MARKT)
+    box(-0.3, 3.92, 0.52, 4.4, 0.76, 0.24, darkGreen),
+    box(-0.3, 3.92, 0.65, 4.0, 0.52, 0.06, red),
+    box(-0.3, 3.92, 0.69, 3.2, 0.22, 0.05, 0xf2b33d),
+    // Shopping cart corral (Einkaufswagen-Box) on right front
+    box(3.35, 0.75, 2.25, 1.55, 0.08, 1.9, 0x8fa7b3),
+    box(2.62, 0.72, 1.35, 0.08, 1.0, 0.08, 0x5c686e),
+    box(4.08, 0.72, 1.35, 0.08, 1.0, 0.08, 0x5c686e),
+    box(2.62, 0.72, 3.15, 0.08, 1.0, 0.08, 0x5c686e),
+    box(4.08, 0.72, 3.15, 0.08, 1.0, 0.08, 0x5c686e),
+    box(3.35, 1.24, 2.25, 1.62, 0.1, 1.98, 0x3b6c88),
+    // Mini shopping carts inside corral
+    box(3.1, 0.56, 2.0, 0.36, 0.38, 0.62, 0xcbd4d8),
+    box(3.6, 0.56, 2.3, 0.36, 0.38, 0.62, 0xcbd4d8),
+    // Side planters / bushes
+    box(-4.1, 0.48, 0.9, 0.7, 0.44, 0.7, 0x6f5946),
+    { shape: "sphere", x: -4.1, y: 0.92, z: 0.9, sx: 0.52, sy: 0.46, sz: 0.52, color: 0x457d4b },
+    // Rooftop AC unit
+    box(-2.4, 3.8, -2.2, 1.1, 0.46, 0.95, 0xb8b2a5),
+  ];
+  return parts;
+}
+
+/** 0.204: Tankstelle — Überdachung, zwei Zapfsäulen-Inseln, Preistafel-Totem & kleiner Shop. */
+function gasStationParts(): Part[] {
+  const asphalt = 0x3e4447;
+  const cream = 0xf1e7d2;
+  const red = 0xe2452b;
+  const gold = 0xf2b33d;
+  const dark = 0x1e2e28;
+  const glass = 0x8cc2d8;
+  const parts: Part[] = [
+    // Asphalt forecourt pad
+    box(0, 0.11, 0, 9.4, 0.22, 9.2, 0x7b7870),
+    box(0, 0.23, 0.3, 8.8, 0.05, 8.2, asphalt),
+    // Yellow drive-through guide stripes
+    box(-3.6, 0.26, 0.6, 0.14, 0.02, 5.2, gold),
+    box(3.6, 0.26, 0.6, 0.14, 0.02, 5.2, gold),
+    // Small convenience shop (rear)
+    box(-0.6, 1.45, -2.75, 5.8, 2.4, 2.6, cream),
+    box(-0.6, 2.74, -2.75, 6.0, 0.28, 2.8, dark),
+    box(-0.6, 2.9, -2.75, 6.05, 0.12, 2.84, red),
+    box(-1.6, 1.35, -1.43, 2.4, 1.45, 0.08, glass),
+    box(0.85, 1.2, -1.43, 1.0, 1.75, 0.08, 0x5c9ab5),
+    // Cantilevered canopy (Überdachung) over fuel islands
+    box(-0.4, 3.45, 1.15, 6.8, 0.34, 4.3, cream),
+    box(-0.4, 3.66, 1.15, 6.92, 0.16, 4.42, red),
+    box(-0.4, 3.32, 1.15, 6.88, 0.1, 4.36, gold),
+    // Steel support pillars
+    box(-2.1, 1.82, 1.15, 0.34, 3.15, 0.34, dark),
+    box(1.3, 1.82, 1.15, 0.34, 3.15, 0.34, dark),
+    // Pump island 1 (left)
+    box(-2.1, 0.36, 1.15, 0.95, 0.24, 2.5, 0xb5afa3),
+    box(-2.1, 1.05, 0.45, 0.56, 1.18, 0.44, red),
+    box(-2.1, 1.22, 0.45, 0.44, 0.36, 0.47, cream),
+    box(-2.1, 1.05, 1.85, 0.56, 1.18, 0.44, red),
+    box(-2.1, 1.22, 1.85, 0.44, 0.36, 0.47, cream),
+    // Pump island 2 (right)
+    box(1.3, 0.36, 1.15, 0.95, 0.24, 2.5, 0xb5afa3),
+    box(1.3, 1.05, 0.45, 0.56, 1.18, 0.44, red),
+    box(1.3, 1.22, 0.45, 0.44, 0.36, 0.47, cream),
+    box(1.3, 1.05, 1.85, 0.56, 1.18, 0.44, red),
+    box(1.3, 1.22, 1.85, 0.44, 0.36, 0.47, cream),
+    // Roadside price totem (Preistafel) on front-right
+    box(3.85, 2.25, 3.3, 1.05, 4.1, 0.34, dark),
+    box(3.85, 3.85, 3.49, 0.92, 0.65, 0.05, red),
+    box(3.85, 3.05, 3.49, 0.86, 0.42, 0.05, gold),
+    box(3.85, 2.45, 3.49, 0.86, 0.42, 0.05, 0xf3e9d2),
+    box(3.85, 1.85, 3.49, 0.86, 0.42, 0.05, 0x5cbf6e),
+  ];
+  return parts;
+}
 
 /** 0.178: Baufirma — Büro-/Werkstattgebäude mit Satteldach, überdachtes Materiallager, Baukran, Bauzaun, Mulde & Bagger. */
 function constructionCompanyParts(): Part[] {

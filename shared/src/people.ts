@@ -7,6 +7,7 @@ import { isBeach, waterDir } from "./terrain.ts";
 import { hubJobs, isHub, logisticsPartner } from "./trade.ts";
 import { bindTourismPeople } from "./tourism.ts";
 import { RAIL_HAPPY_BONUS, railRelief } from "./monorail.ts";
+import { retailMoodDelta } from "./politics.ts";
 import { POST_SLOTS, POWER_BIT, ServiceKind, WATER_BIT, Zone, type CityState } from "./types.ts";
 
 export const BEACH_HAPPINESS_RADIUS = 5;
@@ -474,7 +475,8 @@ export function houseHappiness(city: CityState, home: number): { score: number; 
   const meals = city.food > 0 ? 0.12 : 0.04;
   const rail = railRelief(city, home) ? RAIL_HAPPY_BONUS : 0;
   const upgradeMood = houseUpgradeMoodBonus(city, home);
-  const score = Math.max(0, Math.min(1, 0.28 + utility + park + clinic + meals + rail + (beach ? 0.38 : 0) + upgradeMood + moodBonus(city, home)));
+  const retailMood = retailMoodDelta(city, home);
+  const score = Math.max(0, Math.min(1, 0.28 + utility + park + clinic + meals + rail + (beach ? 0.38 : 0) + upgradeMood + retailMood + moodBonus(city, home)));
   const label = beach ? "Strandglück" : score >= HAPPY_SMILE ? "sehr glücklich" : score >= 0.55 ? "zufrieden" : "unzufrieden";
   return { score, beach, tax: beach ? 0.42 : 0, label };
 }
