@@ -70,6 +70,10 @@
       #splash .splash-bar i{position:absolute;top:0;bottom:0;left:0;width:34%;background:linear-gradient(180deg,#f7c65a 0 45%,var(--cl-gold) 45% 100%);border-right:2px solid var(--cl-red);animation:splash-run 1.5s cubic-bezier(.55,.1,.35,1) infinite}
       @keyframes splash-run{0%{transform:translateX(-105%)}100%{transform:translateX(300%)}}
       #splash .splash-foot{font:700 10px/1 var(--cl-text);letter-spacing:.22em;text-transform:uppercase;color:var(--cl-paper-2);opacity:.75;padding-left:.22em}
+      #splash.is-failed .splash-bar{display:none}
+      #splash.is-failed .splash-wheel *{animation:none}
+      #splash.is-failed .splash-foot{font:500 14px/1.4 var(--cl-text);letter-spacing:0;text-transform:none;opacity:1;padding-left:0}
+      #splash .splash-retry{min-height:44px;padding:0 22px;border:0;border-radius:var(--cl-r);background:var(--cl-gold);color:var(--cl-ink);font:700 16px/1 var(--cl-text);box-shadow:var(--cl-ledge) var(--cl-gold-deep);cursor:pointer}
       @media (max-height:560px){#splash .splash-wheel{width:64px;height:72px}#splash .splash-ticket{padding:14px 18px 12px;gap:7px}}
       @media (prefers-reduced-motion:reduce){#splash .splash-bar i,#splash .splash-wheel *,#poster *{animation:none!important}#splash .splash-bar i{width:60%}#poster .p-night{opacity:.3}#poster .p-win1,#poster .p-win2,#poster .p-stars{opacity:.7}#splash{transition:none}}
     </style>

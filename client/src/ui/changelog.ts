@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.212.0",
+    at: "26. Dez 2026, 15:30 Uhr",
+    title: "Startfehler-Screen, echte Schnee-Physik & WaveSystem-Tube",
+    items: [
+      "Startfehler-Anzeige (PR #178): klare Meldung mit „Neu laden“-Button statt endlosem Ladebildschirm.",
+      "Echte Schnee- & Beschneiungs-Physik: Snowboard bremst ohne Schnee bis zum Stillstand, Tal-Schneekanonen erzeugen sichtbare Schneedecke.",
+      "Schwarzwald-Schneestangen mit rot-weißen 25-cm-Bändern, 1m/2m-Schildern & sichtbarer Schneehöhe entlang der Pisten.",
+      "High-Res WaveSystem-Welle (148×54): 4 Sektionen (Weißwasser, tiefe hohle Tube zum Durchfahren, steile Wand, flache Schulter) & Tube-Spit.",
+    ],
+  },
+  {
     version: "0.211.2",
     at: "26. Dez 2026, 15:01 Uhr",
     title: "Echte Alpengipfel, Baumgrenze & Performance-Schub",

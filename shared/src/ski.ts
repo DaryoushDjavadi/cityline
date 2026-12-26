@@ -89,8 +89,12 @@ export function isSnowCannonActive(city: CityState, cell: number): boolean {
   const mode = snowCannonMode(city, cell);
   if (mode === "off") return false;
   if (mode === "on") return true;
-  // Auto mode activates whenever global snow depth is below 78%
-  return citySnowDepth(city) < 78;
+  // Auto mode activates whenever global snow depth is below 78% OR the cannon sits near/below the snowline (valley snowmaking!)
+  if (citySnowDepth(city) < 78) return true;
+  const { x, y: cy } = cellCoords(city, cell);
+  const spot = cellToWorld(city, x, cy);
+  const elev = sampleLiveTerrainHeight(city, spot.x, spot.z);
+  return elev < snowLineForBiome(city.gen?.biome) + 3.0;
 }
 
 export function countActiveSnowCannons(city: CityState): number {
@@ -103,34 +107,89 @@ export function countActiveSnowCannons(city: CityState): number {
   return active;
 }
 
-/**
- * Local snow depth (0–100) at a world coordinate, accounting for elevation above the snow line
- * and nearby active snow cannons boosting piste coverage.
- */
-export function localSnowDepthAt(city: CityState, worldX: number, worldZ: number, worldY?: number): number {
-  const y = worldY ?? sampleLiveTerrainHeight(city, worldX, worldZ);
-  const base = citySnowDepth(city);
-  const line = snowLineForBiome(city.gen?.biome);
-  const elevBonus = y >= line ? Math.min(24, (y - line) * 7.5) : -Math.min(100, (line - y) * 42);
+/** Compact signature of all active snow cannons (positions + orientation) so terrain & poles refresh immediately. */
+export function activeSnowCannonSignature(city: CityState): string {
+  const parts: string[] = [];
+  for (let i = 0; i < city.services.length; i += 1) {
+    if (city.services[i] === ServiceKind.SnowCannon && isSnowCannonActive(city, i)) {
+      parts.push(i + ":" + (cityBuildingRot(city, i) ?? 0));
+    }
+  }
+  return parts.join(",");
+}
 
-  let cannonBoost = 0;
-  const r2Max = SNOW_CANNON_RADIUS_WORLD * SNOW_CANNON_RADIUS_WORLD;
+/**
+ * Artificial snow depth in meters (0..1.75 m) contributed by active SnowCannons at a world coordinate.
+ * Each active cannon throws a directional snow blanket along its spray cone plus a strong core around the base,
+ * allowing ski resorts to maintain a real rideable snow piste even in the green valley below the natural snowline.
+ */
+export function snowCannonBoostMetersAt(city: CityState, worldX: number, worldZ: number): number {
+  let boost = 0;
+  const rMax = SNOW_CANNON_RADIUS_WORLD;
+  const r2Max = rMax * rMax;
   for (let i = 0; i < city.services.length; i += 1) {
     if (city.services[i] !== ServiceKind.SnowCannon) continue;
     if (!isSnowCannonActive(city, i)) continue;
     const { x, y: cy } = cellCoords(city, i);
     const spot = cellToWorld(city, x, cy);
-    const dx = worldX - spot.x;
-    const dz = worldZ - spot.z;
+    const rot = cityBuildingRot(city, i);
+    const yaw = rot !== null ? cityRotYaw(rot) : 0;
+    // Shift spray center ~4.5m forward along the cannon barrel so it blankets the piste ahead of the gun
+    const aimX = spot.x + Math.sin(yaw) * 4.5;
+    const aimZ = spot.z + Math.cos(yaw) * 4.5;
+    const dx = worldX - aimX;
+    const dz = worldZ - aimZ;
     const d2 = dx * dx + dz * dz;
     if (d2 >= r2Max) continue;
-    const falloff = 1 - Math.sqrt(d2) / SNOW_CANNON_RADIUS_WORLD;
-    cannonBoost = Math.max(cannonBoost, falloff * 42);
+    const dist = Math.sqrt(d2);
+    const falloff = Math.pow(Math.max(0, 1 - dist / rMax), 1.35);
+    boost += falloff * 1.45;
+  }
+  return Math.min(1.75, boost);
+}
+
+/**
+ * Unified local snow depth in meters (0..2.5 m) at a world coordinate:
+ * 1) Natural snow: 0 m well below snowLineForBiome(biome), rising smoothly to ~1.8-2.3 m on high alpine peaks.
+ * 2) Artificial snow: active SnowCannons add up to +1.45-1.75 m across their spray cone, even in the valley!
+ */
+export function localSnowDepthMeters(city: CityState, worldX: number, worldZ: number, worldY?: number): number {
+  const y = worldY ?? sampleLiveTerrainHeight(city, worldX, worldZ);
+  const baseFactor = citySnowDepth(city) / 100;
+  const line = snowLineForBiome(city.gen?.biome);
+
+  let naturalMeters = 0;
+  if (y > line - 0.5 && baseFactor > 0.04) {
+    const above = Math.max(0, y - (line - 0.5));
+    const elevT = Math.min(1, above / 24);
+    const curved = Math.pow(elevT, 0.82);
+    naturalMeters = curved * (0.65 + 1.65 * baseFactor);
   }
 
-  // If a snow cannon is blasting locally, it can even maintain a white piste slightly below the natural snow line!
-  const effective = base + elevBonus + cannonBoost;
-  return Math.max(0, Math.min(100, effective));
+  const cannonMeters = snowCannonBoostMetersAt(city, worldX, worldZ);
+  return Math.max(0, Math.min(2.5, naturalMeters + cannonMeters));
+}
+
+/**
+ * Local snow depth in cm (0..250) at a world coordinate, accounting for elevation above the snow line
+ * and nearby active snow cannons boosting piste coverage.
+ */
+export function localSnowDepthAt(city: CityState, worldX: number, worldZ: number, worldY?: number): number {
+  return localSnowDepthMeters(city, worldX, worldZ, worldY) * 100;
+}
+
+/** Gentle visual snow mound thickening (0..0.34 m) where snow cannons visibly raise the snow blanket. */
+export function snowVisualLiftAt(city: CityState, worldX: number, worldZ: number): number {
+  const cannonM = snowCannonBoostMetersAt(city, worldX, worldZ);
+  if (cannonM <= 0.02) return 0;
+  return Math.min(0.34, cannonM * 0.24);
+}
+
+/** Format snow depth cleanly in German ("0 cm", "45 cm", "1,35 m"). */
+export function formatSnowDepth(meters: number): string {
+  if (!Number.isFinite(meters) || meters < 0.025) return "0 cm";
+  if (meters < 1.0) return String(Math.round(meters * 100)) + " cm";
+  return meters.toFixed(2).replace(".", ",") + " m";
 }
 
 /**

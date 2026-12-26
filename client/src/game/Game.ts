@@ -91,7 +91,9 @@ import {
   adjacentToOcean,
   citySnowDepth,
   isSkiEntryService,
+  formatSnowDepth,
   isSnowCannonActive,
+  localSnowDepthMeters,
   snowCannonBudgetForMode,
   snowCannonMode,
   snowCannonModeLabel,
@@ -6858,7 +6860,10 @@ export class Game {
     if (this.city.services[index] === ServiceKind.SnowCannon) {
       const mode = snowCannonMode(this.city, index);
       const active = isSnowCannonActive(this.city, index);
-      const snowCm = Math.round(citySnowDepth(this.city));
+      const cc = cellCoords(this.city, index);
+      const cw = cellToWorld(this.city, cc.x, cc.y);
+      const localSnowM = localSnowDepthMeters(this.city, cw.x, cw.z);
+      const snowCm = Math.round(localSnowM * 100);
       this.hud.showInspect({
         kind: "field",
         kicker: "Skigebiet · Schneeanlage",
@@ -6867,7 +6872,7 @@ export class Game {
           { icon: "bolt", label: "Strom", value: powered ? "Netz" : "Berg-Aggregat", tone: "good" },
           { icon: "drop", label: "Wasser", value: watered ? "Netz" : "Berg-Tank", tone: "good" },
           { icon: "home", label: "Modus", value: snowCannonModeLabel(mode), tone: active ? "good" : undefined },
-          { icon: "work", label: "Schneehöhe", value: String(snowCm) + " cm", tone: snowCm >= 50 ? "good" : "bad" },
+          { icon: "work", label: "Schnee hier", value: formatSnowDepth(localSnowM), tone: localSnowM >= 0.35 ? "good" : "bad" },
         ],
         families: [],
         hires: [],

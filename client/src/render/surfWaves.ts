@@ -22,15 +22,15 @@ import { softDotTexture } from "./softDot.ts";
 /** Visible water surface Y matching Cityline's sea plane without z-fighting. */
 export const SURF_WATER_Y = 0.14;
 
-/** Number of pre-allocated wave mesh slots (zero geometry churn per frame). */
+/** High-res WaveSystem pre-allocated wave mesh slots (zero geometry churn per frame). */
 const WAVE_SLOTS = 3;
-const SEG_ALONG = 64;
-const SEG_CROSS = 24;
-const SPRAY_COUNT = 136;
+export const SEG_ALONG = 148;
+export const SEG_CROSS = 54;
+const SPRAY_COUNT = 180;
 
 /** Local cross-section depth span of a single wave ribbon (front trough to back). */
-const WAVE_CROSS_MIN = -8.5;
-const WAVE_CROSS_MAX = 11.5;
+const WAVE_CROSS_MIN = -9.5;
+const WAVE_CROSS_MAX = 12.0;
 const WAVE_CROSS_SPAN = WAVE_CROSS_MAX - WAVE_CROSS_MIN;
 
 export interface SurfBreakSpot {
@@ -88,6 +88,10 @@ export interface SurfSurfaceSample {
   foam: number;
   /** True when inside the high-energy curling pocket right ahead of the breaking lip. */
   inPocket: boolean;
+  /** True when riding directly inside the open hollow Tube / Barrel underneath the arched curling lip! */
+  inTube: boolean;
+  /** World Y height of the overhanging barrel roof directly above the surfer (0 if not under lip). */
+  tubeCeilingY: number;
   /** True when on a rideable open green wave face. */
   onFace: boolean;
   /** Local curling lip intensity (0..1). */
@@ -106,10 +110,6 @@ export interface SurfSurfaceSample {
   relDepth: number;
 }
 
-function clamp(v: number, lo: number, hi: number): number {
-  return v < lo ? lo : v > hi ? hi : v;
-}
-
 function clamp01(t: number): number {
   return t < 0 ? 0 : t > 1 ? 1 : t;
 }
@@ -123,120 +123,172 @@ function smoothstep(t: number): number {
   return c * c * (3 - 2 * c);
 }
 
-/**
- * KSPS / WaveSystem-inspired open surfable face cross-section.
- * s in [0..1] runs from front trough (0, shore-side) up the steep green face to the crest (~0.42)
- * and smoothly down the offshore back (1.0).
- */
+/** Catmull-Rom cubic interpolation for silky-smooth, zero-facet WaveSystem spline profiles. */
+function catmullRom(p0: number, p1: number, p2: number, p3: number, t: number): number {
+  const t2 = t * t;
+  const t3 = t2 * t;
+  return 0.5 * (
+    (2 * p1) +
+    (-p0 + p2) * t +
+    (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 +
+    (-p0 + 3 * p1 - 3 * p2 + p3) * t3
+  );
+}
+
+/** Evaluate a spline keyframe table [s, y, z, lip] with Catmull-Rom smoothing. */
+function evalSplineProfile(
+  keys: readonly [number, number, number, number][],
+  s: number,
+): { y: number; z: number; lip: number } {
+  const t = clamp01(s);
+  let i = 0;
+  while (i < keys.length - 2 && t > keys[i + 1]![0]) i += 1;
+  const k0 = keys[Math.max(0, i - 1)]!;
+  const k1 = keys[i]!;
+  const k2 = keys[i + 1]!;
+  const k3 = keys[Math.min(keys.length - 1, i + 2)]!;
+  const u = clamp01((t - k1[0]) / Math.max(1e-6, k2[0] - k1[0]));
+  return {
+    y: Math.max(0, catmullRom(k0[1], k1[1], k2[1], k3[1], u)),
+    z: catmullRom(k0[2], k1[2], k2[2], k3[2], u),
+    lip: clamp01(catmullRom(k0[3], k1[3], k2[3], k3[3], u)),
+  };
+}
+
+/** WaveSystem open surfable face cross-section (steep concave glassy green wall). */
 export function crossOpenProfile(s: number): { y: number; z: number } {
   const t = clamp01(s);
   const z = WAVE_CROSS_MIN + t * WAVE_CROSS_SPAN;
   if (t < 0.08) {
-    return { y: 0.02 * (t / 0.08), z };
+    return { y: 0.015 * (t / 0.08), z };
   }
-  if (t < 0.46) {
-    // Rising concave green face
-    const u = (t - 0.08) / 0.38;
-    const rise = Math.pow(u, 1.55);
-    return { y: 0.02 + 0.98 * rise, z };
+  if (t < 0.48) {
+    const u = (t - 0.08) / 0.40;
+    const rise = Math.pow(u, 1.65);
+    return { y: 0.015 + 0.985 * rise, z };
   }
-  // Smooth tapering offshore back
-  const u = (t - 0.46) / 0.54;
+  const u = (t - 0.48) / 0.52;
   const back = Math.cos(u * Math.PI * 0.5);
   return { y: Math.max(0, back * back), z };
 }
 
-/**
- * KSPS / WaveSystem-inspired curling lip / barrel cross-section.
- * Folds z forward (toward the shore/trough) right over the crest so the lip visibly curls!
- */
-export function crossBarrelProfile(s: number): { y: number; z: number; lip: number } {
+/** WaveSystem mellow rolling shoulder cross-section (ahead of the pocket). */
+export function crossShoulderProfile(s: number): { y: number; z: number } {
   const t = clamp01(s);
-  // Keyframes: [s, normalizedY, localZOffsetFromBase, lipHighlight]
-  const keys: readonly [number, number, number, number][] = [
-    [0.0, 0.0, -8.5, 0.0],
-    [0.12, 0.04, -5.8, 0.0],
-    [0.24, 0.24, -3.4, 0.04],
-    [0.35, 0.68, -1.65, 0.18],
-    [0.44, 1.02, -0.65, 0.62],
-    [0.50, 1.14, -1.35, 0.96], // Steep Mundaka-style overhanging curling crest!
-    [0.56, 1.04, -2.55, 1.0],  // Lip pitching cleanly forward over hollow pocket
-    [0.62, 0.80, -2.25, 0.82], // Plunging lip tip above the trough
-    [0.68, 0.66, -0.25, 0.28],
-    [0.78, 0.42, 3.2, 0.06],
-    [0.90, 0.14, 7.4, 0.0],
-    [1.0, 0.0, 11.5, 0.0],
-  ];
-  let i = 0;
-  while (i < keys.length - 2 && t > keys[i + 1]![0]) i += 1;
-  const a = keys[i]!;
-  const b = keys[i + 1]!;
-  const u = smoothstep((t - a[0]) / Math.max(1e-6, b[0] - a[0]));
-  return {
-    y: lerp(a[1], b[1], u),
-    z: lerp(a[2], b[2], u),
-    lip: lerp(a[3], b[3], u),
-  };
+  const z = WAVE_CROSS_MIN + t * WAVE_CROSS_SPAN;
+  const bell = Math.sin(Math.PI * Math.pow(clamp01((t - 0.05) / 0.88), 0.92));
+  return { y: Math.max(0, bell * bell) * 0.56, z };
+}
+
+/** WaveSystem turbulent broken whitewater / reform cross-section (behind the peel point). */
+export function crossBrokenProfile(s: number): { y: number; z: number } {
+  const t = clamp01(s);
+  const z = WAVE_CROSS_MIN + t * WAVE_CROSS_SPAN;
+  const bore = Math.exp(-Math.pow((t - 0.34) / 0.19, 2)) * 0.54;
+  const wash = Math.exp(-Math.pow((t - 0.18) / 0.15, 2)) * 0.18;
+  const back = t > 0.45 ? Math.pow(Math.cos(((t - 0.45) / 0.55) * Math.PI * 0.5), 2) * 0.24 : 0;
+  return { y: Math.max(0, bore + wash + back), z };
 }
 
 /**
- * Evaluate a single wave's local height, curl displacement, foam, and pocket factor
- * at lateral coordinate `along` and cross-section parameter `s` (0..1).
+ * Authentic WaveSystem C-shaped hollow Tube / Barrel cross-section (non-self-intersecting).
+ * Deep concave inner barrel wall (z = +0.92) + arched translucent roof + thick pitching lip (z = -4.35).
  */
+const BARREL_KEYS: readonly [number, number, number, number][] = [
+  [0.00, 0.00, -9.50, 0.00],
+  [0.10, 0.03, -6.20, 0.00],
+  [0.18, 0.09, -3.50, 0.00],
+  [0.24, 0.18, -1.60, 0.02],
+  [0.30, 0.36,  0.25, 0.04],
+  [0.36, 0.60,  0.92, 0.08], // Deepest concave back wall of the hollow Tube
+  [0.42, 0.86,  0.42, 0.18], // Upper concave inner wall curving up into the roof
+  [0.48, 1.05, -1.25, 0.48], // High arched Tube ceiling directly above surfer
+  [0.53, 1.06, -3.05, 0.84], // Thick pitching lip roof throwing forward
+  [0.57, 0.92, -4.15, 1.00], // Overhanging curling lip pitching far over the trough
+  [0.60, 0.72, -4.35, 0.94], // Plunging lip tip (leaves roomy ~2.8-3.6m tall open barrel mouth!)
+  [0.64, 1.04, -3.55, 0.78], // Outer top curve of the thick pitching lip
+  [0.69, 1.22, -1.45, 0.42], // Outer crest crown strictly above inner ceiling
+  [0.76, 0.96,  1.45, 0.12], // Upper offshore back
+  [0.85, 0.48,  5.40, 0.02], // Mid offshore back
+  [0.93, 0.14,  9.00, 0.00], // Lower offshore back
+  [1.00, 0.00, 12.00, 0.00],
+];
+
+export function crossBarrelProfile(s: number): { y: number; z: number; lip: number } {
+  return evalSplineProfile(BARREL_KEYS, s);
+}
+
+/** Compute the 4 WaveSystem section weights at signed peel distance distPeel. */
+export function waveSectionWeights(
+  distPeel: number,
+  envelope: number,
+  zoneLength: number,
+): { broken: number; barrel: number; open: number; shoulder: number } {
+  const broken = smoothstep((-distPeel - 1.2) / 4.8);
+  const barrelRise = smoothstep((distPeel + 4.2) / 3.2);
+  const barrelFall = 1 - smoothstep((distPeel - 5.2) / 6.2);
+  const barrel = clamp01(barrelRise * barrelFall * (1 - broken * 0.85) * clamp01(envelope * 1.18));
+  const shoulder = smoothstep((distPeel - 13.5) / Math.max(12, zoneLength * 0.28));
+  const open = clamp01(1 - broken - barrel - shoulder);
+  const sum = Math.max(1e-5, broken + barrel + open + shoulder);
+  return {
+    broken: broken / sum,
+    barrel: barrel / sum,
+    open: open / sum,
+    shoulder: shoulder / sum,
+  };
+}
+
 function evalWaveCrossVertex(
   wave: SurfWaveInstance,
   zoneLength: number,
   peelDir: 1 | -1,
   along: number,
   s: number,
-): { y: number; localDepth: number; foam: number; lip: number; pocket: number } {
+): { y: number; localDepth: number; foam: number; lip: number; pocket: number; tubeInner: number } {
   const halfLen = zoneLength * 0.5;
-  // Taper ends cleanly into flat ocean
-  const endFade = 1 - smoothstep((Math.abs(along) - halfLen * 0.76) / Math.max(1, halfLen * 0.24));
+  const endFade = 1 - smoothstep((Math.abs(along) - halfLen * 0.78) / Math.max(1, halfLen * 0.22));
   const amp = wave.peakHeight * wave.envelope * endFade;
   if (amp <= 0.01) {
-    return { y: 0, localDepth: WAVE_CROSS_MIN + s * WAVE_CROSS_SPAN, foam: 0, lip: 0, pocket: 0 };
+    return { y: 0, localDepth: WAVE_CROSS_MIN + s * WAVE_CROSS_SPAN, foam: 0, lip: 0, pocket: 0, tubeInner: 0 };
   }
 
-  // Signed distance along coast from breaking peel point:
-  // distPeel < 0 => broken whitewater section; ~0 => curling lip/pocket; > 0 => clean open shoulder
   const distPeel = (along - wave.peelAlong) * peelDir;
+  const w = waveSectionWeights(distPeel, wave.envelope, zoneLength);
 
   const open = crossOpenProfile(s);
   const barrel = crossBarrelProfile(s);
+  const broken = crossBrokenProfile(s);
+  const shoulder = crossShoulderProfile(s);
 
-  // Barrel curl strongest right around distPeel in [-3.5 .. +4.5]
-  const barrelWeight = Math.exp(-Math.pow((distPeel - 0.5) / 4.2, 2)) * clamp01(wave.envelope * 1.15);
+  let hNorm =
+    open.y * w.open +
+    barrel.y * w.barrel +
+    broken.y * w.broken +
+    shoulder.y * w.shoulder;
+  let zCross =
+    open.z * w.open +
+    barrel.z * w.barrel +
+    broken.z * w.broken +
+    shoulder.z * w.shoulder;
 
-  // Broken whitewater bore behind the peel point
-  const brokenMask = smoothstep((-distPeel - 0.6) / 4.5);
-  // Shoulder gradually mellows further away from the pocket
-  const shoulderScale = distPeel > 4 ? clamp(1 - (distPeel - 4) / (zoneLength * 0.85), 0.34, 1) : 1;
-
-  // Height & cross-section Z blend
-  let hNorm = lerp(open.y, barrel.y, barrelWeight) * shoulderScale;
-  let zCross = lerp(open.z, barrel.z, barrelWeight);
-
-  // In the broken whitewater section, the crest collapses into a churning foaming bore
-  if (brokenMask > 0.01) {
-    const boreProfile = Math.exp(-Math.pow((s - 0.38) / 0.24, 2));
-    const chop = 0.08 * Math.sin(along * 0.75 + s * 14 + wave.progress * 26);
-    const brokenH = (0.48 * boreProfile + Math.max(0, chop) * boreProfile);
-    hNorm = lerp(hNorm, brokenH, brokenMask * 0.85);
-    zCross = lerp(zCross, open.z - 0.45 * boreProfile, brokenMask * 0.85);
+  if (w.broken > 0.02) {
+    const chop = 0.065 * Math.sin(along * 0.75 + s * 16 + wave.progress * 28);
+    hNorm = Math.max(0, hNorm + chop * w.broken);
   }
 
-  // Near the very end of the wave lifecycle (wash onto beach), soften into whitewater wash
-  const washMask = smoothstep((wave.progress - 0.80) / 0.20);
-  const foam = clamp01(
-    Math.max(
-      brokenMask * smoothstep(1 - Math.abs(s - 0.36) / 0.38) * 0.95,
-      barrel.lip * barrelWeight * 0.9,
-      washMask * smoothstep(1 - Math.abs(s - 0.38) / 0.42) * 0.85,
-    ),
-  );
-  const lip = clamp01(barrel.lip * barrelWeight * (1 - brokenMask * 0.6));
-  const pocket = clamp01(Math.exp(-Math.pow((distPeel - 2.6) / 4.5, 2)) * (1 - brokenMask * 0.7));
+  const swellMod = 1 + 0.055 * Math.sin(along * 0.16 + wave.progress * 10);
+  hNorm *= swellMod;
+
+  const boreFoam = w.broken * smoothstep(1 - Math.abs(s - 0.30) / 0.34);
+  const washFoam = w.broken * smoothstep(1 - Math.abs(s - 0.14) / 0.18) * 0.65;
+  const lipFoam = barrel.lip * w.barrel * 0.94;
+  const crestFoam = w.open * smoothstep((s - 0.42) / 0.08) * (1 - smoothstep((s - 0.50) / 0.10)) * 0.35;
+  const foam = clamp01(Math.max(boreFoam, washFoam, lipFoam, crestFoam));
+
+  const lip = clamp01(barrel.lip * w.barrel * (1 - w.broken * 0.55));
+  const pocket = clamp01((w.barrel * 1.15 + w.open * 0.55) * (1 - w.broken) * smoothstep(1 - Math.abs(s - 0.34) / 0.28));
+  const tubeInner = clamp01(w.barrel * smoothstep((s - 0.22) / 0.12) * (1 - smoothstep((s - 0.56) / 0.08)));
 
   return {
     y: Math.max(0, hNorm * amp),
@@ -244,7 +296,64 @@ function evalWaveCrossVertex(
     foam,
     lip,
     pocket,
+    tubeInner,
   };
+}
+
+/**
+ * Evaluate the RIDEABLE lower concave wave surface at (along, relShore) so a surfer riding
+ * INSIDE the hollow Tube glides smoothly on the lower face UNDERNEATH the overhanging barrel roof!
+ */
+function evalWaveRideSurface(
+  wave: SurfWaveInstance,
+  zoneLength: number,
+  peelDir: 1 | -1,
+  along: number,
+  relShore: number,
+): { y: number; foam: number; lip: number; pocket: number; inTube: boolean; tubeCeilingY: number } {
+  const halfLen = zoneLength * 0.5;
+  const endFade = 1 - smoothstep((Math.abs(along) - halfLen * 0.78) / Math.max(1, halfLen * 0.22));
+  const amp = wave.peakHeight * wave.envelope * endFade;
+  if (amp <= 0.01) {
+    return { y: 0, foam: 0, lip: 0, pocket: 0, inTube: false, tubeCeilingY: 0 };
+  }
+
+  const distPeel = (along - wave.peelAlong) * peelDir;
+  const w = waveSectionWeights(distPeel, wave.envelope, zoneLength);
+  const sLin = clamp01((relShore - WAVE_CROSS_MIN) / WAVE_CROSS_SPAN);
+
+  let barrelRideY = 0;
+  if (relShore <= 0.92) {
+    const sFloor = clamp01((relShore - WAVE_CROSS_MIN) / (0.92 - WAVE_CROSS_MIN)) * 0.36;
+    barrelRideY = crossBarrelProfile(sFloor).y;
+  } else {
+    const sBack = 0.74 + clamp01((relShore - 0.92) / (WAVE_CROSS_MAX - 0.92)) * 0.26;
+    barrelRideY = crossBarrelProfile(sBack).y;
+  }
+
+  const openY = crossOpenProfile(sLin).y;
+  const brokenY = crossBrokenProfile(sLin).y;
+  const shoulderY = crossShoulderProfile(sLin).y;
+  const swellMod = 1 + 0.055 * Math.sin(along * 0.16 + wave.progress * 10);
+  const hNorm = (openY * w.open + barrelRideY * w.barrel + brokenY * w.broken + shoulderY * w.shoulder) * swellMod;
+  const rideY = Math.max(0, hNorm * amp);
+
+  const underRoof = w.barrel > 0.42 && relShore >= -4.15 && relShore <= 0.85;
+  let tubeCeilingY = 0;
+  if (underRoof) {
+    const roofT = clamp01((relShore - (-4.15)) / (0.85 - (-4.15)));
+    const sRoof = lerp(0.57, 0.44, roofT);
+    tubeCeilingY = SURF_WATER_Y + crossBarrelProfile(sRoof).y * amp * swellMod;
+  }
+  const inTube = underRoof && tubeCeilingY > SURF_WATER_Y + rideY + 1.35;
+
+  const boreFoam = w.broken * smoothstep(1 - Math.abs(sLin - 0.30) / 0.34);
+  const washFoam = w.broken * smoothstep(1 - Math.abs(sLin - 0.14) / 0.18) * 0.65;
+  const foam = clamp01(Math.max(boreFoam, washFoam));
+  const lip = clamp01(w.barrel * (underRoof ? 0.95 : 0.4));
+  const pocket = clamp01((w.barrel * 1.2 + w.open * 0.65) * (1 - w.broken));
+
+  return { y: rideY, foam, lip, pocket, inTube, tubeCeilingY };
 }
 
 /**
@@ -425,8 +534,8 @@ export class SurfWaveSim {
     }));
 
     // Pre-seed two live waves so the coastline is immediately breaking & surfable!
-    this.spawnWave(0.18, 3.05);
-    this.spawnWave(0.56, 2.8);
+    this.spawnWave(0.20, 3.95);
+    this.spawnWave(0.56, 3.65);
     this.wavesInCurrentSet = 2;
     this.setTimer = 4.0;
   }
@@ -436,8 +545,8 @@ export class SurfWaveSim {
     this.nextSlot = (this.nextSlot + 1) % WAVE_SLOTS;
     this.waveCounter += 1;
 
-    // Mundaka-inspired sculptural wave height variation (2.75..3.35 world units)
-    const hVar = 2.75 + 0.6 * (0.5 + 0.5 * Math.sin(this.waveCounter * 1.9));
+    // WaveSystem Mundaka-inspired sculptural wave height (3.55..4.25m for a genuinely roomy hollow Tube!)
+    const hVar = 3.55 + 0.7 * (0.5 + 0.5 * Math.sin(this.waveCounter * 1.9));
     slot.active = true;
     slot.progress = initialProgress;
     slot.peakHeight = customHeight ?? hVar;
@@ -519,12 +628,14 @@ export class SurfWaveSim {
     };
   }
 
-  /** Raw wave elevation at world (wx, wz) without normal finite-difference. */
+  /** Raw rideable wave elevation at world (wx, wz) without normal finite-difference. */
   private sampleHeightRaw(wx: number, wz: number): {
     y: number;
     foam: number;
     lip: number;
     pocket: number;
+    inTube: boolean;
+    tubeCeilingY: number;
     waveIndex: number;
     waveSpeed: number;
     peelSpeed: number;
@@ -542,6 +653,8 @@ export class SurfWaveSim {
     let maxFoam = 0;
     let maxLip = 0;
     let maxPocket = 0;
+    let inTube = false;
+    let tubeCeilingY = 0;
     let domIdx = -1;
     let domScore = 0;
     let domSpeed = 0;
@@ -560,12 +673,15 @@ export class SurfWaveSim {
         // Map front-of-wave (depth = w.depthLocal + 6.5) -> s = 0, back (depth = w.depthLocal - 8.5) -> s = 1
         const relShore = w.depthLocal - depth; // -6.5 (front trough) .. +8.5 (offshore back)
         if (relShore < WAVE_CROSS_MIN || relShore > WAVE_CROSS_MAX) continue;
-        const s = (relShore - WAVE_CROSS_MIN) / WAVE_CROSS_SPAN;
-        const v = evalWaveCrossVertex(w, this.spot.zoneLength, this.spot.peelDir, along, s);
+        const v = evalWaveRideSurface(w, this.spot.zoneLength, this.spot.peelDir, along, relShore);
         yAdd += v.y;
         if (v.foam > maxFoam) maxFoam = v.foam;
         if (v.lip > maxLip) maxLip = v.lip;
         if (v.pocket > maxPocket) maxPocket = v.pocket;
+        if (v.inTube) {
+          inTube = true;
+          if (v.tubeCeilingY > tubeCeilingY) tubeCeilingY = v.tubeCeilingY;
+        }
         if (v.y > domScore) {
           domScore = v.y;
           domIdx = i;
@@ -583,6 +699,8 @@ export class SurfWaveSim {
       foam: maxFoam,
       lip: maxLip,
       pocket: maxPocket,
+      inTube,
+      tubeCeilingY,
       waveIndex: domIdx,
       waveSpeed: domSpeed,
       peelSpeed: domPeel,
@@ -612,10 +730,11 @@ export class SurfWaveSim {
     const faceSlope = clamp01(shoreSlope * 1.65);
     const onFace =
       c.waveIndex >= 0 &&
-      c.relDepth < 1.2 &&
-      c.relDepth > -6.0 &&
-      (faceSlope > 0.14 || c.y > SURF_WATER_Y + 0.35);
-    const inPocket = onFace && c.pocket > 0.42 && c.foam < 0.72;
+      c.relDepth < 1.35 &&
+      c.relDepth > -7.2 &&
+      (faceSlope > 0.12 || c.y > SURF_WATER_Y + 0.30 || c.inTube);
+    const inTube = onFace && c.inTube && c.foam < 0.78;
+    const inPocket = onFace && (c.pocket > 0.40 || inTube) && c.foam < 0.74;
 
     return {
       y: c.y,
@@ -625,6 +744,8 @@ export class SurfWaveSim {
       faceSlope,
       foam: c.foam,
       inPocket,
+      inTube,
+      tubeCeilingY: inTube ? c.tubeCeilingY : 0,
       onFace,
       lipCurl: c.lip,
       waveSpeed: c.waveSpeed,
@@ -949,7 +1070,7 @@ export class SurfWavesLayer {
           pArr[ptr + 1] = wy;
           pArr[ptr + 2] = wz;
 
-          const faceT = clamp01(hVal / Math.max(0.5, wave.peakHeight));
+          const faceT = clamp01(hVal / Math.max(0.5, wave.peakHeight) + v.tubeInner * 0.42);
           cArr[ptr] = 1;
           cArr[ptr + 1] = 1;
           cArr[ptr + 2] = 1;
@@ -972,20 +1093,30 @@ export class SurfWavesLayer {
       dataAttr.needsUpdate = true;
       mesh.geometry.computeVertexNormals();
 
-      // Emit crisp white sea-spray right off the peeling lip!
+      // Emit crisp white sea-spray off the peeling lip + authentic Tube Spit shooting out of the hollow barrel mouth!
       if (dt > 0 && wave.envelope > 0.35) {
-        const lipWorld = sim.localToWorld(wave.peelAlong, wave.depthLocal + 1.5);
-        const lipY = SURF_WATER_Y + wave.peakHeight * wave.envelope * 0.92;
+        const lipWorld = sim.localToWorld(wave.peelAlong, wave.depthLocal + 3.4);
+        const lipY = SURF_WATER_Y + wave.peakHeight * wave.envelope * 0.96;
         for (let k = 0; k < 2; k += 1) {
           this.emitSpray(
-            lipWorld.x + (Math.random() - 0.5) * 1.6,
-            lipY + (Math.random() - 0.5) * 0.3,
-            lipWorld.z + (Math.random() - 0.5) * 1.6,
-            -spot.shoreDirX * (1.2 + Math.random() * 1.4) + (Math.random() - 0.5) * 1.2,
-            1.4 + Math.random() * 1.8,
-            -spot.shoreDirZ * (1.2 + Math.random() * 1.4) + (Math.random() - 0.5) * 1.2,
+            lipWorld.x + (Math.random() - 0.5) * 1.8,
+            lipY + (Math.random() - 0.5) * 0.35,
+            lipWorld.z + (Math.random() - 0.5) * 1.8,
+            -spot.shoreDirX * (1.4 + Math.random() * 1.6) + (Math.random() - 0.5) * 1.2,
+            1.5 + Math.random() * 1.8,
+            -spot.shoreDirZ * (1.4 + Math.random() * 1.6) + (Math.random() - 0.5) * 1.2,
           );
         }
+        const spitWorld = sim.localToWorld(wave.peelAlong + 3.2 * spot.peelDir, wave.depthLocal + 2.2);
+        const spitY = SURF_WATER_Y + wave.peakHeight * wave.envelope * 0.52;
+        this.emitSpray(
+          spitWorld.x + (Math.random() - 0.5) * 0.9,
+          spitY + (Math.random() - 0.5) * 0.4,
+          spitWorld.z + (Math.random() - 0.5) * 0.9,
+          spot.alongDirX * spot.peelDir * (4.8 + Math.random() * 3.2) + spot.shoreDirX * 1.4,
+          0.6 + Math.random() * 1.1,
+          spot.alongDirZ * spot.peelDir * (4.8 + Math.random() * 3.2) + spot.shoreDirZ * 1.4,
+        );
       }
     }
 

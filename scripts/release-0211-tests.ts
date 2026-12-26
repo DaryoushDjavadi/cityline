@@ -13,6 +13,10 @@ import {
   cityToSave,
   collectFunparkObstacles,
   computeSkiRunRoute,
+  isSnowCannonActive,
+  localSnowDepthMeters,
+  snowCannonBudgetForMode,
+  snowLineForBiome,
   createCity,
   createMoneytownCity,
   islandMountainMassif,
@@ -195,3 +199,39 @@ for (const biome of biomes) {
 }
 
 console.log(`release-0211-tests: ${checks} checks ok`);
+
+// 0.212.0: Unified localSnowDepthMeters & valley snow-cannon physics
+{
+  const city = createCity(4242);
+  const line = snowLineForBiome(city.gen?.biome);
+  // Find a low bare valley cell well below snowline
+  let valleyIdx = -1;
+  for (let i = 0; i < city.terrain.length; i += 1) {
+    if (city.terrain[i] !== 0) continue;
+    const c = cellCoords(city, i);
+    const w = cellToWorld(city, c.x, c.y);
+    const h = sampleLiveTerrainHeight(city, w.x, w.z);
+    if (h > 1.5 && h < line - 6) {
+      valleyIdx = i;
+      break;
+    }
+  }
+  ok(valleyIdx >= 0, "found bare green valley cell below snowline");
+  const vc = cellCoords(city, valleyIdx);
+  const vw = cellToWorld(city, vc.x, vc.y);
+  const bareDepth = localSnowDepthMeters(city, vw.x, vw.z);
+  ok(bareDepth < 0.03, `bare valley without snow cannons must have ~0m snow, got ${bareDepth.toFixed(2)}m`);
+
+  // Place active SnowCannon in the valley -> must create real rideable snow blanket!
+  city.services[valleyIdx] = ServiceKind.SnowCannon;
+  city.budget[valleyIdx] = snowCannonBudgetForMode("auto");
+  ok(isSnowCannonActive(city, valleyIdx), "valley snow cannon in auto mode must activate below snowline");
+  const cannonDepth = localSnowDepthMeters(city, vw.x, vw.z);
+  ok(cannonDepth >= 0.85, `active valley snow cannon must build >= 0.85m snow, got ${cannonDepth.toFixed(2)}m`);
+
+  // Turning cannon off drops valley snow back to 0m
+  city.budget[valleyIdx] = snowCannonBudgetForMode("off");
+  ok(!isSnowCannonActive(city, valleyIdx), "snow cannon set to off must deactivate");
+  const offDepth = localSnowDepthMeters(city, vw.x, vw.z);
+  ok(offDepth < 0.03, `valley snow must return to 0m when cannon is off, got ${offDepth.toFixed(2)}m`);
+}
