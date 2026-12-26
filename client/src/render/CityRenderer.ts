@@ -1,3 +1,5 @@
+import { TerrainBrushPreview, TerrainChunkManager } from "./terrainChunks.ts";
+import type { TerrainBrushMode } from "../../../shared/src/index.ts";
 import * as THREE from "three";
 import { personPoseKey as personKey } from "./personKey.ts";
 import { CityFountains } from "./cityFountains.ts";
@@ -514,6 +516,8 @@ export class CityRenderer {
   private readonly rockSlots = new Map<string, number>();
   private readonly lakes: THREE.InstancedMesh;
   private readonly ground: THREE.Mesh;
+  private readonly terrainChunks: TerrainChunkManager;
+  private readonly brushPreview = new TerrainBrushPreview();
   private readonly plot: THREE.LineSegments;
   private groundStamp = "";
   private readonly models = new Map<string, THREE.InstancedMesh>();
@@ -661,12 +665,15 @@ export class CityRenderer {
     this.ground.frustumCulled = false;
     this.ground.renderOrder = 1;
     this.ground.receiveShadow = true;
+    this.ground.visible = false;
+    this.terrainChunks = new TerrainChunkManager(this.ground.material as THREE.MeshStandardMaterial);
+    this.terrainChunks.setReceiveShadow(this.quality.shadows);
     this.plot = new THREE.LineSegments(
       new THREE.BufferGeometry(),
       new THREE.LineBasicMaterial({ color: 0x6a7a48, transparent: true, opacity: 0.08 }),
     );
     this.plot.frustumCulled = false;
-    this.scene.add(this.ground, this.plot, this.backyardLife.group, this.constructionVans.group, this.wildlife.group, this.farmWorkers.group, this.incidents.group);
+    this.scene.add(this.ground, this.terrainChunks.group, this.brushPreview.group, this.plot, this.backyardLife.group, this.constructionVans.group, this.wildlife.group, this.farmWorkers.group, this.incidents.group);
 
     const lit = new THREE.MeshStandardMaterial({ roughness: 0.82, metalness: 0.04 });
     lit.shadowSide = THREE.FrontSide;
@@ -4169,6 +4176,7 @@ gl_Position = projectionMatrix * mvPosition;`,
   private applyShadowFlags(): void {
     const on = this.quality.shadows;
     this.ground.receiveShadow = on;
+    this.terrainChunks.setReceiveShadow(on);
     // 0.170: Only vertical/elevated structures cast shadows; flat roads, decals & grass tufts only receive (or skip) shadows.
     const castAndReceive = [
       this.buildings, this.roofs,
@@ -6398,6 +6406,17 @@ uniform float uRoadDeckSplit;`)
     return 0.18 + u * 0.82 + bounce;
   }
 
+  /** 0.205: Incrementally rebuild only the 1-4 touched 8x8-tile terrain chunks. */
+  rebuildTerrainChunks(city: CityState, chunks: readonly number[]): void {
+    this.terrainChunks.rebuildChunks(city, chunks);
+  }
+
+  /** 0.205: Update or hide the live 3D terrain brush ring preview. */
+  setTerrainBrush(city: CityState | null, wx = 0, wz = 0, radiusTiles = 1.5, mode: TerrainBrushMode = "raise"): void {
+    if (!city) this.brushPreview.hide();
+    else this.brushPreview.update(city, wx, wz, radiusTiles, mode);
+  }
+
   private rebuildGround(city: CityState): void {
     let hash = 2166136261;
     for (let index = 0; index < city.terrain.length; index += 1) {
@@ -6405,12 +6424,15 @@ uniform float uRoadDeckSplit;`)
       hash = Math.imul(hash, 16777619);
     }
     const stamp = `${hash}:${city.gen?.biome ?? "temperate"}:${city.gen?.seed ?? 0}:${occupancyStamp(city)}`;
-    if (stamp === this.groundStamp) return;
+    if (stamp === this.groundStamp) {
+      this.terrainChunks.syncDeltas(city);
+      return;
+    }
     this.groundStamp = stamp;
+    this.terrainChunks.rebuildAll(city);
     const built = islandSurface(city);
-    this.ground.geometry.dispose();
+    built.ground.dispose();
     this.plot.geometry.dispose();
-    this.ground.geometry = built.ground;
     this.plot.geometry = built.plot;
     this.landMap?.dispose();
     this.landMap = occupancyTexture(city);

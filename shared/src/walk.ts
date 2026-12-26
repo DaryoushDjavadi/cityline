@@ -5,6 +5,7 @@
 import { CELL_SIZE, cellIndex, cellToWorld, inBounds, worldToCell } from "./grid.ts";
 import { isBridge, isLine, isPipe, isRoad, isWater } from "./city.ts";
 import { isBeach, vegetationRoll, vertexHeight } from "./terrain.ts";
+import { sampleLiveTerrainHeight } from "./terraforming.ts";
 import { PARK_SIZE, PARK_TILE, walkable } from "./park.ts";
 import { ServiceKind, Zone, type CityState } from "./types.ts";
 
@@ -121,6 +122,10 @@ export function cityGroundY(city: CityState, wx: number, wz: number): number {
   const v = wz / CELL_SIZE + city.height / 2;
   const x0 = Math.floor(u);
   const y0 = Math.floor(v);
+  if (city.terrainDeltas && Object.keys(city.terrainDeltas.h).length > 0) {
+    const onBridge = inBounds(city, x0, y0) && isBridge(city, cellIndex(city, x0, y0));
+    if (!onBridge) return sampleLiveTerrainHeight(city, wx, wz);
+  }
   const fx = u - x0;
   const fy = v - y0;
   const h00 = walkCorner(city, x0, y0);

@@ -1,7 +1,7 @@
 import { BUILDINGS, COST, SERVICES as SERVICE_INFO, ServiceKind } from "../../../shared/src/index.ts";
 import type { ToolId } from "./hud.ts";
 
-export type BuildCategoryId = "city" | "economy" | "supply" | "transport" | "leisure";
+export type BuildCategoryId = "city" | "economy" | "supply" | "transport" | "leisure" | "terrain";
 
 export interface BuildItem {
   tool: ToolId;
@@ -74,6 +74,11 @@ const ICONS: Record<string, string> = {
   flatten: `<path d="M3 14h18"/><path d="M5 14 8 8h3l2 4h3l3-6"/><path d="M4 17h16"/>`,
   raise: `<path d="M4 18h16"/><path d="M7 18V11h10v7"/><path d="M12 11V5M9.5 7.5 12 5l2.5 2.5"/>`,
   terrain: `<path d="M3 19h18"/><path d="M4 19 9.5 10l4 5 2.8-3.5L20 19"/><path d="M14.5 5v4.5M12.5 7 14.5 5l2 2"/>`,
+  tf_raise: `<path d="M3 19h18"/><path d="M5 19c2-7 4-9 7-9s5 2 7 9"/><path d="M12 10V4M9.5 6.5 12 4l2.5 2.5"/>`,
+  tf_lower: `<path d="M3 11h18"/><path d="M5 11c2 6 4 8 7 8s5-2 7-8"/><path d="M12 4v6M9.5 7.5 12 10l2.5-2.5"/>`,
+  tf_flatten: `<path d="M3 14h18"/><path d="M4 10h16"/><path d="M8 6v4M16 6v4M6 18h12"/>`,
+  tf_waterpit: `<path d="M3 10h4l2 8h6l2-8h4"/><path d="M7.5 14c1.5.9 3 .9 4.5 0s3-.9 4.5 0"/>`,
+  tf_paint: `<path d="M15 4 20 9 10 19H5v-5Z"/><path d="M13 6l5 5"/><path d="M4 21h16"/>`,
   bulldoze: `<path d="M3 13v-3h3l2-3h7v6"/><rect x="8" y="13" width="11" height="4" rx="1"/><path d="M3 10v5h5"/><circle cx="10" cy="19" r="2"/><circle cx="17" cy="19" r="2"/>`,
   wheel: `<circle cx="12" cy="10" r="6.5"/><circle cx="12" cy="10" r="1.2"/><path d="M12 3.5v13M5.5 10h13M7.4 5.4l9.2 9.2M16.6 5.4l-9.2 9.2"/><path d="M8.5 21 12 11l3.5 10M6.5 21h11"/>`,
   cityhall: `<path d="M3 20h18"/><path d="M5 20v-8h14v8"/><path d="M4 12l8-4 8 4"/><path d="M10 8V4.5h4V8"/><path d="M12 4.5V2.5M12 2.5h2.5"/><path d="M8 20v-5M12 20v-5M16 20v-5"/>`,
@@ -203,6 +208,19 @@ export const BUILD_MENU: BuildCategory[] = [
       { tool: "raise", label: "Anheben", name: "Anheben", cost: COST.raise, per: "pro Feld / Stufe", group: "Gelände", blurb: "Hebt ein Landfeld um eine Stufe an (max. 5).", needs: ["Land", "kein Strand"] },
       { tool: "flatten", label: "Einebenen", name: "Einebenen", cost: COST.flatten, per: "pro Feld", group: "Gelände", blurb: "Macht unebenes Land flach wie ein Baupad.", needs: ["Land", "kein Strand"] },
       { tool: "bulldoze", label: "Abriss", name: "Abriss", cost: 0, group: "Gelände", blurb: "Felder abreißen (ziehen geht auch). Gebäude geben einen Teil der Kosten zurück.", needs: [] },
+    ],
+  },
+  {
+    id: "terrain",
+    label: "Gelände",
+    icon: "terrain",
+    blurb: "Live-Terraforming im Dirt-Town-Stil: Hügel formen, Gruben ausheben, glätten und Bodenschichten bemalen.",
+    items: [
+      { tool: "tf_raise", label: "Heben", name: "Erde anheben", cost: 0, group: "Terraforming", blurb: "Ziehen zum Aufschütten von Hügeln, Rampen und Wällen mit natürlicher Böschung.", needs: ["Freies Land"] },
+      { tool: "tf_lower", label: "Senken", name: "Erde graben", cost: 0, group: "Terraforming", blurb: "Gräbt Erde ab und legt automatisch Erde-, Sand- und Felsschichten frei.", needs: ["Freies Land"] },
+      { tool: "tf_flatten", label: "Planieren", name: "Gelände planieren", cost: 0, group: "Terraforming", blurb: "Glättet das Gelände stufenlos auf die Höhe am Startpunkt.", needs: ["Freies Land"] },
+      { tool: "tf_waterpit", label: "Wassergrube", name: "Wassergrube ausheben", cost: 0, group: "Terraforming", blurb: "Hebt einen Teich oder Kanal bis unter den Wasserspiegel aus.", needs: ["Freies Land"] },
+      { tool: "tf_paint", label: "Boden malen", name: "Bodenschicht malen", cost: 0, group: "Terraforming", blurb: "Bemalt das Terrain direkt mit Gras, Erde, Sand oder Fels.", needs: ["Land"] },
     ],
   },
 ];

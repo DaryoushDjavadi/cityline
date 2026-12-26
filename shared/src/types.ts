@@ -101,6 +101,14 @@ export interface MapGen {
   rivers: number;
 }
 
+export type TerrainMaterialId = 0 | 1 | 2 | 3 | 4;
+export type TerrainBrushMode = "raise" | "lower" | "flatten" | "waterpit" | "paint";
+export interface TerrainDeltaMap {
+  h: Record<string, number>;
+  m?: Record<string, TerrainMaterialId>;
+  rev: number;
+}
+
 export interface CityState {
   width: number;
   height: number;
@@ -158,6 +166,8 @@ export interface CityState {
   shipments?: { cell: number; due: number; money: number; food: number }[];
   /** Ranks, achievements, events, daily challenge. Missing on old saves. */
   progress?: CityProgress;
+  /** 0.205: Compact sparse sub-tile terraforming deltas (height + material layers). Missing on old saves. */
+  terrainDeltas?: TerrainDeltaMap;
 }
 
 export type Command =
@@ -165,6 +175,7 @@ export type Command =
   | { type: "bridge"; cells: number[] }
   | { type: "fill"; cells: number[] }
   | { type: "sculpt"; cells: number[]; mode: "flat" | "raise" }
+  | { type: "terraform"; tx: number; tz: number; radius: number; mode: TerrainBrushMode; strength?: number; targetY?: number; material?: TerrainMaterialId }
   | { type: "build"; cells: number[]; kind: string; rot?: number }
   | { type: "zone"; cells: number[]; zone: ZoneId }
   | { type: "bulldoze"; cells: number[] }
@@ -227,6 +238,7 @@ export interface SimMeta {
   tradeHeat?: number;
   shipments?: { cell: number; due: number; money: number; food: number }[];
   progress?: CityProgress;
+  terrainDeltas?: TerrainDeltaMap;
 }
 
 export interface PublicPlayer {
@@ -380,6 +392,28 @@ export function writeCity(state: CityState, packed: Uint8Array, meta: SimMeta): 
       }))
     : [];
   state.progress = cloneProgress(meta.progress);
+  if (meta.terrainDeltas && typeof meta.terrainDeltas === "object") {
+    const raw = meta.terrainDeltas as TerrainDeltaMap;
+    const h: Record<string, number> = {};
+    if (raw.h && typeof raw.h === "object") {
+      for (const [k, v] of Object.entries(raw.h)) {
+        if (typeof v === "number" && Number.isFinite(v) && v !== 0) h[k] = Math.max(-200, Math.min(200, Math.round(v)));
+      }
+    }
+    let m: Record<string, TerrainMaterialId> | undefined;
+    if (raw.m && typeof raw.m === "object") {
+      for (const [k, v] of Object.entries(raw.m)) {
+        if (v === 1 || v === 2 || v === 3 || v === 4) {
+          if (!m) m = {};
+          m[k] = v;
+        }
+      }
+    }
+    const rev = typeof raw.rev === "number" && Number.isFinite(raw.rev) ? (raw.rev >>> 0) : 0;
+    state.terrainDeltas = m ? { h, m, rev } : { h, rev };
+  } else {
+    state.terrainDeltas = undefined;
+  }
   if (meta.gen && typeof meta.gen === "object") {
     const seed = Number((meta.gen as MapGen).seed);
     const biome = (meta.gen as MapGen).biome;

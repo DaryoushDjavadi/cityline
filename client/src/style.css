@@ -6560,3 +6560,257 @@ body[data-balloon="on"] .city-undo-pill { display: none !important; }
   .pk-fb .fb-tab, #pk-fb .fb-tab { min-height: 44px; }
   .pk-fb .fb-go, .pk-fb .fb-back, .fb-detail .fb-go, .fb-detail .fb-back { min-height: 44px; }
 }
+
+/* 0.205: Live-Terraforming Brush Bar & Drivable Kettenbagger HUD (Parkschild identity) */
+#tf-brush-bar {
+  position: fixed;
+  left: 50%;
+  bottom: 92px;
+  transform: translateX(-50%);
+  z-index: 42;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 10px;
+  background: var(--park-green, #183629);
+  border: 2px solid var(--marquee-gold, #e0a82e);
+  border-radius: 10px;
+  box-shadow: 0 4px 0 #0e2219, 0 8px 18px rgba(0, 0, 0, 0.35);
+  color: var(--cream, #f5edd6);
+  font-family: "Barlow Semi Condensed", sans-serif;
+  pointer-events: auto;
+}
+#tf-brush-bar[hidden] { display: none !important; }
+#tf-brush-bar .tf-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+#tf-brush-bar .tf-lbl {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--marquee-gold, #e0a82e);
+  margin-right: 2px;
+}
+#tf-brush-bar .tf-chip {
+  appearance: none;
+  border: 1.5px solid rgba(245, 237, 214, 0.35);
+  background: rgba(14, 34, 25, 0.85);
+  color: var(--cream, #f5edd6);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 4px 9px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+#tf-brush-bar .tf-chip[aria-pressed="true"] {
+  background: var(--marquee-gold, #e0a82e);
+  color: #14261c;
+  border-color: #fff3cf;
+}
+
+.walk-excavator-btn {
+  position: fixed;
+  top: calc(var(--topbar-h, 52px) + 56px);
+  right: 14px;
+  z-index: 46;
+  appearance: none;
+  background: #e0a82e;
+  color: #14241a;
+  border: 2px solid #f5edd6;
+  border-radius: 8px;
+  padding: 7px 12px;
+  font-family: "Bungee", "Barlow Semi Condensed", sans-serif;
+  font-size: 12px;
+  letter-spacing: 0.03em;
+  box-shadow: 0 3px 0 #11251b;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.walk-excavator-btn:active { transform: translateY(1px); }
+
+body.excavator-mode #topbar,
+body.excavator-mode #rail,
+body.excavator-mode #dock,
+body.excavator-mode #tf-brush-bar,
+body.excavator-mode #net-banner,
+body.excavator-mode .quest-nudge {
+  display: none !important;
+}
+
+.excavator-hud {
+  position: fixed;
+  inset: 0;
+  z-index: 55;
+  pointer-events: none;
+  font-family: "Barlow Semi Condensed", sans-serif;
+  color: #f5edd6;
+}
+.excavator-hud .ex-top {
+  position: fixed;
+  top: max(12px, env(safe-area-inset-top, 12px));
+  left: 12px;
+  right: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  pointer-events: none;
+}
+.excavator-hud .ex-badge,
+.excavator-hud .ex-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: #183629;
+  border: 2px solid #e0a82e;
+  border-radius: 10px;
+  padding: 6px 10px;
+  box-shadow: 0 3px 0 #0e2219;
+  pointer-events: auto;
+}
+.excavator-hud .ex-title {
+  font-family: "Bungee", sans-serif;
+  font-size: 12px;
+  color: #e0a82e;
+  letter-spacing: 0.04em;
+}
+.excavator-hud .ex-fill-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+.excavator-hud .ex-fill-track {
+  width: 68px;
+  height: 10px;
+  background: #0d1f17;
+  border: 1px solid rgba(245, 237, 214, 0.35);
+  border-radius: 5px;
+  overflow: hidden;
+}
+.excavator-hud .ex-fill-bar {
+  display: block;
+  height: 100%;
+  width: 0%;
+  background: #c87b32;
+  transition: width 0.12s linear;
+}
+.excavator-hud .ex-zoom-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.excavator-hud .ex-zoom-val {
+  min-width: 34px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 700;
+}
+.excavator-hud .ex-btn {
+  appearance: none;
+  background: #234d3b;
+  color: #f5edd6;
+  border: 1.5px solid #e0a82e;
+  border-radius: 7px;
+  padding: 5px 10px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.excavator-hud .ex-exit-btn {
+  background: #c73c26;
+  border-color: #f5edd6;
+}
+.excavator-hud .ex-status {
+  position: fixed;
+  top: max(66px, calc(env(safe-area-inset-top, 12px) + 54px));
+  left: 50%;
+  transform: translateX(-50%);
+  background: #142b21;
+  border: 1.5px solid #e0a82e;
+  border-radius: 8px;
+  padding: 5px 12px;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  max-width: 92vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.excavator-hud .ex-controls {
+  position: fixed;
+  left: 14px;
+  right: 14px;
+  bottom: max(14px, env(safe-area-inset-bottom, 14px));
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px;
+  pointer-events: none;
+}
+.excavator-hud .ex-drive-pad,
+.excavator-hud .ex-arm-pad {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  pointer-events: auto;
+}
+.excavator-hud .ex-pad-row,
+.excavator-hud .ex-cab-row,
+.excavator-hud .ex-bucket-row {
+  display: flex;
+  gap: 6px;
+}
+.excavator-hud .ex-pad-btn {
+  width: 46px;
+  height: 46px;
+  border-radius: 10px;
+  border: 2px solid #e0a82e;
+  background: rgba(24, 54, 41, 0.94);
+  color: #f5edd6;
+  font-size: 18px;
+  font-weight: 700;
+  box-shadow: 0 3px 0 #0e2219;
+  cursor: pointer;
+  touch-action: none;
+}
+.excavator-hud .ex-act-btn {
+  min-width: 84px;
+  height: 46px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 2px solid #f5edd6;
+  font-family: "Bungee", "Barlow Semi Condensed", sans-serif;
+  font-size: 12px;
+  box-shadow: 0 3px 0 #0e2219;
+  cursor: pointer;
+  touch-action: none;
+}
+.excavator-hud .ex-dig {
+  background: #e0a82e;
+  color: #14241a;
+}
+.excavator-hud .ex-dump {
+  background: #c73c26;
+  color: #f5edd6;
+}
+@media (max-width: 520px) {
+  #tf-brush-bar { bottom: 84px; padding: 5px 8px; gap: 4px; max-width: 96vw; }
+  .excavator-hud .ex-top { top: max(10px, env(safe-area-inset-top, 10px)); left: 8px; right: 8px; }
+  .excavator-hud .ex-status { top: max(102px, calc(env(safe-area-inset-top, 10px) + 92px)); font-size: 12px; }
+  .excavator-hud .ex-badge, .excavator-hud .ex-actions { padding: 4px 7px; gap: 5px; }
+  .excavator-hud .ex-title { font-size: 10px; }
+  .excavator-hud .ex-fill-track { width: 46px; }
+  .excavator-hud .ex-btn { padding: 4px 7px; font-size: 11px; }
+  .excavator-hud .ex-pad-btn { width: 42px; height: 42px; font-size: 16px; }
+  .excavator-hud .ex-act-btn { min-width: 72px; height: 42px; padding: 0 9px; font-size: 11px; }
+}

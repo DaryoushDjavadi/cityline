@@ -820,6 +820,7 @@ function filterLocked(room: Room, playerId: string, command: Command): { command
       blocked,
     };
   }
+  if (command.type === "terraform") return { command, blocked: [] };
   if (command.type === "choose" || command.type === "relaxed" || command.type === "order" || command.type === "zoo" || command.type === "sea" || command.type === "tourism" || command.type === "wildlife") return { command, blocked: [] };
   if (command.type === "service" || command.type === "budget" || command.type === "gift" || command.type === "trade" || command.type === "farm" || command.type === "mine" || command.type === "lumber" || command.type === "logistics" || command.type === "construction" || command.type === "houseUpgrade" || command.type === "station" || command.type === "rotate") {
     // The Erlebnispark covers 3×3 cells: a lock on any of them blocks placing it.

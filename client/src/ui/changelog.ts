@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.205.0",
+    at: "26. Dez 2026, 02:39 Uhr",
+    title: "Live-Terraforming & fahrbarer Bagger",
+    items: [
+      "Chunked Sub-Tile-Terrain: live bearbeitbare Heightmap mit Materialschichten (Gras, Erde, Sand, Fels), Böschungs-Abrutschen & Gebäudeschutz.",
+      "Neuer Tab „Gelände“ im Baumenü: Heben, Senken, Planieren, Wassergrube & Boden malen mit 3D-Pinselring (Klein / Mittel / Groß).",
+      "Fahrbarer 3D-Kettenbagger über „Bagger rufen“ im Zu-Fuß-Modus: echtes Erde-Graben & -Ausschütten mit animiertem 3-teiligem Arm & Schaufel-Füllstand.",
+      "Bagger-Kamera in First-Person (Kabine) & Third-Person mit freiem Orbit-Drehen und Zoom (Mausrad, Pinch & +/- Buttons) inkl. Desktop- & Handy-HUD.",
+    ],
+  },
+  {
     version: "0.204.0",
     at: "26. Dez 2026, 01:47 Uhr",
     title: "Familien-Verzeichnis, Politik & Preis-Regler",

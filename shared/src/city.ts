@@ -1,3 +1,4 @@
+import { applyTerrainBrush } from "./terraforming.ts";
 import { chooseEvent, landmarkBlock, populationOf, RANKS, rankFor } from "./progress.ts";
 import { buildingInfo, readBudget, refundForLevel, serviceInfo, woodRefundForLevel, woodRefundForService } from "./catalog.ts";
 import {
@@ -1155,6 +1156,20 @@ export function applyCommand(city: CityState, command: Command): ApplyResult {
       registerConstructionCompany(city, index);
     }
     return { ok: true, spent, applied: [index], rejected };
+  }
+
+  if (command.type === "terraform") {
+    const res = applyTerrainBrush(city, {
+      tx: command.tx,
+      tz: command.tz,
+      radius: command.radius,
+      mode: command.mode,
+      strength: command.strength,
+      targetY: command.targetY,
+      material: command.material,
+    });
+    if (res.changed) city.revision += 1;
+    return { ok: res.changed, spent: 0, applied: res.changedChunks, rejected: [] };
   }
 
   const cells = uniqueCells(command.cells);

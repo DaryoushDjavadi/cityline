@@ -1,3 +1,4 @@
+import { cloneTerrainDeltas } from "./terraforming.ts";
 import { FOOD_PER_WORKER, FOOD_STOCK_MAX, foodNeed, serviceInfo } from "./catalog.ts";
 import { houseHappiness } from "./people.ts";
 import { isRetailService, totalRetailIncome } from "./politics.ts";
@@ -123,6 +124,7 @@ export function buildMeta(city: CityState): SimMeta {
     tradeHeat: city.tradeHeat ?? 0,
     shipments: (city.shipments ?? []).map((entry) => ({ ...entry })),
     ...(city.progress ? { progress: cloneProgress(city.progress) } : {}),
+    ...(city.terrainDeltas ? { terrainDeltas: cloneTerrainDeltas(city.terrainDeltas) } : {}),
   };
 }
 
