@@ -736,6 +736,7 @@ export class SkiResortLayer {
     this.lastPreviewSig = sig;
     this.clearGroup(this.previewGroup);
     if (valleyCell === null) return;
+    const both = summitCell !== null && summitCell !== valleyCell;
 
     const tintColor = valid ? 0x3ad17c : 0xef5b4c;
     const ghostMat = new THREE.MeshStandardMaterial({
@@ -767,6 +768,7 @@ export class SkiResortLayer {
     vWheel.position.set(1.2, 4.35, 0);
     vGrp.add(vBase, vCabin, vWheel);
     this.previewGroup.add(vGrp);
+    this.addStationSign(both ? "TAL" : "1. STATION", valid, vw.x, vy, vw.z);
 
     if (summitCell === null || summitCell === valleyCell) return;
 
@@ -791,6 +793,7 @@ export class SkiResortLayer {
     sWheel.position.set(1.2, 4.35, 0);
     sGrp.add(sBase, sCabin, sWheel);
     this.previewGroup.add(sGrp);
+    this.addStationSign("GIPFEL", valid, sw.x, sy, sw.z);
 
     const towerCount = Math.max(1, Math.min(12, Math.floor(length / 36)));
     const pts: THREE.Vector3[] = [];
@@ -823,6 +826,37 @@ export class SkiResortLayer {
       seg.quaternion.setFromUnitVectors(this.upAxis, this.tmpDir);
       this.previewGroup.add(seg);
     }
+  }
+
+  /** Sign on a pole above a station while placing the lift; keeps its size on screen so it reads from far away. */
+  private addStationSign(text: string, valid: boolean, x: number, y: number, z: number): void {
+    const canvas = document.createElement("canvas");
+    canvas.width = 384;
+    canvas.height = 112;
+    const ctx = canvas.getContext("2d")!;
+    ctx.fillStyle = valid ? "#1f6b45" : "#a8352a";
+    ctx.strokeStyle = "#f4ead2";
+    ctx.lineWidth = 8;
+    ctx.beginPath();
+    ctx.roundRect(8, 8, 368, 96, 18);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#f4ead2";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.font = "800 56px system-ui, sans-serif";
+    ctx.fillText(text, 192, 60, 336);
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    const sign = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, sizeAttenuation: false, depthTest: false, transparent: true }));
+    sign.material.addEventListener("dispose", () => texture.dispose());
+    sign.scale.set(0.17, 0.17 * (112 / 384), 1);
+    sign.position.set(x, y + 19, z);
+    sign.renderOrder = 40;
+    const pole = new THREE.Mesh(this.cableUnitGeo, valid ? this.chairMat : this.redMat);
+    pole.scale.set(3, 14, 3);
+    pole.position.set(x, y + 11, z);
+    this.previewGroup.add(pole, sign);
   }
 
   private clearGroup(g: THREE.Group): void {

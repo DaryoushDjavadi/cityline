@@ -7,6 +7,16 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.212.1",
+    at: "26. Dez 2026, 16:30 Uhr",
+    title: "Bauen hängt nicht mehr & verständlicher Sessellift",
+    items: [
+      "Behoben: Beim Platzieren von Straßen, Gebäuden und Sesselliften fror das Spiel ein. Es baut jetzt nur noch das Stück Gelände neu, das sich wirklich ändert.",
+      "Sessellift: Tippe auf den Berg oder ins Tal, die Reihenfolge ist egal. Die zweite Station wird passend vorgeschlagen, Schilder zeigen „Tal“ und „Gipfel“.",
+      "Passt eine Liftstrecke nicht, steht jetzt dabei, was genau fehlt (z. B. „es fehlen noch 2,0 m“). Strecken über Wasser gehen nicht mehr.",
+    ],
+  },
+  {
     version: "0.212.0",
     at: "26. Dez 2026, 15:30 Uhr",
     title: "Startfehler-Screen, echte Schnee-Physik & WaveSystem-Tube",

@@ -647,10 +647,8 @@ function touchesWater(city: CityState, x: number, y: number): boolean {
 }
 
 /** Raw hill height in world units. Old saves without gen stay flat. */
-export function rawHill(city: CityState, x: number, y: number): number {
-  if (!city.gen || !inBounds(city, x, y)) return 0;
-  const index = cellIndex(city, x, y);
-  if (city.terrain[index] === TERRAIN_WATER) return -0.14;
+function computeHill(city: CityState, x: number, y: number, index: number, inland: number): number {
+  if (!city.gen) return 0;
   const seed = city.gen.seed >>> 0;
   const biome = city.gen.biome;
   const roll = fbm(x, y, seed + 411, 0.022);
@@ -658,7 +656,6 @@ export function rawHill(city: CityState, x: number, y: number): number {
   const ridgeRaw = fbm(x, y, seed + 201, 0.088);
   const ridge = 1 - Math.abs(ridgeRaw * 2 - 1);
   const micro = (fbm(x, y, seed + 619, 0.19) - 0.5) * 0.52;
-  const inland = waterDistance(city, x, y);
   const coastRamp = 0.12 + Math.min(1, inland / 5.5) * 1.68;
 
   let height = 0;
@@ -699,6 +696,54 @@ export function rawHill(city: CityState, x: number, y: number): number {
   if (city.terrain[index] === TERRAIN_BEACH) height = 0.05 + n * 0.14 + Math.max(0, micro * 0.18);
   else if (touchesWater(city, x, y)) height = Math.max(0.06, height * 0.16 + Math.max(0, micro * 0.2));
   return Math.max(0, Math.min(66.0, height));
+}
+
+/**
+ * The hill of an inland cell only depends on seed, biome, map size and its distance to water, but costs a lot of
+ * noise. One rebuild asks for the same cells hundreds of thousands of times, so remember it per island. The water
+ * distance is part of the lookup: filling up water or digging gives a fresh value without any invalidation.
+ * Beach and shore cells also depend on their neighbours and are always computed.
+ */
+interface HillCache { key: string; inland: Uint8Array; hill: Float64Array }
+const hillCaches: HillCache[] = [];
+let hillSeed = -1;
+let hillBiome = "";
+let hillWidth = 0;
+let hillHeight = 0;
+let hillCurrent: HillCache | null = null;
+
+function hillCacheFor(city: CityState): HillCache {
+  const seed = city.gen!.seed >>> 0;
+  const biome = city.gen!.biome;
+  if (hillCurrent && hillSeed === seed && hillBiome === biome && hillWidth === city.width && hillHeight === city.height) return hillCurrent;
+  const key = `${seed}:${biome}:${city.width}x${city.height}`;
+  let cache = hillCaches.find((entry) => entry.key === key);
+  if (!cache) {
+    const size = city.width * city.height;
+    cache = { key, inland: new Uint8Array(size), hill: new Float64Array(size) };
+    hillCaches.unshift(cache);
+    hillCaches.length = Math.min(hillCaches.length, 6);
+  }
+  hillSeed = seed;
+  hillBiome = biome;
+  hillWidth = city.width;
+  hillHeight = city.height;
+  hillCurrent = cache;
+  return cache;
+}
+
+export function rawHill(city: CityState, x: number, y: number): number {
+  if (!city.gen || !inBounds(city, x, y)) return 0;
+  const index = cellIndex(city, x, y);
+  if (city.terrain[index] === TERRAIN_WATER) return -0.14;
+  const inland = waterDistance(city, x, y);
+  if (inland < 2 || city.terrain[index] === TERRAIN_BEACH) return computeHill(city, x, y, index, inland);
+  const cache = hillCacheFor(city);
+  if (cache.inland[index] === inland) return cache.hill[index]!;
+  const hill = computeHill(city, x, y, index, inland);
+  cache.inland[index] = inland;
+  cache.hill[index] = hill;
+  return hill;
 }
 
 const WATER_SCAN = [
@@ -765,7 +810,38 @@ export function cellHeight(city: CityState, x: number, y: number): number {
 }
 
 /** Shared-vertex height: pads flatten their corners so buildings sit level. */
+/** Heights remembered while `withStillTerrain` runs. */
+let stillCity: CityState | null = null;
+let stillHeights: Float64Array | null = null;
+
+/**
+ * Run `work` while nothing changes the terrain or the buildings of `city` (one draw pass of the renderer): every grid
+ * corner is then computed once instead of dozens of times. Must not be used around code that edits the city.
+ */
+export function withStillTerrain<T>(city: CityState, work: () => T): T {
+  if (stillCity) return work();
+  const size = (city.width + 1) * (city.height + 1);
+  if (!stillHeights || stillHeights.length !== size) stillHeights = new Float64Array(size);
+  stillHeights.fill(NaN);
+  stillCity = city;
+  try {
+    return work();
+  } finally {
+    stillCity = null;
+  }
+}
+
 export function vertexHeight(city: CityState, vx: number, vy: number): number {
+  if (stillCity === city && vx >= 0 && vy >= 0 && vx <= city.width && vy <= city.height && Number.isInteger(vx) && Number.isInteger(vy)) {
+    const slot = vy * (city.width + 1) + vx;
+    const known = stillHeights![slot]!;
+    if (known === known) return known;
+    return (stillHeights![slot] = cornerHeight(city, vx, vy));
+  }
+  return cornerHeight(city, vx, vy);
+}
+
+function cornerHeight(city: CityState, vx: number, vy: number): number {
   let sum = 0;
   let count = 0;
   let flatSum = 0;
