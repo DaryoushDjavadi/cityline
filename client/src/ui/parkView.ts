@@ -148,7 +148,7 @@ import { StaffPanel } from "./staffPanel.ts";
 import { isCompactHud } from "./layout.ts";
 import { setStableHtml } from "./stableHtml.ts";
 import { updateRideAudio } from "../audio/sfx.ts";
-import { openDevMenu } from "./devMenu.ts";
+import { isDevUiEnabled, openDevMenu } from "./devMenu.ts";
 import { BrawlOverlay, type BrawlChoiceInfo } from "./brawlOverlay.ts";
 import {
   applyBrawlAction,
@@ -464,7 +464,7 @@ export class ParkView {
         <div class="pk-top-row">
           <button type="button" class="zi-back pk-back" data-act="back" aria-label="Zur Stadt" title="Zur Stadt"><span aria-hidden="true">←</span><b>Stadt</b></button>
           <div class="pk-chips" id="pk-chips"></div>
-          <button type="button" class="pk-brawl-btn" data-act="test-brawl" aria-label="Streit testen" title="Streit testen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2.8 19.5h18.4Z"/><path d="M12 9.5v4.5"/><circle cx="12" cy="16.8" r="0.9"/></svg></button>
+          ${isDevUiEnabled() ? '<button type="button" class="pk-brawl-btn" data-act="test-brawl" aria-label="Streit testen" title="Streit testen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2.8 19.5h18.4Z"/><path d="M12 9.5v4.5"/><circle cx="12" cy="16.8" r="0.9"/></svg></button>' : ""}
           <button type="button" class="pk-statbtn pk-menubtn" data-act="topmenu" aria-expanded="false" aria-label="Park-Menü" title="Park-Menü"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
         </div>
         <div class="pk-menu" id="pk-menu" hidden>
@@ -476,7 +476,7 @@ export class ParkView {
             <button type="button" class="pk-statbtn pk-starbtn" data-act="goals" aria-expanded="false" aria-label="Parkwertung und Ziele" title="Parkwertung und Ziele"><span class="pk-stars" id="pk-stars-top"></span></button>
             <button type="button" class="pk-statbtn pk-walkbtn" data-act="walk" aria-label="Zu Fuß durch den Park" title="Zu Fuß durch den Park (Ego-Ansicht)">${fbIcon("walk", 18)} <span>Zu Fuß</span></button>
             <button type="button" class="pk-statbtn pk-fbbtn" data-act="board" aria-expanded="false" aria-label="Feedback-Tafel">${fbIcon("board", 18)} <span>Feedback</span></button>
-            <button type="button" class="pk-statbtn pk-devbtn" data-act="dev" aria-label="Dev-Menü" title="Dev-Menü: Empfindlichkeit, Stats, Tageszeit"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3.5v2.2M12 18.3v2.2M3.5 12h2.2M18.3 12h2.2M6.1 6.1l1.6 1.6M16.3 16.3l1.6 1.6M6.1 17.9l1.6-1.6M16.3 7.7l1.6-1.6"/></svg> <span>Dev</span></button>
+            ${isDevUiEnabled() ? '<button type="button" class="pk-statbtn pk-devbtn" data-act="dev" aria-label="Dev-Menü" title="Dev-Menü: Empfindlichkeit, Stats, Tageszeit"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3.5v2.2M12 18.3v2.2M3.5 12h2.2M18.3 12h2.2M6.1 6.1l1.6 1.6M16.3 16.3l1.6 1.6M6.1 17.9l1.6-1.6M16.3 7.7l1.6-1.6"/></svg> <span>Dev</span></button>' : ""}
           </div>
         </div>
       </header>
@@ -1298,10 +1298,12 @@ export class ParkView {
       this.placeSidePanel(this.pitbikePanel.el, this.pitbikePanel.open);
     }
     else {
-      this.ridePanel.el.style.top = "";
-      this.ridePanel.el.style.height = "";
-      this.ridePanel.el.style.maxHeight = "";
-      this.ridePanel.el.style.bottom = "";
+      for (const panelEl of [this.ridePanel.el, this.pitbikePanel.el]) {
+        panelEl.style.top = "";
+        panelEl.style.height = "";
+        panelEl.style.maxHeight = "";
+        panelEl.style.bottom = "";
+      }
     }
   }
 
@@ -1915,15 +1917,51 @@ export class ParkView {
       return;
     }
     if (this.tool === "coaster" || this.tool === "rafting") {
-      if (tile < 0) return;
+      if (!this.tool && !this.ridePanel.editing) {
+      const pbDirectMesh = scene.pickPitbike(clientX, clientY);
+      if (pbDirectMesh > 0) {
+        const tr = zoo.pitbikes?.find((e) => e.id === pbDirectMesh);
+        if (tr) {
+          this.ridePanel.hide();
+          this.hooks.sound("click");
+          this.pitbikePanel.show(this.city!, tr.id, !pitbikeLayout(tr).closed);
+          return;
+        }
+      }
+    }
+    if (tile < 0) return;
       const dir = this.stationFit(tile);
       this.pendingStation = tile;
       this.hooks.command({ op: "cstation", tile, dir: dir.dir, ...(this.tool === "rafting" ? { kind: "rafting" as const } : {}) });
       this.hooks.sound("place");
       return;
     }
-    if ((this.tool === "pitbike" || pbBpOf(this.tool)) && tile >= 0) {
-      const existing = pitbikeAtTile(zoo.pitbikes, tile);
+    const findPitbikeHit = (cx: number, cy: number, t: number) => {
+      const tracks = zoo.pitbikes;
+      if (!tracks || tracks.length === 0) return undefined;
+      const hitId = scene.pickPitbike(cx, cy);
+      if (hitId > 0) {
+        const byMesh = tracks.find((tr) => tr.id === hitId);
+        if (byMesh) return byMesh;
+      }
+      if (t >= 0) {
+        const direct = pitbikeAtTile(tracks, t);
+        if (direct) return direct;
+        // Touch-friendly 1-tile neighborhood fallback around the tapped tile (covers angled taps on the tall start arch)
+        const tx = t % PARK_SIZE;
+        const ty = Math.floor(t / PARK_SIZE);
+        for (const [dx, dy] of [[0, -1], [0, 1], [-1, 0], [1, 0]] as const) {
+          const nx = tx + dx;
+          const ny = ty + dy;
+          if (nx < 0 || ny < 0 || nx >= PARK_SIZE || ny >= PARK_SIZE) continue;
+          const near = pitbikeAtTile(tracks, ny * PARK_SIZE + nx);
+          if (near) return near;
+        }
+      }
+      return undefined;
+    };
+    if (this.tool === "pitbike" || pbBpOf(this.tool)) {
+      const existing = findPitbikeHit(clientX, clientY, tile);
       if (existing) {
         this.setTool(null);
         this.ridePanel.hide();
@@ -2070,7 +2108,7 @@ export class ParkView {
       this.ridePanel.showCoaster(this.city!, coaster.id);
       return;
     }
-    const pbTrack = pitbikeAtTile(zoo.pitbikes, tile);
+    const pbTrack = findPitbikeHit(clientX, clientY, tile);
     if (pbTrack) {
       this.ridePanel.hide();
       this.hooks.sound("click");

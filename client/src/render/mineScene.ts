@@ -75,9 +75,9 @@ interface PassageLayout {
   chamberLanternPos: [number, number, number];
 }
 
-const HUB_BOX: Box2D = { minX: -5.2, maxX: 5.2, minZ: -4.8, maxZ: 4.8 };
+export const HUB_BOX: Box2D = { minX: -5.2, maxX: 5.2, minZ: -4.8, maxZ: 4.8 };
 
-const PASSAGE_LAYOUTS: readonly PassageLayout[] = [
+export const PASSAGE_LAYOUTS: readonly PassageLayout[] = [
   // 0: Nord-Stollen (from Hub North)
   {
     id: 0, parent: -1, dx: 0, dz: -1,
@@ -221,11 +221,37 @@ export type MinePickResult =
 
 const EYE_Y = 1.62;
 const WALK_SPEED = 4.45;
-const WALL_MARGIN = 0.68;
+export const WALL_MARGIN = 0.68;
 const BLAST_DURATION = 1.35;
 
 function insideBox(b: Box2D, x: number, z: number, margin: number): boolean {
   return x >= b.minX + margin && x <= b.maxX - margin && z >= b.minZ + margin && z <= b.maxZ - margin;
+}
+
+/**
+ * Pure walkability check for the underground mine (hub + blasted passages).
+ * Extends each blasted seam along its walking axis into both connected rooms by WALL_MARGIN
+ * while keeping full lateral WALL_MARGIN so players never get stuck at seams or clip through walls.
+ */
+export function isMinePointWalkable(x: number, z: number, blastedMask: number): boolean {
+  if (insideBox(HUB_BOX, x, z, WALL_MARGIN)) return true;
+  for (let i = 0; i < PASSAGE_LAYOUTS.length; i += 1) {
+    if ((blastedMask & (1 << i)) === 0) continue;
+    const layout = PASSAGE_LAYOUTS[i]!;
+    if (insideBox(layout.corridor, x, z, WALL_MARGIN)) return true;
+    if (insideBox(layout.chamber, x, z, WALL_MARGIN)) return true;
+    const marginX = layout.dx !== 0 ? -WALL_MARGIN : WALL_MARGIN;
+    const marginZ = layout.dz !== 0 ? -WALL_MARGIN : WALL_MARGIN;
+    if (
+      x >= layout.seam.minX + marginX &&
+      x <= layout.seam.maxX - marginX &&
+      z >= layout.seam.minZ + marginZ &&
+      z <= layout.seam.maxZ - marginZ
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function insideBoxRaw(b: Box2D, x: number, z: number): boolean {
@@ -655,15 +681,7 @@ export class MineScene {
   // ------------------------------------------------------------------ Movement & Collision
 
   private isWalkable(x: number, z: number): boolean {
-    if (insideBox(HUB_BOX, x, z, WALL_MARGIN)) return true;
-    for (let i = 0; i < PASSAGE_LAYOUTS.length; i += 1) {
-      if ((this.blastedMask & (1 << i)) === 0) continue;
-      const layout = PASSAGE_LAYOUTS[i];
-      if (insideBox(layout.corridor, x, z, WALL_MARGIN)) return true;
-      if (insideBox(layout.chamber, x, z, WALL_MARGIN)) return true;
-      if (insideBox(layout.seam, x, z, WALL_MARGIN * 0.72)) return true;
-    }
-    return false;
+    return isMinePointWalkable(x, z, this.blastedMask);
   }
 
   private updateMovement(dt: number): void {

@@ -45,9 +45,9 @@ export function isSkiEntryService(kind: number): boolean {
 
 /** Biome-aware snow line elevation in world Y units. Only real high mountain elevations turn snowy. */
 export function snowLineForBiome(biome?: BiomeId): number {
-  if (biome === "alpine") return 9.5;
-  if (biome === "arid" || biome === "tropical") return 12.5;
-  return 10.8;
+  if (biome === "alpine") return 14.5;
+  if (biome === "arid" || biome === "tropical") return 17.5;
+  return 15.5;
 }
 
 export function isAboveSnowLine(city: CityState, worldY: number): boolean {

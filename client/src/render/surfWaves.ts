@@ -23,13 +23,13 @@ export const SURF_WATER_Y = 0.14;
 
 /** Number of pre-allocated wave mesh slots (zero geometry churn per frame). */
 const WAVE_SLOTS = 3;
-const SEG_ALONG = 44;
-const SEG_CROSS = 16;
-const SPRAY_COUNT = 108;
+const SEG_ALONG = 64;
+const SEG_CROSS = 24;
+const SPRAY_COUNT = 136;
 
 /** Local cross-section depth span of a single wave ribbon (front trough to back). */
-const WAVE_CROSS_MIN = -6.5;
-const WAVE_CROSS_MAX = 8.5;
+const WAVE_CROSS_MIN = -8.5;
+const WAVE_CROSS_MAX = 11.5;
 const WAVE_CROSS_SPAN = WAVE_CROSS_MAX - WAVE_CROSS_MIN;
 
 export interface SurfBreakSpot {
@@ -153,17 +153,18 @@ export function crossBarrelProfile(s: number): { y: number; z: number; lip: numb
   const t = clamp01(s);
   // Keyframes: [s, normalizedY, localZOffsetFromBase, lipHighlight]
   const keys: readonly [number, number, number, number][] = [
-    [0.0, 0.0, -6.5, 0.0],
-    [0.14, 0.08, -4.4, 0.0],
-    [0.28, 0.36, -2.5, 0.05],
-    [0.39, 0.78, -1.25, 0.25],
-    [0.47, 1.04, -0.75, 0.75],
-    [0.53, 1.08, -1.45, 1.0],  // Overhanging curling lip pitching forward!
-    [0.59, 0.92, -2.25, 0.95], // Lip tip plunging toward trough
-    [0.65, 0.72, -1.15, 0.4],
-    [0.74, 0.52, 1.4, 0.08],
-    [0.86, 0.22, 4.6, 0.0],
-    [1.0, 0.0, 8.5, 0.0],
+    [0.0, 0.0, -8.5, 0.0],
+    [0.12, 0.04, -5.8, 0.0],
+    [0.24, 0.24, -3.4, 0.04],
+    [0.35, 0.68, -1.65, 0.18],
+    [0.44, 1.02, -0.65, 0.62],
+    [0.50, 1.14, -1.35, 0.96], // Steep Mundaka-style overhanging curling crest!
+    [0.56, 1.04, -2.55, 1.0],  // Lip pitching cleanly forward over hollow pocket
+    [0.62, 0.80, -2.25, 0.82], // Plunging lip tip above the trough
+    [0.68, 0.66, -0.25, 0.28],
+    [0.78, 0.42, 3.2, 0.06],
+    [0.90, 0.14, 7.4, 0.0],
+    [1.0, 0.0, 11.5, 0.0],
   ];
   let i = 0;
   while (i < keys.length - 2 && t > keys[i + 1]![0]) i += 1;
@@ -313,29 +314,29 @@ export function findSurfBreakSpot(city: CityState, preferredHarborCell = -1): Su
       const alongDirZ = shoreDirX;
 
       const baseW = cellToWorld(city, gx, gy);
-      // Place break center offshore from this coastal water cell
-      const originX = baseW.x - shoreDirX * 18;
-      const originZ = baseW.z - shoreDirZ * 18;
+      // Place break center well offshore in open ocean so waves break cleanly away from cliffs
+      const originX = baseW.x - shoreDirX * 34;
+      const originZ = baseW.z - shoreDirZ * 34;
 
-      // Verify generous open-water corridor along the break so waves & surfer never clip land
+      // Verify generous open-water corridor along the break so waves & surfer have wide room
       let waterHits = 0;
       let totalChecks = 0;
       let beachNearHits = 0;
-      for (let a = -24; a <= 24; a += 6) {
-        for (let d = -18; d <= 10; d += 7) {
+      for (let a = -36; a <= 36; a += 9) {
+        for (let d = -24; d <= 14; d += 9.5) {
           const wx = originX + alongDirX * a + shoreDirX * d;
           const wz = originZ + alongDirZ * a + shoreDirZ * d;
           totalChecks += 1;
           if (isWorldWater(wx, wz)) waterHits += 1;
         }
-        // Check that land/beach actually exists shoreward (+20..+28) along this stretch!
-        const bx = originX + alongDirX * a + shoreDirX * 24;
-        const bz = originZ + alongDirZ * a + shoreDirZ * 24;
+        // Check that land/beach exists shoreward (+34..+46) along this coastal stretch
+        const bx = originX + alongDirX * a + shoreDirX * 40;
+        const bz = originZ + alongDirZ * a + shoreDirZ * 40;
         if (!isWorldWater(bx, bz)) beachNearHits += 1;
       }
 
       const openRatio = waterHits / Math.max(1, totalChecks);
-      if (openRatio < 0.88) continue; // Reject tight coves
+      if (openRatio < 0.90) continue; // Reject tight coves
 
       // Keep break comfortably visible near the island (not way out past the map corner)
       const mapCenterX = (w * CELL_SIZE) * 0.5;
@@ -351,8 +352,8 @@ export function findSurfBreakSpot(city: CityState, preferredHarborCell = -1): Su
 
       if (score > bestScore) {
         bestScore = score;
-        const zoneLength = 52;
-        const zoneDepth = 36;
+        const zoneLength = 76;
+        const zoneDepth = 46;
         const peelDir: 1 | -1 = 1;
         bestSpot = {
           originX,
@@ -386,8 +387,8 @@ export function findSurfBreakSpot(city: CityState, preferredHarborCell = -1): Su
     alongDirX: 1,
     alongDirZ: 0,
     peelDir: 1,
-    zoneLength: 52,
-    zoneDepth: 36,
+    zoneLength: 76,
+    zoneDepth: 46,
     lineupX: cx - 8,
     lineupZ: cz + 7,
     launchX: cx + 4,
@@ -423,8 +424,8 @@ export class SurfWaveSim {
     }));
 
     // Pre-seed two live waves so the coastline is immediately breaking & surfable!
-    this.spawnWave(0.18, 2.45);
-    this.spawnWave(0.56, 2.25);
+    this.spawnWave(0.18, 3.05);
+    this.spawnWave(0.56, 2.8);
     this.wavesInCurrentSet = 2;
     this.setTimer = 4.0;
   }
@@ -434,8 +435,8 @@ export class SurfWaveSim {
     this.nextSlot = (this.nextSlot + 1) % WAVE_SLOTS;
     this.waveCounter += 1;
 
-    // Slight natural height variation between set waves (2.15..2.65 world units)
-    const hVar = 2.2 + 0.42 * (0.5 + 0.5 * Math.sin(this.waveCounter * 1.9));
+    // Mundaka-inspired sculptural wave height variation (2.75..3.35 world units)
+    const hVar = 2.75 + 0.6 * (0.5 + 0.5 * Math.sin(this.waveCounter * 1.9));
     slot.active = true;
     slot.progress = initialProgress;
     slot.peakHeight = customHeight ?? hVar;
@@ -639,6 +640,16 @@ export class SurfWaveSim {
  * Zero-churn 3D renderer for the coastal breaking waves, spray particles, and lineup buoys.
  * Added directly to CityRenderer's scene so waves roll visibly along the coast at all times.
  */
+export interface SurfOceanUniforms {
+  deep: THREE.Color;
+  mid: THREE.Color;
+  shallow: THREE.Color;
+  lagoon: THREE.Color;
+  night: number;
+  sunDir: THREE.Vector3;
+  time: number;
+}
+
 export class SurfWavesLayer {
   readonly group = new THREE.Group();
   sim: SurfWaveSim | null = null;
@@ -646,6 +657,17 @@ export class SurfWavesLayer {
   private readonly waveMeshes: THREE.Mesh[] = [];
   private readonly wavePos: THREE.BufferAttribute[] = [];
   private readonly waveCol: THREE.BufferAttribute[] = [];
+  private readonly waveAlpha: THREE.BufferAttribute[] = [];
+  private readonly waveData: THREE.BufferAttribute[] = [];
+  private readonly waveUniforms = {
+    uWaveTime: { value: 0 },
+    uWaveNight: { value: 0 },
+    uWaveDeep: { value: new THREE.Color(0x17608c) },
+    uWaveMid: { value: new THREE.Color(0x2176a4) },
+    uWaveLagoon: { value: new THREE.Color(0x4fd4c4) },
+    uWaveSunDir: { value: new THREE.Vector3(0.55, 0.35, -0.4) },
+  };
+  private readonly sprayMat: THREE.PointsMaterial;
   private readonly sprayGeo: THREE.BufferGeometry;
   private readonly sprayPos: Float32Array;
   private readonly sprayVel: Float32Array;
@@ -661,13 +683,107 @@ export class SurfWavesLayer {
 
     const waveMat = new THREE.MeshStandardMaterial({
       vertexColors: true,
-      roughness: 0.24,
-      metalness: 0.08,
+      roughness: 0.20,
+      metalness: 0.06,
       transparent: true,
-      opacity: 0.9,
+      opacity: 1.0,
       side: THREE.DoubleSide,
-      depthWrite: true,
+      depthWrite: false,
     });
+    const wu = this.waveUniforms;
+    waveMat.onBeforeCompile = (shader) => {
+      shader.uniforms.uWaveTime = wu.uWaveTime;
+      shader.uniforms.uWaveNight = wu.uWaveNight;
+      shader.uniforms.uWaveDeep = wu.uWaveDeep;
+      shader.uniforms.uWaveMid = wu.uWaveMid;
+      shader.uniforms.uWaveLagoon = wu.uWaveLagoon;
+      shader.uniforms.uWaveSunDir = wu.uWaveSunDir;
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          "#include <common>",
+          `#include <common>
+           attribute float aWaveAlpha;
+           attribute vec3 aWaveData;
+           varying float vWaveAlpha;
+           varying vec3 vWaveData;
+           varying vec3 vWaveWorld;
+           varying vec3 vWaveNorm;`,
+        )
+        .replace(
+          "#include <begin_vertex>",
+          `#include <begin_vertex>
+           vWaveAlpha = aWaveAlpha;
+           vWaveData = aWaveData;
+           vWaveWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;
+           vWaveNorm = normalize(mat3(modelMatrix) * objectNormal);`,
+        );
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          "#include <common>",
+          `#include <common>
+           uniform float uWaveTime;
+           uniform float uWaveNight;
+           uniform vec3 uWaveDeep;
+           uniform vec3 uWaveMid;
+           uniform vec3 uWaveLagoon;
+           uniform vec3 uWaveSunDir;
+           varying float vWaveAlpha;
+           varying vec3 vWaveData;
+           varying vec3 vWaveWorld;
+           varying vec3 vWaveNorm;
+           float wHash(vec2 p) {
+             return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+           }
+           float wNoise(vec2 p) {
+             vec2 i = floor(p);
+             vec2 f = fract(p);
+             vec2 u = f * f * (3.0 - 2.0 * f);
+             return mix(
+               mix(wHash(i), wHash(i + vec2(1.0, 0.0)), u.x),
+               mix(wHash(i + vec2(0.0, 1.0)), wHash(i + vec2(1.0, 1.0)), u.x),
+               u.y
+             );
+           }`,
+        )
+        .replace(
+          "#include <color_fragment>",
+          `#include <color_fragment>
+           float wFoam = vWaveData.x;
+           float wLip = vWaveData.y;
+           float wFace = vWaveData.z;
+           vec2 wp = vWaveWorld.xz;
+           // Animated dual-layer ocean ripples & lacy whitewater froth (WaveSystem-inspired)
+           float rip1 = wNoise(wp * 0.42 + vec2(uWaveTime * 0.65, -uWaveTime * 0.42));
+           float rip2 = wNoise(wp * 1.15 - vec2(uWaveTime * 0.85, uWaveTime * 0.55) + rip1 * 1.4);
+           float froth = wNoise(wp * 1.85 + vec2(uWaveTime * 1.35, uWaveTime * 0.75) + rip2 * 1.2);
+           // Base water matches live ocean time-of-day color (dark navy at night, deep ocean blue by day)
+           vec3 deepCol = mix(uWaveDeep * 0.88, uWaveMid, 0.35 + rip1 * 0.25);
+           // Translucent emerald-turquoise subsurface glow on thin steep face & barrel lip
+           vec3 sssCol = mix(uWaveMid, uWaveLagoon * vec3(0.86, 1.06, 0.96), 0.72) * mix(1.08, 0.42, uWaveNight);
+           float sssMask = smoothstep(0.18, 0.92, wFace) * (0.45 + 0.55 * rip2) * (1.0 - wFoam * 0.65);
+           vec3 waterCol = mix(deepCol, sssCol, clamp(sssMask + wLip * 0.35, 0.0, 1.0));
+           // Subtle ripple specular/crest modulation
+           waterCol *= 0.92 + 0.16 * rip2;
+           // Crisp textured whitewater foam & curling lip streaks (dimmed gently at night so never neon)
+           float foamTex = smoothstep(0.22, 0.76, wFoam * 0.85 + froth * 0.42 * clamp(wFoam * 1.5 + wLip, 0.0, 1.0));
+           float lipStreaks = smoothstep(0.32, 0.82, wLip * 0.9 + rip2 * 0.38) * 0.88;
+           float totalFoam = clamp(max(foamTex, lipStreaks), 0.0, 1.0);
+           vec3 foamCol = mix(vec3(0.95, 0.98, 1.0), vec3(0.42, 0.50, 0.64), uWaveNight * 0.78);
+           diffuseColor.rgb = mix(waterCol, foamCol, totalFoam);
+           // Smooth 4-edge alpha feathering to 0 so the wave emerges organically from the ocean with zero seam
+           float edgeAlpha = clamp(vWaveAlpha, 0.0, 1.0);
+           diffuseColor.a = smoothstep(0.0, 1.0, edgeAlpha) * mix(0.88, 0.98, totalFoam);
+           if (diffuseColor.a < 0.01) discard;`,
+        )
+        .replace(
+          "#include <opaque_fragment>",
+          `vec3 wView = normalize(vViewPosition);
+           float wFres = pow(1.0 - abs(dot(normal, wView)), 2.8);
+           outgoingLight += mix(vec3(0.10, 0.20, 0.26), vec3(0.03, 0.05, 0.10), uWaveNight) * wFres * 0.45 * (1.0 - vWaveData.x * 0.7);
+           #include <opaque_fragment>`,
+        );
+    };
+    waveMat.customProgramCacheKey = () => "cityline-surf-wave-mundaka-v1";
 
     const vCount = (SEG_ALONG + 1) * (SEG_CROSS + 1);
     const indices: number[] = [];
@@ -685,8 +801,12 @@ export class SurfWavesLayer {
       const geo = new THREE.BufferGeometry();
       const pos = new THREE.BufferAttribute(new Float32Array(vCount * 3), 3);
       const col = new THREE.BufferAttribute(new Float32Array(vCount * 3), 3);
+      const alpha = new THREE.BufferAttribute(new Float32Array(vCount), 1);
+      const data = new THREE.BufferAttribute(new Float32Array(vCount * 3), 3);
       geo.setAttribute("position", pos);
       geo.setAttribute("color", col);
+      geo.setAttribute("aWaveAlpha", alpha);
+      geo.setAttribute("aWaveData", data);
       geo.setIndex(indices);
       const mesh = new THREE.Mesh(geo, waveMat);
       mesh.frustumCulled = false;
@@ -696,6 +816,8 @@ export class SurfWavesLayer {
       this.waveMeshes.push(mesh);
       this.wavePos.push(pos);
       this.waveCol.push(col);
+      this.waveAlpha.push(alpha);
+      this.waveData.push(data);
     }
 
     // Lip spray particles
@@ -704,14 +826,14 @@ export class SurfWavesLayer {
     this.sprayLife = new Float32Array(SPRAY_COUNT);
     this.sprayGeo = new THREE.BufferGeometry();
     this.sprayGeo.setAttribute("position", new THREE.BufferAttribute(this.sprayPos, 3));
-    const sprayMat = new THREE.PointsMaterial({
+    this.sprayMat = new THREE.PointsMaterial({
       color: 0xf4fbff,
       size: 0.72,
       transparent: true,
       opacity: 0.76,
       depthWrite: false,
     });
-    this.sprayPoints = new THREE.Points(this.sprayGeo, sprayMat);
+    this.sprayPoints = new THREE.Points(this.sprayGeo, this.sprayMat);
     this.sprayPoints.frustumCulled = false;
     this.sprayPoints.renderOrder = 5;
     this.group.add(this.sprayPoints);
@@ -747,8 +869,19 @@ export class SurfWavesLayer {
     this.updateMeshes(0);
   }
 
-  /** Advance waves & update pre-allocated vertex buffers in-place. */
-  update(dt: number): void {
+  /** Advance waves & update pre-allocated vertex buffers in-place, matching live ocean time-of-day colors. */
+  update(dt: number, ocean?: SurfOceanUniforms): void {
+    if (ocean) {
+      this.waveUniforms.uWaveDeep.value.copy(ocean.deep);
+      this.waveUniforms.uWaveMid.value.copy(ocean.mid);
+      this.waveUniforms.uWaveLagoon.value.copy(ocean.lagoon);
+      this.waveUniforms.uWaveNight.value = ocean.night;
+      this.waveUniforms.uWaveSunDir.value.copy(ocean.sunDir);
+      this.waveUniforms.uWaveTime.value = ocean.time;
+      const sprayBri = lerp(0.97, 0.45, ocean.night);
+      this.sprayMat.color.setRGB(sprayBri * 0.96, sprayBri * 0.99, sprayBri);
+      this.sprayMat.opacity = lerp(0.76, 0.42, ocean.night);
+    }
     if (!this.sim) return;
     this.sim.step(dt);
     this.updateMeshes(dt);
@@ -773,12 +906,6 @@ export class SurfWavesLayer {
     const spot = sim.spot;
     const halfLen = spot.zoneLength * 0.5;
 
-    // Color palette (deep turquoise trough -> emerald green face -> bright seafoam lip -> whitewater)
-    const rDeep = 0.08, gDeep = 0.43, bDeep = 0.58;
-    const rFace = 0.13, gFace = 0.62, bFace = 0.68;
-    const rLip = 0.62, gLip = 0.90, bLip = 0.94;
-    const rFoam = 0.95, gFoam = 0.98, bFoam = 1.0;
-
     for (let slot = 0; slot < WAVE_SLOTS; slot += 1) {
       const wave = sim.waves[slot]!;
       const mesh = this.waveMeshes[slot]!;
@@ -790,50 +917,57 @@ export class SurfWavesLayer {
 
       const posAttr = this.wavePos[slot]!;
       const colAttr = this.waveCol[slot]!;
+      const alphaAttr = this.waveAlpha[slot]!;
+      const dataAttr = this.waveData[slot]!;
       const pArr = posAttr.array as Float32Array;
       const cArr = colAttr.array as Float32Array;
+      const aArr = alphaAttr.array as Float32Array;
+      const dArr = dataAttr.array as Float32Array;
 
       let ptr = 0;
+      let vIdx = 0;
       for (let ia = 0; ia <= SEG_ALONG; ia += 1) {
         const uAlong = ia / SEG_ALONG;
         const along = lerp(-halfLen, halfLen, uAlong);
+        // Smooth lateral edge feathering to 0 at both left & right ends
+        const alongEdge = smoothstep(Math.min(uAlong, 1 - uAlong) / 0.16);
         for (let ic = 0; ic <= SEG_CROSS; ic += 1) {
           const s = ic / SEG_CROSS;
+          // Smooth front & back cross-section feathering to 0 at s=0 and s=1
+          const crossEdge = smoothstep(Math.min(s, 1 - s) / 0.16);
           const v = evalWaveCrossVertex(wave, spot.zoneLength, spot.peelDir, along, s);
-          // Remember: wave travels in +shoreDir, so negative localDepth (front trough) is MORE shoreward (+shoreDir)!
+          const edgeMask = alongEdge * crossEdge;
           const depth = wave.depthLocal - v.localDepth;
           const wx = spot.originX + spot.alongDirX * along + spot.shoreDirX * depth;
           const wz = spot.originZ + spot.alongDirZ * along + spot.shoreDirZ * depth;
-          const wy = SURF_WATER_Y + v.y - 0.04 * (1 - clamp01(v.y * 2));
+          const hVal = v.y * edgeMask;
+          const wy = SURF_WATER_Y + hVal - 0.03 * (1 - clamp01(hVal * 1.8));
 
           pArr[ptr] = wx;
           pArr[ptr + 1] = wy;
           pArr[ptr + 2] = wz;
 
-          // Blend colors cleanly: deep -> face -> lip -> whitewater foam
-          const faceT = clamp01(v.y / Math.max(0.5, wave.peakHeight));
-          let r = lerp(rDeep, rFace, faceT);
-          let g = lerp(gDeep, gFace, faceT);
-          let b = lerp(bDeep, bFace, faceT);
-          if (v.lip > 0.01) {
-            r = lerp(r, rLip, v.lip * 0.85);
-            g = lerp(g, gLip, v.lip * 0.85);
-            b = lerp(b, bLip, v.lip * 0.85);
-          }
-          if (v.foam > 0.01) {
-            r = lerp(r, rFoam, v.foam);
-            g = lerp(g, gFoam, v.foam);
-            b = lerp(b, bFoam, v.foam);
-          }
-          cArr[ptr] = r;
-          cArr[ptr + 1] = g;
-          cArr[ptr + 2] = b;
+          const faceT = clamp01(hVal / Math.max(0.5, wave.peakHeight));
+          cArr[ptr] = 1;
+          cArr[ptr + 1] = 1;
+          cArr[ptr + 2] = 1;
+
+          dArr[ptr] = v.foam * edgeMask;
+          dArr[ptr + 1] = v.lip * edgeMask;
+          dArr[ptr + 2] = faceT;
+
+          // Alpha smoothly reaches 0 at all 4 perimeter edges and where wave is flat
+          const riseVis = clamp01(hVal * 1.65 + v.foam * 0.95);
+          aArr[vIdx] = edgeMask * clamp01(wave.envelope * 1.1) * Math.max(riseVis, edgeMask * 0.45);
           ptr += 3;
+          vIdx += 1;
         }
       }
 
       posAttr.needsUpdate = true;
       colAttr.needsUpdate = true;
+      alphaAttr.needsUpdate = true;
+      dataAttr.needsUpdate = true;
       mesh.geometry.computeVertexNormals();
 
       // Emit crisp white sea-spray right off the peeling lip!

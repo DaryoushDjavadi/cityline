@@ -444,10 +444,11 @@ function buildChunkGeometry(
       out.lerp(cliffRock, Math.min(0.72, (slope - 0.055) * 3.6));
     }
     if (biome === "arid" && h > 1.5) out.lerp(terracottaRidge, Math.min(0.54, (h - 1.5) * 0.18));
-    const hdRock = h + (microN * 0.4 + macroN * 0.3) * 0.5;
-    const rockStart = biome === "alpine" ? snowLine - 2.6 : snowLine - 2.1;
+    const hdRock = h + (microN * 0.45 + macroN * 0.35) * 0.6;
+    const rockStart = biome === "alpine" ? snowLine - 3.2 : snowLine - 2.6;
     if (hdRock > rockStart) {
-      out.lerp(alpineSlate, Math.min(0.65, ((hdRock - rockStart) / 2.2) * 0.65));
+      const rockT = Math.min(1, (hdRock - rockStart) / 1.9);
+      out.lerp(alpineSlate, Math.min(0.82, rockT * rockT * 0.82));
     }
     const sandMix = vSand[vy * cols + vx] ?? 0;
     if (sandMix > 0.01) {
@@ -468,21 +469,26 @@ function buildChunkGeometry(
       out.lerp(matTmp, resolved.weight);
     }
 
-    // 0.207: Universal snow line & dynamic snow depth (applied AFTER Dirt-Town layers so terraformed mountains above snow line turn crisp snowy!)
+    // 0.210.1: Crisp noise-fractured mountain snow edge (no muddy gray-green band) + steep cliff rock exposure.
     const wx = (sx / subDiv - city.width / 2) * CELL_SIZE;
     const wz = (sy / subDiv - city.height / 2) * CELL_SIZE;
     const localSnow = localSnowDepthAt(city, wx, wz, h);
-    const hdSnow = h + (microN * 0.35 + macroN * 0.25) * 0.42;
-    const aboveLine = hdSnow >= snowLine - 0.2;
-    if (localSnow > 14 && (aboveLine || localSnow > 42)) {
-      const elevBlend = aboveLine
-        ? Math.min(1, Math.max(0.24, (hdSnow - (snowLine - 0.2)) / 1.25))
-        : Math.min(0.88, (localSnow - 42) / 36);
-      const depthFactor = Math.min(1, localSnow / 70);
-      const cliffAtten = slope > 0.65 ? Math.max(0.35, 1 - (slope - 0.65) * 0.9) : 1;
-      const snowWeight = Math.min(0.96, elevBlend * depthFactor * cliffAtten);
-      snowTmp.copy(thinSnow).lerp(alpineSnow, Math.min(1, localSnow / 82));
-      out.lerp(snowTmp, snowWeight);
+    const edgeNoise = macroN * 0.65 + microN * 0.35;
+    const hdSnow = h + edgeNoise * 0.55;
+    const naturalSnow = hdSnow >= snowLine && localSnow > 18;
+    const cannonSnow = !naturalSnow && localSnow > 44 + edgeNoise * 6;
+    if (naturalSnow || cannonSnow) {
+      // Steep alpine cliffs shed snow so dark rock peeks through naturally
+      const cliffShed = slope > 0.56 ? Math.max(0, 1 - (slope - 0.56) * 2.4) : 1;
+      if (cliffShed > 0.15) {
+        const crispEdge = naturalSnow
+          ? Math.min(1, 0.78 + ((hdSnow - snowLine) / 0.55) * 0.22)
+          : Math.min(1, 0.76 + ((localSnow - 44) / 14) * 0.24);
+        const depthFactor = Math.min(1, Math.max(0.75, localSnow / 65));
+        const snowWeight = Math.min(0.98, crispEdge * depthFactor * cliffShed);
+        snowTmp.copy(thinSnow).lerp(alpineSnow, Math.min(1, localSnow / 75));
+        out.lerp(snowTmp, snowWeight);
+      }
     }
 
     // Damp darkening at bottom of water pits

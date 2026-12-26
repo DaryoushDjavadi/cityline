@@ -23,6 +23,8 @@ export interface Part {
   rx?: number;
   ry?: number;
   rz?: number;
+  /** Explicit night-window marker (sets vertex attribute aWindow = 1.0). */
+  window?: boolean;
 }
 
 export const box = (x: number, y: number, z: number, sx: number, sy: number, sz: number, color: number, rot?: Partial<Pick<Part, "rx" | "ry" | "rz">>): Part => ({
@@ -108,10 +110,14 @@ export function compose(parts: Part[], detail = 1): THREE.BufferGeometry {
   const position = new Float32Array(vertices * 3);
   const normal = new Float32Array(vertices * 3);
   const color = new Float32Array(vertices * 3);
+  const aWindow = new Float32Array(vertices);
   const index = new Uint32Array(indices);
   let vertex = 0;
   let cursor = 0;
-  for (const piece of pieces) {
+  for (let pi = 0; pi < pieces.length; pi += 1) {
+    const piece = pieces[pi]!;
+    const part = parts[pi]!;
+    const winVal = part.window === true || part.color === WIN ? 1 : 0;
     const positions = piece.getAttribute("position");
     const normals = piece.getAttribute("normal");
     const colors = piece.getAttribute("color");
@@ -120,6 +126,7 @@ export function compose(parts: Part[], detail = 1): THREE.BufferGeometry {
       position.set([positions.getX(slot), positions.getY(slot), positions.getZ(slot)], (vertex + slot) * 3);
       normal.set([normals.getX(slot), normals.getY(slot), normals.getZ(slot)], (vertex + slot) * 3);
       color.set([colors.getX(slot), colors.getY(slot), colors.getZ(slot)], (vertex + slot) * 3);
+      aWindow[vertex + slot] = winVal;
     }
     vertex += positions.count;
     const pieceIndex = piece.getIndex();
@@ -134,6 +141,7 @@ export function compose(parts: Part[], detail = 1): THREE.BufferGeometry {
   geometry.setAttribute("position", new THREE.BufferAttribute(position, 3));
   geometry.setAttribute("normal", new THREE.BufferAttribute(normal, 3));
   geometry.setAttribute("color", new THREE.BufferAttribute(color, 3));
+  geometry.setAttribute("aWindow", new THREE.BufferAttribute(aWindow, 1));
   geometry.setIndex(new THREE.BufferAttribute(index, 1));
   return geometry;
 }

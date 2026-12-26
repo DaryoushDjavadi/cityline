@@ -3666,6 +3666,7 @@ export class Game {
 
   /** 0.183: Board a drifting hot-air balloon when tapped/clicked in the city sky. */
   private tryPickBalloon(event: PointerEvent): boolean {
+    if (this.tool !== "inspect") return false;
     if (this.balloon.active || this.plane.active || this.walk.active || this.parkView.isOpen || this.dive?.active || this.mineScene?.active || this.wakeboardRide.active || this.surfRide.active || this.snowboardRide.active) return false;
     const isTouch = event.pointerType === "touch" || isCompactHud();
     const picked = this.view.pickBalloon(this.camera.camera, event.clientX, event.clientY, isTouch);
@@ -6541,12 +6542,15 @@ export class Game {
     if (!window.confirm(`Stadt „${code}“ wirklich löschen? Das gilt lokal und auf dem Server.`)) return;
     // Stop autosave from recreating the slot before the server delete finishes (B5).
     if (this.activeCityId === code) this.activeCityId = null;
+    const authBeforeDelete = loadCityAuth(code, localStorage);
     deleteCitySlot(code, localStorage, this.profileId ?? undefined);
     deleteCityAuth(code, localStorage);
     forgetCoopJoined(code, localStorage);
     this.serverSyncBlocked.delete(code);
     try {
-      const response = await fetch(apiUrl(`/api/cities/${encodeURIComponent(code)}`), { method: "DELETE" });
+      const headers: Record<string, string> = {};
+      if (authBeforeDelete?.key) headers["X-Owner-Key"] = authBeforeDelete.key;
+      const response = await fetch(apiUrl(`/api/cities/${encodeURIComponent(code)}`), { method: "DELETE", headers });
       const body = (await response.json()) as { ok?: boolean; reason?: string };
       if (!response.ok || !body.ok) {
         if (body.reason === "in_use") {
@@ -7702,6 +7706,28 @@ export class Game {
       this.waterDivePrompt = el;
     }
     const el = this.waterDivePrompt;
+    const surfSpot = this.view.surfWaves.sim?.spot ?? null;
+    let nearSurfWave = false;
+    if (surfSpot) {
+      const dx = spot.x - surfSpot.originX;
+      const dz = spot.z - surfSpot.originZ;
+      const along = dx * surfSpot.alongDirX + dz * surfSpot.alongDirZ;
+      const depth = dx * surfSpot.shoreDirX + dz * surfSpot.shoreDirZ;
+      nearSurfWave =
+        (Math.abs(along) <= surfSpot.zoneLength * 0.68 && Math.abs(depth) <= surfSpot.zoneDepth * 0.8) ||
+        Math.hypot(dx, dz) <= 52;
+    }
+    const surfHarborCell = [...this.city.services].findIndex((k) => k === ServiceKind.Harbor);
+    const surfBtnHtml = nearSurfWave
+      ? '<button type="button" class="wdp-btn wdp-surf">Hier surfen</button>'
+      : "";
+    const bindSurfBtn = () => {
+      el.querySelector(".wdp-surf")?.addEventListener("click", (e) => {
+        e.stopPropagation();
+        this.hideWaterDivePrompt();
+        this.startSurfing(surfHarborCell);
+      });
+    };
     const zoneLabel = spot.depth >= 12 ? "Tiefsee" : spot.depth >= 6 ? "Mitteltiefe" : "Flachwasser";
     const depthLabel = `${zoneLabel} (ca. ${Math.max(1, Math.round(spot.depth))} m)`;
     const boats = this.city.progress?.sea?.boats ?? [];
@@ -7719,11 +7745,13 @@ export class Game {
 
     if (nearest && spot.depth >= 2) {
       el.innerHTML = `
-        <div class="wdp-head"><strong>Hier tauchen?</strong><span>${depthLabel}</span></div>
+        <div class="wdp-head"><strong>${nearSurfWave ? "Welle & Meer" : "Hier tauchen?"}</strong><span>${depthLabel}</span></div>
         <div class="wdp-actions">
+          ${surfBtnHtml}
           <button type="button" class="wdp-btn wdp-go">Tauchen</button>
           <button type="button" class="wdp-btn wdp-cancel">Abbrechen</button>
         </div>`;
+      bindSurfBtn();
       el.querySelector(".wdp-go")?.addEventListener("click", (e) => {
         e.stopPropagation();
         this.hideWaterDivePrompt();
@@ -7736,11 +7764,13 @@ export class Game {
     } else if (ownBoats.length === 0) {
       const harborCell = [...this.city.services].findIndex((k) => k === ServiceKind.Harbor);
       el.innerHTML = `
-        <div class="wdp-head"><strong>Hier tauchen?</strong><span>Kein Forschungsboot vorhanden – baue zuerst eines am Hafen.</span></div>
+        <div class="wdp-head"><strong>${nearSurfWave ? "Hier surfen?" : "Hier tauchen?"}</strong><span>${nearSurfWave ? "Brechende Küstenwelle – direkt lospaddeln & surfen!" : "Kein Forschungsboot vorhanden – baue zuerst eines am Hafen."}</span></div>
         <div class="wdp-actions">
+          ${surfBtnHtml}
           ${harborCell >= 0 ? '<button type="button" class="wdp-btn wdp-go">Zum Hafen</button>' : ""}
           <button type="button" class="wdp-btn wdp-cancel">Schließen</button>
         </div>`;
+      bindSurfBtn();
       if (harborCell >= 0) {
         el.querySelector(".wdp-go")?.addEventListener("click", (e) => {
           e.stopPropagation();
@@ -7764,10 +7794,12 @@ export class Game {
             ? "Dein Forschungsboot wird noch gebaut."
             : "An deinem Forschungsboot taucht gerade schon jemand.";
       el.innerHTML = `
-        <div class="wdp-head"><strong>Hier tauchen?</strong><span>${msg}</span></div>
+        <div class="wdp-head"><strong>${nearSurfWave ? "Hier surfen?" : "Hier tauchen?"}</strong><span>${nearSurfWave ? "Brechende Küstenwelle – direkt lospaddeln & surfen!" : msg}</span></div>
         <div class="wdp-actions">
+          ${surfBtnHtml}
           <button type="button" class="wdp-btn wdp-cancel">Schließen</button>
         </div>`;
+      bindSurfBtn();
       el.querySelector(".wdp-cancel")?.addEventListener("click", (e) => {
         e.stopPropagation();
         this.hideWaterDivePrompt();

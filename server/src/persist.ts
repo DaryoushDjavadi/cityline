@@ -17,6 +17,14 @@ const seedDirectory = path.join(serverRoot, "seed", "rooms");
 
 seedRooms();
 
+export function storageInfo(): { directory: string; envConfigured: boolean; roomCount: number } {
+  let roomCount = 0;
+  try {
+    roomCount = readdirSync(directory).filter((n) => n.endsWith(".json") && n !== "feedback-status.json").length;
+  } catch { /* ignore */ }
+  return { directory, envConfigured: Boolean(process.env.DATA_DIR), roomCount };
+}
+
 /** Copy bundled seed cities into an empty/new data dir without overwriting existing saves. */
 function seedRooms(): void {
   try {

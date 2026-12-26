@@ -384,6 +384,7 @@ export class CityRenderer {
   private bloom: UnrealBloomPass | null = null;
   private renderPass: RenderPass | null = null;
   private readonly windowNight = { value: 0 };
+  private readonly terrainDetail = { value: 1 };
   /** 0.138.1: one soft light map for the whole city at night (lamps, windows, hubs). */
   private readonly glow = new GlowMap();
   private glowSig = 0;
@@ -686,8 +687,100 @@ export class CityRenderer {
     );
     {
       const groundMat = this.ground.material as THREE.MeshStandardMaterial;
-      groundMat.onBeforeCompile = (shader) => glowCompile(shader, this.glow.uniforms, 0.30, 0.016);
-      groundMat.customProgramCacheKey = () => "cityline-ground-glow";
+      this.terrainDetail.value = this.quality.level === "low" ? 0 : 1;
+      groundMat.onBeforeCompile = (shader) => {
+        glowCompile(shader, this.glow.uniforms, 0.30, 0.016);
+        shader.uniforms.uTerrainDetail = this.terrainDetail;
+        shader.vertexShader = shader.vertexShader
+          .replace(
+            "#include <common>",
+            `#include <common>
+             varying vec3 vTerrWorld;
+             varying vec3 vTerrNorm;`,
+          )
+          .replace(
+            "#include <begin_vertex>",
+            `#include <begin_vertex>
+             vTerrWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;
+             vTerrNorm = normalize(mat3(modelMatrix) * objectNormal);`,
+          );
+        shader.fragmentShader = shader.fragmentShader
+          .replace(
+            "#include <common>",
+            `#include <common>
+             uniform float uTerrainDetail;
+             varying vec3 vTerrWorld;
+             varying vec3 vTerrNorm;
+             float tHash(vec2 p) {
+               return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+             }
+             float tNoise(vec2 p) {
+               vec2 i = floor(p);
+               vec2 f = fract(p);
+               vec2 u = f * f * (3.0 - 2.0 * f);
+               return mix(
+                 mix(tHash(i), tHash(i + vec2(1.0, 0.0)), u.x),
+                 mix(tHash(i + vec2(0.0, 1.0)), tHash(i + vec2(1.0, 1.0)), u.x),
+                 u.y
+               );
+             }`,
+          )
+          .replace(
+            "#include <color_fragment>",
+            `#include <color_fragment>
+             if (uTerrainDetail > 0.01) {
+               float tDist = length(vTerrWorld - cameraPosition);
+               float tMacroFade = (1.0 - smoothstep(130.0, 380.0, tDist)) * uTerrainDetail;
+               float tNearFade = (1.0 - smoothstep(26.0, 125.0, tDist)) * uTerrainDetail;
+               vec2 wp = vTerrWorld.xz;
+               float nMacro = tNoise(wp * 0.075);
+               float nMid = tNoise(wp * 0.29 + vec2(11.3, 4.7));
+               float nFine = tNoise(wp * 1.45 + vec2(3.1, 7.9));
+               float cMax = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b));
+               float cMin = min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b));
+               float cSat = cMax > 0.001 ? (cMax - cMin) / cMax : 0.0;
+               float cLuma = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+               float isSnow = smoothstep(0.70, 0.84, cLuma) * (1.0 - smoothstep(0.09, 0.20, cSat));
+               float isGrass = smoothstep(0.015, 0.07, diffuseColor.g - diffuseColor.r) * smoothstep(0.03, 0.11, diffuseColor.g - diffuseColor.b) * (1.0 - isSnow);
+               float isSand = smoothstep(0.56, 0.72, diffuseColor.r) * smoothstep(0.04, 0.14, diffuseColor.r - diffuseColor.b) * (1.0 - isGrass) * (1.0 - isSnow);
+               float isRock = clamp((1.0 - smoothstep(0.76, 0.92, vTerrNorm.y)) + (1.0 - isSnow) * (1.0 - isGrass) * (1.0 - isSand) * 0.65, 0.0, 1.0);
+               // Grass: 3-4 organic meadow patches (lush, olive, warm dry) + fine close-up blade striations
+               if (isGrass > 0.01) {
+                 float patchTone = nMacro * 0.65 + nMid * 0.35;
+                 vec3 lush = diffuseColor.rgb * vec3(0.88, 1.07, 0.86);
+                 vec3 dryPatch = diffuseColor.rgb * vec3(1.12, 1.03, 0.82);
+                 vec3 deepMeadow = diffuseColor.rgb * vec3(0.82, 0.94, 0.78);
+                 vec3 gCol = mix(deepMeadow, lush, smoothstep(0.22, 0.58, patchTone));
+                 gCol = mix(gCol, dryPatch, smoothstep(0.64, 0.88, patchTone) * 0.68);
+                 float blades = (tNoise(vec2(wp.x * 2.4, wp.y * 4.2) + nMid * 1.4) - 0.5) * 0.14 + (nFine - 0.5) * 0.08;
+                 gCol *= 1.0 + blades * tNearFade;
+                 diffuseColor.rgb = mix(diffuseColor.rgb, gCol, isGrass * max(tMacroFade * 0.85, tNearFade));
+               }
+               // Snow: wind-drift ripples, cool blue hollow shading, and subtle sun sparkle
+               if (isSnow > 0.01) {
+                 float drift = tNoise(vec2(wp.x * 0.22 + wp.y * 0.08, wp.y * 0.55));
+                 float sparkle = pow(tHash(floor(wp * 3.8)), 22.0) * 0.38 * tNearFade;
+                 vec3 coolHollow = vec3(0.80, 0.88, 0.98);
+                 vec3 sCol = mix(coolHollow, diffuseColor.rgb * 1.03, smoothstep(0.22, 0.72, drift));
+                 sCol += vec3(sparkle);
+                 diffuseColor.rgb = mix(diffuseColor.rgb, sCol, isSnow * max(tMacroFade * 0.75, tNearFade));
+               }
+               // Sand: soft wind ripples & fine grain
+               if (isSand > 0.01) {
+                 float ripple = sin(wp.x * 1.3 + wp.y * 0.6 + nMid * 3.0) * 0.035;
+                 float grain = (nFine - 0.5) * 0.09;
+                 diffuseColor.rgb *= 1.0 + (ripple + grain) * isSand * tNearFade;
+               }
+               // Rock: craggy strata & mineral speckle
+               if (isRock > 0.01) {
+                 float strata = (tNoise(vec2(wp.x * 0.45, vTerrWorld.y * 1.6 + nMid)) - 0.5) * 0.22;
+                 float speck = (nFine - 0.5) * 0.14;
+                 diffuseColor.rgb *= 1.0 + (strata + speck) * isRock * max(tMacroFade * 0.6, tNearFade);
+               }
+             }`,
+          );
+      };
+      groundMat.customProgramCacheKey = () => "cityline-ground-glow-detail-v2";
     }
     this.ground.frustumCulled = false;
     this.ground.renderOrder = 1;
@@ -1288,6 +1381,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.quality = gfxProfile(preset, window.devicePixelRatio || 1);
     this.renderer.setPixelRatio(this.quality.pixelRatio);
     if (this.fx) this.fx.low = this.quality.level === "low";
+    this.terrainDetail.value = this.quality.level === "low" ? 0 : 1;
     this.renderer.shadowMap.enabled = this.quality.shadows;
     this.configureSunShadow();
     this.applyShadowFlags();
@@ -2798,7 +2892,15 @@ gl_Position = projectionMatrix * mvPosition;`,
       this.surfWaves.sync(this.shown);
     }
     this.skiResort.update(dt, this.shown);
-    this.surfWaves.update(dt);
+    this.surfWaves.update(dt, {
+      deep: this.seaMaterial.uniforms.uDeep.value,
+      mid: this.seaMaterial.uniforms.uMid.value,
+      shallow: this.seaMaterial.uniforms.uShallow.value,
+      lagoon: this.seaMaterial.uniforms.uLagoon.value,
+      night: this.seaMaterial.uniforms.uNight.value,
+      sunDir: this.seaMaterial.uniforms.uSunDir.value,
+      time: this.seaTime,
+    });
     this.updateRain(dt, target, climate);
     const jam = 0.45 + (1 - this.streetActivity) * 0.7;
     if (this.shown) this.refreshDestinations(this.shown);

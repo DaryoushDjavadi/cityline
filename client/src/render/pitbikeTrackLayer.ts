@@ -376,6 +376,20 @@ export class PitbikeTrackLayer {
     return this.visuals.get(trackId)?.layout ?? null;
   }
 
+  /** 0.210.1: Direct 3D raycast against all pitbike track meshes (start gate arch, dirt strip, props). */
+  pickTrack(raycaster: THREE.Raycaster): number {
+    let bestId = -1;
+    let bestDist = Infinity;
+    for (const visual of this.visuals.values()) {
+      const hits = raycaster.intersectObject(visual.group, true);
+      if (hits.length > 0 && hits[0]!.distance < bestDist) {
+        bestDist = hits[0]!.distance;
+        bestId = visual.id;
+      }
+    }
+    return bestId;
+  }
+
   update(dt: number): void {
     if (dt <= 0) return;
     this.time += dt;

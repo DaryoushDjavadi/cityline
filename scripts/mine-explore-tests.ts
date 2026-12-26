@@ -1,3 +1,4 @@
+import { HUB_BOX, isMinePointWalkable, PASSAGE_LAYOUTS, WALL_MARGIN } from "../client/src/render/mineScene.ts";
 import {
   applyCommand,
   canBlastMinePassage,
@@ -115,6 +116,72 @@ const legacySaved = cityToSave(city, "LegacyMine", "mine-legacy-1");
 if (legacySaved.meta.progress) delete legacySaved.meta.progress.mines;
 const legacyLoaded = saveToCity(legacySaved);
 ok("legacy save without mines loads cleanly", legacyLoaded !== null && mineCellExplore(legacyLoaded, mineIdx).blasted === 0);
+
+
+// 0.210.1: Walkability 0.05-step continuity test across ALL 8 mine shafts (issue #192)
+{
+  const STEP = 0.05;
+  const walkSegment = (x0: number, z0: number, x1: number, z1: number, mask: number): boolean => {
+    const dist = Math.hypot(x1 - x0, z1 - z0);
+    const steps = Math.max(1, Math.ceil(dist / STEP));
+    for (let s = 0; s <= steps; s += 1) {
+      const t = s / steps;
+      const px = x0 + (x1 - x0) * t;
+      const pz = z0 + (z1 - z0) * t;
+      if (!isMinePointWalkable(px, pz, mask)) return false;
+    }
+    return true;
+  };
+
+  // Unblasted hub blocks entering any shaft
+  ok("unblasted hub center is walkable", isMinePointWalkable(0, 0, 0));
+  ok("unblasted north shaft blocked", !isMinePointWalkable(0, -6.0, 0));
+  ok("unblasted west shaft blocked", !isMinePointWalkable(-6.5, -1.2, 0));
+  ok("unblasted east shaft blocked", !isMinePointWalkable(6.5, -1.2, 0));
+  ok("hub north wall margin blocks", !isMinePointWalkable(0, HUB_BOX.minZ + 0.1, 0));
+  ok("hub west wall margin blocks", !isMinePointWalkable(HUB_BOX.minX + 0.1, 0, 0));
+
+  for (const layout of PASSAGE_LAYOUTS) {
+    // Build mask with this passage and its parent (if deep shaft)
+    let mask = 1 << layout.id;
+    if (layout.parent >= 0) mask |= 1 << layout.parent;
+
+    // Starting point inside hub aligned with the shaft corridor centerline
+    const corrCenterX = (layout.corridor.minX + layout.corridor.maxX) * 0.5;
+    const corrCenterZ = (layout.corridor.minZ + layout.corridor.maxZ) * 0.5;
+    const startX = layout.dx !== 0 ? 0 : corrCenterX;
+    const startZ = layout.dz !== 0 ? 0 : corrCenterZ;
+
+    // Target inside chamber near the ore vein (respecting chamber wall margin)
+    const targetX = Math.max(layout.chamber.minX + WALL_MARGIN + 0.1, Math.min(layout.chamber.maxX - WALL_MARGIN - 0.1, layout.featurePos[0]));
+    const targetZ = Math.max(layout.chamber.minZ + WALL_MARGIN + 0.1, Math.min(layout.chamber.maxZ - WALL_MARGIN - 0.1, layout.featurePos[2]));
+
+    // Hub center -> alignment -> ore vein -> back
+    const toAlign = walkSegment(0, 0, startX, startZ, mask);
+    const toVein = walkSegment(startX, startZ, targetX, targetZ, mask);
+    const backHome = walkSegment(targetX, targetZ, startX, startZ, mask);
+    ok(`shaft ${layout.id} walkable in 0.05 steps to vein and back`, toAlign && toVein && backHome, {
+      id: layout.id,
+      toAlign,
+      toVein,
+      backHome,
+    });
+
+    // Lateral corridor walls must still block!
+    if (layout.dz !== 0) {
+      ok(`shaft ${layout.id} left corridor wall blocks`, !isMinePointWalkable(layout.corridor.minX + 0.15, corrCenterZ, mask));
+      ok(`shaft ${layout.id} right corridor wall blocks`, !isMinePointWalkable(layout.corridor.maxX - 0.15, corrCenterZ, mask));
+    } else {
+      ok(`shaft ${layout.id} top corridor wall blocks`, !isMinePointWalkable(corrCenterX, layout.corridor.minZ + 0.15, mask));
+      ok(`shaft ${layout.id} bottom corridor wall blocks`, !isMinePointWalkable(corrCenterX, layout.corridor.maxZ - 0.15, mask));
+    }
+
+    // Outer chamber wall behind vein must still block!
+    const beyondX = layout.featurePos[0] + layout.dx * 1.8;
+    const beyondZ = layout.featurePos[2] + layout.dz * 1.8;
+    ok(`shaft ${layout.id} outer chamber wall blocks`, !isMinePointWalkable(beyondX, beyondZ, mask));
+  }
+}
 
 console.log(`mine-explore-tests: ${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

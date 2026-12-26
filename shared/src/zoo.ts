@@ -2178,7 +2178,7 @@ function applyRide(city: CityState, zoo: ZooState, op: RideOp): ApplyResult {
     }
     if (!coasterLayout(coaster).closed) return fail("coaster_open");
     if (op.state === "open" && !coaster.stats) return fail("coaster_untested");
-    if (op.state === "test" || !coaster.stats) {
+    if (op.state === "test" || op.state === "open" || !coaster.stats) {
       const stats = rateCoaster(coaster, sceneryNear(occupancy(park, zoo.habitats, parkRides({ coasters, flats: zoo.flats })), coaster));
       if (!stats) return fail("coaster_stall");
       coaster.stats = stats;

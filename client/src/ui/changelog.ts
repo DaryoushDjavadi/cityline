@@ -7,6 +7,18 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.210.1",
+    at: "26. Dez 2026, 14:01 Uhr",
+    title: "Mine, Nachtfenster, Terrain, Mundaka-Wellen & Pitbike",
+    items: [
+      "Mine: alle 8 Stollen nach Sprengung durchgängig begehbar (inkl. 0,05-Schritt-Test).",
+      "Nachts leuchten nur noch echte Fenster statt blauer Hauswände; Sonnenaufgang ohne weiße Kuppel.",
+      "Terrain mit Wiesen-, Sand-, Fels- & Schneetextur, klarer Schneekante und höherer Schneegrenze.",
+      "Wellen weiter draußen im Mundaka-Stil mit nahtlosem Ozean-Übergang & „Hier surfen“ per Rechtsklick/Long-Press.",
+      "Pitbike-Starttor per 3D-Raycast auch am Handy sicher antippbar; Dev-Knöpfe ausgeblendet & Server-Save bei SIGTERM.",
+    ],
+  },
+  {
     version: "0.210.0",
     at: "26. Dez 2026, 13:30 Uhr",
     title: "Wellenreiten & brechende Wellen vor der Insel",

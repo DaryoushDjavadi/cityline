@@ -10,6 +10,7 @@ import { Server } from "socket.io";
 import { isLevelRoom } from "../../shared/src/levels.ts";
 import { cleanRoom } from "../../shared/src/protocol.ts";
 import { saveToCity } from "../../shared/src/save.ts";
+import { storageInfo } from "./persist.ts";
 import { attachCityServer } from "./rooms.ts";
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -22,7 +23,7 @@ const httpServer = createServer(app);
 app.use((request, response, next) => {
   response.setHeader("Access-Control-Allow-Origin", request.headers.origin ?? "*");
   response.setHeader("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
-  response.setHeader("Access-Control-Allow-Headers", "Content-Type");
+  response.setHeader("Access-Control-Allow-Headers", "Content-Type, X-Owner-Key");
   if (request.method === "OPTIONS") {
     response.end();
     return;
@@ -95,7 +96,18 @@ app.delete("/api/cities/:code", (request, response) => {
     response.status(400).json({ ok: false, reason: "bad_city" });
     return;
   }
-  const result = city.removeCity(code);
+  const keyHeader = request.headers["x-owner-key"];
+  const ownerKey =
+    typeof keyHeader === "string"
+      ? keyHeader.slice(0, 128)
+      : typeof request.query.ownerKey === "string"
+        ? request.query.ownerKey.slice(0, 128)
+        : undefined;
+  const result = city.removeCity(code, ownerKey);
+  if (result === "forbidden") {
+    response.status(403).json({ ok: false, reason: "forbidden" });
+    return;
+  }
   if (result === "in_use") {
     response.status(409).json({ ok: false, reason: "in_use" });
     return;
@@ -304,5 +316,22 @@ if (existsSync(path.join(CLIENT_DIST, "index.html"))) {
 }
 
 httpServer.listen(PORT, "0.0.0.0", () => {
+  const info = storageInfo();
   console.log(`Cityline-Server hört auf http://0.0.0.0:${PORT}`);
+  console.log(`Speicherordner: ${info.directory} (${info.roomCount} Städte gefunden, DATA_DIR=${info.envConfigured ? "gesetzt" : "NICHT gesetzt"})`);
+  if ((process.env.RENDER === "true" || process.env.NODE_ENV === "production") && !info.envConfigured) {
+    console.warn("WARNUNG: DATA_DIR ist in Produktion nicht gesetzt! Städte liegen auf flüchtigem Speicher und gehen beim nächsten Deploy/Neustart verloren.");
+  }
 });
+
+let shuttingDown = false;
+for (const sig of ["SIGTERM", "SIGINT"] as const) {
+  process.on(sig, () => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    const saved = city.saveAll();
+    console.log(`Cityline-Server beendet (${sig}) — ${saved} offene Städte gespeichert.`);
+    httpServer.close(() => process.exit(0));
+    setTimeout(() => process.exit(0), 2500).unref();
+  });
+}
