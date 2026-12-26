@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.203.0",
+    at: "26. Dez 2026, 01:00 Uhr",
+    title: "85-ccm-Pitbike, Backflips & größerer Park",
+    items: [
+      "Pitbike-Strecke im Erlebnispark: eigener Editor (Anlieger, Step-Up, Double, Tabletop, Whoops) & 3 fertige Kurse.",
+      "85-ccm-Pitbike selbst fahren (3P & 1P) inkl. Whips, 360°-Backflips, 2-Takt-Sound & „Pitbike rufen“ in der Stadt.",
+      "Erlebnispark auf 60×60 vergrößert (40×40-Saves bleiben erhalten) + dynamische Natur-Vegetation auf freien Feldern.",
+      "Terrain-Overlays im Zu-Fuß-Modus schmiegen sich an Hügel an; Besucher-Verfolgerkamera (1P & 3P) folgt auf allen Rides.",
+    ],
+  },
+  {
     version: "0.202.0",
     at: "26. Dez 2026, 00:38 Uhr",
     title: "Ausdrucksstarke Charaktere & Playtest-Polish",

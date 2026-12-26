@@ -567,6 +567,10 @@ export class FlatLayer {
   private externalRider: THREE.BufferGeometry | null = null;
   private readonly riderDummy = new THREE.Object3D();
   private readonly riderColor = new THREE.Color();
+  private readonly posePos = new THREE.Vector3();
+  private readonly poseFwd = new THREE.Vector3();
+  /** 0.203: Guest id currently viewed in first-person (hidden mesh, seat kept live). */
+  hiddenGuest = -1;
   private readonly lightDummy = new THREE.Object3D();
   private readonly lightColor = new THREE.Color();
 
@@ -1093,7 +1097,8 @@ export class FlatLayer {
         dummy.rotation.set(0, seat.ry, 0);
       }
 
-      dummy.scale.set(sc, sc, sc);
+      if (rider.id === this.hiddenGuest) dummy.scale.set(0, 0, 0);
+      else dummy.scale.set(sc, sc, sc);
       dummy.updateMatrix();
       mesh.riderBody.setMatrixAt(i, dummy.matrix);
       mesh.riderHead.setMatrixAt(i, dummy.matrix);
@@ -1113,6 +1118,53 @@ export class FlatLayer {
     mesh.riderHead.instanceMatrix.needsUpdate = true;
     if (mesh.riderBody.instanceColor) mesh.riderBody.instanceColor.needsUpdate = true;
     if (mesh.riderHead.instanceColor) mesh.riderHead.instanceColor.needsUpdate = true;
+  }
+
+  /** 0.203: Live 3D world eye position & look direction for a riding guest (used by FP & 3P follow camera). */
+  seatPose(rideId: number, guestId: number): { x: number; y: number; z: number; yaw: number; pitch: number } | null {
+    const mesh = this.rides.get(rideId);
+    if (!mesh || mesh.seats.length === 0) return null;
+    mesh.root.updateMatrixWorld(true);
+    let idx = mesh.riderList.findIndex((r) => r.id === guestId);
+    if (idx < 0) idx = (Math.abs(guestId) >>> 0) % mesh.seats.length;
+    const seat = mesh.seats[idx % mesh.seats.length]!;
+    const t = mesh.time + mesh.phase;
+
+    if (mesh.kind === "wheel" && mesh.gondolas) {
+      const gIdx = Math.floor(idx / 2) % mesh.gondolas.length;
+      const side = idx % 2 === 0 ? -0.12 : 0.12;
+      const g = mesh.gondolas[gIdx]!;
+      const gz = g.rotation.z;
+      const cos = Math.cos(gz);
+      const sin = Math.sin(gz);
+      const ly = -0.24;
+      this.posePos.set(g.position.x + side * cos - ly * sin, g.position.y + side * sin + ly * cos, 0.08);
+      this.poseFwd.set(this.posePos.x, this.posePos.y - 0.12, this.posePos.z + 1.0);
+    } else if (mesh.kind === "bumper" && mesh.cars) {
+      const c = mesh.cars[idx % mesh.cars.length]!;
+      const fx = Math.cos(c.ry);
+      const fz = -Math.sin(c.ry);
+      this.posePos.set(c.x - fx * 0.06, 1.02 + c.jolt * 0.02, c.z - fz * 0.06);
+      this.poseFwd.set(this.posePos.x + fx, this.posePos.y - 0.06, this.posePos.z + fz);
+    } else if (mesh.kind === "carousel") {
+      const bob = Math.sin(t * 3.4 + idx * Math.PI) * 0.035;
+      const fx = Math.sin(seat.ry);
+      const fz = Math.cos(seat.ry);
+      this.posePos.set(seat.x, seat.y + 0.52 + bob, seat.z);
+      this.poseFwd.set(this.posePos.x + fx, this.posePos.y - 0.05, this.posePos.z + fz);
+    } else {
+      // Observation tower: rotating panoramic cabin looking outward over the park
+      const fx = Math.sin(seat.ry);
+      const fz = Math.cos(seat.ry);
+      this.posePos.set(seat.x, 0.56, seat.z);
+      this.poseFwd.set(this.posePos.x + fx, this.posePos.y - 0.14, this.posePos.z + fz);
+    }
+
+    this.posePos.applyMatrix4(mesh.spin.matrixWorld);
+    this.poseFwd.applyMatrix4(mesh.spin.matrixWorld).sub(this.posePos).normalize();
+    const yaw = Math.atan2(-this.poseFwd.x, -this.poseFwd.z);
+    const pitch = Math.asin(Math.max(-0.92, Math.min(0.92, this.poseFwd.y)));
+    return { x: this.posePos.x, y: this.posePos.y, z: this.posePos.z, yaw, pitch };
   }
 
   /** 0.162 (tests): riders currently drawn on flat rides, per ride id. */

@@ -49,6 +49,7 @@ import { ParkNightLights, type ParkLightLayout } from "./parkNightLights.ts";
 import { glowCompile } from "./nightGlow.ts";
 import { orbitSens, panSens, viewClimate, zoomSens } from "../game/devPrefs.ts";
 import { FlatLayer } from "./flatLayer.ts";
+import { PitbikeTrackLayer } from "./pitbikeTrackLayer.ts";
 import { StaffLayer } from "./staffLayer.ts";
 import { ParkBrawlLayer, type ParkBrawlInfo } from "./parkBrawlLayer.ts";
 import { ParkBrawlFightRenderer } from "./parkBrawlFight.ts";
@@ -340,6 +341,10 @@ export class ParkScene {
   /** First-person walk ("Zu Fuß") pose; null = the normal park camera. */
   private walking: { x: number; y: number; z: number; yaw: number; pitch: number; fov?: number; roll?: number } | null = null;
   private readonly grass: THREE.InstancedMesh;
+  /** 0.203: Dynamic natural vegetation on unbuilt park grass tiles (auto-cleared on build). */
+  private readonly wildTrees: THREE.InstancedMesh[] = [];
+  private readonly wildBushes: THREE.InstancedMesh;
+  private readonly wildFlowers: THREE.InstancedMesh;
   private readonly visitorMeshes = new Map<string, { body: THREE.InstancedMesh; head: THREE.InstancedMesh }>();
   /** Kenney full-body visitors keyed `${pose}:${variant}` once external packs load. */
   private externalVisitors = false;
@@ -358,6 +363,11 @@ export class ParkScene {
   readonly zoo: ZooLayer;
   readonly coasters: CoasterLayer;
   readonly flats: FlatLayer;
+  readonly pitbikes: PitbikeTrackLayer;
+  /** 0.203: When true, an external vehicle controller (e.g. PitbikeRide) owns this.camera. */
+  externalCamera = false;
+  getScene(): THREE.Scene { return this.scene; }
+  getCamera(): THREE.PerspectiveCamera { return this.camera; }
   /** Litter on the paths, janitors, entertainers (drawn from the sim state). */
   readonly staff: StaffLayer;
   readonly brawls = new ParkBrawlLayer();
@@ -419,7 +429,7 @@ export class ParkScene {
     }
     // Warm late-morning light like the concept art.
     this.scene.background = new THREE.Color(0xcfe3ea);
-    this.scene.fog = new THREE.Fog(0xd8e6e2, 140, 320);
+    this.scene.fog = new THREE.Fog(0xd8e6e2, 165, 380);
     const hemi = new THREE.HemisphereLight(0xfff1da, 0x6e6044, 1.45);
     const sun = new THREE.DirectionalLight(0xffe2b4, 2.5);
     this.hemi = hemi;
@@ -429,7 +439,7 @@ export class ParkScene {
       sun.castShadow = true;
       sun.shadow.mapSize.set(2048, 2048);
       const r = PARK_HALF + 6;
-      Object.assign(sun.shadow.camera, { left: -r, right: r, top: r, bottom: -r, near: 10, far: 160 });
+      Object.assign(sun.shadow.camera, { left: -r, right: r, top: r, bottom: -r, near: 10, far: 210 });
       sun.shadow.bias = -0.0005;
       sun.shadow.normalBias = 0.04;
       sun.shadow.radius = 3;
@@ -460,19 +470,19 @@ export class ParkScene {
     this.scene.add(this.rain);
 
     const meadow = meadowTexture();
-    meadow.repeat.set(4, 4);
+    meadow.repeat.set(6, 6);
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(PARK_HALF * 2, PARK_HALF * 2).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: meadow, roughness: 1 }));
     ground.receiveShadow = true;
     const outsideTex = meadow.clone();
     outsideTex.repeat.set(14, 14);
     outsideTex.needsUpdate = true;
     // 0.184: Park sits on a sunny coastal island surrounded by open ocean (visible from the air & for plane ditching).
-    const outside = new THREE.Mesh(new THREE.CircleGeometry(142, 48).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: outsideTex, color: 0xb8c8a4, roughness: 1 }));
+    const outside = new THREE.Mesh(new THREE.CircleGeometry(168, 48).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: outsideTex, color: 0xb8c8a4, roughness: 1 }));
     outside.position.y = -0.04;
     outside.receiveShadow = true;
-    const shore = new THREE.Mesh(new THREE.RingGeometry(136, 152, 48).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xe6d4a4, roughness: 0.94 }));
+    const shore = new THREE.Mesh(new THREE.RingGeometry(162, 178, 48).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xe6d4a4, roughness: 0.94 }));
     shore.position.y = -0.08;
-    const ocean = new THREE.Mesh(new THREE.RingGeometry(146, 520, 48).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x3b86b6, roughness: 0.36, metalness: 0.08 }));
+    const ocean = new THREE.Mesh(new THREE.RingGeometry(172, 580, 48).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x3b86b6, roughness: 0.36, metalness: 0.08 }));
     ocean.position.y = -0.26;
     this.scene.add(ocean, shore, outside, ground);
 
@@ -485,7 +495,7 @@ export class ParkScene {
     this.curbs = instanced(curbGeo, new THREE.MeshStandardMaterial({ color: 0xdccfb4, roughness: 0.84 }), PARK_TILES * 2, false);
     // 0.171: Small decorative props skip shadow map casting to cut shadow-pass triangles & draw calls.
     this.planters = instanced(planterGeometry(), this.material, 80, false);
-    this.parkBushes = instanced(parkBushGeometry(), this.material, 140, false);
+    this.parkBushes = instanced(parkBushGeometry(), this.material, 240, false);
     this.parkLanterns = instanced(parkLanternGeometry(), this.material, 72, false);
     this.rideSigns = instanced(rideSignPostGeometry(), this.material, 32, false);
     this.scene.add(this.paths, this.curbs, this.planters, this.parkBushes, this.parkLanterns, this.rideSigns);
@@ -522,9 +532,9 @@ export class ParkScene {
     const random = rng(321);
     const treeSwayMat = swayMaterial(0.055);
     for (const kind of [0, 1, 2]) {
-      const trees = instanced(outerTreeGeometry(kind), treeSwayMat, 80, false);
+      const trees = instanced(outerTreeGeometry(kind), treeSwayMat, 120, false);
       let n = 0;
-      for (let k = 0; k < 70; k += 1) {
+      for (let k = 0; k < 105; k += 1) {
         if (Math.floor(random() * 3) !== kind) continue;
         const angle = random() * Math.PI * 2;
         const side = Math.floor(random() * 4);
@@ -543,9 +553,20 @@ export class ParkScene {
       this.scene.add(trees);
     }
 
-    this.grass = instanced(tuftGeometry(6, 5), swayMaterial(0.8), low ? 900 : 2800, false);
+    this.grass = instanced(tuftGeometry(6, 5), swayMaterial(0.8), low ? 1400 : 4200, false);
     this.grass.receiveShadow = true;
     this.scene.add(this.grass);
+    for (const kind of [0, 1, 2]) {
+      const wt = instanced(outerTreeGeometry(kind), treeSwayMat, low ? 80 : 180, false);
+      wt.count = 0;
+      this.wildTrees.push(wt);
+      this.scene.add(wt);
+    }
+    this.wildBushes = instanced(parkBushGeometry(), this.material, low ? 100 : 240, false);
+    this.wildBushes.count = 0;
+    this.wildFlowers = instanced(parkObjectGeometry("flowers"), this.material, low ? 90 : 220, false);
+    this.wildFlowers.count = 0;
+    this.scene.add(this.wildBushes, this.wildFlowers);
 
     for (const model of buildPersonModels()) {
       if (!["idle", "walkL", "walkR", "sit"].includes(model.key)) continue;
@@ -604,6 +625,7 @@ export class ParkScene {
     this.zoo = new ZooLayer(this.scene, 1);
     this.coasters = new CoasterLayer(this.scene, this.material, low);
     this.flats = new FlatLayer(this.scene, this.material);
+    this.pitbikes = new PitbikeTrackLayer(this.scene);
     this.flats.onDock = (id) => this.dockEvents.push(...this.crowd.dock(id).events);
     this.staff = new StaffLayer(this.scene, this.material, low);
     this.care = new RideCareLayer(this.scene, this.material, low);
@@ -883,6 +905,7 @@ export class ParkScene {
     this.coasters.setCoasters((zoo.coasters ?? []).map((coaster) => (isBroken(coaster) ? { ...coaster, state: "closed" as const } : coaster)), this.grid);
     const prevFlats = this.flats.flatSpots().length;
     this.flats.setFlats(zoo.flats ?? []);
+    this.pitbikes.sync(zoo.pitbikes);
     this.flatIds = (zoo.flats ?? []).filter((flat) => !flat.broken && flat.state === "open").map((flat) => flat.id);
     if (this.flats.flatSpots().length !== prevFlats && this.lastEntrance >= 0) {
       this.nightLights.setLayout(this.lightLayout(this.lastEntrance));
@@ -1249,6 +1272,85 @@ export class ParkScene {
     this.grass.count = n;
     this.grass.instanceMatrix.needsUpdate = true;
     if (this.grass.instanceColor) this.grass.instanceColor.needsUpdate = true;
+
+    // 0.203: Dynamic natural vegetation (trees, leafy bushes & wildflower clusters) on unbuilt grass tiles.
+    // Automatically disappears whenever a path, ride, habitat, coaster or pitbike track is built on the tile.
+    const treeCounts = [0, 0, 0];
+    let bushCount = 0;
+    let flowerCount = 0;
+    const bushCap = this.wildBushes.instanceMatrix.count;
+    const flowerCap = this.wildFlowers.instanceMatrix.count;
+    const nearBuilt = (tx: number, ty: number): boolean => {
+      for (let dy = -1; dy <= 1; dy += 1) {
+        for (let dx = -1; dx <= 1; dx += 1) {
+          if (dx === 0 && dy === 0) continue;
+          const nx = tx + dx;
+          const ny = ty + dy;
+          if (nx < 0 || ny < 0 || nx >= PARK_SIZE || ny >= PARK_SIZE) continue;
+          const code = this.grid[parkIndex(nx, ny)];
+          if (code !== TILE.grass) return true;
+        }
+      }
+      return false;
+    };
+    for (let tile = 0; tile < PARK_TILES; tile += 1) {
+      if (this.grid[tile] !== TILE.grass) continue;
+      const { x, y } = parkXY(tile);
+      if (x < 1 || y < 1 || x >= PARK_SIZE - 1 || y >= PARK_SIZE - 1) continue;
+      // Organic grove wave + deterministic per-tile hash
+      const grove = Math.sin(x * 0.27 + 0.7) * Math.cos(y * 0.24 - 0.5) + Math.sin((x + y) * 0.16) * 0.45;
+      const h = ((Math.imul(x + 17, 73856093) ^ Math.imul(y + 31, 19349663)) >>> 0) % 1000;
+      const at = tileWorld(tile);
+      const jitterX = (((h % 23) / 22) - 0.5) * 0.7;
+      const jitterZ = ((((h >> 4) % 23) / 22) - 0.5) * 0.7;
+      const rot = ((h % 360) * Math.PI) / 180;
+      // Wild trees in natural groves (kept 1 tile clear of built paths/attractions)
+      const treeChance = grove > 0.35 ? 115 : grove > -0.1 ? 42 : 16;
+      if (h < treeChance && !nearBuilt(x, y)) {
+        const species = h % 3;
+        const mesh = this.wildTrees[species];
+        if (mesh && treeCounts[species] < mesh.instanceMatrix.count) {
+          const sc = 0.62 + ((h % 17) / 16) * 0.42;
+          this.dummy.position.set(at.x + jitterX * 0.55, 0, at.z + jitterZ * 0.55);
+          this.dummy.rotation.set(0, rot, 0);
+          this.dummy.scale.setScalar(sc);
+          this.dummy.updateMatrix();
+          mesh.setMatrixAt(treeCounts[species]++, this.dummy.matrix);
+          continue;
+        }
+      }
+      // Leafy bushes
+      if (h >= 200 && h < (grove > 0.2 ? 270 : 238) && bushCount < bushCap && !nearBuilt(x, y)) {
+        const sc = 0.72 + ((h % 11) / 10) * 0.45;
+        this.dummy.position.set(at.x + jitterX, 0, at.z + jitterZ);
+        this.dummy.rotation.set(0, rot, 0);
+        this.dummy.scale.setScalar(sc);
+        this.dummy.updateMatrix();
+        this.wildBushes.setMatrixAt(bushCount++, this.dummy.matrix);
+        continue;
+      }
+      // Wildflower & meadow clusters
+      if (h >= 400 && h < 452 && flowerCount < flowerCap) {
+        const sc = 0.62 + ((h % 9) / 8) * 0.32;
+        this.dummy.position.set(at.x + jitterX * 0.6, 0, at.z + jitterZ * 0.6);
+        this.dummy.rotation.set(0, rot, 0);
+        this.dummy.scale.setScalar(sc);
+        this.dummy.updateMatrix();
+        this.wildFlowers.setMatrixAt(flowerCount++, this.dummy.matrix);
+      }
+    }
+    for (let sIdx = 0; sIdx < this.wildTrees.length; sIdx += 1) {
+      const wt = this.wildTrees[sIdx]!;
+      wt.count = treeCounts[sIdx]!;
+      wt.visible = wt.count > 0;
+      if (wt.count > 0) wt.instanceMatrix.needsUpdate = true;
+    }
+    this.wildBushes.count = bushCount;
+    this.wildBushes.visible = bushCount > 0;
+    if (bushCount > 0) this.wildBushes.instanceMatrix.needsUpdate = true;
+    this.wildFlowers.count = flowerCount;
+    this.wildFlowers.visible = flowerCount > 0;
+    if (flowerCount > 0) this.wildFlowers.instanceMatrix.needsUpdate = true;
   }
 
   /** Ghost preview: tiles (green = ok, red = blocked) or a habitat footprint. */
@@ -1640,6 +1742,8 @@ export class ParkScene {
 
   setEgoGuest(id: number): void {
     this.egoGuest = id;
+    this.flats.hiddenGuest = id;
+    this.pitbikes.hiddenGuest = id;
   }
 
   selectGuest(id: number): void {
@@ -1770,10 +1874,33 @@ export class ParkScene {
     return !!c && (x - c.x) * (x - c.x) + (z - c.z) * (z - c.z) < r * r;
   }
 
-  /** World position (x/z) of a visitor, for the follow camera. */
+  /** 0.203: Live 3D eye/seat pose of a visitor currently riding ANY park attraction (coaster, flat ride, pitbike). */
+  guestRidePose(id: number): { x: number; y: number; z: number; yaw: number; pitch: number } | null {
+    const walker = this.guestById(id);
+    if (!walker || walker.state !== "ride" || walker.ride === undefined) return null;
+    if (this.coasters.running(walker.ride)) {
+      const p = this.coasters.pose(walker.ride, walker.id % 4);
+      if (p) {
+        const yaw = Math.atan2(-p.forward.x, -p.forward.z);
+        const pitch = Math.asin(Math.max(-0.92, Math.min(0.92, p.forward.y)));
+        return { x: p.position.x, y: p.position.y, z: p.position.z, yaw, pitch };
+      }
+    }
+    const fp = this.flats.seatPose(walker.ride, walker.id);
+    if (fp) return fp;
+    const pb = this.pitbikes.riderPose(walker.ride, walker.id);
+    if (pb) return pb;
+    return null;
+  }
+
+  /** World position (x/z) of a visitor, for the follow camera (including while riding any attraction). */
   guestWorld(id: number): { x: number; z: number } | null {
     const walker = this.guestById(id);
-    if (!walker || walker.state === "ride") return null;
+    if (!walker) return null;
+    if (walker.state === "ride") {
+      const rp = this.guestRidePose(id);
+      return rp ? { x: rp.x, z: rp.z } : null;
+    }
     const at = this.walkerWorld(walker);
     return { x: at.x, z: at.z };
   }
@@ -1875,11 +2002,14 @@ export class ParkScene {
     }
     this.coasters.update(frameDt);
     this.flats.update(frameDt);
+    this.pitbikes.update(frameDt);
     this.boardIdleFlats();
     this.syncFlatRiders();
     this.care.update(frameDt, this.camera, (id) => this.coasters.trainS(id));
     this.fly(dt);
-    if (this.brawlFightState && this.brawlFight.isActive()) {
+    if (this.externalCamera) {
+      // PitbikeRide owns camera this frame
+    } else if (this.brawlFightState && this.brawlFight.isActive()) {
       this.brawlFight.update(frameDt, this.brawlFightState.match, this.brawlFightState.localSide, this.camera);
     } else if (this.riding) this.rideCamera(dt);
     else if (this.walking) this.walkCamera();
@@ -2061,10 +2191,10 @@ export class ParkScene {
     riders.length = 0;
     for (const walker of this.crowd.walkers) {
       if (walker.state !== "ride" || walker.ride === undefined) continue;
-      if (walker.id === this.egoGuest) continue;
       riders.push({ ride: walker.ride, color: walker.color, id: walker.id });
     }
     this.flats.setRiders(riders);
+    this.pitbikes.setRiders(riders);
   }
 
   private paintWalkers(dt = 0.016): void {
@@ -2752,6 +2882,7 @@ export class ParkScene {
     this.dressing.dispose();
     this.coasters.dispose();
     this.flats.dispose();
+    this.pitbikes.dispose();
     this.staff.dispose();
     this.care.dispose();
     this.scene.remove(this.brawls.group);

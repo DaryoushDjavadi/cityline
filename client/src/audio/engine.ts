@@ -11,7 +11,7 @@
  *    jingles for events / achievements / rank-ups, UI clicks.
  */
 import type { AudioSettings } from "./settings.ts";
-import type { AudioMode, AudioScene, Cue, PlaneAudio, RideAudio } from "./sfx.ts";
+import type { AudioMode, AudioScene, Cue, PitbikeAudio, PlaneAudio, RideAudio } from "./sfx.ts";
 
 type Ctx = AudioContext;
 
@@ -136,6 +136,13 @@ class Engine {
   private modeBeds: { dive: GainNode; mine: GainNode; balloon: GainNode } | null = null;
   private lastCue = new Map<Cue, number>();
   /** 0.137: coaster sound beds (built on first use). */
+  private pitbikeBeds: {
+    bus: GainNode;
+    osc1: OscillatorNode;
+    osc2: OscillatorNode;
+    filter: BiquadFilterNode;
+    gain: GainNode;
+  } | null = null;
   private planeBeds: {
     bus: GainNode;
     osc1: OscillatorNode;
@@ -382,6 +389,56 @@ class Engine {
       case "mineDiscover": this.mineDiscover(now); break;
       case "mineStep": this.mineStep(now); break;
     }
+  }
+
+  // ---------------------------------------------------------------- 0.203 85cc 2-stroke pitbike audio
+  private ensurePitbikeBeds(): NonNullable<Engine["pitbikeBeds"]> {
+    if (this.pitbikeBeds) return this.pitbikeBeds;
+    const ctx = this.ctx;
+    const bus = ctx.createGain();
+    bus.gain.value = 1;
+    bus.connect(this.fxBus);
+    const filter = ctx.createBiquadFilter();
+    filter.type = "bandpass";
+    filter.frequency.value = 420;
+    filter.Q.value = 1.6;
+    const gain = ctx.createGain();
+    gain.gain.value = 0;
+    filter.connect(gain).connect(bus);
+    const osc1 = ctx.createOscillator();
+    osc1.type = "sawtooth";
+    osc1.frequency.value = 92;
+    const osc2 = ctx.createOscillator();
+    osc2.type = "square";
+    osc2.frequency.value = 184;
+    const osc2Gain = ctx.createGain();
+    osc2Gain.gain.value = 0.24;
+    osc1.connect(filter);
+    osc2.connect(osc2Gain).connect(filter);
+    osc1.start();
+    osc2.start();
+    this.pitbikeBeds = { bus, osc1, osc2, filter, gain };
+    return this.pitbikeBeds;
+  }
+
+  pitbike(sample: PitbikeAudio | null): void {
+    const now = this.ctx.currentTime;
+    if (!sample) {
+      if (!this.pitbikeBeds) return;
+      this.pitbikeBeds.gain.gain.setTargetAtTime(0, now, 0.12);
+      return;
+    }
+    const b = this.ensurePitbikeBeds();
+    const thr = Math.max(0, Math.min(1, sample.throttle));
+    const spd = Math.max(0, Math.min(1, sample.speed / 16));
+    const airBoost = sample.airborne ? 28 + Math.abs(sample.whip) * 24 : 0;
+    // Crisp 85cc 2-stroke pitch curve (idle ~88Hz -> high-rev ~225Hz)
+    const freq = 86 + thr * 72 + spd * 54 + airBoost;
+    b.osc1.frequency.setTargetAtTime(freq, now, 0.06);
+    b.osc2.frequency.setTargetAtTime(freq * 2.01, now, 0.06);
+    b.filter.frequency.setTargetAtTime(340 + thr * 680 + spd * 420 + airBoost * 5, now, 0.07);
+    const vol = 0.032 + thr * 0.055 + spd * 0.025;
+    b.gain.gain.setTargetAtTime(vol, now, 0.07);
   }
 
   // ---------------------------------------------------------------- 0.184 airplane engine audio
@@ -1755,6 +1812,7 @@ export function createAudioEngine(settings: AudioSettings): {
   mode: (mode: AudioMode) => void;
   ride: (sample: RideAudio | null) => void;
   plane: (sample: PlaneAudio | null) => void;
+  pitbike: (sample: PitbikeAudio | null) => void;
   resume: () => void;
   suspend: () => void;
 } {
@@ -1767,6 +1825,7 @@ export function createAudioEngine(settings: AudioSettings): {
     mode: (mode) => engine.setMode(mode),
     ride: (sample) => engine.ride(sample),
     plane: (sample) => engine.plane(sample),
+    pitbike: (sample) => engine.pitbike(sample),
     resume: () => engine.resume(),
     suspend: () => engine.suspend(),
   };

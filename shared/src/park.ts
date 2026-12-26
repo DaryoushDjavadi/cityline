@@ -7,8 +7,26 @@
 import { HEAT_DRINK_FACTOR, type Climate } from "./climate.ts";
 import { guestIdentity } from "./guests.ts";
 
-export const PARK_SIZE = 40;
+export const PARK_SIZE = 60;
 export const PARK_TILES = PARK_SIZE * PARK_SIZE;
+/** 0.203: Legacy 40×40 park save dimensions for lossless upward migration. */
+export const LEGACY_PARK_SIZE = 40;
+export const LEGACY_PARK_TILES = LEGACY_PARK_SIZE * LEGACY_PARK_SIZE;
+export const LEGACY_PAD_X = Math.floor((PARK_SIZE - LEGACY_PARK_SIZE) / 2);
+export const LEGACY_PAD_Y = PARK_SIZE - LEGACY_PARK_SIZE;
+
+export function isLegacyPark(raw: unknown): boolean {
+  if (!raw || typeof raw !== "object") return false;
+  const r = raw as Partial<ParkState>;
+  return typeof r.tiles === "string" && r.tiles.length === LEGACY_PARK_TILES;
+}
+
+export function remapLegacyParkTile(oldTile: number): number {
+  if (!Number.isInteger(oldTile) || oldTile < 0 || oldTile >= LEGACY_PARK_TILES) return -1;
+  const ox = oldTile % LEGACY_PARK_SIZE;
+  const oy = Math.floor(oldTile / LEGACY_PARK_SIZE);
+  return (oy + LEGACY_PAD_Y) * PARK_SIZE + (ox + LEGACY_PAD_X);
+}
 /** World units per tile. A habitat (5 tiles) is exactly one city cell (10). */
 export const PARK_TILE = 2;
 export const HABITAT_TILES = 5;
@@ -34,6 +52,8 @@ export const TILE = {
   coaster: 12,
   /** Only in occupancy grids: the notice board beside the gate (reserved, never built over, never demolished). */
   board: 13,
+  /** 0.203: Only in occupancy grids: 85cc pitbike motocross track. */
+  pitbike: 14,
 } as const;
 
 export type ParkObject = "path" | "food" | "drink" | "souvenir" | "bench" | "bin" | "toilet" | "tree" | "flowers" | "entrance";
@@ -143,9 +163,10 @@ export function writeTiles(park: ParkState, changes: Map<number, number>): void 
 
 /** New park: gate in the middle of the south edge and a short path inwards. */
 export function freshPark(): ParkState {
-  const park: ParkState = { tiles: String.fromCharCode(CODE_A).repeat(PARK_TILES), entrance: parkIndex(20, PARK_SIZE - 1) };
+  const mid = PARK_SIZE >> 1;
+  const park: ParkState = { tiles: String.fromCharCode(CODE_A).repeat(PARK_TILES), entrance: parkIndex(mid, PARK_SIZE - 1) };
   const changes = new Map<number, number>([[park.entrance, TILE.entrance]]);
-  for (let y = PARK_SIZE - 6; y < PARK_SIZE - 1; y += 1) changes.set(parkIndex(20, y), TILE.path);
+  for (let y = PARK_SIZE - 6; y < PARK_SIZE - 1; y += 1) changes.set(parkIndex(mid, y), TILE.path);
   writeTiles(park, changes);
   return park;
 }
@@ -218,19 +239,52 @@ export function canBuildAt(park: ParkState, grid: Uint8Array, clearance: Int8Arr
 export function cleanPark(raw: unknown): ParkState | undefined {
   if (!raw || typeof raw !== "object") return undefined;
   const r = raw as Partial<ParkState>;
-  if (typeof r.tiles !== "string" || r.tiles.length !== PARK_TILES) return undefined;
-  let tiles = "";
-  for (let i = 0; i < PARK_TILES; i += 1) {
-    const code = r.tiles.charCodeAt(i) - CODE_A;
-    tiles += String.fromCharCode(CODE_A + (code >= 0 && code < TILE.habitat && code !== TILE.entrance ? code : 0));
+  const legacy = isLegacyPark(r);
+  if (typeof r.tiles !== "string" || (!legacy && r.tiles.length !== PARK_TILES)) return undefined;
+  const chars = new Array<string>(PARK_TILES).fill(String.fromCharCode(CODE_A));
+  if (legacy) {
+    for (let i = 0; i < LEGACY_PARK_TILES; i += 1) {
+      const code = r.tiles.charCodeAt(i) - CODE_A;
+      const mapped = remapLegacyParkTile(i);
+      if (mapped >= 0) chars[mapped] = String.fromCharCode(CODE_A + (code >= 0 && code < TILE.habitat && code !== TILE.entrance ? code : 0));
+    }
+  } else {
+    for (let i = 0; i < PARK_TILES; i += 1) {
+      const code = r.tiles.charCodeAt(i) - CODE_A;
+      chars[i] = String.fromCharCode(CODE_A + (code >= 0 && code < TILE.habitat && code !== TILE.entrance ? code : 0));
+    }
   }
-  const entrance = typeof r.entrance === "number" && Number.isInteger(r.entrance) && isEdge(r.entrance) ? r.entrance : parkIndex(20, PARK_SIZE - 1);
-  const park: ParkState = { tiles, entrance };
-  writeTiles(park, new Map([[entrance, TILE.entrance]]));
+  const mid = PARK_SIZE >> 1;
+  let entrance = parkIndex(mid, PARK_SIZE - 1);
+  const pathFixes = new Map<number, number>();
+  if (legacy && typeof r.entrance === "number" && Number.isInteger(r.entrance) && r.entrance >= 0 && r.entrance < LEGACY_PARK_TILES) {
+    const ox = r.entrance % LEGACY_PARK_SIZE;
+    const oy = Math.floor(r.entrance / LEGACY_PARK_SIZE);
+    const nx = ox + LEGACY_PAD_X;
+    const ny = oy + LEGACY_PAD_Y;
+    if (oy === LEGACY_PARK_SIZE - 1) {
+      entrance = parkIndex(nx, PARK_SIZE - 1);
+    } else if (oy === 0) {
+      entrance = parkIndex(nx, 0);
+      for (let y = 1; y <= ny; y += 1) pathFixes.set(parkIndex(nx, y), TILE.path);
+    } else if (ox === 0) {
+      entrance = parkIndex(0, ny);
+      for (let x = 1; x <= nx; x += 1) pathFixes.set(parkIndex(x, ny), TILE.path);
+    } else if (ox === LEGACY_PARK_SIZE - 1) {
+      entrance = parkIndex(PARK_SIZE - 1, ny);
+      for (let x = nx; x < PARK_SIZE - 1; x += 1) pathFixes.set(parkIndex(x, ny), TILE.path);
+    }
+  } else if (!legacy && typeof r.entrance === "number" && Number.isInteger(r.entrance) && isEdge(r.entrance)) {
+    entrance = r.entrance;
+  }
+  const park: ParkState = { tiles: chars.join(""), entrance };
+  pathFixes.set(entrance, TILE.entrance);
+  writeTiles(park, pathFixes);
   if (r.rot && typeof r.rot === "object") {
     const rot: Record<number, number> = {};
     for (const [key, value] of Object.entries(r.rot as Record<string, unknown>)) {
-      const tile = Number(key);
+      const rawTile = Number(key);
+      const tile = legacy ? remapLegacyParkTile(rawTile) : rawTile;
       if (!Number.isInteger(tile) || tile < 0 || tile >= PARK_TILES || !isRotatableCode(tileAt(park, tile))) continue;
       if (typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 3) rot[tile] = value;
     }

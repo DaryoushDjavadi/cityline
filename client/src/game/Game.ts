@@ -35,6 +35,7 @@ import { ParkView } from "../ui/parkView.ts";
 import { WalkMode } from "../ui/walkMode.ts";
 import { BalloonRide } from "../walk/balloonRide.ts";
 import { PlaneFlight, type PlaneKind } from "../walk/planeFlight.ts";
+import { PitbikeRide } from "../walk/pitbikeRide.ts";
 import type { AmbientBalloonInfo } from "../render/ambient.ts";
 import { WalkStartBanner } from "../ui/walkStart.ts";
 import { SeaLayer } from "../render/seaLayer.ts";
@@ -629,6 +630,7 @@ export class Game {
   private walk!: WalkMode;
   private balloon!: BalloonRide;
   private plane!: PlaneFlight;
+  private readonly pitbikeRide = new PitbikeRide();
   private walkStart!: WalkStartBanner;
   // 0.139 Forschungsboot & Tauchen
   private readonly seaLayer = new SeaLayer();
@@ -970,6 +972,7 @@ export class Game {
       rescue: (x, z) => cityStart(this.city, x, z),
       pick: (clientX, clientY) => this.walkAct(clientX, clientY),
       escape: () => this.walkEscape(),
+      onCallPitbike: () => this.startCityPitbike(),
       ended: () => {
         this.view.setWalking(false);
         this.camera.endWalk();
@@ -2006,7 +2009,11 @@ export class Game {
     }
     this.balloon.update(dt, this.city);
     this.plane.update(dt, this.city);
-    this.walk.update(dt);
+    if (this.pitbikeRide.active) {
+      this.pitbikeRide.update(dt);
+    } else {
+      this.walk.update(dt);
+    }
     if (this.walk.active) {
       this.walk.hud.classList.toggle(
         "hush",
@@ -2024,7 +2031,7 @@ export class Game {
         this.followTruckId = null;
       }
     }
-    this.camera.update(dt);
+    if (!this.pitbikeRide.active) this.camera.update(dt);
     this.emitPresence(time, false);
     this.emitRidePresence(time, false);
     const updateStart = performance.now();
@@ -2100,6 +2107,58 @@ export class Game {
       return false;
     }
     return this.commitWalkStart(start.x, start.z, start.yaw);
+  }
+
+  /** 0.203: Spawn & ride the 85cc Pitbike freely through the city from Walk/First-Person mode. */
+  startCityPitbike(): void {
+    const startX = this.walk.active ? this.walk.x : this.camera.target.x;
+    const startZ = this.walk.active ? this.walk.z : this.camera.target.z;
+    // Walk yaw 0 looks along -Z; pitbike yaw 0 faces +Z
+    const bikeYaw = this.walk.active ? (this.walk.yaw + Math.PI) : 0;
+    if (this.walk.active) this.walk.exit();
+    this.view.setWalking(true, startX, startZ);
+    const halfW = (this.city.width * CELL_SIZE) * 0.5 - 3;
+    const halfH = (this.city.height * CELL_SIZE) * 0.5 - 3;
+    let lastSafeX = startX;
+    let lastSafeZ = startZ;
+    this.pitbikeRide.start(
+      {
+        scene: this.view.getScene(),
+        camera: this.camera.camera,
+        label: "85 ccm Freeride",
+        accentColor: 0xd94b26,
+        groundAt: (x, z, heading) => {
+          const y0 = cityGroundY(this.city, x, z);
+          const fx = Math.sin(heading);
+          const fz = Math.cos(heading);
+          const yAhead = cityGroundY(this.city, x + fx * 1.4, z + fz * 1.4);
+          const yBehind = cityGroundY(this.city, x - fx * 1.4, z - fz * 1.4);
+          const slopePitch = Math.atan2(yAhead - y0, 1.4);
+          // Cresting a hill (rising behind, dropping ahead) launches the pitbike into the air!
+          const crest = (y0 - yBehind) > 0.16 && (yAhead - y0) < (y0 - yBehind) - 0.10;
+          const launch = crest ? Math.min(1.3, 0.55 + (y0 - yBehind) * 1.6) : 0;
+          return { y: y0, launch, slopePitch };
+        },
+        clampPos: (nx, nz) => {
+          const cx = Math.max(-halfW, Math.min(halfW, nx));
+          const cz = Math.max(-halfH, Math.min(halfH, nz));
+          const cell = worldToCell(this.city, cx, cz);
+          if (cell && isWater(this.city, cellIndex(this.city, cell.x, cell.y)) && !isRoad(this.city, cellIndex(this.city, cell.x, cell.y))) {
+            return { x: lastSafeX, z: lastSafeZ };
+          }
+          lastSafeX = cx;
+          lastSafeZ = cz;
+          return { x: cx, z: cz };
+        },
+        onExit: (ex, ez, exitYaw) => {
+          this.commitWalkStart(ex, ez, exitYaw);
+        },
+      },
+      startX,
+      startZ,
+      bikeYaw,
+      "3p",
+    );
   }
 
   private commitWalkStart(x: number, z: number, yaw: number): boolean {

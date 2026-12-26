@@ -41,6 +41,16 @@ import {
   isRotatableCode,
   ROTATABLE,
   FLAT_INFO,
+  PITBIKE_BLUEPRINTS,
+  PITBIKE_START_COST,
+  pitbikeAtTile,
+  pitbikeBlueprintById,
+  pitbikeBlueprintCost,
+  pitbikeBlueprintProblem,
+  pitbikeLayout,
+  pitbikeStartProblem,
+  ratePitbike,
+  type PitbikeBlueprint,
   STATION_COST,
   STATION_STEEL,
   TILE,
@@ -127,6 +137,8 @@ import { eventKinds } from "./handsUpGame.ts";
 import { drawn, fbCategoryIcon, fbIcon, toolIcon, parkDockIcon } from "./icons.ts";
 import { type BuildState, type ZooPark } from "./zooView.ts";
 import { PIECE_WHY, RidePanel } from "./ridePanel.ts";
+import { PitbikePanel } from "./pitbikePanel.ts";
+import { PitbikeRide } from "../walk/pitbikeRide.ts";
 import { GuestPanel } from "./guestPanel.ts";
 import { blueprintThumb } from "./blueprintThumb.ts";
 import { WalkMode } from "./walkMode.ts";
@@ -187,7 +199,7 @@ export interface ParkHooks {
 /** 0.138: facing names for the ↻ button (0 = toward +y, the gate side). */
 const ROT_NAMES = ["Süden", "Osten", "Norden", "Westen"];
 
-export type ParkTool = ParkBuild | "clear" | "rotate" | "coaster" | "rafting" | `flat:${FlatKind}` | `bp:${string}` | "act:artist" | "act:mascot" | null;
+export type ParkTool = ParkBuild | "clear" | "rotate" | "coaster" | "rafting" | "pitbike" | `flat:${FlatKind}` | `bp:${string}` | `pb:${string}` | "act:artist" | "act:mascot" | null;
 type StaffItem = "janitor" | "mechanic" | "act:artist" | "act:mascot";
 const isAct = (tool: ParkTool): tool is "act:artist" | "act:mascot" => tool === "act:artist" || tool === "act:mascot";
 const isFlat = (tool: string | null): tool is `flat:${FlatKind}` => typeof tool === "string" && tool.startsWith("flat:");
@@ -195,15 +207,15 @@ const flatKindOf = (tool: string | null): FlatKind | null => (isFlat(tool) ? (to
 
 
 
-type PkItem = ParkBuild | "coaster" | "rafting" | `flat:${FlatKind}` | StaffItem;
+type PkItem = ParkBuild | "coaster" | "rafting" | "pitbike" | `flat:${FlatKind}` | StaffItem;
 /** 0.138.1: park build menu in RCT3 order (Wege → Fahrgeschäfte → Läden → Gehege → Deko → Personal), with sub-tabs. */
 const TABS: { id: string; label: string; icon: string; blurb: string; items: PkItem[]; subs?: { id: string; label: string; items: PkItem[]; blueprints?: boolean }[] }[] = [
   { id: "paths", label: "Wege", icon: "path", blurb: "Fußwege ziehen (auch breit) und den Eingang setzen. Ohne Weg kommt niemand zu Ständen und Fahrgeschäften.", items: ["path", "entrance"] },
   {
     id: "rides", label: "Fahrgeschäfte", icon: "coaster", blurb: "Achterbahnen selbst bauen oder als fertige Vorlage, dazu Flatrides. Jede Fahrt braucht einen Weg zum Eingang.",
-    items: ["coaster", "rafting", "flat:carousel", "flat:wheel", "flat:bumper", "flat:tower"],
+    items: ["coaster", "rafting", "pitbike", "flat:carousel", "flat:wheel", "flat:bumper", "flat:tower"],
     subs: [
-      { id: "custom-coasters", label: "+ Selbst bauen", items: ["coaster", "rafting"] },
+      { id: "custom-coasters", label: "+ Selbst bauen", items: ["coaster", "rafting", "pitbike"] },
       { id: "prefab-coasters", label: "Vorgefertigt", items: [], blueprints: true },
       { id: "flats", label: "Flatrides", items: ["flat:carousel", "flat:wheel", "flat:bumper", "flat:tower"] },
     ],
@@ -238,7 +250,7 @@ const isHabitat = (kind: ParkTool): kind is HabitatType => !!kind && (HABITAT_TY
 /** Which tab (and sub-tab) offers a tool; blueprints live with the coasters. */
 function tabOfTool(tool: ParkTool): { tab: string; sub?: string } | null {
   if (typeof tool !== "string") return null;
-  if (tool.startsWith("bp:")) return { tab: "rides", sub: "prefab-coasters" };
+  if (tool.startsWith("bp:") || tool.startsWith("pb:")) return { tab: "rides", sub: "prefab-coasters" };
   for (const tab of TABS) {
     for (const entry of tab.subs ?? []) if ((entry.items as readonly string[]).includes(tool)) return { tab: tab.id, sub: entry.id };
     if ((tab.items as readonly string[]).includes(tool)) return { tab: tab.id };
@@ -247,19 +259,22 @@ function tabOfTool(tool: ParkTool): { tab: string; sub?: string } | null {
 }
 
 const bpOf = (tool: ParkTool): Blueprint | null => (typeof tool === "string" && tool.startsWith("bp:") ? blueprintById(tool.slice(3)) : null);
+const pbBpOf = (tool: ParkTool): PitbikeBlueprint | null => (typeof tool === "string" && tool.startsWith("pb:") ? pitbikeBlueprintById(tool.slice(3)) ?? null : null);
 const rate = (value: number) => `${Math.round(value * 10) / 10}`.replace(".", ",");
 
-function nameOf(kind: ParkBuild | "coaster" | "rafting" | `flat:${FlatKind}` | StaffItem): string {
+function nameOf(kind: ParkBuild | "coaster" | "rafting" | "pitbike" | `flat:${FlatKind}` | StaffItem): string {
   if (kind === "coaster") return "Achterbahn";
   if (kind === "rafting") return "Wasser-Rafting";
+  if (kind === "pitbike") return "Pitbike-Strecke";
   if (isFlat(kind)) return FLAT_INFO[flatKindOf(kind)!].name;
   if (kind === "janitor") return "Hausmeister";
   if (kind === "mechanic") return "Mechaniker";
   if (kind === "act:artist" || kind === "act:mascot") return ACT_INFO[kind.slice(4) as ActKind].name;
   return isHabitat(kind) ? HABITAT_INFO[kind].short : PARK_INFO[kind as ParkObject].name;
 }
-function costOf(kind: ParkBuild | "coaster" | "rafting" | `flat:${FlatKind}` | StaffItem): number {
+function costOf(kind: ParkBuild | "coaster" | "rafting" | "pitbike" | `flat:${FlatKind}` | StaffItem): number {
   if (kind === "coaster" || kind === "rafting") return STATION_COST;
+  if (kind === "pitbike") return PITBIKE_START_COST;
   if (isFlat(kind)) return FLAT_INFO[flatKindOf(kind)!].cost;
   if (kind === "janitor") return JANITOR.cost;
   if (kind === "mechanic") return MECH.cost;
@@ -361,6 +376,9 @@ export class ParkView {
   private spot: { x: number; y: number } | null = null;
   /** Roller coaster and stand panel (ratings, state, prices, track editor). */
   readonly ridePanel: RidePanel;
+  readonly pitbikePanel: PitbikePanel;
+  private readonly pitbikeRide = new PitbikeRide();
+  private pendingPitbikeStart = -1;
   /** Gäste anklicken: the guest window and the follow camera. */
   readonly guestPanel: GuestPanel;
   private readonly brawlUi: BrawlOverlay;
@@ -513,6 +531,12 @@ export class ParkView {
       },
     });
     this.ridePanel.onMove = (tile) => this.startMove(tile);
+    this.pitbikePanel = new PitbikePanel({
+      command: (op) => this.hooks.command(op),
+      sound: (cue) => this.hooks.sound(cue),
+      drive: (id) => this.startPitbikeDrive(id),
+      layout: () => this.updateInset(),
+    });
     this.guestPanel = new GuestPanel({
       sound: (cue) => this.hooks.sound(cue),
       calmBrawl: (brawlId) => {
@@ -616,7 +640,7 @@ export class ParkView {
       onDefault: () => this.enterWalkDefault(),
       onCancel: () => this.cancelWalkStart(),
     });
-    document.body.append(this.gate, this.overlay, this.ridePanel.el, this.guestPanel.el);
+    document.body.append(this.gate, this.overlay, this.ridePanel.el, this.pitbikePanel.el, this.guestPanel.el);
     window.addEventListener("resize", () => this.resize());
     window.addEventListener("keydown", (event) => {
       if (!this.scene) return;
@@ -642,7 +666,8 @@ export class ParkView {
         else if (this.ridePanel.editing) this.ridePanel.setEditing(false);
         else if (this.tool) this.setTool(null);
         else if (this.ridePanel.open) this.ridePanel.hide();
-        else if (this.guestPanel.open) this.guestPanel.hide();
+        else if (this.pitbikePanel.open) this.pitbikePanel.hide();
+      else if (this.guestPanel.open) this.guestPanel.hide();
         else if (this.goalsOpen) this.toggleGoals(false);
         else if (this.boardOpen) this.toggleBoard(false);
         else if (this.statsOpen) this.toggleStats(false);
@@ -869,6 +894,8 @@ export class ParkView {
     this.stopRide();
     this.guestPanel.hide();
     this.ridePanel.hide();
+    this.pitbikePanel.hide();
+    this.pitbikeRide.stop(true);
     this.hooks.closeHabitat();
     this.setTool(null);
 
@@ -1215,6 +1242,15 @@ export class ParkView {
       }
     }
     this.ridePanel.update(city);
+    this.pitbikePanel.refresh(city);
+    if (this.pendingPitbikeStart >= 0) {
+      const added = city.progress?.zoo?.pitbikes?.find((t) => t.start === this.pendingPitbikeStart);
+      if (added) {
+        this.pendingPitbikeStart = -1;
+        this.tool = null;
+        this.pitbikePanel.show(city, added.id, !pitbikeLayout(added).closed);
+      }
+    }
     this.editorPreview();
     this.renderTop(zoo);
     if (this.statsOpen) this.renderStats(zoo);
@@ -1257,7 +1293,10 @@ export class ParkView {
     this.scene.setInset(side, bottom, top.bottom);
     this.placeStaffPanel();
     this.placeSidePanel(this.board, this.boardOpen);
-    if (!compact) this.placeSidePanel(this.ridePanel.el, this.ridePanel.open);
+    if (!compact) {
+      this.placeSidePanel(this.ridePanel.el, this.ridePanel.open);
+      this.placeSidePanel(this.pitbikePanel.el, this.pitbikePanel.open);
+    }
     else {
       this.ridePanel.el.style.top = "";
       this.ridePanel.el.style.height = "";
@@ -1346,6 +1385,10 @@ export class ParkView {
       if (this.keys.has("KeyD") || (arrows && this.keys.has("ArrowRight"))) scene.pan(-speed * 8, 0);
     } else {
       this.stepActiveBrawl(dt);
+    }
+    scene.externalCamera = this.pitbikeRide.active;
+    if (this.pitbikeRide.active) {
+      this.pitbikeRide.update(dt);
     }
     const events = scene.frame(dt, this.want(zoo?.visitors ?? 0), simDt);
     for (const event of events) this.onCrowd(event);
@@ -1442,13 +1485,21 @@ export class ParkView {
       this.egoPose = null;
     }
     if (this.guestPanel.follows && !this.walk.active && scene.ridingId < 0) {
-      const at = scene.guestWorld(id);
       if (this.guestPanel.ego) {
-        // Ich-Sicht: camera at the visitor's eyes, turning smoothly with their heading.
-        if (at) this.guestEgo(scene, walker, at);
-        else if (this.egoPose) scene.setWalkPose(this.egoPose.x, this.egoPose.y, this.egoPose.z, this.egoPose.yaw, this.egoPose.pitch);
+        // 0.203: Live 3D seat pose for flat rides (carousel, wheel, tower, bumper) & pitbike tracks in First-Person!
+        const ridePose = walker.state === "ride" ? scene.guestRidePose(id) : null;
+        if (ridePose) {
+          this.egoPose = { x: ridePose.x, y: ridePose.y, z: ridePose.z, yaw: ridePose.yaw, pitch: ridePose.pitch };
+          scene.setEgoGuest(walker.id);
+          scene.setWalkPose(ridePose.x, ridePose.y, ridePose.z, ridePose.yaw, ridePose.pitch);
+        } else {
+          const at = scene.guestWorld(id);
+          if (at) this.guestEgo(scene, walker, at);
+          else if (this.egoPose) scene.setWalkPose(this.egoPose.x, this.egoPose.y, this.egoPose.z, this.egoPose.yaw, this.egoPose.pitch);
+        }
       } else {
         if (this.egoPose) this.endGuestEgo();
+        const at = scene.guestWorld(id);
         if (at) scene.lookAt(at.x, at.z);
       }
     }
@@ -1842,6 +1893,31 @@ export class ParkView {
     const scene = this.scene!;
     const zoo = this.zoo();
     if (!zoo?.park) return;
+    const zooNow = this.city?.progress?.zoo;
+    if (this.tool === "pitbike" && this.hover >= 0 && zooNow?.park) {
+      const dir = this.buildRot ?? 0;
+      const grid = occupancy(zooNow.park, zooNow.habitats, parkRides(zooNow));
+      const ok = pitbikeStartProblem(grid, this.hover, dir) === null;
+      const lay = pitbikeLayout({ start: this.hover, dir, pieces: [] });
+      scene.pitbikes.setGhost(lay.tiles, ok);
+      scene.coasters.setStationGhost(-1, 0, false);
+      scene.flats.setGhost(null, -1, false);
+      scene.setGhost([], null);
+      return;
+    }
+    const pbHoverBp = pbBpOf(this.tool);
+    if (pbHoverBp && this.hover >= 0 && zooNow?.park) {
+      const dir = this.buildRot ?? 0;
+      const grid = occupancy(zooNow.park, zooNow.habitats, parkRides(zooNow));
+      const ok = pitbikeBlueprintProblem(grid, pbHoverBp, this.hover, dir) === null;
+      const lay = pitbikeLayout({ start: this.hover, dir, pieces: pbHoverBp.pieces });
+      scene.pitbikes.setGhost(lay.tiles, ok);
+      scene.coasters.setStationGhost(-1, 0, false);
+      scene.flats.setGhost(null, -1, false);
+      scene.setGhost([], null);
+      return;
+    }
+    scene.pitbikes.setGhost([], false);
     if (this.walkStart.open) {
       this.tryWalkStart(scene.pick(clientX, clientY).tile);
       return;
@@ -1868,6 +1944,23 @@ export class ParkView {
       const dir = this.stationFit(tile);
       this.pendingStation = tile;
       this.hooks.command({ op: "cstation", tile, dir: dir.dir, ...(this.tool === "rafting" ? { kind: "rafting" as const } : {}) });
+      this.hooks.sound("place");
+      return;
+    }
+    if (this.tool === "pitbike") {
+      if (tile < 0) return;
+      const dir = this.buildRot ?? 0;
+      this.pendingPitbikeStart = tile;
+      this.hooks.command({ op: "pbstart", tile, dir });
+      this.hooks.sound("place");
+      return;
+    }
+    const pbBp = pbBpOf(this.tool);
+    if (pbBp) {
+      if (tile < 0) return;
+      const dir = this.buildRot ?? 0;
+      this.pendingPitbikeStart = tile;
+      this.hooks.command({ op: "pbblueprint", bp: pbBp.id, tile, dir });
       this.hooks.sound("place");
       return;
     }
@@ -1963,6 +2056,13 @@ export class ParkView {
     if (coaster && (below === TILE.grass || walkable(below))) {
       this.hooks.sound("click");
       this.ridePanel.showCoaster(this.city!, coaster.id);
+      return;
+    }
+    const pbTrack = pitbikeAtTile(zoo.pitbikes, tile);
+    if (pbTrack) {
+      this.ridePanel.hide();
+      this.hooks.sound("click");
+      this.pitbikePanel.show(this.city!, pbTrack.id, !pitbikeLayout(pbTrack).closed);
       return;
     }
     const flat = flatAtTile(zoo.flats, tile);
@@ -3573,7 +3673,7 @@ export class ParkView {
         const title = action?.title ?? `${ACT_INFO[role].name}: macht gute Laune in der Nähe.`;
         return `<button type="button" class="pk-item${on ? " on" : ""}${poor ? " poor" : ""}" data-act="staff-act" data-kind="${role}" title="${title} ${euro.format(Math.round(ACT_INFO[role].upkeep * PER_DAY))} € Unterhalt pro Tag."><span>${toolIcon(kind)}</span><b>${nameOf(kind)}</b><small>${action?.label ?? ""}</small></button>`;
       }
-      const isTrackRide = kind === "coaster" || kind === "rafting";
+      const isTrackRide = kind === "coaster" || kind === "rafting" || kind === "pitbike";
       const blurb = kind === "rafting" ? "Wildwasser-Rinne mit runden Booten, Abfahrten, steilen Kurven und Spritz-Effekt (keine Loopings)." : kind === "coaster" ? COASTER_BLURB : isFlat(kind) ? FLAT_INFO[flatKindOf(kind)!].blurb : isHabitat(kind) ? HABITAT_INFO[kind].blurb : PARK_INFO[kind as ParkObject].blurb;
       const needSteel = isTrackRide ? STATION_STEEL : 0;
       const noMoney = funds < cost;
@@ -3592,7 +3692,7 @@ export class ParkView {
       tiles = recent.map((tool) => (typeof tool === "string" && tool.startsWith("bp:") ? (() => { const bp = blueprintById(tool.slice(3)); return bp ? this.blueprintCard(bp, funds, steel) : ""; })() : tile(tool as PkItem))).join("");
     } else {
       const list = sub ? sub.items : tab.items;
-      tiles = list.map(tile).join("") + (sub?.blueprints ? BLUEPRINTS.map((bp) => this.blueprintCard(bp, funds, steel)).join("") : "");
+      tiles = list.map(tile).join("") + (sub?.blueprints ? BLUEPRINTS.map((bp) => this.blueprintCard(bp, funds, steel)).join("") + PITBIKE_BLUEPRINTS.map((pb) => this.pitbikeBlueprintCard(pb, funds)).join("") : "");
     }
     const subs = !isRecent && tab.subs
       ? `<div class="pk-subs" role="tablist">${tab.subs.map((entry) => `<button type="button" class="pk-sub${entry.id === sub?.id ? " on" : ""}" data-act="sub" data-sub="${entry.id}" role="tab" aria-selected="${entry.id === sub?.id}">${entry.label}</button>`).join("")}</div>`
@@ -3639,6 +3739,77 @@ export class ParkView {
       }
     }
     requestAnimationFrame(() => this.updateInset());
+  }
+
+  /** 0.203: Launch self-drive 85cc Pitbike on a closed Erlebnispark Pitbike-Strecke (3P & 1P, Whips & Backflips). */
+  startPitbikeDrive(trackId: number): void {
+    const scene = this.scene;
+    const track = this.city?.progress?.zoo?.pitbikes?.find((t) => t.id === trackId);
+    if (!scene || !track) return;
+    const lay = pitbikeLayout(track);
+    if (!lay.closed || lay.samples.length < 4) return;
+    if (this.walk.active) this.walk.exit();
+    this.pitbikePanel.hide();
+    this.ridePanel.hide();
+    this.guestPanel.hide();
+    const s0 = lay.samples[1] ?? lay.samples[0]!;
+    const startYaw = Math.atan2(s0.tx, s0.tz);
+    const parkHalf = (PARK_SIZE * PARK_TILE) / 2 - 2;
+    scene.pitbikes.playerTrackId = track.id;
+    scene.externalCamera = true;
+    this.pitbikeRide.start(
+      {
+        scene: scene.getScene(),
+        camera: scene.getCamera(),
+        label: track.name,
+        accentColor: track.color,
+        trackLayout: lay,
+        groundAt: (x, z, heading) => {
+          // Find nearest sample on the dirt track spline for jump height & ramp launch!
+          let bestDist2 = Infinity;
+          let best = lay.samples[0]!;
+          for (let i = 0; i < lay.samples.length; i += 1) {
+            const p = lay.samples[i]!;
+            const d2 = (p.x - x) * (p.x - x) + (p.z - z) * (p.z - z);
+            if (d2 < bestDist2) {
+              bestDist2 = d2;
+              best = p;
+            }
+          }
+          if (bestDist2 <= 2.3 * 2.3) {
+            const fx = Math.sin(heading);
+            const fz = Math.cos(heading);
+            const dot = fx * best.tx + fz * best.tz;
+            const slopePitch = Math.asin(Math.max(-0.55, Math.min(0.55, best.ty * (dot >= 0 ? 1 : -1))));
+            return { y: best.y + 0.06, launch: dot > 0.2 ? best.launch : 0, slopePitch };
+          }
+          return { y: 0, launch: 0, slopePitch: 0 };
+        },
+        clampPos: (nx, nz) => ({
+          x: Math.max(-parkHalf, Math.min(parkHalf, nx)),
+          z: Math.max(-parkHalf, Math.min(parkHalf, nz)),
+        }),
+        onExit: () => {
+          scene.pitbikes.playerTrackId = -1;
+          scene.externalCamera = false;
+        },
+      },
+      s0.x,
+      s0.z,
+      startYaw,
+      "3p",
+    );
+  }
+
+  /** 0.203: Ready-made 85cc Pitbike track card in the "Vorgefertigt" tab. */
+  private pitbikeBlueprintCard(bp: PitbikeBlueprint, funds: number): string {
+    const cost = pitbikeBlueprintCost(bp);
+    const stats = ratePitbike({ start: parkIndex(PARK_SIZE >> 1, PARK_SIZE >> 1), dir: 0, pieces: bp.pieces });
+    const tool = `pb:${bp.id}`;
+    const why = funds < cost ? "Zu wenig Geld" : "";
+    const bar = (label: string, value: number, cls: string) => `<i class="bp-r ${cls}" title="${label} ${rate(value)}"><em style="width:${Math.round(Math.min(10, value) * 10)}%"></em></i>`;
+    const ratings = `<span class="bp-rate">${bar("Aufregung", stats.excitement, "ex")}${bar("Intensität", stats.intensity, "in")}${bar("Übelkeit", stats.nausea, "na")}</span><span class="bp-num"><b class="ex"><i>S</i> ${rate(stats.excitement)}</b><b class="in"><i>I</i> ${rate(stats.intensity)}</b><b class="na"><i>Ü</i> ${rate(stats.nausea)}</b></span>`;
+    return `<button type="button" class="pk-item pk-bp${this.tool === tool ? " on" : ""}${why ? " poor" : ""}" data-act="tool" data-tool="${tool}" title="${bp.blurb}"><span class="pk-bp-thumb pb-thumb">${toolIcon("pitbike", 28)}</span><b>${bp.name}</b>${ratings}<small${why ? ' class="why"' : ""}>${why || (euro.format(cost) + " €")}</small></button>`;
   }
 
   /** One ready-made coaster: drawn thumbnail, name, price and the three ratings. */

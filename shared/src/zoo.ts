@@ -17,6 +17,8 @@ import {
   TILE,
   cleanPark,
   freshPark,
+  isLegacyPark,
+  remapLegacyParkTile,
   habitatAtTile,
   habitatFits,
   habitatTiles,
@@ -111,6 +113,26 @@ import {
   type CoasterKind,
   type PieceKind,
 } from "./coaster.ts";
+import {
+  PITBIKE_COLORS,
+  PITBIKE_DEFAULT_PRICE,
+  PITBIKE_MAX_TRACKS,
+  PITBIKE_PIECE_INFO,
+  PITBIKE_PIECE_KINDS,
+  PITBIKE_START_COST,
+  cleanPitbikeName,
+  cleanPitbikes,
+  closePitbikeRoute,
+  pitbikeBlueprintById,
+  pitbikeBlueprintCost,
+  pitbikeBlueprintProblem,
+  pitbikeCost,
+  pitbikeLayout,
+  pitbikePieceProblem,
+  pitbikeStartProblem,
+  type PitbikePieceKind,
+  type PitbikeTrack,
+} from "./pitbike.ts";
 import {
   FLAT_INFO,
   FLAT_KINDS,
@@ -430,6 +452,8 @@ export interface ZooState {
   coasterSeq?: number;
   /** Flat rides (Karussell, Riesenrad, Autoscooter). Missing in old saves. */
   flats?: FlatRide[];
+  /** 0.203: 85cc Pitbike motocross tracks in the park. */
+  pitbikes?: PitbikeTrack[];
   /** Custom stand prices by park tile (missing = default price). */
   prices?: Record<number, number>;
   /** Ride tickets per zoo step, part of income. */
@@ -621,15 +645,17 @@ export function syncPark(city: CityState, zoo: ZooState): void {
 /** Habitat slots for migrated habitats: both sides of the main path, then along a cross path. */
 const SLOTS: { anchor: number; path: number[] }[] = (() => {
   const out: { anchor: number; path: number[] }[] = [];
-  const spine = (top: number) => Array.from({ length: PARK_SIZE - 1 - top }, (_, k) => parkIndex(20, top + k));
-  for (let row = 0; row < 5; row += 1) {
-    const y = 33 - row * 6;
-    out.push({ anchor: parkIndex(15, y), path: spine(y) }, { anchor: parkIndex(21, y), path: spine(y) });
+  const mid = PARK_SIZE >> 1;
+  const spine = (top: number) => Array.from({ length: PARK_SIZE - 1 - top }, (_, k) => parkIndex(mid, top + k));
+  for (let row = 0; row < 6; row += 1) {
+    const y = PARK_SIZE - 7 - row * 6;
+    out.push({ anchor: parkIndex(mid - 5, y), path: spine(y) }, { anchor: parkIndex(mid + 1, y), path: spine(y) });
   }
-  for (const x of [14, 21, 8, 27, 2, 33]) {
+  for (const dx of [-6, 1, -12, 7, -18, 13]) {
+    const x = mid + dx;
     const cross: number[] = [];
-    for (let cx = Math.min(x, 20); cx <= Math.max(x + HABITAT_TILES - 1, 20); cx += 1) cross.push(parkIndex(cx, 7));
-    out.push({ anchor: parkIndex(x, 2), path: [...spine(7), ...cross] });
+    for (let cx = Math.min(x, mid); cx <= Math.max(x + HABITAT_TILES - 1, mid); cx += 1) cross.push(parkIndex(cx, 12));
+    out.push({ anchor: parkIndex(x, 7), path: [...spine(12), ...cross] });
   }
   return out;
 })();
@@ -675,11 +701,12 @@ function migrateHabitats(city: CityState, zoo: ZooState, legacy: number[], gate:
     for (const animal of zoo.animals) animal.cell = remap.get(animal.cell) ?? -1;
     // A welcome gift: stands, a bench and a bin at the gate so visitors come right away.
     if (remap.size > 0) {
+      const mid = PARK_SIZE >> 1;
       const gift = new Map<number, number>([
-        [parkIndex(21, 38), TILE.food],
-        [parkIndex(19, 38), TILE.drink],
-        [parkIndex(21, PARK_SIZE - 1), TILE.bench],
-        [parkIndex(19, PARK_SIZE - 1), TILE.bin],
+        [parkIndex(mid + 1, PARK_SIZE - 2), TILE.food],
+        [parkIndex(mid - 1, PARK_SIZE - 2), TILE.drink],
+        [parkIndex(mid + 1, PARK_SIZE - 1), TILE.bench],
+        [parkIndex(mid - 1, PARK_SIZE - 1), TILE.bin],
       ]);
       const grid = occupancy(zoo.park, zoo.habitats, parkRides(zoo));
       for (const [tile] of gift) if (grid[tile] !== TILE.grass) gift.delete(tile);
@@ -812,11 +839,11 @@ export function stepZoo(city: CityState): void {
     cost += now.upkeep;
     claimMilestones(city, zoo);
     for (const stat of now.rides) {
-      const ride = zoo.coasters?.find((entry) => entry.id === stat.id) ?? zoo.flats?.find((entry) => entry.id === stat.id);
+      const ride = zoo.coasters?.find((entry) => entry.id === stat.id) ?? zoo.flats?.find((entry) => entry.id === stat.id) ?? zoo.pitbikes?.find((entry) => entry.id === stat.id);
       if (!ride) continue;
       ride.riders = Math.round((ride.riders + stat.riders) * 100) / 100;
       ride.revenue = Math.round((ride.revenue + stat.revenue) * 100) / 100;
-      if (stat.photoRevenue) addPhotoSale(ride, stat.photos ?? 0, stat.photoRevenue);
+      if (stat.photoRevenue && !("start" in ride)) addPhotoSale(ride, stat.photos ?? 0, stat.photoRevenue);
     }
     // Show tips: the audience of a Schaufütterung drops a few coins.
     if (shows > 0) zoo.sales = Math.round((zoo.sales + Math.min(12, zoo.visitors * 0.2) * Math.min(2, shows)) * 10) / 10;
@@ -1278,6 +1305,16 @@ export type ZooOp =
   | { op: "cundo"; coaster: number }
   | { op: "cclose"; coaster: number }
   | { op: "cdelete"; coaster: number }
+  /** 0.203: 85cc Pitbike motocross track ops. */
+  | { op: "pbstart"; tile: number; dir: number }
+  | { op: "pbblueprint"; bp: string; tile: number; dir: number }
+  | { op: "pbpiece"; track: number; piece: PitbikePieceKind }
+  | { op: "pbundo"; track: number }
+  | { op: "pbclose"; track: number }
+  | { op: "pbstate"; track: number; state: RideState }
+  | { op: "pbprice"; track: number; price: number }
+  | { op: "pbname"; track: number; name: string }
+  | { op: "pbdelete"; track: number }
   | { op: "cstate"; coaster: number; state: RideState }
   | { op: "cprice"; coaster: number; price: number }
   /** Price of the stand on a park tile. */
@@ -1346,7 +1383,7 @@ export function applyZoo(city: CityState, op: ZooOp): ApplyResult {
   if (op.op === "cinspect" || op.op === "cphoto") return applyCare(city, zoo, op);
   if (op.op === "show") return applyShow(city, zoo, op);
   if (op.op === "janitor" || op.op === "act" || op.op === "actfire" || op.op === "swage" || op.op === "strain" || op.op === "sfire" || op.op === "spost" || op.op === "spostcancel") return applyStaff(city, zoo, op);
-  if (op.op === "cstyle" || op.op === "cstation" || op.op === "fplace" || op.op === "cblueprint" || op.op === "cpiece" || op.op === "cundo" || op.op === "cclose" || op.op === "cdelete" || op.op === "cstate" || op.op === "cprice" || op.op === "sprice" || op.op === "cqueue" || op.op === "eprice") return applyRide(city, zoo, op);
+  if (op.op === "cstyle" || op.op === "cstation" || op.op === "fplace" || op.op === "cblueprint" || op.op === "cpiece" || op.op === "cundo" || op.op === "cclose" || op.op === "cdelete" || op.op === "cstate" || op.op === "cprice" || op.op === "sprice" || op.op === "cqueue" || op.op === "eprice" || op.op === "pbstart" || op.op === "pbblueprint" || op.op === "pbpiece" || op.op === "pbundo" || op.op === "pbclose" || op.op === "pbstate" || op.op === "pbprice" || op.op === "pbname" || op.op === "pbdelete") return applyRide(city, zoo, op);
   if (op.op === "care" || op.op === "rename" || op.op === "release") {
     const animal = zoo.animals.find((entry) => entry.id === op.animal);
     if (!animal) return fail("zoo_gone");
@@ -1598,7 +1635,7 @@ function retrack(coaster: Coaster): void {
   }
 }
 
-type RideOp = Extract<ZooOp, { op: "cstation" | "fplace" | "cblueprint" | "cpiece" | "cundo" | "cclose" | "cdelete" | "cstate" | "cprice" | "sprice" | "cqueue" | "eprice" | "cstyle" }>;
+type RideOp = Extract<ZooOp, { op: "cstation" | "fplace" | "cblueprint" | "cpiece" | "cundo" | "cclose" | "cdelete" | "cstate" | "cprice" | "sprice" | "cqueue" | "eprice" | "cstyle" | "pbstart" | "pbblueprint" | "pbpiece" | "pbundo" | "pbclose" | "pbstate" | "pbprice" | "pbname" | "pbdelete" }>;
 
 function applyStaff(city: CityState, zoo: ZooState, op: Extract<ZooOp, { op: "janitor" | "act" | "actfire" | "swage" | "strain" | "sfire" | "spost" | "spostcancel" }>): ApplyResult {
   if (op.op === "spost" || op.op === "spostcancel") {
@@ -1910,6 +1947,136 @@ function applyRide(city: CityState, zoo: ZooState, op: RideOp): ApplyResult {
     }
     return done(spent);
   }
+  if (
+    op.op === "pbstart" ||
+    op.op === "pbblueprint" ||
+    op.op === "pbpiece" ||
+    op.op === "pbundo" ||
+    op.op === "pbclose" ||
+    op.op === "pbstate" ||
+    op.op === "pbprice" ||
+    op.op === "pbname" ||
+    op.op === "pbdelete"
+  ) {
+    const pitbikes = (zoo.pitbikes ??= []);
+    const nextRideId = () => {
+      const next = Math.max(
+        zoo.coasterSeq ?? 1,
+        ...coasters.map((e) => e.id + 1),
+        ...(zoo.flats?.map((e) => e.id + 1) ?? []),
+        ...pitbikes.map((e) => e.id + 1),
+      );
+      zoo.coasterSeq = next + 1;
+      return next;
+    };
+    if (op.op === "pbstart") {
+      if (pitbikes.length >= PITBIKE_MAX_TRACKS) return fail("max_pitbikes");
+      const grid = occupancy(park, zoo.habitats, parkRides(zoo));
+      const problem = pitbikeStartProblem(grid, op.tile, op.dir);
+      if (problem) return fail(problem);
+      if (city.funds < PITBIKE_START_COST) return fail("funds");
+      city.funds -= PITBIKE_START_COST;
+      const id = nextRideId();
+      const made: PitbikeTrack = {
+        id,
+        name: "Pitbike-Strecke #" + (pitbikes.length + 1),
+        start: op.tile,
+        dir: op.dir,
+        pieces: [],
+        state: "closed",
+        price: PITBIKE_DEFAULT_PRICE,
+        color: PITBIKE_COLORS[pitbikes.length % PITBIKE_COLORS.length]!,
+        riders: 0,
+        revenue: 0,
+      };
+      pitbikes.push(made);
+      return done(PITBIKE_START_COST);
+    }
+    if (op.op === "pbblueprint") {
+      if (pitbikes.length >= PITBIKE_MAX_TRACKS) return fail("max_pitbikes");
+      const bp = pitbikeBlueprintById(op.bp);
+      if (!bp) return fail("pitbike_gone");
+      const grid = occupancy(park, zoo.habitats, parkRides(zoo));
+      const problem = pitbikeBlueprintProblem(grid, bp, op.tile, op.dir);
+      if (problem) return fail(problem);
+      const cost = pitbikeBlueprintCost(bp);
+      if (city.funds < cost) return fail("funds");
+      city.funds -= cost;
+      const id = nextRideId();
+      const names = new Set(pitbikes.map((e) => e.name));
+      let name = bp.name;
+      for (let n = 2; names.has(name); n += 1) name = bp.name + " " + n;
+      const made: PitbikeTrack = {
+        id,
+        name,
+        start: op.tile,
+        dir: op.dir,
+        pieces: [...bp.pieces],
+        state: "open",
+        price: PITBIKE_DEFAULT_PRICE,
+        color: bp.color,
+        riders: 0,
+        revenue: 0,
+      };
+      pitbikes.push(made);
+      return done(cost);
+    }
+    const track = pitbikes.find((e) => e.id === op.track);
+    if (!track) return fail("pitbike_gone");
+    if (op.op === "pbdelete") {
+      city.funds += Math.round(pitbikeCost(track) / 2);
+      zoo.pitbikes = pitbikes.filter((e) => e.id !== track.id);
+      if (zoo.pitbikes.length === 0) delete zoo.pitbikes;
+      return done();
+    }
+    if (op.op === "pbname") {
+      const clean = cleanPitbikeName(op.name);
+      if (!clean) return fail("bad_name");
+      track.name = clean;
+      return done();
+    }
+    if (op.op === "pbprice") {
+      track.price = cleanPrice(op.price, PITBIKE_DEFAULT_PRICE);
+      return done();
+    }
+    if (op.op === "pbstate") {
+      const lay = pitbikeLayout(track);
+      if (op.state !== "closed" && !lay.closed) return fail("not_closed");
+      track.state = op.state;
+      return done();
+    }
+    if (op.op === "pbundo") {
+      if (track.pieces.length === 0) return fail("empty");
+      const removed = track.pieces.pop()!;
+      city.funds += Math.round(PITBIKE_PIECE_INFO[removed].cost / 2);
+      track.state = "closed";
+      return done();
+    }
+    if (op.op === "pbpiece") {
+      const others = parkRides({ coasters, flats: zoo.flats, pitbikes: pitbikes.filter((e) => e.id !== track.id) });
+      const grid = occupancy(park, zoo.habitats, others);
+      const problem = pitbikePieceProblem(grid, track, op.piece);
+      if (problem) return fail(problem);
+      const cost = PITBIKE_PIECE_INFO[op.piece].cost;
+      if (city.funds < cost) return fail("funds");
+      city.funds -= cost;
+      track.pieces.push(op.piece);
+      if (pitbikeLayout(track).closed) track.state = "open";
+      return done(cost);
+    }
+    if (op.op === "pbclose") {
+      const others = parkRides({ coasters, flats: zoo.flats, pitbikes: pitbikes.filter((e) => e.id !== track.id) });
+      const grid = occupancy(park, zoo.habitats, others);
+      const route = closePitbikeRoute(grid, track);
+      if (!route) return fail("no_route");
+      const cost = route.reduce((sum, p) => sum + PITBIKE_PIECE_INFO[p].cost, 0);
+      if (city.funds < cost) return fail("funds");
+      city.funds -= cost;
+      track.pieces.push(...route);
+      if (pitbikeLayout(track).closed) track.state = "open";
+      return done(cost);
+    }
+  }
   if (op.op === "cblueprint") {
     const bp = blueprintById(op.bp);
     if (!bp) return fail("coaster_gone");
@@ -2181,6 +2348,32 @@ export function parseZooOp(raw: unknown): ZooOp | null {
       return FLAT_KINDS.includes(r.kind as FlatKind) && int(r.tile, 0, PARK_TILES - 1) ? { op: "fplace", kind: r.kind as FlatKind, tile: r.tile as number, ...(int(r.rot, 0, 3) ? { rot: r.rot as number } : {}) } : null;
     case "prot":
       return int(r.tile, 0, PARK_TILES - 1) && int(r.rot, 0, 3) ? { op: "prot", tile: r.tile as number, rot: r.rot as number } : null;
+    case "pbstart":
+      return int(r.tile, 0, PARK_TILES - 1) && int(r.dir, 0, 3) ? { op: "pbstart", tile: r.tile as number, dir: r.dir as number } : null;
+    case "pbblueprint":
+      return typeof r.bp === "string" && pitbikeBlueprintById(r.bp) && int(r.tile, 0, PARK_TILES - 1) && int(r.dir, 0, 3)
+        ? { op: "pbblueprint", bp: r.bp as string, tile: r.tile as number, dir: r.dir as number }
+        : null;
+    case "pbpiece":
+      return int(r.track, 0, 0x7fffffff) && PITBIKE_PIECE_KINDS.includes(r.piece as PitbikePieceKind)
+        ? { op: "pbpiece", track: r.track as number, piece: r.piece as PitbikePieceKind }
+        : null;
+    case "pbundo":
+    case "pbclose":
+    case "pbdelete":
+      return int(r.track, 0, 0x7fffffff) ? { op: r.op, track: r.track as number } : null;
+    case "pbstate":
+      return int(r.track, 0, 0x7fffffff) && RIDE_STATES.includes(r.state as RideState)
+        ? { op: "pbstate", track: r.track as number, state: r.state as RideState }
+        : null;
+    case "pbprice":
+      return int(r.track, 0, 0x7fffffff) && int(r.price, 0, PRICE_MAX)
+        ? { op: "pbprice", track: r.track as number, price: r.price as number }
+        : null;
+    case "pbname":
+      return int(r.track, 0, 0x7fffffff) && typeof r.name === "string"
+        ? { op: "pbname", track: r.track as number, name: r.name }
+        : null;
     case "cblueprint":
       return typeof r.bp === "string" && blueprintById(r.bp) && int(r.tile, 0, PARK_TILES - 1) && int(r.dir, 0, 3) ? { op: "cblueprint", bp: r.bp as string, tile: r.tile as number, dir: r.dir as number } : null;
     case "cpiece":
@@ -2239,6 +2432,13 @@ export function cloneZoo(raw: unknown): ZooState | undefined {
   const animals: Animal[] = Array.isArray(z.animals)
     ? z.animals.slice(0, MAX_ANIMALS).flatMap((entry) => (entry && typeof entry === "object" ? cloneAnimal(entry) : []))
     : [];
+  const legacyPark = isLegacyPark(z.park);
+  if (legacyPark) {
+    for (const h of habitats) h.cell = remapLegacyParkTile(h.cell);
+    for (const a of animals) {
+      if (a.cell >= 0) a.cell = remapLegacyParkTile(a.cell);
+    }
+  }
   const park = cleanPark(z.park);
   if (park) {
     // Park habitats must fit and must not overlap (a hand-edited save could try).
@@ -2269,24 +2469,41 @@ export function cloneZoo(raw: unknown): ZooState | undefined {
     satisfaction: clamp(num(z.satisfaction), 0, 100),
     sales: clamp(num(z.sales), 0, 100_000),
     ...(park ? { park } : {}),
-    ...extras(z, park, habitats),
+    ...extras(z, park, habitats, legacyPark),
   };
 }
 
 /** Coasters and stand prices (only when there are any, so old saves round-trip unchanged). */
-function extras(z: Partial<ZooState>, park: ParkState | undefined, habitats: Habitat[]): Partial<ZooState> {
+function extras(z: Partial<ZooState>, park: ParkState | undefined, habitats: Habitat[], legacyPark = false): Partial<ZooState> {
   const out: Partial<ZooState> = {};
-  const coasters = cleanCoasters(z.coasters, park, habitats);
+  const rawCoasters = legacyPark && Array.isArray(z.coasters)
+    ? z.coasters.map((c) => c && typeof c === "object" ? {
+        ...c,
+        station: typeof c.station === "number" ? remapLegacyParkTile(c.station) : c.station,
+        ...(Array.isArray(c.queue) ? { queue: c.queue.map((t) => typeof t === "number" ? remapLegacyParkTile(t) : t) } : {}),
+      } : c)
+    : z.coasters;
+  const rawFlats = legacyPark && Array.isArray(z.flats)
+    ? z.flats.map((f) => f && typeof f === "object" ? {
+        ...f,
+        tile: typeof f.tile === "number" ? remapLegacyParkTile(f.tile) : f.tile,
+        ...(Array.isArray(f.queue) ? { queue: f.queue.map((t) => typeof t === "number" ? remapLegacyParkTile(t) : t) } : {}),
+      } : f)
+    : z.flats;
+  const coasters = cleanCoasters(rawCoasters, park, habitats);
   if (coasters.length > 0) out.coasters = coasters;
-  const flats = cleanFlats(z.flats, park, habitats, coasters);
+  const flats = cleanFlats(rawFlats, park, habitats, coasters);
   if (flats.length > 0) out.flats = flats;
-  if (coasters.length > 0 || flats.length > 0 || typeof z.coasterSeq === "number") {
-    out.coasterSeq = Math.max(1, num(z.coasterSeq, 1) >>> 0, ...coasters.map((coaster) => coaster.id + 1), ...flats.map((flat) => flat.id + 1));
+  const pitbikes = cleanPitbikes(z.pitbikes, park, habitats);
+  if (pitbikes.length > 0) out.pitbikes = pitbikes;
+  if (coasters.length > 0 || flats.length > 0 || pitbikes.length > 0 || typeof z.coasterSeq === "number") {
+    out.coasterSeq = Math.max(1, num(z.coasterSeq, 1) >>> 0, ...coasters.map((coaster) => coaster.id + 1), ...flats.map((flat) => flat.id + 1), ...pitbikes.map((pb) => pb.id + 1));
   }
   if (park && z.prices && typeof z.prices === "object") {
     const prices: Record<number, number> = {};
     for (const [key, value] of Object.entries(z.prices).slice(0, 400)) {
-      const tile = Number(key);
+      const rawTile = Number(key);
+      const tile = legacyPark ? remapLegacyParkTile(rawTile) : rawTile;
       if (!Number.isInteger(tile) || tile < 0 || tile >= PARK_TILES) continue;
       if (!STANDS.some((kind) => PARK_INFO[kind].code === tileAt(park, tile))) continue;
       prices[tile] = cleanPrice(value, 0);
@@ -2303,11 +2520,12 @@ function extras(z: Partial<ZooState>, park: ParkState | undefined, habitats: Hab
     if (bits !== 0) out.milestones = bits;
   }
   // Queue lines count as path (like occupancy does), so litter and acts on them survive a reload.
-  const walk = park && (z.litter || z.acts) ? occupancy(park, habitats, parkRides({ coasters, flats })) : undefined;
+  const walk = park && (z.litter || z.acts) ? occupancy(park, habitats, parkRides({ coasters, flats, pitbikes })) : undefined;
   if (park && walk && z.litter && typeof z.litter === "object") {
     const litter: Record<number, number> = {};
     for (const [key, value] of Object.entries(z.litter).slice(0, PARK_TILES)) {
-      const tile = Number(key);
+      const rawTile = Number(key);
+      const tile = legacyPark ? remapLegacyParkTile(rawTile) : rawTile;
       if (!Number.isInteger(tile) || tile < 0 || tile >= PARK_TILES || walk[tile] !== TILE.path) continue;
       const amount = clamp(Math.round(num(value)), 0, LITTER_MAX);
       if (amount > 0) litter[tile] = amount;
@@ -2322,7 +2540,8 @@ function extras(z: Partial<ZooState>, park: ParkState | undefined, habitats: Hab
   if (park && walk && Array.isArray(z.acts)) {
     for (const entry of z.acts.slice(0, MAX_ACTS)) {
       if (!entry || typeof entry !== "object") continue;
-      const tile = (entry as { tile?: unknown }).tile;
+      const rawTile = (entry as { tile?: unknown }).tile;
+      const tile = legacyPark && typeof rawTile === "number" ? remapLegacyParkTile(rawTile) : rawTile;
       const kind = (entry as { kind?: unknown }).kind;
       if (typeof tile !== "number" || !Number.isInteger(tile) || tile < 0 || tile >= PARK_TILES || walk[tile] !== TILE.path) continue;
       if ((kind !== "mascot" && kind !== "artist") || rawActs.some((act) => act.tile === tile)) continue;
