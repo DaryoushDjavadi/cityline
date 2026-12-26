@@ -22,6 +22,7 @@ import {
   type SurfSurfaceSample,
 } from "../render/surfWaves.ts";
 import { defaultAvatarForSeed, type AvatarConfig } from "../ui/avatarConfig.ts";
+import { softDotTexture } from "../render/softDot.ts";
 
 export type SurfModeState = "paddling" | "surfing" | "wipeout";
 
@@ -557,6 +558,7 @@ export class SurfRide {
     const sprayMat = new THREE.PointsMaterial({
       color: 0xf4fbff,
       size: 0.42,
+      map: softDotTexture(),
       transparent: true,
       opacity: 0.85,
       depthWrite: false,
