@@ -2655,8 +2655,7 @@ input:focus-visible, button:focus-visible {
     padding-left: 8px;
     border-left: 1px solid rgba(232, 205, 150, 0.28);
   }
-  /* Zu Fuß: am Handy per Langdruck + Kontextmenü, kein eigener Knopf. */
-  #toggle-walk { display: none !important; }
+  /* Zu Fuß: am Handy sowohl über den Dock-Knopf (#toggle-walk) als auch per Langdruck erreichbar. */
   .pk-walkbtn { display: none !important; }
   .overlay-nets { display: none; }
   #toggle-rail {
