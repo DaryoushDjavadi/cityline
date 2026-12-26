@@ -82,3 +82,40 @@ export function finishSplash(maxWaitMs = 7000): void {
   // Tap to skip waiting (solo play works without the server).
   splash.addEventListener("pointerdown", hide, { once: true });
 }
+
+/** three.js needs WebGL 2. Only called after a failed start, so a normal start creates no extra context. */
+function hasWebGl2(): boolean {
+  try {
+    const gl = document.createElement("canvas").getContext("webgl2");
+    gl?.getExtension("WEBGL_lose_context")?.loseContext();
+    return gl !== null;
+  } catch {
+    return false;
+  }
+}
+
+/** The game could not be built: replace the endless loading bar with the reason and a reload button. */
+export function failSplash(): void {
+  const splash = document.getElementById("splash");
+  if (!splash) return;
+  const noWebGl = !hasWebGl2();
+  splash.classList.add("is-failed");
+  splash.setAttribute("role", "alert");
+  const status = splash.querySelector<HTMLElement>(".splash-status");
+  if (status) status.textContent = noWebGl ? "3D-Grafik nicht verfügbar" : "Cityline konnte nicht starten";
+  const foot = splash.querySelector<HTMLElement>(".splash-foot");
+  if (foot) {
+    foot.textContent = noWebGl
+      ? "Cityline braucht WebGL 2. Aktiviere die Hardwarebeschleunigung oder nimm einen anderen Browser."
+      : "Lade die Seite neu. Hilft das nicht, probiere einen anderen Browser.";
+  }
+  if (!splash.querySelector(".splash-retry")) {
+    const retry = document.createElement("button");
+    retry.type = "button";
+    retry.className = "splash-retry";
+    retry.textContent = "Neu laden";
+    retry.addEventListener("click", () => window.location.reload());
+    if (foot) foot.after(retry);
+    else (splash.querySelector(".splash-ticket") ?? splash).appendChild(retry);
+  }
+}

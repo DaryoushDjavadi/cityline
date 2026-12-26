@@ -49,6 +49,7 @@ export interface SurfPublicState {
   score: number;
   waveCount: number;
   inPocket: boolean;
+  inTube: boolean;
   onFace: boolean;
 }
 
@@ -89,7 +90,9 @@ export interface SurfPhysicsState {
   inPocket: boolean;
   onFace: boolean;
   /** Optional event fired on this step for HUD callouts & SFX. */
-  event: "" | "catch" | "pocket" | "cutback" | "kickout" | "wipeout" | "wave_end";
+  inTube: boolean;
+  tubeTime: number;
+  event: "" | "catch" | "pocket" | "tube" | "cutback" | "kickout" | "wipeout" | "wave_end";
 }
 
 function clamp(v: number, lo: number, hi: number): number {
@@ -135,6 +138,8 @@ export function createSurfPhysicsState(spot: SurfBreakSpot): SurfPhysicsState {
     cutbackCooldown: 0,
     inPocket: false,
     onFace: false,
+    inTube: false,
+    tubeTime: 0,
     event: "",
   };
 }
@@ -174,6 +179,8 @@ export function stepSurfPhysics(
     st.vz = lerp(st.vz, spot.shoreDirZ * 1.4, Math.min(1, cdt * 3));
     if (st.wipeoutTimer <= 0) {
       st.mode = "paddling";
+      st.inTube = false;
+      st.tubeTime = 0;
       st.whitewaterTimer = 0;
     }
   } else if (st.mode === "paddling") {
@@ -278,48 +285,59 @@ export function stepSurfPhysics(
       const fwdZ = Math.cos(st.yaw);
 
       // Wave energy:
-      // 1) Gravity drop down the face (bottom turn) builds speed
+      // 1) Gravity drop down the concave face (bottom turn) builds crisp speed
       const slopeAlongHeading = -(sample.nx * fwdX + sample.nz * fwdZ);
-      const dropAccel = Math.max(-1.8, slopeAlongHeading * 14.5);
+      const dropAccel = Math.max(-1.6, slopeAlongHeading * 16.5);
 
-      // 2) Pocket boost right near the curling lip
-      const pocketBoost = sample.inPocket ? 4.4 : sample.onFace ? 2.1 : -1.8;
+      // 2) Hollow Tube & Pocket energy boost right behind the curling lip
+      const pocketBoost = sample.inTube ? 5.6 : sample.inPocket ? 4.4 : sample.onFace ? 2.2 : -1.8;
 
-      // 3) Subtle throttle trim (W/Up pumps speed slightly, S/Down stalls into the pocket)
-      const trimAccel = throttle * 2.2;
+      // 3) Throttle trim: W/Up pumps speed down the line, S/Down stalls smoothly to tuck inside the Tube!
+      const trimAccel = throttle > 0 ? throttle * 3.1 : throttle * 3.8;
 
       // 4) Carve drag when turning sharply
-      const carveDrag = Math.abs(steer) * 1.45;
+      const carveDrag = Math.abs(steer) * 1.35;
 
       const targetSpd = clamp(
         st.speed + (dropAccel + pocketBoost + trimAccel - carveDrag) * cdt,
         2.2,
-        13.2,
+        15.4,
       );
 
-      // Blend velocity tightly toward board heading (fins grip the wave face!) + subtle wave carry
-      const carryX = sample.onFace ? (spot.shoreDirX * sample.waveSpeed * 0.22 + spot.alongDirX * sample.peelSpeed * 0.16) : 0;
-      const carryZ = sample.onFace ? (spot.shoreDirZ * sample.waveSpeed * 0.22 + spot.alongDirZ * sample.peelSpeed * 0.16) : 0;
-      const grip = Math.min(1, cdt * 8.5);
+      // Blend velocity tightly toward board heading (fins grip the concave wave wall!) + wave peel carry
+      const carryX = sample.onFace ? (spot.shoreDirX * sample.waveSpeed * 0.24 + spot.alongDirX * sample.peelSpeed * 0.20) : 0;
+      const carryZ = sample.onFace ? (spot.shoreDirZ * sample.waveSpeed * 0.24 + spot.alongDirZ * sample.peelSpeed * 0.20) : 0;
+      const grip = Math.min(1, cdt * 9.2);
       st.vx = lerp(st.vx, fwdX * targetSpd + carryX, grip);
       st.vz = lerp(st.vz, fwdZ * targetSpd + carryZ, grip);
       st.speed = Math.hypot(st.vx, st.vz);
 
-      // Score accumulation
+      // Tube & Score accumulation
+      st.inTube = sample.inTube;
       if (sample.onFace) {
         st.offWaveTimer = 0;
-        const mult = sample.inPocket ? 2.4 : 1.0;
-        st.rideScore += (12 + st.speed * 2.2) * mult * cdt;
+        const mult = sample.inTube ? 3.5 : sample.inPocket ? 2.4 : 1.0;
+        st.rideScore += (14 + st.speed * 2.4) * mult * cdt;
+        if (sample.inTube) {
+          const prevTubeBucket = Math.floor(st.tubeTime * 0.8);
+          st.tubeTime += cdt;
+          if (st.tubeTime >= 0.2 && (prevTubeBucket === 0 || Math.floor(st.tubeTime * 0.8) !== prevTubeBucket)) {
+            st.event = "tube";
+          }
+        } else {
+          st.tubeTime = 0;
+        }
         // Cutback / Lip-Carve detection: hard carve high on the wave face!
         if (Math.abs(steer) > 0.72 && st.speed > 6.5 && sample.y > SURF_WATER_Y + 0.95 && st.cutbackCooldown <= 0) {
           st.rideScore += 65;
           st.cutbackCooldown = 2.4;
           st.event = "cutback";
-        } else if (sample.inPocket && st.rideTime > 1.0 && Math.floor(st.rideTime * 0.5) !== Math.floor((st.rideTime - cdt) * 0.5)) {
+        } else if (!sample.inTube && sample.inPocket && st.rideTime > 1.0 && Math.floor(st.rideTime * 0.5) !== Math.floor((st.rideTime - cdt) * 0.5)) {
           st.event = "pocket";
         }
       } else {
         st.offWaveTimer += cdt;
+        st.tubeTime = 0;
       }
 
       // Check wipeout in heavy churning whitewater behind the lip
@@ -530,6 +548,7 @@ export class SurfRide {
       score: Math.round((p?.score ?? 0) + (p?.rideScore ?? 0)),
       waveCount: p?.waveCount ?? 0,
       inPocket: p?.inPocket ?? false,
+      inTube: p?.inTube ?? false,
       onFace: p?.onFace ?? false,
     };
   }
@@ -682,6 +701,10 @@ export class SurfRide {
       this.showCallout("LIP-CARVE! +65");
       this.burstSpray(p.x, p.y + 0.25, p.z, 14, 3.2);
       playSfx("cash");
+    } else if (p.event === "tube") {
+      this.showCallout("TUBE RIDE! ×3.5");
+      this.burstSpray(p.x, p.y + 0.35, p.z, 10, 3.0);
+      playSfx("cash");
     } else if (p.event === "pocket") {
       this.showCallout("IN DER POCKET ×2.4");
     } else if (p.event === "kickout") {
@@ -708,7 +731,7 @@ export class SurfRide {
     updateSurfAudio({
       speed: clamp(p.speed / 12, 0, 1),
       carve: p.mode === "surfing" ? clamp(Math.abs(p.carveLean) * 1.35, 0, 1) : 0,
-      waveEnergy: clamp((sample.y - SURF_WATER_Y) / 2.2 + sample.foam * 0.6, 0, 1),
+      waveEnergy: clamp((sample.y - SURF_WATER_Y) / 2.2 + sample.foam * 0.6 + (sample.inTube ? 0.55 : 0), 0, 1),
       paddling: p.mode === "paddling",
     });
   }
@@ -815,10 +838,10 @@ export class SurfRide {
       return;
     }
 
-    // 3P dynamic follow camera: behind surfer with subtle shoulder offset so the curling wave lip stays framed!
-    const dist = p.mode === "surfing" ? 8.2 : 7.4;
-    const height = p.mode === "surfing" ? 3.5 : 3.2;
-    const shoulderBias = p.mode === "surfing" ? 2.1 * spot.peelDir : 0;
+    // 3P dynamic follow camera: tucks low behind surfer inside the Tube so the glowing arched water tunnel frames the shot!
+    const dist = sample.inTube ? 6.4 : p.mode === "surfing" ? 8.2 : 7.4;
+    const height = sample.inTube ? 2.15 : p.mode === "surfing" ? 3.5 : 3.2;
+    const shoulderBias = sample.inTube ? 1.15 * spot.peelDir : p.mode === "surfing" ? 2.1 * spot.peelDir : 0;
     const desiredPos = new THREE.Vector3(
       p.x - fwdX * dist + spot.alongDirX * shoulderBias,
       Math.max(SURF_WATER_Y + 1.6, p.y + height),

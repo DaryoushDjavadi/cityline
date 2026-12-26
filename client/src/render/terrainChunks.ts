@@ -13,11 +13,12 @@ import {
   isWater,
   oceanMask,
   resolveSubVertexMaterial,
+  activeSnowCannonSignature,
   citySnowDepth,
-  countActiveSnowCannons,
   localSnowDepthAt,
   sampleLiveTerrainHeight,
   snowLineForBiome,
+  snowVisualLiftAt,
   subVertexDelta,
   TERRAIN_HEIGHT_MAX,
   TERRAIN_HEIGHT_MIN,
@@ -259,7 +260,7 @@ export class TerrainChunkManager {
     this.baseCache = buildBaseGrid(city);
     this.lastDeltaRev = city.terrainDeltas?.rev ?? 0;
     this.snapshotDeltas(city);
-    this.lastSnowSignature = String(Math.round(citySnowDepth(city) / 6)) + ":" + String(countActiveSnowCannons(city));
+    this.lastSnowSignature = String(Math.round(citySnowDepth(city) / 5)) + ":" + activeSnowCannonSignature(city);
     const { chunksX, chunksY } = chunkGridSize(city);
     const total = chunksX * chunksY;
 
@@ -310,7 +311,7 @@ export class TerrainChunkManager {
   /** Called every render sync: if terrainDeltas.rev changed externally (e.g. multiplayer), refresh ONLY affected chunks. */
   syncDeltas(city: CityState): void {
     const rev = city.terrainDeltas?.rev ?? 0;
-    const snowSig = String(Math.round(citySnowDepth(city) / 6)) + ":" + String(countActiveSnowCannons(city));
+    const snowSig = String(Math.round(citySnowDepth(city) / 5)) + ":" + activeSnowCannonSignature(city);
     if (rev === this.lastDeltaRev && snowSig === this.lastSnowSignature) return;
     if (!this.baseCache || this.baseCache.width !== city.width || this.baseCache.height !== city.height) {
       this.rebuildAll(city);
@@ -497,8 +498,14 @@ function buildChunkGeometry(
     const csy = Math.max(0, Math.min(maxSy, sy));
     const bh = baseHAt(csx, csy);
     const d = subVertexDelta(city, csx, csy);
-    if (d === 0) return bh;
-    return Math.max(TERRAIN_HEIGHT_MIN, Math.min(TERRAIN_HEIGHT_MAX, bh + d));
+    const baseH = d === 0 ? bh : Math.max(TERRAIN_HEIGHT_MIN, Math.min(TERRAIN_HEIGHT_MAX, bh + d));
+    if (baseH > 0.35) {
+      const wx = (csx / subDiv - city.width / 2) * CELL_SIZE;
+      const wz = (csy / subDiv - city.height / 2) * CELL_SIZE;
+      const lift = snowVisualLiftAt(city, wx, wz);
+      if (lift > 0) return Math.min(TERRAIN_HEIGHT_MAX, baseH + lift);
+    }
+    return baseH;
   };
 
   const posAt = (tx: number, ty: number, ux: number, uy: number): [number, number] => {
@@ -624,18 +631,18 @@ function buildChunkGeometry(
     const localSnow = localSnowDepthAt(city, wx, wz, h);
     const edgeNoise = macroN * 0.65 + microN * 0.35;
     const hdSnow = h + edgeNoise * 0.55;
-    const naturalSnow = hdSnow >= snowLine && localSnow > 18;
-    const cannonSnow = !naturalSnow && localSnow > 44 + edgeNoise * 6;
+    const naturalSnow = hdSnow >= snowLine && localSnow >= 12;
+    const cannonSnow = !naturalSnow && localSnow >= 12 + edgeNoise * 4;
     if (naturalSnow || cannonSnow) {
       // Steep alpine cliffs shed snow so dark rock peeks through naturally
       const cliffShed = slope > 0.56 ? Math.max(0, 1 - (slope - 0.56) * 2.4) : 1;
       if (cliffShed > 0.15) {
         const crispEdge = naturalSnow
           ? Math.min(1, 0.78 + ((hdSnow - snowLine) / 0.55) * 0.22)
-          : Math.min(1, 0.76 + ((localSnow - 44) / 14) * 0.24);
-        const depthFactor = Math.min(1, Math.max(0.75, localSnow / 65));
+          : Math.min(1, 0.62 + ((localSnow - 12) / 28) * 0.38);
+        const depthFactor = Math.min(1, Math.max(0.72, localSnow / 60));
         const snowWeight = Math.min(0.98, crispEdge * depthFactor * cliffShed);
-        snowTmp.copy(thinSnow).lerp(alpineSnow, Math.min(1, localSnow / 75));
+        snowTmp.copy(thinSnow).lerp(alpineSnow, Math.min(1, localSnow / 85));
         // Issue #197: Give shadowed snow slopes a fresh cool-blue alpine sky bounce instead of muddy gray
         const sNorm = subNormal(sx, sy);
         const sunDot = sNorm[0] * 0.56 + sNorm[1] * 0.72 + sNorm[2] * 0.41;

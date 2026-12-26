@@ -5,11 +5,14 @@
 import assert from "node:assert/strict";
 import { createCity } from "../shared/src/index.ts";
 import {
+  SEG_ALONG,
+  SEG_CROSS,
   SURF_WATER_Y,
   SurfWaveSim,
   crossBarrelProfile,
   crossOpenProfile,
   findSurfBreakSpot,
+  waveSectionWeights,
 } from "../client/src/render/surfWaves.ts";
 import {
   createSurfPhysicsState,
@@ -84,4 +87,25 @@ stepSurfPhysics(st, sim, { steer: 0, throttle: 0, actionHeld: true, actionPresse
 assert.equal(st.mode, "paddling", "Kick-out must smoothly return surfer to paddling mode");
 assert.equal(st.event, "kickout", "Kick-out event should fire");
 
+
+// 5) 0.212.0 High-Res WaveSystem hollow Tube geometry & 4-section verification
+assert.ok(SEG_ALONG >= 140 && SEG_CROSS >= 50, "Wave ribbon must be high-res (>= 140x50)");
+const innerWall = crossBarrelProfile(0.36);
+const ceiling = crossBarrelProfile(0.49);
+const outerCrown = crossBarrelProfile(0.69);
+const lipTip = crossBarrelProfile(0.58);
+assert.ok(innerWall.z > 0.5 && lipTip.z < -3.5, "Hollow Tube must have >= 4m overhang from inner wall to lip tip");
+assert.ok(outerCrown.y > ceiling.y + 0.1, "Outer lip crown must arch cleanly above inner ceiling without self-intersection");
+const wBroken = waveSectionWeights(-8, 1, 60);
+const wBarrel = waveSectionWeights(1.5, 1, 60);
+const wShoulder = waveSectionWeights(32, 1, 60);
+assert.ok(wBroken.broken > 0.7, "Behind peel point must be broken whitewater section");
+assert.ok(wBarrel.barrel > 0.7, "At pocket/peel point must be deep hollow barrel section");
+assert.ok(wShoulder.shoulder > 0.5, "Far ahead of pocket must flatten into rolling shoulder");
+
+// Sample directly inside the hollow Tube on the active wave
+const tubePos = sim.localToWorld(active0.peelAlong + 1.5 * spot.peelDir, active0.depthLocal + 1.8);
+const tubeSample = sim.sampleSurface(tubePos.x, tubePos.z);
+assert.ok(tubeSample.inTube, "Sampling under the curling lip in the barrel section must detect inTube=true");
+assert.ok(tubeSample.tubeCeilingY > tubeSample.y + 1.35, "Hollow Tube must have >= 1.35m vertical clearance above ride surface");
 console.log("surf-tests: ALL PASSED (spot, barrel curl, peeling wave, paddle -> catch -> carve -> kick-out)");
