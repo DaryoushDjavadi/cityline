@@ -1,7 +1,7 @@
 import { BUILDINGS, COST, SERVICES as SERVICE_INFO, ServiceKind } from "../../../shared/src/index.ts";
 import type { ToolId } from "./hud.ts";
 
-export type BuildCategoryId = "city" | "economy" | "supply" | "transport" | "leisure" | "terrain";
+export type BuildCategoryId = "city" | "economy" | "supply" | "transport" | "leisure" | "terrain" | "ski";
 
 export interface BuildItem {
   tool: ToolId;
@@ -97,6 +97,15 @@ const ICONS: Record<string, string> = {
   zooPolar: `<path d="M12 3v18M4.2 7.5l15.6 9M19.8 7.5l-15.6 9"/><path d="M9.5 4.5 12 7l2.5-2.5M9.5 19.5 12 17l2.5 2.5"/>`,
   zooMeadow: `<path d="M3 20h18"/><path d="M4 20v-6M8 20v-6M12 20v-6M16 20v-6M20 20v-6"/><path d="M3 16h18"/><path d="M7 9c0-2.2 2.2-4 5-4s5 1.8 5 4-2.2 3-5 3-5-.8-5-3Z"/><path d="M15.5 7.2 17.5 5"/>`,
   utility: `<path d="M9 2 4 11h4l-1 7 6-9H9Z"/><path d="M17 9s3.5 3.8 3.5 6.2a3.5 3.5 0 0 1-7 0C13.5 12.8 17 9 17 9Z"/>`,
+  ski: `<path d="M2 19 9 7l5 7 3-4 5 9Z"/><path d="M6 12.5 9 11l2.5 1.5"/>`,
+  ski_lift: `<path d="M3 10 21 5"/><path d="M12 7.5v5"/><path d="M8.5 12.5h7v4h-7Z"/><path d="M7 18.5h10"/>`,
+  ski_lodge: `<path d="M3 12 12 4l9 8"/><path d="M5 10.5V20h14v-9.5"/><path d="M10 20v-5h4v5"/>`,
+  ski_rental: `<path d="M4 10 12 5l8 5v10H4Z"/><path d="M9 12v6M15 12v6"/>`,
+  snow_cannon: `<path d="M5 19h14"/><path d="M9 19v-5"/><path d="M6 12l9-4 2 4-9 4Z"/><path d="M18 7h3M19 10h2"/>`,
+  fp_kicker: `<path d="M3 19h18"/><path d="M4 19c5 0 9-4 13-11v11"/>`,
+  fp_rail: `<path d="M3 19h18"/><path d="M5 11h14"/><path d="M7 11v8M17 11v8"/>`,
+  fp_box: `<path d="M3 19h18"/><path d="M5 12h14v7H5Z"/><path d="M5 15h14"/>`,
+  fp_pipe: `<path d="M3 8c0 8 4 11 9 11s9-3 9-11"/><path d="M3 8v11M21 8v11"/>`,
 };
 
 export function toolSvg(key: string, className = "tool-icon"): string {
@@ -221,6 +230,22 @@ export const BUILD_MENU: BuildCategory[] = [
       { tool: "tf_flatten", label: "Planieren", name: "Gelände planieren", cost: 0, group: "Terraforming", blurb: "Glättet das Gelände stufenlos auf die Höhe am Startpunkt.", needs: ["Freies Land"] },
       { tool: "tf_waterpit", label: "Wassergrube", name: "Wassergrube ausheben", cost: 0, group: "Terraforming", blurb: "Hebt einen Teich oder Kanal bis unter den Wasserspiegel aus.", needs: ["Freies Land"] },
       { tool: "tf_paint", label: "Boden malen", name: "Bodenschicht malen", cost: 0, group: "Terraforming", blurb: "Bemalt das Terrain direkt mit Gras, Erde, Sand oder Fels.", needs: ["Land"] },
+    ],
+  },
+  {
+    id: "ski",
+    label: "Skigebiet",
+    icon: "ski",
+    blurb: "Sessellift, Berghütte, Verleih, Schneekanonen & Funpark direkt am verschneiten Hang — inklusive Snowboard-Abfahrt!",
+    items: [
+      service("ski_lift", ServiceKind.SkiLift, "Sessellift", ["Freies Land am Hang", "Keine Straße nötig"], "Verbindet Tal & Gipfel mit bewegten Sesseln und markierter Piste. Tippe ihn an zum Snowboarden!", "Skigebiet"),
+      service("ski_lodge", ServiceKind.SkiLodge, "Berghütte", ["Freies Land am Hang", "Keine Straße nötig"], "Alpines Chalet mit Après-Ski-Terrasse. Steigert Wintertourismus & Einnahmen.", "Skigebiet"),
+      service("ski_rental", ServiceKind.SkiRental, "Verleih", ["Freies Land am Hang", "Keine Straße nötig"], "Snowboard- & Ski-Verleih mit Board-Racks an der Piste.", "Skigebiet"),
+      service("snow_cannon", ServiceKind.SnowCannon, "Schneekanone", ["Freies Land am Hang", "Strom & Wasser für volle Leistung"], "Bläst Kunstschnee auf die Piste und hält die Schneehöhe hoch (Auto / Ein / Aus).", "Schneeanlage"),
+      service("fp_kicker", ServiceKind.FunparkKicker, "Kicker", ["Auf der Piste drehbar (R)"], "Schnee-Sprungschanze für große Airs, 360°-Spins, Grabs und Backflips.", "Funpark"),
+      service("fp_rail", ServiceKind.FunparkRail, "Rail", ["Auf der Piste drehbar (R)"], "Stahl-Rail für 50-50- und Boardslide-Grinds mit Kombo-Punkten.", "Funpark"),
+      service("fp_box", ServiceKind.FunparkBox, "Funbox", ["Auf der Piste drehbar (R)"], "Breite Snowpark-Box für geschmeidige Grinds und Trick-Kombos.", "Funpark"),
+      service("fp_pipe", ServiceKind.FunparkPipe, "Halfpipe", ["Auf der Piste drehbar (R)"], "Geschwungene Schnee-Pipe für gewaltige Airs und Backflips.", "Funpark"),
     ],
   },
 ];

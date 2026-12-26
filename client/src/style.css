@@ -7084,3 +7084,253 @@ body.wakeboard-mode .inspect-sheet {
   .wakeboard-hud .wb-trick-btn { min-width: 54px; height: 40px; padding: 0 7px; font-size: 10px; }
   .wakeboard-hud .wb-jump-btn { min-width: 98px; }
 }
+
+/* 0.207: Snowboard Mode (Parkschild identity — dark park green, cream, signal red, marquee gold; zero blur/glass) */
+body.snowboard-active #topbar,
+body.snowboard-active #rail,
+body.snowboard-active #dock,
+body.snowboard-active #demand,
+body.snowboard-active #zoom-rail,
+body.snowboard-active #timebar,
+body.snowboard-active #time-bar,
+body.snowboard-active .time-bar,
+body.snowboard-active #overlay-legend,
+body.snowboard-active #inspector,
+body.snowboard-active #city-fb,
+body.snowboard-active #tf-brush-bar,
+body.snowboard-active #net-banner,
+body.snowboard-active #status,
+body.snowboard-active #hint,
+body.snowboard-active #toast,
+body.snowboard-active .toast,
+body.snowboard-active .quest-nudge,
+body.snowboard-active .sea-panel,
+body.snowboard-active .inspect-sheet {
+  display: none !important;
+}
+
+.snowboard-hud {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 65;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: max(12px, env(safe-area-inset-top)) 14px max(16px, env(safe-area-inset-bottom));
+  font-family: "Barlow Semi Condensed", system-ui, sans-serif;
+}
+
+.snowboard-hud .sb-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.snowboard-hud .sb-stats,
+.snowboard-hud .sb-actions {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.snowboard-hud .sb-stats {
+  background: #1a3329;
+  color: #f4ead2;
+  border: 2px solid #f2b33d;
+  border-radius: 10px;
+  padding: 7px 12px;
+  box-shadow: 0 4px 0 #10211a;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.snowboard-hud .sb-stat strong {
+  font-family: "Bungee", "Barlow Semi Condensed", sans-serif;
+  color: #f2b33d;
+  font-size: 15px;
+}
+
+.snowboard-hud .sb-stat.sb-score em {
+  font-style: normal;
+  color: #ff6b4a;
+  font-weight: 800;
+  margin-left: 3px;
+}
+
+.snowboard-hud .sb-btn {
+  background: #1a3329;
+  color: #f4ead2;
+  border: 2px solid #f4ead2;
+  border-radius: 9px;
+  padding: 7px 12px;
+  font-family: "Barlow Semi Condensed", sans-serif;
+  font-weight: 700;
+  font-size: 14px;
+  cursor: pointer;
+  box-shadow: 0 3px 0 #10211a;
+}
+
+.snowboard-hud .sb-btn.sb-exit {
+  background: #c73c26;
+  border-color: #f4ead2;
+  color: #fff8eb;
+}
+
+.snowboard-hud .sb-callout {
+  align-self: center;
+  background: #1a3329;
+  color: #f2b33d;
+  border: 2px solid #f2b33d;
+  border-radius: 999px;
+  padding: 6px 18px;
+  font-family: "Bungee", sans-serif;
+  font-size: 16px;
+  letter-spacing: 0.04em;
+  box-shadow: 0 4px 0 #10211a;
+  opacity: 0;
+  transform: translateY(-6px) scale(0.95);
+  transition: opacity 0.16s ease, transform 0.16s ease;
+}
+
+.snowboard-hud .sb-callout.show {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+.snowboard-hud .sb-controls {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.snowboard-hud .sb-stick-zone {
+  pointer-events: auto;
+  touch-action: none;
+  position: relative;
+  width: 116px;
+  height: 116px;
+  border-radius: 50%;
+  background: #1a3329;
+  border: 3px solid #f4ead2;
+  box-shadow: 0 4px 0 #10211a;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.snowboard-hud .sb-stick-lbl {
+  position: absolute;
+  font-size: 10px;
+  font-weight: 800;
+  color: #f2b33d;
+  letter-spacing: 0.04em;
+  pointer-events: none;
+}
+
+.snowboard-hud .sb-lbl-top { top: 6px; }
+.snowboard-hud .sb-lbl-bot { bottom: 6px; }
+.snowboard-hud .sb-lbl-left { left: 9px; }
+.snowboard-hud .sb-lbl-right { right: 9px; }
+
+.snowboard-hud .sb-stick-knob {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: #d9452c;
+  border: 3px solid #f4ead2;
+  box-shadow: 0 2px 0 #10211a;
+  pointer-events: none;
+}
+
+.snowboard-hud .sb-trick-pad {
+  pointer-events: auto;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(74px, auto));
+  gap: 8px;
+}
+
+.snowboard-hud .sb-trick-btn {
+  touch-action: none;
+  background: #1a3329;
+  color: #f4ead2;
+  border: 2px solid #f2b33d;
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-family: "Bungee", "Barlow Semi Condensed", sans-serif;
+  font-size: 12px;
+  cursor: pointer;
+  box-shadow: 0 3px 0 #10211a;
+}
+
+.snowboard-hud .sb-trick-btn.sb-jump {
+  background: #d9452c;
+  border-color: #f4ead2;
+  color: #fff8eb;
+}
+
+.insp-ski-snow {
+  font-size: 12px;
+  font-weight: 700;
+  color: #1a3329;
+  background: #f2b33d;
+  border-radius: 999px;
+  padding: 2px 8px;
+}
+
+.insp-ski-modes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.insp-ski-mode-btn {
+  flex: 1 1 auto;
+  background: #f4ead2;
+  color: #1a3329;
+  border: 2px solid #1a3329;
+  border-radius: 7px;
+  padding: 6px 8px;
+  font-weight: 700;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.insp-ski-mode-btn.active {
+  background: #1a3329;
+  color: #f2b33d;
+  border-color: #f2b33d;
+}
+
+@media (max-width: 520px) {
+  .snowboard-hud {
+    padding: max(8px, env(safe-area-inset-top)) 10px max(12px, env(safe-area-inset-bottom));
+  }
+  .snowboard-hud .sb-stats {
+    font-size: 12px;
+    padding: 5px 9px;
+    gap: 6px;
+  }
+  .snowboard-hud .sb-btn {
+    padding: 6px 9px;
+    font-size: 12px;
+  }
+  .snowboard-hud .sb-stick-zone {
+    width: 102px;
+    height: 102px;
+  }
+  .snowboard-hud .sb-trick-pad {
+    grid-template-columns: repeat(2, 72px);
+    gap: 6px;
+  }
+  .snowboard-hud .sb-trick-btn {
+    padding: 9px 6px;
+    font-size: 11px;
+  }
+}

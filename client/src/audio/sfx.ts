@@ -53,6 +53,15 @@ export interface WakeboardAudio {
   airborne: boolean;
 }
 
+/** 0.207: snowboard alpine wind + snow carving edge swoosh + rail/box grind scrape. */
+export interface SnowboardAudio {
+  speed: number;
+  carve: number;
+  airborne: boolean;
+  grinding: boolean;
+  snowDepth: number;
+}
+
 export interface PitbikeAudio {
   throttle: number;
   speed: number;
@@ -93,6 +102,7 @@ interface EngineApi {
   pitbike: (sample: PitbikeAudio | null) => void;
   excavator: (sample: ExcavatorAudio | null) => void;
   wakeboard: (sample: WakeboardAudio | null) => void;
+  snowboard: (sample: SnowboardAudio | null) => void;
   mode: (mode: AudioMode) => void;
   apply: (settings: AudioSettings) => void;
   cue: (cue: Cue) => void;
@@ -171,6 +181,11 @@ export function updateExcavatorAudio(sample: ExcavatorAudio | null): void {
 export function updateWakeboardAudio(sample: WakeboardAudio | null): void {
   if (!engine) return;
   engine.wakeboard(sample);
+}
+
+export function updateSnowboardAudio(sample: SnowboardAudio | null): void {
+  if (!engine) return;
+  engine.snowboard(sample);
 }
 
 export function updatePlaneAudio(sample: PlaneAudio | null): void {

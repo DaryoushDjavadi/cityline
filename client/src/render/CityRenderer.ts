@@ -1,4 +1,5 @@
 import { TerrainBrushPreview, TerrainChunkManager } from "./terrainChunks.ts";
+import { SkiResortLayer } from "./skiResortLayer.ts";
 import type { TerrainBrushMode } from "../../../shared/src/index.ts";
 import * as THREE from "three";
 import { personPoseKey as personKey } from "./personKey.ts";
@@ -66,9 +67,12 @@ import {
   moodBonus,
   serviceInfo,
   serviceNearby,
+  sampleLiveTerrainHeight,
+  snowLineForBiome,
   type BiomeId,
   type CityState,
   type Climate,
+  type SnowboardPosePayload,
 } from "../../../shared/src/index.ts";
 import { beachVisitors, streetCars, streetPedestrians, tradeTourists, type BeachVisitor, type StreetCar, type StreetPedestrian, type TradeTourist } from "../../../shared/src/people.ts";
 import { StyleFx } from "./styleFx.ts";
@@ -432,6 +436,13 @@ export class CityRenderer {
   private frameDt = 0.016;
   private readonly rain: THREE.InstancedMesh;
   private readonly rainDrops: Array<{ x: number; y: number; z: number; len: number; speed: number }> = [];
+  /** 0.207: Elevation-based snow precipitation above the snow line (simultaneous with valley rain). */
+  private readonly snowFlakes: THREE.InstancedMesh;
+  private readonly snowDrops: Array<{ x: number; y: number; z: number; size: number; speed: number; phase: number }> = [];
+  private precipRainShown = 0;
+  private precipSnowShown = 0;
+  /** 0.207: Animated Ski Resort Layer (Sessellift, Schneekanone plumes, alpine staff, multiplayer snowboarders). */
+  readonly skiResort = new SkiResortLayer();
   private readonly rainRipples: THREE.InstancedMesh;
   private readonly ripplePool: Array<{ x: number; y: number; z: number; age: number; maxAge: number; maxScale: number }> = [];
   private readonly nightOutlineColor = new THREE.Color(0x0d152c);
@@ -673,7 +684,7 @@ export class CityRenderer {
       new THREE.LineBasicMaterial({ color: 0x6a7a48, transparent: true, opacity: 0.08 }),
     );
     this.plot.frustumCulled = false;
-    this.scene.add(this.ground, this.terrainChunks.group, this.brushPreview.group, this.plot, this.backyardLife.group, this.constructionVans.group, this.wildlife.group, this.farmWorkers.group, this.incidents.group);
+    this.scene.add(this.ground, this.terrainChunks.group, this.brushPreview.group, this.skiResort.group, this.plot, this.backyardLife.group, this.constructionVans.group, this.wildlife.group, this.farmWorkers.group, this.incidents.group);
 
     const lit = new THREE.MeshStandardMaterial({ roughness: 0.82, metalness: 0.04 });
     lit.shadowSide = THREE.FrontSide;
@@ -973,6 +984,27 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.rain.visible = false;
     this.rain.frustumCulled = false;
     this.rain.renderOrder = 8;
+    const snowGeo = new THREE.OctahedronGeometry(0.18, 0);
+    this.snowFlakes = new THREE.InstancedMesh(
+      snowGeo,
+      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.86, depthWrite: false }),
+      420,
+    );
+    for (let i = 0; i < 420; i += 1) {
+      this.snowDrops.push({
+        x: (Math.random() - 0.5) * 96,
+        y: Math.random() * 44,
+        z: (Math.random() - 0.5) * 96,
+        size: 0.65 + (i % 5) * 0.22,
+        speed: 7.5 + (i % 6) * 1.4,
+        phase: Math.random() * Math.PI * 2,
+      });
+    }
+    this.snowFlakes.count = 420;
+    this.snowFlakes.visible = false;
+    this.snowFlakes.frustumCulled = false;
+    this.snowFlakes.renderOrder = 8;
+    this.scene.add(this.snowFlakes);
     const rippleGeo = new THREE.RingGeometry(0.32, 0.48, 16);
     rippleGeo.rotateX(-Math.PI / 2);
     this.rainRipples = new THREE.InstancedMesh(
@@ -2703,6 +2735,8 @@ gl_Position = projectionMatrix * mvPosition;`,
       this.paintFoam();
       this.paintWheels();
     }
+    if (this.shown) this.skiResort.sync(this.shown);
+    this.skiResort.update(dt, this.shown);
     this.updateRain(dt, target, climate);
     const jam = 0.45 + (1 - this.streetActivity) * 0.7;
     if (this.shown) this.refreshDestinations(this.shown);
@@ -4144,6 +4178,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.renderer.toneMappingExposure = stamped.exposure;
     this.scene.background = this.atmosphere.skyMaterial.uniforms.uZenith.value;
     this.rain.visible = lookClimate.weather === "rain";
+    this.snowFlakes.visible = lookClimate.weather === "rain";
     this.rainRipples.visible = this.rain.visible;
     if (this.bloom) {
       const gold = goldenAmount(lookClimate.hour);
@@ -4520,12 +4555,32 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.finish(this.nightGlows, glows);
   }
 
+  /** 0.207: Expose current valley rain vs. mountain snow particle counts for diagnostics. */
+  precipitationStats(): { rain: number; snow: number; active: boolean } {
+    return { rain: this.precipRainShown, snow: this.precipSnowShown, active: this.rain.visible };
+  }
+
+  setRemoteSnowboarder(pose: SnowboardPosePayload): void {
+    this.skiResort.setRemoteSnowboarder(pose);
+  }
+
+  removeRemoteSnowboarder(playerId: string): void {
+    this.skiResort.removeRemoteSnowboarder(playerId);
+  }
+
   private updateRain(dt: number, target: THREE.Vector3, _climate: Climate): void {
     if (!this.rain.visible) {
       this.rainRipples.visible = false;
+      this.snowFlakes.visible = false;
+      this.precipRainShown = 0;
+      this.precipSnowShown = 0;
       return;
     }
+    const city = this.shown;
+    const snowLine = snowLineForBiome(city?.gen?.biome);
     this.rain.position.set(target.x, 0, target.z);
+    this.snowFlakes.position.set(target.x, 0, target.z);
+    let rainShown = 0;
     for (let i = 0; i < this.rainDrops.length; i += 1) {
       const d = this.rainDrops[i]!;
       const drop = d.speed * dt;
@@ -4537,16 +4592,53 @@ gl_Position = projectionMatrix * mvPosition;`,
         d.x = (Math.random() - 0.5) * 92;
         d.z = (Math.random() - 0.5) * 92;
       }
-      this.dummy.position.set(d.x, d.y, d.z);
-      this.dummy.rotation.set(-0.14, 0, 0.24);
-      this.dummy.scale.set(1, d.len, 1);
+      const gh = city ? sampleLiveTerrainHeight(city, target.x + d.x, target.z + d.z) : 0;
+      if (gh >= snowLine) {
+        this.dummy.position.set(0, -100, 0);
+        this.dummy.scale.set(0, 0, 0);
+      } else {
+        this.dummy.position.set(d.x, d.y, d.z);
+        this.dummy.rotation.set(-0.14, 0, 0.24);
+        this.dummy.scale.set(1, d.len, 1);
+        rainShown += 1;
+      }
       this.dummy.updateMatrix();
       this.rain.setMatrixAt(i, this.dummy.matrix);
     }
     this.rain.instanceMatrix.needsUpdate = true;
 
+    // 0.207: Snowflakes fall simultaneously above the snow line
+    this.snowFlakes.visible = true;
+    let snowShown = 0;
+    const swayT = this.flightTime * 1.4;
+    for (let i = 0; i < this.snowDrops.length; i += 1) {
+      const s = this.snowDrops[i]!;
+      s.y -= s.speed * dt;
+      s.x += Math.sin(swayT + s.phase) * 2.1 * dt;
+      s.z += Math.cos(swayT * 0.8 + s.phase) * 1.4 * dt;
+      if (s.y < snowLine - 0.5) {
+        s.y = snowLine + 14 + Math.random() * 24;
+        s.x = (Math.random() - 0.5) * 96;
+        s.z = (Math.random() - 0.5) * 96;
+      }
+      const gh = city ? sampleLiveTerrainHeight(city, target.x + s.x, target.z + s.z) : 0;
+      if (gh >= snowLine - 0.25 || s.y >= snowLine + 2.2) {
+        this.dummy.position.set(s.x, Math.max(gh + 0.3, s.y), s.z);
+        this.dummy.rotation.set(swayT + s.phase, swayT * 0.7, 0);
+        this.dummy.scale.setScalar(s.size);
+        snowShown += 1;
+      } else {
+        this.dummy.position.set(0, -100, 0);
+        this.dummy.scale.set(0, 0, 0);
+      }
+      this.dummy.updateMatrix();
+      this.snowFlakes.setMatrixAt(i, this.dummy.matrix);
+    }
+    this.snowFlakes.instanceMatrix.needsUpdate = true;
+    this.precipRainShown = rainShown;
+    this.precipSnowShown = snowShown;
+
     // Pooled raindrop splash rings on water & wet roads around camera target (1 draw call, zero allocs)
-    const city = this.shown;
     if (!city) {
       this.rainRipples.visible = false;
       return;

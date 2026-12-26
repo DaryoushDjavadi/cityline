@@ -90,6 +90,24 @@ export interface LockSnapshot {
   locks: { cell: number; playerId: string }[];
 }
 
+/** 0.207: Real-time multiplayer snowboarder pose broadcast over the room socket. */
+export interface SnowboardPosePayload {
+  playerId: string;
+  name: string;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  pitch: number;
+  roll: number;
+  speed: number;
+  trick: string;
+  grinding: boolean;
+  airborne: boolean;
+  lookSeed: number;
+  active: boolean;
+}
+
 export function cleanRoom(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const room = value.trim().toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 24);

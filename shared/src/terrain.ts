@@ -432,7 +432,15 @@ export function cellFlattened(city: CityState, index: number): boolean {
   if ((city.roads[index] & ROAD_FLAG) !== 0) return true;
   if (city.levels[index] > 0) return true;
   const service = city.services[index];
-  return service !== ServiceKind.None && service !== ServiceKind.Lamp;
+  return (
+    service !== ServiceKind.None &&
+    service !== ServiceKind.Lamp &&
+    service !== ServiceKind.SnowCannon &&
+    service !== ServiceKind.FunparkKicker &&
+    service !== ServiceKind.FunparkRail &&
+    service !== ServiceKind.FunparkBox &&
+    service !== ServiceKind.FunparkPipe
+  );
 }
 
 function touchesWater(city: CityState, x: number, y: number): boolean {

@@ -61,6 +61,15 @@ export const ServiceKind = {
   Supermarket: 27,
   /** 0.204: Tankstelle mit einstellbarem Spritpreis (budget: 50/100/150). */
   GasStation: 28,
+  /** 0.207: Skigebiet — Sessellift, Berghütte, Verleih, Schneekanone & Funpark-Elemente. */
+  SkiLift: 29,
+  SkiLodge: 30,
+  SkiRental: 31,
+  SnowCannon: 32,
+  FunparkKicker: 33,
+  FunparkRail: 34,
+  FunparkBox: 35,
+  FunparkPipe: 36,
 } as const;
 
 export type ServiceId = (typeof ServiceKind)[keyof typeof ServiceKind];
@@ -168,6 +177,8 @@ export interface CityState {
   progress?: CityProgress;
   /** 0.205: Compact sparse sub-tile terraforming deltas (height + material layers). Missing on old saves. */
   terrainDeltas?: TerrainDeltaMap;
+  /** 0.207: Dynamic mountain/piste snow depth (0–100 cm / %). Missing on old saves. */
+  snowDepth?: number;
 }
 
 export type Command =
@@ -239,6 +250,7 @@ export interface SimMeta {
   shipments?: { cell: number; due: number; money: number; food: number }[];
   progress?: CityProgress;
   terrainDeltas?: TerrainDeltaMap;
+  snowDepth?: number;
 }
 
 export interface PublicPlayer {
@@ -414,6 +426,9 @@ export function writeCity(state: CityState, packed: Uint8Array, meta: SimMeta): 
   } else {
     state.terrainDeltas = undefined;
   }
+  state.snowDepth = typeof meta.snowDepth === "number" && Number.isFinite(meta.snowDepth)
+    ? Math.max(0, Math.min(100, meta.snowDepth))
+    : undefined;
   if (meta.gen && typeof meta.gen === "object") {
     const seed = Number((meta.gen as MapGen).seed);
     const biome = (meta.gen as MapGen).biome;

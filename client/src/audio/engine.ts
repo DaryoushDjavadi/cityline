@@ -11,7 +11,7 @@
  *    jingles for events / achievements / rank-ups, UI clicks.
  */
 import type { AudioSettings } from "./settings.ts";
-import type { AudioMode, AudioScene, Cue, ExcavatorAudio, PitbikeAudio, PlaneAudio, RideAudio, WakeboardAudio } from "./sfx.ts";
+import type { AudioMode, AudioScene, Cue, ExcavatorAudio, PitbikeAudio, PlaneAudio, RideAudio, SnowboardAudio, WakeboardAudio } from "./sfx.ts";
 
 type Ctx = AudioContext;
 
@@ -138,6 +138,7 @@ class Engine {
   /** 0.137: coaster sound beds (built on first use). */
   private excavatorBeds: { bus: GainNode; diesel: OscillatorNode; hydro: OscillatorNode; filter: BiquadFilterNode; gain: GainNode; hydroGain: GainNode } | null = null;
   private wakeboardBeds: { bus: GainNode; motor: OscillatorNode; motorFilter: BiquadFilterNode; motorGain: GainNode; sprayFilter: BiquadFilterNode; sprayGain: GainNode } | null = null;
+  private snowboardBeds: { bus: GainNode; windFilter: BiquadFilterNode; windGain: GainNode; carveFilter: BiquadFilterNode; carveGain: GainNode; grindOsc: OscillatorNode; grindGain: GainNode } | null = null;
   private pitbikeBeds: {
     bus: GainNode;
     osc1: OscillatorNode;
@@ -542,6 +543,72 @@ class Engine {
     b.motorGain.gain.setTargetAtTime(0.022 + spd * 0.028, now, 0.08);
     b.sprayFilter.frequency.setTargetAtTime(sample.airborne ? 520 : 820 + carve * 1150, now, 0.07);
     b.sprayGain.gain.setTargetAtTime(sample.airborne ? 0.008 : 0.018 + spd * 0.018 + carve * 0.048, now, 0.06);
+  }
+
+  private ensureSnowboardBeds(): NonNullable<Engine["snowboardBeds"]> {
+    if (this.snowboardBeds) return this.snowboardBeds;
+    const ctx = this.ctx;
+    const bus = this.fxBus;
+
+    const windNoise = ctx.createBufferSource();
+    windNoise.buffer = this.noise;
+    windNoise.loop = true;
+    const windFilter = ctx.createBiquadFilter();
+    windFilter.type = "lowpass";
+    windFilter.frequency.value = 340;
+    const windGain = ctx.createGain();
+    windGain.gain.value = 0;
+    windNoise.connect(windFilter).connect(windGain).connect(bus);
+    windNoise.start();
+
+    const carveNoise = ctx.createBufferSource();
+    carveNoise.buffer = this.noise;
+    carveNoise.loop = true;
+    const carveFilter = ctx.createBiquadFilter();
+    carveFilter.type = "bandpass";
+    carveFilter.frequency.value = 1450;
+    carveFilter.Q.value = 1.1;
+    const carveGain = ctx.createGain();
+    carveGain.gain.value = 0;
+    carveNoise.connect(carveFilter).connect(carveGain).connect(bus);
+    carveNoise.start();
+
+    const grindOsc = ctx.createOscillator();
+    grindOsc.type = "sawtooth";
+    grindOsc.frequency.value = 210;
+    const grindFilter = ctx.createBiquadFilter();
+    grindFilter.type = "bandpass";
+    grindFilter.frequency.value = 1100;
+    grindFilter.Q.value = 3.2;
+    const grindGain = ctx.createGain();
+    grindGain.gain.value = 0;
+    grindOsc.connect(grindFilter).connect(grindGain).connect(bus);
+    grindOsc.start();
+
+    this.snowboardBeds = { bus, windFilter, windGain, carveFilter, carveGain, grindOsc, grindGain };
+    return this.snowboardBeds;
+  }
+
+  snowboard(sample: SnowboardAudio | null): void {
+    const now = this.ctx.currentTime;
+    if (!sample) {
+      if (!this.snowboardBeds) return;
+      this.snowboardBeds.windGain.gain.setTargetAtTime(0, now, 0.14);
+      this.snowboardBeds.carveGain.gain.setTargetAtTime(0, now, 0.1);
+      this.snowboardBeds.grindGain.gain.setTargetAtTime(0, now, 0.08);
+      return;
+    }
+    const b = this.ensureSnowboardBeds();
+    const spd = clamp01(sample.speed);
+    const carve = clamp01(sample.carve);
+    const depth = clamp01(sample.snowDepth);
+    b.windFilter.frequency.setTargetAtTime(240 + spd * 620, now, 0.08);
+    b.windGain.gain.setTargetAtTime(0.012 + spd * 0.036, now, 0.08);
+    const onSnow = !sample.airborne && !sample.grinding;
+    b.carveFilter.frequency.setTargetAtTime(1100 + carve * 1400 + (1 - depth) * 450, now, 0.06);
+    b.carveGain.gain.setTargetAtTime(onSnow ? 0.012 + spd * 0.018 + carve * 0.052 : 0.002, now, 0.05);
+    b.grindOsc.frequency.setTargetAtTime(185 + spd * 115, now, 0.05);
+    b.grindGain.gain.setTargetAtTime(sample.grinding ? 0.026 + spd * 0.018 : 0, now, 0.04);
   }
 
   // ---------------------------------------------------------------- 0.184 airplane engine audio
@@ -1918,6 +1985,7 @@ export function createAudioEngine(settings: AudioSettings): {
   pitbike: (sample: PitbikeAudio | null) => void;
   excavator: (sample: ExcavatorAudio | null) => void;
   wakeboard: (sample: WakeboardAudio | null) => void;
+  snowboard: (sample: SnowboardAudio | null) => void;
   resume: () => void;
   suspend: () => void;
 } {
@@ -1933,6 +2001,7 @@ export function createAudioEngine(settings: AudioSettings): {
     pitbike: (sample) => engine.pitbike(sample),
     excavator: (sample) => engine.excavator(sample),
     wakeboard: (sample) => engine.wakeboard(sample),
+    snowboard: (sample) => engine.snowboard(sample),
     resume: () => engine.resume(),
     suspend: () => engine.suspend(),
   };
