@@ -68,6 +68,14 @@ interface CachedBaseGrid {
   seed: number;
 }
 
+const SCRATCH_SNOW_TMP = new THREE.Color();
+const SCRATCH_GRASS_TMP = new THREE.Color();
+const SCRATCH_MAT_TMP = new THREE.Color();
+const SCRATCH_C00 = new THREE.Color();
+const SCRATCH_C10 = new THREE.Color();
+const SCRATCH_C11 = new THREE.Color();
+const SCRATCH_C01 = new THREE.Color();
+
 const MAT_COLORS = {
   grass: new THREE.Color(0x6da853),
   dirt: new THREE.Color(0x8e5d36),
@@ -205,9 +213,9 @@ export class TerrainChunkManager {
     const tx1 = Math.min(city.width, tx0 + TERRAIN_CHUNK_TILES);
     const ty1 = Math.min(city.height, ty0 + TERRAIN_CHUNK_TILES);
 
-    const built = buildChunkGeometry(city, base, tx0, ty0, tx1, ty1);
-
     let mesh = this.chunks.get(chunkKey);
+    const built = buildChunkGeometry(city, base, tx0, ty0, tx1, ty1, mesh?.geometry);
+
     if (!mesh) {
       mesh = new THREE.Mesh(built.ground, this.material);
       mesh.renderOrder = 1;
@@ -215,7 +223,7 @@ export class TerrainChunkManager {
       mesh.frustumCulled = true;
       this.group.add(mesh);
       this.chunks.set(chunkKey, mesh);
-    } else {
+    } else if (mesh.geometry !== built.ground) {
       mesh.geometry.dispose();
       mesh.geometry = built.ground;
     }
@@ -313,6 +321,7 @@ function buildChunkGeometry(
   ty0: number,
   tx1: number,
   ty1: number,
+  reuseGround?: THREE.BufferGeometry,
 ): { ground: THREE.BufferGeometry; waterPit: THREE.BufferGeometry | null } {
   const { cols, pointX, pointZ, vHeight, vSand, ocean, biome, seed } = base;
   const palette = groundPalette(biome);
@@ -383,11 +392,11 @@ function buildChunkGeometry(
   const alpineSlate = new THREE.Color(0x88929c);
   const alpineSnow = new THREE.Color(0xf4f8fc);
   const thinSnow = new THREE.Color(0xdbe6f0);
-  const snowTmp = new THREE.Color();
+  const snowTmp = SCRATCH_SNOW_TMP;
   const snowLine = snowLineForBiome(biome);
   const terracottaRidge = new THREE.Color(0xc47648);
-  const grassTmp = new THREE.Color();
-  const matTmp = new THREE.Color();
+  const grassTmp = SCRATCH_GRASS_TMP;
+  const matTmp = SCRATCH_MAT_TMP;
 
   const colorAt = (sx: number, sy: number, out: THREE.Color): THREE.Color => {
     const vx = Math.max(0, Math.min(city.width, Math.round(sx / subDiv)));
@@ -487,10 +496,10 @@ function buildChunkGeometry(
   const colors: number[] = [];
   const pitPositions: number[] = [];
 
-  const c00 = new THREE.Color();
-  const c10 = new THREE.Color();
-  const c11 = new THREE.Color();
-  const c01 = new THREE.Color();
+  const c00 = SCRATCH_C00;
+  const c10 = SCRATCH_C10;
+  const c11 = SCRATCH_C11;
+  const c01 = SCRATCH_C01;
 
   const pushTri = (
     ax: number, ay: number, az: number, ac: THREE.Color, an: [number, number, number],
@@ -602,11 +611,34 @@ function buildChunkGeometry(
     }
   }
 
-  const ground = new THREE.BufferGeometry();
-  ground.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-  ground.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
-  ground.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
-  ground.computeBoundingSphere();
+  let ground: THREE.BufferGeometry;
+  const posAttr = reuseGround?.getAttribute("position") as THREE.BufferAttribute | undefined;
+  const normAttr = reuseGround?.getAttribute("normal") as THREE.BufferAttribute | undefined;
+  const colAttr = reuseGround?.getAttribute("color") as THREE.BufferAttribute | undefined;
+  if (
+    reuseGround &&
+    posAttr &&
+    normAttr &&
+    colAttr &&
+    posAttr.array.length === positions.length &&
+    normAttr.array.length === normals.length &&
+    colAttr.array.length === colors.length
+  ) {
+    (posAttr.array as Float32Array).set(positions);
+    (normAttr.array as Float32Array).set(normals);
+    (colAttr.array as Float32Array).set(colors);
+    posAttr.needsUpdate = true;
+    normAttr.needsUpdate = true;
+    colAttr.needsUpdate = true;
+    reuseGround.computeBoundingSphere();
+    ground = reuseGround;
+  } else {
+    ground = new THREE.BufferGeometry();
+    ground.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+    ground.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
+    ground.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+    ground.computeBoundingSphere();
+  }
 
   let waterPit: THREE.BufferGeometry | null = null;
   if (pitPositions.length > 0) {

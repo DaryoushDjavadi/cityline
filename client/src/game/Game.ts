@@ -2266,6 +2266,8 @@ export class Game {
       syncMs: this.view.lastSyncMs,
       drawCalls: this.view.drawCalls,
       triangles: this.view.triangles,
+      geometries: this.view.renderer.info.memory.geometries,
+      textures: this.view.renderer.info.memory.textures,
       quality: this.view.gfxLevel().level,
       ready: true,
     };
@@ -2536,6 +2538,25 @@ export class Game {
     });
     document.body.append(bar);
     this.tfBar = bar;
+    window.addEventListener("resize", () => this.positionTerraformBar());
+  }
+
+  /** 0.208: Place #tf-brush-bar cleanly above #city-build-banner, #city-confirm, #rail, and #dock with zero overlap. */
+  private positionTerraformBar(): void {
+    const bar = this.tfBar;
+    if (!bar || bar.hidden) return;
+    let minTop = window.innerHeight - 92;
+    const selectors = ["#city-build-banner", "#city-confirm", "#rail", "#dock"];
+    for (const sel of selectors) {
+      const el = document.querySelector<HTMLElement>(sel);
+      if (!el || el.hidden || getComputedStyle(el).display === "none") continue;
+      const r = el.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0 && r.top > window.innerHeight * 0.5 && r.top < minTop) {
+        minTop = r.top;
+      }
+    }
+    const bottomPx = Math.max(108, Math.round(window.innerHeight - minTop + 12));
+    bar.style.bottom = bottomPx + "px";
   }
 
   private pickWorldPoint(clientX: number, clientY: number): { x: number; z: number } | null {
@@ -2684,6 +2705,10 @@ export class Game {
       this.tfBar.hidden = !tfMode;
       const matGroup = this.tfBar.querySelector<HTMLElement>(".tf-mat-group");
       if (matGroup) matGroup.hidden = tfMode !== "paint";
+      if (tfMode) {
+        this.positionTerraformBar();
+        requestAnimationFrame(() => this.positionTerraformBar());
+      }
     }
     if (!tfMode) this.view.setTerrainBrush(null);
     if (this.panMode) {
@@ -2699,6 +2724,7 @@ export class Game {
     this.cancelStroke(false);
     if (tool === "inspect") this.hideBuildCursor();
     this.updateBuildModeBar();
+    this.positionTerraformBar();
     this.publish();
   }
 

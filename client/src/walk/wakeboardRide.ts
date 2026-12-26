@@ -4,6 +4,7 @@
  * Mobile-first Parkschild HUD (2D Virtual Thumbstick + Trick Buttons) & WebAudio.
  */
 import * as THREE from "three";
+import { disposeObject3D } from "../render/dispose3d.ts";
 import type { CityState } from "../../../shared/src/index.ts";
 import { buildAvatarRig } from "../render/avatarBuilder.ts";
 import { defaultAvatarForSeed, type AvatarConfig } from "../ui/avatarConfig.ts";
@@ -375,6 +376,7 @@ export class WakeboardRide {
 
     if (this.boatRig) {
       host.scene.remove(this.boatRig.root);
+      disposeObject3D(this.boatRig.root);
       this.boatRig = null;
     }
     if (this.wakeTrail) {
@@ -384,6 +386,7 @@ export class WakeboardRide {
     }
     if (this.riderRig) {
       host.scene.remove(this.riderRig.root);
+      disposeObject3D(this.riderRig.root);
       this.riderRig = null;
     }
     for (const seg of this.ropeSegments) host.scene.remove(seg);

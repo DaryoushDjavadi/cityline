@@ -70,6 +70,7 @@ export class FamilyDirectoryPanel {
   private query = "";
   private city: CityState | null = null;
   private lastSig = "";
+  private lastSummary: CityPoliticsSummary | null = null;
 
   constructor(private readonly hooks: FamilyDirectoryHooks) {
     this.panel = document.createElement("aside");
@@ -144,6 +145,7 @@ export class FamilyDirectoryPanel {
       summary.demands.map((d) => `${d.id}:${d.supporters}`).join(","),
       this.filter,
     ].join("|");
+    this.lastSummary = summary;
     if (!force && sig === this.lastSig) return;
     this.lastSig = sig;
 
@@ -169,7 +171,7 @@ export class FamilyDirectoryPanel {
       this.render(true);
       return;
     }
-    const summary = cityPoliticsSummary(this.city);
+    const summary = this.lastSummary ?? cityPoliticsSummary(this.city);
     listEl.innerHTML = this.buildFamiliesHtml(summary);
     hydratePortraits(listEl);
   }

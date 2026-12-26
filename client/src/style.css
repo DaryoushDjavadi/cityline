@@ -6565,9 +6565,9 @@ body[data-balloon="on"] .city-undo-pill { display: none !important; }
 #tf-brush-bar {
   position: fixed;
   left: 50%;
-  bottom: 92px;
+  bottom: 148px;
   transform: translateX(-50%);
-  z-index: 42;
+  z-index: 58;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -6637,9 +6637,25 @@ body[data-balloon="on"] .city-undo-pill { display: none !important; }
 body.excavator-mode #topbar,
 body.excavator-mode #rail,
 body.excavator-mode #dock,
+body.excavator-mode #demand,
+body.excavator-mode #zoom-rail,
+body.excavator-mode #timebar,
+body.excavator-mode #time-bar,
+body.excavator-mode .time-bar,
+body.excavator-mode #overlay-legend,
+body.excavator-mode #inspector,
+body.excavator-mode #city-fb,
+body.excavator-mode #city-confirm,
+body.excavator-mode #city-build-banner,
 body.excavator-mode #tf-brush-bar,
 body.excavator-mode #net-banner,
-body.excavator-mode .quest-nudge {
+body.excavator-mode #status,
+body.excavator-mode #hint,
+body.excavator-mode #toast,
+body.excavator-mode .toast,
+body.excavator-mode .quest-nudge,
+body.excavator-mode .sea-panel,
+body.excavator-mode .inspect-sheet {
   display: none !important;
 }
 
@@ -6804,7 +6820,7 @@ body.excavator-mode .quest-nudge {
   color: #f5edd6;
 }
 @media (max-width: 520px) {
-  #tf-brush-bar { bottom: 84px; padding: 5px 8px; gap: 4px; max-width: 96vw; }
+  #tf-brush-bar { bottom: 138px; padding: 5px 8px; gap: 4px; max-width: 96vw; }
   .excavator-hud .ex-top { top: max(10px, env(safe-area-inset-top, 10px)); left: 8px; right: 8px; }
   .excavator-hud .ex-status { top: max(102px, calc(env(safe-area-inset-top, 10px) + 92px)); font-size: 12px; }
   .excavator-hud .ex-badge, .excavator-hud .ex-actions { padding: 4px 7px; gap: 5px; }
