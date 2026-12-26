@@ -35,7 +35,7 @@ export function createAtmosphere(): Atmosphere {
   const cloudGeo = buildDioramaCloudGeometry();
   const clouds = new THREE.InstancedMesh(
     cloudGeo,
-    new THREE.MeshBasicMaterial({ color: 0xfff8f0, vertexColors: true, transparent: true, opacity: 0.84, depthWrite: false }),
+    new THREE.MeshBasicMaterial({ color: 0xffffff, vertexColors: true, transparent: true, opacity: 0.96, depthWrite: true }),
     18,
   );
   clouds.count = 18;
@@ -358,6 +358,8 @@ export function seaMaterial(): THREE.ShaderMaterial {
         color = mix(color, vec3(0.95, 0.98, 1.0), foam * mix(0.62, 0.18, uNight));
         vec3 ray = normalize(vWorld - cameraPosition);
         float horizonFade = smoothstep(0.002, -0.003, ray.y) * smoothstep(1400.0, 2700.0, dist);
+        // The open sea gets lighter with distance and meets the sky softly instead of in a dark navy band.
+        color = mix(color, mix(uMid, uHorizon, 0.55), smoothstep(450.0, 2600.0, dist) * mix(0.62, 0.10, uNight));
         vec3 hazeCol = mix(uDeep, uHorizon, mix(0.28, 0.08, uNight));
         color = mix(color, hazeCol, horizonFade * mix(0.12, 0.06, uNight));
         // Angle-stabilised Fresnel: prevents close grazing zoom from bleaching the water pale relative to far overview.
@@ -460,6 +462,7 @@ export function applyLook(
   skyMaterial.uniforms.uZenith.value.copy(zenith);
   skyMaterial.uniforms.uHorizon.value.copy(horizon);
   skyMaterial.uniforms.uNight.value = nightAmt;
+  skyMaterial.uniforms.uDay.value = rainy ? 0 : (1 - nightAmt) * (1 - goldenAmt) * (cloudy ? 0.55 : 1);
   skyMaterial.uniforms.uHaze.value = rainy ? 0.28 : cloudy ? 0.32 : 0.04 + goldenAmt * 0.11;
   skyMaterial.uniforms.uGlow.value = (rainy ? 0.18 : 0.45 + goldenAmt * 0.6) * (1 - nightAmt) + 0.04 * nightAmt;
   // 0.181: golden-hour warmth band + dusk rose/violet belt + moonlit halo direction.
@@ -487,7 +490,7 @@ export function applyLook(
   hemi.groundColor.copy(mixHex(rainy ? 0x4b5e5a : mood.ground, NIGHT.ground, nightAmt));
   // Crisp cool-slate rain & cool-indigo night ambience so warm windows and street lamps pop.
   // Nacht bewusst hell (Mondlicht): Figuren und Bäume sollen Farbe behalten.
-  hemi.intensity = lerp(rainy ? 0.62 : 0.68 + (1 - goldenAmt) * 0.12, 1.02, nightAmt);
+  hemi.intensity = lerp(rainy ? 0.86 : 1.02 + (1 - goldenAmt) * 0.3, 1.02, nightAmt);
 
   const sunDay = rainy
     ? 0xc8dcf0
@@ -707,6 +710,7 @@ export function skyGradient(): THREE.ShaderMaterial {
       uZenith: { value: new THREE.Color(0x4a90c8) },
       uHorizon: { value: new THREE.Color(0xf6d09a) },
       uNight: { value: 0 },
+      uDay: { value: 0 },
       uHaze: { value: 0.1 },
       uGlow: { value: 0.7 },
       uSunDir: { value: new THREE.Vector3(0.6, 0.25, -0.4) },
@@ -726,6 +730,7 @@ export function skyGradient(): THREE.ShaderMaterial {
       uniform vec3 uZenith;
       uniform vec3 uHorizon;
       uniform float uNight;
+      uniform float uDay;
       uniform float uHaze;
       uniform float uGlow;
       uniform vec3 uSunDir;
@@ -745,6 +750,11 @@ export function skyGradient(): THREE.ShaderMaterial {
         float h = ray.y;
         float band = pow(clamp((h + 0.18) / 0.72, 0.0001, 1.0), 0.72);
         vec3 color = mix(uHorizon, uZenith, band);
+        // Clear day: pale at the horizon, then quickly into a real blue. A straight mix of cream and blue is grey.
+        float rise = clamp(h / 0.62, 0.0, 1.0);
+        vec3 fresh = mix(mix(vec3(0.46, 0.76, 1.02), uHorizon, 0.10), vec3(0.15, 0.46, 0.94), smoothstep(0.0, 0.30, rise));
+        fresh = mix(fresh, uZenith * vec3(0.86, 0.98, 1.16), smoothstep(0.22, 1.0, rise));
+        color = mix(color, fresh, uDay);
         vec3 sun = normalize(uSunDir);
         float sunDot = max(dot(ray, sun), 0.0001);
         float glow = pow(sunDot, 18.0) * uGlow * (1.0 - uNight);
@@ -800,7 +810,7 @@ function buildDioramaCloudGeometry(): THREE.BufferGeometry {
   const topC = new THREE.Color(0xffffff);
   const botC = new THREE.Color(0xd2d8e4);
   const c = new THREE.Color();
-  const base = new THREE.SphereGeometry(1, 8, 6);
+  const base = new THREE.SphereGeometry(1, 13, 9);
   const idx = base.getIndex();
   const pAttr = base.getAttribute("position") as THREE.BufferAttribute;
   for (const puff of puffs) {

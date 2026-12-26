@@ -247,7 +247,8 @@ export function buildPitbikeGroup(
   let rider: THREE.Group | null = null;
   if (options?.withRider !== false) {
     const cfg = options?.riderConfig ?? defaultAvatarForSeed("mx-" + String(options?.riderSeed ?? 85));
-    rider = buildAvatarRig(cfg, { articulated: true });
+    // Race suit: nobody rides motocross in a dress or shorts
+    rider = buildAvatarRig({ ...cfg, shirtStyle: "striped", bottomStyle: "cargo", shoeStyle: "boots" }, { articulated: true });
     // Compact MX stance: seat under the hips, boots on the pegs, hands on the grips
     rider.scale.setScalar(0.74);
     rider.position.set(0, 0.37, -0.04);

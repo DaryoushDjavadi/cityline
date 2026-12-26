@@ -271,7 +271,7 @@ export function planAmbient(
   // 0.156: Scenic Parkschild hot-air balloons drifting gently over the island & parks
   const balloons: BalloonRoute[] = [];
   {
-    const balloonPalette = [0xc93b2b, 0x285a44, 0xd99b2e];
+    const balloonPalette = [0xd8412f, 0x2f9c8f, 0xf0ad34];
     const balloonCount = budget.flocks >= 3 ? 3 : 2;
     for (let b = 0; b < balloonCount; b += 1) {
       balloons.push({
