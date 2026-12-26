@@ -174,7 +174,8 @@ export function attachCityServer(io: Server): {
   listRooms: () => RoomListing[];
   listPlayers: () => OnlinePlayerListing[];
   importCity: (code: string, city: CityState, name?: string, auth?: ImportAuth) => ImportResult;
-  removeCity: (code: string) => "ok" | "missing" | "in_use";
+  removeCity: (code: string, ownerKey?: string) => "ok" | "missing" | "in_use" | "forbidden";
+  saveAll: () => number;
 } {
   const rooms = new Map<string, Room>();
 
@@ -608,11 +609,25 @@ export function attachCityServer(io: Server): {
   });
 
   return {
-    removeCity(code) {
+    removeCity(code, ownerKey) {
       const live = rooms.get(code);
       if (live && live.players.length > 0) return "in_use";
+      const stored = peekAuth(code);
+      if (stored && !stored.legacy && stored.owner && !sameHash(ownerKey, stored.owner)) {
+        return "forbidden";
+      }
       if (live) rooms.delete(code);
       return deleteCity(code) ? "ok" : "missing";
+    },
+    saveAll() {
+      let saved = 0;
+      for (const room of rooms.values()) {
+        if (!room.level && !room.pristine) {
+          saveCity(room.code, room.city, room.name, { keepRev: true });
+          saved += 1;
+        }
+      }
+      return saved;
     },
     importCity(code, next, name, auth = {}) {
       if (isLevelRoom(code)) return { ok: false, reason: "bad_city" };

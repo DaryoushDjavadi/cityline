@@ -7,7 +7,6 @@ const tmpB = new THREE.Color();
 const cloudDummy = new THREE.Object3D();
 const _sunPos = new THREE.Vector3();
 const _sunDir = new THREE.Vector3();
-const _along = new THREE.Vector3();
 
 /** Default camera azimuth is ~0.58; sun sits front-left in that framing. */
 const DEFAULT_AZIMUTH = 0.58;
@@ -87,8 +86,8 @@ export function createAtmosphere(): Atmosphere {
   moonHalo.visible = false;
 
   const sunDisc = new THREE.Mesh(
-    new THREE.SphereGeometry(9, 16, 12),
-    new THREE.MeshBasicMaterial({ color: 0xffe2a8, transparent: true, opacity: 0.9, depthWrite: false }),
+    new THREE.SphereGeometry(15, 16, 12),
+    new THREE.MeshBasicMaterial({ color: 0xfff0c2, transparent: true, opacity: 0.95, depthWrite: false, fog: false, toneMapped: false }),
   );
   sunDisc.frustumCulled = false;
 
@@ -539,8 +538,7 @@ export function applyLook(
   skyMaterial.uniforms.uMoonDir.value.copy(moon.position).sub(target).normalize();
 
   sunDisc.visible = nightAmt < 0.55 && elev > 0.03 && !rainy;
-  const along = _along.set(sunDir.x, 0, sunDir.z).normalize().multiplyScalar(640);
-  sunDisc.position.set(target.x + along.x, 70 + elev * 50, target.z + along.z);
+  sunDisc.position.copy(target).addScaledVector(sunDir, 900);
   const sunDiscMat = sunDisc.material as THREE.MeshBasicMaterial;
   sunDiscMat.color.copy(mixA.set(0xffeec0).lerp(mixB.set(0xffbd66), goldenAmt * 0.85));
   sunDiscMat.opacity = 0.9 * (1 - smooth(0.15, 0.55, nightAmt));
@@ -653,12 +651,15 @@ export function nightWindowCompile(shader: THREE.WebGLProgramParametersWithUnifo
     .replace(
       "#include <common>",
       `#include <common>
+       attribute float aWindow;
+       varying float vWindow;
        varying vec3 vWinWorld;`,
     )
     .replace(
       "#include <project_vertex>",
       `#include <project_vertex>
        {
+         vWindow = aWindow;
          vec4 winW = vec4(transformed, 1.0);
          #ifdef USE_INSTANCING
          winW = instanceMatrix * winW;
@@ -670,13 +671,12 @@ export function nightWindowCompile(shader: THREE.WebGLProgramParametersWithUnifo
     "#include <common>",
     `#include <common>
      uniform float uNightWindows;
+     varying float vWindow;
      varying vec3 vWinWorld;`,
   ).replace(
     "#include <emissivemap_fragment>",
     `#include <emissivemap_fragment>
-     float blueGlass = step(diffuseColor.r + 0.035, diffuseColor.b) * step(0.20, diffuseColor.b) * step(diffuseColor.r, 0.58);
-     float darkGlass = step(0.22, diffuseColor.b) * step(diffuseColor.r, 0.48) * step(diffuseColor.g, 0.52) * step(diffuseColor.r + 0.01, diffuseColor.b);
-     float windowMask = clamp(blueGlass + darkGlass, 0.0, 1.0) * step(diffuseColor.g, diffuseColor.b + 0.08) * step(0.18, diffuseColor.g);
+     float windowMask = step(0.5, vWindow);
      if (windowMask > 0.5 && uNightWindows > 0.001) {
        // 0.142: per-room Zlín window variation — dark rooms, deep amber, warm gold and soft cream.
        vec3 room = floor(vWinWorld / vec3(1.15, 1.65, 1.15));
@@ -737,11 +737,11 @@ function skyGradient(): THREE.ShaderMaterial {
         vec3 color = mix(uHorizon, uZenith, band);
         vec3 sun = normalize(uSunDir);
         float sunDot = max(dot(ray, sun), 0.0001);
-        float glow = pow(sunDot, 10.0) * uGlow * (1.0 - uNight);
-        float halo = pow(sunDot, 3.8) * 0.14 * uGlow * (1.0 - uNight);
+        float glow = pow(sunDot, 18.0) * uGlow * (1.0 - uNight);
+        float halo = pow(sunDot, 5.5) * 0.11 * uGlow * (1.0 - uNight);
         float low = pow(max(1.0 - clamp(h + 0.04, 0.0, 1.0), 0.0001), 4.2);
-        color += vec3(1.0, 0.78, 0.42) * glow * 0.7;
-        color += vec3(1.0, 0.86, 0.58) * halo * low;
+        color += vec3(1.0, 0.76, 0.40) * glow * 0.42;
+        color += vec3(1.0, 0.82, 0.52) * halo * low;
         color = mix(color, uHorizon, uHaze * (1.0 - band) * 0.04);
         color = mix(color, vec3(0.30, 0.33, 0.58), uNight * 0.22);
         // 0.181: golden hour — warm amber horizon band concentrated toward the sun side.

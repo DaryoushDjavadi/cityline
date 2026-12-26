@@ -1715,6 +1715,14 @@ export class ParkScene {
     return { tile: hit.tile, x: hit.x, z: hit.z, kind: hit.kind, t: hit.t };
   }
 
+  /** 0.210.1: 3D mesh raycast against pitbike start gates & tracks (catches taps on the tall red arch). */
+  pickPitbike(clientX: number, clientY: number): number {
+    const rect = this.canvas.getBoundingClientRect();
+    this.ndc.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
+    this.ray.setFromCamera(this.ndc, this.camera);
+    return this.pitbikes.pickTrack(this.ray);
+  }
+
   /** Nearest visitor to a screen point (client px, within `reach` px of its body), or −1. People riding a train are not on the paths and cannot be picked. */
   pickWalker(clientX: number, clientY: number, reach = 24): number {
     const rect = this.canvas.getBoundingClientRect();

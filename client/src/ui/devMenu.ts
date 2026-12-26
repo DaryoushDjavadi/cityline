@@ -25,6 +25,25 @@ const WEATHER: [string, "clear" | "cloud" | "rain" | null][] = [["Live", null], 
 let panel: HTMLElement | null = null;
 let openFn: (() => void) | null = null;
 
+/** 0.210.1: Dev UI (Dev-Menü, Streit testen) is visible in DEV builds or when unlocked via ?dev=1. */
+export function isDevUiEnabled(): boolean {
+  try {
+    if (import.meta.env.DEV) return true;
+    const qs = new URLSearchParams(window.location.search);
+    if (qs.get("dev") === "1") {
+      localStorage.setItem("cityline_dev", "1");
+      return true;
+    }
+    if (qs.get("dev") === "0") {
+      localStorage.removeItem("cityline_dev");
+      return false;
+    }
+    return localStorage.getItem("cityline_dev") === "1";
+  } catch {
+    return false;
+  }
+}
+
 export function openDevMenu(): void {
   openFn?.();
 }
@@ -157,8 +176,8 @@ export function mountDevMenu(hooks: DevHooks): void {
     if (!p.hidden) q<HTMLElement>('[data-dev="cam"]').textContent = hooks.cameraInfo();
   };
 
-  // Entry in the city settings panel.
-  const settings = document.querySelector<HTMLElement>("#demand");
+  // Entry in the city settings panel (only when Dev UI is enabled).
+  const settings = isDevUiEnabled() ? document.querySelector<HTMLElement>("#demand") : null;
   if (settings) {
     const row = document.createElement("section");
     row.className = "dev-entry";

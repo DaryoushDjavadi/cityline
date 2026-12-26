@@ -25,7 +25,7 @@ function tourismParts(): Part[] {
     box(0, 3.74, 0.1, 6.9, 0.34, 5.3, roof),
     // Upper skylight lantern pavilion with golden globe finial
     box(0, 4.6, 0.1, 2.7, 1.45, 2.7, wall),
-    box(0, 4.6, 1.48, 1.8, 0.72, 0.08, glass),
+    { ...box(0, 4.6, 1.48, 1.8, 0.72, 0.08, glass), window: true },
     box(0, 5.45, 0.1, 3.2, 0.26, 3.2, roof),
     { shape: "cyl", x: 0, y: 6.0, z: 0.1, sx: 0.14, sy: 0.75, sz: 0.14, color: ink },
     { shape: "sphere", x: 0, y: 6.45, z: 0.1, sx: 0.42, sy: 0.42, sz: 0.42, color: gold },
@@ -34,8 +34,8 @@ function tourismParts(): Part[] {
     box(0, 2.75, 2.95, 5.1, 0.22, 1.95, roof),
     box(-2.1, 1.35, 3.72, 0.2, 2.4, 0.2, trim),
     box(2.1, 1.35, 3.72, 0.2, 2.4, 0.2, trim),
-    box(-1.5, 1.55, 3.65, 1.15, 1.5, 0.08, glass),
-    box(1.5, 1.55, 3.65, 1.15, 1.5, 0.08, glass),
+    { ...box(-1.5, 1.55, 3.65, 1.15, 1.5, 0.08, glass), window: true },
+    { ...box(1.5, 1.55, 3.65, 1.15, 1.5, 0.08, glass), window: true },
     box(0, 1.0, 3.66, 1.2, 1.75, 0.1, dark),
     // Parkschild-style golden info crest above entrance
     box(0, 3.45, 2.72, 3.0, 0.96, 0.14, ink),
