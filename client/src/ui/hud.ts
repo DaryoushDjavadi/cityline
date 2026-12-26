@@ -364,7 +364,7 @@ export interface HudControls {
   onStartPlaneFlight?: (kind: PlaneKind, airportCell: number) => void;
   onEnterMine?: (mineCell: number) => void;
   onSelectHarborBoat?: (boatId: number) => void;
-  onStartWakeboarding?: (harborCell: number) => void;
+  onStartWakeboarding?: (harborCell: number, role: "driver" | "rider") => void;
   onStartSurfing?: (harborCell: number) => void;
   onStartSnowboarding?: (cell: number, rideLift?: boolean) => void;
   onSnowCannonMode?: (mode: SnowCannonMode) => void;
@@ -2192,7 +2192,7 @@ export function createHud(events: HudControls): Hud {
               hs.boats,
               hs.firstBoatId,
               (id) => events.onSelectHarborBoat?.(id),
-              () => events.onStartWakeboarding?.(hs.cell),
+              (role) => events.onStartWakeboarding?.(hs.cell, role),
               () => events.onStartSurfing?.(hs.cell),
             ),
           );
@@ -3586,7 +3586,7 @@ function harborSeaPanel(
   boats: number,
   firstBoatId: number,
   onSelectBoat: (id: number) => void,
-  onStartWakeboarding: () => void,
+  onStartWakeboarding: (role: "driver" | "rider") => void,
   onStartSurfing: () => void,
 ): HTMLElement {
   const wrap = document.createElement("section");
@@ -3617,8 +3617,16 @@ function harborSeaPanel(
   wakeBtn.type = "button";
   wakeBtn.className = "insp-harbor-launch insp-harbor-wake";
   wakeBtn.textContent = "Wakeboard fahren";
-  wakeBtn.addEventListener("click", () => onStartWakeboarding());
+  wakeBtn.addEventListener("click", () => onStartWakeboarding("rider"));
   actions.append(wakeBtn);
+
+  const driveBtn = document.createElement("button");
+  driveBtn.type = "button";
+  driveBtn.className = "insp-harbor-launch insp-harbor-wake";
+  driveBtn.textContent = "Wakeboard-Boot steuern";
+  driveBtn.title = "Allein ziehst du einen Computer-Boarder, im Koop deinen Mitspieler";
+  driveBtn.addEventListener("click", () => onStartWakeboarding("driver"));
+  actions.append(driveBtn);
 
   const surfBtn = document.createElement("button");
   surfBtn.type = "button";

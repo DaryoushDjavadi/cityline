@@ -2932,6 +2932,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       night: this.seaMaterial.uniforms.uNight.value,
       sunDir: this.seaMaterial.uniforms.uSunDir.value,
       time: this.seaTime,
+      camera: this.viewCamera ?? undefined,
     });
     this.updateRain(dt, target, climate);
     const jam = 0.45 + (1 - this.streetActivity) * 0.7;
@@ -3058,7 +3059,11 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.scene.add(object);
   }
 
+  /** Camera of the last frame, for level of detail. */
+  private viewCamera: THREE.Camera | null = null;
+
   render(camera: THREE.Camera): void {
+    this.viewCamera = camera;
     this.camPos.setFromMatrixPosition(camera.matrixWorld);
     const started = performance.now();
     this.renderer.info.reset();
@@ -5059,7 +5064,7 @@ gl_Position = projectionMatrix * mvPosition;`,
         : boat.kind === "ferry" ? 1.2
         : boat.kind === "sail" ? 1.05
         : 0.92;
-      this.putEuler(mesh, slot, pose.x, pose.y, pose.z, scale, scale, scale, pose.rx, pose.rotY, pose.rz, 0xffffff);
+      this.putEuler(mesh, slot, pose.x, pose.y + this.surfWaves.liftAt(pose.x, pose.z), pose.z, scale, scale, scale, pose.rx, pose.rotY, pose.rz, 0xffffff);
       if (boat.kind === "cargo") cargo += 1;
       else if (boat.kind === "fish") fish += 1;
       else if (boat.kind === "sail") sail += 1;

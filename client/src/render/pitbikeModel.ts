@@ -5,6 +5,7 @@
  */
 import * as THREE from "three";
 import { buildAvatarRig } from "../render/avatarBuilder.ts";
+import { poseSitting } from "./riderRig.ts";
 import { defaultAvatarForSeed, type AvatarConfig } from "../ui/avatarConfig.ts";
 
 export interface PitbikeRig {
@@ -62,8 +63,9 @@ function makeWheel(radius: number, width: number): THREE.Group {
 /** Add a stylized MX helmet + peak visor + goggles on top of the elaborated AvatarRig's head. */
 function attachMxHelmet(rider: THREE.Group, accentColor: number): void {
   const helmet = new THREE.Group();
-  // Position around the AvatarRig's head height
-  helmet.position.set(0, 1.38, 0.04);
+  // Centered on the head joint, so the helmet turns with the head
+  helmet.position.set(0, 0.03, 0.0);
+  helmet.scale.setScalar(1.27);
 
   const shellMat = new THREE.MeshStandardMaterial({ color: accentColor, roughness: 0.28, metalness: 0.16 });
   const stripeMat = new THREE.MeshStandardMaterial({ color: 0xf4f0e4, roughness: 0.32, metalness: 0.1 });
@@ -101,7 +103,7 @@ function attachMxHelmet(rider: THREE.Group, accentColor: number): void {
   gLens.position.set(0, 0.02, 0.205);
   helmet.add(gLens);
 
-  rider.add(helmet);
+  ((rider.userData.head as THREE.Group | undefined) ?? rider).add(helmet);
 }
 
 /**
@@ -198,7 +200,7 @@ export function buildPitbikeGroup(
 
   // Footpegs
   const pegs = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.03, 0.05), frameMat);
-  pegs.position.set(0, 0.30, -0.06);
+  pegs.position.set(0, 0.37, -0.06);
   body.add(pegs);
 
   // Steering assembly (forks, triple clamp, front fender, number plate, handlebars)
@@ -245,11 +247,11 @@ export function buildPitbikeGroup(
   let rider: THREE.Group | null = null;
   if (options?.withRider !== false) {
     const cfg = options?.riderConfig ?? defaultAvatarForSeed("mx-" + String(options?.riderSeed ?? 85));
-    rider = buildAvatarRig(cfg);
-    // Scale & tuck into compact MX riding stance above seat & footpegs
-    rider.scale.setScalar(0.68);
-    rider.position.set(0, 0.42, -0.14);
-    rider.rotation.x = 0.24; // forward motocross attack lean
+    rider = buildAvatarRig(cfg, { articulated: true });
+    // Compact MX stance: seat under the hips, boots on the pegs, hands on the grips
+    rider.scale.setScalar(0.74);
+    rider.position.set(0, 0.37, -0.04);
+    poseSitting(rider, { foot: [0.21, 0.02, -0.03], hand: [0.4, 0.78, 0.55], bend: 0.72, kneesOut: 0.35 });
     attachMxHelmet(rider, accentColor);
     body.add(rider);
   }

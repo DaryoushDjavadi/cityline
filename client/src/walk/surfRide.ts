@@ -14,11 +14,14 @@ import {
 } from "../../../shared/src/index.ts";
 import { playSfx, setAudioMode, unlockAudio, updateSurfAudio } from "../audio/sfx.ts";
 import { buildAvatarRig } from "../render/avatarBuilder.ts";
+import { BoardTrail } from "./wakeTrail.ts";
+import { RiderAnimator } from "../render/riderRig.ts";
 import { disposeObject3D } from "../render/dispose3d.ts";
 import {
   SURF_WATER_Y,
   SurfWaveSim,
   type SurfBreakSpot,
+  type SurfSectionKind,
   type SurfSurfaceSample,
 } from "../render/surfWaves.ts";
 import { defaultAvatarForSeed, type AvatarConfig } from "../ui/avatarConfig.ts";
@@ -32,6 +35,8 @@ export interface SurfRideHost {
   canvas: HTMLCanvasElement;
   city: CityState;
   sim: SurfWaveSim;
+  /** All breaks of the island, for the spot button. */
+  sims?: readonly SurfWaveSim[];
   harborCell: number;
   riderConfig?: AvatarConfig;
   onExit: (x: number, z: number) => void;
@@ -86,10 +91,14 @@ export interface SurfPhysicsState {
   boostCooldown: number;
   boostTimer: number;
   cutbackCooldown: number;
+  /** Seconds in the tube without a break. */
+  barrelTime: number;
+  inBarrel: boolean;
+  section: SurfSectionKind;
   inPocket: boolean;
   onFace: boolean;
   /** Optional event fired on this step for HUD callouts & SFX. */
-  event: "" | "catch" | "pocket" | "cutback" | "kickout" | "wipeout" | "wave_end";
+  event: "" | "catch" | "pocket" | "cutback" | "kickout" | "wipeout" | "wave_end" | "barrel" | "barrel_exit" | "section";
 }
 
 function clamp(v: number, lo: number, hi: number): number {
@@ -133,6 +142,9 @@ export function createSurfPhysicsState(spot: SurfBreakSpot): SurfPhysicsState {
     boostCooldown: 0,
     boostTimer: 0,
     cutbackCooldown: 0,
+    barrelTime: 0,
+    inBarrel: false,
+    section: "takeoff",
     inPocket: false,
     onFace: false,
     event: "",
@@ -161,6 +173,7 @@ export function stepSurfPhysics(
   const sample = sim.sampleSurface(st.x, st.z);
   st.inPocket = sample.inPocket;
   st.onFace = sample.onFace;
+  st.inBarrel = st.mode === "surfing" && sample.inBarrel;
 
   const steer = clamp(input.steer, -1, 1);
   const throttle = clamp(input.throttle, -1, 1);
@@ -240,6 +253,8 @@ export function stepSurfPhysics(
       st.offWaveTimer = 0;
       st.whitewaterTimer = 0;
       st.waveCount += 1;
+      st.barrelTime = 0;
+      st.section = sample.section;
       // Align gently into the peeling line along the wave face
       const idealX = spot.alongDirX * spot.peelDir * 0.78 + spot.shoreDirX * 0.62;
       const idealZ = spot.alongDirZ * spot.peelDir * 0.78 + spot.shoreDirZ * 0.62;
@@ -308,7 +323,7 @@ export function stepSurfPhysics(
       // Score accumulation
       if (sample.onFace) {
         st.offWaveTimer = 0;
-        const mult = sample.inPocket ? 2.4 : 1.0;
+        const mult = sample.inBarrel ? 5 : sample.inPocket ? 2.4 : 1.0;
         st.rideScore += (12 + st.speed * 2.2) * mult * cdt;
         // Cutback / Lip-Carve detection: hard carve high on the wave face!
         if (Math.abs(steer) > 0.72 && st.speed > 6.5 && sample.y > SURF_WATER_Y + 0.95 && st.cutbackCooldown <= 0) {
@@ -320,6 +335,23 @@ export function stepSurfPhysics(
         }
       } else {
         st.offWaveTimer += cdt;
+      }
+
+      // Tube ride: the longer inside, the better the exit
+      if (sample.inBarrel) {
+        const before = st.barrelTime;
+        st.barrelTime += cdt;
+        if (before < 0.2 && st.barrelTime >= 0.2) st.event = "barrel";
+      } else if (st.barrelTime > 0) {
+        if (st.barrelTime > 0.6 && sample.foam < 0.6) {
+          st.rideScore += 120 + st.barrelTime * 160;
+          st.event = "barrel_exit";
+        }
+        st.barrelTime = 0;
+      }
+      if (sample.onFace && sample.section !== st.section) {
+        st.section = sample.section;
+        if (st.rideTime > 0.8 && st.event === "") st.event = "section";
       }
 
       // Check wipeout in heavy churning whitewater behind the lip
@@ -378,13 +410,11 @@ interface SurferRig {
   root: THREE.Group;
   boardPivot: THREE.Group;
   avatar: THREE.Group;
-  leftArm: THREE.Object3D | null;
-  rightArm: THREE.Object3D | null;
-  head: THREE.Object3D | null;
+  animator: RiderAnimator;
 }
 
 /** Build a detailed 3D shortboard/funboard + polished resident avatar (NEVER a placeholder human). */
-function buildSurferRig(riderConfig?: AvatarConfig): SurferRig {
+export function buildSurferRig(riderConfig?: AvatarConfig): SurferRig {
   const root = new THREE.Group();
   const boardPivot = new THREE.Group();
   root.add(boardPivot);
@@ -456,7 +486,7 @@ function buildSurferRig(riderConfig?: AvatarConfig): SurferRig {
     bottomStyle: "shorts",
     accessory: baseCfg.accessory === "none" ? "sunglasses" : baseCfg.accessory,
   };
-  const avatar = buildAvatarRig(surfCfg);
+  const avatar = buildAvatarRig(surfCfg, { articulated: true });
   avatar.scale.setScalar(0.92);
   boardPivot.add(avatar);
 
@@ -464,13 +494,11 @@ function buildSurferRig(riderConfig?: AvatarConfig): SurferRig {
     root,
     boardPivot,
     avatar,
-    leftArm: (avatar.userData.leftArm as THREE.Object3D | undefined) ?? null,
-    rightArm: (avatar.userData.rightArm as THREE.Object3D | undefined) ?? null,
-    head: (avatar.userData.head as THREE.Object3D | undefined) ?? null,
+    animator: new RiderAnimator(avatar, { front: 1, footY: 0.015, stance: 0.33, scale: 0.92 }),
   };
 }
 
-const BOARD_SPRAY_COUNT = 56;
+const BOARD_SPRAY_COUNT = 180;
 
 /**
  * Interactive 3D Surfing Mode controller (Paddling, Wave Catch, Carving, 3P/1P Camera, Mobile HUD, Audio).
@@ -483,6 +511,7 @@ export class SurfRide {
   private readonly camPos = new THREE.Vector3();
   private readonly camLook = new THREE.Vector3();
   private camReady = false;
+  private tube = 0;
 
   // Board carve spray particles
   private sprayGeo: THREE.BufferGeometry | null = null;
@@ -491,6 +520,7 @@ export class SurfRide {
   private sprayLife = new Float32Array(BOARD_SPRAY_COUNT);
   private sprayPoints: THREE.Points | null = null;
   private sprayCursor = 0;
+  private trail: BoardTrail | null = null;
 
   // Input state
   private readonly keys = new Set<string>();
@@ -568,13 +598,16 @@ export class SurfRide {
     this.sprayPoints.renderOrder = 6;
     host.scene.add(this.sprayPoints);
 
+    this.trail = new BoardTrail();
+    host.scene.add(this.trail.mesh);
+
     document.body.classList.add("surf-mode");
     this.mountHud();
     window.addEventListener("keydown", this.onKeyDown);
     window.addEventListener("keyup", this.onKeyUp);
     unlockAudio();
     setAudioMode("normal");
-    this.showCallout("RAUSPADDELN ZU DEN BOJEN — WELLE ERWISCHEN!");
+    this.showCallout(host.sim.spot.style.name.toUpperCase() + " — RAUSPADDELN UND WELLE ERWISCHEN!");
     this.step(0.016);
   }
 
@@ -594,6 +627,11 @@ export class SurfRide {
       host.scene.remove(this.rig.root);
       disposeObject3D(this.rig.root);
       this.rig = null;
+    }
+    if (this.trail) {
+      host.scene.remove(this.trail.mesh);
+      this.trail.dispose();
+      this.trail = null;
     }
     if (this.sprayPoints) {
       host.scene.remove(this.sprayPoints);
@@ -616,6 +654,18 @@ export class SurfRide {
     if (this.rig) {
       this.rig.avatar.visible = this.camMode === "3p";
     }
+  }
+
+  /** Paddle at the next reef of the island. */
+  nextSpot(): void {
+    const host = this.host;
+    const sims = host?.sims;
+    if (!host || !this.phys || !sims || sims.length < 2) return;
+    host.sim = sims[(sims.indexOf(host.sim) + 1) % sims.length]!;
+    const kept = this.phys;
+    this.phys = { ...createSurfPhysicsState(host.sim.spot), score: kept.score + Math.round(kept.rideScore), waveCount: kept.waveCount };
+    this.warpToLineup();
+    this.showCallout("SPOT: " + host.sim.spot.style.name.toUpperCase());
   }
 
   /** Jump straight to the lineup buoys if the player surfed far down the beach. */
@@ -684,6 +734,16 @@ export class SurfRide {
       playSfx("cash");
     } else if (p.event === "pocket") {
       this.showCallout("IN DER POCKET ×2.4");
+    } else if (p.event === "barrel") {
+      this.showCallout("DU BIST IN DER RÖHRE! ×5");
+      playSfx("whoosh");
+    } else if (p.event === "barrel_exit") {
+      this.showCallout("RAUS AUS DER RÖHRE — STARK!");
+      this.burstSpray(p.x, p.y + 0.4, p.z, 34, 3.6);
+      playSfx("cash");
+    } else if (p.event === "section") {
+      const text = ({ takeoff: "", wall: "OFFENE WAND — ZIEH DEINE TURNS!", barrel: "RÖHRE KOMMT — BLEIB NAH AN DER LIPPE!", bowl: "LETZTER ABSCHNITT — EIN TURN GEHT NOCH!" } as Record<SurfSectionKind, string>)[p.section];
+      if (text) this.showCallout(text);
     } else if (p.event === "kickout") {
       this.showCallout("KICK-OUT — RAUSPADDELN");
       this.burstSpray(p.x, p.y + 0.2, p.z, 8, 2.0);
@@ -696,11 +756,12 @@ export class SurfRide {
 
     // Continuous carve spray when turning sharply at speed
     if (p.mode === "surfing" && Math.abs(steer) > 0.35 && p.speed > 4.5) {
-      this.burstSpray(p.x, p.y + 0.1, p.z, 2, 1.8 + Math.abs(steer) * 1.4);
+      this.burstSpray(p.x, p.y + 0.1, p.z, 4, 1.8 + Math.abs(steer) * 1.8);
     }
 
     this.updateRigPose(p, sample, cdt);
     this.updateSpray(cdt);
+    this.trail?.update(cdt, p.x, p.z, p.speed > 2 && p.mode !== "wipeout", clamp(Math.abs(p.carveLean) * 1.6, 0, 1), (x, z) => host.sim.heightAt(x, z));
     this.updateCamera(p, sample, cdt);
     this.updateHud(p, sample, cdt);
 
@@ -713,7 +774,7 @@ export class SurfRide {
     });
   }
 
-  private updateRigPose(p: SurfPhysicsState, sample: SurfSurfaceSample, _dt: number): void {
+  private updateRigPose(p: SurfPhysicsState, sample: SurfSurfaceSample, dt: number): void {
     const rig = this.rig;
     if (!rig) return;
 
@@ -744,40 +805,29 @@ export class SurfRide {
     avatar.position.set(
       0,
       lerp(0.24, 0.09, sb),
-      lerp(-0.48, -0.04, sb),
+      lerp(-0.48, -0.1, sb),
     );
     avatar.rotation.set(
-      lerp(Math.PI * 0.44, -0.08, sb),
-      lerp(0, -1.12, sb),
-      lerp(0, -p.carveLean * 0.42, sb),
+      lerp(Math.PI * 0.44, 0, sb),
+      lerp(0, -Math.PI * 0.5, sb),
+      0,
     );
 
-    // Animate shoulder arm pivots (alternating crawl strokes while paddling, balance pose while surfing)
-    if (rig.leftArm && rig.rightArm) {
-      const strokeL = Math.sin(p.paddlePhase);
-      const strokeR = Math.sin(p.paddlePhase + Math.PI);
-      const paddleActive = p.mode === "paddling" && p.speed > 0.4 ? 1 : 0;
-      const proneArmX_L = -0.35 + strokeL * 0.95 * paddleActive;
-      const proneArmX_R = -0.35 + strokeR * 0.95 * paddleActive;
-      const standArmZ_L = -0.58 - p.carveLean * 0.35;
-      const standArmZ_R = 0.58 - p.carveLean * 0.35;
-
-      rig.leftArm.rotation.set(
-        lerp(proneArmX_L, 0.18, sb),
-        0,
-        lerp(-0.28 - Math.max(0, strokeL) * 0.25 * paddleActive, standArmZ_L, sb),
-      );
-      rig.rightArm.rotation.set(
-        lerp(proneArmX_R, -0.18, sb),
-        0,
-        lerp(0.28 + Math.max(0, strokeR) * 0.25 * paddleActive, standArmZ_R, sb),
-      );
-    }
-
-    // Tilt head forward when lying prone so surfer looks out over the nose
-    if (rig.head) {
-      rig.head.rotation.set(lerp(-0.72, 0.04, sb), lerp(0, 0.55, sb), 0);
-    }
+    // Body, arms, knees and gaze come from the procedural rider rig
+    rig.animator.update(Math.max(0.001, dt), {
+      mode: p.mode === "wipeout" ? "crash" : "ride",
+      boardY: p.y,
+      lean: clamp(p.carveLean * 1.1, -1, 1),
+      roll: rig.boardPivot.rotation.z,
+      speed: clamp(p.speed / 14, 0, 1),
+      // Low stance in the pocket
+      throttle: p.inBarrel ? -1 : p.inPocket ? -0.6 : 0,
+      aheadRise: p.inBarrel ? 0.9 : 0,
+      airborne: false,
+      stand: p.mode === "wipeout" ? 1 : sb,
+      paddle: p.paddlePhase,
+      paddling: p.mode === "paddling" && p.speed > 0.4,
+    });
   }
 
   private updateCamera(p: SurfPhysicsState, sample: SurfSurfaceSample, dt: number): void {
@@ -816,12 +866,14 @@ export class SurfRide {
     }
 
     // 3P dynamic follow camera: behind surfer with subtle shoulder offset so the curling wave lip stays framed!
-    const dist = p.mode === "surfing" ? 8.2 : 7.4;
-    const height = p.mode === "surfing" ? 3.5 : 3.2;
+    // In the tube the camera ducks in behind the surfer
+    this.tube += ((p.inBarrel ? 1 : 0) - this.tube) * Math.min(1, dt * 3.2);
+    const dist = lerp(p.mode === "surfing" ? 8.2 : 7.4, 5.2, this.tube);
+    const height = lerp(p.mode === "surfing" ? 3.3 : 3.2, 1.25, this.tube);
     const shoulderBias = p.mode === "surfing" ? 2.1 * spot.peelDir : 0;
     const desiredPos = new THREE.Vector3(
       p.x - fwdX * dist + spot.alongDirX * shoulderBias,
-      Math.max(SURF_WATER_Y + 1.6, p.y + height),
+      Math.max(SURF_WATER_Y + lerp(1.6, 0.9, this.tube), p.y + height),
       p.z - fwdZ * dist + spot.alongDirZ * shoulderBias,
     );
     const desiredLook = new THREE.Vector3(
@@ -905,7 +957,7 @@ export class SurfRide {
         p.mode === "wipeout"
           ? "WIPEOUT"
           : p.mode === "surfing"
-            ? (sample.inPocket ? "POCKET" : "SURFEN")
+            ? (p.inBarrel ? "RÖHRE" : sample.inPocket ? "POCKET" : "SURFEN")
             : (sample.onFace ? "WELLE DA!" : "PADDELN");
       this.modeChipEl.textContent = label;
       this.modeChipEl.dataset.state = p.mode === "surfing" && sample.inPocket ? "pocket" : p.mode;
@@ -935,6 +987,7 @@ export class SurfRide {
       '    <span class="wb-chip" data-role="mode">PADDELN</span>',
       '  </div>',
       '  <div class="wb-actions">',
+      '    <button type="button" class="wb-btn" data-act="spot"' + ((this.host?.sims?.length ?? 0) > 1 ? "" : " hidden") + '>Nächster Spot</button>',
       '    <button type="button" class="wb-btn" data-act="lineup">Lineup</button>',
       '    <button type="button" class="wb-btn" data-act="cam">' + camLabel + '</button>',
       '    <button type="button" class="wb-btn wb-btn-exit" data-act="exit">Beenden</button>',
@@ -970,6 +1023,7 @@ export class SurfRide {
 
     hud.querySelector('[data-act="exit"]')?.addEventListener("click", () => this.stop(true));
     hud.querySelector('[data-act="cam"]')?.addEventListener("click", () => this.toggleCamera());
+    hud.querySelector('[data-act="spot"]')?.addEventListener("click", () => this.nextSpot());
     hud.querySelector('[data-act="lineup"]')?.addEventListener("click", () => this.warpToLineup());
     hud.querySelector('[data-act="action"]')?.addEventListener("pointerdown", (e) => {
       e.preventDefault();

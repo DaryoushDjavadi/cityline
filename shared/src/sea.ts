@@ -7,6 +7,7 @@
  */
 import type { ApplyResult, CityState } from "./types.ts";
 import { CELL_SIZE, cellToWorld } from "./grid.ts";
+import { findSurfSpots, reefDepthAt, surfLocalToWorld } from "./surf.ts";
 
 // Plain numbers on purpose (types.ts → progressState.ts → sea.ts would be an import cycle at runtime).
 const HARBOR = 11;
@@ -86,6 +87,8 @@ export interface Species {
   /** Fast fish flee harder (and are harder to hit). */
   speed: number;
   blurb: string;
+  /** Lives only on the surf reefs. */
+  reef?: boolean;
 }
 
 export const SEA_SPECIES: readonly Species[] = [
@@ -100,14 +103,18 @@ export const SEA_SPECIES: readonly Species[] = [
   { id: "kabeljau", name: "Kabeljau", band: "deep", price: 95, size: 0.95, color: 0x6e7f5a, accent: 0xdedccb, school: [2, 5], speed: 0.8, blurb: "Kühles, tiefes Wasser." },
   { id: "thunfisch", name: "Thunfisch", band: "deep", price: 240, size: 1.5, color: 0x24395a, accent: 0xc8d2da, school: [3, 5], speed: 1.6, blurb: "Der Schnellste im Meer. Schwer zu treffen." },
   { id: "seeteufel", name: "Seeteufel", band: "deep", price: 190, size: 1.0, color: 0x5a4a3a, accent: 0x8f7a5e, school: [1, 1], speed: 0.5, blurb: "Liegt getarnt am Grund des Wracks." },
+  { id: "barrakuda", name: "Barrakuda", band: "shallow", price: 145, size: 1.25, color: 0x8fa3ab, accent: 0xe6eef0, school: [3, 5], speed: 1.7, blurb: "Steht wie ein Pfeil unter der Brandung am Surfriff.", reef: true },
+  { id: "napoleon", name: "Napoleonfisch", band: "shallow", price: 340, size: 1.7, color: 0x2c8f8b, accent: 0xb7e06a, school: [1, 1], speed: 0.8, blurb: "Der König vom Surfriff. Zieht kräftig an der Leine.", reef: true },
 ];
 
-export type FindKind = "amphore" | "truhe" | "glocke";
+export type FindKind = "amphore" | "truhe" | "glocke" | "perle" | "longboard";
 
 export const FINDS: Record<FindKind, { name: string; price: number; blurb: string }> = {
   amphore: { name: "Amphore", price: 420, blurb: "Alte Tonkrüge, oft zwischen Felsen im flachen Wasser." },
   truhe: { name: "Schatztruhe", price: 1600, blurb: "Eisenbeschlagen, mit Münzen. Liegt gern in der Tiefe." },
   glocke: { name: "Schiffsglocke", price: 3200, blurb: "Hängt noch am Wrack. Ein Stück Inselgeschichte." },
+  perle: { name: "Schwarze Perle", price: 2400, blurb: "Steckt in einer Riesenmuschel am Surfriff, direkt unter der Brandung." },
+  longboard: { name: "Verlorenes Longboard", price: 5200, blurb: "Balsaholz von 1961. Eine Welle hat es genommen, das Riff hat es behalten." },
 };
 
 export const speciesById = (id: string): Species | undefined => SEA_SPECIES.find((entry) => entry.id === id);
@@ -489,12 +496,31 @@ export function seaSpots(city: CityState): SeaSpots {
       const cell = pick(water);
       const depth = depthFor(shore[cell]!);
       const band = bandFor(depth);
-      const options = SEA_SPECIES.filter((entry) => entry.band === band && entry.id !== "seeteufel");
+      const options = SEA_SPECIES.filter((entry) => entry.band === band && entry.id !== "seeteufel" && !entry.reef);
       const species = options[Math.floor(rand() * options.length)]!;
       const spot = at(cell);
       fish.push({ x: spot.x, z: spot.z, species: species.id, count: species.school[0] + Math.floor(rand() * (species.school[1] - species.school[0] + 1)), depth });
     }
     for (const wreck of wrecks) fish.push({ x: wreck.x + 4, z: wreck.z - 3, species: "seeteufel", count: 1, depth: wreck.depth });
+  }
+  // Surf reefs: the best finds lie where the waves break
+  if (water.length > 0) {
+    findSurfSpots(city).forEach((reef, r) => {
+      const put = (id: string, kind: FindKind, along: number, depth: number): void => {
+        // Nearest place that is really on the reef
+        let best = { along, depth, v: -1 };
+        for (let d = -reef.zoneDepth * 0.35; d <= reef.zoneDepth * 0.45; d += 3) {
+          const v = reefDepthAt(reef, along, d) - Math.abs(d - depth) * 0.004;
+          if (v > best.v) best = { along, depth: d, v };
+        }
+        const w = surfLocalToWorld(reef, best.along, best.depth);
+        const cell = waterCellAt(city, w.x, w.z);
+        if (cell < 0) return;
+        treasure.push({ id, kind, x: w.x, z: w.z, depth: 5, heading: rand() * 6.28 });
+      };
+      for (let k = 0; k < 3; k += 1) put(`r${r}p${k}`, "perle", (k - 1 + (rand() - 0.5) * 0.6) * reef.zoneLength * 0.26, (rand() - 0.5) * 24);
+      put(`r${r}b`, "longboard", (rand() - 0.5) * reef.zoneLength * 0.5, reef.zoneDepth * 0.2);
+    });
   }
   const spots = { fish, treasure, wrecks, shore };
   spotCache.set(city, { sig, spots });

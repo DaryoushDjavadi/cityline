@@ -7437,3 +7437,20 @@ body.surf-mode .wildlife-card {
 .surf-hud .surf-action-btn {
   min-width: 118px;
 }
+
+/* Snow on the lens after a deep landing or a fall */
+.lens-snow { position: fixed; inset: 0; z-index: 30; overflow: hidden; pointer-events: none; }
+.lens-snow i {
+  position: absolute; border-radius: 47% 53% 55% 45%; margin: -40px 0 0 -40px;
+  background: radial-gradient(circle at 42% 38%, rgba(255,255,255,.96) 0 34%, rgba(246,250,255,.72) 55%, rgba(240,247,255,0) 74%);
+  animation: lens-snow-slide 1.4s cubic-bezier(.5,0,.8,.6) both;
+}
+@keyframes lens-snow-slide {
+  0% { opacity: 0; transform: scale(.4); }
+  8% { opacity: 1; transform: scale(1.06); }
+  45% { opacity: .92; transform: translateY(8px) scale(1); }
+  100% { opacity: 0; transform: translateY(var(--slide, 120px)) scale(.72, 1.15); }
+}
+
+.wakeboard-hud .wb-trick-pad[hidden] { display: none; }
+.wakeboard-hud .wb-btn.wb-ask { background: #f2b632; color: #17301f; }

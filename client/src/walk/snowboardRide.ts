@@ -15,7 +15,11 @@ import {
   type SnowboardPosePayload,
 } from "../../../shared/src/index.ts";
 import { buildAvatarRig } from "../render/avatarBuilder.ts";
-import { addWinterGearToRig, makeWinterAvatarConfig } from "../render/skiResortLayer.ts";
+import { SNOW_RIDER, SNOW_RIDER_SCALE, addWinterGearToRig, makeWinterAvatarConfig } from "../render/skiResortLayer.ts";
+import { LIFT_BOARD_Y, LIFT_BOARD_Z, RiderAnimator } from "../render/riderRig.ts";
+import { SnowTrack, buildSnowJumps, planSnowJumps, restBoard, snowJumpHeight, type SnowJump } from "./snowTerrain.ts";
+import { BoardSpin, judgeSpinLanding, spinLabel, spinPoints } from "./boardSpin.ts";
+import { PowderCloud, splashLensSnow } from "./powder.ts";
 import type { AvatarConfig } from "../ui/avatarConfig.ts";
 import { playSfx, updateSnowboardAudio } from "../audio/sfx.ts";
 
@@ -62,7 +66,15 @@ interface SprayParticle {
   spark: boolean;
 }
 
-const MAX_SPRAY = 150;
+const MAX_SPRAY = 260;
+/** Seconds from the fall until the rider is back on the board. */
+const CRASH_SEC = 1.9;
+/** Tumbling, lying in the snow, then getting up (shares of CRASH_SEC). */
+const CRASH_ROLL = 0.5;
+const CRASH_LIE = 0.72;
+/** Half the board length in world units (nose to centre). */
+const BOARD_HALF = 1.18;
+const GRAVITY = 21.5;
 
 export class SnowboardRide {
   active = false;
@@ -116,7 +128,31 @@ export class SnowboardRide {
   private trickKind: SnowboardTrickKind | null = null;
   private trickTimer = 0;
   private trickDuration = 0.72;
-  private trickSpinYaw = 0;
+  private readonly spin = new BoardSpin();
+  /** Half turns the rider stands turned after landing (switch riding). */
+  private stanceYaw = 0;
+  /** Left-over angle after a landing, eases to zero instead of jumping. */
+  private settleYaw = 0;
+  private crashTimer = 0;
+  private crashDir = 1;
+  private bankRoll = 0;
+  private jumps: SnowJump[] = [];
+  private jumpGroup: THREE.Group | null = null;
+  private track: SnowTrack | null = null;
+  /** How fast the ground carries the rider up or down. */
+  private groundVy = 0;
+  private turnSide = 0;
+  private turnHeld = 0;
+  private turnChain = 0;
+  private turnGap = 0;
+  private topSpeed = 0;
+  private runDone = false;
+  private camRoll = 0;
+  private camShake = 0;
+  private readonly heightAt = (x: number, z: number): number =>
+    this.city ? sampleLiveTerrainHeight(this.city, x, z) + snowJumpHeight(this.jumps, x, z) : 0;
+  private rider: RiderAnimator | null = null;
+  private powder: PowderCloud | null = null;
   private trickFlipPitch = 0;
   private trickLabel = "";
   private calloutText = "";
@@ -183,7 +219,7 @@ export class SnowboardRide {
     }
     if (k === "KeyQ") {
       e.preventDefault();
-      this.triggerTrick("spin360");
+      if (!e.repeat) this.setSpinHeld(true);
       return;
     }
     if (k === "KeyE") {
@@ -201,6 +237,13 @@ export class SnowboardRide {
 
   private readonly onKeyUp = (e: KeyboardEvent) => {
     this.keys.delete(e.code);
+    if (e.code === "KeyQ") this.setSpinHeld(false);
+  };
+
+  /** Losing the window must not leave keys or the spin stuck. */
+  private readonly onBlur = () => {
+    this.keys.clear();
+    this.setSpinHeld(false);
   };
 
   get state(): SnowboardRideState {
@@ -262,11 +305,12 @@ export class SnowboardRide {
     this.lookSeed = (baseAvatar.skin + baseAvatar.shirtColor * 7 + baseAvatar.hairColor * 13) | 1;
 
     this.boardPivot = new THREE.Group();
-    const avatarRig = buildAvatarRig(baseAvatar);
+    const avatarRig = buildAvatarRig(baseAvatar, { articulated: true });
     this.avatarRig = avatarRig;
     this.riderGroup = addWinterGearToRig(avatarRig, 0xd9452c, true);
     this.boardMeshGroup = (this.riderGroup.children[0] as THREE.Group) ?? null;
-    this.riderGroup.scale.setScalar(1.38);
+    this.riderGroup.scale.setScalar(SNOW_RIDER_SCALE);
+    this.rider = new RiderAnimator(avatarRig, SNOW_RIDER);
     this.boardPivot.add(this.riderGroup);
 
     // 0.211: Detailed chairlift seat around the seated player during uphill lift rides
@@ -312,7 +356,12 @@ export class SnowboardRide {
     this.root.add(this.boardPivot, chairGrp);
 
     // Snow-spray & rail-grind spark particle pool
-    const geo = new THREE.IcosahedronGeometry(0.24, 0);
+    this.powder = new PowderCloud(scene);
+    this.jumps = planSnowJumps(city, this.route, this.obstacles);
+    this.jumpGroup = buildSnowJumps(city, this.jumps);
+    this.track = new SnowTrack();
+    scene.add(this.jumpGroup, this.track.mesh);
+    const geo = new THREE.IcosahedronGeometry(0.15, 1);
     const mat = new THREE.MeshBasicMaterial({
       color: 0xffffff,
       transparent: true,
@@ -354,6 +403,7 @@ export class SnowboardRide {
     this.mountHud();
     window.addEventListener("keydown", this.onKeyDown);
     window.addEventListener("keyup", this.onKeyUp);
+    window.addEventListener("blur", this.onBlur);
     playSfx("click");
   }
 
@@ -366,10 +416,15 @@ export class SnowboardRide {
     this.airborne = false;
     this.airTime = 0;
     this.trickKind = null;
-    this.trickSpinYaw = 0;
+    this.spin.reset();
+    this.stanceYaw = 0;
+    this.settleYaw = 0;
+    this.crashTimer = 0;
+    this.rider?.reset();
     this.trickFlipPitch = 0;
     this.trickLabel = "";
     this.pendingPoints = 0;
+    this.combo = 0;
 
     // Place rider slightly beside the summit station on the marked piste corridor facing downhill
     const perpX = Math.cos(this.route.upYaw);
@@ -382,6 +437,11 @@ export class SnowboardRide {
     this.vx = Math.sin(this.yaw) * this.speed;
     this.vz = Math.cos(this.yaw) * this.speed;
     this.vy = 0;
+    this.groundVy = 0;
+    this.turnChain = 0;
+    this.topSpeed = 0;
+    this.runDone = false;
+    this.track?.clear();
     this.carveRoll = 0;
     this.camInit = false;
     this.showCallout("DROP-IN AM GIPFEL!");
@@ -394,31 +454,19 @@ export class SnowboardRide {
     const rig = this.avatarRig;
     const board = this.boardMeshGroup;
     if (!rig) return;
-    const legL = rig.userData.leftLeg as THREE.Group | undefined;
-    const legR = rig.userData.rightLeg as THREE.Group | undefined;
-    const armL = rig.userData.leftArm as THREE.Group | undefined;
-    const armR = rig.userData.rightArm as THREE.Group | undefined;
     if (seated) {
       // Face straight uphill (+Z), hips resting on bench (bench top y=0.60, hip y=0.56*1.38)
       rig.rotation.set(0, 0, 0);
-      rig.position.set(0, -0.04, 0.02);
-      if (legL) legL.rotation.x = -Math.PI * 0.44;
-      if (legR) legR.rotation.x = -Math.PI * 0.44;
-      if (armL) armL.rotation.x = -0.58;
-      if (armR) armR.rotation.x = -0.58;
-      // Snowboard attached cleanly to the dangling boots below the chair footrest
+      rig.position.set(0, -0.06, 0.12);
+      // Snowboard hangs crosswise from both boots
       if (board) {
-        board.position.set(0, -0.04, 0.42);
-        board.rotation.set(0.28, Math.PI * 0.42, 0);
+        board.position.set(0, -0.06 + LIFT_BOARD_Y, 0.12 + LIFT_BOARD_Z);
+        board.rotation.set(0, Math.PI * 0.5, 0);
       }
     } else {
       // Restore authentic sideways snowboarding stance
-      rig.rotation.set(0, Math.PI * 0.42, 0);
+      rig.rotation.set(0, Math.PI * 0.5, 0);
       rig.position.set(0, 0.06, 0);
-      if (legL) legL.rotation.x = 0;
-      if (legR) legR.rotation.x = 0;
-      if (armL) armL.rotation.x = 0;
-      if (armR) armR.rotation.x = 0;
       if (board) {
         board.position.set(0, 0, 0);
         board.rotation.set(0, 0, 0);
@@ -443,7 +491,7 @@ export class SnowboardRide {
   }
 
   triggerJump(): boolean {
-    if (!this.active || this.ridingLift) return false;
+    if (!this.active || this.ridingLift || this.crashTimer > 0) return false;
     if (this.grinding) {
       // Pop off rail/box with bonus!
       this.finishGrind(true);
@@ -464,29 +512,54 @@ export class SnowboardRide {
     return true;
   }
 
-  triggerTrick(kind: SnowboardTrickKind): boolean {
-    if (!this.active || this.ridingLift) return false;
-    // Allow triggering a trick right off a quick hop if on snow!
-    if (!this.airborne && !this.grinding) {
-      this.vy = 10.4;
-      this.airborne = true;
-      this.airTime = 0;
-    }
+  /** Leave snow or rail so a trick can start. */
+  private popForTrick(): void {
     if (this.grinding) {
       this.finishGrind(true);
       this.vy = 10.5;
-      this.airborne = true;
-      this.airTime = 0;
+    } else if (!this.airborne) {
+      this.vy = 10.4;
+    } else {
+      return;
+    }
+    this.airborne = true;
+    this.airTime = 0;
+  }
+
+  /** Free spin: turns as long as it is held, no upper limit. Letting go stops it. */
+  setSpinHeld(held: boolean): void {
+    if (!held) {
+      this.spin.release();
+      return;
+    }
+    if (!this.active || this.ridingLift || this.crashTimer > 0 || this.spin.held) return;
+    this.startSpin(null);
+  }
+
+  private startSpin(autoStop: number | null): void {
+    this.popForTrick();
+    if (Math.abs(this.spin.angle) < 0.05) this.combo += 1;
+    const steer = this.scriptSteer ?? (this.stickSteer || (this.keys.has("KeyA") || this.keys.has("ArrowLeft") ? 1 : 0) - (this.keys.has("KeyD") || this.keys.has("ArrowRight") ? 1 : 0));
+    this.spin.press(Math.abs(steer) > 0.15 ? steer : 0, autoStop);
+    this.trickLabel = "SPIN";
+    playSfx("click");
+  }
+
+  triggerTrick(kind: SnowboardTrickKind): boolean {
+    if (!this.active || this.ridingLift || this.crashTimer > 0) return false;
+    if (kind === "spin360") {
+      if (this.spin.held) return false;
+      this.startSpin(Math.abs(this.spin.angle) + Math.PI * 2);
+      return true;
     }
     if (this.trickKind && this.trickTimer < this.trickDuration * 0.65) return false;
+    // Allow triggering a trick right off a quick hop if on snow!
+    this.popForTrick();
     this.trickKind = kind;
     this.trickTimer = 0;
-    this.trickDuration = kind === "grab" ? 0.58 : 0.74;
+    this.trickDuration = kind === "grab" ? 0.62 : 0.74;
     this.combo += 1;
-    if (kind === "spin360") {
-      this.trickLabel = "360° SPIN";
-      this.pendingPoints += 220;
-    } else if (kind === "grab") {
+    if (kind === "grab") {
       this.trickLabel = "INDY GRAB";
       this.pendingPoints += 180;
     } else {
@@ -496,6 +569,100 @@ export class SnowboardRide {
     this.showCallout(this.trickLabel);
     playSfx("click");
     return true;
+  }
+
+  private crash(): void {
+    this.crashTimer = CRASH_SEC;
+    this.crashDir = Math.sign(this.spin.rate || this.spin.angle || 1);
+    this.spin.reset();
+    this.settleYaw = 0;
+    this.trickKind = null;
+    this.trickFlipPitch = 0;
+    this.pendingPoints = 0;
+    this.combo = 0;
+    this.trickLabel = "STURZ";
+    this.showCallout("STURZ!");
+    this.powder?.burst(this.x, this.y + 0.3, this.z, this.vx * 0.5, this.vz * 0.5, 34, 4.6);
+    this.emitSpray(40, false);
+    splashLensSnow(this.camMode === "1p" ? 1 : 0.55);
+    playSfx("whoosh");
+  }
+
+  /** Touch down: straight board = clean, across = fall. */
+  private land(hit = 0): void {
+    const flipMid = this.trickKind === "backflip" && this.trickTimer / this.trickDuration > 0.2 && this.trickTimer / this.trickDuration < 0.8;
+    const spun = Math.abs(this.spin.angle) > 0.05;
+    const result = judgeSpinLanding(this.spin.angle);
+    const air = this.airTime;
+    this.trickKind = null;
+    this.trickFlipPitch = 0;
+    if (flipMid || (spun && result.grade === "crash")) {
+      this.crash();
+      return;
+    }
+    if (spun) {
+      if (result.flipped) this.stanceYaw = this.stanceYaw > 0.1 ? 0 : Math.PI;
+      this.settleYaw = result.rest;
+      this.pendingPoints += spinPoints(result.halfTurns);
+      if (result.grade === "shaky") {
+        this.pendingPoints = Math.round(this.pendingPoints * 0.5);
+        this.speed *= 0.62;
+      }
+    }
+    this.spin.reset();
+    this.trickLabel = "";
+    const soft = hit < 9;
+    if (air > 0.55) {
+      this.pendingPoints += Math.round(air * 110);
+      // Steep landing keeps the speed, flat landing costs some
+      this.speed = Math.max(5, this.speed + (soft ? 2.6 : -Math.min(7, (hit - 9) * 0.55)));
+      this.camShake = Math.max(this.camShake, Math.min(1, hit / 22));
+    }
+    const depth = this.snowDepthCm / 100;
+    const force = Math.min(1, air * 0.7 + this.speed / 60);
+    this.emitSpray(Math.round(8 + 26 * force * depth), false);
+    this.powder?.burst(this.x, this.y + 0.2, this.z, this.vx * 0.55, this.vz * 0.55, Math.round((6 + 22 * force) * depth), 2.4 + 2.2 * force);
+    if (this.camMode === "1p" && force * depth > 0.45) splashLensSnow(force * depth);
+    if (this.pendingPoints > 0) {
+      const name = spun && result.halfTurns > 0 ? spinLabel(result.halfTurns) + " · " : "";
+      this.bankCombo(name + (result.grade === "shaky" ? "WACKELIG" : soft && air > 0.55 ? "BUTTERWEICH" : "SAUBERE LANDUNG"));
+    }
+  }
+
+  /** Linked turns: swing from edge to edge without a pause to keep the flow (and get faster). */
+  private linkTurns(steer: number, dt: number): void {
+    const side = Math.abs(steer) > 0.45 ? Math.sign(steer) : 0;
+    this.turnGap += dt;
+    if (side !== 0 && side === this.turnSide) {
+      this.turnHeld += dt;
+      this.turnGap = 0;
+    } else if (side !== 0) {
+      if (this.turnSide !== 0 && this.turnHeld > 0.3 && this.turnGap < 0.6 && this.speed > 9) {
+        this.turnChain += 1;
+        this.speed += 1.1;
+        if (this.turnChain >= 3) {
+          const pts = 20 * Math.min(10, this.turnChain);
+          this.score += pts;
+          this.showCallout((this.snowDepthCm > 55 ? "POWDER-FLOW ×" : "FLOW ×") + this.turnChain + "  +" + pts);
+        }
+      } else if (this.turnGap >= 0.6) this.turnChain = 0;
+      this.turnSide = side;
+      this.turnHeld = 0;
+      this.turnGap = 0;
+    }
+    if (this.turnGap > 1.2) this.turnChain = 0;
+  }
+
+  /** Little summary at the valley station. */
+  private checkRunDone(): void {
+    const r = this.route;
+    if (!r || this.runDone) return;
+    const along = (this.x - r.summit.x) * Math.sin(r.downYaw) + (this.z - r.summit.z) * Math.cos(r.downYaw);
+    if (along < r.length * 0.97) return;
+    this.runDone = true;
+    this.showCallout("ABFAHRT GESCHAFFT · " + Math.round(this.topSpeed * 3.2) + " km/h · STYLE " + Math.round(this.score));
+    this.calloutTimer = 4;
+    playSfx("achievement");
   }
 
   private showCallout(text: string): void {
@@ -562,6 +729,7 @@ export class SnowboardRide {
       const sway = Math.sin(this.liftProgress * 18) * 0.035;
       this.root.rotation.set(sway, this.yaw, 0);
       this.boardPivot.rotation.set(0, 0, 0);
+      this.rider?.update(safeDt, { mode: "seated", boardY: this.y, lean: 0, roll: 0, speed: 0, airborne: false });
       this.updateCamera(safeDt);
       this.updateHud();
       if (this.liftProgress >= 1) {
@@ -584,6 +752,20 @@ export class SnowboardRide {
       if (this.keys.has("KeyS") || this.keys.has("ArrowDown")) throttle -= 1;
     }
     throttle = Math.max(-1, Math.min(1, throttle));
+    if (this.crashTimer > 0) {
+      // Slide out, then get back up
+      this.crashTimer -= safeDt;
+      steer = 0;
+      throttle = 0;
+      this.speed = Math.max(0.6, this.speed * Math.exp(-safeDt * 2.4));
+      if (this.crashTimer > CRASH_SEC * (1 - CRASH_ROLL) && Math.random() < 0.6) this.powder?.burst(this.x, this.y + 0.2, this.z, this.vx * 0.4, this.vz * 0.4, 1, 1.8);
+      if (this.crashTimer <= 0) {
+        this.crashTimer = 0;
+        this.trickLabel = "";
+        this.speed = Math.max(6, this.speed);
+        this.showCallout("WEITER GEHT'S!");
+      }
+    }
 
     // Local snow depth influences grip & snow spray!
     this.snowDepthCm = localSnowDepthAt(this.city, this.x, this.z, this.y);
@@ -640,7 +822,9 @@ export class SnowboardRide {
         const carveDrag = Math.abs(steer) * (3.2 + (1 - snowFactor) * 2.2);
 
         this.speed += (gravAccel + tuckAccel - brakeDecel - carveDrag - 0.14 * this.speed) * safeDt;
-        this.speed = Math.max(4.5, Math.min(34, this.speed));
+        this.speed = this.crashTimer > 0 ? Math.min(this.speed, 14) : Math.max(4.5, Math.min(38, this.speed));
+        this.topSpeed = Math.max(this.topSpeed, this.speed);
+        this.linkTurns(steer, safeDt);
 
         // Subtle lateral edge drift when carving hard
         const targetVx = fwdX * this.speed;
@@ -651,43 +835,77 @@ export class SnowboardRide {
 
         const targetRoll = -steer * (0.48 + Math.min(0.22, this.speed * 0.008));
         this.carveRoll += (targetRoll - this.carveRoll) * Math.min(1, safeDt * 10);
-        this.slopePitch += (Math.atan(-downSlope) * 0.7 - this.slopePitch) * Math.min(1, safeDt * 8);
+        // (nose and tail are laid on the snow below, after the move)
+        const sideSlope = gradX * fwdZ - gradZ * fwdX;
+        this.bankRoll += (Math.max(-0.4, Math.min(0.4, Math.atan(sideSlope) * 0.7)) - this.bankRoll) * Math.min(1, safeDt * 9);
 
         // Emit crisp snow spray when carving or braking
         const sprayIntensity = Math.abs(steer) * 0.9 + (throttle < 0 ? 1.1 : 0.18);
         if (sprayIntensity > 0.25 && this.speed > 5.5) {
-          const count = Math.min(4, Math.ceil(sprayIntensity * 2.6 * snowFactor));
+          const count = Math.min(6, Math.ceil(sprayIntensity * 3.4 * snowFactor));
           this.emitSpray(count, false);
+          // Deep snow: soft plume from the loaded edge
+          const plume = Math.abs(steer) * Math.min(1, this.speed / 16) * (this.snowDepthCm / 100);
+          if (plume > 0.2 && Math.random() < plume * 1.4) {
+            const out = -Math.sign(steer) * 2.2;
+            this.powder?.burst(this.x - fwdX * 0.5, this.y + 0.15, this.z - fwdZ * 0.5, this.vx * 0.35 + fwdZ * out, this.vz * 0.35 - fwdX * out, 1 + Math.round(plume), 1.3 + plume);
+          }
         }
       } else {
         this.airTime += safeDt;
-        this.vy -= 21.5 * safeDt;
+        this.vy -= GRAVITY * safeDt;
         this.carveRoll *= 1 - Math.min(1, safeDt * 4);
+        this.bankRoll *= 1 - Math.min(1, safeDt * 3);
+        const before = this.spin.halfTurns;
+        this.spin.step(safeDt);
+        if (this.spin.halfTurns > before && this.spin.halfTurns > 0) {
+          this.trickLabel = spinLabel(this.spin.halfTurns);
+          this.showCallout(this.trickLabel);
+        }
       }
 
       // Advance world position & keep inside island bounds
       const halfWorld = (this.city.width * CELL_SIZE) / 2 - CELL_SIZE * 2;
       this.x = Math.max(-halfWorld, Math.min(halfWorld, this.x + this.vx * safeDt));
       this.z = Math.max(-halfWorld, Math.min(halfWorld, this.z + this.vz * safeDt));
-      const groundY = sampleLiveTerrainHeight(this.city, this.x, this.z);
-
+      const rest = restBoard(this.heightAt, this.x, this.z, this.yaw, BOARD_HALF);
       if (this.airborne) {
         this.y += this.vy * safeDt;
-        if (this.y <= groundY) {
-          this.y = groundY;
+        // Reach for the landing: the board turns parallel to the slope before it touches down
+        const fall = Math.max(0.5, -this.vy);
+        const time = Math.max(0, this.y - rest.y) / fall;
+        const reach = this.vy < 2 ? 1 - Math.min(1, time / 0.75) : 0;
+        const free = Math.max(-0.16, Math.min(0.24, -this.vy * 0.018));
+        this.slopePitch += (free + (rest.pitch - free) * reach - this.slopePitch) * Math.min(1, safeDt * (6 + reach * 16));
+        if (this.y <= rest.y) {
+          // Speed into the slope, not the plain fall speed: a steep landing is soft
+          const slopeVy = -Math.tan(rest.pitch) * Math.hypot(this.vx, this.vz);
+          const hit = slopeVy - this.vy;
+          this.y = rest.y;
           this.vy = 0;
+          this.groundVy = slopeVy;
+          this.slopePitch = rest.pitch;
           this.airborne = false;
-          this.trickKind = null;
-          this.trickSpinYaw = 0;
-          this.trickFlipPitch = 0;
-          this.trickLabel = "";
-          this.emitSpray(8, false);
-          if (this.pendingPoints > 0) {
-            this.bankCombo("SAUBERE LANDUNG");
-          }
+          this.land(hit);
         }
       } else {
-        this.y = groundY;
+        const rise = (rest.y - this.y) / safeDt;
+        // Over a lip the ground drops away faster than the rider falls: take off by yourself
+        const look = 0.24;
+        const aheadY = this.heightAt(this.x + this.vx * look, this.z + this.vz * look);
+        const fallY = this.y + this.groundVy * look - GRAVITY * 0.5 * look * look;
+        if (this.crashTimer <= 0 && this.speed > 9 && fallY - aheadY > 0.5 && rest.y < this.y + this.groundVy * safeDt + 0.02) {
+          this.airborne = true;
+          this.airTime = 0;
+          this.vy = Math.min(13, this.groundVy + 1.2 + this.speed * 0.05);
+          this.y += this.vy * safeDt;
+          this.combo = Math.max(1, this.combo);
+          playSfx("whoosh");
+        } else {
+          this.y = rest.y;
+          this.groundVy += (Math.max(-26, Math.min(20, rise)) - this.groundVy) * Math.min(1, safeDt * 14);
+          this.slopePitch += (rest.pitch - this.slopePitch) * Math.min(1, safeDt * 22);
+        }
       }
 
       // 5. Check Funpark Obstacles (Kicker, Pipe, Rail, Funbox)
@@ -698,21 +916,14 @@ export class SnowboardRide {
     if (this.trickKind) {
       this.trickTimer += safeDt;
       const t = Math.min(1, this.trickTimer / this.trickDuration);
-      if (this.trickKind === "spin360") {
-        this.trickSpinYaw = t * Math.PI * 2;
-        this.trickFlipPitch = 0;
-      } else if (this.trickKind === "backflip") {
-        this.trickFlipPitch = -t * Math.PI * 2;
-        this.trickSpinYaw = 0;
+      if (this.trickKind === "backflip") {
+        // Slow take-off, fast middle, open up again before landing
+        this.trickFlipPitch = -(t - Math.sin(t * Math.PI * 2) * 0.09) * Math.PI * 2;
       } else {
-        // Indy Grab: stylized mid-air tweak
-        const env = Math.sin(t * Math.PI);
-        this.trickSpinYaw = env * 0.55;
-        this.trickFlipPitch = env * 0.25;
+        this.trickFlipPitch = Math.sin(t * Math.PI) * -0.16;
       }
       if (t >= 1) {
         this.trickKind = null;
-        this.trickSpinYaw = 0;
         this.trickFlipPitch = 0;
       }
     }
@@ -721,9 +932,66 @@ export class SnowboardRide {
     this.root.position.set(this.x, this.y, this.z);
     this.root.rotation.set(0, this.yaw, 0);
     const boardslideYaw = this.grinding ? 0.65 : 0;
-    this.boardPivot.rotation.set(this.slopePitch + this.trickFlipPitch, this.trickSpinYaw + boardslideYaw, this.carveRoll);
+    this.settleYaw *= Math.exp(-safeDt * 9);
+    const turned = this.stanceYaw + this.settleYaw + this.spin.angle + boardslideYaw;
+    // The roll belongs to the world edge, so it flips sign when the rider stands the other way round
+    const facing = Math.cos(turned);
+    const roll = (this.carveRoll + this.bankRoll) * facing;
+    let tumble = 0;
+    if (this.crashTimer > 0) {
+      const c = 1 - this.crashTimer / CRASH_SEC;
+      const lying = Math.PI * 2 + 1.36;
+      if (c < CRASH_ROLL) {
+        const k = c / CRASH_ROLL;
+        tumble = lying * (1 - (1 - k) * (1 - k));
+        this.root.position.y += Math.sin(k * Math.PI) * 0.85 + 0.2 * k;
+      } else {
+        // Flat on the side for a moment, then a push with the arms and back on the feet
+        const up = Math.max(0, (c - CRASH_LIE) / (1 - CRASH_LIE));
+        const e = up * up * (3 - 2 * up);
+        tumble = lying + (Math.PI * 2 - lying) * e;
+        this.root.position.y += 0.2 * (1 - e);
+      }
+      tumble *= this.crashDir;
+    }
+    const pitch = this.slopePitch + this.trickFlipPitch;
+    if (!this.grinding && this.crashTimer <= 0) {
+      // Whatever the pose: neither nose, tail nor the riding edge goes into the snow
+      const s0 = Math.sin(this.yaw + turned) * BOARD_HALF;
+      const c0 = Math.cos(this.yaw + turned) * BOARD_HALF;
+      const drop = Math.sin(pitch) * BOARD_HALF * facing;
+      const dipNose = this.heightAt(this.x + s0, this.z + c0) - (this.y - drop);
+      const dipTail = this.heightAt(this.x - s0, this.z - c0) - (this.y + drop);
+      const dip = Math.max(0, dipNose, dipTail);
+      this.root.position.y += Math.min(0.9, dip) + Math.abs(Math.sin(roll)) * 0.1 + 0.03;
+    }
+    this.boardPivot.rotation.set(pitch, turned + tumble * 0.35, roll + tumble);
+    const eps2 = 2.2 + this.speed * 0.1;
+    const aheadY = this.heightAt(this.x + Math.sin(this.yaw) * eps2, this.z + Math.cos(this.yaw) * eps2);
+    const hereY = this.heightAt(this.x, this.z);
+    this.rider?.update(safeDt, {
+      mode: this.crashTimer > CRASH_SEC * (1 - CRASH_LIE) * 0.55 ? "crash" : "ride",
+      boardY: this.y,
+      // Only the part that differs from the current slope is a bump
+      aheadRise: this.airborne || this.grinding ? 0 : aheadY - hereY + Math.tan(Math.max(-1, Math.min(1, this.slopePitch))) * eps2,
+      lean: (-this.carveRoll / 0.66) * facing,
+      roll,
+      speed: Math.min(1, this.speed / 30),
+      throttle,
+      airborne: this.airborne,
+      airTime: this.airTime,
+      vy: this.vy,
+      spinRate: this.airborne ? this.spin.rate : 0,
+      flip: this.trickKind === "backflip" ? this.trickTimer / this.trickDuration : 0,
+      grab: this.trickKind === "grab" ? "indy" : "none",
+      grinding: this.grinding,
+      switchStance: this.stanceYaw > 0.1,
+    });
 
     this.updateSpray(safeDt);
+    const press = this.airborne || this.grinding ? 0 : Math.min(1, 0.45 + Math.abs(this.carveRoll) * 0.9) * Math.min(1, this.snowDepthCm / 30);
+    this.track?.update(this.x, this.y, this.z, press, 0.24 + Math.abs(this.carveRoll) * 0.22, this.heightAt);
+    this.checkRunDone();
     this.updateCamera(safeDt);
 
     // 8. Update WebAudio carving + alpine wind + grind sound
@@ -754,9 +1022,9 @@ export class SnowboardRide {
         x: this.x,
         y: this.y,
         z: this.z,
-        yaw: this.yaw + this.trickSpinYaw + boardslideYaw,
-        pitch: this.slopePitch + this.trickFlipPitch,
-        roll: this.carveRoll,
+        yaw: this.yaw + turned + tumble * 0.35,
+        pitch: Math.atan2(Math.sin(pitch * facing), Math.cos(pitch * facing)),
+        roll: Math.atan2(Math.sin(roll + tumble), Math.cos(roll + tumble)),
         speed: this.speed,
         trick: this.trickLabel,
         grinding: this.grinding,
@@ -841,6 +1109,7 @@ export class SnowboardRide {
   }
 
   private updateSpray(dt: number): void {
+    if (this.camera) this.powder?.update(dt, this.camera);
     if (!this.sprayMesh) return;
     for (let i = 0; i < this.sprayPool.length; i += 1) {
       const p = this.sprayPool[i]!;
@@ -886,24 +1155,34 @@ export class SnowboardRide {
       return;
     }
 
-    // 3P chase camera
-    const backDist = 9.5 + Math.min(3.2, this.speed * 0.1);
-    const camHeight = 4.6 + (this.airborne ? 1.1 : 0);
-    const targetPos = this.tmpCamTarget.set(this.x - fwdX * backDist, this.y + camHeight, this.z - fwdZ * backDist);
-    const targetLook = this.tmpLookTarget.set(this.x + fwdX * 8, this.y + 1.7, this.z + fwdZ * 8);
+    // 3P chase camera: low and close to the snow, further back the faster it gets
+    const rush = Math.min(1, this.speed / 32);
+    const backDist = 6.8 + rush * 2.6 + (this.airborne ? 1.4 : 0);
+    const camHeight = 2.9 + (this.airborne ? 0.7 : 0);
+    // Swing to the outside of the turn, so the edge and the spray are visible
+    const swing = this.carveRoll * 2.4;
+    const sideX = Math.cos(this.yaw);
+    const sideZ = -Math.sin(this.yaw);
+    const targetPos = this.tmpCamTarget.set(this.x - fwdX * backDist + sideX * swing, this.y + camHeight, this.z - fwdZ * backDist + sideZ * swing);
+    const targetLook = this.tmpLookTarget.set(this.x + fwdX * 5.5, this.y + 1.15 - Math.max(-0.4, Math.min(0.9, this.slopePitch)) * 2.6, this.z + fwdZ * 5.5);
 
     if (!this.camInit) {
       this.camPos.copy(targetPos);
       this.camLook.copy(targetLook);
       this.camInit = true;
     } else {
-      const blend = Math.min(1, dt * 7.5);
-      this.camPos.lerp(targetPos, blend);
-      this.camLook.lerp(targetLook, blend);
+      this.camPos.lerp(targetPos, 1 - Math.exp(-dt * 7));
+      this.camLook.lerp(targetLook, 1 - Math.exp(-dt * 10));
     }
+    this.camPos.y = Math.max(this.camPos.y, this.heightAt(this.camPos.x, this.camPos.z) + 1.5);
+    this.camShake = Math.max(0, this.camShake - dt * 2.8);
+    const shake = this.camShake * this.camShake * 0.3;
     this.camera.position.copy(this.camPos);
+    this.camera.position.y += Math.sin(this.camShake * 34) * shake;
     this.camera.lookAt(this.camLook);
-    this.camera.fov += (58 + Math.min(10, this.speed * 0.28) - this.camera.fov) * Math.min(1, dt * 6);
+    this.camRoll += (-this.carveRoll * 0.16 - this.camRoll) * Math.min(1, dt * 5);
+    this.camera.rotateZ(this.camRoll);
+    this.camera.fov += (60 + rush * rush * 16 - this.camera.fov) * Math.min(1, dt * 5);
     this.camera.updateProjectionMatrix();
   }
 
@@ -936,7 +1215,7 @@ export class SnowboardRide {
       '  </div>',
       '  <div class="sb-trick-pad">',
       '    <button type="button" class="sb-trick-btn sb-jump" data-sb-jump>Sprung</button>',
-      '    <button type="button" class="sb-trick-btn" data-sb-spin>360°</button>',
+      '    <button type="button" class="sb-trick-btn" data-sb-spin>Spin halten</button>',
       '    <button type="button" class="sb-trick-btn" data-sb-grab>Grab</button>',
       '    <button type="button" class="sb-trick-btn" data-sb-flip>Backflip</button>',
       '  </div>',
@@ -961,7 +1240,16 @@ export class SnowboardRide {
     el.querySelector("[data-sb-reset]")?.addEventListener("click", () => this.resetToSummit());
     el.querySelector("[data-sb-exit]")?.addEventListener("click", () => this.stop(true));
     el.querySelector("[data-sb-jump]")?.addEventListener("pointerdown", (e) => { e.preventDefault(); this.triggerJump(); });
-    el.querySelector("[data-sb-spin]")?.addEventListener("pointerdown", (e) => { e.preventDefault(); this.triggerTrick("spin360"); });
+    const spinBtn = el.querySelector("[data-sb-spin]") as HTMLElement | null;
+    if (spinBtn) {
+      spinBtn.addEventListener("pointerdown", (e) => {
+        e.preventDefault();
+        spinBtn.setPointerCapture(e.pointerId);
+        this.setSpinHeld(true);
+      });
+      for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) spinBtn.addEventListener(type, () => this.setSpinHeld(false));
+      spinBtn.addEventListener("contextmenu", (e) => e.preventDefault());
+    }
     el.querySelector("[data-sb-grab]")?.addEventListener("pointerdown", (e) => { e.preventDefault(); this.triggerTrick("grab"); });
     el.querySelector("[data-sb-flip]")?.addEventListener("pointerdown", (e) => { e.preventDefault(); this.triggerTrick("backflip"); });
 
@@ -1029,6 +1317,7 @@ export class SnowboardRide {
     this.keys.clear();
     window.removeEventListener("keydown", this.onKeyDown);
     window.removeEventListener("keyup", this.onKeyUp);
+    window.removeEventListener("blur", this.onBlur);
     document.body.classList.remove("snowboard-active");
     this.unmountHud();
     updateSnowboardAudio(null);
@@ -1055,6 +1344,17 @@ export class SnowboardRide {
 
     if (this.scene) {
       this.scene.remove(this.root);
+      if (this.jumpGroup) {
+        this.scene.remove(this.jumpGroup);
+        this.jumpGroup.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
+        this.jumpGroup = null;
+      }
+      if (this.track) {
+        this.scene.remove(this.track.mesh);
+        this.track.dispose();
+        this.track = null;
+      }
+      this.jumps = [];
       if (this.sprayMesh) {
         this.scene.remove(this.sprayMesh);
         this.sprayMesh.geometry.dispose();
@@ -1063,6 +1363,10 @@ export class SnowboardRide {
         this.sprayMesh = null;
       }
     }
+    this.powder?.dispose();
+    this.powder = null;
+    this.rider = null;
+    this.spin.reset();
     disposeObject3D(this.root);
     this.root.clear();
     this.riderGroup = null;

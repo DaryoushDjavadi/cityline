@@ -1,5 +1,6 @@
 /** 0.207: Dynamic 3D Ski Resort Layer — animated Sessellift with real resident riders, piste poles, active Schneekanone snow-mist plumes, alpine staff, and multiplayer remote snowboarders. */
 
+import { buildBoardModel } from "./boardModel.ts";
 import * as THREE from "three";
 import { disposeObject3D } from "./dispose3d.ts";
 import {
@@ -16,6 +17,7 @@ import {
   type SnowboardPosePayload,
 } from "../../../shared/src/index.ts";
 import { buildAvatarRig } from "./avatarBuilder.ts";
+import { LIFT_BOARD_Y, LIFT_BOARD_Z, LIFT_SEAT, RiderAnimator, poseSitting, type RiderRigOptions } from "./riderRig.ts";
 import type { AvatarConfig } from "../ui/avatarConfig.ts";
 
 /** Build a deterministic winter resident AvatarConfig with winter jacket & beanie/scarf. */
@@ -42,6 +44,33 @@ export function makeWinterAvatarConfig(seed: number): AvatarConfig {
   };
 }
 
+/** Rider scale and stance on the snowboard built by addWinterGearToRig. */
+export const SNOW_RIDER_SCALE = 1.38;
+export const SNOW_RIDER: RiderRigOptions = { front: -1, footY: 0.07, stance: 0.31, scale: SNOW_RIDER_SCALE };
+
+function wrapAngle(a: number): number {
+  return Math.atan2(Math.sin(a), Math.cos(a));
+}
+
+/** Snowboard along +Z with both bindings. */
+export function buildSnowboard(accentColor: number): THREE.Group {
+  const boardGroup = new THREE.Group();
+  const bindMat = new THREE.MeshStandardMaterial({ color: 0x1b2024, roughness: 0.6 });
+  // Twin-tip along +Z with side cut and turned-up nose and tail (rider stands sideways)
+  const deck = buildBoardModel({
+    length: 2.16, width: 0.5, thickness: 0.035, rocker: 0.17, flat: 1, sidecut: 0.13, print: "peaks",
+    colors: { base: "#f4e7c9", a: "#" + accentColor.toString(16).padStart(6, "0"), b: "#f2b33d", ink: "#1b2024" },
+  });
+  deck.position.y = 0.036;
+  const bindF = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.08, 0.18), bindMat);
+  bindF.position.set(0, 0.09, 0.32);
+  const bindR = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.08, 0.18), bindMat);
+  bindR.position.set(0, 0.09, -0.32);
+
+  boardGroup.add(deck, bindF, bindR);
+  return boardGroup;
+}
+
 /** Attach 3D ski goggles & optional winter helmet band directly onto a buildAvatarRig character. */
 export function addWinterGearToRig(rig: THREE.Group, accentColor = 0xd9452c, withBoard = false): THREE.Group {
   const goggleFrameMat = new THREE.MeshStandardMaterial({ color: 0x1e2428, roughness: 0.45, metalness: 0.2 });
@@ -54,42 +83,29 @@ export function addWinterGearToRig(rig: THREE.Group, accentColor = 0xd9452c, wit
   });
   const strapMat = new THREE.MeshStandardMaterial({ color: accentColor, roughness: 0.65 });
 
-  // Goggles positioned across eyes/forehead (buildAvatarRig head center ~y=1.28)
+  // Curved goggles that sit on the face and turn with the head
   const goggles = new THREE.Group();
-  goggles.position.set(0, 1.32, 0.22);
-  const frame = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.11, 0.08), goggleFrameMat);
-  const lens = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.08, 0.05), goggleLensMat);
-  lens.position.z = 0.025;
-  const strap = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.06, 0.34), strapMat);
-  strap.position.set(0, 0, -0.17);
+  const lensSide = goggleLensMat;
+  lensSide.side = THREE.DoubleSide;
+  goggleFrameMat.side = THREE.DoubleSide;
+  const frame = new THREE.Mesh(new THREE.CylinderGeometry(0.219, 0.214, 0.124, 20, 1, true, -1.06, 2.12), goggleFrameMat);
+  const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.228, 0.224, 0.092, 20, 1, true, -0.94, 1.88), lensSide);
+  const strap = new THREE.Mesh(new THREE.TorusGeometry(0.21, 0.02, 8, 28), strapMat);
+  strap.rotation.x = Math.PI * 0.5;
+  strap.scale.z = 1.7;
   goggles.add(frame, lens, strap);
-  rig.add(goggles);
+  const head = rig.userData.head as THREE.Group | undefined;
+  if (head) {
+    goggles.position.set(0, 0.026, 0);
+    head.add(goggles);
+  } else {
+    goggles.position.set(0, 1.396, 0);
+    rig.add(goggles);
+  }
 
   if (withBoard) {
-    const boardGroup = new THREE.Group();
-    const deckMat = new THREE.MeshStandardMaterial({ color: accentColor, roughness: 0.35, metalness: 0.15 });
-    const stripeMat = new THREE.MeshStandardMaterial({ color: 0xf2b33d, roughness: 0.38, metalness: 0.2 });
-    const baseMat = new THREE.MeshStandardMaterial({ color: 0x20272c, roughness: 0.4, metalness: 0.25 });
-    const bindMat = new THREE.MeshStandardMaterial({ color: 0x1b2024, roughness: 0.6 });
-
-    // 3D snowboard oriented along +Z (rider stands sideways rotated ~72 deg)
-    const deck = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.06, 1.72), deckMat);
-    deck.position.y = 0.04;
-    const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.065, 1.48), stripeMat);
-    stripe.position.y = 0.042;
-    const nose = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.06, 0.3), deckMat);
-    nose.position.set(0, 0.11, 0.96);
-    nose.rotation.x = -0.34;
-    const tail = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.06, 0.28), baseMat);
-    tail.position.set(0, 0.1, -0.95);
-    tail.rotation.x = 0.32;
-    const bindF = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.08, 0.18), bindMat);
-    bindF.position.set(0, 0.09, 0.32);
-    const bindR = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.08, 0.18), bindMat);
-    bindR.position.set(0, 0.09, -0.32);
-
-    boardGroup.add(deck, stripe, nose, tail, bindF, bindR);
-    rig.rotation.y = Math.PI * 0.42; // Sideways snowboarding stance
+    const boardGroup = buildSnowboard(accentColor);
+    rig.rotation.y = Math.PI * 0.5; // Sideways snowboarding stance, feet on the bindings
     rig.position.y = 0.06;
 
     const wrapper = new THREE.Group();
@@ -140,6 +156,12 @@ interface RemoteRiderVisual {
   targetRoll: number;
   grinding: boolean;
   airborne: boolean;
+  animator: RiderAnimator;
+  speed: number;
+  trick: string;
+  curPitch: number;
+  curRoll: number;
+  airTime: number;
   lastSeenMs: number;
 }
 
@@ -417,10 +439,16 @@ export class SkiResortLayer {
 
       // Put real winter resident riders on uphill chairs!
       if (goingUp) {
-        const rider = buildAvatarRig(makeWinterAvatarConfig(route.liftCell * 13 + i * 5 + 1));
+        const rider = buildAvatarRig(makeWinterAvatarConfig(route.liftCell * 13 + i * 5 + 1), { articulated: true });
+        poseSitting(rider, LIFT_SEAT);
         addWinterGearToRig(rider, i % 2 === 0 ? 0xd9452c : 0x2e86c1, false);
         rider.scale.setScalar(0.86);
-        rider.position.set(i % 2 === 0 ? -0.28 : 0.28, -1.62, 0.08);
+        rider.position.set(i % 2 === 0 ? -0.24 : 0.24, -1.92, 0.2);
+        const board = buildSnowboard(i % 2 === 0 ? 0xd9452c : 0x2e86c1);
+        board.scale.setScalar(0.74);
+        board.position.set(0, LIFT_BOARD_Y, LIFT_BOARD_Z);
+        board.rotation.y = Math.PI * 0.5;
+        rider.add(board);
         chair.add(rider);
       }
 
@@ -451,9 +479,9 @@ export class SkiResortLayer {
   setRemoteSnowboarder(pose: SnowboardPosePayload): void {
     let vis = this.remotes.get(pose.playerId);
     if (!vis) {
-      const rig = buildAvatarRig(makeWinterAvatarConfig(pose.lookSeed || 11));
+      const rig = buildAvatarRig(makeWinterAvatarConfig(pose.lookSeed || 11), { articulated: true });
       const wrapped = addWinterGearToRig(rig, 0x2e86c1, true);
-      wrapped.scale.setScalar(1.38);
+      wrapped.scale.setScalar(SNOW_RIDER_SCALE);
       this.remoteGroup.add(wrapped);
       vis = {
         playerId: pose.playerId,
@@ -468,6 +496,12 @@ export class SkiResortLayer {
         grinding: pose.grinding,
         airborne: pose.airborne,
         lastSeenMs: performance.now(),
+        animator: new RiderAnimator(rig, SNOW_RIDER),
+        speed: pose.speed,
+        trick: pose.trick,
+        curPitch: pose.pitch,
+        curRoll: pose.roll,
+        airTime: 0,
       };
       this.remotes.set(pose.playerId, vis);
     }
@@ -477,6 +511,8 @@ export class SkiResortLayer {
     vis.targetRoll = pose.roll;
     vis.grinding = pose.grinding;
     vis.airborne = pose.airborne;
+    vis.speed = pose.speed;
+    vis.trick = pose.trick;
     vis.lastSeenMs = performance.now();
   }
 
@@ -581,7 +617,24 @@ export class SkiResortLayer {
       while (dYaw < -Math.PI) dYaw += Math.PI * 2;
       vis.curYaw += dYaw * blend;
       vis.group.position.copy(vis.curPos);
-      vis.group.rotation.set(vis.targetPitch, vis.curYaw, vis.targetRoll);
+      vis.curPitch += wrapAngle(vis.targetPitch - vis.curPitch) * blend;
+      vis.curRoll += wrapAngle(vis.targetRoll - vis.curRoll) * blend;
+      vis.group.rotation.set(vis.curPitch, vis.curYaw, vis.curRoll, "YXZ");
+      vis.airTime = vis.airborne ? vis.airTime + safeDt : 0;
+      const crashed = vis.trick === "STURZ";
+      vis.animator.update(safeDt, {
+        mode: crashed ? "crash" : "ride",
+        boardY: vis.curPos.y,
+        lean: Math.max(-1, Math.min(1, -vis.curRoll / 0.62)),
+        roll: vis.curRoll,
+        speed: Math.min(1, vis.speed / 30),
+        airborne: vis.airborne,
+        airTime: vis.airTime,
+        spinRate: vis.airborne ? Math.max(-9, Math.min(9, (dYaw * blend) / safeDt)) : 0,
+        flip: vis.trick === "BACKFLIP" ? 0.5 : 0,
+        grab: vis.trick === "INDY GRAB" ? "indy" : "none",
+        grinding: vis.grinding,
+      });
     }
   }
 
