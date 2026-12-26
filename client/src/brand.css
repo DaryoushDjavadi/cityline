@@ -2301,7 +2301,9 @@ body:has(#name-gate:not([hidden])) #overlay-legend { display: none !important; }
   #park-view .pk-brawl-btn { padding: 0 8px; font-size: 11.5px; min-height: 34px; }
 }
 @media (min-width: 1101px) {
-  #life-toast { left: auto !important; right: 20px !important; transform: none !important; }
+  /* Left of the settings column and below the cards of the other players */
+  #life-toast { left: auto !important; right: 276px !important; top: calc(var(--safe-top, 66px) + 58px) !important; transform: none !important; }
+  body:has(#peer-doing div:nth-child(2)) #life-toast { top: calc(var(--safe-top, 66px) + 142px) !important; }
 }
 .gp-brawl-box {
   margin: 8px 0 6px;
