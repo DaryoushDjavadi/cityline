@@ -7374,3 +7374,65 @@ body.snowboard-active .inspect-sheet {
     font-size: 11px;
   }
 }
+
+
+/* 0.210: Wellenreiten vor der Insel (Harbor Inspector Action & Surf HUD) */
+.insp-harbor-surf {
+  background: linear-gradient(180deg, #27a7b6 0%, #197987 100%);
+  color: #f6f1e3;
+  border: 2px solid #0f4d57;
+  box-shadow: 0 2px 0 #092c32;
+  font-family: var(--cl-sign, "Bungee", sans-serif);
+  font-size: 12px;
+  letter-spacing: 0.03em;
+  padding: 8px 13px;
+  border-radius: var(--cl-r, 6px);
+  cursor: pointer;
+}
+.insp-harbor-surf:hover {
+  filter: brightness(1.07);
+}
+.insp-harbor-surf:active {
+  transform: translateY(1px);
+}
+
+body.surf-mode #topbar,
+body.surf-mode #rail,
+body.surf-mode #dock,
+body.surf-mode #demand,
+body.surf-mode #zoom-rail,
+body.surf-mode #timebar,
+body.surf-mode #time-bar,
+body.surf-mode .time-bar,
+body.surf-mode #overlay-legend,
+body.surf-mode #inspector,
+body.surf-mode #city-fb,
+body.surf-mode #tf-brush-bar,
+body.surf-mode #net-banner,
+body.surf-mode #status,
+body.surf-mode #hint,
+body.surf-mode #toast,
+body.surf-mode .toast,
+body.surf-mode .quest-nudge,
+body.surf-mode .sea-panel,
+body.surf-mode .inspect-sheet,
+body.surf-mode .wildlife-card {
+  display: none !important;
+}
+
+.surf-hud .wb-chip[data-state="pocket"] {
+  background: #1c8f9e;
+  color: #fff9ec;
+  border-color: #6be2ec;
+}
+.surf-hud .wb-chip[data-state="surfing"] {
+  background: #2f7d4b;
+  color: #fff9ec;
+}
+.surf-hud .wb-chip[data-state="wipeout"] {
+  background: #b83b28;
+  color: #fff9ec;
+}
+.surf-hud .surf-action-btn {
+  min-width: 118px;
+}

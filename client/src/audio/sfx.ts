@@ -53,6 +53,14 @@ export interface WakeboardAudio {
   airborne: boolean;
 }
 
+/** 0.210: coastal ocean surf ambience + wave crash rumble + water carve hiss. */
+export interface SurfAudio {
+  speed: number;
+  carve: number;
+  waveEnergy: number;
+  paddling: boolean;
+}
+
 /** 0.207: snowboard alpine wind + snow carving edge swoosh + rail/box grind scrape. */
 export interface SnowboardAudio {
   speed: number;
@@ -102,6 +110,7 @@ interface EngineApi {
   pitbike: (sample: PitbikeAudio | null) => void;
   excavator: (sample: ExcavatorAudio | null) => void;
   wakeboard: (sample: WakeboardAudio | null) => void;
+  surf: (sample: SurfAudio | null) => void;
   snowboard: (sample: SnowboardAudio | null) => void;
   mode: (mode: AudioMode) => void;
   apply: (settings: AudioSettings) => void;
@@ -181,6 +190,11 @@ export function updateExcavatorAudio(sample: ExcavatorAudio | null): void {
 export function updateWakeboardAudio(sample: WakeboardAudio | null): void {
   if (!engine) return;
   engine.wakeboard(sample);
+}
+
+export function updateSurfAudio(sample: SurfAudio | null): void {
+  if (!engine) return;
+  engine.surf(sample);
 }
 
 export function updateSnowboardAudio(sample: SnowboardAudio | null): void {

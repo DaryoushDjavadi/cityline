@@ -365,6 +365,7 @@ export interface HudControls {
   onEnterMine?: (mineCell: number) => void;
   onSelectHarborBoat?: (boatId: number) => void;
   onStartWakeboarding?: (harborCell: number) => void;
+  onStartSurfing?: (harborCell: number) => void;
   onStartSnowboarding?: (cell: number, rideLift?: boolean) => void;
   onSnowCannonMode?: (mode: SnowCannonMode) => void;
   onRetailPrice?: (tier: PriceTier) => void;
@@ -2191,6 +2192,7 @@ export function createHud(events: HudControls): Hud {
               hs.firstBoatId,
               (id) => events.onSelectHarborBoat?.(id),
               () => events.onStartWakeboarding?.(hs.cell),
+              () => events.onStartSurfing?.(hs.cell),
             ),
           );
         }
@@ -3575,6 +3577,7 @@ function harborSeaPanel(
   firstBoatId: number,
   onSelectBoat: (id: number) => void,
   onStartWakeboarding: () => void,
+  onStartSurfing: () => void,
 ): HTMLElement {
   const wrap = document.createElement("section");
   wrap.className = "insp-harbor";
@@ -3606,6 +3609,13 @@ function harborSeaPanel(
   wakeBtn.textContent = "Wakeboard fahren";
   wakeBtn.addEventListener("click", () => onStartWakeboarding());
   actions.append(wakeBtn);
+
+  const surfBtn = document.createElement("button");
+  surfBtn.type = "button";
+  surfBtn.className = "insp-harbor-launch insp-harbor-surf";
+  surfBtn.textContent = "Surfbrett nehmen";
+  surfBtn.addEventListener("click", () => onStartSurfing());
+  actions.append(surfBtn);
 
   if (boats > 0 && firstBoatId >= 0) {
     const btn = document.createElement("button");
