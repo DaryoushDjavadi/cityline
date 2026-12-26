@@ -12,6 +12,7 @@ import {
 } from "../../../shared/src/index.ts";
 import { ballPart as ball, box, compose, cylPart as cyl, type Part } from "./models.ts";
 import { staffFigureParts } from "./staffFigure.ts";
+import { fleetObject, loadFleet } from "./cityFleet.ts";
 
 interface AccidentState {
   id: number;
@@ -380,10 +381,12 @@ export class CityIncidentLayer {
     group.position.set(w.x, gy + 0.08, w.z);
     group.rotation.y = yaw;
 
-    const carA = new THREE.Mesh(buildAccidentCarGeometry(colorA), this.mat);
+    void loadFleet();
+    // Unfallwagen sind die ramponierten Modelle; bis sie geladen sind, gilt die einfache Form.
+    const carA = fleetObject("kombi", colorA) ?? new THREE.Mesh(buildAccidentCarGeometry(colorA), this.mat);
     carA.position.set(-0.75, 0, -1.05);
     carA.rotation.y = 0.34;
-    const carB = new THREE.Mesh(buildAccidentCarGeometry(colorB), this.mat);
+    const carB = fleetObject("pickup", colorB) ?? new THREE.Mesh(buildAccidentCarGeometry(colorB), this.mat);
     carB.position.set(0.75, 0, 1.05);
     carB.rotation.y = Math.PI - 0.42;
     group.add(carA, carB);
@@ -487,14 +490,18 @@ export class CityIncidentLayer {
     const id = this.nextId++;
 
     const group = new THREE.Group();
-    const car = new THREE.Mesh(this.policeCarGeo, this.mat);
+    const cruiser = fleetObject("streife");
+    const car = cruiser ?? new THREE.Mesh(this.policeCarGeo, this.mat);
+    // Die Blinklichter sitzen auf dem Dachbalken des jeweiligen Modells.
+    const beaconY = cruiser ? 2.1 : 1.44;
+    const beaconZ = cruiser ? -0.19 : -0.04;
     group.add(car);
 
     const lightGeo = new THREE.BoxGeometry(0.42, 0.16, 0.22);
     const blueLeft = new THREE.Mesh(lightGeo, this.blueLightMat);
-    blueLeft.position.set(-0.28, 1.44, -0.04);
+    blueLeft.position.set(-0.28, beaconY, beaconZ);
     const blueRight = new THREE.Mesh(lightGeo, this.whiteLightMat);
-    blueRight.position.set(0.28, 1.44, -0.04);
+    blueRight.position.set(0.28, beaconY, beaconZ);
     group.add(blueLeft, blueRight);
 
     // Two elaborated animated responders stepping out on scene:

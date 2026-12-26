@@ -8,8 +8,10 @@ import {
   type CityState,
   type ConstructionJob,
 } from "../../../shared/src/index.ts";
+import { fleetObject, loadFleet } from "./cityFleet.ts";
 
 interface VanVisual {
+  machine?: THREE.Group;
   id: number;
   group: THREE.Group;
   beaconDome: THREE.Mesh;
@@ -334,6 +336,18 @@ export class ConstructionVanLayer {
       vis.z = wz;
       vis.group.position.set(wx, wy, wz);
       vis.group.rotation.set(0, vis.yaw, 0);
+
+      // Neben dem Transporter steht während der Bauphase eine Maschine an der Straße.
+      if (status === "building" && !vis.machine) {
+        void loadFleet();
+        const machine = fleetObject((["bagger", "radlader", "walze", "kran"] as const)[vis.id % 4]);
+        if (machine) {
+          machine.position.set(0, 0, -7);
+          vis.group.add(machine);
+          vis.machine = machine;
+        }
+      }
+      if (vis.machine) vis.machine.visible = status === "building";
 
       // Flashing orange warning beacon (Rundumleuchte) while driving or parked at site
       const pulse = 0.5 + 0.5 * Math.sin(this.time * 9.5 + vis.id * 1.7);
