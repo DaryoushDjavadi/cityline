@@ -7,6 +7,14 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.211.1",
+    at: "26. Dez 2026, 14:52 Uhr",
+    title: "Runde Surf-Gischt (PR #198)",
+    items: [
+      "Gischt an der brechenden Welle und hinter dem Surfbrett: runde, weiche Tropfen statt eckiger Partikel.",
+    ],
+  },
+  {
     version: "0.211.0",
     at: "26. Dez 2026, 14:30 Uhr",
     title: "Große Karte, Bergmassive, 2-Punkt-Sessellift, Moneytown & Grafik-Politur",
