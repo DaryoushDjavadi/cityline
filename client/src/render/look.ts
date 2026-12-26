@@ -314,7 +314,9 @@ export function seaMaterial(): THREE.ShaderMaterial {
         caus = pow(max(1.0 - caus, 0.0001), 7.2) * nearShore * (1.0 - foam) * causFade * (1.0 - uNight);
         color += vec3(0.86, 1.0, 0.96) * caus * 0.135;
         // Zero-mean wave luminance modulation keeps surface texture readable at every zoom without colour shift.
-        color *= 1.0 + clamp((rp.x + rp.y) * 0.12, -0.095, 0.095);
+        // Aus großer Höhe ruhig: das Wellenmuster sah sonst wie grauer Nebel aus.
+        float calm = 1.0 - 0.8 * smoothstep(160.0, 700.0, camDist);
+        color *= 1.0 + clamp((rp.x + rp.y) * 0.12, -0.095, 0.095) * calm;
         vec2 sunXZ = normalize(sun.xz + vec2(0.0001));
         float along = dot(normalize(vWorld.xz + vec2(0.0001)), sunXZ);
         vec2 acrossV = vWorld.xz - sunXZ * dot(vWorld.xz, sunXZ);
@@ -331,7 +333,7 @@ export function seaMaterial(): THREE.ShaderMaterial {
         vec3 refl = reflect(-view, nMoon);
         float moonDot = max(dot(refl, moon), 0.0001);
         float moonVis = smoothstep(45.0, 220.0, camDist);
-        float moonLobe = (pow(moonDot, 68.0) * 0.62 + pow(moonDot, 12.0) * 0.05) * moonVis;
+        float moonLobe = (pow(moonDot, 68.0) * 0.3 + pow(moonDot, 12.0) * 0.015) * moonVis * calm;
         color += vec3(0.75, 0.84, 1.0) * moonLobe * uNight;
         vec3 rayN = normalize(vWorld - cameraPosition);
         vec2 hv = normalize(rayN.xz + vec2(0.0001));
@@ -340,11 +342,11 @@ export function seaMaterial(): THREE.ShaderMaterial {
         float column = pow(clamp(az, 0.0001, 1.0), 250.0);
         float band = smoothstep(0.75, 0.08, -rayN.y);
         float glint = 0.48 + 0.52 * smoothstep(0.15, 0.6, sin(vWorld.x * 0.85 + vWorld.z * 1.2 + uTime * 1.6 + rp.x * 16.0));
-        color += vec3(0.78, 0.86, 1.0) * column * band * glint * moonVis * uNight * 0.38;
+        color += vec3(0.78, 0.86, 1.0) * column * band * glint * moonVis * uNight * 0.2;
         // Moonlit sky in the water: night sea never goes flat black, ripples stay readable at every zoom.
         float ndv = clamp(dot(n, view), 0.22, 1.0);
         float nightSheen = pow(1.0 - ndv, 2.8);
-        color += vec3(0.05, 0.075, 0.13) * uNight * (0.42 + nightSheen * 0.52);
+        color += vec3(0.02, 0.05, 0.11) * uNight * (0.42 + nightSheen * 0.3);
         // Night: warm city lights spill onto the water near the shore, shimmering on the ripples.
         if (uGlowNight > 0.001) {
           float g = texture2D(uGlowMap, (vWorld.xz + rp * 8.5 - uGlowRect.xy) * uGlowRect.zw).r;
@@ -560,10 +562,10 @@ const NIGHT = {
   moon: 0xb2ccf8,
   fill: 0x6282d6,
   // Deep indigo night sea coupled to ambient moonlight (no glowing unlit blue).
-  seaDeep: 0x06142c,
-  seaMid: 0x0a1e3e,
-  seaShallow: 0x112b52,
-  lagoon: 0x1a3b64,
+  seaDeep: 0x0a2450,
+  seaMid: 0x123a6e,
+  seaShallow: 0x1d5a8a,
+  lagoon: 0x2c7c9c,
   seaHorizon: 0x1a2c5a,
 };
 
