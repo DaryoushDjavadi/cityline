@@ -28,6 +28,8 @@ export interface WalkHost {
   swim?: { floor(x: number, z: number): number; ceiling: number };
   /** Label of the exit button (default "Beenden"). */
   exitLabel?: string;
+  /** 0.203: Optional "Pitbike rufen" button in City Walk Mode. */
+  onCallPitbike?: () => void;
 }
 
 const LOOK_MOUSE = 0.0022;
@@ -71,6 +73,7 @@ export class WalkMode {
     this.hud.hidden = true;
     this.hud.innerHTML = `
       <button type="button" class="walk-exit" aria-label="${host.exitLabel ?? "Zu Fuß beenden"}"><b>${host.swim ? "↑" : "×"}</b><span>${host.exitLabel ?? "Beenden"}</span></button>
+      ${host.onCallPitbike ? '<button type="button" class="walk-pitbike-btn" aria-label="Pitbike rufen">Pitbike rufen</button>' : ""}
       <p class="walk-note" role="status"></p>
       <i class="walk-cross" aria-hidden="true"></i>
       <div class="walk-stick" aria-label="${host.swim ? "Schwimmen" : "Laufen"}"><i class="walk-knob"></i></div>
@@ -95,6 +98,7 @@ export class WalkMode {
     this.stick = this.hud.querySelector(".walk-stick") as HTMLElement;
     this.note = this.hud.querySelector(".walk-note") as HTMLElement;
     this.hud.querySelector(".walk-exit")!.addEventListener("click", () => this.exit());
+    this.hud.querySelector(".walk-pitbike-btn")?.addEventListener("click", () => host.onCallPitbike?.());
     // The joystick is plain DOM above the canvas.
     this.stick.addEventListener("pointerdown", (event) => {
       if (this.stickPointer >= 0) return;

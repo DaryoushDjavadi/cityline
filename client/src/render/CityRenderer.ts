@@ -480,10 +480,10 @@ export class CityRenderer {
   private readonly curbs: THREE.InstancedMesh;
   private readonly asphalt: THREE.InstancedMesh;
   private readonly markings: THREE.InstancedMesh;
-  private readonly zones: THREE.InstancedMesh;
-  private readonly power: THREE.InstancedMesh;
-  private readonly water: THREE.InstancedMesh;
-  private readonly dataOverlay: THREE.InstancedMesh;
+  private readonly zones: TerrainOverlayMesh;
+  private readonly power: TerrainOverlayMesh;
+  private readonly water: TerrainOverlayMesh;
+  private readonly dataOverlay: TerrainOverlayMesh;
   private readonly preview: THREE.InstancedMesh;
   private readonly radiusRing: THREE.InstancedMesh;
   private readonly births = new Map<number, number>();
@@ -696,15 +696,12 @@ export class CityRenderer {
     this.services = mesh(new THREE.CylinderGeometry(0.5, 0.55, 1, 10), lit);
     const plane = new THREE.PlaneGeometry(1, 1);
     plane.rotateX(-Math.PI / 2);
-    this.zones = mesh(plane, flat(0xffffff, 0.42));
+    this.zones = new TerrainOverlayMesh(0.42, 2);
     const pad = new THREE.BoxGeometry(1, 1, 1);
-    this.power = mesh(pad, flat(0xf0c14a, 0.78));
-    this.water = mesh(pad, flat(0x3d88c8, 0.76));
+    this.power = new TerrainOverlayMesh(0.72, 3);
+    this.water = new TerrainOverlayMesh(0.70, 3);
     this.preview = mesh(pad, flat(0xffffff, 1));
-    this.power.renderOrder = 3;
-    this.water.renderOrder = 3;
-    this.dataOverlay = mesh(pad, flat(0xffffff, 0.78));
-    this.dataOverlay.renderOrder = 3;
+    this.dataOverlay = new TerrainOverlayMesh(0.72, 3);
     this.preview.renderOrder = 12;
     this.radiusRing = mesh(plane, flat(0x7eb8e6, 0.18), 48);
     this.locks = mesh(plane, flat(0xff9a3c, 0.45));
@@ -1087,10 +1084,10 @@ gl_Position = projectionMatrix * mvPosition;`,
       this.corners,
       this.markings,
       this.pipeMesh,
-      this.zones,
-      this.power,
-      this.water,
-      this.dataOverlay,
+      this.zones.mesh,
+      this.power.mesh,
+      this.water.mesh,
+      this.dataOverlay.mesh,
       this.buildings,
       this.roofs,
       this.services,
@@ -1400,7 +1397,10 @@ gl_Position = projectionMatrix * mvPosition;`,
     let zoneCount = 0;
     let powerCount = 0;
     let waterCount = 0;
-    let dataOverlayCount = 0;
+    this.zones.reset();
+    this.power.reset();
+    this.water.reset();
+    this.dataOverlay.reset();
     const serviceSpots: { x: number; y: number; radius: number }[] = [];
     if (overlays.services) {
       for (let si = 0; si < city.services.length; si += 1) {
@@ -1727,27 +1727,23 @@ gl_Position = projectionMatrix * mvPosition;`,
         poles = laid.poles;
         cables = laid.cables;
         if (overlays.power) {
-          const surface = cellSurface(city, index);
-          this.putEuler(this.power, powerCount, world.x, surface.elev + 0.42, world.z, CELL_SIZE * 0.94, 0.48, CELL_SIZE * 0.94, surface.rx, 0, surface.rz, (city.utility[index] & POWER_BIT) !== 0 ? 0xffd45a : 0x6a6358);
+          this.power.addCell(city, index, 0.94, 0.11, (city.utility[index] & POWER_BIT) !== 0 ? 0xffd45a : 0x6a6358);
           powerCount += 1;
         }
         if (overlays.water) {
-          const surface = cellSurface(city, index);
-          this.putEuler(this.water, waterCount, world.x, surface.elev + 0.36, world.z, CELL_SIZE * 0.9, 0.42, CELL_SIZE * 0.9, surface.rx, 0, surface.rz, (city.utility[index] & WATER_BIT) !== 0 ? 0x4ea6e6 : 0x6a7c86);
+          this.water.addCell(city, index, 0.90, 0.09, (city.utility[index] & WATER_BIT) !== 0 ? 0x4ea6e6 : 0x6a7c86);
           waterCount += 1;
         }
       }
 
       if (overlays.power && (city.levels[index] > 0 || city.services[index] === ServiceKind.Power || isCivicSupply(city.services[index]) || ((city.utility[index] & POWER_BIT) !== 0 && city.zones[index] !== Zone.None && !isRoad(city, index)))) {
         const live = (city.utility[index] & POWER_BIT) !== 0;
-        const surface = cellSurface(city, index);
-        this.putEuler(this.power, powerCount, world.x, surface.elev + 0.4, world.z, CELL_SIZE * 0.86, 0.55, CELL_SIZE * 0.86, surface.rx, 0, surface.rz, live ? 0xffe08a : 0x8a3d36);
+        this.power.addCell(city, index, 0.86, 0.10, live ? 0xffe08a : 0x8a3d36);
         powerCount += 1;
       }
       if (overlays.water && (city.levels[index] > 0 || city.services[index] === ServiceKind.Water || isCivicSupply(city.services[index]) || ((city.utility[index] & WATER_BIT) !== 0 && city.zones[index] !== Zone.None && !isRoad(city, index)))) {
         const live = (city.utility[index] & WATER_BIT) !== 0;
-        const surface = cellSurface(city, index);
-        this.putEuler(this.water, waterCount, world.x, surface.elev + 0.28, world.z, CELL_SIZE * 0.78, 0.42, CELL_SIZE * 0.78, surface.rx, 0, surface.rz, live ? 0x6cbcf0 : 0x4a5a66);
+        this.water.addCell(city, index, 0.80, 0.08, live ? 0x6cbcf0 : 0x4a5a66);
         waterCount += 1;
       }
 
@@ -1762,8 +1758,7 @@ gl_Position = projectionMatrix * mvPosition;`,
           : city.zones[index] === Zone.Lumber
             ? 0x6f8a4c
           : 0xd0892b;
-        const surface = cellSurface(city, index);
-        this.putEuler(this.zones, zoneCount, world.x, surface.elev + 0.08, world.z, CELL_SIZE * 0.92, 1, CELL_SIZE * 0.92, surface.rx, 0, surface.rz, color);
+        this.zones.addCell(city, index, 0.92, 0.06, color);
         zoneCount += 1;
       }
 
@@ -1781,10 +1776,8 @@ gl_Position = projectionMatrix * mvPosition;`,
         } else if (city.services[index] === ServiceKind.Park || city.services[index] === ServiceKind.Wheel || city.services[index] === ServiceKind.CityHall || city.services[index] === ServiceKind.Tower || isBigTierpark(city, index)) {
           moodColor = 0x389c78;
         }
-        if (moodColor !== null && dataOverlayCount < this.dataOverlay.instanceMatrix.count) {
-          const surface = cellSurface(city, index);
-          this.putEuler(this.dataOverlay, dataOverlayCount, world.x, surface.elev + 0.34, world.z, CELL_SIZE * 0.88, 0.46, CELL_SIZE * 0.88, surface.rx, 0, surface.rz, moodColor);
-          dataOverlayCount += 1;
+        if (moodColor !== null) {
+          this.dataOverlay.addCell(city, index, 0.88, 0.09, moodColor);
         }
       } else if (overlays.services && !isWater(city, index)) {
         let svcColor: number | null = null;
@@ -1802,10 +1795,8 @@ gl_Position = projectionMatrix * mvPosition;`,
           else if (hits === 1) svcColor = 0x4db5c8;
           else if (city.levels[index] > 0) svcColor = 0xc95a4c;
         }
-        if (svcColor !== null && dataOverlayCount < this.dataOverlay.instanceMatrix.count) {
-          const surface = cellSurface(city, index);
-          this.putEuler(this.dataOverlay, dataOverlayCount, world.x, surface.elev + 0.32, world.z, CELL_SIZE * 0.88, 0.42, CELL_SIZE * 0.88, surface.rx, 0, surface.rz, svcColor);
-          dataOverlayCount += 1;
+        if (svcColor !== null) {
+          this.dataOverlay.addCell(city, index, 0.88, 0.09, svcColor);
         }
       } else if (overlays.logistics && !isWater(city, index)) {
         let logiColor: number | null = null;
@@ -1820,10 +1811,8 @@ gl_Position = projectionMatrix * mvPosition;`,
         } else if ((zn === Zone.Commercial || zn === Zone.Industrial) && city.levels[index] > 0) {
           logiColor = 0x62737c;
         }
-        if (logiColor !== null && dataOverlayCount < this.dataOverlay.instanceMatrix.count) {
-          const surface = cellSurface(city, index);
-          this.putEuler(this.dataOverlay, dataOverlayCount, world.x, surface.elev + 0.34, world.z, CELL_SIZE * 0.88, 0.46, CELL_SIZE * 0.88, surface.rx, 0, surface.rz, logiColor);
-          dataOverlayCount += 1;
+        if (logiColor !== null) {
+          this.dataOverlay.addCell(city, index, 0.88, 0.09, logiColor);
         }
       }
 
@@ -2284,10 +2273,10 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.finish(this.buildings, homes);
     this.finish(this.roofs, roofs);
     this.finish(this.services, plants);
-    this.finish(this.zones, zoneCount);
-    this.finish(this.power, powerCount);
-    this.finish(this.water, waterCount);
-    this.finish(this.dataOverlay, dataOverlayCount);
+    this.zones.commit();
+    this.power.commit();
+    this.water.commit();
+    this.dataOverlay.commit();
     this.finish(this.cables, cables);
     this.finish(this.poles, poles);
     this.finish(this.pipeMesh, pipes);
@@ -2808,6 +2797,10 @@ gl_Position = projectionMatrix * mvPosition;`,
   /** Current night factor (0 = full day, 1 = deep night), including Dev-Menü preview hour. */
   currentNight(): number {
     return this.lastNightAmt;
+  }
+
+  getScene(): THREE.Scene {
+    return this.scene;
   }
 
   attach(object: THREE.Object3D): void {
@@ -6463,6 +6456,122 @@ const PILLAR_BOTTOM = -1.6;
 function bridgeCrest(city: CityState, index: number): number {
   if (!isBridge(city, index)) return ROAD_TOP;
   return touchesLand(city, index) ? 1.45 : SPAN_TOP;
+}
+
+/**
+ * 0.203: Terrain-conforming overlay quad batch.
+ * Every cell quad interpolates the four exact terrain corner heights (vertexHeight) with a minimal lift,
+ * so utility/zone/data overlays hug hills and slopes cleanly in Walk/First-Person mode without floating slabs.
+ */
+class TerrainOverlayMesh {
+  readonly mesh: THREE.Mesh;
+  private readonly geom: THREE.BufferGeometry;
+  private pos: Float32Array;
+  private col: Float32Array;
+  private count = 0;
+  private cap: number;
+  private readonly colorTmp = new THREE.Color();
+
+  constructor(opacity: number, renderOrder: number, initialCap = 2048) {
+    this.cap = initialCap;
+    this.pos = new Float32Array(initialCap * 18);
+    this.col = new Float32Array(initialCap * 18);
+    this.geom = new THREE.BufferGeometry();
+    const posAttr = new THREE.BufferAttribute(this.pos, 3);
+    const colAttr = new THREE.BufferAttribute(this.col, 3);
+    posAttr.setUsage(THREE.DynamicDrawUsage);
+    colAttr.setUsage(THREE.DynamicDrawUsage);
+    this.geom.setAttribute("position", posAttr);
+    this.geom.setAttribute("color", colAttr);
+    this.geom.setDrawRange(0, 0);
+    const mat = new THREE.MeshBasicMaterial({
+      vertexColors: true,
+      transparent: true,
+      opacity,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+    this.mesh = new THREE.Mesh(this.geom, mat);
+    this.mesh.renderOrder = renderOrder;
+    this.mesh.frustumCulled = false;
+    this.mesh.visible = false;
+  }
+
+  reset(): void {
+    this.count = 0;
+  }
+
+  private grow(need: number): void {
+    let next = this.cap;
+    while (next < need) next *= 2;
+    const nPos = new Float32Array(next * 18);
+    const nCol = new Float32Array(next * 18);
+    nPos.set(this.pos);
+    nCol.set(this.col);
+    this.pos = nPos;
+    this.col = nCol;
+    this.cap = next;
+    const posAttr = new THREE.BufferAttribute(this.pos, 3);
+    const colAttr = new THREE.BufferAttribute(this.col, 3);
+    posAttr.setUsage(THREE.DynamicDrawUsage);
+    colAttr.setUsage(THREE.DynamicDrawUsage);
+    this.geom.setAttribute("position", posAttr);
+    this.geom.setAttribute("color", colAttr);
+  }
+
+  addCell(city: CityState, index: number, insetFrac: number, yLift: number, hex: number): void {
+    if (this.count >= this.cap) this.grow(this.count + 1);
+    const { x, y } = cellCoords(city, index);
+    const world = cellToWorld(city, x, y);
+    const h00 = vertexHeight(city, x, y);
+    const h10 = vertexHeight(city, x + 1, y);
+    const h11 = vertexHeight(city, x + 1, y + 1);
+    const h01 = vertexHeight(city, x, y + 1);
+    const half = CELL_SIZE * 0.5 * insetFrac;
+    const m = (1 - insetFrac) * 0.5;
+    const hi = (u: number, v: number) =>
+      (h00 * (1 - u) * (1 - v) + h10 * u * (1 - v) + h11 * u * v + h01 * (1 - u) * v) + yLift;
+    const x0 = world.x - half;
+    const x1 = world.x + half;
+    const z0 = world.z - half;
+    const z1 = world.z + half;
+    const y00 = hi(m, m);
+    const y10 = hi(1 - m, m);
+    const y11 = hi(1 - m, 1 - m);
+    const y01 = hi(m, 1 - m);
+    const o = this.count * 18;
+    const p = this.pos;
+    // Tri 1: (00, 01, 11) — CCW facing +Y
+    p[o + 0] = x0; p[o + 1] = y00; p[o + 2] = z0;
+    p[o + 3] = x0; p[o + 4] = y01; p[o + 5] = z1;
+    p[o + 6] = x1; p[o + 7] = y11; p[o + 8] = z1;
+    // Tri 2: (00, 11, 10) — CCW facing +Y
+    p[o + 9] = x0; p[o + 10] = y00; p[o + 11] = z0;
+    p[o + 12] = x1; p[o + 13] = y11; p[o + 14] = z1;
+    p[o + 15] = x1; p[o + 16] = y10; p[o + 17] = z0;
+    this.colorTmp.setHex(hex);
+    const r = this.colorTmp.r;
+    const g = this.colorTmp.g;
+    const b = this.colorTmp.b;
+    const c = this.col;
+    for (let v = 0; v < 6; v += 1) {
+      c[o + v * 3 + 0] = r;
+      c[o + v * 3 + 1] = g;
+      c[o + v * 3 + 2] = b;
+    }
+    this.count += 1;
+  }
+
+  commit(): void {
+    this.geom.setDrawRange(0, this.count * 6);
+    this.mesh.visible = this.count > 0;
+    if (this.count > 0) {
+      (this.geom.getAttribute("position") as THREE.BufferAttribute).needsUpdate = true;
+      (this.geom.getAttribute("color") as THREE.BufferAttribute).needsUpdate = true;
+    }
+  }
 }
 
 /** Match a pad to the ground mesh: average corner height plus pitch/roll along the slope. */

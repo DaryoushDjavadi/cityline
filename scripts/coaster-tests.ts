@@ -61,6 +61,7 @@ import {
   ensureProgress,
   occupancy,
   parkEconomy,
+  PARK_SIZE,
   parkIndex,
   parseCommand,
   priceFactor,
@@ -108,7 +109,8 @@ function park(seed = 7): CityState {
   ok(applyCommand(city, { type: "road", cells: Array.from({ length: 20 }, (_, x) => cellIndex(city, x + 2, 10)) }).ok, "road");
   for (let x = 2; x < 14; x += 1) { const i = cellIndex(city, x, 12); city.zones[i] = Zone.Residential; city.levels[i] = 2; }
   ok(applyCommand(city, { type: "service", index: cellIndex(city, 20, 12), kind: ServiceKind.Tierpark }).ok, "Tierpark");
-  ok(run(city, { op: "pbuild", kind: "path", cells: line(20, 4, 20, 39) }).ok, "main path");
+  const mid = PARK_SIZE >> 1;
+  ok(run(city, { op: "pbuild", kind: "path", cells: [...line(20, 4, 20, PARK_SIZE - 3), ...line(20, PARK_SIZE - 3, mid, PARK_SIZE - 3), ...line(mid, PARK_SIZE - 5, mid, PARK_SIZE - 2)] }).ok, "main path");
   ok(run(city, { op: "pbuild", kind: "path", cells: line(8, 8, 32, 8) }).ok, "cross path");
   ok(run(city, { op: "pbuild", kind: "savanne", cells: [P(21, 27)] }).ok, "savanne");
   for (const species of ["zebra", "zebra", "giraffe"]) ok(run(city, { op: "buy", cell: P(21, 27), species, origin: "breeder" }).ok, `buy ${species}`);
@@ -493,7 +495,7 @@ function coaster(city: CityState): Coaster {
 {
   ok(BLUEPRINTS.length >= 3 && BLUEPRINTS.length <= 7, `3-7 layouts (${BLUEPRINTS.length})`);
   ok(new Set(BLUEPRINTS.map((bp) => bp.name)).size === BLUEPRINTS.length && new Set(BLUEPRINTS.map((bp) => bp.id)).size === BLUEPRINTS.length, "unique names and ids");
-  const empty = new Uint8Array(1600).fill(TILE.grass);
+  const empty = new Uint8Array(PARK_SIZE * PARK_SIZE).fill(TILE.grass);
   const seenStats = new Set<string>();
   for (const bp of BLUEPRINTS) {
     const stats = blueprintStats(bp);
@@ -563,7 +565,7 @@ function coaster(city: CityState): Coaster {
   const back = zoo(loaded).coasters!.find((c) => c.name === "Familienflitzer")!;
   ok(back && back.pieces.join() === made.pieces.join() && back.state === "open" && back.stats && back.stats.excitement === made.stats!.excitement, "save keeps pieces, state and ratings");
   ok(parseCommand({ type: "zoo", zoo: { op: "cblueprint", bp: "familie", tile: 5, dir: 2 } }) !== null, "cblueprint parses");
-  for (const bad of [{ bp: "nope", tile: 5, dir: 2 }, { bp: "familie", tile: 5, dir: 4 }, { bp: "familie", tile: 1600, dir: 0 }, { bp: 3, tile: 5, dir: 0 }, { tile: 5, dir: 0 }]) {
+  for (const bad of [{ bp: "nope", tile: 5, dir: 2 }, { bp: "familie", tile: 5, dir: 4 }, { bp: "familie", tile: PARK_SIZE * PARK_SIZE, dir: 0 }, { bp: 3, tile: 5, dir: 0 }, { tile: 5, dir: 0 }]) {
     ok(parseCommand({ type: "zoo", zoo: { op: "cblueprint", ...bad } }) === null, `bad cblueprint rejected ${JSON.stringify(bad)}`);
   }
 }
@@ -573,7 +575,7 @@ function coaster(city: CityState): Coaster {
   const parse = (zoo: unknown) => parseCommand({ type: "zoo", zoo });
   const base = { station: P(12, 7), dir: 1, pieces: [] as PieceKind[] };
   const withP = (pieces: PieceKind[]) => ({ ...base, pieces });
-  const empty = new Uint8Array(1600).fill(TILE.grass);
+  const empty = new Uint8Array(PARK_SIZE * PARK_SIZE).fill(TILE.grass);
   ok(PIECE_KINDS.length === 18 && PIECE_KINDS.slice(0, 6).join() === "straight,left,right,up,down,loop" && PIECE_KINDS.slice(12).join() === "rleft,rright,fleft,fright,uleft,uright", "old piece kinds keep their place, sloped curves follow");
   // Geometry: levels per piece.
   const levels = (pieces: PieceKind[]) => coasterLayout(withP(pieces)).cursor.h;
@@ -616,8 +618,8 @@ function coaster(city: CityState): Coaster {
   const ys = liftCurve.map((p) => p.y);
   ok(ys[ys.length - 1] - ys[0] > 0.8, "chain-lift curve actually climbs");
   ok(parse({ op: "cpiece", coaster: 1, piece: "uleft" }) !== null && parse({ op: "cpiece", coaster: 1, piece: "rleft" }) !== null && parse({ op: "cpiece", coaster: 1, piece: "fright" }) !== null, "server accepts sloped and lift curve pieces");
-  ok(pieceProblem(withP([]), "straight", new Uint8Array(1600).fill(TILE.habitat)) === "coaster_habitat", "habitat reason");
-  ok(pieceProblem({ station: P(0, 7), dir: 1, pieces: [] }, "left", empty) === null && pieceProblem({ station: P(37, 0), dir: 1, pieces: [] }, "straight", empty) === "coaster_edge", "park edge reason");
+  ok(pieceProblem(withP([]), "straight", new Uint8Array(PARK_SIZE * PARK_SIZE).fill(TILE.habitat)) === "coaster_habitat", "habitat reason");
+  ok(pieceProblem({ station: P(0, 7), dir: 1, pieces: [] }, "left", empty) === null && pieceProblem({ station: P(PARK_SIZE - 3, 0), dir: 1, pieces: [] }, "straight", empty) === "coaster_edge", "park edge reason");
   ok(pieceProblem(withP(["up", "up", "up", "up", "up", "up", "up", "up"]), "up", empty) === "coaster_high", "too high reason");
   // Server agrees with the rules, nothing is built or paid on refusal.
   const city = park(21);
@@ -656,10 +658,10 @@ function coaster(city: CityState): Coaster {
 
 // 18. Looping: teardrop in the vertical plane of the track, empty ring, inverted top, rails never touch.
 {
-  const HALF = (40 * PARK_TILE) / 2;
+  const HALF = (PARK_SIZE * PARK_TILE) / 2;
   const base = { station: P(12, 7), dir: 1, pieces: [] as PieceKind[] };
   const withP = (pieces: PieceKind[]) => ({ ...base, pieces });
-  const grass = new Uint8Array(1600).fill(TILE.grass);
+  const grass = new Uint8Array(PARK_SIZE * PARK_SIZE).fill(TILE.grass);
   // "down" drops two levels, so 4 ups + 2 downs land at height 0; 6 ups + 2 downs land at 2.
   const groundApproach: PieceKind[] = ["straight", "up", "up", "up", "up", "straight", "down", "down"];
   const highApproach: PieceKind[] = ["straight", "up", "up", "up", "up", "up", "up", "straight", "down", "down"];
@@ -774,7 +776,7 @@ function coaster(city: CityState): Coaster {
 {
   const base = { station: P(12, 7), dir: 1, pieces: [] as PieceKind[] };
   const withP = (pieces: PieceKind[]) => ({ ...base, pieces });
-  const grass = new Uint8Array(1600).fill(TILE.grass);
+  const grass = new Uint8Array(PARK_SIZE * PARK_SIZE).fill(TILE.grass);
   const hab = grass.slice();
   // Habitat starts at x=18, y=7 so there is room for station (12–14) and two climbs (15–16) plus one high grass tile (17).
   for (let y = 5; y < 12; y += 1) for (let x = 18; x < 24; x += 1) hab[P(x, y)] = TILE.habitat;
@@ -792,7 +794,7 @@ function coaster(city: CityState): Coaster {
   built[P(10, 10)] = TILE.food;
   ok(findSupportFoot(built, P(10, 10)) !== P(10, 10) && supportGroundOk(built[findSupportFoot(built, P(10, 10))!]), "support is not planted on a building");
   ok(!supportGroundOk(TILE.habitat) && !supportGroundOk(TILE.path) && !supportGroundOk(TILE.food) && !supportGroundOk(TILE.toilet) && supportGroundOk(TILE.grass), "legal support ground is grass only");
-  const sea = new Uint8Array(1600).fill(TILE.habitat);
+  const sea = new Uint8Array(PARK_SIZE * PARK_SIZE).fill(TILE.habitat);
   for (const tile of [P(12, 7), P(13, 7), P(14, 7), P(15, 7), P(16, 7), P(17, 7)]) sea[tile] = TILE.grass;
   ok(findSupportFoot(sea, P(21, 7)) === null, "no support foot when grass is farther than SUPPORT_SPAN");
   ok(pieceProblem(withP(["up", "up", "straight", "straight", "straight", "straight"]), "straight", sea) === "coaster_support", "elevated piece without a legal support foot is refused");
@@ -834,7 +836,7 @@ function coaster(city: CityState): Coaster {
 {
   const base = { station: P(12, 7), dir: 1, pieces: [] as PieceKind[] };
   const withP = (pieces: PieceKind[]) => ({ ...base, pieces });
-  const grass = new Uint8Array(1600).fill(TILE.grass);
+  const grass = new Uint8Array(PARK_SIZE * PARK_SIZE).fill(TILE.grass);
   const worldTile = (wx: number, wz: number) => P(Math.floor((wx + 40) / 2), Math.floor((wz + 40) / 2));
   // Ground-level loop after the usual lift and drop (same shape as the long-standing test track).
   const groundApproach: PieceKind[] = ["straight", "up", "up", "up", "up", "straight", "down", "down"];

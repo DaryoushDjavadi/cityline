@@ -89,13 +89,14 @@ function tierpark(city: CityState): number {
   const gate = cellIndex(city, 20, 12);
   if (city.services[gate] !== ServiceKind.Tierpark) {
     ok(applyCommand(city, { type: "service", index: gate, kind: ServiceKind.Tierpark }).ok, "Tierpark placed");
-    ok(run(city, { op: "pbuild", kind: "path", cells: Array.from({ length: 30 }, (_, k) => parkIndex(20, 4 + k)) }).ok, "main path built");
+    const mid = PARK_SIZE >> 1;
+    ok(run(city, { op: "pbuild", kind: "path", cells: Array.from({ length: PARK_SIZE - 6 }, (_, k) => parkIndex(mid, 4 + k)) }).ok, "main path built");
   }
   return gate;
 }
 
 /** Habitat slots on both sides of the main path (x 15–19 and 21–25). */
-const SLOT_ANCHORS = [33, 27, 21, 15, 9].flatMap((y) => [parkIndex(15, y), parkIndex(21, y)]);
+const SLOT_ANCHORS = [33, 27, 21, 15, 9].flatMap((y) => [parkIndex((PARK_SIZE >> 1) - 5, y), parkIndex((PARK_SIZE >> 1) + 1, y)]);
 
 /** A habitat in the city's Tierpark, next to the main path. `_x` is kept from the 0.47 tests. */
 function habitat(city: CityState, type: HabitatType, _x = 0): number {
@@ -484,8 +485,10 @@ function newest(city: CityState): Animal {
   ok(z.visitors === 0, "no path → no visitors");
   // Drag a path from the entrance path to the habitat (L-shape like city roads).
   const funds = city.funds;
-  const line = dragLine(parkIndex(20, 34), parkIndex(5, 8)).filter((tile) => tile !== parkIndex(20, 34));
-  ok(line.length === 15 + 26, `drag line ${line.length} tiles`);
+  const midX = PARK_SIZE >> 1;
+  const tipY = PARK_SIZE - 6;
+  const line = dragLine(parkIndex(midX, tipY), parkIndex(5, 8)).filter((tile) => tile !== parkIndex(midX, tipY));
+  ok(line.length === (midX - 5) + (tipY - 8), `drag line ${line.length} tiles`);
   ok(run(city, { op: "pbuild", kind: "path", cells: line }).ok, "path dragged");
   ok(funds - city.funds === line.length * PARK_INFO.path.cost, "paths cost per tile");
   const summary = summarize(z.park!, z.habitats);
@@ -495,15 +498,15 @@ function newest(city: CityState): Animal {
   const plainSat = z.satisfaction;
   const plainIncome = z.income;
   // Stands next to the path sell; toilets, benches, bins and decor raise satisfaction.
-  ok(run(city, { op: "pbuild", kind: "food", cells: [parkIndex(18, 33)] }).ok, "food stand");
-  ok(run(city, { op: "pbuild", kind: "drink", cells: [parkIndex(16, 33)] }).ok, "drink stand");
-  ok(run(city, { op: "pbuild", kind: "souvenir", cells: [parkIndex(14, 35)] }).ok, "souvenir shop");
-  ok(run(city, { op: "pbuild", kind: "bench", cells: [parkIndex(12, 33), parkIndex(12, 35)] }).ok, "benches");
-  ok(run(city, { op: "pbuild", kind: "bin", cells: [parkIndex(10, 33)] }).ok, "bin");
-  ok(run(city, { op: "pbuild", kind: "toilet", cells: [parkIndex(8, 35)] }).ok, "toilets");
+  ok(run(city, { op: "pbuild", kind: "food", cells: [parkIndex(midX - 2, tipY - 1)] }).ok, "food stand");
+  ok(run(city, { op: "pbuild", kind: "drink", cells: [parkIndex(midX - 4, tipY - 1)] }).ok, "drink stand");
+  ok(run(city, { op: "pbuild", kind: "souvenir", cells: [parkIndex(midX - 6, tipY + 1)] }).ok, "souvenir shop");
+  ok(run(city, { op: "pbuild", kind: "bench", cells: [parkIndex(midX - 8, tipY - 1), parkIndex(midX - 8, tipY + 1)] }).ok, "benches");
+  ok(run(city, { op: "pbuild", kind: "bin", cells: [parkIndex(midX - 10, tipY - 1)] }).ok, "bin");
+  ok(run(city, { op: "pbuild", kind: "toilet", cells: [parkIndex(midX - 12, tipY + 1)] }).ok, "toilets");
   ok(run(city, { op: "pbuild", kind: "tree", cells: [parkIndex(10, 20), parkIndex(11, 20), parkIndex(12, 22)] }).ok, "trees");
   ok(run(city, { op: "pbuild", kind: "flowers", cells: [parkIndex(10, 22), parkIndex(13, 20)] }).ok, "flowers");
-  ok(!run(city, { op: "pbuild", kind: "bench", cells: [parkIndex(18, 33)] }).ok, "tile taken");
+  ok(!run(city, { op: "pbuild", kind: "bench", cells: [parkIndex(midX - 2, tipY - 1)] }).ok, "tile taken");
   ticks(city, 40);
   ok(z.sales > 0, `stands sell (${z.sales} €/2 s)`);
   ok(z.satisfaction > plainSat, `amenities raise satisfaction (${plainSat} → ${z.satisfaction})`);
@@ -514,11 +517,11 @@ function newest(city: CityState): Animal {
   ok(summarize(z.park!, z.habitats).spots.food.length === lone, "stand without path is not used");
   // Move the entrance; cut the path → habitat unreachable again.
   ok(!run(city, { op: "pbuild", kind: "entrance", cells: [parkIndex(10, 10)] }).ok, "entrance only on the edge");
-  ok(run(city, { op: "pbuild", kind: "entrance", cells: [parkIndex(20, 0)] }).ok, "entrance moved to the north edge");
-  ok(tileAtGrid(z, parkIndex(20, PARK_SIZE - 1)) === TILE.path, "old gate becomes path");
+  ok(run(city, { op: "pbuild", kind: "entrance", cells: [parkIndex(midX, 0)] }).ok, "entrance moved to the north edge");
+  ok(tileAtGrid(z, parkIndex(midX, PARK_SIZE - 1)) === TILE.path, "old gate becomes path");
   ok(!run(city, { op: "pclear", cells: [z.park!.entrance] }).ok, "entrance cannot be removed");
-  ok(run(city, { op: "pbuild", kind: "entrance", cells: [parkIndex(20, PARK_SIZE - 1)] }).ok, "entrance back");
-  ok(run(city, { op: "pclear", cells: [parkIndex(20, 34)] }).ok, "path removed");
+  ok(run(city, { op: "pbuild", kind: "entrance", cells: [parkIndex(midX, PARK_SIZE - 1)] }).ok, "entrance back");
+  ok(run(city, { op: "pclear", cells: [parkIndex(midX, tipY)] }).ok, "path removed");
   ok(!summarize(z.park!, z.habitats).habitats.some((spot) => spot.tile === far), "cut path → habitat unreachable");
   ticks(city, 8);
   ok(z.visitors === 0, "no visitors without a way in");
@@ -591,10 +594,11 @@ function tileAtGrid(z: ReturnType<typeof zoo>, tile: number): number {
   const b = habitat(city, "wald");
   run(city, { op: "buy", cell: a, species: "zebra", origin: "breeder" });
   run(city, { op: "buy", cell: b, species: "monkey", origin: "breeder" });
-  run(city, { op: "pbuild", kind: "food", cells: [parkIndex(19, 38)] });
-  run(city, { op: "pbuild", kind: "drink", cells: [parkIndex(21, 38)] });
-  run(city, { op: "pbuild", kind: "bench", cells: [parkIndex(19, 32)] });
-  run(city, { op: "pbuild", kind: "souvenir", cells: [parkIndex(21, 32)] });
+  const m = PARK_SIZE >> 1;
+  run(city, { op: "pbuild", kind: "food", cells: [parkIndex(m - 1, PARK_SIZE - 2)] });
+  run(city, { op: "pbuild", kind: "drink", cells: [parkIndex(m + 1, PARK_SIZE - 2)] });
+  run(city, { op: "pbuild", kind: "bench", cells: [parkIndex(m - 1, 32)] });
+  run(city, { op: "pbuild", kind: "souvenir", cells: [parkIndex(m + 1, 32)] });
   const z = zoo(city);
   const walk = (seed: number) => {
     const crowd = new ParkCrowd(seed);
@@ -647,7 +651,7 @@ function tileAtGrid(z: ReturnType<typeof zoo>, tile: number): number {
   ok(parse({ op: "pbuild", kind: "path", cells: [1, 2, 3] })?.type === "zoo", "parse pbuild");
   ok(parse({ op: "pbuild", kind: "savanne", cells: [41] })?.type === "zoo", "parse habitat build");
   ok(parse({ op: "pbuild", kind: "casino", cells: [1] }) === null, "park kind whitelist");
-  ok(parse({ op: "pbuild", kind: "path", cells: [1600] }) === null, "tile range");
+  ok(parse({ op: "pbuild", kind: "path", cells: [PARK_SIZE * PARK_SIZE] }) === null, "tile range");
   ok(parse({ op: "pbuild", kind: "path", cells: [] }) === null, "cells required");
   ok(parse({ op: "pbuild", kind: "path", cells: Array.from({ length: 401 }, (_, k) => k) }) === null, "cell count limit");
   ok(parse({ op: "pclear", cells: [5] })?.type === "zoo", "parse pclear");

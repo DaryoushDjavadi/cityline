@@ -4,6 +4,7 @@
  * visitors stay on the same server-authoritative sim.
  */
 import { DEFAULT_RIDE_PRICE, rideRefs, type Coaster } from "./coaster.ts";
+import { pitbikeRideRef, type PitbikeTrack } from "./pitbike.ts";
 import {
   TILE,
   PARK_TILES,
@@ -225,9 +226,9 @@ export function flatRideRefs(flats: FlatRide[] | undefined): RideRef[] {
   });
 }
 
-/** All rides the park sim should know about (coasters + flats). */
-export function parkRides(zoo: { coasters?: Coaster[]; flats?: FlatRide[] } | null | undefined): RideRef[] {
-  return [...rideRefs(zoo?.coasters), ...flatRideRefs(zoo?.flats)];
+/** All rides the park sim should know about (coasters + flats + pitbike tracks). */
+export function parkRides(zoo: { coasters?: Coaster[]; flats?: FlatRide[]; pitbikes?: PitbikeTrack[] } | null | undefined): RideRef[] {
+  return [...rideRefs(zoo?.coasters), ...flatRideRefs(zoo?.flats), ...(zoo?.pitbikes?.map(pitbikeRideRef) ?? [])];
 }
 
 function queueGrid(park: ParkState, habitats: ParkHabitatRef[], rides: RideRef[], flat: FlatRide): Uint8Array {
