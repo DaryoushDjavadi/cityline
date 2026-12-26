@@ -7,6 +7,19 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.204.0",
+    at: "26. Dez 2026, 01:47 Uhr",
+    title: "Familien-Verzeichnis, Politik & Preis-Regler",
+    items: [
+      "Familien-Verzeichnis im Stadt-Dock: alle Bewohner nach Haushalten, Gesinnungs-Balken, Filter, Suche & Sprung zum Haus.",
+      "Neue Gebäude Supermarkt & Tankstelle mit 3D-Modellen und Preis-Reglern (Günstig / Normal / Teuer) im Inspector.",
+      "Politische Gesinnungen (Mitte, Rechts, Links, Öko): wenig Bildung, teure Lebensmittel & teurer Sprit treiben nach rechts.",
+      "Rathaus-Forderungen: bei hohem Unmut erscheinen konkrete Forderungen (z. B. Spritpreis senken, Schule bauen) mit Sprung-Button.",
+      "Erlebnispark-Fix: Fahrgeschäfte-/Achterbahnen-Tab öffnet wieder sauber (+ Selbst bauen, Vorgefertigt & Pitbike-Strecke).",
+      "Pitbike-Joystick: virtueller 2D-Thumbstick (Touch & Maus) für Lenken/Lehnen links/rechts sowie Vor-/Zurück-Lehnen (Wheelies, Preload & Air-Pitch).",
+    ],
+  },
+  {
     version: "0.203.0",
     at: "26. Dez 2026, 01:00 Uhr",
     title: "85-ccm-Pitbike, Backflips & größerer Park",

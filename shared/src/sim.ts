@@ -1,5 +1,6 @@
 import { FOOD_PER_WORKER, FOOD_STOCK_MAX, foodNeed, serviceInfo } from "./catalog.ts";
 import { houseHappiness } from "./people.ts";
+import { isRetailService, totalRetailIncome } from "./politics.ts";
 import { decayMarket, harborYield, hasActiveTierpark, hubIncome, isHub, logisticsPartner, settleShipments } from "./trade.ts";
 import { claimGoals } from "./goals.ts";
 import { applyBoost, cloneProgress, stepProgress } from "./progress.ts";
@@ -610,8 +611,9 @@ export function maintenanceCost(city: CityState): number {
   const fires = coverage(city, ServiceKind.Fire);
   let total = 0;
   for (let index = 0; index < city.services.length; index += 1) {
-    const info = serviceInfo(city.services[index]);
-    if (info) total += Math.round(info.upkeep * (cellBudget(city, index) / 100));
+    const svc = city.services[index];
+    const info = serviceInfo(svc);
+    if (info) total += Math.round(info.upkeep * (isRetailService(svc) ? 1 : cellBudget(city, index) / 100));
     const level = city.levels[index];
     if (level <= 0) continue;
     const zone = city.zones[index];
@@ -675,6 +677,7 @@ export function cityLedger(city: CityState): { income: number; upkeep: number } 
     if (!isHub(city, index)) continue;
     income += hubIncome(city, index);
   }
+  income += totalRetailIncome(city);
   for (let index = 0; index < city.levels.length; index += 1) {
     if (city.zones[index] !== Zone.Lumber || city.levels[index] <= 0) continue;
     const lumber = lumberStatus(city, index);

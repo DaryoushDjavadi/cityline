@@ -3674,11 +3674,21 @@ export class ParkView {
         return `<button type="button" class="pk-item${on ? " on" : ""}${poor ? " poor" : ""}" data-act="staff-act" data-kind="${role}" title="${title} ${euro.format(Math.round(ACT_INFO[role].upkeep * PER_DAY))} € Unterhalt pro Tag."><span>${toolIcon(kind)}</span><b>${nameOf(kind)}</b><small>${action?.label ?? ""}</small></button>`;
       }
       const isTrackRide = kind === "coaster" || kind === "rafting" || kind === "pitbike";
-      const blurb = kind === "rafting" ? "Wildwasser-Rinne mit runden Booten, Abfahrten, steilen Kurven und Spritz-Effekt (keine Loopings)." : kind === "coaster" ? COASTER_BLURB : isFlat(kind) ? FLAT_INFO[flatKindOf(kind)!].blurb : isHabitat(kind) ? HABITAT_INFO[kind].blurb : PARK_INFO[kind as ParkObject].blurb;
-      const needSteel = isTrackRide ? STATION_STEEL : 0;
+      const blurb = kind === "pitbike"
+        ? "85-ccm-Motocross-Strecke selbst bauen (Anlieger, Step-Up, Double, Tabletop, Whoops) & selbst fahren!"
+        : kind === "rafting"
+          ? "Wildwasser-Rinne mit runden Booten, Abfahrten, steilen Kurven und Spritz-Effekt (keine Loopings)."
+          : kind === "coaster"
+            ? COASTER_BLURB
+            : isFlat(kind)
+              ? FLAT_INFO[flatKindOf(kind)!].blurb
+              : isHabitat(kind)
+                ? HABITAT_INFO[kind].blurb
+                : PARK_INFO[kind as ParkObject].blurb;
+      const needSteel = kind === "coaster" || kind === "rafting" ? STATION_STEEL : 0;
       const noMoney = funds < cost;
       const noSteel = steel < needSteel;
-      const price = isTrackRide
+      const price = needSteel > 0
         ? `${euro.format(cost)} € · ${needSteel} Stahl`
         : `${euro.format(cost)} €${kind === "path" ? " / Feld" : ""}`;
       // Disabled tiles say why instead of only greying out.
@@ -3699,11 +3709,12 @@ export class ParkView {
       : "";
     // Info line: with a tool in hand a compact action bar (Drehen, breiter Weg, Abbrechen), otherwise the category blurb.
     const bp = bpOf(this.tool);
+    const pbBp = pbBpOf(this.tool);
     const building = this.tool !== null || this.movePick;
     let info: string;
     if (building) {
-      const name = this.movePick ? "Verschieben" : this.tool === "clear" ? "Abriss" : this.tool === "rotate" ? "Drehen" : bp ? bp.name : nameOf(this.tool as PkItem);
-      const rot = bp
+      const name = this.movePick ? "Verschieben" : this.tool === "clear" ? "Abriss" : this.tool === "rotate" ? "Drehen" : bp ? bp.name : pbBp ? pbBp.name : nameOf(this.tool as PkItem);
+      const rot = bp || pbBp
         ? `<button type="button" class="pk-act" data-act="rot" title="Vorlage drehen (R)">↻ <b>${DIR_NAMES[this.stationDir]}</b></button>`
         : this.rotatesTool()
           ? `<button type="button" class="pk-act" data-act="rot" title="Vor dem Bauen um 90° drehen (R). Ohne Drehen schaut es zum Weg.">↻ <b>${this.buildRot === null ? "zum Weg" : ROT_NAMES[this.buildRot]}</b></button>`
@@ -3714,7 +3725,7 @@ export class ParkView {
       const fpPlace = this.walk.active && this.tool && this.tool !== "rotate" && this.hover >= 0
         ? `<button type="button" class="pk-act pk-fp-place" data-act="fp-place" title="An der Vorschau platzieren"><b>Platzieren</b></button>`
         : "";
-      const infoIc = this.movePick ? "⇄" : this.tool === "rotate" ? "↻" : bp ? "▣" : toolIcon(this.tool as PkItem);
+      const infoIc = this.movePick ? "⇄" : this.tool === "rotate" ? "↻" : bp || pbBp ? "▣" : toolIcon(this.tool as PkItem);
       info = `<div class="pk-info pk-acting"><span class="pk-info-ic">${infoIc}</span><b class="pk-info-name">${name}</b>${rot}${wide}${fpPlace}<button type="button" class="pk-act pk-cancel" data-act="select" title="Baumodus beenden (Esc)">✕ <b>Beenden</b></button></div>`;
     } else {
       const title = isRecent ? "Zuletzt gebaut" : sub ? sub.label : tab.label;
@@ -3933,7 +3944,9 @@ export class ParkView {
     else if (tool === "path") text = `Weg: ziehen legt eine Strecke (${PARK_INFO.path.cost} € pro Feld${this.wide ? ", zwei Felder breit" : ""}). Besucher laufen nur auf Wegen.`;
     else if (tool === "entrance") text = "Eingang: ein Feld am Rand des Parks wählen.";
     else if (isHabitat(tool)) text = `${HABITAT_INFO[tool].name}: 5 × 5 Felder, direkt an einen Weg setzen. ${euro.format(HABITAT_COST[tool])} €.`;
-    else if (tool) text = `${PARK_INFO[tool as ParkObject].name}: ${PARK_INFO[tool as ParkObject].blurb}${ROTATABLE.includes(tool as ParkObject) ? (coarse ? " ↻ dreht." : " R dreht.") : ""} ${euro.format(PARK_INFO[tool as ParkObject].cost)} €.`;
+    else if (tool === "pitbike") text = `Pitbike-Strecke: Freies Grasfeld für das Start-Gate wählen, dann Anlieger, Step-Up, Double, Tabletop & Whoops ziehen. ${euro.format(PITBIKE_START_COST)} €.`;
+    else if (pbBpOf(tool)) { const pb = pbBpOf(tool)!; text = `${pb.name}: Fertige 85-ccm-Motocross-Strecke platzieren (${coarse ? "↻ dreht" : "R dreht"}). ${euro.format(pitbikeBlueprintCost(pb))} €.`; }
+    else if (tool && tool in PARK_INFO) text = `${PARK_INFO[tool as ParkObject].name}: ${PARK_INFO[tool as ParkObject].blurb}${ROTATABLE.includes(tool as ParkObject) ? (coarse ? " ↻ dreht." : " R dreht.") : ""} ${euro.format(PARK_INFO[tool as ParkObject].cost)} €.`;
     if (this.hint.textContent !== text) {
       this.hint.textContent = text;
       // The look-around hint fades after a few seconds; tool hints stay while the tool is active.

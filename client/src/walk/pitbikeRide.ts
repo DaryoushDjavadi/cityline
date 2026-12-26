@@ -52,6 +52,12 @@ export class PitbikeRide {
   private speed = 0;
   private steer = 0;
   private lean = 0;
+  /** Rider forward/backward weight: -1 = forward tuck / nose down, +1 = lean back / wheelie / nose up. */
+  private riderWeight = 0;
+  private airPitch = 0;
+  private joyX = 0;
+  private joyY = 0;
+  private joyPointerId: number | null = null;
   private comp = 0; // suspension compression
   private compVel = 0;
   private airborne = false;
@@ -287,8 +293,12 @@ export class PitbikeRide {
       this.triggerBackflip();
     }
 
-    const steerIn = (left ? 1 : 0) - (right ? 1 : 0);
+    const keySteer = (left ? 1 : 0) - (right ? 1 : 0);
+    const steerIn = Math.abs(this.joyX) > 0.04 ? -this.joyX : keySteer;
     this.steer += (steerIn - this.steer) * Math.min(1, dt * 11);
+    const keyWeight = (this.keys.has("KeyQ") ? 1 : 0) - (this.keys.has("KeyZ") ? 1 : 0);
+    const weightIn = Math.abs(this.joyY) > 0.04 ? this.joyY : keyWeight;
+    this.riderWeight += (weightIn - this.riderWeight) * Math.min(1, dt * 10);
 
     // 2. Snappy 85cc 2-stroke longitudinal physics
     const maxSpeed = 16.8; // ~60 km/h snappy 85cc pitbike feel
@@ -304,7 +314,9 @@ export class PitbikeRide {
         if (Math.abs(this.speed) < 0.08) this.speed = 0;
       }
       const turnFactor = Math.min(1, Math.abs(this.speed) / 3.2) * (this.speed >= 0 ? 1 : -1);
-      const turnRate = 2.65 - Math.min(0.95, Math.abs(this.speed) / 22);
+      // Leaning forward (riderWeight < 0) sharpens front-end turn-in; leaning back slightly widens arc for wheelies
+      const weightTurnMult = 1 - this.riderWeight * 0.16;
+      const turnRate = (2.65 - Math.min(0.95, Math.abs(this.speed) / 22)) * weightTurnMult;
       this.yaw += this.steer * turnRate * turnFactor * dt;
     } else {
       // Subtle air control
@@ -323,9 +335,11 @@ export class PitbikeRide {
 
     // Launch off ramps (Step-Up, Kicker, Tabletop, Whoops) or city hill crests!
     if (!this.airborne && g.launch > 0.25 && this.speed > 5.0) {
-      const preloadBonus = whipHeld ? 1.25 : 1.0;
+      const weightPop = this.riderWeight > 0.25 ? 1 + this.riderWeight * 0.28 : this.riderWeight < -0.35 ? 0.86 : 1.0;
+      const preloadBonus = (whipHeld ? 1.22 : 1.0) * weightPop;
       this.vy = Math.max(this.vy, (3.2 + this.speed * 0.28) * g.launch * preloadBonus);
       this.airborne = true;
+      this.airPitch = Math.max(-0.35, Math.min(0.55, -g.slopePitch + this.riderWeight * 0.22));
     }
 
     // Vertical gravity & landing
@@ -335,6 +349,14 @@ export class PitbikeRide {
       this.vy -= 13.8 * dt;
       this.y += this.vy * dt;
 
+      // Rider Weight / Pitch control in the air (MX vs. ATV style!)
+      if (!this.flipActive) {
+        this.airPitch = Math.max(-0.78, Math.min(0.85, this.airPitch - this.riderWeight * dt * 1.95));
+        // Pulling full back in big air can kick into a 360° Backflip!
+        if (this.riderWeight > 0.82 && this.vy > 2.2 && this.airTime > 0.14) {
+          this.triggerBackflip();
+        }
+      }
       // Air Whip mechanics: hold Whip + steer (or auto-whip right if no steer)
       if (whipHeld) {
         const dir = Math.abs(this.steer) > 0.15 ? Math.sign(this.steer) : 1;
@@ -398,6 +420,11 @@ export class PitbikeRide {
         }
         // Spawn landing dirt burst
         for (let k = 0; k < 6; k += 1) this.spawnDust(1.4);
+        if (this.airTime > 0.45 && Math.abs(this.airPitch + g.slopePitch) < 0.28 && this.flipsInAir === 0 && this.maxWhipInAir < 0.35) {
+          this.styleScore += 120;
+          this.showPopup("SAUBERE LANDUNG! +120");
+        }
+        this.airPitch = 0;
         this.airTime = 0;
         this.maxWhipInAir = 0;
         this.flipsInAir = 0;
@@ -408,6 +435,7 @@ export class PitbikeRide {
     } else {
       this.y = g.y;
       this.vy = 0;
+      this.airPitch += (0 - this.airPitch) * Math.min(1, dt * 12);
       this.whip += (0 - this.whip) * Math.min(1, dt * 12);
     }
 
@@ -424,9 +452,13 @@ export class PitbikeRide {
     this.bikeRig.root.visible = this.camMode === "3p";
     this.bikeRig.root.position.set(this.x, this.y - this.comp * 0.45, this.z);
     this.bikeRig.root.rotation.set(0, this.yaw, 0);
+    // Ground wheelie / forward tuck from riderWeight; airborne pitch from airPitch + flipAngle
+    const groundWeightPitch = this.riderWeight > 0
+      ? -this.riderWeight * (gas ? 0.34 : 0.18)
+      : -this.riderWeight * 0.14;
     const bodyPitch = this.airborne
-      ? (-this.vy * 0.065 - this.flipAngle)
-      : (-g.slopePitch + (gas ? -0.06 : brake ? 0.07 : 0));
+      ? (-this.vy * 0.048 + this.airPitch - this.flipAngle)
+      : (-g.slopePitch + groundWeightPitch + (gas ? -0.05 : brake ? 0.06 : 0));
     this.bikeRig.body.rotation.set(bodyPitch, this.whip, this.lean + this.whip * 0.34);
     this.bikeRig.bars.rotation.y = this.steer * 0.36 - this.whip * 0.62;
     this.bikeRig.frontWheel.rotation.x += this.speed * dt * 3.1;
@@ -612,8 +644,13 @@ export class PitbikeRide {
       '<div class="pb-popup" aria-live="polite"></div>' +
       '<div class="pb-keys">WASD / Pfeile · Leertaste Whip/Sprung · F Backflip · C Kamera · Esc Absteigen</div>' +
       '<div class="pb-ctrl-left">' +
-        '<button type="button" class="pb-pad" data-pb="left" aria-label="Links lenken">◀</button>' +
-        '<button type="button" class="pb-pad" data-pb="right" aria-label="Rechts lenken">▶</button>' +
+        '<div class="pb-joy-pad" data-pb-joy="1" role="slider" aria-label="Lenken &amp; Lehnen (Joystick)">' +
+          '<span class="pb-joy-hint pb-joy-up">VOR</span>' +
+          '<span class="pb-joy-hint pb-joy-dn">ZURÜCK</span>' +
+          '<span class="pb-joy-hint pb-joy-lt">L</span>' +
+          '<span class="pb-joy-hint pb-joy-rt">R</span>' +
+          '<div class="pb-joy-knob"></div>' +
+        '</div>' +
       '</div>' +
       '<div class="pb-ctrl-right">' +
         '<div class="pb-trick-row">' +
@@ -657,8 +694,51 @@ export class PitbikeRide {
       btn.addEventListener("pointercancel", off);
       btn.addEventListener("lostpointercapture", off);
     };
-    bindHold("left");
-    bindHold("right");
+    // Bind 2D Virtual Joystick (Touch & Mouse drag: X = steer/lean, Y = forward/back rider weight)
+    const joyPad = el.querySelector<HTMLElement>("[data-pb-joy]");
+    const joyKnob = el.querySelector<HTMLElement>(".pb-joy-knob");
+    if (joyPad && joyKnob) {
+      const updateJoy = (clientX: number, clientY: number) => {
+        const rect = joyPad.getBoundingClientRect();
+        const cx = rect.left + rect.width / 2;
+        const cy = rect.top + rect.height / 2;
+        const maxR = Math.max(24, rect.width * 0.36);
+        let dx = clientX - cx;
+        let dy = clientY - cy;
+        const dist = Math.hypot(dx, dy);
+        if (dist > maxR) {
+          dx = (dx / dist) * maxR;
+          dy = (dy / dist) * maxR;
+        }
+        this.joyX = Math.max(-1, Math.min(1, dx / maxR));
+        this.joyY = Math.max(-1, Math.min(1, dy / maxR));
+        joyKnob.style.transform = `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px)`;
+      };
+      const resetJoy = () => {
+        this.joyPointerId = null;
+        this.joyX = 0;
+        this.joyY = 0;
+        joyPad.classList.remove("on");
+        joyKnob.style.transform = "translate(0px, 0px)";
+      };
+      joyPad.addEventListener("pointerdown", (e: PointerEvent) => {
+        e.preventDefault();
+        this.joyPointerId = e.pointerId;
+        joyPad.setPointerCapture(e.pointerId);
+        joyPad.classList.add("on");
+        updateJoy(e.clientX, e.clientY);
+      });
+      joyPad.addEventListener("pointermove", (e: PointerEvent) => {
+        if (this.joyPointerId !== e.pointerId) return;
+        e.preventDefault();
+        updateJoy(e.clientX, e.clientY);
+      });
+      joyPad.addEventListener("pointerup", (e: PointerEvent) => {
+        if (this.joyPointerId === e.pointerId) resetJoy();
+      });
+      joyPad.addEventListener("pointercancel", resetJoy);
+      joyPad.addEventListener("lostpointercapture", resetJoy);
+    }
     bindHold("gas");
     bindHold("brake");
     bindHold("whip");

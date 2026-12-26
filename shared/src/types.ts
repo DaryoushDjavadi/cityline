@@ -57,6 +57,10 @@ export const ServiceKind = {
   Construction: 25,
   /** 0.191: The other five cells of the 3×2 Airport airfield lot (Airport cell is north-middle). */
   AirportPart: 26,
+  /** 0.204: Supermarkt mit einstellbarem Grundnahrungsmittel-Preis (budget: 50/100/150). */
+  Supermarket: 27,
+  /** 0.204: Tankstelle mit einstellbarem Spritpreis (budget: 50/100/150). */
+  GasStation: 28,
 } as const;
 
 export type ServiceId = (typeof ServiceKind)[keyof typeof ServiceKind];

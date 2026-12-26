@@ -27,6 +27,7 @@ import { sampleAudioScene } from "../audio/scene.ts";
 import { bindAudioControls } from "../ui/audioPanel.ts";
 import { CityLife } from "../ui/cityLife.ts";
 import { CityFeedbackBoard } from "../ui/cityFeedbackBoard.ts";
+import { FamilyDirectoryPanel } from "../ui/familyDirectory.ts";
 import { OrderBoardView } from "../ui/orderBoard.ts";
 import { ZooView } from "../ui/zooView.ts";
 import { WildlifeCard } from "../ui/wildlifeCard.ts";
@@ -57,6 +58,12 @@ import {
   speciesInfo,
   type WildAnimalState,
   COST,
+  PRICE_TIERS,
+  budgetForPriceTier,
+  cityPoliticsSummary,
+  retailBuildingIncome,
+  retailPriceTier,
+  retailServedHouseholds,
   LEVEL_COUNT,
   POWER_BIT,
   ServiceKind,
@@ -337,6 +344,8 @@ const HINTS: Partial<Record<ToolId, string>> = {
   airport: `Flughafen. ${COST.airport.toLocaleString("de-DE")} €. Schneller, teurer Handel. Logistik-Verbund mit einem Hafen in der Nähe.`,
   harbor: `Hafen direkt am Meer, auf Sand oder Land. ${COST.harbor.toLocaleString("de-DE")} €. Der Steg ragt ins Wasser. Straße, Strom und Wasser danach anschließen.`,
   wheel: `Riesenrad (Wahrzeichen) neben eine Straße. ${COST.wheel.toLocaleString("de-DE")} €. Macht die Nachbarschaft glücklich.`,
+  supermarket: `Supermarkt neben eine Straße. ${COST.supermarket.toLocaleString("de-DE")} €. Versorgt Haushalte; Lebensmittelpreis im Inspector einstellbar.`,
+  gasstation: `Tankstelle neben eine Straße. ${COST.gasStation.toLocaleString("de-DE")} €. Versorgt Pendler; Spritpreis im Inspector einstellbar.`,
   cityhall: `Rathaus (Wahrzeichen) neben eine Straße. ${COST.hall.toLocaleString("de-DE")} €. +6 % Einnahmen.`,
   tvtower: `Fernsehturm (Wahrzeichen) neben eine Straße. ${COST.tower.toLocaleString("de-DE")} €. Tourismus und Einnahmen.`,
   tierpark: `Erlebnispark neben eine Straße. ${COST.tierpark.toLocaleString("de-DE")} €. Eingangstor zum eigenen Park-Level: Gehege, Wege und Stände baust du darin.`,
@@ -355,6 +364,8 @@ const SERVICES: Partial<Record<ToolId, ServiceId>> = {
   parking: ServiceKind.Parking,
   logistics: ServiceKind.Logistics,
   construction: ServiceKind.Construction,
+  supermarket: ServiceKind.Supermarket,
+  gasstation: ServiceKind.GasStation,
   university: ServiceKind.University,
   airport: ServiceKind.Airport,
   harbor: ServiceKind.Harbor,
@@ -582,6 +593,16 @@ export class Game {
     onSelectTruck: (id) => this.showTruckById(id),
     onFollowTruck: (id) => this.toggleFollowTruck(id),
     onFocusDepot: (cell) => this.focusLogisticsDepot(cell),
+    onRetailPrice: (tier) => {
+      if (this.selected < 0) return;
+      this.setBudget(budgetForPriceTier(tier));
+    },
+    onOpenFamilyDirectory: () => {
+      this.focus = null;
+      this.hud.hideInspect();
+      this.familyDir.update(this.city);
+      this.familyDir.toggle(true);
+    },
     onStartPlaneFlight: (kind, airportCell) => this.startPlaneFlight(kind, airportCell),
     onEnterMine: (mineCell) => this.enterMine(mineCell),
     onSelectHarborBoat: (boatId) => {
@@ -621,6 +642,7 @@ export class Game {
   private lastSeenDeliveryId = 0;
   private life!: CityLife;
   private cityFb!: CityFeedbackBoard;
+  private familyDir!: FamilyDirectoryPanel;
   private orders!: OrderBoardView;
   private zooView!: ZooView;
   private wildlifeCard!: WildlifeCard;
@@ -869,6 +891,7 @@ export class Game {
       locks: (locks) => this.hud.setLockedTools(locks),
       opened: () => {
         this.cityFb?.toggle(false);
+        this.familyDir?.toggle(false);
         this.orders?.toggle(false);
         this.zooView?.hide();
         this.parkView?.hideGate();
@@ -877,6 +900,21 @@ export class Game {
         this.setRosterOpen(false);
         this.setChatOpen(false);
         this.setBriefOpen(false);
+        if (isCompactHud()) {
+          this.hud.setDemandOpen(false);
+          this.hud.setMenuOpen(false);
+        }
+      },
+    });
+    this.familyDir = new FamilyDirectoryPanel({
+      sound: (cue) => playSfx(cue),
+      focusCell: (cell) => this.focusLogisticsDepot(cell),
+      opened: () => {
+        this.focus = null;
+        this.hud.hideInspect();
+        this.cityFb?.toggle(false);
+        this.setRosterOpen(false);
+        this.setChatOpen(false);
         if (isCompactHud()) {
           this.hud.setDemandOpen(false);
           this.hud.setMenuOpen(false);
@@ -908,6 +946,7 @@ export class Game {
       opened: () => {
         this.life.toggle(false);
         this.cityFb?.toggle(false);
+        this.familyDir?.toggle(false);
         this.zooView?.hide();
         this.parkView?.hideGate();
         this.focus = null;
@@ -944,6 +983,7 @@ export class Game {
       opened: () => {
         this.life.toggle(false);
         this.cityFb?.toggle(false);
+        this.familyDir?.toggle(false);
         this.orders.toggle(false);
         this.focus = null;
         this.hud.hideInspect();
@@ -1105,6 +1145,10 @@ export class Game {
       onDefault: () => this.enterWalkDefault(),
       onCancel: () => this.cancelWalkStart(),
     });
+    document.querySelector("#open-families")?.addEventListener("click", () => {
+      this.familyDir.update(this.city);
+      this.familyDir.toggle();
+    });
     document.querySelector("#toggle-walk")?.addEventListener("click", () => {
       if (this.balloon.active) this.balloon.exit("orbit");
       if (this.plane.active) this.plane.exit("orbit");
@@ -1117,6 +1161,7 @@ export class Game {
       onParkPoliceCalls: (count) => {
         this.view.setParkPoliceCalls(count);
         this.cityFb.update(this.city, this.view.policeStatus());
+    this.familyDir.update(this.city);
       },
       command: (zoo) => this.applyLocal({ type: "zoo", zoo }),
       sound: (cue) => playSfx(cue),
@@ -1126,6 +1171,7 @@ export class Game {
         this.cancelWalkStart();
         this.life.toggle(false);
         this.cityFb.toggle(false);
+        this.familyDir.toggle(false);
         this.orders.toggle(false);
         this.zooView.hide();
     this.wildlifeCard?.hide();
@@ -2180,6 +2226,7 @@ export class Game {
   private walkEscape(): boolean {
     if (this.cityFb.isOpen) {
       this.cityFb.toggle(false);
+        this.familyDir.toggle(false);
       return true;
     }
     if (this.orders.isOpen()) {
@@ -2797,6 +2844,7 @@ export class Game {
       }
       if (this.cityFb.isOpen) {
         this.cityFb.toggle(false);
+        this.familyDir.toggle(false);
         return;
       }
       if (this.wildlifeCard.isOpen) {
@@ -3252,6 +3300,7 @@ export class Game {
     this.camera.focusNear(world.x, world.z);
     this.flash(target.label);
     if (isCompactHud()) this.cityFb.toggle(false);
+        this.familyDir.toggle(false);
   }
 
   /** 0.162: road cell whose only structure is a street lamp (lamps sit on the verge of road cells). */
@@ -4410,6 +4459,7 @@ export class Game {
     this.syncWildlifeUi();
     this.life.update(this.city, meta);
     this.cityFb.update(this.city, this.view.policeStatus());
+    this.familyDir.update(this.city);
     this.orders.update(this.city);
     this.zooView.update(this.city);
     this.parkView.update(this.city);
@@ -5237,6 +5287,7 @@ export class Game {
     if (open) {
       this.life.toggle(false);
       this.cityFb.toggle(false);
+        this.familyDir.toggle(false);
       this.orders.toggle(false);
       this.focus = null;
       this.hud.hideInspect();
@@ -6154,6 +6205,69 @@ export class Game {
     this.setRosterOpen(false);
     this.setChatOpen(false);
     this.shrinkCompactHud("inspect");
+    if (this.city.services[index] === ServiceKind.Supermarket || this.city.services[index] === ServiceKind.GasStation) {
+      const isMarket = this.city.services[index] === ServiceKind.Supermarket;
+      const tier = retailPriceTier(this.city, index);
+      const spec = PRICE_TIERS[tier];
+      const served = retailServedHouseholds(this.city, index);
+      const earn = retailBuildingIncome(this.city, index);
+      this.hud.showInspect({
+        kind: "field",
+        kicker: isMarket ? "Nahversorgung" : "Kraftstoff",
+        title: isMarket ? "Supermarkt" : "Tankstelle",
+        stats: [
+          { icon: "bolt", label: "Strom", value: powered ? "an" : "fehlt", tone: powered ? "good" : "bad" },
+          { icon: "drop", label: "Wasser", value: watered ? "an" : "fehlt", tone: watered ? "good" : "bad" },
+          { icon: "home", label: "Haushalte im Radius", value: String(served), tone: served > 0 ? "good" : undefined },
+          { icon: "work", label: "Einnahmen", value: `+${earn} € / Zyklus`, tone: "good" },
+          {
+            icon: isMarket ? "food" : "car",
+            label: isMarket ? "Lebensmittelpreis" : "Spritpreis",
+            value: `${spec.label} (${isMarket ? spec.foodPriceText : spec.fuelPriceText})`,
+            tone: tier === "expensive" ? "bad" : tier === "cheap" ? "good" : undefined,
+          },
+        ],
+        families: [],
+        hires: [],
+        retailPrice: { kind: isMarket ? "supermarket" : "gasstation", tier },
+        note: service?.blurb ?? null,
+        budget: null,
+        gift: null,
+        canRotate: canRotateCityCell(this.city, index),
+      });
+      return;
+    }
+    if (this.city.services[index] === ServiceKind.CityHall) {
+      const pol = cityPoliticsSummary(this.city);
+      this.hud.showInspect({
+        kind: "field",
+        kicker: "Wahrzeichen · Stadtverwaltung",
+        title: "Rathaus",
+        stats: [
+          { icon: "bolt", label: "Strom", value: powered ? "an" : "fehlt", tone: powered ? "good" : "bad" },
+          { icon: "drop", label: "Wasser", value: watered ? "an" : "fehlt", tone: watered ? "good" : "bad" },
+          { icon: "people", label: "Einwohner", value: `${pol.totalResidents} (${pol.totalFamilies} Familien)` },
+          {
+            icon: "work",
+            label: "Forderungen",
+            value: pol.demands.length > 0 ? `${pol.demands.length} offen` : "Keine",
+            tone: pol.demands.length > 0 ? "bad" : "good",
+          },
+        ],
+        families: [],
+        hires: [],
+        cityPolitics: {
+          totalResidents: pol.totalResidents,
+          percents: pol.percents,
+          demands: pol.demands,
+        },
+        note: service?.blurb ?? null,
+        budget: cellBudget(this.city, index),
+        gift: null,
+        canRotate: canRotateCityCell(this.city, index),
+      });
+      return;
+    }
     if (this.city.services[index] === ServiceKind.Logistics) {
       const st = depotStatus(this.city, index);
       this.setRosterOpen(false);
@@ -8304,6 +8418,8 @@ export class Game {
     if (!result.ok && !quiet) this.flash(REASONS[result.reason ?? "rejected"] ?? "Das geht so nicht.");
     else if (darkLamp) this.flash("Laterne steht, bleibt aber dunkel: Ihr fehlt Strom. Neben ein versorgtes Haus oder an eine Stromleitung stellen.");
     else if (result.ok && command.type === "service" && command.kind === ServiceKind.Logistics) this.flash("Spedition gebaut! Tippe sie an und stelle Fahrer ein, damit LKWs losfahren.");
+    else if (result.ok && command.type === "service" && command.kind === ServiceKind.Supermarket) this.flash("Supermarkt gebaut! Tippe ihn an, um den Lebensmittelpreis einzustellen.");
+    else if (result.ok && command.type === "service" && command.kind === ServiceKind.GasStation) this.flash("Tankstelle gebaut! Tippe sie an, um den Spritpreis einzustellen.");
     else if (result.ok && command.type === "service" && command.kind === ServiceKind.Construction) this.flash("Baufirma gebaut! Tippe sie an und stell Bauarbeiter ein für Haus-Upgrades.");
     else if (result.ok && command.type === "houseUpgrade") this.flash(`${HOUSE_UPGRADES[command.upgrade].name} wird gebaut — Bauarbeiter sind vor Ort!`);
     return result;

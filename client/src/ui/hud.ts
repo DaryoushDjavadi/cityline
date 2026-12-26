@@ -20,7 +20,14 @@ import {
   type LevelStatus,
   type MapGenOptions,
   type SimMeta,
+  LEANING_INFO,
+  POLITICAL_LEANING_ORDER,
+  PRICE_TIERS,
+  PRICE_TIER_ORDER,
+  type CityDemandItem,
   type HouseUpgradeId,
+  type PoliticalLeaning,
+  type PriceTier,
   ROOM_MAX_PLAYERS,
 } from "../../../shared/src/index.ts";
 import { playSfx } from "../audio/sfx.ts";
@@ -81,6 +88,8 @@ export type ToolId =
   | "parking"
   | "logistics"
   | "construction"
+  | "supermarket"
+  | "gasstation"
   | "bulldoze";
 
 export interface RoomCard {
@@ -257,6 +266,17 @@ export interface InspectTrade {
   profit?: string;
 }
 
+export interface InspectRetailPrice {
+  kind: "supermarket" | "gasstation";
+  tier: PriceTier;
+}
+
+export interface InspectCityPolitics {
+  totalResidents: number;
+  percents: Record<PoliticalLeaning, number>;
+  demands: CityDemandItem[];
+}
+
 export interface InspectView {
   kind: InspectKind;
   kicker: string;
@@ -277,6 +297,10 @@ export interface InspectView {
   mineEnter?: { cell: number; summary: string; workers: number } | null;
   /** 0.188: Discovery hint & quick-select for research boats on Hafen cells. */
   harborSea?: { cell: number; boats: number; firstBoatId: number } | null;
+  /** 0.204: Retail price control for Supermarkt & Tankstelle. */
+  retailPrice?: InspectRetailPrice | null;
+  /** 0.204: Political distribution & Rathaus demands. */
+  cityPolitics?: InspectCityPolitics | null;
   note: string | null;
   budget: number | null;
   gift: string | null;
@@ -322,6 +346,8 @@ export interface HudControls {
   onStartPlaneFlight?: (kind: PlaneKind, airportCell: number) => void;
   onEnterMine?: (mineCell: number) => void;
   onSelectHarborBoat?: (boatId: number) => void;
+  onRetailPrice?: (tier: PriceTier) => void;
+  onOpenFamilyDirectory?: () => void;
   onCloseInspect: () => void;
   onStartLevel: (id: number) => void;
   onStartLevelCoop: (id: number) => void;
@@ -2077,6 +2103,8 @@ export function createHud(events: HudControls): Hud {
         airportFlight: view.airportFlight ?? null,
         mineEnter: view.mineEnter ?? null,
         harborSea: view.harborSea ?? null,
+        retailPrice: view.retailPrice ?? null,
+        cityPolitics: view.cityPolitics ?? null,
       });
       if (sigCache.logi !== logiSig) {
         sigCache.logi = logiSig;
@@ -2138,6 +2166,18 @@ export function createHud(events: HudControls): Hud {
           const hs = view.harborSea;
           logiNodes.push(
             harborSeaPanel(hs.boats, hs.firstBoatId, (id) => events.onSelectHarborBoat?.(id)),
+          );
+        }
+        if (view.retailPrice) {
+          logiNodes.push(retailPricePanel(view.retailPrice, (tier) => events.onRetailPrice?.(tier)));
+        }
+        if (view.cityPolitics) {
+          logiNodes.push(
+            cityPoliticsPanel(
+              view.cityPolitics,
+              (cell) => events.onFocusCell?.(cell),
+              () => events.onOpenFamilyDirectory?.(),
+            ),
           );
         }
         logiHost.hidden = logiNodes.length === 0;
@@ -3282,6 +3322,140 @@ function mineEnterPanel(summary: string, workers: number, onEnter: () => void): 
   btn.textContent = "In die Mine";
   btn.addEventListener("click", onEnter);
   wrap.append(btn);
+  return wrap;
+}
+
+function retailPricePanel(
+  info: InspectRetailPrice,
+  onPick: (tier: PriceTier) => void,
+): HTMLElement {
+  const wrap = document.createElement("section");
+  wrap.className = "insp-retail-panel";
+  const title = document.createElement("div");
+  title.className = "insp-retail-title";
+  title.textContent = info.kind === "supermarket" ? "Lebensmittelpreis (Grundnahrungsmittel)" : "Spritpreis (Kraftstoff)";
+  wrap.append(title);
+
+  const row = document.createElement("div");
+  row.className = "insp-price-btns";
+  for (const tier of PRICE_TIER_ORDER) {
+    const spec = PRICE_TIERS[tier];
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = `insp-price-btn ${tier}${info.tier === tier ? " active" : ""}`;
+    btn.dataset.priceTier = tier;
+    btn.setAttribute("aria-pressed", String(info.tier === tier));
+    const lbl = document.createElement("strong");
+    lbl.textContent = spec.label;
+    const price = document.createElement("span");
+    price.textContent = info.kind === "supermarket" ? spec.foodPriceText : spec.fuelPriceText;
+    btn.append(lbl, price);
+    btn.addEventListener("click", () => onPick(tier));
+    row.append(btn);
+  }
+  wrap.append(row);
+
+  const hint = document.createElement("p");
+  hint.className = "insp-retail-hint";
+  const activeSpec = PRICE_TIERS[info.tier];
+  hint.textContent = info.kind === "supermarket" ? activeSpec.foodHint : activeSpec.fuelHint;
+  wrap.append(hint);
+  return wrap;
+}
+
+function cityPoliticsPanel(
+  info: InspectCityPolitics,
+  onFocusCell: (cell: number) => void,
+  onOpenDirectory: () => void,
+): HTMLElement {
+  const wrap = document.createElement("section");
+  wrap.className = "insp-politics-panel";
+  const title = document.createElement("div");
+  title.className = "insp-retail-title";
+  title.textContent = "Stadt-Stimmung & Rathaus-Forderungen";
+  wrap.append(title);
+
+  const bar = document.createElement("div");
+  bar.className = "fd-bar-track";
+  if (info.totalResidents > 0) {
+    for (const l of POLITICAL_LEANING_ORDER) {
+      const pct = info.percents[l];
+      if (pct <= 0) continue;
+      const seg = document.createElement("span");
+      seg.className = "fd-bar-seg";
+      seg.style.width = `${pct}%`;
+      seg.style.background = LEANING_INFO[l].color;
+      seg.title = `${LEANING_INFO[l].label}: ${pct}%`;
+      bar.append(seg);
+    }
+  } else {
+    const empty = document.createElement("span");
+    empty.className = "fd-bar-empty";
+    empty.textContent = "Noch keine Einwohner";
+    bar.append(empty);
+  }
+  wrap.append(bar);
+
+  const leg = document.createElement("div");
+  leg.className = "fd-legend";
+  for (const l of POLITICAL_LEANING_ORDER) {
+    const item = document.createElement("span");
+    item.className = "fd-leg-item";
+    const dot = document.createElement("i");
+    dot.className = "fd-dot";
+    dot.style.background = LEANING_INFO[l].color;
+    const b = document.createElement("b");
+    b.textContent = LEANING_INFO[l].label;
+    const txt = document.createElement("span");
+    txt.textContent = `${info.percents[l]}%`;
+    item.append(dot, b, txt);
+    leg.append(item);
+  }
+  wrap.append(leg);
+
+  if (info.demands.length > 0) {
+    const boxEl = document.createElement("div");
+    boxEl.className = "fd-demands";
+    const head = document.createElement("div");
+    head.className = "fd-demands-head";
+    head.textContent = `Aktive Forderungen (${info.demands.length})`;
+    boxEl.append(head);
+    for (const d of info.demands) {
+      const row = document.createElement("div");
+      row.className = `fd-demand-row ${d.severity}`;
+      const copy = document.createElement("div");
+      copy.className = "fd-demand-copy";
+      const strong = document.createElement("strong");
+      strong.textContent = d.title;
+      const span = document.createElement("span");
+      span.textContent = d.detail;
+      copy.append(strong, span);
+      row.append(copy);
+      if (d.targetCell !== null) {
+        const jump = document.createElement("button");
+        jump.type = "button";
+        jump.className = "fd-jump-btn";
+        jump.textContent = "Zeigen";
+        const cell = d.targetCell;
+        jump.addEventListener("click", () => onFocusCell(cell));
+        row.append(jump);
+      }
+      boxEl.append(row);
+    }
+    wrap.append(boxEl);
+  } else {
+    const calm = document.createElement("p");
+    calm.className = "insp-retail-hint";
+    calm.textContent = "Aktuell liegen keine dringenden Protest-Forderungen am Rathaus vor.";
+    wrap.append(calm);
+  }
+
+  const openBtn = document.createElement("button");
+  openBtn.type = "button";
+  openBtn.className = "insp-politics-open";
+  openBtn.textContent = "Bewohner- & Familien-Verzeichnis öffnen";
+  openBtn.addEventListener("click", onOpenDirectory);
+  wrap.append(openBtn);
   return wrap;
 }
 

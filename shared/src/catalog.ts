@@ -192,6 +192,22 @@ export const SERVICES: Record<number, ServiceInfo> = {
     radius: 0,
     blurb: "Stelle bis zu 4 Fahrer ein. Jeder Fahrer schickt einen LKW über dein Straßennetz: Holz, Stahl, Lebensmittel und Waren rollen direkt zu Fabriken, Gewerbe, Park und Hafen (+18 % Lieferbonus & Erlös).",
   },
+  [ServiceKind.Supermarket]: {
+    kind: ServiceKind.Supermarket,
+    name: "Supermarkt",
+    cost: COST.supermarket,
+    upkeep: 8,
+    radius: 10,
+    blurb: "Versorgt Haushalte im Umkreis mit Grundnahrungsmitteln. Im Inspector stellst du den Lebensmittelpreis ein (Günstig / Normal / Teuer).",
+  },
+  [ServiceKind.GasStation]: {
+    kind: ServiceKind.GasStation,
+    name: "Tankstelle",
+    cost: COST.gasStation,
+    upkeep: 7,
+    radius: 11,
+    blurb: "Versorgt Pendler & Straßenverkehr. Im Inspector stellst du den Spritpreis ein (Günstig / Normal / Teuer).",
+  },
   [ServiceKind.Tourism]: {
     kind: ServiceKind.Tourism,
     name: "Tourismuszentrum",

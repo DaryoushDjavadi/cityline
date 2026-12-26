@@ -24,6 +24,36 @@ export const CHECKLIST_STORAGE_KEY = "cityline-test-checklist-v1";
 
 export const CHECKLIST_FEATURES: ChecklistFeature[] = [
   {
+    id: "park-rides-tab-fix-0204",
+    version: "0.204",
+    title: "Park-Baumenü: Achterbahnen/Fahrgeschäfte-Tab",
+    desc: "Klick auf Fahrgeschäfte öffnet sofort + Selbst bauen (Achterbahn, Rafting, Pitbike-Strecke), Vorgefertigt & Flatrides ohne Fehler.",
+  },
+  {
+    id: "pitbike-joystick-0204",
+    version: "0.204",
+    title: "Pitbike Virtueller Joystick (Lenken & Lehnen)",
+    desc: "2D-Thumbstick links für Links/Rechts-Lenken & Vor/Zurück-Lehnen (Wheelie, Rampen-Preload, Mid-Air-Pitch & Backflip) auf Handy & PC.",
+  },
+  {
+    id: "family-directory-0204",
+    version: "0.204",
+    title: "Bewohner- & Familien-Verzeichnis im Stadt-Dock",
+    desc: "Button „Familien“ öffnet alle Bewohner nach Familien gruppiert mit Portraits, Stimmungs-Balken, Filter, Suche & „Zum Haus“-Sprung.",
+  },
+  {
+    id: "supermarket-gasstation-0204",
+    version: "0.204",
+    title: "Supermarkt & Tankstelle mit Preis-Reglern",
+    desc: "Beide Gebäude im Baumenü baubar; im Inspector Lebensmittel- bzw. Spritpreis auf Günstig / Normal / Teuer umschaltbar.",
+  },
+  {
+    id: "politics-demands-0204",
+    version: "0.204",
+    title: "Politische Gesinnungen & Rathaus-Forderungen",
+    desc: "Wenig Bildung, teure Grundnahrungsmittel & teurer Sprit verschieben Bewohner nach Rechts und lösen konkrete Rathaus-Forderungen aus.",
+  },
+  {
     id: "expressive-avatars-0202",
     version: "0.202",
     title: "Ausdrucksstarke Charaktere & Portraits",
