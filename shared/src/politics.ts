@@ -198,7 +198,7 @@ interface RetailCell {
   tier: PriceTier;
 }
 
-function collectRetailCells(city: CityState): { supermarkets: RetailCell[]; gasStations: RetailCell[] } {
+export function collectRetailCells(city: CityState): { supermarkets: RetailCell[]; gasStations: RetailCell[] } {
   const supermarkets: RetailCell[] = [];
   const gasStations: RetailCell[] = [];
   for (let i = 0; i < city.services.length; i += 1) {
@@ -247,8 +247,8 @@ function effectivePriceForHome(
 }
 
 /** Mood delta for a residential cell caused by Supermarket & GasStation pricing. */
-export function retailMoodDelta(city: CityState, home: number): number {
-  const { supermarkets, gasStations } = collectRetailCells(city);
+export function retailMoodDelta(city: CityState, home: number, retail = collectRetailCells(city)): number {
+  const { supermarkets, gasStations } = retail;
   let delta = 0;
   const foodRadius = serviceInfo(ServiceKind.Supermarket)?.radius ?? 10;
   const fuelRadius = serviceInfo(ServiceKind.GasStation)?.radius ?? 11;
@@ -469,7 +469,7 @@ export function cityPoliticsSummary(city: CityState): CityPoliticsSummary {
     if (households.length === 0) continue;
 
     const { x, y } = cellCoords(city, home);
-    const mood = houseHappiness(city, home);
+    const mood = houseHappiness(city, home, { supermarkets, gasStations });
     const hasSchool = serviceNearby(city, home, ServiceKind.School);
     const hasUni = serviceNearby(city, home, ServiceKind.University);
     const hasPark = serviceNearby(city, home, ServiceKind.Park);

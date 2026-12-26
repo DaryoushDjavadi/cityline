@@ -15,6 +15,7 @@ import { stepZoo, zooMood } from "./zoo.ts";
 import { stepSea } from "./sea.ts";
 import { ServiceKind, Zone, type ApplyResult, type CityState } from "./types.ts";
 import { FIRST_EVENT_DELAY, ensureProgress, type ChallengeKind, type CityEffect, type CityProgress, type DailyChallenge, type EventId } from "./progressState.ts";
+import { collectRetailCells } from "./politics.ts";
 
 export * from "./progressState.ts";
 
@@ -215,6 +216,7 @@ export function cityMetrics(city: CityState): CityMetrics {
     harbor: false, airport: false, farm: false, park: false, beachHomes: 0, lit: 0,
   };
   let moodSum = 0;
+  const retail = collectRetailCells(city);
   for (let index = 0; index < city.levels.length; index += 1) {
     const service = city.services[index];
     if (service === ServiceKind.Park) m.parks += 1;
@@ -230,7 +232,7 @@ export function cityMetrics(city: CityState): CityMetrics {
     if (zone !== Zone.Residential) continue;
     m.homes += 1;
     m.population += level * 12;
-    const mood = houseHappiness(city, index);
+    const mood = houseHappiness(city, index, retail);
     moodSum += mood.score;
     if (mood.score >= HAPPY_SMILE) m.happy += 1;
     if (mood.beach || nearBeach(city, index)) m.beachHomes += 1;

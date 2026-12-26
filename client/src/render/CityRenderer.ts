@@ -6758,7 +6758,12 @@ uniform float uRoadDeckSplit;`)
     }
   }
 
+  /** Während eines Terrain-Pinselstrichs: Objekte nicht bei jedem Schritt neu aufbauen. */
+  holdTerrainObjects = false;
+  private builtTerrainRev = 0;
+
   private staticSignature(city: CityState, overlays: Overlays): string {
+    if (!this.holdTerrainObjects) this.builtTerrainRev = city.terrainDeltas?.rev ?? 0;
     let hash = 2166136261;
     const layers = [city.roads, city.zones, city.levels, city.utility, city.services, city.lines, city.pipes, city.skills, city.terrain];
     for (const layer of layers) {
@@ -6780,7 +6785,7 @@ uniform float uRoadDeckSplit;`)
         rotSig = rotKeys.map((k) => `${k}:${rotMap[Number(k)]}`).join(",");
       }
     }
-    return `${hash >>> 0}:${posts}:${overlays.zones ? 1 : 0}${overlays.power ? 1 : 0}${overlays.water ? 1 : 0}${overlays.mood ? 1 : 0}${overlays.services ? 1 : 0}${overlays.logistics ? 1 : 0}${overlays.contour ? 1 : 0}:${this.nightLit ? 1 : 0}:${this.decorations ? 1 : 0}:${this.quality.level}:${city.width}:${conSig}:${rotSig}:td${city.terrainDeltas?.rev ?? 0}`;
+    return `${hash >>> 0}:${posts}:${overlays.zones ? 1 : 0}${overlays.power ? 1 : 0}${overlays.water ? 1 : 0}${overlays.mood ? 1 : 0}${overlays.services ? 1 : 0}${overlays.logistics ? 1 : 0}${overlays.contour ? 1 : 0}:${this.nightLit ? 1 : 0}:${this.decorations ? 1 : 0}:${this.quality.level}:${city.width}:${conSig}:${rotSig}:td${this.builtTerrainRev}`;
   }
 
   private birthScale(index: number): number {
