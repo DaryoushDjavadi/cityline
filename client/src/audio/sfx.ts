@@ -46,6 +46,13 @@ export interface ExcavatorAudio {
   hydraulic: number;
 }
 
+/** 0.206: wakeboard towboat outboard hum + dynamic water carving/spray swoosh. */
+export interface WakeboardAudio {
+  speed: number;
+  carve: number;
+  airborne: boolean;
+}
+
 export interface PitbikeAudio {
   throttle: number;
   speed: number;
@@ -85,6 +92,7 @@ interface EngineApi {
   plane: (sample: PlaneAudio | null) => void;
   pitbike: (sample: PitbikeAudio | null) => void;
   excavator: (sample: ExcavatorAudio | null) => void;
+  wakeboard: (sample: WakeboardAudio | null) => void;
   mode: (mode: AudioMode) => void;
   apply: (settings: AudioSettings) => void;
   cue: (cue: Cue) => void;
@@ -158,6 +166,11 @@ export function updatePitbikeAudio(sample: PitbikeAudio | null): void {
 export function updateExcavatorAudio(sample: ExcavatorAudio | null): void {
   if (!engine) return;
   engine.excavator(sample);
+}
+
+export function updateWakeboardAudio(sample: WakeboardAudio | null): void {
+  if (!engine) return;
+  engine.wakeboard(sample);
 }
 
 export function updatePlaneAudio(sample: PlaneAudio | null): void {

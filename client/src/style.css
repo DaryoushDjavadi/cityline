@@ -6814,3 +6814,273 @@ body.excavator-mode .quest-nudge {
   .excavator-hud .ex-pad-btn { width: 42px; height: 42px; font-size: 16px; }
   .excavator-hud .ex-act-btn { min-width: 72px; height: 42px; padding: 0 9px; font-size: 11px; }
 }
+
+/* 0.206: Wakeboarden am Hafen (Parkschild HUD & Harbor Inspector Action) */
+.insp-harbor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.insp-harbor-wake {
+  background: var(--cl-red, #e2452b);
+  color: var(--cl-paper, #f3e9d2);
+  border: 2px solid var(--cl-edge, #07100d);
+  box-shadow: 0 3px 0 var(--cl-edge, #07100d);
+  font-family: var(--cl-sign, "Bungee", sans-serif);
+  font-size: 12px;
+  letter-spacing: 0.03em;
+  padding: 8px 13px;
+  border-radius: var(--cl-r, 6px);
+  cursor: pointer;
+}
+.insp-harbor-wake:hover {
+  filter: brightness(1.07);
+}
+.insp-harbor-wake:active {
+  transform: translateY(1px);
+}
+
+body.wakeboard-mode #topbar,
+body.wakeboard-mode #rail,
+body.wakeboard-mode #dock,
+body.wakeboard-mode #demand,
+body.wakeboard-mode #zoom-rail,
+body.wakeboard-mode #timebar,
+body.wakeboard-mode #time-bar,
+body.wakeboard-mode .time-bar,
+body.wakeboard-mode #overlay-legend,
+body.wakeboard-mode #inspector,
+body.wakeboard-mode #city-fb,
+body.wakeboard-mode #tf-brush-bar,
+body.wakeboard-mode #net-banner,
+body.wakeboard-mode #status,
+body.wakeboard-mode #hint,
+body.wakeboard-mode #toast,
+body.wakeboard-mode .toast,
+body.wakeboard-mode .quest-nudge,
+body.wakeboard-mode .sea-panel,
+body.wakeboard-mode .inspect-sheet {
+  display: none !important;
+}
+
+.wakeboard-hud {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 62;
+  font-family: var(--cl-text, "Barlow Semi Condensed", sans-serif);
+  user-select: none;
+  -webkit-user-select: none;
+}
+.wakeboard-hud .wb-top {
+  position: fixed;
+  top: max(12px, env(safe-area-inset-top, 12px));
+  left: 14px;
+  right: 14px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+.wakeboard-hud .wb-badge,
+.wakeboard-hud .wb-actions {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--cl-ink, #10201b);
+  border: 2px solid var(--cl-line, #33503f);
+  border-radius: var(--cl-r, 6px);
+  padding: 6px 10px;
+  box-shadow: 0 3px 0 var(--cl-edge, #07100d);
+  color: var(--cl-paper, #f3e9d2);
+}
+.wakeboard-hud .wb-title {
+  font-family: var(--cl-sign, "Bungee", sans-serif);
+  font-size: 12px;
+  letter-spacing: 0.05em;
+  color: var(--cl-gold, #f2b33d);
+}
+.wakeboard-hud .wb-stat {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--cl-paper, #f3e9d2);
+}
+.wakeboard-hud .wb-score {
+  color: var(--cl-gold, #f2b33d);
+}
+.wakeboard-hud .wb-chip {
+  font-family: var(--cl-sign, "Bungee", sans-serif);
+  font-size: 10px;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: var(--cl-ink-3, #21392f);
+  border: 1px solid var(--cl-line, #33503f);
+  color: var(--cl-paper-2, #d9ccb0);
+}
+.wakeboard-hud .wb-chip.air {
+  background: var(--cl-gold, #f2b33d);
+  color: var(--cl-ink, #10201b);
+  border-color: var(--cl-edge, #07100d);
+}
+.wakeboard-hud .wb-btn {
+  background: var(--cl-ink-3, #21392f);
+  color: var(--cl-paper, #f3e9d2);
+  border: 2px solid var(--cl-line, #33503f);
+  border-radius: var(--cl-r, 6px);
+  padding: 6px 11px;
+  font-family: var(--cl-text, "Barlow Semi Condensed", sans-serif);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 2px 0 var(--cl-edge, #07100d);
+}
+.wakeboard-hud .wb-btn-exit {
+  background: var(--cl-red, #e2452b);
+  border-color: var(--cl-red-deep, #9c2a17);
+  color: var(--cl-paper, #f3e9d2);
+}
+.wakeboard-hud .wb-callout {
+  position: fixed;
+  top: max(68px, calc(env(safe-area-inset-top, 12px) + 56px));
+  left: 50%;
+  transform: translateX(-50%) translateY(-6px);
+  background: var(--cl-ink, #10201b);
+  border: 2px solid var(--cl-gold, #f2b33d);
+  color: var(--cl-paper, #f3e9d2);
+  font-family: var(--cl-sign, "Bungee", sans-serif);
+  font-size: 13px;
+  letter-spacing: 0.04em;
+  padding: 6px 14px;
+  border-radius: var(--cl-r, 6px);
+  box-shadow: 0 3px 0 var(--cl-edge, #07100d);
+  opacity: 0;
+  transition: opacity 150ms ease, transform 150ms ease;
+  white-space: nowrap;
+  max-width: 92vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wakeboard-hud .wb-callout.show {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+.wakeboard-hud .wb-bottom {
+  position: fixed;
+  left: 16px;
+  right: 16px;
+  bottom: max(16px, env(safe-area-inset-bottom, 16px));
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 12px;
+  pointer-events: none;
+}
+.wakeboard-hud .wb-stick-wrap {
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+.wakeboard-hud .wb-stick-base {
+  position: relative;
+  width: 118px;
+  height: 118px;
+  border-radius: 50%;
+  background: var(--cl-ink, #10201b);
+  border: 3px solid var(--cl-line, #33503f);
+  box-shadow: 0 4px 0 var(--cl-edge, #07100d);
+  touch-action: none;
+  cursor: grab;
+}
+.wakeboard-hud .wb-stick-lbl {
+  position: absolute;
+  font-family: var(--cl-sign, "Bungee", sans-serif);
+  font-size: 9px;
+  color: var(--cl-muted, #9fb1a4);
+  pointer-events: none;
+}
+.wakeboard-hud .wb-lbl-l { left: 8px; top: 50%; transform: translateY(-50%); }
+.wakeboard-hud .wb-lbl-r { right: 8px; top: 50%; transform: translateY(-50%); }
+.wakeboard-hud .wb-lbl-u { top: 6px; left: 50%; transform: translateX(-50%); }
+.wakeboard-hud .wb-lbl-d { bottom: 6px; left: 50%; transform: translateX(-50%); }
+.wakeboard-hud .wb-stick-knob {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  background: var(--cl-gold, #f2b33d);
+  border: 3px solid var(--cl-ink, #10201b);
+  box-shadow: 0 3px 0 var(--cl-edge, #07100d);
+  pointer-events: none;
+}
+.wakeboard-hud .wb-hint {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--cl-paper, #f3e9d2);
+  background: var(--cl-ink, #10201b);
+  border: 1px solid var(--cl-line, #33503f);
+  padding: 3px 8px;
+  border-radius: 4px;
+}
+.wakeboard-hud .wb-trick-pad {
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+.wakeboard-hud .wb-trick-row {
+  display: flex;
+  gap: 6px;
+}
+.wakeboard-hud .wb-trick-btn {
+  min-width: 66px;
+  height: 44px;
+  padding: 0 11px;
+  border-radius: var(--cl-r, 6px);
+  background: var(--cl-ink, #10201b);
+  color: var(--cl-paper, #f3e9d2);
+  border: 2px solid var(--cl-line, #33503f);
+  box-shadow: 0 3px 0 var(--cl-edge, #07100d);
+  font-family: var(--cl-sign, "Bungee", sans-serif);
+  font-size: 11px;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+  touch-action: none;
+}
+.wakeboard-hud .wb-jump-btn {
+  min-width: 116px;
+  background: var(--cl-gold, #f2b33d);
+  color: var(--cl-ink, #10201b);
+  border-color: var(--cl-gold-deep, #a9741a);
+}
+.wakeboard-hud .wb-flip-btn {
+  background: var(--cl-red, #e2452b);
+  color: var(--cl-paper, #f3e9d2);
+  border-color: var(--cl-red-deep, #9c2a17);
+}
+.wakeboard-hud .wb-trick-btn:active {
+  transform: translateY(1px);
+}
+@media (max-width: 520px) {
+  .wakeboard-hud .wb-top { left: 8px; right: 8px; gap: 6px; }
+  .wakeboard-hud .wb-badge, .wakeboard-hud .wb-actions { padding: 4px 7px; gap: 5px; }
+  .wakeboard-hud .wb-title { font-size: 10px; }
+  .wakeboard-hud .wb-stat { font-size: 11px; }
+  .wakeboard-hud .wb-chip { display: none; }
+  .wakeboard-hud .wb-btn { padding: 5px 8px; font-size: 11px; }
+  .wakeboard-hud .wb-callout { font-size: 11px; padding: 5px 10px; top: max(58px, calc(env(safe-area-inset-top, 10px) + 48px)); }
+  .wakeboard-hud .wb-bottom { left: 10px; right: 10px; bottom: max(12px, env(safe-area-inset-bottom, 12px)); }
+  .wakeboard-hud .wb-hint { display: none; }
+  .wakeboard-hud .wb-stick-base { width: 98px; height: 98px; }
+  .wakeboard-hud .wb-stick-knob { width: 38px; height: 38px; }
+  .wakeboard-hud .wb-trick-btn { min-width: 54px; height: 40px; padding: 0 7px; font-size: 10px; }
+  .wakeboard-hud .wb-jump-btn { min-width: 98px; }
+}

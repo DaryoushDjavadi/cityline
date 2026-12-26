@@ -351,6 +351,7 @@ export interface HudControls {
   onStartPlaneFlight?: (kind: PlaneKind, airportCell: number) => void;
   onEnterMine?: (mineCell: number) => void;
   onSelectHarborBoat?: (boatId: number) => void;
+  onStartWakeboarding?: (harborCell: number) => void;
   onRetailPrice?: (tier: PriceTier) => void;
   onOpenFamilyDirectory?: () => void;
   onCloseInspect: () => void;
@@ -2170,7 +2171,12 @@ export function createHud(events: HudControls): Hud {
         if (view.harborSea) {
           const hs = view.harborSea;
           logiNodes.push(
-            harborSeaPanel(hs.boats, hs.firstBoatId, (id) => events.onSelectHarborBoat?.(id)),
+            harborSeaPanel(
+              hs.boats,
+              hs.firstBoatId,
+              (id) => events.onSelectHarborBoat?.(id),
+              () => events.onStartWakeboarding?.(hs.cell),
+            ),
           );
         }
         if (view.retailPrice) {
@@ -3464,7 +3470,12 @@ function cityPoliticsPanel(
   return wrap;
 }
 
-function harborSeaPanel(boats: number, firstBoatId: number, onSelectBoat: (id: number) => void): HTMLElement {
+function harborSeaPanel(
+  boats: number,
+  firstBoatId: number,
+  onSelectBoat: (id: number) => void,
+  onStartWakeboarding: () => void,
+): HTMLElement {
   const wrap = document.createElement("section");
   wrap.className = "insp-harbor";
 
@@ -3486,14 +3497,25 @@ function harborSeaPanel(boats: number, firstBoatId: number, onSelectBoat: (id: n
     : "Bau unten im Handel ein Forschungsboot, schick es aufs offene Meer und tauch selbst mit der Harpune ab.";
   wrap.append(desc);
 
+  const actions = document.createElement("div");
+  actions.className = "insp-harbor-actions";
+
+  const wakeBtn = document.createElement("button");
+  wakeBtn.type = "button";
+  wakeBtn.className = "insp-harbor-launch insp-harbor-wake";
+  wakeBtn.textContent = "Wakeboard fahren";
+  wakeBtn.addEventListener("click", () => onStartWakeboarding());
+  actions.append(wakeBtn);
+
   if (boats > 0 && firstBoatId >= 0) {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "insp-harbor-launch";
     btn.textContent = "Zum Forschungsboot";
     btn.addEventListener("click", () => onSelectBoat(firstBoatId));
-    wrap.append(btn);
+    actions.append(btn);
   }
+  wrap.append(actions);
   return wrap;
 }
 
