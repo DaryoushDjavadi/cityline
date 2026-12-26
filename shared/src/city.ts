@@ -1437,7 +1437,7 @@ export function applyCommand(city: CityState, command: Command): ApplyResult {
     recomputeAround(city, city.pipes, cells);
   }
   city.funds -= spent;
-  if (bonus > 0) city.funds = Math.min(5_000_000, city.funds + bonus);
+  if (bonus > 0) city.funds = Math.min(50_000_000, city.funds + bonus);
   city.revision += 1;
   return { ok: true, reason: rejected.length > 0 ? reason : undefined, spent, applied, rejected, bonus };
 }

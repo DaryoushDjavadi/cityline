@@ -988,7 +988,7 @@ function claimMilestones(city: CityState, zoo: ZooState): void {
   const fresh = freshMilestones((zoo.milestones ?? 0) & MILESTONE_MASK, rating.input, rating.stars);
   if (fresh.bits === 0) return;
   zoo.milestones = ((zoo.milestones ?? 0) | fresh.bits) & MILESTONE_MASK;
-  city.funds = Math.min(5_000_000, city.funds + fresh.pay);
+  city.funds = Math.min(50_000_000, city.funds + fresh.pay);
 }
 
 /**

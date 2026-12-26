@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.211.2",
+    at: "26. Dez 2026, 15:01 Uhr",
+    title: "Echte Alpengipfel, Baumgrenze & Performance-Schub",
+    items: [
+      "Berge ohne Plateau-Deckel: echtes Alpenmassiv mit Haupt- und 3 Nebengipfeln, Graten und langen, sanften Abfahrtsflanken.",
+      "Natürliche Baumgrenze für alle Biome: keine Laubbäume mehr im Schnee, Nadelwald dünnt zur Schneegrenze sauber aus.",
+      "Terraforming auf 128×128 ruckelfrei: nur geänderte Chunks neu gebaut, Objekt-Rebuild erst beim Loslassen & 27× schnelleres buildMeta (PR #199).",
+      "Moneytown startet jetzt dauerhaft mit echten 10,0 Mio. € (höheres Geldlimit) und die doppelte „Strom · Wasser“-Anzeige ist bereinigt.",
+    ],
+  },
+  {
     version: "0.211.1",
     at: "26. Dez 2026, 14:52 Uhr",
     title: "Runde Surf-Gischt (PR #198)",

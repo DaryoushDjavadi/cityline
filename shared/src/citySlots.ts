@@ -1,7 +1,7 @@
 import { cleanRoom } from "./protocol.ts";
 import { isLevelRoom } from "./levels.ts";
 import { cityToSave, saveToCity, type CitySave } from "./save.ts";
-import { createMoneytownCity, MONEYTOWN_ID, MONEYTOWN_NAME } from "./moneytown.ts";
+import { createMoneytownCity, MONEYTOWN_ID, MONEYTOWN_NAME, MONEYTOWN_START_FUNDS } from "./moneytown.ts";
 import {
   CORRUPT_PREFIX,
   TMP_SUFFIX,
@@ -504,6 +504,7 @@ export class MemoryStore implements KeyValueStore {
 }
 
 const MONEYTOWN_SEEDED_KEY = "cityline-moneytown-v2";
+const MONEYTOWN_FUNDS_FIX_KEY = "cityline-moneytown-10m-fix-v1";
 
 /**
  * 0.211: Purge incompatible legacy v1 (64x64) local slots & backups, and ensure
@@ -547,8 +548,19 @@ export function ensureMoneytownSlot(storage: KeyValueStore, profileId?: string):
       const save = cityToSave(city, MONEYTOWN_NAME, MONEYTOWN_ID);
       writeCitySlotResult(MONEYTOWN_ID, save, storage, profileId, { force: true });
       storage.setItem(seededKey, "1");
-    } else if (existing && !alreadySeeded) {
-      storage.setItem(seededKey, "1");
+    } else if (existing) {
+      if (!alreadySeeded) storage.setItem(seededKey, "1");
+      // 0.211.2: Restore 10 Mio € once if Moneytown was clamped to 5 Mio € by the old MONEY_CAP.
+      const fundsFixKey = profileId ? `${MONEYTOWN_FUNDS_FIX_KEY}:${profileId}` : MONEYTOWN_FUNDS_FIX_KEY;
+      if (storage.getItem(fundsFixKey) !== "1") {
+        const loaded = saveToCity(existing);
+        if (loaded && loaded.funds <= 5_000_000 && loaded.funds >= 4_500_000) {
+          loaded.funds = MONEYTOWN_START_FUNDS;
+          const updated = cityToSave(loaded, existing.name || MONEYTOWN_NAME, MONEYTOWN_ID);
+          writeCitySlotResult(MONEYTOWN_ID, updated, storage, profileId, { force: true });
+        }
+        storage.setItem(fundsFixKey, "1");
+      }
     }
   } catch {
     // Ignore storage quota or private-mode errors

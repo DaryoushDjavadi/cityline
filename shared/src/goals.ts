@@ -202,7 +202,7 @@ export function claimGoals(city: CityState): number {
   let pay = 0;
   for (const goal of GOALS) if ((fresh & goal.bit) !== 0) pay += goal.reward;
   city.goals |= fresh;
-  city.funds = Math.max(0, Math.min(5_000_000, city.funds + pay));
+  city.funds = Math.max(0, Math.min(50_000_000, city.funds + pay));
   return pay;
 }
 

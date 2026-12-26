@@ -112,6 +112,8 @@ export class TerrainChunkManager {
   private baseCache: CachedBaseGrid | null = null;
   private lastDeltaRev = -1;
   private lastSnowSignature = "";
+  private lastDeltaH = new Map<string, number>();
+  private lastDeltaM = new Map<string, number>();
   private receiveShadow = true;
   private readonly contourUniforms = {
     uContourEnabled: { value: 0.0 },
@@ -198,10 +200,65 @@ export class TerrainChunkManager {
     for (const mesh of this.chunks.values()) mesh.receiveShadow = on;
   }
 
+  private snapshotDeltas(city: CityState): void {
+    this.lastDeltaH.clear();
+    this.lastDeltaM.clear();
+    const td = city.terrainDeltas;
+    if (!td) return;
+    if (td.h) {
+      for (const [k, v] of Object.entries(td.h)) this.lastDeltaH.set(k, v);
+    }
+    if (td.m) {
+      for (const [k, v] of Object.entries(td.m)) this.lastDeltaM.set(k, v);
+    }
+  }
+
+  private collectDirtyDeltaChunks(city: CityState): number[] {
+    const dirty = new Set<number>();
+    const sCols = city.width * TERRAIN_SUB_DIV + 1;
+    const { chunksX, chunksY } = chunkGridSize(city);
+    const markSubVertex = (keyStr: string) => {
+      const svIdx = Number(keyStr);
+      if (!Number.isFinite(svIdx) || svIdx < 0) return;
+      const sx = svIdx % sCols;
+      const sy = Math.floor(svIdx / sCols);
+      // Include +/-1 sub-vertex margin so shared chunk borders & normals stay seamless
+      const tx0 = Math.max(0, Math.floor((sx - 1) / TERRAIN_SUB_DIV));
+      const tx1 = Math.min(city.width - 1, Math.floor((sx + 1) / TERRAIN_SUB_DIV));
+      const ty0 = Math.max(0, Math.floor((sy - 1) / TERRAIN_SUB_DIV));
+      const ty1 = Math.min(city.height - 1, Math.floor((sy + 1) / TERRAIN_SUB_DIV));
+      const cx0 = Math.max(0, Math.floor(tx0 / TERRAIN_CHUNK_TILES));
+      const cx1 = Math.min(chunksX - 1, Math.floor(tx1 / TERRAIN_CHUNK_TILES));
+      const cy0 = Math.max(0, Math.floor(ty0 / TERRAIN_CHUNK_TILES));
+      const cy1 = Math.min(chunksY - 1, Math.floor(ty1 / TERRAIN_CHUNK_TILES));
+      for (let cy = cy0; cy <= cy1; cy += 1) {
+        for (let cx = cx0; cx <= cx1; cx += 1) dirty.add(cy * chunksX + cx);
+      }
+    };
+
+    const nextH = city.terrainDeltas?.h ?? {};
+    for (const [k, v] of Object.entries(nextH)) {
+      if (this.lastDeltaH.get(k) !== v) markSubVertex(k);
+    }
+    for (const [k] of this.lastDeltaH) {
+      if (!(k in nextH)) markSubVertex(k);
+    }
+
+    const nextM = city.terrainDeltas?.m ?? {};
+    for (const [k, v] of Object.entries(nextM)) {
+      if (this.lastDeltaM.get(k) !== v) markSubVertex(k);
+    }
+    for (const [k] of this.lastDeltaM) {
+      if (!(k in nextM)) markSubVertex(k);
+    }
+    return [...dirty];
+  }
+
   /** Recompute base grid (coast rounding + tile corner heights/sands) and rebuild ALL chunks. */
   rebuildAll(city: CityState): void {
     this.baseCache = buildBaseGrid(city);
     this.lastDeltaRev = city.terrainDeltas?.rev ?? 0;
+    this.snapshotDeltas(city);
     this.lastSnowSignature = String(Math.round(citySnowDepth(city) / 6)) + ":" + String(countActiveSnowCannons(city));
     const { chunksX, chunksY } = chunkGridSize(city);
     const total = chunksX * chunksY;
@@ -247,9 +304,10 @@ export class TerrainChunkManager {
       }
     }
     this.lastDeltaRev = city.terrainDeltas?.rev ?? 0;
+    this.snapshotDeltas(city);
   }
 
-  /** Called every render sync: if terrainDeltas.rev changed externally (e.g. multiplayer), refresh affected chunks. */
+  /** Called every render sync: if terrainDeltas.rev changed externally (e.g. multiplayer), refresh ONLY affected chunks. */
   syncDeltas(city: CityState): void {
     const rev = city.terrainDeltas?.rev ?? 0;
     const snowSig = String(Math.round(citySnowDepth(city) / 6)) + ":" + String(countActiveSnowCannons(city));
@@ -258,12 +316,27 @@ export class TerrainChunkManager {
       this.rebuildAll(city);
       return;
     }
+    const snowChanged = snowSig !== this.lastSnowSignature;
     this.lastDeltaRev = rev;
     this.lastSnowSignature = snowSig;
-    // Rebuild all chunks when synced from remote state (fast: ~8ms total on 64x64)
+    if (snowChanged) {
+      this.snapshotDeltas(city);
+      const { chunksX, chunksY } = chunkGridSize(city);
+      for (let cy = 0; cy < chunksY; cy += 1) {
+        for (let cx = 0; cx < chunksX; cx += 1) {
+          this.rebuildSingleChunk(city, cx, cy);
+        }
+      }
+      return;
+    }
+    const dirtyChunks = this.collectDirtyDeltaChunks(city);
+    this.snapshotDeltas(city);
+    if (dirtyChunks.length === 0) return;
     const { chunksX, chunksY } = chunkGridSize(city);
-    for (let cy = 0; cy < chunksY; cy += 1) {
-      for (let cx = 0; cx < chunksX; cx += 1) {
+    for (const idx of dirtyChunks) {
+      const cx = idx % chunksX;
+      const cy = Math.floor(idx / chunksX);
+      if (cx >= 0 && cx < chunksX && cy >= 0 && cy < chunksY) {
         this.rebuildSingleChunk(city, cx, cy);
       }
     }

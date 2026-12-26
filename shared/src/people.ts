@@ -7,7 +7,7 @@ import { isBeach, waterDir } from "./terrain.ts";
 import { hubJobs, isHub, logisticsPartner } from "./trade.ts";
 import { bindTourismPeople } from "./tourism.ts";
 import { RAIL_HAPPY_BONUS, railRelief } from "./monorail.ts";
-import { retailMoodDelta } from "./politics.ts";
+import { collectRetailCells, retailMoodDelta } from "./politics.ts";
 import { POST_SLOTS, POWER_BIT, ServiceKind, WATER_BIT, Zone, type CityState } from "./types.ts";
 
 export const BEACH_HAPPINESS_RADIUS = 5;
@@ -505,7 +505,7 @@ export function employeesAt(city: CityState, workplace: number): Adult[] {
   return staff;
 }
 
-export function houseHappiness(city: CityState, home: number): { score: number; beach: boolean; tax: number; label: string } {
+export function houseHappiness(city: CityState, home: number, retail?: ReturnType<typeof collectRetailCells>): { score: number; beach: boolean; tax: number; label: string } {
   if (city.zones[home] !== Zone.Residential || city.levels[home] <= 0) {
     return { score: 0, beach: false, tax: 0, label: "—" };
   }
@@ -517,7 +517,7 @@ export function houseHappiness(city: CityState, home: number): { score: number; 
   const meals = city.food > 0 ? 0.12 : 0.04;
   const rail = railRelief(city, home) ? RAIL_HAPPY_BONUS : 0;
   const upgradeMood = houseUpgradeMoodBonus(city, home);
-  const retailMood = retailMoodDelta(city, home);
+  const retailMood = retailMoodDelta(city, home, retail);
   const score = Math.max(0, Math.min(1, 0.28 + utility + park + clinic + meals + rail + (beach ? 0.38 : 0) + upgradeMood + retailMood + moodBonus(city, home)));
   const label = beach ? "Strandglück" : score >= HAPPY_SMILE ? "sehr glücklich" : score >= 0.55 ? "zufrieden" : "unzufrieden";
   return { score, beach, tax: beach ? 0.42 : 0, label };
@@ -840,11 +840,16 @@ function hash(value: number): number {
 export function serviceNearby(city: CityState, index: number, kind: number): boolean {
   const info = serviceInfo(kind);
   if (!info || info.radius <= 0) return city.services.some((entry) => entry === kind);
+  // Nur das Quadrat im Radius absuchen statt der ganzen Karte (gleiches Ergebnis, auf 128×128 viel schneller).
   const here = cellCoords(city, index);
-  for (let cell = 0; cell < city.services.length; cell += 1) {
-    if (city.services[cell] !== kind) continue;
-    const spot = cellCoords(city, cell);
-    if (Math.max(Math.abs(spot.x - here.x), Math.abs(spot.y - here.y)) <= info.radius) return true;
+  const reach = Math.floor(info.radius);
+  const x0 = Math.max(0, here.x - reach);
+  const x1 = Math.min(city.width - 1, here.x + reach);
+  const y1 = Math.min(city.height - 1, here.y + reach);
+  for (let y = Math.max(0, here.y - reach); y <= y1; y += 1) {
+    for (let x = x0; x <= x1; x += 1) {
+      if (city.services[y * city.width + x] === kind) return true;
+    }
   }
   return false;
 }

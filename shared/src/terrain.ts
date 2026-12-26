@@ -61,6 +61,15 @@ export function randomSeed(): number {
   return ((Math.random() * 0x100000000) >>> 0) || 1;
 }
 
+export interface MountainPeak {
+  x: number;
+  y: number;
+  rx: number;
+  ry: number;
+  angle: number;
+  height: number;
+}
+
 export interface MountainMassif {
   cx: number;
   cy: number;
@@ -68,62 +77,157 @@ export interface MountainMassif {
   ry: number;
   angle: number;
   peakHeight: number;
+  peaks: MountainPeak[];
+}
+
+function smoothMax(a: number, b: number, k = 4.5): number {
+  const h = Math.max(k - Math.abs(a - b), 0) / k;
+  return Math.max(a, b) + h * h * k * 0.25;
 }
 
 /**
- * 0.211: Deterministic main mountain massif for every generated island.
- * Guarantees at least one genuinely tall, broad mountain massif with long, wide
- * ski/snowboard slopes while keeping opposite lowlands & coast flat for the city.
+ * 0.211.2: Deterministic multi-peak alpine massif for every generated island.
+ * Builds a dramatic main summit plus 3 varied secondary peaks, connecting ridges,
+ * glacial bowls, and long smooth ski/snowboard flanks down into the valley.
  */
 export function islandMountainMassif(city: Pick<CityState, "width" | "height" | "gen">): MountainMassif {
   const seed = (city.gen?.seed ?? 1) >>> 0;
   const biome = city.gen?.biome ?? "temperate";
   const r = mulberry((seed ^ 0x51f2a9c3) >>> 0);
   const quadrantAngle = r() * Math.PI * 2;
-  const offsetDist = (0.21 + r() * 0.06) * Math.min(city.width, city.height);
-  const cx = Math.max(city.width * 0.22, Math.min(city.width * 0.78, city.width * 0.5 + Math.cos(quadrantAngle) * offsetDist));
-  const cy = Math.max(city.height * 0.22, Math.min(city.height * 0.78, city.height * 0.5 + Math.sin(quadrantAngle) * offsetDist));
   const scale = Math.min(city.width, city.height);
-  const rx = scale * (0.24 + r() * 0.05);
-  const ry = scale * (0.19 + r() * 0.05);
+  const offsetDist = (0.21 + r() * 0.05) * scale;
+  const cx = Math.max(city.width * 0.23, Math.min(city.width * 0.77, city.width * 0.5 + Math.cos(quadrantAngle) * offsetDist));
+  const cy = Math.max(city.height * 0.23, Math.min(city.height * 0.77, city.height * 0.5 + Math.sin(quadrantAngle) * offsetDist));
+  const rx = scale * (0.25 + r() * 0.04);
+  const ry = scale * (0.21 + r() * 0.04);
   const angle = quadrantAngle + (r() - 0.5) * 0.9;
   const peakHeight =
     biome === "alpine"
-      ? 50 + r() * 8
+      ? 44 + r() * 7
       : biome === "temperate"
-        ? 44 + r() * 7
+        ? 42 + r() * 7
         : biome === "arid"
-          ? 40 + r() * 6
+          ? 38 + r() * 6
           : biome === "tropical"
-            ? 40 + r() * 6
-            : 39 + r() * 6;
-  return { cx, cy, rx, ry, angle, peakHeight };
+            ? 38 + r() * 6
+            : 37 + r() * 6;
+
+  const clampX = (v: number) => Math.max(city.width * 0.14, Math.min(city.width * 0.86, v));
+  const clampY = (v: number) => Math.max(city.height * 0.14, Math.min(city.height * 0.86, v));
+
+  // Secondary peak 1: strong ridge-line partner peak (72-82% of main summit)
+  const a1 = angle + (r() - 0.5) * 0.35;
+  const d1 = rx * (0.36 + r() * 0.09);
+  const p1: MountainPeak = {
+    x: clampX(cx + Math.cos(a1) * d1),
+    y: clampY(cy + Math.sin(a1) * d1),
+    rx: rx * (0.62 + r() * 0.08),
+    ry: ry * (0.56 + r() * 0.08),
+    angle: a1 + (r() - 0.5) * 0.4,
+    height: peakHeight * (0.72 + r() * 0.1),
+  };
+
+  // Secondary peak 2: opposite angled wing peak forming a glacial ski bowl (58-69%)
+  const a2 = angle + 2.35 + r() * 0.45;
+  const d2 = rx * (0.35 + r() * 0.09);
+  const p2: MountainPeak = {
+    x: clampX(cx + Math.cos(a2) * d2),
+    y: clampY(cy + Math.sin(a2) * d2),
+    rx: rx * (0.56 + r() * 0.08),
+    ry: ry * (0.52 + r() * 0.08),
+    angle: a2 + (r() - 0.5) * 0.4,
+    height: peakHeight * (0.58 + r() * 0.11),
+  };
+
+  // Shoulder peak 3: gentler sub-peak on the valley flank for varied intermediate runs (41-52%)
+  const a3 = angle - 1.45 - r() * 0.45;
+  const d3 = ry * (0.42 + r() * 0.1);
+  const p3: MountainPeak = {
+    x: clampX(cx + Math.cos(a3) * d3),
+    y: clampY(cy + Math.sin(a3) * d3),
+    rx: rx * (0.5 + r() * 0.08),
+    ry: ry * (0.48 + r() * 0.08),
+    angle: a3 + (r() - 0.5) * 0.5,
+    height: peakHeight * (0.41 + r() * 0.11),
+  };
+
+  const mainPeak: MountainPeak = { x: cx, y: cy, rx: rx * 0.88, ry: ry * 0.84, angle, height: peakHeight };
+  return { cx, cy, rx, ry, angle, peakHeight, peaks: [mainPeak, p1, p2, p3] };
+}
+
+function peakContribution(p: MountainPeak, x: number, y: number, warp: number): number {
+  const dx = x - p.x;
+  const dy = y - p.y;
+  const ca = Math.cos(p.angle);
+  const sa = Math.sin(p.angle);
+  const lx = (dx * ca + dy * sa) / p.rx;
+  const ly = (-dx * sa + dy * ca) / p.ry;
+  const dist = Math.sqrt(lx * lx + ly * ly);
+  if (dist >= 1.24) return 0;
+  const d = Math.max(0, dist + warp * 0.85);
+  if (d >= 1.12) return 0;
+  const norm = Math.max(0, 1 - d / 1.12);
+  // Smooth, long skiable lower/mid flanks + crisp sculpted alpine peak crest (no flat cap!)
+  const skiFlank = Math.pow(norm, 1.55) * 0.54;
+  const alpinePeak = Math.pow(norm, 2.55) * 0.48;
+  return (skiFlank + alpinePeak) * p.height;
+}
+
+function ridgeSegmentContribution(
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+  ridgeHeight: number,
+  halfWidth: number,
+  x: number,
+  y: number,
+): number {
+  const abx = bx - ax;
+  const aby = by - ay;
+  const len2 = abx * abx + aby * aby;
+  if (len2 < 1e-4) return 0;
+  const t = Math.max(0, Math.min(1, ((x - ax) * abx + (y - ay) * aby) / len2));
+  const px = ax + abx * t;
+  const py = ay + aby * t;
+  const d = Math.hypot(x - px, y - py) / halfWidth;
+  if (d >= 1) return 0;
+  const saddle = 1 - Math.sin(t * Math.PI) * 0.22;
+  return Math.pow(1 - d, 1.9) * ridgeHeight * saddle;
 }
 
 function massifElevationAt(city: CityState, x: number, y: number): number {
   if (!city.gen) return 0;
   const m = islandMountainMassif(city);
-  const dx = x - m.cx;
-  const dy = y - m.cy;
-  const ca = Math.cos(m.angle);
-  const sa = Math.sin(m.angle);
-  const lx = (dx * ca + dy * sa) / m.rx;
-  const ly = (-dx * sa + dy * ca) / m.ry;
-  const dist = Math.sqrt(lx * lx + ly * ly);
-  if (dist >= 1.18) return 0;
+  // Quick bounding-box reject for lowland cells far from the massif
+  const maxSpan = Math.max(m.rx, m.ry) * 1.85;
+  if (Math.abs(x - m.cx) > maxSpan || Math.abs(y - m.cy) > maxSpan) return 0;
 
   const seed = city.gen.seed >>> 0;
-  // Natural sculpted glacial ridges & broad ski bowls
-  const warp = (fbm(x, y, seed + 913, 0.045) - 0.5) * 0.22;
-  const d = Math.max(0, dist + warp);
-  if (d >= 1.08) return 0;
-  const norm = Math.max(0, 1 - d / 1.08);
-  // Broad rideable lower/mid slope (smooth quadratic) + majestic summit cone
-  const broadShoulder = Math.pow(norm, 1.55) * 0.72;
-  const summitCone = Math.pow(norm, 2.8) * 0.34;
-  const ridgeNoise = 1 - Math.abs(fbm(x, y, seed + 1307, 0.068) * 2 - 1);
-  const ridgeBoost = Math.pow(norm, 1.3) * (ridgeNoise - 0.45) * 0.16;
-  return Math.max(0, (broadShoulder + summitCone + ridgeBoost) * m.peakHeight);
+  const warp = (fbm(x, y, seed + 913, 0.042) - 0.5) * 0.22;
+
+  let h = 0;
+  for (let i = 0; i < m.peaks.length; i += 1) {
+    const ph = peakContribution(m.peaks[i]!, x, y, warp);
+    if (ph > 0) h = h > 0 ? smoothMax(h, ph, 4.2) : ph;
+  }
+  if (h <= 0.02) return 0;
+
+  // Natural connecting alpine saddles / ridge crests between main summit & secondary peaks
+  const main = m.peaks[0]!;
+  const p1 = m.peaks[1]!;
+  const p2 = m.peaks[2]!;
+  const r1 = ridgeSegmentContribution(main.x, main.y, p1.x, p1.y, p1.height * 0.68, Math.min(m.rx, m.ry) * 0.42, x, y);
+  const r2 = ridgeSegmentContribution(main.x, main.y, p2.x, p2.y, p2.height * 0.62, Math.min(m.rx, m.ry) * 0.38, x, y);
+  if (r1 > 0) h = smoothMax(h, r1, 3.8);
+  if (r2 > 0) h = smoothMax(h, r2, 3.8);
+
+  // Subtle alpine rock-rib & cirque texture scaled gently by altitude (never jagged, always skiable)
+  const ridgeNoise = 1 - Math.abs(fbm(x, y, seed + 1307, 0.062) * 2 - 1);
+  const altRatio = Math.min(1, h / m.peakHeight);
+  const ribDelta = Math.pow(altRatio, 1.15) * (ridgeNoise - 0.46) * (m.peakHeight * 0.14);
+  return Math.max(0, h + ribDelta);
 }
 
 /** Fill city.terrain from options; stores city.gen and resets rng to seed. */
@@ -150,19 +254,23 @@ export function pourTerrain(city: CityState, opts: MapGenOptions = {}): void {
   // Soft coastal bays after rivers/lakes for organic edges.
   if (gen.biome !== "arid") etchBays(city, gen, random);
 
-  // 0.211: Guarantee the main mountain massif footprint stays solid land for long ski runs.
+  // 0.211.2: Guarantee the multi-peak alpine massif footprint stays solid land for long ski runs.
   const massif = islandMountainMassif(city);
-  const mRad = Math.min(massif.rx, massif.ry) * 0.78;
-  const minMx = Math.max(3, Math.floor(massif.cx - mRad));
-  const maxMx = Math.min(city.width - 4, Math.ceil(massif.cx + mRad));
-  const minMy = Math.max(3, Math.floor(massif.cy - mRad));
-  const maxMy = Math.min(city.height - 4, Math.ceil(massif.cy + mRad));
-  for (let my = minMy; my <= maxMy; my += 1) {
-    for (let mx = minMx; mx <= maxMx; mx += 1) {
-      const mdx = (mx - massif.cx) / (massif.rx * 0.82);
-      const mdy = (my - massif.cy) / (massif.ry * 0.82);
-      if (mdx * mdx + mdy * mdy <= 1.0) {
-        city.terrain[cellIndex(city, mx, my)] = TERRAIN_LAND;
+  for (const pk of massif.peaks) {
+    const prx = pk.rx * 0.74;
+    const pry = pk.ry * 0.74;
+    const pRad = Math.max(prx, pry);
+    const minMx = Math.max(3, Math.floor(pk.x - pRad));
+    const maxMx = Math.min(city.width - 4, Math.ceil(pk.x + pRad));
+    const minMy = Math.max(3, Math.floor(pk.y - pRad));
+    const maxMy = Math.min(city.height - 4, Math.ceil(pk.y + pRad));
+    for (let my = minMy; my <= maxMy; my += 1) {
+      for (let mx = minMx; mx <= maxMx; mx += 1) {
+        const mdx = (mx - pk.x) / prx;
+        const mdy = (my - pk.y) / pry;
+        if (mdx * mdx + mdy * mdy <= 1.0) {
+          city.terrain[cellIndex(city, mx, my)] = TERRAIN_LAND;
+        }
       }
     }
   }
@@ -590,7 +698,7 @@ export function rawHill(city: CityState, x: number, y: number): number {
 
   if (city.terrain[index] === TERRAIN_BEACH) height = 0.05 + n * 0.14 + Math.max(0, micro * 0.18);
   else if (touchesWater(city, x, y)) height = Math.max(0.06, height * 0.16 + Math.max(0, micro * 0.2));
-  return Math.max(0, Math.min(62.0, height));
+  return Math.max(0, Math.min(66.0, height));
 }
 
 const WATER_SCAN = [
@@ -653,7 +761,7 @@ export function cellHeight(city: CityState, x: number, y: number): number {
     }
   }
   height += sculptRaise(city.sculpt[index] ?? 0) * SCULPT_RAISE_STEP;
-  return Math.max(0, Math.min(24.0, height));
+  return Math.max(0, Math.min(68.0, height));
 }
 
 /** Shared-vertex height: pads flatten their corners so buildings sit level. */

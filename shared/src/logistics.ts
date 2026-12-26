@@ -589,7 +589,7 @@ export function applyLogisticsCommand(
 }
 
 function settleDelivery(city: CityState, state: LogisticsState, truck: LogisticsTruck): void {
-  city.funds = Math.min(5_000_000, city.funds + truck.payout);
+  city.funds = Math.min(50_000_000, city.funds + truck.payout);
   const depot = state.depots.find((d) => d.cell === truck.depotCell);
   if (depot) {
     depot.deliveries += 1;

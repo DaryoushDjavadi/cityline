@@ -657,7 +657,7 @@ export function applySea(city: CityState, op: SeaOp): ApplyResult {
   if (op.op === "scrap") {
     if (boat.diver) return fail("sea_diving");
     sea.boats = sea.boats.filter((entry) => entry !== boat);
-    city.funds = Math.min(5_000_000, city.funds + Math.round(BOAT_COST / 2));
+    city.funds = Math.min(50_000_000, city.funds + Math.round(BOAT_COST / 2));
     city.revision += 1;
     return done();
   }
@@ -716,7 +716,7 @@ export function applySea(city: CityState, op: SeaOp): ApplyResult {
     if (!harbor || harbor.dist > SELL_RANGE) return fail("sea_not_home");
     const total = boat.hold.reduce((sum, id) => sum + itemPrice(id), 0);
     boat.hold = [];
-    city.funds = Math.min(5_000_000, city.funds + total);
+    city.funds = Math.min(50_000_000, city.funds + total);
     sea.earned += total;
     city.revision += 1;
     return { ok: true, spent: 0, applied: [], rejected: [], bonus: total };

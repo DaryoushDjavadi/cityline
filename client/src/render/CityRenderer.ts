@@ -2098,14 +2098,29 @@ gl_Position = projectionMatrix * mvPosition;`,
         // 0.180: Organic multi-octave grove clustering creates real woodlands, clearings & coastal copses.
         const grove = natureCluster(x, y, seed);
         const groveMod = grove > 0.56 ? 1.48 : grove > 0.42 ? 1.0 : grove > 0.3 ? 0.52 : 0.18;
+        // 0.211.2: Natural alpine treeline (Baumgrenze) for all biomes:
+        // Lowlands get full forests, mid-mountain slopes transition to sparser conifers,
+        // and high snowy peaks & ski bowls stay clean open snow & rock.
+        const snowLine = snowLineForBiome(biome);
+        const treelineStart = snowLine * 0.46;
+        const treelineEnd = snowLine - 1.4;
+        const aboveTreeline = cellH >= treelineEnd;
+        const inSubAlpine = cellH >= treelineStart * 0.82;
+        const alpineFade = cellH <= treelineStart
+          ? 1
+          : Math.max(0, 1 - (cellH - treelineStart) / Math.max(1, treelineEnd - treelineStart));
         const baseForest = oasisNear ? Math.max(forest * 0.78, 56) : forest * 0.74;
-        const treeThreshold = Math.min(94, baseForest * groveMod);
-        if (canopy < treeThreshold && !(biome === "alpine" && cellH > 5.8)) {
+        const treeThreshold = Math.min(94, baseForest * groveMod) * (0.14 + 0.86 * alpineFade * alpineFade);
+        if (!aboveTreeline && canopy < treeThreshold) {
           const hHash = scatter(x, y);
           const groveTone = terrainNoise(x, y, seed + 511, 0.075);
-          const tall = (biome === "alpine" ? 2.68 : biome === "tropical" ? 2.86 : 2.12) + (hHash % 6) * 0.34;
+          const alpineScale = cellH > treelineStart ? 0.78 + alpineFade * 0.22 : 1.0;
+          const tall = ((biome === "alpine" ? 2.68 : biome === "tropical" ? 2.86 : 2.12) + (hHash % 6) * 0.34) * alpineScale;
           let treeIdx = hHash % 6;
-          if (biome === "alpine") {
+          if (inSubAlpine) {
+            // Sub-alpine mountain slopes: conifers/spruce only (never broadleaf or palms on snowy flanks)
+            treeIdx = 3 + (hHash % 3);
+          } else if (biome === "alpine") {
             treeIdx = cellH < 1.25 && (hHash % 7) === 0 ? 1 : 3 + (hHash % 3);
           } else if (biome === "arid") {
             treeIdx = oasisNear ? ((hHash % 10) < 7 ? 6 : 5) : ((hHash % 10) < 6 ? 7 : 5);
@@ -2132,7 +2147,9 @@ gl_Position = projectionMatrix * mvPosition;`,
             // Curated diorama foliage tints per biome with regional grove harmony
             const cRoll = scatter(x + 17, y + 29) % 24;
             let treeTint = 0xffffff;
-            if (biome === "alpine") {
+            if (cellH > treelineStart + (treelineEnd - treelineStart) * 0.38) {
+              treeTint = cRoll < 9 ? 0xeaf4fa : cRoll < 17 ? 0xd8e9f2 : 0xc6dce8;
+            } else if (biome === "alpine") {
               treeTint = cellH > 3.8
                 ? (cRoll < 12 ? 0xeef6fa : 0xdcebf0)
                 : cRoll < 7 ? 0xc6ded0
@@ -2184,7 +2201,7 @@ gl_Position = projectionMatrix * mvPosition;`,
             }
           }
           // 0.175: Woodland undergrowth (ferns, bushes & mossy boulders around trees).
-          if (this.quality.level !== "low") {
+          if (this.quality.level !== "low" && cellH < treelineStart + 1.5) {
             const winterUndergrowth = isWinterCleanSpot(world.x, world.z, cellH);
             const hU = scatter(x * 17 + 5, y * 23 + 11);
             const bushCap = this.quality.level === "medium" ? 800 : 1400;
@@ -6758,7 +6775,12 @@ uniform float uRoadDeckSplit;`)
     }
   }
 
+  /** Während eines Terrain-Pinselstrichs: Objekte nicht bei jedem Schritt neu aufbauen. */
+  holdTerrainObjects = false;
+  private builtTerrainRev = 0;
+
   private staticSignature(city: CityState, overlays: Overlays): string {
+    if (!this.holdTerrainObjects) this.builtTerrainRev = city.terrainDeltas?.rev ?? 0;
     let hash = 2166136261;
     const layers = [city.roads, city.zones, city.levels, city.utility, city.services, city.lines, city.pipes, city.skills, city.terrain];
     for (const layer of layers) {
@@ -6780,7 +6802,7 @@ uniform float uRoadDeckSplit;`)
         rotSig = rotKeys.map((k) => `${k}:${rotMap[Number(k)]}`).join(",");
       }
     }
-    return `${hash >>> 0}:${posts}:${overlays.zones ? 1 : 0}${overlays.power ? 1 : 0}${overlays.water ? 1 : 0}${overlays.mood ? 1 : 0}${overlays.services ? 1 : 0}${overlays.logistics ? 1 : 0}${overlays.contour ? 1 : 0}:${this.nightLit ? 1 : 0}:${this.decorations ? 1 : 0}:${this.quality.level}:${city.width}:${conSig}:${rotSig}:td${city.terrainDeltas?.rev ?? 0}`;
+    return `${hash >>> 0}:${posts}:${overlays.zones ? 1 : 0}${overlays.power ? 1 : 0}${overlays.water ? 1 : 0}${overlays.mood ? 1 : 0}${overlays.services ? 1 : 0}${overlays.logistics ? 1 : 0}${overlays.contour ? 1 : 0}:${this.nightLit ? 1 : 0}:${this.decorations ? 1 : 0}:${this.quality.level}:${city.width}:${conSig}:${rotSig}:td${this.builtTerrainRev}`;
   }
 
   private birthScale(index: number): number {

@@ -223,7 +223,7 @@ export function applyOrder(city: CityState, slot: number, id: number, action: "d
     else board.fish = Math.max(0, board.fish - line.amount);
   }
   const payout = orderPayout(city, order);
-  city.funds = Math.max(0, Math.min(5_000_000, Math.round(city.funds + payout.reward)));
+  city.funds = Math.max(0, Math.min(50_000_000, Math.round(city.funds + payout.reward)));
   board.slots[slot] = null;
   board.refill[slot] = city.tick + ORDER_REFILL;
   board.done += 1;

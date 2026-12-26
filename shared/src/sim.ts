@@ -2,10 +2,10 @@ import { cloneTerrainDeltas } from "./terraforming.ts";
 import { citySnowDepth, isSnowCannonActive, skiResortIncome, stepSnowDepth } from "./ski.ts";
 import { FOOD_PER_WORKER, FOOD_STOCK_MAX, foodNeed, serviceInfo } from "./catalog.ts";
 import { houseHappiness } from "./people.ts";
-import { isRetailService, totalRetailIncome } from "./politics.ts";
+import { collectRetailCells, isRetailService, totalRetailIncome } from "./politics.ts";
 import { decayMarket, harborYield, hasActiveTierpark, hubIncome, isHub, logisticsPartner, settleShipments } from "./trade.ts";
 import { claimGoals } from "./goals.ts";
-import { applyBoost, cloneProgress, stepProgress } from "./progress.ts";
+import { applyBoost, cloneProgress, MONEY_CAP, stepProgress } from "./progress.ts";
 import { cellBudget, isLink, isRoad } from "./city.ts";
 import { farmStatus } from "./farm.ts";
 import { MINE_FURNACE, ORE_PER_WORKER, ORE_STOCK_MAX, STEEL_STOCK_MAX, mineMaterialIncomeMult, mineMaterialShare, mineMaterials, mineStatus, mineVeinBonusMult, mineVeinCount } from "./mine.ts";
@@ -680,6 +680,7 @@ export function cityLedger(city: CityState): { income: number; upkeep: number } 
   const parks = coverage(city, ServiceKind.Park);
   const fires = coverage(city, ServiceKind.Fire);
   const meals = foodRatio(city);
+  const retail = collectRetailCells(city);
   let income = 0;
   for (let index = 0; index < city.services.length; index += 1) {
     if (!isHub(city, index)) continue;
@@ -701,7 +702,7 @@ export function cityLedger(city: CityState): { income: number; upkeep: number } 
     let district = 1;
     if (insideCoverage(city, index, clinics)) district += 0.25;
     if (insideCoverage(city, index, parks)) district += 0.15;
-    district += houseHappiness(city, index).tax + houseUpgradeRentBonus(city, index);
+    district += houseHappiness(city, index, retail).tax + houseUpgradeRentBonus(city, index);
     const education = 1 + (city.skills[index] & 3) * 0.22;
     income += city.levels[index] * 12 * 1.5 * utility * district * education * (0.72 + 0.28 * meals) * (cellBudget(city, index) / 100);
   }
@@ -803,6 +804,7 @@ export function cityEconomyBreakdown(city: CityState): EconomyBreakdown {
   const parks = coverage(city, ServiceKind.Park);
   const fires = coverage(city, ServiceKind.Fire);
   const meals = foodRatio(city);
+  const retail = collectRetailCells(city);
   const staff = staffCounts(city);
 
   let hubsRaw = 0;
@@ -855,7 +857,7 @@ export function cityEconomyBreakdown(city: CityState): EconomyBreakdown {
       let district = 1;
       if (insideCoverage(city, index, clinics)) district += 0.25;
       if (insideCoverage(city, index, parks)) district += 0.15;
-      district += houseHappiness(city, index).tax + houseUpgradeRentBonus(city, index);
+      district += houseHappiness(city, index, retail).tax + houseUpgradeRentBonus(city, index);
       const education = 1 + (city.skills[index] & 3) * 0.22;
       residentialRaw += level * 12 * 1.5 * utility * district * education * (0.72 + 0.28 * meals) * (cellBudget(city, index) / 100);
     }
@@ -1021,7 +1023,7 @@ export function stepSimulation(city: CityState): void {
     updateDemand(city);
     educate(city);
     const ledger = cityLedger(city);
-    city.funds = Math.max(0, Math.min(5_000_000, city.funds + ledger.income - ledger.upkeep));
+    city.funds = Math.max(0, Math.min(MONEY_CAP, city.funds + ledger.income - ledger.upkeep));
     settleFood(city);
     settleMine(city);
     settleLumber(city);

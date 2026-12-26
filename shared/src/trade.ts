@@ -104,7 +104,7 @@ export function settleShipments(city: CityState): void {
     }
     if (entry.food > 0) city.food = Math.min(FOOD_STOCK_MAX, city.food + entry.food);
     if (entry.money > 0) {
-      city.funds = Math.min(5_000_000, city.funds + entry.money);
+      city.funds = Math.min(50_000_000, city.funds + entry.money);
       noteTradeIncome(city, entry.money);
     }
   }
@@ -210,7 +210,7 @@ export function applyHubTrade(city: CityState, index: number, dealId: string): A
   if (deal.requires === "food") city.food -= Math.abs(quote.food);
   city.tradeHeat = Math.min(MARKET_HEAT_MAX, (city.tradeHeat ?? 0) + exportHeatGain(deal, quote.hub));
   if (quote.delay <= 0) {
-    city.funds = Math.min(5_000_000, city.funds + quote.price);
+    city.funds = Math.min(50_000_000, city.funds + quote.price);
     noteTradeIncome(city, quote.price);
     city.revision += 1;
     return { ok: true, spent: 0, applied, rejected, bonus: quote.price };
