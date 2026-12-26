@@ -23,6 +23,7 @@ export * from "./trade.ts";
 export * from "./progress.ts";
 export * from "./orders.ts";
 export * from "./zoo.ts";
+export * from "./bugReport.ts";
 export * from "./sea.ts";
 export * from "./stars.ts";
 export * from "./park.ts";

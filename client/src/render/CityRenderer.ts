@@ -102,7 +102,6 @@ import { WildlifeLayer } from "./wildlifeLayer.ts";
 import { BuildingAnimLayer } from "./buildingAnimLayer.ts";
 import { BuildFxLayer } from "./buildFxLayer.ts";
 import type { LogisticsTruck } from "../../../shared/src/index.ts";
-import { ZooLayer } from "./zooLayer.ts";
 import { MonorailLayer, type PassengerView } from "./monorailLayer.ts";
 import { gfxProfile, loadGfxPreset, type GfxPreset, type GfxProfile } from "./quality.ts";
 import {
@@ -490,10 +489,8 @@ export class CityRenderer {
   private readonly buildingAnim: BuildingAnimLayer;
   private readonly buildFx: BuildFxLayer;
   private readonly trucks: TruckLayer;
-  zoo: ZooLayer;
   private readonly monorail: MonorailLayer;
   private readonly railPassengers: PassengerView[] = [];
-  private zooTime = 0;
   private ambientStamp = "";
   private ambientPlannedAt = 0;
   private population = 0;
@@ -870,7 +867,6 @@ export class CityRenderer {
     this.buildFx = new BuildFxLayer(this.scene);
     this.fountains = new CityFountains(this.scene);
     this.parking = new CityParking(this.scene);
-    this.zoo = new ZooLayer(this.scene);
     this.monorail = new MonorailLayer(this.scene);
     this.towels = mesh(buildTowelGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }), 48);
     this.umbrellas = mesh(buildUmbrellaGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55 }), 24);
@@ -1508,7 +1504,6 @@ gl_Position = projectionMatrix * mvPosition;`,
 
   private syncAll(city: CityState, overlays: Overlays): void {
     this.shown = city;
-    this.zoo.sync(city, (index) => this.heightOf(index));
     const revChanged = city.revision !== this.syncRev;
     if (revChanged) {
       this.syncRev = city.revision;
@@ -2843,8 +2838,6 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.fountains.update(this.seaTime, this.renderer.domElement.height || 800);
     this.seaMaterial.uniforms.uTime.value = this.seaTime;
     this.grassWindTime.value = this.seaTime;
-    this.zooTime += dt;
-    this.zoo.update(this.zooTime);
     this.badgeTime += dt;
     const bob = Math.sin(this.badgeTime * 2.4) * 0.35;
     // Walking at eye height: the floating help badges would be giant discs in the face, so they shrink to nothing.
@@ -3074,7 +3067,6 @@ gl_Position = projectionMatrix * mvPosition;`,
       this.renderer.shadowMap.needsUpdate = true;
     }
     this.faceSmileys(camera);
-    this.zoo.setCamera(camera.position);
     const near = camera.position.distanceTo(this.focus);
     if (near < 130) this.treeFade.value.set(near * 0.42, near * 0.68);
     else this.treeFade.value.set(0, 0);
@@ -6761,10 +6753,8 @@ uniform float uRoadDeckSplit;`)
       this.lumber.refreshExternalModels();
       this.farmWorkers.refreshExternalModels();
     }
-    // Rebuild the city zoo batch so animals / gate visitors pick up external meshes.
+    // Wild animals pick up the loaded meshes
     clearAnimalGeometryCache();
-    this.zoo.dispose();
-    this.zoo = new ZooLayer(this.scene);
     if (swapped > 0) {
       this.staticStamp = "";
       this.rebuildBuildingOutlines();

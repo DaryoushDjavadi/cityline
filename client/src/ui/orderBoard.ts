@@ -64,8 +64,8 @@ export class OrderBoardView {
     this.button.innerHTML = `<svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4.5" y="4.5" width="15" height="16" rx="2"/><path d="M9 4.5V3.5h6v1M8 10h8M8 14h8M8 18h5"/></svg><span class="hud-text">Tafel</span><span id="orders-dot" hidden>0</span>`;
     this.badge = this.button.querySelector("#orders-dot") as HTMLElement;
     const actions = document.querySelector(".top-actions");
-    const sound = document.getElementById("toggle-sound");
-    if (actions) actions.insertBefore(this.button, sound ?? actions.firstChild);
+    const settings = document.getElementById("toggle-demand");
+    if (actions) actions.insertBefore(this.button, settings ?? actions.firstChild);
     this.button.addEventListener("click", () => this.toggle());
 
     this.panel = document.createElement("aside");

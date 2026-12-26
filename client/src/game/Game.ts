@@ -26,6 +26,8 @@ import { playSfx, setAudioMode, unlockAudio, updateAudioScene, updateRideAudio }
 import { sampleAudioScene } from "../audio/scene.ts";
 import { bindAudioControls } from "../ui/audioPanel.ts";
 import { CityLife } from "../ui/cityLife.ts";
+import { splashCovers } from "../ui/splash.ts";
+import { BugReporter, type BugScene } from "../ui/bugReporter.ts";
 import { CityFeedbackBoard } from "../ui/cityFeedbackBoard.ts";
 import { FamilyDirectoryPanel } from "../ui/familyDirectory.ts";
 import { OrderBoardView } from "../ui/orderBoard.ts";
@@ -977,6 +979,8 @@ export class Game {
         }
       },
     });
+    const bugs = new BugReporter({ playerName: () => this.myName(), scene: () => this.bugScene() });
+    document.querySelector("#open-bug")?.addEventListener("click", () => void bugs.open());
     this.cityFb = new CityFeedbackBoard({
       sound: (cue) => playSfx(cue),
       locate: (target) => this.locateCityFeedback(target),
@@ -1384,9 +1388,6 @@ export class Game {
         if (select) select.value = style;
         return currentStyle();
       },
-      zooLayer() {
-        return self.view.zoo.stats();
-      },
       openHabitat(cell: number) {
         self.showCell(cellCoords(self.city, cell));
       },
@@ -1432,9 +1433,6 @@ export class Game {
           }
         }
         return null;
-      },
-      zooAnimalPose(id: number) {
-        return self.view.zoo.poses.get(id) ?? null;
       },
       setTool(tool: ToolId) {
         self.setTool(tool);
@@ -2263,7 +2261,9 @@ export class Game {
     this.stepVoyage();
     // 0.140: while the opaque sea chart still waits, render every third frame only (warms shaders,
     // leaves the main thread free for the load); full rate again before the crossfade.
-    if (!voyageHolding() || this.voyageTick++ % 3 === 0) this.view.render(this.camera.camera);
+    // Behind the loading screen a few frames are enough to warm up the shaders; the rest of the time loads the game
+    const every = splashCovers() ? 12 : voyageHolding() ? 3 : 1;
+    if (every === 1 || this.voyageTick++ % every === 0) this.view.render(this.camera.camera);
     voyageFrame();
     this.tickDemoBuddy(time);
     this.paintPeerCursors();
@@ -7672,6 +7672,45 @@ export class Game {
 
   private myName(): string {
     return this.hud.playerName() || "Du";
+  }
+
+  /** What is going on right now, for a bug report. */
+  private bugScene(): BugScene {
+    const flags = { ...document.body.dataset };
+    const classes = document.body.className;
+    const activity =
+      /snowboard/.test(classes) ? "Snowboard"
+      : /wakeboard/.test(classes) ? "Wakeboard"
+      : /surf-mode/.test(classes) ? "Surfen"
+      : /pitbike/.test(classes) ? "Pitbike"
+      : /excavator/.test(classes) ? "Bagger"
+      : this.dive ? "Tauchen"
+      : flags.park === "on" ? "Erlebnispark"
+      : flags.walk === "on" ? "Zu Fuß"
+      : this.tool !== "inspect" ? `Stadt, ${this.toolLabel()}`
+      : "Stadt";
+    const players = this.mode === "multi" ? this.remoteCursors.size + 1 : 1;
+    const { x, y, z } = this.camera.camera.position;
+    const quality = document.querySelector<HTMLSelectElement>("#gfx-quality")?.value ?? "";
+    return {
+      label: `${activity}${players > 1 ? ` · ${players} Spieler` : ""} · ${document.querySelector("#clock")?.textContent?.trim() ?? ""} Uhr`,
+      version: document.querySelector("#notes-version")?.textContent?.trim() ?? "",
+      details: {
+        activity,
+        mode: this.mode,
+        play: this.playKind,
+        tool: this.tool,
+        selected: this.selected,
+        flags,
+        classes,
+        camera: { x, y, z, targetX: this.camera.target.x, targetZ: this.camera.target.z, distance: this.camera.distance },
+        screen: { width: window.innerWidth, height: window.innerHeight, ratio: window.devicePixelRatio, touch: navigator.maxTouchPoints > 0 },
+        browser: navigator.userAgent,
+        quality,
+        frameMs: Math.round(this.view.lastFrameMs),
+      },
+      city: cityToSave(this.city, this.activeCityId ?? "Stadt", this.activeCityId ?? "stadt"),
+    };
   }
 
   private seaOp(op: SeaOp, quiet = false): ReturnType<typeof applyCommand> {

@@ -1,26 +1,15 @@
 /**
- * Zoo animals, safari jeeps and fence visitors in the city view.
+ * Zoo animals, safari jeeps and fence visitors of the Erlebnispark level. The city itself has no zoo.
  * Everything is ONE BatchedMesh (one draw call): per species a body and a pattern-overlay
  * geometry, a block geometry for the far LOD, the jeep and visitor bodies/heads.
  * Instances are pooled per geometry; unused ones are hidden.
  */
 import * as THREE from "three";
 import {
-  DIRS,
   SPECIES,
-  cellCoords,
-  cellToWorld,
   growthScale,
-  inBounds,
-  cellIndex,
-  isRoad,
   speciesInfo,
-  isBigTierpark,
-  tierparkRoadSide,
   type Animal,
-  type CityState,
-  type ZooState,
-  TIERPARK_KIND,
 } from "../../../shared/src/index.ts";
 import { ANIMAL_ANIM_POSES, animalGeometry, animalPatternGeometry, animalPoseGeometry, buildJeepGeometry, coatTint, patternColor, type AnimalAnimPose } from "./zooModels.ts";
 import { buildPersonModels, compose } from "./models.ts";
@@ -55,8 +44,6 @@ export interface ZooSite {
   animals: Animal[];
   /** Outward unit vectors toward neighbouring roads (visitor spots). */
   roads: { dx: number; dz: number }[];
-  /** Tierpark gate in the city: only a queue of visitors, no animals or grass. */
-  crowdOnly?: boolean;
   /** Distance from the site centre to the visitors' spot on the road side (default 5.25). */
   reach?: number;
   /** Park level: a keeper walks the habitat and refills the bowls. */
@@ -227,30 +214,6 @@ export class ZooLayer {
     this.dummy.updateMatrix();
     this.batch.setMatrixAt(instance, this.dummy.matrix);
     this.batch.setColorAt(instance, color);
-  }
-
-  /** Rebuild the habitat list after a state change. */
-  sync(city: CityState, heightOf: (index: number) => number): void {
-    const zoo: ZooState | undefined = city.progress?.zoo;
-    this.tick = city.tick;
-    this.visitors = zoo?.visitors ?? 0;
-    this.sites = [];
-    if (!zoo) return;
-    // Habitats live in the Tierpark level now; the city shows the gate with a queue of visitors.
-    if (zoo.gate >= 0 && city.services[zoo.gate] === TIERPARK_KIND) {
-      const { x, y } = cellCoords(city, zoo.gate);
-      const world = cellToWorld(city, x, y);
-      const roads: { dx: number; dz: number }[] = [];
-      for (const dir of DIRS) {
-        const nx = x + dir.dx;
-        const ny = y + dir.dy;
-        if (inBounds(city, nx, ny) && isRoad(city, cellIndex(city, nx, ny))) roads.push({ dx: dir.dx, dz: dir.dy });
-      }
-      // The large lot: visitors wait on the pavement in front of the gate (the road side of the 3×3 lot).
-      const big = isBigTierpark(city, zoo.gate);
-      const side = big ? tierparkRoadSide(city, zoo.gate) : null;
-      this.sites.push({ cell: zoo.gate, type: "wiese", x: world.x, y: heightOf(zoo.gate), z: world.z, animals: [], roads: side ? [{ dx: side.dx, dz: side.dy }] : roads.slice(0, 1), crowdOnly: true, reach: big ? 15.9 : 5.25 });
-    }
   }
 
   /** Park level: habitats placed by the park view (world coordinates of their centres). */
@@ -425,11 +388,10 @@ export class ZooLayer {
         }
         people += 1;
       }
-      if (site.animals.length === 0 && !site.crowdOnly) continue;
-      if (site.crowdOnly && this.visitors <= 0) continue;
+      if (site.animals.length === 0) continue;
       // Safari jeep on the inner track (not in the petting meadow).
       // 0.137: no more safari jeeps driving through the habitats.
-      if (SAFARI_JEEPS && !site.crowdOnly && site.type !== "wiese" && jeeps < JEEP_CAP) {
+      if (SAFARI_JEEPS && site.type !== "wiese" && jeeps < JEEP_CAP) {
         const perimeter = TRACK * 8;
         const s = ((time * 1.4 + site.cell * 3.7) % perimeter + perimeter) % perimeter;
         const side = Math.floor(s / (TRACK * 2));
@@ -445,10 +407,8 @@ export class ZooLayer {
       // 0.173: Lively Erlebnispark & habitat visitors — walking in/out of the gate, strolling the forecourt,
       // and chatting in small relaxed groups instead of standing in a stiff line on the curb.
       if (!this.fenceCrowd) continue;
-      const share = site.crowdOnly ? this.visitors : this.visitors / Math.max(1, populated);
-      const crowd = site.crowdOnly
-        ? Math.max(3, Math.min(10, Math.round(share / 3) + 2))
-        : Math.max(1, Math.min(6, Math.round(share / 5)));
+      const share = this.visitors / Math.max(1, populated);
+      const crowd = Math.max(1, Math.min(6, Math.round(share / 5)));
       const walkKeys = this.externalVisitors ? externalPersonPoseKeys().filter((pk) => pk.startsWith("walk")) : [];
       const placeVisitor = (vx: number, vz: number, heading: number, walking: boolean, phase: number, variantIdx: number) => {
         const bob = walking ? Math.abs(Math.sin(phase * 2)) * 0.045 : Math.sin(phase * 0.8) * 0.008;
@@ -483,82 +443,17 @@ export class ZooLayer {
         const tz = road.dx;
         const reach = site.reach ?? 5.25;
         const variantIdx = personVariantIndex(site.cell * 17 + k);
-        const seed = ((site.cell * 31 + k * 97) >>> 0);
-
-        if (site.crowdOnly) {
-          const role = k % 5;
-          if (role === 0 || role === 1) {
-            // Entering / exiting walkers: walk along the sidewalk, curve into the park gate plaza, and back out
-            const speed = 0.14 + ((seed % 7) * 0.015);
-            const u = (((time * speed + (seed % 100) * 0.01) % 1) + 1) % 1;
-            const goingIn = role === 0;
-            const p = goingIn ? u : 1 - u;
-            const sideSign = (seed & 1) === 0 ? 1 : -1;
-            // Smooth L-curve from sidewalk (out = reach - 0.1, along = ±5.5) into gate (out = reach - 4.2, along = ±0.7)
-            const along0 = sideSign * (2.6 + (seed % 5) * 0.85);
-            const along1 = sideSign * (0.35 + (seed % 3) * 0.45);
-            const out0 = reach - 0.15;
-            const out1 = reach - 4.15;
-            const ease = p * p * (3 - 2 * p);
-            const along = along0 + (along1 - along0) * ease;
-            const out = out0 + (out1 - out0) * Math.pow(p, 1.35);
-            const p2 = Math.min(1, Math.max(0, p + (goingIn ? 0.02 : -0.02)));
-            const ease2 = p2 * p2 * (3 - 2 * p2);
-            const alongNext = along0 + (along1 - along0) * ease2;
-            const outNext = out0 + (out1 - out0) * Math.pow(p2, 1.35);
-            const px = ox * out + tx * along;
-            const pz = oz * out + tz * along;
-            const vx = ox * (outNext - out) + tx * (alongNext - along);
-            const vz = oz * (outNext - out) + tz * (alongNext - along);
-            const heading = Math.atan2(vx, vz);
-            placeVisitor(site.x + px, site.z + pz, heading, true, time * 5.8 + k * 1.9, variantIdx);
-          } else if (role === 2) {
-            // Forecourt stroller: leisurely figure-8 stroll in front of the park entrance with brief pauses
-            const ph = time * 0.36 + k * 2.1 + (seed % 11) * 0.3;
-            const pause = Math.sin(ph * 0.7) > 0.72;
-            const along = Math.sin(ph) * 3.6;
-            const out = reach - 1.75 + Math.sin(ph * 2) * 0.95;
-            const dAlong = Math.cos(ph) * 3.6 * 0.36;
-            const dOut = Math.cos(ph * 2) * 0.95 * 0.72;
-            const px = ox * out + tx * along;
-            const pz = oz * out + tz * along;
-            const vx = ox * dOut + tx * dAlong;
-            const vz = oz * dOut + tz * dAlong;
-            const lookGate = Math.atan2(-ox, -oz) + Math.sin(time * 0.9 + k) * 0.35;
-            const heading = pause ? lookGate : Math.atan2(vx, vz);
-            placeVisitor(site.x + px, site.z + pz, heading, !pause, time * 5.2 + k * 1.3, variantIdx);
-          } else {
-            // Casual chat pair (role 3 & role 4 form a relaxed pair facing each other on the plaza!)
-            const pairIdx = Math.floor(k / 5);
-            const member = role === 3 ? -1 : 1;
-            const clusterSide = (pairIdx % 2 === 0 ? 1 : -1) * (2.4 + (pairIdx % 3) * 1.4);
-            const clusterOut = reach - 1.35 - (pairIdx % 2) * 1.15;
-            const pairAngle = 0.35 + pairIdx * 0.9;
-            const sep = 0.56;
-            const along = clusterSide + Math.cos(pairAngle) * sep * member;
-            const out = clusterOut + Math.sin(pairAngle) * sep * member;
-            const pAlong = clusterSide - Math.cos(pairAngle) * sep * member;
-            const pOut = clusterOut - Math.sin(pairAngle) * sep * member;
-            const px = ox * out + tx * along;
-            const pz = oz * out + tz * along;
-            const toPartnerX = ox * (pOut - out) + tx * (pAlong - along);
-            const toPartnerZ = oz * (pOut - out) + tz * (pAlong - along);
-            const chatYaw = Math.atan2(toPartnerX, toPartnerZ) + Math.sin(time * 1.15 + k * 2.3) * 0.24;
-            placeVisitor(site.x + px, site.z + pz, chatYaw, false, time * 1.8 + k * 1.7, variantIdx);
-          }
-        } else {
-          // Habitat fence visitors: staggered depths, gentle strolls and varied head turns
-          const spread = ((k * 2.3 + site.cell * 0.7) % 6) - 3;
-          const walkWave = Math.sin(time * 0.55 + k * 1.7 + site.cell);
-          const sway = walkWave * 0.75;
-          const depthOff = (k % 2 === 0 ? 0.1 : -0.45);
-          const px = ox * (reach + depthOff) + tx * (spread + sway);
-          const pz = oz * (reach + depthOff) + tz * (spread + sway);
-          const moving = Math.abs(Math.cos(time * 0.55 + k * 1.7 + site.cell)) > 0.45;
-          const baseFace = Math.atan2(-ox, -oz);
-          const heading = baseFace + Math.sin(time * 0.8 + k * 1.9) * 0.38;
-          placeVisitor(site.x + px, site.z + pz, heading, moving, time * 4.8 + k * 1.5, variantIdx);
-        }
+        // Habitat fence visitors: staggered depths, gentle strolls and varied head turns
+        const spread = ((k * 2.3 + site.cell * 0.7) % 6) - 3;
+        const walkWave = Math.sin(time * 0.55 + k * 1.7 + site.cell);
+        const sway = walkWave * 0.75;
+        const depthOff = (k % 2 === 0 ? 0.1 : -0.45);
+        const px = ox * (reach + depthOff) + tx * (spread + sway);
+        const pz = oz * (reach + depthOff) + tz * (spread + sway);
+        const moving = Math.abs(Math.cos(time * 0.55 + k * 1.7 + site.cell)) > 0.45;
+        const baseFace = Math.atan2(-ox, -oz);
+        const heading = baseFace + Math.sin(time * 0.8 + k * 1.9) * 0.38;
+        placeVisitor(site.x + px, site.z + pz, heading, moving, time * 4.8 + k * 1.5, variantIdx);
         people += 1;
       }
     }

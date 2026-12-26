@@ -7,6 +7,18 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.213.0",
+    at: "26. Dez 2026, 17:00 Uhr",
+    title: "Bug melden & echter Ladebalken",
+    items: [
+      "Bug melden: im Zahnrad-Menü oder überall mit F8. Kurz schreiben, was los ist, fertig. Ort, Wichtigkeit und Kategorie sind freiwillig, Spielstand und Bild kommen auf Wunsch mit.",
+      "Unter „Gemeldet“ steht, wer was wann gemeldet hat. Erledigtes lässt sich abhaken.",
+      "Der Ladebalken läuft genau einmal von 0 bis 100 %. Bei 100 % ist das Spiel samt Modellen wirklich geladen.",
+      "Die Stadt hat keinen Zoo mehr im Gepäck: Tiere und Parkbesucher gibt es nur noch im Erlebnispark. Das Spiel startet dadurch schneller.",
+      "Aufgeräumte Leiste: Ton und Neuigkeiten liegen jetzt im Zahnrad-Menü.",
+    ],
+  },
+  {
     version: "0.212.1",
     at: "26. Dez 2026, 16:30 Uhr",
     title: "Bauen hängt nicht mehr & verständlicher Sessellift",

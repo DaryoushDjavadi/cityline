@@ -1,6 +1,6 @@
 {
   "name": "cityline",
-  "version": "0.212.1",
+  "version": "0.213.0",
   "private": true,
   "workspaces": [
     "client",
@@ -24,6 +24,7 @@
     "lot-tests": "tsx scripts/tierpark-lot-tests.ts",
     "coop-zoo-check": "tsx scripts/coop-zoo-check.ts",
     "visitor-tests": "tsx scripts/visitor-tests.mts",
+    "bug-report-tests": "tsx scripts/bug-report-tests.mts",
     "build-speed-tests": "tsx scripts/build-speed-tests.ts",
     "perf-probe": "tsx scripts/perf-probe.ts",
     "audio-tests": "tsx scripts/audio-tests.ts",
