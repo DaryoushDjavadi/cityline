@@ -659,7 +659,16 @@ export function stepLogistics(city: CityState): void {
     if (!depot || depot.drivers <= 0) continue;
 
     if (truck.path.length === 0) {
-      continue;
+      // 0.209.1: a truck already out on the road must not vanish just because its path was cleared.
+      const back = findRoadPath(city, truck.fromCell, truck.depotCell);
+      if (!back || back.length === 0) {
+        remaining.push(truck);
+        continue;
+      }
+      truck.phase = "returning";
+      truck.path = back;
+      truck.step = 0;
+      truck.amount = 0;
     }
 
     const maxStep = Math.max(0, truck.path.length - 1);
@@ -676,15 +685,15 @@ export function stepLogistics(city: CityState): void {
           truck.step = 0;
           remaining.push(truck);
         } else {
-          // Road broken: return to depot.
+          // Road broken: return to depot, or stay put instead of despawning mid-road.
           const ret = findRoadPath(city, truck.fromCell, truck.depotCell);
           if (ret) {
             truck.amount = 0;
             truck.phase = "returning";
             truck.path = ret;
             truck.step = 0;
-            remaining.push(truck);
           }
+          remaining.push(truck);
         }
       } else if (truck.phase === "to_dropoff") {
         // Arrived at consumer: deliver cargo!
@@ -713,8 +722,8 @@ export function stepLogistics(city: CityState): void {
             truck.phase = "returning";
             truck.path = ret;
             truck.step = 0;
-            remaining.push(truck);
           }
+          remaining.push(truck);
         }
       } else {
         // Returned to depot; drop so dispatch can assign fresh work next tick.

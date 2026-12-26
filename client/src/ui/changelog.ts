@@ -7,6 +7,18 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.209.1",
+    at: "26. Dez 2026, 13:16 Uhr",
+    title: "Wildtier-Hinweis, Fahrzeuge, Figuren, Pitbike & Berge",
+    items: [
+      "Wildtier-Hinweis sitzt über der Bauleiste, mit × und Pause.",
+      "Fahrzeuge bleiben auf der Straße; Fuhrpark-Räder drehen sich.",
+      "Figuren: Erwachsene & Kinder im richtigen Maß, Kinder ohne Bart, lebendigere Posen.",
+      "Pitbike: braune Erde statt Gras; Start & Strecken wieder anklickbar.",
+      "Terraforming: hohe Berge bleiben stehen und springen nicht zurück.",
+    ],
+  },
+  {
     version: "0.209.0",
     at: "26. Dez 2026, 12:49 Uhr",
     title: "Neuer Fuhrpark, Low-Poly-Assets, Zoo-Tiere & echte Berge",

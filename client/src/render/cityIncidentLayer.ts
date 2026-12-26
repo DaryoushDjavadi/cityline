@@ -12,7 +12,7 @@ import {
 } from "../../../shared/src/index.ts";
 import { ballPart as ball, box, compose, cylPart as cyl, type Part } from "./models.ts";
 import { staffFigureParts } from "./staffFigure.ts";
-import { fleetObject, loadFleet } from "./cityFleet.ts";
+import { fleetObject, fleetWheelRadius, loadFleet, spinFleetWheels } from "./cityFleet.ts";
 
 interface AccidentState {
   id: number;
@@ -53,6 +53,9 @@ interface PoliceDispatch {
   blueRight: THREE.Mesh;
   officer: AnimatedResponder;
   helper: AnimatedResponder;
+  wheelSpin: number;
+  prevX: number;
+  prevZ: number;
 }
 
 export interface AccidentTriggerResult {
@@ -539,6 +542,9 @@ export class CityIncidentLayer {
       blueRight,
       officer,
       helper,
+      wheelSpin: 0,
+      prevX: startW.x,
+      prevZ: startW.z,
     });
     return true;
   }
@@ -655,7 +661,15 @@ export class CityIncidentLayer {
           p.phase = "returning";
           p.timer = 2.0;
         }
-      } else {
+      }
+      const moved = Math.hypot(p.group.position.x - p.prevX, p.group.position.z - p.prevZ);
+      p.prevX = p.group.position.x;
+      p.prevZ = p.group.position.z;
+      if (moved > 0.0005 && moved < 8 && p.phase !== "onscene") {
+        p.wheelSpin += moved / Math.max(0.22, fleetWheelRadius("streife"));
+        spinFleetWheels(p.group, p.wheelSpin);
+      }
+      if (p.phase === "returning") {
         p.timer -= dt;
         const fx = Math.sin(p.group.rotation.y);
         const fz = Math.cos(p.group.rotation.y);

@@ -25,6 +25,9 @@ export interface FleetModel {
   material: THREE.MeshStandardMaterial;
   body: THREE.BufferGeometry | null;
   paint: THREE.BufferGeometry | null;
+  /** 0.209.1: wheel geometry kept in model space, with axle centers per vertex. */
+  wheels: THREE.BufferGeometry | null;
+  wheelRadius: number;
 }
 
 const models = new Map<string, FleetModel>();
@@ -70,12 +73,17 @@ async function load(): Promise<void> {
   );
   for (const [key, entry] of Object.entries(meta as Record<string, FleetEntry>)) {
     const fixed = entry.count - entry.tinted;
+    const body = slice(data, entry, 0, fixed);
+    const paint = slice(data, entry, fixed, entry.tinted);
+    const split = separateWheels(body, paint);
     models.set(key, {
       key,
       size: entry.size,
       material: materials[entry.wear]!,
-      body: slice(data, entry, 0, fixed),
-      paint: slice(data, entry, fixed, entry.tinted),
+      body: split.body,
+      paint: split.paint,
+      wheels: split.wheels,
+      wheelRadius: split.radius,
     });
   }
 }
@@ -115,6 +123,7 @@ export function fleetObject(key: string, color = 0xffffff): THREE.Group | null {
     }
     group.add(new THREE.Mesh(model.paint, material));
   }
+  attachFleetWheels(group, key);
   for (const child of group.children) {
     child.castShadow = true;
     child.receiveShadow = true;
@@ -136,4 +145,355 @@ export function fleetKeyFor(walker: { id: string; kind: string; model?: string }
   for (let i = 0; i < walker.id.length; i += 1) hash = (Math.imul(hash, 31) + walker.id.charCodeAt(i)) >>> 0;
   const list = FAMILY[walker.kind] ?? FAMILY["sedan"]!;
   return list[hash % list.length]!;
+}
+interface WheelComp {
+  tris: number[];
+  minx: number;
+  maxx: number;
+  miny: number;
+  maxy: number;
+  minz: number;
+  maxz: number;
+  n: number;
+}
+
+function wheelComponents(geos: (THREE.BufferGeometry | null)[]): { comps: WheelComp[]; owners: { geo: THREE.BufferGeometry; tri: number }[] } {
+  const owners: { geo: THREE.BufferGeometry; tri: number }[] = [];
+  const parent: number[] = [];
+  const find = (start: number): number => {
+    let i = start;
+    while (parent[i] !== i) {
+      parent[i] = parent[parent[i]!]!;
+      i = parent[i]!;
+    }
+    return i;
+  };
+  const seen = new Map<string, number>();
+  for (const geo of geos) {
+    if (!geo) continue;
+    const pos = geo.getAttribute("position");
+    const tris = Math.floor(pos.count / 3);
+    for (let t = 0; t < tris; t += 1) {
+      const id = owners.length;
+      owners.push({ geo, tri: t });
+      parent.push(id);
+      for (let k = 0; k < 3; k += 1) {
+        const i = t * 3 + k;
+        const key = `${pos.getX(i).toFixed(3)},${pos.getY(i).toFixed(3)},${pos.getZ(i).toFixed(3)}`;
+        const prev = seen.get(key);
+        if (prev !== undefined) {
+          const a = find(prev);
+          const b = find(id);
+          if (a !== b) parent[a] = b;
+        } else seen.set(key, id);
+      }
+    }
+  }
+  const groups = new Map<number, number[]>();
+  for (let i = 0; i < owners.length; i += 1) {
+    const root = find(i);
+    const list = groups.get(root);
+    if (list) list.push(i);
+    else groups.set(root, [i]);
+  }
+  const comps: WheelComp[] = [];
+  for (const ids of groups.values()) {
+    let minx = 9;
+    let maxx = -9;
+    let miny = 9;
+    let maxy = -9;
+    let minz = 9;
+    let maxz = -9;
+    for (const id of ids) {
+      const owner = owners[id]!;
+      const pos = owner.geo.getAttribute("position");
+      for (let k = 0; k < 3; k += 1) {
+        const i = owner.tri * 3 + k;
+        const x = pos.getX(i);
+        const y = pos.getY(i);
+        const z = pos.getZ(i);
+        minx = Math.min(minx, x);
+        maxx = Math.max(maxx, x);
+        miny = Math.min(miny, y);
+        maxy = Math.max(maxy, y);
+        minz = Math.min(minz, z);
+        maxz = Math.max(maxz, z);
+      }
+    }
+    comps.push({ tris: ids, minx, maxx, miny, maxy, minz, maxz, n: ids.length * 3 });
+  }
+  return { comps, owners };
+}
+
+function copyTriangles(
+  geo: THREE.BufferGeometry | null,
+  chosen: Set<number>,
+  wantChosen: boolean,
+  axleOf: Map<number, [number, number, number]>,
+): THREE.BufferGeometry | null {
+  if (!geo) return null;
+  const pos = geo.getAttribute("position");
+  const nrm = geo.getAttribute("normal");
+  const uv = geo.getAttribute("uv");
+  const tris = Math.floor(pos.count / 3);
+  const keep: number[] = [];
+  for (let t = 0; t < tris; t += 1) {
+    if (chosen.has(t) === wantChosen) keep.push(t);
+  }
+  if (!wantChosen && keep.length === tris) return geo;
+  if (keep.length === 0) return null;
+  const count = keep.length * 3;
+  const position = new Float32Array(count * 3);
+  const normal = new Float32Array(count * 3);
+  const uvs = new Float32Array(count * 2);
+  const axle = wantChosen ? new Float32Array(count * 3) : null;
+  let w = 0;
+  for (const t of keep) {
+    const center = axleOf.get(t) ?? [0, 0, 0];
+    for (let k = 0; k < 3; k += 1) {
+      const i = t * 3 + k;
+      position[w * 3] = pos.getX(i);
+      position[w * 3 + 1] = pos.getY(i);
+      position[w * 3 + 2] = pos.getZ(i);
+      if (nrm) {
+        normal[w * 3] = nrm.getX(i);
+        normal[w * 3 + 1] = nrm.getY(i);
+        normal[w * 3 + 2] = nrm.getZ(i);
+      }
+      if (uv) {
+        uvs[w * 2] = uv.getX(i);
+        uvs[w * 2 + 1] = uv.getY(i);
+      }
+      if (axle) {
+        axle[w * 3] = center[0];
+        axle[w * 3 + 1] = center[1];
+        axle[w * 3 + 2] = center[2];
+      }
+      w += 1;
+    }
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute("position", new THREE.BufferAttribute(position, 3));
+  out.setAttribute("normal", new THREE.BufferAttribute(normal, 3));
+  out.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
+  if (axle) out.setAttribute("aAxle", new THREE.BufferAttribute(axle, 3));
+  out.computeBoundingBox();
+  out.computeBoundingSphere();
+  return out;
+}
+
+function mergeWheelParts(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
+  const pos: number[] = [];
+  const nrm: number[] = [];
+  const uv: number[] = [];
+  const axle: number[] = [];
+  for (const geo of parts) {
+    const p = geo.getAttribute("position");
+    const n = geo.getAttribute("normal");
+    const u = geo.getAttribute("uv");
+    const a = geo.getAttribute("aAxle");
+    for (let i = 0; i < p.count; i += 1) {
+      pos.push(p.getX(i), p.getY(i), p.getZ(i));
+      nrm.push(n.getX(i), n.getY(i), n.getZ(i));
+      uv.push(u ? u.getX(i) : 0, u ? u.getY(i) : 0);
+      axle.push(a.getX(i), a.getY(i), a.getZ(i));
+    }
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  out.setAttribute("normal", new THREE.Float32BufferAttribute(nrm, 3));
+  out.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+  out.setAttribute("aAxle", new THREE.Float32BufferAttribute(axle, 3));
+  out.computeBoundingBox();
+  out.computeBoundingSphere();
+  return out;
+}
+
+/** Pull baked wheel components out of a fleet body so they can spin around their axle. */
+function separateWheels(
+  body: THREE.BufferGeometry | null,
+  paint: THREE.BufferGeometry | null,
+): { body: THREE.BufferGeometry | null; paint: THREE.BufferGeometry | null; wheels: THREE.BufferGeometry | null; radius: number } {
+  const { comps, owners } = wheelComponents([body, paint]);
+  const tire = (c: WheelComp) =>
+    c.miny < 0.22 &&
+    (c.minx > 0.28 || c.maxx < -0.28) &&
+    c.n >= 60 &&
+    c.maxy - c.miny > 0.45 &&
+    Math.abs(c.maxz - c.minz - (c.maxy - c.miny)) < 0.45;
+  const roller = (c: WheelComp) =>
+    c.miny < 0.12 &&
+    c.minx < -0.3 &&
+    c.maxx > 0.3 &&
+    c.maxx - c.minx > 1.1 &&
+    c.maxy - c.miny > 0.8 &&
+    Math.abs(c.maxz - c.minz - (c.maxy - c.miny)) < 0.55;
+  const cores = comps.filter((c) => tire(c) || roller(c));
+  if (cores.length === 0) return { body, paint, wheels: null, radius: 0.38 };
+  const groups = cores.map((t) => ({ t, parts: [t] }));
+  const used = new Set(cores);
+  for (const c of comps) {
+    if (used.has(c)) continue;
+    const cz = (c.minz + c.maxz) / 2;
+    const cy = (c.miny + c.maxy) / 2;
+    for (const g of groups) {
+      const t = g.t;
+      const rollerCore = t.minx < -0.3 && t.maxx > 0.3;
+      const side = rollerCore ? c.minx > -0.2 || c.maxx < 0.2 || true : t.minx > 0 ? c.minx > 0.22 : c.maxx < -0.22;
+      if (!side) continue;
+      const tz = (t.minz + t.maxz) / 2;
+      const ty = (t.miny + t.maxy) / 2;
+      const rz = (t.maxz - t.minz) / 2 + 0.08;
+      const ry = (t.maxy - t.miny) / 2 + 0.08;
+      if (
+        Math.abs(cz - tz) <= rz &&
+        Math.abs(cy - ty) <= ry &&
+        c.maxz - c.minz <= t.maxz - t.minz + 0.12 &&
+        c.maxy - c.miny <= t.maxy - t.miny + 0.12
+      ) {
+        g.parts.push(c);
+        used.add(c);
+        break;
+      }
+    }
+  }
+  const bodyDrop = new Set<number>();
+  const paintDrop = new Set<number>();
+  const axleBody = new Map<number, [number, number, number]>();
+  const axlePaint = new Map<number, [number, number, number]>();
+  let radius = 0.28;
+  for (const g of groups) {
+    const parts = g.parts;
+    const miny = Math.min(...parts.map((p) => p.miny));
+    const maxy = Math.max(...parts.map((p) => p.maxy));
+    const minz = Math.min(...parts.map((p) => p.minz));
+    const maxz = Math.max(...parts.map((p) => p.maxz));
+    const minx = Math.min(...parts.map((p) => p.minx));
+    const maxx = Math.max(...parts.map((p) => p.maxx));
+    const axle: [number, number, number] = [(minx + maxx) / 2, (miny + maxy) / 2, (minz + maxz) / 2];
+    radius = Math.max(radius, (maxy - miny) / 2);
+    for (const part of parts) {
+      for (const id of part.tris) {
+        const owner = owners[id]!;
+        if (owner.geo === body) {
+          bodyDrop.add(owner.tri);
+          axleBody.set(owner.tri, axle);
+        } else {
+          paintDrop.add(owner.tri);
+          axlePaint.set(owner.tri, axle);
+        }
+      }
+    }
+  }
+  const wheelParts: THREE.BufferGeometry[] = [];
+  const wb = copyTriangles(body, bodyDrop, true, axleBody);
+  const wp = copyTriangles(paint, paintDrop, true, axlePaint);
+  if (wb) wheelParts.push(wb);
+  if (wp) wheelParts.push(wp);
+  const wheels = wheelParts.length === 0 ? null : wheelParts.length === 1 ? wheelParts[0]! : mergeWheelParts(wheelParts);
+  return {
+    body: copyTriangles(body, bodyDrop, false, axleBody),
+    paint: copyTriangles(paint, paintDrop, false, axlePaint),
+    wheels,
+    radius,
+  };
+}
+
+const wheelMaterials = new WeakMap<THREE.Material, THREE.MeshStandardMaterial>();
+
+/** Material that spins wheel vertices around their axle by the instance attribute aSpin. */
+export function wheelSpinMaterial(base: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial {
+  const cached = wheelMaterials.get(base);
+  if (cached) return cached;
+  const material = base.clone();
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nattribute vec3 aAxle;\nattribute float aSpin;")
+      .replace(
+        "#include <beginnormal_vertex>",
+        `#include <beginnormal_vertex>
+      {
+        float cs = cos(aSpin);
+        float sn = sin(aSpin);
+        float ny = objectNormal.y * cs - objectNormal.z * sn;
+        float nz = objectNormal.y * sn + objectNormal.z * cs;
+        objectNormal.y = ny;
+        objectNormal.z = nz;
+      }`,
+      )
+      .replace(
+        "#include <begin_vertex>",
+        `#include <begin_vertex>
+      {
+        vec3 rel = transformed - aAxle;
+        float cs = cos(aSpin);
+        float sn = sin(aSpin);
+        float ry = rel.y * cs - rel.z * sn;
+        float rz = rel.y * sn + rel.z * cs;
+        transformed = vec3(rel.x, ry, rz) + aAxle;
+      }`,
+      );
+  };
+  material.customProgramCacheKey = () => "cityline-fleet-wheel-spin";
+  wheelMaterials.set(base, material);
+  return material;
+}
+
+/** Attach one mesh per wheel to a standalone fleet object, centered on its axle. */
+export function attachFleetWheels(group: THREE.Group, key: string): void {
+  const model = models.get(key);
+  if (!model?.wheels) return;
+  const geo = model.wheels;
+  const axle = geo.getAttribute("aAxle");
+  const pos = geo.getAttribute("position");
+  const nrm = geo.getAttribute("normal");
+  const uvs = geo.getAttribute("uv");
+  const buckets = new Map<string, number[]>();
+  for (let i = 0; i < pos.count; i += 3) {
+    const id = `${axle.getX(i).toFixed(2)},${axle.getY(i).toFixed(2)},${axle.getZ(i).toFixed(2)}`;
+    const list = buckets.get(id);
+    if (list) list.push(i);
+    else buckets.set(id, [i]);
+  }
+  for (const [id, starts] of buckets) {
+    const [ax, ay, az] = id.split(",").map(Number) as [number, number, number];
+    const count = starts.length * 3;
+    const position = new Float32Array(count * 3);
+    const normal = new Float32Array(count * 3);
+    const uv = new Float32Array(count * 2);
+    let w = 0;
+    for (const start of starts) {
+      for (let k = 0; k < 3; k += 1) {
+        const i = start + k;
+        position[w * 3] = pos.getX(i) - ax;
+        position[w * 3 + 1] = pos.getY(i) - ay;
+        position[w * 3 + 2] = pos.getZ(i) - az;
+        normal[w * 3] = nrm.getX(i);
+        normal[w * 3 + 1] = nrm.getY(i);
+        normal[w * 3 + 2] = nrm.getZ(i);
+        uv[w * 2] = uvs ? uvs.getX(i) : 0;
+        uv[w * 2 + 1] = uvs ? uvs.getY(i) : 0;
+        w += 1;
+      }
+    }
+    const wheelGeo = new THREE.BufferGeometry();
+    wheelGeo.setAttribute("position", new THREE.BufferAttribute(position, 3));
+    wheelGeo.setAttribute("normal", new THREE.BufferAttribute(normal, 3));
+    wheelGeo.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+    const mesh = new THREE.Mesh(wheelGeo, model.material);
+    mesh.position.set(ax, ay, az);
+    mesh.castShadow = true;
+    mesh.userData.fleetWheel = true;
+    group.add(mesh);
+  }
+}
+
+export function spinFleetWheels(root: THREE.Object3D, angle: number): void {
+  root.traverse((obj) => {
+    if (obj.userData.fleetWheel) obj.rotation.x = angle;
+  });
+}
+
+export function fleetWheelRadius(key: string): number {
+  return models.get(key)?.wheelRadius ?? 0.38;
 }

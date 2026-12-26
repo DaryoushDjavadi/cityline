@@ -36,11 +36,18 @@ function moodMeta(animal: WildAnimalState, hasMission: boolean, phase?: string):
 
 export class WildlifeCard {
   private readonly card: HTMLElement;
-  private readonly pill: HTMLButtonElement;
+  private readonly pill: HTMLDivElement;
+  private readonly pillMain: HTMLButtonElement;
   private readonly hooks: WildlifeCardHooks;
   private openId: number | null = null;
   private alertAnimalId: number | null = null;
   private lastCity: CityState | null = null;
+  /** 0.209.1: pill auto-hides and stays away for a cooldown so routine sightings do not nag. */
+  private pillShownAt = 0;
+  private pillCooldownUntil = 0;
+  private pillTimer = 0;
+  private static readonly PILL_VISIBLE_MS = 5200;
+  private static readonly PILL_COOLDOWN_MS = 90000;
 
   constructor(hooks: WildlifeCardHooks) {
     this.hooks = hooks;
@@ -52,12 +59,24 @@ export class WildlifeCard {
     this.card.setAttribute("aria-label", "Wildtier-Info");
     document.body.appendChild(this.card);
 
-    this.pill = document.createElement("button");
+    this.pill = document.createElement("div");
     this.pill.id = "wildlife-alert-pill";
-    this.pill.type = "button";
     this.pill.className = "wildlife-alert-pill";
     this.pill.hidden = true;
+    this.pillMain = document.createElement("button");
+    this.pillMain.type = "button";
+    this.pillMain.className = "wl-pill-main";
+    const pillClose = document.createElement("button");
+    pillClose.type = "button";
+    pillClose.className = "wl-pill-close";
+    pillClose.setAttribute("aria-label", "Hinweis schließen");
+    pillClose.textContent = "×";
+    this.pill.append(this.pillMain, pillClose);
     document.body.appendChild(this.pill);
+    pillClose.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      this.dismissPill();
+    });
 
     this.card.addEventListener("click", (ev) => {
       const btn = (ev.target as HTMLElement | null)?.closest<HTMLButtonElement>("button[data-wl]");
@@ -75,7 +94,7 @@ export class WildlifeCard {
       }
     });
 
-    this.pill.addEventListener("click", () => {
+    this.pillMain.addEventListener("click", () => {
       if (!this.lastCity || this.alertAnimalId === null) return;
       const wl = activeWildlife(this.lastCity);
       const a = wl?.animals.find((entry) => entry.id === this.alertAnimalId);
@@ -83,6 +102,29 @@ export class WildlifeCard {
       this.show(this.lastCity, a.id);
       this.hooks.onFocusAnimal(a);
     });
+  }
+
+  private pillAllowed(now: number): boolean {
+    if (now < this.pillCooldownUntil) return false;
+    if (!this.pill.hidden && now - this.pillShownAt >= WildlifeCard.PILL_VISIBLE_MS) {
+      this.dismissPill();
+      return false;
+    }
+    return true;
+  }
+
+  private armPillTimer(): void {
+    window.clearTimeout(this.pillTimer);
+    this.pillTimer = window.setTimeout(() => {
+      if (!this.pill.hidden) this.dismissPill();
+    }, WildlifeCard.PILL_VISIBLE_MS);
+  }
+
+  private dismissPill(): void {
+    window.clearTimeout(this.pillTimer);
+    this.pill.hidden = true;
+    this.alertAnimalId = null;
+    this.pillCooldownUntil = performance.now() + WildlifeCard.PILL_COOLDOWN_MS;
   }
 
   get isOpen(): boolean {
@@ -109,12 +151,17 @@ export class WildlifeCard {
     const wl = activeWildlife(city);
 
     const attacker = wl?.animals.find((a) => a.mood === "attacking" && !wl.missions.some((m) => m.wildId === a.id));
-    if (!suppressPill && attacker) {
+    const now = performance.now();
+    if (!suppressPill && attacker && this.pillAllowed(now)) {
       this.alertAnimalId = attacker.id;
       const name = speciesInfo(attacker.species)?.name ?? attacker.species;
+      if (this.pill.hidden) {
+        this.pillShownAt = now;
+        this.armPillTimer();
+      }
       this.pill.hidden = false;
       setHtml(
-        this.pill,
+        this.pillMain,
         "<span class=\"wl-pill-dot\" aria-hidden=\"true\"></span><span><b>Wildtier nahe Häusern:</b> " + escapeHtml(name) + "</span><span class=\"wl-pill-cta\">Ansehen</span>",
       );
     } else {

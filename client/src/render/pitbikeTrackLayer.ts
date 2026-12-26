@@ -40,7 +40,7 @@ export class PitbikeTrackLayer {
   private readonly visuals = new Map<number, TrackVisual>();
   private ghostGroup: THREE.Group | null = null;
   private ghostKey = "";
-  private readonly dirtMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.94, metalness: 0.02 });
+  private readonly dirtMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.94, metalness: 0.02, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   private readonly propMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.08 });
   private readonly dustGeo = new THREE.DodecahedronGeometry(0.14, 0);
   private readonly dustMat = new THREE.MeshStandardMaterial({ color: 0xc29e74, roughness: 1, transparent: true, opacity: 0.55, depthWrite: false });
@@ -163,10 +163,10 @@ export class PitbikeTrackLayer {
       const bankLift = Math.tan(s.bank) * hw;
       const lx = s.x - rx * hw;
       const lz = s.z - rz * hw;
-      const ly = Math.max(0.06, s.y + 0.06 + bankLift);
+      const ly = Math.max(0.1, s.y + 0.1 + bankLift);
       const rpx = s.x + rx * hw;
       const rpz = s.z + rz * hw;
-      const rpy = Math.max(0.06, s.y + 0.06 - bankLift);
+      const rpy = Math.max(0.1, s.y + 0.1 - bankLift);
       const olx = s.x - rx * (hw + 0.32);
       const olz = s.z - rz * (hw + 0.32);
       const orx = s.x + rx * (hw + 0.32);
@@ -185,9 +185,26 @@ export class PitbikeTrackLayer {
         : 0x9d6f45;
       const skirtColor = 0x76512e;
 
-      // Top dirt surface
-      pushTri(a.lx, a.ly, a.lz, b.lx, b.ly, b.lz, b.rpx, b.rpy, b.rpz, topColor);
-      pushTri(a.lx, a.ly, a.lz, b.rpx, b.rpy, b.rpz, a.rpx, a.rpy, a.rpz, topColor);
+      // Top dirt surface. Winding faces +Y so the brown ribbon is not backface-culled from above.
+      pushTri(a.lx, a.ly, a.lz, b.rpx, b.rpy, b.rpz, b.lx, b.ly, b.lz, topColor);
+      pushTri(a.lx, a.ly, a.lz, a.rpx, a.rpy, a.rpz, b.rpx, b.rpy, b.rpz, topColor);
+      // Darker tire ruts and berm edges, slightly above the ribbon.
+      const rut = 0x6a4528;
+      const edge = 0x5c3c22;
+      const lift = 0.012;
+      const mix = (p: number, q: number, t: number) => p + (q - p) * t;
+      const band = (t0: number, t1: number, color: number) => {
+        const ax0 = mix(a.lx, a.rpx, t0), az0 = mix(a.lz, a.rpz, t0), ay0 = mix(a.ly, a.rpy, t0) + lift;
+        const ax1 = mix(a.lx, a.rpx, t1), az1 = mix(a.lz, a.rpz, t1), ay1 = mix(a.ly, a.rpy, t1) + lift;
+        const bx0 = mix(b.lx, b.rpx, t0), bz0 = mix(b.lz, b.rpz, t0), by0 = mix(b.ly, b.rpy, t0) + lift;
+        const bx1 = mix(b.lx, b.rpx, t1), bz1 = mix(b.lz, b.rpz, t1), by1 = mix(b.ly, b.rpy, t1) + lift;
+        pushTri(ax0, ay0, az0, bx1, by1, bz1, bx0, by0, bz0, color);
+        pushTri(ax0, ay0, az0, ax1, ay1, az1, bx1, by1, bz1, color);
+      };
+      band(0.0, 0.08, edge);
+      band(0.28, 0.4, rut);
+      band(0.6, 0.72, rut);
+      band(0.92, 1.0, edge);
       // Left dirt embankment skirt
       pushTri(a.olx, 0.01, a.olz, b.olx, 0.01, b.olz, b.lx, b.ly, b.lz, skirtColor);
       pushTri(a.olx, 0.01, a.olz, b.lx, b.ly, b.lz, a.lx, a.ly, a.lz, skirtColor);

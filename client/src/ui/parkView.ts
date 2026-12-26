@@ -1247,7 +1247,7 @@ export class ParkView {
       const added = city.progress?.zoo?.pitbikes?.find((t) => t.start === this.pendingPitbikeStart);
       if (added) {
         this.pendingPitbikeStart = -1;
-        this.tool = null;
+        this.setTool(null);
         this.pitbikePanel.show(city, added.id, !pitbikeLayout(added).closed);
       }
     }
@@ -1921,6 +1921,16 @@ export class ParkView {
       this.hooks.command({ op: "cstation", tile, dir: dir.dir, ...(this.tool === "rafting" ? { kind: "rafting" as const } : {}) });
       this.hooks.sound("place");
       return;
+    }
+    if ((this.tool === "pitbike" || pbBpOf(this.tool)) && tile >= 0) {
+      const existing = pitbikeAtTile(zoo.pitbikes, tile);
+      if (existing) {
+        this.setTool(null);
+        this.ridePanel.hide();
+        this.hooks.sound("click");
+        this.pitbikePanel.show(this.city!, existing.id, !pitbikeLayout(existing).closed);
+        return;
+      }
     }
     if (this.tool === "pitbike") {
       if (tile < 0) return;
@@ -3356,6 +3366,13 @@ export class ParkView {
     if (coaster) {
       this.hooks.sound("click");
       this.ridePanel.showCoaster(this.city!, coaster.id);
+      return true;
+    }
+    const pbTrack = pitbikeAtTile(zoo.pitbikes, tile);
+    if (pbTrack) {
+      this.ridePanel.hide();
+      this.hooks.sound("click");
+      this.pitbikePanel.show(this.city!, pbTrack.id, !pitbikeLayout(pbTrack).closed);
       return true;
     }
     const flat = flatAtTile(zoo.flats, tile);

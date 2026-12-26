@@ -6463,7 +6463,7 @@ body[data-balloon="on"] .city-undo-pill { display: none !important; }
 .wildlife-alert-pill {
   position: fixed;
   left: 14px;
-  bottom: 92px;
+  bottom: calc(var(--bottom-ui, var(--safe-bottom, 92px)) + 10px);
   z-index: 42;
   display: inline-flex;
   align-items: center;
@@ -6479,6 +6479,31 @@ body[data-balloon="on"] .city-undo-pill { display: none !important; }
   cursor: pointer;
 }
 .wildlife-alert-pill[hidden] { display: none !important; }
+.wildlife-alert-pill .wl-pill-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  padding: 0;
+  cursor: pointer;
+}
+.wildlife-alert-pill .wl-pill-close {
+  border: 1px solid var(--cl-line, #33503f);
+  background: var(--cl-ink-2, #172b24);
+  color: var(--cl-paper, #f3e9d2);
+  width: 28px;
+  height: 28px;
+  border-radius: 5px;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0;
+  flex: none;
+}
+
 .wildlife-alert-pill .wl-pill-dot {
   width: 9px;
   height: 9px;
@@ -6503,7 +6528,7 @@ body[data-balloon="on"] .city-undo-pill { display: none !important; }
   }
   .wildlife-alert-pill {
     left: 10px;
-    bottom: 84px;
+    bottom: calc(var(--bottom-ui, var(--safe-bottom, 84px)) + 10px);
     max-width: calc(100vw - 20px);
   }
 }
