@@ -61,6 +61,71 @@ export function randomSeed(): number {
   return ((Math.random() * 0x100000000) >>> 0) || 1;
 }
 
+export interface MountainMassif {
+  cx: number;
+  cy: number;
+  rx: number;
+  ry: number;
+  angle: number;
+  peakHeight: number;
+}
+
+/**
+ * 0.211: Deterministic main mountain massif for every generated island.
+ * Guarantees at least one genuinely tall, broad mountain massif with long, wide
+ * ski/snowboard slopes while keeping opposite lowlands & coast flat for the city.
+ */
+export function islandMountainMassif(city: Pick<CityState, "width" | "height" | "gen">): MountainMassif {
+  const seed = (city.gen?.seed ?? 1) >>> 0;
+  const biome = city.gen?.biome ?? "temperate";
+  const r = mulberry((seed ^ 0x51f2a9c3) >>> 0);
+  const quadrantAngle = r() * Math.PI * 2;
+  const offsetDist = (0.21 + r() * 0.06) * Math.min(city.width, city.height);
+  const cx = Math.max(city.width * 0.22, Math.min(city.width * 0.78, city.width * 0.5 + Math.cos(quadrantAngle) * offsetDist));
+  const cy = Math.max(city.height * 0.22, Math.min(city.height * 0.78, city.height * 0.5 + Math.sin(quadrantAngle) * offsetDist));
+  const scale = Math.min(city.width, city.height);
+  const rx = scale * (0.24 + r() * 0.05);
+  const ry = scale * (0.19 + r() * 0.05);
+  const angle = quadrantAngle + (r() - 0.5) * 0.9;
+  const peakHeight =
+    biome === "alpine"
+      ? 50 + r() * 8
+      : biome === "temperate"
+        ? 44 + r() * 7
+        : biome === "arid"
+          ? 40 + r() * 6
+          : biome === "tropical"
+            ? 40 + r() * 6
+            : 39 + r() * 6;
+  return { cx, cy, rx, ry, angle, peakHeight };
+}
+
+function massifElevationAt(city: CityState, x: number, y: number): number {
+  if (!city.gen) return 0;
+  const m = islandMountainMassif(city);
+  const dx = x - m.cx;
+  const dy = y - m.cy;
+  const ca = Math.cos(m.angle);
+  const sa = Math.sin(m.angle);
+  const lx = (dx * ca + dy * sa) / m.rx;
+  const ly = (-dx * sa + dy * ca) / m.ry;
+  const dist = Math.sqrt(lx * lx + ly * ly);
+  if (dist >= 1.18) return 0;
+
+  const seed = city.gen.seed >>> 0;
+  // Natural sculpted glacial ridges & broad ski bowls
+  const warp = (fbm(x, y, seed + 913, 0.045) - 0.5) * 0.22;
+  const d = Math.max(0, dist + warp);
+  if (d >= 1.08) return 0;
+  const norm = Math.max(0, 1 - d / 1.08);
+  // Broad rideable lower/mid slope (smooth quadratic) + majestic summit cone
+  const broadShoulder = Math.pow(norm, 1.55) * 0.72;
+  const summitCone = Math.pow(norm, 2.8) * 0.34;
+  const ridgeNoise = 1 - Math.abs(fbm(x, y, seed + 1307, 0.068) * 2 - 1);
+  const ridgeBoost = Math.pow(norm, 1.3) * (ridgeNoise - 0.45) * 0.16;
+  return Math.max(0, (broadShoulder + summitCone + ridgeBoost) * m.peakHeight);
+}
+
 /** Fill city.terrain from options; stores city.gen and resets rng to seed. */
 export function pourTerrain(city: CityState, opts: MapGenOptions = {}): void {
   const gen = resolveMapGen(opts);
@@ -84,6 +149,23 @@ export function pourTerrain(city: CityState, opts: MapGenOptions = {}): void {
 
   // Soft coastal bays after rivers/lakes for organic edges.
   if (gen.biome !== "arid") etchBays(city, gen, random);
+
+  // 0.211: Guarantee the main mountain massif footprint stays solid land for long ski runs.
+  const massif = islandMountainMassif(city);
+  const mRad = Math.min(massif.rx, massif.ry) * 0.78;
+  const minMx = Math.max(3, Math.floor(massif.cx - mRad));
+  const maxMx = Math.min(city.width - 4, Math.ceil(massif.cx + mRad));
+  const minMy = Math.max(3, Math.floor(massif.cy - mRad));
+  const maxMy = Math.min(city.height - 4, Math.ceil(massif.cy + mRad));
+  for (let my = minMy; my <= maxMy; my += 1) {
+    for (let mx = minMx; mx <= maxMx; mx += 1) {
+      const mdx = (mx - massif.cx) / (massif.rx * 0.82);
+      const mdy = (my - massif.cy) / (massif.ry * 0.82);
+      if (mdx * mdx + mdy * mdy <= 1.0) {
+        city.terrain[cellIndex(city, mx, my)] = TERRAIN_LAND;
+      }
+    }
+  }
 
   ensureBeaches(city);
   city.rng = gen.seed >>> 0;
@@ -119,12 +201,16 @@ function carveContinent(city: CityState, gen: MapGen, random: () => number): voi
 
 function carveArchipelago(city: CityState, gen: MapGen, random: () => number): void {
   const islands = 3 + Math.floor(random() * 3);
-  const centers: { x: number; y: number; r: number }[] = [];
+  const massif = islandMountainMassif(city);
+  const centers: { x: number; y: number; r: number }[] = [
+    { x: massif.cx, y: massif.cy, r: 0.34 * (1.15 - gen.water / 260) },
+    { x: city.width - massif.cx, y: city.height - massif.cy, r: 0.28 * (1.15 - gen.water / 240) },
+  ];
   for (let index = 0; index < islands; index += 1) {
     centers.push({
-      x: 8 + random() * (city.width - 16),
-      y: 8 + random() * (city.height - 16),
-      r: (0.18 + random() * 0.16) * (1.15 - gen.water / 220),
+      x: Math.round(city.width * 0.12) + random() * (city.width * 0.76),
+      y: Math.round(city.height * 0.12) + random() * (city.height * 0.76),
+      r: (0.16 + random() * 0.14) * (1.15 - gen.water / 220),
     });
   }
   // Start as ocean, raise land near nuclei.
@@ -498,9 +584,13 @@ export function rawHill(city: CityState, x: number, y: number): number {
     if (height > 5.6) height += Math.pow(height - 5.6, 1.32) * 0.72;
   }
 
+  // 0.211: Blend guaranteed mountain massif with natural biome terrain (smoothly tapers near water)
+  const massifH = massifElevationAt(city, x, y) * Math.min(1, inland / 3.5);
+  height = Math.max(height, massifH) + Math.min(height, massifH) * 0.22;
+
   if (city.terrain[index] === TERRAIN_BEACH) height = 0.05 + n * 0.14 + Math.max(0, micro * 0.18);
   else if (touchesWater(city, x, y)) height = Math.max(0.06, height * 0.16 + Math.max(0, micro * 0.2));
-  return Math.max(0, Math.min(24.0, height));
+  return Math.max(0, Math.min(62.0, height));
 }
 
 const WATER_SCAN = [
@@ -508,7 +598,7 @@ const WATER_SCAN = [
 ] as const;
 
 function waterDistance(city: CityState, x: number, y: number): number {
-  for (let radius = 1; radius <= 10; radius += 1) {
+  for (let radius = 1; radius <= 14; radius += 1) {
     for (const [dx, dy] of WATER_SCAN) {
       const nx = x + dx * radius;
       const ny = y + dy * radius;

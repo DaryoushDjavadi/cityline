@@ -1,5 +1,5 @@
 import { applyTerrainBrush } from "./terraforming.ts";
-import { skiLiftPlacementBlockReason } from "./ski.ts";
+import { skiLiftPlacementBlockReason, validateSkiLiftSpan } from "./ski.ts";
 import { chooseEvent, landmarkBlock, populationOf, RANKS, rankFor } from "./progress.ts";
 import { buildingInfo, readBudget, refundForLevel, serviceInfo, woodRefundForLevel, woodRefundForService } from "./catalog.ts";
 import {
@@ -431,7 +431,7 @@ export function placeBlockReason(
   city: CityState,
   index: number,
   action: PlaceAction,
-  extra?: { zone?: ZoneId; kind?: ServiceId; mode?: "flat" | "raise" },
+  extra?: { zone?: ZoneId; kind?: ServiceId; mode?: "flat" | "raise"; summitCell?: number },
 ): string | null {
   if (canPlace(city, index, action, extra)) return null;
   if (index < 0 || index >= city.roads.length) return "Außerhalb der Karte.";
@@ -538,8 +538,13 @@ export function placeBlockReason(
   ) {
     if (city.levels[index] > 0 || city.zones[index] !== Zone.None) return "Feld ist belegt.";
     if (extra.kind === ServiceKind.SkiLift) {
-      const liftErr = skiLiftPlacementBlockReason(city, index);
-      if (liftErr) return liftErr;
+      if (typeof extra.summitCell === "number") {
+        const check = validateSkiLiftSpan(city, index, extra.summitCell);
+        if (!check.ok && check.reason) return check.reason;
+      } else {
+        const liftErr = skiLiftPlacementBlockReason(city, index);
+        if (liftErr) return liftErr;
+      }
     }
     return "Hier geht das Gebäude nicht.";
   }
@@ -579,7 +584,7 @@ export function canPlace(
   city: CityState,
   index: number,
   action: PlaceAction,
-  extra?: { zone?: ZoneId; kind?: ServiceId; mode?: "flat" | "raise" },
+  extra?: { zone?: ZoneId; kind?: ServiceId; mode?: "flat" | "raise"; summitCell?: number },
 ): boolean {
   if (index < 0 || index >= city.roads.length) return false;
   if (action === "bridge" || (action === "road" && isWater(city, index))) {
@@ -675,6 +680,9 @@ export function canPlace(
   ) {
     if (city.levels[index] !== 0 || city.zones[index] !== Zone.None) return false;
     if (extra.kind === ServiceKind.SkiLift) {
+      if (typeof extra.summitCell === "number") {
+        return validateSkiLiftSpan(city, index, extra.summitCell).ok;
+      }
       return skiLiftPlacementBlockReason(city, index) === null;
     }
     return true;
@@ -879,9 +887,15 @@ function setBuildingRot(city: CityState, index: number, rot: number): void {
 
 function clearBuildingRot(city: CityState, index: number): void {
   const map = city.progress?.buildingRot;
-  if (!map || !(index in map)) return;
-  delete map[index];
-  if (Object.keys(map).length === 0) delete city.progress!.buildingRot;
+  if (map && index in map) {
+    delete map[index];
+    if (Object.keys(map).length === 0) delete city.progress!.buildingRot;
+  }
+  const lifts = city.progress?.skiLifts;
+  if (lifts && index in lifts) {
+    delete lifts[index];
+    if (Object.keys(lifts).length === 0) delete city.progress!.skiLifts;
+  }
 }
 
 function moveBuildingRot(city: CityState, from: number, to: number): void {
@@ -1143,7 +1157,7 @@ export function applyCommand(city: CityState, command: Command): ApplyResult {
 
   if (command.type === "service") {
     const index = command.kind === ServiceKind.Harbor ? resolveHarborCell(city, command.index) : command.index;
-    if (!canPlace(city, index, "service", { kind: command.kind })) {
+    if (!canPlace(city, index, "service", { kind: command.kind, summitCell: command.summitCell })) {
       const liftBlocked =
         command.kind === ServiceKind.SkiLift &&
         !isWater(city, index) &&
@@ -1152,7 +1166,9 @@ export function applyCommand(city: CityState, command: Command): ApplyResult {
         city.services[index] === ServiceKind.None &&
         city.levels[index] === 0 &&
         city.zones[index] === Zone.None
-          ? skiLiftPlacementBlockReason(city, index)
+          ? (typeof command.summitCell === "number"
+              ? validateSkiLiftSpan(city, index, command.summitCell).reason
+              : skiLiftPlacementBlockReason(city, index))
           : null;
       return { ok: false, reason: liftBlocked ? "not_mountain" : "rejected", spent: 0, applied, rejected: [command.index] };
     }
@@ -1207,6 +1223,10 @@ export function applyCommand(city: CityState, command: Command): ApplyResult {
     if (command.kind === ServiceKind.Construction) {
       ensureProgress(city);
       registerConstructionCompany(city, index);
+    }
+    if (command.kind === ServiceKind.SkiLift && typeof command.summitCell === "number") {
+      const prog = ensureProgress(city);
+      (prog.skiLifts ??= {})[index] = { summitCell: command.summitCell };
     }
     return { ok: true, spent, applied: [index], rejected };
   }

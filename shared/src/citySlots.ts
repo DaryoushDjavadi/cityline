@@ -1,6 +1,7 @@
 import { cleanRoom } from "./protocol.ts";
 import { isLevelRoom } from "./levels.ts";
-import { saveToCity, type CitySave } from "./save.ts";
+import { cityToSave, saveToCity, type CitySave } from "./save.ts";
+import { createMoneytownCity, MONEYTOWN_ID, MONEYTOWN_NAME } from "./moneytown.ts";
 import {
   CORRUPT_PREFIX,
   TMP_SUFFIX,
@@ -499,5 +500,57 @@ export class MemoryStore implements KeyValueStore {
   }
   removeItem(key: string): void {
     this.data.delete(key);
+  }
+}
+
+const MONEYTOWN_SEEDED_KEY = "cityline-moneytown-v2";
+
+/**
+ * 0.211: Purge incompatible legacy v1 (64x64) local slots & backups, and ensure
+ * the ready-to-play sandbox city "Moneytown" is present in the player's city list.
+ */
+export function ensureMoneytownSlot(storage: KeyValueStore, profileId?: string): void {
+  try {
+    // 1. Clean out any legacy v1 slots that fail saveToCity (64x64 -> 128x128 reset)
+    const keys = storageKeys(storage);
+    for (const key of keys) {
+      if (key === LEGACY_SOLO_KEY) {
+        const raw = storage.getItem(key);
+        if (raw) {
+          try {
+            if (!saveToCity(JSON.parse(raw))) storage.removeItem(key);
+          } catch {
+            storage.removeItem(key);
+          }
+        }
+        continue;
+      }
+      if (!key.startsWith(SLOT_PREFIX)) continue;
+      const raw = storage.getItem(key);
+      if (!raw) continue;
+      try {
+        const parsed = JSON.parse(raw) as unknown;
+        // Backups wrap { save } or direct CitySave
+        const candidate = parsed && typeof parsed === "object" && "save" in parsed ? (parsed as { save: unknown }).save : parsed;
+        if (!saveToCity(candidate)) storage.removeItem(key);
+      } catch {
+        storage.removeItem(key);
+      }
+    }
+
+    // 2. Seed Moneytown once per profile (or if library is empty after the 0.211 reset)
+    const seededKey = profileId ? `${MONEYTOWN_SEEDED_KEY}:${profileId}` : MONEYTOWN_SEEDED_KEY;
+    const existing = loadCitySlot(MONEYTOWN_ID, storage);
+    const alreadySeeded = storage.getItem(seededKey) === "1";
+    if (!existing && !alreadySeeded) {
+      const city = createMoneytownCity();
+      const save = cityToSave(city, MONEYTOWN_NAME, MONEYTOWN_ID);
+      writeCitySlotResult(MONEYTOWN_ID, save, storage, profileId, { force: true });
+      storage.setItem(seededKey, "1");
+    } else if (existing && !alreadySeeded) {
+      storage.setItem(seededKey, "1");
+    }
+  } catch {
+    // Ignore storage quota or private-mode errors
   }
 }

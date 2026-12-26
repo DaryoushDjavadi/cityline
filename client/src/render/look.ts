@@ -314,7 +314,9 @@ export function seaMaterial(): THREE.ShaderMaterial {
         caus = pow(max(1.0 - caus, 0.0001), 7.2) * nearShore * (1.0 - foam) * causFade * (1.0 - uNight);
         color += vec3(0.86, 1.0, 0.96) * caus * 0.135;
         // Zero-mean wave luminance modulation keeps surface texture readable at every zoom without colour shift.
-        color *= 1.0 + clamp((rp.x + rp.y) * 0.12, -0.095, 0.095);
+        // Aus großer Höhe ruhig: das Wellenmuster sah sonst wie grauer Nebel aus.
+        float calm = 1.0 - 0.8 * smoothstep(160.0, 700.0, camDist);
+        color *= 1.0 + clamp((rp.x + rp.y) * 0.12, -0.095, 0.095) * calm;
         vec2 sunXZ = normalize(sun.xz + vec2(0.0001));
         float along = dot(normalize(vWorld.xz + vec2(0.0001)), sunXZ);
         vec2 acrossV = vWorld.xz - sunXZ * dot(vWorld.xz, sunXZ);
@@ -331,7 +333,7 @@ export function seaMaterial(): THREE.ShaderMaterial {
         vec3 refl = reflect(-view, nMoon);
         float moonDot = max(dot(refl, moon), 0.0001);
         float moonVis = smoothstep(45.0, 220.0, camDist);
-        float moonLobe = (pow(moonDot, 68.0) * 0.62 + pow(moonDot, 12.0) * 0.05) * moonVis;
+        float moonLobe = (pow(moonDot, 68.0) * 0.3 + pow(moonDot, 12.0) * 0.015) * moonVis * calm;
         color += vec3(0.75, 0.84, 1.0) * moonLobe * uNight;
         vec3 rayN = normalize(vWorld - cameraPosition);
         vec2 hv = normalize(rayN.xz + vec2(0.0001));
@@ -340,11 +342,11 @@ export function seaMaterial(): THREE.ShaderMaterial {
         float column = pow(clamp(az, 0.0001, 1.0), 250.0);
         float band = smoothstep(0.75, 0.08, -rayN.y);
         float glint = 0.48 + 0.52 * smoothstep(0.15, 0.6, sin(vWorld.x * 0.85 + vWorld.z * 1.2 + uTime * 1.6 + rp.x * 16.0));
-        color += vec3(0.78, 0.86, 1.0) * column * band * glint * moonVis * uNight * 0.38;
+        color += vec3(0.78, 0.86, 1.0) * column * band * glint * moonVis * uNight * 0.2;
         // Moonlit sky in the water: night sea never goes flat black, ripples stay readable at every zoom.
         float ndv = clamp(dot(n, view), 0.22, 1.0);
         float nightSheen = pow(1.0 - ndv, 2.8);
-        color += vec3(0.05, 0.075, 0.13) * uNight * (0.42 + nightSheen * 0.52);
+        color += vec3(0.02, 0.05, 0.11) * uNight * (0.42 + nightSheen * 0.3);
         // Night: warm city lights spill onto the water near the shore, shimmering on the ripples.
         if (uGlowNight > 0.001) {
           float g = texture2D(uGlowMap, (vWorld.xz + rp * 8.5 - uGlowRect.xy) * uGlowRect.zw).r;
@@ -484,7 +486,8 @@ export function applyLook(
   hemi.color.copy(mixHex(dayHemi, NIGHT.hemi, nightAmt));
   hemi.groundColor.copy(mixHex(rainy ? 0x4b5e5a : mood.ground, NIGHT.ground, nightAmt));
   // Crisp cool-slate rain & cool-indigo night ambience so warm windows and street lamps pop.
-  hemi.intensity = lerp(rainy ? 0.62 : 0.68 + (1 - goldenAmt) * 0.12, 0.50, nightAmt);
+  // Nacht bewusst hell (Mondlicht): Figuren und Bäume sollen Farbe behalten.
+  hemi.intensity = lerp(rainy ? 0.62 : 0.68 + (1 - goldenAmt) * 0.12, 1.02, nightAmt);
 
   const sunDay = rainy
     ? 0xc8dcf0
@@ -494,7 +497,7 @@ export function applyLook(
         .lerp(mixB.set(0xff9642), duskAmt * 0.95)
         .getHex();
   sun.color.copy(mixHex(sunDay, NIGHT.moon, nightAmt));
-  sun.intensity = lerp(1.12 + mood.sunBoost + elev * 0.56 + goldenAmt * 0.52, 0.54, nightAmt) * (rainy ? 0.62 : cloudy ? 0.8 : 1);
+  sun.intensity = lerp(1.12 + mood.sunBoost + elev * 0.56 + goldenAmt * 0.52, 0.9, nightAmt) * (rainy ? 0.62 : cloudy ? 0.8 : 1);
   sun.castShadow = quality.shadows && !night;
 
   fill.position.set(target.x - sunDir.x * 80, 36, target.z - sunDir.z * 80);
@@ -505,7 +508,7 @@ export function applyLook(
     ? 0x7e9cc4
     : mixA.set(mood.fill).lerp(mixB.set(0x8e9ad6), goldenAmt * 0.68).getHex();
   fill.color.copy(mixHex(dayFill, NIGHT.fill, nightAmt));
-  fill.intensity = lerp(rainy ? 0.52 : 0.56 - goldenAmt * 0.06, 0.34, nightAmt);
+  fill.intensity = lerp(rainy ? 0.52 : 0.56 - goldenAmt * 0.06, 0.55, nightAmt);
 
   seaMaterial.uniforms.uSunDir.value.copy(sunDir);
   seaMaterial.uniforms.uNight.value = nightAmt;
@@ -551,18 +554,18 @@ export function applyLook(
 
 /** 0.142: deep Zlín night blue / indigo — strong cool contrast to warm amber windows and street lamps. */
 const NIGHT = {
-  zenith: new THREE.Color(0x0c193d),
-  horizon: new THREE.Color(0x2a427e),
-  fog: 0x172a5a,
-  hemi: 0x6f92e6,
-  ground: 0x1e2f56,
+  zenith: new THREE.Color(0x0e1c48),
+  horizon: new THREE.Color(0x4a64a8),
+  fog: 0x2a3d70,
+  hemi: 0x9db4f4,
+  ground: 0x3c4e74,
   moon: 0xb2ccf8,
   fill: 0x6282d6,
   // Deep indigo night sea coupled to ambient moonlight (no glowing unlit blue).
-  seaDeep: 0x06142c,
-  seaMid: 0x0a1e3e,
-  seaShallow: 0x112b52,
-  lagoon: 0x1a3b64,
+  seaDeep: 0x0a2450,
+  seaMid: 0x123a6e,
+  seaShallow: 0x1d5a8a,
+  lagoon: 0x2c7c9c,
   seaHorizon: 0x1a2c5a,
 };
 
@@ -695,7 +698,7 @@ export function nightWindowCompile(shader: THREE.WebGLProgramParametersWithUnifo
   );
 }
 
-function skyGradient(): THREE.ShaderMaterial {
+export function skyGradient(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
@@ -730,6 +733,13 @@ function skyGradient(): THREE.ShaderMaterial {
       uniform float uTwilight;
       uniform vec3 uMoonDir;
       varying vec3 vWorld;
+      float skyHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float skyNoise(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(skyHash(i), skyHash(i + vec2(1.0, 0.0)), f.x), mix(skyHash(i + vec2(0.0, 1.0)), skyHash(i + vec2(1.0, 1.0)), f.x), f.y);
+      }
       void main() {
         vec3 ray = normalize(vWorld - cameraPosition);
         float h = ray.y;
@@ -756,6 +766,16 @@ function skyGradient(): THREE.ShaderMaterial {
         // 0.181: cool moonlit halo in the night sky opposite the sun.
         float moonDot = max(dot(ray, normalize(uMoonDir)), 0.0);
         color += vec3(0.42, 0.52, 0.82) * pow(moonDot, 6.0) * 0.16 * uNight;
+        // Weiche Schleierwolken und Sterne, direkt im Himmel (auch auf schwachen Geräten sichtbar).
+        float up = smoothstep(0.02, 0.22, h);
+        vec2 cuv = ray.xz / max(h + 0.18, 0.12);
+        float cloud = skyNoise(cuv * 1.3) * 0.6 + skyNoise(cuv * 3.1 + 17.0) * 0.3 + skyNoise(cuv * 7.0 + 5.0) * 0.1;
+        cloud = smoothstep(0.52, 0.82, cloud) * up;
+        color = mix(color, mix(vec3(1.0, 0.98, 0.95), vec3(0.20, 0.26, 0.46), uNight), cloud * 0.55);
+        vec2 suv = vec2(atan(ray.z, ray.x) * 90.0, asin(clamp(h, -1.0, 1.0)) * 90.0);
+        vec2 cell = floor(suv);
+        float star = step(0.985, skyHash(cell)) * (1.0 - smoothstep(0.08, 0.28, length(fract(suv) - 0.5)));
+        color += vec3(0.95, 0.93, 0.85) * star * uNight * up * (1.0 - cloud);
         gl_FragColor = vec4(color, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>

@@ -328,7 +328,7 @@ export interface InspectView {
 
 export interface HudControls {
   onTool: (tool: ToolId) => void;
-  onOverlay: (overlay: "zones" | "power" | "water" | "mood" | "services" | "logistics", enabled: boolean) => void;
+  onOverlay: (overlay: "zones" | "power" | "water" | "mood" | "services" | "logistics" | "contour", enabled: boolean) => void;
   onLeave: () => void;
   onNewSolo: () => void;
   onNewCoop: () => void;
@@ -390,7 +390,7 @@ export interface HudControls {
   onTogglePan: () => void;
   onToggleOrbit: () => void;
   onCycleOverlay: () => void;
-  onSelectOverlay?: (mode: "off" | "zones" | "power" | "water" | "mood" | "services" | "logistics") => void;
+  onSelectOverlay?: (mode: "off" | "zones" | "power" | "water" | "mood" | "services" | "logistics" | "contour") => void;
   /** Desktop zoom buttons: +1 = heran, −1 = weg. */
   onZoom: (dir: 1 | -1) => void;
   onCompactPanel: (panel: "menu" | "demand" | "stats") => void;
@@ -471,7 +471,7 @@ export interface Hud {
   hideInspect: () => void;
   setPlayerName: (name: string) => void;
   setRoomName: (name: string) => void;
-  setOverlays: (overlays: { zones: boolean; power: boolean; water: boolean; mood: boolean; services: boolean; logistics: boolean }) => void;
+  setOverlays: (overlays: { zones: boolean; power: boolean; water: boolean; mood: boolean; services: boolean; logistics: boolean; contour: boolean }) => void;
   setQuality: (preset: "auto" | "high" | "medium" | "low") => void;
   /** Local test Mitspieler checkbox under Nachfrage & Einstellungen. */
   setDemoBuddy: (on: boolean) => void;
@@ -789,12 +789,12 @@ export function createHud(events: HudControls): Hud {
     const btn = (ev.target as HTMLElement).closest<HTMLButtonElement>(".ov-pick-btn[data-ov]");
     if (!btn) return;
     ev.stopPropagation();
-    const mode = btn.dataset.ov as "off" | "zones" | "power" | "water" | "mood" | "services" | "logistics";
+    const mode = btn.dataset.ov as "off" | "zones" | "power" | "water" | "mood" | "services" | "logistics" | "contour";
     setOverlayPickerOpen(false);
     if (events.onSelectOverlay) {
       events.onSelectOverlay(mode);
     } else {
-      for (const k of ["zones", "power", "water", "mood", "services", "logistics"] as const) {
+      for (const k of ["zones", "power", "water", "mood", "services", "logistics", "contour"] as const) {
         events.onOverlay(k, k === mode);
       }
     }
@@ -810,7 +810,7 @@ export function createHud(events: HudControls): Hud {
       setOverlayPickerOpen(false);
     }
   });
-  for (const overlay of ["zones", "power", "water", "mood", "services", "logistics"] as const) {
+  for (const overlay of ["zones", "power", "water", "mood", "services", "logistics", "contour"] as const) {
     const input = document.querySelector<HTMLInputElement>(`#ov-${overlay}`);
     input?.addEventListener("change", () => events.onOverlay(overlay, input.checked));
   }
@@ -1804,7 +1804,7 @@ export function createHud(events: HudControls): Hud {
       chatInput.placeholder = enabled ? "Nachricht" : "Nur im Koop";
     },
     setOverlays(overlays) {
-      for (const key of ["zones", "power", "water", "mood", "services", "logistics"] as const) {
+      for (const key of ["zones", "power", "water", "mood", "services", "logistics", "contour"] as const) {
         const el = document.querySelector<HTMLInputElement>(`#ov-${key}`);
         if (el) el.checked = overlays[key];
       }
@@ -1818,6 +1818,7 @@ export function createHud(events: HudControls): Hud {
         mood: "Stimmung",
         services: "Dienste",
         logistics: "Logistik",
+        contour: "Höhen",
       } as const;
       overlayHudLabel.textContent = labels[mode];
       toggleOverlayHud.setAttribute("aria-label", `Ansicht: ${labels[mode]}`);
@@ -3088,10 +3089,11 @@ function lobbyPlayerRow(entry: LobbyPlayerCard, onJoin: (code: string) => void):
   return row;
 }
 
-type OverlayKey = "zones" | "power" | "water" | "mood" | "services" | "logistics";
+type OverlayKey = "zones" | "power" | "water" | "mood" | "services" | "logistics" | "contour";
 type OverlayState = Record<OverlayKey, boolean>;
 
 function overlayCycleMode(overlays: OverlayState): "off" | OverlayKey {
+  if (overlays.contour) return "contour";
   if (overlays.mood) return "mood";
   if (overlays.services) return "services";
   if (overlays.logistics) return "logistics";
@@ -3101,7 +3103,15 @@ function overlayCycleMode(overlays: OverlayState): "off" | OverlayKey {
   return "off";
 }
 
-const OVERLAY_LEGEND_META: Record<"mood" | "services" | "logistics" | "power" | "water", { title: string; items: { color: string; label: string }[] }> = {
+const OVERLAY_LEGEND_META: Record<"mood" | "services" | "logistics" | "power" | "water" | "contour", { title: string; items: { color: string; label: string }[] }> = {
+  contour: {
+    title: "Höhenlinien (G)",
+    items: [
+      { color: "#1c2921", label: "Höhenlinie (2 m)" },
+      { color: "#0f1712", label: "Hauptlinie (10 m)" },
+      { color: "#3dadeb", label: "Schneegrenze" },
+    ],
+  },
   mood: {
     title: "Stimmung",
     items: [

@@ -747,7 +747,7 @@ export class StaffLayer {
     // First person: a modest badge. Iso/orbit: large enough to read at the usual zoom.
     const height = walking
       ? Math.min(0.18, Math.max(0.1, worldPerPx * 16))
-      : Math.min(1.7, Math.max(0.4, worldPerPx * 22));
+      : Math.min(1.4, Math.max(0.34, worldPerPx * 17));
     sign.scale.set(height * SIGN_ASPECT, height, 1);
     const ndc = this.scratch.set(home.x, home.y, home.z).project(camera);
     const pxW = height * SIGN_ASPECT / worldPerPx;

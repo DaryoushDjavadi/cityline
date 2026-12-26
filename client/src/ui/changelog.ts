@@ -7,6 +7,18 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.211.0",
+    at: "26. Dez 2026, 14:30 Uhr",
+    title: "Große Karte, Bergmassive, 2-Punkt-Sessellift, Moneytown & Grafik-Politur",
+    items: [
+      "Karte auf 128×128 vergrößert (inkl. sauberem v2-Reset) mit garantiertem großem Bergmassiv pro Insel für lange Abfahrten.",
+      "Neue Starter-Teststadt „Moneytown“ (10 Mio. €, Infrastruktur, Bewohner, Hafen, Erlebnispark & großer Berg) sofort startklar.",
+      "Höhenlinien-Overlay („Höhen“, Taste G) mit 2m-/10m-Linien & Schneegrenze live beim Terraformen.",
+      "2-Punkt-Sessellift (1/2 Talstation → 2/2 Gipfelstation mit 3D-Seilvorschau), richtiges Sitzen im Sessel & Schneekanonen-Höhenfix.",
+      "Grafik-Politur (PR #195): neue Park-Tiere & Gehege-Blickfänge, hellere Nacht, ruhigeres Wasser & Handy-HUD-Abstände.",
+    ],
+  },
+  {
     version: "0.210.1",
     at: "26. Dez 2026, 14:01 Uhr",
     title: "Mine, Nachtfenster, Terrain, Mundaka-Wellen & Pitbike",

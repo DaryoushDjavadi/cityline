@@ -1,4 +1,4 @@
-import { base64ToBytes, bytesToBase64, saveToCity, type CitySave } from "./save.ts";
+import { SAVE_VERSION, base64ToBytes, bytesToBase64, saveToCity, type CitySave } from "./save.ts";
 import { GRID_SIZE } from "./grid.ts";
 import type { CityState } from "./types.ts";
 
@@ -181,7 +181,7 @@ export function makeBackup(save: CitySave, id: string): BackupEntry {
 export function backupToSave(entry: BackupEntry, id: string): CitySave | null {
   try {
     const save: CitySave = {
-      version: 1,
+      version: SAVE_VERSION,
       savedAt: entry.savedAt,
       name: entry.name,
       id,

@@ -6,7 +6,7 @@ const HALF = (GRID_SIZE * CELL_SIZE) / 2;
 const ROTATE_TAP = 0.18;
 /** Closest zoom: street level, houses and residents fill the screen. */
 export const MIN_DISTANCE = 10;
-export const MAX_DISTANCE = 840;
+export const MAX_DISTANCE = 1350;
 /** Below this distance the view flattens towards a side view (Cities: Skylines style). */
 const CLOSE_START = 105;
 const CLOSE_POLAR = 1.36;
@@ -19,7 +19,7 @@ export class RtsCamera {
   readonly target = new THREE.Vector3(0, 0, 0);
   azimuth = 0.7;
   polar = 0.9;
-  distance = 620;
+  distance = 760;
   lookLift = 0;
   /** Ground (+ building) height under a world point; set by the game. */
   heightAt: ((x: number, z: number) => number) | null = null;

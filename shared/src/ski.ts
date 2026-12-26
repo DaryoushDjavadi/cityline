@@ -45,9 +45,9 @@ export function isSkiEntryService(kind: number): boolean {
 
 /** Biome-aware snow line elevation in world Y units. Only real high mountain elevations turn snowy. */
 export function snowLineForBiome(biome?: BiomeId): number {
-  if (biome === "alpine") return 14.5;
-  if (biome === "arid" || biome === "tropical") return 17.5;
-  return 15.5;
+  if (biome === "alpine") return 18.0;
+  if (biome === "arid" || biome === "tropical" || biome === "archipelago") return 23.0;
+  return 21.0;
 }
 
 export function isAboveSnowLine(city: CityState, worldY: number): boolean {
@@ -209,11 +209,74 @@ export interface SkiRunRoute {
  * for a placed SkiLift (or any ski building by finding the nearest SkiLift / uphill ridge).
  */
 /** Minimum vertical elevation gain (world units) between valley and summit for a valid chairlift. */
-export const SKI_LIFT_MIN_ELEVATION_GAIN = 3.8;
+export const SKI_LIFT_MIN_ELEVATION_GAIN = 5.0;
+export const SKI_LIFT_MIN_SPAN_WORLD = 35;
+export const SKI_LIFT_MAX_SPAN_WORLD = 540;
 
 /** Minimum summit elevation (world Y) required to build a chairlift on a real mountain. */
 export function skiLiftMinSummitY(city: CityState): number {
-  return Math.max(7.5, snowLineForBiome(city.gen?.biome) - 1.2);
+  return Math.max(12.0, snowLineForBiome(city.gen?.biome) - 2.0);
+}
+
+export interface SkiLiftSpanValidation {
+  ok: boolean;
+  reason: string | null;
+  gain: number;
+  span: number;
+  valleyY: number;
+  summitY: number;
+}
+
+/**
+ * 0.211: Validate an explicit 2-point chairlift span (Talstation -> Gipfelstation).
+ * Returns clear German reason if invalid, plus live terraformed heights, gain & span.
+ */
+export function validateSkiLiftSpan(city: CityState, valleyCell: number, summitCell: number): SkiLiftSpanValidation {
+  const total = city.width * city.height;
+  if (!Number.isInteger(valleyCell) || valleyCell < 0 || valleyCell >= total) {
+    return { ok: false, reason: "Ungültige Talstation.", gain: 0, span: 0, valleyY: 0, summitY: 0 };
+  }
+  if (!Number.isInteger(summitCell) || summitCell < 0 || summitCell >= total) {
+    return { ok: false, reason: "Ungültige Gipfelstation.", gain: 0, span: 0, valleyY: 0, summitY: 0 };
+  }
+  if (valleyCell === summitCell) {
+    return { ok: false, reason: "Talstation und Gipfelstation dürfen nicht auf demselben Feld liegen.", gain: 0, span: 0, valleyY: 0, summitY: 0 };
+  }
+  if (city.terrain[valleyCell] === 1 || city.terrain[valleyCell] === 2) {
+    return { ok: false, reason: "Talstation muss auf festem Land stehen.", gain: 0, span: 0, valleyY: 0, summitY: 0 };
+  }
+  if (city.terrain[summitCell] === 1 || city.terrain[summitCell] === 2) {
+    return { ok: false, reason: "Gipfelstation muss auf festem Land stehen.", gain: 0, span: 0, valleyY: 0, summitY: 0 };
+  }
+  if (city.services[summitCell] !== ServiceKind.None || city.levels[summitCell] > 0 || (city.roads[summitCell] & 0b10000) !== 0) {
+    return { ok: false, reason: "Gipfelstation-Feld ist bereits belegt.", gain: 0, span: 0, valleyY: 0, summitY: 0 };
+  }
+  const vc = cellCoords(city, valleyCell);
+  const sc = cellCoords(city, summitCell);
+  const vw = cellToWorld(city, vc.x, vc.y);
+  const sw = cellToWorld(city, sc.x, sc.y);
+  const valleyY = sampleLiveTerrainHeight(city, vw.x, vw.z);
+  const summitY = sampleLiveTerrainHeight(city, sw.x, sw.z);
+  const span = Math.hypot(sw.x - vw.x, sw.z - vw.z);
+  const gain = summitY - valleyY;
+
+  if (span < SKI_LIFT_MIN_SPAN_WORLD) {
+    return { ok: false, reason: `Strecke zu kurz (${Math.round(span)} m · min. ${SKI_LIFT_MIN_SPAN_WORLD} m).`, gain, span, valleyY, summitY };
+  }
+  if (span > SKI_LIFT_MAX_SPAN_WORLD) {
+    return { ok: false, reason: `Strecke zu lang (${Math.round(span)} m · max. ${SKI_LIFT_MAX_SPAN_WORLD} m).`, gain, span, valleyY, summitY };
+  }
+  if (gain <= 0.2) {
+    return { ok: false, reason: "Gipfelstation muss höher liegen als die Talstation.", gain, span, valleyY, summitY };
+  }
+  if (gain < SKI_LIFT_MIN_ELEVATION_GAIN) {
+    return { ok: false, reason: `Zu wenig Höhenunterschied (+${gain.toFixed(1)} m · min. +${SKI_LIFT_MIN_ELEVATION_GAIN} m).`, gain, span, valleyY, summitY };
+  }
+  const minSummit = skiLiftMinSummitY(city);
+  if (summitY < minSummit) {
+    return { ok: false, reason: `Gipfel zu niedrig (${Math.round(summitY)} m · min. ${Math.round(minSummit)} m).`, gain, span, valleyY, summitY };
+  }
+  return { ok: true, reason: null, gain, span, valleyY, summitY };
 }
 
 /**
@@ -260,11 +323,44 @@ export function computeSkiRunRoute(city: CityState, anchorCell: number, directAn
   const { x: lx, y: ly } = cellCoords(city, liftCell);
   const startSpot = cellToWorld(city, lx, ly);
   const startY = sampleLiveTerrainHeight(city, startSpot.x, startSpot.z);
-
-  // Check if user rotated the lift explicitly; otherwise probe 8 directions for the highest uphill summit!
-  const storedRot = cityBuildingRot(city, liftCell);
   const halfWorld = (city.width * CELL_SIZE) / 2 - CELL_SIZE * 2.5;
   const clampW = (v: number) => Math.max(-halfWorld, Math.min(halfWorld, v));
+
+  // 0.211: Use exact 2-point Talstation -> Gipfelstation coordinates when stored on the lift!
+  const storedSpan = city.progress?.skiLifts?.[liftCell];
+  if (storedSpan && Number.isInteger(storedSpan.summitCell) && storedSpan.summitCell >= 0 && storedSpan.summitCell < city.width * city.height) {
+    const sc = cellCoords(city, storedSpan.summitCell);
+    const summitSpot = cellToWorld(city, sc.x, sc.y);
+    const summitY = sampleLiveTerrainHeight(city, summitSpot.x, summitSpot.z);
+    const valley = { x: startSpot.x, y: startY, z: startSpot.z };
+    const summit = { x: summitSpot.x, y: summitY, z: summitSpot.z };
+    const dx = summit.x - valley.x;
+    const dz = summit.z - valley.z;
+    const length = Math.max(24, Math.hypot(dx, dz));
+    const upYaw = Math.atan2(dx, dz);
+    const downYaw = Math.atan2(-dx, -dz);
+    const perpX = Math.cos(upYaw);
+    const perpZ = -Math.sin(upYaw);
+    const pisteOffset = 15;
+    const halfWidth = 11.5;
+    const poleSteps = Math.max(5, Math.min(18, Math.floor(length / 18)));
+    const poles: SkiPistePole[] = [];
+    for (let i = 1; i < poleSteps; i += 1) {
+      const t = i / poleSteps;
+      const cx = valley.x + dx * t + perpX * pisteOffset;
+      const cz = valley.z + dz * t + perpZ * pisteOffset;
+      for (const side of [-1, 1] as const) {
+        const px = clampW(cx + perpX * side * halfWidth);
+        const pz = clampW(cz + perpZ * side * halfWidth);
+        const py = sampleLiveTerrainHeight(city, px, pz);
+        poles.push({ x: px, y: py, z: pz, side, color: side < 0 ? "red" : "blue" });
+      }
+    }
+    return { liftCell, valley, summit, upYaw, downYaw, length, poles };
+  }
+
+  // Fallback for legacy single-point lifts: probe directions for the highest uphill summit!
+  const storedRot = cityBuildingRot(city, liftCell);
 
   let bestSummitX = startSpot.x;
   let bestSummitZ = startSpot.z;
@@ -279,7 +375,7 @@ export function computeSkiRunRoute(city: CityState, anchorCell: number, directAn
     for (let k = 0; k < 12; k += 1) candidateAngles.push((k / 12) * Math.PI * 2);
   }
 
-  const distances = [45, 70, 95, 120];
+  const distances = [60, 100, 150, 210, 270];
   for (const angle of candidateAngles) {
     const dx = Math.sin(angle);
     const dz = Math.cos(angle);
