@@ -220,6 +220,28 @@ export function parseCommand(raw: unknown): Command | null {
     if (!Number.isInteger(command.index)) return null;
     return { type: "station", index: command.index as number };
   }
+  if (command.type === "terraform") {
+    const rawTf = raw as { tx?: unknown; tz?: unknown; radius?: unknown; mode?: unknown; strength?: unknown; targetY?: unknown; material?: unknown };
+    const mode = rawTf.mode;
+    if (mode !== "raise" && mode !== "lower" && mode !== "flatten" && mode !== "waterpit" && mode !== "paint") return null;
+    if (typeof rawTf.tx !== "number" || !Number.isFinite(rawTf.tx)) return null;
+    if (typeof rawTf.tz !== "number" || !Number.isFinite(rawTf.tz)) return null;
+    if (typeof rawTf.radius !== "number" || !Number.isFinite(rawTf.radius)) return null;
+    const strength = typeof rawTf.strength === "number" && Number.isFinite(rawTf.strength) ? Math.max(0.1, Math.min(3, rawTf.strength)) : undefined;
+    const targetY = typeof rawTf.targetY === "number" && Number.isFinite(rawTf.targetY) ? Math.max(-2, Math.min(15, rawTf.targetY)) : undefined;
+    const mat = rawTf.material;
+    const material = mat === 1 || mat === 2 || mat === 3 || mat === 4 ? mat : undefined;
+    return {
+      type: "terraform",
+      tx: rawTf.tx,
+      tz: rawTf.tz,
+      radius: Math.max(0.45, Math.min(6, rawTf.radius)),
+      mode,
+      ...(strength !== undefined ? { strength } : {}),
+      ...(targetY !== undefined ? { targetY } : {}),
+      ...(material !== undefined ? { material } : {}),
+    };
+  }
   if (command.type === "sculpt") {
     if (!Array.isArray(command.cells)) return null;
     const mode = (raw as { mode?: unknown }).mode;
@@ -362,6 +384,7 @@ export function parseCommand(raw: unknown): Command | null {
 }
 
 export function commandCells(command: Command): number[] {
+  if (command.type === "terraform") return [];
   if (command.type === "choose" || command.type === "relaxed" || command.type === "order" || command.type === "zoo" || command.type === "sea" || command.type === "tourism" || command.type === "wildlife") return command.type === "tourism" && command.action === "track" ? [command.home] : [];
   if (command.type === "service" || command.type === "budget" || command.type === "gift" || command.type === "trade" || command.type === "farm" || command.type === "mine" || command.type === "lumber" || command.type === "logistics" || command.type === "construction" || command.type === "houseUpgrade" || command.type === "station" || command.type === "rotate") return [command.index];
   if (command.type === "hire") return [command.workplace, command.home];

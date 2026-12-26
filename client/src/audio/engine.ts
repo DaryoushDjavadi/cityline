@@ -11,7 +11,7 @@
  *    jingles for events / achievements / rank-ups, UI clicks.
  */
 import type { AudioSettings } from "./settings.ts";
-import type { AudioMode, AudioScene, Cue, PitbikeAudio, PlaneAudio, RideAudio } from "./sfx.ts";
+import type { AudioMode, AudioScene, Cue, ExcavatorAudio, PitbikeAudio, PlaneAudio, RideAudio } from "./sfx.ts";
 
 type Ctx = AudioContext;
 
@@ -136,6 +136,7 @@ class Engine {
   private modeBeds: { dive: GainNode; mine: GainNode; balloon: GainNode } | null = null;
   private lastCue = new Map<Cue, number>();
   /** 0.137: coaster sound beds (built on first use). */
+  private excavatorBeds: { bus: GainNode; diesel: OscillatorNode; hydro: OscillatorNode; filter: BiquadFilterNode; gain: GainNode; hydroGain: GainNode } | null = null;
   private pitbikeBeds: {
     bus: GainNode;
     osc1: OscillatorNode;
@@ -439,6 +440,50 @@ class Engine {
     b.filter.frequency.setTargetAtTime(340 + thr * 680 + spd * 420 + airBoost * 5, now, 0.07);
     const vol = 0.032 + thr * 0.055 + spd * 0.025;
     b.gain.gain.setTargetAtTime(vol, now, 0.07);
+  }
+
+  private ensureExcavatorBeds() {
+    if (this.excavatorBeds) return this.excavatorBeds;
+    const ctx = this.ctx;
+    const bus = this.fxBus;
+    const filter = ctx.createBiquadFilter();
+    filter.type = "lowpass";
+    filter.frequency.value = 180;
+    const gain = ctx.createGain();
+    gain.gain.value = 0;
+    filter.connect(gain).connect(bus);
+    const diesel = ctx.createOscillator();
+    diesel.type = "sawtooth";
+    diesel.frequency.value = 44;
+    diesel.connect(filter);
+    const hydro = ctx.createOscillator();
+    hydro.type = "triangle";
+    hydro.frequency.value = 320;
+    const hydroGain = ctx.createGain();
+    hydroGain.gain.value = 0;
+    hydro.connect(hydroGain).connect(bus);
+    diesel.start();
+    hydro.start();
+    this.excavatorBeds = { bus, diesel, hydro, filter, gain, hydroGain };
+    return this.excavatorBeds;
+  }
+
+  excavator(sample: ExcavatorAudio | null): void {
+    const now = this.ctx.currentTime;
+    if (!sample) {
+      if (!this.excavatorBeds) return;
+      this.excavatorBeds.gain.gain.setTargetAtTime(0, now, 0.12);
+      this.excavatorBeds.hydroGain.gain.setTargetAtTime(0, now, 0.1);
+      return;
+    }
+    const b = this.ensureExcavatorBeds();
+    const thr = Math.max(0, Math.min(1, sample.throttle));
+    const hyd = Math.max(0, Math.min(1, sample.hydraulic));
+    b.diesel.frequency.setTargetAtTime(42 + thr * 28 + hyd * 12, now, 0.08);
+    b.filter.frequency.setTargetAtTime(160 + thr * 190 + hyd * 120, now, 0.08);
+    b.gain.gain.setTargetAtTime(0.032 + thr * 0.04 + hyd * 0.02, now, 0.08);
+    b.hydro.frequency.setTargetAtTime(280 + hyd * 140, now, 0.06);
+    b.hydroGain.gain.setTargetAtTime(hyd * 0.018, now, 0.06);
   }
 
   // ---------------------------------------------------------------- 0.184 airplane engine audio
@@ -1813,6 +1858,7 @@ export function createAudioEngine(settings: AudioSettings): {
   ride: (sample: RideAudio | null) => void;
   plane: (sample: PlaneAudio | null) => void;
   pitbike: (sample: PitbikeAudio | null) => void;
+  excavator: (sample: ExcavatorAudio | null) => void;
   resume: () => void;
   suspend: () => void;
 } {
@@ -1826,6 +1872,7 @@ export function createAudioEngine(settings: AudioSettings): {
     ride: (sample) => engine.ride(sample),
     plane: (sample) => engine.plane(sample),
     pitbike: (sample) => engine.pitbike(sample),
+    excavator: (sample) => engine.excavator(sample),
     resume: () => engine.resume(),
     suspend: () => engine.suspend(),
   };

@@ -1,0 +1,641 @@
+import * as THREE from "three";
+import {
+  CELL_SIZE,
+  TERRAIN_CHUNK_TILES,
+  TERRAIN_SUB_DIV,
+  TERRAIN_WATER_LEVEL,
+  cellFlattened,
+  cellToWorld,
+  chunkGridSize,
+  computeVertexHeights,
+  computeVertexSands,
+  inBounds,
+  isWater,
+  oceanMask,
+  resolveSubVertexMaterial,
+  sampleLiveTerrainHeight,
+  subVertexDelta,
+  TERRAIN_HEIGHT_MAX,
+  TERRAIN_HEIGHT_MIN,
+  type BiomeId,
+  type CityState,
+  type TerrainBrushMode,
+} from "../../../shared/src/index.ts";
+function groundPalette(biome: BiomeId): [number, number] {
+  if (biome === "arid") return [0xd9b984, 0xd0ae78];
+  if (biome === "alpine") return [0x6f9e5a, 0x679453];
+  if (biome === "tropical") return [0x58ad52, 0x4fa349];
+  if (biome === "archipelago") return [0x7eb65c, 0x74ac53];
+  return [0x7ab258, 0x71a850];
+}
+
+function terrainNoise(vx: number, vy: number, seed: number, scale: number): number {
+  const x = vx * scale;
+  const y = vy * scale;
+  const x0 = Math.floor(x);
+  const y0 = Math.floor(y);
+  const tx = x - x0;
+  const ty = y - y0;
+  const ux = tx * tx * (3 - 2 * tx);
+  const uy = ty * ty * (3 - 2 * ty);
+  const h = (ix: number, iy: number) => {
+    let n = Math.imul(ix + seed * 13, 374761393) ^ Math.imul(iy + seed * 7, 668265263);
+    n = Math.imul(n ^ (n >>> 13), 1274126177);
+    return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
+  };
+  const a = h(x0, y0);
+  const b = h(x0 + 1, y0);
+  const c = h(x0, y0 + 1);
+  const d = h(x0 + 1, y0 + 1);
+  return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
+}
+
+interface CachedBaseGrid {
+  width: number;
+  height: number;
+  cols: number;
+  rows: number;
+  pointX: Float32Array;
+  pointZ: Float32Array;
+  vHeight: Float32Array;
+  vSand: Float32Array;
+  ocean: Uint8Array;
+  biome: BiomeId;
+  seed: number;
+}
+
+const MAT_COLORS = {
+  grass: new THREE.Color(0x6da853),
+  dirt: new THREE.Color(0x8e5d36),
+  dirtDark: new THREE.Color(0x6c4223),
+  sand: new THREE.Color(0xdcc288),
+  rock: new THREE.Color(0x747980),
+  rockDark: new THREE.Color(0x555a61),
+};
+
+const BRUSH_COLORS: Record<TerrainBrushMode, number> = {
+  raise: 0xe6b43c,
+  lower: 0xd94b26,
+  flatten: 0xf4e8c4,
+  waterpit: 0x3ea8dc,
+  paint: 0x52b866,
+};
+
+/**
+ * 0.205: Chunked sub-tile (2x2 per tile, 8x8 tiles per chunk) live terrain mesh manager.
+ * Editing terrain only rebuilds the 1-4 touched chunks immediately at high FPS.
+ */
+export class TerrainChunkManager {
+  readonly group = new THREE.Group();
+  private readonly chunks = new Map<number, THREE.Mesh>();
+  private readonly waterPits = new Map<number, THREE.Mesh>();
+  private readonly waterPitMat = new THREE.MeshStandardMaterial({
+    color: 0x2c8bb8,
+    roughness: 0.22,
+    metalness: 0.12,
+    transparent: true,
+    opacity: 0.84,
+    side: THREE.DoubleSide,
+  });
+  private baseCache: CachedBaseGrid | null = null;
+  private lastDeltaRev = -1;
+  private receiveShadow = true;
+
+  constructor(private readonly material: THREE.MeshStandardMaterial) {
+    this.group.name = "terrain-chunks";
+  }
+
+  setReceiveShadow(on: boolean): void {
+    this.receiveShadow = on;
+    for (const mesh of this.chunks.values()) mesh.receiveShadow = on;
+  }
+
+  /** Recompute base grid (coast rounding + tile corner heights/sands) and rebuild ALL chunks. */
+  rebuildAll(city: CityState): void {
+    this.baseCache = buildBaseGrid(city);
+    this.lastDeltaRev = city.terrainDeltas?.rev ?? 0;
+    const { chunksX, chunksY } = chunkGridSize(city);
+    const total = chunksX * chunksY;
+
+    // Remove obsolete chunks if map size changed
+    for (const [key, mesh] of this.chunks) {
+      if (key >= total) {
+        this.group.remove(mesh);
+        mesh.geometry.dispose();
+        this.chunks.delete(key);
+      }
+    }
+    for (const [key, mesh] of this.waterPits) {
+      if (key >= total) {
+        this.group.remove(mesh);
+        mesh.geometry.dispose();
+        this.waterPits.delete(key);
+      }
+    }
+
+    for (let cy = 0; cy < chunksY; cy += 1) {
+      for (let cx = 0; cx < chunksX; cx += 1) {
+        this.rebuildSingleChunk(city, cx, cy);
+      }
+    }
+  }
+
+  /** Rebuild ONLY the specified chunk indices (typically 1-4 chunks during live terraforming). */
+  rebuildChunks(city: CityState, chunkIndices: readonly number[]): void {
+    if (!this.baseCache || this.baseCache.width !== city.width || this.baseCache.height !== city.height) {
+      this.rebuildAll(city);
+      return;
+    }
+    const { chunksX, chunksY } = chunkGridSize(city);
+    const seen = new Set<number>();
+    for (const idx of chunkIndices) {
+      if (seen.has(idx)) continue;
+      seen.add(idx);
+      const cx = idx % chunksX;
+      const cy = Math.floor(idx / chunksX);
+      if (cx >= 0 && cx < chunksX && cy >= 0 && cy < chunksY) {
+        this.rebuildSingleChunk(city, cx, cy);
+      }
+    }
+    this.lastDeltaRev = city.terrainDeltas?.rev ?? 0;
+  }
+
+  /** Called every render sync: if terrainDeltas.rev changed externally (e.g. multiplayer), refresh affected chunks. */
+  syncDeltas(city: CityState): void {
+    const rev = city.terrainDeltas?.rev ?? 0;
+    if (rev === this.lastDeltaRev) return;
+    if (!this.baseCache || this.baseCache.width !== city.width || this.baseCache.height !== city.height) {
+      this.rebuildAll(city);
+      return;
+    }
+    this.lastDeltaRev = rev;
+    // Rebuild all chunks when synced from remote state (fast: ~8ms total on 64x64)
+    const { chunksX, chunksY } = chunkGridSize(city);
+    for (let cy = 0; cy < chunksY; cy += 1) {
+      for (let cx = 0; cx < chunksX; cx += 1) {
+        this.rebuildSingleChunk(city, cx, cy);
+      }
+    }
+  }
+
+  dispose(): void {
+    for (const mesh of this.chunks.values()) mesh.geometry.dispose();
+    for (const mesh of this.waterPits.values()) mesh.geometry.dispose();
+    this.chunks.clear();
+    this.waterPits.clear();
+    this.waterPitMat.dispose();
+  }
+
+  private rebuildSingleChunk(city: CityState, cx: number, cy: number): void {
+    const base = this.baseCache;
+    if (!base) return;
+    const { chunksX } = chunkGridSize(city);
+    const chunkKey = cy * chunksX + cx;
+
+    const tx0 = cx * TERRAIN_CHUNK_TILES;
+    const ty0 = cy * TERRAIN_CHUNK_TILES;
+    const tx1 = Math.min(city.width, tx0 + TERRAIN_CHUNK_TILES);
+    const ty1 = Math.min(city.height, ty0 + TERRAIN_CHUNK_TILES);
+
+    const built = buildChunkGeometry(city, base, tx0, ty0, tx1, ty1);
+
+    let mesh = this.chunks.get(chunkKey);
+    if (!mesh) {
+      mesh = new THREE.Mesh(built.ground, this.material);
+      mesh.renderOrder = 1;
+      mesh.receiveShadow = this.receiveShadow;
+      mesh.frustumCulled = true;
+      this.group.add(mesh);
+      this.chunks.set(chunkKey, mesh);
+    } else {
+      mesh.geometry.dispose();
+      mesh.geometry = built.ground;
+    }
+
+    // Optional water-pit surface inside dug pits below water level
+    let pitMesh = this.waterPits.get(chunkKey);
+    if (built.waterPit) {
+      if (!pitMesh) {
+        pitMesh = new THREE.Mesh(built.waterPit, this.waterPitMat);
+        pitMesh.renderOrder = 2;
+        this.group.add(pitMesh);
+        this.waterPits.set(chunkKey, pitMesh);
+      } else {
+        pitMesh.geometry.dispose();
+        pitMesh.geometry = built.waterPit;
+        pitMesh.visible = true;
+      }
+    } else if (pitMesh) {
+      pitMesh.visible = false;
+    }
+  }
+}
+
+function buildBaseGrid(city: CityState): CachedBaseGrid {
+  const cols = city.width + 1;
+  const rows = city.height + 1;
+  const half = (city.width * CELL_SIZE) / 2;
+  const pointX = new Float32Array(cols * rows);
+  const pointZ = new Float32Array(cols * rows);
+  const biome = city.gen?.biome ?? "temperate";
+  const ocean = oceanMask(city);
+  const landHere = (x: number, y: number) => inBounds(city, x, y) && !isWater(city, y * city.width + x);
+
+  for (let y = 0; y < rows; y += 1) {
+    for (let x = 0; x < cols; x += 1) {
+      pointX[y * cols + x] = -half + x * CELL_SIZE;
+      pointZ[y * cols + x] = -half + y * CELL_SIZE;
+    }
+  }
+
+  // Coastline rounding (preserves Cityline's organic island coastline)
+  for (let y = 0; y < rows; y += 1) {
+    for (let x = 0; x < cols; x += 1) {
+      let land = 0;
+      let lx = 0;
+      let lz = 0;
+      let wx = 0;
+      let wz = 0;
+      let pad = false;
+      for (const [dx, dy] of [[-1, -1], [0, -1], [-1, 0], [0, 0]] as const) {
+        const cx = x + dx;
+        const cy = y + dy;
+        if (landHere(cx, cy)) {
+          land += 1;
+          lx += dx + 0.5;
+          lz += dy + 0.5;
+          if (cellFlattened(city, cy * city.width + cx)) pad = true;
+        } else {
+          wx += dx + 0.5;
+          wz += dy + 0.5;
+        }
+      }
+      if (pad) continue;
+      if (land === 1) {
+        pointX[y * cols + x] += lx * CELL_SIZE * 0.24;
+        pointZ[y * cols + x] += lz * CELL_SIZE * 0.24;
+      } else if (land === 3) {
+        pointX[y * cols + x] += wx * CELL_SIZE * 0.16;
+        pointZ[y * cols + x] += wz * CELL_SIZE * 0.16;
+      }
+    }
+  }
+
+  const vHeight = computeVertexHeights(city);
+  const vSand = computeVertexSands(city);
+  return {
+    width: city.width,
+    height: city.height,
+    cols,
+    rows,
+    pointX,
+    pointZ,
+    vHeight,
+    vSand,
+    ocean,
+    biome,
+    seed: city.gen?.seed ?? 1,
+  };
+}
+
+function buildChunkGeometry(
+  city: CityState,
+  base: CachedBaseGrid,
+  tx0: number,
+  ty0: number,
+  tx1: number,
+  ty1: number,
+): { ground: THREE.BufferGeometry; waterPit: THREE.BufferGeometry | null } {
+  const { cols, pointX, pointZ, vHeight, vSand, ocean, biome, seed } = base;
+  const palette = groundPalette(biome);
+  const subDiv = TERRAIN_SUB_DIV;
+  const maxSx = city.width * subDiv;
+  const maxSy = city.height * subDiv;
+
+  const baseHAt = (sx: number, sy: number): number => {
+    const vx0 = Math.max(0, Math.min(city.width, Math.floor(sx / subDiv)));
+    const vy0 = Math.max(0, Math.min(city.height, Math.floor(sy / subDiv)));
+    const vx1 = Math.min(city.width, vx0 + 1);
+    const vy1 = Math.min(city.height, vy0 + 1);
+    const fx = sx / subDiv - vx0;
+    const fy = sy / subDiv - vy0;
+    const h00 = vHeight[vy0 * cols + vx0]!;
+    if (fx === 0 && fy === 0) return h00;
+    const h10 = vHeight[vy0 * cols + vx1]!;
+    const h01 = vHeight[vy1 * cols + vx0]!;
+    const h11 = vHeight[vy1 * cols + vx1]!;
+    return (h00 + (h10 - h00) * fx) * (1 - fy) + (h01 + (h11 - h01) * fx) * fy;
+  };
+
+  const liveHAt = (sx: number, sy: number): number => {
+    const csx = Math.max(0, Math.min(maxSx, sx));
+    const csy = Math.max(0, Math.min(maxSy, sy));
+    const bh = baseHAt(csx, csy);
+    const d = subVertexDelta(city, csx, csy);
+    if (d === 0) return bh;
+    return Math.max(TERRAIN_HEIGHT_MIN, Math.min(TERRAIN_HEIGHT_MAX, bh + d));
+  };
+
+  const posAt = (tx: number, ty: number, ux: number, uy: number): [number, number] => {
+    const i00 = ty * cols + tx;
+    const i10 = ty * cols + (tx + 1);
+    const i01 = (ty + 1) * cols + tx;
+    const i11 = (ty + 1) * cols + (tx + 1);
+    const px = (pointX[i00]! * (1 - ux) + pointX[i10]! * ux) * (1 - uy) + (pointX[i01]! * (1 - ux) + pointX[i11]! * ux) * uy;
+    const pz = (pointZ[i00]! * (1 - ux) + pointZ[i10]! * ux) * (1 - uy) + (pointZ[i01]! * (1 - ux) + pointZ[i11]! * ux) * uy;
+    return [px, pz];
+  };
+
+  const subNormal = (sx: number, sy: number): [number, number, number] => {
+    const hx = liveHAt(sx + 1, sy) - liveHAt(sx - 1, sy);
+    const hz = liveHAt(sx, sy + 1) - liveHAt(sx, sy - 1);
+    const nx = -hx / CELL_SIZE;
+    const nz = -hz / CELL_SIZE;
+    const len = Math.hypot(nx, 1, nz);
+    return [nx / len, 1 / len, nz / len];
+  };
+
+  const earth = new THREE.Color(
+    biome === "arid" ? 0xc69868 : biome === "alpine" ? 0x868c8e : biome === "tropical" ? 0x9aa86e : biome === "archipelago" ? 0xb8a87e : 0x9fa874,
+  );
+  const earthDeep = new THREE.Color(
+    biome === "arid" ? 0x8a4d2a : biome === "alpine" ? 0x525860 : biome === "tropical" ? 0x8a5226 : biome === "archipelago" ? 0x945c2c : 0x9a5a28,
+  );
+  const sand = new THREE.Color(
+    biome === "arid" ? 0xe8cea0 : biome === "alpine" ? 0xc2b89e : biome === "tropical" ? 0xf5e2b2 : biome === "archipelago" ? 0xf2e1b2 : 0xead6a0,
+  );
+  const sandDeep = new THREE.Color(
+    biome === "arid" ? 0xb49668 : biome === "alpine" ? 0x8a826e : biome === "tropical" ? 0xc2ad7c : biome === "archipelago" ? 0xc0ab7c : 0xbca678,
+  );
+  const wetSand = new THREE.Color(biome === "arid" ? 0xc8a472 : 0xbfa674);
+  const mossyBank = new THREE.Color(biome === "arid" ? 0x7ba84e : biome === "tropical" ? 0x4ca242 : 0x5ca04c);
+  const cliffRock = new THREE.Color(
+    biome === "arid" ? 0xc47b4e : biome === "alpine" ? 0x86909a : biome === "tropical" ? 0x6a7a62 : biome === "archipelago" ? 0xb8b29e : 0x8f8c7a,
+  );
+  const alpineSlate = new THREE.Color(0x88929c);
+  const alpineSnow = new THREE.Color(0xf2f6fa);
+  const terracottaRidge = new THREE.Color(0xc47648);
+  const grassTmp = new THREE.Color();
+  const matTmp = new THREE.Color();
+
+  const colorAt = (sx: number, sy: number, out: THREE.Color): THREE.Color => {
+    const vx = Math.max(0, Math.min(city.width, Math.round(sx / subDiv)));
+    const vy = Math.max(0, Math.min(city.height, Math.round(sy / subDiv)));
+    let r = 0;
+    let g = 0;
+    let b = 0;
+    let n = 0;
+    let freshWaterNear = false;
+    for (const [dx, dy] of [[-1, -1], [-1, 0], [0, -1], [0, 0]] as const) {
+      const cx = vx + dx;
+      const cy = vy + dy;
+      if (!inBounds(city, cx, cy)) continue;
+      const ci = cy * city.width + cx;
+      if (isWater(city, ci)) {
+        if (ocean[ci] === 0) freshWaterNear = true;
+        continue;
+      }
+      grassTmp.set(palette[(cx + cy) & 1] ?? palette[0]);
+      r += grassTmp.r;
+      g += grassTmp.g;
+      b += grassTmp.b;
+      n += 1;
+    }
+    if (n === 0) out.copy(wetSand);
+    else out.setRGB(r / n, g / n, b / n);
+
+    const h = liveHAt(sx, sy);
+    const hx = liveHAt(sx + 1, sy) - liveHAt(sx - 1, sy);
+    const hz = liveHAt(sx, sy + 1) - liveHAt(sx, sy - 1);
+    const slope = Math.hypot(hx, hz) / CELL_SIZE;
+    const macroN = (terrainNoise(sx * 0.5, sy * 0.5, seed + 223, 0.065) - 0.5) * 2.0;
+    const microN = (terrainNoise(sx * 0.5, sy * 0.5, seed + 641, 0.24) - 0.5) * 2.0;
+
+    out.offsetHSL(
+      macroN * 0.02 + microN * 0.008,
+      0.015 + macroN * 0.04,
+      Math.min(0.06, h * 0.016) - Math.max(0, (h - 2.6) * 0.024) + macroN * 0.03 + microN * 0.016,
+    );
+
+    if (freshWaterNear && h < 1.35) {
+      out.lerp(mossyBank, (1 - Math.max(0, Math.min(1, h / 1.35))) * 0.42);
+    }
+    if (slope > 0.055) {
+      out.lerp(cliffRock, Math.min(0.72, (slope - 0.055) * 3.6));
+    }
+    if (biome === "arid" && h > 1.5) out.lerp(terracottaRidge, Math.min(0.54, (h - 1.5) * 0.18));
+    if (biome === "alpine") {
+      const hd = h + (microN * 0.4 + macroN * 0.3) * 0.5;
+      if (hd > 2.65) out.lerp(alpineSlate, Math.min(0.7, ((hd - 2.65) / 1.85) * 0.7));
+      if (hd > 4.05) out.lerp(alpineSnow, Math.min(0.95, ((hd - 4.05) / 2.15) * 0.95));
+    }
+    const sandMix = vSand[vy * cols + vx] ?? 0;
+    if (sandMix > 0.01) {
+      out.lerp(sand, freshWaterNear ? sandMix * 0.48 : sandMix);
+      if (sandMix > 0.38 && h < 0.26) out.lerp(wetSand, Math.min(0.45, ((0.26 - h) / 0.26) * (sandMix - 0.3) * 0.7));
+    }
+
+    // 0.205: Live Dirt-Town material layer reveal (Gras -> Erde -> Sand -> Fels) & painted overrides
+    const delta = subVertexDelta(city, sx, sy);
+    const resolved = resolveSubVertexMaterial(city, sx, sy, delta, slope);
+    if (resolved.mat !== 0 && resolved.weight > 0.01) {
+      const shade = 0.92 + microN * 0.08;
+      if (resolved.mat === 1) matTmp.copy(MAT_COLORS.grass);
+      else if (resolved.mat === 2) matTmp.copy(MAT_COLORS.dirt).lerp(MAT_COLORS.dirtDark, Math.max(0, Math.min(0.45, -delta * 0.35)));
+      else if (resolved.mat === 3) matTmp.copy(MAT_COLORS.sand);
+      else matTmp.copy(MAT_COLORS.rock).lerp(MAT_COLORS.rockDark, Math.max(0, Math.min(0.4, slope * 1.4)));
+      matTmp.multiplyScalar(shade);
+      out.lerp(matTmp, resolved.weight);
+    }
+
+    // Damp darkening at bottom of water pits
+    if (h < TERRAIN_WATER_LEVEL + 0.08) {
+      out.lerp(wetSand, Math.min(0.6, (TERRAIN_WATER_LEVEL + 0.08 - h) * 1.6));
+    }
+    return out;
+  };
+
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const colors: number[] = [];
+  const pitPositions: number[] = [];
+
+  const c00 = new THREE.Color();
+  const c10 = new THREE.Color();
+  const c11 = new THREE.Color();
+  const c01 = new THREE.Color();
+
+  const pushTri = (
+    ax: number, ay: number, az: number, ac: THREE.Color, an: [number, number, number],
+    bx: number, by: number, bz: number, bc: THREE.Color, bn: [number, number, number],
+    cx: number, cy: number, cz: number, cc: THREE.Color, cn: [number, number, number],
+  ) => {
+    positions.push(ax, ay, az, bx, by, bz, cx, cy, cz);
+    normals.push(an[0], an[1], an[2], bn[0], bn[1], bn[2], cn[0], cn[1], cn[2]);
+    colors.push(ac.r, ac.g, ac.b, bc.r, bc.g, bc.b, cc.r, cc.g, cc.b);
+  };
+
+  const addSkirt = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, cellX: number, cellY: number, sandy: boolean) => {
+    const spot = cellToWorld(city, cellX, cellY);
+    let nx = z0 - z1;
+    let nz = x1 - x0;
+    const edge = Math.hypot(nx, nz) || 1;
+    nx /= edge;
+    nz /= edge;
+    const mx = (x0 + x1) * 0.5;
+    const mz = (z0 + z1) * 0.5;
+    if ((mx - spot.x) * nx + (mz - spot.z) * nz < 0) {
+      nx = -nx;
+      nz = -nz;
+    }
+    const outDist = sandy ? 2.4 : 1.45;
+    const bx0 = x0 + nx * outDist;
+    const bz0 = z0 + nz * outDist;
+    const bx1 = x1 + nx * outDist;
+    const bz1 = z1 + nz * outDist;
+    const deepY = -0.78;
+    const topCol = sandy ? sand : earth;
+    const botCol = sandy ? sandDeep : earthDeep;
+    const sn: [number, number, number] = [nx * 0.65, 0.76, nz * 0.65];
+    pushTri(x0, y0, z0, topCol, sn, bx0, deepY, bz0, botCol, sn, bx1, deepY, bz1, botCol, sn);
+    pushTri(x0, y0, z0, topCol, sn, bx1, deepY, bz1, botCol, sn, x1, y1, z1, topCol, sn);
+  };
+
+  const landAt = (x: number, y: number) => inBounds(city, x, y) && !isWater(city, y * city.width + x);
+
+  for (let ty = ty0; ty < ty1; ty += 1) {
+    for (let tx = tx0; tx < tx1; tx += 1) {
+      const ci = ty * city.width + tx;
+      if (isWater(city, ci)) continue;
+
+      // 2x2 sub-quads per tile
+      for (let sy = 0; sy < subDiv; sy += 1) {
+        for (let sx = 0; sx < subDiv; sx += 1) {
+          const gsx = tx * subDiv + sx;
+          const gsy = ty * subDiv + sy;
+          const ux0 = sx / subDiv;
+          const uy0 = sy / subDiv;
+          const ux1 = (sx + 1) / subDiv;
+          const uy1 = (sy + 1) / subDiv;
+
+          const [p00x, p00z] = posAt(tx, ty, ux0, uy0);
+          const [p10x, p10z] = posAt(tx, ty, ux1, uy0);
+          const [p11x, p11z] = posAt(tx, ty, ux1, uy1);
+          const [p01x, p01z] = posAt(tx, ty, ux0, uy1);
+
+          const h00 = liveHAt(gsx, gsy);
+          const h10 = liveHAt(gsx + 1, gsy);
+          const h11 = liveHAt(gsx + 1, gsy + 1);
+          const h01 = liveHAt(gsx, gsy + 1);
+
+          const n00 = subNormal(gsx, gsy);
+          const n10 = subNormal(gsx + 1, gsy);
+          const n11 = subNormal(gsx + 1, gsy + 1);
+          const n01 = subNormal(gsx, gsy + 1);
+
+          colorAt(gsx, gsy, c00);
+          colorAt(gsx + 1, gsy, c10);
+          colorAt(gsx + 1, gsy + 1, c11);
+          colorAt(gsx, gsy + 1, c01);
+
+          pushTri(p00x, h00, p00z, c00, n00, p01x, h01, p01z, c01, n01, p11x, h11, p11z, c11, n11);
+          pushTri(p00x, h00, p00z, c00, n00, p11x, h11, p11z, c11, n11, p10x, h10, p10z, c10, n10);
+
+          // If dug below water level, emit a water surface quad for the pit
+          if (Math.min(h00, h10, h11, h01) < TERRAIN_WATER_LEVEL - 0.03) {
+            const wy = TERRAIN_WATER_LEVEL;
+            pitPositions.push(p00x, wy, p00z, p01x, wy, p01z, p11x, wy, p11z);
+            pitPositions.push(p00x, wy, p00z, p11x, wy, p11z, p10x, wy, p10z);
+          }
+        }
+      }
+
+      // Coastal skirts on edges facing water
+      const sandy = (vSand[ty * cols + tx] ?? 0) > 0.25;
+      if (!landAt(tx, ty - 1)) {
+        const [ax, az] = posAt(tx, ty, 0, 0);
+        const [bx, bz] = posAt(tx, ty, 1, 0);
+        addSkirt(ax, liveHAt(tx * subDiv, ty * subDiv), az, bx, liveHAt((tx + 1) * subDiv, ty * subDiv), bz, tx, ty, sandy);
+      }
+      if (!landAt(tx + 1, ty)) {
+        const [ax, az] = posAt(tx, ty, 1, 0);
+        const [bx, bz] = posAt(tx, ty, 1, 1);
+        addSkirt(ax, liveHAt((tx + 1) * subDiv, ty * subDiv), az, bx, liveHAt((tx + 1) * subDiv, (ty + 1) * subDiv), bz, tx, ty, sandy);
+      }
+      if (!landAt(tx, ty + 1)) {
+        const [ax, az] = posAt(tx, ty, 1, 1);
+        const [bx, bz] = posAt(tx, ty, 0, 1);
+        addSkirt(ax, liveHAt((tx + 1) * subDiv, (ty + 1) * subDiv), az, bx, liveHAt(tx * subDiv, (ty + 1) * subDiv), bz, tx, ty, sandy);
+      }
+      if (!landAt(tx - 1, ty)) {
+        const [ax, az] = posAt(tx, ty, 0, 1);
+        const [bx, bz] = posAt(tx, ty, 0, 0);
+        addSkirt(ax, liveHAt(tx * subDiv, (ty + 1) * subDiv), az, bx, liveHAt(tx * subDiv, ty * subDiv), bz, tx, ty, sandy);
+      }
+    }
+  }
+
+  const ground = new THREE.BufferGeometry();
+  ground.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  ground.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
+  ground.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+  ground.computeBoundingSphere();
+
+  let waterPit: THREE.BufferGeometry | null = null;
+  if (pitPositions.length > 0) {
+    waterPit = new THREE.BufferGeometry();
+    waterPit.setAttribute("position", new THREE.Float32BufferAttribute(pitPositions, 3));
+    waterPit.computeVertexNormals();
+    waterPit.computeBoundingSphere();
+  }
+
+  return { ground, waterPit };
+}
+
+/**
+ * 0.205: Live 3D terrain brush ring preview that conforms to sculpted ground height.
+ */
+export class TerrainBrushPreview {
+  readonly group = new THREE.Group();
+  private readonly line: THREE.LineLoop;
+  private readonly lineMat: THREE.LineBasicMaterial;
+  private readonly segs = 40;
+  private readonly positions: Float32Array;
+
+  constructor() {
+    this.positions = new Float32Array(this.segs * 3);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(this.positions, 3));
+    this.lineMat = new THREE.LineBasicMaterial({ color: 0xe6b43c, depthTest: false, transparent: true, opacity: 0.95 });
+    this.line = new THREE.LineLoop(geo, this.lineMat);
+    this.line.renderOrder = 30;
+    this.group.add(this.line);
+    this.group.visible = false;
+  }
+
+  update(city: CityState, wx: number, wz: number, radiusTiles: number, mode: TerrainBrushMode): void {
+    const r = radiusTiles * CELL_SIZE;
+    this.lineMat.color.setHex(BRUSH_COLORS[mode] ?? 0xe6b43c);
+    for (let i = 0; i < this.segs; i += 1) {
+      const a = (i / this.segs) * Math.PI * 2;
+      const px = wx + Math.cos(a) * r;
+      const pz = wz + Math.sin(a) * r;
+      const py = sampleLiveTerrainHeight(city, px, pz) + 0.22;
+      this.positions[i * 3] = px;
+      this.positions[i * 3 + 1] = py;
+      this.positions[i * 3 + 2] = pz;
+    }
+    (this.line.geometry.getAttribute("position") as THREE.BufferAttribute).needsUpdate = true;
+    this.line.geometry.computeBoundingSphere();
+    this.group.visible = true;
+  }
+
+  hide(): void {
+    this.group.visible = false;
+  }
+
+  dispose(): void {
+    this.line.geometry.dispose();
+    this.lineMat.dispose();
+  }
+}

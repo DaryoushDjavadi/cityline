@@ -37,6 +37,8 @@ import { WalkMode } from "../ui/walkMode.ts";
 import { BalloonRide } from "../walk/balloonRide.ts";
 import { PlaneFlight, type PlaneKind } from "../walk/planeFlight.ts";
 import { PitbikeRide } from "../walk/pitbikeRide.ts";
+import { ExcavatorRide } from "../walk/excavatorRide.ts";
+import { pickCityTerrainRay, sampleLiveTerrainHeight, worldToTileFloat, type TerrainBrushMode, type TerrainMaterialId } from "../../../shared/src/index.ts";
 import type { AmbientBalloonInfo } from "../render/ambient.ts";
 import { WalkStartBanner } from "../ui/walkStart.ts";
 import { SeaLayer } from "../render/seaLayer.ts";
@@ -653,6 +655,13 @@ export class Game {
   private balloon!: BalloonRide;
   private plane!: PlaneFlight;
   private readonly pitbikeRide = new PitbikeRide();
+  private readonly excavatorRide = new ExcavatorRide();
+  private tfBrushSize: "small" | "medium" | "large" = "medium";
+  private tfMaterial: TerrainMaterialId = 2;
+  private tfDragging = false;
+  private tfFlattenY: number | undefined = undefined;
+  private tfLastAt = 0;
+  private tfBar: HTMLDivElement | null = null;
   private walkStart!: WalkStartBanner;
   // 0.139 Forschungsboot & Tauchen
   private readonly seaLayer = new SeaLayer();
@@ -878,6 +887,7 @@ export class Game {
       resetCamera: () => this.devResetCamera(),
     });
     this.initBuildModeUi();
+    this.initTerraformBar();
     this.life = new CityLife({
       choose: (event, option) => {
         playSfx("cash");
@@ -1013,6 +1023,7 @@ export class Game {
       pick: (clientX, clientY) => this.walkAct(clientX, clientY),
       escape: () => this.walkEscape(),
       onCallPitbike: () => this.startCityPitbike(),
+      onCallExcavator: () => this.startCityExcavator(),
       ended: () => {
         this.view.setWalking(false);
         this.camera.endWalk();
@@ -1381,6 +1392,36 @@ export class Game {
       },
       setTool(tool: ToolId) {
         self.setTool(tool);
+      },
+      terraformAt(wx: number, wz: number, mode: TerrainBrushMode, radius = 2.2, material?: TerrainMaterialId) {
+        return self.applyTerraformAt(wx, wz, mode, radius, 1.4, material);
+      },
+      terrainHeight(wx: number, wz: number) {
+        return sampleLiveTerrainHeight(self.city, wx, wz);
+      },
+      terrainDeltaCount() {
+        return Object.keys(self.city.terrainDeltas?.h ?? {}).length;
+      },
+      callExcavator() {
+        self.startCityExcavator();
+      },
+      excavatorState() {
+        return self.excavatorRide.state;
+      },
+      excavatorDig() {
+        self.excavatorRide.triggerDig();
+      },
+      excavatorDump() {
+        self.excavatorRide.triggerDump();
+      },
+      excavatorCam(mode?: "3p" | "1p") {
+        self.excavatorRide.toggleCamera(mode);
+      },
+      excavatorZoom(delta: number) {
+        self.excavatorRide.adjustZoom(delta);
+      },
+      excavatorOrbit(dYaw: number, dPitch: number) {
+        self.excavatorRide.orbitBy(dYaw, dPitch);
       },
       cellScreen(x: number, y: number): { x: number; y: number } | null {
         self.camera.update(0);
@@ -2055,7 +2096,9 @@ export class Game {
     }
     this.balloon.update(dt, this.city);
     this.plane.update(dt, this.city);
-    if (this.pitbikeRide.active) {
+    if (this.excavatorRide.active) {
+      this.excavatorRide.step(dt);
+    } else if (this.pitbikeRide.active) {
       this.pitbikeRide.update(dt);
     } else {
       this.walk.update(dt);
@@ -2077,7 +2120,7 @@ export class Game {
         this.followTruckId = null;
       }
     }
-    if (!this.pitbikeRide.active) this.camera.update(dt);
+    if (!this.pitbikeRide.active && !this.excavatorRide.active) this.camera.update(dt);
     this.emitPresence(time, false);
     this.emitRidePresence(time, false);
     const updateStart = performance.now();
@@ -2207,6 +2250,164 @@ export class Game {
     );
   }
 
+  /** 0.205: Spawn & drive the 3D Kettenbagger (excavator) in City Walk mode with live digging & dumping. */
+  startCityExcavator(): void {
+    const startX = this.walk.active ? this.walk.x : this.camera.target.x;
+    const startZ = this.walk.active ? this.walk.z : this.camera.target.z;
+    const exYaw = this.walk.active ? (this.walk.yaw + Math.PI) : 0;
+    if (this.walk.active) this.walk.exit();
+    this.view.setTerrainBrush(null);
+    if (this.tfBar) this.tfBar.hidden = true;
+    this.view.setWalking(true, startX, startZ);
+    const halfW = (this.city.width * CELL_SIZE) * 0.5 - 4;
+    const halfH = (this.city.height * CELL_SIZE) * 0.5 - 4;
+    let lastSafeX = startX;
+    let lastSafeZ = startZ;
+    this.excavatorRide.start(
+      {
+        scene: this.view.getScene(),
+        camera: this.camera.camera,
+        canvas: this.canvas,
+        groundAt: (x, z, heading) => {
+          const y0 = cityGroundY(this.city, x, z);
+          const fx = Math.sin(heading);
+          const fz = Math.cos(heading);
+          const rx = Math.cos(heading);
+          const rz = -Math.sin(heading);
+          const yFwd = cityGroundY(this.city, x + fx * 1.5, z + fz * 1.5);
+          const yRight = cityGroundY(this.city, x + rx * 1.1, z + rz * 1.1);
+          return {
+            y: y0,
+            slopePitch: Math.atan2(yFwd - y0, 1.5),
+            slopeRoll: Math.atan2(y0 - yRight, 1.1),
+          };
+        },
+        clampPos: (nx, nz) => {
+          const cx = Math.max(-halfW, Math.min(halfW, nx));
+          const cz = Math.max(-halfH, Math.min(halfH, nz));
+          const cell = worldToCell(this.city, cx, cz);
+          if (cell && isWater(this.city, cellIndex(this.city, cell.x, cell.y)) && !isRoad(this.city, cellIndex(this.city, cell.x, cell.y))) {
+            return { x: lastSafeX, z: lastSafeZ };
+          }
+          lastSafeX = cx;
+          lastSafeZ = cz;
+          return { x: cx, z: cz };
+        },
+        digAt: (wx, wz) => {
+          const res = this.applyTerraformAt(wx, wz, "lower", 1.15, 1.5);
+          return res.ok ? 1.0 : 0;
+        },
+        dumpAt: (wx, wz) => {
+          const res = this.applyTerraformAt(wx, wz, "raise", 1.15, 1.5);
+          return res.ok;
+        },
+        onExit: (ex, ez, exitYaw) => {
+          this.commitWalkStart(ex, ez, exitYaw);
+        },
+      },
+      startX,
+      startZ,
+      exYaw,
+      "3p",
+    );
+  }
+
+  private terraformModeOf(tool: ToolId): TerrainBrushMode | null {
+    if (tool === "tf_raise") return "raise";
+    if (tool === "tf_lower") return "lower";
+    if (tool === "tf_flatten") return "flatten";
+    if (tool === "tf_waterpit") return "waterpit";
+    if (tool === "tf_paint") return "paint";
+    return null;
+  }
+
+  private terraformRadius(): number {
+    if (this.tfBrushSize === "small") return 1.15;
+    if (this.tfBrushSize === "large") return 3.5;
+    return 2.2;
+  }
+
+  private initTerraformBar(): void {
+    const bar = document.createElement("div");
+    bar.id = "tf-brush-bar";
+    bar.hidden = true;
+    bar.innerHTML = `
+      <div class="tf-group" role="group" aria-label="Pinselgröße">
+        <span class="tf-lbl">Pinsel</span>
+        <button type="button" class="tf-chip" data-tf-size="small" aria-pressed="false">Klein</button>
+        <button type="button" class="tf-chip" data-tf-size="medium" aria-pressed="true">Mittel</button>
+        <button type="button" class="tf-chip" data-tf-size="large" aria-pressed="false">Groß</button>
+      </div>
+      <div class="tf-group tf-mat-group" role="group" aria-label="Bodenschicht" hidden>
+        <span class="tf-lbl">Boden</span>
+        <button type="button" class="tf-chip" data-tf-mat="1" aria-pressed="false">Gras</button>
+        <button type="button" class="tf-chip" data-tf-mat="2" aria-pressed="true">Erde</button>
+        <button type="button" class="tf-chip" data-tf-mat="3" aria-pressed="false">Sand</button>
+        <button type="button" class="tf-chip" data-tf-mat="4" aria-pressed="false">Fels</button>
+      </div>
+    `;
+    bar.addEventListener("click", (ev) => {
+      const btn = (ev.target as HTMLElement | null)?.closest<HTMLButtonElement>("button.tf-chip");
+      if (!btn) return;
+      const sz = btn.dataset.tfSize as "small" | "medium" | "large" | undefined;
+      if (sz) {
+        this.tfBrushSize = sz;
+        for (const el of bar.querySelectorAll<HTMLButtonElement>("[data-tf-size]")) {
+          el.setAttribute("aria-pressed", String(el.dataset.tfSize === sz));
+        }
+      }
+      const mat = btn.dataset.tfMat;
+      if (mat) {
+        this.tfMaterial = Number(mat) as TerrainMaterialId;
+        for (const el of bar.querySelectorAll<HTMLButtonElement>("[data-tf-mat]")) {
+          el.setAttribute("aria-pressed", String(el.dataset.tfMat === mat));
+        }
+      }
+    });
+    document.body.append(bar);
+    this.tfBar = bar;
+  }
+
+  private pickWorldPoint(clientX: number, clientY: number): { x: number; z: number } | null {
+    const rect = this.canvas.getBoundingClientRect();
+    this.pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    this.pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    this.raycaster.setFromCamera(this.pointer, this.camera.camera);
+    const ray = this.raycaster.ray;
+    const hit = pickCityTerrainRay(
+      this.city,
+      { x: ray.origin.x, y: ray.origin.y, z: ray.origin.z },
+      { x: ray.direction.x, y: ray.direction.y, z: ray.direction.z },
+    );
+    if (hit) return { x: hit.point.x, z: hit.point.z };
+    const pt = ray.intersectPlane(this.ground, this.hit);
+    return pt ? { x: pt.x, z: pt.z } : null;
+  }
+
+  private applyTerraformAt(
+    wx: number,
+    wz: number,
+    mode: TerrainBrushMode,
+    radius = this.terraformRadius(),
+    strength = 1.0,
+    material: TerrainMaterialId = this.tfMaterial,
+  ): ReturnType<typeof applyCommand> {
+    const { tx, tz } = worldToTileFloat(this.city, wx, wz);
+    return this.applyLocal(
+      {
+        type: "terraform",
+        tx,
+        tz,
+        radius,
+        mode,
+        strength,
+        ...(mode === "flatten" && this.tfFlattenY !== undefined ? { targetY: this.tfFlattenY } : {}),
+        ...(mode === "paint" ? { material } : {}),
+      },
+      true,
+    );
+  }
+
   private commitWalkStart(x: number, z: number, yaw: number): boolean {
     if (this.walk.active) return false;
     this.clearWalkHold();
@@ -2308,6 +2509,13 @@ export class Game {
     this.cityPlacement.setTool(isCityToolRotatable(tool), 0);
     this.cityConfirmBar?.hide();
     this.hud.setTool(tool);
+    const tfMode = this.terraformModeOf(tool);
+    if (this.tfBar) {
+      this.tfBar.hidden = !tfMode;
+      const matGroup = this.tfBar.querySelector<HTMLElement>(".tf-mat-group");
+      if (matGroup) matGroup.hidden = tfMode !== "paint";
+    }
+    if (!tfMode) this.view.setTerrainBrush(null);
     if (this.panMode) {
       this.panMode = false;
       this.hud.setPanMode(false);
@@ -2905,7 +3113,7 @@ export class Game {
   }
 
   private onPointerDown(event: PointerEvent): void {
-    if (this.balloon.active) return;
+    if (this.balloon.active || this.excavatorRide.active) return;
     if (this.isNearDockUi(event.clientX, event.clientY, event.pointerType !== "mouse")) return;
     this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     if (this.pointers.size >= 2) this.tapDownAt = null;
@@ -2974,6 +3182,19 @@ export class Game {
       if (event.pointerType !== "mouse") this.canvas.setPointerCapture(event.pointerId);
       return;
     }
+    const tfMode = this.terraformModeOf(this.tool);
+    if (tfMode) {
+      const pt = this.pickWorldPoint(event.clientX, event.clientY);
+      if (pt) {
+        this.tfDragging = true;
+        this.tfFlattenY = tfMode === "flatten" ? sampleLiveTerrainHeight(this.city, pt.x, pt.z) : undefined;
+        this.tfLastAt = performance.now();
+        this.applyTerraformAt(pt.x, pt.z, tfMode);
+        this.view.setTerrainBrush(this.city, pt.x, pt.z, this.terraformRadius(), tfMode);
+        this.canvas.setPointerCapture(event.pointerId);
+      }
+      return;
+    }
     this.erasing = this.tool === "railerase";
     this.building = true;
     this.painted.clear();
@@ -2983,7 +3204,7 @@ export class Game {
   }
 
   private onPointerMove(event: PointerEvent): void {
-    if (this.balloon.active) return;
+    if (this.balloon.active || this.excavatorRide.active) return;
     if (this.pointers.has(event.pointerId)) this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     if (this.cityMove) {
       if (this.cityMove.id === event.pointerId) this.cityMoveTo(event);
@@ -3028,6 +3249,23 @@ export class Game {
       this.view.setHover(this.city, cell ? cellIndex(this.city, cell.x, cell.y) : null);
     }
     this.describe(cell);
+    const tfHoverMode = this.terraformModeOf(this.tool);
+    if (tfHoverMode && !this.panMode && !this.orbitMode) {
+      const pt = this.pickWorldPoint(event.clientX, event.clientY);
+      if (pt) {
+        this.view.setTerrainBrush(this.city, pt.x, pt.z, this.terraformRadius(), tfHoverMode);
+        if (this.tfDragging) {
+          const now = performance.now();
+          if (now - this.tfLastAt >= 45) {
+            this.tfLastAt = now;
+            this.applyTerraformAt(pt.x, pt.z, tfHoverMode);
+          }
+        }
+      } else {
+        this.view.setTerrainBrush(null);
+      }
+      if (this.tfDragging) return;
+    }
     if (this.building && cell) this.updateStroke(cell);
     else if (!this.building && cell && this.tool !== "inspect" && !this.panMode && !this.orbitMode) {
       this.stroke = [cellIndex(this.city, cell.x, cell.y)];
@@ -3038,7 +3276,14 @@ export class Game {
   }
 
   private onPointerUp(event: PointerEvent): void {
-    if (this.balloon.active) return;
+    if (this.balloon.active || this.excavatorRide.active) return;
+    if (this.tfDragging) {
+      this.tfDragging = false;
+      this.tfFlattenY = undefined;
+      this.pointers.delete(event.pointerId);
+      this.tapDownAt = null;
+      return;
+    }
     if (this.cityMove && this.cityMove.id === event.pointerId) {
       this.pointers.delete(event.pointerId);
       this.tapDownAt = null;
@@ -8400,6 +8645,9 @@ export class Game {
     const result = applyCommand(this.city, command);
     if (result.applied.length > 0) {
       refreshUtilities(this.city);
+      if (command.type === "terraform") {
+        this.view.rebuildTerrainChunks(this.city, result.applied);
+      }
       if (command.type === "fill") this.hideWaterDivePrompt();
       if (command.type === "bulldoze" || command.type === "strip") this.view.noteDemolished(result.applied);
       else if (command.type === "build" || command.type === "road" || command.type === "zone" || command.type === "service" || command.type === "line" || command.type === "pipe" || command.type === "rail") {

@@ -2,6 +2,7 @@ import { CELL_SIZE, cellCoords, cellIndex, cellToWorld, inBounds, worldToCell } 
 import { isBigAirport, isBigTierpark, isWater } from "./city.ts";
 import { PARK_SIZE, PARK_TILE, TILE, parkIndex, parkXY } from "./park.ts";
 import { cellHeight } from "./terrain.ts";
+import { sampleLiveTerrainHeight } from "./terraforming.ts";
 
 const PARK_HALF = (PARK_SIZE * PARK_TILE) / 2;
 import { ServiceKind, Zone, type CityState } from "./types.ts";
@@ -150,6 +151,9 @@ export function cityBuildingBox(city: CityState, index: number): Aabb | null {
 
 /** Continuous terrain height at any world (wx, wz) via bilinear interpolation of neighbouring cell heights. */
 export function terrainHeightAt(city: CityState, wx: number, wz: number): number {
+  if (city.terrainDeltas && Object.keys(city.terrainDeltas.h).length > 0) {
+    return sampleLiveTerrainHeight(city, wx, wz);
+  }
   const fx = wx / CELL_SIZE + city.width / 2 - 0.5;
   const fy = wz / CELL_SIZE + city.height / 2 - 0.5;
   const x0 = Math.max(0, Math.min(city.width - 1, Math.floor(fx)));

@@ -41,6 +41,11 @@ export interface RideAudio {
 
 /** 0.184: continuous player-flown airplane engine sound (null when not flying). */
 /** 0.203: snappy 85cc 2-stroke pitbike engine audio (null when not riding). */
+export interface ExcavatorAudio {
+  throttle: number;
+  hydraulic: number;
+}
+
 export interface PitbikeAudio {
   throttle: number;
   speed: number;
@@ -79,6 +84,7 @@ interface EngineApi {
   ride: (sample: RideAudio | null) => void;
   plane: (sample: PlaneAudio | null) => void;
   pitbike: (sample: PitbikeAudio | null) => void;
+  excavator: (sample: ExcavatorAudio | null) => void;
   mode: (mode: AudioMode) => void;
   apply: (settings: AudioSettings) => void;
   cue: (cue: Cue) => void;
@@ -147,6 +153,11 @@ let planeSilent = true;
 export function updatePitbikeAudio(sample: PitbikeAudio | null): void {
   if (!engine) return;
   engine.pitbike(sample);
+}
+
+export function updateExcavatorAudio(sample: ExcavatorAudio | null): void {
+  if (!engine) return;
+  engine.excavator(sample);
 }
 
 export function updatePlaneAudio(sample: PlaneAudio | null): void {
