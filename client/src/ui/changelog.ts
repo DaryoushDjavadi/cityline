@@ -7,6 +7,15 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.208.1",
+    at: "26. Dez 2026, 12:41 Uhr",
+    title: "Pitbike-Bau & Stadt-First-Person Fix",
+    items: [
+      "Park Pitbike-Bau: Selbstbau-Start & fertige Vorlagen bauen wieder per Klick/Tipp inkl. Vorschau & Drehen.",
+      "Stadt-First-Person (Zu Fuß): Button auch am Handy sichtbar & Langdruck findet automatisch die nächste freie Straße.",
+    ],
+  },
+  {
     version: "0.208.0",
     at: "26. Dez 2026, 04:11 Uhr",
     title: "Optimierungs- & Polish-Run",

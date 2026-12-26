@@ -1770,7 +1770,7 @@ export class ParkView {
         this.pan = { x: event.clientX, y: event.clientY, moved: false, orbit: true, touch, armed: !touch, holdX: 0, holdY: 0 };
         return;
       }
-      const buildDrag = event.button === 0 && this.tool && this.tool !== "entrance" && this.tool !== "coaster" && this.tool !== "rafting" && !isFlat(this.tool) && !isAct(this.tool) && !bpOf(this.tool) && !isHabitat(this.tool);
+      const buildDrag = event.button === 0 && this.tool && this.tool !== "entrance" && this.tool !== "coaster" && this.tool !== "rafting" && this.tool !== "pitbike" && !isFlat(this.tool) && !isAct(this.tool) && !bpOf(this.tool) && !pbBpOf(this.tool) && !isHabitat(this.tool);
       if (buildDrag) {
         const tile = this.scene!.pick(event.clientX, event.clientY).tile;
         if (tile >= 0) this.drag = { start: tile, tile };
@@ -1893,31 +1893,6 @@ export class ParkView {
     const scene = this.scene!;
     const zoo = this.zoo();
     if (!zoo?.park) return;
-    const zooNow = this.city?.progress?.zoo;
-    if (this.tool === "pitbike" && this.hover >= 0 && zooNow?.park) {
-      const dir = this.buildRot ?? 0;
-      const grid = occupancy(zooNow.park, zooNow.habitats, parkRides(zooNow));
-      const ok = pitbikeStartProblem(grid, this.hover, dir) === null;
-      const lay = pitbikeLayout({ start: this.hover, dir, pieces: [] });
-      scene.pitbikes.setGhost(lay.tiles, ok);
-      scene.coasters.setStationGhost(-1, 0, false);
-      scene.flats.setGhost(null, -1, false);
-      scene.setGhost([], null);
-      return;
-    }
-    const pbHoverBp = pbBpOf(this.tool);
-    if (pbHoverBp && this.hover >= 0 && zooNow?.park) {
-      const dir = this.buildRot ?? 0;
-      const grid = occupancy(zooNow.park, zooNow.habitats, parkRides(zooNow));
-      const ok = pitbikeBlueprintProblem(grid, pbHoverBp, this.hover, dir) === null;
-      const lay = pitbikeLayout({ start: this.hover, dir, pieces: pbHoverBp.pieces });
-      scene.pitbikes.setGhost(lay.tiles, ok);
-      scene.coasters.setStationGhost(-1, 0, false);
-      scene.flats.setGhost(null, -1, false);
-      scene.setGhost([], null);
-      return;
-    }
-    scene.pitbikes.setGhost([], false);
     if (this.walkStart.open) {
       this.tryWalkStart(scene.pick(clientX, clientY).tile);
       return;
@@ -1950,6 +1925,19 @@ export class ParkView {
     if (this.tool === "pitbike") {
       if (tile < 0) return;
       const dir = this.buildRot ?? 0;
+      const grid = occupancy(zoo.park, zoo.habitats, parkRides(zoo));
+      const problem = pitbikeStartProblem(grid, tile, dir);
+      if (problem) {
+        this.hooks.sound("reject");
+        this.notice(problem);
+        return;
+      }
+      if ((this.city?.funds ?? 0) < PITBIKE_START_COST) {
+        this.hooks.sound("reject");
+        this.notice("Zu wenig Geld für den Pitbike-Start.");
+        return;
+      }
+      scene.pitbikes.setGhost([], false);
       this.pendingPitbikeStart = tile;
       this.hooks.command({ op: "pbstart", tile, dir });
       this.hooks.sound("place");
@@ -1959,6 +1947,20 @@ export class ParkView {
     if (pbBp) {
       if (tile < 0) return;
       const dir = this.buildRot ?? 0;
+      const grid = occupancy(zoo.park, zoo.habitats, parkRides(zoo));
+      const problem = pitbikeBlueprintProblem(grid, pbBp, tile, dir);
+      if (problem) {
+        this.hooks.sound("reject");
+        this.notice(problem);
+        return;
+      }
+      const cost = pitbikeBlueprintCost(pbBp);
+      if ((this.city?.funds ?? 0) < cost) {
+        this.hooks.sound("reject");
+        this.notice("Zu wenig Geld für diese Pitbike-Strecke.");
+        return;
+      }
+      scene.pitbikes.setGhost([], false);
       this.pendingPitbikeStart = tile;
       this.hooks.command({ op: "pbblueprint", bp: pbBp.id, tile, dir });
       this.hooks.sound("place");
@@ -2101,7 +2103,7 @@ export class ParkView {
 
   private commitDrag(start: number, end: number): void {
     const tool = this.tool;
-    if (!tool || tool === "coaster" || tool === "rotate" || isFlat(tool) || isAct(tool) || bpOf(tool)) return;
+    if (!tool || tool === "coaster" || tool === "rafting" || tool === "pitbike" || tool === "rotate" || isFlat(tool) || isAct(tool) || bpOf(tool) || pbBpOf(tool)) return;
     const cells = this.dragCells(start, end);
     if (cells.length === 0) return;
     if (tool === "clear") {
@@ -2132,16 +2134,16 @@ export class ParkView {
     this.hooks.sound("place");
   }
 
-  /** 0.138: does the current tool place something that can be turned (stand, bench, flat ride)? */
+  /** 0.138: does the current tool place something that can be turned (stand, bench, flat ride, pitbike)? */
   private rotatesTool(): boolean {
     const tool = this.tool;
-    return !!tool && (isFlat(tool) || ROTATABLE.includes(tool as ParkObject));
+    return !!tool && (isFlat(tool) || tool === "pitbike" || !!pbBpOf(tool) || ROTATABLE.includes(tool as ParkObject));
   }
 
   /** 0.138: turn the next building 90° (button ↻ or R); the first turn starts from the automatic facing. */
   private turnBuild(): void {
     const grid = this.grid();
-    const start = this.buildRot ?? (grid && this.hover >= 0 && this.tool && !isFlat(this.tool) ? autoRot(grid, this.hover) : 0);
+    const start = this.buildRot ?? (grid && this.hover >= 0 && this.tool && !isFlat(this.tool) && this.tool !== "pitbike" && !pbBpOf(this.tool) ? autoRot(grid, this.hover) : 0);
     this.buildRot = (start + 1) % 4;
     this.renderBuild();
     this.preview();
@@ -2482,7 +2484,9 @@ export class ParkView {
     const grid = this.grid();
     const tool = this.tool;
     const bp = bpOf(tool);
+    const pbBp = pbBpOf(tool);
     if (tool !== "coaster" && !bp) scene.coasters.setStationGhost(-1, 0, false);
+    if (tool !== "pitbike" && !pbBp) scene.pitbikes.setGhost([], false);
     if (!bp && this.bpKey) {
       scene.coasters.setBlueprintGhost(null, false);
       this.bpKey = "";
@@ -2491,6 +2495,33 @@ export class ParkView {
     if (!grid || !tool) {
       scene.setGhost([], null);
       scene.flats.setGhost(null, -1, false);
+      scene.pitbikes.setGhost([], false);
+      return;
+    }
+    if (tool === "pitbike") {
+      scene.setGhost([], null);
+      scene.flats.setGhost(null, -1, false);
+      if (this.hover < 0) {
+        scene.pitbikes.setGhost([], false);
+        return;
+      }
+      const dir = this.buildRot ?? 0;
+      const ok = pitbikeStartProblem(grid, this.hover, dir) === null && (this.city?.funds ?? 0) >= PITBIKE_START_COST;
+      const lay = pitbikeLayout({ start: this.hover, dir, pieces: [] });
+      scene.pitbikes.setGhost(lay.tiles, ok);
+      return;
+    }
+    if (pbBp) {
+      scene.setGhost([], null);
+      scene.flats.setGhost(null, -1, false);
+      if (this.hover < 0) {
+        scene.pitbikes.setGhost([], false);
+        return;
+      }
+      const dir = this.buildRot ?? 0;
+      const ok = pitbikeBlueprintProblem(grid, pbBp, this.hover, dir) === null && (this.city?.funds ?? 0) >= pitbikeBlueprintCost(pbBp);
+      const lay = pitbikeLayout({ start: this.hover, dir, pieces: pbBp.pieces });
+      scene.pitbikes.setGhost(lay.tiles, ok);
       return;
     }
     if (bp) {
@@ -3280,9 +3311,11 @@ export class ParkView {
         this.tool !== "entrance" &&
         this.tool !== "coaster" &&
         this.tool !== "rafting" &&
+        this.tool !== "pitbike" &&
         !isFlat(this.tool) &&
         !isAct(this.tool) &&
         !bpOf(this.tool) &&
+        !pbBpOf(this.tool) &&
         !isHabitat(this.tool);
       if (stroke) {
         this.commitDrag(tile, tile);
@@ -3714,8 +3747,10 @@ export class ParkView {
     let info: string;
     if (building) {
       const name = this.movePick ? "Verschieben" : this.tool === "clear" ? "Abriss" : this.tool === "rotate" ? "Drehen" : bp ? bp.name : pbBp ? pbBp.name : nameOf(this.tool as PkItem);
-      const rot = bp || pbBp
+      const rot = bp
         ? `<button type="button" class="pk-act" data-act="rot" title="Vorlage drehen (R)">↻ <b>${DIR_NAMES[this.stationDir]}</b></button>`
+        : pbBp
+          ? `<button type="button" class="pk-act" data-act="rot" title="Vorlage drehen (R)">↻ <b>${ROT_NAMES[this.buildRot ?? 0]}</b></button>`
         : this.rotatesTool()
           ? `<button type="button" class="pk-act" data-act="rot" title="Vor dem Bauen um 90° drehen (R). Ohne Drehen schaut es zum Weg.">↻ <b>${this.buildRot === null ? "zum Weg" : ROT_NAMES[this.buildRot]}</b></button>`
           : "";

@@ -2304,15 +2304,18 @@ export class Game {
 
   private tryWalkStart(cell: { x: number; y: number } | null): boolean {
     if (!cell) {
+      const near = cityStreetStart(this.city, this.camera.target.x, this.camera.target.z);
+      if (near) return this.commitWalkStart(near.x, near.z, near.yaw);
       this.walkStart.bump("Hier kann man nicht laufen. Tippe auf eine Straße.");
       return false;
     }
-    const start = cityWalkAt(this.city, cell.x, cell.y, this.camera.azimuth);
-    if (!start) {
-      this.walkStart.bump("Hier kann man nicht laufen. Tippe auf eine Straße.");
-      return false;
-    }
-    return this.commitWalkStart(start.x, start.z, start.yaw);
+    const exact = cityWalkAt(this.city, cell.x, cell.y, this.camera.azimuth);
+    if (exact) return this.commitWalkStart(exact.x, exact.z, exact.yaw);
+    const world = cellToWorld(this.city, cell.x, cell.y);
+    const fallback = cityStreetStart(this.city, world.x, world.z, 12);
+    if (fallback) return this.commitWalkStart(fallback.x, fallback.z, fallback.yaw);
+    this.walkStart.bump("Hier kann man nicht laufen. Tippe auf eine Straße.");
+    return false;
   }
 
   /** 0.203: Spawn & ride the 85cc Pitbike freely through the city from Walk/First-Person mode. */
@@ -3923,16 +3926,18 @@ export class Game {
         iconHtml:
           '<svg class="map-ctx-ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="4.6" r="2"/><path d="M12 7.6v6M12 9.4l-3.6 2.4M12 9.4l3.4 2.2M12 13.6l-3 6.4M12 13.6l3 6.4"/></svg>',
         onPick: () => {
-          if (!cell) {
-            this.flash("Hier kann man nicht laufen. Lange auf eine Straße drücken.");
+          const exact = cell ? cityWalkAt(this.city, cell.x, cell.y, this.camera.azimuth) : null;
+          if (exact) {
+            this.commitWalkStart(exact.x, exact.z, exact.yaw);
             return;
           }
-          const start = cityWalkAt(this.city, cell.x, cell.y, this.camera.azimuth);
-          if (!start) {
-            this.flash("Hier kann man nicht laufen. Lange auf eine Straße drücken.");
+          const world = cell ? cellToWorld(this.city, cell.x, cell.y) : { x: this.camera.target.x, z: this.camera.target.z };
+          const fallback = cityStreetStart(this.city, world.x, world.z, 14);
+          if (fallback) {
+            this.commitWalkStart(fallback.x, fallback.z, fallback.yaw);
             return;
           }
-          this.commitWalkStart(start.x, start.z, start.yaw);
+          this.flash("Hier ist kein Platz zum Laufen. Schau auf eine Straße.");
         },
       },
     ]);
