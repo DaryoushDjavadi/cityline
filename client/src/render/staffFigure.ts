@@ -120,7 +120,7 @@ export function staffFigureParts(look: StaffLook): Part[] {
   return parts;
 }
 
-export type RangerPose = "idle" | "walkL" | "walkR" | "tend";
+export type RangerPose = "idle" | "walkL" | "walkR" | "stepL" | "stepR" | "tend" | "tend2";
 
 /**
  * 0.165 / 0.171: Schlanker Gehege-Ranger passend zur Besuchergröße — Khaki-Uniformhemd mit Weste &
@@ -136,10 +136,12 @@ export function rangerFigureParts(pose: RangerPose = "idle"): Part[] {
   const hatColor = 0x8e6b40;
   const hair = 0x4a3426;
 
-  const stride = pose === "walkL" ? 1 : pose === "walkR" ? -1 : 0;
+  const stride = pose === "walkL" ? 1 : pose === "walkR" ? -1 : pose === "stepL" ? 0.55 : pose === "stepR" ? -0.55 : 0;
   const legSwing = stride * 0.46;
   const footZ = stride * 0.17;
-  const tend = pose === "tend";
+  const tend = pose === "tend" || pose === "tend2";
+  // tend2: Arme ein Stück höher, für die Bewegung beim Füttern.
+  const raise = pose === "tend2" ? 0.07 : 0;
 
   const parts: Part[] = [
     box(-0.075, 0.04, 0.03 + footZ, 0.11, 0.08, 0.22, boots),
@@ -184,15 +186,15 @@ export function rangerFigureParts(pose: RangerPose = "idle"): Part[] {
     box(0, 1.545, 0.142, 0.046, 0.046, 0.016, 0xf4cc44),
   ];
 
-  const rArmRx = tend ? -0.9 : -legSwing * 0.65;
+  const rArmRx = tend ? -0.9 - raise * 4 : -legSwing * 0.65;
   const lArmRx = tend ? -0.52 : legSwing * 0.65;
   parts.push(
     cyl(0.185, 1.02, tend ? 0.09 : 0, 0.043, 0.41, shirt, { rx: rArmRx }),
     cyl(-0.185, 1.02, tend ? 0.06 : 0, 0.043, 0.41, shirt, { rx: lArmRx }),
-    ball(0.185, tend ? 0.89 : 0.79, tend ? 0.22 : -footZ * 0.35, 0.042, skin),
+    ball(0.185, tend ? 0.89 + raise : 0.79, tend ? 0.22 : -footZ * 0.35, 0.042, skin),
     ball(-0.185, tend ? 0.89 : 0.79, tend ? 0.16 : footZ * 0.35, 0.042, skin),
-    cyl(0.21, tend ? 0.78 : 0.66, tend ? 0.26 : -footZ * 0.35 + 0.03, 0.082, 0.18, 0x9aa6b2, { rx: tend ? 0.5 : 0 }),
-    cyl(0.21, tend ? 0.84 : 0.74, tend ? 0.29 : -footZ * 0.35 + 0.03, 0.072, 0.045, 0xe8c454, { rx: tend ? 0.5 : 0 }),
+    cyl(0.21, tend ? 0.78 + raise : 0.66, tend ? 0.26 : -footZ * 0.35 + 0.03, 0.082, 0.18, 0x9aa6b2, { rx: tend ? 0.5 : 0 }),
+    cyl(0.21, tend ? 0.84 + raise : 0.74, tend ? 0.29 : -footZ * 0.35 + 0.03, 0.072, 0.045, 0xe8c454, { rx: tend ? 0.5 : 0 }),
     box(-0.20, tend ? 0.92 : 0.81, tend ? 0.2 : footZ * 0.35 + 0.07, 0.028, 0.16, 0.13, 0x8a5a32, { rx: -0.45, ry: 0.25 }),
     box(-0.19, tend ? 0.93 : 0.82, tend ? 0.21 : footZ * 0.35 + 0.08, 0.012, 0.13, 0.1, 0xf6f0dc, { rx: -0.45, ry: 0.25 }),
   );

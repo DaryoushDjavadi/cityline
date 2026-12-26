@@ -182,17 +182,6 @@ function fence(half: number, post: Part["shape"], postR: number, height: number,
   return parts;
 }
 
-/** Dirt ring for the safari jeep. */
-function track(color: number): Part[] {
-  const r = 3.9;
-  return [
-    box(0, 0.27, -r, r * 2 + 0.7, 0.04, 0.7, color),
-    box(0, 0.27, r, r * 2 + 0.7, 0.04, 0.7, color),
-    box(-r, 0.27, 0, 0.7, 0.04, r * 2 - 0.7, color),
-    box(r, 0.27, 0, 0.7, 0.04, r * 2 - 0.7, color),
-  ];
-}
-
 function acacia(x: number, z: number, s: number): Part[] {
   return [
     cyl(x, 1.2 * s, z, 0.14 * s, 2.4 * s, 0x6e5238, { rz: 0.12 }),
@@ -209,82 +198,147 @@ function conifer(x: number, z: number, s: number, color = 0x4f7e46): Part[] {
   ];
 }
 
+/** Felsgruppe: drei unterschiedlich große, gedrehte Brocken. */
+function rockPile(x: number, z: number, s: number, color: number, top = color): Part[] {
+  return [
+    box(x, 0.24 + 0.34 * s, z, 1.1 * s, 0.7 * s, 0.95 * s, color, { ry: 0.5, rz: 0.08 }),
+    box(x + 0.6 * s, 0.24 + 0.2 * s, z + 0.35 * s, 0.7 * s, 0.4 * s, 0.6 * s, color, { ry: -0.6 }),
+    box(x - 0.1 * s, 0.24 + 0.78 * s, z - 0.05 * s, 0.6 * s, 0.34 * s, 0.55 * s, top, { ry: 1.1, rz: -0.1 }),
+  ];
+}
+
+/** Teich mit Uferrand, tiefer Mitte und Glanzstreifen. */
+function pond(x: number, z: number, r: number, rim: number, water: number, deep: number): Part[] {
+  const parts: Part[] = [cyl(x, 0.255, z, r + 0.22, 0.05, rim), cyl(x, 0.285, z, r, 0.04, water), cyl(x + r * 0.12, 0.308, z - r * 0.1, r * 0.58, 0.02, deep)];
+  parts.push(box(x - r * 0.35, 0.325, z + r * 0.3, r * 0.55, 0.012, 0.09, 0xd8f0f8, { ry: 0.35 }), box(x + r * 0.3, 0.325, z + r * 0.05, r * 0.3, 0.012, 0.07, 0xd8f0f8, { ry: 0.35 }));
+  for (let i = 0; i < 9; i += 1) {
+    const a = (i / 9) * Math.PI * 2;
+    parts.push(ball(x + Math.cos(a) * (r + 0.14), 0.3, z + Math.sin(a) * (r + 0.14), 0.14 + (i % 3) * 0.05, i % 2 ? 0xa8a296 : 0x948e84, 0.1 + (i % 3) * 0.03));
+  }
+  return parts;
+}
+
+/** Grasbüschel, fest verteilt statt zufällig. */
+function tufts(color: number, spots: readonly (readonly [number, number])[]): Part[] {
+  return spots.flatMap(([x, z], i) => [-1, 0, 1].map((k) => box(x + k * 0.11, 0.38 + (k === 0 ? 0.07 : 0), z + ((i + k) % 2) * 0.07, 0.06, k === 0 ? 0.42 : 0.28, 0.06, color, { rz: -k * 0.3 })));
+}
+
+/** Offener Unterstand mit schrägem Dach und Heu. */
+function shelter(x: number, z: number, post: number, roof: number): Part[] {
+  return [
+    ...[[-1, -0.7], [1, -0.7], [-1, 0.7], [1, 0.7]].map(([dx, dz]) => cyl(x + dx!, 0.9, z + dz!, 0.09, 1.35, post)),
+    box(x, 1.68, z, 2.5, 0.16, 1.95, roof, { rx: 0.16 }),
+    box(x, 1.8, z - 0.2, 2.2, 0.1, 0.5, roof, { rx: 0.16 }),
+    box(x, 0.8, z - 0.75, 2.0, 0.9, 0.1, post),
+    box(x - 0.3, 0.34, z - 0.25, 1.0, 0.18, 0.6, 0xe2c25e),
+  ];
+}
+
+/** Infotafel vorn am Zaun. */
+function infoSign(x: number, color: number): Part[] {
+  return [
+    cyl(x - 0.4, 0.55, 4.85, 0.05, 1.1, 0x6a4a30), cyl(x + 0.4, 0.55, 4.85, 0.05, 1.1, 0x6a4a30),
+    box(x, 1.15, 4.87, 1.15, 0.7, 0.08, 0x6a4a30), box(x, 1.15, 4.92, 1.0, 0.56, 0.03, 0xf4ecd8),
+    box(x - 0.22, 1.18, 4.945, 0.34, 0.3, 0.02, color), box(x + 0.2, 1.26, 4.945, 0.36, 0.05, 0.02, 0x4a4038), box(x + 0.2, 1.14, 4.945, 0.36, 0.05, 0.02, 0x4a4038), box(x + 0.14, 1.02, 4.945, 0.24, 0.05, 0.02, 0x4a4038),
+  ];
+}
+
 function habitatParts(type: "savanne" | "wald" | "wasser" | "polar" | "wiese"): Part[] {
   if (type === "savanne") {
     return [
       box(0, 0.12, 0, 9.4, 0.24, 9.4, 0xd9bc72),
-      ...track(0xc29a5e),
-      box(-1.4, 0.26, 1.2, 3.2, 0.04, 2.2, 0xbfae5a),
-      box(1.6, 0.26, -1.4, 2.4, 0.04, 2.6, 0xc8b462),
-      ...acacia(-2.4, -2.3, 1),
-      ...acacia(2.7, 2.5, 0.8),
-      ball(1.9, 0.4, 0.9, 0.7, 0xa89a86, 0.45),
-      ball(2.5, 0.3, 1.3, 0.45, 0x9a8c78, 0.3),
-      box(-0.4, 0.27, -0.6, 1.6, 0.05, 1.0, 0x6aa4c4),
+      cyl(-1.2, 0.245, 1.4, 2.1, 0.02, 0xc9a45e), cyl(1.8, 0.25, -1.0, 1.5, 0.02, 0xbfae5a), cyl(-2.0, 0.255, -0.6, 1.1, 0.02, 0xe4cc88),
+      ...acacia(-2.9, -2.8, 1.15),
+      ...acacia(3.0, 2.6, 0.85),
+      ...rockPile(2.7, -2.9, 1.3, 0xb09878, 0xc2aa88),
+      ...pond(0.4, -1.9, 1.0, 0xa8884c, 0x6aa4c4, 0x52889e),
+      ...shelter(-2.9, 2.9, 0x8a6a44, 0xc8a450),
+      cyl(1.0, 0.42, 2.4, 0.19, 1.8, 0x8a6a48, { rz: Math.PI / 2, ry: -0.4 }),
+      ...tufts(0xcab254, [[-0.4, 0.3], [2.2, 0.8], [-3.6, 0.4], [3.6, -0.6], [0.8, 3.7], [-1.6, -3.6], [1.5, -3.6], [3.7, 1.0]]),
       ...fence(4.6, "cyl", 0.1, 1.2, 0x8a6a44, 0xa07c50, [0.55, 1.0]),
+      ...infoSign(1.8, 0xd89a3a),
     ];
   }
   if (type === "wald") {
     return [
       box(0, 0.12, 0, 9.4, 0.24, 9.4, 0x5f8c4c),
-      ...track(0x8a7050),
-      box(0.8, 0.26, 0.6, 3.6, 0.04, 2.8, 0x6e9a56),
-      ...conifer(-2.5, -2.4, 1.05),
-      ...conifer(2.6, -2.2, 0.9, 0x587f44),
-      ...conifer(-2.3, 2.6, 0.85, 0x4a7640),
-      ball(2.4, 0.6, 2.4, 0.9, 0x6a9a50),
-      ball(1.7, 0.45, 2.9, 0.6, 0x5a8a46),
-      cyl(-0.6, 0.38, -0.2, 0.22, 1.9, 0x7a5638, { rz: Math.PI / 2, ry: 0.5 }),
+      cyl(0.6, 0.245, 0.8, 2.3, 0.02, 0x6e9a56), cyl(-1.6, 0.25, -0.8, 1.2, 0.02, 0x7a6440),
+      ...conifer(-3.2, -3.0, 1.2),
+      ...conifer(-1.7, -3.5, 0.8, 0x3f6c3c),
+      ...conifer(3.1, -2.9, 1.0, 0x587f44),
+      ...conifer(-3.2, 2.9, 0.9, 0x4a7640),
+      ...rockPile(2.6, -0.9, 1.0, 0x8a8a80, 0x6a9a50),
+      ...pond(2.2, 2.4, 0.95, 0x6a5a3c, 0x4a94a8, 0x367688),
+      // Liegender Stamm, Kletterstamm und Baumstumpf
+      cyl(-0.8, 0.46, -0.4, 0.24, 2.2, 0x7a5638, { rz: Math.PI / 2, ry: 0.5 }),
+      cyl(-2.4, 0.95, 0.6, 0.16, 1.6, 0x6a4a30, { rz: 0.5 }), cyl(-1.75, 1.6, 0.6, 0.12, 1.3, 0x7a5638, { rz: Math.PI / 2 }),
+      cyl(0.6, 0.45, -2.6, 0.34, 0.45, 0x6a4a30), cyl(0.6, 0.69, -2.6, 0.3, 0.04, 0xc8a878),
+      ...[[-1.2, 2.2], [-1.0, 2.4], [1.3, -3.4]].flatMap(([mx, mz]) => [cyl(mx!, 0.34, mz!, 0.04, 0.2, 0xf4ecd8), ball(mx!, 0.46, mz!, 0.11, 0xc84a3a, 0.07)]),
+      ...tufts(0x4a7a3a, [[-3.6, -0.6], [3.6, 0.6], [0.2, 3.6], [-0.6, 1.4], [1.6, -1.8], [-3.4, 1.4], [3.5, -1.9]]),
       ...fence(4.6, "cyl", 0.17, 2.1, 0x6a4a30, 0x5a3e28, [1.0, 1.8], 0.75),
+      ...infoSign(1.8, 0x4a7640),
     ];
   }
   if (type === "wasser") {
     return [
       box(0, 0.12, 0, 9.4, 0.24, 9.4, 0x86ae68),
-      ...track(0xc9b48c),
-      box(0.2, 0.25, 0.1, 5.6, 0.1, 5.0, 0xe4d2a0),
-      box(0.2, 0.28, 0.1, 5.0, 0.08, 4.4, 0x4aa8cc),
-      box(0.6, 0.31, -0.3, 2.6, 0.04, 2.0, 0x6cc0dc),
-      ball(-1.8, 0.45, 1.5, 0.55, 0xb0a898, 0.35),
-      cyl(2.9, 0.75, 2.2, 0.05, 1.5, 0x6e9a40),
-      cyl(3.1, 0.65, 2.0, 0.05, 1.3, 0x7aa84a),
-      cyl(2.7, 0.7, 2.5, 0.05, 1.4, 0x6e9a40),
-      cyl(-2.8, 0.7, -2.4, 0.05, 1.4, 0x7aa84a),
-      cyl(-2.6, 0.6, -2.7, 0.05, 1.2, 0x6e9a40),
+      box(0.1, 0.25, 0.1, 7.2, 0.04, 6.6, 0xe4d2a0, { ry: 0.06 }),
+      ...pond(0.2, 0.1, 2.7, 0xcfb884, 0x4aa8cc, 0x2f88b4),
+      ...rockPile(-2.9, -2.8, 1.25, 0x9a968c, 0xbab6aa),
+      box(-1.7, 0.56, -2.0, 0.6, 0.06, 1.5, 0x8aa0a8, { rx: 0.3, ry: 0.7 }),
+      // Holzsteg, Seerosen, Schilf
+      box(2.9, 0.4, -1.4, 1.9, 0.1, 0.9, 0x9a7650), box(2.2, 0.3, -1.4, 0.12, 0.25, 0.8, 0x7a5638), box(3.6, 0.3, -1.4, 0.12, 0.25, 0.8, 0x7a5638),
+      ...[[-1.1, 1.3], [-0.6, 1.8], [1.5, -0.7]].flatMap(([lx, lz]) => [cyl(lx!, 0.34, lz!, 0.24, 0.02, 0x5c9a48), ball(lx! + 0.06, 0.38, lz!, 0.07, 0xf4a8c0, 0.05)]),
+      ...tufts(0x6e9a40, [[2.8, 2.3], [3.1, 2.0], [2.5, 2.7], [-3.1, 1.9], [-3.3, 1.5], [1.0, -3.2], [1.4, -3.1]]),
+      ...[[2.95, 2.15], [2.65, 2.55], [-3.2, 1.7]].flatMap(([rx, rz]) => [cyl(rx!, 0.75, rz!, 0.03, 1.0, 0x7aa84a), cyl(rx!, 1.25, rz!, 0.07, 0.28, 0x6a4a30)]),
       ...fence(4.6, "box", 0.09, 1.1, 0xd8d2c6, 0x9fd0e2, [0.35, 0.6, 0.85], 2.3),
+      ...infoSign(1.8, 0x3a9ad0),
     ];
   }
   if (type === "polar") {
     return [
       box(0, 0.12, 0, 9.4, 0.24, 9.4, 0xe8eff4),
-      ...track(0xc8d2da),
-      box(-0.6, 0.27, 0.6, 4.4, 0.08, 3.6, 0x3d8cba),
-      box(-0.3, 0.3, 0.3, 1.3, 0.1, 1.0, 0xf6fbff),
-      box(1.9, 0.75, -1.7, 2.2, 1.2, 1.8, 0xd4e8f4, { ry: 0.3 }),
-      box(2.4, 1.5, -1.9, 1.2, 0.6, 1.0, 0xe6f2fa, { ry: 0.5 }),
-      box(-2.4, 0.55, -2.2, 1.5, 0.8, 1.2, 0xcfe4f0, { ry: -0.4 }),
-      ball(2.3, 0.4, 2.3, 0.6, 0xb8c2c8, 0.4),
+      cyl(1.6, 0.245, 1.6, 1.7, 0.02, 0xf8fcff), cyl(-2.4, 0.25, 0.2, 1.2, 0.02, 0xdce8f0),
+      ...pond(-0.6, 0.8, 2.0, 0xc8e0ee, 0x3d8cba, 0x2a6c96),
+      box(-0.3, 0.34, 0.4, 1.3, 0.14, 1.0, 0xf6fbff, { ry: 0.4 }), box(-1.4, 0.33, 1.6, 0.6, 0.12, 0.5, 0xe8f4fc, { ry: -0.5 }),
+      // Eisberg in Stufen und Höhle
+      box(2.4, 0.8, -2.4, 2.4, 1.15, 2.0, 0xd4e8f4, { ry: 0.3 }),
+      box(2.7, 1.6, -2.6, 1.5, 0.55, 1.2, 0xe6f2fa, { ry: 0.55 }),
+      box(2.85, 2.1, -2.7, 0.7, 0.5, 0.6, 0xffffff, { ry: 0.9, rz: 0.2 }),
+      box(1.95, 0.62, -1.35, 0.85, 0.75, 0.1, 0x4a6c84, { ry: 0.3 }),
+      box(-2.8, 0.65, -2.8, 1.8, 0.85, 1.4, 0xcfe4f0, { ry: -0.4 }), box(-2.9, 1.25, -2.9, 1.0, 0.4, 0.8, 0xf2faff, { ry: -0.2 }),
+      ...rockPile(2.5, 2.7, 0.8, 0x8a949c, 0xf6fbff),
+      ...[[-3.4, 2.6, 1.3], [-3.0, 3.1, 0.85], [0.6, -3.6, 1.0]].map(([ix, iz, ih]) => ({ shape: "cone" as const, x: ix!, y: 0.24 + ih! / 2, z: iz!, sx: 0.3, sy: ih!, sz: 0.3, color: 0xbfe0f4 })),
       ...fence(4.6, "box", 0.11, 1.3, 0xbcc4cc, 0x5c9ac4, [1.2]),
       box(0, 0.45, -4.6, 9.2, 0.5, 0.14, 0xc8ced4),
       box(0, 0.45, 4.6, 9.2, 0.5, 0.14, 0xc8ced4),
       box(-4.6, 0.45, 0, 0.14, 0.5, 9.2, 0xc8ced4),
       box(4.6, 0.45, 0, 0.14, 0.5, 9.2, 0xc8ced4),
+      ...infoSign(1.8, 0x5c9ac4),
     ];
   }
   const flowers: Part[] = [];
   const tones = [0xf4d04a, 0xf28aa8, 0xffffff, 0xb59ae4];
-  for (let i = 0; i < 14; i += 1) flowers.push(ball(-3.4 + ((i * 2.7) % 6.8), 0.32, -3.2 + ((i * 1.9) % 6.4), 0.12, tones[i % 4], 0.08));
+  for (let i = 0; i < 22; i += 1) flowers.push(ball(-3.6 + ((i * 2.7) % 7.2), 0.3, -3.4 + ((i * 1.9) % 6.8), 0.1, tones[i % 4], 0.07));
   return [
     box(0, 0.12, 0, 9.4, 0.24, 9.4, 0x8cc26a),
-    box(0, 0.26, 3.2, 1.4, 0.04, 2.6, 0xd8c09a),
+    cyl(0.8, 0.245, 0.4, 2.2, 0.02, 0x9cce74), box(0, 0.26, 3.2, 1.4, 0.04, 2.6, 0xd8c09a),
     ...flowers,
-    box(-2.4, 1.0, -2.3, 2.6, 1.6, 2.0, 0xc84a3a),
-    box(-2.4, 1.0, -1.28, 0.9, 1.1, 0.06, 0xf4efe4),
-    ...pitch(0x7a4632, { x: -2.4, z: -2.3, width: 2.9, half: 1.0, wallTop: 1.8, eave: 0.22, angle: 0.6, gableColor: 0xc84a3a, gableWidth: 2.58 }),
-    cyl(2.3, 0.55, -2.4, 0.55, 0.65, 0xe2c25e, { rz: Math.PI / 2 }),
-    cyl(2.9, 0.5, -1.4, 0.5, 0.6, 0xd8b852, { rz: Math.PI / 2 }),
-    box(1.8, 0.45, 1.6, 1.6, 0.4, 0.5, 0x9a7650),
+    // Scheune
+    box(-2.6, 1.0, -2.6, 2.6, 1.6, 2.0, 0xc84a3a),
+    box(-2.6, 0.95, -1.58, 0.9, 1.3, 0.06, 0xf4efe4), box(-2.6, 0.95, -1.54, 0.08, 1.5, 0.04, 0xc84a3a, { rz: 0.6 }), box(-2.6, 0.95, -1.54, 0.08, 1.5, 0.04, 0xc84a3a, { rz: -0.6 }),
+    ...pitch(0x7a4632, { x: -2.6, z: -2.6, width: 2.9, half: 1.0, wallTop: 1.8, eave: 0.22, angle: 0.6, gableColor: 0xc84a3a, gableWidth: 2.58 }),
+    ...acacia(3.0, 2.8, 0.75),
+    cyl(2.3, 0.75, -2.8, 0.55, 0.65, 0xe2c25e, { rz: Math.PI / 2 }),
+    cyl(3.0, 0.72, -2.0, 0.5, 0.6, 0xd8b852, { rz: Math.PI / 2 }),
+    // Futtertrog, Tränke, Holzrampe zum Klettern
+    box(1.8, 0.45, 1.6, 1.6, 0.4, 0.5, 0x9a7650), box(1.8, 0.68, 1.6, 1.4, 0.08, 0.36, 0x7aa84a),
+    box(-2.9, 0.42, 1.4, 0.7, 0.36, 1.3, 0x8a8e94), box(-2.9, 0.61, 1.4, 0.56, 0.04, 1.15, 0x6cc0dc),
+    box(0.4, 0.7, -2.7, 1.2, 0.12, 1.0, 0xa07c50), box(1.45, 0.48, -2.7, 1.1, 0.1, 0.6, 0xb08c5c, { rz: -0.42 }),
+    cyl(0.0, 0.45, -3.0, 0.08, 0.45, 0x7a5638), cyl(0.8, 0.45, -3.0, 0.08, 0.45, 0x7a5638), cyl(0.0, 0.45, -2.4, 0.08, 0.45, 0x7a5638), cyl(0.8, 0.45, -2.4, 0.08, 0.45, 0x7a5638),
+    ...tufts(0x6aa850, [[-3.6, -0.4], [3.6, 0.2], [-1.2, 3.6], [1.6, 3.7], [-0.6, -1.2]]),
     ...fence(4.6, "box", 0.07, 0.8, 0xf6f2e8, 0xf6f2e8, [0.35, 0.62], 0.75),
+    ...infoSign(1.8, 0x8cc26a),
   ];
 }
 

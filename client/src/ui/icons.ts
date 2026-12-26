@@ -83,6 +83,14 @@ const SPECIES: Record<string, Look> = {
   rabbit: { base: "#e9e3d9", ears: "long", ear: "#f0b8c4", belly: "#fff" },
   goat: { base: "#e8e2d4", ears: "point", ear: "#c8bda4", belly: "#fbf7ee", horns: true },
   alpaca: { base: "#d9b88a", ears: "long", ear: "#d9b88a", belly: "#f3e3c6" },
+  tiger: { base: "#e8842c", ears: "round", ear: "#3a2618", belly: "#f8ecd4", stripes: true },
+  panda: { base: "#f6f4ee", ears: "round", ear: "#2a262c", mask: "#dcd8d2" },
+  hippo: { base: "#8c7a86", ears: "round", belly: "#c49aa0", mask: "#a88c96" },
+  rhino: { base: "#8e8e88", ears: "point", horns: true, belly: "#a8a8a2" },
+  camel: { base: "#cfa468", ears: "point", ear: "#bc9258", belly: "#e0bc84" },
+  arcticfox: { base: "#f2f4f6", ears: "point", ear: "#cfd8e0", belly: "#fff" },
+  deer: { base: "#a86c3c", ears: "long", ear: "#a86c3c", belly: "#e8d4ac", horns: true },
+  tortoise: { base: "#8a9a54", ears: "none", belly: "#c8b878" },
 };
 
 function animal(species: string): string {

@@ -23,7 +23,7 @@ import {
   type ZooState,
   TIERPARK_KIND,
 } from "../../../shared/src/index.ts";
-import { ANIMAL_ANIM_POSES, animalGeometry, animalPoseGeometry, buildJeepGeometry, coatTint, patternColor, type AnimalAnimPose } from "./zooModels.ts";
+import { ANIMAL_ANIM_POSES, animalGeometry, animalPatternGeometry, animalPoseGeometry, buildJeepGeometry, coatTint, patternColor, type AnimalAnimPose } from "./zooModels.ts";
 import { buildPersonModels, compose } from "./models.ts";
 import { rangerFigureParts, type RangerPose } from "./staffFigure.ts";
 import { externalPeopleReady, externalPersonGeometry, externalPersonPoseKeys, personVariantIndex, walkCycleDistance } from "./externalModels.ts";
@@ -75,6 +75,17 @@ const OUTSIDE_GRASS: Record<DecorType, { colors: number[]; height: [number, numb
   polar: { colors: [0xc0b894, 0xd0c8a8], height: [0.25, 0.4], density: 0.25 },
   wiese: { colors: [0x6cb84a, 0x7cc858, 0x88cc60], height: [0.3, 0.5], density: 1 },
 };
+
+/** Gleiche Form bis auf kaum sichtbare Abweichungen (unter 4 cm). */
+function sameShape(a: THREE.BufferGeometry, b: THREE.BufferGeometry): boolean {
+  const p = a.getAttribute("position");
+  const q = b.getAttribute("position");
+  if (p.count !== q.count) return false;
+  for (let i = 0; i < p.count; i += 1) {
+    if (Math.abs(p.getX(i) - q.getX(i)) + Math.abs(p.getY(i) - q.getY(i)) + Math.abs(p.getZ(i) - q.getZ(i)) > 0.04) return false;
+  }
+  return true;
+}
 
 export class ZooLayer {
   private readonly batch: THREE.BatchedMesh;
@@ -159,23 +170,34 @@ export class ZooLayer {
       }
     }
     // 0.165: Dedicated unmistakable Park Ranger (wide-brimmed safari hat, khaki/olive uniform, backpack, feed bucket & clipboard).
-    for (const pose of ["idle", "walkL", "walkR", "tend"] as RangerPose[]) {
+    for (const pose of ["idle", "walkL", "walkR", "stepL", "stepR", "tend", "tend2"] as RangerPose[]) {
       entries.push([`ranger:${pose}`, compose(rangerFigureParts(pose))]);
     }
     for (const species of SPECIES) {
-      const geo = animalGeometry(species.id);
-      entries.push([species.id + ":pattern", geo.pattern]);
       for (const pose of ANIMAL_ANIM_POSES) {
         entries.push([species.id + ":body:" + pose, animalPoseGeometry(species.id, pose)]);
+        entries.push([species.id + ":pattern:" + pose, animalPatternGeometry(species.id, pose)]);
       }
     }
+    // Viele Muster sehen in mehreren Posen gleich aus: nur einmal hochladen und den Schlüssel umlenken.
+    const aliases: [string, string][] = [];
+    const patterns: [string, THREE.BufferGeometry][] = [];
+    const unique = entries.filter(([key, geometry]) => {
+      if (!key.includes(":pattern:")) return true;
+      const species = key.slice(0, key.indexOf(":") + 1);
+      const same = patterns.find(([other, g]) => other.startsWith(species) && sameShape(g, geometry));
+      if (same) aliases.push([key, same[0]]);
+      else patterns.push([key, geometry]);
+      return !same;
+    });
     let vertices = 0;
     let indices = 0;
-    for (const [, geometry] of entries) {
+    for (const [, geometry] of unique) {
       vertices += geometry.getAttribute("position").count;
       indices += geometry.getIndex()?.count ?? geometry.getAttribute("position").count;
     }
-    const instances = SPECIES_CAP * 2 * 6 + LOD_CAP + JEEP_CAP + VISITOR_CAP * 2 + 64;
+    // Jede Pose ist eine eigene Geometrie mit eigenem Instanz-Vorrat (Körper und Muster).
+    const instances = SPECIES_CAP * 2 * ANIMAL_ANIM_POSES.length + LOD_CAP + JEEP_CAP + VISITOR_CAP * 2 + 64;
     this.batch = new THREE.BatchedMesh(instances, vertices, indices, this.material);
     this.batch.sortObjects = false;
     this.batch.perObjectFrustumCulled = true;
@@ -183,7 +205,8 @@ export class ZooLayer {
     this.batch.castShadow = false;
     this.batch.receiveShadow = false;
     this.batch.visible = false;
-    for (const [key, geometry] of entries) this.geo.set(key, this.batch.addGeometry(geometry));
+    for (const [key, geometry] of unique) this.geo.set(key, this.batch.addGeometry(geometry));
+    for (const [key, original] of aliases) this.geo.set(key, this.geo.get(original)!);
     scene.add(this.batch);
   }
 
@@ -413,7 +436,7 @@ export class ZooLayer {
         }
         const wx = site.x + pose.x;
         const wz = site.z + pose.z;
-        const wy = site.y + 0.25 + pose.y + reactY;
+        const wy = site.y + 0.25 + (pose.action === "sleep" ? 0 : pose.y) + reactY;
         const dx = wx - this.camera.x;
         const dy = wy - this.camera.y;
         const dz = wz - this.camera.z;
@@ -429,18 +452,23 @@ export class ZooLayer {
         }
         // 0.137: pitch (eating / drinking) tilts along the animal's own axis.
         this.dummy.rotation.order = "YXZ";
-        this.dummy.rotation.set(pose.pitch ?? 0, pose.heading + spin, pose.roll);
+        // Fressen und Schlafen stecken in den Modell-Posen, dort nicht zusätzlich kippen.
+        this.dummy.rotation.set(pose.action ? 0 : (pose.pitch ?? 0), pose.heading + spin, pose.action === "sleep" ? 0 : pose.roll);
         const breath = pose.breath ?? 1;
         this.dummy.scale.set(scale * (2 - squash) * (2 - breath * 0.5 - 0.5), scale * squash * breath, scale * (2 - squash));
         let animPose: AnimalAnimPose;
-        if (animal.id === this.holdId || (pose.moving ?? 0) < 0.22) {
-          animPose = Math.sin(time * 1.25 + animal.id * 2.17) > 0.32 ? "idle1" : "idle0";
+        if (pose.action === "sleep") {
+          animPose = Math.sin(time * 1.7 + animal.id) > 0 ? "sleep1" : "sleep0";
+        } else if (pose.action === "eat") {
+          animPose = (["eat0", "eat1", "eat2", "eat1"] as const)[Math.floor(time * 3.5 + animal.id) % 4]!;
+        } else if (animal.id === this.holdId || (pose.moving ?? 0) < 0.22) {
+          animPose = (["idle0", "idle1", "idle0", "idle2"] as const)[Math.floor(time * 0.7 + animal.id * 2.17) % 4]!;
         } else {
-          const step = ((Math.floor(((pose.gaitPhase ?? time * 5) * 2) / Math.PI) % 4) + 4) % 4;
-          animPose = (["walk0", "walk1", "walk2", "walk1"] as const)[step]!;
+          const step = ((Math.floor(((pose.gaitPhase ?? time * 5) * 3) / Math.PI) % 6) + 6) % 6;
+          animPose = `walk${step}` as AnimalAnimPose;
         }
         this.place(animal.species + ":body:" + animPose, coatTint(animal.genes.hue, this.color));
-        this.place(animal.species + ":pattern", patternColor(info.color, geo.model, animal.genes.hue, animal.genes.pattern, this.color));
+        this.place(animal.species + ":pattern:" + animPose, patternColor(info.color, geo.model, animal.genes.hue, animal.genes.pattern, this.color));
       }
       if (site.keeper && !this.fenceCrowd && people < VISITOR_CAP) {
         // 0.167: Ranger patrols outside on park paths ~70% of the time and only enters the habitat
@@ -479,12 +507,10 @@ export class ZooLayer {
         this.dummy.rotation.set(pitch, heading, roll);
         this.dummy.scale.setScalar(0.96);
         const pose: RangerPose = walking
-          ? (stride % 1) < 0.5
-            ? "walkL"
-            : "walkR"
+          ? (["walkL", "stepL", "idle", "walkR", "stepR", "idle"] as const)[Math.floor((stride % 1) * 6) % 6]!
           : inspecting
             ? "idle"
-            : "tend";
+            : Math.sin(localT * 6) > 0 ? "tend2" : "tend";
         this.place(`ranger:${pose}`, this.color.setHex(0xffffff));
         }
         people += 1;

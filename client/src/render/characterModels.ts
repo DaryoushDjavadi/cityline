@@ -30,6 +30,8 @@ interface Body {
   top: "tee" | "jacket" | "hoodie" | "dress" | "stripes" | "hivis" | "overalls" | "plaid";
   legs: "long" | "shorts" | "skirt";
   hat?: "cap" | "beanie" | "sunhat" | "helmet";
+  /** Werkzeug, das nur in den Arbeits-Posen in der Hand liegt. */
+  tool?: "hammer" | "hoe";
   extra?: ("backpack" | "glasses" | "beard" | "bag" | "toolbelt" | "headphones")[];
 }
 
@@ -50,16 +52,16 @@ const CIVILIANS: Body[] = [
 
 const WORKERS: Record<"builder" | "lumber" | "farmer", Body[]> = {
   builder: [
-    { wide: 1.1, size: 1, hair: "short", top: "hivis", legs: "long", hat: "helmet", extra: ["toolbelt", "beard"] },
-    { wide: 0.96, size: 0.98, hair: "pony", top: "hivis", legs: "long", hat: "helmet", extra: ["toolbelt"] },
+    { wide: 1.1, size: 1, hair: "short", top: "hivis", legs: "long", hat: "helmet", tool: "hammer", extra: ["toolbelt", "beard"] },
+    { wide: 0.96, size: 0.98, hair: "pony", top: "hivis", legs: "long", hat: "helmet", tool: "hammer", extra: ["toolbelt"] },
   ],
   lumber: [
     { wide: 1.2, size: 1.04, hair: "short", top: "plaid", legs: "long", hat: "beanie", extra: ["beard", "toolbelt"] },
     { wide: 1.02, size: 1, hair: "bun", top: "plaid", legs: "long", hat: "beanie" },
   ],
   farmer: [
-    { wide: 1.08, size: 1, hair: "short", top: "overalls", legs: "long", hat: "sunhat", extra: ["beard"] },
-    { wide: 0.96, size: 0.97, hair: "long", top: "overalls", legs: "long", hat: "sunhat" },
+    { wide: 1.08, size: 1, hair: "short", top: "overalls", legs: "long", hat: "sunhat", tool: "hoe", extra: ["beard"] },
+    { wide: 0.96, size: 0.97, hair: "long", top: "overalls", legs: "long", hat: "sunhat", tool: "hoe" },
   ],
 };
 
@@ -87,7 +89,7 @@ function palette(seed: number, override: Partial<Palette> = {}): Palette {
   return { skin: pick(SKINS), hair: pick(HAIRS), top: pick(TOPS), top2: pick(TOPS), pants: pick(BOTTOMS), shoes: pick(SHOE_COLORS), hat: pick(TOPS), ...override };
 }
 
-const CIVILIAN_LOOKS: Look[] = Array.from({ length: 40 }, (_, i) => ({ body: CIVILIANS[i % CIVILIANS.length]!, palette: palette(i + 11) }));
+const CIVILIAN_LOOKS: Look[] = Array.from({ length: 24 }, (_, i) => ({ body: CIVILIANS[i % CIVILIANS.length]!, palette: palette(i + 11) }));
 export const CHARACTER_LOOK_COUNT = CIVILIAN_LOOKS.length;
 
 function worker(kind: keyof typeof WORKERS, i: number, override: Partial<Palette>): Look {
@@ -107,6 +109,9 @@ const ROLE_CHARACTERS: Record<RoleLookKey, Look> = {
   farmer2: worker("farmer", 2, { top: 0xd46a44, pants: 0x32527a, hat: 0xd9b56a, top2: 0x2a332e }),
 };
 
+/** Zusätzliche Posen nur für Arbeiter: ausholen, zuschlagen, zurück. */
+export const WORK_POSE_KEYS = ["work0", "work1", "work2", "work3"] as const;
+
 // ------------------------------------------------------------------ Posen
 
 interface Limb {
@@ -123,6 +128,7 @@ interface Pose {
   arms: [Limb, Limb];
   lean: number;
   lift: number;
+  work?: boolean;
 }
 
 function poseFor(key: string): Pose {
@@ -136,6 +142,13 @@ function poseFor(key: string): Pose {
     const leg = (p: number): Limb => ({ a: Math.sin(t + p) * (run ? 0.85 : 0.46), bend: (run ? 0.35 : 0.06) + Math.max(0, Math.cos(t + p)) * (run ? 1.25 : 0.7) });
     const arm = (p: number): Limb => ({ a: -Math.sin(t + p) * (run ? 0.9 : 0.42), bend: run ? 1.45 : 0.3, out: 0.08 });
     return { legs: [leg(0), leg(Math.PI)], arms: [arm(0), arm(Math.PI)], lean: run ? 0.2 : 0.04, lift: run ? Math.abs(Math.sin(t)) * 0.07 : 0 };
+  }
+  if (name === "work") {
+    const swing = [1, 0.55, 0, 0.45][i]!;
+    const arm: Limb = { a: 0.55 + swing * 1.75, bend: 0.25 + swing * 0.75, out: -0.06 };
+    const front: Limb = { a: 0.32, bend: 0.35 };
+    const back: Limb = { a: -0.22, bend: 0.25 };
+    return { legs: [front, back], arms: [arm, arm], lean: 0.34 - swing * 0.3, lift: 0, work: true };
   }
   if (name === "sit") {
     const leg: Limb = { a: 1.52, bend: 1.5 };
@@ -253,6 +266,13 @@ function figure(body: Body, pose: Pose): Part[] {
     parts.push(orb(top[0], top[1], top[2], 0.064 * w, TOP));
     parts.push(limb(top, elbow, 0.055 * w, 0.044 * w, TOP), orb(elbow[0], elbow[1], elbow[2], 0.043 * w, short ? SKIN : TOP));
     parts.push(limb(elbow, hand, 0.041 * w, 0.033 * w, short ? SKIN : TOP), orb(hand[0], hand[1], hand[2], 0.047, SKIN));
+    if (side === 1 && pose.work && body.tool) {
+      const hoe = body.tool === "hoe";
+      const along = l.a + l.bend + 0.7;
+      const tip: V = [hand[0] - 0.05, hand[1] - Math.cos(along) * (hoe ? 0.62 : 0.2), hand[2] + Math.sin(along) * (hoe ? 0.62 : 0.2)];
+      parts.push(limb([hand[0] - 0.05, hand[1], hand[2]], tip, 0.018, 0.018, 0x8a5a32));
+      parts.push(box(tip[0], tip[1], tip[2], hoe ? 0.14 : 0.13, hoe ? 0.035 : 0.06, hoe ? 0.09 : 0.06, 0x8e969c, { rx: -along }));
+    }
     if (side === 1 && has("bag")) parts.push(box(hand[0] + 0.03, hand[1] - 0.11, hand[2], 0.07, 0.15, 0.17, HAT), box(hand[0] + 0.02, hand[1] - 0.01, hand[2], 0.02, 0.07, 0.07, 0x3a2e26));
   }
 
@@ -388,16 +408,16 @@ function paint(t: Template, colors: Palette): THREE.BufferGeometry {
 export function buildCharacterLooks(): Map<string, THREE.BufferGeometry> {
   const out = new Map<string, THREE.BufferGeometry>();
   const cache = new Map<Body, Map<string, Template>>();
-  const add = (look: Look, suffix: string) => {
+  const add = (look: Look, suffix: string, keys: readonly string[] = VISITOR_POSE_KEYS) => {
     let poses = cache.get(look.body);
     if (!poses) cache.set(look.body, (poses = new Map()));
-    for (const key of VISITOR_POSE_KEYS) {
+    for (const key of keys) {
       let t = poses.get(key);
       if (!t) poses.set(key, (t = template(look.body, key)));
       out.set(`${key}:${suffix}`, paint(t, look.palette));
     }
   };
   CIVILIAN_LOOKS.forEach((look, index) => add(look, String(index)));
-  for (const [role, look] of Object.entries(ROLE_CHARACTERS)) add(look, `role:${role}`);
+  for (const [role, look] of Object.entries(ROLE_CHARACTERS)) add(look, `role:${role}`, [...VISITOR_POSE_KEYS, ...WORK_POSE_KEYS]);
   return out;
 }
