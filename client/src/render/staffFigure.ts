@@ -14,6 +14,8 @@ export interface StaffLook {
   skin?: number;
   hair?: number;
   belt?: number;
+  /** Frisur/Bart: ohne Angabe die bisherige Kurzhaarfrisur. */
+  style?: "short" | "long" | "bun" | "beard";
   /** Kopfbedeckung: Schirmmütze, Schutzhelm, Zylinder, breitkrempiger Ranger-Hut oder keine. */
   hat?: { kind: "cap" | "helmet" | "tophat" | "ranger"; color: number; band?: number } | null;
   /** Wenn true, werden Arme weggelassen (Figur hängt eigene animierte Arm-Gruppen an). */
@@ -98,11 +100,27 @@ export function staffFigureParts(look: StaffLook): Part[] {
       box(0, 1.565, 0, 0.028, 0.036, 0.20, look.hat.color),
     );
   }
+  // Details: Kragen, Brusttasche, Brauen, Stiefelsohlen
+  parts.push(
+    box(-0.04, 1.262, 0.082, 0.06, 0.03, 0.02, 0xf4f0e4, { rz: -0.35 }),
+    box(0.04, 1.262, 0.082, 0.06, 0.03, 0.02, 0xf4f0e4, { rz: 0.35 }),
+    box(-0.07, 1.13, 0.086, 0.07, 0.012, 0.012, belt),
+    box(-0.042, 1.466, 0.106, 0.038, 0.01, 0.012, hair),
+    box(0.042, 1.466, 0.106, 0.038, 0.01, 0.012, hair),
+  );
+  if (!look.skipLegs) parts.push(box(-0.075, 0.008, 0.035, 0.115, 0.018, 0.225, 0x17120f), box(0.075, 0.008, 0.035, 0.115, 0.018, 0.225, 0x17120f));
+  if (look.style === "long") {
+    parts.push(box(0, 1.37, -0.095, 0.2, 0.17, 0.06, hair), box(-0.11, 1.38, -0.025, 0.035, 0.15, 0.085, hair), box(0.11, 1.38, -0.025, 0.035, 0.15, 0.085, hair));
+  } else if (look.style === "bun") {
+    parts.push(ball(0, 1.43, -0.145, 0.06, hair));
+  } else if (look.style === "beard") {
+    parts.push(ball(0, 1.36, 0.052, 0.075, hair, 0.05), box(0, 1.385, 0.114, 0.066, 0.016, 0.016, hair));
+  }
   if (look.extra) parts.push(...look.extra);
   return parts;
 }
 
-export type RangerPose = "idle" | "walkL" | "walkR" | "tend";
+export type RangerPose = "idle" | "walkL" | "walkR" | "stepL" | "stepR" | "tend" | "tend2";
 
 /**
  * 0.165 / 0.171: Schlanker Gehege-Ranger passend zur Besuchergröße — Khaki-Uniformhemd mit Weste &
@@ -118,10 +136,12 @@ export function rangerFigureParts(pose: RangerPose = "idle"): Part[] {
   const hatColor = 0x8e6b40;
   const hair = 0x4a3426;
 
-  const stride = pose === "walkL" ? 1 : pose === "walkR" ? -1 : 0;
+  const stride = pose === "walkL" ? 1 : pose === "walkR" ? -1 : pose === "stepL" ? 0.55 : pose === "stepR" ? -0.55 : 0;
   const legSwing = stride * 0.46;
   const footZ = stride * 0.17;
-  const tend = pose === "tend";
+  const tend = pose === "tend" || pose === "tend2";
+  // tend2: Arme ein Stück höher, für die Bewegung beim Füttern.
+  const raise = pose === "tend2" ? 0.07 : 0;
 
   const parts: Part[] = [
     box(-0.075, 0.04, 0.03 + footZ, 0.11, 0.08, 0.22, boots),
@@ -166,15 +186,15 @@ export function rangerFigureParts(pose: RangerPose = "idle"): Part[] {
     box(0, 1.545, 0.142, 0.046, 0.046, 0.016, 0xf4cc44),
   ];
 
-  const rArmRx = tend ? -0.9 : -legSwing * 0.65;
+  const rArmRx = tend ? -0.9 - raise * 4 : -legSwing * 0.65;
   const lArmRx = tend ? -0.52 : legSwing * 0.65;
   parts.push(
     cyl(0.185, 1.02, tend ? 0.09 : 0, 0.043, 0.41, shirt, { rx: rArmRx }),
     cyl(-0.185, 1.02, tend ? 0.06 : 0, 0.043, 0.41, shirt, { rx: lArmRx }),
-    ball(0.185, tend ? 0.89 : 0.79, tend ? 0.22 : -footZ * 0.35, 0.042, skin),
+    ball(0.185, tend ? 0.89 + raise : 0.79, tend ? 0.22 : -footZ * 0.35, 0.042, skin),
     ball(-0.185, tend ? 0.89 : 0.79, tend ? 0.16 : footZ * 0.35, 0.042, skin),
-    cyl(0.21, tend ? 0.78 : 0.66, tend ? 0.26 : -footZ * 0.35 + 0.03, 0.082, 0.18, 0x9aa6b2, { rx: tend ? 0.5 : 0 }),
-    cyl(0.21, tend ? 0.84 : 0.74, tend ? 0.29 : -footZ * 0.35 + 0.03, 0.072, 0.045, 0xe8c454, { rx: tend ? 0.5 : 0 }),
+    cyl(0.21, tend ? 0.78 + raise : 0.66, tend ? 0.26 : -footZ * 0.35 + 0.03, 0.082, 0.18, 0x9aa6b2, { rx: tend ? 0.5 : 0 }),
+    cyl(0.21, tend ? 0.84 + raise : 0.74, tend ? 0.29 : -footZ * 0.35 + 0.03, 0.072, 0.045, 0xe8c454, { rx: tend ? 0.5 : 0 }),
     box(-0.20, tend ? 0.92 : 0.81, tend ? 0.2 : footZ * 0.35 + 0.07, 0.028, 0.16, 0.13, 0x8a5a32, { rx: -0.45, ry: 0.25 }),
     box(-0.19, tend ? 0.93 : 0.82, tend ? 0.21 : footZ * 0.35 + 0.08, 0.012, 0.13, 0.1, 0xf6f0dc, { rx: -0.45, ry: 0.25 }),
   );
@@ -246,6 +266,11 @@ export interface ArticulatedStaffRig {
   rightArm: THREE.Group;
 }
 
+const STAFF_SKINS = [0xe9cfa6, 0xf2ceb2, 0xd8a882, 0xb98058, 0x8d5a3b, 0x6a432c];
+const STAFF_HAIRS = [0x4a3426, 0x1a1512, 0x7c4728, 0xdfb563, 0xb5651d, 0x8e8a84];
+const STAFF_STYLES = ["short", "long", "bun", "beard"] as const;
+let staffCounter = 0;
+
 export type StaffAnimMode = "idle" | "walk" | "tend" | "sweep" | "wrench" | "alert";
 
 /**
@@ -257,7 +282,15 @@ export function buildArticulatedStaffRig(
   material: THREE.Material,
   opts?: { castShadow?: boolean; leftHandParts?: Part[]; rightHandParts?: Part[] },
 ): ArticulatedStaffRig {
-  const skin = look.skin ?? 0xe9cfa6;
+  // Jede neue Arbeitskraft bekommt eigene Haut, Haare und Frisur.
+  const who = staffCounter++;
+  look = {
+    ...look,
+    skin: look.skin ?? STAFF_SKINS[who % STAFF_SKINS.length]!,
+    hair: look.hair ?? STAFF_HAIRS[(who * 3 + 1) % STAFF_HAIRS.length]!,
+    style: look.style ?? STAFF_STYLES[(who * 5 + 2) % STAFF_STYLES.length]!,
+  };
+  const skin = look.skin!;
   const shoes = look.shoes ?? 0x2c2420;
   const cast = !!opts?.castShadow;
 
@@ -316,9 +349,7 @@ export function buildArticulatedRangerRig(material: THREE.Material, castShadow =
       trousers: olive,
       shirt,
       shoes: boots,
-      skin: 0xe6c89e,
       belt: 0x3a281a,
-      hair: 0x4a3426,
       hat: { kind: "ranger", color: 0x8e6b40, band: 0x3b2a1c },
       extra: [
         box(-0.155, 0.8, 0.015, 0.06, 0.09, 0.085, 0x5c3e26),
@@ -362,7 +393,6 @@ export function buildArticulatedPoliceRig(material: THREE.Material, castShadow =
       shirt: navy,
       shoes: 0x18181c,
       belt: 0x1e1d22,
-      skin: 0xe9cfa6,
       hat: { kind: "cap", color: navy },
       extra: [
         box(0, 1.19, 0.088, 0.095, 0.11, 0.018, lightShirt),

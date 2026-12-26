@@ -1,4 +1,5 @@
 import { applyTerrainBrush } from "./terraforming.ts";
+import { skiLiftPlacementBlockReason } from "./ski.ts";
 import { chooseEvent, landmarkBlock, populationOf, RANKS, rankFor } from "./progress.ts";
 import { buildingInfo, readBudget, refundForLevel, serviceInfo, woodRefundForLevel, woodRefundForService } from "./catalog.ts";
 import {
@@ -525,6 +526,23 @@ export function placeBlockReason(
   if (landmark) return landmark;
   const park = extra?.kind !== undefined ? tierparkBlock(city, extra.kind) : null;
   if (park) return park;
+  if (
+    extra?.kind === ServiceKind.SkiLift ||
+    extra?.kind === ServiceKind.SkiLodge ||
+    extra?.kind === ServiceKind.SkiRental ||
+    extra?.kind === ServiceKind.SnowCannon ||
+    extra?.kind === ServiceKind.FunparkKicker ||
+    extra?.kind === ServiceKind.FunparkRail ||
+    extra?.kind === ServiceKind.FunparkBox ||
+    extra?.kind === ServiceKind.FunparkPipe
+  ) {
+    if (city.levels[index] > 0 || city.zones[index] !== Zone.None) return "Feld ist belegt.";
+    if (extra.kind === ServiceKind.SkiLift) {
+      const liftErr = skiLiftPlacementBlockReason(city, index);
+      if (liftErr) return liftErr;
+    }
+    return "Hier geht das Gebäude nicht.";
+  }
   if (!orthogonalRoad(city, index)) return "Öffentliche Gebäude brauchen eine Straße direkt daneben (orthogonal).";
   return "Hier geht das Gebäude nicht.";
 }
@@ -644,7 +662,7 @@ export function canPlace(
   if (extra?.kind !== undefined && isRail(city, index) && railBlockedService(extra.kind)) return false;
   if (extra?.kind !== undefined && landmarkBlock(city, extra.kind)) return false;
   if (extra?.kind !== undefined && tierparkBlock(city, extra.kind)) return false;
-  // 0.207: Ski resort buildings, snow cannons and Funpark obstacles can be built freely on snowy slopes without an adjacent road.
+  // 0.207 / 0.209: Ski resort buildings, snow cannons and Funpark obstacles need no road; Sessellift requires a real mountain.
   if (
     extra?.kind === ServiceKind.SkiLift ||
     extra?.kind === ServiceKind.SkiLodge ||
@@ -655,7 +673,11 @@ export function canPlace(
     extra?.kind === ServiceKind.FunparkBox ||
     extra?.kind === ServiceKind.FunparkPipe
   ) {
-    return city.levels[index] === 0 && city.zones[index] === Zone.None;
+    if (city.levels[index] !== 0 || city.zones[index] !== Zone.None) return false;
+    if (extra.kind === ServiceKind.SkiLift) {
+      return skiLiftPlacementBlockReason(city, index) === null;
+    }
+    return true;
   }
   return orthogonalRoad(city, index);
 }
@@ -1122,7 +1144,17 @@ export function applyCommand(city: CityState, command: Command): ApplyResult {
   if (command.type === "service") {
     const index = command.kind === ServiceKind.Harbor ? resolveHarborCell(city, command.index) : command.index;
     if (!canPlace(city, index, "service", { kind: command.kind })) {
-      return { ok: false, reason: "rejected", spent: 0, applied, rejected: [command.index] };
+      const liftBlocked =
+        command.kind === ServiceKind.SkiLift &&
+        !isWater(city, index) &&
+        !isBeach(city, index) &&
+        !isRoad(city, index) &&
+        city.services[index] === ServiceKind.None &&
+        city.levels[index] === 0 &&
+        city.zones[index] === Zone.None
+          ? skiLiftPlacementBlockReason(city, index)
+          : null;
+      return { ok: false, reason: liftBlocked ? "not_mountain" : "rejected", spent: 0, applied, rejected: [command.index] };
     }
     const woodNeed = serviceInfo(command.kind)?.woodCost ?? 0;
     if (woodNeed > 0 && (city.wood ?? 0) < woodNeed) {

@@ -43,11 +43,11 @@ export function isSkiEntryService(kind: number): boolean {
   return kind === ServiceKind.SkiLift || kind === ServiceKind.SkiLodge || kind === ServiceKind.SkiRental;
 }
 
-/** Biome-aware snow line elevation in world Y units. Raising terrain above this turns it snowy. */
+/** Biome-aware snow line elevation in world Y units. Only real high mountain elevations turn snowy. */
 export function snowLineForBiome(biome?: BiomeId): number {
-  if (biome === "alpine") return 2.15;
-  if (biome === "arid" || biome === "tropical") return 3.35;
-  return 2.65;
+  if (biome === "alpine") return 9.5;
+  if (biome === "arid" || biome === "tropical") return 12.5;
+  return 10.8;
 }
 
 export function isAboveSnowLine(city: CityState, worldY: number): boolean {
@@ -111,7 +111,7 @@ export function localSnowDepthAt(city: CityState, worldX: number, worldZ: number
   const y = worldY ?? sampleLiveTerrainHeight(city, worldX, worldZ);
   const base = citySnowDepth(city);
   const line = snowLineForBiome(city.gen?.biome);
-  const elevBonus = y >= line ? Math.min(24, (y - line) * 7.5) : -Math.min(55, (line - y) * 28);
+  const elevBonus = y >= line ? Math.min(24, (y - line) * 7.5) : -Math.min(100, (line - y) * 42);
 
   let cannonBoost = 0;
   const r2Max = SNOW_CANNON_RADIUS_WORLD * SNOW_CANNON_RADIUS_WORLD;
@@ -208,10 +208,42 @@ export interface SkiRunRoute {
  * Compute the chairlift line (valley station -> summit station) and marked piste corridor
  * for a placed SkiLift (or any ski building by finding the nearest SkiLift / uphill ridge).
  */
-export function computeSkiRunRoute(city: CityState, anchorCell: number): SkiRunRoute {
-  // If anchor isn't a SkiLift, prefer the nearest SkiLift if one exists
+/** Minimum vertical elevation gain (world units) between valley and summit for a valid chairlift. */
+export const SKI_LIFT_MIN_ELEVATION_GAIN = 3.8;
+
+/** Minimum summit elevation (world Y) required to build a chairlift on a real mountain. */
+export function skiLiftMinSummitY(city: CityState): number {
+  return Math.max(7.5, snowLineForBiome(city.gen?.biome) - 1.2);
+}
+
+/**
+ * Validate whether a Sessellift can be placed at `cell`.
+ * Requires a real mountain: sufficient summit height (near/above snowline) AND sufficient vertical slope/gain.
+ * Returns a concise German explanation if invalid, or null if allowed.
+ */
+export function skiLiftPlacementBlockReason(city: CityState, cell: number): string | null {
+  const route = computeSkiRunRoute(city, cell, true);
+  const summitY = route.summit.y;
+  const gain = route.summit.y - route.valley.y;
+  const minSummit = skiLiftMinSummitY(city);
+  const lowSummit = summitY < minSummit;
+  const flatSlope = gain < SKI_LIFT_MIN_ELEVATION_GAIN;
+  if (lowSummit && flatSlope) {
+    return "Sessellift nur an einem echten Berg — Gelände ist zu flach und zu niedrig (erst Berg aufschütten).";
+  }
+  if (lowSummit) {
+    return "Gipfel zu niedrig für einen Sessellift — erst einen höheren Berg formen.";
+  }
+  if (flatSlope) {
+    return "Zu wenig Höhenunterschied am Hang — Sessellift braucht Tal und Berggipfel.";
+  }
+  return null;
+}
+
+export function computeSkiRunRoute(city: CityState, anchorCell: number, directAnchor = false): SkiRunRoute {
+  // If anchor isn't a SkiLift, prefer the nearest SkiLift if one exists (unless probing directly for placement)
   let liftCell = anchorCell;
-  if (city.services[anchorCell] !== ServiceKind.SkiLift) {
+  if (!directAnchor && city.services[anchorCell] !== ServiceKind.SkiLift) {
     const { x: ax, y: ay } = cellCoords(city, anchorCell);
     let bestD2 = Infinity;
     for (let i = 0; i < city.services.length; i += 1) {

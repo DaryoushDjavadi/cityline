@@ -94,6 +94,7 @@ import type { PoliceIncidentStatus, WildAnimalState } from "../../../shared/src/
 import { LumberLayer } from "./lumberLayer.ts";
 import { TruckLayer } from "./truckLayer.ts";
 import { ConstructionVanLayer } from "./constructionVanLayer.ts";
+import { fleetKeyFor, fleetModels, loadFleet } from "./cityFleet.ts";
 import { computeSitePlacement, computeSiteWorkers } from "./constructionLayout.ts";
 import { WildlifeLayer } from "./wildlifeLayer.ts";
 import { BuildingAnimLayer } from "./buildingAnimLayer.ts";
@@ -270,6 +271,7 @@ interface Walker {
   members: string;
   label: string;
   kind: string;
+  model?: string;
   from: number;
   to: number;
   t: number;
@@ -507,6 +509,8 @@ export class CityRenderer {
   private walkSpot: { x: number; z: number } | null = null;
   private readonly carMeshes = new Map<string, THREE.InstancedMesh>();
   private readonly carSlots = new Map<string, number>();
+  /** Eigener Fuhrpark: je Modell feste Teile und einfärbbarer Lack als eigene InstancedMeshes. */
+  private readonly fleetMeshes = new Map<string, { parts: { mesh: THREE.InstancedMesh; tinted: boolean }[]; count: number; size: [number, number, number] }>();
   private readonly corners: THREE.InstancedMesh;
   private readonly cornerCurbs: THREE.InstancedMesh;
   /** Kenney City Kit (Roads) tiles; empty until loaded (procedural boxes are the fallback). */
@@ -1061,6 +1065,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     }
     // Kenney / Quaternius packs: swap in when baked (procedural stays until then).
     void this.installExternalModels();
+    void this.installFleet();
     void this.installRoadTiles();
     const treeMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0 });
     // Trees right in front of a close camera dissolve (screen-door dither, no sorting, no CPU cost).
@@ -1906,7 +1911,7 @@ gl_Position = projectionMatrix * mvPosition;`,
               ? modelForMine(city.skills[index])
             : city.zones[index] === Zone.Lumber
               ? modelForLumber(city.skills[index])
-            : modelForZone(city.zones[index], city.levels[index]);
+            : modelForZone(city.zones[index], city.levels[index], index);
         if (shape) {
           const powered = (city.utility[index] & (POWER_BIT | WATER_BIT)) === (POWER_BIT | WATER_BIT);
           const nightWarm = this.nightLit && (city.utility[index] & POWER_BIT) !== 0;
@@ -2523,7 +2528,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     } else if (spec.tool === "lumber") {
       modelKey = modelForLumber(0).key;
     } else if (spec.zone) {
-      modelKey = modelForZone(spec.zone as Parameters<typeof modelForZone>[0], spec.level ?? 1)?.key ?? null;
+      modelKey = modelForZone(spec.zone as Parameters<typeof modelForZone>[0], spec.level ?? 1, spec.cell)?.key ?? null;
     }
 
     if (modelKey && modelKey !== this.buildGhostKey) {
@@ -3163,6 +3168,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       walker.label = car.label;
       walker.surname = car.surname;
       walker.kind = car.kind;
+      walker.model = car.model;
       walker.color = car.color;
     }
   }
@@ -3527,11 +3533,13 @@ gl_Position = projectionMatrix * mvPosition;`,
 
   private paintCars(): void {
     for (const key of this.carSlots.keys()) this.carSlots.set(key, 0);
+    for (const entry of this.fleetMeshes.values()) entry.count = 0;
     let lights = 0;
     let cones = 0;
     for (const walker of this.walkers) {
       const bay = this.parking.bayPose(walker.id);
       if (bay) {
+        if (this.putFleet(walker, bay.x, bay.y + 0.12, bay.z, bay.rot)) continue;
         const parkedKind = this.carMeshes.has(walker.kind) ? walker.kind : "sedan";
         const parkedMesh = this.carMeshes.get(parkedKind);
         const parkedSlot = this.carSlots.get(parkedKind) ?? 0;
@@ -3552,23 +3560,29 @@ gl_Position = projectionMatrix * mvPosition;`,
       // A passing car must not swallow the walker's view (its dark roof fills the screen at eye height).
       if (this.walkSpot && Math.hypot(walker.x - this.walkSpot.x, walker.z - this.walkSpot.z) < 7) continue;
       const slot = this.carSlots.get(kind) ?? 0;
-      if (slot >= 80) continue;
-      this.put(mesh, slot, walker.x, y, walker.z, 1, 1, 1, rotY, walker.color);
-      this.carSlots.set(kind, slot + 1);
+      const fleetSize = this.fleetMeshes.get(fleetKeyFor(walker))?.size;
+      if (!this.putFleet(walker, walker.x, y, walker.z, rotY)) {
+        if (slot >= 80) continue;
+        this.put(mesh, slot, walker.x, y, walker.z, 1, 1, 1, rotY, walker.color);
+        this.carSlots.set(kind, slot + 1);
+      }
+      // Lichtpunkte passend zur Fahrzeuglänge setzen (Bus und Laster sind länger als PKW).
+      const nose = fleetSize ? fleetSize[2] / 2 - 0.1 : 1.95;
+      const tail = fleetSize ? fleetSize[2] / 2 - 0.15 : 1.88;
       if ((this.nightLit || this.lastNightAmt > 0.22) && lights + 3 < 320) {
         const fx = Math.sin(rotY);
         const fz = Math.cos(rotY);
         const rx = Math.cos(rotY) * 0.52;
         const rz = -Math.sin(rotY) * 0.52;
         // Warm-white headlights
-        this.put(this.headlights, lights, walker.x + fx * 1.95 + rx, y + 0.56, walker.z + fz * 1.95 + rz, 0.48, 0.28, 0.2, rotY, 0xfff7dc);
+        this.put(this.headlights, lights, walker.x + fx * nose + rx, y + 0.56, walker.z + fz * nose + rz, 0.48, 0.28, 0.2, rotY, 0xfff7dc);
         lights += 1;
-        this.put(this.headlights, lights, walker.x + fx * 1.95 - rx, y + 0.56, walker.z + fz * 1.95 - rz, 0.48, 0.28, 0.2, rotY, 0xfff7dc);
+        this.put(this.headlights, lights, walker.x + fx * nose - rx, y + 0.56, walker.z + fz * nose - rz, 0.48, 0.28, 0.2, rotY, 0xfff7dc);
         lights += 1;
         // Vivid red taillights
-        this.put(this.headlights, lights, walker.x - fx * 1.88 + rx, y + 0.55, walker.z - fz * 1.88 + rz, 0.44, 0.22, 0.18, rotY, 0xff2b20);
+        this.put(this.headlights, lights, walker.x - fx * tail + rx, y + 0.55, walker.z - fz * tail + rz, 0.44, 0.22, 0.18, rotY, 0xff2b20);
         lights += 1;
-        this.put(this.headlights, lights, walker.x - fx * 1.88 - rx, y + 0.55, walker.z - fz * 1.88 - rz, 0.44, 0.22, 0.18, rotY, 0xff2b20);
+        this.put(this.headlights, lights, walker.x - fx * tail - rx, y + 0.55, walker.z - fz * tail - rz, 0.44, 0.22, 0.18, rotY, 0xff2b20);
         lights += 1;
         if (cones < 80) {
           this.put(this.carCones, cones, walker.x + fx * 5.0, y + 0.13, walker.z + fz * 5.0, 4.2, 1, 7.2, rotY, 0xffe8b4);
@@ -3577,6 +3591,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       }
     }
     for (const [key, instances] of this.carMeshes) this.finish(instances, this.carSlots.get(key) ?? 0);
+    for (const entry of this.fleetMeshes.values()) for (const part of entry.parts) this.finish(part.mesh, entry.count);
     // 0.182: Headlights & red taillights already glow from dusk (lastNightAmt > 0.22), not only at full night.
     const carLampsOn = this.nightLit || this.lastNightAmt > 0.22;
     this.finish(this.headlights, carLampsOn ? lights : 0);
@@ -4660,13 +4675,14 @@ gl_Position = projectionMatrix * mvPosition;`,
       s.y -= s.speed * dt;
       s.x += Math.sin(swayT + s.phase) * 2.1 * dt;
       s.z += Math.cos(swayT * 0.8 + s.phase) * 1.4 * dt;
-      if (s.y < snowLine - 0.5) {
-        s.y = snowLine + 14 + Math.random() * 24;
+      const gh = city ? sampleLiveTerrainHeight(city, target.x + s.x, target.z + s.z) : 0;
+      if (s.y < Math.max(gh + 0.2, snowLine - 0.4)) {
+        s.y = Math.max(gh, snowLine) + 12 + Math.random() * 24;
         s.x = (Math.random() - 0.5) * 96;
         s.z = (Math.random() - 0.5) * 96;
       }
-      const gh = city ? sampleLiveTerrainHeight(city, target.x + s.x, target.z + s.z) : 0;
-      if (gh >= snowLine - 0.25 || s.y >= snowLine + 2.2) {
+      // 0.209: Snow falls ONLY over real high-elevation terrain above the snowline (never in lowlands).
+      if (gh >= snowLine - 0.35) {
         this.dummy.position.set(s.x, Math.max(gh + 0.3, s.y), s.z);
         this.dummy.rotation.set(swayT + s.phase, swayT * 0.7, 0);
         this.dummy.scale.setScalar(s.size);
@@ -5129,7 +5145,7 @@ gl_Position = projectionMatrix * mvPosition;`,
             ? modelForMine(city.skills[cell])
           : city.zones[cell] === Zone.Lumber
             ? modelForLumber(city.skills[cell])
-          : modelForZone(city.zones[cell], city.levels[cell]))
+          : modelForZone(city.zones[cell], city.levels[cell], cell))
         ?? cityServiceModel(city.services[cell]);
       const top = this.heightOf(cell) + (shape?.height ?? 4) + 3.2;
       const sprite = pool[slot];
@@ -6395,6 +6411,35 @@ uniform float uRoadDeckSplit;`)
     if (!this.isDryLandDecor(city, wx, wz)) return;
     this.put(mesh, slot, wx, cityGroundY(city, wx, wz), wz, s, s, s, (pick % 7) * 0.55, tint);
     this.rockSlots.set(key, slot + 1);
+  }
+
+  private async installFleet(): Promise<void> {
+    await loadFleet();
+    for (const model of fleetModels()) {
+      if (this.fleetMeshes.has(model.key)) continue;
+      const parts: { mesh: THREE.InstancedMesh; tinted: boolean }[] = [];
+      for (const [geometry, tinted] of [[model.body, false], [model.paint, true]] as const) {
+        if (!geometry) continue;
+        const instances = new THREE.InstancedMesh(geometry, model.material, 80);
+        instances.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(80 * 3), 3);
+        instances.count = 0;
+        instances.visible = false;
+        instances.frustumCulled = false;
+        instances.receiveShadow = true;
+        this.scene.add(instances);
+        parts.push({ mesh: instances, tinted });
+      }
+      this.fleetMeshes.set(model.key, { parts, count: 0, size: model.size });
+    }
+  }
+
+  /** Setzt ein Auto in den Fuhrpark; false, solange dessen Modell noch nicht geladen ist. */
+  private putFleet(walker: Walker, x: number, y: number, z: number, rotY: number): boolean {
+    const entry = this.fleetMeshes.get(fleetKeyFor(walker));
+    if (!entry || entry.count >= 80) return false;
+    for (const part of entry.parts) this.put(part.mesh, entry.count, x, y, z, 1, 1, 1, rotY, part.tinted ? walker.color : 0xffffff);
+    entry.count += 1;
+    return true;
   }
 
   /** After Kenney/Quaternius GLBs bake, replace InstancedMesh geometries and redraw the static layer. */

@@ -204,7 +204,7 @@ export class LumberLayer {
     if (this.extReady || !externalPeopleReady()) return;
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.65, metalness: 0.04 });
     const roleKeys: readonly RoleLookKey[] = ["lumber0", "lumber1", "lumber2"];
-    const poses = ["idle0", "walk0", "walk3"] as const;
+    const poses = ["idle0", "walk0", "walk1", "walk2", "walk3", "walk4", "walk5", "work0", "work1", "work2", "work3"] as const;
     let built = 0;
     for (const rk of roleKeys) {
       for (const pose of poses) {
@@ -519,7 +519,10 @@ export class LumberLayer {
       DUMMY.updateMatrix();
       if (this.extReady) {
         const rk = roleKeys[wSlot % roleKeys.length]!;
-        const pose = walkAmt > 0.1 ? ((Math.floor(time * 4.5 + w.phase) & 1) === 0 ? "walk0" : "walk3") : "idle0";
+        const working = chopPhase >= 0 || w.role === "sawyer";
+        const pose = walkAmt > 0.1
+          ? `walk${Math.floor(time * 7 + w.phase) % 6}`
+          : working ? `work${Math.floor(time * 5 + w.phase) % 4}` : "idle0";
         const key = `${rk}:${pose}`;
         const mesh = this.extMeshes.get(key) ?? this.extMeshes.get(`${rk}:idle0`);
         if (mesh) {

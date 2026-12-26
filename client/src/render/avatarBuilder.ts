@@ -13,7 +13,7 @@ import {
 } from "../ui/avatarConfig.ts";
 
 /** 0.202: Cache version bump so existing profiles immediately render the new expressive studio portraits. */
-export const PORTRAIT_CACHE_VERSION = "v3";
+export const PORTRAIT_CACHE_VERSION = "v4";
 
 function makeMat(color: number, roughness = 0.72, metalness = 0.03): THREE.MeshStandardMaterial {
   return new THREE.MeshStandardMaterial({
@@ -95,13 +95,33 @@ export function buildAvatarRig(config: AvatarConfig, options?: { portraitPose?: 
   const root = new THREE.Group();
 
   // Legs & shoes (y: 0..0.62)
+  const bare = config.shirtStyle === "dress" ? "skirt" : config.bottomStyle;
   for (const side of [-1, 1] as const) {
     const lx = side * 0.125;
-    addPart(root, new THREE.CylinderGeometry(0.088, 0.08, 0.48, 14), pantsMat, lx, 0.34, 0);
-    // Trouser cuff
-    addPart(root, new THREE.CylinderGeometry(0.085, 0.085, 0.045, 14), pantsMat, lx, 0.12, 0);
-    addPart(root, new THREE.BoxGeometry(0.15, 0.095, 0.24), shoeMat, lx, 0.06, 0.035);
-    addPart(root, new THREE.BoxGeometry(0.156, 0.025, 0.25), soleMat, lx, 0.015, 0.035);
+    if (bare === "shorts" || bare === "skirt") {
+      addPart(root, new THREE.CylinderGeometry(0.072, 0.064, 0.48, 14), skinMat, lx, 0.34, 0);
+      if (bare === "shorts") addPart(root, new THREE.CylinderGeometry(0.092, 0.09, 0.2, 14), pantsMat, lx, 0.5, 0);
+    } else {
+      addPart(root, new THREE.CylinderGeometry(0.088, 0.08, 0.48, 14), pantsMat, lx, 0.34, 0);
+      // Trouser cuff
+      addPart(root, new THREE.CylinderGeometry(0.085, 0.085, 0.045, 14), pantsMat, lx, 0.12, 0);
+      if (bare === "cargo") addPart(root, new THREE.BoxGeometry(0.05, 0.13, 0.11), pantsMat, lx + side * 0.09, 0.38, 0);
+    }
+    if (config.shoeStyle === "boots") {
+      addPart(root, new THREE.CylinderGeometry(0.092, 0.092, 0.15, 14), shoeMat, lx, 0.14, 0);
+      addPart(root, new THREE.BoxGeometry(0.168, 0.11, 0.26), shoeMat, lx, 0.065, 0.038);
+      addPart(root, new THREE.BoxGeometry(0.174, 0.03, 0.27), pantsMat, lx, 0.015, 0.038);
+    } else if (config.shoeStyle === "sandals") {
+      addPart(root, new THREE.BoxGeometry(0.13, 0.06, 0.21), skinMat, lx, 0.06, 0.035);
+      addPart(root, new THREE.BoxGeometry(0.15, 0.035, 0.24), shoeMat, lx, 0.018, 0.035);
+      addPart(root, new THREE.BoxGeometry(0.14, 0.018, 0.035), shoeMat, lx, 0.095, 0.06);
+    } else {
+      addPart(root, new THREE.BoxGeometry(0.15, 0.095, 0.24), shoeMat, lx, 0.06, 0.035);
+      addPart(root, new THREE.BoxGeometry(0.156, 0.025, 0.25), soleMat, lx, 0.015, 0.035);
+    }
+  }
+  if (bare === "skirt" && config.shirtStyle !== "dress") {
+    addPart(root, new THREE.CylinderGeometry(0.2, 0.29, 0.24, 18), pantsMat, 0, 0.54, 0, 0, 0, 0, 1, 1, 0.72);
   }
 
   // Pelvis / waistband + belt accent
@@ -154,6 +174,24 @@ export function buildAvatarRig(config: AvatarConfig, options?: { portraitPose?: 
       addPart(root, new THREE.SphereGeometry(0.013, 8, 8), goldMat, side * 0.08, 0.87, 0.146);
       addPart(root, new THREE.SphereGeometry(0.013, 8, 8), goldMat, side * 0.08, 0.78, 0.146);
     }
+  } else if (config.shirtStyle === "sweater") {
+    addPart(root, new THREE.CylinderGeometry(0.094, 0.11, 0.07, 16), shirtDarkMat, 0, 1.165, 0);
+    addPart(root, new THREE.BoxGeometry(0.452, 0.06, 0.262), shirtDarkMat, 0, 0.72, 0);
+    addPart(root, new THREE.BoxGeometry(0.448, 0.055, 0.258), creamMat, 0, 0.98, 0);
+  } else if (config.shirtStyle === "suit") {
+    addPart(root, new THREE.BoxGeometry(0.13, 0.3, 0.02), creamMat, 0, 1.0, 0.126);
+    addPart(root, new THREE.BoxGeometry(0.042, 0.25, 0.018), shirtDarkMat, 0, 0.99, 0.142);
+    for (const side of [-1, 1] as const) addPart(root, new THREE.BoxGeometry(0.07, 0.24, 0.028), shirtDarkMat, side * 0.085, 1.045, 0.134, 0, 0, side * -0.3);
+    for (const y of [0.84, 0.77]) addPart(root, new THREE.SphereGeometry(0.012, 8, 8), goldMat, 0, y, 0.132);
+  } else if (config.shirtStyle === "hivis") {
+    const vestMat = makeMat(0xf2b21c, 0.6);
+    const stripeMat = makeMat(0xe8eef0, 0.3, 0.3);
+    for (const side of [-1, 1] as const) addPart(root, new THREE.BoxGeometry(0.17, 0.42, 0.272), vestMat, side * 0.14, 0.91, 0);
+    for (const y of [0.8, 0.9]) for (const side of [-1, 1] as const) addPart(root, new THREE.BoxGeometry(0.174, 0.035, 0.278), stripeMat, side * 0.14, y, 0);
+  } else if (config.shirtStyle === "dress") {
+    addPart(root, new THREE.CylinderGeometry(0.205, 0.33, 0.4, 20), shirtMat, 0, 0.55, 0, 0, 0, 0, 1, 1, 0.72);
+    addPart(root, new THREE.CylinderGeometry(0.332, 0.336, 0.035, 20), creamMat, 0, 0.36, 0, 0, 0, 0, 1, 1, 0.72);
+    addPart(root, new THREE.BoxGeometry(0.452, 0.045, 0.262), shirtDarkMat, 0, 0.73, 0);
   } else if (config.shirtStyle === "overalls") {
     // Charming dungarees/overalls in pants color over shirt
     addPart(root, new THREE.TorusGeometry(0.095, 0.016, 10, 20), shirtDarkMat, 0, 1.148, 0.006, Math.PI * 0.5, 0, 0);
@@ -176,7 +214,9 @@ export function buildAvatarRig(config: AvatarConfig, options?: { portraitPose?: 
       config.shirtStyle === "tee" ||
       config.shirtStyle === "striped" ||
       config.shirtStyle === "polo" ||
-      config.shirtStyle === "overalls";
+      config.shirtStyle === "overalls" ||
+      config.shirtStyle === "hivis" ||
+      config.shirtStyle === "dress";
     addPart(root, new THREE.SphereGeometry(0.088, 14, 12), shirtMat, side * 0.255, 1.08, 0);
     if (isShortSleeve) {
       addPart(root, new THREE.CylinderGeometry(0.068, 0.064, 0.16, 12), shirtMat, ax, 1.01, 0, 0, 0, side * 0.08);
@@ -403,6 +443,36 @@ export function buildAvatarRig(config: AvatarConfig, options?: { portraitPose?: 
     }
   }
 
+  if (config.hairStyle === "long" || config.hairStyle === "braid") {
+    addPart(head, new THREE.SphereGeometry(0.22, 22, 16), hairMat, 0, 0.056, -0.022, 0, 0, 0, 1.02, 0.96, 1.0);
+    addPart(head, new THREE.SphereGeometry(0.115, 16, 12), hairMat, -0.055, 0.14, 0.1, 0.15, 0, 0.2, 1.1, 0.48, 0.8);
+    if (config.hairStyle === "long") {
+      addPart(head, new THREE.BoxGeometry(0.36, 0.34, 0.1), hairMat, 0, -0.13, -0.15);
+      for (const side of [-1, 1] as const) addPart(head, new THREE.CapsuleGeometry(0.055, 0.25, 8, 12), hairMat, side * 0.19, -0.09, -0.035, 0, 0, side * 0.05);
+    } else {
+      for (let i = 0; i < 5; i += 1) addPart(head, new THREE.SphereGeometry(0.068 - i * 0.007, 12, 10), i % 2 ? hairShadeMat : hairMat, (i % 2 ? 0.014 : -0.014), -0.03 - i * 0.082, -0.22 - i * 0.008);
+      addPart(head, new THREE.TorusGeometry(0.032, 0.014, 8, 14), shirtMat, 0, -0.42, -0.255, Math.PI * 0.5, 0, 0);
+    }
+  } else if (config.hairStyle === "afro" && ["cap", "beanie", "sunhat", "tophat", "crown"].includes(config.accessory)) {
+    // Unter Hüten nur das Haar an den Seiten, sonst verschwindet der Hut im Afro.
+    addPart(head, new THREE.SphereGeometry(0.215, 22, 16), hairMat, 0, 0.035, -0.03);
+    for (const side of [-1, 1] as const) addPart(head, new THREE.SphereGeometry(0.1, 12, 10), hairMat, side * 0.2, 0.02, -0.06);
+  } else if (config.hairStyle === "afro") {
+    addPart(head, new THREE.SphereGeometry(0.29, 22, 16), hairMat, 0, 0.11, -0.075, 0, 0, 0, 1.05, 0.95, 0.95);
+    for (let i = 0; i < 9; i += 1) {
+      const a = (i / 9) * Math.PI * 2;
+      addPart(head, new THREE.SphereGeometry(0.085, 10, 8), hairMat, Math.cos(a) * 0.22, 0.2 + Math.sin(a * 2) * 0.03, -0.075 + Math.sin(a) * 0.17);
+    }
+  } else if (config.hairStyle === "mohawk") {
+    addPart(head, new THREE.SphereGeometry(0.212, 22, 16), hairShadeMat, 0, 0.035, -0.02, 0, 0, 0, 0.99, 0.94, 0.98);
+    for (let i = 0; i < 6; i += 1) {
+      const a = -0.55 + i * 0.42;
+      addPart(head, new THREE.ConeGeometry(0.048, 0.16, 8), hairMat, 0, Math.cos(a) * 0.245, -Math.sin(a) * 0.22, -a, 0, 0);
+    }
+  } else if (config.hairStyle === "buzz") {
+    addPart(head, new THREE.SphereGeometry(0.213, 22, 16), hairShadeMat, 0, 0.038, -0.018, 0, 0, 0, 1.0, 0.95, 0.99);
+  }
+
   // Modular accessories
   if (config.accessory === "cap") {
     // Sporty baseball cap with curved visor, top button & gold park badge
@@ -461,9 +531,50 @@ export function buildAvatarRig(config: AvatarConfig, options?: { portraitPose?: 
     addPart(root, new THREE.TorusGeometry(0.115, 0.042, 12, 22), scarfMat, 0, 1.155, 0.008, Math.PI * 0.48, 0, 0);
     addPart(root, new THREE.BoxGeometry(0.092, 0.22, 0.046), scarfMat, 0.082, 1.03, 0.138, 0, 0, -0.14);
     addPart(root, new THREE.BoxGeometry(0.094, 0.028, 0.048), scarfStripeMat, 0.095, 0.96, 0.14, 0, 0, -0.14);
+  } else if (config.accessory === "headphones") {
+    const shell = makeMat(0x2a2e30, 0.4, 0.2);
+    addPart(head, new THREE.TorusGeometry(0.232, 0.017, 10, 24, Math.PI), shell, 0, 0.02, -0.02);
+    for (const side of [-1, 1] as const) {
+      addPart(head, new THREE.CylinderGeometry(0.072, 0.072, 0.055, 16), shell, side * 0.228, 0.0, -0.015, 0, 0, Math.PI * 0.5);
+      addPart(head, new THREE.CylinderGeometry(0.046, 0.046, 0.066, 14), shirtMat, side * 0.232, 0.0, -0.015, 0, 0, Math.PI * 0.5);
+    }
+  } else if (config.accessory === "backpack") {
+    const bag = makeMat(0x8a5a34, 0.8);
+    addPart(root, new THREE.BoxGeometry(0.32, 0.36, 0.15), bag, 0, 0.93, -0.2);
+    addPart(root, new THREE.BoxGeometry(0.24, 0.14, 0.05), shirtDarkMat, 0, 0.85, -0.29);
+    for (const side of [-1, 1] as const) addPart(root, new THREE.BoxGeometry(0.048, 0.42, 0.28), bag, side * 0.15, 0.97, 0);
+  } else if (config.accessory === "tophat") {
+    const felt = makeMat(0x25242a, 0.55);
+    addPart(head, new THREE.CylinderGeometry(0.28, 0.28, 0.025, 24), felt, 0, 0.165, -0.01);
+    addPart(head, new THREE.CylinderGeometry(0.175, 0.165, 0.27, 22), felt, 0, 0.31, -0.01);
+    addPart(head, new THREE.CylinderGeometry(0.17, 0.17, 0.05, 22), shirtMat, 0, 0.2, -0.01);
+  } else if (config.accessory === "crown") {
+    addPart(head, new THREE.CylinderGeometry(0.15, 0.14, 0.07, 18), goldMat, 0, 0.24, -0.01);
+    for (let i = 0; i < 6; i += 1) {
+      const a = (i / 6) * Math.PI * 2;
+      addPart(head, new THREE.ConeGeometry(0.036, 0.1, 6), goldMat, Math.sin(a) * 0.135, 0.32, -0.01 + Math.cos(a) * 0.135);
+    }
+    addPart(head, new THREE.SphereGeometry(0.022, 8, 8), makeMat(0xc0283a, 0.2), 0, 0.245, 0.142);
+  } else if (config.accessory === "flower") {
+    const petal = makeMat(0xf2a0b8, 0.6);
+    for (let i = 0; i < 5; i += 1) {
+      const a = (i / 5) * Math.PI * 2;
+      addPart(head, new THREE.SphereGeometry(0.034, 10, 8), petal, 0.19 + Math.cos(a) * 0.012, 0.13 + Math.sin(a) * 0.045, 0.07 + Math.cos(a) * 0.04);
+    }
+    addPart(head, new THREE.SphereGeometry(0.026, 10, 8), goldMat, 0.212, 0.13, 0.072);
   }
 
-  return root;
+  // Statur und Größe liegen auf einer inneren Gruppe: Aufrufer skalieren die äußere selbst.
+  const figure = new THREE.Group();
+  figure.add(...root.children);
+  if (!options?.portraitPose) {
+    const wide = config.build === "slim" ? 0.9 : config.build === "sturdy" ? 1.16 : 1;
+    const tall = config.height === "small" ? 0.92 : config.height === "tall" ? 1.07 : 1;
+    figure.scale.set(wide * tall, tall, wide * tall);
+  }
+  const outer = new THREE.Group();
+  outer.add(figure);
+  return outer;
 }
 
 function disposeObjectTree(obj: THREE.Object3D): void {

@@ -138,66 +138,108 @@ function buildPlaneExterior(kind: PlaneKind): ExteriorRig {
   const tire = 0x22252a;
 
   const parts: Part[] = [];
+  const along = { rx: Math.PI * 0.5 };
+  // Rumpfstück längs der Flugachse: Radius vorn (-Z) und hinten (+Z), Nase zeigt nach -Z.
+  const hull = (y: number, z: number, front: number, back: number, length: number, color: number): Part => ({
+    shape: "cyl", x: 0, y, z, sx: back, sy: length, sz: front, color, rx: Math.PI * 0.5,
+  });
+  const steel = 0xc7ced4;
+  const wheel = (x: number, y: number, z: number, r: number): Part[] => [
+    cyl(x, y, z, r, 0.18, tire, { rz: Math.PI * 0.5 }),
+    cyl(x, y, z, r * 0.5, 0.2, steel, { rz: Math.PI * 0.5 }),
+  ];
+  // Tragfläche mit farbigen Randbögen und abgesetzten Querrudern.
+  const wing = (y: number, z: number, span: number, chord: number, color: number, tipColor: number): Part[] => [
+    box(0, y, z, span, 0.11, chord, color),
+    box(0, y + 0.03, z - chord * 0.46, span - 0.1, 0.09, 0.14, tipColor),
+    box(-span / 2 - 0.14, y, z, 0.3, 0.1, chord * 0.82, tipColor),
+    box(span / 2 + 0.14, y, z, 0.3, 0.1, chord * 0.82, tipColor),
+    box(-span * 0.32, y, z + chord * 0.54, span * 0.3, 0.07, 0.18, steel),
+    box(span * 0.32, y, z + chord * 0.54, span * 0.3, 0.07, 0.18, steel),
+  ];
+  const tail = (z: number, color: number, stripe: number): Part[] => [
+    box(0, 0.3, z, 2.6, 0.09, 0.56, color),
+    box(0, 0.3, z + 0.34, 2.4, 0.07, 0.14, stripe),
+    box(0, 0.68, z + 0.02, 0.1, 0.7, 0.68, color),
+    box(0, 1.14, z + 0.18, 0.1, 0.34, 0.42, color),
+    box(0, 0.86, z + 0.04, 0.12, 0.18, 0.7, stripe),
+    { shape: "sphere", x: 0, y: 1.34, z: z + 0.2, sx: 0.07, sy: 0.07, sz: 0.07, color: 0xff453a },
+  ];
   if (kind === "sport") {
     parts.push(
-      box(0, 0.08, -0.35, 0.92, 0.86, 2.55, spec.secondary),
-      box(0, 0.16, -0.35, 0.96, 0.18, 2.58, spec.accent),
-      box(0, 0.06, -1.92, 0.78, 0.72, 0.72, spec.primary),
-      box(0, 0.14, 1.85, 0.58, 0.56, 2.1, spec.secondary),
-      box(0, 0.16, 1.85, 0.62, 0.14, 2.08, spec.primary),
-      box(0, 0.62, -0.42, 0.82, 0.48, 1.18, canopy),
-      box(0, 0.92, -0.45, 7.6, 0.14, 1.32, spec.primary),
-      box(0, 0.95, -0.45, 2.1, 0.12, 1.36, spec.secondary),
-      cyl(-1.35, 0.36, -0.45, 0.045, 1.38, dark, { rz: -0.62 }),
-      cyl(1.35, 0.36, -0.45, 0.045, 1.38, dark, { rz: 0.62 }),
-      box(0, 0.32, 2.8, 2.7, 0.1, 0.68, spec.primary),
-      box(0, 0.92, 2.72, 0.12, 1.15, 0.82, spec.primary),
-      box(0, 1.04, 2.72, 0.14, 0.24, 0.84, spec.secondary),
-      cyl(-0.55, -0.48, -0.65, 0.045, 0.62, dark, { rz: -0.25 }),
-      cyl(0.55, -0.48, -0.65, 0.045, 0.62, dark, { rz: 0.25 }),
-      cyl(-0.68, -0.78, -0.65, 0.22, 0.16, tire, { rz: Math.PI * 0.5 }),
-      cyl(0.68, -0.78, -0.65, 0.22, 0.16, tire, { rz: Math.PI * 0.5 }),
-      cyl(0, -0.34, 2.7, 0.12, 0.1, tire, { rz: Math.PI * 0.5 }),
+      hull(0.06, -1.86, 0.36, 0.5, 0.72, spec.primary),
+      hull(0.08, -0.55, 0.5, 0.54, 1.9, spec.secondary),
+      hull(0.14, 1.65, 0.54, 0.16, 2.5, spec.secondary),
+      box(0, 0.02, -0.4, 1.09, 0.13, 2.3, spec.accent),
+      box(0, -0.1, -0.4, 1.085, 0.08, 2.3, spec.primary),
+      // Kabine mit Glas und Streben
+      box(0, 0.54, -0.5, 0.86, 0.5, 1.12, canopy),
+      box(0, 0.48, -1.12, 0.8, 0.34, 0.2, canopy, { rx: -0.55 }),
+      box(0, 0.54, -0.5, 0.9, 0.52, 0.07, spec.secondary),
+      ...wing(0.93, -0.45, 7.2, 1.2, spec.primary, spec.secondary),
+      cyl(-1.35, 0.42, -0.5, 0.04, 1.62, steel, { rz: -0.98 }),
+      cyl(1.35, 0.42, -0.5, 0.04, 1.62, steel, { rz: 0.98 }),
+      ...tail(2.62, spec.primary, spec.secondary),
+      // Fahrwerk mit Radverkleidungen
+      cyl(-0.52, -0.46, -0.75, 0.045, 0.64, steel, { rz: -0.42 }),
+      cyl(0.52, -0.46, -0.75, 0.045, 0.64, steel, { rz: 0.42 }),
+      ...wheel(-0.68, -0.76, -0.75, 0.22),
+      ...wheel(0.68, -0.76, -0.75, 0.22),
+      box(-0.68, -0.62, -0.75, 0.22, 0.16, 0.5, spec.primary),
+      box(0.68, -0.62, -0.75, 0.22, 0.16, 0.5, spec.primary),
+      ...wheel(0, -0.3, 2.62, 0.11),
     );
   } else if (kind === "biplane") {
     parts.push(
-      box(0, 0.06, -0.25, 0.94, 0.88, 2.65, spec.primary),
-      box(0, 0.12, -1.85, 0.82, 0.78, 0.68, spec.secondary),
-      box(0, 0.14, 1.9, 0.56, 0.58, 2.0, spec.primary),
-      box(0, 0.16, 0.25, 0.98, 0.16, 4.1, spec.secondary),
-      box(0, 0.54, 0.15, 0.76, 0.24, 0.82, spec.accent),
-      box(0, 0.68, -0.32, 0.68, 0.28, 0.08, canopy, { rx: -0.35 }),
-      box(0, -0.18, -0.45, 6.9, 0.12, 1.18, spec.secondary),
-      box(0, 1.04, -0.58, 7.3, 0.12, 1.22, spec.primary),
-      cyl(-2.35, 0.43, -0.52, 0.045, 1.24, spec.accent),
-      cyl(2.35, 0.43, -0.52, 0.045, 1.24, spec.accent),
-      cyl(-0.62, 0.58, -0.55, 0.04, 0.94, spec.accent),
-      cyl(0.62, 0.58, -0.55, 0.04, 0.94, spec.accent),
-      box(0, 0.34, 2.75, 2.55, 0.1, 0.72, spec.secondary),
-      box(0, 0.95, 2.68, 0.12, 1.18, 0.86, spec.primary),
-      cyl(-0.56, -0.52, -0.72, 0.045, 0.66, spec.accent, { rz: -0.22 }),
-      cyl(0.56, -0.52, -0.72, 0.045, 0.66, spec.accent, { rz: 0.22 }),
+      hull(0.06, -1.84, 0.5, 0.52, 0.7, spec.secondary),
+      hull(0.08, -0.45, 0.52, 0.5, 2.1, spec.primary),
+      hull(0.12, 1.75, 0.5, 0.15, 2.3, spec.primary),
+      box(0, 0.08, -0.4, 1.07, 0.12, 2.1, spec.secondary),
+      // Offenes Cockpit mit Kopfstütze und kleiner Scheibe
+      cyl(0, 0.58, 0.18, 0.3, 0.1, dark),
+      { shape: "sphere", x: 0, y: 0.66, z: 0.56, sx: 0.2, sy: 0.18, sz: 0.34, color: spec.accent },
+      box(0, 0.7, -0.24, 0.56, 0.26, 0.06, canopy, { rx: -0.35 }),
+      ...wing(-0.18, -0.45, 6.5, 1.08, spec.secondary, spec.primary),
+      ...wing(1.06, -0.62, 6.9, 1.14, spec.primary, spec.secondary),
+      cyl(-2.35, 0.44, -0.52, 0.045, 1.22, spec.accent),
+      cyl(2.35, 0.44, -0.52, 0.045, 1.22, spec.accent),
+      cyl(-2.35, 0.44, -0.52, 0.022, 1.55, steel, { rz: 0.66 }),
+      cyl(2.35, 0.44, -0.52, 0.022, 1.55, steel, { rz: -0.66 }),
+      cyl(-0.4, 0.74, -0.6, 0.04, 0.66, spec.accent),
+      cyl(0.4, 0.74, -0.6, 0.04, 0.66, spec.accent),
+      ...tail(2.66, spec.secondary, spec.primary),
+      cyl(-0.56, -0.52, -0.72, 0.045, 0.66, spec.accent, { rz: -0.28 }),
+      cyl(0.56, -0.52, -0.72, 0.045, 0.66, spec.accent, { rz: 0.28 }),
       cyl(0, -0.78, -0.72, 0.035, 1.44, dark, { rz: Math.PI * 0.5 }),
-      cyl(-0.72, -0.78, -0.72, 0.26, 0.15, tire, { rz: Math.PI * 0.5 }),
-      cyl(0.72, -0.78, -0.72, 0.26, 0.15, tire, { rz: Math.PI * 0.5 }),
+      ...wheel(-0.74, -0.78, -0.72, 0.28),
+      ...wheel(0.74, -0.78, -0.72, 0.28),
+      ...wheel(0, -0.3, 2.66, 0.12),
     );
   } else {
     parts.push(
-      box(0, 0.08, -0.2, 0.98, 0.78, 3.2, spec.secondary),
-      box(0, 0.06, -2.25, 0.68, 0.54, 1.15, spec.primary),
-      box(0, 0.04, -3.02, 0.38, 0.34, 0.58, spec.accent),
-      box(0, 0.12, 2.05, 0.72, 0.58, 1.8, spec.primary),
-      box(0, 0.56, -0.82, 0.78, 0.44, 1.65, canopy),
-      box(-1.85, 0.04, 0.15, 3.7, 0.12, 1.45, spec.primary, { ry: 0.24 }),
-      box(1.85, 0.04, 0.15, 3.7, 0.12, 1.45, spec.primary, { ry: -0.24 }),
-      box(-3.65, 0.32, 0.62, 0.1, 0.58, 0.56, spec.accent, { rz: 0.18 }),
-      box(3.65, 0.32, 0.62, 0.1, 0.58, 0.56, spec.accent, { rz: -0.18 }),
-      box(-0.74, 0.04, -0.2, 0.48, 0.52, 1.45, spec.primary),
-      box(0.74, 0.04, -0.2, 0.48, 0.52, 1.45, spec.primary),
-      box(0, 0.22, 2.7, 2.8, 0.1, 0.75, spec.secondary),
-      box(-0.55, 0.85, 2.65, 0.12, 1.12, 0.88, spec.primary, { rz: 0.14 }),
-      box(0.55, 0.85, 2.65, 0.12, 1.12, 0.88, spec.primary, { rz: -0.14 }),
-      cyl(0, 0.1, 3.04, 0.32, 0.28, dark, { rx: Math.PI * 0.5 }),
+      hull(0.06, -2.86, 0.06, 0.34, 0.9, spec.accent),
+      hull(0.07, -1.9, 0.34, 0.52, 1.02, spec.primary),
+      hull(0.08, 0.05, 0.52, 0.5, 2.9, spec.secondary),
+      hull(0.12, 2.25, 0.5, 0.34, 1.5, spec.primary),
+      box(0, 0.04, 0.05, 1.05, 0.11, 2.8, spec.accent),
+      { shape: "sphere", x: 0, y: 0.48, z: -0.98, sx: 0.36, sy: 0.32, sz: 0.92, color: canopy },
+      box(-1.95, 0.0, 0.25, 3.3, 0.11, 1.2, spec.primary, { ry: -0.3 }),
+      box(1.95, 0.0, 0.25, 3.3, 0.11, 1.2, spec.primary, { ry: 0.3 }),
+      box(-3.55, 0.3, 0.76, 0.09, 0.55, 0.52, spec.accent, { rz: 0.18 }),
+      box(3.55, 0.3, 0.76, 0.09, 0.55, 0.52, spec.accent, { rz: -0.18 }),
+      // Triebwerke seitlich am Rumpf
+      ...[-0.76, 0.76].flatMap((x): Part[] => [
+        cyl(x, 0.02, 0.2, 0.27, 1.5, spec.secondary, along),
+        cyl(x, 0.02, -0.57, 0.29, 0.14, steel, along),
+        cyl(x, 0.02, -0.64, 0.2, 0.05, dark, along),
+        cyl(x, 0.02, 1.0, 0.19, 0.16, dark, along),
+      ]),
+      box(0, 0.22, 2.72, 2.8, 0.09, 0.66, spec.secondary),
+      box(-0.55, 0.85, 2.65, 0.1, 1.12, 0.8, spec.primary, { rz: 0.14 }),
+      box(0.55, 0.85, 2.65, 0.1, 1.12, 0.8, spec.primary, { rz: -0.14 }),
+      box(-0.61, 1.22, 2.7, 0.12, 0.2, 0.82, spec.accent, { rz: 0.14 }),
+      box(0.61, 1.22, 2.7, 0.12, 0.2, 0.82, spec.accent, { rz: -0.14 }),
+      cyl(0, 0.1, 3.04, 0.32, 0.28, dark, along),
     );
   }
 

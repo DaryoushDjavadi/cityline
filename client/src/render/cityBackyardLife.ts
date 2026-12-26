@@ -288,7 +288,7 @@ export class CityBackyardLifeLayer {
       }
     }
 
-    const builderPoses = ["idle0", "stand0", "cheer0"];
+    const builderPoses = ["idle0", "stand0", "work0", "work1", "work2", "work3"];
     for (const roleKey of BUILDER_ROLE_KEYS) {
       for (const pose of builderPoses) {
         const geo = externalRoleGeometry(roleKey, pose);
@@ -550,13 +550,13 @@ export class CityBackyardLifeLayer {
         pitch = 0.08 + Math.max(0, strike) * 0.14;
         yawOffset = Math.sin(t * 1.1 + ph) * 0.10;
         bobY = Math.abs(strike) * 0.018;
-        pose = strike > 0.25 ? "cheer0" : "stand0";
+        pose = `work${Math.floor(((t * 5.6 + ph) / (Math.PI * 2)) * 4) % 4}`;
       } else if (b.role === "saw") {
         const saw = Math.sin(t * 6.4 + ph);
         pitch = 0.18 + saw * 0.09;
         yawOffset = -0.18 + saw * 0.08;
         bobY = Math.abs(saw) * 0.012;
-        pose = "stand0";
+        pose = saw > 0 ? "work2" : "work3";
       } else if (b.role === "inspect") {
         const nod = Math.sin(t * 2.1 + ph);
         pitch = 0.06 + nod * 0.05;
@@ -569,7 +569,7 @@ export class CityBackyardLifeLayer {
         pitch = 0.14 + Math.max(0, -scoop) * 0.22;
         yawOffset = scoop * 0.18;
         bobY = Math.max(0, scoop) * 0.025;
-        pose = scoop > 0.35 ? "stand0" : "idle0";
+        pose = `work${Math.floor(((t * 3.2 + ph) / (Math.PI * 2)) * 4) % 4}`;
       }
 
       const yaw = b.rotY + yawOffset;

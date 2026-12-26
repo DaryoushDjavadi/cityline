@@ -4,6 +4,10 @@ import { AvatarPreviewStage } from "../render/avatarBuilder.ts";
 import {
   AVATAR_ACCESSORIES,
   AVATAR_BACKDROPS,
+  AVATAR_BOTTOM_STYLES,
+  AVATAR_BUILDS,
+  AVATAR_HEIGHTS,
+  AVATAR_SHOE_STYLES,
   AVATAR_EXPRESSIONS,
   AVATAR_FACIAL_DETAILS,
   AVATAR_HAIR_COLORS,
@@ -229,10 +233,14 @@ export class AvatarEditor {
       nodes.push(
         makePillGroup("Oberteil", AVATAR_SHIRT_STYLES, cfg.shirtStyle, (id) => { cfg.shirtStyle = id; }),
         makeSwatchGroup("Oberteil-Farbe", AVATAR_SHIRT_COLORS, cfg.shirtColor, (i) => { cfg.shirtColor = i; }),
+        makePillGroup("Unterteil", AVATAR_BOTTOM_STYLES, cfg.bottomStyle, (id) => { cfg.bottomStyle = id; }),
         makeSwatchGroup("Hosenfarbe", AVATAR_PANTS_COLORS, cfg.pantsColor, (i) => { cfg.pantsColor = i; }),
+        makePillGroup("Schuhe", AVATAR_SHOE_STYLES, cfg.shoeStyle, (id) => { cfg.shoeStyle = id; }),
       );
     } else {
       nodes.push(
+        makePillGroup("Statur", AVATAR_BUILDS, cfg.build, (id) => { cfg.build = id; }),
+        makePillGroup("Größe", AVATAR_HEIGHTS, cfg.height, (id) => { cfg.height = id; }),
         makePillGroup("Accessoire", AVATAR_ACCESSORIES, cfg.accessory, (id) => { cfg.accessory = id; }),
         makeSwatchGroup("Portrait-Hintergrund", AVATAR_BACKDROPS, cfg.backdrop, (i) => { cfg.backdrop = i; }),
       );

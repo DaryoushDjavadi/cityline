@@ -1,5 +1,7 @@
 import * as THREE from "three";
+import { blobPositions, facetShade, tierPositions } from "./facets.ts";
 import { farmModelKey, lumberModelKey, mineModelKey, ServiceKind, Zone } from "../../../shared/src/index.ts";
+import { buildingVariants, variantKey } from "./buildingVariants.ts";
 
 export interface BuiltModel {
   key: string;
@@ -7,7 +9,7 @@ export interface BuiltModel {
   geometry: THREE.BufferGeometry;
 }
 
-type Shape = "box" | "cyl" | "cone" | "sphere" | "gable";
+type Shape = "box" | "cyl" | "cone" | "sphere" | "gable" | "blob" | "tier";
 
 export interface Part {
   shape: Shape;
@@ -69,6 +71,12 @@ function partGeometry(part: Part, detail = 1): THREE.BufferGeometry {
     geometry = new THREE.BufferGeometry();
     geometry.setAttribute("position", new THREE.BufferAttribute(pos, 3));
     geometry.computeVertexNormals();
+  } else if (part.shape === "blob" || part.shape === "tier") {
+    const seed = Math.round((part.x * 13 + part.y * 29 + part.z * 47 + part.sx * 5) * 10);
+    const positions = part.shape === "blob" ? blobPositions(part.sx, part.sy, part.sz, seed) : tierPositions(part.sx, part.sy, seed);
+    geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+    geometry.computeVertexNormals();
   } else geometry = new THREE.BoxGeometry(part.sx, part.sy, part.sz);
   if (part.rx || part.ry || part.rz) {
     geometry.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(part.rx ?? 0, part.ry ?? 0, part.rz ?? 0)));
@@ -77,7 +85,12 @@ function partGeometry(part: Part, detail = 1): THREE.BufferGeometry {
   const count = geometry.getAttribute("position").count;
   const colors = new Float32Array(count * 3);
   const color = new THREE.Color(part.color);
-  for (let index = 0; index < count; index += 1) color.toArray(colors, index * 3);
+  const faceted = part.shape === "blob" || part.shape === "tier";
+  const shaded = new THREE.Color();
+  for (let index = 0; index < count; index += 1) {
+    if (faceted) shaded.copy(color).multiplyScalar(facetShade(Math.floor(index / 3), Math.round(part.x * 31 + part.y * 17))).toArray(colors, index * 3);
+    else color.toArray(colors, index * 3);
+  }
   geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
   return geometry;
 }
@@ -181,17 +194,6 @@ function fence(half: number, post: Part["shape"], postR: number, height: number,
   return parts;
 }
 
-/** Dirt ring for the safari jeep. */
-function track(color: number): Part[] {
-  const r = 3.9;
-  return [
-    box(0, 0.27, -r, r * 2 + 0.7, 0.04, 0.7, color),
-    box(0, 0.27, r, r * 2 + 0.7, 0.04, 0.7, color),
-    box(-r, 0.27, 0, 0.7, 0.04, r * 2 - 0.7, color),
-    box(r, 0.27, 0, 0.7, 0.04, r * 2 - 0.7, color),
-  ];
-}
-
 function acacia(x: number, z: number, s: number): Part[] {
   return [
     cyl(x, 1.2 * s, z, 0.14 * s, 2.4 * s, 0x6e5238, { rz: 0.12 }),
@@ -208,82 +210,147 @@ function conifer(x: number, z: number, s: number, color = 0x4f7e46): Part[] {
   ];
 }
 
+/** Felsgruppe: drei unterschiedlich große, gedrehte Brocken. */
+function rockPile(x: number, z: number, s: number, color: number, top = color): Part[] {
+  return [
+    box(x, 0.24 + 0.34 * s, z, 1.1 * s, 0.7 * s, 0.95 * s, color, { ry: 0.5, rz: 0.08 }),
+    box(x + 0.6 * s, 0.24 + 0.2 * s, z + 0.35 * s, 0.7 * s, 0.4 * s, 0.6 * s, color, { ry: -0.6 }),
+    box(x - 0.1 * s, 0.24 + 0.78 * s, z - 0.05 * s, 0.6 * s, 0.34 * s, 0.55 * s, top, { ry: 1.1, rz: -0.1 }),
+  ];
+}
+
+/** Teich mit Uferrand, tiefer Mitte und Glanzstreifen. */
+function pond(x: number, z: number, r: number, rim: number, water: number, deep: number): Part[] {
+  const parts: Part[] = [cyl(x, 0.255, z, r + 0.22, 0.05, rim), cyl(x, 0.285, z, r, 0.04, water), cyl(x + r * 0.12, 0.308, z - r * 0.1, r * 0.58, 0.02, deep)];
+  parts.push(box(x - r * 0.35, 0.325, z + r * 0.3, r * 0.55, 0.012, 0.09, 0xd8f0f8, { ry: 0.35 }), box(x + r * 0.3, 0.325, z + r * 0.05, r * 0.3, 0.012, 0.07, 0xd8f0f8, { ry: 0.35 }));
+  for (let i = 0; i < 9; i += 1) {
+    const a = (i / 9) * Math.PI * 2;
+    parts.push(ball(x + Math.cos(a) * (r + 0.14), 0.3, z + Math.sin(a) * (r + 0.14), 0.14 + (i % 3) * 0.05, i % 2 ? 0xa8a296 : 0x948e84, 0.1 + (i % 3) * 0.03));
+  }
+  return parts;
+}
+
+/** Grasbüschel, fest verteilt statt zufällig. */
+function tufts(color: number, spots: readonly (readonly [number, number])[]): Part[] {
+  return spots.flatMap(([x, z], i) => [-1, 0, 1].map((k) => box(x + k * 0.11, 0.38 + (k === 0 ? 0.07 : 0), z + ((i + k) % 2) * 0.07, 0.06, k === 0 ? 0.42 : 0.28, 0.06, color, { rz: -k * 0.3 })));
+}
+
+/** Offener Unterstand mit schrägem Dach und Heu. */
+function shelter(x: number, z: number, post: number, roof: number): Part[] {
+  return [
+    ...[[-1, -0.7], [1, -0.7], [-1, 0.7], [1, 0.7]].map(([dx, dz]) => cyl(x + dx!, 0.9, z + dz!, 0.09, 1.35, post)),
+    box(x, 1.68, z, 2.5, 0.16, 1.95, roof, { rx: 0.16 }),
+    box(x, 1.8, z - 0.2, 2.2, 0.1, 0.5, roof, { rx: 0.16 }),
+    box(x, 0.8, z - 0.75, 2.0, 0.9, 0.1, post),
+    box(x - 0.3, 0.34, z - 0.25, 1.0, 0.18, 0.6, 0xe2c25e),
+  ];
+}
+
+/** Infotafel vorn am Zaun. */
+function infoSign(x: number, color: number): Part[] {
+  return [
+    cyl(x - 0.4, 0.55, 4.85, 0.05, 1.1, 0x6a4a30), cyl(x + 0.4, 0.55, 4.85, 0.05, 1.1, 0x6a4a30),
+    box(x, 1.15, 4.87, 1.15, 0.7, 0.08, 0x6a4a30), box(x, 1.15, 4.92, 1.0, 0.56, 0.03, 0xf4ecd8),
+    box(x - 0.22, 1.18, 4.945, 0.34, 0.3, 0.02, color), box(x + 0.2, 1.26, 4.945, 0.36, 0.05, 0.02, 0x4a4038), box(x + 0.2, 1.14, 4.945, 0.36, 0.05, 0.02, 0x4a4038), box(x + 0.14, 1.02, 4.945, 0.24, 0.05, 0.02, 0x4a4038),
+  ];
+}
+
 function habitatParts(type: "savanne" | "wald" | "wasser" | "polar" | "wiese"): Part[] {
   if (type === "savanne") {
     return [
       box(0, 0.12, 0, 9.4, 0.24, 9.4, 0xd9bc72),
-      ...track(0xc29a5e),
-      box(-1.4, 0.26, 1.2, 3.2, 0.04, 2.2, 0xbfae5a),
-      box(1.6, 0.26, -1.4, 2.4, 0.04, 2.6, 0xc8b462),
-      ...acacia(-2.4, -2.3, 1),
-      ...acacia(2.7, 2.5, 0.8),
-      ball(1.9, 0.4, 0.9, 0.7, 0xa89a86, 0.45),
-      ball(2.5, 0.3, 1.3, 0.45, 0x9a8c78, 0.3),
-      box(-0.4, 0.27, -0.6, 1.6, 0.05, 1.0, 0x6aa4c4),
+      cyl(-1.2, 0.245, 1.4, 2.1, 0.02, 0xc9a45e), cyl(1.8, 0.25, -1.0, 1.5, 0.02, 0xbfae5a), cyl(-2.0, 0.255, -0.6, 1.1, 0.02, 0xe4cc88),
+      ...acacia(-2.9, -2.8, 1.15),
+      ...acacia(3.0, 2.6, 0.85),
+      ...rockPile(2.7, -2.9, 1.3, 0xb09878, 0xc2aa88),
+      ...pond(0.4, -1.9, 1.0, 0xa8884c, 0x6aa4c4, 0x52889e),
+      ...shelter(-2.9, 2.9, 0x8a6a44, 0xc8a450),
+      cyl(1.0, 0.42, 2.4, 0.19, 1.8, 0x8a6a48, { rz: Math.PI / 2, ry: -0.4 }),
+      ...tufts(0xcab254, [[-0.4, 0.3], [2.2, 0.8], [-3.6, 0.4], [3.6, -0.6], [0.8, 3.7], [-1.6, -3.6], [1.5, -3.6], [3.7, 1.0]]),
       ...fence(4.6, "cyl", 0.1, 1.2, 0x8a6a44, 0xa07c50, [0.55, 1.0]),
+      ...infoSign(1.8, 0xd89a3a),
     ];
   }
   if (type === "wald") {
     return [
       box(0, 0.12, 0, 9.4, 0.24, 9.4, 0x5f8c4c),
-      ...track(0x8a7050),
-      box(0.8, 0.26, 0.6, 3.6, 0.04, 2.8, 0x6e9a56),
-      ...conifer(-2.5, -2.4, 1.05),
-      ...conifer(2.6, -2.2, 0.9, 0x587f44),
-      ...conifer(-2.3, 2.6, 0.85, 0x4a7640),
-      ball(2.4, 0.6, 2.4, 0.9, 0x6a9a50),
-      ball(1.7, 0.45, 2.9, 0.6, 0x5a8a46),
-      cyl(-0.6, 0.38, -0.2, 0.22, 1.9, 0x7a5638, { rz: Math.PI / 2, ry: 0.5 }),
+      cyl(0.6, 0.245, 0.8, 2.3, 0.02, 0x6e9a56), cyl(-1.6, 0.25, -0.8, 1.2, 0.02, 0x7a6440),
+      ...conifer(-3.2, -3.0, 1.2),
+      ...conifer(-1.7, -3.5, 0.8, 0x3f6c3c),
+      ...conifer(3.1, -2.9, 1.0, 0x587f44),
+      ...conifer(-3.2, 2.9, 0.9, 0x4a7640),
+      ...rockPile(2.6, -0.9, 1.0, 0x8a8a80, 0x6a9a50),
+      ...pond(2.2, 2.4, 0.95, 0x6a5a3c, 0x4a94a8, 0x367688),
+      // Liegender Stamm, Kletterstamm und Baumstumpf
+      cyl(-0.8, 0.46, -0.4, 0.24, 2.2, 0x7a5638, { rz: Math.PI / 2, ry: 0.5 }),
+      cyl(-2.4, 0.95, 0.6, 0.16, 1.6, 0x6a4a30, { rz: 0.5 }), cyl(-1.75, 1.6, 0.6, 0.12, 1.3, 0x7a5638, { rz: Math.PI / 2 }),
+      cyl(0.6, 0.45, -2.6, 0.34, 0.45, 0x6a4a30), cyl(0.6, 0.69, -2.6, 0.3, 0.04, 0xc8a878),
+      ...[[-1.2, 2.2], [-1.0, 2.4], [1.3, -3.4]].flatMap(([mx, mz]) => [cyl(mx!, 0.34, mz!, 0.04, 0.2, 0xf4ecd8), ball(mx!, 0.46, mz!, 0.11, 0xc84a3a, 0.07)]),
+      ...tufts(0x4a7a3a, [[-3.6, -0.6], [3.6, 0.6], [0.2, 3.6], [-0.6, 1.4], [1.6, -1.8], [-3.4, 1.4], [3.5, -1.9]]),
       ...fence(4.6, "cyl", 0.17, 2.1, 0x6a4a30, 0x5a3e28, [1.0, 1.8], 0.75),
+      ...infoSign(1.8, 0x4a7640),
     ];
   }
   if (type === "wasser") {
     return [
       box(0, 0.12, 0, 9.4, 0.24, 9.4, 0x86ae68),
-      ...track(0xc9b48c),
-      box(0.2, 0.25, 0.1, 5.6, 0.1, 5.0, 0xe4d2a0),
-      box(0.2, 0.28, 0.1, 5.0, 0.08, 4.4, 0x4aa8cc),
-      box(0.6, 0.31, -0.3, 2.6, 0.04, 2.0, 0x6cc0dc),
-      ball(-1.8, 0.45, 1.5, 0.55, 0xb0a898, 0.35),
-      cyl(2.9, 0.75, 2.2, 0.05, 1.5, 0x6e9a40),
-      cyl(3.1, 0.65, 2.0, 0.05, 1.3, 0x7aa84a),
-      cyl(2.7, 0.7, 2.5, 0.05, 1.4, 0x6e9a40),
-      cyl(-2.8, 0.7, -2.4, 0.05, 1.4, 0x7aa84a),
-      cyl(-2.6, 0.6, -2.7, 0.05, 1.2, 0x6e9a40),
+      box(0.1, 0.25, 0.1, 7.2, 0.04, 6.6, 0xe4d2a0, { ry: 0.06 }),
+      ...pond(0.2, 0.1, 2.7, 0xcfb884, 0x4aa8cc, 0x2f88b4),
+      ...rockPile(-2.9, -2.8, 1.25, 0x9a968c, 0xbab6aa),
+      box(-1.7, 0.56, -2.0, 0.6, 0.06, 1.5, 0x8aa0a8, { rx: 0.3, ry: 0.7 }),
+      // Holzsteg, Seerosen, Schilf
+      box(2.9, 0.4, -1.4, 1.9, 0.1, 0.9, 0x9a7650), box(2.2, 0.3, -1.4, 0.12, 0.25, 0.8, 0x7a5638), box(3.6, 0.3, -1.4, 0.12, 0.25, 0.8, 0x7a5638),
+      ...[[-1.1, 1.3], [-0.6, 1.8], [1.5, -0.7]].flatMap(([lx, lz]) => [cyl(lx!, 0.34, lz!, 0.24, 0.02, 0x5c9a48), ball(lx! + 0.06, 0.38, lz!, 0.07, 0xf4a8c0, 0.05)]),
+      ...tufts(0x6e9a40, [[2.8, 2.3], [3.1, 2.0], [2.5, 2.7], [-3.1, 1.9], [-3.3, 1.5], [1.0, -3.2], [1.4, -3.1]]),
+      ...[[2.95, 2.15], [2.65, 2.55], [-3.2, 1.7]].flatMap(([rx, rz]) => [cyl(rx!, 0.75, rz!, 0.03, 1.0, 0x7aa84a), cyl(rx!, 1.25, rz!, 0.07, 0.28, 0x6a4a30)]),
       ...fence(4.6, "box", 0.09, 1.1, 0xd8d2c6, 0x9fd0e2, [0.35, 0.6, 0.85], 2.3),
+      ...infoSign(1.8, 0x3a9ad0),
     ];
   }
   if (type === "polar") {
     return [
       box(0, 0.12, 0, 9.4, 0.24, 9.4, 0xe8eff4),
-      ...track(0xc8d2da),
-      box(-0.6, 0.27, 0.6, 4.4, 0.08, 3.6, 0x3d8cba),
-      box(-0.3, 0.3, 0.3, 1.3, 0.1, 1.0, 0xf6fbff),
-      box(1.9, 0.75, -1.7, 2.2, 1.2, 1.8, 0xd4e8f4, { ry: 0.3 }),
-      box(2.4, 1.5, -1.9, 1.2, 0.6, 1.0, 0xe6f2fa, { ry: 0.5 }),
-      box(-2.4, 0.55, -2.2, 1.5, 0.8, 1.2, 0xcfe4f0, { ry: -0.4 }),
-      ball(2.3, 0.4, 2.3, 0.6, 0xb8c2c8, 0.4),
+      cyl(1.6, 0.245, 1.6, 1.7, 0.02, 0xf8fcff), cyl(-2.4, 0.25, 0.2, 1.2, 0.02, 0xdce8f0),
+      ...pond(-0.6, 0.8, 2.0, 0xc8e0ee, 0x3d8cba, 0x2a6c96),
+      box(-0.3, 0.34, 0.4, 1.3, 0.14, 1.0, 0xf6fbff, { ry: 0.4 }), box(-1.4, 0.33, 1.6, 0.6, 0.12, 0.5, 0xe8f4fc, { ry: -0.5 }),
+      // Eisberg in Stufen und Höhle
+      box(2.4, 0.8, -2.4, 2.4, 1.15, 2.0, 0xd4e8f4, { ry: 0.3 }),
+      box(2.7, 1.6, -2.6, 1.5, 0.55, 1.2, 0xe6f2fa, { ry: 0.55 }),
+      box(2.85, 2.1, -2.7, 0.7, 0.5, 0.6, 0xffffff, { ry: 0.9, rz: 0.2 }),
+      box(1.95, 0.62, -1.35, 0.85, 0.75, 0.1, 0x4a6c84, { ry: 0.3 }),
+      box(-2.8, 0.65, -2.8, 1.8, 0.85, 1.4, 0xcfe4f0, { ry: -0.4 }), box(-2.9, 1.25, -2.9, 1.0, 0.4, 0.8, 0xf2faff, { ry: -0.2 }),
+      ...rockPile(2.5, 2.7, 0.8, 0x8a949c, 0xf6fbff),
+      ...[[-3.4, 2.6, 1.3], [-3.0, 3.1, 0.85], [0.6, -3.6, 1.0]].map(([ix, iz, ih]) => ({ shape: "cone" as const, x: ix!, y: 0.24 + ih! / 2, z: iz!, sx: 0.3, sy: ih!, sz: 0.3, color: 0xbfe0f4 })),
       ...fence(4.6, "box", 0.11, 1.3, 0xbcc4cc, 0x5c9ac4, [1.2]),
       box(0, 0.45, -4.6, 9.2, 0.5, 0.14, 0xc8ced4),
       box(0, 0.45, 4.6, 9.2, 0.5, 0.14, 0xc8ced4),
       box(-4.6, 0.45, 0, 0.14, 0.5, 9.2, 0xc8ced4),
       box(4.6, 0.45, 0, 0.14, 0.5, 9.2, 0xc8ced4),
+      ...infoSign(1.8, 0x5c9ac4),
     ];
   }
   const flowers: Part[] = [];
   const tones = [0xf4d04a, 0xf28aa8, 0xffffff, 0xb59ae4];
-  for (let i = 0; i < 14; i += 1) flowers.push(ball(-3.4 + ((i * 2.7) % 6.8), 0.32, -3.2 + ((i * 1.9) % 6.4), 0.12, tones[i % 4], 0.08));
+  for (let i = 0; i < 22; i += 1) flowers.push(ball(-3.6 + ((i * 2.7) % 7.2), 0.3, -3.4 + ((i * 1.9) % 6.8), 0.1, tones[i % 4], 0.07));
   return [
     box(0, 0.12, 0, 9.4, 0.24, 9.4, 0x8cc26a),
-    box(0, 0.26, 3.2, 1.4, 0.04, 2.6, 0xd8c09a),
+    cyl(0.8, 0.245, 0.4, 2.2, 0.02, 0x9cce74), box(0, 0.26, 3.2, 1.4, 0.04, 2.6, 0xd8c09a),
     ...flowers,
-    box(-2.4, 1.0, -2.3, 2.6, 1.6, 2.0, 0xc84a3a),
-    box(-2.4, 1.0, -1.28, 0.9, 1.1, 0.06, 0xf4efe4),
-    ...pitch(0x7a4632, { x: -2.4, z: -2.3, width: 2.9, half: 1.0, wallTop: 1.8, eave: 0.22, angle: 0.6, gableColor: 0xc84a3a, gableWidth: 2.58 }),
-    cyl(2.3, 0.55, -2.4, 0.55, 0.65, 0xe2c25e, { rz: Math.PI / 2 }),
-    cyl(2.9, 0.5, -1.4, 0.5, 0.6, 0xd8b852, { rz: Math.PI / 2 }),
-    box(1.8, 0.45, 1.6, 1.6, 0.4, 0.5, 0x9a7650),
+    // Scheune
+    box(-2.6, 1.0, -2.6, 2.6, 1.6, 2.0, 0xc84a3a),
+    box(-2.6, 0.95, -1.58, 0.9, 1.3, 0.06, 0xf4efe4), box(-2.6, 0.95, -1.54, 0.08, 1.5, 0.04, 0xc84a3a, { rz: 0.6 }), box(-2.6, 0.95, -1.54, 0.08, 1.5, 0.04, 0xc84a3a, { rz: -0.6 }),
+    ...pitch(0x7a4632, { x: -2.6, z: -2.6, width: 2.9, half: 1.0, wallTop: 1.8, eave: 0.22, angle: 0.6, gableColor: 0xc84a3a, gableWidth: 2.58 }),
+    ...acacia(3.0, 2.8, 0.75),
+    cyl(2.3, 0.75, -2.8, 0.55, 0.65, 0xe2c25e, { rz: Math.PI / 2 }),
+    cyl(3.0, 0.72, -2.0, 0.5, 0.6, 0xd8b852, { rz: Math.PI / 2 }),
+    // Futtertrog, Tränke, Holzrampe zum Klettern
+    box(1.8, 0.45, 1.6, 1.6, 0.4, 0.5, 0x9a7650), box(1.8, 0.68, 1.6, 1.4, 0.08, 0.36, 0x7aa84a),
+    box(-2.9, 0.42, 1.4, 0.7, 0.36, 1.3, 0x8a8e94), box(-2.9, 0.61, 1.4, 0.56, 0.04, 1.15, 0x6cc0dc),
+    box(0.4, 0.7, -2.7, 1.2, 0.12, 1.0, 0xa07c50), box(1.45, 0.48, -2.7, 1.1, 0.1, 0.6, 0xb08c5c, { rz: -0.42 }),
+    cyl(0.0, 0.45, -3.0, 0.08, 0.45, 0x7a5638), cyl(0.8, 0.45, -3.0, 0.08, 0.45, 0x7a5638), cyl(0.0, 0.45, -2.4, 0.08, 0.45, 0x7a5638), cyl(0.8, 0.45, -2.4, 0.08, 0.45, 0x7a5638),
+    ...tufts(0x6aa850, [[-3.6, -0.4], [3.6, 0.2], [-1.2, 3.6], [1.6, 3.7], [-0.6, -1.2]]),
     ...fence(4.6, "box", 0.07, 0.8, 0xf6f2e8, 0xf6f2e8, [0.35, 0.62], 0.75),
+    ...infoSign(1.8, 0x8cc26a),
   ];
 }
 
@@ -1606,12 +1673,12 @@ export function buildTreeModels(): BuiltModel[] {
     { shape: "cyl", x: 0.22, y: 1.18, z: 0.06, sx: 0.095, sy: 0.52, sz: 0.095, color: bark, rz: -0.58 },
     { shape: "cyl", x: -0.2, y: 1.14, z: -0.08, sx: 0.09, sy: 0.48, sz: 0.09, color: bark, rz: 0.52 },
     // Layered studio foliage crown (shaded underside -> rich mid -> sunlit top)
-    { shape: "sphere", x: 0, y: 1.62, z: 0, sx: 1.16, sy: 0.88, sz: 1.12, color: leafDark },
-    { shape: "sphere", x: 0.56, y: 1.88, z: 0.22, sx: 0.78, sy: 0.68, sz: 0.76, color: leafMid },
-    { shape: "sphere", x: -0.52, y: 1.82, z: -0.26, sx: 0.76, sy: 0.66, sz: 0.74, color: leafDark },
-    { shape: "sphere", x: -0.18, y: 2.02, z: 0.46, sx: 0.72, sy: 0.62, sz: 0.72, color: leafMid },
-    { shape: "sphere", x: 0.24, y: 2.28, z: -0.24, sx: 0.7, sy: 0.6, sz: 0.68, color: leafMid },
-    { shape: "sphere", x: 0.04, y: 2.58, z: 0.04, sx: 0.74, sy: 0.58, sz: 0.72, color: leafTop },
+    { shape: "blob", x: 0, y: 1.62, z: 0, sx: 1.16, sy: 0.88, sz: 1.12, color: leafDark },
+    { shape: "blob", x: 0.56, y: 1.88, z: 0.22, sx: 0.78, sy: 0.68, sz: 0.76, color: leafMid },
+    { shape: "blob", x: -0.52, y: 1.82, z: -0.26, sx: 0.76, sy: 0.66, sz: 0.74, color: leafDark },
+    { shape: "blob", x: -0.18, y: 2.02, z: 0.46, sx: 0.72, sy: 0.62, sz: 0.72, color: leafMid },
+    { shape: "blob", x: 0.24, y: 2.28, z: -0.24, sx: 0.7, sy: 0.6, sz: 0.68, color: leafMid },
+    { shape: "blob", x: 0.04, y: 2.58, z: 0.04, sx: 0.74, sy: 0.58, sz: 0.72, color: leafTop },
   ];
   const birch = (leaf: number, leafHi: number, leafTop: number): Part[] => [
     // Slender silver-white birch trunk with characteristic dark bark bands
@@ -1621,39 +1688,39 @@ export function buildTreeModels(): BuiltModel[] {
     { shape: "cyl", x: 0, y: 0.88, z: 0, sx: 0.14, sy: 0.08, sz: 0.14, color: 0x3b3530 },
     { shape: "cyl", x: 0, y: 1.24, z: 0, sx: 0.132, sy: 0.07, sz: 0.132, color: 0x453e38 },
     // Airy branching birch canopy clusters
-    { shape: "sphere", x: 0, y: 1.66, z: 0, sx: 0.94, sy: 0.82, sz: 0.94, color: leaf },
-    { shape: "sphere", x: 0.42, y: 1.98, z: -0.22, sx: 0.68, sy: 0.62, sz: 0.68, color: leafHi },
-    { shape: "sphere", x: -0.4, y: 2.08, z: 0.24, sx: 0.66, sy: 0.6, sz: 0.66, color: leafHi },
-    { shape: "sphere", x: 0.14, y: 2.46, z: 0.12, sx: 0.64, sy: 0.56, sz: 0.64, color: leafTop },
-    { shape: "sphere", x: -0.14, y: 2.74, z: -0.06, sx: 0.48, sy: 0.44, sz: 0.48, color: leafTop },
+    { shape: "blob", x: 0, y: 1.66, z: 0, sx: 0.94, sy: 0.82, sz: 0.94, color: leaf },
+    { shape: "blob", x: 0.42, y: 1.98, z: -0.22, sx: 0.68, sy: 0.62, sz: 0.68, color: leafHi },
+    { shape: "blob", x: -0.4, y: 2.08, z: 0.24, sx: 0.66, sy: 0.6, sz: 0.66, color: leafHi },
+    { shape: "blob", x: 0.14, y: 2.46, z: 0.12, sx: 0.64, sy: 0.56, sz: 0.64, color: leafTop },
+    { shape: "blob", x: -0.14, y: 2.74, z: -0.06, sx: 0.48, sy: 0.44, sz: 0.48, color: leafTop },
   ];
   const linden = (leafDark: number, leafMid: number, leafTop: number): Part[] => [
     // Cozy European park linden / maple with warm sunlit crown
     { shape: "cyl", x: 0, y: 0.07, z: 0, sx: 0.22, sy: 0.14, sz: 0.22, color: 0x7d5938 },
     { shape: "cyl", x: 0, y: 0.66, z: 0, sx: 0.18, sy: 1.06, sz: 0.18, color: 0x7d5938 },
-    { shape: "sphere", x: 0, y: 1.56, z: 0, sx: 1.06, sy: 0.86, sz: 1.04, color: leafDark },
-    { shape: "sphere", x: 0.48, y: 1.96, z: 0.14, sx: 0.74, sy: 0.68, sz: 0.74, color: leafMid },
-    { shape: "sphere", x: -0.46, y: 1.92, z: -0.18, sx: 0.72, sy: 0.66, sz: 0.72, color: leafMid },
-    { shape: "sphere", x: 0, y: 2.34, z: 0.34, sx: 0.64, sy: 0.58, sz: 0.64, color: leafTop },
-    { shape: "sphere", x: 0.06, y: 2.66, z: -0.08, sx: 0.66, sy: 0.56, sz: 0.66, color: leafTop },
+    { shape: "blob", x: 0, y: 1.56, z: 0, sx: 1.06, sy: 0.86, sz: 1.04, color: leafDark },
+    { shape: "blob", x: 0.48, y: 1.96, z: 0.14, sx: 0.74, sy: 0.68, sz: 0.74, color: leafMid },
+    { shape: "blob", x: -0.46, y: 1.92, z: -0.18, sx: 0.72, sy: 0.66, sz: 0.72, color: leafMid },
+    { shape: "blob", x: 0, y: 2.34, z: 0.34, sx: 0.64, sy: 0.58, sz: 0.64, color: leafTop },
+    { shape: "blob", x: 0.06, y: 2.66, z: -0.08, sx: 0.66, sy: 0.56, sz: 0.66, color: leafTop },
   ];
   const spruce = (tier1: number, tier2: number, tier3: number, tip: number, hScale = 1): Part[] => [
     // Sturdy tapered timber trunk + 4 overlapping evergreen conifer tiers
     { shape: "cyl", x: 0, y: 0.06, z: 0, sx: 0.2, sy: 0.12, sz: 0.2, color: 0x734e30 },
     { shape: "cyl", x: 0, y: 0.52 * hScale, z: 0, sx: 0.17, sy: 0.96 * hScale, sz: 0.17, color: 0x734e30 },
-    { shape: "cone", x: 0, y: 1.18 * hScale, z: 0, sx: 1.18, sy: 1.12 * hScale, sz: 1.18, color: tier1 },
-    { shape: "cone", x: 0, y: 1.78 * hScale, z: 0, sx: 0.96, sy: 1.06 * hScale, sz: 0.96, color: tier2, ry: 0.4 },
-    { shape: "cone", x: 0, y: 2.36 * hScale, z: 0, sx: 0.72, sy: 0.96 * hScale, sz: 0.72, color: tier3, ry: 0.8 },
-    { shape: "cone", x: 0, y: 2.9 * hScale, z: 0, sx: 0.46, sy: 0.82 * hScale, sz: 0.46, color: tip, ry: 1.2 },
+    { shape: "tier", x: 0, y: 1.18 * hScale, z: 0, sx: 1.18, sy: 1.12 * hScale, sz: 1.18, color: tier1 },
+    { shape: "tier", x: 0, y: 1.78 * hScale, z: 0, sx: 0.96, sy: 1.06 * hScale, sz: 0.96, color: tier2, ry: 0.4 },
+    { shape: "tier", x: 0, y: 2.36 * hScale, z: 0, sx: 0.72, sy: 0.96 * hScale, sz: 0.72, color: tier3, ry: 0.8 },
+    { shape: "tier", x: 0, y: 2.9 * hScale, z: 0, sx: 0.46, sy: 0.82 * hScale, sz: 0.46, color: tip, ry: 1.2 },
   ];
   const fir = (tier1: number, tier2: number, tier3: number, tip: number): Part[] => [
     // Tall slender alpine Douglas fir with 5 stepped bough layers
     { shape: "cyl", x: 0, y: 0.46, z: 0, sx: 0.16, sy: 0.92, sz: 0.16, color: 0x6b472c },
-    { shape: "cone", x: 0, y: 1.05, z: 0, sx: 1.02, sy: 0.92, sz: 1.02, color: tier1 },
-    { shape: "cone", x: 0, y: 1.56, z: 0, sx: 0.88, sy: 0.88, sz: 0.88, color: tier2, ry: 0.5 },
-    { shape: "cone", x: 0, y: 2.06, z: 0, sx: 0.72, sy: 0.84, sz: 0.72, color: tier2, ry: 1.0 },
-    { shape: "cone", x: 0, y: 2.54, z: 0, sx: 0.54, sy: 0.78, sz: 0.54, color: tier3, ry: 1.5 },
-    { shape: "cone", x: 0, y: 2.98, z: 0, sx: 0.34, sy: 0.68, sz: 0.34, color: tip },
+    { shape: "tier", x: 0, y: 1.05, z: 0, sx: 1.02, sy: 0.92, sz: 1.02, color: tier1 },
+    { shape: "tier", x: 0, y: 1.56, z: 0, sx: 0.88, sy: 0.88, sz: 0.88, color: tier2, ry: 0.5 },
+    { shape: "tier", x: 0, y: 2.06, z: 0, sx: 0.72, sy: 0.84, sz: 0.72, color: tier2, ry: 1.0 },
+    { shape: "tier", x: 0, y: 2.54, z: 0, sx: 0.54, sy: 0.78, sz: 0.54, color: tier3, ry: 1.5 },
+    { shape: "tier", x: 0, y: 2.98, z: 0, sx: 0.34, sy: 0.68, sz: 0.34, color: tip },
   ];
   // 0.180: Picturesque umbrella / Scots pine with warm reddish-brown bark & layered flat-topped canopy
   const umbrellaPine = (leafDark: number, leafMid: number, leafTop: number): Part[] => [
@@ -1661,10 +1728,10 @@ export function buildTreeModels(): BuiltModel[] {
     { shape: "cyl", x: 0.04, y: 0.86, z: 0, sx: 0.17, sy: 1.5, sz: 0.17, color: 0x8d5836, rz: -0.05 },
     { shape: "cyl", x: 0.12, y: 1.66, z: 0.04, sx: 0.12, sy: 0.65, sz: 0.12, color: 0x96603c, rz: -0.22 },
     { shape: "cyl", x: -0.14, y: 1.6, z: -0.08, sx: 0.1, sy: 0.56, sz: 0.1, color: 0x8a5434, rz: 0.34 },
-    { shape: "sphere", x: 0.06, y: 2.02, z: 0.02, sx: 1.32, sy: 0.56, sz: 1.24, color: leafDark },
-    { shape: "sphere", x: -0.46, y: 2.16, z: -0.24, sx: 0.88, sy: 0.44, sz: 0.84, color: leafMid },
-    { shape: "sphere", x: 0.52, y: 2.24, z: 0.22, sx: 0.84, sy: 0.42, sz: 0.82, color: leafMid },
-    { shape: "sphere", x: 0.04, y: 2.48, z: -0.04, sx: 0.96, sy: 0.44, sz: 0.92, color: leafTop },
+    { shape: "blob", x: 0.06, y: 2.02, z: 0.02, sx: 1.32, sy: 0.56, sz: 1.24, color: leafDark },
+    { shape: "blob", x: -0.46, y: 2.16, z: -0.24, sx: 0.88, sy: 0.44, sz: 0.84, color: leafMid },
+    { shape: "blob", x: 0.52, y: 2.24, z: 0.22, sx: 0.84, sy: 0.42, sz: 0.82, color: leafMid },
+    { shape: "blob", x: 0.04, y: 2.48, z: -0.04, sx: 0.96, sy: 0.44, sz: 0.92, color: leafTop },
   ];
   // 0.180: Curved coastal / oasis palm with ringed trunk, coconuts & radiating arched palm fronds
   const palm = (frondDark: number, frondMid: number, frondTop: number): Part[] => {
@@ -1702,10 +1769,10 @@ export function buildTreeModels(): BuiltModel[] {
   // 0.180: Slender Mediterranean cypress spire with warm layered foliage
   const cypress = (leafDark: number, leafMid: number, leafTop: number): Part[] => [
     { shape: "cyl", x: 0, y: 0.26, z: 0, sx: 0.14, sy: 0.52, sz: 0.14, color: 0x6e4d32 },
-    { shape: "sphere", x: 0, y: 0.88, z: 0, sx: 0.56, sy: 0.74, sz: 0.56, color: leafDark },
-    { shape: "sphere", x: 0.03, y: 1.48, z: -0.02, sx: 0.52, sy: 0.82, sz: 0.52, color: leafMid },
-    { shape: "sphere", x: -0.02, y: 2.08, z: 0.02, sx: 0.44, sy: 0.78, sz: 0.44, color: leafMid },
-    { shape: "cone", x: 0, y: 2.78, z: 0, sx: 0.36, sy: 0.96, sz: 0.36, color: leafTop },
+    { shape: "blob", x: 0, y: 0.88, z: 0, sx: 0.56, sy: 0.74, sz: 0.56, color: leafDark },
+    { shape: "blob", x: 0.03, y: 1.48, z: -0.02, sx: 0.52, sy: 0.82, sz: 0.52, color: leafMid },
+    { shape: "blob", x: -0.02, y: 2.08, z: 0.02, sx: 0.44, sy: 0.78, sz: 0.44, color: leafMid },
+    { shape: "tier", x: 0, y: 2.78, z: 0, sx: 0.36, sy: 0.96, sz: 0.36, color: leafTop },
   ];
   return [
     { key: "tree0", height: 3.3, geometry: compose(oak(0x5c8e42, 0x74a452, 0x8eba62)) },
@@ -1719,29 +1786,27 @@ export function buildTreeModels(): BuiltModel[] {
   ];
 }
 
-/** 0.156: Handcrafted Studio Diorama Rocks & Mossy Outcrops (rock0…rock9). */
+/** Kantige Felsen mit Moos (rock0…rock9). */
 export function buildRockModels(): BuiltModel[] {
+  const blob = (x: number, y: number, z: number, sx: number, sy: number, sz: number, color: number): Part => ({ shape: "blob", x, y, z, sx, sy, sz, color });
   const mossyBoulder = (stone: number, stoneDark: number, moss: number, h: number): Part[] => [
-    // Stratified granite base + angled shoulder + lush moss cap
-    { shape: "box", x: 0, y: h * 0.34, z: 0, sx: 1.15, sy: h * 0.68, sz: 0.96, color: stoneDark, ry: 0.35 },
-    { shape: "sphere", x: -0.06, y: h * 0.46, z: 0.04, sx: 0.86, sy: h * 0.72, sz: 0.78, color: stone },
-    { shape: "sphere", x: 0.36, y: h * 0.28, z: 0.18, sx: 0.52, sy: h * 0.46, sz: 0.46, color: stoneDark },
-    { shape: "sphere", x: -0.34, y: h * 0.22, z: -0.18, sx: 0.42, sy: h * 0.36, sz: 0.38, color: stone },
-    { shape: "sphere", x: -0.04, y: h * 0.72, z: 0.02, sx: 0.58, sy: h * 0.22, sz: 0.52, color: moss },
+    blob(0, h * 0.34, 0, 0.72, h * 0.48, 0.62, stone),
+    blob(0.5, h * 0.2, 0.22, 0.38, h * 0.28, 0.34, stoneDark),
+    blob(-0.46, h * 0.15, -0.26, 0.3, h * 0.22, 0.28, stoneDark),
+    blob(-0.08, h * 0.7, -0.02, 0.46, h * 0.14, 0.4, moss),
   ];
   const outcrop = (stone: number, stoneHi: number, moss: number, h: number): Part[] => [
-    // Tall stepped cliff outcrop with warm sunlit top & side boulder
-    { shape: "box", x: 0, y: h * 0.4, z: 0, sx: 0.92, sy: h * 0.8, sz: 0.82, color: stone, ry: 0.6, rx: 0.08 },
-    { shape: "box", x: -0.18, y: h * 0.58, z: -0.08, sx: 0.64, sy: h * 0.66, sz: 0.6, color: stoneHi, ry: 0.25, rz: 0.1 },
-    { shape: "sphere", x: 0.34, y: h * 0.26, z: 0.2, sx: 0.48, sy: h * 0.42, sz: 0.44, color: stone },
-    { shape: "sphere", x: -0.16, y: h * 0.86, z: -0.06, sx: 0.42, sy: h * 0.18, sz: 0.4, color: moss },
+    blob(0, h * 0.36, 0, 0.6, h * 0.46, 0.52, stone),
+    blob(-0.2, h * 0.64, -0.08, 0.4, h * 0.34, 0.38, stoneHi),
+    blob(0.42, h * 0.22, 0.24, 0.36, h * 0.3, 0.34, stone),
+    blob(-0.2, h * 0.93, -0.08, 0.3, h * 0.08, 0.28, moss),
   ];
   const rubble = (stone: number, stoneHi: number, tuft: number): Part[] => [
-    // Natural multi-stone pebble cluster with tiny grass accent
-    { shape: "sphere", x: 0, y: 0.18, z: 0, sx: 0.54, sy: 0.32, sz: 0.46, color: stone },
-    { shape: "sphere", x: 0.34, y: 0.13, z: -0.12, sx: 0.3, sy: 0.22, sz: 0.28, color: stoneHi },
-    { shape: "sphere", x: -0.28, y: 0.11, z: 0.18, sx: 0.24, sy: 0.17, sz: 0.22, color: stone },
-    { shape: "cone", x: 0.16, y: 0.2, z: 0.22, sx: 0.12, sy: 0.24, sz: 0.12, color: tuft },
+    blob(0, 0.14, 0, 0.44, 0.24, 0.38, stone),
+    blob(0.42, 0.09, -0.16, 0.22, 0.15, 0.2, stoneHi),
+    blob(-0.34, 0.08, 0.22, 0.18, 0.12, 0.17, stone),
+    { shape: "cone", x: 0.18, y: 0.14, z: 0.34, sx: 0.07, sy: 0.3, sz: 0.07, color: tuft },
+    { shape: "cone", x: 0.28, y: 0.11, z: 0.3, sx: 0.06, sy: 0.22, sz: 0.06, color: tuft },
   ];
   return [
     { key: "rock0", height: 1.35, geometry: compose(mossyBoulder(0x968f82, 0x7e786c, 0x629248, 1.35)) },
@@ -1758,14 +1823,26 @@ export function buildRockModels(): BuiltModel[] {
 }
 
 export function buildModels(): BuiltModel[] {
-  return Object.entries(CATALOG).map(([key, entry]) => ({
+  return Object.entries({ ...CATALOG, ...buildingVariants({ box, pitch, win: WIN }) }).map(([key, entry]) => ({
     key,
     height: entry.height,
     geometry: compose(entry.parts),
   }));
 }
 
-export function modelForZone(zone: number, level: number): { key: string; height: number } | null {
+/** `seed` (Feldindex) wählt den Entwurf; ohne Angabe kommt das Grundmodell. */
+export function modelForZone(zone: number, level: number, seed?: number): { key: string; height: number } | null {
+  const base = baseModelForZone(zone, level);
+  if (!base || seed === undefined) return base;
+  const key = variantKey(base.key, seed);
+  if (key === base.key) return base;
+  variantHeights ??= new Map(Object.entries(buildingVariants({ box, pitch, win: WIN })).map(([k, v]) => [k, v.height]));
+  return { key, height: variantHeights.get(key) ?? base.height };
+}
+
+let variantHeights: Map<string, number> | null = null;
+
+function baseModelForZone(zone: number, level: number): { key: string; height: number } | null {
   if (level <= 0) return null;
   if (zone === Zone.Residential && level <= 2) return { key: "cottage", height: CATALOG.cottage.height };
   if (zone === Zone.Residential && level <= 4) return { key: "apartments", height: CATALOG.apartments.height };

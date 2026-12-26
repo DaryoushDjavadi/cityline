@@ -444,9 +444,10 @@ function buildChunkGeometry(
       out.lerp(cliffRock, Math.min(0.72, (slope - 0.055) * 3.6));
     }
     if (biome === "arid" && h > 1.5) out.lerp(terracottaRidge, Math.min(0.54, (h - 1.5) * 0.18));
-    if (biome === "alpine") {
-      const hd = h + (microN * 0.4 + macroN * 0.3) * 0.5;
-      if (hd > 2.1) out.lerp(alpineSlate, Math.min(0.62, ((hd - 2.1) / 1.8) * 0.62));
+    const hdRock = h + (microN * 0.4 + macroN * 0.3) * 0.5;
+    const rockStart = biome === "alpine" ? snowLine - 2.6 : snowLine - 2.1;
+    if (hdRock > rockStart) {
+      out.lerp(alpineSlate, Math.min(0.65, ((hdRock - rockStart) / 2.2) * 0.65));
     }
     const sandMix = vSand[vy * cols + vx] ?? 0;
     if (sandMix > 0.01) {

@@ -30,7 +30,7 @@ interface ActiveFarmer {
 const MAX_FARMERS = 96;
 const SHIRT_COLORS = [0xe8d9b8, 0xd46a44, 0x5c8f52, 0xe0b44a, 0xc95a4b, 0xf2ede0];
 const FARMER_ROLE_KEYS: readonly RoleLookKey[] = ["farmer0", "farmer1", "farmer2"];
-const FARMER_POSES = ["idle0", "walk0", "walk3"] as const;
+const FARMER_POSES = ["idle0", "walk0", "walk1", "walk2", "walk3", "walk4", "walk5", "work0", "work1", "work2", "work3"] as const;
 
 function mix(n: number): number {
   let h = n | 0;
@@ -207,7 +207,8 @@ export class FarmWorkerLayer {
 
       if (this.extReady) {
         const roleKey = FARMER_ROLE_KEYS[f.variant]!;
-        const pose = workPause ? "idle0" : ((Math.floor(t * 3.2 + f.phase) & 1) === 0 ? "walk0" : "walk3");
+        // Arbeitspause = hacken, sonst voller Gehzyklus.
+        const pose = workPause ? `work${Math.floor(t * 4 + f.phase) % 4}` : `walk${Math.floor(t * 7 + f.phase) % 6}`;
         const key = `${roleKey}:${pose}`;
         const mesh = this.extMeshes.get(key) ?? this.extMeshes.get(`${roleKey}:idle0`);
         if (mesh) {

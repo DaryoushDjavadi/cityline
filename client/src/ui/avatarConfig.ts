@@ -9,12 +9,21 @@ export type AvatarHairStyle =
   | "pigtails"
   | "bun"
   | "curly"
+  | "long"
+  | "afro"
+  | "mohawk"
+  | "buzz"
+  | "braid"
   | "bald";
 
 export type AvatarExpression = "friendly" | "grin" | "cool";
 export type AvatarFacialDetail = "none" | "freckles" | "mustache" | "beard";
-export type AvatarShirtStyle = "tee" | "striped" | "polo" | "hoodie" | "jacket" | "overalls";
-export type AvatarAccessory = "none" | "glasses" | "sunglasses" | "cap" | "beanie" | "sunhat" | "scarf";
+export type AvatarShirtStyle = "tee" | "striped" | "polo" | "hoodie" | "jacket" | "overalls" | "sweater" | "suit" | "hivis" | "dress";
+export type AvatarAccessory = "none" | "glasses" | "sunglasses" | "cap" | "beanie" | "sunhat" | "scarf" | "headphones" | "backpack" | "tophat" | "crown" | "flower";
+export type AvatarBottomStyle = "jeans" | "shorts" | "skirt" | "cargo";
+export type AvatarShoeStyle = "sneaker" | "boots" | "sandals";
+export type AvatarBuild = "slim" | "normal" | "sturdy";
+export type AvatarHeight = "small" | "medium" | "tall";
 
 export interface AvatarConfig {
   skin: number;
@@ -27,6 +36,10 @@ export interface AvatarConfig {
   pantsColor: number;
   accessory: AvatarAccessory;
   backdrop: number;
+  bottomStyle: AvatarBottomStyle;
+  shoeStyle: AvatarShoeStyle;
+  build: AvatarBuild;
+  height: AvatarHeight;
 }
 
 export interface SwatchOption {
@@ -73,6 +86,11 @@ export const AVATAR_HAIR_STYLES: readonly { id: AvatarHairStyle; label: string }
   { id: "pigtails", label: "Doppelzopf" },
   { id: "bun", label: "Dutt" },
   { id: "curly", label: "Locken" },
+  { id: "long", label: "Lang" },
+  { id: "afro", label: "Afro" },
+  { id: "mohawk", label: "Irokese" },
+  { id: "buzz", label: "Stoppeln" },
+  { id: "braid", label: "Flechtzopf" },
   { id: "bald", label: "Glatze" },
 ] as const;
 
@@ -93,6 +111,10 @@ export const AVATAR_SHIRT_STYLES: readonly { id: AvatarShirtStyle; label: string
   { id: "hoodie", label: "Hoodie" },
   { id: "jacket", label: "Jacke" },
   { id: "overalls", label: "Latzhose" },
+  { id: "sweater", label: "Pullover" },
+  { id: "suit", label: "Anzug" },
+  { id: "hivis", label: "Warnweste" },
+  { id: "dress", label: "Kleid" },
 ] as const;
 
 export const AVATAR_SHIRT_COLORS: readonly SwatchOption[] = [
@@ -123,6 +145,36 @@ export const AVATAR_ACCESSORIES: readonly { id: AvatarAccessory; label: string }
   { id: "beanie", label: "Beanie" },
   { id: "sunhat", label: "Strohhut" },
   { id: "scarf", label: "Halstuch" },
+  { id: "headphones", label: "Kopfhörer" },
+  { id: "backpack", label: "Rucksack" },
+  { id: "tophat", label: "Zylinder" },
+  { id: "crown", label: "Krone" },
+  { id: "flower", label: "Blume" },
+] as const;
+
+export const AVATAR_BOTTOM_STYLES: readonly { id: AvatarBottomStyle; label: string }[] = [
+  { id: "jeans", label: "Lange Hose" },
+  { id: "shorts", label: "Shorts" },
+  { id: "skirt", label: "Rock" },
+  { id: "cargo", label: "Cargohose" },
+] as const;
+
+export const AVATAR_SHOE_STYLES: readonly { id: AvatarShoeStyle; label: string }[] = [
+  { id: "sneaker", label: "Sneaker" },
+  { id: "boots", label: "Stiefel" },
+  { id: "sandals", label: "Sandalen" },
+] as const;
+
+export const AVATAR_BUILDS: readonly { id: AvatarBuild; label: string }[] = [
+  { id: "slim", label: "Schlank" },
+  { id: "normal", label: "Normal" },
+  { id: "sturdy", label: "Kräftig" },
+] as const;
+
+export const AVATAR_HEIGHTS: readonly { id: AvatarHeight; label: string }[] = [
+  { id: "small", label: "Klein" },
+  { id: "medium", label: "Mittel" },
+  { id: "tall", label: "Groß" },
 ] as const;
 
 /** Warm Parkschild-style portrait backdrop tones (no AI-slop neon/purple). */
@@ -181,6 +233,10 @@ export function defaultAvatarForSeed(seed: string): AvatarConfig {
     pantsColor: Math.floor(nextRand(st) * AVATAR_PANTS_COLORS.length),
     accessory: nextRand(st) < 0.6 ? pickFrom(AVATAR_ACCESSORIES.slice(1), nextRand(st)).id : "none",
     backdrop: Math.floor(nextRand(st) * AVATAR_BACKDROPS.length),
+    bottomStyle: pickFrom(AVATAR_BOTTOM_STYLES, nextRand(st)).id,
+    shoeStyle: pickFrom(AVATAR_SHOE_STYLES, nextRand(st)).id,
+    build: pickFrom(AVATAR_BUILDS, nextRand(st)).id,
+    height: pickFrom(AVATAR_HEIGHTS, nextRand(st)).id,
   };
 }
 
@@ -209,6 +265,10 @@ export function randomizeAvatar(rng: () => number = Math.random): AvatarConfig {
     pantsColor,
     accessory,
     backdrop,
+    bottomStyle: pickFrom(AVATAR_BOTTOM_STYLES, rng()).id,
+    shoeStyle: pickFrom(AVATAR_SHOE_STYLES, rng()).id,
+    build: pickFrom(AVATAR_BUILDS, rng()).id,
+    height: pickFrom(AVATAR_HEIGHTS, rng()).id,
   };
 }
 
@@ -235,6 +295,10 @@ export function sanitizeAvatarConfig(raw: unknown, fallbackSeed = "cityline"): A
     pantsColor: clampIndex(obj.pantsColor, AVATAR_PANTS_COLORS.length, base.pantsColor),
     accessory,
     backdrop: clampIndex(obj.backdrop, AVATAR_BACKDROPS.length, base.backdrop),
+    bottomStyle: AVATAR_BOTTOM_STYLES.some((b) => b.id === obj.bottomStyle) ? obj.bottomStyle! : "jeans",
+    shoeStyle: AVATAR_SHOE_STYLES.some((b) => b.id === obj.shoeStyle) ? obj.shoeStyle! : "sneaker",
+    build: AVATAR_BUILDS.some((b) => b.id === obj.build) ? obj.build! : "normal",
+    height: AVATAR_HEIGHTS.some((b) => b.id === obj.height) ? obj.height! : "medium",
   };
 }
 
@@ -250,6 +314,10 @@ export function avatarKey(config: AvatarConfig): string {
     config.pantsColor,
     config.accessory,
     config.backdrop,
+    config.bottomStyle,
+    config.shoeStyle,
+    config.build,
+    config.height,
   ].join("-");
 }
 
@@ -296,6 +364,18 @@ export function renderAvatarPortraitSvg(config: AvatarConfig): string {
   } else if (config.hairStyle === "curly") {
     hairBack = `<circle cx="24" cy="35" r="11" fill="${hair}"/><circle cx="76" cy="35" r="11" fill="${hair}"/>`;
     hairFront = `<circle cx="33" cy="23" r="11" fill="${hair}"/><circle cx="50" cy="18" r="12" fill="${hair}"/><circle cx="67" cy="23" r="11" fill="${hair}"/>`;
+  }
+
+  if (config.hairStyle === "long" || config.hairStyle === "braid") {
+    hairBack = `<path d="M21,40 Q18,84 32,86 L68,86 Q82,84 79,40 Q74,17 50,16 Q26,17 21,40 Z" fill="${hair}"/>`;
+    hairFront = `<path d="M25,42 Q30,19 50,17 Q70,19 75,42 Q64,31 50,30 Q36,31 25,42 Z" fill="${hair}"/>`;
+  } else if (config.hairStyle === "afro") {
+    hairBack = `<circle cx="50" cy="36" r="34" fill="${hair}"/>`;
+    hairFront = `<path d="M25,42 Q30,19 50,17 Q70,19 75,42 Q64,31 50,30 Q36,31 25,42 Z" fill="${hair}"/>`;
+  } else if (config.hairStyle === "mohawk") {
+    hairFront = `<path d="M42,32 L45,6 L50,14 L55,6 L58,32 Z" fill="${hair}"/>`;
+  } else if (config.hairStyle === "buzz") {
+    hairFront = `<path d="M28,42 Q32,24 50,23 Q68,24 72,42 Q62,32 50,32 Q38,32 28,42 Z" fill="${hair}" opacity="0.7"/>`;
   }
 
   let outfitSvg = `<path d="M18,100 L28,74 Q50,69 72,74 L82,100 Z" fill="${shirt}"/>`;

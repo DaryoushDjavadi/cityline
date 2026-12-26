@@ -87,6 +87,7 @@ export interface ZooPark {
 export const SPECIES_ICON: Record<string, string> = {
   lion: "🦁", elephant: "🐘", giraffe: "🦒", zebra: "🦓", kangaroo: "🦘", bear: "🐻", monkey: "🐒", redpanda: "🦊",
   wolf: "🐺", seal: "🦭", flamingo: "🦩", otter: "🦦", penguin: "🐧", polarbear: "🐻‍❄️", rabbit: "🐇", goat: "🐐", alpaca: "🦙",
+  tiger: "🐅", panda: "🐼", hippo: "🦛", rhino: "🦏", camel: "🐫", arcticfox: "🦊", deer: "🦌", tortoise: "🐢",
 };
 export const ITEM_ICON: Record<ItemKind, string> = { food: "🥣", water: "💧", toy: "⚽", shelter: "🛖", plant: "🌿", rock: "🪨", tree: "🌳", pool: "🫧", hay: "🌾" };
 const ORIGIN_NAME: Record<OriginId, string> = { circus: "circus", rescue: "rescue", breeder: "medal", wild: "globe", born: "bottle" };

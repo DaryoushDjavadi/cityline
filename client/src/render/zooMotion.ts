@@ -21,6 +21,8 @@ export interface Pose {
   moving?: number;
   /** 0.173: Continuous gait phase in radians for multi-frame leg/wing/flipper animation. */
   gaitPhase?: number;
+  /** Wählt die Fress- oder Schlaf-Pose des Modells. */
+  action?: "eat" | "sleep";
 }
 
 const BREAK = 10.5;
@@ -84,6 +86,7 @@ export function wanderPose(animal: Animal, time: number, radius: number, scale: 
       roll: roam.roll * (1 - w) + Math.sin(time * 0.55 + id) * 0.04 * w,
       pitch: 0.06 * w + breathWave * 0.025 * w,
       breath: 1 + breathWave * 0.028 * w,
+      action: w > 0.7 ? "sleep" : undefined,
       moving: (roam.moving ?? 0) * (1 - w),
       gaitPhase: roam.gaitPhase,
     };
@@ -136,6 +139,7 @@ export function wanderPose(animal: Animal, time: number, radius: number, scale: 
     y: there ? 0 : roam.y,
     roll: there ? Math.sin(time * 1.6 + id) * 0.025 : roam.roll,
     pitch: there ? 0.32 + Math.sin(time * chewFreq + id) * 0.11 : 0,
+    action: there ? "eat" : undefined,
     breath: 1 + Math.sin(time * breathFreq + id) * 0.015,
     moving: there ? 0 : 0.9,
     gaitPhase: roam.gaitPhase,
@@ -197,6 +201,7 @@ function roamPose(animal: Animal, time: number, radius: number, scale: number, m
     y: strideBob + idleBreath,
     roll: walkRoll,
     pitch: grazePitch + stridePitch,
+    action: pauseWeight > 0.7 && grazing > 0.6 ? "eat" : undefined,
     breath: 1 + Math.sin(time * breathFreq + id) * 0.016,
     moving: walkWeight,
     gaitPhase: time * gaitFreq + id * 1.37,

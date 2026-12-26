@@ -7,6 +7,18 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.209.0",
+    at: "26. Dez 2026, 12:49 Uhr",
+    title: "Neuer Fuhrpark, Low-Poly-Assets, Zoo-Tiere & echte Berge",
+    items: [
+      "Fuhrpark (#185): 22 eigene Low-Poly-Fahrzeuge im Pixel-Look inkl. Einsatz-, Bau- und Straßenfahrzeugen.",
+      "Natur & Luft (#186): Neue facettierte Bäume, Felsen und überarbeitete Flugzeug-Modelle.",
+      "Figuren & Gebäude (#187): Modulare Bewohner & Arbeiter, erweiterter Charakter-Editor und 27 Gebäude-Varianten.",
+      "Zoo (#188): 8 neue Tierarten (Tiger, Panda, Nilpferd, Nashorn, Kamel, Polarfuchs, Hirsch, Schildkröte), neue Animationen & Gehege.",
+      "Berge & Ski: Deutlich höhere Berge (Terrain-Gen & Terraforming), Schneegrenze erst in hohen Lagen und Sessellift nur an echten Bergen.",
+    ],
+  },
+  {
     version: "0.208.1",
     at: "26. Dez 2026, 12:41 Uhr",
     title: "Pitbike-Bau & Stadt-First-Person Fix",
