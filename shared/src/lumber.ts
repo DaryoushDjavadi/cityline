@@ -164,7 +164,7 @@ export function sellTimberAtLumber(city: CityState, index: number): number {
   if (wood < LUMBER_SELL_WOOD) return 0;
   city.wood = Math.max(0, wood - LUMBER_SELL_WOOD);
   const payout = status.timberyard ? Math.round(LUMBER_SELL_PAYOUT * 1.35) : LUMBER_SELL_PAYOUT;
-  city.funds = Math.min(5_000_000, city.funds + payout);
+  city.funds = Math.min(50_000_000, city.funds + payout);
   return payout;
 }
 

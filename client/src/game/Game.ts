@@ -3441,8 +3441,10 @@ export class Game {
       if (pt) {
         this.tfDragging = true;
         this.tfFlattenY = tfMode === "flatten" ? sampleLiveTerrainHeight(this.city, pt.x, pt.z) : undefined;
-        this.tfLastAt = performance.now();
+        // Bäume/Häuser erst am Ende des Pinselstrichs neu setzen, nur die geänderten Terrain-Chunks sofort.
+        this.view.holdTerrainObjects = true;
         this.applyTerraformAt(pt.x, pt.z, tfMode);
+        this.tfLastAt = performance.now();
         this.view.setTerrainBrush(this.city, pt.x, pt.z, this.terraformRadius(), tfMode);
         this.canvas.setPointerCapture(event.pointerId);
       }
@@ -3510,8 +3512,9 @@ export class Game {
         if (this.tfDragging) {
           const now = performance.now();
           if (now - this.tfLastAt >= 45) {
-            this.tfLastAt = now;
             this.applyTerraformAt(pt.x, pt.z, tfHoverMode);
+            // Zeit ab Ende messen, damit auf langsamen Geräten zwischendurch gezeichnet wird.
+            this.tfLastAt = performance.now();
           }
         }
       } else {
@@ -3533,6 +3536,10 @@ export class Game {
     if (this.tfDragging) {
       this.tfDragging = false;
       this.tfFlattenY = undefined;
+      this.view.holdTerrainObjects = false;
+      const meta = buildMeta(this.city);
+      if (this.mode === "single") this.rememberWorker(true, meta);
+      this.publish(meta);
       this.pointers.delete(event.pointerId);
       this.tapDownAt = null;
       return;
@@ -5055,9 +5062,8 @@ export class Game {
     if (this.stroke.length > 0) this.refreshPreview();
   }
 
-  private rememberWorker(running: boolean): void {
+  private rememberWorker(running: boolean, meta: SimMeta = buildMeta(this.city)): void {
     this.generation += 1;
-    const meta = buildMeta(this.city);
     this.worker.postMessage({
       t: "reset",
       generation: this.generation,
@@ -5347,7 +5353,7 @@ export class Game {
     if (isLine(this.city, index) || isPipe(this.city, index)) {
       const power = (this.city.utility[index] & POWER_BIT) !== 0;
       const water = (this.city.utility[index] & WATER_BIT) !== 0;
-      parts.push(power && water ? "Leitung aktiv · Strom · Wasser" : power ? "Leitung aktiv · Strom" : water ? "Leitung aktiv · Wasser" : "Leitung ohne Versorgung");
+      parts.push(power || water ? "Leitung aktiv" : "Leitung ohne Versorgung");
     }
     const service = serviceInfo(this.city.services[index]);
     if (service) parts.push(service.name);
@@ -9095,7 +9101,7 @@ export class Game {
   private applyLocal(command: Command, quiet = false): ReturnType<typeof applyCommand> {
     const result = applyCommand(this.city, command);
     if (result.applied.length > 0) {
-      refreshUtilities(this.city);
+      if (command.type !== "terraform") refreshUtilities(this.city);
       if (command.type === "terraform") {
         this.view.rebuildTerrainChunks(this.city, result.applied);
       }
@@ -9105,10 +9111,16 @@ export class Game {
         this.view.noteBuilt(result.applied);
       }
     }
+    if (command.type === "terraform" && this.tfDragging) {
+      if (this.mode === "multi") this.socket?.emit("command", { id: crypto.randomUUID(), command });
+      return result;
+    }
     // 0.138.1: say why a fresh street lamp stays dark instead of leaving the player guessing.
     const darkLamp = command.type === "service" && command.kind === ServiceKind.Lamp && result.applied.length > 0 && !lampHasPower(this.city, command.index);
-    if (this.mode === "single") this.rememberWorker(true);
-    this.publish();
+    // Den Stadt-Stand nur einmal berechnen und an Worker und Anzeige weitergeben.
+    const meta = buildMeta(this.city);
+    if (this.mode === "single") this.rememberWorker(true, meta);
+    this.publish(meta);
     if (this.mode === "multi") this.socket?.emit("command", { id: crypto.randomUUID(), command });
     if (result.ok && result.applied.length > 0 && command.type === "service" && command.kind !== ServiceKind.Lamp && command.kind !== ServiceKind.TierparkPart && command.kind !== ServiceKind.AirportPart) {
       const name = serviceInfo(command.kind)?.name;

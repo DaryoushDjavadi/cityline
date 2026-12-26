@@ -5,6 +5,7 @@ import {
   Zone,
   applyCommand,
   applyTerrainBrush,
+  buildMeta,
   cellCoords,
   cellHeight,
   cellIndex,
@@ -19,6 +20,7 @@ import {
   sampleLiveTerrainHeight,
   saveToCity,
   snowLineForBiome,
+  stepSimulation,
   validateSkiLiftSpan,
   type BiomeId,
 } from "../shared/src/index.ts";
@@ -168,6 +170,28 @@ for (const biome of biomes) {
   ok(applyCommand(city, { type: "service", index: idx, kind: ServiceKind.FunparkKicker }).ok, "placed FunparkKicker on terraformed hill");
   const obs = collectFunparkObstacles(city);
   ok(obs.length === 1 && Math.abs(obs[0]!.y - liveH) < 0.1, "Funpark obstacle uses live terraformed terrain height");
+}
+
+// 6. 0.211.2: Multi-peak alpine massif (zero 24m plateau clamp) & Moneytown 10 Mio € persistence
+{
+  const mt = createMoneytownCity();
+  const m = islandMountainMassif(mt);
+  ok(m.peaks.length >= 4, `alpine massif has >= 4 peaks, got ${m.peaks.length}`);
+  const heights = m.peaks.map((p) => cellHeight(mt, Math.round(p.x), Math.round(p.y)));
+  ok(heights[0]! > 36, `main summit rises well above old 24m clamp: ${heights[0]!.toFixed(1)}m`);
+  const spread = Math.max(...heights) - Math.min(...heights);
+  ok(spread >= 12, `peaks have genuinely varied heights (spread=${spread.toFixed(1)}m)`);
+
+  // Ensure Moneytown keeps 10 Mio € even after simulation ticks (no 5M clamp)
+  stepSimulation(mt);
+  stepSimulation(mt);
+  ok(mt.funds >= 9_500_000, `Moneytown keeps ~10 Mio € after sim ticks, got ${mt.funds}`);
+
+  // Fast buildMeta on 128x128 (PR #199)
+  const t0 = performance.now();
+  buildMeta(mt);
+  const dt = performance.now() - t0;
+  ok(dt < 60, `buildMeta on 128x128 runs fast (<60ms), got ${dt.toFixed(2)}ms`);
 }
 
 console.log(`release-0211-tests: ${checks} checks ok`);
