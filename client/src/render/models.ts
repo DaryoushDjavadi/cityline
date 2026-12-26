@@ -1,6 +1,6 @@
 import * as THREE from "three";
-import { buildingVariants, variantKey } from "./buildingVariants.ts";
 import { farmModelKey, lumberModelKey, mineModelKey, ServiceKind, Zone } from "../../../shared/src/index.ts";
+import { buildingVariants, variantKey } from "./buildingVariants.ts";
 
 export interface BuiltModel {
   key: string;
