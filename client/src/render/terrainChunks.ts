@@ -27,6 +27,8 @@ import {
   type CityState,
   type TerrainBrushMode,
 } from "../../../shared/src/index.ts";
+const smooth01 = (t: number): number => { const k = Math.max(0, Math.min(1, t)); return k * k * (3 - 2 * k); };
+
 function groundPalette(biome: BiomeId): [number, number] {
   if (biome === "arid") return [0xd9b984, 0xd0ae78];
   if (biome === "alpine") return [0x6f9e5a, 0x679453];
@@ -581,6 +583,7 @@ function buildChunkGeometry(
     biome === "arid" ? 0xc47b4e : biome === "alpine" ? 0x86909a : biome === "tropical" ? 0x6a7a62 : biome === "archipelago" ? 0xb8b29e : 0x8f8c7a,
   );
   const alpineSlate = new THREE.Color(0x88929c);
+  const highMeadow = new THREE.Color(biome === "tropical" ? 0x7fb866 : 0x8dbb78);
   const alpineSnow = new THREE.Color(0xfafdff);
   const thinSnow = new THREE.Color(0xe6f0fa);
   const alpineSnowShade = new THREE.Color(0xd6eaff);
@@ -626,21 +629,25 @@ function buildChunkGeometry(
     out.offsetHSL(
       macroN * 0.02 + microN * 0.008,
       0.015 + macroN * 0.04,
-      Math.min(0.06, h * 0.016) - Math.max(0, (h - 2.6) * 0.024) + macroN * 0.03 + microN * 0.016,
+      Math.min(0.05, h * 0.016) + macroN * 0.03 + microN * 0.016,
     );
+
+    // Higher ground turns into pale mountain meadow. (Used to get darker without limit: black on the tall hills.)
+    if (biome !== "arid" && h > 2.6) out.lerp(highMeadow, smooth01((h - 2.6) / 7) * (0.6 + macroN * 0.3));
 
     if (freshWaterNear && h < 1.35) {
       out.lerp(mossyBank, (1 - Math.max(0, Math.min(1, h / 1.35))) * 0.42);
     }
     if (slope > 0.055) {
-      out.lerp(cliffRock, Math.min(0.72, (slope - 0.055) * 3.6));
+      // Gentle slopes stay green, only steep ones show bare rock
+      out.lerp(cliffRock, smooth01((slope - 0.09) / 0.34) * 0.74);
     }
     if (biome === "arid" && h > 1.5) out.lerp(terracottaRidge, Math.min(0.54, (h - 1.5) * 0.18));
     const hdRock = h + (microN * 0.45 + macroN * 0.35) * 0.6;
     const rockStart = biome === "alpine" ? snowLine - 3.2 : snowLine - 2.6;
     if (hdRock > rockStart) {
       const rockT = Math.min(1, (hdRock - rockStart) / 1.9);
-      out.lerp(alpineSlate, Math.min(0.82, rockT * rockT * 0.82));
+      out.lerp(alpineSlate, Math.min(0.5, rockT * rockT * 0.5) * (0.45 + 0.55 * smooth01((slope - 0.12) / 0.3)));
     }
     const sandMix = vSand[vy * cols + vx] ?? 0;
     if (sandMix > 0.01) {
@@ -677,7 +684,9 @@ function buildChunkGeometry(
           ? Math.min(1, 0.78 + ((hdSnow - snowLine) / 0.55) * 0.22)
           : Math.min(1, 0.62 + ((localSnow - 12) / 28) * 0.38);
         const depthFactor = Math.min(1, Math.max(0.72, localSnow / 60));
-        const snowWeight = Math.min(0.98, crispEdge * depthFactor * cliffShed);
+        // Fades in over the last half metre instead of ending in square steps
+        const fringe = naturalSnow ? smooth01(0.12 + (hdSnow - snowLine) / 0.5) : 1;
+        const snowWeight = Math.min(0.98, crispEdge * depthFactor * cliffShed * fringe);
         snowTmp.copy(thinSnow).lerp(alpineSnow, Math.min(1, localSnow / 85));
         // Issue #197: Give shadowed snow slopes a fresh cool-blue alpine sky bounce instead of muddy gray
         const sNorm = subNormal(sx, sy);
