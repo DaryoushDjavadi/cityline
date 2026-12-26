@@ -5,6 +5,7 @@
  * city layer (grass only). Everything is instanced: a few draw calls per habitat.
  */
 import * as THREE from "three";
+import { compose, type Part } from "./models.ts";
 
 export type DecorType = "savanne" | "wald" | "wasser" | "polar" | "wiese";
 
@@ -424,6 +425,85 @@ export function waterSurfaceMaterial(color: number): THREE.MeshStandardMaterial 
 }
 
 /**
+ * Große Blickfänge je Gehege-Art (Einheiten der Innenansicht). Sie stehen am Rand, damit Tiere und
+ * die Einrichtung der Spieler in der Mitte Platz haben. Wasser und Polar lassen das Becken hinten rechts frei.
+ */
+export function landmarkParts(type: DecorType, half: number): Part[] {
+  const parts: Part[] = [];
+  const cyl = (x: number, y: number, z: number, r: number, h: number, color: number, rx = 0, rz = 0, ry = 0): Part => ({ shape: "cyl", x, y, z, sx: r, sy: h, sz: r, color, rx, ry, rz });
+  const ball = (x: number, y: number, z: number, rx: number, ry: number, color: number): Part => ({ shape: "sphere", x, y, z, sx: rx, sy: ry, sz: rx, color });
+  const cone = (x: number, y: number, z: number, r: number, h: number, color: number): Part => ({ shape: "cone", x, y, z, sx: r, sy: h, sz: r, color });
+  const block = (x: number, y: number, z: number, sx: number, sy: number, sz: number, color: number, ry = 0, rz = 0, rx = 0): Part => ({ shape: "box", x, y, z, sx, sy, sz, color, rx, ry, rz });
+  const boulders = (x: number, z: number, s: number, low: number, top: number) => {
+    parts.push(block(x, 0.55 * s, z, 1.9 * s, 1.1 * s, 1.6 * s, low, 0.5, 0.07), block(x + 1.1 * s, 0.35 * s, z + 0.6 * s, 1.1 * s, 0.7 * s, 1.0 * s, low, -0.6));
+    parts.push(block(x - 0.2 * s, 1.3 * s, z - 0.1 * s, 1.1 * s, 0.6 * s, 1.0 * s, top, 1.1, -0.1), block(x - 1.0 * s, 0.25 * s, z + 0.8 * s, 0.7 * s, 0.5 * s, 0.7 * s, top, 0.2));
+  };
+  const acaciaAt = (x: number, z: number, s: number) => {
+    parts.push(cyl(x, 1.4 * s, z, 0.17 * s, 2.8 * s, 0x6e5238, 0, 0.12), cyl(x - 0.45 * s, 2.3 * s, z, 0.09 * s, 1.3 * s, 0x6e5238, 0, 0.75));
+    for (const [dx, y, dz, r] of [[0.15, 2.95, 0, 1.6], [-0.1, 3.25, 0.15, 1.1], [-0.95, 2.85, -0.1, 0.75]] as const) parts.push(cyl(x + dx * s, y * s, z + dz * s, r * s, 0.3 * s, y > 3 ? 0x9cb65c : 0x86a24e));
+  };
+  const pine = (x: number, z: number, s: number, color: number) => {
+    parts.push(cyl(x, 0.5 * s, z, 0.2 * s, 1.0 * s, 0x6a4a30));
+    for (const [y, r] of [[1.5, 1.15], [2.3, 0.9], [3.05, 0.62]] as const) parts.push(cone(x, y * s, z, r * s, 1.4 * s, color));
+  };
+  const back = -half + 1.9;
+  const right = half - 1.9;
+  const left = -half + 1.5;
+
+  if (type === "savanne") {
+    boulders(right - 0.3, back + 0.2, 1.5, 0xae8e68, 0xcaae84);
+    parts.push(block(right - 0.6, 2.35, back + 0.1, 2.3, 0.3, 1.6, 0xd2b88e, 0.3));
+    acaciaAt(left, 1.2, 1.15);
+    acaciaAt(2.0, back - 0.4, 0.85);
+    // Termitenhügel und bleiche Äste
+    for (const [x, z, s] of [[right + 0.3, 1.4, 1], [right - 0.2, 2.2, 0.6]] as const) parts.push(cone(x, 0.8 * s, z, 0.55 * s, 1.6 * s, 0xb8865a), cone(x + 0.3 * s, 0.45 * s, z + 0.2, 0.34 * s, 0.9 * s, 0xc29060));
+    parts.push(cyl(-2.2, 0.3, half - 1.6, 0.2, 2.4, 0xc8b496, 0, Math.PI / 2, 0.35), cyl(-1.6, 0.6, half - 1.7, 0.09, 1.1, 0xc8b496, 0.3, -0.7));
+  } else if (type === "wald") {
+    pine(right + 0.2, back - 0.2, 1.5, 0x3f7a42);
+    pine(right - 1.9, back - 0.6, 1.05, 0x4f8a48);
+    pine(left - 0.3, 1.6, 1.25, 0x356e3e);
+    pine(left, -0.8, 0.85, 0x4a8444);
+    // Klettergerüst aus Stämmen mit Plattform und Seilreifen
+    for (const [x, z, h] of [[0.2, back, 2.6], [2.2, back + 0.1, 1.9], [1.1, back + 1.3, 1.3]] as const) parts.push(cyl(x, h / 2, z, 0.2, h, 0x7a5638), cyl(x, h + 0.03, z, 0.18, 0.06, 0xc8a878));
+    parts.push(block(1.2, 1.85, back + 0.05, 2.5, 0.16, 0.9, 0x9a7048), cyl(1.6, 0.9, back + 0.8, 0.14, 2.0, 0x8a6040, 0.75), cyl(1.2, 2.45, back, 0.11, 2.4, 0x8a6040, 0, Math.PI / 2 - 0.3));
+    parts.push(cyl(0.6, 1.5, back + 0.4, 0.03, 1.1, 0x4a4038), cyl(0.6, 0.95, back + 0.4, 0.3, 0.16, 0x2e2a28));
+    boulders(right, 1.8, 0.8, 0x8a8a80, 0x6a9a50);
+    for (const [x, z] of [[-3.0, half - 1.3], [-2.6, half - 1.0], [3.4, back + 0.4]] as const) parts.push(cyl(x, 0.16, z, 0.08, 0.32, 0xf4ecd8), ball(x, 0.36, z, 0.22, 0.13, 0xc84a3a));
+  } else if (type === "wasser") {
+    // Wasserfall-Felsen neben dem Becken
+    boulders(-0.4, back - 0.3, 1.25, 0x8e8a82, 0xaeaaa0);
+    parts.push(block(0.55, 1.05, back - 0.15, 0.14, 1.9, 0.8, 0x8fd4ee, 0, -0.28), block(1.0, 0.14, back - 0.05, 0.8, 0.16, 1.1, 0xeaf8fc, 0.3));
+    // Holzsteg bis ans Becken
+    for (let k = 0; k < 7; k += 1) parts.push(block(2.4 + k * 0.04, 0.34, -1.0 - k * 0.42, 1.7, 0.1, 0.36, k % 2 ? 0x9a7650 : 0x8a6844));
+    for (const [x, z] of [[1.55, -1.0], [3.35, -1.0], [1.75, -3.5], [3.55, -3.5]] as const) parts.push(cyl(x, 0.45, z, 0.11, 0.9, 0x6a4a30));
+    for (const [x, z] of [[5.4, -5.0], [6.4, -6.6], [3.6, -6.9]] as const) parts.push(cyl(x, 0.17, z, 0.46, 0.04, 0x5c9a48), ball(x + 0.12, 0.27, z, 0.15, 0.11, 0xf4a8c0));
+    for (let k = 0; k < 8; k += 1) {
+      const x = left + (k % 3) * 0.4;
+      const z = 2.2 + k * 0.28;
+      parts.push(cyl(x, 0.75, z, 0.04, 1.5, 0x6e9a40), cyl(x, 1.52, z, 0.1, 0.42, 0x6a4a30));
+    }
+  } else if (type === "polar") {
+    // Eisberg mit Höhle links, Spitzen vorn
+    parts.push(block(left + 0.4, 1.0, 0.4, 2.8, 2.0, 3.4, 0xd2e8f6, 0.15), block(left + 0.2, 2.35, 0.1, 1.9, 0.9, 2.2, 0xe8f4fc, 0.4), block(left, 3.1, -0.1, 0.9, 0.8, 1.0, 0xffffff, 0.8, 0.2));
+    parts.push(block(left + 1.85, 0.62, 0.5, 0.14, 1.2, 1.2, 0x3e6480, 0.15), block(left + 1.95, 1.32, 0.5, 0.35, 0.22, 1.55, 0xf4fbff, 0.15));
+    for (const [x, z, h] of [[left, 3.2, 2.1], [left + 0.8, 3.8, 1.3], [-0.6, back - 0.3, 2.4], [0.2, back + 0.1, 1.5]] as const) parts.push(cone(x, h / 2, z, 0.5, h, 0xbfe0f4));
+    for (const [x, z, sx] of [[-2.8, half - 1.5, 1.8], [2.6, half - 1.2, 1.2]] as const) parts.push(ball(x, 0.1, z, sx, 0.45, 0xf8fcff));
+  } else {
+    // Scheune mit Kreuztor, Kletterrampe und Strohballen
+    const bx = right - 0.4;
+    const bz = back;
+    parts.push(block(bx, 1.05, bz, 3.0, 2.1, 2.2, 0xc84a3a));
+    for (const side of [-1, 1]) parts.push(block(bx, 2.55, bz + side * 0.65, 3.3, 0.16, 1.55, 0x7a4632, 0, 0, side * 0.55));
+    parts.push(block(bx, 2.45, bz, 2.96, 0.7, 0.9, 0xc84a3a), block(bx, 0.75, bz + 1.12, 1.2, 1.5, 0.06, 0xf4efe4));
+    for (const tilt of [-0.66, 0.66]) parts.push(block(bx, 0.75, bz + 1.16, 0.12, 1.85, 0.04, 0xc84a3a, 0, tilt));
+    parts.push(block(left + 0.8, 1.0, 0.6, 1.8, 0.16, 1.6, 0xa07c50), block(left + 2.4, 0.55, 0.6, 1.8, 0.12, 0.8, 0xb08c5c, 0, -0.55));
+    for (const dx of [0.1, 1.5]) for (const dz of [0, 1.2]) parts.push(cyl(left + dx, 0.5, dz, 0.11, 1.0, 0x7a5638));
+    for (const [x, y, z] of [[1.6, 0.4, back], [2.5, 0.4, back + 0.2], [2.0, 1.1, back + 0.1]] as const) parts.push(block(x, y, z, 0.85, 0.7, 0.65, 0xe4c464, 0.15), block(x, y, z, 0.1, 0.72, 0.67, 0xb08c3c, 0.15));
+  }
+  return parts;
+}
+
+/**
  * Full interior dressing for a habitat of `half` size (items live on a grid inside),
  * `pool` = water area for water/polar habitats.
  */
@@ -433,6 +513,10 @@ export function buildInteriorDecor(type: DecorType, opts: { half: number; edge: 
   const { half, pool, low } = opts;
   const inPool = (x: number, z: number, margin = 0.6) => !!pool && Math.abs(x - pool.x) < pool.w / 2 + margin && Math.abs(z - pool.z) < pool.d / 2 + margin;
   group.add(...fence(type, opts.edge, opts.step, random));
+  const landmarks = new THREE.Mesh(compose(landmarkParts(type, half)), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, flatShading: true }));
+  landmarks.castShadow = true;
+  landmarks.receiveShadow = true;
+  group.add(landmarks);
   // 0.151: Clean stone/timber enclosure curb, corner anchor pillars, shade shelter, watering trough & feed rack.
   {
     const curbColor = type === "polar" ? 0xc8d4e0 : type === "savanne" ? 0xb89f78 : type === "wald" ? 0x6f553c : 0xb5ab98;
