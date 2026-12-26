@@ -434,8 +434,6 @@ const errors: string[] = [];
   await page.waitForTimeout(1600);
   await clean(page);
   await page.screenshot({ path: path.join(SHOTS, "tp-02-stadt-tierpark-aussen.png") });
-  const layer = await e2e<{ visitors: number }>(page, "zooLayer");
-  check(layer.visitors >= 3, `Besucher-Schlange am Tor in der Stadt (${layer.visitors})`);
   await pk(page, "enter");
   await page.waitForTimeout(3500);
   let stats = await pk<ParkStats>(page, "stats");

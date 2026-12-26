@@ -122,10 +122,10 @@ export function compose(parts: Part[], detail = 1): THREE.BufferGeometry {
     const normals = piece.getAttribute("normal");
     const colors = piece.getAttribute("color");
     const base = vertex;
+    position.set(positions.array, vertex * 3);
+    normal.set(normals.array, vertex * 3);
+    color.set(colors.array, vertex * 3);
     for (let slot = 0; slot < positions.count; slot += 1) {
-      position.set([positions.getX(slot), positions.getY(slot), positions.getZ(slot)], (vertex + slot) * 3);
-      normal.set([normals.getX(slot), normals.getY(slot), normals.getZ(slot)], (vertex + slot) * 3);
-      color.set([colors.getX(slot), colors.getY(slot), colors.getZ(slot)], (vertex + slot) * 3);
       aWindow[vertex + slot] = winVal;
     }
     vertex += positions.count;

@@ -10,6 +10,7 @@ import { Server } from "socket.io";
 import { isLevelRoom } from "../../shared/src/levels.ts";
 import { cleanRoom } from "../../shared/src/protocol.ts";
 import { saveToCity } from "../../shared/src/save.ts";
+import { attachBugReports } from "./bugReports.ts";
 import { storageInfo } from "./persist.ts";
 import { attachCityServer } from "./rooms.ts";
 
@@ -201,6 +202,45 @@ function allowFeedbackHit(ip: string, now: number): boolean {
   return true;
 }
 
+/** Send feedback to the configured bot webhook. False when there is none or it did not take the message. */
+async function forwardFeedback(payload: Record<string, unknown>): Promise<boolean> {
+  const webhookUrl = process.env.CITYLINE_FEEDBACK_WEBHOOK_URL?.trim();
+  if (!webhookUrl) return false;
+  const rawBody = JSON.stringify(payload);
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  const secret = process.env.CITYLINE_FEEDBACK_WEBHOOK_SECRET?.trim();
+  if (secret) {
+    const ts = Math.floor(Date.now() / 1000);
+    const sig = createHmac("sha256", secret).update(`${ts}.${rawBody}`).digest("hex");
+    headers["X-Cityline-Signature"] = `t=${ts},v1=${sig}`;
+  }
+  try {
+    const res = await fetch(webhookUrl, { method: "POST", headers, body: rawBody, signal: AbortSignal.timeout(8000) });
+    if (!res.ok) console.warn(`[feedback] webhook responded with HTTP ${res.status}`);
+    return res.ok;
+  } catch (error) {
+    console.warn("[feedback] webhook forward failed", error);
+    return false;
+  }
+}
+
+attachBugReports(app, {
+  directory: FEEDBACK_DATA_DIR,
+  allow: (request) => allowFeedbackHit(feedbackClientKey(request), Date.now()),
+  forward: async (report) => {
+    await forwardFeedback({
+      featureId: `bug:${report.id}`,
+      featureTitle: `Bug: ${report.text.split("\n")[0]!.slice(0, 120)}`,
+      version: report.version ?? "",
+      tested: false,
+      note: [report.text, report.place && `Wo: ${report.place}`, report.severity && `Wichtigkeit: ${report.severity}`, report.category && `Kategorie: ${report.category}`, report.scene, report.snapshot && `Spielstand: /api/bugs/${report.id}/snapshot`].filter(Boolean).join("\n").slice(0, 2400),
+      playerName: report.player,
+      appVersion: report.version ?? "",
+      sentAt: report.sentAt,
+    });
+  },
+});
+
 app.post("/api/feedback", express.json({ limit: "16kb" }), async (request, response) => {
   const now = Date.now();
   if (!allowFeedbackHit(feedbackClientKey(request), now)) {
@@ -240,38 +280,8 @@ app.post("/api/feedback", express.json({ limit: "16kb" }), async (request, respo
     saveFeedbackStatus();
   }
 
-  const webhookUrl = process.env.CITYLINE_FEEDBACK_WEBHOOK_URL?.trim();
-  if (!webhookUrl) {
-    response.json({ ok: true, forwarded: false, status: feedbackStatus[featureId] ?? null });
-    return;
-  }
-
-  const rawBody = JSON.stringify(payload);
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
-  const secret = process.env.CITYLINE_FEEDBACK_WEBHOOK_SECRET?.trim();
-  if (secret) {
-    const ts = Math.floor(Date.now() / 1000);
-    const sig = createHmac("sha256", secret).update(`${ts}.${rawBody}`).digest("hex");
-    headers["X-Cityline-Signature"] = `t=${ts},v1=${sig}`;
-  }
-
-  try {
-    const res = await fetch(webhookUrl, {
-      method: "POST",
-      headers,
-      body: rawBody,
-      signal: AbortSignal.timeout(8000),
-    });
-    if (!res.ok) {
-      console.warn(`[feedback] webhook responded with HTTP ${res.status}`);
-      response.json({ ok: true, forwarded: false });
-      return;
-    }
-    response.json({ ok: true, forwarded: true });
-  } catch (error) {
-    console.warn("[feedback] webhook forward failed", error);
-    response.json({ ok: true, forwarded: false });
-  }
+  const forwarded = await forwardFeedback(payload);
+  response.json({ ok: true, forwarded, status: feedbackStatus[featureId] ?? null });
 });
 
 app.get("/api/host", (_request, response) => {

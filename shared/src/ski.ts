@@ -118,27 +118,41 @@ export function activeSnowCannonSignature(city: CityState): string {
   return parts.join(",");
 }
 
+export interface SnowCannonSpray {
+  aimX: number;
+  aimZ: number;
+}
+
+/**
+ * Spray centres of all running snow cannons. Scans the whole map, so collect it ONCE before sampling many points
+ * (a rebuild samples ten thousands of points; scanning 16384 cells for each of them froze the game for seconds).
+ */
+export function activeSnowCannonSprays(city: CityState): SnowCannonSpray[] {
+  const out: SnowCannonSpray[] = [];
+  for (let i = 0; i < city.services.length; i += 1) {
+    if (city.services[i] !== ServiceKind.SnowCannon || !isSnowCannonActive(city, i)) continue;
+    const { x, y } = cellCoords(city, i);
+    const spot = cellToWorld(city, x, y);
+    const rot = cityBuildingRot(city, i);
+    const yaw = rot !== null ? cityRotYaw(rot) : 0;
+    // Shift spray center ~4.5m forward along the cannon barrel so it blankets the piste ahead of the gun
+    out.push({ aimX: spot.x + Math.sin(yaw) * 4.5, aimZ: spot.z + Math.cos(yaw) * 4.5 });
+  }
+  return out;
+}
+
 /**
  * Artificial snow depth in meters (0..1.75 m) contributed by active SnowCannons at a world coordinate.
  * Each active cannon throws a directional snow blanket along its spray cone plus a strong core around the base,
  * allowing ski resorts to maintain a real rideable snow piste even in the green valley below the natural snowline.
  */
-export function snowCannonBoostMetersAt(city: CityState, worldX: number, worldZ: number): number {
+export function snowCannonBoostMetersAt(city: CityState, worldX: number, worldZ: number, sprays: readonly SnowCannonSpray[] = activeSnowCannonSprays(city)): number {
   let boost = 0;
   const rMax = SNOW_CANNON_RADIUS_WORLD;
   const r2Max = rMax * rMax;
-  for (let i = 0; i < city.services.length; i += 1) {
-    if (city.services[i] !== ServiceKind.SnowCannon) continue;
-    if (!isSnowCannonActive(city, i)) continue;
-    const { x, y: cy } = cellCoords(city, i);
-    const spot = cellToWorld(city, x, cy);
-    const rot = cityBuildingRot(city, i);
-    const yaw = rot !== null ? cityRotYaw(rot) : 0;
-    // Shift spray center ~4.5m forward along the cannon barrel so it blankets the piste ahead of the gun
-    const aimX = spot.x + Math.sin(yaw) * 4.5;
-    const aimZ = spot.z + Math.cos(yaw) * 4.5;
-    const dx = worldX - aimX;
-    const dz = worldZ - aimZ;
+  for (const spray of sprays) {
+    const dx = worldX - spray.aimX;
+    const dz = worldZ - spray.aimZ;
     const d2 = dx * dx + dz * dz;
     if (d2 >= r2Max) continue;
     const dist = Math.sqrt(d2);
@@ -153,7 +167,7 @@ export function snowCannonBoostMetersAt(city: CityState, worldX: number, worldZ:
  * 1) Natural snow: 0 m well below snowLineForBiome(biome), rising smoothly to ~1.8-2.3 m on high alpine peaks.
  * 2) Artificial snow: active SnowCannons add up to +1.45-1.75 m across their spray cone, even in the valley!
  */
-export function localSnowDepthMeters(city: CityState, worldX: number, worldZ: number, worldY?: number): number {
+export function localSnowDepthMeters(city: CityState, worldX: number, worldZ: number, worldY?: number, sprays?: readonly SnowCannonSpray[]): number {
   const y = worldY ?? sampleLiveTerrainHeight(city, worldX, worldZ);
   const baseFactor = citySnowDepth(city) / 100;
   const line = snowLineForBiome(city.gen?.biome);
@@ -166,7 +180,7 @@ export function localSnowDepthMeters(city: CityState, worldX: number, worldZ: nu
     naturalMeters = curved * (0.65 + 1.65 * baseFactor);
   }
 
-  const cannonMeters = snowCannonBoostMetersAt(city, worldX, worldZ);
+  const cannonMeters = snowCannonBoostMetersAt(city, worldX, worldZ, sprays);
   return Math.max(0, Math.min(2.5, naturalMeters + cannonMeters));
 }
 
@@ -174,13 +188,13 @@ export function localSnowDepthMeters(city: CityState, worldX: number, worldZ: nu
  * Local snow depth in cm (0..250) at a world coordinate, accounting for elevation above the snow line
  * and nearby active snow cannons boosting piste coverage.
  */
-export function localSnowDepthAt(city: CityState, worldX: number, worldZ: number, worldY?: number): number {
-  return localSnowDepthMeters(city, worldX, worldZ, worldY) * 100;
+export function localSnowDepthAt(city: CityState, worldX: number, worldZ: number, worldY?: number, sprays?: readonly SnowCannonSpray[]): number {
+  return localSnowDepthMeters(city, worldX, worldZ, worldY, sprays) * 100;
 }
 
 /** Gentle visual snow mound thickening (0..0.34 m) where snow cannons visibly raise the snow blanket. */
-export function snowVisualLiftAt(city: CityState, worldX: number, worldZ: number): number {
-  const cannonM = snowCannonBoostMetersAt(city, worldX, worldZ);
+export function snowVisualLiftAt(city: CityState, worldX: number, worldZ: number, sprays?: readonly SnowCannonSpray[]): number {
+  const cannonM = snowCannonBoostMetersAt(city, worldX, worldZ, sprays);
   if (cannonM <= 0.02) return 0;
   return Math.min(0.34, cannonM * 0.24);
 }
@@ -286,6 +300,61 @@ export interface SkiLiftSpanValidation {
   summitY: number;
 }
 
+/** True when the straight line between both stations touches a water cell. */
+function skiLiftCrossesWater(city: CityState, a: { x: number; z: number }, b: { x: number; z: number }): boolean {
+  const steps = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / (CELL_SIZE * 0.5)));
+  for (let i = 0; i <= steps; i += 1) {
+    const x = Math.floor((a.x + ((b.x - a.x) * i) / steps) / CELL_SIZE + city.width / 2);
+    const y = Math.floor((a.z + ((b.z - a.z) * i) / steps) / CELL_SIZE + city.height / 2);
+    if (x < 0 || y < 0 || x >= city.width || y >= city.height || city.terrain[y * city.width + x] === 1) return true;
+  }
+  return false;
+}
+
+function cellGroundY(city: CityState, cell: number): number {
+  const { x, y } = cellCoords(city, cell);
+  const spot = cellToWorld(city, x, y);
+  return sampleLiveTerrainHeight(city, spot.x, spot.z);
+}
+
+/** The two stations in either order: the higher one is always the summit. */
+export function orderSkiLiftStations(city: CityState, a: number, b: number): { valley: number; summit: number } {
+  return cellGroundY(city, b) >= cellGroundY(city, a) ? { valley: a, summit: b } : { valley: b, summit: a };
+}
+
+/** A field a chairlift station may stand on. */
+export function isSkiLiftStationFree(city: CityState, cell: number): boolean {
+  if (!Number.isInteger(cell) || cell < 0 || cell >= city.width * city.height) return false;
+  if (city.terrain[cell] === 1 || city.terrain[cell] === 2) return false;
+  return city.services[cell] === ServiceKind.None && city.levels[cell] === 0 && city.zones[cell] === 0 && (city.roads[cell] & 0b10000) === 0;
+}
+
+/** Best second station for a first one (summit above it or valley below it), or null if no mountain is in reach. */
+export function suggestSkiLiftPartner(city: CityState, first: number, allowed: (cell: number) => boolean = () => true): number | null {
+  if (!isSkiLiftStationFree(city, first)) return null;
+  const from = cellCoords(city, first);
+  const firstY = cellGroundY(city, first);
+  const reach = Math.floor(SKI_LIFT_MAX_SPAN_WORLD / CELL_SIZE);
+  const ranked: Array<{ cell: number; score: number }> = [];
+  for (let y = Math.max(0, from.y - reach); y <= Math.min(city.height - 1, from.y + reach); y += 2) {
+    for (let x = Math.max(0, from.x - reach); x <= Math.min(city.width - 1, from.x + reach); x += 2) {
+      const cell = y * city.width + x;
+      const span = Math.hypot(x - from.x, y - from.y) * CELL_SIZE;
+      if (span < SKI_LIFT_MIN_SPAN_WORLD || span > SKI_LIFT_MAX_SPAN_WORLD) continue;
+      if (!isSkiLiftStationFree(city, cell) || !allowed(cell)) continue;
+      // A long, high run is the most fun; beyond ~260 m the ride up only takes longer
+      const gain = Math.abs(cellGroundY(city, cell) - firstY);
+      ranked.push({ cell, score: gain - Math.abs(span - 260) * 0.05 });
+    }
+  }
+  ranked.sort((a, b) => b.score - a.score);
+  for (const { cell } of ranked) {
+    const pair = orderSkiLiftStations(city, first, cell);
+    if (validateSkiLiftSpan(city, pair.valley, pair.summit).ok) return cell;
+  }
+  return null;
+}
+
 /**
  * 0.211: Validate an explicit 2-point chairlift span (Talstation -> Gipfelstation).
  * Returns clear German reason if invalid, plus live terraformed heights, gain & span.
@@ -325,15 +394,18 @@ export function validateSkiLiftSpan(city: CityState, valleyCell: number, summitC
   if (span > SKI_LIFT_MAX_SPAN_WORLD) {
     return { ok: false, reason: `Strecke zu lang (${Math.round(span)} m · max. ${SKI_LIFT_MAX_SPAN_WORLD} m).`, gain, span, valleyY, summitY };
   }
+  if (skiLiftCrossesWater(city, vw, sw)) {
+    return { ok: false, reason: "Strecke führt über Wasser — Lift und Piste brauchen durchgehend Land.", gain, span, valleyY, summitY };
+  }
   if (gain <= 0.2) {
     return { ok: false, reason: "Gipfelstation muss höher liegen als die Talstation.", gain, span, valleyY, summitY };
   }
   if (gain < SKI_LIFT_MIN_ELEVATION_GAIN) {
-    return { ok: false, reason: `Zu wenig Höhenunterschied (+${gain.toFixed(1)} m · min. +${SKI_LIFT_MIN_ELEVATION_GAIN} m).`, gain, span, valleyY, summitY };
+    return { ok: false, reason: `Zu flach: +${gain.toFixed(1).replace(".", ",")} m Höhenunterschied, es fehlen noch ${(SKI_LIFT_MIN_ELEVATION_GAIN - gain).toFixed(1).replace(".", ",")} m.`, gain, span, valleyY, summitY };
   }
   const minSummit = skiLiftMinSummitY(city);
   if (summitY < minSummit) {
-    return { ok: false, reason: `Gipfel zu niedrig (${Math.round(summitY)} m · min. ${Math.round(minSummit)} m).`, gain, span, valleyY, summitY };
+    return { ok: false, reason: `Gipfel zu niedrig: ${summitY.toFixed(1).replace(".", ",")} m hoch, es fehlen noch ${(minSummit - summitY).toFixed(1).replace(".", ",")} m.`, gain, span, valleyY, summitY };
   }
   return { ok: true, reason: null, gain, span, valleyY, summitY };
 }

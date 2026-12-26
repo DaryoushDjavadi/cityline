@@ -14,6 +14,7 @@ import {
   oceanMask,
   resolveSubVertexMaterial,
   activeSnowCannonSignature,
+  activeSnowCannonSprays,
   citySnowDepth,
   localSnowDepthAt,
   sampleLiveTerrainHeight,
@@ -287,6 +288,39 @@ export class TerrainChunkManager {
     }
   }
 
+  /** Same island, different roads/buildings: rebuild only the chunks whose ground points really moved. */
+  rebuildChanged(city: CityState): void {
+    const before = this.baseCache;
+    if (!before || before.width !== city.width || before.height !== city.height || this.chunks.size === 0) {
+      this.rebuildAll(city);
+      return;
+    }
+    const next = buildBaseGrid(city);
+    this.baseCache = next;
+    const { chunksX, chunksY } = chunkGridSize(city);
+    const dirty = new Set<number>();
+    for (let vy = 0; vy < next.rows; vy += 1) {
+      for (let vx = 0; vx < next.cols; vx += 1) {
+        const i = vy * next.cols + vx;
+        if (
+          before.vHeight[i] === next.vHeight[i] &&
+          before.pointX[i] === next.pointX[i] &&
+          before.pointZ[i] === next.pointZ[i] &&
+          before.vSand[i] === next.vSand[i]
+        ) continue;
+        // Two tiles of margin: normals and slope colours look at the neighbouring corners
+        const cx0 = Math.max(0, Math.floor((vx - 3) / TERRAIN_CHUNK_TILES));
+        const cx1 = Math.min(chunksX - 1, Math.floor((vx + 2) / TERRAIN_CHUNK_TILES));
+        const cy0 = Math.max(0, Math.floor((vy - 3) / TERRAIN_CHUNK_TILES));
+        const cy1 = Math.min(chunksY - 1, Math.floor((vy + 2) / TERRAIN_CHUNK_TILES));
+        for (let cy = cy0; cy <= cy1; cy += 1) for (let cx = cx0; cx <= cx1; cx += 1) dirty.add(cy * chunksX + cx);
+      }
+    }
+    for (const idx of dirty) this.rebuildSingleChunk(city, idx % chunksX, Math.floor(idx / chunksX));
+    // Terraforming and snow that changed in the same step
+    this.syncDeltas(city);
+  }
+
   /** Rebuild ONLY the specified chunk indices (typically 1-4 chunks during live terraforming). */
   rebuildChunks(city: CityState, chunkIndices: readonly number[]): void {
     if (!this.baseCache || this.baseCache.width !== city.width || this.baseCache.height !== city.height) {
@@ -472,6 +506,8 @@ function buildChunkGeometry(
   ty1: number,
   reuseGround?: THREE.BufferGeometry,
 ): { ground: THREE.BufferGeometry; waterPit: THREE.BufferGeometry | null } {
+  // Once per chunk, not once per vertex: this scans the whole map
+  const sprays = activeSnowCannonSprays(city);
   const { cols, pointX, pointZ, vHeight, vSand, ocean, biome, seed } = base;
   const palette = groundPalette(biome);
   const subDiv = TERRAIN_SUB_DIV;
@@ -502,7 +538,7 @@ function buildChunkGeometry(
     if (baseH > 0.35) {
       const wx = (csx / subDiv - city.width / 2) * CELL_SIZE;
       const wz = (csy / subDiv - city.height / 2) * CELL_SIZE;
-      const lift = snowVisualLiftAt(city, wx, wz);
+      const lift = snowVisualLiftAt(city, wx, wz, sprays);
       if (lift > 0) return Math.min(TERRAIN_HEIGHT_MAX, baseH + lift);
     }
     return baseH;
@@ -628,7 +664,7 @@ function buildChunkGeometry(
     // 0.210.1: Crisp noise-fractured mountain snow edge (no muddy gray-green band) + steep cliff rock exposure.
     const wx = (sx / subDiv - city.width / 2) * CELL_SIZE;
     const wz = (sy / subDiv - city.height / 2) * CELL_SIZE;
-    const localSnow = localSnowDepthAt(city, wx, wz, h);
+    const localSnow = localSnowDepthAt(city, wx, wz, h, sprays);
     const edgeNoise = macroN * 0.65 + microN * 0.35;
     const hdSnow = h + edgeNoise * 0.55;
     const naturalSnow = hdSnow >= snowLine && localSnow >= 12;

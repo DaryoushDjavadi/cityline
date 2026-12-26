@@ -7,6 +7,28 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.213.0",
+    at: "26. Dez 2026, 17:00 Uhr",
+    title: "Bug melden & echter Ladebalken",
+    items: [
+      "Bug melden: im Zahnrad-Menü oder überall mit F8. Kurz schreiben, was los ist, fertig. Ort, Wichtigkeit und Kategorie sind freiwillig, Spielstand und Bild kommen auf Wunsch mit.",
+      "Unter „Gemeldet“ steht, wer was wann gemeldet hat. Erledigtes lässt sich abhaken.",
+      "Der Ladebalken läuft genau einmal von 0 bis 100 %. Bei 100 % ist das Spiel samt Modellen wirklich geladen.",
+      "Die Stadt hat keinen Zoo mehr im Gepäck: Tiere und Parkbesucher gibt es nur noch im Erlebnispark. Das Spiel startet dadurch schneller.",
+      "Aufgeräumte Leiste: Ton und Neuigkeiten liegen jetzt im Zahnrad-Menü.",
+    ],
+  },
+  {
+    version: "0.212.1",
+    at: "26. Dez 2026, 16:30 Uhr",
+    title: "Bauen hängt nicht mehr & verständlicher Sessellift",
+    items: [
+      "Behoben: Beim Platzieren von Straßen, Gebäuden und Sesselliften fror das Spiel ein. Es baut jetzt nur noch das Stück Gelände neu, das sich wirklich ändert.",
+      "Sessellift: Tippe auf den Berg oder ins Tal, die Reihenfolge ist egal. Die zweite Station wird passend vorgeschlagen, Schilder zeigen „Tal“ und „Gipfel“.",
+      "Passt eine Liftstrecke nicht, steht jetzt dabei, was genau fehlt (z. B. „es fehlen noch 2,0 m“). Strecken über Wasser gehen nicht mehr.",
+    ],
+  },
+  {
     version: "0.212.0",
     at: "26. Dez 2026, 15:30 Uhr",
     title: "Startfehler-Screen, echte Schnee-Physik & WaveSystem-Tube",
