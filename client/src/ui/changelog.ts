@@ -7,6 +7,16 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.210.0",
+    at: "26. Dez 2026, 13:30 Uhr",
+    title: "Wellenreiten & brechende Wellen vor der Insel",
+    items: [
+      "Brechende 3D-Wellen mit gekrümmter Lippe, Gischt und Peeling rollen in Sets die Küste entlang.",
+      "Hafen-Inspector: neuer Button „Surfbrett nehmen“ direkt neben „Wakeboard fahren“.",
+      "Surfen in 3P & 1P: Rauspaddeln, Welle erwischen, Pop-up, Carven/Cutbacks & Kick-out inkl. Mobil-Joystick & Meeres-Audio.",
+    ],
+  },
+  {
     version: "0.209.1",
     at: "26. Dez 2026, 13:16 Uhr",
     title: "Wildtier-Hinweis, Fahrzeuge, Figuren, Pitbike & Berge",

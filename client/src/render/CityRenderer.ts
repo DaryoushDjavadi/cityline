@@ -1,5 +1,6 @@
 import { TerrainBrushPreview, TerrainChunkManager } from "./terrainChunks.ts";
 import { SkiResortLayer } from "./skiResortLayer.ts";
+import { SurfWavesLayer } from "./surfWaves.ts";
 import type { TerrainBrushMode } from "../../../shared/src/index.ts";
 import * as THREE from "three";
 import { personPoseKey as personKey } from "./personKey.ts";
@@ -454,6 +455,8 @@ export class CityRenderer {
   private precipSnowShown = 0;
   /** 0.207: Animated Ski Resort Layer (Sessellift, Schneekanone plumes, alpine staff, multiplayer snowboarders). */
   readonly skiResort = new SkiResortLayer();
+  /** 0.210: Coastal breaking & peeling surf waves visible in City, Walk & Surf modes. */
+  readonly surfWaves = new SurfWavesLayer();
   private readonly rainRipples: THREE.InstancedMesh;
   private readonly ripplePool: Array<{ x: number; y: number; z: number; age: number; maxAge: number; maxScale: number }> = [];
   private readonly nightOutlineColor = new THREE.Color(0x0d152c);
@@ -697,7 +700,7 @@ export class CityRenderer {
       new THREE.LineBasicMaterial({ color: 0x6a7a48, transparent: true, opacity: 0.08 }),
     );
     this.plot.frustumCulled = false;
-    this.scene.add(this.ground, this.terrainChunks.group, this.brushPreview.group, this.skiResort.group, this.plot, this.backyardLife.group, this.constructionVans.group, this.wildlife.group, this.farmWorkers.group, this.incidents.group);
+    this.scene.add(this.ground, this.terrainChunks.group, this.brushPreview.group, this.skiResort.group, this.surfWaves.group, this.plot, this.backyardLife.group, this.constructionVans.group, this.wildlife.group, this.farmWorkers.group, this.incidents.group);
 
     const lit = new THREE.MeshStandardMaterial({ roughness: 0.82, metalness: 0.04 });
     lit.shadowSide = THREE.FrontSide;
@@ -2790,8 +2793,12 @@ gl_Position = projectionMatrix * mvPosition;`,
       this.paintFoam();
       this.paintWheels();
     }
-    if (this.shown) this.skiResort.sync(this.shown);
+    if (this.shown) {
+      this.skiResort.sync(this.shown);
+      this.surfWaves.sync(this.shown);
+    }
     this.skiResort.update(dt, this.shown);
+    this.surfWaves.update(dt);
     this.updateRain(dt, target, climate);
     const jam = 0.45 + (1 - this.streetActivity) * 0.7;
     if (this.shown) this.refreshDestinations(this.shown);

@@ -207,9 +207,17 @@ export function buildAvatarRig(config: AvatarConfig, options?: { portraitPose?: 
     }
   }
 
-  // Arms + hands
+  // Arms + hands (pivoted at shoulders so rides like surfing can animate paddling & balance)
   for (const side of [-1, 1] as const) {
-    const ax = side * 0.295;
+    const sx = side * 0.255;
+    const sy = 1.08;
+    const armPivot = new THREE.Group();
+    armPivot.position.set(sx, sy, 0);
+    root.add(armPivot);
+    if (side === -1) root.userData.leftArm = armPivot;
+    else root.userData.rightArm = armPivot;
+
+    const ax = side * 0.295 - sx;
     const isShortSleeve =
       config.shirtStyle === "tee" ||
       config.shirtStyle === "striped" ||
@@ -217,16 +225,16 @@ export function buildAvatarRig(config: AvatarConfig, options?: { portraitPose?: 
       config.shirtStyle === "overalls" ||
       config.shirtStyle === "hivis" ||
       config.shirtStyle === "dress";
-    addPart(root, new THREE.SphereGeometry(0.088, 14, 12), shirtMat, side * 0.255, 1.08, 0);
+    addPart(armPivot, new THREE.SphereGeometry(0.088, 14, 12), shirtMat, 0, 0, 0);
     if (isShortSleeve) {
-      addPart(root, new THREE.CylinderGeometry(0.068, 0.064, 0.16, 12), shirtMat, ax, 1.01, 0, 0, 0, side * 0.08);
-      addPart(root, new THREE.CylinderGeometry(0.067, 0.067, 0.024, 12), config.shirtStyle === "striped" ? creamMat : shirtDarkMat, ax + side * 0.006, 0.935, 0, 0, 0, side * 0.08);
-      addPart(root, new THREE.CylinderGeometry(0.058, 0.052, 0.26, 12), skinMat, side * 0.31, 0.82, 0.01, 0, 0, side * 0.06);
+      addPart(armPivot, new THREE.CylinderGeometry(0.068, 0.064, 0.16, 12), shirtMat, ax, 1.01 - sy, 0, 0, 0, side * 0.08);
+      addPart(armPivot, new THREE.CylinderGeometry(0.067, 0.067, 0.024, 12), config.shirtStyle === "striped" ? creamMat : shirtDarkMat, ax + side * 0.006, 0.935 - sy, 0, 0, 0, side * 0.08);
+      addPart(armPivot, new THREE.CylinderGeometry(0.058, 0.052, 0.26, 12), skinMat, side * 0.31 - sx, 0.82 - sy, 0.01, 0, 0, side * 0.06);
     } else {
-      addPart(root, new THREE.CylinderGeometry(0.07, 0.058, 0.4, 12), shirtMat, side * 0.305, 0.89, 0.01, 0, 0, side * 0.07);
-      addPart(root, new THREE.CylinderGeometry(0.062, 0.062, 0.036, 12), shirtDarkMat, side * 0.316, 0.715, 0.016, 0, 0, side * 0.07);
+      addPart(armPivot, new THREE.CylinderGeometry(0.07, 0.058, 0.4, 12), shirtMat, side * 0.305 - sx, 0.89 - sy, 0.01, 0, 0, side * 0.07);
+      addPart(armPivot, new THREE.CylinderGeometry(0.062, 0.062, 0.036, 12), shirtDarkMat, side * 0.316 - sx, 0.715 - sy, 0.016, 0, 0, side * 0.07);
     }
-    addPart(root, new THREE.SphereGeometry(0.06, 12, 10), skinMat, side * 0.32, 0.67, 0.02);
+    addPart(armPivot, new THREE.SphereGeometry(0.06, 12, 10), skinMat, side * 0.32 - sx, 0.67 - sy, 0.02);
   }
 
   // Soft neck
@@ -235,6 +243,7 @@ export function buildAvatarRig(config: AvatarConfig, options?: { portraitPose?: 
   // Head group (centered at y = 1.37)
   const head = new THREE.Group();
   head.position.set(0, 1.37, 0);
+  root.userData.head = head;
   if (options?.portraitPose) {
     // Lively friendly 3/4 portrait head tilt
     head.rotation.set(0.02, -0.05, -0.038);

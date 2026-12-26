@@ -11,7 +11,7 @@
  *    jingles for events / achievements / rank-ups, UI clicks.
  */
 import type { AudioSettings } from "./settings.ts";
-import type { AudioMode, AudioScene, Cue, ExcavatorAudio, PitbikeAudio, PlaneAudio, RideAudio, SnowboardAudio, WakeboardAudio } from "./sfx.ts";
+import type { AudioMode, AudioScene, Cue, ExcavatorAudio, PitbikeAudio, PlaneAudio, RideAudio, SnowboardAudio, SurfAudio, WakeboardAudio } from "./sfx.ts";
 
 type Ctx = AudioContext;
 
@@ -137,6 +137,12 @@ class Engine {
   private lastCue = new Map<Cue, number>();
   /** 0.137: coaster sound beds (built on first use). */
   private excavatorBeds: { bus: GainNode; diesel: OscillatorNode; hydro: OscillatorNode; filter: BiquadFilterNode; gain: GainNode; hydroGain: GainNode } | null = null;
+  private surfBeds: {
+    swellFilter: BiquadFilterNode;
+    swellGain: GainNode;
+    carveFilter: BiquadFilterNode;
+    carveGain: GainNode;
+  } | null = null;
   private wakeboardBeds: { bus: GainNode; motor: OscillatorNode; motorFilter: BiquadFilterNode; motorGain: GainNode; sprayFilter: BiquadFilterNode; sprayGain: GainNode } | null = null;
   private snowboardBeds: { bus: GainNode; windFilter: BiquadFilterNode; windGain: GainNode; carveFilter: BiquadFilterNode; carveGain: GainNode; grindOsc: OscillatorNode; grindGain: GainNode } | null = null;
   private pitbikeBeds: {
@@ -543,6 +549,56 @@ class Engine {
     b.motorGain.gain.setTargetAtTime(0.022 + spd * 0.028, now, 0.08);
     b.sprayFilter.frequency.setTargetAtTime(sample.airborne ? 520 : 820 + carve * 1150, now, 0.07);
     b.sprayGain.gain.setTargetAtTime(sample.airborne ? 0.008 : 0.018 + spd * 0.018 + carve * 0.048, now, 0.06);
+  }
+
+  private ensureSurfBeds(): NonNullable<Engine["surfBeds"]> {
+    if (this.surfBeds) return this.surfBeds;
+    const ctx = this.ctx;
+    const bus = this.fxBus;
+
+    const swellNoise = ctx.createBufferSource();
+    swellNoise.buffer = this.noise;
+    swellNoise.loop = true;
+    const swellFilter = ctx.createBiquadFilter();
+    swellFilter.type = "lowpass";
+    swellFilter.frequency.value = 320;
+    const swellGain = ctx.createGain();
+    swellGain.gain.value = 0;
+    swellNoise.connect(swellFilter).connect(swellGain).connect(bus);
+    swellNoise.start();
+
+    const carveNoise = ctx.createBufferSource();
+    carveNoise.buffer = this.noise;
+    carveNoise.loop = true;
+    const carveFilter = ctx.createBiquadFilter();
+    carveFilter.type = "bandpass";
+    carveFilter.frequency.value = 1150;
+    carveFilter.Q.value = 0.85;
+    const carveGain = ctx.createGain();
+    carveGain.gain.value = 0;
+    carveNoise.connect(carveFilter).connect(carveGain).connect(bus);
+    carveNoise.start();
+
+    this.surfBeds = { swellFilter, swellGain, carveFilter, carveGain };
+    return this.surfBeds;
+  }
+
+  surf(sample: SurfAudio | null): void {
+    const now = this.ctx.currentTime;
+    if (!sample) {
+      if (!this.surfBeds) return;
+      this.surfBeds.swellGain.gain.setTargetAtTime(0, now, 0.16);
+      this.surfBeds.carveGain.gain.setTargetAtTime(0, now, 0.12);
+      return;
+    }
+    const b = this.ensureSurfBeds();
+    const spd = clamp01(sample.speed);
+    const carve = clamp01(sample.carve);
+    const energy = clamp01(sample.waveEnergy);
+    b.swellFilter.frequency.setTargetAtTime(220 + energy * 420, now, 0.1);
+    b.swellGain.gain.setTargetAtTime(0.022 + energy * 0.052, now, 0.1);
+    b.carveFilter.frequency.setTargetAtTime(sample.paddling ? 680 : 920 + carve * 1250, now, 0.07);
+    b.carveGain.gain.setTargetAtTime(sample.paddling ? 0.008 + spd * 0.015 : 0.016 + spd * 0.022 + carve * 0.052, now, 0.06);
   }
 
   private ensureSnowboardBeds(): NonNullable<Engine["snowboardBeds"]> {
@@ -1985,6 +2041,7 @@ export function createAudioEngine(settings: AudioSettings): {
   pitbike: (sample: PitbikeAudio | null) => void;
   excavator: (sample: ExcavatorAudio | null) => void;
   wakeboard: (sample: WakeboardAudio | null) => void;
+  surf: (sample: SurfAudio | null) => void;
   snowboard: (sample: SnowboardAudio | null) => void;
   resume: () => void;
   suspend: () => void;
@@ -2001,6 +2058,7 @@ export function createAudioEngine(settings: AudioSettings): {
     pitbike: (sample) => engine.pitbike(sample),
     excavator: (sample) => engine.excavator(sample),
     wakeboard: (sample) => engine.wakeboard(sample),
+    surf: (sample) => engine.surf(sample),
     snowboard: (sample) => engine.snowboard(sample),
     resume: () => engine.resume(),
     suspend: () => engine.suspend(),
