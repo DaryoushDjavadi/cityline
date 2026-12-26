@@ -35,7 +35,7 @@ export type RigPose = { kind: "walk" | "idle" | "eat" | "sleep"; i: number };
 
 type V = [number, number, number];
 
-function limb(from: V, to: V, r1: number, r2: number, color: number): Part {
+export function limb(from: V, to: V, r1: number, r2: number, color: number): Part {
   const d: V = [from[0] - to[0], from[1] - to[1], from[2] - to[2]];
   const len = Math.hypot(...d) || 0.001;
   return {
@@ -52,7 +52,7 @@ function limb(from: V, to: V, r1: number, r2: number, color: number): Part {
   };
 }
 
-const orb = (x: number, y: number, z: number, sx: number, sy: number, sz: number, color: number): Part => ({ shape: "sphere", x, y, z, sx, sy, sz, color });
+export const orb = (x: number, y: number, z: number, sx: number, sy: number, sz: number, color: number): Part => ({ shape: "sphere", x, y, z, sx, sy, sz, color });
 
 export function quadruped(s: RigSpec, pose: RigPose): { body: Part[]; pattern: Part[] } {
   const body: Part[] = [];

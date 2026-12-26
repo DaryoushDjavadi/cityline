@@ -72,7 +72,6 @@ import {
   LEVEL_COUNT,
   POWER_BIT,
   ServiceKind,
-  habitatTypeOf,
   stepZoo,
   TRADE,
   WATER_BIT,
@@ -6666,13 +6665,6 @@ export class Game {
       return;
     }
     this.parkView.hideGate();
-    if (habitatTypeOf(this.city.services[index]) && !this.city.progress?.off) {
-      this.focus = null;
-      this.selected = index;
-      this.hud.hideInspect();
-      this.zooView.showHabitat(this.city, index);
-      return;
-    }
     this.zooView.hide();
     this.selected = index;
     this.focus = "cell";

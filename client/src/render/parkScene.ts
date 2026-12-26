@@ -622,7 +622,7 @@ export class ParkScene {
     }
     this.scene.add(this.nightLights.group);
     this.buildFountain();
-    this.zoo = new ZooLayer(this.scene, 1);
+    this.zoo = new ZooLayer(this.scene);
     this.coasters = new CoasterLayer(this.scene, this.material, low);
     this.flats = new FlatLayer(this.scene, this.material);
     this.pitbikes = new PitbikeTrackLayer(this.scene);
