@@ -546,7 +546,15 @@ function structureFlattens(city: CityState, index: number): boolean {
   if ((city.roads[index] & ROAD_FLAG) !== 0) return true;
   if (city.levels[index] > 0) return true;
   const service = city.services[index];
-  return service !== ServiceKind.None && service !== ServiceKind.Lamp;
+  return (
+    service !== ServiceKind.None &&
+    service !== ServiceKind.Lamp &&
+    service !== ServiceKind.SnowCannon &&
+    service !== ServiceKind.FunparkKicker &&
+    service !== ServiceKind.FunparkRail &&
+    service !== ServiceKind.FunparkBox &&
+    service !== ServiceKind.FunparkPipe
+  );
 }
 
 export function canPlace(
@@ -636,6 +644,19 @@ export function canPlace(
   if (extra?.kind !== undefined && isRail(city, index) && railBlockedService(extra.kind)) return false;
   if (extra?.kind !== undefined && landmarkBlock(city, extra.kind)) return false;
   if (extra?.kind !== undefined && tierparkBlock(city, extra.kind)) return false;
+  // 0.207: Ski resort buildings, snow cannons and Funpark obstacles can be built freely on snowy slopes without an adjacent road.
+  if (
+    extra?.kind === ServiceKind.SkiLift ||
+    extra?.kind === ServiceKind.SkiLodge ||
+    extra?.kind === ServiceKind.SkiRental ||
+    extra?.kind === ServiceKind.SnowCannon ||
+    extra?.kind === ServiceKind.FunparkKicker ||
+    extra?.kind === ServiceKind.FunparkRail ||
+    extra?.kind === ServiceKind.FunparkBox ||
+    extra?.kind === ServiceKind.FunparkPipe
+  ) {
+    return city.levels[index] === 0 && city.zones[index] === Zone.None;
+  }
   return orthogonalRoad(city, index);
 }
 

@@ -39,6 +39,7 @@ import { PlaneFlight, type PlaneKind } from "../walk/planeFlight.ts";
 import { PitbikeRide } from "../walk/pitbikeRide.ts";
 import { ExcavatorRide } from "../walk/excavatorRide.ts";
 import { WakeboardRide, type WakeboardTrickKind } from "../walk/wakeboardRide.ts";
+import { SnowboardRide, type SnowboardTrickKind } from "../walk/snowboardRide.ts";
 import { pickCityTerrainRay, sampleLiveTerrainHeight, worldToTileFloat, type TerrainBrushMode, type TerrainMaterialId } from "../../../shared/src/index.ts";
 import type { AmbientBalloonInfo } from "../render/ambient.ts";
 import { WalkStartBanner } from "../ui/walkStart.ts";
@@ -88,6 +89,14 @@ import {
   buildMeta,
   buildingInfo,
   adjacentToOcean,
+  citySnowDepth,
+  isSkiEntryService,
+  isSnowCannonActive,
+  snowCannonBudgetForMode,
+  snowCannonMode,
+  snowCannonModeLabel,
+  type SnowCannonMode,
+  type SnowboardPosePayload,
   afterLoadCity,
   airportAnchorOf,
   airportCells,
@@ -349,6 +358,14 @@ const HINTS: Partial<Record<ToolId, string>> = {
   wheel: `Riesenrad (Wahrzeichen) neben eine Straße. ${COST.wheel.toLocaleString("de-DE")} €. Macht die Nachbarschaft glücklich.`,
   supermarket: `Supermarkt neben eine Straße. ${COST.supermarket.toLocaleString("de-DE")} €. Versorgt Haushalte; Lebensmittelpreis im Inspector einstellbar.`,
   gasstation: `Tankstelle neben eine Straße. ${COST.gasStation.toLocaleString("de-DE")} €. Versorgt Pendler; Spritpreis im Inspector einstellbar.`,
+  ski_lift: `Sessellift am Hang platzieren (${COST.skiLift.toLocaleString("de-DE")} €). Verbindet Tal & Gipfel mit markierter Piste.`,
+  ski_lodge: `Berghütte am Hang (${COST.skiLodge.toLocaleString("de-DE")} €). Steigert Wintertourismus & Einnahmen.`,
+  ski_rental: `Equipment-Verleih an der Piste (${COST.skiRental.toLocaleString("de-DE")} €). Snowboard- & Ski-Verleih.`,
+  snow_cannon: `Schneekanone (${COST.snowCannon.toLocaleString("de-DE")} €). Erzeugt aktiven Kunstschnee für die Piste (Auto / Ein / Aus).`,
+  fp_kicker: `Funpark-Kicker (${COST.fpKicker.toLocaleString("de-DE")} €). Mit R drehen für große Airs & Flips.`,
+  fp_rail: `Funpark-Rail (${COST.fpRail.toLocaleString("de-DE")} €). Mit R drehen für 50-50- & Boardslide-Grinds.`,
+  fp_box: `Funpark-Funbox (${COST.fpBox.toLocaleString("de-DE")} €). Mit R drehen für Grinds & Trick-Kombos.`,
+  fp_pipe: `Funpark-Halfpipe (${COST.fpPipe.toLocaleString("de-DE")} €). Mit R drehen für gewaltige Airs.`,
   cityhall: `Rathaus (Wahrzeichen) neben eine Straße. ${COST.hall.toLocaleString("de-DE")} €. +6 % Einnahmen.`,
   tvtower: `Fernsehturm (Wahrzeichen) neben eine Straße. ${COST.tower.toLocaleString("de-DE")} €. Tourismus und Einnahmen.`,
   tierpark: `Erlebnispark neben eine Straße. ${COST.tierpark.toLocaleString("de-DE")} €. Eingangstor zum eigenen Park-Level: Gehege, Wege und Stände baust du darin.`,
@@ -369,6 +386,14 @@ const SERVICES: Partial<Record<ToolId, ServiceId>> = {
   construction: ServiceKind.Construction,
   supermarket: ServiceKind.Supermarket,
   gasstation: ServiceKind.GasStation,
+  ski_lift: ServiceKind.SkiLift,
+  ski_lodge: ServiceKind.SkiLodge,
+  ski_rental: ServiceKind.SkiRental,
+  snow_cannon: ServiceKind.SnowCannon,
+  fp_kicker: ServiceKind.FunparkKicker,
+  fp_rail: ServiceKind.FunparkRail,
+  fp_box: ServiceKind.FunparkBox,
+  fp_pipe: ServiceKind.FunparkPipe,
   university: ServiceKind.University,
   airport: ServiceKind.Airport,
   harbor: ServiceKind.Harbor,
@@ -609,6 +634,11 @@ export class Game {
     onStartPlaneFlight: (kind, airportCell) => this.startPlaneFlight(kind, airportCell),
     onEnterMine: (mineCell) => this.enterMine(mineCell),
     onStartWakeboarding: (harborCell) => this.startWakeboarding(harborCell),
+    onStartSnowboarding: (cell, rideLift) => this.startSnowboarding(cell, rideLift),
+    onSnowCannonMode: (mode: SnowCannonMode) => {
+      if (this.selected < 0) return;
+      this.setBudget(snowCannonBudgetForMode(mode));
+    },
     onSelectHarborBoat: (boatId) => {
       const boat = this.seaBoat(boatId);
       if (!boat) return;
@@ -659,6 +689,7 @@ export class Game {
   private readonly pitbikeRide = new PitbikeRide();
   private readonly excavatorRide = new ExcavatorRide();
   private readonly wakeboardRide = new WakeboardRide();
+  private readonly snowboardRide = new SnowboardRide();
   private tfBrushSize: "small" | "medium" | "large" = "medium";
   private tfMaterial: TerrainMaterialId = 2;
   private tfDragging = false;
@@ -1456,6 +1487,52 @@ export class Game {
       wakeboardExit() {
         self.wakeboardRide.stop(true);
       },
+      startSnowboarding(anchorCell?: number, rideLift = false) {
+        let cell = anchorCell ?? -1;
+        if (cell < 0) {
+          for (let i = 0; i < self.city.services.length; i += 1) {
+            if (isSkiEntryService(self.city.services[i] ?? 0)) {
+              cell = i;
+              break;
+            }
+          }
+        }
+        if (cell >= 0) self.startSnowboarding(cell, rideLift);
+      },
+      snowboardState() {
+        return self.snowboardRide.state;
+      },
+      snowboardInput(steer: number | null, throttle: number | null = null) {
+        self.snowboardRide.setScriptInput(steer, throttle);
+      },
+      snowboardJump() {
+        return self.snowboardRide.triggerJump();
+      },
+      snowboardTrick(kind: SnowboardTrickKind) {
+        return self.snowboardRide.triggerTrick(kind);
+      },
+      snowboardCam(mode?: "3p" | "1p") {
+        self.snowboardRide.toggleCamera(mode);
+      },
+      snowboardReset() {
+        self.snowboardRide.resetToSummit();
+      },
+      snowboardExit() {
+        self.snowboardRide.stop(true);
+      },
+      precipStats() {
+        return self.view.precipitationStats();
+      },
+      skiResortStats() {
+        return {
+          snowDepth: citySnowDepth(self.city),
+          activePlumes: self.view.skiResort.activePlumeCount(),
+          remoteRiders: self.view.skiResort.remoteCount(),
+        };
+      },
+      injectRemoteSnowboarder(pose: SnowboardPosePayload) {
+        self.view.setRemoteSnowboarder(pose);
+      },
       cellScreen(x: number, y: number): { x: number; y: number } | null {
         self.camera.update(0);
         self.camera.camera.updateMatrixWorld(true);
@@ -2131,6 +2208,9 @@ export class Game {
     this.plane.update(dt, this.city);
     if (this.wakeboardRide.active) {
       this.wakeboardRide.step(dt);
+    }
+    if (this.snowboardRide.active) {
+      this.snowboardRide.step(dt);
     } else if (this.excavatorRide.active) {
       this.excavatorRide.step(dt);
     } else if (this.pitbikeRide.active) {
@@ -2155,13 +2235,13 @@ export class Game {
         this.followTruckId = null;
       }
     }
-    if (!this.pitbikeRide.active && !this.excavatorRide.active && !this.wakeboardRide.active) this.camera.update(dt);
+    if (!this.pitbikeRide.active && !this.excavatorRide.active && !this.wakeboardRide.active && !this.snowboardRide.active) this.camera.update(dt);
     this.emitPresence(time, false);
     this.emitRidePresence(time, false);
     const updateStart = performance.now();
     this.view.update(simDt, this.camera.target);
     this.view.lastUpdateMs = performance.now() - updateStart;
-    if ((this.walk.active || this.balloon.active || this.plane.active || this.wakeboardRide.active) && this.seaPanel.open) this.seaPanel.hide();
+    if ((this.walk.active || this.balloon.active || this.plane.active || this.wakeboardRide.active || this.snowboardRide.active) && this.seaPanel.open) this.seaPanel.hide();
     this.seaLayer.update(this.city, dt, this.seaPanel.selected, this.seaDivers(), this.view.currentNight(), this.view.gfxLevel().level === "low");
       this.updatePendingAutoDive();
     this.seaPanel.refresh(this.city, this.myName(), (owner) => this.foreignBoat(owner));
@@ -2310,6 +2390,34 @@ export class Game {
       },
       "3p",
     );
+  }
+
+  /** 0.207: Launch 3D Snowboard Mode (1P & 3P) from any Sessellift, Berghütte or Verleih. */
+  startSnowboarding(anchorCell: number, rideLift = false): void {
+    this.exitSpecialModes({ closePark: true });
+    if (this.panMode) this.setPanMode(false);
+    if (this.orbitMode) this.setOrbitMode(false);
+    this.closeAllPanels();
+    this.seaPanel.hide();
+    this.view.setTerrainBrush(null);
+    if (this.tfBar) this.tfBar.hidden = true;
+    const profile = listProfiles(localStorage).find((p) => p.id === this.profileId);
+    this.snowboardRide.start(this.view.getScene(), this.camera.camera, this.city, anchorCell, {
+      avatar: profile?.avatar,
+      playerId: this.playerId ?? "local",
+      playerName: profile?.name ?? "Spieler",
+      rideLift,
+      onPose: (pose) => {
+        if (this.socket && this.socket.connected) {
+          this.socket.emit("snowboard", pose);
+        }
+      },
+      onStop: () => {
+        const s = this.snowboardRide.state;
+        this.camera.lookAt(s.x, s.z);
+        this.camera.update(0);
+      },
+    });
   }
 
   /** 0.205: Spawn & drive the 3D Kettenbagger (excavator) in City Walk mode with live digging & dumping. */
@@ -3175,7 +3283,7 @@ export class Game {
   }
 
   private onPointerDown(event: PointerEvent): void {
-    if (this.balloon.active || this.excavatorRide.active || this.wakeboardRide.active) return;
+    if (this.balloon.active || this.excavatorRide.active || this.wakeboardRide.active || this.snowboardRide.active) return;
     if (this.isNearDockUi(event.clientX, event.clientY, event.pointerType !== "mouse")) return;
     this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     if (this.pointers.size >= 2) this.tapDownAt = null;
@@ -3266,7 +3374,7 @@ export class Game {
   }
 
   private onPointerMove(event: PointerEvent): void {
-    if (this.balloon.active || this.excavatorRide.active || this.wakeboardRide.active) return;
+    if (this.balloon.active || this.excavatorRide.active || this.wakeboardRide.active || this.snowboardRide.active) return;
     if (this.pointers.has(event.pointerId)) this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     if (this.cityMove) {
       if (this.cityMove.id === event.pointerId) this.cityMoveTo(event);
@@ -3338,7 +3446,7 @@ export class Game {
   }
 
   private onPointerUp(event: PointerEvent): void {
-    if (this.balloon.active || this.excavatorRide.active || this.wakeboardRide.active) return;
+    if (this.balloon.active || this.excavatorRide.active || this.wakeboardRide.active || this.snowboardRide.active) return;
     if (this.tfDragging) {
       this.tfDragging = false;
       this.tfFlattenY = undefined;
@@ -3491,7 +3599,7 @@ export class Game {
 
   /** 0.183: Board a drifting hot-air balloon when tapped/clicked in the city sky. */
   private tryPickBalloon(event: PointerEvent): boolean {
-    if (this.balloon.active || this.plane.active || this.walk.active || this.parkView.isOpen || this.dive?.active || this.mineScene?.active || this.wakeboardRide.active) return false;
+    if (this.balloon.active || this.plane.active || this.walk.active || this.parkView.isOpen || this.dive?.active || this.mineScene?.active || this.wakeboardRide.active || this.snowboardRide.active) return false;
     const isTouch = event.pointerType === "touch" || isCompactHud();
     const picked = this.view.pickBalloon(this.camera.camera, event.clientX, event.clientY, isTouch);
     if (!picked) return false;
@@ -4443,6 +4551,17 @@ export class Game {
       if (!cursor || cursor.playerId === this.playerId) return;
       this.remoteCursors.set(cursor.playerId, { name: cursor.name, x: cursor.x, z: cursor.z });
     });
+    socket.on("snowboard", (payload: unknown) => {
+      if (!payload || typeof payload !== "object") return;
+      const p = payload as SnowboardPosePayload;
+      if (!p.playerId || p.playerId === this.playerId) return;
+      this.view.setRemoteSnowboarder(p);
+    });
+    socket.on("snowboardGone", (payload: unknown) => {
+      if (!payload || typeof payload !== "object") return;
+      const id = (payload as { playerId?: unknown }).playerId;
+      if (typeof id === "string") this.view.removeRemoteSnowboarder(id);
+    });
     socket.on("cursorGone", (payload: unknown) => {
       const playerId = typeof (payload as { playerId?: unknown })?.playerId === "string"
         ? (payload as { playerId: string }).playerId
@@ -4933,6 +5052,7 @@ export class Game {
     else if (this.diveWalk?.active) this.diveWalk.exit();
     if (this.mineScene?.active) this.exitMine();
     if (this.wakeboardRide?.active) this.wakeboardRide.stop(false);
+    if (this.snowboardRide?.active) this.snowboardRide.stop(false);
     if (this.excavatorRide?.active) this.excavatorRide.stop();
     if (this.walk?.active) this.walk.exit();
     if (this.walkStart?.open) this.cancelWalkStart();
@@ -6514,6 +6634,52 @@ export class Game {
     this.setRosterOpen(false);
     this.setChatOpen(false);
     this.shrinkCompactHud("inspect");
+    if (isSkiEntryService(this.city.services[index] ?? 0)) {
+      const sk = this.city.services[index]!;
+      const snowCm = Math.round(citySnowDepth(this.city));
+      const title = sk === ServiceKind.SkiLift ? "Sessellift" : sk === ServiceKind.SkiLodge ? "Berghütte" : "Equipment-Verleih";
+      this.hud.showInspect({
+        kind: "field",
+        kicker: "Skigebiet & Wintertourismus",
+        title,
+        stats: [
+          { icon: "home", label: "Schneehöhe", value: String(snowCm) + " cm", tone: snowCm >= 50 ? "good" : "bad" },
+          { icon: "work", label: "Saison-Status", value: snowCm >= 35 ? "Piste befahrbar" : "Kunstschnee empfohlen", tone: snowCm >= 35 ? "good" : "bad" },
+        ],
+        families: [],
+        hires: [],
+        skiResort: { cell: index, snowDepthCm: snowCm },
+        note: service?.blurb ?? null,
+        budget: null,
+        gift: null,
+        canRotate: canRotateCityCell(this.city, index),
+      });
+      return;
+    }
+    if (this.city.services[index] === ServiceKind.SnowCannon) {
+      const mode = snowCannonMode(this.city, index);
+      const active = isSnowCannonActive(this.city, index);
+      const snowCm = Math.round(citySnowDepth(this.city));
+      this.hud.showInspect({
+        kind: "field",
+        kicker: "Skigebiet · Schneeanlage",
+        title: "Schneekanone",
+        stats: [
+          { icon: "bolt", label: "Strom", value: powered ? "Netz" : "Berg-Aggregat", tone: "good" },
+          { icon: "drop", label: "Wasser", value: watered ? "Netz" : "Berg-Tank", tone: "good" },
+          { icon: "home", label: "Modus", value: snowCannonModeLabel(mode), tone: active ? "good" : undefined },
+          { icon: "work", label: "Schneehöhe", value: String(snowCm) + " cm", tone: snowCm >= 50 ? "good" : "bad" },
+        ],
+        families: [],
+        hires: [],
+        snowCannon: { cell: index, mode, active, snowDepthCm: snowCm },
+        note: service?.blurb ?? null,
+        budget: null,
+        gift: null,
+        canRotate: canRotateCityCell(this.city, index),
+      });
+      return;
+    }
     if (this.city.services[index] === ServiceKind.Supermarket || this.city.services[index] === ServiceKind.GasStation) {
       const isMarket = this.city.services[index] === ServiceKind.Supermarket;
       const tier = retailPriceTier(this.city, index);

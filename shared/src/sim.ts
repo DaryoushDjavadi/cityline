@@ -1,4 +1,5 @@
 import { cloneTerrainDeltas } from "./terraforming.ts";
+import { citySnowDepth, isSnowCannonActive, skiResortIncome, stepSnowDepth } from "./ski.ts";
 import { FOOD_PER_WORKER, FOOD_STOCK_MAX, foodNeed, serviceInfo } from "./catalog.ts";
 import { houseHappiness } from "./people.ts";
 import { isRetailService, totalRetailIncome } from "./politics.ts";
@@ -74,6 +75,10 @@ export function computeStats(city: CityState): CityStats {
     const use = utilityUse(zone, level);
     if ((city.utility[index] & POWER_BIT) !== 0) powerUsed += use;
     if ((city.utility[index] & WATER_BIT) !== 0) waterUsed += use;
+    if (city.services[index] === ServiceKind.SnowCannon && isSnowCannonActive(city, index)) {
+      powerUsed += 2;
+      waterUsed += 2;
+    }
   }
   for (let index = 0; index < city.posts.length; index += 1) {
     const workplace = city.posts[index] - 1;
@@ -125,6 +130,7 @@ export function buildMeta(city: CityState): SimMeta {
     shipments: (city.shipments ?? []).map((entry) => ({ ...entry })),
     ...(city.progress ? { progress: cloneProgress(city.progress) } : {}),
     ...(city.terrainDeltas ? { terrainDeltas: cloneTerrainDeltas(city.terrainDeltas) } : {}),
+    snowDepth: citySnowDepth(city),
   };
 }
 
@@ -680,6 +686,7 @@ export function cityLedger(city: CityState): { income: number; upkeep: number } 
     income += hubIncome(city, index);
   }
   income += totalRetailIncome(city);
+  income += skiResortIncome(city);
   for (let index = 0; index < city.levels.length; index += 1) {
     if (city.zones[index] !== Zone.Lumber || city.levels[index] <= 0) continue;
     const lumber = lumberStatus(city, index);
@@ -1006,6 +1013,7 @@ export function stepSimulation(city: CityState): void {
   settleShipments(city);
   stepLogistics(city);
   stepConstruction(city);
+  stepSnowDepth(city);
   if (!city.relaxed) claimGoals(city);
   stepProgress(city);
   stepWildlife(city);

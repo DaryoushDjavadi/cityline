@@ -13,7 +13,11 @@ import {
   isWater,
   oceanMask,
   resolveSubVertexMaterial,
+  citySnowDepth,
+  countActiveSnowCannons,
+  localSnowDepthAt,
   sampleLiveTerrainHeight,
+  snowLineForBiome,
   subVertexDelta,
   TERRAIN_HEIGHT_MAX,
   TERRAIN_HEIGHT_MIN,
@@ -99,6 +103,7 @@ export class TerrainChunkManager {
   });
   private baseCache: CachedBaseGrid | null = null;
   private lastDeltaRev = -1;
+  private lastSnowSignature = "";
   private receiveShadow = true;
 
   constructor(private readonly material: THREE.MeshStandardMaterial) {
@@ -114,6 +119,7 @@ export class TerrainChunkManager {
   rebuildAll(city: CityState): void {
     this.baseCache = buildBaseGrid(city);
     this.lastDeltaRev = city.terrainDeltas?.rev ?? 0;
+    this.lastSnowSignature = String(Math.round(citySnowDepth(city) / 6)) + ":" + String(countActiveSnowCannons(city));
     const { chunksX, chunksY } = chunkGridSize(city);
     const total = chunksX * chunksY;
 
@@ -163,12 +169,14 @@ export class TerrainChunkManager {
   /** Called every render sync: if terrainDeltas.rev changed externally (e.g. multiplayer), refresh affected chunks. */
   syncDeltas(city: CityState): void {
     const rev = city.terrainDeltas?.rev ?? 0;
-    if (rev === this.lastDeltaRev) return;
+    const snowSig = String(Math.round(citySnowDepth(city) / 6)) + ":" + String(countActiveSnowCannons(city));
+    if (rev === this.lastDeltaRev && snowSig === this.lastSnowSignature) return;
     if (!this.baseCache || this.baseCache.width !== city.width || this.baseCache.height !== city.height) {
       this.rebuildAll(city);
       return;
     }
     this.lastDeltaRev = rev;
+    this.lastSnowSignature = snowSig;
     // Rebuild all chunks when synced from remote state (fast: ~8ms total on 64x64)
     const { chunksX, chunksY } = chunkGridSize(city);
     for (let cy = 0; cy < chunksY; cy += 1) {
@@ -373,7 +381,10 @@ function buildChunkGeometry(
     biome === "arid" ? 0xc47b4e : biome === "alpine" ? 0x86909a : biome === "tropical" ? 0x6a7a62 : biome === "archipelago" ? 0xb8b29e : 0x8f8c7a,
   );
   const alpineSlate = new THREE.Color(0x88929c);
-  const alpineSnow = new THREE.Color(0xf2f6fa);
+  const alpineSnow = new THREE.Color(0xf4f8fc);
+  const thinSnow = new THREE.Color(0xdbe6f0);
+  const snowTmp = new THREE.Color();
+  const snowLine = snowLineForBiome(biome);
   const terracottaRidge = new THREE.Color(0xc47648);
   const grassTmp = new THREE.Color();
   const matTmp = new THREE.Color();
@@ -426,8 +437,7 @@ function buildChunkGeometry(
     if (biome === "arid" && h > 1.5) out.lerp(terracottaRidge, Math.min(0.54, (h - 1.5) * 0.18));
     if (biome === "alpine") {
       const hd = h + (microN * 0.4 + macroN * 0.3) * 0.5;
-      if (hd > 2.65) out.lerp(alpineSlate, Math.min(0.7, ((hd - 2.65) / 1.85) * 0.7));
-      if (hd > 4.05) out.lerp(alpineSnow, Math.min(0.95, ((hd - 4.05) / 2.15) * 0.95));
+      if (hd > 2.1) out.lerp(alpineSlate, Math.min(0.62, ((hd - 2.1) / 1.8) * 0.62));
     }
     const sandMix = vSand[vy * cols + vx] ?? 0;
     if (sandMix > 0.01) {
@@ -446,6 +456,23 @@ function buildChunkGeometry(
       else matTmp.copy(MAT_COLORS.rock).lerp(MAT_COLORS.rockDark, Math.max(0, Math.min(0.4, slope * 1.4)));
       matTmp.multiplyScalar(shade);
       out.lerp(matTmp, resolved.weight);
+    }
+
+    // 0.207: Universal snow line & dynamic snow depth (applied AFTER Dirt-Town layers so terraformed mountains above snow line turn crisp snowy!)
+    const wx = (sx / subDiv - city.width / 2) * CELL_SIZE;
+    const wz = (sy / subDiv - city.height / 2) * CELL_SIZE;
+    const localSnow = localSnowDepthAt(city, wx, wz, h);
+    const hdSnow = h + (microN * 0.35 + macroN * 0.25) * 0.42;
+    const aboveLine = hdSnow >= snowLine - 0.2;
+    if (localSnow > 14 && (aboveLine || localSnow > 42)) {
+      const elevBlend = aboveLine
+        ? Math.min(1, Math.max(0.24, (hdSnow - (snowLine - 0.2)) / 1.25))
+        : Math.min(0.88, (localSnow - 42) / 36);
+      const depthFactor = Math.min(1, localSnow / 70);
+      const cliffAtten = slope > 0.65 ? Math.max(0.35, 1 - (slope - 0.65) * 0.9) : 1;
+      const snowWeight = Math.min(0.96, elevBlend * depthFactor * cliffAtten);
+      snowTmp.copy(thinSnow).lerp(alpineSnow, Math.min(1, localSnow / 82));
+      out.lerp(snowTmp, snowWeight);
     }
 
     // Damp darkening at bottom of water pits

@@ -28,6 +28,7 @@ import {
   type HouseUpgradeId,
   type PoliticalLeaning,
   type PriceTier,
+  type SnowCannonMode,
   ROOM_MAX_PLAYERS,
 } from "../../../shared/src/index.ts";
 import { playSfx } from "../audio/sfx.ts";
@@ -95,6 +96,14 @@ export type ToolId =
   | "construction"
   | "supermarket"
   | "gasstation"
+  | "ski_lift"
+  | "ski_lodge"
+  | "ski_rental"
+  | "snow_cannon"
+  | "fp_kicker"
+  | "fp_rail"
+  | "fp_box"
+  | "fp_pipe"
   | "bulldoze";
 
 export interface RoomCard {
@@ -306,6 +315,10 @@ export interface InspectView {
   retailPrice?: InspectRetailPrice | null;
   /** 0.204: Political distribution & Rathaus demands. */
   cityPolitics?: InspectCityPolitics | null;
+  /** 0.207: Ski Resort snowboarding entry & snow depth readout. */
+  skiResort?: { cell: number; snowDepthCm: number } | null;
+  /** 0.207: Snow Cannon mode toggle (Auto / Ein / Aus). */
+  snowCannon?: { cell: number; mode: SnowCannonMode; active: boolean; snowDepthCm: number } | null;
   note: string | null;
   budget: number | null;
   gift: string | null;
@@ -352,6 +365,8 @@ export interface HudControls {
   onEnterMine?: (mineCell: number) => void;
   onSelectHarborBoat?: (boatId: number) => void;
   onStartWakeboarding?: (harborCell: number) => void;
+  onStartSnowboarding?: (cell: number, rideLift?: boolean) => void;
+  onSnowCannonMode?: (mode: SnowCannonMode) => void;
   onRetailPrice?: (tier: PriceTier) => void;
   onOpenFamilyDirectory?: () => void;
   onCloseInspect: () => void;
@@ -2182,6 +2197,19 @@ export function createHud(events: HudControls): Hud {
         if (view.retailPrice) {
           logiNodes.push(retailPricePanel(view.retailPrice, (tier) => events.onRetailPrice?.(tier)));
         }
+        if (view.skiResort) {
+          const sr = view.skiResort;
+          logiNodes.push(
+            skiResortPanel(
+              sr.snowDepthCm,
+              () => events.onStartSnowboarding?.(sr.cell, false),
+              () => events.onStartSnowboarding?.(sr.cell, true),
+            ),
+          );
+        }
+        if (view.snowCannon) {
+          logiNodes.push(snowCannonPanel(view.snowCannon, (mode) => events.onSnowCannonMode?.(mode)));
+        }
         if (view.cityPolitics) {
           logiNodes.push(
             cityPoliticsPanel(
@@ -3467,6 +3495,78 @@ function cityPoliticsPanel(
   openBtn.textContent = "Bewohner- & Familien-Verzeichnis öffnen";
   openBtn.addEventListener("click", onOpenDirectory);
   wrap.append(openBtn);
+  return wrap;
+}
+
+function skiResortPanel(
+  snowDepthCm: number,
+  onStartDropIn: () => void,
+  onStartLift: () => void,
+): HTMLElement {
+  const wrap = document.createElement("section");
+  wrap.className = "insp-harbor insp-ski";
+
+  const head = document.createElement("div");
+  head.className = "insp-harbor-head";
+  const title = document.createElement("strong");
+  title.textContent = "Skigebiet & Abfahrt";
+  const badge = document.createElement("span");
+  badge.className = "insp-ski-snow";
+  badge.textContent = String(Math.round(snowDepthCm)) + " cm Schnee";
+  head.append(title, badge);
+
+  const actions = document.createElement("div");
+  actions.className = "insp-harbor-actions";
+
+  const dropBtn = document.createElement("button");
+  dropBtn.type = "button";
+  dropBtn.className = "insp-harbor-launch insp-ski-ride";
+  dropBtn.textContent = "Snowboard fahren";
+  dropBtn.addEventListener("click", () => onStartDropIn());
+
+  const liftBtn = document.createElement("button");
+  liftBtn.type = "button";
+  liftBtn.className = "insp-harbor-launch";
+  liftBtn.textContent = "Sessellift hoch";
+  liftBtn.addEventListener("click", () => onStartLift());
+
+  actions.append(dropBtn, liftBtn);
+  wrap.append(head, actions);
+  return wrap;
+}
+
+function snowCannonPanel(
+  info: { mode: SnowCannonMode; active: boolean; snowDepthCm: number },
+  onChange: (mode: SnowCannonMode) => void,
+): HTMLElement {
+  const wrap = document.createElement("section");
+  wrap.className = "insp-harbor insp-ski";
+
+  const head = document.createElement("div");
+  head.className = "insp-harbor-head";
+  const title = document.createElement("strong");
+  title.textContent = "Schneeanlage";
+  const status = document.createElement("span");
+  status.className = "insp-ski-snow";
+  status.textContent = (info.active ? "Aktiv · " : "Standby · ") + String(Math.round(info.snowDepthCm)) + " cm";
+  head.append(title, status);
+
+  const row = document.createElement("div");
+  row.className = "insp-ski-modes";
+  const modes: Array<{ id: SnowCannonMode; label: string }> = [
+    { id: "auto", label: "Auto (bei Schneemangel)" },
+    { id: "on", label: "Ein" },
+    { id: "off", label: "Aus" },
+  ];
+  for (const m of modes) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "insp-ski-mode-btn" + (info.mode === m.id ? " active" : "");
+    btn.textContent = m.label;
+    btn.addEventListener("click", () => onChange(m.id));
+    row.append(btn);
+  }
+  wrap.append(head, row);
   return wrap;
 }
 

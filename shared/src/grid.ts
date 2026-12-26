@@ -41,6 +41,14 @@ export const COST = {
   construction: 2400,
   supermarket: 4200,
   gasStation: 3800,
+  skiLift: 6800,
+  skiLodge: 4600,
+  skiRental: 3200,
+  snowCannon: 1800,
+  fpKicker: 900,
+  fpRail: 750,
+  fpBox: 850,
+  fpPipe: 1400,
 } as const;
 
 export const DIRS = [

@@ -24,6 +24,18 @@ export const CHECKLIST_STORAGE_KEY = "cityline-test-checklist-v1";
 
 export const CHECKLIST_FEATURES: ChecklistFeature[] = [
   {
+    id: "ski-resort-snow-cannons-0207",
+    version: "0.207",
+    title: "Skigebiet: Schneegrenze, Sessellift, Berghütte, Verleih & Schneekanonen",
+    desc: "Im Tab „Skigebiet“ Sessellift, Berghütte, Verleih & Schneekanone (Auto/Ein/Aus mit Schnee-Wolke) platzieren; bei Niederschlag fällt auf Gipfeln Schnee und im Tal Regen.",
+  },
+  {
+    id: "snowboard-funpark-tricks-0207",
+    version: "0.207",
+    title: "Snowboard fahren (1P/3P), Funpark-Grinds/Airs & Multiplayer",
+    desc: "Am Sessellift „Snowboard fahren“ starten: bergab carven, über Kicker/Halfpipe springen, auf Rail/Funbox grinden, 360°/Grab/Backflip landen, 1P↔3P & Handy-HUD prüfen.",
+  },
+  {
     id: "wakeboard-harbor-launch-0206",
     version: "0.206",
     title: "Hafen-Inspector: Wakeboard fahren starten & beenden",

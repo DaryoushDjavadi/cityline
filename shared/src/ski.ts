@@ -1,0 +1,348 @@
+import { CELL_SIZE, cellCoords, cellToWorld, inBounds } from "./grid.ts";
+import { climateAt, type WeatherKind } from "./climate.ts";
+import { cityBuildingRot, cityRotYaw } from "./city.ts";
+import { sampleLiveTerrainHeight } from "./terraforming.ts";
+import { ServiceKind, type BiomeId, type CityState, type ServiceId } from "./types.ts";
+
+/** Default snow depth (0–100 cm / %) for fresh or legacy cities. */
+export const DEFAULT_SNOW_DEPTH = 68;
+
+/** Snow cannon effective boost radius in world units (18 tiles). */
+export const SNOW_CANNON_RADIUS_WORLD = 18 * CELL_SIZE;
+
+/** Snow cannon mode encoded in city.budget[cell] (50 = off, 100/0 = auto, 150 = on). */
+export type SnowCannonMode = "off" | "auto" | "on";
+
+export function isSkiService(kind: number): boolean {
+  return (
+    kind === ServiceKind.SkiLift ||
+    kind === ServiceKind.SkiLodge ||
+    kind === ServiceKind.SkiRental ||
+    kind === ServiceKind.SnowCannon ||
+    kind === ServiceKind.FunparkKicker ||
+    kind === ServiceKind.FunparkRail ||
+    kind === ServiceKind.FunparkBox ||
+    kind === ServiceKind.FunparkPipe
+  );
+}
+
+export function isFunparkService(kind: number): boolean {
+  return (
+    kind === ServiceKind.FunparkKicker ||
+    kind === ServiceKind.FunparkRail ||
+    kind === ServiceKind.FunparkBox ||
+    kind === ServiceKind.FunparkPipe
+  );
+}
+
+export function isSkiSlopeDecor(kind: number): boolean {
+  return kind === ServiceKind.SnowCannon || isFunparkService(kind);
+}
+
+export function isSkiEntryService(kind: number): boolean {
+  return kind === ServiceKind.SkiLift || kind === ServiceKind.SkiLodge || kind === ServiceKind.SkiRental;
+}
+
+/** Biome-aware snow line elevation in world Y units. Raising terrain above this turns it snowy. */
+export function snowLineForBiome(biome?: BiomeId): number {
+  if (biome === "alpine") return 2.15;
+  if (biome === "arid" || biome === "tropical") return 3.35;
+  return 2.65;
+}
+
+export function isAboveSnowLine(city: CityState, worldY: number): boolean {
+  return worldY >= snowLineForBiome(city.gen?.biome);
+}
+
+/** Current city-wide mountain snow depth (0–100). Backwards-compatible with old saves. */
+export function citySnowDepth(city: CityState): number {
+  const v = city.snowDepth;
+  if (typeof v !== "number" || !Number.isFinite(v)) return DEFAULT_SNOW_DEPTH;
+  return Math.max(0, Math.min(100, v));
+}
+
+export function snowCannonModeFromBudget(rawBudget: number): SnowCannonMode {
+  if (rawBudget >= 50 && rawBudget <= 65) return "off";
+  if (rawBudget >= 135) return "on";
+  return "auto";
+}
+
+export function snowCannonBudgetForMode(mode: SnowCannonMode): number {
+  if (mode === "off") return 50;
+  if (mode === "on") return 150;
+  return 100;
+}
+
+export function snowCannonMode(city: CityState, cell: number): SnowCannonMode {
+  return snowCannonModeFromBudget(city.budget[cell] ?? 0);
+}
+
+export function snowCannonModeLabel(mode: SnowCannonMode): string {
+  if (mode === "off") return "Aus";
+  if (mode === "on") return "Ein";
+  return "Auto (bei Schneemangel)";
+}
+
+/** Whether a placed SnowCannon is actively blasting snow right now. */
+export function isSnowCannonActive(city: CityState, cell: number): boolean {
+  if (city.services[cell] !== ServiceKind.SnowCannon) return false;
+  const mode = snowCannonMode(city, cell);
+  if (mode === "off") return false;
+  if (mode === "on") return true;
+  // Auto mode activates whenever global snow depth is below 78%
+  return citySnowDepth(city) < 78;
+}
+
+export function countActiveSnowCannons(city: CityState): number {
+  let active = 0;
+  for (let i = 0; i < city.services.length; i += 1) {
+    if (city.services[i] === ServiceKind.SnowCannon && isSnowCannonActive(city, i)) {
+      active += 1;
+    }
+  }
+  return active;
+}
+
+/**
+ * Local snow depth (0–100) at a world coordinate, accounting for elevation above the snow line
+ * and nearby active snow cannons boosting piste coverage.
+ */
+export function localSnowDepthAt(city: CityState, worldX: number, worldZ: number, worldY?: number): number {
+  const y = worldY ?? sampleLiveTerrainHeight(city, worldX, worldZ);
+  const base = citySnowDepth(city);
+  const line = snowLineForBiome(city.gen?.biome);
+  const elevBonus = y >= line ? Math.min(24, (y - line) * 7.5) : -Math.min(55, (line - y) * 28);
+
+  let cannonBoost = 0;
+  const r2Max = SNOW_CANNON_RADIUS_WORLD * SNOW_CANNON_RADIUS_WORLD;
+  for (let i = 0; i < city.services.length; i += 1) {
+    if (city.services[i] !== ServiceKind.SnowCannon) continue;
+    if (!isSnowCannonActive(city, i)) continue;
+    const { x, y: cy } = cellCoords(city, i);
+    const spot = cellToWorld(city, x, cy);
+    const dx = worldX - spot.x;
+    const dz = worldZ - spot.z;
+    const d2 = dx * dx + dz * dz;
+    if (d2 >= r2Max) continue;
+    const falloff = 1 - Math.sqrt(d2) / SNOW_CANNON_RADIUS_WORLD;
+    cannonBoost = Math.max(cannonBoost, falloff * 42);
+  }
+
+  // If a snow cannon is blasting locally, it can even maintain a white piste slightly below the natural snow line!
+  const effective = base + elevBonus + cannonBoost;
+  return Math.max(0, Math.min(100, effective));
+}
+
+/**
+ * Advance dynamic snow depth once per simulation tick:
+ * - Precipitation ("rain" in valley = snow above snow line) accumulates snow.
+ * - Sunny/warm weather slowly melts snow.
+ * - Active snow cannons boost snow depth so pistes stay skiable during dry spells.
+ */
+export function stepSnowDepth(city: CityState, weatherOverride?: WeatherKind): number {
+  const climate = climateAt(city.tick);
+  const weather = weatherOverride ?? climate.weather;
+  let depth = citySnowDepth(city);
+
+  if (weather === "rain") {
+    depth += 0.55;
+  } else if (weather === "cloud") {
+    depth += climate.tempC <= 14 ? 0.08 : -0.04;
+  } else {
+    // Clear sky: melts slowly when warm
+    const melt = climate.tempC >= 24 ? 0.24 : climate.tempC >= 16 ? 0.14 : 0.06;
+    depth -= melt;
+  }
+
+  const activeCannons = countActiveSnowCannons(city);
+  if (activeCannons > 0) {
+    depth += Math.min(1.6, activeCannons * 0.42);
+  }
+
+  const clamped = Math.max(0, Math.min(100, Math.round(depth * 10) / 10));
+  city.snowDepth = clamped;
+  return clamped;
+}
+
+/** Winter tourism income generated by the ski resort & Funpark, scaled by snow depth. */
+export function skiResortIncome(city: CityState): number {
+  let lifts = 0;
+  let lodges = 0;
+  let rentals = 0;
+  let funpark = 0;
+  for (let i = 0; i < city.services.length; i += 1) {
+    const s = city.services[i];
+    if (s === ServiceKind.SkiLift) lifts += 1;
+    else if (s === ServiceKind.SkiLodge) lodges += 1;
+    else if (s === ServiceKind.SkiRental) rentals += 1;
+    else if (isFunparkService(s)) funpark += 1;
+  }
+  if (lifts === 0 && lodges === 0 && rentals === 0 && funpark === 0) return 0;
+  const snowFactor = 0.35 + 0.65 * (citySnowDepth(city) / 100);
+  const base = lifts * 110 + lodges * 85 + rentals * 65 + Math.min(6, funpark) * 28;
+  const synergy = lifts > 0 && (lodges > 0 || rentals > 0) ? 1.2 : 1;
+  return Math.round(base * snowFactor * synergy);
+}
+
+export interface SkiPistePole {
+  x: number;
+  y: number;
+  z: number;
+  side: -1 | 1;
+  color: "red" | "blue";
+}
+
+export interface SkiRunRoute {
+  liftCell: number;
+  valley: { x: number; y: number; z: number };
+  summit: { x: number; y: number; z: number };
+  /** Yaw facing from valley UP to summit (lift direction). */
+  upYaw: number;
+  /** Yaw facing from summit DOWN to valley (snowboard drop-in direction). */
+  downYaw: number;
+  length: number;
+  poles: SkiPistePole[];
+}
+
+/**
+ * Compute the chairlift line (valley station -> summit station) and marked piste corridor
+ * for a placed SkiLift (or any ski building by finding the nearest SkiLift / uphill ridge).
+ */
+export function computeSkiRunRoute(city: CityState, anchorCell: number): SkiRunRoute {
+  // If anchor isn't a SkiLift, prefer the nearest SkiLift if one exists
+  let liftCell = anchorCell;
+  if (city.services[anchorCell] !== ServiceKind.SkiLift) {
+    const { x: ax, y: ay } = cellCoords(city, anchorCell);
+    let bestD2 = Infinity;
+    for (let i = 0; i < city.services.length; i += 1) {
+      if (city.services[i] !== ServiceKind.SkiLift) continue;
+      const c = cellCoords(city, i);
+      const d2 = (c.x - ax) ** 2 + (c.y - ay) ** 2;
+      if (d2 < bestD2) {
+        bestD2 = d2;
+        liftCell = i;
+      }
+    }
+  }
+
+  const { x: lx, y: ly } = cellCoords(city, liftCell);
+  const startSpot = cellToWorld(city, lx, ly);
+  const startY = sampleLiveTerrainHeight(city, startSpot.x, startSpot.z);
+
+  // Check if user rotated the lift explicitly; otherwise probe 8 directions for the highest uphill summit!
+  const storedRot = cityBuildingRot(city, liftCell);
+  const halfWorld = (city.width * CELL_SIZE) / 2 - CELL_SIZE * 2.5;
+  const clampW = (v: number) => Math.max(-halfWorld, Math.min(halfWorld, v));
+
+  let bestSummitX = startSpot.x;
+  let bestSummitZ = startSpot.z;
+  let bestSummitY = startY;
+  let bestScore = -Infinity;
+
+  const candidateAngles: number[] = [];
+  if (storedRot !== null) {
+    const baseYaw = cityRotYaw(storedRot);
+    candidateAngles.push(baseYaw, baseYaw + Math.PI);
+  } else {
+    for (let k = 0; k < 12; k += 1) candidateAngles.push((k / 12) * Math.PI * 2);
+  }
+
+  const distances = [45, 70, 95, 120];
+  for (const angle of candidateAngles) {
+    const dx = Math.sin(angle);
+    const dz = Math.cos(angle);
+    for (const dist of distances) {
+      const tx = clampW(startSpot.x + dx * dist);
+      const tz = clampW(startSpot.z + dz * dist);
+      const gx = Math.floor(tx / CELL_SIZE + city.width / 2);
+      const gy = Math.floor(tz / CELL_SIZE + city.height / 2);
+      if (!inBounds(city, gx, gy)) continue;
+      if (city.terrain[gy * city.width + gx] === 1) continue; // skip water
+      const ty = sampleLiveTerrainHeight(city, tx, tz);
+      const gain = ty - startY;
+      const score = gain * 18 + (dist >= 65 && dist <= 105 ? 3 : 0);
+      if (score > bestScore) {
+        bestScore = score;
+        bestSummitX = tx;
+        bestSummitZ = tz;
+        bestSummitY = ty;
+      }
+    }
+  }
+
+  // Fallback if terrain is flat: extend 75 world units along lift facing
+  const distFound = Math.hypot(bestSummitX - startSpot.x, bestSummitZ - startSpot.z);
+  if (distFound < 25) {
+    const yaw = storedRot !== null ? cityRotYaw(storedRot) : 0;
+    bestSummitX = clampW(startSpot.x + Math.sin(yaw) * 75);
+    bestSummitZ = clampW(startSpot.z + Math.cos(yaw) * 75);
+    bestSummitY = sampleLiveTerrainHeight(city, bestSummitX, bestSummitZ);
+  }
+
+  // If the anchor itself is higher than the probed endpoint, flip so summit is ALWAYS the higher end!
+  let valley = { x: startSpot.x, y: startY, z: startSpot.z };
+  let summit = { x: bestSummitX, y: bestSummitY, z: bestSummitZ };
+  if (valley.y > summit.y + 0.4) {
+    const tmp = valley;
+    valley = summit;
+    summit = tmp;
+  }
+
+  const dx = summit.x - valley.x;
+  const dz = summit.z - valley.z;
+  const length = Math.max(24, Math.hypot(dx, dz));
+  const upYaw = Math.atan2(dx, dz);
+  const downYaw = Math.atan2(-dx, -dz);
+
+  // Build red/blue piste marker poles along the ski corridor beside the lift
+  const perpX = Math.cos(upYaw);
+  const perpZ = -Math.sin(upYaw);
+  const pisteOffset = 14; // corridor shifted slightly beside the lift towers
+  const halfWidth = 10.5;
+  const poleSteps = Math.max(4, Math.min(10, Math.floor(length / 13)));
+  const poles: SkiPistePole[] = [];
+  for (let i = 1; i < poleSteps; i += 1) {
+    const t = i / poleSteps;
+    const cx = valley.x + dx * t + perpX * pisteOffset;
+    const cz = valley.z + dz * t + perpZ * pisteOffset;
+    for (const side of [-1, 1] as const) {
+      const px = clampW(cx + perpX * side * halfWidth);
+      const pz = clampW(cz + perpZ * side * halfWidth);
+      const py = sampleLiveTerrainHeight(city, px, pz);
+      poles.push({
+        x: px,
+        y: py,
+        z: pz,
+        side,
+        color: side < 0 ? "red" : "blue",
+      });
+    }
+  }
+
+  return { liftCell, valley, summit, upYaw, downYaw, length, poles };
+}
+
+export interface FunparkObstacle {
+  cell: number;
+  kind: ServiceId;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+}
+
+/** Collect all placed Funpark obstacles (Kicker, Rail, Funbox, Pipe) with live terrain heights. */
+export function collectFunparkObstacles(city: CityState): FunparkObstacle[] {
+  const out: FunparkObstacle[] = [];
+  for (let i = 0; i < city.services.length; i += 1) {
+    const kind = city.services[i] as ServiceId;
+    if (!isFunparkService(kind)) continue;
+    const { x: gx, y: gy } = cellCoords(city, i);
+    const spot = cellToWorld(city, gx, gy);
+    const y = sampleLiveTerrainHeight(city, spot.x, spot.z);
+    const rot = cityBuildingRot(city, i);
+    const yaw = rot !== null ? cityRotYaw(rot) : 0;
+    out.push({ cell: i, kind, x: spot.x, y, z: spot.z, yaw });
+  }
+  return out;
+}

@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.207.0",
+    at: "26. Dez 2026, 03:42 Uhr",
+    title: "Skigebiet, Snowboard, Funpark & Schneeanlagen",
+    items: [
+      "Schneegrenze & höhenabhängiger Niederschlag: hohe Berge (auch per Terraforming) tragen Schnee, bei Wetter fällt oben Schnee und im Tal gleichzeitig Regen.",
+      "Dynamische Schneehöhe & Schneekanonen (Auto / Ein / Aus im Inspector) mit animierter Kunstschnee-Wolke für dauerhaft befahrbare Pisten.",
+      "Neuer Baumenü-Tab „Skigebiet“: Sessellift mit bewegten Sesseln & Pistenstangen, Berghütte, Equipment-Verleih sowie Funpark (Kicker, Rail, Funbox, Halfpipe).",
+      "Snowboard-Abfahrt (1P & 3P, Desktop & Handy-Joystick) mit Carven, Schneestaub, Rail-/Box-Grinds, 360°-Spin, Grab, Backflip, Sound & Multiplayer-Abfahrten.",
+    ],
+  },
+  {
     version: "0.206.0",
     at: "26. Dez 2026, 03:15 Uhr",
     title: "Wakeboarden am Hafen",

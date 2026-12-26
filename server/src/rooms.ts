@@ -386,6 +386,49 @@ export function attachCityServer(io: Server): {
       }
     });
 
+    // 0.207: Live multiplayer snowboarder pose relay (~20 Hz)
+    let lastSnowboardAt = 0;
+    socket.on("snowboard", (payload: unknown) => {
+      if (!joined || !payload || typeof payload !== "object") return;
+      const body = payload as Record<string, unknown>;
+      const active = body.active !== false;
+      const now = Date.now();
+      if (active && now - lastSnowboardAt < 45) return;
+      lastSnowboardAt = now;
+      if (!active) {
+        for (const player of joined.room.players) {
+          if (player.id === joined.player.id) continue;
+          player.socket.emit("snowboardGone", { playerId: joined.player.id });
+        }
+        return;
+      }
+      const x = Number(body.x);
+      const y = Number(body.y);
+      const z = Number(body.z);
+      const yaw = Number(body.yaw);
+      if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z) || !Number.isFinite(yaw)) return;
+      const pose = {
+        playerId: joined.player.id,
+        name: joined.player.name,
+        x: Math.max(-800, Math.min(800, x)),
+        y: Math.max(-10, Math.min(120, y)),
+        z: Math.max(-800, Math.min(800, z)),
+        yaw,
+        pitch: Number.isFinite(Number(body.pitch)) ? Math.max(-4, Math.min(4, Number(body.pitch))) : 0,
+        roll: Number.isFinite(Number(body.roll)) ? Math.max(-4, Math.min(4, Number(body.roll))) : 0,
+        speed: Number.isFinite(Number(body.speed)) ? Math.max(0, Math.min(80, Number(body.speed))) : 0,
+        trick: typeof body.trick === "string" ? body.trick.slice(0, 24) : "",
+        grinding: body.grinding === true,
+        airborne: body.airborne === true,
+        lookSeed: Number.isInteger(Number(body.lookSeed)) ? (Number(body.lookSeed) >>> 0) : 1,
+        active: true,
+      };
+      for (const player of joined.room.players) {
+        if (player.id === joined.player.id) continue;
+        player.socket.emit("snowboard", pose);
+      }
+    });
+
     // 0.140: Koop-Extras — build ghosts, reactions, milestone notes. Relayed only, rate-limited here.
     let peerGhostAt = 0;
     let peerReactAt = 0;
@@ -537,6 +580,7 @@ export function attachCityServer(io: Server): {
       for (const other of room.players) {
         if (other.id === player.id) continue;
         other.socket.emit("cursorGone", { playerId: player.id });
+        other.socket.emit("snowboardGone", { playerId: player.id });
       }
       room.players = room.players.filter((entry) => entry.socket !== socket);
       room.players.forEach((entry, index) => {
