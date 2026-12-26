@@ -6664,3 +6664,11 @@ body[data-mine="on"] #family-dir { display: none !important; }
 .pb-joy-dn { bottom: 7px; }
 .pb-joy-lt { left: 8px; }
 .pb-joy-rt { right: 8px; }
+
+/* Handy: Statuszeile über den unteren Werkzeugknöpfen statt dahinter. */
+@media (max-width: 700px) {
+  body:not([data-menu="open"]) footer { bottom: calc(env(safe-area-inset-bottom, 0px) + 136px) !important; }
+}
+/* Zu Fuß: „Bagger rufen“ und der Tempo-Knopf untereinander statt aufeinander. */
+body[data-walk="on"] .walk-excavator-btn { top: calc(max(12px, env(safe-area-inset-top)) + 108px); }
+body[data-walk="on"]:has(.walk-excavator-btn) #timebar { top: calc(max(12px, env(safe-area-inset-top)) + 162px); }

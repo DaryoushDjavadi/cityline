@@ -2253,6 +2253,8 @@ export class ParkScene {
       // 0.182: During the First-Person Park-Prügelei nobody may walk through the ego camera:
       // hide every other visitor (and their balloon) within ~5.5 units of the camera or the fight centre.
       if (this.brawlFightHideRadius(at.x, at.z)) continue;
+      // Zu Fuß: wer direkt vor der Nase steht, würde das halbe Bild verdecken.
+      if (player && Math.hypot(at.x - player.x, at.z - player.z) < 1.15) continue;
       // 0.147: individualized stature, build & organic gait/reaction variations per park visitor
       const wSeed = Math.abs((walker.id * 2654435761) | 0);
       const isKid = wSeed % 6 === 0;
