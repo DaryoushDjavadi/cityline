@@ -538,8 +538,9 @@ function buildChunkGeometry(
     biome === "arid" ? 0xc47b4e : biome === "alpine" ? 0x86909a : biome === "tropical" ? 0x6a7a62 : biome === "archipelago" ? 0xb8b29e : 0x8f8c7a,
   );
   const alpineSlate = new THREE.Color(0x88929c);
-  const alpineSnow = new THREE.Color(0xf4f8fc);
-  const thinSnow = new THREE.Color(0xdbe6f0);
+  const alpineSnow = new THREE.Color(0xfafdff);
+  const thinSnow = new THREE.Color(0xe6f0fa);
+  const alpineSnowShade = new THREE.Color(0xd6eaff);
   const snowTmp = SCRATCH_SNOW_TMP;
   const snowLine = snowLineForBiome(biome);
   const terracottaRidge = new THREE.Color(0xc47648);
@@ -635,6 +636,13 @@ function buildChunkGeometry(
         const depthFactor = Math.min(1, Math.max(0.75, localSnow / 65));
         const snowWeight = Math.min(0.98, crispEdge * depthFactor * cliffShed);
         snowTmp.copy(thinSnow).lerp(alpineSnow, Math.min(1, localSnow / 75));
+        // Issue #197: Give shadowed snow slopes a fresh cool-blue alpine sky bounce instead of muddy gray
+        const sNorm = subNormal(sx, sy);
+        const sunDot = sNorm[0] * 0.56 + sNorm[1] * 0.72 + sNorm[2] * 0.41;
+        const shadeSide = Math.max(0, Math.min(1, (0.58 - sunDot) * 1.45));
+        if (shadeSide > 0.01) {
+          snowTmp.lerp(alpineSnowShade, shadeSide * 0.42);
+        }
         out.lerp(snowTmp, snowWeight);
       }
     }

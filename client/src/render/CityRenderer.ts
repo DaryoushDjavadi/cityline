@@ -2109,9 +2109,11 @@ gl_Position = projectionMatrix * mvPosition;`,
         const alpineFade = cellH <= treelineStart
           ? 1
           : Math.max(0, 1 - (cellH - treelineStart) / Math.max(1, treelineEnd - treelineStart));
+        // Issue #197: Check exact jittered world position against ski pistes & snowy summits for BOTH trees and boulders
+        const spotWinterClean = isWinterCleanSpot(world.x + jx, world.z + jz, cellH);
         const baseForest = oasisNear ? Math.max(forest * 0.78, 56) : forest * 0.74;
         const treeThreshold = Math.min(94, baseForest * groveMod) * (0.14 + 0.86 * alpineFade * alpineFade);
-        if (!aboveTreeline && canopy < treeThreshold) {
+        if (!aboveTreeline && !spotWinterClean && canopy < treeThreshold) {
           const hHash = scatter(x, y);
           const groveTone = terrainNoise(x, y, seed + 511, 0.075);
           const alpineScale = cellH > treelineStart ? 0.78 + alpineFade * 0.22 : 1.0;
@@ -2236,10 +2238,12 @@ gl_Position = projectionMatrix * mvPosition;`,
             if (vegetationRoll(x + 19, y + 3, seed) < (biome === "alpine" ? 56 : biome === "arid" ? 50 : 36)) {
               const ox = ((scatter(x + 7, y) % 9) - 4) * 0.58;
               const oz = ((scatter(x, y + 11) % 9) - 4) * 0.58;
-              this.placeRock(x, y, tx + ox, tz + oz, city, biome, rockTint, true);
+              if (!isWinterCleanSpot(tx + ox, tz + oz, cellH)) {
+                this.placeRock(x, y, tx + ox, tz + oz, city, biome, rockTint, true);
+              }
             }
           }
-        } else if (!cellFlattened(city, index) && cellH > 0.16 && !isWinterCleanSpot(world.x, world.z, cellH)) {
+        } else if (!cellFlattened(city, index) && cellH > 0.16 && !spotWinterClean && !isWinterCleanSpot(world.x, world.z, cellH)) {
           const tuftCap = this.quality.level === "low" ? 420 : 1600;
           const bushCap = this.quality.level === "low" ? 240 : this.quality.level === "medium" ? 800 : 1400;
           const flowerCap = this.quality.level === "low" ? 180 : this.quality.level === "medium" ? 650 : 1200;
@@ -2326,7 +2330,7 @@ gl_Position = projectionMatrix * mvPosition;`,
           if (vegetationRoll(x + 11, y + 5, seed) < rockRoll) {
             this.placeRock(x, y, world.x + jx, world.z + jz, city, biome, rockTint, slopeApprox < 0.5);
           }
-        } else if (vegetationRoll(x + 11, y + 5, seed) < stoneChance * 1.25) {
+        } else if (!spotWinterClean && vegetationRoll(x + 11, y + 5, seed) < stoneChance * 1.25) {
           this.placeRock(x, y, world.x + jx, world.z + jz, city, biome, rockTint, false);
         }
         // 0.161: Inland lake & grassy shoreline dressing (reeds, rounded shoreline stones, small wooden piers).

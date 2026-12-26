@@ -689,7 +689,7 @@ export class SurfWavesLayer {
       transparent: true,
       opacity: 1.0,
       side: THREE.DoubleSide,
-      depthWrite: false,
+      depthWrite: true,
     });
     const wu = this.waveUniforms;
     waveMat.onBeforeCompile = (shader) => {
