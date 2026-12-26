@@ -400,13 +400,13 @@ export const SCULPT_FLAT = 0b1;
 /** Raise steps stored in bits 1–3 (0–7). */
 export const SCULPT_RAISE_SHIFT = 1;
 export const SCULPT_RAISE_MASK = 0b1110;
-export const SCULPT_RAISE_MAX = 5;
+export const SCULPT_RAISE_MAX = 7;
 /** Natural shore pier / rustic wooden bridge cleared by bulldoze or building (bit 4). */
 export const SCULPT_CLEARED = 0b10000;
 /** 0.191: Cell reclaimed from water via Aufschütten (bit 5); stays buildable land even at the ocean edge. */
 export const SCULPT_RECLAIMED = 0b100000;
 /** World units per raise step. */
-export const SCULPT_RAISE_STEP = 0.85;
+export const SCULPT_RAISE_STEP = 1.45;
 
 export function sculptRaise(value: number): number {
   return (value & SCULPT_RAISE_MASK) >> SCULPT_RAISE_SHIFT;
@@ -470,7 +470,9 @@ export function rawHill(city: CityState, x: number, y: number): number {
   let height = 0;
   if (biome === "alpine") {
     const peak = Math.max(0, (n - 0.14) * 6.8 + Math.pow(ridge, 1.5) * 5.2 + (roll - 0.34) * 8.4);
-    height = (peak * coastRamp + Math.max(0, inland - 2) * 0.52) * 1.24 + micro * 1.15;
+    height = ((peak * coastRamp + Math.max(0, inland - 2) * 0.52) * 1.24) * 0.62 + micro * 1.05;
+    // 0.209: Dramatic high alpine summits while keeping valley floors & coasts buildable
+    if (height > 5.2) height += Math.pow(height - 5.2, 1.38) * 0.85;
   } else if (biome === "arid") {
     const rawMesa = Math.max(0, (n - 0.18) * 5.8 + (ridge - 0.42) * 3.6 + (roll - 0.36) * 7.2) * coastRamp;
     // Soft stepped sandstone plateaus / canyon terraces
@@ -479,21 +481,26 @@ export function rawHill(city: CityState, x: number, y: number): number {
     const frac = (rawMesa - band * step) / step;
     const terraced = (band + smoothstep(0.32, 0.72, frac)) * step;
     const dune = (valueNoise(x * 0.14, y * 0.07, seed + 887) - 0.5) * 0.45;
-    height = terraced * 0.86 + Math.max(0, inland - 2) * 0.28 + dune + micro * 0.55;
+    height = (terraced * 0.86 + Math.max(0, inland - 2) * 0.28) * 0.64 + dune + micro * 0.5;
+    if (height > 6.2) height += Math.pow(height - 6.2, 1.25) * 0.55;
   } else if (biome === "tropical") {
     const mound = Math.max(0, (n - 0.16) * 6.2 + ridge * 3.4 + (roll - 0.4) * 7.4);
-    height = mound * coastRamp * 0.88 + Math.max(0, inland - 2) * 0.32 + micro * 0.85;
+    height = (mound * coastRamp * 0.88 + Math.max(0, inland - 2) * 0.32) * 0.58 + micro * 0.75;
+    if (height > 6.2) height += Math.pow(height - 6.2, 1.25) * 0.55;
   } else if (biome === "archipelago") {
     const dome = Math.max(0, (n - 0.14) * 5.6 + ridge * 2.8 + (roll - 0.36) * 6.4);
-    height = dome * (0.14 + Math.min(1, inland / 4.2) * 1.45) + Math.max(0, inland - 1) * 0.26 + micro * 0.75;
+    height = (dome * (0.14 + Math.min(1, inland / 4.2) * 1.45) + Math.max(0, inland - 1) * 0.26) * 0.58 + micro * 0.7;
+    if (height > 6.2) height += Math.pow(height - 6.2, 1.25) * 0.55;
   } else {
     const lift = Math.max(0, (n - 0.12) * 6.8 + (ridge - 0.32) * 3.9 + (roll - 0.36) * 8.2);
-    height = lift * coastRamp + Math.max(0, inland - 2) * 0.38 + micro;
+    height = (lift * coastRamp + Math.max(0, inland - 2) * 0.38) * 0.56 + micro * 0.9;
+    // 0.209: Real mountains on high inland ridges while keeping wide green lowlands
+    if (height > 5.6) height += Math.pow(height - 5.6, 1.32) * 0.72;
   }
 
   if (city.terrain[index] === TERRAIN_BEACH) height = 0.05 + n * 0.14 + Math.max(0, micro * 0.18);
   else if (touchesWater(city, x, y)) height = Math.max(0.06, height * 0.16 + Math.max(0, micro * 0.2));
-  return Math.max(0, Math.min(9.5, height));
+  return Math.max(0, Math.min(24.0, height));
 }
 
 const WATER_SCAN = [
@@ -556,7 +563,7 @@ export function cellHeight(city: CityState, x: number, y: number): number {
     }
   }
   height += sculptRaise(city.sculpt[index] ?? 0) * SCULPT_RAISE_STEP;
-  return Math.max(0, Math.min(9.5, height));
+  return Math.max(0, Math.min(24.0, height));
 }
 
 /** Shared-vertex height: pads flatten their corners so buildings sit level. */

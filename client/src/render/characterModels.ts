@@ -400,6 +400,10 @@ function paint(t: Template, colors: Palette): THREE.BufferGeometry {
   geo.setAttribute("normal", t.geometry.getAttribute("normal"));
   geo.setAttribute("color", new THREE.BufferAttribute(next, 3));
   geo.setIndex(t.geometry.getIndex());
+  if (!t.geometry.boundingBox) t.geometry.computeBoundingBox();
+  if (!t.geometry.boundingSphere) t.geometry.computeBoundingSphere();
+  if (t.geometry.boundingBox) geo.boundingBox = t.geometry.boundingBox.clone();
+  if (t.geometry.boundingSphere) geo.boundingSphere = t.geometry.boundingSphere.clone();
   geo.userData.external = true;
   return geo;
 }

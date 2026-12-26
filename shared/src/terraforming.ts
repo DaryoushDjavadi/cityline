@@ -12,12 +12,12 @@ export const TERRAIN_DELTA_STEP = 0.05;
 export const TERRAIN_WATER_LEVEL = -0.14;
 /** Min/max height delta relative to base terrain. */
 export const TERRAIN_DELTA_MIN = -3.4;
-export const TERRAIN_DELTA_MAX = 6.2;
+export const TERRAIN_DELTA_MAX = 18.0;
 /** Min/max absolute world terrain height. */
 export const TERRAIN_HEIGHT_MIN = -1.25;
-export const TERRAIN_HEIGHT_MAX = 13.0;
+export const TERRAIN_HEIGHT_MAX = 26.0;
 /** Angle-of-repose max height difference between adjacent sub-vertices (5 world units apart). */
-const MAX_SLOPE_STEP = 0.68;
+const MAX_SLOPE_STEP = 1.35;
 
 export interface TerrainBrushOp {
   /** Tile-space float X in [0..width] */
@@ -84,7 +84,7 @@ export function cloneTerrainDeltas(raw: TerrainDeltaMap | undefined): TerrainDel
   if (raw.h && typeof raw.h === "object") {
     for (const [k, v] of Object.entries(raw.h)) {
       if (typeof v === "number" && Number.isFinite(v) && v !== 0) {
-        h[k] = Math.max(-200, Math.min(200, Math.round(v)));
+        h[k] = Math.max(-200, Math.min(400, Math.round(v)));
         hasAny = true;
       }
     }
@@ -346,7 +346,7 @@ export function applyTerrainBrush(city: CityState, op: TerrainBrushOp): TerrainB
       let nextH = oldH;
 
       if (op.mode === "raise") {
-        nextH = oldH + 0.42 * strength * falloff * allow;
+        nextH = oldH + 0.58 * strength * falloff * allow;
       } else if (op.mode === "lower") {
         nextH = oldH - 0.42 * strength * falloff * allow;
       } else if (op.mode === "waterpit") {

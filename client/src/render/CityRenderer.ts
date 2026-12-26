@@ -4675,13 +4675,14 @@ gl_Position = projectionMatrix * mvPosition;`,
       s.y -= s.speed * dt;
       s.x += Math.sin(swayT + s.phase) * 2.1 * dt;
       s.z += Math.cos(swayT * 0.8 + s.phase) * 1.4 * dt;
-      if (s.y < snowLine - 0.5) {
-        s.y = snowLine + 14 + Math.random() * 24;
+      const gh = city ? sampleLiveTerrainHeight(city, target.x + s.x, target.z + s.z) : 0;
+      if (s.y < Math.max(gh + 0.2, snowLine - 0.4)) {
+        s.y = Math.max(gh, snowLine) + 12 + Math.random() * 24;
         s.x = (Math.random() - 0.5) * 96;
         s.z = (Math.random() - 0.5) * 96;
       }
-      const gh = city ? sampleLiveTerrainHeight(city, target.x + s.x, target.z + s.z) : 0;
-      if (gh >= snowLine - 0.25 || s.y >= snowLine + 2.2) {
+      // 0.209: Snow falls ONLY over real high-elevation terrain above the snowline (never in lowlands).
+      if (gh >= snowLine - 0.35) {
         this.dummy.position.set(s.x, Math.max(gh + 0.3, s.y), s.z);
         this.dummy.rotation.set(swayT + s.phase, swayT * 0.7, 0);
         this.dummy.scale.setScalar(s.size);
