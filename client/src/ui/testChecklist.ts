@@ -24,6 +24,18 @@ export const CHECKLIST_STORAGE_KEY = "cityline-test-checklist-v1";
 
 export const CHECKLIST_FEATURES: ChecklistFeature[] = [
   {
+    id: "wakeboard-harbor-launch-0206",
+    version: "0.206",
+    title: "Hafen-Inspector: Wakeboard fahren starten & beenden",
+    desc: "Im Hafen-Inspector auf „Wakeboard fahren“ tippen: Zugboot fährt kollisionsfrei auf offenem Wasser, „Beenden“ kehrt sauber zur Stadt zurück.",
+  },
+  {
+    id: "wakeboard-carve-tricks-0206",
+    version: "0.206",
+    title: "Wakeboard: Carven, V-Wellen-Sprung, Tricks & 1P/3P-Kamera",
+    desc: "Links/Rechts über die V-Heckwelle carven, per Leertaste/Button abspringen, 360° Spin / Grab / Backflip landen (Style-Punkte) und zwischen 3P & 1P wechseln.",
+  },
+  {
     id: "park-rides-tab-fix-0204",
     version: "0.204",
     title: "Park-Baumenü: Achterbahnen/Fahrgeschäfte-Tab",

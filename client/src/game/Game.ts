@@ -38,6 +38,7 @@ import { BalloonRide } from "../walk/balloonRide.ts";
 import { PlaneFlight, type PlaneKind } from "../walk/planeFlight.ts";
 import { PitbikeRide } from "../walk/pitbikeRide.ts";
 import { ExcavatorRide } from "../walk/excavatorRide.ts";
+import { WakeboardRide, type WakeboardTrickKind } from "../walk/wakeboardRide.ts";
 import { pickCityTerrainRay, sampleLiveTerrainHeight, worldToTileFloat, type TerrainBrushMode, type TerrainMaterialId } from "../../../shared/src/index.ts";
 import type { AmbientBalloonInfo } from "../render/ambient.ts";
 import { WalkStartBanner } from "../ui/walkStart.ts";
@@ -607,6 +608,7 @@ export class Game {
     },
     onStartPlaneFlight: (kind, airportCell) => this.startPlaneFlight(kind, airportCell),
     onEnterMine: (mineCell) => this.enterMine(mineCell),
+    onStartWakeboarding: (harborCell) => this.startWakeboarding(harborCell),
     onSelectHarborBoat: (boatId) => {
       const boat = this.seaBoat(boatId);
       if (!boat) return;
@@ -656,6 +658,7 @@ export class Game {
   private plane!: PlaneFlight;
   private readonly pitbikeRide = new PitbikeRide();
   private readonly excavatorRide = new ExcavatorRide();
+  private readonly wakeboardRide = new WakeboardRide();
   private tfBrushSize: "small" | "medium" | "large" = "medium";
   private tfMaterial: TerrainMaterialId = 2;
   private tfDragging = false;
@@ -1423,6 +1426,36 @@ export class Game {
       excavatorOrbit(dYaw: number, dPitch: number) {
         self.excavatorRide.orbitBy(dYaw, dPitch);
       },
+      startWakeboarding(harborCell?: number) {
+        let cell = harborCell ?? -1;
+        if (cell < 0) {
+          for (let i = 0; i < self.city.services.length; i += 1) {
+            if (self.city.services[i] === ServiceKind.Harbor) {
+              cell = i;
+              break;
+            }
+          }
+        }
+        self.startWakeboarding(cell);
+      },
+      wakeboardState() {
+        return self.wakeboardRide.state;
+      },
+      wakeboardSteer(value: number | null) {
+        self.wakeboardRide.setScriptSteer(value);
+      },
+      wakeboardJump() {
+        return self.wakeboardRide.triggerJump();
+      },
+      wakeboardTrick(kind: WakeboardTrickKind) {
+        return self.wakeboardRide.triggerTrick(kind);
+      },
+      wakeboardCam(mode?: "3p" | "1p") {
+        self.wakeboardRide.toggleCamera(mode);
+      },
+      wakeboardExit() {
+        self.wakeboardRide.stop(true);
+      },
       cellScreen(x: number, y: number): { x: number; y: number } | null {
         self.camera.update(0);
         self.camera.camera.updateMatrixWorld(true);
@@ -2096,7 +2129,9 @@ export class Game {
     }
     this.balloon.update(dt, this.city);
     this.plane.update(dt, this.city);
-    if (this.excavatorRide.active) {
+    if (this.wakeboardRide.active) {
+      this.wakeboardRide.step(dt);
+    } else if (this.excavatorRide.active) {
       this.excavatorRide.step(dt);
     } else if (this.pitbikeRide.active) {
       this.pitbikeRide.update(dt);
@@ -2120,13 +2155,13 @@ export class Game {
         this.followTruckId = null;
       }
     }
-    if (!this.pitbikeRide.active && !this.excavatorRide.active) this.camera.update(dt);
+    if (!this.pitbikeRide.active && !this.excavatorRide.active && !this.wakeboardRide.active) this.camera.update(dt);
     this.emitPresence(time, false);
     this.emitRidePresence(time, false);
     const updateStart = performance.now();
     this.view.update(simDt, this.camera.target);
     this.view.lastUpdateMs = performance.now() - updateStart;
-    if ((this.walk.active || this.balloon.active || this.plane.active) && this.seaPanel.open) this.seaPanel.hide();
+    if ((this.walk.active || this.balloon.active || this.plane.active || this.wakeboardRide.active) && this.seaPanel.open) this.seaPanel.hide();
     this.seaLayer.update(this.city, dt, this.seaPanel.selected, this.seaDivers(), this.view.currentNight(), this.view.gfxLevel().level === "low");
       this.updatePendingAutoDive();
     this.seaPanel.refresh(this.city, this.myName(), (owner) => this.foreignBoat(owner));
@@ -2246,6 +2281,33 @@ export class Game {
       startX,
       startZ,
       bikeYaw,
+      "3p",
+    );
+  }
+
+  /** 0.206: Launch Wakeboarding on the open water next to the selected Harbor. */
+  startWakeboarding(harborCell: number): void {
+    this.exitSpecialModes({ closePark: true });
+    if (this.panMode) this.setPanMode(false);
+    if (this.orbitMode) this.setOrbitMode(false);
+    this.closeAllPanels();
+    this.seaPanel.hide();
+    this.view.setTerrainBrush(null);
+    if (this.tfBar) this.tfBar.hidden = true;
+    const riderConfig = listProfiles(localStorage).find((p) => p.id === this.profileId)?.avatar;
+    this.wakeboardRide.start(
+      {
+        scene: this.view.getScene(),
+        camera: this.camera.camera,
+        canvas: this.canvas,
+        city: this.city,
+        harborCell,
+        riderConfig,
+        onExit: (bx, bz) => {
+          this.camera.lookAt(bx, bz);
+          this.camera.update(0);
+        },
+      },
       "3p",
     );
   }
@@ -3113,7 +3175,7 @@ export class Game {
   }
 
   private onPointerDown(event: PointerEvent): void {
-    if (this.balloon.active || this.excavatorRide.active) return;
+    if (this.balloon.active || this.excavatorRide.active || this.wakeboardRide.active) return;
     if (this.isNearDockUi(event.clientX, event.clientY, event.pointerType !== "mouse")) return;
     this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     if (this.pointers.size >= 2) this.tapDownAt = null;
@@ -3204,7 +3266,7 @@ export class Game {
   }
 
   private onPointerMove(event: PointerEvent): void {
-    if (this.balloon.active || this.excavatorRide.active) return;
+    if (this.balloon.active || this.excavatorRide.active || this.wakeboardRide.active) return;
     if (this.pointers.has(event.pointerId)) this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     if (this.cityMove) {
       if (this.cityMove.id === event.pointerId) this.cityMoveTo(event);
@@ -3276,7 +3338,7 @@ export class Game {
   }
 
   private onPointerUp(event: PointerEvent): void {
-    if (this.balloon.active || this.excavatorRide.active) return;
+    if (this.balloon.active || this.excavatorRide.active || this.wakeboardRide.active) return;
     if (this.tfDragging) {
       this.tfDragging = false;
       this.tfFlattenY = undefined;
@@ -3429,7 +3491,7 @@ export class Game {
 
   /** 0.183: Board a drifting hot-air balloon when tapped/clicked in the city sky. */
   private tryPickBalloon(event: PointerEvent): boolean {
-    if (this.balloon.active || this.plane.active || this.walk.active || this.parkView.isOpen || this.dive?.active || this.mineScene?.active) return false;
+    if (this.balloon.active || this.plane.active || this.walk.active || this.parkView.isOpen || this.dive?.active || this.mineScene?.active || this.wakeboardRide.active) return false;
     const isTouch = event.pointerType === "touch" || isCompactHud();
     const picked = this.view.pickBalloon(this.camera.camera, event.clientX, event.clientY, isTouch);
     if (!picked) return false;
@@ -4870,6 +4932,8 @@ export class Game {
     if (this.dive?.active) this.endDive();
     else if (this.diveWalk?.active) this.diveWalk.exit();
     if (this.mineScene?.active) this.exitMine();
+    if (this.wakeboardRide?.active) this.wakeboardRide.stop(false);
+    if (this.excavatorRide?.active) this.excavatorRide.stop();
     if (this.walk?.active) this.walk.exit();
     if (this.walkStart?.open) this.cancelWalkStart();
     this.walkMenu?.hide();

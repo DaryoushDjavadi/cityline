@@ -11,7 +11,7 @@
  *    jingles for events / achievements / rank-ups, UI clicks.
  */
 import type { AudioSettings } from "./settings.ts";
-import type { AudioMode, AudioScene, Cue, ExcavatorAudio, PitbikeAudio, PlaneAudio, RideAudio } from "./sfx.ts";
+import type { AudioMode, AudioScene, Cue, ExcavatorAudio, PitbikeAudio, PlaneAudio, RideAudio, WakeboardAudio } from "./sfx.ts";
 
 type Ctx = AudioContext;
 
@@ -137,6 +137,7 @@ class Engine {
   private lastCue = new Map<Cue, number>();
   /** 0.137: coaster sound beds (built on first use). */
   private excavatorBeds: { bus: GainNode; diesel: OscillatorNode; hydro: OscillatorNode; filter: BiquadFilterNode; gain: GainNode; hydroGain: GainNode } | null = null;
+  private wakeboardBeds: { bus: GainNode; motor: OscillatorNode; motorFilter: BiquadFilterNode; motorGain: GainNode; sprayFilter: BiquadFilterNode; sprayGain: GainNode } | null = null;
   private pitbikeBeds: {
     bus: GainNode;
     osc1: OscillatorNode;
@@ -484,6 +485,63 @@ class Engine {
     b.gain.gain.setTargetAtTime(0.032 + thr * 0.04 + hyd * 0.02, now, 0.08);
     b.hydro.frequency.setTargetAtTime(280 + hyd * 140, now, 0.06);
     b.hydroGain.gain.setTargetAtTime(hyd * 0.018, now, 0.06);
+  }
+
+  private ensureWakeboardBeds(): NonNullable<Engine["wakeboardBeds"]> {
+    if (this.wakeboardBeds) return this.wakeboardBeds;
+    const ctx = this.ctx;
+    const bus = this.fxBus;
+
+    // Warm marine outboard motor hum
+    const motorFilter = ctx.createBiquadFilter();
+    motorFilter.type = "lowpass";
+    motorFilter.frequency.value = 220;
+    const motorGain = ctx.createGain();
+    motorGain.gain.value = 0;
+    motorFilter.connect(motorGain).connect(bus);
+    const motor = ctx.createOscillator();
+    motor.type = "sawtooth";
+    motor.frequency.value = 62;
+    motor.connect(motorFilter);
+    motor.start();
+
+    // Dynamic white-noise water carving & wake spray swoosh
+    const noiseLen = ctx.sampleRate * 2;
+    const noiseBuf = ctx.createBuffer(1, noiseLen, ctx.sampleRate);
+    const data = noiseBuf.getChannelData(0);
+    for (let i = 0; i < noiseLen; i += 1) data[i] = Math.random() * 2 - 1;
+    const noise = ctx.createBufferSource();
+    noise.buffer = noiseBuf;
+    noise.loop = true;
+    const sprayFilter = ctx.createBiquadFilter();
+    sprayFilter.type = "bandpass";
+    sprayFilter.frequency.value = 950;
+    sprayFilter.Q.value = 0.9;
+    const sprayGain = ctx.createGain();
+    sprayGain.gain.value = 0;
+    noise.connect(sprayFilter).connect(sprayGain).connect(bus);
+    noise.start();
+
+    this.wakeboardBeds = { bus, motor, motorFilter, motorGain, sprayFilter, sprayGain };
+    return this.wakeboardBeds;
+  }
+
+  wakeboard(sample: WakeboardAudio | null): void {
+    const now = this.ctx.currentTime;
+    if (!sample) {
+      if (!this.wakeboardBeds) return;
+      this.wakeboardBeds.motorGain.gain.setTargetAtTime(0, now, 0.14);
+      this.wakeboardBeds.sprayGain.gain.setTargetAtTime(0, now, 0.12);
+      return;
+    }
+    const b = this.ensureWakeboardBeds();
+    const spd = clamp01(sample.speed);
+    const carve = clamp01(sample.carve);
+    b.motor.frequency.setTargetAtTime(54 + spd * 42, now, 0.08);
+    b.motorFilter.frequency.setTargetAtTime(175 + spd * 240, now, 0.08);
+    b.motorGain.gain.setTargetAtTime(0.022 + spd * 0.028, now, 0.08);
+    b.sprayFilter.frequency.setTargetAtTime(sample.airborne ? 520 : 820 + carve * 1150, now, 0.07);
+    b.sprayGain.gain.setTargetAtTime(sample.airborne ? 0.008 : 0.018 + spd * 0.018 + carve * 0.048, now, 0.06);
   }
 
   // ---------------------------------------------------------------- 0.184 airplane engine audio
@@ -1859,6 +1917,7 @@ export function createAudioEngine(settings: AudioSettings): {
   plane: (sample: PlaneAudio | null) => void;
   pitbike: (sample: PitbikeAudio | null) => void;
   excavator: (sample: ExcavatorAudio | null) => void;
+  wakeboard: (sample: WakeboardAudio | null) => void;
   resume: () => void;
   suspend: () => void;
 } {
@@ -1873,6 +1932,7 @@ export function createAudioEngine(settings: AudioSettings): {
     plane: (sample) => engine.plane(sample),
     pitbike: (sample) => engine.pitbike(sample),
     excavator: (sample) => engine.excavator(sample),
+    wakeboard: (sample) => engine.wakeboard(sample),
     resume: () => engine.resume(),
     suspend: () => engine.suspend(),
   };

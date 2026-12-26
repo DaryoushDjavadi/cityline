@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.206.0",
+    at: "26. Dez 2026, 03:15 Uhr",
+    title: "Wakeboarden am Hafen",
+    items: [
+      "Hafen-Inspector: neuer Button „Wakeboard fahren“ startet sofort auf dem offenen Meer vor deinem Hafen.",
+      "Sport-Zugboot mit Wakeboard-Tower, Charakter-Fahrer, schäumender V-Heckwelle, Gischt & straffer Zugleine.",
+      "Carven über die V-Welle (A/D oder 2D-Joystick), Wake-Jumps & Tricks (360° Spin, Indy Grab, Backflip) mit Style-Punkten & Wipeout-Erholung.",
+      "Umschaltbare 3P- & 1P-Kamera, Bootsmotor-/Wasser-Audio sowie klares Desktop- & Handy-HUD ohne Überlappungen.",
+    ],
+  },
+  {
     version: "0.205.0",
     at: "26. Dez 2026, 02:39 Uhr",
     title: "Live-Terraforming & fahrbarer Bagger",
