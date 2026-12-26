@@ -280,9 +280,17 @@ export class BoardTrail {
   }
 
   /** `edge` 0..1: how hard the board is on its edge (more foam). `heightAt` gives the water height. */
-  update(dt: number, x: number, z: number, wet: boolean, edge: number, heightAt: (x: number, z: number) => number): void {
+  update(dt: number, x: number, z: number, wet: boolean, edge: number, heightAt: (x: number, z: number) => number, carry?: { x: number; z: number; life: number }): void {
     const p = this.points;
-    for (const q of p) q.age += dt;
+    for (const q of p) {
+      q.age += dt;
+      // On a wave the track moves along with the face instead of climbing over the crest
+      if (carry) {
+        q.x += carry.x * dt;
+        q.z += carry.z * dt;
+      }
+    }
+    const lasting = carry?.life ?? 2.1;
     const last = p[1];
     const from = last ?? p[0];
     const dx = from ? x - from.x : 0;
@@ -301,7 +309,7 @@ export class BoardTrail {
     }
     for (let r = 0; r < TRACK; r += 1) {
       const q = p[Math.min(r, p.length - 1)]!;
-      const life = Math.max(0, 1 - q.age / 2.1);
+      const life = Math.max(0, 1 - q.age / lasting);
       const half = 0.16 + q.age * 0.5;
       const y = q.wet > 0 && life > 0 ? heightAt(q.x, q.z) + 0.05 : WAKE_WATER_Y;
       for (let c = 0; c < 5; c += 1) {

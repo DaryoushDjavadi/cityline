@@ -1,5 +1,5 @@
 /** Surf breaks and their reefs: same places for every client and the server (reefs also hold finds for divers). */
-import { CELL_SIZE, cellCoords, cellIndex, cellToWorld, inBounds, worldToCell } from "./grid.ts";
+import { CELL_SIZE, cellCoords, cellIndex, cellToWorld, inBounds } from "./grid.ts";
 import type { CityState } from "./types.ts";
 
 // Plain check on purpose: importing city.ts here would be an import cycle (types → progressState → sea → surf).
@@ -162,7 +162,7 @@ export function findSurfBreakSpot(city: CityState, preferredHarborCell = -1): Su
 function makeSpot(originX: number, originZ: number, shoreDirX: number, shoreDirZ: number, zoneLength: number, peelDir: 1 | -1, style: SurfSpotStyle): SurfBreakSpot {
   const alongDirX = -shoreDirZ;
   const alongDirZ = shoreDirX;
-  const zoneDepth = 54;
+  const zoneDepth = ZONE_DEPTH;
   const at = (along: number, depth: number): { x: number; z: number } => ({
     x: originX + alongDirX * along * peelDir + shoreDirX * depth,
     z: originZ + alongDirZ * along * peelDir + shoreDirZ * depth,
@@ -172,8 +172,47 @@ function makeSpot(originX: number, originZ: number, shoreDirX: number, shoreDirZ
   return { originX, originZ, shoreDirX, shoreDirZ, alongDirX, alongDirZ, peelDir, zoneLength, zoneDepth, lineupX: lineup.x, lineupZ: lineup.z, launchX: launch.x, launchZ: launch.z, style };
 }
 
+const ZONE_DEPTH = 54;
+/** Nothing of the break comes closer to the beach than this (world units = metres). Small maps fall back to less. */
+export const SURF_SHORE_DISTANCE = 100;
+
+/** Distance to the next land for every cell, in cells (two-pass chamfer). */
+function landDistance(city: CityState): Float32Array {
+  const w = city.width;
+  const h = city.height;
+  const d = new Float32Array(w * h);
+  for (let i = 0; i < d.length; i += 1) d[i] = isWater(city, i) ? 1e6 : 0;
+  const D = Math.SQRT2;
+  const relax = (i: number, x: number, y: number, dx: number, dy: number, cost: number): void => {
+    const nx = x + dx;
+    const ny = y + dy;
+    if (nx < 0 || ny < 0 || nx >= w || ny >= h) return;
+    const via = d[ny * w + nx]! + cost;
+    if (via < d[i]!) d[i] = via;
+  };
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) {
+      const i = y * w + x;
+      relax(i, x, y, -1, 0, 1);
+      relax(i, x, y, 0, -1, 1);
+      relax(i, x, y, -1, -1, D);
+      relax(i, x, y, 1, -1, D);
+    }
+  }
+  for (let y = h - 1; y >= 0; y -= 1) {
+    for (let x = w - 1; x >= 0; x -= 1) {
+      const i = y * w + x;
+      relax(i, x, y, 1, 0, 1);
+      relax(i, x, y, 0, 1, 1);
+      relax(i, x, y, 1, 1, D);
+      relax(i, x, y, -1, 1, D);
+    }
+  }
+  return d;
+}
+
 /**
- * Find good breaks all around the island: open water, beach behind it, far enough from each other.
+ * Find good breaks all around the island: far outside in open water, land behind it, room between them.
  */
 export function findSurfSpots(city: CityState, limit = MAX_SURF_SPOTS): SurfBreakSpot[] {
   const w = city.width;
@@ -181,78 +220,85 @@ export function findSurfSpots(city: CityState, limit = MAX_SURF_SPOTS): SurfBrea
 
   const candidates: { score: number; x: number; z: number; sx: number; sz: number; length: number }[] = [];
 
-  const isWorldWater = (wx: number, wz: number): boolean => {
-    const c = worldToCell(city, wx, wz);
-    if (!c || !inBounds(city, c.x, c.y)) return true; // beyond map edge is open ocean!
-    return isWater(city, cellIndex(city, c.x, c.y));
+  const land = landDistance(city);
+  /** Metres to the next land. Outside the map: from the nearest cell of the edge. */
+  const shoreDistance = (wx: number, wz: number): number => {
+    const x = wx / CELL_SIZE + w / 2;
+    const y = wz / CELL_SIZE + h / 2;
+    const cx = Math.max(0, Math.min(w - 1, Math.floor(x)));
+    const cy = Math.max(0, Math.min(h - 1, Math.floor(y)));
+    return (land[cy * w + cx]! + Math.hypot(Math.max(0, -x, x - w), Math.max(0, -y, y - h))) * CELL_SIZE;
   };
 
-  // Sample every 2nd grid cell along the coastline for fast deterministic detection
-  for (let gy = 3; gy < h - 3; gy += 2) {
-    for (let gx = 3; gx < w - 3; gx += 2) {
-      const idx = cellIndex(city, gx, gy);
-      if (!isWater(city, idx)) continue;
+  for (const keep of [SURF_SHORE_DISTANCE, 60, 24]) {
+    if (candidates.length > 0) break;
+    // Sample every 2nd grid cell along the coastline for fast deterministic detection
+    for (let gy = 3; gy < h - 3; gy += 2) {
+      for (let gx = 3; gx < w - 3; gx += 2) {
+        const idx = cellIndex(city, gx, gy);
+        if (!isWater(city, idx)) continue;
 
-      // Must be near land (within 3 tiles) so waves actually roll along the island beach
-      let landVecX = 0;
-      let landVecZ = 0;
-      let landCount = 0;
-      for (let dy = -3; dy <= 3; dy += 1) {
-        for (let dx = -3; dx <= 3; dx += 1) {
-          if (dx === 0 && dy === 0) continue;
-          const nx = gx + dx;
-          const ny = gy + dy;
-          if (!inBounds(city, nx, ny)) continue;
-          if (!isWater(city, cellIndex(city, nx, ny))) {
-            const dist = Math.hypot(dx, dy);
-            landVecX += dx / dist;
-            landVecZ += dy / dist;
-            landCount += 1;
+        // Must be near land (within 3 tiles) so waves actually roll along the island beach
+        let landVecX = 0;
+        let landVecZ = 0;
+        let landCount = 0;
+        for (let dy = -3; dy <= 3; dy += 1) {
+          for (let dx = -3; dx <= 3; dx += 1) {
+            if (dx === 0 && dy === 0) continue;
+            const nx = gx + dx;
+            const ny = gy + dy;
+            if (!inBounds(city, nx, ny)) continue;
+            if (!isWater(city, cellIndex(city, nx, ny))) {
+              const dist = Math.hypot(dx, dy);
+              landVecX += dx / dist;
+              landVecZ += dy / dist;
+              landCount += 1;
+            }
           }
         }
-      }
-      if (landCount < 4 || landCount > 32) continue;
+        if (landCount < 4 || landCount > 32) continue;
 
-      const len = Math.hypot(landVecX, landVecZ);
-      if (len < 0.8) continue;
+        const len = Math.hypot(landVecX, landVecZ);
+        if (len < 0.8) continue;
 
-      // shoreDir points from offshore water toward the beach/land
-      const shoreDirX = landVecX / len;
-      const shoreDirZ = landVecZ / len;
-      const alongDirX = -shoreDirZ;
-      const alongDirZ = shoreDirX;
+        // shoreDir points from offshore water toward the beach/land
+        const shoreDirX = landVecX / len;
+        const shoreDirZ = landVecZ / len;
+        const alongDirX = -shoreDirZ;
+        const alongDirZ = shoreDirX;
 
-      const baseW = cellToWorld(city, gx, gy);
-      // Place break center well offshore in open ocean so waves break cleanly away from cliffs
-      const originX = baseW.x - shoreDirX * 34;
-      const originZ = baseW.z - shoreDirZ * 34;
+        const baseW = cellToWorld(city, gx, gy);
+        // The inner end of the zone has to keep its distance, along the whole length of the wave
+        const offshore = keep + ZONE_DEPTH * 0.5 + 6;
+        const originX = baseW.x - shoreDirX * offshore;
+        const originZ = baseW.z - shoreDirZ * offshore;
+        const edgeX = (w * CELL_SIZE) / 2 - 40;
+        const edgeZ = (h * CELL_SIZE) / 2 - 40;
+        if (Math.abs(originX) > edgeX || Math.abs(originZ) > edgeZ) continue;
 
-      // Verify generous open-water corridor along the break so waves & surfer have wide room
-      let waterHits = 0;
-      let totalChecks = 0;
-      let beachNearHits = 0;
-      for (let a = -45; a <= 45; a += 9) {
-        for (let d = -28; d <= 20; d += 9.6) {
-          const wx = originX + alongDirX * a + shoreDirX * d;
-          const wz = originZ + alongDirZ * a + shoreDirZ * d;
-          totalChecks += 1;
-          if (isWorldWater(wx, wz)) waterHits += 1;
+        const clear = (half: number): number => {
+          let min = Infinity;
+          for (let a = -half; a <= half; a += half / 3) {
+            for (const d of [-ZONE_DEPTH * 0.5, 0, ZONE_DEPTH * 0.5]) {
+              min = Math.min(min, shoreDistance(originX + alongDirX * a + shoreDirX * d, originZ + alongDirZ * a + shoreDirZ * d));
+            }
+          }
+          return min;
+        };
+        const wide = clear(52);
+        const gap = wide >= keep ? wide : clear(42);
+        if (gap < keep) continue;
+
+        // Land behind the wave, so it rolls towards a beach and not past a headland
+        let beachBehind = 0;
+        for (let a = -45; a <= 45; a += 9) {
+          const reach = offshore + 30;
+          if (shoreDistance(originX + alongDirX * a + shoreDirX * reach, originZ + alongDirZ * a + shoreDirZ * reach) < CELL_SIZE) beachBehind += 1;
         }
-        // Check that land/beach exists shoreward (+34..+46) along this coastal stretch
-        const bx = originX + alongDirX * a + shoreDirX * 40;
-        const bz = originZ + alongDirZ * a + shoreDirZ * 40;
-        if (!isWorldWater(bx, bz)) beachNearHits += 1;
+        // As close as the rule allows: visible from the beach, not lost at the edge of the map
+        const score = beachBehind * 8 - (gap - keep) * 0.6 - Math.hypot(originX, originZ) * 0.05 + (wide >= keep ? 20 : 0);
+        candidates.push({ score, x: originX, z: originZ, sx: shoreDirX, sz: shoreDirZ, length: wide >= keep ? 104 : 84 });
       }
-
-      const openRatio = waterHits / Math.max(1, totalChecks);
-      if (openRatio < 0.90) continue; // Reject tight coves
-
-      // Keep break comfortably visible near the island (not way out past the map corner)
-      // (the map is centred on the world origin)
-      const distCenter = Math.hypot(originX, originZ);
-
-      let score = openRatio * 120 + beachNearHits * 8 - distCenter * 0.12;
-      candidates.push({ score, x: originX, z: originZ, sx: shoreDirX, sz: shoreDirZ, length: openRatio > 0.985 ? 104 : 84 });
     }
   }
 

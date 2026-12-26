@@ -9,8 +9,10 @@ import {
   cellToWorld,
   cityBuildingRot,
   cityRotYaw,
+  citySnowDepth,
   computeSkiRunRoute,
   isSnowCannonActive,
+  localSnowDepthMeters,
   sampleLiveTerrainHeight,
   type CityState,
   type SkiRunRoute,
@@ -165,7 +167,56 @@ interface RemoteRiderVisual {
   lastSeenMs: number;
 }
 
-const MAX_PLUME_PARTICLES = 260;
+const MAX_PLUME_PARTICLES = 360;
+
+/** Create a crisp Schwarzwald-style red/white reflective snow-depth pole texture (25 cm bands up to 2.5 m). */
+function makeSnowPoleTexture(): THREE.CanvasTexture | null {
+  if (typeof document === "undefined") return null;
+  const c = document.createElement("canvas");
+  c.width = 32;
+  c.height = 256;
+  const ctx = c.getContext("2d");
+  if (!ctx) return null;
+  // 10 bands of 25 cm each = 2.5 m total
+  const bands = 10;
+  const bh = c.height / bands;
+  for (let i = 0; i < bands; i += 1) {
+    const y = c.height - (i + 1) * bh;
+    ctx.fillStyle = i % 2 === 0 ? "#d93426" : "#f7f9fb";
+    ctx.fillRect(0, y, c.width, bh + 1);
+    // Crisp dark tick at each 25cm edge
+    ctx.fillStyle = "#162026";
+    ctx.fillRect(0, y, c.width, 2);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/** Small high-contrast meter plate ("1m" / "2m") mounted on Schwarzwald snow-depth poles. */
+function makeMeterPlateTexture(label: string): THREE.CanvasTexture | null {
+  if (typeof document === "undefined") return null;
+  const c = document.createElement("canvas");
+  c.width = 64;
+  c.height = 36;
+  const ctx = c.getContext("2d");
+  if (!ctx) return null;
+  ctx.fillStyle = "#f7f9fb";
+  ctx.fillRect(0, 0, c.width, c.height);
+  ctx.strokeStyle = "#d93426";
+  ctx.lineWidth = 4;
+  ctx.strokeRect(2, 2, c.width - 4, c.height - 4);
+  ctx.fillStyle = "#162026";
+  ctx.font = "bold 22px sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(label, c.width / 2, c.height / 2 + 1);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
 
 export class SkiResortLayer {
   readonly group = new THREE.Group();
@@ -209,15 +260,41 @@ export class SkiResortLayer {
   private readonly chairSeatGeo = new THREE.BoxGeometry(1.45, 0.14, 0.72);
   private readonly chairBackGeo = new THREE.BoxGeometry(1.45, 0.75, 0.12);
   private readonly chairBarGeo = new THREE.BoxGeometry(1.45, 0.06, 0.06);
-  private readonly pistePoleGeo = new THREE.CylinderGeometry(0.075, 0.075, 2.35, 6);
+  private readonly pistePoleGeo = new THREE.CylinderGeometry(0.08, 0.085, 2.55, 8);
   private readonly pisteFlagGeo = new THREE.BoxGeometry(0.42, 0.24, 0.05);
+  private readonly poleCapGeo = new THREE.CylinderGeometry(0.11, 0.11, 0.14, 8);
+  private readonly meterPlateGeo = new THREE.PlaneGeometry(0.56, 0.32);
+  private readonly snowMoundGeo = new THREE.ConeGeometry(0.95, 1.0, 10);
+  private readonly snowPoleMat: THREE.MeshStandardMaterial;
+  private readonly reflectorMat = new THREE.MeshStandardMaterial({ color: 0xffd23f, emissive: 0x8a5200, emissiveIntensity: 0.45, roughness: 0.3 });
+  private readonly plate1mMat: THREE.MeshBasicMaterial;
+  private readonly plate2mMat: THREE.MeshBasicMaterial;
+  private readonly poleTextures: THREE.Texture[] = [];
   private readonly upAxis = new THREE.Vector3(0, 1, 0);
   private readonly tmpDir = new THREE.Vector3();
   private readonly sharedGeos: ReadonlySet<THREE.BufferGeometry>;
   private readonly sharedMats: ReadonlySet<THREE.Material>;
 
   constructor() {
+    const poleTex = makeSnowPoleTexture();
+    const p1Tex = makeMeterPlateTexture("1m");
+    const p2Tex = makeMeterPlateTexture("2m");
+    if (poleTex) this.poleTextures.push(poleTex);
+    if (p1Tex) this.poleTextures.push(p1Tex);
+    if (p2Tex) this.poleTextures.push(p2Tex);
+    this.snowPoleMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: poleTex ?? undefined,
+      roughness: 0.42,
+      emissive: 0x220806,
+      emissiveIntensity: 0.14,
+    });
+    this.plate1mMat = new THREE.MeshBasicMaterial({ map: p1Tex ?? undefined, color: 0xffffff, side: THREE.DoubleSide });
+    this.plate2mMat = new THREE.MeshBasicMaterial({ map: p2Tex ?? undefined, color: 0xffffff, side: THREE.DoubleSide });
     this.sharedGeos = new Set<THREE.BufferGeometry>([
+      this.poleCapGeo,
+      this.meterPlateGeo,
+      this.snowMoundGeo,
       this.stationBaseGeo,
       this.stationCabinGeo,
       this.stationRoofGeo,
@@ -243,6 +320,10 @@ export class SkiResortLayer {
       this.blueMat,
       this.snowMat,
       this.timberMat,
+      this.snowPoleMat,
+      this.reflectorMat,
+      this.plate1mMat,
+      this.plate2mMat,
     ]);
     this.group.name = "ski-resort-layer";
     this.group.add(this.liftsGroup, this.staffGroup, this.remoteGroup, this.previewGroup);
@@ -298,7 +379,7 @@ export class SkiResortLayer {
         parts.push("S" + i + ":" + s);
       }
     }
-    const sig = parts.join(",") + "|td:" + (city.terrainDeltas?.rev ?? 0);
+    const sig = parts.join(",") + "|td:" + (city.terrainDeltas?.rev ?? 0) + "|sn:" + Math.round(citySnowDepth(city) / 5);
     if (sig === this.lastSignature) return;
     this.lastSignature = sig;
 
@@ -339,6 +420,18 @@ export class SkiResortLayer {
       const rot = cityBuildingRot(city, cell);
       const yaw = rot !== null ? cityRotYaw(rot) : 0;
       this.emitters.push({ cell, x: spot.x, y: sy + 2.55, z: spot.z, yaw });
+    }
+    // Place a Schwarzwald snow-depth gauge pole beside each SnowCannon so players can read valley snow accumulation live!
+    for (let i = 0; i < city.services.length; i += 1) {
+      if (city.services[i] !== ServiceKind.SnowCannon) continue;
+      const { x, y } = cellCoords(city, i);
+      const spot = cellToWorld(city, x, y);
+      const rot = cityBuildingRot(city, i);
+      const yaw = rot !== null ? cityRotYaw(rot) : 0;
+      const px = spot.x + Math.sin(yaw) * 4.2 + Math.cos(yaw) * 2.2;
+      const pz = spot.z + Math.cos(yaw) * 4.2 - Math.sin(yaw) * 2.2;
+      const py = sampleLiveTerrainHeight(city, px, pz);
+      this.liftsGroup.add(this.buildSnowDepthPole(city, px, py, pz, yaw + Math.PI * 0.5, true));
     }
     this.plumeMesh.visible = this.emitters.length > 0;
   }
@@ -456,23 +549,63 @@ export class SkiResortLayer {
       chairs.push({ group: chair, phase, goingUp });
     }
 
-    // 5. Red & blue piste marker poles lining the downhill ski corridor
-    for (const pole of poles) {
-      const poleMesh = new THREE.Mesh(
-        this.pistePoleGeo,
-        pole.color === "red" ? this.redMat : this.blueMat,
-      );
-      poleMesh.position.set(pole.x, pole.y + 1.15, pole.z);
-      const flag = new THREE.Mesh(
-        this.pisteFlagGeo,
-        pole.color === "red" ? this.redMat : this.blueMat,
-      );
-      flag.position.set(pole.x + 0.2, pole.y + 2.1, pole.z);
-      group.add(poleMesh, flag);
+    // 5. Schwarzwald-style red/white reflective snow-depth poles (Lawinenstäbe) lining the downhill ski corridor
+    for (let idx = 0; idx < poles.length; idx += 1) {
+      const pole = poles[idx]!;
+      const faceYaw = upYaw + (pole.side > 0 ? -Math.PI * 0.5 : Math.PI * 0.5);
+      const snowPole = this.buildSnowDepthPole(city, pole.x, pole.y, pole.z, faceYaw, idx % 2 === 0);
+      group.add(snowPole);
     }
 
     this.liftsGroup.add(group);
     return { cell: route.liftCell, route, group, chairs };
+  }
+
+  /**
+   * Build a Schwarzwald-style reflective red-white striped snow-depth pole (2.5m scale, 25cm bands)
+   * anchored at bare terrain height with 1m/2m meter plates and a rising snow-depth collar at local snow height.
+   */
+  private buildSnowDepthPole(
+    city: CityState,
+    x: number,
+    bareY: number,
+    z: number,
+    faceYaw: number,
+    showPlates: boolean,
+  ): THREE.Group {
+    const g = new THREE.Group();
+    g.position.set(x, bareY, z);
+    g.rotation.y = faceYaw;
+
+    // Striped 2.5m measurement pole anchored on bare ground
+    const shaft = new THREE.Mesh(this.pistePoleGeo, this.snowPoleMat);
+    shaft.position.y = 1.275;
+    g.add(shaft);
+
+    // Reflective amber/yellow Schwarzwald cap at top
+    const cap = new THREE.Mesh(this.poleCapGeo, this.reflectorMat);
+    cap.position.y = 2.58;
+    g.add(cap);
+
+    // Meter-marker plates at 1.0 m and 2.0 m above bare ground
+    if (showPlates) {
+      const p1 = new THREE.Mesh(this.meterPlateGeo, this.plate1mMat);
+      p1.position.set(0.34, 1.0, 0);
+      const p2 = new THREE.Mesh(this.meterPlateGeo, this.plate2mMat);
+      p2.position.set(0.34, 2.0, 0);
+      g.add(p1, p2);
+    }
+
+    // Rising snow-drift collar around the pole base so snow visibly buries the lower red-white bands
+    const snowM = localSnowDepthMeters(city, x, z, bareY);
+    if (snowM >= 0.06) {
+      const visH = Math.min(2.35, snowM);
+      const mound = new THREE.Mesh(this.snowMoundGeo, this.snowMat);
+      mound.scale.set(0.55 + Math.min(0.65, visH * 0.35), visH, 0.55 + Math.min(0.65, visH * 0.35));
+      mound.position.y = visH * 0.5;
+      g.add(mound);
+    }
+    return g;
   }
 
   /** Receive a real-time multiplayer snowboarder pose from another player in the room. */
@@ -560,7 +693,7 @@ export class SkiResortLayer {
     // 2. Animate active SnowCannon snow-mist plumes
     if (this.emitters.length > 0) {
       const nEmitters = this.emitters.length;
-      const perEmitter = Math.min(MAX_PLUME_PARTICLES, nEmitters * 42);
+      const perEmitter = Math.min(MAX_PLUME_PARTICLES, nEmitters * 56);
       for (let i = 0; i < perEmitter; i += 1) {
         const p = this.particles[i]!;
         p.age += safeDt;
@@ -656,6 +789,7 @@ export class SkiResortLayer {
     this.lastPreviewSig = sig;
     this.clearGroup(this.previewGroup);
     if (valleyCell === null) return;
+    const both = summitCell !== null && summitCell !== valleyCell;
 
     const tintColor = valid ? 0x3ad17c : 0xef5b4c;
     const ghostMat = new THREE.MeshStandardMaterial({
@@ -687,6 +821,7 @@ export class SkiResortLayer {
     vWheel.position.set(1.2, 4.35, 0);
     vGrp.add(vBase, vCabin, vWheel);
     this.previewGroup.add(vGrp);
+    this.addStationSign(both ? "TAL" : "1. STATION", valid, vw.x, vy, vw.z);
 
     if (summitCell === null || summitCell === valleyCell) return;
 
@@ -711,6 +846,7 @@ export class SkiResortLayer {
     sWheel.position.set(1.2, 4.35, 0);
     sGrp.add(sBase, sCabin, sWheel);
     this.previewGroup.add(sGrp);
+    this.addStationSign("GIPFEL", valid, sw.x, sy, sw.z);
 
     const towerCount = Math.max(1, Math.min(12, Math.floor(length / 36)));
     const pts: THREE.Vector3[] = [];
@@ -745,6 +881,37 @@ export class SkiResortLayer {
     }
   }
 
+  /** Sign on a pole above a station while placing the lift; keeps its size on screen so it reads from far away. */
+  private addStationSign(text: string, valid: boolean, x: number, y: number, z: number): void {
+    const canvas = document.createElement("canvas");
+    canvas.width = 384;
+    canvas.height = 112;
+    const ctx = canvas.getContext("2d")!;
+    ctx.fillStyle = valid ? "#1f6b45" : "#a8352a";
+    ctx.strokeStyle = "#f4ead2";
+    ctx.lineWidth = 8;
+    ctx.beginPath();
+    ctx.roundRect(8, 8, 368, 96, 18);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#f4ead2";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.font = "800 56px system-ui, sans-serif";
+    ctx.fillText(text, 192, 60, 336);
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    const sign = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, sizeAttenuation: false, depthTest: false, transparent: true }));
+    sign.material.addEventListener("dispose", () => texture.dispose());
+    sign.scale.set(0.17, 0.17 * (112 / 384), 1);
+    sign.position.set(x, y + 19, z);
+    sign.renderOrder = 40;
+    const pole = new THREE.Mesh(this.cableUnitGeo, valid ? this.chairMat : this.redMat);
+    pole.scale.set(3, 14, 3);
+    pole.position.set(x, y + 11, z);
+    this.previewGroup.add(pole, sign);
+  }
+
   private clearGroup(g: THREE.Group): void {
     while (g.children.length > 0) {
       const child = g.children[0]!;
@@ -767,5 +934,6 @@ export class SkiResortLayer {
     this.plumeMesh.dispose();
     for (const g of this.sharedGeos) g.dispose();
     for (const m of this.sharedMats) m.dispose();
+    for (const t of this.poleTextures) t.dispose();
   }
 }

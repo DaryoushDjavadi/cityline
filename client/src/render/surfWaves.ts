@@ -28,8 +28,8 @@ export const SURF_WATER_Y = 0.14;
 
 /** Number of pre-allocated wave mesh slots per spot (zero geometry churn per frame). */
 const WAVE_SLOTS = 3;
-const SEG_ALONG = 78;
-const SEG_CROSS = 30;
+export const SEG_ALONG = 78;
+export const SEG_CROSS = 30;
 const DROPS = 260;
 const MIST = 70;
 /** Local cross-section depth span of a single wave ribbon (front trough to back). */

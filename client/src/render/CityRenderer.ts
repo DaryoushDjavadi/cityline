@@ -42,6 +42,7 @@ import {
   shorePierOverWater,
   isWater,
   occupancyStamp,
+  withStillTerrain,
   oceanMask,
   cellFlattened,
   isBigAirport,
@@ -51,7 +52,6 @@ import {
   natureCluster,
   terrainNoise,
   computeVertexHeights,
-  computeVertexSands,
   vertexHeight,
   cityGroundY,
   scatterHash as scatter,
@@ -71,9 +71,9 @@ import {
   sampleLiveTerrainHeight,
   computeSkiRunRoute,
   isSkiService,
+  activeSnowCannonSprays,
   localSnowDepthAt,
   snowLineForBiome,
-  type BiomeId,
   type CityState,
   type Climate,
   type SnowboardPosePayload,
@@ -102,7 +102,6 @@ import { WildlifeLayer } from "./wildlifeLayer.ts";
 import { BuildingAnimLayer } from "./buildingAnimLayer.ts";
 import { BuildFxLayer } from "./buildFxLayer.ts";
 import type { LogisticsTruck } from "../../../shared/src/index.ts";
-import { ZooLayer } from "./zooLayer.ts";
 import { MonorailLayer, type PassengerView } from "./monorailLayer.ts";
 import { gfxProfile, loadGfxPreset, type GfxPreset, type GfxProfile } from "./quality.ts";
 import {
@@ -490,10 +489,8 @@ export class CityRenderer {
   private readonly buildingAnim: BuildingAnimLayer;
   private readonly buildFx: BuildFxLayer;
   private readonly trucks: TruckLayer;
-  zoo: ZooLayer;
   private readonly monorail: MonorailLayer;
   private readonly railPassengers: PassengerView[] = [];
-  private zooTime = 0;
   private ambientStamp = "";
   private ambientPlannedAt = 0;
   private population = 0;
@@ -549,6 +546,8 @@ export class CityRenderer {
   private readonly brushPreview = new TerrainBrushPreview();
   private readonly plot: THREE.LineSegments;
   private groundStamp = "";
+  /** Terrain without roads and buildings: tells a new island from a new road. */
+  private islandStamp = "";
   private readonly models = new Map<string, THREE.InstancedMesh>();
   private readonly modelSlot = new Map<string, number>();
   private readonly seaMaterial: THREE.ShaderMaterial;
@@ -760,10 +759,15 @@ export class CityRenderer {
                // Snow: wind-drift ripples, cool blue hollow shading, and subtle sun sparkle
                if (isSnow > 0.01) {
                  float drift = tNoise(vec2(wp.x * 0.22 + wp.y * 0.08, wp.y * 0.55));
-                 float sparkle = pow(tHash(floor(wp * 3.8)), 22.0) * 0.38 * tNearFade;
+                 // Single round crystals instead of lit squares, only close to the camera
+                 vec2 gp = wp * 5.5;
+                 vec2 gi = floor(gp);
+                 vec2 gc = vec2(tHash(gi + 3.7), tHash(gi + 9.1)) * 0.6 + 0.2;
+                 float sparkle = step(0.93, tHash(gi)) * (1.0 - smoothstep(0.05, 0.16, length(fract(gp) - gc))) * 0.5 * (1.0 - smoothstep(8.0, 34.0, tDist));
                  vec3 coolHollow = vec3(0.80, 0.88, 0.98);
                  vec3 sCol = mix(coolHollow, diffuseColor.rgb * 1.03, smoothstep(0.22, 0.72, drift));
-                 sCol += vec3(sparkle);
+                 // The warm sun and the green bounce light would turn snow beige
+                 sCol = sCol * vec3(1.08, 1.17, 1.34) + vec3(sparkle);
                  diffuseColor.rgb = mix(diffuseColor.rgb, sCol, isSnow * max(tMacroFade * 0.75, tNearFade));
                }
                // Sand: soft wind ripples & fine grain
@@ -781,7 +785,7 @@ export class CityRenderer {
              }`,
           );
       };
-      groundMat.customProgramCacheKey = () => "cityline-ground-glow-detail-v2";
+      groundMat.customProgramCacheKey = () => "cityline-ground-glow-detail-v3";
     }
     this.ground.frustumCulled = false;
     this.ground.renderOrder = 1;
@@ -868,7 +872,6 @@ export class CityRenderer {
     this.buildFx = new BuildFxLayer(this.scene);
     this.fountains = new CityFountains(this.scene);
     this.parking = new CityParking(this.scene);
-    this.zoo = new ZooLayer(this.scene);
     this.monorail = new MonorailLayer(this.scene);
     this.towels = mesh(buildTowelGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }), 48);
     this.umbrellas = mesh(buildUmbrellaGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55 }), 24);
@@ -1501,8 +1504,11 @@ gl_Position = projectionMatrix * mvPosition;`,
   }
 
   sync(city: CityState, overlays: Overlays): void {
+    withStillTerrain(city, () => this.syncAll(city, overlays));
+  }
+
+  private syncAll(city: CityState, overlays: Overlays): void {
     this.shown = city;
-    this.zoo.sync(city, (index) => this.heightOf(index));
     const revChanged = city.revision !== this.syncRev;
     if (revChanged) {
       this.syncRev = city.revision;
@@ -1600,9 +1606,10 @@ gl_Position = projectionMatrix * mvPosition;`,
         pisteSegments.push({ x0: p.x, z0: p.z, x1: p.x, z1: p.z, rSq: 13 * 13 });
       }
     }
+    const sprays = activeSnowCannonSprays(city);
     const isWinterCleanSpot = (wx: number, wz: number, hVal: number): boolean => {
       if (hVal >= snowLineY - 0.35) return true;
-      if (localSnowDepthAt(city, wx, wz, hVal) >= 18) return true;
+      if (localSnowDepthAt(city, wx, wz, hVal, sprays) >= 18) return true;
       for (let pi = 0; pi < pisteSegments.length; pi += 1) {
         const seg = pisteSegments[pi]!;
         const dx = seg.x1 - seg.x0;
@@ -2836,8 +2843,6 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.fountains.update(this.seaTime, this.renderer.domElement.height || 800);
     this.seaMaterial.uniforms.uTime.value = this.seaTime;
     this.grassWindTime.value = this.seaTime;
-    this.zooTime += dt;
-    this.zoo.update(this.zooTime);
     this.badgeTime += dt;
     const bob = Math.sin(this.badgeTime * 2.4) * 0.35;
     // Walking at eye height: the floating help badges would be giant discs in the face, so they shrink to nothing.
@@ -3072,7 +3077,6 @@ gl_Position = projectionMatrix * mvPosition;`,
       this.renderer.shadowMap.needsUpdate = true;
     }
     this.faceSmileys(camera);
-    this.zoo.setCamera(camera.position);
     const near = camera.position.distanceTo(this.focus);
     if (near < 130) this.treeFade.value.set(near * 0.42, near * 0.68);
     else this.treeFade.value.set(0, 0);
@@ -6759,10 +6763,8 @@ uniform float uRoadDeckSplit;`)
       this.lumber.refreshExternalModels();
       this.farmWorkers.refreshExternalModels();
     }
-    // Rebuild the city zoo batch so animals / gate visitors pick up external meshes.
+    // Wild animals pick up the loaded meshes
     clearAnimalGeometryCache();
-    this.zoo.dispose();
-    this.zoo = new ZooLayer(this.scene);
     if (swapped > 0) {
       this.staticStamp = "";
       this.rebuildBuildingOutlines();
@@ -6853,13 +6855,18 @@ uniform float uRoadDeckSplit;`)
       return;
     }
     this.groundStamp = stamp;
-    this.terrainChunks.rebuildAll(city);
-    const built = islandSurface(city);
-    built.ground.dispose();
+    const island = `${hash}:${city.gen?.biome ?? "temperate"}:${city.gen?.seed ?? 0}`;
+    const sameIsland = island === this.islandStamp;
+    this.islandStamp = island;
+    // A road or house only levels its own surroundings: keep every other part of the island
+    if (sameIsland) this.terrainChunks.rebuildChanged(city);
+    else this.terrainChunks.rebuildAll(city);
     this.plot.geometry.dispose();
-    this.plot.geometry = built.plot;
-    this.landMap?.dispose();
-    this.landMap = occupancyTexture(city);
+    this.plot.geometry = plotLines(city);
+    if (!sameIsland || !this.landMap) {
+      this.landMap?.dispose();
+      this.landMap = occupancyTexture(city);
+    }
     this.seaMaterial.uniforms.uLand.value = this.landMap;
     this.seaMaterial.uniforms.uMapHalf.value = (city.width * CELL_SIZE) / 2;
     this.seaMaterial.uniforms.uMapExtent.value = city.width * CELL_SIZE;
@@ -7842,162 +7849,14 @@ function smileyTexture(): THREE.CanvasTexture {
 /** 0.139 coast rounding: convex corner bevel and concave fill, as a fraction of a cell per axis. */
 const COAST_BEVEL = 0.3;
 const COAST_FILL = 0.16;
-function slopeNormal(nx: number, nz: number, drop: number, run: number): [number, number, number] {
-  const d = Math.max(0.01, drop);
-  const len = Math.hypot(nx * d, run, nz * d) || 1;
-  return [(nx * d) / len, run / len, (nz * d) / len];
-}
-function softUp(n: [number, number, number]): [number, number, number] {
-  const x = n[0] * 0.5, y = n[1] * 0.5 + 0.5, z = n[2] * 0.5;
-  const len = Math.hypot(x, y, z) || 1;
-  return [x / len, y / len, z / len];
-}
-const SKIRT_Y = -2.85;
 
-function groundPalette(biome: BiomeId): [number, number, number] {
-  if (biome === "arid") return [0xdca86c, 0xe6b87c, 0xca9458];
-  if (biome === "alpine") return [0x589250, 0x66a25c, 0x4a8244];
-  if (biome === "tropical") return [0x46a64c, 0x58ba56, 0x3a9442];
-  if (biome === "archipelago") return [0x74ba5e, 0x84ca6c, 0x64aa52];
-  return [0x8cc054, 0x96ca5e, 0x82b44c];
-}
-
-/**
- * 0.141.1: close the wedges between skirts. Rounding moves coast corners, so the shore edges meeting at a
- * corner are no longer straight; each skirt runs along its own outward normal, and neighbouring skirts
- * (two cells sharing a straight or diagonal coast corner, concave corners, inlet corners) splay apart and
- * leave a wedge where water or the background shows through. Fill every wedge between skirt ends that
- * meet at the same corner and is not already covered by a skirt or a corner fan.
- */
-function closeSkirtGaps(
-  city: CityState,
-  ends: { corner: number; ox: number; oz: number; sandy: boolean; nx: number; nz: number }[],
-  pointX: Float32Array,
-  pointZ: Float32Array,
-  cols: number,
-  positions: number[],
-  addTri: (
-    ax: number, ay: number, az: number,
-    bx: number, by: number, bz: number,
-    cx: number, cy: number, cz: number,
-    ca: THREE.Color, cb: THREE.Color, cc: THREE.Color,
-    vn?: readonly [number, number, number][],
-  ) => void,
-  sand: THREE.Color,
-  sandDeep: THREE.Color,
-  earth: THREE.Color,
-  earthDeep: THREE.Color,
-): void {
-  if (ends.length === 0) return;
-  type End = (typeof ends)[number];
-  // Top-down coverage of the mesh built so far, bucketed by cell.
-  const buckets = new Map<number, number[]>();
-  const bucketKey = (bx: number, bz: number) => (bx + 4096) * 8192 + (bz + 4096);
-  for (let i = 0; i < positions.length; i += 9) {
-    const xs = [positions[i]!, positions[i + 3]!, positions[i + 6]!];
-    const zs = [positions[i + 2]!, positions[i + 5]!, positions[i + 8]!];
-    const x0 = Math.floor(Math.min(...xs) / CELL_SIZE), x1 = Math.floor(Math.max(...xs) / CELL_SIZE);
-    const z0 = Math.floor(Math.min(...zs) / CELL_SIZE), z1 = Math.floor(Math.max(...zs) / CELL_SIZE);
-    for (let bx = x0; bx <= x1; bx += 1) for (let bz = z0; bz <= z1; bz += 1) {
-      const k = bucketKey(bx, bz);
-      const list = buckets.get(k);
-      if (list) list.push(i);
-      else buckets.set(k, [i]);
-    }
-  }
-  const covered = (x: number, z: number): boolean => {
-    const list = buckets.get(bucketKey(Math.floor(x / CELL_SIZE), Math.floor(z / CELL_SIZE)));
-    if (!list) return false;
-    for (const i of list) {
-      const ax = positions[i]!, az = positions[i + 2]!;
-      const bx = positions[i + 3]!, bz = positions[i + 5]!;
-      const cx = positions[i + 6]!, cz = positions[i + 8]!;
-      const d1 = (x - bx) * (az - bz) - (ax - bx) * (z - bz);
-      const d2 = (x - cx) * (bz - cz) - (bx - cx) * (z - cz);
-      const d3 = (x - ax) * (cz - az) - (cx - ax) * (z - az);
-      const neg = d1 < -1e-6 || d2 < -1e-6 || d3 < -1e-6;
-      const pos = d1 > 1e-6 || d2 > 1e-6 || d3 > 1e-6;
-      if (!(neg && pos)) return true;
-    }
-    return false;
-  };
-  const byCorner = new Map<number, End[]>();
-  for (const e of ends) {
-    const list = byCorner.get(e.corner);
-    if (list) list.push(e);
-    else byCorner.set(e.corner, [e]);
-  }
-  for (const [corner, list] of byCorner) {
-    if (list.length < 2) continue;
-    const px = pointX[corner]!;
-    const pz = pointZ[corner]!;
-    const vx = corner % cols;
-    const vy = Math.floor(corner / cols);
-    const py = vertexHeight(city, vx, vy);
-    const ang = (e: End) => Math.atan2(e.oz - pz, e.ox - px);
-    const sorted = [...list].sort((a, b) => ang(a) - ang(b));
-    // Merge ends that land on the same spot (skirts that already meet).
-    const uniq: End[] = [];
-    for (const e of sorted) {
-      if (uniq.some((u) => Math.hypot(u.ox - e.ox, u.oz - e.oz) < 0.02)) continue;
-      uniq.push(e);
-    }
-    if (uniq.length < 2) continue;
-    for (let i = 0; i < uniq.length; i += 1) {
-      if (uniq.length === 2 && i === 1) break;
-      const a = uniq[i]!;
-      const b = uniq[(i + 1) % uniq.length]!;
-      let a0 = ang(a);
-      let d = ang(b) - a0;
-      if (uniq.length === 2) {
-        // Use the smaller of the two sectors; the other one runs through the land.
-        while (d < 0) d += Math.PI * 2;
-        if (d > Math.PI) {
-          a0 = ang(b);
-          d = Math.PI * 2 - d;
-          // swap roles below by interpolating from b to a
-        }
-      } else {
-        while (d < 0) d += Math.PI * 2;
-      }
-      if (d < 0.01 || d > Math.PI * 1.02) continue;
-      const from = uniq.length === 2 && ang(b) - ang(a) > Math.PI ? b : a;
-      const to = from === a ? b : a;
-      // Probe along the sector middle, close to the corner: a gap is open there, land or skirt is not.
-      const mid = a0 + d / 2;
-      let open = false;
-      for (const dist of [0.08, 0.16, 0.26]) {
-        if (!covered(px + Math.cos(mid) * dist * CELL_SIZE, pz + Math.sin(mid) * dist * CELL_SIZE)) { open = true; break; }
-      }
-      if (!open) continue;
-      const sandy = a.sandy && b.sandy;
-      const bottom = SKIRT_Y;
-      const lip = sandy ? sand : earth;
-      const deep = sandy ? sandDeep : earthDeep;
-      const steps = Math.max(1, Math.ceil(d / 0.4));
-      for (let s = 0; s < steps; s += 1) {
-        const t0 = s / steps;
-        const t1 = (s + 1) / steps;
-        const x0 = from.ox + (to.ox - from.ox) * t0;
-        const z0 = from.oz + (to.oz - from.oz) * t0;
-        const x1 = from.ox + (to.ox - from.ox) * t1;
-        const z1 = from.oz + (to.oz - from.oz) * t1;
-        const up: [number, number, number] = [0, 1, 0];
-        addTri(px, py, pz, x1, bottom, z1, x0, bottom, z0, lip, deep, deep, [softUp(up), up, up]);
-      }
-    }
-  }
-}
-
-function islandSurface(city: CityState): { ground: THREE.BufferGeometry; plot: THREE.LineSegments["geometry"] } {
+/** Fine grid lines between land cells, draped over the ground. The ground itself comes from TerrainChunkLayer. */
+function plotLines(city: CityState): THREE.BufferGeometry {
   const cols = city.width + 1;
   const rows = city.height + 1;
   const pointX = new Float32Array(cols * rows);
   const pointZ = new Float32Array(cols * rows);
   const half = (city.width * CELL_SIZE) / 2;
-  const biome = city.gen?.biome ?? "temperate";
-  const palette = groundPalette(biome);
-  const ocean = oceanMask(city);
   const landHere = (x: number, y: number) => inBounds(city, x, y) && !isWater(city, y * city.width + x);
   for (let y = 0; y < rows; y += 1) {
     for (let x = 0; x < cols; x += 1) {
@@ -8082,393 +7941,26 @@ function islandSurface(city: CityState): { ground: THREE.BufferGeometry; plot: T
       }
     }
   }
-  // 0.169: Detect diagonal "hourglass" (Sanduhr) corners where 2 diagonal land cells touch across 2 diagonal water cells.
-  const isHourglass = new Uint8Array(cols * rows);
-  for (let y = 1; y < rows - 1; y += 1) {
-    for (let x = 1; x < cols - 1; x += 1) {
-      const nw = landHere(x - 1, y - 1);
-      const ne = landHere(x, y - 1);
-      const sw = landHere(x - 1, y);
-      const se = landHere(x, y);
-      if ((nw && se && !ne && !sw) || (ne && sw && !nw && !se)) {
-        let pad = false;
-        for (const [dx, dy] of [[-1, -1], [0, -1], [-1, 0], [0, 0]] as const) {
-          if (landHere(x + dx, y + dy) && cellFlattened(city, (y + dy) * city.width + (x + dx))) pad = true;
-        }
-        if (!pad) isHourglass[y * cols + x] = 1;
-      }
-    }
-  }
-  // 0.180: O(N) precomputed vertex heights & sand weights (eliminates redundant per-corner terrain scans).
   const vHeight = computeVertexHeights(city);
-  const vSand = computeVertexSands(city);
-  const vH = (vx: number, vy: number) => vHeight[vy * cols + vx]!;
-  // Smooth (per grid corner) normals for the land top: no faceted squares in the light.
-  const smoothNormal = (vx: number, vy: number): [number, number, number] => {
-    const hx = vH(Math.min(cols - 1, vx + 1), vy) - vH(Math.max(0, vx - 1), vy);
-    const hz = vH(vx, Math.min(rows - 1, vy + 1)) - vH(vx, Math.max(0, vy - 1));
-    const nx = -hx / (2 * CELL_SIZE);
-    const nz = -hz / (2 * CELL_SIZE);
-    const len = Math.hypot(nx, 1, nz);
-    return [nx / len, 1 / len, nz / len];
-  };
-  // Shoreline noise: every corner gets its own skirt reach, shared by both edges that meet there.
-  const reach = (vx: number, vy: number) => {
-    let h = Math.imul(vx * 374761393 + vy * 668265263, 1274126177) >>> 0;
-    h = Math.imul(h ^ (h >>> 13), 1103515245) >>> 0;
-    return 0.8 + ((h & 1023) / 1023) * 0.45;
-  };
-
-  const positions: number[] = [];
-  const normals: number[] = [];
-  const colors: number[] = [];
-  const grass = new THREE.Color();
-  const earth = new THREE.Color(
-    biome === "arid" ? 0xc69868
-    : biome === "alpine" ? 0x868c8e
-    : biome === "tropical" ? 0x9aa86e
-    : biome === "archipelago" ? 0xb8a87e
-    : 0x9fa874,
-  );
-  const earthDeep = new THREE.Color(
-    biome === "arid" ? 0x8a4d2a
-    : biome === "alpine" ? 0x525860
-    : biome === "tropical" ? 0x8a5226
-    : biome === "archipelago" ? 0x945c2c
-    : 0x9a5a28,
-  );
-  const sand = new THREE.Color(
-    biome === "arid" ? 0xe8cea0
-    : biome === "alpine" ? 0xc2b89e
-    : biome === "tropical" ? 0xf5e2b2
-    : biome === "archipelago" ? 0xf2e1b2
-    : 0xead6a0,
-  );
-  const sandDeep = new THREE.Color(
-    biome === "arid" ? 0xb49668
-    : biome === "alpine" ? 0x8a826e
-    : biome === "tropical" ? 0xc2ad7c
-    : biome === "archipelago" ? 0xbeaa7c
-    : 0xb6a06e,
-  );
-  const wetSand = new THREE.Color(
-    biome === "arid" ? 0xc29e6c
-    : biome === "alpine" ? 0x928a74
-    : biome === "tropical" ? 0xcfb986
-    : biome === "archipelago" ? 0xcab686
-    : 0xc2ab76,
-  );
-  const mossyBank = new THREE.Color(
-    biome === "arid" ? 0x74aa4e
-    : biome === "alpine" ? 0x467a4c
-    : biome === "tropical" ? 0x369644
-    : biome === "archipelago" ? 0x5ca44e
-    : 0x629e44,
-  );
-  const cliffRock = new THREE.Color(
-    biome === "arid" ? 0xc47b4e
-    : biome === "alpine" ? 0x86909a
-    : biome === "tropical" ? 0x6a7a62
-    : biome === "archipelago" ? 0xb8b29e
-    : 0x8f8c7a,
-  );
-  const oasisGreen = new THREE.Color(0x74b050);
-  const terracottaRidge = new THREE.Color(0xc47648);
-  const alpineSlate = new THREE.Color(0x88929c);
-  const alpineSnow = new THREE.Color(0xf2f6fa);
-  const mapSeed = city.gen?.seed ?? 1;
-  const ca = new THREE.Color();
-  const cb = new THREE.Color();
-  const cc = new THREE.Color();
-  const cornerTint = (vx: number, vy: number, out: THREE.Color) => {
-    let r = 0;
-    let g = 0;
-    let b = 0;
-    let n = 0;
-    let freshWaterNear = false;
-    let flatTouch = 0;
-    let naturalTouch = 0;
-    for (const [dx, dy] of [[-1, -1], [-1, 0], [0, -1], [0, 0]] as const) {
-      const cx = vx + dx;
-      const cy = vy + dy;
-      if (!inBounds(city, cx, cy)) continue;
-      const ci = cy * city.width + cx;
-      if (isWater(city, ci)) {
-        if (ocean[ci] === 0) freshWaterNear = true;
-        continue;
-      }
-      if (cellFlattened(city, ci)) flatTouch += 1;
-      else naturalTouch += 1;
-      grass.set(palette[(cx + cy) & 1] ?? palette[0]);
-      r += grass.r;
-      g += grass.g;
-      b += grass.b;
-      n += 1;
-    }
-    if (n === 0) {
-      out.copy(wetSand);
-      return out;
-    }
-    const mix = vSand[vy * cols + vx]!;
-    out.setRGB(r / n, g / n, b / n);
-    const h = vH(vx, vy);
-    // 0.180: Seeded macro + micro organic ground variation, mossy banks & natural cliff/sand transitions.
-    const hx = vH(Math.min(cols - 1, vx + 1), vy) - vH(Math.max(0, vx - 1), vy);
-    const hz = vH(vx, Math.min(rows - 1, vy + 1)) - vH(vx, Math.max(0, vy - 1));
-    const slope = Math.hypot(hx, hz) / (2 * CELL_SIZE);
-    const macroN = (terrainNoise(vx, vy, mapSeed + 223, 0.065) - 0.5) * 2.0;
-    const microN = (terrainNoise(vx, vy, mapSeed + 641, 0.24) - 0.5) * 2.0;
-    out.offsetHSL(
-      macroN * 0.022 + microN * 0.008,
-      0.015 + macroN * 0.045,
-      Math.min(0.065, h * 0.017) - Math.max(0, (h - 2.6) * 0.026) + macroN * 0.032 + microN * 0.018,
-    );
-    // Lush mossy bank along inland rivers & lakes
-    if (freshWaterNear && h < 1.35) {
-      const mossAmt = (1 - Math.min(1, h / 1.35)) * (biome === "arid" ? 0.58 : 0.44);
-      out.lerp(mossyBank, mossAmt);
-    }
-    // Steep hillsides expose biome-authentic cliff rock & earth
-    if (slope > 0.048) {
-      const cliffAmt = Math.min(0.76, (slope - 0.048) * 4.0);
-      out.lerp(cliffRock, cliffAmt);
-    }
-    // Soft earthy terrace shoulder where flattened pads meet sloped hillsides
-    if (flatTouch > 0 && naturalTouch > 0 && slope > 0.032) {
-      out.lerp(earth, Math.min(0.28, (slope - 0.032) * 2.6));
-    }
-    if (biome === "arid") {
-      if (h > 1.5) {
-        const mesa = Math.min(0.56, (h - 1.5) * 0.18);
-        out.lerp(terracottaRidge, mesa);
-      }
-      if (mix > 0.08 && mix < 0.88) {
-        const oasis = Math.sin(((mix - 0.08) / 0.8) * Math.PI);
-        out.lerp(oasisGreen, oasis * 0.72);
-      }
-      if (mix > 0.01) {
-        const wetAmt = mix > 0.45 && h < 0.24 ? Math.min(1, (0.24 - h) / 0.24) * 0.42 : 0;
-        out.lerp(sand, mix * 0.72);
-        if (wetAmt > 0) out.lerp(wetSand, wetAmt);
-      }
-      return out;
-    }
-    if (biome === "alpine") {
-      const dither = (microN * 0.45 + macroN * 0.35) * 0.55;
-      const hd = h + dither;
-      if (hd > 2.65) {
-        const rockMix = Math.min(0.7, ((hd - 2.65) / 1.85) * 0.7);
-        out.lerp(alpineSlate, rockMix);
-      }
-      if (hd > 4.05) {
-        const snowMix = Math.min(0.96, ((hd - 4.05) / 2.15) * 0.96);
-        out.lerp(alpineSnow, snowMix);
-      }
-    }
-    if (biome === "tropical" && h > 1.65) {
-      // Sunlit emerald jungle ridges
-      out.offsetHSL(-0.015, 0.065, Math.min(0.055, (h - 1.65) * 0.016));
-    }
-    if (biome === "archipelago" && h > 1.5) {
-      // Sun-bleached limestone hilltop glow
-      out.lerp(cliffRock, Math.min(0.28, (h - 1.5) * 0.08));
-    }
-    if (mix > 0.01) {
-      // Smooth damp-shore-to-dry-beach sand gradient
-      const shoreSandMix = freshWaterNear ? mix * 0.48 : mix;
-      out.lerp(sand, shoreSandMix);
-      if (mix > 0.38 && h < 0.26) {
-        const wetAmt = Math.min(0.48, ((0.26 - h) / 0.26) * (mix - 0.3) * 0.72);
-        out.lerp(wetSand, wetAmt);
-      }
-    }
-    return out;
-  };
-  const addTri = (
-    ax: number, ay: number, az: number,
-    bx: number, by: number, bz: number,
-    cx: number, cy: number, cz: number,
-    ca: THREE.Color, cb: THREE.Color, cc: THREE.Color,
-    vn?: readonly [number, number, number][],
-  ) => {
-    const e1x = bx - ax, e1y = by - ay, e1z = bz - az;
-    const e2x = cx - ax, e2y = cy - ay, e2z = cz - az;
-    let nx = e1y * e2z - e1z * e2y;
-    let ny = e1z * e2x - e1x * e2z;
-    let nz = e1x * e2y - e1y * e2x;
-    const len = Math.hypot(nx, ny, nz) || 1;
-    nx /= len; ny /= len; nz /= len;
-    positions.push(ax, ay, az, bx, by, bz, cx, cy, cz);
-    if (vn) {
-      // DoubleSide flips normals on back faces: keep the winding facing the custom normals.
-      const sx = vn[0]![0] + vn[1]![0] + vn[2]![0];
-      const sy = vn[0]![1] + vn[1]![1] + vn[2]![1];
-      const sz = vn[0]![2] + vn[1]![2] + vn[2]![2];
-      if (sx * nx + sy * ny + sz * nz < 0) {
-        positions.length -= 9;
-        positions.push(ax, ay, az, cx, cy, cz, bx, by, bz);
-        colors.push(ca.r, ca.g, ca.b, cc.r, cc.g, cc.b, cb.r, cb.g, cb.b);
-        normals.push(vn[0]![0], vn[0]![1], vn[0]![2], vn[2]![0], vn[2]![1], vn[2]![2], vn[1]![0], vn[1]![1], vn[1]![2]);
-        return;
-      }
-      for (const n of vn) normals.push(n[0], n[1], n[2]);
-    } else normals.push(nx, ny, nz, nx, ny, nz, nx, ny, nz);
-    colors.push(ca.r, ca.g, ca.b, cb.r, cb.g, cb.b, cc.r, cc.g, cc.b);
-  };
-  const top = (
-    ax: number, ay: number, az: number, ac: THREE.Color,
-    bx: number, by: number, bz: number, bc: THREE.Color,
-    cx: number, cy: number, cz: number, cc: THREE.Color,
-    vn?: readonly [number, number, number][],
-  ) => {
-    addTri(ax, ay, az, bx, by, bz, cx, cy, cz, ac, bc, cc, vn);
-  };
-  // 0.141.1: every skirt end at a grid corner, so gaps between neighbouring skirts can be closed.
-  type SkirtEnd = { corner: number; ox: number; oz: number; sandy: boolean; nx: number; nz: number };
-  const skirtEnds: SkirtEnd[] = [];
-  const skirt = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, cellX: number, cellY: number, sandy: boolean, r0 = 1, r1 = 1, endA = -1, endB = -1): [number, number] => {
-    const spot = cellToWorld(city, cellX, cellY);
-    let nx = z0 - z1;
-    let nz = x1 - x0;
-    const edge = Math.hypot(nx, nz) || 1;
-    nx /= edge;
-    nz /= edge;
-    const mx = (x0 + x1) * 0.5;
-    const mz = (z0 + z1) * 0.5;
-    if ((mx - spot.x) * nx + (mz - spot.z) * nz < 0) {
-      nx = -nx;
-      nz = -nz;
-    }
-    const out = sandy ? 4.4 : 5.2;
-    const bottom = SKIRT_Y;
-    const lip = sandy ? sand : earth;
-    const deep = sandy ? sandDeep : earthDeep;
-    const bx0 = x0 + nx * out * r0;
-    const bz0 = z0 + nz * out * r0;
-    const bx1 = x1 + nx * out * r1;
-    const bz1 = z1 + nz * out * r1;
-    // Soft lip: top normals lean halfway to "up" so the plate edge reads as a rounded shoulder.
-    const sl = slopeNormal(nx, nz, (y0 + y1) * 0.5 - bottom, out);
-    const lipN = softUp(sl);
-    const vn0: [number, number, number][] = [lipN, lipN, sl];
-    const vn1: [number, number, number][] = [lipN, sl, sl];
-    addTri(x0, y0, z0, x1, y1, z1, bx1, bottom, bz1, lip, lip, deep, vn0);
-    addTri(x0, y0, z0, bx1, bottom, bz1, bx0, bottom, bz0, lip, deep, deep, vn1);
-    if (endA >= 0) skirtEnds.push({ corner: endA, ox: bx0, oz: bz0, sandy, nx, nz });
-    if (endB >= 0) skirtEnds.push({ corner: endB, ox: bx1, oz: bz1, sandy, nx, nz });
-    return [nx, nz];
-  };
-  /** Rounded fan between two skirts meeting at a convex coast corner (fills the notch). */
-  const cornerFan = (px: number, py: number, pz: number, a: [number, number], b: [number, number], sandy: boolean, r: number) => {
-    const out = (sandy ? 4.4 : 5.2) * r;
-    const bottom = SKIRT_Y;
-    const lip = sandy ? sand : earth;
-    const deep = sandy ? sandDeep : earthDeep;
-    let a0 = Math.atan2(a[1], a[0]);
-    let a1 = Math.atan2(b[1], b[0]);
-    let d = a1 - a0;
-    while (d > Math.PI) d -= Math.PI * 2;
-    while (d < -Math.PI) d += Math.PI * 2;
-    if (Math.abs(d) < 0.05) return;
-    const steps = Math.max(2, Math.ceil(Math.abs(d) / 0.4));
-    for (let s = 0; s < steps; s += 1) {
-      const t0 = a0 + (d * s) / steps;
-      const t1 = a0 + (d * (s + 1)) / steps;
-      const c0 = Math.cos(t0), s0 = Math.sin(t0), c1 = Math.cos(t1), s1 = Math.sin(t1);
-      const n0 = slopeNormal(c0, s0, py - bottom, out);
-      const n1 = slopeNormal(c1, s1, py - bottom, out);
-      const up = softUp(slopeNormal(Math.cos((t0 + t1) / 2), Math.sin((t0 + t1) / 2), py - bottom, out));
-      const vn: [number, number, number][] = d > 0 ? [up, n1, n0] : [up, n0, n1];
-      if (d > 0) addTri(px, py, pz, px + c1 * out, bottom, pz + s1 * out, px + c0 * out, bottom, pz + s0 * out, lip, deep, deep, vn);
-      else addTri(px, py, pz, px + c0 * out, bottom, pz + s0 * out, px + c1 * out, bottom, pz + s1 * out, lip, deep, deep, vn);
-    }
-  };
-
   const plot: number[] = [];
   for (let y = 0; y < city.height; y += 1) {
     for (let x = 0; x < city.width; x += 1) {
       if (!landHere(x, y)) continue;
-      const corners = [y * cols + x, y * cols + x + 1, (y + 1) * cols + x + 1, (y + 1) * cols + x];
-      const spot = cellToWorld(city, x, y);
-      // Pull diagonal "hourglass" corners smoothly inward toward this cell's centre so no jagged pinch forms.
-      const cxP = [0, 0, 0, 0];
-      const czP = [0, 0, 0, 0];
-      for (let ci = 0; ci < 4; ci += 1) {
-        const ic = corners[ci]!;
-        let px = pointX[ic]!;
-        let pz = pointZ[ic]!;
-        if (isHourglass[ic]) {
-          px = px * 0.72 + spot.x * 0.28;
-          pz = pz * 0.72 + spot.z * 0.28;
-        }
-        cxP[ci] = px;
-        czP[ci] = pz;
+      const c1 = y * cols + x + 1;
+      const c2 = (y + 1) * cols + x + 1;
+      const c3 = (y + 1) * cols + x;
+      if (landHere(x + 1, y) && landHere(x, y - 1) && landHere(x + 1, y - 1)) {
+        const edge = pointX[c1]!;
+        plot.push(edge, vHeight[c1]! + 0.04, pointZ[c1]!, edge, vHeight[c2]! + 0.04, pointZ[c2]!);
       }
-      const h0 = vH(x, y);
-      const h1 = vH(x + 1, y);
-      const h2 = vH(x + 1, y + 1);
-      const h3 = vH(x, y + 1);
-      const c0 = cornerTint(x, y, ca.clone());
-      const c1 = cornerTint(x + 1, y, cb.clone());
-      const c2 = cornerTint(x + 1, y + 1, cc.clone());
-      const c3 = cornerTint(x, y + 1, grass.clone());
-      const n0 = smoothNormal(x, y), n1 = smoothNormal(x + 1, y), n2 = smoothNormal(x + 1, y + 1), n3 = smoothNormal(x, y + 1);
-      top(cxP[0]!, h0, czP[0]!, c0, cxP[2]!, h2, czP[2]!, c2, cxP[1]!, h1, czP[1]!, c1, [n0, n2, n1]);
-      top(cxP[0]!, h0, czP[0]!, c0, cxP[3]!, h3, czP[3]!, c3, cxP[2]!, h2, czP[2]!, c2, [n0, n3, n2]);
-      const gx = [x, x + 1, x + 1, x];
-      const gy = [y, y, y + 1, y + 1];
-      const edges = [
-        { nextX: x, nextY: y - 1, a: 0, b: 1, ha: h0, hb: h1 },
-        { nextX: x + 1, nextY: y, a: 1, b: 2, ha: h1, hb: h2 },
-        { nextX: x, nextY: y + 1, a: 3, b: 2, ha: h3, hb: h2 },
-        { nextX: x - 1, nextY: y, a: 0, b: 3, ha: h0, hb: h3 },
-      ];
-      const skirtN: ([number, number] | null)[] = [null, null, null, null];
-      let anySandy = false;
-      for (let e = 0; e < 4; e += 1) {
-        const edge = edges[e]!;
-        if (landHere(edge.nextX, edge.nextY)) continue;
-        const nextIndex = inBounds(city, edge.nextX, edge.nextY) ? edge.nextY * city.width + edge.nextX : -1;
-        const sandy = nextIndex < 0 || ocean[nextIndex] === 1 || isBeach(city, y * city.width + x);
-        anySandy ||= sandy;
-        const ia = corners[edge.a]!, ib = corners[edge.b]!;
-        skirtN[e] = skirt(
-          cxP[edge.a]!, edge.ha, czP[edge.a]!,
-          cxP[edge.b]!, edge.hb, czP[edge.b]!,
-          x, y, sandy,
-          reach(gx[edge.a]!, gy[edge.a]!), reach(gx[edge.b]!, gy[edge.b]!),
-          isHourglass[ia] ? -1 : ia,
-          isHourglass[ib] ? -1 : ib,
-        );
-      }
-      // Convex corners where two skirts meet: N&E at corner 1, E&S at 2, S&W at 3, W&N at 0.
-      const hs = [h0, h1, h2, h3];
-      for (const [e1, e2, c] of [[0, 1, 1], [1, 2, 2], [2, 3, 3], [3, 0, 0]] as const) {
-        const na = skirtN[e1], nb = skirtN[e2];
-        if (!na || !nb) continue;
-        cornerFan(cxP[c]!, hs[c]!, czP[c]!, na, nb, anySandy, reach(gx[c]!, gy[c]!));
-      }
-      const east = landHere(x + 1, y);
-      const south = landHere(x, y + 1);
-      if (east && landHere(x, y - 1) && landHere(x + 1, y - 1)) {
-        const edge = pointX[corners[1]];
-        plot.push(edge, h1 + 0.04, pointZ[corners[1]], edge, h2 + 0.04, pointZ[corners[2]]);
-      }
-      if (south && landHere(x - 1, y) && landHere(x - 1, y + 1)) {
-        plot.push(pointX[corners[3]], h3 + 0.04, pointZ[corners[3]], pointX[corners[2]], h2 + 0.04, pointZ[corners[2]]);
+      if (landHere(x, y + 1) && landHere(x - 1, y) && landHere(x - 1, y + 1)) {
+        plot.push(pointX[c3]!, vHeight[c3]! + 0.04, pointZ[c3]!, pointX[c2]!, vHeight[c2]! + 0.04, pointZ[c2]!);
       }
     }
   }
-
-  closeSkirtGaps(city, skirtEnds, pointX, pointZ, cols, positions, addTri, sand, sandDeep, earth, earthDeep);
-
-  const ground = new THREE.BufferGeometry();
-  ground.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-  ground.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
-  ground.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
   const lines = new THREE.BufferGeometry();
   lines.setAttribute("position", new THREE.Float32BufferAttribute(plot, 3));
-  return { ground, plot: lines };
+  return lines;
 }
 
 /** Angle that turns a model's +z side toward the first orthogonal road (Tierpark gate). */

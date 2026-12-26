@@ -54,6 +54,7 @@ export interface SurfPublicState {
   score: number;
   waveCount: number;
   inPocket: boolean;
+  inBarrel: boolean;
   onFace: boolean;
 }
 
@@ -95,10 +96,17 @@ export interface SurfPhysicsState {
   barrelTime: number;
   inBarrel: boolean;
   section: SurfSectionKind;
+  /** Speed of the board along its own nose; the wave adds its push to it. */
+  trim: number;
   inPocket: boolean;
   onFace: boolean;
   /** Optional event fired on this step for HUD callouts & SFX. */
   event: "" | "catch" | "pocket" | "cutback" | "kickout" | "wipeout" | "wave_end" | "barrel" | "barrel_exit" | "section";
+}
+
+function smooth01(t: number): number {
+  const c = Math.max(0, Math.min(1, t));
+  return c * c * (3 - 2 * c);
 }
 
 function clamp(v: number, lo: number, hi: number): number {
@@ -144,6 +152,7 @@ export function createSurfPhysicsState(spot: SurfBreakSpot): SurfPhysicsState {
     cutbackCooldown: 0,
     barrelTime: 0,
     inBarrel: false,
+    trim: 0,
     section: "takeoff",
     inPocket: false,
     onFace: false,
@@ -187,6 +196,8 @@ export function stepSurfPhysics(
     st.vz = lerp(st.vz, spot.shoreDirZ * 1.4, Math.min(1, cdt * 3));
     if (st.wipeoutTimer <= 0) {
       st.mode = "paddling";
+      st.inBarrel = false;
+      st.barrelTime = 0;
       st.whitewaterTimer = 0;
     }
   } else if (st.mode === "paddling") {
@@ -292,35 +303,29 @@ export function stepSurfPhysics(
       const fwdX = Math.sin(st.yaw);
       const fwdZ = Math.cos(st.yaw);
 
-      // Wave energy:
-      // 1) Gravity drop down the face (bottom turn) builds speed
-      const slopeAlongHeading = -(sample.nx * fwdX + sample.nz * fwdZ);
-      const dropAccel = Math.max(-1.8, slopeAlongHeading * 14.5);
+      if (st.rideTime <= cdt * 1.5) st.trim = Math.max(5, Math.min(9, st.speed));
+      // The wave sets the pace: next to the lip there is the most drive, far out on the shoulder it runs dry.
+      // So letting go settles in the pocket, pumping beats a fast section and stalling lets the tube come over you.
+      const peel = Math.max(3, Math.abs(sample.peelSpeed));
+      const drive = lerp(1.2, 0.7, smooth01((sample.distToPeel + 1) / 13)) * (throttle > 0 ? 1 + 0.36 * throttle : 1 + 0.42 * throttle);
+      const target = sample.onFace ? peel * drive : 2;
+      // Down the face is fast, up the face costs speed
+      const slope = -(sample.nx * fwdX + sample.nz * fwdZ);
+      const carveDrag = Math.abs(steer) * 0.9;
+      const pull = clamp(target - st.trim, -7, 7) * (sample.onFace ? 1.5 : 0.7);
+      st.trim = clamp(st.trim + (pull + clamp(-slope, -0.7, 0.7) * 5 - carveDrag) * cdt, 1.6, 16);
 
-      // 2) Pocket boost right near the curling lip
-      const pocketBoost = sample.inPocket ? 4.4 : sample.onFace ? 2.1 : -1.8;
-
-      // 3) Subtle throttle trim (W/Up pumps speed slightly, S/Down stalls into the pocket)
-      const trimAccel = throttle * 2.2;
-
-      // 4) Carve drag when turning sharply
-      const carveDrag = Math.abs(steer) * 1.45;
-
-      const targetSpd = clamp(
-        st.speed + (dropAccel + pocketBoost + trimAccel - carveDrag) * cdt,
-        2.2,
-        13.2,
-      );
-
-      // Blend velocity tightly toward board heading (fins grip the wave face!) + subtle wave carry
-      const carryX = sample.onFace ? (spot.shoreDirX * sample.waveSpeed * 0.22 + spot.alongDirX * sample.peelSpeed * 0.16) : 0;
-      const carryZ = sample.onFace ? (spot.shoreDirZ * sample.waveSpeed * 0.22 + spot.alongDirZ * sample.peelSpeed * 0.16) : 0;
-      const grip = Math.min(1, cdt * 8.5);
-      st.vx = lerp(st.vx, fwdX * targetSpd + carryX, grip);
-      st.vz = lerp(st.vz, fwdZ * targetSpd + carryZ, grip);
+      // The wave carries the board towards the beach: straight along the wall keeps its height.
+      // Too far in front the push gets weaker, so the face catches up again.
+      const push = !sample.onFace ? 0.35 : sample.relDepth > 0.3 ? 0.7 : lerp(1, 0.6, clamp((-sample.relDepth - 3.2) / 2.6, 0, 1));
+      const carry = sample.waveIndex >= 0 ? sample.waveSpeed * push : 0;
+      const grip = Math.min(1, cdt * 7.5);
+      st.vx = lerp(st.vx, fwdX * st.trim + spot.shoreDirX * carry, grip);
+      st.vz = lerp(st.vz, fwdZ * st.trim + spot.shoreDirZ * carry, grip);
       st.speed = Math.hypot(st.vx, st.vz);
 
-      // Score accumulation
+      // Tube & Score accumulation
+      st.inBarrel = sample.inBarrel;
       if (sample.onFace) {
         st.offWaveTimer = 0;
         const mult = sample.inBarrel ? 5 : sample.inPocket ? 2.4 : 1.0;
@@ -330,7 +335,7 @@ export function stepSurfPhysics(
           st.rideScore += 65;
           st.cutbackCooldown = 2.4;
           st.event = "cutback";
-        } else if (sample.inPocket && st.rideTime > 1.0 && Math.floor(st.rideTime * 0.5) !== Math.floor((st.rideTime - cdt) * 0.5)) {
+        } else if (!sample.inBarrel && sample.inPocket && st.rideTime > 1.0 && Math.floor(st.rideTime * 0.5) !== Math.floor((st.rideTime - cdt) * 0.5)) {
           st.event = "pocket";
         }
       } else {
@@ -512,6 +517,8 @@ export class SurfRide {
   private readonly camLook = new THREE.Vector3();
   private camReady = false;
   private tube = 0;
+  private onWave = 0;
+  private inside = false;
 
   // Board carve spray particles
   private sprayGeo: THREE.BufferGeometry | null = null;
@@ -560,6 +567,7 @@ export class SurfRide {
       score: Math.round((p?.score ?? 0) + (p?.rideScore ?? 0)),
       waveCount: p?.waveCount ?? 0,
       inPocket: p?.inPocket ?? false,
+      inBarrel: p?.inBarrel ?? false,
       onFace: p?.onFace ?? false,
     };
   }
@@ -587,10 +595,10 @@ export class SurfRide {
     this.sprayGeo.setAttribute("position", new THREE.BufferAttribute(this.sprayPos, 3));
     const sprayMat = new THREE.PointsMaterial({
       color: 0xf4fbff,
-      size: 0.42,
+      size: 0.17,
       map: softDotTexture(),
       transparent: true,
-      opacity: 0.85,
+      opacity: 0.7,
       depthWrite: false,
     });
     this.sprayPoints = new THREE.Points(this.sprayGeo, sprayMat);
@@ -761,7 +769,8 @@ export class SurfRide {
 
     this.updateRigPose(p, sample, cdt);
     this.updateSpray(cdt);
-    this.trail?.update(cdt, p.x, p.z, p.speed > 2 && p.mode !== "wipeout", clamp(Math.abs(p.carveLean) * 1.6, 0, 1), (x, z) => host.sim.heightAt(x, z));
+    this.trail?.update(cdt, p.x, p.z, p.speed > 2 && p.mode !== "wipeout", clamp(Math.abs(p.carveLean) * 1.6, 0, 1), (x, z) => host.sim.heightAt(x, z),
+      p.mode === "surfing" && sample.onFace ? { x: host.sim.spot.shoreDirX * sample.waveSpeed * 0.86, z: host.sim.spot.shoreDirZ * sample.waveSpeed * 0.86, life: 1.15 } : undefined);
     this.updateCamera(p, sample, cdt);
     this.updateHud(p, sample, cdt);
 
@@ -769,7 +778,7 @@ export class SurfRide {
     updateSurfAudio({
       speed: clamp(p.speed / 12, 0, 1),
       carve: p.mode === "surfing" ? clamp(Math.abs(p.carveLean) * 1.35, 0, 1) : 0,
-      waveEnergy: clamp((sample.y - SURF_WATER_Y) / 2.2 + sample.foam * 0.6, 0, 1),
+      waveEnergy: clamp((sample.y - SURF_WATER_Y) / 2.2 + sample.foam * 0.6 + (sample.inBarrel ? 0.55 : 0), 0, 1),
       paddling: p.mode === "paddling",
     });
   }
@@ -865,21 +874,32 @@ export class SurfRide {
       return;
     }
 
-    // 3P dynamic follow camera: behind surfer with subtle shoulder offset so the curling wave lip stays framed!
-    // In the tube the camera ducks in behind the surfer
-    this.tube += ((p.inBarrel ? 1 : 0) - this.tube) * Math.min(1, dt * 3.2);
-    const dist = lerp(p.mode === "surfing" ? 8.2 : 7.4, 5.2, this.tube);
-    const height = lerp(p.mode === "surfing" ? 3.3 : 3.2, 1.25, this.tube);
-    const shoulderBias = p.mode === "surfing" ? 2.1 * spot.peelDir : 0;
-    const desiredPos = new THREE.Vector3(
-      p.x - fwdX * dist + spot.alongDirX * shoulderBias,
-      Math.max(SURF_WATER_Y + lerp(1.6, 0.9, this.tube), p.y + height),
-      p.z - fwdZ * dist + spot.alongDirZ * shoulderBias,
-    );
+    // 3P follow camera: on the wave it stays on the beach side of the crest, so wall and lip fill the picture.
+    // In the tube it ducks in behind the surfer.
+    // Stay inside until the surfer is really out again, then slip through the lip quickly
+    if (p.inBarrel) this.inside = true;
+    else if (p.mode !== "surfing" || sample.distToPeel > 0.8 || sample.foam > 0.8) this.inside = false;
+    this.tube += ((this.inside ? 1 : 0) - this.tube) * Math.min(1, dt * 6);
+    this.onWave += ((p.mode === "surfing" && sample.onFace ? 1 : 0) - this.onWave) * Math.min(1, dt * 2.6);
+    const lineX = spot.alongDirX * spot.peelDir;
+    const lineZ = spot.alongDirZ * spot.peelDir;
+    const aimX = lerp(fwdX, lineX, this.onWave * 0.72);
+    const aimZ = lerp(fwdZ, lineZ, this.onWave * 0.72);
+    const aim = Math.max(0.2, Math.hypot(aimX, aimZ));
+    // The lip falls between a camera far behind and the surfer: the closer it gets, the more the view comes from the side
+    const lead = clamp(sample.distToPeel, 0, 7);
+    const dist = lerp(lerp(7.4, 2.4 + lead * 0.68, this.onWave), 4.6, this.tube);
+    const height = lerp(lerp(3.2, 1.2, this.onWave), 0.75, this.tube);
+    const beach = this.onWave * lerp(7.4 - lead * 0.45, 0.35, this.tube);
+    const camX = p.x - (aimX / aim) * dist + spot.shoreDirX * beach;
+    const camZ = p.z - (aimZ / aim) * dist + spot.shoreDirZ * beach;
+    const floor = this.host!.sim.heightAt(camX, camZ) + lerp(1.1, 0.55, this.tube);
+    const desiredPos = new THREE.Vector3(camX, Math.max(floor, p.y + height), camZ);
+    const ahead = lerp(lerp(4.5, 2.6, this.onWave), 6.5, this.tube);
     const desiredLook = new THREE.Vector3(
-      p.x + fwdX * 4.5,
-      p.y + 0.9,
-      p.z + fwdZ * 4.5,
+      p.x + (aimX / aim) * ahead - spot.shoreDirX * this.onWave * 0.9,
+      p.y + lerp(0.9, 1.35, this.onWave),
+      p.z + (aimZ / aim) * ahead - spot.shoreDirZ * this.onWave * 0.9,
     );
 
     if (!this.camReady) {
@@ -896,7 +916,8 @@ export class SurfRide {
   }
 
   private burstSpray(wx: number, wy: number, wz: number, count: number, power: number): void {
-    for (let i = 0; i < count; i += 1) {
+    // Many fine drops instead of a few big ones
+    for (let i = 0; i < count * 3; i += 1) {
       const idx = this.sprayCursor;
       this.sprayCursor = (this.sprayCursor + 1) % BOARD_SPRAY_COUNT;
       const p3 = idx * 3;

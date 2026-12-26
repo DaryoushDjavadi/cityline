@@ -6679,3 +6679,46 @@ body[data-mine="on"] #family-dir { display: none !important; }
 /* Zu Fuß: „Bagger rufen“ und der Tempo-Knopf untereinander statt aufeinander. */
 body[data-walk="on"] .walk-excavator-btn { top: calc(max(12px, env(safe-area-inset-top)) + 108px); }
 body[data-walk="on"]:has(.walk-excavator-btn) #timebar { top: calc(max(12px, env(safe-area-inset-top)) + 162px); }
+
+/* ---------- 0.213: Einstellungen – Schnellzugriff & Bug-Melder ---------- */
+#demand #dem-note { text-transform: none; letter-spacing: 0; }
+#demand .settings-quick { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 12px; pointer-events: auto; }
+#demand .settings-quick .hud-btn { display: inline-flex; flex-direction: row; align-items: center; justify-content: center; gap: 8px; width: 100%; min-width: 0; height: 44px; min-height: 44px; padding: 0 8px; }
+#demand .settings-quick .hud-text { display: inline; font-size: 13px; }
+#demand .settings-quick .hud-icon { width: 18px; height: 18px; flex: none; }
+#demand .settings-quick #open-bug { grid-column: 1 / -1; background: var(--cl-red); border-color: var(--cl-red); color: #fff; }
+
+.bug-sheet { position: fixed; inset: 0; z-index: 9000; display: grid; place-items: center; padding: calc(env(safe-area-inset-top) + 10px) 10px calc(env(safe-area-inset-bottom) + 10px); background: rgba(8, 16, 13, 0.62); font-family: var(--cl-text); }
+.bug-sheet[hidden], .bug-form[hidden], .bug-list[hidden] { display: none; }
+.bug-card { display: flex; flex-direction: column; width: min(460px, 100%); max-height: 100%; background: var(--cl-ink); color: var(--cl-paper); border: 2px solid var(--cl-line); border-radius: var(--cl-r); overflow: hidden; }
+.bug-head { display: flex; align-items: center; justify-content: space-between; padding: 12px 8px 4px 16px; }
+.bug-head h2 { margin: 0; font-size: 20px; }
+.bug-sheet button { font: inherit; cursor: pointer; color: inherit; }
+.bug-close { width: 44px; height: 44px; border: 0; background: none; font-size: 24px !important; }
+.bug-tabs { display: flex; gap: 6px; padding: 0 16px 10px; }
+.bug-tabs button, .bug-pick, .bug-done { min-height: 40px; padding: 0 12px; background: var(--cl-ink-3); border: 2px solid var(--cl-line); border-radius: var(--cl-r); }
+.bug-tabs button { flex: 1; }
+.bug-tabs button[aria-pressed="true"], .bug-pick[aria-pressed="true"] { background: var(--cl-paper); border-color: var(--cl-paper); color: var(--cl-ink); }
+.bug-form, .bug-list { overflow-y: auto; overscroll-behavior: contain; padding: 4px 16px 16px; display: flex; flex-direction: column; gap: 14px; }
+.bug-field, .bug-picks legend { font-size: 14px; font-weight: 700; }
+.bug-sheet small { font-weight: 400; opacity: 0.75; }
+.bug-field textarea, .bug-field input { display: block; width: 100%; box-sizing: border-box; margin-top: 6px; padding: 10px; font: 400 16px/1.4 var(--cl-text); color: var(--cl-paper); background: var(--cl-ink-2); border: 2px solid var(--cl-line); border-radius: var(--cl-r); resize: vertical; user-select: text; -webkit-user-select: text; }
+.bug-field ::placeholder { color: var(--cl-paper-2); opacity: 0.6; }
+.bug-picks { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; border: 0; }
+.bug-picks legend { padding: 0; margin-bottom: 6px; }
+.bug-snap { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; }
+.bug-snap input { width: 20px; height: 20px; margin: 0; flex: none; accent-color: var(--cl-gold); }
+.bug-snap small { display: block; margin-top: 2px; }
+.bug-status { margin: 0; font-size: 14px; }
+.bug-status:empty { display: none; }
+.bug-send { min-height: 48px; border: 0; border-radius: var(--cl-r); background: var(--cl-gold); color: var(--cl-ink) !important; font-weight: 700 !important; }
+.bug-send:disabled { opacity: 0.6; }
+.bug-sheet :focus-visible { outline: 3px solid var(--cl-gold); outline-offset: 2px; }
+.bug-item { padding: 0 0 12px; border-bottom: 1px solid var(--cl-line); }
+.bug-item:last-child { border-bottom: 0; }
+.bug-item p { margin: 0 0 6px; }
+.bug-item-text { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.bug-item-tags { font-size: 13px; color: var(--cl-gold); }
+.bug-item-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13px; opacity: 0.85; }
+.bug-item.is-done .bug-item-text { text-decoration: line-through; opacity: 0.6; }
+.bug-done { flex: none; font-size: 13px !important; }

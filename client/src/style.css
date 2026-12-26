@@ -7243,6 +7243,46 @@ body.snowboard-active .inspect-sheet {
   transform: translateY(0) scale(1);
 }
 
+.snowboard-hud .sb-nosnow {
+  pointer-events: auto;
+  position: absolute;
+  bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 8px 7px 14px;
+  border-radius: 10px;
+  background: #1a3329;
+  border: 2px solid #f4ead2;
+  box-shadow: 0 4px 0 #10211a;
+  color: #f4ead2;
+  font: 700 14px/1 "Barlow Semi Condensed", sans-serif;
+  min-height: 34px;
+}
+.snowboard-hud .sb-nosnow[hidden] { display: none; }
+.snowboard-hud .sb-nosnow i { width: 10px; height: 10px; border-radius: 50%; background: #8fd1ff; }
+.snowboard-hud .sb-nosnow[data-level="thin"] { border-color: #f5c451; }
+.snowboard-hud .sb-nosnow[data-level="thin"] i { background: #f5c451; }
+.snowboard-hud .sb-nosnow[data-level="none"] { border-color: #e2452e; }
+.snowboard-hud .sb-nosnow[data-level="none"] i { background: #e2452e; }
+.snowboard-hud .sb-nosnow button {
+  border: 0;
+  border-radius: 7px;
+  padding: 9px 12px;
+  background: #f2b33d;
+  color: #10211a;
+  font: inherit;
+  cursor: pointer;
+}
+.snowboard-hud .sb-nosnow button[hidden] { display: none; }
+.snowboard-hud .sb-nosnow kbd { margin-left: 5px; padding: 1px 5px; border-radius: 4px; background: rgba(16, 33, 26, 0.18); font: inherit; }
+/* Between stick and buttons there is no room on a phone */
+@media (max-width: 640px) { .snowboard-hud .sb-nosnow { bottom: calc(170px + env(safe-area-inset-bottom, 0px)); } }
+@media (pointer: coarse) { .snowboard-hud .sb-nosnow kbd { display: none; } }
+
 .snowboard-hud .sb-controls {
   display: flex;
   justify-content: space-between;

@@ -2,6 +2,7 @@
  * 0.137 (CIT-21): the splash in index.html shows instantly (inline, before any JS). Once the game
  * is built it fades out; while the server is still waking up (free hosting sleeps) the text says so.
  */
+import * as THREE from "three";
 import { apiUrl } from "../game/serverUrl.ts";
 import { startLoadingTicker } from "./loadingTips.ts";
 
@@ -46,7 +47,23 @@ function playIntro(splash: HTMLElement): void {
   window.setTimeout(end, seen ? 650 : 1700);
 }
 
-export function finishSplash(maxWaitMs = 7000): void {
+/** Fill the bar of the splash (index.html). It never moves backwards. */
+export function splashProgress(percent: number): void {
+  (window as { __loadBar?: { set: (percent: number) => void } }).__loadBar?.set(percent);
+}
+
+let covering = true;
+/** True while the loading screen hides the city (false for good once it opens). */
+export function splashCovers(): boolean {
+  return covering && (covering = document.getElementById("splash") !== null);
+}
+
+/** Longest wait for the server and for slow model downloads; after that the lobby opens and the rest follows. */
+const SERVER_WAIT_MS = 7000;
+const MODELS_WAIT_MS = 25_000;
+
+/** The game is built: count its models in, then open the lobby. 100 % means everything is there. */
+export function finishSplash(models: () => Promise<unknown>): void {
   const splash = document.getElementById("splash");
   if (!splash) return;
   const status = splash.querySelector<HTMLElement>(".splash-status");
@@ -54,6 +71,7 @@ export function finishSplash(maxWaitMs = 7000): void {
   const hide = (): void => {
     if (done) return;
     done = true;
+    covering = false;
     stopTicker();
     playIntro(splash);
   };
@@ -68,17 +86,69 @@ export function finishSplash(maxWaitMs = 7000): void {
     if (status) status.textContent = `Lädt · ${frame.message}`;
     if (tipEl) tipEl.textContent = frame.tip;
   });
-  const controller = typeof AbortController === "function" ? new AbortController() : null;
-  window.setTimeout(() => {
-    controller?.abort();
-    hide();
-  }, maxWaitMs);
-  fetch(apiUrl("/health"), { cache: "no-store", signal: controller?.signal })
-    .then(() => {
+
+  splashProgress(50);
+  const manager = THREE.DefaultLoadingManager;
+  const before = manager.onProgress;
+  manager.onProgress = (url, loaded, total) => {
+    before?.(url, loaded, total);
+    // The total still grows while files name further files: the bar just waits then
+    if (!done && total > 0) splashProgress(50 + 42 * (loaded / total));
+  };
+  const wait = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
+  const server = fetch(apiUrl("/health"), {
+    cache: "no-store",
+    ...(typeof AbortSignal.timeout === "function" ? { signal: AbortSignal.timeout(SERVER_WAIT_MS) } : {}),
+  }).then(() => undefined, () => undefined);
+  void Promise.race([Promise.allSettled([models(), server]).then(() => true), wait(MODELS_WAIT_MS).then(() => false)]).then(async (complete) => {
+    manager.onProgress = before;
+    if (done) return;
+    if (complete) {
+      splashProgress(100);
       if (status) status.textContent = "Bereit";
-      hide();
-    })
-    .catch(() => hide());
+      // Let the bar arrive before the sign lights up
+      await wait(480);
+    }
+    hide();
+  });
   // Tap to skip waiting (solo play works without the server).
   splash.addEventListener("pointerdown", hide, { once: true });
+}
+
+/** three.js needs WebGL 2. Only called after a failed start, so a normal start creates no extra context. */
+function hasWebGl2(): boolean {
+  try {
+    const gl = document.createElement("canvas").getContext("webgl2");
+    gl?.getExtension("WEBGL_lose_context")?.loseContext();
+    return gl !== null;
+  } catch {
+    return false;
+  }
+}
+
+/** The game could not be built: replace the endless loading bar with the reason and a reload button. */
+export function failSplash(): void {
+  covering = false;
+  const splash = document.getElementById("splash");
+  if (!splash) return;
+  const noWebGl = !hasWebGl2();
+  splash.classList.add("is-failed");
+  splash.setAttribute("role", "alert");
+  const status = splash.querySelector<HTMLElement>(".splash-status");
+  if (status) status.textContent = noWebGl ? "3D-Grafik nicht verfügbar" : "Cityline konnte nicht starten";
+  const foot = splash.querySelector<HTMLElement>(".splash-foot");
+  if (foot) {
+    foot.textContent = noWebGl
+      ? "Cityline braucht WebGL 2. Aktiviere die Hardwarebeschleunigung oder nimm einen anderen Browser."
+      : "Lade die Seite neu. Hilft das nicht, probiere einen anderen Browser.";
+  }
+  if (!splash.querySelector(".splash-retry")) {
+    const retry = document.createElement("button");
+    retry.type = "button";
+    retry.className = "splash-retry";
+    retry.textContent = "Neu laden";
+    retry.addEventListener("click", () => window.location.reload());
+    if (foot) foot.after(retry);
+    else (splash.querySelector(".splash-ticket") ?? splash).appendChild(retry);
+  }
 }

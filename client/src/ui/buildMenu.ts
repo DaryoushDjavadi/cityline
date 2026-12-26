@@ -238,7 +238,7 @@ export const BUILD_MENU: BuildCategory[] = [
     icon: "ski",
     blurb: "Sessellift, Berghütte, Verleih, Schneekanonen & Funpark direkt am verschneiten Hang — inklusive Snowboard-Abfahrt!",
     items: [
-      service("ski_lift", ServiceKind.SkiLift, "Sessellift", ["Echter Berg & Hang", "Keine Straße nötig"], "Nur an einem richtigen Berg mit Tal & Gipfel baubar. Tippe ihn an zum Snowboarden!", "Skigebiet"),
+      service("ski_lift", ServiceKind.SkiLift, "Sessellift", ["Echter Berg & Hang", "Keine Straße nötig"], "Tippe auf Berg oder Tal, die zweite Station schlagen wir vor. Fertigen Lift antippen zum Snowboarden!", "Skigebiet"),
       service("ski_lodge", ServiceKind.SkiLodge, "Berghütte", ["Freies Land am Hang", "Keine Straße nötig"], "Alpines Chalet mit Après-Ski-Terrasse. Steigert Wintertourismus & Einnahmen.", "Skigebiet"),
       service("ski_rental", ServiceKind.SkiRental, "Verleih", ["Freies Land am Hang", "Keine Straße nötig"], "Snowboard- & Ski-Verleih mit Board-Racks an der Piste.", "Skigebiet"),
       service("snow_cannon", ServiceKind.SnowCannon, "Schneekanone", ["Freies Land am Hang", "Strom & Wasser für volle Leistung"], "Bläst Kunstschnee auf die Piste und hält die Schneehöhe hoch (Auto / Ein / Aus).", "Schneeanlage"),

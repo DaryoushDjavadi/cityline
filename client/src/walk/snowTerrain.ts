@@ -1,6 +1,6 @@
 /** Snow the rider really feels: natural kickers along the run, board contact with the slope, and the track left behind. */
 import * as THREE from "three";
-import { CELL_SIZE, sampleLiveTerrainHeight, type CityState, type FunparkObstacle, type SkiRunRoute } from "../../../shared/src/index.ts";
+import { CELL_SIZE, activeSnowCannonSprays, localSnowDepthMeters, sampleLiveTerrainHeight, type CityState, type FunparkObstacle, type SkiRunRoute } from "../../../shared/src/index.ts";
 
 export interface SnowJump {
   x: number;
@@ -28,10 +28,13 @@ export function planSnowJumps(city: CityState, route: SkiRunRoute, obstacles: re
   const dz = Math.cos(route.downYaw);
   const out: SnowJump[] = [];
   if (route.length < 70) return out;
+  const sprays = activeSnowCannonSprays(city);
   for (const plan of JUMP_PLAN) {
     const x = route.summit.x + px * (12 + plan.side) + dx * route.length * plan.at;
     const z = route.summit.z + pz * (12 + plan.side) + dz * route.length * plan.at;
     if (obstacles.some((o) => Math.hypot(o.x - x, o.z - z) < 14)) continue;
+    // Nobody shovels a kicker on grass
+    if (localSnowDepthMeters(city, x, z, undefined, sprays) < 0.2) continue;
     const gx = Math.floor(x / CELL_SIZE + city.width / 2);
     const gy = Math.floor(z / CELL_SIZE + city.height / 2);
     let free = true;

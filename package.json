@@ -1,6 +1,6 @@
 {
   "name": "cityline",
-  "version": "0.211.2",
+  "version": "0.214.0",
   "private": true,
   "workspaces": [
     "client",
@@ -24,6 +24,8 @@
     "lot-tests": "tsx scripts/tierpark-lot-tests.ts",
     "coop-zoo-check": "tsx scripts/coop-zoo-check.ts",
     "visitor-tests": "tsx scripts/visitor-tests.mts",
+    "bug-report-tests": "tsx scripts/bug-report-tests.mts",
+    "build-speed-tests": "tsx scripts/build-speed-tests.ts",
     "perf-probe": "tsx scripts/perf-probe.ts",
     "audio-tests": "tsx scripts/audio-tests.ts",
     "life-playtest": "tsx scripts/life-playtest.mts",
@@ -46,6 +48,8 @@
     "lack-playtest": "tsx scripts/lack-hausmeister-shots.mts",
     "handsup-tests": "tsx scripts/handsup-tests.ts",
     "walk-tests": "tsx scripts/walk-tests.ts",
+    "rider-tests": "tsx scripts/rider-tests.ts",
+    "coop-wake-check": "tsx scripts/coop-wake-check.ts",
     "surf-tests": "tsx scripts/surf-tests.ts",
     "ego-playtest": "tsx scripts/ego-shots.mts",
     "zu-fuss-playtest": "tsx scripts/zu-fuss-wege-kamera-shots.mts",

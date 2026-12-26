@@ -26,6 +26,8 @@ import { playSfx, setAudioMode, unlockAudio, updateAudioScene, updateRideAudio }
 import { sampleAudioScene } from "../audio/scene.ts";
 import { bindAudioControls } from "../ui/audioPanel.ts";
 import { CityLife } from "../ui/cityLife.ts";
+import { splashCovers } from "../ui/splash.ts";
+import { BugReporter, type BugScene } from "../ui/bugReporter.ts";
 import { CityFeedbackBoard } from "../ui/cityFeedbackBoard.ts";
 import { FamilyDirectoryPanel } from "../ui/familyDirectory.ts";
 import { OrderBoardView } from "../ui/orderBoard.ts";
@@ -92,7 +94,9 @@ import {
   adjacentToOcean,
   citySnowDepth,
   isSkiEntryService,
+  formatSnowDepth,
   isSnowCannonActive,
+  localSnowDepthMeters,
   snowCannonBudgetForMode,
   snowCannonMode,
   snowCannonModeLabel,
@@ -128,6 +132,9 @@ import {
   ensureMoneytownSlot,
   listCitySlots,
   validateSkiLiftSpan,
+  isSkiLiftStationFree,
+  orderSkiLiftStations,
+  suggestSkiLiftPartner,
   adoptLegacyLibrary,
   loadCitySlot,
   loadOrCreateClientId,
@@ -361,7 +368,7 @@ const HINTS: Partial<Record<ToolId, string>> = {
   wheel: `Riesenrad (Wahrzeichen) neben eine Straße. ${COST.wheel.toLocaleString("de-DE")} €. Macht die Nachbarschaft glücklich.`,
   supermarket: `Supermarkt neben eine Straße. ${COST.supermarket.toLocaleString("de-DE")} €. Versorgt Haushalte; Lebensmittelpreis im Inspector einstellbar.`,
   gasstation: `Tankstelle neben eine Straße. ${COST.gasStation.toLocaleString("de-DE")} €. Versorgt Pendler; Spritpreis im Inspector einstellbar.`,
-  ski_lift: `2-Punkt-Sessellift (${COST.skiLift.toLocaleString("de-DE")} €): erst 1/2 Talstation wählen, dann 2/2 Gipfelstation am Berg.`,
+  ski_lift: `2-Punkt-Sessellift (${COST.skiLift.toLocaleString("de-DE")} €): Tippe auf den Berg oder ins Tal, die zweite Station schlagen wir vor.`,
   ski_lodge: `Berghütte am Hang (${COST.skiLodge.toLocaleString("de-DE")} €). Steigert Wintertourismus & Einnahmen.`,
   ski_rental: `Equipment-Verleih an der Piste (${COST.skiRental.toLocaleString("de-DE")} €). Snowboard- & Ski-Verleih.`,
   snow_cannon: `Schneekanone (${COST.snowCannon.toLocaleString("de-DE")} €). Erzeugt aktiven Kunstschnee für die Piste (Auto / Ein / Aus).`,
@@ -826,7 +833,7 @@ export class Game {
   private pushQueue: Promise<unknown> = Promise.resolve();
   private overlays = loadOverlays();
   /** 0.211: Step 1 of 2-point chairlift placement (valley station cell index). */
-  private skiLiftValleyCell: number | null = null;
+  private skiLiftFirstCell: number | null = null;
   private strokeComplete = true;
   private erasing = false;
   private hoverCell: { x: number; y: number } | null = null;
@@ -978,6 +985,8 @@ export class Game {
         }
       },
     });
+    const bugs = new BugReporter({ playerName: () => this.myName(), scene: () => this.bugScene() });
+    document.querySelector("#open-bug")?.addEventListener("click", () => void bugs.open());
     this.cityFb = new CityFeedbackBoard({
       sound: (cue) => playSfx(cue),
       locate: (target) => this.locateCityFeedback(target),
@@ -1385,9 +1394,6 @@ export class Game {
         if (select) select.value = style;
         return currentStyle();
       },
-      zooLayer() {
-        return self.view.zoo.stats();
-      },
       openHabitat(cell: number) {
         self.showCell(cellCoords(self.city, cell));
       },
@@ -1433,9 +1439,6 @@ export class Game {
           }
         }
         return null;
-      },
-      zooAnimalPose(id: number) {
-        return self.view.zoo.poses.get(id) ?? null;
       },
       setTool(tool: ToolId) {
         self.setTool(tool);
@@ -2272,7 +2275,9 @@ export class Game {
     this.stepVoyage();
     // 0.140: while the opaque sea chart still waits, render every third frame only (warms shaders,
     // leaves the main thread free for the load); full rate again before the crossfade.
-    if (!voyageHolding() || this.voyageTick++ % 3 === 0) this.view.render(this.camera.camera);
+    // Behind the loading screen a few frames are enough to warm up the shaders; the rest of the time loads the game
+    const every = splashCovers() ? 12 : voyageHolding() ? 3 : 1;
+    if (every === 1 || this.voyageTick++ % every === 0) this.view.render(this.camera.camera);
     voyageFrame();
     this.tickDemoBuddy(time);
     this.paintPeerCursors();
@@ -2551,6 +2556,11 @@ export class Game {
         if (this.socket && this.socket.connected) {
           this.socket.emit("snowboard", pose);
         }
+      },
+      onDismount: (x, z, yaw) => {
+        // Off the board and on foot, right where the rider stopped
+        this.camera.lookAt(x, z);
+        if (this.commitWalkStart(x, z, yaw)) this.hud.setMenuOpen(false);
       },
       onStop: () => {
         const s = this.snowboardRide.state;
@@ -2835,7 +2845,7 @@ export class Game {
 
   private setTool(tool: ToolId): void {
     this.tool = tool;
-    this.skiLiftValleyCell = null;
+    this.skiLiftFirstCell = null;
     this.view.setSkiLiftPreview(this.city, null, null, true);
     this.cityPlacement.setTool(isCityToolRotatable(tool), 0);
     this.cityConfirmBar?.hide();
@@ -4162,17 +4172,17 @@ export class Game {
     const radius = service ? (serviceInfo(service)?.radius ?? 0) : 0;
     if (service === ServiceKind.SkiLift && this.stroke.length === 1) {
       const idx = this.stroke[0]!;
-      if (this.skiLiftValleyCell === null) {
-        const vOk = this.canPlaceSkiValley(idx);
+      if (this.skiLiftFirstCell === null) {
+        const vOk = this.canPlaceSkiStation(idx);
         this.view.setPreview(this.city, [idx], [vOk], 0, [true]);
         this.view.setBuildGhost(this.city, null);
         this.view.setSkiLiftPreview(this.city, idx, null, vOk);
       } else {
-        const span = validateSkiLiftSpan(this.city, this.skiLiftValleyCell, idx);
-        const sOk = span.ok && this.city.funds >= COST.skiLift;
-        this.view.setPreview(this.city, [this.skiLiftValleyCell, idx], [true, sOk], 0, [true, true]);
+        const { valley, summit } = orderSkiLiftStations(this.city, this.skiLiftFirstCell, idx);
+        const sOk = this.skiLiftProblem(valley, summit) === null;
+        this.view.setPreview(this.city, [valley, summit], [sOk, sOk], 0, [true, true]);
         this.view.setBuildGhost(this.city, null);
-        this.view.setSkiLiftPreview(this.city, this.skiLiftValleyCell, idx, sOk);
+        this.view.setSkiLiftPreview(this.city, valley, summit, sOk);
       }
       return;
     } else {
@@ -4533,21 +4543,27 @@ export class Game {
     this.renderCityConfirmBar();
   }
 
-  private canPlaceSkiValley(idx: number): boolean {
-    if (idx < 0 || idx >= this.city.width * this.city.height) return false;
-    if (isWater(this.city, idx) || isBeach(this.city, idx) || isRoad(this.city, idx)) return false;
-    if (this.city.services[idx] !== ServiceKind.None || this.city.levels[idx] > 0 || this.city.zones[idx] !== Zone.None) return false;
-    return !this.denied.has(idx);
+  private canPlaceSkiStation(idx: number): boolean {
+    return isSkiLiftStationFree(this.city, idx) && !this.denied.has(idx);
+  }
+
+  /** Why the lift between these two stations cannot be built right now, or null. */
+  private skiLiftProblem(valley: number, summit: number): string | null {
+    if (!this.canPlaceSkiStation(valley) || !this.canPlaceSkiStation(summit)) return "Beide Stationen brauchen ein freies Landfeld (kein Wasser, Strand, Straße oder Haus).";
+    const span = validateSkiLiftSpan(this.city, valley, summit);
+    if (!span.ok) return span.reason ?? "Hier geht kein Lift.";
+    if (this.city.funds < COST.skiLift) return `Zu wenig Geld (${COST.skiLift.toLocaleString("de-DE")} € nötig).`;
+    return null;
   }
 
   private cancelCityConfirm(): void {
-    if (this.tool === "ski_lift" && this.skiLiftValleyCell !== null) {
-      this.skiLiftValleyCell = null;
+    if (this.tool === "ski_lift" && this.skiLiftFirstCell !== null) {
+      this.skiLiftFirstCell = null;
       this.view.setSkiLiftPreview(this.city, null, null, true);
       this.cityPlacement.cancel();
       this.cityConfirmBar?.hide();
       this.cancelStroke(false);
-      this.flash("Talstation zurückgesetzt — bitte 1/2: Talstation wählen.");
+      this.flash("Lift zurückgesetzt. Tippe neu auf den Berg oder ins Tal.");
       return;
     }
     this.cityPlacement.cancel();
@@ -4563,37 +4579,43 @@ export class Game {
 
     // 0.211: 2-Point Chairlift placement (Step 1: Talstation -> Step 2: Gipfelstation)
     if (this.tool === "ski_lift") {
-      if (this.skiLiftValleyCell === null) {
-        if (!this.canPlaceSkiValley(idx)) {
+      if (this.skiLiftFirstCell === null) {
+        if (!this.canPlaceSkiStation(idx)) {
           playSfx("reject");
-          this.flash("Talstation muss auf einem freien Landfeld stehen.");
+          this.flash("Eine Station braucht ein freies Landfeld (kein Wasser, Strand, Straße oder Haus).");
           return;
         }
-        this.skiLiftValleyCell = idx;
+        this.skiLiftFirstCell = idx;
+        playSfx("click");
+        const partner = suggestSkiLiftPartner(this.city, idx, (cell) => !this.denied.has(cell));
+        if (partner !== null) {
+          const at = cellCoords(this.city, partner);
+          this.placeCityPreview(at);
+          // Show the whole line, not just the station that was tapped
+          const from = cellCoords(this.city, idx);
+          const mid = cellToWorld(this.city, (from.x + at.x) / 2, (from.y + at.y) / 2);
+          this.camera.focusNear(mid.x, mid.z, Math.max(200, Math.hypot(at.x - from.x, at.y - from.y) * CELL_SIZE * 1.35));
+          this.flash("Vorschlag steht. Passt er, bau den Lift – oder tippe die zweite Station woandershin.");
+          return;
+        }
         this.cityPlacement.cancel();
         this.cityConfirmBar?.hide();
         this.view.setSkiLiftPreview(this.city, idx, null, true);
-        playSfx("click");
-        this.flash("1/2 Talstation gesetzt — jetzt 2/2: Gipfelstation oben am Berg antippen!");
+        this.flash("Kein passender Berg in Reichweite. Tippe die zweite Station selbst an oder brich ab und starte näher am Berg.");
         return;
       }
-      const span = validateSkiLiftSpan(this.city, this.skiLiftValleyCell, idx);
-      if (!span.ok) {
+      const { valley, summit } = orderSkiLiftStations(this.city, this.skiLiftFirstCell, idx);
+      const problem = this.skiLiftProblem(valley, summit);
+      if (problem) {
         playSfx("reject");
-        this.flash(span.reason ?? "Gipfelstation hier nicht möglich.");
+        this.flash(problem);
         return;
       }
-      if (this.city.funds < COST.skiLift) {
-        playSfx("reject");
-        this.flash(`Zu wenig Geld (${COST.skiLift.toLocaleString("de-DE")} € nötig).`);
-        return;
-      }
-      const valley = this.skiLiftValleyCell;
-      this.skiLiftValleyCell = null;
+      this.skiLiftFirstCell = null;
       this.cityPlacement.cancel();
       this.cityConfirmBar?.hide();
       this.view.setSkiLiftPreview(this.city, null, null, true);
-      this.applyLocal({ type: "service", index: valley, kind: ServiceKind.SkiLift, summitCell: idx });
+      this.applyLocal({ type: "service", index: valley, kind: ServiceKind.SkiLift, summitCell: summit });
       this.cancelStroke(false);
       return;
     }
@@ -4640,35 +4662,31 @@ export class Game {
     }
     const idx = cellIndex(this.city, anchor.x, anchor.y);
     if (this.tool === "ski_lift") {
-      if (this.skiLiftValleyCell === null) {
-        const ok = this.canPlaceSkiValley(idx);
+      if (this.skiLiftFirstCell === null) {
+        const ok = this.canPlaceSkiStation(idx);
         this.cityConfirmBar.update({
           ok,
           size: "1/2",
-          name: "1/2: Talstation wählen",
-          confirmLabel: "Talstation setzen",
+          name: "Sessellift: 1. Station",
+          confirmLabel: "Station setzen",
           line: ok
-            ? "Passt als Startpunkt im Tal. Danach wählst du oben am Berg die Gipfelstation."
-            : "Talstation muss auf einem freien, trockenen Landfeld stehen.",
+            ? "Passt. Tal oder Gipfel ist egal, die höhere Station wird der Gipfel. Die zweite schlagen wir vor."
+            : "Eine Station braucht ein freies Landfeld (kein Wasser, Strand, Straße oder Haus).",
           tone: ok ? "good" : "bad",
           canRotate: false,
         });
         return;
       }
-      const span = validateSkiLiftSpan(this.city, this.skiLiftValleyCell, idx);
-      const fundsMissing = this.city.funds < COST.skiLift;
-      const ok = span.ok && !fundsMissing;
-      const gainStr = `+${Math.round(span.gain)} m · ${Math.round(span.span)} m`;
+      const { valley, summit } = orderSkiLiftStations(this.city, this.skiLiftFirstCell, idx);
+      const problem = this.skiLiftProblem(valley, summit);
+      const span = validateSkiLiftSpan(this.city, valley, summit);
+      const ok = problem === null;
       this.cityConfirmBar.update({
         ok,
         size: "2/2",
-        name: "2/2: Gipfelstation wählen",
+        name: `Sessellift: ${summit === idx ? "Gipfel" : "Tal"} wählen`,
         confirmLabel: `Lift bauen · ${COST.skiLift.toLocaleString("de-DE")} €`,
-        line: !span.ok
-          ? (span.reason ?? "Ungültige Strecke.")
-          : fundsMissing
-            ? `Zu wenig Geld (${COST.skiLift.toLocaleString("de-DE")} € nötig).`
-            : `Höhenunterschied ${gainStr} — bereit zum Bau!`,
+        line: problem ?? `Passt: ${Math.round(span.gain)} m Höhe, ${Math.round(span.span)} m Fahrt.`,
         tone: ok ? "good" : "bad",
         canRotate: false,
       });
@@ -6960,7 +6978,10 @@ export class Game {
     if (this.city.services[index] === ServiceKind.SnowCannon) {
       const mode = snowCannonMode(this.city, index);
       const active = isSnowCannonActive(this.city, index);
-      const snowCm = Math.round(citySnowDepth(this.city));
+      const cc = cellCoords(this.city, index);
+      const cw = cellToWorld(this.city, cc.x, cc.y);
+      const localSnowM = localSnowDepthMeters(this.city, cw.x, cw.z);
+      const snowCm = Math.round(localSnowM * 100);
       this.hud.showInspect({
         kind: "field",
         kicker: "Skigebiet · Schneeanlage",
@@ -6969,7 +6990,7 @@ export class Game {
           { icon: "bolt", label: "Strom", value: powered ? "Netz" : "Berg-Aggregat", tone: "good" },
           { icon: "drop", label: "Wasser", value: watered ? "Netz" : "Berg-Tank", tone: "good" },
           { icon: "home", label: "Modus", value: snowCannonModeLabel(mode), tone: active ? "good" : undefined },
-          { icon: "work", label: "Schneehöhe", value: String(snowCm) + " cm", tone: snowCm >= 50 ? "good" : "bad" },
+          { icon: "work", label: "Schnee hier", value: formatSnowDepth(localSnowM), tone: localSnowM >= 0.35 ? "good" : "bad" },
         ],
         families: [],
         hires: [],
@@ -7758,6 +7779,45 @@ export class Game {
 
   private myName(): string {
     return this.hud.playerName() || "Du";
+  }
+
+  /** What is going on right now, for a bug report. */
+  private bugScene(): BugScene {
+    const flags = { ...document.body.dataset };
+    const classes = document.body.className;
+    const activity =
+      /snowboard/.test(classes) ? "Snowboard"
+      : /wakeboard/.test(classes) ? "Wakeboard"
+      : /surf-mode/.test(classes) ? "Surfen"
+      : /pitbike/.test(classes) ? "Pitbike"
+      : /excavator/.test(classes) ? "Bagger"
+      : this.dive ? "Tauchen"
+      : flags.park === "on" ? "Erlebnispark"
+      : flags.walk === "on" ? "Zu Fuß"
+      : this.tool !== "inspect" ? `Stadt, ${this.toolLabel()}`
+      : "Stadt";
+    const players = this.mode === "multi" ? this.remoteCursors.size + 1 : 1;
+    const { x, y, z } = this.camera.camera.position;
+    const quality = document.querySelector<HTMLSelectElement>("#gfx-quality")?.value ?? "";
+    return {
+      label: `${activity}${players > 1 ? ` · ${players} Spieler` : ""} · ${document.querySelector("#clock")?.textContent?.trim() ?? ""} Uhr`,
+      version: document.querySelector("#notes-version")?.textContent?.trim() ?? "",
+      details: {
+        activity,
+        mode: this.mode,
+        play: this.playKind,
+        tool: this.tool,
+        selected: this.selected,
+        flags,
+        classes,
+        camera: { x, y, z, targetX: this.camera.target.x, targetZ: this.camera.target.z, distance: this.camera.distance },
+        screen: { width: window.innerWidth, height: window.innerHeight, ratio: window.devicePixelRatio, touch: navigator.maxTouchPoints > 0 },
+        browser: navigator.userAgent,
+        quality,
+        frameMs: Math.round(this.view.lastFrameMs),
+      },
+      city: cityToSave(this.city, this.activeCityId ?? "Stadt", this.activeCityId ?? "stadt"),
+    };
   }
 
   private seaOp(op: SeaOp, quiet = false): ReturnType<typeof applyCommand> {

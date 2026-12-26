@@ -7,6 +7,55 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.214.0",
+    at: "26. Dez 2026, 19:00 Uhr",
+    title: "Extremsport: Welle, Wake & Powder",
+    items: [
+      "Surfen neu: Wellen brechen sauber von der Seite, mit Lippe, Röhre und Weißwasser über sichtbaren Riffen. Mehrere Spots mit eigenem Charakter, mindestens 100 Meter vor der Küste.",
+      "Kurz bremsen, dann rollt die Röhre über dich (×5 Punkte). Zu lange bremsen heißt Waschgang, Gas geben holt schnelle Abschnitte ein.",
+      "Wakeboard zu zweit: einer fährt das Boot, einer hängt am Seil, Rollen tauschbar. Fehlt jemand, übernimmt der Computer.",
+      "Das Boot zieht eine echte Heckwelle, gesprungen wird an der Welle. Hinten jubeln zwei Mitfahrer.",
+      "Snowboard: Spin so lange du drückst. Quer gelandet heißt Sturz, danach steht der Fahrer wieder auf.",
+      "Snowboards fahren nur auf Schnee. Bei wenig Schnee bremst das Board und zeigt es an, im Wasser geht es unter. Im Stand kannst du absteigen (F) und zu Fuß weiter.",
+      "Tauchen an den Surfriffen: Wellen brechen über dir, dazu Perlen und ein verschollenes Longboard. Große Fische kämpfen an der Harpune.",
+      "Alle Fahrer bewegen sich natürlich: Knie, Hüfte, Arme und Blick folgen Brett und Gelände.",
+      "Schnee ist wieder weiß statt beige.",
+    ],
+  },
+  {
+    version: "0.213.0",
+    at: "26. Dez 2026, 17:00 Uhr",
+    title: "Bug melden & echter Ladebalken",
+    items: [
+      "Bug melden: im Zahnrad-Menü oder überall mit F8. Kurz schreiben, was los ist, fertig. Ort, Wichtigkeit und Kategorie sind freiwillig, Spielstand und Bild kommen auf Wunsch mit.",
+      "Unter „Gemeldet“ steht, wer was wann gemeldet hat. Erledigtes lässt sich abhaken.",
+      "Der Ladebalken läuft genau einmal von 0 bis 100 %. Bei 100 % ist das Spiel samt Modellen wirklich geladen.",
+      "Die Stadt hat keinen Zoo mehr im Gepäck: Tiere und Parkbesucher gibt es nur noch im Erlebnispark. Das Spiel startet dadurch schneller.",
+      "Aufgeräumte Leiste: Ton und Neuigkeiten liegen jetzt im Zahnrad-Menü.",
+    ],
+  },
+  {
+    version: "0.212.1",
+    at: "26. Dez 2026, 16:30 Uhr",
+    title: "Bauen hängt nicht mehr & verständlicher Sessellift",
+    items: [
+      "Behoben: Beim Platzieren von Straßen, Gebäuden und Sesselliften fror das Spiel ein. Es baut jetzt nur noch das Stück Gelände neu, das sich wirklich ändert.",
+      "Sessellift: Tippe auf den Berg oder ins Tal, die Reihenfolge ist egal. Die zweite Station wird passend vorgeschlagen, Schilder zeigen „Tal“ und „Gipfel“.",
+      "Passt eine Liftstrecke nicht, steht jetzt dabei, was genau fehlt (z. B. „es fehlen noch 2,0 m“). Strecken über Wasser gehen nicht mehr.",
+    ],
+  },
+  {
+    version: "0.212.0",
+    at: "26. Dez 2026, 15:30 Uhr",
+    title: "Startfehler-Screen, echte Schnee-Physik & WaveSystem-Tube",
+    items: [
+      "Startfehler-Anzeige (PR #178): klare Meldung mit „Neu laden“-Button statt endlosem Ladebildschirm.",
+      "Echte Schnee- & Beschneiungs-Physik: Snowboard bremst ohne Schnee bis zum Stillstand, Tal-Schneekanonen erzeugen sichtbare Schneedecke.",
+      "Schwarzwald-Schneestangen mit rot-weißen 25-cm-Bändern, 1m/2m-Schildern & sichtbarer Schneehöhe entlang der Pisten.",
+      "High-Res WaveSystem-Welle (148×54): 4 Sektionen (Weißwasser, tiefe hohle Tube zum Durchfahren, steile Wand, flache Schulter) & Tube-Spit.",
+    ],
+  },
+  {
     version: "0.211.2",
     at: "26. Dez 2026, 15:01 Uhr",
     title: "Echte Alpengipfel, Baumgrenze & Performance-Schub",

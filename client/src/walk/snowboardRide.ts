@@ -7,8 +7,15 @@ import {
   ServiceKind,
   collectFunparkObstacles,
   computeSkiRunRoute,
-  localSnowDepthAt,
+  formatSnowDepth,
+  activeSnowCannonSprays,
+  cellIndex,
+  isWater,
+  localSnowDepthMeters,
+  worldToCell,
+  type SnowCannonSpray,
   sampleLiveTerrainHeight,
+  snowVisualLiftAt,
   type CityState,
   type FunparkObstacle,
   type SkiRunRoute,
@@ -50,6 +57,8 @@ export interface SnowboardStartOpts {
   playerId?: string;
   rideLift?: boolean;
   onPose?: (pose: SnowboardPosePayload) => void;
+  /** The rider stepped off the board here; without it the mode just ends. */
+  onDismount?: (x: number, z: number, yaw: number) => void;
   onStop?: () => void;
 }
 
@@ -64,6 +73,7 @@ interface SprayParticle {
   maxAge: number;
   scale: number;
   spark: boolean;
+  dirt?: boolean;
 }
 
 const MAX_SPRAY = 260;
@@ -72,6 +82,10 @@ const CRASH_SEC = 1.9;
 /** Tumbling, lying in the snow, then getting up (shares of CRASH_SEC). */
 const CRASH_ROLL = 0.5;
 const CRASH_LIE = 0.72;
+/** Seconds from the splash until the rider stands on snow again. */
+const SINK_SEC = 2.6;
+/** Below this speed the rider can step off (world units per second). */
+const DISMOUNT_SPEED = 2.6;
 /** Half the board length in world units (nose to centre). */
 const BOARD_HALF = 1.18;
 const GRAVITY = 21.5;
@@ -96,6 +110,7 @@ export class SnowboardRide {
   private readonly sprayPool: SprayParticle[] = [];
   private readonly dummy = new THREE.Object3D();
   private readonly sparkColor = new THREE.Color(0xffcc44);
+  private readonly dirtColor = new THREE.Color(0x634b35);
   private readonly snowColor = new THREE.Color(0xf7fbff);
 
   // Physics state
@@ -136,6 +151,13 @@ export class SnowboardRide {
   private crashTimer = 0;
   private crashDir = 1;
   private bankRoll = 0;
+  /** > 0 while the board goes down in the water. */
+  private sinkTimer = 0;
+  private sinkFrom = 0;
+  /** Last place with enough snow under the board. */
+  private safe = { x: 0, z: 0 };
+  private sprays: SnowCannonSpray[] = [];
+  private cityScan = 0;
   private jumps: SnowJump[] = [];
   private jumpGroup: THREE.Group | null = null;
   private track: SnowTrack | null = null;
@@ -150,7 +172,7 @@ export class SnowboardRide {
   private camRoll = 0;
   private camShake = 0;
   private readonly heightAt = (x: number, z: number): number =>
-    this.city ? sampleLiveTerrainHeight(this.city, x, z) + snowJumpHeight(this.jumps, x, z) : 0;
+    this.city ? sampleLiveTerrainHeight(this.city, x, z) + snowVisualLiftAt(this.city, x, z, this.sprays) + snowJumpHeight(this.jumps, x, z) : 0;
   private rider: RiderAnimator | null = null;
   private powder: PowderCloud | null = null;
   private trickFlipPitch = 0;
@@ -162,6 +184,7 @@ export class SnowboardRide {
   private combo = 0;
   private tricksLanded = 0;
   private snowDepthCm = 68;
+  private noSnowHintCooldown = 0;
 
   // Camera
   private camMode: SnowboardCamMode = "3p";
@@ -183,6 +206,9 @@ export class SnowboardRide {
   // DOM HUD
   private hudEl: HTMLDivElement | null = null;
   private speedValEl: HTMLElement | null = null;
+  private noSnowEl: HTMLElement | null = null;
+  private noSnowTextEl: HTMLElement | null = null;
+  private offBtnEl: HTMLElement | null = null;
   private snowValEl: HTMLElement | null = null;
   private scoreValEl: HTMLElement | null = null;
   private comboValEl: HTMLElement | null = null;
@@ -215,6 +241,11 @@ export class SnowboardRide {
       e.preventDefault();
       if (this.ridingLift) this.skipLift();
       else this.triggerJump();
+      return;
+    }
+    if (k === "KeyF") {
+      e.preventDefault();
+      if (!e.repeat) this.dismount();
       return;
     }
     if (k === "KeyQ") {
@@ -274,6 +305,8 @@ export class SnowboardRide {
     opts: SnowboardStartOpts = {},
   ): void {
     if (this.active) this.stop(false);
+    this.cityScan = 0;
+    this.sprays = activeSnowCannonSprays(city);
     this.scene = scene;
     this.camera = camera;
     this.city = city;
@@ -335,7 +368,7 @@ export class SnowboardRide {
     armL.position.set(-0.88, 0.72, 0.06);
     const armR = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.36, 0.72), steelMat);
     armR.position.set(0.88, 0.72, 0.06);
-    // Lowered safety bar across lap + footrest bar beneath boots
+    // Lowered safety bar across lap
     const safetyBar = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 1.78, 8), barMat);
     safetyBar.rotation.z = Math.PI / 2;
     safetyBar.position.set(0, 1.06, 0.48);
@@ -345,10 +378,7 @@ export class SnowboardRide {
     const barDropR = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.55, 6), steelMat);
     barDropR.position.set(0.84, 1.28, 0.26);
     barDropR.rotation.x = 0.72;
-    const footRest = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 1.56, 8), steelMat);
-    footRest.rotation.z = Math.PI / 2;
-    footRest.position.set(0, -0.18, 0.54);
-    chairGrp.add(hanger, grip, topArm, seat, backrest, armL, armR, safetyBar, barDropL, barDropR, footRest);
+    chairGrp.add(hanger, grip, topArm, seat, backrest, armL, armR, safetyBar, barDropL, barDropR);
     chairGrp.visible = false;
     this.liftChairGroup = chairGrp;
 
@@ -420,6 +450,7 @@ export class SnowboardRide {
     this.stanceYaw = 0;
     this.settleYaw = 0;
     this.crashTimer = 0;
+    this.sinkTimer = 0;
     this.rider?.reset();
     this.trickFlipPitch = 0;
     this.trickLabel = "";
@@ -431,7 +462,8 @@ export class SnowboardRide {
     const perpZ = -Math.sin(this.route.upYaw);
     this.x = this.route.summit.x + perpX * 12;
     this.z = this.route.summit.z + perpZ * 12;
-    this.y = sampleLiveTerrainHeight(this.city, this.x, this.z);
+    this.y = this.heightAt(this.x, this.z);
+    this.safe = { x: this.x, z: this.z };
     this.yaw = this.route.downYaw;
     this.speed = 11;
     this.vx = Math.sin(this.yaw) * this.speed;
@@ -491,7 +523,7 @@ export class SnowboardRide {
   }
 
   triggerJump(): boolean {
-    if (!this.active || this.ridingLift || this.crashTimer > 0) return false;
+    if (!this.active || this.ridingLift || this.crashTimer > 0 || this.sinkTimer > 0) return false;
     if (this.grinding) {
       // Pop off rail/box with bonus!
       this.finishGrind(true);
@@ -532,7 +564,7 @@ export class SnowboardRide {
       this.spin.release();
       return;
     }
-    if (!this.active || this.ridingLift || this.crashTimer > 0 || this.spin.held) return;
+    if (!this.active || this.ridingLift || this.crashTimer > 0 || this.sinkTimer > 0 || this.spin.held) return;
     this.startSpin(null);
   }
 
@@ -546,7 +578,7 @@ export class SnowboardRide {
   }
 
   triggerTrick(kind: SnowboardTrickKind): boolean {
-    if (!this.active || this.ridingLift || this.crashTimer > 0) return false;
+    if (!this.active || this.ridingLift || this.crashTimer > 0 || this.sinkTimer > 0) return false;
     if (kind === "spin360") {
       if (this.spin.held) return false;
       this.startSpin(Math.abs(this.spin.angle) + Math.PI * 2);
@@ -569,6 +601,80 @@ export class SnowboardRide {
     this.showCallout(this.trickLabel);
     playSfx("click");
     return true;
+  }
+
+  /** Slow enough (or stuck on grass): step off the board and walk on from here. */
+  private get canDismount(): boolean {
+    return this.active && !this.ridingLift && !this.airborne && !this.grinding && this.crashTimer <= 0 && this.sinkTimer <= 0 && this.speed <= DISMOUNT_SPEED;
+  }
+
+  dismount(): boolean {
+    if (!this.canDismount) {
+      if (this.active && !this.ridingLift && this.sinkTimer <= 0) this.showCallout("Zum Absteigen erst abbremsen");
+      return false;
+    }
+    const at = { x: this.x, z: this.z, yaw: this.yaw };
+    const go = this.opts.onDismount;
+    this.stop(!go);
+    go?.(at.x, at.z, at.yaw);
+    return true;
+  }
+
+  private overWater(x = this.x, z = this.z): boolean {
+    if (!this.city) return false;
+    const cell = worldToCell(this.city, x, z);
+    return cell !== null && isWater(this.city, cellIndex(this.city, cell.x, cell.y));
+  }
+
+  /** A snowboard does not float: it goes down and the rider starts again on the last snow. */
+  private sink(): void {
+    this.sinkTimer = SINK_SEC;
+    this.sinkFrom = Math.max(this.y, -0.14);
+    this.airborne = false;
+    this.spin.reset();
+    this.settleYaw = 0;
+    this.trickKind = null;
+    this.trickFlipPitch = 0;
+    this.pendingPoints = 0;
+    this.combo = 0;
+    this.turnChain = 0;
+    this.trickLabel = "";
+    this.vy = 0;
+    this.showCallout("PLATSCH! Ein Snowboard schwimmt nicht");
+    this.calloutTimer = SINK_SEC;
+    this.powder?.burst(this.x, this.sinkFrom + 0.2, this.z, this.vx * 0.3, this.vz * 0.3, 40, 5.2);
+    playSfx("splash");
+  }
+
+  private stepSinking(dt: number): void {
+    this.sinkTimer -= dt;
+    const k = Math.min(1, 1 - this.sinkTimer / SINK_SEC);
+    this.speed *= Math.exp(-dt * 3.4);
+    this.vx *= Math.exp(-dt * 3.4);
+    this.vz *= Math.exp(-dt * 3.4);
+    this.x += this.vx * dt;
+    this.z += this.vz * dt;
+    // Bob once, then down
+    this.y = this.sinkFrom - 3.4 * Math.max(0, k - 0.12) ** 1.4 + Math.sin(k * Math.PI * 5) * 0.12 * (1 - k);
+    this.slopePitch += (-0.55 - this.slopePitch) * Math.min(1, dt * 2.4);
+    this.carveRoll += (0.3 - this.carveRoll) * Math.min(1, dt * 2);
+    if (Math.random() < 0.3 * (1 - k)) this.powder?.burst(this.x, this.sinkFrom + 0.05, this.z, 0, 0, 1, 1.4);
+    if (this.sinkTimer > 0) return;
+    this.sinkTimer = 0;
+    this.x = this.safe.x;
+    this.z = this.safe.z;
+    this.y = this.heightAt(this.x, this.z);
+    this.yaw = this.route?.downYaw ?? this.yaw;
+    this.speed = 0;
+    this.vx = 0;
+    this.vz = 0;
+    this.groundVy = 0;
+    this.slopePitch = 0;
+    this.carveRoll = 0;
+    this.camInit = false;
+    this.rider?.reset();
+    this.track?.clear();
+    this.showCallout("ZURÜCK AUF DEM SCHNEE");
   }
 
   private crash(): void {
@@ -705,8 +811,13 @@ export class SnowboardRide {
     const safeDt = Math.min(0.05, Math.max(0.001, dt));
     if (this.grindCooldown > 0) this.grindCooldown = Math.max(0, this.grindCooldown - safeDt);
 
-    // Refresh Funpark obstacles occasionally if city changed
-    this.obstacles = collectFunparkObstacles(this.city);
+    // Building or switching a cannon changes the piste: look at the whole city twice a second, not every frame
+    this.cityScan -= safeDt;
+    if (this.cityScan <= 0) {
+      this.cityScan = 0.5;
+      this.obstacles = collectFunparkObstacles(this.city);
+      this.sprays = activeSnowCannonSprays(this.city);
+    }
 
     // 1. Optional skippable chairlift ride up to the summit (player seated inside real chair!)
     if (this.ridingLift) {
@@ -718,7 +829,7 @@ export class SnowboardRide {
       const perpZ = -Math.sin(upYaw);
       this.x = valley.x + (summit.x - valley.x) * t + perpX * 1.65;
       this.z = valley.z + (summit.z - valley.z) * t + perpZ * 1.65;
-      const groundY = sampleLiveTerrainHeight(this.city, this.x, this.z);
+      const groundY = sampleLiveTerrainHeight(this.city, this.x, this.z) + snowVisualLiftAt(this.city, this.x, this.z, this.sprays);
       const cableClearance = 4.4 + Math.sin(t * Math.PI) * 1.85;
       // Chair grip sits at local y = +2.52, so seat sits comfortably below the cable above the snow
       this.y = groundY + cableClearance - 2.35;
@@ -762,17 +873,26 @@ export class SnowboardRide {
       if (this.crashTimer <= 0) {
         this.crashTimer = 0;
         this.trickLabel = "";
-        this.speed = Math.max(6, this.speed);
+        if (this.snowDepthCm >= 15) this.speed = Math.max(6, this.speed);
         this.showCallout("WEITER GEHT'S!");
       }
     }
 
-    // Local snow depth influences grip & snow spray!
-    this.snowDepthCm = localSnowDepthAt(this.city, this.x, this.z, this.y);
-    const snowFactor = 0.45 + 0.55 * (this.snowDepthCm / 100);
+    // Local snow depth (in meters) drives glide, carving grip, spray, and bare-ground braking!
+    const bareGroundY = sampleLiveTerrainHeight(this.city, this.x, this.z);
+    const snowMeters = this.overWater() ? 0 : localSnowDepthMeters(this.city, this.x, this.z, bareGroundY, this.sprays);
+    this.snowDepthCm = snowMeters * 100;
+    const onGoodSnow = snowMeters >= 0.15;
+    const onThinSnow = snowMeters >= 0.03 && snowMeters < 0.15;
+    const onBareGround = snowMeters < 0.03;
+    const snowFactor = onBareGround ? 0.12 : onThinSnow ? 0.48 : Math.min(1.05, 0.72 + snowMeters * 0.25);
+    if (onGoodSnow && !this.airborne) this.safe = { x: this.x, z: this.z };
+    if (this.noSnowHintCooldown > 0) this.noSnowHintCooldown = Math.max(0, this.noSnowHintCooldown - safeDt);
 
-    // 3. Grinding on Rail or Funbox
-    if (this.grinding && this.grindObs) {
+    // 3. Water, then grinding on Rail or Funbox
+    if (this.sinkTimer > 0) {
+      this.stepSinking(safeDt);
+    } else if (this.grinding && this.grindObs) {
       this.grindTime += safeDt;
       const axisX = Math.sin(this.grindObs.yaw) * this.grindDir;
       const axisZ = Math.cos(this.grindObs.yaw) * this.grindDir;
@@ -812,19 +932,32 @@ export class SnowboardRide {
       const fwdZ = Math.cos(this.yaw);
 
       if (!this.airborne) {
-        // Gravity along actual terrain slope + gentle piste flow assist toward valley
+        // Gravity along actual terrain slope + piste flow assist + real snow-dependent surface friction
         const downSlope = -(gradX * fwdX + gradZ * fwdZ);
         const valleyAlign = fwdX * Math.sin(this.route.downYaw) + fwdZ * Math.cos(this.route.downYaw);
-        const pisteAssist = Math.max(0, valleyAlign) * 4.8;
-        const gravAccel = downSlope * 28 + pisteAssist;
-        const tuckAccel = throttle > 0 ? throttle * 11.5 : 0;
+        const pisteAssist = onBareGround ? 0 : Math.max(0, valleyAlign) * (onThinSnow ? 1.8 : 4.8);
+        const gravAccel = downSlope * (onBareGround ? 7.5 : onThinSnow ? 18 : 28) + pisteAssist;
+        const tuckAccel = throttle > 0 ? throttle * (onBareGround ? 1.2 : onThinSnow ? 5.5 : 11.5) : 0;
         const brakeDecel = throttle < 0 ? Math.abs(throttle) * 19 : 0;
-        const carveDrag = Math.abs(steer) * (3.2 + (1 - snowFactor) * 2.2);
+        const carveDrag = Math.abs(steer) * (3.2 + (1 - Math.min(1, snowFactor)) * 2.6);
+        const surfaceDrag = onBareGround
+          ? 10.5 + this.speed * 1.45
+          : onThinSnow
+            ? 4.4 + this.speed * 0.36
+            : 0.14 * this.speed;
 
-        this.speed += (gravAccel + tuckAccel - brakeDecel - carveDrag - 0.14 * this.speed) * safeDt;
-        this.speed = this.crashTimer > 0 ? Math.min(this.speed, 14) : Math.max(4.5, Math.min(38, this.speed));
+        this.speed += (gravAccel + tuckAccel - brakeDecel - carveDrag - surfaceDrag) * safeDt;
+        // On snow the board starts gliding by itself, braking brings it to a stop
+        const minSpeed = onBareGround || throttle < -0.3 ? 0 : Math.min(onThinSnow ? 1.2 : 4.2, this.speed + 7 * safeDt);
         this.topSpeed = Math.max(this.topSpeed, this.speed);
         this.linkTurns(steer, safeDt);
+        this.speed = this.crashTimer > 0 ? Math.min(this.speed, 14) : Math.max(minSpeed, Math.min(onBareGround ? 14 : 38, this.speed));
+        if (onBareGround && this.speed < 0.35 && throttle <= 0.2) this.speed = 0;
+
+        if (this.noSnowHintCooldown <= 0 && (onBareGround || onThinSnow) && this.speed > 5) {
+          this.showCallout(onBareGround ? "KEIN SCHNEE – DAS BOARD BREMST" : "WENIG SCHNEE – DAS BOARD WIRD LANGSAM");
+          this.noSnowHintCooldown = 5;
+        }
 
         // Subtle lateral edge drift when carving hard
         const targetVx = fwdX * this.speed;
@@ -833,19 +966,23 @@ export class SnowboardRide {
         this.vx += (targetVx - this.vx) * grip;
         this.vz += (targetVz - this.vz) * grip;
 
-        const targetRoll = -steer * (0.48 + Math.min(0.22, this.speed * 0.008));
+        const targetRoll = this.speed < 0.5 ? 0 : -steer * (0.48 + Math.min(0.22, this.speed * 0.008));
         this.carveRoll += (targetRoll - this.carveRoll) * Math.min(1, safeDt * 10);
         // (nose and tail are laid on the snow below, after the move)
         const sideSlope = gradX * fwdZ - gradZ * fwdX;
         this.bankRoll += (Math.max(-0.4, Math.min(0.4, Math.atan(sideSlope) * 0.7)) - this.bankRoll) * Math.min(1, safeDt * 9);
 
-        // Emit crisp snow spray when carving or braking
+        // Emit white snow spray on snow, or dark dirt/grass scrape particles when grinding to a halt on bare ground!
         const sprayIntensity = Math.abs(steer) * 0.9 + (throttle < 0 ? 1.1 : 0.18);
-        if (sprayIntensity > 0.25 && this.speed > 5.5) {
-          const count = Math.min(6, Math.ceil(sprayIntensity * 3.4 * snowFactor));
+        if (onBareGround && this.speed > 1.2) {
+          this.emitSpray(2, false, true);
+        } else if (onThinSnow && sprayIntensity > 0.25 && this.speed > 3.5) {
+          this.emitSpray(2, false, Math.random() < 0.45);
+        } else if (onGoodSnow && sprayIntensity > 0.25 && this.speed > 5.5) {
+          const count = Math.min(6, Math.ceil(sprayIntensity * 3.4 * Math.min(1, snowFactor)));
           this.emitSpray(count, false);
           // Deep snow: soft plume from the loaded edge
-          const plume = Math.abs(steer) * Math.min(1, this.speed / 16) * (this.snowDepthCm / 100);
+          const plume = Math.abs(steer) * Math.min(1, this.speed / 16) * Math.min(1, snowMeters);
           if (plume > 0.2 && Math.random() < plume * 1.4) {
             const out = -Math.sign(steer) * 2.2;
             this.powder?.burst(this.x - fwdX * 0.5, this.y + 0.15, this.z - fwdZ * 0.5, this.vx * 0.35 + fwdZ * out, this.vz * 0.35 - fwdX * out, 1 + Math.round(plume), 1.3 + plume);
@@ -908,8 +1045,9 @@ export class SnowboardRide {
         }
       }
 
-      // 5. Check Funpark Obstacles (Kicker, Pipe, Rail, Funbox)
-      this.checkFunparkInteractions();
+      // 5. Water ends the ride, otherwise check Funpark Obstacles (Kicker, Pipe, Rail, Funbox)
+      if (!this.airborne && this.overWater()) this.sink();
+      else if (this.speed > 3) this.checkFunparkInteractions();
     }
 
     // 6. Animate airborne trick rotation
@@ -955,7 +1093,7 @@ export class SnowboardRide {
       tumble *= this.crashDir;
     }
     const pitch = this.slopePitch + this.trickFlipPitch;
-    if (!this.grinding && this.crashTimer <= 0) {
+    if (!this.grinding && this.crashTimer <= 0 && this.sinkTimer <= 0) {
       // Whatever the pose: neither nose, tail nor the riding edge goes into the snow
       const s0 = Math.sin(this.yaw + turned) * BOARD_HALF;
       const c0 = Math.cos(this.yaw + turned) * BOARD_HALF;
@@ -989,7 +1127,7 @@ export class SnowboardRide {
     });
 
     this.updateSpray(safeDt);
-    const press = this.airborne || this.grinding ? 0 : Math.min(1, 0.45 + Math.abs(this.carveRoll) * 0.9) * Math.min(1, this.snowDepthCm / 30);
+    const press = this.airborne || this.grinding || this.sinkTimer > 0 ? 0 : Math.min(1, 0.45 + Math.abs(this.carveRoll) * 0.9) * Math.min(1, this.snowDepthCm / 30);
     this.track?.update(this.x, this.y, this.z, press, 0.24 + Math.abs(this.carveRoll) * 0.22, this.heightAt);
     this.checkRunDone();
     this.updateCamera(safeDt);
@@ -1084,7 +1222,14 @@ export class SnowboardRide {
     }
   }
 
-  private emitSpray(count: number, spark: boolean): void {
+  private emitSpray(count: number, spark: boolean, dirt = false): void {
+    if (!spark && !dirt) {
+      // Snow is soft: see-through puffs off the loaded edge, with only a few fine flakes in between
+      const out = (this.carveRoll >= 0 ? -1 : 1) * (1.6 + this.speed * 0.06);
+      const n = Math.max(1, Math.round(count * 0.45));
+      this.powder?.burst(this.x - Math.sin(this.yaw) * 0.7, this.y + 0.1, this.z - Math.cos(this.yaw) * 0.7, this.vx * 0.42 + Math.cos(this.yaw) * out, this.vz * 0.42 - Math.sin(this.yaw) * out, n, 1.1 + Math.min(1.6, count * 0.05));
+      count = Math.ceil(count * 0.6);
+    }
     const backX = -Math.sin(this.yaw);
     const backZ = -Math.cos(this.yaw);
     const sideX = Math.cos(this.yaw);
@@ -1102,8 +1247,9 @@ export class SnowboardRide {
       p.vz = backZ * (3 + Math.random() * 4) + sideZ * sideSign * (2.5 + Math.random() * 3.5);
       p.age = 0;
       p.maxAge = spark ? 0.35 + Math.random() * 0.22 : 0.48 + Math.random() * 0.35;
-      p.scale = spark ? 0.38 : 0.55 + Math.random() * 0.45;
+      p.scale = spark ? 0.38 : dirt ? 0.22 + Math.random() * 0.26 : 0.14 + Math.random() * 0.2;
       p.spark = spark;
+      p.dirt = dirt;
       spawned += 1;
     }
   }
@@ -1126,7 +1272,7 @@ export class SnowboardRide {
         const sc = p.scale * (1 - life * 0.65);
         this.dummy.position.set(p.x, p.y, p.z);
         this.dummy.scale.setScalar(Math.max(0.02, sc));
-        this.sprayMesh.setColorAt(i, p.spark ? this.sparkColor : this.snowColor);
+        this.sprayMesh.setColorAt(i, p.spark ? this.sparkColor : p.dirt ? this.dirtColor : this.snowColor);
       }
       this.dummy.updateMatrix();
       this.sprayMesh.setMatrixAt(i, this.dummy.matrix);
@@ -1194,7 +1340,7 @@ export class SnowboardRide {
       '<div class="sb-top">',
       '  <div class="sb-stats">',
       '    <span class="sb-stat"><strong data-sb-speed>0</strong> km/h</span>',
-      '    <span class="sb-stat"><strong data-sb-snow>68</strong> cm Schnee</span>',
+      '    <span class="sb-stat">Schnee: <strong data-sb-snow>68 cm</strong></span>',
       '    <span class="sb-stat sb-score">Style <strong data-sb-score>0</strong> <em data-sb-combo></em></span>',
       '  </div>',
       '  <div class="sb-actions">',
@@ -1205,6 +1351,7 @@ export class SnowboardRide {
       '  </div>',
       '</div>',
       '<div class="sb-callout" data-sb-callout></div>',
+      '<div class="sb-nosnow" data-sb-nosnow hidden><i></i><span data-sb-nosnow-text></span><button type="button" data-sb-off>Absteigen <kbd>F</kbd></button></div>',
       '<div class="sb-controls">',
       '  <div class="sb-stick-zone" data-sb-stick>',
       '    <span class="sb-stick-lbl sb-lbl-top">SCHUSS</span>',
@@ -1236,6 +1383,10 @@ export class SnowboardRide {
       this.skipLiftBtnEl.hidden = !this.ridingLift;
       this.skipLiftBtnEl.addEventListener("click", () => this.skipLift());
     }
+    this.noSnowEl = el.querySelector("[data-sb-nosnow]");
+    this.noSnowTextEl = el.querySelector("[data-sb-nosnow-text]");
+    this.offBtnEl = el.querySelector("[data-sb-off]");
+    this.offBtnEl?.addEventListener("click", () => this.dismount());
     this.camBtnEl?.addEventListener("click", () => this.toggleCamera());
     el.querySelector("[data-sb-reset]")?.addEventListener("click", () => this.resetToSummit());
     el.querySelector("[data-sb-exit]")?.addEventListener("click", () => this.stop(true));
@@ -1296,7 +1447,20 @@ export class SnowboardRide {
 
   private updateHud(): void {
     if (this.speedValEl) this.speedValEl.textContent = String(Math.round(this.speed * 3.2));
-    if (this.snowValEl) this.snowValEl.textContent = String(Math.round(this.snowDepthCm));
+    if (this.snowValEl) {
+      const m = this.snowDepthCm / 100;
+      this.snowValEl.textContent = m < 0.03 ? "0 cm · kein Schnee!" : formatSnowDepth(m);
+      this.snowValEl.style.color = m < 0.03 ? "#ff8a7a" : m < 0.15 ? "#f5c451" : "";
+    }
+    if (this.noSnowEl) {
+      const low = !this.ridingLift && !this.airborne && !this.grinding && this.sinkTimer <= 0 && this.crashTimer <= 0 && this.snowDepthCm < 15;
+      const off = this.canDismount;
+      this.noSnowEl.hidden = !low && !off;
+      this.noSnowEl.dataset.level = !low ? "ok" : this.snowDepthCm < 3 ? "none" : "thin";
+      const text = !low ? "Du stehst" : this.snowDepthCm < 3 ? "Kein Schnee" : "Wenig Schnee";
+      if (this.noSnowTextEl && this.noSnowTextEl.textContent !== text) this.noSnowTextEl.textContent = text;
+      if (this.offBtnEl) this.offBtnEl.hidden = !off;
+    }
     if (this.scoreValEl) this.scoreValEl.textContent = String(Math.round(this.score));
     if (this.comboValEl) this.comboValEl.textContent = this.combo > 1 ? "×" + this.combo : "";
   }
