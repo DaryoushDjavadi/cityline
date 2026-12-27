@@ -34,12 +34,12 @@ export function simplifyByClustering(source: THREE.BufferGeometry, cells: number
   const box = source.boundingBox!;
   const size = box.getSize(new THREE.Vector3());
   const step = Math.max(size.x, size.y, size.z, 1e-3) / cells;
-  const clusters = new Map<string, { x: number; y: number; z: number; n: number; id: number }>();
+  const clusters = new Map<number, { x: number; y: number; z: number; n: number; id: number }>();
   const of = (i: number) => {
     const x = pos.getX(i);
     const y = pos.getY(i);
     const z = pos.getZ(i);
-    const key = `${Math.round((x - box.min.x) / step)},${Math.round((y - box.min.y) / step)},${Math.round((z - box.min.z) / step)}`;
+    const key = Math.round((x - box.min.x) / step) + 512 * (Math.round((y - box.min.y) / step) + 512 * Math.round((z - box.min.z) / step));
     let c = clusters.get(key);
     if (!c) {
       c = { x: 0, y: 0, z: 0, n: 0, id: clusters.size };
@@ -55,13 +55,15 @@ export function simplifyByClustering(source: THREE.BufferGeometry, cells: number
   const at = (k: number): number => (index ? index.getX(k) : k);
   const triangles: { a: number; c: ReturnType<typeof of>[] }[] = [];
   for (let k = 0; k + 2 < corners; k += 3) triangles.push({ a: at(k), c: [of(at(k)), of(at(k + 1)), of(at(k + 2))] });
-  const seen = new Set<string>();
+  const seen = new Set<number>();
   const outPos: number[] = [];
   const outCol: number[] = [];
   for (const t of triangles) {
     const [a, b, c] = t.c as [ReturnType<typeof of>, ReturnType<typeof of>, ReturnType<typeof of>];
     if (a === b || b === c || a === c) continue;
-    const key = [a.id, b.id, c.id].sort((m, n) => m - n).join();
+    const low = Math.min(a.id, b.id, c.id);
+    const high = Math.max(a.id, b.id, c.id);
+    const key = (low * 131_072 + (a.id + b.id + c.id - low - high)) * 131_072 + high;
     if (seen.has(key)) continue;
     seen.add(key);
     for (const q of [a, b, c]) {
@@ -74,6 +76,28 @@ export function simplifyByClustering(source: THREE.BufferGeometry, cells: number
   if (col) out.setAttribute("color", new THREE.Float32BufferAttribute(outCol, 3));
   out.computeVertexNormals();
   return out;
+}
+
+/** Simplified models are kept as long as their original: guests on lifts and pistes share their shapes across rebuilds. */
+const coarseShapes = new WeakMap<THREE.BufferGeometry, Map<number, THREE.BufferGeometry>>();
+function coarseOf(source: THREE.BufferGeometry, cells: number): THREE.BufferGeometry {
+  let known = coarseShapes.get(source);
+  if (!known) {
+    const shapes = new Map<number, THREE.BufferGeometry>();
+    coarseShapes.set(source, (known = shapes));
+    source.addEventListener("dispose", () => {
+      for (const shape of shapes.values()) shape.dispose();
+      shapes.clear();
+    });
+  }
+  let coarse = known.get(cells);
+  if (!coarse) {
+    coarse = simplifyByClustering(source, cells);
+    // A model that is simple already, or falls apart, keeps its shape
+    if (triangleCount(coarse) < 12 || triangleCount(coarse) > triangleCount(source) * 0.75) coarse = source.clone();
+    known.set(cells, coarse);
+  }
+  return coarse;
 }
 
 const triangleCount = (g: THREE.BufferGeometry): number => (g.getIndex()?.count ?? g.getAttribute("position")?.count ?? 0) / 3;
@@ -90,7 +114,8 @@ class LodMesh {
 
   constructor(
     private readonly scene: THREE.Object3D,
-    private readonly source: THREE.InstancedMesh,
+    readonly source: THREE.InstancedMesh,
+    private readonly finer = 1,
   ) {
     source.layers.mask = NO_LAYER;
   }
@@ -99,15 +124,10 @@ class LodMesh {
     const { source } = this;
     if (this.geometry !== source.geometry || this.cells !== cells) {
       this.cells = cells;
-      this.far?.geometry.dispose();
       this.dropMeshes();
       this.geometry = source.geometry;
-      const full = triangleCount(source.geometry);
-      let coarse = simplifyByClustering(source.geometry, cells);
-      // A model that is simple already, or falls apart, keeps its shape
-      if (triangleCount(coarse) < 12 || triangleCount(coarse) > full * 0.75) coarse = source.geometry.clone();
       this.near = this.make(source.geometry);
-      this.far = this.make(coarse);
+      this.far = this.make(this.finer ? coarseOf(source.geometry, cells * this.finer) : source.geometry);
     }
     const need = Math.max(16, source.count);
     for (const mesh of [this.near!, this.far!]) {
@@ -165,7 +185,8 @@ class LodMesh {
 
   update(planes: Float32Array, eye: THREE.Vector3, pxPerUnit: number, settings: NatureLodSettings, margin: number, moved: boolean): void {
     const { source } = this;
-    const shown = source.visible && source.count > 0;
+    let shown = source.count > 0;
+    for (let o: THREE.Object3D | null = source; o && shown; o = o.parent) shown = o.visible;
     if (!shown) {
       if (this.near) this.near.visible = false;
       if (this.far) this.far.visible = false;
@@ -194,7 +215,7 @@ class LodMesh {
       if (!inside) continue;
       const px = (r * pxPerUnit) / Math.max(1, Math.hypot(x - eye.x, y - eye.y, z - eye.z) - r);
       if (px < settings.minPx) continue;
-      const close = px >= settings.fullPx;
+      const close = !this.finer || px >= settings.fullPx;
       const to = close ? near : far;
       const slot = close ? n++ : f++;
       const matrix = to.instanceMatrix.array;
@@ -218,7 +239,6 @@ class LodMesh {
   }
 
   dispose(): void {
-    this.far?.geometry.dispose();
     this.dropMeshes();
   }
 }
@@ -235,8 +255,21 @@ export class NatureLod {
 
   constructor(private readonly scene: THREE.Object3D) {}
 
-  add(source: THREE.InstancedMesh): void {
-    this.items.push(new LodMesh(this.scene, source));
+  /** `finer`: how much finer than usual the far model is. 0 = always the full model, only left out when out of view. */
+  add(source: THREE.InstancedMesh, finer = 1): void {
+    this.items.push(new LodMesh(this.scene, source, finer));
+  }
+
+  /** Take over exactly these meshes: new ones join, ones that are gone leave. For layers that rebuild their guests. */
+  track(sources: readonly THREE.InstancedMesh[]): void {
+    if (sources.length === this.items.length && sources.every((source, i) => this.items[i]!.source === source)) return;
+    const known = new Map(this.items.map((item) => [item.source, item]));
+    this.items.length = 0;
+    for (const source of sources) {
+      this.items.push(known.get(source) ?? new LodMesh(this.scene, source));
+      known.delete(source);
+    }
+    for (const item of known.values()) item.dispose();
   }
 
   /** `height`: drawing height in pixels. `margin`: extra metres around the view, for shadows falling into it. */

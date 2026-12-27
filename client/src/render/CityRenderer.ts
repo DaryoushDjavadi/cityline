@@ -600,6 +600,9 @@ export class CityRenderer {
   private readonly roofs: THREE.InstancedMesh;
   private readonly treeMeshes = new Map<string, THREE.InstancedMesh>();
   private natureLod: NatureLod | null = null;
+  /** People on lifts, runs and jetskis: about 15,000 triangles each up close, a tenth of that from afar. */
+  private guestLod: NatureLod | null = null;
+  private readonly guests: THREE.InstancedMesh[] = [];
   /** x: fully hidden below this view depth, y: fully visible above (0 = off). */
   private readonly treeFade = { value: new THREE.Vector2(0, 0) };
   private readonly focus = new THREE.Vector3();
@@ -1314,6 +1317,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       this.scene.add(instances);
     }
     this.natureLod = new NatureLod(this.scene);
+    this.guestLod = new NatureLod(this.scene);
     for (const mesh of [...this.treeMeshes.values(), ...this.rockMeshes.values(), this.beachStones, this.wildBushes, this.wildFlowers]) this.natureLod.add(mesh);
     this.rebuildComposer();
     this.applyShadowFlags();
@@ -3281,6 +3285,13 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.faceSmileys(camera);
     const low = this.quality.level === "low";
     this.natureLod?.update(camera, this.renderer.domElement.height, { fullPx: low ? 34 : 26, minPx: low ? 1.3 : 0.7, cells: low ? 4 : 5 }, this.quality.shadows ? 24 : 2);
+    if (this.guestLod) {
+      this.guests.length = 0;
+      this.skiResort.guests(this.guests);
+      this.jetskis.guests(this.guests);
+      this.guestLod.track(this.guests);
+      this.guestLod.update(camera, this.renderer.domElement.height, { fullPx: low ? 60 : 48, minPx: 0.8, cells: low ? 26 : 32 }, this.quality.shadows ? 6 : 1);
+    }
     const near = camera.position.distanceTo(this.focus);
     if (near < 130) this.treeFade.value.set(near * 0.42, near * 0.68);
     else this.treeFade.value.set(0, 0);

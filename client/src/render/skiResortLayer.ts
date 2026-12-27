@@ -522,6 +522,11 @@ export class SkiResortLayer {
     }
   }
 
+  /** Guests on lifts and runs, for drawing them simpler when they are far away. */
+  guests(into: THREE.InstancedMesh[]): void {
+    into.push(...this.riderMeshes, ...this.piste.guests);
+  }
+
   private moveLifts(dt: number): void {
     const spot = this.chairSpot;
     const dummy = this.dummy;

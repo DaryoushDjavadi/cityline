@@ -6,7 +6,7 @@ import { houseHappiness } from "./people.ts";
 import { collectRetailCells, isRetailService, totalRetailIncome } from "./politics.ts";
 import { decayMarket, harborYield, hasActiveTierpark, hubIncome, isHub, logisticsPartner, settleShipments } from "./trade.ts";
 import { claimGoals } from "./goals.ts";
-import { applyBoost, cloneProgress, MONEY_CAP, stepProgress } from "./progress.ts";
+import { applyBoost, MONEY_CAP, stepProgress } from "./progress.ts";
 import { cellBudget, isLink, isRoad } from "./city.ts";
 import { farmStatus } from "./farm.ts";
 import { MINE_FURNACE, ORE_PER_WORKER, ORE_STOCK_MAX, STEEL_STOCK_MAX, mineMaterialIncomeMult, mineMaterialShare, mineMaterials, mineStatus, mineVeinBonusMult, mineVeinCount } from "./mine.ts";
@@ -69,6 +69,10 @@ export function computeStats(city: CityState): CityStats {
   for (let index = 0; index < count; index += 1) {
     if (city.services[index] === ServiceKind.Power) powerCapacity += Math.round(POWER_CAPACITY * (cellBudget(city, index) / 100));
     if (city.services[index] === ServiceKind.Water) waterCapacity += Math.round(WATER_CAPACITY * (cellBudget(city, index) / 100));
+    if (city.services[index] === ServiceKind.SnowCannon && isSnowCannonActive(city, index)) {
+      powerUsed += 2;
+      waterUsed += 2;
+    }
     const level = city.levels[index];
     if (level <= 0) continue;
     const zone = city.zones[index];
@@ -76,10 +80,6 @@ export function computeStats(city: CityState): CityStats {
     const use = utilityUse(zone, level);
     if ((city.utility[index] & POWER_BIT) !== 0) powerUsed += use;
     if ((city.utility[index] & WATER_BIT) !== 0) waterUsed += use;
-    if (city.services[index] === ServiceKind.SnowCannon && isSnowCannonActive(city, index)) {
-      powerUsed += 2;
-      waterUsed += 2;
-    }
   }
   for (let index = 0; index < city.posts.length; index += 1) {
     const workplace = city.posts[index] - 1;
@@ -129,10 +129,23 @@ export function buildMeta(city: CityState): SimMeta {
     ...(city.gen ? { gen: { ...city.gen } } : {}),
     tradeHeat: city.tradeHeat ?? 0,
     shipments: (city.shipments ?? []).map((entry) => ({ ...entry })),
-    ...(city.progress ? { progress: cloneProgress(city.progress) } : {}),
+    ...(city.progress ? { progress: plainCopy(city.progress) } : {}),
     ...(city.terrainDeltas ? { terrainDeltas: cloneTerrainDeltas(city.terrainDeltas) } : {}),
     snowDepth: citySnowDepth(city),
   };
+}
+
+/** Copy of our own running state. Checking foreign data (cloneProgress) is the job of whoever receives it. */
+function plainCopy<T>(value: T): T {
+  if (typeof value !== "object" || value === null) return value;
+  if (Array.isArray(value)) {
+    const list: unknown[] = new Array(value.length);
+    for (let i = 0; i < value.length; i += 1) list[i] = plainCopy(value[i]);
+    return list as T;
+  }
+  const out: Record<string, unknown> = {};
+  for (const key of Object.keys(value)) out[key] = plainCopy((value as Record<string, unknown>)[key]);
+  return out as T;
 }
 
 /** What the last calculation was based on, per city. */
@@ -507,7 +520,8 @@ export function mineOreYield(city: CityState, index: number, workers: number): n
 function oreProductionFromStaff(city: CityState, staff: Uint16Array): number {
   let total = 0;
   for (let index = 0; index < city.levels.length; index += 1) {
-    total += mineOreYield(city, index, staff[index] ?? 0);
+    const workers = staff[index]!;
+    if (workers !== 0) total += mineOreYield(city, index, workers);
   }
   return total;
 }
@@ -523,8 +537,11 @@ export function foodProduction(city: CityState): number {
 function foodProductionFromStaff(city: CityState, staff: Uint16Array): number {
   let total = 0;
   for (let index = 0; index < city.levels.length; index += 1) {
-    total += farmYield(city, index, staff[index] ?? 0);
-    total += harborYield(city, index, staff[index] ?? 0);
+    // Nobody works on most cells: no staff, no yield
+    const workers = staff[index]!;
+    if (workers === 0) continue;
+    total += farmYield(city, index, workers);
+    total += harborYield(city, index, workers);
   }
   total += greenhouseFoodProduction(city);
   return total;
@@ -599,7 +616,8 @@ export function lumberWoodYield(city: CityState, index: number, workers: number)
 function woodProductionFromStaff(city: CityState, staff: Uint16Array): number {
   let total = 0;
   for (let index = 0; index < city.levels.length; index += 1) {
-    total += lumberWoodYield(city, index, staff[index] ?? 0);
+    // Sawmills yield a little without staff too
+    if (city.zones[index] === Zone.Lumber) total += lumberWoodYield(city, index, staff[index]!);
   }
   return total;
 }

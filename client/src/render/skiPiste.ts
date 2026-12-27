@@ -95,6 +95,10 @@ export class PisteLayer {
     this.group.add(this.ground);
   }
 
+  get guests(): readonly THREE.InstancedMesh[] {
+    return this.riderMeshes;
+  }
+
   /** Measure and lay out all runs anew. */
   build(city: CityState, routes: readonly SkiRunRoute[], sprays: readonly SnowCannonSpray[]): void {
     this.clear();
