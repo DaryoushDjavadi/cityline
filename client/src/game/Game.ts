@@ -46,7 +46,7 @@ import { emptyWakeSeats, takeWakeSeat, wakeRoleOf, type WakeBoatPose, type WakeP
 import { WakeboardRide, type WakeCrew, type WakeboardTrickKind } from "../walk/wakeboardRide.ts";
 import { CanvasSize } from "../render/canvasSize.ts";
 import { SurfRide, surfStars } from "../walk/surfRide.ts";
-import { SnowboardRide, type SnowboardTrickKind } from "../walk/snowboardRide.ts";
+import { SnowboardRide, type SnowboardTrickKind, type SkiTreat } from "../walk/snowboardRide.ts";
 import {
   withStillTerrain, pickCityTerrainRay, sampleLiveTerrainHeight, worldToTileFloat, type TerrainBrushMode, type TerrainMaterialId } from "../../../shared/src/index.ts";
 import type { AmbientBalloonInfo } from "../render/ambient.ts";
@@ -101,6 +101,7 @@ import {
   oceanMask,
   citySnowDepth,
   isSkiEntryService,
+  liftOfSummit,
   formatSnowDepth,
   isSnowCannonActive,
   cellsWith,
@@ -136,7 +137,7 @@ import {
   loadCityAuth,
   markCoopJoined,
   rememberCityPush,
-  showCloudCode,
+  type OpenProfile,
   wasCoopJoined,
   listAllCityIds,
   createShowTown,
@@ -600,8 +601,8 @@ export class Game {
     onCreateProfile: (name, avatar) => this.makeProfile(name, avatar),
     onUpdateProfileAvatar: (avatar) => this.updateCurrentProfileAvatar(avatar),
     onDeleteProfile: (id) => this.removeProfile(id),
-    onFetchProfile: (code) => this.fetchProfile(code),
-    cloudCode: (id) => showCloudCode(this.cloud.code(id)),
+    onOpenProfile: (key) => this.openProfile(key),
+    isOwnProfile: (id) => this.cloud.isOwn(id),
     onSwitchProfile: () => this.showProfilePicker(),
     onJoinCode: (code) => this.joinByCode(code),
     onOpenLobby: () => this.openLobby(),
@@ -674,6 +675,10 @@ export class Game {
     onEnterMine: (mineCell) => this.enterMine(mineCell),
     onStartWakeboarding: (harborCell, role) => this.startWakeboarding(harborCell, role),
     onStartSurfing: (harborCell) => this.startSurfing(harborCell),
+    onSkiTreat: (id) => {
+      this.skiTreat = id;
+      playSfx("click");
+    },
     onStartSnowboarding: (cell, rideLift) => this.startSnowboarding(cell, rideLift),
     onSnowCannonMode: (mode: SnowCannonMode) => {
       if (this.selected < 0) return;
@@ -867,14 +872,22 @@ export class Game {
   /** Uploads run one after another so each one carries the rev the previous one returned. */
   private pushQueue: Promise<unknown> = Promise.resolve();
   private cloudStatus: CloudStatus = "busy";
+  /** On foot: what stands right in front. */
+  private offer: { cell: number; act: "up" | "down" | "open" } | null = null;
+  private offerWait = 0;
+  /** From the ski bar, for the next runs. */
+  private skiTreat: SkiTreat | null = null;
+  private readonly sharedCities = new Set<string>();
   /** The profile and its cities on the server, so they are there on every device. */
   private readonly cloud = new CloudProfile(localStorage, {
     changed: () => this.cloudChanged(),
-    status: (status) => {
+    status: (status, profileId) => {
+      if (profileId !== this.profileId) return;
       this.cloudStatus = status;
       this.paintCloud();
     },
     inUse: () => (this.playing ? this.activeCityId : null),
+    shared: (id) => this.lastRoomCodes.includes(id),
     post: (path, body) => fetch(apiUrl(path), {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -1141,6 +1154,7 @@ export class Game {
       escape: () => this.walkEscape(),
       onCallPitbike: () => this.startCityPitbike(),
       onCallExcavator: () => this.startCityExcavator(),
+      onOffer: () => this.takeOffer(),
       ended: () => {
         this.view.setWalking(false);
         this.camera.endWalk();
@@ -1367,7 +1381,8 @@ export class Game {
     this.paintVignette();
     this.hud.setRoomName(suggestCityName(this.knownCodes()));
     this.bootProfiles();
-    this.fetchProfileFromLink();
+    // Everything on this device becomes visible for everybody, not only the profile that is picked
+    window.setTimeout(() => void this.shareAll(), 4000);
     if (loadDemoBuddyPref()) this.setDemoBuddy(true);
     this.setTool("inspect");
     this.canvas.tabIndex = 0;
@@ -2324,6 +2339,7 @@ export class Game {
       this.pitbikeRide.update(dt);
     } else {
       this.walk.update(dt);
+      if (this.walk.active) this.lookForOffer(dt);
     }
     // Leute und Autos sollen merken, wer da unterwegs ist
     this.view.setTraveller(
@@ -2645,6 +2661,7 @@ export class Game {
       playerId: this.playerId ?? "local",
       playerName: profile?.name ?? "Spieler",
       rideLift,
+      treat: this.skiTreat,
       onPose: (pose) => {
         if (this.socket && this.socket.connected) {
           this.socket.emit("snowboard", pose);
@@ -2890,9 +2907,55 @@ export class Game {
     return false;
   }
 
+  /** On foot at the ski resort: the nearest lift, hut or rental within a few steps gets its own button. */
+  private lookForOffer(dt: number): void {
+    this.offerWait -= dt;
+    if (this.offerWait > 0) return;
+    this.offerWait = 0.25;
+    const { x, z } = this.walk;
+    const here = worldToCell(this.city, x, z);
+    let best = -1;
+    let bestD = CELL_SIZE * 1.5;
+    let top = false;
+    if (here && !this.city.progress?.off) {
+      for (let cy = here.y - 2; cy <= here.y + 2; cy += 1) {
+        for (let cx = here.x - 2; cx <= here.x + 2; cx += 1) {
+          if (!inBounds(this.city, cx, cy)) continue;
+          const index = cellIndex(this.city, cx, cy);
+          const summit = liftOfSummit(this.city, index);
+          if (summit < 0 && !isSkiEntryService(this.city.services[index] ?? 0)) continue;
+          const at = cellToWorld(this.city, cx, cy);
+          const d = Math.hypot(at.x - x, at.z - z);
+          if (d >= bestD) continue;
+          bestD = d;
+          best = summit >= 0 ? summit : index;
+          top = summit >= 0;
+        }
+      }
+    }
+    const kind = best >= 0 ? this.city.services[best] : ServiceKind.None;
+    this.offer = best < 0 ? null : { cell: best, act: top ? "down" : kind === ServiceKind.SkiLift ? "up" : "open" };
+    this.walk.offer(!this.offer ? null
+      : top ? "Mit dem Board abfahren"
+        : kind === ServiceKind.SkiLift ? "Mit dem Lift hochfahren"
+          : kind === ServiceKind.SkiLodge ? "In die Skibar" : "Zum Verleih");
+  }
+
+  private takeOffer(): void {
+    const offer = this.offer;
+    if (!offer) return;
+    playSfx("click");
+    if (offer.act !== "open") {
+      this.startSnowboarding(offer.cell, offer.act === "up");
+      return;
+    }
+    this.showCell(cellCoords(this.city, offer.cell));
+    this.walk.releaseLock();
+  }
+
   /** First-person click: Lupe opens the cell; a build tool places one field under the crosshair/tap. */
   private walkAct(clientX: number, clientY: number): boolean {
-    const cell = this.pickAt(clientX, clientY);
+    const cell = this.pick({ clientX, clientY });
     if (!cell) {
       if (this.tool === "fill") this.flash("Das offene Meer hat keine Felder. Aufschütten geht auf den blauen Feldern an der Küste.");
       return false;
@@ -2910,24 +2973,6 @@ export class Game {
     this.updateStroke(cell);
     this.commit();
     return false;
-  }
-
-  /** Screen → ground cell (same rules as pointer pick, without a PointerEvent). */
-  private pickAt(clientX: number, clientY: number): { x: number; y: number } | null {
-    const rect = this.canvas.getBoundingClientRect();
-    this.pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
-    this.pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
-    this.raycaster.setFromCamera(this.pointer, this.camera.camera);
-    const point = this.raycaster.ray.intersectPlane(this.ground, this.hit);
-    if (!point) return null;
-    if (this.tool === "fill") return this.fillTarget(point.x, point.z);
-    const cell = worldToCell(this.city, point.x, point.z);
-    if (!cell) return null;
-    if (this.tool === "harbor") {
-      const snapped = resolveHarborCell(this.city, cellIndex(this.city, cell.x, cell.y));
-      return cellCoords(this.city, snapped);
-    }
-    return cell;
   }
 
   private resize(): void {
@@ -6056,7 +6101,7 @@ export class Game {
   private async startShowTown(townId: string): Promise<void> {
     const town = showTown(townId);
     if (!town) return;
-    const key = `cityline.schau.${this.profileId ?? "gast"}.${town.id}`;
+    const key = `cityline.schau2.${this.profileId ?? "gast"}.${town.id}`;
     const own = localStorage.getItem(key);
     if (own && loadCitySlot(own, localStorage)) {
       await this.openCoopCity(own);
@@ -6627,7 +6672,7 @@ export class Game {
   }
 
   private paintCloud(): void {
-    if (this.profileId) this.hud.setCloud(showCloudCode(this.cloud.code(this.profileId)), this.cloudStatus);
+    if (this.profileId) this.hud.setCloud(this.cloudStatus);
   }
 
   /** New look, name or cities came from another device. */
@@ -6640,26 +6685,18 @@ export class Game {
     void this.refreshLobby();
   }
 
-  private async fetchProfile(code: string): Promise<string | null> {
-    const found = await this.cloud.adopt(code);
+  private async openProfile(key: string): Promise<string | null> {
+    const found = await this.cloud.adopt(key);
     if (typeof found === "string") {
       return {
-        bad_code: "Der Code hat zwölf Zeichen, zum Beispiel ABCD-EFGH-JKMN. Schau ihn dir noch einmal an.",
-        missing: "Zu diesem Code gibt es kein Profil. Prüf ihn auf deinem anderen Gerät.",
-        full: "Auf diesem Gerät sind schon 8 Profile. Entferne zuerst eins davon.",
+        bad_code: "Dieses Profil gibt es nicht mehr.",
+        missing: "Dieses Profil gibt es nicht mehr.",
+        full: "Auf diesem Gerät sind schon zu viele Profile. Entferne zuerst eins davon.",
         offline: "Der Server antwortet gerade nicht. Versuch es gleich noch einmal.",
       }[found];
     }
     this.pickProfile(found.id);
     return null;
-  }
-
-  /** Link from another device: #profil=CODE. The code leaves the address bar right away. */
-  private fetchProfileFromLink(): void {
-    const code = /^#profil=([\w-]+)$/.exec(location.hash)?.[1];
-    if (!code) return;
-    history.replaceState(null, "", location.pathname + location.search);
-    void this.fetchProfile(code).then((problem) => this.flash(problem ?? "Willkommen zurück! Deine Städte sind da."));
   }
 
   private bootProfiles(): void {
@@ -6687,6 +6724,38 @@ export class Game {
     this.hud.setProfiles(profiles, this.profileId);
     this.hud.setProfileError("");
     this.hud.setLobbyBackVisible(this.playing);
+    void this.loadOpenProfiles();
+  }
+
+  private async loadOpenProfiles(): Promise<void> {
+    try {
+      const response = await fetch(apiUrl("/api/profiles"), { cache: "no-store" });
+      const list = (await response.json()) as OpenProfile[];
+      if (response.ok && Array.isArray(list)) this.hud.setProfiles(listProfiles(localStorage), this.profileId, list);
+    } catch {
+      /* offline: the profiles on this device are there anyway */
+    }
+  }
+
+  private async shareAll(): Promise<void> {
+    for (const profile of listProfiles(localStorage)) {
+      if (this.playing) return;
+      await this.cloud.sync(profile.id);
+    }
+    if (!this.profileId && !this.playing) await this.loadOpenProfiles();
+  }
+
+  /** Cities that exist only on this device go to the server, where everybody sees them. Each is offered once. */
+  private async shareCities(): Promise<void> {
+    for (const profile of listProfiles(localStorage)) {
+      for (const slot of listCitySlots(localStorage, profile.id)) {
+        if (this.playing) return;
+        if (this.lastRoomCodes.includes(slot.id) || this.sharedCities.has(slot.id) || !this.mayAutoPush(slot.id)) continue;
+        this.sharedCities.add(slot.id);
+        const save = loadCitySlot(slot.id, localStorage);
+        if (save) await this.pushCityToServer(save);
+      }
+    }
   }
 
   private pickProfile(id: string): void {
@@ -6705,7 +6774,7 @@ export class Game {
     if (!profile) {
       const reason = !name.trim()
         ? "Bitte einen Namen eingeben."
-        : "Mehr Profile passen auf diesem Gerät nicht (höchstens 8).";
+        : "Mehr Profile passen auf diesem Gerät nicht.";
       this.hud.setProfileError(reason);
       return;
     }
@@ -6715,6 +6784,7 @@ export class Game {
   }
 
   private removeProfile(id: string): void {
+    void this.cloud.hide(id);
     const result = deleteProfile(localStorage, id);
     if (!result.deleted) return;
     if (this.profileId === id || result.wasActive) {
@@ -7087,6 +7157,7 @@ export class Game {
       remote = rooms;
       online = Array.isArray(players) ? players : [];
       this.lastRoomCodes = rooms.map((entry) => entry.code);
+      void this.shareCities();
       this.lastRooms = rooms.map((entry) => ({ code: entry.code, players: entry.players }));
       if (isDevServer) {
         const localHost = host.urls.length > 0 ? host.urls.join(", ") : `http://${location.host}`;
@@ -7274,6 +7345,8 @@ export class Game {
 
   private showCell(cell: { x: number; y: number }): void {
     let index = cellIndex(this.city, cell.x, cell.y);
+    const liftBelow = liftOfSummit(this.city, index);
+    if (liftBelow >= 0) index = liftBelow;
     // Any cell of the 3×2 Airport opens its Airport inspector (trade & flight).
     const airAnchor = airportAnchorOf(this.city, index);
     if (airAnchor >= 0) index = airAnchor;
@@ -7327,7 +7400,7 @@ export class Game {
     if (isSkiEntryService(this.city.services[index] ?? 0)) {
       const sk = this.city.services[index]!;
       const snowCm = Math.round(citySnowDepth(this.city));
-      const title = sk === ServiceKind.SkiLift ? "Sessellift" : sk === ServiceKind.SkiLodge ? "Berghütte" : "Equipment-Verleih";
+      const title = sk === ServiceKind.SkiLift ? "Sessellift" : sk === ServiceKind.SkiLodge ? "Berghütte mit Skibar" : "Equipment-Verleih";
       this.hud.showInspect({
         kind: "field",
         kicker: "Skigebiet & Wintertourismus",
@@ -7338,7 +7411,7 @@ export class Game {
         ],
         families: [],
         hires: [],
-        skiResort: { cell: index, snowDepthCm: snowCm, system: this.snowSystem() },
+        skiResort: { cell: index, snowDepthCm: snowCm, system: this.snowSystem(), ...(sk === ServiceKind.SkiLodge ? { bar: { treat: this.skiTreat } } : {}) },
         note: service?.blurb ?? null,
         budget: null,
         gift: null,

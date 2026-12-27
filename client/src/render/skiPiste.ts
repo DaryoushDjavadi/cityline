@@ -4,11 +4,11 @@
  */
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { localSnowDepthMeters, sampleLiveTerrainHeight, snowVisualLiftAt, type CityState, type SkiRunRoute, type SnowCannonSpray } from "../../../shared/src/index.ts";
+import { localSnowDepthMeters, sampleLiveTerrainHeight, pisteAcross, pisteDownYaw, pistePoint, snowVisualLiftAt, type CityState, type SkiRunRoute, type SnowCannonSpray } from "../../../shared/src/index.ts";
 import { box, compose, signText, type Part } from "./models.ts";
 import { STYLE } from "./modelStyle.ts";
 import { cellTaken } from "./skiLiftModels.ts";
-import { PISTE_HALF, PISTE_OFFSET } from "./skiShapes.ts";
+import { PISTE_HALF } from "./skiShapes.ts";
 
 const STEP = 2.5;
 const COLS = 9;
@@ -142,10 +142,11 @@ export class PisteLayer {
     for (let r = 0; r < rows; r += 1) {
       const along = r * STEP;
       let clear = true;
+      const middle = pisteAcross(route, along);
       for (let c = 0; c < COLS; c += 1) {
         const across = (c / (COLS - 1) - 0.5) * 2 * PISTE_HALF;
-        const x = route.valley.x + run.dirX * along + run.perpX * (PISTE_OFFSET + across);
-        const z = route.valley.z + run.dirZ * along + run.perpZ * (PISTE_OFFSET + across);
+        const x = route.valley.x + run.dirX * along + run.perpX * (middle + across);
+        const z = route.valley.z + run.dirZ * along + run.perpZ * (middle + across);
         const ground = sampleLiveTerrainHeight(city, x, z);
         const taken = cellTaken(city, x, z);
         const depth = taken ? 0 : localSnowDepthMeters(city, x, z, ground, sprays);
@@ -207,10 +208,9 @@ export class PisteLayer {
       for (let i = 0; i < 10; i += 1) parts.push({ shape: "cone", x: -5.4 + i * 1.2, y: 3.02, z: 0, sx: 0.3, sy: 0.55, sz: 0.3, color: i % 2 ? STYLE.yellow : color, rx: Math.PI });
       const word = start ? "START" : "ZIEL";
       parts.push(...signText(word, 0, 4.53, 0.12, 0.17, color), ...signText(word, 0, 4.53, 0.12, 0.17, color).map((p) => ({ ...p, x: -p.x, z: -p.z, ry: Math.PI })));
-      const x = run.route.valley.x + run.dirX * along + run.perpX * PISTE_OFFSET;
-      const z = run.route.valley.z + run.dirZ * along + run.perpZ * PISTE_OFFSET;
+      const { x, z } = pistePoint(run.route, along);
       if (cellTaken(city, x, z)) continue;
-      pieces.push(compose(parts).applyMatrix4(at.compose(new THREE.Vector3(x, y, z), turn.setFromAxisAngle(up, run.route.downYaw), new THREE.Vector3(1, 1, 1))));
+      pieces.push(compose(parts).applyMatrix4(at.compose(new THREE.Vector3(x, y, z), turn.setFromAxisAngle(up, pisteDownYaw(run.route, along)), new THREE.Vector3(1, 1, 1))));
     }
     if (pieces.length === 0) return;
     const mesh = new THREE.Mesh(mergeGeometries(pieces), this.solid);
@@ -243,12 +243,14 @@ export class PisteLayer {
         const along = run.to - rider.at;
         const angle = (rider.at / rider.wave) * Math.PI * 2;
         const across = rider.shift + Math.sin(angle) * rider.swing;
-        const drift = (Math.cos(angle) * rider.swing * Math.PI * 2) / rider.wave;
+        const middle = pisteAcross(run.route, along);
+        const swing = (Math.cos(angle) * rider.swing * Math.PI * 2) / rider.wave;
+        const drift = swing + pisteAcross(run.route, along - 1) - middle;
         const y = this.height(run, along, across);
-        const ahead = this.height(run, along - 1.6, across + drift * 1.6);
+        const ahead = this.height(run, along - 1.6, across + swing * 1.6);
         o.position.set(
-          run.route.valley.x + run.dirX * along + run.perpX * (PISTE_OFFSET + across), y + 0.08,
-          run.route.valley.z + run.dirZ * along + run.perpZ * (PISTE_OFFSET + across),
+          run.route.valley.x + run.dirX * along + run.perpX * (middle + across), y + 0.08,
+          run.route.valley.z + run.dirZ * along + run.perpZ * (middle + across),
         );
         o.rotation.set(Math.atan2(y - ahead, 1.6 * Math.hypot(1, drift)), Math.atan2(-run.dirX + run.perpX * drift, -run.dirZ + run.perpZ * drift), Math.sin(angle) * -0.34, "YXZ");
         // They push off at the start gate and leave the run behind the finish
@@ -266,10 +268,11 @@ export class PisteLayer {
       if (this.groomerAt > run.to - 9) this.groomerWay = -1;
       if (this.groomerAt < run.from + 9) this.groomerWay = 1;
       const across = LANE * 1.5;
+      const middle = pisteAcross(run.route, this.groomerAt);
       const y = this.height(run, this.groomerAt, across);
       const ahead = this.height(run, this.groomerAt + this.groomerWay * 3, across);
-      this.groomer.position.set(run.route.valley.x + run.dirX * this.groomerAt + run.perpX * (PISTE_OFFSET + across), y + 0.05, run.route.valley.z + run.dirZ * this.groomerAt + run.perpZ * (PISTE_OFFSET + across));
-      const goal = this.groomerWay > 0 ? run.route.upYaw : run.route.downYaw;
+      this.groomer.position.set(run.route.valley.x + run.dirX * this.groomerAt + run.perpX * (middle + across), y + 0.05, run.route.valley.z + run.dirZ * this.groomerAt + run.perpZ * (middle + across));
+      const goal = pisteDownYaw(run.route, this.groomerAt) + (this.groomerWay > 0 ? Math.PI : 0);
       const off = Math.atan2(Math.sin(goal - this.groomer.rotation.y), Math.cos(goal - this.groomer.rotation.y));
       this.groomer.rotation.y += off * Math.min(1, dt * 1.6);
       this.groomer.rotation.x = Math.atan2(y - ahead, 3) * Math.cos(off);

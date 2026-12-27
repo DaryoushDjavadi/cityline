@@ -1,7 +1,7 @@
 /** Snow the rider really feels: natural kickers along the run, board contact with the slope, and the track left behind. */
 import * as THREE from "three";
 import { KICKER } from "../render/skiShapes.ts";
-import { CELL_SIZE, ServiceKind, activeSnowCannonSprays, localSnowDepthMeters, sampleLiveTerrainHeight, type CityState, type FunparkObstacle, type SkiRunRoute } from "../../../shared/src/index.ts";
+import { CELL_SIZE, ServiceKind, activeSnowCannonSprays, pisteDownYaw, pistePoint, localSnowDepthMeters, sampleLiveTerrainHeight, type CityState, type FunparkObstacle, type SkiRunRoute } from "../../../shared/src/index.ts";
 
 export interface SnowJump {
   x: number;
@@ -13,26 +13,27 @@ export interface SnowJump {
   height: number;
 }
 
-const JUMP_PLAN = [
-  { at: 0.17, side: 3.4, height: 1.25 },
-  { at: 0.33, side: -4.2, height: 1.7 },
-  { at: 0.5, side: 2.4, height: 1.45 },
-  { at: 0.66, side: -3.2, height: 2.1 },
-  { at: 0.82, side: 3.6, height: 1.5 },
+const JUMP_SIZES = [
+  { side: 3.4, height: 1.25 },
+  { side: -4.2, height: 1.7 },
+  { side: 2.4, height: 1.45 },
+  { side: -3.2, height: 2.1 },
+  { side: 3.6, height: 1.5 },
 ] as const;
+const JUMP_GAP = 46;
+const GATE_GAP = 46;
+/** Half the way between the two poles of a gate. */
+const GATE_HALF = 3.6;
 
 /** Kickers shovelled next to the marked run. Same place for everybody on the same mountain. */
 export function planSnowJumps(city: CityState, route: SkiRunRoute, obstacles: readonly FunparkObstacle[]): SnowJump[] {
-  const px = Math.cos(route.upYaw);
-  const pz = -Math.sin(route.upYaw);
-  const dx = Math.sin(route.downYaw);
-  const dz = Math.cos(route.downYaw);
   const out: SnowJump[] = [];
   if (route.length < 70) return out;
   const sprays = activeSnowCannonSprays(city);
-  for (const plan of JUMP_PLAN) {
-    const x = route.summit.x + px * (12 + plan.side) + dx * route.length * plan.at;
-    const z = route.summit.z + pz * (12 + plan.side) + dz * route.length * plan.at;
+  for (let n = 0, down = 38; down < route.length - 25; n += 1, down += JUMP_GAP) {
+    const plan = JUMP_SIZES[n % JUMP_SIZES.length]!;
+    const along = route.length - down;
+    const { x, z } = pistePoint(route, along, plan.side);
     if (obstacles.some((o) => Math.hypot(o.x - x, o.z - z) < 14)) continue;
     // Nobody shovels a kicker on grass
     if (localSnowDepthMeters(city, x, z, undefined, sprays) < 0.2) continue;
@@ -45,9 +46,77 @@ export function planSnowJumps(city: CityState, route: SkiRunRoute, obstacles: re
         if (city.services[i] || city.roads[i] || city.zones[i]) free = false;
       }
     }
-    if (free) out.push({ x, z, yaw: route.downYaw, length: 6.4, width: 5, height: plan.height });
+    if (free) out.push({ x, z, yaw: pisteDownYaw(route, along), length: 6.4, width: 5, height: plan.height });
   }
   return out;
+}
+
+export interface SnowGate { x: number; z: number; yaw: number; red: boolean }
+
+/** Slalom gates between the kickers, left and right in turn. The bows of the run lead through them. */
+export function planSnowGates(city: CityState, route: SkiRunRoute): SnowGate[] {
+  const out: SnowGate[] = [];
+  if (route.length < 70) return out;
+  const sprays = activeSnowCannonSprays(city);
+  for (let n = 0, down = 61; down < route.length - 14; n += 1, down += GATE_GAP) {
+    const along = route.length - down;
+    const { x, z } = pistePoint(route, along, n % 2 ? 4.4 : -4.4);
+    if (localSnowDepthMeters(city, x, z, undefined, sprays) < 0.2) continue;
+    const i = Math.floor(z / CELL_SIZE + city.height / 2) * city.width + Math.floor(x / CELL_SIZE + city.width / 2);
+    if (city.services[i] || city.roads[i] || city.zones[i]) continue;
+    out.push({ x, z, yaw: pisteDownYaw(route, along), red: n % 2 === 0 });
+  }
+  return out;
+}
+
+/** 1 = through the gate, -1 = past it beside the poles, 0 = not there yet. */
+export function passGate(gate: SnowGate, fromX: number, fromZ: number, x: number, z: number): number {
+  const sin = Math.sin(gate.yaw);
+  const cos = Math.cos(gate.yaw);
+  const before = (fromX - gate.x) * sin + (fromZ - gate.z) * cos;
+  const after = (x - gate.x) * sin + (z - gate.z) * cos;
+  if (after < 0) return 0;
+  // Passed without crossing its line in this step (jumped back on elsewhere)
+  if (before >= 0) return -1;
+  const k = before / (before - after);
+  const px = fromX + (x - fromX) * k - gate.x;
+  const pz = fromZ + (z - fromZ) * k - gate.z;
+  return Math.abs(px * cos - pz * sin) <= GATE_HALF + 0.5 ? 1 : -1;
+}
+
+/** Two bendy poles with a cloth between them on each side, like in a giant slalom. */
+export function buildSnowGates(city: CityState, gates: readonly SnowGate[]): THREE.Group {
+  const group = new THREE.Group();
+  if (gates.length === 0) return group;
+  const pole = new THREE.CylinderGeometry(0.06, 0.07, 2.4, 6);
+  const cloth = new THREE.PlaneGeometry(1.1, 0.8);
+  const poles = new THREE.InstancedMesh(pole, new THREE.MeshStandardMaterial({ roughness: 0.6 }), gates.length * 4);
+  const cloths = new THREE.InstancedMesh(cloth, new THREE.MeshStandardMaterial({ roughness: 0.85, side: THREE.DoubleSide }), gates.length * 2);
+  const at = new THREE.Object3D();
+  const paint = new THREE.Color();
+  gates.forEach((gate, g) => {
+    paint.setHex(gate.red ? 0xd9452c : 0x2f7fd0);
+    [-1, 1].forEach((side, s) => {
+      const place = (across: number, up: number): void => {
+        const x = gate.x + Math.cos(gate.yaw) * across;
+        const z = gate.z - Math.sin(gate.yaw) * across;
+        at.position.set(x, sampleLiveTerrainHeight(city, x, z) + up, z);
+        at.rotation.set(0, gate.yaw, 0);
+        at.updateMatrix();
+      };
+      for (let k = 0; k < 2; k += 1) {
+        place(side * (GATE_HALF + k * 1.1), 1.35);
+        poles.setMatrixAt(g * 4 + s * 2 + k, at.matrix);
+        poles.setColorAt(g * 4 + s * 2 + k, paint);
+      }
+      place(side * (GATE_HALF + 0.55), 1.85);
+      cloths.setMatrixAt(g * 2 + s, at.matrix);
+      cloths.setColorAt(g * 2 + s, paint);
+    });
+  });
+  poles.castShadow = true;
+  group.add(poles, cloths);
+  return group;
 }
 
 /** The built kickers of the snow park are real ramps as well. They turn with the building and lie on its slope. */

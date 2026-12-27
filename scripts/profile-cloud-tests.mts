@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import express from "express";
 import {
-  GRID_SIZE, MemoryStore, applyCommand, cellIndex, cityToSave, cleanCloudCode, createCity, deleteCitySlot, ensureMoneytownSlot, listCitySlots,
+  OPEN_PROFILES, type OpenProfile, GRID_SIZE, MemoryStore, applyCommand, cellIndex, cityToSave, cleanCloudCode, createCity, deleteCitySlot, ensureMoneytownSlot, listCitySlots,
   loadCityAuth, loadCitySlot, markCoopJoined, newCloudCode, showCloudCode, stepSimulation, writeCityAuth, writeCitySlotResult, type CityState,
 } from "../shared/src/index.ts";
 import { attachProfiles } from "../server/src/profiles.ts";
@@ -38,12 +38,14 @@ class Device {
   readonly store = new MemoryStore();
   online = true;
   playing: string | null = null;
+  rooms: string[] = [];
   requests: string[] = [];
   status = "";
   readonly cloud = new CloudProfile(this.store, {
     changed: () => undefined,
     status: (status) => { this.status = status; },
     inUse: () => this.playing,
+    shared: (id) => this.rooms.includes(id),
     post: async (route, body) => {
       if (!this.online) throw new Error("offline");
       this.requests.push(route);
@@ -193,7 +195,7 @@ try {
   // A device without room for more
   const small = new Device();
   (small as { store: MemoryStore }).store = new MemoryStore(150_000);
-  const tight = new CloudProfile(small.store, { changed: () => undefined, status: (s) => { small.status = s; }, inUse: () => null, post: async (route, body) => (await call(route, body)).body });
+  const tight = new CloudProfile(small.store, { changed: () => undefined, status: (s) => { small.status = s; }, inUse: () => null, shared: () => false, post: async (route, body) => (await call(route, body)).body });
   ok(typeof (await small.on(() => tight.adopt(mine))) !== "string", "profile fits");
   await small.on(() => tight.sync(me.id));
   ok(["full", "ok"].includes(small.status), `full storage is said so (${small.status})`);
@@ -207,6 +209,28 @@ try {
   ok((await call("/api/profile/city/get", { code: mine, id: "../../etc" })).status === 404, "no way out of the folder");
   ok((await call("/api/profile/city/get", { code: mine, id: "__proto__" })).status === 404, "no odd names");
   ok((await call("/api/profile/city/get", { code: newCloudCode(), id: "waldheim" })).status === 404, "other codes see nothing");
+
+  // Open for everybody: the list, playing without a code, and taking a profile out of it
+  const open = async () => (await (await fetch(`${base}/api/profiles`)).json()) as OpenProfile[];
+  ok(OPEN_PROFILES, "open during early development");
+  const entry = (await open()).find((row) => row.profile.name === "Kim")!;
+  ok(entry && entry.cities === 2 && entry.unlocked === 4 && /^[0-9a-f]{40}$/.test(entry.key), `Kim is in the list (${JSON.stringify({ ...entry, profile: 0 })})`);
+  ok(!JSON.stringify(await open()).includes(mine), "the list does not give away the code");
+  const guest = new Device();
+  guest.rooms = ["waldheim"];
+  const asKim = await guest.on(() => guest.cloud.adopt(entry.key));
+  ok(typeof asKim !== "string" && asKim.id === me.id && !guest.on(() => guest.cloud.isOwn(me.id)) && a.on(() => a.cloud.isOwn(me.id)), "anyone can play it, only A owns it");
+  await guest.sync(me.id);
+  ok(!loadCitySlot("waldheim", guest.store) && listCitySlots(guest.store, me.id).length === 1, "a city that is on the server anyway takes no space here");
+  ok(!("auth" in ((await call("/api/profile/city/get", { code: entry.key, id: "waldheim" })).body.city as object)), "the owner key of a city stays private");
+  guest.save("neuland", island(13, 50), me.id, "Neuland");
+  await guest.sync(me.id);
+  await a.sync(me.id);
+  ok(loadCitySlot("neuland", a.store), "what the guest builds for Kim is there for A");
+  ok((await call("/api/profile/hide", { code: entry.key })).status === 403, "a guest cannot take it out of the list");
+  ok((await call("/api/profile/sync", { code: "f".repeat(40), create: true })).status === 404, "no profile without a code");
+  await a.on(() => a.cloud.hide(me.id));
+  ok((await open()).length === 0 && (await call("/api/profile/city/get", { code: mine, id: "waldheim" })).status === 200, "out of the list, nothing deleted");
 
   console.log(`profile-cloud-tests: ${checks} checks ok`);
 } finally {

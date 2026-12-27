@@ -339,15 +339,16 @@ class Builder {
         if (lifts.some((lift) => lift.summit === summit)) continue;
         const sx = summit % w;
         const sy = Math.floor(summit / w);
-        for (let dy = -30; dy <= 30; dy += 2) {
-          for (let dx = -30; dx <= 30; dx += 2) {
+        for (let dy = -50; dy <= 50; dy += 2) {
+          for (let dx = -50; dx <= 50; dx += 2) {
             const span = Math.hypot(dx, dy);
-            if (span < 11 || span > 32 || !inBounds(city, sx + dx, sy + dy)) continue;
+            if (span < 14 || span > 52 || !inBounds(city, sx + dx, sy + dy)) continue;
             const valley = (sy + dy) * w + sx + dx;
             if (!this.free(valley) || this.steep(valley) > 7 || plan.coast[valley]! < 4 || this.inTown(valley) < 1.6) continue;
             const gain = plan.field[summit]! - plan.field[valley]!;
             if (gain < 8) continue;
-            let score = gain - Math.abs(span - 22) * 0.8 - this.dist(valley) * 1.1 - this.steep(valley) * 2;
+            // Long runs are the fun ones
+            let score = gain + Math.min(span, 38) * 1.4 - Math.max(0, span - 38) * 1.5 - this.dist(valley) * 1.05 - this.steep(valley) * 2;
             // The other lifts start near the first one: one ski area, not three.
             if (home) {
               const apart = this.dist(valley, home.valley % w, Math.floor(home.valley / w));
@@ -360,16 +361,25 @@ class Builder {
         }
       }
       pairs.sort((a, b) => b.score - a.score);
-      const found = pairs.slice(0, 260).find((pair) => validateSkiLiftSpan(city, pair.valley, pair.summit).ok);
+      let tries = 0;
+      const found = pairs.slice(0, 9000).find((pair) => {
+        let clear = true;
+        this.alongLift(pair, (i) => { if (isRoad(city, i)) clear = false; }, -2, 2);
+        if (!clear || tries >= 260 || !validateSkiLiftSpan(city, pair.valley, pair.summit).ok) return false;
+        tries += 1;
+        return this.route(this.around(pair.valley).filter((i) => this.dry(i))) !== null;
+      });
       if (!found || !this.put(ServiceKind.SkiLift, found.valley, { summitCell: found.summit, liftModel: model })) {
         this.missing.push(`Sessellift ${model + 1}`);
         continue;
       }
       lifts.push(found);
+      if (!this.connect(this.around(found.valley).filter((i) => this.dry(i)))) this.missing.push("Straße zum Lift");
       // The run stays free of roads and houses.
-      this.alongLift(found, (i) => { this.keep[i] = 1; }, 2);
+      this.alongLift(found, (i) => { if (!isRoad(city, i)) this.keep[i] = 1; }, -2, 2);
     }
-    for (const lift of lifts) if (!this.connect(this.around(lift.valley).filter((i) => this.dry(i)))) this.missing.push("Straße zum Lift");
+    // Houses keep clear of the bows as well, only the roads to the lifts may cross there
+    if (this.town.biome !== "tropical") for (const lift of lifts) this.alongLift(lift, (i) => { if (!isRoad(city, i)) this.keep[i] = 1; }, -6, 2);
     const cannons: number[] = [];
     lifts.forEach((lift, k) => {
       const near = (i: number, reach: number): number[] => {
@@ -390,8 +400,10 @@ class Builder {
         const len = Math.hypot(vx, vy);
         return Math.round(y0 + vy * t + (vx / len) * side) * w + Math.round(x0 + vx * t - (vy / len) * side);
       };
-      for (const t of [0.4, 0.75]) {
-        const spots = near(at(t, 3), 1).filter((i) => this.dry(i) && !isRoad(city, i));
+      // One cannon every 90 m from bottom to top, so the whole run stays white
+      const shots = Math.max(2, Math.round(Math.hypot((lift.valley % w) - (lift.summit % w), Math.floor(lift.valley / w) - Math.floor(lift.summit / w)) / 9));
+      for (let shot = 0; shot < shots; shot += 1) {
+        const spots = near(at((shot + 0.6) / shots, 2), 1).filter((i) => this.dry(i) && !isRoad(city, i));
         const cannon = spots.find((i) => this.put(ServiceKind.SnowCannon, i));
         if (cannon !== undefined) cannons.push(cannon);
       }
@@ -405,16 +417,16 @@ class Builder {
     this.quietCannons(cannons);
   }
 
-  /** A running cannon whitens 180 m around it. In warm country only those far from town run, at least the farthest. */
+  /** A running cannon whitens 180 m around it. In warm country the ones right in town stay off, so the runs are white and the streets are not. */
   quietCannons(cannons: number[]): void {
     if (this.town.biome === "alpine") return;
     cannons.sort((a, b) => this.dist(b) - this.dist(a));
     cannons.slice(1).forEach((i) => {
-      if (this.dist(i) < this.town.rx + 20) this.run({ type: "budget", index: i, value: 50 });
+      if (this.dist(i) < this.town.rx) this.run({ type: "budget", index: i, value: 50 });
     });
   }
 
-  alongLift(lift: { valley: number; summit: number }, visit: (i: number) => void, half: number): void {
+  alongLift(lift: { valley: number; summit: number }, visit: (i: number) => void, from: number, to: number): void {
     const { w } = this;
     const x0 = lift.valley % w;
     const y0 = Math.floor(lift.valley / w);
@@ -422,7 +434,7 @@ class Builder {
     const vy = Math.floor(lift.summit / w) - y0;
     const len = Math.hypot(vx, vy);
     for (let s = 3.5; s <= len; s += 0.5) {
-      for (let side = -half; side <= half; side += 0.5) visit(Math.round(y0 + (vy / len) * s + (vx / len) * side) * w + Math.round(x0 + (vx / len) * s - (vy / len) * side));
+      for (let side = from; side <= to; side += 0.5) visit(Math.round(y0 + (vy / len) * s + (vx / len) * side) * w + Math.round(x0 + (vx / len) * s - (vy / len) * side));
     }
   }
 

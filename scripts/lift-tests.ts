@@ -3,10 +3,12 @@ import { applyCommand, canPlace, createCity } from "../shared/src/city.ts";
 import { cellCoords, cellToWorld } from "../shared/src/grid.ts";
 import { parseCommand } from "../shared/src/protocol.ts";
 import { cloneProgress } from "../shared/src/progressState.ts";
-import { LIFT_MODELS, computeSkiRunRoute, isLiftSummit, isSkiLiftStationFree, liftModelOf, orderSkiLiftStations, skiLiftPeak, skiResortIncome, suggestSkiLiftPartner, validateSkiLiftSpan } from "../shared/src/ski.ts";
+import { LIFT_MODELS, computeSkiRunRoute, isLiftSummit, isSkiLiftStationFree, liftModelOf, orderSkiLiftStations, skiLiftPeak, skiResortIncome, pisteAcross, pisteDownYaw, pistePoint, suggestSkiLiftPartner, validateSkiLiftSpan } from "../shared/src/ski.ts";
 import { reliefPlan } from "../shared/src/relief.ts";
 import { sampleLiveTerrainHeight } from "../shared/src/terraforming.ts";
 import { ServiceKind } from "../shared/src/types.ts";
+import { pickCityRay } from "../shared/src/picking.ts";
+import { passGate, planSnowGates } from "../client/src/walk/snowTerrain.ts";
 import { RopeLine } from "../client/src/render/skiLiftModels.ts";
 
 let checks = 0;
@@ -46,6 +48,21 @@ for (const share of [0.1, 0.3, 0.5, 0.7, 0.9]) {
   ok(!canPlace(city, summit, "service", { kind: ServiceKind.SkiLodge }) && !canPlace(city, summit, "road"), "nothing is built into the summit station");
 
   const route = computeSkiRunRoute(city, valley);
+  // The run leaves the lift in bows and comes back to it at both ends
+  ok(Math.abs(pisteAcross(route, 0) - 15) < 0.01 && Math.abs(pisteAcross(route, route.length) - 15) < 0.01, "the run starts and ends at the stations");
+  for (let along = 0; along < route.length; along += 5) {
+    const at = pistePoint(route, along + 1);
+    const to = pistePoint(route, along);
+    const way = Math.atan2(to.x - at.x, to.z - at.z) - pisteDownYaw(route, along + 0.5);
+    ok(pisteAcross(route, along) > 14.9 && Math.cos(way) > 0.99, "the run stays on its side of the lift and its direction is right");
+  }
+  for (const gate of planSnowGates(city, route)) {
+    const go = (side: number, a: number): [number, number] => [gate.x + Math.sin(gate.yaw) * a + Math.cos(gate.yaw) * side, gate.z + Math.cos(gate.yaw) * a - Math.sin(gate.yaw) * side];
+    ok(passGate(gate, ...go(1, -1), ...go(1, -0.2)) === 0, "not at the gate yet");
+    ok(passGate(gate, ...go(2, -0.5), ...go(2, 0.5)) === 1 && passGate(gate, ...go(6, -0.5), ...go(6, 0.5)) === -1, "through the gate counts, beside it does not");
+  }
+  const hit = pickCityRay(city, { x: route.summit.x, y: route.summit.y + 40, z: route.summit.z }, { x: 0, y: -1, z: 0 }, "inspect");
+  ok(hit?.kind === "building" && hit.index === valley, "a click on the summit station means the lift");
   const rope = new RopeLine(city, route);
   const spot = { x: 0, y: 0, z: 0, yaw: 0 };
   let last = null as null | { x: number; y: number; z: number };

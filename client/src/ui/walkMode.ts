@@ -32,6 +32,8 @@ export interface WalkHost {
   onCallPitbike?: () => void;
   /** 0.205: Optional "Bagger rufen" button in City Walk Mode. */
   onCallExcavator?: () => void;
+  /** The button for the thing right in front was pressed (see `offer`). */
+  onOffer?: () => void;
 }
 
 const LOOK_MOUSE = 0.0022;
@@ -66,6 +68,7 @@ export class WalkMode {
   private readonly knob: HTMLElement;
   private readonly stick: HTMLElement;
   private readonly note: HTMLElement;
+  private readonly offerBtn: HTMLElement | null;
   private readonly listeners: { target: EventTarget; type: string; fn: (event: any) => void; options: AddEventListenerOptions }[] = [];
 
   constructor(private readonly host: WalkHost, where: "city" | "park" | "dive") {
@@ -77,6 +80,7 @@ export class WalkMode {
       <button type="button" class="walk-exit" aria-label="${host.exitLabel ?? "Zu Fuß beenden"}"><b>${host.swim ? "↑" : "×"}</b><span>${host.exitLabel ?? "Beenden"}</span></button>
       ${host.onCallPitbike ? '<button type="button" class="walk-pitbike-btn" aria-label="Pitbike rufen">Pitbike rufen</button>' : ""}
       ${host.onCallExcavator ? '<button type="button" class="walk-excavator-btn" aria-label="Bagger rufen">Bagger rufen</button>' : ""}
+      ${host.onOffer ? '<button type="button" class="walk-offer" hidden><kbd>E</kbd><span></span></button>' : ""}
       <p class="walk-note" role="status"></p>
       <i class="walk-cross" aria-hidden="true"></i>
       <div class="walk-stick" aria-label="${host.swim ? "Schwimmen" : "Laufen"}"><i class="walk-knob"></i></div>
@@ -101,6 +105,8 @@ export class WalkMode {
     this.stick = this.hud.querySelector(".walk-stick") as HTMLElement;
     this.note = this.hud.querySelector(".walk-note") as HTMLElement;
     this.hud.querySelector(".walk-exit")!.addEventListener("click", () => this.exit());
+    this.offerBtn = this.hud.querySelector(".walk-offer");
+    this.offerBtn?.addEventListener("click", () => host.onOffer?.());
     this.hud.querySelector(".walk-pitbike-btn")?.addEventListener("click", () => host.onCallPitbike?.());
     this.hud.querySelector(".walk-excavator-btn")?.addEventListener("click", () => host.onCallExcavator?.());
     // The joystick is plain DOM above the canvas.
@@ -143,6 +149,14 @@ export class WalkMode {
 
   get pointerLocked(): boolean {
     return this.locked;
+  }
+
+  /** What can be done with the thing in front, null hides the button. */
+  offer(text: string | null): void {
+    if (!this.offerBtn) return;
+    this.offerBtn.hidden = !text;
+    const word = this.offerBtn.lastElementChild!;
+    if (text && word.textContent !== text) word.textContent = text;
   }
 
   /** Short line under the exit button (what you can do right now). */
@@ -257,6 +271,12 @@ export class WalkMode {
       event.stopImmediatePropagation();
       if (down) this.keys.add(event.code);
       else this.keys.delete(event.code);
+      return;
+    }
+    if (down && event.code === "KeyE" && this.offerBtn && !this.offerBtn.hidden && !event.repeat) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      this.host.onOffer?.();
       return;
     }
     // Tool hotkeys (1–6, R/T/Z…, L/P, …) fall through to the host.

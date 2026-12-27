@@ -4515,12 +4515,6 @@ body[data-mine="on"] :is(#life, #orders, #dock, #rail, #toggle-rail, #zoom-rail,
 .profile-cloud-state { font-weight: 700; }
 .profile-cloud-state[data-state="ok"] { color: var(--ls-gruen-text) !important; }
 .profile-cloud-state[data-state="offline"], .profile-cloud-state[data-state="full"] { color: var(--ls-rot-text) !important; }
-.profile-cloud-code { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
-.profile-cloud-code b { font-size: 20px; letter-spacing: 0.06em; user-select: all; -webkit-user-select: all; }
-.profile-fetch { margin-top: 14px; }
-.profile-fetch-open { width: 100%; min-height: 44px; font-size: 15px; }
-#profile-fetch-go { background: var(--ls-rot); color: #fff; }
-#profile-fetch-code { text-transform: uppercase; letter-spacing: 0.06em; }
 
 /* City Card tiered stats chips ("Welche Stadt bauen wir?") */
 .city-stats {
@@ -6753,3 +6747,21 @@ body[data-walk="on"]:has(.walk-excavator-btn) #timebar { top: calc(max(12px, env
 @media (pointer: coarse) {
   #lobby input:not([type="checkbox"]):not([type="range"]), #name-gate input, .sheet select, .sheet textarea { font-size: 16px; }
 }
+
+/* Zu Fuß: was man direkt vor sich machen kann (Lift, Skibar, Verleih) */
+.walk-offer { position: absolute; left: 50%; bottom: calc(150px + env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 18px; border: 0; border-radius: 12px; background: var(--ls-gelb); color: var(--ls-tinte); font: 700 16px/1.1 var(--cl-text); white-space: nowrap; box-shadow: 0 4px 0 rgba(56, 45, 54, 0.35); pointer-events: auto; cursor: pointer; }
+.walk-offer[hidden] { display: none; }
+.walk-offer:active { transform: translate(-50%, 2px); }
+.walk-offer kbd { padding: 3px 8px; border-radius: 6px; background: rgba(56, 45, 54, 0.16); font: 700 14px/1.2 var(--cl-text); }
+@media (pointer: coarse) { .walk-offer kbd { display: none; } }
+@media (max-width: 760px) and (min-height: 521px) { .walk-offer { bottom: calc(340px + env(safe-area-inset-bottom)); } }
+@media (max-height: 520px) { .walk-offer { bottom: calc(126px + env(safe-area-inset-bottom)); } }
+/* Skibar in der Berghütte */
+.insp-treats { display: grid; gap: 8px; margin-top: 12px; }
+.insp-treat { display: grid; grid-template-columns: 34px 1fr; column-gap: 10px; align-items: center; min-height: 54px; padding: 6px 12px; border: 0; border-radius: 11px; background: var(--ls-karte); color: var(--ls-tinte); font: 700 15px/1.2 var(--cl-text); text-align: left; cursor: pointer; box-shadow: 0 3px 0 rgba(56, 45, 54, 0.25); }
+.insp-treat svg { grid-row: span 2; width: 34px; height: 34px; }
+.insp-treat small { font: 500 14px/1.2 var(--cl-text); }
+.insp-treat[aria-pressed="true"] { background: var(--ls-gelb); }
+.insp-treats small.insp-treat-note { font-size: 14px; }
+body[data-inspect="on"] .walk-offer { display: none; }
+@media (max-width: 560px) { body[data-walk="on"]:not([data-park="on"]) .walk-note { right: calc(max(12px, env(safe-area-inset-right)) + 122px); max-width: calc(100vw - 150px); } }

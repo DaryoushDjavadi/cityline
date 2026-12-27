@@ -6,5 +6,5 @@ export const KICKER = { length: 7.2, width: 5, height: 1.9, lip: 3.2 };
 export const CANNON_TILT = 0.44;
 export const CANNON_MOUTH = { y: 2.78, z: 1.05 };
 /** Groomed run: middle beside the lift rope, half width. */
-export const PISTE_OFFSET = 15;
+export { PISTE_OFFSET } from "../../../shared/src/index.ts";
 export const PISTE_HALF = 9.6;

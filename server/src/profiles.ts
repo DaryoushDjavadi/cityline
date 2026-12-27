@@ -1,9 +1,9 @@
 /** 0.222: profiles and their cities on the server, so they are there on every device. See docs/PROFILE.md. */
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Express, Request, Response } from "express";
-import { cleanCloudCode, type CloudCity, type CloudDoc } from "../../shared/src/cloudCode.ts";
+import { OPEN_PROFILES, cleanCloudCode, cleanOpenKey, type CloudCity, type CloudDoc, type OpenProfile } from "../../shared/src/cloudCode.ts";
 import { cleanRoom } from "../../shared/src/protocol.ts";
 import { saveToCity, type CitySave } from "../../shared/src/save.ts";
 
@@ -31,7 +31,7 @@ export function attachProfiles(app: Express, dataDir: string): void {
   const read = (key: string): CloudDoc | null => {
     if (!existsSync(docFile(key))) return null;
     const doc = JSON.parse(readFileSync(docFile(key), "utf8")) as CloudDoc;
-    return { profile: doc.profile ?? null, profileAt: Number(doc.profileAt) || 0, unlocked: Number(doc.unlocked) || 1, cities: doc.cities ?? {} };
+    return { profile: doc.profile ?? null, profileAt: Number(doc.profileAt) || 0, unlocked: Number(doc.unlocked) || 1, cities: doc.cities ?? {}, ...(doc.hidden ? { hidden: true } : {}) };
   };
   const bad = (response: Response, status: number, reason: string, more: object = {}): void => {
     response.status(status).json({ ok: false, reason, ...more });
@@ -42,9 +42,10 @@ export function attachProfiles(app: Express, dataDir: string): void {
       response.setHeader("Cache-Control", "no-store");
       const body = (request.body ?? {}) as Record<string, unknown>;
       const code = cleanCloudCode(body.code);
-      if (!code) return bad(response, 400, "bad_code");
+      const key = code ? keyOf(code) : cleanOpenKey(body.code);
+      if (!key) return bad(response, 400, "bad_code");
       try {
-        work(body, keyOf(code), response);
+        work(body, key, response);
       } catch (error) {
         console.error("[profiles]", name, error);
         bad(response, 500, "storage");
@@ -56,7 +57,7 @@ export function attachProfiles(app: Express, dataDir: string): void {
     let doc = read(key);
     let changed = false;
     if (!doc) {
-      if (body.create !== true) return bad(response, 404, "missing");
+      if (body.create !== true || !cleanCloudCode(body.code)) return bad(response, 404, "missing");
       const now = Date.now();
       created = created.filter((at) => now - at < 3_600_000);
       if (created.length >= MAX_NEW_PER_HOUR) return bad(response, 429, "busy");
@@ -110,7 +111,7 @@ export function attachProfiles(app: Express, dataDir: string): void {
     const population = Number(save.meta?.stats?.population) || 0;
     const savedAt = typeof save.savedAt === "string" ? save.savedAt.slice(0, 40) : new Date().toISOString();
     write(cityFile(key, id), text);
-    doc.cities[id] = { name: String(save.name || id).slice(0, 48), savedAt, population };
+    doc.cities[id] = { name: String(save.name || id).slice(0, 48), savedAt, population, funds: Number(save.meta?.funds) || 0 };
     write(docFile(key), JSON.stringify(doc));
     response.json({ ok: true, savedAt });
   });
@@ -118,6 +119,52 @@ export function attachProfiles(app: Express, dataDir: string): void {
   route("city/get", (body, key, response) => {
     const id = cleanRoom(body.id);
     if (!id || !existsSync(cityFile(key, id))) return bad(response, 404, "missing");
-    response.type("application/json").send(`{"ok":true,"city":${readFileSync(cityFile(key, id), "utf8")}}`);
+    const text = readFileSync(cityFile(key, id), "utf8");
+    if (cleanCloudCode(body.code)) {
+      response.type("application/json").send(`{"ok":true,"city":${text}}`);
+      return;
+    }
+    // Through the open list: the city, but not the key that proves who owns it
+    const { save } = JSON.parse(text) as { save: CitySave };
+    response.json({ ok: true, city: { save } });
+  });
+
+  route("hide", (body, key, response) => {
+    const doc = read(key);
+    if (!doc) return bad(response, 404, "missing");
+    // Only the device that made the profile knows its code
+    if (!cleanCloudCode(body.code)) return bad(response, 403, "forbidden");
+    doc.hidden = true;
+    write(docFile(key), JSON.stringify(doc));
+    response.json({ ok: true });
+  });
+
+  app.get("/api/profiles", (_request: Request, response: Response) => {
+    response.setHeader("Cache-Control", "no-store");
+    const list: (OpenProfile & { at: number })[] = [];
+    const files = OPEN_PROFILES && existsSync(dir) ? readdirSync(dir).map(String).filter((file) => /^[0-9a-f]{40}\.json$/.test(file)) : [];
+    for (const file of files) {
+      const key = file.slice(0, 40);
+      try {
+        const doc = read(key);
+        if (!doc?.profile || doc.hidden) continue;
+        const cities = Object.values(doc.cities).filter((city) => !city.gone);
+        const biggest = cities.reduce<CloudCity | null>((best, city) => (city.population > (best?.population ?? 0) ? city : best), null);
+        list.push({
+          key,
+          profile: doc.profile,
+          unlocked: doc.unlocked,
+          cities: cities.length,
+          population: cities.reduce((sum, city) => sum + city.population, 0),
+          funds: cities.reduce((sum, city) => sum + (city.funds ?? 0), 0),
+          biggest: biggest?.name ?? null,
+          at: Math.max(doc.profileAt, ...cities.map((city) => Date.parse(city.savedAt) || 0)),
+        });
+      } catch (error) {
+        console.error("[profiles] list", file, error);
+      }
+    }
+    list.sort((a, b) => b.at - a.at);
+    response.json(list.slice(0, 60).map(({ at: _at, ...entry }) => entry));
   });
 }

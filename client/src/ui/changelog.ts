@@ -7,6 +7,21 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.223.0",
+    at: "27. Dez 2026, 21:57 Uhr",
+    title: "Offen für alle, längere Pisten",
+    items: [
+      "Alle Profile und alle Städte sind jetzt für jeden sichtbar und spielbar, ohne Code. Einfach antippen.",
+      "Snowboard: Die Abfahrten dauern viel länger. Die Pisten schwingen in Bögen ins Tal, das Tempo ist ruhiger, und es gibt mehr Schanzen.",
+      "Neu auf der Piste: Slalomtore. Jedes Tor in Folge bringt mehr Punkte und einen Schub.",
+      "Die Beispielstädte haben längere Lifte bekommen. Tippe sie neu an, deine bisherige Fassung bleibt in der Liste.",
+      "Die Sessellifte fahren deutlich gemütlicher.",
+      "Zu Fuß: Vor Lift, Skibar und Verleih erscheint ein Knopf (Taste E). Damit fährst du hoch, kehrst ein oder fährst ab.",
+      "Zu Fuß trifft ein Klick jetzt auch am Berg genau das Gebäude, auf das du schaust. Die Gipfelstation lässt sich auch anklicken.",
+      "Skibar in der Berghütte: Heiße Schokolade, Kaiserschmarrn oder Skiwasser helfen bei der nächsten Abfahrt.",
+    ],
+  },
+  {
     version: "0.222.0",
     at: "27. Dez 2026, 14:46 Uhr",
     title: "Dein Profil auf jedem Gerät",
