@@ -254,7 +254,7 @@ export class JetskiLayer {
     };
     for (const boat of boats) keep(boat.x, boat.z, 24, 2.4);
     for (const other of this.riders) if (other !== r) keep(other.x, other.z, 9, 1.6);
-    if (this.avoid) keep(this.avoid.x, this.avoid.z, 22, 5);
+    if (this.avoid) keep(this.avoid.x, this.avoid.z, 34, 6);
 
     // Tourers swing left and right, that looks alive and throws spray
     const swing = r.sim ? 0 : Math.sin(this.time * 0.7 + r.phase) * 0.5;

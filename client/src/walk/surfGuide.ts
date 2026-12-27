@@ -68,21 +68,21 @@ export function readSurfGuide(out: SurfGuide, sim: SurfWaveSim, x: number, z: nu
     const w = sim.waves[i]!;
     if (!w.active) continue;
     const gap = me.depth - sim.crestDepth(w, me.along);
-    let eta = (gap - FACE) / w.travelSpeed;
-    const at = w.progress + (w.travelSpeed * eta) / spot.zoneDepth;
+    const at = w.progress + (gap - FACE) / spot.zoneDepth;
+    let eta = sim.secondsTo(w, at);
     if (gap > -1 && eta < hitEta && at > -0.04 && at < 0.86) {
       const ahead = (me.along - sim.peelAt(w, at)) * spot.peelDir;
       const inside = Math.abs(me.along) < spot.zoneLength * 0.5;
       const good = ahead > -0.6 && ahead < 15 && at > 0.1 && at < 0.62 && inside;
       // Far out on the shoulder nothing happens, that wave just passes by
       if (good || (ahead <= -0.6 && inside)) {
-        if (!good) eta = (gap - FOAM) / w.travelSpeed;
+        if (!good) eta = sim.secondsTo(w, w.progress + (gap - FOAM) / spot.zoneDepth);
         hit = i;
         hitEta = eta;
         hitGood = good;
       }
     }
-    const spotEta = ((TAKEOFF - w.progress) * spot.zoneDepth) / w.travelSpeed;
+    const spotEta = sim.secondsTo(w, TAKEOFF);
     if (spotEta < nextEta) {
       const s = takeoff(sim, i);
       if (spotEta > Math.hypot(s.x - x, s.z - z) / PADDLE_SPEED - 0.5) {

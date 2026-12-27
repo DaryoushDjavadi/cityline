@@ -172,7 +172,7 @@ function makeSpot(originX: number, originZ: number, shoreDirX: number, shoreDirZ
   return { originX, originZ, shoreDirX, shoreDirZ, alongDirX, alongDirZ, peelDir, zoneLength, zoneDepth, lineupX: lineup.x, lineupZ: lineup.z, launchX: launch.x, launchZ: launch.z, style };
 }
 
-const ZONE_DEPTH = 54;
+const ZONE_DEPTH = 66;
 /** Nothing of the break comes closer to the beach than this (world units = metres). Small maps fall back to less. */
 export const SURF_SHORE_DISTANCE = 100;
 
@@ -285,9 +285,16 @@ export function findSurfSpots(city: CityState, limit = MAX_SURF_SPOTS): SurfBrea
           }
           return min;
         };
-        const wide = clear(52);
-        const gap = wide >= keep ? wide : clear(42);
-        if (gap < keep) continue;
+        // The longest wall that fits here
+        let length = 0;
+        let gap = 0;
+        for (const long of [132, 108, 84]) {
+          gap = clear(long / 2);
+          if (gap < keep) continue;
+          length = long;
+          break;
+        }
+        if (length === 0) continue;
 
         // Land behind the wave, so it rolls towards a beach and not past a headland
         let beachBehind = 0;
@@ -296,8 +303,8 @@ export function findSurfSpots(city: CityState, limit = MAX_SURF_SPOTS): SurfBrea
           if (shoreDistance(originX + alongDirX * a + shoreDirX * reach, originZ + alongDirZ * a + shoreDirZ * reach) < CELL_SIZE) beachBehind += 1;
         }
         // As close as the rule allows: visible from the beach, not lost at the edge of the map
-        const score = beachBehind * 8 - (gap - keep) * 0.6 - Math.hypot(originX, originZ) * 0.05 + (wide >= keep ? 20 : 0);
-        candidates.push({ score, x: originX, z: originZ, sx: shoreDirX, sz: shoreDirZ, length: wide >= keep ? 104 : 84 });
+        const score = beachBehind * 8 - (gap - keep) * 0.6 - Math.hypot(originX, originZ) * 0.05 + (length - 84) * 0.8;
+        candidates.push({ score, x: originX, z: originZ, sx: shoreDirX, sz: shoreDirZ, length });
       }
     }
   }

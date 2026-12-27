@@ -7,6 +7,19 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.224.0",
+    at: "27. Dez 2026, 22:36 Uhr",
+    title: "Neue Wellen, echtes Riff",
+    items: [
+      "Surfen: Die Wellen haben eine neue Form. Hohle Wand, gläserne Lippe und eine runde Tube, in die man wirklich hineinpasst.",
+      "Das Riff liegt jetzt unter Wasser statt obendrauf: Korallenköpfe auf hellem Sand, drumherum wird das Meer langsam tief.",
+      "Neue Physik: Der Drop bringt Tempo, Schwung bleibt in der Kurve erhalten, bei harten Turns rutscht das Heck und wirft einen Fächer aus Wasser.",
+      "Längere Wellen, ein Ritt dauert etwa ein Viertel länger. Draußen laufen die Wellen schneller und türmen sich über dem Riff auf.",
+      "Bremsen lässt die Tube über dich kommen. Wer zu lange bremst, wird verschluckt.",
+      "Am Handy bleibt der Surfer im Hochformat im Bild, und Weißwasser verdeckt ihn nicht mehr. Jetskis halten mehr Abstand.",
+    ],
+  },
+  {
     version: "0.223.0",
     at: "27. Dez 2026, 21:57 Uhr",
     title: "Offen für alle, längere Pisten",
