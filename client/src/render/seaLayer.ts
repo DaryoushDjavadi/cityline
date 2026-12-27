@@ -35,7 +35,7 @@ function labelTexture(text: string, sub: string): THREE.CanvasTexture {
   c.width = 256;
   c.height = 72;
   const g = c.getContext("2d")!;
-  g.fillStyle = "rgba(16,32,27,0.92)";
+  g.fillStyle = "rgba(74,58,70,0.94)";
   g.beginPath();
   g.roundRect(4, 4, 248, 64, 8);
   g.fill();
@@ -43,11 +43,11 @@ function labelTexture(text: string, sub: string): THREE.CanvasTexture {
   g.lineWidth = 2;
   g.stroke();
   g.fillStyle = "#f3e9d2";
-  g.font = "700 26px 'CL Text', 'Barlow Semi Condensed', system-ui, sans-serif";
+  g.font = "700 26px 'CL Text', system-ui, sans-serif";
   g.textAlign = "center";
   g.fillText(text.slice(0, 20), 128, 33);
   g.fillStyle = "#f2b33d";
-  g.font = "600 19px 'CL Text', 'Barlow Semi Condensed', system-ui, sans-serif";
+  g.font = "600 19px 'CL Text', system-ui, sans-serif";
   g.fillText(sub.slice(0, 26), 128, 57);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;

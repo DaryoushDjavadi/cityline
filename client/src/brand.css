@@ -472,16 +472,14 @@ body[data-walk="on"] .walk-stick { background: rgba(51, 38, 49, 0.62); border: 2
 }
 
 /* ==========================================================================
-   0.138.1 · Intro auf dem Startbild: Mond steigt hinter dem Riesenrad auf, Lichterkette geht an,
+   0.138.1 · Intro auf dem Startbild: Sonne steigt hinter dem Riesenrad auf, Lichterkette geht an,
    das Logo-Schild leuchtet Birne für Birne, dann gleiten Profil und Stadt-Tickets von unten herein.
    ========================================================================== */
 #poster .p-moon { transform: translateY(0); }
 body.cl-intro #poster .p-moon { animation: cl-moon-rise 1.5s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
 body.cl-intro #poster .p-bulbs { animation: cl-chain-on 1.5s steps(1, end) both; }
-body.cl-intro #poster .p-night { animation: cl-dusk 1.6s ease-out both; }
 @keyframes cl-moon-rise { from { transform: translateY(300px); opacity: 0.5; } to { transform: translateY(0); opacity: 1; } }
 @keyframes cl-chain-on { 0%, 55% { opacity: 0.12; } 62% { opacity: 1; } 68% { opacity: 0.4; } 74%, 100% { opacity: 1; } }
-@keyframes cl-dusk { from { opacity: 0.1; } to { opacity: 0.62; } }
 #splash.is-intro .splash-status, #splash.is-intro .splash-bar { opacity: 0; transition: opacity 160ms ease; }
 #splash .cl-logo-plate::after {
   content: ""; position: absolute; left: 14px; right: 14px; top: -9px; height: 10px; pointer-events: none;
@@ -492,7 +490,7 @@ body.cl-intro #poster .p-night { animation: cl-dusk 1.6s ease-out both; }
 #splash.is-intro .cl-logo-plate { animation: cl-sign-on 0.25s ease-out 1.05s both; }
 @keyframes cl-bulbs { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
 @keyframes cl-sign-on { 50% { box-shadow: inset 0 0 0 4px var(--cl-paper), inset 0 0 0 7px var(--cl-gold), 0 6px 0 var(--cl-red-deep), 0 0 46px rgba(242, 179, 61, 0.55); } }
-body.cl-intro-short #poster .p-moon, body.cl-intro-short #poster .p-bulbs, body.cl-intro-short #poster .p-night { animation-duration: 0.5s; }
+body.cl-intro-short #poster .p-moon, body.cl-intro-short #poster .p-bulbs{ animation-duration: 0.5s; }
 body.cl-intro-short #splash.is-intro .cl-logo-plate::after { animation-duration: 0.35s; animation-delay: 0s; }
 body.cl-intro-short #splash.is-intro .cl-logo-plate { animation: none; }
 /* Lobby / Namenstafel gleiten gestaffelt herein */

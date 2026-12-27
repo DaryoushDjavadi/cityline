@@ -158,7 +158,6 @@ import {
   buildFernGeometry,
   buildBeachPilingGeometry,
   buildBeachStoneGeometry,
-  buildFoamGeometry,
   buildGrassTuftGeometry,
   buildModels,
   buildPersonModels,
@@ -680,7 +679,6 @@ export class CityRenderer {
   private readonly wakes: THREE.InstancedMesh;
   private readonly harborWakeRings: THREE.InstancedMesh;
   private readonly boatNavLights: THREE.InstancedMesh;
-  private readonly foam: THREE.InstancedMesh;
   private readonly tufts: THREE.InstancedMesh;
   private readonly beachStones: THREE.InstancedMesh;
   private readonly beachGrass: THREE.InstancedMesh;
@@ -705,7 +703,6 @@ export class CityRenderer {
   private boatLevel = "";
   private readonly boatPose: BoatPose = { x: 0, z: 0, rot: 0, speed: 0 };
   private flightTime = 0;
-  private foamCells: number[] = [];
   private landMap: THREE.DataTexture | null = null;
   /** Wooden feedback board (Bürger-Meinungen), placed near Rathaus/Park/road. */
   private readonly noticeBoard: THREE.Mesh;
@@ -1102,12 +1099,6 @@ gl_Position = projectionMatrix * mvPosition;`,
       new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.72, depthWrite: false, side: THREE.DoubleSide }),
       24,
     );
-    this.foam = mesh(
-      buildFoamGeometry(),
-      new THREE.MeshBasicMaterial({ color: 0xf4f8fb, transparent: true, opacity: 0.62, depthWrite: false }),
-      420,
-    );
-    this.foam.renderOrder = 2;
     const tuftMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0, side: THREE.DoubleSide });
     tuftMat.onBeforeCompile = (shader) => {
       shader.uniforms.uWindTime = this.grassWindTime;
@@ -1365,7 +1356,6 @@ gl_Position = projectionMatrix * mvPosition;`,
       this.wakes,
       this.harborWakeRings,
       this.boatNavLights,
-      this.foam,
       this.tufts,
       this.beachStones,
       this.beachGrass,
@@ -1772,7 +1762,6 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.backyardSpots = [];
     this.farmSpots = [];
     this.outlinePlacements.length = 0;
-    this.foamCells = [];
     for (const key of this.modelSlot.keys()) this.modelSlot.set(key, 0);
     for (const key of this.treeSlots.keys()) this.treeSlots.set(key, 0);
     for (const key of this.rockSlots.keys()) this.rockSlots.set(key, 0);
@@ -1787,7 +1776,6 @@ gl_Position = projectionMatrix * mvPosition;`,
     for (let index = 0; index < count; index += 1) {
       const { x, y } = cellCoords(city, index);
       const world = cellToWorld(city, x, y);
-      if (isBeach(city, index)) this.foamCells.push(index);
       if (isWater(city, index) && !isBridge(city, index)) {
         const rustic = hasRusticBridgeAt(city, index);
         if (rustic && rustic.isPrimary && rusticBridgeCount < 64) {
@@ -2685,7 +2673,6 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.paintPlanes();
     this.paintBoats();
     this.paintCranes();
-    this.paintFoam();
     this.paintLocalLights();
   }
 
@@ -3074,7 +3061,6 @@ gl_Position = projectionMatrix * mvPosition;`,
     if (this.atmosphere.clouds.visible) layoutClouds(this.atmosphere.clouds, target, this.seaTime, this.walking);
     if (this.shown && bgStep) {
       this.paintCranes();
-      this.paintFoam();
       this.paintWheels();
     }
     // Both look through the whole island: only when the city moved on, never per frame
@@ -5984,59 +5970,6 @@ gl_Position = projectionMatrix * mvPosition;`,
   }
 
   /** Soft surf / whitewater along the beach, pulsing toward the sea. */
-  private paintFoam(): void {
-    if (!this.shown || this.quality.level === "low" || this.foamCells.length === 0) {
-      this.finish(this.foam, 0);
-      return;
-    }
-    const city = this.shown;
-    const t = this.seaTime;
-    const cap = 400;
-    let n = 0;
-    // Skip every other beach cell on medium so the strip stays light.
-    const stride = this.quality.level === "medium" ? 2 : 1;
-    for (let i = 0; i < this.foamCells.length && n < cap; i += stride) {
-      const index = this.foamCells[i]!;
-      const { x, y } = cellCoords(city, index);
-      const world = cellToWorld(city, x, y);
-      const dir = waterDir(city, x, y);
-      // Elongate along the shore (perpendicular to the water normal).
-      const yaw = Math.atan2(dir.dx, dir.dy) + Math.PI / 2;
-      const phase = x * 0.41 + y * 0.33 + index * 0.07;
-      const swell = 0.5 + 0.5 * Math.sin(t * 1.45 + phase);
-      const crest = Math.max(0, Math.sin(t * 1.15 + phase * 1.25));
-      const push = 1.4 + crest * 2.6 + swell * 0.5;
-      const ox = dir.dx * push;
-      const oz = dir.dy * push;
-      const y0 = -0.25 + swell * 0.03 + crest * 0.02;
-      const along = 2.2 + swell * 1.4 + crest * 0.8;
-      const across = 0.55 + crest * 0.55;
-      this.put(this.foam, n, world.x + ox, y0, world.z + oz, along, 1, across, yaw, 0xffffff);
-      n += 1;
-      if (n >= cap) break;
-      // Secondary wash closer to the sand when the crest breaks.
-      if (crest > 0.2) {
-        const back = 0.45 + (1 - crest) * 0.7;
-        this.put(
-          this.foam,
-          n,
-          world.x + dir.dx * push * back,
-          y0 + 0.01,
-          world.z + dir.dy * push * back,
-          along * 0.72,
-          1,
-          across * 0.7,
-          yaw,
-          0xe8f2fa,
-        );
-        n += 1;
-      }
-    }
-    const mat = this.foam.material as THREE.MeshBasicMaterial;
-    mat.opacity = 0.28 + 0.34 * (0.55 + 0.45 * Math.sin(t * 1.05));
-    this.finish(this.foam, n);
-  }
-
   private paintPlanes(): void {
     if (!this.shown) {
       this.finish(this.planes, 0);
@@ -8044,13 +7977,13 @@ function utilityBadge(): THREE.CanvasTexture {
 function peerLabel(text: string): THREE.Sprite {
   const canvas = document.createElement("canvas");
   const ctx = canvas.getContext("2d")!;
-  const font = "700 30px system-ui, sans-serif";
+  const font = "600 30px 'CL Text', system-ui, sans-serif";
   ctx.font = font;
   const width = Math.min(560, Math.ceil(ctx.measureText(text).width) + 36);
   canvas.width = width;
   canvas.height = 52;
   ctx.font = font;
-  ctx.fillStyle = "#10201b";
+  ctx.fillStyle = "#4a3a46";
   ctx.strokeStyle = "#f2b33d";
   ctx.lineWidth = 4;
   ctx.beginPath();

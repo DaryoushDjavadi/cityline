@@ -1017,3 +1017,8 @@ body[data-ride-edit="on"] #park-view :is(.pk-build, .pk-hint) { display: none !i
 @media (pointer: coarse) {
   :is(#ride-panel, #zoo-panel, #guest-panel, .pk-stats, .pk-fb) :is(.pk-x, .zoo-actions button, .rp-states button) { min-width: 44px; min-height: 44px; }
 }
+
+/* ---------- Startbild: heller Tag, nur ein Hauch Schleier hinter der Überschrift ---------- */
+#lobby:not([hidden]):has(#lobby-profiles:not([hidden])) { background: linear-gradient(180deg, rgba(47, 37, 48, 0.34), rgba(47, 37, 48, 0.1) 60%) !important; }
+#lobby:has(#lobby-profiles:not([hidden])) .lobby-sheet { background: transparent !important; box-shadow: none !important; }
+#lobby:has(#lobby-profiles:not([hidden])) #lobby-title { text-shadow: 0 3px 0 #4a3a46, 0 0 1px #4a3a46, 0 6px 18px rgba(47, 37, 48, 0.45) !important; }

@@ -3002,7 +3002,7 @@ function feedbackPlaque(): THREE.Mesh {
   if (ctx) {
     ctx.fillStyle = "#f2b33d";
     ctx.fillRect(0, 0, 512, 96);
-    ctx.fillStyle = "#17332d";
+    ctx.fillStyle = "#5b4c58";
     ctx.fillRect(6, 6, 500, 84);
     ctx.fillStyle = "#f3e9d2";
     ctx.textAlign = "center";
@@ -3018,7 +3018,7 @@ function feedbackPlaque(): THREE.Mesh {
   // Fonts may still be loading on first draw: redraw once they are ready.
   document.fonts?.ready.then(() => {
     if (!ctx) return;
-    ctx.fillStyle = "#17332d";
+    ctx.fillStyle = "#5b4c58";
     ctx.fillRect(6, 6, 500, 84);
     ctx.fillStyle = "#f3e9d2";
     ctx.fillText("FEEDBACK BOARD", 256, 52, 480);
