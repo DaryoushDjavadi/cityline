@@ -11,6 +11,8 @@ import {
   LIFT_MODELS,
   computeSkiRunRoute,
   liftModelOf,
+  pisteDownYaw,
+  pistePoint,
   type LiftModel,
   formatSnowDepth,
   activeSnowCannonSprays,
@@ -33,7 +35,7 @@ import { SNOW_RIDER, SNOW_RIDER_SCALE, addWinterGearToRig, makeWinterAvatarConfi
 import { compose } from "../render/models.ts";
 import { CABIN_PAINTS, RopeLine, SEAT_DROP, carrierParts, playerSeat } from "../render/skiLiftModels.ts";
 import { LIFT_BOARD_Y, LIFT_BOARD_Z, RiderAnimator } from "../render/riderRig.ts";
-import { SnowTrack, builtKickers, buildSnowJumps, planSnowJumps, restBoard, snowJumpHeight, type SnowJump } from "./snowTerrain.ts";
+import { SnowTrack, builtKickers, buildSnowGates, buildSnowJumps, passGate, planSnowGates, planSnowJumps, restBoard, snowJumpHeight, type SnowGate, type SnowJump } from "./snowTerrain.ts";
 import { BoardFlip, BoardSpin, judgeFlipLanding, judgeSpinLanding, spinLabel, spinPoints } from "./boardSpin.ts";
 import { RideViews } from "./rideViews.ts";
 import { PowderCloud, splashLensSnow } from "./powder.ts";
@@ -77,6 +79,7 @@ export interface SnowboardStartOpts {
   playerName?: string;
   playerId?: string;
   rideLift?: boolean;
+  treat?: SkiTreat | null;
   onPose?: (pose: SnowboardPosePayload) => void;
   /** The rider stepped off the board here; without it the mode just ends. */
   onDismount?: (x: number, z: number, yaw: number, swam?: boolean) => void;
@@ -96,6 +99,17 @@ interface SprayParticle {
   spark: boolean;
   dirt?: boolean;
 }
+
+/** No ride up takes longer; "Direkt zum Gipfel" is always there. */
+const LIFT_LONGEST_SEC = 60;
+
+/** From the ski bar: helps on the next run. */
+export type SkiTreat = "kakao" | "schmarrn" | "skiwasser";
+export const SKI_TREATS: readonly { id: SkiTreat; name: string; does: string }[] = [
+  { id: "kakao", name: "Heiße Schokolade", does: "Ein Viertel mehr Punkte" },
+  { id: "schmarrn", name: "Kaiserschmarrn", does: "Kraft für höhere Sprünge" },
+  { id: "skiwasser", name: "Skiwasser", does: "Nach dem Sturz schneller wieder auf" },
+];
 
 const MAX_SPRAY = 260;
 /** Seconds from the fall until the rider is back on the board. */
@@ -214,6 +228,11 @@ export class SnowboardRide {
   private cityScan = 0;
   private jumps: SnowJump[] = [];
   private jumpGroup: THREE.Group | null = null;
+  private gates: SnowGate[] = [];
+  private nextGate = 0;
+  private gatesHit = 0;
+  /** Gates in a row without a miss. */
+  private gateRow = 0;
   private track: SnowTrack | null = null;
   /** How fast the ground carries the rider up or down. */
   private groundVy = 0;
@@ -472,6 +491,8 @@ export class SnowboardRide {
     this.shovelled = this.jumps;
     this.jumps = [...this.shovelled, ...builtKickers(this.obstacles)];
     this.track = new SnowTrack();
+    this.gates = planSnowGates(city, this.route);
+    this.jumpGroup.add(buildSnowGates(city, this.gates));
     scene.add(this.jumpGroup, this.track.mesh);
     const geo = new THREE.IcosahedronGeometry(0.15, 1);
     const mat = new THREE.MeshBasicMaterial({
@@ -570,15 +591,14 @@ export class SnowboardRide {
     this.pendingPoints = 0;
     this.combo = 0;
 
-    // Place rider slightly beside the summit station on the marked piste corridor facing downhill
-    const perpX = Math.cos(this.route.upYaw);
-    const perpZ = -Math.sin(this.route.upYaw);
-    this.x = this.route.summit.x + perpX * 12;
-    this.z = this.route.summit.z + perpZ * 12;
+    // Beside the summit station, in the middle of the run
+    const start = pistePoint(this.route, this.route.length);
+    this.x = start.x;
+    this.z = start.z;
     this.y = this.heightAt(this.x, this.z);
     this.safe = { x: this.x, z: this.z };
     this.yaw = this.route.downYaw;
-    this.speed = 11;
+    this.speed = 7;
     this.vx = Math.sin(this.yaw) * this.speed;
     this.vz = Math.cos(this.yaw) * this.speed;
     this.vy = 0;
@@ -587,6 +607,10 @@ export class SnowboardRide {
     this.topSpeed = 0;
     this.runDone = false;
     this.runTime = 0;
+    this.nextGate = 0;
+    this.gatesHit = 0;
+    this.gateRow = 0;
+    this.score = 0;
     this.letGo();
     this.track?.clear();
     this.carveRoll = 0;
@@ -700,7 +724,7 @@ export class SnowboardRide {
 
   /** The board leaves the snow. Tricks whose button is already held start right here. */
   private takeOff(vy: number): void {
-    this.vy = vy;
+    this.vy = this.opts.treat === "schmarrn" ? vy * 1.14 : vy;
     this.airborne = true;
     this.airTime = 0;
     this.combo = Math.max(1, this.combo);
@@ -946,15 +970,48 @@ export class SnowboardRide {
     if (this.turnGap > 1.2) this.turnChain = 0;
   }
 
+  /** Metres above the valley station, measured along the lift. */
+  private alongRun(): number {
+    const r = this.route!;
+    return (this.x - r.valley.x) * Math.sin(r.upYaw) + (this.z - r.valley.z) * Math.cos(r.upYaw);
+  }
+
+  /** Slalom gates: every one in a row is worth more and gives a push. */
+  private checkGates(fromX: number, fromZ: number): void {
+    const gate = this.gates[this.nextGate];
+    if (!gate || this.runDone) return;
+    const passed = passGate(gate, fromX, fromZ, this.x, this.z);
+    if (passed === 0) return;
+    this.nextGate += 1;
+    if (passed < 0) {
+      this.gateRow = 0;
+      return;
+    }
+    this.gatesHit += 1;
+    this.gateRow += 1;
+    const pts = 60 + 30 * Math.min(8, this.gateRow - 1);
+    this.score += Math.round(pts * this.pointFactor);
+    if (!this.airborne) this.speed += 1.4;
+    this.showCallout("TOR " + this.gatesHit + (this.gateRow > 1 ? " · " + this.gateRow + " IN FOLGE" : "") + "  +" + pts);
+    playSfx("click");
+  }
+
+  /** Hot chocolate from the ski bar. */
+  private get pointFactor(): number {
+    return this.opts.treat === "kakao" ? 1.25 : 1;
+  }
+
   /** Little summary at the valley station. */
   private checkRunDone(): void {
     const r = this.route;
     if (!r || this.runDone) return;
-    const along = (this.x - r.summit.x) * Math.sin(r.downYaw) + (this.z - r.summit.z) * Math.cos(r.downYaw);
-    if (along < r.length * 0.97) return;
+    if (this.alongRun() > r.length * 0.03) return;
     this.runDone = true;
+    if (this.gates.length > 2 && this.gatesHit === this.gates.length) {
+      this.score += Math.round(500 * this.pointFactor);
+    }
     const time = this.runTime;
-    const key = "cityline-abfahrt:" + (this.city?.gen?.seed ?? 0) + ":" + r.liftCell;
+    const key = "cityline-abfahrt2:" + (this.city?.gen?.seed ?? 0) + ":" + r.liftCell;
     let best = 0;
     try {
       best = Number(localStorage.getItem(key)) || 0;
@@ -964,7 +1021,8 @@ export class SnowboardRide {
     }
     const clock = (sec: number): string => sec.toFixed(1).replace(".", ",") + " s";
     const record = best > 0 && time < best;
-    this.showCallout((record ? "NEUE BESTZEIT " : "IM ZIEL · ") + clock(time) + (best > 0 && !record ? " (Bestzeit " + clock(best) + ")" : "") + " · " + Math.round(this.topSpeed * 3.2) + " km/h");
+    this.showCallout((record ? "NEUE BESTZEIT " : "IM ZIEL · ") + clock(time) + (best > 0 && !record ? " (Bestzeit " + clock(best) + ")" : "")
+      + (this.gates.length > 0 ? " · " + this.gatesHit + " von " + this.gates.length + " Toren" : "") + " · " + Math.round(this.score) + " Punkte");
     this.calloutTimer = 5;
     playSfx("achievement");
   }
@@ -994,7 +1052,7 @@ export class SnowboardRide {
 
   private bankCombo(reason: string): void {
     if (this.pendingPoints <= 0) return;
-    const mult = Math.max(1, this.combo);
+    const mult = Math.max(1, this.combo) * this.pointFactor;
     const awarded = Math.round(this.pendingPoints * mult);
     this.score += awarded;
     this.tricksLanded += 1;
@@ -1024,9 +1082,9 @@ export class SnowboardRide {
 
     // 1. Optional skippable chairlift ride up to the summit (player seated inside real chair!)
     if (this.ridingLift) {
-      // The better the lift, the shorter the ride; long lifts still take no longer than about 20 s
+      // As fast as the other chairs on the rope; only very long lifts pull a little harder
       const rope = this.rope!;
-      this.liftProgress += safeDt * Math.max(0.05, Math.min(0.2, (this.lift.speed * 3.4) / Math.max(80, rope.length)));
+      this.liftProgress += safeDt * Math.max(1 / LIFT_LONGEST_SEC, this.lift.speed / Math.max(30, rope.length));
       rope.place(Math.min(1, this.liftProgress) * rope.length * 0.9999, this.ropeSpot);
       playerSeat.cell = this.route.liftCell;
       playerSeat.along = Math.min(1, this.liftProgress) * rope.length;
@@ -1065,7 +1123,7 @@ export class SnowboardRide {
     throttle = Math.max(-1, Math.min(1, throttle));
     if (this.crashTimer > 0) {
       // Slide out, then get back up
-      this.crashTimer -= safeDt;
+      this.crashTimer -= safeDt * (this.opts.treat === "skiwasser" ? 1.7 : 1);
       steer = 0;
       throttle = 0;
       this.speed = Math.max(0.6, this.speed * Math.exp(-safeDt * 2.4));
@@ -1134,24 +1192,26 @@ export class SnowboardRide {
       if (!this.airborne) {
         // Gravity along actual terrain slope + piste flow assist + real snow-dependent surface friction
         const downSlope = -(gradX * fwdX + gradZ * fwdZ);
-        const valleyAlign = fwdX * Math.sin(this.route.downYaw) + fwdZ * Math.cos(this.route.downYaw);
-        const pisteAssist = onBareGround ? 0 : Math.max(0, valleyAlign) * (onThinSnow ? 1.8 : 4.8);
-        const gravAccel = downSlope * (onBareGround ? 7.5 : onThinSnow ? 18 : 28) + pisteAssist;
-        const tuckAccel = throttle > 0 ? throttle * (onBareGround ? 1.2 : onThinSnow ? 5.5 : 11.5) : 0;
+        const runYaw = pisteDownYaw(this.route, this.alongRun());
+        const valleyAlign = fwdX * Math.sin(runYaw) + fwdZ * Math.cos(runYaw);
+        const pisteAssist = onBareGround ? 0 : Math.max(0, valleyAlign) * (onThinSnow ? 1.6 : 3);
+        const gravAccel = downSlope * (onBareGround ? 7.5 : onThinSnow ? 14 : 18) + pisteAssist;
+        const tuckAccel = throttle > 0 ? throttle * (onBareGround ? 1.2 : onThinSnow ? 4 : 6) : 0;
         const brakeDecel = throttle < 0 ? Math.abs(throttle) * 19 : 0;
-        const carveDrag = Math.abs(steer) * (3.2 + (1 - Math.min(1, snowFactor)) * 2.6);
+        const carveDrag = Math.abs(steer) * (1.9 + (1 - Math.min(1, snowFactor)) * 2.6);
         const surfaceDrag = onBareGround
           ? 10.5 + this.speed * 1.45
           : onThinSnow
             ? 4.4 + this.speed * 0.36
-            : 0.14 * this.speed;
+            // The air holds back more the faster it gets: a run lasts, crouching pays off
+            : 0.05 * this.speed + 0.021 * this.speed * this.speed;
 
         this.speed += (gravAccel + tuckAccel - brakeDecel - carveDrag - surfaceDrag) * safeDt;
         // On snow the board starts gliding by itself, braking brings it to a stop
         const minSpeed = onBareGround || throttle < -0.3 ? 0 : Math.min(onThinSnow ? 1.2 : 4.2, this.speed + 7 * safeDt);
         this.topSpeed = Math.max(this.topSpeed, this.speed);
         this.linkTurns(steer, safeDt);
-        this.speed = this.crashTimer > 0 ? Math.min(this.speed, 14) : Math.max(minSpeed, Math.min(onBareGround ? 14 : 38, this.speed));
+        this.speed = this.crashTimer > 0 ? Math.min(this.speed, 14) : Math.max(minSpeed, Math.min(onBareGround ? 14 : 32, this.speed));
         if (onBareGround && this.speed < 0.35 && throttle <= 0.2) this.speed = 0;
 
         if (this.noSnowHintCooldown <= 0 && (onBareGround || onThinSnow) && this.speed > 5) {
@@ -1204,8 +1264,11 @@ export class SnowboardRide {
 
       // Advance world position & keep inside island bounds
       const halfWorld = (this.city.width * CELL_SIZE) / 2 - CELL_SIZE * 2;
+      const fromX = this.x;
+      const fromZ = this.z;
       this.x = Math.max(-halfWorld, Math.min(halfWorld, this.x + this.vx * safeDt));
       this.z = Math.max(-halfWorld, Math.min(halfWorld, this.z + this.vz * safeDt));
+      this.checkGates(fromX, fromZ);
       const rest = restBoard(this.heightAt, this.x, this.z, this.yaw, BOARD_HALF);
       if (this.airborne) {
         this.y += this.vy * safeDt;

@@ -15,6 +15,7 @@ import {
   citySnowDepth,
   computeSkiRunRoute,
   liftModelOf,
+  pisteAcross,
   padHeight,
   skiSpanRoute,
   isSnowCannonActive,
@@ -28,7 +29,7 @@ import {
 import { compose } from "./models.ts";
 import { PisteLayer } from "./skiPiste.ts";
 import { SnowPlumes } from "./snowPlume.ts";
-import { CANNON_MOUTH, PISTE_HALF, PISTE_OFFSET } from "./skiShapes.ts";
+import { CANNON_MOUTH, PISTE_HALF } from "./skiShapes.ts";
 import { CABIN_PAINTS, RIDER_SPOTS, RopeLine, bakeFigure, carrierParts, cellTaken, playerSeat, stationParts } from "./skiLiftModels.ts";
 import { buildAvatarRig } from "./avatarBuilder.ts";
 import { LIFT_BOARD_Y, LIFT_BOARD_Z, LIFT_SEAT, RiderAnimator, poseSitting, type RiderRigOptions } from "./riderRig.ts";
@@ -489,7 +490,7 @@ export class SkiResortLayer {
       used[model.id]! += chairs;
       riders += MAX_RIDERS;
       for (let along = 0; along <= route.length; along += CELL_SIZE / 2) {
-        for (let across = -5; across <= PISTE_OFFSET + PISTE_HALF + 3; across += CELL_SIZE / 2) {
+        for (let across = -5; across <= pisteAcross(route, along) + PISTE_HALF + 3; across += CELL_SIZE / 2) {
           const x = Math.floor((route.valley.x + Math.sin(route.upYaw) * along + Math.cos(route.upYaw) * across) / CELL_SIZE + city.width / 2);
           const y = Math.floor((route.valley.z + Math.cos(route.upYaw) * along - Math.sin(route.upYaw) * across) / CELL_SIZE + city.height / 2);
           if (x >= 0 && y >= 0 && x < city.width && y < city.height) corridor.add(y * city.width + x);
@@ -528,7 +529,7 @@ export class SkiResortLayer {
     for (const lift of this.lifts) {
       const mesh = this.chairMeshes.get(lift.model.id)!;
       const loop = lift.line.loop;
-      lift.run = (lift.run + lift.model.speed * 0.8 * dt) % loop;
+      lift.run = (lift.run + lift.model.speed * dt) % loop;
       const gap = loop / lift.chairs;
       const seats = RIDER_SPOTS[lift.model.id]!;
       let seated = 0;

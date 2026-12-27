@@ -1,5 +1,6 @@
 /** Local player profiles on this device. Names are not a server login. */
 
+import type { OpenProfile } from "../../../shared/src/index.ts";
 import { LEVEL_COUNT, listCitySlots } from "../../../shared/src/index.ts";
 import { avatarShirtHex, defaultAvatarForSeed, sanitizeAvatarConfig, type AvatarConfig } from "./avatarConfig.ts";
 import { loadUnlockedLevel } from "./levelProgress.ts";
@@ -93,7 +94,7 @@ export interface ProfileStore {
 
 export const PROFILES_KEY = "cityline-profiles";
 export const NAME_KEY = "cityline-name";
-export const MAX_PROFILES = 8;
+export const MAX_PROFILES = 40;
 
 export const PROFILE_COLORS = [
   "#c73e1d",
@@ -249,6 +250,20 @@ export function migrateLegacyName(storage: ProfileStore): PlayerProfile | null {
   }
 }
 
+/** The same numbers for a profile that is only on the server so far. */
+export function openProfileStats(entry: OpenProfile, profile: PlayerProfile): ProfileStats {
+  return {
+    cities: entry.cities,
+    population: entry.population,
+    funds: entry.funds,
+    levelUnlocked: Math.min(entry.unlocked, LEVEL_COUNT),
+    levelCount: LEVEL_COUNT,
+    levelsCleared: Math.max(0, Math.min(LEVEL_COUNT, entry.unlocked - 1)),
+    createdAt: profile.createdAt,
+    biggestCity: entry.biggest,
+  };
+}
+
 /** Aggregate library + campaign progress for the profile sheet in the lobby. */
 export function profileStats(storage: ProfileStore, profile: PlayerProfile): ProfileStats {
   const cities = listCitySlots(storage, profile.id);
@@ -273,7 +288,7 @@ export function profileStats(storage: ProfileStore, profile: PlayerProfile): Pro
   };
 }
 
-function isProfile(value: unknown): value is PlayerProfile {
+export function isProfile(value: unknown): value is PlayerProfile {
   if (!value || typeof value !== "object") return false;
   const row = value as Partial<PlayerProfile>;
   return typeof row.id === "string" && /^p-[a-z0-9]+$/i.test(row.id)

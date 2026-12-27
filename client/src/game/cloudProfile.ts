@@ -5,7 +5,7 @@
  */
 import {
   MONEYTOWN_ID, allocateCityCode, cleanCloudCode, createMoneytownCity, deleteCitySlot, listAllCityIds, listCitySlots, loadCityAuth, loadCitySlot,
-  newCloudCode, wasCoopJoined, writeCityAuth, writeCitySlotResult, type CitySave, type CloudDoc, type KeyValueStore,
+  cleanOpenKey, newCloudCode, wasCoopJoined, writeCityAuth, writeCitySlotResult, type CitySave, type CloudDoc, type KeyValueStore,
 } from "../../../shared/src/index.ts";
 import { MAX_PROFILES, listProfiles, loadProfileIndex, writeProfileIndex, type PlayerProfile } from "../ui/profiles.ts";
 import { loadUnlockedLevel, unlockAfterWin } from "../ui/levelProgress.ts";
@@ -29,9 +29,11 @@ type Reply<T> = ({ ok: true } & T) | { ok: false; reason: string; savedAt?: stri
 export interface CloudHooks {
   /** Something arrived from the server: repaint the lobby. */
   changed: () => void;
-  status: (status: CloudStatus) => void;
+  status: (status: CloudStatus, profileId: string) => void;
   /** The city on screen right now must not be replaced underneath the player. */
   inUse: () => string | null;
+  /** The city is on the server for everybody anyway: no need for a copy on this device until it is played. */
+  shared: (id: string) => boolean;
   post: (path: string, body: unknown) => Promise<unknown>;
 }
 
@@ -83,7 +85,7 @@ export class CloudProfile {
 
   /** Bring a profile from another device here. Returns it, or what went wrong. */
   async adopt(raw: string): Promise<PlayerProfile | "bad_code" | "missing" | "full" | "offline"> {
-    const code = cleanCloudCode(raw);
+    const code = cleanCloudCode(raw) ?? cleanOpenKey(raw);
     if (!code) return "bad_code";
     const here = listProfiles(this.storage).find((profile) => this.peek(profile.id)?.code === code);
     if (here) return here;
@@ -103,19 +105,29 @@ export class CloudProfile {
     return profile;
   }
 
+  /** Made on this device (then it knows the code), not taken from the open list. */
+  isOwn(profileId: string): boolean {
+    return cleanCloudCode(this.state(profileId).code) !== null;
+  }
+
+  /** Takes the profile out of the list for everybody. Nothing is deleted on the server. */
+  async hide(profileId: string): Promise<void> {
+    if (this.isOwn(profileId)) await this.post("hide", { code: this.state(profileId).code });
+  }
+
   // ---------------------------------------------------------------- one round
 
   private async run(profileId: string): Promise<boolean> {
     const profile = listProfiles(this.storage).find((entry) => entry.id === profileId);
     if (!profile) return false;
-    this.hooks.status("busy");
+    this.hooks.status("busy", profileId);
     const state = this.state(profileId);
     const gone = [...state.gone];
     const reply = await this.post<{ doc: CloudDoc }>("sync", {
       code: state.code, create: true, profile, profileAt: state.profileAt, unlocked: loadUnlockedLevel(profileId), gone,
     });
     if (!reply?.ok) {
-      this.hooks.status("offline");
+      this.hooks.status("offline", profileId);
       return false;
     }
     const doc = reply.doc;
@@ -133,6 +145,7 @@ export class CloudProfile {
       const now = this.state(profileId);
       if (now.gone.includes(id) || this.hooks.inUse() === id) continue;
       const mine = loadCitySlot(id, this.storage);
+      if (!mine && !city.gone && this.hooks.shared(id)) continue;
       const base = now.base[id];
       if (city.gone) {
         // Deleted on another device. Only if nothing was built here since.
@@ -159,7 +172,7 @@ export class CloudProfile {
       if (sent === "failed") fine = false;
     }
     if (changed) this.hooks.changed();
-    this.hooks.status(full ? "full" : fine ? "ok" : "offline");
+    this.hooks.status(full ? "full" : fine ? "ok" : "offline", profileId);
     return fine;
   }
 
@@ -217,7 +230,7 @@ export class CloudProfile {
     const reply = await this.post<{ savedAt: string }>("city/put", { code: state.code, save: { ...save, id }, auth: loadCityAuth(id, this.storage), base: state.base[id] });
     if (reply?.ok) {
       this.patch(profileId, (next) => { if (!next.gone.includes(id)) next.base[id] = reply.savedAt; });
-      this.hooks.status("ok");
+      this.hooks.status("ok", profileId);
       return "ok";
     }
     if (reply?.reason === "newer" && this.hooks.inUse() !== id) {
@@ -226,7 +239,7 @@ export class CloudProfile {
       if (got === "kept") return this.put(profileId, id);
       return got === "failed" || got === "full" ? "failed" : "ok";
     }
-    if (reply?.reason !== "newer") this.hooks.status("offline");
+    if (reply?.reason !== "newer") this.hooks.status("offline", profileId);
     return "failed";
   }
 
@@ -260,7 +273,7 @@ export class CloudProfile {
   private peek(profileId: string): CloudState | null {
     try {
       const raw = JSON.parse(this.storage.getItem(this.key(profileId)) ?? "null") as CloudState | null;
-      if (!raw || !cleanCloudCode(raw.code)) return null;
+      if (!raw || !(cleanCloudCode(raw.code) ?? cleanOpenKey(raw.code))) return null;
       return { code: raw.code, base: raw.base ?? {}, gone: Array.isArray(raw.gone) ? raw.gone : [], profileAt: Number(raw.profileAt) || 0, known: raw.known === true };
     } catch {
       return null;

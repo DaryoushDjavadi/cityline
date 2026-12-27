@@ -334,6 +334,22 @@ export function pickCityRay(
     }
   }
 
+  // The summit station is stored with its lift, not on its cell: hitting it means the lift
+  const lifts = city.progress?.skiLifts;
+  for (const key in lifts) {
+    const valley = Number(key);
+    if (city.services[valley] !== ServiceKind.SkiLift) continue;
+    const top = cellCoords(city, lifts[valley]!.summitCell);
+    const at = cellToWorld(city, top.x, top.y);
+    const base = cellHeight(city, top.x, top.y);
+    const half = CELL_SIZE * 0.44;
+    const t = intersectRayAabb(origin, dir, { minX: at.x - half, minY: base, minZ: at.z - half, maxX: at.x + half, maxY: base + 6.2, maxZ: at.z + half });
+    if (t === null || t >= bestT) continue;
+    bestT = t;
+    bestIndex = valley;
+    ({ x: bestX, y: bestY } = cellCoords(city, valley));
+  }
+
   if (bestIndex >= 0) {
     return {
       kind: "building",

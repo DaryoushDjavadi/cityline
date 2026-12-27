@@ -592,7 +592,7 @@
           <div class="profile-stage-head">
             <div class="profile-stage-copy">
               <p class="lobby-kicker">Profil</p>
-              <p class="note">Tippe auf dein Profil oder lege ein neues an.</p>
+              <p class="note">Such dir ein Profil aus oder leg ein neues an. Alle Profile und Städte sind für alle offen.</p>
             </div>
             <button id="profile-new-btn" class="profile-new-cta" type="button">
               <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
@@ -608,18 +608,6 @@
             <p id="profile-create-error" class="note" hidden></p>
           </form>
           <div id="profile-grid" class="profile-grid"></div>
-          <div class="profile-fetch">
-            <button id="profile-fetch-open" class="profile-fetch-open" type="button">Profil von anderem Gerät holen</button>
-            <form id="profile-fetch" class="profile-create" hidden>
-              <label class="field">Dein Code <input id="profile-fetch-code" maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD-EFGH-JKMN" /></label>
-              <p class="note">Den Code findest du auf deinem anderen Gerät unter „Profil öffnen“.</p>
-              <div class="row">
-                <button id="profile-fetch-go" type="submit">Profil holen</button>
-                <button id="profile-fetch-cancel" type="button">Abbrechen</button>
-              </div>
-              <p id="profile-fetch-note" class="note" role="status" hidden></p>
-            </form>
-          </div>
         </div>
 
         <div id="lobby-home" class="lobby-stage" hidden>
@@ -636,14 +624,8 @@
               <div class="profile-panel-body">
                 <p class="profile-panel-lead">Dein Profil und deine Städte, auf jedem Gerät.</p>
                 <dl id="lobby-profile-stats" class="profile-stats"></dl>
-                <section class="profile-cloud" aria-label="Auf anderen Geräten spielen">
+                <section class="profile-cloud" aria-label="Sicherung">
                   <p class="profile-cloud-state" id="profile-cloud-state" role="status"></p>
-                  <p class="profile-cloud-code"><span>Dein Code</span><b id="profile-cloud-code"></b></p>
-                  <p class="note">Gib ihn auf deinem anderen Gerät ein oder öffne dort den Link. Wer den Code hat, kann mit deinem Profil spielen: Zeig ihn nur Leuten, denen du vertraust.</p>
-                  <div class="profile-panel-actions">
-                    <button id="profile-cloud-copy" type="button">Code kopieren</button>
-                    <button id="profile-cloud-link" type="button">Link teilen</button>
-                  </div>
                 </section>
                 <div class="profile-panel-actions">
                   <button id="lobby-edit-avatar" type="button">Charakter anpassen</button>
@@ -669,7 +651,7 @@
             <header class="lobby-section-head">
               <div>
                 <p class="lobby-kicker">Bibliothek</p>
-                <h2>Deine Städte</h2>
+                <h2>Alle Städte</h2>
               </div>
               <button id="save-city" type="button">Diese Stadt speichern</button>
             </header>

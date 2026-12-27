@@ -1,5 +1,5 @@
 import { cellsWith } from "./cells.ts";
-import { CELL_SIZE, COST, cellCoords, cellToWorld, inBounds } from "./grid.ts";
+import { cellIndex, CELL_SIZE, COST, cellCoords, cellToWorld, inBounds } from "./grid.ts";
 import { climateAt, type WeatherKind } from "./climate.ts";
 import { cityBuildingRot, cityRotYaw } from "./city.ts";
 import { sampleLiveTerrainHeight } from "./terraforming.ts";
@@ -275,13 +275,20 @@ export interface LiftModel {
 
 /** Lifts to choose from when building. The index is stored with the lift; lifts from older saves are 0. */
 export const LIFT_MODELS: readonly LiftModel[] = [
-  { id: 0, name: "Holz-Zweier", note: "gemütlich", cost: COST.skiLift, speed: 7, income: 110 },
-  { id: 1, name: "Vierersessel", note: "schnell, mit Haube", cost: 9800, speed: 11, income: 150 },
-  { id: 2, name: "Gondel", note: "am schnellsten", cost: 14500, speed: 15, income: 200 },
+  { id: 0, name: "Holz-Zweier", note: "gemütlich", cost: COST.skiLift, speed: 3, income: 110 },
+  { id: 1, name: "Vierersessel", note: "schnell, mit Haube", cost: 9800, speed: 4, income: 150 },
+  { id: 2, name: "Gondel", note: "am schnellsten", cost: 14500, speed: 5, income: 200 },
 ];
 
 export function liftModelOf(city: CityState, cell: number): LiftModel {
   return LIFT_MODELS[city.progress?.skiLifts?.[cell]?.model ?? 0] ?? LIFT_MODELS[0]!;
+}
+
+/** Valley station of the lift whose summit station stands on this cell, or -1. */
+export function liftOfSummit(city: CityState, cell: number): number {
+  const lifts = city.progress?.skiLifts;
+  for (const key in lifts) if (lifts[Number(key)]!.summitCell === cell) return Number(key);
+  return -1;
 }
 
 /** A summit station stands on this cell although no building is stored there. */
@@ -310,6 +317,66 @@ export interface SkiRunRoute {
   downYaw: number;
   length: number;
   poles: SkiPistePole[];
+  /** The run swings away from the lift in wide bows and comes back; missing = straight. */
+  bow?: { wide: number; count: number };
+}
+
+/** Middle of the run beside the lift line, in world units. */
+export const PISTE_OFFSET = 15;
+
+/** Distance of the middle of the run from the lift line, `along` metres above the valley station. */
+export function pisteAcross(route: SkiRunRoute, along: number): number {
+  const { bow } = route;
+  if (!bow) return PISTE_OFFSET;
+  const t = Math.max(0, Math.min(1, along / route.length));
+  return PISTE_OFFSET + bow.wide * 0.5 * (1 - Math.cos(t * bow.count * Math.PI * 2));
+}
+
+/** World position on the run: `side` metres from its middle, away from the lift. */
+export function pistePoint(route: SkiRunRoute, along: number, side = 0): { x: number; z: number } {
+  const across = pisteAcross(route, along) + side;
+  const sin = Math.sin(route.upYaw);
+  const cos = Math.cos(route.upYaw);
+  return { x: route.valley.x + sin * along + cos * across, z: route.valley.z + cos * along - sin * across };
+}
+
+/** Which way the run leads down at this height (0 = +Z). */
+export function pisteDownYaw(route: SkiRunRoute, along: number): number {
+  if (!route.bow) return route.downYaw;
+  return route.downYaw + Math.atan((pisteAcross(route, along + 1) - pisteAcross(route, along - 1)) / 2);
+}
+
+/** Widest bows that fit without water, roads or houses in the way. */
+function pisteBow(city: CityState, route: SkiRunRoute): SkiRunRoute["bow"] {
+  if (route.length < 90) return undefined;
+  const count = Math.max(1, Math.round(route.length / 125));
+  const blocked = (x: number, z: number): boolean => {
+    const cx = Math.floor(x / CELL_SIZE + city.width / 2);
+    const cy = Math.floor(z / CELL_SIZE + city.height / 2);
+    if (!inBounds(city, cx, cy)) return true;
+    const i = cellIndex(city, cx, cy);
+    const service = city.services[i]!;
+    return city.terrain[i] === 1 || city.roads[i]! !== 0 || city.zones[i]! !== 0 || city.levels[i]! > 0
+      || (service !== ServiceKind.None && service !== ServiceKind.SnowCannon && !isFunpark(service));
+  };
+  for (const wide of [46, 34, 24, 14]) {
+    const probe: SkiRunRoute = { ...route, bow: { wide, count } };
+    let free = true;
+    for (let along = 15; free && along < route.length - 15; along += 7) {
+      // Where the straight run would stand in the way as well, the bow is no worse
+      if (pisteAcross(probe, along) < PISTE_OFFSET + 5) continue;
+      for (const side of [-6, 0, 9]) {
+        const at = pistePoint(probe, along, side);
+        if (blocked(at.x, at.z)) free = false;
+      }
+    }
+    if (free) return probe.bow;
+  }
+  return undefined;
+}
+
+function isFunpark(service: number): boolean {
+  return service === ServiceKind.FunparkKicker || service === ServiceKind.FunparkRail || service === ServiceKind.FunparkBox || service === ServiceKind.FunparkPipe;
 }
 
 /**
@@ -524,24 +591,22 @@ export function skiSpanRoute(city: CityState, liftCell: number, summitCell: numb
   const length = Math.max(24, Math.hypot(dx, dz));
   const upYaw = Math.atan2(dx, dz);
   const downYaw = Math.atan2(-dx, -dz);
-  const perpX = Math.cos(upYaw);
-  const perpZ = -Math.sin(upYaw);
-  const pisteOffset = 15;
   const halfWidth = 11.5;
-  const poleSteps = Math.max(5, Math.min(18, Math.floor(length / 18)));
+  const poleSteps = Math.max(5, Math.min(26, Math.floor(length / 18)));
   const poles: SkiPistePole[] = [];
+  const route: SkiRunRoute = { liftCell, valley, summit, upYaw, downYaw, length, poles };
+  route.bow = pisteBow(city, route);
   for (let i = 1; i < poleSteps; i += 1) {
     const t = i / poleSteps;
-    const cx = valley.x + dx * t + perpX * pisteOffset;
-    const cz = valley.z + dz * t + perpZ * pisteOffset;
     for (const side of [-1, 1] as const) {
-      const px = clampW(cx + perpX * side * halfWidth);
-      const pz = clampW(cz + perpZ * side * halfWidth);
+      const at = pistePoint(route, length * t, side * halfWidth);
+      const px = clampW(at.x);
+      const pz = clampW(at.z);
       const py = sampleLiveTerrainHeight(city, px, pz);
       poles.push({ x: px, y: py, z: pz, side, color: side < 0 ? "red" : "blue" });
     }
   }
-  return { liftCell, valley, summit, upYaw, downYaw, length, poles };
+  return route;
 }
 
 export function computeSkiRunRoute(city: CityState, anchorCell: number, directAnchor = false): SkiRunRoute {

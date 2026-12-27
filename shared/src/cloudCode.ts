@@ -27,11 +27,33 @@ export function showCloudCode(code: string): string {
   return code.replace(/(.{4})(?=.)/g, "$1-");
 }
 
+/**
+ * Early development: everybody sees and plays every profile and every city, without any code.
+ * Set to false to close it again: the server then hides the list and accepts only personal codes. See docs/PROFILE.md.
+ */
+export const OPEN_PROFILES = true;
+
+/** A profile in the open list. `key` opens it while OPEN_PROFILES is on. */
+export interface OpenProfile {
+  key: string;
+  profile: Record<string, unknown>;
+  unlocked: number;
+  cities: number;
+  population: number;
+  funds: number;
+  biggest: string | null;
+}
+
+export function cleanOpenKey(raw: unknown): string | null {
+  return OPEN_PROFILES && typeof raw === "string" && /^[0-9a-f]{40}$/.test(raw) ? raw : null;
+}
+
 /** What the server keeps about one city of a profile (the city itself is a file of its own). */
 export interface CloudCity {
   name: string;
   savedAt: string;
   population: number;
+  funds?: number;
   /** Deleted by the player at this time; other devices then delete their copy too. */
   gone?: string;
 }
@@ -43,4 +65,6 @@ export interface CloudDoc {
   /** Highest unlocked campaign level. */
   unlocked: number;
   cities: Record<string, CloudCity>;
+  /** Taken out of the open list by its owner; nothing is deleted. */
+  hidden?: boolean;
 }

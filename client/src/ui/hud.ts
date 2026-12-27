@@ -45,7 +45,9 @@ import { defaultAvatarForSeed, type AvatarConfig } from "./avatarConfig.ts";
 import { AvatarEditor } from "./avatarEditor.ts";
 import { cityStatTiers, SVG_STAT_CLOCK, SVG_STAT_COIN, SVG_STAT_PEOPLE } from "./cityStats.ts";
 import type { CloudStatus } from "../game/cloudProfile.ts";
-import { cleanProfileName, MAX_PROFILES, profileAvatar, profileInitial, profileLevelBadgeFromStats, profileStats, type LevelBadgeTier, type PlayerProfile, type ProfileStats } from "./profiles.ts";
+import type { OpenProfile } from "../../../shared/src/index.ts";
+import { SKI_TREATS, type SkiTreat } from "../walk/snowboardRide.ts";
+import { cleanProfileName, isProfile, openProfileStats, MAX_PROFILES, profileAvatar, profileInitial, profileLevelBadgeFromStats, profileStats, type LevelBadgeTier, type PlayerProfile, type ProfileStats } from "./profiles.ts";
 import { REACTIONS } from "./coopFx.ts";
 
 export type ToolId =
@@ -319,7 +321,7 @@ export interface InspectView {
   /** 0.204: Political distribution & Rathaus demands. */
   cityPolitics?: InspectCityPolitics | null;
   /** 0.207: Ski Resort snowboarding entry & snow depth readout. */
-  skiResort?: { cell: number; snowDepthCm: number; system: SnowSystemView } | null;
+  skiResort?: { cell: number; snowDepthCm: number; system: SnowSystemView; bar?: { treat: SkiTreat | null } } | null;
   /** 0.207: Snow Cannon mode toggle (Auto / Ein / Aus). */
   snowCannon?: { cell: number; mode: SnowCannonMode; active: boolean; snowDepthCm: number; system: SnowSystemView } | null;
   note: string | null;
@@ -344,10 +346,10 @@ export interface HudControls {
   onCreateProfile: (name: string, avatar?: AvatarConfig) => void;
   onUpdateProfileAvatar?: (avatar: AvatarConfig) => void;
   onDeleteProfile?: (id: string) => void;
-  /** Bring a profile from another device; resolves to a message, or null when it worked. */
-  onFetchProfile: (code: string) => Promise<string | null>;
-  /** Personal code of a profile, ready to show. */
-  cloudCode: (profileId: string) => string;
+  /** Play a profile that is only on the server so far; resolves to a message, or null when it worked. */
+  onOpenProfile: (key: string) => Promise<string | null>;
+  /** Made on this device: deleting takes it out of the list for everybody. */
+  isOwnProfile: (id: string) => boolean;
   onSwitchProfile: () => void;
   onJoinCode: (code: string) => void;
   onOpenLobby: () => void;
@@ -377,6 +379,7 @@ export interface HudControls {
   onSelectHarborBoat?: (boatId: number) => void;
   onStartWakeboarding?: (harborCell: number, role: "driver" | "rider") => void;
   onStartSurfing?: (harborCell: number) => void;
+  onSkiTreat?: (id: SkiTreat) => void;
   onStartSnowboarding?: (cell: number, rideLift?: boolean) => void;
   onSnowCannonMode?: (mode: SnowCannonMode) => void;
   onAllSnowCannons?: (mode: SnowCannonMode) => void;
@@ -441,9 +444,10 @@ export interface Hud {
   setLobby: (open: boolean) => void;
   setLobbyLoading: (busy: boolean, message?: string, key?: string) => void;
   setLobbyStage: (stage: "profiles" | "cities") => void;
-  setProfiles: (profiles: PlayerProfile[], activeId: string | null) => void;
-  /** Personal code and how the copy on the server is doing. */
-  setCloud: (code: string, status: CloudStatus) => void;
+  /** `open`: everybody else's, from the server. */
+  setProfiles: (profiles: PlayerProfile[], activeId: string | null, open?: OpenProfile[]) => void;
+  /** How the copy on the server is doing. */
+  setCloud: (status: CloudStatus) => void;
   /** Fill the expandable lobby profile sheet (cross-city stats). */
   setProfileStats: (stats: ProfileStats | null) => void;
   setProfileError: (text: string) => void;
@@ -893,7 +897,9 @@ export function createHud(events: HudControls): Hud {
     }
     pendingDeleteProfileId = profile.id;
     profileDeleteTitle.textContent = `Profil „${profile.name}“ wirklich löschen?`;
-    profileDeleteText.textContent = `Das Profil wird nur von diesem Gerät entfernt. Mit dem Code ${events.cloudCode(profile.id)} holst du es jederzeit zurück. Schreib ihn dir auf.`;
+    profileDeleteText.textContent = events.isOwnProfile(profile.id)
+      ? "Das Profil verschwindet aus der Liste, auch für alle anderen. Die Städte bleiben und sind weiter spielbar."
+      : "Das Profil wird nur von diesem Gerät entfernt. In der Liste bleibt es stehen.";
     profileDeleteModal.hidden = false;
   };
   profileDeleteCancel?.addEventListener("click", closeProfileDeleteConfirm);
@@ -1009,6 +1015,8 @@ export function createHud(events: HudControls): Hud {
   requiredButton("#zoom-out").addEventListener("click", () => events.onZoom(-1));
   const avatarEditor = new AvatarEditor(document.body);
   let lastProfiles: PlayerProfile[] = [];
+  let lastOpen: OpenProfile[] = [];
+  let formBySelf = false;
   let lastActiveProfileId: string | null = null;
   const profileNewBtn = requiredButton("#profile-new-btn");
   const openProfileCreate = () => {
@@ -1032,54 +1040,6 @@ export function createHud(events: HudControls): Hud {
       onCancel: () => {},
     });
   });
-  const fetchForm = required<HTMLFormElement>("#profile-fetch");
-  const fetchOpen = requiredButton("#profile-fetch-open");
-  const fetchCode = requiredInput("#profile-fetch-code");
-  const fetchNote = required("#profile-fetch-note");
-  const showFetch = (open: boolean) => {
-    fetchForm.hidden = !open;
-    fetchOpen.hidden = open;
-    if (open) required("#profile-create").hidden = true;
-    fetchNote.hidden = true;
-    if (open) fetchCode.focus();
-  };
-  fetchOpen.addEventListener("click", () => showFetch(true));
-  requiredButton("#profile-fetch-cancel").addEventListener("click", () => showFetch(false));
-  fetchForm.addEventListener("submit", (event) => {
-    event.preventDefault();
-    const go = requiredButton("#profile-fetch-go");
-    go.disabled = true;
-    fetchNote.hidden = false;
-    fetchNote.textContent = "Dein Profil wird geholt …";
-    void events.onFetchProfile(fetchCode.value).then((problem) => {
-      go.disabled = false;
-      if (problem) {
-        fetchNote.textContent = problem;
-        return;
-      }
-      fetchCode.value = "";
-      showFetch(false);
-    });
-  });
-  let cloudCode = "";
-  const cloudLink = () => `${location.origin}${location.pathname}#profil=${cloudCode}`;
-  const copyText = async (button: HTMLButtonElement, text: string) => {
-    const label = button.textContent;
-    try {
-      await navigator.clipboard.writeText(text);
-      button.textContent = "Kopiert";
-    } catch {
-      button.textContent = "Kopieren ging nicht";
-    }
-    window.setTimeout(() => { button.textContent = label; }, 1600);
-  };
-  const cloudCopy = requiredButton("#profile-cloud-copy");
-  cloudCopy.addEventListener("click", () => void copyText(cloudCopy, cloudCode));
-  const cloudShare = requiredButton("#profile-cloud-link");
-  cloudShare.addEventListener("click", () => {
-    if (!navigator.share) return void copyText(cloudShare, cloudLink());
-    navigator.share({ title: "Mein Cityline-Profil", url: cloudLink() }).catch(() => undefined);
-  });
   requiredButton("#profile-create-cancel").addEventListener("click", () => {
     profileForm.hidden = true;
     profileError.hidden = true;
@@ -1095,7 +1055,7 @@ export function createHud(events: HudControls): Hud {
       return;
     }
     if (lastProfiles.length >= MAX_PROFILES) {
-      profileError.textContent = "Mehr Profile passen auf diesem Gerät nicht (höchstens 8).";
+      profileError.textContent = `Mehr Profile passen auf diesem Gerät nicht (höchstens ${MAX_PROFILES}).`;
       profileError.hidden = false;
       return;
     }
@@ -1476,14 +1436,20 @@ export function createHud(events: HudControls): Hud {
     setLobbyHomeTab(tab) {
       paintLobbyHomeTab(tab);
     },
-    setProfiles(profiles, activeId) {
+    setProfiles(profiles, activeId, open) {
+      if (open) lastOpen = open;
+      const here = new Set(profiles.map((profile) => profile.id));
+      const others = lastOpen.flatMap((entry) => {
+        const profile = entry.profile as unknown as PlayerProfile;
+        return isProfile(profile) && !here.has(profile.id) ? [{ profile, entry: entry as OpenProfile | null }] : [];
+      });
       lastProfiles = profiles;
       lastActiveProfileId = activeId;
       profileNewBtn.disabled = profiles.length >= MAX_PROFILES;
-      profileNewBtn.title = profiles.length >= MAX_PROFILES ? "Höchstens 8 Profile pro Gerät" : "Neues Profil erstellen";
-      const cards: HTMLElement[] = profiles.map((profile, idx) => {
+      profileNewBtn.title = profiles.length >= MAX_PROFILES ? `Höchstens ${MAX_PROFILES} Profile pro Gerät` : "Neues Profil erstellen";
+      const cards: HTMLElement[] = [...profiles.map((profile) => ({ profile, entry: null as OpenProfile | null })), ...others].map(({ profile, entry }, idx) => {
         const isActive = profile.id === activeId;
-        const badge = profileLevelBadgeFromStats(profileStats(localStorage, profile));
+        const badge = profileLevelBadgeFromStats(entry ? openProfileStats(entry, profile) : profileStats(localStorage, profile));
         const avatarCfg = profileAvatar(profile);
         const portraitUrl = renderAvatarPortrait(avatarCfg);
         const card = document.createElement("button");
@@ -1518,13 +1484,26 @@ export function createHud(events: HudControls): Hud {
         lvl.innerHTML = `${tierEmblemSvg(badge.tier)}<span>${badge.shortLabel} · ${badge.tierLabel}</span>`;
         const tag = document.createElement("small");
         tag.className = "ticket-tag";
-        tag.textContent = isActive ? "AKTIVER PASS" : "FREIE FAHRT";
+        const towns = entry?.cities ?? 0;
+        tag.textContent = isActive ? "AKTIVER PASS" : towns > 0 ? `${towns} ${towns === 1 ? "Stadt" : "Städte"}` : "FREIE FAHRT";
         body.append(avatar, label, lvl, tag);
         card.append(stub, perf, body);
-        card.addEventListener("click", () => events.onPickProfile(profile.id));
+        card.addEventListener("click", () => {
+          if (!entry) return events.onPickProfile(profile.id);
+          card.disabled = true;
+          void events.onOpenProfile(entry.key).then((problem) => {
+            card.disabled = false;
+            profileError.textContent = problem ?? "";
+            profileError.hidden = !problem;
+          });
+        });
 
         const wrap = document.createElement("div");
         wrap.className = "profile-card-wrap";
+        if (entry) {
+          wrap.append(card);
+          return wrap;
+        }
         const delBtn = document.createElement("button");
         delBtn.type = "button";
         delBtn.className = "profile-delete-btn";
@@ -1539,7 +1518,10 @@ export function createHud(events: HudControls): Hud {
         return wrap;
       });
       profileGrid.replaceChildren(...cards);
-      if (profiles.length === 0) {
+      // Opened by itself because nobody was there yet: close it once there is somebody to pick
+      if (cards.length > 0 && formBySelf && !profileName.value) profileForm.hidden = true;
+      formBySelf = cards.length === 0;
+      if (cards.length === 0) {
         profileForm.hidden = false;
         profileName.focus();
       }
@@ -1555,9 +1537,7 @@ export function createHud(events: HudControls): Hud {
         profileChipLabel.textContent = current.name;
       }
     },
-    setCloud(code, status) {
-      cloudCode = code;
-      required("#profile-cloud-code").textContent = code;
+    setCloud(status) {
       const line = required("#profile-cloud-state");
       line.dataset.state = status;
       line.textContent = {
@@ -2194,6 +2174,7 @@ export function createHud(events: HudControls): Hud {
         }
         if (view.skiResort) {
           const sr = view.skiResort;
+          if (sr.bar) logiNodes.push(skiBarPanel(sr.bar.treat, (id) => events.onSkiTreat?.(id)));
           logiNodes.push(
             skiResortPanel(
               sr.snowDepthCm,
@@ -3452,6 +3433,40 @@ function skiResortPanel(
 
   actions.append(dropBtn, liftBtn);
   wrap.append(head, actions);
+  return wrap;
+}
+
+const TREAT_PICTURES: Record<SkiTreat, string> = {
+  kakao: '<path d="M7 14h17v10a6 6 0 0 1-6 6h-5a6 6 0 0 1-6-6Z" fill="#c8452f"/><path d="M24 17h2a4 4 0 0 1 0 8h-2" fill="none" stroke="#c8452f" stroke-width="2.6"/><ellipse cx="15.500" cy="14" rx="8.500" ry="2.600" fill="#5b3524"/><path d="M12 8c-2-2 2-3 0-5M18 8c-2-2 2-3 0-5" fill="none" stroke="#8a7f86" stroke-width="1.800" stroke-linecap="round"/>',
+  schmarrn: '<ellipse cx="17" cy="24" rx="14" ry="5" fill="#8a7f86"/><ellipse cx="17" cy="22.500" rx="14" ry="5" fill="#fff"/><path d="M8 21l4-5 5 3-3 5ZM16 17l6-3 4 6-6 4ZM12 14l5-3 3 4-5 3Z" fill="#e9b246" stroke="#b57a22"/><circle cx="25" cy="22" r="2" fill="#a52a3c"/><circle cx="10" cy="23.500" r="1.800" fill="#a52a3c"/>',
+  skiwasser: '<path d="M10 7h14l-2 23H12Z" fill="#fff" stroke="#8a7f86"/><path d="M11 13h12l-1.400 16h-9.200Z" fill="#e2566a"/><path d="M19 12l5-9" stroke="#3b7fb0" stroke-width="2.200" stroke-linecap="round"/><circle cx="14" cy="20" r="1.100" fill="#f7b7c0"/><circle cx="19" cy="24" r="1.100" fill="#f7b7c0"/>',
+};
+
+/** Counter of the mountain hut: one treat for the next run. */
+function skiBarPanel(current: SkiTreat | null, onPick: (id: SkiTreat) => void): HTMLElement {
+  const wrap = document.createElement("section");
+  wrap.className = "insp-harbor insp-ski";
+  const title = document.createElement("strong");
+  title.textContent = "Skibar";
+  const list = document.createElement("div");
+  list.className = "insp-treats";
+  for (const treat of SKI_TREATS) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "insp-treat";
+    btn.setAttribute("aria-pressed", String(current === treat.id));
+    btn.innerHTML = `<svg viewBox="0 0 34 34" aria-hidden="true">${TREAT_PICTURES[treat.id]}</svg><span>${treat.name}</span><small>${treat.does}</small>`;
+    btn.addEventListener("click", () => {
+      for (const other of list.querySelectorAll(".insp-treat")) other.setAttribute("aria-pressed", String(other === btn));
+      onPick(treat.id);
+    });
+    list.append(btn);
+  }
+  const note = document.createElement("small");
+  note.className = "insp-treat-note";
+  note.textContent = "Wirkt bei deiner nächsten Fahrt.";
+  list.append(note);
+  wrap.append(title, list);
   return wrap;
 }
 
