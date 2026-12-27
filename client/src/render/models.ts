@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { blobPositions, facetShade, tierPositions } from "./facets.ts";
 import { farmModelKey, lumberModelKey, mineModelKey, ServiceKind, Zone } from "../../../shared/src/index.ts";
+import { styleParts } from "./modelStyle.ts";
 import { buildingVariants, variantKey } from "./buildingVariants.ts";
 
 export interface BuiltModel {
@@ -9,7 +10,7 @@ export interface BuiltModel {
   geometry: THREE.BufferGeometry;
 }
 
-type Shape = "box" | "cyl" | "cone" | "sphere" | "gable" | "blob" | "tier";
+type Shape = "box" | "cyl" | "cone" | "sphere" | "gable" | "blob" | "tier" | "plate";
 
 export interface Part {
   shape: Shape;
@@ -25,6 +26,8 @@ export interface Part {
   rz?: number;
   /** Explicit night-window marker (sets vertex attribute aWindow = 1.0). */
   window?: boolean;
+  /** Wall that takes the paint of the single building (aWindow = 2). */
+  paint?: boolean;
 }
 
 export const box = (x: number, y: number, z: number, sx: number, sy: number, sz: number, color: number, rot?: Partial<Pick<Part, "rx" | "ry" | "rz">>): Part => ({
@@ -79,7 +82,8 @@ function partGeometry(part: Part, detail = 1): THREE.BufferGeometry {
     geometry = new THREE.BufferGeometry();
     geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
     geometry.computeVertexNormals();
-  } else geometry = new THREE.BoxGeometry(part.sx, part.sy, part.sz);
+  } else if (part.shape === "plate") geometry = new THREE.PlaneGeometry(part.sx, part.sy);
+  else geometry = new THREE.BoxGeometry(part.sx, part.sy, part.sz);
   if (part.rx || part.ry || part.rz) {
     geometry.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(part.rx ?? 0, part.ry ?? 0, part.rz ?? 0)));
   }
@@ -117,7 +121,7 @@ export function compose(parts: Part[], detail = 1): THREE.BufferGeometry {
   for (let pi = 0; pi < pieces.length; pi += 1) {
     const piece = pieces[pi]!;
     const part = parts[pi]!;
-    const winVal = part.window === true || part.color === WIN ? 1 : 0;
+    const winVal = part.paint === true ? 2 : part.window === true || part.color === WIN ? 1 : 0;
     const positions = piece.getAttribute("position");
     const normals = piece.getAttribute("normal");
     const colors = piece.getAttribute("color");
@@ -1611,11 +1615,11 @@ export function buildTreeModels(): BuiltModel[] {
     { shape: "tier", x: 0, y: 2.78, z: 0, sx: 0.36, sy: 0.96, sz: 0.36, color: leafTop },
   ];
   return [
-    { key: "tree0", height: 3.3, geometry: compose(oak(0x5c8e42, 0x74a452, 0x8eba62)) },
-    { key: "tree1", height: 3.25, geometry: compose(birch(0x78a854, 0x90be64, 0xa8cf72)) },
-    { key: "tree2", height: 3.35, geometry: compose(linden(0x689648, 0x82ae58, 0x9ac268)) },
-    { key: "tree3", height: 3.65, geometry: compose(spruce(0x3f6e40, 0x4d7e4a, 0x5c8e54, 0x6fa062, 1.06)) },
-    { key: "tree4", height: 3.55, geometry: compose(fir(0x37643b, 0x457446, 0x548452, 0x679660)) },
+    { key: "tree0", height: 3.3, geometry: compose(oak(0x5c9a42, 0x74b04a, 0x92c95c)) },
+    { key: "tree1", height: 3.25, geometry: compose(birch(0x86b84e, 0x9fcb5c, 0xb9dc70)) },
+    { key: "tree2", height: 3.35, geometry: compose(linden(0x68a244, 0x86bb50, 0xa2cf62)) },
+    { key: "tree3", height: 3.65, geometry: compose(spruce(0x2f6a48, 0x3d7c4f, 0x4d8f57, 0x62a463, 1.06)) },
+    { key: "tree4", height: 3.55, geometry: compose(fir(0x2b6246, 0x37734c, 0x468454, 0x5a985f)) },
     { key: "tree5", height: 3.35, geometry: compose(umbrellaPine(0x467442, 0x598a4e, 0x71a05d)) },
     { key: "tree6", height: 3.45, geometry: compose(palm(0x488838, 0x5fa444, 0x7cc052)) },
     { key: "tree7", height: 3.45, geometry: compose(cypress(0x385e38, 0x477242, 0x5b884e)) },
@@ -1662,7 +1666,7 @@ export function buildModels(): BuiltModel[] {
   return Object.entries({ ...CATALOG, ...buildingVariants({ box, pitch, win: WIN }) }).map(([key, entry]) => ({
     key,
     height: entry.height,
-    geometry: compose(entry.parts),
+    geometry: compose(styleParts(key, entry.parts, WIN)),
   }));
 }
 

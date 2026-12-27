@@ -655,7 +655,7 @@ export class CityRenderer {
     this.renderer.setPixelRatio(this.quality.pixelRatio);
     this.renderer.info.autoReset = false;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMapping = THREE.NeutralToneMapping;
     this.renderer.toneMappingExposure = 1.05;
     this.fx = new StyleFx(this.renderer);
     this.fx.low = this.quality.level === "low";
@@ -1531,6 +1531,7 @@ gl_Position = projectionMatrix * mvPosition;`,
   }
 
   sync(city: CityState, overlays: Overlays): void {
+    this.shadowAt.dirty = true;
     withStillTerrain(city, () => this.syncAll(city, overlays));
   }
 
@@ -2057,7 +2058,7 @@ gl_Position = projectionMatrix * mvPosition;`,
           // Houses face their street and get a small colour variation (one fixed tint per cell).
           const plain = city.zones[index] === Zone.Farm || city.zones[index] === Zone.Mine || city.zones[index] === Zone.Lumber;
           const tint = plain ? 0xffffff : HOUSE_TINTS[scatter(x * 7 + 3, y * 5 + 1) % HOUSE_TINTS.length];
-          const base = powered ? (nightWarm ? 0xfff1d2 : 0xffffff) : 0x8d847c;
+          const base = powered ? (nightWarm ? 0xfff1d2 : 0xffffff) : 0xc8c2bd;
           const storedRot = cityBuildingRot(city, index);
           const bRot = storedRot !== null ? cityRotYaw(storedRot) : (plain ? 0 : roadFacing(city, x, y));
           const bY = this.heightOf(index);
@@ -2111,7 +2112,7 @@ gl_Position = projectionMatrix * mvPosition;`,
         const harborPush = dir ? HARBOR_SEA_PUSH : 0;
         const hx = world.x + (dir ? dir.dx * harborPush : 0);
         const hz = world.z + (dir ? dir.dy * harborPush : bigAir ? CELL_SIZE * 0.5 : 0);
-        this.placeModel(key, hx, hz, airportLit ? (nightWarm ? 0xfff1d2 : 0xffffff) : 0x8d847c, index, this.heightOf(index), facing);
+        this.placeModel(key, hx, hz, airportLit ? (nightWarm ? 0xfff1d2 : 0xffffff) : 0xc8c2bd, index, this.heightOf(index), facing);
       } else if (!isRoad(city, index) && !isLine(city, index) && !isPipe(city, index) && city.zones[index] === Zone.None && city.services[index] === ServiceKind.None && !isWater(city, index) && !isBeach(city, index)) {
         const forest = city.gen?.forest ?? 50;
         const seed = city.gen?.seed ?? 1;
@@ -3111,9 +3112,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.adaptResolution(started);
     this.renderer.info.reset();
     this.frameIndex += 1;
-    if (this.quality.shadows && this.quality.shadowEvery > 0 && this.frameIndex % this.quality.shadowEvery === 0) {
-      this.renderer.shadowMap.needsUpdate = true;
-    }
+    if (this.quality.shadows) this.refreshShadows(started);
     this.faceSmileys(camera);
     const low = this.quality.level === "low";
     this.natureLod?.update(camera, this.renderer.domElement.height, { fullPx: low ? 34 : 26, minPx: low ? 1.3 : 0.7, cells: low ? 4 : 5 }, this.quality.shadows ? 24 : 2);
@@ -4515,6 +4514,43 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.paintLocalLights();
   }
 
+  /**
+   * Shadows are drawn again only when they would look different: the view moved on, the sun moved, the city changed.
+   * Only the high setting also follows cars and people.
+   */
+  private refreshShadows(now: number): void {
+    const at = this.shadowAt;
+    const live = this.quality.shadowEvery > 0 && this.frameIndex % this.quality.shadowEvery === 0;
+    const reach = this.shadowReach();
+    const target = this.sun.target.position;
+    const moved = Math.hypot(target.x - at.x, target.z - at.z) > reach * 0.16 || Math.abs(reach - at.reach) > at.reach * 0.2;
+    const sun = Math.round(this.sun.position.y - target.y);
+    const changed = at.dirty || sun !== at.sun;
+    if (!live && !((moved || changed) && now - at.time > 180)) return;
+    if (!this.sun.castShadow) return;
+    const cam = this.sun.shadow.camera;
+    if (cam.right !== reach) {
+      cam.left = cam.bottom = -reach;
+      cam.right = cam.top = reach;
+      cam.updateProjectionMatrix();
+    }
+    at.x = target.x;
+    at.z = target.z;
+    at.reach = reach;
+    at.sun = sun;
+    at.time = now;
+    at.dirty = false;
+    this.renderer.shadowMap.needsUpdate = true;
+  }
+
+  private readonly shadowAt = { x: 1e9, z: 1e9, reach: 1, sun: -1, time: 0, dirty: true };
+
+  /** Half width of the shadowed square: close up it is small and crisp. */
+  private shadowReach(): number {
+    const near = this.camPos.distanceTo(this.sun.target.position);
+    return Math.round(Math.max(90, Math.min(380, near * 1.05)) / 10) * 10;
+  }
+
   private configureSunShadow(): void {
     this.sun.castShadow = this.quality.shadows;
     if (!this.quality.shadows) return;
@@ -4527,7 +4563,8 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.sun.shadow.camera.bottom = -240;
     this.sun.shadow.bias = -0.00045;
     this.sun.shadow.normalBias = 0.38;
-    this.sun.shadow.radius = 3.2;
+    this.sun.shadow.radius = 2.2;
+    this.shadowAt.dirty = true;
   }
 
   private applyShadowFlags(): void {
@@ -8007,7 +8044,8 @@ function plotLines(city: CityState): THREE.BufferGeometry {
 }
 
 /** Angle that turns a model's +z side toward the first orthogonal road (Tierpark gate). */
-const HOUSE_TINTS = [0xfcf5e8, 0xf5e2c6, 0xf0cbb8, 0xf4dfae, 0xdde8d6, 0xd5e4e8, 0xf7ece0, 0xefd4cc];
+/** Homes and shops get their wall paint in the shader (WALL_PAINTS); this only shifts the whole model a little. */
+const HOUSE_TINTS = [0xffffff, 0xfffaf2, 0xfaf6ff, 0xfff6ec];
 const AWNING_COLORS = [0xc85a42, 0x3a7688, 0xd89d3c, 0x4a7b58, 0xeae0c8];
 const OUTLINE_KEYS = new Set([
   "cottage", "apartments", "tower", "shop", "office", "mall", "workshop", "factory", "plant",

@@ -87,6 +87,27 @@ export function loadRoadTiles(): Promise<void> {
   return loading;
 }
 
+/** The six greys of the road kit in the colours of docs/STYLE.md: plum asphalt, cream pavement, bright lines. */
+const ROAD_PAINTS: Array<[number, THREE.Color]> = [
+  [0x515566, new THREE.Color(0x7d7584)],
+  [0x666b80, new THREE.Color(0x645d6e)],
+  [0x7d829c, new THREE.Color(0x8f857c)],
+  [0x8e95b3, new THREE.Color(0xf1ebdc)],
+  [0x9da4c4, new THREE.Color(0x8b8391)],
+  [0xbdc6ee, new THREE.Color(0xe4d8c4)],
+  [0xadb5d9, new THREE.Color(0xd8ccb8)],
+  [0x8d93b1, new THREE.Color(0xb3a99f)],
+];
+function roadPaint(r: number, g: number, b: number): THREE.Color {
+  let best = ROAD_PAINTS[0]![1];
+  let least = 1e9;
+  for (const [hex, paint] of ROAD_PAINTS) {
+    const d = Math.abs(r * 255 - (hex >> 16)) + Math.abs(g * 255 - ((hex >> 8) & 255)) + Math.abs(b * 255 - (hex & 255));
+    if (d < least) { least = d; best = paint; }
+  }
+  return best;
+}
+
 /** Flatten a Kenney road GLB: vertex colours from the colormap (raw v), scaled to one cell, bottom at y = 0. */
 function bakeRoadTile(root: THREE.Object3D): THREE.BufferGeometry {
   root.updateMatrixWorld(true);
@@ -137,7 +158,8 @@ function bakeRoadTile(root: THREE.Object3D): THREE.BufferGeometry {
         g *= (canvasData[o + 1] ?? 255) / 255;
         b *= (canvasData[o + 2] ?? 255) / 255;
       }
-      colors.push(r, g, b);
+      const paint = roadPaint(r, g, b);
+      colors.push(paint.r, paint.g, paint.b);
     }
     const index = geo.getIndex();
     if (index) for (let i = 0; i < index.count; i += 1) indices.push(index.getX(i) + base);

@@ -32,10 +32,10 @@ const smooth01 = (t: number): number => { const k = Math.max(0, Math.min(1, t));
 
 function groundPalette(biome: BiomeId): [number, number] {
   if (biome === "arid") return [0xd9b984, 0xd0ae78];
-  if (biome === "alpine") return [0x6f9e5a, 0x679453];
-  if (biome === "tropical") return [0x58ad52, 0x4fa349];
-  if (biome === "archipelago") return [0x7eb65c, 0x74ac53];
-  return [0x7ab258, 0x71a850];
+  if (biome === "alpine") return [0x86ad5c, 0x7da455];
+  if (biome === "tropical") return [0x7dba56, 0x74b14e];
+  if (biome === "archipelago") return [0x98c264, 0x8fb95c];
+  return [0x9fbf6b, 0x96b762];
 }
 
 function terrainNoise(vx: number, vy: number, seed: number, scale: number): number {

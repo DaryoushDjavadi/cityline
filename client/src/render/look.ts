@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { WALL_PAINTS } from "./modelStyle.ts";
 import type { BiomeId, Climate } from "../../../shared/src/index.ts";
 import type { GfxProfile } from "./quality.ts";
 
@@ -490,7 +491,7 @@ export function applyLook(
   hemi.groundColor.copy(mixHex(rainy ? 0x4b5e5a : mood.ground, NIGHT.ground, nightAmt));
   // Crisp cool-slate rain & cool-indigo night ambience so warm windows and street lamps pop.
   // Nacht bewusst hell (Mondlicht): Figuren und Bäume sollen Farbe behalten.
-  hemi.intensity = lerp(rainy ? 0.86 : 1.02 + (1 - goldenAmt) * 0.3, 1.02, nightAmt);
+  hemi.intensity = lerp(rainy ? 1.5 : 1.7 + (1 - goldenAmt) * 0.25, 1.5, nightAmt);
 
   const sunDay = rainy
     ? 0xc8dcf0
@@ -500,7 +501,7 @@ export function applyLook(
         .lerp(mixB.set(0xff9642), duskAmt * 0.95)
         .getHex();
   sun.color.copy(mixHex(sunDay, NIGHT.moon, nightAmt));
-  sun.intensity = lerp(1.12 + mood.sunBoost + elev * 0.56 + goldenAmt * 0.52, 0.9, nightAmt) * (rainy ? 0.62 : cloudy ? 0.8 : 1);
+  sun.intensity = lerp(2.5 + mood.sunBoost + elev * 0.7 + goldenAmt * 0.6, 1.3, nightAmt) * (rainy ? 0.62 : cloudy ? 0.8 : 1);
   sun.castShadow = quality.shadows && !night;
 
   fill.position.set(target.x - sunDir.x * 80, 36, target.z - sunDir.z * 80);
@@ -653,11 +654,14 @@ export const COLOR_GRADE = {
 
 export function nightWindowCompile(shader: THREE.WebGLProgramParametersWithUniforms): void {
   shader.uniforms.uNightWindows = { value: 0 };
+  shader.uniforms.uWalls = { value: WALL_PAINTS.map((hex) => new THREE.Color(hex)) };
   shader.vertexShader = shader.vertexShader
     .replace(
       "#include <common>",
       `#include <common>
        attribute float aWindow;
+       #define WALLS ${WALL_PAINTS.length}.0
+       uniform vec3 uWalls[${WALL_PAINTS.length}];
        varying float vWindow;
        varying vec3 vWinWorld;`,
     )
@@ -665,7 +669,15 @@ export function nightWindowCompile(shader: THREE.WebGLProgramParametersWithUnifo
       "#include <project_vertex>",
       `#include <project_vertex>
        {
-         vWindow = aWindow;
+         vWindow = aWindow < 1.5 ? aWindow : 0.0;
+         #if defined(USE_INSTANCING) && defined(USE_INSTANCING_COLOR)
+         if (aWindow > 1.5) {
+           // Every house has its own coat of paint, fixed by where it stands
+           vec2 spot = floor(instanceMatrix[3].xz * 0.1 + 0.5);
+           float pick = fract(sin(dot(spot, vec2(12.9898, 78.233))) * 43758.5453) * WALLS;
+           vColor.xyz = uWalls[int(min(pick, WALLS - 1.0))] * instanceColor.xyz;
+         }
+         #endif
          vec4 winW = vec4(transformed, 1.0);
          #ifdef USE_INSTANCING
          winW = instanceMatrix * winW;

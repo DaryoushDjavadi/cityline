@@ -156,17 +156,16 @@ const COMMON = /* glsl */ `
   uniform vec3 uUpView;
   varying vec2 vUv;
 
-  vec3 RRTAndODTFit(vec3 v) {
-    vec3 a = v * (v + 0.0245786) - 0.000090537;
-    vec3 b = v * (0.983729 * v + 0.4329510) + 0.238081;
-    return a / b;
-  }
-  vec3 aces(vec3 color) {
-    const mat3 inM = mat3(vec3(0.59719, 0.07600, 0.02840), vec3(0.35458, 0.90834, 0.13383), vec3(0.04823, 0.01566, 0.83777));
-    const mat3 outM = mat3(vec3(1.60475, -0.10208, -0.00327), vec3(-0.53108, 1.10813, -0.07276), vec3(-0.07367, -0.00605, 1.07602));
-    color *= uExposure / 0.6;
-    color = outM * RRTAndODTFit(inM * color);
-    return clamp(color, 0.0, 1.0);
+  // Khronos PBR Neutral: colours keep their hue, only the brightest parts roll off
+  vec3 neutral(vec3 color) {
+    color *= uExposure;
+    float x = min(color.r, min(color.g, color.b));
+    color -= x < 0.08 ? x - 6.25 * x * x : 0.04;
+    float peak = max(color.r, max(color.g, color.b));
+    if (peak < 0.76) return max(color, 0.0);
+    float top = 1.0 - 0.0576 / (peak + 0.24 - 0.76);
+    color *= top / peak;
+    return clamp(mix(color, vec3(top), 1.0 - 1.0 / (0.15 * (peak - top) + 1.0)), 0.0, 1.0);
   }
   vec3 toSRGB(vec3 c) {
     return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
@@ -260,7 +259,7 @@ const PIXEL_FRAG = /* glsl */ `
       col += uSunColor * rim * (0.18 + 0.14 * uQuant);
       haze = smoothstep(uHazeRange.x, uHazeRange.y, dist) * uHazeAmt;
     }
-    vec3 srgb = toSRGB(aces(col));
+    vec3 srgb = toSRGB(neutral(col));
     // Atmospheric haze toward the sky colour (after tone mapping, so it keeps its hue).
     srgb = mix(srgb, uHaze, haze);
     // Gentle saturation and warmth.
@@ -343,7 +342,7 @@ const COMIC_FRAG = /* glsl */ `
       float hard = clamp(band / smoothL, 0.72, 1.3);
       col *= mix(1.0, hard, clamp(uBands, 0.0, 1.0));
     }
-    vec3 srgb = toSRGB(aces(col));
+    vec3 srgb = toSRGB(neutral(col));
     if (!sky) srgb = mix(srgb, uHaze, smoothstep(uHazeRange.x, uHazeRange.y, dist) * uHazeAmt);
     // Flatten tones a little (comic colour fills) and add saturation.
     float l = luma(srgb);
