@@ -21,6 +21,7 @@ import {
 } from "../../../shared/src/index.ts";
 import { disposeObject3D } from "./dispose3d.ts";
 import { softDotTexture } from "./softDot.ts";
+import { REEF_TILE, reefFloorTexture } from "./reefFloor.ts";
 
 export { findSurfBreakSpot, findSurfSpots, type SurfBreakSpot, type SurfSectionKind } from "../../../shared/src/index.ts";
 
@@ -33,8 +34,8 @@ export const WAVE_SLOTS = 5;
 const LEAD = 0.95;
 /** The swell line is longer than the part that breaks: its ends fade out in the open sea. */
 const REACH = 1.7;
-export const SEG_ALONG = 78;
-export const SEG_CROSS = 30;
+export const SEG_ALONG = 88;
+export const SEG_CROSS = 34;
 const DROPS = 260;
 const MIST = 70;
 /** Local cross-section depth span of a single wave ribbon (front trough to back). */
@@ -55,8 +56,10 @@ export interface SurfWaveInstance {
   peelAlong: number;
   /** Current lateral peel speed (world units/sec, signed by peelDir). */
   peelSpeed: number;
-  /** Forward shoreward travel speed (world units/sec). */
+  /** Forward shoreward travel speed over the reef (world units/sec). */
   travelSpeed: number;
+  /** Speed right now: the open sea is deep, there the same wave runs faster. */
+  speedNow: number;
   /** Share of the ride 0..1 where the breaking point is now. */
   ride: number;
   /** Every wave is a bit different: where it peaks, how it lies and bends, how hollow it is. */
@@ -121,17 +124,22 @@ function smoothstep(t: number): number {
 }
 
 /*
- * Cross section as 13 control points [z, y], from the flat water in front (shore side) up the face,
- * along the ceiling to the tip of the lip, over the top and down the back. z < 0 is in front of the crest.
+ * Cross section as 15 control points [z, y], from the flat water in front (shore side) up the face,
+ * along the ceiling to the tip of the lip (9), over the top and down the back. z < 0 is in front of the crest.
  */
-const CP = 13;
+const CP = 15;
 type Cross = readonly (readonly [number, number])[];
-const SWELL: Cross = [[-9, 0], [-7, 0.05], [-5.2, 0.19], [-3.8, 0.41], [-2.7, 0.63], [-1.7, 0.83], [-1, 0.94], [-0.5, 0.985], [0, 1], [0.8, 0.97], [3, 0.66], [6.5, 0.2], [12, 0]];
-const STEEP: Cross = [[-9, 0], [-6.3, -0.03], [-4, 0.04], [-2.5, 0.2], [-1.5, 0.45], [-0.9, 0.72], [-0.6, 0.9], [-0.45, 1], [-0.1, 1.05], [0.5, 1.03], [2.8, 0.64], [6.2, 0.2], [12, 0]];
-const TUBE: Cross = [[-9, 0], [-6.6, -0.02], [-3.7, -0.05], [-1.5, 0.08], [-0.3, 0.42], [-0.45, 0.8], [-1.6, 0.97], [-4.3, 0.06], [-3.75, 0.62], [-1.9, 1.05], [1.6, 0.8], [5.8, 0.22], [12, 0]];
-const BORE: Cross = [[-9, 0], [-6.8, 0], [-5.7, 0.08], [-5.05, 0.3], [-4.4, 0.47], [-3.6, 0.56], [-2.6, 0.6], [-1.6, 0.6], [-0.6, 0.57], [0.6, 0.51], [3, 0.33], [6.5, 0.12], [12, 0]];
-/** How much of the white lip sits at each control point. */
-const LIP: readonly number[] = [0, 0, 0, 0, 0.02, 0.12, 0.5, 1, 0.95, 0.5, 0.08, 0, 0];
+/** Round open-sea swell. */
+const SWELL: Cross = [[-9, 0], [-7, 0.05], [-5.3, 0.18], [-4, 0.38], [-2.9, 0.59], [-2, 0.77], [-1.4, 0.88], [-0.9, 0.95], [-0.5, 0.985], [-0.2, 0.998], [0.1, 1], [0.5, 0.99], [1.2, 0.94], [4, 0.5], [12, 0]];
+/** The reef holds its foot back: hollow face, sharp crest. */
+const STEEP: Cross = [[-9, 0], [-6.3, -0.03], [-4.1, -0.01], [-2.7, 0.12], [-1.7, 0.35], [-1.05, 0.62], [-0.72, 0.83], [-0.6, 0.95], [-0.56, 1.01], [-0.5, 1.05], [-0.28, 1.08], [0.15, 1.07], [0.9, 1], [3.6, 0.5], [12, 0]];
+/** Thrown lip around an almond-shaped tube. */
+const TUBE: Cross = [[-9, 0], [-6.4, -0.02], [-3.9, -0.05], [-1.8, 0], [-0.5, 0.2], [0, 0.5], [-0.35, 0.8], [-1.35, 0.97], [-2.75, 0.85], [-3.95, 0.16], [-3.6, 0.68], [-2.3, 1.04], [-0.3, 1.11], [3.6, 0.52], [12, 0]];
+const BORE: Cross = [[-9, 0], [-6.8, 0], [-5.8, 0.07], [-5.25, 0.26], [-4.8, 0.43], [-4.2, 0.54], [-3.5, 0.61], [-2.8, 0.64], [-2.1, 0.64], [-1.4, 0.62], [-0.7, 0.585], [0.1, 0.54], [1.2, 0.46], [4, 0.23], [12, 0]];
+/** How fast each point follows the throw: the tip falls like a thrown body, the ceiling just bends after it. */
+const FALL: readonly number[] = [1, 1, 1, 1, 1, 1, 1, 1.1, 1.5, 2, 1.7, 1.25, 1, 1, 1];
+/** How much of the white lip sits at each control point: the edge, not the glassy sheet behind it. */
+const LIP: readonly number[] = [0, 0, 0, 0, 0, 0, 0.03, 0.1, 0.42, 1, 0.85, 0.42, 0.12, 0, 0];
 
 export interface WaveColumn {
   /** Control points, height already in world units. */
@@ -156,10 +164,10 @@ export function makeWaveColumn(): WaveColumn {
  */
 export function shapeWaveColumn(out: WaveColumn, ahead: number, height: number, hollow: number, zoneLength: number, time: number, along: number): void {
   const steep = smoothstep((19 - ahead) / 15);
-  const shoulder = ahead > 6 ? lerp(1, 0.4, smoothstep((ahead - 6) / (zoneLength * 0.55))) : 1;
+  const shoulder = ahead > 5 ? lerp(1, 0.34, smoothstep((ahead - 5) / (zoneLength * 0.46))) : 1;
   const thrown = clamp01((2.2 - ahead) / 7) * hollow;
   // Soft sections crumble at once, hollow ones stay open for a while
-  const broken = smoothstep((-ahead - (0.6 + hollow * 6.2)) / (3 + hollow * 2.5));
+  const broken = smoothstep((-ahead - (0.6 + hollow * 7)) / (3 + hollow * 2.5));
   const tired = lerp(1, 0.5, smoothstep((-ahead - 12) / 45));
   const width = clamp(height / 3, 0.72, 1.2);
   const h = height * shoulder;
@@ -172,12 +180,11 @@ export function shapeWaveColumn(out: WaveColumn, ahead: number, height: number, 
     let y = lerp(sw[1], st[1], steep);
     if (thrown > 0) {
       z = lerp(z, tu[0], thrown);
-      // The tip falls like a thrown body, the rest just follows
-      y = k === 7 ? lerp(y, tu[1], thrown * thrown) : k === 8 ? lerp(y, tu[1], Math.pow(thrown, 1.6)) : lerp(y, tu[1], thrown);
+      y = lerp(y, tu[1], FALL[k] === 1 ? thrown : Math.pow(thrown, FALL[k]!));
     }
     if (broken > 0) {
-      const churn = k > 1 && k < 11
-        ? 0.09 * Math.sin(along * 1.35 + k * 1.9 + time * 5.2) + 0.06 * Math.sin(along * 2.7 - k * 2.6 - time * 7.4)
+      const churn = k > 1 && k < 13
+        ? 0.1 * Math.sin(along * 1.35 + k * 1.6 + time * 5.2) + 0.07 * Math.sin(along * 0.47 + time * 1.7) + 0.06 * Math.sin(along * 2.7 - k * 2.6 - time * 7.4)
         : 0;
       z = lerp(z, bo[0] + churn * 3.2, broken);
       y = lerp(y, Math.max(0, bo[1] * tired + churn * tired), broken);
@@ -247,6 +254,11 @@ export function crossBarrelProfile(s: number): { y: number; z: number; lip: numb
   return { y: mixPoints(probe.y, c) / 3, z: mixPoints(probe.z, c), lip: clamp01(mixPoints(Float64Array.from(LIP), c)) * probe.lip };
 }
 
+/** Deep water carries a wave faster than the shallow reef: it slows down and piles up before it breaks. */
+function deepPace(p: number): number {
+  return 1.6 - 0.6 * smoothstep((p + 0.75) / 0.7);
+}
+
 /**
  * Pure deterministic simulation of periodic coastal breaking wave sets.
  * Can be stepped in Node unit tests or in the Three.js render loop.
@@ -287,6 +299,7 @@ export class SurfWaveSim {
       peelAlong: -spot.zoneLength * 0.32 * spot.peelDir,
       peelSpeed: 4.5 * spot.peelDir,
       travelSpeed: 3.4,
+      speedNow: 3.4,
       envelope: 0,
       ride: 0,
       shift: 0,
@@ -329,6 +342,7 @@ export class SurfWaveSim {
 
   private syncWaveKinematics(w: SurfWaveInstance): void {
     const p = Math.min(1, w.progress);
+    w.speedNow = w.travelSpeed * deepPace(p);
     const halfD = this.spot.zoneDepth * 0.5;
     w.depthLocal = lerp(-halfD * 1.05, halfD * 0.95, p);
 
@@ -343,6 +357,14 @@ export class SurfWaveSim {
     const build = lerp(0.36 * smoothstep((p + LEAD) / 0.5), 1, smoothstep((p + 0.12) / 0.3));
     const subside = 1 - smoothstep((p - 0.84) / 0.16);
     w.envelope = build * subside;
+  }
+
+  /** Seconds until the wave has come this far. */
+  secondsTo(w: SurfWaveInstance, progress: number): number {
+    const step = (progress - w.progress) / 6;
+    let sum = 0;
+    for (let i = 0; i < 6; i += 1) sum += step / deepPace(w.progress + step * (i + 0.5));
+    return (sum * this.spot.zoneDepth) / w.travelSpeed;
   }
 
   /** Share of the ride 0..1 at this progress. */
@@ -377,7 +399,7 @@ export class SurfWaveSim {
     const totalDist = this.spot.zoneDepth * 1.0;
     for (const w of this.waves) {
       if (!w.active) continue;
-      w.progress += (w.travelSpeed / Math.max(1, totalDist)) * cdt;
+      w.progress += ((w.travelSpeed * deepPace(w.progress)) / Math.max(1, totalDist)) * cdt;
       if (w.progress >= 1) {
         w.active = false;
         w.envelope = 0;
@@ -415,7 +437,7 @@ export class SurfWaveSim {
     // Behind the breaking point the wave keeps the height of the section where it broke
     const ride = clamp01((along * spot.peelDir + spot.zoneLength * 0.36) / (spot.zoneLength * 0.76));
     const sec = sectionAt(spot.style, ahead < 0 ? ride : lerp(w.ride, ride, 0.6));
-    const height = w.peakHeight * w.envelope * ends * sec.height;
+    const height = w.peakHeight * w.envelope * ends * sec.height * (1 + 0.045 * Math.sin(along * 0.19 + w.shift) + 0.025 * Math.sin(along * 0.43 + w.shift * 2.3));
     if (height <= 0.02) return false;
     const inside = 1 - smoothstep((Math.abs(along) - half * 0.8) / (half * 0.3));
     // Out of the reef nothing breaks: the crest just bends down into the sea
@@ -508,7 +530,7 @@ export class SurfWaveSim {
         if (v.y > domScore && (v.y > 0 || (relShore > -7.5 && relShore < 1))) {
           domScore = v.y;
           domIdx = i;
-          domSpeed = w.travelSpeed;
+          domSpeed = w.speedNow;
           domPeel = w.peelSpeed;
           domProg = w.progress;
           domDistPeel = (along - w.peelAlong) * this.spot.peelDir;
@@ -634,10 +656,10 @@ function makeWaveMaterial(wu: WaveUniforms): THREE.MeshStandardMaterial {
       .replace("#include <common>", `#include <common>
         attribute float aWaveAlpha;
         attribute vec3 aWaveData;
-        attribute vec2 aFlow;
+        attribute vec3 aFlow;
         varying float vWaveAlpha;
         varying vec3 vWaveData;
-        varying vec2 vFlow;
+        varying vec3 vFlow;
         varying vec3 vWaveWorld;`)
       .replace("#include <begin_vertex>", `#include <begin_vertex>
         vWaveAlpha = aWaveAlpha;
@@ -654,7 +676,7 @@ function makeWaveMaterial(wu: WaveUniforms): THREE.MeshStandardMaterial {
         uniform vec3 uWaveSunDir;
         varying float vWaveAlpha;
         varying vec3 vWaveData;
-        varying vec2 vFlow;
+        varying vec3 vFlow;
         varying vec3 vWaveWorld;
         ${NOISE_GLSL}`)
       .replace("#include <color_fragment>", `#include <color_fragment>
@@ -667,6 +689,8 @@ function makeWaveMaterial(wu: WaveUniforms): THREE.MeshStandardMaterial {
         float streak = wNoise(vec2(vFlow.x * 1.5, vFlow.y * 0.42 - uWaveTime * 1.5));
         float fine = wNoise(vec2(vFlow.x * 4.2, vFlow.y * 0.9 - uWaveTime * 2.4));
         vec3 deepCol = mix(uWaveDeep, uWaveMid, 0.62 + rip * 0.3) * 1.12;
+        // Over the reef the light sand shines through the low parts of the wave
+        deepCol = mix(deepCol, uWaveLagoon * vec3(0.3, 0.72, 0.78), smoothstep(0.1, 0.9, vFlow.z) * (1.0 - 0.45 * smoothstep(0.1, 0.8, wRise)) * 0.85);
         // Sun through the thin upper part of the wave: clear green-turquoise, strongest against the light
         vec3 toEye = normalize(cameraPosition - vWaveWorld);
         float against = 0.6 + 0.4 * clamp(dot(-toEye, normalize(uWaveSunDir)), 0.0, 1.0);
@@ -675,6 +699,8 @@ function makeWaveMaterial(wu: WaveUniforms): THREE.MeshStandardMaterial {
         vec3 upView = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
         float steepness = 1.0 - abs(dot(normalize(vNormal), upView));
         float glow = smoothstep(0.3, 0.98, wRise) * smoothstep(0.06, 0.42, steepness) * against * (0.72 + 0.4 * streak);
+        // The thrown sheet is only a hand thick: glassy and bright
+        glow = max(glow, smoothstep(0.04, 0.5, wLip) * 0.8);
         vec3 waterCol = mix(deepCol, glowCol, clamp(glow, 0.0, 0.92));
         waterCol *= 0.9 + 0.2 * streak;
         // Whitewater: dense at the front of the bore, torn open behind it
@@ -683,7 +709,8 @@ function makeWaveMaterial(wu: WaveUniforms): THREE.MeshStandardMaterial {
         float white = smoothstep(0.42, 0.7, wFoam * 0.95 + (boil - 0.5) * 0.7 * step(0.02, wFoam));
         white = max(white, smoothstep(0.78, 0.96, lace) * smoothstep(0.08, 0.5, wFoam) * 0.8);
         // Falling lip: white threads that get denser toward the tip
-        float curtain = smoothstep(0.5, 0.92, wLip * 0.82 + fine * 0.42) * smoothstep(0.1, 0.45, wLip);
+        float drip = wNoise(vec2(vFlow.x * 2.3 + 0.6 * sin(vFlow.y), vFlow.y * 0.5 - uWaveTime * 1.9)) * 0.6 + fine * 0.4;
+        float curtain = smoothstep(0.62, 1.12, wLip * 0.86 + drip * 0.5) * smoothstep(0.12, 0.6, wLip);
         float totalFoam = clamp(max(white, curtain * 0.95), 0.0, 1.0);
         vec3 foamCol = mix(vec3(0.93, 0.97, 1.0) * (0.72 + 0.36 * boil), vec3(0.40, 0.48, 0.62), uWaveNight * 0.8);
         diffuseColor.rgb = mix(waterCol, foamCol, totalFoam);
@@ -699,7 +726,7 @@ function makeWaveMaterial(wu: WaveUniforms): THREE.MeshStandardMaterial {
         outgoingLight = mix(outgoingLight, foamLit, totalFoam * 0.78);
         #include <opaque_fragment>`);
   };
-  mat.customProgramCacheKey = () => "cityline-surf-wave-v3";
+  mat.customProgramCacheKey = () => "cityline-surf-wave-v4";
   return mat;
 }
 
@@ -708,15 +735,18 @@ function makeReefMaterial(wu: WaveUniforms): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
-    uniforms: wu,
+    uniforms: { ...wu, uReefFloor: { value: reefFloorTexture() } },
     vertexShader: `
       attribute float aReef;
+      attribute float aShelf;
       attribute float aFoam;
       varying float vReef;
+      varying float vShelf;
       varying float vFoam;
       varying vec3 vPos;
       void main() {
         vReef = aReef;
+        vShelf = aShelf;
         vFoam = aFoam;
         vec4 world = modelMatrix * vec4(position, 1.0);
         vPos = world.xyz;
@@ -728,32 +758,57 @@ function makeReefMaterial(wu: WaveUniforms): THREE.ShaderMaterial {
       uniform vec3 uWaveDeep;
       uniform vec3 uWaveMid;
       uniform vec3 uWaveLagoon;
+      uniform vec3 uWaveSunDir;
+      uniform sampler2D uReefFloor;
       varying float vReef;
+      varying float vShelf;
       varying float vFoam;
       varying vec3 vPos;
       ${NOISE_GLSL}
+      const float TILE = 1.0 / ${REEF_TILE.toFixed(1)};
       void main() {
         vec2 p = vPos.xz;
-        // Seen through moving water
-        vec2 wob = vec2(sin(p.y * 0.6 + uWaveTime * 1.1), cos(p.x * 0.55 - uWaveTime * 0.9)) * 0.28;
-        vec2 q = p + wob;
-        float rough = wNoise(q * 0.085) * 0.6 + wNoise(q * 0.19 + 3.0) * 0.4;
-        float shape = smoothstep(0.16, 0.62, vReef + (rough - 0.5) * 0.55);
-        // Coral heads with sandy gaps
-        float heads = wNoise(q * 0.3 + 11.0) * 0.6 + wNoise(q * 0.72) * 0.4;
-        float coral = smoothstep(0.47, 0.62, heads) * smoothstep(0.35, 0.8, shape);
-        vec3 water = mix(uWaveMid, uWaveLagoon * vec3(0.42, 0.86, 0.86), 0.62);
-        vec3 sand = mix(water, vec3(0.6, 0.68, 0.5), 0.16);
-        float kind = wNoise(q * 0.5 + 29.0);
-        vec3 rock = mix(vec3(0.02, 0.10, 0.11), mix(vec3(0.17, 0.13, 0.06), vec3(0.2, 0.07, 0.1), smoothstep(0.55, 0.75, kind)), smoothstep(0.35, 0.6, kind));
-        vec3 col = mix(sand, mix(rock, water, 0.28), coral * 0.94);
+        vec2 wob = vec2(sin(p.y * 0.6 + uWaveTime * 1.1), cos(p.x * 0.55 - uWaveTime * 0.9)) * 0.1;
+        // The look goes on through the surface, bent downwards, until it meets coral or sand
+        vec3 eye = normalize(vPos - cameraPosition);
+        vec3 ray = normalize(vec3(eye.x * 0.75, min(-0.42, eye.y), eye.z * 0.75));
+        vec2 run = ray.xz / -ray.y;
+        float uneven = wNoise(p * 0.06 + 4.0) - 0.5;
+        float ground = mix(7.5, 2.3, smoothstep(0.0, 0.9, vShelf)) + uneven * 1.3;
+        float grow = 1.75 * smoothstep(0.12, 0.6, vReef + uneven * 0.35);
+        float top = ground - grow;
+        vec2 q = p + wob + run * top;
+        float down = top;
+        vec4 floorTex = vec4(0.0);
+        for (int i = 0; i < 6; i++) {
+          floorTex = texture2D(uReefFloor, q * TILE);
+          if (ground - floorTex.a * grow <= down) break;
+          down += grow / 5.0;
+          q = p + wob + run * down;
+        }
+        down = min(down, ground);
+        float high = floorTex.a * step(0.01, grow);
+        // Light from the side gives every head a bright and a dark flank
+        vec2 sun = normalize(uWaveSunDir.xz + 0.001) * 0.32;
+        float flank = texture2D(uReefFloor, (q - sun) * TILE).a - texture2D(uReefFloor, (q + sun) * TILE).a;
+        float coral = smoothstep(0.03, 0.12, high) * smoothstep(0.05, 0.4, grow);
+        vec3 sandCol = vec3(0.80, 0.74, 0.52) * (0.94 + 0.08 * sin(q.x * 1.7 + q.y * 2.3 + 5.0 * uneven + 3.0 * wNoise(q * 0.22)));
+        vec3 bottom = mix(sandCol, floorTex.rgb * floorTex.rgb * 1.05, coral);
+        bottom *= clamp(1.0 - flank * grow * 0.6, 0.5, 1.3);
         // Moving light net on the bottom
         float net = pow(wLace(q * 0.42 + vec2(uWaveTime * 0.12, uWaveTime * 0.08)), 7.0);
-        col += vec3(0.5, 0.6, 0.5) * net * 0.16 * (1.0 - uWaveNight);
+        bottom += vec3(0.5, 0.6, 0.5) * net * 0.2 * (1.0 - uWaveNight);
+        // Water swallows red first and the bottom with depth
+        float way = down * mix(1.0, length(vec3(run, 1.0)), 0.5);
+        vec3 water = mix(uWaveMid, uWaveLagoon * vec3(0.36, 0.84, 0.88), smoothstep(0.05, 0.85, vShelf));
+        vec3 col = mix(water, bottom, exp(-way * vec3(0.46, 0.25, 0.25)));
         col *= mix(1.0, 0.4, uWaveNight);
-        float alpha = shape * 0.88;
+        float alpha = smoothstep(0.0, 0.62, vShelf) * 0.96;
+        // Flat over the water the sky lies on it, not the bottom
+        float flatLook = pow(1.0 - min(1.0, abs(eye.y)), 5.0);
+        alpha *= 1.0 - flatLook * 0.45;
         // Foam that stays on the water: closed at first, then it tears into threads
-        float lace = wLace(p * 0.5 + vec2(uWaveTime * 0.06, -uWaveTime * 0.04) + wob * 0.6);
+        float lace = wLace(p * 0.5 + vec2(uWaveTime * 0.06, -uWaveTime * 0.04) + wob * 1.6);
         float fine = wNoise(p * 2.6 + uWaveTime * 0.2);
         float f0 = vFoam * (0.55 + 0.75 * wNoise(p * 0.16 + 5.0));
         float foam = smoothstep(1.02 - f0 * 0.8, 1.2 - f0 * 0.7, lace * 0.86 + fine * 0.2) * smoothstep(0.02, 0.2, vFoam);
@@ -766,6 +821,20 @@ function makeReefMaterial(wu: WaveUniforms): THREE.ShaderMaterial {
         #include <colorspace_fragment>
       }`,
   });
+}
+
+/** 0..1 shallow water around the reef: wider and softer than the reef itself, so the sea turns turquoise bit by bit. */
+function shelfAt(spot: SurfBreakSpot, along: number, depth: number): number {
+  let sum = 0;
+  let n = 0;
+  for (let a = -2; a <= 2; a += 1) {
+    for (let d = -2; d <= 2; d += 1) {
+      const w = 6 - Math.abs(a) - Math.abs(d);
+      sum += reefDepthAt(spot, along + a * 5.5, depth + d * 5.5) * w;
+      n += w;
+    }
+  }
+  return smoothstep((sum / n) * 1.15);
 }
 
 /** Simple pool of soft round points. */
@@ -826,8 +895,12 @@ export class PointPool {
   }
 }
 
-const REEF_A = 58;
-const REEF_D = 34;
+const REEF_A = 66;
+const REEF_D = 44;
+/** Extent of the reef mesh as a share of the zone. */
+const REEF_HALF = 0.66;
+const REEF_OUT = -0.86;
+const REEF_IN = 1;
 
 /** Triangles of one wave ribbon. */
 export function waveIndices(): number[] {
@@ -878,6 +951,7 @@ export class SurfSpotView {
   private reefFoam: THREE.BufferAttribute | null = null;
   private readonly reefGrid: { along: number; depth: number }[] = [];
   private readonly buoys: THREE.Group[] = [];
+  private shelf: Float32Array | null = null;
   private readonly col = makeWaveColumn();
   private debt = 0;
   private spitIn = 0;
@@ -889,7 +963,7 @@ export class SurfSpotView {
       const pos = new THREE.BufferAttribute(new Float32Array(n * 3), 3);
       const alpha = new THREE.BufferAttribute(new Float32Array(n), 1);
       const data = new THREE.BufferAttribute(new Float32Array(n * 3), 3);
-      const flow = new THREE.BufferAttribute(new Float32Array(n * 2), 2);
+      const flow = new THREE.BufferAttribute(new Float32Array(n * 3), 3);
       const normal = new THREE.BufferAttribute(new Float32Array(n * 3), 3);
       geo.setAttribute("position", pos);
       geo.setAttribute("normal", normal);
@@ -911,15 +985,17 @@ export class SurfSpotView {
     const count = (REEF_A + 1) * (REEF_D + 1);
     const rp = new Float32Array(count * 3);
     const reef = new Float32Array(count);
+    const shelf = (this.shelf = new Float32Array(count));
     const idx: number[] = [];
     for (let a = 0; a <= REEF_A; a += 1) {
       for (let d = 0; d <= REEF_D; d += 1) {
-        const along = lerp(-0.56, 0.56, a / REEF_A) * spot.zoneLength;
-        const depth = lerp(-0.62, 0.72, d / REEF_D) * spot.zoneDepth;
+        const along = lerp(-REEF_HALF, REEF_HALF, a / REEF_A) * spot.zoneLength;
+        const depth = lerp(REEF_OUT, REEF_IN, d / REEF_D) * spot.zoneDepth;
         const i = a * (REEF_D + 1) + d;
         const w = sim.localToWorld(along, depth);
         rp.set([w.x, SURF_WATER_Y - 0.015, w.z], i * 3);
         reef[i] = reefDepthAt(spot, along, depth);
+        shelf[i] = shelfAt(spot, along, depth);
         this.reefGrid.push({ along, depth });
         if (a < REEF_A && d < REEF_D) idx.push(i, i + 1, i + REEF_D + 2, i, i + REEF_D + 2, i + REEF_D + 1);
       }
@@ -927,6 +1003,7 @@ export class SurfSpotView {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.BufferAttribute(rp, 3));
     geo.setAttribute("aReef", new THREE.BufferAttribute(reef, 1));
+    geo.setAttribute("aShelf", new THREE.BufferAttribute(shelf, 1));
     this.reefFoam = new THREE.BufferAttribute(new Float32Array(count), 1);
     geo.setAttribute("aFoam", this.reefFoam);
     geo.setIndex(idx);
@@ -972,6 +1049,20 @@ export class SurfSpotView {
     }
   }
 
+  /** Shallow water under this place, from the grid of the reef. */
+  private shelfOver(along: number, depth: number): number {
+    if (!this.shelf) return 0;
+    const { zoneLength, zoneDepth } = this.sim.spot;
+    const a = ((along / zoneLength + REEF_HALF) / (2 * REEF_HALF)) * REEF_A;
+    const d = ((depth / zoneDepth - REEF_OUT) / (REEF_IN - REEF_OUT)) * REEF_D;
+    if (!(a > 0 && d > 0 && a < REEF_A && d < REEF_D)) return 0;
+    const ia = Math.floor(a);
+    const id = Math.floor(d);
+    const i = ia * (REEF_D + 1) + id;
+    const S = this.shelf;
+    return lerp(lerp(S[i]!, S[i + 1]!, d - id), lerp(S[i + REEF_D + 1]!, S[i + REEF_D + 2]!, d - id), a - ia);
+  }
+
   /** Hide waves and buoys while the break rests. */
   rest(on: boolean): void {
     for (const b of this.buoys) b.visible = !on;
@@ -1014,14 +1105,15 @@ export class SurfSpotView {
         P[p3 + 1] = SURF_WATER_Y - 0.02 + y;
         P[p3 + 2] = spot.originZ + spot.alongDirZ * along + spot.shoreDirZ * depth;
         const edge = alongEdge * smoothstep(Math.min(s, 1 - s) / 0.13);
-        const boreFoam = col.broken * smoothstep((s - 0.1) / 0.08) * (1 - smoothstep((s - 0.66) / 0.24));
+        const boreFoam = Math.min(1, col.broken * 1.5) * smoothstep((s - 0.1) / 0.08) * (1 - smoothstep((s - 0.66) / 0.24));
         // Splash zone where the lip lands
-        const landing = col.thrown > 0.75 ? (col.thrown - 0.75) * 3 * Math.exp(-Math.pow((s - 0.17) / 0.09, 2)) : 0;
+        const landing = col.thrown > 0.7 ? (col.thrown - 0.7) * 3.2 * Math.exp(-Math.pow((s - 0.15) / 0.075, 2)) : 0;
         D[p3] = alive ? clamp01(Math.max(boreFoam, landing)) : 0;
         D[p3 + 1] = alive ? ROW_LIP[ic]! * col.lip : 0;
         D[p3 + 2] = alive ? clamp01(y / Math.max(0.8, wave.peakHeight)) : 0;
-        F[v * 2] = along;
-        F[v * 2 + 1] = s * 16;
+        F[p3] = along;
+        F[p3 + 1] = s * 16;
+        F[p3 + 2] = this.shelfOver(along, depth);
         A[v] = alive ? edge * clamp01(Math.max(clamp01(y * 1.5), D[p3]!, edge * 0.35)) : 0;
         v += 1;
       }

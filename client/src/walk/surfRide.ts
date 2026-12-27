@@ -134,6 +134,8 @@ export interface SurfPhysicsState {
   /** Last clear direction on the face: -1 down, 1 up. Down and up again pumps speed. */
   pumpDir: number;
   pumpCooldown: number;
+  /** Sideways speed of the board: how far the rail has let go. */
+  slide: number;
   /** Launched off the lip. */
   air: boolean;
   vy: number;
@@ -171,6 +173,10 @@ function wrapAngle(a: number): number {
 export const DIVE_AIR = 2.4;
 const DIVE_DEPTH = 1.35;
 const AIR_GRAVITY = 9.2;
+/** Pull down the face (a little stronger than on Earth: the waves are small and the rides short). */
+const SURF_GRAVITY = 14;
+/** The water itself runs up the face and takes the board along: climbing costs less than dropping gives. */
+const SURF_CLIMB = 7.5;
 /** Speed that is enough to fly over the lip. */
 const AIR_SPEED = 5.4;
 
@@ -213,6 +219,7 @@ export function createSurfPhysicsState(spot: SurfBreakSpot): SurfPhysicsState {
     yawRate: 0,
     pumpDir: 0,
     pumpCooldown: 0,
+    slide: 0,
     air: false,
     vy: 0,
     airYaw: 0,
@@ -412,7 +419,8 @@ export function stepSurfPhysics(
       st.event = "kickout";
     } else {
       // Carving turn rate & rail lean
-      const turnRate = 2.5 + Math.min(1, st.speed / 12) * 0.7;
+      // Slow boards pivot, fast ones draw a wider arc
+      const turnRate = lerp(3.5, 2.7, smooth01((st.trim - 3) / 10));
       let turn = -steer * turnRate;
       if (sample.onFace) {
         // Hands off the board runs along the wall at half height. Near the top the wave holds a slow board back,
@@ -429,7 +437,7 @@ export function stepSurfPhysics(
         const low = down > -0.1 ? smooth01((-2.7 - sample.relDepth) / 1) : 0;
         turn = turn * (1 - low) + clamp(wrapAngle(line - st.yaw) * 3, -2.4, 2.4) * Math.max(free, slow, low);
       }
-      st.yawRate = lerp(st.yawRate, turn, Math.min(1, cdt * 11));
+      st.yawRate = lerp(st.yawRate, turn, Math.min(1, cdt * 9));
       st.yaw = wrapAngle(st.yaw + st.yawRate * cdt);
       const targetLean = clamp(steer * (0.48 + Math.min(0.32, st.speed * 0.03)), -0.78, 0.78);
       st.carveLean = lerp(st.carveLean, targetLean, Math.min(1, cdt * 9));
@@ -441,7 +449,7 @@ export function stepSurfPhysics(
       // The wave sets the pace: next to the lip there is the most drive, far out on the shoulder it runs dry.
       // So letting go settles in the pocket, pumping beats a fast section and stalling lets the tube come over you.
       const peel = Math.max(3, Math.abs(sample.peelSpeed));
-      const drive = lerp(1.2, 0.7, smooth01((sample.distToPeel + 1) / 13)) * (throttle > 0 ? 1 + 0.36 * throttle : 1 + 0.42 * throttle);
+      const drive = lerp(1.2, 0.7, smooth01((sample.distToPeel + 1) / 13)) * (throttle > 0 ? 1 + 0.36 * throttle : 1 + 0.52 * throttle);
       // Out on the flat water in front of the wave the board sinks in and slows down until the face is there again
       const here = sim.worldToLocal(st.x, st.z);
       const ahead = sample.waveIndex < 0 || sample.relDepth < (sample.onFace ? -3.9 : 0);
@@ -457,22 +465,32 @@ export function stepSurfPhysics(
         else if (climb > 0.12 && st.pumpDir < 0) {
           st.pumpDir = 1;
           if (st.pumpCooldown <= 0) {
-            st.trim += 2.8;
+            st.trim += 3;
             st.pumpCooldown = 0.7;
           }
         }
       }
       // Speed won in a turn fades slowly, lost speed comes back quickly (braking works at once)
-      const pull = clamp(target - st.trim, -7, 7) * (waits ? 2.4 : !sample.onFace ? 0.7 : st.trim > target && throttle > -0.2 ? 0.8 : 1.5);
-      st.trim = clamp(st.trim + (pull + clamp(-slope, -0.7, 0.7) * 7 - carveDrag) * cdt, 1.6, 16);
+      const pull = clamp(target - st.trim, -7, 7) * (waits ? 2.4 : !sample.onFace ? 0.7 : st.trim > target && throttle > -0.2 ? 0.42 : 1.4);
+      // Gravity along the board, water drag that grows with the speed, and a sliding board loses speed
+      const steep = slope / Math.hypot(1, slope);
+      const drag = 0.02 * Math.max(0, st.trim - 9) ** 2;
+      // Weight on the tail or a hand in the wall holds back even where the wave pushes
+      const brake = throttle < -0.2 && st.trim > target ? -throttle * 6 : 0;
+      st.trim = clamp(st.trim + (pull - steep * (steep > 0 ? SURF_CLIMB : SURF_GRAVITY) - drag - brake - carveDrag - Math.abs(st.slide) * 0.25) * cdt, 1.6, 17);
 
       // The wave carries the board towards the beach: straight along the wall keeps its height.
       // Too far in front the push gets weaker, so the face catches up again.
       const push = waits ? 0.3 : !sample.onFace ? 0.35 : sample.relDepth > 0.3 ? 0.7 : lerp(1, 0.6, clamp((-sample.relDepth - 3.2) / 2.6, 0, 1));
       const carry = sample.waveIndex >= 0 ? sample.waveSpeed * push : 0;
-      const grip = Math.min(1, cdt * 7.5);
-      st.vx = lerp(st.vx, fwdX * st.trim + spot.shoreDirX * carry, grip);
-      st.vz = lerp(st.vz, fwdZ * st.trim + spot.shoreDirZ * carry, grip);
+      // The rail kills sideways speed. Turned hard at full speed it lets go a little and the tail slides
+      const oldX = st.vx - spot.shoreDirX * carry;
+      const oldZ = st.vz - spot.shoreDirZ * carry;
+      const grip = lerp(9, 4.6, Math.abs(steer) * smooth01((st.trim - 5) / 7));
+      st.slide = clamp((oldX * fwdZ - oldZ * fwdX) * Math.exp(-grip * cdt), -7, 7);
+      const ahead0 = lerp(oldX * fwdX + oldZ * fwdZ, st.trim, Math.min(1, cdt * 12));
+      st.vx = fwdX * ahead0 + fwdZ * st.slide + spot.shoreDirX * carry;
+      st.vz = fwdZ * ahead0 - fwdX * st.slide + spot.shoreDirZ * carry;
       st.speed = Math.hypot(st.vx, st.vz);
 
       // Fast up the face and over the edge: the lip throws the board into the air
@@ -528,7 +546,7 @@ export function stepSurfPhysics(
       }
 
       // Check wipeout in heavy churning whitewater behind the lip
-      if (sample.foam > 0.85 && sample.distToPeel < -3.6) {
+      if (sample.foam > 0.72 && sample.distToPeel < -3.6) {
         st.whitewaterTimer += cdt;
       } else {
         st.whitewaterTimer = Math.max(0, st.whitewaterTimer - cdt * 1.5);
@@ -577,7 +595,17 @@ export function stepSurfPhysics(
   }
 
   const finalSample = sim.sampleSurface(st.x, st.z);
-  if (!st.air) st.y = finalSample.y - st.dive * DIVE_DEPTH;
+  if (st.air) return finalSample;
+  if (st.mode === "surfing") {
+    // Over a steep edge the board falls instead of sticking to the water: weightless for a moment, then it lands
+    const fall = st.vy - AIR_GRAVITY * cdt;
+    const y = Math.min(st.y + fall * cdt, finalSample.y + 0.6);
+    st.vy = y > finalSample.y ? fall : clamp((finalSample.y - st.y) / cdt, -5, 2.5);
+    st.y = Math.max(y, finalSample.y);
+  } else {
+    st.y = finalSample.y - st.dive * DIVE_DEPTH;
+    st.vy = 0;
+  }
   return finalSample;
 }
 
@@ -609,6 +637,7 @@ function stepAir(st: SurfPhysicsState, sample: SurfSurfaceSample, spot: SurfBrea
     return;
   }
   st.airTurn = Math.floor((Math.abs(st.airYaw) + 1.3) / (Math.PI * 2)) * 360;
+  st.vy = 0;
   st.airPoints = 90 + (st.airTurn / 360) * 140;
   st.rideScore += st.airPoints;
   st.trim = Math.max(st.trim, 7);
@@ -1063,7 +1092,8 @@ export class SurfRide {
 
     // Continuous carve spray when turning sharply at speed
     if (p.mode === "surfing" && !p.air && Math.abs(steer) > 0.35 && p.speed > 4.5) {
-      this.burstSpray(p.x, p.y + 0.1, p.z, 4, 1.8 + Math.abs(steer) * 1.8);
+      // A sliding tail throws a fan of water
+      this.burstSpray(p.x, p.y + 0.1, p.z, 3 + Math.round(Math.abs(p.slide) * 1.6), 1.8 + Math.abs(steer) * 1.4 + Math.abs(p.slide) * 0.35);
     }
 
     this.updateRigPose(p, sample, cdt);
@@ -1206,18 +1236,20 @@ export class SurfRide {
     const aim = Math.max(0.2, Math.hypot(aimX, aimZ));
     // The lip falls between a camera far behind and the surfer: the closer it gets, the more the view comes from the side
     const lead = clamp(sample.distToPeel, 0, 7);
-    const dist = lerp(lerp(7.4, 2.4 + lead * 0.68, this.onWave), 4.6, this.tube);
+    const dist = lerp(lerp(7.4, 2.4 + lead * 0.68, this.onWave), 3.9, this.tube);
     const height = lerp(lerp(3.2, 1.2, this.onWave), 0.75, this.tube);
     const beach = this.onWave * lerp(7.4 - lead * 0.45, 0.35, this.tube);
     const camX = p.x - (aimX / aim) * dist + spot.shoreDirX * beach;
     const camZ = p.z - (aimZ / aim) * dist + spot.shoreDirZ * beach;
     const floor = this.host!.sim.heightAt(camX, camZ) + lerp(1.1, 0.55, this.tube);
     const desiredPos = new THREE.Vector3(camX, Math.max(floor, bodyY + height), camZ);
-    const ahead = lerp(lerp(4.5, 2.6, this.onWave), 6.5, this.tube);
+    // An upright phone shows little to the sides: the surfer stays near the middle there
+    const narrow = clamp((1 - this.host!.camera.aspect) * 2.2, 0, 1);
+    const ahead = lerp(lerp(4.5, 2.6, this.onWave), 6.5, this.tube) * lerp(1, 0.3, narrow * this.onWave);
     const desiredLook = new THREE.Vector3(
-      p.x + (aimX / aim) * ahead - spot.shoreDirX * this.onWave * 0.9,
+      p.x + (aimX / aim) * ahead - spot.shoreDirX * this.onWave * 0.9 * (1 - narrow * lerp(0.6, 1.5, this.tube)),
       bodyY + lerp(0.9, 1.35, this.onWave),
-      p.z + (aimZ / aim) * ahead - spot.shoreDirZ * this.onWave * 0.9,
+      p.z + (aimZ / aim) * ahead - spot.shoreDirZ * this.onWave * 0.9 * (1 - narrow * lerp(0.6, 1.5, this.tube)),
     );
 
     this.settleCamera(desiredPos, desiredLook, dt, 6.5);
@@ -1228,6 +1260,11 @@ export class SurfRide {
     const host = this.host!;
     this.camFor()?.apply(pos, look, this.pivot, SURF_WATER_Y + 0.5);
     pos.y = Math.max(pos.y, host.sim.heightAt(pos.x, pos.z) + 0.55);
+    // White water between camera and surfer must not hide the surfer: look over it
+    if (this.tube < 0.3 && this.phys) {
+      const over = host.sim.heightAt((pos.x + this.phys.x) / 2, (pos.z + this.phys.z) / 2) + 0.5 - (pos.y + this.phys.y + 1) / 2;
+      if (over > 0) pos.y += over * 2;
+    }
     if (!this.camReady) {
       this.camPos.copy(pos);
       this.camLook.copy(look);

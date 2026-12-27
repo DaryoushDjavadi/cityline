@@ -24,8 +24,8 @@ const fails: string[] = [];
 const soft = (ok: boolean, text: string): void => { if (!ok) fails.push(text); };
 
 // 1) Cross-section profiles: barrel lip overhangs/curls forward relative to open face
-const openMid = crossOpenProfile(0.56);
-const barrelLip = crossBarrelProfile(0.56);
+const openMid = crossOpenProfile(0.62);
+const barrelLip = crossBarrelProfile(0.62);
 assert.ok(barrelLip.z < openMid.z, "Barrel lip must curl forward (more negative z) over the wave face");
 assert.ok(barrelLip.lip > 0.7, "Barrel crest must have strong lip highlight");
 
@@ -96,7 +96,7 @@ assert.equal(st.event, "kickout", "Kick-out event should fire");
 assert.ok(SEG_ALONG >= 70 && SEG_CROSS >= 28, "Wave ribbon must be fine enough for a round lip");
 const inner = Array.from({ length: 40 }, (_, k) => crossBarrelProfile(k / 80));
 const wall = Math.max(...inner.map((p) => p.z));
-const tip = crossBarrelProfile(7 / 12);
+const tip = crossBarrelProfile(9 / 14);
 assert.ok(wall - tip.z > 2.6, `Hollow tube must overhang by 2.6 m, got ${(wall - tip.z).toFixed(2)}`);
 const column = makeWaveColumn();
 const slice = (ahead: number, hollow = 1) => {
