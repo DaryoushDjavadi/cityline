@@ -6,7 +6,7 @@
 import fs from "node:fs";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
-import { bakeVisitorLooks, VISITOR_HEIGHT, VISITOR_LOOKS, VISITOR_POSE_KEYS, WALK_FRAMES } from "../client/src/render/visitorModels.ts";
+import { bakeVisitorLooks, ROLE_LOOKS, VISITOR_HEIGHT, VISITOR_LOOKS, VISITOR_POSE_KEYS, WALK_FRAMES } from "../client/src/render/visitorModels.ts";
 import { personFrameKey, walkCycleDistance } from "../client/src/render/externalModels.ts";
 
 let failed = 0;
@@ -25,7 +25,9 @@ const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 
 const t0 = Date.now();
 const baked = await bakeVisitorLooks(loader);
-check(baked.size === VISITOR_LOOKS.length * VISITOR_POSE_KEYS.length, `expected ${VISITOR_LOOKS.length * VISITOR_POSE_KEYS.length} frames, got ${baked.size}`);
+// Guests and the staff roles (police, vendor, artist …) are baked in one go.
+const looks = VISITOR_LOOKS.length + Object.keys(ROLE_LOOKS).length;
+check(baked.size === looks * VISITOR_POSE_KEYS.length, `expected ${looks * VISITOR_POSE_KEYS.length} frames, got ${baked.size}`);
 
 let triangles = 0;
 let maxJumpLift = 0;
@@ -96,7 +98,7 @@ check(personFrameKey("cheer", 0.5).startsWith("cheer") && personFrameKey("lie", 
 check(walkCycleDistance(1) > 1 && walkCycleDistance(1) < 2, "walk cycle distance");
 
 const bytes = fs.readdirSync("client/public/models/quaternius/people").reduce((sum, f) => sum + fs.statSync(`client/public/models/quaternius/people/${f}`).size, 0);
-console.log(`visitor-tests: ${baked.size} frames (${VISITOR_LOOKS.length} looks × ${VISITOR_POSE_KEYS.length}), ~${Math.round(triangles / VISITOR_LOOKS.length)} tris/look, ${(bytes / 1048576).toFixed(2)} MB download, baked in ${Date.now() - t0} ms`);
+console.log(`visitor-tests: ${baked.size} frames (${looks} looks × ${VISITOR_POSE_KEYS.length}), ~${Math.round(triangles / VISITOR_LOOKS.length)} tris/look, ${(bytes / 1048576).toFixed(2)} MB download, baked in ${Date.now() - t0} ms`);
 if (failed > 0) {
   console.error(`${failed} check(s) failed`);
   process.exit(1);

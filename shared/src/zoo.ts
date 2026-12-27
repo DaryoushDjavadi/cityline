@@ -751,6 +751,13 @@ export function zooAppeal(zoo: ZooState, shown?: Set<number>): number {
 }
 
 export const TICKET = 0.4;
+/** Appeal per point of excitement of an open ride: a good coaster (6) draws like two or three happy animals. */
+export const RIDE_APPEAL = 0.6;
+
+/** Excitement of all open rides a path leads to. */
+function openThrill(summary: ReturnType<typeof summarize>): number {
+  return summary.rides.reduce((sum, ride) => sum + (ride.state === "open" ? ride.excitement : 0), 0);
+}
 
 /** Called every sim tick from stepProgress. */
 export function stepZoo(city: CityState): void {
@@ -759,7 +766,7 @@ export function stepZoo(city: CityState): void {
   if (!zoo) return;
   syncPark(city, zoo);
   if (city.tick % ZOO_EVERY !== 0) return;
-  if (zoo.habitats.length === 0 && zoo.animals.length === 0) {
+  if (zoo.habitats.length === 0 && zoo.animals.length === 0 && parkRides(zoo).length === 0) {
     zoo.visitors = 0;
     zoo.income = 0;
     zoo.cost = 0;
@@ -829,11 +836,11 @@ export function stepZoo(city: CityState): void {
     if (note) zoo.staffNote = { tick: city.tick, text: note };
   }
   const report = parkReport(zoo, city.tick);
-  if (report && report.count > 0) {
-    // Open roller coasters draw extra visitors (more for exciting ones).
-    const thrill = report.summary.rides.filter((ride) => ride.state === "open").reduce((sum, ride) => sum + ride.excitement, 0);
+  const thrill = report ? openThrill(report.summary) : 0;
+  if (report && (report.count > 0 || thrill > 0)) {
     const shows = activeShows(zoo, city.tick);
-    const appeal = zooAppeal(zoo, report.shown) * report.economy.factor * (1 + Math.min(0.35, thrill * 0.035)) * (1 + Math.min(2, shows) * SHOW.appeal);
+    // Open rides draw people on their own (more for exciting ones), and a little more to the animals.
+    const appeal = (zooAppeal(zoo, report.shown) * (1 + Math.min(0.35, thrill * 0.035)) * (1 + Math.min(2, shows) * SHOW.appeal) + thrill * RIDE_APPEAL) * report.economy.factor;
     const wet = climateAt(city.tick).weather === "rain" ? RAIN_VISIT_FACTOR : 1;
     zoo.visitors = Math.round(Math.min(appeal * 7, 25 + pop * 0.5) * report.economy.entry.factor * wet);
     stepLitter(city, zoo, report.summary);
@@ -1145,7 +1152,9 @@ export function parkReport(zoo: ZooState, tick = 0): { economy: ParkEconomy; sum
   }
   const staff = staffForReport(zoo, tick);
   const climate = climateAt(tick);
-  const economy = count > 0 ? parkEconomy(summary, zoo.visitors, mood / count, speciesCount(zoo, shown), zoo.prices, zoo.entry, staff, climate) : parkEconomy(summary, 0, 50, 0, zoo.prices, zoo.entry, staff, climate);
+  // Without animals the crowd still comes for open rides; their mood is neutral then.
+  const crowd = count > 0 || openThrill(summary) > 0 ? zoo.visitors : 0;
+  const economy = parkEconomy(summary, crowd, count > 0 ? mood / count : 50, count > 0 ? speciesCount(zoo, shown) : 0, zoo.prices, zoo.entry, staff, climate);
   return { economy, summary, shown, count };
 }
 

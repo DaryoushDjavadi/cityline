@@ -34,6 +34,9 @@ function ok(condition: unknown, message: string): void {
   if (!condition) throw new Error(`✗ ${message}`);
 }
 
+/** Written for the old 40×40 park: its entrance (20, 39) is at (30, 59) today. */
+const P = (x: number, y: number) => parkIndex(x + 10, y + 20);
+
 function town(): CityState {
   const city = createCity(GRID_SIZE, GRID_SIZE, { seed: 7, biome: "temperate", water: 0, lakes: 0, forest: 0, rivers: 0 });
   city.terrain.fill(0);
@@ -54,10 +57,10 @@ const run = (city: CityState, op: ZooOp) => applyCommand(city, { type: "zoo", zo
 function openPark(city: CityState): void {
   const gate = cellIndex(city, 20, 12);
   ok(applyCommand(city, { type: "service", index: gate, kind: ServiceKind.Tierpark }).ok, "Tierpark");
-  ok(run(city, { op: "pbuild", kind: "path", cells: Array.from({ length: 30 }, (_, k) => parkIndex(20, 4 + k)) }).ok, "path");
-  ok(run(city, { op: "pbuild", kind: "savanne", cells: [parkIndex(15, 9)] }).ok, "habitat");
-  ok(run(city, { op: "buy", cell: parkIndex(15, 9), species: "giraffe", origin: "breeder" }).ok, "animal");
-  ok(run(city, { op: "pbuild", kind: "drink", cells: [parkIndex(19, 20)] }).ok, "drink stand");
+  ok(run(city, { op: "pbuild", kind: "path", cells: Array.from({ length: 30 }, (_, k) => P(20, 10 + k)) }).ok, "path");
+  ok(run(city, { op: "pbuild", kind: "savanne", cells: [P(15, 9)] }).ok, "habitat");
+  ok(run(city, { op: "buy", cell: P(15, 9), species: "giraffe", origin: "breeder" }).ok, "animal");
+  ok(run(city, { op: "pbuild", kind: "drink", cells: [P(19, 20)] }).ok, "drink stand");
 }
 
 function tickAt(day: number, hour: number): number {

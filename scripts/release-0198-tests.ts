@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import {
+  GRID_SIZE,
   CELL_SIZE,
   POWER_BIT,
   WATER_BIT,
@@ -40,7 +41,7 @@ function normalize(v: { x: number; y: number; z: number }) {
 }
 
 function flatTestCity() {
-  const city = createCity(32, 32, { seed: 42, biome: "temperate", water: 0, lakes: 0, forest: 0, rivers: 0 });
+  const city = createCity(GRID_SIZE, GRID_SIZE, { seed: 42, biome: "temperate", water: 0, lakes: 0, forest: 0, rivers: 0 });
   city.terrain.fill(0);
   city.funds = 500_000;
   city.wood = 500;
@@ -220,15 +221,15 @@ function flatTestCity() {
 
 // 7. Reorganized City Build Menu completeness
 {
-  assert.equal(BUILD_MENU.length, 5, "5 clear city build categories");
+  assert.equal(BUILD_MENU.length, 7, "7 clear city build categories (Gelände and Skigebiet came later)");
   const allTools = BUILD_MENU.flatMap((c) => c.items.map((i) => i.tool));
   const unique = new Set(allTools);
   assert.equal(allTools.length, unique.size, "No duplicate tools in BUILD_MENU");
-  assert.equal(allTools.length, 37, "All 37 city build tools preserved");
-  for (const required of ["cottage", "shop", "workshop", "power", "water", "line", "road", "logistics", "construction", "park", "tierpark", "bulldoze"]) {
+  assert.equal(allTools.length, 52, "All 52 city build tools preserved");
+  for (const required of ["cottage", "shop", "workshop", "power", "water", "line", "road", "logistics", "construction", "park", "tierpark", "bulldoze", "harbor", "airport", "ski_lift", "snow_cannon", "tf_raise"]) {
     assert.ok(unique.has(required as never), `Missing tool ${required}`);
   }
-  console.log("PASS 7: Reorganized 5-category city build menu (37/37 items intact)");
+  console.log("PASS 7: 7-category city build menu (52/52 items intact)");
 }
 
 console.log("ALL 0.198.0 RELEASE TESTS PASSED!");

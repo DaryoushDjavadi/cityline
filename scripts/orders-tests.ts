@@ -4,6 +4,7 @@
  *   npx tsx scripts/orders-tests.ts
  */
 import {
+  GRID_SIZE,
   BIG_ORDER_TICKS,
   EXPRESS_BONUS,
   ORDERS_UNLOCK_POP,
@@ -38,7 +39,7 @@ function ok(condition: unknown, message: string): void {
 
 /** A town with homes, powered industry and a harbor cell (no full sim needed). */
 function town(seed = 5): CityState {
-  const city = createCity(32, 32, { seed, biome: "temperate", water: 0, lakes: 0, forest: 0, rivers: 0 });
+  const city = createCity(GRID_SIZE, GRID_SIZE, { seed, biome: "temperate", water: 0, lakes: 0, forest: 0, rivers: 0 });
   city.terrain.fill(0);
   city.funds = 50_000;
   for (let x = 2; x < 12; x += 1) {
@@ -177,7 +178,7 @@ function steps(city: CityState, n: number): void {
   const city = town();
   steps(city, 60);
   const meta = JSON.parse(JSON.stringify(buildMeta(city)));
-  const mirror = createCity(32, 32);
+  const mirror = createCity();
   writeCity(mirror, packCells(city), meta);
   ok(JSON.stringify(mirror.progress!.orders) === JSON.stringify(city.progress!.orders), "orders survive meta round-trip");
   const save = saveToCity(JSON.parse(JSON.stringify(cityToSave(city, "Tafel"))));

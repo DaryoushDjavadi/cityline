@@ -13,7 +13,8 @@ function ok(condition: unknown, message: string): void {
   checks += 1;
   if (!condition) throw new Error(`✗ ${message}`);
 }
-const P = parkIndex;
+/** Written for the old 40×40 park: its entrance (20, 39) is at (30, 59) today. */
+const P = (x: number, y: number) => parkIndex(x + 10, y + 20);
 const zoo = (city: CityState) => zooOf(city)!;
 const run = (city: CityState, op: ZooOp) => applyCommand(city, { type: "zoo", zoo: op });
 const ticks = (city: CityState, n: number) => { for (let k = 0; k < n; k += 1) { city.tick += 1; stepZoo(city); } };
