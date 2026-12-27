@@ -3245,7 +3245,26 @@ gl_Position = projectionMatrix * mvPosition;`,
   /** Camera of the last frame, for level of detail. */
   private viewCamera: THREE.Camera | null = null;
 
-  render(camera: THREE.Camera): void {
+  private compiling = 0;
+  private drawn = false;
+
+  /** Behind the splash: let the driver build all shaders side by side instead of waiting for one after the other. */
+  private shadersReady(camera: THREE.Camera): boolean {
+    if (this.drawn) return true;
+    const now = performance.now();
+    if (this.compiling === 0) {
+      this.compiling = now;
+      this.fx.compile(this.scene, camera);
+      return false;
+    }
+    const programs = (this.renderer.info.programs ?? []) as unknown as { isReady?: () => boolean }[];
+    this.drawn = now - this.compiling > 4000 || programs.every((program) => program.isReady?.() ?? true);
+    return this.drawn;
+  }
+
+  /** `must`: draw even while shaders are still being built (pictures for the city cards). */
+  render(camera: THREE.Camera, must = false): void {
+    if (!must && !this.shadersReady(camera)) return;
     this.viewCamera = camera;
     this.camPos.setFromMatrixPosition(camera.matrixWorld);
     const started = performance.now();
@@ -3277,7 +3296,7 @@ gl_Position = projectionMatrix * mvPosition;`,
   captureThumb(camera: THREE.Camera, width = 320, height = 200): string | null {
     if (!this.shown) return null;
     try {
-      this.render(camera);
+      this.render(camera, true);
       const src = this.renderer.domElement;
       if (!src || src.width < 2 || src.height < 2) return null;
       const dst = document.createElement("canvas");

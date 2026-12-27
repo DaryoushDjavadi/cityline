@@ -211,18 +211,20 @@ function wheelComponents(geos: (THREE.BufferGeometry | null)[]): { comps: WheelC
     }
     return i;
   };
-  const seen = new Map<string, number>();
+  // Corners on the same millimetre belong together. One whole number per corner: text keys made up half the loading time.
+  const seen = new Map<number, number>();
+  const step = (v: number): number => Math.round(v * 1000) + 50_000;
   for (const geo of geos) {
     if (!geo) continue;
-    const pos = geo.getAttribute("position");
-    const tris = Math.floor(pos.count / 3);
+    const pos = geo.getAttribute("position").array;
+    const tris = Math.floor(pos.length / 9);
     for (let t = 0; t < tris; t += 1) {
       const id = owners.length;
       owners.push({ geo, tri: t });
       parent.push(id);
       for (let k = 0; k < 3; k += 1) {
-        const i = t * 3 + k;
-        const key = `${pos.getX(i).toFixed(3)},${pos.getY(i).toFixed(3)},${pos.getZ(i).toFixed(3)}`;
+        const i = (t * 3 + k) * 3;
+        const key = (step(pos[i]!) * 100_000 + step(pos[i + 1]!)) * 100_000 + step(pos[i + 2]!);
         const prev = seen.get(key);
         if (prev !== undefined) {
           const a = find(prev);

@@ -120,7 +120,7 @@ export class PitbikeTrackLayer {
       const count = 4;
       const colors = [track.color, 0x2a86d6, 0x3ca844, 0xe6b822, 0xc93535];
       for (let i = 0; i < count; i += 1) {
-        const rig = buildPitbikeGroup(colors[i % colors.length]!, { withRider: true, riderSeed: track.id * 31 + i * 17 + 5 });
+        const rig = buildPitbikeGroup(colors[i % colors.length]!, { withRider: true, riderSeed: track.id * 31 + i * 17 + 5, detail: 0.5 });
         group.add(rig.root);
         bikes.push({
           rig,
