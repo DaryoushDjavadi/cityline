@@ -44,6 +44,7 @@ import { goldenAmount, nightAmount, sunElevation, skyGradient } from "./look.ts"
 import { ZooLayer, type Reaction, type ZooSite } from "./zooLayer.ts";
 import { buildWildFlowerGeometry, buildPersonModels } from "./models.ts";
 import { HabitatDressing, SPOT_SIZE, itemScale, spotFromOffset, spotOffset } from "./habitatDressing.ts";
+import { NatureLod } from "./natureLod.ts";
 import { UMBRELLA_COLORS, handUmbrellaGeometry, photoCameraGeometry } from "./pedLife.ts";
 import { StyleFx } from "./styleFx.ts";
 import { boothGeometry, borderGeometry, noticeBoardGeometry, outerTreeGeometry, parkBushGeometry, parkFountainGeometry, parkLanternGeometry, parkObjectGeometry, planterGeometry, rideSignPostGeometry } from "./parkModels.ts";
@@ -355,6 +356,8 @@ export class ParkScene {
   private readonly wildSpots = new Map<number, { x: number; z: number; size: number }>();
   private readonly wildBushes: THREE.InstancedMesh;
   private readonly wildFlowers: THREE.InstancedMesh;
+  /** Trees, hedges and flowers of the whole park: only what is in view, simpler when far away. */
+  private readonly natureLod: NatureLod;
   private readonly visitorMeshes = new Map<string, { body: THREE.InstancedMesh; head: THREE.InstancedMesh }>();
   /** Kenney full-body visitors keyed `${pose}:${variant}` once external packs load. */
   private externalVisitors = false;
@@ -597,6 +600,10 @@ export class ParkScene {
     this.wildFlowers = instanced(buildWildFlowerGeometry(), this.material, low ? 160 : 420, false);
     this.wildFlowers.count = 0;
     this.scene.add(this.wildBushes, this.wildFlowers);
+    this.natureLod = new NatureLod(this.scene);
+    for (const mesh of [border, this.parkBushes, this.wildBushes, this.wildFlowers, ...this.wildTrees]) this.natureLod.add(mesh);
+    // Stands and furniture lose their burgers and signs when simplified: full model, but only in view
+    for (const [kind, mesh] of this.objects) this.natureLod.add(mesh, kind === "tree" ? 1 : kind === "flowers" ? 4 : 0);
 
     for (const model of buildPersonModels()) {
       if (!["idle", "walkL", "walkR", "sit"].includes(model.key)) continue;
@@ -2131,6 +2138,7 @@ export class ParkScene {
     const night = nightAmount(climate.hour);
     const rainy = climate.weather === "rain";
     const haze = rainy ? 0.62 : 0.45 * (1 - night * 0.35);
+    this.cullNature(this.camera);
     if (!this.shadersReady()) return events;
     // Schattenkarte des ganzen Parks höchstens 30-mal je Sekunde neu zeichnen.
     const now = performance.now();
@@ -2138,9 +2146,16 @@ export class ParkScene {
       this.shadowsAt = now;
       this.renderer.shadowMap.needsUpdate = true;
     }
-    if (this.photo) this.shootRide(haze);
+    if (this.photo) {
+      this.shootRide(haze);
+      this.cullNature(this.camera);
+    }
     if (!this.fx.render(this.scene, this.camera, { focus, sun: this.sun, hazeRange: [0.9, 3.2], hazeAmount: haze })) this.renderer.render(this.scene, this.camera);
     return events;
+  }
+
+  private cullNature(camera: THREE.Camera): void {
+    this.natureLod.update(camera, this.renderer.domElement.height, { fullPx: this.low ? 44 : 34, minPx: 0.9, cells: this.low ? 6 : 7 }, this.low ? 1 : 24);
   }
 
   /** On-ride photo in the next picture: the train from the front, as the booth beside the track takes it. */
@@ -2166,6 +2181,7 @@ export class ParkScene {
     cam.updateProjectionMatrix();
     cam.updateMatrixWorld();
     const restore = this.coasters.showRiddenSeat();
+    this.cullNature(cam);
     if (!this.fx.render(this.scene, cam, { focus: seats.position, sun: this.sun, hazeRange: [0.9, 3.2], hazeAmount: haze })) this.renderer.render(this.scene, cam);
     restore();
     // Same task as the drawing: the canvas still holds the picture
@@ -3084,6 +3100,7 @@ export class ParkScene {
     this.guestRing.geometry.dispose();
     (this.guestRing.material as THREE.Material).dispose();
     this.planters.dispose();
+    this.natureLod.dispose();
     if (this.fountainSpray) {
       this.fountainSpray.geometry.dispose();
       this.fountainSprayMat?.dispose();

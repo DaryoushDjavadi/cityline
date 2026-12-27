@@ -177,6 +177,10 @@ export class JetskiLayer {
     }
   }
 
+  guests(into: THREE.InstancedMesh[]): void {
+    for (const mesh of this.meshes) if (mesh) into.push(mesh);
+  }
+
   /** Eight points of a loop at a break: in over the shoulder with a wave, back out against the next ones. */
   private playSpot(sim: SurfWaveSim, step: number): JetskiSpot {
     const { zoneLength: l, zoneDepth: d, peelDir } = sim.spot;

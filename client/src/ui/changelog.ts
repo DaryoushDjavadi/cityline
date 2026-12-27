@@ -7,6 +7,16 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.227.0",
+    at: "28. Dez 2026, 00:06 Uhr",
+    title: "Läuft leichter",
+    items: [
+      "Freizeitpark: Bäume, Hecken und Stände außerhalb des Bildes werden nicht mehr gezeichnet. Das spart auf dem Handy fast die Hälfte der Arbeit.",
+      "Skigebiet und Meer: Weit entfernte Liftgäste, Snowboarder und Jetskifahrer werden einfacher gezeichnet. Aus der Nähe sehen sie aus wie bisher.",
+      "Die Berechnung der Stadt braucht weniger Zeit, vor allem mit großem Park.",
+    ],
+  },
+  {
     version: "0.226.0",
     at: "27. Dez 2026, 23:42 Uhr",
     title: "Neue Zoo-Menüs",
