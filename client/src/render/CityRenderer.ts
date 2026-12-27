@@ -1,4 +1,5 @@
 import { buildBoatGeometry, type BoatKind } from "./boatModels.ts";
+import { GreeneryMemory } from "./greeneryMemory.ts";
 import { BOAT_SEA_Y, boatAt, laneClear, planHarbor, routeOnWater, type BoatPose, type BoatRoute, type HarborBoat } from "./harborTraffic.ts";
 import { AdaptiveResolution } from "./adaptiveResolution.ts";
 import { RangeArea } from "./rangeArea.ts";
@@ -78,6 +79,8 @@ import {
   computeSkiRunRoute,
   isSkiService,
   activeSnowCannonSprays,
+  activeSnowCannonSignature,
+  citySnowDepth,
   localSnowDepthAt,
   genKey,
   snowLineOf,
@@ -1237,6 +1240,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       instances.count = 0;
       instances.frustumCulled = false;
       this.rockMeshes.set(model.key, instances);
+      this.greenery.meshAdded(instances, model.key);
       this.rockSlots.set(model.key, 0);
       this.scene.add(instances);
     }
@@ -1309,6 +1313,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       instances.count = 0;
       instances.frustumCulled = false;
       this.treeMeshes.set(model.key, instances);
+      this.greenery.meshAdded(instances, model.key);
       this.treeSlots.set(model.key, 0);
       this.shadowCasters.push(instances);
       this.scene.add(instances);
@@ -1775,6 +1780,11 @@ gl_Position = projectionMatrix * mvPosition;`,
     for (const key of this.roadTileSlots.keys()) this.roadTileSlots.set(key, 0);
     const count = city.width * city.height;
 
+    const greenCaps = this.quality.level === "low" ? { tufts: 420, bushes: 240, flowers: 180, ferns: 160 }
+      : this.quality.level === "medium" ? { tufts: 1600, bushes: 800, flowers: 650, ferns: 700 }
+      : { tufts: 1600, bushes: 1400, flowers: 1200, ferns: 1200 };
+    this.greenery.refresh(city, `${this.islandStamp}:${this.quality.level}:${this.builtTerrainRev}:${Math.round(citySnowDepth(city) / 20)}:${activeSnowCannonSignature(city)}:${JSON.stringify(pisteSegments)}`);
+
     for (let index = 0; index < count; index += 1) {
       const { x, y } = cellCoords(city, index);
       const world = cellToWorld(city, x, y);
@@ -2213,6 +2223,25 @@ gl_Position = projectionMatrix * mvPosition;`,
         else if (isFunparkService(service)) this.placeOnSlope(key, city, index, facing);
         else this.placeModel(key, hx, hz, airportLit ? (nightWarm ? 0xfff1d2 : 0xffffff) : 0xc8c2bd, index, this.heightOf(index), facing);
       } else if (!isRoad(city, index) && !isLine(city, index) && !isPipe(city, index) && city.zones[index] === Zone.None && city.services[index] === ServiceKind.None && !isWater(city, index) && !isBeach(city, index)) {
+        const crowded = (tufts >= greenCaps.tufts ? 1 : 0) | (wildBushCount >= greenCaps.bushes ? 2 : 0) | (wildFlowerCount >= greenCaps.flowers ? 4 : 0) | (wildFernCount >= greenCaps.ferns ? 8 : 0);
+        const kept = this.greenery.recall(index, crowded);
+        if (kept) {
+          // Nothing was built near this meadow since: put the same trees, rocks and flowers back
+          for (const item of kept) {
+            if (item.mesh === this.tufts) { if (tufts < greenCaps.tufts) item.copyTo(tufts++); }
+            else if (item.mesh === this.wildBushes) { if (wildBushCount < greenCaps.bushes) item.copyTo(wildBushCount++); }
+            else if (item.mesh === this.wildFlowers) { if (wildFlowerCount < greenCaps.flowers) item.copyTo(wildFlowerCount++); }
+            else if (item.mesh === this.wildFerns) { if (wildFernCount < greenCaps.ferns) item.copyTo(wildFernCount++); }
+            else {
+              const slots = this.treeSlots.has(item.key) ? this.treeSlots : this.rockSlots;
+              const slot = slots.get(item.key) ?? 0;
+              if (slot < CAP) { item.copyTo(slot); slots.set(item.key, slot + 1); }
+            }
+          }
+          continue;
+        }
+        const shoreHere = this.hasWaterNeighbor(city, x, y);
+        if (!shoreHere) this.greenery.start(index, crowded);
         const forest = city.gen?.forest ?? 50;
         const seed = city.gen?.seed ?? 1;
         const biome = city.gen?.biome ?? "temperate";
@@ -2341,8 +2370,7 @@ gl_Position = projectionMatrix * mvPosition;`,
           if (this.quality.level !== "low" && cellH < treelineStart + 1.5) {
             const winterUndergrowth = isWinterCleanSpot(world.x, world.z, cellH);
             const hU = scatter(x * 17 + 5, y * 23 + 11);
-            const bushCap = this.quality.level === "medium" ? 800 : 1400;
-            const fernCap = this.quality.level === "medium" ? 700 : 1200;
+            const { bushes: bushCap, ferns: fernCap } = greenCaps;
             const bushChance = biome === "tropical" ? 68 : biome === "temperate" ? 56 : biome === "alpine" ? 44 : biome === "archipelago" ? 50 : 28;
             if (!winterUndergrowth && vegetationRoll(x + 29, y + 13, seed) < bushChance && wildBushCount < bushCap) {
               const bx = world.x + ((hU % 9) - 4) * 0.72;
@@ -2379,10 +2407,7 @@ gl_Position = projectionMatrix * mvPosition;`,
             }
           }
         } else if (!cellFlattened(city, index) && cellH > 0.16 && !spotWinterClean && !isWinterCleanSpot(world.x, world.z, cellH)) {
-          const tuftCap = this.quality.level === "low" ? 420 : 1600;
-          const bushCap = this.quality.level === "low" ? 240 : this.quality.level === "medium" ? 800 : 1400;
-          const flowerCap = this.quality.level === "low" ? 180 : this.quality.level === "medium" ? 650 : 1200;
-          const fernCap = this.quality.level === "low" ? 160 : this.quality.level === "medium" ? 700 : 1200;
+          const { tufts: tuftCap, bushes: bushCap, flowers: flowerCap, ferns: fernCap } = greenCaps;
           const tuftChance = this.quality.level === "low" ? 40 : biome === "arid" && !oasisNear ? 44 : 80;
           if (vegetationRoll(x + 2, y + 9, seed) < tuftChance && tufts < tuftCap) {
             const tuftCount = this.quality.level === "low" ? 1 : 2 + (canopy % 3);
@@ -2469,7 +2494,8 @@ gl_Position = projectionMatrix * mvPosition;`,
           this.placeRock(x, y, world.x + jx, world.z + jz, city, biome, rockTint, false);
         }
         // 0.161: Inland lake & grassy shoreline dressing (reeds, rounded shoreline stones, small wooden piers).
-        if (this.hasWaterNeighbor(city, x, y)) {
+        this.greenery.stop((tufts >= greenCaps.tufts ? 1 : 0) | (wildBushCount >= greenCaps.bushes ? 2 : 0) | (wildFlowerCount >= greenCaps.flowers ? 4 : 0) | (wildFernCount >= greenCaps.ferns ? 8 : 0));
+        if (shoreHere) {
           const shore = this.placeShoreDetails(
             city,
             x,
@@ -6539,13 +6565,17 @@ gl_Position = projectionMatrix * mvPosition;`,
     rotY: number,
     color: number,
   ): void {
-    this.dummy.position.set(x, y, z);
-    this.dummy.rotation.set(0, rotY, 0);
-    this.dummy.scale.set(sx, sy, sz);
-    this.dummy.updateMatrix();
-    mesh.setMatrixAt(slot, this.dummy.matrix);
-    this.tint.set(color);
-    mesh.setColorAt(slot, this.tint);
+    // Tens of thousands of these per build click: write the turned box straight into the buffer
+    const m = mesh.instanceMatrix.array;
+    const o = slot * 16;
+    const c = Math.cos(rotY);
+    const s = Math.sin(rotY);
+    m[o] = c * sx; m[o + 1] = 0; m[o + 2] = -s * sx; m[o + 3] = 0;
+    m[o + 4] = 0; m[o + 5] = sy; m[o + 6] = 0; m[o + 7] = 0;
+    m[o + 8] = s * sz; m[o + 9] = 0; m[o + 10] = c * sz; m[o + 11] = 0;
+    m[o + 12] = x; m[o + 13] = y; m[o + 14] = z; m[o + 15] = 1;
+    mesh.setColorAt(slot, linearColor(color));
+    if (this.greenery.recording) this.greenery.note(mesh, slot);
   }
 
   /** Lichtkreis am Boden, der sich der Neigung des Geländes anpasst. */
@@ -6575,8 +6605,8 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.dummy.scale.set(sx, sy, sz);
     this.dummy.updateMatrix();
     mesh.setMatrixAt(slot, this.dummy.matrix);
-    this.tint.set(color);
-    mesh.setColorAt(slot, this.tint);
+    mesh.setColorAt(slot, linearColor(color));
+    if (this.greenery.recording) this.greenery.note(mesh, slot);
     this.dummy.rotation.set(0, 0, 0);
   }
 
@@ -7554,6 +7584,9 @@ uniform float uRoadDeckSplit;`)
     else this.brushPreview.update(city, wx, wz, radiusTiles, mode);
   }
 
+  private plotCoast: Int32Array | null = null;
+  private readonly greenery = new GreeneryMemory();
+
   private rebuildGround(city: CityState): void {
     let hash = 2166136261;
     for (let index = 0; index < city.terrain.length; index += 1) {
@@ -7572,8 +7605,13 @@ uniform float uRoadDeckSplit;`)
     // A road or house only levels its own surroundings: keep every other part of the island
     if (sameIsland) this.terrainChunks.rebuildChanged(city);
     else this.terrainChunks.rebuildAll(city);
-    this.plot.geometry.dispose();
-    this.plot.geometry = plotLines(city);
+    if (!sameIsland) this.plotCoast = null;
+    this.plotCoast ??= coastCorners(city);
+    const lines = plotLines(city, this.plotCoast, sameIsland ? this.plot.geometry : null);
+    if (lines !== this.plot.geometry) {
+      this.plot.geometry.dispose();
+      this.plot.geometry = lines;
+    }
     if (!sameIsland || !this.landMap) {
       this.landMap?.dispose();
       this.landMap = occupancyTexture(city);
@@ -7599,6 +7637,17 @@ uniform float uRoadDeckSplit;`)
       mesh.instanceColor.needsUpdate = true;
     }
   }
+}
+
+/** Converting 0xRRGGBB to the light colour space is slow and the same few hundred tints come back all the time. */
+const LINEAR = new Map<number, THREE.Color>();
+function linearColor(hex: number): THREE.Color {
+  let color = LINEAR.get(hex);
+  if (!color) {
+    if (LINEAR.size > 4096) LINEAR.clear();
+    LINEAR.set(hex, (color = new THREE.Color(hex)));
+  }
+  return color;
 }
 
 /** Colour of the distance on a clear day, matches the sky at the horizon. */
@@ -8363,7 +8412,21 @@ const COAST_BEVEL = 0.3;
 const COAST_FILL = 0.16;
 
 /** Fine grid lines between land cells, draped over the ground. The ground itself comes from TerrainChunkLayer. */
-function plotLines(city: CityState): THREE.BufferGeometry {
+function coastCorners(city: CityState): Int32Array {
+  const cols = city.width + 1;
+  const out: number[] = [];
+  const land = (x: number, y: number) => (inBounds(city, x, y) && !isWater(city, y * city.width + x) ? 1 : 0);
+  for (let y = 0; y <= city.height; y += 1) {
+    for (let x = 0; x < cols; x += 1) {
+      const n = land(x - 1, y - 1) + land(x, y - 1) + land(x - 1, y) + land(x, y);
+      if (n > 0 && n < 4) out.push(y * cols + x);
+    }
+  }
+  return Int32Array.from(out);
+}
+
+/** Thin lines between the plots. `coast`: grid corners between land and water, only those move. `reuse`: lines of the same island. */
+function plotLines(city: CityState, coast: Int32Array, reuse: THREE.BufferGeometry | null): THREE.BufferGeometry {
   const cols = city.width + 1;
   const rows = city.height + 1;
   const pointX = new Float32Array(cols * rows);
@@ -8382,8 +8445,10 @@ function plotLines(city: CityState): THREE.BufferGeometry {
   // cell's centre, one with three land cells (concave) moves toward the water cell: the square plates
   // become bevelled/rounded octagons. Only the ground mesh moves — the gameplay grid, pads and
   // vertexHeight stay exactly as they are; pad (road/building) corners are never moved.
-  for (let y = 0; y < rows; y += 1) {
-    for (let x = 0; x < cols; x += 1) {
+  for (const corner of coast) {
+    {
+      const x = corner % cols;
+      const y = (corner - x) / cols;
       let land = 0;
       let lx = 0;
       let lz = 0;
@@ -8413,8 +8478,11 @@ function plotLines(city: CityState): THREE.BufferGeometry {
   // 0.169: 2-pass Laplacian shoreline smoothing on all non-pad water-adjacent vertices (both inland lakes & ocean)
   // so jagged stair-step inland water edges flow into organic curves matching coastal beaches.
   const isShoreVertex = new Uint8Array(cols * rows);
-  for (let y = 1; y < rows - 1; y += 1) {
-    for (let x = 1; x < cols - 1; x += 1) {
+  for (const corner of coast) {
+    {
+      const x = corner % cols;
+      const y = (corner - x) / cols;
+      if (x < 1 || y < 1 || x >= cols - 1 || y >= rows - 1) continue;
       let lCount = 0;
       let pad = false;
       for (const [dx, dy] of [[-1, -1], [0, -1], [-1, 0], [0, 0]] as const) {
@@ -8431,10 +8499,11 @@ function plotLines(city: CityState): THREE.BufferGeometry {
   for (let pass = 0; pass < 2; pass += 1) {
     tmpX.set(pointX);
     tmpZ.set(pointZ);
-    for (let y = 1; y < rows - 1; y += 1) {
-      for (let x = 1; x < cols - 1; x += 1) {
-        const idx = y * cols + x;
+    for (const idx of coast) {
+      {
         if (!isShoreVertex[idx]) continue;
+        const x = idx % cols;
+        const y = (idx - x) / cols;
         let sx = 0;
         let sz = 0;
         let cnt = 0;
@@ -8469,6 +8538,13 @@ function plotLines(city: CityState): THREE.BufferGeometry {
         plot.push(pointX[c3]!, vHeight[c3]! + 0.04, pointZ[c3]!, pointX[c2]!, vHeight[c2]! + 0.04, pointZ[c2]!);
       }
     }
+  }
+  // The land is the same, so are the number and order of the lines
+  const old = reuse?.getAttribute("position") as THREE.BufferAttribute | undefined;
+  if (reuse && old && old.array.length === plot.length) {
+    old.array.set(plot);
+    old.needsUpdate = true;
+    return reuse;
   }
   const lines = new THREE.BufferGeometry();
   lines.setAttribute("position", new THREE.Float32BufferAttribute(plot, 3));

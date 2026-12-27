@@ -297,13 +297,14 @@ export class TerrainChunkManager {
   }
 
   /** Same island, different roads/buildings: rebuild only the chunks whose ground points really moved. */
+  /** Same coast, same landscape: something was built or torn down. */
   rebuildChanged(city: CityState): void {
     const before = this.baseCache;
     if (!before || before.width !== city.width || before.height !== city.height || this.chunks.size === 0) {
       this.rebuildAll(city);
       return;
     }
-    const next = buildBaseGrid(city);
+    const next = buildBaseGrid(city, before);
     this.baseCache = next;
     const { chunksX, chunksY } = chunkGridSize(city);
     const dirty = new Set<number>();
@@ -313,8 +314,7 @@ export class TerrainChunkManager {
         if (
           before.vHeight[i] === next.vHeight[i] &&
           before.pointX[i] === next.pointX[i] &&
-          before.pointZ[i] === next.pointZ[i] &&
-          before.vSand[i] === next.vSand[i]
+          before.pointZ[i] === next.pointZ[i]
         ) continue;
         // Two tiles of margin: normals and slope colours look at the neighbouring corners
         const cx0 = Math.max(0, Math.floor((vx - 3) / TERRAIN_CHUNK_TILES));
@@ -457,14 +457,15 @@ export class TerrainChunkManager {
   }
 }
 
-function buildBaseGrid(city: CityState): CachedBaseGrid {
+/** `known`: grid of the same island before something was built — its sand and sea are still right. */
+function buildBaseGrid(city: CityState, known?: CachedBaseGrid): CachedBaseGrid {
   const cols = city.width + 1;
   const rows = city.height + 1;
   const half = (city.width * CELL_SIZE) / 2;
   const pointX = new Float32Array(cols * rows);
   const pointZ = new Float32Array(cols * rows);
   const biome = city.gen?.biome ?? "temperate";
-  const ocean = oceanMask(city);
+  const ocean = known?.ocean ?? oceanMask(city);
   const landHere = (x: number, y: number) => inBounds(city, x, y) && !isWater(city, y * city.width + x);
 
   for (let y = 0; y < rows; y += 1) {
@@ -477,6 +478,9 @@ function buildBaseGrid(city: CityState): CachedBaseGrid {
   // Coastline rounding (preserves Cityline's organic island coastline)
   for (let y = 0; y < rows; y += 1) {
     for (let x = 0; x < cols; x += 1) {
+      // Corners inside the island or out at sea stay where they are
+      const dry = (landHere(x - 1, y - 1) ? 1 : 0) + (landHere(x, y - 1) ? 1 : 0) + (landHere(x - 1, y) ? 1 : 0) + (landHere(x, y) ? 1 : 0);
+      if (dry !== 1 && dry !== 3) continue;
       let land = 0;
       let lx = 0;
       let lz = 0;
@@ -508,7 +512,7 @@ function buildBaseGrid(city: CityState): CachedBaseGrid {
   }
 
   const vHeight = computeVertexHeights(city);
-  const vSand = computeVertexSands(city);
+  const vSand = known?.vSand ?? computeVertexSands(city);
   return {
     width: city.width,
     height: city.height,

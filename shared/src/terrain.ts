@@ -807,6 +807,14 @@ function waterDistance(city: CityState, x: number, y: number): number {
 
 /** 0 = grass, 1 = sand. Narrow noisy strip at the waterline. */
 export function vertexSand(city: CityState, vx: number, vy: number): number {
+  if (stillCity !== city || vx < 0 || vy < 0 || vx > city.width || vy > city.height) return cornerSand(city, vx, vy);
+  const slot = vy * (city.width + 1) + vx;
+  const known = stillSands![slot]!;
+  if (known === known) return known;
+  return (stillSands![slot] = cornerSand(city, vx, vy));
+}
+
+function cornerSand(city: CityState, vx: number, vy: number): number {
   let water = 80;
   for (let y = vy - 2; y <= vy + 1; y += 1) {
     for (let x = vx - 2; x <= vx + 1; x += 1) {
@@ -861,6 +869,8 @@ export function cellHeight(city: CityState, x: number, y: number, pad = -1): num
 /** Corner heights of a city and the map they were calculated from. */
 interface HeightMemory {
   heights: Float64Array;
+  /** Sand share per corner (vertexSand): only the coast shapes it, so it lives as long as the coast. */
+  sands: Float64Array;
   ground: string;
   terrain: Uint8Array;
   sculpt: Uint8Array;
@@ -871,9 +881,10 @@ interface HeightMemory {
 const heightMemory = new WeakMap<CityState, HeightMemory>();
 let stillCity: CityState | null = null;
 let stillHeights: Float64Array | null = null;
+let stillSands: Float64Array | null = null;
 
 /** Known corner heights of `city`; corners next to changed cells are forgotten. */
-function rememberedHeights(city: CityState): Float64Array {
+function rememberedHeights(city: CityState): HeightMemory {
   const ground = city.width + ":" + city.height + ":" + genKey(city.gen);
   const known = heightMemory.get(city);
   let coast = !known || known.ground !== ground;
@@ -881,10 +892,11 @@ function rememberedHeights(city: CityState): Float64Array {
   for (let i = 0; !coast && i < city.terrain.length; i += 1) coast = known!.terrain[i] !== city.terrain[i];
   if (!known || coast) {
     const heights = new Float64Array((city.width + 1) * (city.height + 1)).fill(NaN);
-    heightMemory.set(city, {
-      heights, ground, terrain: city.terrain.slice(), sculpt: city.sculpt.slice(), roads: city.roads.slice(), levels: city.levels.slice(), services: city.services.slice(),
-    });
-    return heights;
+    const fresh: HeightMemory = {
+      heights, sands: heights.slice(), ground, terrain: city.terrain.slice(), sculpt: city.sculpt.slice(), roads: city.roads.slice(), levels: city.levels.slice(), services: city.services.slice(),
+    };
+    heightMemory.set(city, fresh);
+    return fresh;
   }
   const { sculpt, roads, levels, services, heights } = known;
   const row = city.width + 1;
@@ -897,7 +909,7 @@ function rememberedHeights(city: CityState): Float64Array {
     const corner = Math.floor(i / city.width) * row + (i % city.width);
     heights[corner] = heights[corner + 1] = heights[corner + row] = heights[corner + row + 1] = NaN;
   }
-  return heights;
+  return known;
 }
 
 /**
@@ -907,7 +919,9 @@ function rememberedHeights(city: CityState): Float64Array {
  */
 export function withStillTerrain<T>(city: CityState, work: () => T): T {
   if (stillCity) return work();
-  stillHeights = rememberedHeights(city);
+  const memory = rememberedHeights(city);
+  stillHeights = memory.heights;
+  stillSands = memory.sands;
   stillCity = city;
   try {
     return work();
@@ -971,42 +985,12 @@ function clamp(value: number, min: number, max: number): number {
 
 /** O(N) precomputed vertex heights ((width+1)*(height+1)), mathematically identical to vertexHeight(). */
 export function computeVertexHeights(city: CityState): Float32Array {
-  const w = city.width;
-  const h = city.height;
-  const cellH = new Float32Array(w * h);
-  const cellFlat = new Uint8Array(w * h);
-  for (let y = 0; y < h; y += 1) {
-    for (let x = 0; x < w; x += 1) {
-      const i = y * w + x;
-      cellH[i] = cellHeight(city, x, y);
-      cellFlat[i] = cellFlattened(city, i) ? 1 : 0;
-    }
-  }
-  const cols = w + 1;
-  const rows = h + 1;
+  const cols = city.width + 1;
+  const rows = city.height + 1;
   const out = new Float32Array(cols * rows);
-  for (let vy = 0; vy < rows; vy += 1) {
-    for (let vx = 0; vx < cols; vx += 1) {
-      let sum = 0;
-      let count = 0;
-      let flatSum = 0;
-      let flatCount = 0;
-      for (const [dx, dy] of [[-1, -1], [-1, 0], [0, -1], [0, 0]] as const) {
-        const cx = vx + dx;
-        const cy = vy + dy;
-        if (cx < 0 || cy < 0 || cx >= w || cy >= h) continue;
-        const ci = cy * w + cx;
-        const ch = cellH[ci]!;
-        sum += ch;
-        count += 1;
-        if (cellFlat[ci]) {
-          flatSum += ch;
-          flatCount += 1;
-        }
-      }
-      out[vy * cols + vx] = flatCount > 0 ? flatSum / flatCount : count > 0 ? sum / count : 0;
-    }
-  }
+  withStillTerrain(city, () => {
+    for (let vy = 0; vy < rows; vy += 1) for (let vx = 0; vx < cols; vx += 1) out[vy * cols + vx] = vertexHeight(city, vx, vy);
+  });
   return out;
 }
 
