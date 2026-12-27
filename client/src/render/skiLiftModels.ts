@@ -4,7 +4,7 @@
  */
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { sampleLiveTerrainHeight, type CityState, type SkiRunRoute } from "../../../shared/src/index.ts";
+import { CELL_SIZE, sampleLiveTerrainHeight, type CityState, type SkiRunRoute } from "../../../shared/src/index.ts";
 import { box, compose, type Part } from "./models.ts";
 import { STYLE } from "./modelStyle.ts";
 
@@ -153,6 +153,26 @@ export const RIDER_SPOTS: readonly (readonly [number, number][])[] = [
 /** Colours of the single gondolas. */
 export const CABIN_PAINTS = [STYLE.brick, STYLE.yellow, STYLE.teal, STYLE.cream];
 
+function cellAt(city: CityState, x: number, z: number): number {
+  const cx = Math.floor(x / CELL_SIZE + city.width / 2);
+  const cy = Math.floor(z / CELL_SIZE + city.height / 2);
+  return cx < 0 || cy < 0 || cx >= city.width || cy >= city.height ? -1 : cy * city.width + cx;
+}
+
+/** Something stands or runs here: no tower, no groomed snow, no marker poles. */
+export function cellTaken(city: CityState, x: number, z: number): boolean {
+  const cell = cellAt(city, x, z);
+  return cell < 0 || city.terrain[cell] === 1 || city.services[cell] !== 0 || city.levels[cell]! > 0 || city.roads[cell] !== 0 || city.zones[cell] !== 0;
+}
+
+/** Rough height of what stands on the field, for the rope above it. */
+function builtHeight(city: CityState, x: number, z: number): number {
+  const cell = cellAt(city, x, z);
+  if (cell < 0) return 0;
+  if (city.levels[cell]! > 0) return 3 + city.levels[cell]! * 3.2;
+  return city.services[cell] !== 0 ? 7 : 0;
+}
+
 interface RopeStop { x: number; y: number; z: number; ground: number }
 
 /** Rope from station to station: straight between the towers, high enough over every hump. */
@@ -174,26 +194,56 @@ export class RopeLine {
     this.dirZ = dz / this.length;
     this.perpX = Math.cos(route.upYaw);
     this.perpZ = -Math.sin(route.upYaw);
+    const spot = (along: number, across = 0): [number, number] => [valley.x + this.dirX * along + this.perpX * across, valley.z + this.dirZ * along + this.perpZ * across];
+    const ground = (along: number): number => sampleLiveTerrainHeight(city, ...spot(along));
     const spans = Math.max(3, Math.min(14, Math.round(this.length / 34)));
-    const ground = (t: number) => sampleLiveTerrainHeight(city, valley.x + dx * t, valley.z + dz * t);
-    for (let i = 0; i <= spans; i += 1) {
-      const t = i / spans;
-      const foot = i === 0 ? valley.y : i === spans ? summit.y : ground(t);
-      this.stops.push({ x: valley.x + dx * t, z: valley.z + dz * t, ground: foot, y: foot + (i === 0 || i === spans ? STATION_ROPE : TOWER_ROPE) });
+    const gap = this.length / spans;
+    this.stops.push({ x: valley.x, z: valley.z, ground: valley.y, y: valley.y + STATION_ROPE });
+    for (let i = 1; i < spans; i += 1) {
+      const along = this.towerSpot(city, gap * i, gap * 0.42, spot);
+      if (along === null) continue;
+      const [x, z] = spot(along);
+      const foot = ground(along);
+      this.marks.push(along);
+      this.stops.push({ x, z, ground: foot, y: foot + TOWER_ROPE });
     }
-    // Lift the towers around a hump instead of dragging the chairs through the snow
-    for (let pass = 0; pass < 3; pass += 1) {
-      for (let i = 0; i < spans; i += 1) {
-        const a = this.stops[i]!;
-        const b = this.stops[i + 1]!;
-        let missing = 0;
-        for (let k = 1; k < 6; k += 1) missing = Math.max(missing, ground((i + k / 6) / spans) + CLEARANCE - (a.y + ((b.y - a.y) * k) / 6));
-        if (missing <= 0) continue;
-        if (i > 0) a.y += missing;
-        if (i + 1 < spans) b.y += missing;
+    this.marks.push(this.length);
+    this.stops.push({ x: summit.x, z: summit.z, ground: summit.y, y: summit.y + STATION_ROPE });
+    // Lift the towers around a hump or a house instead of dragging the chairs through it
+    const last = this.stops.length - 1;
+    const need: { i: number; t: number; y: number }[] = [];
+    for (let i = 0; i < last; i += 1) {
+      const from = this.marks[i]!;
+      const span = this.marks[i + 1]! - from;
+      const steps = Math.max(5, Math.ceil(span / 5));
+      for (let k = 1; k < steps; k += 1) {
+        const along = from + (span * k) / steps;
+        let house = 0;
+        for (const side of [-ROPE_SIDE, ROPE_SIDE]) house = Math.max(house, builtHeight(city, ...spot(along, side)));
+        need.push({ i, t: k / steps, y: ground(along) + CLEARANCE + house });
       }
     }
-    for (let i = 1; i <= spans; i += 1) this.marks.push((this.length * i) / spans);
+    for (let pass = 0; pass < 3; pass += 1) {
+      for (const { i, t, y } of need) {
+        const a = this.stops[i]!;
+        const b = this.stops[i + 1]!;
+        const missing = y - (a.y + (b.y - a.y) * t);
+        if (missing <= 0) continue;
+        if (i > 0) a.y += missing;
+        if (i + 1 < last) b.y += missing;
+      }
+    }
+  }
+
+  /** Free place for a tower near `along`: a few metres up or down the line, or none at all. */
+  private towerSpot(city: CityState, along: number, reach: number, spot: (along: number, across?: number) => [number, number]): number | null {
+    for (let off = 0; off <= reach; off += 2) {
+      for (const side of off === 0 ? [1] : [1, -1]) {
+        const at = along + off * side;
+        if (![-1.1, 0, 1.1].some((x) => cellTaken(city, ...spot(at + x)) || cellTaken(city, ...spot(at, x)))) return at;
+      }
+    }
+    return null;
   }
 
   /** Full round of one chair: up, around the top wheel, down, around the bottom wheel. */
@@ -203,9 +253,9 @@ export class RopeLine {
 
   /** Rope height at `along` metres from the valley station. */
   heightAt(along: number): number {
-    const n = this.stops.length - 1;
     const at = Math.max(0, Math.min(this.length, along));
-    const i = Math.min(n - 1, Math.floor((at / this.length) * n));
+    let i = 0;
+    while (i < this.stops.length - 2 && at > this.marks[i + 1]!) i += 1;
     const t = (at - this.marks[i]!) / (this.marks[i + 1]! - this.marks[i]!);
     const a = this.stops[i]!;
     return a.y + (this.stops[i + 1]!.y - a.y) * t - Math.sin(t * Math.PI) * 0.3;
@@ -267,12 +317,13 @@ export class RopeLine {
     const to = new THREE.Vector3();
     const dir = new THREE.Vector3();
     const spot = { x: 0, y: 0, z: 0 };
-    const pieceLength = this.length / (this.stops.length - 1) / 4;
     for (const side of [-1, 1]) {
       for (let i = 0; i < (this.stops.length - 1) * 4; i += 1) {
-        this.on(i * pieceLength, side, spot);
+        const from0 = this.marks[i >> 2]!;
+        const step = (this.marks[(i >> 2) + 1]! - from0) / 4;
+        this.on(from0 + (i % 4) * step, side, spot);
         from.set(spot.x, spot.y + 0.06, spot.z);
-        this.on((i + 1) * pieceLength, side, spot);
+        this.on(from0 + ((i % 4) + 1) * step, side, spot);
         to.set(spot.x, spot.y + 0.06, spot.z);
         dir.copy(to).sub(from);
         const rope = compose([{ shape: "cyl", x: 0, y: 0, z: 0, sx: 0.06, sy: dir.length(), sz: 0.06, color: ROPE }]);

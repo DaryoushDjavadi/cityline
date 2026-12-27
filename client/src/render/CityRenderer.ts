@@ -3069,7 +3069,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       this.skiResort.sync(this.shown);
       this.surfWaves.sync(this.shown);
     }
-    this.skiResort.update(dt, this.shown);
+    this.skiResort.update(dt, this.shown, 1 - nightAmt * 0.65);
     this.surfWaves.update(dt, {
       deep: this.seaMaterial.uniforms.uDeep.value,
       mid: this.seaMaterial.uniforms.uMid.value,

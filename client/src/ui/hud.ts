@@ -315,9 +315,9 @@ export interface InspectView {
   /** 0.204: Political distribution & Rathaus demands. */
   cityPolitics?: InspectCityPolitics | null;
   /** 0.207: Ski Resort snowboarding entry & snow depth readout. */
-  skiResort?: { cell: number; snowDepthCm: number } | null;
+  skiResort?: { cell: number; snowDepthCm: number; system: SnowSystemView } | null;
   /** 0.207: Snow Cannon mode toggle (Auto / Ein / Aus). */
-  snowCannon?: { cell: number; mode: SnowCannonMode; active: boolean; snowDepthCm: number } | null;
+  snowCannon?: { cell: number; mode: SnowCannonMode; active: boolean; snowDepthCm: number; system: SnowSystemView } | null;
   note: string | null;
   budget: number | null;
   gift: string | null;
@@ -369,6 +369,7 @@ export interface HudControls {
   onStartSurfing?: (harborCell: number) => void;
   onStartSnowboarding?: (cell: number, rideLift?: boolean) => void;
   onSnowCannonMode?: (mode: SnowCannonMode) => void;
+  onAllSnowCannons?: (mode: SnowCannonMode) => void;
   onRetailPrice?: (tier: PriceTier) => void;
   onOpenFamilyDirectory?: () => void;
   onCloseInspect: () => void;
@@ -2043,6 +2044,8 @@ export function createHud(events: HudControls): Hud {
         harborSea: view.harborSea ?? null,
         retailPrice: view.retailPrice ?? null,
         cityPolitics: view.cityPolitics ?? null,
+        skiResort: view.skiResort ?? null,
+        snowCannon: view.snowCannon ?? null,
       });
       if (sigCache.logi !== logiSig) {
         sigCache.logi = logiSig;
@@ -2124,9 +2127,11 @@ export function createHud(events: HudControls): Hud {
               () => events.onStartSnowboarding?.(sr.cell, true),
             ),
           );
+          if (sr.system.total > 0) logiNodes.push(snowSystemPanel(sr.system, null, () => {}, (mode) => events.onAllSnowCannons?.(mode)));
         }
         if (view.snowCannon) {
-          logiNodes.push(snowCannonPanel(view.snowCannon, (mode) => events.onSnowCannonMode?.(mode)));
+          const own = view.snowCannon;
+          logiNodes.push(snowSystemPanel(own.system, own, (mode) => events.onSnowCannonMode?.(mode), (mode) => events.onAllSnowCannons?.(mode)));
         }
         if (view.cityPolitics) {
           logiNodes.push(
@@ -3326,6 +3331,9 @@ function cityPoliticsPanel(
   return wrap;
 }
 
+/** All snow cannons together; `mode` only when they all have the same one. */
+export interface SnowSystemView { total: number; running: number; mode: SnowCannonMode | null }
+
 function skiResortPanel(
   snowDepthCm: number,
   onStartDropIn: () => void,
@@ -3363,38 +3371,53 @@ function skiResortPanel(
   return wrap;
 }
 
-function snowCannonPanel(
-  info: { mode: SnowCannonMode; active: boolean; snowDepthCm: number },
-  onChange: (mode: SnowCannonMode) => void,
+/** One row of the snow system: a name and the three modes. */
+function snowModeRow(label: string, current: SnowCannonMode | null, onChange: (mode: SnowCannonMode) => void): HTMLElement {
+  const row = document.createElement("div");
+  row.className = "insp-snow-row";
+  const name = document.createElement("span");
+  name.textContent = label;
+  const modes = document.createElement("div");
+  modes.className = "insp-ski-modes";
+  modes.setAttribute("role", "group");
+  modes.setAttribute("aria-label", label);
+  for (const [id, text] of [["auto", "Auto"], ["on", "Ein"], ["off", "Aus"]] as const) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "insp-ski-mode-btn" + (current === id ? " active" : "");
+    btn.setAttribute("aria-pressed", String(current === id));
+    btn.textContent = text;
+    btn.addEventListener("click", () => onChange(id));
+    modes.append(btn);
+  }
+  row.append(name, modes);
+  return row;
+}
+
+/** Snow system: this cannon and all of them at once. */
+function snowSystemPanel(
+  snow: SnowSystemView,
+  own: { mode: SnowCannonMode; active: boolean; snowDepthCm: number } | null,
+  onOwn: (mode: SnowCannonMode) => void,
+  onAll: (mode: SnowCannonMode) => void,
 ): HTMLElement {
   const wrap = document.createElement("section");
   wrap.className = "insp-harbor insp-ski";
-
   const head = document.createElement("div");
   head.className = "insp-harbor-head";
   const title = document.createElement("strong");
   title.textContent = "Schneeanlage";
   const status = document.createElement("span");
   status.className = "insp-ski-snow";
-  status.textContent = (info.active ? "Aktiv · " : "Standby · ") + String(Math.round(info.snowDepthCm)) + " cm";
+  status.textContent = `${snow.running} von ${snow.total} ${snow.total === 1 ? "läuft" : "laufen"}`;
   head.append(title, status);
-
-  const row = document.createElement("div");
-  row.className = "insp-ski-modes";
-  const modes: Array<{ id: SnowCannonMode; label: string }> = [
-    { id: "auto", label: "Auto (bei Schneemangel)" },
-    { id: "on", label: "Ein" },
-    { id: "off", label: "Aus" },
-  ];
-  for (const m of modes) {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "insp-ski-mode-btn" + (info.mode === m.id ? " active" : "");
-    btn.textContent = m.label;
-    btn.addEventListener("click", () => onChange(m.id));
-    row.append(btn);
-  }
-  wrap.append(head, row);
+  wrap.append(head);
+  if (own) wrap.append(snowModeRow("Diese Kanone", own.mode, onOwn));
+  if (!own || snow.total > 1) wrap.append(snowModeRow(`Alle ${snow.total} Kanonen`, snow.mode, onAll));
+  const note = document.createElement("small");
+  note.className = "insp-snow-note";
+  note.textContent = "Auto: Die Kanone läuft, sobald auf der Piste Schnee fehlt.";
+  wrap.append(note);
   return wrap;
 }
 

@@ -1,6 +1,7 @@
 /** Snow the rider really feels: natural kickers along the run, board contact with the slope, and the track left behind. */
 import * as THREE from "three";
-import { CELL_SIZE, activeSnowCannonSprays, localSnowDepthMeters, sampleLiveTerrainHeight, type CityState, type FunparkObstacle, type SkiRunRoute } from "../../../shared/src/index.ts";
+import { KICKER } from "../render/skiShapes.ts";
+import { CELL_SIZE, ServiceKind, activeSnowCannonSprays, localSnowDepthMeters, sampleLiveTerrainHeight, type CityState, type FunparkObstacle, type SkiRunRoute } from "../../../shared/src/index.ts";
 
 export interface SnowJump {
   x: number;
@@ -47,6 +48,13 @@ export function planSnowJumps(city: CityState, route: SkiRunRoute, obstacles: re
     if (free) out.push({ x, z, yaw: route.downYaw, length: 6.4, width: 5, height: plan.height });
   }
   return out;
+}
+
+/** The built kickers of the snow park are real ramps as well. They turn with the building and lie on its slope. */
+export function builtKickers(obstacles: readonly FunparkObstacle[]): SnowJump[] {
+  return obstacles.filter((o) => o.kind === ServiceKind.FunparkKicker).map((o) => ({
+    x: o.x + Math.sin(o.yaw) * KICKER.lip, z: o.z + Math.cos(o.yaw) * KICKER.lip, yaw: o.yaw, length: KICKER.length, width: KICKER.width, height: KICKER.height,
+  }));
 }
 
 /** Height a kicker adds at a point: a hollow curve up to a sharp lip, soft at the sides. */

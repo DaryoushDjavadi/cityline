@@ -649,7 +649,8 @@ body[data-demand="closed"] #demand { display: none; }
   .bcb-choices b, .bcb-choices small { text-align: left; }
 }
 /* On the lift there is nothing to steer */
-body.lift-ride .snowboard-hud .sb-controls { display: none; }
+body.lift-ride .snowboard-hud .sb-controls, .snowboard-hud .sb-btn[hidden] { display: none; }
+body.lift-ride .snowboard-hud .sb-callout { top: calc(76px + env(safe-area-inset-top, 0px)); bottom: auto !important; }
 .snowboard-hud .sb-lift { pointer-events: auto; position: absolute; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); width: min(620px, calc(100vw - 20px)); box-sizing: border-box; display: grid; gap: 8px; padding: 10px 12px; border-radius: 14px; background: var(--ls-karte); color: var(--ls-tinte); box-shadow: 0 4px 0 rgba(48, 35, 45, 0.45); }
 .snowboard-hud .sb-lift[hidden], .snowboard-hud .sb-again[hidden] { display: none; }
 .snowboard-hud .sb-lift-way { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 15px; font-weight: 700; white-space: nowrap; }
@@ -1296,3 +1297,10 @@ body[data-cheer] #life-toast { visibility: hidden; }
   .city-undo-pill { right: max(10px, env(safe-area-inset-right)); }
   .city-undo-pill span { display: none; }
 }
+
+/* Schneeanlage: diese Kanone und alle zusammen */
+.insp-snow-row { display: grid; grid-template-columns: minmax(96px, auto) 1fr; align-items: center; gap: 10px; margin-top: 8px; font-size: 15px; font-weight: 700; }
+.insp-snow-row .insp-ski-modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 0; }
+.insp-snow-row .insp-ski-mode-btn { min-height: 44px; padding: 4px 6px; border: 0; border-radius: 9px; background: var(--ls-karte-2); color: var(--ls-tinte); font: 700 15px/1 var(--cl-text); box-shadow: none; }
+.insp-snow-row .insp-ski-mode-btn.active { background: var(--ls-gelb); box-shadow: 0 3px 0 var(--ls-gelb-tief); }
+.insp-snow-note { display: block; margin-top: 10px; font-size: 14px; opacity: 0.85; }

@@ -32,7 +32,7 @@ import { SNOW_RIDER, SNOW_RIDER_SCALE, addWinterGearToRig, makeWinterAvatarConfi
 import { compose } from "../render/models.ts";
 import { CABIN_PAINTS, RopeLine, SEAT_DROP, carrierParts, playerSeat } from "../render/skiLiftModels.ts";
 import { LIFT_BOARD_Y, LIFT_BOARD_Z, RiderAnimator } from "../render/riderRig.ts";
-import { SnowTrack, buildSnowJumps, planSnowJumps, restBoard, snowJumpHeight, type SnowJump } from "./snowTerrain.ts";
+import { SnowTrack, builtKickers, buildSnowJumps, planSnowJumps, restBoard, snowJumpHeight, type SnowJump } from "./snowTerrain.ts";
 import { BoardFlip, BoardSpin, judgeFlipLanding, judgeSpinLanding, spinLabel, spinPoints } from "./boardSpin.ts";
 import { RideViews } from "./rideViews.ts";
 import { PowderCloud, splashLensSnow } from "./powder.ts";
@@ -146,6 +146,8 @@ export class SnowboardRide {
   private city: CityState | null = null;
   private route: SkiRunRoute | null = null;
   private obstacles: FunparkObstacle[] = [];
+  /** Kickers beside the run, without the built ones. */
+  private shovelled: SnowJump[] = [];
   private opts: SnowboardStartOpts = {};
 
   private readonly root = new THREE.Group();
@@ -281,6 +283,7 @@ export class SnowboardRide {
 
   // DOM HUD
   private hudEl: HTMLDivElement | null = null;
+  private resetBtnEl: HTMLElement | null = null;
   private speedValEl: HTMLElement | null = null;
   private noSnowEl: HTMLElement | null = null;
   private noSnowTextEl: HTMLElement | null = null;
@@ -465,6 +468,8 @@ export class SnowboardRide {
     this.powder = new PowderCloud(scene);
     this.jumps = planSnowJumps(city, this.route, this.obstacles);
     this.jumpGroup = buildSnowJumps(city, this.jumps);
+    this.shovelled = this.jumps;
+    this.jumps = [...this.shovelled, ...builtKickers(this.obstacles)];
     this.track = new SnowTrack();
     scene.add(this.jumpGroup, this.track.mesh);
     const geo = new THREE.IcosahedronGeometry(0.15, 1);
@@ -639,9 +644,12 @@ export class SnowboardRide {
     const head = this.avatarRig?.userData.head as THREE.Object3D | undefined;
     if (head) head.visible = !own;
     if (this.riderGroup) this.riderGroup.visible = id !== "helm";
-    if (own) this.camInit = false;
+    // A cut, not a flight: gliding over would lead right through the chair
+    this.camInit = false;
     if (this.camBtnEl) this.camBtnEl.textContent = "Kamera: " + this.views.name;
     if (this.skipLiftBtnEl) this.skipLiftBtnEl.hidden = !this.ridingLift;
+    if (this.resetBtnEl) this.resetBtnEl.hidden = this.ridingLift;
+    if (this.camBtnEl) this.camBtnEl.hidden = this.ridingLift;
     if (this.liftBarEl) this.liftBarEl.hidden = !this.ridingLift;
     this.liftBarEl?.querySelectorAll<HTMLElement>("[data-view]").forEach((btn) => btn.setAttribute("aria-pressed", String(btn.dataset.view === id)));
   }
@@ -682,7 +690,8 @@ export class SnowboardRide {
       return true;
     }
     if (this.airborne) return false;
-    this.takeOff(6.4 + power * 5 + Math.min(3, this.speed * 0.12));
+    // The jump adds to the way the snow already carries the rider, otherwise a rise swallows it
+    this.takeOff(6.4 + power * 5 + Math.min(3, this.speed * 0.12) + Math.max(0, this.groundVy) * 0.8);
     this.pendingPoints += Math.round(30 + power * 50);
     if (power > 0.9) this.showCallout("HOHER OLLIE!");
     return true;
@@ -1008,6 +1017,7 @@ export class SnowboardRide {
     if (this.cityScan <= 0) {
       this.cityScan = 0.5;
       this.obstacles = collectFunparkObstacles(this.city);
+      this.jumps = [...this.shovelled, ...builtKickers(this.obstacles)];
       this.sprays = activeSnowCannonSprays(this.city);
     }
 
@@ -1226,7 +1236,13 @@ export class SnowboardRide {
           const pop = this.charge >= 0 ? 0.35 + Math.min(1, this.charge / 0.5) * 0.65 : 0;
           this.charge = -1;
           this.takeOff(Math.min(13, this.groundVy + 1.2 + this.speed * 0.05) + pop * 4.2);
+          const park = this.obstacles.some((o) => o.kind === ServiceKind.FunparkKicker && Math.hypot(o.x - this.x, o.z - this.z) < 6);
+          if (park) {
+            this.combo += 1;
+            this.pendingPoints += 240;
+          }
           if (pop > 0.6) this.showCallout("PERFEKTER ABSPRUNG!");
+          else if (park) this.showCallout("KICKER!");
           this.y += this.vy * safeDt;
         } else {
           this.y = rest.y;
@@ -1364,17 +1380,6 @@ export class SnowboardRide {
       const d2 = dx * dx + dz * dz;
       if (d2 > 30) continue;
 
-      if (obs.kind === ServiceKind.FunparkKicker && !this.airborne && d2 < 14) {
-        this.vy = 14.5 + Math.min(4, this.speed * 0.16);
-        this.airborne = true;
-        this.airTime = 0;
-        this.combo += 1;
-        this.pendingPoints += 240;
-        this.showCallout("KICKER BIG AIR!");
-        playSfx("click");
-        return;
-      }
-
       if (obs.kind === ServiceKind.FunparkPipe && !this.airborne && d2 < 20) {
         this.vy = 16.5;
         this.airborne = true;
@@ -1482,7 +1487,8 @@ export class SnowboardRide {
       const seat = view === "sitz";
       const up = seat ? 2.3 : 2.05;
       const back = seat ? (this.lift.id === 2 ? 0.05 : 0.3) : 0.35;
-      const nod = seat ? -0.16 : -0.1 - Math.max(-0.5, Math.min(0.7, this.slopePitch)) * 0.6;
+      // On the chair the view follows the rise of the rope, so the summit stays in the picture
+      const nod = seat ? Math.atan2(this.route!.summit.y - this.route!.valley.y, this.route!.length) * 0.75 - 0.1 : -0.1 - Math.max(-0.5, Math.min(0.7, this.slopePitch)) * 0.6;
       const dir = this.yaw - cam.yaw;
       const tilt = Math.max(-1.35, Math.min(1.2, nod + cam.lift));
       camera.position.set(this.x + fwdX * back, this.y + up, this.z + fwdZ * back);
@@ -1506,7 +1512,7 @@ export class SnowboardRide {
       this.camPivot.set(this.x, this.y + 1.5, this.z);
       look.set(this.x + fwdX * 1.6, this.y + 1.5, this.z + fwdZ * 1.6);
       if (view === "vorn") {
-        pos.set(this.x + fwdX * 6.6 + sideX * 1.7, this.y + 1.7, this.z + fwdZ * 6.6 + sideZ * 1.7);
+        pos.set(this.x + fwdX * 9 + sideX * 2.6, this.y + 3.4, this.z + fwdZ * 9 + sideZ * 2.6);
         look.set(this.x - fwdX * 2, this.y + 1.6, this.z - fwdZ * 2);
       } else if (view === "hinten") pos.set(this.x - fwdX * 8.5 + sideX * 2.4, this.y + 3.2, this.z - fwdZ * 8.5 + sideZ * 2.4);
       else if (view === "oben") {
@@ -1514,7 +1520,7 @@ export class SnowboardRide {
         look.set(this.x + fwdX * 5, this.y, this.z + fwdZ * 5);
       } else if (view === "hang") this.standOnSlope(pos, look);
       // From the open side, so neither the rope nor the backrest is in the way
-      else pos.set(this.x - fwdX * 1.6 + sideX * 6.8, this.y + 2.5, this.z - fwdZ * 1.6 + sideZ * 6.8);
+      else pos.set(this.x + fwdX * 3.4 + sideX * 7.4, this.y + 2.4, this.z + fwdZ * 3.4 + sideZ * 7.4);
     } else {
       // Low and close to the snow, further back the faster it gets
       const far = view === "weit" ? 1.75 : view === "oben" ? 1.5 : 1;
@@ -1533,7 +1539,8 @@ export class SnowboardRide {
       pos.sub(this.camPivot).multiplyScalar(wide).add(this.camPivot);
     }
 
-    if (!this.camInit) {
+    const cut = !this.camInit;
+    if (cut) {
       this.camPos.copy(pos);
       this.camLook.copy(look);
       this.camInit = true;
@@ -1550,7 +1557,7 @@ export class SnowboardRide {
     this.camRoll += (-this.carveRoll * 0.16 - this.camRoll) * Math.min(1, dt * 5);
     camera.rotateZ(this.camRoll);
     const fov = view === "hang" ? Math.max(14, 34 * cam.zoom) : 60 + (this.ridingLift ? 0 : rush * rush * 16);
-    camera.fov += (fov - camera.fov) * Math.min(1, dt * 5);
+    camera.fov += (fov - camera.fov) * (cut ? 1 : Math.min(1, dt * 5));
     camera.updateProjectionMatrix();
   }
 
@@ -1635,7 +1642,8 @@ export class SnowboardRide {
     this.offBtnEl = el.querySelector("[data-sb-off]");
     this.offBtnEl?.addEventListener("click", () => this.dismount());
     this.camBtnEl?.addEventListener("click", () => this.toggleCamera());
-    el.querySelector("[data-sb-reset]")?.addEventListener("click", () => this.resetToSummit());
+    this.resetBtnEl = el.querySelector("[data-sb-reset]");
+    this.resetBtnEl?.addEventListener("click", () => this.resetToSummit());
     el.querySelector("[data-sb-exit]")?.addEventListener("click", () => this.stop(true));
     const hold = (selector: string, press: (held: boolean) => void): void => {
       const btn = el.querySelector(selector) as HTMLElement | null;

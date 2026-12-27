@@ -5,6 +5,7 @@ import * as THREE from "three";
 import { buildBinding, buildGoggles } from "./riderGear.ts";
 import { disposeObject3D } from "./dispose3d.ts";
 import {
+  CELL_SIZE,
   ServiceKind,
   activeSnowCannonSprays,
   cellCoords,
@@ -19,12 +20,16 @@ import {
   isSnowCannonActive,
   localSnowDepthMeters,
   sampleLiveTerrainHeight,
+  withStillTerrain,
   type CityState,
   type LiftModel,
   type SnowboardPosePayload,
 } from "../../../shared/src/index.ts";
 import { compose } from "./models.ts";
-import { CABIN_PAINTS, RIDER_SPOTS, RopeLine, bakeFigure, carrierParts, playerSeat, stationParts } from "./skiLiftModels.ts";
+import { PisteLayer } from "./skiPiste.ts";
+import { SnowPlumes } from "./snowPlume.ts";
+import { CANNON_MOUTH, PISTE_HALF, PISTE_OFFSET } from "./skiShapes.ts";
+import { CABIN_PAINTS, RIDER_SPOTS, RopeLine, bakeFigure, carrierParts, cellTaken, playerSeat, stationParts } from "./skiLiftModels.ts";
 import { buildAvatarRig } from "./avatarBuilder.ts";
 import { LIFT_BOARD_Y, LIFT_BOARD_Z, LIFT_SEAT, RiderAnimator, poseSitting, type RiderRigOptions } from "./riderRig.ts";
 import type { AvatarConfig } from "../ui/avatarConfig.ts";
@@ -121,27 +126,6 @@ const CHAIR_GAP = [20, 24, 32];
 const MAX_RIDERS = 14;
 const RIDER_LOOKS = 4;
 
-interface CannonPlumeEmitter {
-  cell: number;
-  x: number;
-  y: number;
-  z: number;
-  yaw: number;
-}
-
-interface PlumeParticle {
-  emitterIdx: number;
-  x: number;
-  y: number;
-  z: number;
-  vx: number;
-  vy: number;
-  vz: number;
-  age: number;
-  maxAge: number;
-  scale: number;
-}
-
 interface RemoteRiderVisual {
   playerId: string;
   name: string;
@@ -162,8 +146,6 @@ interface RemoteRiderVisual {
   airTime: number;
   lastSeenMs: number;
 }
-
-const MAX_PLUME_PARTICLES = 360;
 
 /** Create a crisp Schwarzwald-style red/white reflective snow-depth pole texture (25 cm bands up to 2.5 m). */
 function makeSnowPoleTexture(): THREE.CanvasTexture | null {
@@ -236,6 +218,24 @@ function liftRider(look: number): THREE.BufferGeometry {
   return riderShapes[look]!;
 }
 
+const pisteShapes: THREE.BufferGeometry[] = [];
+
+/** Snowboarder in riding stance for the groomed run, built once per look. */
+function pisteRider(look: number): THREE.BufferGeometry {
+  pisteShapes[look] ??= (() => {
+    const accent = [0xd9482c, 0x2f9c9c, 0xf5b83a][look % 3]!;
+    const rig = buildAvatarRig(makeWinterAvatarConfig(look * 7 + 2), { articulated: true, detail: 0.35 });
+    const rider = addWinterGearToRig(rig, accent, true);
+    rider.scale.setScalar(SNOW_RIDER_SCALE * 0.9);
+    const pose = new RiderAnimator(rig, SNOW_RIDER);
+    for (let i = 0; i < 40; i += 1) pose.update(1 / 30, { mode: "ride", boardY: 0, lean: look === 1 ? -0.35 : 0.35, roll: 0, speed: 0.6, airborne: false, airTime: 0, spinRate: 0, flip: 0, grab: "none", grinding: false });
+    const shape = bakeFigure(rider);
+    disposeObject3D(rider);
+    return shape;
+  })();
+  return pisteShapes[look]!;
+}
+
 type SnowPole = { x: number; y: number; z: number; yaw: number; plates: boolean };
 
 export class SkiResortLayer {
@@ -253,9 +253,12 @@ export class SkiResortLayer {
   private readonly riderMatrix = new THREE.Matrix4();
   private readonly chairSpot = { x: 0, y: 0, z: 0, yaw: 0 };
   private readonly liftMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7 });
-  private emitters: CannonPlumeEmitter[] = [];
-  private readonly particles: PlumeParticle[] = [];
-  private readonly plumeMesh: THREE.InstancedMesh;
+  private readonly plumes = new SnowPlumes();
+  private cannonsOn = 0;
+  private readonly piste = new PisteLayer(pisteRider);
+  private pisteSignature = "";
+  /** Fields under the ropes and beside them: only what is built there changes towers and runs. */
+  private corridor: number[] = [];
   private readonly dummy = new THREE.Object3D();
   private readonly remotes = new Map<string, RemoteRiderVisual>();
 
@@ -278,7 +281,7 @@ export class SkiResortLayer {
   private readonly pistePoleGeo = new THREE.CylinderGeometry(0.08, 0.085, 2.55, 8);
   private readonly poleCapGeo = new THREE.CylinderGeometry(0.11, 0.11, 0.14, 8);
   private readonly meterPlateGeo = new THREE.PlaneGeometry(0.56, 0.32);
-  private readonly snowMoundGeo = new THREE.ConeGeometry(0.95, 1.0, 10);
+  private readonly snowMoundGeo = new THREE.SphereGeometry(1, 10, 4, 0, Math.PI * 2, 0, Math.PI / 2);
   private readonly snowPoleMat: THREE.MeshStandardMaterial;
   private readonly reflectorMat = new THREE.MeshStandardMaterial({ color: 0xffd23f, emissive: 0x8a5200, emissiveIntensity: 0.45, roughness: 0.3 });
   private readonly plate1mMat: THREE.MeshBasicMaterial;
@@ -323,33 +326,7 @@ export class SkiResortLayer {
     this.group.name = "ski-resort-layer";
     this.group.add(this.liftsGroup, this.polesGroup, this.chairGroup, this.staffGroup, this.remoteGroup, this.previewGroup);
 
-    const plumeGeo = new THREE.IcosahedronGeometry(0.42, 0);
-    const plumeMat = new THREE.MeshBasicMaterial({
-      color: 0xf7fbff,
-      transparent: true,
-      opacity: 0.72,
-      depthWrite: false,
-    });
-    this.plumeMesh = new THREE.InstancedMesh(plumeGeo, plumeMat, MAX_PLUME_PARTICLES);
-    this.plumeMesh.count = 0;
-    this.plumeMesh.frustumCulled = false;
-    this.plumeMesh.renderOrder = 6;
-    this.group.add(this.plumeMesh);
-
-    for (let i = 0; i < MAX_PLUME_PARTICLES; i += 1) {
-      this.particles.push({
-        emitterIdx: 0,
-        x: 0,
-        y: -99,
-        z: 0,
-        vx: 0,
-        vy: 0,
-        vz: 0,
-        age: Math.random() * 1.4,
-        maxAge: 0.9 + Math.random() * 0.8,
-        scale: 0.5,
-      });
-    }
+    this.group.add(this.plumes.mesh, this.piste.group);
   }
 
   /** Sync placed SkiLifts, SnowCannons, SkiLodges & SkiRentals when city changes. */
@@ -379,12 +356,16 @@ export class SkiResortLayer {
         staff += "S" + i + ":" + s + ":" + (cityBuildingRot(city, i) ?? -1);
       }
     }
-    if (lifts !== this.liftSignature) {
-      this.liftSignature = lifts;
+    let built = 7;
+    for (const cell of this.corridor) built = (built * 31 + city.services[cell]! * 7 + city.levels[cell]! * 3 + (city.roads[cell] ? 1 : 0) + (city.zones[cell] ? 2 : 0)) | 0;
+    if (lifts + "#" + built !== this.liftSignature) {
       this.clearGroup(this.liftsGroup);
       this.lifts = [];
       this.liftPoles = [];
       this.buildLifts(city, liftCells);
+      built = 7;
+      for (const cell of this.corridor) built = (built * 31 + city.services[cell]! * 7 + city.levels[cell]! * 3 + (city.roads[cell] ? 1 : 0) + (city.zones[cell] ? 2 : 0)) | 0;
+      this.liftSignature = lifts + "#" + built;
     }
     if (staff !== this.staffSignature) {
       this.staffSignature = staff;
@@ -394,7 +375,12 @@ export class SkiResortLayer {
       this.cannonSignature = cannons;
       this.placeEmitters(city, activeCells);
     }
-    const poles = lifts + cannons + "|" + Math.round(citySnowDepth(city) / 5);
+    const poles = this.liftSignature + cannons + "|" + Math.round(citySnowDepth(city) / 5);
+    const piste = this.liftSignature + cannons + "|" + Math.round(citySnowDepth(city) / 20);
+    if (piste !== this.pisteSignature) {
+      this.pisteSignature = piste;
+      withStillTerrain(city, () => this.piste.build(city, this.lifts.map((lift) => lift.line.route), activeSnowCannonSprays(city)));
+    }
     if (poles !== this.poleSignature) {
       this.poleSignature = poles;
       this.placePoles(city, cannonCells);
@@ -424,16 +410,14 @@ export class SkiResortLayer {
   }
 
   private placeEmitters(city: CityState, cannonCells: number[]): void {
-    this.emitters = [];
-    for (const cell of cannonCells) {
+    this.cannonsOn = cannonCells.length;
+    this.plumes.set(cannonCells.map((cell) => {
       const { x, y } = cellCoords(city, cell);
       const spot = cellToWorld(city, x, y);
-      const sy = sampleLiveTerrainHeight(city, spot.x, spot.z);
       const rot = cityBuildingRot(city, cell);
       const yaw = rot !== null ? cityRotYaw(rot) : 0;
-      this.emitters.push({ cell, x: spot.x, y: sy + 2.55, z: spot.z, yaw });
-    }
-    this.plumeMesh.visible = this.emitters.length > 0;
+      return { x: spot.x + Math.sin(yaw) * CANNON_MOUTH.z, y: sampleLiveTerrainHeight(city, spot.x, spot.z) + CANNON_MOUTH.y, z: spot.z + Math.cos(yaw) * CANNON_MOUTH.z, yaw };
+    }));
   }
 
   /** Snow-depth poles along the lifts and beside each cannon, all of them in at most five draw calls. */
@@ -474,10 +458,11 @@ export class SkiResortLayer {
     if (drifts.length === 0) return;
     const mounds = new THREE.InstancedMesh(this.snowMoundGeo, this.snowMat, drifts.length);
     drifts.forEach(({ pole, snow }, i) => {
-      const wide = 0.55 + Math.min(0.65, snow * 0.35);
-      at.position.set(pole.x, pole.y + snow * 0.5, pole.z);
+      // A low heap around the foot, no pointed cone
+      const wide = 0.5 + snow * 0.16;
+      at.position.set(pole.x, pole.y - 0.05, pole.z);
       at.rotation.set(0, pole.yaw, 0);
-      at.scale.set(wide, snow, wide);
+      at.scale.set(wide, 0.16 + snow * 0.14, wide);
       at.updateMatrix();
       mounds.setMatrixAt(i, at.matrix);
     });
@@ -491,6 +476,7 @@ export class SkiResortLayer {
     this.riderMeshes = [];
     const used = [0, 0, 0];
     let riders = 0;
+    const corridor = new Set<number>();
     for (const cell of cells) {
       const route = computeSkiRunRoute(city, cell);
       const model = liftModelOf(city, cell);
@@ -502,11 +488,20 @@ export class SkiResortLayer {
       this.lifts.push({ cell, model, line, first: used[model.id]!, chairs, run: (cell * 7) % 30 });
       used[model.id]! += chairs;
       riders += MAX_RIDERS;
+      for (let along = 0; along <= route.length; along += CELL_SIZE / 2) {
+        for (let across = -5; across <= PISTE_OFFSET + PISTE_HALF + 3; across += CELL_SIZE / 2) {
+          const x = Math.floor((route.valley.x + Math.sin(route.upYaw) * along + Math.cos(route.upYaw) * across) / CELL_SIZE + city.width / 2);
+          const y = Math.floor((route.valley.z + Math.cos(route.upYaw) * along - Math.sin(route.upYaw) * across) / CELL_SIZE + city.height / 2);
+          if (x >= 0 && y >= 0 && x < city.width && y < city.height) corridor.add(y * city.width + x);
+        }
+      }
       route.poles.forEach((pole, idx) => {
+        if (cellTaken(city, pole.x, pole.z)) return;
         const faceYaw = route.upYaw + (pole.side > 0 ? -Math.PI * 0.5 : Math.PI * 0.5);
         this.liftPoles.push({ x: pole.x, y: pole.y, z: pole.z, yaw: faceYaw, plates: idx % 2 === 0 });
       });
     }
+    this.corridor = [...corridor];
     used.forEach((count, id) => {
       if (count === 0) return;
       const mesh = new THREE.InstancedMesh(compose(carrierParts(id)), this.liftMat, count);
@@ -615,58 +610,16 @@ export class SkiResortLayer {
   }
 
   /** Advance chairlift motion, snow cannon mist plumes, and multiplayer snowboarder interpolation. */
-  update(dt: number, city: CityState | null): void {
+  update(dt: number, city: CityState | null, light = 1): void {
     const safeDt = Math.min(0.08, Math.max(0.001, dt));
     this.animTime += safeDt;
 
     // 1. Chairs along the rope
     if (city && this.lifts.length > 0) this.moveLifts(safeDt);
 
-    // 2. Animate active SnowCannon snow-mist plumes
-    if (this.emitters.length > 0) {
-      const nEmitters = this.emitters.length;
-      const perEmitter = Math.min(MAX_PLUME_PARTICLES, nEmitters * 56);
-      for (let i = 0; i < perEmitter; i += 1) {
-        const p = this.particles[i]!;
-        p.age += safeDt;
-        if (p.age >= p.maxAge || p.y < -50) {
-          const e = this.emitters[i % nEmitters]!;
-          const sweep = Math.sin(this.animTime * 0.55 + e.cell) * 0.35;
-          const aim = e.yaw + sweep;
-          const spread = (Math.random() - 0.5) * 0.32;
-          const spd = 9.5 + Math.random() * 5.5;
-          p.x = e.x + Math.sin(aim) * 1.3;
-          p.y = e.y;
-          p.z = e.z + Math.cos(aim) * 1.3;
-          p.vx = Math.sin(aim + spread) * spd;
-          p.vy = 2.8 + Math.random() * 2.2;
-          p.vz = Math.cos(aim + spread) * spd;
-          p.age = 0;
-          p.maxAge = 0.85 + Math.random() * 0.65;
-          p.scale = 0.45 + Math.random() * 0.35;
-        } else {
-          p.x += p.vx * safeDt;
-          p.y += p.vy * safeDt;
-          p.z += p.vz * safeDt;
-          p.vy -= 4.2 * safeDt;
-          p.vx *= 1 - 0.55 * safeDt;
-          p.vz *= 1 - 0.55 * safeDt;
-        }
-        const life = p.age / p.maxAge;
-        const sc = p.scale * (0.65 + life * 1.85) * (1 - life * 0.55);
-        this.dummy.position.set(p.x, p.y, p.z);
-        this.dummy.rotation.set(life * 2, life * 3, 0);
-        this.dummy.scale.setScalar(Math.max(0.05, sc));
-        this.dummy.updateMatrix();
-        this.plumeMesh.setMatrixAt(i, this.dummy.matrix);
-      }
-      this.plumeMesh.count = perEmitter;
-      this.plumeMesh.instanceMatrix.needsUpdate = true;
-      this.plumeMesh.visible = true;
-    } else {
-      this.plumeMesh.count = 0;
-      this.plumeMesh.visible = false;
-    }
+    // 2. People on the run, groomer and the snow from the cannons
+    this.piste.update(safeDt);
+    if (this.cannonsOn > 0) this.plumes.update(this.animTime, light);
 
     // 3. Interpolate multiplayer remote snowboarders & expire stale ones (> 8s)
     const now = performance.now();
@@ -704,7 +657,7 @@ export class SkiResortLayer {
   }
 
   activePlumeCount(): number {
-    return this.emitters.length;
+    return this.cannonsOn;
   }
 
   remoteCount(): number {
@@ -788,9 +741,8 @@ export class SkiResortLayer {
     this.clearGroup(this.staffGroup);
     this.clearGroup(this.remoteGroup);
     this.remotes.clear();
-    this.plumeMesh.geometry.dispose();
-    (this.plumeMesh.material as THREE.Material).dispose();
-    this.plumeMesh.dispose();
+    this.plumes.dispose();
+    this.piste.dispose();
     for (const g of this.sharedGeos) g.dispose();
     for (const m of this.sharedMats) m.dispose();
     for (const t of this.poleTextures) t.dispose();
