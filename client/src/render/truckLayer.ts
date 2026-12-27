@@ -1,3 +1,4 @@
+import { HUE, Yard, type P3 } from "./shipyard.ts";
 import * as THREE from "three";
 import {
   TRUCK_CELLS_PER_TICK,
@@ -80,59 +81,59 @@ function cylPart(x: number, y: number, z: number, r: number, len: number, color:
   return { geo, color };
 }
 
-/** Truck faces +Z in local space. Studio-detailed Spedition truck, clearly larger & taller than city sedans. */
-function buildTruckBodyGeometry(): THREE.BufferGeometry {
-  const parts = [
-    boxPart(0, 0.42, -0.08, 1.48, 0.24, 4.18, 0x36383a),
-    boxPart(-0.76, 0.44, 0.28, 0.24, 0.26, 0.62, 0x7c868e),
-    boxPart(-0.68, 0.34, -2.06, 0.34, 0.26, 0.05, 0x222325),
-    boxPart(0.68, 0.34, -2.06, 0.34, 0.26, 0.05, 0x222325),
-    boxPart(0, 0.61, -0.7, 1.62, 0.16, 2.7, 0x926e44),
-    boxPart(-0.77, 0.79, -0.7, 0.08, 0.22, 2.7, 0x6f5130),
-    boxPart(0.77, 0.79, -0.7, 0.08, 0.22, 2.7, 0x6f5130),
-    boxPart(0, 0.79, -2.02, 1.62, 0.22, 0.08, 0x6f5130),
-    boxPart(0, 1.12, 0.62, 1.58, 0.88, 0.08, 0x5c4227),
-    boxPart(0, 1.22, 1.28, 1.56, 1.24, 1.28, 0x23523f),
-    boxPart(0, 0.86, 1.98, 1.46, 0.56, 0.36, 0x23523f),
-    boxPart(0, 1.88, 1.24, 1.6, 0.14, 1.32, 0xf3e9d2),
-    boxPart(0, 1.78, 1.94, 1.52, 0.09, 0.16, 0xf3e9d2),
-    boxPart(0, 0.94, 1.32, 1.6, 0.15, 1.36, 0xe2b15a),
-    boxPart(0, 0.94, 1.99, 1.5, 0.13, 0.38, 0xe2b15a),
-    boxPart(0, 1.4, 1.93, 1.34, 0.56, 0.06, 0x2a3f4a),
-    boxPart(0, 1.4, 1.95, 0.06, 0.58, 0.06, 0x1d4032),
-    boxPart(-0.79, 1.38, 1.36, 0.05, 0.48, 0.8, 0x2a3f4a),
-    boxPart(0.79, 1.38, 1.36, 0.05, 0.48, 0.8, 0x2a3f4a),
-    boxPart(-0.92, 1.44, 1.72, 0.12, 0.32, 0.1, 0xd5dce0),
-    boxPart(-0.84, 1.54, 1.72, 0.14, 0.04, 0.05, 0x454a4e),
-    boxPart(0.92, 1.44, 1.72, 0.12, 0.32, 0.1, 0xd5dce0),
-    boxPart(0.84, 1.54, 1.72, 0.14, 0.04, 0.05, 0x454a4e),
-    cylPart(-0.72, 1.45, 0.68, 0.065, 1.35, 0xc2cbd0),
-    boxPart(0, 0.54, 2.18, 1.62, 0.22, 0.14, 0xd4cec0),
-    boxPart(0, 0.84, 2.16, 1.02, 0.36, 0.06, 0x35393d),
-    boxPart(0, 0.94, 2.18, 0.94, 0.05, 0.05, 0xc9d1d6),
-    boxPart(0, 0.84, 2.18, 0.94, 0.05, 0.05, 0xc9d1d6),
-    boxPart(0, 0.74, 2.18, 0.94, 0.05, 0.05, 0xc9d1d6),
-    boxPart(-0.8, 0.64, 1.36, 0.24, 0.14, 0.82, 0x2b3033),
-    boxPart(0.8, 0.64, 1.36, 0.24, 0.14, 0.82, 0x2b3033),
-    boxPart(-0.8, 0.64, -1.0, 0.26, 0.12, 1.76, 0x2b3033),
-    boxPart(0.8, 0.64, -1.0, 0.26, 0.12, 1.76, 0x2b3033),
-    cylPart(-0.8, 0.34, 1.36, 0.34, 0.26, 0x222220, Math.PI / 2),
-    cylPart(-0.8, 0.34, 1.36, 0.17, 0.29, 0xc8d0d6, Math.PI / 2),
-    cylPart(0.8, 0.34, 1.36, 0.34, 0.26, 0x222220, Math.PI / 2),
-    cylPart(0.8, 0.34, 1.36, 0.17, 0.29, 0xc8d0d6, Math.PI / 2),
-    cylPart(-0.8, 0.34, -0.55, 0.34, 0.28, 0x222220, Math.PI / 2),
-    cylPart(-0.8, 0.34, -0.55, 0.17, 0.31, 0xc8d0d6, Math.PI / 2),
-    cylPart(0.8, 0.34, -0.55, 0.34, 0.28, 0x222220, Math.PI / 2),
-    cylPart(0.8, 0.34, -0.55, 0.17, 0.31, 0xc8d0d6, Math.PI / 2),
-    cylPart(-0.8, 0.34, -1.45, 0.34, 0.28, 0x222220, Math.PI / 2),
-    cylPart(-0.8, 0.34, -1.45, 0.17, 0.31, 0xc8d0d6, Math.PI / 2),
-    cylPart(0.8, 0.34, -1.45, 0.34, 0.28, 0x222220, Math.PI / 2),
-    cylPart(0.8, 0.34, -1.45, 0.17, 0.31, 0xc8d0d6, Math.PI / 2),
-  ];
-  return mergeColored(parts);
+/** Laster der Spedition, vorn ist +Z: petrolfarbenes Führerhaus, Holzpritsche, deutlich größer als die Autos. */
+export function buildTruckBodyGeometry(): THREE.BufferGeometry {
+  const y = new Yard();
+  // Rahmen, Tank, Werkzeugkiste, Schmutzfänger
+  y.box([0, 0.44, -0.1], [0.96, 0.2, 4.1], HUE.plum).cyl([-0.66, 0.44, 0.22], 0.17, 0.62, HUE.steel, [Math.PI / 2, 0, 0], 10).box([0.66, 0.44, 0.22], [0.26, 0.28, 0.56], HUE.brick);
+  for (const x of [-0.72, 0.72]) y.box([x, 0.32, -2.02], [0.34, 0.3, 0.04], HUE.plumDark).box([x, 0.44, -2.045], [0.12, 0.06, 0.01], HUE.cream);
+  // Pritsche mit Bohlen, Bordwänden aus zwei Latten und Eisenwinkeln
+  for (let i = 0; i < 7; i += 1) y.box([-0.7 + i * 0.234, 0.62, -0.7], [0.222, 0.12, 2.7], i % 2 ? HUE.wood : 0xb98049);
+  for (const side of [-1, 1]) {
+    for (const h of [0.76, 0.9]) y.box([side * 0.79, h, -0.7], [0.06, 0.11, 2.72], h > 0.8 ? HUE.wood : HUE.woodDark);
+    for (const z of [-1.98, -1.1, -0.3, 0.56]) y.box([side * 0.815, 0.81, z], [0.05, 0.32, 0.08], HUE.plum);
+  }
+  for (const h of [0.76, 0.9]) y.box([0, h, -2.04], [1.6, 0.11, 0.06], h > 0.8 ? HUE.wood : HUE.woodDark);
+  for (let i = 0; i < 4; i += 1) y.box([0, 0.78 + i * 0.22, 0.6], [1.58, 0.18, 0.06], i % 2 ? HUE.wood : HUE.woodDark);
+  for (const x of [-0.72, 0.72]) y.box([x, 1.12, 0.6], [0.08, 0.96, 0.09], HUE.plum);
+  // Führerhaus mit schräger Front, heller Bauchbinde und Dach
+  y.prism([[0.68, 0.56], [2.14, 0.56], [2.12, 1.14], [1.94, 1.84], [0.68, 1.84]], (h) => (h > 1.14 ? 0.78 - (h - 1.14) * 0.07 : 0.78), HUE.teal);
+  y.box([0, 0.98, 1.4], [1.585, 0.1, 1.48], HUE.cream).box([0, 0.9, 1.4], [1.58, 0.045, 1.475], HUE.yellow);
+  y.block([0, 1.83, 1.32], [1.56, 0.13, 1.36], HUE.cream, 0.05).prism([[0.76, 1.94], [1.66, 1.94], [0.86, 2.2], [0.76, 2.2]], () => 0.56, HUE.teal);
+  y.box([0, 1.84, 2.02], [1.5, 0.05, 0.22], HUE.cream, [0.25, 0, 0]);
+  const front = (x: number, h: number): P3 => [x, h, 2.13 - ((h - 1.14) / 0.7) * 0.18 + 0.008];
+  y.quad(front(-0.68, 1.18), front(0.68, 1.18), front(0.64, 1.78), front(-0.64, 1.78), HUE.glass);
+  y.bar(front(0, 1.16), front(0, 1.8), 0.02, HUE.cream).bar(front(-0.7, 1.17), front(0.7, 1.17), 0.022, HUE.cream);
+  for (const x of [-0.3, 0.34]) y.bar(front(x, 1.2), front(x + 0.24, 1.38), 0.012, HUE.plumDark, 3);
+  for (const side of [-1, 1]) {
+    const w = (h: number): number => side * (0.786 - (h - 1.14) * 0.07);
+    const pts: P3[] = [[w(1.2), 1.2, 1.0], [w(1.2), 1.2, 1.98], [w(1.74), 1.74, 1.84], [w(1.74), 1.74, 1.0]];
+    if (side > 0) y.quad(pts[1]!, pts[0]!, pts[3]!, pts[2]!, HUE.glass);
+    else y.quad(pts[0]!, pts[1]!, pts[2]!, pts[3]!, HUE.glass);
+    y.bar(pts[0]!, pts[1]!, 0.02, HUE.cream).bar(pts[1]!, pts[2]!, 0.02, HUE.cream).bar(pts[2]!, pts[3]!, 0.02, HUE.cream).bar(pts[3]!, pts[0]!, 0.02, HUE.cream);
+    y.box([side * 0.79, 1.08, 1.08], [0.02, 0.035, 0.14], HUE.steel).box([side * 0.8, 0.5, 0.84], [0.1, 0.04, 0.24], HUE.plum);
+    y.bar([side * 0.76, 1.66, 1.98], [side * 0.93, 1.62, 2.04], 0.016, HUE.plum).box([side * 0.94, 1.46, 2.04], [0.05, 0.36, 0.15], HUE.plum).box([side * 0.94, 1.46, 1.96], [0.035, 0.3, 0.01], HUE.glass);
+    y.cyl([side * 0.24, 2.0, 1.76], 0.035, 0.3, HUE.yellow, [Math.PI / 2, 0, 0], 7, 0.06);
+    // Radläufe und Räder
+    for (const [z, wide] of [[1.36, 0.24], [-0.55, 0.28], [-1.45, 0.28]] as const) {
+      y.cyl([side * 0.8, 0.34, z], 0.34, wide, HUE.plumDark, [0, 0, Math.PI / 2], 12).cyl([side * 0.8, 0.34, z], 0.19, wide + 0.03, HUE.cream, [0, 0, Math.PI / 2], 8).cyl([side * 0.8, 0.34, z], 0.08, wide + 0.07, HUE.brick, [0, 0, Math.PI / 2], 6);
+    }
+    for (let i = 0; i < 4; i += 1) {
+      const at = (k: number): readonly [number, number] => [0.36 + Math.sin((k * Math.PI) / 4) * 0.42, 1.36 + Math.cos((k * Math.PI) / 4) * 0.42];
+      const [[h0, z0], [h1, z1]] = [at(i), at(i + 1)];
+      y.bar([side * 0.8, h0, z0], [side * 0.8, h1, z1], 0.055, HUE.plum);
+    }
+    y.box([side * 0.8, 0.71, -1.0], [0.3, 0.04, 1.7], HUE.plum);
+  }
+  y.cyl([-0.66, 1.5, 0.52], 0.055, 1.3, HUE.steel, undefined, 8).cyl([-0.66, 2.18, 0.49], 0.05, 0.14, HUE.plum, [-0.4, 0, 0], 7);
+  // Front: Stoßstange, Kühlergrill, Nummernschild
+  y.block([0, 0.4, 2.12], [1.64, 0.24, 0.24], HUE.cream, 0.05).box([0, 0.51, 2.245], [0.42, 0.11, 0.01], HUE.white).box([0, 0.51, 2.25], [0.3, 0.04, 0.01], HUE.plum);
+  y.box([0, 0.78, 2.15], [0.8, 0.26, 0.04], HUE.plum);
+  for (let i = 0; i < 4; i += 1) y.box([0, 0.69 + i * 0.062, 2.175], [0.74, 0.026, 0.02], HUE.steel);
+  return y.done();
 }
 
-function buildCargoGeometries(): Record<CargoKind, THREE.BufferGeometry> {
+export function buildCargoGeometries(): Record<CargoKind, THREE.BufferGeometry> {
   const cutGrain = 0xecd2a0;
   const logSpecs: [number, number, number, number][] = [
     [-0.4, 0.94, 0.2, 0x8a5831],
@@ -148,56 +149,57 @@ function buildCargoGeometries(): Record<CargoKind, THREE.BufferGeometry> {
     woodParts.push(cylPart(lx, ly, -0.72, r * 0.78, 2.55, cutGrain, 0, Math.PI / 2));
   }
   for (const sz of [-0.08, -1.38]) {
-    woodParts.push(boxPart(-0.68, 1.24, sz, 0.08, 0.96, 0.08, 0x3b444b));
-    woodParts.push(boxPart(0.68, 1.24, sz, 0.08, 0.96, 0.08, 0x3b444b));
+    woodParts.push(boxPart(-0.68, 1.24, sz, 0.08, 0.96, 0.08, 0x5b4c58));
+    woodParts.push(boxPart(0.68, 1.24, sz, 0.08, 0.96, 0.08, 0x5b4c58));
     woodParts.push(boxPart(0, 1.24, sz, 1.36, 0.88, 0.06, 0xe2b15a));
   }
   const wood = mergeColored(woodParts);
 
   const steelParts: { geo: THREE.BufferGeometry; color: number }[] = [];
   for (const bx of [-0.38, 0.38]) {
-    steelParts.push(boxPart(bx, 0.82, -0.72, 0.34, 0.08, 2.48, 0x8aa4bc));
-    steelParts.push(boxPart(bx, 1.0, -0.72, 0.1, 0.28, 2.48, 0x52677c));
-    steelParts.push(boxPart(bx, 1.18, -0.72, 0.34, 0.08, 2.48, 0x9ab4cc));
+    steelParts.push(boxPart(bx, 0.82, -0.72, 0.34, 0.08, 2.48, 0xb9c4bd));
+    steelParts.push(boxPart(bx, 1.0, -0.72, 0.1, 0.28, 2.48, 0x8a9a96));
+    steelParts.push(boxPart(bx, 1.18, -0.72, 0.34, 0.08, 2.48, 0xcdd5cc));
   }
   for (const cz of [-0.15, -1.25]) {
-    steelParts.push(cylPart(0, 1.46, cz, 0.44, 0.92, 0x7a92a8, Math.PI / 2));
-    steelParts.push(cylPart(0, 1.46, cz, 0.19, 0.96, 0x2f3a44, Math.PI / 2));
-    steelParts.push(boxPart(0, 1.46, cz, 0.1, 0.92, 0.92, 0x39444e));
+    steelParts.push(cylPart(0, 1.46, cz, 0.44, 0.92, 0x9fb0aa, Math.PI / 2));
+    steelParts.push(cylPart(0, 1.46, cz, 0.19, 0.96, 0x5b4c58, Math.PI / 2));
+    steelParts.push(boxPart(0, 1.46, cz, 0.1, 0.92, 0.92, 0x6b5a66));
   }
   const steel = mergeColored(steelParts);
 
-  const foodParts: { geo: THREE.BufferGeometry; color: number }[] = [
-    boxPart(-0.36, 1.02, -0.1, 0.64, 0.62, 0.96, 0xc79553),
-    boxPart(0.36, 1.02, -0.1, 0.64, 0.62, 0.96, 0xb88646),
-    boxPart(-0.36, 1.02, -1.28, 0.64, 0.62, 0.96, 0xb88646),
-    boxPart(0.36, 1.02, -1.28, 0.64, 0.62, 0.96, 0xc79553),
-    cylPart(-0.36, 1.38, -0.1, 0.28, 0.24, 0x67ad42),
-    cylPart(0.36, 1.4, -0.1, 0.28, 0.26, 0xee9a32),
-    cylPart(-0.36, 1.38, -1.28, 0.28, 0.24, 0xdc4a36),
-    cylPart(0.36, 1.4, -1.28, 0.28, 0.26, 0xe8c544),
-    boxPart(-0.24, 1.48, 0.04, 0.22, 0.16, 0.22, 0x7bc252),
-    boxPart(0.24, 1.48, -1.16, 0.22, 0.16, 0.22, 0xf2d45c),
-    boxPart(-0.7, 1.36, 0.44, 0.06, 1.15, 0.06, 0x5c442a),
-    boxPart(0.7, 1.36, 0.44, 0.06, 1.15, 0.06, 0x5c442a),
-    boxPart(0, 1.92, 0.2, 1.48, 0.1, 0.58, 0xf3e9d2),
-    boxPart(-0.38, 1.95, 0.2, 0.34, 0.06, 0.6, 0x3b8c52),
-    boxPart(0.38, 1.95, 0.2, 0.34, 0.06, 0.6, 0x3b8c52),
-  ];
-  const food = mergeColored(foodParts);
+  // Marktware: Holzsteigen voll Obst und Gemüse, dahinter Säcke und ein Fass
+  const f = new Yard();
+  const fruit = [HUE.brick, HUE.orange, HUE.leaf, HUE.yellow, 0xc2466a, HUE.leaf];
+  [[-0.4, 0.2], [0.36, 0.2], [-0.4, -0.5], [0.36, -0.5], [-0.4, -1.2], [0.36, -1.2]].forEach(([x, z], i) => {
+    const y0 = 0.68 + (i % 3 === 0 ? 0.3 : 0);
+    if (y0 > 0.7) f.block([x!, 0.68, z!], [0.66, 0.3, 0.6], HUE.woodDark, 0.02);
+    for (const h of [0.07, 0.21]) {
+      for (const side of [-1, 1]) f.box([x! + side * 0.32, y0 + h, z!], [0.03, 0.11, 0.62], HUE.wood).box([x!, y0 + h, z! + side * 0.3], [0.66, 0.11, 0.03], HUE.wood);
+    }
+    f.box([x!, y0 + 0.14, z!], [0.6, 0.2, 0.56], HUE.woodDark);
+    for (let k = 0; k < 9; k += 1) f.ball([x! + ((k % 3) - 1) * 0.19, y0 + 0.27 + (k === 4 ? 0.07 : 0), z! + (Math.floor(k / 3) - 1) * 0.17], 0.105, fruit[i]!);
+  });
+  f.ball([-0.4, 0.86, -1.76], [0.3, 0.24, 0.2], HUE.rope).ball([0.0, 0.84, -1.78], [0.24, 0.22, 0.19], 0xcdb37e);
+  f.cyl([0.46, 0.96, -1.76], 0.2, 0.52, HUE.wood, undefined, 10).cyl([0.46, 0.84, -1.76], 0.212, 0.05, HUE.plum, undefined, 10).cyl([0.46, 1.08, -1.76], 0.212, 0.05, HUE.plum, undefined, 10);
+  const food = f.done();
 
-  const goods = mergeColored([
-    boxPart(0, 0.74, -0.08, 1.44, 0.1, 1.1, 0xb88c52),
-    boxPart(0, 0.74, -1.32, 1.44, 0.1, 1.1, 0xb88c52),
-    boxPart(-0.34, 1.14, -0.08, 0.68, 0.7, 0.98, 0xd45836),
-    boxPart(0.36, 1.14, -0.08, 0.66, 0.7, 0.98, 0x2f6b52),
-    boxPart(-0.34, 1.14, -1.32, 0.68, 0.7, 0.98, 0xf0e5cc),
-    boxPart(0.36, 1.14, -1.32, 0.66, 0.7, 0.98, 0xe2a842),
-    boxPart(0.0, 1.68, -0.14, 1.12, 0.42, 0.82, 0xe6b34c),
-    boxPart(-0.1, 1.66, -1.28, 0.96, 0.38, 0.78, 0xc95a38),
-    boxPart(0, 1.32, -0.08, 1.42, 0.92, 0.06, 0x2b3236),
-    boxPart(0, 1.32, -1.32, 1.42, 0.92, 0.06, 0x2b3236),
-  ]);
+  // Stückgut: Pakete mit Klebeband, eine Plane mit Spanngurten, Kiste mit Eckleisten
+  const g = new Yard();
+  const parcel = (x: number, y0: number, z: number, w: number, h: number, d: number, color: number, tape: number): void => {
+    g.block([x, y0, z], [w, h, d], color, 0.03).box([x, y0 + h / 2, z], [0.09, h + 0.012, d + 0.012], tape).box([x + w * 0.3, y0 + h * 0.62, z + d / 2 + 0.004], [w * 0.22, h * 0.2, 0.01], HUE.white);
+  };
+  parcel(-0.38, 0.68, 0.18, 0.7, 0.66, 0.78, 0xd2a164, HUE.brick);
+  parcel(0.38, 0.68, 0.18, 0.68, 0.5, 0.78, HUE.cream, HUE.teal);
+  parcel(0.36, 1.18, 0.14, 0.5, 0.36, 0.56, HUE.yellow, HUE.brick);
+  parcel(-0.36, 1.34, 0.2, 0.44, 0.28, 0.5, HUE.teal, HUE.cream);
+  g.block([0, 0.68, -0.86], [1.42, 0.78, 1.02], HUE.brick, 0.14);
+  for (const z of [-1.14, -0.58]) g.box([0, 1.08, z], [1.45, 0.8, 0.06], HUE.cream);
+  g.block([-0.34, 0.68, -1.68], [0.72, 0.56, 0.52], HUE.wood, 0.02);
+  for (const x of [-0.68, 0]) g.box([x, 0.96, -1.95], [0.07, 0.56, 0.03], HUE.woodDark);
+  for (const h of [0.74, 1.18]) g.box([-0.34, h, -1.95], [0.72, 0.07, 0.03], HUE.woodDark);
+  for (const x of [0.28, 0.58]) g.cyl([x, 0.94, -1.68], 0.15, 0.52, HUE.teal, undefined, 10).cyl([x, 1.02, -1.68], 0.157, 0.05, HUE.yellow, undefined, 10);
+  const goods = g.done();
 
   return { wood, steel, food, goods };
 }

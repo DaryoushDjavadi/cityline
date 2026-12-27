@@ -1,3 +1,5 @@
+import { buildBoatGeometry, type BoatKind } from "./boatModels.ts";
+import { BOAT_SEA_Y, boatAt, laneClear, planHarbor, routeOnWater, type BoatPose, type BoatRoute, type HarborBoat } from "./harborTraffic.ts";
 import { AdaptiveResolution } from "./adaptiveResolution.ts";
 import { RangeArea } from "./rangeArea.ts";
 import { TerrainBrushPreview, TerrainChunkManager } from "./terrainChunks.ts";
@@ -63,8 +65,6 @@ import {
   vertexSand,
   waterDir,
   HARBOR_SEA_PUSH,
-  boatHullOnWater,
-  harborBerthFor,
   cellBudget,
   isSupplyBoosted,
   houseUpgradesAt,
@@ -116,7 +116,6 @@ import { MonorailLayer, type PassengerView } from "./monorailLayer.ts";
 import { NatureLod } from "./natureLod.ts";
 import { gfxProfile, loadGfxPreset, type GfxPreset, type GfxProfile } from "./quality.ts";
 import {
-  buildBoatGeometry,
   compose,
   type Part,
   box,
@@ -178,8 +177,6 @@ import {
 import { buildTourismModel, modelForTourism } from "./tourismModel.ts";
 import { noticeBoardGeometry } from "./parkModels.ts";
 import {
-  externalBoatGeometry,
-  externalBoatsReady,
   externalBuildingGeometry,
   externalCarGeometry,
   externalPeopleAnimated,
@@ -527,7 +524,6 @@ export class CityRenderer {
   /** Kenney Mini Characters: `${pose}:${variant}` full-body instances (no separate head). */
   private externalPeople = false;
   /** Kenney Watercraft boats swapped into cargo/fish/ferry InstancedMeshes. */
-  private externalBoats = false;
   private readonly peopleByKey = new Map<string, THREE.InstancedMesh>();
   private readonly peopleSlot = new Map<string, number>();
   private readonly towels: THREE.InstancedMesh;
@@ -696,7 +692,12 @@ export class CityRenderer {
   private harborWakeTimer = 0;
   private lastNightAmt = 0;
   private flights: Flight[] = [];
-  private boats: { cell: number; phase: number; kind: "cargo" | "fish" | "ferry" | "sail"; lane: number; docked?: boolean }[] = [];
+  private boats: HarborBoat[] = [];
+  private seaLanes: BoatRoute[] = [];
+  private boatKey = "";
+  private boatRev = -1;
+  private boatLevel = "";
+  private readonly boatPose: BoatPose = { x: 0, z: 0, rot: 0, speed: 0 };
   private flightTime = 0;
   private foamCells: number[] = [];
   private landMap: THREE.DataTexture | null = null;
@@ -1086,7 +1087,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.scene.add(this.noticeBoard);
     this.wakes = mesh(
       buildWakeGeometry(),
-      new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.38, depthWrite: false, side: THREE.DoubleSide }),
+      new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.72, depthWrite: false, side: THREE.DoubleSide }),
       24,
     );
     this.foam = mesh(
@@ -1628,7 +1629,6 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.syncPedestrians(city);
     this.syncFlights(city);
     this.syncBoats(city);
-    this.syncOffshoreSails(city);
     this.syncNoticeBoard(city);
     // 0.196: Monorail & Haltestelle vorerst pausiert.
     if (city.rail.some((v) => v !== 0)) this.monorail.show(city);
@@ -5647,24 +5647,27 @@ gl_Position = projectionMatrix * mvPosition;`,
     }
   }
 
+  /** Fahrplan der Häfen: neu geplant wird nur, wenn sich Häfen, Einwohner-Stufe oder die Küste geändert haben. */
   private syncBoats(city: CityState): void {
+    if (this.boatRev === city.revision && this.boatLevel === this.quality.level) return;
+    this.boatRev = city.revision;
+    this.boatLevel = this.quality.level;
     const harbors: number[] = [];
     for (let index = 0; index < city.services.length; index += 1) {
       if (city.services[index] === ServiceKind.Harbor) harbors.push(index);
     }
-      const cargoN = this.quality.level === "low" ? 1 : this.quality.level === "medium" ? 2 : 3;
-      const busy = Math.min(3, Math.floor(this.population / 900));
-      const fishN = this.quality.level === "low" ? 1 : (this.quality.level === "medium" ? 1 : 2) + busy;
-      const ferryN = this.quality.level === "low" ? 0 : 1;
-      const sailN = this.quality.level === "low" ? 1 : 2;
-      this.boats = [];
-      for (const cell of harbors) {
-        this.boats.push({ cell, phase: 0, kind: "cargo", lane: 0, docked: true });
-        for (let i = 0; i < cargoN; i += 1) this.boats.push({ cell, phase: i * 7.5, kind: "cargo", lane: i + 1 });
-        for (let i = 0; i < fishN; i += 1) this.boats.push({ cell, phase: i * 5.2 + 1.4, kind: "fish", lane: i });
-        for (let i = 0; i < ferryN; i += 1) this.boats.push({ cell, phase: 3.2, kind: "ferry", lane: 0 });
-        for (let i = 0; i < sailN; i += 1) this.boats.push({ cell, phase: i * 9.3 + 2.6, kind: "sail", lane: i + 2 });
-      }
+    const low = this.quality.level === "low";
+    const busy = Math.min(3, Math.floor(this.population / 900));
+    const wish = { freighters: 1, ferries: low ? 0 : 1, fishers: low ? 1 : (this.quality.level === "medium" ? 1 : 2) + busy, sailors: low ? 1 : 2 };
+    const key = `${city.width}:${city.gen?.seed}:${harbors.join()}:${Object.values(wish).join()}`;
+    if (key !== this.boatKey || !this.boats.every((boat) => routeOnWater(city, boat.route, boat.kind))) {
+      this.boatKey = key;
+      this.seaLanes = [];
+      this.boats = harbors.flatMap((cell) => planHarbor(city, cell, wish, this.seaLanes));
+      this.buildingAnim.keepSeaLanes(this.seaLanes);
+    }
+    this.syncOffshoreSails(city);
+    if (this.boats.length === 0) this.paintBoats(0);
   }
 
   private paintBoats(dt = 0.016): void {
@@ -5691,11 +5694,12 @@ gl_Position = projectionMatrix * mvPosition;`,
     if (spawnWake) this.harborWakeTimer = 0;
 
     for (const boat of this.boats) {
-      const hullKind = boat.kind === "sail" ? "fish" : boat.kind;
-      const pose = boatPose(this.shown, boat.cell, this.flightTime + boat.phase, boat.kind, boat.lane, boat.docked);
-      // Hard reject: never draw a boat whose hull is still on land/beach.
-      // Hard reject: oriented hull must be fully on water (bow follows the drawn rotation).
-      if (!waterFootprintClear(this.shown, pose.x, pose.z, hullKind, Math.sin(pose.rotY), Math.cos(pose.rotY))) continue;
+      const pose = boatAt(boat, this.flightTime, this.boatPose);
+      const swell = this.flightTime + boat.wobble * 1.3;
+      const lively = 0.45 + Math.min(1, Math.abs(pose.speed) / 4) * 0.55;
+      const y = BOAT_SEA_Y + (Math.sin(swell * 1.75) * 0.09 + Math.sin(swell * 0.95) * 0.03) * lively;
+      const pitch = Math.sin(swell * 1.35) * 0.05 * lively;
+      const roll = Math.cos(swell * 1.08) * 0.06 * lively + (boat.kind === "sail" ? 0.08 : 0);
       const mesh =
         boat.kind === "cargo" ? this.cargoBoats
         : boat.kind === "fish" ? this.fishBoats
@@ -5709,20 +5713,19 @@ gl_Position = projectionMatrix * mvPosition;`,
       const cap = boat.kind === "ferry" ? 12 : 16;
       if (slot >= cap) continue;
       const scale =
-        this.externalBoats ? 1
-        : boat.kind === "cargo" ? 1.52
+        boat.kind === "cargo" ? 1.52
         : boat.kind === "ferry" ? 1.2
         : boat.kind === "sail" ? 1.05
         : 0.92;
-      this.putEuler(mesh, slot, pose.x, pose.y + this.surfWaves.liftAt(pose.x, pose.z), pose.z, scale, scale, scale, pose.rx, pose.rotY, pose.rz, 0xffffff);
+      this.putEuler(mesh, slot, pose.x, y + this.surfWaves.liftAt(pose.x, pose.z), pose.z, scale, scale, scale, pitch, pose.rot, roll, 0xffffff);
       if (boat.kind === "cargo") cargo += 1;
       else if (boat.kind === "fish") fish += 1;
       else if (boat.kind === "sail") sail += 1;
       else ferry += 1;
-      const fx = Math.sin(pose.rotY);
-      const fz = Math.cos(pose.rotY);
-      if (!low && pose.speed > 0.2 && wakes < 24) {
-        this.putEuler(this.wakes, wakes, pose.x, BOAT_SEA_Y + 0.04, pose.z, scale, 1, scale * (0.9 + pose.speed * 0.35), 0, pose.rotY, 0, 0xffffff);
+      const fx = Math.sin(pose.rot);
+      const fz = Math.cos(pose.rot);
+      if (!low && pose.speed > 0.6 && wakes < 24) {
+        this.putEuler(this.wakes, wakes, pose.x, BOAT_SEA_Y + 0.04, pose.z, scale, 1, scale * Math.min(1.2, pose.speed / 4), 0, pose.rot, 0, 0xffffff);
         wakes += 1;
         if (spawnWake) {
           const sternDist = boat.kind === "cargo" ? 4.2 : boat.kind === "ferry" ? 2.6 : 1.5;
@@ -5732,7 +5735,7 @@ gl_Position = projectionMatrix * mvPosition;`,
             z: pose.z - fz * sternDist,
             vx: -fx * 0.45,
             vz: -fz * 0.45,
-            yaw: pose.rotY,
+            yaw: pose.rot,
             age: 0,
             maxAge: 2.2,
             scale0: boat.kind === "cargo" ? 1.25 : boat.kind === "ferry" ? 0.9 : 0.58,
@@ -5741,18 +5744,12 @@ gl_Position = projectionMatrix * mvPosition;`,
       }
       // Port (red), Starboard (green) & Masthead (warm white) navigation lights at night
       if (navGlow > 0.03 && navLights + 3 <= 96) {
-        const rx = fz;
-        const rz = -fx;
-        const halfBeam = boat.kind === "cargo" ? 1.35 : boat.kind === "ferry" ? 0.85 : 0.46;
-        const mastH = boat.kind === "cargo" ? 3.8 : boat.kind === "ferry" ? 2.75 : 1.85;
-        const sideH = boat.kind === "cargo" ? 2.1 : boat.kind === "ferry" ? 1.6 : 0.95;
-        const orb = boat.kind === "cargo" ? 1.35 : boat.kind === "ferry" ? 1.05 : 0.82;
-        // Port red
-        this.put(this.boatNavLights, navLights++, pose.x - rx * halfBeam, pose.y + sideH, pose.z - rz * halfBeam, orb, orb, orb, 0, 0xff3b30);
-        // Starboard green
-        this.put(this.boatNavLights, navLights++, pose.x + rx * halfBeam, pose.y + sideH, pose.z + rz * halfBeam, orb, orb, orb, 0, 0x36e86b);
-        // Masthead warm white
-        this.put(this.boatNavLights, navLights++, pose.x - fx * 0.6, pose.y + mastH, pose.z - fz * 0.6, orb * 1.15, orb * 1.15, orb * 1.15, 0, 0xfff1cc);
+        const at = BOAT_LAMPS[boat.kind];
+        const lamp = (side: number, along: number, up: number, size: number, color: number): void =>
+          this.put(this.boatNavLights, navLights++, pose.x + fz * side * scale + fx * along * scale, y + up * scale, pose.z - fx * side * scale + fz * along * scale, size, size, size, 0, color);
+        lamp(-at.side[0], at.side[1], at.side[2], at.orb, 0xff3b30);
+        lamp(at.side[0], at.side[1], at.side[2], at.orb, 0x36e86b);
+        lamp(0, at.mast[0], at.mast[1], at.orb * 1.1, 0xfff1cc);
       }
     }
 
@@ -5816,6 +5813,7 @@ gl_Position = projectionMatrix * mvPosition;`,
         if (edge > 7) continue;
         if (!clear(x, y, 3)) continue;
         const world = cellToWorld(city, x, y);
+        if (!laneClear(this.seaLanes, world.x, world.z, CELL_SIZE * 2)) continue;
         cands.push({ x: world.x, z: world.z });
       }
     }
@@ -7307,7 +7305,8 @@ uniform float uRoadDeckSplit;`)
   private async installFleet(): Promise<void> {
     await loadFleet();
     for (const model of fleetModels()) {
-      if (this.fleetMeshes.has(model.key)) continue;
+      // Verbeulte Fassungen (`…:unfall`) stehen nur einzeln an Unfallstellen
+      if (this.fleetMeshes.has(model.key) || model.key.includes(":")) continue;
       const parts: { mesh: THREE.InstancedMesh; tinted: boolean }[] = [];
       for (const [geometry, tinted] of [[model.body, false], [model.paint, true]] as const) {
         if (!geometry) continue;
@@ -7390,22 +7389,6 @@ uniform float uRoadDeckSplit;`)
       geo.dispose();
       previous.dispose();
       swapped += 1;
-    }
-    if (externalBoatsReady() && !this.externalBoats) {
-      const kinds: Array<{ kind: "cargo" | "fish" | "ferry"; mesh: THREE.InstancedMesh }> = [
-        { kind: "cargo", mesh: this.cargoBoats },
-        { kind: "fish", mesh: this.fishBoats },
-        { kind: "ferry", mesh: this.ferryBoats },
-      ];
-      for (const entry of kinds) {
-        const geo = externalBoatGeometry(entry.kind);
-        if (!geo) continue;
-        const previous = entry.mesh.geometry;
-        entry.mesh.geometry = geo;
-        previous.dispose();
-        swapped += 1;
-      }
-      this.externalBoats = true;
     }
     if (externalPeopleReady() && !this.externalPeople) {
       const personMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.04 });
@@ -8333,183 +8316,13 @@ function isCivicSupply(kind: number): boolean {
   return kind !== ServiceKind.None && kind !== ServiceKind.Lamp && kind !== ServiceKind.Power && kind !== ServiceKind.Water && kind !== ServiceKind.TierparkPart && kind !== ServiceKind.AirportPart;
 }
 
-const BOAT_SEA_Y = -0.34;
-
-function boatPose(
-  city: CityState,
-  cell: number,
-  time: number,
-  kind: "cargo" | "fish" | "ferry" | "sail",
-  lane = 0,
-  docked = false,
-): { x: number; y: number; z: number; rotY: number; rx: number; rz: number; speed: number } {
-  const { x, y } = cellCoords(city, cell);
-  const origin = cellToWorld(city, x, y);
-  const step = waterDir(city, x, y);
-  const wx = step.dx;
-  const wz = step.dy;
-  const hullKind = kind === "sail" ? "fish" : kind;
-  // Berth alongside the pier (shared layout: quay on the land cell, pier out over the water).
-  const berth = harborBerthFor(city, cell, hullKind, lane);
-  const pierAlong = berth.along;
-  const side = berth.side;
-  const dockX = origin.x + wx * pierAlong + wz * side;
-  const dockZ = origin.z + wz * pierAlong - wx * side;
-  const heading = Math.atan2(wx, wz);
-  const bob = Math.sin(time * 1.75 + lane * 1.3) * 0.09 + Math.sin(time * 0.95 + cell) * 0.03;
-  const pitch = Math.sin(time * 1.35 + lane * 0.9) * 0.055;
-  const roll = Math.cos(time * 1.08 + lane * 0.7 + cell * 0.3) * 0.068;
-  // Bow direction for the hull check follows the drawn rotation.
-  const keepSea = (px: number, pz: number, bowSea: boolean) =>
-    keepOnWater(city, px, pz, wx, wz, hullKind, bowSea ? 1 : -1);
-  if (docked || (kind !== "fish" && kind !== "sail" && (((time % 36) + 36) % 36) / 36 < 0.02)) {
-    const kept = keepSea(dockX, dockZ, true);
-    return { x: kept.x, y: BOAT_SEA_Y + bob * 0.45, z: kept.z, rotY: heading, rx: pitch * 0.35, rz: roll * 0.45, speed: 0 };
-  }
-  if (kind === "sail") {
-    const cycle = 30;
-    const t = (((time % cycle) + cycle) % cycle) / cycle;
-    const ang = t * Math.PI * 2;
-    const rxR = 16 + (lane % 3) * 5;
-    const rzR = 12 + (cell % 4) * 3;
-    const cx = origin.x + wx * 30 + wz * ((lane % 2 === 0 ? 1 : -1) * 14) + Math.cos(ang) * rxR;
-    const cz = origin.z + wz * 30 - wx * ((lane % 2 === 0 ? 1 : -1) * 14) + Math.sin(ang) * rzR;
-    const rot = Math.atan2(-Math.sin(ang) * rxR, Math.cos(ang) * rzR);
-    const kept = boatHullOnWater(city, cx, cz, Math.sin(rot), Math.cos(rot), "fish")
-      ? { x: cx, z: cz }
-      : keepOnWater(city, cx, cz, wx, wz, "fish");
-    return {
-      x: kept.x,
-      y: BOAT_SEA_Y + bob * 0.85,
-      z: kept.z,
-      rotY: rot,
-      rx: pitch * 0.7,
-      rz: roll * 1.15 + 0.08, // Gentle sail heel
-      speed: 0.75,
-    };
-  }
-  if (kind === "fish") {
-    const cycle = 22;
-    const t = (((time % cycle) + cycle) % cycle) / cycle;
-    if (t < 0.2) {
-      const kept = keepSea(dockX, dockZ, true);
-      return { x: kept.x, y: BOAT_SEA_Y + bob * 0.5, z: kept.z, rotY: heading, rx: pitch * 0.4, rz: roll * 0.5, speed: 0 };
-    }
-    const u = (t - 0.2) / 0.8;
-    const ang = u * Math.PI * 2;
-    const radius = 14 + (cell % 5);
-    // Circle center deep offshore so the loop stays over sea.
-    const cx = origin.x + wx * 36 + Math.cos(ang) * radius;
-    const cz = origin.z + wz * 36 + Math.sin(ang) * radius;
-    const rot = ang + Math.PI / 2;
-    // Only corrected (pushed seaward) when the hull would touch land/beach.
-    const kept = boatHullOnWater(city, cx, cz, Math.sin(rot), Math.cos(rot), "fish")
-      ? { x: cx, z: cz }
-      : keepOnWater(city, cx, cz, wx, wz, "fish");
-    return {
-      x: kept.x,
-      y: BOAT_SEA_Y + bob,
-      z: kept.z,
-      rotY: rot,
-      rx: pitch,
-      rz: roll,
-      speed: 1,
-    };
-  }
-  const cycle = kind === "ferry" ? 28 : 36;
-  const t = (((time % cycle) + cycle) % cycle) / cycle;
-  const reach = kind === "ferry" ? 42 : 56;
-  let along: number;
-  let outbound: boolean;
-  let speed = 0;
-  if (t < 0.34) {
-    along = 0;
-    outbound = true;
-  } else if (t < 0.58) {
-    along = ((t - 0.34) / 0.24) * reach;
-    outbound = true;
-    speed = 1;
-  } else if (t < 0.7) {
-    along = reach;
-    outbound = false;
-  } else {
-    along = (1 - (t - 0.7) / 0.3) * reach;
-    outbound = false;
-    speed = 1;
-  }
-  // Leave / approach the berth along the pier: slide sideways out into open water first,
-  // then run seaward, so the hull never swings through the pier.
-  const ease = along <= 0 ? 0 : Math.min(1, along / 9);
-  const slide = (kind === "cargo" ? 5.5 : 4.5) * ease * Math.sign(side || 1);
-  const kept = keepSea(dockX + wx * along + wz * slide, dockZ + wz * along - wx * slide, outbound || along === 0);
-  return {
-    x: kept.x,
-    y: BOAT_SEA_Y + bob * (0.4 + speed * 0.6),
-    z: kept.z,
-    rotY: outbound ? heading : heading + Math.PI,
-    rx: roll * (0.25 + speed * 0.75),
-    rz: 0,
-    speed,
-  };
-}
-
-/**
- * Oriented hull check (length along the bow, beam across) instead of a big disk, so a long
- * boat moored parallel to the pier can sit right beside it near the shore.
- */
-function waterFootprintClear(
-  city: CityState,
-  x: number,
-  z: number,
-  kind: "cargo" | "fish" | "ferry",
-  bx: number,
-  bz: number,
-): boolean {
-  return boatHullOnWater(city, x, z, bx, bz, kind);
-}
-
-/**
- * Keep a boat on clear water. If its hull is already fully on water the point is kept as is
- * (no extra push out to sea). Otherwise walk seaward, then sideways, until the hull is clear.
- */
-function keepOnWater(
-  city: CityState,
-  x: number,
-  z: number,
-  wx: number,
-  wz: number,
-  kind: "cargo" | "fish" | "ferry",
-  bowSign = 1,
-): { x: number; z: number } {
-  const sx = wx || 0;
-  const sz = wz || 1;
-  const len = Math.hypot(sx, sz) || 1;
-  const ux = (sx / len) * bowSign;
-  const uz = (sz / len) * bowSign;
-  const step = CELL_SIZE * 0.2;
-  const tryClear = (qx: number, qz: number): boolean => waterFootprintClear(city, qx, qz, kind, ux, uz);
-
-  if (tryClear(x, z)) return { x, z };
-
-  let px = x;
-  let pz = z;
-  for (let i = 0; i < 40; i += 1) {
-    px += (sx / len) * step;
-    pz += (sz / len) * step;
-    if (tryClear(px, pz)) return { x: px, z: pz };
-  }
-
-  const perpX = -(sz / len);
-  const perpZ = sx / len;
-  for (let side = 1; side <= 12; side += 1) {
-    for (const sign of [1, -1] as const) {
-      const qx = px + perpX * side * step * sign;
-      const qz = pz + perpZ * side * step * sign;
-      if (tryClear(qx, qz)) return { x: qx, z: qz };
-    }
-  }
-  return { x: px, z: pz };
-}
+/** Positionslampen in Bootsmaßen (siehe `boatModels.ts`): seitlich [quer, längs, hoch], Topplicht [längs, hoch]. */
+const BOAT_LAMPS: Record<BoatKind, { side: readonly [number, number, number]; mast: readonly [number, number]; orb: number }> = {
+  cargo: { side: [1.02, -2.0, 2.2], mast: [-2.0, 3.36], orb: 1.1 },
+  ferry: { side: [0.46, 0.6, 1.72], mast: [0.36, 2.42], orb: 0.8 },
+  fish: { side: [0.36, -0.42, 0.98], mast: [0.1, 1.96], orb: 0.6 },
+  sail: { side: [0.3, 1.3, 0.62], mast: [0.24, 3.14], orb: 0.55 },
+};
 
 function smileyTexture(): THREE.CanvasTexture {
   const canvas = document.createElement("canvas");

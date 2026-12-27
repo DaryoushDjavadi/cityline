@@ -14,6 +14,8 @@ import {
   Zone,
   type CityState,
 } from "../../../shared/src/index.ts";
+import { buildBoatGeometry } from "./boatModels.ts";
+import { BOAT_SEA_Y, laneClear, type BoatRoute } from "./harborTraffic.ts";
 import { box, compose, type Part } from "./models.ts";
 import type { GfxLevel } from "./quality.ts";
 
@@ -261,23 +263,6 @@ function buildWindsockGeo(): THREE.BufferGeometry {
   ]);
 }
 
-/** Charming miniature coastal sailboat / fishing cutter (single instanced draw call). */
-function buildSailboatGeo(): THREE.BufferGeometry {
-  return compose([
-    // Warm timber hull & deck
-    box(0, 0.14, 0, 0.78, 0.32, 1.85, 0x8b5a34),
-    box(0, 0.32, 0.08, 0.68, 0.08, 1.56, 0xd8bc92),
-    // White cabin coaming
-    box(0, 0.44, -0.22, 0.44, 0.24, 0.58, 0xf2ede0),
-    // Slender mast + boom
-    { shape: "cyl", x: 0, y: 1.28, z: 0.16, sx: 0.045, sy: 1.95, sz: 0.045, color: 0xc8a472 },
-    box(0, 0.68, -0.18, 0.04, 0.04, 0.78, 0xc8a472),
-    // Billowing white/cream mainsail & jib (subtly tinted per boat via instanceColor)
-    box(0.03, 1.38, -0.12, 0.06, 1.28, 0.66, 0xf8f4ea, { ry: 0.14 }),
-    box(-0.02, 1.22, 0.52, 0.05, 0.96, 0.44, 0xf2ece0, { ry: -0.12 }),
-  ]);
-}
-
 function makeInstanced(geo: THREE.BufferGeometry, mat: THREE.Material, count: number): THREE.InstancedMesh {
   const m = new THREE.InstancedMesh(geo, mat, count);
   m.count = 0;
@@ -325,6 +310,9 @@ export class BuildingAnimLayer {
   private towerSpots: Spot[] = [];
   private sawSpots: Spot[] = [];
   private sailboatSpots: SailboatSpot[] = [];
+  /** Alle möglichen Plätze; gezeigt werden nur die abseits der Hafenrouten. */
+  private sailboatPlaces: SailboatSpot[] = [];
+  private seaLanes: readonly BoatRoute[] = [];
   private city: CityState | null = null;
 
   private readonly dummy = new THREE.Object3D();
@@ -368,7 +356,7 @@ export class BuildingAnimLayer {
     this.sawBlades = makeInstanced(buildSawBladeGeo(), sawMat, MAX_SAWS);
     this.windsocks = makeInstanced(buildWindsockGeo(), flagMat, MAX_AIRPORTS);
     this.runwayLights = makeInstanced(new THREE.SphereGeometry(0.17, 6, 5), beaconMat, MAX_RUNWAY_LIGHTS);
-    this.sailboats = makeInstanced(buildSailboatGeo(), flagMat, MAX_SAILBOATS);
+    this.sailboats = makeInstanced(buildBoatGeometry("sail"), flagMat, MAX_SAILBOATS);
 
     scene.add(
       this.windmills,
@@ -406,7 +394,7 @@ export class BuildingAnimLayer {
     this.buoySpots = [];
     this.towerSpots = [];
     this.sawSpots = [];
-    this.sailboatSpots = [];
+    this.sailboatPlaces = [];
 
     const total = city.width * city.height;
     for (let i = 0; i < total; i += 1) {
@@ -520,12 +508,12 @@ export class BuildingAnimLayer {
       return true;
     };
     const addSailboat = (cx: number, cy: number, seed: number) => {
-      if (this.sailboatSpots.length >= MAX_SAILBOATS || !isOpenWater(cx, cy)) return;
+      if (this.sailboatPlaces.length >= MAX_SAILBOATS || !isOpenWater(cx, cy)) return;
       const bw = cellToWorld(city, cx, cy);
-      for (const existing of this.sailboatSpots) {
+      for (const existing of this.sailboatPlaces) {
         if (Math.hypot(existing.x - bw.x, existing.z - bw.z) < CELL_SIZE * 2.4) return;
       }
-      this.sailboatSpots.push({
+      this.sailboatPlaces.push({
         x: bw.x,
         z: bw.z,
         radius: 3.2 + (seed % 5) * 0.75,
@@ -534,18 +522,9 @@ export class BuildingAnimLayer {
         color: sailColors[seed % sailColors.length]!,
       });
     };
-    // Prefer waters offshore from harbors first
-    for (const h of this.harborSpots) {
-      const { x, y } = cellCoords(city, h.cell);
-      const dir = waterDir(city, x, y);
-      const perpX = -dir.dy;
-      const perpY = dir.dx;
-      addSailboat(x + dir.dx * 3 + perpX * 2, y + dir.dy * 3 + perpY * 2, h.cell * 3 + 1);
-      addSailboat(x + dir.dx * 4 - perpX * 2, y + dir.dy * 4 - perpY * 2, h.cell * 5 + 2);
-    }
     // Fill remaining scenic spots along calm coastal waters (2..4 tiles offshore)
     const stride = Math.max(3, Math.floor(total / 140));
-    for (let i = 0; i < total && this.sailboatSpots.length < MAX_SAILBOATS; i += stride) {
+    for (let i = 0; i < total && this.sailboatPlaces.length < MAX_SAILBOATS; i += stride) {
       if (!isWater(city, i)) continue;
       const { x, y } = cellCoords(city, i);
       // Must be near the coast (within ~5 tiles of land) so boats stay visible around the island
@@ -560,6 +539,13 @@ export class BuildingAnimLayer {
       }
       if (nearLand) addSailboat(x, y, i);
     }
+    this.keepSeaLanes(this.seaLanes);
+  }
+
+  /** Freizeitsegler bleiben den Schiffen am Hafen aus dem Weg. */
+  keepSeaLanes(lanes: readonly BoatRoute[]): void {
+    this.seaLanes = lanes;
+    this.sailboatSpots = this.sailboatPlaces.filter((spot) => laneClear(lanes, spot.x, spot.z, spot.radius + 8));
   }
 
   paint(timeSec: number, nightAmt = 0, gfxLevel: GfxLevel = "high"): void {
@@ -941,7 +927,7 @@ export class BuildingAnimLayer {
       const bob = Math.sin(timeSec * 1.85 + sb.phase * 1.7) * 0.08;
       const pitch = Math.sin(timeSec * 1.5 + sb.phase) * 0.06;
       const heel = (sb.speed >= 0 ? 0.09 : -0.09) + Math.cos(timeSec * 1.35 + sb.phase * 1.2) * 0.06;
-      this.dummy.position.set(sx, SEA_SURFACE_Y + bob, sz);
+      this.dummy.position.set(sx, BOAT_SEA_Y + bob, sz);
       this.dummy.rotation.set(pitch, yaw, heel);
       this.dummy.scale.setScalar(1);
       this.dummy.updateMatrix();

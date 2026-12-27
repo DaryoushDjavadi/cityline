@@ -3433,33 +3433,57 @@ export function buildCraneGeometry(): THREE.BufferGeometry {
   ]);
 }
 
+/** Kielwasser: zwei Bugwellen, Schraubenschaum und flache Querwellen, die nach hinten weich auslaufen. */
 export function buildWakeGeometry(): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const colors: number[] = [];
+  type Edge = [x: number, z: number, alpha: number];
+  const strip = (rows: Edge[][]): void => {
+    for (let i = 0; i < rows.length - 1; i += 1) {
+      for (let k = 0; k < rows[i]!.length - 1; k += 1) {
+        const [a, b, c, d] = [rows[i]![k]!, rows[i]![k + 1]!, rows[i + 1]![k + 1]!, rows[i + 1]![k]!];
+        for (const [x, z, alpha] of [a, b, c, a, c, d]) {
+          positions.push(x, 0.03, z);
+          colors.push(1, 1, 1, alpha);
+        }
+      }
+    }
+  };
+  const steps = 16;
+  const arm = (s: number): number => 0.14 + 1.25 * s ** 0.85;
+  for (const side of [-1, 1]) {
+    strip(Array.from({ length: steps + 1 }, (_, i) => {
+      const s = i / steps;
+      const wave = Math.sin(i * 1.9 + side) * 0.07 * s;
+      const x = arm(s) + wave;
+      const w = 0.07 + 0.24 * s + (i % 3 === 0 ? 0.07 * s : 0);
+      const z = 0.9 - s * 8;
+      const alpha = Math.min(1, s * 9) * (1 - s) ** 1.3;
+      return [[side * (x - w * 1.6), z, 0], [side * x, z - 0.12, alpha * 0.85], [side * (x + w * 0.45), z, alpha], [side * (x + w * 0.75), z, 0]];
+    }));
+  }
+  strip(Array.from({ length: 13 }, (_, i) => {
+    const s = i / 12;
+    const w = 0.24 + 0.3 * s + Math.sin(i * 2.4) * 0.05;
+    const z = -0.9 - s * 5.4;
+    const alpha = Math.min(1, s * 6) * (1 - s) ** 1.5 * (i % 2 ? 0.9 : 0.6);
+    return [[-w, z, 0], [-w * 0.4, z, alpha], [w * 0.4, z, alpha], [w, z, 0]];
+  }));
+  for (let i = 0; i < 4; i += 1) {
+    const s = 0.3 + i * 0.16;
+    const reach = arm(s) * 0.92;
+    const z = 0.9 - s * 8;
+    const alpha = 0.32 * (1 - s);
+    strip(Array.from({ length: 7 }, (_, k) => {
+      const u = (k / 6) * 2 - 1;
+      const back = z - 0.5 * (1 - u * u);
+      return [[u * reach, back + 0.1, 0], [u * reach, back, alpha], [u * reach, back - 0.16, 0]];
+    }));
+  }
   const geo = new THREE.BufferGeometry();
-  const positions = new Float32Array([
-    // Port outer V-wave
-    0.1, 0.03, 0.4, 0.95, 0.03, -3.4, 1.55, 0.03, -8.2,
-    0.1, 0.03, 0.4, 1.55, 0.03, -8.2, 0.62, 0.03, -7.8,
-    // Starboard outer V-wave
-    -0.1, 0.03, 0.4, -0.95, 0.03, -3.4, -1.55, 0.03, -8.2,
-    -0.1, 0.03, 0.4, -1.55, 0.03, -8.2, -0.62, 0.03, -7.8,
-    // Center prop wash ribbon
-    0.26, 0.035, -0.5, 0.42, 0.035, -5.6, -0.42, 0.035, -5.6,
-    0.26, 0.035, -0.5, -0.42, 0.035, -5.6, -0.26, 0.035, -0.5,
-  ]);
-  const normals = new Float32Array(18 * 3);
-  for (let i = 0; i < 18; i += 1) normals.set([0, 1, 0], i * 3);
-  const colors = new Float32Array([
-    1, 1, 1, 0.92, 0.97, 1, 0.48, 0.74, 0.84,
-    1, 1, 1, 0.48, 0.74, 0.84, 0.85, 0.94, 1,
-    1, 1, 1, 0.92, 0.97, 1, 0.48, 0.74, 0.84,
-    1, 1, 1, 0.48, 0.74, 0.84, 0.85, 0.94, 1,
-    0.96, 0.99, 1, 0.56, 0.8, 0.9, 0.56, 0.8, 0.9,
-    0.96, 0.99, 1, 0.56, 0.8, 0.9, 0.96, 0.99, 1,
-  ]);
-  geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-  geo.setAttribute("normal", new THREE.BufferAttribute(normals, 3));
-  geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
-  geo.computeBoundingSphere();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute("normal", new THREE.Float32BufferAttribute(positions.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+  geo.setAttribute("color", new THREE.Float32BufferAttribute(colors, 4));
   return geo;
 }
 
@@ -3941,118 +3965,6 @@ export function buildGrassTuftGeometry(): THREE.BufferGeometry {
   geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
   geo.setAttribute("normal", new THREE.Float32BufferAttribute(norm, 3));
   geo.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
-  return geo;
-}
-
-export type BoatKind = "cargo" | "fish" | "ferry" | "sail";
-
-/**
- * 0.169: Detailed studio boats with deep submerged antifouling keels (y = -0.18..+0.14)
- * so every hull sits cleanly ON the waterline (never floating), with cabins, glazing, masts/sails & deck detail.
- */
-export function buildBoatGeometry(kind: BoatKind): THREE.BufferGeometry {
-  const antiFoul = 0xb63828;
-  const white = 0xf5f0e4;
-  const navy = 0x224668;
-  const teak = 0xc99c62;
-  const rail = 0xdde2e6;
-  let geo: THREE.BufferGeometry;
-  if (kind === "fish") {
-    // Coastal fishing trawler: red keel, cream hull, teak deck, glazed wheelhouse, A-frame mast & nets
-    geo = compose([
-      box(-0.18, -0.02, 0, 1.82, 0.32, 0.86, antiFoul),     // Deep submerged antifouling hull
-      box(-0.18, 0.15, 0, 1.86, 0.06, 0.88, white),         // Crisp waterline boot-top
-      box(-0.18, 0.3, 0, 1.84, 0.26, 0.86, 0x28567c),       // Navy freeboard
-      { shape: "cone", x: 0.98, y: 0.18, z: 0, sx: 0.43, sy: 0.86, sz: 0.43, color: 0x28567c, rz: -Math.PI / 2 },
-      { shape: "cone", x: 0.92, y: 0.02, z: 0, sx: 0.41, sy: 0.78, sz: 0.41, color: antiFoul, rz: -Math.PI / 2 },
-      box(-0.18, 0.44, 0, 1.7, 0.06, 0.76, teak),           // Teak working deck
-      box(-0.56, 0.76, 0, 0.82, 0.56, 0.64, white),         // Wheelhouse cabin
-      box(-0.56, 0.84, 0, 0.86, 0.22, 0.68, WIN),           // Wrap-around glazed windows
-      box(-0.56, 1.06, 0, 0.94, 0.08, 0.72, 0x3b4d5c),      // Cabin roof visor
-      { shape: "cyl", x: -0.72, y: 1.24, z: 0, sx: 0.08, sy: 0.42, sz: 0.08, color: 0xd94e32 }, // Exhaust stack
-      { shape: "cyl", x: 0.12, y: 1.16, z: 0, sx: 0.045, sy: 1.5, sz: 0.045, color: 0xe7dcc4 }, // Mast
-      box(0.12, 1.48, 0.3, 0.045, 0.72, 0.56, 0x6a7c86, { rx: 0.55 }),
-      box(0.12, 1.48, -0.3, 0.045, 0.72, 0.56, 0x6a7c86, { rx: -0.55 }),
-      box(-0.92, 0.58, 0.22, 0.26, 0.22, 0.26, 0xe87b32),   // Orange fish crate
-      { shape: "cyl", x: -0.56, y: 0.64, z: 0.35, sx: 0.12, sy: 0.05, sz: 0.12, color: 0xe24230, rx: Math.PI / 2 },
-    ]);
-  } else if (kind === "sail") {
-    // Graceful sailing yacht: deep keel, sleek white/navy hull, teak cockpit, mast, boom, billowing mainsail + jib
-    geo = compose([
-      box(-0.08, -0.04, 0, 2.05, 0.28, 0.76, antiFoul),     // Deep waterline keel
-      box(-0.08, 0.14, 0, 2.14, 0.07, 0.84, navy),          // Navy sheer stripe (proud of hull)
-      box(-0.08, 0.29, 0, 2.1, 0.22, 0.8, white),           // Sculpted white topsides
-      { shape: "cone", x: 1.24, y: 0.2, z: 0, sx: 0.4, sy: 0.96, sz: 0.4, color: white, rz: -Math.PI / 2 },
-      { shape: "cone", x: 1.16, y: 0.02, z: 0, sx: 0.36, sy: 0.82, sz: 0.36, color: antiFoul, rz: -Math.PI / 2 },
-      box(-0.18, 0.4, 0, 1.88, 0.06, 0.68, teak),           // Teak cockpit & deck
-      box(0.08, 0.54, 0, 0.88, 0.22, 0.52, white),          // Low coachroof cabin trunk
-      box(0.08, 0.56, 0, 0.72, 0.1, 0.55, WIN),             // Cabin porthole glazing
-      // Tall aluminum mast + spreaders + boom
-      { shape: "cyl", x: 0.16, y: 1.72, z: 0, sx: 0.045, sy: 2.65, sz: 0.045, color: 0xd0d6dc },
-      box(0.16, 2.05, 0, 0.04, 0.04, 0.68, 0xd0d6dc),       // Spreaders
-      box(-0.36, 0.86, 0, 1.08, 0.05, 0.05, 0xbec6cc),      // Boom
-      // Billowing warm-cream mainsail (slight heel angle) + foresail jib
-      box(-0.32, 1.78, 0.05, 0.96, 1.78, 0.05, 0xfcf8ee, { ry: 0.12 }),
-      box(-0.12, 2.35, 0.04, 0.55, 0.78, 0.05, 0xfcf8ee, { ry: 0.12, rz: -0.25 }),
-      box(0.62, 1.56, -0.04, 0.72, 1.48, 0.05, 0xf7f1e2, { ry: -0.14, rz: 0.24 }),
-      // Masthead wind vane / red pennant
-      box(0.06, 3.04, 0, 0.24, 0.08, 0.03, 0xe23d2e),
-    ]);
-  } else if (kind === "ferry") {
-    // Excursion motorboat / harbor passenger ferry: twin deck, panoramic saloon, sun deck, railings & bridge
-    geo = compose([
-      box(-0.15, -0.04, 0, 3.2, 0.34, 1.28, antiFoul),      // Deep submerged antifouling hull
-      box(-0.15, 0.16, 0, 3.24, 0.08, 1.3, navy),           // Navy waterline band
-      box(-0.15, 0.36, 0, 3.22, 0.32, 1.28, white),         // Crisp white hull
-      { shape: "cone", x: 1.66, y: 0.28, z: 0, sx: 0.62, sy: 1.05, sz: 0.62, color: white, rz: -Math.PI / 2 },
-      { shape: "cone", x: 1.56, y: 0.04, z: 0, sx: 0.58, sy: 0.92, sz: 0.58, color: antiFoul, rz: -Math.PI / 2 },
-      box(-0.08, 0.56, 0, 2.95, 0.12, 1.18, teak),          // Main promenade deck
-      // Lower panoramic glazed passenger saloon
-      box(-0.22, 0.98, 0, 2.38, 0.72, 1.02, 0x2d78a6),
-      box(-0.22, 1.06, 0, 2.44, 0.32, 1.06, WIN),
-      box(-0.22, 1.38, 0, 2.54, 0.1, 1.12, white),          // Upper sun deck slab
-      // Upper deck perimeter safety railings
-      box(-0.22, 1.56, 0.52, 2.42, 0.06, 0.05, rail),
-      box(-0.22, 1.56, -0.52, 2.42, 0.06, 0.05, rail),
-      // Raised glazed wheelhouse bridge + radar mast + funnel
-      box(0.55, 1.68, 0, 0.96, 0.54, 0.82, white),
-      box(0.58, 1.76, 0, 1.0, 0.26, 0.86, WIN),
-      box(0.55, 1.98, 0, 1.04, 0.08, 0.88, 0x3b4d5c),
-      { shape: "cyl", x: -0.45, y: 1.78, z: 0, sx: 0.14, sy: 0.78, sz: 0.14, color: 0xd8462e },
-      { shape: "cyl", x: -0.45, y: 2.08, z: 0, sx: 0.15, sy: 0.18, sz: 0.15, color: navy },
-      { shape: "cyl", x: 0.55, y: 2.32, z: 0, sx: 0.04, sy: 0.65, sz: 0.04, color: rail },
-      // Sun deck wooden benches + lifebuoys
-      box(-0.85, 1.52, 0.24, 0.72, 0.14, 0.2, teak),
-      box(-0.85, 1.52, -0.24, 0.72, 0.14, 0.2, teak),
-      { shape: "cyl", x: 0.1, y: 0.78, z: 0.54, sx: 0.14, sy: 0.05, sz: 0.14, color: 0xe24230, rx: Math.PI / 2 },
-      { shape: "cyl", x: 0.1, y: 0.78, z: -0.54, sx: 0.14, sy: 0.05, sz: 0.14, color: 0xe24230, rx: Math.PI / 2 },
-    ]);
-  } else {
-    // Coastal container freighter: deep antifouling hull, sculpted bow, container bays & stern bridge tower
-    geo = compose([
-      box(-0.25, -0.02, 0, 5.65, 0.44, 1.98, antiFoul),     // Deep submerged keel
-      box(-0.25, 0.24, 0, 5.7, 0.08, 2.0, white),           // Crisp Plimsoll waterline stripe
-      box(-0.25, 0.56, 0, 5.65, 0.56, 1.96, 0x354352),      // Charcoal-navy steel freeboard
-      { shape: "cone", x: 2.88, y: 0.48, z: 0, sx: 0.98, sy: 1.48, sz: 0.98, color: 0x2f3c4a, rz: -Math.PI / 2 },
-      { shape: "cone", x: 2.78, y: 0.06, z: 0, sx: 0.92, sy: 1.32, sz: 0.92, color: antiFoul, rz: -Math.PI / 2 },
-      box(-0.35, 0.9, 0, 4.85, 0.18, 1.78, 0x8f9aa4),       // Steel cargo deck
-      // Stern bridge superstructure with glazed bridge wings & radar mast
-      box(-2.0, 1.62, 0, 1.68, 1.24, 1.46, white),
-      box(-2.0, 1.88, 0, 1.74, 0.34, 1.68, WIN),            // Panoramic bridge wings
-      box(-2.0, 2.26, 0, 1.82, 0.1, 1.56, 0xc8d0d6),
-      { shape: "cyl", x: -2.25, y: 2.68, z: 0, sx: 0.2, sy: 1.05, sz: 0.2, color: 0xd8462e },
-      { shape: "cyl", x: -2.25, y: 3.12, z: 0, sx: 0.22, sy: 0.2, sz: 0.22, color: 0x262e36 },
-      { shape: "cyl", x: -1.65, y: 2.78, z: 0, sx: 0.05, sy: 1.05, sz: 0.05, color: rail },
-      // Multi-tier shipping container stacks
-      box(0.28, 1.26, 0.48, 1.52, 0.54, 0.82, 0xc84a36),
-      box(0.28, 1.26, -0.48, 1.52, 0.54, 0.82, 0x346894),
-      box(1.75, 1.26, 0.44, 1.22, 0.54, 0.78, 0xdfac3e),
-      box(1.75, 1.26, -0.44, 1.22, 0.54, 0.78, 0x387a52),
-      box(0.28, 1.8, 0.48, 1.48, 0.52, 0.8, 0xdfac3e),
-      box(0.28, 1.8, -0.48, 1.48, 0.52, 0.8, 0xc84a36),
-    ]);
-  }
-  geo.rotateY(Math.PI / 2);
   return geo;
 }
 

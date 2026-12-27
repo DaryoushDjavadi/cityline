@@ -8,179 +8,12 @@
 import { uploadUsed } from "./instanceUpload.ts";
 import * as THREE from "three";
 import { seaSpots, speciesById, type CityState, type ResearchBoat } from "../../../shared/src/index.ts";
-import { fishGeometry, merged, part } from "./diveScene.ts";
+import { buildResearchBoatGeometry } from "./boatModels.ts";
+import { fishGeometry } from "./diveScene.ts";
 import { SurfaceSeaMonster } from "./seaMonster.ts";
 
 const SEA_Y = -0.22;
 const MAX_WAKE_PUFFS = 128;
-
-function boatGeometry(): THREE.BufferGeometry {
-  const shape = new THREE.Shape();
-  shape.moveTo(-1.02, -2.85);
-  shape.lineTo(1.02, -2.85);
-  shape.lineTo(1.1, 0.92);
-  shape.quadraticCurveTo(0.95, 2.28, 0, 3.12);
-  shape.quadraticCurveTo(-0.95, 2.28, -1.1, 0.92);
-  shape.lineTo(-1.02, -2.85);
-
-  const parts: THREE.BufferGeometry[] = [];
-
-  // Stepped hull: cleanly separated Y-tiers so zero coplanar faces exist on 16/24-bit mobile depth buffers
-  const lowerHull = new THREE.ExtrudeGeometry(shape, { depth: 0.56, bevelEnabled: false, curveSegments: 8 });
-  lowerHull.rotateX(Math.PI / 2);
-  lowerHull.scale(0.98, 1, 0.99);
-  lowerHull.translate(0, 0.2, 0);
-  parts.push(part(lowerHull, 0x1e4366));
-
-  const waterline = new THREE.ExtrudeGeometry(shape, { depth: 0.14, bevelEnabled: false, curveSegments: 8 });
-  waterline.rotateX(Math.PI / 2);
-  waterline.scale(1.02, 1, 1.01);
-  waterline.translate(0, 0.33, 0);
-  parts.push(part(waterline, 0xd8432c));
-
-  const upperHull = new THREE.ExtrudeGeometry(shape, { depth: 0.31, bevelEnabled: false, curveSegments: 8 });
-  upperHull.rotateX(Math.PI / 2);
-  upperHull.scale(1.01, 1, 1.005);
-  upperHull.translate(0, 0.62, 0);
-  parts.push(part(upperHull, 0xf2ede0));
-
-  const rubRail = new THREE.ExtrudeGeometry(shape, { depth: 0.07, bevelEnabled: false, curveSegments: 8 });
-  rubRail.rotateX(Math.PI / 2);
-  rubRail.scale(1.045, 1, 1.02);
-  rubRail.translate(0, 0.64, 0);
-  parts.push(part(rubRail, 0x193148));
-
-  // Solid extruded teak deck sitting cleanly +0.04 above rubRail/upperHull (no coplanar ShapeGeometry!)
-  const deck = new THREE.ExtrudeGeometry(shape, { depth: 0.04, bevelEnabled: false, curveSegments: 8 });
-  deck.rotateX(Math.PI / 2);
-  deck.scale(0.94, 1, 0.96);
-  deck.translate(0, 0.68, 0);
-  parts.push(part(deck, 0xcfa972));
-
-  for (const pz of [-2.1, -1.2, -0.3, 1.65, 2.25]) {
-    const plank = new THREE.BoxGeometry(pz > 1.9 ? 1.15 : 1.72, 0.024, 0.05);
-    plank.translate(0, 0.7, pz);
-    parts.push(part(plank, 0xb58d58));
-  }
-
-  // Perimeter railings: stanchions + top rail along port/starboard and bow pulpit
-  const railColor = 0xe8e4d8;
-  for (const side of [-1, 1]) {
-    for (const rz of [-2.55, -1.65, -0.75, 0.25, 1.2, 2.0]) {
-      const rx = side * (rz > 1.6 ? 0.68 : 0.96);
-      const post = new THREE.CylinderGeometry(0.026, 0.028, 0.36, 5);
-      post.translate(rx, 0.85, rz);
-      parts.push(part(post, railColor));
-    }
-    const sideRail = new THREE.BoxGeometry(0.045, 0.045, 3.85);
-    sideRail.translate(side * 0.96, 1.02, -0.68);
-    parts.push(part(sideRail, railColor));
-
-    const bowRail = new THREE.BoxGeometry(0.045, 0.045, 1.55);
-    bowRail.rotateY(side * -0.44);
-    bowRail.translate(side * 0.63, 1.02, 1.92);
-    parts.push(part(bowRail, railColor));
-  }
-  // Stern & bow rail caps + foredeck anchor bollard
-  const sternRail = new THREE.BoxGeometry(1.94, 0.045, 0.045);
-  sternRail.translate(0, 1.02, -2.58);
-  parts.push(part(sternRail, railColor));
-
-  const bollard = new THREE.CylinderGeometry(0.11, 0.14, 0.28, 7);
-  bollard.translate(0, 0.81, 2.38);
-  parts.push(part(bollard, 0x3b444c));
-  const bollardCap = new THREE.CylinderGeometry(0.15, 0.15, 0.05, 7);
-  bollardCap.translate(0, 0.96, 2.38);
-  parts.push(part(bollardCap, 0x2a3138));
-
-  // Glazed two-tier wheelhouse / cabin
-  const cabinBase = new THREE.BoxGeometry(1.52, 0.56, 1.88);
-  cabinBase.translate(0, 0.96, 0.42);
-  parts.push(part(cabinBase, 0xf5f0e3));
-
-  const cabinStripe = new THREE.BoxGeometry(1.56, 0.1, 1.92);
-  cabinStripe.translate(0, 0.82, 0.42);
-  parts.push(part(cabinStripe, 0x234c72));
-
-  const cabinUpper = new THREE.BoxGeometry(1.42, 0.54, 1.56);
-  cabinUpper.translate(0, 1.44, 0.48);
-  parts.push(part(cabinUpper, 0xf7f3e8));
-
-  // Wrap-around panoramic bridge glazing (front + sides)
-  const frontGlass = new THREE.BoxGeometry(1.36, 0.34, 0.08);
-  frontGlass.translate(0, 1.46, 1.25);
-  parts.push(part(frontGlass, 0x1a303f));
-
-  const sideGlass = new THREE.BoxGeometry(1.46, 0.32, 1.18);
-  sideGlass.translate(0, 1.46, 0.56);
-  parts.push(part(sideGlass, 0x1e3848));
-
-  // Sky-glint trim along upper window edge
-  const glassGlint = new THREE.BoxGeometry(1.48, 0.06, 1.22);
-  glassGlint.translate(0, 1.61, 0.58);
-  parts.push(part(glassGlint, 0x5c8ea8));
-
-  // Wheelhouse roof + brow visor + roof railing
-  const roof = new THREE.BoxGeometry(1.64, 0.1, 1.82);
-  roof.translate(0, 1.74, 0.48);
-  parts.push(part(roof, 0xd4d9dc));
-
-  const visor = new THREE.BoxGeometry(1.66, 0.07, 0.28);
-  visor.rotateX(0.18);
-  visor.translate(0, 1.73, 1.42);
-  parts.push(part(visor, 0x234c72));
-
-  // Port & Starboard orange lifebuoys mounted on cabin sides
-  for (const side of [-1, 1]) {
-    const buoy = new THREE.TorusGeometry(0.2, 0.06, 6, 12);
-    buoy.rotateY(Math.PI / 2);
-    buoy.translate(side * 0.79, 1.04, -0.05);
-    parts.push(part(buoy, 0xe85a2a));
-
-    const buoyBand = new THREE.BoxGeometry(0.08, 0.44, 0.09);
-    buoyBand.translate(side * 0.79, 1.04, -0.05);
-    parts.push(part(buoyBand, 0xf7f4ec));
-  }
-
-  // Tapered mast, yardarm crossbar, radar dome & VHF antenna
-  const mast = new THREE.CylinderGeometry(0.036, 0.056, 1.62, 6);
-  mast.translate(0, 2.55, 0.22);
-  parts.push(part(mast, 0xd8dde0));
-
-  const yard = new THREE.CylinderGeometry(0.022, 0.022, 1.12, 5);
-  yard.rotateZ(Math.PI / 2);
-  yard.translate(0, 2.86, 0.22);
-  parts.push(part(yard, 0xc9d0d4));
-
-  const radarPedestal = new THREE.CylinderGeometry(0.09, 0.12, 0.18, 6);
-  radarPedestal.translate(0, 1.88, 0.92);
-  parts.push(part(radarPedestal, 0x9aa3a8));
-
-  const radar = new THREE.SphereGeometry(0.23, 8, 6);
-  radar.scale(1.0, 0.78, 1.0);
-  radar.translate(0, 2.02, 0.92);
-  parts.push(part(radar, 0xf6f2e8));
-
-  // Stern research gantry A-frame, winch & yellow instrument crate
-  const frame = new THREE.TorusGeometry(0.86, 0.075, 6, 14, Math.PI);
-  frame.translate(0, 0.68, -2.35);
-  parts.push(part(frame, 0xf28a1e));
-
-  const winch = new THREE.CylinderGeometry(0.21, 0.21, 0.74, 8);
-  winch.rotateZ(Math.PI / 2);
-  winch.translate(0, 0.86, -1.52);
-  parts.push(part(winch, 0x3b434a));
-
-  const crate = new THREE.BoxGeometry(0.56, 0.36, 0.48);
-  crate.translate(0.46, 0.86, -0.88);
-  parts.push(part(crate, 0xefc038));
-
-  const crateLid = new THREE.BoxGeometry(0.6, 0.06, 0.52);
-  crateLid.translate(0.46, 1.05, -0.88);
-  parts.push(part(crateLid, 0xd49c1a));
-
-  return merged(parts);
-}
 
 function gullGeometry(): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
@@ -359,7 +192,7 @@ interface BoatView {
 export class SeaLayer {
   readonly group = new THREE.Group();
   private readonly boats = new Map<number, BoatView>();
-  private readonly boatGeo = boatGeometry();
+  private readonly boatGeo = buildResearchBoatGeometry();
   private readonly boatMat = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: false });
   private readonly flagMat = new THREE.MeshBasicMaterial({ map: flagTexture(), side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
   private readonly pennantMat = new THREE.MeshBasicMaterial({ map: pennantTexture(), side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });

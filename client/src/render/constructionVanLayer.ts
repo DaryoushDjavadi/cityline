@@ -9,6 +9,7 @@ import {
   type ConstructionJob,
 } from "../../../shared/src/index.ts";
 import { fleetObject, loadFleet } from "./cityFleet.ts";
+import { HUE, Yard, type P3 } from "./shipyard.ts";
 
 interface VanVisual {
   machine?: THREE.Group;
@@ -27,141 +28,67 @@ interface VanVisual {
   job: ConstructionJob;
 }
 
-function mergeColored(parts: { geo: THREE.BufferGeometry; color: number }[]): THREE.BufferGeometry {
-  let totalVerts = 0;
-  const nonIndexed = parts.map((p) => {
-    const g = p.geo.index ? p.geo.toNonIndexed() : p.geo;
-    totalVerts += g.attributes.position.count;
-    return { g, color: new THREE.Color(p.color) };
-  });
-  const positions = new Float32Array(totalVerts * 3);
-  const normals = new Float32Array(totalVerts * 3);
-  const colors = new Float32Array(totalVerts * 3);
-  let offset = 0;
-  for (const { g, color } of nonIndexed) {
-    const pos = g.attributes.position;
-    const norm = g.attributes.normal;
-    for (let i = 0; i < pos.count; i += 1) {
-      positions[(offset + i) * 3] = pos.getX(i);
-      positions[(offset + i) * 3 + 1] = pos.getY(i);
-      positions[(offset + i) * 3 + 2] = pos.getZ(i);
-      if (norm) {
-        normals[(offset + i) * 3] = norm.getX(i);
-        normals[(offset + i) * 3 + 1] = norm.getY(i);
-        normals[(offset + i) * 3 + 2] = norm.getZ(i);
-      }
-      colors[(offset + i) * 3] = color.r;
-      colors[(offset + i) * 3 + 1] = color.g;
-      colors[(offset + i) * 3 + 2] = color.b;
+/** Pritschenwagen der Baufirma (+Z vorn): gelbes Führerhaus, Holz, Ziegel, Zementsäcke, Leiter auf dem Gestell. */
+export function buildConstructionVanGeometry(): THREE.BufferGeometry {
+  const y = new Yard();
+  y.box([0, 0.44, 0], [1.2, 0.2, 4.3], HUE.plum);
+  // Stoßstangen mit rot-weißen Warnstreifen
+  for (const [z, dir] of [[2.2, 1], [-2.2, -1]] as const) {
+    y.block([0, 0.26, z], [1.9, 0.24, 0.22], HUE.cream, 0.04);
+    for (let i = 0; i < 4; i += 1) {
+      const x = -0.8 + i * 0.44;
+      const p: P3[] = [[x, 0.29, z + dir * 0.115], [x + 0.2, 0.29, z + dir * 0.115], [x + 0.32, 0.46, z + dir * 0.115], [x + 0.12, 0.46, z + dir * 0.115]];
+      if (dir < 0) p.reverse();
+      y.quad(p[0]!, p[1]!, p[2]!, p[3]!, HUE.brick);
     }
-    offset += pos.count;
-    g.dispose();
   }
-  const merged = new THREE.BufferGeometry();
-  merged.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-  merged.setAttribute("normal", new THREE.BufferAttribute(normals, 3));
-  merged.setAttribute("color", new THREE.BufferAttribute(colors, 3));
-  return merged;
-}
-
-function boxPart(x: number, y: number, z: number, sx: number, sy: number, sz: number, color: number, rotX = 0) {
-  const geo = new THREE.BoxGeometry(sx, sy, sz);
-  if (rotX) geo.rotateX(rotX);
-  geo.translate(x, y, z);
-  return { geo, color };
-}
-
-function cylPart(x: number, y: number, z: number, r: number, len: number, color: number, rotZ = 0, rotX = 0) {
-  const geo = new THREE.CylinderGeometry(r, r, len, 10);
-  if (rotZ) geo.rotateZ(rotZ);
-  if (rotX) geo.rotateX(rotX);
-  geo.translate(x, y, z);
-  return { geo, color };
-}
-
-/**
- * 0.172: Detailed 3D Baustellen-Transporter / Pritschenwagen (+Z forward).
- * Construction yellow-orange cab, flatbed loaded with timber, bricks, cones & aluminum ladder.
- */
-function buildConstructionVanGeometry(): THREE.BufferGeometry {
-  const YELLOW = 0xf2a01b;
-  const ORANGE = 0xe8641c;
-  const DARK = 0x2e3338;
-  const GLASS = 0x8cc0d8;
-  const SILVER = 0xd2dae2;
-  const parts = [
-    // Chassis & bumpers with red-white hazard accents
-    boxPart(0, 0.42, 0, 1.78, 0.24, 4.35, DARK),
-    boxPart(0, 0.36, 2.22, 1.88, 0.24, 0.18, 0x3b4046),
-    boxPart(-0.56, 0.38, 2.32, 0.44, 0.14, 0.04, 0xd8382c),
-    boxPart(0.56, 0.38, 2.32, 0.44, 0.14, 0.04, 0xd8382c),
-    boxPart(0, 0.38, 2.32, 0.56, 0.14, 0.04, 0xf6f2e8),
-    boxPart(0, 0.36, -2.22, 1.88, 0.24, 0.18, 0x3b4046),
-    boxPart(-0.56, 0.38, -2.32, 0.44, 0.14, 0.04, 0xd8382c),
-    boxPart(0.56, 0.38, -2.32, 0.44, 0.14, 0.04, 0xd8382c),
-    boxPart(0, 0.38, -2.32, 0.56, 0.14, 0.04, 0xf6f2e8),
-
-    // Forward cab (yellow-orange) + hood + grille
-    boxPart(0, 0.86, 1.25, 1.84, 0.72, 1.62, YELLOW),
-    boxPart(0, 1.46, 0.96, 1.78, 0.62, 1.26, YELLOW),
-    boxPart(0, 1.79, 0.94, 1.74, 0.08, 1.2, ORANGE),
-    // Radiator grille & headlights
-    boxPart(0, 0.78, 2.08, 1.05, 0.3, 0.06, DARK),
-    boxPart(-0.68, 0.78, 2.08, 0.28, 0.16, 0.06, 0xfff0b8),
-    boxPart(0.68, 0.78, 2.08, 0.28, 0.16, 0.06, 0xfff0b8),
-    // Windshield & side windows
-    boxPart(0, 1.46, 1.6, 1.56, 0.5, 0.08, GLASS, -0.18),
-    boxPart(-0.9, 1.46, 1.02, 0.06, 0.46, 0.92, GLASS),
-    boxPart(0.9, 1.46, 1.02, 0.06, 0.46, 0.92, GLASS),
-    // Side mirrors
-    boxPart(-1.02, 1.38, 1.42, 0.18, 0.18, 0.12, DARK),
-    boxPart(1.02, 1.38, 1.42, 0.18, 0.18, 0.12, DARK),
-
-    // Flatbed cargo tray (Pritsche) with drop-sides
-    boxPart(0, 0.66, -0.94, 1.9, 0.16, 2.52, 0x8b6b43),
-    boxPart(-0.92, 0.96, -0.94, 0.08, 0.46, 2.52, YELLOW),
-    boxPart(0.92, 0.96, -0.94, 0.08, 0.46, 2.52, YELLOW),
-    boxPart(0, 0.96, -2.18, 1.9, 0.46, 0.08, YELLOW),
-    // Taillights
-    boxPart(-0.72, 0.62, -2.23, 0.26, 0.14, 0.06, 0xe2382e),
-    boxPart(0.72, 0.62, -2.23, 0.26, 0.14, 0.06, 0xe2382e),
-
-    // Cargo on flatbed: timber beams, red brick stack, tool chest & safety cone
-    boxPart(-0.34, 0.96, -0.96, 0.72, 0.34, 2.15, 0xc49558),
-    boxPart(0.42, 0.96, -1.28, 0.64, 0.34, 0.78, 0xb85238),
-    boxPart(0.42, 0.98, -0.32, 0.62, 0.38, 0.54, 0x3b6078),
-
-    // Steel rack + silver aluminum ladder carried above the flatbed & cab roof
-    boxPart(-0.84, 1.48, 0.24, 0.08, 1.12, 0.08, DARK),
-    boxPart(0.84, 1.48, 0.24, 0.08, 1.12, 0.08, DARK),
-    boxPart(-0.84, 1.48, -2.06, 0.08, 1.12, 0.08, DARK),
-    boxPart(0.84, 1.48, -2.06, 0.08, 1.12, 0.08, DARK),
-    boxPart(0, 2.02, 0.24, 1.76, 0.08, 0.08, DARK),
-    boxPart(0, 2.02, -2.06, 1.76, 0.08, 0.08, DARK),
-    // Aluminum ladder rails & rungs
-    boxPart(-0.46, 2.1, -0.78, 0.06, 0.08, 3.05, SILVER),
-    boxPart(-0.04, 2.1, -0.78, 0.06, 0.08, 3.05, SILVER),
-    boxPart(-0.25, 2.1, 0.45, 0.42, 0.05, 0.05, SILVER),
-    boxPart(-0.25, 2.1, 0.0, 0.42, 0.05, 0.05, SILVER),
-    boxPart(-0.25, 2.1, -0.45, 0.42, 0.05, 0.05, SILVER),
-    boxPart(-0.25, 2.1, -0.9, 0.42, 0.05, 0.05, SILVER),
-    boxPart(-0.25, 2.1, -1.35, 0.42, 0.05, 0.05, SILVER),
-    boxPart(-0.25, 2.1, -1.8, 0.42, 0.05, 0.05, SILVER),
-
-    // Beacon mount base on cab roof
-    cylPart(0.28, 1.88, 1.18, 0.14, 0.1, DARK),
-
-    // 4 sturdy wheels + steel rims
-    cylPart(-0.92, 0.4, 1.32, 0.38, 0.28, 0x222528, Math.PI / 2),
-    cylPart(0.92, 0.4, 1.32, 0.38, 0.28, 0x222528, Math.PI / 2),
-    cylPart(-0.92, 0.4, -1.28, 0.38, 0.28, 0x222528, Math.PI / 2),
-    cylPart(0.92, 0.4, -1.28, 0.38, 0.28, 0x222528, Math.PI / 2),
-    cylPart(-0.95, 0.4, 1.32, 0.2, 0.29, SILVER, Math.PI / 2),
-    cylPart(0.95, 0.4, 1.32, 0.2, 0.29, SILVER, Math.PI / 2),
-    cylPart(-0.95, 0.4, -1.28, 0.2, 0.29, SILVER, Math.PI / 2),
-    cylPart(0.95, 0.4, -1.28, 0.2, 0.29, SILVER, Math.PI / 2),
-  ];
-  return mergeColored(parts);
+  // Führerhaus mit kurzer Haube
+  y.prism([[0.42, 0.52], [2.1, 0.52], [2.1, 0.96], [1.98, 1.14], [0.42, 1.22]], () => 0.92, HUE.yellow);
+  y.prism([[0.42, 1.18], [1.78, 1.13], [1.5, 1.76], [0.42, 1.76]], (h) => 0.88 - (h - 1.14) * 0.1, HUE.yellow);
+  y.block([0, 1.74, 0.94], [1.7, 0.12, 1.24], HUE.cream, 0.05).box([0, 0.72, 1.24], [1.86, 0.1, 1.68], HUE.orange);
+  const front = (x: number, h: number): P3 => [x, h, 1.78 - ((h - 1.13) / 0.63) * 0.28 + 0.012];
+  y.quad(front(-0.76, 1.2), front(0.76, 1.2), front(0.72, 1.7), front(-0.72, 1.7), HUE.glass).bar(front(-0.78, 1.18), front(0.78, 1.18), 0.022, HUE.plum);
+  for (const x of [-0.34, 0.3]) y.bar(front(x, 1.21), front(x + 0.26, 1.36), 0.012, HUE.plumDark, 3);
+  for (const side of [-1, 1]) {
+    const w = (h: number): number => side * (0.888 - (h - 1.14) * 0.1);
+    const p: P3[] = [[w(1.24), 1.24, 0.56], [w(1.24), 1.24, 1.64], [w(1.68), 1.68, 1.44], [w(1.68), 1.68, 0.56]];
+    if (side > 0) y.quad(p[1]!, p[0]!, p[3]!, p[2]!, HUE.glass);
+    else y.quad(p[0]!, p[1]!, p[2]!, p[3]!, HUE.glass);
+    y.bar([w(1.24), 1.24, 1.06], [w(1.68), 1.68, 1.04], 0.022, HUE.yellow).box([side * 0.93, 1.06, 0.74], [0.02, 0.04, 0.16], HUE.plum);
+    y.bar([side * 0.86, 1.34, 1.6], [side * 1.02, 1.36, 1.64], 0.016, HUE.plum).box([side * 1.03, 1.34, 1.64], [0.05, 0.24, 0.14], HUE.plum);
+    y.cyl([side * 0.68, 0.8, 2.11], 0.12, 0.05, 0xfff1bf, [Math.PI / 2, 0, 0], 9).box([side * 0.68, 0.62, 2.11], [0.2, 0.06, 0.03], HUE.orange).box([side * 0.74, 0.62, -2.24], [0.24, 0.12, 0.04], 0xf0382c);
+    for (const z of [1.32, -1.28]) {
+      y.cyl([side * 0.92, 0.4, z], 0.38, 0.28, HUE.plumDark, [0, 0, Math.PI / 2], 12).cyl([side * 0.92, 0.4, z], 0.21, 0.31, HUE.cream, [0, 0, Math.PI / 2], 8).cyl([side * 0.92, 0.4, z], 0.08, 0.35, HUE.plum, [0, 0, Math.PI / 2], 6);
+      for (let i = 0; i < 4; i += 1) {
+        const at = (k: number): P3 => [side * 0.93, 0.42 + Math.sin((k * Math.PI) / 4) * 0.45, z + Math.cos((k * Math.PI) / 4) * 0.45];
+        y.bar(at(i), at(i + 1), 0.045, HUE.plum);
+      }
+    }
+    // Bordwand
+    y.box([side * 0.93, 0.93, -0.92], [0.07, 0.36, 2.5], HUE.yellow).box([side * 0.93, 1.12, -0.92], [0.09, 0.04, 2.52], HUE.cream);
+    for (const z of [-2.1, -0.92, 0.26]) y.box([side * 0.955, 0.92, z], [0.05, 0.38, 0.08], HUE.plum);
+  }
+  y.box([0, 0.78, 2.12], [0.9, 0.24, 0.03], HUE.plum);
+  for (let i = 0; i < 3; i += 1) y.box([0, 0.71 + i * 0.07, 2.14], [0.84, 0.028, 0.02], HUE.cream);
+  // Ladefläche mit Bohlen
+  for (let i = 0; i < 6; i += 1) y.box([-0.78 + i * 0.312, 0.68, -0.92], [0.3, 0.12, 2.52], i % 2 ? HUE.wood : 0xb98049);
+  y.box([0, 0.93, -2.16], [1.9, 0.36, 0.07], HUE.yellow).box([0, 1.12, -2.16], [1.92, 0.04, 0.09], HUE.cream);
+  // Bretterstapel, Ziegelpalette, Zementsäcke, Leitkegel, Schaufel
+  for (let r = 0; r < 3; r += 1) for (let c = 0; c < 3; c += 1) y.box([-0.66 + c * 0.2, 0.79 + r * 0.1, -0.96 + ((r + c) % 2) * 0.07], [0.18, 0.085, 2.1], (r + c) % 2 ? HUE.wood : 0xd9a469);
+  y.box([0.42, 0.77, -1.6], [0.72, 0.06, 0.72], HUE.woodDark);
+  for (let r = 0; r < 3; r += 1) for (let c = 0; c < 6; c += 1) y.box([0.24 + (c % 2) * 0.36, 0.86 + r * 0.125, -1.82 + Math.floor(c / 2) * 0.22], [0.34, 0.11, 0.2], (r + c) % 3 ? HUE.brick : HUE.orange);
+  for (const [x, h, z, a] of [[0.44, 0.84, -0.86, 0.1], [0.42, 0.98, -0.82, -0.15], [0.44, 0.84, -0.46, -0.08]] as const) y.geo(new THREE.IcosahedronGeometry(1, 1).scale(0.3, 0.085, 0.19), HUE.cream, [x, h, z], [0, a, 0]);
+  y.box([0.46, 0.76, 0.04], [0.32, 0.04, 0.32], HUE.orange).cyl([0.46, 0.98, 0.04], 0.12, 0.42, HUE.orange, undefined, 8, 0.03).cyl([0.46, 0.96, 0.04], 0.092, 0.1, HUE.white, undefined, 8, 0.07);
+  // Gestell und Leiter
+  for (const z of [0.3, -2.04]) {
+    for (const x of [-0.86, 0.86]) y.bar([x, 0.8, z], [x, 2.0, z], 0.04, HUE.plum);
+    y.bar([-0.9, 2.0, z], [0.9, 2.0, z], 0.045, HUE.plum);
+  }
+  for (const x of [-0.5, -0.06]) y.box([x, 2.08, -0.72], [0.05, 0.09, 3.2], HUE.steel);
+  for (let i = 0; i < 9; i += 1) y.bar([-0.5, 2.08, -2.16 + i * 0.36], [-0.06, 2.08, -2.16 + i * 0.36], 0.022, HUE.steel);
+  y.bar([0.3, 2.07, -2.1], [0.3, 2.07, 0.2], 0.024, HUE.wood, 5).box([0.3, 2.07, 0.4], [0.24, 0.03, 0.34], HUE.stone).bar([0.6, 2.09, -2.2], [0.6, 2.09, 0.7], 0.05, HUE.orange, 6);
+  y.cyl([0.28, 1.9, 1.18], 0.14, 0.1, HUE.plum, undefined, 9);
+  return y.done();
 }
 
 /**

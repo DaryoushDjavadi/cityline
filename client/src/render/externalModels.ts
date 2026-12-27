@@ -121,8 +121,6 @@ export const EXTERNAL_BUILDINGS: Record<string, ExternalSpec> = {
   // workshop, factory, plant) use handcrafted studio 3D models in models.ts with shutters, awnings, dormers & night windows.
 };
 
-/** Harbor boats: 0.169 uses handcrafted studio 3D boat models in models.ts (cargo, ferry, fish, sail). */
-export const EXTERNAL_BOATS: Partial<Record<"cargo" | "fish" | "ferry", ExternalSpec>> = {};
 
 /** Forest trees (tree0…tree5). */
 export const EXTERNAL_TREES: Record<string, ExternalSpec> = {
@@ -194,7 +192,6 @@ const propCache = new Map<string, THREE.BufferGeometry>();
 const carCache = new Map<string, THREE.BufferGeometry>();
 const coasterCache = new Map<string, THREE.BufferGeometry>();
 const parkCache = new Map<string, THREE.BufferGeometry>();
-const boatCache = new Map<string, THREE.BufferGeometry>();
 /** Keys: `${pose}:${variant}` — full-body Kenney character (no separate head). */
 const personCache = new Map<string, THREE.BufferGeometry>();
 let loading: Promise<void> | null = null;
@@ -234,10 +231,6 @@ export function externalParkGeometry(kind: string): THREE.BufferGeometry | null 
   return parkCache.get(kind) ?? null;
 }
 
-export function externalBoatGeometry(kind: string): THREE.BufferGeometry | null {
-  return boatCache.get(kind) ?? null;
-}
-
 export type { RoleLookKey };
 
 export function externalRoleGeometry(role: RoleLookKey, pose: string): THREE.BufferGeometry | null {
@@ -260,10 +253,6 @@ export function externalPeopleAnimated(): boolean {
   return peopleMode === "quaternius";
 }
 
-export function externalBoatsReady(): boolean {
-  return boatCache.size >= 3;
-}
-
 /** Stable visitor look from world position / cloth tint. */
 export function personVariantIndex(seed: number): number {
   return ((seed % PERSON_VARIANT_COUNT) + PERSON_VARIANT_COUNT) % PERSON_VARIANT_COUNT;
@@ -274,7 +263,7 @@ export function loadExternalModels(): Promise<void> {
   if (loading) return loading;
   loading = (async () => {
     const loader = new GLTFLoader();
-    const jobs: { key: string; spec: ExternalSpec; bucket: "geo" | "animal" | "prop" | "car" | "coaster" | "park" | "boat" }[] = [
+    const jobs: { key: string; spec: ExternalSpec; bucket: "geo" | "animal" | "prop" | "car" | "coaster" | "park" }[] = [
       ...Object.entries(EXTERNAL_BUILDINGS)
         .filter(([key]) => key !== "harbor")
         .map(([key, spec]) => ({ key, spec, bucket: "geo" as const })),
@@ -285,7 +274,6 @@ export function loadExternalModels(): Promise<void> {
       ...Object.entries(EXTERNAL_COASTER).map(([key, spec]) => ({ key, spec, bucket: "coaster" as const })),
       ...Object.entries(EXTERNAL_PARK).map(([key, spec]) => ({ key, spec, bucket: "park" as const })),
       ...Object.entries(EXTERNAL_ANIMALS).map(([key, spec]) => ({ key, spec, bucket: "animal" as const })),
-      ...Object.entries(EXTERNAL_BOATS).map(([key, spec]) => ({ key, spec, bucket: "boat" as const })),
     ];
     await Promise.all([
       ...jobs.map(async ({ key, spec, bucket }) => {
@@ -306,8 +294,6 @@ export function loadExternalModels(): Promise<void> {
             // path. Bake them half a turn so the serving side faces the path.
             if (STALL_FLIP.has(key) && !(globalThis as { __noStallFlip?: boolean }).__noStallFlip) geo.rotateY(Math.PI);
             parkCache.set(key, geo);
-          } else if (bucket === "boat") {
-            boatCache.set(key, geo);
           } else geometryCache.set(key, geo);
         } catch (error) {
           console.warn(`[externalModels] ${key} failed`, error);

@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import { buildHardHat } from "./riderGear.ts";
+import { HUE, Yard, type P3 } from "./shipyard.ts";
 import { buildAvatarRig } from "./avatarBuilder.ts";
+import { poseSitting } from "./riderRig.ts";
 import { defaultAvatarForSeed, type AvatarConfig } from "../ui/avatarConfig.ts";
 
 export interface ExcavatorPose {
@@ -39,176 +41,134 @@ export function buildExcavatorRig(operatorConfig?: AvatarConfig): ExcavatorRig {
   const root = new THREE.Group();
   root.name = "cityline-excavator";
 
-  const yellowMat = new THREE.MeshStandardMaterial({ color: 0xe6a817, roughness: 0.36, metalness: 0.22 });
-  const yellowDarkMat = new THREE.MeshStandardMaterial({ color: 0xc2880d, roughness: 0.44, metalness: 0.2 });
-  const darkSteelMat = new THREE.MeshStandardMaterial({ color: 0x262a30, roughness: 0.62, metalness: 0.45 });
-  const trackMat = new THREE.MeshStandardMaterial({ color: 0x1b1d21, roughness: 0.9, metalness: 0.15 });
-  const chromeMat = new THREE.MeshStandardMaterial({ color: 0xd6dce2, roughness: 0.18, metalness: 0.85 });
-  const glassMat = new THREE.MeshStandardMaterial({ color: 0x8ec4d8, roughness: 0.12, metalness: 0.15, transparent: true, opacity: 0.34 });
-  const hazardMat = new THREE.MeshStandardMaterial({ color: 0x1e2024, roughness: 0.55, metalness: 0.2 });
-  const dirtMat = new THREE.MeshStandardMaterial({ color: 0x7e4e2a, roughness: 0.96, metalness: 0.02 });
-  const lampMat = new THREE.MeshStandardMaterial({ color: 0xfff2c2, emissive: 0xffd268, emissiveIntensity: 0.6, roughness: 0.2 });
+  const paint = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.04 });
+  const lampMat = new THREE.MeshStandardMaterial({ color: 0xfff2c2, emissive: 0xffd268, emissiveIntensity: 0.6, roughness: 0.3 });
+  const solid = (yard: Yard, parent: THREE.Object3D): void => {
+    const mesh = new THREE.Mesh(yard.done(), paint);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    parent.add(mesh);
+  };
+  const frame = 0x74626f;
 
-  // 1. Undercarriage & Left/Right Tracks
-  const under = new THREE.Group();
-  root.add(under);
-
-  const trackLugsL: THREE.Mesh[] = [];
-  const trackLugsR: THREE.Mesh[] = [];
-  const lugGeo = new THREE.BoxGeometry(0.68, 0.06, 0.16);
-
+  // 1. Fahrwerk: Kettenrahmen mit Laufrollen, darum die Kettenglieder als Instanzen
+  const under = new Yard();
   for (const side of [-1, 1] as const) {
-    const xPos = side * 1.12;
-    const beam = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.56, 3.2), darkSteelMat);
-    beam.position.set(xPos, 0.48, 0);
-    beam.castShadow = true;
-    beam.receiveShadow = true;
-    under.add(beam);
-
-    // Front & rear sprockets/idlers
-    for (const zEnd of [-1.52, 1.52]) {
-      const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.62, 14), trackMat);
-      wheel.rotation.z = Math.PI / 2;
-      wheel.position.set(xPos, 0.44, zEnd);
-      wheel.castShadow = true;
-      under.add(wheel);
-
-      const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.66, 10), yellowDarkMat);
-      hub.rotation.z = Math.PI / 2;
-      hub.position.set(xPos, 0.44, zEnd);
-      under.add(hub);
+    const x = side * 1.12;
+    under.block([x, 0.26, 0], [0.4, 0.4, 2.9], frame, 0.05);
+    for (const z of [-1.4, 1.4]) {
+      under.cyl([x, 0.45, z], 0.34, 0.5, HUE.plum, [0, 0, Math.PI / 2], 14).cyl([x, 0.45, z], 0.2, 0.62, HUE.yellow, [0, 0, Math.PI / 2], 10).cyl([x, 0.45, z], 0.08, 0.68, HUE.plum, [0, 0, Math.PI / 2], 8);
     }
-
-    // Track belt top & bottom shells
-    const beltTop = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.1, 3.08), trackMat);
-    beltTop.position.set(xPos, 0.84, 0);
-    under.add(beltTop);
-    const beltBot = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.1, 3.08), trackMat);
-    beltBot.position.set(xPos, 0.06, 0);
-    under.add(beltBot);
-
-    // Animated tread lugs along top belt
-    const lugs = side < 0 ? trackLugsL : trackLugsR;
-    for (let i = 0; i < 8; i += 1) {
-      const lug = new THREE.Mesh(lugGeo, darkSteelMat);
-      lug.position.set(xPos, 0.90, -1.4 + (i / 8) * 2.8);
-      under.add(lug);
-      lugs.push(lug);
-    }
+    for (const z of [-0.84, -0.42, 0, 0.42, 0.84]) under.cyl([x, 0.2, z], 0.13, 0.52, HUE.plum, [0, 0, Math.PI / 2], 10).cyl([x, 0.2, z], 0.06, 0.58, HUE.yellow, [0, 0, Math.PI / 2], 8);
+    for (const z of [-0.5, 0.5]) under.cyl([x, 0.7, z], 0.09, 0.5, HUE.plum, [0, 0, Math.PI / 2], 8);
+    under.box([x + side * 0.21, 0.46, 0], [0.02, 0.14, 1.9], HUE.yellow);
   }
+  under.block([0, 0.42, 0], [1.9, 0.32, 1.5], frame, 0.08).cyl([0, 0.86, 0], 0.94, 0.24, HUE.plum, undefined, 18, 0.86);
+  solid(under, root);
 
-  // Center axle & slew ring
-  const axle = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.36, 1.6), darkSteelMat);
-  axle.position.set(0, 0.56, 0);
-  axle.castShadow = true;
-  under.add(axle);
+  const LINKS = 26;
+  const TURN = 0.42;
+  const HALF = 1.4;
+  const loop = 4 * HALF + 2 * Math.PI * TURN;
+  const linkYard = new Yard();
+  linkYard.box([0, 0, 0], [0.66, 0.06, (loop / LINKS) * 0.96], HUE.plumDark).box([0, 0.045, 0], [0.66, 0.05, 0.07], HUE.plum);
+  const linkGeo = linkYard.done();
+  const tracks = ([-1, 1] as const).map((side) => {
+    const mesh = new THREE.InstancedMesh(linkGeo, paint, LINKS);
+    mesh.castShadow = true;
+    mesh.frustumCulled = false;
+    root.add(mesh);
+    return { mesh, x: side * 1.12, phase: Number.NaN };
+  });
+  const link = new THREE.Object3D();
+  /** Glieder laufen oben nach vorn, um das Rad und unten zurück. */
+  const rollTrack = (track: (typeof tracks)[number], phase: number): void => {
+    if (track.phase === phase) return;
+    track.phase = phase;
+    for (let i = 0; i < LINKS; i += 1) {
+      let d = ((((i / LINKS) * loop + phase * 2.84) % loop) + loop) % loop;
+      let angle = 0;
+      if (d < 2 * HALF) link.position.set(track.x, 0.45 + TURN, d - HALF);
+      else if ((d -= 2 * HALF) < Math.PI * TURN) {
+        angle = d / TURN;
+        link.position.set(track.x, 0.45 + Math.cos(angle) * TURN, HALF + Math.sin(angle) * TURN);
+      } else if ((d -= Math.PI * TURN) < 2 * HALF) {
+        angle = Math.PI;
+        link.position.set(track.x, 0.45 - TURN, HALF - d);
+      } else {
+        angle = Math.PI + (d - 2 * HALF) / TURN;
+        link.position.set(track.x, 0.45 + Math.cos(angle) * TURN, -HALF + Math.sin(angle) * TURN);
+      }
+      link.rotation.set(angle, 0, 0);
+      link.updateMatrix();
+      track.mesh.setMatrixAt(i, link.matrix);
+    }
+    track.mesh.instanceMatrix.needsUpdate = true;
+  };
 
-  const slewRing = new THREE.Mesh(new THREE.CylinderGeometry(0.88, 0.96, 0.24, 18), darkSteelMat);
-  slewRing.position.set(0, 0.86, 0);
-  under.add(slewRing);
-
-  // 2. Rotating Upper House / Cab (Turret)
+  // 2. Oberwagen: Plattform, Motorhaube, Gegengewicht, Auspuff
   const turret = new THREE.Group();
   turret.position.set(0, 0.98, 0);
   root.add(turret);
-
-  // Main deck
-  const deck = new THREE.Mesh(new THREE.BoxGeometry(2.45, 0.34, 3.25), darkSteelMat);
-  deck.position.set(0, 0.17, -0.2);
-  deck.castShadow = true;
-  turret.add(deck);
-
-  // Engine hood (right & rear)
-  const hood = new THREE.Mesh(new THREE.BoxGeometry(1.38, 0.92, 2.25), yellowMat);
-  hood.position.set(0.52, 0.78, -0.58);
-  hood.castShadow = true;
-  turret.add(hood);
-
-  // Rear counterweight with hazard stripes
-  const counter = new THREE.Mesh(new THREE.BoxGeometry(2.44, 0.88, 0.72), yellowDarkMat);
-  counter.position.set(0, 0.76, -1.66);
-  counter.castShadow = true;
-  turret.add(counter);
-
-  for (let i = -2; i <= 2; i += 1) {
-    const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.32, 0.04), hazardMat);
-    stripe.position.set(i * 0.44, 0.66, -2.03);
-    stripe.rotation.z = 0.35;
-    turret.add(stripe);
+  const house = new Yard();
+  house.block([0, 0, -0.2], [2.45, 0.34, 3.2], frame, 0.08);
+  house.block([0.55, 0.34, -0.55], [1.3, 0.9, 1.7], HUE.yellow, 0.1).block([0.55, 1.2, -0.62], [0.9, 0.1, 0.9], HUE.ochre, 0.04);
+  for (let i = 0; i < 5; i += 1) house.box([1.205, 0.92 - i * 0.1, -0.7], [0.02, 0.05, 0.8], HUE.plum);
+  house.box([1.21, 0.5, -0.4], [0.02, 0.12, 1.2], HUE.cream);
+  house.block([0, 0.3, -1.66], [2.42, 0.94, 0.72], HUE.ochre, 0.16);
+  for (let i = 0; i < 8; i += 1) {
+    const x = -0.96 + i * 0.24;
+    house.quad([x + 0.12, 0.5, -2.03], [x, 0.5, -2.03], [x + 0.1, 0.74, -2.03], [x + 0.22, 0.74, -2.03], i % 2 ? HUE.cream : HUE.brick);
   }
+  house.cyl([0.92, 1.55, -1.05], 0.075, 0.66, HUE.plum, undefined, 9).cyl([0.92, 1.92, -1.08], 0.06, 0.16, HUE.plumDark, [-0.5, 0, 0], 8);
+  for (const x of [0.2, 1.1]) house.bar([x, 1.24, 0.24], [x, 1.62, 0.24], 0.025, HUE.cream, 5);
+  house.bar([0.2, 1.62, 0.24], [1.1, 1.62, 0.24], 0.028, HUE.cream, 5);
+  house.block([0.38, 0.3, 0.86], [0.62, 0.52, 0.72], HUE.ochre, 0.06).cyl([0.38, 0.68, 0.96], 0.14, 0.7, HUE.plum, [0, 0, Math.PI / 2], 9);
+  house.box([-1.24, 0.14, 0.35], [0.14, 0.04, 0.6], HUE.plum);
+  solid(house, turret);
 
-  // Exhaust stack
-  const exhaust = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.08, 0.95, 8), darkSteelMat);
-  exhaust.position.set(0.88, 1.56, -1.15);
-  turret.add(exhaust);
-
-  // Glass Cab (left side, facing +Z so operator sees the arm right beside/in front of them!)
+  // Kabine links neben dem Ausleger
   const cab = new THREE.Group();
   cab.position.set(-0.56, 0.34, 0.35);
   turret.add(cab);
-
-  const cabFloor = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.1, 1.55), darkSteelMat);
-  cabFloor.position.set(0, 0.05, 0);
-  cab.add(cabFloor);
-
-  // Rollbar / 4 pillars
-  const pillarGeo = new THREE.BoxGeometry(0.08, 1.62, 0.08);
-  for (const [px, pz] of [[-0.54, -0.72], [0.54, -0.72], [-0.54, 0.72], [0.54, 0.72]] as const) {
-    const p = new THREE.Mesh(pillarGeo, darkSteelMat);
-    p.position.set(px, 0.88, pz);
-    p.castShadow = true;
-    cab.add(p);
+  const cabin = new Yard();
+  cabin.block([0, 0, 0], [1.18, 0.1, 1.55], HUE.plum, 0.03);
+  for (const x of [-0.55, 0.55]) {
+    cabin.box([x, 0.34, -0.02], [0.07, 0.5, 1.42], HUE.yellow);
+    for (const z of [-0.72, -0.06]) cabin.bar([x, 0.08, z], [x, 1.7, z], 0.045, HUE.plum, 5);
+    cabin.bar([x, 0.08, 0.74], [x * 0.98, 1.7, 0.62], 0.045, HUE.plum, 5);
   }
-
-  // Cab roof + worklights
-  const roof = new THREE.Mesh(new THREE.BoxGeometry(1.24, 0.12, 1.64), yellowMat);
-  roof.position.set(0, 1.72, 0);
-  roof.castShadow = true;
-  cab.add(roof);
-
-  for (const lx of [-0.34, 0.34]) {
-    const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.11, 0.1), lampMat);
-    lamp.position.set(lx, 1.74, 0.84);
-    cab.add(lamp);
+  cabin.box([0, 0.34, -0.74], [1.1, 0.5, 0.06], HUE.yellow).box([0, 0.22, 0.74], [1.1, 0.26, 0.05], HUE.yellow).box([-0.6, 0.62, 0.1], [0.03, 0.05, 0.2], HUE.cream);
+  cabin.block([0, 1.68, -0.02], [1.3, 0.14, 1.66], HUE.yellow, 0.05).cyl([-0.36, 1.88, -0.5], 0.09, 0.14, HUE.orange, undefined, 9, 0.07);
+  cabin.bar([-0.6, 1.3, 0.72], [-0.78, 1.34, 0.8], 0.018, HUE.plum).box([-0.8, 1.3, 0.8], [0.05, 0.3, 0.16], HUE.plum);
+  cabin.block([0, 0.1, -0.2], [0.5, 0.42, 0.5], HUE.plum, 0.05, HUE.teal).block([0, 0.5, -0.46], [0.5, 0.62, 0.13], HUE.teal, 0.05);
+  for (const side of [-1, 1]) {
+    cabin.block([side * 0.38, 0.1, 0.02], [0.18, 0.5, 0.6], frame, 0.03);
+    cabin.bar([side * 0.36, 0.58, 0.22], [side * 0.34, 0.86, 0.3], 0.02, HUE.plum, 5).ball([side * 0.34, 0.87, 0.3], 0.045, HUE.brick);
   }
+  for (const x of [-0.12, 0.12]) cabin.box([x, 0.16, 0.5], [0.1, 0.03, 0.2], HUE.steel, [-0.4, 0, 0]);
+  solid(cabin, cab);
+  const lamps = new Yard();
+  for (const x of [-0.4, 0.4]) lamps.cyl([x, 1.76, 0.83], 0.085, 0.08, 0xffffff, [Math.PI / 2, 0, 0], 9);
+  lampMat.vertexColors = true;
+  cab.add(new THREE.Mesh(lamps.done(), lampMat));
 
-  // Tinted glass panels (front, left, right, back)
-  const frontGlass = new THREE.Mesh(new THREE.PlaneGeometry(1.02, 1.45), glassMat);
-  frontGlass.position.set(0, 0.92, 0.74);
-  cab.add(frontGlass);
-  const leftGlass = new THREE.Mesh(new THREE.PlaneGeometry(1.38, 1.45), glassMat);
-  leftGlass.position.set(-0.56, 0.92, 0);
-  leftGlass.rotation.y = -Math.PI / 2;
-  cab.add(leftGlass);
-  const rightGlass = new THREE.Mesh(new THREE.PlaneGeometry(1.38, 1.45), glassMat);
-  rightGlass.position.set(0.56, 0.92, 0);
-  rightGlass.rotation.y = Math.PI / 2;
-  cab.add(rightGlass);
+  const panes = new Yard();
+  const pane = (a: P3, b: P3, c: P3, d: P3): void => void panes.quad(a, b, c, d, HUE.glass).quad(b, a, d, c, HUE.glass);
+  pane([-0.52, 0.36, 0.73], [0.52, 0.36, 0.73], [0.5, 1.66, 0.62], [-0.5, 1.66, 0.62]);
+  pane([-0.5, 0.6, -0.74], [0.5, 0.6, -0.74], [0.5, 1.66, -0.74], [-0.5, 1.66, -0.74]);
+  for (const x of [-0.56, 0.56]) pane([x, 0.6, -0.7], [x, 0.6, 0.7], [x, 1.66, 0.6], [x, 1.66, -0.7]);
+  const glass = new THREE.Mesh(panes.done(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.12, metalness: 0.05, transparent: true, opacity: 0.26, depthWrite: false }));
+  glass.renderOrder = 2;
+  cab.add(glass);
 
-  // Operator seat & dual joystick levers inside cab
-  const seat = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.56, 0.48), darkSteelMat);
-  seat.position.set(0, 0.44, -0.22);
-  cab.add(seat);
-  const consoleBox = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.42, 0.34), darkSteelMat);
-  consoleBox.position.set(0, 0.34, 0.48);
-  cab.add(consoleBox);
-  for (const jx of [-0.28, 0.28]) {
-    const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.34, 6), darkSteelMat);
-    stick.position.set(jx, 0.68, 0.36);
-    stick.rotation.x = -0.22;
-    cab.add(stick);
-    const knob = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 6), yellowMat);
-    knob.position.set(jx, 0.84, 0.32);
-    cab.add(knob);
-  }
-
-  // Real polished resident character model (AvatarRig) seated in the cab!
+  // Real polished resident character model (AvatarRig) seated in the cab, hands on the joysticks
   const operatorGroup = new THREE.Group();
-  const avatar = buildAvatarRig({ ...(operatorConfig ?? defaultAvatarForSeed("excavator-205")), shirtStyle: "hivis", accessory: "none", hairStyle: "buzz" }, { detail: 0.6 });
-  (avatar.userData.head as THREE.Object3D | undefined)?.add(buildHardHat(0xf2b705));
-  avatar.scale.setScalar(0.82);
-  // Seated position inside cab
-  avatar.position.set(0, 0.12, -0.14);
+  const avatar = buildAvatarRig({ ...(operatorConfig ?? defaultAvatarForSeed("excavator-205")), shirtStyle: "hivis", bottomStyle: "cargo", accessory: "none", hairStyle: "buzz" }, { articulated: true, detail: 0.6 });
+  (avatar.userData.head as THREE.Object3D | undefined)?.add(buildHardHat(HUE.yellow));
+  avatar.scale.setScalar(0.8);
+  avatar.position.set(0, 0.1, -0.16);
+  poseSitting(avatar, { foot: [0.13, 0.1, 0.6], hand: [0.42, 1.0, 0.58], bend: 0.08 });
   operatorGroup.add(avatar);
   cab.add(operatorGroup);
 
@@ -217,90 +177,51 @@ export function buildExcavatorRig(operatorConfig?: AvatarConfig): ExcavatorRig {
   cabEye.position.set(0, 1.32, 0.16);
   cab.add(cabEye);
 
-  // 3. Articulated 3-Part Hydraulic Arm (mounted right-center on turret, facing +Z)
-  const boomMount = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.62, 0.72), yellowDarkMat);
-  boomMount.position.set(0.38, 0.56, 0.86);
-  turret.add(boomMount);
-
+  // 3. Ausleger, Stiel und Löffel
   const boomPivot = new THREE.Group();
   boomPivot.position.set(0.38, 0.68, 0.96);
   turret.add(boomPivot);
-
-  // Main Boom (2 angled sections forming the classic curved excavator boom)
-  const boomLower = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.48, 2.7), yellowMat);
-  boomLower.position.set(0, 0.65, 1.15);
-  boomLower.rotation.x = -0.52;
-  boomLower.castShadow = true;
-  boomPivot.add(boomLower);
-
-  const boomUpper = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.42, 2.3), yellowMat);
-  boomUpper.position.set(0, 1.18, 3.15);
-  boomUpper.rotation.x = 0.24;
-  boomUpper.castShadow = true;
-  boomPivot.add(boomUpper);
-
-  // Hydraulic pistons on boom
-  for (const px of [-0.28, 0.28]) {
-    const cyl = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 1.55, 8), darkSteelMat);
-    cyl.position.set(px, 0.26, 0.85);
-    cyl.rotation.x = Math.PI / 2 - 0.52;
-    boomPivot.add(cyl);
-    const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 1.1, 8), chromeMat);
-    rod.position.set(px, 0.72, 1.65);
-    rod.rotation.x = Math.PI / 2 - 0.52;
-    boomPivot.add(rod);
+  const boom = new Yard();
+  boom.prism([[0.06, -0.24], [2.5, 1.02], [2.2, 1.62], [-0.24, 0.2]], () => 0.2, HUE.yellow).prism([[2.5, 1.02], [4.3, 0.7], [4.26, 1.06], [2.2, 1.62]], () => 0.18, HUE.yellow);
+  for (const side of [-1, 1]) {
+    // Kastenrahmen angedeutet: helle Einlage und Bolzen
+    boom.quad(...((side > 0 ? [[0.206, 0.12, 0.45], [0.206, 0.98, 2.1], [0.206, 1.2, 2.0], [0.206, 0.36, 0.36]].reverse() : [[-0.206, 0.12, 0.45], [-0.206, 0.98, 2.1], [-0.206, 1.2, 2.0], [-0.206, 0.36, 0.36]]) as unknown as [P3, P3, P3, P3]), HUE.cream);
+    boom.bar([side * 0.29, -0.16, 0.3], [side * 0.29, 0.5, 1.35], 0.075, HUE.plum, 8).bar([side * 0.29, 0.48, 1.32], [side * 0.29, 1.04, 2.2], 0.042, HUE.steel, 8);
   }
+  boom.cyl([0, 1.08, 2.24], 0.09, 0.72, HUE.plum, [0, 0, Math.PI / 2], 8).cyl([0, 0.88, 4.18], 0.13, 0.52, HUE.plum, [0, 0, Math.PI / 2], 9);
+  boom.bar([0, 1.74, 2.2], [0, 1.52, 3.2], 0.08, HUE.plum, 8).bar([0, 1.53, 3.15], [0, 1.28, 4.0], 0.045, HUE.steel, 8).box([0, 1.64, 2.24], [0.14, 0.24, 0.2], HUE.ochre);
+  solid(boom, boomPivot);
 
-  // Stick (Dipper arm) attached at end of boom
   const stickPivot = new THREE.Group();
   stickPivot.position.set(0, 0.88, 4.18);
   boomPivot.add(stickPivot);
+  const stick = new Yard();
+  stick.prism([[-0.12, -2.5], [0.12, -2.5], [0.24, -0.1], [0.02, 0.42], [-0.26, 0.42]], () => 0.15, HUE.yellow);
+  stick.bar([0, 0.05, -0.32], [0, -1.15, -0.32], 0.07, HUE.plum, 8).bar([0, -1.1, -0.32], [0, -2.0, -0.26], 0.042, HUE.steel, 8).box([0, 0.0, -0.24], [0.14, 0.16, 0.18], HUE.ochre);
+  for (const side of [-1, 1]) stick.bar([side * 0.18, -2.05, -0.1], [side * 0.18, -2.3, -0.34], 0.035, HUE.plum, 5);
+  stick.cyl([0, -2.42, 0], 0.1, 0.5, HUE.plum, [0, 0, Math.PI / 2], 9);
+  solid(stick, stickPivot);
 
-  const stickBeam = new THREE.Mesh(new THREE.BoxGeometry(0.32, 2.55, 0.36), yellowMat);
-  stickBeam.position.set(0, -1.18, 0);
-  stickBeam.castShadow = true;
-  stickPivot.add(stickBeam);
-
-  const stickCyl = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, 1.35, 8), darkSteelMat);
-  stickCyl.position.set(0, -0.58, -0.28);
-  stickPivot.add(stickCyl);
-  const stickRod = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.95, 8), chromeMat);
-  stickRod.position.set(0, -1.45, -0.28);
-  stickPivot.add(stickRod);
-
-  // Bucket attached at end of stick
   const bucketPivot = new THREE.Group();
   bucketPivot.position.set(0, -2.42, 0);
   stickPivot.add(bucketPivot);
-
-  // Curved steel bucket shell (back + bottom + 2 side cheeks)
-  const bBack = new THREE.Mesh(new THREE.BoxGeometry(1.06, 0.72, 0.1), darkSteelMat);
-  bBack.position.set(0, -0.34, -0.28);
-  bBack.castShadow = true;
-  bucketPivot.add(bBack);
-
-  const bBot = new THREE.Mesh(new THREE.BoxGeometry(1.06, 0.1, 0.82), darkSteelMat);
-  bBot.position.set(0, -0.68, 0.1);
-  bBot.castShadow = true;
-  bucketPivot.add(bBot);
-
-  for (const sx of [-0.51, 0.51]) {
-    const cheek = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.74, 0.78), darkSteelMat);
-    cheek.position.set(sx, -0.36, 0.08);
-    cheek.castShadow = true;
-    bucketPivot.add(cheek);
+  const bucket = new Yard();
+  const curve: [number, number][] = [[0.12, 0.02], [-0.2, -0.02], [-0.38, -0.22], [-0.36, -0.48], [-0.16, -0.68], [0.2, -0.76], [0.56, -0.7]];
+  const lipTop: [number, number] = [0.42, -0.12];
+  for (let i = 0; i < curve.length - 1; i += 1) {
+    const [[z0, y0], [z1, y1]] = [curve[i]!, curve[i + 1]!];
+    bucket.quad([-0.53, y0, z0], [-0.53, y1, z1], [0.53, y1, z1], [0.53, y0, z0], HUE.plumDark).quad([0.53, y0, z0], [0.53, y1, z1], [-0.53, y1, z1], [-0.53, y0, z0], frame);
+    for (const x of [-0.53, 0.53]) bucket.tri([x, lipTop[1], lipTop[0]], [x, y0, z0], [x, y1, z1], frame).tri([x, lipTop[1], lipTop[0]], [x, y1, z1], [x, y0, z0], frame);
   }
-
-  // 4 steel digging teeth
-  for (let i = 0; i < 4; i += 1) {
-    const tooth = new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.28, 4), yellowDarkMat);
-    tooth.rotation.x = Math.PI / 2;
-    tooth.position.set(-0.36 + i * 0.24, -0.66, 0.62);
-    bucketPivot.add(tooth);
-  }
+  for (const x of [-0.53, 0.53]) bucket.bar([x, -0.12, 0.42], [x, -0.7, 0.56], 0.035, HUE.plum);
+  bucket.box([0, -0.71, 0.54], [1.1, 0.06, 0.1], HUE.plum);
+  for (let i = 0; i < 5; i += 1) bucket.geo(new THREE.ConeGeometry(0.07, 0.26, 4), HUE.cream, [-0.44 + i * 0.22, -0.7, 0.68], [Math.PI / 2 + 0.12, 0, 0]);
+  for (const x of [-0.18, 0.18]) bucket.box([x, 0.02, -0.02], [0.07, 0.3, 0.3], HUE.ochre);
+  solid(bucket, bucketPivot);
 
   // Visible dynamic dirt mound inside the bucket!
-  const dirtMound = new THREE.Mesh(new THREE.DodecahedronGeometry(0.48, 1), dirtMat);
+  const mound = new THREE.IcosahedronGeometry(0.48, 1);
+  const dirtMound = new THREE.Mesh(mound, new THREE.MeshStandardMaterial({ color: 0x9a6b42, roughness: 0.96, flatShading: true }));
   dirtMound.position.set(0, -0.36, 0.14);
   dirtMound.scale.set(1.05, 0.01, 0.9);
   dirtMound.visible = false;
@@ -324,16 +245,11 @@ export function buildExcavatorRig(operatorConfig?: AvatarConfig): ExcavatorRig {
       dirtMound.position.y = -0.52 + fill * 0.24;
     }
 
-    // Scroll top track lugs with driving motion
-    for (let i = 0; i < trackLugsL.length; i += 1) {
-      const pL = (((i / trackLugsL.length) + pose.trackPhaseL) % 1 + 1) % 1;
-      trackLugsL[i]!.position.z = -1.42 + pL * 2.84;
-    }
-    for (let i = 0; i < trackLugsR.length; i += 1) {
-      const pR = (((i / trackLugsR.length) + pose.trackPhaseR) % 1 + 1) % 1;
-      trackLugsR[i]!.position.z = -1.42 + pR * 2.84;
-    }
+    rollTrack(tracks[0]!, pose.trackPhaseL);
+    rollTrack(tracks[1]!, pose.trackPhaseR);
   };
+
+  for (const track of tracks) rollTrack(track, 0);
 
   const setFirstPerson = (is1P: boolean) => {
     // Hide the operator avatar head/body right in front of the 1P cab eye so view is unobstructed

@@ -325,10 +325,10 @@ export class CityIncidentLayer {
 
     void loadFleet();
     // Unfallwagen sind die ramponierten Modelle; bis sie geladen sind, gilt die einfache Form.
-    const carA = fleetObject("kombi", colorA) ?? new THREE.Mesh(buildAccidentCarGeometry(colorA), this.mat);
+    const carA = fleetObject("kombi:unfall", colorA) ?? new THREE.Mesh(buildAccidentCarGeometry(colorA), this.mat);
     carA.position.set(-0.75, 0, -1.05);
     carA.rotation.y = 0.34;
-    const carB = fleetObject("pickup", colorB) ?? new THREE.Mesh(buildAccidentCarGeometry(colorB), this.mat);
+    const carB = fleetObject("pickup:unfall", colorB) ?? new THREE.Mesh(buildAccidentCarGeometry(colorB), this.mat);
     carB.position.set(0.75, 0, 1.05);
     carB.rotation.y = Math.PI - 0.42;
     group.add(carA, carB);

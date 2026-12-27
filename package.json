@@ -11,6 +11,7 @@
     "typecheck": "npm run typecheck -w cityline-client && npm run typecheck -w cityline-server",
     "smoke": "tsx scripts/smoke.ts",
     "harbor-tests": "tsx scripts/harbor-tests.ts",
+    "harbor-traffic-tests": "tsx scripts/harbor-traffic-tests.ts",
     "monorail-tests": "tsx scripts/monorail-tests.ts",
     "sim-tests": "tsx scripts/sim-tests.ts",
     "logistics-tests": "tsx scripts/logistics-tests.ts",

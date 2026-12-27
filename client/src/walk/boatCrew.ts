@@ -16,7 +16,7 @@ interface Passenger {
   look: number;
 }
 
-const SEAT_Y = 0.57;
+const SEAT_Y = 0.64;
 
 export class BoatCrew {
   readonly group = new THREE.Group();
@@ -32,7 +32,7 @@ export class BoatCrew {
       const avatar = buildAvatarRig(cfg, { articulated: true, detail: 0.6 });
       avatar.scale.setScalar(0.84);
       // On the sunpad, legs over the stern, looking back
-      avatar.position.set(i === 0 ? -0.5 : 0.5, SEAT_Y, -2.0);
+      avatar.position.set(i === 0 ? -0.5 : 0.5, SEAT_Y, -2.06);
       avatar.rotation.y = Math.PI;
       const mouth = new THREE.Mesh(new THREE.SphereGeometry(0.045, 14, 10), new THREE.MeshStandardMaterial({ color: 0x5b211c, roughness: 0.8 }));
       mouth.position.set(0, -0.078, 0.174);
@@ -75,7 +75,7 @@ export class BoatCrew {
       };
       p.avatar.position.y = SEAT_Y + Math.max(0, pump) * 0.05;
       poseSitting(p.avatar, {
-        foot: [0.13, 0.12 + Math.sin(t * 2.3) * 0.02, 0.27 + Math.sin(t * 1.9) * 0.03],
+        foot: [0.13, -0.13 + Math.sin(t * 2.3) * 0.02, 0.36 + Math.sin(t * 1.9) * 0.03],
         hand: hand(1),
         handLeft: hand(-1),
         bend: 0.12 + p.shock * 0.18 - p.up * 0.12,
