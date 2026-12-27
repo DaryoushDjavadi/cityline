@@ -1,0 +1,72 @@
+/**
+ * Co-op against a running Cloudflare server (npm run cloudflare, or a URL as argument): two players in one room see
+ * each other and the same city, and the city is on the server afterwards.
+ */
+import { strict as assert } from "node:assert";
+import { decodeMessage, encodeMessage } from "../shared/src/wire.ts";
+
+const origin = process.argv[2] ?? "http://127.0.0.1:8790";
+const code = `probe${Math.floor(Math.random() * 1e6)}`;
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+class Player {
+  readonly got: { event: string; payload: any }[] = [];
+  bytes = 0;
+  constructor(readonly name: string, private readonly ws: WebSocket) {
+    ws.addEventListener("message", (event) => {
+      this.bytes += typeof event.data === "string" ? event.data.length : event.data.byteLength;
+      const message = decodeMessage(event.data);
+      if (message) this.got.push(message);
+    });
+  }
+  static async open(name: string): Promise<Player> {
+    const ws = new WebSocket(`${origin.replace(/^http/, "ws")}/ws`);
+    ws.binaryType = "arraybuffer";
+    await new Promise((resolve, reject) => { ws.addEventListener("open", resolve); ws.addEventListener("error", () => reject(new Error("no connection"))); });
+    const player = new Player(name, ws);
+    player.send("join", { room: code, name, clientId: `${name.toLowerCase()}-0123456789`, patches: true });
+    return player;
+  }
+  send(event: string, payload: unknown): void { this.ws.send(encodeMessage(event, payload)); }
+  close(): void { this.ws.close(); }
+  last(event: string): any { return this.got.filter((m) => m.event === event).at(-1)?.payload; }
+}
+
+const round = decodeMessage((encodeMessage("x", { a: new Uint8Array([1, 2]), b: [{ c: new Uint8Array(0) }, new Uint8Array([9])] }) as Uint8Array).buffer as ArrayBuffer)!;
+assert.deepEqual(round, { event: "x", payload: { a: new Uint8Array([1, 2]), b: [{ c: new Uint8Array(0) }, new Uint8Array([9])] } });
+
+const a = await Player.open("Ada");
+const b = await Player.open("Bo");
+await wait(2500);
+assert.ok(a.last("welcome") && b.last("welcome"), "both are welcomed");
+assert.equal(a.last("players").players.length, 2, "both are listed");
+const first = a.got.find((m) => m.event === "state")!.payload;
+assert.ok(first.cells instanceof Uint8Array && first.cells.length > 10_000, "the city arrives in bytes");
+assert.ok(a.got.some((m) => m.event === "state" && m.payload.patch), "then only the changes");
+
+a.send("chat", { text: "Hallo Bo" });
+b.send("snowboard", { x: 5, y: 1, z: 6, yaw: 1, speed: 3, active: true });
+await wait(700);
+assert.ok(JSON.stringify(b.last("chat")).includes("Hallo Bo"), "chat arrives");
+
+// Ada builds a road: Bo gets the same city
+a.send("command", { id: "probe-1", command: { type: "road", cells: Array.from({ length: 6 }, (_, i) => 64 * 128 + 60 + i) } });
+await wait(1500);
+const built = a.last("commandResult");
+assert.ok(built, "the server answers the command");
+assert.ok(built.ok, `road built: ${JSON.stringify(built)}`);
+
+const online = await (await fetch(`${origin}/api/players`)).json() as { name: string }[];
+assert.ok(online.some((p) => p.name === "Ada") && online.some((p) => p.name === "Bo"), "both are online");
+
+const ticks = a.got.filter((m) => m.event === "state").length;
+const bytes = a.bytes;
+await wait(10_000);
+const rate = (a.got.filter((m) => m.event === "state").length - ticks) / 10;
+assert.ok(rate > 1.6 && rate < 3, `two states per second, got ${rate}`);
+console.log(`cloudflare-tests: ok, room ${code}, ${rate} states/s, ${((a.bytes - bytes) / 10240).toFixed(1)} KB/s per player before compression`);
+a.close();
+b.close();
+await wait(500);
+const kept = await (await fetch(`${origin}/api/rooms`)).json() as { code: string; players: number }[];
+assert.ok(kept.some((room) => room.code === code && room.players === 0), "the city stays on the server when all have left");

@@ -7,6 +7,15 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.221.0",
+    at: "27. Dez 2026, 14:15 Uhr",
+    title: "Neues Zuhause",
+    items: [
+      "Cityline kann auf einen neuen Server ohne Datenlimit umziehen. Gemeinsame Städte bleiben dort auch nach einem Update gespeichert.",
+      "Die Städteliste fragt nur noch nach, solange man sie wirklich anschaut. Das spart viel Datenvolumen.",
+    ],
+  },
+  {
     version: "0.220.0",
     at: "27. Dez 2026, 13:45 Uhr",
     title: "Piste, Welle, Jetski",

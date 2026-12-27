@@ -6,7 +6,7 @@ import { REACTIONS, showCoopChip, slotColor } from "../ui/coopFx.ts";
 import { coastPath } from "../ui/coastPath.ts";
 import { playVoyage, setVoyageIsland, showVoyagePath, stopVoyage, voyageIslandPath, voyageIslandShown, voyageActive, voyageArrive, voyageFrame, voyageHolding, voyageNeedsIsland, setVoyageFacts, type VoyageFact } from "../ui/voyage.ts";
 import { initQuestNudge } from "../ui/questNudge.ts";
-import { io, type Socket } from "socket.io-client";
+import { openRoomSocket, type RoomSocket } from "./roomSocket.ts";
 import { apiUrl, isDevServer, socketUrl } from "./serverUrl.ts";
 import { CityRenderer, lampHasPower } from "../render/CityRenderer.ts";
 import { buildLookCity, hourToTick } from "../render/lookCity.ts";
@@ -696,7 +696,7 @@ export class Game {
     },
   });
 
-  private socket: Socket | null = null;
+  private socket: RoomSocket | null = null;
   private mode: "single" | "multi" = "single";
   private playKind: "free" | "level" = "free";
   private levelId = 0;
@@ -1355,10 +1355,13 @@ export class Game {
     });
     this.rememberWorker(false);
     void this.refreshLobby();
-    window.setInterval(() => {
-      if (this.lobbyBusy) return;
+    // Only while someone looks at the list: a forgotten tab must not use up the free hosting
+    const pollLobby = (): void => {
+      if (this.lobbyBusy || document.hidden) return;
       if (!this.playing || !document.getElementById("lobby")?.hidden) void this.refreshLobby();
-    }, 4000);
+    };
+    window.setInterval(pollLobby, isDevServer ? 4000 : 12_000);
+    document.addEventListener("visibilitychange", pollLobby);
     this.publish();
     this.bootLookPreview();
     requestAnimationFrame((time) => this.frame(time));
@@ -4858,7 +4861,7 @@ export class Game {
   private join(room: string, name: string, level?: number): void {
     this.leaveSocket();
     this.joinIntent = { room, name, level };
-    const socket = io(socketUrl(), { reconnection: true, reconnectionDelay: 800, reconnectionAttempts: Infinity });
+    const socket = openRoomSocket(socketUrl());
     this.socket = socket;
     socket.on("connect", () => {
       if (!this.joinIntent) return;
@@ -6881,7 +6884,7 @@ export class Game {
       const [rooms, players, host] = await Promise.all([
         fetch(apiUrl("/api/rooms"), { cache: "no-store" }).then((response) => response.json() as Promise<RoomListEntry[]>),
         fetch(apiUrl("/api/players"), { cache: "no-store" }).then((response) => response.json() as Promise<OnlinePlayerEntry[]>).catch(() => [] as OnlinePlayerEntry[]),
-        fetch(apiUrl("/api/host")).then((response) => response.json() as Promise<{ urls: string[] }>),
+        isDevServer ? fetch(apiUrl("/api/host")).then((response) => response.json() as Promise<{ urls: string[] }>) : { urls: [] as string[] },
       ]);
       remote = rooms;
       online = Array.isArray(players) ? players : [];

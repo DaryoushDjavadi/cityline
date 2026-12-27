@@ -1,0 +1,20 @@
+{
+  // Cloudflare (free plan): game files, co-op server and saved cities in one place. See docs/CLOUDFLARE.md.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "cityline",
+  "main": "server/cf/worker.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "build": { "command": "npm run build:cloudflare" },
+  "alias": { "node:fs": "./server/cf/doFs.ts" },
+  "vars": { "DATA_DIR": "/rooms" },
+  "assets": {
+    "directory": "client/dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/health", "/ws"]
+  },
+  "durable_objects": { "bindings": [{ "name": "WORLD", "class_name": "World" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["World"] }],
+  "observability": { "enabled": true }
+}
