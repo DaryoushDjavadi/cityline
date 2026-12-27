@@ -758,9 +758,7 @@ body[data-voyage="go"] #poster { display: block; z-index: 85; }
 
 
 /* 0.139 · Auftrag antippen: sanftes Leuchten + Schild, bis einmal getippt (Layout bleibt) */
-#quest { position: relative; }
 .quest-nudge { display: none; }
-#quest[data-nudge="on"] .quest-main { animation: quest-glow 1.8s ease-in-out infinite; }
 .quest-nudge[data-on="on"] {
   display: block; position: fixed; left: 8px; top: 0;
   max-width: calc(100vw - 16px); box-sizing: border-box; text-align: center;
@@ -782,7 +780,6 @@ body:has(#notes:not([hidden]), #level-end:not([hidden]), #name-gate:not([hidden]
 }
 @keyframes quest-nudge-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(4px); } }
 @media (prefers-reduced-motion: reduce) {
-  #quest[data-nudge="on"] .quest-main { animation: none; box-shadow: 0 0 0 3px rgba(242, 179, 61, 0.85); }
   .quest-nudge[data-on="on"] { animation: none; }
 }
 
@@ -812,7 +809,7 @@ body:has(#notes:not([hidden]), #level-end:not([hidden]), #name-gate:not([hidden]
 #roster .roster-ping { display: block; width: 100%; min-height: 44px; margin: 6px 0 10px; border-radius: 8px; border: 2px solid #10201b; background: #f2b33d; color: #10201b; font: 400 14px/1 var(--cl-sign, inherit); letter-spacing: 0.03em; cursor: pointer; }
 
 /* 0.140 · Kein Text-Markieren / „Kopieren“-Menü bei langem Druck (iPhone). Eingabefelder bleiben markierbar. */
-html, body, #view, #park-canvas, button, #topbar, #dock, #rail, #inspector, #quest, #sea-panel, #park-view, .sheet {
+html, body, #view, #park-canvas, button, #inspector, #sea-panel, #park-view, .sheet {
   -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
 }
 html, body { touch-action: manipulation; }
@@ -908,12 +905,9 @@ body:has(#lobby:not([hidden]) #lobby-profiles:not([hidden])) #poster { display: 
 /* ==========================================================================
    0.144 · Holz-Icon & durchgängiger Parkschild-UI-Pass (kein Glassmorphism / AI-Slop)
    ========================================================================== */
-.stat[data-stat="wood"] .stat-glyph { color: #d8a65a; }
-.stat[data-stat="steel"] .stat-glyph { color: #a9b8c2; }
 
 /* Glas-Unschärfe überall entfernen (ausgenommen unberührte obere Stadt-HUD-Leiste) */
-#rail, #demand, #brief, #toast, #inspector, #roster, #chat, #life, #zoo-shop,
-#ride-hud, #ride-cam, #hands-up .hu-panel, #lobby-loading:not([hidden]) {
+#demand, #brief, #toast, #inspector, #roster, #chat, #life, #zoo-shop, #ride-hud, #ride-cam, #hands-up .hu-panel, #lobby-loading:not([hidden]) {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
@@ -934,14 +928,14 @@ body:has(#lobby:not([hidden]) #lobby-profiles:not([hidden])) #poster { display: 
   border-color: var(--cl-gold) !important;
 }
 
-.pk-top, #ride-hud, #ride-cam, #hands-up .hu-panel, .quest-main, #build-cursor, .pk-hint {
+.pk-top, #ride-hud, #ride-cam, #hands-up .hu-panel, .pk-hint {
   background: var(--cl-ink) !important;
   border: 2px solid var(--cl-line) !important;
   border-radius: var(--cl-r-lg) !important;
   box-shadow: 0 3px 0 var(--cl-edge), 0 8px 16px rgba(6, 12, 10, 0.34) !important;
 }
 
-#rail, .lobby-block, .profile-create, .city-new {
+.lobby-block, .profile-create, .city-new {
   border-radius: var(--cl-r-lg) !important;
 }
 
@@ -1185,44 +1179,8 @@ body:has(#zoo-shop:not([hidden])) #timebar {
 }
 
 /* Bottom-Dock: ruhige dunkle Emaille-Knöpfe statt gelber Dauer-Wand; nur aktive Auswahl hervorgehoben */
-#dock .hud-btn,
-#dock .menu-toggle {
-  background: var(--cl-ink-3);
-  color: var(--cl-paper);
-  border: 2px solid var(--cl-line);
-  border-radius: var(--cl-r);
-  box-shadow: 0 3px 0 var(--cl-edge), 0 6px 14px rgba(0, 0, 0, 0.28);
-  font-weight: 700;
-}
-#dock .hud-btn:hover, #dock .menu-toggle:hover { background: #29453a; border-color: #466b55; }
-#dock .hud-btn:active, #dock .menu-toggle:active { box-shadow: 0 1px 0 var(--cl-edge); transform: translateY(2px); }
-#dock .hud-btn.active,
-#dock #tool-inspect-hud.active,
-#dock #toggle-pan-hud.active,
-#dock #toggle-overlay-hud[data-overlay]:not([data-overlay="off"]) {
-  background: var(--cl-paper);
-  color: var(--cl-ink);
-  border-color: var(--cl-paper);
-  box-shadow: 0 3px 0 var(--cl-paper-2), 0 6px 14px rgba(0, 0, 0, 0.28);
-}
-#dock #toggle-rail.active,
-#dock #toggle-rail[aria-expanded="true"] {
-  background: var(--cl-gold);
-  color: var(--cl-ink);
-  border-color: var(--cl-gold);
-  box-shadow: 0 3px 0 var(--cl-gold-deep), 0 6px 14px rgba(0, 0, 0, 0.28);
-}
-#dock .dock-look { border-left: 2px solid rgba(243, 233, 210, 0.18); }
 
 /* Status-Leiste am unteren Rand: knackige Emaille-Plakette statt runder Pille */
-#status {
-  background: var(--cl-ink);
-  color: var(--cl-paper);
-  border: 2px solid var(--cl-line);
-  border-radius: var(--cl-r);
-  box-shadow: 0 3px 0 var(--cl-edge);
-  font-weight: 600;
-}
 
 /* Quest-Hinweis (Erst-Tipp): Emaille-Creme-Schild mit signalrotem Bestätigen-Knopf */
 .quest-hint {
@@ -1244,66 +1202,6 @@ body:has(#zoo-shop:not([hidden])) #timebar {
 #quest-hint-ok:hover { background: #ee5238; }
 
 /* Stadt-Baumenü (#rail): Parkschild-Kategorien & Werkzeug-Karten */
-#rail {
-  background: var(--cl-tex), var(--cl-ink);
-  border: 2px solid var(--cl-line);
-  border-radius: var(--cl-r-lg);
-  box-shadow: inset 0 0 0 1px rgba(243, 233, 210, 0.07), 0 4px 0 var(--cl-edge), 0 14px 28px rgba(0, 0, 0, 0.36);
-}
-#rail .build-tab {
-  background: var(--cl-ink-3);
-  color: var(--cl-paper);
-  border: 2px solid var(--cl-line);
-  border-radius: var(--cl-r);
-  box-shadow: 0 2px 0 var(--cl-edge);
-}
-#rail .build-tab:hover { background: #29453a; border-color: #466b55; }
-#rail .build-tab.active {
-  background: var(--cl-paper);
-  color: var(--cl-ink);
-  border-color: var(--cl-paper);
-  box-shadow: 0 2px 0 var(--cl-paper-2);
-}
-#rail .build-item {
-  background: var(--cl-ink-2);
-  color: var(--cl-paper);
-  border: 2px solid var(--cl-line);
-  border-radius: var(--cl-r);
-  box-shadow: 0 2px 0 var(--cl-edge);
-}
-#rail .build-item:hover { background: var(--cl-ink-3); border-color: #4b705a; }
-#rail .build-item.active {
-  background: var(--cl-paper);
-  color: var(--cl-ink);
-  border-color: var(--cl-gold);
-  box-shadow: 0 2px 0 var(--cl-gold-deep);
-}
-#rail .build-item .build-item-icon {
-  background: var(--cl-ink);
-  border-radius: 5px;
-  border: 1px solid rgba(243, 233, 210, 0.12);
-}
-#rail .build-item.active .build-item-icon { background: var(--cl-ink-2); color: var(--cl-paper); }
-#rail .build-item .build-item-cost { color: var(--cl-gold); font-weight: 700; }
-#rail .build-item.active .build-item-cost { color: var(--cl-red-deep); }
-#rail .build-detail {
-  background: var(--cl-edge);
-  border: 1px solid var(--cl-line);
-  border-radius: var(--cl-r);
-  color: var(--cl-paper-2);
-}
-#rail .quick-tool {
-  background: var(--cl-ink-3);
-  color: var(--cl-paper);
-  border: 2px solid var(--cl-line);
-  border-radius: var(--cl-r);
-  box-shadow: 0 2px 0 var(--cl-edge);
-}
-#rail .quick-tool.active {
-  background: var(--cl-paper);
-  color: var(--cl-ink);
-  border-color: var(--cl-paper);
-}
 
 /* ---------- 5. Stadt-Dialoge & Fenster (#life, #inspector, #demand, #orders, #brief, #roster, #chat, #notes) ---------- */
 /* Einheitliche Schließen-Knöpfe */
@@ -1534,12 +1432,9 @@ body:has(#zoo-shop:not([hidden])) #timebar {
     min-height: 36px;
     padding: 0 10px;
   }
-  #dock .dock-controls { gap: 5px; }
 }
 
 /* Feinschliff 0.145: #status ohne Doppelrahmen, Schließen-× mittig */
-footer:has(#status) { background: none !important; border: 0 !important; box-shadow: none !important; padding: 0 !important; }
-#status { padding: 7px 14px; }
 #life-close, #insp-close, #demand-close, #orders-close, #brief-close, #roster-close, #chat-close, #notes-close, #lobby-close {
   display: grid;
   place-items: center;
@@ -1559,9 +1454,6 @@ footer:has(#status) { background: none !important; border: 0 !important; box-sha
 .stf-hire-btn span .ic-line { width: 18px; height: 18px; }
 
 /* 2. Bau-Drawer aufräumen & Overflow auf 375px fixen */
-@media (max-width: 1100px) {
-  #rail .build-detail { display: none; }
-}
 #park-view .pk-info { display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; }
 #park-view .pk-info-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #park-view .pk-info .pk-act { flex: 0 0 auto; }
@@ -1571,37 +1463,7 @@ footer:has(#status) { background: none !important; border: 0 !important; box-sha
 .pk-bp .bp-num b i { font-style: normal; opacity: 0.78; margin-right: 2px; font-weight: 700; }
 
 /* 3. Eindeutige Aktiv-/Toggle-Farblogik im Bottom-Dock (nie 3 hell gefüllte Knöpfe zugleich) */
-#dock .hud-btn.active,
-#dock #tool-inspect-hud.active,
-#dock #toggle-pan-hud.active,
-#dock #toggle-overlay-hud[data-overlay]:not([data-overlay="off"]) {
-  position: relative;
-  background: var(--cl-ink-2);
-  color: var(--cl-paper);
-  border-color: var(--cl-paper);
-  box-shadow: 0 3px 0 var(--cl-edge), 0 6px 14px rgba(0, 0, 0, 0.28);
-}
-#dock .hud-btn.active::after,
-#dock #tool-inspect-hud.active::after,
-#dock #toggle-pan-hud.active::after,
-#dock #toggle-overlay-hud[data-overlay]:not([data-overlay="off"])::after {
-  content: "";
-  position: absolute;
-  top: 4px;
-  right: 4px;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--cl-gold);
-}
 /* Genau ein aktives Haupt-Werkzeug/Drawer-Toggle in kräftigem Gold */
-#dock #toggle-rail.active,
-#dock #toggle-rail[aria-expanded="true"] {
-  background: var(--cl-gold);
-  color: var(--cl-ink);
-  border-color: var(--cl-gold);
-  box-shadow: 0 3px 0 var(--cl-gold-deep), 0 6px 14px rgba(0, 0, 0, 0.28);
-}
 
 /* 4. Personal-Modal: Reserve-Badge oben rechts + vollbreite Ranger-Fußzeile */
 .stf-empty { margin: 2px 2px 6px; font-size: 12.5px; color: var(--cl-paper-2); }
@@ -5771,12 +5633,6 @@ body[data-mine="on"] :is(#life, #orders, #dock, #rail, #toggle-rail, #zoom-rail,
 
 /* ========== 0.201.0: Long-Press Overlay Picker, Vehicle-HUD-Cleanliness & Coaster Custom Badge ========== */
 
-#dock .dock-look {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
 .overlay-hud-wrap {
   position: relative;
   display: inline-flex;
@@ -6686,15 +6542,11 @@ body[data-mine="on"] #family-dir { display: none !important; }
 .pb-joy-rt { right: 8px; }
 
 /* Handy: Statuszeile über den unteren Werkzeugknöpfen statt dahinter. */
-@media (max-width: 700px) {
-  body:not([data-menu="open"]) footer { bottom: calc(env(safe-area-inset-bottom, 0px) + 136px) !important; }
-}
 /* Zu Fuß: „Bagger rufen“ und der Tempo-Knopf untereinander statt aufeinander. */
 body[data-walk="on"] .walk-excavator-btn { top: calc(max(12px, env(safe-area-inset-top)) + 108px); }
 body[data-walk="on"]:has(.walk-excavator-btn) #timebar { top: calc(max(12px, env(safe-area-inset-top)) + 162px); }
 
 /* ---------- 0.213: Einstellungen – Schnellzugriff & Bug-Melder ---------- */
-#demand #dem-note { text-transform: none; letter-spacing: 0; }
 #demand .settings-quick { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 12px; pointer-events: auto; }
 #demand .settings-quick .hud-btn { display: inline-flex; flex-direction: row; align-items: center; justify-content: center; gap: 8px; width: 100%; min-width: 0; height: 44px; min-height: 44px; padding: 0 8px; }
 #demand .settings-quick .hud-text { display: inline; font-size: 13px; }

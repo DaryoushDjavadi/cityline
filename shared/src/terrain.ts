@@ -835,7 +835,8 @@ function smoothstep(edge0: number, edge1: number, x: number): number {
   return t * t * (3 - 2 * t);
 }
 
-export function cellHeight(city: CityState, x: number, y: number): number {
+/** `pad`: treat this cell as if a building already stood on it. */
+export function cellHeight(city: CityState, x: number, y: number, pad = -1): number {
   if (!inBounds(city, x, y)) return 0;
   const index = cellIndex(city, x, y);
   const raw = rawHill(city, x, y);
@@ -844,8 +845,8 @@ export function cellHeight(city: CityState, x: number, y: number): number {
   if (hasRelief(city.gen)) {
     // Houses and roads stand on the slope as it is, each on a level pad: villages and hairpin roads up the mountain
     height = Math.max(0.16, raw);
-  } else if (cellFlattened(city, index)) {
-    const manualFlat = ((city.sculpt[index] ?? 0) & SCULPT_FLAT) !== 0;
+  } else if (index === pad || cellFlattened(city, index)) {
+    const manualFlat = index !== pad && ((city.sculpt[index] ?? 0) & SCULPT_FLAT) !== 0;
     if (manualFlat && (city.roads[index] & ROAD_FLAG) === 0 && city.levels[index] === 0 && city.services[index] === ServiceKind.None) {
       height = 0.16 * 0.88 + raw * 0.12;
     } else {
@@ -925,7 +926,7 @@ export function vertexHeight(city: CityState, vx: number, vy: number): number {
   return cornerHeight(city, vx, vy);
 }
 
-function cornerHeight(city: CityState, vx: number, vy: number): number {
+function cornerHeight(city: CityState, vx: number, vy: number, pad = -1): number {
   let sum = 0;
   let count = 0;
   let flatSum = 0;
@@ -935,16 +936,23 @@ function cornerHeight(city: CityState, vx: number, vy: number): number {
     const y = vy + dy;
     if (!inBounds(city, x, y)) continue;
     const index = cellIndex(city, x, y);
-    const height = cellHeight(city, x, y);
+    const height = cellHeight(city, x, y, pad);
     sum += height;
     count += 1;
-    if (cellFlattened(city, index)) {
+    if (index === pad || cellFlattened(city, index)) {
       flatSum += height;
       flatCount += 1;
     }
   }
   if (flatCount > 0) return flatSum / flatCount;
   return count > 0 ? sum / count : 0;
+}
+
+/** Ground height a building gets on this cell once its level pad is cut into the slope. Previews use it. */
+export function padHeight(city: CityState, index: number): number {
+  const x = index % city.width;
+  const y = Math.floor(index / city.width);
+  return (cornerHeight(city, x, y, index) + cornerHeight(city, x + 1, y, index) + cornerHeight(city, x, y + 1, index) + cornerHeight(city, x + 1, y + 1, index)) / 4;
 }
 
 export function occupancyStamp(city: CityState): number {

@@ -44,7 +44,11 @@ Eine Farbfamilie für alles. Neue Farben kommen aus `STYLE` und `WALL_PAINTS` in
 
 ## 6. Schrift und Oberfläche
 - Schilder und Überschriften in „CL Sign“ (Bungee), Text in „CL Text“.
-- Tafeln dunkelgrün mit cremefarbener Schrift, Rot nur für die eine Hauptaktion, Gold zum Hervorheben.
+- Karten und Tafeln creme mit dunkler Schrift, Leisten in Pflaume, Rot nur für die eine Hauptaktion, Gelb zum Hervorheben. Die Werte stehen als `--ls-…` in `client/src/leisten.css`.
+- Oben bleibt die Sicht frei: nur Geld, Einwohner und Uhr stehen immer da. Alles andere kommt als Fähnchen, wenn es Aufmerksamkeit braucht, oder auf Tippen.
+- Unten sind Gebäude Bausatz-Karten mit Bild, Name und Preis. Gesperrtes zeigt ein Schloss mit dem nötigen Rang.
+- Die Kartenbilder stammen aus den Spielmodellen. Nach Änderungen an Modellen neu erzeugen: `npx tsx scripts/karten-bilder.mts`.
+- Beim Bauen gilt: Vorschau = Ergebnis (gleiche Höhe, Richtung und Neigung).
 - Auf dem Handy: Finger-Ziele ab 44 px, Hauptknopf immer sichtbar, kein seitliches Scrollen.
 - Die Wasserröhre heißt „Tube“, hinter dem Boot heißt es „Wakeboarden“.
 

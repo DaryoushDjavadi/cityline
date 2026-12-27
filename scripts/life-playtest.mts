@@ -74,6 +74,7 @@ async function desktop(): Promise<void> {
 
   // Audio: the engine chunk is only fetched after the first gesture.
   check(!engineBeforeGesture, "Audio-Engine-Chunk erst nach Nutzergeste geladen");
+  await page.locator("#top-menu").click();
   await page.locator("#open-city").click();
   await page.locator("#life-close").click();
   await page.waitForTimeout(800);
@@ -136,6 +137,7 @@ async function desktop(): Promise<void> {
   await page.waitForTimeout(400);
   check(await page.locator("#feed-ticker").isVisible(), "Bürger-Feed-Ticker sichtbar");
   await page.waitForTimeout(5600);
+  await page.locator("#top-menu").click();
   await page.locator("#open-city").click();
   await page.waitForTimeout(500);
   check(await page.locator("#life").isVisible(), "Stadt-Panel öffnet");
@@ -197,6 +199,7 @@ async function mobile(): Promise<void> {
   await page.locator('#event-card [data-option="0"]').tap();
   await page.waitForTimeout(600);
   await e2e(page, "chatter", 4);
+  await page.locator("#top-menu").tap();
   await page.locator("#open-city").tap();
   await page.waitForTimeout(600);
   check(await page.locator("#life").isVisible(), "Mobil: Stadt-Panel öffnet");

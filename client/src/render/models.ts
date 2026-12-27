@@ -2370,6 +2370,8 @@ function snowCannonParts(): Part[] {
   return [
     // Heavy sled base & tripod legs
     box(0, 0.14, 0, 2.8, 0.22, 2.8, dark),
+    // Packed snow under the sled, deep enough for the downhill side of a slope
+    box(0, -0.75, 0, 3.6, 1.56, 3.6, 0xeef3f7),
     box(-1.1, 0.24, 0, 0.26, 0.16, 3.1, steel),
     box(1.1, 0.24, 0, 0.26, 0.16, 3.1, steel),
     { shape: "cyl", x: 0, y: 0.95, z: 0, sx: 0.56, sy: 1.5, sz: 0.56, color: green },

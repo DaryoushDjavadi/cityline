@@ -576,6 +576,26 @@ export function computeSkiRunRoute(city: CityState, anchorCell: number, directAn
   return { liftCell, valley, summit, upYaw, downYaw, length, poles };
 }
 
+/** Slope of a cell as a plane: height at its middle and rise per world unit towards +x and +z. */
+export function cellSlope(city: CityState, cell: number): { y: number; gx: number; gz: number } {
+  const at = cellCoords(city, cell);
+  const { x, z } = cellToWorld(city, at.x, at.y);
+  const half = CELL_SIZE / 2;
+  const nw = sampleLiveTerrainHeight(city, x - half, z - half);
+  const ne = sampleLiveTerrainHeight(city, x + half, z - half);
+  const sw = sampleLiveTerrainHeight(city, x - half, z + half);
+  const se = sampleLiveTerrainHeight(city, x + half, z + half);
+  // On a knoll the middle is higher than the corners: nothing may sink into the hill
+  return { y: Math.max((nw + ne + sw + se) / 4, sampleLiveTerrainHeight(city, x, z)), gx: (ne + se - nw - sw) / (2 * CELL_SIZE), gz: (sw + se - nw - ne) / (2 * CELL_SIZE) };
+}
+
+/** Rotation (0–3) that faces down the slope, so jumps and rails lie in the direction people ride. */
+export function downhillRot(city: CityState, cell: number): number {
+  const { gx, gz } = cellSlope(city, cell);
+  if (Math.abs(gx) < 0.02 && Math.abs(gz) < 0.02) return 0;
+  return Math.abs(gx) > Math.abs(gz) ? (gx < 0 ? 1 : 3) : gz < 0 ? 0 : 2;
+}
+
 export interface FunparkObstacle {
   cell: number;
   kind: ServiceId;
@@ -583,6 +603,9 @@ export interface FunparkObstacle {
   y: number;
   z: number;
   yaw: number;
+  /** Rise per world unit towards +x and +z: obstacles lie on the slope. */
+  gx: number;
+  gz: number;
 }
 
 /** Collect all placed Funpark obstacles (Kicker, Rail, Funbox, Pipe) with live terrain heights. */
@@ -593,10 +616,10 @@ export function collectFunparkObstacles(city: CityState): FunparkObstacle[] {
     if (!isFunparkService(kind)) continue;
     const { x: gx, y: gy } = cellCoords(city, i);
     const spot = cellToWorld(city, gx, gy);
-    const y = sampleLiveTerrainHeight(city, spot.x, spot.z);
+    const { y, gx: slopeX, gz: slopeZ } = cellSlope(city, i);
     const rot = cityBuildingRot(city, i);
     const yaw = rot !== null ? cityRotYaw(rot) : 0;
-    out.push({ cell: i, kind, x: spot.x, y, z: spot.z, yaw });
+    out.push({ cell: i, kind, x: spot.x, y, z: spot.z, yaw, gx: slopeX, gz: slopeZ });
   }
   return out;
 }

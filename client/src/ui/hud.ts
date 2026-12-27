@@ -29,6 +29,7 @@ import {
 import { playSfx } from "../audio/sfx.ts";
 import { mountIslandMaker } from "./islandMaker.ts";
 import { mountBuildMenu } from "./buildMenu.ts";
+import { cityFlags, mountWerte } from "./werte.ts";
 import { cargoIcon, upgradeIcon } from "./icons.ts";
 import type { PatchNote } from "./changelog.ts";
 import { mountTestChecklist } from "./testChecklist.ts";
@@ -451,7 +452,6 @@ export interface Hud {
   setOrbitMode: (on: boolean) => void;
   setMenuOpen: (open: boolean) => void;
   setDemandOpen: (open: boolean) => void;
-  setStatsOpen: (open: boolean) => void;
   setPeerCursors: (cursors: { id: string; name: string; doing?: string; x: number; y: number }[]) => void;
   /** Compact coop strip: what partners are doing (Autoscooter-Menü, …). */
   setPeerDoing: (lines: { name: string; doing: string }[]) => void;
@@ -487,14 +487,13 @@ export interface Hud {
 }
 
 export function createHud(events: HudControls): Hud {
-  const buildMenu = mountBuildMenu(required("#build-tabs"), required("#build-grids"), required("#build-detail"));
-  const toolButtons = [...document.querySelectorAll<HTMLButtonElement>("#rail button[data-tool], #tool-inspect-hud")];
+  const buildMenu = mountBuildMenu(required("#build-tabs"), required("#build-grids"));
+  const toolButtons = [...document.querySelectorAll<HTMLButtonElement>("#dock button[data-tool]")];
   const togglePan = requiredButton("#toggle-pan");
   const togglePanHud = requiredButton("#toggle-pan-hud");
   const toggleOrbit = requiredButton("#toggle-orbit");
   const toggleOverlayHud = requiredButton("#toggle-overlay-hud");
   const overlayHudLabel = required("#overlay-hud-label");
-  const inspectHud = requiredButton("#tool-inspect-hud");
   const buildCursorHint = required("#build-cursor-hint");
   const toggleDemand = requiredButton("#toggle-demand");
   const peerCursors = required("#peer-cursors");
@@ -508,6 +507,8 @@ export function createHud(events: HudControls): Hud {
   const weatherLabel = required("#weather-label");
   const vibeLabel = required("#vibe-label");
   const pop = required("#pop");
+  const popFull = required("#pop-full");
+  const fundsFull = required("#funds-full");
   const jobs = required("#jobs");
   const power = required("#power");
   const water = required("#water");
@@ -549,6 +550,8 @@ export function createHud(events: HudControls): Hud {
   const note = required("#insp-note");
   const toggleRail = requiredButton("#toggle-rail");
   const toggleLabel = required("#toggle-label");
+  const toolKarte = requiredButton("#tool-karte");
+  const toolKarteBild = required<HTMLImageElement>("#tool-karte img");
   const notes = required("#notes");
   const notesCurrent = required("#notes-current");
   const notesList = required("#notes-list");
@@ -660,27 +663,32 @@ export function createHud(events: HudControls): Hud {
   requiredButton("#open-notes").addEventListener("click", () => paintNotes(notes.hidden));
   requiredButton("#notes-close").addEventListener("click", () => paintNotes(false));
   let menuOpen = !isCompactHud();
+  let activeTool: ToolId = "inspect";
   let demandOpen = false;
   const paintMenu = () => {
     document.body.dataset.menu = menuOpen ? "open" : "closed";
-    toggleLabel.textContent = isCompactHud() ? "Bauen" : menuOpen ? "Menü zuklappen" : "Menü aufklappen";
-    toggleRail.classList.toggle("active", menuOpen);
+    // With a tool in hand the big button puts it away, otherwise it folds the cards in and out
+    const building = activeTool !== "inspect";
+    document.body.dataset.building = building ? "on" : "off";
+    toggleLabel.textContent = building ? "Fertig" : menuOpen ? "Zuklappen" : "Bauen";
     toggleRail.setAttribute("aria-expanded", String(menuOpen));
     toggleRail.setAttribute("aria-pressed", String(menuOpen));
-    toggleRail.setAttribute("aria-label", menuOpen ? "Baumenü zuklappen" : "Baumenü aufklappen");
-    toggleRail.title = menuOpen ? "Baumenü zuklappen" : "Baumenü aufklappen";
+    const label = building ? "Bauen beenden (Esc)" : menuOpen ? "Baumenü zuklappen" : "Baumenü aufklappen";
+    toggleRail.setAttribute("aria-label", label);
+    toggleRail.title = label;
   };
   const paintDemandOpen = () => {
     document.body.dataset.demand = demandOpen ? "open" : "closed";
     toggleDemand.setAttribute("aria-expanded", String(demandOpen));
     toggleDemand.classList.toggle("active", demandOpen);
   };
-  const paintStatsOpen = () => {
-    document.body.dataset.stats = "open";
-  };
   toggleRail.addEventListener("click", (event) => {
     event.preventDefault();
     event.stopPropagation();
+    if (activeTool !== "inspect") {
+      events.onTool("inspect");
+      return;
+    }
     menuOpen = !menuOpen;
     paintMenu();
     if (menuOpen && isCompactHud()) hideQuestHint(false);
@@ -695,7 +703,7 @@ export function createHud(events: HudControls): Hud {
     demandOpen = false;
     paintDemandOpen();
   });
-  wireStatTips();
+  const werte = mountWerte();
   onCompactHudChange((compact) => {
     if (compact) {
       menuOpen = false;
@@ -706,11 +714,9 @@ export function createHud(events: HudControls): Hud {
     }
     paintMenu();
     paintDemandOpen();
-    paintStatsOpen();
   });
   paintMenu();
   paintDemandOpen();
-  paintStatsOpen();
 
   toolButtons.forEach((button) => {
     button.addEventListener("click", () => {
@@ -727,6 +733,12 @@ export function createHud(events: HudControls): Hud {
       menuOpen = false;
       paintMenu();
     }
+  });
+  toolKarte.addEventListener("click", (event) => {
+    event.stopPropagation();
+    menuOpen = !menuOpen;
+    paintMenu();
+    if (menuOpen) events.onCompactPanel("menu");
   });
   togglePanHud.addEventListener("click", () => events.onTogglePan());
   toggleOrbit.addEventListener("click", () => {
@@ -1207,23 +1219,28 @@ export function createHud(events: HudControls): Hud {
       toolButtons.forEach((button) => {
         const on = button.dataset.tool === tool;
         button.classList.toggle("active", on);
-        if (button === inspectHud) button.setAttribute("aria-pressed", String(on));
       });
       buildMenu.showTool(tool);
+      if (tool !== activeTool && tool !== "inspect") toolKarteBild.src = `/karten/${tool}.webp`;
+      activeTool = tool;
+      paintMenu();
     },
     setStats(meta, progress) {
       const climate = climateAt(meta.tick);
       clock.textContent = climate.clock;
+      werte.setClock(climate.clock, climate.weatherLabel);
       weather.dataset.weather = climate.weather;
       weather.title = climate.weatherLabel;
       weatherLabel.textContent = climate.weatherLabel;
       vibeLabel.textContent = climate.vibeLabel;
       vibeLabel.dataset.rush = climate.rushHour ? "on" : "off";
       funds.textContent = `${compactMoney(meta.stats.funds)} €`;
+      fundsFull.textContent = `${money.format(Math.round(meta.stats.funds))} €`;
+      popFull.textContent = money.format(meta.stats.population);
       const flow = required<HTMLElement>("#cashflow");
       const net = meta.ledger.income - meta.ledger.upkeep;
-      flow.textContent = `${net >= 0 ? "+" : "−"}${compactMoney(Math.abs(net))} / 2 s`;
-      flow.style.color = net >= 0 ? "#9dca86" : "#e07a6a";
+      flow.textContent = `${net >= 0 ? "+" : "−"}${compactMoney(Math.abs(net) / 2)} pro Sekunde`;
+      flow.dataset.tone = net >= 0 ? "good" : "bad";
       pop.textContent = compactMoney(meta.stats.population);
       jobs.textContent = compactMoney(meta.stats.jobs);
       power.textContent = `${meta.stats.powerUsed}/${meta.stats.powerCapacity}`;
@@ -1237,14 +1254,17 @@ export function createHud(events: HudControls): Hud {
       food.textContent = compactMoney(meta.stats.foodStock);
       foodStock.textContent = `Bedarf ${compactMoney(meta.stats.foodUsed)} · Erzeugung ${compactMoney(meta.stats.foodCapacity)}`;
       const hungry = meta.stats.foodUsed > 0 && meta.stats.foodUsed > meta.stats.foodCapacity + meta.stats.foodStock;
-      foodStock.style.color = hungry ? "#e07a6a" : "#9dca86";
+      foodStock.dataset.tone = hungry ? "bad" : "good";
       wood.textContent = compactMoney(meta.stats.woodStock ?? meta.wood ?? 0);
       woodStock.textContent = `Abbau +${compactMoney(meta.stats.woodCapacity ?? 0)}`;
-      woodStock.style.color = (meta.stats.woodStock ?? meta.wood ?? 0) <= 6 ? "#e07a6a" : "#9dca86";
+      woodStock.dataset.tone = (meta.stats.woodStock ?? meta.wood ?? 0) <= 6 ? "bad" : "good";
       steel.textContent = compactMoney(meta.stats.steelStock ?? meta.steel ?? 0);
       steelStock.textContent = `Erz ${compactMoney(meta.stats.oreStock ?? meta.ore ?? 0)} · Abbau ${compactMoney(meta.stats.oreCapacity ?? 0)}`;
-      steelStock.style.color = (meta.stats.steelStock ?? 0) <= 0 && (meta.stats.oreCapacity ?? 0) <= 0 ? "#cbbfa6" : "#9dca86";
+      steelStock.dataset.tone = (meta.stats.steelStock ?? 0) <= 0 && (meta.stats.oreCapacity ?? 0) <= 0 ? "" : "good";
       traffic.textContent = `${meta.stats.traffic}`;
+      werte.setSupply("power", meta.stats.powerUsed, meta.stats.powerCapacity);
+      werte.setSupply("water", meta.stats.waterUsed, meta.stats.waterCapacity);
+      werte.setFlags(cityFlags(meta, hungry));
       paintDemand("r", meta.demand.residential);
       paintDemand("c", meta.demand.commercial);
       paintDemand("i", meta.demand.industrial);
@@ -1658,9 +1678,6 @@ export function createHud(events: HudControls): Hud {
       demandOpen = open;
       paintDemandOpen();
     },
-    setStatsOpen(_open) {
-      paintStatsOpen();
-    },
     setChatMessages(messages, selfId) {
       const slack = 48;
       const stick = chatLog.scrollHeight - chatLog.scrollTop - chatLog.clientHeight <= slack;
@@ -1706,7 +1723,7 @@ export function createHud(events: HudControls): Hud {
         logistics: "Logistik",
         contour: "Höhen",
       } as const;
-      overlayHudLabel.textContent = labels[mode];
+      overlayHudLabel.textContent = mode === "off" ? "Ansicht" : labels[mode];
       toggleOverlayHud.setAttribute("aria-label", `Ansicht: ${labels[mode]}`);
       toggleOverlayHud.title = "Tippen: Ansicht wechseln · Gedrückt halten: alle Ansichten";
       if (overlayPicker) {
@@ -2606,127 +2623,6 @@ function trackRow(track: InspectTrack, onTrack: (role: "janitor" | "artist" | "m
   return row;
 }
 
-const STAT_TIPS: Record<string, { title: string; text: string }> = {
-  time: {
-    title: "Zeit & Stadtpuls",
-    text: "Die Uhr zeigt den Tag-Nacht-Zyklus. Wetter und Puls (Rushhour, Nacht) steuern, wie voll die Straßen sind und wie hell die Stadt wirkt.",
-  },
-  funds: {
-    title: "Kasse",
-    text: "Dein Geld zum Bauen und Handeln. Die kleine Zahl darunter ist der aktuelle Saldo aus Steuern und laufenden Kosten.",
-  },
-  pop: {
-    title: "Einwohner",
-    text: "Menschen in bebauten Wohnungen. Mehr Wohnraum und gute Versorgung lassen die Stadt wachsen.",
-  },
-  jobs: {
-    title: "Jobs",
-    text: "Arbeitsplätze in Gewerbe, Industrie und Betrieben. Ohne Jobs bleiben Erwachsene arbeitslos und verdienen weniger.",
-  },
-  power: {
-    title: "Strom",
-    text: "Verbrauch / Kapazität. Kraftwerke speisen Leitungen; ohne Strom bleiben Gebäude unversorgt und entwickeln sich nicht.",
-  },
-  water: {
-    title: "Wasser",
-    text: "Verbrauch / Kapazität. Wasserwerke speisen Rohre; ohne Wasser stockt Wachstum und Versorgung.",
-  },
-  food: {
-    title: "Nahrung",
-    text: "Vorrat in der Stadt. Darunter siehst du Bedarf und Erzeugung (Höfe). Reicht die Versorgung nicht, hungert die Stadt.",
-  },
-  wood: {
-    title: "Holz",
-    text: "Bauholz aus Holzfällerhütten und Sägewerken. Häuser und viele Gebäude brauchen Holz zum Bauen. Holzfällerhütten selbst kosten kein Holz.",
-  },
-  steel: {
-    title: "Stahl",
-    text: "Stahl aus dem Bergwerk: Arbeiter fördern Erz, der Schmelzofen macht Stahl. Den brauchst du für Achterbahn-Schienen und Stationen.",
-  },
-  traffic: {
-    title: "Verkehr",
-    text: "Auslastung der Straßen. Hohe Werte bedeuten Stau — mehr Straßen und kürzere Wege entlasten.",
-  },
-};
-
-function wireStatTips(): { hide: (clearPin?: boolean) => void } {
-  const tip = required("#stat-tip");
-  const tipTitle = required("#stat-tip-title");
-  const tipText = required("#stat-tip-text");
-  const stats = required("#city-stats");
-  let pinned: HTMLElement | null = null;
-  let hoverTimer = 0;
-
-  const place = (node: HTMLElement) => {
-    const box = node.getBoundingClientRect();
-    const tipBox = tip.getBoundingClientRect();
-    const width = tipBox.width || 240;
-    const left = Math.max(8, Math.min(window.innerWidth - width - 8, box.left + box.width / 2 - width / 2));
-    const top = Math.min(window.innerHeight - 12, box.bottom + 8);
-    tip.style.left = `${left}px`;
-    tip.style.top = `${top}px`;
-  };
-
-  const show = (node: HTMLElement) => {
-    const key = node.dataset.stat ?? "";
-    const entry = STAT_TIPS[key];
-    if (!entry) return;
-    tipTitle.textContent = entry.title;
-    tipText.textContent = entry.text;
-    tip.hidden = false;
-    for (const stat of stats.querySelectorAll<HTMLElement>(".stat")) {
-      stat.dataset.open = stat === node ? "on" : "";
-    }
-    requestAnimationFrame(() => place(node));
-  };
-
-  const hide = (clearPin = false) => {
-    if (clearPin) pinned = null;
-    if (pinned) return;
-    tip.hidden = true;
-    for (const stat of stats.querySelectorAll<HTMLElement>(".stat")) delete stat.dataset.open;
-  };
-
-  for (const node of stats.querySelectorAll<HTMLElement>(".stat")) {
-    node.addEventListener("mouseenter", () => {
-      window.clearTimeout(hoverTimer);
-      if (pinned && pinned !== node) return;
-      show(node);
-    });
-    node.addEventListener("mouseleave", () => {
-      window.clearTimeout(hoverTimer);
-      hoverTimer = window.setTimeout(() => hide(false), 120);
-    });
-    node.addEventListener("focus", () => show(node));
-    node.addEventListener("blur", () => hide(false));
-    node.addEventListener("click", (event) => {
-      event.preventDefault();
-      if (pinned === node) {
-        pinned = null;
-        hide(true);
-        return;
-      }
-      pinned = node;
-      show(node);
-    });
-    node.addEventListener("keydown", (event) => {
-      if (event.key !== "Enter" && event.key !== " ") return;
-      event.preventDefault();
-      node.click();
-    });
-  }
-
-  document.addEventListener("pointerdown", (event) => {
-    const target = event.target;
-    if (!(target instanceof Node)) return;
-    if (stats.contains(target) || tip.contains(target)) return;
-    hide(true);
-  });
-
-  tip.style.position = "fixed";
-  return { hide };
-}
-
 function cityNewCard(onCreate: () => void): HTMLElement {
   const card = document.createElement("button");
   card.type = "button";
@@ -3162,7 +3058,7 @@ function paintDemand(key: string, value: number): void {
   const bar = required<HTMLElement>(`#bar-${key}`);
   label.textContent = `${value > 0 ? "+" : ""}${value}`;
   bar.style.width = `${Math.min(100, Math.abs(value))}%`;
-  bar.style.background = value >= 0 ? "#7dbe6a" : "#d16155";
+  bar.style.background = value >= 0 ? "#5f9a48" : "#d9482c";
 }
 
 function required<T extends Element = HTMLElement>(selector: string): T {

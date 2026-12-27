@@ -2,9 +2,8 @@
  * HUD layout rules — panels must not overlap.
  *
  * Anchors (exclusive rectangles):
- *   1. TOPBAR  — full top strip
- *   2. DOCK    — top-left controls (Städte / Neuigkeiten / Zu Fuß / Menü)
- *   3. RAIL    — bottom build toolbar (desktop) or bottom sheet (compact)
+ *   1. TOPBAR  — Marken links, Uhr und Menü rechts, dazwischen freie Sicht
+ *   2. DOCK    — unten: Wege, Karten (#rail) und Bauen in einer Reihe
  *
  * Float regions (never enter anchors; keep GAP between siblings):
  *   LEFT STACK  — Auftrag (#quest), then #brief / #toast under it
@@ -56,35 +55,25 @@ function publishVar(name: string, value: string): void {
 
 /** Measure anchors and publish CSS safe-area + left-stack variables. */
 export function syncHudLayout(handles: HudLayoutHandles): void {
-  const { topbar, dock, quest, rail } = handles;
+  const { topbar, dock, quest } = handles;
   const root = { setProperty: publishVar };
   const gap = HUD_GAP;
   const top = topbar.getBoundingClientRect();
   const dockBox = dock.getBoundingClientRect();
-  const railEl = rail ?? null;
-  const railBox = shown(railEl) ? railEl.getBoundingClientRect() : null;
-
   const safeTop = Math.round(top.bottom) + gap;
-  // Dock can be empty-height in odd states; never let floats sit under it horizontally.
-  const safeLeft = Math.round(Math.max(dockBox.right, top.left + 14)) + gap;
+  const safeLeft = Math.round(top.left);
   const safeRight = 14;
-  const safeBottom = railBox ? Math.max(gap, Math.round(window.innerHeight - railBox.top) + gap) : 24;
-  // 0.209.1: compact HUD moves #dock to the bottom; floats must clear that stack, not only #rail.
-  let bottomUi = safeBottom;
-  if (shown(dock) && dockBox.height > 0 && dockBox.top > window.innerHeight * 0.42) {
-    bottomUi = Math.max(bottomUi, Math.round(window.innerHeight - dockBox.top) + gap);
-  }
+  const safeBottom = shown(dock) && dockBox.height > 0 ? Math.max(gap, Math.round(window.innerHeight - dockBox.top) + gap) : 24;
 
   root.setProperty("--hud-gap", `${gap}px`);
   root.setProperty("--safe-top", `${safeTop}px`);
   root.setProperty("--safe-left", `${safeLeft}px`);
   root.setProperty("--safe-right", `${safeRight}px`);
   root.setProperty("--safe-bottom", `${safeBottom}px`);
-  root.setProperty("--bottom-ui", `${bottomUi}px`);
+  root.setProperty("--bottom-ui", `${safeBottom}px`);
   // Legacy aliases used across style.css
   root.setProperty("--hud-bottom", `${Math.round(top.bottom)}px`);
   root.setProperty("--topbar-left", `${Math.round(top.left)}px`);
-  root.setProperty("--dock-right", `${Math.round(dockBox.right)}px`);
 
   const questVisible = shown(quest);
   const questRect = questVisible ? quest.getBoundingClientRect() : null;
@@ -99,7 +88,7 @@ export function syncHudLayout(handles: HudLayoutHandles): void {
     return;
   }
 
-  // Desktop left stack: quest fixed in the free corner right of the dock.
+  // Desktop left stack: quest card under the coins.
   root.setProperty("--float-left", `${safeLeft}px`);
   root.setProperty("--float-top", `${safeTop}px`);
 

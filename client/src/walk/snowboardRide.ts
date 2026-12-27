@@ -938,7 +938,7 @@ export class SnowboardRide {
       const grindSpeed = Math.max(12, this.speed);
       this.x += axisX * grindSpeed * safeDt;
       this.z += axisZ * grindSpeed * safeDt;
-      this.y = this.grindObs.y + 1.42;
+      this.y = this.grindObs.y + 1.42 + (this.x - this.grindObs.x) * this.grindObs.gx + (this.z - this.grindObs.z) * this.grindObs.gz;
       this.yaw = Math.atan2(axisX, axisZ);
       this.speed = grindSpeed;
       this.vx = axisX * grindSpeed;

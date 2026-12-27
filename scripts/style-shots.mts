@@ -227,6 +227,7 @@ const styles = ["standard", "pixel", "comic"] as const;
   await page.waitForTimeout(1500);
   await page.screenshot({ path: path.join(SHOTS, "mobile-pixel.png") });
   await page.evaluate(() => document.querySelector<HTMLElement>("#demand")?.style.removeProperty("display"));
+  await page.locator("#top-menu").tap();
   await page.locator("#toggle-demand").tap();
   await page.waitForTimeout(400);
   await page.locator("#gfx-style").scrollIntoViewIfNeeded();

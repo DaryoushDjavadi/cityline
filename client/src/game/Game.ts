@@ -86,6 +86,8 @@ import {
   asUint8Array,
   canRotateCityCell,
   defaultCityBuildingRot,
+  downhillRot,
+  isSkiService,
   pickCityRay,
   type CityPickHit,
   beachVisitors,
@@ -4169,6 +4171,13 @@ export class Game {
     this.syncLock();
   }
 
+  /** Direction a fresh preview faces: towards the road, on the slope down the piste. */
+  private startRot(idx: number): number {
+    if (!isCityToolRotatable(this.tool)) return 0;
+    const service = SERVICES[this.tool];
+    return service && isSkiService(service) ? downhillRot(this.city, idx) : defaultCityBuildingRot(this.city, idx);
+  }
+
   private refreshPreview(): void {
     const linked = this.tool === "road" || this.tool === "line" || this.tool === "pipe" || this.tool === "bulldoze" || this.tool === "flatten" || this.tool === "raise" || this.tool === "rail" || this.tool === "railerase" || this.erasing;
     const broken = linked && (!this.strokeComplete || this.strokeHasGap());
@@ -4228,7 +4237,7 @@ export class Game {
     if (this.stroke.length === 1 && isCityConfirmTool(this.tool)) {
       const idx = this.stroke[0]!;
       const bInfo = BUILDINGS[this.tool as keyof typeof BUILDINGS];
-      const rot = this.cityPlacement.hasPending ? this.cityPlacement.rot : (isCityToolRotatable(this.tool) ? defaultCityBuildingRot(this.city, idx) : 0);
+      const rot = this.cityPlacement.hasPending ? this.cityPlacement.rot : this.startRot(idx);
       this.view.setBuildGhost(this.city, {
         cell: idx,
         tool: this.tool,
@@ -4543,7 +4552,7 @@ export class Game {
   /** 0.198: Place or move the pending single-building preview in the city and show the shared confirm bar. */
   private placeCityPreview(cell: { x: number; y: number }): void {
     const idx = cellIndex(this.city, cell.x, cell.y);
-    const autoRot = isCityToolRotatable(this.tool) ? defaultCityBuildingRot(this.city, idx) : 0;
+    const autoRot = this.startRot(idx);
     this.cityPlacement.tap(cell, autoRot);
     this.anchor = cell;
     this.stroke = [idx];

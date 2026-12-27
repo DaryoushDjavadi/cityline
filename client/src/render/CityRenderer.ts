@@ -1,4 +1,5 @@
 import { AdaptiveResolution } from "./adaptiveResolution.ts";
+import { RangeArea } from "./rangeArea.ts";
 import { TerrainBrushPreview, TerrainChunkManager } from "./terrainChunks.ts";
 import { SkiResortLayer } from "./skiResortLayer.ts";
 import { SurfWavesLayer } from "./surfWaves.ts";
@@ -46,6 +47,9 @@ import {
   withStillTerrain,
   oceanMask,
   cellFlattened,
+  cellSlope,
+  isFunparkService,
+  padHeight,
   isBigAirport,
   isBigTierpark,
   tierparkRoadSide,
@@ -518,7 +522,8 @@ export class CityRenderer {
   private readonly water: TerrainOverlayMesh;
   private readonly dataOverlay: TerrainOverlayMesh;
   private readonly preview: THREE.InstancedMesh;
-  private readonly radiusRing: THREE.InstancedMesh;
+  /** Range of the service being placed, draped over the hills. */
+  private readonly rangeArea = new RangeArea();
   private readonly births = new Map<number, number>();
   private readonly locks: THREE.InstancedMesh;
   private walkSpot: { x: number; z: number } | null = null;
@@ -845,7 +850,6 @@ export class CityRenderer {
     this.preview = mesh(pad, flat(0xffffff, 1));
     this.dataOverlay = new TerrainOverlayMesh(0.72, 3);
     this.preview.renderOrder = 12;
-    this.radiusRing = mesh(plane, flat(0x7eb8e6, 0.18), 48);
     this.locks = mesh(plane, flat(0xff9a3c, 0.45));
     const carMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.48, metalness: 0.18 });
     for (const model of buildCarModels()) {
@@ -1261,7 +1265,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       this.poles,
       this.cables,
       this.preview,
-      this.radiusRing,
+      this.rangeArea.mesh,
       this.locks,
       this.people,
       this.towels,
@@ -2112,7 +2116,8 @@ gl_Position = projectionMatrix * mvPosition;`,
         const harborPush = dir ? HARBOR_SEA_PUSH : 0;
         const hx = world.x + (dir ? dir.dx * harborPush : 0);
         const hz = world.z + (dir ? dir.dy * harborPush : bigAir ? CELL_SIZE * 0.5 : 0);
-        this.placeModel(key, hx, hz, airportLit ? (nightWarm ? 0xfff1d2 : 0xffffff) : 0xc8c2bd, index, this.heightOf(index), facing);
+        if (isFunparkService(service)) this.placeOnSlope(key, city, index, facing);
+        else this.placeModel(key, hx, hz, airportLit ? (nightWarm ? 0xfff1d2 : 0xffffff) : 0xc8c2bd, index, this.heightOf(index), facing);
       } else if (!isRoad(city, index) && !isLine(city, index) && !isPipe(city, index) && city.zones[index] === Zone.None && city.services[index] === ServiceKind.None && !isWater(city, index) && !isBeach(city, index)) {
         const forest = city.gen?.forest ?? 50;
         const seed = city.gen?.seed ?? 1;
@@ -2595,19 +2600,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       );
     });
     this.finish(this.preview, cells.length);
-    let rings = 0;
-    if (radius > 0 && cells.length > 0 && legal[0]) {
-      const { x, y } = cellCoords(city, cells[0]);
-      const world = cellToWorld(city, x, y);
-      const surface = cellSurface(city, cells[0]);
-      const span = (radius * 2 + 1) * CELL_SIZE;
-      this.put(this.radiusRing, rings, world.x, surface.elev + 0.16, world.z, span, 1, span, 0, 0x7eb8e6);
-      rings += 1;
-      const inner = Math.max(CELL_SIZE * 1.2, span * 0.42);
-      this.put(this.radiusRing, rings, world.x, surface.elev + 0.18, world.z, inner, 1, inner, 0, 0xa8d4f0);
-      rings += 1;
-    }
-    this.finish(this.radiusRing, rings);
+    this.rangeArea.show(city, radius > 0 && legal[0] ? cells[0]! : -1, radius);
     if (cells.length === 0 && this.buildGhostGroup) {
       this.buildGhostGroup.visible = false;
     }
@@ -2628,17 +2621,8 @@ gl_Position = projectionMatrix * mvPosition;`,
     if (!this.buildGhostGroup) {
       const group = new THREE.Group();
       group.renderOrder = 14;
-      const mat = new THREE.MeshStandardMaterial({
-        vertexColors: true,
-        color: 0xc8f8a4,
-        emissive: new THREE.Color(0x2d6a36),
-        emissiveIntensity: 0.35,
-        roughness: 0.55,
-        metalness: 0.05,
-        transparent: true,
-        opacity: 0.74,
-        depthWrite: false,
-      });
+      // Nearly solid and in the real colours, so small things like the snow cannon stay readable
+      const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, transparent: true, opacity: 0.93 });
       const rimMat = new THREE.MeshBasicMaterial({ color: 0xe6ff99, transparent: true, opacity: 0.92, depthWrite: false });
       const arrowMat = new THREE.MeshBasicMaterial({ color: 0xf2b33d, transparent: true, opacity: 0.95, depthWrite: false });
 
@@ -2656,15 +2640,19 @@ gl_Position = projectionMatrix * mvPosition;`,
 
       const arrow = new THREE.Group();
       const shaft = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.16, 1.5), arrowMat);
-      shaft.position.set(0, 0.36, CELL_SIZE * 0.42);
+      shaft.position.set(0, 0.36, CELL_SIZE * 0.52);
       const head = new THREE.Mesh(new THREE.ConeGeometry(0.85, 1.35, 3), arrowMat);
       head.rotation.x = Math.PI / 2;
-      head.position.set(0, 0.36, CELL_SIZE * 0.58);
+      head.position.set(0, 0.36, CELL_SIZE * 0.7);
       arrow.add(shaft, head);
 
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(CELL_SIZE * 0.65, 3.2, CELL_SIZE * 0.65), mat);
       mesh.renderOrder = 14;
-      group.add(rim, arrow, mesh);
+      // The uphill side of a pad is still in the ground: that part shines through faintly
+      const buried = new THREE.Mesh(mesh.geometry, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.16, depthWrite: false, depthFunc: THREE.GreaterDepth }));
+      buried.renderOrder = 13;
+      group.add(rim, arrow, mesh, buried);
+      this.buildGhostBuried = buried;
       this.scene.add(group);
       this.buildGhostGroup = group;
       this.buildGhostMesh = mesh;
@@ -2696,20 +2684,29 @@ gl_Position = projectionMatrix * mvPosition;`,
       const inst = this.models.get(modelKey);
       if (inst && this.buildGhostMesh) {
         this.buildGhostMesh.geometry = inst.geometry;
+        if (this.buildGhostBuried) this.buildGhostBuried.geometry = inst.geometry;
         this.buildGhostKey = modelKey;
       }
     }
 
     const { x, y } = cellCoords(city, spec.cell);
     const world = cellToWorld(city, x, y);
-    const surface = cellSurface(city, spec.cell);
     const yaw = (spec.rot & 3) * (Math.PI / 2);
-
-    this.buildGhostGroup.position.set(world.x, surface.elev + 0.06, world.z);
-    if (this.buildGhostMesh) {
-      this.buildGhostMesh.rotation.set(0, yaw, 0);
-      this.buildGhostMesh.scale.setScalar(1.0);
+    const kind = spec.serviceKind ?? 0;
+    const big = kind === ServiceKind.Tierpark || kind === ServiceKind.Airport;
+    // Same height and tilt as the finished building: level pad, or lying on the slope
+    if (isFunparkService(kind)) {
+      const slope = cellSlope(city, spec.cell);
+      this.buildGhostGroup.position.set(world.x, slope.y, world.z);
+      slopeQuaternion(slope.gx, slope.gz, 0, this.buildGhostGroup.quaternion);
+    } else {
+      const ground = kind === ServiceKind.SnowCannon || kind === ServiceKind.Lamp ? sampleLiveTerrainHeight(city, world.x, world.z) : padHeight(city, spec.cell);
+      this.buildGhostGroup.position.set(world.x, ground + 0.04, world.z);
+      this.buildGhostGroup.quaternion.identity();
     }
+    if (!big) this.finish(this.preview, 0);
+    this.buildGhostMesh?.rotation.set(0, yaw, 0);
+    this.buildGhostBuried?.rotation.set(0, yaw, 0);
     if (this.buildGhostArrow) {
       this.buildGhostArrow.rotation.set(0, yaw, 0);
       this.buildGhostArrow.visible = spec.serviceKind !== ServiceKind.Tierpark && spec.serviceKind !== ServiceKind.Airport;
@@ -2720,8 +2717,8 @@ gl_Position = projectionMatrix * mvPosition;`,
       this.buildGhostRim.scale.set(spanX, 1, spanZ);
     }
     if (this.buildGhostMat) {
-      this.buildGhostMat.color.setHex(spec.ok ? 0xcdf7aa : 0xff8070);
-      this.buildGhostMat.emissive.setHex(spec.ok ? 0x2d6a36 : 0x7c1c14);
+      this.buildGhostMat.color.setHex(spec.ok ? 0xffffff : 0xff8070);
+      this.buildGhostMat.emissive.setHex(spec.ok ? 0x000000 : 0x7c1c14);
     }
     if (this.buildGhostRimMat) {
       this.buildGhostRimMat.color.setHex(spec.ok ? 0xd8ff88 : 0xff6b5b);
@@ -2757,6 +2754,7 @@ gl_Position = projectionMatrix * mvPosition;`,
   /** 0.201: Translucent 3D building ghost + ground rim + facing arrow for pending build previews (mobile & desktop). */
   private buildGhostGroup: THREE.Group | null = null;
   private buildGhostMesh: THREE.Mesh | null = null;
+  private buildGhostBuried: THREE.Mesh | null = null;
   private buildGhostMat: THREE.MeshStandardMaterial | null = null;
   private buildGhostRimMat: THREE.MeshBasicMaterial | null = null;
   private buildGhostArrowMat: THREE.MeshBasicMaterial | null = null;
@@ -6141,6 +6139,24 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.modelSlot.set(key, slot + 1);
   }
 
+  /** Jumps, rails and pipes lie on the piste as it falls instead of floating level above it. */
+  private placeOnSlope(key: string, city: CityState, cell: number, yaw: number): void {
+    const instances = this.models.get(key);
+    const slot = this.modelSlot.get(key) ?? 0;
+    if (!instances || slot >= 700) return;
+    const at = cellCoords(city, cell);
+    const world = cellToWorld(city, at.x, at.y);
+    const slope = cellSlope(city, cell);
+    this.dummy.position.set(world.x, slope.y - 0.12, world.z);
+    slopeQuaternion(slope.gx, slope.gz, yaw, this.dummy.quaternion);
+    this.dummy.scale.setScalar(1);
+    this.dummy.updateMatrix();
+    this.dummy.rotation.set(0, 0, 0);
+    instances.setMatrixAt(slot, this.dummy.matrix);
+    instances.setColorAt(slot, this.tint.set(0xffffff));
+    this.modelSlot.set(key, slot + 1);
+  }
+
   /** 0.168: Render completed 3D house upgrades & active mini construction sites with yellow-helmet workers. */
   private placeHouseUpgrades(
     city: CityState,
@@ -7105,6 +7121,16 @@ class TerrainOverlayMesh {
       (this.geom.getAttribute("color") as THREE.BufferAttribute).needsUpdate = true;
     }
   }
+}
+
+const SLOPE_UP = new THREE.Vector3(0, 1, 0);
+const slopeNormal = new THREE.Vector3();
+const slopeTurn = new THREE.Quaternion();
+
+/** Stand upright on a slope rising by gx and gz per world unit, then turn by `yaw`. */
+function slopeQuaternion(gx: number, gz: number, yaw: number, out: THREE.Quaternion): THREE.Quaternion {
+  out.setFromUnitVectors(SLOPE_UP, slopeNormal.set(-gx, 1, -gz).normalize());
+  return out.multiply(slopeTurn.setFromAxisAngle(SLOPE_UP, yaw));
 }
 
 /** Match a pad to the ground mesh: average corner height plus pitch/roll along the slope. */

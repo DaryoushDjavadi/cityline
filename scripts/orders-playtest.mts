@@ -123,6 +123,7 @@ const errors: string[] = [];
   await e2e(page, "dismissUi");
   await fullBoard(page);
   await e2e(page, "setOrderStock", { food: 900, goods: 40, fish: 900 });
+  await page.locator("#top-menu").tap();
   await page.locator("#open-orders").tap();
   await page.locator("#orders").waitFor({ state: "visible" });
   const box = await page.locator("#orders").boundingBox();

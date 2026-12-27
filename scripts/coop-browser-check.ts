@@ -173,6 +173,7 @@ async function buildCottage(page: Page): Promise<void> {
 
 async function openChat(page: Page): Promise<void> {
   if (await page.locator("#chat").isVisible().catch(() => false)) return;
+  await page.locator("#top-menu").click();
   await page.locator("#open-chat").click();
   await page.locator("#chat").waitFor({ state: "visible" });
 }
