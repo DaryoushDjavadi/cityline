@@ -1,0 +1,83 @@
+/* ==========================================================================
+   Charakter-Editor: links (oder oben) die Figur, daneben Bildkacheln.
+   Aufbau in ui/avatarEditor.ts
+   ========================================================================== */
+#avatar-editor { position: fixed; inset: 0; z-index: 200; display: grid; place-items: center; padding: 16px; background: rgba(40, 28, 36, 0.72); font-family: var(--cl-text); color: var(--ls-tinte); }
+#avatar-editor[hidden] { display: none; }
+#avatar-editor button { font-family: inherit; color: inherit; margin: 0; border: 0; box-shadow: none; text-transform: none; letter-spacing: 0; cursor: pointer; touch-action: manipulation; }
+#avatar-editor button:focus-visible { outline: 3px solid var(--ls-petrol); outline-offset: 2px; }
+#avatar-editor svg { display: block; width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+
+.fe {
+  display: grid; width: min(980px, 100%); height: min(680px, 100%); overflow: hidden;
+  grid-template: "show head" auto "show tabs" auto "show body" minmax(0, 1fr) "show foot" auto / minmax(0, 5fr) minmax(0, 7fr);
+  border-radius: 14px; background: var(--ls-karte); box-shadow: 0 6px 0 var(--ls-pflaume-tief), 0 22px 50px rgba(30, 20, 26, 0.4);
+}
+.fe:focus { outline: none; }
+.fe-head { grid-area: head; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 14px 8px 20px; }
+.fe-head > div { min-width: 0; }
+.fe-head h2 { margin: 0; font-family: var(--cl-sign); font-size: 22px; font-weight: 400; line-height: 1.1; text-transform: uppercase; color: var(--ls-tinte); }
+.fe-head p { margin: 4px 0 0; font-size: 15px; line-height: 1.2; color: var(--ls-tinte-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#avatar-editor .fe-close { display: grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 0; border-radius: var(--cl-r); background: var(--ls-karte-2); }
+
+.fe-show { grid-area: show; position: relative; min-height: 0; overflow: hidden; background: var(--ls-karte-2); }
+.fe-stage { position: absolute; inset: 0; cursor: grab; touch-action: none; }
+.fe-stage:active { cursor: grabbing; }
+.fe-stage canvas, .fe-stage img { display: block; width: 100%; height: 100%; object-fit: contain; }
+#avatar-editor .fe-undo, #avatar-editor .fe-dice { position: absolute; bottom: 14px; display: flex; align-items: center; justify-content: center; gap: 8px; min-width: 48px; height: 48px; padding: 0 12px; border-radius: var(--cl-r); background: var(--ls-karte); box-shadow: 0 3px 0 var(--ls-kante); font-size: 16px; }
+#avatar-editor .fe-undo { left: 14px; }
+#avatar-editor .fe-dice { right: 14px; padding-right: 16px; }
+#avatar-editor .fe-undo:disabled { visibility: hidden; }
+
+.fe-tabs { grid-area: tabs; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; padding: 0 14px; border-bottom: 4px solid var(--ls-rot); }
+#avatar-editor .fe-tabs button { display: grid; justify-items: center; gap: 3px; padding: 8px 0 7px; border-radius: 10px 10px 0 0; background: var(--ls-reiter); font-size: 14px; line-height: 1.1; }
+#avatar-editor .fe-tabs button[aria-selected="true"] { background: var(--ls-rot); color: #fff; }
+
+.fe-body { grid-area: body; overflow: hidden auto; overscroll-behavior: contain; padding: 14px 20px 18px; }
+.fe-group + .fe-group { margin-top: 18px; }
+.fe-group h3 { display: flex; align-items: baseline; gap: 10px; margin: 0 0 8px; font: 700 16px/1.2 var(--cl-text); color: var(--ls-tinte); }
+.fe-group h3 span { font-size: 15px; font-weight: 500; color: var(--ls-tinte-2); }
+.fe-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px; }
+#avatar-editor .fe-tiles button { display: flex; flex-direction: column; align-items: stretch; padding: 0; overflow: hidden; border-radius: 10px; background: #fff; box-shadow: 0 0 0 1.5px var(--ls-karte-2), 0 3px 0 1px var(--ls-kante); }
+.fe-tiles canvas { display: block; width: 100%; aspect-ratio: 1; background: var(--ls-karte-2); }
+.fe-tiles b { display: grid; place-items: center; flex: 1; padding: 6px 3px 7px; font-size: 14px; line-height: 1.1; text-align: center; hyphens: auto; overflow-wrap: anywhere; }
+#avatar-editor .fe-tiles button[aria-pressed="true"] { background: var(--ls-gelb); box-shadow: 0 0 0 3px var(--ls-gelb), 0 4px 0 3px var(--ls-gelb-tief); }
+.fe-tiles button[aria-pressed="true"] canvas { background: #fbe3ab; }
+#avatar-editor .fe-body button:disabled { opacity: 0.4; cursor: default; }
+.fe-swatches { display: flex; flex-wrap: wrap; gap: 10px; }
+#avatar-editor .fe-swatches button { width: 48px; height: 48px; padding: 0; border-radius: 10px; background: var(--sw); box-shadow: inset 0 0 0 1.5px rgba(60, 40, 48, 0.28), inset 0 -4px 0 rgba(60, 40, 48, 0.16); }
+#avatar-editor .fe-swatches button[aria-pressed="true"] { box-shadow: inset 0 0 0 3px var(--ls-karte), 0 0 0 3px var(--ls-tinte); }
+
+.fe-foot { grid-area: foot; display: flex; gap: 10px; padding: 12px 20px 16px; border-top: 2px solid var(--ls-karte-2); }
+#avatar-editor .fe-foot button { min-height: 50px; border-radius: var(--cl-r); font-size: 17px; font-weight: 700; }
+#avatar-editor .fe-plain { padding: 0 20px; background: var(--ls-karte-2); }
+#avatar-editor .fe-save { flex: 1; background: var(--ls-rot); color: #fff; box-shadow: 0 4px 0 var(--ls-rot-tief); }
+#avatar-editor .fe-save:active { transform: translateY(2px); box-shadow: 0 2px 0 var(--ls-rot-tief); }
+
+/* ---------- Handy hoch ---------- */
+@media (max-width: 719px) and (orientation: portrait) {
+  #avatar-editor { padding: 0; }
+  .fe { width: 100%; height: 100%; border-radius: 0; box-shadow: none; grid-template: "show" minmax(210px, 37%) "tabs" auto "body" minmax(0, 1fr) "foot" auto / minmax(0, 1fr); padding-bottom: env(safe-area-inset-bottom); }
+  .fe-head { grid-area: show; z-index: 1; align-self: start; padding: calc(10px + env(safe-area-inset-top)) 10px 0 14px; pointer-events: none; }
+  .fe-head h2 { display: inline-block; font-size: 16px; padding: 8px 10px 7px; border-radius: var(--cl-r); background: var(--ls-karte); }
+  .fe-head p { display: none; }
+  #avatar-editor .fe-close { pointer-events: auto; background: var(--ls-karte); box-shadow: 0 3px 0 var(--ls-kante); }
+  .fe-tabs { gap: 3px; padding: 8px 6px 0; background: var(--ls-pflaume); }
+  .fe-body { padding: 14px 14px 18px; }
+  .fe-tiles { grid-template-columns: repeat(auto-fill, minmax(82px, 1fr)); gap: 9px; }
+  .fe-swatches { gap: 8px; }
+  #avatar-editor .fe-swatches button { width: 44px; height: 44px; }
+  .fe-foot { padding: 10px 14px 14px; }
+}
+/* ---------- Handy quer ---------- */
+@media (max-height: 520px) and (orientation: landscape) {
+  #avatar-editor { padding: 0; }
+  .fe { width: 100%; height: 100%; border-radius: 0; box-shadow: none; padding-right: env(safe-area-inset-right); grid-template: "show tabs head" auto "show body body" minmax(0, 1fr) "show foot foot" auto / minmax(0, 4fr) minmax(0, 7fr) auto; }
+  .fe-head { padding: 6px 10px; }
+  .fe-head > div { display: none; }
+  .fe-tabs { padding: 6px 0 0 12px; align-items: end; }
+  .fe-body { padding: 10px 14px 12px; }
+  .fe-tiles { grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); }
+  .fe-foot { padding: 8px 14px; }
+  #avatar-editor .fe-foot button { min-height: 44px; }
+}

@@ -47,9 +47,10 @@ const TRUNK = new Profile([
   { y: -0.02, rx: 0.149, rz: 0.105, e: 2.3 },
   { y: 0.08, rx: 0.133, rz: 0.09, e: 2.3 },
   { y: 0.2, rx: 0.15, rz: 0.1, e: 2.4 },
-  { y: 0.31, rx: 0.172, rz: 0.104, e: 2.3 },
-  { y: 0.365, rx: 0.164, rz: 0.092, e: 2.1 },
-  { y: 0.4, rx: 0.095, rz: 0.066 },
+  { y: 0.3, rx: 0.166, rz: 0.104, e: 2.2 },
+  // Schultern fallen schräg ab wie bei den Spielfiguren
+  { y: 0.35, rx: 0.15, rz: 0.09, e: 2 },
+  { y: 0.4, rx: 0.076, rz: 0.062 },
 ]);
 const SEAT = new Profile([
   { y: -0.05, rx: 0.085, rz: 0.06 },
@@ -57,7 +58,7 @@ const SEAT = new Profile([
   { y: 0.06, rx: 0.135, rz: 0.092, e: 2.3 },
 ]);
 const tube = (list: [number, number, number, number?][]): Profile => new Profile(list.map(([y, rx, rz, z]) => ({ y, rx, rz, z: z ?? 0 })));
-const UPPER = tube([[-0.25, 0.034, 0.036], [-0.12, 0.044, 0.048], [0, 0.047, 0.055], [0.022, 0.034, 0.044]]);
+const UPPER = tube([[-0.25, 0.034, 0.036], [-0.12, 0.044, 0.048], [-0.02, 0.046, 0.053], [0.022, 0.018, 0.024]]);
 const FORE = tube([[-0.21, 0.025, 0.028], [-0.08, 0.037, 0.038], [0.02, 0.035, 0.037]]);
 const THIGH = tube([[-0.33, 0.045, 0.047], [-0.17, 0.058, 0.063], [-0.03, 0.069, 0.08], [0.05, 0.05, 0.068]]);
 const SHIN = tube([[-0.29, 0.034, 0.037, -0.004], [-0.12, 0.046, 0.051, -0.008], [0.02, 0.045, 0.048]]);
@@ -196,6 +197,7 @@ function trunk(body: CrowdBody, colors: CrowdPalette): THREE.BufferGeometry {
   const coat = body.top === "jacket" || body.top === "tailcoat";
   s.add(tube([[0.37, 0.058, 0.054], [0.45, 0.043, 0.045]]).skin({ seg: 7, rows: 1, round: 0.1 }), colors.skin);
   s.add(TRUNK.skin({ from: body.legs === "skirt" ? 0 : -0.03, to: 0.397, seg: 12, rows: 5, off: 0.004, round: 0.12 }), coat ? (body.top === "tailcoat" ? cream : top2) : top);
+  for (const side of [-1, 1]) s.add(strand([[side * 0.055, 0.378, -0.002], [side * 0.115, 0.352, 0], [side * 0.165, 0.33, 0]], [0.022, 0.037, 0.04], { seg: 5, rows: 2 }), top);
   const collar = (color: number, thick = 0.011): void => {
     const ring = new THREE.TorusGeometry(0.074, thick, 4, 12);
     ring.scale(1, 0.86, 1).rotateX(PI * 0.5 - 0.12).translate(0, 0.4, 0);
