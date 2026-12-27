@@ -7,8 +7,23 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.218.0",
+    at: "27. Dez 2026, 02:58 Uhr",
+    title: "Neue Inseln mit echten Bergen",
+    items: [
+      "Neue Insel: eigener Bildschirm mit dem 3D-Modell genau der Insel, die du erstellst. Ziehen dreht, zwei Finger oder Mausrad zoomen.",
+      "Neue Regler für Anzahl und Höhe der Berge, Schnee und Hügel, dazu Wald, Meer, Seen und Flüsse. Das Modell ändert sich sofort mit.",
+      "„Insel erstellen“ ist immer zu sehen. Nichts rutscht oder zoomt mehr aus Versehen zur Seite.",
+      "Alpin sieht jetzt aus wie die Schweiz: bis zu 110 m hohe Gipfel, oben Fels und Schnee, darunter Nadelwald und grüne Täler mit Platz für Orte.",
+      "Auch die anderen Landschaften sind neu: Mittelgebirge, Tafelberge, Vulkan mit Krater und eine Inselgruppe.",
+      "Berge sind kantiger und felsiger, an steilen Wänden bleibt kein Schnee liegen.",
+      "Eine neue Stadt beginnt mit Blick auf flaches Bauland. Bestehende Inseln behalten ihre Form.",
+      "Flugzeug und Ballon steigen jetzt höher als der höchste Gipfel.",
+    ],
+  },
+  {
     version: "0.217.0",
-    at: "27. Dez 2026, 07:00 Uhr",
+    at: "27. Dez 2026, 02:42 Uhr",
     title: "Echte Dünung, Duckdive & Höhenlinien",
     items: [
       "Surfen: Die Wellen rollen als Dünung aus dem offenen Meer an, in ungleichen Abständen, und jede liegt etwas anders. Sie gehen weich ins Meer über.",
@@ -27,7 +42,7 @@ export const CHANGELOG: PatchNote[] = [
   },
   {
     version: "0.216.0",
-    at: "27. Dez 2026, 04:00 Uhr",
+    at: "27. Dez 2026, 02:42 Uhr",
     title: "Whips, Wheelies & kein Ruckeln im Schnee",
     items: [
       "Pitbike: Whips machst du mit dem Joystick. In der Luft nach links oder rechts, je weiter, desto quer, und vor der Landung wieder gerade drehen.",

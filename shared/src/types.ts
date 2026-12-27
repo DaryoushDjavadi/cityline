@@ -108,6 +108,13 @@ export interface MapGen {
   lakes: number;
   forest: number;
   rivers: number;
+  /** 2 = island of the generator with valleys (relief.ts). Missing = made before 0.218, keeps its old ground. */
+  v?: 2;
+  /** Only with v 2, all 0..100: share of mountains, height of the summits, hills in the lowland, how far down snow lies. */
+  mountains?: number;
+  relief?: number;
+  hills?: number;
+  snow?: number;
 }
 
 export type TerrainMaterialId = 0 | 1 | 2 | 3 | 4;
@@ -450,6 +457,11 @@ export function writeCity(state: CityState, packed: Uint8Array, meta: SimMeta): 
         forest: Number((meta.gen as MapGen).forest) || 0,
         rivers: Number((meta.gen as MapGen).rivers) || 0,
       };
+      const raw = meta.gen as MapGen;
+      if (raw.v === 2) {
+        const part = (value: unknown) => Math.max(0, Math.min(100, Number(value) || 0));
+        Object.assign(state.gen, { v: 2, mountains: part(raw.mountains), relief: part(raw.relief), hills: part(raw.hills), snow: part(raw.snow) });
+      }
       return;
     }
   }

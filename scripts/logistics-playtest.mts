@@ -59,7 +59,7 @@ try {
     await page.locator("#gate-enter").click();
     await gate.waitFor({ state: "hidden", timeout: 15000 });
   }
-  await page.locator("#lobby-create > summary").click().catch(() => undefined);
+  await page.locator("#lobby-create").click().catch(() => undefined);
   await page.locator("#map-seed").fill("1842").catch(() => undefined);
   await page.locator("#solo-new").click();
   await page.locator("#lobby").waitFor({ state: "hidden", timeout: 20000 });

@@ -74,7 +74,8 @@ import {
   isSkiService,
   activeSnowCannonSprays,
   localSnowDepthAt,
-  snowLineForBiome,
+  genKey,
+  snowLineOf,
   type CityState,
   type Climate,
   type SnowboardPosePayload,
@@ -1535,7 +1536,7 @@ gl_Position = projectionMatrix * mvPosition;`,
 
   private syncAll(city: CityState, overlays: Overlays): void {
     this.shown = city;
-    this.terrainChunks.setContourOverlay(!!overlays.contour, snowLineForBiome(city.gen?.biome));
+    this.terrainChunks.setContourOverlay(!!overlays.contour, snowLineOf(city.gen));
     const revChanged = city.revision !== this.syncRev;
     if (revChanged) {
       this.syncRev = city.revision;
@@ -1615,7 +1616,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     let wildFernCount = 0;
 
     // 0.208: Suppress summer wildflowers, ferns, tall grass tufts & leafy bushes on snowy mountain slopes and ski pistes.
-    const snowLineY = snowLineForBiome(city.gen?.biome ?? "temperate");
+    const snowLineY = snowLineOf(city.gen);
     const pisteSegments: Array<{ x0: number; z0: number; x1: number; z1: number; rSq: number }> = [];
     for (let i = 0; i < city.services.length; i += 1) {
       const sk = city.services[i];
@@ -2135,7 +2136,7 @@ gl_Position = projectionMatrix * mvPosition;`,
         // 0.211.2: Natural alpine treeline (Baumgrenze) for all biomes:
         // Lowlands get full forests, mid-mountain slopes transition to sparser conifers,
         // and high snowy peaks & ski bowls stay clean open snow & rock.
-        const snowLine = snowLineForBiome(biome);
+        const snowLine = snowLineOf(city.gen);
         const treelineStart = snowLine * 0.46;
         const treelineEnd = snowLine - 1.4;
         const aboveTreeline = cellH >= treelineEnd;
@@ -4898,7 +4899,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       return;
     }
     const city = this.shown;
-    const snowLine = snowLineForBiome(city?.gen?.biome);
+    const snowLine = snowLineOf(city?.gen);
     this.rain.position.set(target.x, 0, target.z);
     this.snowFlakes.position.set(target.x, 0, target.z);
     let rainShown = 0;
@@ -6889,13 +6890,13 @@ uniform float uRoadDeckSplit;`)
       hash ^= city.terrain[index];
       hash = Math.imul(hash, 16777619);
     }
-    const stamp = `${hash}:${city.gen?.biome ?? "temperate"}:${city.gen?.seed ?? 0}:${occupancyStamp(city)}`;
+    const stamp = `${hash}:${genKey(city.gen)}:${occupancyStamp(city)}`;
     if (stamp === this.groundStamp) {
       this.terrainChunks.syncDeltas(city);
       return;
     }
     this.groundStamp = stamp;
-    const island = `${hash}:${city.gen?.biome ?? "temperate"}:${city.gen?.seed ?? 0}`;
+    const island = `${hash}:${genKey(city.gen)}`;
     const sameIsland = island === this.islandStamp;
     this.islandStamp = island;
     // A road or house only levels its own surroundings: keep every other part of the island

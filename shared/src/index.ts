@@ -22,6 +22,7 @@ export * from "./levels.ts";
 export * from "./cityAuth.ts";
 export * from "./trade.ts";
 export * from "./progress.ts";
+export { genKey, hasRelief, reliefPlan, townSpot } from "./relief.ts";
 export * from "./orders.ts";
 export * from "./zoo.ts";
 export * from "./surf.ts";

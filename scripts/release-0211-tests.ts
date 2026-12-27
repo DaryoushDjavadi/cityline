@@ -16,14 +16,13 @@ import {
   isSnowCannonActive,
   localSnowDepthMeters,
   snowCannonBudgetForMode,
-  snowLineForBiome,
+  snowLineOf,
   createCity,
   createMoneytownCity,
   islandMountainMassif,
   rawHill,
   sampleLiveTerrainHeight,
   saveToCity,
-  snowLineForBiome,
   stepSimulation,
   validateSkiLiftSpan,
   type BiomeId,
@@ -56,7 +55,7 @@ for (const biome of biomes) {
     let maxH = 0;
     let snowCells = 0;
     let flatLand = 0;
-    const snowLine = snowLineForBiome(biome);
+    const snowLine = snowLineOf(city.gen);
     for (let y = 0; y < city.height; y += 1) {
       for (let x = 0; x < city.width; x += 1) {
         const idx = cellIndex(city, x, y);
@@ -203,7 +202,7 @@ console.log(`release-0211-tests: ${checks} checks ok`);
 // 0.212.0: Unified localSnowDepthMeters & valley snow-cannon physics
 {
   const city = createCity(4242);
-  const line = snowLineForBiome(city.gen?.biome);
+  const line = snowLineOf(city.gen);
   // Find a low bare valley cell well below snowline
   let valleyIdx = -1;
   for (let i = 0; i < city.terrain.length; i += 1) {

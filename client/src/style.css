@@ -1671,41 +1671,11 @@ body[data-hint="off"] #hint { display: none; }
   border: 1px solid rgba(232, 205, 150, 0.16);
   background: rgba(255, 248, 230, 0.04);
 }
-.lobby-create {
-  border-color: rgba(226, 177, 90, 0.72);
-  background:
-    linear-gradient(180deg, rgba(226, 177, 90, 0.16), rgba(226, 177, 90, 0.06));
-  box-shadow: inset 0 1px 0 rgba(246, 241, 230, 0.08);
-  min-width: 0;
-  overflow: hidden;
-  min-height: 0;
-}
-.lobby-create[open] {
-  display: flex;
-  flex-direction: column;
-}
-.lobby-create-toggle {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  cursor: pointer;
-  list-style: none;
-  margin: 0;
-  min-height: 44px;
-  user-select: none;
-}
-.lobby-create-toggle::-webkit-details-marker,
-.lobby-create-toggle::marker {
-  display: none;
-  content: "";
-}
 .lobby-create-copy {
   display: flex;
   flex-direction: column;
   min-width: 0;
 }
-.lobby-create h2 { margin: 0; }
 .lobby-create-state {
   flex: none;
   display: inline-flex;
@@ -1718,7 +1688,6 @@ body[data-hint="off"] #hint { display: none; }
   font-style: normal;
 }
 .lobby-create-state::before { content: "Aufklappen"; }
-.lobby-create[open] .lobby-create-state::before { content: "Zuklappen"; }
 .lobby-create-state::after {
   content: "";
   width: 8px;
@@ -1728,254 +1697,8 @@ body[data-hint="off"] #hint { display: none; }
   transform: rotate(45deg);
   margin-top: -4px;
 }
-.lobby-create[open] .lobby-create-state::after {
-  transform: rotate(-135deg);
-  margin-top: 2px;
-}
-.lobby-create[open] .lobby-create-toggle {
-  margin-bottom: 10px;
-  padding-bottom: 10px;
-  border-bottom: 1px solid rgba(232, 205, 150, 0.16);
-}
-.lobby-create-body {
-  min-height: 0;
-  max-height: min(62dvh, 560px);
-  overflow-x: hidden;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  -webkit-overflow-scrolling: touch;
-  padding-right: 4px;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(226, 177, 90, 0.4) transparent;
-}
-.lobby-create-body::-webkit-scrollbar { width: 6px; }
-.lobby-create-body::-webkit-scrollbar-thumb {
-  background: rgba(226, 177, 90, 0.4);
-  border-radius: 99px;
-}
-.map-gen {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 12px;
-  margin: 12px 0 14px;
-  min-width: 0;
-}
-.map-preview-wrap {
-  position: sticky;
-  top: 0;
-  z-index: 3;
-  display: flex;
-  justify-content: center;
-  padding: 6px 0 10px;
-  background: var(--cl-ink-2, #172b24);
-  border-bottom: 1px solid rgba(232, 205, 150, 0.2);
-  border-radius: 8px 8px 0 0;
-}
-#map-preview {
-  width: min(100%, 148px);
-  max-width: 148px;
-  aspect-ratio: 1;
-  border-radius: 12px;
-  border: 1px solid rgba(232, 205, 150, 0.28);
-  background: #1a2830;
-  image-rendering: pixelated;
-  display: block;
-}
 @media (min-width: 720px) {
-  .map-gen {
-    grid-template-columns: 204px minmax(0, 1fr);
-    align-items: start;
-    gap: 16px;
-  }
-  .map-preview-wrap {
-    padding: 2px 0;
-    background: transparent;
-    border-bottom: 0;
-    border-radius: 0;
-  }
-  #map-preview {
-    width: 200px;
-    max-width: 200px;
-  }
-}
-.map-gen-controls {
-  display: grid;
-  gap: 8px;
-  min-width: 0;
-  width: 100%;
-}
-.biome-select-native {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  border: 0;
-}
-.biome-cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(84px, 1fr));
-  gap: 6px;
-  margin-top: 4px;
-}
-.biome-card {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 3px;
-  padding: 6px 7px 7px;
-  border-radius: 10px;
-  border: 1px solid rgba(232, 205, 150, 0.24);
-  background: rgba(15, 29, 36, 0.72);
-  color: #f3e8d2;
-  cursor: pointer;
-  text-align: left;
-  transition: transform 0.12s ease, border-color 0.14s ease, background 0.14s ease, box-shadow 0.14s ease;
-}
-.biome-card:hover {
-  border-color: rgba(242, 204, 128, 0.58);
-  background: rgba(24, 44, 52, 0.88);
-  transform: translateY(-1px);
-}
-.biome-card.is-active {
-  border-color: #e6b85c;
-  background: linear-gradient(180deg, rgba(44, 72, 66, 0.92), rgba(22, 42, 46, 0.95));
-  box-shadow: 0 0 0 1px rgba(230, 184, 92, 0.45), 0 4px 12px rgba(0, 0, 0, 0.28);
-}
-.biome-swatch {
-  width: 100%;
-  height: 10px;
-  border-radius: 6px;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-}
-.biome-swatch-temperate {
-  background: linear-gradient(90deg, #2e90b8 0% 24%, #ead6a0 24% 38%, #8cc054 38% 76%, #4a8c44 76% 100%);
-}
-.biome-swatch-arid {
-  background: linear-gradient(90deg, #3ea4b4 0% 18%, #e8cea0 18% 48%, #dca86c 48% 76%, #c47b4e 76% 100%);
-}
-.biome-swatch-alpine {
-  background: linear-gradient(90deg, #18669e 0% 24%, #589250 24% 56%, #8e969e 56% 80%, #f2f6fa 80% 100%);
-}
-.biome-swatch-tropical {
-  background: linear-gradient(90deg, #22c4cc 0% 28%, #f5e2b2 28% 42%, #46a64c 42% 76%, #248038 76% 100%);
-}
-.biome-swatch-archipelago {
-  background: linear-gradient(90deg, #1a86b4 0% 34%, #62f4dc 34% 52%, #f2e1b2 52% 68%, #74ba5e 68% 100%);
-}
-.biome-card-name {
-  font-size: 12px;
-  font-weight: 700;
-  line-height: 1.15;
-  color: #fff6e4;
-}
-.biome-card-tag {
-  font-size: 10px;
-  line-height: 1.1;
-  color: rgba(232, 214, 180, 0.78);
-}
-.map-gen-controls .field {
-  display: grid;
-  gap: 4px;
-  margin: 0;
-  font-size: 12px;
-  color: #cbbfa6;
-  min-width: 0;
-}
-.map-relaxed {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  margin: 4px 0 2px;
-  padding: 10px 12px;
-  border: 1px solid rgba(226, 177, 90, 0.28);
-  border-radius: 12px;
-  background: rgba(226, 177, 90, 0.08);
-  color: #f6f1e6;
-  font-size: 14px;
-  line-height: 1.3;
-  cursor: pointer;
-}
-.map-relaxed input {
-  margin: 2px 0 0;
-  width: 16px;
-  height: 16px;
-  flex: none;
-  accent-color: #e2b15a;
-}
-.map-relaxed em {
-  display: block;
-  margin-top: 2px;
-  font-style: normal;
-  font-size: 12px;
-  color: #cbbfa6;
-}
-.map-gen-controls .map-slider {
-  grid-template-columns: 1fr auto;
-  align-items: center;
-  column-gap: 8px;
-}
-.map-gen-controls .map-slider > span {
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-}
-.map-gen-controls .map-slider > b {
-  justify-self: end;
-}
-.map-gen-controls .map-slider > input {
-  grid-column: 1 / -1;
-}
-.map-gen-controls .field b {
-  color: #f6f1e6;
-  font-variant-numeric: tabular-nums;
-}
-.map-gen-controls select,
-.map-gen-controls .seed-row,
-.map-gen-controls input[type="range"] {
-  width: 100%;
-  max-width: 100%;
-  box-sizing: border-box;
-}
-.map-gen-controls input[type="range"] {
-  accent-color: #e2b15a;
-}
-.map-gen-controls select {
-  text-transform: none;
-  letter-spacing: 0;
-  color: #f6f1e6;
-  font-size: 14px;
-  font-weight: 600;
-  padding: 8px 10px;
-  border-radius: 10px;
-  border: 1px solid rgba(232, 205, 150, 0.28);
-  background: rgba(16, 20, 14, 0.65);
-}
-.map-gen-controls select:focus {
-  outline: none;
-  border-color: #e2b15a;
-  box-shadow: 0 0 0 2px rgba(226, 177, 90, 0.28);
-}
-.map-gen-blurb {
-  margin: -2px 0 2px;
-  font-size: 12px;
-  line-height: 1.35;
-  color: #9aa38f;
-  text-transform: none;
-  letter-spacing: 0;
-}
-.seed-row {
-  display: flex;
-  gap: 6px;
-  min-width: 0;
-}
-.seed-row input { flex: 1; min-width: 0; }
-#map-seed-roll {
-  flex: none;
-  padding: 6px 10px;
-  font-size: 12px;
+
 }
 .lobby-levels .level-grid { margin: 10px 0 0; }
 .note-card {
@@ -2185,20 +1908,6 @@ input:focus-visible, button:focus-visible {
 }
 .lobby-levels .level-grid {
   grid-template-columns: repeat(5, minmax(0, 1fr));
-}
-.lobby-create-actions {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  margin: 8px 0 0;
-}
-.lobby-create-actions button {
-  width: 100%;
-  min-height: 44px;
-  white-space: nowrap;
-}
-.lobby-create-actions #solo-continue {
-  grid-column: 1 / -1;
 }
 .lobby-section-head {
   display: flex;
@@ -2796,7 +2505,6 @@ input:focus-visible, button:focus-visible {
     width: min(640px, 100%);
     max-height: calc(100dvh - 16px);
   }
-  #map-preview { max-width: 160px; }
   .room-row {
     flex-wrap: wrap;
     gap: 6px;
@@ -2953,35 +2661,9 @@ input:focus-visible, button:focus-visible {
   .sheet h1 { font-size: 20px; }
   .lobby-hero { margin-bottom: 4px; padding-bottom: 4px; }
   .lobby-hero h1 { font-size: 20px; margin-bottom: 0; }
-  .lobby-create-body > .note,
   .lobby-levels > .note,
   #host-note { display: none; }
   .name-field { margin: 4px 0; }
-  .map-gen {
-    grid-template-columns: 96px minmax(0, 1fr);
-    gap: 8px;
-    margin: 4px 0 6px;
-    align-items: start;
-  }
-  #map-preview {
-    width: 96px;
-    max-width: 96px;
-    justify-self: start;
-  }
-  .map-gen-controls { gap: 3px; }
-  .map-gen-controls .field { gap: 1px; margin: 0; font-size: 11px; }
-  .map-gen-controls select,
-  .map-gen-controls input[type="text"],
-  .seed-row input { padding: 5px 8px; font-size: 13px; min-height: 32px; }
-  .map-gen-controls input[type="range"] { height: 22px; }
-  .map-gen-blurb { display: none; }
-  .lobby-create-actions {
-    margin: 4px 0 6px;
-    flex-wrap: wrap;
-  }
-  .lobby-create-actions button { min-height: 38px; flex: 1 1 auto; }
-  .lobby-create-body > .field { margin: 4px 0; }
-  .lobby-create h2 { margin-bottom: 0; font-size: 20px; }
   .lobby-actions {
     grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
     gap: 8px;
@@ -2991,22 +2673,11 @@ input:focus-visible, button:focus-visible {
     height: calc(100dvh - 96px);
     max-height: calc(100dvh - 96px);
   }
-  .lobby-create,
   .lobby-levels {
     min-height: 0;
     max-height: 100%;
     overscroll-behavior: contain;
     -webkit-overflow-scrolling: touch;
-  }
-  .lobby-create { height: auto; overflow: hidden; }
-  .lobby-create[open] {
-    height: 100%;
-    overflow: hidden;
-  }
-  .lobby-create-body {
-    flex: 1;
-    max-height: none;
-    overflow: auto;
   }
   .lobby-levels {
     height: 100%;
@@ -3023,8 +2694,6 @@ input:focus-visible, button:focus-visible {
 
 @media (max-width: 720px) and (max-height: 520px) {
   .lobby-actions { grid-template-columns: 1fr; }
-  .map-gen { grid-template-columns: 1fr; }
-  #map-preview { max-width: 140px; justify-self: center; }
 }
 
 /* ---------------------------------------------------------------- Stadtleben + Klang */
@@ -6142,9 +5811,6 @@ body[data-balloon="on"] .city-build-banner { display: none !important; }
     min-height: 44px;
   }
   .map-slider input[type="range"] {
-    min-height: 44px;
-  }
-  #map-seed-roll {
     min-height: 44px;
   }
 }

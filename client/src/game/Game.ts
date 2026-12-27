@@ -308,6 +308,8 @@ import {
   type SeaOp,
   DAY_TICKS,
   RANKS,
+  hasRelief,
+  townSpot,
   rankFor,
 } from "../../../shared/src/index.ts";
 import { isLevelOpen, loadUnlockedLevel, savePlayerName, unlockAfterWin } from "../ui/levelProgress.ts";
@@ -5818,6 +5820,12 @@ export class Game {
       setVoyageFacts([{ label: "", value: "Neue Insel" }]);
     }
     this.city.gen = fresh.gen ? { ...fresh.gen } : undefined;
+    if (fresh.gen && hasRelief(fresh.gen)) {
+      const spot = townSpot(fresh.gen, fresh.width, fresh.height);
+      const world = cellToWorld(fresh, spot.x, spot.y);
+      this.camera.resetOverview();
+      this.camera.target.set(world.x, 0, world.z);
+    }
     this.activeCityId = id;
     this.cityReady = true;
     this.hud.setRoomName(id);

@@ -2,7 +2,8 @@ import { CELL_SIZE, cellCoords, cellToWorld, inBounds } from "./grid.ts";
 import { climateAt, type WeatherKind } from "./climate.ts";
 import { cityBuildingRot, cityRotYaw } from "./city.ts";
 import { sampleLiveTerrainHeight } from "./terraforming.ts";
-import { ServiceKind, type BiomeId, type CityState, type ServiceId } from "./types.ts";
+import { snowLineOf } from "./terrain.ts";
+import { ServiceKind, type CityState, type ServiceId } from "./types.ts";
 
 /** Default snow depth (0–100 cm / %) for fresh or legacy cities. */
 export const DEFAULT_SNOW_DEPTH = 68;
@@ -43,15 +44,8 @@ export function isSkiEntryService(kind: number): boolean {
   return kind === ServiceKind.SkiLift || kind === ServiceKind.SkiLodge || kind === ServiceKind.SkiRental;
 }
 
-/** Biome-aware snow line elevation in world Y units. Only real high mountain elevations turn snowy. */
-export function snowLineForBiome(biome?: BiomeId): number {
-  if (biome === "alpine") return 18.0;
-  if (biome === "arid" || biome === "tropical" || biome === "archipelago") return 23.0;
-  return 21.0;
-}
-
 export function isAboveSnowLine(city: CityState, worldY: number): boolean {
-  return worldY >= snowLineForBiome(city.gen?.biome);
+  return worldY >= snowLineOf(city.gen);
 }
 
 /** Current city-wide mountain snow depth (0–100). Backwards-compatible with old saves. */
@@ -94,7 +88,7 @@ export function isSnowCannonActive(city: CityState, cell: number): boolean {
   const { x, y: cy } = cellCoords(city, cell);
   const spot = cellToWorld(city, x, cy);
   const elev = sampleLiveTerrainHeight(city, spot.x, spot.z);
-  return elev < snowLineForBiome(city.gen?.biome) + 3.0;
+  return elev < snowLineOf(city.gen) + 3.0;
 }
 
 export function countActiveSnowCannons(city: CityState): number {
@@ -164,13 +158,13 @@ export function snowCannonBoostMetersAt(city: CityState, worldX: number, worldZ:
 
 /**
  * Unified local snow depth in meters (0..2.5 m) at a world coordinate:
- * 1) Natural snow: 0 m well below snowLineForBiome(biome), rising smoothly to ~1.8-2.3 m on high alpine peaks.
+ * 1) Natural snow: 0 m well below snowLineOf, rising smoothly to ~1.8-2.3 m on high alpine peaks.
  * 2) Artificial snow: active SnowCannons add up to +1.45-1.75 m across their spray cone, even in the valley!
  */
 export function localSnowDepthMeters(city: CityState, worldX: number, worldZ: number, worldY?: number, sprays?: readonly SnowCannonSpray[]): number {
   const y = worldY ?? sampleLiveTerrainHeight(city, worldX, worldZ);
   const baseFactor = citySnowDepth(city) / 100;
-  const line = snowLineForBiome(city.gen?.biome);
+  const line = snowLineOf(city.gen);
 
   let naturalMeters = 0;
   if (y > line - 0.5 && baseFactor > 0.04) {
@@ -288,7 +282,8 @@ export const SKI_LIFT_MAX_SPAN_WORLD = 540;
 
 /** Minimum summit elevation (world Y) required to build a chairlift on a real mountain. */
 export function skiLiftMinSummitY(city: CityState): number {
-  return Math.max(12.0, snowLineForBiome(city.gen?.biome) - 2.0);
+  // Islands without snow can still have lifts, for the view (and snow cannons)
+  return Math.max(12.0, Math.min(26, snowLineOf(city.gen) - 2.0));
 }
 
 export interface SkiLiftSpanValidation {

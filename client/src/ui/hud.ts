@@ -1,20 +1,15 @@
 import { PLANE_SPECS, type PlaneKind } from "../walk/planeFlight.ts";
 import { currentStyle, isGfxStyle, setStyle } from "../render/styleFx.ts";
 import {
-  BIOMES,
-  biomePreset,
   cityTitle,
   climateAt,
-  createCity,
   currentGoal,
   formatClock,
   GOALS,
   RANKS,
   rankFor,
   LEVELS,
-  normalizeSeed,
-  randomSeed,
-  type BiomeId,
+
   type ChatMessage,
   type GoalProgress,
   type LevelStatus,
@@ -32,7 +27,7 @@ import {
   ROOM_MAX_PLAYERS,
 } from "../../../shared/src/index.ts";
 import { playSfx } from "../audio/sfx.ts";
-import { paintMapPreview } from "../render/mapPreview.ts";
+import { mountIslandMaker } from "./islandMaker.ts";
 import { mountBuildMenu } from "./buildMenu.ts";
 import { cargoIcon, upgradeIcon } from "./icons.ts";
 import type { PatchNote } from "./changelog.ts";
@@ -827,25 +822,11 @@ export function createHud(events: HudControls): Hud {
       if (isGfxStyle(value)) setStyle(value);
     });
   }
-  const mapPreview = required<HTMLCanvasElement>("#map-preview");
-  const mapBiome = required<HTMLSelectElement>("#map-biome");
-  const mapBiomeCards = document.querySelectorAll<HTMLButtonElement>("#map-biome-cards .biome-card");
-  const mapBiomeBlurb = required("#map-biome-blurb");
-  const mapSeed = requiredInput("#map-seed");
-  const mapSeedRoll = requiredButton("#map-seed-roll");
-  const mapWater = requiredInput("#map-water");
-  const mapLakes = requiredInput("#map-lakes");
-  const mapRivers = requiredInput("#map-rivers");
-  const mapForest = requiredInput("#map-forest");
-  const mapWaterLabel = required("#map-water-label");
-  const mapLakesLabel = required("#map-lakes-label");
-  const mapRiversLabel = required("#map-rivers-label");
-  const mapForestLabel = required("#map-forest-label");
+  const islandMaker = mountIslandMaker();
   const mapRelaxed = requiredInput("#map-relaxed");
   const optRelaxed = requiredInput("#opt-relaxed");
   const optRelaxedRow = required("#opt-relaxed-row");
   const optDemoBuddy = requiredInput("#opt-demo-buddy");
-  let previewTimer = 0;
   let syncingRelaxed = false;
   let syncingDemoBuddy = false;
 
@@ -859,93 +840,6 @@ export function createHud(events: HudControls): Hud {
     events.onDemoBuddy?.(optDemoBuddy.checked);
   });
 
-  const readMapGen = (): MapGenOptions => {
-    // Pin seed into the field immediately so Solo/Koop can't race the preview timer.
-    if (!mapSeed.value.trim()) mapSeed.value = String(randomSeed());
-    return {
-      seed: normalizeSeed(mapSeed.value.trim()),
-      biome: (BIOMES.some((entry) => entry.id === mapBiome.value) ? mapBiome.value : "temperate") as BiomeId,
-      water: Number(mapWater.value),
-      lakes: Number(mapLakes.value),
-      rivers: Number(mapRivers.value),
-      forest: Number(mapForest.value),
-    };
-  };
-
-  const syncBiomeCards = (id: BiomeId) => {
-    mapBiome.value = id;
-    for (const card of mapBiomeCards) {
-      const active = card.dataset.biome === id;
-      card.classList.toggle("is-active", active);
-      card.setAttribute("aria-pressed", active ? "true" : "false");
-    }
-  };
-
-  const applyBiomeDefaults = (id: BiomeId, keepSeed: boolean) => {
-    const preset = biomePreset(id);
-    syncBiomeCards(preset.id);
-    mapBiomeBlurb.textContent = preset.blurb;
-    mapWater.value = String(preset.water);
-    mapLakes.value = String(preset.lakes);
-    mapRivers.value = String(preset.rivers);
-    mapForest.value = String(preset.forest);
-    mapWaterLabel.textContent = String(preset.water);
-    mapLakesLabel.textContent = String(preset.lakes);
-    mapRiversLabel.textContent = String(preset.rivers);
-    mapForestLabel.textContent = String(preset.forest);
-    if (!keepSeed || !mapSeed.value.trim()) mapSeed.value = String(randomSeed());
-  };
-
-  const refreshMapPreview = () => {
-    window.clearTimeout(previewTimer);
-    previewTimer = window.setTimeout(() => {
-      const opts = readMapGen();
-      if (!mapSeed.value.trim()) mapSeed.value = String(opts.seed);
-      else opts.seed = normalizeSeed(mapSeed.value.trim());
-      paintMapPreview(mapPreview, createCity(undefined, undefined, opts));
-      mapPreview.dataset.ready = "1";
-    }, 60);
-  };
-
-  const syncSliderLabel = (input: HTMLInputElement, label: HTMLElement) => {
-    label.textContent = input.value;
-  };
-
-  mapBiome.addEventListener("change", () => {
-    applyBiomeDefaults(mapBiome.value as BiomeId, true);
-    refreshMapPreview();
-  });
-  for (const card of mapBiomeCards) {
-    card.addEventListener("click", () => {
-      const id = card.dataset.biome as BiomeId | undefined;
-      if (!id) return;
-      applyBiomeDefaults(id, true);
-      refreshMapPreview();
-    });
-  }
-  mapSeedRoll.addEventListener("click", () => {
-    mapSeed.value = String(randomSeed());
-    refreshMapPreview();
-  });
-  mapSeed.addEventListener("change", () => refreshMapPreview());
-  mapSeed.addEventListener("input", () => {
-    window.clearTimeout(previewTimer);
-    previewTimer = window.setTimeout(refreshMapPreview, 220);
-  });
-  for (const [input, label] of [
-    [mapWater, mapWaterLabel],
-    [mapLakes, mapLakesLabel],
-    [mapRivers, mapRiversLabel],
-    [mapForest, mapForestLabel],
-  ] as const) {
-    input.addEventListener("input", () => {
-      syncSliderLabel(input, label);
-      refreshMapPreview();
-    });
-  }
-  applyBiomeDefaults("temperate", false);
-  refreshMapPreview();
-  const createPanel = required<HTMLDetailsElement>("#lobby-create");
   const profileStage = required("#lobby-profiles");
   const homeStage = required("#lobby-home");
   const profileGrid = required("#profile-grid");
@@ -1023,11 +917,8 @@ export function createHud(events: HudControls): Hud {
   };
   profilePanel.addEventListener("toggle", paintProfileHint);
   paintProfileHint();
-  const openCreatePanel = () => {
-    createPanel.open = true;
-    createPanel.scrollIntoView({ block: "nearest", behavior: "smooth" });
-    refreshMapPreview();
-  };
+  const openCreatePanel = () => islandMaker.open();
+  requiredButton("#lobby-create").addEventListener("click", openCreatePanel);
   let stopLobbyLoadingTicker: (() => void) | null = null;
   let lobbyLoadingTip = lobbyLoading.querySelector<HTMLElement>(".lobby-loading-tip");
   if (!lobbyLoadingTip) {
@@ -1069,15 +960,10 @@ export function createHud(events: HudControls): Hud {
         label?.remove();
       }
     }
-    requiredButton("#solo-new").classList.toggle("loading", busy && key === "new");
+    if (busy) islandMaker.close();
     document.querySelector("#lobby-join")?.classList.toggle("loading", busy && key === "join");
   };
-  createPanel.addEventListener("toggle", () => {
-    if (createPanel.open) refreshMapPreview();
-  });
-
   requiredButton("#solo-new").addEventListener("click", () => events.onNewCoop());
-  requiredButton("#coop-new").addEventListener("click", () => events.onNewCoop());
   document.querySelector("#lobby-join")?.addEventListener("submit", (event) => {
     event.preventDefault();
     if (joinCode) events.onJoinCode(joinCode.value);
@@ -2251,7 +2137,7 @@ export function createHud(events: HudControls): Hud {
     },
     playerName: () => name.value,
     roomName: () => room.value,
-    mapGenOptions: () => readMapGen(),
+    mapGenOptions: () => islandMaker.options(),
     relaxedMode: () => mapRelaxed.checked,
   };
 }

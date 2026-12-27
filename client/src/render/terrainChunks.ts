@@ -9,6 +9,7 @@ import {
   chunkGridSize,
   computeVertexHeights,
   computeVertexSands,
+  hasRelief,
   inBounds,
   isWater,
   oceanMask,
@@ -18,7 +19,7 @@ import {
   citySnowDepth,
   localSnowDepthAt,
   sampleLiveTerrainHeight,
-  snowLineForBiome,
+  snowLineOf,
   snowVisualLiftAt,
   subVertexDelta,
   TERRAIN_HEIGHT_MAX,
@@ -382,7 +383,7 @@ export class TerrainChunkManager {
    * Repainting the whole island at once froze the picture every few seconds while it snowed.
    */
   private queueSnow(city: CityState, everything: boolean): void {
-    const from = snowLineForBiome(city.gen?.biome) - 1.5;
+    const from = snowLineOf(city.gen) - 1.5;
     for (const [key, mesh] of this.chunks) {
       if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
       if (everything || mesh.geometry.boundingBox!.max.y >= from) this.snowQueue.add(key);
@@ -604,15 +605,27 @@ function buildChunkGeometry(
   const wetSand = new THREE.Color(biome === "arid" ? 0xc8a472 : 0xbfa674);
   const mossyBank = new THREE.Color(biome === "arid" ? 0x7ba84e : biome === "tropical" ? 0x4ca242 : 0x5ca04c);
   const cliffRock = new THREE.Color(
-    biome === "arid" ? 0xc47b4e : biome === "alpine" ? 0x86909a : biome === "tropical" ? 0x6a7a62 : biome === "archipelago" ? 0xb8b29e : 0x8f8c7a,
+    biome === "arid" ? 0xc06a3c : biome === "alpine" ? 0x9a9b9c : biome === "tropical" ? 0x75705f : biome === "archipelago" ? 0xb8ad94 : 0x97907f,
   );
+  /** Second rock colour: layers and shaded cracks. */
+  const layerRock = new THREE.Color(
+    biome === "arid" ? 0x96482a : biome === "alpine" ? 0x6b7078 : biome === "tropical" ? 0x4c4a42 : biome === "archipelago" ? 0x8c8270 : 0x6f6a5f,
+  );
+  const rockTmp = new THREE.Color();
+  /** How much bare rock the last coloured point showed: rock gets sharp edges, meadows stay soft. */
+  let bare = 0;
+  /** How much snow it showed: snow has facets too, but one clean colour. */
+  let white = 0;
   const alpineSlate = new THREE.Color(0x88929c);
   const highMeadow = new THREE.Color(biome === "tropical" ? 0x7fb866 : 0x8dbb78);
   const alpineSnow = new THREE.Color(0xfafdff);
   const thinSnow = new THREE.Color(0xe6f0fa);
   const alpineSnowShade = new THREE.Color(0xd6eaff);
   const snowTmp = SCRATCH_SNOW_TMP;
-  const snowLine = snowLineForBiome(biome);
+  const snowLine = snowLineOf(city.gen);
+  const treeless = Math.min(60, snowLine);
+  // High mountains keep snow only where it can lie: walls and ribs stay dark
+  const shedFrom = hasRelief(city.gen) ? 0.6 : 0.8;
   const terracottaRidge = new THREE.Color(0xc47648);
   const grassTmp = SCRATCH_GRASS_TMP;
   const matTmp = SCRATCH_MAT_TMP;
@@ -662,9 +675,14 @@ function buildChunkGeometry(
     if (freshWaterNear && h < 1.35) {
       out.lerp(mossyBank, (1 - Math.max(0, Math.min(1, h / 1.35))) * 0.42);
     }
-    if (slope > 0.055) {
-      // Gentle slopes stay green, only steep ones show bare rock
-      out.lerp(cliffRock, smooth01((slope - 0.09) / 0.34) * 0.74);
+    // Meadow and forest reach far up in the lowland, near the tree line even gentler slopes are bare
+    const high = smooth01(h / (treeless * 0.85));
+    white = 0;
+    bare = h < 1.2 ? 0 : smooth01((slope - (0.6 - high * 0.3) - macroN * 0.14) / 0.3);
+    if (bare > 0.01) {
+      const layer = Math.sin(h * 1.55 + macroN * 3.2) * 0.5 + 0.5;
+      rockTmp.copy(cliffRock).lerp(layerRock, Math.min(1, layer * layer * 0.7 + Math.max(0, microN) * 0.6));
+      out.lerp(rockTmp, bare * 0.94);
     }
     if (biome === "arid" && h > 1.5) out.lerp(terracottaRidge, Math.min(0.54, (h - 1.5) * 0.18));
     const hdRock = h + (microN * 0.45 + macroN * 0.35) * 0.6;
@@ -702,7 +720,7 @@ function buildChunkGeometry(
     const cannonSnow = !naturalSnow && localSnow >= 12 + edgeNoise * 4;
     if (naturalSnow || cannonSnow) {
       // Steep alpine cliffs shed snow so dark rock peeks through naturally
-      const cliffShed = slope > 0.56 ? Math.max(0, 1 - (slope - 0.56) * 2.4) : 1;
+      const cliffShed = slope > shedFrom ? Math.max(0, 1 - (slope - shedFrom + microN * 0.12) * 2.4) : 1;
       if (cliffShed > 0.15) {
         const crispEdge = naturalSnow
           ? Math.min(1, 0.78 + ((hdSnow - snowLine) / 0.55) * 0.22)
@@ -720,6 +738,8 @@ function buildChunkGeometry(
           snowTmp.lerp(alpineSnowShade, shadeSide * 0.42);
         }
         out.lerp(snowTmp, snowWeight);
+        white = snowWeight;
+        bare = Math.max(bare * (1 - snowWeight * 0.4), 0.62 * smooth01((h - snowLine - 2) / 8));
       }
     }
 
@@ -748,6 +768,30 @@ function buildChunkGeometry(
     positions.push(ax, ay, az, bx, by, bz, cx, cy, cz);
     normals.push(an[0], an[1], an[2], bn[0], bn[1], bn[2], cn[0], cn[1], cn[2]);
     colors.push(ac.r, ac.g, ac.b, bc.r, bc.g, bc.b, cc.r, cc.g, cc.b);
+  };
+
+  let grain = 0.5;
+  const facet = (
+    sharp: number,
+    ax: number, ay: number, az: number, ac: THREE.Color, an: [number, number, number],
+    bx: number, by: number, bz: number, bc: THREE.Color, bn: [number, number, number],
+    cx: number, cy: number, cz: number, cc: THREE.Color, cn: [number, number, number],
+  ) => {
+    let fx = (by - ay) * (cz - az) - (bz - az) * (cy - ay);
+    let fy = (bz - az) * (cx - ax) - (bx - ax) * (cz - az);
+    let fz = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+    const len = Math.hypot(fx, fy, fz) || 1;
+    fx /= len;
+    fy /= len;
+    fz /= len;
+    const soft = 1 - sharp;
+    const mr = (ac.r + bc.r + cc.r) / 3;
+    const mg = (ac.g + bc.g + cc.g) / 3;
+    const mb = (ac.b + bc.b + cc.b) / 3;
+    const tone = 1 + (terrainNoise(ax + cx, az + bz, seed + 57, 0.37) - 0.5) * grain * sharp;
+    positions.push(ax, ay, az, bx, by, bz, cx, cy, cz);
+    for (const n of [an, bn, cn]) normals.push(n[0] * soft + fx * sharp, n[1] * soft + fy * sharp, n[2] * soft + fz * sharp);
+    for (const c of [ac, bc, cc]) colors.push((c.r * soft + mr * sharp) * tone, (c.g * soft + mg * sharp) * tone, (c.b * soft + mb * sharp) * tone);
   };
 
   const addSkirt = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, cellX: number, cellY: number, sandy: boolean) => {
@@ -809,12 +853,27 @@ function buildChunkGeometry(
           const n01 = subNormal(gsx, gsy + 1);
 
           colorAt(gsx, gsy, c00);
+          let edge = bare;
+          let cold = white;
           colorAt(gsx + 1, gsy, c10);
+          edge += bare;
+          cold += white;
           colorAt(gsx + 1, gsy + 1, c11);
+          edge += bare;
+          cold += white;
           colorAt(gsx, gsy + 1, c01);
-
+          edge += bare;
+          cold += white;
+          if (edge > 0.2) {
+            // Rock: both triangles get their own flat face and a slightly different tone
+            const sharp = Math.min(1, edge / 2.4);
+            grain = 0.5 * (1 - Math.min(1, cold / 3.2) * 0.86);
+            facet(sharp, p00x, h00, p00z, c00, n00, p01x, h01, p01z, c01, n01, p11x, h11, p11z, c11, n11);
+            facet(sharp, p00x, h00, p00z, c00, n00, p11x, h11, p11z, c11, n11, p10x, h10, p10z, c10, n10);
+          } else {
           pushTri(p00x, h00, p00z, c00, n00, p01x, h01, p01z, c01, n01, p11x, h11, p11z, c11, n11);
           pushTri(p00x, h00, p00z, c00, n00, p11x, h11, p11z, c11, n11, p10x, h10, p10z, c10, n10);
+          }
 
           // If dug below water level, emit a water surface quad for the pit
           if (Math.min(h00, h10, h11, h01) < TERRAIN_WATER_LEVEL - 0.03) {

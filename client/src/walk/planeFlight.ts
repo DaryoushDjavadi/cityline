@@ -102,7 +102,8 @@ export interface PlaneFlightHost {
 const STICK_R = 44;
 const CITY_WATER_Y = -0.18;
 const PARK_WATER_Y = -0.26;
-const MAX_ALT = 94;
+/** Well above the highest summit (118 m). */
+const MAX_ALT = 170;
 const MIN_CLEARANCE = 7.5;
 
 const SVG_CAM = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h3l2-2h6l2 2h3v11H4z"/><circle cx="12" cy="12.5" r="3"/></svg>';

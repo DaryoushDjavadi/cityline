@@ -38,7 +38,7 @@ async function boot(page: Page, fresh = true): Promise<void> {
     await gate.waitFor({ state: "hidden", timeout: 15_000 });
   }
   if (!fresh) return;
-  await page.locator("#lobby-create > summary").click().catch(() => undefined);
+  await page.locator("#lobby-create").click().catch(() => undefined);
   await page.locator("#map-seed").fill("1842");
   await page.locator("#solo-new").click();
   await page.locator("#lobby").waitFor({ state: "hidden", timeout: 20_000 });

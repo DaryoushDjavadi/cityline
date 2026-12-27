@@ -645,88 +645,15 @@
             <div id="room-list" class="rooms visually-hidden" hidden></div>
           </section>
 
-          <details class="lobby-block lobby-create" id="lobby-create">
-            <summary class="lobby-create-toggle">
-              <span class="lobby-create-copy">
-                <p class="lobby-kicker">Freies Spiel · Optionen</p>
-                <h2>Eigene Karte</h2>
-              </span>
-              <span class="lobby-create-state"></span>
-            </summary>
-            <div class="lobby-create-body">
-              <p class="note">Biom und Landschaft wählen — die Vorschau zeigt die Karte vor dem Start. Die Stadt öffnet als Koop-Raum, allein spielen geht trotzdem.</p>
-              <label class="field">Stadtname <input id="room" value="" maxlength="24" autocomplete="off" spellcheck="false" placeholder="Zufälliger Name" /></label>
-              <label class="field map-relaxed" title="Ohne Tutorial-Aufträge und Quest-HUD — einfach bauen">
-                <input id="map-relaxed" type="checkbox" />
-                <span>Relaxed Mode <em>ohne Aufträge</em></span>
-              </label>
-              <div class="row lobby-create-actions">
-                <button id="solo-new" type="button">Stadt starten</button>
-                <button id="coop-new" type="button" class="coop" hidden>Koop starten</button>
-                <button id="solo-continue" type="button" hidden>Gespeicherte Stadt öffnen</button>
-              </div>
-              <div class="map-gen">
-                <div class="map-preview-wrap"><canvas id="map-preview" width="256" height="256" aria-label="Kartenvorschau"></canvas></div>
-                <div class="map-gen-controls">
-                  <label class="field">Biom
-                    <select id="map-biome" class="biome-select-native">
-                      <option value="temperate">Gemäßigt</option>
-                      <option value="arid">Trocken</option>
-                      <option value="alpine">Alpin</option>
-                      <option value="tropical">Tropisch</option>
-                      <option value="archipelago">Archipel</option>
-                    </select>
-                    <div id="map-biome-cards" class="biome-cards" role="radiogroup" aria-label="Biom wählen">
-                      <button type="button" class="biome-card is-active" data-biome="temperate" aria-pressed="true">
-                        <span class="biome-swatch biome-swatch-temperate"></span>
-                        <span class="biome-card-name">Gemäßigt</span>
-                        <span class="biome-card-tag">Flusstal</span>
-                      </button>
-                      <button type="button" class="biome-card" data-biome="arid" aria-pressed="false">
-                        <span class="biome-swatch biome-swatch-arid"></span>
-                        <span class="biome-card-name">Trocken</span>
-                        <span class="biome-card-tag">Oasen</span>
-                      </button>
-                      <button type="button" class="biome-card" data-biome="alpine" aria-pressed="false">
-                        <span class="biome-swatch biome-swatch-alpine"></span>
-                        <span class="biome-card-name">Alpin</span>
-                        <span class="biome-card-tag">Bergseen</span>
-                      </button>
-                      <button type="button" class="biome-card" data-biome="tropical" aria-pressed="false">
-                        <span class="biome-swatch biome-swatch-tropical"></span>
-                        <span class="biome-card-name">Tropisch</span>
-                        <span class="biome-card-tag">Lagunen</span>
-                      </button>
-                      <button type="button" class="biome-card" data-biome="archipelago" aria-pressed="false">
-                        <span class="biome-swatch biome-swatch-archipelago"></span>
-                        <span class="biome-card-name">Archipel</span>
-                        <span class="biome-card-tag">Inselwelt</span>
-                      </button>
-                    </div>
-                  </label>
-                  <p id="map-biome-blurb" class="map-gen-blurb">Sanfte Hügel, fruchtbare Flusstäler, Mischwald und sonnige Buchten.</p>
-                  <label class="field seed-field">Seed
-                    <span class="seed-row">
-                      <input id="map-seed" type="text" inputmode="numeric" maxlength="12" autocomplete="off" spellcheck="false" />
-                      <button id="map-seed-roll" type="button" title="Zufalls-Seed">Zufall</button>
-                    </span>
-                  </label>
-                  <label class="field map-slider"><span>Meer</span><b id="map-water-label">42</b>
-                    <input id="map-water" type="range" min="0" max="100" value="42" />
-                  </label>
-                  <label class="field map-slider"><span>Seen</span><b id="map-lakes-label">48</b>
-                    <input id="map-lakes" type="range" min="0" max="100" value="48" />
-                  </label>
-                  <label class="field map-slider"><span>Flüsse</span><b id="map-rivers-label">55</b>
-                    <input id="map-rivers" type="range" min="0" max="100" value="55" />
-                  </label>
-                  <label class="field map-slider"><span>Wald</span><b id="map-forest-label">50</b>
-                    <input id="map-forest" type="range" min="0" max="100" value="50" />
-                  </label>
-                </div>
-              </div>
-            </div>
-          </details>
+          <button type="button" class="lobby-block lobby-create" id="lobby-create">
+            <span class="lobby-create-copy">
+              <span class="lobby-kicker">Freies Spiel</span>
+              <b>Neue Insel</b>
+              <small>Landschaft, Berge und Küste selbst einstellen</small>
+            </span>
+            <span class="lobby-create-go" aria-hidden="true">Gestalten</span>
+          </button>
+          <button id="solo-continue" type="button" hidden>Gespeicherte Stadt öffnen</button>
 
           <details class="lobby-block lobby-levels" id="lobby-levels">
             <summary class="lobby-levels-toggle">
@@ -747,6 +674,56 @@
         </div>
       </section>
     </div>
+
+    <section id="island-maker" hidden tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="im-title">
+      <header class="im-head">
+        <button id="im-back" type="button">Zurück</button>
+        <h1 id="im-title">Neue Insel</h1>
+      </header>
+      <div class="im-stage">
+        <canvas id="im-view" aria-label="3D-Vorschau der Insel, ziehen dreht"></canvas>
+        <p id="im-facts" class="im-facts" aria-live="polite"></p>
+        <button id="map-seed-roll" type="button">Andere Insel würfeln</button>
+      </div>
+      <div class="im-panel">
+        <div id="map-biome-cards" class="biome-cards" role="radiogroup" aria-label="Landschaft wählen">
+              <button type="button" class="biome-card" data-biome="temperate" role="radio" aria-checked="false"><span class="biome-swatch biome-swatch-temperate"></span><span class="biome-card-name">Gemäßigt</span><span class="biome-card-tag">Mittelgebirge</span></button>
+              <button type="button" class="biome-card" data-biome="alpine" role="radio" aria-checked="false"><span class="biome-swatch biome-swatch-alpine"></span><span class="biome-card-name">Alpin</span><span class="biome-card-tag">Wie die Schweiz</span></button>
+              <button type="button" class="biome-card" data-biome="tropical" role="radio" aria-checked="false"><span class="biome-swatch biome-swatch-tropical"></span><span class="biome-card-name">Tropisch</span><span class="biome-card-tag">Vulkan</span></button>
+              <button type="button" class="biome-card" data-biome="arid" role="radio" aria-checked="false"><span class="biome-swatch biome-swatch-arid"></span><span class="biome-card-name">Trocken</span><span class="biome-card-tag">Tafelberge</span></button>
+              <button type="button" class="biome-card" data-biome="archipelago" role="radio" aria-checked="false"><span class="biome-swatch biome-swatch-archipelago"></span><span class="biome-card-name">Archipel</span><span class="biome-card-tag">Viele Inseln</span></button>
+        </div>
+        <p id="map-biome-blurb" class="im-blurb"></p>
+        <fieldset><legend>Berge</legend>
+            <label class="im-slider"><span>Anzahl</span><output id="map-mountains-label"></output>
+              <input id="map-mountains" type="range" min="0" max="100" aria-label="Anzahl" /><small>keine</small><small>überall</small></label>
+            <label class="im-slider"><span>Höhe</span><output id="map-relief-label"></output>
+              <input id="map-relief" type="range" min="0" max="100" aria-label="Höhe" /><small>Hügel</small><small>Hochgebirge</small></label>
+            <label class="im-slider"><span>Schnee</span><output id="map-snow-label"></output>
+              <input id="map-snow" type="range" min="0" max="100" aria-label="Schnee" /><small>keiner</small><small>bis ins Tal</small></label>
+        </fieldset>
+        <fieldset><legend>Land</legend>
+            <label class="im-slider"><span>Hügel</span><output id="map-hills-label"></output>
+              <input id="map-hills" type="range" min="0" max="100" aria-label="Hügel" /><small>eben</small><small>wellig</small></label>
+            <label class="im-slider"><span>Wald</span><output id="map-forest-label"></output>
+              <input id="map-forest" type="range" min="0" max="100" aria-label="Wald" /><small>offen</small><small>dicht</small></label>
+        </fieldset>
+        <fieldset><legend>Wasser</legend>
+            <label class="im-slider"><span>Meer</span><output id="map-water-label"></output>
+              <input id="map-water" type="range" min="0" max="100" aria-label="Meer" /><small>große Insel</small><small>kleine Insel</small></label>
+            <label class="im-slider"><span>Seen</span><output id="map-lakes-label"></output>
+              <input id="map-lakes" type="range" min="0" max="100" aria-label="Seen" /><small>keine</small><small>viele</small></label>
+            <label class="im-slider"><span>Flüsse</span><output id="map-rivers-label"></output>
+              <input id="map-rivers" type="range" min="0" max="100" aria-label="Flüsse" /><small>keine</small><small>viele</small></label>
+        </fieldset>
+        <label class="im-seed">Inselnummer <input id="map-seed" type="text" inputmode="numeric" maxlength="12" autocomplete="off" spellcheck="false" /><small>Gleiche Nummer und Regler ergeben die gleiche Insel.</small></label>
+      </div>
+      <div class="im-foot">
+        <label class="im-name">Stadtname <input id="room" value="" maxlength="24" autocomplete="off" spellcheck="false" placeholder="Zufälliger Name" /></label>
+        <label class="im-relaxed" title="Ohne Tutorial-Aufträge, einfach bauen"><input id="map-relaxed" type="checkbox" /> Ohne Aufträge</label>
+        <button id="solo-new" type="button">Insel erstellen</button>
+      </div>
+    </section>
 
     <div id="name-gate" hidden>
       <section class="sheet gate-sheet">

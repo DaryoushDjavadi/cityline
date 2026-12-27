@@ -47,9 +47,9 @@ async function dismissQuestHint(page: Page): Promise<void> {
 async function openCreate(page: Page): Promise<void> {
   const panel = page.locator("#lobby-create");
   if (!(await panel.getAttribute("open"))) {
-    await page.locator("#lobby-create > summary").click();
+    await page.locator("#lobby-create").click();
   }
-  await page.locator("#coop-new").waitFor({ state: "visible" });
+  await page.locator("#solo-new").waitFor({ state: "visible" });
 }
 
 async function setLandMap(page: Page): Promise<void> {
@@ -238,7 +238,7 @@ async function main(): Promise<void> {
 
     await setLandMap(host);
     await host.locator("#room").fill(CITY);
-    await host.locator("#coop-new").click();
+    await host.locator("#solo-new").click();
     await waitPlaying(host, /Koop/);
     await pageWaitE2e(host);
     await expectMode(host, CITY);

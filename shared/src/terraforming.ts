@@ -15,7 +15,7 @@ export const TERRAIN_DELTA_MIN = -3.4;
 export const TERRAIN_DELTA_MAX = 36.0;
 /** Min/max absolute world terrain height. */
 export const TERRAIN_HEIGHT_MIN = -1.25;
-export const TERRAIN_HEIGHT_MAX = 68.0;
+export const TERRAIN_HEIGHT_MAX = 118.0;
 /** Angle-of-repose max height difference between adjacent sub-vertices (5 world units apart). */
 const MAX_SLOPE_STEP = 1.35;
 

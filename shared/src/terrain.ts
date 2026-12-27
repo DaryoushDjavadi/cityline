@@ -1,4 +1,6 @@
 import { DIRS, ROAD_FLAG, cellIndex, inBounds } from "./grid.ts";
+import { fbm, hash2, mulberry, valueNoise } from "./noise.ts";
+import { genKey, hasRelief, reliefPlan, reliefSnowLine } from "./relief.ts";
 import { ServiceKind, type BiomeId, type CityState, type MapGen } from "./types.ts";
 
 export const TERRAIN_LAND = 0;
@@ -6,6 +8,8 @@ export const TERRAIN_WATER = 1;
 export const TERRAIN_BEACH = 2;
 
 export type { BiomeId, MapGen };
+export { mulberry };
+export { summitHeight } from "./relief.ts";
 
 export interface MapGenOptions {
   seed?: number;
@@ -14,6 +18,12 @@ export interface MapGenOptions {
   lakes?: number;
   forest?: number;
   rivers?: number;
+  /** 2 = generator with valleys (relief.ts). Levels and old towns stay on the first one. */
+  v?: 2;
+  mountains?: number;
+  relief?: number;
+  hills?: number;
+  snow?: number;
 }
 
 export interface BiomePreset {
@@ -24,14 +34,16 @@ export interface BiomePreset {
   lakes: number;
   forest: number;
   rivers: number;
+  /** Sliders of generator 2. */
+  land: { water: number; lakes: number; forest: number; rivers: number; mountains: number; relief: number; hills: number; snow: number };
 }
 
 export const BIOMES: BiomePreset[] = [
-  { id: "temperate", label: "Gemäßigt", blurb: "Sanfte Hügel, fruchtbare Flusstäler, Mischwald und sonnige Buchten.", water: 40, lakes: 46, forest: 54, rivers: 60 },
-  { id: "arid", label: "Trocken", blurb: "Terrakotta-Tafelberge, goldene Dünen, Felsplateaus und grüne Oasen.", water: 52, lakes: 18, forest: 16, rivers: 28 },
-  { id: "alpine", label: "Alpin", blurb: "Steile Schneegipfel, tiefe Fjorde, klare Bergseen und dichter Nadelwald.", water: 38, lakes: 52, forest: 70, rivers: 76 },
-  { id: "tropical", label: "Tropisch", blurb: "Türkisfarbene Lagunen, Korallensand, Dschungelhügel und üppige Flora.", water: 38, lakes: 76, forest: 86, rivers: 52 },
-  { id: "archipelago", label: "Archipel", blurb: "Sonnige Inselwelt mit geschützten Buchten, Sandbänken und seichtem Meer.", water: 70, lakes: 24, forest: 44, rivers: 20 },
+  { id: "temperate", label: "Gemäßigt", blurb: "Bewaldete Mittelgebirge, breite Flusstäler, Wiesen und sonnige Buchten.", water: 40, lakes: 46, forest: 54, rivers: 60, land: { water: 34, lakes: 42, forest: 54, rivers: 58, mountains: 58, relief: 62, hills: 52, snow: 34 } },
+  { id: "arid", label: "Trocken", blurb: "Rote Tafelberge mit steilen Kanten, weite Ebenen dazwischen und grüne Oasen am Fluss.", water: 52, lakes: 18, forest: 16, rivers: 28, land: { water: 38, lakes: 22, forest: 18, rivers: 30, mountains: 62, relief: 40, hills: 30, snow: 0 } },
+  { id: "alpine", label: "Alpin", blurb: "Hohe Gipfel wie in der Schweiz: oben Fels und Schnee, darunter Nadelwald, in den grünen Tälern Platz für Orte an See und Fluss.", water: 38, lakes: 52, forest: 70, rivers: 76, land: { water: 26, lakes: 46, forest: 66, rivers: 66, mountains: 80, relief: 96, hills: 34, snow: 45 } },
+  { id: "tropical", label: "Tropisch", blurb: "Ein Vulkan mit Krater, zerfurchte Dschungelhänge, Lagunen und heller Korallensand.", water: 38, lakes: 76, forest: 86, rivers: 52, land: { water: 38, lakes: 62, forest: 84, rivers: 48, mountains: 72, relief: 74, hills: 46, snow: 0 } },
+  { id: "archipelago", label: "Archipel", blurb: "Eine große Insel und viele kleine drumherum, jede mit eigenem Hügel, dazwischen seichtes Meer.", water: 70, lakes: 24, forest: 44, rivers: 20, land: { water: 44, lakes: 18, forest: 46, rivers: 0, mountains: 62, relief: 58, hills: 40, snow: 0 } },
 ];
 
 export function biomePreset(id: BiomeId): BiomePreset {
@@ -41,6 +53,22 @@ export function biomePreset(id: BiomeId): BiomePreset {
 export function resolveMapGen(opts: MapGenOptions = {}): MapGen {
   const biome = opts.biome && BIOMES.some((entry) => entry.id === opts.biome) ? opts.biome : "temperate";
   const preset = biomePreset(biome);
+  if (opts.v === 2) {
+    const land = preset.land;
+    return {
+      seed: normalizeSeed(opts.seed),
+      biome,
+      v: 2,
+      water: clamp(opts.water ?? land.water, 0, 100),
+      lakes: clamp(opts.lakes ?? land.lakes, 0, 100),
+      forest: clamp(opts.forest ?? land.forest, 0, 100),
+      rivers: clamp(opts.rivers ?? land.rivers, 0, 100),
+      mountains: clamp(opts.mountains ?? land.mountains, 0, 100),
+      relief: clamp(opts.relief ?? land.relief, 0, 100),
+      hills: clamp(opts.hills ?? land.hills, 0, 100),
+      snow: clamp(opts.snow ?? land.snow, 0, 100),
+    };
+  }
   return {
     seed: normalizeSeed(opts.seed),
     biome,
@@ -235,6 +263,13 @@ export function pourTerrain(city: CityState, opts: MapGenOptions = {}): void {
   const gen = resolveMapGen(opts);
   city.gen = gen;
   city.terrain.fill(0);
+  if (hasRelief(gen)) {
+    const plan = reliefPlan(gen, city.width, city.height);
+    for (let i = 0; i < city.terrain.length; i += 1) if (plan.coast[i]! <= 0 || plan.wet[i] === 1) city.terrain[i] = TERRAIN_WATER;
+    ensureBeaches(city);
+    city.rng = gen.seed >>> 0;
+    return;
+  }
   const random = mulberry(gen.seed);
 
   if (gen.biome === "archipelago") carveArchipelago(city, gen, random);
@@ -277,14 +312,6 @@ export function pourTerrain(city: CityState, opts: MapGenOptions = {}): void {
 
   ensureBeaches(city);
   city.rng = gen.seed >>> 0;
-}
-
-export function mulberry(seed: number): () => number {
-  let state = seed >>> 0;
-  return () => {
-    state = (Math.imul(state ^ (state >>> 15), 0x2c1b3c6d) + 0x165667b1) >>> 0;
-    return state / 4294967296;
-  };
 }
 
 function carveContinent(city: CityState, gen: MapGen, random: () => number): void {
@@ -646,6 +673,17 @@ function touchesWater(city: CityState, x: number, y: number): boolean {
   return false;
 }
 
+/** Generator 2: the planned height, pulled down to the water over the last three cells. */
+function reliefHill(city: CityState, x: number, y: number, index: number): number {
+  const planned = reliefPlan(city.gen!, city.width, city.height).field[index]!;
+  if (city.terrain[index] === TERRAIN_BEACH) return 0.08 + Math.min(0.14, planned * 0.03);
+  // Filled-up sea has no planned height
+  const land = Math.max(0.24, planned);
+  const inland = waterDistance(city, x, y);
+  if (inland <= 1) return touchesWater(city, x, y) ? Math.min(0.55, 0.12 + land * 0.12) : land * 0.3;
+  return inland === 2 ? Math.min(land, 0.3 + land * 0.42) : inland === 3 ? Math.min(land, 0.3 + land * 0.78) : land;
+}
+
 /** Raw hill height in world units. Old saves without gen stay flat. */
 function computeHill(city: CityState, x: number, y: number, index: number, inland: number): number {
   if (!city.gen) return 0;
@@ -736,6 +774,7 @@ export function rawHill(city: CityState, x: number, y: number): number {
   if (!city.gen || !inBounds(city, x, y)) return 0;
   const index = cellIndex(city, x, y);
   if (city.terrain[index] === TERRAIN_WATER) return -0.14;
+  if (hasRelief(city.gen)) return reliefHill(city, x, y, index);
   const inland = waterDistance(city, x, y);
   if (inland < 2 || city.terrain[index] === TERRAIN_BEACH) return computeHill(city, x, y, index, inland);
   const cache = hillCacheFor(city);
@@ -802,7 +841,10 @@ export function cellHeight(city: CityState, x: number, y: number): number {
   const raw = rawHill(city, x, y);
   // 0.175: Auto-flattening creates a clean terraced pad at natural hillside elevation instead of digging a deep pit.
   let height = raw;
-  if (cellFlattened(city, index)) {
+  if (hasRelief(city.gen)) {
+    // Houses and roads stand on the slope as it is, each on a level pad: villages and hairpin roads up the mountain
+    height = Math.max(0.16, raw);
+  } else if (cellFlattened(city, index)) {
     const manualFlat = ((city.sculpt[index] ?? 0) & SCULPT_FLAT) !== 0;
     if (manualFlat && (city.roads[index] & ROAD_FLAG) === 0 && city.levels[index] === 0 && city.services[index] === ServiceKind.None) {
       height = 0.16 * 0.88 + raw * 0.12;
@@ -811,7 +853,7 @@ export function cellHeight(city: CityState, x: number, y: number): number {
     }
   }
   height += sculptRaise(city.sculpt[index] ?? 0) * SCULPT_RAISE_STEP;
-  return Math.max(0, Math.min(68.0, height));
+  return Math.max(0, Math.min(hasRelief(city.gen) ? 118.0 : 68.0, height));
 }
 
 /** Shared-vertex height: pads flatten their corners so buildings sit level. */
@@ -831,7 +873,7 @@ let stillHeights: Float64Array | null = null;
 
 /** Known corner heights of `city`; corners next to changed cells are forgotten. */
 function rememberedHeights(city: CityState): Float64Array {
-  const ground = city.width + ":" + city.height + ":" + (city.gen ? city.gen.seed + ":" + city.gen.biome : "-");
+  const ground = city.width + ":" + city.height + ":" + genKey(city.gen);
   const known = heightMemory.get(city);
   let coast = !known || known.ground !== ground;
   // The distance to the water shapes the hills far around: a changed coast starts over
@@ -913,35 +955,6 @@ export function occupancyStamp(city: CityState): number {
     hash = Math.imul(hash, 16777619);
   }
   return hash >>> 0;
-}
-
-function fbm(x: number, y: number, seed: number, scale: number): number {
-  const a = valueNoise(x * scale, y * scale, seed);
-  const b = valueNoise(x * scale * 2.1, y * scale * 2.1, seed + 17);
-  const c = valueNoise(x * scale * 4.3, y * scale * 4.3, seed + 41);
-  return a * 0.55 + b * 0.3 + c * 0.15;
-}
-
-function valueNoise(x: number, y: number, seed: number): number {
-  const x0 = Math.floor(x);
-  const y0 = Math.floor(y);
-  const tx = fade(x - x0);
-  const ty = fade(y - y0);
-  const a = hash2(x0, y0, seed);
-  const b = hash2(x0 + 1, y0, seed);
-  const c = hash2(x0, y0 + 1, seed);
-  const d = hash2(x0 + 1, y0 + 1, seed);
-  return a + (b - a) * tx + (c - a) * ty + (a - b - c + d) * tx * ty;
-}
-
-function fade(t: number): number {
-  return t * t * (3 - 2 * t);
-}
-
-function hash2(x: number, y: number, seed: number): number {
-  let hash = Math.imul(x + seed * 13, 374761393) ^ Math.imul(y + seed * 7, 668265263);
-  hash = Math.imul(hash ^ (hash >>> 13), 1274126177);
-  return ((hash ^ (hash >>> 16)) >>> 0) / 4294967296;
 }
 
 function clamp(value: number, min: number, max: number): number {
@@ -1219,4 +1232,12 @@ export function shorePierOverWater(city: CityState, waterIndex: number): number 
     if (pier && pier.waterIndex === waterIndex) return landIdx;
   }
   return null;
+}
+
+/** Height in metres above which snow lies, for one island. */
+export function snowLineOf(gen: MapGen | undefined): number {
+  if (gen && hasRelief(gen)) return reliefSnowLine(gen);
+  if (gen?.biome === "alpine") return 18.0;
+  if (gen?.biome === "arid" || gen?.biome === "tropical" || gen?.biome === "archipelago") return 23.0;
+  return 21.0;
 }

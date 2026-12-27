@@ -37,7 +37,7 @@ async function enter(page: Page): Promise<void> {
 }
 
 async function startSolo(page: Page): Promise<void> {
-  await page.locator("#lobby-create > summary").click().catch(() => undefined);
+  await page.locator("#lobby-create").click().catch(() => undefined);
   await page.locator("#map-seed").fill("1842");
   await page.locator("#map-water").evaluate((el) => {
     const input = el as HTMLInputElement;
