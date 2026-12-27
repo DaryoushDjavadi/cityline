@@ -37,11 +37,13 @@ import {
   type Walker,
   type ZooState,
   type Climate,
+  isTraining,
 } from "../../../shared/src/index.ts";
 import { goldenAmount, nightAmount, sunElevation, skyGradient } from "./look.ts";
 import { ZooLayer, type Reaction, type ZooSite } from "./zooLayer.ts";
 import { buildWildFlowerGeometry, buildPersonModels } from "./models.ts";
 import { HabitatDressing, SPOT_SIZE, itemScale, spotFromOffset, spotOffset } from "./habitatDressing.ts";
+import { UMBRELLA_COLORS, handUmbrellaGeometry, photoCameraGeometry } from "./pedLife.ts";
 import { StyleFx } from "./styleFx.ts";
 import { boothGeometry, borderGeometry, noticeBoardGeometry, outerTreeGeometry, parkBushGeometry, parkFountainGeometry, parkLanternGeometry, parkObjectGeometry, planterGeometry, rideSignPostGeometry } from "./parkModels.ts";
 import { rng, setWindTime, swayMaterial, tuftGeometry } from "./zooDecor.ts";
@@ -356,6 +358,10 @@ export class ParkScene {
   private readonly balloonStrings: THREE.InstancedMesh;
   /** 0.194: snacks in visitors' hands (food cone / drink cup), one instanced draw call. */
   private readonly snacks: THREE.InstancedMesh;
+  /** Umbrellas in the rain, cameras at the fences. */
+  private readonly umbrellas: THREE.InstancedMesh;
+  private readonly cameras: THREE.InstancedMesh;
+  private rainy = false;
   private readonly balloonDir = new THREE.Vector3();
   private readonly balloonQuat = new THREE.Quaternion();
   private readonly ghost: THREE.InstancedMesh;
@@ -604,6 +610,12 @@ export class ParkScene {
     this.snacks.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(VISITOR_CAP * 3), 3);
     this.snacks.visible = false;
     this.scene.add(this.snacks);
+    const props = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7 });
+    this.umbrellas = instanced(handUmbrellaGeometry(), props, VISITOR_CAP, false);
+    this.umbrellas.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(VISITOR_CAP * 3), 3);
+    this.cameras = instanced(photoCameraGeometry(), props, 48, false);
+    for (const mesh of [this.umbrellas, this.cameras]) mesh.visible = false;
+    this.scene.add(this.umbrellas, this.cameras);
 
     const ghostGeo = new THREE.BoxGeometry(PARK_TILE * 0.94, 0.12, PARK_TILE * 0.94);
     ghostGeo.translate(0, 0.12, 0);
@@ -922,6 +934,7 @@ export class ParkScene {
       this.placeRideSigns();
     }
     this.staff.setState(zoo, this.grid, tick);
+    this.crowd.setActs((zoo.acts ?? []).filter((act) => !isTraining(act.trainUntil, tick)));
     this.care.setState(zoo, this.grid, tick);
     this.announceShows(zoo, tick);
     const placed = zoo.habitats.map((habitat) => ({ habitat, ...habitatWorld(habitat.cell) }));
@@ -1742,6 +1755,7 @@ export class ParkScene {
     let bestD = reach;
     for (const walker of this.crowd.walkers) {
       if (walker.state === "gone" || walker.state === "ride") continue;
+      if (walker.inside) continue;
       const at = this.walkerWorld(walker);
       const p = this.project(at.x, 0.95, at.z);
       if (p.behind) continue;
@@ -2220,6 +2234,8 @@ export class ParkScene {
     used.clear();
     let balloonCount = 0;
     let snackCount = 0;
+    let umbrellaCount = 0;
+    let cameraCount = 0;
     const player = this.walking ? this.camera.position : null;
     // Rebuild the avoidance hash from last frame's smoothed poses; forget visitors who left.
     this.avoidGrid.clear();
@@ -2248,6 +2264,11 @@ export class ParkScene {
     if (this.walkerVis.size > alive.size + 32) for (const id of [...this.walkerVis.keys()]) if (!alive.has(id)) this.walkerVis.delete(id);
     for (const walker of this.crowd.walkers) {
       if (walker.state === "gone" || walker.state === "ride" || walker.id === this.egoGuest || this.brawls.isBrawling(walker.id)) continue;
+      if (walker.inside) {
+        // Behind the door; steps out again where it went in.
+        this.walkerVis.delete(walker.id);
+        continue;
+      }
       const gait = Math.floor(this.time * 5.5 + walker.id * 0.7);
       const pose = walker.state === "sit" ? "sit" : walker.state === "walk" ? (gait % 2 ? "walkL" : "walkR") : "idle";
       const at = this.visPose(walker, dt, player);
@@ -2279,7 +2300,26 @@ export class ParkScene {
       const bob = (walker.state === "walk" && !externalPeopleAnimated() ? Math.abs(Math.sin(this.time * Math.PI * (5.1 + (wSeed % 9) * 0.1) + walker.id)) * 0.07 : 0) + idleShift + joyHop;
       // 0.159: RCT3 visitor balloon (souvenir buyers + a cheerful ~38% of park guests).
       const hasBalloon = walker.balloon !== undefined || walker.id % 3 === 1 || (isKid && walker.id % 2 === 0);
-      if (hasBalloon && balloonCount < VISITOR_CAP) {
+      const dry = this.rainy && !isKid && wSeed % 10 < 8 && walker.state !== "sit";
+      if (dry && umbrellaCount < VISITOR_CAP) {
+        const heading = at.heading + lookSway;
+        this.dummy.position.set(at.x + Math.cos(heading) * 0.2 * wHeight, (0.86 + bob) * wHeight, at.z - Math.sin(heading) * 0.2 * wHeight);
+        this.dummy.rotation.set(0, heading, 0);
+        this.dummy.scale.set(wHeight, wHeight, wHeight);
+        this.dummy.updateMatrix();
+        this.umbrellas.setMatrixAt(umbrellaCount, this.dummy.matrix);
+        this.umbrellas.setColorAt(umbrellaCount, this.color.setHex(UMBRELLA_COLORS[(wSeed >> 3) % UMBRELLA_COLORS.length]!));
+        umbrellaCount += 1;
+      }
+      if (walker.snapUntil !== undefined && walker.snapUntil > this.crowd.time && walker.state === "look" && cameraCount < 48) {
+        this.dummy.position.set(at.x, 0.08, at.z);
+        this.dummy.rotation.set(0, at.heading + lookSway, 0);
+        this.dummy.scale.set(wHeight, wHeight, wHeight);
+        this.dummy.updateMatrix();
+        this.cameras.setMatrixAt(cameraCount, this.dummy.matrix);
+        cameraCount += 1;
+      }
+      if (hasBalloon && !dry && balloonCount < VISITOR_CAP) {
         const palIdx = walker.balloon ?? ((wSeed + walker.id) % BALLOON_COLORS.length);
         const heading = at.heading + lookSway;
         const rightX = Math.cos(heading) * 0.26 * wHeight * wWidth;
@@ -2352,6 +2392,10 @@ export class ParkScene {
             if (isEnergetic && t < 1.25 && (walker.mood === "happy" || (typeof walker.mood === "number" && walker.mood >= 72))) {
               logical = "jump";
               phase = t / 1.25;
+            } else if (walker.watching && (this.time * 0.9 + walker.id * 1.7) % 4.5 < CHEER_SECONDS) {
+              // Applause for the entertainer.
+              logical = "cheer";
+              phase = ((this.time * 0.9 + walker.id * 1.7) % 4.5) / CHEER_SECONDS;
             } else if (walker.id % 2 === 0 && t < CHEER_SECONDS) {
               logical = "cheer";
               phase = t / CHEER_SECONDS;
@@ -2384,6 +2428,13 @@ export class ParkScene {
       meshes.head.setMatrixAt(n, this.dummy.matrix);
       meshes.head.setColorAt(n, this.color.setHex(0xffffff));
       used.set(pose, n + 1);
+    }
+    for (const [mesh, count] of [[this.umbrellas, umbrellaCount], [this.cameras, cameraCount]] as const) {
+      mesh.count = count;
+      mesh.visible = count > 0;
+      if (count === 0) continue;
+      uploadUsed(mesh.instanceMatrix, count);
+      if (mesh.instanceColor) uploadUsed(mesh.instanceColor, count);
     }
     this.snacks.count = snackCount;
     this.snacks.visible = snackCount > 0;
@@ -2804,6 +2855,8 @@ export class ParkScene {
     const elev = sunElevation(climate.hour);
     const rainy = climate.weather === "rain";
     const cloudy = climate.weather === "cloud" || rainy;
+    this.rainy = rainy;
+    this.crowd.setRain(rainy);
     // 0.137: a real night (same clock as the city) — dark blue, moonlit, silhouettes stay readable; lanterns do the rest.
     const shade = Math.max(0.3, Math.min(1, 0.3 + 0.7 * ((climate.daylight - 0.14) / 0.86)));
     const wet = rainy ? 0.78 : cloudy ? 0.9 : 1;

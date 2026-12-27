@@ -319,6 +319,8 @@ function emergencySupportCount(city: CityState): number {
  * natural auto-resolution, gentle traffic slowdown, and faster clearance by dispatched Police
  * & emergency responders visibly working on scene with elaborated character models.
  */
+const NO_CELLS: ReadonlySet<number> = new Set();
+
 export class CityIncidentLayer {
   readonly group = new THREE.Group();
   private readonly mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.48, metalness: 0.18 });
@@ -339,7 +341,8 @@ export class CityIncidentLayer {
   private spontaneousCooldown = 95;
   private overloadKey = "";
 
-  accidentCells(): Set<number> {
+  accidentCells(): ReadonlySet<number> {
+    if (this.accidents.length === 0) return NO_CELLS; // asked for every car every frame
     const out = new Set<number>();
     for (const a of this.accidents) out.add(a.cell);
     return out;

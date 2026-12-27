@@ -39,7 +39,7 @@ export function guestIdentity(seed: number, id: number): GuestIdentity {
   return { name: `${first} ${last}`, cash };
 }
 
-export type GuestView = Pick<Walker, "name" | "cash" | "spent" | "happy" | "hunger" | "thirst" | "energy" | "nausea" | "age" | "photos" | "state" | "ride" | "looking" | "goals" | "say">;
+export type GuestView = Pick<Walker, "name" | "cash" | "spent" | "happy" | "hunger" | "thirst" | "energy" | "nausea" | "age" | "photos" | "state" | "watching" | "inside" | "snack" | "ride" | "looking" | "goals" | "say">;
 
 export interface GuestContext {
   /** Name of a ride by id (coaster or flat ride). */
@@ -70,10 +70,12 @@ export function guestActivity(guest: GuestView, ctx: GuestContext): string {
     case "queue": return ride ? `Steht an: ${ride}` : "Steht in der Schlange";
     case "board": return ride ? `Steigt ein: ${ride}` : "Steigt ein";
     case "ride": return ride ? `Fährt mit: ${ride}` : "Fährt mit";
-    case "look": return "Schaut sich die Tiere an";
-    case "sit": return "Ruht sich auf einer Bank aus";
+    case "look": return guest.watching ? "Schaut den Künstlern zu" : guest.goals[0]?.kind === "ride" ? "Wartet auf die anderen" : "Schaut sich die Tiere an";
+    case "sit": return guest.snack !== undefined ? "Isst gemütlich auf einer Bank" : "Ruht sich auf einer Bank aus";
     case "buy": {
       const goal = guest.goals[0];
+      if (guest.inside) return "Ist auf der Toilette";
+      if (goal?.kind === "bin") return "Wirft etwas in den Mülleimer";
       if (goal?.kind === "food") return "Kauft etwas zu essen";
       if (goal?.kind === "drink") return "Kauft etwas zu trinken";
       if (goal?.kind === "souvenir") return "Stöbert im Souvenirshop";
@@ -110,7 +112,7 @@ export function guestThoughts(guest: GuestView, ctx: GuestContext): GuestThought
   if (guest.cash < 6) out.push({ icon: "💸", text: "Ich habe fast kein Geld mehr.", tone: "bad" });
   if (guest.state === "queue") out.push({ icon: "⏳", text: "Ich warte in der Schlange.", tone: "info" });
   if (guest.state === "ride") out.push({ icon: "🎢", text: "Das macht Spaß!", tone: "good" });
-  if (guest.state === "look") out.push({ icon: "🦒", text: "Was für tolle Tiere!", tone: "good" });
+  if (guest.state === "look" && !guest.watching && guest.goals[0]?.kind === "habitat") out.push({ icon: "🦒", text: "Was für tolle Tiere!", tone: "good" });
   if (guest.photos > 0) out.push({ icon: "📷", text: guest.photos > 1 ? "Ich habe ein paar schöne Fotos gekauft." : "Das Foto von der Fahrt ist schön geworden.", tone: "good" });
   if (guest.happy >= 82) out.push({ icon: "😄", text: "Ich fühle mich großartig!", tone: "good" });
   else if (guest.happy <= 25) out.push({ icon: "😠", text: "Ich will nach Hause.", tone: "bad" });

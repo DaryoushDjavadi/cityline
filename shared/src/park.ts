@@ -864,7 +864,7 @@ export function parkEconomy(summary: ParkSummary, visitors: number, animalMood: 
 export type WalkerState = "walk" | "look" | "buy" | "sit" | "gone" | "queue" | "board" | "ride";
 
 interface Goal {
-  kind: "habitat" | StandKind | "bench" | "toilet" | "bin" | "exit" | "ride";
+  kind: "habitat" | StandKind | "bench" | "toilet" | "bin" | "exit" | "ride" | "act";
   /** Coaster id for "ride". */
   ride?: number;
   /** Habitat anchor or object tile. */
@@ -902,6 +902,12 @@ export interface Walker {
   ride?: number;
   /** Current sideways offset (smoothed from `lane`; wider where the path is wide). */
   laneNow?: number;
+  /** The same as a vector in the park plane (turns with the walker at corners). */
+  offX?: number;
+  /** Place in the little line at a counter; they step back to it. */
+  lineX?: number;
+  lineY?: number;
+  offY?: number;
   /** Mood decided at the ride. */
   mood?: RideMood;
   /** Guest window (Gäste anklicken): name, purse and needs. Needs run 0–100, `happy` too. */
@@ -918,6 +924,18 @@ export interface Walker {
   photos: number;
   /** Last remark shown as a thought until `until` (seconds on the crowd clock). */
   say?: { text: string; icon: string; tone: "good" | "bad" | "info"; until: number };
+  /** Seconds (crowd clock) until the snack in the hand is finished; then it goes into a bin. */
+  snackUntil?: number;
+  /** Grows with time and drinks; at 70 the next stop is a toilet. */
+  bladder?: number;
+  /** Behind a door (toilet): not visible. */
+  inside?: boolean;
+  /** Taking a photo until then (crowd clock). */
+  snapUntil?: number;
+  /** Entertainer tile they already stopped for. */
+  seenAct?: number;
+  /** Watching an entertainer right now. */
+  watching?: boolean;
   /** 0.159: RCT3 souvenir balloon palette index (0..4) carried over the shoulder. */
   balloon?: number;
   /** 0.194: snack in hand after a purchase: 0 = food, 1 = drink (visual only, crowd is not saved). */
@@ -945,6 +963,12 @@ function rng(seed: number): () => number {
   };
 }
 
+const tileDistance = (a: number, b: number): number => {
+  const p = parkXY(a);
+  const q = parkXY(b);
+  return Math.abs(p.x - q.x) + Math.abs(p.y - q.y);
+};
+
 /**
  * Park visitors that walk only on paths: enter at the gate, look at a few habitats, maybe buy
  * at stands, sit on a bench, then leave. Deterministic for a seed; used by the park view and tests.
@@ -965,7 +989,95 @@ export class ParkCrowd {
   /** Seconds the crowd has run (thought timers). */
   time = 0;
 
+  /** Rain drives people home or under umbrellas; nobody sits down on a wet bench. */
+  private rain = false;
+  private acts: { tile: number; kind: ActKind }[] = [];
+
   private seed: number;
+
+  /** Entertainers at work: people passing by stop and watch. */
+  setActs(acts: { tile: number; kind: ActKind }[]): void {
+    this.acts = acts;
+  }
+
+  setRain(rain: boolean): void {
+    if (rain === this.rain) return;
+    this.rain = rain;
+    if (!rain) return;
+    for (const walker of this.walkers) {
+      if (walker.lead !== undefined || walker.state !== "walk") continue;
+      if (walker.id % 10 >= 3) {
+        walker.goals = walker.goals.filter((goal) => goal.kind !== "bench");
+        this.goOn(walker);
+        continue;
+      }
+      walker.goals = [this.exitGoal()];
+      this.say(walker, "Es regnet! Ab nach Hause.", "🌧️", "bad");
+      this.goOn(walker);
+    }
+  }
+
+  private exitGoal(): Goal {
+    return { kind: "exit", target: this.entrance, at: this.entrance };
+  }
+
+  /** New route from where the walker is right now (goals changed on the way). */
+  private goOn(walker: Walker): void {
+    const from = this.nearestWalkable(walker.x, walker.y);
+    if (from >= 0) this.turnTo(walker, from);
+  }
+
+  /** Route from `from`, starting at the walker's real position: no jump back to the tile centre. */
+  private turnTo(walker: Walker, from: number): void {
+    const next = walker.route[walker.leg + 1];
+    const at = walker.route[walker.leg];
+    if (walker.progress > 0 && next !== undefined && at !== undefined && walkable(this.summary!.grid[next])) {
+      // Finish the step that is under way, then take the new way.
+      const { progress } = walker;
+      this.routeTo(walker, next);
+      walker.route = [at, ...walker.route];
+      walker.leg = 0;
+      walker.progress = progress;
+      return;
+    }
+    this.routeTo(walker, from);
+  }
+
+  /** The stop closest to `from` (roughly), within `reach` tiles. */
+  private nearSpot<T extends { tile: number; access: number[] }>(spots: T[] | undefined, from: number, reach = 99): T | null {
+    let best: T | null = null;
+    let bestD = reach;
+    for (const spot of spots ?? []) {
+      if (spot.access.length === 0) continue;
+      const d = tileDistance(spot.access[0]!, from) + this.random() * 5;
+      if (d < bestD) {
+        bestD = d;
+        best = spot;
+      }
+    }
+    return best;
+  }
+
+  /** Of the places in front of something the one with the fewest people (of three random ones). */
+  private quiet(access: number[]): number {
+    let best = this.pick(access);
+    if (access.length < 2) return best;
+    const taken = (tile: number) => {
+      let n = 0;
+      for (const walker of this.walkers) if (walker.state !== "gone" && walker.goals[0]?.at === tile) n += 1;
+      return n;
+    };
+    let least = taken(best);
+    for (let k = 0; k < 2 && least > 0; k += 1) {
+      const other = this.pick(access);
+      const n = taken(other);
+      if (n < least) {
+        least = n;
+        best = other;
+      }
+    }
+    return best;
+  }
 
   constructor(seed = 1) {
     this.seed = seed >>> 0 || 1;
@@ -1119,7 +1231,8 @@ export class ParkCrowd {
       walker.leg = 0;
       walker.progress = 0;
       walker.state = "buy";
-      walker.wait = 0.3 + this.random() * 0.4;
+      // One after the other through the gate, not all in one step.
+      walker.wait = 0.2 + Math.min(4, off * 0.26) + this.random() * 0.3;
       const mood = walker.mood ?? "happy";
       events.push(this.finishRide(walker, ride, mood, ride.station[0]));
     }
@@ -1199,6 +1312,7 @@ export class ParkCrowd {
     walker.hunger = Math.min(100, walker.hunger + dt * 0.55);
     walker.thirst = Math.min(100, walker.thirst + dt * 0.75);
     walker.nausea = Math.max(0, walker.nausea - dt * 1.6);
+    walker.bladder = Math.min(100, (walker.bladder ?? (walker.id * 13) % 40) + dt * 0.3);
     walker.energy = walker.state === "sit" ? Math.min(100, walker.energy + dt * 9) : Math.max(0, walker.energy - dt * (walker.state === "walk" ? 0.4 : 0.15));
     const pull = (walker.hunger > 60 ? (walker.hunger - 60) * 0.5 : 0) + (walker.thirst > 60 ? (walker.thirst - 60) * 0.5 : 0) + walker.nausea * 0.25 + (walker.energy < 20 ? 10 : 0);
     const target = Math.max(8, 86 - pull);
@@ -1274,8 +1388,31 @@ export class ParkCrowd {
     add("bench", taste === 2 ? 0.68 : 0.38, 3);
     add("toilet", 0.15, 1);
     add("souvenir", 0.3);
-    goals.push({ kind: "exit", target: this.entrance, at: this.entrance });
-    return goals;
+    return [...this.tour(goals, this.entrance), this.exitGoal()];
+  }
+
+  /** A sensible round instead of zigzagging: mostly the next closest stop, with a little whim. */
+  private tour(goals: Goal[], from: number): Goal[] {
+    const rest = [...goals];
+    const out: Goal[] = [];
+    let at = from;
+    while (rest.length > 0) {
+      let best = 0;
+      let bestD = Infinity;
+      for (let i = 0; i < rest.length; i += 1) {
+        // Nobody buys a balloon or looks for a bin first thing.
+        const late = out.length === 0 && (rest[i]!.kind === "souvenir" || rest[i]!.kind === "bin" || rest[i]!.kind === "bench") ? 30 : 0;
+        const d = tileDistance(rest[i]!.at, at) + this.random() * 7 + late;
+        if (d < bestD) {
+          bestD = d;
+          best = i;
+        }
+      }
+      const [goal] = rest.splice(best, 1);
+      out.push(goal!);
+      at = goal!.at;
+    }
+    return out;
   }
 
   /** Nearest walkable park tile to a position (spiral search), or −1. */
@@ -1428,47 +1565,46 @@ export class ParkCrowd {
       }
       if (walker.state !== "walk") {
         walker.wait -= dt;
+        if (walker.lineX !== undefined && walker.lineY !== undefined) {
+          const lx = walker.lineX - walker.x;
+          const ly = walker.lineY - walker.y;
+          const far = Math.hypot(lx, ly);
+          const go = Math.min(1, (dt * 1.2) / Math.max(far, 1e-4));
+          walker.x += lx * go;
+          walker.y += ly * go;
+          if (go >= 1) walker.lineX = walker.lineY = undefined;
+        }
         if (walker.state === "look") {
           // Subtle admiring head/body look-around toward the enclosure
           const baseYaw = Math.atan2(walker.faceX - walker.x, walker.faceY - walker.y);
           walker.heading = baseYaw + Math.sin(this.time * 1.4 + walker.id * 1.7) * 0.24;
         }
         if (walker.wait > 0) continue;
+        const here = walker.route[walker.route.length - 1];
+        const mateOf = walker.lead !== undefined ? this.walkers.find((entry) => entry.id === walker.lead && entry.state !== "gone") : undefined;
+        if (mateOf && this.stayWithLead(walker, mateOf)) continue;
         walker.state = "walk";
         walker.looking = -1;
-        const here = walker.route[walker.route.length - 1];
+        walker.inside = false;
+        walker.watching = false;
+        walker.lineX = walker.lineY = undefined;
+        if (mateOf) {
+          // Together: the companions go where the one in front goes.
+          walker.goals = mateOf.goals.map((goal) => ({ ...goal }));
+          this.routeTo(walker, here);
+          continue;
+        }
+        walker.lead = undefined;
         walker.goals.shift();
         if (walker.goals.length === 0) {
           walker.state = "gone";
           continue;
         }
-        // 0.166: Dynamic need-driven goal insertion (hungry -> food, thirsty -> drink, tired -> bench)
-        const nextKind = walker.goals[0]?.kind;
-        if (nextKind !== "exit") {
-          const insertNeed = (kind: "food" | "drink" | "bench") => {
-            const spots = s.spots[kind] ?? [];
-            if (spots.length === 0) return;
-            const spot = this.pick(spots);
-            if (spot.access.length === 0) return;
-            walker.goals.unshift({ kind, target: spot.tile, at: this.pick(spot.access) });
-          };
-          if (walker.hunger > 64 && nextKind !== "food") insertNeed("food");
-          else if (walker.thirst > 62 && nextKind !== "drink") insertNeed("drink");
-          else if (walker.energy < 38 && nextKind !== "bench") insertNeed("bench");
-          else if (nextKind === "ride" && walker.goals[0]?.ride !== undefined) {
-            const qLen = this.queues.get(walker.goals[0].ride)?.length ?? 0;
-            if (qLen >= 8) {
-              const alt = s.rides.find((r) => r.state === "open" && r.id !== walker.goals[0]!.ride && r.access.length > 0 && (this.queues.get(r.id)?.length ?? 0) <= 3);
-              if (alt && this.random() < 0.45) {
-                walker.goals[0] = { kind: "ride", ride: alt.id, target: alt.station[0], at: this.pick(alt.access) };
-              }
-            }
-          }
-        }
+        this.decide(walker, here);
         this.routeTo(walker, here);
         continue;
       }
-      let move = dt * walker.speed;
+      let move = dt * walker.speed * this.pace(walker);
       while (move > 0 && walker.state === "walk") {
         if (walker.leg >= walker.route.length - 1) {
           this.arrive(walker, events);
@@ -1476,6 +1612,11 @@ export class ParkCrowd {
         }
         const a = parkXY(walker.route[walker.leg]);
         const b = parkXY(walker.route[walker.leg + 1]);
+        if (walker.leg === 0 && walker.progress === 0) {
+          // Start from where they really stand (at a counter, a fence, a ride exit), not from the tile centre.
+          walker.offX = walker.x - a.x - 0.5;
+          walker.offY = walker.y - a.y - 0.5;
+        }
         const step = Math.min(move, 1 - walker.progress);
         walker.progress += step;
         move -= step;
@@ -1508,12 +1649,23 @@ export class ParkCrowd {
         const want = Math.max(-0.46, Math.min(0.46, walker.lane + dodge)) * (wide ? 2.7 : 1);
         const now = walker.laneNow ?? walker.lane;
         walker.laneNow = Math.abs(want) < Math.abs(now) ? want : now + (want - now) * Math.min(1, dt * 4.2);
+        // The sideways offset swings round with the corner instead of flipping over.
         const lane = walker.laneNow;
-        walker.x = a.x + 0.5 + dx * walker.progress - dy * lane;
-        walker.y = a.y + 0.5 + dy * walker.progress + dx * lane;
+        const tox = -dy * lane;
+        const toy = dx * lane;
+        const ox = walker.offX ?? tox;
+        const oy = walker.offY ?? toy;
+        const gap = Math.hypot(tox - ox, toy - oy);
+        const reach = Math.max(step * 1.3, 0.001);
+        const k = gap <= reach ? 1 : reach / gap;
+        walker.offX = ox + (tox - ox) * k;
+        walker.offY = oy + (toy - oy) * k;
+        walker.x = a.x + 0.5 + dx * walker.progress + walker.offX;
+        walker.y = a.y + 0.5 + dy * walker.progress + walker.offY;
         if (walker.progress >= 1) {
           walker.leg += 1;
           walker.progress = 0;
+          this.passAct(walker, walker.route[walker.leg]!);
         }
       }
     }
@@ -1523,6 +1675,110 @@ export class ParkCrowd {
       this.walkers.push(...keep);
     }
     return events;
+  }
+
+  /** A companion waits as long as the one in front is busy (still on the ride, in the toilet, at the counter). */
+  private stayWithLead(walker: Walker, lead: Walker): boolean {
+    const goal = walker.goals[0];
+    if (!goal || lead.goals[0]?.target !== goal.target || lead.goals[0]?.kind !== goal.kind) return false;
+    if (lead.state === "queue" || lead.state === "board" || lead.state === "ride" || lead.state === "walk" || lead.wait > 0) {
+      if (walker.state === "buy" && goal?.kind === "ride") walker.state = "look";
+      walker.inside = false;
+      walker.wait = 0.5;
+      return true;
+    }
+    return false;
+  }
+
+  /** What next? Pressing needs come first, then the plan — and a good or bad day changes the plan. */
+  private decide(walker: Walker, here: number): void {
+    const s = this.summary!;
+    const next = walker.goals[0]!;
+    const insert = (kind: "food" | "drink" | "bench" | "toilet" | "bin", reach = 99): boolean => {
+      if (next.kind === kind) return true;
+      const spot = this.nearSpot(s.spots[kind], here, reach);
+      if (!spot) return false;
+      walker.goals.unshift({ kind, target: spot.tile, at: this.quiet(spot.access) });
+      return true;
+    };
+    if (walker.snack !== undefined && walker.snackUntil !== undefined && this.time > walker.snackUntil) {
+      // Finished: the empty cup goes into the next bin (or back into the bag).
+      if (insert("bin", 16)) return;
+      walker.snack = undefined;
+      walker.snackUntil = undefined;
+    }
+    if (next.kind === "exit") {
+      if (this.rain || walker.happy < 70 || walker.energy < 35 || walker.cash < 12 || this.random() > 0.45) return;
+      walker.goals = this.tour(this.plan().filter((goal) => goal.kind !== "exit").slice(0, 3), here).concat(this.exitGoal());
+      this.say(walker, "Hier ist es so schön, noch eine Runde!", "😄", "good");
+      return;
+    }
+    if (walker.happy < 26) {
+      walker.goals = [this.exitGoal()];
+      this.say(walker, "Mir reicht es. Ich gehe nach Hause.", "😠", "bad");
+      return;
+    }
+    if (walker.nausea > 50 && !this.rain && insert("bench", 24)) return;
+    if ((walker.bladder ?? 0) > 70 && insert("toilet")) return;
+    if (walker.hunger > 64 && insert("food")) return;
+    if (walker.thirst > 62 && insert("drink")) return;
+    // Something to eat in the hand and a bench close by: sit down with it.
+    if (walker.snack === 0 && !this.rain && walker.id % 5 < 3 && walker.energy < 92 && insert("bench", 12)) return;
+    if (walker.energy < 38 && !this.rain && insert("bench")) return;
+    if (next.kind === "ride" && next.ride !== undefined && (this.queues.get(next.ride)?.length ?? 0) >= 8) {
+      const alt = s.rides.find((ride) => ride.state === "open" && ride.id !== next.ride && ride.access.length > 0 && (this.queues.get(ride.id)?.length ?? 0) <= 3);
+      if (alt && this.random() < 0.45) walker.goals[0] = { kind: "ride", ride: alt.id, target: alt.station[0], at: this.pick(alt.access) };
+      return;
+    }
+    if (next.kind === "habitat") {
+      const spot = s.habitats.find((entry) => entry.tile === next.target);
+      if (spot) next.at = this.quiet(spot.access);
+    }
+  }
+
+  /** At the next tile of the way: does an entertainer nearby catch the eye? */
+  private passAct(walker: Walker, tile: number): void {
+    if (this.acts.length === 0 || this.rain || walker.lead !== undefined || walker.goals[0]?.kind === "exit") return;
+    for (const act of this.acts) {
+      if (act.tile === walker.seenAct || act.tile === tile || tileDistance(act.tile, tile) > 3) continue;
+      walker.seenAct = act.tile;
+      if (this.random() > 0.55) return;
+      const secs = 6 + this.random() * 6;
+      const group = this.walkers.filter((other) => other === walker || (other.lead === walker.id && other.state === "walk" && tileDistance(parkIndex(Math.floor(other.x), Math.floor(other.y)), tile) <= 2));
+      for (const one of group) {
+        if (one !== walker) {
+          const at = parkIndex(Math.floor(one.x), Math.floor(one.y));
+          if (!walkable(this.summary!.grid[at])) continue;
+          one.route = [at];
+        } else one.route = [tile];
+        const spot = parkXY(act.tile);
+        one.goals.unshift({ kind: "act", target: act.tile, at: one.route[0]! });
+        one.leg = 0;
+        one.progress = 0;
+        one.state = "look";
+        one.watching = true;
+        one.looking = -1;
+        one.wait = secs;
+        one.faceX = spot.x + 0.5;
+        one.faceY = spot.y + 0.5;
+        this.cheer(one, 5);
+        this.say(one, act.kind === "mascot" ? "Schau mal, das Maskottchen!" : "Der kann ja was!", act.kind === "mascot" ? "🧸" : "🎭", "good");
+      }
+      return;
+    }
+  }
+
+  /** Walking pace right now: hurry in the rain, drag along when sick or tired, keep together as a group. */
+  private pace(walker: Walker): number {
+    let k = this.rain ? 1.18 : 1;
+    if (walker.nausea > 45) k *= 0.68;
+    else if (walker.energy < 15) k *= 0.82;
+    if (walker.lead === undefined) return k;
+    const lead = this.walkers.find((entry) => entry.id === walker.lead);
+    if (!lead || lead.state !== "walk" || lead.goals[0]?.target !== walker.goals[0]?.target) return k;
+    const mine = walker.route.length - walker.leg - walker.progress;
+    const theirs = lead.route.length - lead.leg - lead.progress;
+    return k * Math.max(0.55, Math.min(1.5, 1 + (mine - theirs) * 0.45));
   }
 
   /** Is the tile next to (x, y) in direction (sx, sy) a walkable one? */
@@ -1580,12 +1836,16 @@ export class ParkCrowd {
     walker.heading = Math.atan2(target.x - walker.x, target.y - walker.y);
     if (goal.kind === "habitat") {
       walker.state = "look";
-      walker.wait = 2.5 + this.random() * 3;
+      walker.wait = 3.5 + this.random() * 4.5;
       this.keepTogether(walker, goal.target);
       walker.looking = goal.target;
       const love = this.random() < 0.45;
       this.cheer(walker, love ? 6 : 2);
-      if (love) this.say(walker, "Die Tiere sind so süß!", "😍", "good");
+      if (love) {
+        this.say(walker, "Die Tiere sind so süß!", "😍", "good");
+        walker.wait += 2.5;
+        if (walker.id % 3 !== 0) walker.snapUntil = this.time + 2.6;
+      }
       events.push({ type: "look", habitat: goal.target, walker: walker.id, love });
     } else if (goal.kind === "food" || goal.kind === "drink" || goal.kind === "souvenir") {
       walker.state = "buy";
@@ -1596,8 +1856,8 @@ export class ParkCrowd {
       const qx = walker.x + Math.sin(back) * 0.36 * ahead;
       const qy = walker.y + Math.cos(back) * 0.36 * ahead;
       if (this.summary && walkable(this.summary.grid[parkIndex(Math.floor(qx), Math.floor(qy))])) {
-        walker.x = qx;
-        walker.y = qy;
+        walker.lineX = qx;
+        walker.lineY = qy;
       }
       const price = standPrice(this.prices, goal.target, goal.kind);
       // Too expensive (or the purse is empty): they look at the board and walk on.
@@ -1612,10 +1872,13 @@ export class ParkCrowd {
         if (goal.kind === "food") {
           walker.hunger = Math.max(0, walker.hunger - 65);
           walker.snack = 0;
+          walker.snackUntil = this.time + 24 + this.random() * 16;
           this.say(walker, "Lecker, das hat gut getan!", "🍟", "good");
         } else if (goal.kind === "drink") {
           walker.thirst = Math.max(0, walker.thirst - 70);
           walker.snack = 1;
+          walker.snackUntil = this.time + 20 + this.random() * 14;
+          walker.bladder = Math.min(100, (walker.bladder ?? 0) + 34);
           this.say(walker, "Das war erfrischend!", "🥤", "good");
         } else {
           this.cheer(walker, 7);
@@ -1667,7 +1930,16 @@ export class ParkCrowd {
       events.push({ type: "sit", tile: goal.target, walker: walker.id });
     } else {
       walker.state = "buy";
-      walker.wait = 0.8;
+      walker.wait = 0.9;
+      if (goal.kind === "bin") {
+        walker.snack = undefined;
+        walker.snackUntil = undefined;
+      } else if (goal.kind === "toilet") {
+        walker.inside = true;
+        walker.wait = 4 + this.random() * 4;
+        walker.bladder = 0;
+        this.cheer(walker, 3);
+      }
     }
   }
 }

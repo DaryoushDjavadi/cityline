@@ -1,5 +1,5 @@
 import { moodBonus } from "./progress.ts";
-import { climateAt, isOnDuty, lifeActivity } from "./climate.ts";
+import { climateAt, isCommuting, isNightShift, isOnDuty, lifeActivity } from "./climate.ts";
 import { houseUpgradeMoodBonus, houseUpgradesAt, type HouseUpgradeId } from "./construction.ts";
 import { serviceInfo } from "./catalog.ts";
 import { ROAD_FLAG, cellCoords, cellIndex, inBounds } from "./grid.ts";
@@ -102,6 +102,12 @@ export interface StreetPedestrian {
   happy: boolean;
   activity: ResidentActivityKind;
   activityLabel: string;
+  /** Where they are heading. */
+  purpose?: PedPurpose;
+  /** Workplace cell for commuters on the way to work. */
+  workplace?: number;
+  /** Id of the family member they walk with. */
+  with?: string;
 }
 
 export type BeachPose = "idle" | "sit" | "lie" | "swim";
@@ -117,6 +123,11 @@ export interface BeachVisitor {
   oz: number;
   pose: BeachPose;
   happy: boolean;
+  /** Unit vector along the waterline (for strolling and swimming to and fro). */
+  sx: number;
+  sz: number;
+  /** Stable roll that decides who stays when the beach is full. */
+  roll: number;
 }
 
 /**
@@ -232,7 +243,7 @@ export function streetCars(city: CityState, limit = 72): StreetCar[] {
     for (const family of families(city, index)) {
       const adults = family.members.filter((member) => !member.child && member.slot >= 0);
       family.cars.forEach((car, carIndex) => {
-        const shift = Math.floor(city.tick / (climate.rushHour ? 18 : 30));
+        const shift = Math.floor((city.tick + (hash(index * 7 + family.surname.length) % OUTING_TICKS)) / OUTING_TICKS);
         if (carIndex !== shift % family.cars.length) return;
         const adult = adults[carIndex % Math.max(adults.length, 1)];
         if (adult) {
@@ -240,7 +251,7 @@ export function streetCars(city: CityState, limit = 72): StreetCar[] {
           if (isOnDuty(index, adult.slot, workplace, climate)) return;
         }
         // Quiet nights: only some cars leave the driveway.
-        if (activity < 0.25 && (hash(index * 19 + carIndex + Math.floor(city.tick / 12)) % 3) !== 0) return;
+        if (activity < 0.25 && outingRoll(index * 19 + carIndex, city.tick) % 3 !== 0) return;
         cars.push({
           id: `${index}-${family.surname}-${carIndex}`,
           home: index,
@@ -256,14 +267,13 @@ export function streetCars(city: CityState, limit = 72): StreetCar[] {
   }
   // 0.195: Utility, delivery & shuttle vehicles around active workplaces & hubs (reuses existing instanced car meshes).
   const utilityCars: StreetCar[] = [];
-  const utilShift = Math.floor(city.tick / (climate.rushHour ? 16 : 26));
   for (let index = 0; index < city.levels.length; index += 1) {
     const svc = city.services[index];
     const zone = city.zones[index];
     const level = city.levels[index];
     const powered = (city.utility[index] & 1) !== 0;
     if (svc === ServiceKind.Airport || svc === ServiceKind.Harbor) {
-      if (activity < 0.18 && (hash(index * 23 + utilShift) % 2) !== 0) continue;
+      if (activity < 0.18 && (outingRoll(index * 23, city.tick) % 2) !== 0) continue;
       const isAirport = svc === ServiceKind.Airport;
       utilityCars.push({
         id: "util-" + String(index) + "-" + (isAirport ? "taxi" : "shuttle"),
@@ -279,9 +289,9 @@ export function streetCars(city: CityState, limit = 72): StreetCar[] {
       continue;
     }
     // Einsatzwagen, Schulbus und Baumaschinen fahren von ihren Gebäuden aus Streife bzw. Runden.
-    const duty = dutyVehicle(svc, hash(index * 37 + utilShift));
+    const duty = dutyVehicle(svc, outingRoll(index * 37, city.tick));
     if (duty) {
-      if (activity < 0.18 && (hash(index * 41 + utilShift) % 3) !== 0) continue;
+      if (activity < 0.18 && (outingRoll(index * 41, city.tick) % 3) !== 0) continue;
       utilityCars.push({
         id: "util-" + String(index) + "-" + duty.model,
         home: index,
@@ -299,8 +309,8 @@ export function streetCars(city: CityState, limit = 72): StreetCar[] {
     if (zone !== Zone.Industrial && zone !== Zone.Commercial && zone !== Zone.Mine && zone !== Zone.Lumber && zone !== Zone.Farm) continue;
     // Quiet night: only occasional commercial/industrial night deliveries.
     if (activity < 0.25) {
-      if ((zone !== Zone.Commercial && zone !== Zone.Industrial) || (hash(index * 29 + utilShift) % 4) !== 0) continue;
-    } else if (!climate.rushHour && (hash(index * 31 + utilShift) % 2) !== 0) {
+      if ((zone !== Zone.Commercial && zone !== Zone.Industrial) || (outingRoll(index * 29, city.tick) % 4) !== 0) continue;
+    } else if (!climate.rushHour && (outingRoll(index * 31, city.tick) % 2) !== 0) {
       continue;
     }
     const spec =
@@ -328,12 +338,11 @@ export function streetCars(city: CityState, limit = 72): StreetCar[] {
 
   const maxUtil = Math.min(utilityCars.length, Math.max(2, Math.round(cap * 0.32)));
   const maxFamily = Math.max(0, cap - maxUtil);
-  const pickedFamily = cars.length <= maxFamily
-    ? cars
-    : Array.from({ length: maxFamily }, (_, offset) => cars[((Math.floor(city.tick / 40) % cars.length) + offset) % cars.length]);
-  const pickedUtil = utilityCars.length <= maxUtil
-    ? utilityCars
-    : Array.from({ length: maxUtil }, (_, offset) => utilityCars[((Math.floor(city.tick / 34) % utilityCars.length) + offset) % utilityCars.length]);
+  // Same rule as on the sidewalk: a stable roll decides who drives, so the traffic never swaps all at once.
+  const steady = (list: StreetCar[], max: number): StreetCar[] =>
+    list.length <= max ? list : keepLowest(list.map((car) => ({ car, roll: outingRoll(car.home * 3 + car.id.length, city.tick) })), max).map((entry) => entry.car);
+  const pickedFamily = steady(cars, maxFamily);
+  const pickedUtil = steady(utilityCars, maxUtil);
   const combined = [...pickedFamily, ...pickedUtil];
   if (combined.length <= cap) return combined;
   return combined.slice(0, cap);
@@ -358,7 +367,27 @@ function dutyVehicle(service: number, roll: number): { model: string; label: str
 
 const PED_COLORS = [0xd45a3c, 0x2f7d9a, 0x3d8a4a, 0xa85a8a, 0xe2a03a, 0x3d4a8a, 0xf2efe8];
 
-/** People on the sidewalk — not those currently at work (commuters may walk). */
+/** Where somebody on the sidewalk is heading. */
+export type PedPurpose = "work" | "school" | "shop" | "park" | "stroll" | "chat" | "home";
+
+/** Ticks a person's "am I out right now?" roll holds (~2.5 min), staggered so the crowd never changes all at once. */
+const OUTING_TICKS = 300;
+
+/** Stable per-person roll for this outing window: does not depend on how many others are out. */
+function outingRoll(key: number, tick: number, window = OUTING_TICKS): number {
+  return hash(key * 131 + Math.floor((tick + (hash(key) % window)) / window) * 977);
+}
+
+/** Keep the `cap` people with the lowest roll. A newcomer elsewhere never swaps the rest of the crowd. */
+function keepLowest<T extends { roll: number }>(list: T[], cap: number): T[] {
+  if (list.length <= cap) return list;
+  return list.map((entry, i) => ({ entry, i })).sort((p, q) => p.entry.roll - q.entry.roll || p.i - q.i).slice(0, cap).map(({ entry }) => entry);
+}
+
+/**
+ * People on the sidewalk — not those currently at work (commuters walk there). Everybody has a purpose
+ * (work, school, shopping, park, a chat, home); children go with a parent, some couples walk together.
+ */
 export function streetPedestrians(city: CityState, limit = 56): StreetPedestrian[] {
   const climate = climateAt(city.tick);
   const h = climate.hour;
@@ -367,43 +396,86 @@ export function streetPedestrians(city: CityState, limit = 56): StreetPedestrian
   const rainy = climate.weather === "rain";
   const cap = Math.max(4, Math.round(limit * (0.18 + activity * 0.95) * (rainy ? 0.55 : 1)));
   // Collect cheaply, look at mood and details only for those who really appear
-  const walkers: (() => StreetPedestrian)[] = [];
-  const rotate = Math.floor(city.tick / (climate.rushHour ? 12 : 18));
+  interface Party { roll: number; make: (() => StreetPedestrian)[] }
+  const parties: Party[] = [];
   for (let home = 0; home < city.levels.length; home += 1) {
     if (city.zones[home] !== Zone.Residential || city.levels[home] <= 0) continue;
-    for (const family of families(city, home)) {
-      for (const member of family.members) {
+    families(city, home).forEach((family, familyIndex) => {
+      let lead: { party: Party; id: string; purpose: PedPurpose } | null = null;
+      const familyKey = home * 61 + familyIndex * 7;
+      for (const [person, member] of family.members.entries()) {
+        const key = home * 61 + (member.child ? 40 + member.name.length : member.slot) * 9;
+        const roll = outingRoll(key, city.tick);
+        const workplace = member.child || member.slot < 0 ? null : assignedWorkplace(city, home, member.slot);
+        const commuting = !member.child && isCommuting(home, member.slot, workplace, climate);
+        const id = `ped-${home}-${familyIndex}-${person}`;
+        // A partner or child joins the family member who is already out (not on the way to work).
+        const joins = lead !== null && lead.purpose !== "work" && !(member.child && (night || activity < 0.3)) && hash(outingRoll(familyKey, city.tick) + member.name.length * 5) % (member.child ? 4 : 3) !== 0;
         if (member.child) {
           if (night || activity < 0.3) continue;
-          if ((hash(home * 53 + member.name.length + rotate) % 4) !== 0) continue;
+          if (!joins && roll % 4 !== 0) continue;
         } else {
           if (member.slot < 0) continue;
-          const workplace = assignedWorkplace(city, home, member.slot);
           if (isOnDuty(home, member.slot, workplace, climate)) continue;
-          const chance = activity > 0.7 ? 2 : night ? 4 : 3;
-          if ((hash(home * 61 + member.slot * 9 + rotate) % chance) !== 0) continue;
+          // Nested thresholds: a quieter hour sends some home, it does not swap everybody.
+          const share = activity > 0.7 ? 6 : night ? 3 : 4;
+          if (!(joins && !commuting) && roll % 12 >= share) continue;
         }
-        const routine = residentRoutine(home, member.slot, member.child, member.child || member.slot < 0 ? null : assignedWorkplace(city, home, member.slot), climate);
+        const routine = residentRoutine(home, member.slot, member.child, workplace, climate);
         // Residents busy sleeping stay indoors; evening backyarders appear in yards too.
         if (routine.kind === "sleep" && night) continue;
-        const streetLabel = routine.location === "street" ? routine.label : h >= 16.5 && h < 22 ? "Abendspaziergang" : h < 10 ? "Auf dem Weg zur Arbeit" : "Spaziert im Viertel";
-        walkers.push(() => ({
-          id: `ped-${home}-${member.name}`,
+        const onStreet = routine.location === "street";
+        const evening = h >= 16.5 && h < 22;
+        const kind: ResidentActivityKind = onStreet ? routine.kind : evening ? "evening_walk" : "stroll";
+        const purpose: PedPurpose = commuting || kind === "commute"
+          ? member.child ? "school" : workplace !== null && (h < 12) !== isNightShift(home, member.slot) ? "work" : "home"
+          : kind === "errands" ? "shop"
+          : kind === "chat" ? "chat"
+          : (roll >>> 7) % 3 === 0 ? "park" : (roll >>> 9) % 3 === 0 ? "shop" : "stroll";
+        const label = joins && lead !== null
+          ? PURPOSE_LABEL[lead.purpose].together
+          : onStreet && kind !== "stroll" ? routine.label : PURPOSE_LABEL[purpose].alone;
+        const walksWith = joins && lead !== null ? lead.id : undefined;
+        const make = (): StreetPedestrian => ({
+          id,
           home,
           name: member.name,
           child: member.child,
           color: PED_COLORS[hash(home * 11 + member.slot + 3) % PED_COLORS.length],
           happy: houseHappiness(city, home).score >= HAPPY_SMILE,
-          activity: routine.location === "street" ? routine.kind : h >= 16.5 && h < 22 ? "evening_walk" : "stroll",
-          activityLabel: streetLabel,
-        }));
+          activity: kind,
+          activityLabel: label,
+          purpose: walksWith !== undefined ? lead!.purpose : purpose,
+          ...(purpose === "work" && workplace !== null ? { workplace } : {}),
+          ...(walksWith !== undefined ? { with: walksWith } : {}),
+        });
+        if (walksWith !== undefined && lead !== null && lead.party.make.length < 4) {
+          lead.party.make.push(make);
+          continue;
+        }
+        const party: Party = { roll, make: [make] };
+        parties.push(party);
+        if (!member.child && lead === null) lead = { party, id, purpose };
       }
-    }
+    });
   }
-  if (walkers.length <= cap) return walkers.map((make) => make());
-  const start = Math.floor(city.tick / 25) % walkers.length;
-  return Array.from({ length: cap }, (_, offset) => walkers[(start + offset) % walkers.length]!());
+  const out: StreetPedestrian[] = [];
+  for (const party of keepLowest(parties, cap)) {
+    if (out.length + party.make.length > cap && out.length > 0) break;
+    for (const make of party.make) out.push(make());
+  }
+  return out;
 }
+
+const PURPOSE_LABEL: Record<PedPurpose, { alone: string; together: string }> = {
+  work: { alone: "Auf dem Weg zur Arbeit", together: "Auf dem Weg zur Arbeit" },
+  school: { alone: "Auf dem Weg zur Schule", together: "Bringt ein Kind zur Schule" },
+  shop: { alone: "Geht einkaufen", together: "Geht mit der Familie einkaufen" },
+  park: { alone: "Will in den Park", together: "Geht mit der Familie in den Park" },
+  stroll: { alone: "Spaziert im Viertel", together: "Spaziert zusammen im Viertel" },
+  chat: { alone: "Plaudert mit Nachbarn", together: "Besucht mit der Familie Nachbarn" },
+  home: { alone: "Auf dem Heimweg", together: "Zusammen auf dem Heimweg" },
+};
 
 export function scholarshipCost(level: number): number {
   return 1800 + level * 500;
@@ -585,8 +657,8 @@ export function beachVisitors(city: CityState, limit = 36): BeachVisitor[] {
   if (!leisure) return [];
   const sand = beachCells(city);
   if (sand.length === 0) return [];
+  const beachRoll = (home: number, member: Resident): number => outingRoll(home * 83 + (member.slot + 3) * 5 + member.name.length, city.tick, 260);
   const visitors: BeachVisitor[] = [];
-  const rotate = Math.floor(city.tick / 14);
   for (let home = 0; home < city.levels.length; home += 1) {
     if (city.zones[home] !== Zone.Residential || city.levels[home] <= 0) continue;
     const cell = nearestBeach(city, home, sand);
@@ -594,12 +666,12 @@ export function beachVisitors(city: CityState, limit = 36): BeachVisitor[] {
     for (const family of families(city, home)) {
       for (const member of family.members) {
         if (member.child) {
-          if ((hash(home * 71 + member.name.length + rotate) % 3) !== 0) continue;
+          if (beachRoll(home, member) % 3 !== 0) continue;
         } else {
           if (member.slot < 0) continue;
           const workplace = assignedWorkplace(city, home, member.slot);
           if (isOnDuty(home, member.slot, workplace, climate)) continue;
-          if ((hash(home * 83 + member.slot * 5 + rotate) % 2) !== 0) continue;
+          if (beachRoll(home, member) % 2 !== 0) continue;
         }
         const poseRoll = hash(home * 17 + member.name.length + 9) % 10;
         const pose: BeachPose = poseRoll <= 2 ? "lie" : poseRoll <= 4 ? "sit" : poseRoll <= 6 ? "idle" : "swim";
@@ -621,6 +693,9 @@ export function beachVisitors(city: CityState, limit = 36): BeachVisitor[] {
           oz: dir.dy * along - dir.dx * side,
           pose,
           happy: true,
+          sx: -dir.dy,
+          sz: dir.dx,
+          roll: beachRoll(home, member),
         });
       }
     }
@@ -628,13 +703,8 @@ export function beachVisitors(city: CityState, limit = 36): BeachVisitor[] {
   if (visitors.length <= limit) return visitors;
   const swimmers = visitors.filter((visitor) => visitor.pose === "swim");
   const rest = visitors.filter((visitor) => visitor.pose !== "swim");
-  const swimKeep = Math.min(4, swimmers.length);
-  const start = Math.floor(city.tick / 18) % Math.max(1, rest.length);
-  const picked = swimmers.slice(0, swimKeep);
-  for (let offset = 0; picked.length < limit && rest.length > 0; offset += 1) {
-    picked.push(rest[(start + offset) % rest.length]!);
-  }
-  return picked;
+  const picked = keepLowest(swimmers, Math.min(4, swimmers.length));
+  return [...picked, ...keepLowest(rest, Math.max(0, limit - picked.length))];
 }
 
 export interface TradeTourist {

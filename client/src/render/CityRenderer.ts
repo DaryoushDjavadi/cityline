@@ -84,7 +84,7 @@ import {
   type Climate,
   type SnowboardPosePayload,
 } from "../../../shared/src/index.ts";
-import { beachVisitors, streetCars, streetPedestrians, tradeTourists, type BeachVisitor, type StreetCar, type StreetPedestrian, type TradeTourist } from "../../../shared/src/people.ts";
+import { beachVisitors, streetCars, streetPedestrians, tradeTourists, type PedPurpose, type BeachVisitor, type StreetCar, type StreetPedestrian, type TradeTourist } from "../../../shared/src/people.ts";
 import { StyleFx } from "./styleFx.ts";
 import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
@@ -93,6 +93,10 @@ import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { GlowMap, glowCompile } from "./nightGlow.ts";
 import { applyLook, COLOR_GRADE, createAtmosphere, goldenAmount, layoutClouds, nightAmount, nightWindowCompile, poseSun, seaMaterial, type Atmosphere } from "./look.ts";
+import { lanePose, TURN } from "./carLane.ts";
+import {
+  BAG_COLORS, CURB, DOG_COLORS, DOOR_DEPTH, UMBRELLA_COLORS, besideLead, dogGeometry, handUmbrellaGeometry, shoppingBagGeometry, sideOf, talkTexture, wayFromDoor, wayToDoor, type Vec,
+} from "./pedLife.ts";
 import { AmbientLayer, crowdScale, planAmbient, type AmbientBalloonInfo } from "./ambient.ts";
 import { CityBackyardLifeLayer, type BackyardSpot } from "./cityBackyardLife.ts";
 import { FarmWorkerLayer, type FarmSpot } from "./farmWorkerLayer.ts";
@@ -295,6 +299,16 @@ interface Walker {
   pz?: number;
   trip?: number;
   turned?: boolean;
+  /** Cell before `from` and the one after `to` (known shortly before the junction): both shape the corner. */
+  prev?: number;
+  next?: number;
+  yaw?: number;
+  /** Throttle 0..1: cars pull away and brake instead of switching between full speed and standing. */
+  pull?: number;
+  /** Smoothed on-screen pose. */
+  vx?: number;
+  vz?: number;
+  vyaw?: number;
   /** 0.209.1: dropped from the street roster; drives home instead of popping away mid-road. */
   leaving?: boolean;
   /** Wheel spin angle in radians, advanced by travelled distance. */
@@ -340,6 +354,37 @@ interface Pedestrian {
   trip?: number;
   /** 0.161: continuous sidewalk/crosswalk waypoints (world space) so turns never jump or shove. */
   waypoints?: Array<{ x: number; z: number; cross?: boolean }>;
+  /** Why they are out; picks shops, parks, the workplace … as destinations. */
+  purpose?: PedPurpose;
+  workplace?: number;
+  /** Family member they walk with (id) and their place in that group (1–3). */
+  with?: string;
+  place?: number;
+  /** Building or park the current trip leads to. */
+  target?: number;
+  /** Going in, being inside/lingering, or coming back out of `target`. */
+  visit?: { stage: "in" | "stay" | "out"; cell: number; road: number; door: Vec; shift: number; secs: number; hidden: boolean };
+  /** At home and off the street: drop on the next sync. */
+  gone?: boolean;
+  /** Seconds of small talk left, and until the next one is allowed. */
+  chat?: number;
+  chatRest?: number;
+  /** Who of the two talks first (0/1). */
+  chatTurn?: number;
+  runner?: boolean;
+  dog?: number;
+  bag?: number;
+  umbrella?: number;
+  /** Seconds waited at the kerb; on the road right now (cars stop). */
+  kerb?: number;
+  /** Seconds of ignoring the crowd after being hemmed in. */
+  squeeze?: number;
+  crossing?: boolean;
+  /** Accident they already stopped to look at. */
+  gawked?: number;
+  /** Shop or park beside `interestAt` (looked up once per cell). */
+  interest?: number | null;
+  interestAt?: number;
   /** Smoothed speed factor 0..1 (soft acceleration & braking ramp). */
   pace?: number;
   /** Individual natural pace variation (0.88..1.14). */
@@ -507,6 +552,11 @@ export class CityRenderer {
   private population = 0;
   private readonly umbrellas: THREE.InstancedMesh;
   private readonly smileys: THREE.InstancedMesh;
+  /** Things people on the street carry or lead: umbrella, shopping bag, dog; speech bubbles while chatting. */
+  private readonly handUmbrellas: THREE.InstancedMesh;
+  private readonly shoppingBags: THREE.InstancedMesh;
+  private readonly dogs: THREE.InstancedMesh;
+  private readonly talkBubbles: THREE.InstancedMesh;
   private readonly smileyDummy = new THREE.Object3D();
   private climateStamp = "";
   private streetActivity = 0.4;
@@ -595,6 +645,12 @@ export class CityRenderer {
   private roadComp = new Map<number, number>();
   private destCells: number[] = [];
   private destSet = new Set<number>();
+  /** Where people on foot want to go: road cell plus the building or park beside it. */
+  private readonly pedPlaces: Record<"shop" | "home" | "park" | "school", { road: number; cell: number }[]> = { shop: [], home: [], park: [], school: [] };
+  private pedById = new Map<string, Pedestrian>();
+  /** Somebody is on a crossing right now (cars only look for them then). */
+  private pedCrossing = false;
+  private rainyWalk = false;
   private destStamp = "";
   private destCheckedAt = 0;
   private routeCache = new Map<string, number[] | null>();
@@ -894,6 +950,15 @@ export class CityRenderer {
       new THREE.PlaneGeometry(0.55, 0.55),
       new THREE.MeshBasicMaterial({ map: smileMap, transparent: true, depthWrite: false, side: THREE.DoubleSide }),
       80,
+    );
+    const prop = () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7 });
+    this.handUmbrellas = mesh(handUmbrellaGeometry(), prop(), 96);
+    this.shoppingBags = mesh(shoppingBagGeometry(), prop(), 64);
+    this.dogs = mesh(dogGeometry(), prop(), 40);
+    this.talkBubbles = mesh(
+      new THREE.PlaneGeometry(0.62, 0.52),
+      new THREE.MeshBasicMaterial({ map: talkTexture(), transparent: true, depthWrite: false, side: THREE.DoubleSide }),
+      40,
     );
     this.headlights = mesh(
       new THREE.BoxGeometry(1, 1, 1),
@@ -1271,6 +1336,10 @@ gl_Position = projectionMatrix * mvPosition;`,
       this.towels,
       this.umbrellas,
       this.smileys,
+      this.handUmbrellas,
+      this.shoppingBags,
+      this.dogs,
+      this.talkBubbles,
       this.cargoBoats,
       this.fishBoats,
       this.ferryBoats,
@@ -2986,7 +3055,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     // Refresh world positions before collision checks.
     for (const walker of this.walkers) this.placeCar(walker);
     for (const ped of this.pedestrians) {
-      if (!ped.waypoints || ped.waypoints.length === 0) this.placePed(ped);
+      if (ped.with === undefined && !ped.visit && (!ped.waypoints || ped.waypoints.length === 0)) this.placePed(ped);
     }
     // 0.137: parking search (small towns don't search yet).
     this.parking.step(dt, this.walkers, target, this.walkers.length >= 4 && this.population >= 60);
@@ -2997,6 +3066,8 @@ gl_Position = projectionMatrix * mvPosition;`,
       if (this.parking.isParked(walker.id)) { walker.stuck = 0; continue; }
       if (this.edgeGone(walker.from, walker.to)) {
         this.rehome(walker, roadList);
+        walker.prev = undefined;
+        walker.next = undefined;
         walker.route = undefined;
         walker.goal = undefined;
         walker.stuck = 0;
@@ -3012,10 +3083,7 @@ gl_Position = projectionMatrix * mvPosition;`,
         else {
           const links = this.graph.get(walker.to) ?? [];
           if (links.includes(walker.from)) {
-            walker.t = Math.max(0, Math.min(0.999, 1 - walker.t));
-            const f = walker.from;
-            walker.from = walker.to;
-            walker.to = f;
+            this.turnCar(walker);
           }
         }
         walker.route = undefined;
@@ -3027,16 +3095,18 @@ gl_Position = projectionMatrix * mvPosition;`,
         // Turn around if possible, otherwise just head back.
         const links = this.graph.get(walker.to) ?? [];
         if (walker.t > 0.5 && links.includes(walker.from)) {
-          walker.t = 1 - walker.t;
-          const f = walker.from;
-          walker.from = walker.to;
-          walker.to = f;
+          this.turnCar(walker);
         }
         walker.turned = true;
       }
       if (walker.stuck < 7) walker.turned = false;
-      if (this.carBlocked(walker)) continue;
-      walker.t += dt * walker.speed * pace;
+      // Soft pull-away and braking; slower round the corner.
+      const blocked = this.carBlocked(walker);
+      walker.pull = blocked ? Math.max(0, (walker.pull ?? 1) - dt * 6) : Math.min(1, (walker.pull ?? 1) + dt * 1.6);
+      if (walker.pull <= 0) continue;
+      if (walker.next === undefined && walker.t > 1 - TURN - 0.06) walker.next = this.nextOnRoute(walker, false) ?? undefined;
+      const turning = this.carTurning(walker);
+      walker.t += dt * walker.speed * pace * walker.pull * (turning ? 0.72 : 1);
       if (walker.t >= 1) this.advance(walker);
       this.placeCar(walker);
       this.advanceWheelSpin(walker);
@@ -3044,8 +3114,29 @@ gl_Position = projectionMatrix * mvPosition;`,
     if (this.walkers.some((walker) => walker.leaving)) {
       this.walkers = this.walkers.filter((walker) => !walker.leaving || this.parking.isHeld(walker.id) || !this.carReachedHome(walker));
     }
+    let crossing = false;
     for (const ped of this.pedestrians) {
+      if (ped.gone) continue;
+      if (ped.chatRest !== undefined && ped.chatRest > 0) ped.chatRest -= dt;
+      if (ped.with !== undefined) {
+        const lead = this.pedById.get(ped.with);
+        if (lead && !lead.gone && !this.edgeGone(lead.from, lead.to)) {
+          this.stepCompanion(ped, lead, dt);
+          continue;
+        }
+        if (lead?.gone) {
+          ped.gone = true;
+          continue;
+        }
+        // The other one is off to somewhere else: walk on alone from here.
+        ped.with = undefined;
+        ped.visit = undefined;
+        ped.waypoints = [this.edgePoint(ped)];
+      }
+      if (ped.crossing) crossing = true;
       if (this.edgeGone(ped.from, ped.to)) {
+        ped.visit = undefined;
+        ped.target = undefined;
         this.rehome(ped, roadList);
         ped.route = undefined;
         ped.goal = undefined;
@@ -3056,8 +3147,25 @@ gl_Position = projectionMatrix * mvPosition;`,
         ped.stuck = 0;
         this.placePed(ped);
       }
+      if (ped.visit?.stage === "stay") {
+        ped.pace = 0;
+        ped.stuck = 0;
+        ped.visit.secs -= dt;
+        if (!ped.visit.hidden) {
+          // In the park: look around in there.
+          const look = Math.atan2(ped.visit.door.x, ped.visit.door.z) + Math.sin(this.flightTime * 0.5 + ped.visit.shift * 3) * 0.7;
+          const old = ped.moveYaw ?? look;
+          ped.moveYaw = old + Math.atan2(Math.sin(look - old), Math.cos(look - old)) * Math.min(1, dt * 2.5);
+        }
+        if (ped.visit.secs <= 0) this.leaveVisit(ped);
+        continue;
+      }
       if (ped.wait !== undefined && ped.wait > 0) {
         ped.wait -= dt;
+        if (ped.wait <= 0) {
+          ped.chat = undefined;
+          ped.waitYaw = undefined;
+        }
         ped.pace = Math.max(0, (ped.pace ?? 0) - dt * 5.5);
         ped.stuck = 0;
         ped.px = ped.x;
@@ -3069,15 +3177,9 @@ gl_Position = projectionMatrix * mvPosition;`,
       ped.pz = ped.z;
       ped.stuck = movedP < 0.004 ? (ped.stuck ?? 0) + dt : 0;
       if (ped.stuck > 12) {
-        this.rehome(ped, roadList);
-        ped.route = undefined;
-        ped.goal = undefined;
-        ped.waypoints = undefined;
-        ped.prevFrom = undefined;
-        ped.vx = undefined;
-        ped.vz = undefined;
+        // Hemmed in for good: squeeze through instead of jumping somewhere else.
+        ped.squeeze = 2.5;
         ped.stuck = 0;
-        this.placePed(ped);
       } else if (ped.stuck > 6) {
         // Crowd in front: pick a new reachable destination instead of waiting forever.
         ped.route = undefined;
@@ -3085,6 +3187,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       }
       this.stepPedestrian(ped, dt);
     }
+    this.pedCrossing = crossing;
     this.paintCars();
     this.paintPedestrians();
   }
@@ -3227,6 +3330,8 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.destStamp = stamp;
     this.destCells = [];
     this.destSet = new Set<number>();
+    const places = this.pedPlaces;
+    for (const list of Object.values(places)) list.length = 0;
     for (const road of this.graph.keys()) {
       const { x, y } = cellCoords(city, road);
       let dest = false;
@@ -3237,8 +3342,13 @@ gl_Position = projectionMatrix * mvPosition;`,
         const c = ny * city.width + nx;
         const zone = city.zones[c]!;
         const built = city.levels[c]! > 0 && (zone === Zone.Residential || zone === Zone.Commercial || zone === Zone.Industrial || zone === Zone.Farm);
-        const service = city.services[c]! !== ServiceKind.None && city.services[c]! !== ServiceKind.Lamp;
-        if (built || service) { dest = true; break; }
+        const kind = city.services[c]!;
+        const service = kind !== ServiceKind.None && kind !== ServiceKind.Lamp;
+        if (built && zone === Zone.Commercial) places.shop.push({ road, cell: c });
+        else if (built && zone === Zone.Residential) places.home.push({ road, cell: c });
+        else if (kind === ServiceKind.Park) places.park.push({ road, cell: c });
+        else if (kind === ServiceKind.School) places.school.push({ road, cell: c });
+        if (built || service) dest = true;
       }
       if (dest) {
         this.destCells.push(road);
@@ -3517,6 +3627,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     const box = this.pickResBox;
     const hit = this.pickResHit;
     for (const ped of this.pedestrians) {
+      if (ped.gone || (ped.visit?.stage === "stay" && ped.visit.hidden)) continue;
       const y = this.heightOf(ped.from);
       const s = ped.child ? 0.72 : 1.0;
       const halfW = (isTouch ? 0.42 : 0.28) * s;
@@ -3683,7 +3794,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.planBudget -= 1;
     agent.trip = (agent.trip ?? 0) + 1;
     const seed = hashCode(agent.id) + agent.trip * 131 + here;
-    const trip = this.planTrip(here, agent.from, seed, pedestrian ? 2 : 3);
+    const trip = (pedestrian ? this.planWalk(agent as Pedestrian, here, seed) : null) ?? this.planTrip(here, agent.from, seed, pedestrian ? 2 : 3);
     if (!trip) {
       agent.route = undefined;
       agent.goal = undefined;
@@ -3706,15 +3817,28 @@ gl_Position = projectionMatrix * mvPosition;`,
   }
 
   private advance(walker: Walker): void {
-    const next = this.nextOnRoute(walker, false);
+    const known = walker.next !== undefined && this.graph.has(walker.next) && (this.graph.get(walker.to) ?? []).includes(walker.next) ? walker.next : null;
+    const next = known ?? this.nextOnRoute(walker, false);
     if (next === null) {
       // Wait at the end of the edge only until a plan is available; never freeze at t >= 1 forever.
       walker.t = 0.999;
       return;
     }
+    walker.prev = walker.from;
     walker.from = walker.to;
     walker.to = next;
-    walker.t = 0;
+    walker.next = undefined;
+    walker.t = Math.max(0, Math.min(0.2, walker.t - 1));
+  }
+
+  /** Turn round on the spot (blocked for good): other lane, opposite direction. */
+  private turnCar(walker: Walker): void {
+    const from = walker.from;
+    walker.from = walker.to;
+    walker.to = from;
+    walker.t = Math.max(0, Math.min(0.999, 1 - walker.t));
+    walker.prev = undefined;
+    walker.next = undefined;
   }
 
   private carReachedHome(walker: Walker): boolean {
@@ -3745,11 +3869,44 @@ gl_Position = projectionMatrix * mvPosition;`,
     walker.wheelSpin = (walker.wheelSpin ?? 0) + (sign * dist) / 0.38;
   }
 
+  private readonly lanePoint = { x: 0, z: 0, yaw: 0 };
+
   private placeCar(walker: Walker): void {
-    const from = this.point(walker.from);
-    const to = this.point(walker.to);
-    walker.x = from.x + (to.x - from.x) * walker.t;
-    walker.z = from.z + (to.z - from.z) * walker.t;
+    lanePose(
+      this.point(walker.from),
+      this.point(walker.to),
+      walker.t,
+      walker.prev !== undefined ? this.point(walker.prev) : null,
+      walker.next !== undefined ? this.point(walker.next) : null,
+      this.lanePoint,
+    );
+    walker.x = this.lanePoint.x;
+    walker.z = this.lanePoint.z;
+    walker.yaw = this.lanePoint.yaw;
+  }
+
+  private carTurning(walker: Walker): boolean {
+    const cell = walker.t < TURN ? walker.prev : walker.t > 1 - TURN ? walker.next : undefined;
+    if (cell === undefined) return false;
+    const width = this.shown?.width ?? 1;
+    const line = (a: number, b: number) => Math.abs(a - b) >= width;
+    return line(walker.from, walker.to) !== line(cell, walker.t < TURN ? walker.from : walker.to) || cell === (walker.t < TURN ? walker.to : walker.from);
+  }
+
+  /** What the camera sees glides after the car, so a lane change or turning round never jumps. */
+  private glideCar(walker: Walker): void {
+    const yaw = walker.yaw ?? 0;
+    if (walker.vx === undefined || walker.vz === undefined || walker.vyaw === undefined || Math.hypot(walker.vx - walker.x, walker.vz - walker.z) > 7) {
+      walker.vx = walker.x;
+      walker.vz = walker.z;
+      walker.vyaw = yaw;
+      return;
+    }
+    const dt = Math.max(0.001, Math.min(0.1, this.frameDt));
+    const k = 1 - Math.exp(-dt * 14);
+    walker.vx += (walker.x - walker.vx) * k;
+    walker.vz += (walker.z - walker.vz) * k;
+    walker.vyaw += Math.atan2(Math.sin(yaw - walker.vyaw), Math.cos(yaw - walker.vyaw)) * (1 - Math.exp(-dt * 11));
   }
 
   /** Hold if another car is too close ahead (or overlapping). */
@@ -3762,6 +3919,17 @@ gl_Position = projectionMatrix * mvPosition;`,
     const len = Math.hypot(fx, fz) || 1;
     const nx = fx / len;
     const nz = fz / len;
+    if (this.pedCrossing) {
+      for (const ped of this.pedNear.near(walker.x + nx * 2.6, walker.z + nz * 2.6)) {
+        // Somebody standing at the edge of the lane lets the car pass; after four seconds it creeps on anyway.
+        if (!ped.crossing || (walker.stuck ?? 0) > 4) continue;
+        const px = ped.x - walker.x;
+        const pz = ped.z - walker.z;
+        const ahead = px * nx + pz * nz;
+        // Stop in front of the crossing; whoever has the bonnet on it already drives on and clears it.
+        if (ahead > 2.3 && ahead < 5.4 && Math.abs(px * nz - pz * nx) < ((ped.pace ?? 0) > 0.15 ? 2.4 : 1.2)) return true;
+      }
+    }
     for (const other of this.carNear.near(walker.x, walker.z)) {
       if (other.id === walker.id) continue;
       if (this.parking.isParked(other.id)) continue;
@@ -3775,7 +3943,11 @@ gl_Position = projectionMatrix * mvPosition;`,
       const ofx = ot.x - of.x;
       const ofz = ot.z - of.z;
       const olen = Math.hypot(ofx, ofz) || 1;
-      const sameWay = (ofx * nx + ofz * nz) / olen >= 0.5;
+      const along = (ofx * nx + ofz * nz) / olen;
+      const sameWay = along >= 0.5;
+      const beside = Math.abs(dx * nz - dz * nx);
+      // Two lanes: whoever comes towards us on the other side of the line is no obstacle.
+      if (beside > (sameWay ? 1.7 : along <= -0.5 ? 1.9 : 3.6)) continue;
       if (ahead > 0.2) {
         // Following: wait for the car in front on the same lane.
         if (sameWay) return true;
@@ -3809,20 +3981,21 @@ gl_Position = projectionMatrix * mvPosition;`,
         continue;
       }
       this.placeCar(walker);
-      const from = this.point(walker.from);
-      const to = this.point(walker.to);
+      this.glideCar(walker);
+      const cx = walker.vx!;
+      const cz = walker.vz!;
       const y = this.driveHeight(walker.from) + (this.driveHeight(walker.to) - this.driveHeight(walker.from)) * walker.t;
-      const rotY = Math.atan2(to.x - from.x, to.z - from.z);
+      const rotY = walker.vyaw!;
       const kind = this.carMeshes.has(walker.kind) ? walker.kind : "sedan";
       const mesh = this.carMeshes.get(kind);
       if (!mesh) continue;
       // A passing car must not swallow the walker's view (its dark roof fills the screen at eye height).
-      if (this.walkSpot && Math.hypot(walker.x - this.walkSpot.x, walker.z - this.walkSpot.z) < 7) continue;
+      if (this.walkSpot && Math.hypot(cx - this.walkSpot.x, cz - this.walkSpot.z) < 7) continue;
       const slot = this.carSlots.get(kind) ?? 0;
       const fleetSize = this.fleetMeshes.get(fleetKeyFor(walker))?.size;
-      if (!this.putFleet(walker, walker.x, y, walker.z, rotY)) {
+      if (!this.putFleet(walker, cx, y, cz, rotY)) {
         if (slot >= 80) continue;
-        this.put(mesh, slot, walker.x, y, walker.z, 1, 1, 1, rotY, walker.color);
+        this.put(mesh, slot, cx, y, cz, 1, 1, 1, rotY, walker.color);
         this.carSlots.set(kind, slot + 1);
       }
       // Lichtpunkte passend zur Fahrzeuglänge setzen (Bus und Laster sind länger als PKW).
@@ -3834,17 +4007,17 @@ gl_Position = projectionMatrix * mvPosition;`,
         const rx = Math.cos(rotY) * 0.52;
         const rz = -Math.sin(rotY) * 0.52;
         // Warm-white headlights
-        this.put(this.headlights, lights, walker.x + fx * nose + rx, y + 0.56, walker.z + fz * nose + rz, 0.48, 0.28, 0.2, rotY, 0xfff7dc);
+        this.put(this.headlights, lights, cx + fx * nose + rx, y + 0.56, cz + fz * nose + rz, 0.48, 0.28, 0.2, rotY, 0xfff7dc);
         lights += 1;
-        this.put(this.headlights, lights, walker.x + fx * nose - rx, y + 0.56, walker.z + fz * nose - rz, 0.48, 0.28, 0.2, rotY, 0xfff7dc);
+        this.put(this.headlights, lights, cx + fx * nose - rx, y + 0.56, cz + fz * nose - rz, 0.48, 0.28, 0.2, rotY, 0xfff7dc);
         lights += 1;
         // Vivid red taillights
-        this.put(this.headlights, lights, walker.x - fx * tail + rx, y + 0.55, walker.z - fz * tail + rz, 0.44, 0.22, 0.18, rotY, 0xff2b20);
+        this.put(this.headlights, lights, cx - fx * tail + rx, y + 0.55, cz - fz * tail + rz, 0.44, 0.22, 0.18, rotY, 0xff2b20);
         lights += 1;
-        this.put(this.headlights, lights, walker.x - fx * tail - rx, y + 0.55, walker.z - fz * tail - rz, 0.44, 0.22, 0.18, rotY, 0xff2b20);
+        this.put(this.headlights, lights, cx - fx * tail - rx, y + 0.55, cz - fz * tail - rz, 0.44, 0.22, 0.18, rotY, 0xff2b20);
         lights += 1;
         if (cones < 80) {
-          this.put(this.carCones, cones, walker.x + fx * 5.0, y + 0.13, walker.z + fz * 5.0, 4.2, 1, 7.2, rotY, 0xffe8b4);
+          this.put(this.carCones, cones, cx + fx * 5.0, y + 0.13, cz + fz * 5.0, 4.2, 1, 7.2, rotY, 0xffe8b4);
           cones += 1;
         }
       }
@@ -3890,52 +4063,93 @@ gl_Position = projectionMatrix * mvPosition;`,
     return occ ? { ...occ, misses: this.parking.misses } : null;
   }
 
+  private pedStamp = "";
+
   private syncPedestrians(city: CityState): void {
     const base = this.quality.level === "low" ? 18 : this.quality.level === "medium" ? 36 : 56;
     // 0.135: the cap also grows with the population on phones (low quality), so a city of 300+ shows more walkers by day.
     const popScale = this.quality.level === "low" ? Math.max(1, Math.min(1.6, 0.8 + this.population / 1000)) : crowdScale(this.population);
-    const roster = streetPedestrians(city, Math.round(base * popScale));
-    const previous = new Map(this.pedestrians.map((ped) => [ped.id, ped]));
-    const next = roster.map((entry) => {
-      const old = previous.get(entry.id);
-      if (old) {
+    const plan = Math.round(base * popScale);
+    // Who is out changes with the clock, not every tick: plan again every few seconds or when the city changed.
+    const stamp = `${Math.floor(city.tick / 6)}:${city.revision}:${plan}:${this.graphVersion}`;
+    if (stamp === this.pedStamp) return;
+    this.pedStamp = stamp;
+    const roster = streetPedestrians(city, plan);
+    const previous = this.pedById;
+    const first = this.pedestrians.length === 0;
+    const next: Pedestrian[] = [];
+    const byId = new Map<string, Pedestrian>();
+    for (const entry of roster) {
+      let ped = previous.get(entry.id);
+      if (ped) {
         // Back in the roster while walking home: carry on as a normal walker.
-        old.leaving = false;
-        old.activityLabel = entry.activityLabel;
-        return old;
-      }
-      return this.spawnPedestrian(city, entry);
-    });
-    // 0.163: people who dropped out of the roster (time-of-day rotation, cap window) never pop away
-    // mid-street — they head home and leave only once they reach their house.
-    const ids = new Set(roster.map((entry) => entry.id));
+        ped.leaving = false;
+        ped.leaveAt = undefined;
+        ped.gone = false;
+        ped.activityLabel = entry.activityLabel;
+        if (ped.purpose !== entry.purpose) {
+          ped.purpose = entry.purpose;
+          ped.workplace = entry.workplace;
+        }
+      } else ped = this.spawnPedestrian(city, entry, first, byId);
+      next.push(ped);
+      byId.set(ped.id, ped);
+    }
+    // 0.163: people who dropped out of the roster (time of day, full streets) never pop away mid-street —
+    // they head home and are gone once the door closes behind them.
     for (const ped of this.pedestrians) {
-      if (ids.has(ped.id)) continue;
+      if (byId.has(ped.id) || ped.gone || (ped.visit?.stage === "stay" && ped.visit.hidden)) continue;
       if (!ped.leaving) {
         ped.leaving = true;
-        ped.leaveAt = undefined;
-        const home = nearestRoad(city, ped.home, [...this.graph.keys()]);
-        ped.goal = home >= 0 ? home : undefined;
-        const path = ped.goal !== undefined ? this.roadPath(ped.to, ped.goal) : null;
-        ped.route = path ? path.slice() : undefined;
-        ped.wait = undefined;
-        ped.leaveAt = undefined;
+        ped.leaveAt = city.tick + 400;
+        // Commuters still finish their way to work, everybody else turns home.
+        if (ped.purpose !== "work" || ped.with !== undefined) this.sendHome(city, ped);
       }
-      const near = (cell: number) => Math.hypot(ped.x - this.point(cell).x, ped.z - this.point(cell).z) < CELL_SIZE * 1.2;
-      const atHome = ped.goal === undefined || near(ped.goal) || near(ped.home);
-      if (atHome) continue;
+      // Safety net: nobody wanders home for longer than three minutes.
+      if (city.tick > (ped.leaveAt ?? Infinity)) continue;
       next.push(ped);
+      byId.set(ped.id, ped);
     }
     this.pedestrians = next;
+    this.pedById = byId;
   }
 
-  private spawnPedestrian(city: CityState, entry: StreetPedestrian): Pedestrian {
-    const roads = [...this.graph.keys()];
-    const nearest = nearestRoad(city, entry.home, roads);
+  /** The road cell right next to a building (and the direction from there to its door), or null. */
+  private doorBeside(city: CityState, cell: number): { road: number; door: Vec } | null {
+    const { x, y } = cellCoords(city, cell);
+    let best: { road: number; door: Vec } | null = null;
+    for (const [dx, dy] of [[0, 1], [1, 0], [0, -1], [-1, 0]] as const) {
+      const nx = x + dx;
+      const ny = y + dy;
+      if (nx < 0 || ny < 0 || nx >= city.width || ny >= city.height) continue;
+      const road = ny * city.width + nx;
+      if ((this.graph.get(road)?.length ?? 0) === 0) continue;
+      best ??= { road, door: { x: -dx, z: -dy } };
+    }
+    return best;
+  }
+
+  private sendHome(city: CityState, ped: Pedestrian): void {
+    const beside = this.doorBeside(city, ped.home);
+    const home = beside?.road ?? nearestRoad(city, ped.home, this.roadList);
+    if (ped.visit?.stage === "stay") ped.visit.secs = Math.min(ped.visit.secs, 1);
+    ped.wait = undefined;
+    ped.chat = undefined;
+    ped.goal = home;
+    ped.target = beside ? ped.home : undefined;
+    const path = this.roadPath(ped.to, home);
+    if (path) ped.route = path.slice();
+    else ped.gone = true;
+  }
+
+  private spawnPedestrian(city: CityState, entry: StreetPedestrian, first: boolean, others: Map<string, Pedestrian>): Pedestrian {
+    const beside = this.doorBeside(city, entry.home);
+    const nearest = beside?.road ?? nearestRoad(city, entry.home, this.roadList);
     const links = this.graph.get(nearest) ?? [];
     const to = links[0] ?? nearest;
-    const side = hashCode(entry.id) % 2 === 0 ? 1 : -1;
-    let t = (hashCode(entry.id) % 100) / 100;
+    const seed = Math.abs(hashCode(entry.id));
+    const side = seed % 2 === 0 ? 1 : -1;
+    let t = (seed % 100) / 100;
     for (let attempt = 0; attempt < 8; attempt += 1) {
       const hit = this.pedestrians.some(
         (other) => other.side === side && other.from === nearest && other.to === to && Math.abs(other.t - t) < 0.2,
@@ -3943,7 +4157,8 @@ gl_Position = projectionMatrix * mvPosition;`,
       if (!hit) break;
       t = (t + 0.19) % 1;
     }
-    return {
+    const adult = !entry.child;
+    const ped: Pedestrian = {
       id: entry.id,
       home: entry.home,
       name: entry.name,
@@ -3951,14 +4166,234 @@ gl_Position = projectionMatrix * mvPosition;`,
       from: nearest,
       to,
       t,
-      speed: entry.child ? 0.32 + (hashCode(entry.id) % 20) / 100 : 0.28 + (hashCode(entry.id) % 18) / 100,
+      speed: entry.child ? 0.32 + (seed % 20) / 100 : 0.28 + (seed % 18) / 100,
       color: entry.color,
       happy: entry.happy,
+      activityLabel: entry.activityLabel,
       side,
       x: 0,
       z: 0,
       walked: t,
+      purpose: entry.purpose,
+      workplace: entry.workplace,
+      chatRest: 4 + (seed % 20),
     };
+    // Somebody already on the way doesn't get company out of thin air: a latecomer goes alone.
+    const wanted = entry.with !== undefined ? others.get(entry.with) : undefined;
+    const lead = wanted && (first || (wanted.visit?.stage === "stay" && wanted.visit.hidden)) ? wanted : undefined;
+    if (lead) {
+      ped.with = lead.id;
+      ped.place = 1;
+      for (const other of others.values()) if (other.with === lead.id) ped.place += 1;
+      if (first) {
+        this.placePed(lead);
+        ped.x = lead.x;
+        ped.z = lead.z;
+        ped.waypoints = [];
+      }
+    } else if (adult) {
+      if (entry.purpose === "stroll" && seed % 6 === 1) {
+        ped.runner = true;
+        ped.speed *= 1.5;
+        ped.activityLabel = "Joggt durchs Viertel";
+      } else if ((entry.purpose === "stroll" || entry.purpose === "park") && seed % 4 === 0) {
+        ped.dog = DOG_COLORS[seed % DOG_COLORS.length];
+        ped.activityLabel = "Geht mit dem Hund raus";
+      }
+    }
+    if (adult && seed % 10 < 8) ped.umbrella = UMBRELLA_COLORS[(seed >> 3) % UMBRELLA_COLORS.length];
+    // Newcomers step out of their front door; only a freshly opened city starts with people on the way.
+    if (!first && beside) {
+      const shift = 0;
+      ped.from = links[0] ?? nearest;
+      ped.to = nearest;
+      ped.visit = { stage: "stay", cell: entry.home, road: nearest, door: beside.door, shift, secs: lead ? 0.2 : (seed % 40) / 10, hidden: true };
+      const at = this.point(nearest);
+      ped.x = at.x + beside.door.x * DOOR_DEPTH;
+      ped.z = at.z + beside.door.z * DOOR_DEPTH;
+      ped.waypoints = [{ x: ped.x, z: ped.z }];
+    }
+    return ped;
+  }
+
+  /** Next destination of somebody on foot, by what they are out for. Null = anywhere will do. */
+  private planWalk(ped: Pedestrian, here: number, seed: number): { goal: number; path: number[] } | null {
+    ped.target = undefined;
+    const comp = this.roadComp.get(here);
+    if (comp === undefined || !this.shown) return null;
+    const reach = (place: { road: number; cell: number }): { goal: number; path: number[] } | null => {
+      if (this.roadComp.get(place.road) !== comp) return null;
+      const path = this.roadPath(here, place.road);
+      if (!path || path.length === 0) return null;
+      ped.target = place.cell;
+      return { goal: place.road, path };
+    };
+    if (ped.leaving && ped.purpose !== "work") {
+      const beside = this.doorBeside(this.shown, ped.home);
+      return beside ? reach({ road: beside.road, cell: ped.home }) : null;
+    }
+    if (ped.purpose === "work" && ped.workplace !== undefined) {
+      const beside = this.doorBeside(this.shown, ped.workplace);
+      return beside ? reach({ road: beside.road, cell: ped.workplace }) : null;
+    }
+    // Errands and strolls alternate: shop, a round, the park, a round …
+    const step = (ped.trip ?? 1) % 4;
+    const kind = ped.purpose === "school" ? "school"
+      : ped.purpose === "home" || ped.purpose === "chat" ? "home"
+      : ped.purpose === "shop" ? (step === 2 ? "park" : step === 0 ? null : "shop")
+      : ped.purpose === "park" ? (step === 0 ? null : step === 3 ? "shop" : "park")
+      : ped.runner ? null
+      : step === 2 ? "park" : step === 3 ? "shop" : null;
+    if (kind === null) return null;
+    if (ped.purpose === "home") {
+      const beside = this.doorBeside(this.shown, ped.home);
+      return beside ? reach({ road: beside.road, cell: ped.home }) : null;
+    }
+    const pool = this.pedPlaces[kind].filter((place) => place.road !== here && this.roadComp.get(place.road) === comp);
+    if (pool.length === 0) return null;
+    // One of the nearest few — nobody crosses the whole island for bread rolls.
+    const at = cellCoords(this.shown, here);
+    const far = (place: { road: number }) => {
+      const spot = cellCoords(this.shown!, place.road);
+      return Math.abs(spot.x - at.x) + Math.abs(spot.y - at.y);
+    };
+    const near = pool.map((place) => ({ place, d: far(place) })).sort((a, b) => a.d - b.d).slice(0, 5);
+    return reach(near[Math.abs(seed) % near.length]!.place);
+  }
+
+  /** Arrived at the road cell beside the target: walk up to the door (or into the park). */
+  private startVisit(ped: Pedestrian, road: number, cell: number): boolean {
+    const city = this.shown;
+    if (!city) return false;
+    const a = cellCoords(city, road);
+    const b = cellCoords(city, cell);
+    const door = { x: b.x - a.x, z: b.y - a.y };
+    if (Math.abs(door.x) + Math.abs(door.z) !== 1) return false;
+    const from = this.point(ped.from);
+    const at = this.point(road);
+    const len = Math.hypot(at.x - from.x, at.z - from.z);
+    if (len < 0.1) return false;
+    const seed = Math.abs(hashCode(ped.id)) + (ped.trip ?? 0) * 17;
+    const park = city.services[cell] === ServiceKind.Park;
+    const shift = park ? ((seed % 9) - 4) * 0.6 : 0;
+    const atHome = cell === ped.home;
+    const secs = ped.purpose === "work" && cell === ped.workplace ? 99999
+      : park ? 7 + (seed % 9)
+      : atHome ? 14 + (seed % 14)
+      : city.services[cell] === ServiceKind.School ? 60
+      : 6 + (seed % 8);
+    ped.visit = { stage: "in", cell, road, door, shift, secs, hidden: !park };
+    const along = { x: (at.x - from.x) / len, z: (at.z - from.z) / len };
+    const arms = (this.graph.get(road) ?? []).length;
+    ped.waypoints = wayToDoor(at, along, ped.side, door, park ? 6.2 + (seed % 5) * 0.25 : DOOR_DEPTH, shift, arms > 2);
+    return true;
+  }
+
+  /** The way on from a finished visit. */
+  private leaveVisit(ped: Pedestrian): void {
+    const visit = ped.visit!;
+    if (!ped.leaving && this.shown && ped.with === undefined && visit.hidden && this.shown.zones[visit.cell] === Zone.Commercial && Math.abs(hashCode(ped.id) + (ped.trip ?? 0)) % 3 !== 0) {
+      ped.bag = BAG_COLORS[Math.abs(hashCode(ped.id)) % BAG_COLORS.length];
+    }
+    if (visit.cell === ped.home) {
+      ped.bag = undefined;
+      if (ped.leaving) {
+        ped.gone = true;
+        return;
+      }
+    }
+    ped.target = undefined;
+    const next = this.nextOnRoute(ped, true);
+    if (next === null) {
+      visit.secs = 0.5;
+      return;
+    }
+    const at = this.point(visit.road);
+    const to = this.point(next);
+    const len = Math.hypot(to.x - at.x, to.z - at.z) || 1;
+    const arms = (this.graph.get(visit.road) ?? []).length;
+    const out = wayFromDoor(at, visit.door, { x: (to.x - at.x) / len, z: (to.z - at.z) / len }, ped.side, visit.shift, arms > 1);
+    ped.prevFrom = ped.from;
+    ped.from = visit.road;
+    ped.to = next;
+    ped.side = out.side;
+    ped.waypoints = out.way;
+    visit.stage = "out";
+    visit.hidden = false;
+  }
+
+  /** A companion keeps beside (or behind) the one in front and does what they do. */
+  private stepCompanion(ped: Pedestrian, lead: Pedestrian, dt: number): void {
+    ped.from = lead.from;
+    ped.to = lead.to;
+    ped.side = lead.side;
+    ped.prevFrom = lead.prevFrom;
+    ped.t = lead.t;
+    ped.trip = lead.trip;
+    ped.goal = lead.goal;
+    ped.crossing = lead.crossing;
+    ped.stuck = 0;
+    const indoors = lead.visit?.stage === "stay" && lead.visit.hidden;
+    if (indoors) {
+      ped.visit = lead.visit;
+      ped.x = lead.x;
+      ped.z = lead.z;
+      ped.vx = undefined;
+      return;
+    }
+    ped.visit = lead.visit;
+    const from = this.point(ped.from);
+    const to = this.point(ped.to);
+    const len = Math.hypot(to.x - from.x, to.z - from.z) || 1;
+    const out = lead.visit?.stage === "stay" ? { x: lead.visit.door.z, z: lead.visit.door.x } : sideOf({ x: (to.x - from.x) / len, z: (to.z - from.z) / len }, ped.side);
+    const door = lead.visit !== undefined && lead.visit.stage !== "stay";
+    const yaw = lead.moveYaw ?? 0;
+    const spot = besideLead(lead, yaw, out, ped.place ?? 1, door);
+    const dx = spot.x - ped.x;
+    const dz = spot.z - ped.z;
+    const dist = Math.hypot(dx, dz);
+    const top = lead.speed * CELL_SIZE * 1.5;
+    const want = dist < 0.08 ? 0 : Math.min(top, dist * 3.2);
+    const now = (ped.pace ?? 0) * top;
+    const speed = now + (want - now) * Math.min(1, dt * 7);
+    ped.pace = speed / top < 0.03 ? 0 : speed / top;
+    const step = Math.min(dist, speed * dt);
+    if (dist > 1e-4 && step > 0) {
+      ped.x += (dx / dist) * step;
+      ped.z += (dz / dist) * step;
+      ped.walkDist = (ped.walkDist ?? 0) + step;
+      ped.walked += step / CELL_SIZE;
+    }
+    // Walking: look where you go (the lead's way while close). Standing: turn to the others.
+    const face = speed > 0.35 ? (dist > 0.6 ? Math.atan2(dx, dz) : yaw)
+      : lead.chat !== undefined && lead.waitYaw !== undefined ? lead.waitYaw
+      : Math.atan2(lead.x - ped.x, lead.z - ped.z);
+    const old = ped.moveYaw ?? face;
+    ped.moveYaw = old + Math.atan2(Math.sin(face - old), Math.cos(face - old)) * Math.min(1, dt * 6);
+  }
+
+  /** Two people who know each other stop on the same sidewalk and talk for a moment. */
+  private tryChat(ped: Pedestrian, other: Pedestrian): boolean {
+    if (this.rainyWalk || (ped.chatRest ?? 0) > 0 || (other.chatRest ?? 0) > 0) return false;
+    const busy = (p: Pedestrian) => p.runner || p.leaving || p.with !== undefined || p.visit !== undefined || p.crossing || (p.wait ?? 0) > 0 || p.purpose === "work" || p.purpose === "school";
+    if (busy(ped) || busy(other)) return false;
+    // Only on a plain piece of sidewalk, never on the kerb of a crossing.
+    if (ped.waypoints?.[0]?.cross || other.waypoints?.[0]?.cross) return false;
+    const pair = Math.abs(hashCode(ped.id) ^ hashCode(other.id));
+    const likes = ped.purpose === "chat" || other.purpose === "chat" ? 2 : 1;
+    if (pair % 5 >= likes + 1) {
+      ped.chatRest = 5;
+      return false;
+    }
+    const secs = 6 + (pair % 7);
+    for (const [me, you] of [[ped, other], [other, ped]] as const) {
+      me.wait = secs;
+      me.chat = secs;
+      me.chatTurn = me === ped ? 0 : 1;
+      me.chatRest = 45 + (pair % 30);
+      me.waitYaw = Math.atan2(you.x - me.x, you.z - me.z);
+    }
+    return true;
   }
 
   /** 0.161: continuous sidewalk/crosswalk waypoints across cell B when transitioning prevCell -> currCell -> nextCell. */
@@ -4048,7 +4483,20 @@ gl_Position = projectionMatrix * mvPosition;`,
   private advancePed(ped: Pedestrian): void {
     const prevFrom = ped.from;
     const before = ped.to;
+    if (ped.visit) {
+      if (ped.visit.stage === "in") {
+        ped.visit.stage = "stay";
+        return;
+      }
+      if (ped.visit.stage === "stay") return;
+      ped.visit = undefined;
+    }
     const arrived = ped.goal !== undefined && ped.goal === before && (ped.route?.length ?? 0) === 0;
+    if (arrived && ped.target !== undefined && this.startVisit(ped, before, ped.target)) return;
+    if (arrived && ped.leaving) {
+      ped.gone = true;
+      return;
+    }
     const next = this.nextOnRoute(ped, true);
     if (next === null) {
       ped.t = 0.999;
@@ -4061,12 +4509,29 @@ gl_Position = projectionMatrix * mvPosition;`,
     ped.to = next;
     ped.t = 0;
     ped.waypoints = this.buildPedWaypoints(ped, prevFrom, before, next, flipped);
+    this.watchAccident(ped, before);
     // Arrived at a destination (home, shop, park, service): short stop, then the next trip.
-    if (arrived) {
+    if (arrived && !ped.runner && !this.rainyWalk) {
       const shop = this.shown ? this.besideShopOrPark(this.shown, before) : null;
       const roll = (hashCode(ped.id) + (ped.trip ?? 0) * 13) % 100;
       ped.wait = 1.2 + (roll % 6) * 0.5;
       if (shop !== null) ped.waitYaw = shop;
+    }
+  }
+
+  /** An accident around the corner: most people stop once and look. */
+  private watchAccident(ped: Pedestrian, cell: number): void {
+    const cells = this.incidents.accidentCells();
+    if (cells.size === 0 || !this.shown || ped.runner || ped.purpose === "work") return;
+    const { x, y } = cellCoords(this.shown, cell);
+    for (const at of cells) {
+      const spot = cellCoords(this.shown, at);
+      if (at === ped.gawked || Math.max(Math.abs(spot.x - x), Math.abs(spot.y - y)) > 2) continue;
+      ped.gawked = at;
+      const world = this.point(at);
+      ped.wait = 6 + (Math.abs(hashCode(ped.id)) % 6);
+      ped.waitYaw = Math.atan2(world.x - ped.x, world.z - ped.z);
+      return;
     }
   }
 
@@ -4081,6 +4546,15 @@ gl_Position = projectionMatrix * mvPosition;`,
       if ((city.zones[n] === Zone.Commercial && city.levels[n] > 0) || city.services[n] === ServiceKind.Park) return Math.atan2(dx, dy);
     }
     return null;
+  }
+
+  /** End of the current road edge on the pedestrian's sidewalk. */
+  private edgePoint(ped: Pedestrian): { x: number; z: number } {
+    const from = this.point(ped.from);
+    const to = this.point(ped.to);
+    const len = Math.hypot(to.x - from.x, to.z - from.z) || 1;
+    const n = sideOf({ x: (to.x - from.x) / len, z: (to.z - from.z) / len }, ped.side);
+    return { x: (from.x + to.x) * 0.5 + n.x * CURB, z: (from.z + to.z) * 0.5 + n.z * CURB };
   }
 
   private placePed(ped: Pedestrian): void {
@@ -4116,6 +4590,8 @@ gl_Position = projectionMatrix * mvPosition;`,
       const dz = probeZ - car.z;
       const dSq = dx * dx + dz * dz;
       if (dSq > 4.6 * 4.6) continue;
+      // Standing cars (jam, letting somebody across) don't count here, carOnWay looks after those.
+      if ((car.stuck ?? 0) > 0.8) continue;
       // Only wait if the car is close and moving toward the crossing (or already inside it).
       if (dSq < 2.2 * 2.2) return true;
       const cFrom = this.point(car.from);
@@ -4129,16 +4605,35 @@ gl_Position = projectionMatrix * mvPosition;`,
     return false;
   }
 
+  /** Is the body of a car in the way of the next `reach` metres? */
+  private carOnWay(ped: Pedestrian, dirX: number, dirZ: number, reach: number): boolean {
+    for (const car of this.carNear.near(ped.x + dirX * reach * 0.5, ped.z + dirZ * reach * 0.5)) {
+      if (this.parking.isParked(car.id)) continue;
+      const a = this.point(car.from);
+      const b = this.point(car.to);
+      const len = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+      const cx = (b.x - a.x) / len;
+      const cz = (b.z - a.z) / len;
+      for (let step = Math.min(0.5, reach); step <= reach + 0.01; step += 0.8) {
+        const px = ped.x + dirX * step - car.x;
+        const pz = ped.z + dirZ * step - car.z;
+        if (Math.abs(px * cx + pz * cz) < 2.3 && Math.abs(px * cz - pz * cx) < 1.15) return true;
+      }
+    }
+    return false;
+  }
+
   /** 0.161: continuous velocity-limited pedestrian stepping with crosswalk yielding, soft accel/decel & sidestepping. */
   private stepPedestrian(ped: Pedestrian, dt: number): void {
-    if (!ped.waypoints || ped.waypoints.length === 0) this.placePed(ped);
+    if (!ped.visit && (!ped.waypoints || ped.waypoints.length === 0)) this.placePed(ped);
+    ped.waypoints ??= [];
     const wps = ped.waypoints!;
     while (wps.length > 0 && Math.hypot(wps[0]!.x - ped.x, wps[0]!.z - ped.z) < 0.22) {
       wps.shift();
     }
     if (wps.length === 0) {
       this.advancePed(ped);
-      if (!ped.waypoints || ped.waypoints.length === 0) return;
+      if (ped.gone || ped.visit?.stage === "stay" || !ped.waypoints || ped.waypoints.length === 0) return;
     }
     const target = ped.waypoints![0]!;
     const dx = target.x - ped.x;
@@ -4146,6 +4641,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     const dist = Math.hypot(dx, dz) || 1;
     const dirX = dx / dist;
     const dirZ = dz / dist;
+    const talkSoon = (ped.chatRest ?? 0) <= 0;
 
     // Gentle lateral separation from nearby pedestrians + slow down only when directly blocked.
     let sepX = 0;
@@ -4154,12 +4650,13 @@ gl_Position = projectionMatrix * mvPosition;`,
     const detectGap = PED_GAP * 1.35;
     const detectGapSq = detectGap * detectGap;
     for (const other of this.pedNear.near(ped.x, ped.z)) {
-      if (other.id === ped.id) continue;
+      if (other.id === ped.id || other.with === ped.id || (other.visit?.hidden && other.visit.stage === "stay")) continue;
       const ox = ped.x - other.x;
       const oz = ped.z - other.z;
       const dSq = ox * ox + oz * oz;
       if (dSq >= detectGapSq || dSq < 1e-6) continue;
       const d = Math.sqrt(dSq);
+      if (talkSoon && d > 0.75 && this.tryChat(ped, other)) return;
       const ahead = (-ox) * dirX + (-oz) * dirZ;
       // Detect oncoming pedestrians early so both smoothly keep right instead of dead-stopping.
       const otherYaw = other.moveYaw ?? 0;
@@ -4184,21 +4681,40 @@ gl_Position = projectionMatrix * mvPosition;`,
       sepZ *= 0.55 / sepLen;
     }
 
+    if (ped.squeeze !== undefined && ped.squeeze > 0) {
+      ped.squeeze -= dt;
+      crowdFactor = 1;
+    }
     // Yield at the curb before stepping into a crosswalk if a car is approaching.
-    const yielding = Boolean(target.cross) && this.pedYieldForCar(ped, dirX, dirZ);
+    // Once on the road, keep going: the cars stop. Whoever waited long enough gets the right of way.
+    let yielding = false;
+    if (target.cross) {
+      if (!ped.crossing) {
+        const waited = ped.kerb ?? 0;
+        yielding = (waited < 2.6 && this.pedYieldForCar(ped, dirX, dirZ)) || (waited < 9 && this.carOnWay(ped, dirX, dirZ, dist));
+        ped.kerb = yielding ? waited + dt : 0;
+        if (yielding) ped.stuck = 0;
+        if (!yielding) ped.crossing = true;
+      } else yielding = (ped.stuck ?? 0) < 4 && this.carOnWay(ped, dirX, dirZ, Math.min(dist, 0.9));
+    } else ped.crossing = false;
     // 0.166: Context-aware sidewalk pauses — window-shopping beside shops/parks, rare brief glances elsewhere.
     const pSeed = Math.abs(hashCode(ped.id));
-    const interestYaw = !target.cross && this.shown ? this.besideShopOrPark(this.shown, ped.from) : null;
+    if (ped.interestAt !== ped.from && this.shown) {
+      ped.interestAt = ped.from;
+      ped.interest = this.besideShopOrPark(this.shown, ped.from);
+    }
+    const strolling = !target.cross && !ped.visit && !ped.runner && !ped.leaving && !this.rainyWalk && ped.purpose !== "work" && ped.purpose !== "school";
+    const interestYaw = strolling ? ped.interest ?? null : null;
     const pauseCycle = interestYaw !== null ? 16 + (pSeed % 13) : 34 + (pSeed % 23);
     const pauseDur = interestYaw !== null ? 2.8 : 1.5;
-    const inPause = !target.cross && ((this.flightTime + (pSeed % 37)) % pauseCycle) < pauseDur;
+    const inPause = strolling && ((this.flightTime + (pSeed % 37)) % pauseCycle) < pauseDur;
     const targetPace = yielding || inPause ? 0 : crowdFactor;
     const rampRate = targetPace < (ped.pace ?? 0) ? 7.5 : 4.2;
     ped.pace = (ped.pace ?? 0.5) + (targetPace - (ped.pace ?? 0.5)) * Math.min(1, dt * rampRate);
     if (ped.pace < 0.015) ped.pace = 0;
 
     const cadenceWave = 0.94 + 0.08 * Math.sin(this.flightTime * 0.45 + (pSeed % 29));
-    const maxSpeed = ped.speed * CELL_SIZE * (ped.paceVar ?? 1) * cadenceWave * (0.7 + this.streetActivity * 0.5) * this.rainyPace;
+    const maxSpeed = ped.speed * CELL_SIZE * (ped.paceVar ?? 1) * cadenceWave * (0.7 + this.streetActivity * 0.5) * (this.rainyWalk ? (ped.umbrella !== undefined ? 1.1 : 1.35) : ped.purpose === "work" ? 1.12 : 1);
     const moveStep = maxSpeed * ped.pace * dt;
     if (moveStep > 1e-4) {
       const stepDist = Math.min(dist, moveStep);
@@ -4271,14 +4787,21 @@ gl_Position = projectionMatrix * mvPosition;`,
       const gy = this.heightOf(visitor.cell);
       const scale = (visitor.child ? 1.02 : 1.06) * (low ? 1.0 : visitor.pose === "swim" ? 1.15 : 1.0);
       const pose: PersonPose = low ? "low" : visitor.pose === "lie" ? "lie" : visitor.pose === "sit" ? "sit" : visitor.pose === "swim" ? "swim" : "idle";
-      const px = world.x + visitor.ox;
-      const pz = world.z + visitor.oz;
+      // Some stroll along the waterline and back, swimmers do slow lengths; nobody is nailed to the sand.
+      const vSeed = Math.abs(hashCode(visitor.id));
+      const stroll = visitor.pose === "idle" && vSeed % 3 !== 0;
+      const beat = stroll || visitor.pose === "swim" ? shoreWalk(this.flightTime + (vSeed % 60), stroll ? 5.2 : 7.5, stroll ? 2.6 : 1.8) : null;
+      const px = world.x + visitor.ox + (beat ? visitor.sx * beat.at : 0);
+      const pz = world.z + visitor.oz + (beat ? visitor.sz * beat.at : 0);
       const py = visitor.pose === "swim"
         ? BOAT_SEA_Y + 0.22 + Math.sin(this.flightTime * 2 + visitor.ox) * 0.08
         : visitor.pose === "lie"
           ? gy + 0.08
           : gy;
-      this.placePerson(pose, px, py, pz, scale, visitor.ox * 0.4, visitor.color, hashCode(visitor.id), this.flightTime * 0.3 + (hashCode(visitor.id) % 97) / 97, 1, visitor.child);
+      const walking = beat !== null && beat.dir !== 0;
+      const turn = walking ? Math.atan2(visitor.sx * beat!.dir, visitor.sz * beat!.dir) : beat ? Math.atan2(visitor.sz, -visitor.sx) : visitor.ox * 0.4;
+      const gait = stroll && walking && !low;
+      this.placePerson(gait ? "walkL" : pose, px, py, pz, scale, turn, visitor.color, vSeed, gait ? beat!.at / walkCycleDistance(scale) * beat!.dir + 8 : this.flightTime * 0.3 + (vSeed % 97) / 97, 1, visitor.child);
       if (visitor.pose === "lie" && towels < 48) {
         this.put(this.towels, towels, px, gy + 0.05, pz, 1, 1, 1, visitor.ox * 0.2, TOWEL_COLORS[hashCode(visitor.id) % TOWEL_COLORS.length]);
         towels += 1;
@@ -4292,25 +4815,39 @@ gl_Position = projectionMatrix * mvPosition;`,
         smiles += 1;
       }
     }
+    const raining = this.rainyWalk;
+    let brollies = 0;
+    let bags = 0;
+    let dogs = 0;
+    let bubbles = 0;
     for (const ped of this.pedestrians) {
-      if (!ped.waypoints || ped.waypoints.length === 0) this.placePed(ped);
+      if (ped.gone || (ped.visit?.stage === "stay" && ped.visit.hidden)) continue;
+      if (ped.with === undefined && !ped.visit && (!ped.waypoints || ped.waypoints.length === 0)) this.placePed(ped);
       const from = this.point(ped.from);
       const to = this.point(ped.to);
-      const y = this.pedHeight(ped, this.driveHeight(ped.from) + (this.driveHeight(ped.to) - this.driveHeight(ped.from)) * ped.t);
+      let y = this.pedHeight(ped, this.driveHeight(ped.from) + (this.driveHeight(ped.to) - this.driveHeight(ped.from)) * ped.t);
+      if (ped.visit) {
+        // Off the sidewalk: from the kerb onto the plot.
+        const road = this.point(ped.visit.road);
+        const in01 = Math.max(0, Math.min(1, ((ped.x - road.x) * ped.visit.door.x + (ped.z - road.z) * ped.visit.door.z - 4.6) / 1.2));
+        y += (this.heightOf(ped.visit.cell) + 0.06 - y) * in01;
+      }
       const hSeed = Math.abs(hashCode(ped.id));
       // 0.147: individualized stature & build per resident (children, shorter/taller adults)
       const statureH = ped.child ? 1.0 + ((hSeed % 13) / 100) : 1.02 + ((hSeed % 16) / 100);
       const buildW = 0.93 + (((hSeed >> 4) % 15) / 100);
       const scale = statureH * (low ? 1.02 : 1.06);
       // Diverse gait styles: joggers/playful kids ("run"), strollers, brisk walkers, relaxed look-around ("stand"), friendly waves ("cheer")
-      const isRunner = (ped.child && hSeed % 3 === 0) || (!ped.child && hSeed % 7 === 0);
+      const isRunner = ped.runner || (raining && ped.umbrella === undefined) || (ped.child && (ped.with !== undefined ? (ped.pace ?? 0) > 0.72 : hSeed % 3 === 0));
       const waiting = (ped.wait !== undefined && ped.wait > 0) || (ped.pace ?? 1) < 0.12;
       let pose: PersonPose | "run" | "jump" | "stand" | "cheer";
       if (low && !animatedPeople) {
         pose = "low";
       } else if (waiting) {
         const socialPhase = (this.flightTime + (hSeed % 17)) % 11;
-        if (ped.happy && ped.wait !== undefined && ped.wait > 0 && socialPhase < 1.5 && hSeed % 3 === 0) pose = "cheer";
+        // Chatting: a wave as a greeting, now and then a gesture.
+        if (ped.chat !== undefined) pose = ped.chat - (ped.wait ?? 0) < 1.2 || (this.flightTime * 0.8 + hSeed) % 5 < 0.9 ? "cheer" : "stand";
+        else if (ped.happy && ped.wait !== undefined && ped.wait > 0 && socialPhase < 1.5 && hSeed % 3 === 0) pose = "cheer";
         else pose = hSeed % 2 === 0 ? "stand" : "idle";
       } else {
         pose = isRunner && (ped.pace ?? 1) > 0.65 ? "run" : "walkL";
@@ -4352,6 +4889,30 @@ gl_Position = projectionMatrix * mvPosition;`,
         ? (pose === "cheer" ? ((this.flightTime + (hSeed % 17)) % 11) / 1.5 : this.flightTime * 0.28 + (hSeed % 53) / 53)
         : (walkDist / walkCycleDistance(scale)) * cadence + (hSeed % 53) / 53;
       this.placePerson(pose, ped.vx, y + bob, ped.vz, scale, ped.vh + lookSway, ped.color, hSeed, stride, buildW, ped.child);
+      const yaw = ped.vh + lookSway;
+      const rx = Math.cos(yaw);
+      const rz = -Math.sin(yaw);
+      if (raining && ped.umbrella !== undefined && brollies < 96) {
+        this.put(this.handUmbrellas, brollies, ped.vx + rx * 0.2 * scale, y + bob + 0.86 * scale, ped.vz + rz * 0.2 * scale, scale, scale, scale, yaw, ped.umbrella);
+        brollies += 1;
+        continue; // the canopy hides everything above the head
+      }
+      if (ped.bag !== undefined && bags < 64) {
+        this.put(this.shoppingBags, bags, ped.vx - rx * 0.33 * scale, y + bob + 0.62 * scale, ped.vz - rz * 0.33 * scale, scale, scale, scale, yaw, ped.bag);
+        bags += 1;
+      }
+      if (ped.dog !== undefined && dogs < 40) {
+        const trot = waiting ? 0 : Math.abs(Math.sin(walkDist * 5)) * 0.04;
+        const nosey = waiting ? Math.sin(this.flightTime * 1.7 + hSeed) * 0.35 : Math.sin(walkDist * 0.8 + hSeed) * 0.12;
+        this.put(this.dogs, dogs, ped.vx - rx * 0.62, y + trot, ped.vz - rz * 0.62, 1, 1, 1, ped.vh + nosey, ped.dog);
+        dogs += 1;
+      }
+      if (ped.chat !== undefined && bubbles < 40 && Math.floor(((ped.chat ?? 0) - (ped.wait ?? 0)) / 1.9) % 2 === ped.chatTurn) {
+        // Taking turns: while one talks, the other listens.
+        this.put(this.talkBubbles, bubbles, ped.vx, y + 2.05 * scale, ped.vz, 1, 1, 1, 0, 0xffffff);
+        bubbles += 1;
+        continue;
+      }
       if (ped.happy && (!low || smiles < 6) && smiles < 80) {
         this.put(this.smileys, smiles, ped.vx, y + 2.15 * scale, ped.vz, 1, 1, 1, 0, 0xffffff);
         smiles += 1;
@@ -4360,18 +4921,19 @@ gl_Position = projectionMatrix * mvPosition;`,
     for (const tourist of this.tourists) {
       const from = this.point(tourist.from);
       const to = this.point(tourist.to);
-      const cycle = 12;
-      const t = ((this.flightTime + tourist.phase) % cycle) / cycle;
-      const u = t < 0.5 ? t * 2 : 1 - (t - 0.5) * 2;
+      // Walk at a natural pace (the way can be long), rest at both ends.
+      const span = Math.hypot(to.x - from.x, to.z - from.z) || 1;
+      const beat = shoreWalk(this.flightTime + tourist.phase * 5, span / 2, 3.1);
+      const u = Math.max(0, Math.min(1, beat.at / span + 0.5));
       const px = from.x + (to.x - from.x) * u;
       const pz = from.z + (to.z - from.z) * u;
       const gy = this.heightOf(tourist.from) + (this.heightOf(tourist.to) - this.heightOf(tourist.from)) * u;
       const scale = tourist.child ? 1.04 : 1.08;
       // Same baked walk frames as the park visitors, also on low (mobile) quality: picking a frame is just another instanced mesh.
-      const pose: PersonPose = low && !animatedPeople ? "low" : "walkL";
-      const rotY = Math.atan2(to.x - from.x, to.z - from.z) + (t < 0.5 ? 0 : Math.PI);
+      const pose: PersonPose = low && !animatedPeople ? "low" : beat.dir === 0 ? "idle" : "walkL";
+      const rotY = Math.atan2(to.x - from.x, to.z - from.z) + (beat.dir < 0 || (beat.dir === 0 && beat.at < 0) ? Math.PI : 0);
       const bob = low || animatedPeople ? 0 : Math.abs(Math.sin(u * Math.PI * 12)) * 0.08 * scale;
-      const stride = (u * CELL_SIZE) / walkCycleDistance(scale) + tourist.phase;
+      const stride = beat.dir === 0 ? this.flightTime * 0.28 + tourist.phase : (Math.abs(beat.dir > 0 ? u : 1 - u) * span) / walkCycleDistance(scale) + tourist.phase;
       this.placePerson(pose, px, gy + bob, pz, scale, rotY, tourist.color, hashCode(tourist.id), stride, 1, tourist.child);
       if (tourist.happy && smiles < 80) {
         this.put(this.smileys, smiles, px, gy + 2.15 * scale, pz, 1, 1, 1, 0, 0xffffff);
@@ -4408,6 +4970,10 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.finish(this.towels, this.quality.level === "low" ? 0 : towels);
     this.finish(this.umbrellas, this.quality.level === "low" ? 0 : umbrellas);
     this.finish(this.smileys, smiles);
+    this.finish(this.handUmbrellas, brollies);
+    this.finish(this.shoppingBags, bags);
+    this.finish(this.dogs, dogs);
+    this.finish(this.talkBubbles, bubbles);
   }
 
   /** `phase` = animation cycles (walk stride, idle sway); the frame is picked from the clip, not toggled. */
@@ -4446,7 +5012,8 @@ gl_Position = projectionMatrix * mvPosition;`,
     const weather = this.weatherOverride ?? climate.weather;
     const lookClimate = weather === climate.weather ? climate : { ...climate, weather, weatherLabel: weather === "rain" ? "Regen" : weather === "cloud" ? "Bewölkt" : "Klar" };
     this.streetActivity = lookClimate.streetActivity;
-    this.rainyPace = lookClimate.weather === "rain" ? 0.72 : 1;
+    this.rainyWalk = lookClimate.weather === "rain";
+    this.rainyPace = this.rainyWalk ? 0.72 : 1;
     const day = lookClimate.daylight;
     const sunPos = poseSun(lookClimate.hour, target);
     this.sun.position.copy(sunPos);
@@ -5504,18 +6071,22 @@ gl_Position = projectionMatrix * mvPosition;`,
   }
 
   private faceSmileys(camera: THREE.Camera): void {
-    for (let slot = 0; slot < this.smileys.count; slot += 1) {
-      this.smileys.getMatrixAt(slot, this.smileyDummy.matrix);
+    this.faceCamera(this.smileys, camera);
+    this.faceCamera(this.talkBubbles, camera);
+  }
+
+  private faceCamera(signs: THREE.InstancedMesh, camera: THREE.Camera): void {
+    if (signs.count === 0) return;
+    for (let slot = 0; slot < signs.count; slot += 1) {
+      signs.getMatrixAt(slot, this.smileyDummy.matrix);
       this.smileyDummy.matrix.decompose(this.smileyDummy.position, this.smileyDummy.quaternion, this.smileyDummy.scale);
       this.smileyDummy.lookAt(camera.position);
       this.smileyDummy.updateMatrix();
-      this.smileys.setMatrixAt(slot, this.smileyDummy.matrix);
+      signs.setMatrixAt(slot, this.smileyDummy.matrix);
     }
-    if (this.smileys.count > 0) {
-      this.smileys.instanceMatrix.clearUpdateRanges();
-      this.smileys.instanceMatrix.addUpdateRange(0, this.smileys.count * 16);
-      this.smileys.instanceMatrix.needsUpdate = true;
-    }
+    signs.instanceMatrix.clearUpdateRanges();
+    signs.instanceMatrix.addUpdateRange(0, signs.count * 16);
+    signs.instanceMatrix.needsUpdate = true;
   }
 
   /**
@@ -7602,6 +8173,17 @@ function cornerGeometry(inner: number, outer: number, yBottom: number, yTop: num
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
   return geometry;
+}
+
+/** To and fro along the water with a rest at both ends: offset from the middle and walking direction (0 = resting). */
+function shoreWalk(time: number, reach: number, speed: number): { at: number; dir: number } {
+  const leg = (reach * 2) / speed;
+  const rest = 3.5;
+  const t = time % ((leg + rest) * 2);
+  if (t < leg) return { at: -reach + t * speed, dir: 1 };
+  if (t < leg + rest) return { at: reach, dir: 0 };
+  if (t < leg * 2 + rest) return { at: reach - (t - leg - rest) * speed, dir: -1 };
+  return { at: -reach, dir: 0 };
 }
 
 function nearestRoad(city: CityState, home: number, roads: number[]): number {

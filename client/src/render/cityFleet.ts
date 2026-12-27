@@ -60,17 +60,14 @@ function slice(data: ArrayBuffer, entry: FleetEntry, start: number, count: numbe
 
 async function load(): Promise<void> {
   const textures = new THREE.TextureLoader();
-  const [meta, data, lights, ...atlases] = await Promise.all([
+  const [meta, data, lights, paintwork] = await Promise.all([
     fetch(BASE + "fleet.json").then((r): Promise<Record<string, FleetEntry>> => r.json()),
     fetch(BASE + "fleet.bin").then((r) => r.arrayBuffer()),
     texture(textures, "atlas-lights.png"),
     texture(textures, "atlas0.png"),
-    texture(textures, "atlas1.png"),
-    texture(textures, "atlas2.png"),
   ]);
-  const materials = (atlases as THREE.Texture[]).map(
-    (map) => new THREE.MeshStandardMaterial({ map, emissiveMap: lights, emissive: 0xffffff, emissiveIntensity: 0.75, roughness: 0.6, metalness: 0.08 }),
-  );
+  // Clean model-kit paint for every car: the muddy and rusty atlases (1, 2) read as noise from the city view.
+  const material = new THREE.MeshStandardMaterial({ map: paintwork, emissiveMap: lights, emissive: 0xffffff, emissiveIntensity: 0.75, roughness: 0.6, metalness: 0.08 });
   for (const [key, entry] of Object.entries(meta as Record<string, FleetEntry>)) {
     const fixed = entry.count - entry.tinted;
     const body = slice(data, entry, 0, fixed);
@@ -79,7 +76,7 @@ async function load(): Promise<void> {
     models.set(key, {
       key,
       size: entry.size,
-      material: materials[entry.wear]!,
+      material,
       body: split.body,
       paint: split.paint,
       wheels: split.wheels,
