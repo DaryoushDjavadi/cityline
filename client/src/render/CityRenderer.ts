@@ -2116,7 +2116,9 @@ gl_Position = projectionMatrix * mvPosition;`,
         const harborPush = dir ? HARBOR_SEA_PUSH : 0;
         const hx = world.x + (dir ? dir.dx * harborPush : 0);
         const hz = world.z + (dir ? dir.dy * harborPush : bigAir ? CELL_SIZE * 0.5 : 0);
-        if (isFunparkService(service)) this.placeOnSlope(key, city, index, facing);
+        // Chairlifts are drawn whole by the ski layer, turned to face their summit
+        if (service === ServiceKind.SkiLift) { /* see SkiResortLayer */ }
+        else if (isFunparkService(service)) this.placeOnSlope(key, city, index, facing);
         else this.placeModel(key, hx, hz, airportLit ? (nightWarm ? 0xfff1d2 : 0xffffff) : 0xc8c2bd, index, this.heightOf(index), facing);
       } else if (!isRoad(city, index) && !isLine(city, index) && !isPipe(city, index) && city.zones[index] === Zone.None && city.services[index] === ServiceKind.None && !isWater(city, index) && !isBeach(city, index)) {
         const forest = city.gen?.forest ?? 50;
@@ -2735,8 +2737,9 @@ gl_Position = projectionMatrix * mvPosition;`,
     valleyCell: number | null,
     summitCell: number | null,
     valid: boolean,
+    model = 0,
   ): void {
-    this.skiResort.setPreview(city, valleyCell, summitCell, valid);
+    this.skiResort.setPreview(city, valleyCell, summitCell, valid, model);
   }
 
   setLocks(city: CityState, cells: number[]): void {

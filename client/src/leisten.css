@@ -632,6 +632,19 @@ body[data-demand="closed"] #demand { display: none; }
 .build-confirm-bar.bcb--city .bcb-btn { min-height: 48px; border: 0; border-radius: 10px; background: var(--ls-karte-2); color: var(--ls-tinte); font-size: 16px; }
 .build-confirm-bar.bcb--city .bcb-ok { background: var(--ls-rot); color: #fff; box-shadow: 0 3px 0 var(--ls-rot-tief); }
 .build-confirm-bar.bcb--city .bcb-ok:disabled { background: #cdbfa6; color: #6f6153; box-shadow: none; }
+.bcb--city .bcb-choices { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; width: 100%; }
+.bcb-choices button { display: grid; justify-items: center; gap: 1px; min-width: 0; padding: 4px 4px 7px; border: 0; border-radius: 10px; background: var(--ls-karte-2); color: var(--ls-tinte); font: inherit; cursor: pointer; }
+.bcb-choices button[aria-pressed="true"] { background: var(--ls-gelb); box-shadow: 0 3px 0 #c98f1f; }
+.bcb-choices img { width: 72px; height: 72px; object-fit: contain; }
+.bcb-choices b { font-size: 14px; line-height: 1.1; text-align: center; }
+.bcb-choices small { font-size: 13px; line-height: 1.15; text-align: center; opacity: 0.8; }
+@media (max-height: 520px) {
+  .bcb-choices button { grid-template-columns: auto 1fr; justify-items: start; column-gap: 6px; padding: 4px 8px; }
+  .bcb-choices img { grid-row: span 2; width: 40px; height: 40px; }
+  .bcb-choices b, .bcb-choices small { text-align: left; }
+}
+/* On the lift there is nothing to steer */
+body.lift-ride .snowboard-hud .sb-controls { display: none; }
 body:has(#city-confirm:not([hidden])) .city-build-banner { display: none !important; }
 @media (max-width: 1100px), (max-height: 520px) {
   body[data-menu="open"] :is(.city-build-banner, #tf-brush-bar) { display: none !important; }

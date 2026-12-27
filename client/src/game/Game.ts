@@ -140,6 +140,8 @@ import {
   isSkiLiftStationFree,
   orderSkiLiftStations,
   suggestSkiLiftPartner,
+  skiLiftPeak,
+  LIFT_MODELS,
   adoptLegacyLibrary,
   loadCitySlot,
   loadOrCreateClientId,
@@ -842,6 +844,8 @@ export class Game {
   private overlays = loadOverlays();
   /** 0.211: Step 1 of 2-point chairlift placement (valley station cell index). */
   private skiLiftFirstCell: number | null = null;
+  /** Chosen lift (index into LIFT_MODELS); stays for the next one. */
+  private liftModel = 0;
   private strokeComplete = true;
   private erasing = false;
   private hoverCell: { x: number; y: number } | null = null;
@@ -3171,10 +3175,7 @@ export class Game {
       this.buildCursorOn = false;
       this.hud.setBuildCursor(null);
     }
-    if (!this.building) {
-      this.stroke = [];
-      this.view.setPreview(this.city, [], []);
-    }
+    if (!this.building) this.clearPreview();
   }
 
   private paintBuildCursor(clientX: number, clientY: number): void {
@@ -3647,7 +3648,7 @@ export class Game {
       if (this.tfDragging) return;
     }
     if (this.building && cell) this.updateStroke(cell);
-    else if (!this.building && cell && this.tool !== "inspect" && !this.panMode && !this.orbitMode) {
+    else if (!this.building && cell && this.tool !== "inspect" && !this.panMode && !this.orbitMode && !this.cityPlacement.hasPending) {
       this.stroke = [cellIndex(this.city, cell.x, cell.y)];
       this.strokeComplete = true;
       this.refreshPreview();
@@ -4179,6 +4180,9 @@ export class Game {
   }
 
   private refreshPreview(): void {
+    // Moving the mouse onto the card empties the stroke; the building in hand still stands where it was put
+    const pending = this.cityPlacement.anchor;
+    if (this.stroke.length === 0 && pending && isCityConfirmTool(this.tool)) this.stroke = [cellIndex(this.city, pending.x, pending.y)];
     const linked = this.tool === "road" || this.tool === "line" || this.tool === "pipe" || this.tool === "bulldoze" || this.tool === "flatten" || this.tool === "raise" || this.tool === "rail" || this.tool === "railerase" || this.erasing;
     const broken = linked && (!this.strokeComplete || this.strokeHasGap());
     const legal: boolean[] = [];
@@ -4201,15 +4205,15 @@ export class Game {
       const idx = this.stroke[0]!;
       if (this.skiLiftFirstCell === null) {
         const vOk = this.canPlaceSkiStation(idx);
-        this.view.setPreview(this.city, [idx], [vOk], 0, [true]);
+        this.view.setPreview(this.city, [], []);
         this.view.setBuildGhost(this.city, null);
-        this.view.setSkiLiftPreview(this.city, idx, null, vOk);
+        this.view.setSkiLiftPreview(this.city, idx, null, vOk, this.liftModel);
       } else {
         const { valley, summit } = orderSkiLiftStations(this.city, this.skiLiftFirstCell, idx);
         const sOk = this.skiLiftProblem(valley, summit) === null;
-        this.view.setPreview(this.city, [valley, summit], [sOk, sOk], 0, [true, true]);
+        this.view.setPreview(this.city, [], []);
         this.view.setBuildGhost(this.city, null);
-        this.view.setSkiLiftPreview(this.city, valley, summit, sOk);
+        this.view.setSkiLiftPreview(this.city, valley, summit, sOk, this.liftModel);
       }
       return;
     } else {
@@ -4551,7 +4555,12 @@ export class Game {
 
   /** 0.198: Place or move the pending single-building preview in the city and show the shared confirm bar. */
   private placeCityPreview(cell: { x: number; y: number }): void {
-    const idx = cellIndex(this.city, cell.x, cell.y);
+    let idx = cellIndex(this.city, cell.x, cell.y);
+    // The higher station of a lift always goes to the very top of its hill
+    if (this.tool === "ski_lift" && this.skiLiftFirstCell !== null && this.canPlaceSkiStation(idx) && orderSkiLiftStations(this.city, this.skiLiftFirstCell, idx).summit === idx) {
+      idx = skiLiftPeak(this.city, idx, (at) => !this.denied.has(at) && at !== this.skiLiftFirstCell);
+      cell = cellCoords(this.city, idx);
+    }
     const autoRot = this.startRot(idx);
     this.cityPlacement.tap(cell, autoRot);
     this.anchor = cell;
@@ -4579,7 +4588,8 @@ export class Game {
     if (!this.canPlaceSkiStation(valley) || !this.canPlaceSkiStation(summit)) return "Beide Stationen brauchen ein freies Landfeld (kein Wasser, Strand, Straße oder Haus).";
     const span = validateSkiLiftSpan(this.city, valley, summit);
     if (!span.ok) return span.reason ?? "Hier geht kein Lift.";
-    if (this.city.funds < COST.skiLift) return `Zu wenig Geld (${COST.skiLift.toLocaleString("de-DE")} € nötig).`;
+    const cost = LIFT_MODELS[this.liftModel]!.cost;
+    if (this.city.funds < cost) return `Zu wenig Geld (${cost.toLocaleString("de-DE")} € nötig).`;
     return null;
   }
 
@@ -4616,12 +4626,18 @@ export class Game {
         playSfx("click");
         const partner = suggestSkiLiftPartner(this.city, idx, (cell) => !this.denied.has(cell));
         if (partner !== null) {
+          if (orderSkiLiftStations(this.city, idx, partner).summit === idx) {
+            const top = skiLiftPeak(this.city, idx, (cell) => !this.denied.has(cell));
+            if (validateSkiLiftSpan(this.city, partner, top).ok) this.skiLiftFirstCell = top;
+          }
           const at = cellCoords(this.city, partner);
           this.placeCityPreview(at);
           // Show the whole line, not just the station that was tapped
           const from = cellCoords(this.city, idx);
           const mid = cellToWorld(this.city, (from.x + at.x) / 2, (from.y + at.y) / 2);
-          this.camera.focusNear(mid.x, mid.z, Math.max(200, Math.hypot(at.x - from.x, at.y - from.y) * CELL_SIZE * 1.35));
+          const distance = Math.max(200, Math.hypot(at.x - from.x, at.y - from.y) * CELL_SIZE * 1.35);
+          // The card covers the lower half: aim nearer so the lift stands above it
+          this.camera.focusNear(mid.x + Math.sin(this.camera.azimuth) * distance * 0.26, mid.z + Math.cos(this.camera.azimuth) * distance * 0.26, distance);
           this.flash("Vorschlag steht. Passt er, bau den Lift – oder tippe die zweite Station woandershin.");
           return;
         }
@@ -4642,7 +4658,7 @@ export class Game {
       this.cityPlacement.cancel();
       this.cityConfirmBar?.hide();
       this.view.setSkiLiftPreview(this.city, null, null, true);
-      this.applyLocal({ type: "service", index: valley, kind: ServiceKind.SkiLift, summitCell: summit });
+      this.applyLocal({ type: "service", index: valley, kind: ServiceKind.SkiLift, summitCell: summit, ...(this.liftModel > 0 ? { liftModel: this.liftModel } : {}) });
       this.cancelStroke(false);
       return;
     }
@@ -4672,6 +4688,12 @@ export class Game {
         onConfirm: () => this.commitCityConfirm(),
         onCancel: () => this.cancelCityConfirm(),
         onRotate: () => this.rotateCityPreview(),
+        onChoice: (id) => {
+          this.liftModel = LIFT_MODELS[id] ? id : 0;
+          playSfx("click");
+          this.refreshPreview();
+          this.renderCityConfirmBar();
+        },
         bottomOffset: () => {
           const rail = document.querySelector<HTMLElement>("#rail");
           if (rail && rail.offsetParent) {
@@ -4712,10 +4734,11 @@ export class Game {
         ok,
         size: "2/2",
         name: `Sessellift: ${summit === idx ? "Gipfel" : "Tal"} wählen`,
-        confirmLabel: `Lift bauen · ${COST.skiLift.toLocaleString("de-DE")} €`,
+        confirmLabel: `Lift bauen · ${LIFT_MODELS[this.liftModel]!.cost.toLocaleString("de-DE")} €`,
         line: problem ?? `Passt: ${Math.round(span.gain)} m Höhe, ${Math.round(span.span)} m Fahrt.`,
         tone: ok ? "good" : "bad",
         canRotate: false,
+        choices: LIFT_MODELS.map((m) => ({ id: m.id, name: m.name, note: m.note, picture: `lift_${m.id}`, active: m.id === this.liftModel })),
       });
       return;
     }
@@ -4765,14 +4788,20 @@ export class Game {
     this.hud.hideInspect();
   }
 
+  /** Drop what follows the pointer. A building waiting for its "Bauen" stays where it was put, also after zooming with two fingers. */
+  private clearPreview(): void {
+    this.stroke = [];
+    if (this.cityPlacement.hasPending && isCityConfirmTool(this.tool)) this.refreshPreview();
+    else this.view.setPreview(this.city, [], []);
+  }
+
   private cancelStroke(announce: boolean): void {
     this.building = false;
     this.anchor = null;
     this.painted.clear();
-    this.stroke = [];
     this.erasing = false;
     this.lockSig = "";
-    this.view.setPreview(this.city, [], []);
+    this.clearPreview();
     if (this.tool === "fill") this.updateBuildModeBar();
     if (this.mode === "multi") this.socket?.emit("unlock");
     if (announce) this.flash("Bau abgebrochen.");

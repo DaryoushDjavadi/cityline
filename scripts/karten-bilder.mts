@@ -14,7 +14,7 @@ const MODEL: Record<string, string> = {
   water: "waterworks", gasstation: "gasStation", ski_lift: "skiLift", ski_lodge: "skiLodge", ski_rental: "skiRental",
   snow_cannon: "snowCannon", fp_kicker: "fpKicker", fp_rail: "fpRail", fp_box: "fpBox", fp_pipe: "fpPipe", apartments: "apartments~2", tower: "tower~2",
 };
-const tools = BUILD_MENU.flatMap((category) => category.items.map((item) => item.tool as string));
+const tools = [...BUILD_MENU.flatMap((category) => category.items.map((item) => item.tool as string)), "lift_0", "lift_1", "lift_2"];
 
 const server = await createServer({ root: "client", server: { port: 5199, hmr: false }, logLevel: "error" });
 await server.listen();
@@ -30,6 +30,11 @@ const images = await page.evaluate(async ({ tools, MODEL }) => {
   const { buildTourismModel } = await load("/src/render/tourismModel.ts");
   const { buildParkingModel } = await load("/src/render/parkingModel.ts");
   const models = new Map<string, any>([...buildModels(), buildTourismModel(), buildParkingModel()].map((m: any) => [m.key, m.geometry]));
+
+  // Sessellifte: Sessel oder Kabine am Seil; im Baumenü die Station
+  const lift = await load("/src/render/skiLiftModels.ts");
+  const { compose } = await load("/src/render/models.ts");
+  models.set("skiLift", compose(lift.stationParts(0, false)));
 
   const renderer = new T.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true });
   renderer.setSize(480, 480);
@@ -71,6 +76,11 @@ const images = await page.evaluate(async ({ tools, MODEL }) => {
     tf_waterpit: (g) => { box(g, 0, 0.6, 0, 9.4, 1.2, 9.4, EARTH); box(g, 0, 1.5, 0, 5.4, 0.8, 5.4, SEA); for (const [x, z, w, d] of [[-3.6, 0, 2.2, 9.4], [3.6, 0, 2.2, 9.4], [0, -3.6, 5, 2.2], [0, 3.6, 5, 2.2]]) box(g, x, 1.8, z, w, 1.4, d, GRASS); },
     tf_paint: (g) => { const c = [GRASS, SAND, EARTH, ROCK]; for (let i = 0; i < 4; i += 1) box(g, i % 2 ? 2.4 : -2.4, 1, i > 1 ? 2.4 : -2.4, 4.6, 2, 4.6, c[i]); },
     bulldoze: (g) => { box(g, 0, 0.2, 0, 9, 0.4, 9, CREAM); for (const x of [-1.8, 1.8]) box(g, x, 1.2, -0.8, 1.2, 1.7, 5.4, PLUM); box(g, 0, 2.7, -1, 3.2, 1.7, 4.6, YELLOW); box(g, 0, 4.4, -1.6, 2.6, 1.9, 2.4, YELLOW); box(g, 0, 4.5, -0.35, 2.1, 1.3, 0.1, 0x9ad1e6); box(g, 0, 1.6, 3, 6, 2.4, 0.5, RED); for (const x of [-1.8, 1.8]) box(g, x, 1.5, 1.8, 0.4, 0.4, 2.4, PLUM); },
+  };
+
+  for (const id of [0, 1, 2]) SCENES[`lift_${id}`] = (g) => {
+    g.add(new T.Mesh(compose(lift.carrierParts(id)), new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, color: id === 2 ? lift.CABIN_PAINTS[0] : 0xffffff })));
+    const rope = new T.Mesh(new T.CylinderGeometry(0.05, 0.05, 3, 6), mat(PLUM)); rope.rotation.x = Math.PI / 2; rope.position.y = 0.06; g.add(rope);
   };
 
   const out: Record<string, string> = {};

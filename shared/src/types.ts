@@ -202,7 +202,7 @@ export type Command =
   | { type: "strip"; cells: number[]; layer: "line" | "pipe" | "rail" }
   | { type: "rail"; cells: number[] }
   | { type: "station"; index: number }
-  | { type: "service"; index: number; kind: ServiceId; rot?: number; summitCell?: number }
+  | { type: "service"; index: number; kind: ServiceId; rot?: number; summitCell?: number; liftModel?: number }
   | { type: "budget"; index: number; value: number }
   | { type: "gift"; index: number }
   | { type: "hire"; workplace: number; home: number; slot: number }

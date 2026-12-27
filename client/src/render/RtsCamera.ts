@@ -21,6 +21,7 @@ export class RtsCamera {
   polar = 0.9;
   distance = 760;
   lookLift = 0;
+  private smoothFar: number | null = null;
   /** Ground (+ building) height under a world point; set by the game. */
   heightAt: ((x: number, z: number) => number) | null = null;
 
@@ -244,6 +245,7 @@ export class RtsCamera {
     this.camera.near = saved.near;
     this.camera.updateProjectionMatrix();
     this.smoothGround = null;
+    this.smoothFar = null;
     this.smoothCamY = null;
   }
 
@@ -334,7 +336,10 @@ export class RtsCamera {
     else this.smoothGround += (rawGround - this.smoothGround) * (1 - Math.exp(-Math.min(dt, 0.1) * 11));
     const ground = this.smoothGround;
     // Up close we look at street/eye level of the ground under the target, not at y=0.
-    const lookY = this.lookLift + (groundEye(ground) - this.lookLift) * close;
+    // Further out the view rises with the mountains, evened out over what is on screen; flat towns keep the plain lift.
+    const far = close < 1 ? this.farLook(dt) : 0;
+    const lookY = far + (groundEye(ground) - far) * close;
+    this.ground.constant = -lookY;
     const height = Math.cos(polar);
     const ring = Math.sin(polar);
     const rawCamY = lookY + this.distance * height;
@@ -364,6 +369,18 @@ export class RtsCamera {
       this.camera.near = near;
       this.camera.updateProjectionMatrix();
     }
+  }
+
+  /** Height to look at when zoomed out. */
+  private farLook(dt: number): number {
+    if (!this.heightAt) return this.lookLift;
+    const { x, z } = this.target;
+    const r = this.distance * 0.13;
+    const high = (this.heightAt(x, z) * 2 + this.heightAt(x - r, z) + this.heightAt(x + r, z) + this.heightAt(x, z - r) + this.heightAt(x, z + r)) / 6;
+    const goal = softMax(this.lookLift, high + 1.8, 3);
+    if (this.smoothFar === null || dt <= 0) this.smoothFar = goal;
+    else this.smoothFar += (goal - this.smoothFar) * (1 - Math.exp(-Math.min(dt, 0.1) * 5));
+    return this.smoothFar;
   }
 
   private groundPoint(clientX: number, clientY: number, rect: DOMRect): { x: number; z: number } | null {

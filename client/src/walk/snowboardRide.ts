@@ -7,7 +7,10 @@ import {
   CELL_SIZE,
   ServiceKind,
   collectFunparkObstacles,
+  LIFT_MODELS,
   computeSkiRunRoute,
+  liftModelOf,
+  type LiftModel,
   formatSnowDepth,
   activeSnowCannonSprays,
   cellIndex,
@@ -26,12 +29,18 @@ import {
 } from "../../../shared/src/index.ts";
 import { buildAvatarRig } from "../render/avatarBuilder.ts";
 import { SNOW_RIDER, SNOW_RIDER_SCALE, addWinterGearToRig, makeWinterAvatarConfig } from "../render/skiResortLayer.ts";
+import { compose } from "../render/models.ts";
+import { CABIN_PAINTS, RopeLine, SEAT_DROP, carrierParts, playerSeat } from "../render/skiLiftModels.ts";
 import { LIFT_BOARD_Y, LIFT_BOARD_Z, RiderAnimator } from "../render/riderRig.ts";
 import { SnowTrack, buildSnowJumps, planSnowJumps, restBoard, snowJumpHeight, type SnowJump } from "./snowTerrain.ts";
 import { BoardSpin, judgeSpinLanding, spinLabel, spinPoints } from "./boardSpin.ts";
 import { PowderCloud, splashLensSnow } from "./powder.ts";
 import type { AvatarConfig } from "../ui/avatarConfig.ts";
 import { playSfx, updateSnowboardAudio } from "../audio/sfx.ts";
+
+const LIFT_CHAIR_SCALE = 1.6;
+/** Rope height above the player's feet so they sit on the bench. */
+const LIFT_ROPE_ABOVE = 0.6 + SEAT_DROP * LIFT_CHAIR_SCALE;
 
 export type SnowboardTrickKind = "spin360" | "grab" | "backflip";
 export type SnowboardCamMode = "3p" | "1p";
@@ -162,6 +171,9 @@ export class SnowboardRide {
   // Chairlift ride-up state
   private ridingLift = false;
   private liftProgress = 0;
+  private lift: LiftModel = LIFT_MODELS[0]!;
+  private rope: RopeLine | null = null;
+  private readonly ropeSpot = { x: 0, y: 0, z: 0, yaw: 0 };
 
   // Grind state
   private grinding = false;
@@ -344,6 +356,8 @@ export class SnowboardRide {
     this.city = city;
     this.opts = opts;
     this.route = computeSkiRunRoute(city, anchorCell);
+    this.lift = liftModelOf(city, this.route.liftCell);
+    this.rope = new RopeLine(city, this.route);
     this.obstacles = collectFunparkObstacles(city);
     this.active = true;
     this.camMode = "3p";
@@ -380,37 +394,11 @@ export class SnowboardRide {
 
     // 0.211: Detailed chairlift seat around the seated player during uphill lift rides
     const chairGrp = new THREE.Group();
-    const steelMat = new THREE.MeshStandardMaterial({ color: 0x5c6670, roughness: 0.48, metalness: 0.45 });
-    const padMat = new THREE.MeshStandardMaterial({ color: 0x213f33, roughness: 0.62 });
-    const barMat = new THREE.MeshStandardMaterial({ color: 0xd9452c, roughness: 0.5 });
-    // Overhead hanger arm reaching up to the cable at y = +2.35
-    const hanger = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 1.95, 8), steelMat);
-    hanger.position.set(0, 1.55, -0.22);
-    const grip = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.22, 0.48), steelMat);
-    grip.position.set(0, 2.52, -0.22);
-    const topArm = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.09, 0.09), steelMat);
-    topArm.position.set(0, 0.62, -0.28);
-    // Padded 2-seater bench & backrest
-    const seat = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.16, 0.82), padMat);
-    seat.position.set(0, 0.52, 0.08);
-    const backrest = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.92, 0.14), padMat);
-    backrest.position.set(0, 1.02, -0.32);
-    // Side armrests
-    const armL = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.36, 0.72), steelMat);
-    armL.position.set(-0.88, 0.72, 0.06);
-    const armR = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.36, 0.72), steelMat);
-    armR.position.set(0.88, 0.72, 0.06);
-    // Lowered safety bar across lap
-    const safetyBar = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 1.78, 8), barMat);
-    safetyBar.rotation.z = Math.PI / 2;
-    safetyBar.position.set(0, 1.06, 0.48);
-    const barDropL = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.55, 6), steelMat);
-    barDropL.position.set(-0.84, 1.28, 0.26);
-    barDropL.rotation.x = 0.72;
-    const barDropR = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.55, 6), steelMat);
-    barDropR.position.set(0.84, 1.28, 0.26);
-    barDropR.rotation.x = 0.72;
-    chairGrp.add(hanger, grip, topArm, seat, backrest, armL, armR, safetyBar, barDropL, barDropR);
+    const chair = new THREE.Mesh(compose(carrierParts(this.lift.id)), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.65, color: this.lift.id === 2 ? CABIN_PAINTS[0] : 0xffffff }));
+    // The player is bigger than the guests on the lift: the chair grows with them, bench top at 0.6
+    chair.scale.setScalar(LIFT_CHAIR_SCALE);
+    chair.position.set(0, LIFT_ROPE_ABOVE, this.lift.id === 2 ? 0.62 : 0.1);
+    chairGrp.add(chair);
     chairGrp.visible = false;
     this.liftChairGroup = chairGrp;
 
@@ -450,6 +438,7 @@ export class SnowboardRide {
 
     if (opts.rideLift) {
       this.ridingLift = true;
+      document.body.classList.add("lift-ride");
       this.liftProgress = 0.04;
       this.applySeatedLiftPose(true);
       this.x = this.route.valley.x;
@@ -472,6 +461,8 @@ export class SnowboardRide {
   resetToSummit(): void {
     if (!this.route || !this.city) return;
     this.ridingLift = false;
+    playerSeat.cell = -1;
+    document.body.classList.remove("lift-ride");
     this.applySeatedLiftPose(false);
     this.grinding = false;
     this.grindObs = null;
@@ -860,19 +851,16 @@ export class SnowboardRide {
 
     // 1. Optional skippable chairlift ride up to the summit (player seated inside real chair!)
     if (this.ridingLift) {
-      const liftRate = Math.max(0.055, Math.min(0.16, 26 / Math.max(80, this.route.length)));
-      this.liftProgress += safeDt * liftRate;
-      const { valley, summit, upYaw } = this.route;
-      const t = Math.min(1, this.liftProgress);
-      const perpX = Math.cos(upYaw);
-      const perpZ = -Math.sin(upYaw);
-      this.x = valley.x + (summit.x - valley.x) * t + perpX * 1.65;
-      this.z = valley.z + (summit.z - valley.z) * t + perpZ * 1.65;
-      const groundY = sampleLiveTerrainHeight(this.city, this.x, this.z) + snowVisualLiftAt(this.city, this.x, this.z, this.sprays);
-      const cableClearance = 4.4 + Math.sin(t * Math.PI) * 1.85;
-      // Chair grip sits at local y = +2.52, so seat sits comfortably below the cable above the snow
-      this.y = groundY + cableClearance - 2.35;
-      this.yaw = upYaw;
+      // The better the lift, the shorter the ride; long lifts still take no longer than about 20 s
+      const rope = this.rope!;
+      this.liftProgress += safeDt * Math.max(0.05, Math.min(0.2, (this.lift.speed * 3.4) / Math.max(80, rope.length)));
+      rope.place(Math.min(1, this.liftProgress) * rope.length * 0.9999, this.ropeSpot);
+      playerSeat.cell = this.route.liftCell;
+      playerSeat.along = Math.min(1, this.liftProgress) * rope.length;
+      this.x = this.ropeSpot.x;
+      this.z = this.ropeSpot.z;
+      this.y = this.ropeSpot.y - LIFT_ROPE_ABOVE;
+      this.yaw = this.ropeSpot.yaw;
       this.speed = 6.5;
       this.root.position.set(this.x, this.y, this.z);
       // Gentle natural chair sway along the cable
@@ -1351,6 +1339,12 @@ export class SnowboardRide {
     const targetPos = this.tmpCamTarget.set(this.x - fwdX * backDist + sideX * swing, this.y + camHeight, this.z - fwdZ * backDist + sideZ * swing);
     const targetLook = this.tmpLookTarget.set(this.x + fwdX * 5.5, this.y + 1.15 - Math.max(-0.4, Math.min(0.9, this.slopePitch)) * 2.6, this.z + fwdZ * 5.5);
 
+    if (this.ridingLift) {
+      // From the open side, so neither the rope nor the backrest is in the way
+      targetPos.set(this.x - fwdX * 1.6 + sideX * 6.8, this.y + 2.5, this.z - fwdZ * 1.6 + sideZ * 6.8);
+      targetLook.set(this.x + fwdX * 1.6, this.y + 1.5, this.z + fwdZ * 1.6);
+    }
+
     if (!this.camInit) {
       this.camPos.copy(targetPos);
       this.camLook.copy(targetLook);
@@ -1514,6 +1508,8 @@ export class SnowboardRide {
   stop(notify: boolean): void {
     if (!this.active) return;
     this.active = false;
+    playerSeat.cell = -1;
+    document.body.classList.remove("lift-ride");
     this.ridingLift = false;
     this.grinding = false;
     this.grindObs = null;

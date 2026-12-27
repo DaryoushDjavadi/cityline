@@ -1,5 +1,5 @@
 import { applyTerrainBrush } from "./terraforming.ts";
-import { skiLiftPlacementBlockReason, validateSkiLiftSpan } from "./ski.ts";
+import { LIFT_MODELS, isLiftSummit, skiLiftPlacementBlockReason, validateSkiLiftSpan } from "./ski.ts";
 import { chooseEvent, landmarkBlock, populationOf, RANKS, rankFor } from "./progress.ts";
 import { buildingInfo, readBudget, refundForLevel, serviceInfo, woodRefundForLevel, woodRefundForService } from "./catalog.ts";
 import {
@@ -517,6 +517,7 @@ export function placeBlockReason(
     if (!cells.every((cell) => lotCellFree(city, cell, -1))) return "Der Flughafen braucht 3×2 freie Felder (ohne Straße, Gebäude, Wasser, Strand).";
     return "Eine Straße muss an eine Seite der 3×2 Flughafen-Fläche grenzen.";
   }
+  if (isLiftSummit(city, index)) return "Hier steht die Gipfelstation eines Lifts.";
   if (isWater(city, index) && action === "service") return "Auf Wasser kann man nicht bauen.";
   if (isBeach(city, index)) return "Am Strand (Sand) stehen nur Hafen und Wege, keine Gebäude.";
   if (isRoad(city, index)) return "Feld ist belegt.";
@@ -587,6 +588,8 @@ export function canPlace(
   extra?: { zone?: ZoneId; kind?: ServiceId; mode?: "flat" | "raise"; summitCell?: number },
 ): boolean {
   if (index < 0 || index >= city.roads.length) return false;
+  // The top station of a chairlift occupies its cell
+  if (action !== "bulldoze" && action !== "sculpt" && isLiftSummit(city, index)) return false;
   if (action === "bridge" || (action === "road" && isWater(city, index))) {
     return isWater(city, index) && !isRoad(city, index) && city.services[index] === ServiceKind.None;
   }
@@ -1176,7 +1179,7 @@ export function applyCommand(city: CityState, command: Command): ApplyResult {
     if (woodNeed > 0 && (city.wood ?? 0) < woodNeed) {
       return { ok: false, reason: "wood", spent: 0, applied, rejected: [index] };
     }
-    if (!pay(costOf("service", command.kind))) {
+    if (!pay(command.kind === ServiceKind.SkiLift ? (LIFT_MODELS[command.liftModel ?? 0] ?? LIFT_MODELS[0]!).cost : costOf("service", command.kind))) {
       return { ok: false, reason: "funds", spent: 0, applied, rejected: [index] };
     }
     if (woodNeed > 0) city.wood = Math.max(0, (city.wood ?? 0) - woodNeed);
@@ -1226,7 +1229,7 @@ export function applyCommand(city: CityState, command: Command): ApplyResult {
     }
     if (command.kind === ServiceKind.SkiLift && typeof command.summitCell === "number") {
       const prog = ensureProgress(city);
-      (prog.skiLifts ??= {})[index] = { summitCell: command.summitCell };
+      (prog.skiLifts ??= {})[index] = { summitCell: command.summitCell, ...(command.liftModel ? { model: command.liftModel } : {}) };
     }
     return { ok: true, spent, applied: [index], rejected };
   }
