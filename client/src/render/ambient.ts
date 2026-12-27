@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { finishInstances } from "./instanceUpload.ts";
 import { compose, type Part } from "./models.ts";
 import { CELL_SIZE, ServiceKind, Zone, cellCoords, cellToWorld, isRoad, worldToCell, type CityState } from "../../../shared/src/index.ts";
 
@@ -671,16 +672,5 @@ export class AmbientLayer {
 }
 
 function finish(mesh: THREE.InstancedMesh, count: number): void {
-  const before = mesh.count;
-  mesh.count = count;
-  if (count === 0 && before === 0) return;
-  const used = Math.max(1, count);
-  mesh.instanceMatrix.clearUpdateRanges();
-  mesh.instanceMatrix.addUpdateRange(0, used * 16);
-  mesh.instanceMatrix.needsUpdate = true;
-  if (mesh.instanceColor) {
-    mesh.instanceColor.clearUpdateRanges();
-    mesh.instanceColor.addUpdateRange(0, used * 3);
-    mesh.instanceColor.needsUpdate = true;
-  }
+  finishInstances(mesh, count);
 }

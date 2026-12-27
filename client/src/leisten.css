@@ -1110,3 +1110,49 @@ body[data-walk="on"] .walk-hud.swim .walk-note { left: auto; right: max(12px, en
 .brawl-stats span { font-size: 13px; color: var(--ls-tinte); }
 .brawl-stats strong { font-size: 19px; color: var(--ls-rot-tief); }
 .brawl-choice-head h3 { font: 700 22px/1.2 var(--cl-text); }
+
+/* ---------- Gebäude-Info, Auftragstafel, Park-Karte ---------- */
+/* Die Stadt bleibt hell: das gewählte Gebäude soll man sehen und das nächste gleich antippen können. */
+body[data-inspect="on"]:not([data-life="on"], [data-demand="open"], [data-brief="open"], [data-roster="on"], [data-chat="on"])::before,
+body[data-inspect="on"]:not([data-life="on"], [data-demand="open"], [data-brief="open"], [data-roster="on"], [data-chat="on"])::after { display: none; }
+body:has(:is(#inspector, #orders, #park-gate):not([hidden])) #zoom-rail { display: none; }
+#insp-mark, #inspector[data-kind] #insp-mark { border: 0; background: var(--ls-pflaume); color: #fff; }
+#inspector[data-kind="home"] #insp-mark { background: var(--ls-rot); }
+#inspector:is([data-kind="water"], [data-kind="harbor"], [data-kind="work"]) #insp-mark { background: #2a7f86; }
+#insp-mark svg { color: #fff; stroke: currentColor; }
+.insp-stat { border: 0; border-radius: 10px; background: var(--ls-karte-3); }
+.insp-stat span { font-size: 13px; letter-spacing: 0; text-transform: none; color: var(--ls-tinte); }
+.insp-stat b { font-size: 15px; }
+#insp-kicker, #insp-note, #inspector .insp-note, .insp-families, .insp-supply-line, .insp-actions label { font-size: 14px; color: var(--ls-tinte); }
+.insp-construction, .insp-upgrades, .insp-supply-line { border: 0; border-radius: 10px; background: var(--ls-karte-3); }
+.insp-upg-title { font: 700 15px/1.2 var(--cl-text); letter-spacing: 0; text-transform: none; color: var(--ls-tinte); }
+.insp-upg-cap, .insp-upg-info span { font-size: 13px; color: var(--ls-tinte); }
+.insp-upg-info b { font-size: 15px; }
+.insp-upg-alert, .insp-upg-alert strong { font-size: 14px; }
+.insp-upg-row, .insp-upg-row.done, .insp-upg-row.building { border: 0; background: var(--ls-karte); }
+.insp-upg-row.done { box-shadow: inset 4px 0 0 #5c9a42; }
+.insp-upg-row.building { box-shadow: inset 4px 0 0 var(--ls-gelb); }
+.insp-upg-btn:not(:disabled):not(.is-locked), .insp-upg-btn:not(:disabled):not(.is-locked):hover { min-height: 44px; border: 0; border-radius: 10px; background: var(--ls-rot); color: #fff; font-size: 15px; box-shadow: 0 3px 0 var(--ls-rot-tief); }
+#orders .eyebrow, #park-gate .panel-head p { font: 400 18px/1.2 var(--cl-sign); letter-spacing: 0; text-transform: none; color: var(--ls-tinte); }
+.order-stock { border: 0; border-radius: 10px; }
+.order-stock small { font-size: 13px; color: var(--ls-tinte); }
+.order-card, .order-card.big { border: 0; border-radius: 12px; background: var(--ls-karte-3); box-shadow: 0 3px 0 rgba(91, 76, 88, 0.22); }
+.order-card.big { box-shadow: inset 5px 0 0 var(--ls-gelb), 0 3px 0 rgba(91, 76, 88, 0.22); }
+.order-card.ready { box-shadow: inset 5px 0 0 #5c9a42, 0 3px 0 rgba(91, 76, 88, 0.22); }
+.order-card.empty { background: none; box-shadow: none; }
+.order-who { font: 700 17px/1.2 var(--cl-text); }
+.order-quote { font-size: 14px; font-style: normal; color: var(--ls-tinte); }
+.order-lines li { border-radius: 8px; background: var(--ls-karte); font-size: 15px; }
+.order-timer { height: 8px; background: rgba(91, 76, 88, 0.18); }
+.order-timer span { background: #5c9a42; }
+.order-timer span[data-hurry="1"] { background: var(--ls-rot); }
+.order-reward b { font-size: 18px; }
+.order-reward small, .order-reward small.express { font-size: 13px; color: var(--ls-tinte); }
+.order-skip { min-width: 44px; min-height: 44px; border: 0; border-radius: 10px; background: var(--ls-karte); color: var(--ls-tinte); box-shadow: 0 3px 0 rgba(91, 76, 88, 0.28); opacity: 1; }
+.order-go { min-height: 44px; border: 0; border-radius: 10px; background: var(--ls-rot); color: #fff; font-size: 16px; box-shadow: 0 3px 0 var(--ls-rot-tief); }
+.order-go:active:not(:disabled) { box-shadow: 0 1px 0 var(--ls-rot-tief); }
+.order-go:disabled { background: var(--ls-karte-2); color: var(--ls-tinte); box-shadow: none; }
+.orders-hint, .orders-hint.small, .orders-tally { font-size: 14px; color: var(--ls-tinte); }
+@media (min-width: 861px) { #park-gate { top: 98px; } }
+#park-gate :is(small, em, .pg-stat span, dt) { font-size: 13px; }
+body:not([data-plane="on"]):not([data-walk="on"]):not([data-balloon="on"]):not([data-mine="on"]):not([data-dive="on"]):is([data-life="on"], [data-inspect="on"], [data-demand="on"], [data-orders="on"], [data-roster="on"], [data-chat="on"], [data-brief="on"])::after { background: rgba(56, 45, 54, 0.42); }

@@ -95,6 +95,7 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { GlowMap, glowCompile } from "./nightGlow.ts";
+import { finishInstances, uploadUsed } from "./instanceUpload.ts";
 import { applyLook, COLOR_GRADE, createAtmosphere, goldenAmount, layoutClouds, nightAmount, nightWindowCompile, poseSun, seaMaterial, type Atmosphere } from "./look.ts";
 import { lanePose, TURN } from "./carLane.ts";
 import {
@@ -2903,10 +2904,8 @@ gl_Position = projectionMatrix * mvPosition;`,
         count += 1;
       }
     }
-    mesh.count = count;
     mesh.visible = count > 0;
-    mesh.instanceMatrix.needsUpdate = true;
-    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    finishInstances(mesh, count);
   }
 
   setMoveGhost(city: CityState, from: number, to: number, ok: boolean, height = 6): void {
@@ -4069,7 +4068,11 @@ gl_Position = projectionMatrix * mvPosition;`,
     for (const [key, instances] of this.carMeshes) this.finish(instances, this.carSlots.get(key) ?? 0);
     for (const entry of this.fleetMeshes.values()) {
       for (const part of entry.parts) this.finish(part.mesh, entry.count);
-      if (entry.wheels) this.finish(entry.wheels, entry.count);
+      if (entry.wheels) {
+        this.finish(entry.wheels, entry.count);
+        const spin = entry.wheels.geometry.getAttribute("aSpin") as THREE.InstancedBufferAttribute | undefined;
+        if (spin) uploadUsed(spin, entry.count);
+      }
     }
     // 0.182: Headlights & red taillights already glow from dusk (lastNightAmt > 0.22), not only at full night.
     const carLampsOn = this.nightLit || this.lastNightAmt > 0.22;
@@ -6134,9 +6137,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       this.smileyDummy.updateMatrix();
       signs.setMatrixAt(slot, this.smileyDummy.matrix);
     }
-    signs.instanceMatrix.clearUpdateRanges();
-    signs.instanceMatrix.addUpdateRange(0, signs.count * 16);
-    signs.instanceMatrix.needsUpdate = true;
+    uploadUsed(signs.instanceMatrix, signs.count);
   }
 
   /**
@@ -7406,10 +7407,7 @@ uniform float uRoadDeckSplit;`)
     if (entry.wheels) {
       this.put(entry.wheels, entry.count, x, y, z, 1, 1, 1, rotY, 0xffffff);
       const spin = entry.wheels.geometry.getAttribute("aSpin") as THREE.InstancedBufferAttribute | undefined;
-      if (spin) {
-        spin.setX(entry.count, walker.wheelSpin ?? 0);
-        spin.needsUpdate = true;
-      }
+      spin?.setX(entry.count, walker.wheelSpin ?? 0);
     }
     entry.count += 1;
     return true;
@@ -7550,21 +7548,10 @@ uniform float uRoadDeckSplit;`)
     this.seaMaterial.uniforms.uMapExtent.value = city.width * CELL_SIZE;
   }
 
-  /** Upload only the live instance range; empty-to-empty meshes upload nothing. */
+  /** Upload only the live and changed instances; empty-to-empty meshes upload nothing. */
   private finish(mesh: THREE.InstancedMesh, count: number): void {
-    const before = mesh.count;
-    mesh.count = count;
     mesh.visible = count > 0;
-    if (count === 0 && before === 0) return;
-    const used = Math.max(1, count);
-    mesh.instanceMatrix.clearUpdateRanges();
-    mesh.instanceMatrix.addUpdateRange(0, used * 16);
-    mesh.instanceMatrix.needsUpdate = true;
-    if (mesh.instanceColor) {
-      mesh.instanceColor.clearUpdateRanges();
-      mesh.instanceColor.addUpdateRange(0, used * 3);
-      mesh.instanceColor.needsUpdate = true;
-    }
+    finishInstances(mesh, count);
   }
 }
 

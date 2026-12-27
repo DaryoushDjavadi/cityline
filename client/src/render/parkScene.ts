@@ -6,7 +6,7 @@
  * build mode (grid, furniture preview, removal marker), animal selection and care reactions
  * (hearts, stars) live here too – there is no separate interior scene anymore.
  */
-import { uploadUsed } from "./instanceUpload.ts";
+import { finishInstances, uploadUsed } from "./instanceUpload.ts";
 import { personPoseKey as personKey } from "./personKey.ts";
 import * as THREE from "three";
 import {
@@ -383,6 +383,7 @@ export class ParkScene {
   readonly staff: StaffLayer;
   readonly brawls = new ParkBrawlLayer();
   private gawkAt = 0;
+  private shadowsAt = -1e9;
   private readonly brawlFight = new ParkBrawlFightRenderer();
   private brawlFightState: { match: BrawlMatchState; localSide: BrawlSide } | null = null;
   /** Fotopunkt cameras, breakdown signs, Schaufütterung signs and working mechanics. */
@@ -438,6 +439,7 @@ export class ParkScene {
     if (!low) {
       this.renderer.shadowMap.enabled = true;
       this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      this.renderer.shadowMap.autoUpdate = false;
     }
     // Warm late-morning light like the concept art.
     this.scene.background = new THREE.Color(0xcfe3ea);
@@ -2046,10 +2048,8 @@ export class ParkScene {
         this.entranceFlags.setColorAt(fi, this.color.setHex(a.color));
         fi += 1;
       }
-      this.entranceFlags.count = fi;
       this.entranceFlags.visible = true;
-      this.entranceFlags.instanceMatrix.needsUpdate = true;
-      if (this.entranceFlags.instanceColor) this.entranceFlags.instanceColor.needsUpdate = true;
+      finishInstances(this.entranceFlags, fi);
     } else {
       this.entranceFlags.count = 0;
       this.entranceFlags.visible = false;
@@ -2075,7 +2075,7 @@ export class ParkScene {
       const c = this.brawlFight.brawlCenter();
       const cx = this.camera.position.x;
       const cz = this.camera.position.z;
-      this.staff.hideNearFight(cx, cz, c?.x ?? cx, c?.z ?? cz, 11);
+      this.staff.hideNearFight(cx, cz, c?.x ?? cx, c?.z ?? cz, 34);
       this.care.hideNearFight(cx, cz, c?.x ?? cx, c?.z ?? cz, 5.5);
       this.brawls.hideNearFight(cx, cz, c?.x ?? cx, c?.z ?? cz, 5.5);
     } else {
@@ -2121,6 +2121,12 @@ export class ParkScene {
     const night = nightAmount(climate.hour);
     const rainy = climate.weather === "rain";
     const haze = rainy ? 0.62 : 0.45 * (1 - night * 0.35);
+    // Schattenkarte des ganzen Parks höchstens 30-mal je Sekunde neu zeichnen.
+    const now = performance.now();
+    if (now - this.shadowsAt > 31) {
+      this.shadowsAt = now;
+      this.renderer.shadowMap.needsUpdate = true;
+    }
     if (!this.fx.render(this.scene, this.camera, { focus, sun: this.sun, hazeRange: [0.9, 3.2], hazeAmount: haze })) this.renderer.render(this.scene, this.camera);
     return events;
   }
