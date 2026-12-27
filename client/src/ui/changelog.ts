@@ -7,6 +7,21 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.217.0",
+    at: "27. Dez 2026, 07:00 Uhr",
+    title: "Echte Dünung, Duckdive & Höhenlinien",
+    items: [
+      "Surfen: Die Wellen rollen als Dünung aus dem offenen Meer an, in ungleichen Abständen, und jede liegt etwas anders. Sie gehen weich ins Meer über.",
+      "Wie gut die Wellen sind, hängt von der Lage der Insel, der Küste, dem Wind und der Stunde ab. Der Norden bekommt oft die größeren, mal ist aber der Südosten besser. Sterne zeigen, was gerade läuft.",
+      "Duckdive: Beim Rauspaddeln drückst du das Brett unter der Welle durch (Knopf oder Umschalt halten). Wer oben bleibt, wird vom Weißwasser mitgenommen.",
+      "Airs: Mit Tempo steil über die Lippe, in der Luft drehen und nach vorn gerichtet landen.",
+      "Fünf Kameras beim Surfen: Schräg oben, Hinten, Drohne, Strand und Ich-Sicht. Ziehen dreht, Mausrad, zwei Finger oder −/+ ändern den Abstand.",
+      "Rechtsklick (Handy: lange drücken) aufs Wasser: hier surfen, hier wakeboarden oder tauchen. Beim Surfen paddelst du von dort los, wohin du willst.",
+      "Der Höhen-Modus (Taste G) zeigt wieder Höhenlinien: dünn alle 2 m, dick alle 10 m, dazu die Schneegrenze.",
+      "Landest du mit dem Snowboard im Wasser, schwimmst du ans Ufer und läufst an der Küste weiter.",
+    ],
+  },
+  {
     version: "0.216.0",
     at: "27. Dez 2026, 04:00 Uhr",
     title: "Whips, Wheelies & kein Ruckeln im Schnee",

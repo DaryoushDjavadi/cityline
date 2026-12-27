@@ -150,14 +150,19 @@ function computeWaterClearance(city: CityState): Int16Array {
  * Find a smooth, collision-free open-water oval/loop near the selected Harbor.
  * Gracefully falls back to the largest open sea basin if the harbor is in a tight cove.
  */
-export function findOpenWaterLoop(city: CityState, harborCell: number): { x: number; z: number }[] {
+export function findOpenWaterLoop(city: CityState, harborCell: number, near?: { x: number; z: number }): { x: number; z: number }[] {
   const w = city.width;
   const h = city.height;
   const clearance = computeWaterClearance(city);
 
-  const harborCoords = harborCell >= 0 && harborCell < w * h
+  // Either next to the harbour or around the place the player picked on the water
+  const picked = near ? {
+    x: Math.max(2, Math.min(w - 3, Math.round(near.x / CELL_SIZE + w * 0.5 - 0.5))),
+    y: Math.max(2, Math.min(h - 3, Math.round(near.z / CELL_SIZE + h * 0.5 - 0.5))),
+  } : null;
+  const harborCoords = picked ?? (harborCell >= 0 && harborCell < w * h
     ? cellCoords(city, harborCell)
-    : { x: Math.floor(w * 0.5), y: Math.floor(h * 0.5) };
+    : { x: Math.floor(w * 0.5), y: Math.floor(h * 0.5) });
   const harborWorld = cellToWorld(city, harborCoords.x, harborCoords.y);
 
   // Pick the best center cell: high water clearance while staying reasonably close to the harbor.
@@ -178,7 +183,7 @@ export function findOpenWaterLoop(city: CityState, harborCell: number): { x: num
       const dHarbor = Math.hypot(x - harborCoords.x, y - harborCoords.y);
       // Prefer basins with >= 5 tiles clearance near the harbor
       const clrScore = Math.min(clr, 11) * 5.2;
-      const distPenalty = dHarbor * 0.95;
+      const distPenalty = dHarbor * (picked ? 3 : 0.95);
       const score = clrScore - distPenalty;
       if (score > bestScore) {
         bestScore = score;

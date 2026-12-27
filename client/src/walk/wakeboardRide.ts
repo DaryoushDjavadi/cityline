@@ -45,6 +45,8 @@ export interface WakeboardRideHost {
   crew?: WakeCrew;
   /** Where the boat already is when joining a partner. */
   startBoat?: WakeBoatPose | null;
+  /** Ride around this place instead of next to the harbour. */
+  around?: { x: number; z: number };
   onPose?: (pose: WakePosePayload) => void;
   /** Coop: ask the room to swap. Returns false when playing alone. */
   onSwap?: () => boolean;
@@ -427,7 +429,7 @@ export class WakeboardRide {
 
   private makeBoatController(host: WakeboardRideHost, from: WakeBoatPose | null): WakeBoatController {
     if (from && (this.crew.role === "watch" || (this.crew.role === "rider" && this.crew.driver !== null))) return new RemoteBoatController(from);
-    const auto = new AutoLoopBoatController(findOpenWaterLoop(host.city, host.harborCell), 16.5);
+    const auto = new AutoLoopBoatController(findOpenWaterLoop(host.city, host.harborCell, host.around), 16.5);
     if (from) auto.takeOver(from);
     const s = auto.state;
     if (this.crew.role === "driver") return new PlayerBoatController(host.city, { x: s.x, z: s.z, yaw: s.yaw, speed: s.speed, turnRate: 0 });

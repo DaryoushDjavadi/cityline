@@ -43,7 +43,7 @@ import { PitbikeRide } from "../walk/pitbikeRide.ts";
 import { ExcavatorRide } from "../walk/excavatorRide.ts";
 import { emptyWakeSeats, takeWakeSeat, wakeRoleOf, type WakeBoatPose, type WakePosePayload, type WakeRole, type WakeSeats } from "../../../shared/src/wakeCoop.ts";
 import { WakeboardRide, type WakeCrew, type WakeboardTrickKind } from "../walk/wakeboardRide.ts";
-import { SurfRide } from "../walk/surfRide.ts";
+import { SurfRide, surfStars } from "../walk/surfRide.ts";
 import { SnowboardRide, type SnowboardTrickKind } from "../walk/snowboardRide.ts";
 import {
   withStillTerrain, pickCityTerrainRay, sampleLiveTerrainHeight, worldToTileFloat, type TerrainBrushMode, type TerrainMaterialId } from "../../../shared/src/index.ts";
@@ -2406,7 +2406,7 @@ export class Game {
   }
 
   /** 0.206: Launch Wakeboarding on the open water next to the selected Harbor. */
-  startWakeboarding(harborCell: number, wanted: WakeRole = "rider"): void {
+  startWakeboarding(harborCell: number, wanted: WakeRole = "rider", around?: { x: number; z: number }): void {
     this.exitSpecialModes({ closePark: true });
     if (this.panMode) this.setPanMode(false);
     if (this.orbitMode) this.setOrbitMode(false);
@@ -2433,6 +2433,7 @@ export class Game {
         canvas: this.canvas,
         city: this.city,
         harborCell,
+        around,
         riderConfig,
         crew: online ? this.wakeCrewFor(trial, role) : { role, driver: null, rider: null },
         startBoat: partnerThere ? this.wakeBoat : null,
@@ -2522,7 +2523,10 @@ export class Game {
     this.view.surfWaves.sync(this.city);
     const start = near ?? (harborCell >= 0 ? cellToWorld(this.city, harborCell % this.city.width, Math.floor(harborCell / this.city.width)) : null);
     const sim = start ? this.view.surfWaves.nearest(start.x, start.z) : this.view.surfWaves.sim;
-    if (!sim) return;
+    if (!sim) {
+      this.flash("Rund um diese Insel bricht gerade keine Welle.");
+      return;
+    }
     const riderConfig = listProfiles(localStorage).find((p) => p.id === this.profileId)?.avatar;
     this.surfRide.start(
       {
@@ -2534,12 +2538,12 @@ export class Game {
         sims: this.view.surfWaves.sims,
         harborCell,
         riderConfig,
+        startAt: near,
         onExit: (sx, sz) => {
           this.camera.lookAt(sx, sz);
           this.camera.update(0);
         },
       },
-      "3p",
     );
   }
 
@@ -2563,10 +2567,12 @@ export class Game {
           this.socket.emit("snowboard", pose);
         }
       },
-      onDismount: (x, z, yaw) => {
+      onDismount: (x, z, yaw, swam) => {
         // Off the board and on foot, right where the rider stopped
         this.camera.lookAt(x, z);
-        if (this.commitWalkStart(x, z, yaw)) this.hud.setMenuOpen(false);
+        // Walk yaw 0 looks along -Z, the board counts from +Z
+        if (this.commitWalkStart(x, z, yaw + Math.PI)) this.hud.setMenuOpen(false);
+        if (swam) this.flash("Ans Ufer geschwommen. Das Board ist weg, du läufst an der Küste weiter.");
       },
       onStop: () => {
         const s = this.snowboardRide.state;
@@ -8007,7 +8013,7 @@ export class Game {
     }
   }
 
-  /** 0.190: Compact Parkschild prompt "Hier tauchen?" on right-click / mobile long-press over water. */
+  /** Compact Parkschild menu (surf, wakeboard, dive) on right-click / mobile long-press over water. */
   private openWaterDivePrompt(clientX: number, clientY: number, spot: { x: number; z: number; depth: number }): void {
     this.hideWaterDivePrompt();
     if (!this.waterDivePrompt) {
@@ -8016,108 +8022,46 @@ export class Game {
       el.className = "water-dive-prompt";
       el.hidden = true;
       el.setAttribute("role", "dialog");
-      el.setAttribute("aria-label", "Hier tauchen?");
+      el.setAttribute("aria-label", "Was machst du hier auf dem Wasser?");
       document.body.append(el);
       this.waterDivePrompt = el;
     }
     const el = this.waterDivePrompt;
-    const surfSpot = this.view.surfWaves.nearest(spot.x, spot.z)?.spot ?? null;
-    let nearSurfWave = false;
-    if (surfSpot) {
-      const dx = spot.x - surfSpot.originX;
-      const dz = spot.z - surfSpot.originZ;
-      const along = dx * surfSpot.alongDirX + dz * surfSpot.alongDirZ;
-      const depth = dx * surfSpot.shoreDirX + dz * surfSpot.shoreDirZ;
-      nearSurfWave =
-        (Math.abs(along) <= surfSpot.zoneLength * 0.68 && Math.abs(depth) <= surfSpot.zoneDepth * 0.8) ||
-        Math.hypot(dx, dz) <= 52;
-    }
-    const surfHarborCell = [...this.city.services].findIndex((k) => k === ServiceKind.Harbor);
-    const surfBtnHtml = nearSurfWave
-      ? '<button type="button" class="wdp-btn wdp-surf">Hier surfen</button>'
-      : "";
-    const bindSurfBtn = () => {
-      el.querySelector(".wdp-surf")?.addEventListener("click", (e) => {
-        e.stopPropagation();
-        this.hideWaterDivePrompt();
-        this.startSurfing(surfHarborCell, { x: spot.x, z: spot.z });
-      });
-    };
+    const harborCell = this.city.services.indexOf(ServiceKind.Harbor);
+    this.view.surfWaves.sync(this.city);
+    const wave = this.view.surfWaves.nearest(spot.x, spot.z);
+    const away = wave ? Math.round(Math.hypot(wave.spot.originX - spot.x, wave.spot.originZ - spot.z) / 10) * 10 : 0;
     const zoneLabel = spot.depth >= 12 ? "Tiefsee" : spot.depth >= 6 ? "Mitteltiefe" : "Flachwasser";
-    const depthLabel = `${zoneLabel} (ca. ${Math.max(1, Math.round(spot.depth))} m)`;
-    const boats = this.city.progress?.sea?.boats ?? [];
-    const ownBoats = boats.filter((b) => !this.foreignBoat(b.owner));
-    const readyBoats = ownBoats.filter((b) => this.city.tick >= b.readyAt && !b.diver);
-    let nearest: ResearchBoat | null = null;
-    let bestD = Infinity;
-    for (const b of readyBoats) {
-      const d = Math.hypot(b.x - spot.x, b.z - spot.z);
-      if (d < bestD) {
-        bestD = d;
-        nearest = b;
-      }
+    const ownBoats = (this.city.progress?.sea?.boats ?? []).filter((b) => !this.foreignBoat(b.owner));
+    let boat: ResearchBoat | null = null;
+    for (const b of ownBoats) {
+      if (this.city.tick < b.readyAt || b.diver) continue;
+      if (!boat || Math.hypot(b.x - spot.x, b.z - spot.z) < Math.hypot(boat.x - spot.x, boat.z - spot.z)) boat = b;
     }
-
-    if (nearest && spot.depth >= 2) {
-      el.innerHTML = `
-        <div class="wdp-head"><strong>${nearSurfWave ? "Welle & Meer" : "Hier tauchen?"}</strong><span>${depthLabel}</span></div>
-        <div class="wdp-actions">
-          ${surfBtnHtml}
-          <button type="button" class="wdp-btn wdp-go">Tauchen</button>
-          <button type="button" class="wdp-btn wdp-cancel">Abbrechen</button>
-        </div>`;
-      bindSurfBtn();
-      el.querySelector(".wdp-go")?.addEventListener("click", (e) => {
+    const noDive =
+      spot.depth < 2 ? "Zu flach, mindestens 2 m Tiefe nötig"
+        : ownBoats.length === 0 ? (harborCell >= 0 ? "Erst ein Forschungsboot am Hafen bauen" : "Braucht einen Hafen mit Forschungsboot")
+          : boat ? "" : ownBoats.some((b) => this.city.tick < b.readyAt) ? "Forschungsboot wird noch gebaut" : "Am Boot taucht gerade schon jemand";
+    const row = (act: string, title: string, note: string, off = false): string =>
+      `<button type="button" class="wdp-row" data-act="${act}"${off ? " disabled" : ""}><strong>${title}</strong><span>${note}</span></button>`;
+    el.innerHTML = `
+      <div class="wdp-head"><strong>Was machst du hier?</strong><span>${zoneLabel}, ca. ${Math.max(1, Math.round(spot.depth))} m tief</span></div>
+      <div class="wdp-rows">
+        ${wave ? row("surf", "Hier surfen", `${away < 70 ? "Direkt an der Welle" : `Lospaddeln, Welle in ${away} m`} · ${surfStars(wave.surf.stars)}`) : ""}
+        ${row("wake", "Hier wakeboarden", "Boot zieht dich hier im Kreis")}
+        ${row("dive", "Hier tauchen", noDive || "Forschungsboot fährt hin", !!noDive)}
+        ${row("cancel", "Abbrechen", "")}
+      </div>`;
+    const acts: Record<string, () => void> = {
+      surf: () => this.startSurfing(harborCell, { x: spot.x, z: spot.z }),
+      wake: () => this.startWakeboarding(harborCell, "rider", { x: spot.x, z: spot.z }),
+      dive: () => { if (boat) this.startAutoDiveTo(boat, spot); },
+    };
+    for (const button of el.querySelectorAll<HTMLButtonElement>(".wdp-row")) {
+      button.addEventListener("click", (e) => {
         e.stopPropagation();
         this.hideWaterDivePrompt();
-        this.startAutoDiveTo(nearest!, spot);
-      });
-      el.querySelector(".wdp-cancel")?.addEventListener("click", (e) => {
-        e.stopPropagation();
-        this.hideWaterDivePrompt();
-      });
-    } else if (ownBoats.length === 0) {
-      const harborCell = [...this.city.services].findIndex((k) => k === ServiceKind.Harbor);
-      el.innerHTML = `
-        <div class="wdp-head"><strong>${nearSurfWave ? "Hier surfen?" : "Hier tauchen?"}</strong><span>${nearSurfWave ? "Brechende Küstenwelle – direkt lospaddeln & surfen!" : "Kein Forschungsboot vorhanden – baue zuerst eines am Hafen."}</span></div>
-        <div class="wdp-actions">
-          ${surfBtnHtml}
-          ${harborCell >= 0 ? '<button type="button" class="wdp-btn wdp-go">Zum Hafen</button>' : ""}
-          <button type="button" class="wdp-btn wdp-cancel">Schließen</button>
-        </div>`;
-      bindSurfBtn();
-      if (harborCell >= 0) {
-        el.querySelector(".wdp-go")?.addEventListener("click", (e) => {
-          e.stopPropagation();
-          this.hideWaterDivePrompt();
-          const hx = harborCell % this.city.width;
-          const hy = (harborCell / this.city.width) | 0;
-          const w = cellToWorld(this.city, hx, hy);
-          this.camera.lookAt(w.x, w.z);
-          this.showCell({ x: hx, y: hy });
-        });
-      }
-      el.querySelector(".wdp-cancel")?.addEventListener("click", (e) => {
-        e.stopPropagation();
-        this.hideWaterDivePrompt();
-      });
-    } else {
-      const msg =
-        spot.depth < 2
-          ? "Hier ist es zu flach zum Tauchen (mind. 2 m Tiefe nötig)."
-          : ownBoats.some((b) => this.city.tick < b.readyAt)
-            ? "Dein Forschungsboot wird noch gebaut."
-            : "An deinem Forschungsboot taucht gerade schon jemand.";
-      el.innerHTML = `
-        <div class="wdp-head"><strong>${nearSurfWave ? "Hier surfen?" : "Hier tauchen?"}</strong><span>${nearSurfWave ? "Brechende Küstenwelle – direkt lospaddeln & surfen!" : msg}</span></div>
-        <div class="wdp-actions">
-          ${surfBtnHtml}
-          <button type="button" class="wdp-btn wdp-cancel">Schließen</button>
-        </div>`;
-      bindSurfBtn();
-      el.querySelector(".wdp-cancel")?.addEventListener("click", (e) => {
-        e.stopPropagation();
-        this.hideWaterDivePrompt();
+        acts[button.dataset.act ?? ""]?.();
       });
     }
 

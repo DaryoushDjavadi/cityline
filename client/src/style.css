@@ -7116,6 +7116,10 @@ body.wakeboard-mode .inspect-sheet {
 @media (max-width: 520px) {
   .wakeboard-hud .wb-top { left: 8px; right: 8px; gap: 6px; }
   .wakeboard-hud .wb-badge, .wakeboard-hud .wb-actions { padding: 4px 7px; gap: 5px; }
+  /* The surf buttons wrap into two rows: the callout sits below them */
+  .surf-hud .wb-actions { flex-wrap: wrap; justify-content: flex-start; }
+  .surf-hud .wb-btn { min-height: 34px; white-space: nowrap; }
+  .surf-hud .wb-callout { top: max(136px, calc(env(safe-area-inset-top, 10px) + 126px)) !important; max-width: calc(100vw - 24px); }
   .wakeboard-hud .wb-title { font-size: 10px; }
   .wakeboard-hud .wb-stat { font-size: 11px; }
   .wakeboard-hud .wb-chip { display: none; }

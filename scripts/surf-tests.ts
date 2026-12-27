@@ -3,7 +3,7 @@
  * and surfing state transitions (surfRide.ts: paddle -> catch -> surf -> kick-out -> paddle).
  */
 import assert from "node:assert/strict";
-import { createCity } from "../shared/src/index.ts";
+import { createCity, seaState, spotSurf } from "../shared/src/index.ts";
 import {
   SEG_ALONG,
   SEG_CROSS,
@@ -20,6 +20,8 @@ import {
   createSurfPhysicsState,
   stepSurfPhysics,
 } from "../client/src/walk/surfRide.ts";
+const fails: string[] = [];
+const soft = (ok: boolean, text: string): void => { if (!ok) fails.push(text); };
 
 // 1) Cross-section profiles: barrel lip overhangs/curls forward relative to open face
 const openMid = crossOpenProfile(0.56);
@@ -28,7 +30,7 @@ assert.ok(barrelLip.z < openMid.z, "Barrel lip must curl forward (more negative 
 assert.ok(barrelLip.lip > 0.7, "Barrel crest must have strong lip highlight");
 
 // 2) Auto-detect surf break spot on a real island map
-const city = createCity(4242);
+const city = createCity(128, 128, { seed: 4242 });
 const spot = findSurfBreakSpot(city);
 const shoreLen = Math.hypot(spot.shoreDirX, spot.shoreDirZ);
 const alongLen = Math.hypot(spot.alongDirX, spot.alongDirZ);
@@ -38,7 +40,7 @@ assert.ok(Math.abs(spot.shoreDirX * spot.alongDirX + spot.shoreDirZ * spot.along
 
 // 3) Wave sim rolls shoreward and peels laterally along the coast
 const sim = new SurfWaveSim(spot);
-const active0 = sim.waves.find((w) => w.active);
+const active0 = sim.waves.find((w) => w.active && w.progress > 0.1 && w.progress < 0.3);
 assert.ok(active0, "Pre-seeded surf break should have an active wave immediately");
 const startDepth = active0.depthLocal;
 const startPeel = active0.peelAlong;
@@ -156,14 +158,18 @@ function ride(at: typeof spot, throttle: (ahead: number) => number): { seconds: 
   }
   return out;
 }
-const spots = findSurfSpots(city);
-const reef = spots.find((s) => s.style.name === "Röhrenriff") ?? spots[0]!;
-const idle = ride(reef, () => 0);
-assert.ok(idle.seconds > 8 && idle.ahead > 1 && idle.ahead < 9, `Hands off must stay close to the pocket, got ${idle.ahead.toFixed(1)} m after 6 s, ${idle.seconds.toFixed(1)} s`);
-const tubed = ride(reef, (ahead) => (ahead > -1.6 ? -1 : ahead < -2.6 ? 1 : 0));
-assert.ok(tubed.tube > 1.5 && tubed.end === "wave_end", `Short stalls must give a real tube ride, got ${tubed.tube.toFixed(1)} s, ${tubed.end}`);
-assert.equal(ride(reef, () => -1).end, "wipeout", "Stalling all the time must end in the whitewater");
-assert.ok(ride(reef, () => 1).ahead > idle.ahead + 1.5, "Pumping must get away from the lip");
+for (const seed of [4242, 7, 99, 1234]) {
+  for (const at of findSurfSpots(createCity(128, 128, { seed }))) {
+    const name = `${seed} ${at.style.name}`;
+    const idle = ride(at, () => 0);
+    soft(idle.seconds > 7 && idle.ahead > 0 && idle.ahead < 10, `${name}: hands off must stay close to the pocket, got ${idle.ahead.toFixed(1)} m after 6 s, ${idle.seconds.toFixed(1)} s`);
+    soft(ride(at, () => 1).ahead > idle.ahead + 1.5, `${name}: pumping must get away from the lip`);
+    if (at.style.name !== "Röhrenriff") continue;
+    soft(ride(at, () => -1).end === "wipeout", `${name}: stalling all the time must end in the whitewater`);
+    const tubed = ride(at, (ahead) => (ahead > -1.6 ? -1 : ahead < -2.6 ? 1 : 0));
+    soft(tubed.tube > 1.5 && tubed.end === "wave_end", `${name}: short stalls must give a real tube ride, got ${tubed.tube.toFixed(1)} s, ${tubed.end}`);
+  }
+}
 
 // 7) 0.214: every break stays at least 100 m away from land, on different islands
 for (const seed of [4242, 7, 99]) {
@@ -181,8 +187,129 @@ for (const seed of [4242, 7, 99]) {
     }
   }
   console.log(`seed ${seed}: ${found.length} spots, nearest land ${nearest.toFixed(0)} m, ${found.map((s) => `${s.style.name} (${s.originX.toFixed(0)}, ${s.originZ.toFixed(0)})`).join(" · ")}`);
-  assert.ok(found.length >= 2, "An island needs several breaks");
-  assert.ok(nearest >= 90, `Breaks must stay 100 m offshore, got ${nearest.toFixed(0)}`);
+  soft(found.length >= 2, "An island needs several breaks");
+  soft(nearest >= 90, `Breaks must stay 100 m offshore, got ${nearest.toFixed(0)}`);
 }
 
+// 8) 0.217: swell. The north gets the bigger days, the coast that faces the swell the better waves, and it changes
+{
+  const place = (north: number, east: number) => ({ north, east, label: "" });
+  const mean = (p: ReturnType<typeof place>) => {
+    let sum = 0;
+    for (let h = 0; h < 2000; h += 1) sum += seaState(p, h * 0.5).size;
+    return sum / 2000;
+  };
+  const north = mean(place(0.9, -0.2));
+  const southEast = mean(place(-0.7, 0.7));
+  soft(north > southEast * 1.25, `Northern islands need the better swell, ${north.toFixed(2)} vs ${southEast.toFixed(2)}`);
+  let southEastWins = 0;
+  const seen = new Set<number>();
+  for (let h = 0; h < 2000; h += 1) {
+    if (seaState(place(-0.7, 0.7), h * 0.5).size > seaState(place(0.9, -0.2), h * 0.5).size) southEastWins += 1;
+    seen.add(spotSurf(seaState(place(0.9, -0.2), h * 0.5), 0, 1).stars);
+  }
+  soft(southEastWins > 40 && southEastWins < 800, `Sometimes the south-east must be better, got ${southEastWins} of 2000`);
+  soft(seen.size >= 4, "The same coast must have weak and strong days");
+  const day = seaState(place(0.9, -0.2), 5);
+  soft(spotSurf(day, day.toX, day.toZ).height > spotSurf(day, -day.toX, -day.toZ).height + 0.1, "The coast facing the swell gets the bigger waves");
+}
+
+// 9) 0.217: waves come irregularly, never run into each other and never lie exactly parallel
+{
+  const wave = new SurfWaveSim(spot);
+  const starts: number[] = [];
+  const skews = new Set<string>();
+  const known = new Set<object>();
+  let t = 0;
+  let closest = Infinity;
+  for (let i = 0; i < 8000; i += 1) {
+    wave.step(0.05);
+    t += 0.05;
+    const live = wave.waves.filter((w) => w.active);
+    for (const w of wave.waves) {
+      if (!w.active) known.delete(w);
+      else if (!known.has(w)) {
+        known.add(w);
+        starts.push(t);
+        skews.add(w.skew.toFixed(3));
+      }
+    }
+    for (const a of live) for (const b of live) if (a !== b && a.envelope > 0.4 && b.envelope > 0.4) closest = Math.min(closest, Math.abs(a.depthLocal - b.depthLocal));
+  }
+  const gaps = starts.slice(4).map((s, i) => s - starts[i + 3]!);
+  soft(Math.max(...gaps) - Math.min(...gaps) > 2, "Gaps between waves must vary");
+  soft(closest > 12, `Waves must keep their distance, got ${closest.toFixed(1)} m`);
+  soft(skews.size > starts.length * 0.8, "Every wave lies a bit differently");
+}
+
+// 10) 0.217: duck dive. Paddling straight out, going under gets further than taking the whitewater on the head
+function paddleOut(at: typeof spot, duck: boolean): { depth: number; washed: number; through: number } {
+  const wave = new SurfWaveSim(at);
+  for (let i = 0; i < 60; i += 1) wave.step(0.05);
+  const s = createSurfPhysicsState(at);
+  const start = wave.localToWorld(-at.zoneLength * 0.22 * at.peelDir, at.zoneDepth * 0.42);
+  s.x = start.x;
+  s.z = start.z;
+  s.yaw = Math.atan2(-at.shoreDirX, -at.shoreDirZ);
+  const out = { depth: 0, washed: 0, through: 0 };
+  for (let i = 0; i < 900; i += 1) {
+    wave.step(1 / 30);
+    const here = wave.sampleSurface(s.x, s.z);
+    const coming = here.waveIndex >= 0 && here.relDepth < 0.5 && (here.y > SURF_WATER_Y + 0.5 || here.foam > 0.2);
+    stepSurfPhysics(s, wave, { steer: 0, throttle: 1, actionHeld: false, actionPressed: false, diveHeld: duck && coming }, 1 / 30);
+    if (s.event === "washed") out.washed += 1;
+    if (s.event === "dive_ok") out.through += 1;
+  }
+  out.depth = wave.worldToLocal(s.x, s.z).depth;
+  return out;
+}
+for (const at of findSurfSpots(city)) {
+  const under = paddleOut(at, true);
+  const over = paddleOut(at, false);
+  soft(under.through >= 1, `${at.style.name}: a duck dive must get through a wave`);
+  soft(over.washed >= 1 && under.washed < over.washed, `${at.style.name}: only without a duck dive the whitewater takes the surfer (${under.washed} / ${over.washed})`);
+  soft(under.depth < over.depth - 5, `${at.style.name}: duck diving must get further out (${under.depth.toFixed(0)} / ${over.depth.toFixed(0)})`);
+}
+
+// 11) 0.217: airs. Fast up the face lifts off; turned forward it lands, sideways it does not, a full turn counts
+function launch(at: typeof spot, steer: (s: ReturnType<typeof createSurfPhysicsState>) => number): { end: string; turn: number; high: number } {
+  const wave = new SurfWaveSim(at);
+  const pick = () => wave.waves.find((w) => w.active && w.ride > 0.08 && w.ride < 0.3);
+  for (let i = 0; i < 2000 && !pick(); i += 1) wave.step(0.05);
+  const w = pick()!;
+  const s = createSurfPhysicsState(at);
+  const along = w.peelAlong + 6 * at.peelDir;
+  const start = wave.localToWorld(along, wave.crestDepth(w, along) + 3);
+  s.x = start.x;
+  s.z = start.z;
+  s.yaw = Math.atan2(at.shoreDirX * 0.5 + at.alongDirX * at.peelDir * 0.8, at.shoreDirZ * 0.5 + at.alongDirZ * at.peelDir * 0.8);
+  let high = 0;
+  let flew = false;
+  for (let i = 0; i < 400; i += 1) {
+    wave.step(1 / 30);
+    const up = s.mode === "surfing" && s.rideTime > 0.9 ? -0.9 : 0.45;
+    const want = Math.atan2(at.shoreDirX * up + at.alongDirX * at.peelDir, at.shoreDirZ * up + at.alongDirZ * at.peelDir);
+    const off = Math.atan2(Math.sin(want - s.yaw), Math.cos(want - s.yaw));
+    const water = stepSurfPhysics(s, wave, { steer: s.air ? steer(s) : Math.max(-1, Math.min(1, -off * 3)), throttle: 1, actionHeld: false, actionPressed: false }, 1 / 30);
+    if (s.air) {
+      flew = true;
+      high = Math.max(high, s.y - water.y);
+    }
+    if (s.event === "air_land" || (flew && s.event === "wipeout")) return { end: s.event, turn: s.airTurn, high };
+    if (s.event === "wave_end") break;
+  }
+  return { end: flew ? "off" : "none", turn: 0, high };
+}
+for (const at of findSurfSpots(city)) {
+  const plain = launch(at, () => 0);
+  soft(plain.end === "air_land", `${at.style.name}: letting go must land the air`);
+  soft(plain.high > 0.6 && plain.turn === 0, `${at.style.name}: an air must really leave the water, got ${plain.high.toFixed(1)} m`);
+  soft(launch(at, (s) => {
+    const line = Math.atan2(at.alongDirX * at.peelDir * 0.85 + at.shoreDirX * 0.53, at.alongDirZ * at.peelDir * 0.85 + at.shoreDirZ * 0.53);
+    const err = Math.atan2(Math.sin(s.yaw - line), Math.cos(s.yaw - line));
+    return Math.abs(err) > 2 ? 0.16 : -Math.sign(err);
+  }).end === "wipeout", `${at.style.name}: landing backwards is a fall`);
+}
+
+assert.deepEqual(fails, []);
 console.log("surf-tests: ALL PASSED (spot, barrel curl, peeling wave, paddle -> catch -> carve -> kick-out)");

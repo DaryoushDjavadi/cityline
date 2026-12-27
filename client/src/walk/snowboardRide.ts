@@ -10,6 +10,8 @@ import {
   formatSnowDepth,
   activeSnowCannonSprays,
   cellIndex,
+  cellToWorld,
+  inBounds,
   isWater,
   localSnowDepthMeters,
   worldToCell,
@@ -58,7 +60,7 @@ export interface SnowboardStartOpts {
   rideLift?: boolean;
   onPose?: (pose: SnowboardPosePayload) => void;
   /** The rider stepped off the board here; without it the mode just ends. */
-  onDismount?: (x: number, z: number, yaw: number) => void;
+  onDismount?: (x: number, z: number, yaw: number, swam?: boolean) => void;
   onStop?: () => void;
 }
 
@@ -82,7 +84,36 @@ const CRASH_SEC = 1.9;
 /** Tumbling, lying in the snow, then getting up (shares of CRASH_SEC). */
 const CRASH_ROLL = 0.5;
 const CRASH_LIE = 0.72;
-/** Seconds from the splash until the rider stands on snow again. */
+/** Free dry ground closest to a place in the water, a step in from the edge, and the way inland (0 = +Z). */
+export function nearestShore(city: CityState, x: number, z: number, reach = 14): { x: number; z: number; inland: number } | null {
+  const from = worldToCell(city, x, z);
+  if (!from) return null;
+  let best: { x: number; z: number; inland: number } | null = null;
+  let bestD = Infinity;
+  for (let r = 0; r <= reach; r += 1) {
+    // Everything further out is farther away than what was already found
+    if (best && (r - 1) * CELL_SIZE > bestD) break;
+    for (let dy = -r; dy <= r; dy += 1) {
+      for (let dx = -r; dx <= r; dx += Math.abs(dy) === r ? 1 : Math.max(1, r * 2)) {
+        const cx = from.x + dx;
+        const cy = from.y + dy;
+        if (!inBounds(city, cx, cy)) continue;
+        const i = cellIndex(city, cx, cy);
+        if (isWater(city, i) || city.levels[i] || city.services[i]) continue;
+        const at = cellToWorld(city, cx, cy);
+        const d = Math.hypot(at.x - x, at.z - z);
+        if (d >= bestD) continue;
+        bestD = d;
+        const out = Math.min(2.2, d);
+        const k = d > 0.01 ? out / d : 0;
+        best = { x: at.x + (x - at.x) * k, z: at.z + (z - at.z) * k, inland: Math.atan2(at.x - x, at.z - z) };
+      }
+    }
+  }
+  return best;
+}
+
+/** Seconds from the splash until the rider climbs out at the coast. */
 const SINK_SEC = 2.6;
 /** Below this speed the rider can step off (world units per second). */
 const DISMOUNT_SPEED = 2.6;
@@ -626,7 +657,7 @@ export class SnowboardRide {
     return cell !== null && isWater(this.city, cellIndex(this.city, cell.x, cell.y));
   }
 
-  /** A snowboard does not float: it goes down and the rider starts again on the last snow. */
+  /** A snowboard does not float: it goes down, the rider swims ashore and walks on from there. */
   private sink(): void {
     this.sinkTimer = SINK_SEC;
     this.sinkFrom = Math.max(this.y, -0.14);
@@ -661,6 +692,13 @@ export class SnowboardRide {
     if (Math.random() < 0.3 * (1 - k)) this.powder?.burst(this.x, this.sinkFrom + 0.05, this.z, 0, 0, 1, 1.4);
     if (this.sinkTimer > 0) return;
     this.sinkTimer = 0;
+    const shore = this.city && this.opts.onDismount ? nearestShore(this.city, this.x, this.z) : null;
+    if (shore) {
+      const go = this.opts.onDismount!;
+      this.stop(false);
+      go(shore.x, shore.z, shore.inland, true);
+      return;
+    }
     this.x = this.safe.x;
     this.z = this.safe.z;
     this.y = this.heightAt(this.x, this.z);

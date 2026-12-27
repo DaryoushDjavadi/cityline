@@ -1,7 +1,7 @@
 /** Breaking waves seen from below: the real wave shape as a moving water ceiling, plus rolling clouds of whitewater. */
 import * as THREE from "three";
-import { crestBend, sectionAt } from "../../../shared/src/index.ts";
-import { PointPool, SURF_WATER_Y, SurfSpotView, type SurfWaveSim } from "./surfWaves.ts";
+import { sectionAt } from "../../../shared/src/index.ts";
+import { PointPool, SURF_WATER_Y, SurfSpotView, WAVE_SLOTS, type SurfWaveSim } from "./surfWaves.ts";
 
 export interface SurfCeilingUniforms {
   uReefOrigin: { value: THREE.Vector2 };
@@ -9,7 +9,7 @@ export interface SurfCeilingUniforms {
   uReefShore: { value: THREE.Vector2 };
   uReefLen: { value: number };
   /** Crest position and 1 while the wave is there. */
-  uReefWaves: { value: THREE.Vector2[] };
+  uReefWaves: { value: THREE.Vector4[] };
 }
 
 export function makeSurfCeilingUniforms(): SurfCeilingUniforms {
@@ -18,7 +18,7 @@ export function makeSurfCeilingUniforms(): SurfCeilingUniforms {
     uReefAlong: { value: new THREE.Vector2(1, 0) },
     uReefShore: { value: new THREE.Vector2(0, 1) },
     uReefLen: { value: 0 },
-    uReefWaves: { value: [new THREE.Vector2(), new THREE.Vector2(), new THREE.Vector2()] },
+    uReefWaves: { value: Array.from({ length: WAVE_SLOTS }, () => new THREE.Vector4(0, 0, 0, 1)) },
   };
 }
 
@@ -28,7 +28,7 @@ uniform vec2 uReefOrigin;
 uniform vec2 uReefAlong;
 uniform vec2 uReefShore;
 uniform float uReefLen;
-uniform vec2 uReefWaves[3];
+uniform vec4 uReefWaves[${WAVE_SLOTS}];
 bool underWave(vec2 p) {
   if (uReefLen < 1.0) return false;
   vec2 q = p - uReefOrigin;
@@ -37,8 +37,8 @@ bool underWave(vec2 p) {
   float depth = dot(q, uReefShore);
   float u = along / (uReefLen * 0.5);
   float bend = 6.5 * u * u + 0.9 * sin(along * 0.085 + 0.7);
-  for (int i = 0; i < 3; i++) {
-    float rel = uReefWaves[i].x + bend - depth;
+  for (int i = 0; i < ${WAVE_SLOTS}; i++) {
+    float rel = uReefWaves[i].x + bend * uReefWaves[i].w + uReefWaves[i].z * along - depth;
     if (uReefWaves[i].y > 0.5 && rel > -6.2 && rel < 11.6) return true;
   }
   return false;
@@ -75,7 +75,7 @@ export class DiveSurf {
     const spot = sim.spot;
     sim.step(dt);
     this.view.update(dt, false, this.clouds, this.clouds);
-    sim.waves.forEach((w, i) => this.uniforms.uReefWaves.value[i]!.set(w.depthLocal, w.active && w.envelope > 0.015 ? 1 : 0));
+    sim.waves.forEach((w, i) => this.uniforms.uReefWaves.value[i]!.set(w.depthLocal, w.active && w.envelope > 0.015 ? 1 : 0, w.skew, w.bend));
     const here = sim.worldToLocal(cam.x, cam.z);
     const push = this.push;
     push.x = push.z = push.tumble = 0;
@@ -90,7 +90,7 @@ export class DiveSurf {
         const along = w.peelAlong - (3 + back) * spot.peelDir;
         if (Math.abs(along) > spot.zoneLength * 0.5) continue;
         const roll = Math.random() * Math.PI * 2;
-        const p = sim.localToWorld(along, w.depthLocal + crestBend(spot, along) + 3.5 + Math.cos(roll) * 1.8);
+        const p = sim.localToWorld(along, sim.crestDepth(w, along) + 3.5 + Math.cos(roll) * 1.8);
         const down = 0.5 + (1 + Math.sin(roll)) * 0.95 * (back < 10 ? 1.25 : 0.8);
         const v = w.travelSpeed * 0.75 - Math.sin(roll) * 1.4;
         this.clouds.emit(p.x, -down, p.z, spot.shoreDirX * v, -Math.cos(roll) * 1.5, spot.shoreDirZ * v, 1.1 + Math.random() * 1.1);
@@ -99,7 +99,7 @@ export class DiveSurf {
         }
       }
       // What the diver feels: the swell swings, the bore drags along
-      const rel = w.depthLocal + crestBend(spot, here.along) - here.depth;
+      const rel = sim.crestDepth(w, here.along) - here.depth;
       if (Math.abs(here.along) > spot.zoneLength * 0.52 || rel < -13 || rel > 13) continue;
       const ahead = (here.along - w.peelAlong) * spot.peelDir;
       const swing = Math.exp(-depth / 5) * Math.exp(-Math.pow((rel + 1) / 6, 2)) * w.envelope;
@@ -115,7 +115,7 @@ export class DiveSurf {
 
   dispose(): void {
     this.uniforms.uReefLen.value = 0;
-    for (const w of this.uniforms.uReefWaves.value) w.set(0, 0);
+    for (const w of this.uniforms.uReefWaves.value) w.set(0, 0, 0, 1);
     this.clouds.mat.dispose();
     this.fizz.mat.dispose();
   }

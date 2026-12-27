@@ -1,6 +1,6 @@
 {
   "name": "cityline",
-  "version": "0.216.0",
+  "version": "0.217.0",
   "private": true,
   "workspaces": [
     "client",
@@ -19,6 +19,7 @@
     "start": "npm run start -w cityline-server",
     "progress-tests": "tsx scripts/progress-tests.ts",
     "ride-tests": "tsx scripts/ride-tests.ts",
+    "shore-tests": "tsx scripts/shore-tests.ts",
     "sync-tests": "tsx scripts/sync-tests.mts",
     "height-tests": "tsx scripts/height-tests.ts",
     "save-tests": "tsx scripts/save-tests.ts",

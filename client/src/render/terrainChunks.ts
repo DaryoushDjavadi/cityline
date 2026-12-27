@@ -140,7 +140,7 @@ export class TerrainChunkManager {
   private attachContourShader(mat: THREE.MeshStandardMaterial): void {
     const prevCompile = mat.onBeforeCompile;
     const prevKey = mat.customProgramCacheKey;
-    mat.customProgramCacheKey = () => (prevKey ? prevKey.call(mat) + "-contour-v1" : "terrain-contour-v1");
+    mat.customProgramCacheKey = () => (prevKey ? prevKey.call(mat) + "-contour-v2" : "terrain-contour-v2");
     mat.onBeforeCompile = (shader, renderer) => {
       if (prevCompile) prevCompile.call(mat, shader, renderer);
       shader.uniforms.uContourEnabled = this.contourUniforms.uContourEnabled;
@@ -166,11 +166,11 @@ export class TerrainChunkManager {
             float majorStep = 10.0;
             float mCoord = vContourWorldY / minorStep;
             float mDist = abs(fract(mCoord + 0.5) - 0.5) / max(fwidth(mCoord), 0.0005);
-            float minorLine = 1.0 - smoothstep(0.55, 1.35, mDist);
+            float minorLine = 1.0 - smoothstep(0.7, 1.7, mDist);
 
             float MCoord = vContourWorldY / majorStep;
             float MDist = abs(fract(MCoord + 0.5) - 0.5) / max(fwidth(MCoord), 0.0005);
-            float majorLine = 1.0 - smoothstep(0.85, 1.85, MDist);
+            float majorLine = 1.0 - smoothstep(1.4, 2.6, MDist);
 
             float snowDist = abs(vContourWorldY - uSnowLine) / max(fwidth(vContourWorldY), 0.002);
             float snowBand = 1.0 - smoothstep(1.2, 2.8, snowDist);
@@ -184,8 +184,8 @@ export class TerrainChunkManager {
             vec3 majorCol = vec3(0.06, 0.09, 0.07);
             vec3 snowCol = vec3(0.24, 0.68, 0.96);
 
-            gl_FragColor.rgb = mix(gl_FragColor.rgb, minorCol, minorLine * 0.34);
-            gl_FragColor.rgb = mix(gl_FragColor.rgb, majorCol, majorLine * 0.74);
+            gl_FragColor.rgb = mix(gl_FragColor.rgb, minorCol, minorLine * 0.62);
+            gl_FragColor.rgb = mix(gl_FragColor.rgb, majorCol, majorLine * 0.9);
             gl_FragColor.rgb = mix(gl_FragColor.rgb, snowCol, snowBand * 0.72);
           }
           #include <dithering_fragment>`,
