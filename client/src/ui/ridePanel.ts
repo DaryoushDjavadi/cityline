@@ -19,7 +19,6 @@ import {
   inspectionIn,
   wearOf,
   LEVEL_H,
-  MAX_LEVEL,
   UNIT_M,
   PARK_INFO,
   PIECE_INFO,
@@ -39,6 +38,8 @@ import {
   blockGrid,
   flatRideRefs,
   closeHint,
+  openRun,
+  trackPath,
   closeRoute,
   coasterLayout,
   pieceSteel,
@@ -159,26 +160,40 @@ function level(value: number): string {
 
 /** 0.143: track editor icons as clean line SVGs (no emoji), one consistent stroke style. */
 const svg = (d: string) => `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+/** Rail with sleepers seen from the side, `rise` = drop over the width (negative = climbs). */
+function grade(rise: number, chain = false): string {
+  const y = (x: number) => 12 - rise + ((x - 3) / 18) * rise * 2;
+  const ties = [6, 12, 18].map((x) => `<path d="M${x} ${y(x).toFixed(1)}v${chain ? 3 : 4}" stroke-width="2"/>`).join("");
+  const links = chain ? [5.5, 9.8, 14.2, 18.5].map((x) => `<circle cx="${x}" cy="${(y(x) - 4).toFixed(1)}" r="1.5" fill="currentColor" stroke="none"/>`).join("") : "";
+  return svg(`<path d="M3 ${y(3)}L21 ${y(21)}" stroke-width="3"/>${ties}${links}`);
+}
+
 const TI = {
+  bank: svg('<path d="M4 17 20 9" stroke-width="3"/><path d="m8 15 2 5M16 11l2 5"/>'),
+  ring: svg('<ellipse cx="12" cy="13" rx="9" ry="6"/><path d="M9 7h6" stroke-width="4"/>'),
   left: svg('<path d="M16 20v-6a5 5 0 0 0-5-5H5"/><path d="m8 5-4 4 4 4"/>'),
   right: svg('<path d="M8 20v-6a5 5 0 0 1 5-5h6"/><path d="m16 5 4 4-4 4"/>'),
   straight: svg('<path d="M12 20V4"/><path d="m7 9 5-5 5 5"/>'),
   loop: svg('<path d="M4 20c4 0 6-2 7-5"/><circle cx="12" cy="10" r="5"/><path d="M13 15c1 3 3 5 7 5"/>'),
-  chain: svg('<path d="M4 20 20 6"/><path d="m7 14 3 3M11 10.5l3 3M15 7l3 3"/>'),
-  up: svg('<path d="M3 19h4l10-8h4"/><path d="m17 7 4 4-4 4"/>'),
-  steepUp: svg('<path d="M3 20h3L17 5"/><path d="M12 4h5v5"/>'),
-  down: svg('<path d="M3 7h4l10 8h4"/><path d="m17 11 4 4-4 4"/>'),
-  steepDown: svg('<path d="M3 4h3l11 15"/><path d="M17 14v5h-5"/>'),
-  plunge: svg('<path d="M4 4h5v16"/><path d="m5 15 4 5 4-5"/><path d="M15 4h5"/>'),
-  chainLeft: svg('<path d="M18 20V12a4 4 0 0 0-4-4H5"/><path d="m8 4-4 4 4 4"/><path d="M16 15h3M16 18h3"/>'),
-  chainRight: svg('<path d="M6 20V12a4 4 0 0 1 4-4h9"/><path d="m16 4 4 4-4 4"/><path d="M5 15h3M5 18h3"/>'),
-  upLeft: svg('<path d="M18 20V12a4 4 0 0 0-4-4H5"/><path d="m8 4-4 4 4 4"/><path d="M14 18l4-4 4 4"/>'),
-  upRight: svg('<path d="M6 20V12a4 4 0 0 1 4-4h9"/><path d="m16 4 4 4-4 4"/><path d="M2 18l4-4 4 4"/>'),
-  downLeft: svg('<path d="M18 20V12a4 4 0 0 0-4-4H5"/><path d="m8 4-4 4 4 4"/><path d="M14 14l4 4 4-4"/>'),
-  downRight: svg('<path d="M6 20V12a4 4 0 0 1 4-4h9"/><path d="m16 4 4 4-4 4"/><path d="M2 14l4 4 4-4"/>'),
-  build: svg('<path d="M12 5v14M5 12h14"/>'),
   undo: svg('<path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>'),
 };
+
+type TrackSide = "left" | "straight" | "right";
+type TrackSlope = "plunge" | "steepDown" | "down" | "flat" | "up" | "steepUp" | "lift";
+
+/** Slope choices from steep dive to chain lift, with the matching curves where they exist. */
+const SLOPES: Record<TrackSlope, { label: string; icon: string; straight: PieceKind; left?: PieceKind; right?: PieceKind }> = {
+  plunge: { label: "Sturz", icon: grade(9), straight: "plunge" },
+  steepDown: { label: "Steil ab", icon: grade(6), straight: "down" },
+  down: { label: "Runter", icon: grade(3), straight: "fall", left: "fleft", right: "fright" },
+  flat: { label: "Eben", icon: grade(0), straight: "straight" },
+  up: { label: "Hoch", icon: grade(-3), straight: "rise", left: "rleft", right: "rright" },
+  steepUp: { label: "Steil auf", icon: grade(-6.5), straight: "rise2" },
+  lift: { label: "Kette", icon: grade(-5, true), straight: "up", left: "uleft", right: "uright" },
+};
+const SLOPE_OF: Partial<Record<PieceKind, TrackSlope>> = {};
+for (const [tilt, set] of Object.entries(SLOPES) as [TrackSlope, (typeof SLOPES)[TrackSlope]][])
+  for (const kind of [set.straight, set.left, set.right]) if (kind) SLOPE_OF[kind] = tilt;
 
 export class RidePanel {
   readonly el: HTMLElement;
@@ -194,8 +209,6 @@ export class RidePanel {
   piece: PieceKind = "straight";
   /** Banked curves on (left/right become bleft/bright). */
   bank = false;
-  /** Phone track editor: expand the full piece panel above the slim bar. */
-  more = false;
   private confirmDelete = false;
   /** Recent visitor reactions per stand tile / coaster id (timestamps in ms). */
   private readonly reactions = new Map<string, { at: number; refused: boolean; mood?: string }[]>();
@@ -221,13 +234,6 @@ export class RidePanel {
       if (!name || !this.currentFlat()) return;
       this.hooks.command({ op: "cstyle", coaster: this.coasterId, name });
       this.hooks.sound("click");
-    });
-    this.el.addEventListener("pointerover", (event) => {
-      const target = (event.target as HTMLElement).closest<HTMLElement>("[data-piece]");
-      if (target && this.editing && this.piece !== target.dataset.piece) {
-        this.piece = target.dataset.piece as PieceKind;
-        this.hooks.piece();
-      }
     });
     this.el.addEventListener("input", (event) => {
       const input = event.target as HTMLInputElement;
@@ -406,7 +412,6 @@ export class RidePanel {
     this.standTile = -1;
     this.gateOn = false;
     this.editing = edit;
-    if (!edit) this.more = false;
     this.confirmDelete = false;
     this.show();
   }
@@ -454,7 +459,6 @@ export class RidePanel {
     if (this.el.hidden) return;
     this.el.hidden = true;
     this.editing = false;
-    this.more = false;
     document.body.dataset.ridePanel = "off";
     document.body.dataset.rideEdit = "off";
     this.hooks.layout(false);
@@ -462,7 +466,6 @@ export class RidePanel {
 
   setEditing(on: boolean): void {
     this.editing = on;
-    if (!on) this.more = false;
     this.render();
     this.body.scrollTop = 0;
     this.hooks.layout(true);
@@ -700,7 +703,6 @@ export class RidePanel {
     const rafting = isRafting(coaster);
     (this.el.querySelector("#rp-eyebrow") as HTMLElement).textContent = rafting ? "Wasserrafting" : "Achterbahn";
     this.el.classList.toggle("editing", this.editing);
-    this.el.classList.toggle("more", this.editing && this.more);
     document.body.dataset.rideEdit = this.open && this.editing ? "on" : "off";
     const layout = coasterLayout(coaster);
     const stats = coaster.stats;
@@ -737,110 +739,106 @@ export class RidePanel {
       : "";
     const stateBtn = (id: string, label: string, dot: string, disabled: boolean, title = "") =>
       `<button type="button" data-act="state" data-state="${id}" class="rp-lamp ${dot}${state === id ? " on" : ""}" ${disabled ? "disabled" : ""} ${title ? `title="${title}"` : ""}><i class="rp-dot" aria-hidden="true"></i><span>${label}</span></button>`;
-    let editor = "";
     if (this.editing) {
-      if (rafting && this.piece === "loop") this.piece = "straight";
-      const route = layout.closed ? [] : this.route(coaster);
-      const routeCost = route ? route.reduce((sum, piece) => sum + PIECE_INFO[piece].cost, 0) : 0;
-      const btn = (kind: PieceKind, label: string, icon: string) => {
-        const problem = layout.closed ? "coaster_closed" : this.pieceProblem(coaster, kind);
-        const why = problem ? PIECE_REASON[problem] ?? "Passt nicht" : "";
-        const small = problem && problem !== "funds" && problem !== "steel" ? why : problem === "funds" ? "Zu wenig Geld" : problem === "steel" ? "Zu wenig Stahl" : `${euro.format(PIECE_INFO[kind].cost)} € · ${pieceSteel(kind)} Stahl`;
-        return `<button type="button" class="rp-piece${kind === this.piece ? " on" : ""}${problem ? " bad" : ""}" data-act="piece" data-piece="${kind}" title="${PIECE_WHY[problem] ?? PIECE_INFO[kind].blurb}"><span>${icon}</span><b>${label}</b><small>${small}</small></button>`;
-      };
-      const turn = (side: "left" | "right") => this.turnKind(side);
-      const group = (title: string, items: string[], cls = "") => `<div class="rp-group ${cls}"><h4>${title}</h4><div class="rp-pieces">${items.join("")}</div></div>`;
-      const dirItems = [btn(turn("left"), "Links", TI.left), btn("straight", "Gerade", TI.straight), btn(turn("right"), "Rechts", TI.right)];
-      if (!rafting) dirItems.push(btn("loop", "Looping", TI.loop));
-      const pieces = [
-        group("Richtung", dirItems, "rp-dir"),
-        `<button type="button" class="rp-bank${this.bank ? " on" : ""}" data-act="bank" title="Kurven mit Schräglage: weniger Seitenkraft, etwas teurer">Schräglage ${this.bank ? "an" : "aus"}</button>`,
-        group("Neigung", [btn("up", rafting ? "Förderband" : "Kettenlift", TI.chain), btn("rise2", "Steil hoch", TI.steepUp), btn("rise", "Hügel hoch", TI.up), btn("fall", "Sanft runter", TI.down), btn("down", "Steil runter", TI.steepDown), btn("plunge", "Sturzflug", TI.plunge)]),
-        group("Kurve mit Neigung", [btn("uleft", "Lift links", TI.chainLeft), btn("uright", "Lift rechts", TI.chainRight), btn("rleft", "Hoch links", TI.upLeft), btn("rright", "Hoch rechts", TI.upRight), btn("fleft", "Runter links", TI.downLeft), btn("fright", "Runter rechts", TI.downRight)], "rp-slope-turn"),
-      ].join("");
-      const cur = layout.cursor;
-      const chosenProblem = layout.closed ? null : this.pieceProblem(coaster, this.piece);
-      const chosen = layout.closed ? "" : `<p class="rp-chosen${chosenProblem && chosenProblem !== "funds" && chosenProblem !== "steel" ? " bad" : ""}"><b>${PIECE_INFO[this.piece].name}</b>: ${chosenProblem ? PIECE_WHY[chosenProblem] ?? "Passt hier nicht." : PIECE_INFO[this.piece].blurb}</p>`;
-      const heightBar = `<div class="rp-height" title="Höhe des Streckenendes"><span>Höhe</span><i>${Array.from({ length: MAX_LEVEL + 1 }, (_, k) => `<b class="${k <= cur.h ? "on" : ""}"></b>`).join("")}</i><em>Stufe ${cur.h} von ${MAX_LEVEL} · ${euro.format(Math.round(cur.h * LEVEL_H * UNIT_M * 10) / 10)} m</em></div>`;
-      const status = layout.closed
-        ? `<p class="rp-status ok">Rundkurs geschlossen (${coaster.pieces.length} Teile). Jetzt eine Testfahrt starten.</p>`
-        : `<p class="rp-status">${closeHint(coaster)}${route ? "" : " <em>Automatisch schließen geht von hier nicht.</em>"}</p>`;
-      const climbOn = ["rise", "up", "rise2", "rleft", "rright", "uleft", "uright"].includes(this.piece);
-      const dropOn = ["fall", "down", "plunge", "fleft", "fright"].includes(this.piece);
-      const quick = (act: string, label: string, icon: string, on: boolean, kind: PieceKind | null, title: string) => {
-        const problem = kind && !layout.closed ? this.pieceProblem(coaster, kind) : layout.closed ? "coaster_closed" : "";
-        return `<button type="button" class="rp-quick${on ? " on" : ""}${problem && problem !== "funds" && problem !== "steel" ? " bad" : ""}" data-act="quick" data-quick="${act}" title="${title}${problem ? ` — ${PIECE_WHY[problem] ?? "Passt hier nicht."}` : ""}"><span>${icon}</span><b>${label}</b></button>`;
-      };
-      const climbKind = layout.closed ? "rise" : this.pickKind(coaster, ["rise", "up", "rise2"], false);
-      const dropKind = layout.closed ? "fall" : this.pickKind(coaster, ["fall", "down", "plunge"], false);
-      const leftKind = this.slopeTurn("left") ?? this.turnKind("left");
-      const rightKind = this.slopeTurn("right") ?? this.turnKind("right");
-      const canBuild = !layout.closed && !chosenProblem;
-      const buildBtn = `<button type="button" data-act="place" class="zoo-primary rp-place rp-build${!coaster.pieces.length && canBuild ? " pulse" : ""}" ${canBuild ? "" : "disabled"} title="${chosenProblem ? PIECE_WHY[chosenProblem] ?? "Passt hier nicht." : "Gewähltes Teil an das Streckenende setzen"}"><span aria-hidden="true">${TI.build}</span><b>${rafting ? "Rinne bauen" : "Schiene bauen"}</b><small>${euro.format(PIECE_INFO[this.piece].cost)} € · ${pieceSteel(this.piece)} Stahl</small></button>`;
-      const compact = `
-        <div class="rp-compact">
-          ${buildBtn}
-          <div class="rp-arrows">
-            ${quick("left", "Links", TI.left, this.isLeftPiece(this.piece), leftKind, climbOn || dropOn ? PIECE_INFO[leftKind].name : "Kurve nach links")}
-            ${quick("straight", "Gerade", TI.straight, this.piece === "straight", "straight", "Ein Feld geradeaus")}
-            ${quick("right", "Rechts", TI.right, this.isRightPiece(this.piece), rightKind, climbOn || dropOn ? PIECE_INFO[rightKind].name : "Kurve nach rechts")}
-            ${quick("up", "Hoch", TI.up, climbOn, climbKind, "Hoch: Hügel, Lift oder steil — je nachdem, was hier passt.")}
-            ${quick("down", "Runter", TI.down, dropOn, dropKind, "Runter: sanft, steil oder Sturzflug — je nachdem, was hier passt.")}
-          </div>
-          <div class="rp-compact-actions">
-            <button type="button" data-act="undo" ${coaster.pieces.length ? "" : "disabled"}>${TI.undo} Rückgängig</button>
-            <button type="button" data-act="edit-done" class="zoo-primary">Fertig</button>
-            <button type="button" data-act="more" class="rp-more${this.more ? " on" : ""}" aria-expanded="${this.more}">${this.more ? "Weniger" : "Mehr"}</button>
-          </div>
-        </div>`;
-      const info = `<div class="rp-edhead"><b class="rp-edname">${coaster.name}</b><span><small>Stahl</small>${euro.format(this.city?.steel ?? 0)}</span><span><small>Höhe</small>${euro.format(Math.round(cur.h * LEVEL_H * UNIT_M * 10) / 10)} m</span><span><small>Teile</small>${coaster.pieces.length}</span></div>`;
-      editor = `
-        ${info}
-        <h3 class="zoo-h3 rp-full">${rafting ? "Wasserrinne bauen" : "Strecke bauen"}</h3>
-        ${layout.closed ? "" : heightBar}
-        ${compact}
-        ${chosen}
-        <div class="rp-full">
-        ${pieces}
-        <div class="rp-dock">
-        ${buildBtn}
-        <div class="zoo-actions small rp-edit">
-          <button type="button" data-act="undo" ${coaster.pieces.length ? "" : "disabled"}>${TI.undo} Rückgängig</button>
-          <button type="button" data-act="close-track" ${!layout.closed && route && route.length ? "" : "disabled"}>Rundkurs schließen${route && route.length ? `<small>${route.length} Teile · ${euro.format(routeCost)} €</small>` : ""}</button>
-          <button type="button" data-act="edit-done" class="zoo-primary">Fertig</button>
-        </div>
-        </div>
-        ${status}
-        </div>`;
+      this.renderTrackEditor(coaster, layout, rafting);
+      return;
     }
     const running = state !== "closed";
     const rideIcon = toolIcon(rafting ? "rafting" : "coaster");
     setHtml(this.body, `
-      <div class="rp-hero${this.editing ? " rp-full" : ""}">
+      <div class="rp-hero">
         <span class="rp-hero-ic" aria-hidden="true">${rideIcon}</span>
         <div class="rp-hero-meta">
           <h2 class="zoo-title">${coaster.name}</h2>
           <span class="rp-badge ${rafting ? "raft" : "steel"}">${rafting ? "Wasserrafting" : "Stahlachterbahn"} · ${cars} ${rafting ? (cars === 1 ? "Boot" : "Boote") : (cars === 1 ? "Wagen" : "Wagen")}</span>
         </div>
       </div>
-      ${editor}
-      <div class="rp-states rp-traffic${this.editing ? " rp-full" : ""}" role="group" aria-label="Betriebsstatus">
+      <div class="rp-states rp-traffic" role="group" aria-label="Betriebsstatus">
         ${stateBtn("closed", "Geschlossen", "red", false)}
         ${stateBtn("test", "Testfahrt", "amber", !layout.closed, layout.closed ? "Leerer Zug fährt eine Proberunde" : "Erst den Rundkurs schließen")}
         ${stateBtn("open", "Offen", "green", !stats, stats ? "Besucher dürfen mitfahren" : "Erst eine Testfahrt")}
       </div>
-      ${this.editing ? "" : `<div class="zoo-actions rp-primary-bar">
+      <div class="zoo-actions rp-primary-bar">
         <button type="button" class="zoo-primary" data-act="ride" ${running ? "" : "disabled"} title="${running ? "On-Ride-Kamera starten" : "Erst Testfahrt oder öffnen"}">On-Ride · Mitfahren</button>
         <button type="button" data-act="edit">Strecke bearbeiten</button>
-      </div>`}
-      ${this.editing ? "" : ratings}
-      ${this.editing ? "" : feedback}
-      ${this.editing ? "" : this.priceBlock(coaster.price, rideFair(stats?.excitement ?? 4), "Ticketpreis")}
-      ${this.editing || state !== "open" ? "" : this.queueBlock(coaster, live?.queue ?? 0, live?.wait ?? 0)}
-      ${this.editing ? "" : this.careBlock(coaster)}
-      ${this.editing ? "" : this.trainBlock(coaster)}
-      ${this.editing ? "" : this.paintBlock(coaster)}
-      ${this.editing ? "" : `<div class="zoo-actions small"><button type="button" data-act="delete" class="${this.confirmDelete ? "rp-danger" : ""}">${this.confirmDelete ? `Wirklich abreißen? (+${euro.format(Math.round((1500 + coaster.pieces.reduce((s, p) => s + PIECE_INFO[p].cost, 0)) / 2))} €)` : "Bahn abreißen"}</button></div>`}`);
+      </div>
+      ${ratings}
+      ${feedback}
+      ${this.priceBlock(coaster.price, rideFair(stats?.excitement ?? 4), "Ticketpreis")}
+      ${state !== "open" ? "" : this.queueBlock(coaster, live?.queue ?? 0, live?.wait ?? 0)}
+      ${this.careBlock(coaster)}
+      ${this.trainBlock(coaster)}
+      ${this.paintBlock(coaster)}
+      <div class="zoo-actions small"><button type="button" data-act="delete" class="${this.confirmDelete ? "rp-danger" : ""}">${this.confirmDelete ? `Wirklich abreißen? (+${euro.format(Math.round((1500 + coaster.pieces.reduce((s, p) => s + PIECE_INFO[p].cost, 0)) / 2))} €)` : "Bahn abreißen"}</button></div>`);
+  }
+
+  /**
+   * Gleisbau: one tray at the bottom. Direction and slope are two independent choices, together they
+   * name the piece (Links + Hoch = Hügelkurve links); the big button sets it at the open end.
+   */
+  private renderTrackEditor(coaster: Coaster, layout: ReturnType<typeof coasterLayout>, rafting: boolean): void {
+    if (rafting && this.piece === "loop") this.piece = "straight";
+    const cur = layout.cursor;
+    const metres = euro.format(Math.round(cur.h * LEVEL_H * UNIT_M * 10) / 10);
+    const head = (speed: string) => `
+      <div class="gb-head">
+        <b class="gb-name"><span aria-hidden="true">${toolIcon(rafting ? "rafting" : "coaster")}</span>${coaster.name}</b>
+        <span class="gb-stats"><i><small>Höhe</small>${metres} m</i>${speed}<i><small>Teile</small>${coaster.pieces.length}</i><i><small>Stahl</small>${euro.format(this.city?.steel ?? 0)}</i></span>
+        <button type="button" class="gb-done" data-act="edit-done">Fertig</button>
+      </div>`;
+    const undo = `<button type="button" class="gb-undo" data-act="undo" title="Letztes Teil zurücknehmen" ${coaster.pieces.length ? "" : "disabled"}>${TI.undo}<b>Zurück</b></button>`;
+    if (layout.closed) {
+      setHtml(this.body, `${head("")}
+        <div class="gb-tray gb-closed">
+          <p class="gb-hint"><b>Der Rundkurs ist fertig.</b> Bei der Testfahrt fährt ein leerer Zug eine Runde. Danach kannst du die Bahn öffnen.</p>
+          <div class="gb-build">${undo}<button type="button" class="gb-go" data-act="test-now"><b>Testfahrt starten</b></button></div>
+        </div>`);
+      return;
+    }
+    const side = this.isLeftPiece(this.piece) ? "left" : this.isRightPiece(this.piece) ? "right" : "straight";
+    const slope = SLOPE_OF[this.piece] ?? "flat";
+    const kindOf = (to: TrackSide, tilt: TrackSlope): PieceKind =>
+      to === "straight" ? SLOPES[tilt].straight : SLOPES[tilt][to] ?? this.turnKind(to);
+    const button = (cls: string, on: boolean, kind: PieceKind, label: string, icon: string) => {
+      const problem = this.pieceProblem(coaster, kind);
+      const bad = problem && problem !== "funds" && problem !== "steel";
+      return `<button type="button" class="${cls}${on ? " on" : ""}${bad ? " bad" : ""}" data-act="piece" data-piece="${kind}" aria-pressed="${on}" title="${problem ? PIECE_WHY[problem] ?? "Passt hier nicht." : PIECE_INFO[kind].blurb}">${icon}<b>${label}</b></button>`;
+    };
+    const loop = this.piece === "loop";
+    const sides = [
+      button("gb-dir", !loop && side === "left", kindOf("left", slope), "Links", TI.left),
+      button("gb-dir", !loop && side === "straight", kindOf("straight", slope), "Gerade", TI.straight),
+      button("gb-dir", !loop && side === "right", kindOf("right", slope), "Rechts", TI.right),
+    ].join("");
+    const extras = `<button type="button" class="gb-dir gb-extra${this.bank ? " on" : ""}" data-act="bank" aria-pressed="${this.bank}" title="Ebene Kurven mit Schräglage: weniger Seitenkraft, etwas teurer">${TI.bank}<b>Schräg</b></button>${rafting ? "" : button("gb-dir gb-extra", loop, "loop", "Looping", TI.loop)}`;
+    const slopes = (Object.keys(SLOPES) as TrackSlope[]).map((tilt) => {
+      const own = side !== "straight" && (tilt === "flat" || SLOPES[tilt][side]);
+      const label = tilt === "lift" && rafting ? "Band" : SLOPES[tilt].label;
+      return button("gb-slope", !loop && slope === tilt, kindOf(own ? side : "straight", tilt), label, SLOPES[tilt].icon);
+    }).join("");
+    const chosen = PIECE_INFO[this.piece];
+    const problem = this.pieceProblem(coaster, this.piece);
+    const route = this.route(coaster);
+    const routeCost = route ? route.reduce((sum, piece) => sum + PIECE_INFO[piece].cost, 0) : 0;
+    const speed = Math.round(openRun(trackPath(coaster)).end * UNIT_M * 3.6);
+    const hint = problem
+      ? `<p class="gb-hint bad">${PIECE_WHY[problem] ?? "Passt hier nicht."}</p>`
+      : `<p class="gb-hint">${coaster.pieces.length ? closeHint(coaster) : chosen.blurb}</p>`;
+    setHtml(this.body, `${head(coaster.pieces.length ? `<i><small>Tempo</small>${speed} km/h</i>` : "")}
+      <div class="gb-tray">
+        <div class="gb-pick">
+          <div class="gb-row" role="group" aria-label="Richtung">${sides}<span class="gb-gap"></span>${extras}</div>
+          <div class="gb-row" role="group" aria-label="Neigung">${slopes}</div>
+        </div>
+        <div class="gb-side">
+          ${hint}
+          <div class="gb-build">
+            ${undo}
+            <button type="button" class="gb-go${coaster.pieces.length || problem ? "" : " pulse"}" data-act="place" ${problem ? "disabled" : ""}><b>Bauen</b><small>${chosen.name} · ${euro.format(chosen.cost)} € · ${pieceSteel(this.piece)} Stahl</small></button>
+            <button type="button" class="gb-close" data-act="close-track" ${route?.length ? "" : "disabled"} title="${route?.length ? "Baut den kürzesten Weg zurück zur Station" : "Von hier gibt es keinen freien Weg zur Station"}">${TI.ring}<b>Schließen</b>${route?.length ? `<small>${euro.format(routeCost)} €</small>` : ""}</button>
+          </div>
+        </div>
+      </div>`);
   }
 
   private renderFlat(zoo: ZooState, flat: FlatRide): void {
@@ -1057,17 +1055,6 @@ export class RidePanel {
       this.hooks.sound("click");
       this.render();
       this.hooks.piece();
-    } else if (act === "quick") {
-      const q = target.dataset.quick;
-      if (q === "up" || q === "down") this.chooseSlope(q);
-      else if (q === "left" || q === "right" || q === "straight") this.chooseTurn(q);
-      return;
-    } else if (act === "more") {
-      this.more = !this.more;
-      this.hooks.sound("click");
-      this.render();
-      this.hooks.layout(true);
-      return;
     } else if (act === "bank") {
       this.bank = !this.bank;
       const flip: Partial<Record<PieceKind, PieceKind>> = this.bank ? { left: "bleft", right: "bright" } : { bleft: "left", bright: "right" };
@@ -1093,6 +1080,11 @@ export class RidePanel {
       if (coaster.state !== "closed") this.hooks.command({ op: "cstate", coaster: coaster.id, state: "closed" });
       this.setEditing(true);
       this.hooks.sound("click");
+      return;
+    } else if (act === "test-now") {
+      this.hooks.command({ op: "cstate", coaster: coaster.id, state: "test" });
+      this.setEditing(false);
+      this.hooks.sound("toggle");
       return;
     } else if (act === "edit-done") {
       this.setEditing(false);

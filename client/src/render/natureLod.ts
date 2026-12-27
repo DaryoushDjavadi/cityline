@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { finishInstances } from "./instanceUpload.ts";
 
 /**
  * Trees, bushes, flowers and stones cover the whole island in a handful of instanced meshes. Drawn as they are,
@@ -206,15 +207,8 @@ class LodMesh {
   }
 
   private commit(mesh: THREE.InstancedMesh, count: number): void {
-    mesh.count = count;
     mesh.visible = count > 0;
-    if (count === 0) return;
-    mesh.instanceMatrix.clearUpdateRanges();
-    mesh.instanceMatrix.addUpdateRange(0, count * 16);
-    mesh.instanceMatrix.needsUpdate = true;
-    mesh.instanceColor!.clearUpdateRanges();
-    mesh.instanceColor!.addUpdateRange(0, count * 3);
-    mesh.instanceColor!.needsUpdate = true;
+    finishInstances(mesh, count);
   }
 
   drawn(): { full: number; coarse: number; triangles: number } {

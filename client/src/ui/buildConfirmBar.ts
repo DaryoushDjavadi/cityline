@@ -121,6 +121,8 @@ export interface BuildConfirmView {
   line: string;
   tone: "good" | "warn" | "bad";
   canRotate: boolean;
+  /** Variants to pick from, each with a card picture. */
+  choices?: { id: number; name: string; note: string; picture: string; active: boolean }[];
 }
 
 export interface BuildConfirmBar {
@@ -147,6 +149,7 @@ export function mountBuildConfirmBar(
     onConfirm: () => void;
     onCancel: () => void;
     onRotate: () => void;
+    onChoice?: (id: number) => void;
     /** Optional function returning the bottom offset in px above the build menu. */
     bottomOffset?: () => number;
   },
@@ -163,7 +166,9 @@ export function mountBuildConfirmBar(
   bar.addEventListener("touchstart", stop, { passive: true });
   bar.addEventListener("click", (event) => {
     event.stopPropagation();
-    const act = (event.target as HTMLElement).closest<HTMLElement>("[data-bcb]")?.dataset.bcb;
+    const button = (event.target as HTMLElement).closest<HTMLElement>("[data-bcb]");
+    const act = button?.dataset.bcb;
+    if (act === "choice") options.onChoice?.(Number(button!.dataset.id));
     if (act === "confirm") options.onConfirm();
     else if (act === "cancel") options.onCancel();
     else if (act === "rotate") options.onRotate();
@@ -189,6 +194,8 @@ export function mountBuildConfirmBar(
       + '<span class="bcb-name">' + escapeHtml(view.name) + '</span>'
       + '<small class="bcb-line ' + view.tone + '">' + escapeHtml(view.line) + '</small>'
       + '</div>'
+      + (view.choices ? '<div class="bcb-choices">' + view.choices.map((c) =>
+        '<button type="button" data-bcb="choice" data-id="' + c.id + '" aria-pressed="' + c.active + '"><img src="/karten/' + c.picture + '.webp" alt="" /><b>' + escapeHtml(c.name) + '</b><small>' + escapeHtml(c.note) + '</small></button>').join("") + '</div>' : "")
       + '<div class="bcb-actions">'
       + '<button type="button" class="bcb-btn bcb-cancel" data-bcb="cancel" aria-label="Abbrechen" title="Abbrechen (Esc)">' + ICON_CANCEL + '</button>'
       + rotBtn

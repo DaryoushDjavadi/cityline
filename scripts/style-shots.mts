@@ -38,7 +38,7 @@ async function boot(page: Page, fresh = true): Promise<void> {
     await gate.waitFor({ state: "hidden", timeout: 15_000 });
   }
   if (!fresh) return;
-  await page.locator("#lobby-create > summary").click().catch(() => undefined);
+  await page.locator("#lobby-create").click().catch(() => undefined);
   await page.locator("#map-seed").fill("1842");
   await page.locator("#solo-new").click();
   await page.locator("#lobby").waitFor({ state: "hidden", timeout: 20_000 });
@@ -227,6 +227,7 @@ const styles = ["standard", "pixel", "comic"] as const;
   await page.waitForTimeout(1500);
   await page.screenshot({ path: path.join(SHOTS, "mobile-pixel.png") });
   await page.evaluate(() => document.querySelector<HTMLElement>("#demand")?.style.removeProperty("display"));
+  await page.locator("#top-menu").tap();
   await page.locator("#toggle-demand").tap();
   await page.waitForTimeout(400);
   await page.locator("#gfx-style").scrollIntoViewIfNeeded();

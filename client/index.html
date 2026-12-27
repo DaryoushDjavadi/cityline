@@ -6,20 +6,21 @@
     <title>Cityline</title>
     <link rel="stylesheet" href="/src/style.css" />
     <link rel="stylesheet" href="/src/brand.css" />
-    <meta name="theme-color" content="#10201b" />
+    <link rel="stylesheet" href="/src/leisten.css" />
+    <meta name="theme-color" content="#5b4c58" />
     <link rel="preload" href="/fonts/cl-bungee.woff2" as="font" type="font/woff2" crossorigin />
     <style>
       /* 0.138: Marken-Identität „Parkschild“ – Tokens (auch in brand.css genutzt) + Splash/Poster inline, damit sie sofort malen. */
       @font-face{font-family:"CL Sign";src:url(/fonts/cl-bungee.woff2) format("woff2");font-display:swap}
       @font-face{font-family:"CL Text";src:url(/fonts/cl-barlow-500.woff2) format("woff2");font-weight:400 600;font-display:swap}
       @font-face{font-family:"CL Text";src:url(/fonts/cl-barlow-700.woff2) format("woff2");font-weight:700 900;font-display:swap}
-      :root{--cl-ink:#10201b;--cl-ink-2:#172b24;--cl-ink-3:#21392f;--cl-line:#33503f;--cl-paper:#f3e9d2;--cl-paper-2:#d9ccb0;--cl-muted:#9fb1a4;--cl-red:#e2452b;--cl-red-deep:#9c2a17;--cl-gold:#f2b33d;--cl-gold-deep:#a9741a;--cl-ok:#5cbf6e;--cl-info:#5aa7d8;--cl-sign:"CL Sign","Arial Black",Impact,sans-serif;--cl-text:"CL Text","Barlow Semi Condensed","Avenir Next Condensed","Arial Narrow",system-ui,sans-serif;--cl-r:6px;--cl-r-lg:10px;--cl-ledge:0 3px 0;--cl-snap:cubic-bezier(.2,.9,.25,1.15)}
-      #poster{position:fixed;inset:0;width:100%;height:100%;z-index:4;display:none;pointer-events:none;background:#13302a}
+      :root{--cl-ink:#2f2530;--cl-ink-2:#3a2f3b;--cl-ink-3:#463946;--cl-line:#6b5a67;--cl-paper:#f3e9d2;--cl-paper-2:#d9ccb0;--cl-muted:#9fb1a4;--cl-red:#e2452b;--cl-red-deep:#9c2a17;--cl-gold:#f2b33d;--cl-gold-deep:#a9741a;--cl-ok:#5cbf6e;--cl-info:#5aa7d8;--cl-sign:"CL Sign","Arial Black",Impact,sans-serif;--cl-text:"CL Text","Barlow Semi Condensed","Avenir Next Condensed","Arial Narrow",system-ui,sans-serif;--cl-r:6px;--cl-r-lg:10px;--cl-ledge:0 3px 0;--cl-snap:cubic-bezier(.2,.9,.25,1.15)}
+      #poster{position:fixed;inset:0;width:100%;height:100%;z-index:4;display:none;pointer-events:none;background:#8fd0c9}
       body:has(#splash:not(.is-gone)) #poster,body:has(#lobby:not([hidden]) #lobby-back[hidden]) #poster,body:has(#name-gate:not([hidden])) #poster{display:block}
       #poster .p-night{opacity:0;animation:p-night 40s ease-in-out infinite}
       #poster .p-stars{opacity:0;animation:p-stars 40s ease-in-out infinite}
-      #poster .p-win1{opacity:.25;animation:p-stars 40s ease-in-out infinite}
-      #poster .p-win2{opacity:.35;animation:p-stars 40s 2s ease-in-out infinite}
+      #poster .p-win1{opacity:.5;animation:p-win 40s ease-in-out infinite}
+      #poster .p-win2{opacity:.5;animation:p-win 40s 2s ease-in-out infinite}
       #poster .p-wheel{animation:p-spin 60s linear infinite}
       #poster .p-drop{animation:p-drop 7s cubic-bezier(.6,0,.9,.4) infinite}
       #poster .p-bulbs circle:nth-child(2n){animation:p-blink 1.2s steps(2,jump-none) infinite}
@@ -35,7 +36,8 @@
       @keyframes p-gull-glide{0%,100%{transform:translate(0,0)}50%{transform:translate(85px,-18px)}}
       @keyframes p-shimmer{0%,100%{opacity:.32;transform:scaleX(1)}50%{opacity:.58;transform:scaleX(1.06)}}
       @keyframes p-night{0%,30%{opacity:0}50%,82%{opacity:.62}100%{opacity:0}}
-      @keyframes p-stars{0%,30%{opacity:.2}50%,82%{opacity:1}100%{opacity:.2}}
+      @keyframes p-stars{0%,30%{opacity:0}50%,82%{opacity:1}100%{opacity:0}}
+      @keyframes p-win{0%,30%{opacity:.5}50%,82%{opacity:1}100%{opacity:.5}}
       @keyframes p-spin{to{transform:rotate(360deg)}}
       @keyframes p-drop{0%,40%{transform:translateY(0)}55%{transform:translateY(330px)}70%,100%{transform:translateY(0)}}
       @keyframes p-blink{50%{opacity:.25}}
@@ -48,8 +50,8 @@
       .cl-logo-plate b{color:var(--cl-red);font-weight:400}
       .cl-logo-tag{font:700 12px/1 var(--cl-text);letter-spacing:.32em;text-transform:uppercase;color:var(--cl-gold);padding-left:.32em}
       /* 0.162: Ladebildschirm als Parkschild-Eintrittskarte */
-      #splash .splash-ticket{position:relative;width:min(340px,calc(100vw - 32px));padding:22px 22px 18px;background:var(--cl-ink);color:var(--cl-paper);border:3px solid var(--cl-gold);border-radius:12px;box-shadow:inset 0 0 0 3px var(--cl-ink),inset 0 0 0 4px rgba(242,179,61,.55),0 7px 0 #06100d,0 22px 44px rgba(0,0,0,.45);display:flex;flex-direction:column;align-items:center;gap:10px}
-      #splash .splash-ticket::before,#splash .splash-ticket::after{content:"";position:absolute;top:50%;width:22px;height:22px;margin-top:-11px;border-radius:50%;background:#16332b;border:3px solid var(--cl-gold);box-sizing:border-box}
+      #splash .splash-ticket{position:relative;width:min(340px,calc(100vw - 32px));padding:22px 22px 18px;background:var(--cl-ink);color:var(--cl-paper);border:3px solid var(--cl-gold);border-radius:12px;box-shadow:inset 0 0 0 3px var(--cl-ink),inset 0 0 0 4px rgba(242,179,61,.55),0 7px 0 #1e161f,0 22px 44px rgba(0,0,0,.45);display:flex;flex-direction:column;align-items:center;gap:10px}
+      #splash .splash-ticket::before,#splash .splash-ticket::after{content:"";position:absolute;top:50%;width:22px;height:22px;margin-top:-11px;border-radius:50%;background:#a9d3bb;border:3px solid var(--cl-gold);box-sizing:border-box}
       #splash .splash-ticket::before{left:-14px;clip-path:inset(0 0 0 50%)}
       #splash .splash-ticket::after{right:-14px;clip-path:inset(0 50% 0 0)}
       #splash .splash-rivet{position:absolute;width:7px;height:7px;border-radius:50%;background:var(--cl-gold);box-shadow:inset -1px -1px 0 var(--cl-gold-deep),0 1px 0 rgba(0,0,0,.5)}
@@ -66,7 +68,7 @@
       #splash .cl-logo{gap:6px}
       #splash .splash-status{font-weight:700;font-size:15px;color:var(--cl-paper);margin-top:2px;max-width:100%;min-height:1.4em}
       #splash .splash-bar{position:relative;width:100%;height:18px;background:var(--cl-paper);border:2px solid var(--cl-gold-deep);border-radius:4px;overflow:hidden;box-shadow:0 3px 0 rgba(0,0,0,.4),inset 0 1px 0 rgba(255,255,255,.5)}
-      #splash .splash-bar::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(90deg,transparent 0 calc(10% - 2px),rgba(16,32,27,.38) calc(10% - 2px) 10%);pointer-events:none}
+      #splash .splash-bar::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(90deg,transparent 0 calc(10% - 2px),rgba(47,37,48,.3) calc(10% - 2px) 10%);pointer-events:none}
       #splash .splash-bar i{position:absolute;inset:0;background:linear-gradient(180deg,#f7c65a 0 45%,var(--cl-gold) 45% 100%);border-right:2px solid var(--cl-red);transform:translateX(-100%);transition:transform .45s ease-out}
       #splash .splash-pct{font:700 15px/1 var(--cl-text);font-variant-numeric:tabular-nums;color:var(--cl-gold);margin-top:-2px}
       #splash.is-failed .splash-pct{display:none}
@@ -76,7 +78,7 @@
       #splash.is-failed .splash-foot{font:500 14px/1.4 var(--cl-text);letter-spacing:0;text-transform:none;opacity:1;padding-left:0}
       #splash .splash-retry{min-height:44px;padding:0 22px;border:0;border-radius:var(--cl-r);background:var(--cl-gold);color:var(--cl-ink);font:700 16px/1 var(--cl-text);box-shadow:var(--cl-ledge) var(--cl-gold-deep);cursor:pointer}
       @media (max-height:560px){#splash .splash-wheel{width:64px;height:72px}#splash .splash-ticket{padding:14px 18px 12px;gap:7px}}
-      @media (prefers-reduced-motion:reduce){#splash .splash-wheel *,#poster *{animation:none!important}#splash .splash-bar i{transition:none}#poster .p-night{opacity:.3}#poster .p-win1,#poster .p-win2,#poster .p-stars{opacity:.7}#splash{transition:none}}
+      @media (prefers-reduced-motion:reduce){#splash .splash-wheel *,#poster *{animation:none!important}#splash .splash-bar i{transition:none}#poster .p-night{opacity:0}#poster .p-win1,#poster .p-win2,#poster .p-stars{opacity:.7}#splash{transition:none}}
     </style>
   </head>
   <body data-tool="inspect" data-menu="open" data-brief="closed" data-inspect="off" data-roster="off" data-chat="off" data-pan="off" data-orbit="off" data-demand="closed" data-stats="open">
@@ -100,7 +102,7 @@
       var timer=setInterval(function(){if(!own){clearInterval(timer);return}done();set(now+(cap-now)*.18)},150);
       window.__loadBar={set:function(v){own=false;set(v)}}})();
     </script>
-    <svg id="poster" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMax slice" aria-hidden="true" focusable="false"><defs><linearGradient id="p-sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#0e2622"/><stop offset="44%" stop-color="#193b32"/><stop offset="76%" stop-color="#295645"/><stop offset="100%" stop-color="#3c674f"/></linearGradient><radialGradient id="p-sun-halo" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="#ffd57a" stop-opacity=".55"/><stop offset="45%" stop-color="#e9a23b" stop-opacity=".22"/><stop offset="100%" stop-color="#e9a23b" stop-opacity="0"/></radialGradient><radialGradient id="p-wheel-halo" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="#ffe294" stop-opacity=".28"/><stop offset="60%" stop-color="#f2b33d" stop-opacity=".08"/><stop offset="100%" stop-color="#f2b33d" stop-opacity="0"/></radialGradient></defs><rect width="1600" height="900" fill="url(#p-sky)"/><circle cx="800" cy="640" r="360" fill="url(#p-sun-halo)"/><circle cx="800" cy="640" r="195" fill="#e9a23b" opacity=".22"/><circle cx="800" cy="640" r="148" fill="#f2b33d"/><g class="p-cloud-a" fill="#f6ebd4" opacity=".2"><ellipse cx="680" cy="185" rx="98" ry="24"/><ellipse cx="742" cy="174" rx="68" ry="22"/><ellipse cx="625" cy="192" rx="56" ry="17"/></g><g class="p-cloud-b" fill="#ffdf9e" opacity=".18"><ellipse cx="890" cy="295" rx="112" ry="25"/><ellipse cx="822" cy="284" rx="74" ry="21"/><ellipse cx="960" cy="302" rx="64" ry="17"/></g><g class="p-gulls" fill="none" stroke="#f6ebd4" stroke-opacity=".62" stroke-width="2.4" stroke-linecap="round"><path d="M720 340 q10 -10 20 0 q10 -10 20 0"/><path d="M768 318 q8 -8 16 0 q8 -8 16 0"/><path d="M680 364 q7 -7 14 0 q7 -7 14 0"/></g><g class="p-stars" fill="#f3e9d2"><circle cx="673" cy="97" r="1.6"/><circle cx="1343" cy="44" r="1.2"/><circle cx="1107" cy="68" r="1.6"/><circle cx="1203" cy="49" r="2.2"/><circle cx="449" cy="39" r="1.2"/><circle cx="898" cy="234" r="1.2"/><circle cx="502" cy="66" r="2.2"/><circle cx="879" cy="50" r="2.2"/><circle cx="263" cy="134" r="2.2"/><circle cx="1294" cy="318" r="1.2"/><circle cx="1191" cy="319" r="1.6"/><circle cx="111" cy="133" r="1.2"/><circle cx="1150" cy="88" r="1.6"/><circle cx="868" cy="93" r="2.2"/><circle cx="251" cy="312" r="1.6"/><circle cx="1157" cy="369" r="1.2"/><circle cx="221" cy="317" r="2.2"/><circle cx="1318" cy="116" r="1.6"/><circle cx="209" cy="300" r="2.2"/><circle cx="138" cy="308" r="1.2"/><circle cx="1277" cy="125" r="1.6"/><circle cx="1403" cy="292" r="1.6"/><circle cx="653" cy="258" r="2.2"/><circle cx="938" cy="205" r="1.6"/><circle cx="518" cy="112" r="2.2"/><circle cx="509" cy="61" r="2.2"/><circle cx="624" cy="288" r="1.6"/><circle cx="713" cy="393" r="1.6"/><circle cx="599" cy="331" r="1.2"/><circle cx="251" cy="282" r="1.6"/><circle cx="347" cy="407" r="1.6"/><circle cx="321" cy="270" r="1.6"/><circle cx="90" cy="362" r="1.2"/><circle cx="1575" cy="305" r="2.2"/><circle cx="652" cy="194" r="2.2"/><circle cx="727" cy="324" r="1.6"/><circle cx="1197" cy="253" r="1.2"/><circle cx="201" cy="158" r="1.6"/><circle cx="1437" cy="360" r="1.2"/><circle cx="134" cy="394" r="2.2"/><circle cx="644" cy="351" r="2.2"/><circle cx="1405" cy="248" r="1.6"/><circle cx="1477" cy="217" r="2.2"/><circle cx="720" cy="31" r="1.6"/><circle cx="737" cy="106" r="2.2"/><circle cx="249" cy="272" r="1.2"/></g><g fill="#10241e"><rect x="0" y="617" width="47" height="153"/><rect x="48" y="627" width="81" height="143"/><rect x="132" y="563" width="59" height="207"/><rect x="191" y="576" width="44" height="194"/><rect x="238" y="619" width="69" height="151"/><rect x="308" y="550" width="61" height="220"/><rect x="371" y="584" width="79" height="186"/><rect x="452" y="593" width="77" height="177"/><rect x="530" y="669" width="43" height="101"/><rect x="574" y="631" width="43" height="139"/><rect x="622" y="687" width="48" height="83"/><rect x="673" y="644" width="71" height="126"/><rect x="746" y="701" width="52" height="69"/><rect x="801" y="671" width="68" height="99"/><rect x="873" y="666" width="54" height="104"/><rect x="933" y="532" width="66" height="238"/><rect x="1004" y="677" width="77" height="93"/><rect x="1084" y="547" width="77" height="223"/><rect x="1164" y="588" width="59" height="182"/><rect x="1226" y="567" width="40" height="203"/><rect x="1271" y="675" width="59" height="95"/><rect x="1331" y="637" width="38" height="133"/><rect x="1372" y="662" width="44" height="108"/><rect x="1418" y="677" width="72" height="93"/><rect x="1490" y="545" width="34" height="225"/><rect x="1525" y="665" width="68" height="105"/><rect x="1595" y="684" width="73" height="86"/></g><g stroke="#f3e9d2" stroke-opacity=".28" stroke-width="3"><line x1="170" y1="736" x2="170" y2="760"/><line x1="192" y1="703" x2="192" y2="760"/><line x1="214" y1="670" x2="214" y2="760"/><line x1="236" y1="612" x2="236" y2="760"/><line x1="258" y1="487" x2="258" y2="760"/><line x1="280" y1="434" x2="280" y2="760"/><line x1="302" y1="391" x2="302" y2="760"/><line x1="324" y1="387" x2="324" y2="760"/><line x1="346" y1="402" x2="346" y2="760"/><line x1="368" y1="424" x2="368" y2="760"/><line x1="390" y1="519" x2="390" y2="760"/><line x1="412" y1="618" x2="412" y2="760"/><line x1="434" y1="697" x2="434" y2="760"/><line x1="456" y1="700" x2="456" y2="760"/><line x1="478" y1="703" x2="478" y2="760"/><line x1="500" y1="706" x2="500" y2="760"/><line x1="522" y1="678" x2="522" y2="760"/><line x1="544" y1="646" x2="544" y2="760"/><line x1="566" y1="589" x2="566" y2="760"/><line x1="588" y1="559" x2="588" y2="760"/><line x1="610" y1="546" x2="610" y2="760"/><line x1="632" y1="572" x2="632" y2="760"/><line x1="654" y1="621" x2="654" y2="760"/><line x1="676" y1="670" x2="676" y2="760"/><line x1="698" y1="683" x2="698" y2="760"/><line x1="720" y1="696" x2="720" y2="760"/><line x1="742" y1="685" x2="742" y2="760"/><line x1="764" y1="674" x2="764" y2="760"/><line x1="786" y1="663" x2="786" y2="760"/><line x1="808" y1="652" x2="808" y2="760"/></g><g stroke="#f3e9d2" stroke-opacity=".16" stroke-width="2"><line x1="170" y1="745" x2="192" y2="748"/><line x1="214" y1="712" x2="236" y2="703"/><line x1="258" y1="621" x2="280" y2="614"/><line x1="302" y1="572" x2="324" y2="590"/><line x1="346" y1="578" x2="368" y2="609"/><line x1="390" y1="637" x2="412" y2="706"/><line x1="434" y1="725" x2="456" y2="747"/><line x1="478" y1="728" x2="500" y2="750"/><line x1="522" y1="716" x2="544" y2="720"/><line x1="566" y1="672" x2="588" y2="676"/><line x1="610" y1="650" x2="632" y2="683"/><line x1="654" y1="687" x2="676" y2="732"/><line x1="698" y1="718" x2="720" y2="745"/><line x1="742" y1="720" x2="764" y2="734"/><line x1="786" y1="708" x2="808" y2="723"/></g><path id="p-track" d="M120 760 L150 760 C230 760 260 380 330 380 C400 380 420 700 500 700 C560 700 560 540 610 540 C665 540 660 690 720 690 C760 690 790 640 830 640 L900 640" fill="none" stroke="#e2452b" stroke-width="7" stroke-linejoin="round"/><path d="M120 760 L150 760 C230 760 260 380 330 380 C400 380 420 700 500 700 C560 700 560 540 610 540 C665 540 660 690 720 690 C760 690 790 640 830 640 L900 640" fill="none" stroke="#0e1a16" stroke-width="1.5" stroke-dasharray="2 6" transform="translate(0 6)"/><g><rect x="826" y="646" width="84" height="116" fill="#10241e"/><rect x="818" y="626" width="100" height="12" fill="#e2452b"/><rect x="834" y="660" width="68" height="6" fill="#f2b33d" opacity=".7"/></g><g class="p-train"><g fill="#f3e9d2"><rect x="-34" y="-9" width="20" height="10" rx="2"/><rect x="-11" y="-9" width="20" height="10" rx="2"/><rect x="12" y="-9" width="22" height="10" rx="2" fill="#f2b33d"/></g><animateMotion dur="11s" repeatCount="indefinite" rotate="auto" keyPoints="0;1" keyTimes="0;1" calcMode="linear"><mpath href="#p-track"/></animateMotion></g><g class="p-moon"><circle cx="905" cy="250" r="96" fill="#f3e9d2" opacity=".08"/><circle cx="905" cy="250" r="44" fill="#f3e9d2"/><circle cx="891" cy="240" r="8" fill="#d9ccb0"/><circle cx="918" cy="266" r="5" fill="#d9ccb0"/></g><g stroke="#f3e9d2" stroke-width="6" stroke-linecap="round" opacity=".9"><line x1="1040" y1="520" x2="950" y2="762"/><line x1="1040" y1="520" x2="1130" y2="762"/></g><circle cx="1040" cy="520" r="220" fill="url(#p-wheel-halo)"/><g class="p-wheel" style="transform-origin:1040px 520px"><circle cx="1040" cy="520" r="170" fill="none" stroke="#f3e9d2" stroke-width="5"/><circle cx="1040" cy="520" r="148" fill="none" stroke="#f3e9d2" stroke-opacity=".45" stroke-width="2"/><line x1="1040" y1="520" x2="1210.0" y2="520.0" stroke="#f3e9d2" stroke-opacity=".5" stroke-width="2"/><line x1="1040" y1="520" x2="1197.1" y2="585.1" stroke="#f3e9d2" stroke-opacity=".5" stroke-width="2"/><line x1="1040" y1="520" x2="1160.2" y2="640.2" stroke="#f3e9d2" stroke-opacity=".5" stroke-width="2"/><line x1="1040" y1="520" x2="1105.1" y2="677.1" stroke="#f3e9d2" stroke-opacity=".5" stroke-width="2"/><line x1="1040" y1="520" x2="1040.0" y2="690.0" stroke="#f3e9d2" stroke-opacity=".5" stroke-width="2"/><line x1="1040" y1="520" x2="974.9" y2="677.1" stroke="#f3e9d2" stroke-opacity=".5" stroke-width="2"/><line x1="1040" y1="520" x2="919.8" y2="640.2" stroke="#f3e9d2" stroke-opacity=".5" stroke-width="2"/><line x1="1040" y1="520" x2="882.9" y2="585.1" stroke="#f3e9d2" stroke-opacity=".5" stroke-width="2"/><line x1="1040" y1="520" x2="870.0" y2="520.0" stroke="#f3e9d2" stroke-opacity=".5" stroke-width="2"/><line x1="1040" y1="520" x2="882.9" y2="454.9" stroke="#f3e9d2" stroke-opacity=".5" stroke-width="2"/><line x1="1040" y1="520" x2="919.8" y2="399.8" stroke="#f3e9d2" stroke-opacity=".5" stroke-width="2"/><line x1="1040" y1="520" x2="974.9" y2="362.9" stroke="#f3e9d2" stroke-opacity=".5" stroke-width="2"/><line x1="1040" y1="520" x2="1040.0" y2="350.0" stroke="#f3e9d2" stroke-opacity=".5" stroke-width="2"/><line x1="1040" y1="520" x2="1105.1" y2="362.9" stroke="#f3e9d2" stroke-opacity=".5" stroke-width="2"/><line x1="1040" y1="520" x2="1160.2" y2="399.8" stroke="#f3e9d2" stroke-opacity=".5" stroke-width="2"/><line x1="1040" y1="520" x2="1197.1" y2="454.9" stroke="#f3e9d2" stroke-opacity=".5" stroke-width="2"/><rect x="1201.0" y="513.0" width="18" height="15" rx="3" fill="#f2b33d"/><rect x="1178.2" y="598.0" width="18" height="15" rx="3" fill="#e2452b"/><rect x="1116.0" y="660.2" width="18" height="15" rx="3" fill="#f2b33d"/><rect x="1031.0" y="683.0" width="18" height="15" rx="3" fill="#e2452b"/><rect x="946.0" y="660.2" width="18" height="15" rx="3" fill="#f2b33d"/><rect x="883.8" y="598.0" width="18" height="15" rx="3" fill="#e2452b"/><rect x="861.0" y="513.0" width="18" height="15" rx="3" fill="#f2b33d"/><rect x="883.8" y="428.0" width="18" height="15" rx="3" fill="#e2452b"/><rect x="946.0" y="365.8" width="18" height="15" rx="3" fill="#f2b33d"/><rect x="1031.0" y="343.0" width="18" height="15" rx="3" fill="#e2452b"/><rect x="1116.0" y="365.8" width="18" height="15" rx="3" fill="#f2b33d"/><rect x="1178.2" y="428.0" width="18" height="15" rx="3" fill="#e2452b"/><g class="p-wheel-bulbs"><circle cx="1208.0" cy="520.0" r="4.2" fill="#ffe594"/><circle cx="1195.2" cy="584.3" r="4.2" fill="#f3e9d2"/><circle cx="1158.8" cy="638.8" r="4.2" fill="#ffe594"/><circle cx="1104.3" cy="675.2" r="4.2" fill="#f3e9d2"/><circle cx="1040.0" cy="688.0" r="4.2" fill="#ffe594"/><circle cx="975.7" cy="675.2" r="4.2" fill="#f3e9d2"/><circle cx="921.2" cy="638.8" r="4.2" fill="#ffe594"/><circle cx="884.8" cy="584.3" r="4.2" fill="#f3e9d2"/><circle cx="872.0" cy="520.0" r="4.2" fill="#ffe594"/><circle cx="884.8" cy="455.7" r="4.2" fill="#f3e9d2"/><circle cx="921.2" cy="401.2" r="4.2" fill="#ffe594"/><circle cx="975.7" cy="364.8" r="4.2" fill="#f3e9d2"/><circle cx="1040.0" cy="352.0" r="4.2" fill="#ffe594"/><circle cx="1104.3" cy="364.8" r="4.2" fill="#f3e9d2"/><circle cx="1158.8" cy="401.2" r="4.2" fill="#ffe594"/><circle cx="1195.2" cy="455.7" r="4.2" fill="#f3e9d2"/></g><g><rect x="1205.0" y="517.0" width="10" height="5" rx="1" fill="#fff4c4" opacity=".9"/><rect x="1182.2" y="602.0" width="10" height="5" rx="1" fill="#fff4c4" opacity=".9"/><rect x="1120.0" y="664.2" width="10" height="5" rx="1" fill="#fff4c4" opacity=".9"/><rect x="1035.0" y="687.0" width="10" height="5" rx="1" fill="#fff4c4" opacity=".9"/><rect x="950.0" y="664.2" width="10" height="5" rx="1" fill="#fff4c4" opacity=".9"/><rect x="887.8" y="602.0" width="10" height="5" rx="1" fill="#fff4c4" opacity=".9"/><rect x="865.0" y="517.0" width="10" height="5" rx="1" fill="#fff4c4" opacity=".9"/><rect x="887.8" y="432.0" width="10" height="5" rx="1" fill="#fff4c4" opacity=".9"/><rect x="950.0" y="369.8" width="10" height="5" rx="1" fill="#fff4c4" opacity=".9"/><rect x="1035.0" y="347.0" width="10" height="5" rx="1" fill="#fff4c4" opacity=".9"/><rect x="1120.0" y="369.8" width="10" height="5" rx="1" fill="#fff4c4" opacity=".9"/><rect x="1182.2" y="432.0" width="10" height="5" rx="1" fill="#fff4c4" opacity=".9"/></g><circle cx="1040" cy="520" r="22" fill="#f2b33d" opacity=".28"/><circle cx="1040" cy="520" r="13" fill="#e2452b" stroke="#f3e9d2" stroke-width="4"/></g><g><rect x="1330" y="330" width="16" height="432" fill="#f3e9d2" opacity=".85"/><rect x="1322" y="318" width="32" height="16" fill="#e2452b"/><rect class="p-drop" x="1316" y="380" width="44" height="22" rx="3" fill="#f2b33d"/></g><rect y="756" width="1600" height="144" fill="#0c1814"/><g class="p-shimmer" style="transform-origin:800px 830px"><ellipse cx="800" cy="832" rx="220" ry="7" fill="#f2b33d" opacity=".22"/><ellipse cx="1040" cy="824" rx="150" ry="5" fill="#ffe294" opacity=".18"/><ellipse cx="800" cy="856" rx="140" ry="4" fill="#f2b33d" opacity=".16"/><ellipse cx="1040" cy="848" rx="95" ry="3.5" fill="#ffe294" opacity=".14"/></g><g fill="#112a21"><circle cx="-10" cy="763" r="16"/><circle cx="17" cy="761" r="25"/><circle cx="55" cy="766" r="26"/><circle cx="89" cy="767" r="28"/><circle cx="128" cy="766" r="26"/><circle cx="170" cy="762" r="28"/><circle cx="211" cy="761" r="22"/><circle cx="243" cy="763" r="28"/><circle cx="281" cy="768" r="20"/><circle cx="316" cy="763" r="26"/><circle cx="357" cy="768" r="27"/><circle cx="392" cy="764" r="25"/><circle cx="432" cy="765" r="22"/><circle cx="466" cy="762" r="22"/><circle cx="503" cy="765" r="28"/><circle cx="549" cy="764" r="23"/><circle cx="589" cy="763" r="16"/><circle cx="615" cy="762" r="20"/><circle cx="643" cy="768" r="25"/><circle cx="678" cy="766" r="29"/><circle cx="725" cy="766" r="30"/><circle cx="765" cy="760" r="29"/><circle cx="810" cy="761" r="28"/><circle cx="849" cy="767" r="24"/><circle cx="887" cy="761" r="24"/><circle cx="929" cy="765" r="22"/><circle cx="969" cy="765" r="28"/><circle cx="1007" cy="768" r="25"/><circle cx="1048" cy="761" r="22"/><circle cx="1087" cy="764" r="19"/><circle cx="1121" cy="768" r="28"/><circle cx="1167" cy="761" r="22"/><circle cx="1203" cy="760" r="17"/><circle cx="1238" cy="767" r="21"/><circle cx="1268" cy="760" r="22"/><circle cx="1300" cy="760" r="30"/><circle cx="1341" cy="760" r="23"/><circle cx="1379" cy="765" r="19"/><circle cx="1407" cy="767" r="19"/><circle cx="1434" cy="764" r="28"/><circle cx="1473" cy="763" r="25"/><circle cx="1510" cy="760" r="28"/><circle cx="1546" cy="768" r="19"/><circle cx="1578" cy="767" r="21"/><circle cx="1610" cy="761" r="26"/></g><rect class="p-night" width="1600" height="900" fill="#08110e"/><g class="p-win1" fill="#f2b33d"><rect x="36" y="629" width="5" height="7"/><rect x="8" y="683" width="5" height="7"/><rect x="84" y="693" width="5" height="7"/><rect x="154" y="647" width="5" height="7"/><rect x="154" y="683" width="5" height="7"/><rect x="199" y="678" width="5" height="7"/><rect x="288" y="739" width="5" height="7"/><rect x="330" y="562" width="5" height="7"/><rect x="316" y="670" width="5" height="7"/><rect x="344" y="688" width="5" height="7"/><rect x="330" y="706" width="5" height="7"/><rect x="316" y="742" width="5" height="7"/><rect x="393" y="632" width="5" height="7"/><rect x="407" y="632" width="5" height="7"/><rect x="379" y="668" width="5" height="7"/><rect x="379" y="740" width="5" height="7"/><rect x="474" y="623" width="5" height="7"/><rect x="460" y="659" width="5" height="7"/><rect x="460" y="677" width="5" height="7"/><rect x="474" y="677" width="5" height="7"/><rect x="488" y="677" width="5" height="7"/><rect x="596" y="661" width="5" height="7"/><rect x="630" y="735" width="5" height="7"/><rect x="695" y="692" width="5" height="7"/><rect x="709" y="710" width="5" height="7"/><rect x="754" y="731" width="5" height="7"/><rect x="851" y="737" width="5" height="7"/><rect x="881" y="696" width="5" height="7"/><rect x="983" y="562" width="5" height="7"/><rect x="969" y="670" width="5" height="7"/><rect x="1026" y="689" width="5" height="7"/><rect x="1040" y="689" width="5" height="7"/><rect x="1054" y="689" width="5" height="7"/><rect x="1054" y="725" width="5" height="7"/><rect x="1106" y="577" width="5" height="7"/><rect x="1106" y="595" width="5" height="7"/><rect x="1120" y="613" width="5" height="7"/><rect x="1106" y="667" width="5" height="7"/><rect x="1148" y="667" width="5" height="7"/><rect x="1092" y="703" width="5" height="7"/><rect x="1106" y="739" width="5" height="7"/><rect x="1214" y="600" width="5" height="7"/><rect x="1186" y="708" width="5" height="7"/><rect x="1172" y="726" width="5" height="7"/><rect x="1186" y="726" width="5" height="7"/><rect x="1234" y="651" width="5" height="7"/><rect x="1248" y="723" width="5" height="7"/><rect x="1321" y="687" width="5" height="7"/><rect x="1307" y="705" width="5" height="7"/><rect x="1353" y="703" width="5" height="7"/><rect x="1426" y="707" width="5" height="7"/><rect x="1468" y="707" width="5" height="7"/><rect x="1454" y="743" width="5" height="7"/><rect x="1547" y="695" width="5" height="7"/><rect x="1547" y="713" width="5" height="7"/><rect x="1561" y="713" width="5" height="7"/><rect x="1645" y="714" width="5" height="7"/><rect x="1645" y="732" width="5" height="7"/></g><g class="p-win2" fill="#f2b33d"><rect x="112" y="639" width="5" height="7"/><rect x="70" y="675" width="5" height="7"/><rect x="112" y="675" width="5" height="7"/><rect x="112" y="711" width="5" height="7"/><rect x="84" y="729" width="5" height="7"/><rect x="182" y="611" width="5" height="7"/><rect x="154" y="629" width="5" height="7"/><rect x="168" y="629" width="5" height="7"/><rect x="140" y="683" width="5" height="7"/><rect x="140" y="737" width="5" height="7"/><rect x="154" y="737" width="5" height="7"/><rect x="199" y="588" width="5" height="7"/><rect x="213" y="606" width="5" height="7"/><rect x="213" y="732" width="5" height="7"/><rect x="274" y="631" width="5" height="7"/><rect x="288" y="685" width="5" height="7"/><rect x="274" y="721" width="5" height="7"/><rect x="344" y="580" width="5" height="7"/><rect x="344" y="616" width="5" height="7"/><rect x="330" y="688" width="5" height="7"/><rect x="330" y="724" width="5" height="7"/><rect x="407" y="596" width="5" height="7"/><rect x="379" y="614" width="5" height="7"/><rect x="393" y="614" width="5" height="7"/><rect x="393" y="650" width="5" height="7"/><rect x="435" y="650" width="5" height="7"/><rect x="460" y="677" width="5" height="7"/><rect x="488" y="677" width="5" height="7"/><rect x="460" y="695" width="5" height="7"/><rect x="516" y="695" width="5" height="7"/><rect x="516" y="713" width="5" height="7"/><rect x="644" y="735" width="5" height="7"/><rect x="681" y="728" width="5" height="7"/><rect x="695" y="728" width="5" height="7"/><rect x="768" y="713" width="5" height="7"/><rect x="837" y="719" width="5" height="7"/><rect x="955" y="562" width="5" height="7"/><rect x="955" y="634" width="5" height="7"/><rect x="1068" y="707" width="5" height="7"/><rect x="1068" y="725" width="5" height="7"/><rect x="1120" y="577" width="5" height="7"/><rect x="1148" y="631" width="5" height="7"/><rect x="1134" y="685" width="5" height="7"/><rect x="1106" y="721" width="5" height="7"/><rect x="1200" y="600" width="5" height="7"/><rect x="1186" y="618" width="5" height="7"/><rect x="1214" y="654" width="5" height="7"/><rect x="1234" y="615" width="5" height="7"/><rect x="1234" y="687" width="5" height="7"/><rect x="1234" y="705" width="5" height="7"/><rect x="1307" y="687" width="5" height="7"/><rect x="1380" y="692" width="5" height="7"/><rect x="1440" y="743" width="5" height="7"/><rect x="1512" y="647" width="5" height="7"/><rect x="1547" y="677" width="5" height="7"/><rect x="1533" y="695" width="5" height="7"/><rect x="1547" y="695" width="5" height="7"/><rect x="1561" y="695" width="5" height="7"/><rect x="1533" y="731" width="5" height="7"/><rect x="1603" y="696" width="5" height="7"/></g><g class="p-bulbs"><circle cx="0" cy="770" r="4" fill="#f3e9d2"/><circle cx="40" cy="776" r="4" fill="#f2b33d"/><circle cx="80" cy="782" r="4" fill="#f3e9d2"/><circle cx="120" cy="787" r="4" fill="#f2b33d"/><circle cx="160" cy="793" r="4" fill="#f3e9d2"/><circle cx="200" cy="797" r="4" fill="#f2b33d"/><circle cx="240" cy="801" r="4" fill="#f3e9d2"/><circle cx="280" cy="805" r="4" fill="#f2b33d"/><circle cx="320" cy="808" r="4" fill="#f3e9d2"/><circle cx="360" cy="811" r="4" fill="#f2b33d"/><circle cx="400" cy="812" r="4" fill="#f3e9d2"/><circle cx="440" cy="814" r="4" fill="#f2b33d"/><circle cx="480" cy="814" r="4" fill="#f3e9d2"/><circle cx="520" cy="814" r="4" fill="#f2b33d"/><circle cx="560" cy="813" r="4" fill="#f3e9d2"/><circle cx="600" cy="812" r="4" fill="#f2b33d"/><circle cx="640" cy="811" r="4" fill="#f3e9d2"/><circle cx="680" cy="808" r="4" fill="#f2b33d"/><circle cx="720" cy="806" r="4" fill="#f3e9d2"/><circle cx="760" cy="803" r="4" fill="#f2b33d"/><circle cx="800" cy="800" r="4" fill="#f3e9d2"/><circle cx="840" cy="797" r="4" fill="#f2b33d"/><circle cx="880" cy="794" r="4" fill="#f3e9d2"/><circle cx="920" cy="790" r="4" fill="#f2b33d"/><circle cx="960" cy="787" r="4" fill="#f3e9d2"/><circle cx="1000" cy="784" r="4" fill="#f2b33d"/><circle cx="1040" cy="781" r="4" fill="#f3e9d2"/><circle cx="1080" cy="779" r="4" fill="#f2b33d"/><circle cx="1120" cy="776" r="4" fill="#f3e9d2"/><circle cx="1160" cy="774" r="4" fill="#f2b33d"/><circle cx="1200" cy="772" r="4" fill="#f3e9d2"/><circle cx="1240" cy="771" r="4" fill="#f2b33d"/><circle cx="1280" cy="770" r="4" fill="#f3e9d2"/><circle cx="1320" cy="770" r="4" fill="#f2b33d"/><circle cx="1360" cy="769" r="4" fill="#f3e9d2"/><circle cx="1400" cy="769" r="4" fill="#f2b33d"/><circle cx="1440" cy="769" r="4" fill="#f3e9d2"/><circle cx="1480" cy="769" r="4" fill="#f2b33d"/><circle cx="1520" cy="770" r="4" fill="#f3e9d2"/><circle cx="1560" cy="770" r="4" fill="#f2b33d"/><circle cx="1600" cy="770" r="4" fill="#f3e9d2"/></g></svg>
+    <svg id="poster" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMax slice" aria-hidden="true" focusable="false"><defs><linearGradient id="p-sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#4fb0bd"/><stop offset="40%" stop-color="#8fd0c9"/><stop offset="68%" stop-color="#f4e3b4"/><stop offset="86%" stop-color="#f7cf8e"/></linearGradient><radialGradient id="p-sun-halo" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="#ffd57a" stop-opacity=".55"/><stop offset="45%" stop-color="#e9a23b" stop-opacity=".22"/><stop offset="100%" stop-color="#e9a23b" stop-opacity="0"/></radialGradient><radialGradient id="p-wheel-halo" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="#ffe294" stop-opacity=".28"/><stop offset="60%" stop-color="#f2b33d" stop-opacity=".08"/><stop offset="100%" stop-color="#f2b33d" stop-opacity="0"/></radialGradient></defs><rect width="1600" height="900" fill="url(#p-sky)"/><circle cx="800" cy="640" r="360" fill="url(#p-sun-halo)"/><g class="p-moon"><circle cx="905" cy="250" r="150" fill="#fff3c9" opacity=".28"/><circle cx="905" cy="250" r="104" fill="#ffe594" opacity=".45"/><circle cx="905" cy="250" r="66" fill="#f5b83a"/></g><g class="p-cloud-a" fill="#fffaf0" opacity=".92"><ellipse cx="680" cy="185" rx="98" ry="24"/><ellipse cx="742" cy="174" rx="68" ry="22"/><ellipse cx="625" cy="192" rx="56" ry="17"/></g><g class="p-cloud-b" fill="#fffaf0" opacity=".72"><ellipse cx="890" cy="295" rx="112" ry="25"/><ellipse cx="822" cy="284" rx="74" ry="21"/><ellipse cx="960" cy="302" rx="64" ry="17"/></g><g class="p-gulls" fill="none" stroke="#5b4c58" stroke-opacity=".7" stroke-width="2.4" stroke-linecap="round"><path d="M720 340 q10 -10 20 0 q10 -10 20 0"/><path d="M768 318 q8 -8 16 0 q8 -8 16 0"/><path d="M680 364 q7 -7 14 0 q7 -7 14 0"/></g><g class="p-stars" fill="#f3e9d2"><circle cx="673" cy="97" r="1.6"/><circle cx="1343" cy="44" r="1.2"/><circle cx="1107" cy="68" r="1.6"/><circle cx="1203" cy="49" r="2.2"/><circle cx="449" cy="39" r="1.2"/><circle cx="898" cy="234" r="1.2"/><circle cx="502" cy="66" r="2.2"/><circle cx="879" cy="50" r="2.2"/><circle cx="263" cy="134" r="2.2"/><circle cx="1294" cy="318" r="1.2"/><circle cx="1191" cy="319" r="1.6"/><circle cx="111" cy="133" r="1.2"/><circle cx="1150" cy="88" r="1.6"/><circle cx="868" cy="93" r="2.2"/><circle cx="251" cy="312" r="1.6"/><circle cx="1157" cy="369" r="1.2"/><circle cx="221" cy="317" r="2.2"/><circle cx="1318" cy="116" r="1.6"/><circle cx="209" cy="300" r="2.2"/><circle cx="138" cy="308" r="1.2"/><circle cx="1277" cy="125" r="1.6"/><circle cx="1403" cy="292" r="1.6"/><circle cx="653" cy="258" r="2.2"/><circle cx="938" cy="205" r="1.6"/><circle cx="518" cy="112" r="2.2"/><circle cx="509" cy="61" r="2.2"/><circle cx="624" cy="288" r="1.6"/><circle cx="713" cy="393" r="1.6"/><circle cx="599" cy="331" r="1.2"/><circle cx="251" cy="282" r="1.6"/><circle cx="347" cy="407" r="1.6"/><circle cx="321" cy="270" r="1.6"/><circle cx="90" cy="362" r="1.2"/><circle cx="1575" cy="305" r="2.2"/><circle cx="652" cy="194" r="2.2"/><circle cx="727" cy="324" r="1.6"/><circle cx="1197" cy="253" r="1.2"/><circle cx="201" cy="158" r="1.6"/><circle cx="1437" cy="360" r="1.2"/><circle cx="134" cy="394" r="2.2"/><circle cx="644" cy="351" r="2.2"/><circle cx="1405" cy="248" r="1.6"/><circle cx="1477" cy="217" r="2.2"/><circle cx="720" cy="31" r="1.6"/><circle cx="737" cy="106" r="2.2"/><circle cx="249" cy="272" r="1.2"/></g><g><ellipse cx="260" cy="790" rx="520" ry="190" fill="#a9c878"/><ellipse cx="1330" cy="800" rx="600" ry="230" fill="#9fbf6b"/><ellipse cx="820" cy="800" rx="420" ry="120" fill="#b5d084"/><rect x="0" y="617" width="47" height="153" fill="#e8a27c"/><rect x="-2" y="611" width="51" height="8" fill="#b8432b"/><rect x="48" y="627" width="81" height="143" fill="#a9cdb0"/><rect x="46" y="621" width="85" height="8" fill="#c96a3a"/><rect x="132" y="563" width="59" height="207" fill="#f0cf8c"/><rect x="130" y="557" width="63" height="8" fill="#8b6f7f"/><rect x="191" y="576" width="44" height="194" fill="#7fb4bd"/><rect x="189" y="570" width="48" height="8" fill="#8b6f7f"/><rect x="238" y="619" width="69" height="151" fill="#a9cdb0"/><rect x="236" y="613" width="73" height="8" fill="#4f8f8f"/><rect x="308" y="550" width="61" height="220" fill="#f0cf8c"/><rect x="306" y="544" width="65" height="8" fill="#b8432b"/><rect x="371" y="584" width="79" height="186" fill="#7fb4bd"/><rect x="369" y="578" width="83" height="8" fill="#b8432b"/><rect x="452" y="593" width="77" height="177" fill="#e58a68"/><rect x="450" y="587" width="81" height="8" fill="#c96a3a"/><rect x="530" y="669" width="43" height="101" fill="#f0cf8c"/><path d="M526 669h51l-10 -14h-31z" fill="#8b6f7f"/><rect x="574" y="631" width="43" height="139" fill="#7fb4bd"/><rect x="572" y="625" width="47" height="8" fill="#8b6f7f"/><rect x="622" y="687" width="48" height="83" fill="#e58a68"/><path d="M618 687h56l-12 -16h-32z" fill="#4f8f8f"/><rect x="673" y="644" width="71" height="126" fill="#8cc3b8"/><rect x="671" y="638" width="75" height="8" fill="#b8432b"/><rect x="746" y="701" width="52" height="69" fill="#7fb4bd"/><path d="M742 701h60l-13 -17h-34z" fill="#b8432b"/><rect x="801" y="671" width="68" height="99" fill="#e58a68"/><path d="M797 671h76l-17 -22h-42z" fill="#c96a3a"/><rect x="873" y="666" width="54" height="104" fill="#8cc3b8"/><path d="M869 666h62l-13 -18h-36z" fill="#8b6f7f"/><rect x="933" y="532" width="66" height="238" fill="#f3dcae"/><rect x="931" y="526" width="70" height="8" fill="#8b6f7f"/><rect x="1004" y="677" width="77" height="93" fill="#e58a68"/><path d="M1000 677h85l-19 -25h-47z" fill="#4f8f8f"/><rect x="1084" y="547" width="77" height="223" fill="#8cc3b8"/><rect x="1082" y="541" width="81" height="8" fill="#b8432b"/><rect x="1164" y="588" width="59" height="182" fill="#f3dcae"/><rect x="1162" y="582" width="63" height="8" fill="#b8432b"/><rect x="1226" y="567" width="40" height="203" fill="#d9c3cb"/><rect x="1224" y="561" width="44" height="8" fill="#c96a3a"/><rect x="1271" y="675" width="59" height="95" fill="#8cc3b8"/><path d="M1267 675h67l-14 -19h-39z" fill="#8b6f7f"/><rect x="1331" y="637" width="38" height="133" fill="#f3dcae"/><rect x="1329" y="631" width="42" height="8" fill="#8b6f7f"/><rect x="1372" y="662" width="44" height="108" fill="#d9c3cb"/><path d="M1368 662h52l-11 -14h-30z" fill="#4f8f8f"/><rect x="1418" y="677" width="72" height="93" fill="#e8a27c"/><path d="M1414 677h80l-18 -24h-44z" fill="#b8432b"/><rect x="1490" y="545" width="34" height="225" fill="#f3dcae"/><rect x="1488" y="539" width="38" height="8" fill="#b8432b"/><rect x="1525" y="665" width="68" height="105" fill="#d9c3cb"/><path d="M1521 665h76l-17 -22h-42z" fill="#c96a3a"/><rect x="1595" y="684" width="73" height="86" fill="#e8a27c"/><path d="M1591 684h81l-18 -24h-45z" fill="#8b6f7f"/></g><g stroke="#fffaf0" stroke-opacity=".9" stroke-width="3.5"><line x1="170" y1="736" x2="170" y2="760"/><line x1="192" y1="703" x2="192" y2="760"/><line x1="214" y1="670" x2="214" y2="760"/><line x1="236" y1="612" x2="236" y2="760"/><line x1="258" y1="487" x2="258" y2="760"/><line x1="280" y1="434" x2="280" y2="760"/><line x1="302" y1="391" x2="302" y2="760"/><line x1="324" y1="387" x2="324" y2="760"/><line x1="346" y1="402" x2="346" y2="760"/><line x1="368" y1="424" x2="368" y2="760"/><line x1="390" y1="519" x2="390" y2="760"/><line x1="412" y1="618" x2="412" y2="760"/><line x1="434" y1="697" x2="434" y2="760"/><line x1="456" y1="700" x2="456" y2="760"/><line x1="478" y1="703" x2="478" y2="760"/><line x1="500" y1="706" x2="500" y2="760"/><line x1="522" y1="678" x2="522" y2="760"/><line x1="544" y1="646" x2="544" y2="760"/><line x1="566" y1="589" x2="566" y2="760"/><line x1="588" y1="559" x2="588" y2="760"/><line x1="610" y1="546" x2="610" y2="760"/><line x1="632" y1="572" x2="632" y2="760"/><line x1="654" y1="621" x2="654" y2="760"/><line x1="676" y1="670" x2="676" y2="760"/><line x1="698" y1="683" x2="698" y2="760"/><line x1="720" y1="696" x2="720" y2="760"/><line x1="742" y1="685" x2="742" y2="760"/><line x1="764" y1="674" x2="764" y2="760"/><line x1="786" y1="663" x2="786" y2="760"/><line x1="808" y1="652" x2="808" y2="760"/></g><g stroke="#fffaf0" stroke-opacity=".7" stroke-width="2"><line x1="170" y1="745" x2="192" y2="748"/><line x1="214" y1="712" x2="236" y2="703"/><line x1="258" y1="621" x2="280" y2="614"/><line x1="302" y1="572" x2="324" y2="590"/><line x1="346" y1="578" x2="368" y2="609"/><line x1="390" y1="637" x2="412" y2="706"/><line x1="434" y1="725" x2="456" y2="747"/><line x1="478" y1="728" x2="500" y2="750"/><line x1="522" y1="716" x2="544" y2="720"/><line x1="566" y1="672" x2="588" y2="676"/><line x1="610" y1="650" x2="632" y2="683"/><line x1="654" y1="687" x2="676" y2="732"/><line x1="698" y1="718" x2="720" y2="745"/><line x1="742" y1="720" x2="764" y2="734"/><line x1="786" y1="708" x2="808" y2="723"/></g><path id="p-track" d="M120 760 L150 760 C230 760 260 380 330 380 C400 380 420 700 500 700 C560 700 560 540 610 540 C665 540 660 690 720 690 C760 690 790 640 830 640 L900 640" fill="none" stroke="#d9482c" stroke-width="9" stroke-linejoin="round"/><path d="M120 760 L150 760 C230 760 260 380 330 380 C400 380 420 700 500 700 C560 700 560 540 610 540 C665 540 660 690 720 690 C760 690 790 640 830 640 L900 640" fill="none" stroke="#7d2413" stroke-width="1.5" stroke-dasharray="2 6" transform="translate(0 6)"/><g><rect x="826" y="646" width="84" height="116" fill="#f6ebd9"/><rect x="818" y="626" width="100" height="12" fill="#e2452b"/><rect x="834" y="660" width="68" height="6" fill="#2f9c9c"/></g><g class="p-train"><g fill="#2f9c9c"><rect x="-34" y="-9" width="20" height="10" rx="2"/><rect x="-11" y="-9" width="20" height="10" rx="2"/><rect x="12" y="-9" width="22" height="10" rx="2" fill="#f2b33d"/></g><animateMotion dur="11s" repeatCount="indefinite" rotate="auto" keyPoints="0;1" keyTimes="0;1" calcMode="linear"><mpath href="#p-track"/></animateMotion></g><g stroke="#5b4c58" stroke-width="10" stroke-linecap="round"><line x1="1040" y1="520" x2="950" y2="762"/><line x1="1040" y1="520" x2="1130" y2="762"/></g><circle cx="1040" cy="520" r="220" fill="url(#p-wheel-halo)"/><g class="p-wheel" style="transform-origin:1040px 520px"><circle cx="1040" cy="520" r="170" fill="none" stroke="#5b4c58" stroke-width="7"/><circle cx="1040" cy="520" r="148" fill="none" stroke="#5b4c58" stroke-opacity=".7" stroke-width="2"/><line x1="1040" y1="520" x2="1210.0" y2="520.0" stroke="#5b4c58" stroke-opacity=".65" stroke-width="2"/><line x1="1040" y1="520" x2="1197.1" y2="585.1" stroke="#5b4c58" stroke-opacity=".65" stroke-width="2"/><line x1="1040" y1="520" x2="1160.2" y2="640.2" stroke="#5b4c58" stroke-opacity=".65" stroke-width="2"/><line x1="1040" y1="520" x2="1105.1" y2="677.1" stroke="#5b4c58" stroke-opacity=".65" stroke-width="2"/><line x1="1040" y1="520" x2="1040.0" y2="690.0" stroke="#5b4c58" stroke-opacity=".65" stroke-width="2"/><line x1="1040" y1="520" x2="974.9" y2="677.1" stroke="#5b4c58" stroke-opacity=".65" stroke-width="2"/><line x1="1040" y1="520" x2="919.8" y2="640.2" stroke="#5b4c58" stroke-opacity=".65" stroke-width="2"/><line x1="1040" y1="520" x2="882.9" y2="585.1" stroke="#5b4c58" stroke-opacity=".65" stroke-width="2"/><line x1="1040" y1="520" x2="870.0" y2="520.0" stroke="#5b4c58" stroke-opacity=".65" stroke-width="2"/><line x1="1040" y1="520" x2="882.9" y2="454.9" stroke="#5b4c58" stroke-opacity=".65" stroke-width="2"/><line x1="1040" y1="520" x2="919.8" y2="399.8" stroke="#5b4c58" stroke-opacity=".65" stroke-width="2"/><line x1="1040" y1="520" x2="974.9" y2="362.9" stroke="#5b4c58" stroke-opacity=".65" stroke-width="2"/><line x1="1040" y1="520" x2="1040.0" y2="350.0" stroke="#5b4c58" stroke-opacity=".65" stroke-width="2"/><line x1="1040" y1="520" x2="1105.1" y2="362.9" stroke="#5b4c58" stroke-opacity=".65" stroke-width="2"/><line x1="1040" y1="520" x2="1160.2" y2="399.8" stroke="#5b4c58" stroke-opacity=".65" stroke-width="2"/><line x1="1040" y1="520" x2="1197.1" y2="454.9" stroke="#5b4c58" stroke-opacity=".65" stroke-width="2"/><rect x="1201.0" y="513.0" width="18" height="15" rx="3" fill="#f2b33d"/><rect x="1178.2" y="598.0" width="18" height="15" rx="3" fill="#e2452b"/><rect x="1116.0" y="660.2" width="18" height="15" rx="3" fill="#f2b33d"/><rect x="1031.0" y="683.0" width="18" height="15" rx="3" fill="#e2452b"/><rect x="946.0" y="660.2" width="18" height="15" rx="3" fill="#f2b33d"/><rect x="883.8" y="598.0" width="18" height="15" rx="3" fill="#e2452b"/><rect x="861.0" y="513.0" width="18" height="15" rx="3" fill="#f2b33d"/><rect x="883.8" y="428.0" width="18" height="15" rx="3" fill="#e2452b"/><rect x="946.0" y="365.8" width="18" height="15" rx="3" fill="#f2b33d"/><rect x="1031.0" y="343.0" width="18" height="15" rx="3" fill="#e2452b"/><rect x="1116.0" y="365.8" width="18" height="15" rx="3" fill="#f2b33d"/><rect x="1178.2" y="428.0" width="18" height="15" rx="3" fill="#e2452b"/><g class="p-wheel-bulbs"><circle cx="1208.0" cy="520.0" r="4.2" fill="#ffe594"/><circle cx="1195.2" cy="584.3" r="4.2" fill="#f3e9d2"/><circle cx="1158.8" cy="638.8" r="4.2" fill="#ffe594"/><circle cx="1104.3" cy="675.2" r="4.2" fill="#f3e9d2"/><circle cx="1040.0" cy="688.0" r="4.2" fill="#ffe594"/><circle cx="975.7" cy="675.2" r="4.2" fill="#f3e9d2"/><circle cx="921.2" cy="638.8" r="4.2" fill="#ffe594"/><circle cx="884.8" cy="584.3" r="4.2" fill="#f3e9d2"/><circle cx="872.0" cy="520.0" r="4.2" fill="#ffe594"/><circle cx="884.8" cy="455.7" r="4.2" fill="#f3e9d2"/><circle cx="921.2" cy="401.2" r="4.2" fill="#ffe594"/><circle cx="975.7" cy="364.8" r="4.2" fill="#f3e9d2"/><circle cx="1040.0" cy="352.0" r="4.2" fill="#ffe594"/><circle cx="1104.3" cy="364.8" r="4.2" fill="#f3e9d2"/><circle cx="1158.8" cy="401.2" r="4.2" fill="#ffe594"/><circle cx="1195.2" cy="455.7" r="4.2" fill="#f3e9d2"/></g><g><rect x="1205.0" y="517.0" width="10" height="5" rx="1" fill="#fff4c4" opacity=".9"/><rect x="1182.2" y="602.0" width="10" height="5" rx="1" fill="#fff4c4" opacity=".9"/><rect x="1120.0" y="664.2" width="10" height="5" rx="1" fill="#fff4c4" opacity=".9"/><rect x="1035.0" y="687.0" width="10" height="5" rx="1" fill="#fff4c4" opacity=".9"/><rect x="950.0" y="664.2" width="10" height="5" rx="1" fill="#fff4c4" opacity=".9"/><rect x="887.8" y="602.0" width="10" height="5" rx="1" fill="#fff4c4" opacity=".9"/><rect x="865.0" y="517.0" width="10" height="5" rx="1" fill="#fff4c4" opacity=".9"/><rect x="887.8" y="432.0" width="10" height="5" rx="1" fill="#fff4c4" opacity=".9"/><rect x="950.0" y="369.8" width="10" height="5" rx="1" fill="#fff4c4" opacity=".9"/><rect x="1035.0" y="347.0" width="10" height="5" rx="1" fill="#fff4c4" opacity=".9"/><rect x="1120.0" y="369.8" width="10" height="5" rx="1" fill="#fff4c4" opacity=".9"/><rect x="1182.2" y="432.0" width="10" height="5" rx="1" fill="#fff4c4" opacity=".9"/></g><circle cx="1040" cy="520" r="22" fill="#f2b33d" opacity=".28"/><circle cx="1040" cy="520" r="13" fill="#e2452b" stroke="#f3e9d2" stroke-width="4"/></g><g><rect x="1330" y="330" width="16" height="432" fill="#fffaf0"/><rect x="1322" y="318" width="32" height="16" fill="#e2452b"/><rect class="p-drop" x="1316" y="380" width="44" height="22" rx="3" fill="#f2b33d"/></g><rect y="756" width="1600" height="144" fill="#2f9c9c"/><rect y="756" width="1600" height="26" fill="#e9cf96"/><rect y="782" width="1600" height="5" fill="#bfe8df"/><g class="p-shimmer" style="transform-origin:800px 830px"><ellipse cx="800" cy="832" rx="220" ry="7" fill="#d8f3ea" opacity=".6"/><ellipse cx="1040" cy="824" rx="150" ry="5" fill="#d8f3ea" opacity=".5"/><ellipse cx="800" cy="856" rx="140" ry="4" fill="#d8f3ea" opacity=".45"/><ellipse cx="1040" cy="848" rx="95" ry="3.5" fill="#d8f3ea" opacity=".4"/></g><g fill="#5c9a42"><circle cx="-10" cy="763" r="16"/><circle cx="17" cy="761" r="25"/><circle cx="55" cy="766" r="26"/><circle cx="89" cy="767" r="28"/><circle cx="128" cy="766" r="26"/><circle cx="170" cy="762" r="28"/><circle cx="211" cy="761" r="22"/><circle cx="243" cy="763" r="28"/><circle cx="281" cy="768" r="20"/><circle cx="316" cy="763" r="26"/><circle cx="357" cy="768" r="27"/><circle cx="392" cy="764" r="25"/><circle cx="432" cy="765" r="22"/><circle cx="466" cy="762" r="22"/><circle cx="503" cy="765" r="28"/><circle cx="549" cy="764" r="23"/><circle cx="589" cy="763" r="16"/><circle cx="615" cy="762" r="20"/><circle cx="643" cy="768" r="25"/><circle cx="678" cy="766" r="29"/><circle cx="725" cy="766" r="30"/><circle cx="765" cy="760" r="29"/><circle cx="810" cy="761" r="28"/><circle cx="849" cy="767" r="24"/><circle cx="887" cy="761" r="24"/><circle cx="929" cy="765" r="22"/><circle cx="969" cy="765" r="28"/><circle cx="1007" cy="768" r="25"/><circle cx="1048" cy="761" r="22"/><circle cx="1087" cy="764" r="19"/><circle cx="1121" cy="768" r="28"/><circle cx="1167" cy="761" r="22"/><circle cx="1203" cy="760" r="17"/><circle cx="1238" cy="767" r="21"/><circle cx="1268" cy="760" r="22"/><circle cx="1300" cy="760" r="30"/><circle cx="1341" cy="760" r="23"/><circle cx="1379" cy="765" r="19"/><circle cx="1407" cy="767" r="19"/><circle cx="1434" cy="764" r="28"/><circle cx="1473" cy="763" r="25"/><circle cx="1510" cy="760" r="28"/><circle cx="1546" cy="768" r="19"/><circle cx="1578" cy="767" r="21"/><circle cx="1610" cy="761" r="26"/></g><rect class="p-night" width="1600" height="900" fill="#2b2145"/><g class="p-win1" fill="#f2b33d"><rect x="36" y="629" width="5" height="7"/><rect x="8" y="683" width="5" height="7"/><rect x="84" y="693" width="5" height="7"/><rect x="154" y="647" width="5" height="7"/><rect x="154" y="683" width="5" height="7"/><rect x="199" y="678" width="5" height="7"/><rect x="288" y="739" width="5" height="7"/><rect x="330" y="562" width="5" height="7"/><rect x="316" y="670" width="5" height="7"/><rect x="344" y="688" width="5" height="7"/><rect x="330" y="706" width="5" height="7"/><rect x="316" y="742" width="5" height="7"/><rect x="393" y="632" width="5" height="7"/><rect x="407" y="632" width="5" height="7"/><rect x="379" y="668" width="5" height="7"/><rect x="379" y="740" width="5" height="7"/><rect x="474" y="623" width="5" height="7"/><rect x="460" y="659" width="5" height="7"/><rect x="460" y="677" width="5" height="7"/><rect x="474" y="677" width="5" height="7"/><rect x="488" y="677" width="5" height="7"/><rect x="596" y="661" width="5" height="7"/><rect x="630" y="735" width="5" height="7"/><rect x="695" y="692" width="5" height="7"/><rect x="709" y="710" width="5" height="7"/><rect x="754" y="731" width="5" height="7"/><rect x="851" y="737" width="5" height="7"/><rect x="881" y="696" width="5" height="7"/><rect x="983" y="562" width="5" height="7"/><rect x="969" y="670" width="5" height="7"/><rect x="1026" y="689" width="5" height="7"/><rect x="1040" y="689" width="5" height="7"/><rect x="1054" y="689" width="5" height="7"/><rect x="1054" y="725" width="5" height="7"/><rect x="1106" y="577" width="5" height="7"/><rect x="1106" y="595" width="5" height="7"/><rect x="1120" y="613" width="5" height="7"/><rect x="1106" y="667" width="5" height="7"/><rect x="1148" y="667" width="5" height="7"/><rect x="1092" y="703" width="5" height="7"/><rect x="1106" y="739" width="5" height="7"/><rect x="1214" y="600" width="5" height="7"/><rect x="1186" y="708" width="5" height="7"/><rect x="1172" y="726" width="5" height="7"/><rect x="1186" y="726" width="5" height="7"/><rect x="1234" y="651" width="5" height="7"/><rect x="1248" y="723" width="5" height="7"/><rect x="1321" y="687" width="5" height="7"/><rect x="1307" y="705" width="5" height="7"/><rect x="1353" y="703" width="5" height="7"/><rect x="1426" y="707" width="5" height="7"/><rect x="1468" y="707" width="5" height="7"/><rect x="1454" y="743" width="5" height="7"/><rect x="1547" y="695" width="5" height="7"/><rect x="1547" y="713" width="5" height="7"/><rect x="1561" y="713" width="5" height="7"/><rect x="1645" y="714" width="5" height="7"/><rect x="1645" y="732" width="5" height="7"/></g><g class="p-win2" fill="#f2b33d"><rect x="112" y="639" width="5" height="7"/><rect x="70" y="675" width="5" height="7"/><rect x="112" y="675" width="5" height="7"/><rect x="112" y="711" width="5" height="7"/><rect x="84" y="729" width="5" height="7"/><rect x="182" y="611" width="5" height="7"/><rect x="154" y="629" width="5" height="7"/><rect x="168" y="629" width="5" height="7"/><rect x="140" y="683" width="5" height="7"/><rect x="140" y="737" width="5" height="7"/><rect x="154" y="737" width="5" height="7"/><rect x="199" y="588" width="5" height="7"/><rect x="213" y="606" width="5" height="7"/><rect x="213" y="732" width="5" height="7"/><rect x="274" y="631" width="5" height="7"/><rect x="288" y="685" width="5" height="7"/><rect x="274" y="721" width="5" height="7"/><rect x="344" y="580" width="5" height="7"/><rect x="344" y="616" width="5" height="7"/><rect x="330" y="688" width="5" height="7"/><rect x="330" y="724" width="5" height="7"/><rect x="407" y="596" width="5" height="7"/><rect x="379" y="614" width="5" height="7"/><rect x="393" y="614" width="5" height="7"/><rect x="393" y="650" width="5" height="7"/><rect x="435" y="650" width="5" height="7"/><rect x="460" y="677" width="5" height="7"/><rect x="488" y="677" width="5" height="7"/><rect x="460" y="695" width="5" height="7"/><rect x="516" y="695" width="5" height="7"/><rect x="516" y="713" width="5" height="7"/><rect x="644" y="735" width="5" height="7"/><rect x="681" y="728" width="5" height="7"/><rect x="695" y="728" width="5" height="7"/><rect x="768" y="713" width="5" height="7"/><rect x="837" y="719" width="5" height="7"/><rect x="955" y="562" width="5" height="7"/><rect x="955" y="634" width="5" height="7"/><rect x="1068" y="707" width="5" height="7"/><rect x="1068" y="725" width="5" height="7"/><rect x="1120" y="577" width="5" height="7"/><rect x="1148" y="631" width="5" height="7"/><rect x="1134" y="685" width="5" height="7"/><rect x="1106" y="721" width="5" height="7"/><rect x="1200" y="600" width="5" height="7"/><rect x="1186" y="618" width="5" height="7"/><rect x="1214" y="654" width="5" height="7"/><rect x="1234" y="615" width="5" height="7"/><rect x="1234" y="687" width="5" height="7"/><rect x="1234" y="705" width="5" height="7"/><rect x="1307" y="687" width="5" height="7"/><rect x="1380" y="692" width="5" height="7"/><rect x="1440" y="743" width="5" height="7"/><rect x="1512" y="647" width="5" height="7"/><rect x="1547" y="677" width="5" height="7"/><rect x="1533" y="695" width="5" height="7"/><rect x="1547" y="695" width="5" height="7"/><rect x="1561" y="695" width="5" height="7"/><rect x="1533" y="731" width="5" height="7"/><rect x="1603" y="696" width="5" height="7"/></g><g class="p-bulbs"><circle cx="0" cy="770" r="4" fill="#f3e9d2"/><circle cx="40" cy="776" r="4" fill="#f2b33d"/><circle cx="80" cy="782" r="4" fill="#f3e9d2"/><circle cx="120" cy="787" r="4" fill="#f2b33d"/><circle cx="160" cy="793" r="4" fill="#f3e9d2"/><circle cx="200" cy="797" r="4" fill="#f2b33d"/><circle cx="240" cy="801" r="4" fill="#f3e9d2"/><circle cx="280" cy="805" r="4" fill="#f2b33d"/><circle cx="320" cy="808" r="4" fill="#f3e9d2"/><circle cx="360" cy="811" r="4" fill="#f2b33d"/><circle cx="400" cy="812" r="4" fill="#f3e9d2"/><circle cx="440" cy="814" r="4" fill="#f2b33d"/><circle cx="480" cy="814" r="4" fill="#f3e9d2"/><circle cx="520" cy="814" r="4" fill="#f2b33d"/><circle cx="560" cy="813" r="4" fill="#f3e9d2"/><circle cx="600" cy="812" r="4" fill="#f2b33d"/><circle cx="640" cy="811" r="4" fill="#f3e9d2"/><circle cx="680" cy="808" r="4" fill="#f2b33d"/><circle cx="720" cy="806" r="4" fill="#f3e9d2"/><circle cx="760" cy="803" r="4" fill="#f2b33d"/><circle cx="800" cy="800" r="4" fill="#f3e9d2"/><circle cx="840" cy="797" r="4" fill="#f2b33d"/><circle cx="880" cy="794" r="4" fill="#f3e9d2"/><circle cx="920" cy="790" r="4" fill="#f2b33d"/><circle cx="960" cy="787" r="4" fill="#f3e9d2"/><circle cx="1000" cy="784" r="4" fill="#f2b33d"/><circle cx="1040" cy="781" r="4" fill="#f3e9d2"/><circle cx="1080" cy="779" r="4" fill="#f2b33d"/><circle cx="1120" cy="776" r="4" fill="#f3e9d2"/><circle cx="1160" cy="774" r="4" fill="#f2b33d"/><circle cx="1200" cy="772" r="4" fill="#f3e9d2"/><circle cx="1240" cy="771" r="4" fill="#f2b33d"/><circle cx="1280" cy="770" r="4" fill="#f3e9d2"/><circle cx="1320" cy="770" r="4" fill="#f2b33d"/><circle cx="1360" cy="769" r="4" fill="#f3e9d2"/><circle cx="1400" cy="769" r="4" fill="#f2b33d"/><circle cx="1440" cy="769" r="4" fill="#f3e9d2"/><circle cx="1480" cy="769" r="4" fill="#f2b33d"/><circle cx="1520" cy="770" r="4" fill="#f3e9d2"/><circle cx="1560" cy="770" r="4" fill="#f2b33d"/><circle cx="1600" cy="770" r="4" fill="#f3e9d2"/></g></svg>
     <script>if(matchMedia("(prefers-reduced-motion: reduce)").matches){var p=document.getElementById("poster");p&&p.pauseAnimations&&p.pauseAnimations()}</script>
     <canvas id="view"></canvas>
     <div id="view-vignette" aria-hidden="true"></div>
@@ -111,103 +113,37 @@
       <button id="zoom-out" type="button" title="Wegzoomen" aria-label="Wegzoomen">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg>
       </button>
+      <button id="toggle-pan" type="button" aria-pressed="false" title="Verschieben" aria-label="Verschieben">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 11.2V7.4a1.4 1.4 0 0 1 2.8 0V11"/><path d="M10.8 10.6V6.6a1.4 1.4 0 0 1 2.8 0V11"/><path d="M13.6 11V8.3a1.4 1.4 0 0 1 2.8 0V13.2c0 3.2-1.9 5.6-5.2 5.6S6 16.4 6 13.2v-2.4a1.4 1.4 0 0 1 2.8 0V11.2"/></svg>
+      </button>
+      <button id="toggle-orbit" type="button" aria-pressed="false" title="Drehen" aria-label="Drehen">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5a7 7 0 1 1-6.3 4"/><path d="M5.5 5.5v3.8h3.8"/></svg>
+      </button>
     </div>
     <header id="topbar">
-      <div class="brand">
-        <strong>Cityline</strong>
-        <div class="brand-meta">
-          <span id="mode">Singleplayer</span>
-          <span id="rank">Außenposten</span>
-          <span id="players"></span>
-        </div>
+      <div class="marken">
+        <button id="mark-funds" class="marke" type="button" data-werte="funds" aria-controls="city-stats" aria-expanded="false" aria-label="Kasse">
+          <span class="muenze"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.5 6.5A7 7 0 1 0 17.5 17.5"/><path d="M4 10.4h9M4 13.6h8"/></svg></span>
+          <b id="funds">0 €</b>
+        </button>
+        <button id="mark-pop" class="marke" type="button" data-werte="pop" aria-controls="city-stats" aria-expanded="false" aria-label="Einwohner">
+          <span class="muenze rot"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.4"/><path d="M3 20c0-4 2.6-6.4 6-6.4s6 2.4 6 6.4"/><path d="M16 5.2a3.2 3.2 0 0 1 0 5.8M18 14c2 1 3 3 3 6"/></svg></span>
+          <b id="pop">0</b>
+        </button>
       </div>
-      <div class="stats" id="city-stats">
-        <div class="stat climate-stat" data-stat="time" tabindex="0" role="button" aria-describedby="stat-tip">
-          <i id="weather" class="stat-glyph" data-weather="clear" aria-hidden="true">
+      <div id="flaggen" aria-live="polite"></div>
+      <div class="top-right">
+        <button id="dial" type="button" data-werte="time" aria-controls="city-stats" aria-expanded="false" aria-label="Uhrzeit">
+          <svg class="dial-face" viewBox="0 0 80 80" aria-hidden="true"><circle class="dial-plate" cx="40" cy="40" r="37"/><g class="dial-ticks"><path d="M40 9v7" transform="rotate(0 40 40)"/><path d="M40 9v4" transform="rotate(30 40 40)"/><path d="M40 9v4" transform="rotate(60 40 40)"/><path d="M40 9v7" transform="rotate(90 40 40)"/><path d="M40 9v4" transform="rotate(120 40 40)"/><path d="M40 9v4" transform="rotate(150 40 40)"/><path d="M40 9v7" transform="rotate(180 40 40)"/><path d="M40 9v4" transform="rotate(210 40 40)"/><path d="M40 9v4" transform="rotate(240 40 40)"/><path d="M40 9v7" transform="rotate(270 40 40)"/><path d="M40 9v4" transform="rotate(300 40 40)"/><path d="M40 9v4" transform="rotate(330 40 40)"/></g><path id="dial-hour" class="dial-hour" d="M40 42V23"/><path id="dial-min" class="dial-min" d="M40 42V14"/><circle class="dial-pin" cx="40" cy="40" r="5"/></svg>
+          <i id="weather" data-weather="clear" aria-hidden="true">
             <svg class="weather-icon weather-clear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/></svg>
             <svg class="weather-icon weather-cloud" viewBox="0 0 24 24"><path d="M7 17h10a4 4 0 0 0 .4-8 5.5 5.5 0 0 0-10.5 1.6A3.5 3.5 0 0 0 7 17Z"/></svg>
             <svg class="weather-icon weather-rain" viewBox="0 0 24 24"><path d="M7 15h10a4 4 0 0 0 .4-8 5.5 5.5 0 0 0-10.5 1.6A3.5 3.5 0 0 0 7 15Z"/><path d="M9 17v3M12 16.5v3M15 17v3"/></svg>
           </i>
-          <span class="stat-copy">
-            <em>Zeit</em>
-            <b id="clock">12:00</b>
-            <span class="stat-meta">
-              <span id="weather-label">Klar</span>
-              <span id="vibe-label">Tagesverkehr</span>
-            </span>
-          </span>
-        </div>
-        <div class="stat" data-stat="funds" tabindex="0" role="button" aria-describedby="stat-tip">
-          <svg class="stat-glyph" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 7.5v9M9.6 9.4c.7-1 2.6-1.2 3.4 0 .7 1-.3 1.7-1.7 2.1-1.6.5-2.6 1.2-1.8 2.4.7 1.1 2.7 1 3.6-.2"/></svg>
-          <span class="stat-copy">
-            <em>Kasse</em>
-            <b id="funds">0</b>
-            <i id="cashflow" class="stat-meta">0</i>
-          </span>
-        </div>
-        <div class="stat" data-stat="pop" tabindex="0" role="button" aria-describedby="stat-tip">
-          <svg class="stat-glyph" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="2.4"/><circle cx="16" cy="9" r="2"/><path d="M4 19c.8-2.6 2.4-4 5-4s4.2 1.4 5 4"/><path d="M13 19c.6-2 1.8-3.2 3.8-3.2 1.6 0 2.8.8 3.4 2.2"/></svg>
-          <span class="stat-copy">
-            <em>Einwohner</em>
-            <b id="pop">0</b>
-          </span>
-        </div>
-        <div class="stat" data-stat="jobs" tabindex="0" role="button" aria-describedby="stat-tip">
-          <svg class="stat-glyph" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="8" width="16" height="11" rx="2"/><path d="M9 8V6.5A2.5 2.5 0 0 1 11.5 4h1A2.5 2.5 0 0 1 15 6.5V8"/><path d="M4 13h16"/></svg>
-          <span class="stat-copy">
-            <em>Jobs</em>
-            <b id="jobs">0</b>
-          </span>
-        </div>
-        <div class="stat" data-stat="power" tabindex="0" role="button" aria-describedby="stat-tip">
-          <svg class="stat-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3 7 13h6l-2 8 8-12h-6Z"/></svg>
-          <span class="stat-copy">
-            <em>Strom</em>
-            <b id="power">0/0</b>
-          </span>
-        </div>
-        <div class="stat" data-stat="water" tabindex="0" role="button" aria-describedby="stat-tip">
-          <svg class="stat-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3s6 7 6 11a6 6 0 0 1-12 0c0-4 6-11 6-11Z"/></svg>
-          <span class="stat-copy">
-            <em>Wasser</em>
-            <b id="water">0/0</b>
-          </span>
-        </div>
-        <div class="stat" data-stat="food" tabindex="0" role="button" aria-describedby="stat-tip">
-          <svg class="stat-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19c8-2 12-8 14-14-8 2-12 8-14 14Z"/><path d="M5 19c3-3 6-6 8-10"/></svg>
-          <span class="stat-copy">
-            <em>Nahrung</em>
-            <b id="food">0</b>
-            <i id="food-stock" class="stat-meta">Bedarf 0 · Erzeugung 0</i>
-          </span>
-        </div>
-        <div class="stat" data-stat="wood" tabindex="0" role="button" aria-describedby="stat-tip">
-          <svg class="stat-glyph" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="8" width="18" height="8" rx="3"/><circle cx="7" cy="12" r="2"/><path d="M11 10h7M11 14h5"/></svg>
-          <span class="stat-copy">
-            <em>Holz</em>
-            <b id="wood">50</b>
-            <i id="wood-stock" class="stat-meta">Abbau 0</i>
-          </span>
-        </div>
-        <div class="stat" data-stat="steel" tabindex="0" role="button" aria-describedby="stat-tip">
-          <svg class="stat-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17h16v3H4z"/><path d="M7 7h10l2 6H5l2-6Z"/><path d="M9 4h6v3H9z"/></svg>
-          <span class="stat-copy">
-            <em>Stahl</em>
-            <b id="steel">0</b>
-            <i id="steel-stock" class="stat-meta">Erz 0 · Abbau 0</i>
-          </span>
-        </div>
-        <div class="stat" data-stat="traffic" tabindex="0" role="button" aria-describedby="stat-tip">
-          <svg class="stat-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13h14l-1.6-5.2A2 2 0 0 0 15.5 6h-7a2 2 0 0 0-1.9 1.8L5 13Z"/><path d="M5 13v3.5h2.4M16.6 16.5H19V13"/><circle cx="8.2" cy="17.2" r="1.5"/><circle cx="15.8" cy="17.2" r="1.5"/></svg>
-          <span class="stat-copy">
-            <em>Verkehr</em>
-            <b id="traffic">0</b>
-          </span>
-        </div>
-      </div>
-      <div id="stat-tip" class="stat-tip" hidden role="tooltip">
-        <strong id="stat-tip-title"></strong>
-        <p id="stat-tip-text"></p>
+        </button>
+        <button id="top-menu" type="button" aria-controls="top-actions" aria-expanded="false" aria-label="Menü" title="Menü">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h14"/></svg>
+        </button>
       </div>
       <div id="quest" data-state="idle" data-collapsed="off">
         <button id="open-brief" class="quest-main" type="button" aria-controls="brief" aria-expanded="false" title="Auftrag anzeigen">
@@ -237,15 +173,15 @@
           <button id="quest-hint-ok" type="button">Verstanden</button>
         </div>
       </div>
-      <div class="top-actions">
+      <div class="top-actions" id="top-actions" role="group" aria-label="Menü">
         <button id="open-city" class="hud-btn" type="button" aria-pressed="false" aria-label="Stadt-Übersicht" title="Stadt: Rang, Erfolge, Tagesaufgabe, Bürger-Feed">
           <svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10v4a5 5 0 0 1-10 0V4Z"/><path d="M7 6H4.5a2.5 2.5 0 0 0 2.6 3.6M17 6h2.5a2.5 2.5 0 0 1-2.6 3.6M12 13v4M8.5 20h7M9.5 17h5"/></svg>
-          <span class="hud-text">Stadt</span>
+          <span class="hud-text">Stadt-Übersicht</span>
           <span id="life-dot" hidden></span>
         </button>
-        <button id="toggle-demand" class="hud-btn compact-only" type="button" aria-expanded="false" aria-label="Einstellungen" title="Einstellungen">
+        <button id="toggle-demand" class="hud-btn" type="button" aria-expanded="false" aria-label="Einstellungen" title="Einstellungen">
           <svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.1"/><path d="M10.4 3.2h3.2l.5 2.5 1.7.7 2.1-1.4 2.3 2.3-1.4 2.1.7 1.7 2.5.5v3.2l-2.5.5-.7 1.7 1.4 2.1-2.3 2.3-2.1-1.4-1.7.7-.5 2.5h-3.2l-.5-2.5-1.7-.7-2.1 1.4-2.3-2.3 1.4-2.1-.7-1.7-2.5-.5v-3.2l2.5-.5.7-1.7-1.4-2.1 2.3-2.3 2.1 1.4 1.7-.7Z" transform="translate(12 12) scale(.88) translate(-12 -13.2)"/></svg>
-          <span class="hud-text">Einstell.</span>
+          <span class="hud-text">Einstellungen</span>
         </button>
         <button id="open-players" class="hud-btn" type="button" aria-label="Spieler" title="Spieler">
           <svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="2.4"/><circle cx="16" cy="9" r="2"/><path d="M4 19c.8-2.6 2.4-4 5-4s4.2 1.4 5 4"/><path d="M13 19c.6-2 1.8-3.2 3.8-3.2 1.6 0 2.8.8 3.4 2.2"/></svg>
@@ -261,11 +197,97 @@
           <span class="hud-text">Trennen</span>
         </button>
       </div>
+      <section class="stats" id="city-stats" aria-label="Werte der Stadt" hidden>
+        <header class="werte-head">
+          <div class="brand-meta">
+            <strong id="mode">Singleplayer</strong>
+            <span id="rank">Außenposten</span>
+            <span id="players"></span>
+          </div>
+          <div class="werte-zeit"><b id="clock">12:00</b><span id="weather-label">Klar</span><span id="vibe-label">Tagesverkehr</span></div>
+          <button id="werte-close" type="button" aria-label="Schließen">×</button>
+        </header>
+        <div class="stat" data-stat="funds" tabindex="0" role="button" aria-expanded="false">
+          <svg class="stat-glyph" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 7.5v9M9.6 9.4c.7-1 2.6-1.2 3.4 0 .7 1-.3 1.7-1.7 2.1-1.6.5-2.6 1.2-1.8 2.4.7 1.1 2.7 1 3.6-.2"/></svg>
+          <span class="stat-copy">
+            <em>Kasse</em>
+            <b id="funds-full">0 €</b>
+            <i id="cashflow" class="stat-meta">0</i>
+          </span>
+        </div>
+        <div class="stat" data-stat="pop" tabindex="0" role="button" aria-expanded="false">
+          <svg class="stat-glyph" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="2.4"/><circle cx="16" cy="9" r="2"/><path d="M4 19c.8-2.6 2.4-4 5-4s4.2 1.4 5 4"/><path d="M13 19c.6-2 1.8-3.2 3.8-3.2 1.6 0 2.8.8 3.4 2.2"/></svg>
+          <span class="stat-copy">
+            <em>Einwohner</em>
+            <b id="pop-full">0</b>
+          </span>
+        </div>
+        <div class="stat" data-stat="jobs" tabindex="0" role="button" aria-expanded="false">
+          <svg class="stat-glyph" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="8" width="16" height="11" rx="2"/><path d="M9 8V6.5A2.5 2.5 0 0 1 11.5 4h1A2.5 2.5 0 0 1 15 6.5V8"/><path d="M4 13h16"/></svg>
+          <span class="stat-copy">
+            <em>Jobs</em>
+            <b id="jobs">0</b>
+          </span>
+        </div>
+        <div class="stat" data-stat="power" tabindex="0" role="button" aria-expanded="false">
+          <svg class="stat-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3 7 13h6l-2 8 8-12h-6Z"/></svg>
+          <span class="stat-copy">
+            <em>Strom</em>
+            <b id="power">0/0</b>
+            <span class="stat-bar"><i id="power-bar"></i></span>
+          </span>
+        </div>
+        <div class="stat" data-stat="water" tabindex="0" role="button" aria-expanded="false">
+          <svg class="stat-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3s6 7 6 11a6 6 0 0 1-12 0c0-4 6-11 6-11Z"/></svg>
+          <span class="stat-copy">
+            <em>Wasser</em>
+            <b id="water">0/0</b>
+            <span class="stat-bar"><i id="water-bar"></i></span>
+          </span>
+        </div>
+        <div class="stat" data-stat="food" tabindex="0" role="button" aria-expanded="false">
+          <svg class="stat-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19c8-2 12-8 14-14-8 2-12 8-14 14Z"/><path d="M5 19c3-3 6-6 8-10"/></svg>
+          <span class="stat-copy">
+            <em>Nahrung</em>
+            <b id="food">0</b>
+            <i id="food-stock" class="stat-meta">Bedarf 0 · Erzeugung 0</i>
+          </span>
+        </div>
+        <div class="stat" data-stat="wood" tabindex="0" role="button" aria-expanded="false">
+          <svg class="stat-glyph" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="8" width="18" height="8" rx="3"/><circle cx="7" cy="12" r="2"/><path d="M11 10h7M11 14h5"/></svg>
+          <span class="stat-copy">
+            <em>Holz</em>
+            <b id="wood">50</b>
+            <i id="wood-stock" class="stat-meta">Abbau 0</i>
+          </span>
+        </div>
+        <div class="stat" data-stat="steel" tabindex="0" role="button" aria-expanded="false">
+          <svg class="stat-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17h16v3H4z"/><path d="M7 7h10l2 6H5l2-6Z"/><path d="M9 4h6v3H9z"/></svg>
+          <span class="stat-copy">
+            <em>Stahl</em>
+            <b id="steel">0</b>
+            <i id="steel-stock" class="stat-meta">Erz 0 · Abbau 0</i>
+          </span>
+        </div>
+        <div class="stat" data-stat="traffic" tabindex="0" role="button" aria-expanded="false">
+          <svg class="stat-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13h14l-1.6-5.2A2 2 0 0 0 15.5 6h-7a2 2 0 0 0-1.9 1.8L5 13Z"/><path d="M5 13v3.5h2.4M16.6 16.5H19V13"/><circle cx="8.2" cy="17.2" r="1.5"/><circle cx="15.8" cy="17.2" r="1.5"/></svg>
+          <span class="stat-copy">
+            <em>Verkehr</em>
+            <b id="traffic">0</b>
+          </span>
+        </div>
+        <div class="werte-nachfrage">
+          <strong>Nachfrage</strong>
+          <div class="nachfrage"><span>Wohnen</span><b id="dem-r">0</b><span class="stat-bar"><i id="bar-r"></i></span></div>
+          <div class="nachfrage"><span>Gewerbe</span><b id="dem-c">0</b><span class="stat-bar"><i id="bar-c"></i></span></div>
+          <div class="nachfrage"><span>Industrie</span><b id="dem-i">0</b><span class="stat-bar"><i id="bar-i"></i></span></div>
+      <p id="dem-note">Ab 25 Nachfrage gibt es beim Bauen bis zu 40 % zurück. Nahrung kommt vom Bauernhof mit Arbeitern. Neue Städte brauchen kaum welche; ein Hof mit ein oder zwei Leuten reicht am Anfang.</p>
+        </div>
+      </section>
     </header>
     <aside id="overlay-legend" hidden aria-label="Overlay-Legende"></aside>
     <div id="dock">
-      <div class="dock-controls">
-        <div class="dock-bar">
+      <div class="dock-bar" role="group" aria-label="Wege">
           <button id="open-lobby" class="hud-btn" type="button" aria-label="Städte">
             <svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10l6-5 6 5v10"/><path d="M10 20v-6h4v6"/><path d="M20 20V11"/></svg>
             <span class="hud-text">Städte</span>
@@ -278,13 +300,11 @@
             <svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="4.6" r="2"/><path d="M12 7.6v6M12 9.4l-3.6 2.4M12 9.4l3.4 2.2M12 13.6l-3 6.4M12 13.6l3 6.4"/></svg>
             <span class="hud-text">Zu Fuß</span>
           </button>
-        </div>
-        <div class="dock-look" aria-label="Karte">
-          <button id="tool-inspect-hud" class="hud-btn compact-only" type="button" data-tool="inspect" aria-pressed="true" aria-label="Lupe" title="Lupe">
-            <svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15.5 15.5 4 4"/></svg>
-            <span class="hud-text">Lupe</span>
+          <button id="tool-karte" class="hud-btn nur-beim-bauen" type="button" aria-label="Karten zeigen" title="Karten zeigen">
+            <img src="/karten/cottage.webp" alt="" width="34" height="34">
+            <span class="hud-text">Karten</span>
           </button>
-          <button id="toggle-pan-hud" class="hud-btn compact-only" type="button" aria-pressed="false" aria-label="Verschieben" title="Verschieben">
+          <button id="toggle-pan-hud" class="hud-btn nur-beim-bauen" type="button" aria-pressed="false" aria-label="Verschieben" title="Verschieben">
             <svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 11.2V7.4a1.4 1.4 0 0 1 2.8 0V11"/><path d="M10.8 10.6V6.6a1.4 1.4 0 0 1 2.8 0V11"/><path d="M13.6 11V8.3a1.4 1.4 0 0 1 2.8 0V13.2c0 3.2-1.9 5.6-5.2 5.6S6 16.4 6 13.2v-2.4a1.4 1.4 0 0 1 2.8 0V11.2"/></svg>
             <span class="hud-text">Schieben</span>
           </button>
@@ -335,55 +355,34 @@
               <span class="hud-text" id="overlay-hud-label">Zonen</span>
             </button>
           </div>
-        </div>
-        <button id="toggle-rail" class="menu-toggle" type="button" aria-expanded="true" aria-pressed="true" aria-controls="rail" title="Baumenü">
-          <span class="chevron" aria-hidden="true"></span>
-          <svg class="hud-icon hammer-icon" viewBox="0 0 24 24" aria-hidden="true">
+      </div>
+      <aside id="rail" aria-label="Baumenü">
+        <div id="build-tabs" class="build-tabs"></div>
+        <div id="build-grids" class="build-grids"></div>
+      </aside>
+      <div class="dock-controls">
+        <button type="button" data-tool="bulldoze" class="hud-btn" title="Abriss">
+          <svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13v-3h3l2-3h7v6"/><rect x="8" y="13" width="11" height="4" rx="1"/><path d="M3 10v5h5"/><circle cx="10" cy="19" r="2"/><circle cx="17" cy="19" r="2"/></svg>
+          <span class="hud-text">Abriss</span>
+        </button>
+        <button id="toggle-rail" class="hud-btn" type="button" aria-expanded="true" aria-pressed="true" aria-controls="rail" title="Baumenü">
+          <svg class="hud-icon ic-bauen" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M14.2 2.8 21.2 9.8"/>
             <path d="M13.2 4.6 19.4 10.8"/>
             <path d="M12.4 3.6c1.1-1.1 2.9-1.1 4 0l4 4c1.1 1.1 1.1 2.9 0 4l-1.3 1.3-8-8Z"/>
             <path d="M12.8 11.2 5.2 21"/>
             <path d="M4.2 20.2h3.6"/>
           </svg>
-          <span id="toggle-label">Menü zuklappen</span>
+          <svg class="hud-icon ic-zu" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg>
+          <svg class="hud-icon ic-fertig" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>
+          <span id="toggle-label" class="hud-text">Zuklappen</span>
         </button>
       </div>
-      <aside id="rail" aria-label="Baumenü">
-        <div class="build-palette">
-          <div id="build-grids" class="build-grids"></div>
-          <div id="build-detail" class="build-detail" aria-live="polite"></div>
-        </div>
-        <div class="build-bar">
-          <div class="rail-quick" aria-label="Schnellwerkzeuge">
-            <button type="button" data-tool="inspect" class="quick-tool active" title="Lupe (0 / Esc)">
-              <svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15.5 15.5 4 4"/></svg>
-              <span>Lupe</span>
-            </button>
-            <button type="button" data-tool="line" class="quick-tool quick-line" title="Versorgungsleitung für Strom und Wasser ziehen (L / P)">
-              <svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 6 13h5l-1 9 8-12h-5Z"/></svg>
-              <span>Leitung</span>
-            </button>
-            <button type="button" data-tool="bulldoze" class="quick-tool" title="Abriss">
-              <svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13v-3h3l2-3h7v6"/><rect x="8" y="13" width="11" height="4" rx="1"/><path d="M3 10v5h5"/><circle cx="10" cy="19" r="2"/><circle cx="17" cy="19" r="2"/></svg>
-              <span>Abriss</span>
-            </button>
-            <button id="toggle-pan" type="button" class="quick-tool" aria-pressed="false" title="Verschieben">
-              <svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 11.2V7.4a1.4 1.4 0 0 1 2.8 0V11"/><path d="M10.8 10.6V6.6a1.4 1.4 0 0 1 2.8 0V11"/><path d="M13.6 11V8.3a1.4 1.4 0 0 1 2.8 0V13.2c0 3.2-1.9 5.6-5.2 5.6S6 16.4 6 13.2v-2.4a1.4 1.4 0 0 1 2.8 0V11.2"/></svg>
-              <span>Schieben</span>
-            </button>
-            <button id="toggle-orbit" type="button" class="quick-tool" aria-pressed="false" title="Drehen">
-              <svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5a7 7 0 1 1-6.3 4"/><path d="M5.5 5.5v3.8h3.8"/></svg>
-              <span>Drehen</span>
-            </button>
-          </div>
-          <div id="build-tabs" class="build-tabs"></div>
-        </div>
-      </aside>
     </div>
     <aside id="demand">
       <header class="panel-head">
-        <p>Einstellungen</p>
-        <button id="demand-close" class="compact-only" type="button" aria-label="Schließen">×</button>
+        <p class="eyebrow">Einstellungen</p>
+        <button id="demand-close" type="button" aria-label="Schließen">×</button>
       </header>
       <div class="settings-quick">
         <button id="open-bug" class="hud-btn" type="button" title="Bug melden (Taste F8)">
@@ -400,10 +399,6 @@
             <span class="hud-text">Neuigkeiten</span>
           </button>
       </div>
-      <label>Wohnen <b id="dem-r">0</b><i id="bar-r"></i></label>
-      <label>Gewerbe <b id="dem-c">0</b><i id="bar-c"></i></label>
-      <label>Industrie <b id="dem-i">0</b><i id="bar-i"></i></label>
-      <p id="dem-note">Ab 25 Nachfrage gibt es beim Bauen bis zu 40 % zurück. Nahrung kommt vom Bauernhof mit Arbeitern. Neue Städte brauchen kaum welche; ein Hof mit ein oder zwei Leuten reicht am Anfang.</p>
       <div class="overlays">
         <div class="overlay-nets">
           <label><input id="ov-zones" type="checkbox" checked /> Zonen</label>
@@ -645,88 +640,26 @@
             <div id="room-list" class="rooms visually-hidden" hidden></div>
           </section>
 
-          <details class="lobby-block lobby-create" id="lobby-create">
-            <summary class="lobby-create-toggle">
-              <span class="lobby-create-copy">
-                <p class="lobby-kicker">Freies Spiel · Optionen</p>
-                <h2>Eigene Karte</h2>
-              </span>
-              <span class="lobby-create-state"></span>
-            </summary>
-            <div class="lobby-create-body">
-              <p class="note">Biom und Landschaft wählen — die Vorschau zeigt die Karte vor dem Start. Die Stadt öffnet als Koop-Raum, allein spielen geht trotzdem.</p>
-              <label class="field">Stadtname <input id="room" value="" maxlength="24" autocomplete="off" spellcheck="false" placeholder="Zufälliger Name" /></label>
-              <label class="field map-relaxed" title="Ohne Tutorial-Aufträge und Quest-HUD — einfach bauen">
-                <input id="map-relaxed" type="checkbox" />
-                <span>Relaxed Mode <em>ohne Aufträge</em></span>
-              </label>
-              <div class="row lobby-create-actions">
-                <button id="solo-new" type="button">Stadt starten</button>
-                <button id="coop-new" type="button" class="coop" hidden>Koop starten</button>
-                <button id="solo-continue" type="button" hidden>Gespeicherte Stadt öffnen</button>
+          <section class="lobby-block lobby-towns">
+            <header class="lobby-section-head">
+              <div>
+                <p class="lobby-kicker">Sofort losspielen</p>
+                <h2>Fertige Städte</h2>
               </div>
-              <div class="map-gen">
-                <div class="map-preview-wrap"><canvas id="map-preview" width="256" height="256" aria-label="Kartenvorschau"></canvas></div>
-                <div class="map-gen-controls">
-                  <label class="field">Biom
-                    <select id="map-biome" class="biome-select-native">
-                      <option value="temperate">Gemäßigt</option>
-                      <option value="arid">Trocken</option>
-                      <option value="alpine">Alpin</option>
-                      <option value="tropical">Tropisch</option>
-                      <option value="archipelago">Archipel</option>
-                    </select>
-                    <div id="map-biome-cards" class="biome-cards" role="radiogroup" aria-label="Biom wählen">
-                      <button type="button" class="biome-card is-active" data-biome="temperate" aria-pressed="true">
-                        <span class="biome-swatch biome-swatch-temperate"></span>
-                        <span class="biome-card-name">Gemäßigt</span>
-                        <span class="biome-card-tag">Flusstal</span>
-                      </button>
-                      <button type="button" class="biome-card" data-biome="arid" aria-pressed="false">
-                        <span class="biome-swatch biome-swatch-arid"></span>
-                        <span class="biome-card-name">Trocken</span>
-                        <span class="biome-card-tag">Oasen</span>
-                      </button>
-                      <button type="button" class="biome-card" data-biome="alpine" aria-pressed="false">
-                        <span class="biome-swatch biome-swatch-alpine"></span>
-                        <span class="biome-card-name">Alpin</span>
-                        <span class="biome-card-tag">Bergseen</span>
-                      </button>
-                      <button type="button" class="biome-card" data-biome="tropical" aria-pressed="false">
-                        <span class="biome-swatch biome-swatch-tropical"></span>
-                        <span class="biome-card-name">Tropisch</span>
-                        <span class="biome-card-tag">Lagunen</span>
-                      </button>
-                      <button type="button" class="biome-card" data-biome="archipelago" aria-pressed="false">
-                        <span class="biome-swatch biome-swatch-archipelago"></span>
-                        <span class="biome-card-name">Archipel</span>
-                        <span class="biome-card-tag">Inselwelt</span>
-                      </button>
-                    </div>
-                  </label>
-                  <p id="map-biome-blurb" class="map-gen-blurb">Sanfte Hügel, fruchtbare Flusstäler, Mischwald und sonnige Buchten.</p>
-                  <label class="field seed-field">Seed
-                    <span class="seed-row">
-                      <input id="map-seed" type="text" inputmode="numeric" maxlength="12" autocomplete="off" spellcheck="false" />
-                      <button id="map-seed-roll" type="button" title="Zufalls-Seed">Zufall</button>
-                    </span>
-                  </label>
-                  <label class="field map-slider"><span>Meer</span><b id="map-water-label">42</b>
-                    <input id="map-water" type="range" min="0" max="100" value="42" />
-                  </label>
-                  <label class="field map-slider"><span>Seen</span><b id="map-lakes-label">48</b>
-                    <input id="map-lakes" type="range" min="0" max="100" value="48" />
-                  </label>
-                  <label class="field map-slider"><span>Flüsse</span><b id="map-rivers-label">55</b>
-                    <input id="map-rivers" type="range" min="0" max="100" value="55" />
-                  </label>
-                  <label class="field map-slider"><span>Wald</span><b id="map-forest-label">50</b>
-                    <input id="map-forest" type="range" min="0" max="100" value="50" />
-                  </label>
-                </div>
-              </div>
-            </div>
-          </details>
+            </header>
+            <p class="note">Alles ist gebaut: Skigebiet, Hafen, Bahn und Erlebnispark. Du bekommst deine eigene Kopie.</p>
+            <div id="town-grid" class="town-grid"></div>
+          </section>
+
+          <button type="button" class="lobby-block lobby-create" id="lobby-create">
+            <span class="lobby-create-copy">
+              <span class="lobby-kicker">Freies Spiel</span>
+              <b>Neue Insel</b>
+              <small>Landschaft, Berge und Küste selbst einstellen</small>
+            </span>
+            <span class="lobby-create-go" aria-hidden="true">Gestalten</span>
+          </button>
+          <button id="solo-continue" type="button" hidden>Gespeicherte Stadt öffnen</button>
 
           <details class="lobby-block lobby-levels" id="lobby-levels">
             <summary class="lobby-levels-toggle">
@@ -747,6 +680,56 @@
         </div>
       </section>
     </div>
+
+    <section id="island-maker" hidden tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="im-title">
+      <header class="im-head">
+        <button id="im-back" type="button">Zurück</button>
+        <h1 id="im-title">Neue Insel</h1>
+      </header>
+      <div class="im-stage">
+        <canvas id="im-view" aria-label="3D-Vorschau der Insel, ziehen dreht"></canvas>
+        <p id="im-facts" class="im-facts" aria-live="polite"></p>
+        <button id="map-seed-roll" type="button">Andere Insel würfeln</button>
+      </div>
+      <div class="im-panel">
+        <div id="map-biome-cards" class="biome-cards" role="radiogroup" aria-label="Landschaft wählen">
+              <button type="button" class="biome-card" data-biome="temperate" role="radio" aria-checked="false"><span class="biome-swatch biome-swatch-temperate"></span><span class="biome-card-name">Gemäßigt</span><span class="biome-card-tag">Mittelgebirge</span></button>
+              <button type="button" class="biome-card" data-biome="alpine" role="radio" aria-checked="false"><span class="biome-swatch biome-swatch-alpine"></span><span class="biome-card-name">Alpin</span><span class="biome-card-tag">Wie die Schweiz</span></button>
+              <button type="button" class="biome-card" data-biome="tropical" role="radio" aria-checked="false"><span class="biome-swatch biome-swatch-tropical"></span><span class="biome-card-name">Tropisch</span><span class="biome-card-tag">Vulkan</span></button>
+              <button type="button" class="biome-card" data-biome="arid" role="radio" aria-checked="false"><span class="biome-swatch biome-swatch-arid"></span><span class="biome-card-name">Trocken</span><span class="biome-card-tag">Tafelberge</span></button>
+              <button type="button" class="biome-card" data-biome="archipelago" role="radio" aria-checked="false"><span class="biome-swatch biome-swatch-archipelago"></span><span class="biome-card-name">Archipel</span><span class="biome-card-tag">Viele Inseln</span></button>
+        </div>
+        <p id="map-biome-blurb" class="im-blurb"></p>
+        <fieldset><legend>Berge</legend>
+            <label class="im-slider"><span>Anzahl</span><output id="map-mountains-label"></output>
+              <input id="map-mountains" type="range" min="0" max="100" aria-label="Anzahl" /><small>keine</small><small>überall</small></label>
+            <label class="im-slider"><span>Höhe</span><output id="map-relief-label"></output>
+              <input id="map-relief" type="range" min="0" max="100" aria-label="Höhe" /><small>Hügel</small><small>Hochgebirge</small></label>
+            <label class="im-slider"><span>Schnee</span><output id="map-snow-label"></output>
+              <input id="map-snow" type="range" min="0" max="100" aria-label="Schnee" /><small>keiner</small><small>bis ins Tal</small></label>
+        </fieldset>
+        <fieldset><legend>Land</legend>
+            <label class="im-slider"><span>Hügel</span><output id="map-hills-label"></output>
+              <input id="map-hills" type="range" min="0" max="100" aria-label="Hügel" /><small>eben</small><small>wellig</small></label>
+            <label class="im-slider"><span>Wald</span><output id="map-forest-label"></output>
+              <input id="map-forest" type="range" min="0" max="100" aria-label="Wald" /><small>offen</small><small>dicht</small></label>
+        </fieldset>
+        <fieldset><legend>Wasser</legend>
+            <label class="im-slider"><span>Meer</span><output id="map-water-label"></output>
+              <input id="map-water" type="range" min="0" max="100" aria-label="Meer" /><small>große Insel</small><small>kleine Insel</small></label>
+            <label class="im-slider"><span>Seen</span><output id="map-lakes-label"></output>
+              <input id="map-lakes" type="range" min="0" max="100" aria-label="Seen" /><small>keine</small><small>viele</small></label>
+            <label class="im-slider"><span>Flüsse</span><output id="map-rivers-label"></output>
+              <input id="map-rivers" type="range" min="0" max="100" aria-label="Flüsse" /><small>keine</small><small>viele</small></label>
+        </fieldset>
+        <label class="im-seed">Inselnummer <input id="map-seed" type="text" inputmode="numeric" maxlength="12" autocomplete="off" spellcheck="false" /><small>Gleiche Nummer und Regler ergeben die gleiche Insel.</small></label>
+      </div>
+      <div class="im-foot">
+        <label class="im-name">Stadtname <input id="room" value="" maxlength="24" autocomplete="off" spellcheck="false" placeholder="Zufälliger Name" /></label>
+        <label class="im-relaxed" title="Ohne Tutorial-Aufträge, einfach bauen"><input id="map-relaxed" type="checkbox" /> Ohne Aufträge</label>
+        <button id="solo-new" type="button">Insel erstellen</button>
+      </div>
+    </section>
 
     <div id="name-gate" hidden>
       <section class="sheet gate-sheet">

@@ -10,8 +10,8 @@ import {
   type CityState,
   type PoliceIncidentStatus,
 } from "../../../shared/src/index.ts";
-import { ballPart as ball, box, compose, cylPart as cyl, type Part } from "./models.ts";
-import { staffFigureParts } from "./staffFigure.ts";
+import { box, compose, cylPart as cyl } from "./models.ts";
+import { buildArticulatedStaffRig, STAFF_HANDS, STAFF_LOOKS } from "./staffFigure.ts";
 import { fleetObject, fleetWheelRadius, loadFleet, spinFleetWheels } from "./cityFleet.ts";
 
 interface AccidentState {
@@ -114,80 +114,16 @@ function buildConeGeometry(): THREE.BufferGeometry {
   ]);
 }
 
-/**
- * Elaborated character model for on-scene emergency responders (built from staffFigureParts,
- * matching resident/visitor proportions — never placeholder blocks) with articulated arms.
- */
-function buildAnimatedResponder(
-  role: "police" | "responder",
-  mat: THREE.Material,
-): AnimatedResponder {
-  const isPolice = role === "police";
-  const shirt = isPolice ? 0x213b6e : 0xe9b72c;
-  const trousers = isPolice ? 0x162238 : 0x223042;
-  const skin = isPolice ? 0xe9cfa6 : 0xdfb88d;
-  const extra: Part[] = isPolice
-    ? [
-        box(0.08, 1.13, 0.092, 0.058, 0.058, 0.015, 0xf2c94c),
-        box(0, 1.07, 0.088, 0.29, 0.04, 0.015, 0xe5f05c),
-        box(-0.08, 1.13, 0.09, 0.06, 0.08, 0.025, 0x141a24),
-        box(0, 1.525, 0.118, 0.042, 0.042, 0.016, 0xf2c94c),
-      ]
-    : [
-        // Hi-vis reflective emergency vest stripes
-        box(0, 1.09, 0, 0.295, 0.34, 0.18, 0xf0a623),
-        box(0, 1.01, 0, 0.305, 0.045, 0.188, 0xf4f6f0),
-        box(0, 1.14, 0, 0.305, 0.045, 0.188, 0xf4f6f0),
-      ];
-
-  const bodyGeo = compose(staffFigureParts({
-    trousers,
-    shirt,
-    skin,
-    hair: isPolice ? 0x3b2a1e : 0x563925,
-    hat: isPolice
-      ? { kind: "cap", color: 0x162238 }
-      : { kind: "helmet", color: 0xd93c28 },
-    skipArms: true,
-    extra,
-  }));
-
-  const root = new THREE.Group();
-  root.add(new THREE.Mesh(bodyGeo, mat));
-
-  const leftArmParts: Part[] = [
-    cyl(0, -0.2, 0, 0.042, 0.4, shirt),
-    ball(0, -0.42, 0.01, 0.042, skin),
-  ];
-  const rightArmParts: Part[] = [
-    cyl(0, -0.2, 0, 0.042, 0.4, shirt),
-    ball(0, -0.42, 0.01, 0.042, skin),
-    ...(isPolice
-      ? [
-          // Traffic control paddle (Polizeikelle) in right hand
-          cyl(0, -0.46, 0.16, 0.018, 0.28, 0x2a2d34, { rx: Math.PI / 2 }),
-          cyl(0, -0.46, 0.36, 0.115, 0.032, 0xd83226, { rx: Math.PI / 2 }),
-          cyl(0, -0.46, 0.365, 0.068, 0.036, 0xf6f6f0, { rx: Math.PI / 2 }),
-        ]
-      : [
-          // Emergency clipboard / tool kit in right hand
-          box(0, -0.43, 0.1, 0.14, 0.04, 0.19, 0x2a3b4c),
-          box(0, -0.405, 0.1, 0.11, 0.012, 0.15, 0xf5f0e2),
-        ]),
-  ];
-
-  const leftArm = new THREE.Group();
-  leftArm.position.set(-0.18, 1.21, 0);
-  leftArm.add(new THREE.Mesh(compose(leftArmParts), mat));
-
-  const rightArm = new THREE.Group();
-  rightArm.position.set(0.18, 1.21, 0);
-  rightArm.add(new THREE.Mesh(compose(rightArmParts), mat));
-
-  root.add(leftArm, rightArm);
-  // Scale slightly so figures read crisply from city overview camera while keeping slim human proportions
-  root.scale.setScalar(1.18);
-  return { root, leftArm, rightArm };
+/** Einsatzkräfte vor Ort: Polizei mit Kelle, Rettung mit Klemmbrett. */
+function buildAnimatedResponder(role: "police" | "responder", mat: THREE.Material): AnimatedResponder {
+  const rig = role === "police"
+    ? buildArticulatedStaffRig({ ...STAFF_LOOKS.police, skin: 0xe9cfa6, hair: 0x3b2a1e }, mat, { rightHandParts: STAFF_HANDS.paddle })
+    : buildArticulatedStaffRig({ ...STAFF_LOOKS.medic, skin: 0xdfb88d, hair: 0x563925 }, mat, { leftHandParts: STAFF_HANDS.clipboard });
+  rig.leftElbow.rotation.x = -0.5;
+  rig.rightElbow.rotation.x = -0.35;
+  // Etwas größer, damit man sie aus der Stadtkamera gut erkennt
+  rig.root.scale.multiplyScalar(1.15);
+  return { root: rig.root, leftArm: rig.leftArm, rightArm: rig.rightArm };
 }
 
 function makeAccidentBadgeTexture(): THREE.CanvasTexture {
@@ -255,7 +191,7 @@ function makePoliceOverloadTexture(): THREE.CanvasTexture {
   g.roundRect(24, 28, 464, 88, 14);
   g.fill();
   g.fillStyle = "#f7f0df";
-  g.font = "bold 36px 'Barlow Semi Condensed', 'Trebuchet MS', sans-serif";
+  g.font = "bold 36px 'CL Text', 'Trebuchet MS', sans-serif";
   g.textAlign = "center";
   g.textBaseline = "middle";
   g.fillText("POLIZEI ÜBERLASTET", 256, 73);
@@ -319,6 +255,8 @@ function emergencySupportCount(city: CityState): number {
  * natural auto-resolution, gentle traffic slowdown, and faster clearance by dispatched Police
  * & emergency responders visibly working on scene with elaborated character models.
  */
+const NO_CELLS: ReadonlySet<number> = new Set();
+
 export class CityIncidentLayer {
   readonly group = new THREE.Group();
   private readonly mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.48, metalness: 0.18 });
@@ -339,7 +277,8 @@ export class CityIncidentLayer {
   private spontaneousCooldown = 95;
   private overloadKey = "";
 
-  accidentCells(): Set<number> {
+  accidentCells(): ReadonlySet<number> {
+    if (this.accidents.length === 0) return NO_CELLS; // asked for every car every frame
     const out = new Set<number>();
     for (const a of this.accidents) out.add(a.cell);
     return out;
@@ -386,10 +325,10 @@ export class CityIncidentLayer {
 
     void loadFleet();
     // Unfallwagen sind die ramponierten Modelle; bis sie geladen sind, gilt die einfache Form.
-    const carA = fleetObject("kombi", colorA) ?? new THREE.Mesh(buildAccidentCarGeometry(colorA), this.mat);
+    const carA = fleetObject("kombi:unfall", colorA) ?? new THREE.Mesh(buildAccidentCarGeometry(colorA), this.mat);
     carA.position.set(-0.75, 0, -1.05);
     carA.rotation.y = 0.34;
-    const carB = fleetObject("pickup", colorB) ?? new THREE.Mesh(buildAccidentCarGeometry(colorB), this.mat);
+    const carB = fleetObject("pickup:unfall", colorB) ?? new THREE.Mesh(buildAccidentCarGeometry(colorB), this.mat);
     carB.position.set(0.75, 0, 1.05);
     carB.rotation.y = Math.PI - 0.42;
     group.add(carA, carB);
@@ -592,7 +531,8 @@ export class CityIncidentLayer {
     }
 
     // Step police cruisers & animate on-scene responders working
-    const support = emergencySupportCount(city);
+    // Counting looks through the whole island: only while an accident is waiting for help
+    const support = this.accidents.length > 0 ? emergencySupportCount(city) : 0;
     for (let i = this.dispatches.length - 1; i >= 0; i -= 1) {
       const p = this.dispatches[i]!;
       const flash = Math.floor(t * 10 + p.id) % 2 === 0;

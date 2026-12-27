@@ -93,14 +93,20 @@ function walkBridgeDeck(city: CityState, index: number): number {
   return 3.05 + 0.08;
 }
 
+/** Asked for every step of every walker: must not list all dug spots of the island. */
+function hasEntries(map: object): boolean {
+  for (const key in map) return key !== undefined;
+  return false;
+}
+
 /** 0.143: walking surface at a grid corner — same rule as the road mesh (terrain unless only bridge decks meet). */
 function walkCorner(city: CityState, vx: number, vy: number): number {
   let land = false;
   let sum = 0;
   let count = 0;
-  for (const [dx, dy] of [[-1, -1], [0, -1], [-1, 0], [0, 0]] as const) {
-    const x = vx + dx;
-    const y = vy + dy;
+  for (let k = 0; k < 4; k += 1) {
+    const x = vx - (k & 1);
+    const y = vy - (k >> 1);
     if (!inBounds(city, x, y)) continue;
     const index = cellIndex(city, x, y);
     if (!isRoad(city, index)) continue;
@@ -122,7 +128,7 @@ export function cityGroundY(city: CityState, wx: number, wz: number): number {
   const v = wz / CELL_SIZE + city.height / 2;
   const x0 = Math.floor(u);
   const y0 = Math.floor(v);
-  if (city.terrainDeltas && Object.keys(city.terrainDeltas.h).length > 0) {
+  if (city.terrainDeltas && hasEntries(city.terrainDeltas.h)) {
     const onBridge = inBounds(city, x0, y0) && isBridge(city, cellIndex(city, x0, y0));
     if (!onBridge) return sampleLiveTerrainHeight(city, wx, wz);
   }

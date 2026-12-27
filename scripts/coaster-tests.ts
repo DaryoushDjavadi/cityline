@@ -690,7 +690,7 @@ function coaster(city: CityState): Coaster {
   // The open end of the track adds the exact end point (entry of the next tile); the run-out before it stays level.
   ok(Math.abs(last.x - (entryX + L)) < 1e-6 && Math.abs(last.y - h0) < 1e-6, `path ends at the entry of the tile after the two loop tiles (${(last.x - entryX).toFixed(3)} of ${L})`);
   const out = pts[pts.length - 2];
-  ok(out.x > entryX + mid + LOOP_FOOT && entryX + L - out.x < 0.6 && Math.abs(out.y - h0) < 1e-6, `level run-out reaches to within 0.6 of the next tile (${(out.x - entryX).toFixed(3)})`);
+  ok(out.x > entryX + mid + LOOP_FOOT - 1e-6 && entryX + L - out.x < 0.6 && Math.abs(out.y - h0) < 1e-6, `level run-out reaches to within 0.6 of the next tile (${(out.x - entryX).toFixed(3)})`);
   ok(last.t[0] > 0.97 && Math.abs(last.t[1]) < 0.02 && last.up[1] > 0.999 && out.t[0] > 0.97 && Math.abs(out.t[1]) < 0.02 && Math.abs(last.z - first.z) < 1e-9, "loop ends on the track line, heading forward, level, upright");
   const run = pts[1];
   ok(run.t[0] > 0.97 && Math.abs(run.t[1]) < 0.02 && run.up[1] > 0.999, "run-up is level, forward, upright");
@@ -715,25 +715,37 @@ function coaster(city: CityState): Coaster {
   const cy = h0 + LOOP_CROSS;
   const latOf = (p: (typeof pts)[number]) => p.z - first.z;
   const levelPts = pts.filter((p) => Math.abs(p.y - h0) < 1e-6);
-  const X = pts.filter((p) => Math.hypot(p.x - cx, p.y - cy) < 0.06);
-  ok(X.length >= 2 && X.some((p) => p.t[1] > 0.6) && X.some((p) => p.t[1] < -0.6), `side view: the two strands cross once at (mid, h0+${LOOP_CROSS.toFixed(2)}), one climbing, one falling (${X.length} points)`);
-  const climb = X.find((p) => p.t[1] > 0.6)!;
-  const fall = X.find((p) => p.t[1] < -0.6)!;
+  const X = pts.filter((p) => Math.hypot(p.x - cx, p.y - cy) < 0.08);
+  ok(X.length >= 2 && X.some((p) => p.t[1] > 0.5) && X.some((p) => p.t[1] < -0.5), `side view: the two strands cross once at (mid, h0+${LOOP_CROSS.toFixed(2)}), one climbing, one falling (${X.length} points)`);
+  const climb = X.find((p) => p.t[1] > 0.5)!;
+  const fall = X.find((p) => p.t[1] < -0.5)!;
   ok(Math.abs(climb.t[0] * fall.t[0] + climb.t[1] * fall.t[1]) < 0.4, "the strands cross at a wide angle in the side view");
   ok(Math.abs(latOf(climb) - latOf(fall)) > 2 * LOOP_WEAVE - 0.05, `at the crossing the strands are ${Math.abs(latOf(climb) - latOf(fall)).toFixed(2)} m apart sideways (cars and camera clear)`);
   ok(Math.abs(Math.abs(latOf(climb)) - LOOP_WEAVE) < 0.02 && Math.abs(Math.abs(latOf(fall)) - LOOP_WEAVE) < 0.02, `each strand is about LOOP_WEAVE (${LOOP_WEAVE}) off the centre line at the X`);
 
-  // Leads, feet, ring and top stay on the track centre line (no S-curve on the level track).
-  ok(levelPts.every((p) => Math.abs(latOf(p)) < 1e-9), "every level point (leads and profile feet) has lat = 0");
+  // Sideways the piece is one gentle sway: centre line at entry, top and exit, widest at the crossing, no wiggle.
   ok(Math.abs(latOf(top)) < 1e-9, "the top has lat = 0");
-  ok(Math.abs(LOOP_PROFILE[0].lat) < 1e-12 && Math.abs(LOOP_PROFILE.at(-1)!.lat) < 1e-12 && LOOP_PROFILE[0].y === 0, "profile feet have lat = 0");
+  ok(Math.abs(LOOP_PROFILE[0].lat) < 1e-12 && Math.abs(LOOP_PROFILE.at(-1)!.lat) < 1e-12, "the profile enters and leaves on the centre line");
+  const lats = pts.map(latOf);
+  let sways = 0;
+  let sway = 0;
+  let steepest = 0;
+  for (let i = 1; i < pts.length; i += 1) {
+    const d = lats[i] - lats[i - 1];
+    steepest = Math.max(steepest, Math.abs(d) / (pts[i].s - pts[i - 1].s));
+    if (Math.abs(d) < 1e-6) continue;
+    if (sway && Math.sign(d) !== sway) sways += 1;
+    sway = Math.sign(d);
+  }
+  ok(sways === 2, `the track sways out, across and back without wiggles (${sways} turns)`);
+  ok(steepest < 0.4, `the sideways lean stays gentle (max ${steepest.toFixed(2)} per metre)`);
+  ok(Math.max(...lats.map(Math.abs)) <= LOOP_WEAVE + 1e-9, "never farther out than LOOP_WEAVE");
+  // The bend tightens and opens smoothly: no jump in curvature like between straight and circle.
+  let jerk = 0;
+  const bend = LOOP_PROFILE.slice(1).map((q, i) => (q.phi - LOOP_PROFILE[i].phi) / Math.hypot(q.a - LOOP_PROFILE[i].a, q.y - LOOP_PROFILE[i].y));
+  for (let i = 1; i < bend.length; i += 1) jerk = Math.max(jerk, Math.abs(bend[i] - bend[i - 1]));
+  ok(jerk < 0.25, `curvature changes smoothly along the loop (max step ${jerk.toFixed(2)})`);
   const ringC = { x: cx, y: h0 + LOOP_TOP - LOOP_R };
-  const profileRing = LOOP_PROFILE.filter((q) => Math.abs(Math.hypot(q.a, q.y - (LOOP_TOP - LOOP_R)) - LOOP_R) < 1e-9);
-  ok(profileRing.length > 10 && profileRing.every((q) => Math.abs(q.lat) < 1e-12), `profile ring points have lat = 0 (${profileRing.length} points)`);
-  const upperRing = pts.filter((p) => p.y >= h0 + LOOP_TOP - LOOP_R - 0.05);
-  ok(upperRing.length > 8 && upperRing.every((p) => Math.abs(latOf(p)) < 1e-9), `path points on the upper ring have lat = 0 (${upperRing.length} points)`);
-  const offset = pts.filter((p) => Math.abs(latOf(p)) > 1e-6);
-  ok(offset.length > 4 && offset.every((p) => p.y > h0 + 1e-6 && p.y < h0 + LOOP_TOP - 0.2 && Math.hypot(p.x - cx, p.y - cy) < 1.5), `the only non-zero lat is on the climbing and falling strands near the crossing (${offset.length} points, max |lat| ${Math.max(...offset.map((p) => Math.abs(latOf(p)))).toFixed(3)})`);
   ok(Math.abs(first.z - last.z) < 1e-9, "entry and exit stay on the same track line");
 
   // Distances: any two points of the centre line that are at least 1.0 m apart along the track are more

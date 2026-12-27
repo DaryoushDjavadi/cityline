@@ -391,8 +391,8 @@ export class MineScene {
     this.stickY = 0;
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x130f0d);
-    scene.fog = new THREE.FogExp2(0x15100d, 0.042);
+    scene.background = new THREE.Color(0x3a2a33);
+    scene.fog = new THREE.FogExp2(0x3a2a33, 0.03);
 
     const rect = this.renderer.domElement.getBoundingClientRect();
     const aspect = Math.max(0.4, (rect.width || window.innerWidth) / Math.max(1, rect.height || window.innerHeight));
@@ -920,15 +920,15 @@ export class MineScene {
   // ------------------------------------------------------------------ Scene Building
 
   private buildLighting(scene: THREE.Scene, camera: THREE.PerspectiveCamera): void {
-    const hemi = new THREE.HemisphereLight(0x8a7560, 0x1b1511, 0.52);
+    const hemi = new THREE.HemisphereLight(0xffe6c4, 0x6b4c5c, 1.5);
     scene.add(hemi);
 
-    const hubWarm = new THREE.PointLight(0xffb45a, 2.2, 16, 1.5);
+    const hubWarm = new THREE.PointLight(0xffe0b4, 24, 24, 1.6);
     hubWarm.position.set(0, 3.8, 0.2);
     scene.add(hubWarm);
 
     // Player's personal headlamp attached to camera
-    const headlamp = new THREE.PointLight(0xffe1b0, 2.6, 16, 1.55);
+    const headlamp = new THREE.PointLight(0xfff0d2, 14, 22, 1.5);
     headlamp.position.set(0, 0.14, -0.2);
     camera.add(headlamp);
     this.headlamp = headlamp;
@@ -940,9 +940,9 @@ export class MineScene {
   }
 
   private buildHub(scene: THREE.Scene): void {
-    const rockMat = new THREE.MeshStandardMaterial({ color: 0x3b332d, roughness: 0.94, metalness: 0.04 });
-    const floorMat = new THREE.MeshStandardMaterial({ color: 0x2b241f, roughness: 0.96, metalness: 0.05 });
-    const timberMat = new THREE.MeshStandardMaterial({ color: 0x6b4528, roughness: 0.88 });
+    const rockMat = new THREE.MeshStandardMaterial({ color: 0x94808a, roughness: 0.94, metalness: 0, flatShading: true });
+    const floorMat = new THREE.MeshStandardMaterial({ color: 0xb08a62, roughness: 0.96, metalness: 0 });
+    const timberMat = new THREE.MeshStandardMaterial({ color: 0x9c6238, roughness: 0.88 });
 
     // Hub floor & ceiling
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(11.4, 10.6), floorMat);
@@ -1058,7 +1058,7 @@ export class MineScene {
 
     let light: THREE.PointLight | null = null;
     if (withLight) {
-      light = new THREE.PointLight(0xffae52, 1.45, 11.5, 1.7);
+      light = new THREE.PointLight(0xffb85e, 12, 15, 1.7);
       light.position.y = -0.52;
       pivot.add(light);
     }
@@ -1073,8 +1073,8 @@ export class MineScene {
   }
 
   private buildRailsAndCart(scene: THREE.Scene): void {
-    const railMat = new THREE.MeshStandardMaterial({ color: 0x5c646d, metalness: 0.75, roughness: 0.35 });
-    const tieMat = new THREE.MeshStandardMaterial({ color: 0x5a3c22, roughness: 0.9 });
+    const railMat = new THREE.MeshStandardMaterial({ color: 0x7d8790, metalness: 0.3, roughness: 0.35 });
+    const tieMat = new THREE.MeshStandardMaterial({ color: 0x8a5a36, roughness: 0.9 });
 
     const railGeo = new THREE.BoxGeometry(8.2, 0.05, 0.07);
     for (const rz of [-0.36, 0.36]) {
@@ -1149,9 +1149,9 @@ export class MineScene {
   }
 
   private buildPassages(scene: THREE.Scene, specs: readonly MinePassageSpec[]): void {
-    const rockWallMat = new THREE.MeshStandardMaterial({ color: 0x38302a, roughness: 0.94, metalness: 0.05 });
-    const floorMat = new THREE.MeshStandardMaterial({ color: 0x26201c, roughness: 0.96, metalness: 0.05 });
-    const timberMat = new THREE.MeshStandardMaterial({ color: 0x674226, roughness: 0.88 });
+    const rockWallMat = new THREE.MeshStandardMaterial({ color: 0x8d7a86, roughness: 0.94, metalness: 0, flatShading: true });
+    const floorMat = new THREE.MeshStandardMaterial({ color: 0xa8845e, roughness: 0.96, metalness: 0 });
+    const timberMat = new THREE.MeshStandardMaterial({ color: 0x9c6238, roughness: 0.88 });
     const warnWoodMat = new THREE.MeshStandardMaterial({ color: 0xc98a2c, roughness: 0.7 });
     const warnRedMat = new THREE.MeshStandardMaterial({ color: 0xb83528, roughness: 0.65 });
 
@@ -1519,7 +1519,7 @@ export class MineScene {
     }
 
     this.rockDebrisGeo = new THREE.DodecahedronGeometry(0.18, 0);
-    this.rockDebrisMat = new THREE.MeshStandardMaterial({ color: 0x453b34, roughness: 0.92 });
+    this.rockDebrisMat = new THREE.MeshStandardMaterial({ color: 0x857280, roughness: 0.92 });
     this.debris = [];
     for (let i = 0; i < 36; i += 1) {
       const mesh = new THREE.Mesh(this.rockDebrisGeo, this.rockDebrisMat);

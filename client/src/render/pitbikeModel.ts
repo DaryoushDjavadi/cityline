@@ -3,7 +3,9 @@
  * and First-Person MX Cockpit (handlebars, number plate, front fender, levers & gloved hands).
  * Never uses placeholder stick-figures: always reuses buildAvatarRig from avatarBuilder.ts!
  */
+import { HUE, Yard, type P3 } from "./shipyard.ts";
 import * as THREE from "three";
+import { buildMxHelmet } from "./riderGear.ts";
 import { buildAvatarRig } from "../render/avatarBuilder.ts";
 import { poseSitting } from "./riderRig.ts";
 import { defaultAvatarForSeed, type AvatarConfig } from "../ui/avatarConfig.ts";
@@ -22,86 +24,75 @@ export interface PitbikeCockpitRig {
   bars: THREE.Group;
 }
 
-function makeWheel(radius: number, width: number): THREE.Group {
-  const g = new THREE.Group();
-  const tireMat = new THREE.MeshStandardMaterial({ color: 0x1e2024, roughness: 0.92, metalness: 0.05 });
-  const rimMat = new THREE.MeshStandardMaterial({ color: 0xd0d6dc, roughness: 0.35, metalness: 0.7 });
-  const hubMat = new THREE.MeshStandardMaterial({ color: 0x2c3036, roughness: 0.45, metalness: 0.6 });
+const vehiclePaint = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.05 });
 
-  const tire = new THREE.Mesh(new THREE.TorusGeometry(radius * 0.78, radius * 0.24, 8, 18), tireMat);
-  tire.rotation.y = Math.PI / 2;
-  g.add(tire);
-
-  // Knobby tread lugs
-  const lugGeo = new THREE.BoxGeometry(width * 0.95, 0.045, 0.055);
+/** Speichenrad mit Stollenreifen in einem Netz, dreht um x. */
+function makeWheel(radius: number, width: number, rimColor: number): THREE.Group {
+  const y = new Yard();
+  // Reifen mit rechteckigem Querschnitt und Stollen
+  const lathe = new THREE.LatheGeometry(
+    [[0.68, 0.36], [0.92, 0.46], [0.97, 0.22], [0.97, -0.22], [0.92, -0.46], [0.68, -0.36], [0.68, 0.36]].map(([r, h]) => new THREE.Vector2(radius * r!, width * h!)).reverse(),
+    20,
+  );
+  y.geo(lathe, HUE.plumDark, [0, 0, 0], [0, 0, Math.PI / 2]);
+  for (let i = 0; i < 20; i += 1) {
+    const a = (i / 20) * Math.PI * 2;
+    const x = i % 2 ? 0 : width * 0.3;
+    for (const side of i % 2 ? [0] : [-1, 1]) y.box([side * x, Math.sin(a) * radius * 0.985, Math.cos(a) * radius * 0.985], [width * (i % 2 ? 0.42 : 0.3), radius * 0.09, radius * 0.13], 0x352a33, [-a + Math.PI / 2, 0, 0]);
+  }
+  y.geo(new THREE.TorusGeometry(radius * 0.66, radius * 0.06, 6, 20), rimColor, [0, 0, 0], [0, Math.PI / 2, 0]);
+  y.cyl([0, 0, 0], radius * 0.15, width * 1.2, HUE.plum, [0, 0, Math.PI / 2], 9).cyl([0, 0, 0], radius * 0.05, width * 1.6, HUE.steel, [0, 0, Math.PI / 2], 6);
   for (let i = 0; i < 12; i += 1) {
     const a = (i / 12) * Math.PI * 2;
-    const lug = new THREE.Mesh(lugGeo, tireMat);
-    lug.position.set(0, Math.sin(a) * radius, Math.cos(a) * radius);
-    lug.rotation.x = -a;
-    g.add(lug);
+    const lean = i % 2 ? 0.22 : -0.22;
+    const side = i % 4 < 2 ? 1 : -1;
+    y.bar([side * width * 0.36, Math.sin(a + lean) * radius * 0.14, Math.cos(a + lean) * radius * 0.14], [0, Math.sin(a) * radius * 0.65, Math.cos(a) * radius * 0.65], radius * 0.016, HUE.steel, 3);
   }
-
-  const rim = new THREE.Mesh(new THREE.TorusGeometry(radius * 0.56, 0.025, 6, 16), rimMat);
-  rim.rotation.y = Math.PI / 2;
-  g.add(rim);
-
-  const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, width * 1.15, 10), hubMat);
-  hub.rotation.z = Math.PI / 2;
-  g.add(hub);
-
-  // Spokes
-  const spokeGeo = new THREE.CylinderGeometry(0.008, 0.008, radius * 1.1, 4);
-  for (let i = 0; i < 4; i += 1) {
-    const sp = new THREE.Mesh(spokeGeo, rimMat);
-    sp.rotation.x = (i / 4) * Math.PI;
-    g.add(sp);
-  }
+  y.geo(new THREE.TorusGeometry(radius * 0.36, radius * 0.035, 3, 14), HUE.stone, [width * 0.52, 0, 0], [0, Math.PI / 2, 0]);
+  const g = new THREE.Group();
+  g.add(new THREE.Mesh(y.done(), vehiclePaint));
   return g;
+}
+
+/** Bauteil aus Querschnitten [z, y, halbe Breite unten, Höhe, halbe Breite oben]: Tank, Sitzbank, Schutzbleche. */
+function loft(y: Yard, rows: readonly (readonly [number, number, number, number, number?])[], color: number, top = color): void {
+  const ring = ([z, h, w, t, wTop]: readonly [number, number, number, number, number?]): P3[] => {
+    const k = wTop ?? w * 0.55;
+    return [[w, h, z], [w, h + t * 0.55, z], [k, h + t, z], [-k, h + t, z], [-w, h + t * 0.55, z], [-w, h, z]];
+  };
+  for (let i = 0; i < rows.length - 1; i += 1) {
+    const [a, b] = [ring(rows[i]!), ring(rows[i + 1]!)];
+    for (let k = 0; k < 6; k += 1) {
+      const n = (k + 1) % 6;
+      y.quad(a[k]!, a[n]!, b[n]!, b[k]!, k >= 1 && k <= 3 ? top : color);
+    }
+  }
+  for (const [row, flip] of [[rows[0]!, false], [rows[rows.length - 1]!, true]] as const) {
+    const r = ring(row);
+    for (let k = 1; k < 5; k += 1) flip ? y.tri(r[0]!, r[k]!, r[k + 1]!, color) : y.tri(r[0]!, r[k + 1]!, r[k]!, color);
+  }
+}
+
+/** Startnummer aus Strichen auf einer Tafel; `right` und `up` spannen die Tafel auf. */
+function plateNumber(y: Yard, digits: string, at: THREE.Vector3, right: THREE.Vector3, up: THREE.Vector3, size: number, color: number): void {
+  const SEG: Record<string, string> = { "0": "abcdef", "1": "bc", "2": "abged", "3": "abgcd", "4": "fgbc", "5": "afgcd", "6": "afgecd", "7": "abc", "8": "abcdefg", "9": "abcdfg" };
+  const LINE: Record<string, [number, number, number, number]> = { a: [0, 2, 1, 2], b: [1, 2, 1, 1], c: [1, 1, 1, 0], d: [0, 0, 1, 0], e: [0, 1, 0, 0], f: [0, 2, 0, 1], g: [0, 1, 1, 1] };
+  const out = new THREE.Vector3().crossVectors(right, up).multiplyScalar(0.004);
+  const point = (u: number, v: number): P3 => at.clone().addScaledVector(right, u * size).addScaledVector(up, v * size).add(out).toArray() as [number, number, number];
+  [...digits].forEach((digit, i) => {
+    const u0 = (i - digits.length / 2) * 0.78 + 0.12;
+    for (const s of SEG[digit] ?? "") {
+      const [x0, y0, x1, y1] = LINE[s]!;
+      const [ua, ub] = [u0 + x0 * 0.5 - 0.07, u0 + x1 * 0.5 + 0.07];
+      const [va, vb] = [(Math.min(y0, y1) - 1) * 0.5 - 0.07, (Math.max(y0, y1) - 1) * 0.5 + 0.07];
+      y.quad(point(ua, va), point(ub, va), point(ub, vb), point(ua, vb), color);
+    }
+  });
 }
 
 /** Add a stylized MX helmet + peak visor + goggles on top of the elaborated AvatarRig's head. */
 function attachMxHelmet(rider: THREE.Group, accentColor: number): void {
-  const helmet = new THREE.Group();
-  // Centered on the head joint, so the helmet turns with the head
-  helmet.position.set(0, 0.03, 0.0);
-  helmet.scale.setScalar(1.27);
-
-  const shellMat = new THREE.MeshStandardMaterial({ color: accentColor, roughness: 0.28, metalness: 0.16 });
-  const stripeMat = new THREE.MeshStandardMaterial({ color: 0xf4f0e4, roughness: 0.32, metalness: 0.1 });
-  const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e2228, roughness: 0.72, metalness: 0.12 });
-  const lensMat = new THREE.MeshStandardMaterial({ color: 0x22a8e6, roughness: 0.12, metalness: 0.65, emissive: 0x0a2e44, emissiveIntensity: 0.35 });
-
-  // Main helmet dome
-  const dome = new THREE.Mesh(new THREE.SphereGeometry(0.195, 14, 12), shellMat);
-  dome.scale.set(0.95, 1.0, 1.08);
-  helmet.add(dome);
-
-  // Center racing stripe
-  const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.22, 0.34), stripeMat);
-  stripe.position.set(0, 0.07, -0.01);
-  helmet.add(stripe);
-
-  // Chin guard (forward is +Z on AvatarRig)
-  const chin = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.11, 0.18), shellMat);
-  chin.position.set(0, -0.07, 0.14);
-  chin.rotation.x = 0.2;
-  helmet.add(chin);
-
-  // MX peak visor
-  const visor = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.024, 0.20), stripeMat);
-  visor.position.set(0, 0.13, 0.17);
-  visor.rotation.x = -0.14;
-  helmet.add(visor);
-
-  // Goggles frame & iridescent lens
-  const gFrame = new THREE.Mesh(new THREE.BoxGeometry(0.23, 0.085, 0.07), darkMat);
-  gFrame.position.set(0, 0.02, 0.175);
-  helmet.add(gFrame);
-
-  const gLens = new THREE.Mesh(new THREE.BoxGeometry(0.195, 0.058, 0.03), lensMat);
-  gLens.position.set(0, 0.02, 0.205);
-  helmet.add(gLens);
+  const helmet = buildMxHelmet(accentColor);
 
   ((rider.userData.head as THREE.Group | undefined) ?? rider).add(helmet);
 }
@@ -117,138 +108,101 @@ export function buildPitbikeGroup(
   const body = new THREE.Group();
   root.add(body);
 
-  const accentMat = new THREE.MeshStandardMaterial({ color: accentColor, roughness: 0.36, metalness: 0.12 });
-  const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf4f0e6, roughness: 0.45, metalness: 0.05 });
-  const frameMat = new THREE.MeshStandardMaterial({ color: 0x2a2f36, roughness: 0.48, metalness: 0.6 });
-  const forkMat = new THREE.MeshStandardMaterial({ color: 0xd9a938, roughness: 0.28, metalness: 0.78 });
-  const chromeMat = new THREE.MeshStandardMaterial({ color: 0xc8d0d8, roughness: 0.22, metalness: 0.85 });
-  const seatMat = new THREE.MeshStandardMaterial({ color: 0x1d2024, roughness: 0.88, metalness: 0.04 });
+  const accentDark = new THREE.Color(accentColor).multiplyScalar(0.62).getHex();
 
   // Wheels: rear (0.28m) at z = -0.58, front (0.31m) at z = +0.62
-  const rearWheel = makeWheel(0.28, 0.12);
+  const rearWheel = makeWheel(0.28, 0.12, HUE.yellow);
   rearWheel.position.set(0, 0.28, -0.58);
   body.add(rearWheel);
 
-  const frontWheel = makeWheel(0.31, 0.10);
+  const frontWheel = makeWheel(0.31, 0.1, HUE.yellow);
   frontWheel.position.set(0, 0.31, 0.62);
   body.add(frontWheel);
 
-  // Rear swingarm & monoshock
-  const swingL = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.06, 0.56), chromeMat);
-  swingL.position.set(-0.085, 0.32, -0.34);
-  swingL.rotation.x = -0.14;
-  const swingR = swingL.clone();
-  swingR.position.x = 0.085;
-  body.add(swingL, swingR);
-
-  const shock = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.34, 8), accentMat);
-  shock.position.set(0, 0.50, -0.22);
-  shock.rotation.x = 0.48;
-  body.add(shock);
-
-  // Main tubular frame & 85cc 2-stroke engine block
-  const engine = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.24, 0.28), chromeMat);
-  engine.position.set(0, 0.38, -0.02);
-  body.add(engine);
-
-  const cylHead = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.085, 0.18, 10), frameMat);
-  cylHead.position.set(0, 0.55, 0.05);
-  cylHead.rotation.x = 0.22;
-  body.add(cylHead);
-
-  // 2-stroke expansion chamber exhaust pipe + silencer
-  const pipeFront = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.026, 0.36, 8), chromeMat);
-  pipeFront.position.set(0.11, 0.45, 0.12);
-  pipeFront.rotation.set(0.95, 0, -0.22);
-  body.add(pipeFront);
-
-  const silencer = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.38, 8), frameMat);
-  silencer.position.set(0.12, 0.60, -0.44);
-  silencer.rotation.x = Math.PI / 2 - 0.24;
-  body.add(silencer);
-
-  // Fuel tank & radiator shrouds
-  const tank = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.17, 0.36), accentMat);
-  tank.position.set(0, 0.72, 0.16);
-  tank.rotation.x = -0.18;
-  body.add(tank);
-
-  const shroudL = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.18, 0.26), accentMat);
-  shroudL.position.set(-0.125, 0.66, 0.24);
-  shroudL.rotation.set(-0.22, 0.18, 0);
-  const shroudR = shroudL.clone();
-  shroudR.position.x = 0.125;
-  shroudR.rotation.y = -0.18;
-  body.add(shroudL, shroudR);
-
-  // Contoured MX seat + high rear fender + side number plates
-  const seat = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.09, 0.56), seatMat);
-  seat.position.set(0, 0.74, -0.18);
-  seat.rotation.x = 0.06;
-  body.add(seat);
-
-  const rearFender = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.035, 0.42), accentMat);
-  rearFender.position.set(0, 0.74, -0.62);
-  rearFender.rotation.x = -0.26;
-  body.add(rearFender);
-
-  const plateL = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.14, 0.28), whiteMat);
-  plateL.position.set(-0.115, 0.64, -0.36);
-  const plateR = plateL.clone();
-  plateR.position.x = 0.115;
-  body.add(plateL, plateR);
-
-  // Footpegs
-  const pegs = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.03, 0.05), frameMat);
-  pegs.position.set(0, 0.37, -0.06);
-  body.add(pegs);
+  const y = new Yard();
+  // Schwinge, Kette, Federbein
+  for (const side of [-1, 1]) {
+    y.bar([side * 0.09, 0.28, -0.6], [side * 0.075, 0.38, -0.1], 0.026, HUE.steel, 5);
+    y.box([side * 0.092, 0.28, -0.6], [0.03, 0.07, 0.11], HUE.stone);
+  }
+  y.bar([0.075, 0.33, -0.58], [0.075, 0.42, -0.1], 0.008, HUE.plumDark, 3).bar([0.075, 0.22, -0.56], [0.075, 0.33, -0.1], 0.008, HUE.plumDark, 3);
+  y.bar([0, 0.37, -0.3], [0, 0.68, -0.14], 0.018, HUE.steel, 6);
+  for (let i = 0; i < 5; i += 1) y.geo(new THREE.TorusGeometry(0.034, 0.011, 4, 8), HUE.yellow, [0, 0.43 + i * 0.045, -0.27 + i * 0.023], [Math.PI / 2 - 0.48, 0, 0]);
+  // Rahmen: Unterzüge, Oberrohr, Heckrahmen
+  for (const side of [-1, 1]) {
+    y.bar([side * 0.03, 0.74, 0.34], [side * 0.08, 0.28, 0.16], 0.02, accentDark, 6).bar([side * 0.08, 0.28, 0.16], [side * 0.085, 0.27, -0.12], 0.02, accentDark, 6);
+    y.bar([side * 0.085, 0.27, -0.12], [side * 0.07, 0.66, -0.14], 0.02, accentDark, 6).bar([side * 0.07, 0.68, -0.1], [side * 0.06, 0.74, -0.52], 0.015, accentDark, 5);
+    y.bar([side * 0.07, 0.42, -0.14], [side * 0.06, 0.72, -0.46], 0.013, accentDark, 5);
+  }
+  y.bar([0, 0.76, 0.34], [0, 0.66, -0.12], 0.026, accentDark, 6);
+  // Motor: Gehäuse, Deckel, Zylinder mit Kühlrippen, Kickstarter
+  y.block([0, 0.27, 0.0], [0.17, 0.17, 0.3], HUE.stone, 0.03);
+  for (const side of [-1, 1]) y.cyl([side * 0.095, 0.36, -0.04], 0.075, 0.03, HUE.steel, [0, 0, Math.PI / 2], 10).cyl([side * 0.113, 0.36, -0.04], 0.03, 0.012, HUE.yellow, [0, 0, Math.PI / 2], 8);
+  for (let i = 0; i < 6; i += 1) y.box([0, 0.46 + i * 0.026, 0.07 + i * 0.006], [i === 5 ? 0.1 : 0.145, 0.015, i === 5 ? 0.1 : 0.15], i === 5 ? HUE.brick : HUE.steel, [0.2, 0, 0]);
+  y.box([0, 0.53, 0.09], [0.1, 0.16, 0.1], HUE.stone, [0.2, 0, 0]).bar([0.12, 0.36, -0.04], [0.15, 0.5, -0.14], 0.011, HUE.steel, 5);
+  // Auspuff: Krümmer mit Bauch, Endrohr
+  const pipe: [P3, number][] = [[[0.03, 0.52, 0.16], 0.02], [[0.09, 0.4, 0.26], 0.03], [[0.135, 0.38, 0.12], 0.045], [[0.135, 0.5, -0.06], 0.045], [[0.125, 0.58, -0.22], 0.024], [[0.125, 0.62, -0.34], 0.022]];
+  for (let i = 0; i < pipe.length - 1; i += 1) {
+    const [[p, r], [q, r2]] = [pipe[i]!, pipe[i + 1]!];
+    const [v, w] = [new THREE.Vector3(...p), new THREE.Vector3(...q)];
+    const g = new THREE.CylinderGeometry(r2, r, v.distanceTo(w) + 0.012, 8);
+    g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), w.clone().sub(v).normalize()));
+    y.geo(g, HUE.steel, v.add(w).multiplyScalar(0.5).toArray() as [number, number, number]);
+  }
+  y.bar([0.125, 0.61, -0.32], [0.125, 0.7, -0.66], 0.036, HUE.plum, 8).bar([0.125, 0.7, -0.66], [0.125, 0.708, -0.69], 0.024, HUE.yellow, 6);
+  // Tank, Kühlerverkleidung, Sitzbank, Heck
+  loft(y, [[-0.06, 0.69, 0.075, 0.09], [0.08, 0.67, 0.105, 0.16], [0.24, 0.68, 0.105, 0.17], [0.36, 0.73, 0.05, 0.1]], accentColor);
+  y.cyl([0, 0.855, 0.17], 0.035, 0.03, HUE.plum, undefined, 8);
+  for (const side of [-1, 1]) {
+    const shroud: P3[] = [[side * 0.115, 0.8, 0.1], [side * 0.1, 0.62, 0.06], [side * 0.13, 0.5, 0.24], [side * 0.165, 0.62, 0.42], [side * 0.14, 0.78, 0.38]];
+    for (let k = 1; k < 4; k += 1) for (const flip of [false, true]) flip === side > 0 ? y.tri(shroud[0]!, shroud[k]!, shroud[k + 1]!, accentColor) : y.tri(shroud[0]!, shroud[k + 1]!, shroud[k]!, accentColor);
+    const s2: P3[] = [[side * 0.128, 0.73, 0.14], [side * 0.137, 0.6, 0.18], [side * 0.163, 0.66, 0.37], [side * 0.152, 0.74, 0.36]];
+    if (side > 0) y.quad(s2[1]!, s2[0]!, s2[3]!, s2[2]!, HUE.white);
+    else y.quad(s2[0]!, s2[1]!, s2[2]!, s2[3]!, HUE.white);
+    // Seitentafel mit Startnummer
+    const p: P3[] = [[side * 0.09, 0.7, -0.16], [side * 0.098, 0.52, -0.2], [side * 0.098, 0.6, -0.5], [side * 0.075, 0.74, -0.52]];
+    for (const flip of [false, true]) flip === side > 0 ? y.quad(p[0]!, p[1]!, p[2]!, p[3]!, HUE.white) : y.quad(p[3]!, p[2]!, p[1]!, p[0]!, HUE.white);
+    plateNumber(y, "85", new THREE.Vector3(side * 0.099, 0.64, -0.32), new THREE.Vector3(0, 0, -side), new THREE.Vector3(0, 1, 0), 0.1, HUE.plumDark);
+  }
+  loft(y, [[0.1, 0.78, 0.06, 0.06], [0.0, 0.745, 0.085, 0.07], [-0.2, 0.725, 0.09, 0.07], [-0.44, 0.745, 0.08, 0.06], [-0.5, 0.76, 0.05, 0.035]], HUE.plum, HUE.plumDark);
+  y.box([0, 0.8, -0.2], [0.13, 0.008, 0.02], HUE.yellow);
+  loft(y, [[-0.36, 0.71, 0.075, 0.035], [-0.6, 0.76, 0.085, 0.035], [-0.82, 0.85, 0.06, 0.022]], accentColor);
+  // Fußrasten
+  y.box([0, 0.36, -0.06], [0.42, 0.022, 0.045], HUE.plum);
+  for (const side of [-1, 1]) y.box([side * 0.2, 0.372, -0.06], [0.1, 0.02, 0.06], HUE.steel);
+  body.add(new THREE.Mesh(y.done(), vehiclePaint));
 
   // Steering assembly (forks, triple clamp, front fender, number plate, handlebars)
   const bars = new THREE.Group();
   bars.position.set(0, 0.78, 0.38);
   body.add(bars);
-
-  const forkL = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.022, 0.64, 8), forkMat);
-  forkL.position.set(-0.085, -0.22, 0.12);
-  forkL.rotation.x = -0.40;
-  const forkR = forkL.clone();
-  forkR.position.x = 0.085;
-  bars.add(forkL, forkR);
-
-  const frontFender = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.03, 0.42), accentMat);
-  frontFender.position.set(0, -0.10, 0.26);
-  frontFender.rotation.x = 0.12;
-  bars.add(frontFender);
-
-  const frontPlate = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.22, 0.035), whiteMat);
-  frontPlate.position.set(0, 0.04, 0.11);
-  frontPlate.rotation.x = -0.22;
-  bars.add(frontPlate);
-
-  const barTube = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.68, 8), chromeMat);
-  barTube.rotation.z = Math.PI / 2;
-  barTube.position.set(0, 0.16, 0.0);
-  bars.add(barTube);
-
-  const barPad = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.20, 8), accentMat);
-  barPad.rotation.z = Math.PI / 2;
-  barPad.position.set(0, 0.16, 0.0);
-  bars.add(barPad);
-
-  const gripGeo = new THREE.CylinderGeometry(0.022, 0.022, 0.13, 8);
-  const gripL = new THREE.Mesh(gripGeo, seatMat);
-  gripL.rotation.z = Math.PI / 2;
-  gripL.position.set(-0.30, 0.16, 0.0);
-  const gripR = gripL.clone();
-  gripR.position.x = 0.30;
-  bars.add(gripL, gripR);
+  const f = new Yard();
+  for (const side of [-1, 1]) {
+    f.bar([side * 0.082, 0.1, -0.02], [side * 0.082, -0.2, 0.108], 0.026, HUE.yellow, 7).bar([side * 0.082, -0.18, 0.1], [side * 0.082, -0.47, 0.235], 0.019, HUE.steel, 7);
+    f.box([side * 0.082, -0.46, 0.235], [0.045, 0.08, 0.06], HUE.plum);
+    f.bar([side * 0.05, 0.1, 0.0], [side * 0.16, 0.17, 0.0], 0.015, HUE.steel, 6).bar([side * 0.16, 0.17, 0.0], [side * 0.34, 0.16, -0.02], 0.015, HUE.steel, 6);
+    f.bar([side * 0.235, 0.163, -0.01], [side * 0.36, 0.16, -0.022], 0.022, HUE.plumDark, 7);
+    f.bar([side * 0.2, 0.165, 0.03], [side * 0.32, 0.15, 0.055], 0.007, HUE.steel, 4).box([side * 0.205, 0.165, 0.015], [0.03, 0.035, 0.04], HUE.plum);
+  }
+  f.box([0, 0.08, -0.01], [0.22, 0.03, 0.07], HUE.stone).box([0, -0.08, 0.055], [0.22, 0.035, 0.07], HUE.stone);
+  f.bar([-0.12, 0.155, 0.01], [0.12, 0.155, 0.01], 0.033, accentColor, 8).box([0, 0.162, 0.01], [0.09, 0.056, 0.058], HUE.white);
+  // Nummerntafel vorn mit abgeschrägten Ecken
+  const up = new THREE.Vector3(0, Math.cos(0.26), -Math.sin(0.26));
+  const right = new THREE.Vector3(1, 0, 0);
+  const face = new THREE.Vector3(0, 0.03, 0.105);
+  const outline = [[-0.07, -0.13], [0.07, -0.13], [0.11, 0.03], [0.09, 0.12], [-0.09, 0.12], [-0.11, 0.03]].map(([u, v]): P3 => face.clone().addScaledVector(right, u!).addScaledVector(up, v!).toArray() as [number, number, number]);
+  for (let k = 1; k < 5; k += 1) f.tri(outline[0]!, outline[k]!, outline[k + 1]!, HUE.white).tri(outline[0]!, outline[k + 1]!, outline[k]!, HUE.white);
+  plateNumber(f, "85", face, right, up, 0.11, accentDark);
+  loft(f, [[0.02, -0.12, 0.05, 0.03], [0.16, -0.095, 0.078, 0.034], [0.34, -0.12, 0.08, 0.034], [0.52, -0.2, 0.05, 0.022]], accentColor);
+  f.bar([-0.09, 0.06, 0.09], [-0.085, -0.3, 0.17], 0.007, HUE.plumDark, 3);
+  bars.add(new THREE.Mesh(f.done(), vehiclePaint));
 
   // Elaborated character model rider (NEVER placeholder boxes!)
   let rider: THREE.Group | null = null;
   if (options?.withRider !== false) {
     const cfg = options?.riderConfig ?? defaultAvatarForSeed("mx-" + String(options?.riderSeed ?? 85));
     // Race suit: nobody rides motocross in a dress or shorts
-    rider = buildAvatarRig({ ...cfg, shirtStyle: "striped", bottomStyle: "cargo", shoeStyle: "boots" }, { articulated: true });
+    rider = buildAvatarRig({ ...cfg, shirtStyle: "striped", bottomStyle: "cargo", shoeStyle: "boots", accessory: "none", hairStyle: cfg.hairStyle === "long" || cfg.hairStyle === "braid" ? cfg.hairStyle : "buzz" }, { articulated: true });
     // Compact MX stance: seat under the hips, boots on the pegs, hands on the grips
     rider.scale.setScalar(0.74);
     rider.position.set(0, 0.37, -0.04);
@@ -273,9 +227,9 @@ export function buildPitbikeCockpit(accentColor = 0xd94b26): PitbikeCockpitRig {
 
   const accentMat = new THREE.MeshStandardMaterial({ color: accentColor, roughness: 0.34, metalness: 0.14 });
   const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf4f0e6, roughness: 0.42, metalness: 0.06 });
-  const metalMat = new THREE.MeshStandardMaterial({ color: 0xc2cbd4, roughness: 0.25, metalness: 0.82 });
-  const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e2228, roughness: 0.8, metalness: 0.1 });
-  const gloveMat = new THREE.MeshStandardMaterial({ color: 0x262c34, roughness: 0.72, metalness: 0.06 });
+  const metalMat = new THREE.MeshStandardMaterial({ color: 0xcfc6bf, roughness: 0.25, metalness: 0.82 });
+  const darkMat = new THREE.MeshStandardMaterial({ color: 0x41343f, roughness: 0.8, metalness: 0.1 });
+  const gloveMat = new THREE.MeshStandardMaterial({ color: 0x5b4c58, roughness: 0.72, metalness: 0.06 });
   const cuffMat = new THREE.MeshStandardMaterial({ color: accentColor, roughness: 0.55, metalness: 0.08 });
 
   // Main handlebar tube
@@ -298,7 +252,7 @@ export function buildPitbikeCockpit(accentColor = 0xd94b26): PitbikeCockpitRig {
   clamp.position.set(0, -0.055, -0.04);
   bars.add(clamp);
 
-  const forkCapMat = new THREE.MeshStandardMaterial({ color: 0xd9a938, roughness: 0.25, metalness: 0.8 });
+  const forkCapMat = new THREE.MeshStandardMaterial({ color: 0xf5b83a, roughness: 0.25, metalness: 0.8 });
   for (const sx of [-0.095, 0.095]) {
     const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.06, 10), forkCapMat);
     cap.position.set(sx, -0.04, -0.04);

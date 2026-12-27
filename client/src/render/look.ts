@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { WALL_PAINTS } from "./modelStyle.ts";
 import type { BiomeId, Climate } from "../../../shared/src/index.ts";
 import type { GfxProfile } from "./quality.ts";
 
@@ -301,7 +302,9 @@ export function seaMaterial(): THREE.ShaderMaterial {
         vec2 bmUv2 = vec2(vWorld.x * 0.071 - vWorld.z * 0.029, vWorld.x * 0.029 + vWorld.z * 0.071) + vec2(-uTime * 0.031, uTime * 0.022);
         vec2 bn1 = texture2D(uNormalMap, bmUv1).xy * 2.0 - 1.0;
         vec2 bn2 = texture2D(uNormalMap, bmUv2).xy * 2.0 - 1.0;
-        float bumpW = mix(0.28, 1.0, midW);
+        // From high up the small ripples are finer than a pixel and the sun turned them into a grey grid: keep them calm there
+        float high = smoothstep(150.0, 480.0, camDist);
+        float bumpW = mix(0.28, 1.0, midW) * (1.0 - 0.85 * high);
         vec2 bumpXZ = (bn1 * 0.58 + bn2 * 0.42) * 0.24 * bumpW;
         vec3 n = normalize(vNormalW + vec3(rp.x * 0.30 + bumpXZ.x, 0.0, rp.y * 0.30 + bumpXZ.y));
         vec3 view = normalize(cameraPosition - vWorld);
@@ -324,7 +327,7 @@ export function seaMaterial(): THREE.ShaderMaterial {
           * (1.0 - smoothstep(480.0, 1500.0, dist));
         vec3 glitter = mix(vec3(1.0, 0.92, 0.72), vec3(0.78, 0.88, 1.0), uNight);
         float microSpec = pow(max(dot(n, h), 0.0001), 44.0) * bumpW;
-        color += glitter * ((spec * 0.30 + microSpec * 0.08) * (1.0 - smoothstep(480.0, 1450.0, dist)) + streak * mix(0.085, 0.032, uNight));
+        color += glitter * ((spec * 0.30 + microSpec * 0.08) * (1.0 - 0.6 * high) * (1.0 - smoothstep(480.0, 1450.0, dist)) + streak * mix(0.085, 0.032, uNight));
         // Night: smooth moon reflection and shimmering column across all zoom levels.
         vec3 camFwd = -vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]);
         vec2 fwdXZ = normalize(camFwd.xz + vec2(0.0001));
@@ -490,7 +493,7 @@ export function applyLook(
   hemi.groundColor.copy(mixHex(rainy ? 0x4b5e5a : mood.ground, NIGHT.ground, nightAmt));
   // Crisp cool-slate rain & cool-indigo night ambience so warm windows and street lamps pop.
   // Nacht bewusst hell (Mondlicht): Figuren und Bäume sollen Farbe behalten.
-  hemi.intensity = lerp(rainy ? 0.86 : 1.02 + (1 - goldenAmt) * 0.3, 1.02, nightAmt);
+  hemi.intensity = lerp(rainy ? 1.5 : 1.7 + (1 - goldenAmt) * 0.25, 1.5, nightAmt);
 
   const sunDay = rainy
     ? 0xc8dcf0
@@ -500,7 +503,7 @@ export function applyLook(
         .lerp(mixB.set(0xff9642), duskAmt * 0.95)
         .getHex();
   sun.color.copy(mixHex(sunDay, NIGHT.moon, nightAmt));
-  sun.intensity = lerp(1.12 + mood.sunBoost + elev * 0.56 + goldenAmt * 0.52, 0.9, nightAmt) * (rainy ? 0.62 : cloudy ? 0.8 : 1);
+  sun.intensity = lerp(2.5 + mood.sunBoost + elev * 0.7 + goldenAmt * 0.6, 1.3, nightAmt) * (rainy ? 0.62 : cloudy ? 0.8 : 1);
   sun.castShadow = quality.shadows && !night;
 
   fill.position.set(target.x - sunDir.x * 80, 36, target.z - sunDir.z * 80);
@@ -653,11 +656,14 @@ export const COLOR_GRADE = {
 
 export function nightWindowCompile(shader: THREE.WebGLProgramParametersWithUniforms): void {
   shader.uniforms.uNightWindows = { value: 0 };
+  shader.uniforms.uWalls = { value: WALL_PAINTS.map((hex) => new THREE.Color(hex)) };
   shader.vertexShader = shader.vertexShader
     .replace(
       "#include <common>",
       `#include <common>
        attribute float aWindow;
+       #define WALLS ${WALL_PAINTS.length}.0
+       uniform vec3 uWalls[${WALL_PAINTS.length}];
        varying float vWindow;
        varying vec3 vWinWorld;`,
     )
@@ -665,7 +671,15 @@ export function nightWindowCompile(shader: THREE.WebGLProgramParametersWithUnifo
       "#include <project_vertex>",
       `#include <project_vertex>
        {
-         vWindow = aWindow;
+         vWindow = aWindow < 1.5 ? aWindow : 0.0;
+         #if defined(USE_INSTANCING) && defined(USE_INSTANCING_COLOR)
+         if (aWindow > 1.5) {
+           // Every house has its own coat of paint, fixed by where it stands
+           vec2 spot = floor(instanceMatrix[3].xz * 0.1 + 0.5);
+           float pick = fract(sin(dot(spot, vec2(12.9898, 78.233))) * 43758.5453) * WALLS;
+           vColor.xyz = uWalls[int(min(pick, WALLS - 1.0))] * instanceColor.xyz;
+         }
+         #endif
          vec4 winW = vec4(transformed, 1.0);
          #ifdef USE_INSTANCING
          winW = instanceMatrix * winW;
@@ -837,7 +851,12 @@ function buildDioramaCloudGeometry(): THREE.BufferGeometry {
   return geo;
 }
 
-export function layoutClouds(clouds: THREE.InstancedMesh, target: THREE.Vector3, timeSec = 0, walking = false): void {
+export function layoutClouds(clouds: THREE.InstancedMesh, target: THREE.Vector3, timeSec = 0, walking = false, camera?: THREE.Vector3): void {
+  // Hohe Kamera: Wolken zwischen ihr und der Stadt schrumpfen weg, sonst verdecken sie beim Drehen das Bild.
+  const camX = camera ? camera.x - target.x : 0;
+  const camZ = camera ? camera.z - target.z : 0;
+  const away = Math.hypot(camX, camZ) || 1;
+  const high = camera && !walking ? THREE.MathUtils.smoothstep(camera.y, 45, 80) : 0;
   const az = DEFAULT_AZIMUTH;
   const fwdX = -Math.sin(az);
   const fwdZ = -Math.cos(az);
@@ -857,7 +876,8 @@ export function layoutClouds(clouds: THREE.InstancedMesh, target: THREE.Vector3,
       target.z + fwdZ * push + leftZ * rawSide,
     );
     cloudDummy.rotation.set(0, az + (i % 5) * 0.42, 0.03 * ((i % 3) - 1));
-    const s = (0.78 + (i % 4) * 0.22) * (walking ? 1.85 : 1);
+    const toward = ((cloudDummy.position.x - target.x) * camX + (cloudDummy.position.z - target.z) * camZ) / away;
+    const s = (0.78 + (i % 4) * 0.22) * (walking ? 1.85 : 1) * (1 - high * THREE.MathUtils.smoothstep(toward, -70, 10));
     cloudDummy.scale.set(s * 1.35, s * 0.85, s * 1.05);
     cloudDummy.updateMatrix();
     clouds.setMatrixAt(i, cloudDummy.matrix);

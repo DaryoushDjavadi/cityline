@@ -254,52 +254,87 @@ export function roadNeighbors(city: CityState, cell: number): number[] {
 }
 
 /** Shortest road path between any road cell adjacent to fromCell and any road cell adjacent to toCell. */
-export function findRoadPath(city: CityState, fromCell: number, toCell: number, maxNodes = 280): number[] | null {
-  const starts = roadNeighbors(city, fromCell);
-  const goals = new Set(roadNeighbors(city, toCell));
-  if (starts.length === 0 || goals.size === 0) return null;
-  for (const s of starts) {
-    if (goals.has(s)) return [s];
+export function findRoadPath(city: CityState, fromCell: number, toCell: number): number[] | null {
+  return pathTo(city, roadTree(roadTrees(city), city, fromCell), toCell);
+}
+
+/** Every road cell reachable from one building: one flood answers all "how far is it to …" at once. */
+interface RoadTree {
+  prev: Int16Array | Int32Array;
+  /** Order of discovery + 1; 0 = not reachable. */
+  order: Int16Array | Int32Array;
+  /** Number of road cells up to here. */
+  length: Int16Array | Int32Array;
+}
+
+const MAX_TREES = 64;
+const treeMemo = new WeakMap<CityState, { roads: Uint8Array; trees: Map<number, RoadTree> }>();
+
+/** Known floods of this city; thrown away as soon as a road changes. */
+function roadTrees(city: CityState): Map<number, RoadTree> {
+  const known = treeMemo.get(city);
+  if (known && known.roads.length === city.roads.length) {
+    let same = true;
+    for (let i = 0; i < city.roads.length; i += 1) {
+      if (known.roads[i] !== city.roads[i]) {
+        same = false;
+        break;
+      }
+    }
+    if (same) return known.trees;
   }
+  const trees = new Map<number, RoadTree>();
+  treeMemo.set(city, { roads: city.roads.slice(), trees });
+  return trees;
+}
+
+function roadTree(trees: Map<number, RoadTree>, city: CityState, fromCell: number): RoadTree {
+  const known = trees.get(fromCell);
+  if (known) return known;
   const total = city.width * city.height;
-  const prev = new Int32Array(total);
-  prev.fill(-1);
-  const visited = new Uint8Array(total);
+  const Numbers = total < 32_767 ? Int16Array : Int32Array;
+  const tree: RoadTree = { prev: new Numbers(total).fill(-1), order: new Numbers(total), length: new Numbers(total) };
   const queue: number[] = [];
-  for (const s of starts) {
-    visited[s] = 1;
-    queue.push(s);
-  }
-  let head = 0;
-  let found = -1;
-  while (head < queue.length && head < maxNodes) {
-    const cur = queue[head++];
+  const visit = (cell: number, from: number): void => {
+    if (tree.order[cell] !== 0) return;
+    queue.push(cell);
+    tree.order[cell] = queue.length;
+    tree.prev[cell] = from;
+    tree.length[cell] = from < 0 ? 1 : tree.length[from]! + 1;
+  };
+  for (const start of roadNeighbors(city, fromCell)) visit(start, -1);
+  for (let head = 0; head < queue.length; head += 1) {
+    const cur = queue[head]!;
     const { x, y } = cellCoords(city, cur);
     for (const dir of DIRS) {
       const nx = x + dir.dx;
       const ny = y + dir.dy;
       if (!inBounds(city, nx, ny)) continue;
       const next = cellIndex(city, nx, ny);
-      if (visited[next] || !isRoadCell(city, next)) continue;
-      visited[next] = 1;
-      prev[next] = cur;
-      if (goals.has(next)) {
-        found = next;
-        break;
-      }
-      queue.push(next);
+      if (isRoadCell(city, next)) visit(next, cur);
     }
-    if (found >= 0) break;
   }
-  if (found < 0) return null;
+  if (trees.size >= MAX_TREES) trees.clear();
+  trees.set(fromCell, tree);
+  return tree;
+}
+
+/** The road cell in front of `toCell` that the flood reached first, or -1. */
+function arrival(city: CityState, tree: RoadTree, toCell: number): number {
+  let best = -1;
+  for (const goal of roadNeighbors(city, toCell)) {
+    const order = tree.order[goal]!;
+    if (order > 0 && (best < 0 || order < tree.order[best]!)) best = goal;
+  }
+  return best;
+}
+
+function pathTo(city: CityState, tree: RoadTree, toCell: number): number[] | null {
+  let cur = arrival(city, tree, toCell);
+  if (cur < 0) return null;
   const path: number[] = [];
-  let cur = found;
-  while (cur >= 0) {
-    path.push(cur);
-    cur = prev[cur];
-  }
-  path.reverse();
-  return path;
+  for (; cur >= 0; cur = tree.prev[cur]!) path.push(cur);
+  return path.reverse();
 }
 
 /** Human-readable German label for a building cell on a logistics route. */
@@ -421,21 +456,27 @@ function pickOrderForDepot(
   if (producers.length === 0) return null;
 
   let best: CandidateOrder | null = null;
+  const trees = roadTrees(city);
+  const fromStart = roadTree(trees, city, startCell);
+  const wanted = new Map<CargoKind, ReturnType<typeof collectConsumers>>();
   for (const prod of producers) {
-    const pathToPickup = findRoadPath(city, startCell, prod.cell);
-    if (!pathToPickup) continue;
-    const consumers = collectConsumers(city, prod.cargo, depotCell);
+    const pickup = arrival(city, fromStart, prod.cell);
+    if (pickup < 0) continue;
+    const pickupLength = fromStart.length[pickup]!;
+    const fromProducer = roadTree(trees, city, prod.cell);
+    let consumers = wanted.get(prod.cargo);
+    if (!consumers) wanted.set(prod.cargo, (consumers = collectConsumers(city, prod.cargo, depotCell)));
     for (const cons of consumers) {
       if (cons.cell === prod.cell) continue;
-      const leg2 = findRoadPath(city, prod.cell, cons.cell);
-      if (!leg2) continue;
+      const target = arrival(city, fromProducer, cons.cell);
+      if (target < 0) continue;
       // Score prefers variety (not already served), unboosted targets, and shorter routes.
       let score = cons.priority;
       if (!busySources.has(prod.cell)) score += 14;
       if (!busyTargets.has(cons.cell)) score += 12;
       const sup = state.supplied[cons.cell];
       if (!sup || sup.untilTick < city.tick) score += 10;
-      score -= (pathToPickup.length + leg2.length) * 0.25;
+      score -= (pickupLength + fromProducer.length[target]!) * 0.25;
       // Small deterministic tie-breaker per tick + truck counter so orders rotate naturally.
       score += ((prod.cell * 17 + cons.cell * 31 + state.nextTruckId * 13 + city.tick) % 7) * 0.5;
       if (!best || score > best.score) {
@@ -449,22 +490,22 @@ function pickOrderForDepot(
           toLabel: buildingLabel(city, cons.cell),
           payout: cons.payout,
           effectLabel: cons.effectLabel,
-          pathToPickup,
+          pathToPickup: [],
           score,
         };
       }
     }
   }
+  if (best) best.pathToPickup = pathTo(city, fromStart, best.fromCell) ?? [];
   return best;
 }
 
 export function syncLogisticsDepots(city: CityState): LogisticsState | null {
-  const hasAny = city.services.some((k) => k === ServiceKind.Logistics);
+  const hasAny = city.services.includes(ServiceKind.Logistics);
   if (!hasAny && !city.progress?.logistics) return null;
   const state = ensureLogistics(city);
   const present = new Set<number>();
-  for (let i = 0; i < city.services.length; i += 1) {
-    if (city.services[i] !== ServiceKind.Logistics) continue;
+  for (let i = city.services.indexOf(ServiceKind.Logistics); i >= 0; i = city.services.indexOf(ServiceKind.Logistics, i + 1)) {
     present.add(i);
     if (!state.depots.some((d) => d.cell === i)) {
       state.depots.push({ cell: i, drivers: 0, deliveries: 0, earned: 0 });
@@ -777,7 +818,7 @@ export function depotStatus(city: CityState, cell: number): DepotStatus {
   if (connectedRoad) {
     const count = city.width * city.height;
     for (let i = 0; i < count; i += 1) {
-      if (isProducerCell(city, i) && findRoadPath(city, cell, i, 220)) {
+      if (isProducerCell(city, i) && findRoadPath(city, cell, i)) {
         reachableProducers += 1;
       }
     }

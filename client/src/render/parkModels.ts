@@ -4,8 +4,10 @@
  */
 import * as THREE from "three";
 import type { ParkObject } from "../../../shared/src/index.ts";
-import { acacia, ballPart as ball, box, compose, conifer, cylPart as cyl, pitch, type Part } from "./models.ts";
-import { externalParkGeometry } from "./externalModels.ts";
+import { ballPart as ball, box, buildTreeModels, compose as merge, cylPart as cyl, pitch, type Part } from "./models.ts";
+import { parkStyle, STYLE } from "./modelStyle.ts";
+
+const compose = (parts: Part[]): THREE.BufferGeometry => merge(parkStyle(parts));
 
 const WOOD = 0x8a5a34;
 const WOOD_LIGHT = 0xb07c4c;
@@ -265,16 +267,6 @@ function toilet(): Part[] {
   ];
 }
 
-function tree(): Part[] {
-  return [
-    cyl(0, 0.8, 0, 0.16, 1.6, 0x6e5238),
-    ball(0, 2.1, 0, 0.95, 0x6aa04c, 0.85),
-    ball(0.5, 1.8, 0.25, 0.65, 0x7aae56, 0.6),
-    ball(-0.45, 1.85, -0.2, 0.7, 0x5f9444, 0.62),
-    ball(0.1, 2.65, -0.1, 0.55, 0x82b65c, 0.5),
-  ];
-}
-
 function flowers(): Part[] {
   const parts: Part[] = [
     box(0, 0.1, 0, 1.6, 0.2, 1.6, 0x7a5a3c),
@@ -302,35 +294,63 @@ function flowers(): Part[] {
   return parts;
 }
 
-/** Entrance gate on the park edge: arch with sign, ticket booth, flags. Path runs along z. */
+/**
+ * Entrance gate on the park edge: two towers with pointed roofs, a scalloped arch with a star between
+ * them, bunting and turnstiles. The path runs along z, the arch spans the neighbouring verges.
+ */
 function gate(): Part[] {
-  return [
-    box(0, 0.05, 0, 2.0, 0.1, 2.0, 0xdcc49a),
-    cyl(-1.1, 1.6, 0, 0.24, 3.2, WOOD),
-    cyl(1.1, 1.6, 0, 0.24, 3.2, WOOD),
-    box(0, 3.1, 0, 2.9, 0.32, 0.4, 0x7a4c2c),
-    box(0, 3.7, 0.05, 2.5, 0.8, 0.12, CREAM),
-    box(0, 3.7, 0.12, 2.1, 0.5, 0.04, 0x4f8e3c),
-    ball(0, 3.7, 0.16, 0.22, 0xe0a040),
-    ball(-0.17, 3.9, 0.16, 0.08, 0xe0a040),
-    ball(0.17, 3.9, 0.16, 0.08, 0xe0a040),
-    // 0.181: closed pitched Parkschild roof with cream gables, ridge & brass finials instead of a flat slab.
-    ...pitch(0x3f6e3a, { x: 0, z: 0, width: 3.1, half: 0.42, wallTop: 4.14, eave: 0.16, angle: 0.62, ridgeColor: 0x2f5530, gableColor: CREAM }),
-    ball(0, 4.62, 0.5, 0.07, 0xe2b15a),
-    ball(0, 4.62, -0.5, 0.07, 0xe2b15a),
-    // Stone plinths under the gate posts & warm gate lanterns
-    box(-1.1, 0.14, 0, 0.62, 0.28, 0.62, 0xcfc3aa),
-    box(1.1, 0.14, 0, 0.62, 0.28, 0.62, 0xcfc3aa),
-    box(-1.1, 2.55, 0.3, 0.16, 0.22, 0.16, 0xffe6a8),
-    box(1.1, 2.55, 0.3, 0.16, 0.22, 0.16, 0xffe6a8),
-    cyl(-1.1, 4.6, 0, 0.04, 0.8, 0x5a4030),
-    box(-0.86, 4.85, 0, 0.45, 0.28, 0.03, 0xe24a32),
-    cyl(1.1, 4.6, 0, 0.04, 0.8, 0x5a4030),
-    box(1.34, 4.85, 0, 0.45, 0.28, 0.03, 0xf0b43c),
-    // turnstiles
-    box(-0.45, 0.45, 0, 0.12, 0.8, 0.6, 0x9aa0a6),
-    box(0.45, 0.45, 0, 0.12, 0.8, 0.6, 0x9aa0a6),
-  ];
+  const parts: Part[] = [box(0, 0.05, 0, 2.0, 0.1, 2.0, STYLE.stone)];
+  for (const s of [-1, 1]) {
+    const x = s * 1.42;
+    parts.push(
+      box(x, 0.16, 0, 1.08, 0.32, 1.08, 0xcabfa8),
+      box(x, 1.5, 0, 0.86, 2.4, 0.86, STYLE.cream),
+      box(x, 0.62, 0, 0.92, 0.6, 0.92, STYLE.brick),
+      box(x, 0.95, 0, 0.98, 0.07, 0.98, 0xfdf6ea),
+      box(x, 2.62, 0, 1.0, 0.1, 1.0, 0xfdf6ea),
+      box(x, 2.98, 0, 0.8, 0.62, 0.8, STYLE.teal),
+      box(x, 3.32, 0, 1.0, 0.1, 1.0, 0xfdf6ea),
+      // pointed roof in two rings of tiles, gold ball, pennant
+      { shape: "cone", x, y: 3.72, z: 0, sx: 0.78, sy: 0.72, sz: 0.78, color: STYLE.brick, ry: Math.PI / 6 },
+      { shape: "cone", x, y: 4.22, z: 0, sx: 0.44, sy: 0.9, sz: 0.44, color: STYLE.tile, ry: Math.PI / 6 },
+      cyl(x, 4.86, 0, 0.025, 0.6, WOOD),
+      ball(x, 4.68, 0, 0.09, STYLE.yellow),
+    );
+    for (const f of [-1, 1]) {
+      // round-topped window with a flower box, stripes on the lantern room
+      parts.push(
+        box(x, 1.78, f * 0.44, 0.42, 0.62, 0.05, 0xfdf6ea),
+        box(x, 1.78, f * 0.47, 0.3, 0.5, 0.04, STYLE.lamp),
+        box(x, 1.78, f * 0.495, 0.035, 0.5, 0.02, 0xfdf6ea),
+        box(x, 1.4, f * 0.53, 0.5, 0.13, 0.16, WOOD),
+        ball(x - 0.13, 1.5, f * 0.54, 0.15, 0x5c9646, 0.1),
+        ball(x + 0.13, 1.5, f * 0.54, 0.15, 0x6ba850, 0.1),
+        ball(x - 0.12, 1.59, f * 0.6, 0.055, 0xe85a44),
+        ball(x + 0.02, 1.6, f * 0.6, 0.055, STYLE.yellow),
+        ball(x + 0.15, 1.58, f * 0.6, 0.055, 0xf28aa8),
+      );
+      for (const c of [-0.26, 0, 0.26]) parts.push(box(x + c, 2.98, f * 0.41, 0.13, 0.56, 0.03, 0xfdf6ea));
+      // lamp on the inner side
+      parts.push(box(x - s * 0.52, 2.2, f * 0.34, 0.16, 0.05, 0.05, STYLE.plum), box(x - s * 0.6, 2.05, f * 0.34, 0.14, 0.2, 0.14, STYLE.lamp), box(x - s * 0.6, 2.18, f * 0.34, 0.18, 0.05, 0.18, STYLE.plum));
+    }
+    // turnstile post with three arms
+    parts.push(cyl(s * 0.66, 0.42, 0.1, 0.07, 0.72, STYLE.plum), ball(s * 0.66, 0.82, 0.1, 0.09, STYLE.yellow));
+    for (const a of [0, 2.1, 4.2]) parts.push(box(s * (0.5), 0.56 + Math.sin(a) * 0.12, 0.1 + Math.cos(a) * 0.12, 0.34, 0.04, 0.04, STYLE.stone));
+  }
+  // arch: segments along a half circle, striped, with bulbs on both faces
+  const n = 9;
+  for (let i = 0; i < n; i += 1) {
+    const a = Math.PI * ((i + 0.5) / n);
+    const x = -Math.cos(a) * 1.06;
+    const y = 2.62 + Math.sin(a) * 0.98;
+    parts.push(box(x, y, 0, 0.42, 0.36, 0.5, i % 2 ? 0xfdf6ea : STYLE.brick, { rz: Math.PI / 2 - a }));
+    for (const f of [-1, 1]) parts.push(ball(-Math.cos(a) * 1.08, 2.62 + Math.sin(a) * 1.0, f * 0.27, 0.06, STYLE.lamp));
+  }
+  // round shield with a ferris wheel star on top of the arch, readable from both sides
+  parts.push(cyl(0, 3.98, 0, 0.52, 0.3, STYLE.yellow, { rx: Math.PI / 2 }), cyl(0, 3.98, 0, 0.44, 0.36, STYLE.teal, { rx: Math.PI / 2 }), cyl(0, 3.98, 0, 0.13, 0.44, STYLE.yellow, { rx: Math.PI / 2 }));
+  for (let i = 0; i < 4; i += 1) parts.push(box(0, 3.98, 0, 0.8, 0.055, 0.4, 0xfdf6ea, { rz: (i / 4) * Math.PI }));
+  for (let i = 0; i < 8; i += 1) parts.push(box(Math.cos((i / 8) * Math.PI * 2) * 0.38, 3.98 + Math.sin((i / 8) * Math.PI * 2) * 0.38, 0, 0.1, 0.1, 0.42, i % 2 ? STYLE.yellow : STYLE.brick));
+  return parts;
 }
 
 /** Notice board (Feedback-Tafel) beside the gate: wooden frame and roof, notes pinned on it, concept-art style. Faces +z. */
@@ -355,7 +375,8 @@ export function noticeBoardGeometry(): THREE.BufferGeometry {
       ]),
       // little roof and a heart on top (visitors' feedback)
       ...pitch(0x9a4a2a, { x: 0, z: -0.02, width: 2.0, half: 0.4, wallTop: 1.98, eave: 0.12, angle: 0.5 }),
-      ball(0, 2.5, -0.02, 0.17, 0xe8365d, 0.8),
+      ...[-1, 1].map((s) => ball(s * 0.11, 2.72, -0.02, 0.15, STYLE.brick)),
+      box(0, 2.64, -0.02, 0.21, 0.21, 0.2, STYLE.brick, { rz: Math.PI / 4 }),
       box(0, 0.16, 0.12, 1.2, 0.12, 0.5, 0xcfc4ae),
     ];
     geometry = compose(parts);
@@ -374,62 +395,21 @@ export function boothGeometry(): THREE.BufferGeometry {
   ]);
 }
 
-const BUILDERS: Record<Exclude<ParkObject, "path">, () => Part[]> = {
+const BUILDERS: Record<Exclude<ParkObject, "path" | "tree">, () => Part[]> = {
   food: foodStand,
   drink: drinkStand,
   souvenir: souvenirShop,
   bench,
   bin,
   toilet,
-  tree,
   flowers,
   entrance: gate,
 };
 
 const cache = new Map<string, THREE.BufferGeometry>();
 
-/**
- * 0.143: Stände waren neben den Besuchern und im Zu-Fuß-Modus viel zu klein. Tresen bleiben auf
- * Tresenhöhe, alles darüber (Pfosten, Markise, Dach, Schild) wird gestreckt, damit das Dach deutlich
- * über dem Kopf sitzt; die Grundfläche wächst leicht (bleibt innerhalb der Kachel).
- */
-/** 0.151: Handcrafted Studio stalls are built directly at walk-mode scale (skip Kenney GLB override & vertical stretch). */
-const STUDIO_STALLS = new Set(["food", "drink", "souvenir", "toilet"]);
-const BIG_STALLS = new Set<string>();
-const STALL_TOP = 1.32;
-const STALL_SPREAD = 1.1;
-const stretched = new WeakMap<THREE.BufferGeometry, THREE.BufferGeometry>();
-
-function grownStall(source: THREE.BufferGeometry): THREE.BufferGeometry {
-  let out = stretched.get(source);
-  if (out) return out;
-  out = source.clone();
-  out.computeBoundingBox();
-  const box3 = out.boundingBox!;
-  const height = box3.max.y - Math.max(0, box3.min.y);
-  const keep = height * 0.55;
-  const k = (height * STALL_TOP - keep) / (height - keep);
-  const pos = out.getAttribute("position") as THREE.BufferAttribute;
-  for (let i = 0; i < pos.count; i += 1) {
-    const y = pos.getY(i);
-    pos.setXYZ(i, pos.getX(i) * STALL_SPREAD, y > keep ? keep + (y - keep) * k : y, pos.getZ(i) * STALL_SPREAD);
-  }
-  pos.needsUpdate = true;
-  out.computeVertexNormals();
-  out.computeBoundingBox();
-  out.computeBoundingSphere();
-  stretched.set(source, out);
-  return out;
-}
-
 export function parkObjectGeometry(kind: Exclude<ParkObject, "path">): THREE.BufferGeometry {
-  const geo = baseParkObjectGeometry(kind);
-  return BIG_STALLS.has(kind) ? grownStall(geo) : geo;
-}
-
-function baseParkObjectGeometry(kind: Exclude<ParkObject, "path">): THREE.BufferGeometry {
-  const external = STUDIO_STALLS.has(kind) ? null : externalParkGeometry(kind);
-  if (external) return external;
+  if (kind === "tree") return parkTree(0);
   let geometry = cache.get(kind);
   if (!geometry) {
     geometry = compose(BUILDERS[kind]());
@@ -438,15 +418,16 @@ function baseParkObjectGeometry(kind: Exclude<ParkObject, "path">): THREE.Buffer
   return geometry;
 }
 
-/** Trees outside the park fence (conifers and acacias for variety). */
+/** The trees of the city (models.ts), so the park grows the same ones. */
+let trees: THREE.BufferGeometry[] | null = null;
+function parkTree(species: number): THREE.BufferGeometry {
+  trees ??= buildTreeModels().map((model) => model.geometry);
+  return trees[species]!;
+}
+
+/** Trees outside the park fence and on unbuilt meadow: linden, spruce, birch. */
 export function outerTreeGeometry(kind: number): THREE.BufferGeometry {
-  const key = `outer${kind}`;
-  let geometry = cache.get(key);
-  if (!geometry) {
-    geometry = compose(kind === 0 ? conifer(0, 0, 1.4) : kind === 1 ? tree() : acacia(0, 0, 1.2));
-    cache.set(key, geometry);
-  }
-  return geometry;
+  return parkTree([2, 3, 1][kind] ?? 0);
 }
 
 /** 0.158: Parkschild timber flower planter for path junctions, plazas & park gate framing. */
@@ -541,15 +522,15 @@ export function parkBushGeometry(): THREE.BufferGeometry {
       // Low sandstone mulch ring
       cyl(0, 0.06, 0, 0.58, 0.12, 0xcabfa8),
       // Layered sunlit greenery
-      ball(0, 0.34, 0, 0.48, 0x457d3e, 0.78),
-      ball(-0.26, 0.28, 0.14, 0.34, 0x569148, 0.76),
-      ball(0.24, 0.3, -0.14, 0.36, 0x3d7237, 0.8),
-      ball(0.06, 0.48, 0.06, 0.3, 0x67a354, 0.75),
+      ball(0, 0.34, 0, 0.48, 0x457d3e, 0.38),
+      ball(-0.26, 0.28, 0.14, 0.34, 0x569148, 0.26),
+      ball(0.24, 0.3, -0.14, 0.36, 0x3d7237, 0.29),
+      ball(0.06, 0.48, 0.06, 0.3, 0x67a354, 0.24),
       // Warm Parkschild blossoms
-      ball(-0.24, 0.46, 0.22, 0.085, 0xf2b33d, 1),
-      ball(0.18, 0.54, 0.12, 0.08, 0xe4624c, 1),
-      ball(-0.04, 0.56, -0.16, 0.075, 0xf7eed8, 1),
-      ball(0.28, 0.42, -0.18, 0.08, 0xf2b33d, 1),
+      ball(-0.26, 0.48, 0.26, 0.085, 0xf2b33d),
+      ball(0.16, 0.66, 0.2, 0.085, 0xe4624c),
+      ball(-0.1, 0.7, -0.04, 0.08, 0xf7eed8),
+      ball(0.4, 0.5, -0.1, 0.085, 0xf2b33d),
     ]);
     cache.set("parkBush", geometry);
   }
@@ -586,8 +567,8 @@ export function parkFountainGeometry(): THREE.BufferGeometry {
 export function parkLanternGeometry(): THREE.BufferGeometry {
   let geometry = cache.get("parkLantern");
   if (!geometry) {
-    const post = 0x223b2e;
-    const brass = 0xd4a44a;
+    const post = STYLE.plum;
+    const brass = STYLE.yellow;
     geometry = compose([
       cyl(0, 0.1, 0, 0.15, 0.2, post),
       cyl(0, 1.4, 0, 0.055, 2.55, post),
@@ -596,8 +577,8 @@ export function parkLanternGeometry(): THREE.BufferGeometry {
       box(0.13, 2.62, 0, 0.2, 0.035, 0.035, post, { rz: 0.5 }),
       box(-0.13, 2.62, 0, 0.2, 0.035, 0.035, post, { rz: -0.5 }),
       box(0, 2.9, 0, 0.24, 0.3, 0.24, 0xffe2a0),
-      cyl(0, 3.1, 0, 0.2, 0.12, post),
-      ball(0, 3.2, 0, 0.055, brass, 1),
+      { shape: "cone", x: 0, y: 3.16, z: 0, sx: 0.27, sy: 0.2, sz: 0.27, color: STYLE.brick },
+      ball(0, 3.28, 0, 0.055, brass),
     ]);
     cache.set("parkLantern", geometry);
   }

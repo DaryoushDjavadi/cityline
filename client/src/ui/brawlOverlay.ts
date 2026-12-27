@@ -108,7 +108,7 @@ export class BrawlOverlay {
           <div class="brawl-bar sta"><i data-slot="local-sta" style="width:100%"></i></div>
         </div>
         <div class="brawl-center-pill">
-          <span class="brawl-mode" data-slot="mode">VS KI</span>
+          <span class="brawl-mode" data-slot="mode">Gegen KI</span>
           <button type="button" class="brawl-exit-btn" data-brawl-btn="exit">Aufgeben</button>
         </div>
         <div class="brawl-card opp">
@@ -254,18 +254,18 @@ export class BrawlOverlay {
           : "Polizei rufen";
     const fightSub = info.pvpJoinable && info.pvpHostName
       ? `Als Gegner gegen ${escapeHtml(info.pvpHostName)} einsteigen (PvP)`
-      : "First-Person-Prügelei (Solo vs. KI oder Koop-PvP)";
+      : "Allein oder gegen Mitspieler";
 
     this.choiceEl.innerHTML = `
       <div class="brawl-choice-card" role="dialog" aria-label="Streit im Park">
         <div class="brawl-choice-head">
           <div>
-            <span class="brawl-choice-kicker">STREIT IM PARK</span>
+            <span class="brawl-choice-kicker">Streit im Park</span>
             <h3>${info.participants} Besucher geraten aneinander</h3>
           </div>
           <button type="button" class="brawl-choice-x" data-brawl-act="close" aria-label="Schließen">&times;</button>
         </div>
-        <p class="brawl-choice-desc">Friedlich eingreifen oder selbst in der Ego-Perspektive in den Ring steigen?</p>
+        <p class="brawl-choice-desc">Friedlich beenden oder selbst mitmischen?</p>
         <div class="brawl-choice-options">
           <div class="brawl-choice-peace">
             <div class="brawl-opt-title">${SVG_SIREN}<span>Schlichten / Polizei rufen</span></div>
@@ -344,7 +344,7 @@ export class BrawlOverlay {
     setBar("opp-sta", (opp.stamina / opp.maxStamina) * 100);
 
     const isPvp = match.fighters.A.playerId !== null && match.fighters.B.playerId !== null;
-    setText("mode", isPvp ? "PVP 1v1" : "VS KI");
+    setText("mode", isPvp ? "Duell" : "Gegen KI");
 
     this.fightEl.querySelector('[data-slot="local-counter"]')?.classList.toggle("hidden", local.counterWindow <= 0);
     this.fightEl.querySelector('[data-slot="opp-counter"]')?.classList.toggle("hidden", opp.counterWindow <= 0);
@@ -461,7 +461,7 @@ export class BrawlOverlay {
         : "Du taumelst benommen mit Sternchen – der Streit löst sich auf.";
       resEl.innerHTML = `
         <div class="brawl-result-card ${won ? "win" : "lose"}">
-          <span class="brawl-choice-kicker">${isPvp ? "PVP-ERGEBNIS" : "PARK-PRÜGELEI"}</span>
+          <span class="brawl-choice-kicker">${isPvp ? "Duell-Ergebnis" : "Rauferei im Park"}</span>
           <h2>${title}</h2>
           <p>${sub}</p>
           <div class="brawl-stats">

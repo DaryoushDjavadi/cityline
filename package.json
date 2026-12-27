@@ -1,6 +1,6 @@
 {
   "name": "cityline",
-  "version": "0.215.1",
+  "version": "0.219.0",
   "private": true,
   "workspaces": [
     "client",
@@ -11,6 +11,7 @@
     "typecheck": "npm run typecheck -w cityline-client && npm run typecheck -w cityline-server",
     "smoke": "tsx scripts/smoke.ts",
     "harbor-tests": "tsx scripts/harbor-tests.ts",
+    "harbor-traffic-tests": "tsx scripts/harbor-traffic-tests.ts",
     "monorail-tests": "tsx scripts/monorail-tests.ts",
     "sim-tests": "tsx scripts/sim-tests.ts",
     "logistics-tests": "tsx scripts/logistics-tests.ts",
@@ -18,6 +19,10 @@
     "build": "npm run build -w cityline-client",
     "start": "npm run start -w cityline-server",
     "progress-tests": "tsx scripts/progress-tests.ts",
+    "ride-tests": "tsx scripts/ride-tests.ts",
+    "shore-tests": "tsx scripts/shore-tests.ts",
+    "sync-tests": "tsx scripts/sync-tests.mts",
+    "height-tests": "tsx scripts/height-tests.ts",
     "save-tests": "tsx scripts/save-tests.ts",
     "orders-tests": "tsx scripts/orders-tests.ts",
     "coop-orders-check": "tsx scripts/coop-orders-check.ts",

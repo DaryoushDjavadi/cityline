@@ -27,28 +27,25 @@ export function storageInfo(): { directory: string; envConfigured: boolean; room
 }
 
 /**
- * 0.211: Purge legacy v1 (64x64) room saves after the big-map reset, copy any valid v2 seeds,
+ * 0.211: Set aside room saves of another format (never delete them), copy any valid v2 seeds,
  * and ensure the starter sandbox city "Moneytown" is always ready in the data dir.
  */
 function seedRooms(): void {
   try {
     mkdirSync(directory, { recursive: true });
 
-    // 1. Purge incompatible v1 saves and their backups cleanly
+    // 1. Files of another save format are renamed, so they leave the list but stay on disk
     for (const name of readdirSync(directory)) {
       if (name === "feedback-status.json") continue;
-      if (!name.includes(".json")) continue;
+      if (!name.includes(".json") || name.includes(".alt-")) continue;
       const full = path.join(directory, name);
       try {
         const parsed = JSON.parse(readFileSync(full, "utf8")) as { version?: unknown; gridSize?: unknown };
         if (parsed?.version !== SAVE_VERSION) {
-          rmSync(full, { force: true });
+          renameSync(full, `${full}.alt-v${Number(parsed?.version) || 0}`);
         }
       } catch {
-        // Corrupt or unreadable legacy file
-        if (name.includes(".bak") || name.includes(".corrupt")) {
-          rmSync(full, { force: true });
-        }
+        // Unreadable: loadCityDetailed keeps it aside and falls back to a backup.
       }
     }
 

@@ -245,7 +245,21 @@ function pieceHeightProfile(piece: PitbikePieceKind, u: number): { y: number; la
   }
 }
 
+const layoutMemo = new Map<string, PitbikeLayout>();
+
+/** Course of a track. The park asks for it every step, so finished answers are kept (treat the result as read-only). */
 export function pitbikeLayout(track: Pick<PitbikeTrack, "start" | "dir" | "pieces">): PitbikeLayout {
+  const key = `${track.start}|${track.dir}|${track.pieces.join()}`;
+  let known = layoutMemo.get(key);
+  if (!known) {
+    known = layPitbike(track);
+    if (layoutMemo.size > 80) layoutMemo.clear();
+    layoutMemo.set(key, known);
+  }
+  return known;
+}
+
+function layPitbike(track: Pick<PitbikeTrack, "start" | "dir" | "pieces">): PitbikeLayout {
   const s = parkXY(track.start);
   const dir0 = ((track.dir % 4) + 4) % 4;
   const tileList: number[] = [];

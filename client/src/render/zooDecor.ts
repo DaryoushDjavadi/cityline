@@ -5,7 +5,9 @@
  * city layer (grass only). Everything is instanced: a few draw calls per habitat.
  */
 import * as THREE from "three";
+import { blobPositions } from "./facets.ts";
 import { compose, type Part } from "./models.ts";
+import { parkStyle } from "./modelStyle.ts";
 
 export type DecorType = "savanne" | "wald" | "wasser" | "polar" | "wiese";
 
@@ -95,10 +97,10 @@ export function tuftGeometry(blades = 6, seed = 3): THREE.BufferGeometry {
 
 const GRASS: Record<DecorType, { colors: number[]; height: [number, number]; density: number }> = {
   savanne: { colors: [0xd8c070, 0xcbb060, 0xbfa456, 0xa8a456, 0xe0cc84], height: [0.4, 0.78], density: 0.8 },
-  wald: { colors: [0x4f8e3c, 0x5c9c44, 0x437e36, 0x6aa84c], height: [0.3, 0.6], density: 1 },
-  wasser: { colors: [0x6aa84a, 0x5c9c42, 0x78b454], height: [0.3, 0.55], density: 0.75 },
+  wald: { colors: [0x6f9a44, 0x7fa84e, 0x628c3e, 0x8cb458], height: [0.3, 0.6], density: 1 },
+  wasser: { colors: [0x8cb452, 0x7ca44a, 0x9cc05e], height: [0.3, 0.55], density: 0.75 },
   polar: { colors: [0xc0b894, 0xb0a888, 0xd0c8a8], height: [0.22, 0.4], density: 0.12 },
-  wiese: { colors: [0x6cb84a, 0x7cc858, 0x5aa840, 0x88cc60], height: [0.26, 0.48], density: 1.05 },
+  wiese: { colors: [0x92bc56, 0xa2c864, 0x84ae4c, 0xb0d070], height: [0.26, 0.48], density: 1.05 },
 };
 
 export interface GrassSpot {
@@ -148,7 +150,7 @@ export function groundTexture(type: DecorType, size = 512): THREE.CanvasTexture 
   canvas.width = canvas.height = size;
   const ctx = canvas.getContext("2d")!;
   const random = rng(type.length * 97 + type.charCodeAt(0));
-  const base: Record<DecorType, string> = { savanne: "#d4b86e", wald: "#557f40", wasser: "#7aa85c", polar: "#eaf1f7", wiese: "#80bc5c" };
+  const base: Record<DecorType, string> = { savanne: "#e6c67c", wald: "#7f9a52", wasser: "#9fc06c", polar: "#f7f4ec", wiese: "#acd070" };
   ctx.fillStyle = base[type];
   ctx.fillRect(0, 0, size, size);
   const blob = (color: string, count: number, rMin: number, rMax: number, alpha: number) => {
@@ -181,27 +183,27 @@ export function groundTexture(type: DecorType, size = 512): THREE.CanvasTexture 
     ctx.globalAlpha = 1;
   };
   if (type === "savanne") {
-    blob("#e8d49c", 9, 40, 95, 0.9); // sand patches
-    blob("#b89a52", 26, 20, 60, 0.5);
-    blob("#9a9a50", 10, 20, 50, 0.35);
+    blob("#f2dca6", 9, 40, 95, 0.9); // sand patches
+    blob("#d4aa5c", 26, 20, 60, 0.5);
+    blob("#b8b060", 10, 20, 50, 0.35);
     dots(["#c09a5a", "#a88650", "#e6d6a6"], 500, 1.6);
   } else if (type === "wald") {
-    blob("#3e6a32", 26, 30, 80, 0.6); // moss shade
-    blob("#6e5a3a", 10, 18, 45, 0.55); // earth
-    blob("#6a9a48", 18, 20, 60, 0.45);
+    blob("#688644", 26, 30, 80, 0.6); // moss shade
+    blob("#a07c50", 10, 18, 45, 0.55); // earth
+    blob("#94b05e", 18, 20, 60, 0.45);
     dots(["#a8642c", "#c08a3a", "#7a5a2a", "#b8782e", "#8a4a22"], 700, 2.4); // leaves
   } else if (type === "wasser") {
-    blob("#6a9a4c", 22, 25, 70, 0.55);
-    blob("#a8b878", 10, 20, 50, 0.35);
-    dots(["#5a8a40", "#8ab866", "#d8d4b0"], 400, 1.6);
+    blob("#8cb05a", 22, 25, 70, 0.55);
+    blob("#c4cc8c", 10, 20, 50, 0.35);
+    dots(["#80a650", "#b0cc78", "#d8d4b0"], 400, 1.6);
   } else if (type === "polar") {
-    blob("#d2e2f4", 20, 30, 90, 0.5); // blue snow shadows
+    blob("#dbe6e4", 20, 30, 90, 0.5); // blue snow shadows
     blob("#ffffff", 18, 20, 70, 0.85);
-    blob("#c4d8f0", 8, 15, 40, 0.35);
+    blob("#cfdfe0", 8, 15, 40, 0.35);
     dots(["#ffffff", "#dfe9f4"], 600, 1.4);
   } else {
-    blob("#94cc6c", 22, 25, 70, 0.6);
-    blob("#6aa848", 16, 25, 60, 0.45);
+    blob("#bcdc84", 22, 25, 70, 0.6);
+    blob("#98be60", 16, 25, 60, 0.45);
     blob("#d8c070", 7, 14, 30, 0.6); // hay
     for (let i = 0; i < 320; i += 1) {
       ctx.strokeStyle = random() < 0.5 ? "#e0c878" : "#c8b060";
@@ -258,10 +260,10 @@ interface Pool {
 }
 
 const FENCE_STYLE: Record<DecorType, { color: number; post: "log" | "plank" | "picket"; height: number; rails: number[]; r: number }> = {
-  savanne: { color: 0x8a6a44, post: "log", height: 1.5, rails: [0.55, 1.15], r: 0.14 },
-  wald: { color: 0x5e4230, post: "log", height: 2.5, rails: [0.8, 1.6, 2.3], r: 0.17 },
-  wasser: { color: 0xe6dfd2, post: "plank", height: 1.3, rails: [0.5, 1.05], r: 0.12 },
-  polar: { color: 0xbcc6d0, post: "plank", height: 1.6, rails: [0.5, 1.0, 1.45], r: 0.13 },
+  savanne: { color: 0xa9774a, post: "log", height: 1.5, rails: [0.55, 1.15], r: 0.14 },
+  wald: { color: 0x8a5a3a, post: "log", height: 2.5, rails: [0.8, 1.6, 2.3], r: 0.17 },
+  wasser: { color: 0xf6ebd9, post: "plank", height: 1.3, rails: [0.5, 1.05], r: 0.12 },
+  polar: { color: 0xdfe4dc, post: "plank", height: 1.6, rails: [0.5, 1.0, 1.45], r: 0.13 },
   wiese: { color: 0xf6f1e6, post: "picket", height: 1.1, rails: [0.35, 0.8], r: 0.09 },
 };
 
@@ -326,6 +328,14 @@ function fenceMeshes(post: THREE.BufferGeometry, style: (typeof FENCE_STYLE)[Dec
   return [posts, rails];
 }
 
+/** Uneven ball with flat facets (bushes, snow mounds). */
+function facetBall(): THREE.BufferGeometry {
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.BufferAttribute(blobPositions(1, 1, 1, 7, 0.2), 3));
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
 /** Merge non-indexed copies of simple geometries (position+normal only). */
 function mergeSimple(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
   const flat = parts.map((g) => (g.index ? g.toNonIndexed() : g));
@@ -366,12 +376,12 @@ function waterSet(type: DecorType, pool: Pool, random: () => number, low: boolea
   const out: THREE.Object3D[] = [];
   const shore = new THREE.Mesh(
     new THREE.CylinderGeometry(1, 1, 0.04, 28).scale(pool.w / 2 + 0.7, 1, pool.d / 2 + 0.6),
-    new THREE.MeshStandardMaterial({ color: type === "polar" ? 0xdfe8f0 : 0xdcc894, roughness: 1 }),
+    new THREE.MeshStandardMaterial({ color: type === "polar" ? 0xeef0ea : 0xe8d09a, roughness: 1 }),
   );
   shore.position.set(pool.x, 0.012, pool.z);
   shore.receiveShadow = true;
   out.push(shore);
-  const basin = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 0.05, 28).scale(pool.w / 2, 1, pool.d / 2), new THREE.MeshStandardMaterial({ color: type === "polar" ? 0x1f5a86 : 0x2a7a8e, roughness: 0.6 }));
+  const basin = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 0.05, 28).scale(pool.w / 2, 1, pool.d / 2), new THREE.MeshStandardMaterial({ color: type === "polar" ? 0x23808c : 0x2a8a90, roughness: 0.6 }));
   basin.position.set(pool.x, 0.03, pool.z);
   out.push(basin);
   // Elliptic, radially subdivided disc (so the waves have vertices to move).
@@ -434,9 +444,10 @@ export function landmarkParts(type: DecorType, half: number): Part[] {
   const ball = (x: number, y: number, z: number, rx: number, ry: number, color: number): Part => ({ shape: "sphere", x, y, z, sx: rx, sy: ry, sz: rx, color });
   const cone = (x: number, y: number, z: number, r: number, h: number, color: number): Part => ({ shape: "cone", x, y, z, sx: r, sy: h, sz: r, color });
   const block = (x: number, y: number, z: number, sx: number, sy: number, sz: number, color: number, ry = 0, rz = 0, rx = 0): Part => ({ shape: "box", x, y, z, sx, sy, sz, color, rx, ry, rz });
+  const stone = (x: number, y: number, z: number, sx: number, sy: number, sz: number, color: number): Part => ({ shape: "blob", x, y, z, sx, sy, sz, color });
   const boulders = (x: number, z: number, s: number, low: number, top: number) => {
-    parts.push(block(x, 0.55 * s, z, 1.9 * s, 1.1 * s, 1.6 * s, low, 0.5, 0.07), block(x + 1.1 * s, 0.35 * s, z + 0.6 * s, 1.1 * s, 0.7 * s, 1.0 * s, low, -0.6));
-    parts.push(block(x - 0.2 * s, 1.3 * s, z - 0.1 * s, 1.1 * s, 0.6 * s, 1.0 * s, top, 1.1, -0.1), block(x - 1.0 * s, 0.25 * s, z + 0.8 * s, 0.7 * s, 0.5 * s, 0.7 * s, top, 0.2));
+    parts.push(stone(x, 0.5 * s, z, 1.12 * s, 0.82 * s, 0.98 * s, low), stone(x + 1.1 * s, 0.28 * s, z + 0.6 * s, 0.66 * s, 0.5 * s, 0.6 * s, low));
+    parts.push(stone(x - 0.2 * s, 1.24 * s, z - 0.1 * s, 0.66 * s, 0.5 * s, 0.6 * s, top), stone(x - 1.0 * s, 0.2 * s, z + 0.8 * s, 0.44 * s, 0.36 * s, 0.42 * s, top));
   };
   const acaciaAt = (x: number, z: number, s: number) => {
     parts.push(cyl(x, 1.4 * s, z, 0.17 * s, 2.8 * s, 0x6e5238, 0, 0.12), cyl(x - 0.45 * s, 2.3 * s, z, 0.09 * s, 1.3 * s, 0x6e5238, 0, 0.75));
@@ -444,15 +455,15 @@ export function landmarkParts(type: DecorType, half: number): Part[] {
   };
   const pine = (x: number, z: number, s: number, color: number) => {
     parts.push(cyl(x, 0.5 * s, z, 0.2 * s, 1.0 * s, 0x6a4a30));
-    for (const [y, r] of [[1.5, 1.15], [2.3, 0.9], [3.05, 0.62]] as const) parts.push(cone(x, y * s, z, r * s, 1.4 * s, color));
+    for (const [y, r] of [[1.5, 1.3], [2.3, 1.0], [3.05, 0.7]] as const) parts.push({ shape: "tier", x, y: y * s, z, sx: r * s, sy: 1.5 * s, sz: r * s, color, ry: y });
   };
   const back = -half + 1.9;
   const right = half - 1.9;
   const left = -half + 1.5;
 
   if (type === "savanne") {
-    boulders(right - 0.3, back + 0.2, 1.5, 0xae8e68, 0xcaae84);
-    parts.push(block(right - 0.6, 2.35, back + 0.1, 2.3, 0.3, 1.6, 0xd2b88e, 0.3));
+    boulders(right - 0.3, back + 0.2, 1.5, 0xc69e70, 0xdcb884);
+    parts.push(stone(right - 0.6, 2.3, back + 0.1, 1.3, 0.26, 0.95, 0xe6cb98));
     acaciaAt(left, 1.2, 1.15);
     acaciaAt(2.0, back - 0.4, 0.85);
     // Termitenhügel und bleiche Äste
@@ -467,11 +478,11 @@ export function landmarkParts(type: DecorType, half: number): Part[] {
     for (const [x, z, h] of [[0.2, back, 2.6], [2.2, back + 0.1, 1.9], [1.1, back + 1.3, 1.3]] as const) parts.push(cyl(x, h / 2, z, 0.2, h, 0x7a5638), cyl(x, h + 0.03, z, 0.18, 0.06, 0xc8a878));
     parts.push(block(1.2, 1.85, back + 0.05, 2.5, 0.16, 0.9, 0x9a7048), cyl(1.6, 0.9, back + 0.8, 0.14, 2.0, 0x8a6040, 0.75), cyl(1.2, 2.45, back, 0.11, 2.4, 0x8a6040, 0, Math.PI / 2 - 0.3));
     parts.push(cyl(0.6, 1.5, back + 0.4, 0.03, 1.1, 0x4a4038), cyl(0.6, 0.95, back + 0.4, 0.3, 0.16, 0x2e2a28));
-    boulders(right, 1.8, 0.8, 0x8a8a80, 0x6a9a50);
+    boulders(right, 1.8, 0.8, 0xb0a494, 0x7fa650);
     for (const [x, z] of [[-3.0, half - 1.3], [-2.6, half - 1.0], [3.4, back + 0.4]] as const) parts.push(cyl(x, 0.16, z, 0.08, 0.32, 0xf4ecd8), ball(x, 0.36, z, 0.22, 0.13, 0xc84a3a));
   } else if (type === "wasser") {
     // Wasserfall-Felsen neben dem Becken
-    boulders(-0.4, back - 0.3, 1.25, 0x8e8a82, 0xaeaaa0);
+    boulders(-0.4, back - 0.3, 1.25, 0xb0a494, 0xc9bfb0);
     parts.push(block(0.55, 1.05, back - 0.15, 0.14, 1.9, 0.8, 0x8fd4ee, 0, -0.28), block(1.0, 0.14, back - 0.05, 0.8, 0.16, 1.1, 0xeaf8fc, 0.3));
     // Holzsteg bis ans Becken
     for (let k = 0; k < 7; k += 1) parts.push(block(2.4 + k * 0.04, 0.34, -1.0 - k * 0.42, 1.7, 0.1, 0.36, k % 2 ? 0x9a7650 : 0x8a6844));
@@ -484,9 +495,9 @@ export function landmarkParts(type: DecorType, half: number): Part[] {
     }
   } else if (type === "polar") {
     // Eisberg mit Höhle links, Spitzen vorn
-    parts.push(block(left + 0.4, 1.0, 0.4, 2.8, 2.0, 3.4, 0xd2e8f6, 0.15), block(left + 0.2, 2.35, 0.1, 1.9, 0.9, 2.2, 0xe8f4fc, 0.4), block(left, 3.1, -0.1, 0.9, 0.8, 1.0, 0xffffff, 0.8, 0.2));
-    parts.push(block(left + 1.85, 0.62, 0.5, 0.14, 1.2, 1.2, 0x3e6480, 0.15), block(left + 1.95, 1.32, 0.5, 0.35, 0.22, 1.55, 0xf4fbff, 0.15));
-    for (const [x, z, h] of [[left, 3.2, 2.1], [left + 0.8, 3.8, 1.3], [-0.6, back - 0.3, 2.4], [0.2, back + 0.1, 1.5]] as const) parts.push(cone(x, h / 2, z, 0.5, h, 0xbfe0f4));
+    parts.push(stone(left + 0.3, 0.95, 0.4, 1.7, 1.5, 2.0, 0xd6e6e6), stone(left + 0.1, 2.3, 0.1, 1.15, 0.8, 1.3, 0xeaf2ee), stone(left, 3.05, -0.1, 0.55, 0.6, 0.6, 0xfdfaf4));
+    parts.push(block(left + 1.78, 0.6, 0.5, 0.3, 1.2, 1.2, 0x4f7f8c, 0.15), block(left + 1.95, 1.32, 0.5, 0.35, 0.22, 1.55, 0xf4fbff, 0.15));
+    for (const [x, z, h] of [[left, 3.2, 2.1], [left + 0.8, 3.8, 1.3], [-0.6, back - 0.3, 2.4], [0.2, back + 0.1, 1.5]] as const) parts.push(cone(x, h / 2, z, 0.5, h, 0xb8dcdc));
     for (const [x, z, sx] of [[-2.8, half - 1.5, 1.8], [2.6, half - 1.2, 1.2]] as const) parts.push(ball(x, 0.1, z, sx, 0.45, 0xf8fcff));
   } else {
     // Scheune mit Kreuztor, Kletterrampe und Strohballen
@@ -513,13 +524,13 @@ export function buildInteriorDecor(type: DecorType, opts: { half: number; edge: 
   const { half, pool, low } = opts;
   const inPool = (x: number, z: number, margin = 0.6) => !!pool && Math.abs(x - pool.x) < pool.w / 2 + margin && Math.abs(z - pool.z) < pool.d / 2 + margin;
   group.add(...fence(type, opts.edge, opts.step, random));
-  const landmarks = new THREE.Mesh(compose(landmarkParts(type, half)), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, flatShading: true }));
+  const landmarks = new THREE.Mesh(compose(parkStyle(landmarkParts(type, half))), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, flatShading: true }));
   landmarks.castShadow = true;
   landmarks.receiveShadow = true;
   group.add(landmarks);
   // 0.151: Clean stone/timber enclosure curb, corner anchor pillars, shade shelter, watering trough & feed rack.
   {
-    const curbColor = type === "polar" ? 0xc8d4e0 : type === "savanne" ? 0xb89f78 : type === "wald" ? 0x6f553c : 0xb5ab98;
+    const curbColor = type === "polar" ? 0xe2e6e0 : type === "savanne" ? 0xd8b882 : type === "wald" ? 0x9a6f48 : 0xe4d8c4;
     const curbMat = new THREE.MeshStandardMaterial({ color: curbColor, roughness: 0.92 });
     const e = opts.edge;
     for (const [x, z, w, d] of [
@@ -533,8 +544,8 @@ export function buildInteriorDecor(type: DecorType, opts: { half: number; edge: 
       curb.receiveShadow = true;
       group.add(curb);
     }
-    const pillarMat = new THREE.MeshStandardMaterial({ color: type === "polar" ? 0x9aa8b8 : 0x7c6e5c, roughness: 0.88 });
-    const capMat = new THREE.MeshStandardMaterial({ color: 0xe2b15a, roughness: 0.55 });
+    const pillarMat = new THREE.MeshStandardMaterial({ color: type === "polar" ? 0xc9d4d0 : 0xd9c3a2, roughness: 0.88 });
+    const capMat = new THREE.MeshStandardMaterial({ color: 0xd9482c, roughness: 0.75 });
     const ph = FENCE_STYLE[type].height + 0.24;
     for (const sx of [-1, 1]) {
       for (const sz of [-1, 1]) {
@@ -553,10 +564,10 @@ export function buildInteriorDecor(type: DecorType, opts: { half: number; edge: 
     const sx = -half + 2.85;
     const sz = -half + 2.55;
     if (!inPool(sx, sz, 1.5)) {
-      const postMat = new THREE.MeshStandardMaterial({ color: type === "polar" ? 0x6f7c88 : 0x6e4b2e, roughness: 0.9 });
-      const roofColor = type === "savanne" ? 0xcfa55a : type === "wald" ? 0x5c422c : type === "polar" ? 0xdbe6f0 : type === "wasser" ? 0x4d7d8a : 0xa64832;
+      const postMat = new THREE.MeshStandardMaterial({ color: type === "polar" ? 0x5b4c58 : 0x8a5a3a, roughness: 0.9 });
+      const roofColor = type === "savanne" ? 0xf0b548 : type === "wald" ? 0x5b4c58 : type === "polar" ? 0xfaf6ee : type === "wasser" ? 0x2f9c9c : 0xe8652d;
       const roofMat = new THREE.MeshStandardMaterial({ color: roofColor, roughness: 0.86 });
-      const floorMat = new THREE.MeshStandardMaterial({ color: type === "polar" ? 0xd4dfe8 : 0xc6b492, roughness: 0.95 });
+      const floorMat = new THREE.MeshStandardMaterial({ color: type === "polar" ? 0xe6e8e0 : 0xdcc8a4, roughness: 0.95 });
       const basePad = new THREE.Mesh(new THREE.BoxGeometry(2.7, 0.1, 2.2), floorMat);
       basePad.position.set(sx, 0.05, sz);
       basePad.receiveShadow = true;
@@ -587,8 +598,8 @@ export function buildInteriorDecor(type: DecorType, opts: { half: number; edge: 
     const wx = half * 0.56;
     const wz = -half * 0.56;
     if (!inPool(wx, wz, 0.9)) {
-      const troughMat = new THREE.MeshStandardMaterial({ color: 0x8f887d, roughness: 0.9 });
-      const waterMat = new THREE.MeshStandardMaterial({ color: 0x4cb8d8, roughness: 0.25 });
+      const troughMat = new THREE.MeshStandardMaterial({ color: 0xc9bfb4, roughness: 0.9 });
+      const waterMat = new THREE.MeshStandardMaterial({ color: 0x4bb6c0, roughness: 0.25 });
       const rim = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.42, 0.92), troughMat);
       rim.position.set(wx, 0.21, wz);
       rim.castShadow = true;
@@ -603,8 +614,8 @@ export function buildInteriorDecor(type: DecorType, opts: { half: number; edge: 
     const fx = -half * 0.42;
     const fz = half * 0.46;
     if (!inPool(fx, fz, 0.9)) {
-      const woodMat = new THREE.MeshStandardMaterial({ color: 0x7c5230, roughness: 0.92 });
-      const hayMat = new THREE.MeshStandardMaterial({ color: type === "polar" ? 0x6ca2b8 : 0xe8c65c, roughness: 0.95 });
+      const woodMat = new THREE.MeshStandardMaterial({ color: 0x9a5f3a, roughness: 0.92 });
+      const hayMat = new THREE.MeshStandardMaterial({ color: type === "polar" ? 0x7fb8bc : 0xf0c75c, roughness: 0.95 });
       const boxMesh = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.42, 0.92), woodMat);
       boxMesh.position.set(fx, 0.24, fz);
       boxMesh.castShadow = true;
@@ -620,7 +631,7 @@ export function buildInteriorDecor(type: DecorType, opts: { half: number; edge: 
     const rx = half - 1.75;
     const rz = half - 1.55;
     if (!inPool(rx, rz, 0.8)) {
-      const rockCol = type === "polar" ? 0xa8b8c8 : type === "savanne" ? 0xb8966a : 0x8e8a80;
+      const rockCol = type === "polar" ? 0xc6d4d2 : type === "savanne" ? 0xcfa676 : 0xb0a494;
       const rockMat = new THREE.MeshStandardMaterial({ color: rockCol, roughness: 0.94, flatShading: true });
       for (const [dx, dz, s, sy] of [[0, 0, 0.72, 0.58], [0.68, 0.22, 0.46, 0.36], [-0.52, 0.38, 0.38, 0.32]] as const) {
         const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(1, 0), rockMat);
@@ -649,7 +660,7 @@ export function buildInteriorDecor(type: DecorType, opts: { half: number; edge: 
     return side === 0 ? { x: t, z: -d } : side === 1 ? { x: t, z: d } : side === 2 ? { x: -d, z: t } : { x: d, z: t };
   };
   // bushes along the fence
-  const bushColors: Record<DecorType, number[]> = { savanne: [0x8a9a4a, 0x9aa456, 0x7a8a40], wald: [0x3e7a34, 0x4a8a3a, 0x356e2e], wasser: [0x4e8e40, 0x5a9a46], polar: [0xe8f0f6, 0xdce6f0], wiese: [0x5aa040, 0x6ab04a] };
+  const bushColors: Record<DecorType, number[]> = { savanne: [0xa8ac54, 0xb8b660, 0x98a04a], wald: [0x5c8a3e, 0x6c9a46, 0x507c38], wasser: [0x6f9e48, 0x80ae52], polar: [0xfaf6ee, 0xeef0ea], wiese: [0x7cac4a, 0x90be58] };
   const bushCount: Record<DecorType, number> = { savanne: 7, wald: 20, wasser: 10, polar: 8, wiese: 9 };
   const bushes: Parameters<typeof scatter>[2] = [];
   for (let i = 0; i < bushCount[type]; i += 1) {
@@ -661,7 +672,7 @@ export function buildInteriorDecor(type: DecorType, opts: { half: number; edge: 
     bushes.push({ x: at.x, y: s * (type === "polar" ? 0.05 : 0.45), z: at.z, s, sy: s * (type === "polar" ? 0.45 : 0.8), color: colors[i % colors.length], ry: random() * 6 });
     if (type !== "polar" && random() < 0.6) bushes.push({ x: at.x + (random() - 0.5) * s, y: s * 0.35, z: at.z + (random() - 0.5) * s, s: s * 0.7, sy: s * 0.6, color: colors[(i + 1) % colors.length], ry: random() * 6 });
   }
-  if (bushes.length) group.add(scatter(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, flatShading: true }), bushes));
+  if (bushes.length) group.add(scatter(facetBall(), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, flatShading: true }), bushes));
   // flowers
   const flowerCount: Record<DecorType, number> = { savanne: 14, wald: 26, wasser: 22, polar: 0, wiese: 70 };
   const flowerColors: Record<DecorType, number[]> = { savanne: [0xf4d040, 0xe8a030], wald: [0xffffff, 0x9ab4f0, 0xf4e070], wasser: [0xffffff, 0xf4d040, 0xc8a0f0], polar: [], wiese: [0xffffff, 0xffe066, 0xf49ac0, 0xb8a0f0, 0xff8a6a] };
@@ -682,7 +693,7 @@ export function buildInteriorDecor(type: DecorType, opts: { half: number; edge: 
     const z = (random() * 2 - 1) * (half - 0.3);
     if (inPool(x, z)) continue;
     const s = 0.08 + random() * 0.14;
-    stones.push({ x, y: s * 0.3, z, s, sy: s * 0.6, color: type === "polar" ? 0x9aa8b8 : type === "savanne" ? [0xb8a078, 0x9a8a6a][i % 2] : [0x9a9890, 0x8a8478][i % 2], ry: random() * 6 });
+    stones.push({ x, y: s * 0.3, z, s, sy: s * 0.6, color: type === "polar" ? 0xc2ccc8 : type === "savanne" ? [0xd2b080, 0xb89a70][i % 2] : [0xbcb0a0, 0xa89a8a][i % 2], ry: random() * 6 });
   }
   group.add(scatter(new THREE.DodecahedronGeometry(1, 0), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, flatShading: true }), stones));
   // type extras

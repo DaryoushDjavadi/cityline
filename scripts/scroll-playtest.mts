@@ -16,7 +16,7 @@ async function boot(page: Page): Promise<void> {
   await page.goto(`${BASE}/?e2e=1&gfx=high`, { waitUntil: "networkidle" });
   const gate = page.locator("#name-gate");
   if (await gate.isVisible().catch(() => false)) { await page.locator("#gate-name").fill("Daryoush"); await page.locator("#gate-enter").click(); await gate.waitFor({ state: "hidden" }); }
-  await page.locator("#lobby-create > summary").click().catch(() => undefined);
+  await page.locator("#lobby-create").click().catch(() => undefined);
   await page.locator("#map-seed").fill("1842");
   await page.locator("#solo-new").click();
   await page.locator("#lobby").waitFor({ state: "hidden", timeout: 20_000 });

@@ -93,76 +93,94 @@ const G = 9.81 / UNIT_M;
 const LIFT_V = 2.2;
 const STATION_V = 2.4;
 /**
- * Looping: a teardrop in the vertical plane of the track. A level run-up, a 45° climb arc, a
- * straight climb that crosses the exit strand at one point, a 270° ring (radius LOOP_R) over the
- * top that hangs upside down, then the mirror image back down. The ring interior is empty; the
- * level leads stay on the track centre line. The climbing and falling strands are only set a little
- * apart at the crossing so the train and the on-ride camera do not pass through the other rail.
- * Symmetric about the middle of its two tiles.
+ * Looping: a teardrop whose curvature changes smoothly (like the clothoid loops of real coasters):
+ * the track eases out of the level, climbs at about 45°, crosses the exit strand once in the side
+ * view and tightens into an open ring over the top. The strands pass each other sideways: the whole
+ * piece leans gently from the centre line to +LOOP_WEAVE at the crossing, back through the centre at
+ * the top and to −LOOP_WEAVE on the way down, without a wiggle anywhere. Symmetric about the middle
+ * of its two tiles; it enters and leaves on the centre line.
  */
-export const LOOP_R = 1.2;
 /** Height of the loop top above the track level. */
 export const LOOP_TOP = 3.4;
-/** Climb angle (and fall angle) of the two strands where they cross, radians. */
-export const LOOP_CLIMB = Math.PI / 4;
-/** Height of the crossing above the track level. */
-export const LOOP_CROSS = LOOP_TOP - LOOP_R * (1 + 1 / Math.cos(LOOP_CLIMB));
-/** Radius of the entry/exit arc (level to LOOP_CLIMB). */
-const LOOP_ARC = LOOP_CROSS / (1 - Math.cos(LOOP_CLIMB));
-/** Half the distance between where the loop leaves and rejoins the level track. */
-export const LOOP_FOOT = LOOP_ARC * Math.sin(LOOP_CLIMB);
-/**
- * Sideways offset of each strand at the crossing (climbing +LOOP_WEAVE, falling −LOOP_WEAVE).
- * 2 × 0.45 = 0.9 m between centre lines, enough for a 0.86 m car and rails at ±0.3 m. The offset
- * lives only on the climbing and falling strands around the crossing; leads, feet, ring and top stay at 0.
- */
+/** Sideways offset of each strand at the crossing: 2 × 0.45 = 0.9 between centre lines, enough for a 0.86 car beside the other rail. */
 export const LOOP_WEAVE = 0.45;
-/** Length of the level run-up before the loop (and of the run-out after it): half the piece minus the loop's half-width. */
+const LOOP_SHAPE = (() => {
+  // Curvature along the climbing half: entry arc, straight climb, ring; then blurred so it never jumps.
+  const climb = Math.PI / 4;
+  const ringR = 1.2;
+  const entryR = 1.72;
+  const parts = [{ len: 0.3, k: 0 }, { len: entryR * climb, k: 1 / entryR }, { len: 0.88, k: 0 }, { len: ringR * (Math.PI - climb), k: 1 / ringR }];
+  const total = parts.reduce((sum, part) => sum + part.len, 0);
+  const curvature = (s: number): number => {
+    // The falling half mirrors the climbing one; before the entry the track is level.
+    let d = s > total ? 2 * total - s : s;
+    if (d < 0) return 0;
+    for (const part of parts) {
+      if (d < part.len) return part.k;
+      d -= part.len;
+    }
+    return parts[parts.length - 1].k;
+  };
+  const steps = 600;
+  const ds = total / steps;
+  const blur = 0.3;
+  const taps = 24;
+  const at: { a: number; y: number; phi: number; s: number }[] = [{ a: 0, y: 0, phi: 0, s: 0 }];
+  let phi = 0;
+  let x = 0;
+  let y = 0;
+  for (let i = 0; i < steps; i += 1) {
+    let k = 0;
+    for (let j = 0; j < taps; j += 1) k += curvature((i + 0.5) * ds + (((j + 0.5) / taps) * 2 - 1) * blur);
+    const next = phi + (k / taps) * ds;
+    const mid = (phi + next) / 2;
+    x += Math.cos(mid) * ds;
+    y += Math.sin(mid) * ds;
+    phi = next;
+    at.push({ a: x, y, phi, s: (i + 1) * ds });
+  }
+  // Exactly LOOP_TOP high and exactly upside down at the top, measured from the middle.
+  const scale = LOOP_TOP / y;
+  const turn = Math.PI / phi;
+  return at.map((q) => ({ a: (q.a - x) * scale, y: q.y * scale, phi: q.phi * turn, s: q.s * scale }));
+})();
+/** Half the distance between where the loop leaves and rejoins the level track. */
+export const LOOP_FOOT = -LOOP_SHAPE[0].a;
+const LOOP_X = LOOP_SHAPE.find((q) => q.a >= 0 && q.phi < Math.PI / 2)!;
+/** Height of the crossing above the track level. */
+export const LOOP_CROSS = LOOP_X.y;
+/** Half the width of the open ring. */
+export const LOOP_R = Math.max(...LOOP_SHAPE.map((q) => q.a));
+/** Length of the level run-up before the loop (and of the run-out after it). */
 export const LOOP_LEAD = PARK_TILE - LOOP_FOOT;
-/** Local profile of one loop: along-track offset from the loop's middle, height above the track level, heading (0 = forward, π = upside down at the top), sideways offset (non-zero only near the crossing). */
+/** Local profile of one loop piece, from its entry edge to its exit edge: along-track offset from the middle, height above the track level, heading (0 = forward, π = upside down at the top), sideways offset. */
 export const LOOP_PROFILE: readonly { a: number; y: number; phi: number; lat: number }[] = (() => {
   const step = 0.1;
-  const half: { a: number; y: number; phi: number }[] = [];
-  const climb = LOOP_CLIMB;
-  const arcN = Math.max(4, Math.ceil((LOOP_ARC * climb) / step));
-  for (let i = 0; i < arcN; i += 1) {
-    const ang = (climb * i) / arcN;
-    half.push({ a: -LOOP_FOOT + LOOP_ARC * Math.sin(ang), y: LOOP_ARC * (1 - Math.cos(ang)), phi: ang });
-  }
-  const cy = LOOP_TOP - LOOP_R;
-  const tx = LOOP_R * Math.sin(climb);
-  const ty = cy - LOOP_R * Math.cos(climb);
-  const lineLen = Math.hypot(tx, ty - LOOP_CROSS);
-  const lineN = Math.max(2, Math.ceil(lineLen / step));
-  for (let i = 0; i < lineN; i += 1) {
-    const d = (lineLen * i) / lineN;
-    half.push({ a: d * Math.cos(climb), y: LOOP_CROSS + d * Math.sin(climb), phi: climb });
-  }
-  const turn = Math.PI - climb;
-  const ringN = Math.max(8, Math.ceil((LOOP_R * turn) / step));
-  for (let i = 0; i <= ringN; i += 1) {
-    const ang = climb + (turn * i) / ringN;
-    half.push({ a: LOOP_R * Math.sin(ang), y: cy - LOOP_R * Math.cos(ang), phi: ang });
-  }
-  const ringI = arcN + lineN; // first ring point (the tangent)
-  const sums: number[] = [0];
-  for (let i = 1; i < half.length; i += 1) sums.push(sums[i - 1] + Math.hypot(half[i].a - half[i - 1].a, half[i].y - half[i - 1].y));
-  const sCross = sums[arcN];
-  const sRing = sums[ringI];
   const smooth = (x: number) => {
     const u = Math.min(1, Math.max(0, x));
     return u * u * (3 - 2 * u);
   };
-  // 0 at the foot (and therefore on the level lead), LOOP_WEAVE at the crossing, 0 again at the
-  // ring and the top. The falling half mirrors this with the opposite sign.
-  const latAt = (s: number) => {
-    if (s <= 0 || s >= sRing) return 0;
-    if (s <= sCross) return LOOP_WEAVE * smooth(s / sCross);
-    return LOOP_WEAVE * (1 - smooth((s - sCross) / (sRing - sCross)));
-  };
-  const first = half.map((q, i) => ({ ...q, lat: latAt(sums[i]) }));
-  const mirrored = first.slice(0, -1).reverse().map((q) => ({ a: -q.a, y: q.y, phi: 2 * Math.PI - q.phi, lat: -q.lat }));
-  return [...first, ...mirrored];
+  const end = LOOP_SHAPE[LOOP_SHAPE.length - 1].s;
+  // Out to the crossing over the run-up and the entry, then back to the centre up to the top.
+  const latAt = (s: number) => (s <= LOOP_X.s ? smooth((s + LOOP_LEAD) / (LOOP_X.s + LOOP_LEAD)) : 1 - smooth((s - LOOP_X.s) / (end - LOOP_X.s))) * LOOP_WEAVE;
+  const half: { a: number; y: number; phi: number; lat: number }[] = [];
+  const runs = Math.max(2, Math.ceil(LOOP_LEAD / 0.2));
+  for (let i = 0; i < runs; i += 1) {
+    const s = -LOOP_LEAD + (LOOP_LEAD * i) / runs;
+    half.push({ a: -LOOP_FOOT + s, y: 0, phi: 0, lat: latAt(s) });
+  }
+  const n = Math.ceil(end / step);
+  for (let i = 0; i <= n; i += 1) {
+    const f = (i / n) * (LOOP_SHAPE.length - 1);
+    const at = Math.min(LOOP_SHAPE.length - 2, Math.floor(f));
+    const p = LOOP_SHAPE[at];
+    const q = LOOP_SHAPE[at + 1];
+    const u = f - at;
+    const mix = (from: number, to: number) => from + (to - from) * u;
+    half.push({ a: mix(p.a, q.a), y: mix(p.y, q.y), phi: mix(p.phi, q.phi), lat: i === n ? 0 : latAt(mix(p.s, q.s)) });
+  }
+  const mirrored = half.slice(0, -1).reverse().map((q) => ({ a: -q.a, y: q.y, phi: 2 * Math.PI - q.phi, lat: -q.lat }));
+  return [...half, ...mirrored];
 })();
 
 const FORCE_SCALE = 0.22;
@@ -232,16 +250,16 @@ export interface PaintColor {
 
 /** The first four are the colours the coasters have always had (by id), so old coasters look the same. */
 export const PAINT_COLORS: PaintColor[] = [
-  { name: "Rot", rail: 0xe2463a, spine: 0xb03428 },
-  { name: "Blau", rail: 0x2f86d8, spine: 0x235f9a },
-  { name: "Grün", rail: 0x3fae5a, spine: 0x2c7c40 },
-  { name: "Violett", rail: 0x9a5ad0, spine: 0x6c3e94 },
-  { name: "Gelb", rail: 0xe9b43a, spine: 0xa97d22 },
-  { name: "Orange", rail: 0xe8803a, spine: 0xa95a22 },
-  { name: "Elfenbein", rail: 0xeee8da, spine: 0xc9c2b0 },
-  { name: "Türkis", rail: 0x34b5ad, spine: 0x247d77 },
-  { name: "Rosa", rail: 0xe58bb0, spine: 0xa8607f },
-  { name: "Schiefer", rail: 0x5a6272, spine: 0x3b414d },
+  { name: "Rot", rail: 0xd9482c, spine: 0x9c3320 },
+  { name: "Blau", rail: 0x3a8fc4, spine: 0x27678f },
+  { name: "Grün", rail: 0x6fa844, spine: 0x4d7a30 },
+  { name: "Violett", rail: 0x8f5f9e, spine: 0x643f70 },
+  { name: "Gelb", rail: 0xf5b83a, spine: 0xb9822a },
+  { name: "Orange", rail: 0xe8652d, spine: 0xa8451f },
+  { name: "Elfenbein", rail: 0xf6ebd9, spine: 0xcdbda6 },
+  { name: "Türkis", rail: 0x2f9c9c, spine: 0x226f70 },
+  { name: "Rosa", rail: 0xe88fa4, spine: 0xad6277 },
+  { name: "Schiefer", rail: 0x5b4c58, spine: 0x3f343d },
 ];
 const SUPPORT_DEFAULT = 6;
 
@@ -866,14 +884,16 @@ export function closeHint(coaster: Pick<Coaster, "station" | "dir" | "pieces">):
   const ex = start.x - DX[coaster.dir];
   const ey = start.y - DY[coaster.dir];
   const c = layout.cursor;
-  const parts: string[] = [];
   const dx = ex - c.x;
   const dy = ey - c.y;
-  if (dy) parts.push(`${Math.abs(dy)} ${dy < 0 ? "nach Norden" : "nach Süden"}`);
-  if (dx) parts.push(`${Math.abs(dx)} ${dx < 0 ? "nach Westen" : "nach Osten"}`);
-  const where = parts.length ? `Noch ${parts.join(", ")} bis vor die Station` : "Direkt vor der Station";
-  const height = c.h > 0 ? `, ${c.h} ${c.h === 1 ? "Stufe" : "Stufen"} runter` : "";
-  return `${where}${height}, dann nach ${DIR_NAMES[coaster.dir]} einfahren.`;
+  // Seen from the train: forward and to the right of the open end.
+  const ahead = dx * DX[c.dir] + dy * DY[c.dir];
+  const right = -dx * DY[c.dir] + dy * DX[c.dir];
+  const parts: string[] = [];
+  if (ahead) parts.push(`${Math.abs(ahead)} ${ahead > 0 ? "geradeaus" : "zurück"}`);
+  if (right) parts.push(`${Math.abs(right)} nach ${right > 0 ? "rechts" : "links"}`);
+  if (c.h > 0) parts.push(`${c.h} ${c.h === 1 ? "Stufe" : "Stufen"} runter`);
+  return parts.length ? `Zur Station: ${parts.join(", ")}.` : "Direkt vor der Station: jetzt in ihre Richtung einfahren.";
 }
 
 // ---------------------------------------------------------------- 3D track
@@ -937,22 +957,13 @@ export function trackPath(coaster: Pick<Coaster, "station" | "dir" | "pieces">):
     const h0 = TRACK_Y + cursor.h * LEVEL_H;
     const h1 = TRACK_Y + step.next.h * LEVEL_H;
     if (piece === "loop") {
-      // Teardrop loop in the vertical track plane. Symmetric about the middle of the two tiles; level
-      // run-up and run-out stay on the track centre line (never under the ring, never an S-curve);
-      // the only sideways offset is on the climbing and falling strands at the crossing. All points
-      // are fixed so the smoothing keeps the shape.
-      const L = 2 * PARK_TILE;
-      const mid = L / 2;
-      const upright: [number, number, number] = [0, 1, 0];
-      const lead = LOOP_LEAD;
-      const runs = Math.max(1, Math.ceil(lead / 0.45));
-      const stub = (fwd: number) => raw.push({ x: e.x + f.x * fwd, y: h0, z: e.z + f.z * fwd, fixed: true, lift: false, station: false, piece: index, up: upright, bank: 0 });
-      for (let k = 0; k < runs; k += 1) stub((lead * k) / runs);
-      LOOP_PROFILE.forEach((q) => {
+      // The whole piece comes from LOOP_PROFILE (its last point is the next piece's first one). All
+      // points are fixed, so the smoothing keeps the shape.
+      for (const q of LOOP_PROFILE.slice(0, -1)) {
+        const fwd = PARK_TILE + q.a;
         const up: [number, number, number] = [-f.x * Math.sin(q.phi), Math.cos(q.phi), -f.z * Math.sin(q.phi)];
-        raw.push({ x: e.x + f.x * (mid + q.a) + r.x * q.lat, y: h0 + q.y, z: e.z + f.z * (mid + q.a) + r.z * q.lat, fixed: true, lift: false, station: false, piece: index, up, bank: 0 });
-      });
-      for (let k = 1; k < runs; k += 1) stub(mid + LOOP_FOOT + (lead * k) / runs);
+        raw.push({ x: e.x + f.x * fwd + r.x * q.lat, y: h0 + q.y, z: e.z + f.z * fwd + r.z * q.lat, fixed: true, lift: false, station: false, piece: index, up, bank: 0 });
+      }
     } else if (curveSign(piece)) {
       const sign = curveSign(piece);
       const banked = piece === "bleft" || piece === "bright";
@@ -999,9 +1010,24 @@ export function trackPath(coaster: Pick<Coaster, "station" | "dir" | "pieces">):
       raw[i].y = (ys[a] + 2 * ys[i] + ys[b]) / 4;
     }
   }
+  // Slopes meet the level track of a station or loop without a kink: ease out over the last stretch.
+  const EASE = 4;
+  const smoothed = raw.map((p) => p.y);
+  for (let i = 0; i < n; i += 1) {
+    if (raw[i].fixed) continue;
+    for (let k = 1; k <= EASE; k += 1) {
+      const a = closed ? (i - k + n) % n : i - k;
+      const b = closed ? (i + k) % n : i + k;
+      const level = raw[a]?.fixed ? smoothed[a] : raw[b]?.fixed ? smoothed[b] : null;
+      if (level === null) continue;
+      const u = 1 - k / (EASE + 1);
+      raw[i].y = smoothed[i] + (level - smoothed[i]) * u * u * (3 - 2 * u);
+      break;
+    }
+  }
   // Banking spreads a little past the curve ends, but never tilts a loop (those points stay bank 0).
   const bank = raw.map((p) => p.bank);
-  for (let pass = 0; pass < 3; pass += 1) {
+  for (let pass = 0; pass < 9; pass += 1) {
     const copy = [...bank];
     for (let i = 0; i < n; i += 1) {
       if (raw[i].up) continue;
@@ -1054,7 +1080,7 @@ export function trackPath(coaster: Pick<Coaster, "station" | "dir" | "pieces">):
 
 
 /** A-frame geometry shared by the renderer and the foot check (two small frames at the ring's front and back). */
-export const LOOP_FRAME_GAP = 0.16;
+export const LOOP_FRAME_GAP = 0.44;
 /** Lateral offset of a leg's head (at the ring's height) and of its intended foot, in world units. */
 export const LOOP_FRAME_HEAD = 0.42;
 export const LOOP_FRAME_FOOT = 1.35;

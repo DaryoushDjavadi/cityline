@@ -2,6 +2,7 @@
 
 import { buildBoardModel } from "./boardModel.ts";
 import * as THREE from "three";
+import { buildBinding, buildGoggles } from "./riderGear.ts";
 import { disposeObject3D } from "./dispose3d.ts";
 import {
   ServiceKind,
@@ -11,13 +12,18 @@ import {
   cityRotYaw,
   citySnowDepth,
   computeSkiRunRoute,
+  liftModelOf,
+  padHeight,
+  skiSpanRoute,
   isSnowCannonActive,
   localSnowDepthMeters,
   sampleLiveTerrainHeight,
   type CityState,
-  type SkiRunRoute,
+  type LiftModel,
   type SnowboardPosePayload,
 } from "../../../shared/src/index.ts";
+import { compose } from "./models.ts";
+import { CABIN_PAINTS, RIDER_SPOTS, RopeLine, bakeFigure, carrierParts, playerSeat, stationParts } from "./skiLiftModels.ts";
 import { buildAvatarRig } from "./avatarBuilder.ts";
 import { LIFT_BOARD_Y, LIFT_BOARD_Z, LIFT_SEAT, RiderAnimator, poseSitting, type RiderRigOptions } from "./riderRig.ts";
 import type { AvatarConfig } from "../ui/avatarConfig.ts";
@@ -57,48 +63,27 @@ function wrapAngle(a: number): number {
 /** Snowboard along +Z with both bindings. */
 export function buildSnowboard(accentColor: number): THREE.Group {
   const boardGroup = new THREE.Group();
-  const bindMat = new THREE.MeshStandardMaterial({ color: 0x1b2024, roughness: 0.6 });
   // Twin-tip along +Z with side cut and turned-up nose and tail (rider stands sideways)
   const deck = buildBoardModel({
     length: 2.16, width: 0.5, thickness: 0.035, rocker: 0.17, flat: 1, sidecut: 0.13, print: "peaks",
     colors: { base: "#f4e7c9", a: "#" + accentColor.toString(16).padStart(6, "0"), b: "#f2b33d", ink: "#1b2024" },
   });
   deck.position.y = 0.036;
-  const bindF = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.08, 0.18), bindMat);
-  bindF.position.set(0, 0.09, 0.32);
-  const bindR = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.08, 0.18), bindMat);
-  bindR.position.set(0, 0.09, -0.32);
-
-  boardGroup.add(deck, bindF, bindR);
+  boardGroup.add(deck);
+  for (const dir of [-1, 1]) {
+    const binding = buildBinding(0x3a343d, false);
+    binding.position.set(0, 0.056, dir * 0.32);
+    binding.rotation.y = -dir * 0.2;
+    boardGroup.add(binding);
+  }
   return boardGroup;
 }
 
 /** Attach 3D ski goggles & optional winter helmet band directly onto a buildAvatarRig character. */
 export function addWinterGearToRig(rig: THREE.Group, accentColor = 0xd9452c, withBoard = false): THREE.Group {
-  const goggleFrameMat = new THREE.MeshStandardMaterial({ color: 0x1e2428, roughness: 0.45, metalness: 0.2 });
-  const goggleLensMat = new THREE.MeshStandardMaterial({
-    color: accentColor === 0xd9452c ? 0xff9f2e : 0x52c7f2,
-    roughness: 0.14,
-    metalness: 0.55,
-    emissive: accentColor === 0xd9452c ? 0x5a2a04 : 0x0b3a4f,
-    emissiveIntensity: 0.28,
-  });
-  const strapMat = new THREE.MeshStandardMaterial({ color: accentColor, roughness: 0.65 });
-
-  // Curved goggles that sit on the face and turn with the head
-  const goggles = new THREE.Group();
-  const lensSide = goggleLensMat;
-  lensSide.side = THREE.DoubleSide;
-  goggleFrameMat.side = THREE.DoubleSide;
-  const frame = new THREE.Mesh(new THREE.CylinderGeometry(0.219, 0.214, 0.124, 20, 1, true, -1.06, 2.12), goggleFrameMat);
-  const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.228, 0.224, 0.092, 20, 1, true, -0.94, 1.88), lensSide);
-  const strap = new THREE.Mesh(new THREE.TorusGeometry(0.21, 0.02, 8, 28), strapMat);
-  strap.rotation.x = Math.PI * 0.5;
-  strap.scale.z = 1.7;
-  goggles.add(frame, lens, strap);
+  const goggles = buildGoggles(accentColor === 0xd9452c ? 0xf2952b : 0x4fb8dc, accentColor);
   const head = rig.userData.head as THREE.Group | undefined;
   if (head) {
-    goggles.position.set(0, 0.026, 0);
     head.add(goggles);
   } else {
     goggles.position.set(0, 1.396, 0);
@@ -120,10 +105,20 @@ export function addWinterGearToRig(rig: THREE.Group, accentColor = 0xd9452c, wit
 
 interface LiftVisual {
   cell: number;
-  route: SkiRunRoute;
-  group: THREE.Group;
-  chairs: Array<{ group: THREE.Group; phase: number; goingUp: boolean }>;
+  model: LiftModel;
+  line: RopeLine;
+  /** First slot of this lift in the shared chair mesh of its model. */
+  first: number;
+  chairs: number;
+  /** Travelled distance of the rope. */
+  run: number;
 }
+
+/** Distance between two chairs per lift model. */
+const CHAIR_GAP = [20, 24, 32];
+/** Riders per lift at most: they are detailed figures. */
+const MAX_RIDERS = 14;
+const RIDER_LOOKS = 4;
 
 interface CannonPlumeEmitter {
   cell: number;
@@ -218,6 +213,28 @@ function makeMeterPlateTexture(label: string): THREE.CanvasTexture | null {
   return tex;
 }
 
+const riderShapes: THREE.BufferGeometry[] = [];
+
+/** Seated guest with goggles and board; the four looks are built once and shared by all lifts. */
+function liftRider(look: number): THREE.BufferGeometry {
+  riderShapes[look] ??= (() => {
+    const accent = look % 2 === 0 ? 0xd9482c : 0x2f9c9c;
+    const rider = buildAvatarRig(makeWinterAvatarConfig(look * 5 + 1), { articulated: true, detail: 0.35 });
+    poseSitting(rider, LIFT_SEAT);
+    addWinterGearToRig(rider, accent, false);
+    rider.scale.setScalar(0.86);
+    const board = buildSnowboard(accent);
+    board.scale.setScalar(0.74);
+    board.position.set(0, LIFT_BOARD_Y, LIFT_BOARD_Z);
+    board.rotation.y = Math.PI * 0.5;
+    rider.add(board);
+    const shape = bakeFigure(rider);
+    disposeObject3D(rider);
+    return shape;
+  })();
+  return riderShapes[look]!;
+}
+
 export class SkiResortLayer {
   readonly group = new THREE.Group();
   private readonly liftsGroup = new THREE.Group();
@@ -227,6 +244,12 @@ export class SkiResortLayer {
   private lastPreviewSig = "";
 
   private lifts: LiftVisual[] = [];
+  private readonly chairGroup = new THREE.Group();
+  private readonly chairMeshes = new Map<number, THREE.InstancedMesh>();
+  private riderMeshes: THREE.InstancedMesh[] = [];
+  private readonly riderMatrix = new THREE.Matrix4();
+  private readonly chairSpot = { x: 0, y: 0, z: 0, yaw: 0 };
+  private readonly liftMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7 });
   private emitters: CannonPlumeEmitter[] = [];
   private readonly particles: PlumeParticle[] = [];
   private readonly plumeMesh: THREE.InstancedMesh;
@@ -237,31 +260,13 @@ export class SkiResortLayer {
   private animTime = 0;
 
   // Shared materials for lift structures
-  private readonly steelMat = new THREE.MeshStandardMaterial({ color: 0x5c6670, roughness: 0.5, metalness: 0.45 });
-  private readonly cableMat = new THREE.MeshStandardMaterial({ color: 0x262c31, roughness: 0.55, metalness: 0.5 });
   private readonly chairMat = new THREE.MeshStandardMaterial({ color: 0x213f33, roughness: 0.6 });
   private readonly redMat = new THREE.MeshStandardMaterial({ color: 0xd9452c, roughness: 0.55 });
-  private readonly blueMat = new THREE.MeshStandardMaterial({ color: 0x2874b5, roughness: 0.55 });
   private readonly snowMat = new THREE.MeshStandardMaterial({ color: 0xf4f8fc, roughness: 0.85 });
-  private readonly timberMat = new THREE.MeshStandardMaterial({ color: 0x7b4e2d, roughness: 0.78 });
 
   // 0.208: Shared geometries for lift stations, towers, cables, chairs & piste poles (dramatically fewer GPU geometries)
-  private readonly stationBaseGeo = new THREE.BoxGeometry(5.6, 0.5, 5.2);
-  private readonly stationCabinGeo = new THREE.BoxGeometry(3.2, 2.8, 3.2);
-  private readonly stationRoofGeo = new THREE.BoxGeometry(3.6, 0.3, 3.6);
-  private readonly stationPortalGeo = new THREE.BoxGeometry(0.36, 4.8, 0.36);
-  private readonly stationTopBarGeo = new THREE.BoxGeometry(3.4, 0.38, 3.2);
-  private readonly stationWheelGeo = new THREE.CylinderGeometry(1.45, 1.45, 0.2, 16);
-  private readonly towerMastGeo = new THREE.CylinderGeometry(0.24, 0.38, 6.6, 8);
-  private readonly towerCrossGeo = new THREE.BoxGeometry(4.4, 0.32, 0.42);
-  private readonly towerSheaveGeo = new THREE.BoxGeometry(0.32, 0.34, 1.4);
   private readonly cableUnitGeo = new THREE.CylinderGeometry(0.055, 0.055, 1, 5);
-  private readonly chairHangerGeo = new THREE.CylinderGeometry(0.045, 0.045, 1.55, 6);
-  private readonly chairSeatGeo = new THREE.BoxGeometry(1.45, 0.14, 0.72);
-  private readonly chairBackGeo = new THREE.BoxGeometry(1.45, 0.75, 0.12);
-  private readonly chairBarGeo = new THREE.BoxGeometry(1.45, 0.06, 0.06);
   private readonly pistePoleGeo = new THREE.CylinderGeometry(0.08, 0.085, 2.55, 8);
-  private readonly pisteFlagGeo = new THREE.BoxGeometry(0.42, 0.24, 0.05);
   private readonly poleCapGeo = new THREE.CylinderGeometry(0.11, 0.11, 0.14, 8);
   private readonly meterPlateGeo = new THREE.PlaneGeometry(0.56, 0.32);
   private readonly snowMoundGeo = new THREE.ConeGeometry(0.95, 1.0, 10);
@@ -270,8 +275,6 @@ export class SkiResortLayer {
   private readonly plate1mMat: THREE.MeshBasicMaterial;
   private readonly plate2mMat: THREE.MeshBasicMaterial;
   private readonly poleTextures: THREE.Texture[] = [];
-  private readonly upAxis = new THREE.Vector3(0, 1, 0);
-  private readonly tmpDir = new THREE.Vector3();
   private readonly sharedGeos: ReadonlySet<THREE.BufferGeometry>;
   private readonly sharedMats: ReadonlySet<THREE.Material>;
 
@@ -295,38 +298,21 @@ export class SkiResortLayer {
       this.poleCapGeo,
       this.meterPlateGeo,
       this.snowMoundGeo,
-      this.stationBaseGeo,
-      this.stationCabinGeo,
-      this.stationRoofGeo,
-      this.stationPortalGeo,
-      this.stationTopBarGeo,
-      this.stationWheelGeo,
-      this.towerMastGeo,
-      this.towerCrossGeo,
-      this.towerSheaveGeo,
       this.cableUnitGeo,
-      this.chairHangerGeo,
-      this.chairSeatGeo,
-      this.chairBackGeo,
-      this.chairBarGeo,
       this.pistePoleGeo,
-      this.pisteFlagGeo,
     ]);
     this.sharedMats = new Set<THREE.Material>([
-      this.steelMat,
-      this.cableMat,
+      this.liftMat,
       this.chairMat,
       this.redMat,
-      this.blueMat,
       this.snowMat,
-      this.timberMat,
       this.snowPoleMat,
       this.reflectorMat,
       this.plate1mMat,
       this.plate2mMat,
     ]);
     this.group.name = "ski-resort-layer";
-    this.group.add(this.liftsGroup, this.staffGroup, this.remoteGroup, this.previewGroup);
+    this.group.add(this.liftsGroup, this.chairGroup, this.staffGroup, this.remoteGroup, this.previewGroup);
 
     const plumeGeo = new THREE.IcosahedronGeometry(0.42, 0);
     const plumeMat = new THREE.MeshBasicMaterial({
@@ -368,8 +354,8 @@ export class SkiResortLayer {
       const s = city.services[i];
       if (s === ServiceKind.SkiLift) {
         liftCells.push(i);
-        const sc = city.progress?.skiLifts?.[i]?.summitCell ?? -1;
-        parts.push("L" + i + ":" + (cityBuildingRot(city, i) ?? -1) + ":" + sc);
+        const span = city.progress?.skiLifts?.[i];
+        parts.push("L" + i + ":" + (cityBuildingRot(city, i) ?? -1) + ":" + (span?.summitCell ?? -1) + ":" + (span?.model ?? 0));
       } else if (s === ServiceKind.SnowCannon) {
         const active = isSnowCannonActive(city, i) ? 1 : 0;
         if (active) cannonCells.push(i);
@@ -383,13 +369,9 @@ export class SkiResortLayer {
     if (sig === this.lastSignature) return;
     this.lastSignature = sig;
 
-    // Rebuild lifts
     this.clearGroup(this.liftsGroup);
     this.lifts = [];
-    for (const cell of liftCells) {
-      const route = computeSkiRunRoute(city, cell);
-      this.lifts.push(this.buildLiftVisual(city, route));
-    }
+    this.buildLifts(city, liftCells);
 
     // Rebuild staff outside Berghütte & Equipment-Verleih (real buildAvatarRig models!)
     this.clearGroup(this.staffGroup);
@@ -403,7 +385,7 @@ export class SkiResortLayer {
       const sz = spot.z + Math.cos(yaw) * 3.1 - Math.sin(yaw) * 1.4;
       const sy = sampleLiveTerrainHeight(city, sx, sz);
 
-      const rig = buildAvatarRig(makeWinterAvatarConfig(entry.cell * 7 + idx + 3));
+      const rig = buildAvatarRig(makeWinterAvatarConfig(entry.cell * 7 + idx + 3), { detail: 0.5 });
       addWinterGearToRig(rig, entry.kind === ServiceKind.SkiLodge ? 0xd9452c : 0x2e86c1, false);
       rig.scale.setScalar(1.35);
       rig.position.set(sx, sy + 0.25, sz);
@@ -436,129 +418,85 @@ export class SkiResortLayer {
     this.plumeMesh.visible = this.emitters.length > 0;
   }
 
-  private buildLiftVisual(city: CityState, route: SkiRunRoute): LiftVisual {
-    const group = new THREE.Group();
-    const { valley, summit, upYaw, length, poles } = route;
-    const dx = summit.x - valley.x;
-    const dz = summit.z - valley.z;
-    const perpX = Math.cos(upYaw);
-    const perpZ = -Math.sin(upYaw);
-    const cableHalfSep = 1.65;
+  /** Stations, towers and rope as one mesh; chairs and riders come from the shared instances. */
+  private buildLifts(city: CityState, cells: number[]): void {
+    this.clearGroup(this.chairGroup);
+    this.chairMeshes.clear();
+    this.riderMeshes = [];
+    const used = [0, 0, 0];
+    let riders = 0;
+    for (const cell of cells) {
+      const route = computeSkiRunRoute(city, cell);
+      const model = liftModelOf(city, cell);
+      const line = new RopeLine(city, route);
+      const body = new THREE.Mesh(line.geometry(model.id), this.liftMat);
+      body.castShadow = body.receiveShadow = true;
+      this.liftsGroup.add(body);
+      const chairs = Math.max(6, Math.round(line.loop / CHAIR_GAP[model.id]!));
+      this.lifts.push({ cell, model, line, first: used[model.id]!, chairs, run: (cell * 7) % 30 });
+      used[model.id]! += chairs;
+      riders += MAX_RIDERS;
+      route.poles.forEach((pole, idx) => {
+        const faceYaw = route.upYaw + (pole.side > 0 ? -Math.PI * 0.5 : Math.PI * 0.5);
+        this.liftsGroup.add(this.buildSnowDepthPole(city, pole.x, pole.y, pole.z, faceYaw, idx % 2 === 0));
+      });
+    }
+    used.forEach((count, id) => {
+      if (count === 0) return;
+      const mesh = new THREE.InstancedMesh(compose(carrierParts(id)), this.liftMat, count);
+      mesh.frustumCulled = false;
+      const paint = new THREE.Color();
+      for (let i = 0; i < count; i += 1) mesh.setColorAt(i, paint.setHex(id === 2 ? CABIN_PAINTS[i % CABIN_PAINTS.length]! : 0xffffff));
+      this.chairMeshes.set(id, mesh);
+      this.chairGroup.add(mesh);
+    });
+    if (riders === 0) return;
+    for (let look = 0; look < RIDER_LOOKS; look += 1) {
+      const mesh = new THREE.InstancedMesh(liftRider(look), this.liftMat, riders);
+      mesh.frustumCulled = false;
+      mesh.count = 0;
+      this.riderMeshes.push(mesh);
+      this.chairGroup.add(mesh);
+    }
+  }
 
-    // 1. Summit station cabin & red bullwheel
-    const summitGrp = new THREE.Group();
-    summitGrp.position.set(summit.x, summit.y, summit.z);
-    summitGrp.rotation.y = upYaw + Math.PI;
-    const base = new THREE.Mesh(this.stationBaseGeo, this.steelMat);
-    base.position.y = 0.25;
-    const cabin = new THREE.Mesh(this.stationCabinGeo, this.timberMat);
-    cabin.position.set(-1.1, 1.8, -0.4);
-    const roof = new THREE.Mesh(this.stationRoofGeo, this.snowMat);
-    roof.position.set(-1.1, 3.35, -0.4);
-    const portalL = new THREE.Mesh(this.stationPortalGeo, this.steelMat);
-    portalL.position.set(1.2, 2.5, -1.1);
-    const portalR = new THREE.Mesh(this.stationPortalGeo, this.steelMat);
-    portalR.position.set(1.2, 2.5, 1.1);
-    const topBar = new THREE.Mesh(this.stationTopBarGeo, this.chairMat);
-    topBar.position.set(1.2, 4.85, 0);
-    const wheel = new THREE.Mesh(this.stationWheelGeo, this.redMat);
-    wheel.position.set(1.2, 4.35, 0);
-    summitGrp.add(base, cabin, roof, portalL, portalR, topBar, wheel);
-    group.add(summitGrp);
-
-    // 2. Intermediate 3D steel lift towers
-    const towerCount = Math.max(2, Math.min(12, Math.floor(length / 36)));
-    const cablePtsUp: THREE.Vector3[] = [];
-    const cablePtsDown: THREE.Vector3[] = [];
-    for (let i = 0; i <= towerCount + 1; i += 1) {
-      const t = i / (towerCount + 1);
-      const wx = valley.x + dx * t;
-      const wz = valley.z + dz * t;
-      const wy = sampleLiveTerrainHeight(city, wx, wz);
-      const towerTopY = wy + (i === 0 || i === towerCount + 1 ? 4.4 : 6.4);
-
-      cablePtsUp.push(new THREE.Vector3(wx + perpX * cableHalfSep, towerTopY, wz + perpZ * cableHalfSep));
-      cablePtsDown.push(new THREE.Vector3(wx - perpX * cableHalfSep, towerTopY, wz - perpZ * cableHalfSep));
-
-      if (i > 0 && i <= towerCount) {
-        const tower = new THREE.Group();
-        tower.position.set(wx, wy, wz);
-        tower.rotation.y = upYaw;
-        const mast = new THREE.Mesh(this.towerMastGeo, this.steelMat);
-        mast.position.y = 3.3;
-        const cross = new THREE.Mesh(this.towerCrossGeo, this.steelMat);
-        cross.position.y = 6.35;
-        const sheaveL = new THREE.Mesh(this.towerSheaveGeo, this.redMat);
-        sheaveL.position.set(-cableHalfSep, 6.45, 0);
-        const sheaveR = new THREE.Mesh(this.towerSheaveGeo, this.redMat);
-        sheaveR.position.set(cableHalfSep, 6.45, 0);
-        tower.add(mast, cross, sheaveL, sheaveR);
-        group.add(tower);
+  private moveLifts(dt: number): void {
+    const spot = this.chairSpot;
+    const dummy = this.dummy;
+    const riders = this.riderMeshes.map(() => 0);
+    for (const lift of this.lifts) {
+      const mesh = this.chairMeshes.get(lift.model.id)!;
+      const loop = lift.line.loop;
+      lift.run = (lift.run + lift.model.speed * 0.8 * dt) % loop;
+      const gap = loop / lift.chairs;
+      const seats = RIDER_SPOTS[lift.model.id]!;
+      let seated = 0;
+      for (let i = 0; i < lift.chairs; i += 1) {
+        const distance = (lift.run + i * gap) % loop;
+        lift.line.place(distance, spot);
+        dummy.position.set(spot.x, spot.y, spot.z);
+        dummy.rotation.set(0, spot.yaw, Math.sin(this.animTime * 1.6 + i * 2.3) * 0.035, "YXZ");
+        const taken = playerSeat.cell === lift.cell && Math.abs(distance - playerSeat.along) < 7;
+        dummy.scale.setScalar(taken ? 0 : 1);
+        dummy.updateMatrix();
+        mesh.setMatrixAt(lift.first + i, dummy.matrix);
+        // Guests ride up and get off at the top
+        if (taken || distance > lift.line.length || i % 5 === 3) continue;
+        for (let s = 0; s < seats.length && seated < MAX_RIDERS; s += 1) {
+          if ((i * 3 + s * 5) % 4 === 1) continue;
+          const look = (i + s * 3) % RIDER_LOOKS;
+          this.riderMatrix.makeTranslation(seats[s]![0], -1.92, seats[s]![1]).premultiply(dummy.matrix);
+          this.riderMeshes[look]!.setMatrixAt(riders[look]!++, this.riderMatrix);
+          seated += 1;
+        }
       }
+      mesh.instanceMatrix.needsUpdate = true;
     }
-
-    // 3. Overhead dual steel cables
-    for (const pts of [cablePtsUp, cablePtsDown]) {
-      for (let i = 0; i < pts.length - 1; i += 1) {
-        const a = pts[i]!;
-        const b = pts[i + 1]!;
-        const segLen = a.distanceTo(b);
-        const seg = new THREE.Mesh(this.cableUnitGeo, this.cableMat);
-        seg.scale.set(1, segLen, 1);
-        seg.position.copy(a).add(b).multiplyScalar(0.5);
-        this.tmpDir.copy(b).sub(a).normalize();
-        seg.quaternion.setFromUnitVectors(this.upAxis, this.tmpDir);
-        group.add(seg);
-      }
-    }
-
-    // 4. Moving 2-seater chairs carrying real resident character models (buildAvatarRig!)
-    const chairs: LiftVisual["chairs"] = [];
-    const chairsPerSide = Math.max(4, Math.min(10, Math.floor(length / 45)));
-    for (let i = 0; i < chairsPerSide * 2; i += 1) {
-      const goingUp = i < chairsPerSide;
-      const phase = (i % chairsPerSide) / chairsPerSide;
-      const chair = new THREE.Group();
-
-      const hanger = new THREE.Mesh(this.chairHangerGeo, this.steelMat);
-      hanger.position.y = -0.78;
-      const seat = new THREE.Mesh(this.chairSeatGeo, this.chairMat);
-      seat.position.set(0, -1.55, 0);
-      const back = new THREE.Mesh(this.chairBackGeo, this.chairMat);
-      back.position.set(0, -1.2, -0.32);
-      const bar = new THREE.Mesh(this.chairBarGeo, this.redMat);
-      bar.position.set(0, -1.12, 0.34);
-      chair.add(hanger, seat, back, bar);
-
-      // Put real winter resident riders on uphill chairs!
-      if (goingUp) {
-        const rider = buildAvatarRig(makeWinterAvatarConfig(route.liftCell * 13 + i * 5 + 1), { articulated: true });
-        poseSitting(rider, LIFT_SEAT);
-        addWinterGearToRig(rider, i % 2 === 0 ? 0xd9452c : 0x2e86c1, false);
-        rider.scale.setScalar(0.86);
-        rider.position.set(i % 2 === 0 ? -0.24 : 0.24, -1.92, 0.2);
-        const board = buildSnowboard(i % 2 === 0 ? 0xd9452c : 0x2e86c1);
-        board.scale.setScalar(0.74);
-        board.position.set(0, LIFT_BOARD_Y, LIFT_BOARD_Z);
-        board.rotation.y = Math.PI * 0.5;
-        rider.add(board);
-        chair.add(rider);
-      }
-
-      group.add(chair);
-      chairs.push({ group: chair, phase, goingUp });
-    }
-
-    // 5. Schwarzwald-style red/white reflective snow-depth poles (Lawinenstäbe) lining the downhill ski corridor
-    for (let idx = 0; idx < poles.length; idx += 1) {
-      const pole = poles[idx]!;
-      const faceYaw = upYaw + (pole.side > 0 ? -Math.PI * 0.5 : Math.PI * 0.5);
-      const snowPole = this.buildSnowDepthPole(city, pole.x, pole.y, pole.z, faceYaw, idx % 2 === 0);
-      group.add(snowPole);
-    }
-
-    this.liftsGroup.add(group);
-    return { cell: route.liftCell, route, group, chairs };
+    this.riderMeshes.forEach((mesh, look) => {
+      mesh.count = riders[look]!;
+      mesh.instanceMatrix.needsUpdate = true;
+    });
+    dummy.rotation.set(0, 0, 0, "XYZ");
   }
 
   /**
@@ -612,7 +550,7 @@ export class SkiResortLayer {
   setRemoteSnowboarder(pose: SnowboardPosePayload): void {
     let vis = this.remotes.get(pose.playerId);
     if (!vis) {
-      const rig = buildAvatarRig(makeWinterAvatarConfig(pose.lookSeed || 11), { articulated: true });
+      const rig = buildAvatarRig(makeWinterAvatarConfig(pose.lookSeed || 11), { articulated: true, detail: 0.6 });
       const wrapped = addWinterGearToRig(rig, 0x2e86c1, true);
       wrapped.scale.setScalar(SNOW_RIDER_SCALE);
       this.remoteGroup.add(wrapped);
@@ -662,33 +600,8 @@ export class SkiResortLayer {
     const safeDt = Math.min(0.08, Math.max(0.001, dt));
     this.animTime += safeDt;
 
-    // 1. Move Sessellift chairs along the cables
-    if (city && this.lifts.length > 0) {
-      const cableHalfSep = 1.65;
-      for (const lift of this.lifts) {
-        const { valley, summit, upYaw, length } = lift.route;
-        const dx = summit.x - valley.x;
-        const dz = summit.z - valley.z;
-        const perpX = Math.cos(upYaw);
-        const perpZ = -Math.sin(upYaw);
-        const speedT = 6.2 / Math.max(24, length);
-
-        for (const ch of lift.chairs) {
-          ch.phase = (ch.phase + speedT * safeDt) % 1;
-          const t = ch.goingUp ? ch.phase : 1 - ch.phase;
-          const side = ch.goingUp ? 1 : -1;
-          const wx = valley.x + dx * t + perpX * cableHalfSep * side;
-          const wz = valley.z + dz * t + perpZ * cableHalfSep * side;
-          const wy = sampleLiveTerrainHeight(city, wx, wz);
-          const sag = Math.sin(t * Math.PI) * 0.45;
-          const cableY = wy + (t < 0.08 || t > 0.92 ? 4.4 : 6.4) - sag;
-
-          ch.group.position.set(wx, cableY, wz);
-          ch.group.rotation.y = ch.goingUp ? upYaw : upYaw + Math.PI;
-          ch.group.rotation.z = Math.sin(this.animTime * 1.6 + ch.phase * 12) * 0.04;
-        }
-      }
-    }
+    // 1. Chairs along the rope
+    if (city && this.lifts.length > 0) this.moveLifts(safeDt);
 
     // 2. Animate active SnowCannon snow-mist plumes
     if (this.emitters.length > 0) {
@@ -779,106 +692,29 @@ export class SkiResortLayer {
     return this.remotes.size;
   }
 
-  /**
-   * 0.211: Live 3D 2-point chairlift placement preview.
-   * Shows Talstation ghost, Gipfelstation ghost, taut lift cable & terrain-following pylons.
-   */
-  setPreview(city: CityState, valleyCell: number | null, summitCell: number | null, valid: boolean): void {
-    const sig = `${valleyCell ?? -1}:${summitCell ?? -1}:${valid ? 1 : 0}:td${city.terrainDeltas?.rev ?? 0}`;
+  /** Lift in hand: the real stations, towers and rope, red while it cannot be built. */
+  setPreview(city: CityState, valleyCell: number | null, summitCell: number | null, valid: boolean, model = 0): void {
+    const sig = `${valleyCell ?? -1}:${summitCell ?? -1}:${valid ? 1 : 0}:${model}:td${city.terrainDeltas?.rev ?? 0}:${city.revision}`;
     if (sig === this.lastPreviewSig) return;
     this.lastPreviewSig = sig;
     this.clearGroup(this.previewGroup);
     if (valleyCell === null) return;
     const both = summitCell !== null && summitCell !== valleyCell;
-
-    const tintColor = valid ? 0x3ad17c : 0xef5b4c;
-    const ghostMat = new THREE.MeshStandardMaterial({
-      color: tintColor,
-      emissive: valid ? 0x165c34 : 0x6b1d16,
-      emissiveIntensity: 0.42,
-      roughness: 0.5,
-      transparent: true,
-      opacity: 0.72,
-      depthWrite: false,
-    });
-    const cableGhostMat = new THREE.MeshBasicMaterial({
-      color: valid ? 0x7effb0 : 0xff7b6b,
-      transparent: true,
-      opacity: 0.9,
-    });
-
-    const vc = cellCoords(city, valleyCell);
-    const vw = cellToWorld(city, vc.x, vc.y);
-    const vy = sampleLiveTerrainHeight(city, vw.x, vw.z);
-
-    const vGrp = new THREE.Group();
-    vGrp.position.set(vw.x, vy, vw.z);
-    const vBase = new THREE.Mesh(this.stationBaseGeo, ghostMat);
-    vBase.position.y = 0.25;
-    const vCabin = new THREE.Mesh(this.stationCabinGeo, ghostMat);
-    vCabin.position.set(-1.1, 1.8, -0.4);
-    const vWheel = new THREE.Mesh(this.stationWheelGeo, cableGhostMat);
-    vWheel.position.set(1.2, 4.35, 0);
-    vGrp.add(vBase, vCabin, vWheel);
-    this.previewGroup.add(vGrp);
-    this.addStationSign(both ? "TAL" : "1. STATION", valid, vw.x, vy, vw.z);
-
-    if (summitCell === null || summitCell === valleyCell) return;
-
-    const sc = cellCoords(city, summitCell);
-    const sw = cellToWorld(city, sc.x, sc.y);
-    const sy = sampleLiveTerrainHeight(city, sw.x, sw.z);
-    const dx = sw.x - vw.x;
-    const dz = sw.z - vw.z;
-    const length = Math.hypot(dx, dz);
-    if (length < 4) return;
-    const upYaw = Math.atan2(dx, dz);
-    vGrp.rotation.y = upYaw;
-
-    const sGrp = new THREE.Group();
-    sGrp.position.set(sw.x, sy, sw.z);
-    sGrp.rotation.y = upYaw + Math.PI;
-    const sBase = new THREE.Mesh(this.stationBaseGeo, ghostMat);
-    sBase.position.y = 0.25;
-    const sCabin = new THREE.Mesh(this.stationCabinGeo, ghostMat);
-    sCabin.position.set(-1.1, 1.8, -0.4);
-    const sWheel = new THREE.Mesh(this.stationWheelGeo, cableGhostMat);
-    sWheel.position.set(1.2, 4.35, 0);
-    sGrp.add(sBase, sCabin, sWheel);
-    this.previewGroup.add(sGrp);
-    this.addStationSign("GIPFEL", valid, sw.x, sy, sw.z);
-
-    const towerCount = Math.max(1, Math.min(12, Math.floor(length / 36)));
-    const pts: THREE.Vector3[] = [];
-    for (let i = 0; i <= towerCount + 1; i += 1) {
-      const t = i / (towerCount + 1);
-      const wx = vw.x + dx * t;
-      const wz = vw.z + dz * t;
-      const wy = sampleLiveTerrainHeight(city, wx, wz);
-      const topY = wy + (i === 0 || i === towerCount + 1 ? 4.4 : 6.4);
-      pts.push(new THREE.Vector3(wx, topY, wz));
-      if (i > 0 && i <= towerCount) {
-        const tower = new THREE.Group();
-        tower.position.set(wx, wy, wz);
-        tower.rotation.y = upYaw;
-        const mast = new THREE.Mesh(this.towerMastGeo, ghostMat);
-        mast.position.y = 3.3;
-        const cross = new THREE.Mesh(this.towerCrossGeo, ghostMat);
-        cross.position.y = 6.35;
-        tower.add(mast, cross);
-        this.previewGroup.add(tower);
-      }
+    const material = new THREE.MeshStandardMaterial({ vertexColors: true, color: valid ? 0xffffff : 0xff8070, emissive: valid ? 0x000000 : 0x7c1c14, roughness: 0.7, transparent: true, opacity: 0.93 });
+    if (!both) {
+      const { x, y } = cellCoords(city, valleyCell);
+      const spot = cellToWorld(city, x, y);
+      const ground = padHeight(city, valleyCell);
+      const station = new THREE.Mesh(compose(stationParts(model, false)), material);
+      station.position.set(spot.x, ground, spot.z);
+      this.previewGroup.add(station);
+      this.addStationSign("1. STATION", valid, spot.x, ground, spot.z);
+      return;
     }
-    for (let i = 0; i < pts.length - 1; i += 1) {
-      const a = pts[i]!;
-      const b = pts[i + 1]!;
-      const seg = new THREE.Mesh(this.cableUnitGeo, cableGhostMat);
-      seg.scale.set(2.2, a.distanceTo(b), 2.2);
-      seg.position.copy(a).add(b).multiplyScalar(0.5);
-      this.tmpDir.copy(b).sub(a).normalize();
-      seg.quaternion.setFromUnitVectors(this.upAxis, this.tmpDir);
-      this.previewGroup.add(seg);
-    }
+    const route = skiSpanRoute(city, valleyCell, summitCell);
+    this.previewGroup.add(new THREE.Mesh(new RopeLine(city, route).geometry(model), material));
+    this.addStationSign("TAL", valid, route.valley.x, route.valley.y, route.valley.z);
+    this.addStationSign("GIPFEL", valid, route.summit.x, route.summit.y, route.summit.z);
   }
 
   /** Sign on a pole above a station while placing the lift; keeps its size on screen so it reads from far away. */
@@ -887,23 +723,23 @@ export class SkiResortLayer {
     canvas.width = 384;
     canvas.height = 112;
     const ctx = canvas.getContext("2d")!;
-    ctx.fillStyle = valid ? "#1f6b45" : "#a8352a";
-    ctx.strokeStyle = "#f4ead2";
+    ctx.fillStyle = valid ? "#fbf3e2" : "#d9482c";
+    ctx.strokeStyle = valid ? "#5b4c58" : "#fbf3e2";
     ctx.lineWidth = 8;
     ctx.beginPath();
     ctx.roundRect(8, 8, 368, 96, 18);
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = "#f4ead2";
+    ctx.fillStyle = valid ? "#382d36" : "#fbf3e2";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.font = "800 56px system-ui, sans-serif";
+    ctx.font = "800 58px \"CL Text\", system-ui, sans-serif";
     ctx.fillText(text, 192, 60, 336);
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = THREE.SRGBColorSpace;
     const sign = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, sizeAttenuation: false, depthTest: false, transparent: true }));
     sign.material.addEventListener("dispose", () => texture.dispose());
-    sign.scale.set(0.17, 0.17 * (112 / 384), 1);
+    sign.scale.set(0.12, 0.12 * (112 / 384), 1);
     sign.position.set(x, y + 19, z);
     sign.renderOrder = 40;
     const pole = new THREE.Mesh(this.cableUnitGeo, valid ? this.chairMat : this.redMat);
@@ -921,11 +757,13 @@ export class SkiResortLayer {
   }
 
   private disposeObject(obj: THREE.Object3D): void {
-    disposeObject3D(obj, this.sharedGeos, this.sharedMats);
+    disposeObject3D(obj, new Set([...this.sharedGeos, ...riderShapes]), this.sharedMats);
+    obj.traverse((node) => (node as THREE.InstancedMesh).isInstancedMesh && (node as THREE.InstancedMesh).dispose());
   }
 
   dispose(): void {
     this.clearGroup(this.liftsGroup);
+    this.clearGroup(this.chairGroup);
     this.clearGroup(this.staffGroup);
     this.clearGroup(this.remoteGroup);
     this.remotes.clear();

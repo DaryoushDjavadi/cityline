@@ -3,6 +3,7 @@
  * Builds sculpted dirt/clay track ribbons (with berms, Step-Up, Kicker/Double, Tabletop, Whoops),
  * start gate arch, tire stacks, hay bales, MX flags, and animates AI park visitors (elaborated AvatarRig + MX helmet).
  */
+import { uploadUsed } from "./instanceUpload.ts";
 import * as THREE from "three";
 import {
   PARK_SIZE,
@@ -12,6 +13,8 @@ import {
   type PitbikeLayout,
   type PitbikeTrack,
 } from "../../../shared/src/index.ts";
+import { box, compose, cylPart, type Part } from "./models.ts";
+import { STYLE, styleColor } from "./modelStyle.ts";
 import { buildPitbikeGroup, type PitbikeRig } from "./pitbikeModel.ts";
 
 const PARK_HALF = (PARK_SIZE * PARK_TILE) / 2;
@@ -178,19 +181,19 @@ export class PitbikeTrackLayer {
       const a = crossSection(pts[i]!);
       const b = crossSection(pts[(i + 1) % n]!);
       const topColor =
-        a.piece === "start" ? 0x8f6b47
-        : a.piece === "kicker" || a.piece === "stepup" || a.piece === "tabletop" ? 0xa87444
-        : a.piece === "whoops" ? 0x9b6b3e
-        : a.piece === "bermL" || a.piece === "bermR" ? 0x946338
-        : 0x9d6f45;
-      const skirtColor = 0x76512e;
+        a.piece === "start" ? 0xa87850
+        : a.piece === "kicker" || a.piece === "stepup" || a.piece === "tabletop" ? 0xc08a56
+        : a.piece === "whoops" ? 0xb58050
+        : a.piece === "bermL" || a.piece === "bermR" ? 0xae784a
+        : 0xb88452;
+      const skirtColor = 0x8a5c3a;
 
       // Top dirt surface. Winding faces +Y so the brown ribbon is not backface-culled from above.
       pushTri(a.lx, a.ly, a.lz, b.rpx, b.rpy, b.rpz, b.lx, b.ly, b.lz, topColor);
       pushTri(a.lx, a.ly, a.lz, a.rpx, a.rpy, a.rpz, b.rpx, b.rpy, b.rpz, topColor);
       // Darker tire ruts and berm edges, slightly above the ribbon.
-      const rut = 0x6a4528;
-      const edge = 0x5c3c22;
+      const rut = 0x8c5f3e;
+      const edge = 0x7a4f34;
       const lift = 0.012;
       const mix = (p: number, q: number, t: number) => p + (q - p) * t;
       const band = (t0: number, t1: number, color: number) => {
@@ -220,88 +223,66 @@ export class PitbikeTrackLayer {
     return geo;
   }
 
+  /** Start arch in the colour of the track: striped posts, checkered board, start bar. */
   private buildStartGate(track: PitbikeTrack, layout: PitbikeLayout): THREE.Group {
     const g = new THREE.Group();
     const s0 = layout.samples[2] ?? layout.samples[0];
     if (!s0) return g;
-    const yaw = Math.atan2(s0.tx, s0.tz);
     g.position.set(s0.x, 0, s0.z);
-    g.rotation.y = yaw;
-
-    const postMat = new THREE.MeshStandardMaterial({ color: 0x262c34, roughness: 0.55, metalness: 0.45 });
-    const bannerMat = new THREE.MeshStandardMaterial({ color: track.color, roughness: 0.45, metalness: 0.1 });
-    const checkMat = new THREE.MeshStandardMaterial({ color: 0xf4f0e4, roughness: 0.5 });
-
-    // Left & right gantry pillars
-    for (const sx of [-1.22, 1.22]) {
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.16, 2.3, 0.16), postMat);
-      post.position.set(sx, 1.15, 0);
-      g.add(post);
+    g.rotation.y = Math.atan2(s0.tx, s0.tz);
+    const color = styleColor(track.color);
+    const parts: Part[] = [];
+    for (const x of [-1.22, 1.22]) {
+      parts.push(box(x, 0.1, 0, 0.4, 0.2, 0.4, STYLE.stone));
+      for (let i = 0; i < 5; i += 1) parts.push(box(x, 0.4 + i * 0.4, 0, 0.18, 0.4, 0.18, i % 2 ? STYLE.white : color));
+      parts.push(cylPart(x, 2.75, 0, 0.02, 0.5, STYLE.plum), box(x + 0.17, 2.88, 0, 0.32, 0.2, 0.02, STYLE.yellow));
     }
-    // Overhead MX banner arch
-    const header = new THREE.Mesh(new THREE.BoxGeometry(2.68, 0.46, 0.22), bannerMat);
-    header.position.set(0, 2.15, 0);
-    g.add(header);
-
-    // Checkered accent squares on arch
-    for (let i = 0; i < 6; i += 1) {
-      const sq = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.16, 0.24), i % 2 === 0 ? checkMat : postMat);
-      sq.position.set(-0.85 + i * 0.34, 2.15, 0);
-      g.add(sq);
+    parts.push(box(0, 2.2, 0, 2.72, 0.56, 0.18, STYLE.plum), box(0, 2.2, 0, 2.6, 0.44, 0.24, color));
+    for (let i = 0; i < 10; i += 1) {
+      for (let r = 0; r < 2; r += 1) parts.push(box(-0.9 + i * 0.2, 2.1 + r * 0.2, 0, 0.2, 0.2, 0.27, (i + r) % 2 ? STYLE.white : STYLE.plum));
     }
-    // Starting gate steel bar across dirt
-    const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 2.0, 8), checkMat);
-    bar.rotation.z = Math.PI / 2;
-    bar.position.set(0, 0.12, 0.4);
-    g.add(bar);
-
+    parts.push(cylPart(0, 0.12, 0.4, 0.03, 2, STYLE.white, { rz: Math.PI / 2 }));
+    const mesh = new THREE.Mesh(compose(parts), this.propMat);
+    mesh.castShadow = true;
+    g.add(mesh);
     return g;
   }
 
+  /** Painted tyre stacks, straw bales and flags beside the track, merged into one mesh. */
   private buildTrackProps(layout: PitbikeLayout, accentColor: number): THREE.Group {
     const g = new THREE.Group();
-    const tireMat = new THREE.MeshStandardMaterial({ color: 0x202328, roughness: 0.9 });
-    const hayMat = new THREE.MeshStandardMaterial({ color: 0xd9b85c, roughness: 0.92 });
-    const flagMat = new THREE.MeshStandardMaterial({ color: accentColor, roughness: 0.55, side: THREE.DoubleSide });
-    const poleMat = new THREE.MeshStandardMaterial({ color: 0xd8dce0, roughness: 0.4, metalness: 0.6 });
-
-    const tireGeo = new THREE.TorusGeometry(0.20, 0.085, 6, 10);
-    tireGeo.rotateX(Math.PI / 2);
-    const hayGeo = new THREE.BoxGeometry(0.56, 0.34, 0.34);
-    const poleGeo = new THREE.CylinderGeometry(0.025, 0.025, 1.85, 6);
-    const flagGeo = new THREE.PlaneGeometry(0.52, 0.28);
-
+    const accent = styleColor(accentColor);
+    const parts: Part[] = [];
     const pts = layout.samples;
+    const off = TRACK_HALF_W + 0.52;
     for (let i = 0; i < pts.length; i += 4) {
       const s = pts[i]!;
       const hl = Math.hypot(s.tx, s.tz) || 1;
       const rx = -s.tz / hl;
       const rz = s.tx / hl;
-      const off = TRACK_HALF_W + 0.52;
-
       if (s.piece === "bermL" || s.piece === "bermR" || s.piece === "left" || s.piece === "right") {
-        // Tire stacks on outside/inside of curves
-        const side = s.piece === "bermR" || s.piece === "right" ? -1 : 1;
-        for (let h = 0; h < 2; h += 1) {
-          const tire = new THREE.Mesh(tireGeo, tireMat);
-          tire.position.set(s.x + rx * off * side, 0.09 + h * 0.16, s.z + rz * off * side);
-          g.add(tire);
-        }
+        const side = (s.piece === "bermR" || s.piece === "right" ? -1 : 1) * off;
+        const x = s.x + rx * side;
+        const z = s.z + rz * side;
+        for (let h = 0; h < 3; h += 1) parts.push(cylPart(x + ((i * 7 + h * 5) % 3) * 0.02, 0.09 + h * 0.17, z, 0.27, 0.15, h === 1 ? ((i / 4) % 2 ? accent : STYLE.white) : STYLE.plum));
+        parts.push(cylPart(x, 0.51, z, 0.13, 0.03, 0x3a2f38));
       } else if ((s.piece === "kicker" || s.piece === "stepup" || s.piece === "tabletop") && i % 8 === 0) {
-        // Hay bales + MX flag flanking jump aprons
+        const ry = Math.atan2(s.tx, s.tz);
         for (const side of [-1, 1]) {
-          const hay = new THREE.Mesh(hayGeo, hayMat);
-          hay.position.set(s.x + rx * off * side, 0.17, s.z + rz * off * side);
-          hay.rotation.y = Math.atan2(s.tx, s.tz);
-          g.add(hay);
+          const x = s.x + rx * off * side;
+          const z = s.z + rz * off * side;
+          parts.push(box(x, 0.18, z, 0.6, 0.36, 0.38, 0xe9be5c, { ry }));
+          for (const u of [-0.15, 0.15]) parts.push(box(x + Math.cos(ry) * u, 0.18, z - Math.sin(ry) * u, 0.04, 0.38, 0.4, STYLE.brick, { ry }));
         }
-        const pole = new THREE.Mesh(poleGeo, poleMat);
-        pole.position.set(s.x + rx * (off + 0.22), 0.92, s.z + rz * (off + 0.22));
-        g.add(pole);
-        const flag = new THREE.Mesh(flagGeo, flagMat);
-        flag.position.set(s.x + rx * (off + 0.22) + 0.26, 1.66, s.z + rz * (off + 0.22));
-        g.add(flag);
+        const x = s.x + rx * (off + 0.22);
+        const z = s.z + rz * (off + 0.22);
+        parts.push(cylPart(x, 0.92, z, 0.03, 1.85, STYLE.white), box(x + 0.27, 1.66, z, 0.5, 0.28, 0.02, accent), box(x + 0.27, 1.66, z, 0.5, 0.08, 0.03, STYLE.white));
       }
+    }
+    if (parts.length > 0) {
+      const mesh = new THREE.Mesh(compose(parts), this.propMat);
+      mesh.castShadow = true;
+      g.add(mesh);
     }
     return g;
   }
@@ -477,7 +458,7 @@ export class PitbikeTrackLayer {
     }
     this.dustMesh.count = dCount;
     this.dustMesh.visible = dCount > 0;
-    if (dCount > 0) this.dustMesh.instanceMatrix.needsUpdate = true;
+    if (dCount > 0) uploadUsed(this.dustMesh.instanceMatrix, this.dustMesh.count);
   }
 
   dispose(): void {

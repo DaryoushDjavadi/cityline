@@ -6,9 +6,9 @@
  */
 import * as THREE from "three";
 import { box, compose, type Part } from "./models.ts";
+import { parkStyle } from "./modelStyle.ts";
 import { quadruped, RIGS, type RigPose } from "./animalRig.ts";
 import { SPECIALS } from "./animalSpecials.ts";
-import { externalPropGeometry } from "./externalModels.ts";
 
 const ball = (x: number, y: number, z: number, rx: number, ry: number, rz: number, color: number): Part => ({ shape: "sphere", x, y, z, sx: rx, sy: ry, sz: rz, color });
 const cyl = (x: number, y: number, z: number, r: number, h: number, color: number, rot?: Partial<Pick<Part, "rx" | "ry" | "rz">>): Part => ({ shape: "cyl", x, y, z, sx: r, sy: h, sz: r, color, ...rot });
@@ -175,7 +175,7 @@ const ITEM_PARTS: Record<string, (fill: number) => Part[]> = {
   water: (fill) => [
     box(0, 0.16, 0, 1.0, 0.32, 0.5, 0x9aa2a8),
     box(0, 0.24, 0, 0.86, 0.2, 0.36, 0x5e666c),
-    ...(fill > 0 ? [box(0, 0.2 + fill * 0.0012, 0, 0.84, 0.04, 0.34, 0x4ab0dc)] : []),
+    ...(fill > 0 ? [box(0, 0.24 + fill * 0.0012, 0, 0.84, 0.05, 0.34, 0x4bb6c0)] : []),
   ],
   toy: () => [
     ball(0, 0.26, 0, 0.26, 0.26, 0.26, 0xe8463a),
@@ -194,8 +194,9 @@ const ITEM_PARTS: Record<string, (fill: number) => Part[]> = {
     ball(-0.22, 0.28, -0.2, 0.26, 0.24, 0.26, 0x5e9446),
   ],
   rock: () => [
-    ball(0, 0.32, 0, 0.6, 0.38, 0.5, 0xa49c90),
-    ball(0.38, 0.22, 0.24, 0.32, 0.24, 0.3, 0x948c80),
+    { ...ball(0, 0.3, 0, 0.62, 0.42, 0.52, 0xb0a494), shape: "blob" },
+    { ...ball(0.4, 0.2, 0.26, 0.34, 0.28, 0.32, 0x9c8f80), shape: "blob" },
+    { ...ball(-0.1, 0.62, -0.02, 0.34, 0.12, 0.3, 0x7fa650), shape: "blob" },
   ],
   tree: () => [
     cyl(0, 0.75, 0, 0.13, 1.5, 0x7a5636),
@@ -210,8 +211,8 @@ const ITEM_PARTS: Record<string, (fill: number) => Part[]> = {
     cyl(0, 0.1, 0, 1.28, 0.02, 0x56bedc),
     ball(0.5, 0.11, 0.35, 0.24, 0.02, 0.24, 0x5a9a48),
     ball(-0.45, 0.11, -0.2, 0.18, 0.02, 0.18, 0x5a9a48),
-    ball(1.45, 0.12, -0.6, 0.16, 0.12, 0.14, 0xa49c90),
-    ball(-1.3, 0.1, 0.8, 0.14, 0.1, 0.12, 0x948c80),
+    { ...ball(1.45, 0.12, -0.6, 0.18, 0.14, 0.16, 0xb0a494), shape: "blob" },
+    { ...ball(-1.3, 0.1, 0.8, 0.16, 0.12, 0.14, 0x9c8f80), shape: "blob" },
   ],
   hay: () => [
     cyl(-0.32, 0.32, 0, 0.32, 0.6, 0xe2c66a, { rz: Math.PI / 2 }),
@@ -221,11 +222,7 @@ const ITEM_PARTS: Record<string, (fill: number) => Part[]> = {
 };
 
 export function itemGeometry(kind: string, fill = 100): THREE.BufferGeometry {
-  if (kind !== "food" && kind !== "water") {
-    const external = externalPropGeometry(kind);
-    if (external) return external;
-  }
-  return compose((ITEM_PARTS[kind] ?? ITEM_PARTS.rock)(fill));
+  return compose(parkStyle((ITEM_PARTS[kind] ?? ITEM_PARTS.rock)(fill)));
 }
 
 export function buildJeepGeometry(): THREE.BufferGeometry {

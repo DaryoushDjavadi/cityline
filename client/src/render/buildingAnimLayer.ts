@@ -1,3 +1,4 @@
+import { uploadUsed } from "./instanceUpload.ts";
 import * as THREE from "three";
 import {
   cellCoords,
@@ -13,6 +14,8 @@ import {
   Zone,
   type CityState,
 } from "../../../shared/src/index.ts";
+import { buildBoatGeometry } from "./boatModels.ts";
+import { BOAT_SEA_Y, laneClear, type BoatRoute } from "./harborTraffic.ts";
 import { box, compose, type Part } from "./models.ts";
 import type { GfxLevel } from "./quality.ts";
 
@@ -260,23 +263,6 @@ function buildWindsockGeo(): THREE.BufferGeometry {
   ]);
 }
 
-/** Charming miniature coastal sailboat / fishing cutter (single instanced draw call). */
-function buildSailboatGeo(): THREE.BufferGeometry {
-  return compose([
-    // Warm timber hull & deck
-    box(0, 0.14, 0, 0.78, 0.32, 1.85, 0x8b5a34),
-    box(0, 0.32, 0.08, 0.68, 0.08, 1.56, 0xd8bc92),
-    // White cabin coaming
-    box(0, 0.44, -0.22, 0.44, 0.24, 0.58, 0xf2ede0),
-    // Slender mast + boom
-    { shape: "cyl", x: 0, y: 1.28, z: 0.16, sx: 0.045, sy: 1.95, sz: 0.045, color: 0xc8a472 },
-    box(0, 0.68, -0.18, 0.04, 0.04, 0.78, 0xc8a472),
-    // Billowing white/cream mainsail & jib (subtly tinted per boat via instanceColor)
-    box(0.03, 1.38, -0.12, 0.06, 1.28, 0.66, 0xf8f4ea, { ry: 0.14 }),
-    box(-0.02, 1.22, 0.52, 0.05, 0.96, 0.44, 0xf2ece0, { ry: -0.12 }),
-  ]);
-}
-
 function makeInstanced(geo: THREE.BufferGeometry, mat: THREE.Material, count: number): THREE.InstancedMesh {
   const m = new THREE.InstancedMesh(geo, mat, count);
   m.count = 0;
@@ -324,6 +310,10 @@ export class BuildingAnimLayer {
   private towerSpots: Spot[] = [];
   private sawSpots: Spot[] = [];
   private sailboatSpots: SailboatSpot[] = [];
+  /** Alle möglichen Plätze; gezeigt werden nur die abseits der Hafenrouten. */
+  private sailboatPlaces: SailboatSpot[] = [];
+  private seaLanes: readonly BoatRoute[] = [];
+  private reefs: readonly { x: number; z: number }[] = [];
   private city: CityState | null = null;
 
   private readonly dummy = new THREE.Object3D();
@@ -367,7 +357,7 @@ export class BuildingAnimLayer {
     this.sawBlades = makeInstanced(buildSawBladeGeo(), sawMat, MAX_SAWS);
     this.windsocks = makeInstanced(buildWindsockGeo(), flagMat, MAX_AIRPORTS);
     this.runwayLights = makeInstanced(new THREE.SphereGeometry(0.17, 6, 5), beaconMat, MAX_RUNWAY_LIGHTS);
-    this.sailboats = makeInstanced(buildSailboatGeo(), flagMat, MAX_SAILBOATS);
+    this.sailboats = makeInstanced(buildBoatGeometry("sail"), flagMat, MAX_SAILBOATS);
 
     scene.add(
       this.windmills,
@@ -405,7 +395,7 @@ export class BuildingAnimLayer {
     this.buoySpots = [];
     this.towerSpots = [];
     this.sawSpots = [];
-    this.sailboatSpots = [];
+    this.sailboatPlaces = [];
 
     const total = city.width * city.height;
     for (let i = 0; i < total; i += 1) {
@@ -519,12 +509,12 @@ export class BuildingAnimLayer {
       return true;
     };
     const addSailboat = (cx: number, cy: number, seed: number) => {
-      if (this.sailboatSpots.length >= MAX_SAILBOATS || !isOpenWater(cx, cy)) return;
+      if (this.sailboatPlaces.length >= MAX_SAILBOATS || !isOpenWater(cx, cy)) return;
       const bw = cellToWorld(city, cx, cy);
-      for (const existing of this.sailboatSpots) {
+      for (const existing of this.sailboatPlaces) {
         if (Math.hypot(existing.x - bw.x, existing.z - bw.z) < CELL_SIZE * 2.4) return;
       }
-      this.sailboatSpots.push({
+      this.sailboatPlaces.push({
         x: bw.x,
         z: bw.z,
         radius: 3.2 + (seed % 5) * 0.75,
@@ -533,18 +523,9 @@ export class BuildingAnimLayer {
         color: sailColors[seed % sailColors.length]!,
       });
     };
-    // Prefer waters offshore from harbors first
-    for (const h of this.harborSpots) {
-      const { x, y } = cellCoords(city, h.cell);
-      const dir = waterDir(city, x, y);
-      const perpX = -dir.dy;
-      const perpY = dir.dx;
-      addSailboat(x + dir.dx * 3 + perpX * 2, y + dir.dy * 3 + perpY * 2, h.cell * 3 + 1);
-      addSailboat(x + dir.dx * 4 - perpX * 2, y + dir.dy * 4 - perpY * 2, h.cell * 5 + 2);
-    }
     // Fill remaining scenic spots along calm coastal waters (2..4 tiles offshore)
     const stride = Math.max(3, Math.floor(total / 140));
-    for (let i = 0; i < total && this.sailboatSpots.length < MAX_SAILBOATS; i += stride) {
+    for (let i = 0; i < total && this.sailboatPlaces.length < MAX_SAILBOATS; i += stride) {
       if (!isWater(city, i)) continue;
       const { x, y } = cellCoords(city, i);
       // Must be near the coast (within ~5 tiles of land) so boats stay visible around the island
@@ -559,6 +540,14 @@ export class BuildingAnimLayer {
       }
       if (nearLand) addSailboat(x, y, i);
     }
+    this.keepSeaLanes(this.seaLanes, this.reefs);
+  }
+
+  /** Freizeitsegler bleiben den Schiffen am Hafen und den Surfspots aus dem Weg. */
+  keepSeaLanes(lanes: readonly BoatRoute[], reefs: readonly { x: number; z: number }[]): void {
+    this.seaLanes = lanes;
+    this.reefs = reefs;
+    this.sailboatSpots = this.sailboatPlaces.filter((spot) => laneClear(lanes, spot.x, spot.z, spot.radius + 8) && reefs.every((reef) => Math.hypot(reef.x - spot.x, reef.z - spot.z) > 78 + spot.radius));
   }
 
   paint(timeSec: number, nightAmt = 0, gfxLevel: GfxLevel = "high"): void {
@@ -573,7 +562,7 @@ export class BuildingAnimLayer {
     }
     this.windmills.count = n;
     this.windmills.visible = n > 0;
-    if (n > 0) this.windmills.instanceMatrix.needsUpdate = true;
+    if (n > 0) uploadUsed(this.windmills.instanceMatrix, this.windmills.count);
 
     // 2. Mine winding wheels + moving ore carts
     n = 0;
@@ -600,8 +589,8 @@ export class BuildingAnimLayer {
     this.oreCarts.count = n;
     this.oreCarts.visible = n > 0;
     if (n > 0) {
-      this.mineWheels.instanceMatrix.needsUpdate = true;
-      this.oreCarts.instanceMatrix.needsUpdate = true;
+      uploadUsed(this.mineWheels.instanceMatrix, this.mineWheels.count);
+      uploadUsed(this.oreCarts.instanceMatrix, this.oreCarts.count);
     }
 
     // 3. Spedition barrier gates + pulsing amber dispatch beacons
@@ -646,10 +635,10 @@ export class BuildingAnimLayer {
     }
     this.beacons.count = bn;
     this.beacons.visible = bn > 0;
-    if (n > 0) this.barriers.instanceMatrix.needsUpdate = true;
+    if (n > 0) uploadUsed(this.barriers.instanceMatrix, this.barriers.count);
     if (bn > 0) {
-      this.beacons.instanceMatrix.needsUpdate = true;
-      if (this.beacons.instanceColor) this.beacons.instanceColor.needsUpdate = true;
+      uploadUsed(this.beacons.instanceMatrix, this.beacons.count);
+      if (this.beacons.instanceColor) uploadUsed(this.beacons.instanceColor, this.beacons.count);
     }
 
     // 4. Airport rotating radar dishes, fluttering windsocks & dusk/night runway approach lights
@@ -739,14 +728,14 @@ export class BuildingAnimLayer {
     this.windsocks.count = n;
     this.windsocks.visible = n > 0;
     if (n > 0) {
-      this.radars.instanceMatrix.needsUpdate = true;
-      this.windsocks.instanceMatrix.needsUpdate = true;
+      uploadUsed(this.radars.instanceMatrix, this.radars.count);
+      uploadUsed(this.windsocks.instanceMatrix, this.windsocks.count);
     }
     this.runwayLights.count = rn;
     this.runwayLights.visible = rn > 0;
     if (rn > 0) {
-      this.runwayLights.instanceMatrix.needsUpdate = true;
-      if (this.runwayLights.instanceColor) this.runwayLights.instanceColor.needsUpdate = true;
+      uploadUsed(this.runwayLights.instanceMatrix, this.runwayLights.count);
+      if (this.runwayLights.instanceColor) uploadUsed(this.runwayLights.instanceColor, this.runwayLights.count);
     }
 
     // 5. Slewing Harbor Cranes + swinging cargo hooks
@@ -778,8 +767,8 @@ export class BuildingAnimLayer {
     this.harborHooks.count = n;
     this.harborHooks.visible = n > 0;
     if (n > 0) {
-      this.harborCranes.instanceMatrix.needsUpdate = true;
-      this.harborHooks.instanceMatrix.needsUpdate = true;
+      uploadUsed(this.harborCranes.instanceMatrix, this.harborCranes.count);
+      uploadUsed(this.harborHooks.instanceMatrix, this.harborHooks.count);
     }
 
     // 6. Waving civic flags (School, Police, City Hall)
@@ -799,8 +788,8 @@ export class BuildingAnimLayer {
     this.flags.count = n;
     this.flags.visible = n > 0;
     if (n > 0) {
-      this.flags.instanceMatrix.needsUpdate = true;
-      if (this.flags.instanceColor) this.flags.instanceColor.needsUpdate = true;
+      uploadUsed(this.flags.instanceMatrix, this.flags.count);
+      if (this.flags.instanceColor) uploadUsed(this.flags.instanceColor, this.flags.count);
     }
 
     // 7. Subtle alternating emergency blue lights on Fire & Police (brighter at night, calm by day)
@@ -821,8 +810,8 @@ export class BuildingAnimLayer {
     this.sirens.count = n;
     this.sirens.visible = n > 0;
     if (n > 0) {
-      this.sirens.instanceMatrix.needsUpdate = true;
-      if (this.sirens.instanceColor) this.sirens.instanceColor.needsUpdate = true;
+      uploadUsed(this.sirens.instanceMatrix, this.sirens.count);
+      if (this.sirens.instanceColor) uploadUsed(this.sirens.instanceColor, this.sirens.count);
     }
 
     // 8. Soft rising chimney smoke & cooling-tower steam puffs (gfx-scaled, 0 per-frame allocations)
@@ -850,8 +839,8 @@ export class BuildingAnimLayer {
     this.smoke.count = p;
     this.smoke.visible = p > 0;
     if (p > 0) {
-      this.smoke.instanceMatrix.needsUpdate = true;
-      if (this.smoke.instanceColor) this.smoke.instanceColor.needsUpdate = true;
+      uploadUsed(this.smoke.instanceMatrix, this.smoke.count);
+      if (this.smoke.instanceColor) uploadUsed(this.smoke.instanceColor, this.smoke.count);
     }
     // 9. Stadtpark shimmering fountain plumes
     n = 0;
@@ -866,7 +855,7 @@ export class BuildingAnimLayer {
     }
     this.fountains.count = n;
     this.fountains.visible = n > 0;
-    if (n > 0) this.fountains.instanceMatrix.needsUpdate = true;
+    if (n > 0) uploadUsed(this.fountains.instanceMatrix, this.fountains.count);
 
     // 10. Offshore bobbing harbor navigation buoys + dusk/night flashing channel beacons
     n = 0;
@@ -902,14 +891,14 @@ export class BuildingAnimLayer {
     this.buoys.count = n;
     this.buoys.visible = n > 0;
     if (n > 0) {
-      this.buoys.instanceMatrix.needsUpdate = true;
-      if (this.buoys.instanceColor) this.buoys.instanceColor.needsUpdate = true;
+      uploadUsed(this.buoys.instanceMatrix, this.buoys.count);
+      if (this.buoys.instanceColor) uploadUsed(this.buoys.instanceColor, this.buoys.count);
     }
     this.buoyLights.count = bl;
     this.buoyLights.visible = bl > 0;
     if (bl > 0) {
-      this.buoyLights.instanceMatrix.needsUpdate = true;
-      if (this.buoyLights.instanceColor) this.buoyLights.instanceColor.needsUpdate = true;
+      uploadUsed(this.buoyLights.instanceMatrix, this.buoyLights.count);
+      if (this.buoyLights.instanceColor) uploadUsed(this.buoyLights.instanceColor, this.buoyLights.count);
     }
 
     // 11. Spinning circular saw blades on lumber sawmills
@@ -924,7 +913,7 @@ export class BuildingAnimLayer {
     }
     this.sawBlades.count = n;
     this.sawBlades.visible = n > 0;
-    if (n > 0) this.sawBlades.instanceMatrix.needsUpdate = true;
+    if (n > 0) uploadUsed(this.sawBlades.instanceMatrix, this.sawBlades.count);
 
     // 12. Gently bobbing & tacking coastal sailboats / fishing cutters
     const sailCap = gfxLevel === "low" ? 6 : gfxLevel === "medium" ? 10 : MAX_SAILBOATS;
@@ -940,7 +929,7 @@ export class BuildingAnimLayer {
       const bob = Math.sin(timeSec * 1.85 + sb.phase * 1.7) * 0.08;
       const pitch = Math.sin(timeSec * 1.5 + sb.phase) * 0.06;
       const heel = (sb.speed >= 0 ? 0.09 : -0.09) + Math.cos(timeSec * 1.35 + sb.phase * 1.2) * 0.06;
-      this.dummy.position.set(sx, SEA_SURFACE_Y + bob, sz);
+      this.dummy.position.set(sx, BOAT_SEA_Y + bob, sz);
       this.dummy.rotation.set(pitch, yaw, heel);
       this.dummy.scale.setScalar(1);
       this.dummy.updateMatrix();
@@ -951,8 +940,8 @@ export class BuildingAnimLayer {
     this.sailboats.count = sn;
     this.sailboats.visible = sn > 0;
     if (sn > 0) {
-      this.sailboats.instanceMatrix.needsUpdate = true;
-      if (this.sailboats.instanceColor) this.sailboats.instanceColor.needsUpdate = true;
+      uploadUsed(this.sailboats.instanceMatrix, this.sailboats.count);
+      if (this.sailboats.instanceColor) uploadUsed(this.sailboats.instanceColor, this.sailboats.count);
     }
   }
 

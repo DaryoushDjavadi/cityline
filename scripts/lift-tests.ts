@@ -1,0 +1,71 @@
+/** Chairlift rules: summit station on the very top, models with their own price, reserved summit cell, rope above the ground. */
+import { applyCommand, canPlace, createCity } from "../shared/src/city.ts";
+import { cellCoords, cellToWorld } from "../shared/src/grid.ts";
+import { parseCommand } from "../shared/src/protocol.ts";
+import { cloneProgress } from "../shared/src/progressState.ts";
+import { LIFT_MODELS, computeSkiRunRoute, isLiftSummit, isSkiLiftStationFree, liftModelOf, orderSkiLiftStations, skiLiftPeak, skiResortIncome, suggestSkiLiftPartner, validateSkiLiftSpan } from "../shared/src/ski.ts";
+import { reliefPlan } from "../shared/src/relief.ts";
+import { sampleLiveTerrainHeight } from "../shared/src/terraforming.ts";
+import { ServiceKind } from "../shared/src/types.ts";
+import { RopeLine } from "../client/src/render/skiLiftModels.ts";
+
+let checks = 0;
+function ok(cond: boolean, label: string): void {
+  if (!cond) throw new Error(`✗ ${label}`);
+  checks += 1;
+}
+
+const city = createCity(undefined, undefined, { v: 2, biome: "alpine", seed: 77 });
+city.funds = 1_000_000;
+const heightOf = (cell: number) => {
+  const c = cellCoords(city, cell);
+  const w = cellToWorld(city, c.x, c.y);
+  return sampleLiveTerrainHeight(city, w.x, w.z);
+};
+const field = reliefPlan(city.gen!, city.width, city.height)!.field;
+const valleys: number[] = [];
+for (let i = 0; i < field.length; i += 1) if (field[i]! > 12 && field[i]! < 24 && isSkiLiftStationFree(city, i)) valleys.push(i);
+
+let built = 0;
+for (const share of [0.1, 0.3, 0.5, 0.7, 0.9]) {
+  const start = valleys[Math.floor(valleys.length * share)]!;
+  const partner = suggestSkiLiftPartner(city, start);
+  if (partner === null) continue;
+  const { valley, summit } = orderSkiLiftStations(city, start, partner);
+  if (summit === partner) ok(skiLiftPeak(city, summit) === summit, "the suggested summit has no higher free spot next to it");
+  const model = built % LIFT_MODELS.length;
+  const funds = city.funds;
+  const income = skiResortIncome(city);
+  const command = parseCommand({ type: "service", index: valley, kind: ServiceKind.SkiLift, summitCell: summit, liftModel: model })!;
+  ok(applyCommand(city, command).ok, "the suggestion can be built");
+  ok(funds - city.funds === LIFT_MODELS[model]!.cost, "each model costs its own price");
+  ok(liftModelOf(city, valley).id === model && cloneProgress(city.progress)?.skiLifts?.[valley]?.summitCell === summit, "model and summit are stored");
+  ok((cloneProgress(city.progress)?.skiLifts?.[valley]?.model ?? 0) === model, "the model survives saving");
+  ok(skiResortIncome(city) > income, "every lift earns");
+  ok(isLiftSummit(city, summit) && !isSkiLiftStationFree(city, summit), "the summit is taken");
+  ok(!canPlace(city, summit, "service", { kind: ServiceKind.SkiLodge }) && !canPlace(city, summit, "road"), "nothing is built into the summit station");
+
+  const route = computeSkiRunRoute(city, valley);
+  const rope = new RopeLine(city, route);
+  const spot = { x: 0, y: 0, z: 0, yaw: 0 };
+  let last = null as null | { x: number; y: number; z: number };
+  for (let d = 0; d < rope.loop; d += 1) {
+    rope.place(d, spot);
+    if (d < rope.length) {
+      const share2 = d / rope.length;
+      const ground = sampleLiveTerrainHeight(city, route.valley.x + (route.summit.x - route.valley.x) * share2, route.valley.z + (route.summit.z - route.valley.z) * share2);
+      if (d > 12 && d < rope.length - 12) ok(spot.y - ground > 2.6, `chairs stay above the ground (${(spot.y - ground).toFixed(2)} at ${d} m)`);
+    }
+    if (last) ok(Math.hypot(spot.x - last.x, spot.z - last.z) < 1.2, "chairs never jump");
+    last = { x: spot.x, y: spot.y, z: spot.z };
+  }
+  // A summit halfway down the hill is refused when higher ground lies on the way
+  const below = cellCoords(city, summit);
+  const from = cellCoords(city, valley);
+  const past = Math.round(below.y + (below.y - from.y) * 0.25) * city.width + Math.round(below.x + (below.x - from.x) * 0.25);
+  if (isSkiLiftStationFree(city, past) && heightOf(past) < heightOf(summit) - 3) ok(!validateSkiLiftSpan(city, valley, past).ok, "no lift across a higher peak");
+  built += 1;
+}
+ok(built >= 3, `all three models were built (${built})`);
+ok(parseCommand({ type: "service", index: 5, kind: ServiceKind.SkiLift, liftModel: 9 }) === null, "unknown models are refused");
+console.log(`lift-tests: ${checks} checks ok`);

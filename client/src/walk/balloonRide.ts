@@ -23,7 +23,8 @@ const PITCH_MAX = 1.35;
 const STICK_R = 46;
 const MIN_CLEARANCE = 12;
 const MIN_ALT = 16;
-const MAX_ALT = 96;
+/** Well above the highest summit (118 m). */
+const MAX_ALT = 170;
 
 const SVG_UP = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>';
 const SVG_DOWN = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M19 12l-7 7-7-7"/></svg>';

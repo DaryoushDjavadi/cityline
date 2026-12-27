@@ -3,6 +3,7 @@
  * Supports real live digging & dumping on the chunked heightmap terrain,
  * First-Person (cab view) & Third-Person, plus free Camera Zoom & Orbit Rotation in BOTH 3P and 1P!
  */
+import { uploadUsed } from "../render/instanceUpload.ts";
 import * as THREE from "three";
 import { disposeObject3D } from "../render/dispose3d.ts";
 import { buildExcavatorRig, type ExcavatorRig } from "../render/excavatorModel.ts";
@@ -570,7 +571,7 @@ export class ExcavatorRide {
       alive += 1;
     }
     this.dustMesh.count = alive;
-    if (alive > 0) this.dustMesh.instanceMatrix.needsUpdate = true;
+    if (alive > 0) uploadUsed(this.dustMesh.instanceMatrix, this.dustMesh.count);
   }
 
   private showStatus(msg: string): void {

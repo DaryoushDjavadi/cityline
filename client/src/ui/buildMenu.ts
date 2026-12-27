@@ -1,4 +1,4 @@
-import { BUILDINGS, COST, SERVICES as SERVICE_INFO, ServiceKind } from "../../../shared/src/index.ts";
+import { BUILDINGS, COST, RANKS, SERVICES as SERVICE_INFO, ServiceKind } from "../../../shared/src/index.ts";
 import type { ToolId } from "./hud.ts";
 
 export type BuildCategoryId = "city" | "economy" | "supply" | "transport" | "leisure" | "terrain" | "ski";
@@ -209,7 +209,7 @@ export const BUILD_MENU: BuildCategory[] = [
     blurb: "Parks, Erlebnispark, Tourismus, Wahrzeichen sowie Gelände- & Abriss-Werkzeuge.",
     items: [
       service("park", ServiceKind.Park, "Park", ["Straße direkt daneben"], undefined, "Freizeit"),
-      service("tierpark", ServiceKind.Tierpark, "Erlebnispark", ["3×3 Felder", "Straße an einer Seite", "Einmal pro Stadt"], undefined, "Freizeit"),
+      { ...service("tierpark", ServiceKind.Tierpark, "Erlebnispark", ["3×3 Felder", "Straße an einer Seite", "Einmal pro Stadt"], undefined, "Freizeit"), fromRank: 2 },
       { ...service("tourism", ServiceKind.Tourism, "Tourismus", CIVIC_NEEDS, "Bewohner hier ausbilden. Danach stehen sie als Reserve im Erlebnispark bereit.", "Freizeit"), fromRank: 3 },
       { ...service("wheel", ServiceKind.Wheel, "Riesenrad", ["Rang Kleinstadt", "Straße direkt daneben"], undefined, "Wahrzeichen"), fromRank: 3 },
       { ...service("tvtower", ServiceKind.Tower, "Fernsehturm", ["Rang Großstadt", "Straße direkt daneben"], undefined, "Wahrzeichen"), fromRank: 5 },
@@ -255,10 +255,14 @@ export const PALETTE_KEYS = ["r", "t", "z", "u", "i", "o"];
 
 const money = new Intl.NumberFormat("de-DE");
 
-function shortCost(cost: number): string {
-  if (cost <= 0) return "frei";
-  if (cost >= 10_000) return `${money.format(Math.round(cost / 1000))}k €`;
-  return `${money.format(cost)} €`;
+/** Soft hyphens so long names break cleanly on the narrow cards. */
+const BREAKS: Record<string, string> = {
+  Mehrfamilienhaus: "Mehr\u00adfamilien\u00adhaus", Versorgungsleitung: "Versorgungs\u00adleitung", Holzfällerhütte: "Holzfäller\u00adhütte",
+  Tourismuszentrum: "Tourismus\u00adzentrum", Industrieanlage: "Industrie\u00adanlage", Straßenlaterne: "Straßen\u00adlaterne", Schneekanone: "Schnee\u00adkanone",
+};
+
+function cardName(name: string): string {
+  return BREAKS[name] ?? name;
 }
 
 const TAB_KEY = "cityline-build-tab";
@@ -299,43 +303,18 @@ function itemUnlocked(item: BuildItem, rank: number, levelMode: boolean): boolea
   return (item.fromRank ?? 0) <= rank;
 }
 
-export function mountBuildMenu(tabsHost: HTMLElement, gridHost: HTMLElement, detailHost: HTMLElement): BuildMenu {
+export function mountBuildMenu(tabsHost: HTMLElement, gridHost: HTMLElement): BuildMenu {
   let active = loadTab();
   let open = true;
   let current: ToolId = "inspect";
-  /** While a tool is being placed the palette folds away (hover or a tab click brings it back). */
-  let placing = false;
   let unlockRank = 0;
+  let tipTimer = 0;
   let levelMode = false;
   const locked = new Map<ToolId, string>();
   const itemByTool = new Map<ToolId, { item: BuildItem; category: BuildCategory; button: HTMLButtonElement }>();
   const tabs = new Map<BuildCategoryId, HTMLButtonElement>();
   const panels = new Map<BuildCategoryId, HTMLElement>();
   const rail = tabsHost.closest<HTMLElement>("#rail") ?? document.body;
-
-  const detailName = document.createElement("b");
-  const detailCost = document.createElement("span");
-  detailCost.className = "build-detail-cost";
-  const detailText = document.createElement("p");
-  const detailNeeds = document.createElement("div");
-  detailNeeds.className = "build-needs";
-  const detailHead = document.createElement("div");
-  detailHead.className = "build-detail-head";
-  detailHead.append(detailName, detailCost);
-  detailHost.replaceChildren(detailHead, detailText, detailNeeds);
-
-  // Slim "selected tool" chip in the bar while placing (Cities: Skylines style).
-  const chip = document.createElement("button");
-  chip.type = "button";
-  chip.className = "build-chip";
-  chip.hidden = true;
-  chip.title = "Palette aufklappen";
-  chip.addEventListener("click", () => {
-    placing = false;
-    open = true;
-    paintTabs();
-  });
-  tabsHost.before(chip);
 
   // Floating tooltip (desktop hover / keyboard focus).
   const tip = document.createElement("div");
@@ -344,40 +323,29 @@ export function mountBuildMenu(tabsHost: HTMLElement, gridHost: HTMLElement, det
   tip.hidden = true;
   rail.append(tip);
 
+  /** What the city still needs before this building opens, or null once it is open. */
+  const rankLock = (item: BuildItem): string | null => {
+    if (itemUnlocked(item, unlockRank, levelMode)) return null;
+    const rank = RANKS[item.fromRank ?? 0];
+    return rank ? `Ab Rang ${rank.name} (${rank.at} Einwohner)` : null;
+  };
+
   const chips = (item: BuildItem) => {
-    const lock = locked.get(item.tool);
+    const lock = rankLock(item) ?? locked.get(item.tool);
     const list = lock ? [lock, ...item.needs] : item.needs;
-    return list.map((need, index) => `<span class="need${lock && index === 0 ? " lock" : ""}">${escapeHtml(need)}</span>`).join("");
+    return [...new Set(list)].map((need, index) => `<span class="need${lock && index === 0 ? " lock" : ""}">${escapeHtml(need)}</span>`).join("");
+  };
+
+  /** Card price: money first, the wood it needs on its own line. */
+  const paintCost = (host: Element, item: BuildItem) => {
+    const euro = item.cost > 0 ? `${money.format(item.cost)} €` : "kostenlos";
+    host.innerHTML = `<b>${euro}</b>${item.woodCost ? `<small>${item.woodCost} Holz</small>` : item.per ? `<small>${escapeHtml(item.per)}</small>` : ""}`;
   };
 
   const costText = (item: BuildItem) => {
     const euro = item.cost > 0 ? `${money.format(item.cost)} €${item.per ? ` ${item.per}` : ""}` : "kostenlos";
     return item.woodCost && item.woodCost > 0 ? `${euro} · ${item.woodCost} Holz` : euro;
   };
-  const tileCostText = (item: BuildItem) => {
-    const euro = shortCost(item.cost);
-    return item.woodCost && item.woodCost > 0 ? `${euro} · ${item.woodCost}H` : euro;
-  };
-
-  const paintDetail = (tool: ToolId | null) => {
-    const entry = tool ? itemByTool.get(tool) : undefined;
-    const category = BUILD_MENU.find((item) => item.id === active) ?? BUILD_MENU[0];
-    if (!entry || entry.category.id !== active) {
-      detailHost.dataset.kind = "category";
-      detailName.textContent = category.label;
-      detailCost.textContent = "";
-      detailText.textContent = category.blurb;
-      detailNeeds.innerHTML = "";
-      return;
-    }
-    const { item } = entry;
-    detailHost.dataset.kind = "item";
-    detailName.textContent = item.group ? `${item.name} · ${item.group}` : item.name;
-    detailCost.textContent = costText(item);
-    detailText.textContent = item.blurb;
-    detailNeeds.innerHTML = chips(item);
-  };
-
   const showTip = (tool: ToolId) => {
     const entry = itemByTool.get(tool);
     if (!entry) return;
@@ -398,17 +366,6 @@ export function mountBuildMenu(tabsHost: HTMLElement, gridHost: HTMLElement, det
     tip.hidden = true;
   };
 
-  const paintChip = () => {
-    const entry = itemByTool.get(current);
-    chip.hidden = !placing || !entry;
-    if (!entry) return;
-    chip.innerHTML = `<i class="build-item-icon">${toolSvg(current, "tool-icon")}</i><span class="chip-name"></span><em class="chip-cost"></em><kbd>Esc</kbd>`;
-    chip.dataset.tool = current;
-    chip.querySelector(".chip-name")!.textContent = entry.item.label;
-    chip.querySelector(".chip-cost")!.textContent = tileCostText(entry.item);
-    chip.setAttribute("aria-label", `${entry.item.name} ausgewählt, ${costText(entry.item)}. Klicken klappt die Palette auf, Esc beendet.`);
-  };
-
   const visibleItems = (category: BuildCategory): BuildItem[] =>
     category.items.filter((item) => itemUnlocked(item, unlockRank, levelMode));
 
@@ -418,16 +375,25 @@ export function mountBuildMenu(tabsHost: HTMLElement, gridHost: HTMLElement, det
       const panel = panels.get(category.id);
       const tab = tabs.get(category.id);
       if (panel) {
-        panel.dataset.count = String(visible.length);
+        panel.dataset.count = String(category.items.length);
         let keyIndex = 0;
         for (const item of category.items) {
           const entry = itemByTool.get(item.tool);
           if (!entry) continue;
           const on = itemUnlocked(item, unlockRank, levelMode);
-          entry.button.hidden = !on;
+          // Later buildings stay in sight with a lock: a missing harbour looked like a bug
+          const cost = entry.button.querySelector(".build-item-cost");
+          if (cost && on) paintCost(cost, item);
+          else if (cost) {
+            const rank = RANKS[item.fromRank ?? 0];
+            cost.innerHTML = `<span>${rank?.name ?? ""}</span><span>ab ${rank?.at ?? 0} Einw.</span>`;
+          }
+          entry.button.toggleAttribute("data-rank", !on);
+          entry.button.setAttribute("aria-disabled", String(!on));
           const keySlot = entry.button.querySelector(".build-item-key");
           if (!on) {
             if (keySlot) keySlot.textContent = "";
+            entry.button.setAttribute("aria-label", `${item.name}, noch gesperrt. ${rankLock(item) ?? ""}`);
             continue;
           }
           const key = PALETTE_KEYS[keyIndex];
@@ -472,17 +438,10 @@ export function mountBuildMenu(tabsHost: HTMLElement, gridHost: HTMLElement, det
     for (const [id, panel] of panels) panel.hidden = id !== active || Boolean(tabs.get(id)?.hidden);
     gridHost.dataset.category = active;
     rail.dataset.palette = open ? "open" : "closed";
-    rail.dataset.placing = placing ? "on" : "off";
-    paintChip();
-    paintDetail(current);
   };
 
   const select = (id: BuildCategoryId, toggle = false) => {
-    // While placing, the first click on a category only unfolds the palette again.
-    if (placing) {
-      placing = false;
-      open = true;
-    } else if (toggle && id === active) open = !open;
+    if (toggle && id === active) open = !open;
     else open = true;
     active = id;
     try {
@@ -534,25 +493,19 @@ export function mountBuildMenu(tabsHost: HTMLElement, gridHost: HTMLElement, det
       if (item.group) button.dataset.group = item.group;
       const key = PALETTE_KEYS[itemIndex];
       button.setAttribute("aria-label", `${item.name}, ${item.cost > 0 ? `${money.format(item.cost)} €` : "kostenlos"}${key ? `, Taste ${key.toUpperCase()}` : ""}`);
-      button.innerHTML = `<i class="build-item-icon">${toolSvg(item.tool, "tool-icon")}</i><span class="build-item-label"></span><em class="build-item-cost"></em>${key ? `<kbd class="build-item-key">${key.toUpperCase()}</kbd>` : ""}`;
-      button.querySelector(".build-item-label")!.textContent = item.label;
-      button.querySelector(".build-item-cost")!.textContent = tileCostText(item);
+      button.innerHTML = `<img class="build-item-bild" src="/karten/${item.tool}.webp" alt="" width="80" height="80" loading="lazy" decoding="async" draggable="false"><span class="build-item-label"></span><em class="build-item-cost"></em>${key ? `<kbd class="build-item-key">${key.toUpperCase()}</kbd>` : ""}`;
+      button.querySelector(".build-item-label")!.textContent = cardName(item.name);
+      paintCost(button.querySelector(".build-item-cost")!, item);
       itemByTool.set(item.tool, { item, category, button });
       button.addEventListener("pointerenter", (event) => {
         if (event.pointerType !== "mouse") return;
-        paintDetail(item.tool);
         showTip(item.tool);
       });
       button.addEventListener("pointerleave", (event) => {
         if (event.pointerType !== "mouse") return;
-        paintDetail(current);
         hideTip();
       });
-      button.addEventListener("focus", () => paintDetail(item.tool));
-      button.addEventListener("blur", () => {
-        paintDetail(current);
-        hideTip();
-      });
+      button.addEventListener("blur", hideTip);
       let pressTimer = 0;
       let longPressed = false;
       button.addEventListener("pointerdown", (event) => {
@@ -561,7 +514,6 @@ export function mountBuildMenu(tabsHost: HTMLElement, gridHost: HTMLElement, det
         window.clearTimeout(pressTimer);
         pressTimer = window.setTimeout(() => {
           longPressed = true;
-          paintDetail(item.tool);
           showTip(item.tool);
           button.classList.add("peek");
         }, 420);
@@ -577,7 +529,13 @@ export function mountBuildMenu(tabsHost: HTMLElement, gridHost: HTMLElement, det
       // A long press only previews; capture runs before the HUD's tool click handler.
       button.addEventListener("click", (event) => {
         hideTip();
-        if (!longPressed) return;
+        const closed = rankLock(item) !== null;
+        if (!longPressed && !closed) return;
+        if (closed) {
+          showTip(item.tool);
+          window.clearTimeout(tipTimer);
+          tipTimer = window.setTimeout(hideTip, 2600);
+        }
         longPressed = false;
         event.preventDefault();
         event.stopImmediatePropagation();
@@ -599,16 +557,10 @@ export function mountBuildMenu(tabsHost: HTMLElement, gridHost: HTMLElement, det
 
   return {
     showTool(tool) {
-      const changed = tool !== current;
+      if (tool === current) return;
       current = tool;
       const entry = itemByTool.get(tool);
-      const nextPlacing = tool !== "inspect" && Boolean(entry);
-      if (changed || nextPlacing !== placing) {
-        placing = nextPlacing;
-        paintTabs();
-      }
       if (entry && entry.category.id !== active) select(entry.category.id);
-      else paintDetail(tool);
     },
     setLocked(locks) {
       for (const [tool, reason] of Object.entries(locks) as [ToolId, string | null][]) {
@@ -622,7 +574,6 @@ export function mountBuildMenu(tabsHost: HTMLElement, gridHost: HTMLElement, det
           delete entry.button.dataset.locked;
         }
       }
-      paintDetail(current);
     },
     setUnlock(rank, inLevel = false) {
       const nextRank = Math.max(0, Math.floor(rank));

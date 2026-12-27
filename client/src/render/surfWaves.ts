@@ -5,6 +5,7 @@
  * plus a zero-churn 3D renderer (SurfWavesLayer) attached to CityRenderer so the
  * breaking coastal waves are alive in City view, Walk mode, and Surfing mode.
  */
+import { islandPlace, seaState, spotSurf, type IslandPlace, type SwellState, type SpotSurf } from "../../../shared/src/swell.ts";
 import * as THREE from "three";
 import {
   ServiceKind,
@@ -27,7 +28,11 @@ export { findSurfBreakSpot, findSurfSpots, type SurfBreakSpot, type SurfSectionK
 export const SURF_WATER_Y = 0.14;
 
 /** Number of pre-allocated wave mesh slots per spot (zero geometry churn per frame). */
-const WAVE_SLOTS = 3;
+export const WAVE_SLOTS = 5;
+/** The swell is visible this long (share of a run) before it reaches the reef. */
+const LEAD = 0.95;
+/** The swell line is longer than the part that breaks: its ends fade out in the open sea. */
+const REACH = 1.7;
 export const SEG_ALONG = 78;
 export const SEG_CROSS = 30;
 const DROPS = 260;
@@ -54,6 +59,11 @@ export interface SurfWaveInstance {
   travelSpeed: number;
   /** Share of the ride 0..1 where the breaking point is now. */
   ride: number;
+  /** Every wave is a bit different: where it peaks, how it lies and bends, how hollow it is. */
+  shift: number;
+  skew: number;
+  bend: number;
+  hollow: number;
   /** Overall amplitude envelope 0..1 (builds offshore, stays strong mid-zone, subsides near beach). */
   envelope: number;
 }
@@ -247,16 +257,18 @@ export class SurfWaveSim {
   calm = false;
   readonly waves: SurfWaveInstance[];
   time = 0;
-  private setTimer = 0;
-  private wavesInCurrentSet = 0;
-  private inLull = false;
+  /** Swell of the day at this break. */
+  surf: SpotSurf = { height: 1, clean: 1, period: 9.4, skew: 0, stars: 3 };
+  private nextIn = 0;
   private nextSlot = 0;
   private waveCounter = 0;
+  private dice: number;
   /** Ride share by time, so fast and slow sections really feel different. */
   private readonly rideTable: Float64Array;
 
   constructor(spot: SurfBreakSpot) {
     this.spot = spot;
+    this.dice = (Math.round(spot.originX * 31 + spot.originZ * 17) ^ 0x5bd1e995) >>> 0;
     const steps = 96;
     this.rideTable = new Float64Array(steps + 1);
     // Time needed per piece of the ride, then inverted to "where is the breaking point at time t"
@@ -277,22 +289,37 @@ export class SurfWaveSim {
       travelSpeed: 3.4,
       envelope: 0,
       ride: 0,
+      shift: 0,
+      skew: 0,
+      bend: 1,
+      hollow: 1,
     }));
 
     // Pre-seed two live waves so the coastline is immediately breaking & surfable!
-    this.spawnWave(0.18, 3.05);
     this.spawnWave(0.56, 2.8);
-    this.wavesInCurrentSet = 2;
-    this.setTimer = 4.0;
+    this.spawnWave(0.18, 3.05);
+    this.spawnWave(-0.42);
+    this.nextIn = 1.5;
   }
 
-  private spawnWave(initialProgress = 0, customHeight?: number): void {
+  private roll(): number {
+    this.dice = (Math.imul(this.dice, 1664525) + 1013904223) >>> 0;
+    return this.dice / 4294967296;
+  }
+
+  private spawnWave(initialProgress = -LEAD, customHeight?: number): void {
     const slot = this.waves[this.nextSlot % WAVE_SLOTS]!;
     this.nextSlot = (this.nextSlot + 1) % WAVE_SLOTS;
     this.waveCounter += 1;
 
-    // Mundaka-inspired sculptural wave height variation (2.75..3.35 world units)
-    const hVar = 2.75 + 0.6 * (0.5 + 0.5 * Math.sin(this.waveCounter * 1.9));
+    // Two swells with nearly the same period run through each other: they add up to sets and cancel out in between
+    const set = 0.5 + 0.5 * Math.sin(this.waveCounter * 1.05 + 1.2);
+    const { height, clean, skew } = this.surf;
+    const hVar = (2.3 + 0.95 * set + this.roll() * 0.25) * height;
+    slot.shift = (this.roll() - 0.5) * this.spot.zoneLength * 0.2;
+    slot.skew = skew + (this.roll() - 0.5) * 0.13;
+    slot.bend = 0.7 + this.roll() * 0.65;
+    slot.hollow = clamp(clean * (0.86 + 0.14 * set + (height - 1) * 0.25) + this.roll() * 0.08, 0.3, 1.1);
     slot.active = true;
     slot.progress = initialProgress;
     slot.peakHeight = customHeight ?? hVar;
@@ -301,7 +328,7 @@ export class SurfWaveSim {
   }
 
   private syncWaveKinematics(w: SurfWaveInstance): void {
-    const p = clamp01(w.progress);
+    const p = Math.min(1, w.progress);
     const halfD = this.spot.zoneDepth * 0.5;
     w.depthLocal = lerp(-halfD * 1.05, halfD * 0.95, p);
 
@@ -312,11 +339,11 @@ export class SurfWaveSim {
     const perSecond = ((this.rideTable[k + 1]! - this.rideTable[k]!) * (this.rideTable.length - 1)) / 0.76 * (w.travelSpeed / this.spot.zoneDepth);
     // Before the first break the lip still waits outside the zone
     const wait = 1 - smoothstep((p - 0.03) / 0.12);
-    w.peelAlong = (lerp(-L * 0.36, L * 0.4, w.ride) - wait * 12) * this.spot.peelDir;
+    w.peelAlong = (lerp(-L * 0.36, L * 0.4, w.ride) - wait * 12) * this.spot.peelDir + w.shift * (1 - w.ride);
     w.peelSpeed = L * 0.76 * perSecond * this.spot.peelDir;
 
-    // Build smoothly offshore (0..0.18), stay full-power mid-break, subside gently at beach (0.82..1)
-    const build = smoothstep(p / 0.18);
+    // Rolls in as low open-sea swell, rises over the reef (0..0.18), stays strong, subsides at the beach
+    const build = lerp(0.36 * smoothstep((p + LEAD) / 0.5), 1, smoothstep((p + 0.12) / 0.3));
     const subside = 1 - smoothstep((p - 0.84) / 0.16);
     w.envelope = build * subside;
   }
@@ -326,24 +353,12 @@ export class SurfWaveSim {
     const cdt = Math.min(0.08, Math.max(0, dt));
     this.time += cdt;
 
-    // Periodic sets: 3 waves spaced 9.5s apart, then 8.5s calm lull for easy paddling back out
-    this.setTimer -= cdt;
-    if (this.setTimer <= 0) {
-      if (this.inLull) {
-        this.inLull = false;
-        this.wavesInCurrentSet = 0;
-        this.spawnWave(0);
-        this.wavesInCurrentSet = 1;
-        this.setTimer = 9.5;
-      } else if (this.wavesInCurrentSet < 3) {
-        this.spawnWave(0);
-        this.wavesInCurrentSet += 1;
-        this.setTimer = this.wavesInCurrentSet >= 3 ? 8.5 : 9.5;
-        if (this.wavesInCurrentSet >= 3) this.inLull = true;
-      } else {
-        this.inLull = true;
-        this.setTimer = 8.5;
-      }
+    // Never exactly the same gap, and no wave may run into the one before it
+    this.nextIn -= cdt;
+    const slot = this.waves[this.nextSlot]!;
+    if (this.nextIn <= 0 && !slot.active) {
+      this.spawnWave();
+      this.nextIn = Math.max(6.4, this.surf.period * (0.8 + this.roll() * 0.45));
     }
 
     const totalDist = this.spot.zoneDepth * 1.0;
@@ -381,20 +396,29 @@ export class SurfWaveSim {
   shapeColumn(w: SurfWaveInstance, along: number, out: WaveColumn): boolean {
     const spot = this.spot;
     const half = spot.zoneLength * 0.5;
-    const ends = 1 - smoothstep((Math.abs(along) - half * 0.74) / (half * 0.26));
+    // Long tapering shoulders instead of cut-off ends
+    const ends = 1 - smoothstep((Math.abs(along) - half * 0.66) / (half * (REACH - 0.66)));
     const ahead = (along - w.peelAlong) * spot.peelDir;
     // Behind the breaking point the wave keeps the height of the section where it broke
     const ride = clamp01((along * spot.peelDir + spot.zoneLength * 0.36) / (spot.zoneLength * 0.76));
     const sec = sectionAt(spot.style, ahead < 0 ? ride : lerp(w.ride, ride, 0.6));
     const height = w.peakHeight * w.envelope * ends * sec.height;
     if (height <= 0.02) return false;
-    shapeWaveColumn(out, ahead, height, sec.hollow, spot.zoneLength, this.time, along);
+    const inside = 1 - smoothstep((Math.abs(along) - half * 0.8) / (half * 0.3));
+    // Out of the reef nothing breaks: the crest just bends down into the sea
+    shapeWaveColumn(out, inside < 1 && ahead < 20 ? lerp(20, ahead, inside) : ahead, height, sec.hollow * w.hollow, spot.zoneLength, this.time, along);
+    // Open-sea swell is wide and round, the reef pushes it together
+    const broad = 1 + 1.1 * (1 - smoothstep((w.progress + 0.2) / 0.36)) + 0.7 * (1 - inside);
+    if (broad > 1.001) for (let k = 0; k < CP; k += 1) out.z[k] = out.z[k]! * broad;
     return true;
   }
 
   /** Crest position across the zone at `along`. */
   crestDepth(w: SurfWaveInstance, along: number): number {
-    return w.depthLocal + crestBend(this.spot, along);
+    const L = this.spot.zoneLength;
+    // Bends around the reef, runs nearly straight further out
+    const near = clamp(along, -L * 0.55, L * 0.55);
+    return w.depthLocal + crestBend(this.spot, near) * w.bend + w.skew * along;
   }
 
   private readonly column = makeWaveColumn();
@@ -434,14 +458,14 @@ export class SurfWaveSim {
     let domThrown = 0;
     let domRide = 0;
 
-    const halfLen = this.spot.zoneLength * 0.54;
+    const halfLen = this.spot.zoneLength * 0.5 * REACH;
     if (Math.abs(along) <= halfLen) {
       for (let i = 0; i < this.waves.length; i += 1) {
         const w = this.waves[i]!;
         if (!w.active || w.envelope <= 0.01) continue;
         // relDepth < 0 is in front of the crest (shore-side face/trough), > 0 is offshore back
         const relShore = this.crestDepth(w, along) - depth;
-        if (relShore < WAVE_CROSS_MIN * 1.2 || relShore > WAVE_CROSS_MAX) continue;
+        if (relShore < WAVE_CROSS_MIN * 2.8 || relShore > WAVE_CROSS_MAX * 2.8) continue;
         const col = this.column;
         if (!this.shapeColumn(w, along, col)) continue;
         const ahead = (along - w.peelAlong) * this.spot.peelDir;
@@ -617,12 +641,15 @@ function makeWaveMaterial(wu: WaveUniforms): THREE.MeshStandardMaterial {
         // Water is drawn up the face: long streaks from the trough to the lip
         float streak = wNoise(vec2(vFlow.x * 1.5, vFlow.y * 0.42 - uWaveTime * 1.5));
         float fine = wNoise(vec2(vFlow.x * 4.2, vFlow.y * 0.9 - uWaveTime * 2.4));
-        vec3 deepCol = mix(uWaveDeep * 0.92, uWaveMid, 0.45 + rip * 0.3);
+        vec3 deepCol = mix(uWaveDeep, uWaveMid, 0.62 + rip * 0.3) * 1.12;
         // Sun through the thin upper part of the wave: clear green-turquoise, strongest against the light
         vec3 toEye = normalize(cameraPosition - vWaveWorld);
         float against = 0.6 + 0.4 * clamp(dot(-toEye, normalize(uWaveSunDir)), 0.0, 1.0);
         vec3 glowCol = mix(uWaveMid, uWaveLagoon * vec3(0.72, 1.02, 0.9), 0.85) * mix(1.12, 0.36, uWaveNight);
-        float glow = smoothstep(0.2, 0.92, wRise) * against * (0.72 + 0.4 * streak);
+        // Only a steep face is thin enough to let the light through: open swell keeps the colour of the sea
+        vec3 upView = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+        float steepness = 1.0 - abs(dot(normalize(vNormal), upView));
+        float glow = smoothstep(0.3, 0.98, wRise) * smoothstep(0.06, 0.42, steepness) * against * (0.72 + 0.4 * streak);
         vec3 waterCol = mix(deepCol, glowCol, clamp(glow, 0.0, 0.92));
         waterCol *= 0.9 + 0.2 * streak;
         // Whitewater: dense at the front of the bore, torn open behind it
@@ -633,9 +660,9 @@ function makeWaveMaterial(wu: WaveUniforms): THREE.MeshStandardMaterial {
         // Falling lip: white threads that get denser toward the tip
         float curtain = smoothstep(0.5, 0.92, wLip * 0.82 + fine * 0.42) * smoothstep(0.1, 0.45, wLip);
         float totalFoam = clamp(max(white, curtain * 0.95), 0.0, 1.0);
-        vec3 foamCol = mix(vec3(0.93, 0.97, 1.0) * (0.84 + 0.2 * boil), vec3(0.40, 0.48, 0.62), uWaveNight * 0.8);
+        vec3 foamCol = mix(vec3(0.93, 0.97, 1.0) * (0.72 + 0.36 * boil), vec3(0.40, 0.48, 0.62), uWaveNight * 0.8);
         diffuseColor.rgb = mix(waterCol, foamCol, totalFoam);
-        diffuseColor.a = smoothstep(0.0, 1.0, clamp(vWaveAlpha, 0.0, 1.0)) * mix(0.93, 1.0, totalFoam);
+        diffuseColor.a = smoothstep(0.0, 1.0, clamp(vWaveAlpha, 0.0, 1.0)) * mix(mix(0.5, 0.95, smoothstep(0.12, 0.6, wRise)), 1.0, totalFoam);
         if (diffuseColor.a < 0.01) discard;`)
       .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>
         roughnessFactor = mix(roughnessFactor, 0.9, totalFoam);`)
@@ -647,7 +674,7 @@ function makeWaveMaterial(wu: WaveUniforms): THREE.MeshStandardMaterial {
         outgoingLight = mix(outgoingLight, foamLit, totalFoam * 0.78);
         #include <opaque_fragment>`);
   };
-  mat.customProgramCacheKey = () => "cityline-surf-wave-v2";
+  mat.customProgramCacheKey = () => "cityline-surf-wave-v3";
   return mat;
 }
 
@@ -724,6 +751,8 @@ export class PointPool {
   private readonly vel: Float32Array;
   private readonly life: Float32Array;
   private cursor = 0;
+  /** Drops in the air. Without any there is nothing to move, send or draw. */
+  private alive = 0;
 
   constructor(private readonly count: number, size: number, opacity: number, private readonly gravity: number, private readonly drag: number, private readonly floorY = SURF_WATER_Y - 0.1) {
     this.pos = new Float32Array(count * 3).fill(-999);
@@ -735,10 +764,12 @@ export class PointPool {
     this.points = new THREE.Points(geo, this.mat);
     this.points.frustumCulled = false;
     this.points.renderOrder = 6;
+    this.points.visible = false;
   }
 
   emit(x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number): void {
     const i = this.cursor;
+    this.alive = 1;
     this.cursor = (i + 1) % this.count;
     this.pos.set([x, y, z], i * 3);
     this.vel.set([vx, vy, vz], i * 3);
@@ -746,7 +777,9 @@ export class PointPool {
   }
 
   update(dt: number): void {
+    if (this.alive === 0) return;
     const slow = Math.exp(-this.drag * dt);
+    let alive = 0;
     for (let i = 0; i < this.count; i += 1) {
       const k = i * 3;
       if (this.life[i]! <= 0) continue;
@@ -760,8 +793,10 @@ export class PointPool {
       if (this.life[i]! <= 0 || this.pos[k + 1]! < this.floorY) {
         this.life[i] = 0;
         this.pos[k + 1] = -999;
-      }
+      } else alive += 1;
     }
+    this.alive = alive;
+    this.points.visible = alive > 0;
     (this.points.geometry.getAttribute("position") as THREE.BufferAttribute).needsUpdate = true;
   }
 }
@@ -783,9 +818,38 @@ export function waveIndices(): number[] {
 }
 
 /** One break: three wave meshes, the reef with its foam carpet, and two buoys. */
+/** Normals of the wave grid straight from the neighbours: same result as computeVertexNormals, several times faster. */
+function gridNormals(P: Float32Array, N: Float32Array): void {
+  const row = SEG_CROSS + 1;
+  for (let a = 0; a <= SEG_ALONG; a += 1) {
+    const back = a > 0 ? -row * 3 : 0;
+    const next = a < SEG_ALONG ? row * 3 : 0;
+    for (let c = 0; c < row; c += 1) {
+      const i = (a * row + c) * 3;
+      const l = c > 0 ? i - 3 : i;
+      const r = c < SEG_CROSS ? i + 3 : i;
+      const ax = P[i + next]! - P[i + back]!;
+      const ay = P[i + next + 1]! - P[i + back + 1]!;
+      const az = P[i + next + 2]! - P[i + back + 2]!;
+      const bx = P[r]! - P[l]!;
+      const by = P[r + 1]! - P[l + 1]!;
+      const bz = P[r + 2]! - P[l + 2]!;
+      const nx = ay * bz - az * by;
+      const ny = az * bx - ax * bz;
+      const nz = ax * by - ay * bx;
+      const inv = WINDING / Math.max(1e-9, Math.sqrt(nx * nx + ny * ny + nz * nz));
+      N[i] = nx * inv;
+      N[i + 1] = ny * inv;
+      N[i + 2] = nz * inv;
+    }
+  }
+}
+/** Direction of the index order in `waveIndices`. */
+const WINDING = -1;
+
 export class SurfSpotView {
   readonly group = new THREE.Group();
-  private readonly waves: { mesh: THREE.Mesh; pos: THREE.BufferAttribute; alpha: THREE.BufferAttribute; data: THREE.BufferAttribute; flow: THREE.BufferAttribute }[] = [];
+  private readonly waves: { mesh: THREE.Mesh; pos: THREE.BufferAttribute; alpha: THREE.BufferAttribute; normal: THREE.BufferAttribute; data: THREE.BufferAttribute; flow: THREE.BufferAttribute }[] = [];
   private reefFoam: THREE.BufferAttribute | null = null;
   private readonly reefGrid: { along: number; depth: number }[] = [];
   private readonly buoys: THREE.Group[] = [];
@@ -801,7 +865,9 @@ export class SurfSpotView {
       const alpha = new THREE.BufferAttribute(new Float32Array(n), 1);
       const data = new THREE.BufferAttribute(new Float32Array(n * 3), 3);
       const flow = new THREE.BufferAttribute(new Float32Array(n * 2), 2);
+      const normal = new THREE.BufferAttribute(new Float32Array(n * 3), 3);
       geo.setAttribute("position", pos);
+      geo.setAttribute("normal", normal);
       geo.setAttribute("aWaveAlpha", alpha);
       geo.setAttribute("aWaveData", data);
       geo.setAttribute("aFlow", flow);
@@ -811,7 +877,7 @@ export class SurfSpotView {
       mesh.receiveShadow = true;
       mesh.renderOrder = 4;
       this.group.add(mesh);
-      this.waves.push({ mesh, pos, alpha, data, flow });
+      this.waves.push({ mesh, pos, alpha, normal, data, flow });
     }
 
     if (!reefMat) return;
@@ -898,7 +964,7 @@ export class SurfSpotView {
     const A = view.alpha.array as Float32Array;
     const D = view.data.array as Float32Array;
     const F = view.flow.array as Float32Array;
-    const half = spot.zoneLength * 0.5;
+    const half = spot.zoneLength * 0.5 * REACH;
     const col = this.col;
     // More slices around the breaking point, where the shape changes fast
     const focus = clamp((wave.peelAlong - spot.peelDir * 3) / half, -0.85, 0.85);
@@ -911,7 +977,7 @@ export class SurfSpotView {
       const along = u * half;
       const alive = sim.shapeColumn(wave, along, col);
       const crest = sim.crestDepth(wave, along);
-      const alongEdge = smoothstep((1 - Math.abs(u)) / 0.2);
+      const alongEdge = smoothstep((1 - Math.abs(u)) / 0.35);
       for (let ic = 0; ic <= SEG_CROSS; ic += 1) {
         const row = ROWS[ic]!;
         const s = ic / SEG_CROSS;
@@ -939,7 +1005,8 @@ export class SurfSpotView {
     view.alpha.needsUpdate = true;
     view.data.needsUpdate = true;
     view.flow.needsUpdate = true;
-    view.mesh.geometry.computeVertexNormals();
+    gridNormals(P, view.normal.array as Float32Array);
+    view.normal.needsUpdate = true;
   }
 
   /** Spray from the lip, explosion where it lands, boiling bore, and mist blown out of the tube. */
@@ -994,7 +1061,7 @@ export class SurfSpotView {
     if (!this.reefFoam) return;
     const F = this.reefFoam.array as Float32Array;
     const spot = this.sim.spot;
-    const fade = Math.exp(-dt * 0.24);
+    const fade = Math.exp(-dt * 0.3);
     const live = this.sim.waves.filter((w) => w.active && w.envelope > 0.1);
     for (let i = 0; i < F.length; i += 1) {
       const g = this.reefGrid[i]!;
@@ -1003,7 +1070,7 @@ export class SurfSpotView {
         const ahead = (g.along - w.peelAlong) * spot.peelDir;
         if (ahead > -5) continue;
         const rel = this.sim.crestDepth(w, g.along) - g.depth;
-        if (rel > -5.5 && rel < 5) f = Math.max(f, 0.95 * w.envelope * smoothstep((-ahead - 5) / 3));
+        if (rel > -5.5 && rel < 5) f = Math.max(f, 0.86 * w.envelope * smoothstep((-ahead - 5) / 3));
       }
       const a = i / (REEF_D + 1) / REEF_A;
       F[i] = f * smoothstep(Math.min(a, 1 - a) / 0.08);
@@ -1042,6 +1109,7 @@ export class SurfWavesLayer {
   private readonly viewProj = new THREE.Matrix4();
   private readonly sphere = new THREE.Sphere(new THREE.Vector3(), 80);
   private mapSeedKey = "";
+  private seed = 0;
   private frame = 0;
 
   constructor() {
@@ -1060,6 +1128,8 @@ export class SurfWavesLayer {
       v.group.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
     }
     this.sims = findSurfSpots(city).map((spot) => new SurfWaveSim(spot));
+    this.seed = city.gen?.seed ?? 0;
+    this.readSea(this.seed);
     this.calmHarbors(city);
     this.sim = this.sims.find((entry) => !entry.calm) ?? null;
     this.views = this.sims.map((sim, i) => {
@@ -1111,7 +1181,19 @@ export class SurfWavesLayer {
     return best;
   }
 
+  /** Place of the island on the globe and the sea around it right now. */
+  place: IslandPlace = islandPlace(0);
+  sea: SwellState = seaState(this.place, 0);
+
+  private readSea(seed: number, hours = Date.now() / 3_600_000): void {
+    this.place = islandPlace(seed);
+    this.sea = seaState(this.place, hours);
+    for (const sim of this.sims) sim.surf = spotSurf(this.sea, sim.spot.shoreDirX, sim.spot.shoreDirZ);
+  }
+
   update(dt: number, ocean?: SurfOceanUniforms): void {
+    // The weather out at sea changes slowly
+    if (this.frame % 1800 === 1799) this.readSea(this.seed);
     if (ocean) {
       const u = this.uniforms;
       u.uWaveDeep.value.copy(ocean.deep);

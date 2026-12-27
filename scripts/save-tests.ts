@@ -28,6 +28,12 @@ import {
   writeCitySlotResult,
   writeCity,
   deleteCitySlot,
+  dropEmptyShells,
+  backupKey,
+  bytesToBase64,
+  base64ToBytes,
+  saveToCity,
+  ensureMoneytownSlot,
   EMPTY_SUBSTANCE,
   BACKUP_COUNT,
   type CitySave,
@@ -232,6 +238,60 @@ function nextState(socket: ReturnType<typeof connect>, until: (roads: number) =>
   });
 }
 
+/** 0.215.2: snapshots of the old 64×64 map must never come back as an empty island. */
+function oldMapTests(): void {
+  const COUNT = 64 * 64;
+  const cells = new Uint8Array(COUNT * 12 + COUNT * 16);
+  for (let i = 0; i < 260; i += 1) cells[(8 * 64 + i) * 12] = 1;
+  const now = cityToSave(builtCity(0, 900, 40), "zootown", "zootown");
+  const entry = { at: 1, savedAt: now.savedAt, name: "zootown", id: "zootown", sub: 260, population: 3960, tick: 900, revision: 40, meta: now.meta, rle: rleEncode(cells) };
+  const oldSave = { ...now, version: 1, gridSize: undefined, cells: bytesToBase64(cells) };
+
+  ok("64×64 cells under the new version are refused", saveToCity({ ...oldSave, version: now.version }) === null);
+
+  // Untouched old snapshot next to a real city of the same name
+  const a = new MemoryStore();
+  writeCitySlotResult("zootown", save(builtCity(90), "zootown"), a, "p");
+  a.setItem(backupKey("zootown"), JSON.stringify({ v: 1, items: [entry] }));
+  ok("old-map snapshot is not offered", listCitySlots(a, "p")[0]?.backup === undefined);
+  ok("old-map snapshot is not restored", restoreCityBackup("zootown", a, "p") === null);
+  ok("the current city stays as it was", saveSubstance(loadCitySlot("zootown", a)) === 90);
+
+  // The empty shell the old button left behind
+  const b = new MemoryStore();
+  writeCitySlotResult("zootown", save(builtCity(0, 950, 41), "zootown"), b, "p");
+  writeCitySlotResult("neu", save(builtCity(0, 3, 1), "neu"), b, "p");
+  writeCitySlotResult("echt", save(builtCity(80), "echt"), b, "p");
+  b.setItem(backupKey("zootown"), JSON.stringify({ v: 1, items: [entry] }));
+  b.setItem(backupKey("neu"), JSON.stringify({ v: 1, items: [{ ...entry, id: "neu" }] }));
+  ok("only the empty shell goes", JSON.stringify(dropEmptyShells(b)) === JSON.stringify(["zootown"]));
+  ok("fresh and built cities stay", listCitySlots(b, "p").map((row) => row.id).sort().join() === "echt,neu", listCitySlots(b, "p").map((row) => row.id));
+  ok("the old snapshot itself is kept", cityBackups("zootown", b).length === 1);
+  ok("shells are cleared once only", dropEmptyShells(b).length === 0);
+
+  // A slot of another format leaves the list, its text stays
+  const c = new MemoryStore();
+  c.setItem(slotKey("alt"), JSON.stringify(oldSave));
+  ensureMoneytownSlot(c, "p");
+  ok("old slot is not listed", !listCitySlots(c, "p").some((row) => row.id === "alt"));
+  ok("old slot is kept, not deleted", c.getItem("cityline-corrupt:alt") === JSON.stringify(oldSave));
+
+  // Today's snapshots still work, with and without the new grid mark
+  for (const mark of [true, false]) {
+    const d = new MemoryStore();
+    writeCitySlotResult("stadt", save(builtCity(120), "stadt"), d, "p");
+    writeCitySlotResult("stadt", save(builtCity(0, 600, 20), "stadt"), d, "p", { force: true });
+    if (!mark) {
+      const raw = JSON.parse(d.getItem(backupKey("stadt"))!) as { items: { grid?: number }[] };
+      for (const item of raw.items) delete item.grid;
+      d.setItem(backupKey("stadt"), JSON.stringify(raw));
+    }
+    ok("current snapshot is offered", listCitySlots(d, "p").find((row) => row.id === "stadt")?.backup !== undefined, mark);
+    ok("current snapshot comes back in full", saveSubstance(restoreCityBackup("stadt", d, "p")) === 120, mark);
+    ok("and is what gets loaded", saveSubstance(loadCitySlot("stadt", d)) === 120 && base64ToBytes(loadCitySlot("stadt", d)!.cells).length > 0);
+  }
+}
+
 async function serverTests(): Promise<void> {
   const { attachCityServer } = await import("../server/src/rooms.ts");
   const start = async () => {
@@ -319,6 +379,7 @@ async function serverTests(): Promise<void> {
 
 async function main(): Promise<void> {
   clientTests();
+  oldMapTests();
   await serverTests();
   rmSync(dataDir, { recursive: true, force: true });
   console.log(`save-tests: ${checks} checks ok (min substance ${EMPTY_SUBSTANCE})`);

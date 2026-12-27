@@ -29,7 +29,7 @@ async function boot(page: Page): Promise<void> {
     await page.locator("#gate-enter").click();
     await gate.waitFor({ state: "hidden", timeout: 15_000 });
   }
-  await page.locator("#lobby-create > summary").click().catch(() => undefined);
+  await page.locator("#lobby-create").click().catch(() => undefined);
   await page.locator("#map-seed").fill("1842");
   await page.locator("#solo-new").click();
   await page.locator("#lobby").waitFor({ state: "hidden", timeout: 20_000 });
@@ -123,6 +123,7 @@ const errors: string[] = [];
   await e2e(page, "dismissUi");
   await fullBoard(page);
   await e2e(page, "setOrderStock", { food: 900, goods: 40, fish: 900 });
+  await page.locator("#top-menu").tap();
   await page.locator("#open-orders").tap();
   await page.locator("#orders").waitFor({ state: "visible" });
   const box = await page.locator("#orders").boundingBox();

@@ -1,0 +1,173 @@
+/**
+ * Bilder für die Bausatz-Karten im Baumenü: rendert jedes Gebäude aus den Spielmodellen.
+ * Nach Änderungen an Modellen neu ausführen: npx tsx scripts/karten-bilder.mts
+ */
+import { mkdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { chromium } from "playwright";
+import { createServer } from "vite";
+import { SPECIES } from "../shared/src/index.ts";
+import { BUILD_MENU } from "../client/src/ui/buildMenu.ts";
+
+const OUT = path.resolve("client/public/karten");
+/** Werkzeug → Modell, wo der Name abweicht. */
+const MODEL: Record<string, string> = {
+  water: "waterworks", gasstation: "gasStation", ski_lift: "skiLift", ski_lodge: "skiLodge", ski_rental: "skiRental",
+  snow_cannon: "snowCannon", fp_kicker: "fpKicker", fp_rail: "fpRail", fp_box: "fpBox", fp_pipe: "fpPipe", apartments: "apartments~2", tower: "tower~2",
+};
+const tools = [...BUILD_MENU.flatMap((category) => category.items.map((item) => item.tool as string)), "lift_0", "lift_1", "lift_2"];
+/** Baumenü im Erlebnispark: Dateiname pk_… (Doppelpunkt wird Unterstrich). */
+const park = ["path", "entrance", "coaster", "rafting", "pitbike", "flat_carousel", "flat_wheel", "flat_bumper", "flat_tower", "food", "drink", "souvenir", "toilet", "bench", "bin", "tree", "flowers", "savanne", "wald", "wasser", "polar", "wiese", "janitor", "mechanic", "act_artist", "act_mascot"];
+tools.push(...park.map((name) => `pk_${name}`));
+
+const COATS = Object.fromEntries(SPECIES.map((species) => [species.id, species.color]));
+
+const server = await createServer({ root: "client", server: { port: 5199, hmr: false }, logLevel: "error" });
+await server.listen();
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, args: ["--use-gl=angle", "--use-angle=swiftshader", "--ignore-gpu-blocklist"] });
+const page = await browser.newPage();
+await page.route("**/karten-leer", (route) => route.fulfill({ contentType: "text/html", body: "<!doctype html><body></body>" }));
+await page.goto("http://localhost:5199/karten-leer");
+await page.addScriptTag({ content: "window.__name = (f) => f;" });
+const images = await page.evaluate(async ({ tools, MODEL, COATS }) => {
+  const load = (url: string) => import(/* @vite-ignore */ url);
+  const T = await load("/@id/three");
+  const { buildModels } = await load("/src/render/models.ts");
+  const { buildTourismModel } = await load("/src/render/tourismModel.ts");
+  const { buildParkingModel } = await load("/src/render/parkingModel.ts");
+  const models = new Map<string, any>([...buildModels(), buildTourismModel(), buildParkingModel()].map((m: any) => [m.key, m.geometry]));
+
+  // Sessellifte: Sessel oder Kabine am Seil; im Baumenü die Station
+  const lift = await load("/src/render/skiLiftModels.ts");
+  const { compose } = await load("/src/render/models.ts");
+  models.set("skiLift", compose(lift.stationParts(0, false)));
+
+  const renderer = new T.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true });
+  renderer.setSize(480, 480);
+  renderer.toneMapping = T.NeutralToneMapping;
+  const scene = new T.Scene();
+  scene.add(new T.HemisphereLight(0xe9ecff, 0xd8b896, 2.1));
+  const sun = new T.DirectionalLight(0xffdcb4, 3.4);
+  sun.position.set(-10, 16, 14);
+  scene.add(sun);
+  const small = document.createElement("canvas");
+  small.width = small.height = 160;
+  const pen = small.getContext("2d")!;
+  pen.imageSmoothingQuality = "high";
+
+  // Werkzeuge ohne eigenes Modell: kleine Szenen aus Grundkörpern
+  const mat = (color: number) => new T.MeshStandardMaterial({ color, roughness: 0.85, flatShading: true });
+  const box = (g: any, x: number, y: number, z: number, w: number, h: number, d: number, c: number, rz = 0) => {
+    const m = new T.Mesh(new T.BoxGeometry(w, h, d), mat(c)); m.position.set(x, y, z); m.rotation.z = rz; g.add(m); return m;
+  };
+  const round = (g: any, x: number, y: number, z: number, r0: number, r1: number, h: number, c: number, n = 8) => {
+    const m = new T.Mesh(new T.CylinderGeometry(r0, r1, h, n), mat(c)); m.position.set(x, y, z); g.add(m); return m;
+  };
+  const arrow = (g: any, y: number, down: boolean, color: number) => {
+    round(g, 0, y, 0, 0.55, 0.55, 2.2, color, 12);
+    round(g, 0, y + (down ? -1.9 : 1.9), 0, down ? 1.5 : 0, down ? 0 : 1.5, 1.8, color, 12);
+  };
+  const GRASS = 0x9fbf6b, EARTH = 0xa8713f, SAND = 0xe8cf94, ROCK = 0x8d8790, SEA = 0x2c86b8, PLUM = 0x645d6e, CREAM = 0xe4d8c4, WHITE = 0xfaf6ee, RED = 0xd9482c, YELLOW = 0xf5b83a, WOOD = 0x8e5531;
+  const land = (g: any, top = GRASS) => { box(g, 0, 0.8, 0, 9.4, 1.6, 9.4, EARTH); box(g, 0, 1.8, 0, 9.6, 0.5, 9.6, top); };
+  const SCENES: Record<string, (g: any) => void> = {
+    road: (g) => { box(g, 0, 0.3, 0, 10, 0.6, 10, CREAM); box(g, 0, 0.5, 0, 6.6, 0.6, 10.02, PLUM); for (const z of [-3.6, 0, 3.6]) box(g, 0, 0.84, z, 0.35, 0.1, 1.9, WHITE); },
+    line: (g) => { land(g); for (const x of [-3, 3]) { round(g, x, 4.8, 0, 0.22, 0.3, 6, WOOD); box(g, x, 7.2, 0, 0.3, 0.3, 3, WOOD); } for (const z of [-1.2, 1.2]) for (let i = 0; i < 6; i += 1) { const t = (i + 0.5) / 6; box(g, -3 + 6 * t, 7.4 - Math.sin(t * Math.PI) * 0.8, z, 1.05, 0.12, 0.12, 0x3c313b, Math.cos(t * Math.PI) * -0.4); } box(g, 0, 2.2, 3, 9, 0.7, 0.7, 0x2f9c9c); },
+    lamp: (g) => { box(g, 0, 0.3, 0, 4.4, 0.6, 4.4, CREAM); round(g, 0, 4, 0, 0.16, 0.26, 7, PLUM); round(g, 0, 7.9, 0, 0.75, 0.45, 1.3, 0xffdf8e); round(g, 0, 8.8, 0, 0.1, 0.95, 0.5, PLUM); },
+    fill: (g) => { box(g, 0, 0.7, 0, 9.4, 1.4, 9.4, SEA); box(g, 1.6, 1.3, 1.6, 6, 1.6, 6, EARTH); box(g, 1.6, 2.2, 1.6, 6.2, 0.4, 6.2, GRASS); },
+    raise: (g) => { land(g); box(g, 0, 3, 0, 5, 2, 5, EARTH); box(g, 0, 4.2, 0, 5.2, 0.5, 5.2, GRASS); arrow(g, 6.9, false, RED); },
+    flatten: (g) => { land(g); round(g, 0, 3.4, 0, 1.6, 1.6, 6.4, YELLOW, 16).rotation.z = Math.PI / 2; box(g, 0, 3.4, 2.8, 0.5, 0.5, 4, PLUM); },
+    tf_raise: (g) => { land(g); round(g, 0, 3.6, 0, 0.6, 3.8, 3.4, GRASS, 9); arrow(g, 7.4, false, RED); },
+    tf_lower: (g) => { box(g, 0, 0.6, 0, 9.4, 1.2, 9.4, ROCK); for (const [x, z, w, d] of [[-3.6, 0, 2.2, 9.4], [3.6, 0, 2.2, 9.4], [0, -3.6, 5, 2.2], [0, 3.6, 5, 2.2]]) { box(g, x, 2, z, w, 1.8, d, EARTH); box(g, x, 3.1, z, w, 0.5, d, GRASS); } arrow(g, 5.6, true, RED); },
+    tf_flatten: (g) => { land(g); box(g, 0, 2.9, 1, 7.4, 1.7, 0.5, YELLOW); box(g, 0, 3.6, -1.6, 3.2, 2, 3.6, YELLOW); box(g, 0, 5.2, -2, 2.4, 1.6, 2.2, PLUM); },
+    tf_waterpit: (g) => { box(g, 0, 0.6, 0, 9.4, 1.2, 9.4, EARTH); box(g, 0, 1.5, 0, 5.4, 0.8, 5.4, SEA); for (const [x, z, w, d] of [[-3.6, 0, 2.2, 9.4], [3.6, 0, 2.2, 9.4], [0, -3.6, 5, 2.2], [0, 3.6, 5, 2.2]]) box(g, x, 1.8, z, w, 1.4, d, GRASS); },
+    tf_paint: (g) => { const c = [GRASS, SAND, EARTH, ROCK]; for (let i = 0; i < 4; i += 1) box(g, i % 2 ? 2.4 : -2.4, 1, i > 1 ? 2.4 : -2.4, 4.6, 2, 4.6, c[i]); },
+    bulldoze: (g) => { box(g, 0, 0.2, 0, 9, 0.4, 9, CREAM); for (const x of [-1.8, 1.8]) box(g, x, 1.2, -0.8, 1.2, 1.7, 5.4, PLUM); box(g, 0, 2.7, -1, 3.2, 1.7, 4.6, YELLOW); box(g, 0, 4.4, -1.6, 2.6, 1.9, 2.4, YELLOW); box(g, 0, 4.5, -0.35, 2.1, 1.3, 0.1, 0x9ad1e6); box(g, 0, 1.6, 3, 6, 2.4, 0.5, RED); for (const x of [-1.8, 1.8]) box(g, x, 1.5, 1.8, 0.4, 0.4, 2.4, PLUM); },
+  };
+
+  for (const id of [0, 1, 2]) SCENES[`lift_${id}`] = (g) => {
+    g.add(new T.Mesh(compose(lift.carrierParts(id)), new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, color: id === 2 ? lift.CABIN_PAINTS[0] : 0xffffff })));
+    const rope = new T.Mesh(new T.CylinderGeometry(0.05, 0.05, 3, 6), mat(PLUM)); rope.rotation.x = Math.PI / 2; rope.position.y = 0.06; g.add(rope);
+  };
+
+  // Erlebnispark
+  const vertex = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 });
+  const { parkObjectGeometry } = await load("/src/render/parkModels.ts");
+  const { flatShowGroup } = await load("/src/render/flatLayer.ts");
+  const { carGeometry, raftBoatGeometry } = await load("/src/render/coasterLayer.ts");
+  const { buildPitbikeGroup } = await load("/src/render/pitbikeModel.ts");
+  const { animalGeometry, patternColor } = await load("/src/render/zooModels.ts");
+  const { STAFF_LOOKS, buildArticulatedStaffRig } = await load("/src/render/staffFigure.ts");
+  const { StaffLayer } = await load("/src/render/staffLayer.ts");
+  const paint = (geometry: any, color: number) => new T.Mesh(geometry, new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, color }));
+  for (const kind of ["entrance", "food", "drink", "souvenir", "toilet", "bench", "bin", "tree", "flowers"]) SCENES[`pk_${kind}`] = (g) => g.add(new T.Mesh(parkObjectGeometry(kind), vertex));
+  for (const kind of ["carousel", "wheel", "bumper", "tower"]) SCENES[`pk_flat_${kind}`] = (g) => g.add(flatShowGroup(kind, vertex));
+  SCENES.pk_path = (g) => { box(g, 0, 0.5, 0, 10, 1, 10, GRASS); box(g, 0, 0.7, 0, 6.6, 1, 10.02, 0xe6c896); for (const x of [-3.5, 3.5]) box(g, x, 0.8, 0, 0.5, 1, 10.02, WHITE); for (let i = 0; i < 9; i += 1) box(g, (i % 3) * 2 - 2, 1.21, Math.floor(i / 3) * 3 - 3 + (i % 2) * 0.6, 1.7, 0.05, 2.2, i % 2 ? 0xdcb884 : 0xf0d8ae); };
+  SCENES.pk_coaster = (g) => {
+    const train = paint(carGeometry(), RED); train.position.y = 0.16; g.add(train);
+    for (const x of [-0.27, 0.27]) { const rail = round(g, x, 0.12, 0, 0.05, 0.05, 2.1, 0x2c7fb8); rail.rotation.x = Math.PI / 2; }
+    for (let i = 0; i < 5; i += 1) box(g, 0, 0.05, i * 0.44 - 0.88, 0.62, 0.06, 0.09, 0x2c7fb8);
+  };
+  SCENES.pk_rafting = (g) => { const boat = paint(raftBoatGeometry(), YELLOW); boat.position.y = 0.1; g.add(boat); round(g, 0, 0, 0, 1.05, 1.05, 0.12, 0x3fa0cc, 18); };
+  SCENES.pk_pitbike = (g) => { const bike = buildPitbikeGroup(RED); bike.root.rotation.y = 2.05; g.add(bike.root); };
+  const ANIMALS: Record<string, [string, number]> = { savanne: ["lion", 0xe6c67c], wald: ["bear", 0x7f9a52], wasser: ["seal", 0x4bb6c0], polar: ["penguin", 0xf7f4ec], wiese: ["alpaca", 0xacd070] };
+  for (const [habitat, [species, ground]] of Object.entries(ANIMALS)) SCENES[`pk_${habitat}`] = (g) => {
+    const { model, body, pattern } = animalGeometry(species);
+    const animal = new T.Group(); animal.add(new T.Mesh(body, vertex), new T.Mesh(pattern, new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, color: patternColor(COATS[species]!, model, 0, 0.4) })));
+    const size = new T.Box3().setFromObject(animal).getSize(new T.Vector3()).length();
+    animal.scale.setScalar(4 / size); animal.rotation.y = 0.5; animal.position.y = 0.3; g.add(animal);
+    round(g, 0, 0.15, 0, 1.75, 1.75, 0.3, ground, 10); round(g, 0, -0.08, 0, 1.75, 1.6, 0.2, EARTH, 10);
+  };
+  for (const role of ["janitor", "mechanic"]) SCENES[`pk_${role}`] = (g) => { const rig = buildArticulatedStaffRig(STAFF_LOOKS[role], vertex); rig.root.rotation.y = 0.3; g.add(rig.root); };
+  for (const kind of ["artist", "mascot"]) SCENES[`pk_act_${kind}`] = (g) => {
+    const layer = new StaffLayer(new T.Scene(), vertex, false) as any;
+    layer.buildActs({ acts: [{ id: 1, kind, tile: 1830 }] });
+    const act = layer.acts[0].group; act.position.set(0, 0, 0); act.rotation.set(0, 0.3, 0);
+    act.traverse((o: any) => { if (o.isSprite) o.visible = false; });
+    for (const o of [...act.children]) if (o.isSprite) act.remove(o);
+    g.add(act);
+  };
+
+  const out: Record<string, string> = {};
+  const missing: string[] = [];
+  for (const tool of tools) {
+    const group = new T.Group();
+    const geometry = SCENES[tool] ? null : models.get(MODEL[tool] ?? tool);
+    if (SCENES[tool]) SCENES[tool](group);
+    else if (geometry) group.add(new T.Mesh(geometry, new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 })));
+    else { missing.push(tool); continue; }
+    if (tool === "wheel" && geometry) {
+      // Das Rad selbst dreht sich im Spiel als eigenes Teil
+      geometry.computeBoundingBox();
+      const hub = geometry.boundingBox.max.y - 0.5, r = hub * 0.74;
+      const ring = new T.Mesh(new T.TorusGeometry(r, 0.16, 6, 28), mat(RED)); ring.position.set(0, hub, 0); group.add(ring);
+      for (let i = 0; i < 10; i += 1) {
+        const a = (i / 10) * Math.PI * 2;
+        box(group, Math.cos(a) * r / 2, hub + Math.sin(a) * r / 2, 0, r, 0.1, 0.1, WHITE, a);
+        box(group, Math.cos(a) * r, hub + Math.sin(a) * r - 0.5, 0, 0.8, 0.8, 0.8, [RED, YELLOW, 0x2f9c9c][i % 3]!);
+      }
+    }
+    scene.add(group);
+    const sphere = new T.Box3().setFromObject(group).getBoundingSphere(new T.Sphere());
+    const camera = new T.PerspectiveCamera(24, 1, 0.1, 900);
+    const far = sphere.radius / Math.sin((12 * Math.PI) / 180) * 0.92;
+    camera.position.set(sphere.center.x + far * 0.5, sphere.center.y + far * 0.42, sphere.center.z + far * 0.76);
+    camera.lookAt(sphere.center);
+    renderer.render(scene, camera);
+    pen.clearRect(0, 0, 160, 160);
+    pen.drawImage(renderer.domElement, 0, 0, 160, 160);
+    out[tool] = small.toDataURL("image/webp", 0.86);
+    scene.remove(group);
+  }
+  return { out, missing };
+}, { tools, MODEL, COATS });
+await browser.close();
+await server.close();
+if (images.missing.length > 0) throw new Error(`Ohne Modell: ${images.missing.join(", ")}`);
+mkdirSync(OUT, { recursive: true });
+let bytes = 0;
+for (const [tool, url] of Object.entries(images.out)) {
+  const data = Buffer.from(url.split(",")[1]!, "base64");
+  bytes += data.length;
+  writeFileSync(path.join(OUT, `${tool}.webp`), data);
+}
+console.log(`${Object.keys(images.out).length} Karten, ${Math.round(bytes / 1024)} KB`);

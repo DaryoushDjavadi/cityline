@@ -1,5 +1,7 @@
+import type { CellPatch } from "./cellDelta.ts";
 import { buildingInfo, serviceInfo, tradeDeal } from "./catalog.ts";
 import { isHouseUpgradeId, type HouseUpgradeId } from "./construction.ts";
+import { LIFT_MODELS } from "./ski.ts";
 import { parseZooOp } from "./zoo.ts";
 import type { SeaOp } from "./sea.ts";
 import { Zone, type Command, type PublicPlayer, type ServiceId, type SimMeta, type ZoneId } from "./types.ts";
@@ -45,7 +47,11 @@ export const CHAT_HISTORY = 40;
 
 export interface StatePayload {
   meta: SimMeta;
-  cells: Uint8Array;
+  /** The whole map, or missing when `patch` carries the changes. */
+  cells?: Uint8Array;
+  /** Number of the map in `cells`. */
+  seq?: number;
+  patch?: CellPatch;
   level?: LevelSync | null;
   /** 0.137: room game speed and the shared animation clock (all players in sync). */
   clock?: SpeedClock;
@@ -298,12 +304,15 @@ export function parseCommand(raw: unknown): Command | null {
     if (rot !== undefined && (!Number.isInteger(rot) || (rot as number) < 0 || (rot as number) > 3)) return null;
     const summitCell = (raw as { summitCell?: unknown }).summitCell;
     if (summitCell !== undefined && (!Number.isInteger(summitCell) || (summitCell as number) < 0)) return null;
+    const liftModel = (raw as { liftModel?: unknown }).liftModel;
+    if (liftModel !== undefined && (!Number.isInteger(liftModel) || !LIFT_MODELS[liftModel as number])) return null;
     return {
       type: "service",
       index: command.index as number,
       kind: command.kind as ServiceId,
       ...(typeof rot === "number" ? { rot } : {}),
       ...(typeof summitCell === "number" ? { summitCell } : {}),
+      ...(typeof liftModel === "number" ? { liftModel } : {}),
     };
   }
   if (command.type === "budget") {

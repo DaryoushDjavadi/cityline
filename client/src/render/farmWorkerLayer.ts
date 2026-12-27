@@ -1,7 +1,8 @@
+import { uploadUsed } from "./instanceUpload.ts";
 import * as THREE from "three";
 import { climateAt, type CityState } from "../../../shared/src/index.ts";
 import { compose, cylPart as cyl } from "./models.ts";
-import { staffFigureParts } from "./staffFigure.ts";
+import { plainFigureGeometry } from "./staffFigure.ts";
 import {
   externalPeopleReady,
   externalRoleGeometry,
@@ -40,7 +41,7 @@ function mix(n: number): number {
 }
 
 function buildFallbackFarmerGeometry(): THREE.BufferGeometry {
-  return compose(staffFigureParts({ trousers: 0x2f5a8c, shirt: 0xd8c8a0, hat: null }));
+  return plainFigureGeometry(0xd8c8a0, 0x2f5a8c, { top: "overalls" });
 }
 
 function buildStrawHatGeometry(): THREE.BufferGeometry {
@@ -150,12 +151,12 @@ export class FarmWorkerLayer {
     if (this.farmers.length === 0) {
       if (this.fallbackMesh.count !== 0 || this.hatMesh.count !== 0) {
         this.fallbackMesh.count = 0;
-        this.fallbackMesh.instanceMatrix.needsUpdate = true;
+        uploadUsed(this.fallbackMesh.instanceMatrix, this.fallbackMesh.count);
         this.hatMesh.count = 0;
-        this.hatMesh.instanceMatrix.needsUpdate = true;
+        uploadUsed(this.hatMesh.instanceMatrix, this.hatMesh.count);
         for (const m of this.extMeshes.values()) {
           m.count = 0;
-          m.instanceMatrix.needsUpdate = true;
+          uploadUsed(m.instanceMatrix, m.count);
         }
       }
       return;
@@ -237,15 +238,15 @@ export class FarmWorkerLayer {
     if (this.extReady) {
       for (const [k, m] of this.extMeshes) {
         m.count = slots.get(k) ?? 0;
-        m.instanceMatrix.needsUpdate = true;
+        uploadUsed(m.instanceMatrix, m.count);
       }
     } else {
       this.fallbackMesh.count = this.farmers.length;
-      this.fallbackMesh.instanceMatrix.needsUpdate = true;
-      if (this.fallbackMesh.instanceColor) this.fallbackMesh.instanceColor.needsUpdate = true;
+      uploadUsed(this.fallbackMesh.instanceMatrix, this.fallbackMesh.count);
+      if (this.fallbackMesh.instanceColor) uploadUsed(this.fallbackMesh.instanceColor, this.fallbackMesh.count);
     }
     this.hatMesh.count = this.farmers.length;
-    this.hatMesh.instanceMatrix.needsUpdate = true;
+    uploadUsed(this.hatMesh.instanceMatrix, this.hatMesh.count);
   }
 
   dispose(): void {

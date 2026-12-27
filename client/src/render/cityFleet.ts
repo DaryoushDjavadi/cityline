@@ -30,6 +30,47 @@ export interface FleetModel {
   wheelRadius: number;
 }
 
+/**
+ * Einige Modelle kamen verbeult an. Für den Verkehr werden sie repariert: lose Teile weg, Rost und Risse umgefärbt.
+ * Die verbeulte Fassung bleibt als `<name>:unfall` für Unfallstellen. Zahlen sind Vertex-Bereiche [Start, Anzahl].
+ */
+const REPAIRS: Record<string, { drop?: [number, number][]; lamp?: [number, number][]; keepWreck?: boolean }> = {
+  kombi: { drop: [[1824, 36], [1860, 36], [1896, 36]], lamp: [[480, 36]], keepWreck: true },
+  pickup: { drop: [[1368, 36], [1404, 36], [1440, 36]], lamp: [[504, 36]], keepWreck: true },
+  kipper: { lamp: [[492, 36]] },
+  bagger: {},
+  radlader: {},
+};
+/** Felder der Farbpalette (Zeile, Spalte in 6 x 6). */
+const RUST = [3, 3];
+const CRACKED = [4, 5];
+
+function repaired(data: ArrayBuffer, entry: FleetEntry, plan: { drop?: [number, number][]; lamp?: [number, number][] }): ArrayBuffer {
+  const copy = data.slice(0);
+  const uv = new Uint16Array(copy, entry.uv, entry.count * 2);
+  const position = new Int16Array(copy, entry.position, entry.count * 3);
+  const tile = 65535 / 6;
+  const move = (i: number, row: number, col: number): void => {
+    uv[i * 2] = Math.round(((uv[i * 2]! / tile) % 1) * tile + col * tile);
+    uv[i * 2 + 1] = Math.round(((uv[i * 2 + 1]! / tile) % 1) * tile + row * tile);
+  };
+  for (let i = 0; i < entry.count; i += 3) {
+    // Mitte des Dreiecks entscheidet über das Feld
+    const col = Math.floor((uv[i * 2]! + uv[i * 2 + 2]! + uv[i * 2 + 4]!) / 3 / tile);
+    const row = Math.floor((uv[i * 2 + 1]! + uv[i * 2 + 3]! + uv[i * 2 + 5]!) / 3 / tile);
+    for (let k = i; k < i + 3; k += 1) {
+      if (row === CRACKED[0] && col === CRACKED[1]) move(k, 0, 4);
+      else if (row === RUST[0] && col === RUST[1]) {
+        if (i >= entry.count - entry.tinted) move(k, 5, 0);
+        else move(k, 0, 3);
+      }
+    }
+  }
+  for (const [start, count] of plan.lamp ?? []) for (let i = start; i < start + count; i += 1) move(i, 1, 3);
+  for (const [start, count] of plan.drop ?? []) for (let i = start * 3; i < (start + count) * 3; i += 1) position[i] = position[start * 3 + (i % 3)]!;
+  return copy;
+}
+
 const models = new Map<string, FleetModel>();
 let loading: Promise<void> | null = null;
 
@@ -60,18 +101,15 @@ function slice(data: ArrayBuffer, entry: FleetEntry, start: number, count: numbe
 
 async function load(): Promise<void> {
   const textures = new THREE.TextureLoader();
-  const [meta, data, lights, ...atlases] = await Promise.all([
+  const [meta, data, lights, paintwork] = await Promise.all([
     fetch(BASE + "fleet.json").then((r): Promise<Record<string, FleetEntry>> => r.json()),
     fetch(BASE + "fleet.bin").then((r) => r.arrayBuffer()),
     texture(textures, "atlas-lights.png"),
     texture(textures, "atlas0.png"),
-    texture(textures, "atlas1.png"),
-    texture(textures, "atlas2.png"),
   ]);
-  const materials = (atlases as THREE.Texture[]).map(
-    (map) => new THREE.MeshStandardMaterial({ map, emissiveMap: lights, emissive: 0xffffff, emissiveIntensity: 0.75, roughness: 0.6, metalness: 0.08 }),
-  );
-  for (const [key, entry] of Object.entries(meta as Record<string, FleetEntry>)) {
+  // Clean model-kit paint for every car: the muddy and rusty atlases (1, 2) read as noise from the city view.
+  const material = new THREE.MeshStandardMaterial({ map: paintwork, emissiveMap: lights, emissive: 0xffffff, emissiveIntensity: 0.75, roughness: 0.6, metalness: 0.08 });
+  const add = (key: string, entry: FleetEntry, data: ArrayBuffer): void => {
     const fixed = entry.count - entry.tinted;
     const body = slice(data, entry, 0, fixed);
     const paint = slice(data, entry, fixed, entry.tinted);
@@ -79,12 +117,17 @@ async function load(): Promise<void> {
     models.set(key, {
       key,
       size: entry.size,
-      material: materials[entry.wear]!,
+      material,
       body: split.body,
       paint: split.paint,
       wheels: split.wheels,
       wheelRadius: split.radius,
     });
+  };
+  for (const [key, entry] of Object.entries(meta as Record<string, FleetEntry>)) {
+    const plan = REPAIRS[key];
+    if (plan?.keepWreck) add(`${key}:unfall`, entry, data);
+    add(key, entry, plan ? repaired(data, entry, plan) : data);
   }
 }
 

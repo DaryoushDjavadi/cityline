@@ -1,3 +1,4 @@
+import { CanvasSize } from "../render/canvasSize.ts";
 import type * as THREE from "three";
 import { mountBuildConfirmBar, type BuildConfirmBar } from "./buildConfirmBar.ts";
 /**
@@ -135,6 +136,7 @@ import { gfxProfile, loadGfxPreset } from "../render/quality.ts";
 import { HandsUp } from "./handsUp.ts";
 import { eventKinds } from "./handsUpGame.ts";
 import { drawn, fbCategoryIcon, fbIcon, toolIcon, parkDockIcon } from "./icons.ts";
+import { compactMoney } from "./hud.ts";
 import { type BuildState, type ZooPark } from "./zooView.ts";
 import { PIECE_WHY, RidePanel } from "./ridePanel.ts";
 import { PitbikePanel } from "./pitbikePanel.ts";
@@ -281,6 +283,8 @@ function costOf(kind: ParkBuild | "coaster" | "rafting" | "pitbike" | `flat:${Fl
   if (kind === "act:artist" || kind === "act:mascot") return ACT_INFO[kind.slice(4) as ActKind].cost;
   return isHabitat(kind) ? HABITAT_COST[kind] : PARK_INFO[kind as ParkObject].cost;
 }
+/** Model picture of a build card (made by scripts/karten-bilder.mts). */
+const cardImage = (kind: string): string => `<img class="pk-bild" src="/karten/pk_${kind.replace(":", "_")}.webp" alt="" width="80" height="80" loading="lazy" decoding="async" draggable="false">`;
 function setHtml(el: HTMLElement, html: string): void {
   // 0.137: keeps scroll positions and waits while a strip is being scrolled.
   setStableHtml(el, html, drawn);
@@ -1120,6 +1124,8 @@ export class ParkView {
     const low = gfxProfile(loadGfxPreset(), window.devicePixelRatio || 1).level === "low";
     try {
       this.scene = new ParkScene(canvas, low);
+      this.canvasSize?.stop();
+      this.canvasSize = new CanvasSize(canvas);
       this.scene.coasters.onSplash = () => this.hooks.sound("splash");
     } catch (error) {
       // No WebGL context: stay in the city instead of an empty park without a way back.
@@ -1269,9 +1275,16 @@ export class ParkView {
     }
   }
 
+  private canvasSize: CanvasSize | null = null;
+
+  private canvasEl(): HTMLCanvasElement | null {
+    return this.overlay.querySelector<HTMLCanvasElement>("#park-canvas");
+  }
+
   resize(): void {
     if (!this.scene) return;
-    this.scene.resize(window.innerWidth, window.innerHeight);
+    const canvas = this.canvasEl();
+    this.scene.resize(canvas?.clientWidth || window.innerWidth, canvas?.clientHeight || window.innerHeight);
     this.updateInset();
   }
 
@@ -1286,19 +1299,18 @@ export class ParkView {
     const panel = zooPanel && !zooPanel.hidden ? zooPanel.getBoundingClientRect() : this.ridePanel.open ? this.ridePanel.el.getBoundingClientRect() : staffOpen && !compact ? this.staffPanel.el.getBoundingClientRect() : null;
     let side = (this.statsOpen || this.boardOpen || this.goalsOpen || staffOpen) && !compact ? (this.goalsOpen ? this.goals : this.boardOpen ? this.board : staffOpen ? this.staffPanel.el : this.stats).getBoundingClientRect().width + 12 : 0;
     let bottom = bar.height > 0 ? Math.max(0, window.innerHeight - bar.top) : 0;
-    if (panel && !compact) side = Math.max(side, window.innerWidth - panel.left);
-    // Mobile: the panel is a bottom sheet over the build bar.
-    if (panel && compact) bottom = Math.max(0, window.innerHeight - panel.top);
+    // The track editor is a tray at the bottom on every screen; on phones all panels are bottom sheets.
+    const sheet = compact || (this.ridePanel.open && this.ridePanel.editing);
+    if (panel && !sheet) side = Math.max(side, window.innerWidth - panel.left);
+    if (panel && sheet) bottom = Math.max(0, window.innerHeight - panel.top);
     if (staffOpen && compact) bottom = Math.max(bottom, window.innerHeight - this.staffPanel.el.getBoundingClientRect().top);
     this.scene.setInset(side, bottom, top.bottom);
     this.placeStaffPanel();
     this.placeSidePanel(this.board, this.boardOpen);
-    if (!compact) {
-      this.placeSidePanel(this.ridePanel.el, this.ridePanel.open);
-      this.placeSidePanel(this.pitbikePanel.el, this.pitbikePanel.open);
-    }
-    else {
-      for (const panelEl of [this.ridePanel.el, this.pitbikePanel.el]) {
+    if (!compact) this.placeSidePanel(this.pitbikePanel.el, this.pitbikePanel.open);
+    if (!sheet) this.placeSidePanel(this.ridePanel.el, this.ridePanel.open);
+    {
+      for (const panelEl of [...(sheet ? [this.ridePanel.el] : []), ...(compact ? [this.pitbikePanel.el] : [])]) {
         panelEl.style.top = "";
         panelEl.style.height = "";
         panelEl.style.maxHeight = "";
@@ -1392,6 +1404,7 @@ export class ParkView {
     if (this.pitbikeRide.active) {
       this.pitbikeRide.update(dt);
     }
+    if (this.canvasSize?.take()) this.resize();
     const events = scene.frame(dt, this.want(zoo?.visitors ?? 0), simDt);
     for (const event of events) this.onCrowd(event);
     // 0.137: coaster sounds (chain lift, rolling, wind, brakes, very quiet cheer); silent while paused.
@@ -2340,7 +2353,16 @@ export class ParkView {
     const scene = this.scene;
     if (!scene || !this.ridePanel.editing || !coaster) return;
     const base = trackPath(coaster);
-    if (base.closed) return;
+    if (base.closed) {
+      // Finished circuit: step back so the whole track is in view.
+      const xs = base.points.map((p) => p.x);
+      const zs = base.points.map((p) => p.z);
+      const [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
+      const span = Math.max(x1 - x0, z1 - z0);
+      const narrow = window.innerWidth < window.innerHeight;
+      scene.flyTo((x0 + x1) / 2, (z0 + z1) / 2, Math.max(16, span * (narrow ? 2 : 1.35) + 6), 0.7, 0.6, 0, 0.75);
+      return;
+    }
     const end = base.points[base.points.length - 1];
     if (!end) return;
     let x = end.x;
@@ -3741,8 +3763,8 @@ export class ParkView {
         const action = this.city ? hireAction(this.city, "janitor", n, JANITOR.max) : null;
         const poor = !action || !action.enabled;
         const title = action?.title ?? "Hausmeister fegen den Müll von den Wegen.";
-        const small = action?.label ?? `${n}/${JANITOR.max}`;
-        return `<button type="button" class="pk-item${poor ? " poor" : ""}" data-act="janitor" title="${title} ${euro.format(Math.round(JANITOR.upkeep * PER_DAY))} € Unterhalt pro Tag."><span>${toolIcon("janitor")}</span><b>Hausmeister</b><small>${small}</small></button>`;
+        const small = (action?.label ?? `${n}/${JANITOR.max}`).replace("Hausmeister ", "");
+        return `<button type="button" class="pk-item${poor ? " poor" : ""}" data-act="janitor" title="${title} ${euro.format(Math.round(JANITOR.upkeep * PER_DAY))} € Unterhalt pro Tag.">${cardImage("janitor")}<b>Hausmeister</b><small>${small}</small></button>`;
       }
       if (kind === "mechanic") {
         const n = zooNow?.mechanics?.length ?? 0;
@@ -3750,7 +3772,7 @@ export class ParkView {
         const poor = full || funds < MECH.cost;
         const title = full ? `Mehr als ${MECH.max} Mechaniker braucht der Park nicht.` : "Mechaniker laufen zu defekten Fahrgeschäften und reparieren sie, auch bei der Wartung.";
         const small = full ? `voll · ${n}/${MECH.max}` : funds < MECH.cost ? "Zu wenig Geld" : `${euro.format(MECH.cost)} € · ${n}/${MECH.max}`;
-        return `<button type="button" class="pk-item${poor ? " poor" : ""}" data-act="mechanic" title="${title} ${euro.format(Math.round(MECH.upkeep * PER_DAY))} € Unterhalt pro Tag."><span>${toolIcon("mechanic")}</span><b>Mechaniker</b><small>${small}</small></button>`;
+        return `<button type="button" class="pk-item${poor ? " poor" : ""}" data-act="mechanic" title="${title} ${euro.format(Math.round(MECH.upkeep * PER_DAY))} € Unterhalt pro Tag.">${cardImage("mechanic")}<b>Mechaniker</b><small>${small}</small></button>`;
       }
       if (kind === "act:artist" || kind === "act:mascot") {
         const role = kind.slice(4) as "artist" | "mascot";
@@ -3759,7 +3781,7 @@ export class ParkView {
         const on = this.tool === kind;
         const poor = !on && (!action || !action.enabled);
         const title = action?.title ?? `${ACT_INFO[role].name}: macht gute Laune in der Nähe.`;
-        return `<button type="button" class="pk-item${on ? " on" : ""}${poor ? " poor" : ""}" data-act="staff-act" data-kind="${role}" title="${title} ${euro.format(Math.round(ACT_INFO[role].upkeep * PER_DAY))} € Unterhalt pro Tag."><span>${toolIcon(kind)}</span><b>${nameOf(kind)}</b><small>${action?.label ?? ""}</small></button>`;
+        return `<button type="button" class="pk-item${on ? " on" : ""}${poor ? " poor" : ""}" data-act="staff-act" data-kind="${role}" title="${title} ${euro.format(Math.round(ACT_INFO[role].upkeep * PER_DAY))} € Unterhalt pro Tag.">${cardImage(kind)}<b>${nameOf(kind)}</b><small>${(action?.label ?? "").replace(`${nameOf(kind)} `, "")}</small></button>`;
       }
       const isTrackRide = kind === "coaster" || kind === "rafting" || kind === "pitbike";
       const blurb = kind === "pitbike"
@@ -3783,7 +3805,7 @@ export class ParkView {
       const why = noMoney ? "Zu wenig Geld" : noSteel ? `Stahl ${steel}/${needSteel}` : "";
       const whyTitle = noSteel && !noMoney ? ` (Stahl fehlt: ${steel} von ${needSteel}. Stahl kommt aus der Stadt: Bergwerk mit Arbeitern, Erz im Ofen schmelzen.)` : why ? ` (${why}: ${price})` : "";
       const customBadge = isTrackRide ? '<i class="pk-plus-badge" aria-hidden="true">+</i>' : "";
-      return `<button type="button" class="pk-item${isTrackRide ? " pk-custom-ride" : ""}${this.tool === kind ? " on" : ""}${why ? " poor" : ""}" data-act="tool" data-tool="${kind}" title="${blurb}${whyTitle}"><span class="pk-ic-wrap">${toolIcon(kind)}${customBadge}</span><b>${nameOf(kind)}</b><small${why ? ' class="why"' : ""}>${why || price}</small></button>`;
+      return `<button type="button" class="pk-item${isTrackRide ? " pk-custom-ride" : ""}${this.tool === kind ? " on" : ""}${why ? " poor" : ""}" data-act="tool" data-tool="${kind}" title="${blurb}${whyTitle}">${cardImage(kind)}${customBadge}<b>${nameOf(kind)}</b><small${why ? ' class="why"' : ""}>${why || price}</small></button>`;
     };
     let tiles: string;
     if (isRecent) {
@@ -3829,7 +3851,7 @@ export class ParkView {
       return { name, left: el?.scrollLeft ?? 0, top: el?.scrollTop ?? 0 };
     });
     const before = this.build.dataset.html;
-    setHtml(this.build, `${subs}<div class="pk-items">${tiles}</div>${info}<div class="pk-tabs">${tabs}</div>`);
+    setHtml(this.build, `<div class="pk-tabs">${tabs}</div><div class="pk-tray">${subs}<div class="pk-items">${tiles}</div>${info}</div>`);
     if (before !== this.build.dataset.html) {
       for (const { name, left, top } of saved) {
         const el = this.build.querySelector<HTMLElement>(`.${name}`);
@@ -3943,7 +3965,7 @@ export class ParkView {
       `<span class="zi-chip" title="Besucher im Park">${PK_STAT_ICON.visitors}<b>${zoo.visitors}</b></span>`,
       `<span class="zi-chip${sat < 40 && zoo.visitors > 0 ? " bad" : ""}" title="Zufriedenheit">${PK_STAT_ICON.happy}<b>${sat} %</b></span>`,
       `<span class="zi-chip pk-perday" title="Einnahmen pro Spieltag (Eintritt + Stände)">${PK_STAT_ICON.day}<b>${euro.format(perDay)} €<small>/Tag</small></b></span>`,
-      `<span class="zi-chip pk-funds" title="Stadtkasse">${PK_STAT_ICON.funds}<b>${euro.format(Math.floor(this.city?.funds ?? 0))} €</b></span>`,
+      `<span class="zi-chip pk-funds" title="Stadtkasse: ${euro.format(Math.floor(this.city?.funds ?? 0))} €">${PK_STAT_ICON.funds}<b>${compactMoney(Math.floor(this.city?.funds ?? 0))} €</b></span>`,
     ].join(""));
   }
 
@@ -4014,7 +4036,7 @@ export class ParkView {
       else if (bad) text = `✗ ${PIECE_WHY[why] ?? "Passt hier nicht."}`;
       else if (why === "funds") text = "Zu wenig Geld für dieses Teil.";
       else if (why === "steel") text = "Zu wenig Stahl — Bergwerk bauen und Erz einschmelzen.";
-      else text = coarse ? "Teil wählen (Links, Gerade, Rechts, Hoch, Runter), grün = passt, dann „Schiene bauen“. Ist Hoch oder Runter aktiv, setzen Links und Rechts eine Kurve mit derselben Neigung (auch als Kettenlift). „Mehr“ zeigt alle Teile." : "Teil wählen, dann „Schiene bauen“ (Geist grün = passt) · Pfeile: Links, Rechts, Gerade · Bild auf/ab oder Umschalt+Pfeil: Hoch/Runter · Nach Hoch/Runter setzen Links/Rechts eine Steigungs- oder Abfahrtskurve · Enter, Klick auf den Geist oder „Schiene bauen“ setzt es · Rück nimmt zurück.";
+      else text = coarse ? "Richtung und Neigung wählen, dann bauen. Grün = passt." : "Pfeile wählen die Richtung, Bild auf/ab die Neigung, Enter baut, Rück nimmt zurück.";
     }
     this.hint.classList.toggle("bad", bad);
     if (editing) {

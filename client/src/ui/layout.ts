@@ -2,9 +2,8 @@
  * HUD layout rules — panels must not overlap.
  *
  * Anchors (exclusive rectangles):
- *   1. TOPBAR  — full top strip
- *   2. DOCK    — top-left controls (Städte / Neuigkeiten / Zu Fuß / Menü)
- *   3. RAIL    — bottom build toolbar (desktop) or bottom sheet (compact)
+ *   1. TOPBAR  — Marken links, Uhr und Menü rechts, dazwischen freie Sicht
+ *   2. DOCK    — unten: Wege, Karten (#rail) und Bauen in einer Reihe
  *
  * Float regions (never enter anchors; keep GAP between siblings):
  *   LEFT STACK  — Auftrag (#quest), then #brief / #toast under it
@@ -45,37 +44,36 @@ export interface HudLayoutHandles {
   toast?: HTMLElement | null;
 }
 
+const published = new Map<string, string>();
+
+/** Every write restyles the whole page, so only real changes are written. */
+function publishVar(name: string, value: string): void {
+  if (published.get(name) === value) return;
+  published.set(name, value);
+  document.documentElement.style.setProperty(name, value);
+}
+
 /** Measure anchors and publish CSS safe-area + left-stack variables. */
 export function syncHudLayout(handles: HudLayoutHandles): void {
-  const { topbar, dock, quest, rail } = handles;
-  const root = document.documentElement.style;
+  const { topbar, dock, quest } = handles;
+  const root = { setProperty: publishVar };
   const gap = HUD_GAP;
   const top = topbar.getBoundingClientRect();
   const dockBox = dock.getBoundingClientRect();
-  const railEl = rail ?? null;
-  const railBox = shown(railEl) ? railEl.getBoundingClientRect() : null;
-
   const safeTop = Math.round(top.bottom) + gap;
-  // Dock can be empty-height in odd states; never let floats sit under it horizontally.
-  const safeLeft = Math.round(Math.max(dockBox.right, top.left + 14)) + gap;
+  const safeLeft = Math.round(top.left);
   const safeRight = 14;
-  const safeBottom = railBox ? Math.max(gap, Math.round(window.innerHeight - railBox.top) + gap) : 24;
-  // 0.209.1: compact HUD moves #dock to the bottom; floats must clear that stack, not only #rail.
-  let bottomUi = safeBottom;
-  if (shown(dock) && dockBox.height > 0 && dockBox.top > window.innerHeight * 0.42) {
-    bottomUi = Math.max(bottomUi, Math.round(window.innerHeight - dockBox.top) + gap);
-  }
+  const safeBottom = shown(dock) && dockBox.height > 0 ? Math.max(gap, Math.round(window.innerHeight - dockBox.top) + gap) : 24;
 
   root.setProperty("--hud-gap", `${gap}px`);
   root.setProperty("--safe-top", `${safeTop}px`);
   root.setProperty("--safe-left", `${safeLeft}px`);
   root.setProperty("--safe-right", `${safeRight}px`);
   root.setProperty("--safe-bottom", `${safeBottom}px`);
-  root.setProperty("--bottom-ui", `${bottomUi}px`);
+  root.setProperty("--bottom-ui", `${safeBottom}px`);
   // Legacy aliases used across style.css
   root.setProperty("--hud-bottom", `${Math.round(top.bottom)}px`);
   root.setProperty("--topbar-left", `${Math.round(top.left)}px`);
-  root.setProperty("--dock-right", `${Math.round(dockBox.right)}px`);
 
   const questVisible = shown(quest);
   const questRect = questVisible ? quest.getBoundingClientRect() : null;
@@ -90,7 +88,7 @@ export function syncHudLayout(handles: HudLayoutHandles): void {
     return;
   }
 
-  // Desktop left stack: quest fixed in the free corner right of the dock.
+  // Desktop left stack: quest card under the coins.
   root.setProperty("--float-left", `${safeLeft}px`);
   root.setProperty("--float-top", `${safeTop}px`);
 
@@ -106,7 +104,15 @@ export function syncHudLayout(handles: HudLayoutHandles): void {
 
 /** Observe anchors/panels and keep safe-area vars fresh. */
 export function mountHudLayout(handles: HudLayoutHandles): () => void {
-  const run = () => syncHudLayout(handles);
+  let queued = 0;
+  // Many observers fire together: measure once, in the next frame
+  const run = () => {
+    if (queued) return;
+    queued = requestAnimationFrame(() => {
+      queued = 0;
+      syncHudLayout(handles);
+    });
+  };
   const observers: ResizeObserver[] = [];
   if (typeof ResizeObserver !== "undefined") {
     const observer = new ResizeObserver(run);
@@ -125,10 +131,11 @@ export function mountHudLayout(handles: HudLayoutHandles): () => void {
   mo.observe(document.body, { attributes: true, attributeFilter: ["data-brief", "data-inspect", "data-roster", "data-chat", "data-demand", "data-life", "data-orders", "data-zoo", "data-menu"] });
   if (handles.toast) mo.observe(handles.toast, { attributes: true, attributeFilter: ["hidden"] });
   if (handles.brief) mo.observe(handles.brief, { attributes: true, attributeFilter: ["hidden", "style"] });
-  run();
+  syncHudLayout(handles);
   // Second pass after fonts/layout settle so quest height is final.
   requestAnimationFrame(run);
   return () => {
+    cancelAnimationFrame(queued);
     for (const observer of observers) observer.disconnect();
     mo.disconnect();
     onCompact();

@@ -6,6 +6,7 @@
  *   static decor (1) · ground atlas (1) · grass (1, instanced, wind shader) · water (1, instanced,
  *   waves) · furniture (1).
  */
+import { uploadUsed } from "./instanceUpload.ts";
 import * as THREE from "three";
 import { HABITAT_TILES, ITEM_GRID, PARK_TILE, itemSize, type Habitat, type HabitatItem, type HabitatType } from "../../../shared/src/index.ts";
 import { buildInteriorDecor, groundTexture, swayMaterial, tuftGeometry, waterSurfaceMaterial, type DecorType, type InteriorDecor } from "./zooDecor.ts";
@@ -223,11 +224,11 @@ export class HabitatDressing {
     ground.setAttribute("uv", new THREE.Float32BufferAttribute(groundUv, 2));
     this.ground.geometry = ground;
     this.grass.count = grass;
-    this.grass.instanceMatrix.needsUpdate = true;
-    if (this.grass.instanceColor) this.grass.instanceColor.needsUpdate = true;
+    uploadUsed(this.grass.instanceMatrix, this.grass.count);
+    if (this.grass.instanceColor) uploadUsed(this.grass.instanceColor, this.grass.count);
     this.water.count = water;
-    this.water.instanceMatrix.needsUpdate = true;
-    if (this.water.instanceColor) this.water.instanceColor.needsUpdate = true;
+    uploadUsed(this.water.instanceMatrix, this.water.count);
+    if (this.water.instanceColor) uploadUsed(this.water.instanceColor, this.water.count);
     this.statics.visible = baked.pos.length > 0;
     this.itemsKey = "";
   }

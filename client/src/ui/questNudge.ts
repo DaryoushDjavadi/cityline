@@ -26,9 +26,14 @@ export function initQuestNudge(playerName: () => string): void {
   // 0.140: the sign lives on <body> (fixed) — inside the top bar it was clipped on the iPhone.
   document.body.append(sign);
   const place = () => {
+    // Already tapped once: nothing to measure, for the rest of the game
+    if (quest.dataset.nudge !== "on") {
+      if (sign.dataset.on !== "off") sign.dataset.on = "off";
+      return;
+    }
     const rect = quest.getBoundingClientRect();
     const hidden =
-      quest.dataset.nudge !== "on" || quest.dataset.collapsed === "on" || rect.width < 40 || quest.offsetParent === null ||
+      quest.dataset.collapsed === "on" || rect.width < 40 || quest.offsetParent === null ||
       document.body.dataset.dive === "on" || document.body.dataset.park === "on" || document.body.dataset.walk === "on" ||
       document.querySelector("#lobby")?.hasAttribute("hidden") === false ||
       document.querySelector("#notes")?.hasAttribute("hidden") === false ||
@@ -40,14 +45,17 @@ export function initQuestNudge(playerName: () => string): void {
       document.querySelector("[role='dialog']:not([hidden])") !== null ||
       // The first-run tip under the banner already explains it; the sign would cover its title.
       (document.querySelector<HTMLElement>("#quest-hint-ok")?.offsetParent ?? null) !== null;
-    sign.dataset.on = hidden ? "off" : "on";
+    const show = hidden ? "off" : "on";
+    if (sign.dataset.on !== show) sign.dataset.on = show;
     if (hidden) return;
     const margin = 8;
     const width = sign.offsetWidth;
     const mid = rect.left + rect.width / 2;
     const left = Math.max(margin, Math.min(window.innerWidth - margin - width, mid - width / 2));
-    sign.style.left = left + "px";
-    sign.style.top = Math.round(rect.bottom + 4) + "px";
+    const at = `${Math.round(left)}px`;
+    const top = `${Math.round(rect.bottom + 4)}px`;
+    if (sign.style.left !== at) sign.style.left = at;
+    if (sign.style.top !== top) sign.style.top = top;
   };
   const sync = () => {
     const on = !seen().includes(who());

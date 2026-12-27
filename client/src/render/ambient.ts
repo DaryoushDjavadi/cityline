@@ -1,6 +1,7 @@
 import * as THREE from "three";
+import { finishInstances } from "./instanceUpload.ts";
 import { compose, type Part } from "./models.ts";
-import { CELL_SIZE, ServiceKind, Zone, cellCoords, cellToWorld, isRoad, type CityState } from "../../../shared/src/index.ts";
+import { CELL_SIZE, ServiceKind, Zone, cellCoords, cellToWorld, isRoad, worldToCell, type CityState } from "../../../shared/src/index.ts";
 
 /**
  * Ambient life that has no simulation meaning: residents chatting in front of
@@ -247,6 +248,15 @@ export function planAmbient(
     }
   }
 
+  /** Balloons and gulls keep clear of the mountains on their round. */
+  const above = (x: number, z: number, radius: number, y: number): number => {
+    let ground = 0;
+    for (let k = 0; k < 24; k += 1) {
+      const spot = worldToCell(city, x + Math.cos((k / 24) * Math.PI * 2) * radius, z + Math.sin((k / 24) * Math.PI * 2) * radius);
+      if (spot) ground = Math.max(ground, heightOf(spot.y * city.width + spot.x));
+    }
+    return Math.max(y, ground + 14);
+  };
   const flocks: Flock[] = [];
   if (budget.flocks > 0) {
     const cx = built > 0 ? sumX / built : 0;
@@ -286,6 +296,8 @@ export function planAmbient(
       });
     }
   }
+
+  for (const route of [...flocks, ...balloons]) route.y = above(route.x, route.z, route.radius, route.y);
 
   // 0.156: Warm meadow & lakeshore fireflies for golden hour, dusk and night
   const fireflies: FireflySpot[] = [];
@@ -660,16 +672,5 @@ export class AmbientLayer {
 }
 
 function finish(mesh: THREE.InstancedMesh, count: number): void {
-  const before = mesh.count;
-  mesh.count = count;
-  if (count === 0 && before === 0) return;
-  const used = Math.max(1, count);
-  mesh.instanceMatrix.clearUpdateRanges();
-  mesh.instanceMatrix.addUpdateRange(0, used * 16);
-  mesh.instanceMatrix.needsUpdate = true;
-  if (mesh.instanceColor) {
-    mesh.instanceColor.clearUpdateRanges();
-    mesh.instanceColor.addUpdateRange(0, used * 3);
-    mesh.instanceColor.needsUpdate = true;
-  }
+  finishInstances(mesh, count);
 }

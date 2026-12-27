@@ -5,6 +5,7 @@
  * gondolas, Victorian scalloped carousel with prancing bob, open steel-lattice observation tower, fairground
  * bumper-car pavilion with individually weaving retro cars, and procedural chase lighting per ride.
  */
+import { uploadUsed } from "./instanceUpload.ts";
 import * as THREE from "three";
 import {
   FLAT_INFO,
@@ -15,7 +16,10 @@ import {
   type FlatKind,
   type FlatRide,
 } from "../../../shared/src/index.ts";
-import { ballPart as ball, box, compose, cylPart as cyl, type Part } from "./models.ts";
+import { ballPart as ball, box, compose as merge, cylPart as cyl, type Part } from "./models.ts";
+import { parkStyle } from "./modelStyle.ts";
+
+const compose = (parts: Part[]): THREE.BufferGeometry => merge(parkStyle(parts));
 
 const PARK_HALF = (PARK_SIZE * PARK_TILE) / 2;
 
@@ -127,9 +131,7 @@ function carouselParts(): { base: Part[]; spin: Part[] } {
     const sx = Math.sin(a) * 1.91;
     const sz = Math.cos(a) * 1.91;
     spin.push(box(sx, 2.64, sz, 0.22, 0.1, 0.05, i % 2 === 0 ? CREAM : GOLD, { ry: a }));
-    if (i % 2 === 0) {
-      spin.push(box(Math.sin(a) * 0.96, 3.34, Math.cos(a) * 0.96, 0.05, 0.05, 1.92, GOLD, { ry: a, rx: 0.43 }));
-    }
+    if (i % 2 === 0) spin.push(ball(Math.sin(a) * 1.9, 3.0, Math.cos(a) * 1.9, 0.075, GOLD));
   }
   const horses = [0xf7f2e8, 0xc8884e, 0x3b3530, 0xe8c492, 0xf5efe6, 0x9c5a34, 0xd8a86a, 0x4b423c];
   const manes = [0xd8c6a2, 0x5c341a, 0x1e1a18, 0xf4ebd6, 0xc4a474, 0x3a2012, 0x7c4a24, 0x221e1c];
@@ -478,6 +480,29 @@ type RideMesh = {
 
 const RIDER_CLOTHES = [0x3d88c8, 0xe24a32, 0xf0b43c, 0x3d8a4a, 0xa85a8a, 0xf2efe8, 0x2a3e5c, 0xe98a5a];
 
+/** Ein ganzes Fahrgeschäft als stehendes Modell (für die Kartenbilder im Baumenü). */
+export function flatShowGroup(kind: FlatKind, material: THREE.Material): THREE.Group {
+  const root = new THREE.Group();
+  const { base, spin } = BUILDERS[kind]();
+  const moving = new THREE.Mesh(compose(spin), material);
+  moving.position.y = kind === "wheel" ? 2.76 : kind === "tower" ? 5.4 : 0;
+  root.add(new THREE.Mesh(compose(base), material), moving);
+  if (kind === "wheel" || kind === "bumper") {
+    const count = kind === "wheel" ? 8 : 5;
+    for (let i = 0; i < count; i += 1) {
+      const a = (i / count) * Math.PI * 2 + 0.3;
+      const part = new THREE.Mesh(kind === "wheel" ? wheelGondolaGeometry(GONDOLA_COLORS[i]!) : bumperCarGeometry(BUMPER_COLORS[i]!), material);
+      if (kind === "wheel") part.position.set(Math.sin(a) * 1.68, 2.76 + Math.cos(a) * 1.68, 0);
+      else {
+        part.position.set(Math.sin(a) * 0.98, 0.42, Math.cos(a) * 0.98);
+        part.rotation.y = a * 1.7;
+      }
+      root.add(part);
+    }
+  }
+  return root;
+}
+
 /** 0.162: seats for riding visitors on each flat ride, in the local space of the animated (spin) group. */
 export type FlatSeat = { x: number; y: number; z: number; ry: number; scale: number };
 export function flatSeats(kind: FlatKind): FlatSeat[] {
@@ -724,8 +749,8 @@ export class FlatLayer {
       lights.setMatrixAt(i, this.lightDummy.matrix);
       lights.setColorAt(i, this.lightColor.setHex(i % 2 === 0 ? 0xfff0b8 : GOLD));
     }
-    lights.instanceMatrix.needsUpdate = true;
-    if (lights.instanceColor) lights.instanceColor.needsUpdate = true;
+    uploadUsed(lights.instanceMatrix, lights.count);
+    if (lights.instanceColor) uploadUsed(lights.instanceColor, lights.count);
     if (lightSpots[0]?.onSpin) spin.add(lights);
     else root.add(lights);
 
@@ -1004,7 +1029,7 @@ export class FlatLayer {
         this.lightColor.setHex(i % 2 === 0 ? 0xfff2c2 : 0xffbe54).multiplyScalar(bright);
         mesh.lights.setColorAt(i, this.lightColor);
       }
-      if (mesh.lights.instanceColor) mesh.lights.instanceColor.needsUpdate = true;
+      if (mesh.lights.instanceColor) uploadUsed(mesh.lights.instanceColor, mesh.lights.count);
 
       if (mesh.riderList.length > 0 && (mesh.kind === "wheel" || mesh.kind === "bumper" || mesh.kind === "carousel")) {
         this.syncRideRiders(mesh);
@@ -1114,10 +1139,10 @@ export class FlatLayer {
     const headCount = !this.externalRider && (mesh.kind === "bumper" || this.riderGeom?.head) ? n : 0;
     mesh.riderHead.count = headCount;
     mesh.riderHead.visible = headCount > 0;
-    mesh.riderBody.instanceMatrix.needsUpdate = true;
-    mesh.riderHead.instanceMatrix.needsUpdate = true;
-    if (mesh.riderBody.instanceColor) mesh.riderBody.instanceColor.needsUpdate = true;
-    if (mesh.riderHead.instanceColor) mesh.riderHead.instanceColor.needsUpdate = true;
+    uploadUsed(mesh.riderBody.instanceMatrix, mesh.riderBody.count);
+    uploadUsed(mesh.riderHead.instanceMatrix, mesh.riderHead.count);
+    if (mesh.riderBody.instanceColor) uploadUsed(mesh.riderBody.instanceColor, mesh.riderBody.count);
+    if (mesh.riderHead.instanceColor) uploadUsed(mesh.riderHead.instanceColor, mesh.riderHead.count);
   }
 
   /** 0.203: Live 3D world eye position & look direction for a riding guest (used by FP & 3P follow camera). */

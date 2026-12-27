@@ -1,7 +1,8 @@
+import { uploadUsed } from "./instanceUpload.ts";
 import * as THREE from "three";
 import { climateAt, houseReport, residentRoutine, type CityState, type ResidentActivityKind } from "../../../shared/src/index.ts";
 import { box, compose, cylPart as cyl, ballPart as ball } from "./models.ts";
-import { staffFigureParts } from "./staffFigure.ts";
+import { plainFigureGeometry } from "./staffFigure.ts";
 import {
   externalPeopleReady,
   externalPersonGeometry,
@@ -95,21 +96,11 @@ function mix(n: number): number {
 }
 
 function buildFallbackResidentGeometry(): THREE.BufferGeometry {
-  return compose(staffFigureParts({ trousers: 0x3a485a, shirt: 0xd8c8a8, hat: null }));
+  return plainFigureGeometry(0xd8c8a8, 0x3a485a);
 }
 
 function buildFallbackBuilderGeometry(): THREE.BufferGeometry {
-  return compose(
-    staffFigureParts({
-      trousers: 0x2b3e54,
-      shirt: 0xf06b22,
-      hat: null,
-      extra: [
-        box(0, 1.00, 0, 0.30, 0.04, 0.19, 0xf4f0d8),
-        box(0, 1.12, 0, 0.30, 0.04, 0.19, 0xf4f0d8),
-      ],
-    }),
-  );
+  return plainFigureGeometry(0xf06b22, 0x2b3e54, { top: "hivis" });
 }
 
 /** 0.199: Crisp safety hard hat (tinted per worker via instanceColor: yellow, foreman white, orange). */
@@ -504,12 +495,12 @@ export class CityBackyardLifeLayer {
       for (let k = 0; k < this.extResidentIdle.length; k += 1) {
         const m = this.extResidentIdle[k]!;
         m.count = idleSlots[k]!;
-        m.instanceMatrix.needsUpdate = true;
+        uploadUsed(m.instanceMatrix, m.count);
       }
       for (let k = 0; k < this.extResidentSit.length; k += 1) {
         const m = this.extResidentSit[k]!;
         m.count = sitSlots[k]!;
-        m.instanceMatrix.needsUpdate = true;
+        uploadUsed(m.instanceMatrix, m.count);
       }
     } else {
       for (let i = 0; i < this.activePeople.length; i += 1) {
@@ -524,8 +515,8 @@ export class CityBackyardLifeLayer {
         this.fallbackPeopleMesh.setColorAt(i, this.color.setHex(p.color));
       }
       this.fallbackPeopleMesh.count = this.activePeople.length;
-      this.fallbackPeopleMesh.instanceMatrix.needsUpdate = true;
-      if (this.fallbackPeopleMesh.instanceColor) this.fallbackPeopleMesh.instanceColor.needsUpdate = true;
+      uploadUsed(this.fallbackPeopleMesh.instanceMatrix, this.fallbackPeopleMesh.count);
+      if (this.fallbackPeopleMesh.instanceColor) uploadUsed(this.fallbackPeopleMesh.instanceColor, this.fallbackPeopleMesh.count);
     }
 
     // 2. Construction workers: real Quaternius characters + hard hats + 4 distinct role animations & tools
@@ -664,24 +655,24 @@ export class CityBackyardLifeLayer {
     if (this.extPeopleReady) {
       for (const [key, mesh] of this.extBuilderMeshes) {
         mesh.count = builderSlots.get(key) ?? 0;
-        mesh.instanceMatrix.needsUpdate = true;
+        uploadUsed(mesh.instanceMatrix, mesh.count);
       }
     } else {
       this.fallbackBuilderMesh.count = fallbackBuilderSlot;
-      this.fallbackBuilderMesh.instanceMatrix.needsUpdate = true;
+      uploadUsed(this.fallbackBuilderMesh.instanceMatrix, this.fallbackBuilderMesh.count);
     }
 
     this.helmetMesh.count = this.builders.length;
-    this.helmetMesh.instanceMatrix.needsUpdate = true;
-    if (this.helmetMesh.instanceColor) this.helmetMesh.instanceColor.needsUpdate = true;
+    uploadUsed(this.helmetMesh.instanceMatrix, this.helmetMesh.count);
+    if (this.helmetMesh.instanceColor) uploadUsed(this.helmetMesh.instanceColor, this.helmetMesh.count);
     this.hammerMesh.count = hammerSlot;
-    this.hammerMesh.instanceMatrix.needsUpdate = true;
+    uploadUsed(this.hammerMesh.instanceMatrix, this.hammerMesh.count);
     this.sawMesh.count = sawSlot;
-    this.sawMesh.instanceMatrix.needsUpdate = true;
+    uploadUsed(this.sawMesh.instanceMatrix, this.sawMesh.count);
     this.clipboardMesh.count = clipboardSlot;
-    this.clipboardMesh.instanceMatrix.needsUpdate = true;
+    uploadUsed(this.clipboardMesh.instanceMatrix, this.clipboardMesh.count);
     this.shovelMesh.count = shovelSlot;
-    this.shovelMesh.instanceMatrix.needsUpdate = true;
+    uploadUsed(this.shovelMesh.instanceMatrix, this.shovelMesh.count);
 
     // 3. Expanding water ripples on active swimming pools
     let rippleIdx = 0;
@@ -697,7 +688,7 @@ export class CityBackyardLifeLayer {
       rippleIdx += 1;
     }
     this.rippleMesh.count = rippleIdx;
-    this.rippleMesh.instanceMatrix.needsUpdate = true;
+    uploadUsed(this.rippleMesh.instanceMatrix, this.rippleMesh.count);
 
     // 4. Grill embers & smoke
     let puffIdx = 0;
@@ -727,11 +718,11 @@ export class CityBackyardLifeLayer {
       }
     }
     this.emberMesh.count = this.grills.length;
-    this.emberMesh.instanceMatrix.needsUpdate = true;
-    if (this.emberMesh.instanceColor) this.emberMesh.instanceColor.needsUpdate = true;
+    uploadUsed(this.emberMesh.instanceMatrix, this.emberMesh.count);
+    if (this.emberMesh.instanceColor) uploadUsed(this.emberMesh.instanceColor, this.emberMesh.count);
     this.smokeMesh.count = puffIdx;
-    this.smokeMesh.instanceMatrix.needsUpdate = true;
-    if (this.smokeMesh.instanceColor) this.smokeMesh.instanceColor.needsUpdate = true;
+    uploadUsed(this.smokeMesh.instanceMatrix, this.smokeMesh.count);
+    if (this.smokeMesh.instanceColor) uploadUsed(this.smokeMesh.instanceColor, this.smokeMesh.count);
   }
 
   pick(camera: THREE.Camera, ndcX: number, ndcY: number, isTouch = false, _aspect = 1): { person: BackyardPerson; distance: number } | null {

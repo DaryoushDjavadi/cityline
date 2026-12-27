@@ -1,3 +1,4 @@
+import { applyCellDiff } from "../../../shared/src/cellDelta.ts";
 import * as THREE from "three";
 import { setNetLost } from "../ui/netBanner.ts";
 import { showArrival, endArrival } from "../ui/arrival.ts";
@@ -42,9 +43,11 @@ import { PitbikeRide } from "../walk/pitbikeRide.ts";
 import { ExcavatorRide } from "../walk/excavatorRide.ts";
 import { emptyWakeSeats, takeWakeSeat, wakeRoleOf, type WakeBoatPose, type WakePosePayload, type WakeRole, type WakeSeats } from "../../../shared/src/wakeCoop.ts";
 import { WakeboardRide, type WakeCrew, type WakeboardTrickKind } from "../walk/wakeboardRide.ts";
-import { SurfRide } from "../walk/surfRide.ts";
+import { CanvasSize } from "../render/canvasSize.ts";
+import { SurfRide, surfStars } from "../walk/surfRide.ts";
 import { SnowboardRide, type SnowboardTrickKind } from "../walk/snowboardRide.ts";
-import { pickCityTerrainRay, sampleLiveTerrainHeight, worldToTileFloat, type TerrainBrushMode, type TerrainMaterialId } from "../../../shared/src/index.ts";
+import {
+  withStillTerrain, pickCityTerrainRay, sampleLiveTerrainHeight, worldToTileFloat, type TerrainBrushMode, type TerrainMaterialId } from "../../../shared/src/index.ts";
 import type { AmbientBalloonInfo } from "../render/ambient.ts";
 import { WalkStartBanner } from "../ui/walkStart.ts";
 import { SeaLayer } from "../render/seaLayer.ts";
@@ -83,6 +86,8 @@ import {
   asUint8Array,
   canRotateCityCell,
   defaultCityBuildingRot,
+  downhillRot,
+  isSkiService,
   pickCityRay,
   type CityPickHit,
   beachVisitors,
@@ -129,12 +134,16 @@ import {
   rememberCityPush,
   wasCoopJoined,
   listAllCityIds,
+  createShowTown,
+  showTown,
   ensureMoneytownSlot,
   listCitySlots,
   validateSkiLiftSpan,
   isSkiLiftStationFree,
   orderSkiLiftStations,
   suggestSkiLiftPartner,
+  skiLiftPeak,
+  LIFT_MODELS,
   adoptLegacyLibrary,
   loadCitySlot,
   loadOrCreateClientId,
@@ -305,6 +314,8 @@ import {
   type SeaOp,
   DAY_TICKS,
   RANKS,
+  hasRelief,
+  townSpot,
   rankFor,
 } from "../../../shared/src/index.ts";
 import { isLevelOpen, loadUnlockedLevel, savePlayerName, unlockAfterWin } from "../ui/levelProgress.ts";
@@ -564,6 +575,7 @@ export class Game {
     onLeave: () => this.leave(),
     onNewSolo: () => { void this.startNewCoop(); },
     onNewCoop: () => { void this.startNewCoop(); },
+    onShowTown: (id) => { void this.startShowTown(id); },
     onContinue: () => {
       const id = this.activeCityId ?? this.currentProfileCities()[0]?.id;
       if (id) void this.openCoopCity(id);
@@ -706,6 +718,7 @@ export class Game {
   private wakeSeats: WakeSeats = emptyWakeSeats();
   private wakeBoat: WakeBoatPose | null = null;
   private wakeHarbor = -1;
+  private canvasSize: CanvasSize | null = null;
   private readonly surfRide = new SurfRide();
   private readonly snowboardRide = new SnowboardRide();
   private tfBrushSize: "small" | "medium" | "large" = "medium";
@@ -834,6 +847,8 @@ export class Game {
   private overlays = loadOverlays();
   /** 0.211: Step 1 of 2-point chairlift placement (valley station cell index). */
   private skiLiftFirstCell: number | null = null;
+  /** Chosen lift (index into LIFT_MODELS); stays for the next one. */
+  private liftModel = 0;
   private strokeComplete = true;
   private erasing = false;
   private hoverCell: { x: number; y: number } | null = null;
@@ -1072,7 +1087,7 @@ export class Game {
       blocked: (x, z) => cityBlocked(this.city, x, z),
       groundY: (x, z) => cityGroundY(this.city, x, z),
       pose: (x, y, z, yaw, pitch) => {
-        this.view.setWalking(true, x, z);
+        this.view.setWalking(true);
         this.camera.setWalkPose(x, y, z, yaw, pitch);
       },
       rescue: (x, z) => cityStart(this.city, x, z),
@@ -1092,7 +1107,7 @@ export class Game {
     this.balloon = new BalloonRide({
       canvas: () => this.canvas,
       pose: (x, y, z, yaw, pitch, fovOverride) => {
-        this.view.setWalking(true, x, z);
+        this.view.setWalking(true);
         this.camera.setWalkPose(x, y, z, yaw, pitch, fovOverride);
       },
       setHiddenBalloon: (index) => this.view.setHiddenBalloon(index),
@@ -1115,7 +1130,7 @@ export class Game {
         if (realm === "park") {
           this.parkView.setPlanePose(x, y, z, yaw, pitch, fovOverride, roll);
         } else {
-          this.view.setWalking(true, x, z);
+          this.view.setWalking(true);
           this.camera.setWalkPose(x, y, z, yaw, pitch, fovOverride, roll);
         }
       },
@@ -1290,6 +1305,7 @@ export class Game {
     this.bindInput();
     this.resize();
     window.addEventListener("resize", () => this.resize());
+    this.canvasSize = new CanvasSize(this.canvas);
     this.hud.setContinueVisible(this.currentProfileCities().length > 0);
     this.hud.setLevelUnlock(loadUnlockedLevel(this.profileId));
     this.setBriefOpen(false);
@@ -2200,7 +2216,12 @@ export class Game {
     };
   }
 
+  /** The map as the server last sent it (changes build on it) and its number. */
+  private serverCells: Uint8Array | null = null;
+  private serverSeq = -1;
+
   private frame(time: number): void {
+    if (this.canvasSize?.take()) this.resize();
     const dt = Math.min(0.05, (time - this.lastFrame) / 1000);
     this.lastFrame = time;
     // 0.137: everything that lives (cars, people, boats, rides, animals) runs on game time; the camera on real time.
@@ -2236,7 +2257,7 @@ export class Game {
       this.surfRide.step(dt);
     }
     if (this.snowboardRide.active) {
-      this.snowboardRide.step(dt);
+      withStillTerrain(this.city, () => this.snowboardRide.step(dt));
     } else if (this.excavatorRide.active) {
       this.excavatorRide.step(dt);
     } else if (this.pitbikeRide.active) {
@@ -2244,6 +2265,14 @@ export class Game {
     } else {
       this.walk.update(dt);
     }
+    // Leute und Autos sollen merken, wer da unterwegs ist
+    this.view.setTraveller(
+      this.pitbikeRide.active ? { ...this.pitbikeRide.place, wide: 0.6, foot: false }
+        : this.excavatorRide.active ? { x: this.excavatorRide.state.x, z: this.excavatorRide.state.z, wide: 1.7, foot: false }
+        : this.walk.active ? { x: this.walk.x, z: this.walk.z, wide: 0.35, foot: true }
+        : null,
+      dt,
+    );
     if (this.walk.active) {
       this.walk.hud.classList.toggle(
         "hush",
@@ -2354,7 +2383,7 @@ export class Game {
     // Walk yaw 0 looks along -Z; pitbike yaw 0 faces +Z
     const bikeYaw = this.walk.active ? (this.walk.yaw + Math.PI) : 0;
     if (this.walk.active) this.walk.exit();
-    this.view.setWalking(true, startX, startZ);
+    this.view.setWalking(true);
     const halfW = (this.city.width * CELL_SIZE) * 0.5 - 3;
     const halfH = (this.city.height * CELL_SIZE) * 0.5 - 3;
     let lastSafeX = startX;
@@ -2400,7 +2429,7 @@ export class Game {
   }
 
   /** 0.206: Launch Wakeboarding on the open water next to the selected Harbor. */
-  startWakeboarding(harborCell: number, wanted: WakeRole = "rider"): void {
+  startWakeboarding(harborCell: number, wanted: WakeRole = "rider", around?: { x: number; z: number }): void {
     this.exitSpecialModes({ closePark: true });
     if (this.panMode) this.setPanMode(false);
     if (this.orbitMode) this.setOrbitMode(false);
@@ -2427,6 +2456,7 @@ export class Game {
         canvas: this.canvas,
         city: this.city,
         harborCell,
+        around,
         riderConfig,
         crew: online ? this.wakeCrewFor(trial, role) : { role, driver: null, rider: null },
         startBoat: partnerThere ? this.wakeBoat : null,
@@ -2516,7 +2546,10 @@ export class Game {
     this.view.surfWaves.sync(this.city);
     const start = near ?? (harborCell >= 0 ? cellToWorld(this.city, harborCell % this.city.width, Math.floor(harborCell / this.city.width)) : null);
     const sim = start ? this.view.surfWaves.nearest(start.x, start.z) : this.view.surfWaves.sim;
-    if (!sim) return;
+    if (!sim) {
+      this.flash("Rund um diese Insel bricht gerade keine Welle.");
+      return;
+    }
     const riderConfig = listProfiles(localStorage).find((p) => p.id === this.profileId)?.avatar;
     this.surfRide.start(
       {
@@ -2528,12 +2561,12 @@ export class Game {
         sims: this.view.surfWaves.sims,
         harborCell,
         riderConfig,
+        startAt: near,
         onExit: (sx, sz) => {
           this.camera.lookAt(sx, sz);
           this.camera.update(0);
         },
       },
-      "3p",
     );
   }
 
@@ -2557,10 +2590,12 @@ export class Game {
           this.socket.emit("snowboard", pose);
         }
       },
-      onDismount: (x, z, yaw) => {
+      onDismount: (x, z, yaw, swam) => {
         // Off the board and on foot, right where the rider stopped
         this.camera.lookAt(x, z);
-        if (this.commitWalkStart(x, z, yaw)) this.hud.setMenuOpen(false);
+        // Walk yaw 0 looks along -Z, the board counts from +Z
+        if (this.commitWalkStart(x, z, yaw + Math.PI)) this.hud.setMenuOpen(false);
+        if (swam) this.flash("Ans Ufer geschwommen. Das Board ist weg, du läufst an der Küste weiter.");
       },
       onStop: () => {
         const s = this.snowboardRide.state;
@@ -2578,7 +2613,7 @@ export class Game {
     if (this.walk.active) this.walk.exit();
     this.view.setTerrainBrush(null);
     if (this.tfBar) this.tfBar.hidden = true;
-    this.view.setWalking(true, startX, startZ);
+    this.view.setWalking(true);
     const halfW = (this.city.width * CELL_SIZE) * 0.5 - 4;
     const halfH = (this.city.height * CELL_SIZE) * 0.5 - 4;
     let lastSafeX = startX;
@@ -3151,10 +3186,7 @@ export class Game {
       this.buildCursorOn = false;
       this.hud.setBuildCursor(null);
     }
-    if (!this.building) {
-      this.stroke = [];
-      this.view.setPreview(this.city, [], []);
-    }
+    if (!this.building) this.clearPreview();
   }
 
   private paintBuildCursor(clientX: number, clientY: number): void {
@@ -3627,7 +3659,7 @@ export class Game {
       if (this.tfDragging) return;
     }
     if (this.building && cell) this.updateStroke(cell);
-    else if (!this.building && cell && this.tool !== "inspect" && !this.panMode && !this.orbitMode) {
+    else if (!this.building && cell && this.tool !== "inspect" && !this.panMode && !this.orbitMode && !this.cityPlacement.hasPending) {
       this.stroke = [cellIndex(this.city, cell.x, cell.y)];
       this.strokeComplete = true;
       this.refreshPreview();
@@ -4151,7 +4183,17 @@ export class Game {
     this.syncLock();
   }
 
+  /** Direction a fresh preview faces: towards the road, on the slope down the piste. */
+  private startRot(idx: number): number {
+    if (!isCityToolRotatable(this.tool)) return 0;
+    const service = SERVICES[this.tool];
+    return service && isSkiService(service) ? downhillRot(this.city, idx) : defaultCityBuildingRot(this.city, idx);
+  }
+
   private refreshPreview(): void {
+    // Moving the mouse onto the card empties the stroke; the building in hand still stands where it was put
+    const pending = this.cityPlacement.anchor;
+    if (this.stroke.length === 0 && pending && isCityConfirmTool(this.tool)) this.stroke = [cellIndex(this.city, pending.x, pending.y)];
     const linked = this.tool === "road" || this.tool === "line" || this.tool === "pipe" || this.tool === "bulldoze" || this.tool === "flatten" || this.tool === "raise" || this.tool === "rail" || this.tool === "railerase" || this.erasing;
     const broken = linked && (!this.strokeComplete || this.strokeHasGap());
     const legal: boolean[] = [];
@@ -4174,15 +4216,15 @@ export class Game {
       const idx = this.stroke[0]!;
       if (this.skiLiftFirstCell === null) {
         const vOk = this.canPlaceSkiStation(idx);
-        this.view.setPreview(this.city, [idx], [vOk], 0, [true]);
+        this.view.setPreview(this.city, [], []);
         this.view.setBuildGhost(this.city, null);
-        this.view.setSkiLiftPreview(this.city, idx, null, vOk);
+        this.view.setSkiLiftPreview(this.city, idx, null, vOk, this.liftModel);
       } else {
         const { valley, summit } = orderSkiLiftStations(this.city, this.skiLiftFirstCell, idx);
         const sOk = this.skiLiftProblem(valley, summit) === null;
-        this.view.setPreview(this.city, [valley, summit], [sOk, sOk], 0, [true, true]);
+        this.view.setPreview(this.city, [], []);
         this.view.setBuildGhost(this.city, null);
-        this.view.setSkiLiftPreview(this.city, valley, summit, sOk);
+        this.view.setSkiLiftPreview(this.city, valley, summit, sOk, this.liftModel);
       }
       return;
     } else {
@@ -4210,7 +4252,7 @@ export class Game {
     if (this.stroke.length === 1 && isCityConfirmTool(this.tool)) {
       const idx = this.stroke[0]!;
       const bInfo = BUILDINGS[this.tool as keyof typeof BUILDINGS];
-      const rot = this.cityPlacement.hasPending ? this.cityPlacement.rot : (isCityToolRotatable(this.tool) ? defaultCityBuildingRot(this.city, idx) : 0);
+      const rot = this.cityPlacement.hasPending ? this.cityPlacement.rot : this.startRot(idx);
       this.view.setBuildGhost(this.city, {
         cell: idx,
         tool: this.tool,
@@ -4524,8 +4566,13 @@ export class Game {
 
   /** 0.198: Place or move the pending single-building preview in the city and show the shared confirm bar. */
   private placeCityPreview(cell: { x: number; y: number }): void {
-    const idx = cellIndex(this.city, cell.x, cell.y);
-    const autoRot = isCityToolRotatable(this.tool) ? defaultCityBuildingRot(this.city, idx) : 0;
+    let idx = cellIndex(this.city, cell.x, cell.y);
+    // The higher station of a lift always goes to the very top of its hill
+    if (this.tool === "ski_lift" && this.skiLiftFirstCell !== null && this.canPlaceSkiStation(idx) && orderSkiLiftStations(this.city, this.skiLiftFirstCell, idx).summit === idx) {
+      idx = skiLiftPeak(this.city, idx, (at) => !this.denied.has(at) && at !== this.skiLiftFirstCell);
+      cell = cellCoords(this.city, idx);
+    }
+    const autoRot = this.startRot(idx);
     this.cityPlacement.tap(cell, autoRot);
     this.anchor = cell;
     this.stroke = [idx];
@@ -4552,7 +4599,8 @@ export class Game {
     if (!this.canPlaceSkiStation(valley) || !this.canPlaceSkiStation(summit)) return "Beide Stationen brauchen ein freies Landfeld (kein Wasser, Strand, Straße oder Haus).";
     const span = validateSkiLiftSpan(this.city, valley, summit);
     if (!span.ok) return span.reason ?? "Hier geht kein Lift.";
-    if (this.city.funds < COST.skiLift) return `Zu wenig Geld (${COST.skiLift.toLocaleString("de-DE")} € nötig).`;
+    const cost = LIFT_MODELS[this.liftModel]!.cost;
+    if (this.city.funds < cost) return `Zu wenig Geld (${cost.toLocaleString("de-DE")} € nötig).`;
     return null;
   }
 
@@ -4589,12 +4637,18 @@ export class Game {
         playSfx("click");
         const partner = suggestSkiLiftPartner(this.city, idx, (cell) => !this.denied.has(cell));
         if (partner !== null) {
+          if (orderSkiLiftStations(this.city, idx, partner).summit === idx) {
+            const top = skiLiftPeak(this.city, idx, (cell) => !this.denied.has(cell));
+            if (validateSkiLiftSpan(this.city, partner, top).ok) this.skiLiftFirstCell = top;
+          }
           const at = cellCoords(this.city, partner);
           this.placeCityPreview(at);
           // Show the whole line, not just the station that was tapped
           const from = cellCoords(this.city, idx);
           const mid = cellToWorld(this.city, (from.x + at.x) / 2, (from.y + at.y) / 2);
-          this.camera.focusNear(mid.x, mid.z, Math.max(200, Math.hypot(at.x - from.x, at.y - from.y) * CELL_SIZE * 1.35));
+          const distance = Math.max(200, Math.hypot(at.x - from.x, at.y - from.y) * CELL_SIZE * 1.35);
+          // The card covers the lower half: aim nearer so the lift stands above it
+          this.camera.focusNear(mid.x + Math.sin(this.camera.azimuth) * distance * 0.26, mid.z + Math.cos(this.camera.azimuth) * distance * 0.26, distance);
           this.flash("Vorschlag steht. Passt er, bau den Lift – oder tippe die zweite Station woandershin.");
           return;
         }
@@ -4615,7 +4669,7 @@ export class Game {
       this.cityPlacement.cancel();
       this.cityConfirmBar?.hide();
       this.view.setSkiLiftPreview(this.city, null, null, true);
-      this.applyLocal({ type: "service", index: valley, kind: ServiceKind.SkiLift, summitCell: summit });
+      this.applyLocal({ type: "service", index: valley, kind: ServiceKind.SkiLift, summitCell: summit, ...(this.liftModel > 0 ? { liftModel: this.liftModel } : {}) });
       this.cancelStroke(false);
       return;
     }
@@ -4645,6 +4699,12 @@ export class Game {
         onConfirm: () => this.commitCityConfirm(),
         onCancel: () => this.cancelCityConfirm(),
         onRotate: () => this.rotateCityPreview(),
+        onChoice: (id) => {
+          this.liftModel = LIFT_MODELS[id] ? id : 0;
+          playSfx("click");
+          this.refreshPreview();
+          this.renderCityConfirmBar();
+        },
         bottomOffset: () => {
           const rail = document.querySelector<HTMLElement>("#rail");
           if (rail && rail.offsetParent) {
@@ -4685,10 +4745,11 @@ export class Game {
         ok,
         size: "2/2",
         name: `Sessellift: ${summit === idx ? "Gipfel" : "Tal"} wählen`,
-        confirmLabel: `Lift bauen · ${COST.skiLift.toLocaleString("de-DE")} €`,
+        confirmLabel: `Lift bauen · ${LIFT_MODELS[this.liftModel]!.cost.toLocaleString("de-DE")} €`,
         line: problem ?? `Passt: ${Math.round(span.gain)} m Höhe, ${Math.round(span.span)} m Fahrt.`,
         tone: ok ? "good" : "bad",
         canRotate: false,
+        choices: LIFT_MODELS.map((m) => ({ id: m.id, name: m.name, note: m.note, picture: `lift_${m.id}`, active: m.id === this.liftModel })),
       });
       return;
     }
@@ -4738,14 +4799,20 @@ export class Game {
     this.hud.hideInspect();
   }
 
+  /** Drop what follows the pointer. A building waiting for its "Bauen" stays where it was put, also after zooming with two fingers. */
+  private clearPreview(): void {
+    this.stroke = [];
+    if (this.cityPlacement.hasPending && isCityConfirmTool(this.tool)) this.refreshPreview();
+    else this.view.setPreview(this.city, [], []);
+  }
+
   private cancelStroke(announce: boolean): void {
     this.building = false;
     this.anchor = null;
     this.painted.clear();
-    this.stroke = [];
     this.erasing = false;
     this.lockSig = "";
-    this.view.setPreview(this.city, [], []);
+    this.clearPreview();
     if (this.tool === "fill") this.updateBuildModeBar();
     if (this.mode === "multi") this.socket?.emit("unlock");
     if (announce) this.flash("Bau abgebrochen.");
@@ -4771,6 +4838,7 @@ export class Game {
         name: this.joinIntent.name,
         level: this.joinIntent.level,
         clientId: this.clientId,
+        patches: true,
       });
     });
     socket.on("connect_error", () => this.flash(isDevServer ? "Server nicht erreichbar. Starte ihn auf Port 8787." : "Server nicht erreichbar. Versuch es gleich noch einmal."));
@@ -4794,6 +4862,7 @@ export class Game {
               name: this.joinIntent.name,
               level: this.joinIntent.level,
               clientId: this.clientId,
+              patches: true,
             });
           }
         }, 350);
@@ -4843,8 +4912,11 @@ export class Game {
     });
     socket.on("state", (payload: StatePayload) => {
       if (this.mode !== "multi") return;
-      const cells = asUint8Array(payload.cells);
-      if (!cells) return;
+      const cells = this.receiveCells(payload);
+      if (!cells) {
+        socket.emit("resync");
+        return;
+      }
       writeCity(this.city, cells, payload.meta);
       this.cityReady = true;
       applyRoomClock(payload.clock);
@@ -5193,6 +5265,23 @@ export class Game {
     });
   }
 
+  /** Map of the server after this message; null when a piece is missing. */
+  private receiveCells(payload: StatePayload): Uint8Array | null {
+    const whole = asUint8Array(payload.cells);
+    if (whole) {
+      this.serverCells = whole.slice();
+      this.serverSeq = payload.seq ?? -1;
+      return this.serverCells;
+    }
+    const bytes = asUint8Array(payload.patch?.bytes);
+    if (!payload.patch || !bytes || !this.serverCells || payload.patch.base !== this.serverSeq || !applyCellDiff(this.serverCells, bytes)) {
+      this.serverCells = null;
+      return null;
+    }
+    this.serverSeq = payload.patch.seq;
+    return this.serverCells;
+  }
+
   private publish(meta: SimMeta = buildMeta(this.city)): void {
     this.noticeArrivals();
     const live = this.liveOverlays();
@@ -5200,7 +5289,7 @@ export class Game {
     document.body.dataset.waterNet = live.water ? "on" : "off";
     this.hud.setOverlays(live);
     this.hud.setStats(meta, (bit) => goalProgress(this.city, bit));
-    this.hud.setBuildUnlock(meta.progress?.rank ?? 0, this.playKind === "level");
+    this.hud.setBuildUnlock(Math.max(meta.progress?.rank ?? 0, rankFor(meta.stats.population)), this.playKind === "level");
     this.lastStats = meta.stats;
     this.syncWildlifeUi();
     this.life.update(this.city, meta);
@@ -5771,20 +5860,48 @@ export class Game {
     if (!this.beginLobbyLoad("new")) return;
     const fresh = createCity(undefined, undefined, this.hud.mapGenOptions());
     if (this.hud.relaxedMode()) fresh.relaxed = true;
+    await this.launchCity(fresh, typed || id, id, "Neue Insel");
+  }
+
+  /** Example city: the player gets an own copy and keeps building it; a second tap opens that copy again. */
+  private async startShowTown(townId: string): Promise<void> {
+    const town = showTown(townId);
+    if (!town) return;
+    const key = `cityline.schau.${this.profileId ?? "gast"}.${town.id}`;
+    const own = localStorage.getItem(key);
+    if (own && loadCitySlot(own, localStorage)) {
+      await this.openCoopCity(own);
+      return;
+    }
+    const id = allocateCityCode(town.name, this.knownCodes());
+    if (!id || !this.beginLobbyLoad("new")) return;
+    // Building takes a moment and blocks: let the loading sign appear first.
+    await new Promise((resolve) => window.setTimeout(resolve, 120));
+    await this.launchCity(createShowTown(town.id), town.name, id, town.name);
+    if (loadCitySlot(id, localStorage)) localStorage.setItem(key, id);
+  }
+
+  private async launchCity(fresh: CityState, name: string, id: string, fact: string): Promise<void> {
     this.adoptCity(packCells(fresh), buildMeta(fresh));
     // 0.141.1: a new city exists locally right away — draw its island now, not after the server join.
     {
       const { width, height } = this.city;
       setVoyageIsland((x, y) => !isWater(this.city, y * width + x), width, height);
       this.cacheIslandOutline(id);
-      setVoyageFacts([{ label: "", value: "Neue Insel" }]);
+      setVoyageFacts([{ label: "", value: fact }]);
     }
     this.city.gen = fresh.gen ? { ...fresh.gen } : undefined;
+    if (fresh.gen && hasRelief(fresh.gen)) {
+      const spot = townSpot(fresh.gen, fresh.width, fresh.height);
+      const world = cellToWorld(fresh, spot.x, spot.y);
+      this.camera.resetOverview();
+      this.camera.target.set(world.x, 0, world.z);
+    }
     this.activeCityId = id;
     this.cityReady = true;
     this.hud.setRoomName(id);
     saveLastRoomName(id);
-    if (!this.persistActiveCity(typed || id)) {
+    if (!this.persistActiveCity(name)) {
       this.activeCityId = null;
       this.endLobbyLoad("Stadt konnte nicht gespeichert werden.");
       return;
@@ -6734,7 +6851,8 @@ export class Game {
     for (const room of mergedRooms) {
       this.lobbyRoomMeta.set(room.code, { population: room.population, funds: room.funds });
     }
-    this.hud.setRooms(mergedRooms);
+    // Auf der Karte „Jetzt online“ steht, wer gerade in der Stadt spielt.
+    this.hud.setRooms(mergedRooms.map((room) => ({ ...room, hosts: online.filter((entry) => entry.code === room.code).map((entry) => entry.name) })));
     this.hud.setLobbyPlayers(this.buildLobbyPlayers(online));
     this.hud.setContinueVisible(local.length > 0);
     this.refreshProfileStats();
@@ -7979,7 +8097,7 @@ export class Game {
     }
   }
 
-  /** 0.190: Compact Parkschild prompt "Hier tauchen?" on right-click / mobile long-press over water. */
+  /** Compact Parkschild menu (surf, wakeboard, dive) on right-click / mobile long-press over water. */
   private openWaterDivePrompt(clientX: number, clientY: number, spot: { x: number; z: number; depth: number }): void {
     this.hideWaterDivePrompt();
     if (!this.waterDivePrompt) {
@@ -7988,108 +8106,46 @@ export class Game {
       el.className = "water-dive-prompt";
       el.hidden = true;
       el.setAttribute("role", "dialog");
-      el.setAttribute("aria-label", "Hier tauchen?");
+      el.setAttribute("aria-label", "Was machst du hier auf dem Wasser?");
       document.body.append(el);
       this.waterDivePrompt = el;
     }
     const el = this.waterDivePrompt;
-    const surfSpot = this.view.surfWaves.nearest(spot.x, spot.z)?.spot ?? null;
-    let nearSurfWave = false;
-    if (surfSpot) {
-      const dx = spot.x - surfSpot.originX;
-      const dz = spot.z - surfSpot.originZ;
-      const along = dx * surfSpot.alongDirX + dz * surfSpot.alongDirZ;
-      const depth = dx * surfSpot.shoreDirX + dz * surfSpot.shoreDirZ;
-      nearSurfWave =
-        (Math.abs(along) <= surfSpot.zoneLength * 0.68 && Math.abs(depth) <= surfSpot.zoneDepth * 0.8) ||
-        Math.hypot(dx, dz) <= 52;
-    }
-    const surfHarborCell = [...this.city.services].findIndex((k) => k === ServiceKind.Harbor);
-    const surfBtnHtml = nearSurfWave
-      ? '<button type="button" class="wdp-btn wdp-surf">Hier surfen</button>'
-      : "";
-    const bindSurfBtn = () => {
-      el.querySelector(".wdp-surf")?.addEventListener("click", (e) => {
-        e.stopPropagation();
-        this.hideWaterDivePrompt();
-        this.startSurfing(surfHarborCell, { x: spot.x, z: spot.z });
-      });
-    };
+    const harborCell = this.city.services.indexOf(ServiceKind.Harbor);
+    this.view.surfWaves.sync(this.city);
+    const wave = this.view.surfWaves.nearest(spot.x, spot.z);
+    const away = wave ? Math.round(Math.hypot(wave.spot.originX - spot.x, wave.spot.originZ - spot.z) / 10) * 10 : 0;
     const zoneLabel = spot.depth >= 12 ? "Tiefsee" : spot.depth >= 6 ? "Mitteltiefe" : "Flachwasser";
-    const depthLabel = `${zoneLabel} (ca. ${Math.max(1, Math.round(spot.depth))} m)`;
-    const boats = this.city.progress?.sea?.boats ?? [];
-    const ownBoats = boats.filter((b) => !this.foreignBoat(b.owner));
-    const readyBoats = ownBoats.filter((b) => this.city.tick >= b.readyAt && !b.diver);
-    let nearest: ResearchBoat | null = null;
-    let bestD = Infinity;
-    for (const b of readyBoats) {
-      const d = Math.hypot(b.x - spot.x, b.z - spot.z);
-      if (d < bestD) {
-        bestD = d;
-        nearest = b;
-      }
+    const ownBoats = (this.city.progress?.sea?.boats ?? []).filter((b) => !this.foreignBoat(b.owner));
+    let boat: ResearchBoat | null = null;
+    for (const b of ownBoats) {
+      if (this.city.tick < b.readyAt || b.diver) continue;
+      if (!boat || Math.hypot(b.x - spot.x, b.z - spot.z) < Math.hypot(boat.x - spot.x, boat.z - spot.z)) boat = b;
     }
-
-    if (nearest && spot.depth >= 2) {
-      el.innerHTML = `
-        <div class="wdp-head"><strong>${nearSurfWave ? "Welle & Meer" : "Hier tauchen?"}</strong><span>${depthLabel}</span></div>
-        <div class="wdp-actions">
-          ${surfBtnHtml}
-          <button type="button" class="wdp-btn wdp-go">Tauchen</button>
-          <button type="button" class="wdp-btn wdp-cancel">Abbrechen</button>
-        </div>`;
-      bindSurfBtn();
-      el.querySelector(".wdp-go")?.addEventListener("click", (e) => {
+    const noDive =
+      spot.depth < 2 ? "Zu flach, mindestens 2 m Tiefe nötig"
+        : ownBoats.length === 0 ? (harborCell >= 0 ? "Erst ein Forschungsboot am Hafen bauen" : "Braucht einen Hafen mit Forschungsboot")
+          : boat ? "" : ownBoats.some((b) => this.city.tick < b.readyAt) ? "Forschungsboot wird noch gebaut" : "Am Boot taucht gerade schon jemand";
+    const row = (act: string, title: string, note: string, off = false): string =>
+      `<button type="button" class="wdp-row" data-act="${act}"${off ? " disabled" : ""}><strong>${title}</strong><span>${note}</span></button>`;
+    el.innerHTML = `
+      <div class="wdp-head"><strong>Was machst du hier?</strong><span>${zoneLabel}, ca. ${Math.max(1, Math.round(spot.depth))} m tief</span></div>
+      <div class="wdp-rows">
+        ${wave ? row("surf", "Hier surfen", `${away < 70 ? "Direkt an der Welle" : `Lospaddeln, Welle in ${away} m`} · ${surfStars(wave.surf.stars)}`) : ""}
+        ${row("wake", "Hier wakeboarden", "Boot zieht dich hier im Kreis")}
+        ${row("dive", "Hier tauchen", noDive || "Forschungsboot fährt hin", !!noDive)}
+        ${row("cancel", "Abbrechen", "")}
+      </div>`;
+    const acts: Record<string, () => void> = {
+      surf: () => this.startSurfing(harborCell, { x: spot.x, z: spot.z }),
+      wake: () => this.startWakeboarding(harborCell, "rider", { x: spot.x, z: spot.z }),
+      dive: () => { if (boat) this.startAutoDiveTo(boat, spot); },
+    };
+    for (const button of el.querySelectorAll<HTMLButtonElement>(".wdp-row")) {
+      button.addEventListener("click", (e) => {
         e.stopPropagation();
         this.hideWaterDivePrompt();
-        this.startAutoDiveTo(nearest!, spot);
-      });
-      el.querySelector(".wdp-cancel")?.addEventListener("click", (e) => {
-        e.stopPropagation();
-        this.hideWaterDivePrompt();
-      });
-    } else if (ownBoats.length === 0) {
-      const harborCell = [...this.city.services].findIndex((k) => k === ServiceKind.Harbor);
-      el.innerHTML = `
-        <div class="wdp-head"><strong>${nearSurfWave ? "Hier surfen?" : "Hier tauchen?"}</strong><span>${nearSurfWave ? "Brechende Küstenwelle – direkt lospaddeln & surfen!" : "Kein Forschungsboot vorhanden – baue zuerst eines am Hafen."}</span></div>
-        <div class="wdp-actions">
-          ${surfBtnHtml}
-          ${harborCell >= 0 ? '<button type="button" class="wdp-btn wdp-go">Zum Hafen</button>' : ""}
-          <button type="button" class="wdp-btn wdp-cancel">Schließen</button>
-        </div>`;
-      bindSurfBtn();
-      if (harborCell >= 0) {
-        el.querySelector(".wdp-go")?.addEventListener("click", (e) => {
-          e.stopPropagation();
-          this.hideWaterDivePrompt();
-          const hx = harborCell % this.city.width;
-          const hy = (harborCell / this.city.width) | 0;
-          const w = cellToWorld(this.city, hx, hy);
-          this.camera.lookAt(w.x, w.z);
-          this.showCell({ x: hx, y: hy });
-        });
-      }
-      el.querySelector(".wdp-cancel")?.addEventListener("click", (e) => {
-        e.stopPropagation();
-        this.hideWaterDivePrompt();
-      });
-    } else {
-      const msg =
-        spot.depth < 2
-          ? "Hier ist es zu flach zum Tauchen (mind. 2 m Tiefe nötig)."
-          : ownBoats.some((b) => this.city.tick < b.readyAt)
-            ? "Dein Forschungsboot wird noch gebaut."
-            : "An deinem Forschungsboot taucht gerade schon jemand.";
-      el.innerHTML = `
-        <div class="wdp-head"><strong>${nearSurfWave ? "Hier surfen?" : "Hier tauchen?"}</strong><span>${nearSurfWave ? "Brechende Küstenwelle – direkt lospaddeln & surfen!" : msg}</span></div>
-        <div class="wdp-actions">
-          ${surfBtnHtml}
-          <button type="button" class="wdp-btn wdp-cancel">Schließen</button>
-        </div>`;
-      bindSurfBtn();
-      el.querySelector(".wdp-cancel")?.addEventListener("click", (e) => {
-        e.stopPropagation();
-        this.hideWaterDivePrompt();
+        acts[button.dataset.act ?? ""]?.();
       });
     }
 

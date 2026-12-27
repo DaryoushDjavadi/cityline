@@ -285,13 +285,12 @@ export function ensureConstruction(city: CityState): ConstructionState {
 }
 
 export function syncConstructionCompanies(city: CityState): ConstructionState | null {
-  const hasAny = city.services.some((k) => k === ServiceKind.Construction);
+  const hasAny = city.services.includes(ServiceKind.Construction);
   const existing = city.progress?.construction;
   if (!hasAny && !existing) return null;
   const state = ensureConstruction(city);
   const present = new Set<number>();
-  for (let i = 0; i < city.services.length; i += 1) {
-    if (city.services[i] !== ServiceKind.Construction) continue;
+  for (let i = city.services.indexOf(ServiceKind.Construction); i >= 0; i = city.services.indexOf(ServiceKind.Construction, i + 1)) {
     present.add(i);
     if (!state.companies.some((c) => c.cell === i)) {
       state.companies.push({ cell: i, workers: 0, completed: 0 });
@@ -580,7 +579,7 @@ export function applyHouseUpgradeCommand(
 
   const id = state.nextJobId++;
   const workerName = WORKER_NAMES[(chosen.cell * 3 + id) % WORKER_NAMES.length]!;
-  const route = findRoadPath(city, chosen.cell, index, 400);
+  const route = findRoadPath(city, chosen.cell, index);
   const hasRoute = !!route && route.length > 0;
   state.jobs.push({
     id,
@@ -661,7 +660,7 @@ export function stepConstruction(city: CityState): void {
       const returnPath =
         job.path && job.path.length > 1
           ? [...job.path].reverse()
-          : findRoadPath(city, job.houseCell, job.companyCell, 400);
+          : findRoadPath(city, job.houseCell, job.companyCell);
       if (returnPath && returnPath.length > 1) {
         job.status = "returning";
         job.path = returnPath;

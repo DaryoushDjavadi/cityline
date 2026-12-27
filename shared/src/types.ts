@@ -108,6 +108,13 @@ export interface MapGen {
   lakes: number;
   forest: number;
   rivers: number;
+  /** 2 = island of the generator with valleys (relief.ts). Missing = made before 0.218, keeps its old ground. */
+  v?: 2;
+  /** Only with v 2, all 0..100: share of mountains, height of the summits, hills in the lowland, how far down snow lies. */
+  mountains?: number;
+  relief?: number;
+  hills?: number;
+  snow?: number;
 }
 
 export type TerrainMaterialId = 0 | 1 | 2 | 3 | 4;
@@ -195,7 +202,7 @@ export type Command =
   | { type: "strip"; cells: number[]; layer: "line" | "pipe" | "rail" }
   | { type: "rail"; cells: number[] }
   | { type: "station"; index: number }
-  | { type: "service"; index: number; kind: ServiceId; rot?: number; summitCell?: number }
+  | { type: "service"; index: number; kind: ServiceId; rot?: number; summitCell?: number; liftModel?: number }
   | { type: "budget"; index: number; value: number }
   | { type: "gift"; index: number }
   | { type: "hire"; workplace: number; home: number; slot: number }
@@ -273,6 +280,12 @@ export const POST_SLOTS = 8;
 export const CELL_STRIDE = 12;
 const LEGACY_STRIDE = 5;
 
+/** True when `length` bytes are exactly one packed map of `count` cells (any known layout). */
+export function knownCellLength(count: number, length: number): boolean {
+  const postTail = count * POST_SLOTS * 2;
+  return [CELL_STRIDE, 11, 10, 9, 8, LEGACY_STRIDE].some((stride) => length === count * stride || length === count * stride + postTail);
+}
+
 function detectCellStride(count: number, length: number): number {
   const postTail = count * POST_SLOTS * 2;
   for (const stride of [CELL_STRIDE, 11, 10, 9, 8, LEGACY_STRIDE]) {
@@ -342,8 +355,9 @@ export function unpackCells(state: CityState, packed: Uint8Array): void {
   const stride = detectCellStride(count, packed.length);
   if (packed.length < count * stride) return;
   if (state.sculpt.length !== count) state.sculpt = new Uint8Array(count);
-  // A fresh array every load: the monorail network cache is keyed on the array identity.
-  state.rail = new Uint8Array(count);
+  // A fresh array when something changed: the monorail network cache is keyed on the array identity.
+  const rail = new Uint8Array(count);
+  let railChanged = state.rail?.length !== count;
   for (let index = 0; index < count; index += 1) {
     const offset = index * stride;
     state.roads[index] = packed[offset];
@@ -357,8 +371,10 @@ export function unpackCells(state: CityState, packed: Uint8Array): void {
     state.skills[index] = stride < 9 ? 0 : packed[offset + 8];
     state.terrain[index] = stride < 10 ? 0 : packed[offset + 9];
     state.sculpt[index] = stride < 11 ? 0 : packed[offset + 10];
-    state.rail[index] = stride < 12 ? 0 : packed[offset + 11];
+    rail[index] = stride < 12 ? 0 : packed[offset + 11];
+    if (!railChanged && rail[index] !== state.rail[index]) railChanged = true;
   }
+  if (railChanged) state.rail = rail;
   mergeUtilityLayers(state);
   const tail = packed.length - count * stride;
   state.posts.fill(0);
@@ -441,6 +457,11 @@ export function writeCity(state: CityState, packed: Uint8Array, meta: SimMeta): 
         forest: Number((meta.gen as MapGen).forest) || 0,
         rivers: Number((meta.gen as MapGen).rivers) || 0,
       };
+      const raw = meta.gen as MapGen;
+      if (raw.v === 2) {
+        const part = (value: unknown) => Math.max(0, Math.min(100, Number(value) || 0));
+        Object.assign(state.gen, { v: 2, mountains: part(raw.mountains), relief: part(raw.relief), hills: part(raw.hills), snow: part(raw.snow) });
+      }
       return;
     }
   }

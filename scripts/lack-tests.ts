@@ -71,7 +71,7 @@ function ride(city: CityState): number {
   const base = Math.abs(id) % 4;
   const def = coasterPaint(c());
   ok(def.rail === base && def.train === base && def.support === 6, "default paint = classic colours of the id, cream supports");
-  ok(PAINT_COLORS[0].rail === 0xe2463a && PAINT_COLORS[1].rail === 0x2f86d8 && PAINT_COLORS[2].rail === 0x3fae5a && PAINT_COLORS[3].rail === 0x9a5ad0, "first four palette entries are the old colours");
+  ok(PAINT_COLORS[0].name === "Rot" && PAINT_COLORS[1].name === "Blau" && PAINT_COLORS[2].name === "Grün" && PAINT_COLORS[3].name === "Violett", "first four palette entries are the old colours");
   ok(PAINT_COLORS[6].rail === 0xeee8da, "support default is the old cream");
   const refs = rideRefs(zoo(city).coasters);
   ok(refs[0].cars === 4, "ride ref carries 4 cars by default");

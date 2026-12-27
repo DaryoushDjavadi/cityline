@@ -6,7 +6,7 @@
  */
 import * as THREE from "three";
 import { ballPart as ball, box, compose, cylPart as cyl, type Part } from "../render/models.ts";
-import { staffFigureParts } from "../render/staffFigure.ts";
+import { skydiverGeometry } from "../render/staffFigure.ts";
 
 export interface ParachuteRigHandle {
   root: THREE.Group;
@@ -174,30 +174,7 @@ export function createParachuteRig(): ParachuteRigHandle {
   const tpCanopyGeo = track(compose(buildCanopyAndLinesParts(1.35, 0, 2.95, 0.62, 0.36, 0.32, 0)));
   tpGroup.add(noCull(new THREE.Mesh(tpCanopyGeo, mat)));
 
-  // Elaborated character model from staffFigureParts (matching visitor/resident proportions!)
-  const diverParts = staffFigureParts({
-    trousers: 0x26394d,
-    shirt: 0x265446,
-    skin: 0xe9cfa6,
-    hair: 0x4a3426,
-    hat: { kind: "helmet", color: 0xe2452b },
-    skipArms: true,
-    extra: [
-      // Parachute backpack & chest harness straps
-      box(0, 1.06, -0.14, 0.28, 0.38, 0.14, 0x1b2c24),
-      box(-0.085, 1.08, 0.095, 0.04, 0.38, 0.025, 0xf2b33d),
-      box(0.085, 1.08, 0.095, 0.04, 0.38, 0.025, 0xf2b33d),
-      box(0, 1.02, 0.098, 0.24, 0.045, 0.028, 0x1b2c24),
-      // Raised arms gripping the overhead steering toggles
-      cyl(-0.24, 1.44, 0.02, 0.042, 0.44, 0x265446, { rz: 0.38 }),
-      cyl(0.24, 1.44, 0.02, 0.042, 0.44, 0x265446, { rz: -0.38 }),
-      ball(-0.33, 1.64, 0.03, 0.044, 0xe9cfa6),
-      ball(0.33, 1.64, 0.03, 0.044, 0xe9cfa6),
-      box(-0.33, 1.66, 0.03, 0.11, 0.032, 0.032, 0xe2452b),
-      box(0.33, 1.66, 0.03, 0.11, 0.032, 0.032, 0xe2452b),
-    ],
-  });
-  const diverMesh = noCull(new THREE.Mesh(track(compose(diverParts)), mat));
+  const diverMesh = noCull(new THREE.Mesh(track(skydiverGeometry()), mat));
   diverMesh.position.set(0, -1.35, 0);
   diverMesh.rotation.y = Math.PI; // face along -Z forward direction
   tpGroup.add(diverMesh);

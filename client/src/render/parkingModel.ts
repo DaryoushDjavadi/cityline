@@ -10,11 +10,11 @@ export const PARKING_BAYS: { x: number; z: number; rot: number }[] = [
 ];
 
 function parkingParts(): Part[] {
-  const asphalt = 0x484d54;
-  const curb = 0xbdb8ac;
-  const paint = 0xf4f0e4;
-  const blue = 0x2a66c4;
-  const pole = 0x3b424a;
+  const asphalt = 0x645d6e;
+  const curb = 0xe4d8c4;
+  const paint = 0xfaf6ee;
+  const blue = 0x2f62a6;
+  const pole = 0x5b4c58;
   const lamp = 0xffe4a0;
   // Strictly separated Y layers so neither ground nor adjacent parking lots ever Z-fight:
   // Curb: bottom 0.05 -> top 0.23; Asphalt: bottom 0.23 -> top 0.28; Paint: bottom 0.295 -> top 0.315.
@@ -53,19 +53,19 @@ function parkingParts(): Part[] {
   );
   // Entrance barrier gate housing & red-white striped arm (clear of right-most bays)
   parts.push(
-    box(3.85, 0.72, 0.85, 0.38, 0.88, 0.38, 0xd84c38),
-    box(3.85, 1.2, 0.85, 0.42, 0.09, 0.42, 0x3b424a),
+    box(3.85, 0.72, 0.85, 0.38, 0.88, 0.38, 0xd9482c),
+    box(3.85, 1.2, 0.85, 0.42, 0.09, 0.42, 0x5b4c58),
     box(3.85, 1.4, 0.24, 0.07, 0.09, 1.38, paint, { rx: 0.34 }),
-    box(3.85, 1.28, 0.5, 0.08, 0.1, 0.38, 0xd84c38, { rx: 0.34 }),
-    box(3.85, 1.52, -0.02, 0.08, 0.1, 0.38, 0xd84c38, { rx: 0.34 }),
+    box(3.85, 1.28, 0.5, 0.08, 0.1, 0.38, 0xd9482c, { rx: 0.34 }),
+    box(3.85, 1.52, -0.02, 0.08, 0.1, 0.38, 0xd9482c, { rx: 0.34 }),
   );
   // Compact Parkschild attendant / pay kiosk on the left median (clear of left-most bays)
   parts.push(
-    box(-3.88, 1.08, 0, 0.9, 1.56, 1.16, 0xf2e6cc),
-    box(-3.88, 0.38, 0, 0.98, 0.2, 1.24, 0x7b756a),
+    box(-3.88, 1.08, 0, 0.9, 1.56, 1.16, 0xf6ebd9),
+    box(-3.88, 0.38, 0, 0.98, 0.2, 1.24, 0xa59a96),
     box(-3.41, 1.24, 0, 0.05, 0.66, 0.76, lamp),
-    box(-3.88, 1.96, 0, 1.18, 0.2, 1.42, 0x265446),
-    box(-3.88, 2.13, 0, 0.88, 0.16, 1.12, 0xdca542),
+    box(-3.88, 1.96, 0, 1.18, 0.2, 1.42, 0x2f9c9c),
+    box(-3.88, 2.13, 0, 0.88, 0.16, 1.12, 0xf5b83a),
   );
   // Slim central double-arm warm parking-lot lantern in the central driving aisle
   parts.push(
@@ -79,7 +79,7 @@ function parkingParts(): Part[] {
   for (const [px, pz] of [[-4.06, 4.06], [4.06, 4.06], [-4.06, -4.06], [4.06, -4.06]] as const) {
     parts.push(
       box(px, 0.4, pz, 0.58, 0.26, 0.58, curb),
-      box(px, 0.62, pz, 0.46, 0.26, 0.46, 0x4f7f44),
+      box(px, 0.62, pz, 0.46, 0.26, 0.46, 0x5c9a42),
     );
   }
   return parts;

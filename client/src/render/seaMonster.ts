@@ -6,6 +6,7 @@
  * crest fins, subtle shimmering head + glowing amber eyes, surrounded by animated
  * white ripple rings and seafoam spray droplets.
  */
+import { uploadUsed } from "./instanceUpload.ts";
 import * as THREE from "three";
 import { CELL_SIZE, shoreDistance, type CityState, type ResearchBoat } from "../../../shared/src/index.ts";
 import { merged, part } from "./diveScene.ts";
@@ -453,8 +454,8 @@ export class SurfaceSeaMonster {
       count += 1;
     }
     this.rippleMesh.count = count;
-    this.rippleMesh.instanceMatrix.needsUpdate = true;
-    if (this.rippleMesh.instanceColor) this.rippleMesh.instanceColor.needsUpdate = true;
+    uploadUsed(this.rippleMesh.instanceMatrix, this.rippleMesh.count);
+    if (this.rippleMesh.instanceColor) uploadUsed(this.rippleMesh.instanceColor, this.rippleMesh.count);
   }
 
   private updateSprays(dt: number): void {
@@ -483,7 +484,7 @@ export class SurfaceSeaMonster {
       count += 1;
     }
     this.sprayMesh.count = count;
-    this.sprayMesh.instanceMatrix.needsUpdate = true;
+    uploadUsed(this.sprayMesh.instanceMatrix, this.sprayMesh.count);
   }
 
   dispose(): void {
