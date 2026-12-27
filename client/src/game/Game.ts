@@ -4795,7 +4795,7 @@ export class Game {
       : "";
     const size = sKind === ServiceKind.Tierpark ? "3×3" : sKind === ServiceKind.Airport ? "3×2" : "1×1";
     const costSuffix = cost > 0 ? " · " + cost.toLocaleString("de-DE") + " €" : "";
-    const woodSuffix = woodNeed > 0 ? " · " + woodNeed + "H" : "";
+    const woodSuffix = woodNeed > 0 ? " · " + woodNeed + " Holz" : "";
 
     this.cityConfirmBar.update({
       ok,

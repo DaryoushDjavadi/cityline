@@ -7,6 +7,19 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.219.1",
+    at: "27. Dez 2026, 13:00 Uhr",
+    title: "Ruhiger und schneller",
+    items: [
+      "Die Ruckler in Städten mit Skigebiet sind weg: Lifte, Fahrgäste und Schneestangen werden nur noch neu gebaut, wenn sich dort wirklich etwas ändert.",
+      "Fertige Städte öffnen schneller, und das Städte-Menü bremst nicht mehr.",
+      "Erlebnispark: schneller drin, mit einem Schild, solange die Tore aufgeschlossen werden.",
+      "Snowboard, Surfen, Wakeboard und Pitbike starten mit deutlich weniger Verzögerung.",
+      "Auftrag und Erfolg erscheinen nacheinander statt übereinander.",
+      "Am Handy verdeckt die Anzeige beim Bauen nicht mehr den Knopf „Rückgängig“, und auf dem Bauknopf steht „Holz“ statt „H“.",
+    ],
+  },
+  {
     version: "0.219.0",
     at: "27. Dez 2026, 07:50 Uhr",
     title: "Modellwelt",

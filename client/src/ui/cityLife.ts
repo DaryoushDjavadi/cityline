@@ -283,6 +283,12 @@ export class CityLife {
 
   private nextToast(cue?: Cue): void {
     window.clearTimeout(this.toastTimer);
+    // One card at a time: a finished quest shows in the same place first.
+    if (document.body.dataset.cheer && this.toastQueue.length > 0) {
+      this.toastEl.hidden = true;
+      this.toastTimer = window.setTimeout(() => this.nextToast(cue), 300);
+      return;
+    }
     const toast = this.toastQueue.shift();
     if (!toast) {
       this.toastEl.hidden = true;
