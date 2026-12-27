@@ -726,9 +726,8 @@ function recomputeAround(city: CityState, layer: Uint8Array, indices: readonly n
 function releaseWork(city: CityState, index: number): void {
   for (let slot = 0; slot < POST_SLOTS; slot += 1) city.posts[index * POST_SLOTS + slot] = 0;
   const mark = index + 1;
-  for (let entry = 0; entry < city.posts.length; entry += 1) {
-    if (city.posts[entry] === mark) city.posts[entry] = 0;
-  }
+  // Native search: this runs for every bulldozed or painted cell and looks through all homes.
+  for (let entry = city.posts.indexOf(mark); entry >= 0; entry = city.posts.indexOf(mark, entry + 1)) city.posts[entry] = 0;
 }
 
 /** Land road cost, or bridge cost when the cell is water. */

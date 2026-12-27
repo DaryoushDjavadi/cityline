@@ -5,6 +5,7 @@
  * a job posting takes a few city days until a resident applies.
  * Ranger can be trained and held in reserve; park duty is not in this version.
  */
+import { cellsWith } from "./cells.ts";
 import { DAY_TICKS } from "./climate.ts";
 type AdultRef = { home: number; slot: number; name: string };
 type PeopleApi = {
@@ -91,8 +92,8 @@ export function isTourism(city: CityState, index: number): boolean {
 
 export function tourismCenters(city: CityState): number[] {
   const out: number[] = [];
-  for (let i = 0; i < city.services.length; i += 1) {
-    if (city.services[i] === ServiceKind.Tourism) out.push(i);
+  for (const i of cellsWith(city.services, ServiceKind.Tourism)) {
+    out.push(i);
   }
   return out;
 }

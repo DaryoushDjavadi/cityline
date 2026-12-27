@@ -758,7 +758,40 @@ export interface AvatarRigOptions {
 
 /** Baut die Figur. `articulated` ergänzt Hüfte und Wirbelsäule (Fahrer, Sitzende); Knie, Ellbogen und Hände hat jede. */
 export function buildAvatarRig(config: AvatarConfig, options?: AvatarRigOptions): THREE.Group {
-  return withGrain(options?.detail ?? 0.85, () => sculptAvatar(config, options));
+  const key = JSON.stringify([config, options ?? null]);
+  let model = sculpted.get(key);
+  if (model) sculpted.delete(key);
+  else model = withGrain(options?.detail ?? 0.85, () => sculptAvatar(config, options));
+  sculpted.set(key, model);
+  if (sculpted.size > SCULPTED_KEPT) sculpted.delete(sculpted.keys().next().value!);
+  return copyRig(model);
+}
+
+/**
+ * Modelling a figure takes tens of milliseconds and happens on every ride, dive and walk, mostly for the same few looks.
+ * The finished shapes are kept; every caller gets joints of its own around them.
+ */
+const sculpted = new Map<string, THREE.Group>();
+const SCULPTED_KEPT = 40;
+
+function copyRig(model: THREE.Group): THREE.Group {
+  const twins = new Map<unknown, THREE.Object3D>();
+  const copy = (from: THREE.Object3D): THREE.Object3D => {
+    const to = (from as THREE.Mesh).isMesh ? new THREE.Mesh((from as THREE.Mesh).geometry, (from as THREE.Mesh).material) : new THREE.Group();
+    to.position.copy(from.position);
+    to.quaternion.copy(from.quaternion);
+    to.scale.copy(from.scale);
+    to.renderOrder = from.renderOrder;
+    to.castShadow = from.castShadow;
+    to.receiveShadow = from.receiveShadow;
+    twins.set(from, to);
+    for (const child of from.children) to.add(copy(child));
+    return to;
+  };
+  const rig = copy(model) as THREE.Group;
+  // The joints (left knee, head, both eyes …) are named in userData
+  for (const [name, value] of Object.entries(model.userData)) rig.userData[name] = Array.isArray(value) ? value.map((entry) => twins.get(entry) ?? entry) : twins.get(value) ?? value;
+  return rig;
 }
 
 function sculptAvatar(config: AvatarConfig, options?: AvatarRigOptions): THREE.Group {

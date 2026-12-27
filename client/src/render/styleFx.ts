@@ -523,6 +523,19 @@ export class StyleFx {
   }
 
   /** Render the scene in the active style. Returns false for "Standard" (caller renders as usual). */
+  /** Hand all shaders of a scene to the driver at once, for the same target the scene is drawn into. */
+  compile(scene: THREE.Scene, camera: THREE.Camera): void {
+    const renderer = this.renderer;
+    const previous = renderer.getRenderTarget();
+    if (this.profile().pass !== "none") {
+      const size = renderer.getDrawingBufferSize(this.bufferSize);
+      this.ensure(size.x, size.y);
+      renderer.setRenderTarget(this.target);
+    }
+    renderer.compile(scene, camera);
+    renderer.setRenderTarget(previous);
+  }
+
   render(scene: THREE.Scene, camera: THREE.Camera, frame: StyleFrame = {}): boolean {
     const profile = this.profile();
     if (profile.pass === "none") return false;

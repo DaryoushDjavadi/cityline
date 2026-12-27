@@ -1,3 +1,4 @@
+import { homeCells } from "./cells.ts";
 import { moodBonus } from "./progress.ts";
 import { climateAt, isCommuting, isNightShift, isOnDuty, lifeActivity } from "./climate.ts";
 import { houseUpgradeMoodBonus, houseUpgradesAt, type HouseUpgradeId } from "./construction.ts";
@@ -238,8 +239,7 @@ export function streetCars(city: CityState, limit = 72): StreetCar[] {
   const rainy = climate.weather === "rain";
   const cap = Math.max(8, Math.round(limit * (0.22 + activity * 0.95) * (rainy ? 0.85 : 1)));
   const cars: StreetCar[] = [];
-  for (let index = 0; index < city.levels.length; index += 1) {
-    if (city.zones[index] !== Zone.Residential || city.levels[index] <= 0) continue;
+  for (const index of homeCells(city)) {
     for (const family of families(city, index)) {
       const adults = family.members.filter((member) => !member.child && member.slot >= 0);
       family.cars.forEach((car, carIndex) => {
@@ -398,8 +398,7 @@ export function streetPedestrians(city: CityState, limit = 56): StreetPedestrian
   // Collect cheaply, look at mood and details only for those who really appear
   interface Party { roll: number; make: (() => StreetPedestrian)[] }
   const parties: Party[] = [];
-  for (let home = 0; home < city.levels.length; home += 1) {
-    if (city.zones[home] !== Zone.Residential || city.levels[home] <= 0) continue;
+  for (const home of homeCells(city)) {
     families(city, home).forEach((family, familyIndex) => {
       let lead: { party: Party; id: string; purpose: PedPurpose } | null = null;
       const familyKey = home * 61 + familyIndex * 7;
@@ -558,8 +557,7 @@ export function listAdults(city: CityState, home: number): Adult[] {
 
 export function unemployedAdults(city: CityState): Adult[] {
   const adults: Adult[] = [];
-  for (let home = 0; home < city.levels.length; home += 1) {
-    if (city.zones[home] !== Zone.Residential || city.levels[home] <= 0) continue;
+  for (const home of homeCells(city)) {
     for (const adult of listAdults(city, home)) {
       if (adult.workplace === null) adults.push(adult);
     }
@@ -569,8 +567,12 @@ export function unemployedAdults(city: CityState): Adult[] {
 
 export function employeesAt(city: CityState, workplace: number): Adult[] {
   const staff: Adult[] = [];
-  for (let home = 0; home < city.levels.length; home += 1) {
-    if (city.zones[home] !== Zone.Residential || city.levels[home] <= 0) continue;
+  // Look the workplace up in the posts first; building every household of the city just to drop it again was slow.
+  let last = -1;
+  for (let entry = city.posts.indexOf(workplace + 1); entry >= 0; entry = city.posts.indexOf(workplace + 1, entry + 1)) {
+    const home = Math.floor(entry / POST_SLOTS);
+    if (home === last || city.zones[home] !== Zone.Residential || city.levels[home] <= 0) continue;
+    last = home;
     for (const adult of listAdults(city, home)) {
       if (adult.workplace === workplace) staff.push(adult);
     }
@@ -659,8 +661,7 @@ export function beachVisitors(city: CityState, limit = 36): BeachVisitor[] {
   if (sand.length === 0) return [];
   const beachRoll = (home: number, member: Resident): number => outingRoll(home * 83 + (member.slot + 3) * 5 + member.name.length, city.tick, 260);
   const visitors: BeachVisitor[] = [];
-  for (let home = 0; home < city.levels.length; home += 1) {
-    if (city.zones[home] !== Zone.Residential || city.levels[home] <= 0) continue;
+  for (const home of homeCells(city)) {
     const cell = nearestBeach(city, home, sand);
     if (cell === null) continue;
     for (const family of families(city, home)) {
@@ -783,8 +784,7 @@ export function helpBadges(city: CityState): { homes: number[]; workplaces: numb
     if (workplace >= 0) filled[workplace] += 1;
   }
   let seeking = false;
-  for (let index = 0; index < city.levels.length; index += 1) {
-    if (city.zones[index] !== Zone.Residential || city.levels[index] <= 0) continue;
+  for (const index of homeCells(city)) {
     if (listAdults(city, index).some((adult) => adult.workplace === null)) {
       seeking = true;
       break;

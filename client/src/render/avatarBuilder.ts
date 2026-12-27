@@ -51,6 +51,7 @@ function ensurePortraitRig(): boolean {
     canvas.width = PORTRAIT_SIZE;
     canvas.height = PORTRAIT_SIZE;
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
+    renderer.debug.checkShaderErrors = import.meta.env.DEV; // Reading the logs waits for the graphics driver
     renderer.setPixelRatio(1);
     renderer.setSize(PORTRAIT_SIZE, PORTRAIT_SIZE, false);
     renderer.setClearColor(0x000000, 0);
@@ -185,6 +186,7 @@ export class AvatarPreviewStage {
     let renderer: THREE.WebGLRenderer | null = null;
     try {
       renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+      renderer.debug.checkShaderErrors = import.meta.env.DEV; // Reading the logs waits for the graphics driver
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.NeutralToneMapping;

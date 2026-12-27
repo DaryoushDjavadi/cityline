@@ -464,6 +464,7 @@ export class ParkView {
       <canvas id="park-canvas"></canvas>
       <div id="pk-dim" hidden></div>
       <div id="park-fx"></div>
+      <div class="pk-loading" role="status" hidden><b>Erlebnispark</b><span>Die Tore werden aufgeschlossen …</span></div>
       <header class="pk-top">
         <div class="pk-top-row">
           <button type="button" class="zi-back pk-back" data-act="back" aria-label="Zur Stadt" title="Zur Stadt"><span aria-hidden="true">←</span><b>Stadt</b></button>
@@ -1112,8 +1113,30 @@ export class ParkView {
 
   // ------------------------------------------------------------ park level
 
+  private showLoading(on: boolean): void {
+    const sign = this.overlay.querySelector<HTMLElement>(".pk-loading")!;
+    if (sign.hidden === on) sign.hidden = !on;
+  }
+
+  /** Paint the loading sign first: building the park keeps the page busy for a moment. */
+  private openSoon(): void {
+    if (this.scene || !this.city) return;
+    this.hideGate();
+    this.showLoading(true);
+    this.overlay.hidden = false;
+    let started = false;
+    const start = (): void => {
+      if (started) return;
+      started = true;
+      this.open();
+    };
+    requestAnimationFrame(() => window.setTimeout(start, 0));
+    window.setTimeout(start, 200);
+  }
+
   open(): void {
     if (this.scene || !this.city) return;
+    this.showLoading(true);
     this.hideGate();
     this.overlay.hidden = false;
     document.body.dataset.park = "on";
@@ -1406,6 +1429,7 @@ export class ParkView {
     }
     if (this.canvasSize?.take()) this.resize();
     const events = scene.frame(dt, this.want(zoo?.visitors ?? 0), simDt);
+    if (scene.drawn) this.showLoading(false);
     for (const event of events) this.onCrowd(event);
     // 0.137: coaster sounds (chain lift, rolling, wind, brakes, very quiet cheer); silent while paused.
     const ride = scene.rideSound();
@@ -2686,7 +2710,7 @@ export class ParkView {
     const target = (event.target as HTMLElement).closest<HTMLElement>("[data-act]");
     if (!target) return;
     const act = target.dataset.act;
-    if (act === "enter") this.open();
+    if (act === "enter") this.openSoon();
     else if (act === "close-gate") this.hideGate();
     else if (act === "back") this.close();
     else if (act === "topmenu") this.toggleTopMenu();

@@ -430,6 +430,7 @@ export class ParkScene {
   constructor(readonly canvas: HTMLCanvasElement, low: boolean) {
     this.low = low;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
+    this.renderer.debug.checkShaderErrors = import.meta.env.DEV; // Reading the logs waits for the graphics driver
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, low ? 1.25 : 2));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.NeutralToneMapping;
@@ -2121,6 +2122,7 @@ export class ParkScene {
     const night = nightAmount(climate.hour);
     const rainy = climate.weather === "rain";
     const haze = rainy ? 0.62 : 0.45 * (1 - night * 0.35);
+    if (!this.shadersReady()) return events;
     // Schattenkarte des ganzen Parks höchstens 30-mal je Sekunde neu zeichnen.
     const now = performance.now();
     if (now - this.shadowsAt > 31) {
@@ -2129,6 +2131,28 @@ export class ParkScene {
     }
     if (!this.fx.render(this.scene, this.camera, { focus, sun: this.sun, hazeRange: [0.9, 3.2], hazeAmount: haze })) this.renderer.render(this.scene, this.camera);
     return events;
+  }
+
+  /** Until then the loading sign stays up. */
+  drawn = false;
+  private compiling = 0;
+
+  /**
+   * The first picture needs some thirty shaders. Asked for one after the other they block the page for up to a second;
+   * handed over together the driver builds them side by side while the page keeps moving.
+   */
+  private shadersReady(): boolean {
+    if (this.drawn) return true;
+    const now = performance.now();
+    if (this.compiling === 0) {
+      this.compiling = now;
+      this.fx.compile(this.scene, this.camera);
+      return false;
+    }
+    const programs = (this.renderer.info.programs ?? []) as unknown as { isReady?: () => boolean }[];
+    if (now - this.compiling < 4000 && !programs.every((program) => program.isReady?.() ?? true)) return false;
+    this.drawn = true;
+    return true;
   }
 
   private readonly walkerUsed = new Map<string, number>();

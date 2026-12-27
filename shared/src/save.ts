@@ -20,16 +20,25 @@ export interface CitySave {
   thumb?: string;
 }
 
+/** Newer browsers convert natively; a city has hundreds of thousands of bytes. */
+type NativeBase64 = { toBase64?: () => string };
+type NativeFromBase64 = { fromBase64?: (text: string) => Uint8Array };
+
 export function bytesToBase64(bytes: Uint8Array): string {
+  const native = bytes as Uint8Array & NativeBase64;
+  if (typeof native.toBase64 === "function") return native.toBase64();
   let binary = "";
   const size = 0x8000;
   for (let index = 0; index < bytes.length; index += size) {
-    binary += String.fromCharCode(...bytes.subarray(index, index + size));
+    // apply reads the array directly; spreading it steps through an iterator and is many times slower
+    binary += String.fromCharCode.apply(null, bytes.subarray(index, index + size) as unknown as number[]);
   }
   return btoa(binary);
 }
 
 export function base64ToBytes(value: string): Uint8Array {
+  const native = Uint8Array as unknown as NativeFromBase64;
+  if (typeof native.fromBase64 === "function") return native.fromBase64(value);
   const binary = atob(value);
   const bytes = new Uint8Array(binary.length);
   for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);

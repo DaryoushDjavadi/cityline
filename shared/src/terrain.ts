@@ -502,35 +502,51 @@ export function isBeach(city: CityState, index: number): boolean {
   return index >= 0 && index < city.terrain.length && city.terrain[index] === TERRAIN_BEACH;
 }
 
-/** Water connected to the map edge (sea), not inland lakes. */
+type OceanMemo = { land: Uint8Array; ocean: Uint8Array };
+const oceanMemo = new WeakMap<object, OceanMemo>();
+
+/**
+ * Water connected to the map edge (sea), not inland lakes.
+ * Remembered per terrain and only searched again once a cell has really changed: callers ask for single cells.
+ * The result is shared, so never write into it.
+ */
 export function oceanMask(city: CityState): Uint8Array {
-  const ocean = new Uint8Array(city.width * city.height);
-  const queue: number[] = [];
-  const enqueue = (x: number, y: number) => {
-    if (!inBounds(city, x, y)) return;
-    const index = cellIndex(city, x, y);
-    if (ocean[index] || city.terrain[index] !== TERRAIN_WATER) return;
+  const { terrain, width, height } = city;
+  const known = oceanMemo.get(terrain);
+  if (known && known.ocean.length === width * height && sameCells(known.land, terrain)) return known.ocean;
+  const ocean = new Uint8Array(width * height);
+  const queue = new Int32Array(width * height);
+  let tail = 0;
+  const enqueue = (index: number): void => {
+    if (ocean[index] || terrain[index] !== TERRAIN_WATER) return;
     ocean[index] = 1;
-    queue.push(index);
+    queue[tail++] = index;
   };
-  for (let x = 0; x < city.width; x += 1) {
-    enqueue(x, 0);
-    enqueue(x, city.height - 1);
+  const last = width * (height - 1);
+  for (let x = 0; x < width; x += 1) {
+    enqueue(x);
+    enqueue(last + x);
   }
-  for (let y = 0; y < city.height; y += 1) {
-    enqueue(0, y);
-    enqueue(city.width - 1, y);
+  for (let y = 0; y < height; y += 1) {
+    enqueue(y * width);
+    enqueue(y * width + width - 1);
   }
-  for (let head = 0; head < queue.length; head += 1) {
+  for (let head = 0; head < tail; head += 1) {
     const index = queue[head]!;
-    const x = index % city.width;
-    const y = (index / city.width) | 0;
-    enqueue(x - 1, y);
-    enqueue(x + 1, y);
-    enqueue(x, y - 1);
-    enqueue(x, y + 1);
+    const x = index % width;
+    if (x > 0) enqueue(index - 1);
+    if (x < width - 1) enqueue(index + 1);
+    if (index >= width) enqueue(index - width);
+    if (index < last) enqueue(index + width);
   }
+  oceanMemo.set(terrain, { land: Uint8Array.from(terrain), ocean });
   return ocean;
+}
+
+function sameCells(a: ArrayLike<number>, b: ArrayLike<number>): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) if (a[i] !== b[i]) return false;
+  return true;
 }
 
 /** Unit step from a land cell toward adjacent water (grid axes). */

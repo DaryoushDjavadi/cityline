@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { movePoints, turnNormals } from "./fastGeometry.ts";
 import { blobPositions, facetShade, tierPositions } from "./facets.ts";
 import { farmModelKey, lumberModelKey, mineModelKey, ServiceKind, Zone } from "../../../shared/src/index.ts";
 import { styleParts } from "./modelStyle.ts";
@@ -42,7 +43,8 @@ export const box = (x: number, y: number, z: number, sx: number, sy: number, sz:
   ...rot,
 });
 
-function partGeometry(part: Part, detail = 1): THREE.BufferGeometry {
+/** Bare shape of a part around its own origin, without position, turn and colour. */
+function partShape(part: Part, detail: number): THREE.BufferGeometry {
   let geometry: THREE.BufferGeometry;
   const seg = (n: number) => Math.round(n * detail);
   if (part.shape === "cyl") geometry = new THREE.CylinderGeometry(part.sx, part.sz, part.sy, seg(Math.max(part.sx, part.sz) < 0.15 ? 6 : 12));
@@ -84,62 +86,90 @@ function partGeometry(part: Part, detail = 1): THREE.BufferGeometry {
     geometry.computeVertexNormals();
   } else if (part.shape === "plate") geometry = new THREE.PlaneGeometry(part.sx, part.sy);
   else geometry = new THREE.BoxGeometry(part.sx, part.sy, part.sz);
-  if (part.rx || part.ry || part.rz) {
-    geometry.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(part.rx ?? 0, part.ry ?? 0, part.rz ?? 0)));
-  }
-  geometry.translate(part.x, part.y, part.z);
-  const count = geometry.getAttribute("position").count;
-  const colors = new Float32Array(count * 3);
-  const color = new THREE.Color(part.color);
-  const faceted = part.shape === "blob" || part.shape === "tier";
-  const shaded = new THREE.Color();
-  for (let index = 0; index < count; index += 1) {
-    if (faceted) shaded.copy(color).multiplyScalar(facetShade(Math.floor(index / 3), Math.round(part.x * 31 + part.y * 17))).toArray(colors, index * 3);
-    else color.toArray(colors, index * 3);
-  }
-  geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
   return geometry;
 }
 
+interface Solid {
+  position: Float32Array;
+  normal: Float32Array;
+  index: ArrayLike<number> | null;
+}
+
+/** Shapes by size: the 14 poses of an animal and the many windows of a house share almost all of theirs. */
+const shapes = new Map<string, Solid>();
+const SHAPES_KEPT = 3000;
+
+function shapeOf(part: Part, detail: number): Solid {
+  // Blobs and tiers are crumpled by their place, so no two are alike.
+  const key = part.shape === "blob" || part.shape === "tier" ? "" : `${part.shape}:${part.sx}:${part.sy}:${part.sz}:${detail}`;
+  const known = key && shapes.get(key);
+  if (known) return known;
+  const geometry = partShape(part, detail);
+  const shape: Solid = {
+    position: geometry.getAttribute("position").array as Float32Array,
+    normal: geometry.getAttribute("normal").array as Float32Array,
+    index: (geometry.getIndex()?.array as Uint16Array | undefined) ?? null,
+  };
+  if (key) {
+    if (shapes.size >= SHAPES_KEPT) shapes.clear();
+    shapes.set(key, shape);
+  }
+  return shape;
+}
+
+const partTurn = new THREE.Matrix4();
+const partAngles = new THREE.Euler();
+
 /** Merge parts into one vertex-colored geometry; `detail` > 1 tessellates round parts finer (close-ups). */
 export function compose(parts: Part[], detail = 1): THREE.BufferGeometry {
-  const pieces = parts.map((part) => partGeometry(part, detail));
+  const pieces = parts.map((part) => shapeOf(part, detail));
   let vertices = 0;
   let indices = 0;
   for (const piece of pieces) {
-    vertices += piece.getAttribute("position").count;
-    const index = piece.getIndex();
-    indices += index ? index.count : piece.getAttribute("position").count;
+    const count = piece.position.length / 3;
+    vertices += count;
+    indices += piece.index ? piece.index.length : count;
   }
   const position = new Float32Array(vertices * 3);
   const normal = new Float32Array(vertices * 3);
   const color = new Float32Array(vertices * 3);
   const aWindow = new Float32Array(vertices);
   const index = new Uint32Array(indices);
+  const tint = new THREE.Color();
+  const shaded = new THREE.Color();
   let vertex = 0;
   let cursor = 0;
   for (let pi = 0; pi < pieces.length; pi += 1) {
     const piece = pieces[pi]!;
     const part = parts[pi]!;
-    const winVal = part.paint === true ? 2 : part.window === true || part.color === WIN ? 1 : 0;
-    const positions = piece.getAttribute("position");
-    const normals = piece.getAttribute("normal");
-    const colors = piece.getAttribute("color");
-    const base = vertex;
-    position.set(positions.array, vertex * 3);
-    normal.set(normals.array, vertex * 3);
-    color.set(colors.array, vertex * 3);
-    for (let slot = 0; slot < positions.count; slot += 1) {
-      aWindow[vertex + slot] = winVal;
-    }
-    vertex += positions.count;
-    const pieceIndex = piece.getIndex();
-    if (pieceIndex) {
-      for (let slot = 0; slot < pieceIndex.count; slot += 1) index[cursor++] = pieceIndex.getX(slot) + base;
+    const at = vertex * 3;
+    const count = piece.position.length / 3;
+    if (part.rx || part.ry || part.rz) {
+      partTurn.makeRotationFromEuler(partAngles.set(part.rx ?? 0, part.ry ?? 0, part.rz ?? 0));
+      movePoints(piece.position, partTurn, position, at);
+      turnNormals(piece.normal, partTurn, normal, at);
     } else {
-      for (let slot = 0; slot < positions.count; slot += 1) index[cursor++] = base + slot;
+      position.set(piece.position, at);
+      normal.set(piece.normal, at);
     }
-    piece.dispose();
+    tint.set(part.color);
+    const faceted = part.shape === "blob" || part.shape === "tier";
+    for (let slot = 0; slot < count; slot += 1) {
+      const o = at + slot * 3;
+      position[o] += part.x;
+      position[o + 1] += part.y;
+      position[o + 2] += part.z;
+      if (faceted) shaded.copy(tint).multiplyScalar(facetShade(Math.floor(slot / 3), Math.round(part.x * 31 + part.y * 17))).toArray(color, o);
+      else {
+        color[o] = tint.r;
+        color[o + 1] = tint.g;
+        color[o + 2] = tint.b;
+      }
+    }
+    aWindow.fill(part.paint === true ? 2 : part.window === true || part.color === WIN ? 1 : 0, vertex, vertex + count);
+    if (piece.index) for (let slot = 0; slot < piece.index.length; slot += 1) index[cursor++] = piece.index[slot]! + vertex;
+    else for (let slot = 0; slot < count; slot += 1) index[cursor++] = vertex + slot;
+    vertex += count;
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.BufferAttribute(position, 3));

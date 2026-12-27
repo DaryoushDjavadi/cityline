@@ -1,3 +1,4 @@
+import { homeCells } from "./cells.ts";
 import { serviceInfo } from "./catalog.ts";
 import { cellCoords } from "./grid.ts";
 import { houseHappiness, houseReport, nearBeach, serviceNearby } from "./people.ts";
@@ -285,11 +286,11 @@ export function retailBuildingIncome(city: CityState, index: number): number {
   const radius = serviceInfo(kind)?.radius ?? 10;
   const here = cellCoords(city, index);
   let nearbyHomes = 0;
-  for (let i = 0; i < city.levels.length; i += 1) {
-    if (city.zones[i] !== Zone.Residential || city.levels[i] <= 0) continue;
-    const spot = cellCoords(city, i);
-    if (Math.max(Math.abs(spot.x - here.x), Math.abs(spot.y - here.y)) <= radius) {
-      nearbyHomes += city.levels[i];
+  // Only the catchment area, not the whole island
+  for (let y = Math.max(0, here.y - radius); y <= Math.min(city.height - 1, here.y + radius); y += 1) {
+    for (let x = Math.max(0, here.x - radius); x <= Math.min(city.width - 1, here.x + radius); x += 1) {
+      const i = y * city.width + x;
+      if (city.zones[i] === Zone.Residential && city.levels[i] > 0) nearbyHomes += city.levels[i];
     }
   }
   const customerFactor = Math.min(1.85, 0.75 + nearbyHomes * 0.14);
@@ -316,8 +317,7 @@ export function retailServedHouseholds(city: CityState, index: number): number {
   const radius = serviceInfo(kind)?.radius ?? 10;
   const here = cellCoords(city, index);
   let count = 0;
-  for (let i = 0; i < city.levels.length; i += 1) {
-    if (city.zones[i] !== Zone.Residential || city.levels[i] <= 0) continue;
+  for (const i of homeCells(city)) {
     const spot = cellCoords(city, i);
     if (Math.max(Math.abs(spot.x - here.x), Math.abs(spot.y - here.y)) <= radius) count += 1;
   }
@@ -474,8 +474,7 @@ export function cityPoliticsSummary(city: CityState): CityPoliticsSummary {
   let eduProtestors = 0;
   let firstUnderservedHome: number | null = null;
 
-  for (let home = 0; home < city.levels.length; home += 1) {
-    if (city.zones[home] !== Zone.Residential || city.levels[home] <= 0) continue;
+  for (const home of homeCells(city)) {
     const households = houseReport(city, home);
     if (households.length === 0) continue;
 

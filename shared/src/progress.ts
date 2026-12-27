@@ -6,6 +6,7 @@
  * sim (worker in solo, server in coop) drives it and both coop players see the same.
  * Old saves without `progress` are seeded silently (no retroactive cash, no toasts).
  */
+import { homeCells } from "./cells.ts";
 import { DAY_TICKS, climateAt } from "./climate.ts";
 import { cellCoords, cellIndex, inBounds } from "./grid.ts";
 import { HAPPY_SMILE, houseHappiness, isWorkplace, nearBeach } from "./people.ts";
@@ -204,8 +205,8 @@ export interface CityMetrics {
 
 export function populationOf(city: CityState): number {
   let population = 0;
-  for (let index = 0; index < city.levels.length; index += 1) {
-    if (city.zones[index] === Zone.Residential && city.levels[index] > 0) population += city.levels[index] * 12;
+  for (const index of homeCells(city)) {
+    population += city.levels[index] * 12;
   }
   return population;
 }

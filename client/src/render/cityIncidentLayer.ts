@@ -7,6 +7,7 @@ import {
   evaluatePoliceStatus,
   isRoad,
   policeCapacity,
+  type PoliceCapacity,
   type CityState,
   type PoliceIncidentStatus,
 } from "../../../shared/src/index.ts";
@@ -488,9 +489,18 @@ export class CityIncidentLayer {
     return true;
   }
 
+  private counted: { city: CityState; revision: number; tick: number; cap: PoliceCapacity } | null = null;
+
   policeStatus(city: CityState, activeParkCalls = 0): PoliceIncidentStatus {
     const waiting = this.accidents.filter((a) => a.dispatchedPoliceId === null).length;
-    return evaluatePoliceStatus(city, this.accidents.length, activeParkCalls, waiting);
+    return evaluatePoliceStatus(city, this.accidents.length, activeParkCalls, waiting, this.capacity(city));
+  }
+
+  /** Die Suche geht über die ganze Insel, also nur wenn sich die Stadt weitergedreht hat. */
+  private capacity(city: CityState): PoliceCapacity {
+    const seen = this.counted;
+    if (!seen || seen.city !== city || seen.revision !== city.revision || seen.tick !== city.tick) this.counted = { city, revision: city.revision, tick: city.tick, cap: policeCapacity(city) };
+    return this.counted!.cap;
   }
 
   update(city: CityState, dt: number, activeParkCalls = 0): PoliceIncidentStatus {
@@ -623,7 +633,7 @@ export class CityIncidentLayer {
     }
 
     const status = this.policeStatus(city, activeParkCalls);
-    const cap = policeCapacity(city);
+    const cap = this.capacity(city);
     const nextOverloadKey = status.overloaded ? cap.stationCells.join(",") : "";
     if (nextOverloadKey !== this.overloadKey) {
       this.overloadKey = nextOverloadKey;

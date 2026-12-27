@@ -7,6 +7,7 @@
  * `Sculptor` sammelt alles, was sich gemeinsam bewegt, in ein einziges Netz.
  */
 import * as THREE from "three";
+import { moveShape, normalsOf } from "./fastGeometry.ts";
 
 export interface Ring {
   y: number;
@@ -147,9 +148,10 @@ export class Profile {
 
 function build(position: number[], index: number[]): THREE.BufferGeometry {
   const geo = new THREE.BufferGeometry();
-  geo.setAttribute("position", new THREE.Float32BufferAttribute(position, 3));
-  geo.setIndex(index);
-  geo.computeVertexNormals();
+  const points = new Float32Array(position);
+  geo.setAttribute("position", new THREE.BufferAttribute(points, 3));
+  geo.setAttribute("normal", new THREE.BufferAttribute(normalsOf(points, index), 3));
+  geo.setIndex(new THREE.BufferAttribute(new Uint16Array(index), 1));
   return geo;
 }
 
@@ -240,7 +242,7 @@ export function pillow(w: number, h: number, d: number, k = 0.45, segWanted = 14
   const position = geo.getAttribute("position") as THREE.BufferAttribute;
   const soft = (v: number): number => Math.sign(v) * Math.abs(v) ** k;
   for (let i = 0; i < position.count; i += 1) position.setXYZ(i, soft(position.getX(i)) * w * 0.5, soft(position.getY(i)) * h * 0.5, soft(position.getZ(i)) * d * 0.5);
-  geo.computeVertexNormals();
+  geo.setAttribute("normal", new THREE.BufferAttribute(normalsOf(position.array, geo.getIndex()!.array), 3));
   return geo;
 }
 
@@ -377,13 +379,17 @@ export class Sculptor {
       quat.setFromEuler(euler.set(...((turn ?? [0, 0, 0]) as [number, number, number])));
       if (typeof size === "object") scale.set(...(size as [number, number, number]));
       else scale.setScalar(size ?? 1);
-      geo.applyMatrix4(matrix.compose(spot, quat, scale));
+      moveShape(geo, matrix.compose(spot, quat, scale));
     }
     const count = geo.getAttribute("position").count;
     if (!geo.getAttribute("color")) {
       const tint = new THREE.Color(color);
       const colors = new Float32Array(count * 3);
-      for (let i = 0; i < count; i += 1) colors.set([tint.r, tint.g, tint.b], i * 3);
+      for (let i = 0; i < colors.length; i += 3) {
+        colors[i] = tint.r;
+        colors[i + 1] = tint.g;
+        colors[i + 2] = tint.b;
+      }
       geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
     }
     this.parts.push({ geo, finish: place.finish ?? "matt" });
@@ -433,7 +439,7 @@ export function mergeShapes(list: THREE.BufferGeometry[]): THREE.BufferGeometry 
   for (const geo of list) {
     const source = geo.getIndex();
     const count = geo.getAttribute("position").count;
-    if (source) for (let i = 0; i < source.count; i += 1) index[c++] = source.getX(i) + v;
+    if (source) for (let i = 0; i < source.count; i += 1) index[c++] = source.array[i]! + v;
     else for (let i = 0; i < count; i += 1) index[c++] = i + v;
     v += count;
     geo.dispose();

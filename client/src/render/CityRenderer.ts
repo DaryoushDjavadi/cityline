@@ -718,6 +718,7 @@ export class CityRenderer {
   constructor(canvas: HTMLCanvasElement) {
     this.quality = gfxProfile(loadGfxPreset(), window.devicePixelRatio || 1);
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
+    this.renderer.debug.checkShaderErrors = import.meta.env.DEV; // Reading the logs waits for the graphics driver
     this.renderer.setPixelRatio(this.quality.pixelRatio);
     this.renderer.info.autoReset = false;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;

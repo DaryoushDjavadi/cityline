@@ -5,6 +5,7 @@
  * die nachts leuchten (siehe `nightWindowCompile`). +Z ist vorn, y = 0 die Wasserlinie.
  */
 import * as THREE from "three";
+import { moveShape } from "./fastGeometry.ts";
 
 export type P3 = readonly [number, number, number];
 
@@ -86,13 +87,13 @@ export class Yard {
 
   geo(source: THREE.BufferGeometry, color: number, at: P3 = [0, 0, 0], turn: P3 = [0, 0, 0], lit = false): this {
     const flat = source.index ? source.toNonIndexed() : source;
-    flat.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(...turn)).setPosition(...at));
-    const p = flat.getAttribute("position");
-    const n = flat.getAttribute("normal");
+    moveShape(flat, new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(...turn)).setPosition(...at));
+    const p = flat.getAttribute("position").array;
+    const n = flat.getAttribute("normal").array;
     this.tint.set(color);
-    for (let i = 0; i < p.count; i += 1) {
-      this.pos.push(p.getX(i), p.getY(i), p.getZ(i));
-      this.nor.push(n.getX(i), n.getY(i), n.getZ(i));
+    for (let i = 0; i < p.length; i += 3) {
+      this.pos.push(p[i]!, p[i + 1]!, p[i + 2]!);
+      this.nor.push(n[i]!, n[i + 1]!, n[i + 2]!);
       this.col.push(this.tint.r, this.tint.g, this.tint.b);
       this.win.push(lit ? 1 : 0);
     }

@@ -38,6 +38,7 @@ export class IslandPreview {
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: "low-power" });
+    this.renderer.debug.checkShaderErrors = import.meta.env.DEV; // Reading the logs waits for the graphics driver
     this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
     this.renderer.toneMapping = THREE.NeutralToneMapping;
     this.scene.add(new THREE.HemisphereLight(0xdcefff, 0x8d8a62, 1.7));
