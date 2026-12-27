@@ -637,12 +637,26 @@ body[data-demand="closed"] #demand { display: none; }
 .build-confirm-bar:is(.bcb--city, #pk-confirm) .bcb-btn { min-height: 48px; border: 0; border-radius: 10px; background: var(--ls-karte-2); color: var(--ls-tinte); font-size: 16px; }
 .build-confirm-bar:is(.bcb--city, #pk-confirm) .bcb-ok { background: var(--ls-rot); color: #fff; box-shadow: 0 3px 0 var(--ls-rot-tief); }
 .build-confirm-bar:is(.bcb--city, #pk-confirm) .bcb-ok:disabled { background: #cdbfa6; color: #6f6153; box-shadow: none; }
+/* Zwei Stationen: am PC und im Querformat steht die Karte rechts, damit die ganze Strecke zu sehen ist */
+@media (min-width: 761px) {
+  .build-confirm-bar.bcb--aside { left: auto; right: max(16px, env(safe-area-inset-right)); transform: none; width: 344px; }
+}
+.bcb-parts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: 100%; }
+.bcb-parts button { min-height: 44px; padding: 0 8px; border: 0; border-radius: 10px; background: var(--ls-karte-2); color: var(--ls-tinte); font: 700 15px/1.1 var(--cl-text); }
+.bcb-parts button[aria-pressed="true"] { background: var(--ls-gelb); box-shadow: 0 3px 0 #c98f1f; }
 .bcb--city .bcb-choices { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; width: 100%; }
 .bcb-choices button { display: grid; justify-items: center; gap: 1px; min-width: 0; padding: 4px 4px 7px; border: 0; border-radius: 10px; background: var(--ls-karte-2); color: var(--ls-tinte); font: inherit; cursor: pointer; }
 .bcb-choices button[aria-pressed="true"] { background: var(--ls-gelb); box-shadow: 0 3px 0 #c98f1f; }
 .bcb-choices img { width: 72px; height: 72px; object-fit: contain; }
 .bcb-choices b { font-size: 14px; line-height: 1.1; text-align: center; }
 .bcb-choices small { font-size: 13px; line-height: 1.15; text-align: center; opacity: 0.8; }
+/* Am Handy flach, damit man den Lift darüber sieht */
+@media (max-width: 760px) {
+  .bcb-choices button { grid-template-columns: 26px minmax(0, 1fr); align-items: center; justify-items: start; gap: 3px; min-height: 44px; padding: 4px 2px 4px 4px; }
+  .bcb-choices img { width: 26px; height: 26px; }
+  .bcb-choices b { text-align: left; }
+  .bcb-choices small { display: none; }
+}
 @media (max-height: 520px) {
   .bcb-choices button { grid-template-columns: auto 1fr; justify-items: start; column-gap: 6px; padding: 4px 8px; }
   .bcb-choices img { grid-row: span 2; width: 40px; height: 40px; }
@@ -829,6 +843,12 @@ body:has(#life:not([hidden])) #zoom-rail,
 /* Beim Fahren, Fliegen und Tauchen stört nichts: keine Meldungen aus der Stadt, keine Bau- und Zoom-Leisten */
 body:is(.pitbike-mode, .wakeboard-mode, .surf-mode, .excavator-mode, .snowboard-active, [data-balloon="on"], [data-plane="on"], [data-dive="on"], [data-mine="on"], [data-ride="on"]) :is(#feed-ticker, #life-toast, #timebar, .pk-zoom, #zoom-rail, .wildlife-alert-pill),
 body.pitbike-mode #park-view :is(.pk-build, .pk-hint) { display: none !important; }
+/* Eine Entscheidung für die Stadt wartet dann als kleiner Knopf am Rand */
+.event-chip { display: none; }
+body:is(.pitbike-mode, .wakeboard-mode, .surf-mode, .excavator-mode, .snowboard-active, [data-balloon="on"], [data-plane="on"], [data-dive="on"], [data-mine="on"], [data-ride="on"]) #event-card:not(.unfolded) { left: auto; right: max(10px, env(safe-area-inset-right)); top: 42%; width: auto; padding: 0; border: 0; background: none; box-shadow: none !important; transform: none; animation: none; }
+body:is(.pitbike-mode, .wakeboard-mode, .surf-mode, .excavator-mode, .snowboard-active, [data-balloon="on"], [data-plane="on"], [data-dive="on"], [data-mine="on"], [data-ride="on"]) #event-card:not(.unfolded) > :not(.event-chip) { display: none; }
+body:is(.pitbike-mode, .wakeboard-mode, .surf-mode, .excavator-mode, .snowboard-active, [data-balloon="on"], [data-plane="on"], [data-dive="on"], [data-mine="on"], [data-ride="on"]) #event-card:not(.unfolded) > .event-chip { display: grid; gap: 1px; min-height: 44px; padding: 6px 12px; border: 0; border-radius: 11px; background: var(--ls-gelb); color: var(--ls-tinte); font: 600 14px/1.15 var(--cl-text); text-align: left; box-shadow: 0 3px 0 var(--ls-gelb-tief); }
+.event-chip b { font-weight: 800; }
 #rh-speed { color: var(--ls-gelb); }
 .balloon-vbtn.up { background: #c4581c; }
 .build-item-key { color: #85735f; }
@@ -1331,9 +1351,43 @@ body[data-cheer] #life-toast { visibility: hidden; }
 .surf-stick-mark { position: absolute; inset: -15px; pointer-events: none; }
 .surf-stick-mark[hidden] { display: none; }
 .surf-stick-mark::before { content: ""; position: absolute; left: 50%; top: 0; width: 30px; height: 20px; margin-left: -15px; background: var(--ls-gelb); clip-path: polygon(50% 0, 100% 100%, 0 100%); }
-@media (max-width: 760px) and (orientation: portrait) {
-  .surf-guide { left: 12px; right: 12px; bottom: auto; top: calc(env(safe-area-inset-top, 0px) + 126px); padding: 8px 16px 8px 11px; }
-  .surf-hud .wb-callout { top: calc(env(safe-area-inset-top, 0px) + 222px) !important; }
+.ride-pic { display: none; width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+/* Am Handy zählt die Sicht auf die Welle: eine flache Zeile oben, der Hinweis als schmaler Streifen, der Joystick kleiner und durchscheinend */
+@media (max-width: 760px), (max-height: 520px) {
+  .ride-pic { display: block; }
+  .ride-word { display: none; }
   /* Am Handy zoomt man mit zwei Fingern */
-  .surf-hud .wb-zoom { display: none; }
+  .wakeboard-hud .wb-zoom, .wakeboard-hud .wb-title { display: none; }
+  .wakeboard-hud .wb-top { flex-wrap: nowrap; align-items: flex-start; gap: 6px; }
+  .wakeboard-hud .wb-badge { flex: 0 1 auto; min-width: 0; max-width: none; margin-right: auto; flex-wrap: wrap; gap: 0 8px; padding: 5px 10px 6px; border-radius: 10px; background: color-mix(in srgb, var(--ls-pflaume) 72%, transparent); box-shadow: none; }
+  .wakeboard-hud .wb-stat { font-size: 14px; line-height: 1.2; }
+  .wakeboard-hud .wb-btn { flex: none; display: grid; place-items: center; width: 44px; height: 44px; min-height: 44px; padding: 0; box-shadow: 0 3px 0 rgba(56, 45, 54, 0.3) !important; }
+  .wakeboard-hud .wb-btn[hidden] { display: none; }
+  .wakeboard-hud .wb-btn[data-act="role"] { width: auto; padding: 0 10px; }
+  .snowboard-hud .sb-top { display: flex; flex-wrap: nowrap; align-items: flex-start; gap: 6px; left: 8px; right: 8px; }
+  .snowboard-hud .sb-stats { flex: 0 1 auto; min-width: 0; margin-right: auto; display: flex; flex-wrap: wrap; gap: 0 8px; padding: 5px 10px 6px; border-radius: 10px; background: color-mix(in srgb, var(--ls-pflaume) 72%, transparent); box-shadow: none; font-size: 14px; line-height: 1.2; }
+  .snowboard-hud .sb-actions { display: flex; flex-wrap: nowrap; flex: none; gap: 6px; }
+  .snowboard-hud .sb-btn:not([data-sb-skip]):not([hidden]) { flex: none; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; }
+  .wakeboard-hud .wb-btn-exit { order: 3; margin-left: 0; box-shadow: 0 3px 0 var(--ls-rot-tief) !important; }
+  .surf-guide { left: 50%; right: auto; bottom: auto; top: calc(env(safe-area-inset-top, 0px) + 66px); transform: translateX(-50%); gap: 12px; width: max-content; max-width: calc(100vw - 24px); padding: 4px 14px 4px 6px; border-radius: 24px; box-shadow: 0 3px 0 var(--ls-kante); }
+  .surf-guide-dial { width: 36px; height: 36px; }
+  .surf-guide-dial::before { inset: 4px; }
+  .surf-guide-dial b { font-size: 15px; }
+  .surf-guide-from { inset: -8px; }
+  .surf-guide-from::before { width: 16px; height: 12px; margin-left: -8px; }
+  .surf-guide-text { gap: 0; min-width: 0; }
+  .surf-guide-text strong { font-size: 14px; white-space: nowrap; }
+  .surf-guide-text small { font-size: 14px; white-space: nowrap; }
+  .surf-hud .wb-callout { top: calc(env(safe-area-inset-top, 0px) + 124px) !important; }
+  .surf-hud .wb-stick-base { width: 122px; height: 122px; background: color-mix(in srgb, var(--ls-pflaume-tief) 45%, transparent); }
+  .surf-hud .wb-stick-knob { width: 42px; height: 42px; }
+  .surf-hud .wb-trick-btn { min-width: 88px; height: 46px; min-height: 46px; padding: 0 12px; }
+  .surf-hud .wb-jump-btn { min-width: 116px; }
+}
+@media (max-height: 520px) and (orientation: landscape) {
+  .surf-guide { top: calc(env(safe-area-inset-top, 0px) + 10px); }
+  .surf-hud .wb-callout { top: calc(env(safe-area-inset-top, 0px) + 68px) !important; }
+  .surf-hud .wb-badge { max-width: 176px; }
+  .surf-hud .wb-chip { display: none; }
+  .surf-guide { left: calc(50% + 6px); }
 }

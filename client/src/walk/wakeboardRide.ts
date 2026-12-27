@@ -3,6 +3,7 @@
  * 3D Wakeboarder (buildAvatarRig + sporty life vest), Spray Particles, 3P/1P Cameras,
  * Mobile-first Parkschild HUD (2D Virtual Thumbstick + Trick Buttons) & WebAudio.
  */
+import { rideButtonInner, setRideButton } from "./rideButtons.ts";
 import { uploadUsed } from "../render/instanceUpload.ts";
 import { RideCam } from "./rideCam.ts";
 import { buildBoardModel } from "../render/boardModel.ts";
@@ -604,7 +605,7 @@ export class WakeboardRide {
     if (!this.active) return;
     this.camMode = mode ?? (this.camMode === "3p" ? "1p" : "3p");
     if (this.camBtnEl) {
-      this.camBtnEl.textContent = this.camMode === "3p" ? "1P-Sicht" : "3P-Sicht";
+      setRideButton(this.camBtnEl, this.camMode === "3p" ? "1P-Sicht" : "3P-Sicht");
     }
     if (this.boatController) {
       this.snapCamera(this.boatController.state);
@@ -1315,8 +1316,8 @@ export class WakeboardRide {
       '      <button type="button" class="wb-btn" data-act="far" aria-label="Kamera weiter weg">+</button>',
       '    </span>',
       '    <button type="button" class="wb-btn" data-act="role"></button>',
-      '    <button type="button" class="wb-btn" data-act="cam">' + camLabel + '</button>',
-      '    <button type="button" class="wb-btn wb-btn-exit" data-act="exit">Beenden</button>',
+      '    <button type="button" class="wb-btn" data-act="cam" aria-label="Kamera wechseln">' + rideButtonInner("camera", camLabel) + "</button>",
+      '    <button type="button" class="wb-btn wb-btn-exit" data-act="exit" aria-label="Beenden">' + rideButtonInner("exit", "Beenden") + "</button>",
       '  </div>',
       '</div>',
       '<div class="wb-callout" data-role="callout" aria-live="polite"></div>',

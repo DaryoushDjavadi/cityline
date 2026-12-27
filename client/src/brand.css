@@ -4509,6 +4509,19 @@ body[data-mine="on"] :is(#life, #orders, #dock, #rail, #toggle-rail, #zoom-rail,
   min-height: 44px;
 }
 
+/* 0.222: Profil auf jedem Gerät (persönlicher Code) */
+.profile-cloud { margin-top: 12px; padding: 12px; border-radius: 12px; background: var(--ls-karte-3); color: var(--ls-tinte); }
+.profile-cloud p { margin: 0 0 8px; font-size: 14px; color: var(--ls-tinte); }
+.profile-cloud-state { font-weight: 700; }
+.profile-cloud-state[data-state="ok"] { color: var(--ls-gruen-text) !important; }
+.profile-cloud-state[data-state="offline"], .profile-cloud-state[data-state="full"] { color: var(--ls-rot-text) !important; }
+.profile-cloud-code { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.profile-cloud-code b { font-size: 20px; letter-spacing: 0.06em; user-select: all; -webkit-user-select: all; }
+.profile-fetch { margin-top: 14px; }
+.profile-fetch-open { width: 100%; min-height: 44px; font-size: 15px; }
+#profile-fetch-go { background: var(--ls-rot); color: #fff; }
+#profile-fetch-code { text-transform: uppercase; letter-spacing: 0.06em; }
+
 /* City Card tiered stats chips ("Welche Stadt bauen wir?") */
 .city-stats {
   display: flex;

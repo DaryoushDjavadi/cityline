@@ -206,6 +206,8 @@ export type Command =
   | { type: "budget"; index: number; value: number }
   | { type: "gift"; index: number }
   | { type: "hire"; workplace: number; home: number; slot: number }
+  /** 0.222: fill every free seat of one workplace, or of the whole city (workplace -1). */
+  | { type: "staff"; workplace: number }
   | { type: "trade"; index: number; deal: string }
   | { type: "farm"; index: number; action: "livestock" | "wheat" | "irrigation" | "silo" }
   | { type: "mine"; index: number; action: "shaft" | "furnace" | "foundry" | "smelt" | "toggleMat" | "harvest" | "blast" | "discover"; material?: "iron" | "coal" | "copper" | "gold"; passage?: number }

@@ -1,0 +1,20 @@
+/** Buttons at the top of the ride displays: words on a wide screen, only the picture on a phone (0.222). */
+const PICTURES = {
+  camera: '<path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1Z"/><circle cx="12" cy="13.5" r="3.6"/>',
+  exit: '<path d="M6 6l12 12M18 6 6 18"/>',
+  spot: '<path d="M12 21s7-6.2 7-11.5a7 7 0 0 0-14 0C5 14.800 12 21 12 21Z"/><path d="M9.500 9.500h5M12.500 7.200l2.300 2.300-2.300 2.300"/>',
+  lineup: '<path d="M7 21V4M7 5l10 3.200L7 11.500"/><path d="M3 21c2 0 2-1.200 4-1.200s2 1.200 4 1.200 2-1.200 4-1.200 2 1.200 4 1.200"/>',
+} as const;
+export type RidePicture = keyof typeof PICTURES;
+
+export function rideButtonInner(picture: RidePicture, label: string): string {
+  return `<svg class="ride-pic" viewBox="0 0 24 24" aria-hidden="true">${PICTURES[picture]}</svg><span class="ride-word">${label}</span>`;
+}
+
+/** Changes the word without losing the picture. */
+export function setRideButton(button: HTMLElement | null, label: string): void {
+  const word = button?.querySelector(".ride-word");
+  if (!button || !word || word.textContent === label) return;
+  word.textContent = label;
+  button.setAttribute("aria-label", label);
+}

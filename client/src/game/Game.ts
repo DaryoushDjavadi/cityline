@@ -8,6 +8,7 @@ import { playVoyage, setVoyageIsland, showVoyagePath, stopVoyage, voyageIslandPa
 import { initQuestNudge } from "../ui/questNudge.ts";
 import { openRoomSocket, type RoomSocket } from "./roomSocket.ts";
 import { apiUrl, isDevServer, socketUrl } from "./serverUrl.ts";
+import { CloudProfile, type CloudStatus } from "./cloudProfile.ts";
 import { CityRenderer, lampHasPower } from "../render/CityRenderer.ts";
 import { buildLookCity, hourToTick } from "../render/lookCity.ts";
 import { loadGfxPreset, saveGfxPreset, type GfxPreset } from "../render/quality.ts";
@@ -135,6 +136,7 @@ import {
   loadCityAuth,
   markCoopJoined,
   rememberCityPush,
+  showCloudCode,
   wasCoopJoined,
   listAllCityIds,
   createShowTown,
@@ -382,7 +384,7 @@ const HINTS: Partial<Record<ToolId, string>> = {
   wheel: `Riesenrad (Wahrzeichen) neben eine Straße. ${COST.wheel.toLocaleString("de-DE")} €. Macht die Nachbarschaft glücklich.`,
   supermarket: `Supermarkt neben eine Straße. ${COST.supermarket.toLocaleString("de-DE")} €. Versorgt Haushalte; Lebensmittelpreis im Inspector einstellbar.`,
   gasstation: `Tankstelle neben eine Straße. ${COST.gasStation.toLocaleString("de-DE")} €. Versorgt Pendler; Spritpreis im Inspector einstellbar.`,
-  ski_lift: `2-Punkt-Sessellift (${COST.skiLift.toLocaleString("de-DE")} €): Tippe auf den Berg oder ins Tal, die zweite Station schlagen wir vor.`,
+  ski_lift: `2-Punkt-Sessellift (${COST.skiLift.toLocaleString("de-DE")} €): Tippe auf den Berg oder ins Tal. Beide Stationen kannst du danach noch verschieben.`,
   ski_lodge: `Berghütte am Hang (${COST.skiLodge.toLocaleString("de-DE")} €). Steigert Wintertourismus & Einnahmen.`,
   ski_rental: `Equipment-Verleih an der Piste (${COST.skiRental.toLocaleString("de-DE")} €). Snowboard- & Ski-Verleih.`,
   snow_cannon: `Schneekanone (${COST.snowCannon.toLocaleString("de-DE")} €). Erzeugt aktiven Kunstschnee für die Piste (Auto / Ein / Aus).`,
@@ -507,6 +509,7 @@ const REASONS: Record<string, string> = {
   coaster_style: "Diese Farbe oder Wagenzahl gibt es nicht (2 bis 5 Wagen).",
   janitor_max: "Mehr Hausmeister braucht der Park nicht (höchstens 6).",
   janitor_none: "Es ist kein Hausmeister angestellt.",
+  no_staff: "Niemand ohne Arbeit oder keine freie Stelle. Mehr Wohnhäuser bringen neue Leute.",
   no_reserve: "Dafür braucht es jemanden in der Reserve. Leute im Tourismuszentrum ausbilden oder eine Stellenausschreibung starten.",
   posting_busy: "Für diese Rolle läuft schon eine Stellenausschreibung.",
   posting_none: "Es läuft keine Ausschreibung für diese Rolle.",
@@ -597,6 +600,8 @@ export class Game {
     onCreateProfile: (name, avatar) => this.makeProfile(name, avatar),
     onUpdateProfileAvatar: (avatar) => this.updateCurrentProfileAvatar(avatar),
     onDeleteProfile: (id) => this.removeProfile(id),
+    onFetchProfile: (code) => this.fetchProfile(code),
+    cloudCode: (id) => showCloudCode(this.cloud.code(id)),
     onSwitchProfile: () => this.showProfilePicker(),
     onJoinCode: (code) => this.joinByCode(code),
     onOpenLobby: () => this.openLobby(),
@@ -640,6 +645,7 @@ export class Game {
     onGift: () => this.giveScholarship(),
     onRotate: () => this.rotateInspectedBuilding(),
     onHire: (home, slot) => this.hire(home, slot),
+    onHireAll: () => this.hireAll(this.selected),
     onTourismTrack: (home, slot, role) => this.setTourismTrack(home, slot, role),
     onTrade: (deal) => this.trade(deal),
     onLogistics: (action) => this.logisticsAction(action),
@@ -860,9 +866,30 @@ export class Game {
   private lastGuardWarn = 0;
   /** Uploads run one after another so each one carries the rev the previous one returned. */
   private pushQueue: Promise<unknown> = Promise.resolve();
+  private cloudStatus: CloudStatus = "busy";
+  /** The profile and its cities on the server, so they are there on every device. */
+  private readonly cloud = new CloudProfile(localStorage, {
+    changed: () => this.cloudChanged(),
+    status: (status) => {
+      this.cloudStatus = status;
+      this.paintCloud();
+    },
+    inUse: () => (this.playing ? this.activeCityId : null),
+    post: (path, body) => fetch(apiUrl(path), {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    }).then((response) => response.json() as Promise<unknown>),
+  });
   private overlays = loadOverlays();
   /** 0.211: Step 1 of 2-point chairlift placement (valley station cell index). */
   private skiLiftFirstCell: number | null = null;
+  /** 0.222: both stations of the lift being placed; each can be moved until it is built. */
+  private liftPair: { valley: number; summit: number } | null = null;
+  /** The station that a tap or drag moves. */
+  private liftEnd: "valley" | "summit" = "valley";
+  /** A station under the finger; dx/dy: from the finger to the station's foot, in pixels. */
+  private liftDrag: { id: number; dx: number; dy: number; moved: boolean } | null = null;
   /** Chosen lift (index into LIFT_MODELS); stays for the next one. */
   private liftModel = 0;
   private strokeComplete = true;
@@ -985,6 +1012,7 @@ export class Game {
         this.hud.setMenuOpen(true);
         this.setTool(tool);
       },
+      staffCity: () => this.hireAll(-1),
       locks: (locks) => this.hud.setLockedTools(locks),
       opened: () => {
         this.cityFb?.toggle(false);
@@ -1339,6 +1367,7 @@ export class Game {
     this.paintVignette();
     this.hud.setRoomName(suggestCityName(this.knownCodes()));
     this.bootProfiles();
+    this.fetchProfileFromLink();
     if (loadDemoBuddyPref()) this.setDemoBuddy(true);
     this.setTool("inspect");
     this.canvas.tabIndex = 0;
@@ -1362,6 +1391,15 @@ export class Game {
     };
     window.setInterval(pollLobby, isDevServer ? 4000 : 12_000);
     document.addEventListener("visibilitychange", pollLobby);
+    // Leaving the tab: hand over the last minute too. Coming back: look what other devices did.
+    document.addEventListener("visibilitychange", () => {
+      if (!this.profileId || this.playKind === "level") return;
+      if (!document.hidden) {
+        if (!this.playing) void this.cloud.sync(this.profileId);
+      } else if (this.playing && this.activeCityId && this.persistActiveCity()) {
+        this.cloud.citySaved(this.profileId, this.activeCityId, true);
+      }
+    });
     this.publish();
     this.bootLookPreview();
     requestAnimationFrame((time) => this.frame(time));
@@ -2903,6 +2941,8 @@ export class Game {
   private setTool(tool: ToolId): void {
     this.tool = tool;
     this.skiLiftFirstCell = null;
+    this.liftPair = null;
+    this.liftDrag = null;
     this.view.setSkiLiftPreview(this.city, null, null, true);
     this.cityPlacement.setTool(isCityToolRotatable(tool), 0);
     this.cityConfirmBar?.hide();
@@ -3545,6 +3585,7 @@ export class Game {
     if (this.pointers.size >= 2) {
       this.clearWalkHold();
       if (this.cityMove) this.cityMoveEnd(false);
+      if (this.liftDrag) this.endLiftDrag();
       this.cancelStroke(false);
       this.camera.end();
       this.pinched = true;
@@ -3567,6 +3608,7 @@ export class Game {
       this.canvas.setPointerCapture(event.pointerId);
       return;
     }
+    if (this.grabLiftStation(event)) return;
     if (
       this.camera.begin(
         event.button,
@@ -3635,6 +3677,10 @@ export class Game {
     }
     const tapSlop = event.pointerType === "touch" || event.pointerType === "pen" ? 20 : 12;
     if (this.tapDownAt && this.tapDownAt.id === event.pointerId && Math.hypot(event.clientX - this.tapDownAt.x, event.clientY - this.tapDownAt.y) >= tapSlop) this.tapMovedFar = true;
+    if (this.liftDrag) {
+      if (this.liftDrag.id === event.pointerId) this.dragLiftStation(event);
+      return;
+    }
     if (this.twoFinger.active && this.pointers.size >= 2) {
       this.clearWalkHold();
       this.movePinch();
@@ -3710,6 +3756,12 @@ export class Game {
       this.publish(meta);
       this.pointers.delete(event.pointerId);
       this.tapDownAt = null;
+      return;
+    }
+    if (this.liftDrag && this.liftDrag.id === event.pointerId) {
+      this.pointers.delete(event.pointerId);
+      this.tapDownAt = null;
+      this.endLiftDrag();
       return;
     }
     if (this.cityMove && this.cityMove.id === event.pointerId) {
@@ -4246,18 +4298,11 @@ export class Game {
     const radius = service ? (serviceInfo(service)?.radius ?? 0) : 0;
     if (service === ServiceKind.SkiLift && this.stroke.length === 1) {
       const idx = this.stroke[0]!;
-      if (this.skiLiftFirstCell === null) {
-        const vOk = this.canPlaceSkiStation(idx);
-        this.view.setPreview(this.city, [], []);
-        this.view.setBuildGhost(this.city, null);
-        this.view.setSkiLiftPreview(this.city, idx, null, vOk, this.liftModel);
-      } else {
-        const { valley, summit } = orderSkiLiftStations(this.city, this.skiLiftFirstCell, idx);
-        const sOk = this.skiLiftProblem(valley, summit) === null;
-        this.view.setPreview(this.city, [], []);
-        this.view.setBuildGhost(this.city, null);
-        this.view.setSkiLiftPreview(this.city, valley, summit, sOk, this.liftModel);
-      }
+      const pair = this.liftPair;
+      this.view.setPreview(this.city, [], []);
+      this.view.setBuildGhost(this.city, null);
+      if (pair) this.view.setSkiLiftPreview(this.city, pair.valley, pair.summit, this.skiLiftProblem(pair.valley, pair.summit) === null, this.liftModel, this.liftEnd);
+      else this.view.setSkiLiftPreview(this.city, idx, null, this.canPlaceSkiStation(idx), this.liftModel);
       return;
     } else {
       this.view.setSkiLiftPreview(this.city, null, null, true);
@@ -4598,12 +4643,11 @@ export class Game {
 
   /** 0.198: Place or move the pending single-building preview in the city and show the shared confirm bar. */
   private placeCityPreview(cell: { x: number; y: number }): void {
-    let idx = cellIndex(this.city, cell.x, cell.y);
-    // The higher station of a lift always goes to the very top of its hill
-    if (this.tool === "ski_lift" && this.skiLiftFirstCell !== null && this.canPlaceSkiStation(idx) && orderSkiLiftStations(this.city, this.skiLiftFirstCell, idx).summit === idx) {
-      idx = skiLiftPeak(this.city, idx, (at) => !this.denied.has(at) && at !== this.skiLiftFirstCell);
-      cell = cellCoords(this.city, idx);
+    if (this.tool === "ski_lift") {
+      this.tapLift(cellIndex(this.city, cell.x, cell.y));
+      return;
     }
+    const idx = cellIndex(this.city, cell.x, cell.y);
     const autoRot = this.startRot(idx);
     this.cityPlacement.tap(cell, autoRot);
     this.anchor = cell;
@@ -4612,6 +4656,144 @@ export class Game {
     this.refreshPreview();
     this.renderCityConfirmBar();
     playSfx("click");
+  }
+
+  /** A tap with the chairlift tool: the first one lays out a whole lift, later ones move its stations. */
+  private tapLift(idx: number): void {
+    const pair = this.liftPair;
+    playSfx("click");
+    if (pair) {
+      // On or right beside the other station: that one is meant from now on
+      const other = this.liftEnd === "valley" ? "summit" : "valley";
+      if (this.cellsApart(idx, pair[other]) <= 3 && this.cellsApart(idx, pair[other]) < this.cellsApart(idx, pair[this.liftEnd])) this.pickLiftEnd(other);
+      else this.moveLiftStation(idx, true);
+      return;
+    }
+    if (!this.canPlaceSkiStation(idx)) {
+      this.showLift(idx);
+      return;
+    }
+    const allowed = (cell: number) => !this.denied.has(cell);
+    if (this.skiLiftFirstCell !== null && this.skiLiftFirstCell !== idx) {
+      this.liftPair = orderSkiLiftStations(this.city, this.skiLiftFirstCell, idx);
+      this.liftEnd = this.liftPair.summit === idx ? "summit" : "valley";
+      this.skiLiftFirstCell = null;
+      this.moveLiftStation(idx, true);
+      return;
+    }
+    const partner = suggestSkiLiftPartner(this.city, idx, allowed);
+    if (partner === null) {
+      this.skiLiftFirstCell = idx;
+      this.showLift(idx);
+      return;
+    }
+    const next = orderSkiLiftStations(this.city, idx, partner);
+    if (next.summit === idx) {
+      const top = skiLiftPeak(this.city, idx, allowed);
+      if (validateSkiLiftSpan(this.city, partner, top).ok) next.summit = top;
+    }
+    this.liftPair = next;
+    // The station we chose is the one the player will want to move
+    this.liftEnd = next.valley === partner ? "valley" : "summit";
+    this.showLift(partner);
+    // Both stations with their signs, beside or above the card
+    const width = this.canvas.clientWidth || window.innerWidth;
+    const height = this.canvas.clientHeight || window.innerHeight;
+    const card = this.cityConfirmBar?.element.getBoundingClientRect();
+    const aside = width > 760;
+    const right = aside && card ? card.left : width;
+    const bottom = !aside && card ? card.top : Math.min(height, card?.bottom ?? height);
+    const ends = [next.valley, next.summit].flatMap((cell) => {
+      const { x, y } = cellCoords(this.city, cell);
+      const world = cellToWorld(this.city, x, y);
+      const ground = sampleLiveTerrainHeight(this.city, world.x, world.z);
+      return [new THREE.Vector3(world.x, ground, world.z), new THREE.Vector3(world.x, ground + 24, world.z)];
+    });
+    this.camera.frame(ends, {
+      left: (2 * 66) / width - 1,
+      right: (2 * (right - 66)) / width - 1,
+      top: 1 - (2 * 84) / height,
+      bottom: 1 - (2 * (bottom - 24)) / height,
+    });
+  }
+
+  private cellsApart(a: number, b: number): number {
+    const p = cellCoords(this.city, a);
+    const q = cellCoords(this.city, b);
+    return Math.max(Math.abs(p.x - q.x), Math.abs(p.y - q.y));
+  }
+
+  private pickLiftEnd(end: "valley" | "summit"): void {
+    if (!this.liftPair) return;
+    this.liftEnd = end;
+    this.showLift(this.liftPair[end]);
+  }
+
+  /** `settle`: the summit station climbs to the very top of its hill (not while it is still being dragged). */
+  private moveLiftStation(idx: number, settle: boolean): void {
+    const pair = this.liftPair;
+    if (!pair) return;
+    if (settle && this.liftEnd === "summit" && this.canPlaceSkiStation(idx)) idx = skiLiftPeak(this.city, idx, (at) => !this.denied.has(at) && at !== pair.valley);
+    pair[this.liftEnd] = idx;
+    this.showLift(idx);
+  }
+
+  private showLift(idx: number): void {
+    const cell = cellCoords(this.city, idx);
+    this.cityPlacement.tap(cell);
+    this.anchor = cell;
+    this.stroke = [idx];
+    this.strokeComplete = true;
+    this.refreshPreview();
+    this.renderCityConfirmBar();
+  }
+
+  /** Finger on one of the two stations (or its sign): from now on it follows. */
+  private grabLiftStation(event: PointerEvent): boolean {
+    const pair = this.liftPair;
+    if (!pair || this.tool !== "ski_lift" || event.button !== 0) return false;
+    const rect = this.canvas.getBoundingClientRect();
+    let best = event.pointerType === "mouse" ? 34 : 46;
+    let hit: "valley" | "summit" | null = null;
+    for (const end of ["valley", "summit"] as const) {
+      const { x, y } = cellCoords(this.city, pair[end]);
+      const world = cellToWorld(this.city, x, y);
+      const ground = sampleLiveTerrainHeight(this.city, world.x, world.z);
+      const onScreen = (height: number) => {
+        const p = this.cursorNdc.set(world.x, ground + height, world.z).project(this.camera.camera);
+        return p.z > 1 ? null : { x: rect.left + ((p.x + 1) / 2) * rect.width, y: rect.top + ((1 - p.y) / 2) * rect.height };
+      };
+      const foot = onScreen(0);
+      if (!foot) continue;
+      for (const height of [0, 8, 16, 24]) {
+        const p = onScreen(height);
+        const away = p ? Math.hypot(p.x - event.clientX, p.y - event.clientY) : Infinity;
+        if (away >= best) continue;
+        best = away;
+        hit = end;
+        this.liftDrag = { id: event.pointerId, dx: foot.x - event.clientX, dy: foot.y - event.clientY, moved: false };
+      }
+    }
+    if (!hit) return false;
+    this.pickLiftEnd(hit);
+    this.canvas.setPointerCapture(event.pointerId);
+    return true;
+  }
+
+  private dragLiftStation(event: PointerEvent): void {
+    const drag = this.liftDrag!;
+    if (!drag.moved && !this.tapMovedFar) return;
+    drag.moved = true;
+    const cell = this.pick({ clientX: event.clientX + drag.dx, clientY: event.clientY + drag.dy }, "ground");
+    if (!cell) return;
+    const idx = cellIndex(this.city, cell.x, cell.y);
+    if (idx !== this.liftPair?.[this.liftEnd]) this.moveLiftStation(idx, false);
+  }
+
+  private endLiftDrag(): void {
+    const moved = this.liftDrag?.moved;
+    this.liftDrag = null;
+    if (moved && this.liftPair) this.moveLiftStation(this.liftPair[this.liftEnd], true);
   }
 
   private rotateCityPreview(): void {
@@ -4637,8 +4819,9 @@ export class Game {
   }
 
   private cancelCityConfirm(): void {
-    if (this.tool === "ski_lift" && this.skiLiftFirstCell !== null) {
+    if (this.tool === "ski_lift" && (this.skiLiftFirstCell !== null || this.liftPair)) {
       this.skiLiftFirstCell = null;
+      this.liftPair = null;
       this.view.setSkiLiftPreview(this.city, null, null, true);
       this.cityPlacement.cancel();
       this.cityConfirmBar?.hide();
@@ -4657,51 +4840,19 @@ export class Game {
     if (!anchor) return;
     const idx = cellIndex(this.city, anchor.x, anchor.y);
 
-    // 0.211: 2-Point Chairlift placement (Step 1: Talstation -> Step 2: Gipfelstation)
     if (this.tool === "ski_lift") {
-      if (this.skiLiftFirstCell === null) {
-        if (!this.canPlaceSkiStation(idx)) {
-          playSfx("reject");
-          this.flash("Eine Station braucht ein freies Landfeld (kein Wasser, Strand, Straße oder Haus).");
-          return;
-        }
-        this.skiLiftFirstCell = idx;
-        playSfx("click");
-        const partner = suggestSkiLiftPartner(this.city, idx, (cell) => !this.denied.has(cell));
-        if (partner !== null) {
-          if (orderSkiLiftStations(this.city, idx, partner).summit === idx) {
-            const top = skiLiftPeak(this.city, idx, (cell) => !this.denied.has(cell));
-            if (validateSkiLiftSpan(this.city, partner, top).ok) this.skiLiftFirstCell = top;
-          }
-          const at = cellCoords(this.city, partner);
-          this.placeCityPreview(at);
-          // Show the whole line, not just the station that was tapped
-          const from = cellCoords(this.city, idx);
-          const mid = cellToWorld(this.city, (from.x + at.x) / 2, (from.y + at.y) / 2);
-          const distance = Math.max(200, Math.hypot(at.x - from.x, at.y - from.y) * CELL_SIZE * 1.35);
-          // The card covers the lower half: aim nearer so the lift stands above it
-          this.camera.focusNear(mid.x + Math.sin(this.camera.azimuth) * distance * 0.26, mid.z + Math.cos(this.camera.azimuth) * distance * 0.26, distance);
-          this.flash("Vorschlag steht. Passt er, bau den Lift – oder tippe die zweite Station woandershin.");
-          return;
-        }
-        this.cityPlacement.cancel();
-        this.cityConfirmBar?.hide();
-        this.view.setSkiLiftPreview(this.city, idx, null, true);
-        this.flash("Kein passender Berg in Reichweite. Tippe die zweite Station selbst an oder brich ab und starte näher am Berg.");
-        return;
-      }
-      const { valley, summit } = orderSkiLiftStations(this.city, this.skiLiftFirstCell, idx);
-      const problem = this.skiLiftProblem(valley, summit);
-      if (problem) {
+      const pair = this.liftPair;
+      const problem = pair ? this.skiLiftProblem(pair.valley, pair.summit) : "Tippe zuerst auf den Berg oder ins Tal.";
+      if (!pair || problem) {
         playSfx("reject");
-        this.flash(problem);
+        this.flash(problem!);
         return;
       }
-      this.skiLiftFirstCell = null;
+      this.liftPair = null;
       this.cityPlacement.cancel();
       this.cityConfirmBar?.hide();
       this.view.setSkiLiftPreview(this.city, null, null, true);
-      this.applyLocal({ type: "service", index: valley, kind: ServiceKind.SkiLift, summitCell: summit, ...(this.liftModel > 0 ? { liftModel: this.liftModel } : {}) });
+      this.applyLocal({ type: "service", index: pair.valley, kind: ServiceKind.SkiLift, summitCell: pair.summit, ...(this.liftModel > 0 ? { liftModel: this.liftModel } : {}) });
       this.cancelStroke(false);
       return;
     }
@@ -4731,6 +4882,7 @@ export class Game {
         onConfirm: () => this.commitCityConfirm(),
         onCancel: () => this.cancelCityConfirm(),
         onRotate: () => this.rotateCityPreview(),
+        onPart: (id) => this.pickLiftEnd(id === "summit" ? "summit" : "valley"),
         onChoice: (id) => {
           this.liftModel = LIFT_MODELS[id] ? id : 0;
           playSfx("click");
@@ -4754,33 +4906,36 @@ export class Game {
     }
     const idx = cellIndex(this.city, anchor.x, anchor.y);
     if (this.tool === "ski_lift") {
-      if (this.skiLiftFirstCell === null) {
-        const ok = this.canPlaceSkiStation(idx);
+      const pair = this.liftPair;
+      if (!pair) {
+        const free = this.canPlaceSkiStation(idx);
         this.cityConfirmBar.update({
-          ok,
+          ok: false,
           size: "1/2",
           name: "Sessellift: 1. Station",
-          confirmLabel: "Station setzen",
-          line: ok
-            ? "Passt. Tal oder Gipfel ist egal, die höhere Station wird der Gipfel. Die zweite schlagen wir vor."
-            : "Eine Station braucht ein freies Landfeld (kein Wasser, Strand, Straße oder Haus).",
-          tone: ok ? "good" : "bad",
+          confirmLabel: "Zweite Station fehlt",
+          line: free
+            ? "Kein passender Berg in Reichweite. Tippe die zweite Station selbst an oder fang näher am Berg neu an."
+            : "Eine Station braucht ein freies Landfeld (kein Wasser, Strand, Straße oder Haus). Tippe woandershin.",
+          tone: free ? "warn" : "bad",
           canRotate: false,
         });
         return;
       }
-      const { valley, summit } = orderSkiLiftStations(this.city, this.skiLiftFirstCell, idx);
-      const problem = this.skiLiftProblem(valley, summit);
-      const span = validateSkiLiftSpan(this.city, valley, summit);
-      const ok = problem === null;
+      const problem = this.skiLiftProblem(pair.valley, pair.summit);
+      const span = validateSkiLiftSpan(this.city, pair.valley, pair.summit);
       this.cityConfirmBar.update({
-        ok,
-        size: "2/2",
-        name: `Sessellift: ${summit === idx ? "Gipfel" : "Tal"} wählen`,
+        ok: problem === null,
+        size: `${Math.round(span.gain)} m`,
+        name: "Sessellift",
         confirmLabel: `Lift bauen · ${LIFT_MODELS[this.liftModel]!.cost.toLocaleString("de-DE")} €`,
-        line: problem ?? `Passt: ${Math.round(span.gain)} m Höhe, ${Math.round(span.span)} m Fahrt.`,
-        tone: ok ? "good" : "bad",
+        line: problem ?? `${Math.round(span.span)} m Fahrt. Stationen ziehen oder neu tippen.`,
+        tone: problem === null ? "good" : "bad",
         canRotate: false,
+        parts: [
+          { id: "valley", name: "Talstation", active: this.liftEnd === "valley" },
+          { id: "summit", name: "Gipfelstation", active: this.liftEnd === "summit" },
+        ],
         choices: LIFT_MODELS.map((m) => ({ id: m.id, name: m.name, note: m.note, picture: `lift_${m.id}`, active: m.id === this.liftModel })),
       });
       return;
@@ -5725,7 +5880,7 @@ export class Game {
     this.hud.setPeerCursors(marks);
   }
 
-  private pick(event: PointerEvent, modeOverride?: "inspect" | "ground"): { x: number; y: number } | null {
+  private pick(event: { clientX: number; clientY: number }, modeOverride?: "inspect" | "ground"): { x: number; y: number } | null {
     const rect = this.canvas.getBoundingClientRect();
     this.pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
     this.pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
@@ -6005,6 +6160,7 @@ export class Game {
     }
     if (this.mode === "multi") this.publishRoomThumb();
     if (this.mode === "single" && this.mayAutoPush(id)) void this.pushCityToServer(save);
+    if (this.profileId) this.cloud.citySaved(this.profileId, id);
     return true;
   }
 
@@ -6160,6 +6316,7 @@ export class Game {
     this.setBriefOpen(true);
     if (won) {
       const unlocked = unlockAfterWin(level.id, this.profileId);
+      if (this.profileId) void this.cloud.sync(this.profileId);
       this.hud.setLevelUnlock(unlocked, level.id);
       this.hud.showLevelEnd({
         won: true,
@@ -6469,6 +6626,42 @@ export class Game {
     this.flash(`${peer.name} ist hier.`);
   }
 
+  private paintCloud(): void {
+    if (this.profileId) this.hud.setCloud(showCloudCode(this.cloud.code(this.profileId)), this.cloudStatus);
+  }
+
+  /** New look, name or cities came from another device. */
+  private cloudChanged(): void {
+    const profile = this.profileId ? listProfiles(localStorage).find((entry) => entry.id === this.profileId) : null;
+    if (!profile) return;
+    this.hud.setProfiles(listProfiles(localStorage), profile.id);
+    this.hud.setPlayerName(profile.name);
+    this.hud.setLevelUnlock(loadUnlockedLevel(profile.id), this.levelId || null);
+    void this.refreshLobby();
+  }
+
+  private async fetchProfile(code: string): Promise<string | null> {
+    const found = await this.cloud.adopt(code);
+    if (typeof found === "string") {
+      return {
+        bad_code: "Der Code hat zwölf Zeichen, zum Beispiel ABCD-EFGH-JKMN. Schau ihn dir noch einmal an.",
+        missing: "Zu diesem Code gibt es kein Profil. Prüf ihn auf deinem anderen Gerät.",
+        full: "Auf diesem Gerät sind schon 8 Profile. Entferne zuerst eins davon.",
+        offline: "Der Server antwortet gerade nicht. Versuch es gleich noch einmal.",
+      }[found];
+    }
+    this.pickProfile(found.id);
+    return null;
+  }
+
+  /** Link from another device: #profil=CODE. The code leaves the address bar right away. */
+  private fetchProfileFromLink(): void {
+    const code = /^#profil=([\w-]+)$/.exec(location.hash)?.[1];
+    if (!code) return;
+    history.replaceState(null, "", location.pathname + location.search);
+    void this.fetchProfile(code).then((problem) => this.flash(problem ?? "Willkommen zurück! Deine Städte sind da."));
+  }
+
   private bootProfiles(): void {
     const migrated = migrateLegacyName(localStorage);
     if (migrated) adoptLegacyLibrary(localStorage, migrated.id);
@@ -6537,6 +6730,7 @@ export class Game {
     const updated = updateProfileAvatar(localStorage, this.profileId, avatar);
     if (!updated) return;
     this.hud.setProfiles(listProfiles(localStorage), updated.id);
+    this.cloud.touchProfile(updated.id);
     this.flash("Charakter gespeichert.");
   }
 
@@ -6551,6 +6745,8 @@ export class Game {
     this.hud.setLevelUnlock(loadUnlockedLevel(profile.id), this.levelId || null);
     this.hud.setRoomName(suggestCityName(this.knownCodes()));
     this.hud.setContinueVisible(this.currentProfileCities().length > 0);
+    this.paintCloud();
+    void this.cloud.sync(profile.id);
     void this.refreshLobby();
   }
 
@@ -6840,7 +7036,9 @@ export class Game {
 
   private openLobby(fromLevelEnd = false): void {
     this.exitSpecialModes({ clearDitching: false, closePark: false });
-    if (this.playing) this.persistActiveCity();
+    if (this.playing && this.persistActiveCity() && this.profileId && this.activeCityId) {
+      this.cloud.citySaved(this.profileId, this.activeCityId, true);
+    }
     if (!this.profileId) {
       this.showProfilePicker();
       return;
@@ -6967,6 +7165,7 @@ export class Game {
     if (this.activeCityId === code) this.activeCityId = null;
     const authBeforeDelete = loadCityAuth(code, localStorage);
     deleteCitySlot(code, localStorage, this.profileId ?? undefined);
+    if (this.profileId) this.cloud.cityDeleted(this.profileId, code);
     deleteCityAuth(code, localStorage);
     forgetCoopJoined(code, localStorage);
     this.serverSyncBlocked.delete(code);
@@ -7111,7 +7310,8 @@ export class Game {
     const unemployedHere = families.some((family) => family.members.some((member) => member.unemployed));
     const staff = workplace ? employeesAt(this.city, index) : [];
     const openings = workplace ? jobOpenings(this.city, index) : 0;
-    const seeking = workplace && openings > 0 ? unemployedAdults(this.city).slice(0, 8) : [];
+    const jobless = workplace && openings > 0 ? unemployedAdults(this.city) : [];
+    const seeking = jobless.slice(0, 8);
     const school = families.length > 0 && serviceNearby(this.city, index, ServiceKind.School);
     const university = families.length > 0 && serviceNearby(this.city, index, ServiceKind.University);
     const meals = foodRatio(this.city);
@@ -7337,7 +7537,8 @@ export class Game {
       const partnerSpot = partner !== null ? cellCoords(this.city, partner) : null;
       const staffed = employeesAt(this.city, index);
       const openingsHere = jobOpenings(this.city, index);
-      const seekingHub = openingsHere > 0 ? unemployedAdults(this.city).slice(0, 8) : [];
+      const joblessHub = openingsHere > 0 ? unemployedAdults(this.city) : [];
+      const seekingHub = joblessHub.slice(0, 8);
       const fish = kind === "harbor" ? harborYield(this.city, index, staffed.length) : 0;
       const heat = this.city.tradeHeat ?? 0;
       const earn = hubIncome(this.city, index);
@@ -7360,6 +7561,7 @@ export class Game {
           { icon: "work", label: "Jobs", value: `${staffed.length} belegt · ${openingsHere} frei` },
         ],
         families: [],
+        hireAll: Math.min(openingsHere, joblessHub.length),
         hires: seekingHub.map((adult) => ({
           name: adult.name,
           detail: `${adult.educationLabel} · Feld ${cellCoords(this.city, adult.home).x},${cellCoords(this.city, adult.home).y}`,
@@ -7474,6 +7676,7 @@ export class Game {
           activity: residentActivityAt(this.city, index, member.slot, member.child).label,
         })),
       })),
+      hireAll: Math.min(openings, jobless.length),
       hires: seeking.map((adult) => ({
         name: adult.name,
         detail: `${adult.educationLabel} · Feld ${cellCoords(this.city, adult.home).x},${cellCoords(this.city, adult.home).y}`,
@@ -7893,6 +8096,18 @@ export class Game {
     if (this.selected < 0) return;
     this.applyLocal({ type: "hire", workplace: this.selected, home, slot });
     if (this.focus === "cell") this.showCell(cellCoords(this.city, this.selected));
+  }
+
+  /** Fill all free seats of one workplace, or of the whole city (-1). */
+  private hireAll(workplace: number): void {
+    const result = this.applyLocal({ type: "staff", workplace });
+    if (result.ok) {
+      const people = result.applied.length;
+      const places = new Set(result.applied).size;
+      playSfx("cash");
+      this.flash(people === 1 ? "1 Person hat eine Stelle gefunden." : places > 1 ? `${people} Leute arbeiten jetzt in ${places} Betrieben.` : `${people} Leute eingestellt.`);
+    }
+    if (this.focus === "cell" && this.selected >= 0) this.showCell(cellCoords(this.city, this.selected));
   }
 
   private setTourismTrack(home: number, slot: number, role: "janitor" | "artist" | "mascot" | "ranger"): void {

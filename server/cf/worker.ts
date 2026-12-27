@@ -9,7 +9,6 @@ import { flushFiles, openFiles } from "./doFs.ts";
 import { MiniApp } from "./miniApp.ts";
 
 interface Env {
-  ASSETS: Fetcher;
   WORLD: DurableObjectNamespace<World>;
 }
 
@@ -101,11 +100,19 @@ export class World extends DurableObject<Env> {
   }
 }
 
+/** Nothing in client/dist has this name. Never answer with the start page: a browser would keep it as game code. */
+function missingFile(request: Request): Response {
+  const url = new URL(request.url);
+  const page = request.headers.get("Accept")?.includes("text/html") && !/\.\w+$/.test(url.pathname);
+  if (page) return new Response(null, { status: 302, headers: { Location: `/${url.search}`, "Cache-Control": "no-store" } });
+  return new Response("Nicht gefunden", { status: 404, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
+}
+
 export default {
   fetch(request, env) {
     const { pathname } = new URL(request.url);
     if (pathname === "/health") return Response.json({ ok: true, service: "cityline", path: pathname }, { headers: { "Cache-Control": "no-store" } });
     if (pathname === "/ws" || pathname.startsWith("/api/")) return env.WORLD.get(env.WORLD.idFromName("world")).fetch(request);
-    return env.ASSETS.fetch(request);
+    return missingFile(request);
   },
 } satisfies ExportedHandler<Env>;

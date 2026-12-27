@@ -7,6 +7,22 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.222.0",
+    at: "27. Dez 2026, 14:46 Uhr",
+    title: "Dein Profil auf jedem Gerät",
+    items: [
+      "Profil und Städte werden auf dem Server gesichert. Auf einem anderen Gerät gibst du deinen persönlichen Code ein oder öffnest deinen Link, dann ist alles da. Den Code findest du unter „Profil öffnen“.",
+      "Wurde auf zwei Geräten getrennt an derselben Stadt gebaut, bleiben beide Fassungen erhalten.",
+      "Sessellift: Ein Tipp zeigt sofort den ganzen Lift. Tal- und Gipfelstation lassen sich ziehen oder neu antippen, bis du ihn baust.",
+      "Surfen, Snowboard und Wakeboard am Handy: Die Anzeigen oben sind jetzt eine flache Zeile, der Joystick beim Surfen ist kleiner und durchscheinend.",
+      "Entscheidungen für die Stadt springen beim Fahren nicht mehr ins Bild, sondern warten als kleiner Knopf am Rand.",
+      "Neu: „Alle Stellen besetzen“ füllt freie Arbeitsplätze mit einem Tipp, für ein Haus oder die ganze Stadt.",
+      "Riesenrad, Fernsehturm und Rathaus lohnen sich jetzt auch in großen Städten.",
+      "Erlebnisparks nur mit Fahrgeschäften, ohne Tiere, bekommen jetzt Besucher.",
+      "Bleibt das Spiel beim Laden hängen, repariert es sich selbst und lädt neu.",
+    ],
+  },
+  {
     version: "0.221.0",
     at: "27. Dez 2026, 14:15 Uhr",
     title: "Neues Zuhause",

@@ -15,7 +15,8 @@ function ok(condition: unknown, message: string): void {
   checks += 1;
   if (!condition) throw new Error(`✗ ${message}`);
 }
-const P = parkIndex;
+/** Written for the old 40×40 park: its entrance (20, 39) is at (30, 59) today. */
+const P = (x: number, y: number) => parkIndex(x + 10, y + 20);
 const zoo = (city: CityState) => zooOf(city)!;
 const run = (city: CityState, op: ZooOp) => applyCommand(city, { type: "zoo", zoo: op });
 const ticks = (city: CityState, n: number) => { for (let k = 0; k < n; k += 1) { city.tick += 1; stepZoo(city); } };
@@ -72,7 +73,7 @@ function ride(city: CityState): number {
   const def = coasterPaint(c());
   ok(def.rail === base && def.train === base && def.support === 6, "default paint = classic colours of the id, cream supports");
   ok(PAINT_COLORS[0].name === "Rot" && PAINT_COLORS[1].name === "Blau" && PAINT_COLORS[2].name === "Grün" && PAINT_COLORS[3].name === "Violett", "first four palette entries are the old colours");
-  ok(PAINT_COLORS[6].rail === 0xeee8da, "support default is the old cream");
+  ok(PAINT_COLORS[6].name === "Elfenbein" && PAINT_COLORS[6].rail === 0xf6ebd9, "support default is the cream of the style guide");
   const refs = rideRefs(zoo(city).coasters);
   ok(refs[0].cars === 4, "ride ref carries 4 cars by default");
 

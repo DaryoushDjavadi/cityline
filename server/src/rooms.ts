@@ -940,7 +940,7 @@ function filterLocked(room: Room, playerId: string, command: Command): { command
     if (lock && lock.playerId !== playerId) blocked.push(cell);
     else allowed.push(cell);
   }
-  if (command.type === "hire" || command.type === "move") {
+  if (command.type === "hire" || command.type === "staff" || command.type === "move") {
     return {
       command: blocked.length > 0 ? { type: "road", cells: [] } : command,
       blocked,

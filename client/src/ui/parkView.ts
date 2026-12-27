@@ -4008,7 +4008,7 @@ export class ParkView {
     const species = new Set(animals.map((a) => a.species)).size;
     const tips: string[] = [];
     const unreachable = zoo.habitats.length - s.habitats.length;
-    if (zoo.habitats.length === 0) tips.push("Baue ein Gehege direkt an einen Weg.");
+    if (zoo.habitats.length === 0) tips.push(s.rides.some((ride) => ride.state === "open") ? "Ein Gehege mit Tieren am Weg lockt noch mehr Besucher an." : "Besucher kommen für Tiere oder offene Fahrgeschäfte: Baue eins davon direkt an einen Weg.");
     if (unreachable > 0) tips.push(`${unreachable} Gehege ohne Weg – Besucher sehen es nicht.`);
     if (zoo.habitats.length > 0 && animals.length === 0) tips.push("Klicke ein Gehege an und nimm Tiere auf.");
     if (s.spots.food.length === 0) tips.push("Ein Essensstand am Weg bringt Geld und gute Laune.");

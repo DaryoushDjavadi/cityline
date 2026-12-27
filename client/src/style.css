@@ -869,6 +869,10 @@ body[data-play="level"] #brief {
 }
 .insp-hire b { display: block; }
 .insp-hire span { color: var(--ls-tinte-2); font-size: 12px; }
+.insp-hire-all, #life .life-staff {
+  display: block; width: 100%; min-height: 44px; margin: 8px 0; padding: 8px 12px;
+  border: 0; border-radius: 12px; background: var(--ls-rot); color: #fff; font: inherit; font-size: 15px; font-weight: 700; cursor: pointer;
+}
 .insp-hire button { padding: 6px 10px; background: #e2b15a; color: var(--ls-tinte); font-weight: 700; }
 .insp-trade { padding: 0 14px 8px; margin-top: 4px; }
 .insp-trade[hidden] { display: none; }

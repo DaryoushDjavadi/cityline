@@ -31,7 +31,7 @@ import { LUMBER_NURSERY, LUMBER_SAWMILL, LUMBER_TIMBERYARD, LUMBER_UPGRADES, WOO
 import { applyLogisticsCommand, moveLogisticsDepot, registerLogisticsDepot, removeLogisticsDepot } from "./logistics.ts";
 import { applyConstructionCommand, applyHouseUpgradeCommand, moveConstructionCompany, moveHouseUpgrades, registerConstructionCompany, removeConstructionCompany, removeHouseUpgrades } from "./construction.ts";
 import { demandRebate } from "./goals.ts";
-import { jobOpenings, listAdults } from "./people.ts";
+import { fillJobs, jobOpenings, listAdults } from "./people.ts";
 import { applyTourismCommand, isTourism, onTourismHired } from "./tourism.ts";
 import { ensureProgress } from "./progressState.ts";
 import {
@@ -1131,6 +1131,18 @@ export function applyCommand(city: CityState, command: Command): ApplyResult {
       onTourismHired(city, home, slot);
     }
     return { ok: true, spent: 0, applied: [workplace, home], rejected };
+  }
+
+  if (command.type === "staff") {
+    const hired = fillJobs(city, command.workplace);
+    if (hired.length === 0) return { ok: false, reason: "no_staff", spent: 0, applied, rejected };
+    if (command.workplace >= 0 && isTourism(city, command.workplace)) {
+      ensureProgress(city);
+      for (const person of hired) onTourismHired(city, person.home, person.slot);
+    }
+    city.revision += 1;
+    // One entry per hired person (their workplace), so views can say how many started.
+    return { ok: true, spent: 0, applied: hired.map((person) => person.workplace), rejected };
   }
 
   if (command.type === "rail") return applyRail(city, command.cells);

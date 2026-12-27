@@ -1,5 +1,6 @@
 /** 0.207: Interactive 3D Snowboard Mode (1P & 3P) — authentic downhill carving, snow spray, Funpark Kickers/Rails/Boxes/Pipes, Tricks & Combos, optional skippable Sessellift ride, WebAudio & Multiplayer pose broadcast. */
 
+import { rideButtonInner, setRideButton } from "./rideButtons.ts";
 import { uploadUsed } from "../render/instanceUpload.ts";
 import * as THREE from "three";
 import { disposeObject3D } from "../render/dispose3d.ts";
@@ -646,7 +647,7 @@ export class SnowboardRide {
     if (this.riderGroup) this.riderGroup.visible = id !== "helm";
     // A cut, not a flight: gliding over would lead right through the chair
     this.camInit = false;
-    if (this.camBtnEl) this.camBtnEl.textContent = "Kamera: " + this.views.name;
+    setRideButton(this.camBtnEl, "Kamera: " + this.views.name);
     if (this.skipLiftBtnEl) this.skipLiftBtnEl.hidden = !this.ridingLift;
     if (this.resetBtnEl) this.resetBtnEl.hidden = this.ridingLift;
     if (this.camBtnEl) this.camBtnEl.hidden = this.ridingLift;
@@ -1590,9 +1591,9 @@ export class SnowboardRide {
       '  </div>',
       '  <div class="sb-actions">',
       '    <button type="button" class="sb-btn" data-sb-skip hidden>Gipfel direkt</button>',
-      '    <button type="button" class="sb-btn" data-sb-cam title="Nächste Kamera (C)"></button>',
-      '    <button type="button" class="sb-btn" data-sb-reset>Gipfel</button>',
-      '    <button type="button" class="sb-btn sb-exit" data-sb-exit>Beenden</button>',
+      '    <button type="button" class="sb-btn" data-sb-cam title="Nächste Kamera (C)">' + rideButtonInner("camera", "Kamera") + "</button>",
+      '    <button type="button" class="sb-btn" data-sb-reset aria-label="Zurück zum Gipfel">' + rideButtonInner("lineup", "Gipfel") + "</button>",
+      '    <button type="button" class="sb-btn sb-exit" data-sb-exit aria-label="Beenden">' + rideButtonInner("exit", "Beenden") + "</button>",
       '  </div>',
       '</div>',
       '<div class="sb-callout" data-sb-callout></div>',

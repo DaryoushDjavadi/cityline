@@ -173,9 +173,13 @@ export function incomeBoost(city: CityState): IncomeBoost {
   return { mult, flat, lines };
 }
 
-export function applyBoost(city: CityState, income: number): number {
+/**
+ * Boosted income after the size tax. The fixed sums (sightseers at the Riesenrad, broadcasts of the Fernsehturm)
+ * come from outside the city: they arrive in full, exactly as the landmark promises.
+ */
+export function applyBoost(city: CityState, income: number, sizeFactor = 1): number {
   const boost = incomeBoost(city);
-  return income * boost.mult + boost.flat;
+  return income * boost.mult * sizeFactor + boost.flat;
 }
 
 export function noteTradeIncome(city: CityState, money: number): void {

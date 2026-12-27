@@ -44,6 +44,7 @@ import { wireActionButton } from "./actionButton.ts";
 import { defaultAvatarForSeed, type AvatarConfig } from "./avatarConfig.ts";
 import { AvatarEditor } from "./avatarEditor.ts";
 import { cityStatTiers, SVG_STAT_CLOCK, SVG_STAT_COIN, SVG_STAT_PEOPLE } from "./cityStats.ts";
+import type { CloudStatus } from "../game/cloudProfile.ts";
 import { cleanProfileName, MAX_PROFILES, profileAvatar, profileInitial, profileLevelBadgeFromStats, profileStats, type LevelBadgeTier, type PlayerProfile, type ProfileStats } from "./profiles.ts";
 import { REACTIONS } from "./coopFx.ts";
 
@@ -298,6 +299,8 @@ export interface InspectView {
   stats: InspectStat[];
   families: InspectFamily[];
   hires: InspectHire[];
+  /** How many free seats could be filled right now (seats and people looking for work). */
+  hireAll?: number;
   tracks?: InspectTrack[];
   tracksSummary?: string | null;
   trade?: InspectTrade[];
@@ -341,6 +344,10 @@ export interface HudControls {
   onCreateProfile: (name: string, avatar?: AvatarConfig) => void;
   onUpdateProfileAvatar?: (avatar: AvatarConfig) => void;
   onDeleteProfile?: (id: string) => void;
+  /** Bring a profile from another device; resolves to a message, or null when it worked. */
+  onFetchProfile: (code: string) => Promise<string | null>;
+  /** Personal code of a profile, ready to show. */
+  cloudCode: (profileId: string) => string;
   onSwitchProfile: () => void;
   onJoinCode: (code: string) => void;
   onOpenLobby: () => void;
@@ -352,6 +359,8 @@ export interface HudControls {
   onGift: () => void;
   onRotate?: () => void;
   onHire: (home: number, slot: number) => void;
+  /** Fill every free seat of the selected workplace. */
+  onHireAll: () => void;
   onTourismTrack?: (home: number, slot: number, role: "janitor" | "artist" | "mascot" | "ranger") => void;
   onTrade: (deal: string) => void;
   onLogistics?: (action: "hire" | "fire") => void;
@@ -433,6 +442,8 @@ export interface Hud {
   setLobbyLoading: (busy: boolean, message?: string, key?: string) => void;
   setLobbyStage: (stage: "profiles" | "cities") => void;
   setProfiles: (profiles: PlayerProfile[], activeId: string | null) => void;
+  /** Personal code and how the copy on the server is doing. */
+  setCloud: (code: string, status: CloudStatus) => void;
   /** Fill the expandable lobby profile sheet (cross-city stats). */
   setProfileStats: (stats: ProfileStats | null) => void;
   setProfileError: (text: string) => void;
@@ -882,7 +893,7 @@ export function createHud(events: HudControls): Hud {
     }
     pendingDeleteProfileId = profile.id;
     profileDeleteTitle.textContent = `Profil „${profile.name}“ wirklich löschen?`;
-    profileDeleteText.textContent = "Das Profil wird von diesem Gerät entfernt.";
+    profileDeleteText.textContent = `Das Profil wird nur von diesem Gerät entfernt. Mit dem Code ${events.cloudCode(profile.id)} holst du es jederzeit zurück. Schreib ihn dir auf.`;
     profileDeleteModal.hidden = false;
   };
   profileDeleteCancel?.addEventListener("click", closeProfileDeleteConfirm);
@@ -1020,6 +1031,54 @@ export function createHud(events: HudControls): Hud {
       onConfirm: (cfg) => events.onUpdateProfileAvatar?.(cfg),
       onCancel: () => {},
     });
+  });
+  const fetchForm = required<HTMLFormElement>("#profile-fetch");
+  const fetchOpen = requiredButton("#profile-fetch-open");
+  const fetchCode = requiredInput("#profile-fetch-code");
+  const fetchNote = required("#profile-fetch-note");
+  const showFetch = (open: boolean) => {
+    fetchForm.hidden = !open;
+    fetchOpen.hidden = open;
+    if (open) required("#profile-create").hidden = true;
+    fetchNote.hidden = true;
+    if (open) fetchCode.focus();
+  };
+  fetchOpen.addEventListener("click", () => showFetch(true));
+  requiredButton("#profile-fetch-cancel").addEventListener("click", () => showFetch(false));
+  fetchForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const go = requiredButton("#profile-fetch-go");
+    go.disabled = true;
+    fetchNote.hidden = false;
+    fetchNote.textContent = "Dein Profil wird geholt …";
+    void events.onFetchProfile(fetchCode.value).then((problem) => {
+      go.disabled = false;
+      if (problem) {
+        fetchNote.textContent = problem;
+        return;
+      }
+      fetchCode.value = "";
+      showFetch(false);
+    });
+  });
+  let cloudCode = "";
+  const cloudLink = () => `${location.origin}${location.pathname}#profil=${cloudCode}`;
+  const copyText = async (button: HTMLButtonElement, text: string) => {
+    const label = button.textContent;
+    try {
+      await navigator.clipboard.writeText(text);
+      button.textContent = "Kopiert";
+    } catch {
+      button.textContent = "Kopieren ging nicht";
+    }
+    window.setTimeout(() => { button.textContent = label; }, 1600);
+  };
+  const cloudCopy = requiredButton("#profile-cloud-copy");
+  cloudCopy.addEventListener("click", () => void copyText(cloudCopy, cloudCode));
+  const cloudShare = requiredButton("#profile-cloud-link");
+  cloudShare.addEventListener("click", () => {
+    if (!navigator.share) return void copyText(cloudShare, cloudLink());
+    navigator.share({ title: "Mein Cityline-Profil", url: cloudLink() }).catch(() => undefined);
   });
   requiredButton("#profile-create-cancel").addEventListener("click", () => {
     profileForm.hidden = true;
@@ -1495,6 +1554,18 @@ export function createHud(events: HudControls): Hud {
         profileChipAvatar.replaceChildren(chipImg);
         profileChipLabel.textContent = current.name;
       }
+    },
+    setCloud(code, status) {
+      cloudCode = code;
+      required("#profile-cloud-code").textContent = code;
+      const line = required("#profile-cloud-state");
+      line.dataset.state = status;
+      line.textContent = {
+        ok: "Alles ist auf dem Server gesichert.",
+        busy: "Wird mit dem Server abgeglichen …",
+        offline: "Gerade nur auf diesem Gerät gesichert. Der Abgleich folgt, sobald der Server antwortet.",
+        full: "Auf diesem Gerät ist kein Platz mehr für alle Städte. Lösche hier eine, die du nicht brauchst.",
+      }[status];
     },
     setProfileStats(stats) {
       if (!stats) {
@@ -2005,10 +2076,12 @@ export function createHud(events: HudControls): Hud {
         sigCache.families = famSig;
         families.replaceChildren(...view.families.map(familyCard));
       }
-      const hiresSig = JSON.stringify(view.hires);
+      const hiresSig = JSON.stringify([view.hires, view.hireAll ?? 0]);
       if (sigCache.hires !== hiresSig) {
         sigCache.hires = hiresSig;
-        hires.replaceChildren(...view.hires.map((hire) => hireRow(hire, () => events.onHire(hire.home, hire.slot))));
+        const rows = view.hires.map((hire) => hireRow(hire, () => events.onHire(hire.home, hire.slot)));
+        if ((view.hireAll ?? 0) > 1) rows.unshift(hireAllButton(view.hireAll!, () => events.onHireAll()));
+        hires.replaceChildren(...rows);
       }
       const trackRows = view.tracks ?? [];
       const trackSummary = view.tracksSummary ?? null;
@@ -2592,6 +2665,16 @@ function tradeChip(text: string): HTMLElement {
   const chip = document.createElement("em");
   chip.textContent = text;
   return chip;
+}
+
+/** One tap for everybody instead of up to twenty: fills as many seats as there are people looking for work. */
+function hireAllButton(count: number, onHireAll: () => void): HTMLElement {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "insp-hire-all";
+  button.textContent = `${count} freie Stellen auf einmal besetzen`;
+  wireActionButton(button, "hire:all", onHireAll);
+  return button;
 }
 
 function hireRow(hire: InspectHire, onHire: () => void): HTMLElement {
