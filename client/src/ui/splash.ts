@@ -49,7 +49,9 @@ function playIntro(splash: HTMLElement): void {
 
 /** Fill the bar of the splash (index.html). It never moves backwards. */
 export function splashProgress(percent: number): void {
-  (window as { __loadBar?: { set: (percent: number) => void } }).__loadBar?.set(percent);
+  const page = window as { __loadBar?: { set: (percent: number) => void }; __loadOk?: () => void };
+  page.__loadBar?.set(percent);
+  if (percent >= 50) page.__loadOk?.();
 }
 
 let covering = true;

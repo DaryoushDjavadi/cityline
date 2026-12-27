@@ -665,8 +665,8 @@ export class SkiResortLayer {
   }
 
   /** Lift in hand: the real stations, towers and rope, red while it cannot be built. */
-  setPreview(city: CityState, valleyCell: number | null, summitCell: number | null, valid: boolean, model = 0): void {
-    const sig = `${valleyCell ?? -1}:${summitCell ?? -1}:${valid ? 1 : 0}:${model}:td${city.terrainDeltas?.rev ?? 0}:${city.revision}`;
+  setPreview(city: CityState, valleyCell: number | null, summitCell: number | null, valid: boolean, model = 0, moving: "valley" | "summit" | null = null): void {
+    const sig = `${moving}:${valleyCell ?? -1}:${summitCell ?? -1}:${valid ? 1 : 0}:${model}:td${city.terrainDeltas?.rev ?? 0}:${city.revision}`;
     if (sig === this.lastPreviewSig) return;
     this.lastPreviewSig = sig;
     this.clearGroup(this.previewGroup);
@@ -685,17 +685,18 @@ export class SkiResortLayer {
     }
     const route = skiSpanRoute(city, valleyCell, summitCell);
     this.previewGroup.add(new THREE.Mesh(new RopeLine(city, route).geometry(model), material));
-    this.addStationSign("TAL", valid, route.valley.x, route.valley.y, route.valley.z);
-    this.addStationSign("GIPFEL", valid, route.summit.x, route.summit.y, route.summit.z);
+    this.addStationSign("TAL", valid, route.valley.x, route.valley.y, route.valley.z, moving === "valley");
+    this.addStationSign("GIPFEL", valid, route.summit.x, route.summit.y, route.summit.z, moving === "summit");
   }
 
   /** Sign on a pole above a station while placing the lift; keeps its size on screen so it reads from far away. */
-  private addStationSign(text: string, valid: boolean, x: number, y: number, z: number): void {
+  private addStationSign(text: string, valid: boolean, x: number, y: number, z: number, moving = false): void {
     const canvas = document.createElement("canvas");
     canvas.width = 384;
     canvas.height = 112;
     const ctx = canvas.getContext("2d")!;
-    ctx.fillStyle = valid ? "#fbf3e2" : "#d9482c";
+    // Yellow: this is the station that a tap or drag moves
+    ctx.fillStyle = !valid ? "#d9482c" : moving ? "#f2b632" : "#fbf3e2";
     ctx.strokeStyle = valid ? "#5b4c58" : "#fbf3e2";
     ctx.lineWidth = 8;
     ctx.beginPath();

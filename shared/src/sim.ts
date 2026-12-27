@@ -804,7 +804,7 @@ export function cityLedger(city: CityState): { income: number; upkeep: number } 
   return {
     // 0.141: from Dorf (48 Einwohner) on, taxes per building sink gently with city size (big cities
     // earn less per house), so money grows slower later without touching the first small town.
-    income: Math.floor(applyBoost(city, income) * sizeTaxFactor(city) + (zoo?.income ?? 0) + rail.income),
+    income: Math.floor(applyBoost(city, income, sizeTaxFactor(city)) + (zoo?.income ?? 0) + rail.income),
     upkeep: maintenanceCost(city) + Math.round(zoo?.cost ?? 0) + rail.upkeep + cityUpkeep(city) + logisticsDriverUpkeep(city) + constructionWorkerUpkeep(city),
   };
 }
@@ -961,12 +961,12 @@ export function cityEconomyBreakdown(city: CityState): EconomyBreakdown {
   }
 
   const baseSum = hubsRaw + residentialRaw + commercialRaw + industrialRaw + resourcesRaw;
-  const boostedSum = applyBoost(city, baseSum);
   const sizeFactor = sizeTaxFactor(city);
+  const boostedSum = applyBoost(city, baseSum, sizeFactor);
   const zoo = city.progress && !city.progress.off ? city.progress.zoo : undefined;
   const rail = railBooks(city);
   const parkAndRailIncome = (zoo?.income ?? 0) + rail.income;
-  const totalIncome = Math.floor(boostedSum * sizeFactor + parkAndRailIncome);
+  const totalIncome = Math.floor(boostedSum + parkAndRailIncome);
 
   const buildingsAndServices = maintenanceCost(city);
   const infrastructure = cityUpkeep(city);
@@ -1017,7 +1017,7 @@ export function cityEconomyBreakdown(city: CityState): EconomyBreakdown {
       resources: Math.round(resourcesRaw * sizeFactor),
       hubs: Math.round(hubsRaw * sizeFactor),
       parkAndRail: Math.round(parkAndRailIncome),
-      boostBonus: Math.round((boostedSum - baseSum) * sizeFactor),
+      boostBonus: Math.round(boostedSum - baseSum * sizeFactor),
       sizeTaxFactor: sizeFactor,
     },
     upkeepParts: {

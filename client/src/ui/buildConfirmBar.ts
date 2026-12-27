@@ -123,6 +123,8 @@ export interface BuildConfirmView {
   tone: "good" | "warn" | "bad";
   canRotate: boolean;
   /** Variants to pick from, each with a card picture. */
+  /** Two or more parts of one building that can be moved one by one. */
+  parts?: { id: string; name: string; active: boolean }[];
   choices?: { id: number; name: string; note: string; picture: string; active: boolean }[];
 }
 
@@ -151,6 +153,7 @@ export function mountBuildConfirmBar(
     onCancel: () => void;
     onRotate: () => void;
     onChoice?: (id: number) => void;
+    onPart?: (id: string) => void;
     /** Optional function returning the bottom offset in px above the build menu. */
     bottomOffset?: () => number;
   },
@@ -170,6 +173,7 @@ export function mountBuildConfirmBar(
     const button = (event.target as HTMLElement).closest<HTMLElement>("[data-bcb]");
     const act = button?.dataset.bcb;
     if (act === "choice") options.onChoice?.(Number(button!.dataset.id));
+    if (act === "part") options.onPart?.(button!.dataset.id!);
     if (act === "confirm") options.onConfirm();
     else if (act === "cancel") options.onCancel();
     else if (act === "rotate") options.onRotate();
@@ -195,6 +199,8 @@ export function mountBuildConfirmBar(
       + '<span class="bcb-name">' + escapeHtml(view.name) + '</span>'
       + '<small class="bcb-line ' + view.tone + '">' + escapeHtml(view.line) + '</small>'
       + '</div>'
+      + (view.parts ? '<div class="bcb-parts" role="group" aria-label="Station zum Verschieben">' + view.parts.map((p) =>
+        '<button type="button" data-bcb="part" data-id="' + p.id + '" aria-pressed="' + p.active + '">' + escapeHtml(p.name) + '</button>').join("") + '</div>' : "")
       + (view.choices ? '<div class="bcb-choices">' + view.choices.map((c) =>
         '<button type="button" data-bcb="choice" data-id="' + c.id + '" aria-pressed="' + c.active + '"><img src="' + BASE_URL + 'karten/' + c.picture + '.webp" alt="" /><b>' + escapeHtml(c.name) + '</b><small>' + escapeHtml(c.note) + '</small></button>').join("") + '</div>' : "")
       + '<div class="bcb-actions">'

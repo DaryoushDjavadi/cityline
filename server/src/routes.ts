@@ -8,6 +8,7 @@ import { cleanRoom } from "../../shared/src/protocol.ts";
 import { saveToCity } from "../../shared/src/save.ts";
 import { attachBugReports } from "./bugReports.ts";
 import { storageInfo } from "./persist.ts";
+import { attachProfiles } from "./profiles.ts";
 import type { attachCityServer } from "./rooms.ts";
 
 const REJECT_STATUS = { in_use: 409, stale: 409, forbidden: 403, bad_city: 400 } as const;
@@ -89,6 +90,7 @@ export function attachRoutes(app: Express, city: ReturnType<typeof attachCitySer
   const FEEDBACK_DATA_DIR = process.env.DATA_DIR
     ? path.resolve(process.env.DATA_DIR)
     : storageInfo().directory;
+  attachProfiles(app, FEEDBACK_DATA_DIR);
   const FEEDBACK_STATUS_FILE = path.join(FEEDBACK_DATA_DIR, "feedback-status.json");
 
   function loadFeedbackStatus(): FeedbackStatusMap {

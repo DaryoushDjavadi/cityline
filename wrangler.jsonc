@@ -10,8 +10,9 @@
   "vars": { "DATA_DIR": "/rooms" },
   "assets": {
     "directory": "client/dist",
-    "binding": "ASSETS",
-    "not_found_handling": "single-page-application",
+    // A missing file must be a real 404 (answered by the Worker): as a copy of the start page it would be
+    // remembered as game code for a year (see _headers) and the game would never start again.
+    "not_found_handling": "none",
     "run_worker_first": ["/api/*", "/health", "/ws"]
   },
   "durable_objects": { "bindings": [{ "name": "WORLD", "class_name": "World" }] },

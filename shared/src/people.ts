@@ -850,6 +850,81 @@ export function jobOpenings(city: CityState, workplace: number): number {
   return Math.max(0, effectiveJobCapacity(city, workplace) - filled);
 }
 
+/** Free seats per workplace, counted in one pass over the posts. Training seats (Tourismuszentrum) are left out. */
+function openSeats(city: CityState): { cell: number; open: number }[] {
+  const filled = new Map<number, number>();
+  for (let index = 0; index < city.posts.length; index += 1) {
+    const mark = city.posts[index]!;
+    if (mark > 0) filled.set(mark - 1, (filled.get(mark - 1) ?? 0) + 1);
+  }
+  const seats: { cell: number; open: number }[] = [];
+  for (let cell = 0; cell < city.services.length; cell += 1) {
+    if (city.levels[cell]! <= 0 && city.services[cell] === 0) continue;
+    if (!isWorkplace(city, cell) || city.services[cell] === ServiceKind.Tourism) continue;
+    const open = effectiveJobCapacity(city, cell) - (filled.get(cell) ?? 0);
+    if (open > 0) seats.push({ cell, open });
+  }
+  return seats;
+}
+
+/** Open jobs of the whole city and how many adults have none. */
+export function jobMarket(city: CityState): { open: number; seeking: number } {
+  return { open: openSeats(city).reduce((sum, seat) => sum + seat.open, 0), seeking: unemployedAdults(city).length };
+}
+
+/** What a filled seat brings in, roughly the bases of the ledger (cityLedger). */
+function seatWorth(city: CityState, cell: number): number {
+  const zone = city.zones[cell];
+  if (zone === Zone.Industrial || zone === Zone.Commercial) {
+    // Without power and water a shop or factory earns nothing: fill those last.
+    const bits = city.utility[cell]! & (POWER_BIT | WATER_BIT);
+    if (bits === 0) return 0;
+    return (zone === Zone.Industrial ? 16 : 12) * (bits === (POWER_BIT | WATER_BIT) ? 1 : 0.4);
+  }
+  return zone === Zone.Mine ? 11 : zone === Zone.Lumber ? 10 : zone === Zone.Farm ? 9 : 14;
+}
+
+/**
+ * Fill free seats with adults who have no job: one workplace, or the whole city (`workplace` < 0).
+ * City-wide everybody first gets one pair of hands (so food and wood keep coming), then the best paying seats.
+ * Educated people go to shops and offices, where their education pays most; ties go to the shortest way to work.
+ */
+export function fillJobs(city: CityState, workplace: number): { workplace: number; home: number; slot: number }[] {
+  const seats = workplace < 0
+    ? openSeats(city)
+    : [{ cell: workplace, open: jobOpenings(city, workplace) }].filter((seat) => seat.open > 0);
+  if (seats.length === 0) return [];
+  const people = unemployedAdults(city);
+  const hired: { workplace: number; home: number; slot: number }[] = [];
+  const worth = new Map(seats.map((seat) => [seat.cell, seatWorth(city, seat.cell)]));
+  seats.sort((a, b) => worth.get(b.cell)! - worth.get(a.cell)! || a.cell - b.cell);
+  const take = (seat: { cell: number; open: number }): boolean => {
+    const x = seat.cell % city.width;
+    const y = Math.floor(seat.cell / city.width);
+    const learned = city.zones[seat.cell] === Zone.Commercial ? 1 : -1;
+    let best = -1;
+    let score = -Infinity;
+    for (let k = 0; k < people.length; k += 1) {
+      const person = people[k]!;
+      const way = Math.abs((person.home % city.width) - x) + Math.abs(Math.floor(person.home / city.width) - y);
+      const value = learned * person.education * 1000 - way;
+      if (value > score) {
+        score = value;
+        best = k;
+      }
+    }
+    if (best < 0) return false;
+    const [person] = people.splice(best, 1);
+    city.posts[person!.home * POST_SLOTS + person!.slot] = seat.cell + 1;
+    seat.open -= 1;
+    hired.push({ workplace: seat.cell, home: person!.home, slot: person!.slot });
+    return true;
+  };
+  if (workplace < 0) for (const seat of seats) if (worth.get(seat.cell)! > 0 && !take(seat)) return hired;
+  for (const seat of seats) while (seat.open > 0) if (!take(seat)) return hired;
+  return hired;
+}
+
 export function isWorkplace(city: CityState, index: number): boolean {
   if (index < 0 || index >= city.services.length) return false;
   if (isHub(city, index)) return true;

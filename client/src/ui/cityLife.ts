@@ -15,6 +15,7 @@ import {
   cityMetrics,
   eventDef,
   incomeBoost,
+  jobMarket,
   landmarkBlock,
   ServiceKind,
   tierparkBlock,
@@ -33,6 +34,8 @@ export interface CityLifeHooks {
   choose(event: string, option: number): void;
   sound(cue: Cue): void;
   pickTool(tool: LandmarkTool): void;
+  /** Fill all open jobs of the city. */
+  staffCity(): void;
   locks(locks: Partial<Record<LandmarkTool, string | null>>): void;
   /** Called when the panel opens so other side panels can close. */
   opened(): void;
@@ -105,6 +108,11 @@ export class CityLife {
     this.body = this.panel.querySelector("#life-body") as HTMLElement;
     (this.panel.querySelector("#life-close") as HTMLButtonElement).addEventListener("click", () => this.toggle(false));
     this.body.addEventListener("click", (event) => {
+      if ((event.target as HTMLElement).closest("[data-staff-city]")) {
+        this.hooks.staffCity();
+        this.render(true);
+        return;
+      }
       const target = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-build]");
       if (!target) return;
       this.hooks.pickTool(target.dataset.build as LandmarkTool);
@@ -123,6 +131,11 @@ export class CityLife {
     this.card.setAttribute("role", "dialog");
     this.card.setAttribute("aria-live", "polite");
     this.card.addEventListener("click", (event) => {
+      // While riding, flying or diving the card waits as a small button (see leisten.css)
+      if ((event.target as HTMLElement).closest(".event-chip")) {
+        this.card.classList.add("unfolded");
+        return;
+      }
       const target = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-option]");
       if (!target || target.disabled || !this.city?.progress?.event) return;
       const id = this.city.progress.event.id;
@@ -318,7 +331,8 @@ export class CityLife {
     if (key !== this.cardKey) {
       this.cardKey = key;
       const last = def.options.length - 1;
-      this.card.innerHTML = `<div class="event-head"><small>Ereignis · Entscheidung</small><strong>${esc(def.title)}</strong></div><p class="event-text">${esc(def.text)}</p><div class="event-options">${def.options
+      this.card.classList.remove("unfolded");
+      this.card.innerHTML = `<button type="button" class="event-chip"><b>${esc(def.title)}</b>Entscheiden</button><div class="event-head"><small>Ereignis · Entscheidung</small><strong>${esc(def.title)}</strong></div><p class="event-text">${esc(def.text)}</p><div class="event-options">${def.options
         .map((option, index) => {
           const poor = option.cost > meta.funds;
           const cost = option.cost > 0 ? money(option.cost) : "kostenlos";
@@ -418,6 +432,8 @@ export class CityLife {
     }</section>`;
 
     const econ = cityEconomyBreakdown(city);
+    const market = jobMarket(city);
+    const fillable = Math.min(market.open, market.seeking);
     const netTone = econ.net > 0 ? "good" : econ.net < 0 ? "bad" : "";
     const netSign = econ.net >= 0 ? "+" : "−";
     const pwrTone = econ.chains.power.capacity > 0 && econ.chains.power.used <= econ.chains.power.capacity ? (econ.chains.power.used >= econ.chains.power.capacity * 0.9 ? "warn" : "good") : econ.chains.power.used > 0 ? "bad" : "";
@@ -444,7 +460,9 @@ export class CityLife {
       `<li class="${foodTone}"><span>Nahrung</span><b>+${econ.chains.food.produced} / −${econ.chains.food.need} · Lager ${econ.chains.food.stock}</b></li>` +
       `<li class="${woodTone}"><span>Holz</span><b>+${econ.chains.wood.produced} · Lager ${econ.chains.wood.stock}</b></li>` +
       `<li class="${steelTone}"><span>Erz → Stahl</span><b>${esc(steelStatus)}</b></li>` +
+      `<li class="${market.open > 0 ? "warn" : "good"}"><span>Arbeit</span><b>${market.open} ${market.open === 1 ? "Stelle" : "Stellen"} frei · ${market.seeking} suchen</b></li>` +
       `</ul>` +
+      (fillable > 0 ? `<button type="button" class="life-staff" data-staff-city>${fillable === 1 ? "Freie Stelle" : `${fillable} freie Stellen`} in der Stadt besetzen</button>` : "") +
       synHtml +
       `<details class="life-econ-details"${this.econOpen ? " open" : ""}>` +
       `<summary class="life-econ-summary">Bilanz: +${money(econ.income)} Einnahmen · −${money(econ.upkeep)} Unterhalt</summary>` +

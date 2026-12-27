@@ -4,6 +4,7 @@
  *
  * Pure physics core (createSurfPhysicsState, stepSurfPhysics) is exported for headless unit tests.
  */
+import { rideButtonInner, setRideButton } from "./rideButtons.ts";
 import * as THREE from "three";
 import {
   cellIndex,
@@ -897,7 +898,7 @@ export class SurfRide {
     }
     this.camReady = false;
     this.camFor()?.attach();
-    if (this.camBtnEl) this.camBtnEl.textContent = "Kamera: " + VIEW_NAMES[this.view];
+    setRideButton(this.camBtnEl, "Kamera: " + VIEW_NAMES[this.view]);
     if (this.rig) this.rig.avatar.visible = this.view !== "ich";
   }
 
@@ -1279,7 +1280,7 @@ export class SurfRide {
   /** "TUBE-RIFF · NORDKÜSTE · 2,4 M · ★★★★☆" */
   private spotTitle(): string {
     const { spot, surf } = this.host!.sim;
-    return `${spot.style.name} · ${coastName(spot)} · ${(surf.height * 2.6).toFixed(1).replace(".", ",")} m · ${surfStars(surf.stars)}`.toUpperCase();
+    return `${spot.style.name} · ${(surf.height * 2.6).toFixed(1).replace(".", ",")} m`.toUpperCase();
   }
 
   private burstSpray(wx: number, wy: number, wz: number, count: number, power: number): void {
@@ -1444,14 +1445,14 @@ export class SurfRide {
       '    <span class="wb-stat surf-spot" data-role="spot"></span>',
       '  </div>',
       '  <div class="wb-actions">',
-      '    <button type="button" class="wb-btn" data-act="spot"' + ((this.host?.sims?.length ?? 0) > 1 ? "" : " hidden") + '>Nächster Spot</button>',
-      '    <button type="button" class="wb-btn" data-act="lineup">Lineup</button>',
-      '    <button type="button" class="wb-btn" data-act="cam">Kamera: ' + VIEW_NAMES[this.view] + '</button>',
+      '    <button type="button" class="wb-btn" data-act="spot"' + ((this.host?.sims?.length ?? 0) > 1 ? "" : " hidden") + ' aria-label="Nächster Spot">' + rideButtonInner("spot", "Nächster Spot") + "</button>",
+      '    <button type="button" class="wb-btn" data-act="lineup" aria-label="Zum Lineup">' + rideButtonInner("lineup", "Lineup") + "</button>",
+      '    <button type="button" class="wb-btn" data-act="cam" aria-label="Kamera wechseln">' + rideButtonInner("camera", "Kamera: " + VIEW_NAMES[this.view]) + "</button>",
       '    <span class="wb-zoom" role="group" aria-label="Kameraabstand">',
       '      <button type="button" class="wb-btn" data-act="near" aria-label="Kamera näher">−</button>',
       '      <button type="button" class="wb-btn" data-act="far" aria-label="Kamera weiter weg">+</button>',
       '    </span>',
-      '    <button type="button" class="wb-btn wb-btn-exit" data-act="exit">Beenden</button>',
+      '    <button type="button" class="wb-btn wb-btn-exit" data-act="exit" aria-label="Beenden">' + rideButtonInner("exit", "Beenden") + "</button>",
       '  </div>',
       '</div>',
       '<div class="surf-under" data-role="under"></div>',

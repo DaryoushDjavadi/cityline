@@ -340,6 +340,10 @@ export function parseCommand(raw: unknown): Command | null {
     if ((command.slot as number) < 0 || (command.slot as number) > 7) return null;
     return { type: "hire", workplace: command.workplace as number, home: command.home as number, slot: command.slot as number };
   }
+  if (command.type === "staff") {
+    if (!Number.isInteger(command.workplace) || (command.workplace as number) < -1) return null;
+    return { type: "staff", workplace: command.workplace as number };
+  }
   if (command.type === "trade") {
     if (!Number.isInteger(command.index) || typeof command.deal !== "string" || !tradeDeal(command.deal)) return null;
     return { type: "trade", index: command.index as number, deal: command.deal };
@@ -423,6 +427,7 @@ export function commandCells(command: Command): number[] {
   if (command.type === "choose" || command.type === "relaxed" || command.type === "order" || command.type === "zoo" || command.type === "sea" || command.type === "tourism" || command.type === "wildlife") return command.type === "tourism" && command.action === "track" ? [command.home] : [];
   if (command.type === "service" || command.type === "budget" || command.type === "gift" || command.type === "trade" || command.type === "farm" || command.type === "mine" || command.type === "lumber" || command.type === "logistics" || command.type === "construction" || command.type === "houseUpgrade" || command.type === "station" || command.type === "rotate") return [command.index];
   if (command.type === "hire") return [command.workplace, command.home];
+  if (command.type === "staff") return command.workplace >= 0 ? [command.workplace] : [];
   if (command.type === "move") return [command.from, command.to];
   return command.cells;
 }

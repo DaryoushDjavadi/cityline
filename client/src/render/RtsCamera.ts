@@ -196,6 +196,47 @@ export class RtsCamera {
     };
   }
 
+  /** Move so that all points are seen inside `free` (screen part not covered by panels, in -1…1). */
+  frame(points: readonly THREE.Vector3[], free: { left: number; right: number; bottom: number; top: number }): void {
+    const { target, camera } = this;
+    const before = { x: target.x, z: target.z, distance: this.distance, polar: this.polar, ground: this.smoothGround, far: this.smoothFar, camY: this.smoothCamY };
+    const p = new THREE.Vector3();
+    target.x = points.reduce((sum, q) => sum + q.x, 0) / points.length;
+    target.z = points.reduce((sum, q) => sum + q.z, 0) / points.length;
+    this.polar = 0.72;
+    for (this.distance = 130; this.distance < 900; this.distance *= 1.12) {
+      let fits = false;
+      for (let round = 0; round < 4 && !fits; round += 1) {
+        this.pose(0);
+        camera.updateMatrixWorld(true);
+        let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+        for (const q of points) {
+          p.copy(q).project(camera);
+          x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x);
+          y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y);
+        }
+        fits = x0 >= free.left && x1 <= free.right && y0 >= free.bottom && y1 <= free.top;
+        if (fits || x1 - x0 > free.right - free.left || y1 - y0 > free.top - free.bottom) break;
+        const reach = this.distance * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+        const dx = ((x0 + x1) / 2 - (free.left + free.right) / 2) * reach * camera.aspect;
+        const dy = ((y0 + y1) / 2 - (free.bottom + free.top) / 2) * reach / Math.cos(this.polar);
+        target.x += Math.cos(this.azimuth) * dx - Math.sin(this.azimuth) * dy;
+        target.z += -Math.sin(this.azimuth) * dx - Math.cos(this.azimuth) * dy;
+      }
+      if (fits) break;
+    }
+    const goal = { x: target.x, z: target.z, distance: this.distance };
+    target.x = before.x;
+    target.z = before.z;
+    this.distance = before.distance;
+    this.polar = before.polar;
+    this.pose(0);
+    this.smoothGround = before.ground;
+    this.smoothFar = before.far;
+    this.smoothCamY = before.camY;
+    this.focusNear(goal.x, goal.z, goal.distance);
+  }
+
   /** Wide overview of the island, used when a level starts. */
   resetOverview(): void {
     this.focusEase = null;

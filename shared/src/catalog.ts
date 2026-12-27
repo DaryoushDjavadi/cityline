@@ -131,7 +131,7 @@ export const SERVICES: Record<number, ServiceInfo> = {
     name: "Rathaus",
     cost: COST.hall,
     woodCost: 20,
-    upkeep: 30,
+    upkeep: 14,
     radius: 11,
     blurb: "Wahrzeichen ab Stadt. +6 % auf alle Einnahmen, Ereignisse bringen mehr.",
   },

@@ -2847,8 +2847,9 @@ gl_Position = projectionMatrix * mvPosition;`,
     summitCell: number | null,
     valid: boolean,
     model = 0,
+    moving: "valley" | "summit" | null = null,
   ): void {
-    this.skiResort.setPreview(city, valleyCell, summitCell, valid, model);
+    this.skiResort.setPreview(city, valleyCell, summitCell, valid, model, moving);
   }
 
   setLocks(city: CityState, cells: number[]): void {
