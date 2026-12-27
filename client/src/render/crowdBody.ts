@@ -222,9 +222,9 @@ function trunk(body: CrowdBody, colors: CrowdPalette): THREE.BufferGeometry {
       both(() => sheet(3, 2, (u, v, lift) => new THREE.Vector3(0.015 + u * 0.1, -0.34 + v * 0.36, -0.1 - (1 - v) * 0.05 - (lift ? 0.012 : 0))), dark);
     }
     const open: Line = (y) => (tail ? 0.45 : 0.3) + 0.45 * ramp(0.2, 0.36, y);
-    shell(top, open, tail ? 0.02 : -0.03, tail ? 0.02 : 0.014);
+    shell(top, open, tail ? 0.02 : body.legs === "skirt" ? 0.07 : -0.03, tail ? 0.02 : 0.014);
     both(() => TRUNK.patch(0.2, 0.385, (y) => open(y) - 0.04, (y) => open(y) + 0.36 * ramp(0.2, 0.31, y), tail ? 0.026 : 0.021, 0.008, 2, 3), dark);
-    if (!tail) belt();
+    if (!tail && body.legs !== "skirt") belt();
   } else if (body.top === "hoodie") {
     const roll = Array.from({ length: 7 }, (_, k) => {
       const a = -2.6 + (k / 6) * 5.2;
