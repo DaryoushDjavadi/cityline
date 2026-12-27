@@ -4,6 +4,7 @@
  * preview (next piece, station footprint). Trains follow the smooth centre line from coaster.ts
  * with the same speed profile the ratings use (gravity, friction, chain lift, station tyres).
  */
+import { uploadUsed } from "./instanceUpload.ts";
 import * as THREE from "three";
 import {
   CARS_MAX,
@@ -1367,12 +1368,12 @@ export class CoasterLayer {
     }
     this.cars.count = n;
     this.cars.visible = n > 0;
-    this.cars.instanceMatrix.needsUpdate = true;
-    if (this.cars.instanceColor) this.cars.instanceColor.needsUpdate = true;
+    uploadUsed(this.cars.instanceMatrix, this.cars.count);
+    if (this.cars.instanceColor) uploadUsed(this.cars.instanceColor, this.cars.count);
     this.rafts.count = rn;
     this.rafts.visible = rn > 0;
-    this.rafts.instanceMatrix.needsUpdate = true;
-    if (this.rafts.instanceColor) this.rafts.instanceColor.needsUpdate = true;
+    uploadUsed(this.rafts.instanceMatrix, this.rafts.count);
+    if (this.rafts.instanceColor) uploadUsed(this.rafts.instanceColor, this.rafts.count);
     if (useExt && extCounts) {
       for (let i = 0; i < this.externalRiderMeshes.length; i += 1) {
         const mesh = this.externalRiderMeshes[i]!;
@@ -1380,8 +1381,8 @@ export class CoasterLayer {
         mesh.count = c;
         mesh.visible = c > 0;
         if (c > 0) {
-          mesh.instanceMatrix.needsUpdate = true;
-          if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+          uploadUsed(mesh.instanceMatrix, mesh.count);
+          if (mesh.instanceColor) uploadUsed(mesh.instanceColor, mesh.count);
         }
       }
     } else {
@@ -1389,8 +1390,8 @@ export class CoasterLayer {
         mesh.count = r[k];
         mesh.visible = r[k] > 0;
         if (r[k] > 0) {
-          mesh.instanceMatrix.needsUpdate = true;
-          if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+          uploadUsed(mesh.instanceMatrix, mesh.count);
+          if (mesh.instanceColor) uploadUsed(mesh.instanceColor, mesh.count);
         }
       });
     }
@@ -1458,7 +1459,7 @@ export class CoasterLayer {
     this.droplets.length = alive;
     this.splashMesh.count = alive;
     this.splashMesh.visible = alive > 0;
-    if (alive > 0) this.splashMesh.instanceMatrix.needsUpdate = true;
+    if (alive > 0) uploadUsed(this.splashMesh.instanceMatrix, this.splashMesh.count);
   }
 
     private carMatrix(path: TrackPath, s: number, out: THREE.Matrix4): void {

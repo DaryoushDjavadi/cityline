@@ -1,4 +1,5 @@
 /** Soft powder snow: round, see-through puffs that always face the camera, plus snow on the lens. */
+import { uploadUsed } from "../render/instanceUpload.ts";
 import * as THREE from "three";
 
 const MAX_PUFFS = 120;
@@ -97,7 +98,7 @@ export class PowderCloud {
       this.dummy.updateMatrix();
       this.mesh.setMatrixAt(i, this.dummy.matrix);
     }
-    this.mesh.instanceMatrix.needsUpdate = true;
+    uploadUsed(this.mesh.instanceMatrix, this.mesh.count);
     this.fade.needsUpdate = true;
   }
 

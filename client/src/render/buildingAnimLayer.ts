@@ -1,3 +1,4 @@
+import { uploadUsed } from "./instanceUpload.ts";
 import * as THREE from "three";
 import {
   cellCoords,
@@ -573,7 +574,7 @@ export class BuildingAnimLayer {
     }
     this.windmills.count = n;
     this.windmills.visible = n > 0;
-    if (n > 0) this.windmills.instanceMatrix.needsUpdate = true;
+    if (n > 0) uploadUsed(this.windmills.instanceMatrix, this.windmills.count);
 
     // 2. Mine winding wheels + moving ore carts
     n = 0;
@@ -600,8 +601,8 @@ export class BuildingAnimLayer {
     this.oreCarts.count = n;
     this.oreCarts.visible = n > 0;
     if (n > 0) {
-      this.mineWheels.instanceMatrix.needsUpdate = true;
-      this.oreCarts.instanceMatrix.needsUpdate = true;
+      uploadUsed(this.mineWheels.instanceMatrix, this.mineWheels.count);
+      uploadUsed(this.oreCarts.instanceMatrix, this.oreCarts.count);
     }
 
     // 3. Spedition barrier gates + pulsing amber dispatch beacons
@@ -646,10 +647,10 @@ export class BuildingAnimLayer {
     }
     this.beacons.count = bn;
     this.beacons.visible = bn > 0;
-    if (n > 0) this.barriers.instanceMatrix.needsUpdate = true;
+    if (n > 0) uploadUsed(this.barriers.instanceMatrix, this.barriers.count);
     if (bn > 0) {
-      this.beacons.instanceMatrix.needsUpdate = true;
-      if (this.beacons.instanceColor) this.beacons.instanceColor.needsUpdate = true;
+      uploadUsed(this.beacons.instanceMatrix, this.beacons.count);
+      if (this.beacons.instanceColor) uploadUsed(this.beacons.instanceColor, this.beacons.count);
     }
 
     // 4. Airport rotating radar dishes, fluttering windsocks & dusk/night runway approach lights
@@ -739,14 +740,14 @@ export class BuildingAnimLayer {
     this.windsocks.count = n;
     this.windsocks.visible = n > 0;
     if (n > 0) {
-      this.radars.instanceMatrix.needsUpdate = true;
-      this.windsocks.instanceMatrix.needsUpdate = true;
+      uploadUsed(this.radars.instanceMatrix, this.radars.count);
+      uploadUsed(this.windsocks.instanceMatrix, this.windsocks.count);
     }
     this.runwayLights.count = rn;
     this.runwayLights.visible = rn > 0;
     if (rn > 0) {
-      this.runwayLights.instanceMatrix.needsUpdate = true;
-      if (this.runwayLights.instanceColor) this.runwayLights.instanceColor.needsUpdate = true;
+      uploadUsed(this.runwayLights.instanceMatrix, this.runwayLights.count);
+      if (this.runwayLights.instanceColor) uploadUsed(this.runwayLights.instanceColor, this.runwayLights.count);
     }
 
     // 5. Slewing Harbor Cranes + swinging cargo hooks
@@ -778,8 +779,8 @@ export class BuildingAnimLayer {
     this.harborHooks.count = n;
     this.harborHooks.visible = n > 0;
     if (n > 0) {
-      this.harborCranes.instanceMatrix.needsUpdate = true;
-      this.harborHooks.instanceMatrix.needsUpdate = true;
+      uploadUsed(this.harborCranes.instanceMatrix, this.harborCranes.count);
+      uploadUsed(this.harborHooks.instanceMatrix, this.harborHooks.count);
     }
 
     // 6. Waving civic flags (School, Police, City Hall)
@@ -799,8 +800,8 @@ export class BuildingAnimLayer {
     this.flags.count = n;
     this.flags.visible = n > 0;
     if (n > 0) {
-      this.flags.instanceMatrix.needsUpdate = true;
-      if (this.flags.instanceColor) this.flags.instanceColor.needsUpdate = true;
+      uploadUsed(this.flags.instanceMatrix, this.flags.count);
+      if (this.flags.instanceColor) uploadUsed(this.flags.instanceColor, this.flags.count);
     }
 
     // 7. Subtle alternating emergency blue lights on Fire & Police (brighter at night, calm by day)
@@ -821,8 +822,8 @@ export class BuildingAnimLayer {
     this.sirens.count = n;
     this.sirens.visible = n > 0;
     if (n > 0) {
-      this.sirens.instanceMatrix.needsUpdate = true;
-      if (this.sirens.instanceColor) this.sirens.instanceColor.needsUpdate = true;
+      uploadUsed(this.sirens.instanceMatrix, this.sirens.count);
+      if (this.sirens.instanceColor) uploadUsed(this.sirens.instanceColor, this.sirens.count);
     }
 
     // 8. Soft rising chimney smoke & cooling-tower steam puffs (gfx-scaled, 0 per-frame allocations)
@@ -850,8 +851,8 @@ export class BuildingAnimLayer {
     this.smoke.count = p;
     this.smoke.visible = p > 0;
     if (p > 0) {
-      this.smoke.instanceMatrix.needsUpdate = true;
-      if (this.smoke.instanceColor) this.smoke.instanceColor.needsUpdate = true;
+      uploadUsed(this.smoke.instanceMatrix, this.smoke.count);
+      if (this.smoke.instanceColor) uploadUsed(this.smoke.instanceColor, this.smoke.count);
     }
     // 9. Stadtpark shimmering fountain plumes
     n = 0;
@@ -866,7 +867,7 @@ export class BuildingAnimLayer {
     }
     this.fountains.count = n;
     this.fountains.visible = n > 0;
-    if (n > 0) this.fountains.instanceMatrix.needsUpdate = true;
+    if (n > 0) uploadUsed(this.fountains.instanceMatrix, this.fountains.count);
 
     // 10. Offshore bobbing harbor navigation buoys + dusk/night flashing channel beacons
     n = 0;
@@ -902,14 +903,14 @@ export class BuildingAnimLayer {
     this.buoys.count = n;
     this.buoys.visible = n > 0;
     if (n > 0) {
-      this.buoys.instanceMatrix.needsUpdate = true;
-      if (this.buoys.instanceColor) this.buoys.instanceColor.needsUpdate = true;
+      uploadUsed(this.buoys.instanceMatrix, this.buoys.count);
+      if (this.buoys.instanceColor) uploadUsed(this.buoys.instanceColor, this.buoys.count);
     }
     this.buoyLights.count = bl;
     this.buoyLights.visible = bl > 0;
     if (bl > 0) {
-      this.buoyLights.instanceMatrix.needsUpdate = true;
-      if (this.buoyLights.instanceColor) this.buoyLights.instanceColor.needsUpdate = true;
+      uploadUsed(this.buoyLights.instanceMatrix, this.buoyLights.count);
+      if (this.buoyLights.instanceColor) uploadUsed(this.buoyLights.instanceColor, this.buoyLights.count);
     }
 
     // 11. Spinning circular saw blades on lumber sawmills
@@ -924,7 +925,7 @@ export class BuildingAnimLayer {
     }
     this.sawBlades.count = n;
     this.sawBlades.visible = n > 0;
-    if (n > 0) this.sawBlades.instanceMatrix.needsUpdate = true;
+    if (n > 0) uploadUsed(this.sawBlades.instanceMatrix, this.sawBlades.count);
 
     // 12. Gently bobbing & tacking coastal sailboats / fishing cutters
     const sailCap = gfxLevel === "low" ? 6 : gfxLevel === "medium" ? 10 : MAX_SAILBOATS;
@@ -951,8 +952,8 @@ export class BuildingAnimLayer {
     this.sailboats.count = sn;
     this.sailboats.visible = sn > 0;
     if (sn > 0) {
-      this.sailboats.instanceMatrix.needsUpdate = true;
-      if (this.sailboats.instanceColor) this.sailboats.instanceColor.needsUpdate = true;
+      uploadUsed(this.sailboats.instanceMatrix, this.sailboats.count);
+      if (this.sailboats.instanceColor) uploadUsed(this.sailboats.instanceColor, this.sailboats.count);
     }
   }
 

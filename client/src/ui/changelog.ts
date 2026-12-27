@@ -21,6 +21,8 @@ export const CHANGELOG: PatchNote[] = [
       "Handy drehen: Das Bild bleibt nach dem Wechsel zwischen Hoch- und Querformat nicht mehr verzerrt.",
       "Der Höhen-Modus (Taste G) zeigt wieder Höhenlinien: dünn alle 2 m, dick alle 10 m, dazu die Schneegrenze.",
       "Landest du mit dem Snowboard im Wasser, schwimmst du ans Ufer und läufst an der Küste weiter.",
+      "Baumenü: Gebäude, die erst mit einem höheren Rang kommen (etwa der Hafen ab 48 Einwohnern), stehen jetzt ausgegraut mit Schloss und dem nötigen Rang da, statt zu fehlen. Antippen zeigt, was noch nötig ist.",
+      "Flüssiger: Was sich nicht verändert, wird nicht mehr in jedem Bild neu berechnet oder an die Grafikkarte geschickt.",
     ],
   },
   {

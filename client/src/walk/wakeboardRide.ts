@@ -3,6 +3,7 @@
  * 3D Wakeboarder (buildAvatarRig + sporty life vest), Spray Particles, 3P/1P Cameras,
  * Mobile-first Parkschild HUD (2D Virtual Thumbstick + Trick Buttons) & WebAudio.
  */
+import { uploadUsed } from "../render/instanceUpload.ts";
 import { RideCam } from "./rideCam.ts";
 import { buildBoardModel } from "../render/boardModel.ts";
 import { restBoard } from "./snowTerrain.ts";
@@ -400,7 +401,7 @@ export class WakeboardRide {
     for (let i = 0; i < this.maxParticles; i += 1) {
       this.sprayMesh.setMatrixAt(i, this.dummy.matrix);
     }
-    this.sprayMesh.instanceMatrix.needsUpdate = true;
+    uploadUsed(this.sprayMesh.instanceMatrix, this.sprayMesh.count);
     host.scene.add(this.sprayMesh);
 
     this.syncRiderWorldFromRope(boat, 0);
@@ -1279,7 +1280,7 @@ export class WakeboardRide {
       this.dummy.updateMatrix();
       this.sprayMesh.setMatrixAt(i, this.dummy.matrix);
     }
-    this.sprayMesh.instanceMatrix.needsUpdate = true;
+    uploadUsed(this.sprayMesh.instanceMatrix, this.sprayMesh.count);
   }
 
   private showCallout(text: string): void {

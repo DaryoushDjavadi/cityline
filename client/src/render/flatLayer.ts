@@ -5,6 +5,7 @@
  * gondolas, Victorian scalloped carousel with prancing bob, open steel-lattice observation tower, fairground
  * bumper-car pavilion with individually weaving retro cars, and procedural chase lighting per ride.
  */
+import { uploadUsed } from "./instanceUpload.ts";
 import * as THREE from "three";
 import {
   FLAT_INFO,
@@ -724,8 +725,8 @@ export class FlatLayer {
       lights.setMatrixAt(i, this.lightDummy.matrix);
       lights.setColorAt(i, this.lightColor.setHex(i % 2 === 0 ? 0xfff0b8 : GOLD));
     }
-    lights.instanceMatrix.needsUpdate = true;
-    if (lights.instanceColor) lights.instanceColor.needsUpdate = true;
+    uploadUsed(lights.instanceMatrix, lights.count);
+    if (lights.instanceColor) uploadUsed(lights.instanceColor, lights.count);
     if (lightSpots[0]?.onSpin) spin.add(lights);
     else root.add(lights);
 
@@ -1004,7 +1005,7 @@ export class FlatLayer {
         this.lightColor.setHex(i % 2 === 0 ? 0xfff2c2 : 0xffbe54).multiplyScalar(bright);
         mesh.lights.setColorAt(i, this.lightColor);
       }
-      if (mesh.lights.instanceColor) mesh.lights.instanceColor.needsUpdate = true;
+      if (mesh.lights.instanceColor) uploadUsed(mesh.lights.instanceColor, mesh.lights.count);
 
       if (mesh.riderList.length > 0 && (mesh.kind === "wheel" || mesh.kind === "bumper" || mesh.kind === "carousel")) {
         this.syncRideRiders(mesh);
@@ -1114,10 +1115,10 @@ export class FlatLayer {
     const headCount = !this.externalRider && (mesh.kind === "bumper" || this.riderGeom?.head) ? n : 0;
     mesh.riderHead.count = headCount;
     mesh.riderHead.visible = headCount > 0;
-    mesh.riderBody.instanceMatrix.needsUpdate = true;
-    mesh.riderHead.instanceMatrix.needsUpdate = true;
-    if (mesh.riderBody.instanceColor) mesh.riderBody.instanceColor.needsUpdate = true;
-    if (mesh.riderHead.instanceColor) mesh.riderHead.instanceColor.needsUpdate = true;
+    uploadUsed(mesh.riderBody.instanceMatrix, mesh.riderBody.count);
+    uploadUsed(mesh.riderHead.instanceMatrix, mesh.riderHead.count);
+    if (mesh.riderBody.instanceColor) uploadUsed(mesh.riderBody.instanceColor, mesh.riderBody.count);
+    if (mesh.riderHead.instanceColor) uploadUsed(mesh.riderHead.instanceColor, mesh.riderHead.count);
   }
 
   /** 0.203: Live 3D world eye position & look direction for a riding guest (used by FP & 3P follow camera). */

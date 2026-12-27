@@ -5238,7 +5238,7 @@ export class Game {
     document.body.dataset.waterNet = live.water ? "on" : "off";
     this.hud.setOverlays(live);
     this.hud.setStats(meta, (bit) => goalProgress(this.city, bit));
-    this.hud.setBuildUnlock(meta.progress?.rank ?? 0, this.playKind === "level");
+    this.hud.setBuildUnlock(Math.max(meta.progress?.rank ?? 0, rankFor(meta.stats.population)), this.playKind === "level");
     this.lastStats = meta.stats;
     this.syncWildlifeUi();
     this.life.update(this.city, meta);

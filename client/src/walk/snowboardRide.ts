@@ -1,5 +1,6 @@
 /** 0.207: Interactive 3D Snowboard Mode (1P & 3P) — authentic downhill carving, snow spray, Funpark Kickers/Rails/Boxes/Pipes, Tricks & Combos, optional skippable Sessellift ride, WebAudio & Multiplayer pose broadcast. */
 
+import { uploadUsed } from "../render/instanceUpload.ts";
 import * as THREE from "three";
 import { disposeObject3D } from "../render/dispose3d.ts";
 import {
@@ -443,8 +444,8 @@ export class SnowboardRide {
       this.sprayMesh.setMatrixAt(i, this.dummy.matrix);
       this.sprayMesh.setColorAt(i, this.snowColor);
     }
-    this.sprayMesh.instanceMatrix.needsUpdate = true;
-    this.sprayMesh.instanceColor.needsUpdate = true;
+    uploadUsed(this.sprayMesh.instanceMatrix, this.sprayMesh.count);
+    uploadUsed(this.sprayMesh.instanceColor!, this.sprayMesh.count);
     scene.add(this.root, this.sprayMesh);
 
     if (opts.rideLift) {
@@ -1315,8 +1316,8 @@ export class SnowboardRide {
       this.dummy.updateMatrix();
       this.sprayMesh.setMatrixAt(i, this.dummy.matrix);
     }
-    this.sprayMesh.instanceMatrix.needsUpdate = true;
-    if (this.sprayMesh.instanceColor) this.sprayMesh.instanceColor.needsUpdate = true;
+    uploadUsed(this.sprayMesh.instanceMatrix, this.sprayMesh.count);
+    if (this.sprayMesh.instanceColor) uploadUsed(this.sprayMesh.instanceColor, this.sprayMesh.count);
   }
 
   private updateCamera(dt: number): void {

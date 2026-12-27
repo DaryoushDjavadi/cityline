@@ -6,6 +6,7 @@
  * build mode (grid, furniture preview, removal marker), animal selection and care reactions
  * (hearts, stars) live here too – there is no separate interior scene anymore.
  */
+import { uploadUsed } from "./instanceUpload.ts";
 import { personPoseKey as personKey } from "./personKey.ts";
 import * as THREE from "three";
 import {
@@ -558,7 +559,7 @@ export class ParkScene {
         trees.setMatrixAt(n++, this.dummy.matrix);
       }
       trees.count = n;
-      trees.instanceMatrix.needsUpdate = true;
+      uploadUsed(trees.instanceMatrix, trees.count);
       this.scene.add(trees);
     }
 
@@ -1009,20 +1010,20 @@ export class ParkScene {
       counts.set(kind, n + 1);
     }
     this.paths.count = paths;
-    this.paths.instanceMatrix.needsUpdate = true;
-    if (this.paths.instanceColor) this.paths.instanceColor.needsUpdate = true;
+    uploadUsed(this.paths.instanceMatrix, this.paths.count);
+    if (this.paths.instanceColor) uploadUsed(this.paths.instanceColor, this.paths.count);
     this.lastEntrance = park.entrance;
     this.placePlanters(park.entrance);
     this.placeRideSigns();
     this.placeFountain(park.entrance);
     this.nightLights.setLayout(this.lightLayout(park.entrance));
     this.curbs.count = curbs;
-    this.curbs.instanceMatrix.needsUpdate = true;
+    uploadUsed(this.curbs.instanceMatrix, this.curbs.count);
     for (const [kind, mesh] of this.objects) {
       const c = counts.get(kind) ?? 0;
       mesh.count = c;
       mesh.visible = c > 0;
-      if (c > 0) mesh.instanceMatrix.needsUpdate = true;
+      if (c > 0) uploadUsed(mesh.instanceMatrix, mesh.count);
     }
     // Border hedge with a gap at the gate.
     let b = 0;
@@ -1042,7 +1043,7 @@ export class ParkScene {
       }
     }
     this.border.count = b;
-    this.border.instanceMatrix.needsUpdate = true;
+    uploadUsed(this.border.instanceMatrix, this.border.count);
     this.plantGrass();
     this.placeBoard(park);
   }
@@ -1102,7 +1103,7 @@ export class ParkScene {
       }
     }
     this.planters.count = n;
-    this.planters.instanceMatrix.needsUpdate = true;
+    uploadUsed(this.planters.instanceMatrix, this.planters.count);
 
     // 0.166: Lush flowering shrub islands & pathside lanterns around entrance, walkways & habitat edges.
     let bushN = 0;
@@ -1168,9 +1169,9 @@ export class ParkScene {
       }
     }
     this.parkBushes.count = bushN;
-    this.parkBushes.instanceMatrix.needsUpdate = true;
+    uploadUsed(this.parkBushes.instanceMatrix, this.parkBushes.count);
     this.parkLanterns.count = lanternN;
-    this.parkLanterns.instanceMatrix.needsUpdate = true;
+    uploadUsed(this.parkLanterns.instanceMatrix, this.parkLanterns.count);
   }
 
   /** 0.158: Parkschild attraction entrance sign & velvet-rope bollards at the path edge of flat rides. */
@@ -1214,7 +1215,7 @@ export class ParkScene {
       this.rideSigns.setMatrixAt(n++, this.dummy.matrix);
     }
     this.rideSigns.count = n;
-    this.rideSigns.instanceMatrix.needsUpdate = true;
+    uploadUsed(this.rideSigns.instanceMatrix, this.rideSigns.count);
   }
 
   /** 0.137: where lanterns, stall lights and ride bulbs go (from the occupancy grid). */
@@ -1279,8 +1280,8 @@ export class ParkScene {
       }
     }
     this.grass.count = n;
-    this.grass.instanceMatrix.needsUpdate = true;
-    if (this.grass.instanceColor) this.grass.instanceColor.needsUpdate = true;
+    uploadUsed(this.grass.instanceMatrix, this.grass.count);
+    if (this.grass.instanceColor) uploadUsed(this.grass.instanceColor, this.grass.count);
 
     // 0.203: Dynamic natural vegetation (trees, leafy bushes & wildflower clusters) on unbuilt grass tiles.
     // Automatically disappears whenever a path, ride, habitat, coaster or pitbike track is built on the tile.
@@ -1352,14 +1353,14 @@ export class ParkScene {
       const wt = this.wildTrees[sIdx]!;
       wt.count = treeCounts[sIdx]!;
       wt.visible = wt.count > 0;
-      if (wt.count > 0) wt.instanceMatrix.needsUpdate = true;
+      if (wt.count > 0) uploadUsed(wt.instanceMatrix, wt.count);
     }
     this.wildBushes.count = bushCount;
     this.wildBushes.visible = bushCount > 0;
-    if (bushCount > 0) this.wildBushes.instanceMatrix.needsUpdate = true;
+    if (bushCount > 0) uploadUsed(this.wildBushes.instanceMatrix, this.wildBushes.count);
     this.wildFlowers.count = flowerCount;
     this.wildFlowers.visible = flowerCount > 0;
-    if (flowerCount > 0) this.wildFlowers.instanceMatrix.needsUpdate = true;
+    if (flowerCount > 0) uploadUsed(this.wildFlowers.instanceMatrix, this.wildFlowers.count);
   }
 
   /** Ghost preview: tiles (green = ok, red = blocked) or a habitat footprint. */
@@ -1384,8 +1385,8 @@ export class ParkScene {
       n += 1;
     }
     this.ghost.count = n;
-    this.ghost.instanceMatrix.needsUpdate = true;
-    if (this.ghost.instanceColor) this.ghost.instanceColor.needsUpdate = true;
+    uploadUsed(this.ghost.instanceMatrix, this.ghost.count);
+    if (this.ghost.instanceColor) uploadUsed(this.ghost.instanceColor, this.ghost.count);
     this.ghostBox.visible = habitat !== null;
     if (habitat) {
       const at = habitatWorld(habitat.anchor);
@@ -2387,20 +2388,20 @@ export class ParkScene {
     this.snacks.count = snackCount;
     this.snacks.visible = snackCount > 0;
     if (snackCount > 0) {
-      this.snacks.instanceMatrix.needsUpdate = true;
-      if (this.snacks.instanceColor) this.snacks.instanceColor.needsUpdate = true;
+      uploadUsed(this.snacks.instanceMatrix, this.snacks.count);
+      if (this.snacks.instanceColor) uploadUsed(this.snacks.instanceColor, this.snacks.count);
     }
     this.balloons.count = balloonCount;
     this.balloons.visible = balloonCount > 0;
     if (balloonCount > 0) {
-      this.balloons.instanceMatrix.needsUpdate = true;
-      if (this.balloons.instanceColor) this.balloons.instanceColor.needsUpdate = true;
+      uploadUsed(this.balloons.instanceMatrix, this.balloons.count);
+      if (this.balloons.instanceColor) uploadUsed(this.balloons.instanceColor, this.balloons.count);
     }
     this.balloonStrings.count = balloonCount;
     this.balloonStrings.visible = balloonCount > 0;
     if (balloonCount > 0) {
-      this.balloonStrings.instanceMatrix.needsUpdate = true;
-      if (this.balloonStrings.instanceColor) this.balloonStrings.instanceColor.needsUpdate = true;
+      uploadUsed(this.balloonStrings.instanceMatrix, this.balloonStrings.count);
+      if (this.balloonStrings.instanceColor) uploadUsed(this.balloonStrings.instanceColor, this.balloonStrings.count);
     }
 
     if (this.externalVisitors) {
@@ -2409,8 +2410,8 @@ export class ParkScene {
         mesh.count = n;
         mesh.visible = n > 0;
         if (n > 0) {
-          mesh.instanceMatrix.needsUpdate = true;
-          if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+          uploadUsed(mesh.instanceMatrix, mesh.count);
+          if (mesh.instanceColor) uploadUsed(mesh.instanceColor, mesh.count);
         }
       }
       return;
@@ -2421,8 +2422,8 @@ export class ParkScene {
         mesh.count = n;
         mesh.visible = n > 0;
         if (n > 0) {
-          mesh.instanceMatrix.needsUpdate = true;
-          if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+          uploadUsed(mesh.instanceMatrix, mesh.count);
+          if (mesh.instanceColor) uploadUsed(mesh.instanceColor, mesh.count);
         }
       }
     }

@@ -751,6 +751,8 @@ export class PointPool {
   private readonly vel: Float32Array;
   private readonly life: Float32Array;
   private cursor = 0;
+  /** Drops in the air. Without any there is nothing to move, send or draw. */
+  private alive = 0;
 
   constructor(private readonly count: number, size: number, opacity: number, private readonly gravity: number, private readonly drag: number, private readonly floorY = SURF_WATER_Y - 0.1) {
     this.pos = new Float32Array(count * 3).fill(-999);
@@ -762,10 +764,12 @@ export class PointPool {
     this.points = new THREE.Points(geo, this.mat);
     this.points.frustumCulled = false;
     this.points.renderOrder = 6;
+    this.points.visible = false;
   }
 
   emit(x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number): void {
     const i = this.cursor;
+    this.alive = 1;
     this.cursor = (i + 1) % this.count;
     this.pos.set([x, y, z], i * 3);
     this.vel.set([vx, vy, vz], i * 3);
@@ -773,7 +777,9 @@ export class PointPool {
   }
 
   update(dt: number): void {
+    if (this.alive === 0) return;
     const slow = Math.exp(-this.drag * dt);
+    let alive = 0;
     for (let i = 0; i < this.count; i += 1) {
       const k = i * 3;
       if (this.life[i]! <= 0) continue;
@@ -787,8 +793,10 @@ export class PointPool {
       if (this.life[i]! <= 0 || this.pos[k + 1]! < this.floorY) {
         this.life[i] = 0;
         this.pos[k + 1] = -999;
-      }
+      } else alive += 1;
     }
+    this.alive = alive;
+    this.points.visible = alive > 0;
     (this.points.geometry.getAttribute("position") as THREE.BufferAttribute).needsUpdate = true;
   }
 }

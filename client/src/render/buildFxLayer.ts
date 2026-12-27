@@ -1,3 +1,4 @@
+import { uploadUsed } from "./instanceUpload.ts";
 import * as THREE from "three";
 
 interface DustPuff {
@@ -184,8 +185,8 @@ export class BuildFxLayer {
     this.puffsMesh.count = pSlot;
     this.puffsMesh.visible = pSlot > 0;
     if (pSlot > 0) {
-      this.puffsMesh.instanceMatrix.needsUpdate = true;
-      if (this.puffsMesh.instanceColor) this.puffsMesh.instanceColor.needsUpdate = true;
+      uploadUsed(this.puffsMesh.instanceMatrix, this.puffsMesh.count);
+      if (this.puffsMesh.instanceColor) uploadUsed(this.puffsMesh.instanceColor, this.puffsMesh.count);
     }
 
     let rSlot = 0;
@@ -212,8 +213,8 @@ export class BuildFxLayer {
     this.ringsMesh.count = rSlot;
     this.ringsMesh.visible = rSlot > 0;
     if (rSlot > 0) {
-      this.ringsMesh.instanceMatrix.needsUpdate = true;
-      if (this.ringsMesh.instanceColor) this.ringsMesh.instanceColor.needsUpdate = true;
+      uploadUsed(this.ringsMesh.instanceMatrix, this.ringsMesh.count);
+      if (this.ringsMesh.instanceColor) uploadUsed(this.ringsMesh.instanceColor, this.ringsMesh.count);
     }
   }
 

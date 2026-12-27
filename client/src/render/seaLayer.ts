@@ -5,6 +5,7 @@
  * fish hotspots seen from above (dark moving shadows, ripples, circling gulls, the odd jumping
  * fish), divers' bubbles and the diver-down flag, and the sonar ping. A few draw calls in total.
  */
+import { uploadUsed } from "./instanceUpload.ts";
 import * as THREE from "three";
 import { seaSpots, speciesById, type CityState, type ResearchBoat } from "../../../shared/src/index.ts";
 import { fishGeometry, merged, part } from "./diveScene.ts";
@@ -729,12 +730,12 @@ export class SeaLayer {
       }
       (this.routeDots.material as THREE.MeshBasicMaterial).color.setHex(isAutoDiveRoute ? 0x8ef4ff : 0xffe48a);
       this.routeDots.count = dotIdx;
-      this.routeDots.instanceMatrix.needsUpdate = true;
+      uploadUsed(this.routeDots.instanceMatrix, this.routeDots.count);
     } else {
       this.pathLine.visible = false;
       this.flag.visible = false;
       this.routeDots.count = 0;
-      this.routeDots.instanceMatrix.needsUpdate = true;
+      uploadUsed(this.routeDots.instanceMatrix, this.routeDots.count);
     }
 
     if (this.autoDiveBoatId >= 0 && autoBoat) {
@@ -790,8 +791,8 @@ export class SeaLayer {
       w += 1;
     }
     this.wakeTrail.count = w;
-    this.wakeTrail.instanceMatrix.needsUpdate = true;
-    if (this.wakeTrail.instanceColor) this.wakeTrail.instanceColor.needsUpdate = true;
+    uploadUsed(this.wakeTrail.instanceMatrix, this.wakeTrail.count);
+    if (this.wakeTrail.instanceColor) uploadUsed(this.wakeTrail.instanceColor, this.wakeTrail.count);
   }
 
   private addBoat(boat: ResearchBoat): BoatView {
@@ -937,7 +938,7 @@ export class SeaLayer {
       }
     });
     this.shadows.count = s;
-    this.shadows.instanceMatrix.needsUpdate = true;
+    uploadUsed(this.shadows.instanceMatrix, this.shadows.count);
 
     // Occasional jumping fish at one of the hotspots.
     this.nextJump -= dt;
@@ -985,13 +986,13 @@ export class SeaLayer {
       }
     }
     this.jumpers.count = j;
-    this.jumpers.instanceMatrix.needsUpdate = true;
-    if (this.jumpers.instanceColor) this.jumpers.instanceColor.needsUpdate = true;
+    uploadUsed(this.jumpers.instanceMatrix, this.jumpers.count);
+    if (this.jumpers.instanceColor) uploadUsed(this.jumpers.instanceColor, this.jumpers.count);
     this.ripples.count = r;
-    this.ripples.instanceMatrix.needsUpdate = true;
-    if (this.ripples.instanceColor) this.ripples.instanceColor.needsUpdate = true;
+    uploadUsed(this.ripples.instanceMatrix, this.ripples.count);
+    if (this.ripples.instanceColor) uploadUsed(this.ripples.instanceColor, this.ripples.count);
     this.gulls.count = g;
-    this.gulls.instanceMatrix.needsUpdate = true;
+    uploadUsed(this.gulls.instanceMatrix, this.gulls.count);
   }
 
   private updateBubbles(divers: { x: number; z: number }[]): void {
@@ -1011,7 +1012,7 @@ export class SeaLayer {
       }
     }
     this.bubbles.count = b;
-    this.bubbles.instanceMatrix.needsUpdate = true;
+    uploadUsed(this.bubbles.instanceMatrix, this.bubbles.count);
   }
 
   private disposeBoatView(view: BoatView): void {

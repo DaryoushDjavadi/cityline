@@ -3,6 +3,7 @@
  * the litter on the paths (zoo.litter), the hired janitors (zoo.janitors) who walk to the dirtiest tiles
  * and sweep, and the entertainers (zoo.acts) who dance on their tile. Nothing here feeds back into the sim.
  */
+import { uploadUsed } from "./instanceUpload.ts";
 import * as THREE from "three";
 import { PARK_SIZE, PARK_TILE, TILE, isTraining, listStaff, litterTargets, staffLabel, walkable, type ZooState } from "../../../shared/src/index.ts";
 import { ballPart as ball, box, compose, cylPart as cyl, type Part } from "./models.ts";
@@ -277,8 +278,8 @@ export class StaffLayer {
     }
     meshes.forEach((mesh, k) => {
       mesh.count = used[k];
-      mesh.instanceMatrix.needsUpdate = true;
-      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      uploadUsed(mesh.instanceMatrix, mesh.count);
+      if (mesh.instanceColor) uploadUsed(mesh.instanceColor, mesh.count);
     });
   }
 

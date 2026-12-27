@@ -8,6 +8,7 @@
  * from below (Snell's window) do the rest. No post-processing, no shadows, ~25 draw calls: an
  * iPhone 11 keeps up.
  */
+import { uploadUsed } from "./instanceUpload.ts";
 import * as THREE from "three";
 import { DiveSurf, SURF_CEILING_CUT, makeSurfCeilingUniforms } from "./diveSurf.ts";
 import { PointPool, type SurfWaveSim } from "./surfWaves.ts";
@@ -1650,8 +1651,8 @@ export class DiveScene {
         mesh.setMatrixAt(i, mm);
         if (colors) mesh.setColorAt(i, colors[i]!);
       });
-      mesh.instanceMatrix.needsUpdate = true;
-      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      uploadUsed(mesh.instanceMatrix, mesh.count);
+      if (mesh.instanceColor) uploadUsed(mesh.instanceColor, mesh.count);
       mesh.frustumCulled = false;
       this.keep(mesh);
     };
@@ -1772,7 +1773,7 @@ export class DiveScene {
         if (sc.sp.id !== id) continue;
         for (const f of sc.fish) mesh.setColorAt(f.index, f.rare ? rareCol : normalCol);
       }
-      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      if (mesh.instanceColor) uploadUsed(mesh.instanceColor, mesh.count);
       this.fishMeshes.set(id, mesh);
       this.keep(mesh);
     }
@@ -2086,7 +2087,7 @@ export class DiveScene {
       this.tmpM.setPosition(d.x, 0, d.z);
       this.shafts.setMatrixAt(k, this.tmpM);
     }
-    this.shafts.instanceMatrix.needsUpdate = true;
+    uploadUsed(this.shafts.instanceMatrix, this.shafts.count);
     const mat = this.shafts.material as THREE.ShaderMaterial;
     mat.uniforms.uShaft!.value = 1 - sat(-cam.y / 30) * 0.5;
   }
@@ -2253,7 +2254,7 @@ export class DiveScene {
         this.tmpM.compose(f.pos, this.tmpQ, this.tmpS);
         mesh.setMatrixAt(f.index, this.tmpM);
       }
-      mesh.instanceMatrix.needsUpdate = true;
+      uploadUsed(mesh.instanceMatrix, mesh.count);
     }
   }
 
@@ -2876,7 +2877,7 @@ export class DiveScene {
       k += 1;
     }
     this.peerMesh.count = k;
-    this.peerMesh.instanceMatrix.needsUpdate = true;
+    uploadUsed(this.peerMesh.instanceMatrix, this.peerMesh.count);
   }
 
   render(): void {

@@ -592,7 +592,8 @@ export class CityIncidentLayer {
     }
 
     // Step police cruisers & animate on-scene responders working
-    const support = emergencySupportCount(city);
+    // Counting looks through the whole island: only while an accident is waiting for help
+    const support = this.accidents.length > 0 ? emergencySupportCount(city) : 0;
     for (let i = this.dispatches.length - 1; i >= 0; i -= 1) {
       const p = this.dispatches[i]!;
       const flash = Math.floor(t * 10 + p.id) % 2 === 0;

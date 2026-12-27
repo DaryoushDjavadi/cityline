@@ -1,3 +1,4 @@
+import { uploadUsed } from "./instanceUpload.ts";
 import * as THREE from "three";
 import { compose } from "./models.ts";
 import { staffFigureParts } from "./staffFigure.ts";
@@ -638,8 +639,8 @@ export class LumberLayer {
   private finish(mesh: THREE.InstancedMesh, count: number, colored: boolean): void {
     mesh.count = count;
     if (count > 0) {
-      mesh.instanceMatrix.needsUpdate = true;
-      if (colored && mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      uploadUsed(mesh.instanceMatrix, mesh.count);
+      if (colored && mesh.instanceColor) uploadUsed(mesh.instanceColor, mesh.count);
     }
   }
 }

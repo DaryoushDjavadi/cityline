@@ -550,6 +550,8 @@ export class CityRenderer {
   private readonly lakes: THREE.InstancedMesh;
   private readonly ground: THREE.Mesh;
   private readonly terrainChunks: TerrainChunkManager;
+  /** City state the ski resort and the surf breaks were last built from. */
+  private scanned: { city: CityState | null; revision: number; tick: number; terrain: number } = { city: null, revision: -1, tick: -1, terrain: -1 };
   private readonly brushPreview = new TerrainBrushPreview();
   private readonly plot: THREE.LineSegments;
   private groundStamp = "";
@@ -2955,7 +2957,9 @@ gl_Position = projectionMatrix * mvPosition;`,
       this.paintFoam();
       this.paintWheels();
     }
-    if (this.shown) {
+    // Both look through the whole island: only when the city moved on, never per frame
+    if (this.shown && (this.shown !== this.scanned.city || this.shown.revision !== this.scanned.revision || this.shown.tick !== this.scanned.tick || (this.shown.terrainDeltas?.rev ?? 0) !== this.scanned.terrain)) {
+      this.scanned = { city: this.shown, revision: this.shown.revision, tick: this.shown.tick, terrain: this.shown.terrainDeltas?.rev ?? 0 };
       this.skiResort.sync(this.shown);
       this.surfWaves.sync(this.shown);
     }

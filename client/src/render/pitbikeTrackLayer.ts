@@ -3,6 +3,7 @@
  * Builds sculpted dirt/clay track ribbons (with berms, Step-Up, Kicker/Double, Tabletop, Whoops),
  * start gate arch, tire stacks, hay bales, MX flags, and animates AI park visitors (elaborated AvatarRig + MX helmet).
  */
+import { uploadUsed } from "./instanceUpload.ts";
 import * as THREE from "three";
 import {
   PARK_SIZE,
@@ -477,7 +478,7 @@ export class PitbikeTrackLayer {
     }
     this.dustMesh.count = dCount;
     this.dustMesh.visible = dCount > 0;
-    if (dCount > 0) this.dustMesh.instanceMatrix.needsUpdate = true;
+    if (dCount > 0) uploadUsed(this.dustMesh.instanceMatrix, this.dustMesh.count);
   }
 
   dispose(): void {

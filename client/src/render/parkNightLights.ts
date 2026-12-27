@@ -3,6 +3,7 @@
  * a lit entrance, twinkling ride lights, steam over food stalls and waving flags at the gate.
  * Everything is instanced / point sprites: a handful of draw calls, cheap on phones.
  */
+import { uploadUsed } from "./instanceUpload.ts";
 import * as THREE from "three";
 import { GlowMap } from "./nightGlow.ts";
 
@@ -166,8 +167,8 @@ export class ParkNightLights {
     }
     this.posts.count = p;
     this.bulbs.count = p;
-    this.posts.instanceMatrix.needsUpdate = true;
-    this.bulbs.instanceMatrix.needsUpdate = true;
+    uploadUsed(this.posts.instanceMatrix, this.posts.count);
+    uploadUsed(this.bulbs.instanceMatrix, this.bulbs.count);
 
     // Light pools under lanterns and in front of stalls / the gate.
     let n = 0;
@@ -188,7 +189,7 @@ export class ParkNightLights {
     if (layout.entrance) pool(layout.entrance.x, layout.entrance.z, 1.72);
     if (layout.fountain) pool(layout.fountain.x, layout.fountain.z, 1.25);
     this.pools.count = n;
-    this.pools.instanceMatrix.needsUpdate = true;
+    uploadUsed(this.pools.instanceMatrix, this.pools.count);
 
     // 0.138.1 + 0.158: warm overlapping area pools over paths, stalls, stations & rides; meadow stays moonlit indigo.
     const pad = 6;

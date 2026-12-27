@@ -7,6 +7,7 @@
  * - Preload/Jump. In the air the stick turns the bike: sideways = whip, back/forward = flip. The player brings it round himself.
  * - Landing across or upside down is a fall (see pitbikeAir.ts)
  */
+import { uploadUsed } from "../render/instanceUpload.ts";
 import * as THREE from "three";
 import { disposeObject3D } from "../render/dispose3d.ts";
 import { buildPitbikeCockpit, buildPitbikeGroup, type PitbikeCockpitRig, type PitbikeRig } from "../render/pitbikeModel.ts";
@@ -625,7 +626,7 @@ export class PitbikeRide {
     }
     this.dustMesh.count = n;
     this.dustMesh.visible = n > 0;
-    if (n > 0) this.dustMesh.instanceMatrix.needsUpdate = true;
+    if (n > 0) uploadUsed(this.dustMesh.instanceMatrix, this.dustMesh.count);
   }
 
   private mountHud(): void {

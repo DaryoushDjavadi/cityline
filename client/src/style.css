@@ -3298,8 +3298,12 @@ body[data-look="shot"] #life-toast,
 body[data-look="shot"] #life { display: none !important; }
 
 /* Locked landmark build items */
-.build-item[data-locked="on"] { opacity: 0.5; filter: grayscale(0.7); }
-.build-item[data-locked="on"]::before {
+.build-item[data-locked="on"]:not([data-rank]) { opacity: 0.5; filter: grayscale(0.7); }
+/* Not reached yet: greyed out, but the rank it needs stays easy to read */
+.build-item[data-rank] { order: 1; cursor: help; }
+.build-item[data-rank] .build-item-icon, .build-item[data-rank] .build-item-label { opacity: 0.45; filter: grayscale(1); }
+#rail .build-item[data-rank] .build-item-cost { display: flex; flex-direction: column; line-height: 1.1; font-size: 9.5px; color: #f3dfae; }
+.build-item[data-locked="on"]::before, .build-item[data-rank]::before {
   content: "";
   position: absolute;
   top: 5px;

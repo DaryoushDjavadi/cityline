@@ -1,4 +1,4 @@
-import { BUILDINGS, COST, SERVICES as SERVICE_INFO, ServiceKind } from "../../../shared/src/index.ts";
+import { BUILDINGS, COST, RANKS, SERVICES as SERVICE_INFO, ServiceKind } from "../../../shared/src/index.ts";
 import type { ToolId } from "./hud.ts";
 
 export type BuildCategoryId = "city" | "economy" | "supply" | "transport" | "leisure" | "terrain" | "ski";
@@ -209,7 +209,7 @@ export const BUILD_MENU: BuildCategory[] = [
     blurb: "Parks, Erlebnispark, Tourismus, Wahrzeichen sowie Gelände- & Abriss-Werkzeuge.",
     items: [
       service("park", ServiceKind.Park, "Park", ["Straße direkt daneben"], undefined, "Freizeit"),
-      service("tierpark", ServiceKind.Tierpark, "Erlebnispark", ["3×3 Felder", "Straße an einer Seite", "Einmal pro Stadt"], undefined, "Freizeit"),
+      { ...service("tierpark", ServiceKind.Tierpark, "Erlebnispark", ["3×3 Felder", "Straße an einer Seite", "Einmal pro Stadt"], undefined, "Freizeit"), fromRank: 2 },
       { ...service("tourism", ServiceKind.Tourism, "Tourismus", CIVIC_NEEDS, "Bewohner hier ausbilden. Danach stehen sie als Reserve im Erlebnispark bereit.", "Freizeit"), fromRank: 3 },
       { ...service("wheel", ServiceKind.Wheel, "Riesenrad", ["Rang Kleinstadt", "Straße direkt daneben"], undefined, "Wahrzeichen"), fromRank: 3 },
       { ...service("tvtower", ServiceKind.Tower, "Fernsehturm", ["Rang Großstadt", "Straße direkt daneben"], undefined, "Wahrzeichen"), fromRank: 5 },
@@ -306,6 +306,7 @@ export function mountBuildMenu(tabsHost: HTMLElement, gridHost: HTMLElement, det
   /** While a tool is being placed the palette folds away (hover or a tab click brings it back). */
   let placing = false;
   let unlockRank = 0;
+  let tipTimer = 0;
   let levelMode = false;
   const locked = new Map<ToolId, string>();
   const itemByTool = new Map<ToolId, { item: BuildItem; category: BuildCategory; button: HTMLButtonElement }>();
@@ -344,10 +345,17 @@ export function mountBuildMenu(tabsHost: HTMLElement, gridHost: HTMLElement, det
   tip.hidden = true;
   rail.append(tip);
 
+  /** What the city still needs before this building opens, or null once it is open. */
+  const rankLock = (item: BuildItem): string | null => {
+    if (itemUnlocked(item, unlockRank, levelMode)) return null;
+    const rank = RANKS[item.fromRank ?? 0];
+    return rank ? `Ab Rang ${rank.name} (${rank.at} Einwohner)` : null;
+  };
+
   const chips = (item: BuildItem) => {
-    const lock = locked.get(item.tool);
+    const lock = rankLock(item) ?? locked.get(item.tool);
     const list = lock ? [lock, ...item.needs] : item.needs;
-    return list.map((need, index) => `<span class="need${lock && index === 0 ? " lock" : ""}">${escapeHtml(need)}</span>`).join("");
+    return [...new Set(list)].map((need, index) => `<span class="need${lock && index === 0 ? " lock" : ""}">${escapeHtml(need)}</span>`).join("");
   };
 
   const costText = (item: BuildItem) => {
@@ -418,16 +426,25 @@ export function mountBuildMenu(tabsHost: HTMLElement, gridHost: HTMLElement, det
       const panel = panels.get(category.id);
       const tab = tabs.get(category.id);
       if (panel) {
-        panel.dataset.count = String(visible.length);
+        panel.dataset.count = String(category.items.length);
         let keyIndex = 0;
         for (const item of category.items) {
           const entry = itemByTool.get(item.tool);
           if (!entry) continue;
           const on = itemUnlocked(item, unlockRank, levelMode);
-          entry.button.hidden = !on;
+          // Later buildings stay in sight with a lock: a missing harbour looked like a bug
+          const cost = entry.button.querySelector(".build-item-cost");
+          if (cost && on) cost.textContent = tileCostText(item);
+          else if (cost) {
+            const rank = RANKS[item.fromRank ?? 0];
+            cost.innerHTML = `<span>${rank?.name ?? ""}</span><span>ab ${rank?.at ?? 0} Einw.</span>`;
+          }
+          entry.button.toggleAttribute("data-rank", !on);
+          entry.button.setAttribute("aria-disabled", String(!on));
           const keySlot = entry.button.querySelector(".build-item-key");
           if (!on) {
             if (keySlot) keySlot.textContent = "";
+            entry.button.setAttribute("aria-label", `${item.name}, noch gesperrt. ${rankLock(item) ?? ""}`);
             continue;
           }
           const key = PALETTE_KEYS[keyIndex];
@@ -577,7 +594,14 @@ export function mountBuildMenu(tabsHost: HTMLElement, gridHost: HTMLElement, det
       // A long press only previews; capture runs before the HUD's tool click handler.
       button.addEventListener("click", (event) => {
         hideTip();
-        if (!longPressed) return;
+        const closed = rankLock(item) !== null;
+        if (!longPressed && !closed) return;
+        if (closed) {
+          paintDetail(item.tool);
+          showTip(item.tool);
+          window.clearTimeout(tipTimer);
+          tipTimer = window.setTimeout(hideTip, 2600);
+        }
         longPressed = false;
         event.preventDefault();
         event.stopImmediatePropagation();
@@ -630,6 +654,7 @@ export function mountBuildMenu(tabsHost: HTMLElement, gridHost: HTMLElement, det
       unlockRank = nextRank;
       levelMode = inLevel;
       paintTabs();
+      paintDetail(current);
     },
     selectCategory(index) {
       const category = visibleCategories()[index];
