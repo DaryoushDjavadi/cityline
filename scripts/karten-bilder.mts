@@ -1,12 +1,13 @@
 /**
  * Bilder für die Bausatz-Karten im Baumenü: rendert jedes Gebäude aus den Spielmodellen.
  * Nach Änderungen an Modellen neu ausführen: npx tsx scripts/karten-bilder.mts
+ * Nur ein Teil, zum Beispiel die Zoo-Bilder: npx tsx scripts/karten-bilder.mts tier_ moebel_
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { chromium } from "playwright";
 import { createServer } from "vite";
-import { SPECIES } from "../shared/src/index.ts";
+import { ITEM_KINDS, SPECIES } from "../shared/src/index.ts";
 import { BUILD_MENU } from "../client/src/ui/buildMenu.ts";
 
 const OUT = path.resolve("client/public/karten");
@@ -19,6 +20,10 @@ const tools = [...BUILD_MENU.flatMap((category) => category.items.map((item) => 
 /** Baumenü im Erlebnispark: Dateiname pk_… (Doppelpunkt wird Unterstrich). */
 const park = ["path", "entrance", "coaster", "rafting", "pitbike", "flat_carousel", "flat_wheel", "flat_bumper", "flat_tower", "food", "drink", "souvenir", "toilet", "bench", "bin", "tree", "flowers", "savanne", "wald", "wasser", "polar", "wiese", "janitor", "mechanic", "act_artist", "act_mascot"];
 tools.push(...park.map((name) => `pk_${name}`));
+/** Zoo-Menüs: Foto jeder Tierart und jedes Gegenstands fürs Gehege. */
+tools.push(...SPECIES.map((species) => `tier_${species.id}`), ...ITEM_KINDS.map((kind) => `moebel_${kind}`));
+const only = process.argv.slice(2);
+if (only.length) tools.splice(0, tools.length, ...tools.filter((tool) => only.some((start) => tool.startsWith(start))));
 
 const COATS = Object.fromEntries(SPECIES.map((species) => [species.id, species.color]));
 
@@ -95,7 +100,7 @@ const images = await page.evaluate(async ({ tools, MODEL, COATS }) => {
   const { flatShowGroup } = await load("/src/render/flatLayer.ts");
   const { carGeometry, raftBoatGeometry } = await load("/src/render/coasterLayer.ts");
   const { buildPitbikeGroup } = await load("/src/render/pitbikeModel.ts");
-  const { animalGeometry, patternColor } = await load("/src/render/zooModels.ts");
+  const { animalGeometry, itemGeometry, patternColor } = await load("/src/render/zooModels.ts");
   const { STAFF_LOOKS, buildArticulatedStaffRig } = await load("/src/render/staffFigure.ts");
   const { StaffLayer } = await load("/src/render/staffLayer.ts");
   const paint = (geometry: any, color: number) => new T.Mesh(geometry, new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, color }));
@@ -117,6 +122,12 @@ const images = await page.evaluate(async ({ tools, MODEL, COATS }) => {
     animal.scale.setScalar(4 / size); animal.rotation.y = 0.5; animal.position.y = 0.3; g.add(animal);
     round(g, 0, 0.15, 0, 1.75, 1.75, 0.3, ground, 10); round(g, 0, -0.08, 0, 1.75, 1.6, 0.2, EARTH, 10);
   };
+  for (const [species, coat] of Object.entries(COATS)) SCENES[`tier_${species}`] = (g) => {
+    const { model, body, pattern } = animalGeometry(species);
+    const animal = new T.Group(); animal.add(new T.Mesh(body, vertex), new T.Mesh(pattern, new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, color: patternColor(coat, model, 0, 0.4) })));
+    animal.rotation.y = -0.12; g.add(animal);
+  };
+  for (const kind of ["food", "water", "toy", "shelter", "plant", "rock", "tree", "pool", "hay"]) SCENES[`moebel_${kind}`] = (g) => g.add(new T.Mesh(itemGeometry(kind), vertex));
   for (const role of ["janitor", "mechanic"]) SCENES[`pk_${role}`] = (g) => { const rig = buildArticulatedStaffRig(STAFF_LOOKS[role], vertex); rig.root.rotation.y = 0.3; g.add(rig.root); };
   for (const kind of ["artist", "mascot"]) SCENES[`pk_act_${kind}`] = (g) => {
     const layer = new StaffLayer(new T.Scene(), vertex, false) as any;
@@ -154,7 +165,17 @@ const images = await page.evaluate(async ({ tools, MODEL, COATS }) => {
     camera.lookAt(sphere.center);
     renderer.render(scene, camera);
     pen.clearRect(0, 0, 160, 160);
-    pen.drawImage(renderer.domElement, 0, 0, 160, 160);
+    if (tool.startsWith("tier_")) {
+      // Tierfoto: eng beschnitten, bei hohen Tieren nur Kopf und Oberkörper
+      const full = document.createElement("canvas"); full.width = full.height = renderer.domElement.width;
+      const read = full.getContext("2d", { willReadFrequently: true })!; read.drawImage(renderer.domElement, 0, 0);
+      const px = read.getImageData(0, 0, full.width, full.height).data;
+      let x0 = full.width, x1 = 0, y0 = full.width, y1 = 0;
+      for (let i = 3; i < px.length; i += 4) if (px[i]! > 40) { const at = i >> 2, x = at % full.width, y = Math.floor(at / full.width); x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+      const w = x1 - x0, h = y1 - y0, side = Math.max(w * 1.1, Math.min(h * 1.08, w * 1.55));
+      const top = h * 1.08 > side ? y0 - side * 0.07 : (y0 + y1) / 2 - side / 2;
+      pen.drawImage(full, (x0 + x1) / 2 - side / 2, top, side, side, 0, 0, 160, 160);
+    } else pen.drawImage(renderer.domElement, 0, 0, 160, 160);
     out[tool] = small.toDataURL("image/webp", 0.86);
     scene.remove(group);
   }

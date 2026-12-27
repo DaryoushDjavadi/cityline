@@ -794,11 +794,8 @@ export function stepZoo(city: CityState): void {
         }
       }
     }
-    const shelter = habitat.items.some((item) => item.kind === "shelter");
-    const toy = habitat.items.some((item) => item.kind === "toy");
-    const decor = Math.min(3, habitat.items.filter((item) => DECOR_ITEMS.includes(item.kind)).length);
-    const crowded = spaceUsed(zoo, habitat.cell) > HABITAT_SPACE;
-    for (const animal of animals) stepAnimal(city, zoo, animal, habitat, { shelter, toy, decor, crowded });
+    const place = habitatComfort(zoo, habitat);
+    for (const animal of animals) stepAnimal(city, zoo, animal, habitat, place);
     for (const animal of animals) cost += (speciesInfo(animal.species)?.eat ?? 0.3) * 0.6;
   }
   for (const animal of zoo.animals) {
@@ -1178,12 +1175,41 @@ function drain(habitat: Habitat, kind: "food" | "water", amount: number): boolea
   return true;
 }
 
+export interface HabitatComfort {
+  shelter: boolean;
+  toy: boolean;
+  /** Decoration that counts, at most DECOR_MAX. */
+  decor: number;
+  crowded: boolean;
+}
+export const DECOR_MAX = 3;
+
+/** What a habitat offers its animals; the rules and the habitat panel read the same values. */
+export function habitatComfort(zoo: ZooState, habitat: Habitat): HabitatComfort {
+  return {
+    shelter: habitat.items.some((item) => item.kind === "shelter"),
+    toy: habitat.items.some((item) => item.kind === "toy"),
+    decor: Math.min(DECOR_MAX, habitat.items.filter((item) => DECOR_ITEMS.includes(item.kind)).length),
+    crowded: spaceUsed(zoo, habitat.cell) > HABITAT_SPACE,
+  };
+}
+
+/** Price to fill every bowl and trough of a habitat (0 = nothing to fill). */
+export function refillCost(habitat: Habitat): number {
+  let cost = 0;
+  for (const item of habitat.items) {
+    if ((item.kind !== "food" && item.kind !== "water") || (item.fill ?? 0) >= 99) continue;
+    cost += item.kind === "food" ? REFILL_FOOD_COST : REFILL_WATER_COST;
+  }
+  return cost;
+}
+
 function stepAnimal(
   city: CityState,
   zoo: ZooState,
   animal: Animal,
   habitat: Habitat,
-  place: { shelter: boolean; toy: boolean; decor: number; crowded: boolean },
+  place: HabitatComfort,
 ): void {
   const ok = habitat.fed && habitat.watered;
   const young = !isAdult(animal, city.tick);
@@ -1470,12 +1496,7 @@ export function applyZoo(city: CityState, op: ZooOp): ApplyResult {
     return before === habitat.items.length ? fail("zoo_gone") : done();
   }
   if (op.op === "refill") {
-    let cost = 0;
-    for (const item of habitat.items) {
-      if (item.kind !== "food" && item.kind !== "water") continue;
-      if ((item.fill ?? 0) >= 99) continue;
-      cost += item.kind === "food" ? REFILL_FOOD_COST : REFILL_WATER_COST;
-    }
+    const cost = refillCost(habitat);
     if (cost === 0) return fail("zoo_full_bowls");
     if (city.funds < cost) return fail("funds");
     city.funds -= cost;

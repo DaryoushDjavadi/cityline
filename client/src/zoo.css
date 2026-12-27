@@ -1,0 +1,295 @@
+/* ==========================================================================
+   Zoo-Fenster: Übersicht, Gehege, Tier, Tier aufnehmen
+   Aufbau in ui/zooMarkup.ts. Oben das Gehege-Schild in der Farbe des Lebensraums,
+   darunter Fotos aus den Spielmodellen (client/public/karten/tier_*, moebel_*).
+   ========================================================================== */
+#zoo-panel, #zoo-shop {
+  --zk-savanne: #a4611c; --zk-savanne-land: #ecd08a;
+  --zk-wald: #3d7338; --zk-wald-land: #b4cd8c;
+  --zk-wasser: #23787d; --zk-wasser-land: #a2dcde;
+  --zk-polar: #3f7299; --zk-polar-land: #d3e8f3;
+  --zk-wiese: #5d7d1f; --zk-wiese-land: #c6e294;
+  font-family: var(--cl-text);
+  color: var(--ls-tinte);
+}
+#zoo-panel { padding: 0; width: 380px; overflow: hidden; }
+#zoo-panel button, #zoo-shop button { font-family: inherit; color: inherit; touch-action: manipulation; }
+#zoo-panel small, #zoo-shop small { font-size: 14px; font-weight: 500; opacity: 1; }
+#zoo-head { flex: none; }
+#zoo-body { padding: 12px 14px 16px; }
+#zoo-body:has(> .zb-palette) { padding-bottom: 12px; }
+
+/* ---------- Schild ---------- */
+.zk-sign { display: flex; align-items: center; gap: 8px; padding: 10px 10px 11px 14px; background: var(--ls-pflaume); color: #fff8ea; box-shadow: inset 0 -4px 0 rgba(40, 28, 36, 0.24); }
+.zk-sign.savanne { background: var(--zk-savanne); }
+.zk-sign.wald { background: var(--zk-wald); }
+.zk-sign.wasser { background: var(--zk-wasser); }
+.zk-sign.polar { background: var(--zk-polar); }
+.zk-sign.wiese { background: var(--zk-wiese); }
+.zk-name { flex: 1; min-width: 0; }
+.zk-name h2 { margin: 0; font-size: 18px !important; line-height: 1.15; color: #fff8ea !important; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.zk-name p { display: flex; align-items: center; gap: 8px; margin: 3px 0 0; font-size: 14px; line-height: 1.2; color: #fff8ea; }
+#zoo-panel .zk-back, #zoo-panel .zk-key, #zoo-shop .zk-key {
+  display: grid; grid-auto-flow: column; place-items: center; gap: 4px; flex: none; min-width: 44px; height: 44px; padding: 0; margin: 0;
+  border: 0; border-radius: var(--cl-r); background: rgba(40, 28, 36, 0.26); color: #fff8ea; box-shadow: none; cursor: pointer;
+}
+#zoo-panel .zk-back { padding: 0 11px 0 7px; margin-left: -4px; }
+.zk-back b { font-size: 15px; font-weight: 700; }
+/* With four keys on the sign the name needs the room */
+.zk-sign:has([data-act="step-habitat"]) .zk-name h2 { white-space: normal; }
+.zk-sign:has([data-act="step-habitat"]) .zk-back b { display: none; }
+#zoo-panel .zk-sign:has([data-act="step-habitat"]) .zk-back { padding: 0; margin-left: -2px; }
+.zk-key + .zk-key { margin-left: -4px !important; }
+.zk-sign svg, .zk-home > svg, .zk-title svg, .zk-add svg, .zk-wishes em svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.8; stroke-linecap: round; stroke-linejoin: round; }
+.zk-count { white-space: nowrap; }
+.zk-pips { display: inline-flex; gap: 3px; }
+.zk-pips i { width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid #fff8ea; }
+.zk-pips i.on { background: #fff8ea; }
+.zk-pips i.over { background: var(--ls-rot); }
+
+.zk-tabs { display: grid; grid-template-columns: repeat(3, auto); background: var(--ls-karte-2); border-bottom: 2px solid var(--ls-reiter); }
+#zoo-panel .zk-tabs button {
+  display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 48px; padding: 0 4px; border: 0; border-radius: 0; background: none;
+  font-size: 15px; box-shadow: none; cursor: pointer;
+}
+.zk-tabs b { font-weight: 700; }
+#zoo-panel .zk-tabs button.on { background: var(--ls-karte); box-shadow: inset 0 4px 0 var(--ls-rot); }
+
+/* ---------- Fotos und kleine Teile ---------- */
+.zk-photo { position: relative; display: block; flex: none; width: 56px; aspect-ratio: 1; border-radius: var(--cl-r); overflow: hidden; background: var(--ls-karte-2); }
+.zk-photo.savanne { background: linear-gradient(#f7e6b8 58%, var(--zk-savanne-land) 58%); }
+.zk-photo.wald { background: linear-gradient(#dcebc4 58%, var(--zk-wald-land) 58%); }
+.zk-photo.wasser { background: linear-gradient(#d5f0f0 58%, var(--zk-wasser-land) 58%); }
+.zk-photo.polar { background: linear-gradient(#b9d8ea 58%, var(--zk-polar-land) 58%); }
+.zk-photo.wiese { background: linear-gradient(#dff0f2 58%, var(--zk-wiese-land) 58%); }
+.zk-photo.big { width: 112px; }
+.zk-pic { display: block; width: 100%; height: 100%; object-fit: contain; }
+.zk-thing { display: block; flex: none; width: 48px; height: 48px; object-fit: contain; }
+.zk-tag { display: inline-block; padding: 2px 7px; border-radius: 4px; background: var(--ls-karte-2); color: var(--ls-tinte); font: 600 14px/1.25 var(--cl-text); white-space: nowrap; }
+.zk-tag.bad { background: var(--ls-rot); color: #fff; }
+.zk-tag.good { background: #d8e8b8; color: #2f5a1f; }
+.zk-tag.young { background: var(--ls-gelb); }
+.zk-tags { display: flex; flex-wrap: wrap; gap: 5px; margin: 7px 0 0 !important; }
+.zk-h, #zoo-panel h3.zk-h, #zoo-shop h3.zk-h { margin: 18px 0 8px; font: 700 15px/1.2 var(--cl-text); letter-spacing: 0; text-transform: none; color: var(--ls-tinte); }
+.zk-note { margin: 0; font-size: 14px; line-height: 1.4; color: var(--ls-tinte-2); }
+
+.zk-meter { display: grid; grid-template-columns: 88px 1fr 30px; align-items: center; gap: 8px; font-size: 15px; line-height: 1.5; }
+.zk-meter i { height: 12px; border-radius: 6px; background: var(--ls-karte-2); overflow: hidden; }
+.zk-meter i b { display: block; height: 100%; border-radius: 6px; background: #7eab3f; transition: width 0.4s; }
+.zk-meter.ok i b { background: var(--ls-gelb); }
+.zk-meter.bad i b { background: var(--ls-rot); }
+.zk-meter em { font-style: normal; font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
+
+#zoo-panel .zk-fix {
+  flex: none; min-height: 44px; padding: 0 13px; border: 0; border-radius: var(--cl-r); background: var(--ls-gelb); box-shadow: 0 3px 0 var(--ls-gelb-tief);
+  font-size: 15px; font-weight: 700; cursor: pointer;
+}
+.zk-main, .zk-second { min-height: 48px; padding: 6px 14px; border: 0; border-radius: var(--cl-r); font-size: 16px; font-weight: 700; line-height: 1.15; cursor: pointer; }
+#zoo-panel .zk-main, #zoo-shop .zk-main { background: var(--ls-rot); color: #fff; box-shadow: 0 3px 0 var(--ls-rot-tief); }
+#zoo-panel .zk-second { background: var(--ls-karte-2); box-shadow: 0 3px 0 var(--ls-kante); }
+#zoo-panel .zk-second.on, #zoo-panel .zk-second.danger { background: var(--ls-rot); color: #fff; box-shadow: 0 3px 0 var(--ls-rot-tief); }
+#zoo-panel button:disabled, #zoo-shop button:disabled { opacity: 0.5; cursor: default; }
+.zk-pair { display: grid; grid-auto-columns: 1fr; grid-auto-flow: column; gap: 8px; }
+:is(#zoo-panel, #zoo-shop) button:focus-visible { outline: 3px solid var(--ls-petrol); outline-offset: 2px; }
+@media (hover: hover) {
+  #zoo-panel .zk-tile:hover, #zoo-panel .zk-home:hover, #zoo-panel .zk-line:not(:disabled):hover, #zoo-shop .zk-origin:hover { background: #fffaf0; }
+  #zoo-panel :is(.zk-back, .zk-key):hover, #zoo-shop .zk-key:hover { background: rgba(40, 28, 36, 0.42); }
+}
+
+/* ---------- Tiere ---------- */
+.zk-needs { display: grid; gap: 7px; margin: 0 0 12px; padding: 0; list-style: none; }
+.zk-needs li { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 7px 7px 12px; border-radius: var(--cl-r); background: var(--ls-karte-3); font-size: 15px; line-height: 1.25; }
+.zk-needs li.bad { background: #f8d6c8; }
+.zk-needs li.warn { background: #fbe6b4; }
+.zk-needs span { flex: 1; }
+.zk-fine { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; font-size: 15px; }
+.zk-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; }
+#zoo-panel .zk-tile {
+  position: relative; display: flex; flex-direction: column; align-items: stretch; min-width: 0; padding: 5px 5px 7px; text-align: left; cursor: pointer;
+  border: 0; border-radius: var(--cl-r); background: #fff; box-shadow: 0 3px 0 var(--ls-kante), 0 0 0 1px var(--ls-karte-2);
+}
+.zk-tile .zk-photo { width: 100%; }
+.zk-tile > b { margin: 5px 2px 0; font-size: 16px; line-height: 1.15; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.zk-tile > small { margin: 1px 2px 0; font-size: 14px; line-height: 1.2; color: var(--ls-tinte-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.zk-badges { position: absolute; left: 8px; top: 8px; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
+.zk-joy { height: 6px; margin: 6px 2px 0; border-radius: 3px; background: var(--ls-karte-2); overflow: hidden; }
+.zk-joy i { display: block; height: 100%; background: #7eab3f; }
+.zk-joy.ok i { background: var(--ls-gelb); }
+.zk-joy.bad i { background: var(--ls-rot); }
+#zoo-panel .zk-add {
+  display: grid; align-content: center; justify-items: center; gap: 2px; min-height: 110px; padding: 6px; border: 2px dashed var(--ls-rot); border-radius: var(--cl-r);
+  background: none; color: var(--ls-rot-text); cursor: pointer;
+}
+.zk-add svg { width: 34px; height: 34px; }
+.zk-add b { font-size: 16px; }
+.zk-add small { font-size: 14px; }
+#zoo-panel .zk-add.first { width: 100%; }
+.zk-empty { text-align: center; }
+.zk-empty p { margin: 12px 4px 14px; font-size: 15px; line-height: 1.4; }
+.zk-row-photos { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.zk-row-photos .zk-photo { width: 100%; }
+
+/* ---------- Versorgung ---------- */
+.zk-block { display: grid; gap: 8px; }
+.zk-block + .zk-block { margin-top: 14px; }
+.zk-supply { display: flex; align-items: center; gap: 10px; }
+.zk-supply > div { flex: 1; }
+.zk-supply .zk-meter { grid-template-columns: 60px 1fr 30px; }
+.zk-supply small, .zk-line small, .zk-wishes small { display: block; font-size: 14px; line-height: 1.3; color: var(--ls-tinte-2); }
+.zk-supply b, .zk-line b, .zk-wishes b { font-size: 16px; }
+.zk-lines { gap: 0; border-block: 2px solid var(--ls-karte-2); }
+#zoo-panel .zk-line { display: flex; align-items: center; gap: 11px; width: 100%; padding: 10px 2px; border: 0; border-radius: 0; background: none; text-align: left; cursor: pointer; }
+#zoo-panel .zk-line + .zk-line { border-top: 2px solid var(--ls-karte-2); }
+.zk-line > span { flex: 1; }
+.zk-line strong { font-size: 15px; white-space: nowrap; }
+.zk-switch { position: relative; flex: none; width: 48px; height: 28px; border-radius: 14px; background: var(--ls-reiter); transition: background 0.15s; }
+.zk-switch::after { content: ""; position: absolute; left: 3px; top: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(40, 28, 36, 0.35); transition: transform 0.15s; }
+.zk-switch.on { background: #5f8f2e; }
+.zk-switch.on::after { transform: translateX(20px); }
+.zk-wishes { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.zk-wishes li { display: flex; align-items: center; gap: 10px; }
+.zk-wishes li span { flex: 1; }
+.zk-wishes em { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: #d8e8b8; color: #2f5a1f; }
+
+/* ---------- Einrichten ---------- */
+#zoo-panel .zb-palette { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; margin: 0; }
+#zoo-panel .zb-item {
+  display: grid; justify-items: center; gap: 0; min-width: 0; padding: 4px 2px 7px; border: 0; border-radius: var(--cl-r); background: #fff; color: var(--ls-tinte);
+  box-shadow: 0 3px 0 var(--ls-kante), 0 0 0 1px var(--ls-karte-2); cursor: pointer;
+}
+#zoo-panel .zb-item .zk-thing { width: 64px; height: 64px; }
+#zoo-panel .zb-item b { font-size: 15px; line-height: 1.15; }
+#zoo-panel .zb-item small { font-size: 14px; color: var(--ls-tinte-2); }
+#zoo-panel .zb-item.on { background: var(--ls-gelb); box-shadow: 0 3px 0 var(--ls-gelb-tief), 0 0 0 1px var(--ls-gelb-tief); }
+#zoo-panel .zb-item.on small { color: var(--ls-tinte); }
+#zoo-panel .zb-item.poor { opacity: 0.5; }
+#zoo-panel .zb-hint { min-height: 40px; margin: 12px 0 8px; font-size: 15px; line-height: 1.3; }
+
+/* ---------- Ein Tier ---------- */
+.zk-id { display: flex; align-items: center; gap: 13px; }
+.zk-id > div { flex: 1; min-width: 0; }
+.zk-id p { margin: 2px 0 0; font-size: 15px; line-height: 1.3; }
+#zoo-panel .zk-title { display: flex; align-items: center; gap: 8px; max-width: 100%; min-height: 44px; padding: 0; border: 0; background: none; text-align: left; cursor: pointer; }
+.zk-title b, .zk-big { font: 400 21px/1.15 var(--cl-sign); overflow: hidden; text-overflow: ellipsis; }
+.zk-title svg { flex: none; width: 19px; height: 19px; stroke-width: 2.2; color: var(--ls-tinte-2); }
+.zk-rename { display: flex; gap: 7px; }
+.zk-rename input { flex: 1; min-width: 0; height: 44px; padding: 0 10px; border: 2px solid var(--ls-reiter); border-radius: var(--cl-r); background: #fff; color: var(--ls-tinte); font: 600 16px var(--cl-text); }
+#zoo-panel .zoo-name-error { font-size: 14px; }
+.zk-says { position: relative; display: flex; align-items: center; gap: 10px; min-height: 48px; margin: 14px 0 12px; padding: 6px 7px 7px 13px; border-radius: var(--cl-r); background: #fff; box-shadow: 0 0 0 2px var(--ls-karte-2); font-size: 15px; line-height: 1.3; }
+.zk-says::before { content: ""; position: absolute; left: 48px; top: -8px; width: 14px; height: 14px; background: inherit; transform: rotate(45deg); box-shadow: -2px -2px 0 var(--ls-karte-2); }
+.zk-says span { flex: 1; }
+.zk-says.bad { background: #f8d6c8; }
+.zk-care { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px; margin: 12px 0 14px; }
+#zoo-panel .zk-care button { display: grid; justify-items: center; align-content: start; gap: 1px; padding: 8px 2px 7px; border: 0; border-radius: var(--cl-r); background: #fff; box-shadow: 0 3px 0 var(--ls-kante), 0 0 0 1px var(--ls-karte-2); cursor: pointer; }
+#zoo-panel .zk-care button:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--ls-kante), 0 0 0 1px var(--ls-karte-2); }
+.zk-care b { font-size: 15px; font-weight: 700; }
+.zk-care small { font-size: 14px; line-height: 1.15; color: var(--ls-tinte-2); }
+.zk-pages { display: grid; grid-template-columns: repeat(3, auto); border-bottom: 2px solid var(--ls-reiter); }
+#zoo-panel .zk-pages button { min-height: 44px; padding: 0 2px; border: 0; border-radius: 0; background: none; font-size: 15px; font-weight: 600; color: var(--ls-tinte-2); cursor: pointer; }
+#zoo-panel .zk-pages button.on { color: var(--ls-tinte); font-weight: 700; box-shadow: inset 0 -4px 0 var(--ls-rot); }
+.zk-page { padding-top: 12px; }
+.zk-story { margin: 0 0 14px; font-size: 15px; line-height: 1.45; }
+.zk-story b { display: flex; align-items: center; gap: 6px; margin-bottom: 3px; }
+.zk-genes { display: grid; gap: 9px; margin-bottom: 10px; }
+.zk-genes > div { display: grid; grid-template-columns: 96px 1fr 100px; align-items: center; gap: 10px; font-size: 15px; }
+.zk-genes i { position: relative; height: 8px; border-radius: 4px; background: var(--ls-karte-2); }
+.zk-genes i b { position: absolute; top: -5px; width: 18px; height: 18px; margin-left: -9px; border-radius: 50%; background: var(--ls-rot); border: 3px solid #fff; box-shadow: 0 1px 3px rgba(40, 28, 36, 0.4); box-sizing: border-box; }
+.zk-genes i u { position: absolute; top: 0; width: 8px; height: 8px; margin-left: -4px; border-radius: 50%; background: var(--ls-pflaume); }
+.zk-genes em { font-style: normal; text-align: right; color: var(--ls-tinte-2); }
+.zk-page h4 { margin: 14px 0 6px; font-size: 15px; }
+.zk-kins { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+#zoo-panel .zk-kin { display: grid; min-width: 0; padding: 0; border: 0; background: none; text-align: center; font-size: 14px; }
+#zoo-panel button.zk-kin { cursor: pointer; }
+.zk-kin .zk-photo { width: 100%; }
+.zk-kin small { font-size: 14px; color: var(--ls-tinte-2); }
+.zk-kin b { overflow: hidden; text-overflow: ellipsis; }
+.zk-kin.gone { opacity: 0.6; }
+
+/* ---------- Mein Zoo ---------- */
+#zoo-body > .zk-pair:first-child { margin-bottom: 12px; }
+.zk-homes { display: grid; gap: 9px; }
+#zoo-panel .zk-home { display: flex; align-items: center; gap: 11px; width: 100%; padding: 6px 8px 7px 6px; border: 0; border-radius: var(--cl-r); background: #fff; box-shadow: 0 3px 0 var(--ls-kante), 0 0 0 1px var(--ls-karte-2); text-align: left; cursor: pointer; }
+.zk-home .zk-photo { width: 66px; }
+.zk-home > span:nth-child(2) { flex: 1; min-width: 0; }
+.zk-home b { display: block; font-size: 16px; line-height: 1.2; }
+.zk-home small { display: block; font-size: 14px; line-height: 1.3; color: var(--ls-tinte-2); }
+.zk-home em { display: block; font-style: normal; font-size: 14px; font-weight: 700; line-height: 1.3; color: var(--ls-gelb-text); }
+.zk-home em.good { color: var(--ls-gruen-text); }
+.zk-home em.bad { color: var(--ls-rot-text); }
+.zk-home > svg { flex: none; color: var(--ls-kante); }
+.zk-album { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 9px 8px; }
+#zoo-panel .zk-stamp { position: relative; display: block; min-width: 0; padding: 0; border: 0; background: none; text-align: center; }
+#zoo-panel button.zk-stamp { cursor: pointer; }
+.zk-stamp .zk-photo { width: 100%; }
+.zk-stamp small { display: block; margin-top: 2px; font-size: 14px; line-height: 1.15; overflow-wrap: anywhere; }
+.zk-stamp > i { position: absolute; right: 4px; top: 4px; min-width: 22px; padding: 1px 4px; border-radius: 11px; box-sizing: border-box; background: var(--ls-pflaume); color: #fff; font: 700 14px/20px var(--cl-text); }
+.zk-stamp.none .zk-photo { background: var(--ls-karte-2); }
+.zk-stamp.none .zk-pic { filter: brightness(0); opacity: 0.22; }
+.zk-stamp.none small { color: var(--ls-tinte-2); }
+
+/* ---------- Tier aufnehmen ---------- */
+#zoo-shop .shop-card { display: flex; flex-direction: column; width: min(860px, 100%); max-height: min(720px, calc(100dvh - 32px)); padding: 0; overflow: hidden; }
+#zoo-shop .zk-sign { margin: 0; flex: none; }
+.zk-shop { display: grid; grid-template-columns: 330px 1fr; flex: 1; min-height: 0; }
+.zk-kinds { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-content: start; gap: 9px; padding: 14px; background: var(--ls-karte-3); overflow-y: auto; }
+.zk-detail { padding: 14px 16px; overflow-y: auto; }
+#zoo-shop .zk-kind { position: relative; display: block; min-width: 0; padding: 5px 5px 7px; border: 0; border-radius: var(--cl-r); background: #fff; box-shadow: 0 3px 0 var(--ls-kante), 0 0 0 1px var(--ls-karte-2); text-align: center; cursor: pointer; }
+#zoo-shop .zk-kind.on { background: var(--ls-gelb); box-shadow: 0 3px 0 var(--ls-gelb-tief), 0 0 0 1px var(--ls-gelb-tief); }
+.zk-kind .zk-photo { width: 100%; }
+.zk-kind .zk-tag { position: absolute; left: 8px; top: 8px; }
+.zk-kind b { display: block; margin-top: 4px; font-size: 15px; line-height: 1.15; }
+.zk-kind small { font-size: 14px; color: var(--ls-tinte-2); }
+.zk-kind.on small { color: var(--ls-tinte); }
+.zk-kind.no .zk-photo { opacity: 0.45; }
+.zk-facts { display: flex; flex-wrap: wrap; gap: 3px 16px; margin-top: 5px !important; }
+.zk-stars { color: #c07d08; letter-spacing: 1px; }
+.zk-stars i { font-style: normal; color: var(--ls-reiter); }
+.zk-origins { display: grid; gap: 8px; }
+#zoo-shop .zk-origin { display: grid; grid-template-columns: 28px 1fr auto; align-items: center; gap: 4px 12px; padding: 9px 13px; border: 0; border-radius: var(--cl-r); background: #fff; box-shadow: 0 0 0 1px var(--ls-reiter); text-align: left; cursor: pointer; }
+#zoo-shop .zk-origin.on { box-shadow: 0 0 0 3px var(--ls-gelb); }
+.zk-origin b { display: block; font-size: 16px; line-height: 1.2; }
+.zk-origin small { display: block; font-size: 14px; line-height: 1.3; color: var(--ls-tinte-2); }
+.zk-origin strong { font-size: 16px; white-space: nowrap; }
+.zk-origin > div { grid-column: 2 / -1; margin-top: 3px; }
+.zk-foot { display: flex; align-items: center; justify-content: flex-end; gap: 14px; flex: none; padding: 11px 16px 14px; border-top: 2px solid var(--ls-karte-2); }
+.zk-foot p { flex: 1; margin: 0; font-size: 15px; line-height: 1.3; color: var(--ls-rot-text); }
+
+/* The build bar of the park moves aside, so the window may use the full height */
+@media (min-width: 1101px) and (min-height: 521px) {
+  body[data-park="on"] #zoo-panel { max-height: calc(100vh - 88px); }
+}
+
+/* ---------- Handy ---------- */
+@media (max-width: 1100px), (max-height: 520px) {
+  #zoo-panel { width: auto; max-width: 440px; max-height: min(64dvh, 600px); }
+  #zoo-panel.building { padding: 0; max-height: 64dvh; }
+  #zoo-panel.building .zb-palette { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; overflow: visible; margin: 0; }
+  #zoo-panel.building .zb-item { min-width: 0; padding: 2px 0 4px; }
+  #zoo-panel.building .zb-item .zk-thing { width: 42px; height: 42px; }
+  #zoo-panel.building .zb-item b { font-size: 14px; letter-spacing: -0.02em; }
+  #zoo-panel.building .zb-hint { min-height: 37px; margin: 8px 0 6px; font-size: 14px; }
+  .zk-sign { padding: 7px 8px 9px 10px; }
+  .zk-name h2 { font-size: 16px !important; }
+  .zk-sign:has([data-act="step-habitat"]) .zk-name h2 { font-size: 15px !important; }
+  .zk-count { display: none; }
+  #zoo-body { padding: 10px 11px 14px; }
+}
+@media (max-width: 700px) {
+  #zoo-panel { max-width: none; }
+  #zoo-shop { padding: 8px; }
+  #zoo-shop .shop-card { max-height: calc(100dvh - 16px); }
+  .zk-shop { display: block; overflow-y: auto; overscroll-behavior: contain; }
+  .zk-kinds { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px; padding: 10px; overflow: visible; }
+  .zk-kind b { font-size: 14px; letter-spacing: -0.02em; overflow-wrap: anywhere; }
+  .zk-kind small { display: none; }
+  .zk-detail { padding: 12px; overflow: visible; }
+  .zk-detail .zk-photo.big { width: 92px; }
+  .zk-foot { flex-wrap: wrap; padding: 9px 12px 12px; }
+  .zk-foot .zk-main { flex: 1; }
+  .zk-foot p { flex-basis: 100%; }
+}
+@media (max-height: 520px) {
+  #zoo-panel { left: auto; width: min(400px, 48vw); max-height: calc(100dvh - 16px); }
+  .zk-shop { grid-template-columns: 270px 1fr; }
+  .zk-foot { padding: 6px 12px 9px; }
+}

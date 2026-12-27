@@ -1349,6 +1349,7 @@ export class Game {
       habitat: (cell) => this.zooView.showHabitat(this.city, cell),
       animal: (id) => this.zooView.showAnimal(this.city, id),
       ownAvatar: () => listProfiles(localStorage).find((p) => p.id === this.profileId)?.avatar,
+      zoo: () => this.zooView.showZoo(this.city),
       closeHabitat: () => this.zooView.hide(),
       build: () => this.zooView.buildMode,
       buildAt: (x, y) => this.zooView.buildAt(x, y),

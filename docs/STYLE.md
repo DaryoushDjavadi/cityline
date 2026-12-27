@@ -47,7 +47,8 @@ Eine Farbfamilie für alles. Neue Farben kommen aus `STYLE` und `WALL_PAINTS` in
 - Karten und Tafeln creme mit dunkler Schrift, Leisten in Pflaume, Rot nur für die eine Hauptaktion, Gelb zum Hervorheben. Die Werte stehen als `--ls-…` in `client/src/leisten.css`.
 - Oben bleibt die Sicht frei: nur Geld, Einwohner und Uhr stehen immer da. Alles andere kommt als Fähnchen, wenn es Aufmerksamkeit braucht, oder auf Tippen.
 - Unten sind Gebäude Bausatz-Karten mit Bild, Name und Preis. Gesperrtes zeigt ein Schloss mit dem nötigen Rang.
-- Die Kartenbilder stammen aus den Spielmodellen. Nach Änderungen an Modellen neu erzeugen: `npx tsx scripts/karten-bilder.mts`.
+- Die Kartenbilder stammen aus den Spielmodellen, auch die Tierfotos (`tier_…`) und Gehege-Teile (`moebel_…`). Nach Änderungen an Modellen neu erzeugen: `npx tsx scripts/karten-bilder.mts`, nur ein Teil mit `… karten-bilder.mts tier_`.
+- Eine Meldung bringt ihre Lösung mit: Wo ein Problem steht, steht auch der Knopf dagegen.
 - Beim Bauen gilt: Vorschau = Ergebnis (gleiche Höhe, Richtung und Neigung).
 - Auf dem Handy: Finger-Ziele ab 44 px, Hauptknopf immer sichtbar, kein seitliches Scrollen.
 - Die Wasserröhre heißt „Tube“, hinter dem Boot heißt es „Wakeboarden“.
