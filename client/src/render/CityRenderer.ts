@@ -367,6 +367,15 @@ interface Pedestrian {
   /** Seconds of small talk left, and until the next one is allowed. */
   chat?: number;
   chatRest?: number;
+  /** Springt gerade zur Seite: Restzeit und Richtung. */
+  leap?: number;
+  leapX?: number;
+  leapZ?: number;
+  /** Schaut dem Spieler nach: grüßt oder schimpft. */
+  mood?: "greet" | "scold";
+  /** Uhrzeit (flightTime), ab der wieder gegrüßt bzw. gesprungen wird. */
+  greetAt?: number;
+  leapAt?: number;
   /** Who of the two talks first (0/1). */
   chatTurn?: number;
   runner?: boolean;
@@ -573,7 +582,8 @@ export class CityRenderer {
   private readonly rangeArea = new RangeArea();
   private readonly births = new Map<number, number>();
   private readonly locks: THREE.InstancedMesh;
-  private walkSpot: { x: number; z: number } | null = null;
+  /** Der Spieler am Boden (zu Fuß, Pitbike, Bagger): Leute und Autos reagieren auf ihn. */
+  private traveller: { x: number; z: number; vx: number; vz: number; wide: number; foot: boolean } | null = null;
   private readonly carMeshes = new Map<string, THREE.InstancedMesh>();
   private readonly carSlots = new Map<string, number>();
   /** Eigener Fuhrpark: je Modell feste Teile und einfärbbarer Lack als eigene InstancedMeshes. */
@@ -949,7 +959,7 @@ export class CityRenderer {
     this.umbrellas = mesh(buildUmbrellaGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55 }), 24);
     const smileMap = smileyTexture();
     this.smileys = mesh(
-      new THREE.PlaneGeometry(0.55, 0.55),
+      new THREE.PlaneGeometry(0.42, 0.42),
       new THREE.MeshBasicMaterial({ map: smileMap, transparent: true, depthWrite: false, side: THREE.DoubleSide }),
       80,
     );
@@ -1554,9 +1564,22 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.ambient.setHiddenBalloon(index);
   }
 
-  setWalking(on: boolean, x = 0, z = 0): void {
+  /** Jeden Schritt: Wo ist der Spieler am Boden? `wide` = halbe Breite; null = nicht auf der Straße. */
+  setTraveller(at: { x: number; z: number; wide: number; foot: boolean } | null, dt = 0): void {
+    const was = this.traveller;
+    if (!at) {
+      this.traveller = null;
+      return;
+    }
+    const moved = was && dt > 0 ? { x: (at.x - was.x) / dt, z: (at.z - was.z) / dt } : { x: 0, z: 0 };
+    // Ein Sprung an einen anderen Ort ist keine Fahrt.
+    const jump = Math.hypot(moved.x, moved.z) > 45;
+    this.traveller = { ...at, vx: jump ? 0 : moved.x, vz: jump ? 0 : moved.z };
+  }
+
+  setWalking(on: boolean): void {
     this.walking = on;
-    this.walkSpot = on ? { x, z } : null;
+    if (!on) this.traveller = null;
     // Overhead cables, pipes and their poles are map overlays: at eye height they become black bars across the view.
     this.cables.visible = !on;
     this.pipeMesh.visible = !on;
@@ -3125,6 +3148,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     for (const ped of this.pedestrians) {
       if (ped.gone) continue;
       if (ped.chatRest !== undefined && ped.chatRest > 0) ped.chatRest -= dt;
+      if (this.traveller && this.heedTraveller(ped, dt)) continue;
       if (ped.with !== undefined) {
         const lead = this.pedById.get(ped.with);
         if (lead && !lead.gone && !this.edgeGone(lead.from, lead.to)) {
@@ -3172,7 +3196,8 @@ gl_Position = projectionMatrix * mvPosition;`,
         if (ped.wait <= 0) {
           ped.chat = undefined;
           ped.waitYaw = undefined;
-        }
+          ped.mood = undefined;
+        } else if (ped.mood !== undefined && this.traveller) ped.waitYaw = Math.atan2(this.traveller.x - ped.x, this.traveller.z - ped.z);
         ped.pace = Math.max(0, (ped.pace ?? 0) - dt * 5.5);
         ped.stuck = 0;
         ped.px = ped.x;
@@ -3926,6 +3951,14 @@ gl_Position = projectionMatrix * mvPosition;`,
     const len = Math.hypot(fx, fz) || 1;
     const nx = fx / len;
     const nz = fz / len;
+    const me = this.traveller;
+    if (me && (walker.stuck ?? 0) < 9) {
+      // Der Spieler steht oder fährt vor der Stoßstange: anhalten statt durchfahren.
+      const px = me.x - walker.x;
+      const pz = me.z - walker.z;
+      const ahead = px * nx + pz * nz;
+      if (ahead > 1.4 && ahead < 5.6 + me.wide && Math.abs(px * nz - pz * nx) < 1.1 + me.wide) return true;
+    }
     if (this.pedCrossing) {
       for (const ped of this.pedNear.near(walker.x + nx * 2.6, walker.z + nz * 2.6)) {
         // Somebody standing at the edge of the lane lets the car pass; after four seconds it creeps on anyway.
@@ -3997,7 +4030,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       const mesh = this.carMeshes.get(kind);
       if (!mesh) continue;
       // A passing car must not swallow the walker's view (its dark roof fills the screen at eye height).
-      if (this.walkSpot && Math.hypot(cx - this.walkSpot.x, cz - this.walkSpot.z) < 7) continue;
+      if (this.traveller?.foot && Math.hypot(cx - this.traveller.x, cz - this.traveller.z) < 3.4) continue;
       const slot = this.carSlots.get(kind) ?? 0;
       const fleetSize = this.fleetMeshes.get(fleetKeyFor(walker))?.size;
       if (!this.putFleet(walker, cx, y, cz, rotY)) {
@@ -4377,6 +4410,60 @@ gl_Position = projectionMatrix * mvPosition;`,
       : Math.atan2(lead.x - ped.x, lead.z - ped.z);
     const old = ped.moveYaw ?? face;
     ped.moveYaw = old + Math.atan2(Math.sin(face - old), Math.cos(face - old)) * Math.min(1, dt * 6);
+  }
+
+  /** Auf den Spieler achten: vor Pitbike und Bagger zur Seite springen und schimpfen, Fußgänger grüßen. */
+  private heedTraveller(ped: Pedestrian, dt: number): boolean {
+    const me = this.traveller!;
+    if (ped.visit?.stage === "stay" && ped.visit.hidden) return false;
+    if (ped.leap !== undefined && ped.leap > 0) {
+      const step = Math.min(dt, ped.leap) * LEAP_SPEED;
+      ped.leap -= dt;
+      ped.x += (ped.leapX ?? 0) * step;
+      ped.z += (ped.leapZ ?? 0) * step;
+      ped.walkDist = (ped.walkDist ?? 0) + step;
+      ped.pace = 1;
+      ped.moveYaw = Math.atan2(ped.leapX ?? 0, ped.leapZ ?? 1);
+      if (ped.leap <= 0) {
+        ped.wait = 2.6;
+        ped.mood = "scold";
+        ped.waitYaw = Math.atan2(me.x - ped.x, me.z - ped.z);
+      }
+      return true;
+    }
+    const dx = me.x - ped.x;
+    const dz = me.z - ped.z;
+    const d2 = dx * dx + dz * dz;
+    if (d2 > 196) return false;
+    const v2 = me.vx * me.vx + me.vz * me.vz;
+    if (v2 > 9 && this.flightTime > (ped.leapAt ?? 0)) {
+      const t = -(dx * me.vx + dz * me.vz) / v2;
+      if (t <= 0 || t > 1) return false;
+      const cx = dx + me.vx * t;
+      const cz = dz + me.vz * t;
+      const miss = Math.hypot(cx, cz);
+      const need = me.wide + 0.75;
+      if (miss >= need) return false;
+      // Quer zur Fahrt ausweichen, auf die Seite, auf der man ohnehin steht.
+      const v = Math.sqrt(v2);
+      const side = -(cx * -me.vz + cz * me.vx) >= 0 ? 1 : -1;
+      ped.leapX = (-me.vz / v) * side;
+      ped.leapZ = (me.vx / v) * side;
+      ped.leap = (need + 0.5 - miss) / LEAP_SPEED;
+      ped.leapAt = this.flightTime + 4;
+      ped.chat = undefined;
+      ped.wait = undefined;
+      return true;
+    }
+    if (!me.foot || d2 > 18 || d2 < 1 || this.flightTime < (ped.greetAt ?? 0)) return false;
+    if (!ped.happy || ped.with !== undefined || ped.visit || ped.crossing || ped.runner || (ped.wait ?? 0) > 0 || this.rainyWalk) return false;
+    const yaw = ped.moveYaw ?? 0;
+    if ((dx * Math.sin(yaw) + dz * Math.cos(yaw)) / Math.sqrt(d2) < 0.35) return false;
+    ped.greetAt = this.flightTime + 50 + (Math.abs(hashCode(ped.id)) % 40);
+    if (Math.abs(hashCode(ped.id) + Math.floor(this.flightTime / 50)) % 5 > 2) return false;
+    ped.mood = "greet";
+    ped.wait = 1.9;
+    return false;
   }
 
   /** Two people who know each other stop on the same sidewalk and talk for a moment. */
@@ -4853,7 +4940,8 @@ gl_Position = projectionMatrix * mvPosition;`,
       } else if (waiting) {
         const socialPhase = (this.flightTime + (hSeed % 17)) % 11;
         // Chatting: a wave as a greeting, now and then a gesture.
-        if (ped.chat !== undefined) pose = ped.chat - (ped.wait ?? 0) < 1.2 || (this.flightTime * 0.8 + hSeed) % 5 < 0.9 ? "cheer" : "stand";
+        if (ped.mood !== undefined) pose = "cheer";
+        else if (ped.chat !== undefined) pose = ped.chat - (ped.wait ?? 0) < 1.2 || (this.flightTime * 0.8 + hSeed) % 5 < 0.9 ? "cheer" : "stand";
         else if (ped.happy && ped.wait !== undefined && ped.wait > 0 && socialPhase < 1.5 && hSeed % 3 === 0) pose = "cheer";
         else pose = hSeed % 2 === 0 ? "stand" : "idle";
       } else {
@@ -4866,9 +4954,9 @@ gl_Position = projectionMatrix * mvPosition;`,
       // 0.137: smooth turns and a gentle sidestep around the player in "Zu Fuß"; waiting people glance at you.
       let tx = ped.x;
       let tz = ped.z;
-      if (this.walkSpot) {
-        const dx = tx - this.walkSpot.x;
-        const dz = tz - this.walkSpot.z;
+      if (this.traveller?.foot) {
+        const dx = tx - this.traveller.x;
+        const dz = tz - this.traveller.z;
         const d = Math.hypot(dx, dz);
         if (d < 2.2 && d > 1e-3) {
           tx += (dx / d) * (2.2 - d) * 0.6;
@@ -4893,7 +4981,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       const cadence = isRunner ? 1.18 : (hSeed % 5 === 0 ? 0.9 : hSeed % 5 === 1 ? 1.08 : 1.0);
       const lookSway = waiting ? Math.sin(this.flightTime * 0.9 + hSeed * 0.7) * 0.24 : 0;
       const stride = waiting
-        ? (pose === "cheer" ? ((this.flightTime + (hSeed % 17)) % 11) / 1.5 : this.flightTime * 0.28 + (hSeed % 53) / 53)
+        ? (ped.mood !== undefined ? this.flightTime * (ped.mood === "scold" ? 1.5 : 0.75) : pose === "cheer" ? ((this.flightTime + (hSeed % 17)) % 11) / 1.5 : this.flightTime * 0.28 + (hSeed % 53) / 53)
         : (walkDist / walkCycleDistance(scale)) * cadence + (hSeed % 53) / 53;
       this.placePerson(pose, ped.vx, y + bob, ped.vz, scale, ped.vh + lookSway, ped.color, hSeed, stride, buildW, ped.child);
       const yaw = ped.vh + lookSway;
@@ -4916,6 +5004,11 @@ gl_Position = projectionMatrix * mvPosition;`,
       }
       if (ped.chat !== undefined && bubbles < 40 && Math.floor(((ped.chat ?? 0) - (ped.wait ?? 0)) / 1.9) % 2 === ped.chatTurn) {
         // Taking turns: while one talks, the other listens.
+        this.put(this.talkBubbles, bubbles, ped.vx, y + 2.05 * scale, ped.vz, 1, 1, 1, 0, 0xffffff);
+        bubbles += 1;
+        continue;
+      }
+      if (ped.mood === "scold" && bubbles < 40) {
         this.put(this.talkBubbles, bubbles, ped.vx, y + 2.05 * scale, ped.vz, 1, 1, 1, 0, 0xffffff);
         bubbles += 1;
         continue;
@@ -8332,6 +8425,9 @@ function isCivicSupply(kind: number): boolean {
   return kind !== ServiceKind.None && kind !== ServiceKind.Lamp && kind !== ServiceKind.Power && kind !== ServiceKind.Water && kind !== ServiceKind.TierparkPart && kind !== ServiceKind.AirportPart;
 }
 
+/** Sprung zur Seite, Meter pro Sekunde. */
+const LEAP_SPEED = 4.8;
+
 /** Positionslampen in Bootsmaßen (siehe `boatModels.ts`): seitlich [quer, längs, hoch], Topplicht [längs, hoch]. */
 const BOAT_LAMPS: Record<BoatKind, { side: readonly [number, number, number]; mast: readonly [number, number]; orb: number }> = {
   cargo: { side: [1.02, -2.0, 2.2], mast: [-2.0, 3.36], orb: 1.1 },
@@ -8347,16 +8443,19 @@ function smileyTexture(): THREE.CanvasTexture {
   const ctx = canvas.getContext("2d");
   if (!ctx) return new THREE.CanvasTexture(canvas);
   ctx.clearRect(0, 0, 64, 64);
-  ctx.fillStyle = "#3bb85a";
+  ctx.fillStyle = "#f5b83a";
+  ctx.strokeStyle = "#5b4c58";
+  ctx.lineWidth = 4;
   ctx.beginPath();
-  ctx.arc(32, 32, 28, 0, Math.PI * 2);
+  ctx.arc(32, 32, 27, 0, Math.PI * 2);
   ctx.fill();
-  ctx.fillStyle = "#1a3d22";
+  ctx.stroke();
+  ctx.fillStyle = "#5b4c58";
   ctx.beginPath();
   ctx.arc(22, 26, 5, 0, Math.PI * 2);
   ctx.arc(42, 26, 5, 0, Math.PI * 2);
   ctx.fill();
-  ctx.strokeStyle = "#1a3d22";
+  ctx.strokeStyle = "#5b4c58";
   ctx.lineWidth = 4;
   ctx.beginPath();
   ctx.arc(32, 34, 14, 0.15 * Math.PI, 0.85 * Math.PI);

@@ -947,6 +947,8 @@ export interface Walker {
   snapUntil?: number;
   /** Entertainer tile they already stopped for. */
   seenAct?: number;
+  /** Stops on the way and looks at something (a brawl, the player) until then; `id` keeps it to once per event. */
+  gaze?: { id: number; x: number; y: number; until: number };
   /** Watching an entertainer right now. */
   watching?: boolean;
   /** 0.159: RCT3 souvenir balloon palette index (0..4) carried over the shoulder. */
@@ -1327,6 +1329,8 @@ export class ParkCrowd {
     walker.nausea = Math.max(0, walker.nausea - dt * 1.6);
     walker.bladder = Math.min(100, (walker.bladder ?? (walker.id * 13) % 40) + dt * 0.3);
     walker.energy = walker.state === "sit" ? Math.min(100, walker.energy + dt * 9) : Math.max(0, walker.energy - dt * (walker.state === "walk" ? 0.4 : 0.15));
+    // Stuck in a long queue with an empty cup: it is gone by the time they get to a bin.
+    if (walker.snackUntil !== undefined && this.time > walker.snackUntil + 90) walker.snack = walker.snackUntil = undefined;
     const pull = (walker.hunger > 60 ? (walker.hunger - 60) * 0.5 : 0) + (walker.thirst > 60 ? (walker.thirst - 60) * 0.5 : 0) + walker.nausea * 0.25 + (walker.energy < 20 ? 10 : 0);
     const target = Math.max(8, 86 - pull);
     walker.happy += (target - walker.happy) * Math.min(1, dt * 0.06);
@@ -1617,6 +1621,11 @@ export class ParkCrowd {
         this.routeTo(walker, here);
         continue;
       }
+      if (walker.gaze && this.time < walker.gaze.until) {
+        const to = Math.atan2(walker.gaze.x - walker.x, walker.gaze.y - walker.y);
+        walker.heading += Math.atan2(Math.sin(to - walker.heading), Math.cos(to - walker.heading)) * Math.min(1, dt * 6);
+        continue;
+      }
       let move = dt * walker.speed * this.pace(walker);
       while (move > 0 && walker.state === "walk") {
         if (walker.leg >= walker.route.length - 1) {
@@ -1659,7 +1668,9 @@ export class ParkCrowd {
         }
         const side = walker.lane >= 0 ? 1 : -1;
         const wide = this.sideOpen(b.x, b.y, -dy * side, dx * side) && this.sideOpen(a.x, a.y, -dy * side, dx * side);
-        const want = Math.max(-0.46, Math.min(0.46, walker.lane + dodge)) * (wide ? 2.7 : 1);
+        // Queasy after a wild ride: they weave along instead of walking straight.
+        const reel = walker.nausea > 22 ? Math.sin(this.time * 2.1 + walker.id) * 0.3 : 0;
+        const want = Math.max(-0.46, Math.min(0.46, walker.lane + dodge + reel)) * (wide ? 2.7 : 1);
         const now = walker.laneNow ?? walker.lane;
         walker.laneNow = Math.abs(want) < Math.abs(now) ? want : now + (want - now) * Math.min(1, dt * 4.2);
         // The sideways offset swings round with the corner instead of flipping over.
@@ -1688,6 +1699,22 @@ export class ParkCrowd {
       this.walkers.push(...keep);
     }
     return events;
+  }
+
+  /** Something happens at (x, y): most people passing by within `reach` tiles stop once and look. Returns how many stopped. */
+  gather(id: number, x: number, y: number, reach = 5): number {
+    let n = 0;
+    for (const walker of this.walkers) {
+      if (walker.state !== "walk" || walker.inside || walker.gaze?.id === id || (walker.id * 7 + id) % 10 > 7) continue;
+      const d = Math.hypot(walker.x - x, walker.y - y);
+      if (d > reach || d < 1.2) continue;
+      // Not everybody at the same distance: some only stop when they are close.
+      if (d > 1.7 + ((walker.id * 13) % 10) * reach * 0.075) continue;
+      walker.gaze = { id, x, y, until: this.time + 6 + (walker.id % 7) };
+      this.say(walker, walker.id % 3 === 0 ? "Hört auf, ihr zwei!" : walker.id % 3 === 1 ? "Was ist denn da los?" : "Oh je, eine Prügelei!", "👀", "info", 8);
+      n += 1;
+    }
+    return n;
   }
 
   /** A companion waits as long as the one in front is busy (still on the ride, in the toilet, at the counter). */
@@ -1784,7 +1811,7 @@ export class ParkCrowd {
   /** Walking pace right now: hurry in the rain, drag along when sick or tired, keep together as a group. */
   private pace(walker: Walker): number {
     let k = this.rain ? 1.18 : 1;
-    if (walker.nausea > 45) k *= 0.68;
+    if (walker.nausea > 22) k *= 0.62;
     else if (walker.energy < 15) k *= 0.82;
     if (walker.lead === undefined) return k;
     const lead = this.walkers.find((entry) => entry.id === walker.lead);

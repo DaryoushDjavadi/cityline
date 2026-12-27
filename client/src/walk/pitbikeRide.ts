@@ -141,6 +141,10 @@ export class PitbikeRide {
     return this.host !== null;
   }
 
+  get place(): { x: number; z: number } {
+    return { x: this.x, z: this.z };
+  }
+
   get mode(): "3p" | "1p" {
     return this.camMode;
   }

@@ -289,6 +289,9 @@ function instanced(geometry: THREE.BufferGeometry, material: THREE.Material, cap
   return mesh;
 }
 
+/** `gaze.id` für einen Gruß an den Spieler (Prügeleien zählen ab 1). */
+const GREETING = -1;
+
 export class ParkScene {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
@@ -379,6 +382,7 @@ export class ParkScene {
   /** Litter on the paths, janitors, entertainers (drawn from the sim state). */
   readonly staff: StaffLayer;
   readonly brawls = new ParkBrawlLayer();
+  private gawkAt = 0;
   private readonly brawlFight = new ParkBrawlFightRenderer();
   private brawlFightState: { match: BrawlMatchState; localSide: BrawlSide } | null = null;
   /** Fotopunkt cameras, breakdown signs, Schaufütterung signs and working mechanics. */
@@ -2060,6 +2064,10 @@ export class ParkScene {
       this.brawls.hideNearFight(0, 0, 0, 0, 0);
     }
     this.brawls.update(frameDt, this.crowd.walkers, this.grid, this.parkState?.entrance ?? -1);
+    if (this.time > this.gawkAt) {
+      this.gawkAt = this.time + 0.5;
+      for (const spot of this.brawls.spots) this.crowd.gather(spot.id, (spot.x + PARK_HALF) / PARK_TILE, (spot.z + PARK_HALF) / PARK_TILE);
+    }
     this.zoo.setCamera(this.camera.position);
     this.zoo.update(this.time);
     this.updateBursts(frameDt);
@@ -2155,6 +2163,13 @@ export class ParkScene {
           px += (dx / d) * (1.4 - d) * 0.7;
           pz += (dz / d) * (1.4 - d) * 0.7;
         }
+        // Passers-by coming towards the player: some stop for a moment and wave.
+        if (walker.state === "walk" && d < 3.4 && d > 1.2 && walker.happy > 45 && walker.id % 3 === 0 && this.crowd.time > (walker.gaze?.until ?? -99) + 40) {
+          if (-(dx * Math.sin(raw.heading) + dz * Math.cos(raw.heading)) / d > 0.35) {
+            walker.gaze = { id: GREETING, x: (player.x + PARK_HALF) / PARK_TILE, y: (player.z + PARK_HALF) / PARK_TILE, until: this.crowd.time + 1.9 };
+          }
+        }
+        if (walker.gaze?.id === GREETING && this.crowd.time < walker.gaze.until) wave = true;
         // Standing guests glance at the player; every few wave briefly.
         if (still && d < 4) {
           const look = Math.atan2(player.x - tx, player.z - tz);

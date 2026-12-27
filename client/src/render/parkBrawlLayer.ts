@@ -199,6 +199,11 @@ export class ParkBrawlLayer {
     };
   }
 
+  /** Laufende Prügeleien (für Schaulustige). */
+  get spots(): readonly { id: number; x: number; z: number }[] {
+    return this.brawls;
+  }
+
   isBrawling(walkerId: number): boolean {
     return this.brawlingIds.has(walkerId);
   }

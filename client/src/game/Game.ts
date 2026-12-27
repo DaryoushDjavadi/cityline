@@ -1087,7 +1087,7 @@ export class Game {
       blocked: (x, z) => cityBlocked(this.city, x, z),
       groundY: (x, z) => cityGroundY(this.city, x, z),
       pose: (x, y, z, yaw, pitch) => {
-        this.view.setWalking(true, x, z);
+        this.view.setWalking(true);
         this.camera.setWalkPose(x, y, z, yaw, pitch);
       },
       rescue: (x, z) => cityStart(this.city, x, z),
@@ -1107,7 +1107,7 @@ export class Game {
     this.balloon = new BalloonRide({
       canvas: () => this.canvas,
       pose: (x, y, z, yaw, pitch, fovOverride) => {
-        this.view.setWalking(true, x, z);
+        this.view.setWalking(true);
         this.camera.setWalkPose(x, y, z, yaw, pitch, fovOverride);
       },
       setHiddenBalloon: (index) => this.view.setHiddenBalloon(index),
@@ -1130,7 +1130,7 @@ export class Game {
         if (realm === "park") {
           this.parkView.setPlanePose(x, y, z, yaw, pitch, fovOverride, roll);
         } else {
-          this.view.setWalking(true, x, z);
+          this.view.setWalking(true);
           this.camera.setWalkPose(x, y, z, yaw, pitch, fovOverride, roll);
         }
       },
@@ -2265,6 +2265,14 @@ export class Game {
     } else {
       this.walk.update(dt);
     }
+    // Leute und Autos sollen merken, wer da unterwegs ist
+    this.view.setTraveller(
+      this.pitbikeRide.active ? { ...this.pitbikeRide.place, wide: 0.6, foot: false }
+        : this.excavatorRide.active ? { x: this.excavatorRide.state.x, z: this.excavatorRide.state.z, wide: 1.7, foot: false }
+        : this.walk.active ? { x: this.walk.x, z: this.walk.z, wide: 0.35, foot: true }
+        : null,
+      dt,
+    );
     if (this.walk.active) {
       this.walk.hud.classList.toggle(
         "hush",
@@ -2375,7 +2383,7 @@ export class Game {
     // Walk yaw 0 looks along -Z; pitbike yaw 0 faces +Z
     const bikeYaw = this.walk.active ? (this.walk.yaw + Math.PI) : 0;
     if (this.walk.active) this.walk.exit();
-    this.view.setWalking(true, startX, startZ);
+    this.view.setWalking(true);
     const halfW = (this.city.width * CELL_SIZE) * 0.5 - 3;
     const halfH = (this.city.height * CELL_SIZE) * 0.5 - 3;
     let lastSafeX = startX;
@@ -2605,7 +2613,7 @@ export class Game {
     if (this.walk.active) this.walk.exit();
     this.view.setTerrainBrush(null);
     if (this.tfBar) this.tfBar.hidden = true;
-    this.view.setWalking(true, startX, startZ);
+    this.view.setWalking(true);
     const halfW = (this.city.width * CELL_SIZE) * 0.5 - 4;
     const halfH = (this.city.height * CELL_SIZE) * 0.5 - 4;
     let lastSafeX = startX;
