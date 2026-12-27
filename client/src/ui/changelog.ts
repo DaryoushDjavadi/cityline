@@ -7,6 +7,22 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.225.0",
+    at: "27. Dez 2026, 23:10 Uhr",
+    title: "Rampen, Turbo, Achterbahnfoto",
+    items: [
+      "Heckwelle neu geformt: Hinter dem Boot liegt jetzt ein echtes Tal auf Meereshöhe, links und rechts stehen steile, höhere Wellen.",
+      "Wakeboard: Auf der Runde schwimmen jetzt Rampen und Slider. Rampen werfen dich hoch in die Luft, über Slider rutschst du quer mit dem Brett.",
+      "Trick-Ketten beim Wakeboard und Pitbike: Landest du schnell hintereinander Tricks, zählt jeder mehr, bis zum Fünffachen.",
+      "Pitbike: Tricks füllen den Turbo (Taste Umschalt oder Knopf). Saubere Landungen geben Schub.",
+      "Pitbike-Strecken: Deine beste Runde fährt als Geist mit. Zur Halbzeit und im Ziel siehst du, wie viel du schneller oder langsamer bist.",
+      "Das Pitbike fährt nicht mehr durch Bäume, Buden und Häuser, und die Kamera weicht Baumkronen aus. Die Erdwälle der Strecken sind jetzt richtig zu sehen.",
+      "Achterbahn: Zieh mit Maus oder Finger, um dich im Sitz umzuschauen. Du spürst Kurven und Täler, und die Anzeige zeigt die G-Kraft.",
+      "Auf der ersten steilen Abfahrt gibt es ein Foto von dir im Wagen. Antippen speichert es.",
+      "In Achterbahn und auf dem Pitbike im Park sitzt jetzt dein eigener Charakter, Mitfahrer haben richtige Gesichter.",
+    ],
+  },
+  {
     version: "0.224.0",
     at: "27. Dez 2026, 22:36 Uhr",
     title: "Neue Wellen, echtes Riff",

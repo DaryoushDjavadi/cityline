@@ -5934,7 +5934,7 @@ body.pitbike-mode .walk-hud {
 }
 .pb-popup {
   position: absolute;
-  top: 72px;
+  top: 104px;
   left: 50%;
   transform: translateX(-50%) scale(0.9);
   background: #3e2e3b;

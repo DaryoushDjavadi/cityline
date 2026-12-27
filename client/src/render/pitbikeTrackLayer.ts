@@ -209,11 +209,11 @@ export class PitbikeTrackLayer {
       band(0.6, 0.72, rut);
       band(0.92, 1.0, edge);
       // Left dirt embankment skirt
-      pushTri(a.olx, 0.01, a.olz, b.olx, 0.01, b.olz, b.lx, b.ly, b.lz, skirtColor);
-      pushTri(a.olx, 0.01, a.olz, b.lx, b.ly, b.lz, a.lx, a.ly, a.lz, skirtColor);
+      pushTri(a.olx, 0.01, a.olz, b.lx, b.ly, b.lz, b.olx, 0.01, b.olz, skirtColor);
+      pushTri(a.olx, 0.01, a.olz, a.lx, a.ly, a.lz, b.lx, b.ly, b.lz, skirtColor);
       // Right dirt embankment skirt
-      pushTri(a.rpx, a.rpy, a.rpz, b.rpx, b.rpy, b.rpz, b.orx, 0.01, b.orz, skirtColor);
-      pushTri(a.rpx, a.rpy, a.rpz, b.orx, 0.01, b.orz, a.orx, 0.01, a.orz, skirtColor);
+      pushTri(a.rpx, a.rpy, a.rpz, b.orx, 0.01, b.orz, b.rpx, b.rpy, b.rpz, skirtColor);
+      pushTri(a.rpx, a.rpy, a.rpz, a.orx, 0.01, a.orz, b.orx, 0.01, b.orz, skirtColor);
     }
 
     const geo = new THREE.BufferGeometry();

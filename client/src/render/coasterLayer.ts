@@ -35,6 +35,10 @@ import {
   type TrackPath,
   type TrackPoint,
 } from "../../../shared/src/index.ts";
+import { buildAvatarRig, RIDER_JOINTS } from "./avatarBuilder.ts";
+import { poseSitting } from "./riderRig.ts";
+import { defaultAvatarForSeed, type AvatarConfig } from "../ui/avatarConfig.ts";
+import { disposeObject3D } from "./dispose3d.ts";
 import { ballPart as ball, box, compose as merge, type Part } from "./models.ts";
 import { parkStyle, STYLE } from "./modelStyle.ts";
 
@@ -685,13 +689,20 @@ function riderGeometry(count = 4): THREE.BufferGeometry {
   if (riderGeos[count]) return riderGeos[count];
   const shirts = [0x3d88c8, 0xf0b43c, 0xe98a5a, 0x3d8a4a];
   const hair = [0x3a2418, 0xe0c070, 0x6a3a1a, 0x1a1a1a];
+  const skins = [0xf0c8a0, 0xc98d62, 0xf3d2b2, 0x8a5a3c];
   const parts: Part[] = [];
   SEAT_LOCAL.slice(0, count).forEach(([x, z], k) => {
-    parts.push(box(x, 0.66, z, 0.24, 0.32, 0.18, shirts[k % 4]));
-    parts.push(ball(x, 0.94, z + 0.01, 0.12, 0xf0c8a0));
-    parts.push(ball(x, 1.0, z - 0.02, 0.115, hair[k % 4], 0.07));
-    parts.push(box(x - 0.11, 1.0, z + 0.02, 0.06, 0.34, 0.06, 0xf0c8a0, { rz: 0.35 }));
-    parts.push(box(x + 0.11, 1.0, z + 0.02, 0.06, 0.34, 0.06, 0xf0c8a0, { rz: -0.35 }));
+    const skin = skins[k % 4]!;
+    parts.push({ shape: "cyl", x, y: 0.64, z, sx: 0.125, sy: 0.34, sz: 0.095, color: shirts[k % 4]! });
+    parts.push(ball(x, 0.8, z, 0.12, shirts[k % 4]!, 0.07), ball(x, 0.95, z + 0.01, 0.115, skin, 0.125));
+    parts.push(ball(x, 1.01, z - 0.025, 0.122, hair[k % 4]!, 0.085));
+    // Wide eyes and an open mouth: everybody screams
+    for (const side of [-1, 1]) {
+      parts.push(ball(x + side * 0.042, 0.965, z + 0.112, 0.017, 0x33262f));
+      parts.push({ shape: "cyl", x: x + side * 0.155, y: 0.94, z: z + 0.02, sx: 0.032, sy: 0.32, sz: 0.032, color: shirts[k % 4]!, rz: -side * 0.28 });
+      parts.push(ball(x + side * 0.205, 1.13, z + 0.02, 0.042, skin));
+    }
+    parts.push(ball(x, 0.905, z + 0.108, 0.026, 0x8c2f2a, 0.034));
   });
   riderGeos[count] = compose(parts);
   return riderGeos[count];
@@ -704,27 +715,24 @@ export interface PlayerRider {
   coasterId: number;
   seat: number;
   slot: number;
+  /** Own looks; other players get steady ones from their name. */
+  avatar?: AvatarConfig;
   /** Hide the body (seat camera sits here); nametag stays for chase cams only when false. */
   hideBody?: boolean;
 }
 
-function playerFigure(shirt: number): THREE.Group {
+/** Size of a person in a car, and where the seat is. */
+const FIGURE = 0.6;
+const SEAT_Y = 0.5;
+
+/** The player as they look everywhere else, arms up. */
+function playerFigure(rider: PlayerRider): THREE.Group {
   const group = new THREE.Group();
-  const mat = (hex: number) => new THREE.MeshBasicMaterial({ color: hex });
-  const body = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.34, 0.2), mat(shirt));
-  body.position.set(0, 0.68, 0);
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), mat(0xf0c8a0));
-  head.position.set(0, 0.96, 0.02);
-  const hair = new THREE.Mesh(new THREE.SphereGeometry(0.125, 10, 8), mat(0x3a2418));
-  hair.position.set(0, 1.02, -0.02);
-  hair.scale.set(1, 0.7, 1);
-  const armL = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.36, 0.07), mat(0xf0c8a0));
-  armL.position.set(-0.14, 1.02, 0.04);
-  armL.rotation.z = 0.4;
-  const armR = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.36, 0.07), mat(0xf0c8a0));
-  armR.position.set(0.14, 1.02, 0.04);
-  armR.rotation.z = -0.4;
-  group.add(body, head, hair, armL, armR);
+  const avatar = buildAvatarRig(rider.avatar ?? defaultAvatarForSeed("mitfahrer-" + rider.name), { articulated: true, detail: 0.6 });
+  poseSitting(avatar, { foot: [0.12, 0.36, 0.44], hand: [0.36, 1.86, 0.16], bend: 0.04, kneesOut: 0.08 });
+  avatar.scale.setScalar(FIGURE);
+  avatar.position.y = SEAT_Y - RIDER_JOINTS.hipsY * FIGURE;
+  group.add(avatar);
   return group;
 }
 
@@ -947,20 +955,14 @@ export class CoasterLayer {
       const map = node.tag.material.map;
       node.tag.material.dispose();
       map?.dispose();
-      node.body.traverse((object) => {
-        const mesh = object as THREE.Mesh;
-        if (mesh.isMesh) {
-          mesh.geometry?.dispose();
-          (mesh.material as THREE.Material)?.dispose();
-        }
-      });
+      disposeObject3D(node.body);
       this.playerNodes.delete(id);
     }
     for (const rider of riders) {
       let node = this.playerNodes.get(rider.id);
       const shirt = PLAYER_SHIRTS[rider.slot % PLAYER_SHIRTS.length];
       if (!node) {
-        const body = playerFigure(shirt);
+        const body = playerFigure(rider);
         const tag = nameTagSprite(rider.name);
         const root = new THREE.Group();
         root.add(body, tag);
@@ -1621,6 +1623,13 @@ export class CoasterLayer {
       node.body.visible = !hide;
       node.tag.visible = !hide;
     }
+  }
+
+  /** For the on-ride photo: put the hidden bodies back in their seats. Returns the way back. */
+  showRiddenSeat(): () => void {
+    const hidden = this.playerRiders.flatMap((rider) => (rider.hideBody ? [this.playerNodes.get(rider.id)?.body] : [])).filter((body) => body && !body.visible);
+    for (const body of hidden) body!.visible = true;
+    return () => { for (const body of hidden) body!.visible = false; };
   }
 
   /** World matrix of a seat (car orientation at the seat's arc). */
