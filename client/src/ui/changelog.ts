@@ -7,6 +7,22 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.226.0",
+    at: "27. Dez 2026, 23:42 Uhr",
+    title: "Neue Zoo-Menüs",
+    items: [
+      "Mein Zoo: Im Park-Menü findest du jetzt alle Gehege auf einen Blick. Wer Hilfe braucht, steht oben.",
+      "Tieralbum: Sammle alle 25 Arten. Tippst du eine an, fliegt die Kamera zum Tier.",
+      "Gehege aufgeräumt: drei Reiter statt vier, und jede Meldung hat gleich den passenden Knopf, zum Beispiel zum Auffüllen.",
+      "Jedes Tier hat ein richtiges Foto und sagt dir, was ihm fehlt. Mit den Pfeilen blätterst du weiter.",
+      "Unter Familie steht, ob Nachwuchs möglich ist und was dafür noch fehlt.",
+      "Tier aufnehmen: Fotos, Platzbedarf und Beliebtheit, dazu Gesundheit und Vertrauen je nach Herkunft.",
+      "Behoben: Tipper in den Park-Fenstern gingen manchmal verloren, wenn sich gleichzeitig eine Anzeige änderte.",
+      "Behoben: Im Koop öffnet sich nach dem Aufnehmen jetzt gleich das neue Tier.",
+      "Das Nashorn hat jetzt ein sichtbares Horn.",
+    ],
+  },
+  {
     version: "0.225.0",
     at: "27. Dez 2026, 23:10 Uhr",
     title: "Rampen, Turbo, Achterbahnfoto",

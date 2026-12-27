@@ -136,7 +136,7 @@ import { TwoFingerTracker, type TouchPoint } from "../input/twoFingerCam.ts";
 import { gfxProfile, loadGfxPreset } from "../render/quality.ts";
 import { HandsUp } from "./handsUp.ts";
 import { eventKinds } from "./handsUpGame.ts";
-import { drawn, fbCategoryIcon, fbIcon, toolIcon, parkDockIcon } from "./icons.ts";
+import { drawn, fbCategoryIcon, fbIcon, speciesIcon, toolIcon, parkDockIcon } from "./icons.ts";
 import { compactMoney } from "./hud.ts";
 import { type BuildState, type ZooPark } from "./zooView.ts";
 import { PIECE_WHY, RidePanel } from "./ridePanel.ts";
@@ -180,9 +180,11 @@ export interface ParkHooks {
   habitat: (cell: number) => void;
   /** Animal clicked inside the park: show its card. */
   animal: (id: number) => void;
-  /** Close the habitat panel (when building). */
   /** Looks of the local player. */
   ownAvatar?(): AvatarConfig | undefined;
+  /** All habitats at a glance. */
+  zoo: () => void;
+  /** Close the habitat panel (when building). */
   closeHabitat: () => void;
   /** Habitat build mode of the panel (null = off). */
   build: () => BuildState | null;
@@ -483,6 +485,7 @@ export class ParkView {
         <div class="pk-menu" id="pk-menu" hidden>
           <p class="pk-menu-name"><small>Erlebnispark</small><b id="pk-name">Erlebnispark</b></p>
           <div class="pk-menu-grid">
+            <button type="button" class="pk-statbtn" data-act="zoo" aria-label="Alle Gehege und Tiere">${speciesIcon("giraffe", 18)} <span>Mein Zoo</span></button>
             <button type="button" class="pk-statbtn pk-cambtn" data-act="pan" aria-pressed="false" title="Verschieben (wie in der Stadt)">Schieben</button>
             <button type="button" class="pk-statbtn pk-cambtn" data-act="orbit" aria-pressed="false" title="Drehen (wie in der Stadt)">Drehen</button>
             <button type="button" class="pk-statbtn" data-act="stats" aria-expanded="false"><span>Statistik</span></button>
@@ -1342,8 +1345,10 @@ export class ParkView {
     let bottom = bar.height > 0 ? Math.max(0, window.innerHeight - bar.top) : 0;
     // The track editor is a tray at the bottom on every screen; on phones all panels are bottom sheets.
     const sheet = compact || (this.ridePanel.open && this.ridePanel.editing);
-    if (panel && !sheet) side = Math.max(side, window.innerWidth - panel.left);
-    if (panel && sheet) bottom = Math.max(0, window.innerHeight - panel.top);
+    // A narrow habitat panel in a wide window stands beside the habitat, not below it.
+    const beside = panel && zooPanel && !zooPanel.hidden && panel.width < window.innerWidth * 0.55;
+    if (panel && (!sheet || beside)) side = Math.max(side, window.innerWidth - panel.left);
+    if (panel && sheet && !beside) bottom = Math.max(0, window.innerHeight - panel.top);
     if (staffOpen && compact) bottom = Math.max(bottom, window.innerHeight - this.staffPanel.el.getBoundingClientRect().top);
     this.scene.setInset(side, bottom, top.bottom);
     this.placeStaffPanel();
@@ -2781,6 +2786,17 @@ export class ParkView {
       openDevMenu();
     }
     else if (act === "goals") this.toggleGoals(!this.goalsOpen);
+    else if (act === "zoo") {
+      this.toggleTopMenu(false);
+      if (this.statsOpen) this.toggleStats(false);
+      if (this.boardOpen) this.toggleBoard(false);
+      if (this.goalsOpen) this.toggleGoals(false);
+      if (this.staffPanel.open) this.toggleStaff(false);
+      this.ridePanel.hide();
+      this.pitbikePanel.hide();
+      this.hooks.zoo();
+      this.hooks.sound("click");
+    }
     else if (act === "walk") {
       if (this.walk.active) this.walk.exit();
       else if (this.walkStart.open) this.cancelWalkStart();

@@ -162,8 +162,8 @@ export function quadruped(s: RigSpec, pose: RigPose): { body: Part[]; pattern: P
     if (s.tusks) body.push({ shape: "cone", x: turn + side * hx * 0.42, y: mouthY - hy * 0.25, z: mouthZ + 0.04, sx: hx * 0.11, sy: hy * 0.95, sz: hx * 0.11, color: 0xf7f1df, rx: s.trunk !== undefined ? 2.0 : 2.7 });
   }
   if (s.horns === "rhino") {
-    body.push({ shape: "cone", x: turn * 1.3, y: mouthY + hy * 0.55, z: mouthZ - 0.05, sx: 0.085, sy: 0.38, sz: 0.085, color: 0xd8d0bc, rx: 0.5 });
-    body.push({ shape: "cone", x: turn, y: mouthY + hy * 0.72, z: mouthZ - 0.26, sx: 0.055, sy: 0.2, sz: 0.055, color: 0xd8d0bc, rx: 0.2 });
+    body.push({ shape: "cone", x: turn * 1.3, y: mouthY + hy * 1.15, z: mouthZ + 0.02, sx: 0.09, sy: 0.44, sz: 0.09, color: 0xd8d0bc, rx: 0.4 });
+    body.push({ shape: "cone", x: turn, y: mouthY + hy * 1.35, z: mouthZ - 0.2, sx: 0.06, sy: 0.24, sz: 0.06, color: 0xd8d0bc, rx: 0.15 });
   }
   if (s.trunk !== undefined) {
     const swing = walking ? Math.sin(t) * 0.14 : (pose.i - 1) * 0.08;

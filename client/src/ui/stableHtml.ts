@@ -7,6 +7,24 @@ const scrolledAt = new WeakMap<HTMLElement, number>();
 const watched = new WeakSet<HTMLElement>();
 const timers = new WeakMap<HTMLElement, number>();
 const SCROLL_QUIET_MS = 450;
+/** Panels with a finger or mouse button down: swapping the button now would swallow the click. */
+const pressed = new Map<HTMLElement, (html: string) => string>();
+/** On touch screens the click follows the release a little later. */
+const RELEASE_MS = 60;
+
+function released(): void {
+  if (pressed.size === 0) return;
+  const held = [...pressed];
+  window.setTimeout(() => {
+    for (const [el, render] of held) {
+      if (pressed.get(el) !== render) continue;
+      pressed.delete(el);
+      const next = el.dataset.pendingHtml;
+      if (next !== undefined) setStableHtml(el, next, render);
+    }
+  }, RELEASE_MS);
+}
+for (const type of ["pointerup", "pointercancel"]) window.addEventListener(type, released, true);
 
 function keyOf(node: HTMLElement): string {
   if (node.id) return `#${node.id}`;
@@ -14,13 +32,24 @@ function keyOf(node: HTMLElement): string {
   return `${node.tagName}.${cls}`;
 }
 
+/** The player just pressed something in here: show the answer at once, even right after scrolling. */
+export function answerNow(el: HTMLElement): void {
+  scrolledAt.delete(el);
+  pressed.delete(el);
+}
+
 export function setStableHtml(el: HTMLElement, html: string, render: (html: string) => string): void {
   if (!watched.has(el)) {
     watched.add(el);
     el.addEventListener("scroll", () => scrolledAt.set(el, performance.now()), { capture: true, passive: true });
+    el.addEventListener("pointerdown", () => pressed.set(el, render), { capture: true, passive: true });
   }
   if (el.dataset.html === html) {
     delete el.dataset.pendingHtml;
+    return;
+  }
+  if (pressed.has(el)) {
+    el.dataset.pendingHtml = html;
     return;
   }
   const since = performance.now() - (scrolledAt.get(el) ?? -1e9);
