@@ -177,7 +177,7 @@ function meadowTexture(): THREE.CanvasTexture {
   canvas.width = canvas.height = size;
   const ctx = canvas.getContext("2d")!;
   const random = rng(4711);
-  ctx.fillStyle = "#7db85a";
+  ctx.fillStyle = "#a2c26c";
   ctx.fillRect(0, 0, size, size);
   const blob = (color: string, count: number, rMin: number, rMax: number, alpha: number) => {
     const hex = parseInt(color.slice(1), 16);
@@ -203,12 +203,12 @@ function meadowTexture(): THREE.CanvasTexture {
     }
     ctx.globalAlpha = 1;
   };
-  blob("#64a244", 30, 32, 94, 0.58);
-  blob("#96ce6c", 26, 26, 74, 0.52);
-  blob("#b0c46c", 14, 20, 54, 0.34);
-  blob("#548d3a", 12, 18, 46, 0.32);
+  blob("#8db65a", 30, 32, 94, 0.58);
+  blob("#b6d07e", 26, 26, 74, 0.52);
+  blob("#c9cf86", 14, 20, 54, 0.34);
+  blob("#86ab56", 12, 18, 46, 0.32);
   for (let i = 0; i < 700; i += 1) {
-    ctx.fillStyle = ["#5a9440", "#9ccc70", "#4e8a3a"][i % 3];
+    ctx.fillStyle = ["#84a852", "#bcd488", "#7a9e4c"][i % 3];
     ctx.globalAlpha = 0.5;
     ctx.fillRect(random() * size, random() * size, 1.6, 1.6);
   }
@@ -431,8 +431,8 @@ export class ParkScene {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, low ? 1.25 : 2));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.toneMapping = THREE.NeutralToneMapping;
+    this.renderer.toneMappingExposure = 1.02;
     this.fx = new StyleFx(this.renderer);
     this.fx.low = low;
     if (!low) {
@@ -491,18 +491,18 @@ export class ParkScene {
 
     const meadow = meadowTexture();
     meadow.repeat.set(6, 6);
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(PARK_HALF * 2, PARK_HALF * 2).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: meadow, color: 0xc2dcc0, roughness: 1 }));
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(PARK_HALF * 2, PARK_HALF * 2).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: meadow, color: 0xffffff, roughness: 1 }));
     ground.receiveShadow = true;
     const outsideTex = meadow.clone();
     outsideTex.repeat.set(14, 14);
     outsideTex.needsUpdate = true;
     // 0.184: Park sits on a sunny coastal island surrounded by open ocean (visible from the air & for plane ditching).
-    const outside = new THREE.Mesh(new THREE.CircleGeometry(168, 48).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: outsideTex, color: 0xb8c8a4, roughness: 1 }));
+    const outside = new THREE.Mesh(new THREE.CircleGeometry(168, 48).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: outsideTex, color: 0xf2f0dc, roughness: 1 }));
     outside.position.y = -0.04;
     outside.receiveShadow = true;
     const shore = new THREE.Mesh(new THREE.RingGeometry(162, 178, 48).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xe6d4a4, roughness: 0.94 }));
     shore.position.y = -0.08;
-    const ocean = new THREE.Mesh(new THREE.RingGeometry(172, 580, 48).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x3b86b6, roughness: 0.36, metalness: 0.08 }));
+    const ocean = new THREE.Mesh(new THREE.RingGeometry(172, 580, 48).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x2f9fb4, roughness: 0.36, metalness: 0.08 }));
     ocean.position.y = -0.26;
     this.scene.add(ocean, shore, outside, ground);
 
@@ -512,7 +512,7 @@ export class ParkScene {
     this.paths = instanced(pathGeo, new THREE.MeshStandardMaterial({ map: gravel, roughness: 0.95 }), PARK_TILES, false);
     const curbGeo = new THREE.BoxGeometry(PARK_TILE + 0.02, 0.14, 0.16);
     curbGeo.translate(0, 0.07, 0);
-    this.curbs = instanced(curbGeo, new THREE.MeshStandardMaterial({ color: 0xdccfb4, roughness: 0.84 }), PARK_TILES * 2, false);
+    this.curbs = instanced(curbGeo, new THREE.MeshStandardMaterial({ color: 0xf0e4cd, roughness: 0.84 }), PARK_TILES * 2, false);
     // 0.171: Small decorative props skip shadow map casting to cut shadow-pass triangles & draw calls.
     this.planters = instanced(planterGeometry(), this.material, 80, false);
     this.parkBushes = instanced(parkBushGeometry(), this.material, 240, false);
@@ -535,8 +535,8 @@ export class ParkScene {
     this.noticeBoard.castShadow = !low;
     this.noticeBoard.visible = false;
     this.scene.add(this.noticeBoard);
-    const flagGeo = new THREE.BoxGeometry(0.68, 0.36, 0.04);
-    flagGeo.translate(0.34, 0, 0);
+    const flagGeo = new THREE.BoxGeometry(0.62, 0.3, 0.025);
+    flagGeo.translate(0.31, 0, 0);
     const flagMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.68, metalness: 0.04 });
     this.entranceFlags = new THREE.InstancedMesh(flagGeo, flagMat, 6);
     this.entranceFlags.count = 0;
@@ -637,10 +637,10 @@ export class ParkScene {
     this.nightLights = new ParkNightLights(low, PARK_HALF);
     // 0.138.1: meadow, paths, curbs and park objects sample the park light map at night.
     const glowed: [THREE.Material, number, number, string][] = [
-      [ground.material as THREE.Material, 0.30, 0.009, "park-ground-glow"],
-      [this.paths.material as THREE.Material, 0.48, 0.016, "park-path-glow"],
-      [this.curbs.material as THREE.Material, 0.38, 0.011, "park-curb-glow"],
-      [this.material, 0.26, 0.007, "park-object-glow"],
+      [ground.material as THREE.Material, 0.62, 0.016, "park-ground-glow"],
+      [this.paths.material as THREE.Material, 0.85, 0.024, "park-path-glow"],
+      [this.curbs.material as THREE.Material, 0.7, 0.016, "park-curb-glow"],
+      [this.material, 0.5, 0.012, "park-object-glow"],
     ];
     for (const [mat, gain, air, key] of glowed) {
       mat.onBeforeCompile = (shader) => glowCompile(shader, this.nightLights.glowMap.uniforms, gain, air);
@@ -815,6 +815,7 @@ export class ParkScene {
   private readonly walkerVis = new Map<number, { x: number; z: number; h: number; turn: number; dist: number; speed: number; joyUntil: number }>();
   private readonly recentRiders = new Set<number>();
   private readonly entranceFlags: THREE.InstancedMesh;
+  private readonly tallLanterns: { x: number; z: number }[] = [];
   private entranceFlagAnchors: { x: number; y: number; z: number; phase: number; color: number }[] = [];
   private readonly avoidGrid = new Map<number, number[]>();
 
@@ -863,12 +864,6 @@ export class ParkScene {
   /** After Kenney packs bake, swap park stands / gate, coaster trains and visitors. */
   private async installExternalModels(): Promise<void> {
     await loadExternalModels();
-    for (const [kind, mesh] of this.objects) {
-      const geo = parkObjectGeometry(kind as Exclude<ParkObject, "path">);
-      if (!geo || mesh.geometry === geo) continue;
-      mesh.geometry = geo;
-    }
-    if (this.coasters.applyExternalModels()) this.layoutKey = "";
     if (externalPeopleReady() && !this.externalVisitors) {
       // Every baked clip frame (idle sway, 6 walk frames, sit, clapping) gets one InstancedMesh per look.
       const poses = externalPersonPoseKeys();
@@ -1135,6 +1130,7 @@ export class ParkScene {
       this.dummy.updateMatrix();
       this.parkBushes.setMatrixAt(bushN++, this.dummy.matrix);
     };
+    this.tallLanterns.length = 0;
     const putLantern = (wx: number, wz: number, rot: number) => {
       if (lanternN >= lanternCap) return;
       this.dummy.position.set(wx, 0, wz);
@@ -1142,6 +1138,7 @@ export class ParkScene {
       this.dummy.scale.setScalar(0.95);
       this.dummy.updateMatrix();
       this.parkLanterns.setMatrixAt(lanternN++, this.dummy.matrix);
+      this.tallLanterns.push({ x: wx, z: wz });
     };
 
     // Inviting entrance forecourt: flanking lanterns & flowering bush islands
@@ -1238,7 +1235,7 @@ export class ParkScene {
   /** 0.137: where lanterns, stall lights and ride bulbs go (from the occupancy grid). */
   private lightLayout(entrance: number): ParkLightLayout {
     const fountain = this.fountain?.visible ? { x: this.fountain.position.x, z: this.fountain.position.z } : null;
-    const layout: ParkLightLayout = { lanterns: [], stalls: [], entrance: null, rides: [], flats: this.flats.flatSpots(), stations: this.coasters.stationSpots(), fountain };
+    const layout: ParkLightLayout = { lanterns: [], tall: this.tallLanterns, stalls: [], entrance: null, rides: [], flats: this.flats.flatSpots(), stations: this.coasters.stationSpots(), fountain };
     for (let tile = 0; tile < PARK_TILES; tile += 1) {
       const code = this.grid[tile];
       const { x, y } = parkXY(tile);
@@ -1278,7 +1275,7 @@ export class ParkScene {
     const q = new THREE.Quaternion();
     const s = new THREE.Vector3();
     const p = new THREE.Vector3();
-    const colors = [0x5c9c44, 0x6aa84c, 0x78b454, 0x8cc060];
+    const colors = [0x7fa648, 0x8cb250, 0x9abe5c, 0xaaca6c];
     const cap = this.grass.instanceMatrix.count;
     const per = this.low ? 0.7 : 2.1;
     let n = 0;
@@ -2091,7 +2088,9 @@ export class ParkScene {
     const duskLit = goldenAmount(climate.hour) * 0.24;
     const nightGlow = Math.max(nightAmount(climate.hour), duskLit, rainLit);
     this.coasters.setNight(nightGlow);
-    this.nightLights.update(this.time, nightGlow, this.height, this.renderer.getPixelRatio());
+    // In daytime rain the lamps are on, but they hardly light the ground.
+    const groundLit = Math.max(nightAmount(climate.hour), duskLit, rainLit * 0.2);
+    this.nightLights.update(this.time, nightGlow, this.height, this.renderer.getPixelRatio(), groundLit);
     this.stepRain(Math.min(dt, 0.1));
     if (this.fountainSprayMat && this.fountainSpray?.visible) {
       this.fountainSprayMat.uniforms.uTime.value = this.time;
@@ -2598,8 +2597,8 @@ export class ParkScene {
       const sx = (ey === 0 || ey === PARK_SIZE - 1) ? 1 : 0;
       const sy = (ex === 0 || ex === PARK_SIZE - 1) ? 1 : 0;
       this.entranceFlagAnchors.push(
-        { x: eAt.x - sx * 1.95, y: 3.15, z: eAt.z - sy * 1.95, phase: 0.2, color: 0xe2b15a },
-        { x: eAt.x + sx * 1.95, y: 3.15, z: eAt.z + sy * 1.95, phase: 1.9, color: 0xc84a36 },
+        { x: eAt.x - sx * 1.42, y: 5.02, z: eAt.z - sy * 1.42, phase: 0.2, color: 0xf5b83a },
+        { x: eAt.x + sx * 1.42, y: 5.02, z: eAt.z + sy * 1.42, phase: 1.9, color: 0x2f9c9c },
       );
     }
     const { x, y } = parkXY(entrance);
@@ -2878,7 +2877,7 @@ export class ParkScene {
 
     const bg = this.bgColor
       .setHex(0xdce8ea)
-      .lerp(this.tmpColorA.setHex(0xf5b87c), Math.min(1, gold * 1.15) * (1 - night))
+      .lerp(this.tmpColorA.setHex(0xf7c4a4), Math.min(1, gold * 1.15) * (1 - night))
       .lerp(this.tmpColorB.setHex(0x22336c), night * 0.96);
     if (rainy) bg.lerp(this.tmpColorA.setHex(0x7c9cb8), 0.48 * (1 - night * 0.8));
     this.scene.background = bg;
@@ -2898,17 +2897,17 @@ export class ParkScene {
     fog.far = rainy ? 260 : 320;
 
     this.hemi.color
-      .setHex(rainy ? 0xd2e2f2 : 0xfff2dc)
-      .lerp(this.tmpColorA.setHex(0xffcb80), Math.min(1, gold * 1.2))
+      .setHex(rainy ? 0xd2e2f2 : 0xfff6ea)
+      .lerp(this.tmpColorA.setHex(0xffe0d2), gold * 0.8 * (1 - night))
       .lerp(this.tmpColorB.setHex(0x93abec), night);
-    this.hemi.groundColor.setHex(rainy ? 0x4c5e5a : 0x5f6d56).lerp(this.tmpColorA.setHex(0x3a4a70), night);
-    this.hemi.intensity = 1.45 * shade * (rainy ? 0.9 : 1) + night * 0.7;
+    this.hemi.groundColor.setHex(rainy ? 0x4c5e5a : 0x8a7f5e).lerp(this.tmpColorA.setHex(0x3a4a70), night);
+    this.hemi.intensity = 1.85 * shade * (rainy ? 0.9 : 1) + night * 0.42 + gold * 0.35 * (1 - night);
 
     this.sun.color
-      .setHex(rainy ? 0xc8dcf0 : 0xffe2b4)
-      .lerp(this.tmpColorA.setHex(0xffac5c), Math.min(1, gold * 1.15))
+      .setHex(rainy ? 0xc8dcf0 : 0xffecc8)
+      .lerp(this.tmpColorA.setHex(0xffbd84), gold * 0.9 * (1 - night))
       .lerp(this.tmpColorB.setHex(0xa8bef2), night);
-    this.sun.intensity = 2.5 * shade * wet * (0.92 + elev * 0.08) + night * 0.5;
+    this.sun.intensity = 3.0 * shade * wet * (0.92 + elev * 0.08) + night * 0.2;
     const heading = 0.55;
     const height = 22 + elev * 42 - gold * 12;
     const ring = 36 + (1 - elev) * 22;
@@ -2916,7 +2915,7 @@ export class ParkScene {
     this.sun.castShadow = !this.low && night < 0.85;
     this.rain.visible = rainy;
     // 0.181: warmer golden hour, and nights stay a touch brighter so paths & visitors remain readable.
-    this.renderer.toneMappingExposure = 1.08 + gold * 0.06 - night * 0.06;
+    this.renderer.toneMappingExposure = 1.02 + gold * 0.05 - night * 0.04;
   }
 
   private stepRain(dt: number): void {

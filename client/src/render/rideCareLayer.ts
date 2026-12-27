@@ -22,8 +22,11 @@ import {
   type MechJob,
   type ZooState,
 } from "../../../shared/src/index.ts";
-import { box, compose, cylPart as cyl } from "./models.ts";
+import { box, compose as merge, cylPart as cyl, type Part } from "./models.ts";
+import { parkStyle } from "./modelStyle.ts";
 import { SIGN_ASPECT, makeSign } from "./staffLayer.ts";
+
+const compose = (parts: Part[]): THREE.BufferGeometry => merge(parkStyle(parts));
 
 const HALF = (PARK_SIZE * PARK_TILE) / 2;
 const WALK_Y = 0.08;

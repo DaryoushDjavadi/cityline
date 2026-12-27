@@ -6,9 +6,12 @@
 import { uploadUsed } from "./instanceUpload.ts";
 import * as THREE from "three";
 import { PARK_SIZE, PARK_TILE, TILE, isTraining, listStaff, litterTargets, staffLabel, walkable, type ZooState } from "../../../shared/src/index.ts";
-import { ballPart as ball, box, compose, cylPart as cyl, type Part } from "./models.ts";
+import { ballPart as ball, box, compose as merge, cylPart as cyl, type Part } from "./models.ts";
+import { parkStyle, STYLE } from "./modelStyle.ts";
 import { animateStaffRig, buildArticulatedRangerRig, buildArticulatedStaffRig, leanPole, STAFF_HANDS, STAFF_LOOKS, type ArticulatedStaffRig } from "./staffFigure.ts";
 import { clampSignRect, ownerOnScreen, signWouldMislead, type SignInset } from "./staffSignClip.ts";
+
+const compose = (parts: Part[]): THREE.BufferGeometry => merge(parkStyle(parts));
 
 const HALF = (PARK_SIZE * PARK_TILE) / 2;
 const WALK_Y = 0.08;
@@ -114,24 +117,24 @@ function staffSignTexture(text: string): THREE.CanvasTexture {
   canvas.width = w;
   canvas.height = h;
   const g = canvas.getContext("2d")!;
-  g.fillStyle = "#f6eddb";
-  g.fillRect(0, 0, w, h);
-  g.strokeStyle = "#5a3a2a";
-  g.lineWidth = 10;
-  g.strokeRect(8, 8, w - 16, h - 16);
-  g.fillStyle = "#5a3a2a";
-  g.fillRect(28, h - 28, w - 56, 8);
-  g.fillStyle = "#3a2e26";
+  g.beginPath();
+  g.roundRect(7, 7, w - 14, h - 14, 52);
+  g.fillStyle = "#faf6ee";
+  g.fill();
+  g.strokeStyle = "#5b4c58";
+  g.lineWidth = 12;
+  g.stroke();
+  g.fillStyle = "#4a3b47";
   g.textAlign = "center";
   g.textBaseline = "middle";
   let size = 92;
-  const family = "'Trebuchet MS', 'Segoe UI', Verdana, sans-serif";
+  const family = '"CL Text", "Trebuchet MS", Verdana, sans-serif';
   g.font = `bold ${size}px ${family}`;
   while (g.measureText(text).width > w - 80 && size > 28) {
     size -= 4;
     g.font = `bold ${size}px ${family}`;
   }
-  g.fillText(text, w / 2, h / 2 - 6);
+  g.fillText(text, w / 2, h / 2 + 4);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 4;
@@ -437,7 +440,7 @@ export class StaffLayer {
           ball(0.01, 0.22, 0.67, 0.03, 0xf5c040),
           // Bunter schwebender Park-Luftballon an Schnur neben dem Straßenkünstler
           cyl(-0.48, 1.35, -0.1, 0.012, 1.65, 0xf6eedc),
-          ball(-0.48, 2.38, -0.1, 0.26, 0xe84a3c, 1.18),
+          ball(-0.48, 2.38, -0.1, 0.26, STYLE.brick, 0.31),
           ball(-0.54, 2.46, -0.02, 0.07, 0xffb8a8),
         ]), this.material);
         group.add(prop);

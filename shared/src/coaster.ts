@@ -250,16 +250,16 @@ export interface PaintColor {
 
 /** The first four are the colours the coasters have always had (by id), so old coasters look the same. */
 export const PAINT_COLORS: PaintColor[] = [
-  { name: "Rot", rail: 0xe2463a, spine: 0xb03428 },
-  { name: "Blau", rail: 0x2f86d8, spine: 0x235f9a },
-  { name: "Grün", rail: 0x3fae5a, spine: 0x2c7c40 },
-  { name: "Violett", rail: 0x9a5ad0, spine: 0x6c3e94 },
-  { name: "Gelb", rail: 0xe9b43a, spine: 0xa97d22 },
-  { name: "Orange", rail: 0xe8803a, spine: 0xa95a22 },
-  { name: "Elfenbein", rail: 0xeee8da, spine: 0xc9c2b0 },
-  { name: "Türkis", rail: 0x34b5ad, spine: 0x247d77 },
-  { name: "Rosa", rail: 0xe58bb0, spine: 0xa8607f },
-  { name: "Schiefer", rail: 0x5a6272, spine: 0x3b414d },
+  { name: "Rot", rail: 0xd9482c, spine: 0x9c3320 },
+  { name: "Blau", rail: 0x3a8fc4, spine: 0x27678f },
+  { name: "Grün", rail: 0x6fa844, spine: 0x4d7a30 },
+  { name: "Violett", rail: 0x8f5f9e, spine: 0x643f70 },
+  { name: "Gelb", rail: 0xf5b83a, spine: 0xb9822a },
+  { name: "Orange", rail: 0xe8652d, spine: 0xa8451f },
+  { name: "Elfenbein", rail: 0xf6ebd9, spine: 0xcdbda6 },
+  { name: "Türkis", rail: 0x2f9c9c, spine: 0x226f70 },
+  { name: "Rosa", rail: 0xe88fa4, spine: 0xad6277 },
+  { name: "Schiefer", rail: 0x5b4c58, spine: 0x3f343d },
 ];
 const SUPPORT_DEFAULT = 6;
 

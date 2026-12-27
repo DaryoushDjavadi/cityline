@@ -118,8 +118,6 @@ import { NatureLod } from "./natureLod.ts";
 import { gfxProfile, loadGfxPreset, type GfxPreset, type GfxProfile } from "./quality.ts";
 import {
   compose,
-  type Part,
-  box,
   buildHydrantGeometry,
   buildLitterBinGeometry,
   buildBusShelterGeometry,
@@ -178,14 +176,10 @@ import {
 import { buildTourismModel, modelForTourism } from "./tourismModel.ts";
 import { noticeBoardGeometry } from "./parkModels.ts";
 import {
-  externalBuildingGeometry,
-  externalCarGeometry,
   externalPeopleAnimated,
   externalPeopleReady,
   externalPersonGeometry,
   externalPersonPoseKeys,
-  externalRockGeometry,
-  externalTreeGeometry,
   loadExternalModels,
   personFrameKey,
   personIdleKey,
@@ -206,7 +200,6 @@ import {
   roadTileDeform,
   type RoadTileKind,
 } from "./roadTiles.ts";
-import { clearAnimalGeometryCache } from "./zooModels.ts";
 
 const CORNER_ROT: Record<number, number> = {
   3: 0,
@@ -7460,45 +7453,9 @@ uniform float uRoadDeckSplit;`)
     return true;
   }
 
-  /** After Kenney/Quaternius GLBs bake, replace InstancedMesh geometries and redraw the static layer. */
+  /** Once the figures are built: one InstancedMesh per frame and look. */
   private async installExternalModels(): Promise<void> {
     await loadExternalModels();
-    let swapped = 0;
-    for (const [key, mesh] of this.models) {
-      const geo = externalBuildingGeometry(key);
-      if (!geo) continue;
-      const previous = mesh.geometry;
-      mesh.geometry = geo;
-      this.outlineCache.delete(key);
-      previous.dispose();
-      swapped += 1;
-    }
-    for (const [key, mesh] of this.treeMeshes) {
-      const geo = externalTreeGeometry(key);
-      if (!geo) continue;
-      const previous = mesh.geometry;
-      mesh.geometry = geo;
-      previous.dispose();
-      swapped += 1;
-    }
-    for (const [key, mesh] of this.rockMeshes) {
-      const geo = externalRockGeometry(key);
-      if (!geo) continue;
-      const previous = mesh.geometry;
-      mesh.geometry = geo;
-      previous.dispose();
-      swapped += 1;
-    }
-    for (const [key, mesh] of this.carMeshes) {
-      const geo = externalCarGeometry(key);
-      if (!geo) continue;
-      const previous = mesh.geometry;
-      // 0.182: Kenney cars get dark wheel-arch lips, side skirts, mirrors & number plates merged in (same instanced draw).
-      mesh.geometry = mergeCarDetails(geo, key);
-      geo.dispose();
-      previous.dispose();
-      swapped += 1;
-    }
     if (externalPeopleReady() && !this.externalPeople) {
       const personMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.04 });
       const cap = Math.max(32, Math.ceil(192 / PERSON_VARIANT_COUNT) + 8);
@@ -7515,7 +7472,6 @@ uniform float uRoadDeckSplit;`)
           this.peopleByKey.set(key, instances);
           this.peopleSlot.set(key, 0);
           this.scene.add(instances);
-          swapped += 1;
         }
       }
       this.externalPeople = this.peopleByKey.size > 0;
@@ -7523,12 +7479,7 @@ uniform float uRoadDeckSplit;`)
       this.lumber.refreshExternalModels();
       this.farmWorkers.refreshExternalModels();
     }
-    // Wild animals pick up the loaded meshes
-    clearAnimalGeometryCache();
-    if (swapped > 0) {
-      this.staticStamp = "";
-      this.rebuildBuildingOutlines();
-    }
+    this.staticStamp = "";
   }
 
   /** Grow freshly built models in place (no full grid rebuild per frame). */
@@ -8149,64 +8100,6 @@ function poolTexture(): THREE.CanvasTexture {
     ctx.fillRect(0, 0, 64, 64);
   }
   return new THREE.CanvasTexture(canvas);
-}
-
-/**
- * 0.182: Adds crisp detail parts to a baked Kenney car (dark wheel-arch lips, side skirts, mirrors,
- * number plates) in one merged geometry, so cars stay a single InstancedMesh draw.
- */
-function mergeCarDetails(base: THREE.BufferGeometry, key: string): THREE.BufferGeometry {
-  base.computeBoundingBox();
-  const bb = base.boundingBox!;
-  const halfW = Math.max(Math.abs(bb.min.x), Math.abs(bb.max.x));
-  const front = bb.max.z;
-  const rear = bb.min.z;
-  const len = front - rear;
-  const tall = key === "van" || key === "wagon";
-  const trim = 0x23272b;
-  const plate = 0xf1ead8;
-  const mirror = 0x2c3036;
-  const wheelZ = len * 0.29;
-  const parts: Part[] = [];
-  for (const side of [-1, 1]) {
-    for (const z of [wheelZ, -wheelZ]) {
-      // Wheel-arch lip just outside the flank, above each wheel
-      parts.push(box(side * (halfW + 0.015), 0.66, z, 0.07, 0.09, 0.98, trim));
-    }
-    // Side skirt between the arches
-    parts.push(box(side * (halfW - 0.01), 0.2, 0, 0.06, 0.1, len * 0.36, trim));
-    // Side mirror near the windscreen base
-    parts.push(box(side * (halfW + 0.12), tall ? 1.12 : 0.98, len * 0.2, 0.22, 0.13, 0.1, mirror));
-  }
-  // Front & rear number plates on the bumpers
-  parts.push(box(0, 0.4, front + 0.015, 0.62, 0.17, 0.03, plate));
-  parts.push(box(0, 0.42, rear - 0.015, 0.62, 0.17, 0.03, plate));
-  const detail = compose(parts);
-  const merged = new THREE.BufferGeometry();
-  const names = ["position", "normal", "color"] as const;
-  const baseIndex = base.getIndex();
-  const detailIndex = detail.getIndex();
-  const baseCount = base.getAttribute("position").count;
-  const detailCount = detail.getAttribute("position").count;
-  for (const name of names) {
-    const a = base.getAttribute(name) as THREE.BufferAttribute | undefined;
-    const b = detail.getAttribute(name) as THREE.BufferAttribute;
-    const out = new Float32Array((baseCount + detailCount) * 3);
-    if (a) out.set(a.array as Float32Array, 0);
-    else if (name === "color") out.fill(1, 0, baseCount * 3);
-    out.set(b.array as Float32Array, baseCount * 3);
-    merged.setAttribute(name, new THREE.BufferAttribute(out, 3));
-  }
-  const ia = baseIndex ? baseIndex.count : baseCount;
-  const ib = detailIndex ? detailIndex.count : detailCount;
-  const index = new Uint32Array(ia + ib);
-  for (let i = 0; i < ia; i += 1) index[i] = baseIndex ? baseIndex.getX(i) : i;
-  for (let i = 0; i < ib; i += 1) index[ia + i] = (detailIndex ? detailIndex.getX(i) : i) + baseCount;
-  merged.setIndex(new THREE.BufferAttribute(index, 1));
-  merged.computeBoundingBox();
-  merged.computeBoundingSphere();
-  detail.dispose();
-  return merged;
 }
 
 function mesh(geometry: THREE.BufferGeometry, material: THREE.Material, capacity = CAP): THREE.InstancedMesh {

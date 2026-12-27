@@ -94,6 +94,26 @@ export function styleParts(key: string, parts: Part[], win: number): Part[] {
   return out;
 }
 
+/**
+ * Park models (stands, rides, props): palette colours, shrubs with flat facets, tile rows on small roofs.
+ * White and neutral light grey stay as they are: those parts take the colour of the ride.
+ */
+export function parkStyle(parts: Part[]): Part[] {
+  const out: Part[] = [];
+  let n = 0;
+  for (const p of parts) {
+    n += 1;
+    const neutral = p.color >= 0xd0d0d0 && p.color % 0x10101 === 0;
+    const color = neutral ? p.color : styleColor(p.color);
+    tmp.setHex(p.color).getHSL(hsl, THREE.SRGBColorSpace);
+    const green = hsl.h > 0.2 && hsl.h < 0.42 && hsl.s > 0.14;
+    out.push(p.shape === "sphere" && green && p.sx >= 0.14 ? { ...p, shape: "blob", color } : { ...p, color });
+    const tilt = Math.abs(p.rx ?? 0);
+    if (p.shape === "box" && tilt > 0.4 && tilt < 0.9 && !p.rz && !p.ry && p.sx > 1.3 && p.sz > 0.5) tiles(p, color, n, out, 0.34, 0.26);
+  }
+  return out;
+}
+
 /** White bars in front of a window: one upright, and a cross bar on tall panes. */
 function bars(p: Part, wall: Part | null, out: Part[]): void {
   if (p.shape !== "box" || p.rx || p.ry || p.rz) return;
@@ -115,12 +135,12 @@ function bars(p: Part, wall: Part | null, out: Part[]): void {
 }
 
 /** Rows of roof tiles, each a little different, on a sloped roof panel. */
-function tiles(p: Part, color: number, seed: number, out: Part[]): void {
-  const cols = Math.min(9, Math.round(p.sx / 0.85));
-  const rows = Math.min(5, Math.max(2, Math.round(p.sz / 0.72)));
+function tiles(p: Part, color: number, seed: number, out: Part[], wide = 0.85, deep = 0.72): void {
+  const cols = Math.min(9, Math.round(p.sx / wide));
+  const rows = Math.min(5, Math.max(2, Math.round(p.sz / deep)));
   const cos = Math.cos(p.rx!);
   const sin = Math.sin(p.rx!);
-  const up = p.sy / 2 + 0.02;
+  const up = p.sy / 2 + (wide < 0.5 ? 0.012 : 0.02);
   const w = p.sx / cols;
   const d = p.sz / rows;
   for (let r = 0; r < rows; r += 1) {

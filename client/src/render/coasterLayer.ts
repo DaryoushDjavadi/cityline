@@ -35,8 +35,10 @@ import {
   type TrackPath,
   type TrackPoint,
 } from "../../../shared/src/index.ts";
-import { ballPart as ball, box, compose, type Part } from "./models.ts";
-import { externalCoasterGeometry } from "./externalModels.ts";
+import { ballPart as ball, box, compose as merge, type Part } from "./models.ts";
+import { parkStyle, STYLE } from "./modelStyle.ts";
+
+const compose = (parts: Part[]): THREE.BufferGeometry => merge(parkStyle(parts));
 import { waterNormalTexture } from "./look.ts";
 
 /** Paint of a coaster as hex colours: rails/roof, centre beam, supports, cars. */
@@ -199,11 +201,11 @@ class MeshBuilder {
       let r = c.getX(i);
       let g = c.getY(i);
       let b = c.getZ(i);
-      // Pure white parts take the coaster colour.
-      if (tintColor && r > 0.99 && g > 0.99 && b > 0.99) {
-        r = tintColor.r;
-        g = tintColor.g;
-        b = tintColor.b;
+      // Neutral white and light grey parts take the coaster colour (grey = a darker shade of it).
+      if (tintColor && r > 0.5 && r === g && g === b) {
+        r *= tintColor.r;
+        g *= tintColor.g;
+        b *= tintColor.b;
       }
       this.col.push(r, g, b);
     }
@@ -365,6 +367,18 @@ function stationGeometry(): THREE.BufferGeometry {
   // Pitched roof in coaster tint (white → tinted) + cream ridge trim & brass finials
   parts.push(box(-0.64, 2.68, L / 2, 1.4, 0.085, L + 0.36, 0xffffff, { rz: 0.3 }));
   parts.push(box(0.64, 2.68, L / 2, 1.4, 0.085, L + 0.36, 0xffffff, { rz: -0.3 }));
+  // Rows of shingles, each a little darker or lighter
+  for (const side of [-1, 1]) {
+    for (let row = 0; row < 4; row += 1) {
+      for (let k = 0; k < 9; k += 1) {
+        const w = (L + 0.34) / 9;
+        const shade = 0xff - 0x0b * ((row * 5 + k * 7 + (side > 0 ? 3 : 0)) % 4);
+        const u = -0.52 + row * 0.35;
+        const across = 0.64 + u * Math.cos(0.3);
+        parts.push(box(side * across, 2.735 - u * Math.sin(0.3), -0.17 + w * (k + 0.5) + (row % 2 ? 0.05 : -0.05), 0.35, 0.03, w * 0.95, shade * 0x10101, { rz: -side * 0.36 }));
+      }
+    }
+  }
   parts.push(box(0, 2.9, L / 2, 0.16, 0.12, L + 0.4, timber));
   parts.push(box(0, 2.97, L / 2, 0.08, 0.04, L + 0.42, brass));
   parts.push(ball(0, 3.06, 0.0, 0.075, brass));
@@ -455,6 +469,29 @@ function signFrameGeometry(): THREE.BufferGeometry {
   return signFrame;
 }
 
+/** Arch where the queue starts (faces +z): two striped posts, a scalloped board with a star, lamps. White takes the ride's colour. */
+let rideGate: THREE.BufferGeometry | null = null;
+function rideGateGeometry(): THREE.BufferGeometry {
+  if (rideGate) return rideGate;
+  const parts: Part[] = [];
+  for (const s of [-1, 1]) {
+    const x = s * 0.84;
+    parts.push(box(x, 0.12, 0, 0.36, 0.24, 0.36, STYLE.stone));
+    for (let i = 0; i < 5; i += 1) parts.push({ shape: "cyl", x, y: 0.42 + i * 0.36, z: 0, sx: 0.12, sy: 0.36, sz: 0.12, color: i % 2 ? STYLE.cream : 0xffffff });
+    parts.push(box(x, 2.08, 0, 0.32, 0.1, 0.32, STYLE.plum), box(x, 2.24, 0, 0.2, 0.24, 0.2, STYLE.lamp));
+    parts.push({ shape: "cone", x, y: 2.46, z: 0, sx: 0.24, sy: 0.24, sz: 0.24, color: 0xffffff });
+  }
+  parts.push(box(0, 2.0, 0, 1.5, 0.42, 0.14, STYLE.plum), box(0, 2.0, 0, 1.4, 0.32, 0.2, STYLE.cream));
+  for (let i = 0; i < 6; i += 1) parts.push(box(-0.625 + i * 0.25, 1.74, 0, 0.24, 0.16, 0.12, i % 2 ? STYLE.cream : 0xffffff));
+  // arrow down to the entrance on both faces, bulbs beside it
+  for (const f of [-1, 1]) {
+    parts.push(box(0, 2.05, f * 0.11, 0.1, 0.16, 0.02, 0xffffff), box(0, 1.95, f * 0.11, 0.16, 0.16, 0.02, 0xffffff, { rz: Math.PI / 4 }));
+    for (const x of [-0.55, -0.35, 0.35, 0.55]) parts.push(ball(x, 2.0, f * 0.11, 0.05, STYLE.lamp));
+  }
+  rideGate = compose(parts);
+  return rideGate;
+}
+
 /** The lettering of a name sign: cream board, dark ink, a stripe in the coaster's colour (concept-art look). */
 function signTexture(name: string, accent: number): THREE.CanvasTexture {
   const w = 1024;
@@ -463,24 +500,29 @@ function signTexture(name: string, accent: number): THREE.CanvasTexture {
   canvas.width = w;
   canvas.height = h;
   const g = canvas.getContext("2d")!;
-  g.fillStyle = "#f6eddb";
+  const tint = `#${accent.toString(16).padStart(6, "0")}`;
+  g.fillStyle = tint;
   g.fillRect(0, 0, w, h);
-  g.strokeStyle = "#5a3a2a";
-  g.lineWidth = 7;
-  g.strokeRect(10, 10, w - 20, h - 20);
-  g.fillStyle = `#${accent.toString(16).padStart(6, "0")}`;
-  g.fillRect(34, h - 40, w - 68, 12);
-  g.fillStyle = "#3a2e26";
+  g.fillStyle = "#faf6ee";
+  g.fillRect(16, 16, w - 32, h - 32);
+  // bulbs along the coloured edge, like a fairground board
+  g.fillStyle = "#ffd27a";
+  for (let x = 24; x <= w - 24; x += 61) for (const y of [8, h - 8]) {
+    g.beginPath();
+    g.arc(x, y, 6, 0, Math.PI * 2);
+    g.fill();
+  }
+  g.fillStyle = "#4a3b47";
   g.textAlign = "center";
   g.textBaseline = "middle";
   let size = 92;
-  const family = "'Trebuchet MS', 'Segoe UI', Verdana, sans-serif";
-  g.font = `bold ${size}px ${family}`;
+  const family = '"CL Sign", "Bungee", "Arial Black", sans-serif';
+  g.font = `${size}px ${family}`;
   while (g.measureText(name).width > w - 100 && size > 30) {
     size -= 4;
-    g.font = `bold ${size}px ${family}`;
+    g.font = `${size}px ${family}`;
   }
-  g.fillText(name, w / 2, h / 2 - 12);
+  g.fillText(name, w / 2, h / 2 + 4);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 4;
@@ -1071,7 +1113,7 @@ export class CoasterLayer {
           const i1 = wBase;
           wIdx.push(i0, i0 + 1, i1, i0 + 1, i1 + 1, i1);
         }
-        b.tube(floorRing, 0.76, 0.09, 0x5c6773, path.closed);
+        b.tube(floorRing, 0.76, 0.09, 0xcdbda6, path.closed);
         b.tube(wallL, 0.09, 0.28, colors.spine, path.closed);
         b.tube(wallR, 0.09, 0.28, colors.spine, path.closed);
         b.tube(rimL, 0.11, 0.055, colors.rail, path.closed);
@@ -1082,7 +1124,7 @@ export class CoasterLayer {
 
       // Chain lift: a dark trough and repeating links between the rails (straight and curved lifts).
       for (const run of liftRuns(pts)) {
-        b.tube(beside(run.map(ringAt), 0, rafting ? -0.02 : 0.03), 0.05, 0.03, 0x2a2a28, false);
+        b.tube(beside(run.map(ringAt), 0, rafting ? -0.02 : 0.03), 0.05, 0.03, 0x3f343d, false);
         let nextLink = run[0].s;
         for (const p of run) {
           if (p.s < nextLink) continue;
@@ -1090,25 +1132,25 @@ export class CoasterLayer {
           const ring = ringAt(p);
           t.crossVectors(ring.s, ring.u);
           c.copy(ring.c).addScaledVector(ring.u, rafting ? 0.02 : 0.06);
-          b.orientedBox(c, ring.s, ring.u, t, rafting ? 0.38 : 0.07, 0.025, rafting ? 0.075 : 0.055, rafting ? 0x3c444d : 0x4a4a46);
+          b.orientedBox(c, ring.s, ring.u, t, rafting ? 0.38 : 0.07, 0.025, rafting ? 0.075 : 0.055, 0x5b4c58);
         }
         // Lift drive motor at the crest, catwalk with a handrail beside the chain.
         const top = ringAt(run[run.length - 1]);
         t.crossVectors(top.s, top.u);
         c.copy(top.c).addScaledVector(top.u, rafting ? -0.22 : -0.3);
-        b.orientedBox(c, top.s, top.u, t, 0.24, 0.13, 0.24, 0x3b424c);
+        b.orientedBox(c, top.s, top.u, t, 0.24, 0.13, 0.24, 0x5b4c58);
         if (!rafting) {
           const rings = run.map(ringAt);
-          b.tube(beside(rings, 0.58, -0.06), 0.16, 0.02, 0x7b828b, false);
-          b.pipe(beside(rings, 0.74, 0.42), 0.022, 0xf0c63a, false, 5);
-          b.pipe(beside(rings, 0.74, 0.18), 0.016, 0x565d66, false, 5);
+          b.tube(beside(rings, 0.58, -0.06), 0.16, 0.02, 0x9a5f3a, false);
+          b.pipe(beside(rings, 0.74, 0.42), 0.022, 0xf5b83a, false, 5);
+          b.pipe(beside(rings, 0.74, 0.18), 0.016, 0x5b4c58, false, 5);
           let nextWalk = run[0].s;
           for (let k = 0; k < run.length; k += 1) {
             if (run[k].s < nextWalk) continue;
             nextWalk = run[k].s + 0.9;
             const ring = rings[k];
             const at = (x: number, y: number) => ring.c.clone().addScaledVector(ring.s, x).addScaledVector(ring.u, y);
-            b.rod(at(0.74, -0.06), at(0.74, 0.42), 0.02, 0x565d66, 5);
+            b.rod(at(0.74, -0.06), at(0.74, 0.42), 0.02, 0x5b4c58, 5);
             // Bracket from the spine out to the walkway.
             b.rod(at(0, SPINE_Y), at(0.6, -0.08), 0.025, colors.spine, 5);
           }
@@ -1126,7 +1168,7 @@ export class CoasterLayer {
           nextTie = p.s + 0.95;
           // Outer structural timber/steel cradle rib under the water trough
           c.set(p.x, p.y, p.z).addScaledVector(u, -0.21);
-          b.orientedBox(c, s, u, t, 0.92, 0.055, 0.08, 0x4a3b2c);
+          b.orientedBox(c, s, u, t, 0.92, 0.055, 0.08, 0x7a4a30);
         }
         // The climbing and falling strands of a loop pass over each other: no column between them.
         const inLoop = coaster.pieces[p.piece] === "loop" && Math.abs(p.t[1]) > 0.12;
@@ -1151,9 +1193,9 @@ export class CoasterLayer {
               const thick = 0.07 + Math.min(0.06, top * 0.008);
               b.rod(new THREE.Vector3(fx, 0.08, fz), new THREE.Vector3(fx, top, fz), thick, SUPPORT, 8, 0.065);
               c.set(fx, 0.04, fz);
-              b.orientedBox(c, X0, Y, Z0, 0.22, 0.06, 0.22, 0xbab1a0);
+              b.orientedBox(c, X0, Y, Z0, 0.22, 0.06, 0.22, 0xd8cab2);
               c.set(fx, 0.12, fz);
-              b.orientedBox(c, X0, Y, Z0, 0.14, 0.03, 0.14, 0x464e56);
+              b.orientedBox(c, X0, Y, Z0, 0.14, 0.03, 0.14, 0x5b4c58);
               if (foot !== tile) {
                 // Short arm from the offset post to the rail, so the span is visible.
                 b.rod(new THREE.Vector3(fx, top - 0.03, fz), new THREE.Vector3(p.x, top, p.z), 0.055, SUPPORT, 8);
@@ -1191,9 +1233,9 @@ export class CoasterLayer {
             b.rod(foot.clone().setY(0.08), head, 0.085, SUPPORT, 8, 0.065);
             // 0.151: Concrete footing + steel anchor collar under each loop A-frame leg.
             c.copy(foot).setY(0.04);
-            b.orientedBox(c, sn, Y, t, 0.24, 0.06, 0.24, 0xbab1a0);
+            b.orientedBox(c, sn, Y, t, 0.24, 0.06, 0.24, 0xd8cab2);
             c.copy(foot).setY(0.12);
-            b.orientedBox(c, sn, Y, t, 0.15, 0.04, 0.15, 0x464e56);
+            b.orientedBox(c, sn, Y, t, 0.15, 0.04, 0.15, 0x5b4c58);
           }
           // Cross beam between the two legs, and a short arm back to the ring's rail line.
           const beam = (side: number) => new THREE.Vector3(bx, beamY, bz).addScaledVector(s, side * (LOOP_FRAME_HEAD + 0.08));
@@ -1209,14 +1251,13 @@ export class CoasterLayer {
         const st = new Set(coasterLayout(coaster).tiles.map((entry) => entry.tile));
         const X = new THREE.Vector3(1, 0, 0);
         const Z = new THREE.Vector3(0, 0, 1);
-        const wood = 0x8a6a44;
         line.forEach((tile, index) => {
           const tx = tile % PARK_SIZE;
           const ty = Math.floor(tile / PARK_SIZE);
           const cx = (tx + 0.5) * PARK_TILE - HALF;
           const cz = (ty + 0.5) * PARK_TILE - HALF;
           c.set(cx, 0.03, cz);
-          b.orientedBox(c, X, Y, Z, PARK_TILE * 0.5, 0.03, PARK_TILE * 0.5, 0xd6c394);
+          b.orientedBox(c, X, Y, Z, PARK_TILE * 0.5, 0.03, PARK_TILE * 0.5, 0xe9c98f);
           for (const [dx, dz] of [[0, -1], [1, 0], [0, 1], [-1, 0]] as const) {
             const nx = tx + dx;
             const ny = ty + dz;
@@ -1227,23 +1268,23 @@ export class CoasterLayer {
             const horizontal = dz !== 0;
             const ex = cx + dx * PARK_TILE * 0.48;
             const ez = cz + dz * PARK_TILE * 0.48;
-            // RCT-style railing: steel rails with a yellow handrail, posts every half tile.
+            // Railing: white rails with a wooden handrail, plum posts every half tile.
             const half = PARK_TILE * 0.5;
             const rail = (y: number, thick: number, color: number) => {
               c.set(ex, y, ez);
               if (horizontal) b.orientedBox(c, X, Y, Z, half, thick, 0.035, color);
               else b.orientedBox(c, X, Y, Z, 0.035, thick, half, color);
             };
-            rail(0.62, 0.04, 0xf0c63a);
-            rail(0.42, 0.025, 0x3d5a80);
-            rail(0.22, 0.025, 0x3d5a80);
+            rail(0.64, 0.035, 0x9a5f3a);
+            rail(0.42, 0.025, 0xfaf6ee);
+            rail(0.22, 0.025, 0xfaf6ee);
             for (const side of [-1, 0, 1]) {
               c.set(ex + (horizontal ? side * half * 0.98 : 0), 0.33, ez + (horizontal ? 0 : side * half * 0.98));
-              b.orientedBox(c, X, Y, Z, 0.05, 0.33, 0.05, 0x2c3e5c);
+              b.orientedBox(c, X, Y, Z, 0.05, 0.34, 0.05, 0x5b4c58);
             }
           }
         });
-        // Entrance: Kenney ride arch when loaded, else two posts and a board.
+        // Entrance: arch in the colours of the ride.
         const tail = line[line.length - 1];
         const tx = tail % PARK_SIZE;
         const ty = Math.floor(tail / PARK_SIZE);
@@ -1251,21 +1292,9 @@ export class CoasterLayer {
         if (open) {
           const px = (tx + 0.5 + open[0] * 0.5) * PARK_TILE - HALF;
           const pz = (ty + 0.5 + open[1] * 0.5) * PARK_TILE - HALF;
-          const entrance = externalCoasterGeometry("rideEntrance");
-          if (entrance) {
-            this.m.makeRotationY(Math.atan2(open[0], open[1]));
-            this.m.setPosition(px, 0, pz);
-            b.add(entrance, this.m, colors.roof);
-          } else {
-            const along = open[0] !== 0 ? Z : X;
-            for (const side of [-1, 1]) {
-              c.set(px + (open[0] !== 0 ? 0 : side * PARK_TILE * 0.42), 0.55, pz + (open[0] !== 0 ? side * PARK_TILE * 0.42 : 0));
-              b.orientedBox(c, X, Y, Z, 0.05, 0.55, 0.05, wood);
-            }
-            c.set(px, 1.0, pz);
-            if (along === Z) b.orientedBox(c, X, Y, Z, 0.04, 0.16, PARK_TILE * 0.42, colors.roof);
-            else b.orientedBox(c, X, Y, Z, PARK_TILE * 0.42, 0.16, 0.04, colors.roof);
-          }
+          this.m.makeRotationY(Math.atan2(open[0], open[1]));
+          this.m.setPosition(px, 0, pz);
+          b.add(rideGateGeometry(), this.m, colors.roof);
         }
       }
       // Station building.
@@ -1295,15 +1324,6 @@ export class CoasterLayer {
       this.raftWater.visible = false;
     }
     return b.build();
-  }
-
-  /** 0.151: Keep studio procedural coaster cars & gates; only refresh track for ride entrance arches. */
-  applyExternalModels(): boolean {
-    if (externalCoasterGeometry("rideEntrance")) {
-      this.trackKey = "";
-      return true;
-    }
-    return false;
   }
 
   /** 0.171: Use the exact same seated Quaternius visitor models inside coaster cars as outside on the paths. */

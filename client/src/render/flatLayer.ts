@@ -16,7 +16,10 @@ import {
   type FlatKind,
   type FlatRide,
 } from "../../../shared/src/index.ts";
-import { ballPart as ball, box, compose, cylPart as cyl, type Part } from "./models.ts";
+import { ballPart as ball, box, compose as merge, cylPart as cyl, type Part } from "./models.ts";
+import { parkStyle } from "./modelStyle.ts";
+
+const compose = (parts: Part[]): THREE.BufferGeometry => merge(parkStyle(parts));
 
 const PARK_HALF = (PARK_SIZE * PARK_TILE) / 2;
 
@@ -128,9 +131,7 @@ function carouselParts(): { base: Part[]; spin: Part[] } {
     const sx = Math.sin(a) * 1.91;
     const sz = Math.cos(a) * 1.91;
     spin.push(box(sx, 2.64, sz, 0.22, 0.1, 0.05, i % 2 === 0 ? CREAM : GOLD, { ry: a }));
-    if (i % 2 === 0) {
-      spin.push(box(Math.sin(a) * 0.96, 3.34, Math.cos(a) * 0.96, 0.05, 0.05, 1.92, GOLD, { ry: a, rx: 0.43 }));
-    }
+    if (i % 2 === 0) spin.push(ball(Math.sin(a) * 1.9, 3.0, Math.cos(a) * 1.9, 0.075, GOLD));
   }
   const horses = [0xf7f2e8, 0xc8884e, 0x3b3530, 0xe8c492, 0xf5efe6, 0x9c5a34, 0xd8a86a, 0x4b423c];
   const manes = [0xd8c6a2, 0x5c341a, 0x1e1a18, 0xf4ebd6, 0xc4a474, 0x3a2012, 0x7c4a24, 0x221e1c];
