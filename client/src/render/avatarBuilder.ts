@@ -1,4 +1,4 @@
-/** 0.197 / 0.200 / 0.202: Expressive stylized Three.js character builder, studio 3/4 portrait renderer & live 3D editor stage. */
+/** 0.197 / 0.200 / 0.202: Expressive stylized Three.js character builder, studio 3/4 portrait renderer and tile pictures. */
 
 import * as THREE from "three";
 import {
@@ -10,11 +10,11 @@ import {
 import { RIDER_JOINTS, buildAvatarRig } from "./figureBuilder.ts";
 
 /** 0.202: Cache version bump so existing profiles immediately render the new expressive studio portraits. */
-export const PORTRAIT_CACHE_VERSION = "v5";
+export const PORTRAIT_CACHE_VERSION = "v6";
 
 export { RIDER_JOINTS, buildAvatarRig };
 
-function disposeObjectTree(obj: THREE.Object3D): void {
+export function disposeObjectTree(obj: THREE.Object3D): void {
   const geos = new Set<THREE.BufferGeometry>();
   const mats = new Set<THREE.Material>();
   obj.traverse((node) => {
@@ -137,144 +137,31 @@ export function renderAvatarPortrait(config: AvatarConfig): string {
   return dataUrl;
 }
 
-/** Live interactive 3D preview canvas inside the Character Editor. */
-export class AvatarPreviewStage {
-  private readonly host: HTMLElement;
-  private readonly renderer: THREE.WebGLRenderer | null;
-  private readonly scene: THREE.Scene;
-  private readonly camera: THREE.PerspectiveCamera;
-  private readonly turntable = new THREE.Group();
-  private rig: THREE.Group | null = null;
-  private fallbackImg: HTMLImageElement | null = null;
-  private raf = 0;
-  private yaw = 0.24;
-  private dragging = false;
-  private lastX = 0;
-  private disposed = false;
+/** Camera on one part of the figure: height it looks at, distance, turn of the figure. */
+export interface AvatarView {
+  y: number;
+  d: number;
+  yaw: number;
+}
 
-  constructor(host: HTMLElement, initial: AvatarConfig) {
-    this.host = host;
-    this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(avatarBackdrop(initial).num);
-    this.camera = new THREE.PerspectiveCamera(34, 1, 0.1, 20);
-    this.camera.position.set(0, 1.06, 3.05);
-    this.camera.lookAt(0, 0.88, 0);
-
-    const hemi = new THREE.HemisphereLight(0xfffbf2, 0x768f7e, 1.72);
-    const key = new THREE.DirectionalLight(0xfff7e8, 1.28);
-    key.position.set(1.6, 2.6, 3.2);
-    const fill = new THREE.DirectionalLight(0xfbe9cf, 0.6);
-    fill.position.set(-1.8, 1.2, 2.4);
-    const rim = new THREE.DirectionalLight(0xf7c966, 0.62);
-    rim.position.set(-2.0, 2.1, -1.8);
-    this.scene.add(hemi, key, fill, rim);
-
-    // Subtle Parkschild wooden/stone pedestal under feet
-    const ped = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.56, 0.62, 0.08, 22),
-      new THREE.MeshStandardMaterial({ color: 0x4a3a4f, roughness: 0.86 }),
-    );
-    ped.position.y = -0.04;
-    const pedRing = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.58, 0.58, 0.02, 22),
-      new THREE.MeshStandardMaterial({ color: 0xd9482c, roughness: 0.7 }),
-    );
-    pedRing.position.y = -0.005;
-    this.turntable.add(ped, pedRing);
-    this.scene.add(this.turntable);
-
-    let renderer: THREE.WebGLRenderer | null = null;
-    try {
-      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
-      renderer.debug.checkShaderErrors = import.meta.env.DEV; // Reading the logs waits for the graphics driver
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-      renderer.outputColorSpace = THREE.SRGBColorSpace;
-      renderer.toneMapping = THREE.NeutralToneMapping;
-      renderer.toneMappingExposure = 1.14;
-      renderer.domElement.className = "av-stage-canvas";
-      host.replaceChildren(renderer.domElement);
-    } catch {
-      const img = document.createElement("img");
-      img.className = "av-stage-fallback";
-      img.alt = "Charakter-Vorschau";
-      this.fallbackImg = img;
-      host.replaceChildren(img);
-    }
-    this.renderer = renderer;
-
-    this.setConfig(initial);
-    this.resize();
-
-    host.addEventListener("pointerdown", this.onDown);
-    window.addEventListener("pointermove", this.onMove);
-    window.addEventListener("pointerup", this.onUp);
-
-    if (this.renderer) {
-      const tick = () => {
-        if (this.disposed) return;
-        if (!this.dragging) this.yaw += 0.006;
-        this.turntable.rotation.y = this.yaw;
-        this.renderer?.render(this.scene, this.camera);
-        this.raf = requestAnimationFrame(tick);
-      };
-      this.raf = requestAnimationFrame(tick);
-    }
-  }
-
-  private readonly onDown = (ev: PointerEvent) => {
-    this.dragging = true;
-    this.lastX = ev.clientX;
-  };
-
-  private readonly onMove = (ev: PointerEvent) => {
-    if (!this.dragging) return;
-    const dx = ev.clientX - this.lastX;
-    this.lastX = ev.clientX;
-    this.yaw += dx * 0.014;
-  };
-
-  private readonly onUp = () => {
-    this.dragging = false;
-  };
-
-  setConfig(config: AvatarConfig): void {
-    if (this.rig) {
-      this.turntable.remove(this.rig);
-      disposeObjectTree(this.rig);
-      this.rig = null;
-    }
-    if (this.renderer) {
-      this.scene.background = new THREE.Color(avatarBackdrop(config).num);
-      this.rig = buildAvatarRig(config);
-      this.turntable.add(this.rig);
-      this.renderer.render(this.scene, this.camera);
-    } else if (this.fallbackImg) {
-      this.fallbackImg.src = renderAvatarPortraitSvg(config);
-    }
-  }
-
-  resize(): void {
-    if (!this.renderer) return;
-    const rect = this.host.getBoundingClientRect();
-    const w = Math.max(120, Math.round(rect.width));
-    const h = Math.max(120, Math.round(rect.height));
-    this.camera.aspect = w / h;
-    this.camera.updateProjectionMatrix();
-    this.renderer.setSize(w, h, false);
-    this.renderer.render(this.scene, this.camera);
-  }
-
-  dispose(): void {
-    this.disposed = true;
-    if (this.raf) cancelAnimationFrame(this.raf);
-    this.host.removeEventListener("pointerdown", this.onDown);
-    window.removeEventListener("pointermove", this.onMove);
-    window.removeEventListener("pointerup", this.onUp);
-    if (this.rig) {
-      this.turntable.remove(this.rig);
-      disposeObjectTree(this.rig);
-      this.rig = null;
-    }
-    this.renderer?.dispose();
-  }
+/** One small picture of a figure for a tile in the editor, drawn into the tile's own canvas. */
+export function drawAvatarThumb(target: HTMLCanvasElement, config: AvatarConfig, view: AvatarView): boolean {
+  const ctx = target.getContext("2d");
+  if (!ctx || !ensurePortraitRig()) return false;
+  const camera = portraitCamera!;
+  const rig = buildAvatarRig(config, { detail: 0.6 });
+  rig.rotation.y = view.yaw;
+  const position = camera.position.clone();
+  const turn = camera.quaternion.clone();
+  camera.position.set(0, view.y + view.d * 0.04, view.d);
+  camera.lookAt(0, view.y, 0);
+  portraitScene!.add(rig);
+  portraitRenderer!.render(portraitScene!, camera);
+  portraitScene!.remove(rig);
+  camera.position.copy(position);
+  camera.quaternion.copy(turn);
+  ctx.clearRect(0, 0, target.width, target.height);
+  ctx.drawImage(portraitRenderer!.domElement, 0, 0, target.width, target.height);
+  disposeObjectTree(rig);
+  return true;
 }

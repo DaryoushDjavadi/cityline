@@ -24,18 +24,19 @@ const mixed = (a: number, b: number, k: number): number => new THREE.Color(a).le
 export const TORSO = new Profile([
   { y: 0.6, rx: 0.158, rz: 0.108, e: 2.2 },
   { y: 0.68, rx: 0.16, rz: 0.108, e: 2.3 },
-  { y: 0.79, rx: 0.15, rz: 0.102, e: 2.3 },
-  { y: 0.91, rx: 0.172, rz: 0.115, e: 2.4, z: 0.004 },
-  { y: 1.0, rx: 0.186, rz: 0.118, e: 2.4, z: 0.004 },
-  { y: 1.05, rx: 0.2, rz: 0.11, e: 2.2 },
-  { y: 1.092, rx: 0.174, rz: 0.094, e: 2, z: -0.004 },
-  { y: 1.132, rx: 0.1, rz: 0.076, z: -0.006 },
+  { y: 0.79, rx: 0.147, rz: 0.102, e: 2.3 },
+  { y: 0.91, rx: 0.166, rz: 0.116, e: 2.3, z: 0.004 },
+  { y: 0.99, rx: 0.18, rz: 0.118, e: 2.2, z: 0.004 },
+  { y: 1.045, rx: 0.182, rz: 0.108, e: 2.1 },
+  // Schultern fallen vom Hals schräg ab, sonst sitzt der Kopf auf einem Kasten
+  { y: 1.085, rx: 0.15, rz: 0.092, e: 2, z: -0.004 },
+  { y: 1.118, rx: 0.104, rz: 0.077, z: -0.006 },
   { y: 1.16, rx: 0.066, rz: 0.062, z: -0.006 },
 ]);
 const PELVIS = new Profile([
   { y: 0.54, rx: 0.08, rz: 0.07 },
-  { y: 0.59, rx: 0.15, rz: 0.099, e: 2.2 },
-  { y: 0.65, rx: 0.163, rz: 0.109, e: 2.3 },
+  { y: 0.58, rx: 0.148, rz: 0.096, e: 2.2 },
+  { y: 0.64, rx: 0.163, rz: 0.106, e: 2.3 },
   { y: 0.72, rx: 0.154, rz: 0.105, e: 2.3 },
 ]);
 const NECK = new Profile([
@@ -48,13 +49,13 @@ const profileOf = (list: [number, number, number, number?][]): Profile => new Pr
 // Glieder laufen über das Gelenk hinaus und werden dort schmaler: so bleibt Knie und Ellbogen auch gebeugt geschlossen.
 const THIGH_SKIN = profileOf([[-0.265, 0.042, 0.044], [-0.23, 0.05, 0.053], [-0.14, 0.062, 0.066], [-0.03, 0.074, 0.08], [0.04, 0.07, 0.082], [0.09, 0.05, 0.06]]);
 const SHIN_SKIN = profileOf([[-0.24, 0.031, 0.035, -0.004], [-0.17, 0.036, 0.042, -0.008], [-0.085, 0.049, 0.054, -0.01], [-0.01, 0.05, 0.053], [0.035, 0.042, 0.045]]);
-const THIGH_CLOTH = profileOf([[-0.265, 0.058, 0.06], [-0.22, 0.067, 0.071], [-0.12, 0.077, 0.084], [-0.01, 0.086, 0.099], [0.05, 0.08, 0.103], [0.1, 0.058, 0.09]]);
+const THIGH_CLOTH = profileOf([[-0.265, 0.058, 0.06], [-0.22, 0.067, 0.071], [-0.12, 0.076, 0.082], [-0.01, 0.083, 0.095], [0.05, 0.076, 0.097], [0.1, 0.05, 0.08]]);
 const SHIN_CLOTH = profileOf([[-0.215, 0.061, 0.067, -0.002], [-0.12, 0.06, 0.067, -0.004], [-0.01, 0.067, 0.071], [0.035, 0.058, 0.062]]);
-const UPPER_SKIN = profileOf([[-0.235, 0.032, 0.034], [-0.2, 0.0395, 0.0415], [-0.1, 0.046, 0.05], [0, 0.05, 0.054]]);
+const UPPER_SKIN = profileOf([[-0.235, 0.032, 0.034], [-0.2, 0.0395, 0.0415], [-0.1, 0.046, 0.05], [-0.03, 0.045, 0.05], [0.005, 0.02, 0.024]]);
 const FORE_SKIN = profileOf([[-0.21, 0.025, 0.029], [-0.14, 0.032, 0.035], [-0.06, 0.042, 0.042], [-0.01, 0.0405, 0.042], [0.03, 0.034, 0.036]]);
-const UPPER_CLOTH = profileOf([[-0.235, 0.042, 0.045], [-0.2, 0.05, 0.053], [-0.1, 0.055, 0.06], [-0.02, 0.058, 0.064], [0.004, 0.053, 0.06], [0.022, 0.04, 0.05]]);
+const UPPER_CLOTH = profileOf([[-0.235, 0.042, 0.045], [-0.2, 0.05, 0.053], [-0.1, 0.055, 0.06], [-0.03, 0.057, 0.063], [-0.004, 0.051, 0.058], [0.013, 0.037, 0.045], [0.023, 0.014, 0.018]]);
 const FORE_CLOTH = profileOf([[-0.18, 0.039, 0.043], [-0.08, 0.049, 0.05], [-0.01, 0.0505, 0.053], [0.03, 0.043, 0.046]]);
-const SLEEVE = profileOf([[-0.115, 0.063, 0.069], [-0.03, 0.059, 0.066], [0.002, 0.053, 0.061], [0.022, 0.04, 0.05]]);
+const SLEEVE = profileOf([[-0.115, 0.062, 0.068], [-0.035, 0.058, 0.065], [-0.004, 0.051, 0.059], [0.013, 0.037, 0.046], [0.023, 0.014, 0.018]]);
 
 /** Ring um den Hals: Bündchen, Rollkragen. */
 const neckRing = (y: number, r: number, thick: number, flat = 1): THREE.BufferGeometry => {
@@ -101,7 +102,7 @@ function shoeShape(rings: [number, number, number][], floor: number, grow = 0): 
 const SHOE: [number, number, number][] = [[-0.074, 0.034, 0.078], [-0.045, 0.046, 0.095], [0.005, 0.047, 0.094], [0.055, 0.052, 0.07], [0.105, 0.054, 0.054], [0.142, 0.042, 0.045]];
 const FOOT: [number, number, number][] = [[-0.062, 0.03, 0.072], [-0.03, 0.036, 0.09], [0.01, 0.036, 0.082], [0.06, 0.043, 0.055], [0.105, 0.045, 0.043], [0.13, 0.036, 0.036]];
 
-function sculptFoot(s: Sculptor, style: string, tone: Tones): void {
+function sculptFoot(s: Sculptor, style: string, tone: Tones, tucked: boolean): void {
   const sole = (rings: [number, number, number][], color: number, high: number): void => {
     s.add(shoeShape(rings.map(([z, half]) => [z * 1.03 + 0.002, half + 0.005, high] as [number, number, number]), 0.002), color);
   };
@@ -117,7 +118,10 @@ function sculptFoot(s: Sculptor, style: string, tone: Tones): void {
   if (style === "boots") {
     s.add(shoeShape(SHOE, 0.016, 0.004), 0x5a3b28);
     sole(SHOE, 0x2b211c, 0.03);
-    const shaft = profileOf([[0.07, 0.049, 0.054, -0.024], [0.13, 0.049, 0.055, -0.014], [0.205, 0.066, 0.071, -0.008]]);
+    // Lange Hosen stecken im Schaft
+    const shaft = tucked
+      ? profileOf([[0.07, 0.052, 0.058, -0.022], [0.105, 0.071, 0.077, -0.012], [0.205, 0.077, 0.084, -0.006]])
+      : profileOf([[0.07, 0.049, 0.054, -0.024], [0.13, 0.049, 0.055, -0.014], [0.205, 0.056, 0.061, -0.01]]);
     s.add(shaft.skin({ seg: 18, rows: 6, round: 0.1 }), 0x5a3b28);
     s.add(shaft.band(0.186, 0.21, 0.006, 18, 2), 0x7b5438);
     for (let k = 0; k < 4; k += 1) s.add(strand([[-0.022, 0.1 + k * 0.024, 0.036], [0, 0.104 + k * 0.024, 0.044], [0.022, 0.1 + k * 0.024, 0.036]], [0.0035, 0.0035], { seg: 5 }), 0xd9b98a);
@@ -145,7 +149,7 @@ function sculptHand(s: Sculptor, side: number, tone: Tones): void {
   s.add(strand([[-side * 0.004, -0.018, 0.022], [-side * 0.012, -0.044, 0.043], [-side * 0.018, -0.07, 0.046]], [0.0135, 0.0112, 0.0085], { seg: 7, rows: 6 }), tone.skin);
 }
 
-function sculptLeg(hip: Sculptor, knee: Sculptor, bottom: string, side: number, tone: Tones): void {
+function sculptLeg(hip: Sculptor, knee: Sculptor, bottom: string, boots: boolean, side: number, tone: Tones): void {
   if (bottom === "shorts" || bottom === "skirt") {
     hip.add(THIGH_SKIN.skin(), tone.skin);
     knee.add(SHIN_SKIN.skin(), tone.skin);
@@ -162,7 +166,7 @@ function sculptLeg(hip: Sculptor, knee: Sculptor, bottom: string, side: number, 
   const folds = (y: number, a: number): number => 0.0035 * Math.sin(y * 95 + a * 2) * ramp(-0.12, -0.24, y);
   hip.add(THIGH_CLOTH.skin({ seg: 20, rows: 12, wave: folds }), tone.pants);
   knee.add(SHIN_CLOTH.skin({ seg: 20, rows: 14, round: 0.1, wave: (y, a) => 0.0035 * Math.sin(y * 90 + a * 2) * (1 - ramp(0, -0.08, y) + ramp(-0.12, -0.2, y)) }), tone.pants);
-  knee.add(SHIN_CLOTH.band(-0.225, -0.19, 0.006, 20, 2), bottom === "jeans" ? mixed(tone.pants, 0xbfd2e2, 0.32) : tone.pantsDark);
+  if (!boots) knee.add(SHIN_CLOTH.band(-0.225, -0.19, 0.006, 20, 2), bottom === "jeans" ? mixed(tone.pants, 0xbfd2e2, 0.32) : tone.pantsDark);
   if (bottom === "cargo") {
     const out = side * Math.PI * 0.5;
     hip.add(THIGH_CLOTH.patch(-0.19, -0.075, out - 0.55, out + 0.55, 0.016, 0.016), tone.pants);
@@ -204,6 +208,8 @@ function sculptBody(body: Sculptor, hips: Sculptor, config: AvatarConfig, bottom
   const hang = style === "suit" || style === "overalls" || style === "dress" || style === "jacket" || bottom === "skirt" ? 0.7 : 0.655;
   const coat = style === "suit" || style === "jacket";
   body.add(TORSO.skin({ from: hang, to: 1.13, seg: 28, rows: 18, off: coat ? 0.002 : 0.008, round: 0.12, wave: crease }), coat ? (style === "suit" ? CREAM : 0xf0e6d2) : tone.shirt);
+  // Vom Hals über die Schulter in den Ärmel, ohne Kerbe dazwischen
+  for (const side of [-1, 1]) body.add(strand([[side * 0.06, 1.108, -0.004], [side * 0.125, 1.076, -0.002], [side * 0.185, 1.046, 0]], [0.034, 0.05, 0.05], { seg: 12, rows: 8 }), tone.shirt);
   const hem = (color: number, high = 0.018, off = 0.0115): void => void body.add(TORSO.band(hang - 0.006, hang + high, off, 28), color);
   const collar = (color: number): void => void body.add(neckRing(1.132, 0.092, 0.0125), color);
   const button = (y: number, a = 0, off = 0.012, color = tone.shirtDark): void => void body.add(pillow(0.015, 0.015, 0.008, 0.8, 8), color, { at: TORSO.point(y, a, off), turn: [0, a, 0] });
@@ -420,7 +426,7 @@ function sculptFace(head: Sculptor, eyes: [Sculptor, Sculptor], config: AvatarCo
       for (const side of [-1, 1]) head.add(new THREE.SphereGeometry(1, 6, 5), mixed(tone.skin, 0x8d4a2c, 0.62), { at: onHead(side * a, e + (side === 1 ? 1 : 0), 0.0004), size: [0.0046, 0.0044, 0.0022] });
     }
   } else if (config.facialDetail === "mustache" || config.facialDetail === "beard") {
-    for (const side of [-1, 1]) head.add(strand([onHead(side * 0.5, -15.8, 0.006), onHead(side * 9, -17, 0.0085), onHead(side * 18, -21, 0.004)], [0.0095, 0.0118, 0.003], { flat: 0.7, seg: 9, rows: 12 }), tone.hair);
+    for (const side of [-1, 1]) head.add(strand([onHead(side * 0.5, -14.6, 0.008), onHead(side * 8, -15.2, 0.011), onHead(side * 16, -17.6, 0.008), onHead(side * 23, -14.6, 0.004)], [0.0085, 0.0125, 0.0088, 0.0018], { flat: 0.7, seg: 9, rows: 16 }), config.facialDetail === "beard" ? tone.hair : tone.hairDark);
     if (config.facialDetail === "beard") {
       const top = curveOf([[0, -29], [12, -28], [20, -19], [30, -23], [52, -20], [72, 0], [84, 8]]);
       const low = curveOf([[0, -78], [40, -74], [70, -50], [84, -20]]);
@@ -846,10 +852,10 @@ function sculptAvatar(config: AvatarConfig, options?: AvatarRigOptions): THREE.G
     const hip = joint(hipsParent, side * J.hipX, J.hipY);
     const knee = joint(hip, 0, -J.thigh);
     const ankle = joint(knee, 0, -J.shin);
-    sculptLeg(sculpt(hip), sculpt(knee), bottom, side, tone);
+    sculptLeg(sculpt(hip), sculpt(knee), bottom, config.shoeStyle === "boots", side, tone);
     const foot = joint(ankle, side * 0.004, 0.0 - J.ankleY + (J.hipY - J.thigh - J.shin - J.ankleY) * -1);
     foot.rotation.y = side * 0.12;
-    sculptFoot(sculpt(foot), config.shoeStyle, tone);
+    sculptFoot(sculpt(foot), config.shoeStyle, tone, bottom === "jeans" || bottom === "cargo");
     const arm = joint(bodyParent, side * J.shoulderX, J.shoulderY);
     const elbow = joint(arm, 0, -J.upperArm);
     const hand = joint(elbow, 0, -J.forearm);

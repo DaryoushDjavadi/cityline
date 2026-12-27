@@ -1,27 +1,26 @@
-/** 0.197 / 0.202: Parkschild-styled modular expressive Character Editor (mobile-first for iPhone 11 375x812). */
-
-import { AvatarPreviewStage } from "../render/avatarBuilder.ts";
+/** Character editor: the living figure on one side, picture tiles of the own character on the other. Styles: `figur.css`. */
+import { drawAvatarThumb, type AvatarView } from "../render/avatarBuilder.ts";
+import { AvatarPreviewStage, type AvatarMove } from "../render/avatarStage.ts";
 import {
   AVATAR_ACCESSORIES,
   AVATAR_BACKDROPS,
   AVATAR_BOTTOM_STYLES,
   AVATAR_BUILDS,
-  AVATAR_HEIGHTS,
-  AVATAR_SHOE_STYLES,
   AVATAR_EXPRESSIONS,
   AVATAR_FACIAL_DETAILS,
   AVATAR_HAIR_COLORS,
   AVATAR_HAIR_STYLES,
+  AVATAR_HEIGHTS,
   AVATAR_PANTS_COLORS,
   AVATAR_SHIRT_COLORS,
   AVATAR_SHIRT_STYLES,
+  AVATAR_SHOE_STYLES,
   AVATAR_SKINS,
+  avatarKey,
   randomizeAvatar,
   type AvatarConfig,
   type SwatchOption,
 } from "./avatarConfig.ts";
-
-type EditorTab = "head" | "outfit" | "extras";
 
 export interface AvatarEditorOptions {
   title: string;
@@ -32,85 +31,137 @@ export interface AvatarEditorOptions {
   onCancel: () => void;
 }
 
-const SVG_DICE = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.2" fill="currentColor"/><circle cx="15.5" cy="8.5" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/><circle cx="8.5" cy="15.5" r="1.2" fill="currentColor"/><circle cx="15.5" cy="15.5" r="1.2" fill="currentColor"/></svg>';
+type Field = keyof AvatarConfig;
+interface TileGroup {
+  kind: "tiles";
+  label: string;
+  field: Field;
+  options: readonly { id: string; label: string }[];
+  view: AvatarView | ((id: string) => AvatarView);
+  /** What the tile pictures leave out, so that the choice itself can be seen. */
+  hide?: Partial<AvatarConfig>;
+  move: AvatarMove;
+}
+interface SwatchGroup {
+  kind: "swatches";
+  label: string;
+  field: Field;
+  options: readonly SwatchOption[];
+}
+interface Topic {
+  id: string;
+  label: string;
+  icon: string;
+  view: AvatarView;
+  groups: readonly (TileGroup | SwatchGroup)[];
+}
+
+const HEAD: AvatarView = { y: 1.37, d: 1.16, yaw: 0.3 };
+const HAIR: AvatarView = { y: 1.41, d: 1.5, yaw: 0.5 };
+const BEHIND = new Set(["backpack"]);
+const FULL_BUILD = { build: "normal", height: "medium" } as const;
+const NO_HAT = { accessory: "none" } as const;
+const svg = (body: string): string => `<svg viewBox="0 0 24 24" aria-hidden="true">${body}</svg>`;
+
+const TOPICS: readonly Topic[] = [
+  {
+    id: "face", label: "Gesicht", icon: svg('<circle cx="12" cy="12" r="9"/><path d="M8.5 9.5v1M15.5 9.5v1M8 14.5c2 2.6 6 2.6 8 0"/>'), view: { y: 1.36, d: 1.7, yaw: 0.22 },
+    groups: [
+      { kind: "swatches", label: "Hautton", field: "skin", options: AVATAR_SKINS },
+      { kind: "tiles", label: "Ausdruck", field: "expression", options: AVATAR_EXPRESSIONS, view: HEAD, move: "nod" },
+      { kind: "tiles", label: "Bart und Sommersprossen", field: "facialDetail", options: AVATAR_FACIAL_DETAILS, view: HEAD, move: "nod" },
+    ],
+  },
+  {
+    id: "hair", label: "Haare", icon: svg('<path d="M3 6h18v4H3zM5 10v8M8.5 10v8M12 10v8M15.5 10v8M19 10v8"/>'), view: { y: 1.38, d: 2, yaw: 0.45 },
+    groups: [
+      { kind: "swatches", label: "Haarfarbe", field: "hairColor", options: AVATAR_HAIR_COLORS },
+      { kind: "tiles", label: "Frisur", field: "hairStyle", options: AVATAR_HAIR_STYLES, view: HAIR, hide: NO_HAT, move: "nod" },
+    ],
+  },
+  {
+    id: "top", label: "Oberteil", icon: svg('<path d="M8 4 3 7l2 4.5 2.5-1V20h9v-9.5l2.5 1L21 7l-5-3c-1 2.6-7 2.6-8 0z"/>'), view: { y: 0.98, d: 2.5, yaw: 0.28 },
+    groups: [
+      { kind: "swatches", label: "Farbe", field: "shirtColor", options: AVATAR_SHIRT_COLORS },
+      { kind: "tiles", label: "Oberteil", field: "shirtStyle", options: AVATAR_SHIRT_STYLES, view: (id) => (id === "dress" ? { y: 0.76, d: 1.95, yaw: 0.3 } : { y: 0.9, d: 1.45, yaw: 0.3 }), hide: { ...NO_HAT }, move: "look" },
+    ],
+  },
+  {
+    id: "bottom", label: "Hose", icon: svg('<path d="M7 3h10l1.5 18h-4.5L12 10l-2 11H5.5z"/>'), view: { y: 0.46, d: 2.4, yaw: 0.4 },
+    groups: [
+      { kind: "swatches", label: "Farbe", field: "pantsColor", options: AVATAR_PANTS_COLORS },
+      { kind: "tiles", label: "Hose oder Rock", field: "bottomStyle", options: AVATAR_BOTTOM_STYLES, view: { y: 0.39, d: 1.75, yaw: 0.4 }, move: "look" },
+      { kind: "tiles", label: "Schuhe", field: "shoeStyle", options: AVATAR_SHOE_STYLES, view: { y: 0.13, d: 0.85, yaw: 0.6 }, move: "hop" },
+    ],
+  },
+  {
+    id: "extras", label: "Extras", icon: svg('<path d="M5 15a7 7 0 0 1 14 0M3 15h18c0 2-3 3.5-9 3.5S3 17 3 15zM12 8V6"/>'), view: { y: 1.2, d: 2.5, yaw: 0.35 },
+    groups: [
+      { kind: "tiles", label: "Dazu trägst du", field: "accessory", options: AVATAR_ACCESSORIES, view: (id) => (BEHIND.has(id) ? { y: 1, d: 1.7, yaw: 2.5 } : id === "scarf" ? { y: 1.14, d: 1.2, yaw: 0.3 } : { y: 1.44, d: 1.6, yaw: 0.4 }), move: "wave" },
+    ],
+  },
+  {
+    id: "figure", label: "Figur", icon: svg('<circle cx="12" cy="5" r="2.5"/><path d="M12 8.5V15M6.5 11h11M12 15l-3.5 6M12 15l3.5 6"/>'), view: { y: 0.86, d: 3.9, yaw: 0.3 },
+    groups: [
+      { kind: "tiles", label: "Größe", field: "height", options: AVATAR_HEIGHTS, view: { y: 0.84, d: 3.45, yaw: 0.3 }, move: "hop" },
+      { kind: "tiles", label: "Statur", field: "build", options: AVATAR_BUILDS, view: { y: 0.84, d: 3.45, yaw: 0.3 }, move: "hop" },
+      { kind: "swatches", label: "Farbe hinter deinem Bild", field: "backdrop", options: AVATAR_BACKDROPS },
+    ],
+  },
+];
 
 export class AvatarEditor {
-  private readonly root: HTMLDivElement;
+  private readonly root = document.createElement("div");
+  private readonly stageHost: HTMLElement;
+  private readonly body: HTMLElement;
+  private readonly undoButton: HTMLButtonElement;
   private stage: AvatarPreviewStage | null = null;
   private config: AvatarConfig | null = null;
-  private tab: EditorTab = "head";
   private opts: AvatarEditorOptions | null = null;
-  private readonly titleEl: HTMLElement;
-  private readonly subEl: HTMLElement;
-  private readonly stageHost: HTMLDivElement;
-  private readonly tabsEl: HTMLDivElement;
-  private readonly bodyEl: HTMLDivElement;
-  private readonly confirmBtn: HTMLButtonElement;
+  private topic: Topic = TOPICS[0]!;
+  private past: AvatarConfig[] = [];
+  private thumbTimer = 0;
+  private cameFrom: Element | null = null;
+
   /** Again a moment later: phones report the size before they have finished turning. */
-  private readonly onResize = () => {
+  private readonly onResize = (): void => {
     this.stage?.resize();
     window.setTimeout(() => this.stage?.resize(), 350);
   };
 
   constructor(parent: HTMLElement) {
-    this.root = document.createElement("div");
     this.root.id = "avatar-editor";
-    this.root.className = "av-backdrop";
     this.root.hidden = true;
     this.root.innerHTML = `
-      <section class="av-modal" role="dialog" aria-modal="true" aria-labelledby="av-title">
-        <header class="av-head">
-          <div class="av-head-copy">
-            <p class="av-kicker" id="av-sub">Charakter</p>
-            <h2 id="av-title">Dein Charakter</h2>
-          </div>
-          <button type="button" class="av-close" data-av-act="cancel" aria-label="Abbrechen">&times;</button>
+      <section class="fe" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="fe-title">
+        <header class="fe-head">
+          <div><h2 id="fe-title"></h2><p></p></div>
+          <button type="button" class="fe-close" data-act="cancel" aria-label="Schließen, ohne zu speichern">${svg('<path d="M6 6l12 12M18 6L6 18"/>')}</button>
         </header>
-        <div class="av-stage-wrap">
-          <div class="av-stage" id="av-stage"></div>
-          <button type="button" class="av-rand-btn" data-av-act="random">${SVG_DICE}<span>Zufällig</span></button>
-          <span class="av-drag-hint">Zum Drehen ziehen</span>
+        <div class="fe-show">
+          <div class="fe-stage" aria-hidden="true"></div>
+          <button type="button" class="fe-undo" data-act="undo" aria-label="Letzte Änderung zurücknehmen">${svg('<path d="M8 5 4 9l4 4M4 9h10a5.5 5.5 0 0 1 0 11H9"/>')}</button>
+          <button type="button" class="fe-dice" data-act="random">${svg('<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8.5 8.5h.01M15.5 8.5h.01M12 12h.01M8.5 15.5h.01M15.5 15.5h.01"/>')}<b>Zufall</b></button>
         </div>
-        <div class="av-tabs" role="tablist">
-          <button type="button" role="tab" class="av-tab on" data-av-tab="head" aria-selected="true">Gesicht &amp; Haare</button>
-          <button type="button" role="tab" class="av-tab" data-av-tab="outfit" aria-selected="false">Kleidung</button>
-          <button type="button" role="tab" class="av-tab" data-av-tab="extras" aria-selected="false">Extras</button>
+        <div class="fe-tabs" role="tablist">${TOPICS.map((t) => `<button type="button" role="tab" id="fe-tab-${t.id}" aria-controls="fe-body" data-topic="${t.id}">${t.icon}<b>${t.label}</b></button>`).join("")}</div>
+        <div class="fe-body" id="fe-body" role="tabpanel"></div>
+        <div class="fe-foot">
+          <button type="button" class="fe-plain" data-act="cancel">Abbrechen</button>
+          <button type="button" class="fe-save" data-act="confirm"></button>
         </div>
-        <div class="av-body"></div>
-        <div class="av-foot">
-          <button type="button" class="av-btn-secondary" data-av-act="cancel">Zurück</button>
-          <button type="button" class="av-btn-primary" data-av-act="confirm">Speichern</button>
-        </div>
-      </section>
-    `;
+      </section>`;
     parent.append(this.root);
-
-    this.titleEl = this.root.querySelector("#av-title")!;
-    this.subEl = this.root.querySelector("#av-sub")!;
-    this.stageHost = this.root.querySelector("#av-stage")!;
-    this.tabsEl = this.root.querySelector(".av-tabs")!;
-    this.bodyEl = this.root.querySelector(".av-body")!;
-    this.confirmBtn = this.root.querySelector('button[data-av-act="confirm"]')!;
-
-    this.root.addEventListener("click", (ev) => {
-      const target = ev.target as HTMLElement;
-      const actBtn = target.closest<HTMLButtonElement>("button[data-av-act]");
-      if (actBtn) {
-        const act = actBtn.dataset.avAct;
-        if (act === "cancel") this.cancel();
-        else if (act === "confirm") this.confirm();
-        else if (act === "random" && this.config) {
-          this.config = randomizeAvatar();
-          this.stage?.setConfig(this.config);
-          this.renderOptions();
-        }
-        return;
-      }
-      const tabBtn = target.closest<HTMLButtonElement>("button[data-av-tab]");
-      if (tabBtn && tabBtn.dataset.avTab) {
-        this.tab = tabBtn.dataset.avTab as EditorTab;
-        this.updateTabs();
-        this.renderOptions();
+    this.stageHost = this.root.querySelector(".fe-stage")!;
+    this.body = this.root.querySelector(".fe-body")!;
+    this.undoButton = this.root.querySelector(".fe-undo")!;
+    this.root.addEventListener("click", (ev) => this.onClick(ev.target as HTMLElement));
+    this.root.addEventListener("keydown", (ev) => {
+      ev.stopPropagation();
+      if (ev.key === "Escape") this.cancel();
+      const step = ev.key === "ArrowRight" ? 1 : ev.key === "ArrowLeft" ? -1 : 0;
+      if (step && (ev.target as HTMLElement).dataset.topic) {
+        this.openTopic(TOPICS[(TOPICS.indexOf(this.topic) + step + TOPICS.length) % TOPICS.length]!);
+        this.root.querySelector<HTMLElement>(`#fe-tab-${this.topic.id}`)!.focus();
       }
     });
   }
@@ -119,16 +170,18 @@ export class AvatarEditor {
     this.closeInternal();
     this.opts = options;
     this.config = { ...options.initial };
-    this.tab = "head";
-    this.titleEl.textContent = options.title;
-    this.subEl.textContent = options.subtitle;
-    this.confirmBtn.textContent = options.confirmLabel;
+    this.past = [];
+    this.cameFrom = document.activeElement;
+    this.root.querySelector("h2")!.textContent = options.title;
+    this.root.querySelector(".fe-head p")!.textContent = options.subtitle;
+    this.root.querySelector(".fe-save")!.textContent = options.confirmLabel;
     this.root.hidden = false;
-    this.updateTabs();
-    this.renderOptions();
     this.stage = new AvatarPreviewStage(this.stageHost, this.config);
+    this.openTopic(TOPICS[0]!);
+    this.stage.play("wave");
+    this.undoButton.disabled = true;
     window.addEventListener("resize", this.onResize);
-    requestAnimationFrame(() => this.stage?.resize());
+    this.root.querySelector<HTMLElement>(".fe")!.focus({ preventScroll: true });
   }
 
   isOpen(): boolean {
@@ -139,117 +192,130 @@ export class AvatarEditor {
     this.closeInternal();
   }
 
+  private onClick(target: HTMLElement): void {
+    const button = target.closest("button");
+    const config = this.config;
+    if (!button || !config) return;
+    const { act, topic, field, value } = button.dataset;
+    if (act === "cancel") this.cancel();
+    else if (act === "confirm") this.confirm();
+    else if (act === "random") this.change(randomizeAvatar(), "spin");
+    else if (act === "undo") {
+      const before = this.past.pop();
+      if (before) this.show(before, "nod");
+    } else if (topic) this.openTopic(TOPICS.find((t) => t.id === topic)!);
+    else if (field) {
+      const group = this.topic.groups.find((g) => g.field === field)!;
+      const next = group.kind === "tiles" ? value! : Number(value);
+      if (config[field as Field] === next) return;
+      this.change({ ...config, [field]: next }, group.kind === "tiles" ? group.move : null);
+    }
+  }
+
+  private change(next: AvatarConfig, move: AvatarMove | null): void {
+    this.past.push(this.config!);
+    if (this.past.length > 40) this.past.shift();
+    this.show(next, move);
+  }
+
+  private show(next: AvatarConfig, move: AvatarMove | null): void {
+    this.config = next;
+    this.undoButton.disabled = this.past.length === 0;
+    this.dressStage();
+    if (move) this.stage?.play(move);
+    this.markChosen();
+    this.queueThumbs(180);
+  }
+
+  /** Under a hat nobody sees the hairstyle being chosen, so it comes off meanwhile. */
+  private dressStage(): void {
+    this.stage?.setConfig(this.topic.id === "hair" ? { ...this.config!, ...NO_HAT } : this.config!);
+    this.stage?.look(this.topic.id === "extras" && BEHIND.has(this.config!.accessory) ? { ...this.topic.view, yaw: 2.6 } : this.topic.view);
+  }
+
+  private openTopic(topic: Topic): void {
+    this.topic = topic;
+    for (const tab of this.root.querySelectorAll<HTMLElement>("[data-topic]")) {
+      const on = tab.dataset.topic === topic.id;
+      tab.setAttribute("aria-selected", String(on));
+      tab.tabIndex = on ? 0 : -1;
+    }
+    this.body.setAttribute("aria-labelledby", `fe-tab-${topic.id}`);
+    this.body.innerHTML = topic.groups.map((group) => `<div class="fe-group" role="group" aria-label="${group.label}"><h3>${group.label}<span></span></h3><div class="fe-${group.kind}">${
+      group.kind === "tiles"
+        ? group.options.map((o) => `<button type="button" data-field="${group.field}" data-value="${o.id}"><canvas width="168" height="168" aria-hidden="true"></canvas><b>${o.label}</b></button>`).join("")
+        : group.options.map((o, i) => `<button type="button" data-field="${group.field}" data-value="${i}" aria-label="${o.label}" title="${o.label}" style="--sw:${o.hex}"></button>`).join("")
+    }</div></div>`).join("");
+    this.body.scrollTop = 0;
+    this.dressStage();
+    this.markChosen();
+    this.queueThumbs(0);
+  }
+
+  private markChosen(): void {
+    const config = this.config!;
+    const dress = config.shirtStyle === "dress";
+    for (const button of this.body.querySelectorAll<HTMLButtonElement>("[data-field]")) {
+      const field = button.dataset.field as Field;
+      button.setAttribute("aria-pressed", String(String(config[field]) === button.dataset.value));
+      button.disabled = dress && (field === "bottomStyle" || field === "pantsColor");
+    }
+    this.topic.groups.forEach((group, i) => {
+      const name = this.body.children[i]?.querySelector("h3 span");
+      if (!name) return;
+      const off = dress && (group.field === "bottomStyle" || group.field === "pantsColor");
+      name.textContent = off ? "Das Kleid hat schon einen Rock" : group.kind === "swatches" ? group.options[config[group.field] as number]?.label ?? "" : "";
+    });
+  }
+
+  /** One picture per frame: figures take a few milliseconds each and the big one should keep moving. */
+  private queueThumbs(wait: number): void {
+    window.clearTimeout(this.thumbTimer);
+    const next = (): void => {
+      const config = this.config;
+      if (!config || this.root.hidden) return;
+      for (const group of this.topic.groups) {
+        if (group.kind !== "tiles") continue;
+        const plain = group.field === "height" || group.field === "build" ? {} : FULL_BUILD;
+        for (const button of this.body.querySelectorAll<HTMLElement>(`[data-field="${group.field}"]`)) {
+          const id = button.dataset.value!;
+          const look: AvatarConfig = { ...config, ...plain, ...group.hide, backdrop: 0, [group.field]: id };
+          const key = avatarKey(look);
+          if (button.dataset.drawn === key) continue;
+          button.dataset.drawn = key;
+          drawAvatarThumb(button.querySelector("canvas")!, look, typeof group.view === "function" ? group.view(id) : group.view);
+          this.thumbTimer = window.setTimeout(next, 12);
+          return;
+        }
+      }
+    };
+    this.thumbTimer = window.setTimeout(next, wait);
+  }
+
   private cancel(): void {
-    const cb = this.opts?.onCancel;
+    const done = this.opts?.onCancel;
     this.closeInternal();
-    cb?.();
+    done?.();
   }
 
   private confirm(): void {
-    const cb = this.opts?.onConfirm;
-    const result = this.config ? { ...this.config } : null;
+    const done = this.opts?.onConfirm;
+    const result = this.config;
     this.closeInternal();
-    if (result) cb?.(result);
+    if (result) done?.({ ...result });
   }
 
   private closeInternal(): void {
+    window.clearTimeout(this.thumbTimer);
     window.removeEventListener("resize", this.onResize);
     this.stage?.dispose();
     this.stage = null;
-    this.root.hidden = true;
     this.opts = null;
-  }
-
-  private updateTabs(): void {
-    for (const btn of this.tabsEl.querySelectorAll<HTMLButtonElement>("button[data-av-tab]")) {
-      const on = btn.dataset.avTab === this.tab;
-      btn.classList.toggle("on", on);
-      btn.setAttribute("aria-selected", on ? "true" : "false");
-    }
-  }
-
-  private renderOptions(): void {
-    const cfg = this.config;
-    if (!cfg) return;
-    const nodes: HTMLElement[] = [];
-
-    const makeSwatchGroup = (label: string, options: readonly SwatchOption[], selected: number, onPick: (idx: number) => void) => {
-      const group = document.createElement("div");
-      group.className = "av-group";
-      const h = document.createElement("span");
-      h.className = "av-group-label";
-      h.textContent = label;
-      const row = document.createElement("div");
-      row.className = "av-swatches";
-      options.forEach((opt, idx) => {
-        const b = document.createElement("button");
-        b.type = "button";
-        b.className = idx === selected ? "av-swatch on" : "av-swatch";
-        b.style.setProperty("--sw", opt.hex);
-        b.setAttribute("aria-label", `${label}: ${opt.label}`);
-        b.setAttribute("aria-pressed", idx === selected ? "true" : "false");
-        b.title = opt.label;
-        b.addEventListener("click", () => {
-          onPick(idx);
-          this.stage?.setConfig(cfg);
-          this.renderOptions();
-        });
-        row.append(b);
-      });
-      group.append(h, row);
-      return group;
-    };
-
-    const makePillGroup = <T extends string>(label: string, options: readonly { id: T; label: string }[], selected: T, onPick: (id: T) => void) => {
-      const group = document.createElement("div");
-      group.className = "av-group";
-      const h = document.createElement("span");
-      h.className = "av-group-label";
-      h.textContent = label;
-      const row = document.createElement("div");
-      row.className = "av-pills";
-      for (const opt of options) {
-        const b = document.createElement("button");
-        b.type = "button";
-        b.className = opt.id === selected ? "av-pill on" : "av-pill";
-        b.textContent = opt.label;
-        b.setAttribute("aria-pressed", opt.id === selected ? "true" : "false");
-        b.addEventListener("click", () => {
-          onPick(opt.id);
-          this.stage?.setConfig(cfg);
-          this.renderOptions();
-        });
-        row.append(b);
-      }
-      group.append(h, row);
-      return group;
-    };
-
-    if (this.tab === "head") {
-      nodes.push(
-        makePillGroup("Ausdruck", AVATAR_EXPRESSIONS, cfg.expression, (id) => { cfg.expression = id; }),
-        makePillGroup("Gesichtsdetail", AVATAR_FACIAL_DETAILS, cfg.facialDetail, (id) => { cfg.facialDetail = id; }),
-        makeSwatchGroup("Hautton", AVATAR_SKINS, cfg.skin, (i) => { cfg.skin = i; }),
-        makePillGroup("Frisur", AVATAR_HAIR_STYLES, cfg.hairStyle, (id) => { cfg.hairStyle = id; }),
-        makeSwatchGroup("Haarfarbe", AVATAR_HAIR_COLORS, cfg.hairColor, (i) => { cfg.hairColor = i; }),
-      );
-    } else if (this.tab === "outfit") {
-      nodes.push(
-        makePillGroup("Oberteil", AVATAR_SHIRT_STYLES, cfg.shirtStyle, (id) => { cfg.shirtStyle = id; }),
-        makeSwatchGroup("Oberteil-Farbe", AVATAR_SHIRT_COLORS, cfg.shirtColor, (i) => { cfg.shirtColor = i; }),
-        makePillGroup("Unterteil", AVATAR_BOTTOM_STYLES, cfg.bottomStyle, (id) => { cfg.bottomStyle = id; }),
-        makeSwatchGroup("Hosenfarbe", AVATAR_PANTS_COLORS, cfg.pantsColor, (i) => { cfg.pantsColor = i; }),
-        makePillGroup("Schuhe", AVATAR_SHOE_STYLES, cfg.shoeStyle, (id) => { cfg.shoeStyle = id; }),
-      );
-    } else {
-      nodes.push(
-        makePillGroup("Statur", AVATAR_BUILDS, cfg.build, (id) => { cfg.build = id; }),
-        makePillGroup("Größe", AVATAR_HEIGHTS, cfg.height, (id) => { cfg.height = id; }),
-        makePillGroup("Accessoire", AVATAR_ACCESSORIES, cfg.accessory, (id) => { cfg.accessory = id; }),
-        makeSwatchGroup("Portrait-Hintergrund", AVATAR_BACKDROPS, cfg.backdrop, (i) => { cfg.backdrop = i; }),
-      );
-    }
-
-    this.bodyEl.replaceChildren(...nodes);
+    this.config = null;
+    if (this.root.hidden) return;
+    this.root.hidden = true;
+    this.body.replaceChildren();
+    if (this.cameFrom instanceof HTMLElement) this.cameFrom.focus({ preventScroll: true });
+    this.cameFrom = null;
   }
 }

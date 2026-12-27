@@ -7,6 +7,19 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.228.0",
+    at: "28. Dez 2026, 00:26 Uhr",
+    title: "Neuer Charakter-Editor",
+    items: [
+      "Neuer Editor: Jede Frisur, jedes Oberteil und jedes Extra siehst du als Bild an deiner eigenen Figur, bevor du es auswählst.",
+      "Deine Figur steht groß daneben, atmet, blinzelt und winkt. Du kannst sie mit dem Finger oder der Maus drehen.",
+      "Die Kamera zeigt immer das, was du gerade änderst, zum Beispiel die Schuhe oder den Rucksack von hinten.",
+      "Neu sind ein Knopf zum Zurücknehmen und ein Zufallsknopf.",
+      "Figuren überarbeitet: natürliche Schultern, passende Ärmel, richtige Stiefel und ein schönerer Schnurrbart.",
+      "Auch die Leute in Stadt und Park haben keine eckigen Schultern mehr, und Röcke schwingen beim Rennen mit.",
+    ],
+  },
+  {
     version: "0.227.0",
     at: "28. Dez 2026, 00:06 Uhr",
     title: "Läuft leichter",

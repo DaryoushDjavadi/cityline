@@ -180,6 +180,8 @@ function jointMatrices(body: Body, pose: FigurePose): THREE.Matrix4[] {
   const skirt = seat.clone();
   // Im Sitzen liegt der Rock auf den Oberschenkeln
   if (seated) skirt.multiply(move(0, 0.03, 0.1)).multiply(new THREE.Matrix4().makeScale(1, 0.42, 1.25));
+  // Weite Schritte nehmen den Saum mit, sonst stehen die Beine durch den Stoff
+  else skirt.multiply(new THREE.Matrix4().makeScale(1, 1, 1 + Math.max(0, Math.abs(pose.legs[0].a) - 0.3, Math.abs(pose.legs[1].a) - 0.3) * 1.9));
   const out: THREE.Matrix4[] = [seat, trunk, head, skirt];
   let tool = trunk;
   for (const side of [-1, 1] as const) {
