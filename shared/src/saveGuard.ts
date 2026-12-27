@@ -112,6 +112,8 @@ export interface BackupEntry {
   revision: number;
   meta: CitySave["meta"];
   gen?: CitySave["gen"];
+  /** Map width when the snapshot was taken. Older snapshots omit it; then the cell data decides. */
+  grid?: number;
   /** Run-length encoded packed cells (base64). */
   rle: string;
 }
@@ -174,14 +176,40 @@ export function makeBackup(save: CitySave, id: string): BackupEntry {
     revision: Number(save.meta?.revision) || 0,
     meta: save.meta,
     ...(save.gen ? { gen: save.gen } : {}),
+    ...(save.gridSize ? { grid: save.gridSize } : {}),
     rle: rleEncode(base64ToBytes(save.cells)),
   };
 }
 
+const usableCache = new Map<string, boolean>();
+
+/**
+ * Does this snapshot fit today's map? Snapshots from before a map change (64×64 until 0.210) hold cells of
+ * another layout. Read as if they were current they turn into an empty island, so they are never restored.
+ */
+export function backupUsable(entry: BackupEntry): boolean {
+  if (typeof entry.grid === "number" && entry.grid !== GRID_SIZE) return false;
+  const key = `${entry.id}:${entry.at}:${entry.sub}:${entry.rle.length}`;
+  const cached = usableCache.get(key);
+  if (cached !== undefined) return cached;
+  let usable = false;
+  try {
+    const kept = packedSubstance(rleDecode(entry.rle));
+    // The cells must still hold the city the snapshot claims to be.
+    usable = kept >= 0 && kept >= entry.sub * SHRINK_KEEP;
+  } catch {
+    usable = false;
+  }
+  usableCache.set(key, usable);
+  return usable;
+}
+
 export function backupToSave(entry: BackupEntry, id: string): CitySave | null {
   try {
+    if (!backupUsable(entry)) return null;
     const save: CitySave = {
       version: SAVE_VERSION,
+      gridSize: GRID_SIZE,
       savedAt: entry.savedAt,
       name: entry.name,
       id,
@@ -217,8 +245,9 @@ function writeBackups(storage: StoreLike, id: string, items: BackupEntry[]): voi
   else storage.setItem(backupKey(id), JSON.stringify({ v: 1, items }));
 }
 
-/** Index of the entry to drop when over the limit: the oldest one that is not the biggest city. */
+/** Index of the entry to drop when over the limit: old-map snapshots first, then the oldest one that is not the biggest city. */
 function dropIndex(items: BackupEntry[]): number {
+  for (let index = items.length - 1; index >= 0; index -= 1) if (!backupUsable(items[index])) return index;
   let best = 0;
   for (let index = 1; index < items.length; index += 1) {
     if (items[index].sub > items[best].sub) best = index;
@@ -236,11 +265,12 @@ export function listBackups(storage: StoreLike, id: string): BackupInfo[] {
   }));
 }
 
-/** The fullest snapshot (ties: newest). */
+/** The fullest snapshot that fits today's map (ties: newest). */
 export function bestBackup(storage: StoreLike, id: string): { entry: BackupEntry; index: number } | null {
   const items = readBackups(storage, id);
   let best = -1;
   for (let index = 0; index < items.length; index += 1) {
+    if (!backupUsable(items[index])) continue;
     if (best < 0 || items[index].sub > items[best].sub) best = index;
   }
   return best < 0 ? null : { entry: items[best], index: best };

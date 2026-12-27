@@ -4,10 +4,13 @@ import { cityToSave, saveToCity, type CitySave } from "./save.ts";
 import { createMoneytownCity, MONEYTOWN_ID, MONEYTOWN_NAME, MONEYTOWN_START_FUNDS } from "./moneytown.ts";
 import {
   CORRUPT_PREFIX,
+  EMPTY_SUBSTANCE,
+  SHRINK_KEEP,
   TMP_SUFFIX,
   atomicSet,
   backupKey,
   backupToSave,
+  backupUsable,
   bestBackup,
   evictBackup,
   needsRestore,
@@ -284,6 +287,8 @@ export function restoreCityBackup(id: string, storage: KeyValueStore, profileId?
   const best = bestBackup(storage, code);
   const save = best ? backupToSave(best.entry, code) : null;
   if (!save) return null;
+  // Last check before anything is overwritten: the restored city must really hold what was promised.
+  if (saveSubstance(save) < (best?.entry.sub ?? 0) * SHRINK_KEEP) return null;
   const current = loadCitySlot(code, storage);
   const thumb = current?.thumb;
   const restored: CitySave = { ...save, savedAt: new Date().toISOString() };
@@ -507,37 +512,20 @@ const MONEYTOWN_SEEDED_KEY = "cityline-moneytown-v2";
 const MONEYTOWN_FUNDS_FIX_KEY = "cityline-moneytown-10m-fix-v1";
 
 /**
- * 0.211: Purge incompatible legacy v1 (64x64) local slots & backups, and ensure
- * the ready-to-play sandbox city "Moneytown" is present in the player's city list.
+ * 0.211: Set aside incompatible legacy slots and ensure the ready-to-play sandbox city
+ * "Moneytown" is present in the player's city list. Nothing the player built is deleted here.
  */
 export function ensureMoneytownSlot(storage: KeyValueStore, profileId?: string): void {
   try {
-    // 1. Clean out any legacy v1 slots that fail saveToCity (64x64 -> 128x128 reset)
-    const keys = storageKeys(storage);
-    for (const key of keys) {
-      if (key === LEGACY_SOLO_KEY) {
-        const raw = storage.getItem(key);
-        if (raw) {
-          try {
-            if (!saveToCity(JSON.parse(raw))) storage.removeItem(key);
-          } catch {
-            storage.removeItem(key);
-          }
-        }
-        continue;
-      }
-      if (!key.startsWith(SLOT_PREFIX)) continue;
+    // 1. Slots this version cannot read stay out of the list, but their text is kept.
+    for (const key of storageKeys(storage)) {
+      if (!key.startsWith(SLOT_PREFIX) || key.endsWith(TMP_SUFFIX)) continue;
       const raw = storage.getItem(key);
-      if (!raw) continue;
-      try {
-        const parsed = JSON.parse(raw) as unknown;
-        // Backups wrap { save } or direct CitySave
-        const candidate = parsed && typeof parsed === "object" && "save" in parsed ? (parsed as { save: unknown }).save : parsed;
-        if (!saveToCity(candidate)) storage.removeItem(key);
-      } catch {
-        storage.removeItem(key);
-      }
+      if (!raw || parseSlot(raw)) continue;
+      const kept = `${CORRUPT_PREFIX}${key.slice(SLOT_PREFIX.length)}`;
+      if (atomicSet(storage, kept, raw)) storage.removeItem(key);
     }
+    dropEmptyShells(storage);
 
     // 2. Seed Moneytown once per profile (or if library is empty after the 0.211 reset)
     const seededKey = profileId ? `${MONEYTOWN_SEEDED_KEY}:${profileId}` : MONEYTOWN_SEEDED_KEY;
@@ -565,4 +553,31 @@ export function ensureMoneytownSlot(storage: KeyValueStore, profileId?: string):
   } catch {
     // Ignore storage quota or private-mode errors
   }
+}
+
+const SHELLS_CLEARED_KEY = "cityline-empty-shells-cleared-v1";
+
+/**
+ * 0.215.2: "Backup wiederherstellen" used to turn snapshots of the old 64×64 map into empty islands.
+ * Remove those empty shells once. A shell carries the clock of its old snapshot, so a city that was
+ * only just founded under the same name is never touched. The old snapshots themselves are kept.
+ */
+export function dropEmptyShells(storage: KeyValueStore): string[] {
+  if (storage.getItem(SHELLS_CLEARED_KEY) === "1") return [];
+  const dropped: string[] = [];
+  for (const key of storageKeys(storage)) {
+    if (!key.startsWith(SLOT_PREFIX) || key.endsWith(TMP_SUFFIX)) continue;
+    const id = key.slice(SLOT_PREFIX.length);
+    const items = readBackups(storage, id);
+    if (items.length === 0 || items.some((entry) => backupUsable(entry))) continue;
+    const save = parseSlot(safeGet(storage, key));
+    if (!save || saveSubstance(save) >= EMPTY_SUBSTANCE) continue;
+    const tick = Number(save.meta?.tick) || 0;
+    const revision = Number(save.meta?.revision) || 0;
+    if (!items.some((entry) => entry.sub >= 10 && entry.tick > 0 && tick >= entry.tick && revision >= entry.revision)) continue;
+    storage.removeItem(key);
+    dropped.push(id);
+  }
+  storage.setItem(SHELLS_CLEARED_KEY, "1");
+  return dropped;
 }

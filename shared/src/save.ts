@@ -1,7 +1,7 @@
 import { afterLoadCity, createCity } from "./city.ts";
 import { goalMask } from "./goals.ts";
 import { buildMeta } from "./sim.ts";
-import { asUint8Array, packCells, writeCity, type CityState, type SimMeta } from "./types.ts";
+import { asUint8Array, knownCellLength, packCells, writeCity, type CityState, type SimMeta } from "./types.ts";
 
 /** 0.211: Bumped to version 2 for 128x128 big map reset (discards legacy 64x64 v1 saves cleanly). */
 export const SAVE_VERSION = 2 as const;
@@ -59,9 +59,8 @@ export function saveToCity(raw: unknown): CityState | null {
   if (typeof save.gridSize === "number" && save.gridSize !== city.width) return null;
   const cells = asUint8Array(base64ToBytes(save.cells));
   if (!cells) return null;
-  const count = city.width * city.height;
-  const minBytes = count * 5;
-  if (cells.length < minBytes) return null;
+  // Cells of another map size would load as an empty island: refuse them instead.
+  if (!knownCellLength(city.width * city.height, cells.length)) return null;
   writeCity(city, cells, save.meta);
   if (typeof save.meta.goals !== "number") city.goals = goalMask(city);
   if (save.gen && typeof save.gen === "object") city.gen = save.gen as CityState["gen"];

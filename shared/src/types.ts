@@ -273,6 +273,12 @@ export const POST_SLOTS = 8;
 export const CELL_STRIDE = 12;
 const LEGACY_STRIDE = 5;
 
+/** True when `length` bytes are exactly one packed map of `count` cells (any known layout). */
+export function knownCellLength(count: number, length: number): boolean {
+  const postTail = count * POST_SLOTS * 2;
+  return [CELL_STRIDE, 11, 10, 9, 8, LEGACY_STRIDE].some((stride) => length === count * stride || length === count * stride + postTail);
+}
+
 function detectCellStride(count: number, length: number): number {
   const postTail = count * POST_SLOTS * 2;
   for (const stride of [CELL_STRIDE, 11, 10, 9, 8, LEGACY_STRIDE]) {
