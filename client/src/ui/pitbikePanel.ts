@@ -1,6 +1,6 @@
 /**
  * 0.203: Parkschild Inspector & Track Editor for 85cc Pitbike Motocross Tracks in the Erlebnispark.
- * Matches RidePanel (.rp) styling and RCT3 ergonomics: Status (Offen/Test/Zu), "Selbst fahren",
+ * Same look as RidePanel (its rules in the style sheets name both ids): Status (Offen/Test/Zu), "Selbst fahren",
  * Ticket price, Ratings (Spaß/Intensität/Übelkeit), Piece-by-Piece Editor (Gerade, Kurven, Steilkurven,
  * Step-Up, Double/Kicker, Tabletop, Whoops), Undo, Auto-Close & Demolish.
  */
@@ -36,14 +36,19 @@ const euro = new Intl.NumberFormat("de-DE");
 
 export class PitbikePanel {
   readonly el: HTMLElement;
+  private readonly body: HTMLElement;
   private city: CityState | null = null;
   private trackId = -1;
   private editing = false;
+  private confirmDelete = false;
 
   constructor(private readonly hooks: PitbikePanelHooks) {
     this.el = document.createElement("aside");
-    this.el.className = "rp pb-panel";
+    this.el.id = "pitbike-panel";
     this.el.hidden = true;
+    this.el.setAttribute("aria-label", "Pitbike-Strecke");
+    this.el.innerHTML = '<div class="panel-head"><p class="eyebrow">Pitbike-Strecke</p><button type="button" class="pk-x" data-pbact="close" aria-label="Schließen">×</button></div><div id="pbp-body"></div>';
+    this.body = this.el.querySelector("#pbp-body") as HTMLElement;
     this.el.addEventListener("click", (e) => this.onClick(e));
   }
 
@@ -58,6 +63,7 @@ export class PitbikePanel {
   show(city: CityState, trackId: number, editMode = false): void {
     this.city = city;
     this.trackId = trackId;
+    this.confirmDelete = false;
     this.editing = editMode;
     this.el.hidden = false;
     this.render();
@@ -105,69 +111,44 @@ export class PitbikePanel {
     const canClose = !lay.closed && track.pieces.length >= 2 && closePitbikeRoute(grid, track) !== null;
     const showEditor = !lay.closed || this.editing;
 
-    const stateBtn = (st: RideState, label: string) => {
-      const disabled = st !== "closed" && !lay.closed;
-      return (
-        '<button type="button" class="rp-st' + (track.state === st ? " on" : "") + '" data-pbact="state" data-st="' + st + '"' +
-        (disabled ? " disabled" : "") + '>' + label + '</button>'
-      );
-    };
-
+    const button = (act: string, label: string, more = "", cls = ""): string =>
+      '<button type="button" data-pbact="' + act + '" class="' + cls + '" ' + more + ">" + label + "</button>";
+    const stateBtn = (st: RideState, label: string): string =>
+      button("state", label, 'data-st="' + st + '" data-state="' + st + '"' + (st !== "closed" && !lay.closed ? " disabled" : ""), track.state === st ? "on" : "");
+    const chip = (label: string, value: string): string => '<div class="zoo-chip"><small>' + label + "</small><b>" + value + "</b></div>";
     const pieceBtns = PITBIKE_PIECE_KINDS.map((kind) => {
       const info = PITBIKE_PIECE_INFO[kind];
-      const prob = pitbikePieceProblem(grid, track, kind);
-      const poor = city.funds < info.cost;
-      const dis = Boolean(prob) || poor;
-      return (
-        '<button type="button" class="rp-piece' + (dis ? " off" : "") + '" data-pbact="piece" data-piece="' + kind + '"' +
-        (dis ? " disabled" : "") + ' title="' + (prob ?? (poor ? "Zu wenig Geld" : info.blurb)) + '">' +
-        '<b>' + info.short + '</b><small>' + euro.format(info.cost) + ' €</small></button>'
-      );
+      const problem = pitbikePieceProblem(grid, track, kind) ?? (city.funds < info.cost ? "Zu wenig Geld" : null);
+      return button("piece", "<b>" + info.short + "</b><small>" + euro.format(info.cost) + " €</small>", 'data-piece="' + kind + '" title="' + (problem ?? info.blurb) + '"' + (problem ? " disabled" : ""), "rp-piece" + (problem ? " bad" : ""));
     }).join("");
 
     const html =
-      '<div class="rp-head">' +
-        '<span class="rp-ic">' + toolIcon("pitbike", 20) + '</span>' +
-        '<div><b>' + track.name + '</b><small>85 ccm Pitbike-Strecke · ' + (lay.closed ? Math.round(lay.totalLength) + ' m Rundkurs' : 'Im Bau (' + track.pieces.length + ' Teile)') + '</small></div>' +
-        '<button type="button" class="pk-x" data-pbact="close" aria-label="Schließen">×</button>' +
-      '</div>' +
-      '<div class="rp-states">' + stateBtn("open", "Offen") + stateBtn("test", "Test") + stateBtn("closed", "Zu") + '</div>' +
-      (lay.closed
-        ? '<div class="rp-drive-wrap"><button type="button" class="rp-ride-btn pb-drive-cta" data-pbact="drive">' + toolIcon("pitbike", 16) + ' Selbst fahren (3P / 1P)</button></div>'
-        : '<p class="rp-hint">Baue Streckenteile an und schließe die Runde zurück zum Startgatter.</p>') +
-      '<div class="rp-rates">' +
-        '<span><small>Spaß</small><b>' + rate.excitement.toFixed(1).replace(".", ",") + '</b></span>' +
-        '<span><small>Intensität</small><b>' + rate.intensity.toFixed(1).replace(".", ",") + '</b></span>' +
-        '<span><small>Sprünge</small><b>' + lay.jumps + '</b></span>' +
-        '<span><small>Anlieger</small><b>' + lay.berms + '</b></span>' +
-      '</div>' +
-      '<div class="rp-price">' +
-        '<span>Ticketpreis <small>(Fair: ' + rate.fairPrice + ' €)</small></span>' +
-        '<div class="rp-step">' +
-          '<button type="button" data-pbact="price" data-d="-1" aria-label="Günstiger">−</button>' +
-          '<b>' + track.price + ' €</b>' +
-          '<button type="button" data-pbact="price" data-d="1" aria-label="Teurer">+</button>' +
-        '</div>' +
-      '</div>' +
-      '<div class="rp-stats">' +
-        '<span>Fahrten: <b>' + Math.round(track.riders) + '</b></span>' +
-        '<span>Einnahmen: <b>' + euro.format(Math.round(track.revenue)) + ' €</b></span>' +
-      '</div>' +
+      '<h2 class="zoo-title">' + toolIcon("pitbike", 28) + " " + track.name + "</h2>" +
+      '<p class="zoo-blurb">' + (lay.closed ? Math.round(lay.totalLength) + " m Rundkurs" : "Noch im Bau: Teile anbauen, bis die Runde wieder am Startgatter ankommt.") + "</p>" +
+      (lay.closed ? button("drive", toolIcon("pitbike", 18) + " Selbst fahren", "", "pb-drive-cta") : "") +
+      '<div class="rp-states">' + stateBtn("closed", "Zu") + stateBtn("test", "Test") + stateBtn("open", "Offen") + "</div>" +
       (showEditor
-        ? '<div class="rp-ed">' +
-            '<div class="rp-ed-head"><b>Strecken-Editor</b><small>Dirt · Rampen · Anlieger</small></div>' +
-            '<div class="rp-pieces">' + pieceBtns + '</div>' +
-            '<div class="rp-ed-acts">' +
-              '<button type="button" data-pbact="undo"' + (track.pieces.length === 0 ? " disabled" : "") + '>Rückgängig</button>' +
-              '<button type="button" class="primary" data-pbact="autoclose"' + (!canClose ? " disabled" : "") + '>Strecke schließen</button>' +
-            '</div>' +
-          '</div>'
-        : '<div class="rp-ed-acts"><button type="button" data-pbact="toggle-edit">Strecke umbauen</button></div>') +
-      '<div class="rp-foot">' +
-        '<button type="button" class="rp-del" data-pbact="delete">Abreißen (+' + euro.format(Math.round(pitbikeCost(track) / 2)) + ' €)</button>' +
-      '</div>';
+        ? '<h3 class="zoo-h3">Strecke bauen</h3><div class="rp-pieces">' + pieceBtns + "</div>" +
+          '<div class="zoo-actions small">' + button("undo", "Rückgängig", track.pieces.length === 0 ? "disabled" : "") + button("autoclose", "Runde schließen", canClose ? "" : "disabled") + "</div>"
+        : "") +
+      '<h3 class="zoo-h3">Bewertung</h3>' +
+      '<div class="zoo-chips">' +
+        chip("Spaß", rate.excitement.toFixed(1).replace(".", ",")) + chip("Intensität", rate.intensity.toFixed(1).replace(".", ",")) +
+        chip("Sprünge", String(lay.jumps)) + chip("Anlieger", String(lay.berms)) +
+      "</div>" +
+      '<h3 class="zoo-h3">Ticketpreis</h3>' +
+      '<div class="rp-price">' +
+        button("price", "−", 'data-d="-1" aria-label="Billiger"' + (track.price <= 0 ? " disabled" : "")) +
+        "<div><b>" + track.price + " €</b><small>fair ≈ " + rate.fairPrice + " €</small></div>" +
+        button("price", "+", 'data-d="1" aria-label="Teurer"' + (track.price >= PRICE_MAX ? " disabled" : "")) +
+      "</div>" +
+      '<div class="zoo-chips">' + chip("Fahrten", euro.format(Math.round(track.riders))) + chip("Einnahmen", euro.format(Math.round(track.revenue)) + " €") + "</div>" +
+      '<div class="zoo-actions small">' +
+        (lay.closed ? button("toggle-edit", this.editing ? "Umbau beenden" : "Umbauen") : "") +
+        button("delete", this.confirmDelete ? "Wirklich abreißen? (+" + euro.format(Math.round(pitbikeCost(track) / 2)) + " €)" : "Abreißen", "", this.confirmDelete ? "rp-danger" : "") +
+      "</div>";
 
-    setStableHtml(this.el, html, drawn);
+    setStableHtml(this.body, html, drawn);
   }
 
   private onClick(e: Event): void {
@@ -220,6 +201,11 @@ export class PitbikePanel {
       return;
     }
     if (act === "delete") {
+      if (!this.confirmDelete) {
+        this.confirmDelete = true;
+        this.render();
+        return;
+      }
       this.hooks.sound("demolish");
       this.hooks.command({ op: "pbdelete", track: track.id });
       this.hide();

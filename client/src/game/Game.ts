@@ -2801,8 +2801,8 @@ export class Game {
     if (this.panMode) this.setPanMode(false);
     if (this.orbitMode) this.setOrbitMode(false);
     this.walk.enter(x, z, yaw);
-    // Open the build menu so tools are one tap away while walking.
-    this.hud.setMenuOpen(true);
+    // A free view first: the build menu opens by itself only with a building already in hand.
+    this.hud.setMenuOpen(this.tool !== "inspect");
     document.querySelector("#toggle-walk")?.setAttribute("aria-pressed", "true");
     return true;
   }

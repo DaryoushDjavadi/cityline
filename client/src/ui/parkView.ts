@@ -527,6 +527,7 @@ export class ParkView {
       layout: (open) => {
         if (open) {
           this.hooks.closeHabitat();
+          this.pitbikePanel.hide();
           if (this.tool) this.setTool(null);
         }
         this.previewKey = "~";
@@ -540,7 +541,15 @@ export class ParkView {
       command: (op) => this.hooks.command(op),
       sound: (cue) => this.hooks.sound(cue),
       drive: (id) => this.startPitbikeDrive(id),
-      layout: () => this.updateInset(),
+      layout: (open) => {
+        if (open) {
+          this.hooks.closeHabitat();
+          this.guestPanel.hide();
+        }
+        document.body.dataset.ridePanel = open || this.ridePanel.open ? "on" : "off";
+        this.renderHint();
+        requestAnimationFrame(() => this.updateInset());
+      },
     });
     this.guestPanel = new GuestPanel({
       sound: (cue) => this.hooks.sound(cue),
@@ -1319,7 +1328,7 @@ export class ParkView {
     if (this.scene.ridingId >= 0 || this.scene.isWalking || this.scene.isBrawlFighting()) return;
     const zooPanel = document.body.dataset.zoo === "on" ? document.querySelector<HTMLElement>("#zoo-panel") : null;
     const staffOpen = this.staffPanel.open;
-    const panel = zooPanel && !zooPanel.hidden ? zooPanel.getBoundingClientRect() : this.ridePanel.open ? this.ridePanel.el.getBoundingClientRect() : staffOpen && !compact ? this.staffPanel.el.getBoundingClientRect() : null;
+    const panel = zooPanel && !zooPanel.hidden ? zooPanel.getBoundingClientRect() : this.ridePanel.open ? this.ridePanel.el.getBoundingClientRect() : this.pitbikePanel.open ? this.pitbikePanel.el.getBoundingClientRect() : staffOpen && !compact ? this.staffPanel.el.getBoundingClientRect() : null;
     let side = (this.statsOpen || this.boardOpen || this.goalsOpen || staffOpen) && !compact ? (this.goalsOpen ? this.goals : this.boardOpen ? this.board : staffOpen ? this.staffPanel.el : this.stats).getBoundingClientRect().width + 12 : 0;
     let bottom = bar.height > 0 ? Math.max(0, window.innerHeight - bar.top) : 0;
     // The track editor is a tray at the bottom on every screen; on phones all panels are bottom sheets.
@@ -1400,7 +1409,7 @@ export class ParkView {
     const zoo = this.zoo();
     this.walk.update(dt);
     if (this.walk.active) {
-      this.walk.hud.classList.toggle("hush", this.ridePanel.open || this.boardOpen || document.querySelector("#zoo-panel:not([hidden])") !== null);
+      this.walk.hud.classList.toggle("hush", this.ridePanel.open || this.pitbikePanel.open || this.boardOpen || document.querySelector("#zoo-panel:not([hidden])") !== null);
       if (this.tool && !this.pending) {
         const cv = this.overlay.querySelector<HTMLCanvasElement>("#park-canvas");
         if (cv) {
@@ -1954,19 +1963,7 @@ export class ParkView {
       return;
     }
     if (this.tool === "coaster" || this.tool === "rafting") {
-      if (!this.tool && !this.ridePanel.editing) {
-      const pbDirectMesh = scene.pickPitbike(clientX, clientY);
-      if (pbDirectMesh > 0) {
-        const tr = zoo.pitbikes?.find((e) => e.id === pbDirectMesh);
-        if (tr) {
-          this.ridePanel.hide();
-          this.hooks.sound("click");
-          this.pitbikePanel.show(this.city!, tr.id, !pitbikeLayout(tr).closed);
-          return;
-        }
-      }
-    }
-    if (tile < 0) return;
+      if (tile < 0) return;
       const dir = this.stationFit(tile);
       this.pendingStation = tile;
       this.hooks.command({ op: "cstation", tile, dir: dir.dir, ...(this.tool === "rafting" ? { kind: "rafting" as const } : {}) });
@@ -3366,6 +3363,10 @@ export class ParkView {
     }
     if (this.ridePanel.open) {
       this.ridePanel.hide();
+      return true;
+    }
+    if (this.pitbikePanel.open) {
+      this.pitbikePanel.hide();
       return true;
     }
     if (this.boardOpen) {
