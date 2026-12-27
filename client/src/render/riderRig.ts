@@ -34,6 +34,8 @@ export interface RiderSignals {
   vy?: number;
   /** Spin speed around the body axis in radians per second. */
   spinRate?: number;
+  /** 0..1 crouching down for a jump. */
+  load?: number;
   /** 0..1 progress of a flip, 0 = none. */
   flip?: number;
   grab?: RiderGrab;
@@ -329,7 +331,7 @@ export class RiderAnimator {
     const lean = Math.abs(s.lean);
     const ahead = clamp((s.aheadRise ?? 0) * k, -0.6, 0.6);
     this.tuck.step(s.airborne ? (s.grab === "indy" ? 1 : s.flip ? 0.95 : Math.abs(s.spinRate ?? 0) > 1 ? 0.5 : 0.34) : 0, dt);
-    let target = top - 0.09 - lean * 0.06 - s.speed * 0.045 - (s.grinding ? 0.08 : 0) - (s.throttle && s.throttle < 0 ? -s.throttle * 0.07 : 0);
+    let target = top - 0.09 - lean * 0.06 - s.speed * 0.045 - (s.grinding ? 0.08 : 0) - (s.throttle && s.throttle < 0 ? -s.throttle * 0.07 : 0) - (s.load ?? 0) * 0.15;
     if (s.airborne) {
       // Legs reach for the ground shortly before touch down
       const falling = clamp(-(s.vy ?? 0) / 9, 0, 1);

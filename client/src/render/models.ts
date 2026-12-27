@@ -3,6 +3,7 @@ import { movePoints, turnNormals } from "./fastGeometry.ts";
 import { blobPositions, facetShade, tierPositions } from "./facets.ts";
 import { farmModelKey, lumberModelKey, mineModelKey, ServiceKind, Zone } from "../../../shared/src/index.ts";
 import { styleParts } from "./modelStyle.ts";
+import { fpBoxParts, fpKickerParts, fpPipeParts, fpRailParts, skiLodgeParts, skiRentalParts, snowCannonParts } from "./skiParts.ts";
 import { buildingVariants, variantKey } from "./buildingVariants.ts";
 
 export interface BuiltModel {
@@ -245,10 +246,12 @@ const SIGN_FONT: Record<string, string[]> = {
   P: ["1111.", "1...1", "1111.", "1....", "1...."],
   A: [".111.", "1...1", "11111", "1...1", "1...1"],
   K: ["1..1.", "1.1..", "11...", "1.1..", "1..1."],
+  T: ["11111", "..1..", "..1..", "..1..", "..1.."],
+  Z: ["11111", "...1.", "..1..", ".1...", "11111"],
 };
 
 /** Blocky sign letters on the +z face (centered at x = cx, top row at y = top). */
-function signText(text: string, cx: number, top: number, z: number, cell: number, color: number): Part[] {
+export function signText(text: string, cx: number, top: number, z: number, cell: number, color: number): Part[] {
   const out: Part[] = [];
   const width = text.length * 6 - 1;
   let x0 = cx - (width * cell) / 2;
@@ -641,8 +644,8 @@ const CATALOG: Record<string, { height: number; parts: Part[] }> = {
   supermarket: { height: 4.4, parts: supermarketParts() },
   gasStation: { height: 4.2, parts: gasStationParts() },
   skiLift: { height: 6.2, parts: skiLiftParts() },
-  skiLodge: { height: 5.8, parts: skiLodgeParts() },
-  skiRental: { height: 4.5, parts: skiRentalParts() },
+  skiLodge: { height: 7.4, parts: skiLodgeParts() },
+  skiRental: { height: 6.4, parts: skiRentalParts() },
   snowCannon: { height: 3.4, parts: snowCannonParts() },
   fpKicker: { height: 2.8, parts: fpKickerParts() },
   fpRail: { height: 2.2, parts: fpRailParts() },
@@ -2312,200 +2315,6 @@ function skiLiftParts(): Part[] {
     box(-0.6, 0.85, 2.8, 0.12, 1.0, 0.12, red),
     box(2.8, 0.85, 2.8, 0.12, 1.0, 0.12, red),
     box(1.1, 1.15, 2.8, 3.4, 0.08, 0.08, gold),
-  ];
-}
-
-/** 0.207: Berghütte / Après-Ski — alpines Holz-/Stein-Chalet mit leuchtenden Fenstern, Terrasse & Schneedach. */
-function skiLodgeParts(): Part[] {
-  const stone = 0x7a7d80;
-  const timber = 0x8a5832;
-  const timberDark = 0x4d2e19;
-  const roof = 0x3b2820;
-  const snow = 0xf4f8fc;
-  const warmGlow = 0xffcf70;
-  const green = 0x213f33;
-  const red = 0xd9452c;
-  return [
-    // Stone alpine foundation & sunny timber terrace
-    box(0, 0.42, -0.8, 7.8, 0.84, 5.6, stone),
-    box(0, 0.28, 2.9, 8.2, 0.36, 2.4, timber),
-    // Terrace wooden railing
-    box(-3.9, 0.9, 3.9, 0.14, 0.95, 0.14, timberDark),
-    box(0, 0.9, 3.9, 0.14, 0.95, 0.14, timberDark),
-    box(3.9, 0.9, 3.9, 0.14, 0.95, 0.14, timberDark),
-    box(0, 1.25, 3.9, 7.9, 0.12, 0.12, timberDark),
-    // Main chalet timber body
-    box(0, 2.25, -0.8, 7.4, 2.85, 5.2, timber),
-    // Warm glowing alpine windows
-    box(-2.1, 2.15, 1.82, 1.45, 1.15, 0.1, warmGlow),
-    box(2.1, 2.15, 1.82, 1.45, 1.15, 0.1, warmGlow),
-    box(0, 1.8, 1.82, 1.2, 1.85, 0.12, timberDark),
-    box(-3.72, 2.15, -0.8, 0.1, 1.15, 1.5, warmGlow),
-    box(3.72, 2.15, -0.8, 0.1, 1.15, 1.5, warmGlow),
-    // Pitched chalet roof with thick snow blanket
-    { shape: "box", x: -2.15, y: 4.35, z: -0.8, sx: 4.6, sy: 0.24, sz: 6.2, color: roof, rz: 0.42 },
-    { shape: "box", x: 2.15, y: 4.35, z: -0.8, sx: 4.6, sy: 0.24, sz: 6.2, color: roof, rz: -0.42 },
-    { shape: "box", x: -2.1, y: 4.55, z: -0.8, sx: 4.45, sy: 0.26, sz: 6.1, color: snow, rz: 0.42 },
-    { shape: "box", x: 2.1, y: 4.55, z: -0.8, sx: 4.45, sy: 0.26, sz: 6.1, color: snow, rz: -0.42 },
-    // Stone chimney with snow cap
-    box(2.3, 4.9, -2.2, 0.95, 2.2, 0.95, stone),
-    box(2.3, 6.05, -2.2, 1.05, 0.18, 1.05, snow),
-    // Après-ski terrace umbrella & picnic bench
-    box(-2.2, 0.78, 2.9, 1.7, 0.12, 0.85, timberDark),
-    { shape: "cyl", x: -2.2, y: 1.75, z: 2.9, sx: 0.12, sy: 2.1, sz: 0.12, color: timberDark },
-    { shape: "cone", x: -2.2, y: 2.85, z: 2.9, sx: 1.55, sy: 0.55, sz: 1.55, color: red },
-    // Signboard
-    box(0, 3.25, 1.88, 3.2, 0.48, 0.1, green),
-    box(0, 3.25, 1.94, 2.6, 0.2, 0.05, 0xf2b33d),
-  ];
-}
-
-/** 0.207: Equipment-Verleih — alpiner Snowboard- & Ski-Shop mit Board-Racks draußen. */
-function skiRentalParts(): Part[] {
-  const cream = 0xf3e9d2;
-  const timber = 0x7c502f;
-  const green = 0x213f33;
-  const red = 0xd9452c;
-  const gold = 0xf2b33d;
-  const snow = 0xf2f6fa;
-  return [
-    box(0, 0.14, 0, 8.2, 0.28, 7.6, 0x91969a),
-    box(0, 1.65, -0.7, 6.8, 2.75, 4.4, cream),
-    box(0, 0.55, -0.7, 6.95, 0.6, 4.55, timber),
-    // Storefront glass & awning
-    box(-1.5, 1.65, 1.52, 2.2, 1.55, 0.08, 0x9ad1e6),
-    box(1.5, 1.45, 1.52, 1.35, 1.95, 0.1, green),
-    box(0, 2.72, 1.95, 6.9, 0.16, 1.1, red),
-    // Sloped snow-covered roof
-    box(0, 3.18, -0.7, 7.4, 0.34, 5.1, green),
-    box(0, 3.45, -0.7, 7.2, 0.26, 4.9, snow),
-    // Sign
-    box(0, 3.82, 1.45, 3.6, 0.58, 0.16, green),
-    box(0, 3.82, 1.55, 3.1, 0.22, 0.05, gold),
-    // Outdoor snowboard rack with colorful boards
-    box(-2.4, 0.85, 2.7, 2.6, 0.12, 0.7, timber),
-    box(-3.2, 1.18, 2.7, 0.28, 1.55, 0.08, red),
-    box(-2.6, 1.2, 2.7, 0.28, 1.58, 0.08, gold),
-    box(-2.0, 1.16, 2.7, 0.28, 1.52, 0.08, 0x2e86c1),
-    box(-1.4, 1.2, 2.7, 0.28, 1.58, 0.08, green),
-  ];
-}
-
-/** 0.207: Schneekanone — alpine Propellermaschine auf Stützgestell mit Turbinenrohr & Statusleuchte. */
-function snowCannonParts(): Part[] {
-  const yellow = 0xeab630;
-  const green = 0x213f33;
-  const steel = 0x5c6670;
-  const dark = 0x2c3338;
-  return [
-    // Heavy sled base & tripod legs
-    box(0, 0.14, 0, 2.8, 0.22, 2.8, dark),
-    // Packed snow under the sled, deep enough for the downhill side of a slope
-    box(0, -0.75, 0, 3.6, 1.56, 3.6, 0xeef3f7),
-    box(-1.1, 0.24, 0, 0.26, 0.16, 3.1, steel),
-    box(1.1, 0.24, 0, 0.26, 0.16, 3.1, steel),
-    { shape: "cyl", x: 0, y: 0.95, z: 0, sx: 0.56, sy: 1.5, sz: 0.56, color: green },
-    // Control cabinet
-    box(-0.95, 1.05, -0.45, 0.7, 1.1, 0.65, green),
-    box(-0.95, 1.65, -0.45, 0.22, 0.22, 0.22, yellow),
-    // Tilted fan-gun turbine barrel
-    { shape: "cyl", x: 0, y: 2.05, z: 0.35, sx: 0.66, sy: 2.15, sz: 0.66, color: yellow, rx: 1.18 },
-    { shape: "cyl", x: 0, y: 2.48, z: 1.25, sx: 0.74, sy: 0.28, sz: 0.74, color: steel, rx: 1.18 },
-    { shape: "cyl", x: 0, y: 1.65, z: -0.55, sx: 0.56, sy: 0.4, sz: 0.56, color: dark, rx: 1.18 },
-  ];
-}
-
-/** 0.207: Funpark-Kicker — geformte Schneerampe mit Absprungkante & Parkschild-Bannern. */
-function fpKickerParts(): Part[] {
-  const snow = 0xf4f8fc;
-  const snowShade = 0xdce7f2;
-  const red = 0xd9452c;
-  const gold = 0xf2b33d;
-  const green = 0x213f33;
-  return [
-    // Sculpted snow kicker ramp (sloped takeoff toward +Z)
-    box(0, 0.22, -2.1, 5.2, 0.44, 2.6, snowShade),
-    box(0, 0.58, -0.5, 5.2, 1.15, 2.4, snow),
-    { shape: "box", x: 0, y: 1.08, z: 0.4, sx: 5.1, sy: 0.36, sz: 5.8, color: snow, rx: -0.32 },
-    box(0, 1.05, 1.85, 5.2, 2.05, 2.1, snowShade),
-    // Side safety banners (Parkschild colors)
-    box(-2.72, 1.25, 0.6, 0.14, 0.75, 4.4, green),
-    box(-2.78, 1.25, 0.6, 0.05, 0.35, 3.6, red),
-    box(2.72, 1.25, 0.6, 0.14, 0.75, 4.4, green),
-    box(2.78, 1.25, 0.6, 0.05, 0.35, 3.6, gold),
-    // Lip markers
-    box(-2.6, 2.35, 2.75, 0.12, 1.1, 0.12, red),
-    box(2.6, 2.35, 2.75, 0.12, 1.1, 0.12, red),
-  ];
-}
-
-/** 0.207: Funpark-Rail — Stahl-Grind-Rail auf Schneesockel mit Signal-Endkappen. */
-function fpRailParts(): Part[] {
-  const snow = 0xf0f5fa;
-  const steel = 0xd6dde4;
-  const red = 0xd9452c;
-  const gold = 0xf2b33d;
-  const dark = 0x2b333a;
-  return [
-    // Compact snow deck & entry ramp
-    box(0, 0.18, 0, 2.8, 0.36, 8.8, snow),
-    // Steel support legs
-    box(0, 0.75, -3.4, 0.22, 1.1, 0.22, dark),
-    box(0, 0.75, 0, 0.22, 1.1, 0.22, dark),
-    box(0, 0.75, 3.4, 0.22, 1.1, 0.22, dark),
-    // Main round/square grind rail bar
-    box(0, 1.32, 0, 0.22, 0.18, 8.2, steel),
-    box(0, 1.36, -3.95, 0.26, 0.22, 0.36, red),
-    box(0, 1.36, 3.95, 0.26, 0.22, 0.36, gold),
-  ];
-}
-
-/** 0.207: Funpark-Funbox — breite Snowpark-Box für 50-50 & Boardslide Grinds. */
-function fpBoxParts(): Part[] {
-  const snow = 0xf0f5fa;
-  const topPoly = 0x213f33;
-  const stripe = 0xf2b33d;
-  const red = 0xd9452c;
-  const steel = 0xcfd7df;
-  return [
-    box(0, 0.18, 0, 4.0, 0.36, 8.8, snow),
-    // Box body
-    box(0, 0.78, 0, 2.2, 1.0, 7.6, topPoly),
-    box(0, 0.78, 0, 2.28, 0.24, 7.2, stripe),
-    // Smooth steel/poly top slide plate with metal coping edges
-    box(0, 1.32, 0, 2.26, 0.12, 7.7, steel),
-    box(-1.12, 1.35, 0, 0.08, 0.14, 7.75, red),
-    box(1.12, 1.35, 0, 0.08, 0.14, 7.75, red),
-    // Entry & exit snow lips
-    { shape: "box", x: 0, y: 0.65, z: -4.2, sx: 2.3, sy: 0.24, sz: 1.4, color: snow, rx: -0.45 },
-    { shape: "box", x: 0, y: 0.65, z: 4.2, sx: 2.3, sy: 0.24, sz: 1.4, color: snow, rx: 0.45 },
-  ];
-}
-
-/** 0.207: Funpark-Halfpipe / Quarterpipe — geschwungene Schneewand mit roter Coping-Rail. */
-function fpPipeParts(): Part[] {
-  const snow = 0xf4f8fc;
-  const snowShade = 0xdbe6f1;
-  const red = 0xd9452c;
-  const green = 0x213f33;
-  const gold = 0xf2b33d;
-  return [
-    // Flat bottom deck
-    box(0, 0.18, 0, 8.4, 0.36, 8.4, snowShade),
-    // Left curved snow wall
-    box(-3.5, 1.55, 0, 1.6, 2.9, 8.2, snow),
-    { shape: "box", x: -2.55, y: 1.25, z: 0, sx: 1.4, sy: 2.4, sz: 8.1, color: snow, rz: -0.46 },
-    // Right curved snow wall
-    box(3.5, 1.55, 0, 1.6, 2.9, 8.2, snow),
-    { shape: "box", x: 2.55, y: 1.25, z: 0, sx: 1.4, sy: 2.4, sz: 8.1, color: snow, rz: 0.46 },
-    // Red coping rails on both top edges
-    box(-2.85, 3.02, 0, 0.16, 0.16, 8.2, red),
-    box(2.85, 3.02, 0, 0.16, 0.16, 8.2, red),
-    // Parkschild side trim
-    box(-4.32, 1.75, 0, 0.1, 0.8, 6.8, green),
-    box(-4.38, 1.75, 0, 0.04, 0.28, 5.8, gold),
-    box(4.32, 1.75, 0, 0.1, 0.8, 6.8, green),
-    box(4.38, 1.75, 0, 0.04, 0.28, 5.8, gold),
   ];
 }
 

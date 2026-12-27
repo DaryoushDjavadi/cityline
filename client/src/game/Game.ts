@@ -102,6 +102,8 @@ import {
   isSkiEntryService,
   formatSnowDepth,
   isSnowCannonActive,
+  cellsWith,
+  countActiveSnowCannons,
   localSnowDepthMeters,
   snowCannonBudgetForMode,
   snowCannonMode,
@@ -670,6 +672,12 @@ export class Game {
     onSnowCannonMode: (mode: SnowCannonMode) => {
       if (this.selected < 0) return;
       this.setBudget(snowCannonBudgetForMode(mode));
+    },
+    onAllSnowCannons: (mode: SnowCannonMode) => {
+      for (const index of cellsWith(this.city.services, ServiceKind.SnowCannon)) {
+        if (snowCannonMode(this.city, index) !== mode) this.applyLocal({ type: "budget", index, value: snowCannonBudgetForMode(mode) });
+      }
+      if (this.focus === "cell" && this.selected >= 0) this.showCell(cellCoords(this.city, this.selected));
     },
     onSelectHarborBoat: (boatId) => {
       const boat = this.seaBoat(boatId);
@@ -2266,6 +2274,7 @@ export class Game {
     if (this.surfRide.active) {
       this.surfRide.step(dt);
     }
+    this.view.jetskis.avoid = this.surfRide.active ? this.surfRide.state : this.wakeboardRide.active ? { x: this.wakeboardRide.state.riderX, z: this.wakeboardRide.state.riderZ } : null;
     if (this.snowboardRide.active) {
       withStillTerrain(this.city, () => this.snowboardRide.step(dt));
     } else if (this.excavatorRide.active) {
@@ -7126,7 +7135,7 @@ export class Game {
         ],
         families: [],
         hires: [],
-        skiResort: { cell: index, snowDepthCm: snowCm },
+        skiResort: { cell: index, snowDepthCm: snowCm, system: this.snowSystem() },
         note: service?.blurb ?? null,
         budget: null,
         gift: null,
@@ -7148,12 +7157,12 @@ export class Game {
         stats: [
           { icon: "bolt", label: "Strom", value: powered ? "Netz" : "Berg-Aggregat", tone: "good" },
           { icon: "drop", label: "Wasser", value: watered ? "Netz" : "Berg-Tank", tone: "good" },
-          { icon: "home", label: "Modus", value: snowCannonModeLabel(mode), tone: active ? "good" : undefined },
+          { icon: "home", label: "Modus", value: snowCannonModeLabel(mode).replace(" (bei Schneemangel)", ""), tone: active ? "good" : undefined },
           { icon: "work", label: "Schnee hier", value: formatSnowDepth(localSnowM), tone: localSnowM >= 0.35 ? "good" : "bad" },
         ],
         families: [],
         hires: [],
-        snowCannon: { cell: index, mode, active, snowDepthCm: snowCm },
+        snowCannon: { cell: index, mode, active, snowDepthCm: snowCm, system: this.snowSystem() },
         note: service?.blurb ?? null,
         budget: null,
         gift: null,
@@ -7864,6 +7873,12 @@ export class Game {
       budget: null,
       gift: null,
     });
+  }
+
+  private snowSystem(): { total: number; running: number; mode: SnowCannonMode | null } {
+    const cells = cellsWith(this.city.services, ServiceKind.SnowCannon);
+    const modes = new Set([...cells].map((cell) => snowCannonMode(this.city, cell)));
+    return { total: cells.length, running: countActiveSnowCannons(this.city), mode: modes.size === 1 ? [...modes][0]! : null };
   }
 
   private setBudget(value: number): void {

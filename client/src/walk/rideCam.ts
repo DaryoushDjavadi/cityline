@@ -1,10 +1,14 @@
 /** Player-adjustable chase camera for rides: distance (wheel, pinch, buttons, +/−) and viewing angle (drag). Remembered per ride. */
 import * as THREE from "three";
 
-const ZOOM_MIN = 0.55;
-const ZOOM_MAX = 2.6;
-const LIFT_MIN = -0.22;
-const LIFT_MAX = 0.95;
+export interface RideCamLimits {
+  zoomMin: number;
+  zoomMax: number;
+  liftMin: number;
+  liftMax: number;
+}
+
+const LIMITS: RideCamLimits = { zoomMin: 0.55, zoomMax: 2.6, liftMin: -0.22, liftMax: 0.95 };
 
 const clamp = (value: number, min: number, max: number): number => Math.max(min, Math.min(max, value));
 
@@ -18,15 +22,26 @@ export class RideCam {
   private pinch = 0;
   private attached = false;
 
-  constructor(private readonly storageKey: string) {
+  private readonly limits: RideCamLimits;
+
+  constructor(private readonly storageKey: string, limits: Partial<RideCamLimits> = {}) {
+    this.limits = { ...LIMITS, ...limits };
     try {
       const raw = JSON.parse(localStorage.getItem(storageKey) ?? "null") as { zoom?: number; yaw?: number; lift?: number } | null;
-      if (raw && Number.isFinite(raw.zoom)) this.zoom = clamp(raw.zoom!, ZOOM_MIN, ZOOM_MAX);
+      if (raw && Number.isFinite(raw.zoom)) this.zoom = this.fitZoom(raw.zoom!);
       if (raw && Number.isFinite(raw.yaw)) this.yaw = raw.yaw!;
-      if (raw && Number.isFinite(raw.lift)) this.lift = clamp(raw.lift!, LIFT_MIN, LIFT_MAX);
+      if (raw && Number.isFinite(raw.lift)) this.lift = this.fitLift(raw.lift!);
     } catch {
       // defaults
     }
+  }
+
+  private fitZoom(zoom: number): number {
+    return clamp(zoom, this.limits.zoomMin, this.limits.zoomMax);
+  }
+
+  private fitLift(lift: number): number {
+    return clamp(lift, this.limits.liftMin, this.limits.liftMax);
   }
 
   attach(): void {
@@ -53,7 +68,7 @@ export class RideCam {
 
   /** `factor` above 1 = further away. */
   zoomBy(factor: number): void {
-    this.zoom = clamp(this.zoom * factor, ZOOM_MIN, ZOOM_MAX);
+    this.zoom = this.fitZoom(this.zoom * factor);
     this.save();
   }
 
@@ -123,12 +138,12 @@ export class RideCam {
     last.y = e.clientY;
     if (this.pointers.size >= 2) {
       const now = this.spread();
-      if (this.pinch > 10 && now > 10) this.zoom = clamp((this.zoom * this.pinch) / now, ZOOM_MIN, ZOOM_MAX);
+      if (this.pinch > 10 && now > 10) this.zoom = this.fitZoom((this.zoom * this.pinch) / now);
       this.pinch = now;
       return;
     }
     this.yaw = Math.atan2(Math.sin(this.yaw - dx * 0.006), Math.cos(this.yaw - dx * 0.006));
-    this.lift = clamp(this.lift + dy * 0.004, LIFT_MIN, LIFT_MAX);
+    this.lift = this.fitLift(this.lift + dy * 0.004);
   };
 
   private readonly onUp = (e: PointerEvent): void => {

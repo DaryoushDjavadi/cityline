@@ -11,7 +11,7 @@ import { ensureProgress } from "./progress.ts";
 import { reliefPlan, townSpot, type ReliefPlan } from "./relief.ts";
 import { buildShowPark } from "./showPark.ts";
 import { refreshUtilities, stepSimulation } from "./sim.ts";
-import { isSkiLiftStationFree, validateSkiLiftSpan } from "./ski.ts";
+import { downhillRot, isFunparkService, isSkiLiftStationFree, validateSkiLiftSpan } from "./ski.ts";
 import { canPlaceStation, isRail } from "./monorail.ts";
 import { isBeach, isCoastalLand, oceanMask } from "./terrain.ts";
 import { HOUSE_UPGRADE_LIST } from "./construction.ts";
@@ -398,6 +398,10 @@ class Builder {
       const fun: ServiceId[] = [ServiceKind.FunparkKicker, ServiceKind.FunparkRail, ServiceKind.FunparkBox, ServiceKind.FunparkPipe];
       if (k < 2) fun.forEach((kind, n) => { if (!first(kind, near(at(0.72 - n * 0.16, -1.6), 1))) this.missing.push(`Funpark ${kind}`); });
     });
+    // Jumps and rails point down the hill
+    for (let i = 0; i < city.services.length; i += 1) {
+      if (isFunparkService(city.services[i]!)) this.run({ type: "rotate", index: i, rot: downhillRot(city, i) });
+    }
     this.quietCannons(cannons);
   }
 

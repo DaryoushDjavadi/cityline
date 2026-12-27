@@ -649,7 +649,26 @@ body[data-demand="closed"] #demand { display: none; }
   .bcb-choices b, .bcb-choices small { text-align: left; }
 }
 /* On the lift there is nothing to steer */
-body.lift-ride .snowboard-hud .sb-controls { display: none; }
+body.lift-ride .snowboard-hud .sb-controls, .snowboard-hud .sb-btn[hidden] { display: none; }
+body.lift-ride .snowboard-hud .sb-callout { position: absolute; left: 0; right: 0; top: calc(104px + env(safe-area-inset-top, 0px)); width: max-content; max-width: calc(100vw - 32px); margin: 0 auto; box-sizing: border-box; }
+.snowboard-hud .sb-lift { pointer-events: auto; position: absolute; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); width: min(620px, calc(100vw - 20px)); box-sizing: border-box; display: grid; gap: 8px; padding: 10px 12px; border-radius: 14px; background: var(--ls-karte); color: var(--ls-tinte); box-shadow: 0 4px 0 rgba(48, 35, 45, 0.45); }
+.snowboard-hud .sb-lift[hidden], .snowboard-hud .sb-again[hidden] { display: none; }
+.snowboard-hud .sb-lift-way { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 15px; font-weight: 700; white-space: nowrap; }
+.snowboard-hud .sb-lift-way i { flex: 1; height: 8px; border-radius: 4px; background: var(--ls-karte-2); overflow: hidden; }
+.snowboard-hud .sb-lift-way b { display: block; height: 100%; width: 0; border-radius: 4px; background: var(--ls-gelb); }
+.snowboard-hud .sb-lift-views { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+.snowboard-hud .sb-lift-views button { min-height: 44px; padding: 4px; border: 0; border-radius: 9px; background: var(--ls-karte-2); color: var(--ls-tinte); font: 700 15px/1.1 var(--cl-text); cursor: pointer; }
+.snowboard-hud .sb-lift-views button[aria-pressed="true"] { background: var(--ls-gelb); box-shadow: 0 3px 0 #c98f1f; }
+.snowboard-hud .sb-lift small { font-size: 14px; opacity: 0.8; text-align: center; }
+.snowboard-hud .sb-again { pointer-events: auto; position: absolute; left: 50%; bottom: calc(76px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); min-height: 46px; padding: 8px 18px; border: 0; border-radius: 11px; background: var(--ls-gelb); color: var(--ls-tinte); box-shadow: 0 3px 0 #c98f1f; font: 700 17px/1 var(--cl-text); white-space: nowrap; cursor: pointer; }
+.snowboard-hud .sb-again kbd { font: inherit; font-size: 14px; padding: 1px 6px; border-radius: 5px; background: rgba(48, 35, 45, 0.16); }
+.snowboard-hud .sb-trick-btn.held { transform: translateY(2px); box-shadow: 0 1px 0 #30232d; filter: brightness(1.12); }
+@media (max-width: 640px) {
+  .snowboard-hud .sb-lift-views { grid-template-columns: repeat(3, 1fr); }
+  .snowboard-hud .sb-again { bottom: calc(222px + env(safe-area-inset-bottom, 0px)); }
+}
+@media (max-height: 520px) { .snowboard-hud .sb-lift small { display: none; } }
+@media (pointer: coarse) { .snowboard-hud .sb-again kbd { display: none; } }
 body:has(#city-confirm:not([hidden])) .city-build-banner { display: none !important; }
 @media (max-width: 1100px), (max-height: 520px) {
   body[data-menu="open"] :is(.city-build-banner, #tf-brush-bar) { display: none !important; }
@@ -808,7 +827,7 @@ body:has(#life:not([hidden])) #zoom-rail,
 :is(:is(#ride-panel, #pitbike-panel), #zoo-panel, #guest-panel, #zoo-shop) .pk-x { min-height: 0; padding: 0; line-height: 1; }
 
 /* Beim Fahren, Fliegen und Tauchen stört nichts: keine Meldungen aus der Stadt, keine Bau- und Zoom-Leisten */
-body:is(.pitbike-mode, .wakeboard-mode, .surf-mode, .excavator-mode, .snowboard-active, [data-balloon="on"], [data-plane="on"], [data-dive="on"], [data-mine="on"], [data-ride="on"]) :is(#feed-ticker, #life-toast, #timebar, .pk-zoom, #zoom-rail),
+body:is(.pitbike-mode, .wakeboard-mode, .surf-mode, .excavator-mode, .snowboard-active, [data-balloon="on"], [data-plane="on"], [data-dive="on"], [data-mine="on"], [data-ride="on"]) :is(#feed-ticker, #life-toast, #timebar, .pk-zoom, #zoom-rail, .wildlife-alert-pill),
 body.pitbike-mode #park-view :is(.pk-build, .pk-hint) { display: none !important; }
 #rh-speed { color: var(--ls-gelb); }
 .balloon-vbtn.up { background: #c4581c; }
@@ -1277,4 +1296,44 @@ body[data-cheer] #life-toast { visibility: hidden; }
   .city-build-banner .cbb-label { overflow: hidden; text-overflow: ellipsis; }
   .city-undo-pill { right: max(10px, env(safe-area-inset-right)); }
   .city-undo-pill span { display: none; }
+}
+
+/* Schneeanlage: diese Kanone und alle zusammen */
+.insp-snow-row { display: grid; grid-template-columns: minmax(96px, auto) 1fr; align-items: center; gap: 10px; margin-top: 8px; font-size: 15px; font-weight: 700; }
+.insp-snow-row .insp-ski-modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 0; }
+.insp-snow-row .insp-ski-mode-btn { min-height: 44px; padding: 4px 6px; border: 0; border-radius: 9px; background: var(--ls-karte-2); color: var(--ls-tinte); font: 700 15px/1 var(--cl-text); box-shadow: none; }
+.insp-snow-row .insp-ski-mode-btn.active { background: var(--ls-gelb); box-shadow: 0 3px 0 var(--ls-gelb-tief); }
+.insp-snow-note { display: block; margin-top: 10px; font-size: 14px; opacity: 0.85; }
+
+/* Surfen: Zeiger, woher die Welle kommt, wann sie da ist und was jetzt zu tun ist */
+.surf-guide { position: fixed; left: calc(env(safe-area-inset-left, 0px) + 196px); bottom: calc(env(safe-area-inset-bottom, 0px) + 74px); display: flex; align-items: center; gap: 14px; padding: 9px 20px 9px 10px; border-radius: 16px; background: var(--ls-karte); color: var(--ls-tinte); box-shadow: 0 4px 0 var(--ls-kante); pointer-events: none; }
+.surf-guide[hidden] { display: none; }
+.surf-guide-dial { position: relative; flex: none; display: grid; place-items: center; width: 62px; height: 62px; border-radius: 50%; background: conic-gradient(var(--ls-gelb) calc(var(--soon, 0) * 360deg), var(--ls-reiter) 0); }
+.surf-guide-dial::before { content: ""; position: absolute; inset: 7px; border-radius: 50%; background: var(--ls-pflaume); }
+.surf-guide-dial b { position: relative; font: 400 24px/1 var(--cl-sign); color: #fff; }
+/* Der Pfeil sitzt dort am Rand, wo die Welle herkommt, und zeigt auf den Surfer */
+.surf-guide-from { position: absolute; inset: -13px; transform: rotate(var(--from, 0rad)); }
+.surf-guide-from::before { content: ""; position: absolute; left: 50%; top: 0; width: 26px; height: 19px; margin-left: -13px; background: var(--ls-rot); clip-path: polygon(0 0, 100% 0, 50% 100%); }
+.surf-guide-text { display: grid; gap: 3px; min-width: 176px; }
+.surf-guide-text strong { font: 400 19px/1.1 var(--cl-sign); letter-spacing: 0; }
+.surf-guide-text small { font: 600 15px/1.2 var(--cl-text); color: var(--ls-tinte-2); }
+.surf-guide:is([data-phase="paddle"], [data-phase="dive"], [data-phase="up"]) { background: var(--ls-rot); color: #fff; box-shadow: 0 4px 0 var(--ls-rot-tief); }
+.surf-guide:is([data-phase="paddle"], [data-phase="dive"], [data-phase="up"]) small { color: #fff; }
+.surf-guide:is([data-phase="paddle"], [data-phase="dive"], [data-phase="up"]) .surf-guide-from::before { background: var(--ls-gelb); }
+.surf-hud .wb-stick-base { width: 150px; height: 150px; }
+.surf-hud .wb-stat { white-space: nowrap; }
+.surf-hud .wb-stick-lbl { font: 700 14px/1 var(--cl-text); letter-spacing: 0; text-transform: none; color: #fff; }
+.surf-hud .wb-lbl-u { top: 9px; }
+.surf-hud .wb-lbl-d { bottom: 9px; }
+.surf-hud .wb-lbl-l { left: 7px; }
+.surf-hud .wb-lbl-r { right: 7px; }
+/* Dorthin drücken */
+.surf-stick-mark { position: absolute; inset: -15px; pointer-events: none; }
+.surf-stick-mark[hidden] { display: none; }
+.surf-stick-mark::before { content: ""; position: absolute; left: 50%; top: 0; width: 30px; height: 20px; margin-left: -15px; background: var(--ls-gelb); clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+@media (max-width: 760px) and (orientation: portrait) {
+  .surf-guide { left: 12px; right: 12px; bottom: auto; top: calc(env(safe-area-inset-top, 0px) + 126px); padding: 8px 16px 8px 11px; }
+  .surf-hud .wb-callout { top: calc(env(safe-area-inset-top, 0px) + 222px) !important; }
+  /* Am Handy zoomt man mit zwei Fingern */
+  .surf-hud .wb-zoom { display: none; }
 }

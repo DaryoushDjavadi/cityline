@@ -6,6 +6,7 @@ import { RangeArea } from "./rangeArea.ts";
 import { TerrainBrushPreview, TerrainChunkManager, type CachedBaseGrid } from "./terrainChunks.ts";
 import { SkiResortLayer } from "./skiResortLayer.ts";
 import { SurfWavesLayer } from "./surfWaves.ts";
+import { JetskiLayer, type JetskiSpot } from "./jetskiLayer.ts";
 import type { TerrainBrushMode } from "../../../shared/src/index.ts";
 import * as THREE from "three";
 import { personPoseKey as personKey } from "./personKey.ts";
@@ -516,6 +517,8 @@ export class CityRenderer {
   readonly skiResort = new SkiResortLayer();
   /** 0.210: Coastal breaking & peeling surf waves visible in City, Walk & Surf modes. */
   readonly surfWaves = new SurfWavesLayer();
+  readonly jetskis = new JetskiLayer();
+  private readonly boatSpots: JetskiSpot[] = [];
   private readonly rainRipples: THREE.InstancedMesh;
   private readonly ripplePool: Array<{ x: number; y: number; z: number; age: number; maxAge: number; maxScale: number }> = [];
   private readonly nightOutlineColor = new THREE.Color(0x0d152c);
@@ -609,7 +612,7 @@ export class CityRenderer {
   private readonly ground: THREE.Mesh;
   private readonly terrainChunks: TerrainChunkManager;
   /** City state the ski resort and the surf breaks were last built from. */
-  private scanned: { city: CityState | null; revision: number; tick: number; terrain: number } = { city: null, revision: -1, tick: -1, terrain: -1 };
+  private scanned: { city: CityState | null; revision: number; people: number; tick: number; terrain: number } = { city: null, revision: -1, people: -1, tick: -1, terrain: -1 };
   private readonly brushPreview = new TerrainBrushPreview();
   private readonly plot: THREE.LineSegments;
   private groundStamp = "";
@@ -875,7 +878,7 @@ export class CityRenderer {
       new THREE.LineBasicMaterial({ color: 0x6a7a48, transparent: true, opacity: 0.08 }),
     );
     this.plot.frustumCulled = false;
-    this.scene.add(this.ground, this.terrainChunks.group, this.brushPreview.group, this.skiResort.group, this.surfWaves.group, this.plot, this.backyardLife.group, this.constructionVans.group, this.wildlife.group, this.farmWorkers.group, this.incidents.group);
+    this.scene.add(this.ground, this.terrainChunks.group, this.brushPreview.group, this.skiResort.group, this.surfWaves.group, this.jetskis.group, this.plot, this.backyardLife.group, this.constructionVans.group, this.wildlife.group, this.farmWorkers.group, this.incidents.group);
 
     const lit = new THREE.MeshStandardMaterial({ roughness: 0.82, metalness: 0.04 });
     lit.shadowSide = THREE.FrontSide;
@@ -3064,12 +3067,13 @@ gl_Position = projectionMatrix * mvPosition;`,
       this.paintWheels();
     }
     // Both look through the whole island: only when the city moved on, never per frame
-    if (this.shown && (this.shown !== this.scanned.city || this.shown.revision !== this.scanned.revision || this.shown.tick !== this.scanned.tick || (this.shown.terrainDeltas?.rev ?? 0) !== this.scanned.terrain)) {
-      this.scanned = { city: this.shown, revision: this.shown.revision, tick: this.shown.tick, terrain: this.shown.terrainDeltas?.rev ?? 0 };
+    if (this.shown && (this.shown !== this.scanned.city || this.population !== this.scanned.people || this.shown.revision !== this.scanned.revision || this.shown.tick !== this.scanned.tick || (this.shown.terrainDeltas?.rev ?? 0) !== this.scanned.terrain)) {
+      this.scanned = { city: this.shown, people: this.population, revision: this.shown.revision, tick: this.shown.tick, terrain: this.shown.terrainDeltas?.rev ?? 0 };
       this.skiResort.sync(this.shown);
       this.surfWaves.sync(this.shown);
+      this.jetskis.sync(this.shown, this.surfWaves, this.population);
     }
-    this.skiResort.update(dt, this.shown);
+    this.skiResort.update(dt, this.shown, 1 - nightAmt * 0.65);
     this.surfWaves.update(dt, {
       deep: this.seaMaterial.uniforms.uDeep.value,
       mid: this.seaMaterial.uniforms.uMid.value,
@@ -3080,6 +3084,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       time: this.seaTime,
       camera: this.viewCamera ?? undefined,
     });
+    this.jetskis.update(dt, this.surfWaves, this.boatSpots, nightAmt, this.viewCamera ?? undefined);
     this.updateRain(dt, target, climate);
     if (this.shown) this.terrainChunks.paintSnow(this.shown);
     const jam = 0.45 + (1 - this.streetActivity) * 0.7;
@@ -5820,9 +5825,15 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.harborWakeTimer += dt;
     const spawnWake = !low && this.harborWakeTimer >= 0.22;
     if (spawnWake) this.harborWakeTimer = 0;
+    let spots = 0;
+    this.boatSpots.length = this.boats.length;
 
     for (const boat of this.boats) {
       const pose = boatAt(boat, this.flightTime, this.boatPose);
+      const spot = (this.boatSpots[spots] ??= { x: 0, z: 0 });
+      spot.x = pose.x;
+      spot.z = pose.z;
+      spots += 1;
       const swell = this.flightTime + boat.wobble * 1.3;
       const lively = 0.45 + Math.min(1, Math.abs(pose.speed) / 4) * 0.55;
       const y = BOAT_SEA_Y + (Math.sin(swell * 1.75) * 0.09 + Math.sin(swell * 0.95) * 0.03) * lively;
