@@ -7,6 +7,26 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.219.0",
+    at: "27. Dez 2026, 07:20 Uhr",
+    title: "Modellwelt",
+    items: [
+      "Alles sieht jetzt aus wie eine liebevoll gebaute Modellwelt: Häuser, Läden, Straßen, Bäume, Licht, Meer und Küsten.",
+      "Neue Figuren: Spieler, Besucher und Kinder sind geformt statt klobig, mit Gesichtern, Frisuren und Kleidung im Detail. Auf dem Pitbike gibt es Helm und Weste, auf der Piste eine Skibrille.",
+      "Neue Autos, Busse, Laster, Boote, Pitbikes und Bagger.",
+      "Neue Leisten: oben Münze, Einwohner und Uhr, unten Bausatz-Karten mit Bildern. Auch alle Fenster und Anzeigen beim Fahren, Fliegen, Tauchen und im Bergwerk sind neu.",
+      "Fünf fertige Städte zum Losspielen, eine für jede Landschaft, mit allen Gebäuden.",
+      "Achterbahnen: runde Schienen, saubere Loopings und ein neues Baumenü, das Richtung, Steigung und Tempo zeigt.",
+      "Erlebnispark im neuen Look, mit neuem Eingangstor und Bildkarten im Baumenü.",
+      "Skigebiet: Die Gipfelstation steht immer am höchsten Punkt, drei Lift-Modelle zur Auswahl. Hütte und Schneekanone sitzen richtig und haben eine Vorschau. Straßen schneien nicht mehr zu.",
+      "Leute verhalten sich lebendiger: Sie weichen aus, bleiben stehen, reagieren auf dich und schauen zu, wenn etwas passiert. Autos bleiben in der Spur und halten für dich an.",
+      "Rauferei im Park: echte Gegner mit bandagierten Fäusten, die ausholen, blocken und bei einem K.o. Sterne sehen.",
+      "Berge mit klareren Felsen, runde Küsten mit hellen Ufern, Schiffsverkehr am Hafen und Laternen am Abend.",
+      "Bauen reagiert doppelt so schnell, Laden braucht rund 6 MB weniger, und Stadt und Park laufen flüssiger.",
+      "Beim Drehen der Kamera verdecken Wolken nicht mehr die Stadt.",
+    ],
+  },
+  {
     version: "0.218.0",
     at: "27. Dez 2026, 02:58 Uhr",
     title: "Neue Inseln mit echten Bergen",
