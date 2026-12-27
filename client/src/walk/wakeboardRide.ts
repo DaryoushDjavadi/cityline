@@ -11,6 +11,7 @@ import * as THREE from "three";
 import { disposeObject3D } from "../render/dispose3d.ts";
 import type { CityState } from "../../../shared/src/index.ts";
 import { buildAvatarRig } from "../render/avatarBuilder.ts";
+import { buildBinding, buildLifeVest } from "../render/riderGear.ts";
 import { RiderAnimator } from "../render/riderRig.ts";
 import type { WakeBoatPose, WakePosePayload, WakeRiderPose, WakeRole } from "../../../shared/src/index.ts";
 import { PlayerBoatController, RemoteBoatController, WakeRiderBrain, wrapAngle } from "./wakeboardDrive.ts";
@@ -111,8 +112,6 @@ export function buildWakeboardRiderRig(riderConfig?: AvatarConfig): WakeboardRid
   root.add(boardPivot);
 
   const boardGoldMat = new THREE.MeshStandardMaterial({ color: 0xf2b33d, roughness: 0.32, metalness: 0.25 });
-  const bootMat = new THREE.MeshStandardMaterial({ color: 0x1d2623, roughness: 0.65, metalness: 0.08 });
-  const vestMat = new THREE.MeshStandardMaterial({ color: 0xe2452b, roughness: 0.56, metalness: 0.04 });
   const vestTrimMat = new THREE.MeshStandardMaterial({ color: 0x10201b, roughness: 0.7, metalness: 0.08 });
   const handleMat = new THREE.MeshStandardMaterial({ color: 0xf2b33d, roughness: 0.35, metalness: 0.35 });
 
@@ -131,9 +130,9 @@ export function buildWakeboardRiderRig(riderConfig?: AvatarConfig): WakeboardRid
   }
 
   for (const dir of [-1, 1] as const) {
-    const boot = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.18, 0.16), bootMat);
-    boot.position.set(0, 0.14, dir * 0.26);
-    boot.rotation.y = dir * 0.22;
+    const boot = buildBinding(0xf2b33d, true);
+    boot.position.set(0, 0.05, dir * 0.26);
+    boot.rotation.y = Math.PI - dir * 0.22;
     boardPivot.add(boot);
   }
 
@@ -151,19 +150,7 @@ export function buildWakeboardRiderRig(riderConfig?: AvatarConfig): WakeboardRid
   boardPivot.add(avatar);
 
   // Sporty high-visibility life vest (Schwimmweste) layered cleanly around torso
-  const vest = new THREE.Group();
-  const vestFront = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.38, 0.14), vestMat);
-  vestFront.position.set(0, 0.9, 0.11);
-  const vestBack = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.38, 0.12), vestMat);
-  vestBack.position.set(0, 0.9, -0.1);
-  vest.add(vestFront, vestBack);
-  for (const side of [-1, 1] as const) {
-    const strap = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.14, 0.28), vestMat);
-    strap.position.set(side * 0.13, 1.1, 0);
-    const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.41, 0.045, 0.28), vestTrimMat);
-    buckle.position.set(0, 0.8 + side * 0.08, 0);
-    vest.add(strap, buckle);
-  }
+  const vest = buildLifeVest(0xe2452b, 0xf7ecd2);
   ((avatar.userData.body as THREE.Group | undefined) ?? avatar).add(vest);
 
   // Tow handle bar held forward in front of the wakeboarder

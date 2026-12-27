@@ -12,8 +12,8 @@ import {
   type Animal,
 } from "../../../shared/src/index.ts";
 import { ANIMAL_ANIM_POSES, animalGeometry, animalPatternGeometry, animalPoseGeometry, buildJeepGeometry, coatTint, patternColor, type AnimalAnimPose } from "./zooModels.ts";
-import { buildPersonModels, compose } from "./models.ts";
-import { rangerFigureParts, type RangerPose } from "./staffFigure.ts";
+import { buildPersonModels } from "./models.ts";
+import { rangerGeometry, type RangerPose } from "./staffFigure.ts";
 import { externalPeopleReady, externalPersonGeometry, externalPersonPoseKeys, personVariantIndex, walkCycleDistance } from "./externalModels.ts";
 import { wanderPose, type Pose } from "./zooMotion.ts";
 import { setWindTime } from "./zooDecor.ts";
@@ -138,7 +138,7 @@ export class ZooLayer {
     }
     // 0.165: Dedicated unmistakable Park Ranger (wide-brimmed safari hat, khaki/olive uniform, backpack, feed bucket & clipboard).
     for (const pose of ["idle", "walkL", "walkR", "stepL", "stepR", "tend", "tend2"] as RangerPose[]) {
-      entries.push([`ranger:${pose}`, compose(rangerFigureParts(pose))]);
+      entries.push([`ranger:${pose}`, rangerGeometry(pose)]);
     }
     for (const species of SPECIES) {
       for (const pose of ANIMAL_ANIM_POSES) {

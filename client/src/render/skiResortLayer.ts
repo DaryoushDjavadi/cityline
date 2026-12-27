@@ -2,6 +2,7 @@
 
 import { buildBoardModel } from "./boardModel.ts";
 import * as THREE from "three";
+import { buildBinding, buildGoggles } from "./riderGear.ts";
 import { disposeObject3D } from "./dispose3d.ts";
 import {
   ServiceKind,
@@ -62,48 +63,27 @@ function wrapAngle(a: number): number {
 /** Snowboard along +Z with both bindings. */
 export function buildSnowboard(accentColor: number): THREE.Group {
   const boardGroup = new THREE.Group();
-  const bindMat = new THREE.MeshStandardMaterial({ color: 0x1b2024, roughness: 0.6 });
   // Twin-tip along +Z with side cut and turned-up nose and tail (rider stands sideways)
   const deck = buildBoardModel({
     length: 2.16, width: 0.5, thickness: 0.035, rocker: 0.17, flat: 1, sidecut: 0.13, print: "peaks",
     colors: { base: "#f4e7c9", a: "#" + accentColor.toString(16).padStart(6, "0"), b: "#f2b33d", ink: "#1b2024" },
   });
   deck.position.y = 0.036;
-  const bindF = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.08, 0.18), bindMat);
-  bindF.position.set(0, 0.09, 0.32);
-  const bindR = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.08, 0.18), bindMat);
-  bindR.position.set(0, 0.09, -0.32);
-
-  boardGroup.add(deck, bindF, bindR);
+  boardGroup.add(deck);
+  for (const dir of [-1, 1]) {
+    const binding = buildBinding(0x3a343d, false);
+    binding.position.set(0, 0.056, dir * 0.32);
+    binding.rotation.y = -dir * 0.2;
+    boardGroup.add(binding);
+  }
   return boardGroup;
 }
 
 /** Attach 3D ski goggles & optional winter helmet band directly onto a buildAvatarRig character. */
 export function addWinterGearToRig(rig: THREE.Group, accentColor = 0xd9452c, withBoard = false): THREE.Group {
-  const goggleFrameMat = new THREE.MeshStandardMaterial({ color: 0x1e2428, roughness: 0.45, metalness: 0.2 });
-  const goggleLensMat = new THREE.MeshStandardMaterial({
-    color: accentColor === 0xd9452c ? 0xff9f2e : 0x52c7f2,
-    roughness: 0.14,
-    metalness: 0.55,
-    emissive: accentColor === 0xd9452c ? 0x5a2a04 : 0x0b3a4f,
-    emissiveIntensity: 0.28,
-  });
-  const strapMat = new THREE.MeshStandardMaterial({ color: accentColor, roughness: 0.65 });
-
-  // Curved goggles that sit on the face and turn with the head
-  const goggles = new THREE.Group();
-  const lensSide = goggleLensMat;
-  lensSide.side = THREE.DoubleSide;
-  goggleFrameMat.side = THREE.DoubleSide;
-  const frame = new THREE.Mesh(new THREE.CylinderGeometry(0.219, 0.214, 0.124, 20, 1, true, -1.06, 2.12), goggleFrameMat);
-  const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.228, 0.224, 0.092, 20, 1, true, -0.94, 1.88), lensSide);
-  const strap = new THREE.Mesh(new THREE.TorusGeometry(0.21, 0.02, 8, 28), strapMat);
-  strap.rotation.x = Math.PI * 0.5;
-  strap.scale.z = 1.7;
-  goggles.add(frame, lens, strap);
+  const goggles = buildGoggles(accentColor === 0xd9452c ? 0xf2952b : 0x4fb8dc, accentColor);
   const head = rig.userData.head as THREE.Group | undefined;
   if (head) {
-    goggles.position.set(0, 0.026, 0);
     head.add(goggles);
   } else {
     goggles.position.set(0, 1.396, 0);
@@ -239,7 +219,7 @@ const riderShapes: THREE.BufferGeometry[] = [];
 function liftRider(look: number): THREE.BufferGeometry {
   riderShapes[look] ??= (() => {
     const accent = look % 2 === 0 ? 0xd9482c : 0x2f9c9c;
-    const rider = buildAvatarRig(makeWinterAvatarConfig(look * 5 + 1), { articulated: true });
+    const rider = buildAvatarRig(makeWinterAvatarConfig(look * 5 + 1), { articulated: true, detail: 0.35 });
     poseSitting(rider, LIFT_SEAT);
     addWinterGearToRig(rider, accent, false);
     rider.scale.setScalar(0.86);
@@ -405,7 +385,7 @@ export class SkiResortLayer {
       const sz = spot.z + Math.cos(yaw) * 3.1 - Math.sin(yaw) * 1.4;
       const sy = sampleLiveTerrainHeight(city, sx, sz);
 
-      const rig = buildAvatarRig(makeWinterAvatarConfig(entry.cell * 7 + idx + 3));
+      const rig = buildAvatarRig(makeWinterAvatarConfig(entry.cell * 7 + idx + 3), { detail: 0.5 });
       addWinterGearToRig(rig, entry.kind === ServiceKind.SkiLodge ? 0xd9452c : 0x2e86c1, false);
       rig.scale.setScalar(1.35);
       rig.position.set(sx, sy + 0.25, sz);
@@ -570,7 +550,7 @@ export class SkiResortLayer {
   setRemoteSnowboarder(pose: SnowboardPosePayload): void {
     let vis = this.remotes.get(pose.playerId);
     if (!vis) {
-      const rig = buildAvatarRig(makeWinterAvatarConfig(pose.lookSeed || 11), { articulated: true });
+      const rig = buildAvatarRig(makeWinterAvatarConfig(pose.lookSeed || 11), { articulated: true, detail: 0.6 });
       const wrapped = addWinterGearToRig(rig, 0x2e86c1, true);
       wrapped.scale.setScalar(SNOW_RIDER_SCALE);
       this.remoteGroup.add(wrapped);

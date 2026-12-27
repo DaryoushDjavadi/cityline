@@ -2,7 +2,7 @@ import { uploadUsed } from "./instanceUpload.ts";
 import * as THREE from "three";
 import { climateAt, type CityState } from "../../../shared/src/index.ts";
 import { compose, cylPart as cyl } from "./models.ts";
-import { staffFigureParts } from "./staffFigure.ts";
+import { plainFigureGeometry } from "./staffFigure.ts";
 import {
   externalPeopleReady,
   externalRoleGeometry,
@@ -41,7 +41,7 @@ function mix(n: number): number {
 }
 
 function buildFallbackFarmerGeometry(): THREE.BufferGeometry {
-  return compose(staffFigureParts({ trousers: 0x2f5a8c, shirt: 0xd8c8a0, hat: null }));
+  return plainFigureGeometry(0xd8c8a0, 0x2f5a8c, { top: "overalls" });
 }
 
 function buildStrawHatGeometry(): THREE.BufferGeometry {

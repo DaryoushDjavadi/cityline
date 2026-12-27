@@ -543,7 +543,7 @@ export function buildWakeboardBoatRig(driverConfig?: AvatarConfig): WakeboardBoa
     accessory: "sunglasses",
     shirtStyle: "polo",
   };
-  const driver = buildAvatarRig(cfg, { articulated: true });
+  const driver = buildAvatarRig(cfg, { articulated: true, detail: 0.6 });
   driver.scale.setScalar(0.84);
   driver.position.set(0.46, 0.37, 0.2);
   poseSitting(driver, { foot: [0.13, 0.16, 0.36], hand: [0.17, 0.92, 0.56], bend: 0.1 });

@@ -2,7 +2,7 @@ import { uploadUsed } from "./instanceUpload.ts";
 import * as THREE from "three";
 import { climateAt, houseReport, residentRoutine, type CityState, type ResidentActivityKind } from "../../../shared/src/index.ts";
 import { box, compose, cylPart as cyl, ballPart as ball } from "./models.ts";
-import { staffFigureParts } from "./staffFigure.ts";
+import { plainFigureGeometry } from "./staffFigure.ts";
 import {
   externalPeopleReady,
   externalPersonGeometry,
@@ -96,21 +96,11 @@ function mix(n: number): number {
 }
 
 function buildFallbackResidentGeometry(): THREE.BufferGeometry {
-  return compose(staffFigureParts({ trousers: 0x3a485a, shirt: 0xd8c8a8, hat: null }));
+  return plainFigureGeometry(0xd8c8a8, 0x3a485a);
 }
 
 function buildFallbackBuilderGeometry(): THREE.BufferGeometry {
-  return compose(
-    staffFigureParts({
-      trousers: 0x2b3e54,
-      shirt: 0xf06b22,
-      hat: null,
-      extra: [
-        box(0, 1.00, 0, 0.30, 0.04, 0.19, 0xf4f0d8),
-        box(0, 1.12, 0, 0.30, 0.04, 0.19, 0xf4f0d8),
-      ],
-    }),
-  );
+  return plainFigureGeometry(0xf06b22, 0x2b3e54, { top: "hivis" });
 }
 
 /** 0.199: Crisp safety hard hat (tinted per worker via instanceColor: yellow, foreman white, orange). */

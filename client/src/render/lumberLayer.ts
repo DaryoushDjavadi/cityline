@@ -1,7 +1,6 @@
 import { uploadUsed } from "./instanceUpload.ts";
 import * as THREE from "three";
-import { compose } from "./models.ts";
-import { staffFigureParts } from "./staffFigure.ts";
+import { plainFigureGeometry } from "./staffFigure.ts";
 import { externalPeopleReady, externalRoleGeometry, type RoleLookKey } from "./externalModels.ts";
 import {
   LUMBER_SAWMILL,
@@ -188,7 +187,7 @@ export class LumberLayer {
       return m;
     };
 
-    const fallbackGeo = compose(staffFigureParts({ trousers: 0x35404d, shirt: 0xc83e2b, hat: { kind: "cap", color: 0x2a332e } }));
+    const fallbackGeo = plainFigureGeometry(0xc83e2b, 0x35404d, { top: "plaid", accent: 0x3a1a16, hat: "cap", hatColor: 0x2a332e });
     this.fallbackFigure = make(fallbackGeo, vcolMat, MAX_WORKERS);
     this.axe = make(createAxeGeometry(), vcolMat, MAX_WORKERS);
     this.carryLog = make(new THREE.CylinderGeometry(0.13, 0.14, 1.35, 6), mat, MAX_WORKERS);

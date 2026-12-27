@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { buildHardHat } from "./riderGear.ts";
 import { buildAvatarRig } from "./avatarBuilder.ts";
 import { defaultAvatarForSeed, type AvatarConfig } from "../ui/avatarConfig.ts";
 
@@ -26,37 +27,6 @@ export interface ExcavatorRig {
   setFirstPerson: (is1P: boolean) => void;
   getBucketTipWorld: (out: THREE.Vector3) => THREE.Vector3;
   getCabEyeWorld: (out: THREE.Vector3) => THREE.Vector3;
-}
-
-/** Attach an industrial hard hat + hi-vis safety vest overlay to the elaborated AvatarRig. */
-function dressOperator(avatar: THREE.Group): void {
-  const hatMat = new THREE.MeshStandardMaterial({ color: 0xf2b705, roughness: 0.3, metalness: 0.12 });
-  const brimMat = new THREE.MeshStandardMaterial({ color: 0xd99b04, roughness: 0.34, metalness: 0.1 });
-  const vestMat = new THREE.MeshStandardMaterial({ color: 0xf0651a, roughness: 0.65, metalness: 0.05 });
-  const stripeMat = new THREE.MeshStandardMaterial({ color: 0xeaf0c8, roughness: 0.35, metalness: 0.25 });
-
-  // Hard hat sitting cleanly atop the character's head (~1.42m)
-  const hat = new THREE.Group();
-  hat.position.set(0, 1.44, 0.01);
-  const dome = new THREE.Mesh(new THREE.SphereGeometry(0.185, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.56), hatMat);
-  hat.add(dome);
-  const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.22, 0.026, 16), brimMat);
-  brim.position.set(0, 0.01, 0.025);
-  hat.add(brim);
-  const ridge = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.04, 0.28), hatMat);
-  ridge.position.set(0, 0.165, 0);
-  hat.add(ridge);
-  avatar.add(hat);
-
-  // Hi-vis work vest around torso
-  const vest = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.44, 0.24), vestMat);
-  vest.position.set(0, 0.92, 0);
-  avatar.add(vest);
-  for (const sy of [0.80, 0.98]) {
-    const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.39, 0.04, 0.25), stripeMat);
-    stripe.position.set(0, sy, 0);
-    avatar.add(stripe);
-  }
 }
 
 /**
@@ -234,8 +204,8 @@ export function buildExcavatorRig(operatorConfig?: AvatarConfig): ExcavatorRig {
 
   // Real polished resident character model (AvatarRig) seated in the cab!
   const operatorGroup = new THREE.Group();
-  const avatar = buildAvatarRig(operatorConfig ?? defaultAvatarForSeed("excavator-205"));
-  dressOperator(avatar);
+  const avatar = buildAvatarRig({ ...(operatorConfig ?? defaultAvatarForSeed("excavator-205")), shirtStyle: "hivis", accessory: "none", hairStyle: "buzz" }, { detail: 0.6 });
+  (avatar.userData.head as THREE.Object3D | undefined)?.add(buildHardHat(0xf2b705));
   avatar.scale.setScalar(0.82);
   // Seated position inside cab
   avatar.position.set(0, 0.12, -0.14);

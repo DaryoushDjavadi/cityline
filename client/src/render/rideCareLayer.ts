@@ -4,7 +4,7 @@
  * red warning sign over broken rides, a sign over habitats with a running Schaufütterung and the
  * mechanics walking to a ride, working on it and walking home (zoo.jobs). Nothing feeds back.
  */
-import { animateStaffRig, buildArticulatedStaffRig, type ArticulatedStaffRig } from "./staffFigure.ts";
+import { animateStaffRig, buildArticulatedStaffRig, STAFF_LOOKS, type ArticulatedStaffRig } from "./staffFigure.ts";
 import * as THREE from "three";
 import {
   FLAT_INFO,
@@ -288,27 +288,13 @@ export class RideCareLayer {
   }
 
   private mechanicFigure(): Mechanic {
-    const rig = buildArticulatedStaffRig({
-      trousers: 0x1e4d8c,
-      shirt: 0xf07822,
-      hat: { kind: "helmet", color: 0xffcc22 },
-      belt: 0x4b321e,
-      extra: [
-        box(0, 0.96, 0.012, 0.295, 0.30, 0.18, 0x1e4d8c),
-        box(-0.095, 1.14, 0.095, 0.04, 0.20, 0.018, 0x1e4d8c),
-        box(0.095, 1.14, 0.095, 0.04, 0.20, 0.018, 0x1e4d8c),
-        box(0, 1.15, 0.098, 0.30, 0.04, 0.016, 0xfff2c2),
-        box(-0.125, 0.80, 0.08, 0.08, 0.095, 0.055, 0x6e4828),
-        box(0.125, 0.80, 0.08, 0.08, 0.095, 0.055, 0x6e4828),
-      ],
-    }, this.material, {
+    const rig = buildArticulatedStaffRig(STAFF_LOOKS.mechanic, this.material, {
       castShadow: !this.low,
       leftHandParts: [
-        box(-0.06, -0.62, 0.04, 0.24, 0.16, 0.13, 0xdc362e),
-        box(-0.06, -0.54, 0.04, 0.25, 0.025, 0.14, 0xa8251e),
-        box(-0.06, -0.49, 0.04, 0.03, 0.065, 0.03, 0x2c2420),
-        box(-0.06, -0.455, 0.04, 0.12, 0.025, 0.03, 0x2c2420),
-        box(-0.06, -0.62, 0.11, 0.055, 0.035, 0.012, 0xf2c848),
+        box(0, -0.13, 0.01, 0.13, 0.15, 0.25, 0xdc362e),
+        box(0, -0.05, 0.01, 0.14, 0.022, 0.26, 0xa8251e),
+        box(0, -0.018, 0.01, 0.028, 0.028, 0.13, 0x2c2420),
+        box(0.068, -0.12, 0.01, 0.012, 0.035, 0.055, 0xf2c848),
       ],
     });
     const group = rig.root;
@@ -319,8 +305,9 @@ export class RideCareLayer {
       cyl(0, 0, 0.23, 0.075, 0.045, 0xc2ccd6, { rx: Math.PI / 2 }),
       box(0, 0, 0.29, 0.048, 0.05, 0.065, 0x2c2420),
     ]), this.material));
-    tool.position.set(0.03, -0.42, 0.14);
-    rig.rightArm.add(tool);
+    tool.position.set(0, 0, 0.12);
+    tool.scale.setScalar(0.8);
+    rig.hand.add(tool);
     group.visible = false;
     this.root.add(group);
     const sign = makeSign("Mechaniker");

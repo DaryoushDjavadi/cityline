@@ -1,7 +1,6 @@
 import * as THREE from "three";
 import { PARK_SIZE, PARK_TILE, walkable, type Walker } from "../../../shared/src/index.ts";
-import { ballPart as ball, box, compose, cylPart as cyl } from "./models.ts";
-import { animateStaffRig, buildArticulatedPoliceRig, type ArticulatedStaffRig } from "./staffFigure.ts";
+import { animateStaffRig, buildArticulatedPoliceRig, buildArticulatedStaffRig, type ArticulatedStaffRig } from "./staffFigure.ts";
 
 const HALF = (PARK_SIZE * PARK_TILE) / 2;
 const WALK_Y = 0.08;
@@ -90,46 +89,14 @@ function makeBrawlBadgeTexture(): THREE.CanvasTexture {
 }
 
 function buildFighterRig(walkerId: number, shirtColor: number, mat: THREE.Material, angleOffset: number, phase: number): FighterRig {
-  const skin = 0xe9cfa6;
-  const trousers = 0x2d3a4c;
-  const root = new THREE.Group();
-  const body = new THREE.Group();
-
-  // Legs + torso + expressive head
-  const torso = new THREE.Mesh(compose([
-    box(-0.11, 0.05, 0.03, 0.15, 0.1, 0.26, 0x2c2420),
-    box(0.11, 0.05, 0.03, 0.15, 0.1, 0.26, 0x2c2420),
-    cyl(-0.11, 0.34, 0, 0.088, 0.52, trousers),
-    cyl(0.11, 0.34, 0, 0.088, 0.52, trousers),
-    box(0, 0.62, 0, 0.38, 0.15, 0.22, trousers),
-    box(0, 0.94, 0, 0.42, 0.4, 0.24, shirtColor),
-    ball(0, 1.32, 0, 0.175, skin),
-    ball(0, 1.4, -0.02, 0.17, 0x4a3426, 0.11),
-    // Furrowed angry brows & eyes
-    box(-0.06, 1.37, 0.165, 0.06, 0.018, 0.02, 0x221a16, { rz: -0.28 }),
-    box(0.06, 1.37, 0.165, 0.06, 0.018, 0.02, 0x221a16, { rz: 0.28 }),
-    ball(-0.055, 1.33, 0.165, 0.02, 0x221a16),
-    ball(0.055, 1.33, 0.165, 0.02, 0x221a16),
-  ]), mat);
-  body.add(torso);
-
-  // Independent left & right arm pivots for real swinging punches
-  const makeArm = (side: -1 | 1): THREE.Group => {
-    const pivot = new THREE.Group();
-    pivot.position.set(side * 0.26, 1.1, 0.02);
-    const armMesh = new THREE.Mesh(compose([
-      cyl(0, -0.18, 0, 0.062, 0.36, shirtColor),
-      ball(0, -0.38, 0.02, 0.072, skin),
-    ]), mat);
-    pivot.add(armMesh);
-    body.add(pivot);
-    return pivot;
-  };
-  const leftArm = makeArm(-1);
-  const rightArm = makeArm(1);
-
-  root.add(body);
-  root.scale.setScalar(1.06);
+  const rig = buildArticulatedStaffRig({ top: walkerId % 2 ? "tee" : "hoodie", shirt: shirtColor, accent: 0xf4f0e4, trousers: 0x2d3a4c, mood: "angry" }, mat);
+  // Fäuste oben, ein Bein vor
+  rig.leftElbow.rotation.x = rig.rightElbow.rotation.x = -1.05;
+  rig.leftLeg.rotation.x = -0.28;
+  rig.rightLeg.rotation.x = 0.22;
+  rig.leftKnee.rotation.x = rig.rightKnee.rotation.x = 0.22;
+  const { root, body, leftArm, rightArm } = rig;
+  root.scale.setScalar(1.1);
   return { walkerId, root, body, leftArm, rightArm, angleOffset, phase };
 }
 

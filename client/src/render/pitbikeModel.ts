@@ -4,6 +4,7 @@
  * Never uses placeholder stick-figures: always reuses buildAvatarRig from avatarBuilder.ts!
  */
 import * as THREE from "three";
+import { buildMxHelmet } from "./riderGear.ts";
 import { buildAvatarRig } from "../render/avatarBuilder.ts";
 import { poseSitting } from "./riderRig.ts";
 import { defaultAvatarForSeed, type AvatarConfig } from "../ui/avatarConfig.ts";
@@ -62,46 +63,7 @@ function makeWheel(radius: number, width: number): THREE.Group {
 
 /** Add a stylized MX helmet + peak visor + goggles on top of the elaborated AvatarRig's head. */
 function attachMxHelmet(rider: THREE.Group, accentColor: number): void {
-  const helmet = new THREE.Group();
-  // Centered on the head joint, so the helmet turns with the head
-  helmet.position.set(0, 0.03, 0.0);
-  helmet.scale.setScalar(1.27);
-
-  const shellMat = new THREE.MeshStandardMaterial({ color: accentColor, roughness: 0.28, metalness: 0.16 });
-  const stripeMat = new THREE.MeshStandardMaterial({ color: 0xf4f0e4, roughness: 0.32, metalness: 0.1 });
-  const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e2228, roughness: 0.72, metalness: 0.12 });
-  const lensMat = new THREE.MeshStandardMaterial({ color: 0x22a8e6, roughness: 0.12, metalness: 0.65, emissive: 0x0a2e44, emissiveIntensity: 0.35 });
-
-  // Main helmet dome
-  const dome = new THREE.Mesh(new THREE.SphereGeometry(0.195, 14, 12), shellMat);
-  dome.scale.set(0.95, 1.0, 1.08);
-  helmet.add(dome);
-
-  // Center racing stripe
-  const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.22, 0.34), stripeMat);
-  stripe.position.set(0, 0.07, -0.01);
-  helmet.add(stripe);
-
-  // Chin guard (forward is +Z on AvatarRig)
-  const chin = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.11, 0.18), shellMat);
-  chin.position.set(0, -0.07, 0.14);
-  chin.rotation.x = 0.2;
-  helmet.add(chin);
-
-  // MX peak visor
-  const visor = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.024, 0.20), stripeMat);
-  visor.position.set(0, 0.13, 0.17);
-  visor.rotation.x = -0.14;
-  helmet.add(visor);
-
-  // Goggles frame & iridescent lens
-  const gFrame = new THREE.Mesh(new THREE.BoxGeometry(0.23, 0.085, 0.07), darkMat);
-  gFrame.position.set(0, 0.02, 0.175);
-  helmet.add(gFrame);
-
-  const gLens = new THREE.Mesh(new THREE.BoxGeometry(0.195, 0.058, 0.03), lensMat);
-  gLens.position.set(0, 0.02, 0.205);
-  helmet.add(gLens);
+  const helmet = buildMxHelmet(accentColor);
 
   ((rider.userData.head as THREE.Group | undefined) ?? rider).add(helmet);
 }
@@ -248,7 +210,7 @@ export function buildPitbikeGroup(
   if (options?.withRider !== false) {
     const cfg = options?.riderConfig ?? defaultAvatarForSeed("mx-" + String(options?.riderSeed ?? 85));
     // Race suit: nobody rides motocross in a dress or shorts
-    rider = buildAvatarRig({ ...cfg, shirtStyle: "striped", bottomStyle: "cargo", shoeStyle: "boots" }, { articulated: true });
+    rider = buildAvatarRig({ ...cfg, shirtStyle: "striped", bottomStyle: "cargo", shoeStyle: "boots", accessory: "none", hairStyle: cfg.hairStyle === "long" || cfg.hairStyle === "braid" ? cfg.hairStyle : "buzz" }, { articulated: true });
     // Compact MX stance: seat under the hips, boots on the pegs, hands on the grips
     rider.scale.setScalar(0.74);
     rider.position.set(0, 0.37, -0.04);

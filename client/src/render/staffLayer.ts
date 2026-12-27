@@ -7,7 +7,7 @@ import { uploadUsed } from "./instanceUpload.ts";
 import * as THREE from "three";
 import { PARK_SIZE, PARK_TILE, TILE, isTraining, listStaff, litterTargets, staffLabel, walkable, type ZooState } from "../../../shared/src/index.ts";
 import { ballPart as ball, box, compose, cylPart as cyl, type Part } from "./models.ts";
-import { animateStaffRig, buildArticulatedRangerRig, buildArticulatedStaffRig, staffFigureParts, type ArticulatedStaffRig } from "./staffFigure.ts";
+import { animateStaffRig, buildArticulatedRangerRig, buildArticulatedStaffRig, leanPole, STAFF_HANDS, STAFF_LOOKS, type ArticulatedStaffRig } from "./staffFigure.ts";
 import { clampSignRect, ownerOnScreen, signWouldMislead, type SignInset } from "./staffSignClip.ts";
 
 const HALF = (PARK_SIZE * PARK_TILE) / 2;
@@ -285,38 +285,18 @@ export class StaffLayer {
 
   private addJanitor(): void {
     const lane = this.janitors.length;
-    // Distinctive handyman: green overalls, bright yellow high-vis vest with pale stripes, red cap, broom in the hand.
-    const rig = buildArticulatedStaffRig({
-      trousers: 0xdce6e4,
-      shirt: 0xf4f7f5,
-      hat: { kind: "cap", color: 0x169a94 },
-      belt: 0x186e6b,
-      extra: [
-        box(0, 1.05, 0.005, 0.305, 0.40, 0.185, 0x18a39b),
-        box(0, 0.94, 0.10, 0.305, 0.04, 0.015, 0xffffff),
-        box(0, 1.10, 0.10, 0.305, 0.04, 0.015, 0xffffff),
-        box(0, 0.94, -0.10, 0.305, 0.04, 0.015, 0xffffff),
-        box(0, 1.10, -0.10, 0.305, 0.04, 0.015, 0xffffff),
-        box(-0.088, 1.12, 0.098, 0.04, 0.22, 0.015, 0xcbdad8),
-        box(0.088, 1.12, 0.098, 0.04, 0.22, 0.015, 0xcbdad8),
-        box(0, 1.505, 0.08, 0.11, 0.025, 0.045, 0xffffff),
-      ],
-    }, this.material, {
+    // Hausmeister: türkise Warnweste, passende Kappe, Eimer in der linken, Besen in der rechten Hand.
+    const rig = buildArticulatedStaffRig(STAFF_LOOKS.janitor, this.material, {
       castShadow: !this.low,
-      leftHandParts: [
-        cyl(-0.03, -0.54, 0.04, 0.085, 0.17, 0x24b4ac),
-        cyl(-0.03, -0.455, 0.04, 0.095, 0.022, 0xe8f2f0),
-        box(-0.03, -0.60, 0.15, 0.11, 0.03, 0.11, 0xf2c23a),
-      ],
+      leftHandParts: STAFF_HANDS.yellowBucket,
     });
     const group = rig.root;
     const broom = new THREE.Group();
     broom.add(new THREE.Mesh(compose([
-      cyl(0, 0.72, 0, 0.022, 1.44, 0x9b6838),
-      box(0, 0.06, 0, 0.36, 0.14, 0.11, 0xe8be54),
-      box(0, 0.13, 0, 0.38, 0.04, 0.08, 0x18a39b),
+      cyl(0, 0.68, 0, 0.018, 1.2, 0x9b6838),
+      box(0, 0.05, 0, 0.32, 0.12, 0.09, 0xe8be54),
+      box(0, 0.125, 0, 0.3, 0.04, 0.07, 0x18a39b),
     ]), this.material));
-    broom.position.set(0.24, 0.28, 0.10);
     group.add(broom);
     this.root.add(group);
     const start = this.entrance >= 0 ? tileCenter(this.entrance) : { x: 0, z: 0 };
@@ -435,46 +415,15 @@ export class StaffLayer {
           { coat: 0x2c6a4a, vest: 0xf0c858, trousers: 0x282622, tie: 0xc83a4a },
         ];
         const pal = coatPalette[entry.tile % coatPalette.length]!;
-        const artistMesh = new THREE.Mesh(compose(staffFigureParts({
-          trousers: pal.trousers,
-          shirt: pal.coat,
-          hair: 0x3b281c,
-          hat: { kind: "tophat", color: 0x222026, band: pal.vest },
-          skipArms: true,
-          extra: [
-            // Schlanke Brokat-Weste + weißes Hemd-Dreieck + Fliege + Frackschöße
-            box(0, 1.06, 0.02, 0.24, 0.36, 0.155, pal.vest),
-            box(0, 1.19, 0.09, 0.095, 0.11, 0.02, 0xf8f3e8),
-            box(-0.038, 1.22, 0.105, 0.048, 0.03, 0.018, pal.tie, { rz: 0.18 }),
-            box(0.038, 1.22, 0.105, 0.048, 0.03, 0.018, pal.tie, { rz: -0.18 }),
-            box(0, 1.22, 0.108, 0.024, 0.024, 0.02, pal.tie),
-            ball(0, 1.11, 0.10, 0.013, 0xfff0b0),
-            ball(0, 1.02, 0.10, 0.013, 0xfff0b0),
-            box(-0.08, 0.72, -0.09, 0.12, 0.32, 0.04, pal.coat, { rx: 0.12 }),
-            box(0.08, 0.72, -0.09, 0.12, 0.32, 0.04, pal.coat, { rx: 0.12 }),
-            box(-0.03, 1.385, 0.115, 0.044, 0.013, 0.014, 0x3b281c, { rz: 0.14 }),
-            box(0.03, 1.385, 0.115, 0.044, 0.013, 0.014, 0x3b281c, { rz: -0.14 }),
-          ],
-        })), this.material);
-        artistMesh.castShadow = !this.low;
-        body.add(artistMesh);
-
-        // Artikulierte Jonglier-Arme (Oberarm + angewinkelter Unterarm + weißer Handschuh)
-        const makeArm = (side: -1 | 1): THREE.Group => {
-          const g = new THREE.Group();
-          g.position.set(side * 0.175, 1.21, 0.015);
-          g.add(new THREE.Mesh(compose([
-            cyl(0, -0.12, 0.015, 0.042, 0.24, pal.coat, { rx: -0.25 }),
-            cyl(0, -0.21, 0.13, 0.038, 0.21, pal.coat, { rx: 1.15 }),
-            cyl(0, -0.195, 0.22, 0.042, 0.03, 0xf8f3e8, { rx: 1.15 }),
-            ball(0, -0.19, 0.26, 0.046, 0xfbf7ee),
-          ]), this.material));
-          body.add(g);
-          return g;
-        };
-        arm = makeArm(1);
-        leftArm = makeArm(-1);
-        body.scale.setScalar(1.0);
+        const rig = buildArticulatedStaffRig(
+          { top: "tailcoat", shirt: pal.coat, accent: pal.vest, trousers: pal.trousers, shoes: 0x1c1a1f, skin: 0xe9cfa6, hair: 0x3b281c, style: "beard", hat: "tophat", hatColor: 0x222026 },
+          this.material,
+          { castShadow: !this.low },
+        );
+        rig.leftElbow.rotation.x = rig.rightElbow.rotation.x = -1.15;
+        body.add(rig.root);
+        arm = rig.rightArm;
+        leftArm = rig.leftArm;
 
         // Roter Bühnen-Teppich + umgedrehter Zylinder mit Goldmünzen auf dem Boden
         const prop = new THREE.Mesh(compose([
@@ -839,12 +788,10 @@ export class StaffLayer {
     j.group.rotation.set(0, sweeping ? j.heading + Math.sin(t * 6.5 + phase) * 0.24 : j.heading + idleLook, 0);
     if (sweeping) {
       const swing = Math.sin(t * (8.4 + (j.lane % 3) * 0.7) + phase);
-      j.broom.position.set(0.42, 0.55, 0.18 + swing * 0.18);
-      j.broom.rotation.set(-1.05 + swing * 0.44, 0.15, -0.25 + swing * 0.38);
+      leanPole(j.rig, j.broom, 0.12 + swing * 0.24, WALK_Y + 0.01, 0.62 + swing * 0.06);
     } else {
       const carrySwing = moving ? Math.sin(t * cadence + phase) * 0.14 : Math.sin(t * 1.4 + phase) * 0.03;
-      j.broom.position.set(0.4, 0.62, 0.12);
-      j.broom.rotation.set(-0.45 + carrySwing, 0.1, -0.35);
+      leanPole(j.rig, j.broom, 0.27, 0.14, -0.34 + carrySwing);
     }
   }
 

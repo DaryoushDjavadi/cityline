@@ -29,7 +29,7 @@ export class BoatCrew {
   constructor(seed = 21) {
     for (let i = 0; i < 2; i += 1) {
       const cfg = { ...defaultAvatarForSeed(`crew-${seed + i * 5}`), shirtStyle: "tee" as const, bottomStyle: "shorts" as const };
-      const avatar = buildAvatarRig(cfg, { articulated: true });
+      const avatar = buildAvatarRig(cfg, { articulated: true, detail: 0.6 });
       avatar.scale.setScalar(0.84);
       // On the sunpad, legs over the stern, looking back
       avatar.position.set(i === 0 ? -0.5 : 0.5, SEAT_Y, -2.0);
