@@ -25,6 +25,9 @@ import {
   type PriceTier,
   type SnowCannonMode,
   ROOM_MAX_PLAYERS,
+  SHOW_TOWNS,
+  biomePreset,
+  type ShowTown,
 } from "../../../shared/src/index.ts";
 import { playSfx } from "../audio/sfx.ts";
 import { mountIslandMaker } from "./islandMaker.ts";
@@ -328,6 +331,8 @@ export interface HudControls {
   onLeave: () => void;
   onNewSolo: () => void;
   onNewCoop: () => void;
+  /** Opens an own copy of one of the finished example cities. */
+  onShowTown: (id: string) => void;
   onContinue: () => void;
   onOpenSolo: (code: string) => void;
   onOpenCoop: (code: string) => void;
@@ -976,6 +981,7 @@ export function createHud(events: HudControls): Hud {
     document.querySelector("#lobby-join")?.classList.toggle("loading", busy && key === "join");
   };
   requiredButton("#solo-new").addEventListener("click", () => events.onNewCoop());
+  document.querySelector<HTMLElement>("#town-grid")?.replaceChildren(...SHOW_TOWNS.map((town) => townCard(town, () => events.onShowTown(town.id))));
   document.querySelector("#lobby-join")?.addEventListener("submit", (event) => {
     event.preventDefault();
     if (joinCode) events.onJoinCode(joinCode.value);
@@ -2630,6 +2636,28 @@ function cityNewCard(onCreate: () => void): HTMLElement {
   card.setAttribute("aria-label", "Neue Stadt");
   card.innerHTML = "<b>+</b><span>Neue Stadt</span>";
   card.addEventListener("click", onCreate);
+  return card;
+}
+
+function townCard(town: ShowTown, onOpen: () => void): HTMLElement {
+  const card = document.createElement("button");
+  card.type = "button";
+  card.className = "town-card";
+  card.dataset.town = town.id;
+  const image = document.createElement("img");
+  image.src = `/staedte/${town.id}.webp`;
+  image.alt = "";
+  image.loading = "lazy";
+  image.width = 480;
+  image.height = 270;
+  const name = document.createElement("strong");
+  name.textContent = town.name;
+  const biome = document.createElement("em");
+  biome.textContent = biomePreset(town.biome).label;
+  const blurb = document.createElement("span");
+  blurb.textContent = town.blurb;
+  card.append(image, biome, name, blurb);
+  card.addEventListener("click", onOpen);
   return card;
 }
 

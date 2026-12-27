@@ -431,8 +431,16 @@ export interface ParkSummary {
   rides: RideSpot[];
 }
 
+const summaryMemo = new WeakMap<ParkState, { places: string; entries: ({ queue: number[]; access: number[] } | null)[]; summary: ParkSummary }>();
+
 export function summarize(park: ParkState, habitats: ParkHabitatRef[], rides: RideRef[] = []): ParkSummary {
   const grid = occupancy(park, habitats, rides);
+  // Ways, stands and entrances only change when somebody builds; prices and ratings of rides are taken fresh.
+  const places = `${park.entrance}|${habitats.map((habitat) => habitat.cell).join()}|${rides.map((ride) => `${ride.station.join()};${ride.queue?.join() ?? ""}`).join("/")}`;
+  const known = summaryMemo.get(park);
+  if (known && known.places === places && known.summary.grid.every((code, i) => code === grid[i])) {
+    return { ...known.summary, rides: known.entries.flatMap((entry, k) => (entry ? [{ ...rides[k]!, queue: entry.queue, access: entry.access }] : [])) };
+  }
   const dist = reach(park, grid);
   const spots = Object.fromEntries(PARK_OBJECTS.map((kind) => [kind, [] as ParkSpot[]])) as Record<ParkObject, ParkSpot[]>;
   const counts = Object.fromEntries(PARK_OBJECTS.map((kind) => [kind, 0])) as Record<ParkObject, number>;
@@ -459,14 +467,19 @@ export function summarize(park: ParkState, habitats: ParkHabitatRef[], rides: Ri
   }
   const decor = counts.tree + counts.flowers;
   const rideSpots: RideSpot[] = [];
+  const entries: ({ queue: number[]; access: number[] } | null)[] = [];
   for (const ride of rides) {
     const queue = ride.queue ?? [];
     // With a queue line, people come in from the path next to its tail.
     const entry = queue.length > 0 && dist[queue[0]] >= 0 ? accessTiles([queue[queue.length - 1]], dist).filter((tile) => !queue.includes(tile)) : [];
     const access = entry.length > 0 ? entry : accessTiles(ride.station, dist);
-    if (access.length > 0) rideSpots.push({ ...ride, queue: entry.length > 0 ? queue : [], access });
+    const way = access.length > 0 ? { queue: entry.length > 0 ? queue : [], access } : null;
+    entries.push(way);
+    if (way) rideSpots.push({ ...ride, ...way });
   }
-  return { grid, dist, paths, habitats: list, spots, counts, decor, rides: rideSpots };
+  const summary: ParkSummary = { grid, dist, paths, habitats: list, spots, counts, decor, rides: rideSpots };
+  summaryMemo.set(park, { places, entries, summary });
+  return summary;
 }
 
 /** Shortest walk between two walkable tiles (inclusive), or null. */

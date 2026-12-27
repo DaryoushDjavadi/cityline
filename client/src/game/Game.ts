@@ -134,6 +134,8 @@ import {
   rememberCityPush,
   wasCoopJoined,
   listAllCityIds,
+  createShowTown,
+  showTown,
   ensureMoneytownSlot,
   listCitySlots,
   validateSkiLiftSpan,
@@ -573,6 +575,7 @@ export class Game {
     onLeave: () => this.leave(),
     onNewSolo: () => { void this.startNewCoop(); },
     onNewCoop: () => { void this.startNewCoop(); },
+    onShowTown: (id) => { void this.startShowTown(id); },
     onContinue: () => {
       const id = this.activeCityId ?? this.currentProfileCities()[0]?.id;
       if (id) void this.openCoopCity(id);
@@ -5849,13 +5852,35 @@ export class Game {
     if (!this.beginLobbyLoad("new")) return;
     const fresh = createCity(undefined, undefined, this.hud.mapGenOptions());
     if (this.hud.relaxedMode()) fresh.relaxed = true;
+    await this.launchCity(fresh, typed || id, id, "Neue Insel");
+  }
+
+  /** Example city: the player gets an own copy and keeps building it; a second tap opens that copy again. */
+  private async startShowTown(townId: string): Promise<void> {
+    const town = showTown(townId);
+    if (!town) return;
+    const key = `cityline.schau.${this.profileId ?? "gast"}.${town.id}`;
+    const own = localStorage.getItem(key);
+    if (own && loadCitySlot(own, localStorage)) {
+      await this.openCoopCity(own);
+      return;
+    }
+    const id = allocateCityCode(town.name, this.knownCodes());
+    if (!id || !this.beginLobbyLoad("new")) return;
+    // Building takes a moment and blocks: let the loading sign appear first.
+    await new Promise((resolve) => window.setTimeout(resolve, 120));
+    await this.launchCity(createShowTown(town.id), town.name, id, town.name);
+    if (loadCitySlot(id, localStorage)) localStorage.setItem(key, id);
+  }
+
+  private async launchCity(fresh: CityState, name: string, id: string, fact: string): Promise<void> {
     this.adoptCity(packCells(fresh), buildMeta(fresh));
     // 0.141.1: a new city exists locally right away — draw its island now, not after the server join.
     {
       const { width, height } = this.city;
       setVoyageIsland((x, y) => !isWater(this.city, y * width + x), width, height);
       this.cacheIslandOutline(id);
-      setVoyageFacts([{ label: "", value: "Neue Insel" }]);
+      setVoyageFacts([{ label: "", value: fact }]);
     }
     this.city.gen = fresh.gen ? { ...fresh.gen } : undefined;
     if (fresh.gen && hasRelief(fresh.gen)) {
@@ -5868,7 +5893,7 @@ export class Game {
     this.cityReady = true;
     this.hud.setRoomName(id);
     saveLastRoomName(id);
-    if (!this.persistActiveCity(typed || id)) {
+    if (!this.persistActiveCity(name)) {
       this.activeCityId = null;
       this.endLobbyLoad("Stadt konnte nicht gespeichert werden.");
       return;

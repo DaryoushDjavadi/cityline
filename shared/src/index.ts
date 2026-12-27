@@ -54,3 +54,4 @@ export * from "./terraforming.ts";
 export * from "./ski.ts";
 export * from "./moneytown.ts";
 export * from "./showPark.ts";
+export * from "./showTowns.ts";
