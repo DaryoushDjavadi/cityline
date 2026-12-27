@@ -3058,7 +3058,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     // Smooth continuous cloud drift across the diorama sky (wraps seamlessly around the island).
     this.atmosphere.clouds.position.set(0, 0, 0);
     this.atmosphere.clouds.scale.setScalar(1);
-    if (this.atmosphere.clouds.visible) layoutClouds(this.atmosphere.clouds, target, this.seaTime, this.walking);
+    if (this.atmosphere.clouds.visible) layoutClouds(this.atmosphere.clouds, target, this.seaTime, this.walking, this.camPos);
     if (this.shown && bgStep) {
       this.paintCranes();
       this.paintWheels();

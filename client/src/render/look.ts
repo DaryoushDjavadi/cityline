@@ -851,7 +851,12 @@ function buildDioramaCloudGeometry(): THREE.BufferGeometry {
   return geo;
 }
 
-export function layoutClouds(clouds: THREE.InstancedMesh, target: THREE.Vector3, timeSec = 0, walking = false): void {
+export function layoutClouds(clouds: THREE.InstancedMesh, target: THREE.Vector3, timeSec = 0, walking = false, camera?: THREE.Vector3): void {
+  // Hohe Kamera: Wolken zwischen ihr und der Stadt schrumpfen weg, sonst verdecken sie beim Drehen das Bild.
+  const camX = camera ? camera.x - target.x : 0;
+  const camZ = camera ? camera.z - target.z : 0;
+  const away = Math.hypot(camX, camZ) || 1;
+  const high = camera && !walking ? THREE.MathUtils.smoothstep(camera.y, 45, 80) : 0;
   const az = DEFAULT_AZIMUTH;
   const fwdX = -Math.sin(az);
   const fwdZ = -Math.cos(az);
@@ -871,7 +876,8 @@ export function layoutClouds(clouds: THREE.InstancedMesh, target: THREE.Vector3,
       target.z + fwdZ * push + leftZ * rawSide,
     );
     cloudDummy.rotation.set(0, az + (i % 5) * 0.42, 0.03 * ((i % 3) - 1));
-    const s = (0.78 + (i % 4) * 0.22) * (walking ? 1.85 : 1);
+    const toward = ((cloudDummy.position.x - target.x) * camX + (cloudDummy.position.z - target.z) * camZ) / away;
+    const s = (0.78 + (i % 4) * 0.22) * (walking ? 1.85 : 1) * (1 - high * THREE.MathUtils.smoothstep(toward, -70, 10));
     cloudDummy.scale.set(s * 1.35, s * 0.85, s * 1.05);
     cloudDummy.updateMatrix();
     clouds.setMatrixAt(i, cloudDummy.matrix);
