@@ -884,14 +884,16 @@ export function closeHint(coaster: Pick<Coaster, "station" | "dir" | "pieces">):
   const ex = start.x - DX[coaster.dir];
   const ey = start.y - DY[coaster.dir];
   const c = layout.cursor;
-  const parts: string[] = [];
   const dx = ex - c.x;
   const dy = ey - c.y;
-  if (dy) parts.push(`${Math.abs(dy)} ${dy < 0 ? "nach Norden" : "nach Süden"}`);
-  if (dx) parts.push(`${Math.abs(dx)} ${dx < 0 ? "nach Westen" : "nach Osten"}`);
-  const where = parts.length ? `Noch ${parts.join(", ")} bis vor die Station` : "Direkt vor der Station";
-  const height = c.h > 0 ? `, ${c.h} ${c.h === 1 ? "Stufe" : "Stufen"} runter` : "";
-  return `${where}${height}, dann nach ${DIR_NAMES[coaster.dir]} einfahren.`;
+  // Seen from the train: forward and to the right of the open end.
+  const ahead = dx * DX[c.dir] + dy * DY[c.dir];
+  const right = -dx * DY[c.dir] + dy * DX[c.dir];
+  const parts: string[] = [];
+  if (ahead) parts.push(`${Math.abs(ahead)} ${ahead > 0 ? "geradeaus" : "zurück"}`);
+  if (right) parts.push(`${Math.abs(right)} nach ${right > 0 ? "rechts" : "links"}`);
+  if (c.h > 0) parts.push(`${c.h} ${c.h === 1 ? "Stufe" : "Stufen"} runter`);
+  return parts.length ? `Zur Station: ${parts.join(", ")}.` : "Direkt vor der Station: jetzt in ihre Richtung einfahren.";
 }
 
 // ---------------------------------------------------------------- 3D track

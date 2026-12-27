@@ -1299,19 +1299,18 @@ export class ParkView {
     const panel = zooPanel && !zooPanel.hidden ? zooPanel.getBoundingClientRect() : this.ridePanel.open ? this.ridePanel.el.getBoundingClientRect() : staffOpen && !compact ? this.staffPanel.el.getBoundingClientRect() : null;
     let side = (this.statsOpen || this.boardOpen || this.goalsOpen || staffOpen) && !compact ? (this.goalsOpen ? this.goals : this.boardOpen ? this.board : staffOpen ? this.staffPanel.el : this.stats).getBoundingClientRect().width + 12 : 0;
     let bottom = bar.height > 0 ? Math.max(0, window.innerHeight - bar.top) : 0;
-    if (panel && !compact) side = Math.max(side, window.innerWidth - panel.left);
-    // Mobile: the panel is a bottom sheet over the build bar.
-    if (panel && compact) bottom = Math.max(0, window.innerHeight - panel.top);
+    // The track editor is a tray at the bottom on every screen; on phones all panels are bottom sheets.
+    const sheet = compact || (this.ridePanel.open && this.ridePanel.editing);
+    if (panel && !sheet) side = Math.max(side, window.innerWidth - panel.left);
+    if (panel && sheet) bottom = Math.max(0, window.innerHeight - panel.top);
     if (staffOpen && compact) bottom = Math.max(bottom, window.innerHeight - this.staffPanel.el.getBoundingClientRect().top);
     this.scene.setInset(side, bottom, top.bottom);
     this.placeStaffPanel();
     this.placeSidePanel(this.board, this.boardOpen);
-    if (!compact) {
-      this.placeSidePanel(this.ridePanel.el, this.ridePanel.open);
-      this.placeSidePanel(this.pitbikePanel.el, this.pitbikePanel.open);
-    }
-    else {
-      for (const panelEl of [this.ridePanel.el, this.pitbikePanel.el]) {
+    if (!compact) this.placeSidePanel(this.pitbikePanel.el, this.pitbikePanel.open);
+    if (!sheet) this.placeSidePanel(this.ridePanel.el, this.ridePanel.open);
+    {
+      for (const panelEl of [...(sheet ? [this.ridePanel.el] : []), ...(compact ? [this.pitbikePanel.el] : [])]) {
         panelEl.style.top = "";
         panelEl.style.height = "";
         panelEl.style.maxHeight = "";
@@ -2354,7 +2353,16 @@ export class ParkView {
     const scene = this.scene;
     if (!scene || !this.ridePanel.editing || !coaster) return;
     const base = trackPath(coaster);
-    if (base.closed) return;
+    if (base.closed) {
+      // Finished circuit: step back so the whole track is in view.
+      const xs = base.points.map((p) => p.x);
+      const zs = base.points.map((p) => p.z);
+      const [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
+      const span = Math.max(x1 - x0, z1 - z0);
+      const narrow = window.innerWidth < window.innerHeight;
+      scene.flyTo((x0 + x1) / 2, (z0 + z1) / 2, Math.max(16, span * (narrow ? 2 : 1.35) + 6), 0.7, 0.6, 0, 0.75);
+      return;
+    }
     const end = base.points[base.points.length - 1];
     if (!end) return;
     let x = end.x;
@@ -4028,7 +4036,7 @@ export class ParkView {
       else if (bad) text = `✗ ${PIECE_WHY[why] ?? "Passt hier nicht."}`;
       else if (why === "funds") text = "Zu wenig Geld für dieses Teil.";
       else if (why === "steel") text = "Zu wenig Stahl — Bergwerk bauen und Erz einschmelzen.";
-      else text = coarse ? "Teil wählen (Links, Gerade, Rechts, Hoch, Runter), grün = passt, dann „Schiene bauen“. Ist Hoch oder Runter aktiv, setzen Links und Rechts eine Kurve mit derselben Neigung (auch als Kettenlift). „Mehr“ zeigt alle Teile." : "Teil wählen, dann „Schiene bauen“ (Geist grün = passt) · Pfeile: Links, Rechts, Gerade · Bild auf/ab oder Umschalt+Pfeil: Hoch/Runter · Nach Hoch/Runter setzen Links/Rechts eine Steigungs- oder Abfahrtskurve · Enter, Klick auf den Geist oder „Schiene bauen“ setzt es · Rück nimmt zurück.";
+      else text = coarse ? "Richtung und Neigung wählen, dann bauen. Grün = passt." : "Pfeile wählen die Richtung, Bild auf/ab die Neigung, Enter baut, Rück nimmt zurück.";
     }
     this.hint.classList.toggle("bad", bad);
     if (editing) {
