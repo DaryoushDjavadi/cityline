@@ -1192,6 +1192,7 @@ export function createHud(events: HudControls): Hud {
     toastNext.textContent = view.next;
     toastNext.hidden = !view.next;
     toast.hidden = false;
+    document.body.dataset.cheer = "on";
     toast.classList.remove("pop");
     void toast.offsetWidth;
     toast.classList.add("pop");
@@ -1199,6 +1200,7 @@ export function createHud(events: HudControls): Hud {
     window.clearTimeout(toastTimer);
     toastTimer = window.setTimeout(() => {
       toast.hidden = true;
+      delete document.body.dataset.cheer;
       toast.classList.remove("pop");
     }, 4600);
   }

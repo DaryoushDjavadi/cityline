@@ -8,6 +8,7 @@
  */
 import { uploadUsed } from "./instanceUpload.ts";
 import * as THREE from "three";
+import { movePoints, normalsOf, turnNormals } from "./fastGeometry.ts";
 import { HABITAT_TILES, ITEM_GRID, PARK_TILE, itemSize, type Habitat, type HabitatItem, type HabitatType } from "../../../shared/src/index.ts";
 import { buildInteriorDecor, groundTexture, swayMaterial, tuftGeometry, waterSurfaceMaterial, type DecorType, type InteriorDecor } from "./zooDecor.ts";
 import { itemGeometry } from "./zooModels.ts";
@@ -52,32 +53,25 @@ interface Baked {
 }
 
 const tmpM = new THREE.Matrix4();
-const tmpN = new THREE.Matrix3();
-const tmpV = new THREE.Vector3();
 const tmpC = new THREE.Color();
 const white = new THREE.Color(1, 1, 1);
 
 /** Append a geometry (any index/normals/colors) transformed by `matrix`, tinted by `tint`. */
 function bake(out: Baked, source: THREE.BufferGeometry, matrix: THREE.Matrix4, tint: THREE.Color, flat: boolean): void {
-  let geometry = source.index ? source.toNonIndexed() : source;
-  if (flat) {
-    if (geometry === source) geometry = source.clone();
-    geometry.deleteAttribute("normal");
-    geometry.computeVertexNormals();
-  }
-  const pos = geometry.getAttribute("position");
-  const nor = geometry.getAttribute("normal");
-  const col = geometry.getAttribute("color");
-  tmpN.getNormalMatrix(matrix);
-  for (let i = 0; i < pos.count; i += 1) {
-    tmpV.fromBufferAttribute(pos, i).applyMatrix4(matrix);
-    out.pos.push(tmpV.x, tmpV.y, tmpV.z);
-    if (nor) tmpV.fromBufferAttribute(nor, i).applyMatrix3(tmpN).normalize();
-    else tmpV.set(0, 1, 0);
-    out.nor.push(tmpV.x, tmpV.y, tmpV.z);
-    if (col) tmpC.setRGB(col.getX(i), col.getY(i), col.getZ(i)).multiply(tint);
-    else tmpC.copy(tint);
-    out.col.push(tmpC.r, tmpC.g, tmpC.b);
+  const geometry = source.index ? source.toNonIndexed() : source;
+  const pos = geometry.getAttribute("position").array as Float32Array;
+  const nor = flat ? normalsOf(pos, null) : geometry.getAttribute("normal")?.array as Float32Array | undefined;
+  const col = geometry.getAttribute("color")?.array;
+  const points = new Float32Array(pos.length);
+  movePoints(pos, matrix, points);
+  const normals = new Float32Array(pos.length);
+  if (nor) turnNormals(nor, matrix, normals);
+  for (let i = 0; i < pos.length; i += 3) {
+    out.pos.push(points[i]!, points[i + 1]!, points[i + 2]!);
+    if (nor) out.nor.push(normals[i]!, normals[i + 1]!, normals[i + 2]!);
+    else out.nor.push(0, 1, 0);
+    if (col) out.col.push(col[i]! * tint.r, col[i + 1]! * tint.g, col[i + 2]! * tint.b);
+    else out.col.push(tint.r, tint.g, tint.b);
   }
   if (geometry !== source) geometry.dispose();
 }

@@ -1,3 +1,4 @@
+import { homeCells } from "./cells.ts";
 import { cloneTerrainDeltas } from "./terraforming.ts";
 import { citySnowDepth, isSnowCannonActive, skiResortIncome, stepSnowDepth } from "./ski.ts";
 import { FOOD_PER_WORKER, FOOD_STOCK_MAX, foodNeed, serviceInfo } from "./catalog.ts";
@@ -531,8 +532,8 @@ function foodProductionFromStaff(city: CityState, staff: Uint16Array): number {
 
 export function foodRatio(city: CityState): number {
   let population = 0;
-  for (let index = 0; index < city.levels.length; index += 1) {
-    if (city.zones[index] === Zone.Residential && city.levels[index] > 0) population += city.levels[index] * 12;
+  for (const index of homeCells(city)) {
+    population += city.levels[index] * 12;
   }
   const need = foodNeed(population);
   if (need <= 0) return 1;
@@ -542,8 +543,8 @@ export function foodRatio(city: CityState): number {
 function settleFood(city: CityState): void {
   const produced = foodProduction(city);
   let population = 0;
-  for (let index = 0; index < city.levels.length; index += 1) {
-    if (city.zones[index] === Zone.Residential && city.levels[index] > 0) population += city.levels[index] * 12;
+  for (const index of homeCells(city)) {
+    population += city.levels[index] * 12;
   }
   const need = foodNeed(population);
   const available = city.food + produced;
@@ -687,8 +688,8 @@ export const SIZE_TAX = { from: 48, half: 240, floor: 0.5 } as const;
 /** 1 up to 48 Einwohner, then 48/(48+Einwohner-48) scaled, never below 0.5. */
 export function sizeTaxFactor(city: CityState): number {
   let pop = 0;
-  for (let index = 0; index < city.levels.length; index += 1) {
-    if (city.zones[index] === Zone.Residential && city.levels[index] > 0) pop += city.levels[index] * 12;
+  for (const index of homeCells(city)) {
+    pop += city.levels[index] * 12;
   }
   if (pop <= SIZE_TAX.from) return 1;
   return Math.max(SIZE_TAX.floor, SIZE_TAX.half / (SIZE_TAX.half + pop - SIZE_TAX.from));
@@ -716,6 +717,16 @@ export function cityUpkeep(city: CityState): number {
   return Math.round(total);
 }
 
+/** Ask once per cell: everyone working in the same place gets the same answer. */
+function perCell(ask: (cell: number) => boolean): (cell: number) => boolean {
+  const known = new Map<number, boolean>();
+  return (cell) => {
+    let answer = known.get(cell);
+    if (answer === undefined) known.set(cell, (answer = ask(cell)));
+    return answer;
+  };
+}
+
 export function cityLedger(city: CityState): { income: number; upkeep: number } {
   const clinics = coverage(city, ServiceKind.Clinic);
   const parks = coverage(city, ServiceKind.Park);
@@ -736,8 +747,7 @@ export function cityLedger(city: CityState): { income: number; upkeep: number } 
       income += lumber.passiveIncome * (cellBudget(city, index) / 100);
     }
   }
-  for (let index = 0; index < city.levels.length; index += 1) {
-    if (city.zones[index] !== Zone.Residential || city.levels[index] <= 0) continue;
+  for (const index of homeCells(city)) {
     const bits = city.utility[index] & (POWER_BIT | WATER_BIT);
     const utility = bits === (POWER_BIT | WATER_BIT) ? 1 : bits === 0 ? 0.15 : 0.45;
     let district = 1;
@@ -747,6 +757,7 @@ export function cityLedger(city: CityState): { income: number; upkeep: number } 
     const education = 1 + (city.skills[index] & 3) * 0.22;
     income += city.levels[index] * 12 * 1.5 * utility * district * education * (0.72 + 0.28 * meals) * (cellBudget(city, index) / 100);
   }
+  const nearSawmill = perCell((cell) => hasSawmillNear(city, cell));
   for (let index = 0; index < city.posts.length; index += 1) {
     const workplace = city.posts[index] - 1;
     if (workplace < 0 || !isWorkplace(city, workplace)) continue;
@@ -780,7 +791,7 @@ export function cityLedger(city: CityState): { income: number; upkeep: number } 
     if (bits === 0) continue;
     const utility = bits === (POWER_BIT | WATER_BIT) ? 1 : 0.4;
     const fireBonus = zone === Zone.Industrial && insideCoverage(city, workplace, fires) ? 1.2 : 1;
-    const sawmillBonus = zone === Zone.Industrial && hasSawmillNear(city, workplace) ? 1.15 : 1;
+    const sawmillBonus = zone === Zone.Industrial && nearSawmill(workplace) ? 1.15 : 1;
     const supplyBonus = isSupplyBoosted(city, workplace) ? 1 + SUPPLY_INCOME_BOOST : 1;
     const trade = fireBonus * sawmillBonus * supplyBonus;
     const base = zone === Zone.Industrial ? 16 : 12;
@@ -904,6 +915,7 @@ export function cityEconomyBreakdown(city: CityState): EconomyBreakdown {
     }
   }
 
+  const nearSawmill = perCell((cell) => hasSawmillNear(city, cell));
   for (let index = 0; index < city.posts.length; index += 1) {
     const workplace = city.posts[index] - 1;
     if (workplace < 0 || !isWorkplace(city, workplace)) continue;
@@ -937,7 +949,7 @@ export function cityEconomyBreakdown(city: CityState): EconomyBreakdown {
     if (bits === 0) continue;
     const utility = bits === (POWER_BIT | WATER_BIT) ? 1 : 0.4;
     const fireBonus = zone === Zone.Industrial && insideCoverage(city, workplace, fires) ? 1.2 : 1;
-    const sawmillBonus = zone === Zone.Industrial && hasSawmillNear(city, workplace) ? 1.15 : 1;
+    const sawmillBonus = zone === Zone.Industrial && nearSawmill(workplace) ? 1.15 : 1;
     const supplyBonus = isSupplyBoosted(city, workplace) ? 1 + SUPPLY_INCOME_BOOST : 1;
     if (sawmillBonus > 1) hasSawmillSynergy = true;
     if (supplyBonus > 1) hasSupplySynergy = true;

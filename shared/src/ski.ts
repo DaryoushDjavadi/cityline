@@ -1,3 +1,4 @@
+import { cellsWith } from "./cells.ts";
 import { CELL_SIZE, COST, cellCoords, cellToWorld, inBounds } from "./grid.ts";
 import { climateAt, type WeatherKind } from "./climate.ts";
 import { cityBuildingRot, cityRotYaw } from "./city.ts";
@@ -93,8 +94,8 @@ export function isSnowCannonActive(city: CityState, cell: number): boolean {
 
 export function countActiveSnowCannons(city: CityState): number {
   let active = 0;
-  for (let i = 0; i < city.services.length; i += 1) {
-    if (city.services[i] === ServiceKind.SnowCannon && isSnowCannonActive(city, i)) {
+  for (const i of cellsWith(city.services, ServiceKind.SnowCannon)) {
+    if (isSnowCannonActive(city, i)) {
       active += 1;
     }
   }
@@ -104,8 +105,8 @@ export function countActiveSnowCannons(city: CityState): number {
 /** Compact signature of all active snow cannons (positions + orientation) so terrain & poles refresh immediately. */
 export function activeSnowCannonSignature(city: CityState): string {
   const parts: string[] = [];
-  for (let i = 0; i < city.services.length; i += 1) {
-    if (city.services[i] === ServiceKind.SnowCannon && isSnowCannonActive(city, i)) {
+  for (const i of cellsWith(city.services, ServiceKind.SnowCannon)) {
+    if (isSnowCannonActive(city, i)) {
       parts.push(i + ":" + (cityBuildingRot(city, i) ?? 0));
     }
   }
@@ -123,8 +124,8 @@ export interface SnowCannonSpray {
  */
 export function activeSnowCannonSprays(city: CityState): SnowCannonSpray[] {
   const out: SnowCannonSpray[] = [];
-  for (let i = 0; i < city.services.length; i += 1) {
-    if (city.services[i] !== ServiceKind.SnowCannon || !isSnowCannonActive(city, i)) continue;
+  for (const i of cellsWith(city.services, ServiceKind.SnowCannon)) {
+    if (!isSnowCannonActive(city, i)) continue;
     const { x, y } = cellCoords(city, i);
     const spot = cellToWorld(city, x, y);
     const rot = cityBuildingRot(city, i);
@@ -549,8 +550,7 @@ export function computeSkiRunRoute(city: CityState, anchorCell: number, directAn
   if (!directAnchor && city.services[anchorCell] !== ServiceKind.SkiLift) {
     const { x: ax, y: ay } = cellCoords(city, anchorCell);
     let bestD2 = Infinity;
-    for (let i = 0; i < city.services.length; i += 1) {
-      if (city.services[i] !== ServiceKind.SkiLift) continue;
+    for (const i of cellsWith(city.services, ServiceKind.SkiLift)) {
       const c = cellCoords(city, i);
       const d2 = (c.x - ax) ** 2 + (c.y - ay) ** 2;
       if (d2 < bestD2) {

@@ -296,10 +296,7 @@ export function harborYield(city: CityState, index: number, workers: number): nu
 }
 
 export function hasActiveTierpark(city: CityState): boolean {
-  for (let i = 0; i < city.services.length; i += 1) {
-    if (city.services[i] === ServiceKind.Tierpark) return true;
-  }
-  return false;
+  return city.services.includes(ServiceKind.Tierpark);
 }
 
 export function hubIncome(city: CityState, index: number): number {

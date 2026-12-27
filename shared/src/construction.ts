@@ -1,3 +1,4 @@
+import { cellsWith } from "./cells.ts";
 import { ServiceKind, Zone, type ApplyResult, type CityState } from "./types.ts";
 import { WOOD_STOCK_MAX } from "./lumber.ts";
 import { findRoadPath } from "./logistics.ts";
@@ -398,8 +399,7 @@ export function constructionCapacity(city: CityState): ConstructionCapacitySumma
   let companyCount = 0;
   let firstCompanyCell: number | null = null;
   let totalWorkers = 0;
-  for (let i = 0; i < city.services.length; i += 1) {
-    if (city.services[i] !== ServiceKind.Construction) continue;
+  for (const i of cellsWith(city.services, ServiceKind.Construction)) {
     companyCount += 1;
     if (firstCompanyCell === null) firstCompanyCell = i;
     const rec = state.companies.find((c) => c.cell === i);

@@ -3,6 +3,7 @@
  * city.progress.zoo. Everything here is deterministic (tick + map seed + ids) so the server,
  * the solo worker and coop clients compute the same births, names and genes.
  */
+import { cellsWith } from "./cells.ts";
 import type { ApplyResult, CityState } from "./types.ts";
 import { climateAt, RAIN_VISIT_FACTOR } from "./climate.ts";
 import { MILESTONE_MASK, VISITORS_PER_BIN, freshMilestones, parkStars, type StarInput, type StarReport } from "./stars.ts";
@@ -625,16 +626,12 @@ const LEGACY_KINDS: Record<number, HabitatType> = { 15: "savanne", 16: "wald", 1
  * its park, migrate 0.47 habitats from the city into the park, and seat waiting animals.
  */
 export function syncPark(city: CityState, zoo: ZooState): void {
-  let gate = -1;
+  let gate = city.services.indexOf(TIERPARK_KIND);
   let legacy: number[] | null = null;
-  const services = city.services;
-  for (let index = 0; index < services.length; index += 1) {
-    const kind = services[index];
-    if (kind === 0) continue;
-    if (kind === TIERPARK_KIND) {
-      if (gate < 0) gate = index;
-    } else if (LEGACY_KINDS[kind]) (legacy ??= []).push(index);
+  for (const kind of Object.keys(LEGACY_KINDS)) {
+    if (city.services.includes(Number(kind))) (legacy ??= []).push(...cellsWith(city.services, Number(kind)));
   }
+  legacy?.sort((a, b) => a - b);
   if (legacy || (!zoo.park && zoo.habitats.length > 0)) gate = migrateHabitats(city, zoo, legacy ?? [], gate);
   zoo.gate = gate;
   if (gate >= 0 && !zoo.park) zoo.park = freshPark();

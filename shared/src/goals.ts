@@ -1,3 +1,4 @@
+import { cellsWith } from "./cells.ts";
 import { RANKS } from "./progress.ts";
 import { isBridge, isRoad } from "./city.ts";
 import { BRIDGE_FLAG } from "./grid.ts";
@@ -105,8 +106,7 @@ function countGoals(city: CityState): GoalCounts {
   }
   let linked = false;
   if (harbor && airport) {
-    for (let index = 0; index < city.services.length; index += 1) {
-      if (city.services[index] !== ServiceKind.Harbor) continue;
+    for (const index of cellsWith(city.services, ServiceKind.Harbor)) {
       if (logisticsPartner(city, index) !== null) {
         linked = true;
         break;

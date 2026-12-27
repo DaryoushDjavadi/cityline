@@ -192,15 +192,31 @@ export function adoptLegacyLibrary(storage: KeyValueStore, profileId: string): v
   writeIndex(storage, { version: 1, ids: [...legacy.ids], active: legacy.active }, profileId);
 }
 
+/**
+ * Reading and checking a city takes a while, and the library asks for every one of them every few seconds.
+ * The same text always gives the same answer, so it is checked once. Treat the result as read-only.
+ */
+const readSlots = new Map<string, CitySave | null>();
+const READ_SLOTS_KEPT = 24;
+
 function parseSlot(raw: string | null): CitySave | null {
   if (!raw) return null;
+  const known = readSlots.get(raw);
+  if (known !== undefined) {
+    readSlots.delete(raw);
+    readSlots.set(raw, known);
+    return known;
+  }
+  let save: CitySave | null = null;
   try {
     const parsed = JSON.parse(raw) as unknown;
-    if (!saveToCity(parsed)) return null;
-    return parsed as CitySave;
+    if (saveToCity(parsed)) save = parsed as CitySave;
   } catch {
-    return null;
+    save = null;
   }
+  readSlots.set(raw, save);
+  if (readSlots.size > READ_SLOTS_KEPT) readSlots.delete(readSlots.keys().next().value!);
+  return save;
 }
 
 /**

@@ -255,7 +255,7 @@ body:has(#lobby:not([hidden]) #lobby-back[hidden]) :is(#topbar, #zoom-rail, #doc
 /* ==========================================================================
    Im Spiel: dieselben Tafeln für Park- und Stadtfenster (nur Farbe/Kante/Schrift, Layout bleibt)
    ========================================================================== */
-:is(#park-gate, #ride-panel, #guest-panel, #zoo-panel, #orders, .pk-build, .pk-stats, #park-view .pk-menu, .pk-fb, .map-ctx, #dev-panel, #dev-stats, #inspector, #life-toast, #feed-ticker) {
+:is(#park-gate, :is(#ride-panel, #pitbike-panel), #guest-panel, #zoo-panel, #orders, .pk-build, .pk-stats, #park-view .pk-menu, .pk-fb, .map-ctx, #dev-panel, #dev-stats, #inspector, #life-toast, #feed-ticker) {
   background: var(--cl-tex), linear-gradient(180deg, var(--ls-karte-3), var(--ls-karte) 90px);
   border: 2px solid var(--ls-reiter);
   border-radius: var(--cl-r-lg);
@@ -293,10 +293,10 @@ body:has(#lobby:not([hidden]) #lobby-back[hidden]) :is(#topbar, #zoom-rail, #doc
 }
 #park-view .pk-menubtn.active { background: var(--cl-gold); color: var(--ls-tinte); border-color: var(--cl-gold); }
 /* Kopfzeilen der Fenster als Etikett */
-#ride-panel .panel-head p, #park-gate .panel-head p, #dev-panel h4, .pk-stats h4 { color: var(--ls-gelb-text); font-weight: 700; letter-spacing: 0.14em; }
-#ride-panel h2, #ride-panel h3, #guest-panel h2, #park-gate h2, #dev-panel .dev-head strong { font-family: var(--cl-sign); font-weight: 400; letter-spacing: 0.01em; }
+:is(#ride-panel, #pitbike-panel) .panel-head p, #park-gate .panel-head p, #dev-panel h4, .pk-stats h4 { color: var(--ls-gelb-text); font-weight: 700; letter-spacing: 0.14em; }
+:is(#ride-panel, #pitbike-panel) h2, :is(#ride-panel, #pitbike-panel) h3, #guest-panel h2, #park-gate h2, #dev-panel .dev-head strong { font-family: var(--cl-sign); font-weight: 400; letter-spacing: 0.01em; }
 /* Werte-Kacheln wie Plan-Legende */
-#ride-panel :is(.rp-stat, .rp-grid > div, .stat, dl > div) { border-radius: var(--cl-r); }
+:is(#ride-panel, #pitbike-panel) :is(.rp-stat, .rp-grid > div, .stat, dl > div) { border-radius: var(--cl-r); }
 
 /* Baumenü: Reiter als Schilder, aktive Auswahl creme */
 .pk-build { padding: 8px; }
@@ -314,10 +314,10 @@ body:has(#lobby:not([hidden]) #lobby-back[hidden]) :is(#topbar, #zoom-rail, #doc
 .pk-hint { background: var(--ls-karte); border: 2px solid var(--ls-reiter); border-radius: var(--cl-r); color: var(--ls-tinte); font-weight: 600; }
 
 /* Allgemeine Knöpfe in Fenstern */
-:is(#ride-panel, #park-gate, #guest-panel, #zoo-panel, #dev-panel, .pk-stats, #park-view .pk-menu, #inspector) button:not(.pk-x):not(.on):not([aria-pressed="true"]):not(.primary):not(.cl-primary) {
+:is(:is(#ride-panel, #pitbike-panel), #park-gate, #guest-panel, #zoo-panel, #dev-panel, .pk-stats, #park-view .pk-menu, #inspector) button:not(.pk-x):not(.on):not([aria-pressed="true"]):not(.primary):not(.cl-primary) {
   border-radius: var(--cl-r);
 }
-.pk-enter, #ride-panel button.primary, #park-gate button.primary { background: var(--cl-red); color: var(--cl-paper); border: 0; box-shadow: 0 3px 0 var(--cl-red-deep); border-radius: var(--cl-r); }
+.pk-enter, :is(#ride-panel, #pitbike-panel) button.primary, #park-gate button.primary { background: var(--cl-red); color: var(--cl-paper); border: 0; box-shadow: 0 3px 0 var(--cl-red-deep); border-radius: var(--cl-r); }
 
 /* Zeitleiste: Fahrplan-Schild */
 #timebar .tb-toggle, #timebar .tb-bar {
@@ -363,7 +363,6 @@ body[data-speed="0"] #timebar .tb-toggle { border-color: var(--cl-red); color: v
 /* Pause-Knopf der Zeitleiste war leer (SVG ohne Strich) */
 #timebar .tb-bar button svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.8; stroke-linecap: round; vertical-align: middle; }
 /* Zu Fuß am Handy: offenes Baumenü verdeckte den Joystick → Stick sitzt über dem Menü */
-body[data-walk="on"][data-menu="open"]:not([data-park="on"]) .walk-stick { bottom: calc(min(34vh, 280px) + 110px + env(safe-area-inset-bottom)); }
 body[data-walk="on"] #timebar { left: auto; right: max(12px, env(safe-area-inset-right)); top: calc(max(12px, env(safe-area-inset-top)) + 108px); transform: none; }
 body[data-walk="on"] .walk-exit { border: 2px solid var(--cl-paper); box-shadow: 0 3px 0 var(--cl-edge), 0 8px 18px rgba(0, 0, 0, 0.34); font-family: var(--cl-text); }
 body[data-walk="on"] .walk-stick { background: rgba(51, 38, 49, 0.62); border: 2px solid var(--cl-gold); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.32); }
@@ -922,7 +921,7 @@ body:has(#lobby:not([hidden]) #lobby-profiles:not([hidden])) #poster { display: 
 }
 
 /* Einheitliche Parkschild-Tafeln statt runder Glas-/Braun-Verläufe */
-#inspector, #demand, #brief, #roster, #chat, #life, #event-card, #life-toast, #orders, #zoo-panel, .shop-card, #park-gate, .pk-stats, .pk-build, .pk-fb, #park-view .pk-menu, #ride-panel, #guest-panel, .map-ctx, #dev-panel {
+#inspector, #demand, #brief, #roster, #chat, #life, #event-card, #life-toast, #orders, #zoo-panel, .shop-card, #park-gate, .pk-stats, .pk-build, .pk-fb, #park-view .pk-menu, :is(#ride-panel, #pitbike-panel), #guest-panel, .map-ctx, #dev-panel {
   background: var(--cl-tex), var(--ls-karte) !important;
   color: var(--ls-tinte);
   border: 2px solid var(--ls-reiter) !important;
@@ -971,14 +970,14 @@ body:has(#lobby:not([hidden]) #lobby-profiles:not([hidden])) #poster { display: 
 }
 
 /* Klare Parkschild-Überschriften in allen Fenstern */
-:is(#inspector, #demand, #brief, #roster, #chat, #orders, #zoo-panel, .shop-card, #park-gate, .pk-stats, .pk-fb, #ride-panel, #guest-panel, #event-card, #dev-panel) :is(h2, .zoo-title) {
+:is(#inspector, #demand, #brief, #roster, #chat, #orders, #zoo-panel, .shop-card, #park-gate, .pk-stats, .pk-fb, :is(#ride-panel, #pitbike-panel), #guest-panel, #event-card, #dev-panel) :is(h2, .zoo-title) {
   font-family: var(--cl-sign);
   font-weight: 400;
   letter-spacing: 0.02em;
   color: var(--ls-tinte);
 }
 
-:is(#inspector, #demand, #orders, #zoo-panel, #park-gate, .pk-stats, .pk-fb, #ride-panel, #guest-panel, #dev-panel) h3 {
+:is(#inspector, #demand, #orders, #zoo-panel, #park-gate, .pk-stats, .pk-fb, :is(#ride-panel, #pitbike-panel), #guest-panel, #dev-panel) h3 {
   font-family: var(--cl-text);
   font-weight: 700;
   letter-spacing: 0.14em;
@@ -1190,7 +1189,7 @@ body[data-chat="on"] #timebar,
 body[data-brief="on"] #timebar,
 body:has(#notes:not([hidden])) #timebar,
 body:has(#pk-staff:not([hidden])) #timebar,
-body:has(#ride-panel:not([hidden])) #timebar,
+body:has(:is(#ride-panel, #pitbike-panel):not([hidden])) #timebar,
 body:has(#park-gate:not([hidden])) #timebar,
 body:has(#zoo-panel:not([hidden])) #timebar,
 body:has(#guest-panel:not([hidden])) #timebar,
@@ -1342,7 +1341,7 @@ body:has(#zoo-shop:not([hidden])) #timebar {
 #ride-hud button:hover { background: #ee5238 !important; }
 .zoo-primary:disabled { opacity: 0.45; box-shadow: none !important; }
 
-/* Achterbahn-Editor & Ride-/Stand-Inspektor (#ride-panel) */
+/* Achterbahn-Editor & Ride-/Stand-Inspektor (:is(#ride-panel, #pitbike-panel)) */
 .rp-states button {
   border-radius: var(--cl-r);
   border: 2px solid var(--ls-reiter);
@@ -1555,7 +1554,7 @@ body:has(#zoo-shop:not([hidden])) #timebar {
 }
 
 /* 6. Modals & Bottom-Sheets: dunkles Backdrop (ohne Blur), Safe-Area-Padding & Scroll-Fade */
-body:not([data-plane="on"]):not([data-walk="on"]):not([data-balloon="on"]):not([data-mine="on"]):not([data-dive="on"]):is([data-life="on"], [data-inspect="on"], [data-demand="on"], [data-orders="on"], [data-roster="on"], [data-chat="on"], [data-brief="on"])::after, body:not([data-plane="on"]):not([data-walk="on"]):not([data-balloon="on"]):not([data-mine="on"]):not([data-dive="on"]):has(#pk-staff:not([hidden]))::after, body:not([data-plane="on"]):not([data-walk="on"]):not([data-balloon="on"]):not([data-mine="on"]):not([data-dive="on"]):has(#ride-panel:not([hidden]))::after {
+body:not([data-plane="on"]):not([data-walk="on"]):not([data-balloon="on"]):not([data-mine="on"]):not([data-dive="on"]):is([data-life="on"], [data-inspect="on"], [data-demand="on"], [data-orders="on"], [data-roster="on"], [data-chat="on"], [data-brief="on"])::after, body:not([data-plane="on"]):not([data-walk="on"]):not([data-balloon="on"]):not([data-mine="on"]):not([data-dive="on"]):has(#pk-staff:not([hidden]))::after, body:not([data-plane="on"]):not([data-walk="on"]):not([data-balloon="on"]):not([data-mine="on"]):not([data-dive="on"]):has(:is(#ride-panel, #pitbike-panel):not([hidden]))::after {
   content: "";
   position: fixed;
   inset: 0;
@@ -1564,7 +1563,7 @@ body:not([data-plane="on"]):not([data-walk="on"]):not([data-balloon="on"]):not([
   pointer-events: none;
 }
 #life, #inspector, #demand, #orders, #roster, #chat, #brief { z-index: 12; padding-bottom: max(16px, env(safe-area-inset-bottom)); }
-#pk-staff, #ride-panel { z-index: 20; padding-bottom: max(16px, env(safe-area-inset-bottom)); }
+#pk-staff, :is(#ride-panel, #pitbike-panel) { z-index: 20; padding-bottom: max(16px, env(safe-area-inset-bottom)); }
 #life { position: fixed; overflow: hidden; }
 #life::after {
   content: "";
@@ -5836,7 +5835,8 @@ body.pitbike-mode .pk-top,
 body.pitbike-mode .pk-dock,
 body.pitbike-mode .pk-bar,
 body.pitbike-mode .pk-panel,
-body.pitbike-mode .rp,
+body.pitbike-mode #pitbike-panel,
+body.pitbike-mode #ride-panel,
 body.pitbike-mode .gp {
   display: none !important;
 }
@@ -6051,22 +6051,21 @@ body.pitbike-mode .walk-hud {
   .pb-pad.pb-trick { height: 42px; min-width: 58px; }
 }
 
-.pb-panel .rp-drive-wrap { margin: 8px 0; }
-.pb-drive-cta {
+#pitbike-panel .pb-drive-cta {
   width: 100%;
-  display: inline-flex;
+  display: flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
-  background: #d94b26 !important;
-  color: #fff !important;
-  border: 2px solid #f2c96b !important;
-  border-radius: 9px;
-  padding: 9px 12px;
-  font-weight: 800;
-  font-size: 13px;
+  gap: 8px;
+  min-height: 46px;
+  margin: 0 0 8px;
+  border: 0;
+  border-radius: 11px;
+  background: var(--ls-gelb);
+  color: var(--ls-tinte);
+  box-shadow: 0 3px 0 #c98f1f;
+  font: 700 17px/1 var(--cl-text);
   cursor: pointer;
-  box-shadow: 0 2px 0 rgba(42, 31, 40, 0.35);
 }
 
 body.pitbike-mode :is(#hud, #settings-open, #speed-wrap, #zoom-wrap, .zoom-wrap, .time-wrap, #city-tools, #topbar-right) { display: none !important; }

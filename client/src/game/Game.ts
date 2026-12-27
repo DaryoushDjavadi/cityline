@@ -97,6 +97,7 @@ import {
   buildMeta,
   buildingInfo,
   adjacentToOcean,
+  oceanMask,
   citySnowDepth,
   isSkiEntryService,
   formatSnowDepth,
@@ -540,6 +541,13 @@ const REASONS: Record<string, string> = {
 };
 
 
+/** Example city built by the worker; null when that failed. */
+interface TownMessage {
+  t: "town";
+  id: string;
+  town: CityState | null;
+}
+
 interface TickMessage {
   t: "tick";
   generation: number;
@@ -938,7 +946,9 @@ export class Game {
     this.camera.heightAt = (x, z) => this.cameraFloor(x, z);
     this.view = new CityRenderer(canvas);
     this.worker = new Worker(new URL("../sim/sim.worker.ts", import.meta.url), { type: "module" });
-    this.worker.onmessage = (event: MessageEvent<TickMessage>) => this.onTick(event.data);
+    this.worker.onmessage = (event: MessageEvent<TickMessage | TownMessage>) => {
+      if (event.data.t === "tick") this.onTick(event.data);
+    };
     // 0.137: Zeitleiste. Koop: the server owns the room speed; solo: the worker steps faster/slower.
     setSpeedRequester((speed) => {
       if (this.mode === "multi" && this.socket) {
@@ -2791,8 +2801,8 @@ export class Game {
     if (this.panMode) this.setPanMode(false);
     if (this.orbitMode) this.setOrbitMode(false);
     this.walk.enter(x, z, yaw);
-    // Open the build menu so tools are one tap away while walking.
-    this.hud.setMenuOpen(true);
+    // A free view first: the build menu opens by itself only with a building already in hand.
+    this.hud.setMenuOpen(this.tool !== "inspect");
     document.querySelector("#toggle-walk")?.setAttribute("aria-pressed", "true");
     return true;
   }
@@ -2910,8 +2920,17 @@ export class Game {
     if (tool === "inspect") this.hideBuildCursor();
     this.updateBuildModeBar();
     this.positionTerraformBar();
-    this.publish();
+    this.publish(this.currentMeta());
   }
+
+  /** The figures of the last publish while the city has not moved on; adding them all up again takes some 10 ms. */
+  private currentMeta(): SimMeta {
+    const last = this.lastPublish;
+    if (last && last.city === this.city && last.tick === this.city.tick && last.revision === this.city.revision) return last.meta;
+    return buildMeta(this.city);
+  }
+
+  private lastPublish: { meta: SimMeta; city: CityState; tick: number; revision: number } | null = null;
 
   /** 0.174: Mount compact Parkschild build-mode bar & subtle 6s Rückgängig pill above the bottom dock. */
   private initBuildModeUi(): void {
@@ -3045,6 +3064,7 @@ export class Game {
   private adoptCity(cells: Uint8Array, meta: SimMeta): void {
     writeCity(this.city, cells, meta);
     afterLoadCity(this.city);
+    this.lastPublish = null; // Same city object, other island
   }
 
   private setPanMode(on: boolean): void {
@@ -4775,7 +4795,7 @@ export class Game {
       : "";
     const size = sKind === ServiceKind.Tierpark ? "3×3" : sKind === ServiceKind.Airport ? "3×2" : "1×1";
     const costSuffix = cost > 0 ? " · " + cost.toLocaleString("de-DE") + " €" : "";
-    const woodSuffix = woodNeed > 0 ? " · " + woodNeed + "H" : "";
+    const woodSuffix = woodNeed > 0 ? " · " + woodNeed + " Holz" : "";
 
     this.cityConfirmBar.update({
       ok,
@@ -5283,6 +5303,7 @@ export class Game {
   }
 
   private publish(meta: SimMeta = buildMeta(this.city)): void {
+    this.lastPublish = { meta, city: this.city, tick: this.city.tick, revision: this.city.revision };
     this.noticeArrivals();
     const live = this.liveOverlays();
     document.body.dataset.powerNet = live.power ? "on" : "off";
@@ -5320,10 +5341,11 @@ export class Game {
 
   private frameOpening(): void {
     this.camera.resetOverview();
+    const ocean = oceanMask(this.city);
     for (let y = this.city.height - 8; y >= 8; y -= 1) {
       for (let x = 10; x < this.city.width - 10; x += 1) {
         const index = cellIndex(this.city, x, y);
-        if (!isBeach(this.city, index) && !adjacentToOcean(this.city, index)) continue;
+        if (!isBeach(this.city, index) && !adjacentToOcean(this.city, index, ocean)) continue;
         if (this.city.terrain[index] === 1) continue;
         const world = cellToWorld(this.city, x, y);
         this.camera.lookAt(world.x, world.z - 18);
@@ -5877,8 +5899,28 @@ export class Game {
     if (!id || !this.beginLobbyLoad("new")) return;
     // Building takes a moment and blocks: let the loading sign appear first.
     await new Promise((resolve) => window.setTimeout(resolve, 120));
-    await this.launchCity(createShowTown(town.id), town.name, id, town.name);
+    await this.launchCity(await this.buildShowTown(town.id), town.name, id, town.name);
     if (loadCitySlot(id, localStorage)) localStorage.setItem(key, id);
+  }
+
+  /** In the worker, so the loading screen keeps moving; here only if that does not work. */
+  private buildShowTown(id: string): Promise<CityState> {
+    return new Promise((resolve) => {
+      const done = (town: CityState | null): void => {
+        window.clearTimeout(late);
+        this.worker.removeEventListener("message", heard);
+        this.worker.removeEventListener("error", failed);
+        resolve(town ?? createShowTown(id));
+      };
+      const heard = (event: MessageEvent<TickMessage | TownMessage>): void => {
+        if (event.data.t === "town" && event.data.id === id) done(event.data.town);
+      };
+      const failed = (): void => done(null);
+      const late = window.setTimeout(failed, 30_000);
+      this.worker.addEventListener("message", heard);
+      this.worker.addEventListener("error", failed);
+      this.worker.postMessage({ t: "town", id });
+    });
   }
 
   private async launchCity(fresh: CityState, name: string, id: string, fact: string): Promise<void> {
@@ -6761,7 +6803,6 @@ export class Game {
     this.setTool("inspect");
     this.frameOpening();
     this.lastSave = performance.now();
-    this.publish();
     void this.refreshLobby();
   }
 

@@ -102,7 +102,7 @@ function attachMxHelmet(rider: THREE.Group, accentColor: number): void {
  */
 export function buildPitbikeGroup(
   accentColor = 0xd94b26,
-  options?: { withRider?: boolean; riderConfig?: AvatarConfig; riderSeed?: number },
+  options?: { withRider?: boolean; riderConfig?: AvatarConfig; riderSeed?: number; detail?: number },
 ): PitbikeRig {
   const root = new THREE.Group();
   const body = new THREE.Group();
@@ -202,7 +202,7 @@ export function buildPitbikeGroup(
   if (options?.withRider !== false) {
     const cfg = options?.riderConfig ?? defaultAvatarForSeed("mx-" + String(options?.riderSeed ?? 85));
     // Race suit: nobody rides motocross in a dress or shorts
-    rider = buildAvatarRig({ ...cfg, shirtStyle: "striped", bottomStyle: "cargo", shoeStyle: "boots", accessory: "none", hairStyle: cfg.hairStyle === "long" || cfg.hairStyle === "braid" ? cfg.hairStyle : "buzz" }, { articulated: true });
+    rider = buildAvatarRig({ ...cfg, shirtStyle: "striped", bottomStyle: "cargo", shoeStyle: "boots", accessory: "none", hairStyle: cfg.hairStyle === "long" || cfg.hairStyle === "braid" ? cfg.hairStyle : "buzz" }, { articulated: true, detail: options?.detail });
     // Compact MX stance: seat under the hips, boots on the pegs, hands on the grips
     rider.scale.setScalar(0.74);
     rider.position.set(0, 0.37, -0.04);

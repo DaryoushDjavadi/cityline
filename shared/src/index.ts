@@ -1,4 +1,5 @@
 export * from "./types.ts";
+export * from "./cells.ts";
 export * from "./grid.ts";
 export * from "./quadtree.ts";
 export * from "./city.ts";

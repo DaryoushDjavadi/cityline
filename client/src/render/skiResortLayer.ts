@@ -6,6 +6,7 @@ import { buildBinding, buildGoggles } from "./riderGear.ts";
 import { disposeObject3D } from "./dispose3d.ts";
 import {
   ServiceKind,
+  activeSnowCannonSprays,
   cellCoords,
   cellToWorld,
   cityBuildingRot,
@@ -235,6 +236,8 @@ function liftRider(look: number): THREE.BufferGeometry {
   return riderShapes[look]!;
 }
 
+type SnowPole = { x: number; y: number; z: number; yaw: number; plates: boolean };
+
 export class SkiResortLayer {
   readonly group = new THREE.Group();
   private readonly liftsGroup = new THREE.Group();
@@ -256,7 +259,13 @@ export class SkiResortLayer {
   private readonly dummy = new THREE.Object3D();
   private readonly remotes = new Map<string, RemoteRiderVisual>();
 
-  private lastSignature = "";
+  /** Was wovon abhängt: Seile und Figuren nur vom Bauzustand, die Schneestangen auch von der Schneehöhe. */
+  private liftSignature = "";
+  private staffSignature = "";
+  private cannonSignature = "";
+  private poleSignature = "";
+  private readonly polesGroup = new THREE.Group();
+  private liftPoles: SnowPole[] = [];
   private animTime = 0;
 
   // Shared materials for lift structures
@@ -312,7 +321,7 @@ export class SkiResortLayer {
       this.plate2mMat,
     ]);
     this.group.name = "ski-resort-layer";
-    this.group.add(this.liftsGroup, this.chairGroup, this.staffGroup, this.remoteGroup, this.previewGroup);
+    this.group.add(this.liftsGroup, this.polesGroup, this.chairGroup, this.staffGroup, this.remoteGroup, this.previewGroup);
 
     const plumeGeo = new THREE.IcosahedronGeometry(0.42, 0);
     const plumeMat = new THREE.MeshBasicMaterial({
@@ -345,9 +354,13 @@ export class SkiResortLayer {
 
   /** Sync placed SkiLifts, SnowCannons, SkiLodges & SkiRentals when city changes. */
   sync(city: CityState): void {
-    const parts: string[] = [];
+    const land = "|" + (city.terrainDeltas?.rev ?? 0);
+    let lifts = land;
+    let staff = land;
+    let cannons = land;
     const liftCells: number[] = [];
     const cannonCells: number[] = [];
+    const activeCells: number[] = [];
     const staffCells: Array<{ cell: number; kind: number }> = [];
 
     for (let i = 0; i < city.services.length; i += 1) {
@@ -355,24 +368,40 @@ export class SkiResortLayer {
       if (s === ServiceKind.SkiLift) {
         liftCells.push(i);
         const span = city.progress?.skiLifts?.[i];
-        parts.push("L" + i + ":" + (cityBuildingRot(city, i) ?? -1) + ":" + (span?.summitCell ?? -1) + ":" + (span?.model ?? 0));
+        lifts += "L" + i + ":" + (cityBuildingRot(city, i) ?? -1) + ":" + (span?.summitCell ?? -1) + ":" + (span?.model ?? 0);
       } else if (s === ServiceKind.SnowCannon) {
-        const active = isSnowCannonActive(city, i) ? 1 : 0;
-        if (active) cannonCells.push(i);
-        parts.push("C" + i + ":" + active + ":" + (cityBuildingRot(city, i) ?? -1));
+        const active = isSnowCannonActive(city, i);
+        cannonCells.push(i);
+        if (active) activeCells.push(i);
+        cannons += "C" + i + ":" + (active ? 1 : 0) + ":" + (cityBuildingRot(city, i) ?? -1);
       } else if (s === ServiceKind.SkiLodge || s === ServiceKind.SkiRental) {
         staffCells.push({ cell: i, kind: s });
-        parts.push("S" + i + ":" + s);
+        staff += "S" + i + ":" + s + ":" + (cityBuildingRot(city, i) ?? -1);
       }
     }
-    const sig = parts.join(",") + "|td:" + (city.terrainDeltas?.rev ?? 0) + "|sn:" + Math.round(citySnowDepth(city) / 5);
-    if (sig === this.lastSignature) return;
-    this.lastSignature = sig;
+    if (lifts !== this.liftSignature) {
+      this.liftSignature = lifts;
+      this.clearGroup(this.liftsGroup);
+      this.lifts = [];
+      this.liftPoles = [];
+      this.buildLifts(city, liftCells);
+    }
+    if (staff !== this.staffSignature) {
+      this.staffSignature = staff;
+      this.buildStaff(city, staffCells);
+    }
+    if (cannons !== this.cannonSignature) {
+      this.cannonSignature = cannons;
+      this.placeEmitters(city, activeCells);
+    }
+    const poles = lifts + cannons + "|" + Math.round(citySnowDepth(city) / 5);
+    if (poles !== this.poleSignature) {
+      this.poleSignature = poles;
+      this.placePoles(city, cannonCells);
+    }
+  }
 
-    this.clearGroup(this.liftsGroup);
-    this.lifts = [];
-    this.buildLifts(city, liftCells);
-
+  private buildStaff(city: CityState, staffCells: Array<{ cell: number; kind: number }>): void {
     // Rebuild staff outside Berghütte & Equipment-Verleih (real buildAvatarRig models!)
     this.clearGroup(this.staffGroup);
     for (let idx = 0; idx < staffCells.length; idx += 1) {
@@ -392,8 +421,9 @@ export class SkiResortLayer {
       rig.rotation.y = yaw;
       this.staffGroup.add(rig);
     }
+  }
 
-    // Rebuild active SnowCannon emitters
+  private placeEmitters(city: CityState, cannonCells: number[]): void {
     this.emitters = [];
     for (const cell of cannonCells) {
       const { x, y } = cellCoords(city, cell);
@@ -403,19 +433,55 @@ export class SkiResortLayer {
       const yaw = rot !== null ? cityRotYaw(rot) : 0;
       this.emitters.push({ cell, x: spot.x, y: sy + 2.55, z: spot.z, yaw });
     }
-    // Place a Schwarzwald snow-depth gauge pole beside each SnowCannon so players can read valley snow accumulation live!
-    for (let i = 0; i < city.services.length; i += 1) {
-      if (city.services[i] !== ServiceKind.SnowCannon) continue;
-      const { x, y } = cellCoords(city, i);
+    this.plumeMesh.visible = this.emitters.length > 0;
+  }
+
+  /** Snow-depth poles along the lifts and beside each cannon, all of them in at most five draw calls. */
+  private placePoles(city: CityState, cannonCells: number[]): void {
+    const poles = [...this.liftPoles];
+    for (const cell of cannonCells) {
+      const { x, y } = cellCoords(city, cell);
       const spot = cellToWorld(city, x, y);
-      const rot = cityBuildingRot(city, i);
+      const rot = cityBuildingRot(city, cell);
       const yaw = rot !== null ? cityRotYaw(rot) : 0;
       const px = spot.x + Math.sin(yaw) * 4.2 + Math.cos(yaw) * 2.2;
       const pz = spot.z + Math.cos(yaw) * 4.2 - Math.sin(yaw) * 2.2;
-      const py = sampleLiveTerrainHeight(city, px, pz);
-      this.liftsGroup.add(this.buildSnowDepthPole(city, px, py, pz, yaw + Math.PI * 0.5, true));
+      poles.push({ x: px, y: sampleLiveTerrainHeight(city, px, pz), z: pz, yaw: yaw + Math.PI * 0.5, plates: true });
     }
-    this.plumeMesh.visible = this.emitters.length > 0;
+    for (const mesh of this.polesGroup.children) (mesh as THREE.InstancedMesh).dispose();
+    this.polesGroup.clear();
+    if (poles.length === 0) return;
+    const sprays = activeSnowCannonSprays(city);
+    const plated = poles.filter((pole) => pole.plates);
+    const drifts = poles.map((pole) => ({ pole, snow: Math.min(2.35, localSnowDepthMeters(city, pole.x, pole.z, pole.y, sprays)) })).filter((drift) => drift.snow >= 0.06);
+    const at = this.dummy;
+    const put = (geometry: THREE.BufferGeometry, material: THREE.Material, list: SnowPole[], side: number, up: number): void => {
+      if (list.length === 0) return;
+      const mesh = new THREE.InstancedMesh(geometry, material, list.length);
+      list.forEach((pole, i) => {
+        at.position.set(pole.x + Math.cos(pole.yaw) * side, pole.y + up, pole.z - Math.sin(pole.yaw) * side);
+        at.rotation.set(0, pole.yaw, 0);
+        at.scale.setScalar(1);
+        at.updateMatrix();
+        mesh.setMatrixAt(i, at.matrix);
+      });
+      this.polesGroup.add(mesh);
+    };
+    put(this.pistePoleGeo, this.snowPoleMat, poles, 0, 1.275);
+    put(this.poleCapGeo, this.reflectorMat, poles, 0, 2.58);
+    put(this.meterPlateGeo, this.plate1mMat, plated, 0.34, 1);
+    put(this.meterPlateGeo, this.plate2mMat, plated, 0.34, 2);
+    if (drifts.length === 0) return;
+    const mounds = new THREE.InstancedMesh(this.snowMoundGeo, this.snowMat, drifts.length);
+    drifts.forEach(({ pole, snow }, i) => {
+      const wide = 0.55 + Math.min(0.65, snow * 0.35);
+      at.position.set(pole.x, pole.y + snow * 0.5, pole.z);
+      at.rotation.set(0, pole.yaw, 0);
+      at.scale.set(wide, snow, wide);
+      at.updateMatrix();
+      mounds.setMatrixAt(i, at.matrix);
+    });
+    this.polesGroup.add(mounds);
   }
 
   /** Stations, towers and rope as one mesh; chairs and riders come from the shared instances. */
@@ -438,7 +504,7 @@ export class SkiResortLayer {
       riders += MAX_RIDERS;
       route.poles.forEach((pole, idx) => {
         const faceYaw = route.upYaw + (pole.side > 0 ? -Math.PI * 0.5 : Math.PI * 0.5);
-        this.liftsGroup.add(this.buildSnowDepthPole(city, pole.x, pole.y, pole.z, faceYaw, idx % 2 === 0));
+        this.liftPoles.push({ x: pole.x, y: pole.y, z: pole.z, yaw: faceYaw, plates: idx % 2 === 0 });
       });
     }
     used.forEach((count, id) => {
@@ -497,53 +563,6 @@ export class SkiResortLayer {
       mesh.instanceMatrix.needsUpdate = true;
     });
     dummy.rotation.set(0, 0, 0, "XYZ");
-  }
-
-  /**
-   * Build a Schwarzwald-style reflective red-white striped snow-depth pole (2.5m scale, 25cm bands)
-   * anchored at bare terrain height with 1m/2m meter plates and a rising snow-depth collar at local snow height.
-   */
-  private buildSnowDepthPole(
-    city: CityState,
-    x: number,
-    bareY: number,
-    z: number,
-    faceYaw: number,
-    showPlates: boolean,
-  ): THREE.Group {
-    const g = new THREE.Group();
-    g.position.set(x, bareY, z);
-    g.rotation.y = faceYaw;
-
-    // Striped 2.5m measurement pole anchored on bare ground
-    const shaft = new THREE.Mesh(this.pistePoleGeo, this.snowPoleMat);
-    shaft.position.y = 1.275;
-    g.add(shaft);
-
-    // Reflective amber/yellow Schwarzwald cap at top
-    const cap = new THREE.Mesh(this.poleCapGeo, this.reflectorMat);
-    cap.position.y = 2.58;
-    g.add(cap);
-
-    // Meter-marker plates at 1.0 m and 2.0 m above bare ground
-    if (showPlates) {
-      const p1 = new THREE.Mesh(this.meterPlateGeo, this.plate1mMat);
-      p1.position.set(0.34, 1.0, 0);
-      const p2 = new THREE.Mesh(this.meterPlateGeo, this.plate2mMat);
-      p2.position.set(0.34, 2.0, 0);
-      g.add(p1, p2);
-    }
-
-    // Rising snow-drift collar around the pole base so snow visibly buries the lower red-white bands
-    const snowM = localSnowDepthMeters(city, x, z, bareY);
-    if (snowM >= 0.06) {
-      const visH = Math.min(2.35, snowM);
-      const mound = new THREE.Mesh(this.snowMoundGeo, this.snowMat);
-      mound.scale.set(0.55 + Math.min(0.65, visH * 0.35), visH, 0.55 + Math.min(0.65, visH * 0.35));
-      mound.position.y = visH * 0.5;
-      g.add(mound);
-    }
-    return g;
   }
 
   /** Receive a real-time multiplayer snowboarder pose from another player in the room. */
@@ -763,6 +782,8 @@ export class SkiResortLayer {
 
   dispose(): void {
     this.clearGroup(this.liftsGroup);
+    for (const mesh of this.polesGroup.children) (mesh as THREE.InstancedMesh).dispose();
+    this.polesGroup.clear();
     this.clearGroup(this.chairGroup);
     this.clearGroup(this.staffGroup);
     this.clearGroup(this.remoteGroup);

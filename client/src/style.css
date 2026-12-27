@@ -2698,18 +2698,18 @@ body[data-park="on"] #zoo-panel { z-index: 20; top: 72px; }
   body[data-park="on"][data-zoo="on"] .pk-build, body[data-park="on"][data-zoo="on"] .pk-hint { visibility: hidden; }
 }
 /* ------------------------------------------------------------ Tierpark: Achterbahn & Preise */
-#ride-panel {
+:is(#ride-panel, #pitbike-panel) {
   position: fixed; z-index: 20; right: 14px; top: 72px; width: 360px; max-height: calc(100vh - 150px); display: flex; flex-direction: column; overflow: hidden;
   padding: 12px 8px 10px 14px; border-radius: 18px; color: #f6ecd8; pointer-events: auto;
   background: linear-gradient(180deg, rgba(58, 40, 24, 0.96), rgba(250, 243, 228, 0.96)); border: 1px solid rgba(232, 190, 120, 0.45);
   box-shadow: 0 18px 44px rgba(60, 42, 30, 0.23), inset 0 1px 0 rgba(91, 76, 88, 0.14);
 }
-#ride-panel[hidden] { display: none; }
-body[data-look="shot"] #ride-panel { display: none !important; }
-#ride-panel .panel-head { display: flex; align-items: center; margin: 0 4px 2px 0; }
-#ride-panel .panel-head p { flex: 1; margin: 0; color: var(--ls-gelb-text); }
-#rp-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-right: 6px; padding-bottom: 8px; scrollbar-width: thin; }
-#rp-body .zoo-title { margin-bottom: 8px; }
+:is(#ride-panel, #pitbike-panel)[hidden] { display: none; }
+body[data-look="shot"] :is(#ride-panel, #pitbike-panel) { display: none !important; }
+:is(#ride-panel, #pitbike-panel) .panel-head { display: flex; align-items: center; margin: 0 4px 2px 0; }
+:is(#ride-panel, #pitbike-panel) .panel-head p { flex: 1; margin: 0; color: var(--ls-gelb-text); }
+:is(#rp-body, #pbp-body) { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-right: 6px; padding-bottom: 8px; scrollbar-width: thin; }
+:is(#rp-body, #pbp-body) .zoo-title { margin-bottom: 8px; }
 .rp-states { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; margin: 0 0 4px; }
 .rp-states button {
   min-height: 34px; padding: 4px 6px; border-radius: 10px; cursor: pointer; font: inherit; font-size: 12.5px; font-weight: 700;
@@ -2732,6 +2732,7 @@ body[data-look="shot"] #ride-panel { display: none !important; }
   border: 1px solid #f6d690; background: linear-gradient(180deg, #f2c66a, #d99a3c);
 }
 .rp-price button:disabled { filter: grayscale(0.8) brightness(0.7); cursor: not-allowed; }
+.rp-price + .zoo-chips { margin-top: 10px; }
 .rp-price div { display: flex; flex-direction: column; align-items: center; padding: 3px 0; border-radius: 12px; background: rgba(255, 240, 210, 0.07); }
 .rp-price b { font-size: 20px; color: var(--ls-tinte); }
 .rp-price small { font-size: 11px; color: var(--ls-tinte-2); }
@@ -2798,7 +2799,7 @@ body[data-look="shot"] #ride-panel { display: none !important; }
   min-height: 36px; padding: 4px 14px; border-radius: 11px; font: inherit; font-size: 13px; font-weight: 800; cursor: pointer; color: #3a2410;
   border: 1px solid #f6d690; background: linear-gradient(180deg, #f2c66a, #d99a3c);
 }
-body[data-ride="on"] #park-view .pk-top, body[data-ride="on"] #park-view .pk-build, body[data-ride="on"] #park-view .pk-hint, body[data-ride="on"] #park-view .pk-stats, body[data-ride="on"] #park-fx, body[data-ride="on"] #ride-panel, body[data-ride="on"] #zoo-panel { display: none !important; }
+body[data-ride="on"] #park-view .pk-top, body[data-ride="on"] #park-view .pk-build, body[data-ride="on"] #park-view .pk-hint, body[data-ride="on"] #park-view .pk-stats, body[data-ride="on"] #park-fx, body[data-ride="on"] :is(#ride-panel, #pitbike-panel), body[data-ride="on"] #zoo-panel { display: none !important; }
 /* Ride camera button: big, bottom centre, always inside the safe area. */
 #ride-cam {
   position: absolute; left: 50%; bottom: max(16px, env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 6;
@@ -2823,13 +2824,13 @@ body[data-ride="on"] #park-view .pk-top, body[data-ride="on"] #park-view .pk-bui
   /* Compact already has „Schiene bauen“; keep dock for undo / close / done when scrolling the catalog. */
 }
 @media (max-width: 1100px), (max-height: 520px) {
-  #ride-panel {
+  :is(#ride-panel, #pitbike-panel) {
     top: auto; right: max(8px, env(safe-area-inset-right)); left: max(8px, env(safe-area-inset-left)); bottom: max(8px, env(safe-area-inset-bottom));
     width: auto; max-width: 420px; margin-left: auto;
     max-height: min(74dvh, calc(100dvh - 76px - env(safe-area-inset-top, 0px)));
     padding: 8px 6px 8px 10px;
   }
-  #ride-panel .zoo-title { font-size: 16px; margin-bottom: 6px; }
+  :is(#ride-panel, #pitbike-panel) .zoo-title { font-size: 16px; margin-bottom: 6px; }
   .rp-pieces { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; overflow: visible; }
   .rp-piece { min-width: 0; padding: 4px 3px; }
   .rp-piece b { font-size: 11.5px; white-space: normal; line-height: 1.1; text-align: center; }
@@ -2853,13 +2854,13 @@ body[data-ride="on"] #park-view .pk-top, body[data-ride="on"] #park-view .pk-bui
 .zoo-title .ic { width: 22px; height: 22px; margin-right: 6px; vertical-align: -0.25em; }
 .rp-mood .ic { width: 26px; height: 26px; }
 @media (max-width: 1100px), (max-height: 520px) {
-  #ride-panel .zoo-blurb { display: none; }
-  #ride-panel .zoo-chips { gap: 5px; }
-  #ride-panel .zoo-chip { padding: 5px 8px; }
-  #ride-panel .rp-range { margin: 4px 0; }
+  :is(#ride-panel, #pitbike-panel) .zoo-blurb { display: none; }
+  :is(#ride-panel, #pitbike-panel) .zoo-chips { gap: 5px; }
+  :is(#ride-panel, #pitbike-panel) .zoo-chip { padding: 5px 8px; }
+  :is(#ride-panel, #pitbike-panel) .rp-range { margin: 4px 0; }
 }
 @media (max-height: 520px) {
-  #ride-panel { max-height: min(82dvh, calc(100dvh - 64px - env(safe-area-inset-top, 0px))); }
+  :is(#ride-panel, #pitbike-panel) { max-height: min(82dvh, calc(100dvh - 64px - env(safe-area-inset-top, 0px))); }
 }
 
 /* 0.135 Gehege-Menü aufgeräumt: kompakter Kopf mit Status, Reiter, eingeklappte Zusatzinfos */
@@ -3377,33 +3378,8 @@ body[data-walk="on"] .walk-pick { display: none !important; }
 body[data-walk="on"]:not([data-park="on"]) :is(#topbar, #demand, #brief, #roster, #chat, #build-cursor, #notes, #save-toast, #peer-doing) { display: none !important; }
 body[data-walk="on"]:not([data-park="on"]) #dock .dock-bar,
 body[data-walk="on"]:not([data-park="on"]) #dock .dock-look { display: none !important; }
-/* 0.174: Narrower, cleaner First-Person build menu tucked bottom-right so the left thumb joystick sits low & free. */
-body[data-walk="on"]:not([data-park="on"]) #dock {
-  display: flex !important;
-  left: auto;
-  right: max(10px, env(safe-area-inset-right));
-  top: auto;
-  bottom: max(12px, env(safe-area-inset-bottom));
-  width: min(360px, calc(100vw - 140px));
-  max-height: min(32vh, 224px);
-  transform: none;
-  z-index: 37;
-}
-body[data-walk="on"]:not([data-park="on"]) #dock .dock-controls {
-  display: flex;
-  justify-content: center;
-}
-body[data-walk="on"]:not([data-park="on"]) #toggle-rail { width: auto; min-width: 48px; }
-body[data-walk="on"]:not([data-park="on"]) #rail {
-  width: 100%;
-  max-height: min(34vh, 280px);
-}
 body[data-walk="on"][data-park="on"] #park-view :is(.pk-top, .pk-hint, .pk-stats) { display: none !important; }
 .pk-build.folded :is(.pk-items, .pk-subs) { display: none !important; }
-body[data-walk="on"][data-park="on"] #park-view .pk-build {
-  display: flex !important;
-  z-index: 37;
-}
 body[data-walk="on"] #view, body[data-walk="on"] #park-canvas { cursor: none; touch-action: none; }
 body[data-walk="on"] .walk-exit {
   left: auto;
@@ -3425,27 +3401,6 @@ body[data-walk="on"] .walk-knob {
   width: 46px;
   height: 46px;
   margin: -23px 0 0 -23px;
-}
-body[data-walk="on"][data-park="on"] #park-view .pk-build {
-  left: auto !important;
-  right: max(10px, env(safe-area-inset-right)) !important;
-  bottom: max(12px, env(safe-area-inset-bottom)) !important;
-  transform: none !important;
-  width: min(350px, calc(100vw - 138px)) !important;
-  max-height: min(32vh, 220px);
-  padding: 6px 8px;
-}
-body[data-walk="on"][data-park="on"] #park-view .pk-build .pk-items {
-  max-height: 92px;
-  gap: 5px;
-}
-body[data-walk="on"][data-park="on"] #park-view .pk-build .pk-item {
-  min-width: 72px;
-  padding: 4px 6px;
-  font-size: 11px;
-}
-body[data-walk="on"]:not([data-park="on"]) #dock #rail {
-  max-height: min(24vh, 170px);
 }
 body[data-walk="on"]:not([data-park="on"]) #inspector {
   z-index: 38;
@@ -4836,8 +4791,8 @@ body[data-balloon="on"] .city-undo-pill { display: none !important; }
   #park-view .pk-menubtn { width: 44px; min-width: 44px; }
   #park-view .pk-brawl-btn { min-height: 44px; }
   #park-view .pk-item, #park-view .pk-tab { min-height: 44px; }
-  #ride-panel .rp-states button { min-height: 44px; }
-  #ride-panel .rp-price button { height: 44px; }
+  :is(#ride-panel, #pitbike-panel) .rp-states button { min-height: 44px; }
+  :is(#ride-panel, #pitbike-panel) .rp-price button { height: 44px; }
   .pk-fb .fb-x { width: 44px; height: 44px; }
   .pk-fb .fb-tab, #pk-fb .fb-tab { min-height: 44px; }
   .pk-fb .fb-go, .pk-fb .fb-back, .fb-detail .fb-go, .fb-detail .fb-back { min-height: 44px; }

@@ -229,12 +229,19 @@ function isEntry(value: unknown): value is BackupEntry {
   return typeof row.rle === "string" && typeof row.sub === "number" && typeof row.at === "number" && !!row.meta;
 }
 
+/** Last snapshots read per city: the library asks for them every few seconds. */
+const backupMemo = new Map<string, { raw: string; items: BackupEntry[] }>();
+
 export function readBackups(storage: StoreLike, id: string): BackupEntry[] {
   try {
     const raw = storage.getItem(backupKey(id));
     if (!raw) return [];
+    const known = backupMemo.get(id);
+    if (known?.raw === raw) return [...known.items];
     const parsed = JSON.parse(raw) as { items?: unknown };
-    return Array.isArray(parsed.items) ? parsed.items.filter(isEntry) : [];
+    const items = Array.isArray(parsed.items) ? parsed.items.filter(isEntry) : [];
+    backupMemo.set(id, { raw, items });
+    return [...items];
   } catch {
     return [];
   }

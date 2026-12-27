@@ -1,3 +1,4 @@
+import { cellsWith } from "./cells.ts";
 import { ServiceKind, type CityState } from "./types.ts";
 
 /** Number of active patrol units each Police station can dispatch simultaneously. */
@@ -20,8 +21,8 @@ export interface PoliceIncidentStatus {
 /** All built Police stations in the city. */
 export function policeStations(city: CityState): number[] {
   const cells: number[] = [];
-  for (let i = 0; i < city.services.length; i += 1) {
-    if (city.services[i] === ServiceKind.Police) cells.push(i);
+  for (const i of cellsWith(city.services, ServiceKind.Police)) {
+    cells.push(i);
   }
   return cells;
 }
@@ -43,8 +44,8 @@ export function evaluatePoliceStatus(
   activeAccidents: number,
   activeParkCalls: number,
   waitingIncidents: number,
+  cap: PoliceCapacity = policeCapacity(city),
 ): PoliceIncidentStatus {
-  const cap = policeCapacity(city);
   const totalDemand = activeAccidents + activeParkCalls + waitingIncidents;
   const noStation = cap.stations === 0 && totalDemand > 0;
   const overloaded = cap.stations > 0 && (waitingIncidents > 0 || activeAccidents + activeParkCalls > cap.totalUnits);
