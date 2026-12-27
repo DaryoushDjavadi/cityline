@@ -4,9 +4,10 @@
  * fleet.json (Offsets je Fahrzeug) und gemeinsame Texturatlanten (0 sauber, 1 dreckig, 2 kaputt).
  * Die ersten (count - tinted) Vertices haben feste Farben, der Rest ist weißer Lack zum Einfärben.
  */
+import { BASE_URL } from "../base.ts";
 import * as THREE from "three";
 
-const BASE = "/models/cityline-cars/";
+const BASE = BASE_URL + "models/cityline-cars/";
 
 interface FleetEntry {
   wear: 0 | 1 | 2;

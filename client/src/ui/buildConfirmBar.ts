@@ -1,3 +1,4 @@
+import { BASE_URL } from "../base.ts";
 function setHtml(el: HTMLElement, html: string): void {
   if (el.dataset.lastHtml === html) return;
   el.dataset.lastHtml = html;
@@ -195,7 +196,7 @@ export function mountBuildConfirmBar(
       + '<small class="bcb-line ' + view.tone + '">' + escapeHtml(view.line) + '</small>'
       + '</div>'
       + (view.choices ? '<div class="bcb-choices">' + view.choices.map((c) =>
-        '<button type="button" data-bcb="choice" data-id="' + c.id + '" aria-pressed="' + c.active + '"><img src="/karten/' + c.picture + '.webp" alt="" /><b>' + escapeHtml(c.name) + '</b><small>' + escapeHtml(c.note) + '</small></button>').join("") + '</div>' : "")
+        '<button type="button" data-bcb="choice" data-id="' + c.id + '" aria-pressed="' + c.active + '"><img src="' + BASE_URL + 'karten/' + c.picture + '.webp" alt="" /><b>' + escapeHtml(c.name) + '</b><small>' + escapeHtml(c.note) + '</small></button>').join("") + '</div>' : "")
       + '<div class="bcb-actions">'
       + '<button type="button" class="bcb-btn bcb-cancel" data-bcb="cancel" aria-label="Abbrechen" title="Abbrechen (Esc)">' + ICON_CANCEL + '</button>'
       + rotBtn

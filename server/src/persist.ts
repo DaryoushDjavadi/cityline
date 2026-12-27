@@ -9,7 +9,8 @@ import { BACKUP_COUNT, BACKUP_EVERY_MS, EMPTY_SUBSTANCE, citySubstance, saveSubs
 import { refreshUtilities } from "../../shared/src/sim.ts";
 import type { CityState } from "../../shared/src/types.ts";
 
-const serverRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+// Cloudflare has no file URL; DATA_DIR is always set there
+const serverRoot = import.meta.url?.startsWith("file:") ? path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..") : "/";
 // DATA_DIR (e.g. a Render persistent disk at /var/data/rooms) wins; otherwise <repo>/data/rooms.
 const directory = process.env.DATA_DIR
   ? path.resolve(process.env.DATA_DIR)
@@ -291,23 +292,31 @@ export function deleteCity(code: string): boolean {
   return removed;
 }
 
+const listed = new Map<string, { mtimeMs: number; size: number; entry: RoomListing }>();
+
 export function savedRooms(): RoomListing[] {
   try {
     return readdirSync(directory)
       .filter((name) => name.endsWith(".json") && name !== "feedback-status.json")
       .flatMap((name) => {
         const code = name.slice(0, -5);
+        // Reading and checking every whole city for each visit of the lobby is slow: only changed files are read
+        const { mtimeMs, size } = statSync(path.join(directory, name));
+        const known = listed.get(code);
+        if (known && known.mtimeMs === mtimeMs && known.size === size) return [{ ...known.entry }];
         const raw = peekSave(code);
         if (!raw) return [];
         const city = loadCity(code);
-        return [{
+        const entry: RoomListing = {
           code,
           name: raw.name || code,
           savedAt: raw.savedAt ?? "",
           population: city ? countPopulation(city) : raw.meta?.stats?.population ?? 0,
           funds: city?.funds ?? raw.meta?.funds ?? 0,
           players: 0,
-        }];
+        };
+        listed.set(code, { mtimeMs, size, entry });
+        return [{ ...entry }];
       });
   } catch {
     return [];

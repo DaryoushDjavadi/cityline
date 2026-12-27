@@ -1,3 +1,4 @@
+import { BASE_URL } from "../base.ts";
 import { PLANE_SPECS, type PlaneKind } from "../walk/planeFlight.ts";
 import { currentStyle, isGfxStyle, setStyle } from "../render/styleFx.ts";
 import {
@@ -1232,7 +1233,7 @@ export function createHud(events: HudControls): Hud {
         button.classList.toggle("active", on);
       });
       buildMenu.showTool(tool);
-      if (tool !== activeTool && tool !== "inspect") toolKarteBild.src = `/karten/${tool}.webp`;
+      if (tool !== activeTool && tool !== "inspect") toolKarteBild.src = `${BASE_URL}karten/${tool}.webp`;
       activeTool = tool;
       paintMenu();
     },
@@ -2656,7 +2657,7 @@ function townCard(town: ShowTown, onOpen: () => void): HTMLElement {
   card.className = "town-card";
   card.dataset.town = town.id;
   const image = document.createElement("img");
-  image.src = `/staedte/${town.id}.webp`;
+  image.src = `${BASE_URL}staedte/${town.id}.webp`;
   image.alt = "";
   image.loading = "lazy";
   image.width = 480;
