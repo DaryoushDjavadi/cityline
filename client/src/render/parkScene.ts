@@ -1871,9 +1871,30 @@ export class ParkScene {
       localSide,
       localShirt: local.shirtColor,
       oppShirt: opp.shirtColor,
+      facing: this.pathDirection(match.x, match.z),
       camera: this.camera,
       camTarget: this.target,
     });
+  }
+
+  /** Richtung, in der von (x, z) aus am meisten Weg liegt: vor allem unter beiden Kämpfern (1,3 m), dann als freier Blick. */
+  private pathDirection(x: number, z: number): { x: number; z: number } {
+    const onPath = (px: number, pz: number): boolean => {
+      const tx = Math.floor((px + PARK_HALF) / PARK_TILE);
+      const ty = Math.floor((pz + PARK_HALF) / PARK_TILE);
+      return tx >= 0 && ty >= 0 && tx < PARK_SIZE && ty < PARK_SIZE && walkable(this.grid[parkIndex(tx, ty)]!);
+    };
+    let best = { x: 0, z: -1 };
+    let most = -1;
+    for (const [dx, dz] of [[0, -1], [1, 0], [0, 1], [-1, 0]] as const) {
+      let score = 0;
+      for (const [at, worth] of [[1.35, 20], [-1.35, 20], [2, 6], [-2, 3], [4, 3], [6, 2], [8, 1]] as const) if (onPath(x + dx * at, z + dz * at)) score += worth;
+      if (score > most) {
+        most = score;
+        best = { x: dx, z: dz };
+      }
+    }
+    return best;
   }
 
   /** 0.177: Keep the 3D fight renderer synced with the latest match state (Solo or Multiplayer). */
@@ -2054,7 +2075,7 @@ export class ParkScene {
       const c = this.brawlFight.brawlCenter();
       const cx = this.camera.position.x;
       const cz = this.camera.position.z;
-      this.staff.hideNearFight(cx, cz, c?.x ?? cx, c?.z ?? cz, 5.5);
+      this.staff.hideNearFight(cx, cz, c?.x ?? cx, c?.z ?? cz, 11);
       this.care.hideNearFight(cx, cz, c?.x ?? cx, c?.z ?? cz, 5.5);
       this.brawls.hideNearFight(cx, cz, c?.x ?? cx, c?.z ?? cz, 5.5);
     } else {

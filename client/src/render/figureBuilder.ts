@@ -328,7 +328,7 @@ function sculptBody(body: Sculptor, hips: Sculptor, config: AvatarConfig, bottom
 
 const HAIRLINE = curveOf([[0, 47], [28, 50], [46, 60], [60, 76], [71, 97], [82, 98], [90, 76], [104, 80], [122, 108], [150, 117], [180, 119]]);
 
-function sculptFace(head: Sculptor, eyes: [Sculptor, Sculptor], config: AvatarConfig, tone: Tones): void {
+function sculptFace(head: Sculptor, eyes: [Sculptor, Sculptor], config: AvatarConfig, tone: Tones, plain = false): void {
   const grin = config.expression === "grin";
   const cool = config.expression === "cool";
   const blush = new THREE.Color(mixed(tone.skin, 0xe2604c, 0.42));
@@ -385,6 +385,7 @@ function sculptFace(head: Sculptor, eyes: [Sculptor, Sculptor], config: AvatarCo
     eye.add(strand(lash, side === 1 ? [0.0014, 0.003, 0.0036, 0.0012] : [0.0012, 0.0036, 0.003, 0.0014], { seg: 6, rows: 16 }), 0x2a1c16);
 
     // Braue
+    if (plain) continue;
     const lift = grin ? 3 : cool ? (side === 1 ? 3.5 : -1.5) : 0;
     const tilt = cool ? (side === 1 ? 2.5 : -1.5) : grin ? 2 : 1;
     head.add(strand([onHead(side * 10, 19.6 + lift, 0.003), onHead(side * 15, 21.4 + lift + tilt * 0.6, 0.0045), onHead(side * 21, 21.9 + lift + tilt, 0.005), onHead(side * 27.5, 20.6 + lift + tilt * 0.5, 0.004), onHead(side * 33, 17.6 + lift, 0.002)], [0.0056, 0.0072, 0.007, 0.0052, 0.002], { flat: 0.62, rows: 14 }), tone.brow);
@@ -397,7 +398,9 @@ function sculptFace(head: Sculptor, eyes: [Sculptor, Sculptor], config: AvatarCo
 
   // Mund
   const lip = mixed(tone.skin, 0xa83a34, 0.58);
-  if (grin) {
+  if (plain) {
+    // Brauen und Mund kommen von außen (fightFigure.ts)
+  } else if (grin) {
     const half = 19;
     const top = (a: number): number => -20.5 + 3.4 * (a / half) ** 2;
     const bottom = (a: number): number => top(a) - 11.5 * Math.sqrt(Math.max(0, 1 - (a / half) ** 2)) - 0.2;
@@ -743,16 +746,26 @@ function sculptAccessory(head: Sculptor, body: Sculptor, config: AvatarConfig, t
   }
 }
 
+export interface AvatarRigOptions {
+  portraitPose?: boolean;
+  articulated?: boolean;
+  detail?: number;
+  /** Ohne Hände, Brauen und Mund: die ergänzt `fightFigure.ts` als Fäuste und wechselnde Gesichter. */
+  fighter?: boolean;
+  /** Freie Oberteilfarbe statt der Auswahl im Editor. */
+  shirt?: number;
+}
+
 /** Baut die Figur. `articulated` ergänzt Hüfte und Wirbelsäule (Fahrer, Sitzende); Knie, Ellbogen und Hände hat jede. */
-export function buildAvatarRig(config: AvatarConfig, options?: { portraitPose?: boolean; articulated?: boolean; detail?: number }): THREE.Group {
+export function buildAvatarRig(config: AvatarConfig, options?: AvatarRigOptions): THREE.Group {
   return withGrain(options?.detail ?? 0.85, () => sculptAvatar(config, options));
 }
 
-function sculptAvatar(config: AvatarConfig, options?: { portraitPose?: boolean; articulated?: boolean }): THREE.Group {
+function sculptAvatar(config: AvatarConfig, options?: AvatarRigOptions): THREE.Group {
   const pick = (list: readonly { num: number }[], k: number): number => (list[k] ?? list[0]!).num;
   const skin = pick(AVATAR_SKINS, config.skin);
   const hair = pick(AVATAR_HAIR_COLORS, config.hairColor);
-  const shirt = pick(AVATAR_SHIRT_COLORS, config.shirtColor);
+  const shirt = options?.shirt ?? pick(AVATAR_SHIRT_COLORS, config.shirtColor);
   const pants = pick(AVATAR_PANTS_COLORS, config.pantsColor);
   const tone: Tones = {
     skin,
@@ -811,7 +824,7 @@ function sculptAvatar(config: AvatarConfig, options?: { portraitPose?: boolean; 
     arm.rotation.z = side * 0.13;
     elbow.rotation.set(-0.16, 0, side * -0.05);
     sculptArm(sculpt(arm), sculpt(elbow), config, tone);
-    sculptHand(sculpt(hand), side, tone);
+    if (!options?.fighter) sculptHand(sculpt(hand), side, tone);
     Object.assign(root.userData, { [`${key}Leg`]: hip, [`${key}Knee`]: knee, [`${key}Ankle`]: ankle, [`${key}Arm`]: arm, [`${key}Elbow`]: elbow, [`${key}Hand`]: hand });
   }
 
@@ -823,7 +836,7 @@ function sculptAvatar(config: AvatarConfig, options?: { portraitPose?: boolean; 
   const headForm = sculpt(head);
   const lids = [-1, 1].map(() => joint(head, 0, 0.0));
   root.userData.eyes = lids;
-  sculptFace(headForm, [sculpt(lids[0]!), sculpt(lids[1]!)], config, tone);
+  sculptFace(headForm, [sculpt(lids[0]!), sculpt(lids[1]!)], config, tone, options?.fighter);
   sculptHair(headForm, config, tone);
   sculptAccessory(headForm, bodyForm, config, tone);
   for (const s of sculptors) s.close();

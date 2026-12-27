@@ -166,10 +166,10 @@ vec3 uwFog(vec3 col, vec3 wp) {
   float dist = length(d);
   vec3 dir = d / max(dist, 0.001);
   // Light that reached this point from the surface lost its red first.
-  col *= exp(min(wp.y, 0.0) * vec3(0.095, 0.036, 0.024));
+  col *= exp(min(wp.y, 0.0) * vec3(0.052, 0.024, 0.016));
   // 0.190: Shorter, moodier underwater visibility — shallow clearer, deep mysterious.
-  vec3 expF = 1.0 - exp(-dist * uDensity * vec3(0.145, 0.098, 0.086));
-  float farClamp = smoothstep(13.0, 31.0, dist);
+  vec3 expF = 1.0 - exp(-dist * uDensity * vec3(0.112, 0.074, 0.066));
+  float farClamp = smoothstep(17.0, 38.0, dist);
   vec3 f = clamp(max(expF, vec3(farClamp * 0.94)), 0.0, 1.0);
   return mix(col, fogColorFor(dir), f);
 }
@@ -274,7 +274,7 @@ void main() {
   vec3 n = normalize(vN);
   if (!gl_FrontFacing) n = -n;
   float sun = max(dot(n, normalize(vec3(0.22, 1.0, 0.12))), 0.0);
-  float lit = 0.3 + 0.62 * sun + 0.12 * max(n.y, 0.0);
+  float lit = 0.62 + 0.62 * sun + 0.12 * max(n.y, 0.0);
   vec3 col = base * lit * vec3(0.92, 1.0, 1.02);
   float ca = caustic(vW.xz) * smoothstep(0.08, 0.78, n.y) * exp(vW.y * 0.068) * uCaust;
   col += base * ca * 1.15 + ca * vec3(0.08, 0.15, 0.17);
@@ -865,8 +865,8 @@ export class DiveScene {
     this.shared = {
       uTime: { value: 0 },
       uCamPos: { value: new THREE.Vector3() },
-      uFogTop: { value: new THREE.Color(0x4cc0d6) },
-      uFogDeep: { value: new THREE.Color(0x031a30) },
+      uFogTop: { value: new THREE.Color(0x58ccd4) },
+      uFogDeep: { value: new THREE.Color(0x0a3f5e) },
       uDensity: { value: 1 },
       uCaustTex: { value: caustics() },
       uCaust: { value: 1 },

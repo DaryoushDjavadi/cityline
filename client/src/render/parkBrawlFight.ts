@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import type { BrawlEvent, BrawlFighterState, BrawlMatchState, BrawlSide } from "../../../shared/src/brawl.ts";
 import { otherSide } from "../../../shared/src/brawl.ts";
-import { ballPart as ball, box, compose, cylPart as cyl } from "./models.ts";
+import { buildOpponentRig, buildOwnArm, type OpponentRig } from "./fightFigure.ts";
 
 const WALK_Y = 0.08;
 /** 0.197: Balanced boxing distance & eye-level framing so opponent's head, torso & fists stay centered on portrait phones and desktop. */
@@ -41,6 +41,7 @@ interface Spark {
   life: number;
   maxLife: number;
   spin: number;
+  size: number;
 }
 
 interface ImpactRing {
@@ -50,237 +51,22 @@ interface ImpactRing {
   maxScale: number;
 }
 
-interface OpponentRig {
-  root: THREE.Group;
-  body: THREE.Group;
-  hips: THREE.Group;
-  leftLeg: THREE.Group;
-  rightLeg: THREE.Group;
-  torso: THREE.Group;
-  head: THREE.Group;
-  faceNormal: THREE.Group;
-  faceWince: THREE.Group;
-  faceKo: THREE.Group;
-  leftArm: THREE.Group;
-  rightArm: THREE.Group;
-  telegraph: THREE.Group;
-  koStars: THREE.Group;
-}
-
-function buildOpponentRig(shirtColor: number, mat: THREE.Material): OpponentRig {
-  const skin = 0xe9cfa6;
-  const skinShade = 0xd6b485;
-  const trousers = 0x2d3a4c;
-  const shoe = 0x2b221e;
-  const belt = 0x3b281c;
-  const tape = 0xf4e8cf;
-  const hair = 0x3f2c1f;
-
-  const root = new THREE.Group();
-  const body = new THREE.Group();
-  const hips = new THREE.Group();
-  hips.position.set(0, 0.64, 0);
-
-  // Articulated legs for lively boxer footwork & stance bounce
-  const makeLeg = (side: -1 | 1): THREE.Group => {
-    const leg = new THREE.Group();
-    leg.position.set(side * 0.14, 0, side === -1 ? 0.08 : -0.08);
-    const mesh = new THREE.Mesh(compose([
-      cyl(0, -0.26, 0, 0.095, 0.54, trousers),
-      box(0, -0.57, 0.04, 0.165, 0.11, 0.28, shoe),
-      box(0, -0.61, 0.05, 0.172, 0.03, 0.29, 0xede5d4),
-    ]), mat);
-    leg.add(mesh);
-    hips.add(leg);
-    return leg;
-  };
-  const leftLeg = makeLeg(-1);
-  const rightLeg = makeLeg(1);
-
-  // Pelvis + belt
-  const pelvisMesh = new THREE.Mesh(compose([
-    box(0, 0.02, 0, 0.42, 0.16, 0.24, trousers),
-    box(0, 0.1, 0, 0.44, 0.055, 0.255, belt),
-    box(0, 0.1, 0.13, 0.08, 0.06, 0.02, 0xd9a84e),
-  ]), mat);
-  hips.add(pelvisMesh);
-
-  // Articulated upper torso for punch twist & hit recoil
-  const torso = new THREE.Group();
-  torso.position.set(0, 0.12, 0);
-  const torsoMesh = new THREE.Mesh(compose([
-    box(0, 0.24, 0, 0.48, 0.46, 0.26, shirtColor),
-    // Collar + shirt trim
-    cyl(0, 0.47, 0, 0.11, 0.08, skin),
-    box(0, 0.44, 0.12, 0.18, 0.08, 0.04, tape),
-    // Broad shoulder caps
-    ball(-0.27, 0.39, 0, 0.105, shirtColor),
-    ball(0.27, 0.39, 0, 0.105, shirtColor),
-  ]), mat);
-  torso.add(torsoMesh);
-
-  // Expressive head with swappable facial states (normal / wince / KO)
-  const head = new THREE.Group();
-  head.position.set(0, 0.62, 0);
-  const headBase = new THREE.Mesh(compose([
-    ball(0, 0, 0, 0.19, skin),
-    // Sculpted hair cap + sideburns
-    ball(0, 0.095, -0.02, 0.188, hair, 0.1),
-    box(-0.17, 0.02, 0.02, 0.04, 0.11, 0.09, hair),
-    box(0.17, 0.02, 0.02, 0.04, 0.11, 0.09, hair),
-    // Ears & nose
-    ball(-0.185, -0.01, 0, 0.042, skinShade),
-    ball(0.185, -0.01, 0, 0.042, skinShade),
-    ball(0, -0.015, 0.19, 0.032, skinShade),
-  ]), mat);
-  head.add(headBase);
-
-  // Face 1: Normal / determined boxer
-  const faceNormal = new THREE.Group();
-  faceNormal.add(new THREE.Mesh(compose([
-    // Eye whites
-    ball(-0.065, 0.02, 0.168, 0.032, 0xfaf7f0),
-    ball(0.065, 0.02, 0.168, 0.032, 0xfaf7f0),
-    // Pupils
-    ball(-0.062, 0.018, 0.19, 0.018, 0x1a1410),
-    ball(0.062, 0.018, 0.19, 0.018, 0x1a1410),
-    // Determined angry eyebrows
-    box(-0.068, 0.062, 0.178, 0.082, 0.024, 0.024, 0x201712, { rz: -0.34 }),
-    box(0.068, 0.062, 0.178, 0.082, 0.024, 0.024, 0x201712, { rz: 0.34 }),
-    // Determined grimace mouth
-    box(0, -0.072, 0.175, 0.09, 0.026, 0.022, 0x6b2824),
-    box(0, -0.072, 0.185, 0.062, 0.012, 0.01, 0xfaf5e8),
-  ]), mat));
-  head.add(faceNormal);
-
-  // Face 2: Hit wince / stunned (> < eyes + open shout)
-  const faceWince = new THREE.Group();
-  faceWince.visible = false;
-  faceWince.add(new THREE.Mesh(compose([
-    // Squeezed > < eyes
-    box(-0.065, 0.032, 0.182, 0.062, 0.016, 0.018, 0x1e1510, { rz: -0.45 }),
-    box(-0.065, 0.008, 0.182, 0.062, 0.016, 0.018, 0x1e1510, { rz: 0.45 }),
-    box(0.065, 0.032, 0.182, 0.062, 0.016, 0.018, 0x1e1510, { rz: 0.45 }),
-    box(0.065, 0.008, 0.182, 0.062, 0.016, 0.018, 0x1e1510, { rz: -0.45 }),
-    // Raised pain brows
-    box(-0.07, 0.07, 0.176, 0.075, 0.02, 0.02, 0x201712, { rz: 0.25 }),
-    box(0.07, 0.07, 0.176, 0.075, 0.02, 0.02, 0x201712, { rz: -0.25 }),
-    // Open grimacing mouth
-    box(0, -0.075, 0.176, 0.088, 0.056, 0.025, 0x5c1c18),
-  ]), mat));
-  head.add(faceWince);
-
-  // Face 3: K.O. dizzy (X X eyes + slack mouth)
-  const faceKo = new THREE.Group();
-  faceKo.visible = false;
-  faceKo.add(new THREE.Mesh(compose([
-    box(-0.065, 0.022, 0.182, 0.072, 0.018, 0.018, 0x1a120e, { rz: 0.78 }),
-    box(-0.065, 0.022, 0.182, 0.072, 0.018, 0.018, 0x1a120e, { rz: -0.78 }),
-    box(0.065, 0.022, 0.182, 0.072, 0.018, 0.018, 0x1a120e, { rz: 0.78 }),
-    box(0.065, 0.022, 0.182, 0.072, 0.018, 0.018, 0x1a120e, { rz: -0.78 }),
-    ball(0, -0.076, 0.178, 0.036, 0x4d1815),
-  ]), mat));
-  head.add(faceKo);
-
-  torso.add(head);
-
-  // Articulated arms with sleeves, cuffs & taped boxer fists
-  const makeArm = (side: -1 | 1): THREE.Group => {
-    const pivot = new THREE.Group();
-    pivot.position.set(side * 0.31, 0.39, 0.03);
-    const arm = new THREE.Mesh(compose([
-      // Upper arm sleeve
-      cyl(0, -0.15, 0, 0.074, 0.32, shirtColor),
-      // Sleeve cuff
-      cyl(0, -0.29, 0.02, 0.072, 0.038, tape),
-      // Bent forearm
-      cyl(0, -0.36, 0.09, 0.062, 0.24, skin, { rx: 0.65 }),
-      // Wrist wrap
-      cyl(0, -0.43, 0.17, 0.066, 0.055, tape, { rx: 0.65 }),
-      // Chunky boxer fist
-      box(0, -0.47, 0.24, 0.145, 0.135, 0.155, skin),
-      box(-side * 0.065, -0.45, 0.22, 0.05, 0.055, 0.085, skinShade),
-    ]), mat);
-    pivot.add(arm);
-    torso.add(pivot);
-    return pivot;
-  };
-  const leftArm = makeArm(-1);
-  const rightArm = makeArm(1);
-
-  // Double-layered bright telegraph cue around right fist for heavy hook windup
-  const telegraph = new THREE.Group();
-  telegraph.position.set(0, -0.47, 0.28);
-  telegraph.visible = false;
-  const outerRing = new THREE.Mesh(
-    new THREE.RingGeometry(0.15, 0.25, 20),
-    new THREE.MeshBasicMaterial({ color: 0xffb830, side: THREE.DoubleSide, transparent: true, opacity: 0.95, depthTest: false }),
-  );
-  const innerGlow = new THREE.Mesh(
-    new THREE.CircleGeometry(0.15, 16),
-    new THREE.MeshBasicMaterial({ color: 0xff5a20, side: THREE.DoubleSide, transparent: true, opacity: 0.42, depthTest: false }),
-  );
-  telegraph.add(outerRing, innerGlow);
-  rightArm.add(telegraph);
-
-  // Orbiting K.O. golden stars
-  const koStars = new THREE.Group();
-  koStars.position.set(0, 0.96, 0);
-  koStars.visible = false;
-  const starGeo = new THREE.OctahedronGeometry(0.075, 0);
-  const starMat = new THREE.MeshBasicMaterial({ color: 0xffd23f });
-  for (let i = 0; i < 5; i += 1) {
-    const s = new THREE.Mesh(starGeo, starMat);
-    const a = (i / 5) * Math.PI * 2;
-    s.position.set(Math.cos(a) * 0.34, Math.sin(a * 2) * 0.04, Math.sin(a) * 0.34);
-    koStars.add(s);
-  }
-  torso.add(koStars);
-
-  hips.add(torso);
-  body.add(hips);
-  root.add(body);
-  return {
-    root,
-    body,
-    hips,
-    leftLeg,
-    rightLeg,
-    torso,
-    head,
-    faceNormal,
-    faceWince,
-    faceKo,
-    leftArm,
-    rightArm,
-    telegraph,
-    koStars,
-  };
-}
-
-function buildFirstPersonArm(side: -1 | 1, shirtColor: number, mat: THREE.Material): THREE.Group {
-  const skin = 0xe9cfa6;
-  const skinShade = 0xd7b687;
-  const cuff = 0xf4e8cf;
-  const wrap = 0xc93b2b;
-  const g = new THREE.Group();
-  // Forearm extending toward -Z (forward from camera)
-  const mesh = new THREE.Mesh(compose([
-    // Sleeve
-    cyl(0, -0.02, 0.25, 0.072, 0.36, shirtColor, { rx: Math.PI / 2 }),
-    // Crisp cuff band
-    cyl(0, -0.02, 0.068, 0.068, 0.04, cuff, { rx: Math.PI / 2 }),
-    // Forearm skin + wrist tape
-    cyl(0, -0.015, -0.015, 0.056, 0.14, skin, { rx: Math.PI / 2 }),
-    cyl(0, -0.012, -0.055, 0.06, 0.048, cuff, { rx: Math.PI / 2 }),
-    // Sculpted fist + boxing tape wrap + thumb + knuckle ridge
-    box(0, -0.004, -0.125, 0.132, 0.12, 0.145, skin),
-    box(0, 0.002, -0.128, 0.136, 0.058, 0.075, wrap),
-    box(-side * 0.07, 0.02, -0.102, 0.052, 0.056, 0.09, skinShade, { ry: side * 0.36 }),
-    box(0, 0.01, -0.194, 0.122, 0.08, 0.032, skinShade),
-  ]), mat);
-  g.add(mesh);
-  return g;
+/** Haltung des Gegners: Winkel aller Gelenke, dahin gleitet die Figur. Paare: [links, rechts]. */
+interface Stance {
+  arm: [number, number];
+  spread: [number, number];
+  elbow: [number, number];
+  leg: [number, number];
+  splay: number;
+  knee: [number, number];
+  hips: number;
+  bend: number;
+  twist: number;
+  lean: number;
+  head: [number, number, number];
+  y: number;
+  side: number;
+  back: number;
 }
 
 /**
@@ -290,7 +76,6 @@ function buildFirstPersonArm(side: -1 | 1, shirtColor: number, mat: THREE.Materi
  */
 export class ParkBrawlFightRenderer {
   readonly group = new THREE.Group();
-  private readonly mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.66, metalness: 0.04 });
   private readonly sparkGeo = new THREE.OctahedronGeometry(0.068, 0);
   private readonly ringGeo = new THREE.RingGeometry(0.08, 0.15, 20);
   private readonly fpRoot = new THREE.Group();
@@ -315,6 +100,7 @@ export class ParkBrawlFightRenderer {
   private punchTilt = 0;
   private oppRecoilZ = 0;
   private oppKoBlend = 0;
+  private stance: Stance | null = null;
   private oppBlockPulse = 0;
   private time = 0;
   private lastEventSeq = 0;
@@ -347,6 +133,8 @@ export class ParkBrawlFightRenderer {
     localSide: BrawlSide;
     localShirt: number;
     oppShirt: number;
+    /** Blickrichtung von Kämpfer A (Einheitsvektor), am besten den Weg entlang. */
+    facing?: { x: number; z: number };
     camera: THREE.PerspectiveCamera;
     camTarget: THREE.Vector3;
   }): void {
@@ -354,8 +142,9 @@ export class ParkBrawlFightRenderer {
     this.active = true;
     this.group.visible = true;
     this.center.set(opts.x, WALK_Y, opts.z);
-    // Fighter A faces -Z, Fighter B faces +Z so both stand face-to-face on the same path spot
-    this.axis.set(0, 0, opts.localSide === "A" ? -1 : 1);
+    // Beide stehen sich auf demselben Wegstück gegenüber
+    const facing = opts.facing ?? { x: 0, z: -1 };
+    this.axis.set(facing.x, 0, facing.z).multiplyScalar(opts.localSide === "A" ? 1 : -1);
     this.startCamPos.copy(opts.camera.position);
     this.startCamLook.copy(opts.camTarget);
     this.savedFov = opts.camera.fov;
@@ -377,16 +166,17 @@ export class ParkBrawlFightRenderer {
     this.localShirt = opts.localShirt;
     this.oppShirt = opts.oppShirt;
 
-    this.fpLeft = buildFirstPersonArm(-1, this.localShirt, this.mat);
-    this.fpRight = buildFirstPersonArm(1, this.localShirt, this.mat);
+    this.fpLeft = buildOwnArm(-1, this.localShirt);
+    this.fpRight = buildOwnArm(1, this.localShirt);
     this.fpRoot.add(this.fpLeft, this.fpRight);
 
-    this.opp = buildOpponentRig(this.oppShirt, this.mat);
+    this.opp = buildOpponentRig(this.oppShirt, Math.round(opts.x * 7 + opts.z * 13) + this.oppShirt);
     const oppPos = this.tmpOppBase.copy(this.center).addScaledVector(this.axis, FIGHTER_DIST * 0.5);
     this.opp.root.position.set(oppPos.x, WALK_Y, oppPos.z);
     // Face back toward local fighter
     this.opp.root.rotation.y = Math.atan2(-this.axis.x, -this.axis.z);
-    this.group.add(this.opp.root);
+    this.group.add(this.opp.root, this.opp.telegraph);
+    this.stance = null;
   }
 
   stop(): void {
@@ -414,7 +204,7 @@ export class ParkBrawlFightRenderer {
     };
     if (this.fpLeft) { this.fpRoot.remove(this.fpLeft); disposeRig(this.fpLeft); this.fpLeft = null; }
     if (this.fpRight) { this.fpRoot.remove(this.fpRight); disposeRig(this.fpRight); this.fpRight = null; }
-    if (this.opp) { this.group.remove(this.opp.root); disposeRig(this.opp.root); this.opp = null; }
+    if (this.opp) { this.group.remove(this.opp.root, this.opp.telegraph); disposeRig(this.opp.root); disposeRig(this.opp.telegraph); this.opp = null; }
     for (const s of this.sparks) {
       this.group.remove(s.mesh);
       (s.mesh.material as THREE.Material).dispose();
@@ -446,6 +236,7 @@ export class ParkBrawlFightRenderer {
       m.position.copy(base);
       const ang = Math.random() * Math.PI * 2;
       const spd = (isBig ? 2.1 : 1.4) + Math.random() * (isBig ? 3.2 : 2.3);
+      m.scale.setScalar(onOpponent ? 1.5 : 0.33);
       this.group.add(m);
       this.sparks.push({
         mesh: m,
@@ -455,6 +246,8 @@ export class ParkBrawlFightRenderer {
         life: 0,
         maxLife: 0.34 + Math.random() * 0.26,
         spin: (Math.random() > 0.5 ? 1 : -1) * (8 + Math.random() * 7),
+        // Treffer am eigenen Kopf: winzig, sonst verdecken die Splitter das ganze Bild
+        size: onOpponent ? 1 : 0.22,
       });
     }
 
@@ -609,7 +402,7 @@ export class ParkBrawlFightRenderer {
       sp.mesh.rotation.x += dt * sp.spin;
       sp.mesh.rotation.y += dt * (sp.spin * 0.75);
       const frac = 1 - sp.life / sp.maxLife;
-      sp.mesh.scale.setScalar(0.45 + frac * 1.05);
+      sp.mesh.scale.setScalar((0.45 + frac * 1.05) * sp.size);
       (sp.mesh.material as THREE.MeshBasicMaterial).opacity = frac;
     }
 
@@ -639,14 +432,14 @@ export class ParkBrawlFightRenderer {
 
     // Base boxer guard pose in camera space (+X right, +Y up, -Z forward)
     let lx = -0.27 + bobX;
-    let ly = -0.24 + bobY;
+    let ly = -0.21 + bobY;
     let lz = -0.39;
     let lrx = 0.3;
     let lry = -0.22;
     let lrz = -0.08;
 
     let rx = 0.27 - bobX;
-    let ry = -0.24 + bobY * 0.85;
+    let ry = -0.21 + bobY * 0.85;
     let rz = -0.39;
     let rrx = 0.3;
     let rry = 0.22;
@@ -725,173 +518,135 @@ export class ParkBrawlFightRenderer {
   }
 
   private animateOpponent(rig: OpponentRig, opp: BrawlFighterState, dt: number): void {
-    const basePos = this.tmpOppBase.copy(this.center).addScaledVector(this.axis, FIGHTER_DIST * 0.5);
     const p = opp.stateDur > 0 ? Math.min(1, opp.stateTime / opp.stateDur) : 0;
-
-    // Facial expression selection
     const isKo = opp.phase === "ko";
-    const isWince = !isKo && (opp.phase === "stunned" || opp.hitFlash > 0.12);
-    rig.faceKo.visible = isKo;
-    rig.faceWince.visible = isWince;
-    rig.faceNormal.visible = !isKo && !isWince;
-
-    let sideShift = 0;
-    let backShift = this.oppRecoilZ;
-    let bodyY = 0;
-    let bodyTiltX = 0;
-    let bodyTiltZ = 0;
-    let torsoYaw = -0.24; // classic orthodox boxing stance angle
-    let torsoTiltX = 0.06;
-    let lArmX = -1.08;
-    let lArmZ = 0.22;
-    let rArmX = -0.96;
-    let rArmZ = -0.24;
-    let lLegX = 0;
-    let rLegX = 0;
-    let headX = 0;
-    let headY = 0.18;
-    let headZ = 0;
-
-    rig.telegraph.visible = false;
+    const isHit = !isKo && (opp.phase === "stunned" || opp.hitFlash > 0.12);
+    rig.out.visible = isKo;
+    rig.hit.visible = isHit;
+    rig.angry.visible = !isKo && !isHit;
+    for (const eye of rig.eyes) eye.visible = rig.angry.visible;
     rig.koStars.visible = isKo;
+    this.oppKoBlend = isKo ? Math.min(1, this.oppKoBlend + dt / 0.42) : 0;
+
+    // Grundhaltung: Fäuste vor dem Kinn, Knie weich, von Fuß zu Fuß
+    const step = this.time * 5.2;
+    const sway = Math.sin(step * 0.5);
+    const s: Stance = {
+      arm: [-0.86 + Math.sin(step) * 0.07, -0.7 - Math.sin(step) * 0.07],
+      spread: [0.12, 0.16],
+      elbow: [-1.62, -1.86],
+      leg: [-0.34 + Math.sin(step) * 0.08, 0.04 - Math.sin(step) * 0.08],
+      splay: 0.13,
+      knee: [0.42, 0.5],
+      hips: 0,
+      bend: 0.1,
+      twist: -0.24 + sway * 0.12,
+      lean: 0,
+      head: [0.06, 0.18 - sway * 0.1, 0],
+      y: -0.035 + Math.abs(Math.sin(step)) * 0.035,
+      side: sway * 0.09,
+      back: this.oppRecoilZ,
+    };
 
     if (isKo) {
-      // Smooth animated stumble & collapse instead of snapping
-      this.oppKoBlend = Math.min(1, this.oppKoBlend + dt / 0.42);
+      // Plumpst auf den Hosenboden und sieht Sterne
       const k = 1 - Math.pow(1 - this.oppKoBlend, 3);
-      bodyY = -0.52 * k;
-      backShift += 0.42 * k;
-      bodyTiltX = -0.82 * k;
-      bodyTiltZ = Math.sin(this.time * 4.2) * 0.08 * k;
-      torsoYaw = 0;
-      lArmX = -0.25; lArmZ = 0.65 * k;
-      rArmX = -0.25; rArmZ = -0.65 * k;
-      lLegX = 0.35 * k;
-      rLegX = -0.25 * k;
-      rig.koStars.rotation.y = this.time * 4.8;
-      headX = -0.35 * k;
-      headZ = Math.sin(this.time * 5.6) * 0.24;
-    } else {
-      this.oppKoBlend = 0;
-      if (opp.phase === "block") {
-        const bp = this.oppBlockPulse;
-        lArmX = -1.62 + bp * 0.18; lArmZ = -0.46;
-        rArmX = -1.62 + bp * 0.18; rArmZ = 0.46;
-        torsoYaw = 0;
-        torsoTiltX = 0.14 - bp * 0.12;
-        bodyY = -0.05;
-        backShift += bp * 0.12;
-        headX = 0.16;
-        headY = 0;
-      } else if (opp.phase === "dodgeL" || opp.phase === "dodgeR") {
-        const curve = Math.sin(p * Math.PI);
-        const dir = opp.phase === "dodgeL" ? 1 : -1;
-        sideShift = dir * 0.56 * curve;
-        bodyTiltZ = -dir * 0.3 * curve;
-        torsoYaw = -dir * 0.32 * curve;
-        bodyY = -0.1 * curve;
-        lLegX = dir * 0.22 * curve;
-        rLegX = -dir * 0.22 * curve;
-        headY = 0;
-      } else if (opp.phase === "stunned") {
-        const wob = Math.sin(this.time * 24);
-        bodyTiltX = -0.34 * Math.sin(p * Math.PI);
-        bodyTiltZ = wob * 0.18;
-        torsoYaw = wob * 0.22;
-        lArmX = -0.28; lArmZ = 0.62;
-        rArmX = -0.28; rArmZ = -0.62;
-        headX = -0.32;
-        headY = wob * 0.32;
-      } else if (opp.phase === "windup") {
-        if (opp.move === "heavy") {
-          // Unmistakable telegraph: torso winds back, right fist cocks far back with glowing ring!
-          torsoYaw = -0.68 * p;
-          torsoTiltX = -0.16 * p;
-          rArmX = -0.35 + p * 0.92;
-          rArmZ = -0.78 - p * 0.42;
-          lArmX = -1.25; lArmZ = 0.38;
-          bodyY = -0.06 * p;
-          rig.telegraph.visible = true;
-          const pulse = 0.86 + Math.sin(this.time * 32) * 0.28;
-          rig.telegraph.scale.setScalar(pulse);
-          rig.telegraph.rotation.z = this.time * 6;
-          headY = 0.45 * p;
-        } else if (opp.move === "jabL") {
-          torsoYaw = -0.38 * p;
-          lArmX = -0.58;
-          lArmZ = 0.32;
-          headY = 0.2;
-        } else {
-          torsoYaw = 0.28 * p;
-          rArmX = -0.58;
-          rArmZ = -0.32;
-          headY = -0.15;
-        }
-      } else if (opp.phase === "strike") {
-        if (opp.move === "heavy") {
-          // Full torso whip-through on power hook
-          torsoYaw = -0.4 + p * 1.1;
-          torsoTiltX = 0.28;
-          rArmX = -1.85;
-          rArmZ = 0.56;
-          lArmX = -0.85; lArmZ = 0.45;
-          backShift -= 0.24 * Math.sin(p * Math.PI);
-          headY = -0.2;
-        } else if (opp.move === "jabL") {
-          torsoYaw = 0.34;
-          torsoTiltX = 0.16;
-          lArmX = -1.78;
-          lArmZ = -0.1;
-          backShift -= 0.14;
-          headY = -0.15;
-        } else {
-          torsoYaw = -0.42;
-          torsoTiltX = 0.16;
-          rArmX = -1.78;
-          rArmZ = 0.1;
-          backShift -= 0.14;
-          headY = 0.18;
-        }
+      Object.assign(s, {
+        arm: [0.62 * k, 0.62 * k], spread: [-0.42, -0.42], elbow: [-0.12, -0.12],
+        leg: [-1.36 * k, -1.36 * k], splay: 0.3, knee: [0.3, 0.12],
+        bend: -0.3 * k, twist: 0, lean: 0, y: -0.47 * k, side: 0, back: 0.18 * k,
+        head: [0.2 + Math.sin(this.time * 2.8) * 0.08, Math.sin(this.time * 1.9) * 0.16, Math.sin(this.time * 2.8) * 0.2],
+      });
+      rig.koStars.rotation.y = this.time * 3.6;
+    } else if (opp.phase === "block") {
+      const push = this.oppBlockPulse;
+      Object.assign(s, { arm: [-1.02 + push * 0.14, -1.02 + push * 0.14], spread: [0.3, 0.3], elbow: [-1.92, -1.92], bend: 0.2 - push * 0.12, twist: 0, y: -0.07, side: 0, head: [0.24, 0, 0] });
+      s.back += push * 0.12;
+    } else if (opp.phase === "dodgeL" || opp.phase === "dodgeR") {
+      const curve = Math.sin(p * Math.PI);
+      const dir = opp.phase === "dodgeL" ? 1 : -1;
+      Object.assign(s, { side: dir * 0.56 * curve, lean: -dir * 0.3 * curve, twist: -dir * 0.32 * curve, y: -0.035 - 0.08 * curve, knee: [0.42 + 0.4 * curve, 0.5 + 0.4 * curve], leg: [-0.34 - 0.2 * curve, 0.04 - 0.2 * curve], head: [0.06, 0, dir * 0.12 * curve] });
+    } else if (opp.phase === "stunned") {
+      const wobble = Math.sin(this.time * 18);
+      Object.assign(s, { bend: -0.3 * Math.sin(p * Math.PI), lean: wobble * 0.09, twist: wobble * 0.18, arm: [-0.5, -0.4], spread: [-0.5, -0.55], elbow: [-0.95, -0.85], head: [-0.3, wobble * 0.26, 0.1] });
+    } else if (opp.phase === "windup") {
+      if (opp.move === "heavy") {
+        // Holt weit aus: Oberkörper dreht weg, Faust geht nach hinten außen
+        s.twist = -0.75 * p;
+        s.bend = 0.1 - 0.14 * p;
+        s.arm[1] = -0.7 + 0.8 * p;
+        s.spread[1] = 0.16 - 1.0 * p;
+        s.elbow[1] = -1.86 + 0.2 * p;
+        s.y = -0.035 - 0.05 * p;
+        s.head[1] = 0.2 + 0.45 * p;
       } else {
-        // Lively boxer footwork & rhythmic guard bounce
-        const step = this.time * 5.2;
-        const hop = Math.abs(Math.sin(step));
-        bodyY = hop * 0.065;
-        sideShift = Math.sin(step * 0.5) * 0.09;
-        lLegX = Math.sin(step) * 0.18;
-        rLegX = -Math.sin(step) * 0.18;
-        torsoYaw = -0.24 + Math.sin(step * 0.5) * 0.12;
-        lArmX = -1.1 + Math.sin(step) * 0.14;
-        rArmX = -0.98 - Math.sin(step) * 0.14;
-        headY = 0.18 - Math.sin(step * 0.5) * 0.1;
+        const k = opp.move === "jabL" ? 0 : 1;
+        s.twist = k === 0 ? -0.38 * p : 0.28 * p;
+        s.arm[k] = -0.35;
+        s.elbow[k] = -2.0;
+        s.head[1] = k === 0 ? 0.2 : -0.15;
       }
-
-      // Snappy head & torso recoil when taking a hit
-      if (opp.hitFlash > 0.05) {
-        const hf = opp.hitFlash;
-        torsoTiltX -= hf * 0.34;
-        headX -= hf * 0.48;
-        headY += Math.sin(this.time * 38) * hf * 0.32;
+    } else if (opp.phase === "strike") {
+      if (opp.move === "heavy") {
+        const swing = Math.sin(p * Math.PI);
+        Object.assign(s, { twist: -0.4 + p * 1.2, bend: 0.28, y: -0.06, head: [0.1, -0.2, 0] });
+        s.arm[1] = -1.46;
+        s.spread[1] = -0.2 + p * 0.6;
+        s.elbow[1] = -0.75;
+        s.back -= 0.3 * swing;
+      } else {
+        const k = opp.move === "jabL" ? 0 : 1;
+        Object.assign(s, { twist: k === 0 ? 0.4 : -0.46, bend: 0.16, head: [0.06, k === 0 ? -0.2 : 0.22, 0] });
+        s.arm[k] = -1.5;
+        s.spread[k] = 0.2;
+        s.elbow[k] = -0.1;
+        s.back -= 0.18;
       }
     }
+    if (!isKo && opp.hitFlash > 0.05) {
+      s.bend -= opp.hitFlash * 0.3;
+      s.head[0] -= opp.hitFlash * 0.42;
+      s.head[1] += Math.sin(this.time * 38) * opp.hitFlash * 0.28;
+    }
 
-    rig.root.position.set(
-      basePos.x + this.tmpRight.x * sideShift + this.axis.x * backShift,
-      WALK_Y + bodyY,
-      basePos.z + this.tmpRight.z * sideShift + this.axis.z * backShift,
-    );
-    rig.body.rotation.set(bodyTiltX, 0, bodyTiltZ);
-    rig.torso.rotation.set(torsoTiltX, torsoYaw, 0);
-    rig.leftLeg.rotation.set(lLegX, 0, 0);
-    rig.rightLeg.rotation.set(rLegX, 0, 0);
-    rig.head.rotation.set(headX, headY, headZ);
-    rig.leftArm.rotation.set(lArmX, 0, lArmZ);
-    rig.rightArm.rotation.set(rArmX, 0, rArmZ);
+    // Weich in die neue Haltung gleiten statt umzuspringen (Schläge fast sofort)
+    const now = this.stance ?? s;
+    const k = this.stance ? 1 - Math.exp(-dt * (opp.phase === "strike" ? 60 : 24)) : 1;
+    for (const key of Object.keys(s) as (keyof Stance)[]) {
+      const to = s[key];
+      const from = now[key];
+      if (typeof to === "number") (s as unknown as Record<string, number>)[key] = (from as number) + (to - (from as number)) * k;
+      else for (let i = 0; i < to.length; i += 1) to[i] = (from as number[])[i]! + (to[i]! - (from as number[])[i]!) * k;
+    }
+    this.stance = s;
+
+    const base = this.tmpOppBase.copy(this.center).addScaledVector(this.axis, FIGHTER_DIST * 0.5);
+    rig.root.position.set(base.x + this.tmpRight.x * s.side + this.axis.x * s.back, WALK_Y + s.y, base.z + this.tmpRight.z * s.side + this.axis.z * s.back);
+    rig.root.rotation.z = s.lean;
+    rig.hips.rotation.x = s.hips;
+    rig.spine.rotation.set(s.bend, s.twist, 0);
+    rig.head.rotation.set(s.head[0], s.head[1], s.head[2]);
+    for (const i of [0, 1] as const) {
+      const out = i === 0 ? -1 : 1;
+      rig.arms[i].rotation.set(s.arm[i], 0, -out * s.spread[i]);
+      rig.elbows[i].rotation.set(s.elbow[i], 0, 0);
+      rig.legs[i].rotation.set(s.leg[i], 0, out * s.splay);
+      rig.knees[i].rotation.set(s.knee[i], 0, 0);
+      rig.ankles[i].rotation.set(isKo ? 0.1 : -s.leg[i] - s.knee[i], 0, isKo ? 0 : -out * s.splay);
+    }
+
+    // Warnring um die Faust, immer zur Kamera gedreht
+    rig.telegraph.visible = opp.phase === "windup" && opp.move === "heavy";
+    if (rig.telegraph.visible && this.cameraRef) {
+      rig.root.updateMatrixWorld(true);
+      this.group.worldToLocal(rig.fist.getWorldPosition(rig.telegraph.position));
+      rig.telegraph.quaternion.copy(this.cameraRef.quaternion);
+      rig.telegraph.scale.setScalar(0.9 + Math.sin(this.time * 32) * 0.18);
+    }
   }
 
   dispose(): void {
     this.stop();
-    this.mat.dispose();
     this.sparkGeo.dispose();
     this.ringGeo.dispose();
   }

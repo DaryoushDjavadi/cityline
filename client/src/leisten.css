@@ -1022,3 +1022,91 @@ body[data-ride-edit="on"] #park-view :is(.pk-build, .pk-hint) { display: none !i
 #lobby:not([hidden]):has(#lobby-profiles:not([hidden])) { background: linear-gradient(180deg, rgba(47, 37, 48, 0.34), rgba(47, 37, 48, 0.1) 60%) !important; }
 #lobby:has(#lobby-profiles:not([hidden])) .lobby-sheet { background: transparent !important; box-shadow: none !important; }
 #lobby:has(#lobby-profiles:not([hidden])) #lobby-title { text-shadow: 0 3px 0 #4a3a46, 0 0 1px #4a3a46, 0 6px 18px rgba(47, 37, 48, 0.45) !important; }
+
+/* ---------- Im Bergwerk: eigene Anzeigen statt Stadtleiste ---------- */
+body[data-mine="on"] :is(#topbar, #quest, #coop-bar) { display: none !important; }
+.mine-hud { padding: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left)) !important; }
+.mine-top { flex-wrap: nowrap; }
+.mine-plates { gap: 2px 16px; padding: 9px 14px; border-radius: 12px; background: var(--ls-pflaume); box-shadow: 0 4px 0 var(--ls-pflaume-tief); }
+.mine-plate { padding: 0 !important; border: 0; border-radius: 0; background: none; box-shadow: none; }
+.mine-plate em { font-size: 13px; letter-spacing: 0; text-transform: none; color: #e6d9c6; }
+.mine-plate b { font: 700 16px/1.2 var(--cl-text) !important; color: #fff; }
+.mine-exit-btn { flex: none; min-height: 44px; padding: 0 16px !important; border: 0; border-radius: 11px; background: var(--ls-rot); color: #fff; font: 700 15px/1.1 var(--cl-text) !important; box-shadow: 0 4px 0 var(--ls-rot-tief); }
+.mine-exit-btn:active, .mine-assist-btn:active, .mine-mat-btn:active { transform: translateY(3px); box-shadow: 0 1px 0 rgba(56, 45, 54, 0.4); }
+.mine-warn { border: 0; background: var(--ls-gelb); color: var(--ls-tinte); font: 700 15px/1.3 var(--cl-text); box-shadow: 0 4px 0 var(--ls-gelb-tief); }
+.mine-dock { padding: 10px; border: 0; border-radius: 14px; background: var(--ls-pflaume); box-shadow: 0 5px 0 var(--ls-pflaume-tief); }
+.mine-hint { font: 500 14px/1.3 var(--cl-text) !important; color: #f3e9d2; }
+.mine-mat-btn { min-height: 62px !important; padding: 8px 10px !important; border: 0; border-radius: 10px; background: rgba(250, 243, 228, 0.16); color: #f3e9d2; }
+.mine-mat-btn.active { background: var(--ls-karte); color: var(--ls-tinte); box-shadow: 0 4px 0 rgba(40, 28, 36, 0.4); }
+.mine-mat-btn.targeted { outline: 3px solid var(--ls-gelb); outline-offset: 0; }
+.mine-mat-name { font: 700 15px/1.15 var(--cl-text) !important; }
+.mine-mat-reward { font: 500 13px/1.2 var(--cl-text) !important; color: inherit; white-space: normal; }
+.mine-mat-swatch { width: 28px; height: 7px; opacity: 1; }
+.mine-mat-btn:not(.active) .mine-mat-bar { background: rgba(40, 28, 36, 0.35); }
+.mine-mat-btn.active .mine-mat-bar { background: rgba(91, 76, 88, 0.2); }
+.mine-assist-btn { border: 0; background: var(--ls-gelb); color: var(--ls-tinte); font: 700 17px/1.1 var(--cl-text); letter-spacing: 0; box-shadow: 0 4px 0 var(--ls-gelb-tief); }
+.mine-assist-target { background: rgba(91, 76, 88, 0.16); font-size: 14px; }
+.mine-assist-combo { background: var(--ls-rot); color: #fff; font-size: 14px; }
+.mine-popup { border: 0; background: var(--ls-karte); color: var(--ls-tinte); font: 700 16px/1.2 var(--cl-text); box-shadow: 0 4px 0 rgba(40, 28, 36, 0.4); }
+.mine-popup.assisted { background: var(--ls-gelb); }
+@media (max-width: 520px) {
+  .mine-mats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .mine-hint { display: none; }
+}
+@media (max-height: 420px) {
+  .mine-hint { display: none; }
+  .mine-dock { width: min(560px, calc(100% - 300px)); padding: 7px; }
+  .mine-mat-btn { min-height: 46px !important; padding: 5px 8px !important; }
+}
+
+/* ---------- Unter Wasser und am Wasser ---------- */
+.dive-plates { gap: 2px; padding: 8px 14px; border-radius: 12px; background: var(--ls-pflaume); box-shadow: 0 4px 0 var(--ls-pflaume-tief); }
+.dive-plate { padding: 3px 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+.dive-plate em { font-size: 14px; letter-spacing: 0; text-transform: none; color: #e6d9c6; }
+.dive-plate b { font: 700 16px/1.2 var(--cl-text); }
+.dive-lock, .dive-fight { border: 0; border-radius: 10px; background: var(--ls-karte); color: var(--ls-tinte); font: 700 15px/1.25 var(--cl-text); box-shadow: 0 4px 0 rgba(40, 28, 36, 0.4); }
+.dive-fight-bar { background: rgba(91, 76, 88, 0.2); }
+.dive-lock.monster, .dive-fight.burst { background: var(--ls-rot); color: #fff; }
+.dive-catch-pop { border: 0; border-radius: 10px; background: var(--ls-gelb); color: var(--ls-tinte); font: 700 17px/1.2 var(--cl-text); box-shadow: 0 4px 0 var(--ls-gelb-tief); }
+.dive-toast { padding: 9px 14px; border-radius: 10px; background: var(--ls-karte); font: 700 15px/1.3 var(--cl-text); box-shadow: 0 4px 0 rgba(40, 28, 36, 0.4); }
+.walk-vert button, body[data-dive="on"] .walk-hud.swim .walk-stick { border: 0; background: rgba(91, 76, 88, 0.72); }
+body[data-walk="on"] .walk-hud.swim .walk-note { left: auto; right: max(12px, env(safe-area-inset-right)); width: max-content; max-width: min(620px, calc(100vw - 178px)); border-radius: 10px; background: rgba(91, 76, 88, 0.88); font-size: 14px; }
+.wdp-row, .wdp-row:is([data-act="surf"], [data-act="wake"]) { border: 0; border-radius: 10px; background: var(--ls-karte-2); color: var(--ls-tinte); font-size: 14px; box-shadow: 0 3px 0 rgba(91, 76, 88, 0.28); }
+.wdp-row strong { font-size: 16px; }
+.wdp-row:is([data-act="surf"], [data-act="wake"], [data-act="dive"]):not(:disabled) { background: var(--ls-rot); color: #fff; box-shadow: 0 3px 0 var(--ls-rot-tief); }
+.wdp-row[data-act="cancel"] { border: 0; background: var(--ls-karte-2); font-size: 15px; }
+.wdp-row:disabled { opacity: 0.7; }
+.wdp-btn { border: 0; font-size: 15px; }
+.wdp-go, .wdp-surf { background: var(--ls-rot); color: #fff; box-shadow: 0 3px 0 var(--ls-rot-tief); }
+.wdp-cancel, .adb-cancel { border: 0; background: var(--ls-karte-2); font-size: 15px; box-shadow: 0 3px 0 rgba(91, 76, 88, 0.28); }
+.water-dive-prompt, .auto-dive-bar { border: 0; border-radius: 14px; background: var(--ls-karte); box-shadow: 0 5px 0 rgba(56, 45, 54, 0.35); font-size: 15px; }
+
+/* ---------- Rauferei im Park ---------- */
+.brawl-card, .brawl-mode { border: 0; border-radius: 12px; background: var(--ls-pflaume); box-shadow: 0 4px 0 var(--ls-pflaume-tief); }
+.brawl-name { font: 700 16px/1.2 var(--cl-text); color: #fff; }
+.brawl-mode { padding: 7px 12px; color: var(--ls-gelb); font: 400 14px/1.1 var(--cl-sign); letter-spacing: 0; }
+.brawl-exit-btn { min-height: 44px; padding: 0 14px; border: 0; border-radius: 11px; background: var(--ls-rot); color: #fff; font: 700 15px/1.1 var(--cl-text); box-shadow: 0 4px 0 var(--ls-rot-tief); }
+.brawl-bar { border: 0; background: rgba(40, 28, 36, 0.5); }
+.brawl-btn { border: 0; border-radius: 14px; background: var(--ls-karte); color: var(--ls-tinte); box-shadow: 0 5px 0 rgba(56, 45, 54, 0.4); }
+.brawl-btn.block { background: var(--ls-pflaume); color: #fff; box-shadow: 0 5px 0 var(--ls-pflaume-tief); }
+.brawl-btn.jab { background: var(--ls-gelb); color: var(--ls-tinte); box-shadow: 0 5px 0 var(--ls-gelb-tief); }
+.brawl-btn.heavy { background: var(--ls-rot); color: #fff; box-shadow: 0 5px 0 var(--ls-rot-tief); }
+.brawl-btn:active, .brawl-btn.active { transform: translateY(4px); box-shadow: 0 1px 0 rgba(56, 45, 54, 0.4); }
+.brawl-btn.block.active { background: #2f7f86; }
+.brawl-btn-lbl { font: 700 14px/1.05 var(--cl-text); }
+.brawl-choice-backdrop, .brawl-result { background: rgba(56, 45, 54, 0.45); }
+.brawl-choice-card, .brawl-result-card { border: 0; border-radius: 16px; background: var(--ls-karte); color: var(--ls-tinte); box-shadow: 0 6px 0 rgba(56, 45, 54, 0.4); }
+.brawl-choice-kicker { font: 700 14px/1.2 var(--cl-text); letter-spacing: 0; text-transform: none; color: var(--ls-rot-tief); }
+.brawl-choice-head h3, .brawl-result-card h2 { font: 400 22px/1.15 var(--cl-sign); letter-spacing: 0; color: var(--ls-tinte); }
+.brawl-choice-x { border: 0; border-radius: 11px; background: var(--ls-rot); color: #fff; font-size: 24px; box-shadow: 0 3px 0 var(--ls-rot-tief); }
+.brawl-choice-desc, .brawl-result-card p { font-size: 15px; color: var(--ls-tinte); }
+.brawl-choice-peace { padding: 0; border: 0; background: none; }
+.brawl-opt-title { display: none; }
+.brawl-opt-btn, .brawl-opt-btn:is(.calm, .police) { border: 0; border-radius: 11px; background: var(--ls-karte-2); color: var(--ls-tinte); font-size: 15px; box-shadow: 0 4px 0 rgba(91, 76, 88, 0.28); }
+.brawl-opt-btn.fight, .brawl-result-card .brawl-opt-btn { width: 100%; background: var(--ls-rot); color: #fff; box-shadow: 0 4px 0 var(--ls-rot-tief); }
+.brawl-fight-top { font: 400 19px/1.2 var(--cl-sign); letter-spacing: 0; }
+.brawl-opt-btn.fight small { font-size: 14px; color: #fff; }
+.brawl-stats div { border: 0; background: var(--ls-karte-2); }
+.brawl-stats span { font-size: 13px; color: var(--ls-tinte); }
+.brawl-stats strong { font-size: 19px; color: var(--ls-rot-tief); }
+.brawl-choice-head h3 { font: 700 22px/1.2 var(--cl-text); }
