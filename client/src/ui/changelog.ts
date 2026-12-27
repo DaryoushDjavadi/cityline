@@ -42,7 +42,7 @@ export const CHANGELOG: PatchNote[] = [
   },
   {
     version: "0.216.0",
-    at: "27. Dez 2026, 02:42 Uhr",
+    at: "27. Dez 2026, 02:15 Uhr",
     title: "Whips, Wheelies & kein Ruckeln im Schnee",
     items: [
       "Pitbike: Whips machst du mit dem Joystick. In der Luft nach links oder rechts, je weiter, desto quer, und vor der Landung wieder gerade drehen.",
