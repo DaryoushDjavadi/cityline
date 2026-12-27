@@ -1,0 +1,32 @@
+# Every new version on main goes live on Cloudflare by itself (docs/CLOUDFLARE.md).
+# Needs the repository secret CLOUDFLARE_API_TOKEN (template "Edit Cloudflare Workers").
+name: Spiel hochladen
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: 17999ed3f07652810ab405d62a3f3f02
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - name: Schlüssel vorhanden?
+        run: test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::Das Secret CLOUDFLARE_API_TOKEN fehlt."; exit 1; }
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx --yes wrangler@4 deploy
+      - name: Antwortet das Spiel?
+        run: curl -fsS --retry 5 --retry-delay 3 https://cityline.silicon-marjoram.workers.dev/health
