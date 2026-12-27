@@ -57,9 +57,9 @@ function chart(name: string): string {
     <pattern id="vg-hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(35)"><line x1="0" y1="0" x2="0" y2="8" stroke="#2a7f82" stroke-width="1.2"/></pattern>
     <pattern id="vg-grid" width="50" height="50" patternUnits="userSpaceOnUse"><path d="M50 0H0V50" fill="none" stroke="#f3e9d2" stroke-opacity="0.12" stroke-width="1"/></pattern>
   </defs>
-  <rect width="400" height="400" fill="#22696e"/>
-  <rect width="400" height="400" fill="url(#vg-hatch)" opacity="0.5"/>
-  <rect width="400" height="400" fill="url(#vg-grid)"/>
+  <rect x="-600" y="-600" width="1600" height="1600" fill="#22696e"/>
+  <rect x="-600" y="-600" width="1600" height="1600" fill="url(#vg-hatch)" opacity="0.5"/>
+  <rect x="-600" y="-600" width="1600" height="1600" fill="url(#vg-grid)"/>
   <g class="vg-rings" fill="none" stroke="#f3e9d2" stroke-opacity="0.2">
     <circle cx="200" cy="200" r="112"/><circle cx="200" cy="200" r="138"/>
   </g>
@@ -78,7 +78,7 @@ function chart(name: string): string {
     <path d="M0 0c-8-12-12-18-12-24a12 12 0 0 1 24 0c0 6-4 12-12 24z" fill="#e2452b" stroke="#9c2a17" stroke-width="2"/>
     <circle cy="-24" r="4.5" fill="#f3e9d2"/>
     <g transform="translate(${-w / 2} -76)">
-      <rect width="${w}" height="34" rx="5" fill="#4a3a46" stroke="#f2b33d" stroke-width="2"/>
+      <rect width="${w}" height="34" rx="5" fill="#4a3a46"/>
       <text x="${w / 2}" y="23" fill="#f3e9d2" font-size="16" text-anchor="middle" font-family="CL Sign, Arial Black, sans-serif">${label}</text>
     </g>
   </g></g>

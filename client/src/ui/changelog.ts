@@ -8,7 +8,7 @@ export interface PatchNote {
 export const CHANGELOG: PatchNote[] = [
   {
     version: "0.219.0",
-    at: "27. Dez 2026, 07:20 Uhr",
+    at: "27. Dez 2026, 07:50 Uhr",
     title: "Modellwelt",
     items: [
       "Alles sieht jetzt aus wie eine liebevoll gebaute Modellwelt: Häuser, Läden, Straßen, Bäume, Licht, Meer und Küsten.",
@@ -24,6 +24,7 @@ export const CHANGELOG: PatchNote[] = [
       "Berge mit klareren Felsen, runde Küsten mit hellen Ufern, Schiffsverkehr am Hafen und Laternen am Abend.",
       "Bauen reagiert doppelt so schnell, Laden braucht rund 6 MB weniger, und Stadt und Park laufen flüssiger.",
       "Beim Drehen der Kamera verdecken Wolken nicht mehr die Stadt.",
+      "Beitreten: Das Tippen auf „Beitreten“ geht nicht mehr ins Leere, und auf der Karte steht, wer gerade in der Stadt spielt. Der Ladebildschirm mit der Seekarte ist neu und füllt das ganze Handy.",
     ],
   },
   {

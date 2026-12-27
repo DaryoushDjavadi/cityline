@@ -1156,3 +1156,26 @@ body:has(:is(#inspector, #orders, #park-gate):not([hidden])) #zoom-rail { displa
 @media (min-width: 861px) { #park-gate { top: 98px; } }
 #park-gate :is(small, em, .pg-stat span, dt) { font-size: 13px; }
 body:not([data-plane="on"]):not([data-walk="on"]):not([data-balloon="on"]):not([data-mine="on"]):not([data-dive="on"]):is([data-life="on"], [data-inspect="on"], [data-demand="on"], [data-orders="on"], [data-roster="on"], [data-chat="on"], [data-brief="on"])::after { background: rgba(56, 45, 54, 0.42); }
+
+/* ---------- Seekarte beim Laden, Mitspieler-Zettel ---------- */
+#voyage { background: #22696e; }
+#voyage .vg-load { border: 0; border-radius: 14px; background: var(--ls-karte); color: var(--ls-tinte); box-shadow: 0 6px 0 rgba(56, 45, 54, 0.45); }
+#voyage .vg-load::before, #voyage .vg-load::after { display: none; }
+#voyage .vg-load > em.vg-load-badge { background: var(--ls-rot); color: #fff; font: 700 14px/1.2 var(--cl-text); letter-spacing: 0; text-transform: none; }
+#voyage .vg-load > span, #voyage .vg-load .vg-status { font: 700 16px/1.3 var(--cl-text); letter-spacing: 0; text-transform: none; color: var(--ls-tinte); }
+#voyage .vg-load i.vg-bar { height: 10px; border-radius: 5px; background: var(--ls-karte-2); }
+#voyage .vg-load i.vg-bar em { border-radius: 5px; background: var(--ls-gelb); }
+#voyage .vg-load .vg-tip { border: 0; padding: 0 4px; background: none; font-size: 14px; color: var(--ls-tinte); }
+#voyage .vg-facts { border-top: 2px solid var(--ls-karte-2); }
+#voyage .vg-facts > div { border: 0; background: none; }
+#voyage .vg-facts dt { font-size: 13px; letter-spacing: 0; text-transform: none; color: var(--ls-tinte); }
+#voyage .vg-facts dd, #voyage .vg-facts .vg-fact-solo dd { font: 700 16px/1.2 var(--cl-text); letter-spacing: 0; text-transform: none; color: var(--ls-tinte); }
+#peer-doing div { border: 0; border-radius: 10px; background: var(--ls-pflaume); color: #fff; font-size: 14px; }
+/* Die Insel bleibt neben bzw. über der Tafel ganz zu sehen. */
+@media (orientation: portrait) { #voyage .vg-chart { inset: 0 0 26% 0; } #voyage .vg-load { bottom: calc(7% + env(safe-area-inset-bottom, 0px)); } }
+@media (orientation: landscape) and (max-height: 560px) {
+  #voyage .vg-chart { inset: 0 38% 0 0; }
+  #voyage .vg-load { left: auto; right: calc(6% + env(safe-area-inset-right, 0px)); bottom: auto; top: 50%; transform: translateY(-50%); }
+  #voyage.vg-play .vg-load { animation: ls-tafel-seite 240ms ease-out both; }
+}
+@keyframes ls-tafel-seite { from { opacity: 0; transform: translate(10px, -50%); } to { opacity: 1; transform: translate(0, -50%); } }

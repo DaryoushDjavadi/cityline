@@ -904,6 +904,8 @@ export function createHud(events: HudControls): Hud {
   const lobbyLoadingText = required("#lobby-loading-text");
   const lobbyError = required("#lobby-error");
   let roomsBusy = false;
+  let lobbyTouchedAt = -1e9;
+  for (const kind of ["pointerdown", "touchstart"]) document.addEventListener(kind, () => { lobbyTouchedAt = performance.now(); }, { capture: true, passive: true });
   let roomsStamp = "";
   let lobbyHomeTab: "cities" | "players" = "cities";
   let playersStamp = "";
@@ -1917,9 +1919,11 @@ export function createHud(events: HudControls): Hud {
       })));
     },
     setRooms(entries) {
-      const stamp = entries.map((entry) => `${entry.code}:${entry.players}:${entry.population}:${entry.funds}:${entry.savedAt ?? ""}:${entry.thumb ? "1" : "0"}:${(entry.hosts ?? []).join(",")}`).join("|");
+      const stamp = entries.map((entry) => `${entry.code}:${entry.players}:${entry.population}:${compactMoney(entry.funds)}:${entry.players > 0 ? "" : entry.savedAt ?? ""}:${entry.thumb ? "1" : "0"}:${(entry.hosts ?? []).join(",")}`).join("|");
       if (roomsBusy) return;
       if (stamp === roomsStamp && cityGrid.childElementCount > 0) return;
+      // Nicht unter dem Finger neu aufbauen, sonst geht das Tippen auf „Beitreten“ ins Leere. Die nächste Abfrage holt es nach.
+      if (cityGrid.childElementCount > 0 && performance.now() - lobbyTouchedAt < 700) return;
       roomsStamp = stamp;
       const live = entries.filter((entry) => entry.players > 0);
       const saved = entries.filter((entry) => entry.players === 0);

@@ -6851,7 +6851,8 @@ export class Game {
     for (const room of mergedRooms) {
       this.lobbyRoomMeta.set(room.code, { population: room.population, funds: room.funds });
     }
-    this.hud.setRooms(mergedRooms);
+    // Auf der Karte „Jetzt online“ steht, wer gerade in der Stadt spielt.
+    this.hud.setRooms(mergedRooms.map((room) => ({ ...room, hosts: online.filter((entry) => entry.code === room.code).map((entry) => entry.name) })));
     this.hud.setLobbyPlayers(this.buildLobbyPlayers(online));
     this.hud.setContinueVisible(local.length > 0);
     this.refreshProfileStats();
