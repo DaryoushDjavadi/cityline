@@ -9,6 +9,7 @@
  *
  * Files: /models/quaternius/people/*.glb (meshopt-compressed, flat material colours, no textures).
  */
+import { BASE_URL } from "../base.ts";
 import * as THREE from "three";
 import type { GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
@@ -115,7 +116,7 @@ interface BakedModel {
 /** Bake every look into `${poseKey}:${lookIndex}` geometries. Throws if nothing usable came out. */
 export async function bakeVisitorLooks(
   loader: GLTFLoader,
-  baseUrl = "/models/quaternius/people/",
+  baseUrl = BASE_URL + "models/quaternius/people/",
 ): Promise<Map<string, THREE.BufferGeometry>> {
   loader.setMeshoptDecoder(MeshoptDecoder);
   const gltfs = await Promise.all(

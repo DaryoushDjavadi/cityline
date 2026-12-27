@@ -6,6 +6,7 @@
  * border (no gap, no overlap). Colours are baked into vertex colours once.
  * The procedural road boxes in CityRenderer stay as fallback until these load.
  */
+import { BASE_URL } from "../base.ts";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { CELL_SIZE } from "../../../shared/src/grid.ts";
@@ -16,13 +17,13 @@ import { vertexHeight } from "../../../shared/src/terrain.ts";
 export type RoadTileKind = "straight" | "bend" | "intersection" | "crossroad" | "end" | "bridge" | "pillar";
 
 const ROAD_TILE_URLS: Record<RoadTileKind, string> = {
-  straight: "/models/kenney/roads/road-straight.glb",
-  bend: "/models/kenney/roads/road-bend.glb",
-  intersection: "/models/kenney/roads/road-intersection.glb",
-  crossroad: "/models/kenney/roads/road-crossroad.glb",
-  end: "/models/kenney/roads/road-end.glb",
-  bridge: "/models/kenney/roads/road-bridge.glb",
-  pillar: "/models/kenney/roads/bridge-pillar.glb",
+  straight: BASE_URL + "models/kenney/roads/road-straight.glb",
+  bend: BASE_URL + "models/kenney/roads/road-bend.glb",
+  intersection: BASE_URL + "models/kenney/roads/road-intersection.glb",
+  crossroad: BASE_URL + "models/kenney/roads/road-crossroad.glb",
+  end: BASE_URL + "models/kenney/roads/road-end.glb",
+  bridge: BASE_URL + "models/kenney/roads/road-bridge.glb",
+  pillar: BASE_URL + "models/kenney/roads/bridge-pillar.glb",
 };
 
 /** Connections of each piece at rotation 0 (bits: 1 = N −z, 2 = E +x, 4 = S +z, 8 = W −x). */

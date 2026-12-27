@@ -1,3 +1,4 @@
+import { BASE_URL } from "../base.ts";
 import { BUILDINGS, COST, RANKS, SERVICES as SERVICE_INFO, ServiceKind } from "../../../shared/src/index.ts";
 import type { ToolId } from "./hud.ts";
 
@@ -493,7 +494,7 @@ export function mountBuildMenu(tabsHost: HTMLElement, gridHost: HTMLElement): Bu
       if (item.group) button.dataset.group = item.group;
       const key = PALETTE_KEYS[itemIndex];
       button.setAttribute("aria-label", `${item.name}, ${item.cost > 0 ? `${money.format(item.cost)} €` : "kostenlos"}${key ? `, Taste ${key.toUpperCase()}` : ""}`);
-      button.innerHTML = `<img class="build-item-bild" src="/karten/${item.tool}.webp" alt="" width="80" height="80" loading="lazy" decoding="async" draggable="false"><span class="build-item-label"></span><em class="build-item-cost"></em>${key ? `<kbd class="build-item-key">${key.toUpperCase()}</kbd>` : ""}`;
+      button.innerHTML = `<img class="build-item-bild" src="${BASE_URL}karten/${item.tool}.webp" alt="" width="80" height="80" loading="lazy" decoding="async" draggable="false"><span class="build-item-label"></span><em class="build-item-cost"></em>${key ? `<kbd class="build-item-key">${key.toUpperCase()}</kbd>` : ""}`;
       button.querySelector(".build-item-label")!.textContent = cardName(item.name);
       paintCost(button.querySelector(".build-item-cost")!, item);
       itemByTool.set(item.tool, { item, category, button });

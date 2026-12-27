@@ -1,3 +1,4 @@
+import { BASE_URL } from "../base.ts";
 import { CanvasSize } from "../render/canvasSize.ts";
 import type * as THREE from "three";
 import { mountBuildConfirmBar, type BuildConfirmBar } from "./buildConfirmBar.ts";
@@ -284,7 +285,7 @@ function costOf(kind: ParkBuild | "coaster" | "rafting" | "pitbike" | `flat:${Fl
   return isHabitat(kind) ? HABITAT_COST[kind] : PARK_INFO[kind as ParkObject].cost;
 }
 /** Model picture of a build card (made by scripts/karten-bilder.mts). */
-const cardImage = (kind: string): string => `<img class="pk-bild" src="/karten/pk_${kind.replace(":", "_")}.webp" alt="" width="80" height="80" loading="lazy" decoding="async" draggable="false">`;
+const cardImage = (kind: string): string => `<img class="pk-bild" src="${BASE_URL}karten/pk_${kind.replace(":", "_")}.webp" alt="" width="80" height="80" loading="lazy" decoding="async" draggable="false">`;
 function setHtml(el: HTMLElement, html: string): void {
   // 0.137: keeps scroll positions and waits while a strip is being scrolled.
   setStableHtml(el, html, drawn);
