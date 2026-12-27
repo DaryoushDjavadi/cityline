@@ -333,19 +333,32 @@ export class SurfWaveSim {
     w.depthLocal = lerp(-halfD * 1.05, halfD * 0.95, p);
 
     const L = this.spot.zoneLength;
-    const t = clamp01((p - 0.14) / 0.76) * (this.rideTable.length - 1);
-    const k = Math.min(this.rideTable.length - 2, Math.floor(t));
-    w.ride = lerp(this.rideTable[k]!, this.rideTable[k + 1]!, t - k);
+    const k = Math.min(this.rideTable.length - 2, Math.floor(clamp01((p - 0.14) / 0.76) * (this.rideTable.length - 1)));
+    w.ride = this.rideAt(p);
     const perSecond = ((this.rideTable[k + 1]! - this.rideTable[k]!) * (this.rideTable.length - 1)) / 0.76 * (w.travelSpeed / this.spot.zoneDepth);
-    // Before the first break the lip still waits outside the zone
-    const wait = 1 - smoothstep((p - 0.03) / 0.12);
-    w.peelAlong = (lerp(-L * 0.36, L * 0.4, w.ride) - wait * 12) * this.spot.peelDir + w.shift * (1 - w.ride);
+    w.peelAlong = this.peelAt(w, p);
     w.peelSpeed = L * 0.76 * perSecond * this.spot.peelDir;
 
     // Rolls in as low open-sea swell, rises over the reef (0..0.18), stays strong, subsides at the beach
     const build = lerp(0.36 * smoothstep((p + LEAD) / 0.5), 1, smoothstep((p + 0.12) / 0.3));
     const subside = 1 - smoothstep((p - 0.84) / 0.16);
     w.envelope = build * subside;
+  }
+
+  /** Share of the ride 0..1 at this progress. */
+  private rideAt(p: number): number {
+    const t = clamp01((p - 0.14) / 0.76) * (this.rideTable.length - 1);
+    const k = Math.min(this.rideTable.length - 2, Math.floor(t));
+    return lerp(this.rideTable[k]!, this.rideTable[k + 1]!, t - k);
+  }
+
+  /** Where along the coast this wave breaks (or will break) when it has come this far. */
+  peelAt(w: SurfWaveInstance, p: number): number {
+    const L = this.spot.zoneLength;
+    const ride = this.rideAt(p);
+    // Before the first break the lip still waits outside the zone
+    const wait = 1 - smoothstep((p - 0.03) / 0.12);
+    return (lerp(-L * 0.36, L * 0.4, ride) - wait * 12) * this.spot.peelDir + w.shift * (1 - ride);
   }
 
   /** Advance wave sets by dt seconds. */
@@ -421,6 +434,17 @@ export class SurfWaveSim {
     return w.depthLocal + crestBend(this.spot, near) * w.bend + w.skew * along;
   }
 
+  /** Distance from the next wave that rolls in behind this place (Infinity = none). */
+  waveBehind(along: number, depth: number): number {
+    let best = Infinity;
+    for (const w of this.waves) {
+      if (!w.active || w.progress < -0.1) continue;
+      const gap = depth - this.crestDepth(w, along);
+      if (gap > 0 && gap < best) best = gap;
+    }
+    return best;
+  }
+
   private readonly column = makeWaveColumn();
 
   /** Raw wave elevation at world (wx, wz) without normal finite-difference. */
@@ -449,7 +473,7 @@ export class SurfWaveSim {
     let maxLip = 0;
     let maxPocket = 0;
     let domIdx = -1;
-    let domScore = 0;
+    let domScore = -1;
     let domSpeed = 0;
     let domPeel = 0;
     let domProg = 0;
@@ -480,7 +504,8 @@ export class SurfWaveSim {
         if (v.foam > maxFoam) maxFoam = v.foam;
         if (v.lip > maxLip) maxLip = v.lip;
         if (v.pocket > maxPocket) maxPocket = v.pocket;
-        if (v.y > domScore) {
+        // Right in front of a wave the water lies lower than the calm sea, that still belongs to the wave
+        if (v.y > domScore && (v.y > 0 || (relShore > -7.5 && relShore < 1))) {
           domScore = v.y;
           domIdx = i;
           domSpeed = w.travelSpeed;

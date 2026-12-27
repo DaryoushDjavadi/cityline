@@ -7,6 +7,21 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.220.0",
+    at: "27. Dez 2026, 13:45 Uhr",
+    title: "Piste, Welle, Jetski",
+    items: [
+      "Skigebiet: Auf den Pisten sind jetzt Skifahrer und eine Pistenraupe unterwegs, die Gebäude und die Hindernisse im Funpark sind neu gebaut.",
+      "Schneekanonen: Man sieht, wie sie beschneien. Jede Kanone oder alle zusammen lassen sich auf Auto, Ein oder Aus stellen.",
+      "Sessellift: sechs Kameras zur Auswahl, dazu frei umschauen und zoomen.",
+      "Snowboard: Sprünge aufladen, Flips selbst zu Ende drehen, Grabs halten.",
+      "Surfen: Eine Anzeige sagt, woher die Welle kommt, wie lange es noch dauert und was zu tun ist: warten, paddeln, aufstehen oder duckdiven. Gelbe Pfeile liegen auf der Welle, ein Ring zeigt den Startpunkt.",
+      "Surfen: Der Stick lenkt in jeder Kamera dorthin, wohin man ihn drückt. Die Wörter am Stick drehen sich mit.",
+      "Surfen: Man steht erst auf, wenn die Welle wirklich da ist, und fährt ihr nicht mehr davon.",
+      "Jetskis: Fahrer drehen Runden um die Insel und springen an den Surfspots über die Wellen.",
+    ],
+  },
+  {
     version: "0.219.1",
     at: "27. Dez 2026, 12:30 Uhr",
     title: "Ruhiger und schneller",

@@ -28,6 +28,7 @@ import { defaultAvatarForSeed, type AvatarConfig } from "../ui/avatarConfig.ts";
 import { softDotTexture } from "../render/softDot.ts";
 import { compassName } from "../../../shared/src/swell.ts";
 import { RideCam } from "./rideCam.ts";
+import { SurfGuideMarks, makeSurfGuide, pictureAngle, readSurfGuide, surfGuideText } from "./surfGuide.ts";
 
 /** Views while surfing, in the order of the camera button. */
 export const SURF_VIEWS = ["hinten", "seite", "oben", "strand", "ich"] as const;
@@ -166,7 +167,7 @@ function wrapAngle(a: number): number {
 }
 
 /** Seconds a surfer stays under during a duck dive. */
-export const DIVE_AIR = 1.9;
+export const DIVE_AIR = 2.4;
 const DIVE_DEPTH = 1.35;
 const AIR_GRAVITY = 9.2;
 /** Speed that is enough to fly over the lip. */
@@ -321,10 +322,11 @@ export function stepSurfPhysics(
       wavePushZ = spot.shoreDirZ * slopeBoost * 0.6 + spot.alongDirZ * spot.peelDir * slopeBoost * 0.55;
     }
     if (sample.foam > 0.4) {
-      // Whitewater takes everything along that stays on top
-      wavePushX = spot.shoreDirX * 13 * sample.foam;
-      wavePushZ = spot.shoreDirZ * 13 * sample.foam;
-      if (st.dive < 0.4 && shoreAlign < 0 && st.washCooldown <= 0) {
+      // Whitewater takes everything along that stays on top. Once its crest is past there is only foam left
+      const roll = 13 * sample.foam * (1 - 0.9 * smooth01((sample.relDepth + 0.4) / 1.6));
+      wavePushX = spot.shoreDirX * roll;
+      wavePushZ = spot.shoreDirZ * roll;
+      if (st.dive < 0.4 && shoreAlign < 0 && sample.relDepth < 0 && st.washCooldown <= 0) {
         st.event = "washed";
         st.washCooldown = 5;
       }
@@ -341,8 +343,10 @@ export function stepSurfPhysics(
     const open = Math.abs(where.along) > spot.zoneLength * 0.75 || Math.abs(where.depth) > spot.zoneDepth * 0.8;
     const maxPaddleSpd = sample.onFace || sample.foam > 0.4 ? lerp(5.6, 9.5, exposed) : (open ? 9 : 5.6) * boostMul;
     const curSpd = Math.hypot(st.vx, st.vz);
-    if (curSpd > maxPaddleSpd) {
-      const s = maxPaddleSpd / curSpd;
+    // Nobody outruns the wave that comes from behind: it catches up and lifts the board
+    const limit = shoreAlign > 0.25 && sample.foam < 0.4 && (!sample.onFace || sample.relDepth < -3.4) ? Math.min(maxPaddleSpd, lerp(2.5, maxPaddleSpd, smooth01((sim.waveBehind(where.along, where.depth) - 9) / 11))) : maxPaddleSpd;
+    if (curSpd > limit) {
+      const s = limit / curSpd;
       st.vx *= s;
       st.vz *= s;
     }
@@ -361,7 +365,11 @@ export function stepSurfPhysics(
       sample.waveProgress > -0.06 &&
       sample.waveProgress < 0.88 &&
       shoreAlign > -0.25 &&
-      (st.speed >= 3.75 || (input.actionPressed && sample.y > SURF_WATER_Y + 0.32));
+      // On the face, not on the flat water in front of it: standing up too early means riding away from the wave
+      ((st.speed >= 3 && sample.relDepth > -3.5) || (input.actionPressed && sample.relDepth > -4.3)) &&
+      (sample.y > SURF_WATER_Y + 0.4 || sample.relDepth > -2.8 || input.actionPressed) &&
+      // Behind the breaking point there is only white water
+      sample.distToPeel > -2;
 
     if (canCatch) {
       st.mode = "surfing";
@@ -415,7 +423,10 @@ export function stepSurfPhysics(
           spot.alongDirX * spot.peelDir - spot.shoreDirX * rise,
           spot.alongDirZ * spot.peelDir - spot.shoreDirZ * rise,
         );
-        turn += clamp(wrapAngle(line - st.yaw) * 3, -2.4, 2.4) * Math.max(free, slow);
+        // At the bottom the board turns along the wave by itself instead of running out onto the flat water
+        const down = Math.sin(st.yaw) * spot.shoreDirX + Math.cos(st.yaw) * spot.shoreDirZ;
+        const low = down > -0.1 ? smooth01((-2.7 - sample.relDepth) / 1) : 0;
+        turn = turn * (1 - low) + clamp(wrapAngle(line - st.yaw) * 3, -2.4, 2.4) * Math.max(free, slow, low);
       }
       st.yawRate = lerp(st.yawRate, turn, Math.min(1, cdt * 11));
       st.yaw = wrapAngle(st.yaw + st.yawRate * cdt);
@@ -430,7 +441,11 @@ export function stepSurfPhysics(
       // So letting go settles in the pocket, pumping beats a fast section and stalling lets the tube come over you.
       const peel = Math.max(3, Math.abs(sample.peelSpeed));
       const drive = lerp(1.2, 0.7, smooth01((sample.distToPeel + 1) / 13)) * (throttle > 0 ? 1 + 0.36 * throttle : 1 + 0.42 * throttle);
-      const target = sample.onFace ? peel * drive : 2;
+      // Out on the flat water in front of the wave the board sinks in and slows down until the face is there again
+      const here = sim.worldToLocal(st.x, st.z);
+      const ahead = sample.waveIndex < 0 || sample.relDepth < (sample.onFace ? -3.9 : 0);
+      const waits = ahead && sim.waveBehind(here.along, here.depth) < 12;
+      const target = waits ? 1.6 : sample.onFace ? peel * drive : 2;
       // Down the face is fast, up the face costs speed
       const slope = -(sample.nx * fwdX + sample.nz * fwdZ);
       const climb = -(fwdX * spot.shoreDirX + fwdZ * spot.shoreDirZ);
@@ -447,12 +462,12 @@ export function stepSurfPhysics(
         }
       }
       // Speed won in a turn fades slowly, lost speed comes back quickly (braking works at once)
-      const pull = clamp(target - st.trim, -7, 7) * (!sample.onFace ? 0.7 : st.trim > target && throttle > -0.2 ? 0.8 : 1.5);
+      const pull = clamp(target - st.trim, -7, 7) * (waits ? 2.4 : !sample.onFace ? 0.7 : st.trim > target && throttle > -0.2 ? 0.8 : 1.5);
       st.trim = clamp(st.trim + (pull + clamp(-slope, -0.7, 0.7) * 7 - carveDrag) * cdt, 1.6, 16);
 
       // The wave carries the board towards the beach: straight along the wall keeps its height.
       // Too far in front the push gets weaker, so the face catches up again.
-      const push = !sample.onFace ? 0.35 : sample.relDepth > 0.3 ? 0.7 : lerp(1, 0.6, clamp((-sample.relDepth - 3.2) / 2.6, 0, 1));
+      const push = waits ? 0.3 : !sample.onFace ? 0.35 : sample.relDepth > 0.3 ? 0.7 : lerp(1, 0.6, clamp((-sample.relDepth - 3.2) / 2.6, 0, 1));
       const carry = sample.waveIndex >= 0 ? sample.waveSpeed * push : 0;
       const grip = Math.min(1, cdt * 7.5);
       st.vx = lerp(st.vx, fwdX * st.trim + spot.shoreDirX * carry, grip);
@@ -491,7 +506,7 @@ export function stepSurfPhysics(
           st.event = "pocket";
         }
       } else {
-        st.offWaveTimer += cdt;
+        st.offWaveTimer += waits ? cdt * 0.45 : cdt;
       }
 
       // Tube ride: the longer inside, the better the exit
@@ -704,6 +719,7 @@ export class SurfRide {
   private readonly cams = new Map<SurfView, RideCam>();
   private readonly pivot = new THREE.Vector3();
   private diveHeld = false;
+  private airHeld = true;
   private spotCheck = 0;
   private readonly camPos = new THREE.Vector3();
   private readonly camLook = new THREE.Vector3();
@@ -720,6 +736,15 @@ export class SurfRide {
   private sprayPoints: THREE.Points | null = null;
   private sprayCursor = 0;
   private trail: BoardTrail | null = null;
+  private readonly guide = makeSurfGuide();
+  private marks: SurfGuideMarks | null = null;
+  private guideEl: HTMLElement | null = null;
+  private guideTitleEl: HTMLElement | null = null;
+  private guideNoteEl: HTMLElement | null = null;
+  private guideSecEl: HTMLElement | null = null;
+  private stickMarkEl: HTMLElement | null = null;
+  private labelEls: HTMLElement[] = [];
+  private labelTurn = "";
 
   // Input state
   private readonly keys = new Set<string>();
@@ -810,7 +835,8 @@ export class SurfRide {
     host.scene.add(this.sprayPoints);
 
     this.trail = new BoardTrail();
-    host.scene.add(this.trail.mesh);
+    this.marks = new SurfGuideMarks();
+    host.scene.add(this.trail.mesh, this.marks.group);
 
     document.body.classList.add("surf-mode");
     this.mountHud();
@@ -846,6 +872,8 @@ export class SurfRide {
       this.trail.dispose();
       this.trail = null;
     }
+    this.marks?.dispose();
+    this.marks = null;
     if (this.sprayPoints) {
       host.scene.remove(this.sprayPoints);
       disposeObject3D(this.sprayPoints);
@@ -870,7 +898,6 @@ export class SurfRide {
     this.camReady = false;
     this.camFor()?.attach();
     if (this.camBtnEl) this.camBtnEl.textContent = "Kamera: " + VIEW_NAMES[this.view];
-    if (this.hud) this.hud.dataset.steer = this.steersByPicture ? "picture" : "board";
     if (this.rig) this.rig.avatar.visible = this.view !== "ich";
   }
 
@@ -930,12 +957,34 @@ export class SurfRide {
       const flat = Math.max(0.001, Math.hypot(look.x, look.z));
       const fx = look.x / flat;
       const fz = look.z / flat;
-      const wx = fx * throttle - fz * steer;
-      const wz = fz * throttle + fx * steer;
-      const off = push > 0.18 ? wrapAngle(Math.atan2(wx, wz) - p.yaw) : 0;
-      steer = clamp(-off * 2.4, -1, 1);
-      throttle = push > 0.18 ? (p.mode === "surfing" ? 0.45 * push : push * Math.max(0.25, Math.cos(off))) : 0;
+      let wx = fx * throttle - fz * steer;
+      let wz = fz * throttle + fx * steer;
+      if (push <= 0.18) {
+        steer = 0;
+        throttle = 0;
+      } else if (p.mode === "surfing") {
+        // On the wave: across the picture's wave line up and down the face, along it faster and slower
+        const { spot } = host.sim;
+        const lineX = spot.alongDirX * spot.peelDir;
+        const lineZ = spot.alongDirZ * spot.peelDir;
+        const along = wx * lineX + wz * lineZ;
+        const up = clamp(-(wx * spot.shoreDirX + wz * spot.shoreDirZ), -1, 1);
+        const a = up * (along < -0.35 && Math.abs(up) > 0.45 ? 1.75 : 1.15);
+        wx = lineX * Math.cos(a) - spot.shoreDirX * Math.sin(a);
+        wz = lineZ * Math.cos(a) - spot.shoreDirZ * Math.sin(a);
+        const off = wrapAngle(Math.atan2(wx, wz) - p.yaw);
+        steer = Math.abs(up) > 0.2 ? clamp(-off * 2.4, -1, 1) : 0;
+        throttle = Math.abs(along) > 0.3 ? along : 0;
+      } else {
+        const off = wrapAngle(Math.atan2(wx, wz) - p.yaw);
+        steer = clamp(-off * 2.4, -1, 1);
+        throttle = push * Math.max(0.25, Math.cos(off));
+      }
     }
+    // The turn up the wave goes on in the hand: only a new push of the stick spins the board in the air
+    if (!p.air) this.airHeld = true;
+    else if (Math.abs(steer) < 0.2) this.airHeld = false;
+    if (p.air && this.airHeld) steer = 0;
     // Weight on the tail: slow down and let the tube catch up
     if (this.diveHeld && p.mode === "surfing" && !p.air) throttle = -1;
 
@@ -1021,6 +1070,7 @@ export class SurfRide {
     this.trail?.update(cdt, p.x, p.z, p.speed > 2 && p.mode !== "wipeout" && !p.air && p.dive < 0.3, clamp(Math.abs(p.carveLean) * 1.6, 0, 1), (x, z) => host.sim.heightAt(x, z),
       p.mode === "surfing" && sample.onFace ? { x: host.sim.spot.shoreDirX * sample.waveSpeed * 0.86, z: host.sim.spot.shoreDirZ * sample.waveSpeed * 0.86, life: 1.15 } : undefined);
     this.updateCamera(p, sample, cdt);
+    this.updateGuide(p, sample, cdt);
     this.updateHud(p, sample, cdt);
 
     // Procedural ocean surf + wave crash + carve hiss audio
@@ -1134,7 +1184,9 @@ export class SurfRide {
       // Fixed to the coast, not to the board: turns stay easy to read
       const [back, beach, up, ahead] = ({ seite: [7.5, 9.5, 8.2, 2.2], oben: [2, 6, 25, 1.5], strand: [-4, 25, 6.5, 0] } as const)[this.view as "seite" | "oben" | "strand"];
       const pos = new THREE.Vector3(p.x - line.x * back + spot.shoreDirX * beach, bodyY + up, p.z - line.z * back + spot.shoreDirZ * beach);
-      const look = new THREE.Vector3(p.x + line.x * ahead, bodyY + 0.8, p.z + line.z * ahead);
+      // An upright phone shows little to the sides: the surfer stays in the middle there
+      const lead = cam.aspect < 0.8 ? 0 : ahead;
+      const look = new THREE.Vector3(p.x + line.x * lead, bodyY + 0.8, p.z + line.z * lead);
       this.settleCamera(pos, look, dt, 5);
       return;
     }
@@ -1191,9 +1243,13 @@ export class SurfRide {
   private readonly camLine = { x: 0, z: 0 };
   private readonly lookDir = new THREE.Vector3();
 
-  /** From the side and from above left and right of the board mean little, there the stick points the way. */
+  /**
+   * From the side and from above left and right of the board mean little, there the stick points the way.
+   * The same when the player turned the camera behind the board far to the side.
+   */
   private get steersByPicture(): boolean {
-    return this.view !== "hinten" && this.view !== "ich";
+    if (this.view === "ich") return false;
+    return this.view !== "hinten" || Math.abs(this.camFor()?.yaw ?? 0) > 0.85;
   }
 
 
@@ -1270,6 +1326,63 @@ export class SurfRide {
     this.calloutTimer = 2.6;
   }
 
+  /** Where the next wave comes from, when it is here and which way to paddle: on the water, in the panel and at the stick. */
+  private updateGuide(p: SurfPhysicsState, sample: SurfSurfaceSample, dt: number): void {
+    const host = this.host!;
+    const on = p.mode === "paddling" && p.dive < 0.5;
+    const { spot } = host.sim;
+    const g = readSurfGuide(this.guide, host.sim, p.x, p.z, sample.onFace && sample.relDepth > -4.3);
+    host.camera.updateMatrixWorld();
+    this.marks?.update(dt, host.sim, on ? g : null, p.x, p.z, host.camera);
+    this.updateStickLabels(p);
+    const el = this.guideEl;
+    if (!el) return;
+    if (el.hidden === on) el.hidden = !on;
+    const go = on && g.phase !== "wait" && g.phase !== "up" ? pictureAngle(host.camera, g.goX, g.goZ) : null;
+    if (this.stickMarkEl) {
+      this.stickMarkEl.hidden = go === null;
+      // With the camera behind the board "back" is the brake, so the way round is left or right
+      if (go !== null) this.stickMarkEl.style.transform = `rotate(${(this.steersByPicture ? go : clamp(go, -Math.PI / 2, Math.PI / 2)).toFixed(2)}rad)`;
+    }
+    if (!on) return;
+    el.dataset.phase = g.phase;
+    el.style.setProperty("--from", `${pictureAngle(host.camera, -spot.shoreDirX, -spot.shoreDirZ).toFixed(2)}rad`);
+    el.style.setProperty("--soon", String(g.eta < 0 ? 0 : Math.round(clamp(1 - g.eta / 10, 0, 1) * 100) / 100));
+    const { title, note } = surfGuideText(g);
+    const sec = g.eta < 0 ? "–" : String(Math.ceil(g.eta));
+    if (this.guideTitleEl!.textContent !== title) this.guideTitleEl!.textContent = title;
+    if (this.guideNoteEl!.textContent !== note) this.guideNoteEl!.textContent = note;
+    if (this.guideSecEl!.textContent !== sec) this.guideSecEl!.textContent = sec;
+  }
+
+  /** The words around the stick follow the camera: they stand where that direction is in the picture. */
+  private updateStickLabels(p: SurfPhysicsState): void {
+    const { spot } = this.host!.sim;
+    const cam = this.host!.camera;
+    const surfing = p.mode === "surfing";
+    let words: (string | undefined)[];
+    if (this.steersByPicture) {
+      const quarter = (dx: number, dz: number): number => (Math.round(pictureAngle(cam, dx, dz) / (Math.PI / 2)) + 4) % 4;
+      const sea = quarter(-spot.shoreDirX, -spot.shoreDirZ);
+      const line = quarter(spot.alongDirX * spot.peelDir, spot.alongDirZ * spot.peelDir);
+      words = ["", "", "", ""];
+      words[sea] = surfing ? "Rauf" : "Meer";
+      words[(sea + 2) % 4] = surfing ? "Runter" : "Strand";
+      if (surfing && line % 2 !== sea % 2) {
+        words[line] = "Schnell";
+        words[(line + 2) % 4] = "Bremse";
+      }
+    } else if (surfing) {
+      // Riding along the wall the sea is on one side of the board
+      const right = pictureAngle(cam, -spot.shoreDirX, -spot.shoreDirZ) > 0;
+      words = ["Schnell", right ? "Rauf" : "Runter", "Bremse", right ? "Runter" : "Rauf"];
+    } else words = ["Vor", "Rechts", "Zurück", "Links"];
+    const key = words.join();
+    if (key === this.labelTurn) return;
+    this.labelTurn = key;
+    this.labelEls.forEach((el, i) => { el.textContent = words[i] ?? ""; });
+  }
+
   private updateHud(p: SurfPhysicsState, sample: SurfSurfaceSample, dt: number): void {
     if (this.calloutTimer > 0) {
       this.calloutTimer -= dt;
@@ -1294,8 +1407,8 @@ export class SurfRide {
       this.modeChipEl.textContent = label;
       this.modeChipEl.dataset.state = p.mode === "surfing" && sample.inPocket ? "pocket" : p.mode;
     }
-    // A wave rolls at the paddler: now is the moment to go under
-    const incoming = p.mode === "paddling" && sample.waveIndex >= 0 && sample.relDepth < 0 && sample.relDepth > -9 && (sample.y > SURF_WATER_Y + 0.5 || sample.foam > 0.2);
+    // White water rolls at the paddler: now is the moment to go under
+    const incoming = p.mode === "paddling" && this.guide.phase === "dive" && this.guide.eta < 2.2;
     if (this.diveBtnEl) {
       this.diveBtnEl.hidden = p.mode === "wipeout";
       const label = p.mode === "surfing" ? "Bremsen" : "Duckdive";
@@ -1310,12 +1423,9 @@ export class SurfRide {
       if (this.spotEl.textContent !== text) this.spotEl.textContent = text;
     }
     if (this.actionBtnEl) {
-      this.actionBtnEl.textContent =
-        p.mode === "surfing"
-          ? "Kick-out"
-          : sample.onFace
-            ? "Aufstehen!"
-            : "Paddel-Boost";
+      // Same word as the guide: never "stand up" while it calls for a duck dive
+      const label = p.mode === "surfing" ? "Kick-out" : this.guide.phase === "up" ? "Aufstehen!" : "Paddel-Boost";
+      if (this.actionBtnEl.textContent !== label) this.actionBtnEl.textContent = label;
     }
   }
 
@@ -1346,13 +1456,15 @@ export class SurfRide {
       '</div>',
       '<div class="surf-under" data-role="under"></div>',
       '<div class="wb-callout" data-role="callout" aria-live="polite"></div>',
+      '<div class="surf-guide" data-role="guide" hidden>',
+      '  <span class="surf-guide-dial"><i class="surf-guide-from"></i><b data-role="gsec"></b></span>',
+      '  <span class="surf-guide-text"><strong data-role="gtitle"></strong><small data-role="gnote"></small></span>',
+      '</div>',
       '<div class="wb-bottom">',
       '  <div class="wb-stick-wrap">',
       '    <div class="wb-stick-base" data-role="stick" aria-label="Paddeln & Carven Joystick">',
-      '      <span class="wb-stick-lbl wb-lbl-l">L</span>',
-      '      <span class="wb-stick-lbl wb-lbl-r">R</span>',
-      '      <span class="wb-stick-lbl wb-lbl-u">VOR</span>',
-      '      <span class="wb-stick-lbl wb-lbl-d">ZUR</span>',
+      '      <i class="surf-stick-mark" data-role="mark" hidden></i>',
+      ...["u", "r", "d", "l"].map((side) => `      <span class="wb-stick-lbl wb-lbl-${side}"></span>`),
       '      <div class="wb-stick-knob" data-role="knob"></div>',
       '    </div>',
       '    <span class="wb-hint">WASD Paddeln/Carven · Leertaste Boost/Aufstehen/Kick-out · Umschalt Duckdive/Bremsen · C Kamera, Ziehen/Mausrad Blick</span>',
@@ -1363,7 +1475,6 @@ export class SurfRide {
       '  </div>',
       '</div>',
     ].join("");
-    hud.dataset.steer = this.steersByPicture ? "picture" : "board";
     document.body.appendChild(hud);
     this.hud = hud;
     this.scoreEl = hud.querySelector('[data-role="score"]');
@@ -1375,6 +1486,13 @@ export class SurfRide {
     this.stickBaseEl = hud.querySelector('[data-role="stick"]');
     this.stickKnobEl = hud.querySelector('[data-role="knob"]');
 
+    this.guideEl = hud.querySelector('[data-role="guide"]');
+    this.guideTitleEl = hud.querySelector('[data-role="gtitle"]');
+    this.guideNoteEl = hud.querySelector('[data-role="gnote"]');
+    this.guideSecEl = hud.querySelector('[data-role="gsec"]');
+    this.stickMarkEl = hud.querySelector('[data-role="mark"]');
+    this.labelEls = [...hud.querySelectorAll<HTMLElement>(".wb-stick-lbl")];
+    this.labelTurn = "";
     this.diveBtnEl = hud.querySelector('[data-act="dive"]');
     this.underEl = hud.querySelector('[data-role="under"]');
     this.spotEl = hud.querySelector('[data-role="spot"]');
@@ -1426,6 +1544,8 @@ export class SurfRide {
     this.diveBtnEl = null;
     this.underEl = null;
     this.spotEl = null;
+    this.guideEl = this.guideTitleEl = this.guideNoteEl = this.guideSecEl = this.stickMarkEl = null;
+    this.labelEls = [];
     this.actionBtnEl = null;
     this.stickBaseEl = null;
     this.stickKnobEl = null;

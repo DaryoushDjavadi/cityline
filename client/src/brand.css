@@ -6623,7 +6623,6 @@ body[data-walk="on"]:has(.walk-excavator-btn) #timebar { top: calc(max(12px, env
 .bug-item-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13px; opacity: 0.85; }
 .bug-item.is-done .bug-item-text { text-decoration: line-through; opacity: 0.6; }
 .bug-done { flex: none; font-size: 13px !important; }
-.surf-hud[data-steer="picture"] .wb-stick-lbl { display: none; }
 
 /* ---------- Neue Insel: Modell groß, Regler daneben, Knopf immer im Blick ---------- */
 #lobby-create {
