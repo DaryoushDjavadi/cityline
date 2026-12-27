@@ -993,7 +993,7 @@ export class CityRenderer {
       shader.vertexShader = shader.vertexShader.replace(
         "#include <project_vertex>",
         `#include <project_vertex>
-        vec4 nearer = projectionMatrix * vec4(mvPosition.xyz * (1.0 - 0.8 / max(2.0, length(mvPosition.xyz))), 1.0);
+        vec4 nearer = projectionMatrix * vec4(mvPosition.xyz * (1.0 - 0.25 / max(1.0, length(mvPosition.xyz))), 1.0);
         gl_Position.z = nearer.z / nearer.w * gl_Position.w;`,
       );
     };
