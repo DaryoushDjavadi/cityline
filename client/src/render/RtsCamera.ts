@@ -225,6 +225,8 @@ export class RtsCamera {
       }
       if (fits) break;
     }
+    // No room at all (tiny window): the usual distance, centred
+    if (this.distance >= 900) this.distance = 320;
     const goal = { x: target.x, z: target.z, distance: this.distance };
     target.x = before.x;
     target.z = before.z;

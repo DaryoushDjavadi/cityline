@@ -4696,16 +4696,25 @@ export class Game {
     // The station we chose is the one the player will want to move
     this.liftEnd = next.valley === partner ? "valley" : "summit";
     this.showLift(partner);
-    // Both stations with their signs, above the card that covers the lower part
+    // Both stations with their signs, beside or above the card
+    const width = this.canvas.clientWidth || window.innerWidth;
     const height = this.canvas.clientHeight || window.innerHeight;
-    const card = this.cityConfirmBar?.element.getBoundingClientRect().top ?? height;
+    const card = this.cityConfirmBar?.element.getBoundingClientRect();
+    const aside = width > 760;
+    const right = aside && card ? card.left : width;
+    const bottom = !aside && card ? card.top : Math.min(height, card?.bottom ?? height);
     const ends = [next.valley, next.summit].flatMap((cell) => {
       const { x, y } = cellCoords(this.city, cell);
       const world = cellToWorld(this.city, x, y);
       const ground = sampleLiveTerrainHeight(this.city, world.x, world.z);
       return [new THREE.Vector3(world.x, ground, world.z), new THREE.Vector3(world.x, ground + 24, world.z)];
     });
-    this.camera.frame(ends, { left: -0.72, right: 0.72, top: 1 - (2 * 84) / height, bottom: 1 - (2 * (card - 24)) / height });
+    this.camera.frame(ends, {
+      left: (2 * 66) / width - 1,
+      right: (2 * (right - 66)) / width - 1,
+      top: 1 - (2 * 84) / height,
+      bottom: 1 - (2 * (bottom - 24)) / height,
+    });
   }
 
   private cellsApart(a: number, b: number): number {

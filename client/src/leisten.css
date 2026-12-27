@@ -637,6 +637,10 @@ body[data-demand="closed"] #demand { display: none; }
 .build-confirm-bar:is(.bcb--city, #pk-confirm) .bcb-btn { min-height: 48px; border: 0; border-radius: 10px; background: var(--ls-karte-2); color: var(--ls-tinte); font-size: 16px; }
 .build-confirm-bar:is(.bcb--city, #pk-confirm) .bcb-ok { background: var(--ls-rot); color: #fff; box-shadow: 0 3px 0 var(--ls-rot-tief); }
 .build-confirm-bar:is(.bcb--city, #pk-confirm) .bcb-ok:disabled { background: #cdbfa6; color: #6f6153; box-shadow: none; }
+/* Zwei Stationen: am PC und im Querformat steht die Karte rechts, damit die ganze Strecke zu sehen ist */
+@media (min-width: 761px) {
+  .build-confirm-bar.bcb--aside { left: auto; right: max(16px, env(safe-area-inset-right)); transform: none; width: 344px; }
+}
 .bcb-parts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: 100%; }
 .bcb-parts button { min-height: 44px; padding: 0 8px; border: 0; border-radius: 10px; background: var(--ls-karte-2); color: var(--ls-tinte); font: 700 15px/1.1 var(--cl-text); }
 .bcb-parts button[aria-pressed="true"] { background: var(--ls-gelb); box-shadow: 0 3px 0 #c98f1f; }

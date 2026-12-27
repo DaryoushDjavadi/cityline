@@ -210,6 +210,7 @@ export function mountBuildConfirmBar(
       + '</div>';
     setHtml(bar, html);
     bar.dataset.state = view.ok ? "ok" : "bad";
+    bar.classList.toggle("bcb--aside", !!view.parts);
     bar.hidden = false;
     if (options.bottomOffset) {
       bar.style.bottom = Math.max(12, Math.round(options.bottomOffset())) + "px";
