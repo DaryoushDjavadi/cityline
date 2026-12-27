@@ -366,7 +366,8 @@ export function streetPedestrians(city: CityState, limit = 56): StreetPedestrian
   const activity = lifeActivity(climate);
   const rainy = climate.weather === "rain";
   const cap = Math.max(4, Math.round(limit * (0.18 + activity * 0.95) * (rainy ? 0.55 : 1)));
-  const walkers: StreetPedestrian[] = [];
+  // Collect cheaply, look at mood and details only for those who really appear
+  const walkers: (() => StreetPedestrian)[] = [];
   const rotate = Math.floor(city.tick / (climate.rushHour ? 12 : 18));
   for (let home = 0; home < city.levels.length; home += 1) {
     if (city.zones[home] !== Zone.Residential || city.levels[home] <= 0) continue;
@@ -386,7 +387,7 @@ export function streetPedestrians(city: CityState, limit = 56): StreetPedestrian
         // Residents busy sleeping stay indoors; evening backyarders appear in yards too.
         if (routine.kind === "sleep" && night) continue;
         const streetLabel = routine.location === "street" ? routine.label : h >= 16.5 && h < 22 ? "Abendspaziergang" : h < 10 ? "Auf dem Weg zur Arbeit" : "Spaziert im Viertel";
-        walkers.push({
+        walkers.push(() => ({
           id: `ped-${home}-${member.name}`,
           home,
           name: member.name,
@@ -395,13 +396,13 @@ export function streetPedestrians(city: CityState, limit = 56): StreetPedestrian
           happy: houseHappiness(city, home).score >= HAPPY_SMILE,
           activity: routine.location === "street" ? routine.kind : h >= 16.5 && h < 22 ? "evening_walk" : "stroll",
           activityLabel: streetLabel,
-        });
+        }));
       }
     }
   }
-  if (walkers.length <= cap) return walkers;
+  if (walkers.length <= cap) return walkers.map((make) => make());
   const start = Math.floor(city.tick / 25) % walkers.length;
-  return Array.from({ length: cap }, (_, offset) => walkers[(start + offset) % walkers.length]);
+  return Array.from({ length: cap }, (_, offset) => walkers[(start + offset) % walkers.length]!());
 }
 
 export function scholarshipCost(level: number): number {

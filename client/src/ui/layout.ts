@@ -45,10 +45,19 @@ export interface HudLayoutHandles {
   toast?: HTMLElement | null;
 }
 
+const published = new Map<string, string>();
+
+/** Every write restyles the whole page, so only real changes are written. */
+function publishVar(name: string, value: string): void {
+  if (published.get(name) === value) return;
+  published.set(name, value);
+  document.documentElement.style.setProperty(name, value);
+}
+
 /** Measure anchors and publish CSS safe-area + left-stack variables. */
 export function syncHudLayout(handles: HudLayoutHandles): void {
   const { topbar, dock, quest, rail } = handles;
-  const root = document.documentElement.style;
+  const root = { setProperty: publishVar };
   const gap = HUD_GAP;
   const top = topbar.getBoundingClientRect();
   const dockBox = dock.getBoundingClientRect();
@@ -106,7 +115,15 @@ export function syncHudLayout(handles: HudLayoutHandles): void {
 
 /** Observe anchors/panels and keep safe-area vars fresh. */
 export function mountHudLayout(handles: HudLayoutHandles): () => void {
-  const run = () => syncHudLayout(handles);
+  let queued = 0;
+  // Many observers fire together: measure once, in the next frame
+  const run = () => {
+    if (queued) return;
+    queued = requestAnimationFrame(() => {
+      queued = 0;
+      syncHudLayout(handles);
+    });
+  };
   const observers: ResizeObserver[] = [];
   if (typeof ResizeObserver !== "undefined") {
     const observer = new ResizeObserver(run);
@@ -125,10 +142,11 @@ export function mountHudLayout(handles: HudLayoutHandles): () => void {
   mo.observe(document.body, { attributes: true, attributeFilter: ["data-brief", "data-inspect", "data-roster", "data-chat", "data-demand", "data-life", "data-orders", "data-zoo", "data-menu"] });
   if (handles.toast) mo.observe(handles.toast, { attributes: true, attributeFilter: ["hidden"] });
   if (handles.brief) mo.observe(handles.brief, { attributes: true, attributeFilter: ["hidden", "style"] });
-  run();
+  syncHudLayout(handles);
   // Second pass after fonts/layout settle so quest height is final.
   requestAnimationFrame(run);
   return () => {
+    cancelAnimationFrame(queued);
     for (const observer of observers) observer.disconnect();
     mo.disconnect();
     onCompact();

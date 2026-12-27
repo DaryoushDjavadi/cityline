@@ -1,3 +1,4 @@
+import { applyCellDiff } from "../../../shared/src/cellDelta.ts";
 import * as THREE from "three";
 import { setNetLost } from "../ui/netBanner.ts";
 import { showArrival, endArrival } from "../ui/arrival.ts";
@@ -2200,6 +2201,10 @@ export class Game {
       },
     };
   }
+
+  /** The map as the server last sent it (changes build on it) and its number. */
+  private serverCells: Uint8Array | null = null;
+  private serverSeq = -1;
 
   private frame(time: number): void {
     const dt = Math.min(0.05, (time - this.lastFrame) / 1000);
@@ -4772,6 +4777,7 @@ export class Game {
         name: this.joinIntent.name,
         level: this.joinIntent.level,
         clientId: this.clientId,
+        patches: true,
       });
     });
     socket.on("connect_error", () => this.flash(isDevServer ? "Server nicht erreichbar. Starte ihn auf Port 8787." : "Server nicht erreichbar. Versuch es gleich noch einmal."));
@@ -4795,6 +4801,7 @@ export class Game {
               name: this.joinIntent.name,
               level: this.joinIntent.level,
               clientId: this.clientId,
+              patches: true,
             });
           }
         }, 350);
@@ -4844,8 +4851,11 @@ export class Game {
     });
     socket.on("state", (payload: StatePayload) => {
       if (this.mode !== "multi") return;
-      const cells = asUint8Array(payload.cells);
-      if (!cells) return;
+      const cells = this.receiveCells(payload);
+      if (!cells) {
+        socket.emit("resync");
+        return;
+      }
       writeCity(this.city, cells, payload.meta);
       this.cityReady = true;
       applyRoomClock(payload.clock);
@@ -5192,6 +5202,23 @@ export class Game {
       cells: packCells(this.city),
       meta,
     });
+  }
+
+  /** Map of the server after this message; null when a piece is missing. */
+  private receiveCells(payload: StatePayload): Uint8Array | null {
+    const whole = asUint8Array(payload.cells);
+    if (whole) {
+      this.serverCells = whole.slice();
+      this.serverSeq = payload.seq ?? -1;
+      return this.serverCells;
+    }
+    const bytes = asUint8Array(payload.patch?.bytes);
+    if (!payload.patch || !bytes || !this.serverCells || payload.patch.base !== this.serverSeq || !applyCellDiff(this.serverCells, bytes)) {
+      this.serverCells = null;
+      return null;
+    }
+    this.serverSeq = payload.patch.seq;
+    return this.serverCells;
   }
 
   private publish(meta: SimMeta = buildMeta(this.city)): void {

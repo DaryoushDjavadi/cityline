@@ -26,9 +26,14 @@ export function initQuestNudge(playerName: () => string): void {
   // 0.140: the sign lives on <body> (fixed) — inside the top bar it was clipped on the iPhone.
   document.body.append(sign);
   const place = () => {
+    // Already tapped once: nothing to measure, for the rest of the game
+    if (quest.dataset.nudge !== "on") {
+      if (sign.dataset.on !== "off") sign.dataset.on = "off";
+      return;
+    }
     const rect = quest.getBoundingClientRect();
     const hidden =
-      quest.dataset.nudge !== "on" || quest.dataset.collapsed === "on" || rect.width < 40 || quest.offsetParent === null ||
+      quest.dataset.collapsed === "on" || rect.width < 40 || quest.offsetParent === null ||
       document.body.dataset.dive === "on" || document.body.dataset.park === "on" || document.body.dataset.walk === "on" ||
       document.querySelector("#lobby")?.hasAttribute("hidden") === false ||
       document.querySelector("#notes")?.hasAttribute("hidden") === false ||

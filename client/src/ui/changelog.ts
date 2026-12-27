@@ -17,6 +17,8 @@ export const CHANGELOG: PatchNote[] = [
       "Wakeboard: Die Kamera ist weiter weg. Mausrad, zwei Finger oder die Knöpfe ändern den Abstand, Ziehen dreht sie. Die Einstellung bleibt gespeichert.",
       "Wakeboard: Spins, Grabs und Backflips gehen nur noch in der Luft. Erst springen, dann drehen.",
       "Schneefall und Regen bremsen das Spiel nicht mehr aus, und Snowboarden läuft flüssig.",
+      "Online viel leichter: Es werden nur noch Änderungen geschickt statt zweimal pro Sekunde die ganze Insel. Der Server rechnet etwa fünfmal schneller.",
+      "Geländehöhen, Strom und Wasser, Läden und Ziele werden gemerkt und nur neu berechnet, wenn sich etwas geändert hat.",
       "Schafft die Grafikkarte zu wenig Bilder, zeichnet das Spiel von selbst etwas gröber und wird wieder scharf, sobald Luft ist.",
       "„Aus dem Backup wiederherstellen“ lädt nie mehr eine leere Insel. Sicherungen von der alten, kleineren Karte passen nicht mehr und werden erkannt, statt die Stadt zu leeren. Übrig gebliebene leere Inseln verschwinden aus der Liste.",
     ],

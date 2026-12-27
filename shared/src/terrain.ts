@@ -815,19 +815,56 @@ export function cellHeight(city: CityState, x: number, y: number): number {
 }
 
 /** Shared-vertex height: pads flatten their corners so buildings sit level. */
-/** Heights remembered while `withStillTerrain` runs. */
+/** Corner heights of a city and the map they were calculated from. */
+interface HeightMemory {
+  heights: Float64Array;
+  ground: string;
+  terrain: Uint8Array;
+  sculpt: Uint8Array;
+  roads: Uint8Array;
+  levels: Uint8Array;
+  services: Uint8Array;
+}
+const heightMemory = new WeakMap<CityState, HeightMemory>();
 let stillCity: CityState | null = null;
 let stillHeights: Float64Array | null = null;
 
+/** Known corner heights of `city`; corners next to changed cells are forgotten. */
+function rememberedHeights(city: CityState): Float64Array {
+  const ground = city.width + ":" + city.height + ":" + (city.gen ? city.gen.seed + ":" + city.gen.biome : "-");
+  const known = heightMemory.get(city);
+  let coast = !known || known.ground !== ground;
+  // The distance to the water shapes the hills far around: a changed coast starts over
+  for (let i = 0; !coast && i < city.terrain.length; i += 1) coast = known!.terrain[i] !== city.terrain[i];
+  if (!known || coast) {
+    const heights = new Float64Array((city.width + 1) * (city.height + 1)).fill(NaN);
+    heightMemory.set(city, {
+      heights, ground, terrain: city.terrain.slice(), sculpt: city.sculpt.slice(), roads: city.roads.slice(), levels: city.levels.slice(), services: city.services.slice(),
+    });
+    return heights;
+  }
+  const { sculpt, roads, levels, services, heights } = known;
+  const row = city.width + 1;
+  for (let i = 0; i < roads.length; i += 1) {
+    if (roads[i] === city.roads[i] && levels[i] === city.levels[i] && services[i] === city.services[i] && sculpt[i] === city.sculpt[i]) continue;
+    roads[i] = city.roads[i]!;
+    levels[i] = city.levels[i]!;
+    services[i] = city.services[i]!;
+    sculpt[i] = city.sculpt[i]!;
+    const corner = Math.floor(i / city.width) * row + (i % city.width);
+    heights[corner] = heights[corner + 1] = heights[corner + row] = heights[corner + row + 1] = NaN;
+  }
+  return heights;
+}
+
 /**
  * Run `work` while nothing changes the terrain or the buildings of `city` (one draw pass of the renderer): every grid
- * corner is then computed once instead of dozens of times. Must not be used around code that edits the city.
+ * corner is then computed once and stays known until something is built next to it. Must not be used around code that
+ * edits the city.
  */
 export function withStillTerrain<T>(city: CityState, work: () => T): T {
   if (stillCity) return work();
-  const size = (city.width + 1) * (city.height + 1);
-  if (!stillHeights || stillHeights.length !== size) stillHeights = new Float64Array(size);
-  stillHeights.fill(NaN);
+  stillHeights = rememberedHeights(city);
   stillCity = city;
   try {
     return work();

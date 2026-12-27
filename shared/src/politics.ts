@@ -247,7 +247,18 @@ function effectivePriceForHome(
 }
 
 /** Mood delta for a residential cell caused by Supermarket & GasStation pricing. */
-export function retailMoodDelta(city: CityState, home: number, retail = collectRetailCells(city)): number {
+const retailCache = new WeakMap<CityState, { rev: number; tick: number; cells: ReturnType<typeof collectRetailCells> }>();
+
+/** Shops of this step: one scan of the map for all houses together, not one per house. */
+function retailCellsOf(city: CityState): ReturnType<typeof collectRetailCells> {
+  const known = retailCache.get(city);
+  if (known && known.rev === city.revision && known.tick === city.tick) return known.cells;
+  const cells = collectRetailCells(city);
+  retailCache.set(city, { rev: city.revision, tick: city.tick, cells });
+  return cells;
+}
+
+export function retailMoodDelta(city: CityState, home: number, retail = retailCellsOf(city)): number {
   const { supermarkets, gasStations } = retail;
   let delta = 0;
   const foodRadius = serviceInfo(ServiceKind.Supermarket)?.radius ?? 10;

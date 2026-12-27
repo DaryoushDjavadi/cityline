@@ -1,3 +1,4 @@
+import type { CellPatch } from "./cellDelta.ts";
 import { buildingInfo, serviceInfo, tradeDeal } from "./catalog.ts";
 import { isHouseUpgradeId, type HouseUpgradeId } from "./construction.ts";
 import { parseZooOp } from "./zoo.ts";
@@ -45,7 +46,11 @@ export const CHAT_HISTORY = 40;
 
 export interface StatePayload {
   meta: SimMeta;
-  cells: Uint8Array;
+  /** The whole map, or missing when `patch` carries the changes. */
+  cells?: Uint8Array;
+  /** Number of the map in `cells`. */
+  seq?: number;
+  patch?: CellPatch;
   level?: LevelSync | null;
   /** 0.137: room game speed and the shared animation clock (all players in sync). */
   clock?: SpeedClock;

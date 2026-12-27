@@ -8,6 +8,7 @@ import { cleanSpeed, parseBrawlAction, parseBrawlJoin, ROOM_MAX_PLAYERS, type Ga
 import { applyBrawlAction, createBrawlMatch, forfeitBrawlFighter, joinBrawlFighterB, snapshotBrawl, stepBrawlMatch, type BrawlMatchState } from "../../shared/src/brawl.ts";
 import { CHAT_HISTORY, cleanChat, cleanClientId, cleanDoing, cleanFocus, cleanName, cleanRideId, cleanRideSeat, cleanRoom, commandCells, parseCommand, type ChatMessage, type LevelSync } from "../../shared/src/protocol.ts";
 import { buildMeta, refreshUtilities, stepSimulation } from "../../shared/src/sim.ts";
+import { diffCells } from "../../shared/src/cellDelta.ts";
 import { packCells, ServiceKind, writeCity, type CityState, type Command, type PublicPlayer } from "../../shared/src/types.ts";
 import { EMPTY_SUBSTANCE, citySubstance, saveSubstance } from "../../shared/src/saveGuard.ts";
 import { saveToCity } from "../../shared/src/save.ts";
@@ -32,9 +33,16 @@ interface Player {
   focus: string;
   rideId: number;
   rideSeat: number;
+  /** This client understands map changes (`patch`); older tabs always get the whole map. */
+  patches: boolean;
+  /** Number of the last map sent to this player, -1 = none yet. */
+  cellSeq: number;
 }
 
 interface Room {
+  /** Last map that was sent, and its number: the next one travels as the difference to it. */
+  sentCells?: Uint8Array;
+  sentSeq?: number;
   code: string;
   name: string;
   city: ReturnType<typeof createCity>;
@@ -214,7 +222,7 @@ export function attachCityServer(io: Server): {
 
     socket.on("join", (payload: unknown) => {
       if (joined) return;
-      const body = payload as { room?: unknown; name?: unknown; level?: unknown; clientId?: unknown };
+      const body = payload as { room?: unknown; name?: unknown; level?: unknown; clientId?: unknown; patches?: unknown };
       const wanted = Number(body?.level);
       const tagged = cleanRoom(body?.room);
       const fromLevel = Number.isInteger(wanted) ? levelRoomCode(wanted, tagged ?? "") : null;
@@ -242,7 +250,14 @@ export function attachCityServer(io: Server): {
       }
       rooms.set(code, room);
       room.emptyAt = null;
+      seated.patches = body?.patches === true;
+      seated.cellSeq = -1;
       joined = { room, player: seated };
+      const { player } = joined;
+      // The client missed a map: send all of it again with the next state
+      socket.on("resync", () => {
+        if (player.socket === socket) player.cellSeq = -1;
+      });
       socket.emit("welcome", {
         playerId: seated.id,
         slot: seated.slot,
@@ -821,6 +836,8 @@ function seatPlayer(room: Room, socket: Socket, name: string, clientId: string):
     focus: "",
     rideId: -1,
     rideSeat: -1,
+    patches: false,
+    cellSeq: -1,
   };
   room.players.push(player);
   return player;
@@ -865,8 +882,19 @@ function publicPlayers(room: Room): PublicPlayer[] {
 }
 
 function emitState(room: Room): void {
-  const payload = { meta: buildMeta(room.city), cells: packCells(room.city), level: room.level, clock: clockPayload(room) };
-  for (const player of room.players) player.socket.emit("state", payload);
+  if (room.players.length === 0) return;
+  const cells = packCells(room.city);
+  const base = room.sentSeq ?? 0;
+  const seq = base + 1;
+  const bytes = room.sentCells && room.players.some((player) => player.patches && player.cellSeq === base) ? diffCells(room.sentCells, cells) : null;
+  room.sentCells = cells;
+  room.sentSeq = seq;
+  const head = { meta: buildMeta(room.city), level: room.level, clock: clockPayload(room) };
+  for (const player of room.players) {
+    const patch = bytes && player.patches && player.cellSeq === base;
+    player.socket.emit("state", patch ? { ...head, patch: { seq, base, bytes } } : { ...head, cells, seq });
+    player.cellSeq = seq;
+  }
 }
 
 function broadcastPlayers(room: Room): void {

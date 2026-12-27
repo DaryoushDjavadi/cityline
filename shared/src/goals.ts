@@ -151,8 +151,19 @@ export function goalMask(city: CityState): number {
 }
 
 /** Live progress toward one city contract, for the quest tracker. */
+const countCache = new WeakMap<CityState, { rev: number; tick: number; counts: GoalCounts }>();
+
+/** The goal list asks for every goal in a row: count the map once per step. */
+function goalCountsOf(city: CityState): GoalCounts {
+  const known = countCache.get(city);
+  if (known && known.rev === city.revision && known.tick === city.tick) return known.counts;
+  const counts = countGoals(city);
+  countCache.set(city, { rev: city.revision, tick: city.tick, counts });
+  return counts;
+}
+
 export function goalProgress(city: CityState, bit: number): GoalProgress {
-  const c = countGoals(city);
+  const c = goalCountsOf(city);
   const count = (current: number, target: number): GoalProgress => ({
     ratio: Math.max(0, Math.min(1, current / target)),
     label: `${Math.min(current, target)}/${target}`,

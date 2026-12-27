@@ -348,8 +348,9 @@ export function unpackCells(state: CityState, packed: Uint8Array): void {
   const stride = detectCellStride(count, packed.length);
   if (packed.length < count * stride) return;
   if (state.sculpt.length !== count) state.sculpt = new Uint8Array(count);
-  // A fresh array every load: the monorail network cache is keyed on the array identity.
-  state.rail = new Uint8Array(count);
+  // A fresh array when something changed: the monorail network cache is keyed on the array identity.
+  const rail = new Uint8Array(count);
+  let railChanged = state.rail?.length !== count;
   for (let index = 0; index < count; index += 1) {
     const offset = index * stride;
     state.roads[index] = packed[offset];
@@ -363,8 +364,10 @@ export function unpackCells(state: CityState, packed: Uint8Array): void {
     state.skills[index] = stride < 9 ? 0 : packed[offset + 8];
     state.terrain[index] = stride < 10 ? 0 : packed[offset + 9];
     state.sculpt[index] = stride < 11 ? 0 : packed[offset + 10];
-    state.rail[index] = stride < 12 ? 0 : packed[offset + 11];
+    rail[index] = stride < 12 ? 0 : packed[offset + 11];
+    if (!railChanged && rail[index] !== state.rail[index]) railChanged = true;
   }
+  if (railChanged) state.rail = rail;
   mergeUtilityLayers(state);
   const tail = packed.length - count * stride;
   state.posts.fill(0);

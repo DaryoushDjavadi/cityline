@@ -134,7 +134,48 @@ export function buildMeta(city: CityState): SimMeta {
   };
 }
 
+/** What the last calculation was based on, per city. */
+interface SupplyMemo {
+  inputs: Uint8Array;
+  solar: string;
+  utility: Uint8Array;
+}
+const supplyMemo = new WeakMap<CityState, SupplyMemo>();
+
+/** Everything the networks depend on, in one row. */
+function supplyInputs(city: CityState): Uint8Array {
+  const count = city.width * city.height;
+  const out = new Uint8Array(count * 7);
+  out.set(city.services, 0);
+  out.set(city.zones, count);
+  out.set(city.levels, count * 2);
+  out.set(city.lines, count * 3);
+  out.set(city.pipes, count * 4);
+  out.set(city.roads, count * 5);
+  out.set(city.budget, count * 6);
+  return out;
+}
+
+function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) if (a[i] !== b[i]) return false;
+  return true;
+}
+
+/** Power and water for the whole map. Runs every step and after every click, but only calculates when something it depends on changed. */
 export function refreshUtilities(city: CityState): void {
+  const inputs = supplyInputs(city);
+  const solar = city.width + ":" + JSON.stringify(city.progress?.construction?.upgrades ?? null);
+  const known = supplyMemo.get(city);
+  if (known && known.solar === solar && sameBytes(known.inputs, inputs)) {
+    city.utility.set(known.utility);
+    return;
+  }
+  calculateUtilities(city);
+  supplyMemo.set(city, { inputs, solar, utility: city.utility.slice() });
+}
+
+function calculateUtilities(city: CityState): void {
   city.utility.fill(0);
   supplyNetwork(city, ServiceKind.Power, POWER_BIT, POWER_CAPACITY, city.lines);
   supplyNetwork(city, ServiceKind.Water, WATER_BIT, WATER_CAPACITY, city.pipes);
