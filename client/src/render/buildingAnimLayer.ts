@@ -313,6 +313,7 @@ export class BuildingAnimLayer {
   /** Alle möglichen Plätze; gezeigt werden nur die abseits der Hafenrouten. */
   private sailboatPlaces: SailboatSpot[] = [];
   private seaLanes: readonly BoatRoute[] = [];
+  private reefs: readonly { x: number; z: number }[] = [];
   private city: CityState | null = null;
 
   private readonly dummy = new THREE.Object3D();
@@ -539,13 +540,14 @@ export class BuildingAnimLayer {
       }
       if (nearLand) addSailboat(x, y, i);
     }
-    this.keepSeaLanes(this.seaLanes);
+    this.keepSeaLanes(this.seaLanes, this.reefs);
   }
 
-  /** Freizeitsegler bleiben den Schiffen am Hafen aus dem Weg. */
-  keepSeaLanes(lanes: readonly BoatRoute[]): void {
+  /** Freizeitsegler bleiben den Schiffen am Hafen und den Surfspots aus dem Weg. */
+  keepSeaLanes(lanes: readonly BoatRoute[], reefs: readonly { x: number; z: number }[]): void {
     this.seaLanes = lanes;
-    this.sailboatSpots = this.sailboatPlaces.filter((spot) => laneClear(lanes, spot.x, spot.z, spot.radius + 8));
+    this.reefs = reefs;
+    this.sailboatSpots = this.sailboatPlaces.filter((spot) => laneClear(lanes, spot.x, spot.z, spot.radius + 8) && reefs.every((reef) => Math.hypot(reef.x - spot.x, reef.z - spot.z) > 78 + spot.radius));
   }
 
   paint(timeSec: number, nightAmt = 0, gfxLevel: GfxLevel = "high"): void {

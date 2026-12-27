@@ -20,6 +20,7 @@ import {
   ServiceKind,
   WATER_BIT,
   Zone,
+  findSurfSpots,
   cellCoords,
   cellHeight,
   cellToWorld,
@@ -969,18 +970,24 @@ export class CityRenderer {
     this.lampPoles = mesh(buildStreetLampPoleGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.22 }), 400);
     this.streetLamps = mesh(
       new THREE.SphereGeometry(0.45, 8, 6),
-      new THREE.MeshBasicMaterial({ color: 0xffc56a }),
+      new THREE.MeshBasicMaterial({ color: 0xffffff }),
       400,
     );
     // 0.138.1: soft volumetric halos (bright in the middle, fading to the rim) instead of hard-edged balls.
     this.nightGlows = mesh(new THREE.SphereGeometry(1, 14, 10), haloMaterial(0.11), 700);
     const poolGeo = new THREE.PlaneGeometry(1, 1);
     poolGeo.rotateX(-Math.PI / 2);
-    this.lampPools = mesh(
-      poolGeo,
-      new THREE.MeshBasicMaterial({ map: poolTexture(), color: 0xffffff, transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending }),
-      560,
-    );
+    const poolMat = new THREE.MeshBasicMaterial({ map: poolTexture(), color: 0xffffff, transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending });
+    // Lichtkreise ein Stück zur Kamera ziehen: sonst schneidet unebener Boden harte Kanten hinein.
+    poolMat.onBeforeCompile = (shader) => {
+      shader.vertexShader = shader.vertexShader.replace(
+        "#include <project_vertex>",
+        `#include <project_vertex>
+        vec4 nearer = projectionMatrix * vec4(mvPosition.xyz * (1.0 - 0.8 / max(2.0, length(mvPosition.xyz))), 1.0);
+        gl_Position.z = nearer.z / nearer.w * gl_Position.w;`,
+      );
+    };
+    this.lampPools = mesh(poolGeo, poolMat, 560);
     this.lampPools.renderOrder = 2;
     this.carCones = mesh(
       poolGeo,
@@ -5324,8 +5331,8 @@ gl_Position = projectionMatrix * mvPosition;`,
         if (bulbs < 400) {
           // 0.137: powered lamps glow bright and warm at night; unpowered ones stay dark grey.
           const lit = powered && this.nightLit;
-          const s = lit ? 1.6 : 0.7;
-          this.put(this.streetLamps, bulbs, px, crest + 4.35, pz, s, s, s, 0, lit ? 0xffe0a0 : powered ? 0xffc56a : 0x4a4640);
+          const s = lit ? 0.76 : 0.7;
+          this.put(this.streetLamps, bulbs, px, crest + 4.35, pz, s, s, s, 0, lit ? 0xffe6ae : powered ? 0xf3c57c : 0x5b4c58);
           bulbs += 1;
         }
         if (this.nightLit && powered && glows + 1 < 700) {
@@ -5333,7 +5340,7 @@ gl_Position = projectionMatrix * mvPosition;`,
           glows += 1;
         }
         if (this.nightLit && powered && pools < 400) {
-          this.put(this.lampPools, pools, px - ox * 0.5, crest + 0.12, pz - oz * 0.5, 28, 1, 28, 0, 0xffae4a);
+          this.putPool(city, pools, px - ox * 0.5, crest + 0.12, pz - oz * 0.5, 28, 28, 0xffae4a);
           pools += 1;
         }
       }
@@ -5354,8 +5361,8 @@ gl_Position = projectionMatrix * mvPosition;`,
           const lz = side.dz * edge;
           const sy = roadSurfaceAt(corners, lx, lz);
           if (bulbs < 400) {
-            const s = this.nightLit ? 1.25 : 0.62;
-            this.put(this.streetLamps, bulbs, world.x + lx, sy + 2.98, world.z + lz, s, s, s, 0, this.nightLit ? 0xffe4a0 : 0xffcb74);
+            const s = this.nightLit ? 0.76 : 0.62;
+            this.put(this.streetLamps, bulbs, world.x + lx, sy + 2.98, world.z + lz, s, s, s, 0, this.nightLit ? 0xffe6ae : 0xf3c57c);
             bulbs += 1;
           }
           if (this.nightLit && glows < 698) {
@@ -5365,7 +5372,7 @@ gl_Position = projectionMatrix * mvPosition;`,
         }
         if (this.nightLit && pools < 538) {
           const cy = roadSurfaceAt(corners, 0, 0);
-          this.put(this.lampPools, pools, world.x, cy + 0.14, world.z, 15, 1, 15, 0, 0xffb85c);
+          this.putPool(city, pools, world.x, cy + 0.14, world.z, 15, 15, 0xffb85c);
           pools += 1;
         }
       }
@@ -5395,7 +5402,7 @@ gl_Position = projectionMatrix * mvPosition;`,
             glows += 1;
           }
           if (pools < 538) {
-            this.put(this.lampPools, pools, gx, base + 0.16, gz, 24, 1, 24, 0, 0xffc468);
+            this.putPool(city, pools, gx, base + 0.16, gz, 24, 24, 0xffc468);
             pools += 1;
           }
         }
@@ -5406,7 +5413,7 @@ gl_Position = projectionMatrix * mvPosition;`,
           glows += 1;
         }
         if (pools < 538) {
-          this.put(this.lampPools, pools, world.x, base + 0.15, world.z, big ? 44 : 22, 1, big ? 44 : 22, 0, 0xffb85a);
+          this.putPool(city, pools, world.x, base + 0.15, world.z, big ? 44 : 22, big ? 44 : 22, 0xffb85a);
           pools += 1;
         }
         continue;
@@ -5439,7 +5446,7 @@ gl_Position = projectionMatrix * mvPosition;`,
           this.put(this.nightGlows, glows++, gx, baseH + ly, gz, rad, rad * 0.85, rad, 0, col);
         }
         if (pools < 540) {
-          this.put(this.lampPools, pools++, hx, baseH + 0.16, hz, 26, 1, 26, 0, 0xffd288);
+          this.putPool(city, pools++, hx, baseH + 0.16, hz, 26, 26, 0xffd288);
         }
         continue;
       }
@@ -5463,7 +5470,7 @@ gl_Position = projectionMatrix * mvPosition;`,
           this.put(this.nightGlows, glows++, world.x + lx, baseH + ly, cz + lz, rad, rad * 0.6, rad, 0, col);
         }
         if (pools < 540) {
-          this.put(this.lampPools, pools++, world.x, baseH + 0.16, cz, bigAir ? 32 : 14, 1, bigAir ? 22 : 14, 0, 0xffe2a4);
+          this.putPool(city, pools++, world.x, baseH + 0.16, cz, bigAir ? 32 : 14, bigAir ? 22 : 14, 0xffe2a4);
         }
         continue;
       }
@@ -5472,7 +5479,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       this.put(this.nightGlows, glows, world.x, height, world.z, radius * 1.15, radius * 0.5, radius * 1.15, 0, 0xffe2b0);
       glows += 1;
       if (pools < 540 && city.levels[index] >= 3) {
-        this.put(this.lampPools, pools, world.x, baseH + 0.14, world.z, 12, 1, 12, 0, 0xffc66e);
+        this.putPool(city, pools, world.x, baseH + 0.14, world.z, 12, 12, 0xffc66e);
         pools += 1;
       }
     }
@@ -5663,8 +5670,9 @@ gl_Position = projectionMatrix * mvPosition;`,
     if (key !== this.boatKey || !this.boats.every((boat) => routeOnWater(city, boat.route, boat.kind))) {
       this.boatKey = key;
       this.seaLanes = [];
-      this.boats = harbors.flatMap((cell) => planHarbor(city, cell, wish, this.seaLanes));
-      this.buildingAnim.keepSeaLanes(this.seaLanes);
+      const reefs = findSurfSpots(city).map((spot) => ({ x: spot.originX, z: spot.originZ }));
+      this.boats = harbors.flatMap((cell) => planHarbor(city, cell, wish, this.seaLanes, reefs));
+      this.buildingAnim.keepSeaLanes(this.seaLanes, reefs);
     }
     this.syncOffshoreSails(city);
     if (this.boats.length === 0) this.paintBoats(0);
@@ -6452,6 +6460,14 @@ gl_Position = projectionMatrix * mvPosition;`,
     mesh.setMatrixAt(slot, this.dummy.matrix);
     this.tint.set(color);
     mesh.setColorAt(slot, this.tint);
+  }
+
+  /** Lichtkreis am Boden, der sich der Neigung des Geländes anpasst. */
+  private putPool(city: CityState, slot: number, x: number, y: number, z: number, wide: number, deep: number, color: number): void {
+    const [dx, dz] = [wide * 0.28, deep * 0.28];
+    const slopeX = (cityGroundY(city, x + dx, z) - cityGroundY(city, x - dx, z)) / (2 * dx);
+    const slopeZ = (cityGroundY(city, x, z + dz) - cityGroundY(city, x, z - dz)) / (2 * dz);
+    this.putEuler(this.lampPools, slot, x, y, z, wide, 1, deep, -Math.atan(slopeZ), 0, Math.atan(slopeX), color);
   }
 
   private putEuler(

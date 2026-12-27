@@ -1,5 +1,5 @@
 /** Schiffsverkehr: alle Wege auf Wasser, nie zwei Schiffe ineinander, Platz am Pier wird abgewechselt. */
-import { boatHullOnWater, createCity, createMoneytownCity, createShowTown, SHOW_TOWNS, ServiceKind, applyCommand, canPlace, type CityState } from "../shared/src/index.ts";
+import { boatHullOnWater, createCity, createMoneytownCity, createShowTown, findSurfSpots, SHOW_TOWNS, ServiceKind, applyCommand, canPlace, type CityState } from "../shared/src/index.ts";
 import { boatAt, planHarbor, type BoatPose, type HarborBoat } from "../client/src/render/harborTraffic.ts";
 
 let failures = 0;
@@ -31,9 +31,10 @@ for (const seed of [3, 11, 29]) {
 }
 for (const [name, city] of towns) {
   const taken: never[] = [];
+  const reefs = findSurfSpots(city).map((spot) => ({ x: spot.originX, z: spot.originZ }));
   const t0 = performance.now();
   const harbors = [...city.services.keys()].filter((i) => city.services[i] === ServiceKind.Harbor);
-  const plans = harbors.map((cell) => planHarbor(city, cell, { freighters: 1, ferries: 1, fishers: 4, sailors: 2 }, taken));
+  const plans = harbors.map((cell) => planHarbor(city, cell, { freighters: 1, ferries: 1, fishers: 4, sailors: 2 }, taken, reefs));
   const ms = performance.now() - t0;
   const all = plans.flat();
   let near = Infinity;

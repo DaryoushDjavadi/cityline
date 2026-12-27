@@ -258,7 +258,9 @@ export interface FleetWish {
   sailors: number;
 }
 
-export function planHarbor(city: CityState, cell: number, wish: FleetWish, taken: BoatRoute[] = []): HarborBoat[] {
+/** `reefs`: Surfspots, um die alle Boote einen Bogen machen (Frachter nur, wenn es einen anderen Weg gibt). */
+export function planHarbor(city: CityState, cell: number, wish: FleetWish, taken: BoatRoute[] = [], reefs: readonly { x: number; z: number }[] = []): HarborBoat[] {
+  const calm = (route: BoatRoute): boolean => reefs.every((reef) => laneClear([route], reef.x, reef.z, 78));
   const frame = frameOf(city, cell);
   const boats: HarborBoat[] = [];
   const offset = berthSideOffset("cargo");
@@ -267,13 +269,13 @@ export function planHarbor(city: CityState, cell: number, wish: FleetWish, taken
   // Besucherseite: die mit freiem Fahrwasser, sonst liegt nur der Stammfrachter da
   let side = 0;
   const berths = new Map([-1, 1].map((sign) => [sign, berthAlong(city, frame, sign * offset)] as const));
-  search: for (const out of [32, 50, 76]) {
+  search: for (const strict of [true, false]) for (const out of [32, 50, 76]) {
     for (const wide of [26, 20]) {
       for (const sign of [-1, 1]) {
         const berth = berths.get(sign);
         if (berth === null || berth === undefined || visitors.length === 0) continue;
         const route = visitorRoute(frame, berth, sign * offset, out, wide, visitors.length);
-        if (!routeOnWater(city, route, "cargo") || !farFrom(route, taken, 9)) continue;
+        if ((strict && !calm(route)) || !routeOnWater(city, route, "cargo") || !farFrom(route, taken, 9)) continue;
         side = sign;
         taken.push(route);
         visitors.forEach((kind, i) => boats.push({ kind, route, offset: (i * route.period) / visitors.length, wobble: i + 1 }));
@@ -296,7 +298,7 @@ export function planHarbor(city: CityState, cell: number, wish: FleetWish, taken
       for (const a of [34, 48, 66, 90, 120, 160]) {
         for (const lateral of [0, 30, -30, 52, -52, 80, -80]) {
           const route = loopRoute(frame, a, lateral * (side || 1) * -1, ra, rs, speed, stops);
-          if (!routeOnWater(city, route, kind) || !farFrom(route, taken, 8)) continue;
+          if (!calm(route) || !routeOnWater(city, route, kind) || !farFrom(route, taken, 8)) continue;
           taken.push(route);
           for (let i = 0; i < count; i += 1) boats.push({ kind, route, offset: (i * route.period) / count, wobble: i * 1.7 + (kind === "sail" ? 3 : 5) });
           return;
