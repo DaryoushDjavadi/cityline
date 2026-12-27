@@ -6,6 +6,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { chromium } from "playwright";
 import { createServer } from "vite";
+import { SPECIES } from "../shared/src/index.ts";
 import { BUILD_MENU } from "../client/src/ui/buildMenu.ts";
 
 const OUT = path.resolve("client/public/karten");
@@ -15,6 +16,11 @@ const MODEL: Record<string, string> = {
   snow_cannon: "snowCannon", fp_kicker: "fpKicker", fp_rail: "fpRail", fp_box: "fpBox", fp_pipe: "fpPipe", apartments: "apartments~2", tower: "tower~2",
 };
 const tools = [...BUILD_MENU.flatMap((category) => category.items.map((item) => item.tool as string)), "lift_0", "lift_1", "lift_2"];
+/** Baumenü im Erlebnispark: Dateiname pk_… (Doppelpunkt wird Unterstrich). */
+const park = ["path", "entrance", "coaster", "rafting", "pitbike", "flat_carousel", "flat_wheel", "flat_bumper", "flat_tower", "food", "drink", "souvenir", "toilet", "bench", "bin", "tree", "flowers", "savanne", "wald", "wasser", "polar", "wiese", "janitor", "mechanic", "act_artist", "act_mascot"];
+tools.push(...park.map((name) => `pk_${name}`));
+
+const COATS = Object.fromEntries(SPECIES.map((species) => [species.id, species.color]));
 
 const server = await createServer({ root: "client", server: { port: 5199, hmr: false }, logLevel: "error" });
 await server.listen();
@@ -23,7 +29,7 @@ const page = await browser.newPage();
 await page.route("**/karten-leer", (route) => route.fulfill({ contentType: "text/html", body: "<!doctype html><body></body>" }));
 await page.goto("http://localhost:5199/karten-leer");
 await page.addScriptTag({ content: "window.__name = (f) => f;" });
-const images = await page.evaluate(async ({ tools, MODEL }) => {
+const images = await page.evaluate(async ({ tools, MODEL, COATS }) => {
   const load = (url: string) => import(/* @vite-ignore */ url);
   const T = await load("/@id/three");
   const { buildModels } = await load("/src/render/models.ts");
@@ -83,6 +89,44 @@ const images = await page.evaluate(async ({ tools, MODEL }) => {
     const rope = new T.Mesh(new T.CylinderGeometry(0.05, 0.05, 3, 6), mat(PLUM)); rope.rotation.x = Math.PI / 2; rope.position.y = 0.06; g.add(rope);
   };
 
+  // Erlebnispark
+  const vertex = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 });
+  const { parkObjectGeometry } = await load("/src/render/parkModels.ts");
+  const { flatShowGroup } = await load("/src/render/flatLayer.ts");
+  const { carGeometry, raftBoatGeometry } = await load("/src/render/coasterLayer.ts");
+  const { buildPitbikeGroup } = await load("/src/render/pitbikeModel.ts");
+  const { animalGeometry, patternColor } = await load("/src/render/zooModels.ts");
+  const { STAFF_LOOKS, buildArticulatedStaffRig } = await load("/src/render/staffFigure.ts");
+  const { StaffLayer } = await load("/src/render/staffLayer.ts");
+  const paint = (geometry: any, color: number) => new T.Mesh(geometry, new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, color }));
+  for (const kind of ["entrance", "food", "drink", "souvenir", "toilet", "bench", "bin", "tree", "flowers"]) SCENES[`pk_${kind}`] = (g) => g.add(new T.Mesh(parkObjectGeometry(kind), vertex));
+  for (const kind of ["carousel", "wheel", "bumper", "tower"]) SCENES[`pk_flat_${kind}`] = (g) => g.add(flatShowGroup(kind, vertex));
+  SCENES.pk_path = (g) => { box(g, 0, 0.5, 0, 10, 1, 10, GRASS); box(g, 0, 0.7, 0, 6.6, 1, 10.02, 0xe6c896); for (const x of [-3.5, 3.5]) box(g, x, 0.8, 0, 0.5, 1, 10.02, WHITE); for (let i = 0; i < 9; i += 1) box(g, (i % 3) * 2 - 2, 1.21, Math.floor(i / 3) * 3 - 3 + (i % 2) * 0.6, 1.7, 0.05, 2.2, i % 2 ? 0xdcb884 : 0xf0d8ae); };
+  SCENES.pk_coaster = (g) => {
+    const train = paint(carGeometry(), RED); train.position.y = 0.16; g.add(train);
+    for (const x of [-0.27, 0.27]) { const rail = round(g, x, 0.12, 0, 0.05, 0.05, 2.1, 0x2c7fb8); rail.rotation.x = Math.PI / 2; }
+    for (let i = 0; i < 5; i += 1) box(g, 0, 0.05, i * 0.44 - 0.88, 0.62, 0.06, 0.09, 0x2c7fb8);
+  };
+  SCENES.pk_rafting = (g) => { const boat = paint(raftBoatGeometry(), YELLOW); boat.position.y = 0.1; g.add(boat); round(g, 0, 0, 0, 1.05, 1.05, 0.12, 0x3fa0cc, 18); };
+  SCENES.pk_pitbike = (g) => { const bike = buildPitbikeGroup(RED); bike.root.rotation.y = 2.05; g.add(bike.root); };
+  const ANIMALS: Record<string, [string, number]> = { savanne: ["lion", 0xe6c67c], wald: ["bear", 0x7f9a52], wasser: ["seal", 0x4bb6c0], polar: ["penguin", 0xf7f4ec], wiese: ["alpaca", 0xacd070] };
+  for (const [habitat, [species, ground]] of Object.entries(ANIMALS)) SCENES[`pk_${habitat}`] = (g) => {
+    const { model, body, pattern } = animalGeometry(species);
+    const animal = new T.Group(); animal.add(new T.Mesh(body, vertex), new T.Mesh(pattern, new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, color: patternColor(COATS[species]!, model, 0, 0.4) })));
+    const size = new T.Box3().setFromObject(animal).getSize(new T.Vector3()).length();
+    animal.scale.setScalar(4 / size); animal.rotation.y = 0.5; animal.position.y = 0.3; g.add(animal);
+    round(g, 0, 0.15, 0, 1.75, 1.75, 0.3, ground, 10); round(g, 0, -0.08, 0, 1.75, 1.6, 0.2, EARTH, 10);
+  };
+  for (const role of ["janitor", "mechanic"]) SCENES[`pk_${role}`] = (g) => { const rig = buildArticulatedStaffRig(STAFF_LOOKS[role], vertex); rig.root.rotation.y = 0.3; g.add(rig.root); };
+  for (const kind of ["artist", "mascot"]) SCENES[`pk_act_${kind}`] = (g) => {
+    const layer = new StaffLayer(new T.Scene(), vertex, false) as any;
+    layer.buildActs({ acts: [{ id: 1, kind, tile: 1830 }] });
+    const act = layer.acts[0].group; act.position.set(0, 0, 0); act.rotation.set(0, 0.3, 0);
+    act.traverse((o: any) => { if (o.isSprite) o.visible = false; });
+    for (const o of [...act.children]) if (o.isSprite) act.remove(o);
+    g.add(act);
+  };
+
   const out: Record<string, string> = {};
   const missing: string[] = [];
   for (const tool of tools) {
@@ -115,7 +159,7 @@ const images = await page.evaluate(async ({ tools, MODEL }) => {
     scene.remove(group);
   }
   return { out, missing };
-}, { tools, MODEL });
+}, { tools, MODEL, COATS });
 await browser.close();
 await server.close();
 if (images.missing.length > 0) throw new Error(`Ohne Modell: ${images.missing.join(", ")}`);

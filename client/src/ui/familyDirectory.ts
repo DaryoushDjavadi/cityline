@@ -291,7 +291,7 @@ export class FamilyDirectoryPanel {
             <div class="fd-member-main">
               <div class="fd-member-top">
                 <strong class="fd-member-name">${esc(m.name)}</strong>
-                <span class="fd-leaning-badge" style="color:${info.color};border-color:${info.color};background:${info.bg}">${info.label}</span>
+                <span class="fd-leaning-badge" style="background:${info.color}">${info.label}</span>
               </div>
               <div class="fd-member-meta">
                 <span>${esc(m.job)}</span>

@@ -480,6 +480,29 @@ type RideMesh = {
 
 const RIDER_CLOTHES = [0x3d88c8, 0xe24a32, 0xf0b43c, 0x3d8a4a, 0xa85a8a, 0xf2efe8, 0x2a3e5c, 0xe98a5a];
 
+/** Ein ganzes Fahrgeschäft als stehendes Modell (für die Kartenbilder im Baumenü). */
+export function flatShowGroup(kind: FlatKind, material: THREE.Material): THREE.Group {
+  const root = new THREE.Group();
+  const { base, spin } = BUILDERS[kind]();
+  const moving = new THREE.Mesh(compose(spin), material);
+  moving.position.y = kind === "wheel" ? 2.76 : kind === "tower" ? 5.4 : 0;
+  root.add(new THREE.Mesh(compose(base), material), moving);
+  if (kind === "wheel" || kind === "bumper") {
+    const count = kind === "wheel" ? 8 : 5;
+    for (let i = 0; i < count; i += 1) {
+      const a = (i / count) * Math.PI * 2 + 0.3;
+      const part = new THREE.Mesh(kind === "wheel" ? wheelGondolaGeometry(GONDOLA_COLORS[i]!) : bumperCarGeometry(BUMPER_COLORS[i]!), material);
+      if (kind === "wheel") part.position.set(Math.sin(a) * 1.68, 2.76 + Math.cos(a) * 1.68, 0);
+      else {
+        part.position.set(Math.sin(a) * 0.98, 0.42, Math.cos(a) * 0.98);
+        part.rotation.y = a * 1.7;
+      }
+      root.add(part);
+    }
+  }
+  return root;
+}
+
 /** 0.162: seats for riding visitors on each flat ride, in the local space of the animated (spin) group. */
 export type FlatSeat = { x: number; y: number; z: number; ry: number; scale: number };
 export function flatSeats(kind: FlatKind): FlatSeat[] {

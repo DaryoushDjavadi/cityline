@@ -191,7 +191,7 @@ function makePoliceOverloadTexture(): THREE.CanvasTexture {
   g.roundRect(24, 28, 464, 88, 14);
   g.fill();
   g.fillStyle = "#f7f0df";
-  g.font = "bold 36px 'Barlow Semi Condensed', 'Trebuchet MS', sans-serif";
+  g.font = "bold 36px 'CL Text', 'Trebuchet MS', sans-serif";
   g.textAlign = "center";
   g.textBaseline = "middle";
   g.fillText("POLIZEI ÜBERLASTET", 256, 73);

@@ -405,7 +405,7 @@ export interface HudControls {
 const money = new Intl.NumberFormat("de-DE");
 const QUEST_HINT_KEY = "cityline-quest-hint";
 
-function compactMoney(value: number): string {
+export function compactMoney(value: number): string {
   const abs = Math.abs(value);
   if (abs >= 1_000_000) return `${(value / 1_000_000).toFixed(abs >= 10_000_000 ? 0 : 1).replace(".", ",")} Mio`;
   if (abs >= 10_000) return `${Math.round(value / 1000)} k`;

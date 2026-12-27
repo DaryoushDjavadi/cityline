@@ -78,7 +78,7 @@ function makeBrawlBadgeTexture(): THREE.CanvasTexture {
   g.roundRect(26, 30, 204, 84, 14);
   g.fill();
   g.fillStyle = "#f7f0df";
-  g.font = "bold 42px 'Barlow Semi Condensed', 'Trebuchet MS', sans-serif";
+  g.font = "bold 42px 'CL Text', 'Trebuchet MS', sans-serif";
   g.textAlign = "center";
   g.textBaseline = "middle";
   g.fillText("STREIT!", 128, 73);

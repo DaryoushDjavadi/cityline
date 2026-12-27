@@ -136,6 +136,7 @@ import { gfxProfile, loadGfxPreset } from "../render/quality.ts";
 import { HandsUp } from "./handsUp.ts";
 import { eventKinds } from "./handsUpGame.ts";
 import { drawn, fbCategoryIcon, fbIcon, toolIcon, parkDockIcon } from "./icons.ts";
+import { compactMoney } from "./hud.ts";
 import { type BuildState, type ZooPark } from "./zooView.ts";
 import { PIECE_WHY, RidePanel } from "./ridePanel.ts";
 import { PitbikePanel } from "./pitbikePanel.ts";
@@ -282,6 +283,8 @@ function costOf(kind: ParkBuild | "coaster" | "rafting" | "pitbike" | `flat:${Fl
   if (kind === "act:artist" || kind === "act:mascot") return ACT_INFO[kind.slice(4) as ActKind].cost;
   return isHabitat(kind) ? HABITAT_COST[kind] : PARK_INFO[kind as ParkObject].cost;
 }
+/** Model picture of a build card (made by scripts/karten-bilder.mts). */
+const cardImage = (kind: string): string => `<img class="pk-bild" src="/karten/pk_${kind.replace(":", "_")}.webp" alt="" width="80" height="80" loading="lazy" decoding="async" draggable="false">`;
 function setHtml(el: HTMLElement, html: string): void {
   // 0.137: keeps scroll positions and waits while a strip is being scrolled.
   setStableHtml(el, html, drawn);
@@ -3752,8 +3755,8 @@ export class ParkView {
         const action = this.city ? hireAction(this.city, "janitor", n, JANITOR.max) : null;
         const poor = !action || !action.enabled;
         const title = action?.title ?? "Hausmeister fegen den Müll von den Wegen.";
-        const small = action?.label ?? `${n}/${JANITOR.max}`;
-        return `<button type="button" class="pk-item${poor ? " poor" : ""}" data-act="janitor" title="${title} ${euro.format(Math.round(JANITOR.upkeep * PER_DAY))} € Unterhalt pro Tag."><span>${toolIcon("janitor")}</span><b>Hausmeister</b><small>${small}</small></button>`;
+        const small = (action?.label ?? `${n}/${JANITOR.max}`).replace("Hausmeister ", "");
+        return `<button type="button" class="pk-item${poor ? " poor" : ""}" data-act="janitor" title="${title} ${euro.format(Math.round(JANITOR.upkeep * PER_DAY))} € Unterhalt pro Tag.">${cardImage("janitor")}<b>Hausmeister</b><small>${small}</small></button>`;
       }
       if (kind === "mechanic") {
         const n = zooNow?.mechanics?.length ?? 0;
@@ -3761,7 +3764,7 @@ export class ParkView {
         const poor = full || funds < MECH.cost;
         const title = full ? `Mehr als ${MECH.max} Mechaniker braucht der Park nicht.` : "Mechaniker laufen zu defekten Fahrgeschäften und reparieren sie, auch bei der Wartung.";
         const small = full ? `voll · ${n}/${MECH.max}` : funds < MECH.cost ? "Zu wenig Geld" : `${euro.format(MECH.cost)} € · ${n}/${MECH.max}`;
-        return `<button type="button" class="pk-item${poor ? " poor" : ""}" data-act="mechanic" title="${title} ${euro.format(Math.round(MECH.upkeep * PER_DAY))} € Unterhalt pro Tag."><span>${toolIcon("mechanic")}</span><b>Mechaniker</b><small>${small}</small></button>`;
+        return `<button type="button" class="pk-item${poor ? " poor" : ""}" data-act="mechanic" title="${title} ${euro.format(Math.round(MECH.upkeep * PER_DAY))} € Unterhalt pro Tag.">${cardImage("mechanic")}<b>Mechaniker</b><small>${small}</small></button>`;
       }
       if (kind === "act:artist" || kind === "act:mascot") {
         const role = kind.slice(4) as "artist" | "mascot";
@@ -3770,7 +3773,7 @@ export class ParkView {
         const on = this.tool === kind;
         const poor = !on && (!action || !action.enabled);
         const title = action?.title ?? `${ACT_INFO[role].name}: macht gute Laune in der Nähe.`;
-        return `<button type="button" class="pk-item${on ? " on" : ""}${poor ? " poor" : ""}" data-act="staff-act" data-kind="${role}" title="${title} ${euro.format(Math.round(ACT_INFO[role].upkeep * PER_DAY))} € Unterhalt pro Tag."><span>${toolIcon(kind)}</span><b>${nameOf(kind)}</b><small>${action?.label ?? ""}</small></button>`;
+        return `<button type="button" class="pk-item${on ? " on" : ""}${poor ? " poor" : ""}" data-act="staff-act" data-kind="${role}" title="${title} ${euro.format(Math.round(ACT_INFO[role].upkeep * PER_DAY))} € Unterhalt pro Tag.">${cardImage(kind)}<b>${nameOf(kind)}</b><small>${(action?.label ?? "").replace(`${nameOf(kind)} `, "")}</small></button>`;
       }
       const isTrackRide = kind === "coaster" || kind === "rafting" || kind === "pitbike";
       const blurb = kind === "pitbike"
@@ -3794,7 +3797,7 @@ export class ParkView {
       const why = noMoney ? "Zu wenig Geld" : noSteel ? `Stahl ${steel}/${needSteel}` : "";
       const whyTitle = noSteel && !noMoney ? ` (Stahl fehlt: ${steel} von ${needSteel}. Stahl kommt aus der Stadt: Bergwerk mit Arbeitern, Erz im Ofen schmelzen.)` : why ? ` (${why}: ${price})` : "";
       const customBadge = isTrackRide ? '<i class="pk-plus-badge" aria-hidden="true">+</i>' : "";
-      return `<button type="button" class="pk-item${isTrackRide ? " pk-custom-ride" : ""}${this.tool === kind ? " on" : ""}${why ? " poor" : ""}" data-act="tool" data-tool="${kind}" title="${blurb}${whyTitle}"><span class="pk-ic-wrap">${toolIcon(kind)}${customBadge}</span><b>${nameOf(kind)}</b><small${why ? ' class="why"' : ""}>${why || price}</small></button>`;
+      return `<button type="button" class="pk-item${isTrackRide ? " pk-custom-ride" : ""}${this.tool === kind ? " on" : ""}${why ? " poor" : ""}" data-act="tool" data-tool="${kind}" title="${blurb}${whyTitle}">${cardImage(kind)}${customBadge}<b>${nameOf(kind)}</b><small${why ? ' class="why"' : ""}>${why || price}</small></button>`;
     };
     let tiles: string;
     if (isRecent) {
@@ -3840,7 +3843,7 @@ export class ParkView {
       return { name, left: el?.scrollLeft ?? 0, top: el?.scrollTop ?? 0 };
     });
     const before = this.build.dataset.html;
-    setHtml(this.build, `${subs}<div class="pk-items">${tiles}</div>${info}<div class="pk-tabs">${tabs}</div>`);
+    setHtml(this.build, `<div class="pk-tabs">${tabs}</div><div class="pk-tray">${subs}<div class="pk-items">${tiles}</div>${info}</div>`);
     if (before !== this.build.dataset.html) {
       for (const { name, left, top } of saved) {
         const el = this.build.querySelector<HTMLElement>(`.${name}`);
@@ -3954,7 +3957,7 @@ export class ParkView {
       `<span class="zi-chip" title="Besucher im Park">${PK_STAT_ICON.visitors}<b>${zoo.visitors}</b></span>`,
       `<span class="zi-chip${sat < 40 && zoo.visitors > 0 ? " bad" : ""}" title="Zufriedenheit">${PK_STAT_ICON.happy}<b>${sat} %</b></span>`,
       `<span class="zi-chip pk-perday" title="Einnahmen pro Spieltag (Eintritt + Stände)">${PK_STAT_ICON.day}<b>${euro.format(perDay)} €<small>/Tag</small></b></span>`,
-      `<span class="zi-chip pk-funds" title="Stadtkasse">${PK_STAT_ICON.funds}<b>${euro.format(Math.floor(this.city?.funds ?? 0))} €</b></span>`,
+      `<span class="zi-chip pk-funds" title="Stadtkasse: ${euro.format(Math.floor(this.city?.funds ?? 0))} €">${PK_STAT_ICON.funds}<b>${compactMoney(Math.floor(this.city?.funds ?? 0))} €</b></span>`,
     ].join(""));
   }
 

@@ -531,7 +531,7 @@ function signTexture(name: string, accent: number): THREE.CanvasTexture {
 
 /** 0.151: Handcrafted Studio coaster car — aerodynamic nose, Parkschild trim stripes, contoured seats, lap bars & rail bogies. */
 let carGeo: THREE.BufferGeometry | null = null;
-function carGeometry(): THREE.BufferGeometry {
+export function carGeometry(): THREE.BufferGeometry {
   if (carGeo) return carGeo;
   const chassis = 0x2b3038;
   const wheel = 0x454d58;
@@ -587,7 +587,7 @@ function carGeometry(): THREE.BufferGeometry {
 /** Local x/z of the four seats in a car (two rows of two), matching the NPC rider mesh. */
 let raftGeo: THREE.BufferGeometry | null = null;
 /** 0.174: Round inflatable Wasserrafting boat (8-sided bright ring, dark inner floor, central grab ring). */
-function raftBoatGeometry(): THREE.BufferGeometry {
+export function raftBoatGeometry(): THREE.BufferGeometry {
   if (raftGeo) return raftGeo;
   const floor = 0x2a3542;
   const rope = 0xf4ead2;
