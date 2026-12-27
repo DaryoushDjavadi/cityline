@@ -2841,8 +2841,8 @@ body[data-ride="on"] #park-view .pk-top, body[data-ride="on"] #park-view .pk-bui
   .rp-piece small { font-size: 9.5px; white-space: normal; line-height: 1.1; text-align: center; }
   .rp-piece span { font-size: 17px; }
   body[data-park="on"][data-ride-panel="on"] .pk-build, body[data-park="on"][data-ride-panel="on"] .pk-hint { visibility: hidden; }
-  #ride-hud { left: 8px; right: 8px; transform: none; justify-content: space-between; gap: 8px; padding-left: 12px; }
-  #ride-hud b { font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; }
+  #ride-hud { max-width: calc(100% - 16px); gap: 8px; padding-left: 12px; }
+  #ride-hud b { font-size: 14px; overflow: hidden; text-overflow: ellipsis; }
   #rh-speed { font-size: 16px; min-width: 64px; }
 }
 
@@ -3225,7 +3225,7 @@ body[data-city-fb="on"] #inspector { display: none; }
 #hands-up { position: absolute; inset: 0; pointer-events: none; z-index: 5; }
 #hands-up[hidden], #hands-up.off { display: none; }
 #hands-up .hu-panel {
-  position: absolute; left: 50%; top: calc(max(12px, env(safe-area-inset-top)) + 58px); transform: translateX(-50%); width: min(420px, calc(100% - 16px)); padding: 8px 12px 9px; border-radius: 14px;
+  position: absolute; left: 50%; top: calc(max(12px, env(safe-area-inset-top)) + 70px); transform: translateX(-50%); width: min(420px, calc(100% - 16px)); padding: 8px 12px 9px; border-radius: 14px;
   color: #f6ecd8; background: rgba(24, 18, 12, 0.92); border: 1px solid rgba(232, 190, 120, 0.46); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.34);
 }
 #hands-up.lit .hu-panel { border-color: #ffe27a; background: rgba(70, 44, 12, 0.86); box-shadow: 0 0 0 3px rgba(255, 226, 122, 0.4), 0 8px 24px rgba(0, 0, 0, 0.3); }
@@ -3239,7 +3239,7 @@ body[data-city-fb="on"] #inspector { display: none; }
 .hu-perfect { position: absolute; top: 0; bottom: 0; background: linear-gradient(180deg, #ffe27a, #e8a82a); opacity: 0.85; }
 .hu-marker { position: absolute; top: -2px; bottom: -2px; width: 6px; margin-left: -3px; border-radius: 3px; background: #fff; box-shadow: 0 0 6px #fff; }
 #hands-up.sweet .hu-bar { box-shadow: 0 0 12px 3px rgba(255, 226, 122, 0.9); }
-.hu-idle { margin: 5px 0 0; font-size: 12.5px; color: rgba(246, 236, 216, 0.82); }
+.hu-idle { margin: 5px 0 0; font-size: 14px; color: rgba(246, 236, 216, 0.82); }
 .hu-idle[hidden] { display: none; }
 .hu-callout { position: absolute; left: 50%; top: 38%; transform: translate(-50%, -50%); margin: 0; font-size: clamp(30px, 8vw, 54px); font-weight: 900; letter-spacing: 0.01em; color: #fff; text-shadow: 0 3px 0 #3a2410, 0 0 18px rgba(0, 0, 0, 0.5); animation: hu-pop 1.2s ease-out both; white-space: nowrap; }
 .hu-callout[hidden] { display: none; }
@@ -3276,13 +3276,27 @@ body[data-city-fb="on"] #inspector { display: none; }
 @media (min-width: 701px) and (pointer: fine) { #hands-btn { bottom: max(16px, env(safe-area-inset-bottom)); left: max(24px, env(safe-area-inset-left)); } }
 @media (max-height: 520px) {
   #hands-btn { bottom: max(14px, env(safe-area-inset-bottom)); width: 92px; height: 92px; }
-  #hands-up .hu-panel { top: calc(max(12px, env(safe-area-inset-top)) + 52px); width: min(380px, 56vw); padding: 6px 10px 7px; }
+  #hands-up .hu-panel { top: calc(max(12px, env(safe-area-inset-top)) + 66px); width: min(380px, 56vw); padding: 6px 10px 7px; }
   .hu-arms { height: min(60vh, 240px); }
   .hu-card { top: 56%; }
   .hu-callout { top: 66%; }
 }
 @media (prefers-reduced-motion: reduce) { #hands-up.lit #hands-btn { animation: none; } .ha-arm { transition: none; } .hu-callout { animation: none; } }
 body[data-ride="on"] #park-view .pk-goals, body[data-ride="on"] #park-view #pk-fb { display: none !important; }
+
+body[data-ride="on"] .pk-toast { top: auto; bottom: 92px; }
+#rh-g { min-width: 58px; font-weight: 800; font-variant-numeric: tabular-nums; }
+#rh-g.stark { color: var(--ls-gelb); }
+/* Foto von der steilsten Abfahrt */
+.ride-photo {
+  position: absolute; right: max(14px, env(safe-area-inset-right)); bottom: calc(max(16px, env(safe-area-inset-bottom)) + 76px); z-index: 8; width: min(236px, 46vw); padding: 8px 8px 6px;
+  display: grid; gap: 6px; border: 0; border-radius: 6px; background: #fffaf0; color: var(--ls-tinte); box-shadow: 0 5px 0 rgba(56, 45, 54, 0.35), 0 14px 30px rgba(56, 45, 54, 0.3); transform: rotate(3deg); animation: photo-in 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.2) both; font: 700 15px/1.25 var(--cl-text); text-align: left; text-decoration: none; cursor: pointer;
+}
+.ride-photo[hidden] { display: none; }
+.ride-photo canvas { width: 100%; display: block; border-radius: 3px; }
+.ride-photo small { display: block; font-size: 14px; font-weight: 500; color: var(--ls-tinte-2); }
+@keyframes photo-in { from { transform: translateX(130%) rotate(14deg); } to { transform: rotate(3deg); } }
+@media (prefers-reduced-motion: reduce) { .ride-photo { animation: none; } }
 
 /* ------------------------------------------------------------ Map context menu (mobile long-press) */
 .map-ctx {

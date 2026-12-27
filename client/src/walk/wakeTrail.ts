@@ -2,9 +2,12 @@
 import * as THREE from "three";
 import { WAKE_WATER_Y, type WakeBoatState, type WakeHistoryPoint, type WakeSample } from "./wakeboardBoat.ts";
 
+/** The calm sea lies this much below WAKE_WATER_Y (its own slow swell stays under it). */
+export const WAKE_REST = -0.2;
+
 /** Where the two lips run: distance from the centre line, by distance behind the stern. */
 export function wakeCrestOffset(distBehind: number): number {
-  return 1.15 + distBehind * 0.165;
+  return 1.25 + distBehind * 0.2;
 }
 
 /**
@@ -16,24 +19,23 @@ export function wakeCrestHeight(distBehind: number, along: number, speed: number
   const decay = 1 / (1 + Math.pow(Math.max(0, distBehind - 13) / 13, 2));
   const uneven = 0.86 + 0.2 * Math.sin(along * 0.23) + 0.12 * Math.sin(along * 0.61 + 1.3);
   const power = Math.max(0, Math.min(1.25, (speed - 3) / 13));
-  return 1.05 * build * decay * uneven * power;
+  return 1.3 * build * decay * uneven * power;
 }
 
-/** Cross section: long ramp outside, sharp lip, steep drop into the flat, foamy middle. */
+/** Cross section: long ramp outside, sharp lip, steep drop into the valley behind the boat, whose floor lies at sea level. */
 export function wakeProfile(absLateral: number, crestOffset: number, crestHeight: number, distBehind: number): number {
   const s = absLateral - crestOffset;
-  const lip = s > 0 ? Math.exp(-Math.pow(s / 1.35, 2)) : Math.exp(-Math.pow(s / 0.72, 2));
+  const lip = s > 0 ? Math.exp(-Math.pow(s / 1.35, 2)) : Math.exp(-Math.pow(Math.abs(s) / 0.78, 2.6));
   const second = Math.exp(-Math.pow((s - 2.7) / 0.6, 2)) * 0.13;
-  const trough = s < 0 ? -0.1 * (1 - lip) : 0;
-  const wash = Math.exp(-Math.pow(absLateral / 0.8, 2)) * 0.3 * Math.exp(-distBehind / 7);
-  return crestHeight * (lip + second + trough) + wash;
+  const wash = Math.exp(-Math.pow(absLateral / 0.7, 2)) * 0.16 * Math.exp(-distBehind / 4);
+  return WAKE_REST + crestHeight * (lip + second) + wash;
 }
 
 const ROWS = 52;
 const ROW_GAP = 0.8;
 /** Vertices from left to right, in units measured from the lip. */
 const CROSS = [-1, -0.6, -0.25, 0] as const;
-const LIP = [-1.1, -0.7, -0.4, -0.18, 0, 0.25, 0.55, 0.95, 1.45, 2.1, 2.7, 3.4] as const;
+const LIP = [-1.1, -0.8, -0.55, -0.3, 0, 0.25, 0.55, 0.95, 1.45, 2.1, 2.7, 3.4] as const;
 
 let foamTexture: THREE.CanvasTexture | null = null;
 
@@ -110,13 +112,13 @@ export class WakeTrail {
     this.foamGeo.setIndex(index);
     this.mesh = new THREE.Mesh(
       this.geo,
-      new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, roughness: 0.16, metalness: 0.05, side: THREE.DoubleSide, depthWrite: false }),
+      new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, roughness: 0.16, metalness: 0.05, side: THREE.DoubleSide }),
     );
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 3;
     const foamMesh = new THREE.Mesh(
       this.foamGeo,
-      new THREE.MeshBasicMaterial({ map: getFoamTextureSafe(), vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide }),
+      new THREE.MeshBasicMaterial({ map: getFoamTextureSafe(), vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }),
     );
     foamMesh.frustumCulled = false;
     foamMesh.renderOrder = 4;
@@ -178,12 +180,14 @@ export class WakeTrail {
         const y = wakeProfile(lat, crest, height, back);
         const ripple = Math.sin(elapsed * 5 + h.dist * 1.7 + c * 1.1) * 0.018 * Math.min(1, h.speed / 10);
         const i = r * this.cols + c;
-        this.pos.setXYZ(i, h.x + rx * lat * side, WAKE_WATER_Y + 0.03 + (y + ripple) * fade, h.z + rz * lat * side);
+        this.pos.setXYZ(i, h.x + rx * lat * side, WAKE_WATER_Y + 0.03 + WAKE_REST + (y - WAKE_REST + ripple) * fade, h.z + rz * lat * side);
         const s = lat - crest;
         const rim = a === half ? 0 : a === half - 1 ? 0.35 : 1;
         // Clear turquoise where light shines through the lip, deeper water in the slopes
         const glow = Math.exp(-Math.pow((s - 0.25) / 0.6, 2)) * Math.min(1, height);
-        this.tint.setXYZW(i, 0.0 + glow * 0.08, 0.2 + glow * 0.3, 0.5 + glow * 0.2, rim * fade * 0.86);
+        // The valley is in the shade of its own walls
+        const deep = s < -0.35 ? Math.min(1, (-s - 0.35) / 0.5) * Math.min(1, height) : 0;
+        this.tint.setXYZW(i, glow * 0.08, 0.2 + glow * 0.3 - deep * 0.09, 0.5 + glow * 0.2 - deep * 0.17, rim * fade * 0.95);
         const lip = Math.exp(-Math.pow((s + 0.08) / 0.3, 2)) * Math.min(1, height * 1.3);
         const wash = Math.exp(-Math.pow(lat / (0.7 + back * 0.05), 2)) * Math.exp(-back / 16);
         const spill = s < 0 && s > -1.1 ? 0.4 * height * Math.exp(-back / 20) : 0;
@@ -226,7 +230,7 @@ export class WakeTrail {
     }
     const distBehind = head ? Math.max(0, head.dist - along) : 0;
     if (!head || distBehind < 0.6 || distBehind > (ROWS - 6) * ROW_GAP) {
-      return { height: 0, crestFactor: 0, lateralOffset: lateral, distBehind, crestSide: 0, crestOffset: wakeCrestOffset(distBehind), crestHeight: 0 };
+      return { height: WAKE_REST, crestFactor: 0, lateralOffset: lateral, distBehind, crestSide: 0, crestOffset: wakeCrestOffset(distBehind), crestHeight: 0 };
     }
     const crestOffset = wakeCrestOffset(distBehind);
     const crestHeight = wakeCrestHeight(distBehind, along, speed);

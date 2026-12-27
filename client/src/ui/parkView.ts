@@ -141,6 +141,9 @@ import { compactMoney } from "./hud.ts";
 import { type BuildState, type ZooPark } from "./zooView.ts";
 import { PIECE_WHY, RidePanel } from "./ridePanel.ts";
 import { PitbikePanel } from "./pitbikePanel.ts";
+import type { AvatarConfig } from "./avatarConfig.ts";
+import { RidePhoto } from "./ridePhoto.ts";
+import { glide } from "../walk/glide.ts";
 import { PitbikeRide } from "../walk/pitbikeRide.ts";
 import { GuestPanel } from "./guestPanel.ts";
 import { blueprintThumb } from "./blueprintThumb.ts";
@@ -178,6 +181,8 @@ export interface ParkHooks {
   /** Animal clicked inside the park: show its card. */
   animal: (id: number) => void;
   /** Close the habitat panel (when building). */
+  /** Looks of the local player. */
+  ownAvatar?(): AvatarConfig | undefined;
   closeHabitat: () => void;
   /** Habitat build mode of the panel (null = off). */
   build: () => BuildState | null;
@@ -415,12 +420,14 @@ export class ParkView {
   private longMove: { id: number; from: number } | null = null;
   private readonly rideHud: HTMLElement;
   private readonly rideCamBtn: HTMLElement;
+  private readonly ridePhoto: RidePhoto;
   private readonly hands: HandsUp;
   /** Coop peers (for Mitfahrer seats + nametags). */
   private peers: { id: string; name: string; slot: number; rideId: number; rideSeat: number }[] = [];
   private selfId = "";
   private selfName = "Spieler";
   private selfSlot = 0;
+  private selfAvatar: AvatarConfig | undefined;
   /** Short reactions over visitors (ride moods, "too expensive"). */
   /** For the habitat panel: camera, build mode, selection, reactions. */
   readonly bridge: ZooPark = {
@@ -496,7 +503,7 @@ export class ParkView {
       </div>
       <nav class="pk-build" id="pk-build" aria-label="Im Erlebnispark bauen"></nav>
       <p class="zi-toast pk-toast" id="pk-toast" role="status" hidden></p>
-      <div id="ride-hud" hidden><span class="rh-ic">${toolIcon("coaster", 24)}</span><b id="rh-name">Achterbahn</b><span id="rh-speed">0 km/h</span><button type="button" data-act="ride-exit">Aussteigen</button></div>
+      <div id="ride-hud" hidden><span class="rh-ic">${toolIcon("coaster", 24)}</span><b id="rh-name">Achterbahn</b><span id="rh-speed">0 km/h</span><span id="rh-g">1,0 G</span><button type="button" data-act="ride-exit">Aussteigen</button></div>
       <button type="button" id="ride-cam" data-act="ride-cam" hidden aria-label="Kamera wechseln (C)"><span class="rc-ic">${fbIcon("camera", 26)}</span><span class="rc-text"><small>Kamera <kbd>C</kbd></small><b id="rc-name">Im Sitz</b></span></button>`);
     this.overlay.addEventListener("click", (event) => this.onAction(event));
     // Close the top-bar menu on a tap outside it (capture: runs before the canvas handles the tap).
@@ -518,6 +525,7 @@ export class ParkView {
     this.toast = this.overlay.querySelector("#pk-toast") as HTMLElement;
     this.dim = this.overlay.querySelector("#pk-dim") as HTMLElement;
     this.rideHud = this.overlay.querySelector("#ride-hud") as HTMLElement;
+    this.ridePhoto = new RidePhoto(this.overlay);
     this.rideCamBtn = this.overlay.querySelector("#ride-cam") as HTMLElement;
     this.hands = new HandsUp(this.overlay, (() => { try { return window.localStorage; } catch { return null; } })());
     this.ridePanel = new RidePanel({
@@ -1449,7 +1457,12 @@ export class ParkView {
       const speed = this.rideHud.querySelector("#rh-speed") as HTMLElement;
       const text = `${scene.speedKmh} km/h`;
       if (speed.textContent !== text) speed.textContent = text;
+      const g = scene.feel.floating > 0.25 ? "Schwerelos!" : `${scene.feel.g.toFixed(1).replace(".", ",").replace("-", "−")} G`;
+      const force = this.rideHud.querySelector("#rh-g") as HTMLElement;
+      if (force.textContent !== g) force.textContent = g;
+      force.classList.toggle("stark", scene.feel.g > 2.6 || scene.feel.floating > 0.25);
       const seat = scene.coasters.riderAt(scene.ridingId);
+      if (seat) this.ridePhoto.step(scene, seat, this.rideHud.querySelector("#rh-name")?.textContent ?? "");
       if (seat) this.hands.update(dt, seat.s, scene.rideCamIndex === 0);
       this.syncPlayerRiders();
     } else if (this.peers.some((peer) => peer.rideId >= 0)) {
@@ -1783,10 +1796,25 @@ export class ParkView {
     return out;
   }
 
+  private lookAt: { id: number; x: number; y: number } | null = null;
+
   private bindCanvas(canvas: HTMLCanvasElement): void {
+    for (const type of ["pointerup", "pointercancel", "lostpointercapture"] as const) {
+      canvas.addEventListener(type, (event) => {
+        if (this.lookAt?.id !== event.pointerId) return;
+        this.lookAt = null;
+        this.scene?.feel.hold(false);
+      });
+    }
     canvas.addEventListener("contextmenu", (event) => event.preventDefault());
     canvas.addEventListener("pointerdown", (event) => {
       canvas.setPointerCapture(event.pointerId);
+      if (this.scene && this.scene.ridingId >= 0) {
+        // Riding: dragging turns the head
+        this.lookAt = { id: event.pointerId, x: event.clientX, y: event.clientY };
+        this.scene.feel.hold(true);
+        return;
+      }
       this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
       if (this.pointers.size === 2) {
         // Two fingers: pinch zoom + orbit/tilt, cancel any build drag (same idea as the city).
@@ -1833,6 +1861,12 @@ export class ParkView {
     canvas.addEventListener("pointermove", (event) => {
       const scene = this.scene;
       if (!scene) return;
+      if (this.lookAt?.id === event.pointerId) {
+        scene.feel.look((event.clientX - this.lookAt.x) * 0.0055, (event.clientY - this.lookAt.y) * 0.0045);
+        this.lookAt.x = event.clientX;
+        this.lookAt.y = event.clientY;
+        return;
+      }
       const prev = this.pointers.get(event.pointerId);
       if (prev) this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
       if (this.twoFinger.active && this.pointers.size >= 2) {
@@ -2440,7 +2474,7 @@ export class ParkView {
     const scene = this.scene;
     if (!scene) return;
     const hideSelf = scene.ridingId >= 0 && scene.rideCamIndex === 0;
-    const riders: { id: string; name: string; coasterId: number; seat: number; slot: number; hideBody?: boolean }[] = [];
+    const riders: { id: string; name: string; coasterId: number; seat: number; slot: number; hideBody?: boolean; avatar?: AvatarConfig }[] = [];
     if (scene.ridingId >= 0 && scene.ridingSeat >= 0 && this.selfId) {
       riders.push({
         id: this.selfId,
@@ -2448,6 +2482,7 @@ export class ParkView {
         coasterId: scene.ridingId,
         seat: scene.ridingSeat,
         slot: this.selfSlot,
+        avatar: this.selfAvatar,
         hideBody: hideSelf,
       });
     }
@@ -2474,6 +2509,7 @@ export class ParkView {
     // End walk cleanly first (pointer lock, look, walk camera) so it cannot fight the seat camera.
     if (this.walk.active) this.walk.exit();
     const seat = this.pickSeat(id);
+    this.selfAvatar = this.hooks.ownAvatar?.();
     if (!scene.startRide(id, seat)) {
       if (resume) this.enterWalkAt(resume.x, resume.z, resume.yaw);
       this.notice("Der Zug fährt gerade nicht – erst Testfahrt oder öffnen.");
@@ -2527,6 +2563,8 @@ export class ParkView {
     const resume = this.resumeWalk;
     this.resumeWalk = null;
     this.scene.stopRide();
+    this.lookAt = null;
+    this.ridePhoto.end();
     this.hands.end();
     this.rideHud.hidden = true;
     this.rideCamBtn.hidden = true;
@@ -3913,6 +3951,7 @@ export class ParkView {
         label: track.name,
         accentColor: track.color,
         trackLayout: lay,
+        riderConfig: this.hooks.ownAvatar?.(),
         groundAt: (x, z, heading) => {
           // Find nearest sample on the dirt track spline for jump height & ramp launch!
           let bestDist2 = Infinity;
@@ -3934,10 +3973,14 @@ export class ParkView {
           }
           return { y: 0, launch: 0, slopePitch: 0 };
         },
-        clampPos: (nx, nz) => ({
-          x: Math.max(-parkHalf, Math.min(parkHalf, nx)),
-          z: Math.max(-parkHalf, Math.min(parkHalf, nz)),
-        }),
+        clampPos: (nx, nz) => {
+          const x = Math.max(-parkHalf, Math.min(parkHalf, nx));
+          const z = Math.max(-parkHalf, Math.min(parkHalf, nz));
+          // The track itself is always free
+          const solid = (px: number, pz: number): boolean => scene.solidAt(px, pz) && !lay.samples.some((p) => Math.hypot(p.x - px, p.z - pz) < 1.3);
+          return glide(solid, this.pitbikeRide.active ? this.pitbikeRide.place : { x, z }, x, z);
+        },
+        viewBlocked: (x, y, z) => y < 5 && scene.solidAt(x, z, true),
         onExit: () => {
           scene.pitbikes.playerTrackId = -1;
           scene.externalCamera = false;

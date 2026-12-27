@@ -1002,6 +1002,9 @@ body[data-walk="on"] #timebar, body[data-walk="on"]:has(.walk-excavator-btn) #ti
   box-shadow: 0 4px 0 rgba(56, 45, 54, 0.35);
 }
 :is(.wakeboard-hud .wb-jump-btn, .snowboard-hud .sb-trick-btn.sb-jump, .pb-pad.pb-gas, .excavator-hud .ex-dig, .balloon-vbtn.up) { background: var(--ls-gelb); color: var(--ls-tinte); box-shadow: 0 4px 0 var(--ls-gelb-tief); }
+.pb-pad.pb-turbo { --tank: 0%; background: linear-gradient(0deg, var(--ls-rot) var(--tank), var(--ls-pflaume) var(--tank)); color: #fff; box-shadow: 0 4px 0 var(--ls-pflaume-tief); }
+.pb-pad.pb-turbo.leer { color: rgba(255, 255, 255, 0.55); }
+.pb-pad.pb-turbo.an { box-shadow: 0 0 0 3px var(--ls-gelb); }
 .pb-pad.pb-brake { background: var(--ls-pflaume); color: #fff; box-shadow: 0 4px 0 var(--ls-pflaume-tief); }
 :is(.wakeboard-hud .wb-trick-btn, .excavator-hud .ex-pad-btn, .excavator-hud .ex-act-btn, .snowboard-hud .sb-trick-btn, .pb-pad, .balloon-vbtn, .wakeboard-hud .wb-btn, .excavator-hud .ex-btn, .snowboard-hud .sb-btn, .pb-btn):active { transform: translateY(3px); box-shadow: 0 1px 0 rgba(56, 45, 54, 0.4) !important; }
 :is(.wakeboard-hud .wb-title, .excavator-hud .ex-title, .pb-title, .snowboard-hud .sb-stat strong, .balloon-hud .balloon-kicker, .plane-hud .plane-kicker) { font: 400 14px/1.1 var(--cl-sign); letter-spacing: 0; color: var(--ls-gelb); }

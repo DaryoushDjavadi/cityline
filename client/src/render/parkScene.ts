@@ -9,6 +9,7 @@
 import { finishInstances, uploadUsed } from "./instanceUpload.ts";
 import { personPoseKey as personKey } from "./personKey.ts";
 import * as THREE from "three";
+import { RideFeel } from "./rideFeel.ts";
 import {
   HABITAT_TILES,
   ITEM_GRID,
@@ -350,6 +351,8 @@ export class ParkScene {
   private readonly grass: THREE.InstancedMesh;
   /** 0.203: Dynamic natural vegetation on unbuilt park grass tiles (auto-cleared on build). */
   private readonly wildTrees: THREE.InstancedMesh[] = [];
+  /** Tile → wild tree on it, for rides that must not drive or look through it. */
+  private readonly wildSpots = new Map<number, { x: number; z: number; size: number }>();
   private readonly wildBushes: THREE.InstancedMesh;
   private readonly wildFlowers: THREE.InstancedMesh;
   private readonly visitorMeshes = new Map<string, { body: THREE.InstancedMesh; head: THREE.InstancedMesh }>();
@@ -396,8 +399,12 @@ export class ParkScene {
   /** First-person ride ("Mitfahren"): coaster id + seat, or null for the normal park camera. */
   private riding: { id: number; seat: number; started: number } | null = null;
   private rideKmh = 0;
+  /** Seat view without the head movement on top. */
+  private readonly rideSeat = new THREE.Quaternion();
   private readonly rideLook = new THREE.Matrix4();
   private readonly rideQuat = new THREE.Quaternion();
+  readonly feel = new RideFeel();
+  private photo: ((shot: HTMLCanvasElement) => void) | null = null;
   /** Ride camera presets: 0 in the seat, 1 chase, 2 side, 3 helicopter, 4 fixed trackside. */
   private rideCam = 0;
   private rideBlend = 1;
@@ -1303,6 +1310,7 @@ export class ParkScene {
     // 0.203: Dynamic natural vegetation (trees, leafy bushes & wildflower clusters) on unbuilt grass tiles.
     // Automatically disappears whenever a path, ride, habitat, coaster or pitbike track is built on the tile.
     const treeCounts = [0, 0, 0];
+    this.wildSpots.clear();
     let bushCount = 0;
     let flowerCount = 0;
     const bushCap = this.wildBushes.instanceMatrix.count;
@@ -1343,6 +1351,7 @@ export class ParkScene {
           this.dummy.scale.setScalar(sc);
           this.dummy.updateMatrix();
           mesh.setMatrixAt(treeCounts[species]++, this.dummy.matrix);
+          this.wildSpots.set(tile, { x: this.dummy.position.x, z: this.dummy.position.z, size: sc });
           continue;
         }
       }
@@ -2129,8 +2138,45 @@ export class ParkScene {
       this.shadowsAt = now;
       this.renderer.shadowMap.needsUpdate = true;
     }
+    if (this.photo) this.shootRide(haze);
     if (!this.fx.render(this.scene, this.camera, { focus, sun: this.sun, hazeRange: [0.9, 3.2], hazeAmount: haze })) this.renderer.render(this.scene, this.camera);
     return events;
+  }
+
+  /** On-ride photo in the next picture: the train from the front, as the booth beside the track takes it. */
+  requestRidePhoto(done: (shot: HTMLCanvasElement) => void): void {
+    this.photo = done;
+  }
+
+  private shootRide(haze: number): void {
+    const done = this.photo;
+    this.photo = null;
+    const id = this.riding?.id ?? -1;
+    const front = this.coasters.frame(id, 2.5);
+    const seats = this.coasters.frame(id, -0.55);
+    if (!done || !front || !seats) return;
+    const cam = this.camera.clone();
+    const right = front.forward.clone().cross(front.up).normalize();
+    cam.position.copy(front.position).addScaledVector(front.up, 1.35).addScaledVector(right, 0.75);
+    cam.up.copy(seats.up);
+    cam.near = 0.1;
+    // 40 degrees over the cut-out, whatever the shape of the screen
+    cam.fov = 2 * Math.atan(Math.tan(20 * THREE.MathUtils.DEG2RAD) * Math.max(1, 1.5 / this.camera.aspect)) * THREE.MathUtils.RAD2DEG;
+    cam.lookAt(seats.position.clone().addScaledVector(seats.up, 0.78));
+    cam.updateProjectionMatrix();
+    cam.updateMatrixWorld();
+    const restore = this.coasters.showRiddenSeat();
+    if (!this.fx.render(this.scene, cam, { focus: seats.position, sun: this.sun, hazeRange: [0.9, 3.2], hazeAmount: haze })) this.renderer.render(this.scene, cam);
+    restore();
+    // Same task as the drawing: the canvas still holds the picture
+    const from = this.renderer.domElement;
+    const w = Math.min(from.width, from.height * 1.5);
+    const h = w / 1.5;
+    const shot = document.createElement("canvas");
+    shot.width = 720;
+    shot.height = 480;
+    shot.getContext("2d")?.drawImage(from, (from.width - w) / 2, (from.height - h) / 2, w, h, 0, 0, 720, 480);
+    done(shot);
   }
 
   /** Until then the loading sign stays up. */
@@ -2635,6 +2681,27 @@ export class ParkScene {
     return { grid: this.grid, posts: [...this.coasters.posts, ...this.staff.posts] };
   }
 
+  /** Something solid for a bike at this place: stands, toilets, trunks, enclosures, coaster posts. `crown`: whole tree tops, for cameras. */
+  solidAt(x: number, z: number, crown = false): boolean {
+    const half = (PARK_SIZE * PARK_TILE) / 2;
+    const tx = Math.floor((x + half) / PARK_TILE);
+    const ty = Math.floor((z + half) / PARK_TILE);
+    if (tx < 0 || ty < 0 || tx >= PARK_SIZE || ty >= PARK_SIZE) return !crown;
+    const code = this.grid[parkIndex(tx, ty)];
+    if (code === TILE.food || code === TILE.drink || code === TILE.souvenir || code === TILE.toilet) return true;
+    if (!crown && (code === TILE.habitat || code === TILE.board)) return true;
+    for (let dy = -1; dy <= 1; dy += 1) {
+      for (let dx = -1; dx <= 1; dx += 1) {
+        if (tx + dx < 0 || ty + dy < 0 || tx + dx >= PARK_SIZE || ty + dy >= PARK_SIZE) continue;
+        const tile = parkIndex(tx + dx, ty + dy);
+        const wild = this.wildSpots.get(tile);
+        const at = wild ?? (this.grid[tile] === TILE.tree ? tileWorld(tile) : null);
+        if (at && Math.hypot(at.x - x, at.z - z) < (crown ? 2 * (wild?.size ?? 0.9) : 0.55)) return true;
+      }
+    }
+    return !crown && this.coasters.posts.some((post) => Math.abs(post.x - x) < 0.45 && Math.abs(post.z - z) < 0.45);
+  }
+
   /** Place the board on its reserved tile (older parks that built there already get the first free tile nearby). */
   private placeBoard(park: { entrance: number }): void {
     const entrance = park.entrance;
@@ -2686,6 +2753,8 @@ export class ParkScene {
     this.flight = null;
     this.riding = { id, seat: Math.max(0, Math.floor(seat)), started: this.time };
     this.rideCam = 0;
+    this.feel.reset();
+    this.photo = null;
     this.rideBlend = 1;
     this.rideAimReady = false;
     this.coasters.riding = id;
@@ -2699,6 +2768,7 @@ export class ParkScene {
       this.camera.position.copy(pose.position);
       this.rideLook.lookAt(pose.position, pose.position.clone().add(pose.forward), pose.up);
       this.camera.quaternion.setFromRotationMatrix(this.rideLook);
+      this.rideSeat.copy(this.camera.quaternion);
     }
     return true;
   }
@@ -2787,6 +2857,7 @@ export class ParkScene {
       return;
     }
     this.rideKmh = pose.kmh;
+    this.feel.step(dt, pose.forward, pose.up, pose.kmh);
     const preset = this.rideCam;
     // Look slightly ahead along the track, roll with it; smooth so joints don't jerk.
     if (preset === 0) {
@@ -2795,12 +2866,15 @@ export class ParkScene {
       this.rideFocus.copy(pose.position).addScaledVector(pose.forward, 8);
       if (this.rideBlend >= 1) {
         this.camera.position.copy(pose.position);
-        this.camera.quaternion.slerp(this.rideQuat, 1 - Math.exp(-dt * 30));
-        this.camera.fov += (this.rideFov() - this.camera.fov) * (1 - Math.exp(-dt * 8));
+        this.rideSeat.slerp(this.rideQuat, 1 - Math.exp(-dt * 30));
+        this.camera.quaternion.copy(this.rideSeat);
+        this.feel.apply(this.camera.position, this.camera.quaternion, pose.forward, pose.up, pose.kmh);
+        this.camera.fov += (this.rideFov() + RideFeel.wide(pose.kmh) - this.camera.fov) * (1 - Math.exp(-dt * 8));
         this.camera.updateProjectionMatrix();
         this.camera.updateMatrixWorld();
         return;
       }
+      this.rideSeat.copy(this.rideQuat);
       this.blendRide(dt, pose.position, this.rideQuat);
       return;
     }

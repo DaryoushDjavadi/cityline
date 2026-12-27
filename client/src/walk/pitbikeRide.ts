@@ -12,6 +12,8 @@ import * as THREE from "three";
 import { disposeObject3D } from "../render/dispose3d.ts";
 import { buildPitbikeCockpit, buildPitbikeGroup, type PitbikeCockpitRig, type PitbikeRig } from "../render/pitbikeModel.ts";
 import { PitbikeAir, Wheelie } from "./pitbikeAir.ts";
+import { LapRecorder, ghostAt, loadBestLap, saveBestLap, trackKey, type BestLap, type LapPose } from "./pitbikeGhost.ts";
+import { TrickChain, chainFactor } from "./trickChain.ts";
 import { updatePitbikeAudio } from "../audio/sfx.ts";
 import type { AvatarConfig } from "../ui/avatarConfig.ts";
 import type { PitbikeLayout } from "../../../shared/src/index.ts";
@@ -27,6 +29,8 @@ export interface PitbikeRideHost {
   camera: THREE.PerspectiveCamera;
   groundAt(x: number, z: number, heading: number): PitbikeGroundSample;
   clampPos(x: number, z: number): { x: number; z: number };
+  /** Would a camera here look into a tree or a house? */
+  viewBlocked?(x: number, y: number, z: number): boolean;
   onExit(x: number, z: number, yaw: number): void;
   riderConfig?: AvatarConfig;
   accentColor?: number;
@@ -37,6 +41,13 @@ export interface PitbikeRideHost {
 }
 
 const CRASH_SEC = 1.5;
+const TOP_SPEED = 16.8; // ~60 km/h snappy 85cc pitbike feel
+/** With turbo, and how long a full tank lasts. */
+const TURBO_SPEED = 23;
+const TURBO_SEC = 2.6;
+/** Style points for a full tank. */
+const TURBO_POINTS = 900;
+const CHAIN_SEC = 6;
 /** Rear axle behind the middle of the bike. */
 const REAR_WHEEL = 0.7;
 
@@ -44,6 +55,9 @@ function flipName(flips: number): string {
   const n = Math.abs(flips);
   return (n >= 3 ? n + "× " : n === 2 ? "DOUBLE " : "") + (flips > 0 ? "BACKFLIP" : "FRONTFLIP");
 }
+
+const secText = (sec: number): string => sec.toFixed(1).replace(".", ",") + " s";
+const gapText = (gap: number): string => (gap < 0 ? "−" : "+") + secText(Math.abs(gap));
 
 export class PitbikeRide {
   private host: PitbikeRideHost | null = null;
@@ -82,15 +96,29 @@ export class PitbikeRide {
   private preloadCooldown = 0;
   private camMode: "3p" | "1p" = "3p";
   private styleScore = 0;
+  /** Seconds ridden: laps count these, so a stutter costs nobody a record. */
+  private clock = 0;
   private lapStart = 0;
-  private bestLap = 0;
+  private best: BestLap | null = null;
+  private ghostKey = "";
+  private readonly recorder = new LapRecorder();
+  private ghostRig: PitbikeRig | null = null;
+  private readonly ghostPose: LapPose = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0 };
+  private rolling = false;
+  private midSec = 0;
+  private bestMid = 0;
+  /** 0–1, filled by tricks. */
+  private tank = 0;
+  private turboOn = false;
+  private fov = 52;
+  private readonly chain = new TrickChain(CHAIN_SEC);
   private lapHalfPassed = false;
   private lapCount = 0;
   private popupTimer = 0;
 
   // Input state
   private readonly keys = new Set<string>();
-  private readonly touch = { gas: false, brake: false, left: false, right: false, jump: false, flip: false };
+  private readonly touch = { gas: false, brake: false, left: false, right: false, jump: false, flip: false, turbo: false };
 
   // DOM HUD
   private hud: HTMLDivElement | null = null;
@@ -98,6 +126,8 @@ export class PitbikeRide {
   private scoreEl: HTMLElement | null = null;
   private lapEl: HTMLElement | null = null;
   private airEl: HTMLElement | null = null;
+  private turboEl: HTMLElement | null = null;
+  private tankShown = -1;
   private camBtn: HTMLButtonElement | null = null;
   private popupEl: HTMLElement | null = null;
 
@@ -172,14 +202,27 @@ export class PitbikeRide {
     this.preloadCooldown = 0;
     this.camMode = initialCam;
     this.styleScore = 0;
-    this.lapStart = performance.now();
-    this.bestLap = 0;
+    this.clock = 0;
+    this.lapStart = 0;
+    this.rolling = false;
+    this.midSec = 0;
+    this.bestMid = 0;
+    this.recorder.reset();
+    this.tank = 0.35;
+    this.tankShown = -1;
+    this.turboOn = false;
+    this.fov = 52;
+    this.chain.reset();
+    const lay = host.trackLayout;
+    this.ghostKey = lay?.closed ? trackKey(lay.samples) : "";
+    this.best = this.ghostKey ? loadBestLap(this.ghostKey) : null;
+    if (this.best) this.showGhost(host);
     this.lapHalfPassed = false;
     this.lapCount = 0;
     this.popupTimer = 0;
     this.dust.length = 0;
     this.keys.clear();
-    this.touch.gas = this.touch.brake = this.touch.left = this.touch.right = this.touch.jump = this.touch.flip = false;
+    this.touch.gas = this.touch.brake = this.touch.left = this.touch.right = this.touch.jump = this.touch.flip = this.touch.turbo = false;
 
     const accent = host.accentColor ?? 0xd94b26;
     this.bikeRig = buildPitbikeGroup(accent, { withRider: true, riderConfig: host.riderConfig, riderSeed: 85 });
@@ -229,6 +272,11 @@ export class PitbikeRide {
       disposeObject3D(this.cockpitRig.root);
       this.cockpitRig = null;
     }
+    if (this.ghostRig) {
+      prevHost.scene.remove(this.ghostRig.root);
+      disposeObject3D(this.ghostRig.root);
+      this.ghostRig = null;
+    }
     if (this.dustMesh) {
       prevHost.scene.remove(this.dustMesh);
       this.dustMesh.dispose();
@@ -264,14 +312,54 @@ export class PitbikeRide {
     this.comp = 0.14;
   }
 
+  /** The best lap rides along, see-through. */
+  private showGhost(host: PitbikeRideHost): void {
+    if (this.ghostRig) return;
+    const rig = buildPitbikeGroup(0x2f9c9c, { withRider: true, riderSeed: 12, detail: 0 });
+    const glass = new THREE.MeshStandardMaterial({ color: 0x8fd6cf, emissive: 0x2f9c9c, emissiveIntensity: 0.35, roughness: 0.5, transparent: true, opacity: 0.3, depthWrite: false });
+    const old = new Set<THREE.Material>();
+    rig.root.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      for (const m of Array.isArray(o.material) ? o.material : [o.material]) old.add(m);
+      o.material = glass;
+      o.castShadow = false;
+    });
+    old.forEach((m) => m.dispose());
+    host.scene.add(rig.root);
+    this.ghostRig = rig;
+  }
+
+  private moveGhost(): void {
+    const rig = this.ghostRig;
+    if (!rig || !this.best) return;
+    const sec = this.clock - this.lapStart;
+    const p = ghostAt(this.best, sec, this.ghostPose);
+    // Not in the way: gone after its finish and when it rides inside the player
+    rig.root.visible = sec < this.best.sec + 0.5 && (this.camMode === "3p" || Math.hypot(p.x - this.x, p.z - this.z) > 2);
+    rig.root.position.set(p.x, p.y, p.z);
+    rig.root.rotation.y = p.yaw;
+    rig.body.rotation.x = p.pitch;
+  }
+
+  /** Style points: more in a chain, and they fill the turbo. */
+  private earn(pts: number, chained: boolean): number {
+    const worth = chained ? this.chain.land(pts) : pts;
+    this.styleScore += worth;
+    this.tank = Math.min(1, this.tank + pts / TURBO_POINTS);
+    return worth;
+  }
+
+  private chainText(): string {
+    return this.chain.count > 1 ? " · KETTE ×" + chainFactor(this.chain.count).toLocaleString("de-DE") : "";
+  }
+
   /** Front wheel down again (`landed`) or lost in a jump or fall. */
   private endWheelie(landed: boolean): void {
     const sec = this.wheelie.time;
     this.wheelie.reset();
     if (!landed || sec < 0.7) return;
-    const pts = Math.round(sec * sec * 60 + sec * 90);
-    this.styleScore += pts;
-    this.showPopup("WHEELIE " + sec.toFixed(1) + "s! +" + pts);
+    const pts = this.earn(Math.round(sec * sec * 60 + sec * 90), true);
+    this.showPopup("WHEELIE " + sec.toFixed(1) + "s! +" + pts + this.chainText());
   }
 
   /** Landed across or upside down, or tipped over backwards. */
@@ -280,6 +368,8 @@ export class PitbikeRide {
     this.crashBack = back;
     this.crashSide = Math.sign(this.air.whip) || (Math.random() < 0.5 ? -1 : 1);
     this.air.takeOff(0);
+    this.chain.reset();
+    this.turboOn = false;
     this.speed *= 0.55;
     this.showPopup(back ? "NACH HINTEN GEKIPPT!" : "STURZ! Vor der Landung gerade drehen");
     for (let k = 0; k < 14; k += 1) this.spawnDust(2);
@@ -298,6 +388,7 @@ export class PitbikeRide {
     const dt = Math.min(0.05, Math.max(0.001, dtRaw));
     if (this.preloadCooldown > 0) this.preloadCooldown = Math.max(0, this.preloadCooldown - dt);
 
+    this.clock += dt;
     // 1. Read inputs
     const down = this.crashTimer > 0;
     if (down) {
@@ -321,12 +412,18 @@ export class PitbikeRide {
     this.riderWeight += (weightIn - this.riderWeight) * Math.min(1, dt * 10);
 
     // 2. Snappy 85cc 2-stroke longitudinal physics
-    const maxSpeed = 16.8; // ~60 km/h snappy 85cc pitbike feel
+    const wantTurbo = !down && (this.touch.turbo || this.keys.has("ShiftLeft") || this.keys.has("ShiftRight"));
+    this.turboOn = wantTurbo && this.tank > 0 && (this.turboOn || this.tank > 0.12);
+    if (this.turboOn) this.tank = Math.max(0, this.tank - dt / TURBO_SEC);
+    this.chain.step(dt, this.airborne || this.wheelie.time > 0);
     if (!this.airborne) {
       if (down) this.speed *= Math.exp(-dt * 3.2);
-      if (gas) {
+      if (this.turboOn && !brake) {
+        this.speed = Math.min(TURBO_SPEED, this.speed + 26 * dt);
+      } else if (gas) {
         const boost = this.speed < 6 ? 21.5 : 13.5; // crisp 2-stroke powerband!
-        this.speed = Math.min(maxSpeed, this.speed + boost * dt);
+        // Faster than the engine alone after a turbo: let it run out softly
+        this.speed = this.speed > TOP_SPEED ? Math.max(TOP_SPEED, this.speed - 4.5 * dt) : Math.min(TOP_SPEED, this.speed + boost * dt);
       } else if (brake) {
         if (this.speed > 0.5) this.speed = Math.max(0, this.speed - 24 * dt);
         else this.speed = Math.max(-4.5, this.speed - 9 * dt);
@@ -348,6 +445,18 @@ export class PitbikeRide {
     const fx = Math.sin(this.yaw);
     const fz = Math.cos(this.yaw);
     const nextPos = this.host.clampPos(this.x + fx * this.speed * dt, this.z + fz * this.speed * dt);
+    const wanted = Math.abs(this.speed) * dt;
+    const got = Math.hypot(nextPos.x - this.x, nextPos.z - this.z);
+    if (wanted > 0.01 && got < wanted * 0.9) {
+      // Against something solid: along it with less speed, head-on a short bounce back
+      if (got < wanted * 0.35) {
+        if (Math.abs(this.speed) > 5) {
+          this.comp = 0.2;
+          for (let k = 0; k < 6; k += 1) this.spawnDust(1.3);
+        }
+        this.speed *= -0.22;
+      } else this.speed *= Math.max(0.2, 1 - dt * 5);
+    }
     this.x = nextPos.x;
     this.z = nextPos.z;
 
@@ -419,8 +528,11 @@ export class PitbikeRide {
             labels.push("SAUBERE LANDUNG");
           }
           if (pts > 0) {
-            this.styleScore += pts;
-            if (labels.length > 0) this.showPopup(labels.join(" + ") + "! +" + pts);
+            const trick = flips !== 0 || whipDeg > 24;
+            // A clean trick throws the bike forward
+            if (trick && grade === "clean") this.speed = Math.min(TURBO_SPEED, this.speed + 2.4);
+            const worth = this.earn(pts, trick);
+            if (labels.length > 0) this.showPopup(labels.join(" + ") + "! +" + worth + (trick ? this.chainText() : ""));
           }
         }
         // Spawn landing dirt burst
@@ -475,7 +587,8 @@ export class PitbikeRide {
     // 5. Update Camera (3P chase or 1P MX Cockpit with full 360° Backflip support!)
     const cam = this.host.camera;
     if (this.camMode === "3p") {
-      const dist = 4.2 + Math.min(1.4, Math.abs(this.speed) * 0.08);
+      let dist = 4.2 + Math.min(1.4, Math.abs(this.speed) * 0.08);
+      for (let k = 0; k < 4 && this.host.viewBlocked?.(this.x - fx * dist, this.y + 2.15, this.z - fz * dist); k += 1) dist *= 0.72;
       const wantPosX = this.x - fx * dist;
       const wantPosY = this.y + 2.15 + (this.airborne ? 0.35 : 0);
       const wantPosZ = this.z - fz * dist;
@@ -494,8 +607,10 @@ export class PitbikeRide {
       cam.position.copy(this.camPos);
       cam.up.set(0, 1, 0);
       cam.lookAt(this.camLook);
-      if (Math.abs(cam.fov - 52) > 0.2) {
-        cam.fov = 52;
+      const wantFov = 52 + Math.max(0, Math.abs(this.speed) - 12) * 0.9;
+      this.fov += (wantFov - this.fov) * (1 - Math.exp(-dt * 4));
+      if (Math.abs(cam.fov - this.fov) > 0.05) {
+        cam.fov = this.fov;
         cam.updateProjectionMatrix();
       }
     } else {
@@ -529,7 +644,7 @@ export class PitbikeRide {
     cam.updateMatrixWorld();
 
     // 6. Dirt dust particles
-    if (!this.airborne && Math.abs(this.speed) > 3.0 && Math.random() < dt * (gas ? 20 : 8)) {
+    if (!this.airborne && Math.abs(this.speed) > 3.0 && Math.random() < dt * (this.turboOn ? 60 : gas ? 20 : 8)) {
       this.spawnDust(1.0);
     }
     this.updateDust(dt);
@@ -539,27 +654,40 @@ export class PitbikeRide {
       const pts = this.host.trackLayout.samples;
       const startPt = pts[0]!;
       const midPt = pts[Math.floor(pts.length / 2)]!;
+      // The clock starts with the first metre
+      if (!this.rolling && Math.abs(this.speed) > 0.6) this.rolling = true;
+      if (!this.rolling) this.lapStart = this.clock;
+      const lapSec = this.clock - this.lapStart;
+      this.recorder.add(lapSec, { x: this.x, y: this.y, z: this.z, yaw: this.yaw, pitch: bodyPitch });
       const dMid = Math.hypot(this.x - midPt.x, this.z - midPt.z);
-      if (dMid < 4.5) this.lapHalfPassed = true;
+      if (dMid < 4.5 && !this.lapHalfPassed) {
+        this.lapHalfPassed = true;
+        this.midSec = lapSec;
+        if (this.bestMid > 0) this.showPopup("HALBE RUNDE · " + gapText(lapSec - this.bestMid));
+      }
       const dStart = Math.hypot(this.x - startPt.x, this.z - startPt.z);
       if (this.lapHalfPassed && dStart < 3.6) {
         this.lapHalfPassed = false;
         this.lapCount += 1;
-        const now = performance.now();
-        const lapSec = (now - this.lapStart) / 1000;
-        this.lapStart = now;
-        if (lapSec > 3 && (this.bestLap === 0 || lapSec < this.bestLap)) {
-          this.bestLap = lapSec;
-          this.showPopup("BESTZEIT " + lapSec.toFixed(1) + "s!");
+        this.lapStart = this.clock;
+        const old = this.best;
+        if (lapSec > 3 && (!old || lapSec < old.sec)) {
+          this.best = this.recorder.take(lapSec);
+          this.bestMid = this.midSec;
+          saveBestLap(this.ghostKey, this.best);
+          this.showGhost(this.host);
+          this.showPopup(old ? "BESTZEIT " + secText(lapSec) + " · " + gapText(lapSec - old.sec) : "ERSTE ZEIT " + secText(lapSec) + " · Dein Geist fährt jetzt mit!");
         } else {
-          this.showPopup("RUNDE " + this.lapCount + " · " + lapSec.toFixed(1) + "s");
+          this.recorder.reset();
+          this.showPopup("RUNDE " + this.lapCount + " · " + secText(lapSec) + (old ? " · " + gapText(lapSec - old.sec) : ""));
         }
       }
+      this.moveGhost();
     }
 
     // 8. 85cc 2-stroke engine sound
     updatePitbikeAudio({
-      throttle: gas ? 1 : 0,
+      throttle: gas || this.turboOn ? 1 : 0,
       speed: Math.abs(this.speed),
       airborne: this.airborne,
       whip,
@@ -569,11 +697,16 @@ export class PitbikeRide {
     if (this.speedEl) this.speedEl.textContent = String(Math.round(Math.abs(this.speed) * 3.6)) + " km/h";
     if (this.scoreEl) this.scoreEl.textContent = String(this.styleScore) + " Style";
     if (this.lapEl && this.host.trackLayout?.closed) {
-      const curSec = (performance.now() - this.lapStart) / 1000;
-      this.lapEl.textContent = this.bestLap > 0
-        ? "Runde " + curSec.toFixed(1) + "s · Best " + this.bestLap.toFixed(1) + "s"
-        : "Runde " + curSec.toFixed(1) + "s";
+      const cur = "Runde " + secText(this.clock - this.lapStart);
+      this.lapEl.textContent = this.best ? cur + " · Best " + secText(this.best.sec) : cur;
     }
+    const tank = Math.round(this.tank * 50) * 2;
+    if (this.turboEl && tank !== this.tankShown) {
+      this.tankShown = tank;
+      this.turboEl.style.setProperty("--tank", tank + "%");
+      this.turboEl.classList.toggle("leer", tank < 12);
+    }
+    this.turboEl?.classList.toggle("an", this.turboOn);
     if (this.airEl) {
       if (this.airborne && this.airTime > 0.12) {
         this.airEl.textContent = "AIR " + this.airTime.toFixed(1) + "s";
@@ -644,7 +777,7 @@ export class PitbikeRide {
           '<span class="pb-title">' + label + '</span>' +
           '<b class="pb-speed">0 km/h</b>' +
           '<span class="pb-score">0 Style</span>' +
-          (hasLap ? '<span class="pb-lap">Runde 0.0s</span>' : '') +
+          (hasLap ? '<span class="pb-lap">Runde 0,0 s</span>' : '') +
           '<span class="pb-air">AIR 0.0s</span>' +
         '</div>' +
         '<div class="pb-top-btns">' +
@@ -653,7 +786,7 @@ export class PitbikeRide {
         '</div>' +
       '</div>' +
       '<div class="pb-popup" aria-live="polite"></div>' +
-      '<div class="pb-keys">Leertaste Sprung · Q Wheelie · Luft: A/D Whip, S/W Flip · C Kamera</div>' +
+      '<div class="pb-keys">Leertaste Sprung · Umschalt Turbo · Q Wheelie · Luft: A/D Whip, S/W Flip · C Kamera</div>' +
       '<div class="pb-ctrl-left">' +
         '<div class="pb-joy-pad" data-pb-joy="1" role="slider" aria-label="Lenken &amp; Lehnen (Joystick)">' +
           '<span class="pb-joy-hint pb-joy-up">VOR</span>' +
@@ -669,6 +802,7 @@ export class PitbikeRide {
           '<button type="button" class="pb-pad pb-trick pb-flip" data-pb="flip" aria-label="Rückwärts drehen, halten">FLIP HALTEN</button>' +
         '</div>' +
         '<div class="pb-drive-row">' +
+          '<button type="button" class="pb-pad pb-turbo" data-pb="turbo" aria-label="Turbo, wird durch Tricks voll">TURBO</button>' +
           '<button type="button" class="pb-pad pb-brake" data-pb="brake" aria-label="Bremse">BREMSE</button>' +
           '<button type="button" class="pb-pad pb-gas" data-pb="gas" aria-label="Gas">GAS</button>' +
         '</div>' +
@@ -681,12 +815,13 @@ export class PitbikeRide {
     this.lapEl = el.querySelector(".pb-lap");
     this.airEl = el.querySelector(".pb-air");
     this.popupEl = el.querySelector(".pb-popup");
+    this.turboEl = el.querySelector(".pb-turbo");
     this.camBtn = el.querySelector(".pb-cam") as HTMLButtonElement | null;
 
     this.camBtn?.addEventListener("click", () => this.toggleCamera());
     el.querySelector(".pb-exit")?.addEventListener("click", () => this.stop());
 
-    const bindHold = (attr: "left" | "right" | "gas" | "brake" | "jump" | "flip") => {
+    const bindHold = (attr: "left" | "right" | "gas" | "brake" | "jump" | "flip" | "turbo") => {
       const btn = el.querySelector('[data-pb="' + attr + '"]') as HTMLElement | null;
       if (!btn) return;
       const on = (e: PointerEvent) => {
@@ -754,5 +889,6 @@ export class PitbikeRide {
     bindHold("brake");
     bindHold("jump");
     bindHold("flip");
+    bindHold("turbo");
   }
 }

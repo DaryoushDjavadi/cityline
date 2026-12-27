@@ -36,6 +36,8 @@ export class HandsUp {
   private calloutTimer = 0;
   private cardTimer = 0;
   private best = 0;
+  /** Perfekt hits without a break, also over laps. */
+  private streak = 0;
   /** Last results, for tests and the e2e hook. */
   readonly log: { hits: string[]; laps: { score: number; max: number; rank: number }[] } = { hits: [], laps: [] };
 
@@ -83,6 +85,7 @@ export class HandsUp {
     this.game = new HandsGame(events, length);
     this.best = loadBoard(this.store, key)[0]?.score ?? 0;
     this.armsUntil = 0;
+    this.streak = 0;
     this.hideCard();
     this.scoreEl.textContent = "0";
     this.bestEl.textContent = this.best > 0 ? String(this.best) : "–";
@@ -143,13 +146,17 @@ export class HandsUp {
     if (result.type === "none") return result;
     this.log.hits.push(result.type);
     this.scoreEl.textContent = String(game.score);
-    this.say(result.type === "perfect" ? `Perfekt! +${result.points}` : `Gut! +${result.points}`, result.type);
+    this.streak = result.type === "perfect" ? this.streak + 1 : 0;
+    this.say(result.type === "perfect" ? (this.streak > 1 ? `Perfekt! ${this.streak} in Folge` : `Perfekt! +${result.points}`) : `Gut! +${result.points}`, result.type);
     return result;
   }
 
   private onOutcome(outcome: Outcome): void {
     if (outcome.type === "open") this.idle.hidden = true;
-    else if (outcome.type === "miss") this.say("Verpasst", "miss");
+    else if (outcome.type === "miss") {
+      this.streak = 0;
+      this.say("Verpasst", "miss");
+    }
     else {
       this.scoreEl.textContent = "0";
       if (!outcome.valid) return;

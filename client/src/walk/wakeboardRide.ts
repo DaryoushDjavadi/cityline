@@ -3,6 +3,8 @@
  * 3D Wakeboarder (buildAvatarRig + sporty life vest), Spray Particles, 3P/1P Cameras,
  * Mobile-first Parkschild HUD (2D Virtual Thumbstick + Trick Buttons) & WebAudio.
  */
+import { TrickChain, chainFactor } from "./trickChain.ts";
+import { WakeCourse, planWakeCourse, type WakeObstacle } from "./wakeCourse.ts";
 import { rideButtonInner, setRideButton } from "./rideButtons.ts";
 import { uploadUsed } from "../render/instanceUpload.ts";
 import { RideCam } from "./rideCam.ts";
@@ -179,6 +181,10 @@ export function buildWakeboardRiderRig(riderConfig?: AvatarConfig): WakeboardRid
 /** Half the board length in world units. */
 const WAKE_BOARD_HALF = 0.86;
 
+/** Seconds to land the next trick before the chain ends. */
+const CHAIN_TIME = 7;
+const CHAIN_KEY = "cityline-wakekette";
+
 export class WakeboardRide {
   private host: WakeboardRideHost | null = null;
   private boatController: WakeBoatController | null = null;
@@ -186,6 +192,15 @@ export class WakeboardRide {
   private wakeTrail: WakeTrail | null = null;
   private boardTrail: BoardTrail | null = null;
   private mist: PowderCloud | null = null;
+  private course: WakeCourse | null = null;
+  /** Obstacle under the board, and what the slide has earned so far. */
+  private onDeck: WakeObstacle | null = null;
+  private deckAlong = 0;
+  private slidePoints = 0;
+  /** Tricks shortly after each other: every one counts more. */
+  private readonly chain = new TrickChain(CHAIN_TIME);
+  private bestChain = 0;
+  private announced: WakeObstacle | null = null;
   /** Side of the lip in the last frame: > 0 outside the wake, < 0 inside. */
   private lipSide = 0;
   /** Jump pressed on flat water: knees load up, the pop comes at the lip. */
@@ -341,6 +356,7 @@ export class WakeboardRide {
     this.carveYaw = 0;
     this.sendTimer = 0;
     this.brain = null;
+    this.loopPoints = null;
     this.boatController = host.boatController ?? this.makeBoatController(host, host.startBoat ?? null);
     if (this.riderIsComputer()) this.brain = new WakeRiderBrain();
     const boat = this.boatController.state;
@@ -357,6 +373,15 @@ export class WakeboardRide {
     host.scene.add(this.boardTrail.mesh);
     this.mist = new PowderCloud(host.scene);
     this.lipSide = 0;
+    this.onDeck = null;
+    this.slidePoints = 0;
+    this.chain.reset();
+    this.announced = null;
+    this.bestChain = Number(localStorage.getItem(CHAIN_KEY)) || 0;
+    if (this.crew.role !== "watch") {
+      this.course = new WakeCourse(planWakeCourse(host.city, this.loop(host), this.ropeLength));
+      host.scene.add(this.course.group);
+    }
     this.loadTimer = 0;
     this.airHintAt = -9;
     this.wantSpin = false;
@@ -416,9 +441,15 @@ export class WakeboardRide {
     return this.crew.role === "driver" && this.crew.rider === null;
   }
 
+  private loopPoints: { x: number; z: number }[] | null = null;
+
+  private loop(host: WakeboardRideHost): { x: number; z: number }[] {
+    return (this.loopPoints ??= findOpenWaterLoop(host.city, host.harborCell, host.around));
+  }
+
   private makeBoatController(host: WakeboardRideHost, from: WakeBoatPose | null): WakeBoatController {
     if (from && (this.crew.role === "watch" || (this.crew.role === "rider" && this.crew.driver !== null))) return new RemoteBoatController(from);
-    const auto = new AutoLoopBoatController(findOpenWaterLoop(host.city, host.harborCell, host.around), 16.5);
+    const auto = new AutoLoopBoatController(this.loop(host), 16.5);
     if (from) auto.takeOver(from);
     const s = auto.state;
     if (this.crew.role === "driver") return new PlayerBoatController(host.city, { x: s.x, z: s.z, yaw: s.yaw, speed: s.speed, turnRate: 0 });
@@ -573,6 +604,8 @@ export class WakeboardRide {
     }
     this.mist?.dispose();
     this.mist = null;
+    this.course?.dispose();
+    this.course = null;
     if (this.riderRig) {
       host.scene.remove(this.riderRig.root);
       disposeObject3D(this.riderRig.root);
@@ -637,6 +670,11 @@ export class WakeboardRide {
   private launch(): boolean {
     if (!this.active || this.wipedOut || this.airborne || this.jumpCooldown > 0) return false;
     const boat = this.boatController!.state;
+    if (this.onDeck) {
+      // Off the slider or early off the kicker
+      this.leaveDeck(this.onDeck.kind === "kicker" ? 5 + this.deckAlong * 4.5 : 7.4, true);
+      return true;
+    }
     const wake = this.wakeTrail!.sampleAt(this.riderX, this.riderZ, boat);
     if (wake.crestFactor < 0.42 || wake.crestHeight < 0.25) {
       // Flat water gives no lift: load the knees and wait for the wave
@@ -654,17 +692,35 @@ export class WakeboardRide {
   /** Off the lip: a high wave, a long run-up from the side and good timing give the most air. */
   private takeOff(crestHeight: number, popped: boolean): void {
     const run = Math.min(17, Math.abs(this.angVel) * this.ropeLength);
-    this.riderVy = Math.min(12.4, 2.1 + crestHeight * (2.1 + run * 0.34) + (popped ? 2.3 : 0));
+    this.fly(Math.min(12.4, 2.1 + crestHeight * (2.1 + run * 0.34) + (popped ? 2.3 : 0)), run, popped && run > 7);
+  }
+
+  /** Off the end of an obstacle. */
+  private leaveDeck(vy: number, popped: boolean): void {
+    const kind = this.onDeck?.kind;
+    this.onDeck = null;
+    this.deckAlong = 0;
+    this.angVel *= 0.5;
+    this.fly(vy, 9, popped && kind === "kicker");
+    if (this.slidePoints > 0) {
+      this.airPoints += Math.round(this.slidePoints);
+      this.airCombo += 1;
+      this.slidePoints = 0;
+    }
+  }
+
+  private fly(vy: number, run: number, perfect: boolean): void {
+    this.riderVy = vy;
     this.airborne = true;
     this.airTime = 0;
     this.airCombo = 0;
     this.airPoints = 0;
     this.jumpCooldown = 0.35;
     this.loadTimer = 0;
-    this.spawnSprayBurst(this.riderX, this.riderY + 0.1, this.riderZ, 12 + Math.round(run * 1.4), 3.4 + run * 0.12);
+    if (this.riderY < WAKE_WATER_Y + 0.7) this.spawnSprayBurst(this.riderX, this.riderY + 0.1, this.riderZ, 12 + Math.round(run * 1.4), 3.4 + run * 0.12);
     if (this.crew.role !== "watch") playSfx("splash");
     if (this.riderVy > 9.5) this.showCallout("RIESEN-SPRUNG!");
-    else if (popped && run > 7) this.showCallout("PERFEKTER ABSPRUNG!");
+    else if (perfect) this.showCallout("PERFEKTER ABSPRUNG!");
     // Holding the spin button into the jump starts turning as soon as the board is off the water
     if (this.wantSpin) this.startSpin(null);
   }
@@ -750,6 +806,7 @@ export class WakeboardRide {
     this.boatRig.hull.rotation.set(-boat.pitch, 0, boat.roll);
     this.boatRig.propeller.rotation.z += clampedDt * 22;
     this.wakeTrail.update(boat, clampedDt, this.elapsed);
+    this.course?.update(clampedDt, boat.x, boat.z);
 
     if (Math.random() < 0.72) {
       const sinY = Math.sin(boat.yaw);
@@ -831,9 +888,43 @@ export class WakeboardRide {
     const wake = this.wakeTrail!.sampleAt(this.riderX, this.riderZ, boat);
     // Slow boat: the board sinks in
     const sink = Math.max(0, Math.min(1, (6 - boat.speed) / 6)) * 0.6;
-    const surfaceY = WAKE_WATER_Y + wake.height - sink;
+    const touch = this.wipedOut ? null : (this.course?.contact(this.riderX, this.riderZ) ?? null);
+    const waterY = WAKE_WATER_Y + wake.height - sink;
+    // Coming from the side the deck is a wall: only what is hardly higher than the board carries it
+    const deckY = touch ? WAKE_WATER_Y + touch.height : -99;
+    const carried = touch !== null && deckY > waterY - 0.05 && (this.onDeck === touch.obstacle || this.riderY > deckY - 0.55);
+    const surfaceY = carried ? deckY : waterY;
+    if (touch && !carried && !this.airborne) {
+      // Nudged off the side
+      this.angVel = (Math.sign(touch.beside) || 1) * 0.9;
+      this.ropeAngle += this.angVel * clampedDt;
+    }
 
-    if (!this.airborne && !this.wipedOut) {
+    this.checkRecord(this.chain.step(clampedDt, this.airborne || this.onDeck !== null));
+    this.announce(boat.yaw);
+
+    if (!this.airborne && !this.wipedOut && this.onDeck && !carried) {
+      // Over the edge: a kicker throws high, the slider just ends
+      if (this.onDeck.kind === "kicker" && this.deckAlong > 0.6) this.leaveDeck(3.4 + boat.speed * 0.27 + (this.loadTimer > 0 || this.wantSpin ? 2.2 : 0), this.loadTimer > 0);
+      else this.leaveDeck(1.6, false);
+    } else if (!this.airborne && !this.wipedOut && carried) {
+      const deck = touch!;
+      this.riderY = surfaceY;
+      this.loadTimer = Math.max(0, this.loadTimer - clampedDt);
+      this.lipSide = 0;
+      if (this.onDeck !== deck.obstacle) {
+        this.onDeck = deck.obstacle;
+        this.slidePoints = 0;
+        if (this.crew.role !== "watch") playSfx("click");
+      }
+      this.deckAlong = deck.along;
+      if (deck.obstacle.kind === "slider") {
+        // The board finds the middle of the box by itself, the stick only leans it
+        this.angVel += (-deck.beside * 0.55 - this.angVel) * Math.min(1, clampedDt * 9);
+        this.slidePoints += (deck.height > 0.4 ? 190 : 0) * clampedDt;
+        if (Math.random() < 0.5) this.spawnParticle(this.riderX, this.riderY + 0.1, this.riderZ, (Math.random() - 0.5) * 2, 1.2 + Math.random(), (Math.random() - 0.5) * 2, 0.3, 0.5);
+      } else this.angVel *= Math.exp(-clampedDt * 6);
+    } else if (!this.airborne && !this.wipedOut) {
       this.riderY = surfaceY;
       this.loadTimer = Math.max(0, this.loadTimer - clampedDt);
       const lateralSpeed = Math.abs(this.angVel) * this.ropeLength;
@@ -900,7 +991,8 @@ export class WakeboardRide {
         this.riderVy = 0;
         this.airborne = false;
         this.lipSide = 0;
-        this.splashDown(impact);
+        if (carried) this.airPoints += touch!.obstacle.kind === "slider" ? 120 : 0;
+        else this.splashDown(impact);
 
         const spun = Math.abs(this.spin.angle) > 0.05;
         const landing = judgeSpinLanding(this.spin.angle);
@@ -927,20 +1019,24 @@ export class WakeboardRide {
           this.wipeoutTimer = 1.7;
           this.airCombo = 0;
           this.airPoints = 0;
+          this.chain.reset();
           this.splashDown(1);
           this.boatRig?.crew.react("shock", 1.6);
           playSfx("splash");
           this.showCallout("WIPEOUT! SPLASH!");
         } else {
           const airBonus = this.airTime > 0.55 ? Math.round(this.airTime * 100) : 0;
-          const totalAward = this.airPoints + airBonus;
+          const basic = this.airPoints + airBonus;
+          const big = basic >= 150;
+          const totalAward = big ? this.chain.land(basic) : basic;
+          const times = chainFactor(this.chain.count);
           if (totalAward > 0) {
             this.stylePoints += totalAward;
             if (this.airCombo > 0) this.tricksLanded += this.airCombo;
             this.showCallout(
               this.airCombo > 0
-                ? "CLEAN LANDING · +" + totalAward + " STYLE!"
-                : "WAKE JUMP · +" + totalAward + " STYLE",
+                ? (big && times > 1 ? "KETTE ×" + times.toLocaleString("de-DE") + " · +" : "SAUBER GELANDET · +") + totalAward
+                : "SPRUNG · +" + totalAward,
             );
           }
           this.airCombo = 0;
@@ -955,7 +1051,27 @@ export class WakeboardRide {
 
     const targetEdge = this.wipedOut ? 1.15 : Math.max(-0.68, Math.min(0.68, -steer * 0.55 - this.angVel * 0.32));
     this.edgeRoll += (targetEdge - this.edgeRoll) * Math.min(1, clampedDt * 9);
-    this.carveYaw = this.wipedOut ? 0 : steer * 0.34 + this.angVel * 0.25;
+    // Boardslide: across the box, the stick picks the side
+    const across = this.onDeck?.kind === "slider" ? (steer < -0.1 ? -1 : 1) * 1.25 : 0;
+    const carve = this.wipedOut ? 0 : across || steer * 0.34 + this.angVel * 0.25;
+    this.carveYaw = across || Math.abs(this.carveYaw) > 0.62 ? this.carveYaw + (carve - this.carveYaw) * Math.min(1, clampedDt * 11) : carve;
+  }
+
+  /** A chain has ended: remember the best one. */
+  private checkRecord(points: number): void {
+    if (points <= this.bestChain || this.crew.role !== "rider") return;
+    this.bestChain = points;
+    localStorage.setItem(CHAIN_KEY, String(points));
+    this.showCallout("NEUE BESTE KETTE: " + points.toLocaleString("de-DE") + " PUNKTE!");
+  }
+
+  /** Call out the next obstacle in time to cut over to its side. */
+  private announce(yaw: number): void {
+    if (this.airborne || this.onDeck || this.crew.role !== "rider" || !this.course) return;
+    const next = this.course.next(this.riderX, this.riderZ, yaw);
+    if (!next || next.obstacle === this.announced || next.dist > 48) return;
+    this.announced = next.obstacle;
+    this.showCallout((next.obstacle.kind === "kicker" ? "RAMPE " : "SLIDER ") + (next.obstacle.side > 0 ? "RECHTS" : "LINKS"));
   }
 
   /** Place board, body, handle, rope and camera from the current ride state. */
@@ -973,7 +1089,7 @@ export class WakeboardRide {
     const roll = (this.edgeRoll + this.trickGrabRoll) * facing;
     // The board always lies on the water: nose and tail are laid on the wave, never into it
     const wt0 = this.wakeTrail!;
-    const heightAt = (x: number, z: number): number => WAKE_WATER_Y + Math.max(0, wt0.sampleAt(x, z, boat).height);
+    const heightAt = (x: number, z: number): number => WAKE_WATER_Y + Math.max(wt0.sampleAt(x, z, boat).height, this.course?.contact(x, z)?.height ?? -9);
     const rest = restBoard(heightAt, this.riderX, this.riderZ, this.boardYaw, WAKE_BOARD_HALF);
     if (this.airborne) {
       // Nose a little up, then parallel to the water just before touching down
@@ -1031,7 +1147,7 @@ export class WakeboardRide {
     this.updateRopeMesh(boat.towerWorld, this.tmpA);
 
     const wt = this.wakeTrail!;
-    this.boardTrail?.update(clampedDt, this.riderX, this.riderZ, !this.airborne && !this.wipedOut && boat.speed > 3, Math.min(1, Math.abs(this.edgeRoll) / 0.6), (x, z) => WAKE_WATER_Y + Math.max(0, wt.sampleAt(x, z, boat).height));
+    this.boardTrail?.update(clampedDt, this.riderX, this.riderZ, !this.airborne && !this.wipedOut && !this.onDeck && boat.speed > 3, Math.min(1, Math.abs(this.edgeRoll) / 0.6), (x, z) => WAKE_WATER_Y + wt.sampleAt(x, z, boat).height);
     this.boatRig!.root.updateMatrixWorld(true);
     this.boatRig!.crew.update(clampedDt, this.riderRig.root.position, this.airborne && this.airTime > 0.15);
     if (this.host) this.mist?.update(clampedDt, this.host.camera);
@@ -1282,7 +1398,7 @@ export class WakeboardRide {
     if (this.scoreEl) this.scoreEl.textContent = this.stylePoints + " Pkt";
     if (this.speedEl) this.speedEl.textContent = Math.round(boat.speed * 2.15) + " km/h";
     if (this.airBadgeEl) {
-      this.airBadgeEl.textContent = this.wipedOut ? "WIPEOUT" : this.airborne ? "AIRTIME!" : "WAKE";
+      this.airBadgeEl.textContent = this.wipedOut ? "WIPEOUT" : this.onDeck?.kind === "slider" ? "SLIDE!" : this.chain.count > 1 ? "KETTE ×" + chainFactor(this.chain.count).toLocaleString("de-DE") : this.airborne ? "AIRTIME!" : "WAKE";
       this.airBadgeEl.classList.toggle("air", this.airborne);
       this.hud?.classList.toggle("wb-in-air", this.airborne);
     }

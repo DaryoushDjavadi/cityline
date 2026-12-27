@@ -40,6 +40,7 @@ import { ParkView } from "../ui/parkView.ts";
 import { WalkMode } from "../ui/walkMode.ts";
 import { BalloonRide } from "../walk/balloonRide.ts";
 import { PlaneFlight, type PlaneKind } from "../walk/planeFlight.ts";
+import { glide } from "../walk/glide.ts";
 import { PitbikeRide } from "../walk/pitbikeRide.ts";
 import { ExcavatorRide } from "../walk/excavatorRide.ts";
 import { emptyWakeSeats, takeWakeSeat, wakeRoleOf, type WakeBoatPose, type WakePosePayload, type WakeRole, type WakeSeats } from "../../../shared/src/wakeCoop.ts";
@@ -1347,6 +1348,7 @@ export class Game {
       },
       habitat: (cell) => this.zooView.showHabitat(this.city, cell),
       animal: (id) => this.zooView.showAnimal(this.city, id),
+      ownAvatar: () => listProfiles(localStorage).find((p) => p.id === this.profileId)?.avatar,
       closeHabitat: () => this.zooView.hide(),
       build: () => this.zooView.buildMode,
       buildAt: (x, y) => this.zooView.buildAt(x, y),
@@ -2489,10 +2491,12 @@ export class Game {
           if (cell && isWater(this.city, cellIndex(this.city, cell.x, cell.y)) && !isRoad(this.city, cellIndex(this.city, cell.x, cell.y))) {
             return { x: lastSafeX, z: lastSafeZ };
           }
-          lastSafeX = cx;
-          lastSafeZ = cz;
-          return { x: cx, z: cz };
+          const at = glide((x, z) => cityBlocked(this.city, x, z), { x: lastSafeX, z: lastSafeZ }, cx, cz);
+          lastSafeX = at.x;
+          lastSafeZ = at.z;
+          return at;
         },
+        viewBlocked: (x, y, z) => y < cityGroundY(this.city, x, z) + 6 && cityBlocked(this.city, x, z, 0.9),
         onExit: (ex, ez, exitYaw) => {
           this.commitWalkStart(ex, ez, exitYaw);
         },
