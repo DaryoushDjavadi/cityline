@@ -24,3 +24,7 @@ Ist eine Grenze erreicht, pausiert Koop bis 0 Uhr UTC. Es entstehen keine Kosten
 
 ## Testen
 `npm run cloudflare` startet alles lokal auf Port 8790, danach `npx tsx scripts/cloudflare-tests.mts`.
+
+## Automatisch hochladen
+
+`.github/workflows/deploy.yml` lädt jede neue Version auf `main` hoch. Dafür braucht das Repository unter **Settings → Secrets and variables → Actions** das Secret `CLOUDFLARE_API_TOKEN` (Cloudflare-Vorlage „Edit Cloudflare Workers“, nur Konto „Silicon Marjoram“).
