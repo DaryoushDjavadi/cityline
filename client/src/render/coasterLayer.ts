@@ -17,7 +17,6 @@ import {
   coasterLayout,
   coasterPaint,
   findSupportFoot,
-  LOOP_FRAME_GAP,
   LOOP_FRAME_HEAD,
   loopFrames,
   loopSupportFeet,
@@ -45,7 +44,6 @@ export function paintHex(coaster: Pick<Coaster, "id" | "paint">): { rail: number
   const paint = coasterPaint(coaster);
   return { rail: PAINT_COLORS[paint.rail].rail, spine: PAINT_COLORS[paint.rail].spine, support: PAINT_COLORS[paint.support].rail, train: PAINT_COLORS[paint.train].rail };
 }
-const TIE = 0x4c4c56;
 const HALF = (PARK_SIZE * PARK_TILE) / 2;
 const CAR_GAP = 1.12;
 const CAR_X = new THREE.Vector3();
@@ -56,6 +54,18 @@ const STOP_S = STATION_LEN * PARK_TILE - 0.75;
 /** Where the front car stops for a train of n cars: today's spot, further forward only when a long train needs it to fit in the station. */
 const stopFor = (cars: number): number => Math.max(STOP_S, 1 + CAR_GAP * (cars - 1));
 const CAR_CAP = 48 * CARS_MAX + 4;
+
+/** One cross-section of a pipe: centre, sideways and up (unit vectors). */
+interface Ring { c: THREE.Vector3; s: THREE.Vector3; u: THREE.Vector3 }
+
+/** Track cross-section: gauge (half), rail and spine radius, depth of the spine under the rails. */
+const GAUGE = 0.27;
+const RAIL_R = 0.052;
+const RAIL_Y = 0.045;
+const SPINE_R = 0.105;
+const SPINE_Y = -0.25;
+/** Where a column meets the track: just inside the spine. */
+const POST_TOP = -SPINE_Y + SPINE_R * 0.6;
 
 class MeshBuilder {
   readonly pos: number[] = [];
@@ -97,7 +107,7 @@ class MeshBuilder {
   }
 
   /** Four-sided tube through rings (each ring: centre, side, up, half width, half height). */
-  tube(rings: { c: THREE.Vector3; s: THREE.Vector3; u: THREE.Vector3 }[], hw: number, hh: number, color: number, closed: boolean): void {
+  tube(rings: Ring[], hw: number, hh: number, color: number, closed: boolean): void {
     const n = rings.length;
     if (n < 2) return;
     const base = this.pos.length / 3;
@@ -119,6 +129,56 @@ class MeshBuilder {
         const k2 = (k + 1) % 4;
         this.idx.push(a + k, b + k2, b + k, a + k, a + k2, b + k2);
       }
+    }
+  }
+
+  /** Round pipe through rings (smooth normals): rails, spines, handrails. */
+  pipe(rings: Ring[], radius: number, color: number, closed: boolean, sides = 8): void {
+    const n = rings.length;
+    if (n < 2) return;
+    const base = this.pos.length / 3;
+    for (const { c, s, u } of rings) {
+      for (let k = 0; k < sides; k += 1) {
+        const a = ((k + 0.5) / sides) * Math.PI * 2;
+        const x = Math.cos(a);
+        const y = Math.sin(a);
+        const nx = s.x * x + u.x * y;
+        const ny = s.y * x + u.y * y;
+        const nz = s.z * x + u.z * y;
+        this.vertex(c.x + nx * radius, c.y + ny * radius, c.z + nz * radius, nx, ny, nz, color);
+      }
+    }
+    const segs = closed ? n : n - 1;
+    for (let i = 0; i < segs; i += 1) {
+      const a = base + i * sides;
+      const b = base + ((i + 1) % n) * sides;
+      for (let k = 0; k < sides; k += 1) {
+        const k2 = (k + 1) % sides;
+        this.idx.push(a + k, b + k2, b + k, a + k, a + k2, b + k2);
+      }
+    }
+  }
+
+  /** Round bar between two points (columns, struts); `r1` tapers the far end. */
+  rod(from: THREE.Vector3, to: THREE.Vector3, r0: number, color: number, sides = 6, r1 = r0): void {
+    const d = to.clone().sub(from);
+    if (d.lengthSq() < 1e-6) return;
+    d.normalize();
+    const s = new THREE.Vector3(Math.abs(d.y) > 0.9 ? 1 : 0, Math.abs(d.y) > 0.9 ? 0 : 1, 0).cross(d).normalize();
+    const u = new THREE.Vector3().crossVectors(d, s);
+    const base = this.pos.length / 3;
+    for (const [at, r] of [[from, r0], [to, r1]] as const) {
+      for (let k = 0; k < sides; k += 1) {
+        const a = (k / sides) * Math.PI * 2;
+        const nx = s.x * Math.cos(a) + u.x * Math.sin(a);
+        const ny = s.y * Math.cos(a) + u.y * Math.sin(a);
+        const nz = s.z * Math.cos(a) + u.z * Math.sin(a);
+        this.vertex(at.x + nx * r, at.y + ny * r, at.z + nz * r, nx, ny, nz, color);
+      }
+    }
+    for (let k = 0; k < sides; k += 1) {
+      const k2 = (k + 1) % sides;
+      this.idx.push(base + k, base + k2, base + sides + k2, base + k, base + sides + k2, base + sides + k);
     }
   }
 
@@ -161,6 +221,102 @@ class MeshBuilder {
     geometry.computeBoundingSphere();
     return geometry;
   }
+}
+
+/** The track frame at a path point (same axes as the trains). */
+function ringAt(p: { x: number; y: number; z: number; t: [number, number, number]; up: [number, number, number] }): Ring {
+  const u = new THREE.Vector3(...p.up);
+  const s = new THREE.Vector3().crossVectors(u, new THREE.Vector3(...p.t)).normalize();
+  return { c: new THREE.Vector3(p.x, p.y, p.z), s, u };
+}
+
+/** A pipe line running along the track, `x` sideways and `y` above its centre line. */
+const beside = (rings: Ring[], x: number, y: number): Ring[] => rings.map((ring) => ({ c: ring.c.clone().addScaledVector(ring.s, x).addScaledVector(ring.u, y), s: ring.s, u: ring.u }));
+
+/**
+ * Path points worth a cross-section: every one where the track bends, twists or changes height, and
+ * only a few along straights. Round pipes cost no more triangles this way than square ones did.
+ */
+function trackRings(pts: readonly TrackPoint[]): Ring[] {
+  const out: Ring[] = [];
+  let last: TrackPoint | null = null;
+  for (let i = 0; i < pts.length; i += 1) {
+    const p = pts[i];
+    const next = pts[i + 1];
+    const bends = (q: TrackPoint, limit: number) => q.t[0] * p.t[0] + q.t[1] * p.t[1] + q.t[2] * p.t[2] < limit || q.up[0] * p.up[0] + q.up[1] * p.up[1] + q.up[2] * p.up[2] < limit;
+    if (last && next && p.s - last.s < 2.5 && !bends(last, 0.9975) && !bends(next, 0.9985)) continue;
+    out.push(ringAt(p));
+    last = p;
+  }
+  return out;
+}
+
+/** Rails, spine and evenly spaced triangular ties of a steel coaster. */
+function steelTrack(b: MeshBuilder, path: Pick<TrackPath, "points" | "length" | "closed">, rail: number, spine: number, tie: number): void {
+  const pts = path.points;
+  if (pts.length < 2) return;
+  const rings = trackRings(pts);
+  b.pipe(beside(rings, GAUGE, RAIL_Y), RAIL_R, rail, path.closed);
+  b.pipe(beside(rings, -GAUGE, RAIL_Y), RAIL_R, rail, path.closed);
+  b.pipe(beside(rings, 0, SPINE_Y), SPINE_R, spine, path.closed);
+  const from = pts[0].s;
+  const length = path.closed ? path.length : pts[pts.length - 1].s - from;
+  const count = Math.max(1, Math.round(length / 0.62));
+  const t = new THREE.Vector3();
+  for (let i = 0; i < count; i += 1) {
+    const q = pointOn(pts, from + ((i + 0.5) / count) * length, path.length, path.closed);
+    const ring = ringAt(q);
+    t.crossVectors(ring.s, ring.u);
+    const foot = ring.c.clone().addScaledVector(ring.u, SPINE_Y);
+    for (const side of [-1, 1]) {
+      // Strut from the spine up to the rail; it ends inside both pipes.
+      const head = ring.c.clone().addScaledVector(ring.s, side * GAUGE).addScaledVector(ring.u, RAIL_Y);
+      const dir = head.clone().sub(foot);
+      const len = dir.length();
+      dir.divideScalar(len);
+      const across = new THREE.Vector3().crossVectors(dir, t).normalize();
+      b.orientedBox(foot.clone().addScaledVector(dir, len / 2), across, dir, t, 0.028, len / 2 - 0.01, 0.045, tie);
+    }
+    b.orientedBox(ring.c.clone().addScaledVector(ring.u, RAIL_Y - 0.03), ring.s, ring.u, t, GAUGE, 0.022, 0.04, tie);
+  }
+}
+
+/** Interpolated track frame at arc length s of a (partial) list of path points. */
+function pointOn(pts: readonly TrackPoint[], s: number, length: number, closed: boolean): { x: number; y: number; z: number; t: [number, number, number]; up: [number, number, number] } {
+  let lo = 0;
+  let hi = pts.length - 1;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (pts[mid].s <= s) lo = mid;
+    else hi = mid;
+  }
+  const a = pts[hi].s <= s ? pts[hi] : pts[lo];
+  const wrap = a === pts[pts.length - 1];
+  const b = wrap ? (closed ? pts[0] : a) : pts[lo + 1];
+  const span = (wrap ? length : b.s) - a.s;
+  const k = span > 1e-6 ? Math.min(1, (s - a.s) / span) : 0;
+  const mix = (p: number, q: number) => p + (q - p) * k;
+  const unit = (v: [number, number, number]): [number, number, number] => {
+    const l = Math.hypot(...v) || 1;
+    return [v[0] / l, v[1] / l, v[2] / l];
+  };
+  return {
+    x: mix(a.x, b.x), y: mix(a.y, b.y), z: mix(a.z, b.z),
+    t: unit([mix(a.t[0], b.t[0]), mix(a.t[1], b.t[1]), mix(a.t[2], b.t[2])]),
+    up: unit([mix(a.up[0], b.up[0]), mix(a.up[1], b.up[1]), mix(a.up[2], b.up[2])]),
+  };
+}
+
+/** Chain-lift stretches as separate runs (a coaster can have several lifts). */
+function liftRuns(pts: readonly TrackPoint[]): TrackPoint[][] {
+  const runs: TrackPoint[][] = [];
+  let run: TrackPoint[] | null = null;
+  for (const p of pts) {
+    if (!p.lift || p.station) run = null;
+    else if (run) run.push(p);
+    else runs.push((run = [p]));
+  }
+  return runs.filter((entry) => entry.length >= 2);
 }
 
 /** 0.151: Parkschild studio station house — stone platforms, scalloped striped valance, braces, entry/exit gates & night lanterns. */
@@ -342,12 +498,12 @@ function carGeometry(): THREE.BufferGeometry {
   const brass = 0xf2c64a;
   const cream = 0xf6eddb;
   const parts: Part[] = [
-    // Undercarriage & wheel bogies hugging the two rails cleanly (rails at x = ±0.22, no Z-fighting)
+    // Undercarriage & wheel bogies hugging the two rails cleanly (rails at x = ±GAUGE, no Z-fighting)
     box(0, 0.07, 0, 0.54, 0.07, 0.86, chassis),
-    box(-0.22, 0.03, 0.28, 0.07, 0.08, 0.16, wheel),
-    box(0.22, 0.03, 0.28, 0.07, 0.08, 0.16, wheel),
-    box(-0.22, 0.03, -0.28, 0.07, 0.08, 0.16, wheel),
-    box(0.22, 0.03, -0.28, 0.07, 0.08, 0.16, wheel),
+    box(-GAUGE, 0.05, 0.28, 0.13, 0.13, 0.2, wheel),
+    box(GAUGE, 0.05, 0.28, 0.13, 0.13, 0.2, wheel),
+    box(-GAUGE, 0.05, -0.28, 0.13, 0.13, 0.2, wheel),
+    box(GAUGE, 0.05, -0.28, 0.13, 0.13, 0.2, wheel),
     // Front/rear coupler bar
     box(0, 0.1, -0.52, 0.1, 0.06, 0.14, chassis),
     // Sculpted main hull (white → tinted by coaster train colour)
@@ -880,11 +1036,11 @@ export class CoasterLayer {
       const rafting = isRafting(coaster);
       if (rafting) {
         // 0.174: U-shaped Wasserrafting water channel (stone/slate floor & angled walls + timber/steel rim + animated water ribbon).
-        const floorRing: { c: THREE.Vector3; s: THREE.Vector3; u: THREE.Vector3 }[] = [];
-        const wallL: { c: THREE.Vector3; s: THREE.Vector3; u: THREE.Vector3 }[] = [];
-        const wallR: { c: THREE.Vector3; s: THREE.Vector3; u: THREE.Vector3 }[] = [];
-        const rimL: { c: THREE.Vector3; s: THREE.Vector3; u: THREE.Vector3 }[] = [];
-        const rimR: { c: THREE.Vector3; s: THREE.Vector3; u: THREE.Vector3 }[] = [];
+        const floorRing: Ring[] = [];
+        const wallL: Ring[] = [];
+        const wallR: Ring[] = [];
+        const rimL: Ring[] = [];
+        const rimR: Ring[] = [];
         const wBase = wPos.length / 3;
         for (let pi = 0; pi < pts.length; pi += 1) {
           const p = pts[pi];
@@ -921,65 +1077,44 @@ export class CoasterLayer {
         b.tube(rimL, 0.11, 0.055, colors.rail, path.closed);
         b.tube(rimR, 0.11, 0.055, colors.rail, path.closed);
       } else {
-        const rails: { c: THREE.Vector3; s: THREE.Vector3; u: THREE.Vector3 }[][] = [[], [], []];
-        for (const p of pts) {
-          t.set(...p.t);
-          u.set(...p.up);
-          s.crossVectors(u, t).normalize();
-          const base = new THREE.Vector3(p.x, p.y, p.z);
-          rails[0].push({ c: base.clone().addScaledVector(s, 0.3).addScaledVector(u, 0.04), s: s.clone(), u: u.clone() });
-          rails[1].push({ c: base.clone().addScaledVector(s, -0.3).addScaledVector(u, 0.04), s: s.clone(), u: u.clone() });
-          rails[2].push({ c: base.clone().addScaledVector(u, -0.16), s: s.clone(), u: u.clone() });
-        }
-        b.tube(rails[0], 0.06, 0.06, colors.rail, path.closed);
-        b.tube(rails[1], 0.06, 0.06, colors.rail, path.closed);
-        b.tube(rails[2], 0.1, 0.12, colors.spine, path.closed);
+        steelTrack(b, path, colors.rail, colors.spine, colors.spine);
       }
 
       // Chain lift: a dark trough and repeating links between the rails (straight and curved lifts).
-      const chainPts = pts.filter((p) => p.lift && !p.station);
-      if (chainPts.length >= 2) {
-        const trough: { c: THREE.Vector3; s: THREE.Vector3; u: THREE.Vector3 }[] = [];
-        for (const p of chainPts) {
-          t.set(...p.t);
-          u.set(...p.up);
-          s.crossVectors(u, t).normalize();
-          trough.push({ c: new THREE.Vector3(p.x, p.y, p.z).addScaledVector(u, -0.02), s: s.clone(), u: u.clone() });
-        }
-        b.tube(trough, 0.05, 0.04, 0x2a2a28, false);
-        let nextLink = chainPts[0].s;
-        for (const p of chainPts) {
+      for (const run of liftRuns(pts)) {
+        b.tube(beside(run.map(ringAt), 0, rafting ? -0.02 : 0.03), 0.05, 0.03, 0x2a2a28, false);
+        let nextLink = run[0].s;
+        for (const p of run) {
           if (p.s < nextLink) continue;
           nextLink = p.s + 0.16;
-          t.set(...p.t);
-          u.set(...p.up);
-          s.crossVectors(u, t).normalize();
-          c.set(p.x, p.y, p.z).addScaledVector(u, 0.02);
-          b.orientedBox(c, s, u, t, rafting ? 0.38 : 0.08, 0.03, rafting ? 0.075 : 0.055, rafting ? 0x3c444d : 0x3a3a38);
+          const ring = ringAt(p);
+          t.crossVectors(ring.s, ring.u);
+          c.copy(ring.c).addScaledVector(ring.u, rafting ? 0.02 : 0.06);
+          b.orientedBox(c, ring.s, ring.u, t, rafting ? 0.38 : 0.07, 0.025, rafting ? 0.075 : 0.055, rafting ? 0x3c444d : 0x4a4a46);
         }
-        // 0.174: Lift drive motor box at crest + side catwalk rail on classic coasters
-        const topLift = chainPts[chainPts.length - 1];
-        t.set(...topLift.t);
-        u.set(...topLift.up);
-        s.crossVectors(u, t).normalize();
-        c.set(topLift.x, topLift.y, topLift.z).addScaledVector(u, -0.22);
-        b.orientedBox(c, s, u, t, 0.28, 0.14, 0.24, 0x3b424c);
+        // Lift drive motor at the crest, catwalk with a handrail beside the chain.
+        const top = ringAt(run[run.length - 1]);
+        t.crossVectors(top.s, top.u);
+        c.copy(top.c).addScaledVector(top.u, rafting ? -0.22 : -0.3);
+        b.orientedBox(c, top.s, top.u, t, 0.24, 0.13, 0.24, 0x3b424c);
         if (!rafting) {
-          let nextWalk = chainPts[0].s;
-          for (const p of chainPts) {
-            if (p.s < nextWalk) continue;
-            nextWalk = p.s + 0.55;
-            t.set(...p.t);
-            u.set(...p.up);
-            s.crossVectors(u, t).normalize();
-            c.set(p.x, p.y, p.z).addScaledVector(s, 0.58).addScaledVector(u, -0.05);
-            b.orientedBox(c, s, u, t, 0.18, 0.025, 0.26, 0x6f757e);
-            c.set(p.x, p.y, p.z).addScaledVector(s, 0.74).addScaledVector(u, 0.24);
-            b.orientedBox(c, s, u, t, 0.025, 0.28, 0.025, 0x454b54);
+          const rings = run.map(ringAt);
+          b.tube(beside(rings, 0.58, -0.06), 0.16, 0.02, 0x7b828b, false);
+          b.pipe(beside(rings, 0.74, 0.42), 0.022, 0xf0c63a, false, 5);
+          b.pipe(beside(rings, 0.74, 0.18), 0.016, 0x565d66, false, 5);
+          let nextWalk = run[0].s;
+          for (let k = 0; k < run.length; k += 1) {
+            if (run[k].s < nextWalk) continue;
+            nextWalk = run[k].s + 0.9;
+            const ring = rings[k];
+            const at = (x: number, y: number) => ring.c.clone().addScaledVector(ring.s, x).addScaledVector(ring.u, y);
+            b.rod(at(0.74, -0.06), at(0.74, 0.42), 0.02, 0x565d66, 5);
+            // Bracket from the spine out to the walkway.
+            b.rod(at(0, SPINE_Y), at(0.6, -0.08), 0.025, colors.spine, 5);
           }
         }
       }
-      // Ties and support pillars by arc length.
+      // Cradle ribs (rafting) and support columns by arc length.
       let nextTie = 0;
       let nextPost = 0.9;
       for (let i = 0; i < pts.length; i += 1) {
@@ -987,23 +1122,15 @@ export class CoasterLayer {
         t.set(...p.t);
         u.set(...p.up);
         s.crossVectors(u, t).normalize();
-        if (p.s >= nextTie) {
-          nextTie = p.s + (rafting ? 0.95 : 0.58);
-          if (rafting) {
-            // Outer structural timber/steel cradle rib under the water trough
-            c.set(p.x, p.y, p.z).addScaledVector(u, -0.21);
-            b.orientedBox(c, s, u, t, 0.92, 0.055, 0.08, 0x4a3b2c);
-          } else {
-            c.set(p.x, p.y, p.z).addScaledVector(u, -0.04);
-            b.orientedBox(c, s, u, t, 0.37, 0.036, 0.052, TIE);
-            // Rail-clamp brackets & centre spine collar
-            c.set(p.x, p.y, p.z).addScaledVector(s, 0.3).addScaledVector(u, -0.01);
-            b.orientedBox(c, s, u, t, 0.075, 0.055, 0.065, colors.spine);
-            c.set(p.x, p.y, p.z).addScaledVector(s, -0.3).addScaledVector(u, -0.01);
-            b.orientedBox(c, s, u, t, 0.075, 0.055, 0.065, colors.spine);
-          }
+        if (rafting && p.s >= nextTie) {
+          nextTie = p.s + 0.95;
+          // Outer structural timber/steel cradle rib under the water trough
+          c.set(p.x, p.y, p.z).addScaledVector(u, -0.21);
+          b.orientedBox(c, s, u, t, 0.92, 0.055, 0.08, 0x4a3b2c);
         }
-        if (p.s >= nextPost && !p.station) {
+        // The climbing and falling strands of a loop pass over each other: no column between them.
+        const inLoop = coaster.pieces[p.piece] === "loop" && Math.abs(p.t[1]) > 0.12;
+        if (p.s >= nextPost && !p.station && !inLoop) {
           // Upright track only (not upside down in a loop). Posts stand on grass, never in a
           // habitat, on a path or on a building; they step aside if the tile under the rail is taken.
           const tx = Math.floor((p.x + HALF) / PARK_TILE);
@@ -1012,39 +1139,24 @@ export class CoasterLayer {
           const foot = tx >= 0 && tz >= 0 && tx < PARK_SIZE && tz < PARK_SIZE ? findSupportFoot(grid, tile) : null;
           if (u.y > 0.75 && foot !== null) {
             nextPost = p.s + 1.7;
-            const top = p.y - 0.24;
+            const top = p.y - (rafting ? 0.24 : POST_TOP);
             if (top > 0.05) {
               const at = parkXY(foot);
               const fx = foot === tile ? p.x : (at.x + 0.5) * PARK_TILE - HALF;
               const fz = foot === tile ? p.z : (at.y + 0.5) * PARK_TILE - HALF;
               this.posts.push({ x: fx, z: fz, top });
-              const height = top;
-              c.set(fx, height / 2, fz);
-              b.orientedBox(c, new THREE.Vector3(1, 0, 0), Y, new THREE.Vector3(0, 0, 1), 0.075, height / 2, 0.075, SUPPORT);
-              // 0.151: Two-tiered solid concrete footing + dark-steel anchor flange & top rail saddle.
               const X0 = new THREE.Vector3(1, 0, 0);
               const Z0 = new THREE.Vector3(0, 0, 1);
+              // Round steel column, stouter and tapered the taller it is, on a flanged concrete footing.
+              const thick = 0.07 + Math.min(0.06, top * 0.008);
+              b.rod(new THREE.Vector3(fx, 0.08, fz), new THREE.Vector3(fx, top, fz), thick, SUPPORT, 8, 0.065);
               c.set(fx, 0.04, fz);
-              b.orientedBox(c, X0, Y, Z0, 0.24, 0.06, 0.24, 0xbab1a0);
+              b.orientedBox(c, X0, Y, Z0, 0.22, 0.06, 0.22, 0xbab1a0);
               c.set(fx, 0.12, fz);
-              b.orientedBox(c, X0, Y, Z0, 0.15, 0.04, 0.15, 0x464e56);
-              c.set(fx, top - 0.04, fz);
-              b.orientedBox(c, X0, Y, Z0, 0.12, 0.045, 0.12, 0x464e56);
-              if (height > 2.2) {
-                // Cross brace on tall pillars.
-                c.set(fx, height * 0.55, fz);
-                b.orientedBox(c, s.clone().setY(0).normalize(), Y, t.clone().setY(0).normalize(), 0.5, 0.04, 0.04, SUPPORT);
-              }
+              b.orientedBox(c, X0, Y, Z0, 0.14, 0.03, 0.14, 0x464e56);
               if (foot !== tile) {
                 // Short arm from the offset post to the rail, so the span is visible.
-                const mid = new THREE.Vector3((fx + p.x) / 2, top, (fz + p.z) / 2);
-                const along = new THREE.Vector3(p.x - fx, 0, p.z - fz);
-                const span = along.length();
-                if (span > 0.08) {
-                  along.normalize();
-                  const side = new THREE.Vector3().crossVectors(Y, along).normalize();
-                  b.orientedBox(mid, side, Y, along, 0.05, 0.05, span / 2, SUPPORT);
-                }
+                b.rod(new THREE.Vector3(fx, top - 0.03, fz), new THREE.Vector3(p.x, top, p.z), 0.055, SUPPORT, 8);
               }
             }
           }
@@ -1076,13 +1188,7 @@ export class CoasterLayer {
             const sign = k === 0 ? -1 : 1;
             const foot = new THREE.Vector3(planted.x, 0, planted.z);
             const head = new THREE.Vector3(bx, beamY, bz).addScaledVector(s, sign * LOOP_FRAME_HEAD);
-            const mid = foot.clone().add(head).multiplyScalar(0.5);
-            const dir = head.clone().sub(foot);
-            const len = dir.length();
-            dir.normalize();
-            const ax = new THREE.Vector3().crossVectors(dir, t).normalize();
-            // (ax, dir, t) is right-handed: ax × dir = t.
-            b.orientedBox(mid, ax, dir, t, 0.07, len / 2, 0.07, SUPPORT);
+            b.rod(foot.clone().setY(0.08), head, 0.085, SUPPORT, 8, 0.065);
             // 0.151: Concrete footing + steel anchor collar under each loop A-frame leg.
             c.copy(foot).setY(0.04);
             b.orientedBox(c, sn, Y, t, 0.24, 0.06, 0.24, 0xbab1a0);
@@ -1090,10 +1196,10 @@ export class CoasterLayer {
             b.orientedBox(c, sn, Y, t, 0.15, 0.04, 0.15, 0x464e56);
           }
           // Cross beam between the two legs, and a short arm back to the ring's rail line.
+          const beam = (side: number) => new THREE.Vector3(bx, beamY, bz).addScaledVector(s, side * (LOOP_FRAME_HEAD + 0.08));
+          b.rod(beam(-1), beam(1), 0.065, SUPPORT, 8);
           c.set(bx, beamY, bz);
-          b.orientedBox(c, sn, Y, t, LOOP_FRAME_HEAD + 0.07, 0.06, 0.07, SUPPORT);
-          c.set(frame.edge.x + t.x * frame.out * LOOP_FRAME_GAP * 0.5, beamY, frame.edge.z + t.z * frame.out * LOOP_FRAME_GAP * 0.5);
-          b.orientedBox(c, sn, Y, t, 0.05, 0.05, LOOP_FRAME_GAP * 0.5 + 0.03, SUPPORT);
+          b.rod(c, new THREE.Vector3(frame.edge.x + t.x * frame.out * -SPINE_Y, beamY, frame.edge.z + t.z * frame.out * -SPINE_Y), 0.065, SUPPORT, 8);
         });
       }
       // Queue line: sandy floor, wooden fence along the open sides, a sign at the entrance.
@@ -1803,47 +1909,11 @@ export class CoasterLayer {
 /** Translucent 3D track for ghosts: two rails, spine, ties and support posts (tinted by the material). */
 function ghostTrack(pts: TrackPoint[], grid: Uint8Array | null = null): THREE.BufferGeometry {
   const b = new MeshBuilder();
-  const c = new THREE.Vector3();
-  const s = new THREE.Vector3();
-  const u = new THREE.Vector3();
-  const t = new THREE.Vector3();
-  const Y = new THREE.Vector3(0, 1, 0);
-  const rails: { c: THREE.Vector3; s: THREE.Vector3; u: THREE.Vector3 }[][] = [[], [], []];
+  steelTrack(b, { points: pts, length: pts[pts.length - 1]?.s ?? 0, closed: false }, 0xffffff, 0xffffff, 0xffffff);
+  for (const run of liftRuns(pts)) b.tube(beside(run.map(ringAt), 0, 0.03), 0.06, 0.04, 0xffffff, false);
+  let nextPost = (pts[0]?.s ?? 0) + 0.4;
   for (const p of pts) {
-    t.set(...p.t);
-    u.set(...p.up);
-    s.crossVectors(u, t).normalize();
-    const base = new THREE.Vector3(p.x, p.y, p.z);
-    rails[0].push({ c: base.clone().addScaledVector(s, 0.3).addScaledVector(u, 0.04), s: s.clone(), u: u.clone() });
-    rails[1].push({ c: base.clone().addScaledVector(s, -0.3).addScaledVector(u, 0.04), s: s.clone(), u: u.clone() });
-    rails[2].push({ c: base.clone().addScaledVector(u, -0.16), s: s.clone(), u: u.clone() });
-  }
-  b.tube(rails[0], 0.07, 0.07, 0xffffff, false);
-  b.tube(rails[1], 0.07, 0.07, 0xffffff, false);
-  b.tube(rails[2], 0.1, 0.12, 0xffffff, false);
-  const chainPts = pts.filter((p) => p.lift && !p.station);
-  if (chainPts.length >= 2) {
-    const trough: { c: THREE.Vector3; s: THREE.Vector3; u: THREE.Vector3 }[] = [];
-    for (const p of chainPts) {
-      t.set(...p.t);
-      u.set(...p.up);
-      s.crossVectors(u, t).normalize();
-      trough.push({ c: new THREE.Vector3(p.x, p.y, p.z).addScaledVector(u, -0.02), s: s.clone(), u: u.clone() });
-    }
-    b.tube(trough, 0.06, 0.05, 0xffffff, false);
-  }
-  let nextTie = pts[0]?.s ?? 0;
-  let nextPost = nextTie + 0.4;
-  for (const p of pts) {
-    t.set(...p.t);
-    u.set(...p.up);
-    s.crossVectors(u, t).normalize();
-    if (p.s >= nextTie) {
-      nextTie = p.s + 0.5;
-      c.set(p.x, p.y, p.z).addScaledVector(u, -0.04);
-      b.orientedBox(c, s, u, t, 0.36, 0.04, 0.06, 0xffffff);
-    }
-    if (p.s >= nextPost && u.y > 0.75 && p.y - 0.24 > 0.05) {
+    if (p.s >= nextPost && p.up[1] > 0.75 && p.y - POST_TOP > 0.05) {
       const tx = Math.floor((p.x + HALF) / PARK_TILE);
       const tz = Math.floor((p.z + HALF) / PARK_TILE);
       const tile = tz * PARK_SIZE + tx;
@@ -1852,22 +1922,12 @@ function ghostTrack(pts: TrackPoint[], grid: Uint8Array | null = null): THREE.Bu
       if (foot === null) continue;
       if (grid && findSupportFoot(grid, tile) === null) continue;
       nextPost = p.s + 1.3;
-      const height = p.y - 0.24;
+      const height = p.y - POST_TOP;
       const at = parkXY(foot);
       const fx = !grid || foot === tile ? p.x : (at.x + 0.5) * PARK_TILE - HALF;
       const fz = !grid || foot === tile ? p.z : (at.y + 0.5) * PARK_TILE - HALF;
-      c.set(fx, height / 2, fz);
-      b.orientedBox(c, new THREE.Vector3(1, 0, 0), Y, new THREE.Vector3(0, 0, 1), 0.08, height / 2, 0.08, 0xffffff);
-      if (grid && foot !== tile) {
-        const mid = new THREE.Vector3((fx + p.x) / 2, height, (fz + p.z) / 2);
-        const along = new THREE.Vector3(p.x - fx, 0, p.z - fz);
-        const span = along.length();
-        if (span > 0.08) {
-          along.normalize();
-          const side = new THREE.Vector3().crossVectors(Y, along).normalize();
-          b.orientedBox(mid, side, Y, along, 0.05, 0.05, span / 2, 0xffffff);
-        }
-      }
+      b.rod(new THREE.Vector3(fx, 0, fz), new THREE.Vector3(fx, height, fz), 0.08, 0xffffff, 8);
+      if (grid && foot !== tile) b.rod(new THREE.Vector3(fx, height, fz), new THREE.Vector3(p.x, height, p.z), 0.055, 0xffffff, 8);
     }
   }
   return b.build();
