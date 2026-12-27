@@ -57,7 +57,7 @@ export const CHECKLIST_FEATURES: ChecklistFeature[] = [
     id: "pitbike-joystick-0204",
     version: "0.204",
     title: "Pitbike Virtueller Joystick (Lenken & Lehnen)",
-    desc: "2D-Thumbstick links für Links/Rechts-Lenken & Vor/Zurück-Lehnen (Wheelie, Rampen-Preload, Mid-Air-Pitch & Backflip) auf Handy & PC.",
+    desc: "2D-Thumbstick links für Links/Rechts-Lenken & Vor/Zurück-Lehnen (Wheelie mit Balance, Rampen-Preload, Whip links/rechts, Flips selbst zu Ende drehen) auf Handy & PC.",
   },
   {
     id: "family-directory-0204",

@@ -44,7 +44,8 @@ import { emptyWakeSeats, takeWakeSeat, wakeRoleOf, type WakeBoatPose, type WakeP
 import { WakeboardRide, type WakeCrew, type WakeboardTrickKind } from "../walk/wakeboardRide.ts";
 import { SurfRide } from "../walk/surfRide.ts";
 import { SnowboardRide, type SnowboardTrickKind } from "../walk/snowboardRide.ts";
-import { pickCityTerrainRay, sampleLiveTerrainHeight, worldToTileFloat, type TerrainBrushMode, type TerrainMaterialId } from "../../../shared/src/index.ts";
+import {
+  withStillTerrain, pickCityTerrainRay, sampleLiveTerrainHeight, worldToTileFloat, type TerrainBrushMode, type TerrainMaterialId } from "../../../shared/src/index.ts";
 import type { AmbientBalloonInfo } from "../render/ambient.ts";
 import { WalkStartBanner } from "../ui/walkStart.ts";
 import { SeaLayer } from "../render/seaLayer.ts";
@@ -2236,7 +2237,7 @@ export class Game {
       this.surfRide.step(dt);
     }
     if (this.snowboardRide.active) {
-      this.snowboardRide.step(dt);
+      withStillTerrain(this.city, () => this.snowboardRide.step(dt));
     } else if (this.excavatorRide.active) {
       this.excavatorRide.step(dt);
     } else if (this.pitbikeRide.active) {

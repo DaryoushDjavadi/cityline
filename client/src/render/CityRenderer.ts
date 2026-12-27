@@ -1,3 +1,4 @@
+import { AdaptiveResolution } from "./adaptiveResolution.ts";
 import { TerrainBrushPreview, TerrainChunkManager } from "./terrainChunks.ts";
 import { SkiResortLayer } from "./skiResortLayer.ts";
 import { SurfWavesLayer } from "./surfWaves.ts";
@@ -392,6 +393,10 @@ export class CityRenderer {
   private weatherOverride: Climate["weather"] | null = null;
   private frameIndex = 0;
   lastFrameMs = 16;
+  private readonly resolution = new AdaptiveResolution();
+  private lastRenderAt = 0;
+  /** Test pictures always use the full resolution. */
+  private readonly fixedResolution = /[?&](e2e|preview)\b/.test(location.search);
   /** Perf probes (rolling, exposed via window.__cityline). */
   lastSyncMs = 0;
   lastUpdateMs = 0;
@@ -1381,12 +1386,27 @@ gl_Position = projectionMatrix * mvPosition;`,
 
   resize(width: number, height: number): void {
     this.renderer.setSize(width, height, false);
-    this.composer?.setPixelRatio(this.quality.pixelRatio);
+    this.composer?.setPixelRatio(this.pixelRatio());
     this.composer?.setSize(width, height);
+  }
+
+  private pixelRatio(): number {
+    return this.quality.pixelRatio * this.resolution.scale;
+  }
+
+  /** Fewer pixels while the graphics chip cannot keep up, more again when it can. */
+  private adaptResolution(started: number): void {
+    const interval = started - this.lastRenderAt;
+    this.lastRenderAt = started;
+    if (this.fixedResolution || !this.resolution.frame(interval, this.lastUpdateMs + this.lastFrameMs)) return;
+    const ratio = this.pixelRatio();
+    this.renderer.setPixelRatio(ratio);
+    this.composer?.setPixelRatio(ratio);
   }
 
   setQuality(preset: GfxPreset): void {
     this.quality = gfxProfile(preset, window.devicePixelRatio || 1);
+    this.resolution.reset();
     this.renderer.setPixelRatio(this.quality.pixelRatio);
     if (this.fx) this.fx.low = this.quality.level === "low";
     this.terrainDetail.value = this.quality.level === "low" ? 0 : 1;
@@ -2837,6 +2857,12 @@ gl_Position = projectionMatrix * mvPosition;`,
   }
 
   update(dt: number, target: THREE.Vector3): void {
+    // Cars, walkers, birds and lamps all ask for the ground: compute every corner once per frame.
+    if (this.shown) withStillTerrain(this.shown, () => this.updateScene(dt, target));
+    else this.updateScene(dt, target);
+  }
+
+  private updateScene(dt: number, target: THREE.Vector3): void {
     this.focus.copy(target);
     this.wobbleMove();
     const climate = viewClimate(this.shown?.tick ?? 0);
@@ -2944,6 +2970,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       camera: this.viewCamera ?? undefined,
     });
     this.updateRain(dt, target, climate);
+    if (this.shown) this.terrainChunks.paintSnow(this.shown);
     const jam = 0.45 + (1 - this.streetActivity) * 0.7;
     if (this.shown) this.refreshDestinations(this.shown);
     this.planBudget = 24;
@@ -3075,6 +3102,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.viewCamera = camera;
     this.camPos.setFromMatrixPosition(camera.matrixWorld);
     const started = performance.now();
+    this.adaptResolution(started);
     this.renderer.info.reset();
     this.frameIndex += 1;
     if (this.quality.shadows && this.quality.shadowEvery > 0 && this.frameIndex % this.quality.shadowEvery === 0) {
@@ -4551,7 +4579,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.renderPass = null;
     if (!this.quality.bloom) return;
     const size = this.renderer.getSize(new THREE.Vector2());
-    const pr = this.quality.pixelRatio;
+    const pr = this.pixelRatio();
     // 0.166: 4x WebGL2 MSAA HalfFloat render target so post-processing preserves hardware anti-aliasing!
     const rt = new THREE.WebGLRenderTarget(
       Math.max(1, Math.round(size.x * pr)),

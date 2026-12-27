@@ -746,19 +746,24 @@ export function rawHill(city: CityState, x: number, y: number): number {
   return hill;
 }
 
-const WATER_SCAN = [
-  [1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1],
-] as const;
+const WATER_SCAN_RADIUS = 14;
 
+/** Steps to the nearest water or map edge along the eight directions (nearest ring first), 10 when none is close. */
 function waterDistance(city: CityState, x: number, y: number): number {
-  for (let radius = 1; radius <= 14; radius += 1) {
-    for (const [dx, dy] of WATER_SCAN) {
-      const nx = x + dx * radius;
-      const ny = y + dy * radius;
-      if (!inBounds(city, nx, ny) || city.terrain[cellIndex(city, nx, ny)] === TERRAIN_WATER) return radius;
-    }
+  const { width, height, terrain } = city;
+  // Every direction leaves the map at the latest here, so no bounds test is needed inside the loop.
+  const edge = Math.min(x + 1, width - x, y + 1, height - y);
+  const last = Math.min(WATER_SCAN_RADIUS, edge - 1);
+  const at = y * width + x;
+  for (let radius = 1, down = width; radius <= last; radius += 1, down += width) {
+    if (
+      terrain[at + radius] === TERRAIN_WATER || terrain[at - radius] === TERRAIN_WATER ||
+      terrain[at + down] === TERRAIN_WATER || terrain[at - down] === TERRAIN_WATER ||
+      terrain[at + down + radius] === TERRAIN_WATER || terrain[at - down + radius] === TERRAIN_WATER ||
+      terrain[at + down - radius] === TERRAIN_WATER || terrain[at - down - radius] === TERRAIN_WATER
+    ) return radius;
   }
-  return 10;
+  return edge <= WATER_SCAN_RADIUS ? edge : 10;
 }
 
 /** 0 = grass, 1 = sand. Narrow noisy strip at the waterline. */

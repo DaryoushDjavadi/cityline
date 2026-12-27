@@ -163,7 +163,7 @@ export class SnowTrack {
   private readonly geo = new THREE.BufferGeometry();
   private readonly pos = new THREE.BufferAttribute(new Float32Array(TRACK * ROWS * 3), 3);
   private readonly col = new THREE.BufferAttribute(new Float32Array(TRACK * ROWS * 4), 4);
-  private readonly points: { x: number; y: number; z: number; rx: number; rz: number; w: number; press: number }[] = [];
+  private readonly points: { x: number; y: number; z: number; rx: number; rz: number; w: number; press: number; h: number[] }[] = [];
 
   constructor() {
     this.geo.setAttribute("position", this.pos);
@@ -190,7 +190,9 @@ export class SnowTrack {
     const step = Math.hypot(dx, dz);
     if (step > 12) p.length = 0;
     const len = Math.max(step, 0.001);
-    const live = { x, y, z, rx: dz / len, rz: -dx / len, w: wide, press };
+    const live = { x, y, z, rx: dz / len, rz: -dx / len, w: wide, press, h: [] as number[] };
+    // Only the row under the board asks for the ground. Older rows keep what they found when they were carved.
+    for (const g of GROOVE) live.h.push(press > 0 ? height(x + live.rx * g[0] * wide, z + live.rz * g[0] * wide) : y);
     if (p.length === 0) p.push(live, { ...live });
     else {
       p[0] = live;
@@ -206,9 +208,8 @@ export class SnowTrack {
         const g = GROOVE[c]!;
         const px = q.x + q.rx * g[0] * q.w;
         const pz = q.z + q.rz * g[0] * q.w;
-        // Only the fresh part follows the ground exactly, older rows stay as they are
         const i = r * ROWS + c;
-        this.pos.setXYZ(i, px, (fade > 0 ? height(px, pz) : q.y) + 0.04 + g[1] * q.press, pz);
+        this.pos.setXYZ(i, px, q.h[c]! + 0.04 + g[1] * q.press, pz);
         this.col.setXYZW(i, 0.52, 0.65, 0.83, g[2] * fade * 0.62);
       }
     }

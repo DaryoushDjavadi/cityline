@@ -116,6 +116,9 @@ export class TerrainChunkManager {
   private baseCache: CachedBaseGrid | null = null;
   private lastDeltaRev = -1;
   private lastSnowSignature = "";
+  private lastCannons = "";
+  /** Chunks that still show the old snow cover. */
+  private readonly snowQueue = new Set<number>();
   private lastDeltaH = new Map<string, number>();
   private lastDeltaM = new Map<string, number>();
   private receiveShadow = true;
@@ -263,7 +266,9 @@ export class TerrainChunkManager {
     this.baseCache = buildBaseGrid(city);
     this.lastDeltaRev = city.terrainDeltas?.rev ?? 0;
     this.snapshotDeltas(city);
-    this.lastSnowSignature = String(Math.round(citySnowDepth(city) / 5)) + ":" + activeSnowCannonSignature(city);
+    this.lastCannons = activeSnowCannonSignature(city);
+    this.lastSnowSignature = String(Math.round(citySnowDepth(city) / 5)) + ":" + this.lastCannons;
+    this.snowQueue.clear();
     const { chunksX, chunksY } = chunkGridSize(city);
     const total = chunksX * chunksY;
 
@@ -347,7 +352,8 @@ export class TerrainChunkManager {
   /** Called every render sync: if terrainDeltas.rev changed externally (e.g. multiplayer), refresh ONLY affected chunks. */
   syncDeltas(city: CityState): void {
     const rev = city.terrainDeltas?.rev ?? 0;
-    const snowSig = String(Math.round(citySnowDepth(city) / 5)) + ":" + activeSnowCannonSignature(city);
+    const cannons = activeSnowCannonSignature(city);
+    const snowSig = String(Math.round(citySnowDepth(city) / 5)) + ":" + cannons;
     if (rev === this.lastDeltaRev && snowSig === this.lastSnowSignature) return;
     if (!this.baseCache || this.baseCache.width !== city.width || this.baseCache.height !== city.height) {
       this.rebuildAll(city);
@@ -356,16 +362,8 @@ export class TerrainChunkManager {
     const snowChanged = snowSig !== this.lastSnowSignature;
     this.lastDeltaRev = rev;
     this.lastSnowSignature = snowSig;
-    if (snowChanged) {
-      this.snapshotDeltas(city);
-      const { chunksX, chunksY } = chunkGridSize(city);
-      for (let cy = 0; cy < chunksY; cy += 1) {
-        for (let cx = 0; cx < chunksX; cx += 1) {
-          this.rebuildSingleChunk(city, cx, cy);
-        }
-      }
-      return;
-    }
+    if (snowChanged) this.queueSnow(city, cannons !== this.lastCannons);
+    this.lastCannons = cannons;
     const dirtyChunks = this.collectDirtyDeltaChunks(city);
     this.snapshotDeltas(city);
     if (dirtyChunks.length === 0) return;
@@ -376,6 +374,32 @@ export class TerrainChunkManager {
       if (cx >= 0 && cx < chunksX && cy >= 0 && cy < chunksY) {
         this.rebuildSingleChunk(city, cx, cy);
       }
+    }
+  }
+
+  /**
+   * The snow cover changed: only ground up at the snow line looks different (everything when a snow cannon was switched).
+   * Repainting the whole island at once froze the picture every few seconds while it snowed.
+   */
+  private queueSnow(city: CityState, everything: boolean): void {
+    const from = snowLineForBiome(city.gen?.biome) - 1.5;
+    for (const [key, mesh] of this.chunks) {
+      if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+      if (everything || mesh.geometry.boundingBox!.max.y >= from) this.snowQueue.add(key);
+    }
+  }
+
+  /** Once per frame: repaint a few chunks of the changed snow cover, `budgetMs` at most. */
+  paintSnow(city: CityState, budgetMs = 3): void {
+    if (this.snowQueue.size === 0) return;
+    const base = this.baseCache;
+    if (!base || base.width !== city.width || base.height !== city.height) return;
+    const { chunksX } = chunkGridSize(city);
+    const until = performance.now() + budgetMs;
+    for (const key of this.snowQueue) {
+      this.snowQueue.delete(key);
+      this.rebuildSingleChunk(city, key % chunksX, Math.floor(key / chunksX));
+      if (performance.now() >= until) break;
     }
   }
 
@@ -846,6 +870,7 @@ function buildChunkGeometry(
     normAttr.needsUpdate = true;
     colAttr.needsUpdate = true;
     reuseGround.computeBoundingSphere();
+    reuseGround.boundingBox = null;
     ground = reuseGround;
   } else {
     ground = new THREE.BufferGeometry();

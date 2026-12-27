@@ -7,6 +7,21 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.216.0",
+    at: "27. Dez 2026, 04:00 Uhr",
+    title: "Whips, Wheelies & kein Ruckeln im Schnee",
+    items: [
+      "Pitbike: Whips machst du mit dem Joystick. In der Luft nach links oder rechts, je weiter, desto quer, und vor der Landung wieder gerade drehen.",
+      "Backflips drehst du selbst: nach hinten ziehen und halten, bis du ganz herum bist. Zu früh oder zu spät losgelassen heißt Sturz. Frontflips gehen auch.",
+      "Wheelie: beim Fahren stark nach hinten ziehen und die Balance halten. Zu weit, und du kippst nach hinten um. Bremse oder Vorlehnen rettet dich.",
+      "Wakeboard: Die Kamera ist weiter weg. Mausrad, zwei Finger oder die Knöpfe ändern den Abstand, Ziehen dreht sie. Die Einstellung bleibt gespeichert.",
+      "Wakeboard: Spins, Grabs und Backflips gehen nur noch in der Luft. Erst springen, dann drehen.",
+      "Schneefall und Regen bremsen das Spiel nicht mehr aus, und Snowboarden läuft flüssig.",
+      "Schafft die Grafikkarte zu wenig Bilder, zeichnet das Spiel von selbst etwas gröber und wird wieder scharf, sobald Luft ist.",
+      "„Aus dem Backup wiederherstellen“ lädt nie mehr eine leere Insel. Sicherungen von der alten, kleineren Karte passen nicht mehr und werden erkannt, statt die Stadt zu leeren. Übrig gebliebene leere Inseln verschwinden aus der Liste.",
+    ],
+  },
+  {
     version: "0.215.1",
     at: "26. Dez 2026, 20:30 Uhr",
     title: "Frische Insel & flottes Handy",

@@ -4,12 +4,13 @@
  * Features:
  * - Third-Person (elaborated AvatarRig rider + MX helmet) & First-Person (visible MX handlebars, number plate, gloved hands)
  * - Snappy 2-stroke acceleration + 85cc 2-stroke WebAudio synth + dirt dust puffs + suspension compression
- * - Preload/Jump, stylish Air Whips (Space / Whip button + Steer), and full 360° Air Backflips (F / Flip button)
- * - Safe low-height landing catch & transient trick popups ("BACKFLIP!", "WHIP!", "AIR TIME")
+ * - Preload/Jump. In the air the stick turns the bike: sideways = whip, back/forward = flip. The player brings it round himself.
+ * - Landing across or upside down is a fall (see pitbikeAir.ts)
  */
 import * as THREE from "three";
 import { disposeObject3D } from "../render/dispose3d.ts";
 import { buildPitbikeCockpit, buildPitbikeGroup, type PitbikeCockpitRig, type PitbikeRig } from "../render/pitbikeModel.ts";
+import { PitbikeAir, Wheelie } from "./pitbikeAir.ts";
 import { updatePitbikeAudio } from "../audio/sfx.ts";
 import type { AvatarConfig } from "../ui/avatarConfig.ts";
 import type { PitbikeLayout } from "../../../shared/src/index.ts";
@@ -34,6 +35,15 @@ export interface PitbikeRideHost {
   label?: string;
 }
 
+const CRASH_SEC = 1.5;
+/** Rear axle behind the middle of the bike. */
+const REAR_WHEEL = 0.7;
+
+function flipName(flips: number): string {
+  const n = Math.abs(flips);
+  return (n >= 3 ? n + "× " : n === 2 ? "DOUBLE " : "") + (flips > 0 ? "BACKFLIP" : "FRONTFLIP");
+}
+
 export class PitbikeRide {
   private host: PitbikeRideHost | null = null;
   private bikeRig: PitbikeRig | null = null;
@@ -55,7 +65,11 @@ export class PitbikeRide {
   private lean = 0;
   /** Rider forward/backward weight: -1 = forward tuck / nose down, +1 = lean back / wheelie / nose up. */
   private riderWeight = 0;
-  private airPitch = 0;
+  private readonly air = new PitbikeAir();
+  private readonly wheelie = new Wheelie();
+  private crashTimer = 0;
+  private crashBack = false;
+  private crashSide = 1;
   private joyX = 0;
   private joyY = 0;
   private joyPointerId: number | null = null;
@@ -63,11 +77,7 @@ export class PitbikeRide {
   private compVel = 0;
   private airborne = false;
   private airTime = 0;
-  private whip = 0;
-  private maxWhipInAir = 0;
-  private flipActive = false;
-  private flipAngle = 0; // 0..2*PI backward pitch
-  private flipsInAir = 0;
+  private flipsShown = 0;
   private preloadCooldown = 0;
   private camMode: "3p" | "1p" = "3p";
   private styleScore = 0;
@@ -79,7 +89,7 @@ export class PitbikeRide {
 
   // Input state
   private readonly keys = new Set<string>();
-  private readonly touch = { gas: false, brake: false, left: false, right: false, whip: false, flip: false };
+  private readonly touch = { gas: false, brake: false, left: false, right: false, jump: false, flip: false };
 
   // DOM HUD
   private hud: HTMLDivElement | null = null;
@@ -113,11 +123,6 @@ export class PitbikeRide {
     if (e.code === "KeyC" || e.code === "KeyV") {
       e.preventDefault();
       this.toggleCamera();
-      return;
-    }
-    if (e.code === "KeyF" || e.code === "KeyE") {
-      e.preventDefault();
-      this.triggerBackflip();
       return;
     }
     if (e.code === "Space") {
@@ -155,11 +160,10 @@ export class PitbikeRide {
     this.compVel = 0;
     this.airborne = false;
     this.airTime = 0;
-    this.whip = 0;
-    this.maxWhipInAir = 0;
-    this.flipActive = false;
-    this.flipAngle = 0;
-    this.flipsInAir = 0;
+    this.air.takeOff(0);
+    this.wheelie.reset();
+    this.crashTimer = 0;
+    this.flipsShown = 0;
     this.preloadCooldown = 0;
     this.camMode = initialCam;
     this.styleScore = 0;
@@ -170,7 +174,7 @@ export class PitbikeRide {
     this.popupTimer = 0;
     this.dust.length = 0;
     this.keys.clear();
-    this.touch.gas = this.touch.brake = this.touch.left = this.touch.right = this.touch.whip = this.touch.flip = false;
+    this.touch.gas = this.touch.brake = this.touch.left = this.touch.right = this.touch.jump = this.touch.flip = false;
 
     const accent = host.accentColor ?? 0xd94b26;
     this.bikeRig = buildPitbikeGroup(accent, { withRider: true, riderConfig: host.riderConfig, riderSeed: 85 });
@@ -244,31 +248,36 @@ export class PitbikeRide {
   }
 
   private triggerPreloadHop(): void {
-    if (this.preloadCooldown > 0) return;
+    if (this.preloadCooldown > 0 || this.crashTimer > 0) return;
     this.preloadCooldown = 0.45;
     // Snappy motocross preload bunny-hop / ramp boost
     this.vy = Math.max(this.vy, 4.6 + Math.min(2.6, Math.abs(this.speed) * 0.16));
     this.airborne = true;
+    this.air.takeOff(-this.wheelie.angle);
+    this.endWheelie(false);
+    this.flipsShown = 0;
     this.comp = 0.14;
   }
 
-  triggerBackflip(): void {
-    if (!this.host) return;
-    if (this.flipActive) return;
-    if (!this.airborne) {
-      // Allow initiating a Backflip off a quick preload pop (especially fun over city hills & park kickers!)
-      if (Math.abs(this.speed) < 3.5) {
-        this.showPopup("Mehr Tempo für Backflip!");
-        return;
-      }
-      this.vy = Math.max(this.vy, 6.2 + Math.min(2.2, Math.abs(this.speed) * 0.14));
-      this.airborne = true;
-    } else if (this.vy < 1.8 && this.y - this.host.groundAt(this.x, this.z, this.yaw).y < 1.2) {
-      // Small safety lift so flips initiated just past the lip cleanly clear 360°
-      this.vy = Math.max(this.vy, 3.8);
-    }
-    this.flipActive = true;
-    this.flipAngle = 0;
+  /** Front wheel down again (`landed`) or lost in a jump or fall. */
+  private endWheelie(landed: boolean): void {
+    const sec = this.wheelie.time;
+    this.wheelie.reset();
+    if (!landed || sec < 0.7) return;
+    const pts = Math.round(sec * sec * 60 + sec * 90);
+    this.styleScore += pts;
+    this.showPopup("WHEELIE " + sec.toFixed(1) + "s! +" + pts);
+  }
+
+  /** Landed across or upside down, or tipped over backwards. */
+  private crash(back = false): void {
+    this.crashTimer = CRASH_SEC;
+    this.crashBack = back;
+    this.crashSide = Math.sign(this.air.whip) || (Math.random() < 0.5 ? -1 : 1);
+    this.air.takeOff(0);
+    this.speed *= 0.55;
+    this.showPopup(back ? "NACH HINTEN GEKIPPT!" : "STURZ! Vor der Landung gerade drehen");
+    for (let k = 0; k < 14; k += 1) this.spawnDust(2);
   }
 
   private showPopup(text: string): void {
@@ -285,26 +294,31 @@ export class PitbikeRide {
     if (this.preloadCooldown > 0) this.preloadCooldown = Math.max(0, this.preloadCooldown - dt);
 
     // 1. Read inputs
-    const gas = this.touch.gas || this.keys.has("KeyW") || this.keys.has("ArrowUp");
+    const down = this.crashTimer > 0;
+    if (down) {
+      this.crashTimer = Math.max(0, this.crashTimer - dt);
+      if (this.crashTimer === 0) this.showPopup("WEITER GEHT'S!");
+    }
+    const gas = !down && (this.touch.gas || this.keys.has("KeyW") || this.keys.has("ArrowUp"));
     const brake = this.touch.brake || this.keys.has("KeyS") || this.keys.has("ArrowDown");
     const left = this.touch.left || this.keys.has("KeyA") || this.keys.has("ArrowLeft");
     const right = this.touch.right || this.keys.has("KeyD") || this.keys.has("ArrowRight");
-    const whipHeld = this.touch.whip || this.keys.has("Space") || this.keys.has("ShiftLeft") || this.keys.has("ShiftRight");
-    if (this.touch.flip) {
-      this.touch.flip = false;
-      this.triggerBackflip();
-    }
+    const jumpHeld = this.touch.jump || this.keys.has("Space");
 
     const keySteer = (left ? 1 : 0) - (right ? 1 : 0);
-    const steerIn = Math.abs(this.joyX) > 0.04 ? -this.joyX : keySteer;
+    const steerIn = down ? 0 : Math.abs(this.joyX) > 0.04 ? -this.joyX : keySteer;
     this.steer += (steerIn - this.steer) * Math.min(1, dt * 11);
-    const keyWeight = (this.keys.has("KeyQ") ? 1 : 0) - (this.keys.has("KeyZ") ? 1 : 0);
-    const weightIn = Math.abs(this.joyY) > 0.04 ? this.joyY : keyWeight;
+    // In the air S/↓ and W/↑ lean back and forward as well: gas and brake do nothing up there
+    const back = this.touch.flip || this.keys.has("KeyQ") || this.keys.has("KeyF") || (this.airborne && brake);
+    const forth = this.keys.has("KeyZ") || this.keys.has("KeyY") || (this.airborne && (this.keys.has("KeyW") || this.keys.has("ArrowUp")));
+    const keyWeight = (back ? 1 : 0) - (forth ? 1 : 0);
+    const weightIn = down ? 0 : Math.abs(this.joyY) > 0.04 ? this.joyY : keyWeight;
     this.riderWeight += (weightIn - this.riderWeight) * Math.min(1, dt * 10);
 
     // 2. Snappy 85cc 2-stroke longitudinal physics
     const maxSpeed = 16.8; // ~60 km/h snappy 85cc pitbike feel
     if (!this.airborne) {
+      if (down) this.speed *= Math.exp(-dt * 3.2);
       if (gas) {
         const boost = this.speed < 6 ? 21.5 : 13.5; // crisp 2-stroke powerband!
         this.speed = Math.min(maxSpeed, this.speed + boost * dt);
@@ -321,9 +335,8 @@ export class PitbikeRide {
       const turnRate = (2.65 - Math.min(0.95, Math.abs(this.speed) / 22)) * weightTurnMult;
       this.yaw += this.steer * turnRate * turnFactor * dt;
     } else {
-      // Subtle air control
+      // The stick turns the bike, not the flight path
       this.speed *= Math.max(0, 1 - dt * 0.25);
-      if (!whipHeld) this.yaw += this.steer * 0.55 * dt;
     }
 
     // 3. Move in XZ and sample ground
@@ -338,57 +351,32 @@ export class PitbikeRide {
     // Launch off ramps (Step-Up, Kicker, Tabletop, Whoops) or city hill crests!
     if (!this.airborne && g.launch > 0.25 && this.speed > 5.0) {
       const weightPop = this.riderWeight > 0.25 ? 1 + this.riderWeight * 0.28 : this.riderWeight < -0.35 ? 0.86 : 1.0;
-      const preloadBonus = (whipHeld ? 1.22 : 1.0) * weightPop;
+      const preloadBonus = (jumpHeld ? 1.22 : 1.0) * weightPop;
       this.vy = Math.max(this.vy, (3.2 + this.speed * 0.28) * g.launch * preloadBonus);
       this.airborne = true;
-      this.airPitch = Math.max(-0.35, Math.min(0.55, -g.slopePitch + this.riderWeight * 0.22));
+      this.air.takeOff(Math.max(-0.5, Math.min(0.3, -g.slopePitch)) - this.wheelie.angle * 0.6);
+      this.endWheelie(false);
+      this.flipsShown = 0;
     }
 
     // Vertical gravity & landing
     if (this.airborne || this.y > g.y + 0.05) {
-      this.airborne = true;
+      if (!this.airborne) {
+        // Rolled off an edge
+        this.airborne = true;
+        this.air.takeOff(-g.slopePitch - this.wheelie.angle);
+        this.endWheelie(false);
+        this.flipsShown = 0;
+      }
       this.airTime += dt;
       this.vy -= 13.8 * dt;
       this.y += this.vy * dt;
 
-      // Rider Weight / Pitch control in the air (MX vs. ATV style!)
-      if (!this.flipActive) {
-        this.airPitch = Math.max(-0.78, Math.min(0.85, this.airPitch - this.riderWeight * dt * 1.95));
-        // Pulling full back in big air can kick into a 360° Backflip!
-        if (this.riderWeight > 0.82 && this.vy > 2.2 && this.airTime > 0.14) {
-          this.triggerBackflip();
-        }
-      }
-      // Air Whip mechanics: hold Whip + steer (or auto-whip right if no steer)
-      if (whipHeld) {
-        const dir = Math.abs(this.steer) > 0.15 ? Math.sign(this.steer) : 1;
-        const targetWhip = dir * 1.12;
-        this.whip += (targetWhip - this.whip) * Math.min(1, dt * 8.5);
-        this.maxWhipInAir = Math.max(this.maxWhipInAir, Math.abs(this.whip));
-      } else {
-        // Pull whip straight smoothly before landing!
-        this.whip += (0 - this.whip) * Math.min(1, dt * 9.5);
-      }
-
-      // Full 360° Air Backflip mechanics with safe low-height catch
-      if (this.flipActive) {
-        const heightAbove = this.y - g.y;
-        const flipRate = 7.4; // ~0.85s for full 360°
-        this.flipAngle += flipRate * dt;
-        if (this.flipAngle >= Math.PI * 2) {
-          this.flipAngle = 0;
-          this.flipActive = false;
-          this.flipsInAir += 1;
-          this.showPopup(this.flipsInAir >= 2 ? "DOUBLE BACKFLIP! +1000" : "BACKFLIP! +500");
-        } else if (heightAbove < 0.42 && this.vy < 0) {
-          // Safe catch near landing so player never lands upside-down
-          if (this.flipAngle > Math.PI * 1.32) {
-            this.flipsInAir += 1;
-            this.showPopup("BACKFLIP! +500");
-          }
-          this.flipAngle = 0;
-          this.flipActive = false;
-        }
+      this.air.step(dt, this.steer, this.riderWeight, -g.slopePitch);
+      const flips = Math.abs(this.air.flips);
+      if (flips > this.flipsShown) {
+        this.flipsShown = flips;
+        this.showPopup(flipName(this.air.flips) + " – JETZT GERADE HALTEN!");
       }
 
       if (this.y <= g.y) {
@@ -400,45 +388,51 @@ export class PitbikeRide {
         this.comp = Math.min(0.26, 0.10 + impact * 0.18);
         this.compVel = 0;
 
-        // Score tricks on clean landing
-        let pts = 0;
-        const labels: string[] = [];
-        if (this.flipsInAir > 0) {
-          pts += this.flipsInAir * 500;
-          labels.push(this.flipsInAir >= 2 ? "DOUBLE BACKFLIP" : "BACKFLIP");
-        }
-        if (this.maxWhipInAir > 0.45) {
-          const whipPts = Math.round(this.maxWhipInAir * 260);
-          pts += whipPts;
-          labels.push("WHIP");
-        }
-        if (this.airTime > 0.45) {
-          pts += Math.round(this.airTime * 110);
-        }
-        if (pts > 0) {
-          this.styleScore += pts;
-          if (labels.length > 0) this.showPopup(labels.join(" + ") + "! +" + pts);
-          else if (this.airTime > 0.65) this.showPopup("AIR " + this.airTime.toFixed(1) + "s +" + pts);
+        const grade = this.air.land(-g.slopePitch);
+        const flips = this.air.flips;
+        const whipDeg = Math.round((this.air.maxWhip * 180) / Math.PI);
+        if (grade === "crash") {
+          this.crash();
+        } else {
+          let pts = 0;
+          const labels: string[] = [];
+          if (flips !== 0) {
+            pts += Math.abs(flips) * 500;
+            labels.push(flipName(flips));
+          }
+          if (whipDeg > 24) {
+            pts += Math.round(whipDeg * 4.5);
+            labels.push(whipDeg + "° WHIP");
+          }
+          if (this.airTime > 0.45) pts += Math.round(this.airTime * 110);
+          if (grade === "shaky") {
+            pts = Math.round(pts * 0.5);
+            this.speed *= 0.7;
+            labels.push("WACKELIG");
+          } else if (labels.length === 0 && this.airTime > 0.45) {
+            pts += 120;
+            labels.push("SAUBERE LANDUNG");
+          }
+          if (pts > 0) {
+            this.styleScore += pts;
+            if (labels.length > 0) this.showPopup(labels.join(" + ") + "! +" + pts);
+          }
         }
         // Spawn landing dirt burst
         for (let k = 0; k < 6; k += 1) this.spawnDust(1.4);
-        if (this.airTime > 0.45 && Math.abs(this.airPitch + g.slopePitch) < 0.28 && this.flipsInAir === 0 && this.maxWhipInAir < 0.35) {
-          this.styleScore += 120;
-          this.showPopup("SAUBERE LANDUNG! +120");
-        }
-        this.airPitch = 0;
         this.airTime = 0;
-        this.maxWhipInAir = 0;
-        this.flipsInAir = 0;
-        this.flipActive = false;
-        this.flipAngle = 0;
-        this.whip *= 0.2;
       }
     } else {
       this.y = g.y;
       this.vy = 0;
-      this.airPitch += (0 - this.airPitch) * Math.min(1, dt * 12);
-      this.whip += (0 - this.whip) * Math.min(1, dt * 12);
+      this.air.pitch = Math.atan2(Math.sin(this.air.pitch), Math.cos(this.air.pitch)) * (1 - Math.min(1, dt * 12));
+      this.air.whip *= 1 - Math.min(1, dt * 12);
+      if (this.crashTimer <= 0) {
+        if (this.wheelie.step(dt, this.riderWeight, gas, brake, this.speed) === "over") {
+          this.endWheelie(false);
+          this.crash(true);
+        } else if (this.wheelie.time > 0 && this.wheelie.angle < 0.12) this.endWheelie(true);
+      }
     }
 
     // Suspension spring-damper recovery
@@ -456,13 +450,20 @@ export class PitbikeRide {
     this.bikeRig.root.rotation.set(0, this.yaw, 0);
     // Ground wheelie / forward tuck from riderWeight; airborne pitch from airPitch + flipAngle
     const groundWeightPitch = this.riderWeight > 0
-      ? -this.riderWeight * (gas ? 0.34 : 0.18)
+      ? -this.riderWeight * 0.05 - this.wheelie.angle
       : -this.riderWeight * 0.14;
     const bodyPitch = this.airborne
-      ? (-this.vy * 0.048 + this.airPitch - this.flipAngle)
+      ? this.air.pitch
       : (-g.slopePitch + groundWeightPitch + (gas ? -0.05 : brake ? 0.06 : 0));
-    this.bikeRig.body.rotation.set(bodyPitch, this.whip, this.lean + this.whip * 0.34);
-    this.bikeRig.bars.rotation.y = this.steer * 0.36 - this.whip * 0.62;
+    // After a fall the bike lies on its side for a moment, then it is picked up again
+    const fallen = this.crashTimer > 0 ? Math.min(1, (CRASH_SEC - this.crashTimer) * 5) * Math.min(1, this.crashTimer * 2.6) : 0;
+    const whip = this.air.whip;
+    this.bikeRig.body.rotation.set(bodyPitch, whip, this.lean + whip * 0.34 + (this.crashBack ? this.crashSide * fallen * 0.35 : this.crashSide * fallen * 1.35));
+    if (fallen > 0 && this.crashBack) this.bikeRig.body.rotation.x = -2.35 * fallen;
+    // Turning on the rear wheel, not around the middle of the bike
+    const up = this.airborne ? 0 : this.crashBack && fallen > 0 ? fallen * 1.05 : Math.sin(this.wheelie.angle) * REAR_WHEEL;
+    this.bikeRig.root.position.y += up;
+    this.bikeRig.bars.rotation.y = this.steer * 0.36 - whip * 0.62;
     this.bikeRig.frontWheel.rotation.x += this.speed * dt * 3.1;
     this.bikeRig.rearWheel.rotation.x += (gas ? Math.max(this.speed, 6) : this.speed) * dt * 3.4;
 
@@ -498,8 +499,8 @@ export class PitbikeRide {
       cam.position.set(this.x + fx * 0.10, eyeY, this.z + fz * 0.10);
       // Bike forward is +Z at yaw=0; camera looks down -Z, so base camera yaw = this.yaw + Math.PI
       const camYaw = this.yaw + Math.PI;
-      const basePitch = this.airborne ? (this.vy * 0.032 + this.flipAngle) : (g.slopePitch * 0.65 - 0.05);
-      const camRoll = -this.lean * 0.42 - this.whip * 0.18;
+      const basePitch = this.airborne ? -this.air.pitch : (g.slopePitch * 0.65 - 0.05 + this.wheelie.angle * 0.8);
+      const camRoll = -this.lean * 0.42 - whip * 0.18 - this.crashSide * fallen * 0.7;
       this.yawQ.setFromAxisAngle(this.axisY, camYaw);
       this.pitchQ.setFromAxisAngle(this.axisX, basePitch);
       this.rollQ.setFromAxisAngle(this.axisZ, camRoll);
@@ -512,11 +513,11 @@ export class PitbikeRide {
       if (this.cockpitRig) {
         this.cockpitRig.root.visible = true;
         // Handlebars steer, compress on landing, and whip visibly in front of rider!
-        this.cockpitRig.bars.position.set(this.whip * 0.08, -0.40 - this.comp * 0.16, -0.68);
+        this.cockpitRig.bars.position.set(whip * 0.08, -0.40 - this.comp * 0.16, -0.68);
         this.cockpitRig.bars.rotation.set(
           this.comp * 0.25 + (gas ? 0.04 : 0),
-          this.steer * 0.24 - this.whip * 0.55,
-          -this.steer * 0.12 - this.whip * 0.24,
+          this.steer * 0.24 - whip * 0.55,
+          -this.steer * 0.12 - whip * 0.24,
         );
       }
     }
@@ -556,7 +557,7 @@ export class PitbikeRide {
       throttle: gas ? 1 : 0,
       speed: Math.abs(this.speed),
       airborne: this.airborne,
-      whip: this.whip,
+      whip,
     });
 
     // 9. Update HUD readouts
@@ -571,6 +572,9 @@ export class PitbikeRide {
     if (this.airEl) {
       if (this.airborne && this.airTime > 0.12) {
         this.airEl.textContent = "AIR " + this.airTime.toFixed(1) + "s";
+        this.airEl.classList.add("on");
+      } else if (this.wheelie.time > 0.15) {
+        this.airEl.textContent = "WHEELIE " + this.wheelie.time.toFixed(1) + "s";
         this.airEl.classList.add("on");
       } else {
         this.airEl.classList.remove("on");
@@ -644,7 +648,7 @@ export class PitbikeRide {
         '</div>' +
       '</div>' +
       '<div class="pb-popup" aria-live="polite"></div>' +
-      '<div class="pb-keys">WASD / Pfeile · Leertaste Whip/Sprung · F Backflip · C Kamera · Esc Absteigen</div>' +
+      '<div class="pb-keys">Leertaste Sprung · Q Wheelie · Luft: A/D Whip, S/W Flip · C Kamera</div>' +
       '<div class="pb-ctrl-left">' +
         '<div class="pb-joy-pad" data-pb-joy="1" role="slider" aria-label="Lenken &amp; Lehnen (Joystick)">' +
           '<span class="pb-joy-hint pb-joy-up">VOR</span>' +
@@ -656,8 +660,8 @@ export class PitbikeRide {
       '</div>' +
       '<div class="pb-ctrl-right">' +
         '<div class="pb-trick-row">' +
-          '<button type="button" class="pb-pad pb-trick" data-pb="whip" aria-label="Whip / Sprung">WHIP</button>' +
-          '<button type="button" class="pb-pad pb-trick pb-flip" data-pb="flip" aria-label="Backflip">FLIP</button>' +
+          '<button type="button" class="pb-pad pb-trick" data-pb="jump" aria-label="Sprung">SPRUNG</button>' +
+          '<button type="button" class="pb-pad pb-trick pb-flip" data-pb="flip" aria-label="Rückwärts drehen, halten">FLIP HALTEN</button>' +
         '</div>' +
         '<div class="pb-drive-row">' +
           '<button type="button" class="pb-pad pb-brake" data-pb="brake" aria-label="Bremse">BREMSE</button>' +
@@ -677,7 +681,7 @@ export class PitbikeRide {
     this.camBtn?.addEventListener("click", () => this.toggleCamera());
     el.querySelector(".pb-exit")?.addEventListener("click", () => this.stop());
 
-    const bindHold = (attr: "left" | "right" | "gas" | "brake" | "whip") => {
+    const bindHold = (attr: "left" | "right" | "gas" | "brake" | "jump" | "flip") => {
       const btn = el.querySelector('[data-pb="' + attr + '"]') as HTMLElement | null;
       if (!btn) return;
       const on = (e: PointerEvent) => {
@@ -685,7 +689,7 @@ export class PitbikeRide {
         btn.setPointerCapture(e.pointerId);
         this.touch[attr] = true;
         btn.classList.add("on");
-        if (attr === "whip" && !this.airborne) this.triggerPreloadHop();
+        if (attr === "jump" && !this.airborne) this.triggerPreloadHop();
       };
       const off = () => {
         this.touch[attr] = false;
@@ -743,16 +747,7 @@ export class PitbikeRide {
     }
     bindHold("gas");
     bindHold("brake");
-    bindHold("whip");
-
-    const flipBtn = el.querySelector('[data-pb="flip"]') as HTMLElement | null;
-    if (flipBtn) {
-      flipBtn.addEventListener("pointerdown", (e) => {
-        e.preventDefault();
-        flipBtn.classList.add("on");
-        this.touch.flip = true;
-        window.setTimeout(() => flipBtn.classList.remove("on"), 180);
-      });
-    }
+    bindHold("jump");
+    bindHold("flip");
   }
 }

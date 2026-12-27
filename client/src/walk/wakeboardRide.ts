@@ -3,6 +3,7 @@
  * 3D Wakeboarder (buildAvatarRig + sporty life vest), Spray Particles, 3P/1P Cameras,
  * Mobile-first Parkschild HUD (2D Virtual Thumbstick + Trick Buttons) & WebAudio.
  */
+import { RideCam } from "./rideCam.ts";
 import { buildBoardModel } from "../render/boardModel.ts";
 import { restBoard } from "./snowTerrain.ts";
 import * as THREE from "three";
@@ -198,7 +199,7 @@ export class WakeboardRide {
   private lipSide = 0;
   /** Jump pressed on flat water: knees load up, the pop comes at the lip. */
   private loadTimer = 0;
-  private queuedTrick: WakeboardTrickKind | null = null;
+  private airHintAt = -9;
   private wantSpin = false;
   private hintShown = 0;
   private riderRig: WakeboardRiderRig | null = null;
@@ -263,6 +264,8 @@ export class WakeboardRide {
   private camMode: "3p" | "1p" = "3p";
   private readonly camPos = new THREE.Vector3();
   private readonly camLook = new THREE.Vector3();
+  private readonly rideCam = new RideCam("cityline-wakecam");
+  private readonly camPivot = new THREE.Vector3();
   private readonly tmpA = new THREE.Vector3();
   private readonly tmpB = new THREE.Vector3();
   private readonly tmpMid = new THREE.Vector3();
@@ -364,7 +367,7 @@ export class WakeboardRide {
     this.mist = new PowderCloud(host.scene);
     this.lipSide = 0;
     this.loadTimer = 0;
-    this.queuedTrick = null;
+    this.airHintAt = -9;
     this.wantSpin = false;
     this.hintShown = 0;
 
@@ -618,6 +621,20 @@ export class WakeboardRide {
     }
   }
 
+  /** Further away (`factor` > 1) or closer. In first person it goes back to the chase view. */
+  zoomCamera(factor: number): void {
+    if (this.camMode === "1p") {
+      if (factor > 1) this.toggleCamera("3p");
+      return;
+    }
+    this.rideCam.zoomBy(factor);
+  }
+
+  resetCamera(): void {
+    this.rideCam.reset();
+    if (this.camMode === "1p") this.toggleCamera("3p");
+  }
+
   setScriptSteer(value: number | null): void {
     this.scriptSteer = value === null ? null : Math.max(-1, Math.min(1, value));
   }
@@ -657,10 +674,8 @@ export class WakeboardRide {
     if (this.crew.role !== "watch") playSfx("splash");
     if (this.riderVy > 9.5) this.showCallout("RIESEN-SPRUNG!");
     else if (popped && run > 7) this.showCallout("PERFEKTER ABSPRUNG!");
-    const queued = this.queuedTrick;
-    this.queuedTrick = null;
+    // Holding the spin button into the jump starts turning as soon as the board is off the water
     if (this.wantSpin) this.startSpin(null);
-    else if (queued) this.startTrick(queued);
   }
 
   /** Free spin: turns as long as it is held. */
@@ -675,10 +690,18 @@ export class WakeboardRide {
   }
 
   private startSpin(autoStop: number | null): void {
-    if (!this.airborne && !this.launch()) return;
+    if (!this.airborne) return this.trickNeedsAir();
     if (Math.abs(this.spin.angle) < 0.05) this.airCombo += 1;
     this.spin.press(Math.abs(this.stickX) > 0.15 ? this.stickX : this.scriptSteer ?? 0, autoStop);
     playSfx("whoosh");
+  }
+
+  /** Tricks belong in the air: on the water the buttons only explain what to do. */
+  private trickNeedsAir(): void {
+    if (this.crew.role === "rider" && this.elapsed - this.airHintAt > 2.5) {
+      this.airHintAt = this.elapsed;
+      this.showCallout("ERST SPRINGEN, DANN DREHEN");
+    }
   }
 
   triggerTrick(kind: WakeboardTrickKind): boolean {
@@ -687,9 +710,8 @@ export class WakeboardRide {
 
   private startTrick(kind: WakeboardTrickKind): boolean {
     if (!this.active || this.wipedOut) return false;
-    if (!this.airborne && !this.launch()) {
-      // Pressed on the way to the wave: do it right after the take-off
-      if (!this.wipedOut) this.queuedTrick = kind;
+    if (!this.airborne) {
+      this.trickNeedsAir();
       return false;
     }
     if (kind === "spin360") {
@@ -823,7 +845,6 @@ export class WakeboardRide {
     if (!this.airborne && !this.wipedOut) {
       this.riderY = surfaceY;
       this.loadTimer = Math.max(0, this.loadTimer - clampedDt);
-      if (this.loadTimer <= 0 && !this.spin.held) this.queuedTrick = null;
       const lateralSpeed = Math.abs(this.angVel) * this.ropeLength;
       const side = Math.sign(Math.abs(wake.lateralOffset) - wake.crestOffset);
       const overLip = this.lipSide !== 0 && side !== 0 && side !== this.lipSide;
@@ -1074,11 +1095,21 @@ export class WakeboardRide {
   private snapCamera(boat: { x: number; y: number; z: number; yaw: number }): void {
     const host = this.host;
     if (!host) return;
-    const desired = this.computeCameraTargets(boat);
+    const desired = this.wantedCamera(boat);
     this.camPos.copy(desired.pos);
     this.camLook.copy(desired.look);
     host.camera.position.copy(this.camPos);
     host.camera.lookAt(this.camLook);
+  }
+
+  /** Default view plus what the player set by wheel, pinch, drag or buttons. */
+  private wantedCamera(boat: { x: number; y: number; z: number; yaw: number }): { pos: THREE.Vector3; look: THREE.Vector3 } {
+    const view = this.computeCameraTargets(boat);
+    if (this.camMode === "1p") return view;
+    if (this.crew.role === "driver") this.camPivot.set(boat.x, WAKE_WATER_Y + 1.2, boat.z);
+    else this.camPivot.set(this.riderX, WAKE_WATER_Y + 1.2 + (this.riderY - WAKE_WATER_Y) * 0.45, this.riderZ);
+    this.rideCam.apply(view.pos, view.look, this.camPivot, WAKE_WATER_Y + 1.1);
+    return view;
   }
 
   private computeCameraTargets(boat: { x: number; y: number; z: number; yaw: number }): {
@@ -1097,7 +1128,7 @@ export class WakeboardRide {
       }
       // Behind the rider, so boat and rope stay in view
       return {
-        pos: new THREE.Vector3(boat.x - fx * 21, WAKE_WATER_Y + 7.6, boat.z - fz * 21),
+        pos: new THREE.Vector3(boat.x - fx * 26, WAKE_WATER_Y + 9.2, boat.z - fz * 26),
         look: new THREE.Vector3(boat.x + fx * 3, WAKE_WATER_Y + 1.2, boat.z + fz * 3),
       };
     }
@@ -1106,6 +1137,8 @@ export class WakeboardRide {
     const dist = Math.max(0.001, Math.hypot(toBoatX, toBoatZ));
     const dirX = toBoatX / dist;
     const dirZ = toBoatZ / dist;
+    // A phone held upright shows little to the sides: stand further back
+    const wide = 1 + Math.max(0, Math.min(0.55, (1.1 - (this.host?.camera.aspect ?? 1.6)) * 0.9));
 
     if (this.camMode === "1p") {
       const pos = new THREE.Vector3(
@@ -1122,9 +1155,9 @@ export class WakeboardRide {
     }
 
     const pos = new THREE.Vector3(
-      this.riderX - dirX * 6.4,
-      Math.max(WAKE_WATER_Y + 2.2, this.riderY * 0.55 + 2.95),
-      this.riderZ - dirZ * 6.4,
+      this.riderX - dirX * 11.2 * wide,
+      Math.max(WAKE_WATER_Y + 3.4, this.riderY * 0.55 + 4.6 * wide),
+      this.riderZ - dirZ * 11.2 * wide,
     );
     const look = new THREE.Vector3(
       this.riderX + dirX * 6.8,
@@ -1137,7 +1170,7 @@ export class WakeboardRide {
   private updateCamera(boat: { x: number; y: number; z: number; yaw: number }, dt: number): void {
     const host = this.host;
     if (!host) return;
-    const desired = this.computeCameraTargets(boat);
+    const desired = this.wantedCamera(boat);
     const posLerp = Math.min(1, dt * (this.camMode === "1p" ? 18 : 7.5));
     const lookLerp = Math.min(1, dt * (this.camMode === "1p" ? 18 : 9.5));
     this.camPos.lerp(desired.pos, posLerp);
@@ -1260,6 +1293,7 @@ export class WakeboardRide {
     if (this.airBadgeEl) {
       this.airBadgeEl.textContent = this.wipedOut ? "WIPEOUT" : this.airborne ? "AIRTIME!" : "WAKE";
       this.airBadgeEl.classList.toggle("air", this.airborne);
+      this.hud?.classList.toggle("wb-in-air", this.airborne);
     }
     if (this.calloutTimer > 0) {
       this.calloutTimer -= dt;
@@ -1285,6 +1319,11 @@ export class WakeboardRide {
       '    <span class="wb-stat wb-crew" data-role="crew"></span>',
       '  </div>',
       '  <div class="wb-actions">',
+      '    <span class="wb-zoom" role="group" aria-label="Kameraabstand">',
+      '      <button type="button" class="wb-btn" data-act="near" aria-label="Kamera näher">−</button>',
+      '      <button type="button" class="wb-btn" data-act="camreset" aria-label="Kamera zurücksetzen">Kamera</button>',
+      '      <button type="button" class="wb-btn" data-act="far" aria-label="Kamera weiter weg">+</button>',
+      '    </span>',
       '    <button type="button" class="wb-btn" data-act="role"></button>',
       '    <button type="button" class="wb-btn" data-act="cam">' + camLabel + '</button>',
       '    <button type="button" class="wb-btn wb-btn-exit" data-act="exit">Beenden</button>',
@@ -1301,8 +1340,8 @@ export class WakeboardRide {
       '      <div class="wb-stick-knob" data-role="knob"></div>',
       '    </div>',
       this.crew.role === "driver"
-        ? '    <span class="wb-hint">A/D Lenken · W/S Gas · T Tauschen · C Sicht</span>'
-        : '    <span class="wb-hint">A/D Carven · Leertaste Sprung · Q halten = Spin · E/F Tricks · T Tauschen</span>',
+        ? '    <span class="wb-hint">A/D Lenken · W/S Gas · T Tauschen · C Sicht · Mausrad/Ziehen Kamera</span>'
+        : '    <span class="wb-hint">A/D Carven · Leertaste Sprung · in der Luft: Q halten = Spin, E/F Tricks · Mausrad/Ziehen Kamera</span>',
       '  </div>',
       '  <div class="wb-trick-pad"' + (this.crew.role === "driver" ? " hidden" : "") + '>',
       '    <button type="button" class="wb-trick-btn wb-jump-btn" data-act="jump">Sprung</button>',
@@ -1330,6 +1369,10 @@ export class WakeboardRide {
     this.updateCrewHud();
     hud.querySelector('[data-act="exit"]')?.addEventListener("click", () => this.stop(true));
     hud.querySelector('[data-act="cam"]')?.addEventListener("click", () => this.toggleCamera());
+    hud.querySelector('[data-act="near"]')?.addEventListener("click", () => this.zoomCamera(1 / 1.22));
+    hud.querySelector('[data-act="far"]')?.addEventListener("click", () => this.zoomCamera(1.22));
+    hud.querySelector('[data-act="camreset"]')?.addEventListener("click", () => this.resetCamera());
+    this.rideCam.attach();
     hud.querySelector('[data-act="jump"]')?.addEventListener("pointerdown", (e) => {
       e.preventDefault();
       this.triggerJump();
@@ -1387,6 +1430,7 @@ export class WakeboardRide {
       this.stickBaseEl.removeEventListener("pointerup", this.onStickUp);
       this.stickBaseEl.removeEventListener("pointercancel", this.onStickUp);
     }
+    this.rideCam.detach();
     this.hud?.remove();
     this.hud = null;
     this.scoreEl = null;
@@ -1455,6 +1499,11 @@ export class WakeboardRide {
     if (e.code === "KeyC") {
       e.preventDefault();
       this.toggleCamera();
+      return;
+    }
+    if (e.code === "NumpadAdd" || e.code === "NumpadSubtract" || e.key === "+" || e.key === "-") {
+      e.preventDefault();
+      this.zoomCamera(e.key === "-" || e.code === "NumpadSubtract" ? 1 / 1.12 : 1.12);
       return;
     }
     if (e.code === "KeyT") {
