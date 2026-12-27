@@ -46,7 +46,11 @@ export class AvatarEditor {
   private readonly tabsEl: HTMLDivElement;
   private readonly bodyEl: HTMLDivElement;
   private readonly confirmBtn: HTMLButtonElement;
-  private readonly onResize = () => this.stage?.resize();
+  /** Again a moment later: phones report the size before they have finished turning. */
+  private readonly onResize = () => {
+    this.stage?.resize();
+    window.setTimeout(() => this.stage?.resize(), 350);
+  };
 
   constructor(parent: HTMLElement) {
     this.root = document.createElement("div");

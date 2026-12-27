@@ -164,7 +164,7 @@ for (const seed of [4242, 7, 99, 1234]) {
     const idle = ride(at, () => 0);
     soft(idle.seconds > 7 && idle.ahead > 0 && idle.ahead < 10, `${name}: hands off must stay close to the pocket, got ${idle.ahead.toFixed(1)} m after 6 s, ${idle.seconds.toFixed(1)} s`);
     soft(ride(at, () => 1).ahead > idle.ahead + 1.5, `${name}: pumping must get away from the lip`);
-    if (at.style.name !== "Röhrenriff") continue;
+    if (at.style.name !== "Tube-Riff") continue;
     soft(ride(at, () => -1).end === "wipeout", `${name}: stalling all the time must end in the whitewater`);
     const tubed = ride(at, (ahead) => (ahead > -1.6 ? -1 : ahead < -2.6 ? 1 : 0));
     soft(tubed.tube > 1.5 && tubed.end === "wave_end", `${name}: short stalls must give a real tube ride, got ${tubed.tube.toFixed(1)} s, ${tubed.end}`);
@@ -309,6 +309,50 @@ for (const at of findSurfSpots(city)) {
     const err = Math.atan2(Math.sin(s.yaw - line), Math.cos(s.yaw - line));
     return Math.abs(err) > 2 ? 0.16 : -Math.sign(err);
   }).end === "wipeout", `${at.style.name}: landing backwards is a fall`);
+}
+
+// 12) 0.217: controls. No input keeps the board on the wall, drop and climb in turns is faster than going straight
+function free(at: typeof spot, steer: (t: number) => number): { onFace: number; seconds: number; speed: number } {
+  const wave = new SurfWaveSim(at);
+  const pick = () => wave.waves.find((w) => w.active && w.ride > 0.08 && w.ride < 0.3);
+  for (let i = 0; i < 2000 && !pick(); i += 1) wave.step(0.05);
+  const w = pick()!;
+  const s = createSurfPhysicsState(at);
+  const along = w.peelAlong + 6 * at.peelDir;
+  const start = wave.localToWorld(along, wave.crestDepth(w, along) + 2);
+  s.x = start.x;
+  s.z = start.z;
+  s.yaw = Math.atan2(at.shoreDirX * 0.5 + at.alongDirX * at.peelDir * 0.8, at.shoreDirZ * 0.5 + at.alongDirZ * at.peelDir * 0.8);
+  let on = 0;
+  let speed = 0;
+  let n = 0;
+  for (let i = 0; i < 240; i += 1) {
+    wave.step(1 / 30);
+    const surfing = s.mode === "surfing";
+    let turn = 0;
+    if (surfing && s.rideTime > 0.6) {
+      // Aim up or down the wall like a player with the stick
+      const up = steer(s.rideTime);
+      if (up !== 0) {
+        const want = Math.atan2(at.alongDirX * at.peelDir - at.shoreDirX * up, at.alongDirZ * at.peelDir - at.shoreDirZ * up);
+        turn = Math.max(-1, Math.min(1, -Math.atan2(Math.sin(want - s.yaw), Math.cos(want - s.yaw)) * 2.4));
+      }
+    }
+    const water = stepSurfPhysics(s, wave, { steer: turn, throttle: surfing ? 0 : 1, actionHeld: false, actionPressed: !surfing && i % 10 === 0 }, 1 / 30);
+    if (surfing) {
+      n += 1;
+      if (water.onFace) on += 1;
+      speed += s.trim;
+    }
+    if (s.event === "wave_end" || s.event === "wipeout") break;
+  }
+  return { onFace: on / Math.max(1, n), seconds: n / 30, speed: speed / Math.max(1, n) };
+}
+for (const at of findSurfSpots(city)) {
+  const still = free(at, () => 0);
+  soft(still.onFace > 0.95 && still.seconds > 6, `${at.style.name}: without any input the board must stay on the wall, got ${(still.onFace * 100).toFixed(0)} % in ${still.seconds.toFixed(1)} s`);
+  const pump = free(at, (t) => (t % 1.5 < 0.75 ? -0.45 : 0.4));
+  soft(pump.speed > still.speed * 1.08, `${at.style.name}: pumping up and down must be faster, ${pump.speed.toFixed(1)} vs ${still.speed.toFixed(1)}`);
 }
 
 assert.deepEqual(fails, []);

@@ -1,3 +1,4 @@
+import { CanvasSize } from "../render/canvasSize.ts";
 import type * as THREE from "three";
 import { mountBuildConfirmBar, type BuildConfirmBar } from "./buildConfirmBar.ts";
 /**
@@ -1120,6 +1121,8 @@ export class ParkView {
     const low = gfxProfile(loadGfxPreset(), window.devicePixelRatio || 1).level === "low";
     try {
       this.scene = new ParkScene(canvas, low);
+      this.canvasSize?.stop();
+      this.canvasSize = new CanvasSize(canvas);
       this.scene.coasters.onSplash = () => this.hooks.sound("splash");
     } catch (error) {
       // No WebGL context: stay in the city instead of an empty park without a way back.
@@ -1269,9 +1272,16 @@ export class ParkView {
     }
   }
 
+  private canvasSize: CanvasSize | null = null;
+
+  private canvasEl(): HTMLCanvasElement | null {
+    return this.overlay.querySelector<HTMLCanvasElement>("#park-canvas");
+  }
+
   resize(): void {
     if (!this.scene) return;
-    this.scene.resize(window.innerWidth, window.innerHeight);
+    const canvas = this.canvasEl();
+    this.scene.resize(canvas?.clientWidth || window.innerWidth, canvas?.clientHeight || window.innerHeight);
     this.updateInset();
   }
 
@@ -1392,6 +1402,7 @@ export class ParkView {
     if (this.pitbikeRide.active) {
       this.pitbikeRide.update(dt);
     }
+    if (this.canvasSize?.take()) this.resize();
     const events = scene.frame(dt, this.want(zoo?.visitors ?? 0), simDt);
     for (const event of events) this.onCrowd(event);
     // 0.137: coaster sounds (chain lift, rolling, wind, brakes, very quiet cheer); silent while paused.

@@ -54,7 +54,7 @@ export const SURF_STYLES: readonly SurfSpotStyle[] = [
     ],
   },
   {
-    name: "Röhrenriff",
+    name: "Tube-Riff",
     sections: [
       { kind: "takeoff", until: 0.14, hollow: 0.9, height: 1.12, pace: 0.85 },
       { kind: "barrel", until: 0.52, hollow: 1, height: 1.2, pace: 1.12 },

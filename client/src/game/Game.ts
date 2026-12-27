@@ -43,6 +43,7 @@ import { PitbikeRide } from "../walk/pitbikeRide.ts";
 import { ExcavatorRide } from "../walk/excavatorRide.ts";
 import { emptyWakeSeats, takeWakeSeat, wakeRoleOf, type WakeBoatPose, type WakePosePayload, type WakeRole, type WakeSeats } from "../../../shared/src/wakeCoop.ts";
 import { WakeboardRide, type WakeCrew, type WakeboardTrickKind } from "../walk/wakeboardRide.ts";
+import { CanvasSize } from "../render/canvasSize.ts";
 import { SurfRide, surfStars } from "../walk/surfRide.ts";
 import { SnowboardRide, type SnowboardTrickKind } from "../walk/snowboardRide.ts";
 import {
@@ -708,6 +709,7 @@ export class Game {
   private wakeSeats: WakeSeats = emptyWakeSeats();
   private wakeBoat: WakeBoatPose | null = null;
   private wakeHarbor = -1;
+  private canvasSize: CanvasSize | null = null;
   private readonly surfRide = new SurfRide();
   private readonly snowboardRide = new SnowboardRide();
   private tfBrushSize: "small" | "medium" | "large" = "medium";
@@ -1292,6 +1294,7 @@ export class Game {
     this.bindInput();
     this.resize();
     window.addEventListener("resize", () => this.resize());
+    this.canvasSize = new CanvasSize(this.canvas);
     this.hud.setContinueVisible(this.currentProfileCities().length > 0);
     this.hud.setLevelUnlock(loadUnlockedLevel(this.profileId));
     this.setBriefOpen(false);
@@ -2207,6 +2210,7 @@ export class Game {
   private serverSeq = -1;
 
   private frame(time: number): void {
+    if (this.canvasSize?.take()) this.resize();
     const dt = Math.min(0.05, (time - this.lastFrame) / 1000);
     this.lastFrame = time;
     // 0.137: everything that lives (cars, people, boats, rides, animals) runs on game time; the camera on real time.
