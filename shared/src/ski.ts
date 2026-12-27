@@ -2,7 +2,7 @@ import { CELL_SIZE, COST, cellCoords, cellToWorld, inBounds } from "./grid.ts";
 import { climateAt, type WeatherKind } from "./climate.ts";
 import { cityBuildingRot, cityRotYaw } from "./city.ts";
 import { sampleLiveTerrainHeight } from "./terraforming.ts";
-import { snowLineOf } from "./terrain.ts";
+import { cellFlattened, snowLineOf } from "./terrain.ts";
 import { ServiceKind, type CityState, type ServiceId } from "./types.ts";
 
 /** Default snow depth (0–100 cm / %) for fresh or legacy cities. */
@@ -190,6 +190,12 @@ export function localSnowDepthAt(city: CityState, worldX: number, worldZ: number
 export function snowVisualLiftAt(city: CityState, worldX: number, worldZ: number, sprays?: readonly SnowCannonSpray[]): number {
   const cannonM = snowCannonBoostMetersAt(city, worldX, worldZ, sprays);
   if (cannonM <= 0.02) return 0;
+  // Roads and building plots are cleared: snow piled up there would swallow the asphalt
+  const cx = worldX / CELL_SIZE + city.width / 2;
+  const cy = worldZ / CELL_SIZE + city.height / 2;
+  for (let y = Math.ceil(cy - 1.01); y <= cy + 0.01; y += 1)
+    for (let x = Math.ceil(cx - 1.01); x <= cx + 0.01; x += 1)
+      if (inBounds(city, x, y) && cellFlattened(city, y * city.width + x)) return 0;
   return Math.min(0.34, cannonM * 0.24);
 }
 

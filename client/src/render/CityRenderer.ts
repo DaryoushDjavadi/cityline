@@ -3,7 +3,7 @@ import { GreeneryMemory } from "./greeneryMemory.ts";
 import { BOAT_SEA_Y, boatAt, laneClear, planHarbor, routeOnWater, type BoatPose, type BoatRoute, type HarborBoat } from "./harborTraffic.ts";
 import { AdaptiveResolution } from "./adaptiveResolution.ts";
 import { RangeArea } from "./rangeArea.ts";
-import { TerrainBrushPreview, TerrainChunkManager } from "./terrainChunks.ts";
+import { TerrainBrushPreview, TerrainChunkManager, type CachedBaseGrid } from "./terrainChunks.ts";
 import { SkiResortLayer } from "./skiResortLayer.ts";
 import { SurfWavesLayer } from "./surfWaves.ts";
 import type { TerrainBrushMode } from "../../../shared/src/index.ts";
@@ -60,7 +60,6 @@ import {
   vegetationRoll,
   natureCluster,
   terrainNoise,
-  computeVertexHeights,
   vertexHeight,
   cityGroundY,
   scatterHash as scatter,
@@ -7584,7 +7583,6 @@ uniform float uRoadDeckSplit;`)
     else this.brushPreview.update(city, wx, wz, radiusTiles, mode);
   }
 
-  private plotCoast: Int32Array | null = null;
   private readonly greenery = new GreeneryMemory();
 
   private rebuildGround(city: CityState): void {
@@ -7605,9 +7603,7 @@ uniform float uRoadDeckSplit;`)
     // A road or house only levels its own surroundings: keep every other part of the island
     if (sameIsland) this.terrainChunks.rebuildChanged(city);
     else this.terrainChunks.rebuildAll(city);
-    if (!sameIsland) this.plotCoast = null;
-    this.plotCoast ??= coastCorners(city);
-    const lines = plotLines(city, this.plotCoast, sameIsland ? this.plot.geometry : null);
+    const lines = plotLines(city, this.terrainChunks.grid!, sameIsland ? this.plot.geometry : null);
     if (lines !== this.plot.geometry) {
       this.plot.geometry.dispose();
       this.plot.geometry = lines;
@@ -8407,122 +8403,10 @@ function smileyTexture(): THREE.CanvasTexture {
   return texture;
 }
 
-/** 0.139 coast rounding: convex corner bevel and concave fill, as a fraction of a cell per axis. */
-const COAST_BEVEL = 0.3;
-const COAST_FILL = 0.16;
-
-/** Fine grid lines between land cells, draped over the ground. The ground itself comes from TerrainChunkLayer. */
-function coastCorners(city: CityState): Int32Array {
-  const cols = city.width + 1;
-  const out: number[] = [];
-  const land = (x: number, y: number) => (inBounds(city, x, y) && !isWater(city, y * city.width + x) ? 1 : 0);
-  for (let y = 0; y <= city.height; y += 1) {
-    for (let x = 0; x < cols; x += 1) {
-      const n = land(x - 1, y - 1) + land(x, y - 1) + land(x - 1, y) + land(x, y);
-      if (n > 0 && n < 4) out.push(y * cols + x);
-    }
-  }
-  return Int32Array.from(out);
-}
-
-/** Thin lines between the plots. `coast`: grid corners between land and water, only those move. `reuse`: lines of the same island. */
-function plotLines(city: CityState, coast: Int32Array, reuse: THREE.BufferGeometry | null): THREE.BufferGeometry {
-  const cols = city.width + 1;
-  const rows = city.height + 1;
-  const pointX = new Float32Array(cols * rows);
-  const pointZ = new Float32Array(cols * rows);
-  const half = (city.width * CELL_SIZE) / 2;
+/** Thin lines between the plots, draped over the ground as `grid` draws it. `reuse`: lines of the same island. */
+function plotLines(city: CityState, grid: CachedBaseGrid, reuse: THREE.BufferGeometry | null): THREE.BufferGeometry {
+  const { cols, pointX, pointZ, vHeight } = grid;
   const landHere = (x: number, y: number) => inBounds(city, x, y) && !isWater(city, y * city.width + x);
-  for (let y = 0; y < rows; y += 1) {
-    for (let x = 0; x < cols; x += 1) {
-      const baseX = -half + x * CELL_SIZE;
-      const baseZ = -half + y * CELL_SIZE;
-      pointX[y * cols + x] = baseX;
-      pointZ[y * cols + x] = baseZ;
-    }
-  }
-  // 0.139: round the coast. A grid corner touched by exactly one land cell (convex) moves toward that
-  // cell's centre, one with three land cells (concave) moves toward the water cell: the square plates
-  // become bevelled/rounded octagons. Only the ground mesh moves — the gameplay grid, pads and
-  // vertexHeight stay exactly as they are; pad (road/building) corners are never moved.
-  for (const corner of coast) {
-    {
-      const x = corner % cols;
-      const y = (corner - x) / cols;
-      let land = 0;
-      let lx = 0;
-      let lz = 0;
-      let wx = 0;
-      let wz = 0;
-      let pad = false;
-      for (const [dx, dy] of [[-1, -1], [0, -1], [-1, 0], [0, 0]] as const) {
-        const cx = x + dx;
-        const cy = y + dy;
-        if (landHere(cx, cy)) {
-          land += 1;
-          lx += dx + 0.5;
-          lz += dy + 0.5;
-          if (cellFlattened(city, cy * city.width + cx)) pad = true;
-        } else {
-          wx += dx + 0.5;
-          wz += dy + 0.5;
-        }
-      }
-      if (pad || (land !== 1 && land !== 3)) continue;
-      // (lx, lz) / (wx, wz) point half a cell diagonally to the lone land / water cell.
-      const k = (land === 1 ? COAST_BEVEL : COAST_FILL) * 2 * CELL_SIZE;
-      pointX[y * cols + x] += (land === 1 ? lx : wx) * k;
-      pointZ[y * cols + x] += (land === 1 ? lz : wz) * k;
-    }
-  }
-  // 0.169: 2-pass Laplacian shoreline smoothing on all non-pad water-adjacent vertices (both inland lakes & ocean)
-  // so jagged stair-step inland water edges flow into organic curves matching coastal beaches.
-  const isShoreVertex = new Uint8Array(cols * rows);
-  for (const corner of coast) {
-    {
-      const x = corner % cols;
-      const y = (corner - x) / cols;
-      if (x < 1 || y < 1 || x >= cols - 1 || y >= rows - 1) continue;
-      let lCount = 0;
-      let pad = false;
-      for (const [dx, dy] of [[-1, -1], [0, -1], [-1, 0], [0, 0]] as const) {
-        if (landHere(x + dx, y + dy)) {
-          lCount += 1;
-          if (cellFlattened(city, (y + dy) * city.width + (x + dx))) pad = true;
-        }
-      }
-      if (!pad && lCount > 0 && lCount < 4) isShoreVertex[y * cols + x] = 1;
-    }
-  }
-  const tmpX = new Float32Array(cols * rows);
-  const tmpZ = new Float32Array(cols * rows);
-  for (let pass = 0; pass < 2; pass += 1) {
-    tmpX.set(pointX);
-    tmpZ.set(pointZ);
-    for (const idx of coast) {
-      {
-        if (!isShoreVertex[idx]) continue;
-        const x = idx % cols;
-        const y = (idx - x) / cols;
-        let sx = 0;
-        let sz = 0;
-        let cnt = 0;
-        for (const [nx, ny] of [[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]] as const) {
-          const ni = ny * cols + nx;
-          if (isShoreVertex[ni]) {
-            sx += tmpX[ni]!;
-            sz += tmpZ[ni]!;
-            cnt += 1;
-          }
-        }
-        if (cnt >= 2) {
-          pointX[idx] = tmpX[idx]! * 0.68 + (sx / cnt) * 0.32;
-          pointZ[idx] = tmpZ[idx]! * 0.68 + (sz / cnt) * 0.32;
-        }
-      }
-    }
-  }
-  const vHeight = computeVertexHeights(city);
   const plot: number[] = [];
   for (let y = 0; y < city.height; y += 1) {
     for (let x = 0; x < city.width; x += 1) {
@@ -8531,8 +8415,7 @@ function plotLines(city: CityState, coast: Int32Array, reuse: THREE.BufferGeomet
       const c2 = (y + 1) * cols + x + 1;
       const c3 = (y + 1) * cols + x;
       if (landHere(x + 1, y) && landHere(x, y - 1) && landHere(x + 1, y - 1)) {
-        const edge = pointX[c1]!;
-        plot.push(edge, vHeight[c1]! + 0.04, pointZ[c1]!, edge, vHeight[c2]! + 0.04, pointZ[c2]!);
+        plot.push(pointX[c1]!, vHeight[c1]! + 0.04, pointZ[c1]!, pointX[c2]!, vHeight[c2]! + 0.04, pointZ[c2]!);
       }
       if (landHere(x, y + 1) && landHere(x - 1, y) && landHere(x - 1, y + 1)) {
         plot.push(pointX[c3]!, vHeight[c3]! + 0.04, pointZ[c3]!, pointX[c2]!, vHeight[c2]! + 0.04, pointZ[c2]!);

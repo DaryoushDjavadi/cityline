@@ -5,7 +5,6 @@ import {
   TERRAIN_SUB_DIV,
   TERRAIN_WATER_LEVEL,
   cellFlattened,
-  cellToWorld,
   chunkGridSize,
   computeVertexHeights,
   computeVertexSands,
@@ -59,13 +58,17 @@ function terrainNoise(vx: number, vy: number, seed: number, scale: number): numb
   return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
 }
 
-interface CachedBaseGrid {
+export interface CachedBaseGrid {
   width: number;
   height: number;
   cols: number;
   rows: number;
   pointX: Float32Array;
   pointZ: Float32Array;
+  /** Unit vector from the land to the water at every coast corner (0 where the coast has no clear side). */
+  outX: Float32Array;
+  outZ: Float32Array;
+  coast: CoastCorner[];
   vHeight: Float32Array;
   vSand: Float32Array;
   ocean: Uint8Array;
@@ -76,10 +79,6 @@ interface CachedBaseGrid {
 const SCRATCH_SNOW_TMP = new THREE.Color();
 const SCRATCH_GRASS_TMP = new THREE.Color();
 const SCRATCH_MAT_TMP = new THREE.Color();
-const SCRATCH_C00 = new THREE.Color();
-const SCRATCH_C10 = new THREE.Color();
-const SCRATCH_C11 = new THREE.Color();
-const SCRATCH_C01 = new THREE.Color();
 
 const MAT_COLORS = {
   grass: new THREE.Color(0x6da853),
@@ -115,6 +114,12 @@ export class TerrainChunkManager {
     side: THREE.DoubleSide,
   });
   private baseCache: CachedBaseGrid | null = null;
+
+  /** Ground points as drawn (rounded coast, corner heights). */
+  get grid(): CachedBaseGrid | null {
+    return this.baseCache;
+  }
+
   private lastDeltaRev = -1;
   private lastSnowSignature = "";
   private lastCannons = "";
@@ -297,7 +302,6 @@ export class TerrainChunkManager {
   }
 
   /** Same island, different roads/buildings: rebuild only the chunks whose ground points really moved. */
-  /** Same coast, same landscape: something was built or torn down. */
   rebuildChanged(city: CityState): void {
     const before = this.baseCache;
     if (!before || before.width !== city.width || before.height !== city.height || this.chunks.size === 0) {
@@ -314,7 +318,9 @@ export class TerrainChunkManager {
         if (
           before.vHeight[i] === next.vHeight[i] &&
           before.pointX[i] === next.pointX[i] &&
-          before.pointZ[i] === next.pointZ[i]
+          before.pointZ[i] === next.pointZ[i] &&
+          before.outX[i] === next.outX[i] &&
+          before.outZ[i] === next.outZ[i]
         ) continue;
         // Two tiles of margin: normals and slope colours look at the neighbouring corners
         const cx0 = Math.max(0, Math.floor((vx - 3) / TERRAIN_CHUNK_TILES));
@@ -457,17 +463,51 @@ export class TerrainChunkManager {
   }
 }
 
-/** `known`: grid of the same island before something was built — its sand and sea are still right. */
+/** A grid corner between land and water and the neighbouring corners along the waterline. */
+interface CoastCorner {
+  i: number;
+  links: number[];
+  /** Direction to the water: sum over the touching waterline edges. */
+  ox: number;
+  oz: number;
+}
+
+/** How far the drawn waterline may leave the square grid, in world units. Walking and building keep using the grid. */
+const COAST_DRIFT = CELL_SIZE * 0.32;
+
+function coastCorners(city: CityState): CoastCorner[] {
+  const cols = city.width + 1;
+  const land = (x: number, y: number): boolean => inBounds(city, x, y) && !isWater(city, y * city.width + x);
+  const corners: CoastCorner[] = [];
+  for (let y = 0; y <= city.height; y += 1) {
+    for (let x = 0; x <= city.width; x += 1) {
+      const nw = land(x - 1, y - 1);
+      const ne = land(x, y - 1);
+      const sw = land(x - 1, y);
+      const se = land(x, y);
+      if (nw === ne && ne === sw && sw === se) continue;
+      const i = y * cols + x;
+      const corner: CoastCorner = { i, links: [], ox: 0, oz: 0 };
+      if (nw !== ne) { corner.links.push(i - cols); corner.ox += nw ? 1 : -1; }
+      if (sw !== se) { corner.links.push(i + cols); corner.ox += sw ? 1 : -1; }
+      if (nw !== sw) { corner.links.push(i - 1); corner.oz += nw ? 1 : -1; }
+      if (ne !== se) { corner.links.push(i + 1); corner.oz += ne ? 1 : -1; }
+      corners.push(corner);
+    }
+  }
+  return corners;
+}
+
+/** `known`: grid of the same island before something was built — its coast, sand and sea are still right. */
 function buildBaseGrid(city: CityState, known?: CachedBaseGrid): CachedBaseGrid {
   const cols = city.width + 1;
   const rows = city.height + 1;
   const half = (city.width * CELL_SIZE) / 2;
+  const seed = city.gen?.seed ?? 1;
   const pointX = new Float32Array(cols * rows);
   const pointZ = new Float32Array(cols * rows);
   const biome = city.gen?.biome ?? "temperate";
   const ocean = known?.ocean ?? oceanMask(city);
-  const landHere = (x: number, y: number) => inBounds(city, x, y) && !isWater(city, y * city.width + x);
-
   for (let y = 0; y < rows; y += 1) {
     for (let x = 0; x < cols; x += 1) {
       pointX[y * cols + x] = -half + x * CELL_SIZE;
@@ -475,40 +515,57 @@ function buildBaseGrid(city: CityState, known?: CachedBaseGrid): CachedBaseGrid 
     }
   }
 
-  // Coastline rounding (preserves Cityline's organic island coastline)
-  for (let y = 0; y < rows; y += 1) {
-    for (let x = 0; x < cols; x += 1) {
-      // Corners inside the island or out at sea stay where they are
-      const dry = (landHere(x - 1, y - 1) ? 1 : 0) + (landHere(x, y - 1) ? 1 : 0) + (landHere(x - 1, y) ? 1 : 0) + (landHere(x, y) ? 1 : 0);
-      if (dry !== 1 && dry !== 3) continue;
-      let land = 0;
-      let lx = 0;
-      let lz = 0;
-      let wx = 0;
-      let wz = 0;
-      let pad = false;
-      for (const [dx, dy] of [[-1, -1], [0, -1], [-1, 0], [0, 0]] as const) {
-        const cx = x + dx;
-        const cy = y + dy;
-        if (landHere(cx, cy)) {
-          land += 1;
-          lx += dx + 0.5;
-          lz += dy + 0.5;
-          if (cellFlattened(city, cy * city.width + cx)) pad = true;
-        } else {
-          wx += dx + 0.5;
-          wz += dy + 0.5;
-        }
-      }
-      if (pad) continue;
-      if (land === 1) {
-        pointX[y * cols + x] += lx * CELL_SIZE * 0.24;
-        pointZ[y * cols + x] += lz * CELL_SIZE * 0.24;
-      } else if (land === 3) {
-        pointX[y * cols + x] += wx * CELL_SIZE * 0.16;
-        pointZ[y * cols + x] += wz * CELL_SIZE * 0.16;
-      }
-    }
+  // The square steps of the waterline become one soft curve: every corner moves toward its neighbours along the
+  // shore, with a little noise so that straight runs are not ruler-straight. Roads and houses stay where they are.
+  const coast = known?.coast ?? coastCorners(city);
+  const flat = (x: number, y: number): boolean => inBounds(city, x, y) && cellFlattened(city, y * city.width + x);
+  const loose = coast.filter(({ i, links }) => {
+    const x = i % cols;
+    const y = (i - x) / cols;
+    return links.length === 2 && !flat(x - 1, y - 1) && !flat(x, y - 1) && !flat(x - 1, y) && !flat(x, y);
+  });
+  for (const { i, ox, oz } of loose) {
+    const x = i % cols;
+    const y = (i - x) / cols;
+    const push = (terrainNoise(x, y, seed + 911, 0.31) - 0.5) * CELL_SIZE * 0.5;
+    const len = Math.hypot(ox, oz) || 1;
+    pointX[i] += (ox / len) * push;
+    pointZ[i] += (oz / len) * push;
+  }
+  const midX = new Float32Array(loose.length);
+  const midZ = new Float32Array(loose.length);
+  for (let pass = 0; pass < 4; pass += 1) {
+    loose.forEach(({ links }, k) => {
+      midX[k] = (pointX[links[0]!]! + pointX[links[1]!]!) / 2;
+      midZ[k] = (pointZ[links[0]!]! + pointZ[links[1]!]!) / 2;
+    });
+    loose.forEach(({ i }, k) => {
+      pointX[i] = pointX[i]! * 0.45 + midX[k]! * 0.55;
+      pointZ[i] = pointZ[i]! * 0.45 + midZ[k]! * 0.55;
+    });
+  }
+  for (const { i } of loose) {
+    const x = i % cols;
+    const homeX = -half + x * CELL_SIZE;
+    const homeZ = -half + ((i - x) / cols) * CELL_SIZE;
+    const far = Math.hypot(pointX[i]! - homeX, pointZ[i]! - homeZ);
+    if (far <= COAST_DRIFT) continue;
+    pointX[i] = homeX + ((pointX[i]! - homeX) * COAST_DRIFT) / far;
+    pointZ[i] = homeZ + ((pointZ[i]! - homeZ) * COAST_DRIFT) / far;
+  }
+  const outX = new Float32Array(cols * rows);
+  const outZ = new Float32Array(cols * rows);
+  for (const { i, links, ox, oz } of coast) {
+    if (links.length !== 2) continue;
+    // Square to the line between both neighbours, on the side of the water
+    let nx = pointZ[links[0]!]! - pointZ[links[1]!]!;
+    let nz = pointX[links[1]!]! - pointX[links[0]!]!;
+    const len = Math.hypot(nx, nz) || 1;
+    const side = nx * ox + nz * oz < 0 ? -1 : 1;
+    nx *= side / len;
+    nz *= side / len;
+    outX[i] = nx;
+    outZ[i] = nz;
   }
 
   const vHeight = computeVertexHeights(city);
@@ -520,11 +577,14 @@ function buildBaseGrid(city: CityState, known?: CachedBaseGrid): CachedBaseGrid 
     rows,
     pointX,
     pointZ,
+    outX,
+    outZ,
+    coast,
     vHeight,
     vSand,
     ocean,
     biome,
-    seed: city.gen?.seed ?? 1,
+    seed,
   };
 }
 
@@ -539,7 +599,7 @@ function buildChunkGeometry(
 ): { ground: THREE.BufferGeometry; waterPit: THREE.BufferGeometry | null } {
   // Once per chunk, not once per vertex: this scans the whole map
   const sprays = activeSnowCannonSprays(city);
-  const { cols, pointX, pointZ, vHeight, vSand, ocean, biome, seed } = base;
+  const { cols, pointX, pointZ, outX, outZ, vHeight, vSand, ocean, biome, seed } = base;
   const palette = groundPalette(biome);
   const subDiv = TERRAIN_SUB_DIV;
   const maxSx = city.width * subDiv;
@@ -594,9 +654,6 @@ function buildChunkGeometry(
     return [nx / len, 1 / len, nz / len];
   };
 
-  const earth = new THREE.Color(
-    biome === "arid" ? 0xc69868 : biome === "alpine" ? 0x868c8e : biome === "tropical" ? 0x9aa86e : biome === "archipelago" ? 0xb8a87e : 0x9fa874,
-  );
   const earthDeep = new THREE.Color(
     biome === "arid" ? 0x8a4d2a : biome === "alpine" ? 0x525860 : biome === "tropical" ? 0x8a5226 : biome === "archipelago" ? 0x945c2c : 0x9a5a28,
   );
@@ -724,7 +781,9 @@ function buildChunkGeometry(
     const cannonSnow = !naturalSnow && localSnow >= 12 + edgeNoise * 4;
     if (naturalSnow || cannonSnow) {
       // Steep alpine cliffs shed snow so dark rock peeks through naturally
-      const cliffShed = slope > shedFrom ? Math.max(0, 1 - (slope - shedFrom + microN * 0.12) * 2.4) : 1;
+      // (a clear edge between snow and stone, with snow left lying on the ledges in between)
+      const ledge = Math.sin(h * 0.85 + macroN * 3.4) * 0.1;
+      const cliffShed = 1 - smooth01((slope - shedFrom - 0.14 + microN * 0.14 + ledge) / 0.12);
       if (cliffShed > 0.15) {
         const crispEdge = naturalSnow
           ? Math.min(1, 0.78 + ((hdSnow - snowLine) / 0.55) * 0.22)
@@ -759,10 +818,61 @@ function buildChunkGeometry(
   const colors: number[] = [];
   const pitPositions: number[] = [];
 
-  const c00 = SCRATCH_C00;
-  const c10 = SCRATCH_C10;
-  const c11 = SCRATCH_C11;
-  const c01 = SCRATCH_C01;
+  // Every ground point once: up to four squares share it
+  const vw = (tx1 - tx0) * subDiv + 1;
+  const total = vw * ((ty1 - ty0) * subDiv + 1);
+  const ready = new Uint8Array(total);
+  const at = new Float64Array(total * 11);
+  const pointColor = new THREE.Color();
+  /** Offset of a ground point in `at`: position 3, normal 3, colour 3, bare rock, snow. */
+  const point = (gsx: number, gsy: number): number => {
+    const k = (gsy - ty0 * subDiv) * vw + gsx - tx0 * subDiv;
+    const o = k * 11;
+    if (ready[k]) return o;
+    ready[k] = 1;
+    const normal = subNormal(gsx, gsy);
+    colorAt(gsx, gsy, pointColor);
+    let px = gsx / subDiv;
+    let py = gsy / subDiv;
+    let h = liveHAt(gsx, gsy);
+    // Rock breaks irregularly: its points leave the square grid (and take the height of the slope there)
+    const loose = h > 1.6 && gsx > 0 && gsy > 0 && gsx < maxSx && gsy < maxSy ? smooth01((bare - 0.25) / 0.5) * smooth01((0.95 - normal[1]) / 0.1) : 0;
+    if (loose > 0.02 && !padAt(gsx, gsy)) {
+      const before = baseHAt(gsx, gsy);
+      px += (terrainNoise(gsx, gsy, seed + 1201, 1) - 0.5) * 0.62 * loose / subDiv;
+      py += (terrainNoise(gsx, gsy, seed + 1409, 1) - 0.5) * 0.62 * loose / subDiv;
+      h += baseHAt(px * subDiv, py * subDiv) - before;
+    }
+    const tx = Math.min(city.width - 1, Math.floor(px));
+    const ty = Math.min(city.height - 1, Math.floor(py));
+    const [wx, wz] = posAt(tx, ty, px - tx, py - ty);
+    at[o] = wx;
+    at[o + 1] = h;
+    at[o + 2] = wz;
+    at[o + 3] = normal[0];
+    at[o + 4] = normal[1];
+    at[o + 5] = normal[2];
+    at[o + 6] = pointColor.r;
+    at[o + 7] = pointColor.g;
+    at[o + 8] = pointColor.b;
+    at[o + 9] = bare;
+    at[o + 10] = white;
+    return o;
+  };
+  /** A road or house plot touches this point: it has to stay in place. */
+  const padAt = (gsx: number, gsy: number): boolean => {
+    for (let y = Math.ceil(gsy / subDiv) - 1; y <= gsy / subDiv; y += 1)
+      for (let x = Math.ceil(gsx / subDiv) - 1; x <= gsx / subDiv; x += 1)
+        if (inBounds(city, x, y) && cellFlattened(city, y * city.width + x)) return true;
+    return false;
+  };
+  const groundTri = (a: number, b: number, c: number) => {
+    for (const o of [a, b, c]) {
+      positions.push(at[o]!, at[o + 1]!, at[o + 2]!);
+      normals.push(at[o + 3]!, at[o + 4]!, at[o + 5]!);
+      colors.push(at[o + 6]!, at[o + 7]!, at[o + 8]!);
+    }
+  };
 
   const pushTri = (
     ax: number, ay: number, az: number, ac: THREE.Color, an: [number, number, number],
@@ -774,54 +884,75 @@ function buildChunkGeometry(
     colors.push(ac.r, ac.g, ac.b, bc.r, bc.g, bc.b, cc.r, cc.g, cc.b);
   };
 
-  let grain = 0.5;
-  const facet = (
-    sharp: number,
-    ax: number, ay: number, az: number, ac: THREE.Color, an: [number, number, number],
-    bx: number, by: number, bz: number, bc: THREE.Color, bn: [number, number, number],
-    cx: number, cy: number, cz: number, cc: THREE.Color, cn: [number, number, number],
-  ) => {
-    let fx = (by - ay) * (cz - az) - (bz - az) * (cy - ay);
-    let fy = (bz - az) * (cx - ax) - (bx - ax) * (cz - az);
-    let fz = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+  /** Rock: the triangle becomes one flat face (`sharp` 0–1) with its own slightly different tone. */
+  const facet = (sharp: number, grain: number, a: number, b: number, c: number) => {
+    const abx = at[b]! - at[a]!;
+    const aby = at[b + 1]! - at[a + 1]!;
+    const abz = at[b + 2]! - at[a + 2]!;
+    const acx = at[c]! - at[a]!;
+    const acy = at[c + 1]! - at[a + 1]!;
+    const acz = at[c + 2]! - at[a + 2]!;
+    let fx = aby * acz - abz * acy;
+    let fy = abz * acx - abx * acz;
+    let fz = abx * acy - aby * acx;
     const len = Math.hypot(fx, fy, fz) || 1;
     fx /= len;
     fy /= len;
     fz /= len;
     const soft = 1 - sharp;
-    const mr = (ac.r + bc.r + cc.r) / 3;
-    const mg = (ac.g + bc.g + cc.g) / 3;
-    const mb = (ac.b + bc.b + cc.b) / 3;
-    const tone = 1 + (terrainNoise(ax + cx, az + bz, seed + 57, 0.37) - 0.5) * grain * sharp;
-    positions.push(ax, ay, az, bx, by, bz, cx, cy, cz);
-    for (const n of [an, bn, cn]) normals.push(n[0] * soft + fx * sharp, n[1] * soft + fy * sharp, n[2] * soft + fz * sharp);
-    for (const c of [ac, bc, cc]) colors.push((c.r * soft + mr * sharp) * tone, (c.g * soft + mg * sharp) * tone, (c.b * soft + mb * sharp) * tone);
+    const mr = (at[a + 6]! + at[b + 6]! + at[c + 6]!) / 3;
+    const mg = (at[a + 7]! + at[b + 7]! + at[c + 7]!) / 3;
+    const mb = (at[a + 8]! + at[b + 8]! + at[c + 8]!) / 3;
+    const tone = 1 + (terrainNoise(at[a]! + at[c]!, at[a + 2]! + at[b + 2]!, seed + 57, 0.37) - 0.5) * grain * sharp;
+    for (const o of [a, b, c]) {
+      positions.push(at[o]!, at[o + 1]!, at[o + 2]!);
+      normals.push(at[o + 3]! * soft + fx * sharp, at[o + 4]! * soft + fy * sharp, at[o + 5]! * soft + fz * sharp);
+      colors.push((at[o + 6]! * soft + mr * sharp) * tone, (at[o + 7]! * soft + mg * sharp) * tone, (at[o + 8]! * soft + mb * sharp) * tone);
+    }
   };
 
-  const addSkirt = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, cellX: number, cellY: number, sandy: boolean) => {
-    const spot = cellToWorld(city, cellX, cellY);
-    let nx = z0 - z1;
-    let nz = x1 - x0;
+  const topA = new THREE.Color();
+  const topB = new THREE.Color();
+  const lowA = new THREE.Color();
+  const lowB = new THREE.Color();
+  /** The bank from the edge of the land down under water, between two grid corners (land on the right-hand side). */
+  const addSkirt = (vx0: number, vy0: number, vx1: number, vy1: number) => {
+    const i0 = vy0 * cols + vx0;
+    const i1 = vy1 * cols + vx1;
+    const x0 = pointX[i0]!;
+    const z0 = pointZ[i0]!;
+    const x1 = pointX[i1]!;
+    const z1 = pointZ[i1]!;
+    let nx = z1 - z0;
+    let nz = x0 - x1;
     const edge = Math.hypot(nx, nz) || 1;
     nx /= edge;
     nz /= edge;
-    const mx = (x0 + x1) * 0.5;
-    const mz = (z0 + z1) * 0.5;
-    if ((mx - spot.x) * nx + (mz - spot.z) * nz < 0) {
-      nx = -nx;
-      nz = -nz;
-    }
-    const outDist = sandy ? 2.4 : 1.45;
-    const bx0 = x0 + nx * outDist;
-    const bz0 = z0 + nz * outDist;
-    const bx1 = x1 + nx * outDist;
-    const bz1 = z1 + nz * outDist;
+    const p0 = point(vx0 * subDiv, vy0 * subDiv);
+    const p1 = point(vx1 * subDiv, vy1 * subDiv);
+    topA.setRGB(at[p0 + 6]!, at[p0 + 7]!, at[p0 + 8]!);
+    topB.setRGB(at[p1 + 6]!, at[p1 + 7]!, at[p1 + 8]!);
+    const y0 = at[p0 + 1]!;
+    const y1 = at[p1 + 1]!;
     const deepY = -0.78;
-    const topCol = sandy ? sand : earth;
-    const botCol = sandy ? sandDeep : earthDeep;
-    const sn: [number, number, number] = [nx * 0.65, 0.76, nz * 0.65];
-    pushTri(x0, y0, z0, topCol, sn, bx0, deepY, bz0, botCol, sn, bx1, deepY, bz1, botCol, sn);
-    pushTri(x0, y0, z0, topCol, sn, bx1, deepY, bz1, botCol, sn, x1, y1, z1, topCol, sn);
+    const foot = (i: number, y: number, from: THREE.Color, low: THREE.Color): [number, number, [number, number, number]] => {
+      let ox = outX[i]!;
+      let oz = outZ[i]!;
+      if (ox * nx + oz * nz < 0.2) {
+        ox = nx;
+        oz = nz;
+      }
+      const sandy = Math.min(1, vSand[i]! * 1.6);
+      const reach = 1.7 + sandy * 2 + Math.min(1.4, Math.max(0, y - 0.6) * 0.5);
+      low.copy(earthDeep).lerp(sandDeep, sandy).lerp(from, 0.3);
+      const up = reach / Math.max(0.4, y - deepY);
+      const len = Math.hypot(1, up);
+      return [ox * reach, oz * reach, [ox / len, up / len, oz / len]];
+    };
+    const [ax, az, an] = foot(i0, y0, topA, lowA);
+    const [bx, bz, bn] = foot(i1, y1, topB, lowB);
+    pushTri(x0, y0, z0, topA, an, x1 + bx, deepY, z1 + bz, lowB, bn, x0 + ax, deepY, z0 + az, lowA, an);
+    pushTri(x0, y0, z0, topA, an, x1, y1, z1, topB, bn, x1 + bx, deepY, z1 + bz, lowB, bn);
   };
 
   const landAt = (x: number, y: number) => inBounds(city, x, y) && !isWater(city, y * city.width + x);
@@ -836,80 +967,42 @@ function buildChunkGeometry(
         for (let sx = 0; sx < subDiv; sx += 1) {
           const gsx = tx * subDiv + sx;
           const gsy = ty * subDiv + sy;
-          const ux0 = sx / subDiv;
-          const uy0 = sy / subDiv;
-          const ux1 = (sx + 1) / subDiv;
-          const uy1 = (sy + 1) / subDiv;
-
-          const [p00x, p00z] = posAt(tx, ty, ux0, uy0);
-          const [p10x, p10z] = posAt(tx, ty, ux1, uy0);
-          const [p11x, p11z] = posAt(tx, ty, ux1, uy1);
-          const [p01x, p01z] = posAt(tx, ty, ux0, uy1);
-
-          const h00 = liveHAt(gsx, gsy);
-          const h10 = liveHAt(gsx + 1, gsy);
-          const h11 = liveHAt(gsx + 1, gsy + 1);
-          const h01 = liveHAt(gsx, gsy + 1);
-
-          const n00 = subNormal(gsx, gsy);
-          const n10 = subNormal(gsx + 1, gsy);
-          const n11 = subNormal(gsx + 1, gsy + 1);
-          const n01 = subNormal(gsx, gsy + 1);
-
-          colorAt(gsx, gsy, c00);
-          let edge = bare;
-          let cold = white;
-          colorAt(gsx + 1, gsy, c10);
-          edge += bare;
-          cold += white;
-          colorAt(gsx + 1, gsy + 1, c11);
-          edge += bare;
-          cold += white;
-          colorAt(gsx, gsy + 1, c01);
-          edge += bare;
-          cold += white;
+          const p00 = point(gsx, gsy);
+          const p10 = point(gsx + 1, gsy);
+          const p11 = point(gsx + 1, gsy + 1);
+          const p01 = point(gsx, gsy + 1);
+          const edge = at[p00 + 9]! + at[p10 + 9]! + at[p11 + 9]! + at[p01 + 9]!;
           if (edge > 0.2) {
-            // Rock: both triangles get their own flat face and a slightly different tone
+            const cold = at[p00 + 10]! + at[p10 + 10]! + at[p11 + 10]! + at[p01 + 10]!;
             const sharp = Math.min(1, edge / 2.4);
-            grain = 0.5 * (1 - Math.min(1, cold / 3.2) * 0.86);
-            facet(sharp, p00x, h00, p00z, c00, n00, p01x, h01, p01z, c01, n01, p11x, h11, p11z, c11, n11);
-            facet(sharp, p00x, h00, p00z, c00, n00, p11x, h11, p11z, c11, n11, p10x, h10, p10z, c10, n10);
+            const grain = 0.5 * (1 - Math.min(1, cold / 3.2) * 0.86);
+            // Cracks run both ways
+            if (terrainNoise(gsx, gsy, seed + 77, 1) < 0.5) {
+              facet(sharp, grain, p00, p01, p11);
+              facet(sharp, grain, p00, p11, p10);
+            } else {
+              facet(sharp, grain, p00, p01, p10);
+              facet(sharp, grain, p10, p01, p11);
+            }
           } else {
-          pushTri(p00x, h00, p00z, c00, n00, p01x, h01, p01z, c01, n01, p11x, h11, p11z, c11, n11);
-          pushTri(p00x, h00, p00z, c00, n00, p11x, h11, p11z, c11, n11, p10x, h10, p10z, c10, n10);
+            groundTri(p00, p01, p11);
+            groundTri(p00, p11, p10);
           }
 
           // If dug below water level, emit a water surface quad for the pit
-          if (Math.min(h00, h10, h11, h01) < TERRAIN_WATER_LEVEL - 0.03) {
+          if (Math.min(at[p00 + 1]!, at[p10 + 1]!, at[p11 + 1]!, at[p01 + 1]!) < TERRAIN_WATER_LEVEL - 0.03) {
             const wy = TERRAIN_WATER_LEVEL;
-            pitPositions.push(p00x, wy, p00z, p01x, wy, p01z, p11x, wy, p11z);
-            pitPositions.push(p00x, wy, p00z, p11x, wy, p11z, p10x, wy, p10z);
+            pitPositions.push(at[p00]!, wy, at[p00 + 2]!, at[p01]!, wy, at[p01 + 2]!, at[p11]!, wy, at[p11 + 2]!);
+            pitPositions.push(at[p00]!, wy, at[p00 + 2]!, at[p11]!, wy, at[p11 + 2]!, at[p10]!, wy, at[p10 + 2]!);
           }
         }
       }
 
-      // Coastal skirts on edges facing water
-      const sandy = (vSand[ty * cols + tx] ?? 0) > 0.25;
-      if (!landAt(tx, ty - 1)) {
-        const [ax, az] = posAt(tx, ty, 0, 0);
-        const [bx, bz] = posAt(tx, ty, 1, 0);
-        addSkirt(ax, liveHAt(tx * subDiv, ty * subDiv), az, bx, liveHAt((tx + 1) * subDiv, ty * subDiv), bz, tx, ty, sandy);
-      }
-      if (!landAt(tx + 1, ty)) {
-        const [ax, az] = posAt(tx, ty, 1, 0);
-        const [bx, bz] = posAt(tx, ty, 1, 1);
-        addSkirt(ax, liveHAt((tx + 1) * subDiv, ty * subDiv), az, bx, liveHAt((tx + 1) * subDiv, (ty + 1) * subDiv), bz, tx, ty, sandy);
-      }
-      if (!landAt(tx, ty + 1)) {
-        const [ax, az] = posAt(tx, ty, 1, 1);
-        const [bx, bz] = posAt(tx, ty, 0, 1);
-        addSkirt(ax, liveHAt((tx + 1) * subDiv, (ty + 1) * subDiv), az, bx, liveHAt(tx * subDiv, (ty + 1) * subDiv), bz, tx, ty, sandy);
-      }
-      if (!landAt(tx - 1, ty)) {
-        const [ax, az] = posAt(tx, ty, 0, 1);
-        const [bx, bz] = posAt(tx, ty, 0, 0);
-        addSkirt(ax, liveHAt(tx * subDiv, (ty + 1) * subDiv), az, bx, liveHAt(tx * subDiv, ty * subDiv), bz, tx, ty, sandy);
-      }
+      // Banks on edges facing water
+      if (!landAt(tx, ty - 1)) addSkirt(tx, ty, tx + 1, ty);
+      if (!landAt(tx + 1, ty)) addSkirt(tx + 1, ty, tx + 1, ty + 1);
+      if (!landAt(tx, ty + 1)) addSkirt(tx + 1, ty + 1, tx, ty + 1);
+      if (!landAt(tx - 1, ty)) addSkirt(tx, ty + 1, tx, ty);
     }
   }
 

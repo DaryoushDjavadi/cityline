@@ -302,7 +302,9 @@ export function seaMaterial(): THREE.ShaderMaterial {
         vec2 bmUv2 = vec2(vWorld.x * 0.071 - vWorld.z * 0.029, vWorld.x * 0.029 + vWorld.z * 0.071) + vec2(-uTime * 0.031, uTime * 0.022);
         vec2 bn1 = texture2D(uNormalMap, bmUv1).xy * 2.0 - 1.0;
         vec2 bn2 = texture2D(uNormalMap, bmUv2).xy * 2.0 - 1.0;
-        float bumpW = mix(0.28, 1.0, midW);
+        // From high up the small ripples are finer than a pixel and the sun turned them into a grey grid: keep them calm there
+        float high = smoothstep(150.0, 480.0, camDist);
+        float bumpW = mix(0.28, 1.0, midW) * (1.0 - 0.85 * high);
         vec2 bumpXZ = (bn1 * 0.58 + bn2 * 0.42) * 0.24 * bumpW;
         vec3 n = normalize(vNormalW + vec3(rp.x * 0.30 + bumpXZ.x, 0.0, rp.y * 0.30 + bumpXZ.y));
         vec3 view = normalize(cameraPosition - vWorld);
@@ -325,7 +327,7 @@ export function seaMaterial(): THREE.ShaderMaterial {
           * (1.0 - smoothstep(480.0, 1500.0, dist));
         vec3 glitter = mix(vec3(1.0, 0.92, 0.72), vec3(0.78, 0.88, 1.0), uNight);
         float microSpec = pow(max(dot(n, h), 0.0001), 44.0) * bumpW;
-        color += glitter * ((spec * 0.30 + microSpec * 0.08) * (1.0 - smoothstep(480.0, 1450.0, dist)) + streak * mix(0.085, 0.032, uNight));
+        color += glitter * ((spec * 0.30 + microSpec * 0.08) * (1.0 - 0.6 * high) * (1.0 - smoothstep(480.0, 1450.0, dist)) + streak * mix(0.085, 0.032, uNight));
         // Night: smooth moon reflection and shimmering column across all zoom levels.
         vec3 camFwd = -vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]);
         vec2 fwdXZ = normalize(camFwd.xz + vec2(0.0001));
