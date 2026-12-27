@@ -79,3 +79,68 @@ export class BoardSpin {
     }
   }
 }
+
+/** Flip speed while holding: a full turn in about 0.9 s, so it has to be started early and finished in time. */
+export const FLIP_RATE = 7.1;
+const FULL_TURN = Math.PI * 2;
+
+export interface FlipLanding {
+  grade: LandingGrade;
+  /** Finished full turns. */
+  turns: number;
+}
+
+/** A flip only counts when the board points at the snow again: up to 40 degrees off is clean, beyond 75 it is a fall. */
+export function judgeFlipLanding(angle: number): FlipLanding {
+  const turns = Math.round(Math.abs(angle) / FULL_TURN);
+  const off = Math.abs(Math.abs(angle) - turns * FULL_TURN) * (180 / Math.PI);
+  return { grade: off <= 40 ? "clean" : off < 75 ? "shaky" : "crash", turns };
+}
+
+/** Free flip: the rider turns over as long as the button is held. Nothing finishes by itself. */
+export class BoardFlip {
+  held = false;
+  /** Angle since take-off, positive = backwards. */
+  angle = 0;
+  rate = 0;
+  private dir = 1;
+  private autoStop = false;
+
+  /** `once`: scripted flip that lets go after one turn. */
+  press(dir: 1 | -1, once = false): void {
+    if (Math.abs(this.rate) < 1) this.dir = dir;
+    this.held = true;
+    this.autoStop = once;
+  }
+
+  release(): void {
+    this.held = false;
+    this.autoStop = false;
+  }
+
+  reset(): void {
+    this.release();
+    this.angle = 0;
+    this.rate = 0;
+  }
+
+  get active(): boolean {
+    return this.held || Math.abs(this.angle) > 0.02;
+  }
+
+  /** Share of the current turn, 0..1. */
+  get part(): number {
+    return (Math.abs(this.angle) % FULL_TURN) / FULL_TURN;
+  }
+
+  step(dt: number): void {
+    if (this.held && this.autoStop && Math.abs(this.angle) >= FULL_TURN - 0.4) this.release();
+    // Letting go opens the body: it turns on slowly instead of stopping dead
+    const target = this.held ? this.dir * FLIP_RATE : 0;
+    this.rate += (target - this.rate) * (1 - Math.exp(-(this.held ? 11 : 7) * dt));
+    this.angle += this.rate * dt;
+    if (this.held || this.angle === 0) return;
+    const rest = this.angle - Math.round(this.angle / FULL_TURN) * FULL_TURN;
+    if (Math.abs(rest) < 0.7) this.angle -= Math.sign(rest) * Math.min(Math.abs(rest), dt * 1.5);
+  }
+}

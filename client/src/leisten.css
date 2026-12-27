@@ -650,6 +650,24 @@ body[data-demand="closed"] #demand { display: none; }
 }
 /* On the lift there is nothing to steer */
 body.lift-ride .snowboard-hud .sb-controls { display: none; }
+.snowboard-hud .sb-lift { pointer-events: auto; position: absolute; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); width: min(620px, calc(100vw - 20px)); box-sizing: border-box; display: grid; gap: 8px; padding: 10px 12px; border-radius: 14px; background: var(--ls-karte); color: var(--ls-tinte); box-shadow: 0 4px 0 rgba(48, 35, 45, 0.45); }
+.snowboard-hud .sb-lift[hidden], .snowboard-hud .sb-again[hidden] { display: none; }
+.snowboard-hud .sb-lift-way { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 15px; font-weight: 700; white-space: nowrap; }
+.snowboard-hud .sb-lift-way i { flex: 1; height: 8px; border-radius: 4px; background: var(--ls-karte-2); overflow: hidden; }
+.snowboard-hud .sb-lift-way b { display: block; height: 100%; width: 0; border-radius: 4px; background: var(--ls-gelb); }
+.snowboard-hud .sb-lift-views { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+.snowboard-hud .sb-lift-views button { min-height: 44px; padding: 4px; border: 0; border-radius: 9px; background: var(--ls-karte-2); color: var(--ls-tinte); font: 700 15px/1.1 var(--cl-text); cursor: pointer; }
+.snowboard-hud .sb-lift-views button[aria-pressed="true"] { background: var(--ls-gelb); box-shadow: 0 3px 0 #c98f1f; }
+.snowboard-hud .sb-lift small { font-size: 14px; opacity: 0.8; text-align: center; }
+.snowboard-hud .sb-again { pointer-events: auto; position: absolute; left: 50%; bottom: calc(76px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); min-height: 46px; padding: 8px 18px; border: 0; border-radius: 11px; background: var(--ls-gelb); color: var(--ls-tinte); box-shadow: 0 3px 0 #c98f1f; font: 700 17px/1 var(--cl-text); white-space: nowrap; cursor: pointer; }
+.snowboard-hud .sb-again kbd { font: inherit; font-size: 14px; padding: 1px 6px; border-radius: 5px; background: rgba(48, 35, 45, 0.16); }
+.snowboard-hud .sb-trick-btn.held { transform: translateY(2px); box-shadow: 0 1px 0 #30232d; filter: brightness(1.12); }
+@media (max-width: 640px) {
+  .snowboard-hud .sb-lift-views { grid-template-columns: repeat(3, 1fr); }
+  .snowboard-hud .sb-again { bottom: calc(222px + env(safe-area-inset-bottom, 0px)); }
+}
+@media (max-height: 520px) { .snowboard-hud .sb-lift small { display: none; } }
+@media (pointer: coarse) { .snowboard-hud .sb-again kbd { display: none; } }
 body:has(#city-confirm:not([hidden])) .city-build-banner { display: none !important; }
 @media (max-width: 1100px), (max-height: 520px) {
   body[data-menu="open"] :is(.city-build-banner, #tf-brush-bar) { display: none !important; }
