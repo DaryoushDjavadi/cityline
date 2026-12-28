@@ -28,7 +28,7 @@ export const SERVICES: Record<number, ServiceInfo> = {
     cost: COST.water,
     upkeep: 16,
     radius: 0,
-    blurb: "Speist Wasser. Versorgt ist ein Gebäude, wenn Rohr, Wasserwerk oder ein schon versorgtes Gebäude direkt daneben liegt. Rohre, die ein versorgtes Gebäude berühren, sind ans Netz angeschlossen.",
+    blurb: "Speist Wasser. Versorgt ist ein Gebäude, wenn eine Leitung, das Wasserwerk oder ein schon versorgtes Gebäude direkt daneben liegt. Eine Leitung trägt Strom und Wasser.",
   },
   [ServiceKind.School]: {
     kind: ServiceKind.School,

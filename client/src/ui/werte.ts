@@ -11,7 +11,7 @@ const HILFE: Record<string, string> = {
   pop: "Menschen in bebauten Wohnungen. Mehr Wohnraum und gute Versorgung lassen die Stadt wachsen.",
   jobs: "Arbeitsplätze in Gewerbe, Industrie und Betrieben. Ohne Jobs bleiben Erwachsene arbeitslos und verdienen weniger.",
   power: "Verbrauch / Kapazität. Kraftwerke speisen Leitungen; ohne Strom bleiben Gebäude unversorgt und entwickeln sich nicht.",
-  water: "Verbrauch / Kapazität. Wasserwerke speisen Rohre; ohne Wasser stockt Wachstum und Versorgung.",
+  water: "Verbrauch / Kapazität. Wasserwerke speisen die Leitungen; ohne Wasser stockt Wachstum und Versorgung.",
   food: "Vorrat in der Stadt. Daneben stehen Bedarf und Erzeugung (Höfe). Reicht die Versorgung nicht, hungert die Stadt.",
   wood: "Bauholz aus Holzfällerhütten und Sägewerken. Häuser und viele Gebäude brauchen Holz zum Bauen. Holzfällerhütten selbst kosten kein Holz.",
   steel: "Stahl aus dem Bergwerk: Arbeiter fördern Erz, der Schmelzofen macht Stahl. Den brauchst du für Achterbahn-Schienen und Stationen.",

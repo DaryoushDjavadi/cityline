@@ -16,9 +16,9 @@ export interface CityGoal {
 }
 
 export const GOALS: CityGoal[] = [
-  { bit: 1, title: "Erste Straße", text: "Leg mindestens sechs Straßenfelder.", reward: 2_000 },
-  { bit: 2, title: "Erstes Dach", text: "Bau ein Wohnhaus.", reward: 2_500 },
-  { bit: 4, title: "Licht und Wasser", text: "Ein Wohnhaus braucht Strom und Wasser.", reward: 6_000 },
+  { bit: 1, title: "Erste Straße", text: "Zieh eine Straße über die Wiese, mindestens sechs Felder lang.", reward: 2_000 },
+  { bit: 2, title: "Erstes Dach", text: "Bau ein Wohnhaus direkt an die Straße.", reward: 2_500 },
+  { bit: 4, title: "Licht und Wasser", text: "Bau Kraftwerk und Wasserwerk, dann zieh eine Leitung zum Haus.", reward: 6_000 },
   { bit: 8, title: "Erste Stelle", text: "Stell im Betrieb eine Person ein.", reward: 4_000 },
   { bit: 16, title: "Dorf", text: "Bring die Stadt auf 48 Einwohner.", reward: 8_000 },
   { bit: 32, title: "Markt und Werk", text: "Bau ein Gewerbe und eine Industrie.", reward: 5_000 },
@@ -148,6 +148,45 @@ export function goalMask(city: CityState): number {
   if (constructionCompany && constructionWorkers >= 1) mask |= 16384;
   if (houseUpgradesDone >= 1) mask |= 32768;
   return mask;
+}
+
+/** What the player can do right now for a contract: pick a tool, open a building or fill the jobs. */
+export interface GoalStep {
+  label: string;
+  tool?: string;
+  cell?: number;
+  staff?: boolean;
+}
+
+export function goalStep(city: CityState, bit: number): GoalStep | null {
+  const c = goalCountsOf(city);
+  const service = (kind: number): number => city.services.findIndex((entry) => entry === kind);
+  const workplace = city.levels.findIndex((level, cell) => level > 0 && (city.zones[cell] === Zone.Commercial || city.zones[cell] === Zone.Industrial || city.zones[cell] === Zone.Farm));
+  const home = (dark: number): number => city.levels.findIndex((level, cell) => level > 0 && city.zones[cell] === Zone.Residential && (dark === 0 || (city.utility[cell]! & dark) === 0));
+  switch (bit) {
+    case 1: return { label: "Straße legen", tool: "road" };
+    case 2: return { label: "Haus bauen", tool: "cottage" };
+    case 4: {
+      if (home(0) < 0) return { label: "Haus bauen", tool: "cottage" };
+      if (service(ServiceKind.Power) < 0) return { label: "Kraftwerk bauen", tool: "power" };
+      if (service(ServiceKind.Water) < 0) return { label: "Wasserwerk bauen", tool: "water" };
+      return { label: "Leitung legen", tool: "line" };
+    }
+    case 8: return workplace < 0 ? { label: "Laden bauen", tool: "shop" } : { label: "Leute einstellen", staff: true };
+    case 16: return { label: "Haus bauen", tool: "cottage" };
+    case 32: return c.commercial ? { label: "Werkstatt bauen", tool: "workshop" } : { label: "Laden bauen", tool: "shop" };
+    case 64: return { label: "Park bauen", tool: "park" };
+    case 128: return { label: "Schule bauen", tool: "school" };
+    case 256: return { label: "Brücke ziehen", tool: "road" };
+    case 512: return c.population < 120 ? { label: "Haus bauen", tool: "cottage" } : { label: "Leute einstellen", staff: true };
+    case 1024: return { label: "Hafen bauen", tool: "harbor" };
+    case 2048: return c.linked ? { label: "Strandhaus bauen", tool: "cottage" } : c.harbor ? { label: "Flughafen bauen", tool: "airport" } : { label: "Hafen bauen", tool: "harbor" };
+    case 4096: return { label: "Polizei bauen", tool: "police" };
+    case 8192: return c.logisticsDepot ? { label: "Spedition öffnen", cell: service(ServiceKind.Logistics) } : { label: "Spedition bauen", tool: "logistics" };
+    case 16384: return c.constructionCompany ? { label: "Baufirma öffnen", cell: service(ServiceKind.Construction) } : { label: "Baufirma bauen", tool: "construction" };
+    case 32768: return home(0) >= 0 ? { label: "Haus aussuchen", cell: home(0) } : { label: "Haus bauen", tool: "cottage" };
+    default: return null;
+  }
 }
 
 /** Live progress toward one city contract, for the quest tracker. */

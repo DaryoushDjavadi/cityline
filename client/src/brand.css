@@ -862,9 +862,9 @@ body:has(#lobby:not([hidden]) #lobby-profiles:not([hidden])) #poster { display: 
     max(18px, calc(env(safe-area-inset-left) + 14px)) !important;
   display: flex;
   flex-direction: column;
-  justify-content: center;
+  justify-content: safe center; /* taller than the screen: start at the top instead of cutting it off */
 }
-#lobby:has(#lobby-profiles:not([hidden])) .lobby-sheet > * { width: min(720px, 100%); margin-left: auto; margin-right: auto; }
+#lobby:has(#lobby-profiles:not([hidden])) .lobby-sheet > * { width: min(720px, 100%); flex: none; margin-left: auto; margin-right: auto; }
 #lobby:has(#lobby-profiles:not([hidden])) :is(h1, .lobby-kicker, .note, .eyebrow) { color: var(--ls-tinte); text-shadow: none; }
 #lobby:has(#lobby-profiles:not([hidden])) .lobby-kicker { color: var(--ls-gelb-text); }
 #lobby:has(#lobby-profiles:not([hidden])) #lobby-profiles { gap: 12px; }

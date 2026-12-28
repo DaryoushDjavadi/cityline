@@ -7,6 +7,18 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.239.0",
+    at: "28. Dez 2026, 05:58 Uhr",
+    title: "Leichter Einstieg",
+    items: [
+      "Aufträge bringen dich hin: Der Knopf in der Auftragskarte öffnet gleich das richtige Werkzeug oder das passende Gebäude",
+      "Texte zu Strom und Wasser klarer: Eine Leitung trägt beides",
+      "Die Info-Karte beim Bauen bleibt immer im Bild und liegt am Handy über dem Finger statt darunter",
+      "Startbildschirm: Jede Stadt ohne Foto hat jetzt ihre eigene gemalte Insel, und „Neues Profil“ ist bei vielen Profilen wieder erreichbar",
+      "Leitungen ziehen ruckelt nicht mehr: Die Stadtbilanz wird dabei nicht bei jeder Bewegung neu gerechnet",
+    ],
+  },
+  {
     version: "0.238.0",
     at: "28. Dez 2026, 05:32 Uhr",
     title: "Ziele für alle Sportarten",

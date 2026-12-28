@@ -481,9 +481,9 @@ export function supplyMissingHint(city: CityState, index: number, zone?: number)
   const power = (city.utility[index] & POWER_BIT) !== 0 || wouldReceiveSupply(city, index, POWER_BIT, zone ?? city.zones[index]);
   const water = (city.utility[index] & WATER_BIT) !== 0 || wouldReceiveSupply(city, index, WATER_BIT, zone ?? city.zones[index]);
   if (power && water) return null;
-  if (!power && !water) return "Nicht mit Strom oder Wasser verbunden – Leitung und Rohr bis hier legen.";
-  if (!power) return "Nicht mit Strom verbunden – Leitung bis hier legen.";
-  return "Nicht mit Wasser verbunden – Rohr bis hier legen.";
+  if (!power && !water) return "Noch ohne Strom und Wasser: Zieh eine Leitung hierher.";
+  if (!power) return "Noch ohne Strom: Zieh eine Leitung vom Kraftwerk hierher.";
+  return "Noch ohne Wasser: Zieh eine Leitung vom Wasserwerk hierher.";
 }
 
 export function staffCounts(city: CityState): Uint16Array {
