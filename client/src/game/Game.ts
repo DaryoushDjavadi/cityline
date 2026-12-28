@@ -9204,6 +9204,15 @@ export class Game {
 
     this.mineScene.open(passages, explore.blasted, explore.discovered, activeMats, staff.length, Boolean(status?.shaft), {
       onHarvest: (mat, assisted, full) => this.handleMineHarvest(mat, assisted, full),
+      onRepeat: (blasted, discovered) => {
+        for (const [action, mask] of [["blast", blasted], ["discover", discovered]] as const) {
+          for (let passage = 0; passage < MINE_PASSAGE_COUNT; passage += 1) {
+            if (mask & (1 << passage) && !this.applyLocal({ type: "mine", index: this.mineCell, action, passage }, true).ok) return false;
+          }
+        }
+        return true;
+      },
+      onLost: () => this.showMineYieldPopup("Die Sprengung hat nicht geklappt. Versuch es noch einmal.", "#e06c50", false),
       onAct: (act, passage, power) => this.sendMine({ cell: this.mineCell, act, passage, power }),
       onEnableMaterial: (mat) => {
         if (this.mineCell < 0) return;
@@ -9308,7 +9317,7 @@ export class Game {
     const res = this.applyLocal({ type: "mine", index: this.mineCell, action: "blast", passage: passageId });
     const explore = mineCellExplore(this.city, this.mineCell);
     const activeMats = mineMaterials(this.city, this.mineCell);
-    this.mineScene.setExplorationState(explore.blasted, explore.discovered, activeMats);
+    this.mineScene.addExploration(explore.blasted, explore.discovered, activeMats);
     this.syncMineHudButtons();
     if (res.ok) {
       const spec = minePassages(this.city, this.mineCell)[passageId];
@@ -9326,7 +9335,7 @@ export class Game {
     this.announceMineFind(passageId, fundsGain);
     const explore = mineCellExplore(this.city, this.mineCell);
     const activeMats = mineMaterials(this.city, this.mineCell);
-    this.mineScene.setExplorationState(explore.blasted, explore.discovered, activeMats);
+    this.mineScene.addExploration(explore.blasted, explore.discovered, activeMats);
     this.syncMineHudButtons();
   }
 
