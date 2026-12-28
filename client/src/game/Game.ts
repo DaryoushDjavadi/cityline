@@ -2368,6 +2368,8 @@ export class Game {
       this.surfRide.step(dt);
     }
     this.view.jetskis.avoid = this.surfRide.active ? this.surfRide.state : this.wakeboardRide.active ? { x: this.wakeboardRide.state.riderX, z: this.wakeboardRide.state.riderZ } : null;
+    this.view.waterPeople.player = this.view.jetskis.avoid;
+    this.view.waterPeople.playerWakes = this.wakeboardRide.active || this.wakeWatch.active;
     if (this.snowboardRide.active) {
       withStillTerrain(this.city, () => this.snowboardRide.step(dt));
     } else if (this.excavatorRide.active) {

@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.232.0",
+    at: "28. Dez 2026, 02:36 Uhr",
+    title: "Leben auf dem Wasser",
+    items: [
+      "An den Surfwellen sind jetzt Leute unterwegs: Sie warten draußen, paddeln an, reiten die Welle, springen, stürzen und paddeln zurück.",
+      "Ab 150 Einwohnern lässt sich jemand vom Jetski in die Welle ziehen, und ein Boot zieht einen Wakeboarder um die Insel.",
+      "Surfst du selbst, lassen sie dir an deiner Stelle die Welle.",
+      "Wakeboard: Das Boot fährt nicht mehr durch die Surfwellen.",
+    ],
+  },
+  {
     version: "0.231.0",
     at: "28. Dez 2026, 02:22 Uhr",
     title: "Flutlicht für die Piste",

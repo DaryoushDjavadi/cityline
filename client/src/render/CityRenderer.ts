@@ -4,6 +4,7 @@ import { BOAT_SEA_Y, boatAt, laneClear, planHarbor, routeOnWater, type BoatPose,
 import { AdaptiveResolution } from "./adaptiveResolution.ts";
 import { RangeArea } from "./rangeArea.ts";
 import { TerrainBrushPreview, TerrainChunkManager, type CachedBaseGrid } from "./terrainChunks.ts";
+import { WaterPeopleLayer } from "./waterPeople.ts";
 import { FunparkLayer, funparkTurn } from "./funparkLayer.ts";
 import { SkiResortLayer } from "./skiResortLayer.ts";
 import { SurfWavesLayer } from "./surfWaves.ts";
@@ -520,6 +521,7 @@ export class CityRenderer {
   /** 0.210: Coastal breaking & peeling surf waves visible in City, Walk & Surf modes. */
   readonly surfWaves = new SurfWavesLayer();
   readonly jetskis = new JetskiLayer();
+  readonly waterPeople = new WaterPeopleLayer();
   private readonly boatSpots: JetskiSpot[] = [];
   private readonly rainRipples: THREE.InstancedMesh;
   private readonly ripplePool: Array<{ x: number; y: number; z: number; age: number; maxAge: number; maxScale: number }> = [];
@@ -883,7 +885,7 @@ export class CityRenderer {
       new THREE.LineBasicMaterial({ color: 0x6a7a48, transparent: true, opacity: 0.08 }),
     );
     this.plot.frustumCulled = false;
-    this.scene.add(this.ground, this.terrainChunks.group, this.brushPreview.group, this.skiResort.group, this.surfWaves.group, this.jetskis.group, this.plot, this.backyardLife.group, this.constructionVans.group, this.wildlife.group, this.farmWorkers.group, this.incidents.group);
+    this.scene.add(this.ground, this.terrainChunks.group, this.brushPreview.group, this.skiResort.group, this.surfWaves.group, this.jetskis.group, this.waterPeople.group, this.plot, this.backyardLife.group, this.constructionVans.group, this.wildlife.group, this.farmWorkers.group, this.incidents.group);
 
     const lit = new THREE.MeshStandardMaterial({ roughness: 0.82, metalness: 0.04 });
     lit.shadowSide = THREE.FrontSide;
@@ -3086,6 +3088,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       if (this.funpark.sync(this.shown)) this.renderer.shadowMap.needsUpdate = true;
       this.surfWaves.sync(this.shown);
       this.jetskis.sync(this.shown, this.surfWaves, this.population);
+      this.waterPeople.sync(this.shown, this.surfWaves, this.population);
     }
     this.skiResort.update(dt, this.shown, 1 - nightAmt * 0.65, nightAmt);
     this.surfWaves.update(dt, {
@@ -3098,6 +3101,8 @@ gl_Position = projectionMatrix * mvPosition;`,
       time: this.seaTime,
       camera: this.viewCamera ?? undefined,
     });
+    this.waterPeople.update(dt, nightAmt, this.viewCamera ?? undefined);
+    this.jetskis.others = this.waterPeople.places;
     this.jetskis.update(dt, this.surfWaves, this.boatSpots, nightAmt, this.viewCamera ?? undefined);
     this.updateRain(dt, target, climate);
     if (this.shown) this.terrainChunks.paintSnow(this.shown);
