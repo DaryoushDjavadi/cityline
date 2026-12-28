@@ -245,11 +245,13 @@ export function skiResortIncome(city: CityState): number {
   let lodges = 0;
   let rentals = 0;
   let funpark = 0;
+  const night = climateAt(city.tick).isNight;
   for (let i = 0; i < city.services.length; i += 1) {
     const s = city.services[i];
     if (s === ServiceKind.SkiLift) {
       lifts += 1;
-      liftBase += liftModelOf(city, i).income;
+      const light = night ? LIFT_LIGHTS[liftLight(city, i) - 1] : undefined;
+      liftBase += liftModelOf(city, i).income * (1 + (light?.night ?? 0));
     }
     else if (s === ServiceKind.SkiLodge) lodges += 1;
     else if (s === ServiceKind.SkiRental) rentals += 1;
@@ -282,6 +284,34 @@ export const LIFT_MODELS: readonly LiftModel[] = [
 
 export function liftModelOf(city: CityState, cell: number): LiftModel {
   return LIFT_MODELS[city.progress?.skiLifts?.[cell]?.model ?? 0] ?? LIFT_MODELS[0]!;
+}
+
+export interface LiftLight {
+  level: number;
+  name: string;
+  note: string;
+  /** Price per 100 metres of run. */
+  rate: number;
+  /** Extra share of the lift's income while it is dark. */
+  night: number;
+}
+
+/** Floodlight for the run beside a lift, bought stage by stage. */
+export const LIFT_LIGHTS: readonly LiftLight[] = [
+  { level: 1, name: "Flutlicht", note: "Masten an der ganzen Abfahrt", rate: 1600, night: 0.5 },
+  { level: 2, name: "Taghell", note: "mehr Masten, helleres Licht", rate: 2400, night: 0.9 },
+  { level: 3, name: "Lichtshow", note: "bunte Strahler zwischen den hellen Masten", rate: 3600, night: 1.4 },
+];
+
+export function liftLight(city: CityState, cell: number): number {
+  return city.progress?.skiLifts?.[cell]?.light ?? 0;
+}
+
+/** Longer runs need more masts and cost more. */
+export function liftLightCost(city: CityState, cell: number, level: number): number {
+  const light = LIFT_LIGHTS[level - 1];
+  if (!light) return 0;
+  return Math.round((light.rate * computeSkiRunRoute(city, cell).length) / 10_000) * 100;
 }
 
 /** Valley station of the lift whose summit station stands on this cell, or -1. */

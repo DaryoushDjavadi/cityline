@@ -227,6 +227,8 @@ export type Command =
   | { type: "move"; from: number; to: number }
   /** 0.198: rotate one placed city building by 90° clockwise (or to explicit 0–3 facing). */
   | { type: "rotate"; index: number; rot?: number }
+  /** Buy the next stage of floodlight for the run of this lift. */
+  | { type: "liftLight"; index: number }
   | { type: "funpark"; index: number; tune: FunparkTune | null }
   | { type: "tourism"; action: "track"; home: number; slot: number; role: "janitor" | "artist" | "mascot" | "ranger" }
   | { type: "tourism"; action: "post"; role: "janitor" | "artist" | "mascot" | "ranger" }

@@ -1,6 +1,6 @@
 import { applyTerrainBrush } from "./terraforming.ts";
 import { cleanFunparkTune } from "./funparkTune.ts";
-import { LIFT_MODELS, isFunparkService, isLiftSummit, isOnRun, skiLiftPlacementBlockReason, skiRuns, skiSpanRoute, computeSkiRunRoute, validateSkiLiftSpan } from "./ski.ts";
+import { LIFT_MODELS, isFunparkService, isLiftSummit, isOnRun, skiLiftPlacementBlockReason, skiRuns, skiSpanRoute, computeSkiRunRoute, LIFT_LIGHTS, liftLight, liftLightCost, validateSkiLiftSpan } from "./ski.ts";
 import { chooseEvent, landmarkBlock, populationOf, RANKS, rankFor } from "./progress.ts";
 import { buildingInfo, readBudget, refundForLevel, serviceInfo, woodRefundForLevel, woodRefundForService } from "./catalog.ts";
 import {
@@ -45,6 +45,7 @@ import {
   cellIndex,
   inBounds,
   uniqueCells,
+  worldToCell,
 } from "./grid.ts";
 import { NEW_CITY_TICK } from "./climate.ts";
 import { pourTerrain as generateTerrain, type MapGenOptions } from "./terrain.ts";
@@ -992,6 +993,24 @@ export function applyCommand(city: CityState, command: Command): ApplyResult {
     setBuildingRot(city, index, nextRot);
     city.revision += 1;
     return { ok: true, spent: 0, applied: [index], rejected };
+  }
+
+  if (command.type === "liftLight") {
+    const index = command.index;
+    const level = liftLight(city, index) + 1;
+    if (city.services[index] !== ServiceKind.SkiLift || level > LIFT_LIGHTS.length) return { ok: false, reason: "rejected", spent: 0, applied, rejected: [index] };
+    const cost = liftLightCost(city, index, level);
+    if (!pay(cost)) return { ok: false, reason: "funds", spent: 0, applied, rejected: [index] };
+    // Lifts from old saves know no summit station yet
+    const { summit } = computeSkiRunRoute(city, index);
+    const spot = worldToCell(city, summit.x, summit.z);
+    const top = spot ? cellIndex(city, spot.x, spot.y) : index;
+    const lifts = (ensureProgress(city).skiLifts ??= {});
+    const span = lifts[index] ?? { summitCell: top };
+    lifts[index] = { ...span, light: level };
+    city.funds -= spent;
+    city.revision += 1;
+    return { ok: true, spent: cost, applied: [index], rejected };
   }
 
   if (command.type === "funpark") {

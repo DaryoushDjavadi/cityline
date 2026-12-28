@@ -995,6 +995,14 @@ export function createShowTown(id: string, report?: ShowTownReport): CityState {
   city.revision += 1;
   if (report) report.missing = b.missing;
   clearRuns(city);
+  // Night skiing: the first run has the full light show, the others plain floodlight
+  let stages = 3;
+  for (let i = 0; i < city.services.length; i += 1) {
+    if (city.services[i] !== ServiceKind.SkiLift) continue;
+    for (let k = 0; k < stages; k += 1) applyCommand(city, { type: "liftLight", index: i });
+    stages = 1;
+  }
+  city.funds = SHOW_TOWN_FUNDS;
   // Jumps and rails point the way people ride, now that the runs have their final bows
   for (let i = 0; i < city.services.length; i += 1) {
     if (isFunparkService(city.services[i]!)) applyCommand(city, { type: "funpark", index: i, tune: { yaw: funparkYaw(city, i) } });

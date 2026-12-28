@@ -126,7 +126,7 @@ export interface CityProgress {
   /** Fine-tuned snow park pieces: direction, tilt, height, length, paint (funpark.ts). */
   funpark?: Record<number, FunparkTune>;
   /** 0.211: 2-point chairlift endpoints keyed by valley station cell index. */
-  skiLifts?: Record<number, { summitCell: number; model?: number }>;
+  skiLifts?: Record<number, { summitCell: number; model?: number; light?: number }>;
   /** Tourismuszentrum: trainees, reserve and job postings. Missing on old saves. */
   tourism?: {
     trainees: { home: number; slot: number; role?: "janitor" | "artist" | "mascot" | "ranger"; readyAt?: number }[];
@@ -165,7 +165,8 @@ function cloneSkiLifts(raw: CityProgress["skiLifts"]): CityProgress["skiLifts"] 
     const sc = Number((v as { summitCell?: unknown }).summitCell);
     if (!Number.isInteger(sc) || sc < 0) continue;
     const model = Number((v as { model?: unknown }).model);
-    out[idx] = { summitCell: sc, ...(Number.isInteger(model) && model > 0 && model < 16 ? { model } : {}) };
+    const light = Number((v as { light?: unknown }).light);
+    out[idx] = { summitCell: sc, ...(Number.isInteger(model) && model > 0 && model < 16 ? { model } : {}), ...(Number.isInteger(light) && light > 0 && light <= 3 ? { light } : {}) };
     any = true;
   }
   return any ? out : undefined;

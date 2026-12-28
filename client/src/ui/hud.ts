@@ -1,3 +1,4 @@
+import { liftLightPanel, type LiftLightView } from "./liftLightPanel.ts";
 import { funparkPanel, type FunparkView } from "./funparkPanel.ts";
 import { BASE_URL } from "../base.ts";
 import { PLANE_SPECS, type PlaneKind } from "../walk/planeFlight.ts";
@@ -326,7 +327,7 @@ export interface InspectView {
   /** 0.204: Political distribution & Rathaus demands. */
   cityPolitics?: InspectCityPolitics | null;
   /** 0.207: Ski Resort snowboarding entry & snow depth readout. */
-  skiResort?: { cell: number; snowDepthCm: number; system: SnowSystemView; bar?: { treat: SkiTreat | null } } | null;
+  skiResort?: { light?: LiftLightView; cell: number; snowDepthCm: number; system: SnowSystemView; bar?: { treat: SkiTreat | null } } | null;
   /** 0.207: Snow Cannon mode toggle (Auto / Ein / Aus). */
   snowCannon?: { cell: number; mode: SnowCannonMode; active: boolean; snowDepthCm: number; system: SnowSystemView } | null;
   /** Kicker, rail, box or pipe of the snow park. */
@@ -390,6 +391,7 @@ export interface HudControls {
   onSkiTreat?: (id: SkiTreat) => void;
   onStartSnowboarding?: (cell: number, rideLift?: boolean) => void;
   onSnowCannonMode?: (mode: SnowCannonMode) => void;
+  onLiftLight?: (cell: number) => void;
   onFunpark?: { preview: (tune: FunparkTune) => void; save: (tune: FunparkTune | null) => void; snap: () => void };
   onAllSnowCannons?: (mode: SnowCannonMode) => void;
   onRetailPrice?: (tier: PriceTier) => void;
@@ -2200,6 +2202,7 @@ export function createHud(events: HudControls): Hud {
               () => events.onStartSnowboarding?.(sr.cell, true),
             ),
           );
+          if (sr.light) logiNodes.push(liftLightPanel(sr.light, () => events.onLiftLight?.(sr.cell)));
           if (sr.system.total > 0) logiNodes.push(snowSystemPanel(sr.system, null, () => {}, (mode) => events.onAllSnowCannons?.(mode)));
         }
         if (view.snowCannon) {

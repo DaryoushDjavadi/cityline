@@ -1453,3 +1453,15 @@ body[data-cheer] #life-toast { visibility: hidden; }
 #inspector:has(.insp-fp) .insp-stat > svg { display: none; }
 /* A sheet and the event card do not fit on a phone together: the event waits until the sheet is closed */
 @media (max-width: 720px) { body[data-inspect="on"] #event-card { visibility: hidden; } }
+
+/* Floodlight of a ski run (ui/liftLightPanel.ts) */
+.insp-light { display: grid; gap: 10px; }
+.light-stages { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; counter-reset: stage; }
+.light-stages li { display: grid; grid-template-columns: 30px 1fr auto; column-gap: 10px; align-items: center; padding: 8px 12px 8px 8px; border-radius: 11px; background: var(--ls-karte-2); color: var(--ls-tinte); font: 700 15px/1.25 var(--cl-text); }
+.light-stages li::before { counter-increment: stage; content: counter(stage); grid-row: span 2; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--ls-karte-3); font-weight: 800; }
+.light-stages li[data-state="on"] { background: var(--ls-gelb); }
+.light-stages li[data-state="on"]::before { background: var(--ls-karte); }
+.light-stages li[data-state="later"] { color: var(--ls-tinte-2); }
+.light-stages em { font: 700 14px/1.2 var(--cl-text); }
+.light-stages small { grid-column: 2 / -1; font: 500 14px/1.25 var(--cl-text); }
+.fp-snap:disabled { background: var(--ls-karte-3); color: var(--ls-tinte-2); box-shadow: none; }
