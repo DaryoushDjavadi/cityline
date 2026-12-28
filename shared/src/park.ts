@@ -57,6 +57,8 @@ export const TILE = {
 } as const;
 
 export type ParkObject = "path" | "food" | "drink" | "souvenir" | "bench" | "bin" | "toilet" | "tree" | "flowers" | "entrance";
+/** Seconds at the bin: arm up, throw. */
+export const TOSS_SEC = 1.5;
 export const PARK_OBJECTS: ParkObject[] = ["path", "food", "drink", "souvenir", "bench", "bin", "toilet", "tree", "flowers", "entrance"];
 export type StandKind = "food" | "drink" | "souvenir";
 export const STANDS: StandKind[] = ["food", "drink", "souvenir"];
@@ -939,6 +941,9 @@ export interface Walker {
   say?: { text: string; icon: string; tone: "good" | "bad" | "info"; until: number };
   /** Seconds (crowd clock) until the snack in the hand is finished; then it goes into a bin. */
   snackUntil?: number;
+  /** Bin tile while the rubbish flies in (see TOSS_SEC), and what it was. */
+  toss?: number;
+  tossed?: number;
   /** Grows with time and drinks; at 70 the next stop is a toilet. */
   bladder?: number;
   /** Behind a door (toilet): not visible. */
@@ -1743,7 +1748,7 @@ export class ParkCrowd {
     };
     if (walker.snack !== undefined && walker.snackUntil !== undefined && this.time > walker.snackUntil) {
       // Finished: the empty cup goes into the next bin (or back into the bag).
-      if (insert("bin", 16)) return;
+      if (insert("bin", 32)) return;
       walker.snack = undefined;
       walker.snackUntil = undefined;
     }
@@ -1971,7 +1976,11 @@ export class ParkCrowd {
     } else {
       walker.state = "buy";
       walker.wait = 0.9;
+      walker.toss = undefined;
       if (goal.kind === "bin") {
+        walker.toss = goal.target;
+        walker.tossed = walker.snack;
+        walker.wait = TOSS_SEC;
         walker.snack = undefined;
         walker.snackUntil = undefined;
       } else if (goal.kind === "toilet") {

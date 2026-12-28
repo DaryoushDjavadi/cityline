@@ -4,7 +4,7 @@
  */
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { localSnowDepthMeters, pisteDownYaw, pistePoint, sampleLiveTerrainHeight, snowVisualLiftAt, type CityState, type SkiRunRoute, type SnowCannonSpray } from "../../../shared/src/index.ts";
+import { localSnowDepthMeters, pisteDownYaw, pisteNear, pistePoint, sampleLiveTerrainHeight, snowVisualLiftAt, type CityState, type SkiRunRoute, type SnowCannonSpray } from "../../../shared/src/index.ts";
 import { box, compose, type Part } from "./models.ts";
 import { STYLE } from "./modelStyle.ts";
 import { cellTaken } from "./skiLiftModels.ts";
@@ -56,7 +56,7 @@ export class PisteLights {
     const skins: THREE.BufferGeometry[] = [];
     for (const { route, stage } of runs) {
       if (stage < 1 || route.path.length < 40) continue;
-      const own = this.lampsOf(city, route, stage);
+      const own = this.lampsOf(city, route, stage, runs.map((run) => run.route));
       lamps.push(...own);
       const skin = this.skin(city, route, own, STAGES[stage - 1]!, sprays);
       if (skin) skins.push(skin);
@@ -91,7 +91,7 @@ export class PisteLights {
     this.glow.add(new THREE.Points(points, this.halo));
   }
 
-  private lampsOf(city: CityState, route: SkiRunRoute, stage: number): Lamp[] {
+  private lampsOf(city: CityState, route: SkiRunRoute, stage: number, all: readonly SkiRunRoute[]): Lamp[] {
     const { gap } = STAGES[stage - 1]!;
     const count = Math.max(2, Math.round((route.path.length - 14) / gap) + 1);
     const lamps: Lamp[] = [];
@@ -107,7 +107,7 @@ export class PisteLights {
         const dz = at.z - route.valley.z;
         const up = dx * Math.sin(route.upYaw) + dz * Math.cos(route.upYaw);
         if (up > -6 && up < route.length + 6 && Math.abs(dx * Math.cos(route.upYaw) - dz * Math.sin(route.upYaw)) < 9) return false;
-        return !cellTaken(city, at.x, at.z);
+        return !cellTaken(city, at.x, at.z) && all.every((other) => pisteNear(other, at.x, at.z).dist > PISTE_HALF + 1);
       });
       if (!spot) continue;
       const { along, side } = spot;

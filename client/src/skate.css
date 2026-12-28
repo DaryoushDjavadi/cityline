@@ -108,7 +108,8 @@ body:is(.skate-mode, .skate-build) :is(#topbar, #rail, #dock, #demand, #zoom-rai
   .sk-piece { grid-template-columns: minmax(0, 1fr); }
   .sk-swatches { flex-wrap: nowrap; justify-content: space-between; }
   .sk-swatches button { flex: 1; min-width: 0; max-width: 60px; }
-  .sk-piece-acts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+  .sk-piece-acts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .sk-piece-acts .sk-ok:nth-child(5) { grid-column: span 2; }
   .sk-piece-acts .sk-tool { padding: 0 4px; }
   .sk-plans { grid-template-columns: 1fr 1fr; }
 }

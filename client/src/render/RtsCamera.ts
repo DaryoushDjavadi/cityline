@@ -45,7 +45,7 @@ export class RtsCamera {
   private lastY = 0;
   private viewW = 1;
   private viewH = 1;
-  private focusEase: { x: number; z: number; distance: number } | null = null;
+  private focusEase: { x: number; z: number; distance: number; polar: number; rate: number } | null = null;
   /** Smooth wheel/trackpad zoom: eased towards the goal, keeping the point under the cursor fixed. */
   private zoomGoal: number | null = null;
   private zoomAnchor: { x: number; y: number; rect: DOMRect } | null = null;
@@ -189,12 +189,14 @@ export class RtsCamera {
     return this.focusEase !== null || (this.zoomGoal ?? null) !== null;
   }
 
-  focusNear(x: number, z: number, distance = 138): void {
+  focusNear(x: number, z: number, distance = 138, polar = 0.72, rate = 7.5): void {
     const limit = HALF - 40;
     this.focusEase = {
       x: clamp(x, -limit, limit),
       z: clamp(z, -limit, limit),
       distance: clamp(distance, MIN_DISTANCE, MAX_DISTANCE),
+      polar,
+      rate,
     };
   }
 
@@ -316,11 +318,11 @@ export class RtsCamera {
       }
     }
     if (this.focusEase) {
-      const ease = 1 - Math.exp(-dt * 7.5);
+      const ease = 1 - Math.exp(-dt * this.focusEase.rate);
       this.target.x += (this.focusEase.x - this.target.x) * ease;
       this.target.z += (this.focusEase.z - this.target.z) * ease;
       this.distance += (this.focusEase.distance - this.distance) * ease;
-      this.polar += (0.72 - this.polar) * ease;
+      this.polar += (this.focusEase.polar - this.polar) * ease;
       if (
         Math.hypot(this.focusEase.x - this.target.x, this.focusEase.z - this.target.z) < 0.4
         && Math.abs(this.focusEase.distance - this.distance) < 0.6

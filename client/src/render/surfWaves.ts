@@ -1405,6 +1405,17 @@ export class SurfWavesLayer {
     return 0;
   }
 
+  /** Height of the breaking waves here, over the whole length of the break and down into the trough; 0 on open sea. */
+  swellAt(x: number, z: number): number {
+    for (const sim of this.sims) {
+      if (sim.calm) continue;
+      const { spot } = sim;
+      if (Math.abs(sim.worldToLocal(x, z).along) > spot.zoneLength * 0.5 * REACH || Math.hypot(spot.originX - x, spot.originZ - z) > spot.zoneLength + spot.zoneDepth) continue;
+      return sim.heightAt(x, z) - SURF_WATER_Y;
+    }
+    return 0;
+  }
+
   /** Closest break to a place on the map. */
   nearest(x: number, z: number): SurfWaveSim | null {
     let best: SurfWaveSim | null = null;

@@ -3,7 +3,7 @@ import { cellIndex, CELL_SIZE, COST, cellCoords, cellToWorld, inBounds } from ".
 import { climateAt, type WeatherKind } from "./climate.ts";
 import { cityBuildingRot, cityRotYaw } from "./city.ts";
 import { sampleLiveTerrainHeight, subGridCols, TERRAIN_DELTA_STEP, TERRAIN_SUB_DIV } from "./terraforming.ts";
-import { pisteNear, pistePoint, runPath, RUN_MAX_POINTS, type RunPath, type RunPoints } from "./piste.ts";
+import { pisteNear, pistePoint, runPath, RUN_HALF, RUN_MAX_POINTS, type RunPath, type RunPoints } from "./piste.ts";
 import { cellFlattened, snowLineOf } from "./terrain.ts";
 import { ServiceKind, type CityState } from "./types.ts";
 
@@ -328,6 +328,12 @@ export function liftLight(city: CityState, cell: number): number {
   return city.progress?.skiLifts?.[cell]?.light ?? 0;
 }
 
+/** What the lift is called: its own name, or its place in the order they stand. */
+export function liftLabel(city: CityState, cell: number, own = true): string {
+  const name = own ? city.progress?.skiLifts?.[cell]?.name : undefined;
+  return name ?? `Lift ${Math.max(0, cellsWith(city.services, ServiceKind.SkiLift).indexOf(cell)) + 1}`;
+}
+
 /** Longer runs need more masts and cost more. */
 export function liftLightCost(city: CityState, cell: number, level: number): number {
   const light = LIFT_LIGHTS[level - 1];
@@ -639,6 +645,43 @@ function withPoles(city: CityState, lift: Omit<SkiRunRoute, "path">, throughCann
     }
   }
   return route;
+}
+
+/** Boards along a run: distance from its middle, length of one board, and how high they stand over the snow. */
+export const RUN_BOARDS = { side: RUN_HALF + 1, step: 4, height: 1.05 } as const;
+
+/**
+ * Where the boards beside a run stand: one entry per board and side ([left, right] per step from the valley), 1 = there.
+ * They leave out both ends, other runs that join or cross, tight inner bends and everything that is built.
+ */
+export function runBoards(city: CityState, route: SkiRunRoute, others: readonly SkiRunRoute[]): Uint8Array {
+  const { side, step } = RUN_BOARDS;
+  const count = Math.max(0, Math.floor(route.path.length / step));
+  const boards = new Uint8Array(count * 2);
+  const near = others.filter((other) => other.liftCell !== route.liftCell);
+  for (let i = 0; i < count; i += 1) {
+    if (i * step < 8 || (i + 1) * step > route.path.length - 1) continue;
+    for (const k of [0, 1]) {
+      let free = true;
+      for (const t of [0, 0.5, 1]) {
+        const { x, z } = pistePoint(route, (i + t) * step, (k ? 1 : -1) * side);
+        const cx = Math.floor(x / CELL_SIZE + city.width / 2);
+        const cy = Math.floor(z / CELL_SIZE + city.height / 2);
+        if (!inBounds(city, cx, cy)) free = false;
+        else {
+          const cell = cellIndex(city, cx, cy);
+          if (city.terrain[cell] === 1 || city.services[cell] !== 0 || city.levels[cell]! > 0 || city.roads[cell] !== 0 || city.zones[cell] !== 0) free = false;
+        }
+        if (free && pisteNear(route, x, z).dist < side - 0.8) free = false;
+        if (free && near.some((other) => pisteNear(other, x, z).dist < side + 1)) free = false;
+        if (!free) break;
+      }
+      if (free) boards[i * 2 + k] = 1;
+    }
+  }
+  // A single board on its own looks lost
+  for (let i = 0; i < count; i += 1) for (const k of [0, 1]) if (boards[i * 2 + k] && !boards[(i - 1) * 2 + k] && !boards[(i + 1) * 2 + k]) boards[i * 2 + k] = 0;
+  return boards;
 }
 
 export function computeSkiRunRoute(city: CityState, anchorCell: number, directAnchor = false): SkiRunRoute {

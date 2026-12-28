@@ -288,6 +288,22 @@ export const SERVICES: Record<number, ServiceInfo> = {
     radius: 0,
     blurb: "Gehört zum Skatepark.",
   },
+  [ServiceKind.Seaworld]: {
+    kind: ServiceKind.Seaworld,
+    name: "Meereswelt",
+    cost: COST.seaworld,
+    upkeep: 20,
+    radius: 9,
+    blurb: "Riesiges Aquarium auf 3×3 Feldern für die Fische, die du beim Tauchen fängst und behältst. Je mehr Arten darin schwimmen, desto mehr Eintritt kommt rein.",
+  },
+  [ServiceKind.SeaworldPart]: {
+    kind: ServiceKind.SeaworldPart,
+    name: "Meereswelt",
+    cost: 0,
+    upkeep: 0,
+    radius: 0,
+    blurb: "Gehört zur Meereswelt.",
+  },
   [ServiceKind.DecoAllotment]: {
     kind: ServiceKind.DecoAllotment,
     name: "Schrebergarten",

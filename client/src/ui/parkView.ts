@@ -2460,6 +2460,12 @@ export class ParkView {
     const along = Math.atan2(-end.t[0], -end.t[2]);
     const az = first ? along + 0.85 : along;
     const polar = first ? 0.4 : 0.92;
+    // A loop stands in the way when seen from behind: look at it, and at what follows, from the side
+    if (piece === "loop" || coaster.pieces.slice(-2).includes("loop")) {
+      const wide = window.innerWidth < window.innerHeight ? 8 : 0;
+      scene.flyTo(x, z, dist + wide + (piece === "loop" ? 7 : 5), along + 1.15, 0.6, y + (piece === "loop" ? 2 : 1), 1);
+      return;
+    }
     scene.flyTo(x, z, dist, az, 0.45, y, polar);
   }
 

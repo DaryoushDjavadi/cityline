@@ -4,7 +4,7 @@ import { applySea, cleanDiveMessage, cloneSea, createShowTown, MONSTER_BOUNTY, p
 
 const city: CityState = createShowTown("schau-kokosbucht")!;
 const harbor = city.progress!;
-harbor.sea = { seq: 2, boats: [{ id: 1, owner: "Ada", home: 0, x: 0, z: 0, heading: 0, path: [], readyAt: 0, hold: [], divers: [], lastCatch: 0, lastBounty: 0 }], taken: {}, book: {}, earned: 0 };
+harbor.sea = { seq: 2, boats: [{ id: 1, owner: "Ada", home: 0, x: 0, z: 0, heading: 0, path: [], readyAt: 0, hold: [], divers: [], lastCatch: 0, lastBounty: 0 }], taken: {}, book: {}, tank: [], earned: 0 };
 const boat = harbor.sea.boats[0]!;
 city.tick = 1000;
 

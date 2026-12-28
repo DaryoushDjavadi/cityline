@@ -1,7 +1,8 @@
 import { applyTerrainBrush } from "./terraforming.ts";
 import { cleanFunparkTune } from "./funparkTune.ts";
-import { cleanSkatePieces, skateChangeCost } from "./skatePieces.ts";
-import { skatePieces, skateparkAnchorOf, skateparkCells } from "./skatepark.ts";
+import { cleanSkatePieces, mergeSkate, mergeSkateExt, skateArea, skateChangeCost, skateDiff, type SkateExt } from "./skatePieces.ts";
+import { hasSeaworld, SEAWORLD_SPECIES, speciesCaught } from "./sea.ts";
+import { skateExt, skatePieces, skateparkAnchorOf, skateparkCells } from "./skatepark.ts";
 import { LIFT_MODELS, isFunparkService, isLiftSummit, isOnRun, skiLiftPlacementBlockReason, skiRuns, computeSkiRunRoute, LIFT_LIGHTS, liftLight, liftLightCost, validateSkiLiftSpan } from "./ski.ts";
 import { layRuns, runSignature, setRun } from "./piste.ts";
 import { chooseEvent, landmarkBlock, populationOf, RANKS, rankFor } from "./progress.ts";
@@ -181,10 +182,66 @@ export function skateparkProblem(city: CityState, anchor: number): string | null
   return null;
 }
 
+/** Why the park cannot take on this shape, or null. Its own cells are always fine. */
+export function skateExtProblem(city: CityState, anchor: number, ext: SkateExt): string | null {
+  const cells = skateparkCells(city, anchor, ext);
+  if (!cells) return "Hier ist die Karte zu Ende.";
+  const taken = cells.some((cell) => skateparkAnchorOf(city, cell) !== anchor && (!lotCellFree(city, cell, -1) || isLiftSummit(city, cell)));
+  return taken ? "Hier steht etwas im Weg (Straße, Gebäude, Wasser oder Strand)." : null;
+}
+
 function stampSkatepark(city: CityState, anchor: number): number[] {
   const cells = skateparkCells(city, anchor)!;
   cells.forEach((cell, k) => {
     city.services[cell] = k === 0 ? ServiceKind.Skatepark : ServiceKind.SkateparkPart;
+    city.lines[cell] = 0;
+    city.pipes[cell] = 0;
+    city.budget[cell] = 100;
+    city.skills[cell] = 0;
+    clearBuildingRot(city, cell);
+  });
+  recomputeAround(city, city.lines, cells);
+  recomputeAround(city, city.pipes, cells);
+  return cells;
+}
+
+/* ---- Meereswelt: 3×3 cells like the Erlebnispark, the ground is levelled (see seaworldLevel) ---- */
+
+/** Why there can be no Meereswelt yet, or null. */
+export function seaworldBlock(city: CityState): string | null {
+  if (city.progress?.off) return "Die Meereswelt gibt es nur in freien Städten, nicht in Levels.";
+  if (hasSeaworld(city)) return "Die Meereswelt steht schon, es gibt sie nur einmal.";
+  const known = speciesCaught(city);
+  if (known < SEAWORLD_SPECIES) return `Erst ${SEAWORLD_SPECIES} verschiedene Fischarten beim Tauchen fangen (bisher ${known}).`;
+  return null;
+}
+
+export function seaworldProblem(city: CityState, centre: number): string | null {
+  const block = seaworldBlock(city);
+  if (block) return block;
+  const cells = tierparkCells(city, centre);
+  if (!cells) return "Die Meereswelt braucht 3×3 Felder und darf nicht am Kartenrand stehen.";
+  if (!cells.every((cell) => lotCellFree(city, cell, -1) && !isLiftSummit(city, cell))) return "Die Meereswelt braucht 3×3 freie Felder (ohne Straße, Gebäude, Wasser, Strand).";
+  if (tierparkRoadSide(city, centre) === null) return "Eine Straße muss an eine Seite der 3×3 Fläche grenzen. Mitte der Fläche anklicken.";
+  return null;
+}
+
+/** Centre of the Meereswelt this cell belongs to, or -1. */
+export function seaworldAnchorOf(city: CityState, index: number): number {
+  const kind = city.services[index];
+  if (kind === ServiceKind.Seaworld) return index;
+  if (kind !== ServiceKind.SeaworldPart) return -1;
+  const { x, y } = cellCoords(city, index);
+  for (const [dx, dy] of LOT_RING) {
+    if (inBounds(city, x + dx, y + dy) && city.services[cellIndex(city, x + dx, y + dy)] === ServiceKind.Seaworld) return cellIndex(city, x + dx, y + dy);
+  }
+  return -1;
+}
+
+function stampSeaworld(city: CityState, centre: number): number[] {
+  const cells = tierparkCells(city, centre)!;
+  cells.forEach((cell, k) => {
+    city.services[cell] = k === 0 ? ServiceKind.Seaworld : ServiceKind.SeaworldPart;
     city.lines[cell] = 0;
     city.pipes[cell] = 0;
     city.budget[cell] = 100;
@@ -553,6 +610,7 @@ export function placeBlockReason(
     return "Eine Straße muss an eine Seite der 3×2 Flughafen-Fläche grenzen.";
   }
   if (action === "service" && extra?.kind === ServiceKind.Skatepark) return skateparkProblem(city, index) ?? "Hier geht der Skatepark nicht.";
+  if (action === "service" && extra?.kind === ServiceKind.Seaworld) return seaworldProblem(city, index) ?? "Hier geht die Meereswelt nicht.";
   if (isLiftSummit(city, index)) return "Hier steht die Gipfelstation eines Lifts.";
   if (isWater(city, index) && action === "service") return "Auf Wasser kann man nicht bauen.";
   if (isBeach(city, index) && skiKind(extra?.kind)) return "Skigebiet und Funpark gehören auf den Berg, nicht an den Strand.";
@@ -650,6 +708,8 @@ export function canPlace(
   if (action === "service" && extra?.kind === ServiceKind.AirportPart) return false;
   if (action === "service" && extra?.kind === ServiceKind.SkateparkPart) return false;
   if (action === "service" && extra?.kind === ServiceKind.Skatepark) return skateparkProblem(city, index) === null;
+  if (action === "service" && extra?.kind === ServiceKind.SeaworldPart) return false;
+  if (action === "service" && extra?.kind === ServiceKind.Seaworld) return seaworldProblem(city, index) === null;
   if (action === "service" && extra?.kind === ServiceKind.Tierpark) return tierparkBlock(city, extra.kind) === null && tierparkLotFree(city, index);
   if (action === "service" && extra?.kind === ServiceKind.Airport) return airportLotFree(city, index);
   if (action !== "bulldoze" && isWater(city, index)) return false;
@@ -790,7 +850,7 @@ function costOf(action: PlaceAction, kind?: ServiceId, mode?: "flat" | "raise"):
 
 /** Services that span several cells or anchor ships/planes/parks stay where they are. */
 const FIXED_SERVICES: readonly number[] = [
-  ServiceKind.Harbor, ServiceKind.Airport, ServiceKind.AirportPart, ServiceKind.Skatepark, ServiceKind.SkateparkPart, ServiceKind.Tierpark, ServiceKind.TierparkPart,
+  ServiceKind.Harbor, ServiceKind.Airport, ServiceKind.AirportPart, ServiceKind.Skatepark, ServiceKind.SkateparkPart, ServiceKind.Seaworld, ServiceKind.SeaworldPart, ServiceKind.Tierpark, ServiceKind.TierparkPart,
   ServiceKind.ZooSavanna, ServiceKind.ZooForest, ServiceKind.ZooWater, ServiceKind.ZooPolar, ServiceKind.ZooMeadow,
 ];
 
@@ -958,7 +1018,9 @@ export function canRotateCityCell(city: CityState, index: number): boolean {
       service === ServiceKind.TierparkPart ||
       service === ServiceKind.AirportPart ||
       service === ServiceKind.Skatepark ||
-      service === ServiceKind.SkateparkPart
+      service === ServiceKind.SkateparkPart ||
+      service === ServiceKind.Seaworld ||
+      service === ServiceKind.SeaworldPart
     ) return false;
     if (service === ServiceKind.Tierpark && isBigTierpark(city, index)) return false;
     if (service === ServiceKind.Airport && isBigAirport(city, index)) return false;
@@ -1080,6 +1142,21 @@ function carryOut(city: CityState, command: Command): ApplyResult {
     return { ok: true, spent: cost, applied: [index], rejected };
   }
 
+  if (command.type === "liftStyle") {
+    const span = city.progress?.skiLifts?.[command.index];
+    if (!span || city.services[command.index] !== ServiceKind.SkiLift) return { ok: false, reason: "rejected", spent: 0, applied, rejected: [command.index] };
+    if (command.name !== undefined) {
+      if (command.name) span.name = command.name;
+      else delete span.name;
+    }
+    if (command.color !== undefined) {
+      if (command.color > 0) span.color = command.color;
+      else delete span.color;
+    }
+    city.revision += 1;
+    return { ok: true, spent: 0, applied: [command.index], rejected };
+  }
+
   if (command.type === "piste") {
     const index = command.index;
     if (!setRun(city, index, command.points)) return { ok: false, reason: "rejected", spent: 0, applied, rejected: [index] };
@@ -1098,10 +1175,24 @@ function carryOut(city: CityState, command: Command): ApplyResult {
   if (command.type === "skatepark") {
     const index = command.index;
     if (city.services[index] !== ServiceKind.Skatepark) return { ok: false, reason: "rejected", spent: 0, applied, rejected: [index] };
-    const pieces = cleanSkatePieces(command.pieces);
-    const cost = skateChangeCost(skatePieces(city, index), pieces);
+    // Two players building at once: both changes count
+    const before = skatePieces(city, index);
+    const from = skateExt(city, index);
+    const base = command.base ?? { pieces: before, ext: from };
+    const ext = mergeSkateExt(from, base.ext, command.ext ?? from);
+    if (skateExtProblem(city, index, ext)) return { ok: false, reason: "rejected", spent: 0, applied, rejected: [index] };
+    const pieces = cleanSkatePieces(mergeSkate(before, skateDiff(base.pieces, command.pieces)), ext);
+    const cost = skateChangeCost(before, pieces, from, ext);
     if (cost > 0 && !pay(cost)) return { ok: false, reason: "funds", spent: 0, applied, rejected: [index] };
-    (ensureProgress(city).skateparks ??= {})[index] = { pieces };
+    const old = skateparkCells(city, index) ?? [];
+    (ensureProgress(city).skateparks ??= {})[index] = { pieces, ...(skateArea(ext) > 16 ? { ext } : {}) };
+    if (ext.some((side, k) => side !== from[k])) {
+      const now = new Set(stampSkatepark(city, index));
+      for (const cell of old) if (!now.has(cell)) {
+        city.services[cell] = ServiceKind.None;
+        city.budget[cell] = 100;
+      }
+    }
     city.funds -= cost;
     city.revision += 1;
     return { ok: true, spent: cost, applied: [index], rejected };
@@ -1381,6 +1472,12 @@ function carryOut(city: CityState, command: Command): ApplyResult {
       city.revision += 1;
       return { ok: true, spent, applied: lot, rejected };
     }
+    if (command.kind === ServiceKind.Seaworld) {
+      const lot = stampSeaworld(city, index);
+      city.funds -= spent;
+      city.revision += 1;
+      return { ok: true, spent, applied: lot, rejected };
+    }
     if (command.kind === ServiceKind.Skatepark) {
       const lot = stampSkatepark(city, index);
       city.funds -= spent;
@@ -1476,6 +1573,19 @@ function carryOut(city: CityState, command: Command): ApplyResult {
         if (parks) {
           delete parks[skate];
           if (Object.keys(parks).length === 0) delete city.progress!.skateparks;
+        }
+        continue;
+      }
+      const world = seaworldAnchorOf(city, index);
+      if (world >= 0) {
+        // The fish wait for the next one
+        city.funds += Math.floor((serviceInfo(ServiceKind.Seaworld)?.cost ?? 0) / 5);
+        for (const cell of tierparkCells(city, world) ?? [world]) {
+          if (city.services[cell] !== ServiceKind.Seaworld && city.services[cell] !== ServiceKind.SeaworldPart) continue;
+          city.services[cell] = ServiceKind.None;
+          city.budget[cell] = 100;
+          city.skills[cell] = 0;
+          applied.push(cell);
         }
         continue;
       }

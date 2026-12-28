@@ -1,6 +1,6 @@
 /** Models of the skate park, built from the same side views that the riding uses. */
 import * as THREE from "three";
-import { pieceTurn, SKATE_HALF, SKATE_PAINTS, SKATE_SHAPES, shapeHeight, type SkateKind, type SkatePiece } from "../../../shared/src/index.ts";
+import { pieceTurn, SKATE_PAINTS, SKATE_SHAPES, shapeHeight, skateBounds, type SkateBounds, type SkateKind, type SkatePiece } from "../../../shared/src/index.ts";
 import { box, compose, signText, type Part } from "./models.ts";
 import { STYLE } from "./modelStyle.ts";
 
@@ -267,39 +267,40 @@ export const pieceGeometry = (kind: SkateKind, paint: number): THREE.BufferGeome
   join([{ s: pieceSolid(kind), color: SKATE_PAINTS[paint]?.hex ?? SKATE_PAINTS[0].hex, sin: 0, cos: 1, x: 0, y: 0, z: 0 }]);
 
 /** Slab, light masts and sign; the sides reach down to the lowest ground. */
-function slabSolid(depth: number): Solid {
+function slabSolid(depth: number, { x0, z0, x1, z1 }: SkateBounds): Solid {
   const s = solid();
-  const H = SKATE_HALF;
-  flat(s, [[-H, 0, -H], [H, 0, -H], [H, 0, H], [-H, 0, H]], [0, 1, 0], CONCRETE);
+  flat(s, [[x0, 0, z0], [x1, 0, z0], [x1, 0, z1], [x0, 0, z1]], [0, 1, 0], CONCRETE);
   for (const [nx, nz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-    const a: V3 = nx ? [nx * H, 0, -H] : [-H, 0, nz * H];
-    const b: V3 = nx ? [nx * H, 0, H] : [H, 0, nz * H];
+    const [ex, ez] = [nx > 0 ? x1 : x0, nz > 0 ? z1 : z0];
+    const a: V3 = nx ? [ex, 0, z0] : [x0, 0, ez];
+    const b: V3 = nx ? [ex, 0, z1] : [x1, 0, ez];
     flat(s, [a, b, [b[0], -depth, b[2]], [a[0], -depth, a[2]]], [nx, 0, nz], SIDE);
   }
-  const line = (x0: number, z0: number, x1: number, z1: number, color: number, y = 0.008): void => flat(s, [[x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1]], [0, 1, 0], color);
-  for (let i = -3; i <= 3; i += 1) {
-    line(i * 5 - 0.03, -H, i * 5 + 0.03, H, JOINT);
-    line(-H, i * 5 - 0.03, H, i * 5 + 0.03, JOINT);
-  }
+  const line = (ax: number, az: number, bx: number, bz: number, color: number, y = 0.008): void => flat(s, [[ax, y, az], [bx, y, az], [bx, y, bz], [ax, y, bz]], [0, 1, 0], color);
+  for (let x = x0 + 5; x < x1; x += 5) line(x - 0.03, z0, x + 0.03, z1, JOINT);
+  for (let z = z0 + 5; z < z1; z += 5) line(x0, z - 0.03, x1, z + 0.03, JOINT);
   // Painted border and two broad diagonal strokes like on a sports court
-  for (const side of [-1, 1]) {
-    line(side * (H - 0.32) - 0.11, -H + 0.2, side * (H - 0.32) + 0.11, H - 0.2, STYLE.yellow, 0.012);
-    line(-H + 0.2, side * (H - 0.32) - 0.11, H - 0.2, side * (H - 0.32) + 0.11, STYLE.yellow, 0.012);
-  }
-  for (const [at, color] of [[-1.3, STYLE.teal], [1.3, STYLE.brick]] as const) flat(s, [[-H, 0.014, at - 7], [-H, 0.014, at - 5], [H, 0.014, at + 7], [H, 0.014, at + 5]], [0, 1, 0], color);
+  for (const x of [x0 + 0.32, x1 - 0.32]) line(x - 0.11, z0 + 0.2, x + 0.11, z1 - 0.2, STYLE.yellow, 0.012);
+  for (const z of [z0 + 0.32, z1 - 0.32]) line(x0 + 0.2, z - 0.11, x1 - 0.2, z + 0.11, STYLE.yellow, 0.012);
+  const mid = (z0 + z1) / 2;
+  for (const [off, color] of [[-1.3, STYLE.teal], [1.3, STYLE.brick]] as const) flat(s, [[x0, 0.014, mid + off - 7], [x0, 0.014, mid + off - 5], [x1, 0.014, mid + off + 7], [x1, 0.014, mid + off + 5]], [0, 1, 0], color);
   const parts: Part[] = [];
-  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
-    const [x, z] = [sx * (H - 0.18), sz * (H - 0.18)];
+  // A mast at each corner, on long sides one more in between
+  const masts = (from: number, to: number): [number, number][] => (to - from > 50 ? [[from + 0.18, -1], [(from + to) / 2, 0], [to - 0.18, 1]] : [[from + 0.18, -1], [to - 0.18, 1]]);
+  for (const [x, sx] of masts(x0, x1)) for (const [z, sz] of masts(z0, z1)) {
+    if (sx === 0 && sz === 0) continue;
     parts.push(cyl(x, 3.6, z, 0.07, 7.2, 0.1, STYLE.plum), box(x - sx * 0.35, 7.2, z - sz * 0.35, 0.95, 0.16, 0.95, STYLE.plum), box(x - sx * 0.35, 7.09, z - sz * 0.35, 0.75, 0.08, 0.75, STYLE.lamp));
   }
-  parts.push(box(0, 4.1, -H + 0.12, 9.4, 1.5, 0.16, STYLE.plum), cyl(-4.4, 2.05, -H + 0.12, 0.08, 4.1, 0.08, STYLE.plum), cyl(4.4, 2.05, -H + 0.12, 0.08, 4.1, 0.08, STYLE.plum));
+  // On wide parks beside the mast in the middle
+  const sign = (x0 + x1) / 2 + (x1 - x0 > 50 ? 7 : 0);
+  parts.push(box(sign, 4.1, z0 + 0.12, 9.4, 1.5, 0.16, STYLE.plum), cyl(sign - 4.4, 2.05, z0 + 0.12, 0.08, 4.1, 0.08, STYLE.plum), cyl(sign + 4.4, 2.05, z0 + 0.12, 0.08, 4.1, 0.08, STYLE.plum));
   addParts(s, parts);
   for (const back of [false, true]) {
     const text = solid();
     addParts(text, signText("SKATEPARK", 0, 4.6, 0.1, 0.17, STYLE.cream));
     for (let i = 0; i < text.position.length; i += 3) {
       const k = back ? -1 : 1;
-      s.position.push(text.position[i]! * k, text.position[i + 1]!, -H + 0.12 + text.position[i + 2]! * k);
+      s.position.push(sign + text.position[i]! * k, text.position[i + 1]!, z0 + 0.12 + text.position[i + 2]! * k);
       s.normal.push(text.normal[i]! * k, text.normal[i + 1]!, text.normal[i + 2]! * k);
       s.color.push(text.color[i]!, text.color[i + 1]!, text.color[i + 2]!);
     }
@@ -310,9 +311,9 @@ function slabSolid(depth: number): Solid {
 }
 
 /** The whole park as one shape around its middle. */
-export function skateparkGeometry(pieces: readonly SkatePiece[], depth: number, x = 0, z = 0): THREE.BufferGeometry {
+export function skateparkGeometry(pieces: readonly SkatePiece[], depth: number, x = 0, z = 0, bounds: SkateBounds = skateBounds()): THREE.BufferGeometry {
   return join([
-    { s: slabSolid(depth), color: 0, sin: 0, cos: 1, x, y: 0, z },
+    { s: slabSolid(depth, bounds), color: 0, sin: 0, cos: 1, x, y: 0, z },
     ...pieces.map((p) => ({ s: pieceSolid(p.k), color: SKATE_PAINTS[p.c]!.hex, ...pieceTurn(p), x: x + p.x, y: 0.02, z: z + p.z })),
   ]);
 }

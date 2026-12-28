@@ -19,6 +19,7 @@ import {
   inspectionIn,
   wearOf,
   LEVEL_H,
+  MAX_LEVEL,
   UNIT_M,
   PARK_INFO,
   PIECE_INFO,
@@ -118,7 +119,7 @@ export const PIECE_WHY: Record<string, string> = {
   coaster_track: "Im Weg: hier liegt schon eine Achterbahn.",
   coaster_blocked: "Im Weg: hier steht ein Stand, Baum oder anderes Gebäude.",
   coaster_edge: "Würde den Park verlassen.",
-  coaster_high: "Zu hoch: die Höchsthöhe (Stufe 8) ist erreicht.",
+  coaster_high: `Zu hoch: Mehr als ${MAX_LEVEL} Stufen gehen nicht.`,
   coaster_low: "Geht nicht tiefer: die Strecke liegt schon am Boden.",
   coaster_cross: "Die Strecke würde sich selbst kreuzen (kein Platz für die Durchfahrt).",
   coaster_closed: "Der Rundkurs ist schon geschlossen.",
@@ -531,6 +532,8 @@ export class RidePanel {
       return;
     }
     this.hooks.command({ op: "cpiece", coaster: coaster.id, piece: this.piece });
+    // Hardly anyone wants two in a row, and the next piece should be the easy one
+    if (this.piece === "loop") this.piece = "straight";
     this.hooks.sound("place");
   }
 

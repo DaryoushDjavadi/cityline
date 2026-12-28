@@ -27,6 +27,15 @@ interface CarPark {
 const REACH = 75; // world units (~7 cells)
 const MAX_ICONS = 14;
 
+/** Who stands where, as one player tells the others: every client would otherwise fill the bays its own way. */
+export interface ParkingNews {
+  lots: [index: number, bays: (string | null)[]][];
+  search: string[];
+  misses: number;
+}
+/** After this long without news a client runs its own bays again. */
+const LED_FOR = 14;
+
 function rand(seed: string, salt: number): number {
   let h = 2166136261 ^ salt;
   for (let i = 0; i < seed.length; i += 1) h = Math.imul(h ^ seed.charCodeAt(i), 16777619);
@@ -72,6 +81,7 @@ export class CityParking {
   private icons: THREE.Sprite[] = [];
   private material: THREE.SpriteMaterial | null = null;
   private time = 0;
+  private ledUntil = -1;
   /** Cars that gave up without a bay (for hints). */
   misses = 0;
 
@@ -87,6 +97,47 @@ export class CityParking {
     const alive = new Set(this.lots.map((lot) => lot.index));
     for (const [id, car] of this.cars) {
       if (car.mode === "parked" && !alive.has(car.lot)) this.cars.set(id, { mode: "drive", timer: 20, lot: -1, bay: -1 });
+    }
+  }
+
+  /** True while another player says who parks where. */
+  get led(): boolean {
+    return this.time < this.ledUntil;
+  }
+
+  news(): ParkingNews {
+    const search: string[] = [];
+    for (const [id, car] of this.cars) if (car.mode === "search" && search.length < MAX_ICONS) search.push(id);
+    return { lots: this.lots.map((lot) => [lot.index, lot.bays.slice()]), search, misses: this.misses };
+  }
+
+  /** Same bays, same searching cars, same count as with the player who leads. */
+  adopt(news: ParkingNews): void {
+    this.ledUntil = this.time + LED_FOR;
+    this.misses = news.misses;
+    const told = new Map(news.lots);
+    const parked = new Set<string>();
+    for (const lot of this.lots) for (const id of told.get(lot.index) ?? []) if (id) parked.add(id);
+    for (const [id, car] of this.cars) if (car.mode === "parked" && !parked.has(id)) this.leave(id, car);
+    for (const lot of this.lots) {
+      const bays = told.get(lot.index);
+      if (!bays) continue;
+      lot.bays = lot.bays.map((_, bay) => bays[bay] ?? null);
+      lot.bays.forEach((id, bay) => {
+        if (!id) return;
+        const car = this.cars.get(id);
+        if (car?.mode === "parked" && car.lot === lot.index && car.bay === bay) return;
+        this.cars.set(id, { mode: "parked", timer: 20 + rand(id, 3) * 30, lot: lot.index, bay });
+      });
+    }
+    const search = new Set(news.search);
+    for (const [id, car] of this.cars) {
+      if (car.mode === "parked") continue;
+      if (search.has(id)) car.mode = "search";
+      else if (car.mode === "search") {
+        car.mode = "drive";
+        car.timer = 20;
+      }
     }
   }
 
@@ -146,6 +197,7 @@ export class CityParking {
     if (dt <= 0) return;
     const live = new Set<string>();
     let searchingNear = 0;
+    const led = this.led;
     for (const walker of walkers) {
       live.add(walker.id);
       let car = this.cars.get(walker.id);
@@ -154,6 +206,10 @@ export class CityParking {
         // for a bay soon (it used to wait 15–65 s and was always gone first, so nobody ever parked).
         car = { mode: "drive", timer: 2 + rand(walker.id, 1) * 10, lot: -1, bay: -1 };
         this.cars.set(walker.id, car);
+      }
+      if (led) {
+        if (car.mode === "search" && Math.hypot(walker.x - focus.x, walker.z - focus.z) < 140) searchingNear += 1;
+        continue;
       }
       car.timer -= dt;
       if (car.mode === "parked") {

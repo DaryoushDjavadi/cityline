@@ -7,6 +7,24 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.249.0",
+    at: "28. Dez 2026, 00:55 Uhr",
+    title: "Meereswelt, Banden und größere Skateparks",
+    items: [
+      "Neu: die Meereswelt. Fische vom Tauchen behalten, begehbar mit mehreren Kameras",
+      "Tauchen: das eigene Boot kommt zum Kumpel mit und nimmt den Fang auf, bessere Harpunen nach genug Fischen, Sonar mit Radarbild",
+      "Skilifte haben Namen und Farben, beim Pisten-Formen kannst du zwischen den Pisten wechseln",
+      "Skipisten haben Banden am Rand, die Ankerpunkte lassen sich ruhig ziehen",
+      "Skatepark größer ziehen: am gelben Pfeil ziehen, dann speichern",
+      "Skatepark: Rails rasten aneinander ein, zwei Leute können gleichzeitig umbauen",
+      "Skateboard: an der Spine von Rampe zu Rampe, aus dem Grind mit Ollie oder Flip heraus",
+      "Wakeboard: die Surfwellen lassen sich fahren und als Schanze nehmen",
+      "Parkplätze und Unfälle sind im Koop bei allen gleich, Board-Designs und Flugzeuge der anderen sieht man jetzt",
+      "Keine schwarzen Blöcke mehr am PC, Füße und Autos stehen richtig auf der Straße",
+      "Achterbahn: höher bauen, der Looping-Fehler ist weg",
+    ],
+  },
+  {
     version: "0.248.0",
     at: "28. Dez 2026, 23:10 Uhr",
     title: "Zu zweit tauchen",

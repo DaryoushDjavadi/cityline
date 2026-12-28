@@ -126,6 +126,9 @@ export class WakeTrail {
     this.mesh.add(foamMesh);
   }
 
+  /** Waves under the wake. */
+  swell: ((x: number, z: number) => number) | null = null;
+
   reset(boat: WakeBoatState): void {
     this.history.length = 0;
     const sin = Math.sin(boat.yaw);
@@ -171,6 +174,11 @@ export class WakeTrail {
       const fade = Math.min(1, (ROWS - 1 - r) / 14);
       const rx = Math.cos(h.yaw);
       const rz = -Math.sin(h.yaw);
+      // Three looks across are enough for the slope of a wave under this row
+      const wide = Math.max(2, crest + 1.6);
+      const mid = this.swell ? this.swell(h.x, h.z) : 0;
+      const left = this.swell ? this.swell(h.x - rx * wide, h.z - rz * wide) - mid : 0;
+      const right = this.swell ? this.swell(h.x + rx * wide, h.z + rz * wide) - mid : 0;
       for (let c = 0; c < this.cols; c += 1) {
         const k = c - half;
         const side = k < 0 ? -1 : 1;
@@ -180,7 +188,7 @@ export class WakeTrail {
         const y = wakeProfile(lat, crest, height, back);
         const ripple = Math.sin(elapsed * 5 + h.dist * 1.7 + c * 1.1) * 0.018 * Math.min(1, h.speed / 10);
         const i = r * this.cols + c;
-        this.pos.setXYZ(i, h.x + rx * lat * side, WAKE_WATER_Y + 0.03 + WAKE_REST + (y - WAKE_REST + ripple) * fade, h.z + rz * lat * side);
+        this.pos.setXYZ(i, h.x + rx * lat * side, WAKE_WATER_Y + 0.03 + WAKE_REST + (y - WAKE_REST + ripple) * fade + mid + (side < 0 ? left : right) * Math.min(1.4, lat / wide), h.z + rz * lat * side);
         const s = lat - crest;
         const rim = a === half ? 0 : a === half - 1 ? 0.35 : 1;
         // Clear turquoise where light shines through the lip, deeper water in the slopes

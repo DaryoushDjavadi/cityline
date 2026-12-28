@@ -9,7 +9,8 @@ import { skateSlope, skateparkCells } from "./skatepark.ts";
 import { cleanRoom } from "./protocol.ts";
 import { MONEYTOWN_ID } from "./moneytown.ts";
 import { inBounds } from "./grid.ts";
-import { applyCommand, canPlace, clearRuns, createCity, isRoad, isWater, nearRoad, skateparkProblem } from "./city.ts";
+import { applyCommand, canPlace, clearRuns, createCity, isRoad, isWater, nearRoad, skateparkProblem, tierparkCells } from "./city.ts";
+import { SEA_SPECIES } from "./sea.ts";
 import { ensureProgress } from "./progress.ts";
 import { reliefPlan, townSpot, type ReliefPlan } from "./relief.ts";
 import { buildShowPark } from "./showPark.ts";
@@ -679,6 +680,28 @@ class Builder {
     if (best < 0 || !this.put(ServiceKind.Skatepark, best)) this.missing.push("Skatepark");
   }
 
+  /** Meereswelt near the sea or the centre, with some fish already in the tank. */
+  seaworld(): void {
+    const { city } = this;
+    const sea = city.progress?.sea;
+    if (!sea) return void this.missing.push("Meereswelt");
+    const fish = SEA_SPECIES.filter((s) => !s.reef && s.id !== "seeteufel").slice(0, 7);
+    for (const s of fish) sea.book[s.id] = 2;
+    const spots: { i: number; score: number }[] = [];
+    for (let i = 0; i < city.services.length; i += 1) {
+      const d = this.dist(i);
+      if (d > 60 || !this.free(i)) continue;
+      const cells = tierparkCells(city, i);
+      if (!cells?.every((c) => this.free(c)) || !cells.some((c) => this.around(c).some((n) => isRoad(city, n)))) continue;
+      const heights = cells.map((c) => this.plan.field[c]!);
+      spots.push({ i, score: -Math.abs(d - 13) * 0.4 - (Math.max(...heights) - Math.min(...heights)) * 1.2 });
+    }
+    spots.sort((a, b) => b.score - a.score);
+    const at = spots.find((spot) => canPlace(city, spot.i, "service", { kind: ServiceKind.Seaworld }));
+    if (!at || !this.put(ServiceKind.Seaworld, at.i)) return void this.missing.push("Meereswelt");
+    for (const s of fish) for (let k = 0; k < (s.school[1] > 4 ? 2 : 1); k += 1) sea.tank.push({ id: sea.seq++, species: s.id, by: "Tauchschule" });
+  }
+
   services(): void {
     const S = ServiceKind;
     const core = (want: number) => (lot: { i: number; area: Area; d: number }) => (lot.area === AREA.core ? -Math.abs(lot.d - want) : -999);
@@ -1017,6 +1040,7 @@ export function createShowTown(id: string, report?: ShowTownReport): CityState {
   if (town.biome === "archipelago" || town.biome === "tropical") b.island();
   b.tidyRoads();
   b.skatepark();
+  b.seaworld();
   b.services();
   b.country();
   b.houses();

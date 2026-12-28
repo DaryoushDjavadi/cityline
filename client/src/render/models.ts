@@ -3,6 +3,7 @@ import { movePoints, turnNormals } from "./fastGeometry.ts";
 import { blobPositions, facetShade, tierPositions } from "./facets.ts";
 import { farmModelKey, lumberModelKey, mineModelKey, ServiceKind, SKATE_PLANS, Zone } from "../../../shared/src/index.ts";
 import { styleParts } from "./modelStyle.ts";
+import { seaworldParts } from "./seaworldModel.ts";
 import { skateparkGeometry } from "./skateModels.ts";
 import { fpBoxParts, fpKickerParts, fpPipeParts, fpRailParts, skiLodgeParts, skiRentalParts, snowCannonParts } from "./skiParts.ts";
 import { buildingVariants, variantKey } from "./buildingVariants.ts";
@@ -639,6 +640,7 @@ function dress(parts: Part[], o: { frontWin?: number[]; door?: { x: number; z: n
 }
 
 const CATALOG: Record<string, { height: number; parts: Part[] }> = {
+  seaworld: { height: 11, parts: seaworldParts() },
   tierpark: { height: 15.5, parts: tierparkParts() },
   logistics: { height: 5.4, parts: logisticsDepotParts() },
   construction: { height: 6.4, parts: constructionCompanyParts() },
@@ -2269,6 +2271,7 @@ export function modelForService(kind: number): { key: string; height: number } |
   if (kind === ServiceKind.Wheel) return { key: "wheel", height: CATALOG.wheel.height };
   if (kind === ServiceKind.CityHall) return { key: "cityhall", height: CATALOG.cityhall.height };
   if (kind === ServiceKind.Tower) return { key: "tvtower", height: CATALOG.tvtower.height };
+  if (kind === ServiceKind.Seaworld) return { key: "seaworld", height: CATALOG.seaworld.height };
   if (kind === ServiceKind.Tierpark) return { key: "tierpark", height: CATALOG.tierpark.height };
   if (kind === ServiceKind.Logistics) return { key: "logistics", height: CATALOG.logistics.height };
   if (kind === ServiceKind.Construction) return { key: "construction", height: CATALOG.construction.height };

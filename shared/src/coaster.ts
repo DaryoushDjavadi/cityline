@@ -78,10 +78,10 @@ export function pieceSteel(kind: PieceKind): number {
   if (kind === "down" || kind === "rise" || kind === "bleft" || kind === "bright" || kind === "rleft" || kind === "rright") return 2;
   return 1;
 }
-export const MAX_PIECES = 80;
+export const MAX_PIECES = 120;
 export const MAX_COASTERS = 4;
 /** Highest track level (one level = LEVEL_H world units). */
-export const MAX_LEVEL = 8;
+export const MAX_LEVEL = 24;
 export const LEVEL_H = 1.25;
 /** From this level on the track is high enough to cross a path. */
 export const CLEAR_LEVEL = 2;
@@ -796,7 +796,7 @@ export function softenLifts(coaster: Pick<Coaster, "station" | "dir" | "pieces">
  * Pieces that lead from the open end back into the station (arriving level, in its direction),
  * avoiding blocked tiles; null when there is no way (or it would need more than `max` pieces).
  */
-export function closeRoute(coaster: Pick<Coaster, "station" | "dir" | "pieces">, grid: Uint8Array, max = 40): PieceKind[] | null {
+export function closeRoute(coaster: Pick<Coaster, "station" | "dir" | "pieces">, grid: Uint8Array, max = 60): PieceKind[] | null {
   const layout = coasterLayout(coaster, grid);
   if (layout.error || layout.closed) return layout.closed ? [] : null;
   const used = new Set(layout.tiles.map((entry) => entry.tile));
@@ -807,11 +807,13 @@ export function closeRoute(coaster: Pick<Coaster, "station" | "dir" | "pieces">,
   const prev = new Map<number, { from: number; piece: PieceKind; cursor: Cursor }>();
   const cursors = new Map<number, Cursor>();
   const weights: Partial<Record<PieceKind, number>> = { straight: 1, left: 1.1, right: 1.1, down: 1.15, up: 1.6 };
+  // At least this many pieces are still missing: search towards the station, high tracks have a lot of room
+  const missing = (c: Cursor) => Math.max(Math.abs(c.x - start.x) + Math.abs(c.y - start.y), Math.ceil(c.h / 2) * 1.15);
   const startKey = key(layout.cursor);
   cost.set(startKey, 0);
   cursors.set(startKey, layout.cursor);
-  // Small Dijkstra with a binary heap of [cost, key].
-  const heap: [number, number][] = [[0, startKey]];
+  // Small A* with a binary heap of [cost so far + at least missing, key].
+  const heap: [number, number][] = [[missing(layout.cursor), startKey]];
   const push = (item: [number, number]) => {
     heap.push(item);
     let i = heap.length - 1;
@@ -843,8 +845,9 @@ export function closeRoute(coaster: Pick<Coaster, "station" | "dir" | "pieces">,
   };
   let expanded = 0;
   while (heap.length > 0 && expanded < 40000) {
-    const [bestCost, best] = pop();
-    if (bestCost > (cost.get(best) ?? Infinity)) continue;
+    const [rank, best] = pop();
+    const bestCost = cost.get(best)!;
+    if (rank > bestCost + missing(cursors.get(best)!) + 1e-6) continue;
     expanded += 1;
     if (best === goal) break;
     const at = cursors.get(best)!;
@@ -853,12 +856,14 @@ export function closeRoute(coaster: Pick<Coaster, "station" | "dir" | "pieces">,
       if (!step) continue;
       if (step.tiles.some((t) => !inPark(t.x, t.y) || used.has(parkIndex(t.x, t.y)) || tileBlocked(grid, parkIndex(t.x, t.y), t.low))) continue;
       const k = key(step.next);
-      const next = bestCost + weights[piece]!;
-      if (next >= (cost.get(k) ?? Infinity) || next > max) continue;
+      // Down first: a slow train does not get far on level track high up
+      const next = bestCost + weights[piece]! + step.next.h * 0.02;
+      const rest = missing(step.next);
+      if (next >= (cost.get(k) ?? Infinity) || next + rest > max) continue;
       cost.set(k, next);
       cursors.set(k, step.next);
       prev.set(k, { from: best, piece, cursor: step.next });
-      push([next, k]);
+      push([next + rest, k]);
     }
   }
   if (!prev.has(goal)) return null;

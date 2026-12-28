@@ -234,6 +234,38 @@ export function houseReport(city: CityState, home: number): Household[] {
   return families(city, home);
 }
 
+/** The cars with these ids, even when they are not on the road right now. */
+export function carsById(city: CityState, ids: readonly string[]): StreetCar[] {
+  const out: StreetCar[] = [];
+  let duty: StreetCar[] | null = null;
+  for (const id of ids) {
+    const parts = /^(\d+)-(.+)-(\d+)$/.exec(id);
+    if (!parts) {
+      duty ??= streetCars(city, 1e6);
+      const found = duty.find((car) => car.id === id);
+      if (found) out.push(found);
+      continue;
+    }
+    const home = Number(parts[1]);
+    const carIndex = Number(parts[3]);
+    if (home >= city.levels.length || city.zones[home] !== Zone.Residential || !(city.levels[home]! > 0)) continue;
+    const family = families(city, home).find((entry) => entry.surname === parts[2]);
+    const car = family?.cars[carIndex];
+    if (!family || !car) continue;
+    out.push({
+      id,
+      home,
+      surname: family.surname,
+      driver: car.driver,
+      members: family.members.map((member) => member.name).join(", "),
+      label: car.label,
+      color: CAR_COLORS[hash(home * 13 + carIndex) % CAR_COLORS.length].value,
+      kind: car.kind,
+    });
+  }
+  return out;
+}
+
 export function streetCars(city: CityState, limit = 72): StreetCar[] {
   const climate = climateAt(city.tick);
   const activity = lifeActivity(climate);

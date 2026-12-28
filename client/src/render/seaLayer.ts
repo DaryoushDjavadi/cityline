@@ -432,6 +432,8 @@ export class SeaLayer {
             ? `Fang ${boat.hold.length}/12`
             : "Forschungsboot";
       const key = boat.owner + "|" + sub;
+      // Whoever dives here swims beside the boat with their own name sign
+      view.label.visible = boat.divers.length === 0;
       if (key !== view.labelKey) {
         view.labelKey = key;
         const mat = view.label.material as THREE.SpriteMaterial;

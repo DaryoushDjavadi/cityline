@@ -73,7 +73,7 @@ export class SkateBody {
   flip: { trick: SkateTrick; at: number } | null = null;
   airTime = 0;
   /** Out of a steep ramp: way back into it. */
-  vert: { nx: number; nz: number; time: number } | null = null;
+  vert: { nx: number; nz: number; time: number; over?: boolean } | null = null;
   grind: Grind | null = null;
   manual = false;
   /** -1..1, beyond it the rider falls. */
@@ -114,7 +114,12 @@ export class SkateBody {
     this.safe = { x, z, yaw };
   }
 
+  private steering = 0;
+  /** Jumped off a rail: it does not catch the board again before this time. */
+  private offRail = -1;
+
   step(dt: number, input: SkateInput): void {
+    this.steering = input.steer;
     const n = Math.max(1, Math.ceil(Math.min(dt, 0.1) / SUB));
     const h = Math.min(dt, 0.1) / n;
     for (let i = 0; i < n; i += 1) {
@@ -138,15 +143,30 @@ export class SkateBody {
     const jump = 2.9 + power * 1.9;
     if (this.mode === "grind") {
       const { stall } = this.grind!;
+      const from = this.speed;
       this.leaveGrind(jump * (stall ? 1.1 : 0.9));
       if (stall) this.offCoping(stall);
+      else {
+        // Off to the side the stick points to, otherwise to the lower one: down beside the rail and not back onto it
+        const rx = -Math.cos(this.yaw);
+        const rz = Math.sin(this.yaw);
+        const ground = (side: number): number => this.world.height(this.x + rx * side, this.z + rz * side) + (this.world.blocked(this.x + rx * side, this.z + rz * side) ? 9 : 0);
+        const side = Math.abs(this.steering) > 0.25 ? Math.sign(this.steering) : ground(1) <= ground(-1) + 0.05 ? 1 : -1;
+        this.vx += rx * side * 1.5;
+        this.vz += rz * side * 1.5;
+        this.speed = Math.max(from, 1);
+        this.offRail = this.time + 0.75;
+      }
     } else {
       const cp = 1 / Math.hypot(1, this.rise);
       const back = this.wayBack(this.rise, this.tilt);
-      const steep = Math.hypot(this.rise, this.tilt) > 1.1 && this.rise > 0.6 && this.speed * this.rise * cp > 2 && !this.dropsBehind(back);
+      const steep = Math.hypot(this.rise, this.tilt) > 1.1 && this.rise > 0.6 && this.speed * this.rise * cp > 2;
+      // Below the lip of a spine a jump goes across as well, not past the second ramp
+      const over = (steep || (this.rise > 0.3 && this.speed > 3)) && this.dropsBehind(back);
       this.takeOff(cp);
-      if (steep) this.goVert(back);
-      this.vy += jump * (steep ? 0.45 : 1);
+      if (over) this.goOver(back, jump * 0.45);
+      else if (steep) this.goVert(back);
+      if (!over) this.vy += jump * (steep ? 0.45 : 1);
     }
     this.manual = false;
     this.events.push({ type: "pop", nollie });
@@ -220,9 +240,11 @@ export class SkateBody {
     const up = this.speed * rise * cp;
     if (up - (next - this.y) / h > 1.9) {
       const back = this.wayBack(rise, tilt);
-      const steep = Math.hypot(rise, tilt) > 1.9 && up > 2.6 && !(input.push > 0.6 && this.dropsBehind(back));
+      const steep = Math.hypot(rise, tilt) > 1.9 && up > 2.6;
+      const over = steep && input.push > 0.3 && this.dropsBehind(back);
       this.takeOff(cp);
-      if (steep) this.goVert(back);
+      if (over) this.goOver(back, 0);
+      else if (steep) this.goVert(back);
       return;
     }
     this.x = nx;
@@ -293,9 +315,24 @@ export class SkateBody {
   }
 
   /** A second ramp right behind the lip: pushing forward flies across instead of coming back. */
-  private dropsBehind({ nx, nz }: { nx: number; nz: number }): boolean {
+  private dropsBehind(back: { nx: number; nz: number }): boolean {
+    return this.acrossSpine(back) > 0;
+  }
+
+  /** Metres from here to just below the lip of the second ramp, 0 when there is a deck or nothing behind the first. */
+  private acrossSpine({ nx, nz }: { nx: number; nz: number }): number {
     const at = (way: number): number => this.world.height(this.x - nx * way, this.z - nz * way);
-    return at(1.1) < this.y - 0.25 && at(2) < this.y - 0.8;
+    let top = -Infinity;
+    let crest = 0;
+    for (let way = 0; way < 3.4; way += 0.04) {
+      const y = at(way);
+      if (y > top + 0.01) {
+        top = y;
+        crest = way;
+      } else if (y < top - 0.3) return at(way + 0.9) < top - 0.8 ? way + 0.12 : 0;
+      else if (way - crest > 0.9) return 0;
+    }
+    return 0;
   }
 
   /** Straight up out of a steep ramp and back into it. */
@@ -308,6 +345,19 @@ export class SkateBody {
     this.z += nz * 0.12;
     this.y += 0.06;
     this.vert = { nx, nz, time: Math.max(0.3, (2 * this.vy) / SKATE_G) };
+  }
+
+  /** Spine: up out of one ramp and down into the one behind it, however high the jump is. */
+  private goOver({ nx, nz }: { nx: number; nz: number }, extra: number): void {
+    const way = this.acrossSpine({ nx, nz });
+    const ground = this.world.height(this.x - nx * way, this.z - nz * way);
+    const along = this.vx * -nz + this.vz * nx;
+    this.vy = Math.sqrt(Math.max(4, this.speed * this.speed - along * along)) + extra;
+    this.y += 0.06;
+    const time = (this.vy + Math.sqrt(Math.max(0, this.vy * this.vy + 2 * SKATE_G * (this.y - ground)))) / SKATE_G;
+    this.vx = -nz * along - nx * (way / time);
+    this.vz = nx * along - nz * (way / time);
+    this.vert = { nx: -nx, nz: -nz, time, over: true };
   }
 
   private fly(h: number, input: SkateInput): void {
@@ -348,7 +398,7 @@ export class SkateBody {
       this.grabTime = 0;
     }
     this.grabbing = grab;
-    if (this.cool === 0 && this.vy < 1.4 && (!this.vert || input.hold || input.push > 0.5) && !(this.flip && this.flip.at < 0.7) && this.catchLine(input)) return;
+    if (this.cool === 0 && this.vy < 1.4 && (this.time > this.offRail || input.hold) && (!this.vert || input.hold || (input.push > 0.5 && !this.vert.over)) && !(this.flip && this.flip.at < 0.7) && this.catchLine(input)) return;
     if (this.y <= this.world.height(this.x, this.z)) this.touchDown();
   }
 
@@ -370,9 +420,10 @@ export class SkateBody {
     const hard = Math.abs(this.vy - flat * this.rise) * cp;
     if (hard > 11.5) return this.bail("Zu hart gelandet");
     if (spin.halfTurns > 0) this.events.push({ type: "trick", name: `${spin.halfTurns * 180}°`, points: 100 * spin.halfTurns * (1 + (spin.halfTurns - 1) * 0.25) });
-    if (this.vert && this.airTime > 0.5) this.events.push({ type: "trick", name: "Air", points: Math.round(this.airTime * 12) * 10 });
+    if (this.vert?.over) this.events.push({ type: "trick", name: "Spine Transfer", points: 200 + Math.round(this.airTime * 12) * 10 });
+    else if (this.vert && this.airTime > 0.5) this.events.push({ type: "trick", name: "Air", points: Math.round(this.airTime * 12) * 10 });
     // Out of a ramp and back without a turn means tail first
-    if (spin.flipped !== Boolean(this.vert)) this.fakie = !this.fakie;
+    if (spin.flipped !== Boolean(this.vert && !this.vert.over)) this.fakie = !this.fakie;
     this.speed = (flat + this.vy * this.rise) * cp * (spin.grade === "shaky" ? 0.7 : 1);
     if (this.speed < 0) {
       this.speed = -this.speed;

@@ -3,9 +3,11 @@ import type { CellPatch } from "./cellDelta.ts";
 import { buildingInfo, serviceInfo, tradeDeal } from "./catalog.ts";
 import { isHouseUpgradeId, type HouseUpgradeId } from "./construction.ts";
 import { cleanFunparkTune } from "./funparkTune.ts";
-import { cleanSkatePieces } from "./skatePieces.ts";
+import { cleanSkateExt, cleanSkatePieces } from "./skatePieces.ts";
 import { LIFT_MODELS } from "./ski.ts";
 import { cleanRunPoints } from "./piste.ts";
+import { cleanLiftName } from "./progressState.ts";
+import { FUNPARK_COLORS } from "./funparkTune.ts";
 import { TERRAIN_BRUSH_MAX } from "./terraforming.ts";
 import { parseZooOp } from "./zoo.ts";
 import type { SeaOp } from "./sea.ts";
@@ -117,7 +119,9 @@ export interface SnowboardPosePayload {
   airborne: boolean;
   lookSeed: number;
   /** What the player is on, a snowboard if missing. */
-  gear?: "skate" | "walk" | "surf" | "pitbike" | "lift" | "angel";
+  gear?: "skate" | "walk" | "surf" | "pitbike" | "lift" | "angel" | "dive" | "air";
+  /** Design on the board or bike, index in BOARD_STYLES, 0 if missing. */
+  board?: number;
   /** On the chairlift: which lift, metres from the valley, place on the bench. */
   lift?: { cell: number; along: number; seat: number };
   active: boolean;
@@ -139,6 +143,33 @@ export function cleanName(value: unknown): string {
   if (typeof value !== "string") return "Spieler";
   const name = value.trim().replace(/\s+/g, " ").slice(0, 18);
   return name.length > 0 ? name : "Spieler";
+}
+
+export interface StreetNews {
+  lots: [index: number, bays: (string | null)[]][];
+  search: string[];
+  misses: number;
+  crashes: number[];
+}
+
+/** Checks what one player tells the others about parked cars and crashes. */
+export function cleanStreetNews(value: unknown, cells: number): StreetNews | null {
+  if (!value || typeof value !== "object") return null;
+  const body = value as Record<string, unknown>;
+  const cell = (entry: unknown): entry is number => Number.isInteger(entry) && (entry as number) >= 0 && (entry as number) < cells;
+  const car = (entry: unknown): entry is string => typeof entry === "string" && entry.length > 0 && entry.length <= 48;
+  if (!Array.isArray(body.lots) || body.lots.length > 60) return null;
+  const lots: StreetNews["lots"] = [];
+  for (const entry of body.lots) {
+    if (!Array.isArray(entry) || !cell(entry[0]) || !Array.isArray(entry[1]) || entry[1].length > 12) return null;
+    lots.push([entry[0], entry[1].map((id: unknown) => (car(id) ? id : null))]);
+  }
+  return {
+    lots,
+    search: Array.isArray(body.search) ? body.search.filter(car).slice(0, 14) : [],
+    misses: Number.isInteger(body.misses) ? Math.max(0, Math.min(1e6, body.misses as number)) : 0,
+    crashes: Array.isArray(body.crashes) ? body.crashes.filter(cell).slice(0, 6) : [],
+  };
 }
 
 export function cleanChat(value: unknown): string | null {
@@ -222,10 +253,12 @@ function parseSeaOp(raw: unknown): SeaOp | null {
     case "move": return int(r.boat) && num(r.x) && num(r.z) ? { op: "move", boat: r.boat as number, x: r.x as number, z: r.z as number } : null;
     case "home": return int(r.boat) ? { op: "home", boat: r.boat as number } : null;
     case "dive": return int(r.boat) ? { op: "dive", boat: r.boat as number, who, on: r.on === true } : null;
-    case "catch": return int(r.boat) && typeof r.species === "string" ? { op: "catch", boat: r.boat as number, species: r.species.slice(0, 16) } : null;
-    case "find": return int(r.boat) && typeof r.id === "string" ? { op: "find", boat: r.boat as number, id: r.id.slice(0, 8) } : null;
+    case "catch": return int(r.boat) && typeof r.species === "string" ? { op: "catch", boat: r.boat as number, species: r.species.slice(0, 16), ...(int(r.into) ? { into: r.into as number } : {}) } : null;
+    case "find": return int(r.boat) && typeof r.id === "string" ? { op: "find", boat: r.boat as number, id: r.id.slice(0, 8), ...(int(r.into) ? { into: r.into as number } : {}) } : null;
     case "bounty": return int(r.boat) ? { op: "bounty", boat: r.boat as number } : null;
     case "sell": return int(r.boat) ? { op: "sell", boat: r.boat as number } : null;
+    case "keep": return int(r.boat) && Array.isArray(r.species) && r.species.length <= 12 && r.species.every((id) => typeof id === "string") ? { op: "keep", boat: r.boat as number, species: r.species.map((id: string) => id.slice(0, 16)), who } : null;
+    case "untank": return int(r.fish) ? { op: "untank", fish: r.fish as number } : null;
     case "scrap": return int(r.boat) ? { op: "scrap", boat: r.boat as number } : null;
     default: return null;
   }
@@ -338,6 +371,12 @@ export function parseCommand(raw: unknown): Command | null {
     return { type: "move", from, to };
   }
   if (command.type === "liftLight") return Number.isInteger(command.index) ? { type: "liftLight", index: command.index as number } : null;
+  if (command.type === "liftStyle") {
+    const { name, color } = raw as { name?: unknown; color?: unknown };
+    const painted = Number.isInteger(color) && (color as number) >= 0 && (color as number) < FUNPARK_COLORS.length;
+    if (!Number.isInteger(command.index) || (typeof name !== "string" && !painted)) return null;
+    return { type: "liftStyle", index: command.index as number, ...(typeof name === "string" ? { name: cleanLiftName(name) } : {}), ...(painted ? { color: color as number } : {}) };
+  }
   if (command.type === "piste") {
     const raws = (raw as { points?: unknown }).points;
     const points = raws === null ? null : cleanRunPoints(raws);
@@ -349,7 +388,11 @@ export function parseCommand(raw: unknown): Command | null {
   }
   if (command.type === "skatepark") {
     const pieces = (raw as { pieces?: unknown }).pieces;
-    return Number.isInteger(command.index) && Array.isArray(pieces) ? { type: "skatepark", index: command.index as number, pieces: cleanSkatePieces(pieces) } : null;
+    if (!Number.isInteger(command.index) || !Array.isArray(pieces)) return null;
+    const { ext: rawExt, base } = raw as { ext?: unknown; base?: { pieces?: unknown; ext?: unknown } | null };
+    const ext = cleanSkateExt(rawExt);
+    const from = cleanSkateExt(base?.ext);
+    return { type: "skatepark", index: command.index as number, pieces: cleanSkatePieces(pieces, ext), ext, ...(base && Array.isArray(base.pieces) ? { base: { pieces: cleanSkatePieces(base.pieces, from), ext: from } } : {}) };
   }
   if (command.type === "rotate") {
     if (!Number.isInteger(command.index)) return null;
@@ -459,7 +502,7 @@ export function parseCommand(raw: unknown): Command | null {
 export function commandCells(command: Command): number[] {
   if (command.type === "terraform") return [];
   if (command.type === "choose" || command.type === "relaxed" || command.type === "order" || command.type === "zoo" || command.type === "sea" || command.type === "tourism" || command.type === "wildlife") return command.type === "tourism" && command.action === "track" ? [command.home] : [];
-  if (command.type === "service" || command.type === "budget" || command.type === "gift" || command.type === "trade" || command.type === "farm" || command.type === "mine" || command.type === "lumber" || command.type === "logistics" || command.type === "construction" || command.type === "houseUpgrade" || command.type === "station" || command.type === "rotate" || command.type === "piste" || command.type === "funpark" || command.type === "skatepark" || command.type === "liftLight") return [command.index];
+  if (command.type === "service" || command.type === "budget" || command.type === "gift" || command.type === "trade" || command.type === "farm" || command.type === "mine" || command.type === "lumber" || command.type === "logistics" || command.type === "construction" || command.type === "houseUpgrade" || command.type === "station" || command.type === "rotate" || command.type === "piste" || command.type === "funpark" || command.type === "skatepark" || command.type === "liftLight" || command.type === "liftStyle") return [command.index];
   if (command.type === "hire") return [command.workplace, command.home];
   if (command.type === "staff") return command.workplace >= 0 ? [command.workplace] : [];
   if (command.type === "move") return [command.from, command.to];

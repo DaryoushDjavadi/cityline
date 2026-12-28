@@ -57,6 +57,51 @@ export function cleanRunPoints(raw: unknown): RunPoints | null {
   return out.length >= 6 ? out : null;
 }
 
+/** Tightest bend of a run, measured in its middle: the inner edge still has a radius of its own. */
+const TIGHTEST = 13;
+
+/** Takes the kinks out of the curve: bends that nobody could ride become wider, everything else stays as it is. */
+function roundOff(x: number[], z: number[]): void {
+  const n = x.length;
+  const sharp = new Uint8Array(n);
+  for (let pass = 0; pass < 240; pass += 1) {
+    sharp.fill(0);
+    let any = false;
+    for (let i = 2; i < n - 2; i += 1) {
+      const ax = x[i]! - x[i - 2]!;
+      const az = z[i]! - z[i - 2]!;
+      const bx = x[i + 2]! - x[i]!;
+      const bz = z[i + 2]! - z[i]!;
+      const turn = Math.abs(Math.atan2(ax * bz - az * bx, ax * bx + az * bz));
+      if (turn * TIGHTEST <= (Math.hypot(ax, az) + Math.hypot(bx, bz)) / 2 + 1e-9) continue;
+      any = true;
+      for (let k = Math.max(1, i - 5); k <= Math.min(n - 2, i + 5); k += 1) sharp[k] = 1;
+    }
+    if (!any) return;
+    let px = x[0]!;
+    let pz = z[0]!;
+    for (let i = 1; i < n - 1; i += 1) {
+      const [cx, cz] = [x[i]!, z[i]!];
+      if (sharp[i]) {
+        x[i] = cx * 0.4 + (px + x[i + 1]!) * 0.3;
+        z[i] = cz * 0.4 + (pz + z[i + 1]!) * 0.3;
+      }
+      [px, pz] = [cx, cz];
+    }
+  }
+}
+
+/** False when the line runs into itself or still has a kink. */
+export function runIsSmooth(points: RunPoints): boolean {
+  const { x, z, yaw } = runPath(points);
+  const apart = Math.ceil((Math.PI * TIGHTEST) / RUN_STEP) + 2;
+  for (let i = 0; i < x.length; i += 1) {
+    if (i > 0 && Math.abs(Math.atan2(Math.sin(yaw[i]! - yaw[i - 1]!), Math.cos(yaw[i]! - yaw[i - 1]!))) > RUN_STEP / 8) return false;
+    for (let k = i + apart; k < x.length; k += 1) if ((x[i]! - x[k]!) ** 2 + (z[i]! - z[k]!) ** 2 < (RUN_HALF * 2) ** 2) return false;
+  }
+  return true;
+}
+
 const paths = new WeakMap<RunPoints, RunPath>();
 
 /** Smooth curve through the points (worked out once per list). */
@@ -89,6 +134,7 @@ export function runPath(points: RunPoints): RunPath {
       fz.push(bend(pz(i + 1), pz(i), pz(i - 1), pz(i - 2), k / parts));
     }
   }
+  roundOff(fx, fz);
   const way = [0];
   for (let i = 1; i < fx.length; i += 1) way.push(way[i - 1]! + Math.hypot(fx[i]! - fx[i - 1]!, fz[i]! - fz[i - 1]!));
   const length = way[way.length - 1]!;

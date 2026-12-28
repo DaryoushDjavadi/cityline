@@ -12,6 +12,7 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { CELL_SIZE } from "../../../shared/src/grid.ts";
 import { isBridge, isRoad } from "../../../shared/src/city.ts";
 import type { CityState } from "../../../shared/src/types.ts";
+import { cityGroundY } from "../../../shared/src/walk.ts";
 import { vertexHeight } from "../../../shared/src/terrain.ts";
 
 export type RoadTileKind = "straight" | "bend" | "intersection" | "crossroad" | "end" | "bridge" | "pillar";
@@ -180,6 +181,9 @@ function bakeRoadTile(root: THREE.Object3D): THREE.BufferGeometry {
     .premultiply(new THREE.Matrix4().makeScale(CELL_SIZE, CELL_SIZE, CELL_SIZE));
   geometry.applyMatrix4(matrix);
   geometry.computeVertexNormals();
+  // Corners that only touch slivers without area get no direction, and a pixel without one glows as a black block
+  const normal = geometry.getAttribute("normal");
+  for (let i = 0; i < normal.count; i += 1) if (!(Math.hypot(normal.getX(i), normal.getY(i), normal.getZ(i)) > 0.5)) normal.setXYZ(i, 0, 1, 0);
   geometry.computeBoundingBox();
   geometry.computeBoundingSphere();
   return geometry;
@@ -410,6 +414,31 @@ export function roadTileDeform(
     number,
   ];
   return { corners, flippedDiagonal: k % 2 === 1 };
+}
+
+/** How far the pavement of the tiles stands above their asphalt, and where the kerb runs (metres from the middle line). */
+const PAVEMENT = 0.1;
+const KERB_FROM = 3;
+const KERB_TO = 3.6;
+
+/** Extra height of the pavement at an offset from the middle of a road cell, 0 on the asphalt. */
+export function pavementAt(city: CityState, cx: number, cy: number, dx: number, dz: number): number {
+  const u = Math.abs(dx);
+  const v = Math.abs(dz);
+  let off = Math.max(u, v);
+  if (roadAt(city, cx, cy + (dz < 0 ? -1 : 1)) >= 0) off = Math.min(off, u);
+  if (roadAt(city, cx + (dx < 0 ? -1 : 1), cy) >= 0) off = Math.min(off, v);
+  return PAVEMENT * Math.max(0, Math.min(1, (off - KERB_FROM) / (KERB_TO - KERB_FROM)));
+}
+
+/** What feet and wheels stand on: the drawn road with its pavement, the ground everywhere else. */
+export function streetY(city: CityState, wx: number, wz: number): number {
+  const x = Math.floor(wx / CELL_SIZE + city.width / 2);
+  const y = Math.floor(wz / CELL_SIZE + city.height / 2);
+  if (roadAt(city, x, y) < 0) return cityGroundY(city, wx, wz);
+  const dx = wx - (x + 0.5 - city.width / 2) * CELL_SIZE;
+  const dz = wz - (y + 0.5 - city.height / 2) * CELL_SIZE;
+  return roadSurfaceAt(roadCellCorners(city, x, y), dx, dz) + pavementAt(city, x, y, dx, dz);
 }
 
 /** Surface height at a world offset (dx, dz) from the cell centre. */

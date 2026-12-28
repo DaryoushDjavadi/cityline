@@ -1,6 +1,6 @@
 /** People skating in the skate park the camera looks at. Same body as the player's, only the head is different. */
 import * as THREE from "three";
-import { SKATE_HALF, skateHeight, skateLines, type SkateSite } from "../../../shared/src/index.ts";
+import { skateHeight, skateLines, type SkateSite } from "../../../shared/src/index.ts";
 import { SkateBody, type SkateInput, type SkateWorld } from "../walk/skatePhysics.ts";
 import { SkateFigure } from "../walk/skateFigure.ts";
 import { SKATE_TRICKS, type SkateTrickId } from "../walk/skateTricks.ts";
@@ -37,7 +37,7 @@ export function skateLanes(site: SkateSite): [boolean, number][] {
 
 /** A city that comes fresh from the server has new lists with the same pieces in them. */
 const same = (a: SkateSite | null, b: SkateSite | null): boolean =>
-  a === b || (a !== null && b !== null && a.cell === b.cell && a.y === b.y && (a.pieces === b.pieces || JSON.stringify(a.pieces) === JSON.stringify(b.pieces)));
+  a === b || (a !== null && b !== null && a.cell === b.cell && a.y === b.y && a.ext.join() === b.ext.join() && (a.pieces === b.pieces || JSON.stringify(a.pieces) === JSON.stringify(b.pieces)));
 
 class Skater {
   readonly body: SkateBody;
@@ -75,9 +75,19 @@ class Skater {
     return 6;
   }
 
+  private tries = 0;
+  private here = { x: 0, z: 0, since: 0 };
+
   /** What somebody does who knows the park. */
   think(dt: number): SkateInput {
     const b = this.body;
+    // Landed behind a ramp where there is no way out: carries the board back in
+    if (Math.hypot(b.x - this.here.x, b.z - this.here.z) > 2) this.here = { x: b.x, z: b.z, since: 0 };
+    else if ((this.here.since += dt) > 4 && b.mode === "ground") {
+      const way = this.lanes[this.lane];
+      b.place(way ? (way[0] ? 0 : way[1]) : 0, way?.[0] ? way[1] : 0, way?.[0] ? Math.PI / 2 : 0);
+      this.here.since = 0;
+    }
     const out: SkateInput = { steer: 0, push: 0.5, crouch: true, grab: false, hold: false };
     if (b.mode === "air") {
       if (!this.wasAir && b.vert) this.plan = (["grab", "spin", "flip", "stall", "none", "stall"] as const)[Math.floor(Math.random() * 6)]!;
@@ -125,7 +135,9 @@ class Skater {
         const room = Math.min(this.room(yaw), this.room(yaw + 0.2), this.room(yaw - 0.2)) - Math.abs(wrap(yaw - b.yaw)) * 0.5;
         if (room > most) [most, this.out.yaw] = [room, wrap(yaw)];
       }
-      this.out.left = 0.9;
+      // Every further try in the same place holds the way out longer, otherwise it ends in small circles
+      this.tries = lazy ? this.tries + 1 : 0;
+      this.out.left = 0.9 + Math.min(this.tries, 4) * 0.45;
       this.aim.left = 0;
       if (lazy) this.spot.since = 0.4;
     }
@@ -191,7 +203,7 @@ export class SkateCrowd {
     const world: SkateWorld = {
       height: (x, z) => skateHeight(site.pieces, x, z),
       rough: () => false,
-      blocked: (x, z) => Math.abs(x) > SKATE_HALF - 0.4 || Math.abs(z) > SKATE_HALF - 0.4,
+      blocked: (x, z) => x < site.bounds.x0 + 0.4 || x > site.bounds.x1 - 0.4 || z < site.bounds.z0 + 0.4 || z > site.bounds.z1 - 0.4,
       lines: skateLines(site.pieces),
     };
     for (let i = 0; i < 3; i += 1) {

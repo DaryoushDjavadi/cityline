@@ -2,10 +2,11 @@
  * Skateboarding: a ride through the skate park and the streets around it.
  * skatePhysics.ts moves the board, skateTricks.ts reads the trick stick, skateCombo.ts counts; here is the figure, the camera and the display.
  */
+import { streetY } from "../render/roadTiles.ts";
 import { sportGoals } from "./sportGoals.ts";
 import { wearBoard } from "./boardStyles.ts";
 import * as THREE from "three";
-import { cellIndex, cityBlocked, cityGroundY, inBounds, isRoad, onSlab, ServiceKind, siteHeight, skateLines, skateSites, worldToCell, type CityState, type SkateLine, type SkateSite, type SnowboardPosePayload } from "../../../shared/src/index.ts";
+import { cellIndex, cityBlocked, inBounds, isRoad, onSlab, ServiceKind, siteHeight, skateLines, slabGap, skateSites, worldToCell, type CityState, type SkateLine, type SkateSite, type SnowboardPosePayload } from "../../../shared/src/index.ts";
 import { playSfx, updateSnowboardAudio } from "../audio/sfx.ts";
 import { makeWinterAvatarConfig } from "../render/skiResortLayer.ts";
 import { SKATE_SCALE } from "../render/skateRider.ts";
@@ -59,7 +60,7 @@ export class CitySkateWorld implements SkateWorld {
   }
 
   private site(x: number, z: number, room = 0): SkateSite | null {
-    const close = (s: SkateSite): boolean => Math.abs(x - s.x) <= 20 + room && Math.abs(z - s.z) <= 20 + room;
+    const close = (s: SkateSite): boolean => slabGap(s, x, z) <= room;
     if (this.near && close(this.near)) return this.near;
     this.near = this.sites.find(close) ?? null;
     return this.near;
@@ -68,10 +69,10 @@ export class CitySkateWorld implements SkateWorld {
   height(x: number, z: number): number {
     const site = this.site(x, z, 1.2);
     if (site && onSlab(site, x, z)) return siteHeight(site, x, z);
-    const ground = cityGroundY(this.city, x, z) + (this.paved(x, z) ? 0.1 : 0);
+    const ground = streetY(this.city, x, z) + (this.lot(x, z) ? 0.1 : 0);
     if (!site || site.y - ground > 0.7) return ground;
     // A low edge gets a small wedge, so nobody is stuck in front of the slab
-    const away = Math.max(Math.abs(x - site.x), Math.abs(z - site.z)) - 20;
+    const away = slabGap(site, x, z);
     return ground + (site.y - ground) * Math.max(0, 1 - away / 1.2);
   }
 
@@ -80,6 +81,11 @@ export class CitySkateWorld implements SkateWorld {
     if (!c || !inBounds(this.city, c.x, c.y)) return false;
     const i = cellIndex(this.city, c.x, c.y);
     return isRoad(this.city, i) || this.city.services[i] === ServiceKind.Parking;
+  }
+
+  private lot(x: number, z: number): boolean {
+    const c = worldToCell(this.city, x, z);
+    return Boolean(c && inBounds(this.city, c.x, c.y) && this.city.services[cellIndex(this.city, c.x, c.y)] === ServiceKind.Parking);
   }
 
   rough(x: number, z: number): boolean {

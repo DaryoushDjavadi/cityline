@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { PIXEL_REPAIR } from "./pixelGuard.ts";
 import { WALL_PAINTS } from "./modelStyle.ts";
 import type { BiomeId, Climate } from "../../../shared/src/index.ts";
 import type { GfxProfile } from "./quality.ts";
@@ -651,6 +652,7 @@ export const COLOR_GRADE = {
     varying vec2 vUv;
     void main() {
       vec4 src = texture2D(tDiffuse, vUv);
+      ${PIXEL_REPAIR}
       vec3 color = src.rgb;
       // Subtle warm daylight split-tint and crisp filmic contrast
       color *= vec3(1.0 + uWarm * 0.15, 1.0 + uWarm * 0.03, 1.0 - uWarm * 0.09);

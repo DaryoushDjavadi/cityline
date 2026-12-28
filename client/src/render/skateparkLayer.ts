@@ -1,6 +1,6 @@
 /** Skate parks of the city: one mesh each, built anew only when its pieces or the ground change. */
 import * as THREE from "three";
-import { cellsWith, SKATE_HALF, SKATE_SHAPES, ServiceKind, skateSite, skateSites, skateSlope, type CityState, type SkatePiece } from "../../../shared/src/index.ts";
+import { cellsWith, SKATE_GROW, SKATE_SHAPES, ServiceKind, skateBounds, skateSite, skateSites, skateSlope, type CityState, type SkateExt, type SkatePiece } from "../../../shared/src/index.ts";
 import { SkateCrowd } from "./skateCrowd.ts";
 import { skateparkGeometry } from "./skateModels.ts";
 
@@ -10,7 +10,8 @@ export class SkateparkLayer {
   readonly material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0.04 });
   private readonly mark = new THREE.Group();
   private readonly crowd = new SkateCrowd();
-  private held: { cell: number; pieces: SkatePiece[] } | null = null;
+  private readonly pulls = new THREE.Group();
+  private held: { cell: number; pieces: readonly SkatePiece[]; ext: SkateExt } | null = null;
   private seen = { services: null as unknown, revision: -1, terrain: -1, parks: null as unknown };
 
   constructor() {
@@ -18,7 +19,19 @@ export class SkateparkLayer {
     const paint = new THREE.MeshBasicMaterial({ color: 0xffffff });
     for (let i = 0; i < 4; i += 1) this.mark.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), paint));
     this.mark.add(new THREE.Mesh(new THREE.ConeGeometry(0.55, 1.1, 3).rotateX(Math.PI / 2).scale(1, 0.12, 1), paint));
-    this.group.add(this.mark, this.crowd.group);
+    // Broad arrows beside the slab: pull one and the park grows that way
+    const pull = new THREE.MeshBasicMaterial({ color: 0xf5b83a });
+    const edge = new THREE.MeshBasicMaterial({ color: 0x5b4c58 });
+    const arrow = new THREE.Shape([[-3.2, 0], [0, 3.4], [3.2, 0], [1.3, 0], [1.3, -1.8], [-1.3, -1.8], [-1.3, 0]].map(([x, y]) => new THREE.Vector2(x, y)));
+    const top = new THREE.ExtrudeGeometry(arrow, { depth: 0.3, bevelEnabled: false }).rotateX(Math.PI / 2);
+    const rim = top.clone().scale(1.16, 0.8, 1.16).translate(0, -0.06, 0.12);
+    for (let i = 0; i < 4; i += 1) {
+      const one = new THREE.Group();
+      one.add(new THREE.Mesh(top, pull), new THREE.Mesh(rim, edge));
+      this.pulls.add(one);
+    }
+    this.pulls.visible = false;
+    this.group.add(this.mark, this.pulls, this.crowd.group);
   }
 
   get meshes(): THREE.Mesh[] {
@@ -26,10 +39,24 @@ export class SkateparkLayer {
   }
 
   /** While somebody builds: show these pieces instead of the saved ones. */
-  hold(city: CityState, cell: number, pieces: SkatePiece[] | null): boolean {
-    this.held = pieces ? { cell, pieces } : null;
+  hold(city: CityState, cell: number, pieces: readonly SkatePiece[] | null, ext?: SkateExt): boolean {
+    this.held = pieces ? { cell, pieces, ext: ext ?? skateSite(city, cell).ext } : null;
     this.seen.revision = -1;
     return this.sync(city);
+  }
+
+  /** Arrows for growing, null = away. Order as in SkateExt: west, north, east, south. */
+  setPulls(city: CityState, cell: number, ext: SkateExt | null): void {
+    this.pulls.visible = ext !== null;
+    if (!ext) return;
+    const site = skateSite(city, cell);
+    const at = pullSpots(ext);
+    this.pulls.position.set(site.x, site.y + 0.5, site.z);
+    this.pulls.children.forEach((one, k) => {
+      one.position.set(at[k]!.x, 0, at[k]!.z);
+      // The shape points to +z when lying down
+      one.rotation.y = [-Math.PI / 2, Math.PI, Math.PI / 2, 0][k]!;
+    });
   }
 
   /** Frame around the piece in the hand, with an arrow for the way up. */
@@ -74,12 +101,14 @@ export class SkateparkLayer {
     }
     for (const cell of cells) {
       const site = skateSite(city, cell);
-      const pieces = this.held?.cell === cell ? this.held.pieces : site.pieces;
-      const depth = skateSlope(city, cell) + 0.6;
-      const sign = `${site.x},${site.y.toFixed(3)},${site.z},${depth.toFixed(2)};` + pieces.map((p) => `${p.k}${p.x},${p.z},${p.r},${p.c}`).join(";");
+      const held = this.held?.cell === cell ? this.held : null;
+      const pieces = held?.pieces ?? site.pieces;
+      const ext = held?.ext ?? site.ext;
+      const depth = skateSlope(city, cell, ext) + 0.6;
+      const sign = `${ext.join()};${site.x},${site.y.toFixed(3)},${site.z},${depth.toFixed(2)};` + pieces.map((p) => `${p.k}${p.x},${p.z},${p.r},${p.c}`).join(";");
       const known = this.parks.get(cell);
       if (known?.sign === sign) continue;
-      const geometry = skateparkGeometry(pieces, depth);
+      const geometry = skateparkGeometry(pieces, depth, 0, 0, skateBounds(ext));
       geometry.computeBoundingSphere();
       const mesh = known?.mesh ?? new THREE.Mesh(geometry, this.material);
       if (known) {
@@ -106,6 +135,15 @@ export class SkateparkLayer {
     if (t < 0) return null;
     const x = ray.origin.x + ray.direction.x * t - site.x;
     const z = ray.origin.z + ray.direction.z * t - site.z;
-    return Math.abs(x) <= SKATE_HALF + 1.5 && Math.abs(z) <= SKATE_HALF + 1.5 ? { x, z } : null;
+    // Ground around the slab counts too: that is where the arrows are and where it grows
+    const room = 14 + SKATE_GROW * 10;
+    return Math.abs(x) <= 20 + room && Math.abs(z) <= 20 + room ? { x, z } : null;
   }
+}
+
+/** Middle of each arrow beside the slab. */
+export function pullSpots(ext: SkateExt): { x: number; z: number }[] {
+  const b = skateBounds(ext);
+  const [cx, cz] = [(b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2];
+  return [{ x: b.x0 - 4, z: cz }, { x: cx, z: b.z0 - 4 }, { x: b.x1 + 4, z: cz }, { x: cx, z: b.z1 + 4 }];
 }
