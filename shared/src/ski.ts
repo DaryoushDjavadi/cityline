@@ -808,3 +808,45 @@ export function downhillRot(city: CityState, cell: number): number {
   if (Math.abs(gx) < 0.02 && Math.abs(gz) < 0.02) return 0;
   return Math.abs(gx) > Math.abs(gz) ? (gx < 0 ? 1 : 3) : gz < 0 ? 0 : 2;
 }
+
+/** Places for players on one carrier per LIFT_MODELS, sideways from its middle (metres at player size). */
+export const LIFT_PLAYER_SEATS: readonly (readonly number[])[] = [[-0.56, 0.56], [-0.47, 0.47, -1.42, 1.42], [-0.62, 0.62]];
+/** Players this close on the rope share a chair. */
+const SAME_CHAIR = 3.5;
+/** Nobody hops on just before the summit. */
+const LAST_BOARDING = 12;
+
+export interface LiftSeat {
+  id: string;
+  name: string;
+  cell: number;
+  along: number;
+  seat: number;
+}
+
+/** Everyone on the chair at this point of the rope. */
+export function onSameChair(all: readonly LiftSeat[], cell: number, along: number): LiftSeat[] {
+  return all.filter((other) => other.cell === cell && Math.abs(other.along - along) < SAME_CHAIR);
+}
+
+export function freeLiftSeat(model: number, taken: readonly LiftSeat[]): number {
+  return (LIFT_PLAYER_SEATS[model] ?? LIFT_PLAYER_SEATS[0]!).findIndex((_, seat) => !taken.some((other) => other.seat === seat));
+}
+
+/** Friends need not start together: the chair with a free place that has the longest way to go, at any time of the ride. */
+export function liftChairToJoin(model: number, length: number, cell: number, others: readonly LiftSeat[]): { along: number; seat: number; mates: LiftSeat[] } | null {
+  const open = others.filter((other) => other.cell === cell && other.along < length - LAST_BOARDING).sort((a, b) => a.along - b.along);
+  for (const other of open) {
+    const mates = onSameChair(others, cell, other.along);
+    const seat = freeLiftSeat(model, mates);
+    if (seat >= 0) return { along: other.along, seat, mates };
+  }
+  return null;
+}
+
+export function cleanLiftSeat(value: unknown): { cell: number; along: number; seat: number } | null {
+  if (!value || typeof value !== "object") return null;
+  const { cell, along, seat } = value as Record<string, unknown>;
+  if (!Number.isInteger(cell) || (cell as number) < 0 || typeof along !== "number" || !Number.isFinite(along) || Math.abs(along) > 4000) return null;
+  return Number.isInteger(seat) && (seat as number) >= 0 && (seat as number) < 4 ? { cell: cell as number, along, seat: seat as number } : null;
+}

@@ -4167,8 +4167,9 @@ export function buildUpgradePoolGeometry(): THREE.BufferGeometry {
     box(1.52, 0.4, 0.18, 0.68, 0.1, 1.16, 0xf6efe2),
     box(1.52, 0.58, -0.48, 0.68, 0.1, 0.48, 0xe86c4a, { rx: 0.56 }),
     // Tall garden sun umbrella next to the lounger
-    { shape: "cyl", x: 1.96, y: 1.12, z: -0.78, sx: 0.07, sy: 2.1, sz: 0.07, color: 0x7d5c3a },
-    { shape: "cone", x: 1.96, y: 2.22, z: -0.78, sx: 1.08, sy: 0.44, sz: 1.08, color: 0xe6a82e },
+    { shape: "cyl", x: 1.98, y: 1.2, z: -1.0, sx: 0.06, sy: 2.3, sz: 0.06, color: 0x7d5c3a },
+    box(1.72, 2.32, -0.7, 0.07, 0.07, 0.86, 0x7d5c3a, { ry: 0.72 }),
+    { shape: "cone", x: 1.42, y: 2.14, z: -0.38, sx: 0.74, sy: 0.36, sz: 0.74, color: 0xe6a82e },
   ]);
 }
 
@@ -4185,6 +4186,19 @@ export function buildUpgradeSolarGeometry(): THREE.BufferGeometry {
       box(x - 0.34, 0.205, 0, 0.04, 0.015, 1.46, 0x80a6cf),
       box(x + 0.34, 0.205, 0, 0.04, 0.015, 1.46, 0x80a6cf),
     ]),
+  ]);
+}
+
+/** What every home lot shows from day one: lawn kept free behind the house and the drive for a carport. */
+export function buildHomeLotGeometry(): THREE.BufferGeometry {
+  return compose([
+    box(0, -0.23, -3.74, 9.5, 0.6, 2.2, 0x7fae4c),
+    ...[-3.2, 0, 3.2].map((x) => box(x, 0.055, -3.74, 1.6, 0.05, 2.18, 0x8fbf58)),
+    box(0, 0.09, -4.9, 9.7, 0.14, 0.1, 0x8a6440),
+    box(-4.8, 0.09, -3.74, 0.1, 0.14, 2.3, 0x8a6440),
+    box(4.8, 0.09, -3.74, 0.1, 0.14, 2.3, 0x8a6440),
+    box(3.62, -0.23, 1.4, 1.3, 0.6, 7.0, 0xcdbf9f),
+    ...[-1.2, 0.4, 2, 3.6].map((z) => box(3.62, 0.05, z, 1.32, 0.05, 0.1, 0xb8a988)),
   ]);
 }
 
@@ -4216,8 +4230,10 @@ export function buildUpgradePavilionGeometry(): THREE.BufferGeometry {
     box(0, 0.5, 0.58, 1.24, 0.1, 0.36, 0x8f663e),
     // Warm hanging lantern inside pavilion
     { shape: "sphere", x: 0, y: 2.05, z: 0, sx: 0.16, sy: 0.18, sz: 0.16, color: 0xffdf88 },
-    // Warm pitched forest-green pavilion roof (peaks at y = 3.12)
-    { shape: "cone", x: 0, y: 2.74, z: 0, sx: 2.08, sy: 0.78, sz: 1.8, color: 0x2a5c46 },
+    // Pitched green roof, no wider than the deck: the lot next door starts right behind it
+    box(0, 2.66, -0.57, 2.7, 0.1, 1.26, 0x2a5c46, { rx: -0.46 }),
+    box(0, 2.66, 0.57, 2.7, 0.1, 1.26, 0x2a5c46, { rx: 0.46 }),
+    box(0, 2.95, 0, 2.74, 0.1, 0.2, 0x1f4736),
   ]);
 }
 

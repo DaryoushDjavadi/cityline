@@ -1,17 +1,18 @@
 /** The other players in the room as real figures: on foot, on a board, on the pitbike, each with their own look and a name sign. */
 import * as THREE from "three";
-import type { SnowboardPosePayload } from "../../../shared/src/index.ts";
+import { LIFT_PLAYER_SEATS, onSameChair, type LiftModel, type LiftSeat, type SnowboardPosePayload } from "../../../shared/src/index.ts";
 import { avatarKey, defaultAvatarForSeed, type AvatarConfig } from "../ui/avatarConfig.ts";
 import { buildSurferRig } from "../walk/surfRide.ts";
 import { buildAvatarRig } from "./avatarBuilder.ts";
 import { disposeObject3D } from "./dispose3d.ts";
 import { buildPitbikeGroup, type PitbikeRig } from "./pitbikeModel.ts";
-import { RiderAnimator } from "./riderRig.ts";
+import { RiderAnimator, seatOnLift } from "./riderRig.ts";
+import { LIFT_ROPE_ABOVE, friendSeats, playerChair, playerSeat, type RopeLine } from "./skiLiftModels.ts";
 import { buildSkateboard, buildSkater, SKATE_RIDER, SKATE_SCALE } from "./skateRider.ts";
 import { addWinterGearToRig, SNOW_RIDER, SNOW_RIDER_SCALE } from "./skiResortLayer.ts";
 
-type Gear = "snow" | "skate" | "walk" | "surf" | "pitbike";
-const TOP: Record<Gear, number> = { snow: 2.7, skate: 2.3, walk: 2.1, surf: 2.2, pitbike: 2.2 };
+type Gear = "lift" | "snow" | "skate" | "walk" | "surf" | "pitbike";
+const TOP: Record<Gear, number> = { lift: 2.7, snow: 2.7, skate: 2.3, walk: 2.1, surf: 2.2, pitbike: 2.2 };
 const GONE_MS = 8000;
 
 interface Peer {
@@ -34,6 +35,10 @@ interface Peer {
   airTime: number;
   stride: number;
   pace: number;
+  /** On the lift: metres from the valley, shift to the own place on the bench, and the chair itself. */
+  along: number;
+  side: number;
+  chair: THREE.Object3D | null;
   seen: number;
 }
 
@@ -46,7 +51,14 @@ export class PeerFigures {
   private readonly peers = new Map<string, Peer>();
   private readonly want = new THREE.Vector3();
 
-  constructor(private readonly sign: (name: string) => THREE.Sprite) {}
+  constructor(private readonly sign: (name: string) => THREE.Sprite, private readonly liftAt: (cell: number) => { line: RopeLine; model: LiftModel } | null) {}
+
+  /** Everyone on a chairlift, where they are at this moment. */
+  liftSeats(): LiftSeat[] {
+    const out: LiftSeat[] = [];
+    for (const [id, { pose, name, along }] of this.peers) if (pose.lift) out.push({ id, name, cell: pose.lift.cell, along, seat: pose.lift.seat });
+    return out;
+  }
 
   get size(): number {
     return this.peers.size;
@@ -65,7 +77,7 @@ export class PeerFigures {
     const config = avatar ?? defaultAvatarForSeed(pose.playerId);
     const look = avatarKey(config);
     let peer = this.peers.get(pose.playerId);
-    if (peer && (peer.gear !== gear || peer.look !== look || peer.name !== pose.name)) {
+    if (peer && (peer.gear !== gear || peer.look !== look || peer.name !== pose.name || peer.pose.lift?.cell !== pose.lift?.cell)) {
       this.remove(pose.playerId);
       peer = undefined;
     }
@@ -101,6 +113,7 @@ export class PeerFigures {
     let bike: PitbikeRig | null = null;
     let walker: THREE.Group | null = null;
     let surfer: THREE.Group | null = null;
+    let chair: THREE.Object3D | null = null;
     if (gear === "surf") {
       const rig = buildSurferRig(config);
       root.add(rig.root);
@@ -120,6 +133,11 @@ export class PeerFigures {
         : buildAvatarRig({ ...config, shirtStyle: "jacket", accessory: config.accessory === "none" ? "beanie" : config.accessory }, { articulated: true });
       const figure = skate ? new THREE.Group() : addWinterGearToRig(rig, 0x2e86c1, true);
       if (skate) figure.add(rig, buildSkateboard());
+      if (gear === "lift") {
+        seatOnLift(rig, figure.children[0] ?? null);
+        chair = playerChair(this.liftAt(pose.lift!.cell)?.model.id ?? 0);
+        root.add(chair);
+      }
       figure.scale.setScalar(skate ? SKATE_SCALE : SNOW_RIDER_SCALE);
       root.add(figure);
       animator = new RiderAnimator(rig, skate ? SKATE_RIDER : SNOW_RIDER);
@@ -131,13 +149,19 @@ export class PeerFigures {
     return {
       gear, look, name: pose.name, pose, root, sign, animator, bike, walker, surfer, stand: pose.trick === "PADDELT" ? 0 : 1,
       pos: new THREE.Vector3(pose.x, pose.y, pose.z), yaw: pose.yaw, pitch: pose.pitch, roll: pose.roll,
-      airTime: 0, stride: 0, pace: 0, seen: performance.now(),
+      airTime: 0, stride: 0, pace: 0, along: pose.lift?.along ?? 0, side: 0, chair, seen: performance.now(),
     };
   }
 
-  update(dt: number): void {
-    if (this.peers.size === 0) return;
+  private lastUpdate = 0;
+
+  /** In real time: friends move on while the city is paused or runs faster. */
+  update(): void {
+    friendSeats.length = 0;
     const now = performance.now();
+    const dt = Math.min(0.1, (now - this.lastUpdate) / 1000);
+    this.lastUpdate = now;
+    if (this.peers.size === 0) return;
     const blend = 1 - Math.exp(-dt * 11);
     for (const [id, peer] of this.peers) {
       if (now - peer.seen > GONE_MS) {
@@ -147,7 +171,8 @@ export class PeerFigures {
       const { pose, pos, root } = peer;
       const fromX = pos.x;
       const fromZ = pos.z;
-      pos.lerp(this.want.set(pose.x, pose.y, pose.z), blend);
+      const seated = pose.lift ? this.sit(peer, dt, now) : false;
+      if (!seated) pos.lerp(this.want.set(pose.x, pose.y, pose.z), blend);
       const turned = wrap(pose.yaw - peer.yaw) * blend;
       peer.yaw = wrap(peer.yaw + turned);
       peer.pitch = wrap(peer.pitch + wrap(pose.pitch - peer.pitch) * blend);
@@ -155,7 +180,7 @@ export class PeerFigures {
       root.position.copy(pos);
       // Standing on the same spot nobody wants to look at the inside of the other head
       root.visible = Math.hypot(this.eye.x - pos.x, this.eye.z - pos.z) > 0.8 || Math.abs(this.eye.y - pos.y) > 3;
-      root.rotation.set(peer.pitch, peer.yaw, peer.roll, "YXZ");
+      if (!seated) root.rotation.set(peer.pitch, peer.yaw, peer.roll, "YXZ");
       // The sign stays upright above the head and readable from everywhere
       const far = this.eye.distanceTo(pos);
       const size = Math.min(9, Math.max(Math.min(0.34, far * 0.07), far * 0.034));
@@ -180,7 +205,7 @@ export class PeerFigures {
         }
         peer.animator!.update(dt, {
           ...(peer.surfer ? { stand: peer.stand, paddle: peer.stride, paddling: lying && speed > 0.4 } : {}),
-          mode: pose.trick === "STURZ" ? "crash" : "ride",
+          mode: pose.lift ? "seated" : pose.trick === "STURZ" ? "crash" : "ride",
           boardY: pos.y,
           lean: Math.max(-1, Math.min(1, -peer.roll / 0.62)),
           roll: peer.roll,
@@ -194,6 +219,36 @@ export class PeerFigures {
         });
       }
     }
+  }
+
+  private readonly spot = { x: 0, y: 0, z: 0, yaw: 0 };
+
+  /** On the rope like every other chair, not from message to message; on the own chair right beside the player. */
+  private sit(peer: Peer, dt: number, now: number): boolean {
+    const { cell, along, seat } = peer.pose.lift!;
+    const lift = this.liftAt(cell);
+    if (!lift) return false;
+    const speed = peer.pose.speed;
+    peer.along += speed * dt;
+    peer.along += (Math.min(lift.line.length, along + (speed * Math.min(1000, now - peer.seen)) / 1000) - peer.along) * Math.min(1, dt * 3);
+    const mates = onSameChair(this.liftSeats(), cell, peer.along).filter((mate) => mate.id !== peer.pose.playerId);
+    const own = playerSeat.cell === cell && playerSeat.mates.includes(peer.pose.playerId) ? playerSeat.root : null;
+    peer.side += ((own || mates.length > 0 ? LIFT_PLAYER_SEATS[lift.model.id]![seat] ?? 0 : 0) - peer.side) * Math.min(1, dt * 4);
+    // One chair for all who sit on it
+    peer.chair!.visible = !own && !mates.some((mate) => mate.seat < seat);
+    peer.chair!.position.x = -peer.side;
+    if (own) {
+      peer.root.quaternion.copy(own.quaternion);
+      peer.pos.copy(own.position);
+    } else {
+      const first = mates.reduce((low, mate) => (mate.seat < low.seat ? mate : low), { seat, along: peer.along });
+      lift.line.place(Math.min(lift.line.length * 0.9999, first.along), this.spot);
+      peer.pos.set(this.spot.x, this.spot.y - LIFT_ROPE_ABOVE, this.spot.z);
+      peer.root.rotation.set(Math.sin(first.along * 0.18) * 0.035, this.spot.yaw, 0, "XYZ");
+      friendSeats.push({ cell, along: first.along });
+    }
+    peer.pos.add(this.want.set(peer.side, 0, 0).applyQuaternion(peer.root.quaternion));
+    return true;
   }
 
   /** Arms and legs swing with the way that was really walked. */

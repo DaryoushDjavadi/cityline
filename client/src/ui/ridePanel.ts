@@ -862,7 +862,7 @@ export class RidePanel {
       <label class="rp-field"><span>Name am Schild</span><input class="rp-name" type="text" maxlength="24" value="${flat.name.replace(/&/g, "&amp;").replace(/"/g, "&quot;")}" data-act="flat-name" autocomplete="off" aria-label="Name des Geschäfts"></label>
       <div class="rp-states">
         ${stateBtn("closed", "Geschlossen")}
-        ${stateBtn("open", "Geöffnet", "Besucher dürfen mitfahren")}
+        ${stateBtn("open", "Offen", "Besucher dürfen mitfahren")}
       </div>
       <h3 class="zoo-h3">Bewertung</h3>${ratings}
       ${this.priceBlock(flat.price, rideFair(flat.excitement), "Ticketpreis")}

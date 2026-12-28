@@ -264,6 +264,7 @@ const UPGRADE_ICONS: Record<string, string> = {
   solar: `<path d="M4 16l3-9h10l3 9z" fill="#1b3a6b"/><path d="M7 7h10M5.5 11.5h13M10 7l-1 9M14 7l1 9" fill="none" stroke="#8fb4dc" stroke-width="1.2"/><circle cx="19" cy="5.5" r="2.2" fill="#f5c828" stroke="none"/>`,
   pavilion: `<path d="M3 11l9-6 9 6z" fill="#2a5c46"/><path d="M5.5 11v8M18.5 11v8M4 19h16" fill="none" stroke="#8f663e" stroke-width="2"/><rect x="8.5" y="13.5" width="7" height="4.5" rx="0.8" fill="#9acae0"/>`,
   garage: `<path d="M3 9l9-4 9 4v10H3z" fill="#8f663e"/><rect x="6" y="11" width="12" height="8" rx="1" fill="#454e54"/><rect x="7.5" y="14" width="9" height="3.2" rx="1" fill="#c84b36"/>`,
+  garden: `<path d="M3 20h18" stroke="#26543d" stroke-width="2" stroke-linecap="round"/><path d="M8 20v-7" stroke="#7d5a38" stroke-width="2.4"/><circle cx="8" cy="8.5" r="5" fill="#5a9c4a"/><circle cx="6.4" cy="8" r="1.1" fill="#e5533e"/><circle cx="9.8" cy="9.6" r="1.1" fill="#e5533e"/><path d="M14.5 20v-6M17.5 20v-6M20.5 20v-6M13.4 16h8" stroke="#8a6440" stroke-width="1.6" stroke-linecap="round"/>`,
   greenhouse: `<path d="M4 19v-8l8-5 8 5v8z" fill="#b6dfea"/><path d="M4 19v-8l8-5 8 5v8zM12 6v13M4 13h16" fill="none" stroke="#26543d" stroke-width="1.5"/><path d="M7 18c0-2 1.5-3 3-3M17 18c0-2-1.5-3-3-3" fill="none" stroke="#4e943c" stroke-width="1.8"/>`,
 };
 

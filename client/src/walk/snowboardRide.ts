@@ -28,6 +28,11 @@ import {
   type SnowCannonSpray,
   sampleLiveTerrainHeight,
   snowVisualLiftAt,
+  LIFT_PLAYER_SEATS,
+  freeLiftSeat,
+  liftChairToJoin,
+  onSameChair,
+  type LiftSeat,
   type CityState,
   type FunparkObstacle,
   type SkiRunRoute,
@@ -35,10 +40,9 @@ import {
 } from "../../../shared/src/index.ts";
 import { buildAvatarRig } from "../render/avatarBuilder.ts";
 import { SNOW_RIDER, SNOW_RIDER_SCALE, addWinterGearToRig, makeWinterAvatarConfig } from "../render/skiResortLayer.ts";
-import { compose } from "../render/models.ts";
 import { GROOMER_SIZE, groomerSpot } from "../render/skiPiste.ts";
-import { CABIN_PAINTS, RopeLine, SEAT_DROP, carrierParts, playerSeat } from "../render/skiLiftModels.ts";
-import { LIFT_BOARD_Y, LIFT_BOARD_Z, RiderAnimator } from "../render/riderRig.ts";
+import { LIFT_ROPE_ABOVE, RopeLine, playerChair, playerSeat } from "../render/skiLiftModels.ts";
+import { RiderAnimator, seatOnLift } from "../render/riderRig.ts";
 import { SnowTrack, builtKickers, buildSnowGates, buildSnowJumps, passGate, planSnowGates, planSnowJumps, restBoard, snowJumpHeight, type SnowGate, type SnowJump } from "./snowTerrain.ts";
 import { BoardFlip, BoardSpin, judgeFlipLanding, judgeSpinLanding, spinLabel, spinPoints } from "./boardSpin.ts";
 import { RideViews } from "./rideViews.ts";
@@ -48,9 +52,6 @@ import { PowderCloud, splashLensSnow } from "./powder.ts";
 import type { AvatarConfig } from "../ui/avatarConfig.ts";
 import { playSfx, updateSnowboardAudio } from "../audio/sfx.ts";
 
-const LIFT_CHAIR_SCALE = 1.6;
-/** Rope height above the player's feet so they sit on the bench. */
-const LIFT_ROPE_ABOVE = 0.6 + SEAT_DROP * LIFT_CHAIR_SCALE;
 
 /** Views while riding down. */
 type BoardView = "hinten" | "weit" | "oben" | "helm";
@@ -87,6 +88,8 @@ export interface SnowboardStartOpts {
   /** Metres beside the middle of the run at the start: friends do not stand in each other. */
   aside?: number;
   rideLift?: boolean;
+  /** Friends sitting on a lift right now. */
+  liftSeats?: () => LiftSeat[];
   treat?: SkiTreat | null;
   onPose?: (pose: SnowboardPosePayload) => void;
   /** The rider stepped off the board here; without it the mode just ends. */
@@ -206,6 +209,10 @@ export class SnowboardRide {
   // Chairlift ride-up state
   private ridingLift = false;
   private liftProgress = 0;
+  /** Place on the bench, and how far from its middle: alone everyone sits in the middle. */
+  private liftSeat = 0;
+  private liftSide = 0;
+  private liftMates: LiftSeat[] = [];
   private lift: LiftModel = LIFT_MODELS[0]!;
   private rope: RopeLine | null = null;
   private readonly ropeSpot = { x: 0, y: 0, z: 0, yaw: 0 };
@@ -497,11 +504,7 @@ export class SnowboardRide {
 
     // 0.211: Detailed chairlift seat around the seated player during uphill lift rides
     const chairGrp = new THREE.Group();
-    const chair = new THREE.Mesh(compose(carrierParts(this.lift.id)), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.65, color: this.lift.id === 2 ? CABIN_PAINTS[0] : 0xffffff }));
-    // The player is bigger than the guests on the lift: the chair grows with them, bench top at 0.6
-    chair.scale.setScalar(LIFT_CHAIR_SCALE);
-    chair.position.set(0, LIFT_ROPE_ABOVE, this.lift.id === 2 ? 0.62 : 0.1);
-    chairGrp.add(chair);
+    chairGrp.add(playerChair(this.lift.id));
     chairGrp.visible = false;
     this.liftChairGroup = chairGrp;
 
@@ -576,7 +579,7 @@ export class SnowboardRide {
     this.letGo();
     this.track?.clear();
     this.setOnLift(true);
-    this.liftProgress = 0.04;
+    this.boardLift();
     this.applySeatedLiftPose(true);
     this.x = this.route.valley.x;
     this.z = this.route.valley.z;
@@ -585,6 +588,64 @@ export class SnowboardRide {
     this.carveRoll = 0;
     this.camRoll = 0;
     this.showCallout(this.lift.id === 2 ? "MIT DER GONDEL ZUM GIPFEL" : "MIT DEM LIFT ZUM GIPFEL");
+  }
+
+  /** Beside a friend who is on the way up already, or on a chair of its own. */
+  private boardLift(): void {
+    const length = this.rope!.length;
+    const cell = this.route!.liftCell;
+    const others = this.opts.liftSeats?.() ?? [];
+    const join = liftChairToJoin(this.lift.id, length, cell, others);
+    this.liftSeat = join?.seat ?? 0;
+    this.liftMates = join?.mates ?? [];
+    this.liftSide = join ? LIFT_PLAYER_SEATS[this.lift.id]![join.seat]! : 0;
+    let along = join?.along ?? length * 0.04;
+    // The chair there is full: take the next one behind it
+    if (!join) for (const other of others.filter((o) => o.cell === cell).sort((a, b) => b.along - a.along)) if (Math.abs(other.along - along) < 9) along = other.along - 9;
+    this.liftProgress = along / length;
+  }
+
+  /** Who sits beside the player, on which place, and the same spot on the rope for all of them. */
+  private shareChair(dt: number): void {
+    const rope = this.rope!;
+    const cell = this.route!.liftCell;
+    const along = this.liftProgress * rope.length;
+    const me = this.opts.playerId ?? "";
+    const all = this.opts.liftSeats?.() ?? [];
+    const near = onSameChair(all, cell, along);
+    // Whoever sits here stays, also when a slow phone or a slow line lags a few metres behind
+    const mates = all.filter((other) => near.includes(other) || (other.cell === cell && Math.abs(other.along - along) < 25 && this.liftMates.some((old) => old.id === other.id)));
+    const joined = mates.find((mate) => !this.liftMates.some((old) => old.id === mate.id));
+    if (joined) this.showCallout(joined.name.toUpperCase() + " SITZT NEBEN DIR");
+    this.liftMates = mates;
+    playerSeat.mates = mates.map((mate) => mate.id);
+    // Both sat down in the same moment: one of them moves over
+    if (mates.some((mate) => mate.seat === this.liftSeat && mate.id < me)) {
+      const free = freeLiftSeat(this.lift.id, mates);
+      if (free >= 0) this.liftSeat = free;
+    }
+    const first = mates.reduce<LiftSeat | null>((low, mate) => (mate.seat < (low?.seat ?? this.liftSeat) ? mate : low), null);
+    if (first) this.liftProgress += ((first.along - along) / rope.length) * Math.min(1, dt * 1.5);
+    const side = mates.length > 0 ? LIFT_PLAYER_SEATS[this.lift.id]![this.liftSeat]! : 0;
+    this.liftSide += (side - this.liftSide) * Math.min(1, dt * 4);
+    this.boardPivot.position.x = this.liftSide;
+  }
+
+  private emitLift(): void {
+    const now = performance.now();
+    if (!this.opts.onPose || now - this.lastPoseEmitMs < 120) return;
+    this.lastPoseEmitMs = now;
+    this.opts.onPose({
+      playerId: this.opts.playerId ?? "", name: this.opts.playerName ?? "Spieler",
+      x: this.x, y: this.y, z: this.z, yaw: this.yaw, pitch: 0, roll: 0, speed: this.liftPace,
+      trick: "", grinding: false, airborne: false, lookSeed: this.lookSeed, active: true,
+      gear: "lift", lift: { cell: this.route!.liftCell, along: this.liftProgress * this.rope!.length, seat: this.liftSeat },
+    });
+  }
+
+  /** Metres per second: as fast as the other chairs, only very long lifts pull a little harder. */
+  private get liftPace(): number {
+    return Math.max(this.rope!.length / LIFT_LONGEST_SEC, this.lift.speed);
   }
 
   /** Standing near the valley station (or having finished the run). */
@@ -599,6 +660,9 @@ export class SnowboardRide {
     this.setOnLift(false);
     playerSeat.cell = -1;
     this.applySeatedLiftPose(false);
+    this.liftMates = [];
+    playerSeat.mates = [];
+    this.boardPivot.position.x = 0;
     this.grinding = false;
     this.grindObs = null;
     this.airborne = false;
@@ -651,14 +715,7 @@ export class SnowboardRide {
     const board = this.boardMeshGroup;
     if (!rig) return;
     if (seated) {
-      // Face straight uphill (+Z), hips resting on bench (bench top y=0.60, hip y=0.56*1.38)
-      rig.rotation.set(0, 0, 0);
-      rig.position.set(0, -0.06, 0.12);
-      // Snowboard hangs crosswise from both boots
-      if (board) {
-        board.position.set(0, -0.06 + LIFT_BOARD_Y, 0.12 + LIFT_BOARD_Z);
-        board.rotation.set(0, Math.PI * 0.5, 0);
-      }
+      seatOnLift(rig, board);
     } else {
       // Restore authentic sideways snowboarding stance
       rig.rotation.set(0, Math.PI * 0.5, 0);
@@ -1161,12 +1218,13 @@ export class SnowboardRide {
 
     // 1. Optional skippable chairlift ride up to the summit (player seated inside real chair!)
     if (this.ridingLift) {
-      // As fast as the other chairs on the rope; only very long lifts pull a little harder
       const rope = this.rope!;
-      this.liftProgress += safeDt * Math.max(1 / LIFT_LONGEST_SEC, this.lift.speed / Math.max(30, rope.length));
+      this.liftProgress += (safeDt * this.liftPace) / rope.length;
+      this.shareChair(safeDt);
       rope.place(Math.min(1, this.liftProgress) * rope.length * 0.9999, this.ropeSpot);
       playerSeat.cell = this.route.liftCell;
       playerSeat.along = Math.min(1, this.liftProgress) * rope.length;
+      playerSeat.root = this.root;
       this.x = this.ropeSpot.x;
       this.z = this.ropeSpot.z;
       this.y = this.ropeSpot.y - LIFT_ROPE_ABOVE;
@@ -1180,6 +1238,7 @@ export class SnowboardRide {
       this.rider?.update(safeDt, { mode: "seated", boardY: this.y, lean: 0, roll: 0, speed: 0, airborne: false });
       this.updateCamera(safeDt);
       this.updateHud();
+      this.emitLift();
       if (this.liftProgress >= 1) {
         this.resetToSummit();
       }
@@ -1658,7 +1717,8 @@ export class SnowboardRide {
       const nod = seat ? Math.atan2(this.route!.summit.y - this.route!.valley.y, this.route!.length) * 0.75 - 0.1 : -0.1 - Math.max(-0.5, Math.min(0.7, this.slopePitch)) * 0.6;
       const dir = this.yaw - cam.yaw;
       const tilt = Math.max(-1.35, Math.min(1.2, nod + cam.lift));
-      camera.position.set(this.x + fwdX * back, this.y + up, this.z + fwdZ * back);
+      const across = seat ? this.liftSide : 0;
+      camera.position.set(this.x + fwdX * back + sideX * across, this.y + up, this.z + fwdZ * back + sideZ * across);
       const flat = Math.cos(tilt);
       this.camLook.set(camera.position.x + Math.sin(dir) * flat, camera.position.y + Math.sin(tilt), camera.position.z + Math.cos(dir) * flat);
       camera.lookAt(this.camLook);
@@ -1937,9 +1997,9 @@ export class SnowboardRide {
       this.snowValEl.style.color = m < 0.03 ? "#ff8a7a" : m < 0.15 ? "#f5c451" : "";
     }
     if (this.ridingLift && this.route && this.liftFillEl && this.liftLeftEl) {
-      const k = Math.min(1, this.liftProgress);
+      const k = Math.max(0, Math.min(1, this.liftProgress));
       this.liftFillEl.style.width = Math.round(k * 100) + "%";
-      const left = "Gipfel in " + Math.max(1, Math.round((1 - k) * this.route.length)) + " m";
+      const left = "Gipfel in " + Math.max(1, Math.round((1 - k) * this.route.length)) + " m" + (this.liftMates.length > 0 ? " · mit " + this.liftMates.map((mate) => mate.name).join(", ") : "");
       if (this.liftLeftEl.textContent !== left) this.liftLeftEl.textContent = left;
     }
     if (this.againEl) this.againEl.hidden = !this.canTakeLift;

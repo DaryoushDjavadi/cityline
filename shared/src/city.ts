@@ -29,7 +29,7 @@ import { applyWildlifeCommand } from "./wildlife.ts";
 import { applyRail, applyStation, isRail, railBlockedService, stripRail } from "./monorail.ts";
 
 import { FARM_IRRIGATION, FARM_LIVESTOCK, FARM_SILO, FARM_UPGRADES, farmActionAvailable, isFarmAction } from "./farm.ts";
-import { MINE_FOUNDRY, MINE_FURNACE, MINE_SHAFT, MINE_UPGRADES, SMELT_COST, blastMinePassage, clearMineExplore, discoverMinePassage, harvestAtMine, isMineAction, isMineMaterial, mineActionAvailable, mineVeinCount, moveMineExplore, smeltAtMine, toggleMineMaterialBits } from "./mine.ts";
+import { MINE_FOUNDRY, MINE_FURNACE, MINE_SHAFT, MINE_UPGRADES, SMELT_COST, blastMinePassage, clearMineExplore, discoverMinePassage, harvestAtMine, MINE_PASSAGE_COUNT, mineCellExplore, isMineAction, isMineMaterial, mineActionAvailable, mineVeinCount, moveMineExplore, smeltAtMine, toggleMineMaterialBits } from "./mine.ts";
 import { LUMBER_NURSERY, LUMBER_SAWMILL, LUMBER_TIMBERYARD, LUMBER_UPGRADES, WOOD_START, WOOD_STOCK_MAX, isLumberAction, lumberActionAvailable, sellTimberAtLumber } from "./lumber.ts";
 import { applyLogisticsCommand, moveLogisticsDepot, registerLogisticsDepot, removeLogisticsDepot } from "./logistics.ts";
 import { applyConstructionCommand, applyHouseUpgradeCommand, moveConstructionCompany, moveHouseUpgrades, registerConstructionCompany, removeConstructionCompany, removeHouseUpgrades } from "./construction.ts";
@@ -1098,6 +1098,8 @@ export function applyCommand(city: CityState, command: Command): ApplyResult {
     }
     if (command.action === "blast") {
       const passage = command.passage ?? -1;
+      // Two friends light the same wall: the second one pays nothing and nobody hears a no
+      if (passage >= 0 && passage < MINE_PASSAGE_COUNT && (mineCellExplore(city, index).blasted & (1 << passage)) !== 0) return { ok: true, spent: 0, applied, rejected };
       const res = blastMinePassage(city, index, passage);
       if (!res.ok) {
         return { ok: false, reason: res.reason ?? "rejected", spent: 0, applied, rejected: [index] };
@@ -1107,6 +1109,7 @@ export function applyCommand(city: CityState, command: Command): ApplyResult {
     }
     if (command.action === "discover") {
       const passage = command.passage ?? -1;
+      if (passage >= 0 && passage < MINE_PASSAGE_COUNT && (mineCellExplore(city, index).discovered & (1 << passage)) !== 0) return { ok: true, spent: 0, applied, rejected };
       const res = discoverMinePassage(city, index, passage);
       if (!res.ok) {
         return { ok: false, reason: "rejected", spent: 0, applied, rejected: [index] };
@@ -1126,7 +1129,7 @@ export function applyCommand(city: CityState, command: Command): ApplyResult {
       if (!isMineMaterial(command.material) || mineVeinCount(city, index, command.material) <= 0) {
         return { ok: false, reason: "rejected", spent: 0, applied, rejected: [index] };
       }
-      const res = harvestAtMine(city, index, command.material);
+      const res = harvestAtMine(city, index, command.material, command.full === true);
       city.revision += 1;
       return { ok: true, spent: 0, applied: [index], rejected, bonus: res.funds > 0 ? res.funds : res.steel };
     }

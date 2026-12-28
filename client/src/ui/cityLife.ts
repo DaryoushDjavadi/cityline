@@ -134,6 +134,12 @@ export class CityLife {
       // While riding, flying or diving the card waits as a small button (see leisten.css)
       if ((event.target as HTMLElement).closest(".event-chip")) {
         this.card.classList.add("unfolded");
+        this.card.classList.remove("folded");
+        return;
+      }
+      if ((event.target as HTMLElement).closest(".event-later")) {
+        this.card.classList.remove("unfolded");
+        this.card.classList.add("folded");
         return;
       }
       const target = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-option]");
@@ -148,7 +154,11 @@ export class CityLife {
     this.toastEl.id = "life-toast";
     this.toastEl.hidden = true;
     this.toastEl.setAttribute("aria-live", "polite");
-    this.toastEl.addEventListener("click", () => this.nextToast());
+    this.toastEl.addEventListener("click", (event) => {
+      // The cross puts away everything that is waiting as well: it all stands in the city overview anyway
+      if ((event.target as HTMLElement).closest(".toast-x")) this.toastQueue.length = 0;
+      this.nextToast();
+    });
 
     this.ticker = document.createElement("div");
     this.ticker.id = "feed-ticker";
@@ -310,12 +320,13 @@ export class CityLife {
     if (cue) this.hooks.sound(cue);
     const pay = toast.pay ? `<em class="${toast.pay < 0 ? "neg" : ""}">${toast.pay > 0 ? "+" : "−"}${money(Math.abs(toast.pay))}</em>` : "";
     this.toastEl.dataset.tone = toast.tone;
-    this.toastEl.innerHTML = `<div class="toast-head"><small><svg class="toast-ic" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6M18 9h1.5a2.5 2.5 0 0 0 0-5H18M4 22h16M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>${esc(toast.kicker)}</small><button type="button" class="toast-x" aria-label="Schließen">×</button></div><strong>${esc(toast.title)}</strong><p>${esc(toast.text)}</p>${pay}`;
+    this.toastEl.innerHTML = `<svg class="toast-ic" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6M18 9h1.5a2.5 2.5 0 0 0 0-5H18M4 22h16M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg><div class="toast-body"><strong>${esc(toast.title)}</strong>${pay}<p>${esc(toast.text)}</p></div><button type="button" class="toast-x" aria-label="Schließen">×</button>`;
+    this.toastEl.setAttribute("aria-label", toast.kicker);
     this.toastEl.hidden = false;
     this.toastEl.classList.remove("in");
     void this.toastEl.offsetWidth;
     this.toastEl.classList.add("in");
-    this.toastTimer = window.setTimeout(() => this.nextToast(), 5_200);
+    this.toastTimer = window.setTimeout(() => this.nextToast(), 4_000);
   }
 
   private updateCard(city: CityState, p: CityProgress, meta: SimMeta): void {
@@ -331,8 +342,10 @@ export class CityLife {
     if (key !== this.cardKey) {
       this.cardKey = key;
       const last = def.options.length - 1;
-      this.card.classList.remove("unfolded");
-      this.card.innerHTML = `<button type="button" class="event-chip"><b>${esc(def.title)}</b>Entscheiden</button><div class="event-head"><small>Ereignis · Entscheidung</small><strong>${esc(def.title)}</strong></div><p class="event-text">${esc(def.text)}</p><div class="event-options">${def.options
+      const fresh = this.card.dataset.event !== `${event.id}:${event.at}`;
+      this.card.dataset.event = `${event.id}:${event.at}`;
+      if (fresh) this.card.classList.remove("unfolded", "folded");
+      this.card.innerHTML = `<button type="button" class="event-chip"><b>${esc(def.title)}</b>Entscheiden</button><div class="event-head"><small>Ereignis · Entscheidung</small><strong>${esc(def.title)}</strong><button type="button" class="event-later" aria-label="Später entscheiden">×</button></div><p class="event-text">${esc(def.text)}</p><div class="event-options">${def.options
         .map((option, index) => {
           const poor = option.cost > meta.funds;
           const cost = option.cost > 0 ? money(option.cost) : "kostenlos";

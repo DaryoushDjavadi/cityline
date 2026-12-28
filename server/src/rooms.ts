@@ -3,6 +3,8 @@ import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypt
 import type { Server, Socket } from "socket.io";
 import { createShowTown, readyTown } from "../../shared/src/showTowns.ts";
 import { applyCommand, createCity, tierparkCells } from "../../shared/src/city.ts";
+import { cleanMineMessage } from "../../shared/src/mine.ts";
+import { cleanLiftSeat } from "../../shared/src/ski.ts";
 import { uniqueCells } from "../../shared/src/grid.ts";
 import { createLevelCity, evaluateLevel, isLevelRoom, levelById, levelRoomCode, parseLevelRoom } from "../../shared/src/levels.ts";
 import { cleanSpeed, parseBrawlAction, parseBrawlJoin, ROOM_MAX_PLAYERS, type GameSpeed, type SpeedClock } from "../../shared/src/protocol.ts";
@@ -42,6 +44,8 @@ interface Player {
   /** Number of the last map sent to this player, -1 = none yet. */
   cellSeq: number;
   /** The last thing this player built, for "Rückgängig" with the full price. */
+  /** Loads out of a mine this player may still bring up; fills again with time. */
+  mineLoads?: { left: number; at: number };
   lastBuild?: { cells: Set<number>; spent: number; at: number };
 }
 
@@ -479,6 +483,7 @@ export function attachCityServer(io: Server): {
         airborne: body.airborne === true,
         lookSeed: Number.isInteger(Number(body.lookSeed)) ? (Number(body.lookSeed) >>> 0) : 1,
         ...(body.gear === "skate" || body.gear === "walk" || body.gear === "surf" || body.gear === "pitbike" ? { gear: body.gear } : {}),
+        ...(body.gear === "lift" && cleanLiftSeat(body.lift) ? { gear: "lift", lift: cleanLiftSeat(body.lift) } : {}),
         active: true,
       };
       for (const player of joined.room.players) {
@@ -524,6 +529,22 @@ export function attachCityServer(io: Server): {
       const message = { ...out, playerId: joined.player.id, name: joined.player.name, slot: joined.player.slot };
       for (const player of joined.room.players) {
         if (player.id !== joined.player.id) player.socket.emit("peer", message);
+      }
+    });
+
+    // Friends underground: figures, fuses and blows. What it does to the city goes through commands.
+    let mineSecond = 0;
+    let mineCount = 0;
+    socket.on("mine", (payload: unknown) => {
+      if (!joined) return;
+      const message = cleanMineMessage(payload);
+      if (!message) return;
+      const second = Math.floor(Date.now() / 1000);
+      if (second !== mineSecond) mineCount = 0;
+      mineSecond = second;
+      if (++mineCount > 30) return;
+      for (const player of joined.room.players) {
+        if (player.id !== joined.player.id) player.socket.emit("mine", { ...message, playerId: joined.player.id, name: joined.player.name });
       }
     });
 
@@ -611,6 +632,16 @@ export function attachCityServer(io: Server): {
         const me = joined.player.name;
         if (boat && boat.owner !== me && joined.room.players.some((player) => player.name === boat.owner)) {
           socket.emit("commandResult", { id, ok: false, reason: "sea_owner", spent: 0, applied: [], rejected: [] });
+          return;
+        }
+      }
+      if (command.type === "mine" && command.action === "harvest") {
+        const now = Date.now();
+        const had = joined.player.mineLoads ?? { left: 10, at: now };
+        const left = Math.min(10, had.left + ((now - had.at) / 1000) * 3);
+        joined.player.mineLoads = { left: Math.max(0, left - 1), at: now };
+        if (left < 1) {
+          socket.emit("commandResult", { id, ok: true, spent: 0, applied: [], rejected: [] });
           return;
         }
       }
