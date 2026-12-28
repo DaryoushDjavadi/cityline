@@ -4358,7 +4358,7 @@ export class Game {
   private armWalkHold(event: PointerEvent, cell: { x: number; y: number } | null): void {
     this.clearWalkHold();
     if (event.button !== 0) return;
-    if (this.walk.active || this.parkView.isOpen || this.walkStart.open) return;
+    if (this.walk.active || this.parkView.isOpen || this.walkStart.open || this.skateBuilder.active) return;
     if (!(this.tool === "inspect" || this.panMode || this.orbitMode)) return;
     // 0.140: a long press on a building lifts it (mouse too); on empty ground it opens Zu Fuß (touch only).
     const onBuilding = !!cell && movableCell(this.city, cellIndex(this.city, cell.x, cell.y));
