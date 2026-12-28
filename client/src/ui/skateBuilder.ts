@@ -1,14 +1,25 @@
 /** Building in the skate park: pick a piece, drag it over the slab, turn, paint. Everything is a draft until it is saved once. */
 import { BASE_URL } from "../base.ts";
-import { cleanSkatePieces, fitPiece, pieceReach, pieceTurn, SKATE_KINDS, SKATE_MAX_PIECES, SKATE_PAINTS, SKATE_PLANS, SKATE_SHAPES, skateChangeCost, type SkateKind, type SkatePiece } from "../../../shared/src/index.ts";
+import { cleanSkatePieces, fitPiece, followPiece, mergeSkate, mergeSkateExt, NO_EXT, pieceReach, pieceTurn, SKATE_GROW, SKATE_KINDS, SKATE_PAINTS, SKATE_PLANS, SKATE_SHAPES, skateArea, skateBounds, skateChangeCost, skateDiff, skateMaxPieces, snapPiece, type SkateDraft, type SkateExt, type SkateKind, type SkatePiece } from "../../../shared/src/index.ts";
+import { playSfx } from "../audio/sfx.ts";
+import { pullSpots } from "../render/skateparkLayer.ts";
 
 export interface SkateBuilderHost {
   canvas: HTMLCanvasElement;
   funds: () => number;
   /** Slab under a screen position in metres from the middle, null beside it. */
   pick: (clientX: number, clientY: number) => { x: number; z: number } | null;
-  show: (pieces: SkatePiece[] | null, chosen: SkatePiece | null) => void;
-  save: (pieces: SkatePiece[]) => boolean;
+  /** pulls: the arrows for growing are there. */
+  show: (pieces: SkatePiece[] | null, ext: SkateExt, chosen: SkatePiece | null, pulls: boolean) => void;
+  save: (pieces: SkatePiece[], ext: SkateExt, base: { pieces: SkatePiece[]; ext: SkateExt }) => boolean;
+  /** Why the park cannot take this shape, or null. */
+  problem: (ext: SkateExt) => string | null;
+  /** Whole park in the picture. */
+  frame: (ext: SkateExt) => void;
+  /** What the other players are changing right now, not saved yet. */
+  others: () => readonly { name: string; draft: SkateDraft }[];
+  /** Own change for the others, null when done. */
+  tell: (draft: SkateDraft | null) => void;
   /** ride = go skating right away. */
   close: (ride: boolean) => void;
 }
@@ -16,11 +27,28 @@ export interface SkateBuilderHost {
 const euro = (n: number): string => `${Math.round(n).toLocaleString("de-DE")} €`;
 const hex = (n: number): string => `#${n.toString(16).padStart(6, "0")}`;
 
+const SNAP_KEY = "cityline-skate-einrasten";
+function readSnap(): boolean {
+  try {
+    return localStorage.getItem(SNAP_KEY) !== "0";
+  } catch {
+    return true;
+  }
+}
+/** Metres outwards along one side of the slab. */
+const outward = (side: number, at: { x: number; z: number }): number => [-at.x, -at.z, at.x, at.z][side]!;
+
 export class SkateBuilder {
   active = false;
   private host: SkateBuilderHost | null = null;
   private before: SkatePiece[] = [];
   private pieces: SkatePiece[] = [];
+  private beforeExt: SkateExt = NO_EXT;
+  private ext: SkateExt = NO_EXT;
+  /** One side of the slab is being pulled. */
+  private pull: { id: number; side: number; from: number; at: number; saved: boolean } | null = null;
+  private notice = "";
+  private snap = readSnap();
   private history: string[] = [];
   private chosen = -1;
   private paint = 0;
@@ -31,11 +59,13 @@ export class SkateBuilder {
   /** Fingers on the picture: two of them always move the camera. */
   private readonly fingers = new Set<number>();
 
-  open(pieces: SkatePiece[], host: SkateBuilderHost): void {
+  open(pieces: SkatePiece[], ext: SkateExt, host: SkateBuilderHost): void {
     this.close(false, false);
     this.active = true;
     this.host = host;
-    this.before = cleanSkatePieces(pieces);
+    this.before = cleanSkatePieces(pieces, ext);
+    this.beforeExt = this.ext = ext;
+    this.notice = "";
     this.pieces = this.before.map((p) => ({ ...p }));
     this.history = [];
     this.chosen = -1;
@@ -56,6 +86,7 @@ export class SkateBuilder {
           <div class="sk-piece-acts">
             <button type="button" class="sk-tool" data-a="turn">Drehen</button>
             <button type="button" class="sk-tool" data-a="copy">Kopieren</button>
+            <button type="button" class="sk-tool" data-a="snap">Einrasten</button>
             <button type="button" class="sk-tool sk-bad" data-a="remove">Entfernen</button>
             <button type="button" class="sk-tool sk-ok" data-a="done">Fertig</button>
           </div>
@@ -97,9 +128,11 @@ export class SkateBuilder {
     window.removeEventListener("pointercancel", this.onUp, true);
     window.removeEventListener("keydown", this.onKey, true);
     this.drag = null;
+    this.pull = null;
     this.tap = null;
     this.fingers.clear();
-    host.show(null, null);
+    host.show(null, NO_EXT, null, false);
+    host.tell(null);
     this.host = null;
     if (tell) host.close(ride);
   }
@@ -109,14 +142,53 @@ export class SkateBuilder {
   }
 
   private remember(): void {
-    this.history.push(JSON.stringify(this.pieces));
+    this.notice = "";
+    this.history.push(JSON.stringify([this.pieces, this.ext]));
     if (this.history.length > 60) this.history.shift();
+  }
+
+  /** The park was saved by somebody else: the own change moves on top of theirs. */
+  rebase(pieces: SkatePiece[], ext: SkateExt): void {
+    if (!this.active) return;
+    const now = cleanSkatePieces(pieces, ext);
+    const old = this.before;
+    const oldExt = this.beforeExt;
+    if (ext.join() === oldExt.join() && JSON.stringify(now) === JSON.stringify(old)) return;
+    const onto = (p: SkatePiece[]): SkatePiece[] => mergeSkate(now, skateDiff(old, p));
+    const chosen = this.pieces[this.chosen];
+    this.history = this.history.map((entry) => {
+      const [p, e] = JSON.parse(entry) as [SkatePiece[], SkateExt];
+      return JSON.stringify([onto(p), mergeSkateExt(ext, oldExt, e)]);
+    });
+    this.pieces = onto(this.pieces);
+    this.ext = mergeSkateExt(ext, oldExt, this.ext);
+    this.before = now;
+    this.beforeExt = ext;
+    this.chosen = chosen ? this.pieces.findIndex((p) => p.k === chosen.k && p.x === chosen.x && p.z === chosen.z && p.r === chosen.r && p.c === chosen.c) : -1;
+    if (this.chosen < 0) this.drag = null;
+    this.paintAll();
+  }
+
+  /** Somebody else moved something without saving yet. */
+  refresh(): void {
+    if (this.active) this.paintAll(false);
+  }
+
+  /** Own pieces with the unsaved changes of the others on top. */
+  private get shown(): { pieces: SkatePiece[]; ext: SkateExt } {
+    let pieces = this.pieces;
+    let ext = this.ext;
+    for (const { draft } of this.host!.others()) {
+      pieces = mergeSkate(pieces, draft);
+      if (draft.ext) ext = ext.map((v, k) => Math.max(v, draft.ext![k]!)) as unknown as SkateExt;
+    }
+    return { pieces, ext };
   }
 
   // ---------------------------------------------------------------- changes
 
   private add(kind: SkateKind): void {
-    if (this.pieces.length >= SKATE_MAX_PIECES) return;
+    if (this.pieces.length >= skateMaxPieces(this.ext)) return;
     this.remember();
     // Where the player looks, not always in the middle of the slab
     const look = this.root!.querySelector(".sk-build-low")!.getBoundingClientRect().top;
@@ -131,16 +203,31 @@ export class SkateBuilder {
   private freeSpot(piece: SkatePiece): SkatePiece {
     let best: SkatePiece | null = null;
     let near = Infinity;
-    for (let x = -18; x <= 18; x += 2) {
-      for (let z = -18; z <= 18; z += 2) {
-        const p = fitPiece({ ...piece, x: piece.x + x, z: piece.z + z });
+    for (let x = -38; x <= 38; x += 2) {
+      for (let z = -38; z <= 38; z += 2) {
+        if (Math.hypot(x, z) >= near) continue;
+        const p = this.fit({ ...piece, x: piece.x + x, z: piece.z + z });
         const d = Math.hypot(x, z);
         if (d >= near || this.touches(p)) continue;
         near = d;
         best = p;
       }
     }
-    return best ?? fitPiece(piece);
+    return best ?? this.fit(piece);
+  }
+
+  private fit(piece: SkatePiece): SkatePiece {
+    return fitPiece(piece, skateBounds(this.ext), 0.5);
+  }
+
+  /** The end of a rail nearby pulls, everywhere else the half metre grid counts. */
+  private land(piece: SkatePiece, reach?: number): SkatePiece {
+    const others = this.pieces.filter((_, i) => i !== this.chosen);
+    return (this.snap ? snapPiece(piece, others, skateBounds(this.ext), reach) : null) ?? this.fit(piece);
+  }
+
+  private joined(piece: SkatePiece): boolean {
+    return snapPiece(piece, this.pieces.filter((p) => p !== piece), skateBounds(this.ext), 0.06) !== null;
   }
 
   private touches(p: SkatePiece): boolean {
@@ -155,7 +242,8 @@ export class SkateBuilder {
     const old = this.pieces[this.chosen];
     if (!old) return;
     this.remember();
-    this.pieces[this.chosen] = fitPiece({ ...old, ...next });
+    // Turning a joined rail swings it round the joint
+    this.pieces[this.chosen] = next.r !== undefined ? this.land({ ...old, ...next }, this.joined(old) ? 2.5 : 0.8) : next.x !== undefined || next.z !== undefined ? this.fit({ ...old, ...next }) : { ...old, ...next };
     this.paintAll();
   }
 
@@ -182,10 +270,18 @@ export class SkateBuilder {
     const host = this.host!;
     const piece = this.pieces[this.chosen];
     if (what === "turn" && piece) this.change({ r: (piece.r + 1) % 8 });
-    else if (what === "copy" && piece && this.pieces.length < SKATE_MAX_PIECES) {
+    else if (what === "copy" && piece && this.pieces.length < skateMaxPieces(this.ext)) {
       this.remember();
-      this.pieces.push(this.freeSpot(piece));
+      this.pieces.push((this.snap ? followPiece(piece, this.pieces, skateBounds(this.ext)) : null) ?? this.freeSpot(piece));
       this.chosen = this.pieces.length - 1;
+      this.paintAll();
+    } else if (what === "snap") {
+      this.snap = !this.snap;
+      try {
+        localStorage.setItem(SNAP_KEY, this.snap ? "1" : "0");
+      } catch {
+        /* private window: counts until closed */
+      }
       this.paintAll();
     } else if (what === "remove" && piece) {
       this.remember();
@@ -198,7 +294,7 @@ export class SkateBuilder {
     } else if (what === "undo") {
       const last = this.history.pop();
       if (!last) return;
-      this.pieces = JSON.parse(last) as SkatePiece[];
+      [this.pieces, this.ext] = JSON.parse(last) as [SkatePiece[], SkateExt];
       this.chosen = -1;
       this.paintAll();
     } else if (what === "plans") {
@@ -207,13 +303,13 @@ export class SkateBuilder {
       this.paintAll();
     } else if (what === "cancel") this.close(false);
     else if (what === "save" || what === "ride") {
-      if (this.changed && !host.save(this.pieces)) return;
+      if (this.changed && !host.save(this.pieces, this.ext, { pieces: this.before, ext: this.beforeExt })) return;
       this.close(what === "ride");
     }
   }
 
   private get changed(): boolean {
-    return JSON.stringify(this.pieces) !== JSON.stringify(this.before);
+    return this.ext.join() !== this.beforeExt.join() || JSON.stringify(this.pieces) !== JSON.stringify(this.before);
   }
 
   // ---------------------------------------------------------------- on the slab
@@ -237,6 +333,7 @@ export class SkateBuilder {
     if (this.fingers.size > 1) {
       // Second finger: camera, the piece stays where it is
       this.drag = null;
+      this.pull = null;
       this.tap = null;
       return;
     }
@@ -246,7 +343,17 @@ export class SkateBuilder {
     if (!spot) return;
     // Only the chosen piece can be dragged: everywhere else a swipe moves the view
     const p = this.pieces[this.chosen];
-    if (!p || !this.over(p, spot.x, spot.z)) return;
+    if (!p) {
+      const side = pullSpots(this.ext).findIndex((at) => Math.hypot(at.x - spot.x, at.z - spot.z) < 5);
+      if (side < 0) return;
+      this.pull = { id: e.pointerId, side, from: this.ext[side]!, at: outward(side, spot), saved: false };
+      this.tap = null;
+      e.stopPropagation();
+      e.preventDefault();
+      this.host!.canvas.setPointerCapture(e.pointerId);
+      return;
+    }
+    if (!this.over(p, spot.x, spot.z)) return;
     this.drag = { id: e.pointerId, dx: p.x - spot.x, dz: p.z - spot.z, moved: false, saved: false };
     // The camera must not move along
     e.stopPropagation();
@@ -254,7 +361,42 @@ export class SkateBuilder {
     this.host!.canvas.setPointerCapture(e.pointerId);
   };
 
+  /** One side follows the finger cell by cell, as far as there is room and nothing falls off. */
+  private stretch(side: number, want: number): void {
+    const other = this.ext[(side + 2) % 4]!;
+    const goal = Math.max(0, Math.min(SKATE_GROW - other, want));
+    let next = this.ext;
+    let stop = goal === want || want < 0 ? "" : "Größer geht es in diese Richtung nicht.";
+    while (next[side] !== goal) {
+      const step = next.map((v, k) => (k === side ? v + Math.sign(goal - v) : v)) as unknown as SkateExt;
+      const bounds = skateBounds(step);
+      stop = this.pieces.some((p) => {
+        const f = fitPiece(p, bounds);
+        return Math.hypot(f.x - p.x, f.z - p.z) > 0.02;
+      }) ? "Am Rand stehen noch Teile." : this.host!.problem(step) ?? "";
+      if (stop) break;
+      next = step;
+    }
+    if (next === this.ext && stop === this.notice) return;
+    const moved = next !== this.ext;
+    if (moved && this.pull && !this.pull.saved) {
+      this.remember();
+      this.pull.saved = true;
+    }
+    this.ext = next;
+    this.notice = stop;
+    if (moved) playSfx("click");
+    this.paintAll();
+  }
+
   private readonly onMove = (e: PointerEvent): void => {
+    const g = this.pull;
+    if (g && g.id === e.pointerId && this.host) {
+      e.stopPropagation();
+      const spot = this.host.pick(e.clientX, e.clientY);
+      if (spot) this.stretch(g.side, g.from + Math.round((outward(g.side, spot) - g.at) / 10));
+      return;
+    }
     const d = this.drag;
     if (!d || d.id !== e.pointerId || !this.host) return;
     e.stopPropagation();
@@ -263,20 +405,28 @@ export class SkateBuilder {
     const spot = this.host.pick(e.clientX, e.clientY);
     const old = this.pieces[this.chosen];
     if (!spot || !old) return;
-    const next = fitPiece({ ...old, x: spot.x + d.dx, z: spot.z + d.dz });
+    const next = this.land({ ...old, x: spot.x + d.dx, z: spot.z + d.dz });
     if (next.x === old.x && next.z === old.z) return;
     if (!d.saved) {
       this.remember();
       d.saved = true;
     }
     this.pieces[this.chosen] = next;
-    this.host.show(this.pieces, next);
+    const joined = this.joined(next);
+    if (joined && !this.wasJoined) playSfx("click");
+    this.draw();
+    this.paintJoined(joined);
     this.paintSum();
   };
 
   private readonly onUp = (e: PointerEvent): void => {
     this.fingers.delete(e.pointerId);
-    if (this.drag?.id === e.pointerId) {
+    if (this.pull?.id === e.pointerId) {
+      const grown = this.pull.saved;
+      this.pull = null;
+      e.stopPropagation();
+      if (grown) this.host?.frame(this.ext);
+    } else if (this.drag?.id === e.pointerId) {
       this.drag = null;
       e.stopPropagation();
     } else if (this.tap?.id === e.pointerId && Math.hypot(e.clientX - this.tap.x, e.clientY - this.tap.y) < 10 && this.host) {
@@ -313,19 +463,36 @@ export class SkateBuilder {
 
   // ---------------------------------------------------------------- display
 
-  private paintAll(): void {
+  private wasJoined = false;
+
+  private paintJoined(joined: boolean): void {
+    this.wasJoined = joined;
+    const piece = this.pieces[this.chosen];
+    if (piece) this.part("cost").textContent = joined ? "Eingerastet: der Grind läuft hier weiter." : SKATE_SHAPES[piece.k].blurb;
+  }
+
+  /** The park as it would be, for this player and (`tell`) for the others. */
+  private draw(tell = true): void {
+    const { pieces, ext } = this.shown;
+    const piece = this.pieces[this.chosen] ?? null;
+    this.host!.show(pieces, ext, piece, !piece && !this.plans);
+    if (tell) this.host!.tell({ ...skateDiff(this.before, this.pieces), ext: this.ext.join() === this.beforeExt.join() ? null : this.ext });
+  }
+
+  private paintAll(tell = true): void {
     if (!this.root || !this.host) return;
     const piece = this.pieces[this.chosen] ?? null;
-    this.host.show(this.pieces, piece);
+    this.draw(tell);
     this.part("piece").hidden = !piece;
     this.part("palette").hidden = Boolean(piece) || this.plans;
     this.part("plans").hidden = !this.plans;
     this.root.querySelector('[data-a="plans"]')!.setAttribute("aria-pressed", String(this.plans));
-    this.part("hint").textContent = piece ? "Am Teil ziehen verschiebt es, daneben wischen bewegt die Ansicht." : this.plans ? "Ein Plan ersetzt alles, was jetzt dasteht." : "Teil antippen zum Ändern oder unten ein neues nehmen.";
+    this.part("hint").textContent = piece ? "Am Teil ziehen verschiebt es, daneben wischen bewegt die Ansicht." : this.plans ? "Ein Plan ersetzt alles, was jetzt dasteht." : this.notice || (this.host.others().length > 0 ? `${this.host.others().map((o) => o.name).join(" und ")} baut hier gerade mit.` : "Teil antippen zum Ändern, am gelben Pfeil ziehen macht den Park größer.");
+    this.root.querySelector('[data-a="snap"]')!.setAttribute("aria-pressed", String(this.snap));
     if (piece) {
       const s = SKATE_SHAPES[piece.k];
       this.part("name").textContent = s.name;
-      this.part("cost").textContent = s.blurb;
+      this.paintJoined(this.joined(piece));
       for (const b of this.root.querySelectorAll<HTMLElement>("[data-c]")) b.setAttribute("aria-pressed", String(Number(b.dataset.c) === piece.c));
     }
     this.root.querySelector<HTMLButtonElement>('[data-a="undo"]')!.disabled = this.history.length === 0;
@@ -334,10 +501,10 @@ export class SkateBuilder {
 
   private paintSum(): void {
     if (!this.root || !this.host) return;
-    const cost = skateChangeCost(this.before, this.pieces);
+    const cost = skateChangeCost(this.before, this.pieces, this.beforeExt, this.ext);
     const missing = cost - this.host.funds();
-    const full = this.pieces.length >= SKATE_MAX_PIECES;
-    this.part("sum").textContent = missing > 0 ? `Es fehlen ${euro(missing)}` : cost > 0 ? `Kostet ${euro(cost)}` : cost < 0 ? `Gibt ${euro(-cost)} zurück` : full ? "Mehr Teile passen nicht" : `${this.pieces.length} Teile`;
+    const full = this.pieces.length >= skateMaxPieces(this.ext);
+    this.part("sum").textContent = missing > 0 ? `Es fehlen ${euro(missing)}` : cost > 0 ? `Kostet ${euro(cost)}` : cost < 0 ? `Gibt ${euro(-cost)} zurück` : full ? "Mehr Teile passen nicht" : `${this.pieces.length} Teile auf ${skateArea(this.ext)} Feldern`;
     this.part("sum").classList.toggle("bad", missing > 0);
     for (const a of ["save", "ride"]) this.root.querySelector<HTMLButtonElement>(`[data-a="${a}"]`)!.disabled = missing > 0;
     for (const b of this.root.querySelectorAll<HTMLButtonElement>("[data-k]")) b.disabled = full;

@@ -13,6 +13,12 @@ import {
   nearestHarbor,
   seaSpots,
   SELL_RANGE,
+  HARPOONS,
+  TANK_MAX,
+  fishCaught,
+  harpoonLevel,
+  hasSeaworld,
+  speciesById,
   type CityState,
   type ResearchBoat,
 } from "../../../shared/src/index.ts";
@@ -21,6 +27,7 @@ export interface SeaPanelEvents {
   dive(boat: number): void;
   home(boat: number): void;
   sell(boat: number): void;
+  keep(boat: number, species: string[]): void;
   sonar(boat: number): string;
   scrap(boat: number): void;
   close(): void;
@@ -104,6 +111,7 @@ export class SeaPanel {
       else if (act === "dive") this.events.dive(id);
       else if (act === "home") this.events.home(id);
       else if (act === "sell") this.events.sell(id);
+      else if (act === "keep") this.events.keep(id, (button.dataset.fish ?? "").split(","));
       else if (act === "sonar") {
         this.sonarLine = this.events.sonar(id);
         this.lastKey = "";
@@ -177,7 +185,7 @@ export class SeaPanel {
     const armed = performance.now() - this.scrapArmed < 3000;
     // 0.139.1: a teammate's boat (owner in the room) shows info only; steering stays with them.
     const theirs = foreign(boat.owner);
-    const key = [theirs, boat.id, ready, Math.ceil((boat.readyAt - city.tick) / 2), moving, boat.divers.join(), boat.hold.join(","), atHarbor, this.sonarLine, armed, Math.round(boat.x / 8), Math.round(boat.z / 8)].join("|");
+    const key = [theirs, boat.id, ready, Math.ceil((boat.readyAt - city.tick) / 2), moving, boat.divers.join(), boat.hold.join(","), city.progress?.sea?.tank.length, hasSeaworld(city), atHarbor, this.sonarLine, armed, Math.round(boat.x / 8), Math.round(boat.z / 8)].join("|");
     if (key === this.lastKey) return;
     this.lastKey = key;
     const depth = boatDepth(city, boat);
@@ -195,7 +203,23 @@ export class SeaPanel {
             : theirs ? "Liegt still." : "Liegt still. Tauchen oder weiterfahren.";
     const counts = new Map<string, number>();
     for (const id of boat.hold) counts.set(id, (counts.get(id) ?? 0) + 1);
-    const chips = [...counts].map(([id, n]) => `<li><b>${n}×</b> ${itemName(id)} <i>${euro(itemPrice(id) * n)}</i></li>`).join("");
+    // Fish can live in the Meereswelt instead of being sold, a friend may bring them there too
+    const free = TANK_MAX - (city.progress?.sea?.tank.length ?? 0);
+    const home = hasSeaworld(city);
+    const canKeep = home && free > 0;
+    const chips = [...counts].map(([id, n]) => {
+      const text = `<b>${n}×</b> ${itemName(id)} <i>${euro(itemPrice(id) * n)}</i>`;
+      return canKeep && speciesById(id) ? `<li class="keep"><button type="button" data-act="keep" data-fish="${id}">${text}</button></li>` : `<li>${text}</li>`;
+    }).join("");
+    const fish = boat.hold.filter((id) => speciesById(id)).slice(0, Math.max(0, free));
+    const keepRow = fish.length === 0 && free > 0 ? "" : !home ? "" : free <= 0
+      ? '<p class="sea-hint">Das Becken der Meereswelt ist voll.</p>'
+      : `<p class="sea-hint">Tippe auf einen Fisch, dann zieht er in die Meereswelt.</p>${fish.length > 1 ? `<button type="button" class="sea-keepall" data-act="keep" data-fish="${fish.join(",")}">Alle ${fish.length} Fische behalten</button>` : ""}`;
+    const caught = fishCaught(city);
+    const level = harpoonLevel(caught);
+    const next = HARPOONS[level + 1];
+    const from = HARPOONS[level]!.at;
+    const gun = `<p class="sea-gun"><b>${HARPOONS[level]!.name}</b><i><u style="width:${next ? Math.round(((caught - from) / (next.at - from)) * 100) : 100}%"></u></i><span>${next ? `Noch ${next.at - caught} ${next.at - caught === 1 ? "Fisch" : "Fische"} bis zur ${next.name}` : "Beste Harpune"}</span></p>`;
     const canDive = ready && !moving;
     const diveHint = !ready ? "Erst fertig bauen." : moving ? "Erst anhalten lassen." : mates.length > 0 ? `${names} ist unten` : depth < 2 ? "Flach hier" : `ca. ${Math.round(depth)} m tief`;
     const full = boat.hold.length >= HOLD_MAX;
@@ -214,6 +238,8 @@ export class SeaPanel {
         <span><em>Hafen</em><b>${harbor ? (atHarbor ? "hier" : Math.round(harbor.dist) + " m") : "—"}</b></span>
       </div>
       ${chips ? `<ul class="sea-hold">${chips}</ul>` : '<p class="sea-hint">Laderaum leer. Fische mit der Harpune fangen, Schätze am Grund einsammeln.</p>'}
+      ${keepRow}
+      ${gun}
       ${full ? '<p class="sea-hint warn">Laderaum voll: zurück zum Hafen und verkaufen.</p>' : ""}
       <div class="sea-actions">
         <button type="button" class="cl-primary sea-dive" data-act="dive" ${canDive ? "" : "disabled"}><b>${mates.length > 0 ? "Mittauchen" : "Tauchen"}</b><span>${diveHint}</span></button>

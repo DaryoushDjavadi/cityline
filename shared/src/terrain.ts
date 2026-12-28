@@ -871,8 +871,8 @@ function smoothstep(edge0: number, edge1: number, x: number): number {
   return t * t * (3 - 2 * t);
 }
 
-/** Anchor of the skate park on this cell, or -1. Its sixteen cells reach from one before to two behind the anchor. */
-function skateAnchor(city: CityState, x: number, y: number): number {
+/** Anchor of the skate park on this cell, or -1. Its first sixteen cells reach from one before to two behind the anchor. */
+export function skateAnchor(city: CityState, x: number, y: number): number {
   const kind = city.services[cellIndex(city, x, y)];
   if (kind === ServiceKind.Skatepark) return cellIndex(city, x, y);
   if (kind !== ServiceKind.SkateparkPart) return -1;
@@ -881,10 +881,19 @@ function skateAnchor(city: CityState, x: number, y: number): number {
       if (inBounds(city, x + dx, y + dy) && city.services[cellIndex(city, x + dx, y + dy)] === ServiceKind.Skatepark) return cellIndex(city, x + dx, y + dy);
     }
   }
+  // Cells added later
+  const parks = city.progress?.skateparks;
+  for (const key in parks) {
+    const ext = parks[Number(key)]?.ext;
+    if (!ext) continue;
+    const ax = Number(key) % city.width;
+    const ay = Math.floor(Number(key) / city.width);
+    if (x >= ax - 1 - ext[0] && x <= ax + 2 + ext[2] && y >= ay - 1 - ext[1] && y <= ay + 2 + ext[3] && city.services[Number(key)] === ServiceKind.Skatepark) return Number(key);
+  }
   return -1;
 }
 
-/** Height a skate park levels its plot to: as much ground is cut away uphill as is filled in downhill. */
+/** Height a skate park levels its plot to, always that of its first sixteen cells (what stands stays put when it grows): as much ground is cut away uphill as is filled in downhill. */
 export function skateLevel(city: CityState, anchor: number): number {
   const ax = anchor % city.width;
   const ay = Math.floor(anchor / city.width);
@@ -924,10 +933,34 @@ export function airfieldLevel(city: CityState, anchor: number, planned = false):
   return count > 0 ? sum / count : 0;
 }
 
+/** Centre of the Meereswelt on this cell, or -1. */
+function seaworldCentre(city: CityState, x: number, y: number): number {
+  const kind = city.services[cellIndex(city, x, y)];
+  if (kind === ServiceKind.Seaworld) return cellIndex(city, x, y);
+  if (kind !== ServiceKind.SeaworldPart) return -1;
+  for (let dy = -1; dy <= 1; dy += 1) {
+    for (let dx = -1; dx <= 1; dx += 1) {
+      if (inBounds(city, x + dx, y + dy) && city.services[cellIndex(city, x + dx, y + dy)] === ServiceKind.Seaworld) return cellIndex(city, x + dx, y + dy);
+    }
+  }
+  return -1;
+}
+
+/** One height for all nine cells of the Meereswelt. */
+export function seaworldLevel(city: CityState, centre: number): number {
+  const ax = centre % city.width;
+  const ay = Math.floor(centre / city.width);
+  let sum = 0;
+  for (let dy = -1; dy <= 1; dy += 1) for (let dx = -1; dx <= 1; dx += 1) sum += plotHeight(city, ax + dx, ay + dy, inBounds(city, ax + dx, ay + dy) ? cellIndex(city, ax + dx, ay + dy) : -1);
+  return sum / 9;
+}
+
 /** Height of a big plot that is levelled as a whole, or null. */
 function lotLevel(city: CityState, x: number, y: number): number | null {
   const skate = skateAnchor(city, x, y);
   if (skate >= 0) return skateLevel(city, skate);
+  const world = seaworldCentre(city, x, y);
+  if (world >= 0) return seaworldLevel(city, world);
   const airfield = airfieldAnchor(city, x, y);
   return airfield >= 0 ? airfieldLevel(city, airfield) : null;
 }

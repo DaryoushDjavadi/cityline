@@ -19,6 +19,7 @@ import {
   landmarkBlock,
   ServiceKind,
   tierparkBlock,
+  seaworldBlock,
   TIERPARK_RANK,
   type CityProgress,
   type CityState,
@@ -27,7 +28,7 @@ import {
 import { cityChatter, type FeedLine } from "./feed.ts";
 import type { Cue } from "../audio/sfx.ts";
 
-export type LandmarkTool = "wheel" | "cityhall" | "tvtower" | "tierpark";
+export type LandmarkTool = "wheel" | "cityhall" | "tvtower" | "tierpark" | "seaworld";
 const TOOL_BY_KEY: Record<string, LandmarkTool> = { wheel: "wheel", hall: "cityhall", tower: "tvtower" };
 
 export interface CityLifeHooks {
@@ -372,6 +373,8 @@ export class CityLife {
       : parkBlock
         ? (parkBlock.includes("Rang") ? `Ab Rang ${RANKS[TIERPARK_RANK].name} (${RANKS[TIERPARK_RANK].at} Einwohner)` : "Steht schon")
         : null;
+    const world = seaworldBlock(city);
+    locks.seaworld = world === null ? null : city.progress?.off ? "Nur in freien Städten" : world.includes("steht schon") ? "Steht schon" : world.replace(/\.$/, "");
     const key = JSON.stringify(locks);
     if (key === this.lockKey) return;
     this.lockKey = key;

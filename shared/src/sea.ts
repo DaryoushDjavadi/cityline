@@ -12,6 +12,7 @@ import { findSurfSpots, reefDepthAt, surfLocalToWorld } from "./surf.ts";
 // Plain numbers on purpose (types.ts → progressState.ts → sea.ts would be an import cycle at runtime).
 const HARBOR = 11;
 const WATER = 1;
+const SEAWORLD = 45;
 
 export const BOAT_COST = 5000;
 /** Build time in sim ticks (2 ticks ≈ 1 s at 1×). */
@@ -27,6 +28,8 @@ export const TREASURE_RESPAWN = 1200;
 export const DIVE_RADIUS = 120;
 /** Reward for chasing off the sea monster. */
 export const MONSTER_BOUNTY = 150;
+/** So many fish live in the aquarium of the Meereswelt. */
+export const TANK_MAX = 24;
 /** Sell at a harbour when the boat is within this many world units of it. */
 export const SELL_RANGE = 34;
 
@@ -51,6 +54,14 @@ export interface ResearchBoat {
   lastBounty: number;
 }
 
+/** A fish in the aquarium of the Meereswelt. */
+export interface TankFish {
+  id: number;
+  species: string;
+  /** Who kept it. */
+  by: string;
+}
+
 export interface SeaState {
   seq: number;
   boats: ResearchBoat[];
@@ -58,6 +69,8 @@ export interface SeaState {
   taken: Record<string, number>;
   /** Collection book: species / find kind → how many the city ever brought up. */
   book: Record<string, number>;
+  /** Fish that were kept: they live in the aquarium of the Meereswelt. */
+  tank: TankFish[];
   /** Money earned from the sea so far. */
   earned: number;
 }
@@ -67,10 +80,13 @@ export type SeaOp =
   | { op: "move"; boat: number; x: number; z: number }
   | { op: "home"; boat: number }
   | { op: "dive"; boat: number; who: string; on: boolean }
-  | { op: "catch"; boat: number; species: string }
+  /** `into`: whoever dives along at a friend's boat fills the hold of the own one. */
+  | { op: "catch"; boat: number; species: string; into?: number }
   | { op: "bounty"; boat: number }
-  | { op: "find"; boat: number; id: string }
+  | { op: "find"; boat: number; id: string; into?: number }
   | { op: "sell"; boat: number }
+  | { op: "keep"; boat: number; species: string[]; who: string }
+  | { op: "untank"; fish: number }
   | { op: "scrap"; boat: number };
 
 // ------------------------------------------------------------------ species & finds
@@ -133,6 +149,66 @@ export function itemPrice(id: string): number {
 
 export function itemName(id: string): string {
   return speciesById(id)?.name ?? FINDS[id as FindKind]?.name ?? id;
+}
+
+export interface Harpoon {
+  /** Fish the city has to catch for it. */
+  at: number;
+  name: string;
+  /** Seconds until the next shot. */
+  reload: number;
+  /** World units the spear flies, and how fast. */
+  range: number;
+  speed: number;
+  /** Big fish come in this much faster, the line holds this much better. */
+  reel: number;
+  /** Hits it counts for on the sea monster. */
+  power: number;
+  gain: string;
+}
+
+/** Better harpoons for a city that catches fish. */
+export const HARPOONS: readonly Harpoon[] = [
+  { at: 0, name: "Harpune", reload: 0.65, range: 18, speed: 44, reel: 1, power: 1, gain: "" },
+  { at: 10, name: "Stahlharpune", reload: 0.5, range: 21, speed: 52, reel: 1.25, power: 1, gain: "Lädt schneller und trifft weiter." },
+  { at: 30, name: "Doppelharpune", reload: 0.36, range: 25, speed: 60, reel: 1.6, power: 2, gain: "Mehr Wucht: Große Fische geben schneller auf." },
+  { at: 75, name: "Goldharpune", reload: 0.22, range: 30, speed: 70, reel: 2.2, power: 2, gain: "Lädt fast sofort und trifft am weitesten." },
+];
+
+/** All fish the city ever caught (finds don't count). */
+export function fishCaught(city: CityState): number {
+  const book = city.progress?.sea?.book ?? {};
+  return SEA_SPECIES.reduce((sum, species) => sum + (book[species.id] ?? 0), 0);
+}
+
+/** Level of the city's harpoon, 0 … HARPOONS.length − 1. */
+export function harpoonLevel(caught: number): number {
+  let level = 0;
+  while (level + 1 < HARPOONS.length && caught >= HARPOONS[level + 1]!.at) level += 1;
+  return level;
+}
+
+/** Hold for what is found while diving at `boat`: the diver's own boat, or this one if they have none. */
+function holdFor(city: CityState, sea: SeaState, boat: ResearchBoat, into: number | undefined): string[] {
+  const own = into === undefined ? undefined : sea.boats.find((entry) => entry.id === into);
+  return own && boatReady(city, own) ? own.hold : boat.hold;
+}
+
+export const hasSeaworld = (city: CityState): boolean => city.services.includes(SEAWORLD);
+
+/** The Meereswelt opens once the city knows this many kinds of fish. */
+export const SEAWORLD_SPECIES = 4;
+
+export function speciesCaught(city: CityState): number {
+  const book = city.progress?.sea?.book ?? {};
+  return SEA_SPECIES.filter((species) => (book[species.id] ?? 0) > 0).length;
+}
+
+/** Tickets sold every 2 s: people come for variety. */
+export function seaworldIncome(city: CityState): number {
+  const tank = city.progress?.sea?.tank;
+  if (!tank || tank.length === 0 || !hasSeaworld(city)) return 0;
+  return new Set(tank.map((fish) => fish.species)).size * 12 + tank.length * 2;
 }
 
 // ------------------------------------------------------------------ geometry
@@ -506,6 +582,16 @@ export function seaSpots(city: CityState): SeaSpots {
       const spot = at(cell);
       fish.push({ x: spot.x, z: spot.z, species: species.id, count: species.school[0] + Math.floor(rand() * (species.school[1] - species.school[0] + 1)), depth });
     }
+    // Big seas have more schools; own dice, so that everything above and below stays where it was
+    const more = mulberry(sig ^ 0x5ea15);
+    for (let k = schools, n = Math.min(44, Math.floor(water.length / 90)); k < n; k += 1) {
+      const cell = water[Math.floor(more() * water.length)]!;
+      const depth = depthFor(shore[cell]!);
+      const options = SEA_SPECIES.filter((entry) => entry.band === bandFor(depth) && entry.id !== "seeteufel" && !entry.reef);
+      const species = options[Math.floor(more() * options.length)]!;
+      const mid = cellToWorld(city, cell % city.width, (cell / city.width) | 0);
+      fish.push({ x: mid.x, z: mid.z, species: species.id, count: species.school[0] + Math.floor(more() * (species.school[1] - species.school[0] + 1)), depth });
+    }
     for (const wreck of wrecks) fish.push({ x: wreck.x + 4, z: wreck.z - 3, species: "seeteufel", count: 1, depth: wreck.depth });
   }
   // Surf reefs: the best finds lie where the waves break
@@ -535,7 +621,7 @@ export function seaSpots(city: CityState): SeaSpots {
 // ------------------------------------------------------------------ state
 
 export function freshSea(): SeaState {
-  return { seq: 1, boats: [], taken: {}, book: {}, earned: 0 };
+  return { seq: 1, boats: [], taken: {}, book: {}, tank: [], earned: 0 };
 }
 
 const n = (value: unknown, fallback = 0): number => (typeof value === "number" && Number.isFinite(value) ? value : fallback);
@@ -564,7 +650,10 @@ export function cloneSea(raw: unknown): SeaState | undefined {
   if (r.taken && typeof r.taken === "object") for (const [key, value] of Object.entries(r.taken).slice(0, 64)) taken[key.slice(0, 8)] = n(value) | 0;
   const book: Record<string, number> = {};
   if (r.book && typeof r.book === "object") for (const [key, value] of Object.entries(r.book).slice(0, 40)) if (itemPrice(key) > 0) book[key] = Math.max(0, n(value) | 0);
-  return { seq: Math.max(1, n(r.seq, 1) | 0), boats, taken, book, earned: Math.max(0, n(r.earned)) };
+  const tank = Array.isArray(r.tank)
+    ? r.tank.slice(0, TANK_MAX).map((f) => ({ id: n(f?.id) | 0, species: s(f?.species, 16), by: s(f?.by) })).filter((f) => f.id > 0 && speciesById(f.species))
+    : [];
+  return { seq: Math.max(1, n(r.seq, 1) | 0), boats, taken, book, tank, earned: Math.max(0, n(r.earned)) };
 }
 
 function seaOf(city: CityState): SeaState | null {
@@ -684,6 +773,16 @@ export function applySea(city: CityState, op: SeaOp): ApplyResult {
     city.revision += 1;
     return done(BOAT_COST);
   }
+  if (op.op === "untank") {
+    const fish = sea.tank.find((entry) => entry.id === op.fish);
+    if (!fish) return fail("rejected");
+    const price = itemPrice(fish.species);
+    sea.tank = sea.tank.filter((entry) => entry !== fish);
+    city.funds = Math.min(50_000_000, city.funds + price);
+    sea.earned += price;
+    city.revision += 1;
+    return { ok: true, spent: 0, applied: [], rejected: [], bonus: price };
+  }
   const boat = sea.boats.find((entry) => entry.id === op.boat);
   if (!boat) return fail("sea_gone");
   if (op.op === "scrap") {
@@ -721,12 +820,13 @@ export function applySea(city: CityState, op: SeaOp): ApplyResult {
   }
   if (op.op === "catch") {
     const species = speciesById(op.species);
+    const hold = holdFor(city, sea, boat, op.into);
     if (!species || boat.divers.length === 0) return fail("rejected");
-    if (boat.hold.length >= HOLD_MAX) return fail("sea_hold");
+    if (hold.length >= HOLD_MAX) return fail("sea_hold");
     // Two divers may well hit something at the same moment
     if (boat.divers.length === 1 && city.tick - boat.lastCatch < 2 && boat.lastCatch > 0) return fail("sea_slow");
     boat.lastCatch = city.tick;
-    boat.hold.push(species.id);
+    hold.push(species.id);
     sea.book[species.id] = (sea.book[species.id] ?? 0) + 1;
     return done();
   }
@@ -738,14 +838,29 @@ export function applySea(city: CityState, op: SeaOp): ApplyResult {
   }
   if (op.op === "find") {
     if (boat.divers.length === 0) return fail("rejected");
-    if (boat.hold.length >= HOLD_MAX) return fail("sea_hold");
+    const hold = holdFor(city, sea, boat, op.into);
+    if (hold.length >= HOLD_MAX) return fail("sea_hold");
     const spot = seaSpots(city).treasure.find((entry) => entry.id === op.id);
     if (!spot) return fail("rejected");
     if ((sea.taken[spot.id] ?? 0) > city.tick) return fail("sea_taken_find");
     if (Math.hypot(spot.x - boat.x, spot.z - boat.z) > DIVE_RADIUS + 10) return fail("sea_far");
     sea.taken[spot.id] = city.tick + TREASURE_RESPAWN;
-    boat.hold.push(spot.kind);
+    hold.push(spot.kind);
     sea.book[spot.kind] = (sea.book[spot.kind] ?? 0) + 1;
+    return done();
+  }
+  if (op.op === "keep") {
+    if (!hasSeaworld(city)) return fail("sea_no_world");
+    if (op.species.length === 0) return fail("rejected");
+    if (sea.tank.length + op.species.length > TANK_MAX) return fail("sea_tank");
+    const hold = [...boat.hold];
+    for (const id of op.species) {
+      const at = speciesById(id) ? hold.indexOf(id) : -1;
+      if (at < 0) return fail("rejected");
+      hold.splice(at, 1);
+    }
+    boat.hold = hold;
+    for (const id of op.species) sea.tank.push({ id: sea.seq++, species: id, by: op.who.slice(0, 24) });
     return done();
   }
   if (op.op === "sell") {

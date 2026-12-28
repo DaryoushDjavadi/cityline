@@ -343,6 +343,10 @@ export function avatarShirtNum(config: AvatarConfig): number {
   return AVATAR_SHIRT_COLORS[config.shirtColor]?.num ?? AVATAR_SHIRT_COLORS[0]!.num;
 }
 
+export function avatarSkinNumber(config: AvatarConfig): number {
+  return (AVATAR_SKINS[config.skin] ?? AVATAR_SKINS[0]!).num;
+}
+
 export function avatarBackdrop(config: AvatarConfig): BackdropOption {
   return AVATAR_BACKDROPS[config.backdrop] ?? AVATAR_BACKDROPS[0]!;
 }

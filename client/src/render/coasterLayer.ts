@@ -1161,6 +1161,8 @@ export class CoasterLayer {
       // Cradle ribs (rafting) and support columns by arc length.
       let nextTie = 0;
       let nextPost = 0.9;
+      // Tall columns beside each other are braced like a trestle
+      let neighbour: { x: number; z: number; top: number } | null = null;
       for (let i = 0; i < pts.length; i += 1) {
         const p = pts[i];
         t.set(...p.t);
@@ -1182,8 +1184,8 @@ export class CoasterLayer {
           const tile = tz * PARK_SIZE + tx;
           const foot = tx >= 0 && tz >= 0 && tx < PARK_SIZE && tz < PARK_SIZE ? findSupportFoot(grid, tile) : null;
           if (u.y > 0.75 && foot !== null) {
-            nextPost = p.s + 1.7;
             const top = p.y - (rafting ? 0.24 : POST_TOP);
+            nextPost = p.s + (top > 11 ? 3 : 1.7);
             if (top > 0.05) {
               const at = parkXY(foot);
               const fx = foot === tile ? p.x : (at.x + 0.5) * PARK_TILE - HALF;
@@ -1192,12 +1194,23 @@ export class CoasterLayer {
               const X0 = new THREE.Vector3(1, 0, 0);
               const Z0 = new THREE.Vector3(0, 0, 1);
               // Round steel column, stouter and tapered the taller it is, on a flanged concrete footing.
-              const thick = 0.07 + Math.min(0.06, top * 0.008);
+              const thick = 0.07 + Math.min(0.06, top * 0.008) + Math.min(0.1, Math.max(0, top - 9) * 0.007);
               b.rod(new THREE.Vector3(fx, 0.08, fz), new THREE.Vector3(fx, top, fz), thick, SUPPORT, 8, 0.065);
               c.set(fx, 0.04, fz);
               b.orientedBox(c, X0, Y, Z0, 0.22, 0.06, 0.22, 0xd8cab2);
               c.set(fx, 0.12, fz);
               b.orientedBox(c, X0, Y, Z0, 0.14, 0.03, 0.14, 0x5b4c58);
+              const near = neighbour && Math.min(neighbour.top, top) > 9 && Math.hypot(neighbour.x - fx, neighbour.z - fz) < 5.5 ? neighbour : null;
+              if (near) {
+                const high = Math.min(near.top, top) - 0.6;
+                const steps = Math.max(1, Math.round(high / 6));
+                for (let k = 0; k < steps; k += 1) {
+                  const [y0, y1] = [1.2 + ((high - 1.2) * k) / steps, 1.2 + ((high - 1.2) * (k + 1)) / steps];
+                  b.rod(new THREE.Vector3(near.x, k % 2 ? y1 : y0, near.z), new THREE.Vector3(fx, k % 2 ? y0 : y1, fz), 0.05, SUPPORT, 6);
+                  b.rod(new THREE.Vector3(near.x, y1, near.z), new THREE.Vector3(fx, y1, fz), 0.05, SUPPORT, 6);
+                }
+              }
+              neighbour = { x: fx, z: fz, top };
               if (foot !== tile) {
                 // Short arm from the offset post to the rail, so the span is visible.
                 b.rod(new THREE.Vector3(fx, top - 0.03, fz), new THREE.Vector3(p.x, top, p.z), 0.055, SUPPORT, 8);

@@ -2,10 +2,13 @@ import { CELL_SIZE, cellCoords, cellIndex, cellToWorld, inBounds, worldToCell } 
 import { isBigAirport, isBigTierpark, isWater } from "./city.ts";
 import { PARK_SIZE, PARK_TILE, TILE, parkIndex, parkXY } from "./park.ts";
 import { cellHeight } from "./terrain.ts";
-import { sampleLiveTerrainHeight } from "./terraforming.ts";
+import { TERRAIN_HEIGHT_MAX, sampleLiveTerrainHeight } from "./terraforming.ts";
 
 const PARK_HALF = (PARK_SIZE * PARK_TILE) / 2;
 import { ServiceKind, Zone, isDeco, type CityState } from "./types.ts";
+
+/** No building is taller than this. */
+const TALLEST = 34;
 
 export interface Vec3 {
   x: number;
@@ -106,6 +109,8 @@ export function cityBuildingHeight(city: CityState, index: number): number {
       case ServiceKind.SkateparkPart: return 2.4;
       case ServiceKind.Tierpark:
       case ServiceKind.TierparkPart: return 7.2;
+      case ServiceKind.Seaworld:
+      case ServiceKind.SeaworldPart: return 8.4;
       case ServiceKind.Tourism: return 5.4;
       case ServiceKind.Parking: return 1.8;
       case ServiceKind.Logistics: return 5.6;
@@ -147,6 +152,7 @@ export function cityBuildingBox(city: CityState, index: number): Aabb | null {
   const half =
     service === ServiceKind.Tierpark || service === ServiceKind.TierparkPart ||
     service === ServiceKind.Airport || service === ServiceKind.AirportPart ||
+    service === ServiceKind.Seaworld || service === ServiceKind.SeaworldPart ||
     service === ServiceKind.Skatepark || service === ServiceKind.SkateparkPart
       ? CELL_SIZE * 0.49
       : CELL_SIZE * 0.44;
@@ -190,6 +196,8 @@ export function pickCityTerrainRay(
   city: CityState,
   origin: Vec3,
   dir: Vec3,
+  /** Filled with the distance from which on the ray is low enough over the ground to touch a building. */
+  low?: { from: number },
 ): { cell: { x: number; y: number }; index: number; point: Vec3; t: number } | null {
   const halfW = (city.width * CELL_SIZE) / 2;
   const halfH = (city.height * CELL_SIZE) / 2;
@@ -198,24 +206,25 @@ export function pickCityTerrainRay(
     minY: -2,
     minZ: -halfH - CELL_SIZE,
     maxX: halfW + CELL_SIZE,
-    maxY: 22,
+    // Above the highest summit: starting lower means starting inside the mountain
+    maxY: TERRAIN_HEIGHT_MAX + 2,
     maxZ: halfH + CELL_SIZE,
   };
   const tEnter = intersectRayAabb(origin, dir, worldBox);
   if (tEnter === null) return null;
 
   // Compute exit t of the world bounding box
-  let tEnd = 1200;
+  let tEnd = 3000;
   if (dir.y < -1e-6) {
     const tFloor = (-2 - origin.y) / dir.y;
     if (tFloor > tEnter && tFloor < tEnd) tEnd = tFloor;
   }
-  const maxMarch = Math.min(tEnd, tEnter + 1000);
-  const step = 1.2;
+  const maxMarch = tEnd;
 
   let tPrev = tEnter;
   let prevDiff = (origin.y + dir.y * tPrev) - terrainHeightAt(city, origin.x + dir.x * tPrev, origin.z + dir.z * tPrev);
 
+  if (low) low.from = prevDiff < TALLEST ? tEnter : Infinity;
   if (prevDiff <= 0) {
     const px = origin.x + dir.x * tPrev;
     const pz = origin.z + dir.z * tPrev;
@@ -230,12 +239,14 @@ export function pickCityTerrainRay(
     }
   }
 
-  for (let t = tEnter + step; t <= maxMarch + step; t += step) {
-    const tc = Math.min(t, maxMarch);
+  for (;;) {
+    // Long steps high above the ground, short ones close to it
+    const tc = Math.min(maxMarch, tPrev + Math.max(1.2, Math.min(8, prevDiff * 0.2)));
     const rx = origin.x + dir.x * tc;
     const ry = origin.y + dir.y * tc;
     const rz = origin.z + dir.z * tc;
     const diff = ry - terrainHeightAt(city, rx, rz);
+    if (low && low.from === Infinity && diff < TALLEST) low.from = tPrev;
     if (diff <= 0) {
       // Binary search refinement for sub-cm precision
       let lo = tPrev;
@@ -260,7 +271,7 @@ export function pickCityTerrainRay(
     }
     tPrev = tc;
     prevDiff = diff;
-    if (tc >= maxMarch) break;
+    if (tc >= maxMarch || rx < worldBox.minX - 1 || rx > worldBox.maxX + 1 || rz < worldBox.minZ - 1 || rz > worldBox.maxZ + 1) break;
   }
 
   // Fallback to flat y = 0 intersection if ray missed above/edge
@@ -287,13 +298,13 @@ export function pickCityRay(
   dir: Vec3,
   mode: "inspect" | "ground" = "inspect",
 ): CityPickHit | null {
-  const terrainHit = pickCityTerrainRay(city, origin, dir);
+  const low = { from: 0 };
+  const terrainHit = pickCityTerrainRay(city, origin, dir, low);
   if (mode === "ground") {
     return terrainHit ? { kind: "terrain", ...terrainHit } : null;
   }
 
-  // Compute XZ cell bounds spanned by the ray between y = 32 (max tall tower top) and y = -2
-  const maxY = 34;
+  // Compute XZ cell bounds spanned by the ray from where a tower could reach it down to y = -2
   const minY = -2;
   let minCellX = 0;
   let maxCellX = city.width - 1;
@@ -301,7 +312,7 @@ export function pickCityRay(
   let maxCellY = city.height - 1;
 
   if (Math.abs(dir.y) > 1e-4) {
-    const tTop = Math.max(0, (maxY - origin.y) / dir.y);
+    const tTop = Math.min(low.from, Math.max(0, (minY - origin.y) / dir.y));
     const tBot = Math.max(0, (minY - origin.y) / dir.y);
     const tLo = Math.min(tTop, tBot);
     const tHi = terrainHit ? Math.min(Math.max(tTop, tBot), terrainHit.t + CELL_SIZE * 2) : Math.max(tTop, tBot);

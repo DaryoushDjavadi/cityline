@@ -1,3 +1,4 @@
+import { streetY } from "./roadTiles.ts";
 import * as THREE from "three";
 import {
   ServiceKind,
@@ -312,7 +313,7 @@ export class CityIncidentLayer {
   private spawnAccident(city: CityState, cell: number): AccidentTriggerResult {
     const { x, y } = cellCoords(city, cell);
     const w = cellToWorld(city, x, y);
-    const gy = cityGroundY(city, w.x, w.z);
+    const gy = streetY(city, w.x, w.z);
     const horiz = (x + 1 < city.width && isRoad(city, cell + 1)) || (x > 0 && isRoad(city, cell - 1));
     const yaw = horiz ? Math.PI / 2 : 0;
 
@@ -321,7 +322,7 @@ export class CityIncidentLayer {
     const colorB = ACCIDENT_COLORS[(id + 2) % ACCIDENT_COLORS.length]!;
 
     const group = new THREE.Group();
-    group.position.set(w.x, gy + 0.08, w.z);
+    group.position.set(w.x, gy + 0.01, w.z);
     group.rotation.y = yaw;
 
     void loadFleet();
@@ -464,7 +465,7 @@ export class CityIncidentLayer {
 
     const startC = cellCoords(city, route[0]!);
     const startW = cellToWorld(city, startC.x, startC.y);
-    group.position.set(startW.x, cityGroundY(city, startW.x, startW.z) + 0.08, startW.z);
+    group.position.set(startW.x, streetY(city, startW.x, startW.z) + 0.01, startW.z);
     this.group.add(group);
 
     acc.dispatchedPoliceId = id;
@@ -491,6 +492,20 @@ export class CityIncidentLayer {
 
   private counted: { city: CityState; revision: number; tick: number; cap: PoliceCapacity } | null = null;
 
+  private ledUntil = -1;
+
+  /** Cells with a crash, for the other players. */
+  get cells(): number[] {
+    return this.accidents.map((acc) => acc.cell);
+  }
+
+  /** The same crashes as with the player who leads: nobody gets one of their own meanwhile. */
+  adopt(city: CityState, cells: readonly number[]): void {
+    this.ledUntil = this.time + 14;
+    for (const acc of this.accidents) if (!cells.includes(acc.cell)) acc.age = Math.max(acc.age, acc.maxDuration);
+    for (const cell of cells) if (isRoad(city, cell) && !this.accidents.some((acc) => acc.cell === cell)) this.spawnAccident(city, cell);
+  }
+
   policeStatus(city: CityState, activeParkCalls = 0): PoliceIncidentStatus {
     const waiting = this.accidents.filter((a) => a.dispatchedPoliceId === null).length;
     return evaluatePoliceStatus(city, this.accidents.length, activeParkCalls, waiting, this.capacity(city));
@@ -509,7 +524,7 @@ export class CityIncidentLayer {
 
     // Occasional automatic traffic accidents (~every 2.5–3.5 min) when city has roads & buildings
     this.spontaneousCooldown -= dt;
-    if (this.spontaneousCooldown <= 0 && this.accidents.length < 1 && city.levels.some((l) => l > 0)) {
+    if (this.spontaneousCooldown <= 0 && this.time >= this.ledUntil && this.accidents.length < 1 && city.levels.some((l) => l > 0)) {
       this.spontaneousCooldown = 145 + (city.tick % 75);
       if ((city.tick % 2) === 0) this.triggerTestAccident(city);
     }
@@ -565,7 +580,7 @@ export class CityIncidentLayer {
         const u = Math.min(1, p.progress);
         const px = aw.x + (bw.x - aw.x) * u;
         const pz = aw.z + (bw.z - aw.z) * u;
-        const py = cityGroundY(city, px, pz) + 0.08;
+        const py = streetY(city, px, pz) + 0.01;
         p.group.position.set(px, py, pz);
         if (Math.hypot(bw.x - aw.x, bw.z - aw.z) > 0.01) {
           p.group.rotation.y = Math.atan2(bw.x - aw.x, bw.z - aw.z);
@@ -581,7 +596,7 @@ export class CityIncidentLayer {
             acc.cones.visible = true;
             const ox = Math.cos(acc.yaw) * 2.6;
             const oz = -Math.sin(acc.yaw) * 2.6;
-            p.group.position.set(acc.x + ox, cityGroundY(city, acc.x + ox, acc.z + oz) + 0.08, acc.z + oz);
+            p.group.position.set(acc.x + ox, streetY(city, acc.x + ox, acc.z + oz) + 0.01, acc.z + oz);
             p.group.rotation.y = acc.yaw;
           }
         }

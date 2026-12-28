@@ -183,6 +183,11 @@ class SportGoals {
   /** Opened by hand: the designs are shown too. On its own the card stays small. */
   private picking = false;
 
+  /** Design on the board right now, so friends see the same one. */
+  get worn(): number {
+    return this.book ? this.design : 0;
+  }
+
   /** `wear` puts a design (index in BOARD_STYLES) on the board of this ride. */
   begin(sport: Sport, wear: (design: number) => void): void {
     this.end();

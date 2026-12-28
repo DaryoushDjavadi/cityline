@@ -1,21 +1,26 @@
 /** The other players in the room as real figures: on foot, on a board, on the pitbike, each with their own look and a name sign. */
 import * as THREE from "three";
 import { LIFT_PLAYER_SEATS, onSameChair, type LiftModel, type LiftSeat, type SnowboardPosePayload } from "../../../shared/src/index.ts";
-import { avatarKey, defaultAvatarForSeed, type AvatarConfig } from "../ui/avatarConfig.ts";
+import { avatarKey, avatarSkinNumber, avatarShirtNum, defaultAvatarForSeed, type AvatarConfig } from "../ui/avatarConfig.ts";
 import { buildSurferRig } from "../walk/surfRide.ts";
 import { walkGait } from "../walk/walkBody.ts";
+import { AirFigure } from "./airFigure.ts";
 import { AngelFigure } from "./angelFigure.ts";
 import { buildAvatarRig } from "./avatarBuilder.ts";
 import { disposeObject3D } from "./dispose3d.ts";
+import { DiverFigure } from "./diverFigure.ts";
 import { buildPitbikeGroup, type PitbikeRig } from "./pitbikeModel.ts";
 import { RiderAnimator, seatOnLift } from "./riderRig.ts";
 import { LIFT_ROPE_ABOVE, friendSeats, playerChair, playerSeat, type RopeLine } from "./skiLiftModels.ts";
 import { buildSkateboard, buildSkater, SKATE_RIDER, SKATE_SCALE } from "./skateRider.ts";
+import { BOARD_STYLES, wearBike, wearBoard } from "../walk/boardStyles.ts";
 import { addWinterGearToRig, SNOW_RIDER, SNOW_RIDER_SCALE } from "./skiResortLayer.ts";
 
-type Gear = "lift" | "snow" | "skate" | "walk" | "surf" | "pitbike" | "angel";
-const TOP: Record<Gear, number> = { lift: 2.7, snow: 2.7, skate: 2.3, walk: 2.1, surf: 2.2, pitbike: 2.2, angel: 1.1 };
+type Gear = "lift" | "snow" | "skate" | "walk" | "surf" | "pitbike" | "angel" | "dive" | "air";
+const TOP: Record<Gear, number> = { lift: 2.7, snow: 2.7, skate: 2.3, walk: 2.1, surf: 2.2, pitbike: 2.2, angel: 1.1, dive: 0.7, air: 1.9 };
 const GONE_MS = 8000;
+/** Same first look as the bike of the player. */
+const BIKE_PAINT = 0xd94b26;
 
 interface Peer {
   gear: Gear;
@@ -29,6 +34,12 @@ interface Peer {
   walker: THREE.Group | null;
   surfer: THREE.Group | null;
   angel: AngelFigure | null;
+  diver: DiverFigure | null;
+  air: AirFigure | null;
+  /** Metres per second between the last two messages: planes are too fast to follow from message to message. */
+  drift: THREE.Vector3;
+  /** Design on the board or bike. */
+  board: number;
   /** 0 lying on the board, 1 standing. */
   stand: number;
   pos: THREE.Vector3;
@@ -54,7 +65,7 @@ export class PeerFigures {
   private readonly peers = new Map<string, Peer>();
   private readonly want = new THREE.Vector3();
 
-  constructor(private readonly sign: (name: string) => THREE.Sprite, private readonly liftAt: (cell: number) => { line: RopeLine; model: LiftModel } | null) {}
+  constructor(private readonly sign: (name: string) => THREE.Sprite, private readonly liftAt: (cell: number) => { line: RopeLine; model: LiftModel; paint: number | null } | null) {}
 
   /** Everyone on a chairlift, where they are at this moment. */
   liftSeats(): LiftSeat[] {
@@ -71,6 +82,16 @@ export class PeerFigures {
     return this.peers.has(id);
   }
 
+  /** Friends around a spot, from their last message; whoever only looks down from above does not count. */
+  near(x: number, z: number, range: number): { id: string; name: string; x: number; y: number; z: number }[] {
+    const now = performance.now();
+    const out: { id: string; name: string; x: number; y: number; z: number }[] = [];
+    for (const [id, { pose, name, gear, seen }] of this.peers) {
+      if (gear !== "angel" && now - seen < 4000 && Math.hypot(pose.x - x, pose.z - z) < range) out.push({ id, name, x: pose.x, y: pose.y, z: pose.z });
+    }
+    return out;
+  }
+
   place(id: string): THREE.Vector3 | null {
     return this.peers.get(id)?.pos ?? null;
   }
@@ -80,7 +101,7 @@ export class PeerFigures {
     const config = avatar ?? defaultAvatarForSeed(pose.playerId);
     const look = avatarKey(config);
     let peer = this.peers.get(pose.playerId);
-    if (peer && (peer.gear !== gear || peer.look !== look || peer.name !== pose.name || peer.pose.lift?.cell !== pose.lift?.cell)) {
+    if (peer && (peer.gear !== gear || (gear === "air" && peer.pose.trick !== pose.trick) || peer.look !== look || peer.name !== pose.name || peer.pose.lift?.cell !== pose.lift?.cell)) {
       this.remove(pose.playerId);
       peer = undefined;
     }
@@ -88,10 +109,23 @@ export class PeerFigures {
       peer = this.build(gear, look, config, pose);
       this.peers.set(pose.playerId, peer);
     }
+    const now = performance.now();
+    const gap = (now - peer.seen) / 1000;
+    if (peer.air && gap > 0.02) {
+      this.want.set(pose.x - peer.pose.x, pose.y - peer.pose.y, pose.z - peer.pose.z).divideScalar(gap);
+      if (gap > 1 || this.want.length() > 90) peer.drift.set(0, 0, 0);
+      else peer.drift.lerp(this.want, 0.35);
+    }
+    const board = Math.min(BOARD_STYLES.length - 1, pose.board ?? 0);
+    if (board !== peer.board) {
+      peer.board = board;
+      if (peer.bike) wearBike(peer.root, BIKE_PAINT, board);
+      else wearBoard(peer.root, board);
+    }
     peer.pose = pose;
-    peer.seen = performance.now();
+    peer.seen = now;
     // Started again somewhere else: jump there instead of flying over the island
-    const jump = gear === "angel" ? 250 : 30;
+    const jump = gear === "angel" ? 250 : gear === "air" ? 120 : 30;
     if (peer.pos.distanceToSquared(this.want.set(pose.x, pose.y, pose.z)) > jump * jump) peer.pos.copy(this.want);
   }
 
@@ -119,17 +153,25 @@ export class PeerFigures {
     let surfer: THREE.Group | null = null;
     let chair: THREE.Object3D | null = null;
     let angel: AngelFigure | null = null;
+    let diver: DiverFigure | null = null;
+    let air: AirFigure | null = null;
     if (gear === "surf") {
       const rig = buildSurferRig(config);
       root.add(rig.root);
       surfer = rig.avatar;
       animator = rig.animator;
     } else if (gear === "pitbike") {
-      bike = buildPitbikeGroup(0x2f9c9c, { withRider: true, riderConfig: config });
+      bike = buildPitbikeGroup(BIKE_PAINT, { withRider: true, riderConfig: config });
       root.add(bike.root);
     } else if (gear === "angel") {
       angel = new AngelFigure(config);
       root.add(angel.root);
+    } else if (gear === "air") {
+      air = new AirFigure(pose.trick, config);
+      root.add(air.root);
+    } else if (gear === "dive") {
+      diver = new DiverFigure(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, flatShading: true }), avatarSkinNumber(config), avatarShirtNum(config));
+      root.add(diver.root);
     } else if (gear === "walk") {
       walker = buildAvatarRig(config, { articulated: true });
       walker.scale.setScalar(SKATE_SCALE);
@@ -139,11 +181,11 @@ export class PeerFigures {
       const rig = skate
         ? buildSkater(config, 0.8)
         : buildAvatarRig({ ...config, shirtStyle: "jacket", accessory: config.accessory === "none" ? "beanie" : config.accessory }, { articulated: true });
-      const figure = skate ? new THREE.Group() : addWinterGearToRig(rig, 0x2e86c1, true);
+      const figure = skate ? new THREE.Group() : addWinterGearToRig(rig, 0xd9452c, true);
       if (skate) figure.add(rig, buildSkateboard());
       if (gear === "lift") {
         seatOnLift(rig, figure.children[0] ?? null);
-        chair = playerChair(this.liftAt(pose.lift!.cell)?.model.id ?? 0);
+        chair = playerChair(this.liftAt(pose.lift!.cell)?.model.id ?? 0, this.liftAt(pose.lift!.cell)?.paint ?? null);
         root.add(chair);
       }
       figure.scale.setScalar(skate ? SKATE_SCALE : SNOW_RIDER_SCALE);
@@ -155,13 +197,16 @@ export class PeerFigures {
     root.add(sign);
     this.group.add(root);
     return {
-      gear, look, name: pose.name, pose, root, sign, animator, bike, walker, surfer, angel, stand: pose.trick === "PADDELT" ? 0 : 1,
+      gear, look, name: pose.name, pose, root, sign, animator, bike, walker, surfer, angel, diver, air, drift: new THREE.Vector3(), board: 0, stand: pose.trick === "PADDELT" ? 0 : 1,
       pos: new THREE.Vector3(pose.x, pose.y, pose.z), yaw: pose.yaw, pitch: pose.pitch, roll: pose.roll,
       airTime: 0, stride: 0, pace: 0, along: pose.lift?.along ?? 0, side: 0, chair, seen: performance.now(),
     };
   }
 
   private lastUpdate = 0;
+
+  /** How far the waves lift the water there. */
+  waterAt: (x: number, z: number) => number = () => 0;
 
   /** In real time: friends move on while the city is paused or runs faster. */
   update(): void {
@@ -180,7 +225,11 @@ export class PeerFigures {
       const fromX = pos.x;
       const fromZ = pos.z;
       const seated = pose.lift ? this.sit(peer, dt, now) : false;
-      if (!seated) pos.lerp(this.want.set(pose.x, pose.y, pose.z), blend);
+      if (peer.air) {
+        // Go on at its own pace and only correct what is off
+        pos.addScaledVector(peer.drift, dt);
+        pos.lerp(this.want.set(pose.x, pose.y, pose.z).addScaledVector(peer.drift, Math.min(0.5, (now - peer.seen) / 1000)), 1 - Math.exp(-dt * 5));
+      } else if (!seated) pos.lerp(this.want.set(pose.x, pose.y, pose.z), blend);
       const speed = Math.hypot(pos.x - fromX, pos.z - fromZ) / Math.max(dt, 0.001);
       // An angel looks where it flies, and where its player looks while it floats
       const heading = peer.angel && speed > 6 ? Math.atan2(pos.x - fromX, pos.z - fromZ) : pose.yaw;
@@ -206,11 +255,27 @@ export class PeerFigures {
         top *= grown;
         root.visible = far > grown * 3;
       }
+      if (peer.air) {
+        const grown = Math.min(5, Math.max(1, far / (peer.air.person ? 30 : 75)));
+        peer.air.root.scale.setScalar(grown);
+        peer.air.update(dt);
+        top = peer.air.top * grown;
+        root.visible = far > 3;
+      }
+      if (peer.diver) {
+        // Down there nobody could see them: for the city they swim right below the surface
+        const grown = Math.min(5, Math.max(1.2, far / 24));
+        root.position.y = this.waterAt(pos.x, pos.z) - 0.2 + 0.1 * grown + Math.sin(now * 0.0016) * 0.08;
+        root.rotation.set(0, 0, 0);
+        peer.diver.root.scale.setScalar(grown);
+        peer.diver.update(dt, peer.yaw, 0, Math.max(1.6, speed));
+        top *= grown;
+      }
       this.want.set(0, top + size * 0.6, 0).applyQuaternion(root.quaternion.clone().invert());
       peer.sign.position.copy(this.want);
       peer.airTime = pose.airborne ? peer.airTime + dt : 0;
       if (peer.walker) walkGait(peer.walker, peer, speed, dt);
-      else if (peer.angel) continue;
+      else if (peer.angel || peer.diver || peer.air) continue;
       else if (peer.bike) {
         peer.bike.frontWheel.rotation.x += pose.speed * dt * 3.1;
         peer.bike.rearWheel.rotation.x += pose.speed * dt * 3.4;

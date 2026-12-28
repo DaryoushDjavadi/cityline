@@ -38,6 +38,8 @@ export interface WakeRiderPose {
   crashed: boolean;
   switchStance: boolean;
   points: number;
+  /** Design on the board, index in BOARD_STYLES. */
+  board?: number;
 }
 
 /** A floating obstacle: kicker or slider, place, direction, side of the boat. */
@@ -139,6 +141,7 @@ export function cleanWakePose(payload: unknown, seats: WakeSeats, id: string): W
       crashed: r.crashed === true,
       switchStance: r.switchStance === true,
       points: Math.round(num(r.points, 0, 1e7)),
+      board: Math.round(num(r.board, 0, 15)),
     };
   }
   if (Array.isArray(body.course)) {

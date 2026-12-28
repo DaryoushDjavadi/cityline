@@ -171,6 +171,10 @@ export function findOpenWaterLoop(city: CityState, harborCell: number, near?: { 
   const clearance = computeWaterClearance(city);
   const surf = findSurfSpots(city);
 
+  // Picked right in the break: a course out through the waves and back in again
+  const waves = near ? surf.find((spot) => !clearOfSurf([spot], near.x, near.z, 25)) : undefined;
+  if (waves) return surfLoop(city, waves);
+
   // Either next to the harbour or around the place the player picked on the water
   const picked = near ? {
     x: Math.max(2, Math.min(w - 3, Math.round(near.x / CELL_SIZE + w * 0.5 - 0.5))),
@@ -263,6 +267,33 @@ export function findOpenWaterLoop(city: CityState, harborCell: number, near?: { 
   }
 
   return pts;
+}
+
+/** Long oval across the break: straight at the waves on the way out, along with them on the way in. */
+function surfLoop(city: CityState, spot: SurfBreakSpot): { x: number; z: number }[] {
+  const cx = spot.originX - spot.shoreDirX * spot.zoneDepth * 0.25;
+  const cz = spot.originZ - spot.shoreDirZ * spot.zoneDepth * 0.25;
+  const out: { x: number; z: number }[] = [];
+  for (let i = 0; i < 16; i += 1) {
+    const t = (i / 16) * Math.PI * 2;
+    const toSea = Math.cos(t) * Math.max(46, spot.zoneDepth * 0.95);
+    const along = Math.sin(t) * Math.max(30, spot.zoneLength * 0.42);
+    const dx = -spot.shoreDirX * toSea + spot.alongDirX * along;
+    const dz = -spot.shoreDirZ * toSea + spot.alongDirZ * along;
+    let scale = 1;
+    while (scale > 0.2 && !isSafeOpenWater(city, cx + dx * scale, cz + dz * scale, 8.5)) scale -= 0.06;
+    out.push({ x: cx + dx * scale, z: cz + dz * scale });
+  }
+  for (let pass = 0; pass < 2; pass += 1) {
+    const next = out.map((p, i) => {
+      const a = out[(i + 15) % 16]!;
+      const b = out[(i + 1) % 16]!;
+      const s = { x: p.x * 0.5 + (a.x + b.x) * 0.25, z: p.z * 0.5 + (a.z + b.z) * 0.25 };
+      return isSafeOpenWater(city, s.x, s.z, 6) ? s : p;
+    });
+    out.splice(0, 16, ...next);
+  }
+  return out;
 }
 
 /** Smooth closed Catmull-Rom spline boat driver on an automatic collision-free open-water loop. */

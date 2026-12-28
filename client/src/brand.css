@@ -2115,6 +2115,8 @@ body:has(#name-gate:not([hidden])) #demand {
   color: var(--ls-tinte);
   pointer-events: auto;
 }
+/* On foot the buttons sit at the top, the key to the map colours goes below them */
+@media (max-width: 720px) { body[data-walk="on"] #overlay-legend { top: calc(max(12px, env(safe-area-inset-top)) + 122px) !important; bottom: auto !important; left: max(12px, env(safe-area-inset-left)) !important; right: auto !important; transform: none; max-width: calc(100vw - 110px); } }
 #overlay-legend[hidden],
 body:has(#lobby:not([hidden])) #overlay-legend,
 body:has(#name-gate:not([hidden])) #overlay-legend { display: none !important; }

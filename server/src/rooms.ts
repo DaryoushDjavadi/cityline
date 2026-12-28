@@ -10,7 +10,8 @@ import { uniqueCells } from "../../shared/src/grid.ts";
 import { createLevelCity, evaluateLevel, isLevelRoom, levelById, levelRoomCode, parseLevelRoom } from "../../shared/src/levels.ts";
 import { cleanSpeed, parseBrawlAction, parseBrawlJoin, ROOM_MAX_PLAYERS, type GameSpeed, type SpeedClock } from "../../shared/src/protocol.ts";
 import { applyBrawlAction, createBrawlMatch, forfeitBrawlFighter, joinBrawlFighterB, snapshotBrawl, stepBrawlMatch, type BrawlMatchState } from "../../shared/src/brawl.ts";
-import { CHAT_HISTORY, cleanChat, cleanClientId, cleanDoing, cleanFocus, cleanName, cleanRideId, cleanRideSeat, cleanRoom, commandCells, parseCommand, type ChatMessage, type LevelSync } from "../../shared/src/protocol.ts";
+import { cleanStreetNews, CHAT_HISTORY, cleanChat, cleanClientId, cleanDoing, cleanFocus, cleanName, cleanRideId, cleanRideSeat, cleanRoom, commandCells, parseCommand, type ChatMessage, type LevelSync } from "../../shared/src/protocol.ts";
+import { cleanSkateDraft } from "../../shared/src/skatePieces.ts";
 import { buildMeta, refreshUtilities, stepSimulation } from "../../shared/src/sim.ts";
 import { diffCells } from "../../shared/src/cellDelta.ts";
 import { packCells, ServiceKind, writeCity, type CityState, type Command, type PublicPlayer } from "../../shared/src/types.ts";
@@ -483,8 +484,9 @@ export function attachCityServer(io: Server): {
         grinding: body.grinding === true,
         airborne: body.airborne === true,
         lookSeed: Number.isInteger(Number(body.lookSeed)) ? (Number(body.lookSeed) >>> 0) : 1,
-        ...(body.gear === "skate" || body.gear === "walk" || body.gear === "surf" || body.gear === "pitbike" || body.gear === "angel" ? { gear: body.gear } : {}),
+        ...(body.gear === "skate" || body.gear === "walk" || body.gear === "surf" || body.gear === "pitbike" || body.gear === "angel" || body.gear === "dive" || body.gear === "air" ? { gear: body.gear } : {}),
         ...(body.gear === "lift" && cleanLiftSeat(body.lift) ? { gear: "lift", lift: cleanLiftSeat(body.lift) } : {}),
+        ...(Number.isInteger(body.board) && (body.board as number) > 0 && (body.board as number) < 16 ? { board: body.board as number } : {}),
         active: true,
       };
       for (const player of joined.room.players) {
@@ -498,6 +500,8 @@ export function attachCityServer(io: Server): {
     let peerReactAt = 0;
     let peerMileAt = 0;
     let peerWaveAt = 0;
+    let peerStreetAt = 0;
+    let peerSkateAt = 0;
     socket.on("peer", (payload: unknown) => {
       if (!joined || !payload || typeof payload !== "object") return;
       const body = payload as { k?: unknown; cells?: unknown; id?: unknown; text?: unknown };
@@ -525,6 +529,19 @@ export function attachCityServer(io: Server): {
         if (now - peerWaveAt < 700 || !Array.isArray(waves) || waves.length > 80 || !waves.every((v) => typeof v === "number" && Number.isFinite(v)) || !Number.isInteger(spot) || spot < 0 || spot > 15) return;
         peerWaveAt = now;
         out = { k: "w", id: spot, waves };
+      } else if (body.k === "s") {
+        // Building in a skate park: the others see it before it is saved
+        const cell = Number((body as { cell?: unknown }).cell);
+        if (now - peerSkateAt < 90 || !Number.isInteger(cell) || cell < 0) return;
+        peerSkateAt = now;
+        out = { k: "s", cell, draft: cleanSkateDraft((body as { draft?: unknown }).draft) };
+      } else if (body.k === "p") {
+        // Who parks where and where it crashed: one player tells, the others show the same
+        if (now - peerStreetAt < 900) return;
+        const news = cleanStreetNews(body, joined.room.city.width * joined.room.city.height);
+        if (!news) return;
+        peerStreetAt = now;
+        out = { k: "p", ...news };
       }
       if (!out) return;
       const message = { ...out, playerId: joined.player.id, name: joined.player.name, slot: joined.player.slot };
@@ -1044,11 +1061,12 @@ function filterLocked(room: Room, playerId: string, command: Command): { command
       blocked,
     };
   }
-  if (command.type === "terraform") return { command, blocked: [] };
+  // Changes to a skate park are merged, so two may build at once
+  if (command.type === "terraform" || command.type === "skatepark") return { command, blocked: [] };
   if (command.type === "choose" || command.type === "relaxed" || command.type === "order" || command.type === "zoo" || command.type === "sea" || command.type === "tourism" || command.type === "wildlife") return { command, blocked: [] };
-  if (command.type === "service" || command.type === "budget" || command.type === "gift" || command.type === "trade" || command.type === "farm" || command.type === "mine" || command.type === "lumber" || command.type === "logistics" || command.type === "construction" || command.type === "houseUpgrade" || command.type === "station" || command.type === "rotate" || command.type === "piste" || command.type === "funpark" || command.type === "skatepark" || command.type === "liftLight") {
-    // The Erlebnispark covers 3×3 cells: a lock on any of them blocks placing it.
-    if (command.type === "service" && command.kind === ServiceKind.Tierpark) {
+  if (command.type === "service" || command.type === "budget" || command.type === "gift" || command.type === "trade" || command.type === "farm" || command.type === "mine" || command.type === "lumber" || command.type === "logistics" || command.type === "construction" || command.type === "houseUpgrade" || command.type === "station" || command.type === "rotate" || command.type === "piste" || command.type === "funpark" || command.type === "liftLight" || command.type === "liftStyle") {
+    // Erlebnispark and Meereswelt cover 3×3 cells: a lock on any of them blocks placing them.
+    if (command.type === "service" && (command.kind === ServiceKind.Tierpark || command.kind === ServiceKind.Seaworld)) {
       for (const cell of tierparkCells(room.city, command.index) ?? []) {
         const lock = freshLock(room, cell, now);
         if (lock && lock.playerId !== playerId && !blocked.includes(cell)) blocked.push(cell);

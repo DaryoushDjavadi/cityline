@@ -14,6 +14,7 @@ import {
   HABITAT_TILES,
   ITEM_GRID,
   PARK_SIZE,
+  TOSS_SEC,
   PARK_TILE,
   PARK_TILES,
   ParkCrowd,
@@ -2482,6 +2483,24 @@ export class ParkScene {
       }
 
       // 0.194: visitors who bought food or a drink carry it in the free (left) hand.
+      if (walker.state === "buy" && walker.toss !== undefined && snackCount < VISITOR_CAP) {
+        // Rubbish in the raised hand, then in a little arc into the bin
+        const p = 1 - walker.wait / TOSS_SEC;
+        const fly = Math.min(1, Math.max(0, (p - 0.4) / 0.38));
+        if (fly < 1) {
+          const bin = tileWorld(walker.toss);
+          const lift = Math.min(1, p / 0.3);
+          const hx = at.x + (bin.x - at.x) * 0.24;
+          const hz = at.z + (bin.z - at.z) * 0.24;
+          this.dummy.position.set(hx + (bin.x - hx) * fly, (0.74 + lift * 0.24) * wHeight * (1 - fly) + 0.82 * fly + Math.sin(fly * Math.PI) * (0.25 + Math.hypot(bin.x - hx, bin.z - hz) * 0.22), hz + (bin.z - hz) * fly);
+          this.dummy.rotation.set(fly * 7, at.heading, fly * 4);
+          this.dummy.scale.setScalar(wHeight * (1 - fly * 0.35));
+          this.dummy.updateMatrix();
+          this.snacks.setMatrixAt(snackCount, this.dummy.matrix);
+          this.snacks.setColorAt(snackCount, this.color.setHex(walker.tossed === undefined ? 0xf6ebd9 : walker.tossed === 0 ? SNACK_COLORS[wSeed % 2]! : DRINK_COLORS[(wSeed >> 3) % 2]!));
+          snackCount += 1;
+        }
+      }
       if (walker.snack !== undefined && snackCount < VISITOR_CAP && walker.state !== "queue") {
         const heading = at.heading + lookSway;
         const leftX = -Math.cos(heading) * 0.27 * wHeight * wWidth;

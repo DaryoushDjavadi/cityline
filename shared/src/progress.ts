@@ -13,7 +13,7 @@ import { HAPPY_SMILE, houseHappiness, isWorkplace, nearBeach } from "./people.ts
 import { nextRand } from "./sim.ts";
 import { stepOrders } from "./orders.ts";
 import { stepZoo, zooMood } from "./zoo.ts";
-import { stepSea } from "./sea.ts";
+import { seaworldIncome, stepSea } from "./sea.ts";
 import { ServiceKind, Zone, type ApplyResult, type CityState } from "./types.ts";
 import { FIRST_EVENT_DELAY, ensureProgress, type ChallengeKind, type CityEffect, type CityProgress, type DailyChallenge, type EventId } from "./progressState.ts";
 import { collectRetailCells } from "./politics.ts";
@@ -152,6 +152,11 @@ export function incomeBoost(city: CityState): IncomeBoost {
   for (const mark of landmarkCells(city)) {
     if (mark.info.boost > 0) mult += mark.info.boost;
     flat += mark.info.flat;
+  }
+  const tickets = seaworldIncome(city);
+  if (tickets > 0) {
+    flat += tickets;
+    lines.push({ label: "Eintritt Meereswelt", value: `+${tickets} €` });
   }
   for (const effect of activeEffects(city)) {
     mult *= effect.mult;

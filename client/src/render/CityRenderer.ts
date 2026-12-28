@@ -11,14 +11,16 @@ import { RunEditLayer } from "./runEditLayer.ts";
 import { SkateparkLayer } from "./skateparkLayer.ts";
 import { SkiResortLayer } from "./skiResortLayer.ts";
 import { PeerFigures } from "./peerFigures.ts";
-import type { AvatarConfig } from "../ui/avatarConfig.ts";
+import { avatarKey, defaultAvatarForSeed, type AvatarConfig } from "../ui/avatarConfig.ts";
+import { buildAvatarRig } from "./avatarBuilder.ts";
+import { disposeObject3D } from "./dispose3d.ts";
 import { SurfWavesLayer } from "./surfWaves.ts";
 import { JetskiLayer, type JetskiSpot } from "./jetskiLayer.ts";
 import type { TerrainBrushMode } from "../../../shared/src/index.ts";
 import * as THREE from "three";
 import { personPoseKey as personKey } from "./personKey.ts";
 import { CityFountains } from "./cityFountains.ts";
-import { CityParking } from "./cityParking.ts";
+import { CityParking, type ParkingNews } from "./cityParking.ts";
 import { buildParkingModel, modelForParking } from "./parkingModel.ts";
 import { viewClimate } from "../game/devPrefs.ts";
 import {
@@ -64,8 +66,9 @@ import {
   type FunparkTune,
   isFunparkService,
   skateSite,
-  type SkatePiece,
+  type SkateExt, type SkatePiece,
   airfieldLevel,
+  seaworldLevel,
   padHeight,
   isBigAirport,
   isBigTierpark,
@@ -102,7 +105,7 @@ import {
 } from "../../../shared/src/index.ts";
 import { CityGreens, buildGreenModels, greenKey } from "./cityGreens.ts";
 import { StreetCrowd, bikeGeometry, cafeGeometry } from "./streetCrowd.ts";
-import { beachVisitors, streetCars, streetPedestrians, tradeTourists, type PedPurpose, type BeachVisitor, type StreetCar, type StreetPedestrian, type TradeTourist } from "../../../shared/src/people.ts";
+import { beachVisitors, carsById, streetCars, streetPedestrians, tradeTourists, type PedPurpose, type BeachVisitor, type StreetCar, type StreetPedestrian, type TradeTourist } from "../../../shared/src/people.ts";
 import { StyleFx } from "./styleFx.ts";
 import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
@@ -112,6 +115,7 @@ import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js"
 import { GlowMap, glowCompile } from "./nightGlow.ts";
 import { finishInstances, uploadUsed } from "./instanceUpload.ts";
 import { applyLook, COLOR_GRADE, createAtmosphere, goldenAmount, layoutClouds, nightAmount, nightWindowCompile, poseSun, seaMaterial, type Atmosphere } from "./look.ts";
+import { guardBloom } from "./pixelGuard.ts";
 import { lanePose, TURN } from "./carLane.ts";
 import {
   BAG_COLORS, CURB, DOG_COLORS, DOOR_DEPTH, UMBRELLA_COLORS, besideLead, dogGeometry, handUmbrellaGeometry, shoppingBagGeometry, sideOf, talkTexture, wayFromDoor, wayToDoor, type Vec,
@@ -214,6 +218,7 @@ import {
   KENNEY_PILLAR_HEIGHT,
   KENNEY_ROAD_SURFACE,
   roadCellCorners,
+  pavementAt,
   roadSurfaceAt,
   roadTileDeform,
   type RoadTileKind,
@@ -1469,9 +1474,10 @@ gl_Position = projectionMatrix * mvPosition;`,
 
   readonly peerFigures = new PeerFigures(nameSign, (cell) => this.skiResort.liftAt(cell));
 
-  setPeers(peers: { x: number; z: number; name?: string; doing?: string }[]): void {
+  /** Players without a figure of their own right now (in the mine, in a vehicle …) stand on the map and wave. */
+  setPeers(peers: { x: number; z: number; name?: string; doing?: string; look?: AvatarConfig }[]): void {
     while (this.peerMarks.length < peers.length) {
-      const mark = peerPin();
+      const mark = new THREE.Group();
       this.scene.add(mark);
       this.peerMarks.push(mark);
     }
@@ -1482,7 +1488,25 @@ gl_Position = projectionMatrix * mvPosition;`,
         return;
       }
       mark.visible = true;
-      mark.position.set(peer.x, 0, peer.z);
+      mark.position.set(peer.x, this.shown ? Math.max(0, sampleLiveTerrainHeight(this.shown, peer.x, peer.z)) : 0, peer.z);
+      const look = peer.look ?? defaultAvatarForSeed(peer.name ?? "");
+      const key = avatarKey(look);
+      if (mark.userData.look !== key) {
+        mark.userData.look = key;
+        const was = mark.getObjectByName("peer-person");
+        if (was) {
+          mark.remove(was);
+          disposeObject3D(was);
+        }
+        const person = buildAvatarRig(look, { articulated: true });
+        const arm = (person.userData as Record<string, THREE.Object3D | undefined>).rightArm;
+        arm?.rotation.set(0, 0, 2.6);
+        const stand = new THREE.Group();
+        stand.name = "peer-person";
+        stand.scale.setScalar(5.5);
+        stand.add(person);
+        mark.add(stand);
+      }
       // 0.139: name sign with what they are doing, above their camera spot.
       const text = peer.name ? (peer.doing ? peer.name + " · " + peer.doing : peer.name) : "";
       if (mark.userData.label !== text) {
@@ -2252,9 +2276,9 @@ gl_Position = projectionMatrix * mvPosition;`,
         const nightWarm = this.nightLit && airportLit && (city.utility[index] & POWER_BIT) !== 0;
         const lot = service === ServiceKind.Tierpark && isBigTierpark(city, index);
         const bigAir = service === ServiceKind.Airport && isBigAirport(city, index);
-        const lotSide = lot ? tierparkRoadSide(city, index) : null;
+        const lotSide = lot || service === ServiceKind.Seaworld ? tierparkRoadSide(city, index) : null;
         const dir = service === ServiceKind.Harbor ? waterDir(city, x, y) : null;
-        const storedServiceRot = (!dir && !lot && !bigAir) ? cityBuildingRot(city, index) : null;
+        const storedServiceRot = (!dir && !lot && !bigAir && service !== ServiceKind.Seaworld) ? cityBuildingRot(city, index) : null;
         const facing = storedServiceRot !== null ? cityRotYaw(storedServiceRot) : dir ? Math.atan2(dir.dx, dir.dy) : lotSide ? Math.atan2(lotSide.dx, lotSide.dy) : service === ServiceKind.Tierpark ? roadFacing(city, x, y) : 0;
         // Old saves keep a one-cell park or airport: compact models that fit strictly inside 1×1.
         const key =
@@ -2861,14 +2885,14 @@ gl_Position = projectionMatrix * mvPosition;`,
     // A snow park piece turns with its whole frame
     const yaw = isFunparkService(kind) ? 0 : (spec.rot & 3) * (Math.PI / 2);
     ghostSize.set(1, 1, 1);
-    const big = kind === ServiceKind.Tierpark || kind === ServiceKind.Airport || kind === ServiceKind.Skatepark;
+    const big = kind === ServiceKind.Tierpark || kind === ServiceKind.Airport || kind === ServiceKind.Skatepark || kind === ServiceKind.Seaworld;
     // Same height and tilt as the finished building: level pad, or lying on the slope
     if (isFunparkService(kind)) {
       const pose = funparkPose(city, spec.cell, spec.tune ?? { yaw: spec.rot * 90 }, kind);
       this.buildGhostGroup.position.set(pose.x, pose.y - 0.1, pose.z);
       funparkTurn(pose, kind, this.buildGhostGroup.quaternion, ghostSize);
     } else {
-      const ground = kind === ServiceKind.Skatepark ? skateSite(city, spec.cell).y : kind === ServiceKind.Airport ? airfieldLevel(city, spec.cell, true) : kind === ServiceKind.SnowCannon || kind === ServiceKind.Lamp ? sampleLiveTerrainHeight(city, world.x, world.z) : padHeight(city, spec.cell);
+      const ground = kind === ServiceKind.Skatepark ? skateSite(city, spec.cell).y : kind === ServiceKind.Seaworld ? seaworldLevel(city, spec.cell) : kind === ServiceKind.Airport ? airfieldLevel(city, spec.cell, true) : kind === ServiceKind.SnowCannon || kind === ServiceKind.Lamp ? sampleLiveTerrainHeight(city, world.x, world.z) : padHeight(city, spec.cell);
       this.buildGhostGroup.position.set(world.x, ground + 0.04, world.z);
       this.buildGhostGroup.quaternion.identity();
     }
@@ -2891,13 +2915,13 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.buildGhostBuried?.scale.copy(ghostSize);
     if (this.buildGhostArrow) {
       this.buildGhostArrow.rotation.set(0, yaw, 0);
-      this.buildGhostArrow.visible = spec.serviceKind !== ServiceKind.Tierpark && spec.serviceKind !== ServiceKind.Airport && spec.serviceKind !== ServiceKind.Skatepark;
+      this.buildGhostArrow.visible = spec.serviceKind !== ServiceKind.Tierpark && spec.serviceKind !== ServiceKind.Airport && spec.serviceKind !== ServiceKind.Skatepark && spec.serviceKind !== ServiceKind.Seaworld;
     }
     if (this.buildGhostRim) {
       const wide = kind === ServiceKind.Skatepark;
       this.buildGhostRim.position.x = this.buildGhostRim.position.z = wide ? CELL_SIZE / 2 : 0;
-      const spanX = wide ? 4 : spec.serviceKind === ServiceKind.Tierpark ? 3 : spec.serviceKind === ServiceKind.Airport ? 3 : 1;
-      const spanZ = wide ? 4 : spec.serviceKind === ServiceKind.Tierpark ? 3 : spec.serviceKind === ServiceKind.Airport ? 2 : 1;
+      const spanX = wide ? 4 : kind === ServiceKind.Seaworld || spec.serviceKind === ServiceKind.Tierpark ? 3 : spec.serviceKind === ServiceKind.Airport ? 3 : 1;
+      const spanZ = wide ? 4 : kind === ServiceKind.Seaworld || spec.serviceKind === ServiceKind.Tierpark ? 3 : spec.serviceKind === ServiceKind.Airport ? 2 : 1;
       this.buildGhostRim.scale.set(spanX, 1, spanZ);
     }
     if (this.buildGhostMat) {
@@ -4150,8 +4174,15 @@ gl_Position = projectionMatrix * mvPosition;`,
       this.glideCar(walker);
       const cx = walker.vx!;
       const cz = walker.vz!;
-      const y = this.driveHeight(walker.from) + (this.driveHeight(walker.to) - this.driveHeight(walker.from)) * walker.t;
       const rotY = walker.vyaw!;
+      // All four wheels on the road: height under the car, tilt from the road before and behind it
+      const reachX = Math.sin(rotY) * 1.3;
+      const reachZ = Math.cos(rotY) * 1.3;
+      const between = this.driveHeight(walker.from) + (this.driveHeight(walker.to) - this.driveHeight(walker.from)) * walker.t;
+      const front = this.roadTop(cx + reachX, cz + reachZ, false) ?? this.roadTop(cx, cz, false) ?? between;
+      const back = this.roadTop(cx - reachX, cz - reachZ, false) ?? this.roadTop(cx, cz, false) ?? between;
+      const y = Math.max(this.roadTop(cx, cz, false) ?? between, (front + back) / 2) + 0.01;
+      const lean = (front - back) / Math.hypot(2.6, front - back);
       const kind = this.carMeshes.has(walker.kind) ? walker.kind : "sedan";
       const mesh = this.carMeshes.get(kind);
       if (!mesh) continue;
@@ -4159,9 +4190,10 @@ gl_Position = projectionMatrix * mvPosition;`,
       if (this.traveller?.foot && Math.hypot(cx - this.traveller.x, cz - this.traveller.z) < 3.4) continue;
       const slot = this.carSlots.get(kind) ?? 0;
       const fleetSize = this.fleetMeshes.get(fleetKeyFor(walker))?.size;
-      if (!this.putFleet(walker, cx, y, cz, rotY)) {
+      if (!this.putFleet(walker, cx, y, cz, rotY, lean)) {
         if (slot >= 80) continue;
         this.put(mesh, slot, cx, y, cz, 1, 1, 1, rotY, walker.color);
+        this.leanInto(mesh, slot, lean);
         this.carSlots.set(kind, slot + 1);
       }
       // Lichtpunkte passend zur Fahrzeuglänge setzen (Bus und Laster sind länger als PKW).
@@ -4173,17 +4205,17 @@ gl_Position = projectionMatrix * mvPosition;`,
         const rx = Math.cos(rotY) * 0.52;
         const rz = -Math.sin(rotY) * 0.52;
         // Warm-white headlights
-        this.put(this.headlights, lights, cx + fx * nose + rx, y + 0.56, cz + fz * nose + rz, 0.48, 0.28, 0.2, rotY, 0xfff7dc);
+        this.put(this.headlights, lights, cx + fx * nose + rx, y + 0.56 + lean * nose, cz + fz * nose + rz, 0.48, 0.28, 0.2, rotY, 0xfff7dc);
         lights += 1;
-        this.put(this.headlights, lights, cx + fx * nose - rx, y + 0.56, cz + fz * nose - rz, 0.48, 0.28, 0.2, rotY, 0xfff7dc);
+        this.put(this.headlights, lights, cx + fx * nose - rx, y + 0.56 + lean * nose, cz + fz * nose - rz, 0.48, 0.28, 0.2, rotY, 0xfff7dc);
         lights += 1;
         // Vivid red taillights
-        this.put(this.headlights, lights, cx - fx * tail + rx, y + 0.55, cz - fz * tail + rz, 0.44, 0.22, 0.18, rotY, 0xff2b20);
+        this.put(this.headlights, lights, cx - fx * tail + rx, y + 0.55 - lean * tail, cz - fz * tail + rz, 0.44, 0.22, 0.18, rotY, 0xff2b20);
         lights += 1;
-        this.put(this.headlights, lights, cx - fx * tail - rx, y + 0.55, cz - fz * tail - rz, 0.44, 0.22, 0.18, rotY, 0xff2b20);
+        this.put(this.headlights, lights, cx - fx * tail - rx, y + 0.55 - lean * tail, cz - fz * tail - rz, 0.44, 0.22, 0.18, rotY, 0xff2b20);
         lights += 1;
         if (cones < 80) {
-          this.put(this.carCones, cones, cx + fx * 5.0, y + 0.13, cz + fz * 5.0, 4.2, 1, 7.2, rotY, 0xffe8b4);
+          this.put(this.carCones, cones, cx + fx * 5.0, y + 0.13 + lean * 5, cz + fz * 5.0, 4.2, 1, 7.2, rotY, 0xffe8b4);
           cones += 1;
         }
       }
@@ -4225,6 +4257,21 @@ gl_Position = projectionMatrix * mvPosition;`,
     if (lot < 0) return null;
     const occ = this.parking.occupancy(lot);
     return occ ? { lot, ...occ } : null;
+  }
+
+  /** Who parks where and where it crashed: one player tells, the others show the same. */
+  streetNews(): ParkingNews & { crashes: number[] } {
+    return { ...this.parking.news(), crashes: this.incidents.cells };
+  }
+
+  adoptStreets(news: ParkingNews & { crashes: number[] }): void {
+    const city = this.shown;
+    if (!city) return;
+    const here = new Set(this.walkers.map((walker) => walker.id));
+    const missing = [...news.lots.flatMap(([, bays]) => bays), ...news.search].filter((id): id is string => id !== null && !here.has(id));
+    if (missing.length > 0) for (const car of carsById(city, missing)) this.walkers.push(this.spawnCar(city, car));
+    this.parking.adopt(news);
+    this.incidents.adopt(city, news.crashes);
   }
 
   /** 0.137: occupied / total bays of a Parkplatz, plus cars that gave up searching. */
@@ -4993,7 +5040,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     if (!this.roadTilesReady || !isRoad(city, cell)) return this.driveHeight(cell);
     const at = cellCoords(city, cell);
     const w = cellToWorld(city, at.x, at.y);
-    return roadSurfaceAt(roadCellCorners(city, at.x, at.y), Math.max(-5, Math.min(5, x - w.x)), Math.max(-5, Math.min(5, z - w.z))) + 0.48 - ROAD_SURFACE;
+    return this.roadTop(w.x + Math.max(-4.99, Math.min(4.99, x - w.x)), w.z + Math.max(-4.99, Math.min(4.99, z - w.z)), true) ?? this.driveHeight(cell);
   }
 
   /** Café tables stand still: laid out again only when something was built. */
@@ -5123,7 +5170,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       if (ped.with === undefined && !ped.visit && (!ped.waypoints || ped.waypoints.length === 0)) this.placePed(ped);
       const from = this.point(ped.from);
       const to = this.point(ped.to);
-      let y = this.pedHeight(ped, this.driveHeight(ped.from) + (this.driveHeight(ped.to) - this.driveHeight(ped.from)) * ped.t);
+      let y = this.roadTop(ped.x, ped.z, true) ?? this.driveHeight(ped.from) + (this.driveHeight(ped.to) - this.driveHeight(ped.from)) * ped.t + 0.1;
       if (ped.visit) {
         // Off the sidewalk: from the kerb onto the plot.
         const road = this.point(ped.visit.road);
@@ -5513,6 +5560,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     const pass = new RenderPass(this.scene, new THREE.PerspectiveCamera());
     composer.addPass(pass);
     const bloom = new UnrealBloomPass(new THREE.Vector2(Math.max(size.x, 1), Math.max(size.y, 1)), 0.16, 0.52, 0.82);
+    guardBloom(bloom);
     composer.addPass(bloom);
     composer.addPass(new ShaderPass(COLOR_GRADE));
     composer.addPass(new OutputPass());
@@ -5553,6 +5601,11 @@ gl_Position = projectionMatrix * mvPosition;`,
         }
         continue;
       }
+      if (service === ServiceKind.Seaworld) {
+        const at = cellToWorld(city, index % city.width, Math.floor(index / city.width));
+        this.glow.splat(at.x, at.z, 40, 1.5);
+        continue;
+      }
       if ((city.utility[index] & POWER_BIT) === 0 && !(service === ServiceKind.Lamp && lampHasPower(city, index))) continue;
       const level = city.levels[index];
       if (service === ServiceKind.None && level <= 0) continue;
@@ -5560,8 +5613,13 @@ gl_Position = projectionMatrix * mvPosition;`,
       const world = cellToWorld(city, x, y);
       if (service === ServiceKind.Lamp) this.glow.splat(world.x, world.z, 17.5, 1.2);
       // Four flood lights on their masts and the sum of them in the middle
-      else if (service === ServiceKind.Skatepark) for (const [dx, dz] of [[-7, -7], [17, -7], [-7, 17], [17, 17], [5, 5]] as const) this.glow.splat(world.x + dx, world.z + dz, 24, 1.15);
-      else if (service === ServiceKind.SkateparkPart || isDeco(service)) continue;
+      else if (service === ServiceKind.Skatepark) {
+        const { x0, z0, x1, z1 } = skateSite(city, index).bounds;
+        const [cx, cz] = [world.x + 5, world.z + 5];
+        for (const dx of [x0 + 8, x1 - 8]) for (const dz of [z0 + 8, z1 - 8]) this.glow.splat(cx + dx, cz + dz, 24, 1.15);
+        for (let dx = x0 + 20; dx < x1 - 10; dx += 20) for (let dz = z0 + 20; dz < z1 - 10; dz += 20) this.glow.splat(cx + dx, cz + dz, 24, 1.15);
+      }
+      else if (service === ServiceKind.SkateparkPart || service === ServiceKind.SeaworldPart || isDeco(service)) continue;
       else if (service === ServiceKind.Airport || service === ServiceKind.Harbor) this.glow.splat(world.x, world.z, 29, 1.3);
       else if (service === ServiceKind.Wheel || service === ServiceKind.CityHall || service === ServiceKind.Tower) this.glow.splat(world.x, world.z, 24, 1.05);
       else if (service !== ServiceKind.None) this.glow.splat(world.x, world.z, 14.5, 0.64);
@@ -5586,7 +5644,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     // The shown city is updated in place: rebuild the light map only when lit cells change.
     let glowSig = count;
     for (let index = 0; index < count; index += 1) {
-      if ((city.utility[index] & POWER_BIT) === 0 && city.services[index] !== ServiceKind.Lamp) continue;
+      if ((city.utility[index] & POWER_BIT) === 0 && city.services[index] !== ServiceKind.Lamp && city.services[index] !== ServiceKind.Seaworld) continue;
       glowSig = (glowSig * 31 + index * 7 + city.services[index] * 131 + city.levels[index]) | 0;
     }
     if (glowSig !== this.glowSig) {
@@ -5721,7 +5779,7 @@ gl_Position = projectionMatrix * mvPosition;`,
         }
         continue;
       }
-      const building = city.levels[index] > 0 || (city.services[index] !== ServiceKind.None && city.services[index] !== ServiceKind.Lamp && city.services[index] !== ServiceKind.TierparkPart && city.services[index] !== ServiceKind.AirportPart && city.services[index] !== ServiceKind.Skatepark && city.services[index] !== ServiceKind.SkateparkPart && !isDeco(city.services[index]));
+      const building = city.levels[index] > 0 || (city.services[index] !== ServiceKind.None && city.services[index] !== ServiceKind.Lamp && city.services[index] !== ServiceKind.TierparkPart && city.services[index] !== ServiceKind.AirportPart && city.services[index] !== ServiceKind.Skatepark && city.services[index] !== ServiceKind.SkateparkPart && city.services[index] !== ServiceKind.SeaworldPart && !isDeco(city.services[index]));
       if (!building) continue;
       if ((city.utility[index] & POWER_BIT) === 0) continue;
       if (glows >= 700) continue;
@@ -6287,39 +6345,41 @@ gl_Position = projectionMatrix * mvPosition;`,
 
   private driveHeight(index: number): number {
     const city = this.shown;
-    if (!city) return this.heightOf(index) + 0.48;
-    // Kenney road/bridge tiles follow the shared corner surface: keep the old clearance above it.
+    if (!city) return this.heightOf(index) + ROAD_SURFACE;
+    // Kenney road/bridge tiles follow the shared corner surface
     if (this.roadTilesReady && isRoad(city, index)) {
       const { x, y } = cellCoords(city, index);
       const surface = roadSurfaceAt(roadCellCorners(city, x, y), 0, 0);
-      return surface + (isBridge(city, index) ? 0.28 - BRIDGE_DECK_TOP : 0.48 - ROAD_SURFACE);
+      return surface;
     }
     const base = this.heightOf(index);
-    if (!isBridge(city, index)) return base + 0.48;
-    return bridgeCrest(city, index) + 0.28;
+    if (!isBridge(city, index)) return base + ROAD_SURFACE;
+    return bridgeCrest(city, index) + BRIDGE_DECK_TOP;
   }
 
-  /**
-   * Pedestrian height: like driveHeight, but follows the deformed road surface sideways
-   * (pedestrians walk on the sidewalk, CELL_SIZE·0.4 off the centre line).
-   */
-  private pedHeight(ped: { from: number; to: number; t: number; x: number; z: number }, along: number): number {
+  private readonly roadCorners = new Map<number, [number, number, number, number]>();
+  private cornersOf = { city: null as CityState | null, revision: -1, terrain: -1 };
+
+  /** Asphalt under a spot, null beside the road. Asked for every car and walker: corners are kept until something is built. */
+  private roadTop(x: number, z: number, pavement: boolean): number | null {
     const city = this.shown;
-    if (!city || !this.roadTilesReady) return along;
-    const a = cellCoords(city, ped.from);
-    const b = cellCoords(city, ped.to);
-    const wa = cellToWorld(city, a.x, a.y);
-    const wb = cellToWorld(city, b.x, b.y);
-    // Cell under the pedestrian's position along the road (centre line), not the sidewalk offset.
-    const lx = wa.x + (wb.x - wa.x) * ped.t;
-    const lz = wa.z + (wb.z - wa.z) * ped.t;
-    const cell = Math.abs(lx - wa.x) + Math.abs(lz - wa.z) <= Math.abs(lx - wb.x) + Math.abs(lz - wb.z) ? a : b;
-    const index = cell.y * city.width + cell.x;
-    if (!isRoad(city, index)) return along;
-    const wc = cellToWorld(city, cell.x, cell.y);
-    const corners = roadCellCorners(city, cell.x, cell.y);
-    const lateral = roadSurfaceAt(corners, ped.x - wc.x, ped.z - wc.z) - roadSurfaceAt(corners, lx - wc.x, lz - wc.z);
-    return along + lateral;
+    if (!city || !this.roadTilesReady) return null;
+    const terrain = city.terrainDeltas?.rev ?? 0;
+    const seen = this.cornersOf;
+    if (seen.city !== city || seen.revision !== city.revision || seen.terrain !== terrain) {
+      this.roadCorners.clear();
+      this.cornersOf = { city, revision: city.revision, terrain };
+    }
+    const cx = Math.floor(x / CELL_SIZE + city.width / 2);
+    const cy = Math.floor(z / CELL_SIZE + city.height / 2);
+    if (cx < 0 || cy < 0 || cx >= city.width || cy >= city.height) return null;
+    const index = cy * city.width + cx;
+    if (!isRoad(city, index)) return null;
+    let corners = this.roadCorners.get(index);
+    if (!corners) this.roadCorners.set(index, (corners = roadCellCorners(city, cx, cy)));
+    const dx = x - (cx + 0.5 - city.width / 2) * CELL_SIZE;
+    const dz = z - (cy + 0.5 - city.height / 2) * CELL_SIZE;
+    return roadSurfaceAt(corners, dx, dz) + (pavement ? pavementAt(city, cx, cy, dx, dz) : 0);
   }
 
   private heightOf(index: number): number {
@@ -7508,12 +7568,28 @@ uniform float uRoadDeckSplit;`)
   }
 
   /** Setzt ein Auto in den Fuhrpark; false, solange dessen Modell noch nicht geladen ist. */
-  private putFleet(walker: Walker, x: number, y: number, z: number, rotY: number): boolean {
+  /** Nose up or down on a slope (`lean` = sine of the angle), after `put` has turned it. */
+  private leanInto(mesh: THREE.InstancedMesh, slot: number, lean: number): void {
+    if (Math.abs(lean) < 0.004) return;
+    const m = mesh.instanceMatrix.array;
+    const o = slot * 16;
+    const s = m[o + 8]!;
+    const c = m[o + 10]!;
+    const flat = Math.sqrt(1 - lean * lean);
+    m[o + 4] = -s * lean; m[o + 5] = flat; m[o + 6] = -c * lean;
+    m[o + 8] = s * flat; m[o + 9] = lean; m[o + 10] = c * flat;
+  }
+
+  private putFleet(walker: Walker, x: number, y: number, z: number, rotY: number, lean = 0): boolean {
     const entry = this.fleetMeshes.get(fleetKeyFor(walker));
     if (!entry || entry.count >= 80) return false;
-    for (const part of entry.parts) this.put(part.mesh, entry.count, x, y, z, 1, 1, 1, rotY, part.tinted ? walker.color : 0xffffff);
+    for (const part of entry.parts) {
+      this.put(part.mesh, entry.count, x, y, z, 1, 1, 1, rotY, part.tinted ? walker.color : 0xffffff);
+      this.leanInto(part.mesh, entry.count, lean);
+    }
     if (entry.wheels) {
       this.put(entry.wheels, entry.count, x, y, z, 1, 1, 1, rotY, 0xffffff);
+      this.leanInto(entry.wheels, entry.count, lean);
       const spin = entry.wheels.geometry.getAttribute("aSpin") as THREE.InstancedBufferAttribute | undefined;
       spin?.setX(entry.count, walker.wheelSpin ?? 0);
     }
@@ -7621,8 +7697,8 @@ uniform float uRoadDeckSplit;`)
   readonly runEdit = new RunEditLayer();
 
   /** The park as it would look after saving; null shows the saved one again. */
-  showSkateDraft(city: CityState, cell: number, pieces: SkatePiece[] | null): void {
-    if (this.skateparks.hold(city, cell, pieces)) this.renderer.shadowMap.needsUpdate = true;
+  showSkateDraft(city: CityState, cell: number, pieces: readonly SkatePiece[] | null, ext?: SkateExt): void {
+    if (this.skateparks.hold(city, cell, pieces, ext)) this.renderer.shadowMap.needsUpdate = true;
   }
 
   /** While a slider of the snow park panel moves: show the piece that way. Null shows it as built. */
@@ -8420,7 +8496,7 @@ function isHubService(kind: number): boolean {
 
 /** Any standing service building that takes power/water (civic, landmark, hub), not plants, lamps or zoo parts. */
 function isCivicSupply(kind: number): boolean {
-  return kind !== ServiceKind.None && kind !== ServiceKind.Lamp && kind !== ServiceKind.Power && kind !== ServiceKind.Water && kind !== ServiceKind.TierparkPart && kind !== ServiceKind.AirportPart && kind !== ServiceKind.Skatepark && kind !== ServiceKind.SkateparkPart && !isDeco(kind);
+  return kind !== ServiceKind.None && kind !== ServiceKind.Lamp && kind !== ServiceKind.Power && kind !== ServiceKind.Water && kind !== ServiceKind.TierparkPart && kind !== ServiceKind.AirportPart && kind !== ServiceKind.Skatepark && kind !== ServiceKind.SkateparkPart && kind !== ServiceKind.Seaworld && kind !== ServiceKind.SeaworldPart && !isDeco(kind);
 }
 
 /** Sprung zur Seite, Meter pro Sekunde. */

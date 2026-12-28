@@ -130,7 +130,7 @@ interface ExteriorRig {
 }
 
 /** Build a crisp 3D Cityline airplane (nose faces -Z). */
-function buildPlaneExterior(kind: PlaneKind): ExteriorRig {
+export function buildPlaneExterior(kind: PlaneKind): ExteriorRig {
   const spec = PLANE_SPECS[kind];
   const root = new THREE.Group();
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.56, metalness: 0.14 });
@@ -948,6 +948,14 @@ export class PlaneFlight {
 
   get active(): boolean {
     return this.phase !== "idle";
+  }
+
+  /** For the friends in the city: where the plane is, or the player on the parachute. */
+  get figure(): { x: number; y: number; z: number; yaw: number; pitch: number; roll: number; speed: number; trick: string } | null {
+    if (!this.active || this.realm !== "city") return null;
+    const { x, y, z, speed } = this;
+    if (this.phase === "parachute" || this.phase === "freefall") return { x, y, z, yaw: this.chuteYaw, pitch: 0, roll: 0, speed: 0, trick: this.phase === "parachute" ? "chute" : "fall" };
+    return { x, y, z, yaw: this.yaw, pitch: this.pitch, roll: this.roll, speed, trick: this.kind };
   }
 
   get currentRealm(): PlaneRealm {

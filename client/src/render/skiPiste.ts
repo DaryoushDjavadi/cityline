@@ -5,7 +5,7 @@
 import * as THREE from "three";
 import { snowBalance } from "./look.ts";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { localSnowDepthMeters, sampleLiveTerrainHeight, pisteDownYaw, pistePoint, snowVisualLiftAt, type CityState, type SkiRunRoute, type SnowCannonSpray } from "../../../shared/src/index.ts";
+import { localSnowDepthMeters, sampleLiveTerrainHeight, pisteDownYaw, pistePoint, RUN_BOARDS, runBoards, snowVisualLiftAt, type CityState, type SkiRunRoute, type SnowCannonSpray } from "../../../shared/src/index.ts";
 import { box, compose, signText, type Part } from "./models.ts";
 import { STYLE } from "./modelStyle.ts";
 import { cellTaken } from "./skiLiftModels.ts";
@@ -110,6 +110,7 @@ export class PisteLayer {
     this.clear();
     this.snow.color.copy(snowBalance(city.gen?.biome ?? "temperate"));
     const runs = routes.filter((route) => route.path.length > 40).map((route) => this.lay(city, route, sprays));
+    this.boards(city, runs, routes, sprays);
     this.riders = [];
     for (const run of runs) {
       const free = run.to - run.from;
@@ -196,6 +197,65 @@ export class PisteLayer {
     mesh.renderOrder = 1;
     this.ground.add(mesh);
     return run;
+  }
+
+  /** Padded boards along both edges, all runs in one mesh. Their feet follow the snow. */
+  private boards(city: CityState, runs: readonly Run[], routes: readonly SkiRunRoute[], sprays: readonly SnowCannonSpray[]): void {
+    const { side, step, height } = RUN_BOARDS;
+    const pos: number[] = [];
+    const color: number[] = [];
+    const tint = new THREE.Color();
+    const thick = 0.17;
+    const ground = (x: number, z: number): number => sampleLiveTerrainHeight(city, x, z) + snowVisualLiftAt(city, x, z, sprays);
+    for (const { route } of runs) {
+      const there = runBoards(city, route, routes);
+      const own = [STYLE.brick, STYLE.teal, STYLE.yellow][route.liftCell % 3]!;
+      for (let i = 0; i < there.length / 2; i += 1) {
+        for (const k of [0, 1]) {
+          if (!there[i * 2 + k]) continue;
+          const way = k ? 1 : -1;
+          const ends = [i * step, (i + 1) * step - 0.06].map((along) => {
+            const at = pistePoint(route, along, way * side);
+            const mid = pistePoint(route, along, 0);
+            const d = Math.hypot(at.x - mid.x, at.z - mid.z) || 1;
+            return { ...at, y: ground(at.x, at.z), nx: ((mid.x - at.x) / d) * thick, nz: ((mid.z - at.z) / d) * thick };
+          });
+          const [a, b] = ends as [(typeof ends)[0], (typeof ends)[0]];
+          type P = readonly [number, number, number];
+          const quad = (p: P, q: P, r: P, s: P, hex: number, face: P): void => {
+            // Wind the corners so that the side facing the piste, the top or the back looks outwards
+            const nx = (q[1] - p[1]) * (r[2] - p[2]) - (q[2] - p[2]) * (r[1] - p[1]);
+            const ny = (q[2] - p[2]) * (r[0] - p[0]) - (q[0] - p[0]) * (r[2] - p[2]);
+            const nz = (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+            const out = nx * face[0] + ny * face[1] + nz * face[2] > 0 ? [p, q, r, p, r, s] : [p, r, q, p, s, r];
+            tint.setHex(hex);
+            for (const v of out) {
+              pos.push(...v);
+              color.push(tint.r, tint.g, tint.b);
+            }
+          };
+          const bar = (y0: number, y1: number, hex: number, fat = 1): void => {
+            const at = (e: typeof a, y: number, s: number): P => [e.x + e.nx * s * fat, e.y + y, e.z + e.nz * s * fat];
+            quad(at(a, y0, 1), at(b, y0, 1), at(b, y1, 1), at(a, y1, 1), hex, [a.nx, 0, a.nz]);
+            quad(at(a, y0, -1), at(b, y0, -1), at(b, y1, -1), at(a, y1, -1), hex, [-a.nx, 0, -a.nz]);
+            quad(at(a, y1, 1), at(b, y1, 1), at(b, y1, -1), at(a, y1, -1), hex, [0, 1, 0]);
+            for (const [e, f] of [[a, b], [b, a]] as const) quad(at(e, y0, 1), at(e, y0, -1), at(e, y1, -1), at(e, y1, 1), hex, [e.x - f.x, 0, e.z - f.z]);
+          };
+          // Two boards cream, one in the colour of the run, padded rim on top and a kick strip below
+          bar(-0.5, 0.24, STYLE.plum, 1.15);
+          bar(0.24, height - 0.16, i % 3 === 0 ? own : STYLE.cream);
+          bar(height - 0.16, height, i % 3 === 0 ? STYLE.cream : own, 1.5);
+        }
+      }
+    }
+    if (pos.length === 0) return;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute("color", new THREE.Float32BufferAttribute(color, 3));
+    geo.computeVertexNormals();
+    const mesh = new THREE.Mesh(geo, this.solid);
+    mesh.castShadow = mesh.receiveShadow = true;
+    this.ground.add(mesh);
   }
 
   private gates(city: CityState, run: Run): void {

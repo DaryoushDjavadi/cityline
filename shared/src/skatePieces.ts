@@ -18,11 +18,31 @@ export interface SkatePiece {
 
 export interface SkateparkState {
   pieces: SkatePiece[];
+  /** Cells added on each side after building. */
+  ext?: SkateExt;
 }
 
-/** Half of the park's side: four cells of 10 m. */
+/** Cells added to the west (-x), north (-z), east and south. */
+export type SkateExt = readonly [w: number, n: number, e: number, s: number];
+export const NO_EXT: SkateExt = [0, 0, 0, 0];
+/** Cells a park can grow in each direction, both sides together. */
+export const SKATE_GROW = 4;
+export const SKATE_CELL_COST = 560;
+
+/** Half of the side of a new park: four cells of 10 m. */
 export const SKATE_HALF = 20;
-export const SKATE_MAX_PIECES = 60;
+/** Edges of the slab in metres from the middle of the first sixteen cells: what already stands never moves. */
+export interface SkateBounds { x0: number; z0: number; x1: number; z1: number }
+export const skateBounds = ([w, n, e, s]: SkateExt = NO_EXT): SkateBounds => ({ x0: -SKATE_HALF - w * 10, z0: -SKATE_HALF - n * 10, x1: SKATE_HALF + e * 10, z1: SKATE_HALF + s * 10 });
+const BASE = skateBounds();
+export const skateArea = ([w, n, e, s]: SkateExt): number => (4 + w + e) * (4 + n + s);
+export const skateMaxPieces = (ext: SkateExt = NO_EXT): number => Math.round((60 * skateArea(ext)) / 16);
+
+export function cleanSkateExt(raw: unknown): SkateExt {
+  if (!Array.isArray(raw) || raw.length !== 4 || !raw.every((v) => Number.isInteger(v) && v >= 0 && v <= SKATE_GROW)) return NO_EXT;
+  const [w, n, e, s] = raw as [number, number, number, number];
+  return w + e > SKATE_GROW || n + s > SKATE_GROW ? NO_EXT : [w, n, e, s];
+}
 
 export const SKATE_PAINTS = [
   { name: "Rot", hex: 0xd9482c },
@@ -212,26 +232,149 @@ export function pieceReach(piece: Pick<SkatePiece, "k" | "r">): { x: number; z: 
   return { x: (w * c + d * s) / 2, z: (w * s + d * c) / 2 };
 }
 
-/** Moves a piece so that it lies completely on the slab, on the half metre grid. */
-export function fitPiece(piece: SkatePiece): SkatePiece {
+/** Moves a piece so that it lies completely on the slab. Pieces joined end to end are off the half metre grid (`step` 0.01). */
+export function fitPiece(piece: SkatePiece, bounds: SkateBounds = BASE, step = 0.01): SkatePiece {
   const reach = pieceReach(piece);
-  const fit = (value: number, half: number): number => {
-    const room = Math.max(0, Math.floor((SKATE_HALF - half) * 2) / 2);
-    return Math.max(-room, Math.min(room, Math.round(value * 2) / 2));
+  const fit = (value: number, half: number, from: number, to: number): number => {
+    const lo = Math.ceil((from + half) / 0.5 - 1e-6) * 0.5;
+    const hi = Math.floor((to - half) / 0.5 + 1e-6) * 0.5;
+    if (lo > hi) return (from + to) / 2;
+    const at = Math.max(lo, Math.min(hi, Math.round(value / step) * step));
+    return Math.round(at * 100) / 100 || 0;
   };
-  return { ...piece, x: fit(piece.x, reach.x), z: fit(piece.z, reach.z) };
+  return { ...piece, x: fit(piece.x, reach.x, bounds.x0, bounds.x1), z: fit(piece.z, reach.z, bounds.z0, bounds.z1) };
 }
 
-export function cleanSkatePieces(raw: unknown): SkatePiece[] {
+interface Joint { x: number; y: number; z: number; /** Way out of the piece. */ ox: number; oz: number }
+
+/** Where another piece can follow on: the ends of everything that is slid along, the sides of ramps. */
+function joints(piece: SkatePiece): Joint[] {
+  const s = SKATE_SHAPES[piece.k];
+  const { sin, cos } = pieceTurn(piece);
+  const at = (u: number, y: number, v: number, ou: number, ov: number): Joint => ({ x: piece.x + u * cos + v * sin, y, z: piece.z - u * sin + v * cos, ox: ou * cos + ov * sin, oz: -ou * sin + ov * cos });
+  const first = s.edges[0];
+  if (!first) return [];
+  if (LONG.has(piece.k)) {
+    const last = s.edges[s.edges.length - 1]!;
+    return s.bars ? [at(0, first[1], -s.d / 2, 0, -1), at(0, last[4], s.d / 2, 0, 1)] : [at(0, first[1], -s.d / 2, 0, -1), at(0, first[1], s.d / 2, 0, 1)];
+  }
+  if (piece.k === "quarter" || piece.k === "vert" || piece.k === "spine") return [at(-s.w / 2, first[1], 0, -1, 0), at(s.w / 2, first[1], 0, 1, 0)];
+  return [];
+}
+const LONG = new Set<SkateKind>(["rail", "slant", "rainbow", "ledge", "bench"]);
+
+/** Pulls a piece onto the end of one nearby, so that a grind runs on. Null when nothing fits within `reach` metres. */
+export function snapPiece(piece: SkatePiece, others: readonly SkatePiece[], bounds: SkateBounds = BASE, reach = 1.3): SkatePiece | null {
+  let best: SkatePiece | null = null;
+  let near = reach;
+  const own = joints(piece);
+  if (own.length === 0) return null;
+  const ends = others.flatMap((o) => (LONG.has(o.k) === LONG.has(piece.k) ? joints(o).map((j) => ({ j, o })) : []));
+  for (const { j, o } of ends) {
+    // An end that already carries on has no room for a second piece
+    if (ends.some((e) => e.o !== o && Math.hypot(e.j.x - j.x, e.j.z - j.z) < 0.2)) continue;
+    for (const mine of own) {
+      const d = Math.hypot(mine.x - j.x, mine.z - j.z);
+      // Bends up to 45 degrees keep a grind alive, ramps only stand in one line
+      if (d >= near || Math.abs(mine.y - j.y) > (LONG.has(piece.k) ? 0.2 : 0.01) || mine.ox * j.ox + mine.oz * j.oz > (LONG.has(piece.k) ? -0.7 : -0.99)) continue;
+      if (!LONG.has(piece.k) && (o.k !== piece.k || o.r !== piece.r)) continue;
+      const moved = { ...piece, x: piece.x + j.x - mine.x, z: piece.z + j.z - mine.z };
+      const fitted = fitPiece(moved, bounds);
+      if (Math.hypot(fitted.x - moved.x, fitted.z - moved.z) > 0.02) continue;
+      near = d;
+      best = fitted;
+    }
+  }
+  return best;
+}
+
+/** The same piece set on at its far end, for rows of rails. Null when there is no room. */
+export function followPiece(piece: SkatePiece, others: readonly SkatePiece[], bounds: SkateBounds = BASE): SkatePiece | null {
+  const [a, b] = joints(piece);
+  if (!a || !b) return null;
+  for (const sign of [1, -1]) {
+    const next = { ...piece, x: piece.x + (b.x - a.x) * sign, z: piece.z + (b.z - a.z) * sign };
+    const fitted = fitPiece(next, bounds);
+    if (Math.hypot(fitted.x - next.x, fitted.z - next.z) > 0.02 || Math.abs(a.y - b.y) > 0.2) continue;
+    if (others.some((o) => Math.hypot(o.x - fitted.x, o.z - fitted.z) < 1)) continue;
+    return fitted;
+  }
+  return null;
+}
+
+const nameOf = (p: SkatePiece): string => `${p.k},${p.x},${p.z},${p.r},${p.c}`;
+
+/** What somebody changed: pieces gone and pieces new, a moved one is both. */
+export function skateDiff(before: readonly SkatePiece[], after: readonly SkatePiece[]): { gone: SkatePiece[]; fresh: SkatePiece[] } {
+  const fresh = [...after];
+  const gone: SkatePiece[] = [];
+  for (const piece of before) {
+    const at = fresh.findIndex((p) => nameOf(p) === nameOf(piece));
+    if (at >= 0) fresh.splice(at, 1);
+    else gone.push(piece);
+  }
+  return { gone, fresh };
+}
+
+/** An unsaved change, as the other players get it while somebody builds. */
+export interface SkateDraft {
+  gone: SkatePiece[];
+  fresh: SkatePiece[];
+  /** New shape of the slab, null = as saved. */
+  ext: SkateExt | null;
+}
+
+export function cleanSkateDraft(raw: unknown): SkateDraft | null {
+  if (!raw || typeof raw !== "object") return null;
+  const { gone, fresh, ext } = raw as Record<string, unknown>;
+  const wide: SkateExt = [SKATE_GROW, SKATE_GROW, SKATE_GROW, SKATE_GROW];
+  return { gone: cleanSkatePieces(gone, wide), fresh: cleanSkatePieces(fresh, wide), ext: Array.isArray(ext) ? cleanSkateExt(ext) : null };
+}
+
+/** Lays one player's change over a park that somebody else changed meanwhile. Whoever moved a piece first keeps it there. */
+export function mergeSkate(now: readonly SkatePiece[], change: { gone: readonly SkatePiece[]; fresh: readonly SkatePiece[] }): SkatePiece[] {
+  const out = [...now];
+  const fresh = [...change.fresh];
+  for (const piece of change.gone) {
+    const at = out.findIndex((p) => nameOf(p) === nameOf(piece));
+    if (at >= 0) {
+      out.splice(at, 1);
+      continue;
+    }
+    // Moved or removed by the other player already: the own copy of it would stand there twice
+    let twin = -1;
+    let near = Infinity;
+    fresh.forEach((p, i) => {
+      const d = Math.hypot(p.x - piece.x, p.z - piece.z);
+      if (p.k === piece.k && d < near) {
+        near = d;
+        twin = i;
+      }
+    });
+    if (twin >= 0) fresh.splice(twin, 1);
+  }
+  for (const piece of fresh) if (!out.some((p) => nameOf(p) === nameOf(piece))) out.push(piece);
+  return out;
+}
+
+/** Each side of the slab: whoever changed it decides. */
+export function mergeSkateExt(now: SkateExt, base: SkateExt, mine: SkateExt): SkateExt {
+  const next = [0, 1, 2, 3].map((k) => (mine[k] !== base[k] ? mine[k]! : now[k]!)) as [number, number, number, number];
+  for (const [a, b] of [[0, 2], [1, 3]] as const) if (next[a] + next[b] > SKATE_GROW) next[mine[a] !== base[a] ? a : b] = SKATE_GROW - next[mine[a] !== base[a] ? b : a];
+  return next;
+}
+
+export function cleanSkatePieces(raw: unknown, ext: SkateExt = NO_EXT): SkatePiece[] {
   if (!Array.isArray(raw)) return [];
   const out: SkatePiece[] = [];
-  for (const entry of raw.slice(0, SKATE_MAX_PIECES)) {
+  const bounds = skateBounds(ext);
+  for (const entry of raw.slice(0, skateMaxPieces(ext))) {
     const p = entry as Partial<SkatePiece> | null;
     if (!p || typeof p !== "object" || typeof p.k !== "string" || !Object.hasOwn(SKATE_SHAPES, p.k)) continue;
     if (!Number.isFinite(p.x) || !Number.isFinite(p.z)) continue;
     const r = Number.isInteger(p.r) ? (p.r! % 8 + 8) % 8 : 0;
     const c = Number.isInteger(p.c) && p.c! >= 0 && p.c! < SKATE_PAINTS.length ? p.c! : 0;
-    out.push(fitPiece({ k: p.k as SkateKind, x: p.x!, z: p.z!, r, c }));
+    out.push(fitPiece({ k: p.k as SkateKind, x: p.x!, z: p.z!, r, c }, bounds));
   }
   return out;
 }
@@ -241,15 +384,19 @@ export function cloneSkateparks(raw: unknown): Record<number, SkateparkState> | 
   const out: Record<number, SkateparkState> = {};
   for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
     const cell = Number(key);
-    if (Number.isInteger(cell) && cell >= 0 && cell < 65536) out[cell] = { pieces: cleanSkatePieces((value as SkateparkState | null)?.pieces) };
+    if (!Number.isInteger(cell) || cell < 0 || cell >= 65536) continue;
+    const park = value as SkateparkState | null;
+    const ext = cleanSkateExt(park?.ext);
+    out[cell] = { pieces: cleanSkatePieces(park?.pieces, ext), ...(skateArea(ext) > 16 ? { ext } : {}) };
   }
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
 export const skateValue = (pieces: readonly SkatePiece[]): number => pieces.reduce((sum, p) => sum + SKATE_SHAPES[p.k].cost, 0);
 /** What a change of the park costs: new pieces in full, removed ones give half back. Moving and painting is free. */
-export function skateChangeCost(before: readonly SkatePiece[], after: readonly SkatePiece[]): number {
-  let cost = 0;
+export function skateChangeCost(before: readonly SkatePiece[], after: readonly SkatePiece[], from: SkateExt = NO_EXT, to: SkateExt = from): number {
+  const cells = skateArea(to) - skateArea(from);
+  let cost = cells * SKATE_CELL_COST * (cells > 0 ? 1 : 0.5);
   for (const kind of SKATE_KINDS) {
     const more = after.filter((p) => p.k === kind).length - before.filter((p) => p.k === kind).length;
     cost += more * SKATE_SHAPES[kind].cost * (more > 0 ? 1 : 0.5);

@@ -34,7 +34,7 @@ import { PisteLayer } from "./skiPiste.ts";
 import { PisteLights } from "./pisteLights.ts";
 import { SnowPlumes } from "./snowPlume.ts";
 import { CANNON_MOUTH, PISTE_HALF } from "./skiShapes.ts";
-import { CABIN_PAINTS, RIDER_SPOTS, RopeLine, bakeFigure, carrierParts, cellTaken, friendSeats, playerSeat, stationParts } from "./skiLiftModels.ts";
+import { CABIN_PAINTS, CHAIR_PAINT, RIDER_SPOTS, RopeLine, bakeFigure, chairFrameParts, chairPaintParts, liftPaint, nameBoards, cellTaken, friendSeats, playerSeat, stationParts } from "./skiLiftModels.ts";
 import { buildAvatarRig } from "./avatarBuilder.ts";
 import { LIFT_BOARD_Y, LIFT_BOARD_Z, LIFT_SEAT, RiderAnimator, poseSitting, type RiderRigOptions } from "./riderRig.ts";
 import type { AvatarConfig } from "../ui/avatarConfig.ts";
@@ -114,6 +114,8 @@ interface LiftVisual {
   cell: number;
   model: LiftModel;
   line: RopeLine;
+  /** Colour the player chose, null = as built. */
+  paint: number | null;
   /** First slot of this lift in the shared chair mesh of its model. */
   first: number;
   chairs: number;
@@ -325,7 +327,7 @@ export class SkiResortLayer {
       if (s === ServiceKind.SkiLift) {
         liftCells.push(i);
         const span = city.progress?.skiLifts?.[i];
-        lifts += "L" + i + ":" + (cityBuildingRot(city, i) ?? -1) + ":" + (span?.summitCell ?? -1) + ":" + (span?.model ?? 0) + ":" + (span?.run?.join(",") ?? "");
+        lifts += "L" + i + ":" + (cityBuildingRot(city, i) ?? -1) + ":" + (span?.summitCell ?? -1) + ":" + (span?.model ?? 0) + ":" + (span?.run?.join(",") ?? "") + ":" + (span?.color ?? 0) + ":" + (span?.name ?? "");
       } else if (s === ServiceKind.SnowCannon) {
         const active = isSnowCannonActive(city, i);
         cannonCells.push(i);
@@ -467,11 +469,13 @@ export class SkiResortLayer {
       const route = computeSkiRunRoute(city, cell);
       const model = liftModelOf(city, cell);
       const line = new RopeLine(city, route);
-      const body = new THREE.Mesh(line.geometry(model.id), this.liftMat);
+      const body = new THREE.Mesh(line.geometry(model.id, liftPaint(city, cell)), this.liftMat);
       body.castShadow = body.receiveShadow = true;
       this.liftsGroup.add(body);
+      const name = city.progress?.skiLifts?.[cell]?.name;
+      if (name) this.liftsGroup.add(nameBoards(name, model.id, liftPaint(city, cell), [{ ...route.valley, yaw: route.upYaw }, { ...route.summit, yaw: route.upYaw + Math.PI }]));
       const chairs = Math.max(6, Math.round(line.loop / CHAIR_GAP[model.id]!));
-      this.lifts.push({ cell, model, line, first: used[model.id]!, chairs, run: (cell * 7) % 30 });
+      this.lifts.push({ cell, model, line, paint: liftPaint(city, cell), first: used[model.id]!, chairs, run: (cell * 7) % 30 });
       used[model.id]! += chairs;
       riders += MAX_RIDERS;
       const mark = (wx: number, wz: number): void => {
@@ -495,12 +499,26 @@ export class SkiResortLayer {
       });
     }
     this.corridor = [...corridor];
+    // Where runs meet, the marker poles of one must not stand in the middle of the other
+    const routes = this.lifts.map((lift) => lift.line.route);
+    this.liftPoles = this.liftPoles.filter((pole) => routes.every((route) => pisteNear(route, pole.x, pole.z).dist > PISTE_HALF + 0.8));
     used.forEach((count, id) => {
       if (count === 0) return;
-      const mesh = new THREE.InstancedMesh(compose(carrierParts(id)), this.liftMat, count);
+      const mesh = new THREE.InstancedMesh(compose(chairFrameParts(id)), this.liftMat, count);
       mesh.frustumCulled = false;
       const paint = new THREE.Color();
-      for (let i = 0; i < count; i += 1) mesh.setColorAt(i, paint.setHex(id === 2 ? CABIN_PAINTS[i % CABIN_PAINTS.length]! : 0xffffff));
+      // Bench backs and hoods hang on the same places as their chairs, only their colour differs from lift to lift
+      const tinted = id === 2 ? mesh : new THREE.InstancedMesh(compose(chairPaintParts(id)), this.liftMat, count);
+      for (const lift of this.lifts) {
+        if (lift.model.id !== id) continue;
+        const own = liftPaint(city, lift.cell);
+        for (let i = lift.first; i < lift.first + lift.chairs; i += 1) tinted.setColorAt(i, paint.setHex(own ?? (id === 2 ? CABIN_PAINTS[i % CABIN_PAINTS.length]! : CHAIR_PAINT[id as 0 | 1])));
+      }
+      if (tinted !== mesh) {
+        tinted.instanceMatrix = mesh.instanceMatrix;
+        tinted.frustumCulled = false;
+        this.chairGroup.add(tinted);
+      }
       this.chairMeshes.set(id, mesh);
       this.chairGroup.add(mesh);
     });
@@ -559,7 +577,7 @@ export class SkiResortLayer {
   }
 
   /** Rope and model of the lift with this valley station. */
-  liftAt(cell: number): { line: RopeLine; model: LiftModel } | null {
+  liftAt(cell: number): { line: RopeLine; model: LiftModel; paint: number | null } | null {
     return this.lifts.find((lift) => lift.cell === cell) ?? null;
   }
 

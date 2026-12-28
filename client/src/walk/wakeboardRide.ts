@@ -4,7 +4,7 @@
  * Mobile-first Parkschild HUD (2D Virtual Thumbstick + Trick Buttons) & WebAudio.
  */
 import { sportGoals } from "./sportGoals.ts";
-import { wearBoard } from "./boardStyles.ts";
+import { BOARD_STYLES, wearBoard } from "./boardStyles.ts";
 import { FlickStick } from "./flickStick.ts";
 import { PadStick } from "./padStick.ts";
 import { TrickChain, chainFactor } from "./trickChain.ts";
@@ -59,6 +59,8 @@ export interface WakeboardRideHost {
   onPose?: (pose: WakePosePayload) => void;
   /** Coop: ask the room to swap. Returns false when playing alone. */
   onSwap?: () => boolean;
+  /** Height of the breaking surf waves at a place. */
+  swell?: (x: number, z: number) => number;
   /** Ride is over for any reason: free the seat. */
   onEnd?: () => void;
 }
@@ -225,6 +227,14 @@ export class WakeboardRide {
   /** The stick was in the middle since take-off: carving over the wave must not start a spin. */
   private stickFree = false;
   private lipGap = 0;
+  /** Surf waves: height under the board, how fast it went up last, and the same for the boat. */
+  private swellY = 0;
+  private swellVy = 0;
+  private climb = 0;
+  private waveJump = false;
+  private boatSwell = 0;
+  private boatVy = 0;
+  private boatTilt = 0;
   /** Seconds until the board reaches the lip of the wake, if it keeps going. */
   private lipIn = 99;
   private riderRig: WakeboardRiderRig | null = null;
@@ -389,6 +399,9 @@ export class WakeboardRide {
     host.scene.add(this.boatRig.root);
 
     this.wakeTrail = new WakeTrail();
+    this.wakeTrail.swell = host.swell ?? null;
+    this.swellY = this.swellVy = this.climb = this.boatSwell = this.boatVy = this.boatTilt = 0;
+    this.waveJump = false;
     this.wakeTrail.reset(boat);
     host.scene.add(this.wakeTrail.mesh);
     this.boardTrail = new BoardTrail();
@@ -548,7 +561,15 @@ export class WakeboardRide {
     if (!this.active) return;
     if (pose.course) this.receiveCourse(pose.course);
     if (pose.boat && this.boatController instanceof RemoteBoatController) this.boatController.receive(pose.boat);
-    if (pose.rider && !this.riderIsLocal() && !this.riderIsComputer()) this.remoteRider = { ...pose.rider };
+    if (pose.rider && !this.riderIsLocal() && !this.riderIsComputer()) {
+      this.remoteRider = { ...pose.rider };
+      const board = Math.min(BOARD_STYLES.length - 1, pose.rider.board ?? 0);
+      const root = this.riderRig?.root;
+      if (root && (root.userData.board ?? 0) !== board) {
+        root.userData.board = board;
+        wearBoard(root, board);
+      }
+    }
   }
 
   private sendPose(dt: number): void {
@@ -581,6 +602,7 @@ export class WakeboardRide {
         crashed: this.wipedOut,
         switchStance: this.stanceYaw > 0.1,
         points: this.stylePoints,
+        board: this.riderIsLocal() ? sportGoals.worn : 0,
       };
     }
     host.onPose(out);
@@ -592,7 +614,7 @@ export class WakeboardRide {
     if (!r) {
       this.ropeAngle *= Math.exp(-dt * 2);
       this.syncRiderWorldFromRope(boat, dt);
-      this.riderY = WAKE_WATER_Y + this.wakeTrail!.sampleAt(this.riderX, this.riderZ, boat).height;
+      this.riderY = WAKE_WATER_Y + this.swellAt(this.riderX, this.riderZ) + this.wakeTrail!.sampleAt(this.riderX, this.riderZ, boat).height;
       return 0;
     }
     const k = 1 - Math.exp(-dt * 13);
@@ -752,6 +774,7 @@ export class WakeboardRide {
       this.launch();
       return;
     }
+    if (this.swellPop()) return;
     const wake = this.wakeTrail!.sampleAt(this.riderX, this.riderZ, this.boatController!.state);
     if (wake.crestFactor >= 0.42 && wake.crestHeight >= 0.25) this.takeOff(wake.crestHeight, true);
     else if (this.lipIn < 0.4 && wake.crestHeight >= 0.25) this.loadTimer = 0.5;
@@ -826,6 +849,7 @@ export class WakeboardRide {
       this.leaveDeck(this.onDeck.kind === "kicker" ? 5 + this.deckAlong * 4.5 : 7.4, true);
       return true;
     }
+    if (this.swellPop()) return true;
     const wake = this.wakeTrail!.sampleAt(this.riderX, this.riderZ, boat);
     if (wake.crestFactor < 0.42 || wake.crestHeight < 0.25) {
       // Flat water gives no lift: load the knees and wait for the wave
@@ -833,6 +857,14 @@ export class WakeboardRide {
       return false;
     }
     this.takeOff(wake.crestHeight, true);
+    return true;
+  }
+
+  /** Jump pressed on a surf wave: high up it goes at once, further down the knees load for the crest. */
+  private swellPop(): boolean {
+    if (this.swellY < 0.6 || this.climb < 1.2) return false;
+    if (this.swellVy > this.climb * 0.6 && this.swellY < 1.4) this.loadTimer = 0.6;
+    else this.waveTakeOff(true);
     return true;
   }
 
@@ -865,7 +897,7 @@ export class WakeboardRide {
     this.airPoints = 0;
     this.jumpCooldown = 0.35;
     this.loadTimer = 0;
-    if (this.riderY < WAKE_WATER_Y + 0.7) this.spawnSprayBurst(this.riderX, this.riderY + 0.1, this.riderZ, 12 + Math.round(run * 1.4), 3.4 + run * 0.12);
+    if (this.riderY < WAKE_WATER_Y + this.swellY + 0.7) this.spawnSprayBurst(this.riderX, this.riderY + 0.1, this.riderZ, 12 + Math.round(run * 1.4), 3.4 + run * 0.12);
     if (this.crew.role !== "watch") playSfx("splash");
     if (this.riderVy > 9.5) this.showCallout("RIESEN-SPRUNG!");
     else if (perfect) this.showCallout("PERFEKTER ABSPRUNG!");
@@ -957,9 +989,10 @@ export class WakeboardRide {
     else this.boatController.setSpeedFactor?.(1.0 + throttleInput * 0.24);
 
     const boat = this.boatController.step(clampedDt, this.elapsed);
+    this.floatBoat(boat, clampedDt);
     this.boatRig.root.position.set(boat.x, boat.y, boat.z);
     this.boatRig.root.rotation.set(0, boat.yaw, 0);
-    this.boatRig.hull.rotation.set(-boat.pitch, 0, boat.roll);
+    this.boatRig.hull.rotation.set(-boat.pitch - this.boatTilt, 0, boat.roll);
     this.boatRig.propeller.rotation.z += clampedDt * 22;
     this.wakeTrail.update(boat, clampedDt, this.elapsed);
     this.course?.update(clampedDt, boat.x, boat.z);
@@ -970,7 +1003,7 @@ export class WakeboardRide {
       const side = (Math.random() - 0.5) * 1.4;
       this.spawnParticle(
         boat.x - sinY * 2.7 + cosY * side,
-        WAKE_WATER_Y + 0.14,
+        WAKE_WATER_Y + 0.14 + this.boatSwell,
         boat.z - cosY * 2.7 - sinY * side,
         -sinY * 3.5 + cosY * side * 1.8,
         1.2 + Math.random() * 1.5,
@@ -992,6 +1025,46 @@ export class WakeboardRide {
     else steer = this.followRemoteRider(boat, clampedDt);
     this.poseRider(boat, clampedDt, steer);
     this.sendPose(clampedDt);
+  }
+
+  private swellAt(x: number, z: number): number {
+    return this.host?.swell?.(x, z) ?? 0;
+  }
+
+  /** The hull rides up the waves, tips over the crest and flies a little when the wave drops away under it. */
+  private floatBoat(boat: WakeBoatState, dt: number): void {
+    const fx = Math.sin(boat.yaw) * 2.1;
+    const fz = Math.cos(boat.yaw) * 2.1;
+    const bow = this.swellAt(boat.x + fx, boat.z + fz);
+    const stern = this.swellAt(boat.x - fx, boat.z - fz);
+    const water = Math.max((bow + stern) / 2, this.swellAt(boat.x, boat.z) * 0.85);
+    const free = this.boatSwell + this.boatVy * dt;
+    if (free > water + 0.05) {
+      this.boatSwell = free;
+      this.boatVy -= 15.8 * dt;
+    } else {
+      if (this.boatVy < -5) {
+        this.boatRig?.crew.react("cheer", 1.2);
+        for (let i = 0; i < 14; i += 1) this.spawnParticle(boat.x + (Math.random() - 0.5) * 2.4, WAKE_WATER_Y + water + 0.2, boat.z + (Math.random() - 0.5) * 2.4, (Math.random() - 0.5) * 7, 2.5 + Math.random() * 2.5, (Math.random() - 0.5) * 7, 0.6, 1);
+      }
+      const y = this.boatSwell + (water - this.boatSwell) * Math.min(1, dt * 16);
+      // Only part of the push up is left when the crest lets go
+      this.boatVy = Math.max(-9, Math.min(6, ((y - this.boatSwell) / dt) * 0.6));
+      this.boatSwell = y;
+    }
+    const tilt = Math.max(-0.5, Math.min(0.55, Math.atan2(bow - stern, 4.2)));
+    this.boatTilt += ((this.boatSwell > water + 0.3 ? 0.08 : tilt) - this.boatTilt) * Math.min(1, dt * 8);
+    boat.y += this.boatSwell;
+    boat.towerWorld.y += this.boatSwell;
+  }
+
+  /** Off a surf wave: the climb up the face becomes height. */
+  private waveTakeOff(popped: boolean): void {
+    const vy = Math.min(13.5, 1.4 + this.climb * 0.66 + (popped ? 3 : 0));
+    this.fly(vy, 10, false);
+    this.waveJump = true;
+    if (vy > 4) this.showCallout(vy > 9.5 ? "RIESIGER WELLENSPRUNG!" : "WELLENSPRUNG!");
+    this.climb = 0;
   }
 
   /** Rope pendulum, wake jumps, tricks and landings. */
@@ -1045,7 +1118,11 @@ export class WakeboardRide {
     // Slow boat: the board sinks in
     const sink = Math.max(0, Math.min(1, (6 - boat.speed) / 6)) * 0.6;
     const touch = this.wipedOut ? null : (this.course?.contact(this.riderX, this.riderZ) ?? null);
-    const waterY = WAKE_WATER_Y + wake.height - sink;
+    const swell = this.swellAt(this.riderX, this.riderZ);
+    this.swellVy = Math.max(-20, Math.min(15, (swell - this.swellY) / clampedDt));
+    this.swellY = swell;
+    this.climb = Math.max(this.climb * Math.exp(-clampedDt * 2.6), this.swellVy);
+    const waterY = WAKE_WATER_Y + wake.height + swell - sink;
     // Coming from the side the deck is a wall: only what is hardly higher than the board carries it
     const deckY = touch ? WAKE_WATER_Y + touch.height : -99;
     const carried = touch !== null && deckY > waterY - 0.05 && (this.onDeck === touch.obstacle || this.riderY > deckY - 0.55);
@@ -1080,6 +1157,13 @@ export class WakeboardRide {
         this.slidePoints += (deck.height > 0.4 ? 190 : 0) * clampedDt;
         if (Math.random() < 0.5) this.spawnParticle(this.riderX, this.riderY + 0.1, this.riderZ, (Math.random() - 0.5) * 2, 1.2 + Math.random(), (Math.random() - 0.5) * 2, 0.3, 0.5);
       } else this.angVel *= Math.exp(-clampedDt * 6);
+    } else if (!this.airborne && !this.wipedOut && this.jumpCooldown <= 0 && swell > 0.6 && this.swellVy < this.climb * 0.3 && (this.climb > 3.4 || (this.climb > 1.2 && (this.loadTimer > 0 || this.wantSpin)))) {
+      // Over the crest
+      this.waveTakeOff(this.loadTimer > 0 || this.wantSpin);
+    } else if (!this.airborne && !this.wipedOut && this.riderY - surfaceY > 0.25 && this.swellVy < -7) {
+      // Down the steep side the board drops free
+      this.fly(0, 0, false);
+      this.waveJump = true;
     } else if (!this.airborne && !this.wipedOut) {
       this.riderY = surfaceY;
       this.loadTimer = Math.max(0, this.loadTimer - clampedDt);
@@ -1144,12 +1228,14 @@ export class WakeboardRide {
         }
       }
 
-      if (this.riderY <= surfaceY && this.riderVy <= 0) {
+      if (this.riderY <= surfaceY && this.riderVy <= Math.max(0, this.swellVy)) {
         this.riderY = surfaceY;
         const impact = Math.min(1, -this.riderVy / 11);
         this.riderVy = 0;
         this.airborne = false;
         this.lipSide = 0;
+        if (this.waveJump && this.airTime > 0.5) this.airPoints += 100;
+        this.waveJump = false;
         if (carried) this.airPoints += touch!.obstacle.kind === "slider" ? 120 : 0;
         else this.splashDown(impact);
 
@@ -1226,7 +1312,7 @@ export class WakeboardRide {
         }
       }
     } else {
-      this.riderY = WAKE_WATER_Y - 0.18;
+      this.riderY = WAKE_WATER_Y - 0.18 + swell;
     }
 
     const targetEdge = this.wipedOut ? 1.15 : Math.max(-0.68, Math.min(0.68, -steer * 0.55 - this.angVel * 0.32));
@@ -1269,7 +1355,7 @@ export class WakeboardRide {
     const roll = (this.edgeRoll + this.trickGrabRoll) * facing;
     // The board always lies on the water: nose and tail are laid on the wave, never into it
     const wt0 = this.wakeTrail!;
-    const heightAt = (x: number, z: number): number => WAKE_WATER_Y + Math.max(wt0.sampleAt(x, z, boat).height, this.course?.contact(x, z)?.height ?? -9);
+    const heightAt = (x: number, z: number): number => WAKE_WATER_Y + this.swellAt(x, z) + Math.max(wt0.sampleAt(x, z, boat).height, this.course?.contact(x, z)?.height ?? -9);
     const rest = restBoard(heightAt, this.riderX, this.riderZ, this.boardYaw, WAKE_BOARD_HALF);
     if (this.airborne) {
       // Nose a little up, then parallel to the water just before touching down
@@ -1327,7 +1413,7 @@ export class WakeboardRide {
     this.updateRopeMesh(boat.towerWorld, this.tmpA);
 
     const wt = this.wakeTrail!;
-    this.boardTrail?.update(clampedDt, this.riderX, this.riderZ, !this.airborne && !this.wipedOut && !this.onDeck && boat.speed > 3, Math.min(1, Math.abs(this.edgeRoll) / 0.6), (x, z) => WAKE_WATER_Y + wt.sampleAt(x, z, boat).height);
+    this.boardTrail?.update(clampedDt, this.riderX, this.riderZ, !this.airborne && !this.wipedOut && !this.onDeck && boat.speed > 3, Math.min(1, Math.abs(this.edgeRoll) / 0.6), (x, z) => WAKE_WATER_Y + this.swellAt(x, z) + wt.sampleAt(x, z, boat).height);
     this.boatRig!.root.updateMatrixWorld(true);
     this.boatRig!.crew.update(clampedDt, this.riderRig.root.position, this.airborne && this.airTime > 0.15);
     if (this.host) this.mist?.update(clampedDt, this.host.camera);
@@ -1394,9 +1480,13 @@ export class WakeboardRide {
   private wantedCamera(boat: { x: number; y: number; z: number; yaw: number }): { pos: THREE.Vector3; look: THREE.Vector3 } {
     const view = this.computeCameraTargets(boat);
     if (this.camMode === "1p") return view;
+    const lift = this.crew.role === "driver" ? this.boatSwell : 0;
+    view.pos.y += lift * 0.7;
+    view.look.y += lift * 0.7;
     if (this.crew.role === "driver") this.camPivot.set(boat.x, WAKE_WATER_Y + 1.2, boat.z);
     else this.camPivot.set(this.riderX, WAKE_WATER_Y + 1.2 + (this.riderY - WAKE_WATER_Y) * 0.45, this.riderZ);
     this.rideCam.apply(view.pos, view.look, this.camPivot, WAKE_WATER_Y + 1.1);
+    view.pos.y = Math.max(view.pos.y, WAKE_WATER_Y + this.swellAt(view.pos.x, view.pos.z) + 1.8);
     return view;
   }
 
@@ -1463,6 +1553,8 @@ export class WakeboardRide {
     const lookLerp = Math.min(1, dt * (this.camMode === "1p" ? 18 : 9.5));
     this.camPos.lerp(desired.pos, posLerp);
     this.camLook.lerp(desired.look, lookLerp);
+    // Never under a wave
+    this.camPos.y = Math.max(this.camPos.y, WAKE_WATER_Y + this.swellAt(this.camPos.x, this.camPos.z) + 0.7);
     host.camera.position.copy(this.camPos);
     host.camera.lookAt(this.camLook);
     this.applyFov(Math.min(1, dt * 8));
@@ -1506,7 +1598,7 @@ export class WakeboardRide {
     const boat = this.boatController?.state;
     const fx = boat ? Math.sin(boat.yaw) * boat.speed * 0.45 : 0;
     const fz = boat ? Math.cos(boat.yaw) * boat.speed * 0.45 : 0;
-    const y = WAKE_WATER_Y + 0.12;
+    const y = WAKE_WATER_Y + 0.12 + this.swellAt(this.riderX, this.riderZ);
     const ring = Math.round(16 + impact * 46);
     for (let i = 0; i < ring; i += 1) {
       const a = (i / ring) * Math.PI * 2 + Math.random() * 0.2;

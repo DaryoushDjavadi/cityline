@@ -32,7 +32,7 @@ const SVG_CHUTE = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" s
 const SVG_EXIT = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg>';
 
 /** Build the First-Person wicker basket interior, 4 ropes, brass burner frame & overhead envelope dome. */
-function buildBalloonRig(envelopeColor: number): {
+export function buildBalloonRig(envelopeColor: number): {
   root: THREE.Group;
   flameOuter: THREE.Mesh;
   flameInner: THREE.Mesh;
@@ -271,6 +271,16 @@ export class BalloonRide {
     this.listeners.length = 0;
   }
 
+  private colour = 0;
+
+  /** For the friends in the city: the balloon, or the player on the parachute. */
+  get figure(): { x: number; y: number; z: number; yaw: number; trick: string } | null {
+    if (!this.active || this.phase === "idle") return null;
+    const { x, y, z, yaw } = this;
+    if (this.phase === "riding") return { x, y, z, yaw: 0, trick: `balloon:${this.colour}` };
+    return { x, y, z, yaw, trick: this.phase === "parachute" ? "chute" : "fall" };
+  }
+
   enter(balloon: AmbientBalloonInfo, city: CityState, startYaw: number): void {
     if (this.active) this.exit("orbit");
     this.canvas = this.host.canvas();
@@ -307,6 +317,7 @@ export class BalloonRide {
     this.host.setHiddenBalloon(balloon.index);
 
     this.clearMeshes();
+    this.colour = balloon.color;
     this.balloonRig = buildBalloonRig(balloon.color);
     this.balloonRig.root.position.set(this.balloonX, this.balloonY, this.balloonZ);
     this.group.add(this.balloonRig.root);

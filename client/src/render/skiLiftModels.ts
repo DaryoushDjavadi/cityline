@@ -4,7 +4,7 @@
  */
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { CELL_SIZE, sampleLiveTerrainHeight, type CityState, type SkiRunRoute } from "../../../shared/src/index.ts";
+import { CELL_SIZE, FUNPARK_COLORS, sampleLiveTerrainHeight, type CityState, type SkiRunRoute } from "../../../shared/src/index.ts";
 import { box, compose, type Part } from "./models.ts";
 import { STYLE } from "./modelStyle.ts";
 
@@ -25,6 +25,19 @@ const cyl = (x: number, y: number, z: number, r: number, h: number, color: numbe
 });
 const gable = (x: number, y: number, z: number, sx: number, sy: number, sz: number, color: number): Part => ({ shape: "gable", x, y, z, sx, sy, sz, color });
 const post = (x: number, z: number, y0: number, y1: number, w: number, color: number): Part => box(x, (y0 + y1) / 2, z, w, y1 - y0, w, color);
+
+/** Which colour of each model takes the paint of the player. */
+const PAINTED: readonly (readonly number[])[] = [[STYLE.tile], [ORANGE], [STYLE.teal]];
+
+/** Colour a player chose for a lift; null = the original one. */
+export function liftPaint(city: CityState, cell: number): number | null {
+  const color = city.progress?.skiLifts?.[cell]?.color ?? 0;
+  return color > 0 ? FUNPARK_COLORS[color]?.hex ?? null : null;
+}
+
+function painted(parts: Part[], model: number, paint: number | null): Part[] {
+  return paint === null ? parts : parts.map((part) => (PAINTED[model]!.includes(part.color) ? { ...part, color: paint } : part));
+}
 
 /** Station seen from its own spot: +z looks along the rope to the other station, the wheel turns around z = 0. */
 export function stationParts(model: number, summit: boolean): Part[] {
@@ -105,8 +118,25 @@ function towerParts(model: number, height: number): Part[] {
 export const SEAT_DROP = 1.48;
 
 /** One carrier, hanging from the rope at 0/0/0, front towards +z. Cabins are white where they take the paint of the single cabin. */
-export function carrierParts(model: number): Part[] {
+export function carrierParts(model: number, paint: number | null = null): Part[] {
+  return chairParts(model, paint);
+}
+
+/** The part of a chair that takes paint, in white, to be tinted for each lift: back of the bench or hood. Cabins are tinted as a whole. */
+export function chairPaintParts(model: number): Part[] {
+  return chairParts(model, 0xffffff, "paint");
+}
+
+export function chairFrameParts(model: number): Part[] {
+  return model === 2 ? chairParts(model, null) : chairParts(model, null, "frame");
+}
+
+/** Colour of that part when the player chose none. */
+export const CHAIR_PAINT = [STYLE.wood, ORANGE] as const;
+
+function chairParts(model: number, paint: number | null, only?: "paint" | "frame"): Part[] {
   const parts: Part[] = [box(0, 0, 0, 0.16, 0.16, 0.5, ROPE)];
+  const tint: Part[] = [];
   if (model === 2) {
     const w = 1.9;
     const d = 1.9;
@@ -128,16 +158,56 @@ export function carrierParts(model: number): Part[] {
   for (const x of [-half, half]) parts.push(box(x, -1.12, -0.32, 0.08, 0.8, 0.08, STEEL), box(x, -1.22, 0.02, 0.09, 0.07, 0.66, STEEL));
   if (model === 0) {
     for (let i = 0; i < 4; i += 1) parts.push(box(0, SEAT_DROP * -1 - 0.05, -0.26 + i * 0.2, half * 2, 0.09, 0.16, i % 2 ? wood : STYLE.wood));
-    for (let i = 0; i < 3; i += 1) parts.push(box(0, -1.32 + i * 0.22, -0.36, half * 2, 0.16, 0.08, i % 2 ? wood : STYLE.wood));
+    for (let i = 0; i < 3; i += 1) tint.push(box(0, -1.32 + i * 0.22, -0.36, half * 2, 0.16, 0.08, paint ?? (i % 2 ? wood : STYLE.wood)));
     parts.push(box(0, -1.12, 0.36, half * 2 - 0.1, 0.07, 0.07, STYLE.brick));
   } else {
     parts.push(box(0, -SEAT_DROP - 0.08, 0.03, half * 2, 0.16, 0.76, PLUM), box(0, -1.15, -0.35, half * 2, 0.66, 0.13, PLUM));
     for (const x of [-0.59, 0, 0.59]) parts.push(box(x, -1.12, -0.27, 0.05, 0.6, 0.05, STEEL));
     parts.push(box(0, -1.12, 0.38, half * 2 - 0.1, 0.07, 0.07, STYLE.yellow));
     // Raised hood in signal orange
-    parts.push(box(0, -0.5, -0.32, half * 2 + 0.16, 0.08, 0.62, ORANGE, { rx: -0.75 }), box(0, -0.27, 0.16, half * 2 + 0.16, 0.08, 0.6, ORANGE, { rx: -0.08 }), box(0, -0.35, 0.6, half * 2 + 0.16, 0.08, 0.42, ORANGE, { rx: 0.5 }));
+    const hood = paint ?? ORANGE;
+    tint.push(box(0, -0.5, -0.32, half * 2 + 0.16, 0.08, 0.62, hood, { rx: -0.75 }), box(0, -0.27, 0.16, half * 2 + 0.16, 0.08, 0.6, hood, { rx: -0.08 }), box(0, -0.35, 0.6, half * 2 + 0.16, 0.08, 0.42, hood, { rx: 0.5 }));
   }
-  return parts;
+  return only === "paint" ? tint : only === "frame" ? parts : [...parts, ...tint];
+}
+
+/** Where the name hangs on a station: height, and how far out at the back and at the side of the line. */
+const NAME_BOARD: readonly (readonly [number, number, number])[] = [[4.98, -3.3, 2.75], [5.25, -3.36, 3.16], [5.5, -3.72, 3.52]];
+
+/** Painted board with the name of the lift, on both sides of a station. */
+export function nameBoards(name: string, model: number, paint: number | null, spots: readonly { x: number; y: number; z: number; yaw: number }[]): THREE.Mesh {
+  const canvas = document.createElement("canvas");
+  canvas.width = 512;
+  canvas.height = 96;
+  const pen = canvas.getContext("2d")!;
+  pen.fillStyle = `#${new THREE.Color(paint ?? [STYLE.brick, STYLE.plum, STYLE.brick][model]!).getHexString()}`;
+  pen.fillRect(0, 0, 512, 96);
+  pen.strokeStyle = "#f6ebd9";
+  pen.lineWidth = 5;
+  pen.strokeRect(8, 8, 496, 80);
+  pen.fillStyle = "#fffaf0";
+  pen.textAlign = "center";
+  pen.textBaseline = "middle";
+  let size = 58;
+  do pen.font = `400 ${size}px "CL Sign", "CL Text", system-ui, sans-serif`;
+  while (pen.measureText(name).width > 464 && (size -= 4) > 20);
+  // Dark letters on light paint
+  const { r, g, b } = new THREE.Color(pen.canvas ? paint ?? 0 : 0).convertLinearToSRGB();
+  if (r * 0.3 + g * 0.59 + b * 0.11 > 0.66) pen.fillStyle = "#3c313b";
+  pen.fillText(name, 256, 51);
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 4;
+  const [up, back, front] = NAME_BOARD[model]!;
+  const pieces: THREE.BufferGeometry[] = [];
+  for (const { x, y, z, yaw } of spots) {
+    for (const [out, turn] of [[back, Math.PI], [front, 0]] as const) {
+      pieces.push(new THREE.PlaneGeometry(4.8, 0.9).rotateY(turn).translate(0, up, out).rotateY(yaw).translate(x, y, z));
+    }
+  }
+  const merged = mergeGeometries(pieces);
+  for (const piece of pieces) piece.dispose();
+  return new THREE.Mesh(merged, new THREE.MeshLambertMaterial({ map, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 0.35 }));
 }
 
 /** The player is bigger than the guests on the lift: their chair grows with them, bench top at 0.6. */
@@ -146,8 +216,8 @@ const PLAYER_CHAIR_SCALE = 1.6;
 export const LIFT_ROPE_ABOVE = 0.6 + SEAT_DROP * PLAYER_CHAIR_SCALE;
 
 /** Chair for players, standing on their feet instead of hanging from the rope. */
-export function playerChair(model: number): THREE.Mesh {
-  const chair = new THREE.Mesh(compose(carrierParts(model)), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.65, color: model === 2 ? CABIN_PAINTS[0] : 0xffffff }));
+export function playerChair(model: number, paint: number | null = null): THREE.Mesh {
+  const chair = new THREE.Mesh(compose(carrierParts(model, paint)), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.65, color: model === 2 ? paint ?? CABIN_PAINTS[0] : 0xffffff }));
   chair.scale.setScalar(PLAYER_CHAIR_SCALE);
   chair.position.set(0, LIFT_ROPE_ABOVE, model === 2 ? 0.62 : 0.1);
   return chair;
@@ -316,7 +386,7 @@ export class RopeLine {
   }
 
   /** Stations, towers and both ropes as one shape in world coordinates. */
-  geometry(model: number): THREE.BufferGeometry {
+  geometry(model: number, paint: number | null = null): THREE.BufferGeometry {
     const pieces: THREE.BufferGeometry[] = [];
     const { valley, summit, upYaw } = this.route;
     const matrix = new THREE.Matrix4();
@@ -325,8 +395,8 @@ export class RopeLine {
     const one = new THREE.Vector3(1, 1, 1);
     const add = (parts: Part[], x: number, y: number, z: number, yaw: number) =>
       pieces.push(compose(parts).applyMatrix4(matrix.compose(new THREE.Vector3(x, y, z), turn.setFromAxisAngle(up, yaw), one)));
-    add(stationParts(model, false), valley.x, valley.y, valley.z, upYaw);
-    add(stationParts(model, true), summit.x, summit.y, summit.z, upYaw + Math.PI);
+    add(painted(stationParts(model, false), model, paint), valley.x, valley.y, valley.z, upYaw);
+    add(painted(stationParts(model, true), model, paint), summit.x, summit.y, summit.z, upYaw + Math.PI);
     for (const stop of this.stops.slice(1, -1)) add(towerParts(model, stop.y - stop.ground), stop.x, stop.ground, stop.z, upYaw);
     const from = new THREE.Vector3();
     const to = new THREE.Vector3();

@@ -1,9 +1,9 @@
+import { streetY } from "./roadTiles.ts";
 import * as THREE from "three";
 import {
   CONSTRUCTION_VAN_CELLS_PER_TICK,
   cellCoords,
   cellToWorld,
-  cityGroundY,
   constructionVehicles,
   type CityState,
   type ConstructionJob,
@@ -257,7 +257,7 @@ export class ConstructionVanLayer {
         vis.yaw = Math.atan2(nx, nz);
       }
 
-      const wy = cityGroundY(city, wx, wz) + 0.06;
+      const wy = streetY(city, wx, wz) + 0.01;
       vis.x = wx;
       vis.y = wy;
       vis.z = wz;

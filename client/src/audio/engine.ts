@@ -397,6 +397,8 @@ class Engine {
       case "mineBlast": this.mineBlast(now); break;
       case "mineDiscover": this.mineDiscover(now); break;
       case "mineStep": this.mineStep(now); break;
+      case "sonarPing": this.sonarPing(now); break;
+      case "sonarBlip": this.sonarTone(now, 1890, 0.05, 0.16); break;
       case "skatePop": this.skateKnock(now, 1500, 0.2, 0.045); break;
       case "skateLand": this.skateKnock(now, 720, 0.26, 0.09); break;
     }
@@ -1383,6 +1385,26 @@ class Engine {
 
   /** 0.177: Dull padded guard thud when blocking a strike. */
   /** Wood on concrete: a short burst of noise with a dull knock below it. */
+  /** One clear tone that runs out, and its echo from the sea floor. */
+  private sonarPing(at: number): void {
+    this.sonarTone(at, 1240, 0.16, 1.5);
+    this.sonarTone(at + 0.42, 1225, 0.05, 1.3);
+    this.sonarTone(at + 0.86, 1215, 0.022, 1.2);
+  }
+
+  private sonarTone(at: number, tone: number, loud: number, length: number): void {
+    const osc = this.ctx.createOscillator();
+    osc.frequency.setValueAtTime(tone, at);
+    osc.frequency.exponentialRampToValueAtTime(tone * 0.97, at + length);
+    const amp = this.ctx.createGain();
+    amp.gain.setValueAtTime(0.0001, at);
+    amp.gain.exponentialRampToValueAtTime(loud, at + 0.012);
+    amp.gain.exponentialRampToValueAtTime(0.0001, at + length);
+    osc.connect(amp).connect(this.uiBus);
+    osc.start(at);
+    osc.stop(at + length + 0.05);
+  }
+
   private skateKnock(at: number, tone: number, loud: number, length: number): void {
     const ctx = this.ctx;
     const len = Math.floor(ctx.sampleRate * length);

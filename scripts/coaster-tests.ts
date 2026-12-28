@@ -32,6 +32,7 @@ import {
   LOOP_PROFILE,
   TRACK_Y,
   LEVEL_H,
+  MAX_LEVEL,
   PARK_TILE,
   openRun,
   pieceProblem,
@@ -581,7 +582,7 @@ function coaster(city: CityState): Coaster {
   const levels = (pieces: PieceKind[]) => coasterLayout(withP(pieces)).cursor.h;
   ok(levels(["up", "up", "up", "up", "up", "up"]) === 6 && levels(["up", "up", "rise2", "rise"]) === 5, "climbs add 1 / 2 / 1 levels");
   ok(levels(["up", "up", "up", "up", "up", "up", "fall"]) === 5 && levels(["up", "up", "up", "up", "up", "up", "down"]) === 4 && levels(["up", "up", "up", "up", "up", "up", "plunge"]) === 3, "falls remove 1 / 2 / 3 levels");
-  ok(coasterLayout(withP(["plunge"])).error === "coaster_low" && coasterLayout(withP(["up", "up", "up", "up", "up", "up", "up", "up", "rise"])).error === "coaster_high", "no fall at the ground, no climb above level 8");
+  ok(coasterLayout(withP(["plunge"])).error === "coaster_low" && coasterLayout(withP([...Array.from({ length: MAX_LEVEL }, () => "up" as const), "rise"])).error === "coaster_high", "no fall at the ground, no climb above the highest level");
   // Banking: same tiles, less lateral force.
   ok(coasterLayout(withP(["bleft", "bright"])).tiles.map((t) => t.tile).join() === coasterLayout(withP(["left", "right"])).tiles.map((t) => t.tile).join(), "banked curves cover the same tiles");
   const lat = (pieces: PieceKind[]) => rateCoaster(withP(pieces), 0)?.latG ?? -1;
@@ -620,7 +621,7 @@ function coaster(city: CityState): Coaster {
   ok(parse({ op: "cpiece", coaster: 1, piece: "uleft" }) !== null && parse({ op: "cpiece", coaster: 1, piece: "rleft" }) !== null && parse({ op: "cpiece", coaster: 1, piece: "fright" }) !== null, "server accepts sloped and lift curve pieces");
   ok(pieceProblem(withP([]), "straight", new Uint8Array(PARK_SIZE * PARK_SIZE).fill(TILE.habitat)) === "coaster_habitat", "habitat reason");
   ok(pieceProblem({ station: P(0, 7), dir: 1, pieces: [] }, "left", empty) === null && pieceProblem({ station: P(PARK_SIZE - 3, 0), dir: 1, pieces: [] }, "straight", empty) === "coaster_edge", "park edge reason");
-  ok(pieceProblem(withP(["up", "up", "up", "up", "up", "up", "up", "up"]), "up", empty) === "coaster_high", "too high reason");
+  ok(pieceProblem(withP(Array.from({ length: MAX_LEVEL }, () => "up" as const)), "up", empty) === "coaster_high", "too high reason");
   // Server agrees with the rules, nothing is built or paid on refusal.
   const city = park(21);
   ok(run(city, { op: "cstation", tile: P(12, 7), dir: 1 }).ok, "station for the rules test");

@@ -2,7 +2,7 @@ import { TERRAIN_DELTA_MAX, TERRAIN_DELTA_STEP } from "./terraforming.ts";
 import { RELIEF_MAX } from "./relief.ts";
 import { cloneProgress, type CityProgress } from "./progressState.ts";
 import type { FunparkTune } from "./funparkTune.ts";
-import type { SkatePiece } from "./skatePieces.ts";
+import type { SkateExt, SkatePiece } from "./skatePieces.ts";
 import type { ZooOp } from "./zoo.ts";
 import type { SeaOp } from "./sea.ts";
 import type { HouseUpgradeId } from "./construction.ts";
@@ -84,6 +84,9 @@ export const ServiceKind = {
   DecoOrchard: 42,
   DecoPitch: 43,
   DecoPingPong: 44,
+  /** Meereswelt on 3×3 cells: the aquarium for the fish the divers keep (centre and its eight other cells). */
+  Seaworld: 45,
+  SeaworldPart: 46,
 } as const;
 
 export type ServiceId = (typeof ServiceKind)[keyof typeof ServiceKind];
@@ -257,10 +260,11 @@ export type Command =
   | { type: "rotate"; index: number; rot?: number }
   /** Buy the next stage of floodlight for the run of this lift. */
   | { type: "liftLight"; index: number }
+  | { type: "liftStyle"; index: number; name?: string; color?: number }
   | { type: "piste"; index: number; points: number[] | null }
   | { type: "funpark"; index: number; tune: FunparkTune | null }
   /** All pieces of a skate park as they stand after the change. */
-  | { type: "skatepark"; index: number; pieces: SkatePiece[] }
+  | { type: "skatepark"; index: number; pieces: SkatePiece[]; ext?: SkateExt; /** What the change started from: somebody else may have built meanwhile. */ base?: { pieces: SkatePiece[]; ext: SkateExt } }
   | { type: "tourism"; action: "track"; home: number; slot: number; role: "janitor" | "artist" | "mascot" | "ranger" }
   | { type: "tourism"; action: "post"; role: "janitor" | "artist" | "mascot" | "ranger" }
   | { type: "tourism"; action: "postcancel"; role: "janitor" | "artist" | "mascot" | "ranger" }

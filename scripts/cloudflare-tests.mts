@@ -51,6 +51,9 @@ assert.deepEqual(a.last("snowboard")?.lift, { cell: 9, along: 12.5, seat: 1 }, "
 b.send("snowboard", { x: 5, y: 40, z: 6, yaw: 1, gear: "angel", active: true });
 await wait(300);
 assert.equal(a.last("snowboard")?.gear, "angel", "who looks from above floats over the city for the others");
+b.send("snowboard", { x: 5, y: 80, z: 6, yaw: 1, gear: "air", trick: "balloon:16777215", active: true });
+await wait(300);
+assert.deepEqual([a.last("snowboard")?.gear, a.last("snowboard")?.trick], ["air", "balloon:16777215"], "the friend's plane or balloon arrives");
 a.send("mine", { cell: 12, act: "fuse", passage: 3 });
 b.send("mine", { cell: 12, x: 1, z: -2, yaw: 0.5 });
 await wait(400);

@@ -1,6 +1,7 @@
 /**
  * 0.176: 3D Wild Animals in the city wilderness + Ranger Safari Truck & animated Zoo-Rangers.
  */
+import { streetY } from "./roadTiles.ts";
 import * as THREE from "three";
 import {
   CELL_SIZE,
@@ -496,7 +497,7 @@ export class WildlifeLayer {
       const yawTarget = m.phase === "returning" ? sample.yaw + Math.PI : sample.yaw;
       mv.truckX = sample.x;
       mv.truckZ = sample.z;
-      mv.truckY = cityGroundY(city, sample.x, sample.z);
+      mv.truckY = streetY(city, sample.x, sample.z);
       mv.truckYaw = lerpAngle(mv.truckYaw, yawTarget, Math.min(1, dt * 10));
       mv.truckGroup.position.set(mv.truckX, mv.truckY, mv.truckZ);
       mv.truckGroup.rotation.y = mv.truckYaw;

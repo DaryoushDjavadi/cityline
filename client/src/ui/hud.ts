@@ -1,3 +1,4 @@
+import { liftStylePanel, type LiftStyleView } from "./liftStylePanel.ts";
 import { liftLightPanel, type LiftLightView } from "./liftLightPanel.ts";
 import { funparkPanel, type FunparkView } from "./funparkPanel.ts";
 import { BASE_URL } from "../base.ts";
@@ -116,6 +117,7 @@ export type ToolId =
   | "fp_box"
   | "fp_pipe"
   | "skatepark"
+  | "seaworld"
   | "deco_allotment"
   | "deco_picnic"
   | "deco_playground"
@@ -336,12 +338,13 @@ export interface InspectView {
   /** 0.204: Political distribution & Rathaus demands. */
   cityPolitics?: InspectCityPolitics | null;
   /** 0.207: Ski Resort snowboarding entry & snow depth readout. */
-  skiResort?: { light?: LiftLightView; cell: number; snowDepthCm: number; system: SnowSystemView; bar?: { treat: SkiTreat | null } } | null;
+  skiResort?: { light?: LiftLightView; style?: LiftStyleView; cell: number; snowDepthCm: number; system: SnowSystemView; bar?: { treat: SkiTreat | null } } | null;
   /** 0.207: Snow Cannon mode toggle (Auto / Ein / Aus). */
   snowCannon?: { cell: number; mode: SnowCannonMode; active: boolean; snowDepthCm: number; system: SnowSystemView } | null;
   /** Kicker, rail, box or pipe of the snow park. */
   funpark?: FunparkView | null;
   skatepark?: { cell: number } | null;
+  seaworld?: { fish: number; max: number } | null;
   note: string | null;
   budget: number | null;
   gift: string | null;
@@ -403,10 +406,12 @@ export interface HudControls {
   onSkiTreat?: (id: SkiTreat) => void;
   onSkate?: (cell: number) => void;
   onSkateBuild?: (cell: number) => void;
+  onSeaworld?: () => void;
   onStartSnowboarding?: (cell: number, rideLift?: boolean) => void;
   onSnowCannonMode?: (mode: SnowCannonMode) => void;
   onLiftLight?: (cell: number) => void;
   onShapeRun?: (cell: number) => void;
+  onLiftStyle?: (cell: number, style: { name?: string; color?: number }) => void;
   onFunpark?: { preview: (tune: FunparkTune) => void; save: (tune: FunparkTune | null) => void; snap: () => void };
   onAllSnowCannons?: (mode: SnowCannonMode) => void;
   onRetailPrice?: (tier: PriceTier) => void;
@@ -2137,10 +2142,11 @@ export function createHud(events: HudControls): Hud {
         harborSea: view.harborSea ?? null,
         retailPrice: view.retailPrice ?? null,
         cityPolitics: view.cityPolitics ?? null,
-        skiResort: view.skiResort ?? null,
+        skiResort: view.skiResort ? { ...view.skiResort, style: undefined } : null,
         snowCannon: view.snowCannon ?? null,
         funpark: view.funpark ?? null,
         skatepark: view.skatepark ?? null,
+        seaworld: view.seaworld ?? null,
       });
       if (sigCache.logi !== logiSig) {
         sigCache.logi = logiSig;
@@ -2238,6 +2244,17 @@ export function createHud(events: HudControls): Hud {
           const own = view.snowCannon;
           logiNodes.push(snowSystemPanel(own.system, own, (mode) => events.onSnowCannonMode?.(mode), (mode) => events.onAllSnowCannons?.(mode)));
         }
+        if (view.seaworld) {
+          const go = document.createElement("button");
+          go.type = "button";
+          go.className = "go";
+          go.textContent = "Meereswelt betreten";
+          go.addEventListener("click", () => events.onSeaworld?.());
+          const world = document.createElement("div");
+          world.className = "sk-park";
+          world.append(go);
+          logiNodes.push(world);
+        }
         if (view.skatepark) {
           const { cell } = view.skatepark;
           const park = document.createElement("div");
@@ -2264,6 +2281,20 @@ export function createHud(events: HudControls): Hud {
         }
         logiHost.hidden = logiNodes.length === 0;
         logiHost.replaceChildren(...logiNodes);
+      }
+      // Has a place of its own: the panel above is rebuilt with every bit of snow, which would throw away a half typed name
+      const lift = view.skiResort?.style ? view.skiResort : null;
+      const styleSig = JSON.stringify(lift && [lift.cell, lift.style]);
+      if (sigCache.liftStyle !== styleSig) {
+        sigCache.liftStyle = styleSig;
+        let host = inspector.querySelector<HTMLElement>("#insp-lift-style");
+        if (!host) {
+          host = document.createElement("div");
+          host.id = "insp-lift-style";
+          logiHost.after(host);
+        }
+        host.hidden = !lift;
+        host.replaceChildren(...(lift?.style ? [liftStylePanel(lift.style, (style) => events.onLiftStyle?.(lift.cell, style))] : []));
       }
       const deals = view.trade ?? [];
       trade.hidden = deals.length === 0;

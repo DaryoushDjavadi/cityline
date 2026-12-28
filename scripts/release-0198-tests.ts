@@ -225,11 +225,11 @@ function flatTestCity() {
   const allTools = BUILD_MENU.flatMap((c) => c.items.map((i) => i.tool));
   const unique = new Set(allTools);
   assert.equal(allTools.length, unique.size, "No duplicate tools in BUILD_MENU");
-  assert.equal(allTools.length, 59, "All 59 city build tools preserved");
+  assert.equal(allTools.length, 60, "All 60 city build tools preserved");
   for (const required of ["cottage", "shop", "workshop", "power", "water", "line", "road", "logistics", "construction", "park", "tierpark", "bulldoze", "harbor", "airport", "ski_lift", "snow_cannon", "tf_raise"]) {
     assert.ok(unique.has(required as never), `Missing tool ${required}`);
   }
-  console.log("PASS 7: 7-category city build menu (59/59 items intact)");
+  console.log("PASS 7: 7-category city build menu (60/60 items intact)");
 }
 
 console.log("ALL 0.198.0 RELEASE TESTS PASSED!");

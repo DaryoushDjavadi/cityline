@@ -85,7 +85,7 @@ export class WalkMode {
   private readonly offerBtn: HTMLElement | null;
   private readonly listeners: { target: EventTarget; type: string; fn: (event: any) => void; options: AddEventListenerOptions }[] = [];
 
-  constructor(private readonly host: WalkHost, where: "city" | "park" | "dive") {
+  constructor(private readonly host: WalkHost, where: "city" | "park" | "dive" | "hall" | "tank") {
     this.hud = document.createElement("div");
     this.hud.id = `walk-hud-${where}`;
     this.hud.className = "walk-hud";

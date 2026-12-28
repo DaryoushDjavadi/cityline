@@ -1,6 +1,6 @@
 /** Serializable progress state (no runtime imports, so types.ts can use it without cycles). */
 import type { CityState } from "./types.ts";
-import { cloneFunpark, type FunparkTune } from "./funparkTune.ts";
+import { cloneFunpark, FUNPARK_COLORS, type FunparkTune } from "./funparkTune.ts";
 import { cloneSkateparks, type SkateparkState } from "./skatePieces.ts";
 import { cloneZoo, type ZooState } from "./zoo.ts";
 import { cloneSea, type SeaState } from "./sea.ts";
@@ -129,7 +129,7 @@ export interface CityProgress {
   /** What stands in each skate park, keyed by its anchor cell (skatePieces.ts). */
   skateparks?: Record<number, SkateparkState>;
   /** 0.211: 2-point chairlift endpoints keyed by valley station cell index. */
-  skiLifts?: Record<number, { summitCell: number; model?: number; light?: number; run?: number[] }>;
+  skiLifts?: Record<number, { summitCell: number; model?: number; light?: number; run?: number[]; name?: string; color?: number }>;
   /** Tourismuszentrum: trainees, reserve and job postings. Missing on old saves. */
   tourism?: {
     trainees: { home: number; slot: number; role?: "janitor" | "artist" | "mascot" | "ranger"; readyAt?: number }[];
@@ -157,6 +157,13 @@ export function freshProgress(tick: number): CityProgress {
 const num = (value: unknown, fallback = 0): number => (typeof value === "number" && Number.isFinite(value) ? value : fallback);
 const str = (value: unknown, max = 160): string => (typeof value === "string" ? value.slice(0, max) : "");
 
+export const LIFT_NAME_MAX = 20;
+
+/** Name of a lift as the player typed it, without line breaks and the like. */
+export function cleanLiftName(value: unknown): string {
+  return typeof value === "string" ? value.replace(/[\u0000-\u001f<>]/g, "").replace(/\s+/g, " ").trim().slice(0, LIFT_NAME_MAX).trimEnd() : "";
+}
+
 /** Defensive copy for meta/save transport (also sanitizes untrusted input). */
 function cloneSkiLifts(raw: CityProgress["skiLifts"]): CityProgress["skiLifts"] {
   if (!raw || typeof raw !== "object") return undefined;
@@ -169,9 +176,11 @@ function cloneSkiLifts(raw: CityProgress["skiLifts"]): CityProgress["skiLifts"] 
     if (!Number.isInteger(sc) || sc < 0) continue;
     const model = Number((v as { model?: unknown }).model);
     const light = Number((v as { light?: unknown }).light);
+    const name = cleanLiftName((v as { name?: unknown }).name);
+    const color = Number((v as { color?: unknown }).color);
     const rawRun = (v as { run?: unknown }).run;
     const run = Array.isArray(rawRun) && rawRun.length >= 6 && rawRun.length <= 72 && rawRun.length % 3 === 0 && rawRun.every((n) => typeof n === "number" && Number.isFinite(n) && Math.abs(n) <= 2000) ? [...(rawRun as number[])] : null;
-    out[idx] = { summitCell: sc, ...(run ? { run } : {}), ...(Number.isInteger(model) && model > 0 && model < 16 ? { model } : {}), ...(Number.isInteger(light) && light > 0 && light <= 3 ? { light } : {}) };
+    out[idx] = { summitCell: sc, ...(run ? { run } : {}), ...(Number.isInteger(model) && model > 0 && model < 16 ? { model } : {}), ...(Number.isInteger(light) && light > 0 && light <= 3 ? { light } : {}), ...(name ? { name } : {}), ...(Number.isInteger(color) && color > 0 && color < FUNPARK_COLORS.length ? { color } : {}) };
     any = true;
   }
   return any ? out : undefined;

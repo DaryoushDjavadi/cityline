@@ -17,6 +17,9 @@ import {
   pisteDownYaw,
   pisteNear,
   pistePoint,
+  RUN_BOARDS,
+  runBoards,
+  cellsWith,
   type LiftModel,
   formatSnowDepth,
   activeSnowCannonSprays,
@@ -42,7 +45,7 @@ import {
 import { buildAvatarRig } from "../render/avatarBuilder.ts";
 import { SNOW_RIDER, SNOW_RIDER_SCALE, addWinterGearToRig, makeWinterAvatarConfig } from "../render/skiResortLayer.ts";
 import { GROOMER_SIZE, groomerSpot } from "../render/skiPiste.ts";
-import { LIFT_ROPE_ABOVE, RopeLine, playerChair, playerSeat } from "../render/skiLiftModels.ts";
+import { LIFT_ROPE_ABOVE, RopeLine, liftPaint, playerChair, playerSeat } from "../render/skiLiftModels.ts";
 import { RiderAnimator, seatOnLift } from "../render/riderRig.ts";
 import { SnowTrack, builtKickers, buildSnowGates, buildSnowJumps, passGate, planSnowGates, planSnowJumps, restBoard, snowJumpHeight, type SnowGate, type SnowJump } from "./snowTerrain.ts";
 import { builtPipes, dropIn, enterPipe, pipeAt, pipeFace, pipeHeight, pipePose, stepPipe, type PipeRide } from "./snowPipe.ts";
@@ -126,6 +129,8 @@ export const SKI_TREATS: readonly { id: SkiTreat; name: string; does: string }[]
 
 const MAX_SPRAY = 260;
 /** Seconds from the fall until the rider is back on the board. */
+/** Boards catch riders up to this height who did not jump on purpose. */
+const CATCH = 2.8;
 const CRASH_SEC = 1.9;
 /** Tumbling, lying in the snow, then getting up (shares of CRASH_SEC). */
 const CRASH_ROLL = 0.5;
@@ -480,6 +485,8 @@ export class SnowboardRide {
     this.rope = new RopeLine(city, this.route);
     this.obstacles = collectFunparkObstacles(city);
     this.pipes = builtPipes(this.obstacles);
+    this.boardsRevision = -1;
+    this.readBoards();
     this.active = true;
     this.camInit = false;
     this.score = 0;
@@ -517,7 +524,7 @@ export class SnowboardRide {
 
     // 0.211: Detailed chairlift seat around the seated player during uphill lift rides
     const chairGrp = new THREE.Group();
-    chairGrp.add(playerChair(this.lift.id));
+    chairGrp.add(playerChair(this.lift.id, liftPaint(city, this.route.liftCell)));
     chairGrp.visible = false;
     this.liftChairGroup = chairGrp;
 
@@ -678,6 +685,7 @@ export class SnowboardRide {
     this.boardPivot.position.x = 0;
     this.grinding = false;
     this.grindObs = null;
+    this.grindBoard = null;
     this.pipeRide = null;
     this.pipeAir = false;
     this.pipeEase = 0;
@@ -810,9 +818,11 @@ export class SnowboardRide {
   triggerJump(power = 0.55): boolean {
     if (this.busy) return false;
     if (this.grinding) {
+      const board = this.grindBoard;
       // Pop off rail/box with bonus!
       this.finishGrind(true);
       this.takeOff(8.6 + power * 3.4);
+      if (board) this.leaveBoard(board);
       return true;
     }
     if (this.airborne) return false;
@@ -1133,6 +1143,161 @@ export class SnowboardRide {
   }
 
   private runAt = 0;
+  // (a bump that throws the rider up does not carry them out, only a jump of their own does)
+  private boards: { route: SkiRunRoute; there: Uint8Array }[] = [];
+  private boardsRevision = -1;
+  private boardRest = 0;
+
+  /** Boards of every run nearby: riding from one lift over to the next meets those of the neighbour. */
+  private readBoards(): void {
+    const city = this.city!;
+    if (city.revision === this.boardsRevision) return;
+    this.boardsRevision = city.revision;
+    const routes = cellsWith(city.services, ServiceKind.SkiLift).map((cell) => computeSkiRunRoute(city, cell, true));
+    this.boards = routes.map((route) => ({ route, there: runBoards(city, route, routes) }));
+  }
+
+  private grindBoard: { route: SkiRunRoute; there: Uint8Array; way: 1 | -1; along: number; dir: 1 | -1 } | null = null;
+
+  /** Top of the boards at `along`, straight from end to end like the boards themselves. */
+  private boardTop(route: SkiRunRoute, way: number, along: number): number {
+    const { side, step, height } = RUN_BOARDS;
+    const from = Math.floor(along / step) * step;
+    const a = pistePoint(route, from, way * side);
+    const b = pistePoint(route, from + step, way * side);
+    const low = this.snowAt(a.x, a.z);
+    return low + (this.snowAt(b.x, b.z) - low) * ((along - from) / step) + height + 0.06;
+  }
+
+  /** Coming down on the padded rim after a jump: slide along it. */
+  private catchBoard(): boolean {
+    if (!this.airborne || !this.popped || this.vy > 1.5 || this.grinding || this.grindCooldown > 0 || this.crashTimer > 0 || this.pipeAir) return false;
+    const { side, step } = RUN_BOARDS;
+    for (const { route, there } of this.boards) {
+      const near = pisteNear(route, this.x, this.z);
+      if (Math.abs(near.dist - side) > 1.4) continue;
+      const mid = pistePoint(route, near.along);
+      const down = pisteDownYaw(route, near.along);
+      const way = (this.x - mid.x) * -Math.cos(down) + (this.z - mid.z) * Math.sin(down) > 0 ? 1 : -1;
+      if (!there[Math.floor(near.along / step) * 2 + (way > 0 ? 1 : 0)]) continue;
+      const along = this.vx * Math.sin(down) + this.vz * Math.cos(down);
+      if (Math.abs(along) < 3 || Math.abs(along) < Math.hypot(this.vx, this.vz) * 0.5) continue;
+      const over = this.y - this.boardTop(route, way, near.along);
+      if (over > 0.35 || over < -0.75) continue;
+      this.grindBoard = { route, there, way, along: near.along, dir: along > 0 ? -1 : 1 };
+      this.grinding = true;
+      this.grindObs = null;
+      this.grindTime = 0;
+      this.airborne = false;
+      this.vy = 0;
+      this.combo += 1;
+      this.trickLabel = "BANDEN-GRIND";
+      this.showCallout(this.trickLabel);
+      playSfx("click");
+      return true;
+    }
+    return false;
+  }
+
+  private stepBoardGrind(dt: number): void {
+    const board = this.grindBoard!;
+    const { route, there, way, dir } = board;
+    const { side, step } = RUN_BOARDS;
+    this.grindTime += dt;
+    const from = pistePoint(route, board.along, way * side);
+    const fromY = this.boardTop(route, way, board.along);
+    const pace = Math.max(6, this.speed);
+    // Metres along the boards are longer or shorter than along the middle of a bend
+    const ahead = pistePoint(route, board.along + dir * 0.5, way * side);
+    board.along += (dir * pace * dt) / Math.max(0.4, Math.hypot(ahead.x - from.x, ahead.z - from.z) / 0.5);
+    const cell = Math.floor(board.along / step);
+    const on = board.along > 0 && Boolean(there[cell * 2 + (way > 0 ? 1 : 0)]);
+    const at = pistePoint(route, board.along, way * side);
+    const y = on ? this.boardTop(route, way, board.along) : fromY;
+    const gone = Math.hypot(at.x - from.x, at.z - from.z) || 1e-3;
+    const rise = Math.max(-1, Math.min(1, (y - fromY) / gone));
+    // Slide over to the middle of the rim instead of jumping there
+    const pull = Math.min(1, dt * 12);
+    this.x = from.x + (this.x - from.x) * (1 - pull) + (at.x - from.x);
+    this.z = from.z + (this.z - from.z) * (1 - pull) + (at.z - from.z);
+    this.y += (y - this.y) * Math.min(1, dt * 22);
+    const heading = Math.atan2(at.x - from.x, at.z - from.z);
+    this.yaw += Math.atan2(Math.sin(heading - this.yaw), Math.cos(heading - this.yaw)) * Math.min(1, dt * 14);
+    this.speed = Math.max(6, Math.min(24, this.speed - (rise * 13 + 0.05 * this.speed) * dt));
+    this.vx = Math.sin(heading) * this.speed;
+    this.vz = Math.cos(heading) * this.speed;
+    this.slopePitch += (-Math.atan(rise) - this.slopePitch) * Math.min(1, dt * 12);
+    this.carveRoll = Math.sin(this.grindTime * 8) * 0.12;
+    this.emitSpray(2, true);
+    if (on) return;
+    this.finishGrind(false);
+    this.takeOff(Math.max(1.2, rise * this.speed));
+    this.leaveBoard(board);
+  }
+
+  /** Off the boards: back onto the run, or out into the open when steering that way. */
+  private leaveBoard({ route, way, along }: { route: SkiRunRoute; way: 1 | -1; along: number }): void {
+    const down = pisteDownYaw(route, along);
+    // To the right looking uphill = to the left riding down, and steering left counts positive
+    const outX = -Math.cos(down) * way;
+    const outZ = Math.sin(down) * way;
+    const steer = this.scriptSteer ?? (this.stickSteer || (this.keys.has("KeyA") || this.keys.has("ArrowLeft") ? 1 : 0) - (this.keys.has("KeyD") || this.keys.has("ArrowRight") ? 1 : 0));
+    const left = Math.cos(this.yaw) * outX - Math.sin(this.yaw) * outZ;
+    const push = steer * left > 0.35 ? 4.2 : -4.2;
+    this.vx += outX * push;
+    this.vz += outZ * push;
+    this.popped = true;
+  }
+
+  /** From the run the boards push back: at a flat angle along them, straight on with a real bounce. From outside a hop over. */
+  private hitBoards(fromX: number, fromZ: number, dt: number): void {
+    this.boardRest = Math.max(0, this.boardRest - dt);
+    if (this.grinding || this.pipeRide || this.sinkTimer > 0) return;
+    const { side, step, height } = RUN_BOARDS;
+    for (const { route, there } of this.boards) {
+      const own = route.liftCell === this.route!.liftCell;
+      const near = pisteNear(route, this.x, this.z, own ? this.runAt : undefined);
+      if (near.dist < side - 1.6 || near.dist > side + 3) continue;
+      const k = Math.min(there.length / 2 - 1, Math.max(0, Math.floor(near.along / step)));
+      const right = pistePoint(route, near.along, 1);
+      const mid = pistePoint(route, near.along, 0);
+      const rx = right.x - mid.x;
+      const rz = right.z - mid.z;
+      const now = (this.x - mid.x) * rx + (this.z - mid.z) * rz;
+      const was = (fromX - mid.x) * rx + (fromZ - mid.z) * rz;
+      const way = Math.sign(now);
+      if (!there[k * 2 + (way > 0 ? 1 : 0)] || this.y > this.snowAt(this.x, this.z) + (this.airborne && !this.popped ? CATCH : height)) continue;
+      const edge = side - 0.45;
+      const out = (this.vx * rx + this.vz * rz) * way;
+      if (was * way > side && now * way <= side + 0.45 && out < 0) {
+        if (!this.airborne) this.takeOff(4.6);
+        else this.vy = Math.max(this.vy, 3.4);
+        continue;
+      }
+      if (was * way > side || now * way < edge) continue;
+      const back = now * way - edge;
+      this.x -= rx * way * back;
+      this.z -= rz * way * back;
+      if (out <= 0) continue;
+      // Soft pads: most of the push comes back, the speed along the boards stays
+      const bounce = out * (out > 3 ? 1.55 : 1.05);
+      this.vx -= rx * way * bounce;
+      this.vz -= rz * way * bounce;
+      const left = Math.hypot(this.vx, this.vz);
+      if (left > 0.8) {
+        const heading = Math.atan2(this.vx, this.vz);
+        this.settleYaw += Math.atan2(Math.sin(this.yaw - heading), Math.cos(this.yaw - heading));
+        this.yaw = heading;
+      }
+      this.speed = Math.min(this.speed, Math.max(left, 3));
+      if (this.boardRest <= 0 && out > 2) {
+        this.boardRest = 0.4;
+        playSfx("click");
+        this.powder?.burst(this.x, this.y + 0.4, this.z, -rx * way * 2 + this.vx * 0.3, -rz * way * 2 + this.vz * 0.3, 10, 1.8);
+      }
+    }
+  }
+
 
   /** Metres left on the run. Follows the rider, so a neighbouring bend is not mistaken for this one. */
   private alongRun(): number {
@@ -1210,6 +1375,7 @@ export class SnowboardRide {
     sportGoals.hit("grind");
     this.grinding = false;
     this.grindObs = null;
+    this.grindBoard = null;
     this.grindCooldown = 0.45;
     this.grindTime = 0;
     if (!poppedOff) {
@@ -1247,6 +1413,7 @@ export class SnowboardRide {
       this.pipes = builtPipes(this.obstacles);
       this.jumps = [...this.shovelled, ...builtKickers(this.obstacles)];
       this.sprays = activeSnowCannonSprays(this.city);
+      this.readBoards();
     }
 
     // 1. Optional skippable chairlift ride up to the summit (player seated inside real chair!)
@@ -1360,6 +1527,8 @@ export class SnowboardRide {
           this.airTime = 0;
         }
       }
+    } else if (this.grinding && this.grindBoard) {
+      this.stepBoardGrind(safeDt);
     } else if (this.pipeRide) {
       this.stepHalfpipe(safeDt, steer, throttle);
     } else {
@@ -1461,6 +1630,7 @@ export class SnowboardRide {
       this.checkGates(fromX, fromZ);
       this.checkGroomer(fromX, fromZ);
       this.hitPipeWall(fromX, fromZ);
+      if (!this.catchBoard()) this.hitBoards(fromX, fromZ, safeDt);
       // Beside the halfpipe its walls must not lift nose or tail
       const onPipe = pipeHeight(this.pipes, this.x, this.z) > -Infinity;
       const pipe = this.crashTimer <= 0 ? pipeAt(this.pipes, this.x, this.z) : null;
@@ -2164,6 +2334,7 @@ export class SnowboardRide {
     this.ridingLift = false;
     this.grinding = false;
     this.grindObs = null;
+    this.grindBoard = null;
     this.keys.clear();
     window.removeEventListener("keydown", this.onKeyDown);
     window.removeEventListener("keyup", this.onKeyUp);

@@ -7,6 +7,10 @@ export interface RunBuilderHost {
   canvas: HTMLCanvasElement;
   /** Ground under a screen position. */
   pick: (clientX: number, clientY: number) => { x: number; z: number } | null;
+  /** Where point `i` lies when it is dragged under this place of the screen: moves over the slope without jumping behind the next ridge. */
+  follow: (points: RunPoints, i: number, clientX: number, clientY: number) => { x: number; z: number } | null;
+  /** Can one ride along here? Not when the line turns on the spot or runs into itself. */
+  smooth: (points: RunPoints) => boolean;
   /** Where point `i` and the places of the line lie on the screen; null = behind the camera. */
   screen: (points: RunPoints) => { knobs: ({ x: number; y: number } | null)[]; line: ({ x: number; y: number; after: number } | null)[]; metre: number };
   show: (points: RunPoints | null, chosen: number) => void;
@@ -17,11 +21,19 @@ export interface RunBuilderHost {
   measure: () => RunView;
   ride: () => void;
   close: () => void;
+  /** All runs of the city: which one this is, and going on to another. */
+  lifts: { cell: number; name: string }[];
+  at: number;
+  go: (cell: number) => void;
+  /** Another run under this place of the ground. */
+  other: (x: number, z: number) => number;
 }
 
 /** Pixels between a point and the arrow for its height above it. */
 export const ARROW_UP = 52;
 const GRAB = 30;
+/** A finger trembles: only from here on it drags. */
+const START = { mouse: 5, touch: 12 };
 
 export class RunBuilder {
   active = false;
@@ -49,6 +61,11 @@ export class RunBuilder {
     root.innerHTML = `
       <div class="sk-build-top">
         <div class="sk-build-title"><b>Piste formen</b><span data-r="hint"></span></div>
+        <div class="run-pick" role="group" aria-label="Piste wechseln" data-r="pick" hidden>
+          <button type="button" class="sk-btn" data-a="prev" aria-label="Vorige Piste">‹</button>
+          <b data-r="lift" aria-live="polite"></b>
+          <button type="button" class="sk-btn" data-a="next" aria-label="Nächste Piste">›</button>
+        </div>
         <button type="button" class="sk-btn" data-a="undo">Rückgängig</button>
         <button type="button" class="sk-btn sk-exit" data-a="cancel">Verwerfen</button>
       </div>
@@ -75,6 +92,8 @@ export class RunBuilder {
       </div>`;
     document.body.append(root);
     this.root = root;
+    this.part("pick").hidden = host.lifts.length < 2;
+    this.part("lift").textContent = host.lifts[host.at]?.name ?? "";
     root.addEventListener("click", this.onClick);
     host.canvas.addEventListener("pointerdown", this.onDown, true);
     window.addEventListener("pointermove", this.onMove, true);
@@ -156,7 +175,10 @@ export class RunBuilder {
     const host = this.host;
     if (!host) return;
     const i = this.chosen;
-    if (name === "undo") {
+    if (name === "prev" || name === "next") {
+      const count = host.lifts.length;
+      if (count > 1) host.go(host.lifts[(host.at + (name === "next" ? 1 : count - 1)) % count]!.cell);
+    } else if (name === "undo") {
       const last = this.history.pop();
       if (!last) return;
       this.points = [...(host.save(last) ?? this.points)];
@@ -237,14 +259,25 @@ export class RunBuilder {
     const d = this.drag;
     if (!d || d.id !== e.pointerId || !this.host) return;
     e.stopPropagation();
-    if (!d.moved && this.tap && Math.hypot(e.clientX - this.tap.x, e.clientY - this.tap.y) < 6) return;
-    d.moved = true;
+    if (!d.moved) {
+      if (this.tap && Math.hypot(e.clientX - this.tap.x, e.clientY - this.tap.y) < (e.pointerType === "mouse" ? START.mouse : START.touch)) return;
+      // From here, so that it does not start with a jump
+      d.dx += e.clientX - (this.tap?.x ?? e.clientX);
+      d.dy += e.clientY - (this.tap?.y ?? e.clientY);
+      d.y = e.clientY;
+      d.moved = true;
+    }
     if (d.what === "lift") this.points = this.with(d.i, { up: d.up + (d.y - e.clientY) / Math.max(1, d.metre) });
     else {
-      let spot = this.host.pick(e.clientX - d.dx, e.clientY - d.dy);
+      let spot = this.host.follow(this.points, d.i, e.clientX - d.dx, e.clientY - d.dy);
       if (!spot) return;
       if (d.i === 0 || d.i === this.count - 1) spot = this.host.hold(d.i === 0 ? "start" : "goal", spot.x, spot.z);
-      this.points = this.with(d.i, spot);
+      // Where the line would fold up the point stays behind, or goes as far as it can
+      const was = this.at(d.i);
+      const free = !this.host.smooth(d.from);
+      const to = [1, 0.5, 0.2].map((k) => this.with(d.i, { x: was.x + (spot.x - was.x) * k, z: was.z + (spot.z - was.z) * k })).find((next) => free || this.host!.smooth(next));
+      if (!to) return;
+      this.points = to;
     }
     this.host.show(this.points, this.chosen);
     this.paintPoint();
@@ -266,8 +299,10 @@ export class RunBuilder {
         const dist = k ? Math.hypot(k.x - e.clientX, k.y - e.clientY) : Infinity;
         if (dist < near) [near, best] = [dist, k];
       }
-      const spot = best && this.host.pick(e.clientX, e.clientY);
+      const spot = this.host.pick(e.clientX, e.clientY);
+      const other = !best && this.chosen < 0 && spot ? this.host.other(spot.x, spot.z) : -1;
       if (best && spot) this.insert(best.after, spot);
+      else if (other >= 0) this.host.go(other);
       else if (this.chosen >= 0) {
         this.chosen = -1;
         this.paint();
@@ -298,7 +333,7 @@ export class RunBuilder {
     const i = this.chosen;
     const last = this.count - 1;
     this.part("piece").hidden = i < 0;
-    this.part("hint").textContent = i < 0 ? "Punkt ziehen verschiebt ihn. Auf die Linie tippen setzt einen neuen." : "Am Pfeil ziehen schüttet Schnee auf.";
+    this.part("hint").textContent = i < 0 ? "Punkt ziehen verschiebt ihn. Auf die Linie tippen setzt einen neuen." + (this.host.lifts.length > 1 ? " Andere Piste antippen wechselt." : "") : "Am Pfeil ziehen schüttet Schnee auf.";
     if (i >= 0) {
       this.part("name").textContent = i === 0 ? "Start" : i === last ? "Ziel" : `Punkt ${i}`;
       this.part("note").textContent = i === 0 || i === last ? "Bleibt in der Nähe der Liftstation." : "Unter und neben dem Punkt wächst der Schnee mit.";

@@ -50,6 +50,7 @@ export const COST = {
   fpBox: 850,
   fpPipe: 1400,
   skatepark: 9000,
+  seaworld: 16000,
   decoAllotment: 400,
   decoPicnic: 250,
   decoPlayground: 900,

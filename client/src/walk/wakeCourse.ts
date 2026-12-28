@@ -3,11 +3,11 @@
  * They lie where a rider passes who holds the board outside the wave, left and right in turns.
  */
 import * as THREE from "three";
-import type { CityState } from "../../../shared/src/index.ts";
+import { findSurfSpots, type CityState } from "../../../shared/src/index.ts";
 import { STYLE } from "../render/modelStyle.ts";
 import { disposeObject3D } from "../render/dispose3d.ts";
 import { WAKE_REST } from "./wakeTrail.ts";
-import { AutoLoopBoatController, WAKE_WATER_Y, isSafeOpenWater } from "./wakeboardBoat.ts";
+import { AutoLoopBoatController, WAKE_WATER_Y, clearOfSurf, isSafeOpenWater } from "./wakeboardBoat.ts";
 
 export type WakeObstacleKind = "kicker" | "slider";
 
@@ -63,6 +63,7 @@ export function planWakeCourse(city: CityState, loop: { x: number; z: number }[]
     const t = track[((i % track.length) + track.length) % track.length]!;
     return { x: t.x - Math.sin(t.yaw + COURSE_ANGLE * side) * ropeLength, z: t.z - Math.cos(t.yaw + COURSE_ANGLE * side) * ropeLength };
   };
+  const surf = findSurfSpots(city);
   const out: WakeObstacle[] = [];
   for (let n = 0; n < COUNT; n += 1) {
     const side: 1 | -1 = n % 2 === 0 ? 1 : -1;
@@ -73,7 +74,7 @@ export function planWakeCourse(city: CityState, loop: { x: number; z: number }[]
       const p = at(i, side);
       const a = at(i - 3, side);
       const b = at(i + 3, side);
-      const fits = isSafeOpenWater(city, p.x, p.z, 11)
+      const fits = isSafeOpenWater(city, p.x, p.z, 11) && clearOfSurf(surf, p.x, p.z, 8)
         && out.every((o) => Math.hypot(o.x - p.x, o.z - p.z) > 26)
         // The boat must never pass over it
         && track.every((t) => Math.hypot(t.x - p.x, t.z - p.z) > 5.5);
