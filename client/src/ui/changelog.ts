@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.242.0",
+    at: "28. Dez 2026, 06:50 Uhr",
+    title: "Weißer Schnee und klare Tasten",
+    items: [
+      "Schnee und Pisten sind in jedem Klima weiß statt sandfarben",
+      "Snowboard: Die Kamera steigt höher, wenn eine Kante den Blick auf dich verdeckt",
+      "Am PC steht die Tastenhilfe bei Snowboard, Pitbike, Surfen und Wakeboard wieder ganz im Bild",
+      "Park-Menü mit großen Knöpfen und klaren Symbolen",
+    ],
+  },
+  {
     version: "0.241.0",
     at: "28. Dez 2026, 06:20 Uhr",
     title: "Laternenlicht und lohnende Bergwerke",

@@ -1510,6 +1510,9 @@ export class WakeboardRide {
       '  </div>',
       '</div>',
       '<div class="wb-callout" data-role="callout" aria-live="polite"></div>',
+      this.crew.role === "driver"
+        ? '<div class="sk-keys"><span><kbd>A D</kbd> lenken</span><span><kbd>W S</kbd> Gas</span><span><kbd>T</kbd> tauschen</span><span><kbd>C</kbd> Sicht</span></div>'
+        : '<div class="sk-keys"><span><kbd>A D</kbd> lenken</span><span><kbd>Leertaste</kbd> Ollie</span><span>in der Luft:</span><span><kbd>Q</kbd> halten: Spin</span><span><kbd>E F</kbd> Tricks</span><span><kbd>Mausrad</kbd> Zoom</span></div>',
       '<div class="wb-bottom">',
       '  <div class="wb-stick-wrap">',
       '    <div class="wb-stick-base" data-role="stick" aria-label="Joystick">',
@@ -1519,9 +1522,6 @@ export class WakeboardRide {
       '      <span class="wb-stick-lbl wb-lbl-d">' + (this.crew.role === "driver" ? "Bremse" : "In die Knie") + "</span>",
       '      <div class="wb-stick-knob" data-role="knob"></div>',
       '    </div>',
-      this.crew.role === "driver"
-        ? '    <span class="wb-hint">A/D Lenken · W/S Gas · T Tauschen · C Sicht · Mausrad/Ziehen Kamera</span>'
-        : '    <span class="wb-hint">A/D Carven · Leertaste Ollie, auf der Welle hoher Sprung · in der Luft: Q halten = Spin, E/F Tricks · Mausrad/Ziehen Kamera</span>',
       '  </div>',
       '  <div class="wb-trick-pad"' + (this.crew.role === "driver" ? " hidden" : "") + '>',
       '    <button type="button" class="wb-trick-btn wb-jump-btn" data-act="jump">Springen</button>',

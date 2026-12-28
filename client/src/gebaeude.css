@@ -126,3 +126,26 @@
 @media (max-width: 720px) {
   body:has(:is(#toast, #life-toast):not([hidden])) #overlay-legend { visibility: hidden; }
 }
+
+/* Park-Menü: zwei Spalten, große Knöpfe, ruhige Karte */
+#park-view .pk-top .pk-menu { width: min(320px, calc(100vw - 20px)); padding: 12px; border: 0; border-radius: 16px; background: var(--ls-karte); color: var(--ls-tinte); box-shadow: 0 4px 0 var(--ls-kante), 0 14px 30px rgba(50, 36, 44, 0.28); }
+#park-view .pk-menu .pk-menu-name { margin: 0 2px 10px; }
+#park-view .pk-menu .pk-menu-name small { display: none; }
+#park-view .pk-menu .pk-menu-name b { font: 400 20px/1.15 var(--cl-sign); }
+#park-view .pk-menu .pk-menu-grid { grid-template-columns: 1fr 1fr; gap: 8px; }
+#park-view .pk-menu .pk-menu-grid .pk-statbtn { flex-direction: row; justify-content: flex-start; gap: 8px; min-height: 48px; padding: 6px 12px; border: 0; border-radius: 11px; background: var(--ls-karte-2); color: var(--ls-tinte); box-shadow: none; font: 600 16px/1.15 var(--cl-text); }
+#park-view .pk-menu .pk-menu-grid .pk-statbtn :is(span, b, small) { font-size: 16px; }
+#park-view .pk-menu .pk-menu-grid .pk-statbtn svg { flex: none; width: 22px; height: 22px; }
+#park-view .pk-menu .pk-menu-grid .pk-starbtn svg { width: 15px; height: 15px; }
+#park-view .pk-menu .pk-menu-grid .pk-statbtn:is(.active, [aria-pressed="true"], [aria-expanded="true"]) { background: var(--ls-gelb); }
+#park-view .pk-top .pk-back { min-width: 44px; }
+#park-gate .pk-x { width: 44px; height: 44px; border: 0; border-radius: 12px; background: var(--ls-karte-3); font-size: 22px; }
+#park-gate .pk-gate-lead { font-size: 15px; }
+.surf-hud .wb-actions .wb-btn { white-space: nowrap; }
+@media (hover: hover) and (pointer: fine) {
+  /* Am PC liegt die Tastenzeile unten, Joystick und Knöpfe rücken darüber */
+  .wakeboard-hud .wb-bottom { bottom: 64px; }
+  .surf-hud .wb-stick-base { width: 112px; height: 112px; }
+}
+/* Schmales PC-Fenster: das Mausrad ersetzt − und + */
+@media (hover: hover) and (pointer: fine) and (max-width: 1100px) { .surf-hud .wb-zoom { display: none; } }

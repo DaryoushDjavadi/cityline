@@ -1575,7 +1575,7 @@ body:has(#arrival:not([hidden])) #event-card { visibility: hidden; }
 .pb-hud .pb-joy-lt { left: 14px; top: 32px; transform: none; }
 .pb-hud .pb-joy-rt { right: 10px; top: 32px; transform: none; }
 /* Tastenhilfe: auch auf Schnee und Schaum lesbar */
-.sk-keys { left: 50%; right: auto; width: max-content; max-width: calc(100vw - 24px); box-sizing: border-box; transform: translateX(-50%); padding: 7px 14px; border-radius: 12px; background: color-mix(in srgb, var(--ls-pflaume-tief) 78%, transparent); text-shadow: none; }
+body .sk-keys { left: 50%; right: auto; width: max-content; max-width: calc(100vw - 24px); box-sizing: border-box; transform: translateX(-50%); padding: 7px 14px; border-radius: 12px; background: color-mix(in srgb, var(--ls-pflaume-tief) 78%, transparent); text-shadow: none; }
 
 /* Kleine Fenster und Hinweise: lesbare Schrift, Knöpfe groß genug für den Daumen */
 #overlay-legend .ov-leg-head strong { font: 400 15px/1.2 var(--cl-sign); letter-spacing: 0; color: var(--ls-tinte); }
