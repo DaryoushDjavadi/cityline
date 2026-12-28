@@ -14,9 +14,9 @@ import { POST_SLOTS, POWER_BIT, ServiceKind, WATER_BIT, Zone, type CityState } f
 export const BEACH_HAPPINESS_RADIUS = 5;
 export const HAPPY_SMILE = 0.78;
 
-const FIRST = ["Mara", "Jonas", "Lea", "Emil", "Nora", "Theo", "Mila", "Anton", "Frieda", "Luis", "Ida", "Mats"];
-const CHILD = ["Mia", "Leo", "Emma", "Finn", "Lina", "Paul", "Greta", "Nils"];
-const LAST = ["Berger", "Kranz", "Holm", "Adler", "Voss", "Seidel", "Hartmann", "Baum", "Lindner", "Oswald"];
+const FIRST = ["Mara", "Jonas", "Lea", "Emil", "Nora", "Theo", "Mila", "Anton", "Frieda", "Luis", "Ida", "Mats", "Aylin", "Bruno", "Carla", "David", "Elif", "Fabian", "Hanna", "Ibrahim", "Jana", "Karim", "Katrin", "Lukas", "Malik", "Merle", "Milan", "Nadja", "Oskar", "Petra", "Ravi", "Rosa", "Samira", "Selma", "Stefan", "Svenja", "Tarek", "Tobias", "Ulla", "Viktor", "Wanda", "Yasmin", "Yusuf", "Zoe"];
+const CHILD = ["Mia", "Leo", "Emma", "Finn", "Lina", "Paul", "Greta", "Nils", "Ada", "Ben", "Can", "Ella", "Fiete", "Hugo", "Juna", "Kian", "Lotte", "Mina", "Noah", "Pia", "Romy", "Sami", "Till", "Zeynep"];
+const LAST = ["Berger", "Kranz", "Holm", "Adler", "Voss", "Seidel", "Hartmann", "Baum", "Lindner", "Oswald", "Aydin", "Brandt", "Demir", "Dietz", "Ebert", "Falk", "Graf", "Haas", "Jansen", "Kaya", "Keller", "Kowalski", "Lorenz", "Moser", "Nowak", "Otto", "Petersen", "Quandt", "Reuter", "Roth", "Sahin", "Schuster", "Sommer", "Thiel", "Ulrich", "Vogt", "Weiss", "Winkler", "Yilmaz", "Ziegler"];
 const CAR_NAMES = ["Kombi", "Kleinwagen", "Limousine", "Transporter"] as const;
 const CAR_KINDS = ["wagon", "hatch", "sedan", "van"] as const;
 export type StreetCarKind = (typeof CAR_KINDS)[number];
@@ -490,9 +490,15 @@ function families(city: CityState, home: number): Household[] {
     const size = Math.min(remaining, 2 + (hash(home * 19 + familyIndex) % 3));
     const surname = LAST[hash(home + familyIndex * 17) % LAST.length];
     const members: Resident[] = [];
+    const called: string[] = [];
     for (let person = 0; person < size; person += 1) {
       const child = person >= 2;
-      const name = `${(child ? CHILD : FIRST)[hash(home * 31 + familyIndex * 7 + person) % (child ? CHILD.length : FIRST.length)]} ${surname}`;
+      const list = child ? CHILD : FIRST;
+      let pick = hash(home * 31 + familyIndex * 7 + person) % list.length;
+      // Nobody in the family shares a first name
+      while (called.includes(list[pick]!)) pick = (pick + 1) % list.length;
+      called.push(list[pick]!);
+      const name = `${list[pick]} ${surname}`;
       const personEducation = child ? Math.min(1, education) : education;
       const slot = child ? -1 : adultSlot(city, home, familyIndex, person);
       const workplace = slot >= 0 ? assignedWorkplace(city, home, slot) : null;
@@ -952,7 +958,6 @@ function adultSlot(city: CityState, home: number, family: number, person: number
 }
 
 function jobTitle(city: CityState, workplace: number, education: number, person: number): string {
-  const { x, y } = cellCoords(city, workplace);
   const title = JOBS[education]?.[hash(person + workplace) % 3] ?? "Aushilfe";
   const place = city.zones[workplace] === Zone.Industrial
     ? "Industrie"
@@ -963,11 +968,11 @@ function jobTitle(city: CityState, workplace: number, education: number, person:
         : city.zones[workplace] === Zone.Lumber
           ? "Holzfällerhütte"
           : "Gewerbe";
-  if (city.services[workplace] === ServiceKind.Harbor) return `${title === "Aushilfe" ? "Kaianlage" : title}, Hafen Feld ${x}, ${y}`;
-  if (city.services[workplace] === ServiceKind.Airport) return `${title === "Aushilfe" ? "Vorfeld" : title}, Flughafen Feld ${x}, ${y}`;
-  if (city.services[workplace] === ServiceKind.Tourism) return `Tourismuszentrum, Feld ${x}, ${y}`;
+  if (city.services[workplace] === ServiceKind.Harbor) return `${title === "Aushilfe" ? "Kaianlage" : title}, Hafen`;
+  if (city.services[workplace] === ServiceKind.Airport) return `${title === "Aushilfe" ? "Vorfeld" : title}, Flughafen`;
+  if (city.services[workplace] === ServiceKind.Tourism) return "Tourismuszentrum";
   const farmJob = city.zones[workplace] === Zone.Farm ? "Feldarbeit" : city.zones[workplace] === Zone.Mine ? "Bergarbeit" : city.zones[workplace] === Zone.Lumber ? "Holzfäller" : title;
-  return `${farmJob}, ${place} Feld ${x}, ${y}`;
+  return `${farmJob}, ${place}`;
 }
 
 function educationLabel(level: number): string {

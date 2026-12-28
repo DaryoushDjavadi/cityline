@@ -2,6 +2,7 @@
  * Skateboarding: a ride through the skate park and the streets around it.
  * skatePhysics.ts moves the board, skateTricks.ts reads the trick stick, skateCombo.ts counts; here is the figure, the camera and the display.
  */
+import { sportGoals } from "./sportGoals.ts";
 import * as THREE from "three";
 import { cellIndex, cityBlocked, cityGroundY, inBounds, isRoad, onSlab, ServiceKind, siteHeight, skateLines, skateSites, worldToCell, type CityState, type SkateLine, type SkateSite, type SnowboardPosePayload } from "../../../shared/src/index.ts";
 import { playSfx, updateSnowboardAudio } from "../audio/sfx.ts";
@@ -16,6 +17,8 @@ import { SkateBody, type SkateEvent, type SkateInput, type SkateWorld } from "./
 import type { AvatarConfig } from "../ui/avatarConfig.ts";
 import { SkateCombo } from "./skateCombo.ts";
 import { SKATE_TRICKS, TrickStick, type SkateTrickId } from "./skateTricks.ts";
+
+const FLIPS = new Set<string>(Object.values(SKATE_TRICKS).map((trick) => trick.name));
 
 export interface SkateStart {
   avatar?: AvatarConfig | null;
@@ -186,6 +189,7 @@ export class SkateRide {
     window.removeEventListener("blur", this.onBlur);
     document.body.classList.remove("skate-mode");
     this.hud?.remove();
+    sportGoals.end();
     this.hud = null;
     this.left = this.right = null;
     updateSnowboardAudio(null);
@@ -237,8 +241,14 @@ export class SkateRide {
     b.events.length = 0;
     if (b.mode === "grind") this.combo.run(dt * 130);
     else if (b.manual) this.combo.run(dt * 90);
+    const length = this.combo.factor;
     const won = this.combo.step(dt, b.mode !== "ground" || b.manual);
-    if (won > 0) this.bank(won);
+    if (won > 0) {
+      this.bank(won);
+      sportGoals.hit("combo", won);
+      sportGoals.hit("length", length);
+      sportGoals.points(this.combo.total);
+    }
     this.draw(dt, input);
     this.moveCamera(dt);
     this.paintHud(dt);
@@ -363,12 +373,17 @@ export class SkateRide {
       // The plain ollie only opens a combo, it does not multiply it
       if (e.name === "Ollie" || e.name === "Nollie") this.combo.run(e.points);
       else this.combo.add(e.name, e.points);
+      if (e.name === "Ollie" || e.name === "Nollie") sportGoals.hit("ollie");
+      else if (FLIPS.has(e.name)) sportGoals.hit("fliptrick");
     } else if (e.type === "grind") {
       this.combo.add(e.name, 150);
+      sportGoals.hit("grind");
       playSfx("skatePop");
       this.buzz(20);
-    } else if (e.type === "manual") this.combo.add("Manual", 100);
-    else if (e.type === "land") {
+    } else if (e.type === "manual") {
+      this.combo.add("Manual", 100);
+      sportGoals.hit("manual");
+    } else if (e.type === "land") {
       playSfx("skateLand");
       this.shake = Math.min(0.5, e.hard * 0.05);
       this.buzz(e.clean ? 15 : 35);
@@ -517,6 +532,7 @@ export class SkateRide {
         <span><kbd>W A S D</kbd> fahren</span><span><kbd>Leertaste</kbd> halten, loslassen: Ollie</span><span><kbd>J</kbd> Kickflip</span><span><kbd>L</kbd> Heelflip</span><span><kbd>K</kbd> Shove-it</span><span><kbd>I</kbd> 360 Flip</span><span><kbd>E</kbd> Grab</span><span><kbd>Umschalt</kbd> Manual</span>
       </div>`;
     document.body.append(hud);
+    sportGoals.begin("skate");
     this.hud = hud;
     for (const node of hud.querySelectorAll<HTMLElement>("[data-r]")) this.el[node.dataset.r!] = node;
     this.el.cam = hud.querySelector<HTMLElement>('[data-a="cam"]')!;

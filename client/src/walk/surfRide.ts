@@ -4,6 +4,7 @@
  *
  * Pure physics core (createSurfPhysicsState, stepSurfPhysics) is exported for headless unit tests.
  */
+import { sportGoals } from "./sportGoals.ts";
 import { rideButtonInner, setRideButton } from "./rideButtons.ts";
 import * as THREE from "three";
 import {
@@ -1176,6 +1177,7 @@ export class SurfRide {
     this.findBreak(cdt);
 
     // Handle physics events (callouts + spray bursts + cues)
+    if (p.event) this.countGoals(p);
     if (p.event === "catch") {
       this.showCallout({ early: "TAKE-OFF! ETWAS FRÜH", perfect: "PERFEKTER TAKE-OFF! +60", late: "SPÄTER DROP! +30" }[p.takeoff]);
       this.burstSpray(p.x, p.y + 0.15, p.z, 10, 2.4);
@@ -1256,6 +1258,20 @@ export class SurfRide {
       waveEnergy: clamp((sample.y - SURF_WATER_Y) / 2.2 + sample.foam * 0.6 + (sample.inBarrel ? 0.55 : 0), 0, 1),
       paddling: p.mode === "paddling",
     });
+  }
+
+  private countGoals(p: SurfPhysicsState): void {
+    if (p.event === "catch") {
+      sportGoals.hit("catch");
+      if (p.takeoff === "perfect") sportGoals.hit("perfect");
+    } else if (p.event === "turn") {
+      sportGoals.hit("turn");
+      if (p.trick === "snap" || p.trick === "cutback") sportGoals.hit(p.trick);
+    } else if (p.event === "barrel_exit") sportGoals.hit("tube");
+    else if (p.event === "air_land") sportGoals.hit("air");
+    else if (p.event === "dive_ok") sportGoals.hit("duck");
+    if (p.event === "turn" || p.event === "barrel_exit" || p.event === "air_land") sportGoals.hit("chain", p.chain);
+    sportGoals.points(p.score + p.rideScore);
   }
 
   private updateRigPose(p: SurfPhysicsState, sample: SurfSurfaceSample, dt: number): void {
@@ -1697,6 +1713,7 @@ export class SurfRide {
       '</div>',
     ].join("");
     document.body.appendChild(hud);
+    sportGoals.begin("surf");
     this.hud = hud;
     this.scoreEl = hud.querySelector('[data-role="score"]');
     this.speedEl = hud.querySelector('[data-role="speed"]');
@@ -1755,6 +1772,7 @@ export class SurfRide {
   }
 
   private unmountHud(): void {
+    sportGoals.end();
     if (this.stickBaseEl) {
       this.stickBaseEl.removeEventListener("pointerdown", this.onStickDown);
       this.stickBaseEl.removeEventListener("pointermove", this.onStickMove);

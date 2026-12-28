@@ -1283,7 +1283,7 @@ export class PlaneFlight {
     const camTxt = this.camBtn.querySelector(".plane-cam-txt");
     if (camTxt) {
       if (this.phase === "parachute") camTxt.textContent = this.camMode === "third" ? "1st Person" : "Außen";
-      else camTxt.textContent = this.camMode === "third" ? "Cockpit" : "3rd Person";
+      else camTxt.textContent = this.camMode === "third" ? "Cockpit" : "Von hinten";
     }
   }
 

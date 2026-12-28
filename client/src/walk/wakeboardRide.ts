@@ -3,6 +3,7 @@
  * 3D Wakeboarder (buildAvatarRig + sporty life vest), Spray Particles, 3P/1P Cameras,
  * Mobile-first Parkschild HUD (2D Virtual Thumbstick + Trick Buttons) & WebAudio.
  */
+import { sportGoals } from "./sportGoals.ts";
 import { FlickStick } from "./flickStick.ts";
 import { TrickChain, chainFactor } from "./trickChain.ts";
 import { WakeCourse, planWakeCourse, type WakeObstacle } from "./wakeCourse.ts";
@@ -201,6 +202,8 @@ export class WakeboardRide {
   /** Tricks shortly after each other: every one counts more. */
   private readonly chain = new TrickChain(CHAIN_TIME);
   private bestChain = 0;
+  /** Whole backflips in this jump. */
+  private flipsDone = 0;
   private announced: WakeObstacle | null = null;
   /** Side of the lip in the last frame: > 0 outside the wake, < 0 inside. */
   private lipSide = 0;
@@ -751,6 +754,7 @@ export class WakeboardRide {
     this.angVel *= 0.5;
     this.fly(vy, 9, popped && kind === "kicker");
     if (this.slidePoints > 0) {
+      sportGoals.hit("slide");
       this.airPoints += Math.round(this.slidePoints);
       this.airCombo += 1;
       this.slidePoints = 0;
@@ -1032,6 +1036,7 @@ export class WakeboardRide {
           this.trickGrabRoll = Math.sin(p * Math.PI) * 0.4;
         }
         if (this.trickProgress >= 1) {
+          if (this.activeTrick === "backflip") this.flipsDone += 1;
           this.activeTrick = null;
           this.trickProgress = 0;
           this.trickFlipPitch = 0;
@@ -1048,6 +1053,8 @@ export class WakeboardRide {
         if (carried) this.airPoints += touch!.obstacle.kind === "slider" ? 120 : 0;
         else this.splashDown(impact);
 
+        const flippedOver = this.flipsDone + (this.activeTrick === "backflip" && this.trickProgress >= 0.78 ? 1 : 0);
+        this.flipsDone = 0;
         const spun = Math.abs(this.spin.angle) > 0.05;
         const landing = judgeSpinLanding(this.spin.angle);
         const badLanding =
@@ -1082,10 +1089,21 @@ export class WakeboardRide {
           const airBonus = this.airTime > 0.55 ? Math.round(this.airTime * 100) : 0;
           const basic = this.airPoints + airBonus;
           const big = basic >= 150;
+          if (flippedOver > 0) sportGoals.hit("backflip", flippedOver);
+          if (this.airTime > 0.45) {
+            sportGoals.hit("land");
+            sportGoals.hit("air", this.airTime);
+          }
+          if (spun && landing.halfTurns > 0) {
+            sportGoals.hit("spin180");
+            sportGoals.hit("spin", landing.halfTurns);
+          }
           const totalAward = big ? this.chain.land(basic) : basic;
           const times = chainFactor(this.chain.count);
           if (totalAward > 0) {
             this.stylePoints += totalAward;
+            sportGoals.points(this.stylePoints);
+            sportGoals.hit("chain", this.chain.count);
             if (this.airCombo > 0) this.tricksLanded += this.airCombo;
             this.showCallout(
               this.airCombo > 0
@@ -1515,6 +1533,7 @@ export class WakeboardRide {
       '</div>',
     ].join("");
     document.body.appendChild(hud);
+    if (this.crew.role === "rider") sportGoals.begin("wake");
     this.hud = hud;
     this.scoreEl = hud.querySelector('[data-role="score"]');
     this.speedEl = hud.querySelector('[data-role="speed"]');
@@ -1585,6 +1604,7 @@ export class WakeboardRide {
   }
 
   private unmountHud(): void {
+    sportGoals.end();
     if (this.stickBaseEl) {
       this.stickBaseEl.removeEventListener("pointerdown", this.onStickDown);
       this.stickBaseEl.removeEventListener("pointermove", this.onStickMove);

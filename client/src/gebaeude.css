@@ -1,0 +1,82 @@
+/* Gebäude-Fenster: ein Baukasten für alle Arten. Bereiche sind flache Karten, die wichtigste Tat ist gelb, der Rest hell. */
+#inspector #insp-close { width: 44px; height: 44px; border: 0; border-radius: 12px; background: var(--ls-karte); color: var(--ls-tinte); font-size: 22px; box-shadow: none; }
+#inspector .insp-head { border-bottom: 0; }
+
+#inspector :is(.insp-harbor, .insp-mine, .insp-plane, .insp-truck-card, .insp-retail-panel) { display: block; margin: 10px 0 0; padding: 12px; border: 0; border-radius: 12px; background: var(--ls-karte-3); color: var(--ls-tinte); box-shadow: none; }
+#inspector :is(.insp-harbor-head, .insp-mine-head, .insp-plane-head) { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 10px; }
+#inspector :is(.insp-harbor-kicker, .insp-harbor > strong, .insp-harbor-head strong, .insp-mine-kicker, .insp-plane-kicker, .insp-trade-intro, .insp-logi-head strong) { margin: 0; font: 400 17px/1.15 var(--cl-sign); letter-spacing: 0; text-transform: none; color: var(--ls-tinte); }
+#inspector :is(.insp-harbor-mode, .insp-ski-snow, .insp-mine-mode, .insp-plane-mode) { flex: none; padding: 0; border: 0; background: none; font: 700 15px/1.2 var(--cl-text); letter-spacing: 0; text-transform: none; color: var(--ls-gelb-text); }
+#inspector :is(.insp-harbor-desc, .insp-mine-desc, .insp-plane-desc, .insp-plane-park, .insp-logi-head span, .insp-truck-cargo span, .insp-truck-route, .insp-truck-effect, .insp-retail-hint, .budget-range) { font: 500 14px/1.35 var(--cl-text); color: var(--ls-tinte-2); }
+#inspector :is(.insp-harbor-desc, .insp-mine-desc) { margin: 0 0 12px; }
+
+#inspector .insp-harbor-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; margin: 0; }
+#inspector :is(.insp-harbor-launch, .insp-mine-launch, .insp-plane-launch, .insp-logi-btn, .insp-politics-open) { min-height: 48px; padding: 6px 10px; border: 0; border-radius: 11px; background: var(--ls-karte); color: var(--ls-tinte); box-shadow: 0 3px 0 var(--ls-kante); font: 700 16px/1.15 var(--cl-text); letter-spacing: 0; text-transform: none; }
+#inspector :is(.insp-harbor-launch:first-child, .insp-mine-launch, .insp-plane-launch, .insp-logi-btn.primary, .insp-politics-open) { background: var(--ls-gelb); box-shadow: 0 3px 0 var(--ls-gelb-tief); }
+#inspector .insp-harbor-launch:last-child:nth-child(odd) { grid-column: 1 / -1; }
+#inspector :is(.insp-harbor-launch, .insp-mine-launch, .insp-plane-launch, .insp-logi-btn):active { transform: translateY(3px); box-shadow: none; }
+#inspector :is(.insp-harbor-launch, .insp-mine-launch, .insp-plane-launch):hover { filter: brightness(1.03); }
+
+#inspector .insp-plane-card { border: 0; border-radius: 11px; background: var(--ls-karte); color: var(--ls-tinte); }
+#inspector .insp-plane-card.active { background: var(--ls-karte); box-shadow: inset 0 0 0 3px var(--ls-gelb); }
+#inspector .insp-plane-name { font: 700 15px/1.15 var(--cl-text); }
+#inspector .insp-plane-badge { font: 500 14px/1.2 var(--cl-text); color: var(--ls-tinte-2); }
+#inspector .insp-plane-swatch { border: 0; }
+
+#inspector .insp-logi-truck-row { min-height: 52px; border: 0; background: var(--ls-karte-3); color: var(--ls-tinte); }
+#inspector .insp-logi-truck-row b { font: 700 15px/1.2 var(--cl-text); }
+#inspector .insp-logi-truck-row span { font-size: 14px; }
+#inspector .insp-logi-truck-row em { border: 0; background: var(--ls-karte); font-size: 14px; }
+#inspector .insp-truck-cargo b { font-size: 16px; }
+#inspector .insp-truck-bar { height: 10px; border: 0; background: var(--ls-karte); }
+#inspector .insp-truck-bar > i { background: var(--ls-gelb); }
+
+#inspector .insp-trade-block h3 { margin: 12px 0 7px; font: 700 15px/1.2 var(--cl-text); color: var(--ls-tinte); }
+#inspector .insp-trade-list { gap: 8px; }
+#inspector .insp-trade-row { padding: 10px 12px; border: 0; border-radius: 12px; background: var(--ls-karte-3); }
+#inspector .insp-trade-row b { font: 700 16px/1.2 var(--cl-text); }
+#inspector .insp-trade-row span { font-size: 14px; color: var(--ls-tinte-2); }
+#inspector .insp-trade-meta em { padding: 0; border: 0; background: none; font: 600 14px/1.2 var(--cl-text); color: var(--ls-tinte-2); }
+#inspector .insp-trade-row button { min-height: 44px; min-width: 84px; padding: 4px 12px; border: 0; border-radius: 10px; font: 700 15px/1.1 var(--cl-text); }
+#inspector .insp-trade-row button:not(:disabled):not(.is-locked) { background: var(--ls-gelb); color: var(--ls-tinte); box-shadow: 0 3px 0 var(--ls-gelb-tief); }
+#inspector .insp-trade-row :is(button:disabled, button.is-locked) { background: var(--ls-karte-2); color: var(--ls-tinte-2); box-shadow: none; opacity: 1; }
+
+/* Regler in Spielfarben statt Browser-Grau */
+#inspector input[type="range"] { appearance: none; width: 100%; height: 44px; margin: 0; background: none; accent-color: var(--ls-rot); }
+#inspector input[type="range"]::-webkit-slider-runnable-track { height: 10px; border-radius: 5px; background: var(--ls-karte-2); }
+#inspector input[type="range"]::-moz-range-track { height: 10px; border-radius: 5px; background: var(--ls-karte-2); }
+#inspector input[type="range"]::-webkit-slider-thumb { appearance: none; width: 28px; height: 28px; margin-top: -9px; border: 0; border-radius: 50%; background: var(--ls-rot); box-shadow: 0 3px 0 var(--ls-rot-tief); }
+#inspector input[type="range"]::-moz-range-thumb { width: 28px; height: 28px; border: 0; border-radius: 50%; background: var(--ls-rot); box-shadow: 0 3px 0 var(--ls-rot-tief); }
+#insp-budget-wrap { display: grid; grid-template-columns: 1fr auto; align-items: baseline; }
+#insp-budget-wrap > input { grid-column: 1 / -1; }
+
+/* Ränder: alles bündig mit den Wertfeldern */
+#insp-logistics:not(:empty) { padding: 0 14px; }
+#inspector .insp-actions { display: grid; gap: 10px; }
+#inspector #insp-rotate { justify-self: start; min-height: 46px; padding: 0 16px; border: 0; border-radius: 11px; background: var(--ls-karte-3); color: var(--ls-tinte); box-shadow: 0 3px 0 var(--ls-kante); font: 700 16px/1 var(--cl-text); }
+
+/* Hafen und Flughafen: erst was man tun kann, dann die Zahlen */
+#inspector:is([data-kind="harbor"], [data-kind="airport"]):not([hidden]) { display: flex; flex-direction: column; }
+#inspector:is([data-kind="harbor"], [data-kind="airport"]) > * { flex: none; order: 4; }
+#inspector:is([data-kind="harbor"], [data-kind="airport"]) > .insp-head { order: 0; }
+#inspector:is([data-kind="harbor"], [data-kind="airport"]) > #insp-logistics { order: 1; }
+#inspector:is([data-kind="harbor"], [data-kind="airport"]) > #insp-trade { order: 2; }
+#inspector:is([data-kind="harbor"], [data-kind="airport"]) > #insp-stats { order: 3; }
+#inspector #insp-budget { padding: 0; border: 0; box-shadow: none; }
+#inspector .insp-logistics { padding: 12px; border: 0; border-radius: 12px; background: var(--ls-karte-3); }
+#inspector .insp-logi-truck-row { background: var(--ls-karte); }
+#inspector .insp-logi-truck-row em { background: none; }
+#inspector .insp-trade-block h3, #inspector .insp-family h3 { letter-spacing: 0; text-transform: none; }
+#inspector .insp-family { margin-top: 10px; padding: 12px; border: 0; border-radius: 12px; background: var(--ls-karte-3); }
+#inspector .insp-family h3 { margin: 0 0 8px; font: 400 17px/1.15 var(--cl-sign); color: var(--ls-tinte); }
+@media (min-width: 721px) and (min-height: 521px) {
+  #inspector { max-height: calc(100dvh - var(--safe-top, 72px) - var(--safe-bottom, 84px)); }
+}
+#inspector .insp-person strong { font-size: 16px; }
+#inspector .insp-tags { gap: 5px; }
+#inspector .insp-tags em { padding: 3px 8px; border-radius: 8px; background: var(--ls-karte); font: 500 14px/1.25 var(--cl-text); color: var(--ls-tinte); }
+#inspector .insp-tags em.bad { background: #f4cfc4; color: #8a2612; }
+#inspector :is(.insp-track, .insp-hire) { border: 0; border-radius: 12px; background: var(--ls-karte-3); padding: 10px 12px; margin-top: 8px; }
+#inspector :is(.insp-track span, .insp-hire span) { font-size: 14px; opacity: 1; }
+#inspector .insp-track-roles button { min-height: 44px; padding: 4px 12px; border: 0; background: var(--ls-karte); color: var(--ls-tinte); font-size: 15px; }
+#inspector .insp-track-roles button.on { background: var(--ls-gelb); color: var(--ls-tinte); }
+#inspector .insp-hire button { min-height: 44px; padding: 4px 14px; border: 0; border-radius: 10px; background: var(--ls-gelb); box-shadow: 0 3px 0 var(--ls-gelb-tief); font: 700 15px/1.1 var(--cl-text); }

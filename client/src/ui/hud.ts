@@ -500,6 +500,8 @@ export interface Hud {
   showLevelEnd: (view: { won: boolean; title: string; text: string; next: boolean }) => void;
   hideLevelEnd: () => void;
   showInspect: (view: InspectView) => void;
+  /** Another building: start reading at the top again. */
+  inspectFromTop: () => void;
   hideInspect: () => void;
   setPlayerName: (name: string) => void;
   setRoomName: (name: string) => void;
@@ -2030,6 +2032,9 @@ export function createHud(events: HudControls): Hud {
       }
       cityGrid.replaceChildren(...cards);
     },
+    inspectFromTop() {
+      inspector.scrollTop = 0;
+    },
     showInspect(view) {
       // 0.199: Never tear down inspector buttons mid-tap on iOS/touch — defer until pointerup.
       if (inspector.dataset.ptrDown === "on") {
@@ -3234,7 +3239,7 @@ function airportFlightPanel(hasPark: boolean, onStart: (kind: PlaneKind) => void
 
   const head = document.createElement("div");
   head.className = "insp-plane-head";
-  head.innerHTML = `<p class="insp-plane-kicker">Flugzeug selber fliegen</p><span class="insp-plane-mode">3rd Person &amp; Cockpit</span>`;
+  head.innerHTML = `<p class="insp-plane-kicker">Flugzeug selber fliegen</p><span class="insp-plane-mode">Cockpit oder von hinten</span>`;
   wrap.append(head);
 
   const grid = document.createElement("div");

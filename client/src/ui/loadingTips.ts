@@ -21,7 +21,7 @@ export const LOADING_MESSAGES: readonly string[] = [
 ];
 
 export const GAME_TIPS: readonly string[] = [
-  "Tipp: Tippe ein Gebäude an, um es im Inspector um 90° zu drehen.",
+  "Tipp: Tippe ein Gebäude an, um es im Gebäudefenster um 90° zu drehen.",
   "Tipp: Du kannst Häuser direkt über Strom- und Wasserleitungen bauen.",
   "Tipp: Mit einer Baufirma rüstest du Häuser mit Pool, Solar oder Garage auf.",
   "Tipp: Im Tourismuszentrum bildest du Personal für den Erlebnispark aus.",
