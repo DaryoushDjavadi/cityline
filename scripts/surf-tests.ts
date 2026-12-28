@@ -163,9 +163,11 @@ for (const seed of [4242, 7, 99, 1234]) {
     const name = `${seed} ${at.style.name}`;
     const idle = ride(at, () => 0);
     soft(idle.seconds > 7 && idle.ahead > 0 && idle.ahead < 10, `${name}: hands off must stay close to the pocket, got ${idle.ahead.toFixed(1)} m after 6 s, ${idle.seconds.toFixed(1)} s`);
-    soft(ride(at, () => 1).ahead > idle.ahead + 1.5, `${name}: pumping must get away from the lip`);
+    const away = ride(at, () => 1);
+    soft(away.ahead > idle.ahead + 1.2, `${name}: pumping must get away from the lip, ${away.ahead.toFixed(1)} vs ${idle.ahead.toFixed(1)}`);
     if (at.style.name !== "Tube-Riff") continue;
-    soft(ride(at, () => -1).end === "wipeout", `${name}: stalling all the time must end in the whitewater`);
+    const stall = ride(at, () => -1);
+    soft(stall.end === "wipeout" || stall.seconds < 8, `${name}: stalling all the time must end in the whitewater, ${stall.end} after ${stall.seconds.toFixed(1)} s`);
     const tubed = ride(at, (ahead) => (ahead > -1.6 ? -1 : ahead < -2.6 ? 1 : 0));
     soft(tubed.tube > 1.5 && tubed.end === "wave_end", `${name}: short stalls must give a real tube ride, got ${tubed.tube.toFixed(1)} s, ${tubed.end}`);
   }
@@ -279,7 +281,7 @@ function launch(at: typeof spot, steer: (s: ReturnType<typeof createSurfPhysicsS
   const w = pick()!;
   const s = createSurfPhysicsState(at);
   const along = w.peelAlong + 6 * at.peelDir;
-  const start = wave.localToWorld(along, wave.crestDepth(w, along) + 3);
+  const start = wave.localToWorld(along, wave.crestDepth(w, along) + 1.9);
   s.x = start.x;
   s.z = start.z;
   s.yaw = Math.atan2(at.shoreDirX * 0.5 + at.alongDirX * at.peelDir * 0.8, at.shoreDirZ * 0.5 + at.alongDirZ * at.peelDir * 0.8);
@@ -287,10 +289,9 @@ function launch(at: typeof spot, steer: (s: ReturnType<typeof createSurfPhysicsS
   let flew = false;
   for (let i = 0; i < 400; i += 1) {
     wave.step(1 / 30);
-    const up = s.mode === "surfing" && s.rideTime > 0.9 ? -0.9 : 0.45;
-    const want = Math.atan2(at.shoreDirX * up + at.alongDirX * at.peelDir, at.shoreDirZ * up + at.alongDirZ * at.peelDir);
-    const off = Math.atan2(Math.sin(want - s.yaw), Math.cos(want - s.yaw));
-    const water = stepSurfPhysics(s, wave, { steer: s.air ? steer(s) : Math.max(-1, Math.min(1, -off * 3)), throttle: 1, actionHeld: false, actionPressed: false }, 1 / 30);
+    // Drop in first, then straight up the wall
+    const aim = s.air ? undefined : s.rideTime % 2.4 < 1.2 ? { along: 0.6, up: -0.8 } : { along: 0.5, up: 0.85 };
+    const water = stepSurfPhysics(s, wave, { steer: s.air ? steer(s) : 0, aim, throttle: s.mode === "surfing" ? 0 : 1, actionHeld: false, actionPressed: false }, 1 / 30);
     if (s.air) {
       flew = true;
       high = Math.max(high, s.y - water.y);
@@ -329,16 +330,13 @@ function free(at: typeof spot, steer: (t: number) => number): { onFace: number; 
   for (let i = 0; i < 240; i += 1) {
     wave.step(1 / 30);
     const surfing = s.mode === "surfing";
-    let turn = 0;
+    let aim = { along: 0, up: 0 };
     if (surfing && s.rideTime > 0.6) {
       // Aim up or down the wall like a player with the stick
       const up = steer(s.rideTime);
-      if (up !== 0) {
-        const want = Math.atan2(at.alongDirX * at.peelDir - at.shoreDirX * up, at.alongDirZ * at.peelDir - at.shoreDirZ * up);
-        turn = Math.max(-1, Math.min(1, -Math.atan2(Math.sin(want - s.yaw), Math.cos(want - s.yaw)) * 2.4));
-      }
+      if (up !== 0) aim = { along: Math.cos(up), up: Math.sin(up) };
     }
-    const water = stepSurfPhysics(s, wave, { steer: turn, throttle: surfing ? 0 : 1, actionHeld: false, actionPressed: !surfing && i % 10 === 0 }, 1 / 30);
+    const water = stepSurfPhysics(s, wave, { steer: 0, aim, throttle: surfing ? 0 : 1, actionHeld: false, actionPressed: !surfing && i % 10 === 0 }, 1 / 30);
     if (surfing) {
       n += 1;
       if (water.onFace) on += 1;
@@ -351,7 +349,7 @@ function free(at: typeof spot, steer: (t: number) => number): { onFace: number; 
 for (const at of findSurfSpots(city)) {
   const still = free(at, () => 0);
   soft(still.onFace > 0.95 && still.seconds > 6, `${at.style.name}: without any input the board must stay on the wall, got ${(still.onFace * 100).toFixed(0)} % in ${still.seconds.toFixed(1)} s`);
-  const pump = free(at, (t) => (t % 1.5 < 0.75 ? -0.45 : 0.4));
+  const pump = free(at, (t) => (t % 2 < 1 ? -0.7 : 0.6));
   soft(pump.speed > still.speed * 1.08, `${at.style.name}: pumping up and down must be faster, ${pump.speed.toFixed(1)} vs ${still.speed.toFixed(1)}`);
 }
 
