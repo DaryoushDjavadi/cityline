@@ -96,6 +96,8 @@ import {
   funparkYaw,
   isFunparkService,
   isGrindKind,
+  liftLight,
+  liftLightCost,
   snapFunpark,
   type FunparkPose,
   type FunparkTune,
@@ -700,6 +702,12 @@ export class Game {
     onSnowCannonMode: (mode: SnowCannonMode) => {
       if (this.selected < 0) return;
       this.setBudget(snowCannonBudgetForMode(mode));
+    },
+    onLiftLight: (cell) => {
+      if (this.city.services[cell] !== ServiceKind.SkiLift) return;
+      this.applyLocal({ type: "liftLight", index: cell });
+      playSfx("place");
+      this.showCell(cellCoords(this.city, cell));
     },
     onFunpark: {
       preview: (tune) => { if (this.selected >= 0) this.view.previewFunpark(this.city, this.selected, tune); },
@@ -7555,7 +7563,7 @@ export class Game {
         ],
         families: [],
         hires: [],
-        skiResort: { cell: index, snowDepthCm: snowCm, system: this.snowSystem(), ...(sk === ServiceKind.SkiLodge ? { bar: { treat: this.skiTreat } } : {}) },
+        skiResort: { cell: index, snowDepthCm: snowCm, system: this.snowSystem(), ...(sk === ServiceKind.SkiLift ? { light: { cell: index, level: liftLight(this.city, index), cost: liftLightCost(this.city, index, liftLight(this.city, index) + 1), funds: this.city.funds } } : {}), ...(sk === ServiceKind.SkiLodge ? { bar: { treat: this.skiTreat } } : {}) },
         note: service?.blurb ?? null,
         budget: null,
         gift: null,

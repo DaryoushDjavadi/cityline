@@ -7,6 +7,16 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.231.0",
+    at: "28. Dez 2026, 02:22 Uhr",
+    title: "Flutlicht für die Piste",
+    items: [
+      "Skigebiet: Tippe einen Sessellift an und kaufe Flutlicht für seine Abfahrt. Nachts leuchten dann Masten die ganze Piste aus.",
+      "Drei Stufen: Flutlicht, Taghell und Lichtshow mit bunten Strahlern. Lange Abfahrten kosten mehr.",
+      "Mit Flutlicht verdient der Lift nachts mehr.",
+    ],
+  },
+  {
     version: "0.230.0",
     at: "28. Dez 2026, 02:15 Uhr",
     title: "Funpark zum Selberbauen",

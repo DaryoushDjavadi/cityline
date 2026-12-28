@@ -14,6 +14,7 @@ import {
   cityRotYaw,
   citySnowDepth,
   computeSkiRunRoute,
+  liftLight,
   liftModelOf,
   pisteAcross,
   padHeight,
@@ -28,6 +29,7 @@ import {
 } from "../../../shared/src/index.ts";
 import { compose } from "./models.ts";
 import { PisteLayer } from "./skiPiste.ts";
+import { PisteLights } from "./pisteLights.ts";
 import { SnowPlumes } from "./snowPlume.ts";
 import { CANNON_MOUTH, PISTE_HALF } from "./skiShapes.ts";
 import { CABIN_PAINTS, RIDER_SPOTS, RopeLine, bakeFigure, carrierParts, cellTaken, playerSeat, stationParts } from "./skiLiftModels.ts";
@@ -257,6 +259,7 @@ export class SkiResortLayer {
   private readonly plumes = new SnowPlumes();
   private cannonsOn = 0;
   private readonly piste = new PisteLayer(pisteRider);
+  private readonly lights = new PisteLights();
   private pisteSignature = "";
   /** Fields under the ropes and beside them: only what is built there changes towers and runs. */
   private corridor: number[] = [];
@@ -268,6 +271,7 @@ export class SkiResortLayer {
   private staffSignature = "";
   private cannonSignature = "";
   private poleSignature = "";
+  private lightSignature = "";
   private readonly polesGroup = new THREE.Group();
   private liftPoles: SnowPole[] = [];
   private animTime = 0;
@@ -327,7 +331,7 @@ export class SkiResortLayer {
     this.group.name = "ski-resort-layer";
     this.group.add(this.liftsGroup, this.polesGroup, this.chairGroup, this.staffGroup, this.remoteGroup, this.previewGroup);
 
-    this.group.add(this.plumes.mesh, this.piste.group);
+    this.group.add(this.plumes.mesh, this.piste.group, this.lights.group);
   }
 
   /** Sync placed SkiLifts, SnowCannons, SkiLodges & SkiRentals when city changes. */
@@ -378,6 +382,11 @@ export class SkiResortLayer {
     }
     const poles = this.liftSignature + cannons + "|" + Math.round(citySnowDepth(city) / 5);
     const piste = this.liftSignature + cannons + "|" + Math.round(citySnowDepth(city) / 20);
+    const lit = piste + "|" + this.lifts.map((lift) => liftLight(city, lift.cell)).join("");
+    if (lit !== this.lightSignature) {
+      this.lightSignature = lit;
+      withStillTerrain(city, () => this.lights.build(city, this.lifts.map((lift) => ({ route: lift.line.route, stage: liftLight(city, lift.cell) })), activeSnowCannonSprays(city)));
+    }
     if (piste !== this.pisteSignature) {
       this.pisteSignature = piste;
       withStillTerrain(city, () => this.piste.build(city, this.lifts.map((lift) => lift.line.route), activeSnowCannonSprays(city)));
@@ -616,7 +625,8 @@ export class SkiResortLayer {
   }
 
   /** Advance chairlift motion, snow cannon mist plumes, and multiplayer snowboarder interpolation. */
-  update(dt: number, city: CityState | null, light = 1): void {
+  update(dt: number, city: CityState | null, light = 1, night = 0): void {
+    this.lights.update(night);
     const safeDt = Math.min(0.08, Math.max(0.001, dt));
     this.animTime += safeDt;
 
