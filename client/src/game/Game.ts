@@ -3,6 +3,7 @@ import { applyCellDiff } from "../../../shared/src/cellDelta.ts";
 import * as THREE from "three";
 import { checkForUpdate } from "../ui/updateBanner.ts";
 import { showCoopInvite } from "../ui/coopInvite.ts";
+import { cleanDiveMessage } from "../../../shared/src/diveCoop.ts";
 import { cleanMineMessage, type MineMessage } from "../../../shared/src/mine.ts";
 import { setNetLost } from "../ui/netBanner.ts";
 import { showArrival, endArrival } from "../ui/arrival.ts";
@@ -352,6 +353,7 @@ import {
   BOATS_PER_HARBOR,
   DIVE_RADIUS,
   HOLD_MAX,
+  MONSTER_BOUNTY,
   boatBlockReason,
   itemName,
   itemPrice,
@@ -5601,6 +5603,7 @@ export class Game {
     });
     socket.on("peer", (payload: unknown) => this.receivePeer(payload));
     socket.on("mine", (payload: unknown) => this.receiveMine(payload));
+    socket.on("dive", (payload: unknown) => this.receiveDive(payload));
     socket.on("brawlState", (payload: unknown) => {
       this.parkView.receiveNetBrawl(payload ? parseBrawlSnapshot(payload) : null);
     });
@@ -5887,7 +5890,13 @@ export class Game {
     }
     const now = performance.now();
     const miner = busy ? undefined : [...this.mineFriends].find(([, at]) => now - at.at < 4000 && this.city.zones[at.cell] === Zone.Mine);
-    showCoopInvite(miner ? { key: `mine:${miner[0]}`, text: `${miner[1].name} ist in der Mine`, button: "Dazukommen", join: () => this.enterMine(miner[1].cell) } : null);
+    showCoopInvite(miner ? { key: `mine:${miner[0]}`, text: `${miner[1].name} ist in der Mine`, button: "Dazukommen", join: () => this.enterMine(miner[1].cell) } : this.diverToJoin(busy));
+  }
+
+  private diverToJoin(busy: boolean): Parameters<typeof showCoopInvite>[0] {
+    if (busy) return null;
+    const boat = this.city.progress?.sea?.boats.find((b) => b.divers.length > 0 && !b.divers.includes(this.myName()));
+    return boat ? { key: `dive:${boat.divers[0]}`, text: `${boat.divers[0]} taucht`, button: "Mittauchen", join: () => this.startDive(boat.id) } : null;
   }
 
   /** The first player in the room says how the waves run where somebody surfs. */
@@ -9059,7 +9068,7 @@ export class Game {
       this.flash(REASONS.sea_building!);
       return true;
     }
-    if (boat.diver) {
+    if (boat.divers.length > 0) {
       this.flash(REASONS.sea_diving!);
       return true;
     }
@@ -9124,13 +9133,15 @@ export class Game {
     const ownBoats = (this.city.progress?.sea?.boats ?? []).filter((b) => !this.foreignBoat(b.owner));
     let boat: ResearchBoat | null = null;
     for (const b of ownBoats) {
-      if (this.city.tick < b.readyAt || b.diver) continue;
+      if (this.city.tick < b.readyAt || b.divers.length > 0) continue;
       if (!boat || Math.hypot(b.x - spot.x, b.z - spot.z) < Math.hypot(boat.x - spot.x, boat.z - spot.z)) boat = b;
     }
-    const noDive =
+    // A friend is down there already: join them at their boat
+    const mate = (this.city.progress?.sea?.boats ?? []).find((b) => b.divers.length > 0 && !b.divers.includes(this.myName()) && (!boat || Math.hypot(b.x - spot.x, b.z - spot.z) < 120));
+    const noDive = mate ? "" :
       spot.depth < 2 ? "Zu flach, mindestens 2 m Tiefe nötig"
         : ownBoats.length === 0 ? (harborCell >= 0 ? "Erst ein Forschungsboot am Hafen bauen" : "Braucht einen Hafen mit Forschungsboot")
-          : boat ? "" : ownBoats.some((b) => this.city.tick < b.readyAt) ? "Forschungsboot wird noch gebaut" : "Am Boot taucht gerade schon jemand";
+          : boat ? "" : ownBoats.some((b) => this.city.tick < b.readyAt) ? "Forschungsboot wird noch gebaut" : "Alle Boote sind gerade unterwegs";
     const row = (act: string, title: string, note: string, off = false): string =>
       `<button type="button" class="wdp-row" data-act="${act}"${off ? " disabled" : ""}><strong>${title}</strong><span>${note}</span></button>`;
     el.innerHTML = `
@@ -9138,13 +9149,13 @@ export class Game {
       <div class="wdp-rows">
         ${wave ? row("surf", wave.monster ? "Monsterwellen surfen" : "Hier surfen", `${away < 70 ? "Direkt an der Welle" : `Lospaddeln, Welle in ${away} m`} · ${Math.round(wave.metres)} m hoch`) : ""}
         ${row("wake", "Hier wakeboarden", "Boot zieht dich hier im Kreis")}
-        ${row("dive", "Hier tauchen", noDive || "Forschungsboot fährt hin", !!noDive)}
+        ${row("dive", mate ? "Mittauchen" : "Hier tauchen", noDive || (mate ? `Am Boot bei ${mate.divers.join(" und ").replace(/[&<>"]/g, "")}` : "Forschungsboot fährt hin"), !!noDive)}
         ${row("cancel", "Abbrechen", "")}
       </div>`;
     const acts: Record<string, () => void> = {
       surf: () => this.startSurfing(harborCell, { x: spot.x, z: spot.z }),
       wake: () => this.startWakeboarding(harborCell, "rider", { x: spot.x, z: spot.z }),
-      dive: () => { if (boat) this.startAutoDiveTo(boat, spot); },
+      dive: () => { if (mate) this.startDive(mate.id); else if (boat) this.startAutoDiveTo(boat, spot); },
     };
     for (const button of el.querySelectorAll<HTMLButtonElement>(".wdp-row")) {
       button.addEventListener("click", (e) => {
@@ -9226,7 +9237,7 @@ export class Game {
     const req = this.pendingAutoDive;
     if (!req) return;
     const boat = this.seaBoat(req.boatId);
-    if (!boat || boat.diver || this.foreignBoat(boat.owner)) {
+    if (!boat || boat.divers.length > 0 || this.foreignBoat(boat.owner)) {
       this.cancelPendingAutoDive();
       return;
     }
@@ -10003,7 +10014,7 @@ export class Game {
     this.exitSpecialModes({ closePark: true });
     const result = this.seaOp({ op: "dive", boat: id, who: this.myName(), on: true });
     if (!result.ok) return;
-    if (!this.dive) this.dive = new DiveScene(this.view.renderer, this.view.gfxLevel().level === "low");
+    if (!this.dive) this.dive = new DiveScene(this.view.renderer, this.view.gfxLevel().level === "low", nameSign);
     this.diveBoat = id;
     this.diveExitNote = "";
     this.diveStreak = 0;
@@ -10075,10 +10086,9 @@ export class Game {
         } else if (event === "flee") {
           if (banner) banner.hidden = true;
           playSfx("monsterFlee");
-          this.city.funds += 150;
-          if (this.mode !== "multi") this.rememberWorker(true);
-          this.publish();
-          this.diveToast("Seeungeheuer vertrieben! +150 € Prämie");
+          // Once per monster, however many divers fought it
+          if (detail?.mine) this.seaOp({ op: "bounty", boat: id }, true);
+          this.diveToast(`Seeungeheuer vertrieben! +${MONSTER_BOUNTY} € Prämie`);
         } else if (event === "hurt") {
           playSfx("monsterBite");
           if (banner) {
@@ -10101,12 +10111,14 @@ export class Game {
         if (cue === "hit") this.pulseDiveReticleHit();
         playSfx(({ shot: "harpoon", hit: "cash", find: "achievement", hook: "monsterHit", reel: "click", snap: "whoosh", wash: "splash" } as const)[cue]);
       },
-    }, this.view.surfWaves.sims);
+    }, this.view.surfWaves.sims, this.playerId);
     this.diveExposure = this.view.renderer.toneMappingExposure;
     this.view.renderer.toneMappingExposure = 1.0;
     document.body.dataset.dive = "on";
     this.ensureDiveHud().hidden = false;
-    const side = boat.heading + Math.PI / 2;
+    // One on each side of the boat, then further along it
+    const place = (this.seaBoat(id)?.divers ?? []).filter((name) => name !== this.myName()).length;
+    const side = boat.heading + Math.PI / 2 + (place % 2) * Math.PI + (place > 1 ? 0.6 : 0);
     const sx = boat.x + Math.sin(side) * 2.6;
     const sz = boat.z + Math.cos(side) * 2.6;
     this.diveWalk.enter(sx, sz, side + Math.PI);
@@ -10131,6 +10143,7 @@ export class Game {
     if (!this.dive?.active) return;
     const id = this.diveBoat;
     this.seaOp({ op: "dive", boat: id, who: this.myName(), on: false }, true);
+    if (this.mode === "multi") this.socket?.emit("dive", { gone: true });
     this.dive.close();
     if (this.diveWalk.active) this.diveWalk.exit();
     this.diveBoat = -1;
@@ -10143,6 +10156,7 @@ export class Game {
       (this.diveHud.querySelector(".dive-shark") as HTMLElement).hidden = true;
       const mb = this.diveHud.querySelector(".dive-monster") as HTMLElement | null;
       if (mb) mb.hidden = true;
+      this.paintDiveAttack(this.diveHud, null);
     }
     this.view.renderer.toneMappingExposure = this.diveExposure;
     const boat = this.seaBoat(id);
@@ -10175,6 +10189,8 @@ export class Game {
     hud.innerHTML = `
       <i class="dive-vignette" aria-hidden="true"></i>
       <i class="dive-hit-flash" aria-hidden="true"></i>
+      <div class="dive-attack" role="alert" hidden><i class="dive-teeth up"></i><i class="dive-teeth down"></i>
+        <div class="dive-dodge"><i class="dive-from" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2 21 20 12 15.5 3 20Z"/></svg></i><b></b></div></div>
       <div class="dive-plates">
         <div class="dive-plate"><em>Tiefe</em><b class="dive-depth">0 m</b></div>
         <div class="dive-plate"><em>Laderaum</em><b class="dive-hold">0/${HOLD_MAX}</b></div>
@@ -10213,6 +10229,20 @@ export class Game {
     return hud;
   }
 
+  /** Teeth close in from the edges while the monster winds up, an arrow says where it comes from. */
+  private paintDiveAttack(hud: HTMLElement, attack: DiveInfo["attack"]): void {
+    const el = hud.querySelector(".dive-attack") as HTMLElement;
+    if (el.hidden !== !attack) el.hidden = !attack;
+    if (!attack) return;
+    const word = attack.friend ? `Es greift ${attack.friend} an!` : attack.lunge ? "Ausweichen!" : "Es greift an!";
+    const label = el.querySelector("b")!;
+    if (label.textContent !== word) label.textContent = word;
+    el.classList.toggle("lunge", attack.lunge);
+    el.classList.toggle("other", !!attack.friend);
+    el.style.setProperty("--bite", attack.charge.toFixed(2));
+    el.style.setProperty("--from", `${attack.angle.toFixed(2)}rad`);
+  }
+
   private diveToast(text: string): void {
     const el = this.diveHud?.querySelector(".dive-toast") as HTMLElement | null;
     if (!el) return;
@@ -10233,14 +10263,24 @@ export class Game {
     this.diveCatchPopTimer = window.setTimeout(() => el.classList.remove("show"), 1650);
   }
 
+  private diveSentAt = 0;
+
+  private receiveDive(payload: unknown): void {
+    const message = cleanDiveMessage(payload);
+    const { playerId: id, name } = (payload ?? {}) as { playerId?: unknown; name?: unknown };
+    if (!message || typeof id !== "string" || !id || id === this.playerId || !this.dive?.active) return;
+    if (message.gone) {
+      this.dive.dropFriend(id);
+      return;
+    }
+    const look = this.lookOf(id) ?? defaultAvatarForSeed(id);
+    this.dive.receive(id, typeof name === "string" && name ? name : "Mitspieler", message, look.skin, look.shirtColor);
+  }
+
   private frameDive(dt: number, time: number): void {
     const dive = this.dive!;
     this.diveWalk.update(dt);
-    const me = this.myName();
-    const peers = this.netPeers
-      .filter((player) => (player.doing ?? "").startsWith("Taucht") && player.name !== me)
-      .map((player) => ({ name: player.name, x: player.lookX, z: player.lookZ }));
-    const info = dive.update(dt, this.city, peers);
+    const info = dive.update(dt, this.city);
     if (!dive.active) return;
     // The waves above drag the diver along
     if (info.push.x !== 0 || info.push.z !== 0) {
@@ -10250,6 +10290,10 @@ export class Game {
         this.diveWalk.x = nx;
         this.diveWalk.z = nz;
       }
+    }
+    if (this.mode === "multi" && this.socket?.connected && time - this.diveSentAt > 95 && this.peers.some((player) => !this.isSelfPlayer(player.id) && (player.doing ?? "").startsWith("Taucht"))) {
+      this.diveSentAt = time;
+      this.socket.emit("dive", dive.message());
     }
     dive.render();
     this.paintDiveHud(info);
@@ -10343,6 +10387,8 @@ export class Game {
       hud.style.setProperty("--dive-depth", depthVar);
     }
 
+    this.paintDiveAttack(hud, info.attack);
+
     if (performance.now() > this.diveToastUntil) {
       if (info.nearTreasure) {
         const msg = info.nearTreasure === "perle" ? "Eine Riesenmuschel! Hinschwimmen und die Perle holen." : info.nearTreasure === "longboard" ? "Da steckt ein altes Surfbrett im Riff!" : "Da glitzert etwas am Grund. Hinschwimmen zum Aufheben.";
@@ -10416,6 +10462,12 @@ export class Game {
       },
       shark() {
         self.dive?.forceShark();
+      },
+      forceMonster() {
+        self.dive?.forceMonster();
+      },
+      diveCompany() {
+        return self.dive?.company() ?? null;
       },
       shoot(x: number, y: number) {
         self.diveShoot(x, y);

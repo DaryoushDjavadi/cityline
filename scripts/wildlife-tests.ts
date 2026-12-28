@@ -11,6 +11,7 @@ import {
   WILD_ROAD_RANGE,
   WILD_SPAWN_MIN_DIST,
   WILD_THREAT_RADIUS,
+  WILDLIFE,
   Zone,
   activeWildlife,
   applyCommand,
@@ -39,6 +40,20 @@ function flatCity(biome: "temperate" | "arid" | "alpine" | "tropical" | "archipe
   // Ensure progress is initialized
   stepSimulation(city);
   return city;
+}
+
+// 0. Switched off: none appear, and old towns lose the ones they have
+{
+  ok("off by default", !WILDLIFE.on);
+  WILDLIFE.on = true;
+  const city = flatCity();
+  ok("one animal from before", !!spawnWildAnimal(city));
+  WILDLIFE.on = false;
+  ok("hidden at once", activeWildlife(city) === null);
+  for (let i = 0; i < 300; i += 1) stepSimulation(city);
+  ok("gone from the town", city.progress!.wildlife === undefined);
+  ok("nobody can be spawned", spawnWildAnimal(city) === null);
+  WILDLIFE.on = true;
 }
 
 // 1. Wilderness spawning respects distance from buildings, water, biome species & max cap

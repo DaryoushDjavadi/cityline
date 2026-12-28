@@ -7,6 +7,26 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.248.0",
+    at: "28. Dez 2026, 23:10 Uhr",
+    title: "Zu zweit tauchen",
+    items: [
+      "Am selben Boot können jetzt mehrere gleichzeitig tauchen. Wer oben ist, bekommt „Mittauchen“ angeboten",
+      "Unter Wasser seht ihr euch als Taucher mit Namen, samt Harpune. Gefangene Fische sind bei beiden weg, der Laderaum ist gemeinsam",
+      "Das Seeungeheuer ist für alle Taucher dasselbe, ihr könnt es zusammen vertreiben",
+      "Das Seeungeheuer kommt viel seltener, höchstens alle paar Minuten",
+      "Greift es an, schnappen Zähne ins Bild und ein Schild mit Pfeil zeigt, woher es kommt",
+    ],
+  },
+  {
+    version: "0.247.1",
+    at: "28. Dez 2026, 22:55 Uhr",
+    title: "Keine wilden Tiere mehr",
+    items: [
+      "Die wilden Tiere in der Stadt sind erstmal raus, auch die Warnungen dazu. Die Tiere im Zoo bleiben",
+    ],
+  },
+  {
     version: "0.247.0",
     at: "28. Dez 2026, 22:44 Uhr",
     title: "Monsterwellen",

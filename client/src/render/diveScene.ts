@@ -10,13 +10,17 @@
  */
 import { uploadUsed } from "./instanceUpload.ts";
 import * as THREE from "three";
+import { DiverFigure } from "./diverFigure.ts";
 import { DiveSurf, SURF_CEILING_CUT, makeSurfCeilingUniforms } from "./diveSurf.ts";
 import { PointPool, type SurfWaveSim } from "./surfWaves.ts";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import {
   CELL_SIZE,
   DIVE_RADIUS,
+  MONSTER_PHASES,
   SEA_SPECIES,
+  type DiveMessage,
+  type MonsterPhase,
   findSurfSpots,
   reefAt,
   surfLocalToWorld,
@@ -635,23 +639,6 @@ function wreckGeometry(): THREE.BufferGeometry {
   return merged(parts);
 }
 
-function diverGeometry(): THREE.BufferGeometry {
-  const body = new THREE.CapsuleGeometry(0.24, 1.0, 4, 8);
-  body.rotateX(Math.PI / 2);
-  const head = new THREE.SphereGeometry(0.17, 8, 6);
-  head.translate(0, 0.05, 0.78);
-  const mask = new THREE.BoxGeometry(0.22, 0.1, 0.08);
-  mask.translate(0, 0.08, 0.93);
-  const tank = new THREE.CylinderGeometry(0.11, 0.11, 0.7, 8);
-  tank.rotateX(Math.PI / 2);
-  tank.translate(0, 0.27, 0.05);
-  const finL = new THREE.BoxGeometry(0.18, 0.03, 0.5);
-  finL.translate(0.12, 0, -1.0);
-  const finR = finL.clone();
-  finR.translate(-0.24, 0, 0);
-  return merged([part(body, 0x1f2a36), part(head, 0x15181c), part(mask, 0xf2b33d), part(tank, 0xe2452b), part(finL, 0xf2b33d), part(finR, 0xf2b33d)]);
-}
-
 // ------------------------------------------------------------------ world model
 
 const SHAPE: Record<string, [number, number, number]> = {
@@ -677,6 +664,7 @@ interface School {
   home: THREE.Vector3;
   center: THREE.Vector3;
   fear: number;
+  t0: number;
   t: number;
   radius: number;
   speedK: number;
@@ -717,6 +705,33 @@ const FIGHT_PRICE = 90;
 const caughtUntil = new Map<string, number>();
 const FISH_RESPAWN_MS = 150_000;
 
+/** Seconds spent under water since the game was started, and when the monster shows up next: rare, whether the dives are long or short. */
+let underWater = 0;
+let monsterDue = 240 + Math.random() * 240;
+const monsterRest = (): number => underWater + 420 + Math.random() * 360;
+/** No word from a friend for so long: they are gone. */
+const FRIEND_GONE_MS = 4000;
+
+const turn = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
+
+/** Another player under water. */
+interface DiveFriend {
+  name: string;
+  figure: DiverFigure;
+  sign: THREE.Sprite;
+  spear: THREE.Mesh;
+  line: THREE.Line;
+  /** Their eyes, gliding to `want`. */
+  pos: THREE.Vector3;
+  want: THREE.Vector3;
+  yaw: number;
+  pitch: number;
+  speed: number;
+  breath: number;
+  last: DiveMessage;
+  at: number;
+}
+
 const REEF_WAVE_FRAG = `varying vec3 vW; varying vec3 vN; varying vec3 vData;`;
 
 export interface DiveEvents {
@@ -728,7 +743,7 @@ export interface DiveEvents {
   /** 0.185: Underwater sea monster events. */
   onMonster?: (
     event: "appear" | "telegraph" | "hit" | "flee" | "hurt" | "emergency" | "retreat",
-    detail?: { hpLeft?: number; playerHits?: number },
+    detail?: { hpLeft?: number; playerHits?: number; mine?: boolean },
   ) => void;
   say(text: string): void;
   sound(cue: "shot" | "hit" | "find" | "hook" | "reel" | "snap" | "wash"): void;
@@ -746,6 +761,8 @@ export interface DiveInfo {
   monster: "none" | "stalk" | "telegraph" | "lunge" | "flee";
   /** 0.188: Remaining sea monster hits (0..3) while active. */
   monsterHp: number;
+  /** The monster winds up or lunges: at a friend or at this player, from where (0 = ahead, + = right). */
+  attack: { friend: string; lunge: boolean; charge: number; angle: number } | null;
   /** 0..1 red hit-flash intensity right after a monster bite. */
   hitFlash: number;
   reload: number;
@@ -818,8 +835,7 @@ export class DiveScene {
   private monsterEyeMat!: THREE.MeshBasicMaterial;
   private monsterSegs: THREE.Mesh[] = [];
   private monsterTail!: THREE.Mesh;
-  private monsterPhase: "idle" | "stalk" | "telegraph" | "lunge" | "flee" = "idle";
-  private monsterAt = 0;
+  private monsterPhase: MonsterPhase = "idle";
   private monsterT = 0;
   private monsterPos = new THREE.Vector3();
   private monsterYaw = 0;
@@ -843,8 +859,13 @@ export class DiveScene {
   private yaw = 0;
   private pitch = 0;
   private sway = 0;
-  private peerMesh!: THREE.InstancedMesh;
-  private readonly peerPos = new Map<string, THREE.Vector3>();
+  private readonly friends = new Map<string, DiveFriend>();
+  private myId = "";
+  /** The friend who leads the monster, empty = this player. */
+  private monsterLead = "";
+  /** Whom the monster is after, empty = this player. */
+  private prey = "";
+  private sent: { fish: string[]; hit: number; bite: string } = { fish: [], hit: 0, bite: "" };
   private readonly ray = new THREE.Raycaster();
   private readonly tmpM = new THREE.Matrix4();
   private readonly tmpQ = new THREE.Quaternion();
@@ -860,7 +881,7 @@ export class DiveScene {
   private events: DiveEvents | null = null;
   private lowQuality: boolean;
 
-  constructor(private readonly renderer: THREE.WebGLRenderer, low: boolean) {
+  constructor(private readonly renderer: THREE.WebGLRenderer, low: boolean, private readonly nameSign: (name: string) => THREE.Sprite) {
     this.lowQuality = low;
     this.shared = {
       uTime: { value: 0 },
@@ -1232,18 +1253,14 @@ export class DiveScene {
     this.monsterTail = new THREE.Mesh(merged(tailParts), this.monsterSkinMat);
     this.monsterRoot.add(this.monsterTail);
     this.monsterRoot.visible = false;
-
-    // Other divers (co-op).
-    this.peerMesh = new THREE.InstancedMesh(diverGeometry(), uwMaterial(s, { vertexColors: true }), 4);
-    this.peerMesh.count = 0;
-    this.peerMesh.frustumCulled = false;
   }
 
   // ------------------------------------------------------------ open / close
 
   /** Build the reef around the boat. */
-  open(city: CityState, boat: ResearchBoat, events: DiveEvents, sims: readonly SurfWaveSim[] = []): void {
+  open(city: CityState, boat: ResearchBoat, events: DiveEvents, sims: readonly SurfWaveSim[] = [], myId = ""): void {
     this.close();
+    this.myId = myId;
     this.active = true;
     this.city = city;
     this.boat = boat;
@@ -1270,7 +1287,7 @@ export class DiveScene {
     this.monsterEyeMat.color.setHex(0xffbe3b);
     this.root.clear();
     this.spearLine.visible = false;
-    this.root.add(this.dome, this.surface, this.shafts, this.particles, this.bubbles, this.boatHull, this.rope, this.shark, this.monsterRoot, this.peerMesh, this.spearLine, this.sparks.points);
+    this.root.add(this.dome, this.surface, this.shafts, this.particles, this.bubbles, this.boatHull, this.rope, this.shark, this.monsterRoot, this.spearLine, this.sparks.points);
     this.gun.add(this.spear);
     this.spear.position.set(0, 0.044, -0.32);
     this.spear.rotation.set(0, Math.PI, 0);
@@ -1278,8 +1295,6 @@ export class DiveScene {
     this.tumble = 0;
     this.reefs = findSurfSpots(city).filter((r) => Math.hypot(r.originX - this.cx, r.originZ - this.cz) < this.half + 60);
     this.buildHeights(city);
-    const boatFloor = -this.floorAt(this.cx, this.cz);
-    this.monsterAt = boatFloor >= 7.5 ? 12 + Math.random() * 8 : 15 + Math.random() * 10;
     this.buildFloor();
     const seed = (Math.round(this.cx / 20) * 73856093) ^ (Math.round(this.cz / 20) * 19349663);
     this.scatter(city, seed >>> 0);
@@ -1350,6 +1365,10 @@ export class DiveScene {
   close(): void {
     if (!this.active) return;
     this.active = false;
+    for (const id of [...this.friends.keys()]) this.dropFriend(id);
+    this.sent = { fish: [], hit: 0, bite: "" };
+    this.monsterLead = "";
+    this.prey = "";
     this.monsterPhase = "idle";
     this.monsterRoot.visible = false;
     this.monsterShake = 0;
@@ -1714,7 +1733,9 @@ export class DiveScene {
         home: new THREE.Vector3(entry.x, y, entry.z),
         center: new THREE.Vector3(entry.x, y, entry.z),
         fear: 0,
-        t: rand() * 100,
+        // By the clock on the wall: friends see the schools at the same place
+        t0: rand() * 100,
+        t: 0,
         radius: 0.6 + Math.sqrt(entry.count) * sp.size * 0.9,
         speedK: 0.6 + rand() * 0.5,
         bottom,
@@ -1930,7 +1951,7 @@ export class DiveScene {
 
   // ------------------------------------------------------------ per frame
 
-  update(dt: number, city: CityState, peers: { name: string; x: number; z: number }[]): DiveInfo {
+  update(dt: number, city: CityState): DiveInfo {
     this.city = city;
     const boat = city.progress?.sea?.boats.find((b) => b.id === this.boatId) ?? this.boat;
     this.boat = boat;
@@ -1978,13 +1999,13 @@ export class DiveScene {
     }
     this.updateShafts(cam);
     this.updateBubbles(dt, cam);
+    this.updateFriends(dt, cam);
     this.updateFish(dt, cam);
     this.updateSpear(dt, cam);
     this.sparks.update(dt);
     this.updateTreasure(cam, city);
     this.updateShark(dt, cam);
     this.updateMonster(dt, cam);
-    this.updatePeers(dt, peers);
     // 0.190: Smooth gun swim sway, snappy recoil kickback + muzzle flip, and tensioned rubber band animation
     this.kick = Math.max(0, this.kick - dt * 4.6);
     const reloadTilt = this.spearState === "ready" && this.reloadLeft > 0 ? Math.sin(sat(this.reloadLeft / 0.7) * Math.PI) * 0.14 : 0;
@@ -2054,6 +2075,7 @@ export class DiveScene {
       shark: this.sharkPhase === "warn" ? "warn" : this.sharkPhase === "near" ? "near" : "none",
       monster: this.monsterPhase === "idle" ? "none" : this.monsterPhase,
       monsterHp: this.monsterHp,
+      attack: this.attack(),
       hitFlash: this.monsterVignetteFlash,
       reload: this.spearState === "ready" ? this.reloadLeft : 1,
       reloadFrac: this.spearState === "ready" ? Math.min(1, Math.max(0, this.reloadLeft / 0.7)) : 1,
@@ -2146,14 +2168,14 @@ export class DiveScene {
     sizes.needsUpdate = true;
   }
 
-  private spawnBubbleBurst(origin: THREE.Vector3, count: number): void {
+  private spawnBubbleBurst(origin: THREE.Vector3, count: number, wide = 1.1): void {
     let spawned = 0;
     for (let i = 0; i < 40 && spawned < count; i += 1) {
       const b = this.bubbleData[i]!;
       if (b.life > 0.4) continue;
-      b.x = origin.x + (Math.random() - 0.5) * 1.1;
+      b.x = origin.x + (Math.random() - 0.5) * wide;
       b.y = origin.y + (Math.random() - 0.5) * 0.8;
-      b.z = origin.z + (Math.random() - 0.5) * 1.1;
+      b.z = origin.z + (Math.random() - 0.5) * wide;
       b.v = 1.1 + Math.random() * 1.3;
       b.life = 1.8 + Math.random() * 1.4;
       spawned += 1;
@@ -2162,13 +2184,17 @@ export class DiveScene {
 
   private updateFish(dt: number, cam: THREE.Vector3): void {
     const now = performance.now();
+    const clock = Date.now() / 1000;
     const step = Math.min(dt, 0.05);
     const desired = this.tmpV;
     const away = this.tmpW;
     for (const s of this.schools) {
-      s.t += step * s.speedK;
+      s.t = s.t0 + clock * s.speedK;
+      // Fish keep away from whoever is closest
+      let by = cam;
+      for (const friend of this.friends.values()) if (friend.pos.distanceToSquared(s.center) < by.distanceToSquared(s.center)) by = friend.pos;
       s.fear = Math.max(0, s.fear - step * 0.22);
-      const toDiver = s.center.distanceTo(cam);
+      const toDiver = s.center.distanceTo(by);
       if (toDiver < 2.6 + s.sp.size * 2.2) s.fear = Math.max(s.fear, 0.45);
       // wander around home, or flee away from the diver
       const wr = 3 + s.radius * 1.5;
@@ -2177,7 +2203,7 @@ export class DiveScene {
       let ty = s.home.y + Math.sin(s.t * 0.13) * (s.bottom ? 0 : 0.6);
       desired.set(tx, ty, tz);
       if (s.fear > 0.05) {
-        away.subVectors(s.center, cam);
+        away.subVectors(s.center, by);
         away.y *= 0.3;
         away.normalize();
         desired.copy(s.center).addScaledVector(away, 10 * s.fear);
@@ -2226,9 +2252,9 @@ export class DiveScene {
         if (s.bottom) desired.y = this.floorAt(desired.x, desired.z) + s.bottom;
         const steer = away.subVectors(desired, f.pos).multiplyScalar(1.8 + s.fear * 2);
         f.vel.addScaledVector(steer, step);
-        const close = f.pos.distanceTo(cam);
+        const close = f.pos.distanceTo(by);
         if (close < 3.2) {
-          const push = this.tmpS.subVectors(f.pos, cam).normalize().multiplyScalar((3.2 - close) * 5 * f.sp.speed);
+          const push = this.tmpS.subVectors(f.pos, by).normalize().multiplyScalar((3.2 - close) * 5 * f.sp.speed);
           f.vel.addScaledVector(push, step);
         }
         f.vel.multiplyScalar(1 - Math.min(0.9, step * 1.6));
@@ -2360,6 +2386,7 @@ export class DiveScene {
     const ok = this.events?.onCatch(f.fish.sp.id) ?? false;
     if (ok) {
       caughtUntil.set(f.fish.key, performance.now() + FISH_RESPAWN_MS);
+      this.sent.fish.push(f.fish.key);
       this.events?.sound("hit");
     } else {
       f.fish.hooked = false;
@@ -2438,6 +2465,7 @@ export class DiveScene {
                 f.hooked = true;
                 this.spearFish = f;
                 caughtUntil.set(f.key, performance.now() + FISH_RESPAWN_MS);
+                this.sent.fish.push(f.key);
                 this.events?.sound("hit");
               }
               this.spearState = "back";
@@ -2541,6 +2569,7 @@ export class DiveScene {
     const boat = this.boat;
     const safe = (boat ? Math.hypot(boat.x - cam.x, boat.z - cam.z) < 7 : false) || cam.y > -1.1;
     if (this.sharkPhase === "idle") {
+      if (this.friendShark(dt)) return;
       this.shark.visible = false;
       if (this.time > this.sharkAt && !safe && cam.y < -2.5 && this.monsterPhase === "idle") {
         this.sharkPhase = "warn";
@@ -2609,13 +2638,18 @@ export class DiveScene {
   }
 
   private onMonsterHarpoonHit(hitPos: THREE.Vector3): void {
-    this.monsterHp -= 1;
     this.monsterHitFlash = 1;
     this.spawnBubbleBurst(hitPos, this.lowQuality ? 8 : 16);
+    if (this.monsterLead) {
+      // Whoever leads the monster counts the hits
+      this.sent.hit += 1;
+      return;
+    }
+    this.monsterHp -= 1;
     if (this.monsterHp <= 0) {
       this.monsterPhase = "flee";
       this.monsterT = 0;
-      this.events?.onMonster?.("flee", { hpLeft: 0 });
+      this.events?.onMonster?.("flee", { hpLeft: 0, mine: true });
     } else {
       // Interrupt telegraph or lunge & recoil back to circling
       if (this.monsterPhase === "telegraph" || this.monsterPhase === "lunge") {
@@ -2628,13 +2662,16 @@ export class DiveScene {
   }
 
   private updateMonster(dt: number, cam: THREE.Vector3): void {
-    const boat = this.boat;
-    const nearBoat = boat ? Math.hypot(boat.x - cam.x, boat.z - cam.z) < 6.5 : false;
-    const atSurface = cam.y > -0.95;
+    underWater += dt;
+    if (this.followMonster(dt)) return;
+    // Two divers, one monster: only one of them brings it in, and it is after whoever is out in the open
+    if (this.monsterPhase !== "flee" && !this.exposed(this.prey)) this.prey = this.pickPrey() ?? this.prey;
+    const open = this.exposed(this.prey);
+    if (this.prey) cam = this.friends.get(this.prey)?.pos ?? cam;
 
     if (this.monsterPhase === "idle") {
       this.monsterRoot.visible = false;
-      if (this.time > this.monsterAt && !nearBoat && !atSurface && cam.y < -1.2 && this.sharkPhase === "idle") {
+      if (underWater > monsterDue && open && cam.y < -1.2 && this.sharkPhase === "idle" && ![...this.friends.keys()].some((id) => id < this.myId)) {
         this.monsterPhase = "stalk";
         this.monsterT = 0;
         this.monsterHp = 3;
@@ -2661,7 +2698,7 @@ export class DiveScene {
     this.monsterT += dt;
 
     // Retreating to the boat or surface during stalking makes the monster break off
-    if ((nearBoat || atSurface) && this.monsterPhase !== "flee") {
+    if (!open && this.monsterPhase !== "flee") {
       this.monsterPhase = "flee";
       this.monsterT = 0;
       this.events?.onMonster?.("retreat");
@@ -2742,7 +2779,14 @@ export class DiveScene {
       waveFreq = 10.5;
       waveAmp = 0.48;
 
-      if (!this.monsterLungeHit && this.monsterPos.distanceTo(cam) < 2.75) {
+      if (!this.monsterLungeHit && this.prey && this.monsterPos.distanceTo(cam) < 2.75) {
+        // The friend is bitten: they feel it on their side
+        this.sent.bite = this.prey;
+        this.monsterPhase = "stalk";
+        this.monsterT = 0;
+        this.monsterOrbitAngle = Math.atan2(this.monsterPos.x - cam.x, this.monsterPos.z - cam.z) + this.monsterOrbitDir * 0.9;
+        this.prey = this.pickPrey() ?? this.prey;
+      } else if (!this.monsterLungeHit && this.monsterPos.distanceTo(cam) < 2.75) {
         this.monsterLungeHit = true;
         this.monsterPlayerHits += 1;
         this.monsterShake = 1;
@@ -2764,6 +2808,7 @@ export class DiveScene {
         this.monsterPhase = "stalk";
         this.monsterT = 0;
         this.monsterOrbitAngle = Math.atan2(this.monsterPos.x - cam.x, this.monsterPos.z - cam.z);
+        this.prey = this.pickPrey() ?? this.prey;
       }
     } else if (this.monsterPhase === "flee") {
       // Swim away and dive deep into the abyss
@@ -2788,8 +2833,8 @@ export class DiveScene {
         this.monsterPhase = "idle";
         this.monsterT = 0;
         this.monsterRoot.visible = false;
-        const depthNow = Math.max(0, -cam.y);
-        this.monsterAt = this.time + (depthNow >= 7 ? 24 + Math.random() * 16 : 34 + Math.random() * 20);
+        this.prey = "";
+        monsterDue = monsterRest();
         return;
       }
     }
@@ -2800,6 +2845,11 @@ export class DiveScene {
       this.monsterPos.y = Math.max(flNow + 1.1, Math.min(-1.05, this.monsterPos.y));
     }
 
+    this.poseMonster(dt, jawOpen, waveFreq, waveAmp);
+  }
+
+  /** Head, jaw, body and tail along a sinuous spine, eyes by mood. */
+  private poseMonster(dt: number, jawOpen: number, waveFreq: number, waveAmp: number): void {
     // Hit flash & eye color
     this.monsterHitFlash = Math.max(0, this.monsterHitFlash - dt * 3.2);
     this.monsterSkinMat.uniforms.uGlow!.value = 0.04 + this.monsterHitFlash * 0.9;
@@ -2855,29 +2905,233 @@ export class DiveScene {
     this.monsterTail.rotation.set(this.monsterPitch, this.monsterYaw + Math.cos(tailPh) * 0.35, 0, "YXZ");
   }
 
-  private updatePeers(dt: number, peers: { name: string; x: number; z: number }[]): void {
-    let k = 0;
-    const count = Math.min(peers.length, 4);
-    for (let i = 0; i < count; i += 1) {
-      const p = peers[i]!;
-      let at = this.peerPos.get(p.name);
-      const floor = this.floorAt(p.x, p.z);
-      const y = Math.max(floor + 1.2, Math.min(-1.2, floor * 0.5));
-      if (!at) {
-        at = new THREE.Vector3(p.x, y, p.z);
-        this.peerPos.set(p.name, at);
-      }
-      const prev = this.tmpW.copy(at);
-      at.lerp(this.tmpV.set(p.x, y, p.z), Math.min(1, dt * 2));
-      const yaw = Math.atan2(at.x - prev.x, at.z - prev.z);
-      this.tmpE.set(0.1, Number.isFinite(yaw) && at.distanceTo(prev) > 0.001 ? yaw : 0, Math.sin(this.time * 2 + k) * 0.1, "YXZ");
-      this.tmpQ.setFromEuler(this.tmpE);
-      this.tmpM.compose(at, this.tmpQ, this.tmpS.set(1, 1, 1));
-      this.peerMesh.setMatrixAt(k, this.tmpM);
-      k += 1;
+  // ------------------------------------------------------------ friends under water
+
+  /** Word from another diver. `skin` and `stripe` dress their figure. */
+  receive(id: string, name: string, message: DiveMessage, skin: number, stripe: number): void {
+    if (!this.active) return;
+    const p = message.p;
+    // Diving somewhere else on the island
+    if (!p || Math.hypot(p[0]! - this.cx, p[2]! - this.cz) > this.half * 1.6) {
+      this.dropFriend(id);
+      return;
     }
-    this.peerMesh.count = k;
-    uploadUsed(this.peerMesh.instanceMatrix, this.peerMesh.count);
+    let friend = this.friends.get(id);
+    if (!friend) {
+      const figure = new DiverFigure(uwMaterial(this.shared, { vertexColors: true, glow: 0.25 }), skin, stripe);
+      const sign = this.nameSign(name);
+      const spear = new THREE.Mesh(this.spear.geometry, this.spear.material);
+      const line = new THREE.Line(new THREE.BufferGeometry().setAttribute("position", new THREE.BufferAttribute(new Float32Array(6), 3)), this.spearLine.material);
+      line.frustumCulled = false;
+      this.root.add(figure.root, sign, spear, line);
+      const at = new THREE.Vector3(p[0], p[1], p[2]);
+      friend = { name, figure, sign, spear, line, pos: at, want: at.clone(), yaw: p[3]!, pitch: p[4]!, speed: 0, breath: 1.5, last: message, at: 0 };
+      this.friends.set(id, friend);
+      this.events?.say(`${name} taucht mit dir.`);
+    }
+    if (message.h && !friend.last.h) this.events?.say(`Ein Hai ist hinter ${name} her!`);
+    friend.want.set(p[0]!, p[1]!, p[2]!);
+    friend.last = message;
+    friend.at = performance.now();
+    for (const key of message.fish ?? []) this.fishGone(key);
+    if (message.hit && !this.monsterLead && this.isMonsterActive()) for (let i = 0; i < message.hit && this.monsterHp > 0; i += 1) this.onMonsterHarpoonHit(this.monsterHead.position);
+    if (message.bite && message.bite === this.myId) this.bitten();
+  }
+
+  dropFriend(id: string): void {
+    const friend = this.friends.get(id);
+    if (!friend) return;
+    this.friends.delete(id);
+    this.root.remove(friend.figure.root, friend.sign, friend.spear, friend.line);
+    friend.figure.dispose();
+    friend.line.geometry.dispose();
+    friend.sign.material.map?.dispose();
+    friend.sign.material.dispose();
+    if (this.prey === id) this.prey = "";
+  }
+
+  /** What the friends have to know now; catches and hits are handed over once. */
+  message(): DiveMessage {
+    const round = (v: number): number => Math.round(v * 100) / 100;
+    const c = this.camera.position;
+    const out: DiveMessage = { p: [round(c.x), round(c.y), round(c.z), round(turn(this.yaw)), round(this.pitch)] };
+    if (this.spearState !== "ready") out.s = [round(this.spearPos.x), round(this.spearPos.y), round(this.spearPos.z)];
+    if (this.monsterPhase !== "idle" && !this.monsterLead) {
+      out.m = [MONSTER_PHASES.indexOf(this.monsterPhase), this.monsterHp, round(this.monsterPos.x), round(this.monsterPos.y), round(this.monsterPos.z), round(turn(this.monsterYaw)), round(this.monsterPitch)];
+    }
+    if (out.m) out.t = this.prey || this.myId;
+    if (this.sharkPhase !== "idle") out.h = [round(this.sharkPos.x), round(this.sharkPos.y), round(this.sharkPos.z), round(turn(this.sharkYaw))];
+    if (this.sent.fish.length > 0) out.fish = this.sent.fish.splice(0, 6);
+    if (this.sent.hit > 0) out.hit = this.sent.hit;
+    if (this.sent.bite) out.bite = this.sent.bite;
+    this.sent.hit = 0;
+    this.sent.bite = "";
+    return out;
+  }
+
+  /** A friend has caught it. */
+  private fishGone(key: string): void {
+    caughtUntil.set(key, performance.now() + FISH_RESPAWN_MS);
+    for (const school of this.schools) {
+      if (!key.startsWith(`${school.key}:`)) continue;
+      const fish = school.fish.find((f) => f.key === key);
+      if (!fish || !fish.alive || fish.hooked) return;
+      fish.alive = false;
+      school.fear = 1;
+      this.scales(fish.pos, 9);
+      return;
+    }
+  }
+
+  private updateFriends(dt: number, cam: THREE.Vector3): void {
+    const now = performance.now();
+    for (const [id, friend] of this.friends) {
+      if (now - friend.at > FRIEND_GONE_MS) {
+        this.dropFriend(id);
+        continue;
+      }
+      const { figure, pos, want, last, sign, spear, line } = friend;
+      const from = this.tmpW.copy(pos);
+      if (pos.distanceToSquared(want) > 400) pos.copy(want);
+      const k = 1 - Math.exp(-dt * 9);
+      pos.lerp(want, k);
+      friend.speed += (from.distanceTo(pos) / Math.max(dt, 0.001) - friend.speed) * Math.min(1, dt * 6);
+      friend.yaw += turn(last.p![3]! - friend.yaw) * k;
+      friend.pitch += (last.p![4]! - friend.pitch) * k;
+      // The camera looks along -z, the figure along +z with its neck a little behind the eyes
+      const yaw = friend.yaw + Math.PI;
+      const { root } = figure;
+      root.position.set(pos.x - Math.sin(yaw) * 0.25, pos.y - 0.07, pos.z - Math.cos(yaw) * 0.25);
+      figure.update(dt, yaw, friend.pitch, friend.speed);
+      const far = pos.distanceTo(cam);
+      // Nobody wants to see the inside of the other mask
+      root.visible = far > 0.7;
+      const size = Math.min(1.2, Math.max(Math.min(0.3, far * 0.07), far * 0.034));
+      sign.scale.set(size * (sign.userData.ratio as number), size, 1);
+      sign.position.set(pos.x, pos.y + 0.55 + size * 0.6, pos.z);
+      sign.visible = root.visible;
+      friend.breath -= dt;
+      if (friend.breath <= 0) {
+        friend.breath = 3.2 + Math.random();
+        this.spawnBubbleBurst(pos, 5, 0.25);
+      }
+      spear.visible = line.visible = !!last.s;
+      if (last.s) {
+        const at = this.tmpV.set(last.s[0]!, last.s[1]!, last.s[2]!);
+        const muzzle = figure.muzzle.getWorldPosition(this.tmpV2);
+        if (!line.userData.out) spear.position.copy(muzzle);
+        spear.position.lerp(at, 1 - Math.exp(-dt * 16));
+        spear.lookAt(this.tmpS.copy(spear.position).multiplyScalar(2).sub(muzzle));
+        const ends = line.geometry.getAttribute("position") as THREE.BufferAttribute;
+        ends.setXYZ(0, muzzle.x, muzzle.y, muzzle.z);
+        ends.setXYZ(1, spear.position.x, spear.position.y, spear.position.z);
+        ends.needsUpdate = true;
+      }
+      line.userData.out = !!last.s;
+    }
+  }
+
+  /** The shark that is after a friend, to be seen but not to be feared. */
+  private friendShark(dt: number): boolean {
+    for (const { last } of this.friends.values()) {
+      if (!last.h) continue;
+      const at = this.tmpV.set(last.h[0]!, last.h[1]!, last.h[2]!);
+      if (!this.shark.visible || this.sharkPos.distanceToSquared(at) > 400) {
+        this.sharkPos.copy(at);
+        this.sharkYaw = last.h[3]!;
+      }
+      const k = 1 - Math.exp(-dt * 7);
+      this.sharkPos.lerp(at, k);
+      this.sharkYaw += turn(last.h[3]! - this.sharkYaw) * k;
+      this.shark.visible = true;
+      this.shark.position.copy(this.sharkPos);
+      this.shark.rotation.set(0, this.sharkYaw + Math.sin(this.time * 3.2) * 0.12, 0, "YXZ");
+      return true;
+    }
+    return false;
+  }
+
+  /** Away from the boat and the surface: this player (empty) or a friend. */
+  private exposed(id: string): boolean {
+    const at = id ? this.friends.get(id)?.pos : this.camera.position;
+    if (!at) return false;
+    return at.y <= -0.95 && !(this.boat && Math.hypot(this.boat.x - at.x, this.boat.z - at.z) < 6.5);
+  }
+
+  private attack(): DiveInfo["attack"] {
+    const lunge = this.monsterPhase === "lunge";
+    if (!lunge && this.monsterPhase !== "telegraph") return null;
+    let friend = this.prey ? this.friends.get(this.prey)?.name ?? "" : "";
+    if (this.monsterLead) {
+      const lead = this.friends.get(this.monsterLead);
+      const target = lead?.last.t ?? "";
+      friend = target === this.myId ? "" : target === this.monsterLead ? lead!.name : this.friends.get(target)?.name ?? "";
+    }
+    const c = this.camera.position;
+    return { friend, lunge, charge: Math.min(1, this.monsterT / 1.15), angle: -turn(Math.atan2(c.x - this.monsterPos.x, c.z - this.monsterPos.z) - this.yaw) };
+  }
+
+  /** Everyone gets their turn. */
+  private pickPrey(): string | null {
+    const open = ["", ...this.friends.keys()].filter((id) => this.exposed(id));
+    return open.length > 0 ? open[Math.floor(Math.random() * open.length)]! : null;
+  }
+
+  private bitten(): void {
+    if (this.monsterPhase === "idle" || this.monsterPhase === "flee") return;
+    this.monsterPlayerHits += 1;
+    this.monsterShake = 1;
+    this.monsterVignetteFlash = 1;
+    this.spawnBubbleBurst(this.camera.position, this.lowQuality ? 8 : 14);
+    this.events?.onMonster?.(this.monsterPlayerHits >= 2 ? "emergency" : "hurt", { playerHits: this.monsterPlayerHits, hpLeft: this.monsterHp });
+  }
+
+  /** A friend leads the monster: same place, same mood here. */
+  private followMonster(dt: number): boolean {
+    let lead = "";
+    for (const [id, friend] of this.friends) if (friend.last.m && (this.monsterPhase === "idle" || this.monsterLead || id < this.myId)) lead = id;
+    if (!lead) {
+      if (!this.monsterLead) return false;
+      // Its diver went up
+      this.monsterLead = "";
+      if (this.monsterPhase !== "flee") this.events?.onMonster?.("retreat");
+      this.monsterPhase = "idle";
+      this.monsterRoot.visible = false;
+      monsterDue = monsterRest();
+      return true;
+    }
+    const m = this.friends.get(lead)!.last.m!;
+    const phase = MONSTER_PHASES[m[0]!]!;
+    const at = this.tmpV.set(m[2]!, m[3]!, m[4]!);
+    const before = this.monsterPhase;
+    const fresh = before === "idle" || this.monsterLead !== lead;
+    this.monsterLead = lead;
+    this.monsterPhase = phase;
+    this.monsterT = phase === before ? this.monsterT + dt : 0;
+    if (fresh) {
+      this.monsterHp = m[1]!;
+      this.monsterPos.copy(at);
+      this.monsterYaw = m[5]!;
+      if (phase !== "flee") this.events?.onMonster?.("appear", { hpLeft: this.monsterHp });
+    } else {
+      if (m[1]! < this.monsterHp) {
+        this.monsterHp = m[1]!;
+        this.monsterHitFlash = 1;
+        if (this.monsterHp > 0) this.events?.onMonster?.("hit", { hpLeft: this.monsterHp });
+      }
+      if (phase !== before) {
+        if (phase === "flee") this.events?.onMonster?.(this.monsterHp <= 0 ? "flee" : "retreat", { hpLeft: this.monsterHp });
+        else if (phase === "telegraph") this.events?.onMonster?.("telegraph", { hpLeft: this.monsterHp });
+      }
+    }
+    const k = 1 - Math.exp(-dt * 9);
+    this.monsterPos.lerp(at, k);
+    this.monsterYaw += turn(m[5]! - this.monsterYaw) * k;
+    this.monsterPitch += (m[6]! - this.monsterPitch) * k;
+    this.monsterRoot.visible = true;
+    const wild = phase === "lunge" ? 10.5 : phase === "flee" ? 9.5 : phase === "telegraph" ? 8 : 4.6;
+    this.poseMonster(dt, phase === "lunge" ? 0.72 : phase === "telegraph" ? 0.6 : 0.08 + Math.sin(this.time * 2.4) * 0.04, wild, phase === "stalk" ? 0.42 : 0.52);
+    return true;
   }
 
   render(): void {
@@ -2890,6 +3144,19 @@ export class DiveScene {
       schools: this.schools.map((s) => ({ species: s.sp.id, x: s.center.x, y: s.center.y, z: s.center.z, alive: s.fish.filter((f) => f.alive).length })),
       treasure: this.treasures.map((t) => ({ id: t.spot.id, kind: t.spot.kind, x: t.pos.x, y: t.pos.y, z: t.pos.z, visible: t.mesh.visible })),
       floor: this.floorAt(this.camera.position.x, this.camera.position.z),
+    };
+  }
+
+  /** For tests: bring the monster now. */
+  forceMonster(): void {
+    monsterDue = 0;
+  }
+
+  /** For tests: who else is here and what the monster does. */
+  company(): { friends: { name: string; x: number; y: number; z: number; harpoon: boolean }[]; monster: string; lead: string; prey: string; hp: number; at: number[] } {
+    return {
+      friends: [...this.friends.values()].map((f) => ({ name: f.name, x: f.pos.x, y: f.pos.y, z: f.pos.z, harpoon: f.spear.visible })),
+      monster: this.monsterPhase, lead: this.monsterLead, prey: this.prey, hp: this.monsterHp, at: this.monsterPos.toArray(),
     };
   }
 

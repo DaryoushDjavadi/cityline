@@ -15,6 +15,8 @@ const ROAD_BIT = 16;
 const SERVICE_TIERPARK = 20;
 const ZONE_RESIDENTIAL = 1;
 
+/** Wild animals around the town are switched off for now. `on: true` brings all of it back. */
+export const WILDLIFE = { on: false };
 export const MAX_WILD_ANIMALS = 3;
 export const WILD_SPAWN_MIN_DIST = 6;
 export const WILD_ANIMAL_MIN_SEP = 10;
@@ -394,7 +396,7 @@ export function cloneWildlife(raw: unknown): WildlifeState | undefined {
 }
 
 export function ensureWildlife(city: CityState): WildlifeState | null {
-  if (!city.progress || city.progress.off) return null;
+  if (!WILDLIFE.on || !city.progress || city.progress.off) return null;
   if (!city.progress.wildlife) {
     city.progress.wildlife = { seq: 1, animals: [], missions: [] };
   }
@@ -402,7 +404,7 @@ export function ensureWildlife(city: CityState): WildlifeState | null {
 }
 
 export function activeWildlife(city: CityState): WildlifeState | null {
-  if (!city.progress || city.progress.off) return null;
+  if (!WILDLIFE.on || !city.progress || city.progress.off) return null;
   return city.progress.wildlife ?? null;
 }
 
@@ -562,6 +564,8 @@ function moveAnimalToward(animal: WildAnimalState, tx: number, ty: number, speed
 }
 
 export function stepWildlife(city: CityState): void {
+  // Towns that still have some lose them
+  if (!WILDLIFE.on && city.progress?.wildlife) delete city.progress.wildlife;
   const wl = ensureWildlife(city);
   if (!wl) return;
 

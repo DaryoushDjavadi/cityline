@@ -56,6 +56,9 @@ b.send("mine", { cell: 12, x: 1, z: -2, yaw: 0.5 });
 await wait(400);
 assert.equal(b.last("mine")?.act, "fuse", "the lit fuse in the mine arrives");
 assert.equal(a.last("mine")?.z, -2, "the friend in the mine arrives");
+a.send("dive", { p: [1, -4, 2, 0, 0], fish: ["s1:2"] });
+await wait(300);
+assert.deepEqual(b.last("dive")?.fish, ["s1:2"], "what a diver catches arrives");
 assert.ok(JSON.stringify(b.last("chat")).includes("Hallo Bo"), "chat arrives");
 
 // Ada builds a road: Bo gets the same city
