@@ -159,6 +159,8 @@ export function mountIslandMaker(): IslandMaker {
     // Game hotkeys must not hear typing in here
     event.stopPropagation();
     if (event.key === "Escape") close();
+    // "Fertig" on the phone keyboard: put it away, the whole screen comes back
+    if (event.key === "Enter" && event.target instanceof HTMLInputElement && event.target.type === "text") event.target.blur();
   });
 
   chooseBiome("temperate");

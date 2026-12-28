@@ -6443,7 +6443,7 @@ body[data-walk="on"]:has(.walk-excavator-btn) #timebar { top: calc(max(12px, env
 .im-slider input::-moz-range-thumb { width: 18px; height: 18px; border-radius: 50%; background: var(--cl-paper); border: 3px solid var(--cl-gold-deep); }
 .im-seed { display: grid; gap: 5px; padding: 10px 0; border-top: 1px solid var(--ls-reiter); font-size: 14px; font-weight: 600; }
 .im-seed small { font-size: 12px; font-weight: 500; color: var(--ls-tinte-2); }
-#island-maker input[type="text"], #room { font-size: 16px; min-width: 0; width: 100%; box-sizing: border-box; padding: 9px 11px; border: 1px solid var(--ls-reiter); border-radius: var(--cl-r); background: var(--ls-karte); color: var(--ls-tinte); }
+#island-maker input[type="text"], #room { font-size: 16px; min-width: 0; width: 100%; min-height: 44px; box-sizing: border-box; padding: 9px 11px; border: 1px solid var(--ls-reiter); border-radius: var(--cl-r); background: var(--ls-karte); color: var(--ls-tinte); }
 .im-foot {
   grid-area: foot; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: end; gap: 14px;
   padding: 12px max(16px, env(safe-area-inset-right)) calc(env(safe-area-inset-bottom) + 12px) max(16px, env(safe-area-inset-left));
@@ -6469,12 +6469,20 @@ body[data-walk="on"]:has(.walk-excavator-btn) #timebar { top: calc(max(12px, env
 @media (max-height: 480px) and (orientation: landscape) {
   #island-maker { grid-template-columns: minmax(0, 1fr) minmax(280px, 340px); }
   .im-foot { padding-top: 7px; padding-bottom: calc(env(safe-area-inset-bottom) + 7px); }
-  .im-name { grid-template-columns: auto minmax(0, 1fr); align-items: center; }
+  .im-name { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 10px; }
   .im-blurb { min-height: 0; }
   .im-facts { bottom: 8px; font-size: 14px; max-width: 190px; }
   .im-dice { bottom: 10px; }
   .im-dice button { padding: 8px 10px; font-size: 14px; }
 }
+
+/* Keyboard open: only what is being typed, the island and the create button */
+#island-maker.kb-open { grid-template: minmax(0, 1fr) auto / minmax(0, 1fr); grid-template-areas: "stage" "foot"; }
+#island-maker.kb-open .im-head, #island-maker.kb-open .im-panel, #island-maker.kb-open .im-dice, #island-maker.kb-open .im-facts { display: none; }
+#island-maker.kb-open .im-foot { padding-bottom: 10px; }
+#island-maker.kb-open:has(#map-seed:focus) { grid-template: minmax(0, 1fr) / minmax(0, 1fr); grid-template-areas: "panel"; }
+#island-maker.kb-open:has(#map-seed:focus) .im-panel { display: block; }
+#island-maker.kb-open:has(#map-seed:focus) .im-stage, #island-maker.kb-open:has(#map-seed:focus) .im-foot { display: none; }
 
 /* Menus scroll up and down only: no sideways sliding, no accidental zoom, no zoom when tapping a text field */
 .sheet, .lobby-sheet { overflow-x: hidden; touch-action: pan-y; }
