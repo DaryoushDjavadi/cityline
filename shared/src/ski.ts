@@ -4,7 +4,7 @@ import { climateAt, type WeatherKind } from "./climate.ts";
 import { cityBuildingRot, cityRotYaw } from "./city.ts";
 import { sampleLiveTerrainHeight } from "./terraforming.ts";
 import { cellFlattened, snowLineOf } from "./terrain.ts";
-import { ServiceKind, type CityState, type ServiceId } from "./types.ts";
+import { ServiceKind, type CityState } from "./types.ts";
 
 /** Default snow depth (0–100 cm / %) for fresh or legacy cities. */
 export const DEFAULT_SNOW_DEPTH = 68;
@@ -777,32 +777,4 @@ export function downhillRot(city: CityState, cell: number): number {
   const { gx, gz } = cellSlope(city, cell);
   if (Math.abs(gx) < 0.02 && Math.abs(gz) < 0.02) return 0;
   return Math.abs(gx) > Math.abs(gz) ? (gx < 0 ? 1 : 3) : gz < 0 ? 0 : 2;
-}
-
-export interface FunparkObstacle {
-  cell: number;
-  kind: ServiceId;
-  x: number;
-  y: number;
-  z: number;
-  yaw: number;
-  /** Rise per world unit towards +x and +z: obstacles lie on the slope. */
-  gx: number;
-  gz: number;
-}
-
-/** Collect all placed Funpark obstacles (Kicker, Rail, Funbox, Pipe) with live terrain heights. */
-export function collectFunparkObstacles(city: CityState): FunparkObstacle[] {
-  const out: FunparkObstacle[] = [];
-  for (let i = 0; i < city.services.length; i += 1) {
-    const kind = city.services[i] as ServiceId;
-    if (!isFunparkService(kind)) continue;
-    const { x: gx, y: gy } = cellCoords(city, i);
-    const spot = cellToWorld(city, gx, gy);
-    const { y, gx: slopeX, gz: slopeZ } = cellSlope(city, i);
-    const rot = cityBuildingRot(city, i);
-    const yaw = rot !== null ? cityRotYaw(rot) : 0;
-    out.push({ cell: i, kind, x: spot.x, y, z: spot.z, yaw, gx: slopeX, gz: slopeZ });
-  }
-  return out;
 }

@@ -1,5 +1,6 @@
 /** Serializable progress state (no runtime imports, so types.ts can use it without cycles). */
 import type { CityState } from "./types.ts";
+import { cloneFunpark, type FunparkTune } from "./funparkTune.ts";
 import { cloneZoo, type ZooState } from "./zoo.ts";
 import { cloneSea, type SeaState } from "./sea.ts";
 import { cloneLogistics, type LogisticsState } from "./logistics.ts";
@@ -122,6 +123,8 @@ export interface CityProgress {
   mines?: MineExplorationState;
   /** 0.198: Explizite Ausrichtung von Stadt-Gebäuden (0=+z/Süd, 1=+x/Ost, 2=-z/Nord, 3=-x/West). */
   buildingRot?: Record<number, number>;
+  /** Fine-tuned snow park pieces: direction, tilt, height, length, paint (funpark.ts). */
+  funpark?: Record<number, FunparkTune>;
   /** 0.211: 2-point chairlift endpoints keyed by valley station cell index. */
   skiLifts?: Record<number, { summitCell: number; model?: number }>;
   /** Tourismuszentrum: trainees, reserve and job postings. Missing on old saves. */
@@ -230,6 +233,7 @@ export function cloneProgress(raw: unknown): CityProgress | undefined {
     ...(p.wildlife ? (() => { const wildlife = cloneWildlife(p.wildlife); return wildlife ? { wildlife } : {}; })() : {}),
     ...(p.mines ? (() => { const mines = cloneMineExploration(p.mines); return mines ? { mines } : {}; })() : {}),
     ...(p.buildingRot ? (() => { const buildingRot = cloneBuildingRot(p.buildingRot); return buildingRot ? { buildingRot } : {}; })() : {}),
+    ...(p.funpark ? (() => { const funpark = cloneFunpark(p.funpark); return funpark ? { funpark } : {}; })() : {}),
     ...(p.skiLifts ? (() => { const skiLifts = cloneSkiLifts(p.skiLifts); return skiLifts ? { skiLifts } : {}; })() : {}),
     ...(p.tourism ? { tourism: copyTourism(p.tourism) } : {}),
   };

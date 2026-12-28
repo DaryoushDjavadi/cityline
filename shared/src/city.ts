@@ -1,5 +1,6 @@
 import { applyTerrainBrush } from "./terraforming.ts";
-import { LIFT_MODELS, isLiftSummit, isOnRun, skiLiftPlacementBlockReason, skiRuns, skiSpanRoute, computeSkiRunRoute, validateSkiLiftSpan } from "./ski.ts";
+import { cleanFunparkTune } from "./funparkTune.ts";
+import { LIFT_MODELS, isFunparkService, isLiftSummit, isOnRun, skiLiftPlacementBlockReason, skiRuns, skiSpanRoute, computeSkiRunRoute, validateSkiLiftSpan } from "./ski.ts";
 import { chooseEvent, landmarkBlock, populationOf, RANKS, rankFor } from "./progress.ts";
 import { buildingInfo, readBudget, refundForLevel, serviceInfo, woodRefundForLevel, woodRefundForService } from "./catalog.ts";
 import {
@@ -927,6 +928,11 @@ function clearBuildingRot(city: CityState, index: number): void {
     delete map[index];
     if (Object.keys(map).length === 0) delete city.progress!.buildingRot;
   }
+  const tuned = city.progress?.funpark;
+  if (tuned && index in tuned) {
+    delete tuned[index];
+    if (Object.keys(tuned).length === 0) delete city.progress!.funpark;
+  }
   const lifts = city.progress?.skiLifts;
   if (lifts && index in lifts) {
     delete lifts[index];
@@ -936,9 +942,22 @@ function clearBuildingRot(city: CityState, index: number): void {
 
 function moveBuildingRot(city: CityState, from: number, to: number): void {
   const old = cityBuildingRot(city, from);
+  const tuned = city.progress?.funpark?.[from];
   clearBuildingRot(city, from);
   if (old !== null) setBuildingRot(city, to, old);
   else clearBuildingRot(city, to);
+  // Paint, length and direction come along, the exact spot and the join to a neighbour do not
+  if (tuned) setFunparkTune(city, to, { yaw: tuned.yaw, len: tuned.len, color: tuned.color });
+}
+
+function setFunparkTune(city: CityState, index: number, raw: unknown): void {
+  const tune = cleanFunparkTune(raw);
+  const map = city.progress?.funpark;
+  if (tune) (ensureProgress(city).funpark ??= {})[index] = tune;
+  else if (map && index in map) {
+    delete map[index];
+    if (Object.keys(map).length === 0) delete city.progress!.funpark;
+  }
 }
 
 export function applyCommand(city: CityState, command: Command): ApplyResult {
@@ -963,8 +982,22 @@ export function applyCommand(city: CityState, command: Command): ApplyResult {
       return { ok: false, reason: "rejected", spent: 0, applied, rejected: [index] };
     }
     const current = cityBuildingRot(city, index) ?? defaultCityBuildingRot(city, index);
+    const tuned = city.progress?.funpark?.[index];
+    if (tuned?.yaw !== undefined && typeof command.rot !== "number") {
+      setFunparkTune(city, index, { ...tuned, yaw: tuned.yaw + 90 });
+      city.revision += 1;
+      return { ok: true, spent: 0, applied: [index], rejected };
+    }
     const nextRot = typeof command.rot === "number" ? (((command.rot % 4) + 4) % 4) : ((current + 1) & 3);
     setBuildingRot(city, index, nextRot);
+    city.revision += 1;
+    return { ok: true, spent: 0, applied: [index], rejected };
+  }
+
+  if (command.type === "funpark") {
+    const index = command.index;
+    if (!isFunparkService(city.services[index] ?? 0)) return { ok: false, reason: "rejected", spent: 0, applied, rejected: [index] };
+    setFunparkTune(city, index, command.tune);
     city.revision += 1;
     return { ok: true, spent: 0, applied: [index], rejected };
   }
@@ -1261,6 +1294,7 @@ export function applyCommand(city: CityState, command: Command): ApplyResult {
     city.skills[index] = 0;
     if (typeof command.rot === "number" && canRotateCityCell(city, index)) setBuildingRot(city, index, command.rot);
     else clearBuildingRot(city, index);
+    if (isFunparkService(command.kind)) setFunparkTune(city, index, command.tune ?? null);
     city.funds -= spent;
     city.revision += 1;
     if (command.kind === ServiceKind.Tourism) ensureProgress(city);

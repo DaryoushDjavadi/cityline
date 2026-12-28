@@ -8,6 +8,7 @@ import {
   CELL_SIZE,
   ServiceKind,
   collectFunparkObstacles,
+  nextGrind,
   LIFT_MODELS,
   computeSkiRunRoute,
   liftModelOf,
@@ -152,6 +153,8 @@ const SINK_SEC = 2.6;
 const DISMOUNT_SPEED = 2.6;
 /** Half the board length in world units (nose to centre). */
 const BOARD_HALF = 1.18;
+/** Bar or deck above the snow. */
+const GRIND_TOP = 1.42;
 const GRAVITY = 21.5;
 
 export class SnowboardRide {
@@ -203,7 +206,7 @@ export class SnowboardRide {
   // Grind state
   private grinding = false;
   private grindObs: FunparkObstacle | null = null;
-  private grindDir = 1;
+  private grindDir: 1 | -1 = 1;
   private grindCooldown = 0;
   private grindTime = 0;
   private grindsDone = 0;
@@ -1154,10 +1157,16 @@ export class SnowboardRide {
       this.grindTime += safeDt;
       const axisX = Math.sin(this.grindObs.yaw) * this.grindDir;
       const axisZ = Math.cos(this.grindObs.yaw) * this.grindDir;
-      const grindSpeed = Math.max(12, this.speed);
+      // Uphill costs speed, downhill gives some
+      const grindSpeed = Math.max(9, this.speed - this.grindObs.rise * this.grindDir * 9 * safeDt);
       this.x += axisX * grindSpeed * safeDt;
       this.z += axisZ * grindSpeed * safeDt;
-      this.y = this.grindObs.y + 1.42 + (this.x - this.grindObs.x) * this.grindObs.gx + (this.z - this.grindObs.z) * this.grindObs.gz;
+      const along = (this.x - this.grindObs.x) * axisX + (this.z - this.grindObs.z) * axisZ;
+      // Slide on to the middle of the bar instead of riding along beside it
+      const pull = Math.min(1, safeDt * 14);
+      this.x += (this.grindObs.x + axisX * along - this.x) * pull;
+      this.z += (this.grindObs.z + axisZ * along - this.z) * pull;
+      this.y = this.grindObs.y + GRIND_TOP + along * this.grindDir * this.grindObs.rise;
       this.yaw = Math.atan2(axisX, axisZ);
       this.speed = grindSpeed;
       this.vx = axisX * grindSpeed;
@@ -1165,12 +1174,21 @@ export class SnowboardRide {
       this.carveRoll = Math.sin(this.grindTime * 8) * 0.14;
       this.emitSpray(2, true);
 
-      // Exit grind when past end of rail/box (~4.5 world units from center)
-      const relX = this.x - this.grindObs.x;
-      const relZ = this.z - this.grindObs.z;
-      const along = relX * axisX + relZ * axisZ;
-      if (along > 4.4 || this.grindTime > 2.2) {
-        this.finishGrind(false);
+      if (along > this.grindObs.len / 2) {
+        // Rails and boxes set end to end are one long line
+        const next = nextGrind(this.obstacles, this.grindObs, this.grindDir);
+        if (next) {
+          this.grindObs = next.obstacle;
+          this.grindDir = next.dir;
+          this.combo += 1;
+          this.pendingPoints += 80;
+          playSfx("click");
+        } else {
+          this.vy = this.grindObs.rise * this.grindDir * grindSpeed;
+          this.finishGrind(false);
+          this.airborne = true;
+          this.airTime = 0;
+        }
       }
     } else {
       // 4. Downhill terrain gravity + carving physics
@@ -1442,7 +1460,7 @@ export class SnowboardRide {
       const dx = this.x - obs.x;
       const dz = this.z - obs.z;
       const d2 = dx * dx + dz * dz;
-      if (d2 > 30) continue;
+      if (d2 > 110) continue;
 
       if (obs.kind === ServiceKind.FunparkPipe && !this.airborne && d2 < 20) {
         this.vy = 16.5;
@@ -1455,11 +1473,16 @@ export class SnowboardRide {
         return;
       }
 
-      if ((obs.kind === ServiceKind.FunparkRail || obs.kind === ServiceKind.FunparkBox) && !this.grinding && this.grindCooldown <= 0 && d2 < 16) {
+      if ((obs.kind === ServiceKind.FunparkRail || obs.kind === ServiceKind.FunparkBox) && !this.grinding && this.grindCooldown <= 0) {
         // Snap smoothly onto the rail/box axis!
         const axisX = Math.sin(obs.yaw);
         const axisZ = Math.cos(obs.yaw);
         const dot = this.vx * axisX + this.vz * axisZ;
+        const along = (dx * axisX + dz * axisZ) * (dot >= 0 ? 1 : -1);
+        const beside = Math.abs(dx * axisZ - dz * axisX);
+        // Only from the end or the side in roughly its direction, with a good piece of it still ahead
+        if (Math.abs(dot) < Math.hypot(this.vx, this.vz) * 0.5 || beside > 2.4 || along < -obs.len / 2 - 1.2 || along > obs.len / 2 - 1.5) continue;
+        if (this.y > obs.y + 7) continue;
         this.grindDir = dot >= 0 ? 1 : -1;
         this.grinding = true;
         this.grindObs = obs;

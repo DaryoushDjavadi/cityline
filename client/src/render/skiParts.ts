@@ -1,5 +1,6 @@
 /** Everything built on the mountain (docs/STYLE.md): hut, rental shop, snow cannon and the four park features. Front is +z. */
 import { box, signText, type Part } from "./models.ts";
+import { ServiceKind } from "../../../shared/src/index.ts";
 import { STYLE } from "./modelStyle.ts";
 import { CANNON_TILT, KICKER } from "./skiShapes.ts";
 
@@ -162,7 +163,16 @@ function snowStakes(x: number, z: number, y = 0): Part[] {
   return [cyl(x, y + 1, z, 0.06, 2.4, brick), box(x, y + 1.95, z + 0.34, 0.04, 0.42, 0.66, yellow)];
 }
 
-export function fpKickerParts(): Part[] {
+/** Stands for the main colour while a model is taken apart: these parts are painted by the player. */
+const PAINT = 0x010203;
+
+/** The same model twice: everything that keeps its colour, and the painted parts in white. */
+export function splitPaint(make: (main?: number, second?: number) => Part[]): { bare: Part[]; paint: Part[] } {
+  const parts = make(PAINT, cream);
+  return { bare: parts.filter((p) => p.color !== PAINT), paint: parts.filter((p) => p.color === PAINT).map((p) => ({ ...p, color: 0xffffff })) };
+}
+
+export function fpKickerParts(main: number = teal, _second?: number): Part[] {
   const { length, width, height, lip } = KICKER;
   const parts: Part[] = [];
   const top = (u: number): number => height * Math.pow(Math.max(0, u), 1.55);
@@ -176,36 +186,36 @@ export function fpKickerParts(): Part[] {
     parts.push(box(0, mid + 0.02, z, width - 0.5, 0.2, Math.hypot(step, b - a) + 0.05, i % 2 ? SNOW : 0xeaf1f8, { rx: -Math.atan2(b - a, step) }));
     if (mid > 0.12) parts.push(box(0, mid / 2 - 0.55, z, width, mid + 1.05, step + 0.01, SNOW_SHADE));
   }
-  parts.push(box(0, height + 0.1, lip - 0.1, width - 0.5, 0.06, 0.2, teal, { rx: -0.38 }));
+  parts.push(box(0, height + 0.1, lip - 0.12, width - 0.5, 0.07, 0.36, main, { rx: -0.38 }));
   // Rough shovelled flanks, a shovel left in the snow
   for (const side of [-1, 1]) for (let i = 0; i < 4; i += 1) parts.push(blob(side * (width / 2 + 0.1), 0.1 + i * 0.22, lip - 0.5 - (3 - i) * 1.35, 0.75 + i * 0.12, SNOW, 0.45 + i * 0.28));
   parts.push(...snowStakes(-width / 2 - 0.5, lip), ...snowStakes(width / 2 + 0.5, lip), cyl(3.35, 0.95, -1.9, 0.04, 1.6, WOOD, { rz: 0.25 }), box(3.55, 0.25, -1.9, 0.42, 0.5, 0.06, brick, { rz: 0.25 }));
   return parts;
 }
 
-export function fpRailParts(): Part[] {
-  const parts: Part[] = [box(0, -0.35, 0, 2.6, 0.9, 8.6, SNOW), box(0, 0.42, -4.05, 1.6, 0.3, 1.5, SNOW, { rx: -0.35 })];
+export function fpRailParts(main: number = brick, second: number = yellow): Part[] {
+  const parts: Part[] = [box(0, -1.85, 0, 2.6, 3.9, 8.6, SNOW), box(0, 0.42, -4.05, 1.6, 0.3, 1.5, SNOW, { rx: -0.35 })];
   for (const z of [-3.2, -1.1, 1.1, 3.2]) parts.push(box(-0.3, 0.72, z, 0.1, 1.2, 0.12, plum, { rz: -0.35 }), box(0.3, 0.72, z, 0.1, 1.2, 0.12, plum, { rz: 0.35 }));
   // Fat round bar in striped paint, bent down at the end
-  for (let i = 0; i < 8; i += 1) parts.push(cyl(0, 1.3, -3.5 + i, 0.15, 1.01, i % 2 ? yellow : brick, { rx: Math.PI / 2 }));
-  parts.push(cyl(0, 1.16, 4.2, 0.15, 0.75, brick, { rx: Math.PI / 2 + 0.45 }), cyl(0, 1.16, -4.2, 0.15, 0.75, yellow, { rx: Math.PI / 2 - 0.45 }), ...snowStakes(-1.9, -3.9), ...snowStakes(1.9, -3.9));
+  for (let i = 0; i < 8; i += 1) parts.push(cyl(0, 1.3, -3.5 + i, 0.15, 1.01, i % 2 ? second : main, { rx: Math.PI / 2 }));
+  parts.push(cyl(0, 1.16, 4.2, 0.15, 0.75, main, { rx: Math.PI / 2 + 0.45 }), cyl(0, 1.16, -4.2, 0.15, 0.75, second, { rx: Math.PI / 2 - 0.45 }), ...snowStakes(-1.9, -3.9), ...snowStakes(1.9, -3.9));
   return parts;
 }
 
-export function fpBoxParts(): Part[] {
-  const parts: Part[] = [box(0, -0.35, 0, 3.6, 0.9, 8.8, SNOW), box(0, 0.72, 0, 2, 1.1, 7.4, teal), box(0, 1.3, 0, 2.2, 0.14, 7.7, white)];
+export function fpBoxParts(main: number = teal, second: number = yellow): Part[] {
+  const parts: Part[] = [box(0, -1.85, 0, 3.6, 3.9, 8.8, SNOW), box(0, 0.72, 0, 2, 1.1, 7.4, main), box(0, 1.3, 0, 2.2, 0.14, 7.7, white)];
   for (const side of [-1, 1]) {
     parts.push(cyl(side * 1.1, 1.34, 0, 0.07, 7.7, brick, { rx: Math.PI / 2 }));
-    for (let i = 0; i < 7; i += 1) parts.push(box(side * 1.02, 0.74, -3 + i, 0.05, 0.55, 0.55, i % 2 ? yellow : cream, { rx: Math.PI / 4 }));
+    for (let i = 0; i < 7; i += 1) parts.push(box(side * 1.02, 0.74, -3 + i, 0.05, 0.55, 0.55, i % 2 ? second : cream, { rx: Math.PI / 4 }));
   }
-  for (let i = 0; i < 5; i += 1) parts.push(box(0, 1.38, -2.8 + i * 1.4, 1.5, 0.02, 0.3, i % 2 ? brick : yellow, { ry: 0.5 }));
+  for (let i = 0; i < 5; i += 1) parts.push(box(0, 1.38, -2.8 + i * 1.4, 1.5, 0.02, 0.3, i % 2 ? brick : second, { ry: 0.5 }));
   for (const end of [-1, 1]) for (let i = 0; i < 3; i += 1) parts.push(box(0, 0.98 - i * 0.36, end * (4 + i * 0.32), 2.1, 0.24, 0.6, SNOW, { rx: end * 0.72 }));
   parts.push(...snowStakes(-2, -4), ...snowStakes(2, -4));
   return parts;
 }
 
 /** Halfpipe: two quarter circles of snow with decks, coping line and flags. */
-export function fpPipeParts(): Part[] {
+export function fpPipeParts(main: number = teal, _second?: number): Part[] {
   const R = 2.5;
   const flat = 1.35;
   const parts: Part[] = [box(0, -0.35, 0, 9.2, 0.9, 9, SNOW_SHADE), box(0, 0.14, 0, flat * 2 + 0.3, 0.16, 9, SNOW)];
@@ -219,8 +229,15 @@ export function fpPipeParts(): Part[] {
       parts.push(box(side * (x + 0.12), y / 2 - 0.1, 0, (R * 1.4) / n, Math.max(0.1, y), 8.96, SNOW_SHADE));
     }
     const lip = 0.2 + R * (1 - Math.cos(1.4));
-    parts.push(box(side * 4.25, lip / 2 - 0.05, 0, 0.8, lip + 0.1, 9, SNOW), box(side * 3.88, lip + 0.04, 0, 0.14, 0.1, 9, teal));
+    parts.push(box(side * 4.25, lip / 2 - 0.05, 0, 0.8, lip + 0.1, 9, SNOW), box(side * 3.88, lip + 0.04, 0, 0.14, 0.1, 9, main));
     for (const z of [-4.2, 4.2]) parts.push(...snowStakes(side * 4.35, z, lip - 0.4));
   }
   return parts;
 }
+
+export const FUNPARK_PARTS: Record<number, (main?: number, second?: number) => Part[]> = {
+  [ServiceKind.FunparkKicker]: fpKickerParts,
+  [ServiceKind.FunparkRail]: fpRailParts,
+  [ServiceKind.FunparkBox]: fpBoxParts,
+  [ServiceKind.FunparkPipe]: fpPipeParts,
+};

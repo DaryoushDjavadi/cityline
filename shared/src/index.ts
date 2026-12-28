@@ -53,6 +53,8 @@ export * from "./pitbike.ts";
 export * from "./politics.ts";
 export * from "./terraforming.ts";
 export * from "./ski.ts";
+export * from "./funpark.ts";
+export * from "./funparkTune.ts";
 export * from "./moneytown.ts";
 export * from "./showPark.ts";
 export * from "./showTowns.ts";

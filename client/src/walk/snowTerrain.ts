@@ -122,7 +122,7 @@ export function buildSnowGates(city: CityState, gates: readonly SnowGate[]): THR
 /** The built kickers of the snow park are real ramps as well. They turn with the building and lie on its slope. */
 export function builtKickers(obstacles: readonly FunparkObstacle[]): SnowJump[] {
   return obstacles.filter((o) => o.kind === ServiceKind.FunparkKicker).map((o) => ({
-    x: o.x + Math.sin(o.yaw) * KICKER.lip, z: o.z + Math.cos(o.yaw) * KICKER.lip, yaw: o.yaw, length: KICKER.length, width: KICKER.width, height: KICKER.height,
+    x: o.x + Math.sin(o.yaw) * KICKER.lip, z: o.z + Math.cos(o.yaw) * KICKER.lip, yaw: o.yaw, length: KICKER.length, width: KICKER.width, height: KICKER.height * o.scale,
   }));
 }
 
