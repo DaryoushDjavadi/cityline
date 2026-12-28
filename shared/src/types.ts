@@ -1,6 +1,7 @@
 import { TERRAIN_DELTA_MAX, TERRAIN_DELTA_STEP } from "./terraforming.ts";
 import { RELIEF_MAX } from "./relief.ts";
 import { cloneProgress, type CityProgress } from "./progressState.ts";
+import type { FunparkTune } from "./funparkTune.ts";
 import type { ZooOp } from "./zoo.ts";
 import type { SeaOp } from "./sea.ts";
 import type { HouseUpgradeId } from "./construction.ts";
@@ -204,7 +205,7 @@ export type Command =
   | { type: "strip"; cells: number[]; layer: "line" | "pipe" | "rail" }
   | { type: "rail"; cells: number[] }
   | { type: "station"; index: number }
-  | { type: "service"; index: number; kind: ServiceId; rot?: number; summitCell?: number; liftModel?: number }
+  | { type: "service"; index: number; kind: ServiceId; rot?: number; summitCell?: number; liftModel?: number; tune?: FunparkTune }
   | { type: "budget"; index: number; value: number }
   | { type: "gift"; index: number }
   | { type: "hire"; workplace: number; home: number; slot: number }
@@ -226,6 +227,7 @@ export type Command =
   | { type: "move"; from: number; to: number }
   /** 0.198: rotate one placed city building by 90° clockwise (or to explicit 0–3 facing). */
   | { type: "rotate"; index: number; rot?: number }
+  | { type: "funpark"; index: number; tune: FunparkTune | null }
   | { type: "tourism"; action: "track"; home: number; slot: number; role: "janitor" | "artist" | "mascot" | "ranger" }
   | { type: "tourism"; action: "post"; role: "janitor" | "artist" | "mascot" | "ranger" }
   | { type: "tourism"; action: "postcancel"; role: "janitor" | "artist" | "mascot" | "ranger" }

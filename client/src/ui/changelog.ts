@@ -7,6 +7,19 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.230.0",
+    at: "28. Dez 2026, 02:15 Uhr",
+    title: "Funpark zum Selberbauen",
+    items: [
+      "Funpark: Tippe ein gebautes Rail, eine Funbox, einen Kicker oder eine Halfpipe an. Du kannst das Teil drehen, verschieben und in acht Farben anmalen.",
+      "Rails und Boxen lassen sich dazu neigen, höher setzen und länger oder kürzer machen. Beim Kicker stellst du ein, wie hoch der Absprung ist.",
+      "Rails und Boxen rasten hintereinander ein, auch in Kurven. Willst du das nicht, schalte „Einrasten“ beim Bauen aus.",
+      "Snowboard: Du rutschst von einem Rail direkt aufs nächste und bekommst dafür Extrapunkte.",
+      "Neue Teile liegen gleich in Fahrtrichtung auf dem Hang.",
+      "Handy: Ein Ereignis verdeckt kein offenes Fenster mehr, sondern wartet, bis du es schließt.",
+    ],
+  },
+  {
     version: "0.229.2",
     at: "28. Dez 2026, 01:50 Uhr",
     title: "Fertige Städte laden wieder",

@@ -90,6 +90,15 @@ import {
   canRotateCityCell,
   defaultCityBuildingRot,
   downhillRot,
+  funparkJoins,
+  funparkPose,
+  funparkTune,
+  funparkYaw,
+  isFunparkService,
+  isGrindKind,
+  snapFunpark,
+  type FunparkPose,
+  type FunparkTune,
   isSkiService,
   pickCityRay,
   type CityPickHit,
@@ -394,9 +403,9 @@ const HINTS: Partial<Record<ToolId, string>> = {
   ski_lodge: `Berghütte am Hang (${COST.skiLodge.toLocaleString("de-DE")} €). Steigert Wintertourismus & Einnahmen.`,
   ski_rental: `Equipment-Verleih an der Piste (${COST.skiRental.toLocaleString("de-DE")} €). Snowboard- & Ski-Verleih.`,
   snow_cannon: `Schneekanone (${COST.snowCannon.toLocaleString("de-DE")} €). Erzeugt aktiven Kunstschnee für die Piste (Auto / Ein / Aus).`,
-  fp_kicker: `Funpark-Kicker (${COST.fpKicker.toLocaleString("de-DE")} €). Mit R drehen für große Airs & Flips.`,
-  fp_rail: `Funpark-Rail (${COST.fpRail.toLocaleString("de-DE")} €). Mit R drehen für 50-50- & Boardslide-Grinds.`,
-  fp_box: `Funpark-Funbox (${COST.fpBox.toLocaleString("de-DE")} €). Mit R drehen für Grinds & Trick-Kombos.`,
+  fp_kicker: `Funpark-Kicker (${COST.fpKicker.toLocaleString("de-DE")} €). Liegt in Fahrtrichtung, R dreht. Nach dem Bauen antippen zum Einstellen.`,
+  fp_rail: `Funpark-Rail (${COST.fpRail.toLocaleString("de-DE")} €). Rastet hinter anderen ein, R dreht. Nach dem Bauen antippen zum Einstellen.`,
+  fp_box: `Funpark-Funbox (${COST.fpBox.toLocaleString("de-DE")} €). Rastet hinter Rails ein, R dreht. Nach dem Bauen antippen zum Einstellen.`,
   fp_pipe: `Funpark-Halfpipe (${COST.fpPipe.toLocaleString("de-DE")} €). Mit R drehen für gewaltige Airs.`,
   cityhall: `Rathaus (Wahrzeichen) neben eine Straße. ${COST.hall.toLocaleString("de-DE")} €. +6 % Einnahmen.`,
   tvtower: `Fernsehturm (Wahrzeichen) neben eine Straße. ${COST.tower.toLocaleString("de-DE")} €. Tourismus und Einnahmen.`,
@@ -691,6 +700,16 @@ export class Game {
     onSnowCannonMode: (mode: SnowCannonMode) => {
       if (this.selected < 0) return;
       this.setBudget(snowCannonBudgetForMode(mode));
+    },
+    onFunpark: {
+      preview: (tune) => { if (this.selected >= 0) this.view.previewFunpark(this.city, this.selected, tune); },
+      save: (tune) => this.saveFunpark(tune),
+      snap: () => {
+        const joined = this.selected >= 0 ? snapFunpark(this.city, this.selected) : null;
+        if (!joined) return;
+        playSfx("place");
+        this.saveFunpark(joined);
+      },
     },
     onAllSnowCannons: (mode: SnowCannonMode) => {
       for (const index of cellsWith(this.city.services, ServiceKind.SnowCannon)) {
@@ -3004,6 +3023,7 @@ export class Game {
     this.liftDrag = null;
     this.view.setSkiLiftPreview(this.city, null, null, true);
     this.cityPlacement.setTool(isCityToolRotatable(tool), 0);
+    this.funparkTurn = 0;
     this.cityConfirmBar?.hide();
     this.hud.setTool(tool);
     const tfMode = this.terraformModeOf(tool);
@@ -4326,6 +4346,74 @@ export class Game {
     this.syncLock();
   }
 
+  /** Turned by hand while placing, in steps of 15 degrees. */
+  private funparkTurn = 0;
+  private funparkSnap = localStorage.getItem("cityline.funparkSnap") !== "0";
+
+  /** How a new snow park piece lies: along the run, turned by the player, and joined to its neighbour if wanted. */
+  private funparkDraft(cell: number, kind: ServiceId): { tune: FunparkTune; snapped: boolean } {
+    const tune: FunparkTune = { yaw: (funparkYaw(this.city, cell) + this.funparkTurn) % 360 };
+    const joined = this.funparkSnap ? snapFunpark(this.city, cell, tune, kind) : null;
+    return { tune: joined ?? tune, snapped: joined !== null };
+  }
+
+  private funparkShown = -1;
+
+  private showFunpark(cell: number, kind: ServiceId): void {
+    const tune = funparkTune(this.city, cell);
+    const pose = funparkPose(this.city, cell);
+    const fresh = this.funparkShown !== cell || document.body.dataset.inspect !== "on";
+    this.funparkShown = cell;
+    const joins = isGrindKind(kind) ? funparkJoins(this.city, cell, pose) : 0;
+    const slope = Math.round((Math.atan(Math.abs(pose.rise)) * 180) / Math.PI);
+    const kicker = kind === ServiceKind.FunparkKicker;
+    const info = serviceInfo(kind);
+    this.hud.showInspect({
+      kind: "field",
+      kicker: "Skigebiet · Funpark",
+      title: kicker ? "Kicker" : kind === ServiceKind.FunparkRail ? "Rail" : kind === ServiceKind.FunparkBox ? "Funbox" : "Halfpipe",
+      stats: [
+        { icon: "box", label: "Länge", value: `${pose.len.toLocaleString("de-DE", { maximumFractionDigits: 1 })} m` },
+        { icon: "home", label: "Liegt", value: slope === 0 ? "eben" : `${slope}° ${pose.rise < 0 ? "bergab" : "bergauf"}` },
+        ...(isGrindKind(kind) ? [{ icon: "work" as const, label: "Verbunden", value: joins === 0 ? "mit keinem" : joins === 1 ? "an 1 Ende" : "an 2 Enden", tone: joins > 0 ? "good" as const : undefined }] : []),
+      ],
+      families: [],
+      hires: [],
+      funpark: { cell, kind, tune, yaw: Math.round((pose.yaw * 180) / Math.PI + 360) % 360, canSnap: joins < 2 && snapFunpark(this.city, cell, tune, kind) !== null },
+      note: info?.blurb ?? null,
+      budget: null,
+      gift: null,
+      canRotate: false,
+    });
+    if (!fresh || this.camera.walking) return;
+    this.frameFunpark(pose);
+    // The camera height follows the mountain on the way: aim once more after arriving
+    const { azimuth } = this.camera;
+    window.setTimeout(() => {
+      if (this.funparkShown === cell && this.selected === cell && document.body.dataset.inspect === "on" && this.camera.azimuth === azimuth && !this.camera.walking) this.frameFunpark(funparkPose(this.city, cell));
+    }, 1300);
+  }
+
+  /** Come close once, beside or above the window, so every change can be seen. */
+  private frameFunpark(pose: FunparkPose): void {
+    const sheet = document.querySelector<HTMLElement>("#inspector")!.getBoundingClientRect();
+    const free = { left: -0.8, right: 0.8, bottom: -0.7, top: 0.7 };
+    if (sheet.width > window.innerWidth * 0.6) free.bottom = 1.06 - (sheet.top / window.innerHeight) * 2;
+    else if (sheet.left > window.innerWidth / 2) free.right = (sheet.left / window.innerWidth) * 2 - 1.1;
+    else free.left = (sheet.right / window.innerWidth) * 2 - 0.9;
+    const half = pose.len / 2 + 1;
+    const points = [-1, 1].flatMap((end) => [0, 2.5].map((up) => new THREE.Vector3(pose.x + Math.sin(pose.yaw) * half * end, pose.y + pose.rise * half * end + up, pose.z + Math.cos(pose.yaw) * half * end)));
+    this.camera.frame(points, free, 60, this.camera.polar);
+  }
+
+  private saveFunpark(tune: FunparkTune | null): void {
+    if (this.selected < 0) return;
+    const cell = this.selected;
+    this.view.previewFunpark(this.city, cell, null);
+    this.applyLocal({ type: "funpark", index: cell, tune });
+    this.showCell(cellCoords(this.city, cell));
+  }
+
   /** Direction a fresh preview faces: towards the road, on the slope down the piste. */
   private startRot(idx: number): number {
     if (!isCityToolRotatable(this.tool)) return 0;
@@ -4397,6 +4485,7 @@ export class Game {
         serviceKind: service,
         zone: bInfo?.zone,
         level: bInfo?.level,
+        ...(service && isFunparkService(service) ? { tune: this.funparkDraft(idx, service).tune } : {}),
       });
     } else {
       this.view.setBuildGhost(this.city, null);
@@ -4695,6 +4784,7 @@ export class Game {
     if (this.tool === "bulldoze") return { type: "bulldoze", cells };
     const index = cells[0] ?? 0;
     const kind = SERVICES[this.tool];
+    if (kind && isFunparkService(kind)) return { type: "service", index, kind, tune: this.funparkDraft(index, kind).tune };
     if (kind) return { type: "service", index, kind, ...(typeof rot === "number" ? { rot } : {}) };
     return { type: "zone", cells, zone: Zone.Residential };
   }
@@ -4858,6 +4948,7 @@ export class Game {
   private rotateCityPreview(): void {
     if (!this.cityPlacement.hasPending || !this.cityPlacement.rotatable) return;
     this.cityPlacement.rotate();
+    this.funparkTurn = (this.funparkTurn + 15) % 360;
     playSfx("click");
     this.refreshPreview();
     this.renderCityConfirmBar();
@@ -4941,7 +5032,17 @@ export class Game {
         onConfirm: () => this.commitCityConfirm(),
         onCancel: () => this.cancelCityConfirm(),
         onRotate: () => this.rotateCityPreview(),
-        onPart: (id) => this.pickLiftEnd(id === "summit" ? "summit" : "valley"),
+        onPart: (id) => {
+          if (id !== "snap") {
+            this.pickLiftEnd(id === "summit" ? "summit" : "valley");
+            return;
+          }
+          this.funparkSnap = !this.funparkSnap;
+          localStorage.setItem("cityline.funparkSnap", this.funparkSnap ? "1" : "0");
+          playSfx("click");
+          this.refreshPreview();
+          this.renderCityConfirmBar();
+        },
         onChoice: (id) => {
           this.liftModel = LIFT_MODELS[id] ? id : 0;
           playSfx("click");
@@ -5015,8 +5116,9 @@ export class Game {
     else if (fundsMissing) reason = "Zu wenig Geld (" + cost.toLocaleString("de-DE") + " € nötig).";
 
     const dirLabels = ["Süd", "Ost", "Nord", "West"];
-    const dirNote = this.cityPlacement.rotatable ? " · Ausrichtung: " + dirLabels[this.cityPlacement.rot] : "";
-    const hint = ok && !this.ghostSupplied(idx) && this.tool !== "power" && this.tool !== "water" && this.tool !== "lamp"
+    const park = sKind && isFunparkService(sKind) ? this.funparkDraft(idx, sKind) : null;
+    const dirNote = park ? (park.snapped ? " · Schließt ans nächste Stück an" : "") : this.cityPlacement.rotatable ? " · Ausrichtung: " + dirLabels[this.cityPlacement.rot] : "";
+    const hint = ok && !park && !this.ghostSupplied(idx) && this.tool !== "power" && this.tool !== "water" && this.tool !== "lamp"
       ? "Noch ohne Strom/Wasser" + dirNote
       : "";
     const size = sKind === ServiceKind.Tierpark ? "3×3" : sKind === ServiceKind.Airport ? "3×2" : "1×1";
@@ -5031,6 +5133,7 @@ export class Game {
       line: reason || hint || ("Passt" + dirNote + ". Woanders tippen verschiebt die Vorschau."),
       tone: reason ? "bad" : hint ? "warn" : "good",
       canRotate: this.cityPlacement.rotatable,
+      ...(park && sKind !== ServiceKind.FunparkPipe ? { parts: [{ id: "snap", name: this.funparkSnap ? "Einrasten: an" : "Einrasten: aus", active: this.funparkSnap }] } : {}),
     });
   }
 
@@ -7458,6 +7561,10 @@ export class Game {
         gift: null,
         canRotate: canRotateCityCell(this.city, index),
       });
+      return;
+    }
+    if (isFunparkService(this.city.services[index] ?? 0)) {
+      this.showFunpark(index, this.city.services[index] as ServiceId);
       return;
     }
     if (this.city.services[index] === ServiceKind.SnowCannon) {

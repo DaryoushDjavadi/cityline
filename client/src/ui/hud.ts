@@ -1,3 +1,4 @@
+import { funparkPanel, type FunparkView } from "./funparkPanel.ts";
 import { BASE_URL } from "../base.ts";
 import { PLANE_SPECS, type PlaneKind } from "../walk/planeFlight.ts";
 import { currentStyle, isGfxStyle, setStyle } from "../render/styleFx.ts";
@@ -25,6 +26,7 @@ import {
   type PoliticalLeaning,
   type PriceTier,
   type SnowCannonMode,
+  type FunparkTune,
   ROOM_MAX_PLAYERS,
   SHOW_TOWNS,
   readyTown,
@@ -327,6 +329,8 @@ export interface InspectView {
   skiResort?: { cell: number; snowDepthCm: number; system: SnowSystemView; bar?: { treat: SkiTreat | null } } | null;
   /** 0.207: Snow Cannon mode toggle (Auto / Ein / Aus). */
   snowCannon?: { cell: number; mode: SnowCannonMode; active: boolean; snowDepthCm: number; system: SnowSystemView } | null;
+  /** Kicker, rail, box or pipe of the snow park. */
+  funpark?: FunparkView | null;
   note: string | null;
   budget: number | null;
   gift: string | null;
@@ -386,6 +390,7 @@ export interface HudControls {
   onSkiTreat?: (id: SkiTreat) => void;
   onStartSnowboarding?: (cell: number, rideLift?: boolean) => void;
   onSnowCannonMode?: (mode: SnowCannonMode) => void;
+  onFunpark?: { preview: (tune: FunparkTune) => void; save: (tune: FunparkTune | null) => void; snap: () => void };
   onAllSnowCannons?: (mode: SnowCannonMode) => void;
   onRetailPrice?: (tier: PriceTier) => void;
   onOpenFamilyDirectory?: () => void;
@@ -2112,6 +2117,7 @@ export function createHud(events: HudControls): Hud {
         cityPolitics: view.cityPolitics ?? null,
         skiResort: view.skiResort ?? null,
         snowCannon: view.snowCannon ?? null,
+        funpark: view.funpark ?? null,
       });
       if (sigCache.logi !== logiSig) {
         sigCache.logi = logiSig;
@@ -2200,6 +2206,7 @@ export function createHud(events: HudControls): Hud {
           const own = view.snowCannon;
           logiNodes.push(snowSystemPanel(own.system, own, (mode) => events.onSnowCannonMode?.(mode), (mode) => events.onAllSnowCannons?.(mode)));
         }
+        if (view.funpark && events.onFunpark) logiNodes.push(funparkPanel(view.funpark, events.onFunpark));
         if (view.cityPolitics) {
           logiNodes.push(
             cityPoliticsPanel(

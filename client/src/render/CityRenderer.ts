@@ -4,6 +4,7 @@ import { BOAT_SEA_Y, boatAt, laneClear, planHarbor, routeOnWater, type BoatPose,
 import { AdaptiveResolution } from "./adaptiveResolution.ts";
 import { RangeArea } from "./rangeArea.ts";
 import { TerrainBrushPreview, TerrainChunkManager, type CachedBaseGrid } from "./terrainChunks.ts";
+import { FunparkLayer, funparkTurn } from "./funparkLayer.ts";
 import { SkiResortLayer } from "./skiResortLayer.ts";
 import { SurfWavesLayer } from "./surfWaves.ts";
 import { JetskiLayer, type JetskiSpot } from "./jetskiLayer.ts";
@@ -52,7 +53,8 @@ import {
   withStillTerrain,
   oceanMask,
   cellFlattened,
-  cellSlope,
+  funparkPose,
+  type FunparkTune,
   isFunparkService,
   padHeight,
   isBigAirport,
@@ -1261,6 +1263,9 @@ gl_Position = projectionMatrix * mvPosition;`,
       this.shadowCasters.push(instances);
       this.scene.add(instances);
     }
+    this.funpark = new FunparkLayer(litBuildings);
+    this.shadowCasters.push(...this.funpark.meshes);
+    this.scene.add(this.funpark.group);
     // Kenney / Quaternius packs: swap in when baked (procedural stays until then).
     void this.installExternalModels();
     void this.installFleet();
@@ -2215,8 +2220,7 @@ gl_Position = projectionMatrix * mvPosition;`,
         const hx = world.x + (dir ? dir.dx * harborPush : 0);
         const hz = world.z + (dir ? dir.dy * harborPush : bigAir ? CELL_SIZE * 0.5 : 0);
         // Chairlifts are drawn whole by the ski layer, turned to face their summit
-        if (service === ServiceKind.SkiLift) { /* see SkiResortLayer */ }
-        else if (isFunparkService(service)) this.placeOnSlope(key, city, index, facing);
+        if (service === ServiceKind.SkiLift || isFunparkService(service)) { /* see SkiResortLayer and FunparkLayer */ }
         else this.placeModel(key, hx, hz, airportLit ? (nightWarm ? 0xfff1d2 : 0xffffff) : 0xc8c2bd, index, this.heightOf(index), facing);
       } else if (!isRoad(city, index) && !isLine(city, index) && !isPipe(city, index) && city.zones[index] === Zone.None && city.services[index] === ServiceKind.None && !isWater(city, index) && !isBeach(city, index)) {
         const crowded = (tufts >= greenCaps.tufts ? 1 : 0) | (wildBushCount >= greenCaps.bushes ? 2 : 0) | (wildFlowerCount >= greenCaps.flowers ? 4 : 0) | (wildFernCount >= greenCaps.ferns ? 8 : 0);
@@ -2727,7 +2731,7 @@ gl_Position = projectionMatrix * mvPosition;`,
    */
   setBuildGhost(
     city: CityState,
-    spec: { cell: number; tool: string; rot: number; ok: boolean; serviceKind?: number; zone?: number; level?: number } | null,
+    spec: { cell: number; tool: string; rot: number; ok: boolean; serviceKind?: number; zone?: number; level?: number; tune?: FunparkTune } | null,
   ): void {
     if (!spec || spec.cell < 0 || spec.cell >= city.width * city.height) {
       if (this.buildGhostGroup) this.buildGhostGroup.visible = false;
@@ -2806,14 +2810,16 @@ gl_Position = projectionMatrix * mvPosition;`,
 
     const { x, y } = cellCoords(city, spec.cell);
     const world = cellToWorld(city, x, y);
-    const yaw = (spec.rot & 3) * (Math.PI / 2);
     const kind = spec.serviceKind ?? 0;
+    // A snow park piece turns with its whole frame
+    const yaw = isFunparkService(kind) ? 0 : (spec.rot & 3) * (Math.PI / 2);
+    ghostSize.set(1, 1, 1);
     const big = kind === ServiceKind.Tierpark || kind === ServiceKind.Airport;
     // Same height and tilt as the finished building: level pad, or lying on the slope
     if (isFunparkService(kind)) {
-      const slope = cellSlope(city, spec.cell);
-      this.buildGhostGroup.position.set(world.x, slope.y, world.z);
-      slopeQuaternion(slope.gx, slope.gz, 0, this.buildGhostGroup.quaternion);
+      const pose = funparkPose(city, spec.cell, spec.tune ?? { yaw: spec.rot * 90 }, kind);
+      this.buildGhostGroup.position.set(pose.x, pose.y - 0.1, pose.z);
+      funparkTurn(pose, kind, this.buildGhostGroup.quaternion, ghostSize);
     } else {
       const ground = kind === ServiceKind.SnowCannon || kind === ServiceKind.Lamp ? sampleLiveTerrainHeight(city, world.x, world.z) : padHeight(city, spec.cell);
       this.buildGhostGroup.position.set(world.x, ground + 0.04, world.z);
@@ -2822,6 +2828,8 @@ gl_Position = projectionMatrix * mvPosition;`,
     if (!big) this.finish(this.preview, 0);
     this.buildGhostMesh?.rotation.set(0, yaw, 0);
     this.buildGhostBuried?.rotation.set(0, yaw, 0);
+    this.buildGhostMesh?.scale.copy(ghostSize);
+    this.buildGhostBuried?.scale.copy(ghostSize);
     if (this.buildGhostArrow) {
       this.buildGhostArrow.rotation.set(0, yaw, 0);
       this.buildGhostArrow.visible = spec.serviceKind !== ServiceKind.Tierpark && spec.serviceKind !== ServiceKind.Airport;
@@ -3075,6 +3083,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     if (this.shown && (this.shown !== this.scanned.city || this.population !== this.scanned.people || this.shown.revision !== this.scanned.revision || this.shown.tick !== this.scanned.tick || (this.shown.terrainDeltas?.rev ?? 0) !== this.scanned.terrain)) {
       this.scanned = { city: this.shown, people: this.population, revision: this.shown.revision, tick: this.shown.tick, terrain: this.shown.terrainDeltas?.rev ?? 0 };
       this.skiResort.sync(this.shown);
+      if (this.funpark.sync(this.shown)) this.renderer.shadowMap.needsUpdate = true;
       this.surfWaves.sync(this.shown);
       this.jetskis.sync(this.shown, this.surfWaves, this.population);
     }
@@ -6819,24 +6828,6 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.modelSlot.set(key, slot + 1);
   }
 
-  /** Jumps, rails and pipes lie on the piste as it falls instead of floating level above it. */
-  private placeOnSlope(key: string, city: CityState, cell: number, yaw: number): void {
-    const instances = this.models.get(key);
-    const slot = this.modelSlot.get(key) ?? 0;
-    if (!instances || slot >= 700) return;
-    const at = cellCoords(city, cell);
-    const world = cellToWorld(city, at.x, at.y);
-    const slope = cellSlope(city, cell);
-    this.dummy.position.set(world.x, slope.y - 0.12, world.z);
-    slopeQuaternion(slope.gx, slope.gz, yaw, this.dummy.quaternion);
-    this.dummy.scale.setScalar(1);
-    this.dummy.updateMatrix();
-    this.dummy.rotation.set(0, 0, 0);
-    instances.setMatrixAt(slot, this.dummy.matrix);
-    instances.setColorAt(slot, this.tint.set(0xffffff));
-    this.modelSlot.set(key, slot + 1);
-  }
-
   /** 0.168: Render completed 3D house upgrades & active mini construction sites with yellow-helmet workers. */
   private placeHouseUpgrades(
     city: CityState,
@@ -7551,6 +7542,13 @@ uniform float uRoadDeckSplit;`)
     withStillTerrain(city, () => this.terrainChunks.rebuildChunks(city, chunks));
   }
 
+  private funpark!: FunparkLayer;
+
+  /** While a slider of the snow park panel moves: show the piece that way. Null shows it as built. */
+  previewFunpark(city: CityState, cell: number, tune: FunparkTune | null): void {
+    if (this.funpark.hold(city, cell, tune)) this.renderer.shadowMap.needsUpdate = true;
+  }
+
   /** 0.205: Update or hide the live 3D terrain brush ring preview. */
   setTerrainBrush(city: CityState | null, wx = 0, wz = 0, radiusTiles = 1.5, mode: TerrainBrushMode = "raise"): void {
     if (!city) this.brushPreview.hide();
@@ -7748,15 +7746,7 @@ class TerrainOverlayMesh {
   }
 }
 
-const SLOPE_UP = new THREE.Vector3(0, 1, 0);
-const slopeNormal = new THREE.Vector3();
-const slopeTurn = new THREE.Quaternion();
-
-/** Stand upright on a slope rising by gx and gz per world unit, then turn by `yaw`. */
-function slopeQuaternion(gx: number, gz: number, yaw: number, out: THREE.Quaternion): THREE.Quaternion {
-  out.setFromUnitVectors(SLOPE_UP, slopeNormal.set(-gx, 1, -gz).normalize());
-  return out.multiply(slopeTurn.setFromAxisAngle(SLOPE_UP, yaw));
-}
+const ghostSize = new THREE.Vector3(1, 1, 1);
 
 /** Match a pad to the ground mesh: average corner height plus pitch/roll along the slope. */
 function cellSurface(city: CityState, index: number): { elev: number; rx: number; rz: number } {
