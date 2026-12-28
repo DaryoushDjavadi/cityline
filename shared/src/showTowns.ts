@@ -946,6 +946,7 @@ class Builder {
     const homes = this.lotsBuilt(Zone.Residential).filter((i) => city.levels[i] === 1 && this.roll(i, 41) < 0.4);
     homes.forEach((home, k) => {
       const own = [HOUSE_UPGRADE_LIST[k % HOUSE_UPGRADE_LIST.length]!.id];
+      if (!own.includes("garden") && k % 2 === 0) own.push("garden");
       if (k % 4 === 0) own.push(HOUSE_UPGRADE_LIST[(k + 2) % HOUSE_UPGRADE_LIST.length]!.id);
       works.upgrades[home] = own;
     });

@@ -1,6 +1,7 @@
 import { BASE_URL } from "../base.ts";
 import { applyCellDiff } from "../../../shared/src/cellDelta.ts";
 import * as THREE from "three";
+import { checkForUpdate } from "../ui/updateBanner.ts";
 import { setNetLost } from "../ui/netBanner.ts";
 import { showArrival, endArrival } from "../ui/arrival.ts";
 import { REACTIONS, showCoopChip, slotColor } from "../ui/coopFx.ts";
@@ -215,6 +216,7 @@ import {
   constructionCompanyReport,
   constructionJobPhase,
   constructionPhaseLabel,
+  computeStats,
   HOUSE_UPGRADE_LIST,
   HOUSE_UPGRADES,
   houseJobsAt,
@@ -1478,6 +1480,7 @@ export class Game {
     document.addEventListener("visibilitychange", () => {
       if (!this.profileId || this.playKind === "level") return;
       if (!document.hidden) {
+        void checkForUpdate();
         if (!this.playing) void this.cloud.sync(this.profileId);
       } else if (this.playing && this.activeCityId && this.persistActiveCity()) {
         this.cloud.citySaved(this.profileId, this.activeCityId, true);
@@ -5448,6 +5451,7 @@ export class Game {
     socket.on("welcome", (payload: WelcomePayload) => {
       this.joinRetries = 0;
       setNetLost(false);
+      void checkForUpdate();
       this.mode = "multi";
       this.playerId = payload.playerId;
       this.room = payload.room;
@@ -8006,7 +8010,8 @@ export class Game {
         stats: [
           { icon: "bolt", label: "Strom", value: powered ? "an" : "fehlt", tone: powered ? "good" : "bad" },
           { icon: "drop", label: "Wasser", value: watered ? "an" : "fehlt", tone: watered ? "good" : "bad" },
-          { icon: "people", label: "Einwohner", value: `${pol.totalResidents} (${pol.totalFamilies} Familien)` },
+          { icon: "people", label: "Einwohner", value: computeStats(this.city).population.toLocaleString("de-DE") },
+          { icon: "people", label: "Im Bürgerregister", value: `${pol.totalResidents} aus ${pol.totalFamilies} Familien` },
           {
             icon: "work",
             label: "Forderungen",

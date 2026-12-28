@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { finishInstances } from "./instanceUpload.ts";
 import { compose, type Part } from "./models.ts";
+import { homeShift } from "./constructionLayout.ts";
 import { baseKey, variantKey, variantSmoke, type SmokeOutlet } from "./buildingVariants.ts";
 import { CELL_SIZE, ServiceKind, Zone, cellCoords, cellToWorld, cityBuildingRot, cityRotYaw, defaultCityBuildingRot, isRoad, worldToCell, type CityState } from "../../../shared/src/index.ts";
 
@@ -185,8 +186,11 @@ export function planAmbient(
         const yaw = cityRotYaw(cityBuildingRot(city, index) ?? defaultCityBuildingRot(city, index));
         const cos = Math.cos(yaw);
         const sin = Math.sin(yaw);
+        const shift = homeShift(base);
         for (const top of outlets) {
-          smoke.push({ ...look, x: world.x + top.x * cos + top.z * sin, y: gy + top.y, z: world.z - top.x * sin + top.z * cos, phase: (mix(index * 13) % 100) / 100 });
+          const lx = top.x + shift.x;
+          const lz = top.z + shift.z;
+          smoke.push({ ...look, x: world.x + lx * cos + lz * sin, y: gy + top.y, z: world.z - lx * sin + lz * cos, phase: (mix(index * 13) % 100) / 100 });
           smokePuffs += look.puffs;
         }
       }
@@ -205,16 +209,19 @@ export function planAmbient(
     if (city.zones[index] === Zone.Residential && city.levels[index] > 0) {
       const roll = mix(index * 31 + shift) % 100;
       if (roll >= chance) continue;
-      const side = roadSide(city, index);
-      if (!side) continue;
+      if (!roadSide(city, index)) continue;
+      const yaw = cityRotYaw(cityBuildingRot(city, index) ?? defaultCityBuildingRot(city, index));
+      const side = { dx: Math.round(Math.sin(yaw)), dy: Math.round(Math.cos(yaw)) };
       const { x, y } = cellCoords(city, index);
       const world = cellToWorld(city, x, y);
       const gy = heightOf(index);
-      const front = CELL_SIZE * 0.38;
-      const lat = { x: -side.dy, z: side.dx };
+      const front = CELL_SIZE * 0.47;
+      // In the gap of the fence, on the path to the front door
+      const lat = { x: side.dy, z: -side.dx };
+      const door = homeShift("cottage").x;
       const pair = city.levels[index] >= 2 || roll % 2 === 0 ? 2 : 1;
       for (let k = 0; k < pair; k += 1) {
-        const spread = (k === 0 ? -1 : 1) * (pair === 2 ? 0.75 : 0) + ((roll % 5) - 2) * 0.3;
+        const spread = (k === 0 ? -1 : 1) * (pair === 2 ? 0.6 : 0) + ((roll % 5) - 2) * 0.1 + door;
         const px = world.x + side.dx * front + lat.x * spread;
         const pz = world.z + side.dy * front + lat.z * spread;
         // Pairs face each other, singles look at the street.

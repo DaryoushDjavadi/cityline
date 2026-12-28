@@ -7,6 +7,20 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.244.0",
+    at: "28. Dez 2026, 19:45 Uhr",
+    title: "Gärten",
+    items: [
+      "Neues Haus-Upgrade Garten: Terrasse, Beete, Obstbaum, Zaun und Hecken",
+      "Jedes Haus hält von Anfang an Platz frei: hinten Rasen für Garten, Pool, Pavillon und Gewächshaus, seitlich eine Einfahrt fürs Carport",
+      "Pool, Pavillon und Carport ragen nicht mehr ins Haus oder zum Nachbarn",
+      "Die Bauvorschau zeigt Haus und Grundstück",
+      "Achterbahnen werden sofort neu bewertet, wenn du daneben Bäume oder Blumen pflanzt",
+      "Hinweis mit Knopf, wenn eine neue Version da ist",
+      "Im Park bringt dich erst das zweite Esc zurück in die Stadt",
+    ],
+  },
+  {
     version: "0.243.2",
     at: "28. Dez 2026, 19:25 Uhr",
     title: "Solardächer und Kamera",

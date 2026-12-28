@@ -1418,7 +1418,19 @@ export function applyZoo(city: CityState, op: ZooOp): ApplyResult {
   const zoo = ensureZoo(city);
   if (!zoo) return fail("zoo_off");
   syncPark(city, zoo);
-  if (op.op === "pbuild" || op.op === "pclear" || op.op === "prot" || op.op === "pmove") return applyPark(city, zoo, op);
+  if (op.op === "pbuild" || op.op === "pclear" || op.op === "prot" || op.op === "pmove") {
+    // Trees, flower beds and habitats beside a track count for its thrill: tested coasters are rated again
+    const before = trackScenery(zoo);
+    const result = applyPark(city, zoo, op);
+    if (result.ok && before.size > 0) {
+      for (const [coaster, scenery] of trackScenery(zoo)) {
+        if (scenery === before.get(coaster)) continue;
+        const stats = rateCoaster(coaster, scenery);
+        if (stats) coaster.stats = stats;
+      }
+    }
+    return result;
+  }
   if (op.op === "mech") return applyMech(city, zoo, op);
   if (op.op === "cinspect" || op.op === "cphoto") return applyCare(city, zoo, op);
   if (op.op === "show") return applyShow(city, zoo, op);
@@ -1507,6 +1519,16 @@ export function applyZoo(city: CityState, op: ZooOp): ApplyResult {
   }
   habitat.keeper = op.on;
   return done();
+}
+
+/** Scenery beside every running coaster. */
+function trackScenery(zoo: ZooState): Map<Coaster, number> {
+  const out = new Map<Coaster, number>();
+  const running = (zoo.coasters ?? []).filter((coaster) => coaster.stats && coaster.state !== "closed");
+  if (!zoo.park || running.length === 0) return out;
+  const grid = occupancy(zoo.park, zoo.habitats, parkRides(zoo));
+  for (const coaster of running) out.set(coaster, sceneryNear(grid, coaster));
+  return out;
 }
 
 function applyPark(city: CityState, zoo: ZooState, op: Extract<ZooOp, { op: "pbuild" | "pclear" | "prot" | "pmove" }>): ApplyResult {

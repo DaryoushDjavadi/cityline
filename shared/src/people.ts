@@ -203,14 +203,15 @@ export function residentRoutine(
     const hasPool = !!upgrades?.includes("pool");
     const hasPavilion = !!upgrades?.includes("pavilion");
     const hasGreenhouse = !!upgrades?.includes("greenhouse");
+    const hasGarden = !!upgrades?.includes("garden");
     const yardRoll = seed % 10;
     if (hasPool && yardRoll < 2) return { kind: "pool_swim", label: "Schwimmt im Pool", location: "yard" };
     if (hasPool && yardRoll === 2) return { kind: "pool_lounge", label: "Entspannt auf der Sonnenliege", location: "yard" };
     if (hasPavilion && yardRoll === 3) return { kind: "pavilion", label: "Sitzt im Pavillon", location: "yard" };
     if (hasGreenhouse && yardRoll === 4) return { kind: "greenhouse", label: "Pflegt das Gewächshaus", location: "yard" };
-    if (yardRoll < 3) return { kind: "grill", label: "Grillt im Garten", location: "yard" };
-    if (yardRoll < 5) return { kind: "patio", label: "Sitzt mit Nachbarn am Gartentisch", location: "yard" };
-    if (yardRoll < 7) return { kind: "garden", label: "Pflegt das Hochbeet", location: "yard" };
+    if (hasGarden && yardRoll < 3) return { kind: "grill", label: "Grillt im Garten", location: "yard" };
+    if (hasGarden && yardRoll < 5) return { kind: "patio", label: "Sitzt mit Nachbarn am Gartentisch", location: "yard" };
+    if (hasGarden && yardRoll < 7) return { kind: "garden", label: "Pflegt das Hochbeet", location: "yard" };
     if (yardRoll < 9) return { kind: "evening_walk", label: "Abendspaziergang", location: "street" };
     return { kind: "chat", label: "Plaudert am Gartenzaun", location: "street" };
   }

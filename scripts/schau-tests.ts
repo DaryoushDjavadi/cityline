@@ -30,7 +30,7 @@ for (const town of SHOW_TOWNS) {
   check((city.progress?.sea?.boats.length ?? 0) === 2, say("keine zwei Boote"));
   check(city.rail.some((v) => (v & 32) !== 0), say("keine Haltestelle"));
   const upgrades = new Set(Object.values(city.progress?.construction?.upgrades ?? {}).flat());
-  check(upgrades.size === 5, say(`nur ${upgrades.size} Haus-Extras`));
+  check(upgrades.size === 6, say(`nur ${upgrades.size} Haus-Extras`));
   // Ein Straßennetz, keine Inseln ohne Anschluss
   const start = city.roads.findIndex((_, i) => isRoad(city, i));
   const seen = new Set([start]);

@@ -32,7 +32,7 @@ function test(name: string, fn: () => void): void {
 
 console.log("Running Cityline 0.199.0 release tests...");
 
-const UPGRADES: HouseUpgradeId[] = ["pool", "pavilion", "greenhouse", "garage", "solar"];
+const UPGRADES: HouseUpgradeId[] = ["pool", "pavilion", "greenhouse", "garage", "solar", "garden"];
 
 test("all construction sites stay strictly within safe lot bounds (no neighbor/border clipping)", () => {
   for (const upg of UPGRADES) {

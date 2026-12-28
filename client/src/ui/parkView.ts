@@ -698,7 +698,15 @@ export class ParkView {
         else if (this.boardOpen) this.toggleBoard(false);
         else if (this.statsOpen) this.toggleStats(false);
         else if (document.body.dataset.zoo === "on") this.hooks.closeHabitat();
-        else if (event.key === "Escape") this.close();
+        else if (event.key === "Escape") {
+          // Leaving takes a second press: the first one often just meant "close this"
+          if (event.repeat) return;
+          if (performance.now() - this.leaveAskedAt < 2500) this.close();
+          else {
+            this.leaveAskedAt = performance.now();
+            this.hooks.flash("Nochmal Esc drücken: zurück in die Stadt");
+          }
+        }
         return;
       }
       if (event.key === "Enter" && this.pending && !this.ridePanel.editing) {
@@ -1225,8 +1233,11 @@ export class ParkView {
     return this.commitWalkStart(at.x, at.z, yaw);
   }
 
+  private leaveAskedAt = -9999;
+
   close(): void {
     if (!this.scene) return;
+    this.leaveAskedAt = -9999;
     this.planeActive = false;
     this.toggleTopMenu(false);
     this.resumeWalk = null;

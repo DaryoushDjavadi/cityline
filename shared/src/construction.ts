@@ -9,7 +9,7 @@ export const MAX_WORKERS_PER_COMPANY = 4;
 export const WORKER_HIRE_COST = 260;
 export const WORKER_UPKEEP = 10;
 
-export type HouseUpgradeId = "pool" | "solar" | "pavilion" | "garage" | "greenhouse";
+export type HouseUpgradeId = "garden" | "pool" | "solar" | "pavilion" | "garage" | "greenhouse";
 
 export interface HouseUpgradeMeta {
   id: HouseUpgradeId;
@@ -26,6 +26,7 @@ export interface HouseUpgradeMeta {
 }
 
 export const HOUSE_UPGRADE_IDS: readonly HouseUpgradeId[] = [
+  "garden",
   "pool",
   "solar",
   "pavilion",
@@ -34,6 +35,19 @@ export const HOUSE_UPGRADE_IDS: readonly HouseUpgradeId[] = [
 ];
 
 export const HOUSE_UPGRADES: Record<HouseUpgradeId, HouseUpgradeMeta> = {
+  garden: {
+    id: "garden",
+    name: "Garten",
+    cost: 450,
+    woodCost: 1,
+    buildTicks: 240,
+    rentBonus: 0.08,
+    moodBonus: 0.12,
+    powerGen: 0,
+    foodGen: 0,
+    shortBonus: "+12 % Stimmung · +8 % Miete",
+    blurb: "Terrasse, Beete, Obstbaum und Zaun. Der Platz hinter dem Haus ist schon eingeplant.",
+  },
   pool: {
     id: "pool",
     name: "Garten-Pool",
