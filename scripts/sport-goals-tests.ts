@@ -1,5 +1,5 @@
 /** Goals of the boards and the bike: three open ones, progress kept, each finished once. */
-import { GOALS, GoalBook, rankOf, type Sport } from "../client/src/walk/sportGoals.ts";
+import { GOALS, GoalBook, goalsFor, rankIndex, rankOf, type Sport } from "../client/src/walk/sportGoals.ts";
 
 let failed = 0;
 const check = (name: string, fine: boolean): void => {
@@ -17,6 +17,9 @@ for (const sport of Object.keys(GOALS) as Sport[]) {
     rounds += 1;
   }
   check(`${sport}: alle ${all.length} schaffbar`, book.done.size === all.length && rankOf(book.done.size, all.length) === "Legende");
+}
+for (const all of [12, 14]) {
+  check(`${all} Ziele: „noch n“ passt genau zum Rang`, [1, 2, 3].every((rank) => rankIndex(goalsFor(rank, all), all) === rank && rankIndex(goalsFor(rank, all) - 1, all) === rank - 1));
 }
 const surf = new GoalBook("surf");
 check("drei offene Ziele", surf.open.length === 3);

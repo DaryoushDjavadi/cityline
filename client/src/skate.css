@@ -55,7 +55,9 @@ body:is(.skate-mode, .skate-build) :is(#topbar, #rail, #dock, #demand, #zoom-rai
 }
 @media (pointer: coarse) {
   .sk-actions .sk-btn .ride-word { display: none; }
-  .sk-actions .sk-btn { padding: 0 11px; }
+  .sk-actions { gap: 6px; }
+  .sk-actions .sk-btn { padding: 0 9px; }
+  .sk-top { left: 10px; right: 10px; gap: 6px; }
   .sk-combo { bottom: calc(186px + env(safe-area-inset-bottom, 0px)); }
 }
 @media (pointer: coarse) and (max-width: 560px) {

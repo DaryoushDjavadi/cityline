@@ -8,6 +8,7 @@
  * - Landing across or upside down is a fall (see pitbikeAir.ts)
  */
 import { sportGoals } from "./sportGoals.ts";
+import { wearBike } from "./boardStyles.ts";
 import { uploadUsed } from "../render/instanceUpload.ts";
 import * as THREE from "three";
 import { disposeObject3D } from "../render/dispose3d.ts";
@@ -823,7 +824,11 @@ export class PitbikeRide {
       '</div>';
 
     document.body.appendChild(el);
-    sportGoals.begin("bike");
+    const own = this.host?.accentColor ?? 0xd94b26;
+    sportGoals.begin("bike", (design) => {
+      if (this.bikeRig) wearBike(this.bikeRig.root, own, design);
+      if (this.cockpitRig) wearBike(this.cockpitRig.root, own, design);
+    });
     this.hud = el;
     this.speedEl = el.querySelector(".pb-speed");
     this.scoreEl = el.querySelector(".pb-score");

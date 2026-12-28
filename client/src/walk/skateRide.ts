@@ -3,6 +3,7 @@
  * skatePhysics.ts moves the board, skateTricks.ts reads the trick stick, skateCombo.ts counts; here is the figure, the camera and the display.
  */
 import { sportGoals } from "./sportGoals.ts";
+import { wearBoard } from "./boardStyles.ts";
 import * as THREE from "three";
 import { cellIndex, cityBlocked, cityGroundY, inBounds, isRoad, onSlab, ServiceKind, siteHeight, skateLines, skateSites, worldToCell, type CityState, type SkateLine, type SkateSite, type SnowboardPosePayload } from "../../../shared/src/index.ts";
 import { playSfx, updateSnowboardAudio } from "../audio/sfx.ts";
@@ -532,7 +533,7 @@ export class SkateRide {
         <span><kbd>W A S D</kbd> fahren</span><span><kbd>Leertaste</kbd> halten, loslassen: Ollie</span><span><kbd>J</kbd> Kickflip</span><span><kbd>L</kbd> Heelflip</span><span><kbd>K</kbd> Shove-it</span><span><kbd>I</kbd> 360 Flip</span><span><kbd>E</kbd> Grab</span><span><kbd>Umschalt</kbd> Manual</span>
       </div>`;
     document.body.append(hud);
-    sportGoals.begin("skate");
+    sportGoals.begin("skate", (design) => this.figure && wearBoard(this.figure.root, design));
     this.hud = hud;
     for (const node of hud.querySelectorAll<HTMLElement>("[data-r]")) this.el[node.dataset.r!] = node;
     this.el.cam = hud.querySelector<HTMLElement>('[data-a="cam"]')!;
