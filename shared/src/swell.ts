@@ -30,7 +30,7 @@ export interface SwellState {
 
 /** What one break makes of the sea. */
 export interface SpotSurf {
-  /** Wave height as a factor (1 = a good normal day). */
+  /** Wave height as a factor (1 = a good normal day, see WAVE_METRES). */
   height: number;
   /** 0.6 = messy and soft, 1.15 = smooth and hollow. */
   clean: number;
@@ -98,6 +98,14 @@ export function seaState(place: IslandPlace, hours: number): SwellState {
   };
 }
 
+/** Height of an average wave on a good normal day. */
+export const WAVE_METRES = 5.2;
+
+/** What the monster reef makes of the same sea: always huge, on big days even more. */
+export function monsterSurf(surf: SpotSurf): SpotSurf {
+  return { ...surf, height: 2.05 + clamp(surf.height - 0.8, 0, 0.5) * 0.7, period: surf.period * 1.45, skew: surf.skew * 0.5, stars: 5 };
+}
+
 export function spotSurf(sea: SwellState, shoreDirX: number, shoreDirZ: number): SpotSurf {
   // 1 = the swell runs straight at the beach. It bends around the island, so the far side keeps a rest.
   const facing = sea.toX * shoreDirX + sea.toZ * shoreDirZ;
@@ -105,8 +113,8 @@ export function spotSurf(sea: SwellState, shoreDirX: number, shoreDirZ: number):
   // Wind from the land holds the face up, wind from the sea crumbles it
   const onshore = (sea.windX * shoreDirX + sea.windZ * shoreDirZ) * sea.wind;
   const clean = clamp(1 - onshore * 0.34, 0.62, 1.15);
-  const height = clamp(0.5 + sea.size * exposed * 0.86, 0.5, 1.3);
+  const height = clamp(0.64 + sea.size * exposed * 0.76, 0.64, 1.35);
   const side = sea.toX * -shoreDirZ + sea.toZ * shoreDirX;
-  const good = (height - 0.5) / 0.75 + (clean - 0.9) * 0.9;
+  const good = (height - 0.64) / 0.66 + (clean - 0.9) * 0.9;
   return { height, clean, period: sea.period, skew: clamp(-side * 0.16, -0.15, 0.15), stars: clamp(Math.round(1 + good * 4), 1, 5) };
 }

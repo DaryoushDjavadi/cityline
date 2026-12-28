@@ -72,6 +72,17 @@ export const SURF_STYLES: readonly SurfSpotStyle[] = [
   },
 ];
 
+/** One beach of every island: deep water runs straight at this reef, nothing slows the swell down before it. */
+export const MONSTER_STYLE: SurfSpotStyle = {
+  name: "Monsterriff",
+  sections: [
+    { kind: "takeoff", until: 0.2, hollow: 0.6, height: 1, pace: 0.85 },
+    { kind: "wall", until: 0.44, hollow: 0.5, height: 0.96, pace: 1 },
+    { kind: "barrel", until: 0.78, hollow: 1, height: 1.08, pace: 1.1 },
+    { kind: "wall", until: 1, hollow: 0.42, height: 0.88, pace: 0.95 },
+  ],
+};
+
 export interface SurfBreakSpot {
   /** Center of the surf break zone in world coordinates. */
   originX: number;

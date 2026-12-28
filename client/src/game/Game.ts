@@ -50,7 +50,7 @@ import { ExcavatorRide } from "../walk/excavatorRide.ts";
 import { emptyWakeSeats, takeWakeSeat, wakeRoleOf, type WakeBoatPose, type WakePosePayload, type WakeRole, type WakeSeats } from "../../../shared/src/wakeCoop.ts";
 import { WakeboardRide, type WakeCrew, type WakeboardTrickKind } from "../walk/wakeboardRide.ts";
 import { CanvasSize } from "../render/canvasSize.ts";
-import { SurfRide, surfStars } from "../walk/surfRide.ts";
+import { SurfRide } from "../walk/surfRide.ts";
 import { SkateRide } from "../walk/skateRide.ts";
 import type { SkateTrickId } from "../walk/skateTricks.ts";
 import { RunBuilder } from "../ui/runBuilder.ts";
@@ -9136,7 +9136,7 @@ export class Game {
     el.innerHTML = `
       <div class="wdp-head"><strong>Was machst du hier?</strong><span>${zoneLabel}, ca. ${Math.max(1, Math.round(spot.depth))} m tief</span></div>
       <div class="wdp-rows">
-        ${wave ? row("surf", "Hier surfen", `${away < 70 ? "Direkt an der Welle" : `Lospaddeln, Welle in ${away} m`} · ${surfStars(wave.surf.stars)}`) : ""}
+        ${wave ? row("surf", wave.monster ? "Monsterwellen surfen" : "Hier surfen", `${away < 70 ? "Direkt an der Welle" : `Lospaddeln, Welle in ${away} m`} · ${Math.round(wave.metres)} m hoch`) : ""}
         ${row("wake", "Hier wakeboarden", "Boot zieht dich hier im Kreis")}
         ${row("dive", "Hier tauchen", noDive || "Forschungsboot fährt hin", !!noDive)}
         ${row("cancel", "Abbrechen", "")}

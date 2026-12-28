@@ -11,6 +11,7 @@ import {
   SurfWaveSim,
   crossBarrelProfile,
   crossOpenProfile,
+  faceWidth,
   findSurfBreakSpot,
   findSurfSpots,
   makeWaveColumn,
@@ -142,7 +143,7 @@ function ride(at: typeof spot, throttle: (ahead: number) => number): { seconds: 
     wave.step(1 / 30);
     const here = wave.worldToLocal(s.x, s.z);
     const ahead = (here.along - w.peelAlong) * at.peelDir;
-    const up = Math.max(-0.7, Math.min(0.9, (1.6 - (here.depth - wave.crestDepth(w, here.along))) * 0.3));
+    const up = Math.max(-0.7, Math.min(0.9, (1.6 - (here.depth - wave.crestDepth(w, here.along)) / Math.max(1, faceWidth(w.peakHeight) / 1.2)) * 0.3));
     const want = Math.atan2(at.shoreDirX * up + at.alongDirX * at.peelDir, at.shoreDirZ * up + at.alongDirZ * at.peelDir);
     const off = Math.atan2(Math.sin(want - s.yaw), Math.cos(want - s.yaw));
     const paddling = s.mode === "paddling";

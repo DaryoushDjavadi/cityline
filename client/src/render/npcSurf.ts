@@ -3,7 +3,7 @@
  * One of them can be pulled into the wave by a jetski. Only movement here, no drawing (waterPeople.ts).
  */
 import { crestBend, sectionAt } from "../../../shared/src/index.ts";
-import type { SurfWaveInstance, SurfWaveSim } from "./surfWaves.ts";
+import { crestScale, faceWidth, type SurfWaveInstance, type SurfWaveSim } from "./surfWaves.ts";
 
 export type SurferState = "wait" | "paddle" | "ride" | "crash" | "back" | "towIn" | "towOut";
 
@@ -57,6 +57,9 @@ const GRAVITY = 9.8;
 const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
 const wrap = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 const ease = (dt: number, rate: number): number => 1 - Math.exp(-dt * rate);
+
+/** Places on the wall stretch with the size of the wave. */
+const wideOf = (w: SurfWaveInstance): number => Math.max(1, faceWidth(w.peakHeight * w.envelope) / 1.5);
 
 export class SurfCrew {
   readonly surfers: NpcSurfer[] = [];
@@ -196,8 +199,8 @@ export class SurfCrew {
       const inside = this.takeoffDepth(goal) + 1;
       const time = w.progress < TAKEOFF ? sim.secondsTo(w, TAKEOFF) : 0;
       swim(goal, Math.max(inside, s.depth + 1), clamp(Math.hypot(goal - s.along, inside - s.depth) / Math.max(0.6, time), 0.5, 3.4));
-      if (crest > s.depth - 1.6) {
-        s.depth = Math.max(s.depth, crest + 1.4);
+      if (crest > s.depth - 1.6 * wideOf(w)) {
+        s.depth = Math.max(s.depth, crest + 1.4 * wideOf(w));
         this.takeOff(s);
       } else if (!w.active) s.state = "back";
     } else if (s.state === "ride") {
@@ -207,9 +210,10 @@ export class SurfCrew {
       // In the tube they stay low and close, on the wall they draw long turns
       const calm = wall.kind === "barrel" ? 0.35 : 1;
       const ahead = (wall.kind === "barrel" ? 2.6 : 4.6) + 2.6 * calm * Math.sin(swing) + s.gap;
+      const long = crestScale(w.peakHeight);
       let low = 1.8 + 1.25 * calm * Math.sin(swing + 1.25);
       const start = clamp(s.timer / 1.2, 0, 1);
-      if (!s.air && w.ride > s.jumpAt && low < 1.1) {
+      if (!s.air && w.ride > s.jumpAt && low < 1.1 && !sim.monster) {
         s.jumpAt = 9;
         s.air = true;
         s.airTime = 0;
@@ -217,8 +221,9 @@ export class SurfCrew {
         s.spin = 0;
         s.splash = 14;
       }
+      low *= wideOf(w);
       if (s.air) low = 0.4 + s.airTime * 1.6;
-      s.along += w.peelSpeed * dt + clamp((w.peelAlong + ahead * dir - s.along) * ease(dt, 1.2 + start * 3), -6 * dt, 6 * dt);
+      s.along += w.peelSpeed * dt + clamp((w.peelAlong + ahead * long * dir - s.along) * ease(dt, 1.2 + start * 3), -6 * dt, 6 * dt);
       s.depth += w.speedNow * dt + clamp((sim.crestDepth(w, s.along) + low - s.depth) * ease(dt, 7.5), -6 * dt, 6 * dt);
       stand = start;
       lean = s.air ? 0 : Math.cos(swing + 1.25) * calm * 0.8 * dir;
@@ -272,7 +277,7 @@ export class SurfCrew {
       if (s.state === "towIn" && w) {
         const rel = s.depth - sim.crestDepth(w, s.along);
         if (!w.active || w.progress > 0.4) s.state = "towOut";
-        else if (w.progress > TAKEOFF - 0.03 && rel > -4 && rel < 7) {
+        else if (w.progress > TAKEOFF - 0.03 && rel > -4 && rel < 7 * wideOf(w)) {
           this.takeOff(s);
           s.timer = 1;
           ski.leg = 0;
@@ -356,7 +361,7 @@ export class SurfCrew {
       // In front of the crest, so that the surfer on the rope comes down its face
       const w = s.wave;
       const along = sim.peelAt(w, TAKEOFF) + 12 * dir;
-      goal = { along, depth: sim.crestDepth(w, along) + 10 };
+      goal = { along, depth: sim.crestDepth(w, along) + 6 + 4 * wideOf(w) };
       pace = 15;
     } else if (s.state === "back") {
       const at = sim.worldToLocal(ski.x, ski.z);
