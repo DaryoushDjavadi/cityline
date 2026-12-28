@@ -548,7 +548,7 @@ body[data-demand="closed"] #demand { display: none; }
   .dock-bar > *, .dock-controls > * { flex: 1 1 0; }
   #dock .hud-btn { height: 54px; gap: 3px; border-radius: 10px; box-shadow: none; }
   #dock .hud-btn .hud-icon { width: 24px; height: 24px; }
-  #dock .hud-btn .hud-text { font-size: 13px; }
+  #dock .hud-btn .hud-text { font-size: 14px; }
   #dock .hud-btn:is(.active, [aria-pressed="true"]):not(#toggle-rail),
   #dock #toggle-overlay-hud[data-overlay]:not([data-overlay="off"]),
   #dock #toggle-rail { box-shadow: none; }
@@ -1465,3 +1465,51 @@ body[data-cheer] #life-toast { visibility: hidden; }
 .light-stages small { grid-column: 2 / -1; font: 500 14px/1.25 var(--cl-text); }
 .fp-snap:disabled { background: var(--ls-karte-3); color: var(--ls-tinte-2); box-shadow: none; }
 .snowboard-hud .sb-callout { position: absolute; left: 0; right: 0; top: calc(104px + env(safe-area-inset-top, 0px)); width: max-content; max-width: calc(100vw - 32px); margin: 0 auto; }
+
+/* Profile in der Lobby: eine Karte pro Person, Gesicht links, Name und Stufe rechts */
+.profile-grid { grid-template-columns: repeat(auto-fill, minmax(232px, 1fr)); }
+#lobby:has(#lobby-profiles:not([hidden])) .profile-card.ticket-card,
+#lobby:has(#lobby-profiles:not([hidden])) .profile-add.ticket-card { min-height: 0; border-radius: 14px; }
+#lobby:has(#lobby-profiles:not([hidden])) .profile-card.ticket-card::before,
+#lobby:has(#lobby-profiles:not([hidden])) .profile-card.ticket-card::after { display: none; }
+#lobby-profiles .profile-card .ticket-body {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  grid-template-rows: auto auto auto;
+  column-gap: 12px;
+  row-gap: 2px;
+  align-items: center;
+  justify-items: start;
+  padding: 10px 12px;
+  text-align: left;
+}
+#lobby-profiles .profile-card.ticket-card .profile-avatar { grid-row: 1 / 4; width: 64px; height: 64px; }
+#lobby-profiles .ticket-card .profile-name { font-size: 18px; line-height: 1.2; }
+#lobby-profiles .profile-card .profile-level-badge { padding: 1px 9px; font-size: 14px; letter-spacing: 0.02em; }
+#lobby-profiles .ticket-tag { font-size: 14px; font-weight: 600; letter-spacing: 0; text-transform: none; }
+#lobby-profiles .profile-delete-btn { top: 0; right: 0; width: 44px; height: 44px; border: 0; background: transparent; }
+#lobby-profiles .profile-delete-btn:hover { background: transparent; color: var(--ls-rot); }
+#lobby-profiles .profile-card-wrap:has(.profile-delete-btn) .profile-name { max-width: calc(100% - 30px); }
+@media (max-width: 520px) {
+  .profile-grid { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+}
+/* Kleinste Schriften der Stadtansicht */
+.hud-text, .overlay-hud-label, .toggle-label { font-size: 14px; }
+.ov-leg-item { font-size: 14px; }
+
+/* Nie zwei Dinge übereinander: Menü vor Ereigniskarte, Ereignis erst nach der Ankunft, Legende weicht der Karte */
+body:has(#top-menu[aria-expanded="true"]) :is(#event-card, #life-toast) { visibility: hidden; }
+@media (max-width: 720px) {
+  body:has(#event-card:not([hidden])):not(:has(#top-menu[aria-expanded="true"])) #overlay-legend { visibility: hidden; }
+}
+body:has(#arrival:not([hidden])) #event-card { visibility: hidden; }
+#arrival .ar-title { color: var(--ls-tinte); font-size: 22px; }
+#arrival .ar-steps { font-size: 14px; letter-spacing: 0.03em; text-transform: none; color: var(--ls-tinte-2); }
+#arrival .ar-badge { font-size: 14px; letter-spacing: 0.02em; text-transform: none; }
+#arrival[data-step="3"] .ar-flavor { visibility: hidden; }
+/* Am PC liegt die Entscheidung am Rand, die Stadt bleibt frei */
+@media (min-width: 900px) {
+  #event-card { left: auto; right: 16px; top: 88px; width: 380px; transform: none; }
+  #event-card.in { animation: none; }
+  body[data-inspect="on"] #event-card { right: auto; left: 76px; }
+}

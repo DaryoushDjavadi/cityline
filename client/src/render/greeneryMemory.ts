@@ -1,5 +1,6 @@
 import type * as THREE from "three";
 import type { CityState } from "../../../shared/src/index.ts";
+import { forgetGround } from "./cityGreens.ts";
 
 /** One tree, rock or tuft as it was written into its instanced mesh. */
 export class GreenItem {
@@ -20,6 +21,8 @@ const REACH = 2;
  */
 export class GreeneryMemory {
   recording = false;
+  /** Counts up whenever something was really built, torn down or reshaped. */
+  version = 0;
   private cell = -1;
   private readonly notes: { mesh: THREE.InstancedMesh; slot: number }[] = [];
   private readonly cells: (GreenItem[] | null)[] = [];
@@ -43,6 +46,8 @@ export class GreeneryMemory {
     const count = city.width * city.height;
     if (around !== this.around || this.layers.length === 0) {
       this.around = around;
+      this.version += 1;
+      forgetGround();
       this.cells.length = 0;
       this.cells.length = count;
       this.cells.fill(null);
@@ -50,17 +55,23 @@ export class GreeneryMemory {
       this.layers = now.map((layer) => layer.slice());
       return;
     }
+    let changed = false;
     now.forEach((layer, l) => {
       const before = this.layers[l]!;
       for (let i = 0; i < count; i += 1) {
         if (before[i] === layer[i]) continue;
         before[i] = layer[i]!;
+        changed = true;
         const x = i % city.width;
         const y = (i - x) / city.width;
         for (let ny = Math.max(0, y - REACH); ny <= Math.min(city.height - 1, y + REACH); ny += 1)
-          for (let nx = Math.max(0, x - REACH); nx <= Math.min(city.width - 1, x + REACH); nx += 1) this.cells[ny * city.width + nx] = null;
+          for (let nx = Math.max(0, x - REACH); nx <= Math.min(city.width - 1, x + REACH); nx += 1) {
+            this.cells[ny * city.width + nx] = null;
+            forgetGround(ny * city.width + nx);
+          }
       }
     });
+    if (changed) this.version += 1;
   }
 
   /** `crowded`: which plant meshes were already full before this cell — it decides what could still grow here. */

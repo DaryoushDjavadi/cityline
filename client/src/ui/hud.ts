@@ -1464,7 +1464,7 @@ export function createHud(events: HudControls): Hud {
       lastActiveProfileId = activeId;
       profileNewBtn.disabled = profiles.length >= MAX_PROFILES;
       profileNewBtn.title = profiles.length >= MAX_PROFILES ? `Höchstens ${MAX_PROFILES} Profile pro Gerät` : "Neues Profil erstellen";
-      const cards: HTMLElement[] = [...profiles.map((profile) => ({ profile, entry: null as OpenProfile | null })), ...others].map(({ profile, entry }, idx) => {
+      const cards: HTMLElement[] = [...profiles.map((profile) => ({ profile, entry: null as OpenProfile | null })), ...others].map(({ profile, entry }) => {
         const isActive = profile.id === activeId;
         const badge = profileLevelBadgeFromStats(entry ? openProfileStats(entry, profile) : profileStats(localStorage, profile));
         const avatarCfg = profileAvatar(profile);
@@ -1475,13 +1475,6 @@ export function createHud(events: HudControls): Hud {
         card.dataset.tier = badge.tier;
         card.setAttribute("aria-label", `Profil ${profile.name}, ${badge.shortLabel} ${badge.tierLabel}`);
         card.style.setProperty("--ticket-accent", profile.color);
-        const stub = document.createElement("span");
-        stub.className = "ticket-stub";
-        const num = String(idx + 1).padStart(2, "0");
-        stub.innerHTML = `<span class="ticket-no">PASS · #${num}</span><span class="ticket-kind">${isActive ? "AKTIV" : "JAHRESKARTE"}</span>`;
-        const perf = document.createElement("span");
-        perf.className = "ticket-perf";
-        perf.setAttribute("aria-hidden", "true");
         const body = document.createElement("span");
         body.className = "ticket-body";
         const avatar = document.createElement("span");
@@ -1498,13 +1491,13 @@ export function createHud(events: HudControls): Hud {
         const lvl = document.createElement("span");
         lvl.className = "profile-level-badge";
         lvl.dataset.tier = badge.tier;
-        lvl.innerHTML = `${tierEmblemSvg(badge.tier)}<span>${badge.shortLabel} · ${badge.tierLabel}</span>`;
+        lvl.innerHTML = `${tierEmblemSvg(badge.tier)}<span>${badge.shortLabel}</span>`;
         const tag = document.createElement("small");
         tag.className = "ticket-tag";
         const towns = entry?.cities ?? 0;
-        tag.textContent = isActive ? "AKTIVER PASS" : towns > 0 ? `${towns} ${towns === 1 ? "Stadt" : "Städte"}` : "FREIE FAHRT";
+        tag.textContent = isActive ? "Zuletzt gespielt" : towns > 0 ? `${towns} ${towns === 1 ? "Stadt" : "Städte"}` : "Noch keine Stadt";
         body.append(avatar, label, lvl, tag);
-        card.append(stub, perf, body);
+        card.append(body);
         card.addEventListener("click", () => {
           if (!entry) return events.onPickProfile(profile.id);
           card.disabled = true;

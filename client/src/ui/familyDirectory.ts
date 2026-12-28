@@ -232,7 +232,7 @@ export class FamilyDirectoryPanel {
       <header class="fd-head">
         <div>
           <h2>Familien</h2>
-          <span class="fd-count">${summary.totalFamilies.toLocaleString("de-DE")} Familien, ${summary.totalResidents.toLocaleString("de-DE")} Bewohner</span>
+          <span class="fd-count">${summary.totalFamilies.toLocaleString("de-DE")} Familien · ${summary.totalResidents.toLocaleString("de-DE")} Bewohner mit Namen</span>
         </div>
         <button type="button" class="fd-close" data-fd="close" aria-label="Schließen">×</button>
       </header>

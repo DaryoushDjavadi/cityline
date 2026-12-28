@@ -167,6 +167,6 @@ export function lifeActivity(climate: Pick<Climate, "hour" | "streetActivity">):
   const h = climate.hour;
   const rise = Math.min(1, Math.max(0, (h - 7) / 2));
   const fall = Math.min(1, Math.max(0, (20.5 - h) / 2));
-  const daytime = 0.5 * Math.min(rise, fall);
+  const daytime = 0.7 * Math.min(rise, fall);
   return Math.max(climate.streetActivity, daytime);
 }

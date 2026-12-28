@@ -1095,6 +1095,12 @@ export class Game {
         }
       },
     });
+    // On the phone the menu opens on top of the map: whatever lay there closes first.
+    document.querySelector("#top-menu")?.addEventListener("click", () => {
+      if (!isCompactHud()) return;
+      this.onCompactPanel("menu");
+      this.hud.setMenuOpen(false);
+    });
     this.familyDir = new FamilyDirectoryPanel({
       sound: (cue) => playSfx(cue),
       focusCell: (cell) => this.focusLogisticsDepot(cell),
@@ -5829,6 +5835,7 @@ export class Game {
     if (arriving) {
       showArrival(this.arrivalName(this.activeCityId || this.room || "Stadt"), 3);
       endArrival(350);
+      this.frameTown();
       this.startCamIntro();
     }
     this.view.lastSyncMs = performance.now() - syncStart;
@@ -5837,6 +5844,39 @@ export class Game {
     // Only refresh an open building or truck panel; never auto-switch to a car (B1).
     if (this.focus === "cell" && this.selected >= 0) this.showCell(cellCoords(this.city, this.selected));
     else if (this.focus === "truck" && this.selectedTruckId !== null) this.showTruckById(this.selectedTruckId, true);
+  }
+
+  /** Opens the view on the liveliest quarter instead of the middle of the map. An empty island keeps the overview. */
+  private frameTown(): void {
+    const { width, height, levels, services } = this.city;
+    const block = 8;
+    const wide = Math.ceil(width / block);
+    const share = new Float32Array(wide * Math.ceil(height / block));
+    for (let i = 0; i < levels.length; i += 1) {
+      const worth = levels[i]! > 0 ? 1 + levels[i]! * 0.4 : services[i] ? 0.6 : 0;
+      if (worth) share[Math.floor(Math.floor(i / width) / block) * wide + Math.floor((i % width) / block)]! += worth;
+    }
+    let best = -1;
+    for (let i = 0; i < share.length; i += 1) if (share[i]! > (best < 0 ? 2.5 : share[best]!)) best = i;
+    if (best < 0) return;
+    // Middle of what stands in this block and the ones around it
+    const bx = best % wide;
+    const by = Math.floor(best / wide);
+    let sum = 0;
+    let sx = 0;
+    let sy = 0;
+    for (let y = Math.max(0, (by - 1) * block); y < Math.min(height, (by + 2) * block); y += 1) {
+      for (let x = Math.max(0, (bx - 1) * block); x < Math.min(width, (bx + 2) * block); x += 1) {
+        const i = y * width + x;
+        const worth = levels[i]! > 0 ? 1 + levels[i]! * 0.4 : services[i] ? 0.6 : 0;
+        sum += worth;
+        sx += x * worth;
+        sy += y * worth;
+      }
+    }
+    const world = cellToWorld(this.city, sx / sum, sy / sum);
+    this.camera.lookAt(world.x, world.z);
+    this.camera.distance = Math.min(230, 120 + Math.sqrt(sum) * 6);
   }
 
   private frameOpening(): void {
@@ -5944,6 +5984,8 @@ export class Game {
     if (k >= 1) this.camIntro = null;
   }
 
+  private wildlifeFlashAt = -Infinity;
+
   private syncWildlifeUi(): void {
     if (!this.wildlifeCard) return;
     const suppressPill = !this.playing || this.parkView.isOpen || this.walk.active || this.balloon.active;
@@ -5958,7 +6000,12 @@ export class Game {
       this.lastWildlifeAlertTick = alert.tick;
       const spName = speciesInfo(alert.species)?.name ?? alert.species;
       if (alert.kind === "attack") {
-        this.flash("Wildes Tier in der Nähe der Häuser! (" + spName + ")");
+        // The animal pill stays up anyway; the message only comes once in a while.
+        const now = performance.now();
+        if (now - this.wildlifeFlashAt > 240_000) {
+          this.wildlifeFlashAt = now;
+          this.flash("Wildes Tier in der Nähe der Häuser! (" + spName + ")");
+        }
       } else if (alert.kind === "captured") {
         const who = alert.animalName ? alert.animalName + " (" + spName + ")" : spName;
         const where = alert.habitatName ? " im " + alert.habitatName : " im Zoo";
