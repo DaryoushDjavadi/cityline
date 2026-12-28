@@ -11,10 +11,12 @@ import {
   cellCoords,
   cellIndex,
   cellToWorld,
+  findSurfSpots,
   inBounds,
   isWater,
   worldToCell,
   type CityState,
+  type SurfBreakSpot,
 } from "../../../shared/src/index.ts";
 import { buildAvatarRig } from "../render/avatarBuilder.ts";
 import { poseSitting } from "../render/riderRig.ts";
@@ -78,6 +80,18 @@ export interface WakeHistoryPoint {
   yaw: number;
   speed: number;
   dist: number;
+}
+
+/** No boat course through the places where waves break. */
+export function clearOfSurf(spots: readonly SurfBreakSpot[], x: number, z: number, room = 0): boolean {
+  for (const s of spots) {
+    const dx = x - s.originX;
+    const dz = z - s.originZ;
+    const along = Math.abs(dx * s.alongDirX + dz * s.alongDirZ);
+    const depth = Math.abs(dx * s.shoreDirX + dz * s.shoreDirZ);
+    if (along < s.zoneLength * 0.62 + room && depth < s.zoneDepth * 0.75 + room) return false;
+  }
+  return true;
 }
 
 /** Check whether a world point lies safely on open water with margin away from land/docks. */
@@ -155,6 +169,7 @@ export function findOpenWaterLoop(city: CityState, harborCell: number, near?: { 
   const w = city.width;
   const h = city.height;
   const clearance = computeWaterClearance(city);
+  const surf = findSurfSpots(city);
 
   // Either next to the harbour or around the place the player picked on the water
   const picked = near ? {
@@ -185,7 +200,8 @@ export function findOpenWaterLoop(city: CityState, harborCell: number, near?: { 
       // Prefer basins with >= 5 tiles clearance near the harbor
       const clrScore = Math.min(clr, 11) * 5.2;
       const distPenalty = dHarbor * (picked ? 3 : 0.95);
-      const score = clrScore - distPenalty;
+      const at = cellToWorld(city, x, y);
+      const score = clrScore - distPenalty - (clearOfSurf(surf, at.x, at.z, 30) ? 0 : 60);
       if (score > bestScore) {
         bestScore = score;
         bestIdx = idx;
@@ -226,7 +242,7 @@ export function findOpenWaterLoop(city: CityState, harborCell: number, near?: { 
     let scale = 1.0;
     let px = centerWorld.x + dx;
     let pz = centerWorld.z + dz;
-    while (scale > 0.28 && !isSafeOpenWater(city, px, pz, 8.5)) {
+    while (scale > 0.28 && (!isSafeOpenWater(city, px, pz, 8.5) || !clearOfSurf(surf, px, pz))) {
       scale -= 0.08;
       px = centerWorld.x + dx * scale;
       pz = centerWorld.z + dz * scale;
@@ -241,7 +257,7 @@ export function findOpenWaterLoop(city: CityState, harborCell: number, near?: { 
       const nxt = pts[(i + 1) % count]!;
       const sx = p.x * 0.5 + (prev.x + nxt.x) * 0.25;
       const sz = p.z * 0.5 + (prev.z + nxt.z) * 0.25;
-      return isSafeOpenWater(city, sx, sz, 6.0) ? { x: sx, z: sz } : p;
+      return isSafeOpenWater(city, sx, sz, 6.0) && clearOfSurf(surf, sx, sz) ? { x: sx, z: sz } : p;
     });
     for (let i = 0; i < count; i += 1) pts[i] = next[i]!;
   }
