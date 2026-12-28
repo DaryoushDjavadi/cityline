@@ -7,6 +7,20 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.245.0",
+    at: "28. Dez 2026, 21:58 Uhr",
+    title: "Engel, Third Person, Deko und Halfpipe",
+    items: [
+      "Koop: Wer von oben auf die Stadt schaut, schwebt für die anderen als Engel darüber – eigenes Gesicht, weißes Gewand, Flügel und Heiligenschein",
+      "Zu Fuß gibt es jetzt auch die 3. Person, in der Stadt und im Erlebnispark: Knopf oben oder Taste V, Mausrad ändert den Abstand",
+      "Stromleitungen bleiben im Boden, wenn du ein Haus darauf baust, verschiebst oder abreißt. Alte Lücken schließen sich, sobald das Haus darüber wegzieht",
+      "Kinder haben keine Bärte mehr, und niemand schrumpft mehr beim Auftauchen auf der Straße",
+      "Bauen direkt am Wasser: Häuser und fast alle Gebäude dürfen jetzt auf den Strand, ein Feld näher als bisher. Nach dem Abriss ist der Sand wieder da",
+      "Spielplatz, Tischtennis, Bolzplatz, Schrebergarten, Picknick- und Obstwiese entstehen nicht mehr von selbst neben Häusern: Du baust sie als Deko im Baumenü unter Freizeit",
+      "Die Halfpipe im Funpark ist jetzt eine echte Rampe: Wand hoch, über den Rand springen, wieder reinfahren. Von außen ist sie fest",
+    ],
+  },
+  {
     version: "0.244.1",
     at: "28. Dez 2026, 20:50 Uhr",
     title: "Stollen bleiben offen",
@@ -1656,7 +1670,7 @@ export const CHANGELOG: PatchNote[] = [
   },
   {
     version: "0.124",
-    at: "9. Dez 2026, 22:40 Uhr",
+    at: "9. Dez 2026, 21:58 Uhr",
     title: "Stadt nie wieder leer",
     items: [
       "Ursache behoben",
@@ -1678,7 +1692,7 @@ export const CHANGELOG: PatchNote[] = [
   },
   {
     version: "0.122",
-    at: "9. Dez 2026, 22:40 Uhr",
+    at: "9. Dez 2026, 21:58 Uhr",
     title: "Schneller laden und flüssiger laufen",
     items: [
       "Server komprimiert Skript",

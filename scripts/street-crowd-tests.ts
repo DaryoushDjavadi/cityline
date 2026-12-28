@@ -1,5 +1,4 @@
 /** Passers-by around the camera: always on the pavement, never on the lanes, gone when their street is torn down. */
-import { greenKind } from "../client/src/render/cityGreens.ts";
 import { StreetCrowd } from "../client/src/render/streetCrowd.ts";
 import { ServiceKind, Zone, cellToWorld, createCity, isRoad, worldToCell } from "../shared/src/index.ts";
 
@@ -63,9 +62,5 @@ crowd.plan(city, "2");
 for (let step = 0; step < 60; step += 1) crowd.update(1 / 20, focus, 85, 1, 60, false, () => []);
 check("Straße weg, Leute weg", crowd.people.length === 0);
 
-const meadow = at(20, 20);
-check("keine Gärten weit weg von Häusern", greenKind(city, at(5, 5)) === -1);
-city.zones[meadow] = Zone.Residential;
-check("kein Garten auf einem Bauplatz", greenKind(city, meadow) === -1);
 if (failed) process.exit(1);
 console.log("ALLES BESTANDEN");

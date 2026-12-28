@@ -44,6 +44,7 @@ import { GROOMER_SIZE, groomerSpot } from "../render/skiPiste.ts";
 import { LIFT_ROPE_ABOVE, RopeLine, playerChair, playerSeat } from "../render/skiLiftModels.ts";
 import { RiderAnimator, seatOnLift } from "../render/riderRig.ts";
 import { SnowTrack, builtKickers, buildSnowGates, buildSnowJumps, passGate, planSnowGates, planSnowJumps, restBoard, snowJumpHeight, type SnowGate, type SnowJump } from "./snowTerrain.ts";
+import { builtPipes, dropIn, enterPipe, pipeAt, pipeFace, pipeHeight, pipePose, stepPipe, type PipeRide } from "./snowPipe.ts";
 import { BoardFlip, BoardSpin, judgeFlipLanding, judgeSpinLanding, spinLabel, spinPoints } from "./boardSpin.ts";
 import { RideViews } from "./rideViews.ts";
 import { FlickStick } from "./flickStick.ts";
@@ -261,8 +262,18 @@ export class SnowboardRide {
   private runDone = false;
   private camRoll = 0;
   private camShake = 0;
-  private readonly heightAt = (x: number, z: number): number =>
+  private readonly snowAt = (x: number, z: number): number =>
     this.city ? sampleLiveTerrainHeight(this.city, x, z) + snowVisualLiftAt(this.city, x, z, this.sprays) + snowJumpHeight(this.jumps, x, z) : 0;
+  /** Snow or halfpipe, whichever is on top. */
+  private readonly heightAt = (x: number, z: number): number => Math.max(this.snowAt(x, z), pipeHeight(this.pipes, x, z));
+  private pipes: FunparkObstacle[] = [];
+  /** On the curve of a halfpipe right now. */
+  private pipeRide: PipeRide | null = null;
+  /** Flying above its coping: the board stays in line with the wall. */
+  private pipeAir = false;
+  /** Small steps onto and off the curve are smoothed out instead of jumping. */
+  private pipeEase = 0;
+  private pipeTop = 0;
   private rider: RiderAnimator | null = null;
   private powder: PowderCloud | null = null;
   /** Lean of the whole body during a grab. */
@@ -467,6 +478,7 @@ export class SnowboardRide {
     this.lift = liftModelOf(city, this.route.liftCell);
     this.rope = new RopeLine(city, this.route);
     this.obstacles = collectFunparkObstacles(city);
+    this.pipes = builtPipes(this.obstacles);
     this.active = true;
     this.camInit = false;
     this.score = 0;
@@ -665,6 +677,9 @@ export class SnowboardRide {
     this.boardPivot.position.x = 0;
     this.grinding = false;
     this.grindObs = null;
+    this.pipeRide = null;
+    this.pipeAir = false;
+    this.pipeEase = 0;
     this.airborne = false;
     this.airTime = 0;
     this.trickKind = null;
@@ -809,6 +824,15 @@ export class SnowboardRide {
   /** The board leaves the snow. Tricks whose button is already held start right here. */
   private takeOff(vy: number): void {
     this.vy = this.opts.treat === "schmarrn" ? vy * 1.14 : vy;
+    if (this.pipeRide) {
+      // High on the wall every jump goes straight up along it
+      if (pipePose(this.pipeRide).angle > 0.6) {
+        ({ vx: this.vx, vz: this.vz } = dropIn(this.pipeRide));
+        this.pipeAir = true;
+        this.pipeTop = this.y;
+      }
+      this.pipeRide = null;
+    }
     this.airborne = true;
     this.airTime = 0;
     this.popped = false;
@@ -967,6 +991,8 @@ export class SnowboardRide {
   }
 
   private crash(): void {
+    this.pipeRide = null;
+    this.pipeAir = false;
     this.crashTimer = CRASH_SEC;
     this.crashDir = Math.sign(this.spin.rate || this.spin.angle || 1);
     this.spin.reset();
@@ -1212,6 +1238,7 @@ export class SnowboardRide {
     if (this.cityScan <= 0) {
       this.cityScan = 0.5;
       this.obstacles = collectFunparkObstacles(this.city);
+      this.pipes = builtPipes(this.obstacles);
       this.jumps = [...this.shovelled, ...builtKickers(this.obstacles)];
       this.sprays = activeSnowCannonSprays(this.city);
     }
@@ -1327,6 +1354,8 @@ export class SnowboardRide {
           this.airTime = 0;
         }
       }
+    } else if (this.pipeRide) {
+      this.stepHalfpipe(safeDt, steer, throttle);
     } else {
       // 4. Downhill terrain gravity + carving physics
       const eps = 1.4;
@@ -1425,7 +1454,11 @@ export class SnowboardRide {
       this.z = Math.max(-halfWorld, Math.min(halfWorld, this.z + this.vz * safeDt));
       this.checkGates(fromX, fromZ);
       this.checkGroomer(fromX, fromZ);
-      const rest = restBoard(this.heightAt, this.x, this.z, this.yaw, BOARD_HALF);
+      this.hitPipeWall(fromX, fromZ);
+      // Beside the halfpipe its walls must not lift nose or tail
+      const onPipe = pipeHeight(this.pipes, this.x, this.z) > -Infinity;
+      const pipe = this.crashTimer <= 0 ? pipeAt(this.pipes, this.x, this.z) : null;
+      const rest = pipe ? { y: this.heightAt(this.x, this.z), pitch: this.slopePitch } : restBoard(onPipe ? this.heightAt : this.snowAt, this.x, this.z, this.yaw, BOARD_HALF);
       if (this.airborne) {
         this.y += this.vy * safeDt;
         // Reach for the landing: the board turns parallel to the slope before it touches down
@@ -1433,8 +1466,12 @@ export class SnowboardRide {
         const time = Math.max(0, this.y - rest.y) / fall;
         const reach = this.vy < 2 ? 1 - Math.min(1, time / 0.75) : 0;
         const free = Math.max(-0.16, Math.min(0.24, -this.vy * 0.018));
-        this.slopePitch += (free + (rest.pitch - free) * reach - this.slopePitch) * Math.min(1, safeDt * (6 + reach * 16));
-        if (this.y <= rest.y) {
+        if (!this.pipeAir) this.slopePitch += (free + (rest.pitch - free) * reach - this.slopePitch) * Math.min(1, safeDt * (6 + reach * 16));
+        if (this.pipeAir) this.pipeTop = Math.max(this.pipeTop, this.y);
+        if (this.y <= rest.y && pipe) {
+          this.dropIntoPipe(pipe, true);
+        } else if (this.y <= rest.y) {
+          this.pipeAir = false;
           // Speed into the slope, not the plain fall speed: a steep landing is soft
           const slopeVy = -Math.tan(rest.pitch) * Math.hypot(this.vx, this.vz);
           const hit = slopeVy - this.vy;
@@ -1445,6 +1482,11 @@ export class SnowboardRide {
           this.airborne = false;
           this.land(hit);
         }
+      } else if (pipe) {
+        this.dropIntoPipe(pipe, false);
+      } else if (rest.y < this.y - 0.8 - Math.abs(this.groundVy) * safeDt * 2) {
+        // Off the edge of a deck
+        this.takeOff(0);
       } else {
         const rise = (rest.y - this.y) / safeDt;
         // Over a lip the ground drops away faster than the rider falls: take off by yourself
@@ -1513,7 +1555,9 @@ export class SnowboardRide {
       tumble *= this.crashDir;
     }
     const pitch = this.slopePitch + this.grabPitch - this.flip.angle;
-    if (!this.grinding && this.crashTimer <= 0 && this.sinkTimer <= 0) {
+    this.pipeEase *= Math.exp(-safeDt * 14);
+    this.root.position.y += this.pipeEase;
+    if (!this.grinding && !this.pipeRide && !this.pipeAir && this.crashTimer <= 0 && this.sinkTimer <= 0) {
       // Whatever the pose: neither nose, tail nor the riding edge goes into the snow
       const s0 = Math.sin(this.yaw + turned) * BOARD_HALF;
       const c0 = Math.cos(this.yaw + turned) * BOARD_HALF;
@@ -1594,23 +1638,102 @@ export class SnowboardRide {
     }
   }
 
+  /** From the snow, the deck or the air onto the curve. */
+  private dropIntoPipe(pipe: FunparkObstacle, landing: boolean): void {
+    const air = this.airTime;
+    const high = this.pipeTop;
+    const fromWall = this.pipeAir;
+    const ride = enterPipe(pipe, this.x, this.z, this.vx, this.vz, landing ? this.vy : null);
+    const before = this.y;
+    this.pipeRide = ride;
+    this.pipeAir = false;
+    const pose = pipePose(ride);
+    this.pipeEase = Math.max(-1.2, Math.min(1.2, before - pose.y));
+    this.y = pose.y;
+    if (!landing) return;
+    this.airborne = false;
+    this.vy = 0;
+    const top = pipePose({ ...ride, arc: 99 }).y;
+    if (fromWall && high - top > 0.6) {
+      this.combo += 1;
+      this.pendingPoints += Math.round(120 + (high - top) * 90);
+      this.showCallout(`${(high - top).toFixed(1).replace(".", ",")} M ÜBER DEM RAND`);
+    }
+    // Landing on the wall is soft by itself, only the turn of the board counts
+    this.airTime = Math.min(air, 0.5);
+    this.land(0);
+  }
+
+  private stepHalfpipe(dt: number, steer: number, throttle: number): void {
+    const ride = this.pipeRide!;
+    const state = stepPipe(ride, dt, steer, throttle);
+    const pose = pipePose(ride);
+    this.x = pose.x;
+    this.z = pose.z;
+    this.y = Math.max(pose.y, this.snowAt(pose.x, pose.z));
+    this.vx = pose.vx;
+    this.vz = pose.vz;
+    this.groundVy = pose.vy;
+    this.speed = Math.hypot(ride.va, ride.vs);
+    if (this.speed > 0.4) {
+      const heading = ride.pipe.yaw + Math.atan2(ride.vs, ride.va);
+      // Rolling back down the wall: the rider keeps standing the same way and rides switch
+      if (Math.cos(heading - this.yaw) < 0) this.stanceYaw = this.stanceYaw > 0.1 ? 0 : Math.PI;
+      this.yaw = heading;
+    }
+    const towards = Math.sin(this.yaw - ride.pipe.yaw) * pose.side;
+    this.slopePitch = -Math.asin(Math.max(-1, Math.min(1, Math.sin(pose.angle) * towards + ride.pipe.rise * Math.cos(this.yaw - ride.pipe.yaw))));
+    this.bankRoll = pose.angle * Math.cos(this.yaw - ride.pipe.yaw) * pose.side;
+    this.carveRoll += (-steer * 0.3 - this.carveRoll) * Math.min(1, dt * 10);
+    if (this.speed > 4) this.emitSpray(1, false);
+    if (state === "in") return;
+    if (state === "out") {
+      this.pipeRide = null;
+      this.bankRoll = 0;
+      const ground = this.snowAt(this.x, this.z);
+      if (this.y > ground + 0.6) this.takeOff(pose.vy);
+      else {
+        this.pipeEase = this.y - ground;
+        this.y = ground;
+      }
+      return;
+    }
+    // Over the coping: straight up. Crouched and stretched in time it goes much higher
+    const pop = this.charge >= 0 ? 0.35 + Math.min(1, this.charge / 0.5) * 0.65 : 0;
+    this.charge = -1;
+    this.takeOff(Math.min(16, 1.5 + pose.vy * 1.15 + pop * 3.6));
+    this.popped = pop > 0;
+    if (pop > 0.6) this.showCallout("PERFEKTER ABSPRUNG!");
+  }
+
+  /** The outside of a halfpipe is solid: slide along it, or fall when it was a real crash. */
+  private hitPipeWall(fromX: number, fromZ: number): void {
+    if (this.pipes.length === 0) return;
+    const push = Math.hypot(this.vx, this.vz) || 1;
+    const nx = this.x + (this.vx / push) * 0.5;
+    const nz = this.z + (this.vz / push) * 0.5;
+    if (pipeHeight(this.pipes, nx, nz) - this.y < 1.05 || pipeHeight(this.pipes, fromX, fromZ) > this.y - 0.5) return;
+    const pipe = this.pipes.reduce((a, b) => (Math.hypot(a.x - nx, a.z - nz) < Math.hypot(b.x - nx, b.z - nz) ? a : b));
+    const face = pipeFace(pipe, fromX, fromZ);
+    const into = -(this.vx * face.x + this.vz * face.z);
+    this.x = fromX + face.x * 0.04;
+    this.z = fromZ + face.z * 0.04;
+    if (into <= 0) return;
+    this.vx += face.x * into * 1.15;
+    this.vz += face.z * into * 1.15;
+    const left = Math.hypot(this.vx, this.vz);
+    if (left > 0.8) this.yaw = Math.atan2(this.vx, this.vz);
+    this.speed = Math.min(this.speed, left);
+    if (into > 7 && this.crashTimer <= 0) this.crash();
+    else if (into > 2) playSfx("click");
+  }
+
   private checkFunparkInteractions(): void {
     for (const obs of this.obstacles) {
       const dx = this.x - obs.x;
       const dz = this.z - obs.z;
       const d2 = dx * dx + dz * dz;
       if (d2 > 110) continue;
-
-      if (obs.kind === ServiceKind.FunparkPipe && !this.airborne && d2 < 20) {
-        this.vy = 16.5;
-        this.airborne = true;
-        this.airTime = 0;
-        this.combo += 1;
-        this.pendingPoints += 300;
-        this.showCallout("HALFPIPE BOOST!");
-        playSfx("click");
-        return;
-      }
 
       if ((obs.kind === ServiceKind.FunparkRail || obs.kind === ServiceKind.FunparkBox) && !this.grinding && this.grindCooldown <= 0) {
         // Snap smoothly onto the rail/box axis!

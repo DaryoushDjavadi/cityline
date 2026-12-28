@@ -245,6 +245,7 @@ import {
   hubSlots,
   mineAutoSmeltRate,
   mineDiscoveredVeinTotal,
+  isDeco,
   isBeach,
   isFarmAction,
   isHub,
@@ -431,6 +432,12 @@ const HINTS: Partial<Record<ToolId, string>> = {
   tvtower: `Fernsehturm (Wahrzeichen) neben eine Straße. ${COST.tower.toLocaleString("de-DE")} €. Tourismus und Einnahmen.`,
   skatepark: `Skatepark auf 4×4 freien Feldern. ${COST.skatepark.toLocaleString("de-DE")} €. Danach antippen zum Fahren und Umbauen.`,
   tierpark: `Erlebnispark neben eine Straße. ${COST.tierpark.toLocaleString("de-DE")} €. Eingangstor zum eigenen Park-Level: Gehege, Wege und Stände baust du darin.`,
+  deco_allotment: `Schrebergarten zum Verschönern, auf jedes freie Feld. ${COST.decoAllotment} €. R dreht.`,
+  deco_picnic: `Picknickwiese zum Verschönern, auf jedes freie Feld. ${COST.decoPicnic} €. R dreht.`,
+  deco_playground: `Spielplatz zum Verschönern, auf jedes freie Feld. ${COST.decoPlayground} €. R dreht.`,
+  deco_orchard: `Obstwiese zum Verschönern, auf jedes freie Feld. ${COST.decoOrchard} €. R dreht.`,
+  deco_pitch: `Bolzplatz zum Verschönern, auf jedes freie Feld. ${COST.decoPitch} €. R dreht.`,
+  deco_pingpong: `Tischtennis zum Verschönern, auf jedes freie Feld. ${COST.decoPingpong} €. R dreht.`,
   lamp: `Laterne für die Nacht. Auf Straße oder Leitung; leitet Strom weiter. ${COST.lamp} €.`,
   bulldoze: "Ziehen reißt Felder in einer Linie ab. Bei Leitungen reicht auch Rechtsklick auf die Leitung.",
 };
@@ -464,6 +471,12 @@ const SERVICES: Partial<Record<ToolId, ServiceId>> = {
   cityhall: ServiceKind.CityHall,
   tvtower: ServiceKind.Tower,
   skatepark: ServiceKind.Skatepark,
+  deco_allotment: ServiceKind.DecoAllotment,
+  deco_picnic: ServiceKind.DecoPicnic,
+  deco_playground: ServiceKind.DecoPlayground,
+  deco_orchard: ServiceKind.DecoOrchard,
+  deco_pitch: ServiceKind.DecoPitch,
+  deco_pingpong: ServiceKind.DecoPingPong,
   tierpark: ServiceKind.Tierpark,
   tourism: ServiceKind.Tourism,
 };
@@ -1226,6 +1239,7 @@ export class Game {
       escape: () => this.walkEscape(),
       onCallPitbike: () => this.startCityPitbike(),
       onCallExcavator: () => this.startCityExcavator(),
+      body: () => ({ parent: this.view.stage, avatar: this.ownAvatar() ?? defaultAvatarForSeed(this.myName()) }),
       onCallSkateboard: () => this.startSkating(this.walk.x, this.walk.z, this.walk.yaw + Math.PI),
       onOffer: () => this.takeOffer(),
       ended: () => {
@@ -5350,7 +5364,7 @@ export class Game {
     const dirLabels = ["Süd", "Ost", "Nord", "West"];
     const park = sKind && isFunparkService(sKind) ? this.funparkDraft(idx, sKind) : null;
     const dirNote = park ? (park.snapped ? " · Schließt ans nächste Stück an" : "") : this.cityPlacement.rotatable ? " · Ausrichtung: " + dirLabels[this.cityPlacement.rot] : "";
-    const hint = ok && !park && !this.ghostSupplied(idx) && this.tool !== "power" && this.tool !== "water" && this.tool !== "lamp"
+    const hint = ok && !park && !isDeco(sKind) && !this.ghostSupplied(idx) && this.tool !== "power" && this.tool !== "water" && this.tool !== "lamp"
       ? "Noch ohne Strom/Wasser" + dirNote
       : "";
     const size = sKind === ServiceKind.Tierpark ? "3×3" : sKind === ServiceKind.Airport ? "3×2" : sKind === ServiceKind.Skatepark ? "4×4" : "1×1";
@@ -5529,7 +5543,10 @@ export class Game {
       if (!payload || typeof payload !== "object") return;
       const p = payload as SnowboardPosePayload;
       if (!p.playerId || p.playerId === this.playerId) return;
+      const fresh = !this.view.peerFigures.has(p.playerId);
       this.view.setPeerFigure(p, this.lookOf(p.playerId));
+      // The figure takes the place of the pin on the map
+      if (fresh) this.renderPlayers(this.peers);
     });
     socket.on("snowboardGone", (payload: unknown) => {
       if (!payload || typeof payload !== "object") return;
@@ -5829,6 +5846,27 @@ export class Game {
   private figureKey = "";
   private figureOut = false;
 
+  /** The free view over the map, not in a vehicle, on foot, under water or underground. */
+  private get looksFromAbove(): boolean {
+    return this.playing && !this.camera.walking && !this.balloon.active && !this.plane.active && !this.wakeboardRide.active && !this.snowboardRide.active
+      && !this.skateRide.active && !this.excavatorRide.active && !this.dive?.active && !this.mineScene?.active;
+  }
+
+  /** Between the camera and what it looks at, a little to the side: whoever shares the view still sees the middle. */
+  private angelPlace(): { x: number; y: number; z: number; yaw: number } {
+    const { target, camera } = this.camera;
+    const bx = camera.position.x - target.x;
+    const by = camera.position.y - target.y;
+    const bz = camera.position.z - target.z;
+    const flat = Math.hypot(bx, bz) || 1;
+    const far = Math.hypot(flat, by);
+    const aside = Math.min(70, far * 0.2);
+    const x = target.x + bx * 0.22 + (bz / flat) * aside;
+    const z = target.z + bz * 0.22 - (bx / flat) * aside;
+    const round = (v: number) => Math.round(v * 5) / 5;
+    return { x: round(x), y: round(cityGroundY(this.city, x, z) + Math.min(60, Math.max(11, by * 0.3))), z: round(z), yaw: Math.atan2(-bx, -bz) };
+  }
+
   /** On foot, surfing or on the pitbike: the others see the own figure move (board riders on snow and concrete send theirs themselves). */
   private emitFigure(time: number): void {
     if (this.mode !== "multi" || !this.socket?.connected || time - this.figureAt < 75) return;
@@ -5837,7 +5875,8 @@ export class Game {
     if (this.peers.length > 1 && !this.parkView.isOpen) {
       if (this.surfRide.active) pose = this.surfRide.pose;
       else if (this.pitbikeRide.active) pose = this.pitbikeRide.pose;
-      else if (this.walk.active) pose = { ...flat, x: this.walk.x, y: this.walk.y - WALK_EYE, z: this.walk.z, yaw: this.walk.yaw + Math.PI, gear: "walk" };
+      else if (this.walk.active) pose = { ...flat, x: this.walk.x, y: this.walk.y - WALK_EYE, z: this.walk.z, yaw: this.walk.facing, gear: "walk" };
+      else if (this.looksFromAbove) pose = { ...flat, ...this.angelPlace(), gear: "angel" };
     }
     if (!pose) {
       // The board rides say goodbye on their own
@@ -6289,8 +6328,10 @@ export class Game {
     if (this.city.zones[index] === Zone.Commercial) parts.push(`Gewerbe Stufe ${this.city.levels[index]}`);
     if (this.city.zones[index] === Zone.Industrial) parts.push(`Industrie Stufe ${this.city.levels[index]}`);
     if (this.city.zones[index] === Zone.Farm) parts.push("Bauernhof");
-    parts.push((this.city.utility[index] & POWER_BIT) !== 0 ? "Strom" : "kein Strom");
-    parts.push((this.city.utility[index] & WATER_BIT) !== 0 ? "Wasser" : "kein Wasser");
+    if (!isDeco(this.city.services[index])) {
+      parts.push((this.city.utility[index] & POWER_BIT) !== 0 ? "Strom" : "kein Strom");
+      parts.push((this.city.utility[index] & WATER_BIT) !== 0 ? "Wasser" : "kein Wasser");
+    }
     this.hud.setStatus(parts.join(" · "));
   }
 
@@ -8427,7 +8468,7 @@ export class Game {
       houseUpgrades: this.city.zones[index] === Zone.Residential && this.city.levels[index] > 0 ? this.buildHouseUpgradesView(index) : null,
       mineEnter: mine ? { cell: index, summary: mineDiscoveredMaterials(this.city, index).length > 0 ? mineMaterialSummary(this.city, index) : "", workers: staff.length } : null,
       supplyLine: supplyInfo ? { text: supplyInfo.line, boosted: supplyInfo.activeBoost } : null,
-      budget: occupied ? cellBudget(this.city, index) : null,
+      budget: occupied && !isDeco(this.city.services[index]) ? cellBudget(this.city, index) : null,
       gift: families.length > 0 && !gifted ? `Studium finanzieren (${scholarshipCost(this.city.levels[index])} €)` : null,
       canRotate: canRotateCityCell(this.city, index),
     });

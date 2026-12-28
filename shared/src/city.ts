@@ -7,6 +7,7 @@ import { chooseEvent, landmarkBlock, populationOf, RANKS, rankFor } from "./prog
 import { buildingInfo, readBudget, refundForLevel, serviceInfo, woodRefundForLevel, woodRefundForService } from "./catalog.ts";
 import {
   ensureBeaches,
+  settleShore,
   hasRusticBridgeAt,
   hasShorePierAt,
   isBeach,
@@ -60,6 +61,7 @@ import {
   type Command,
   type ServiceId,
   type ZoneId,
+  isDeco,
 } from "./types.ts";
 
 /** 0.141: rank index that unlocks the Erlebnispark (2 = Dorf, 48 Einwohner). */
@@ -453,6 +455,12 @@ export function nearRoad(city: CityState, index: number): boolean {
   return false;
 }
 
+const SKI_KINDS: ReadonlySet<number> = new Set([
+  ServiceKind.SkiLift, ServiceKind.SkiLodge, ServiceKind.SkiRental, ServiceKind.SnowCannon,
+  ServiceKind.FunparkKicker, ServiceKind.FunparkRail, ServiceKind.FunparkBox, ServiceKind.FunparkPipe,
+]);
+const skiKind = (kind: number | undefined): boolean => kind !== undefined && SKI_KINDS.has(kind);
+
 /** Human-readable reason why a placement is illegal, or null if it is allowed. */
 export function placeBlockReason(
   city: CityState,
@@ -499,7 +507,6 @@ export function placeBlockReason(
   }
   if (action === "build" || action === "zone") {
     if (isWater(city, index)) return "Auf Wasser kann man nicht bauen.";
-    if (isBeach(city, index)) return "Am Strand (Sand) stehen nur Hafen und Wege, keine Häuser.";
     if (isRoad(city, index)) return "Auf Straßen kann man nicht bauen.";
     if (isLine(city, index) || isPipe(city, index)) return "Leitungen blockieren den Bau.";
     if (city.services[index] !== ServiceKind.None) return "Feld ist belegt.";
@@ -547,9 +554,10 @@ export function placeBlockReason(
   if (action === "service" && extra?.kind === ServiceKind.Skatepark) return skateparkProblem(city, index) ?? "Hier geht der Skatepark nicht.";
   if (isLiftSummit(city, index)) return "Hier steht die Gipfelstation eines Lifts.";
   if (isWater(city, index) && action === "service") return "Auf Wasser kann man nicht bauen.";
-  if (isBeach(city, index)) return "Am Strand (Sand) stehen nur Hafen und Wege, keine Gebäude.";
+  if (isBeach(city, index) && skiKind(extra?.kind)) return "Skigebiet und Funpark gehören auf den Berg, nicht an den Strand.";
   if (isRoad(city, index)) return "Feld ist belegt.";
   if (city.services[index] !== ServiceKind.None) return "Feld ist belegt.";
+  if (isDeco(extra?.kind)) return city.levels[index] > 0 || city.zones[index] !== Zone.None ? "Feld ist belegt." : "Hier geht das nicht.";
   if (extra?.kind !== undefined && isRail(city, index) && railBlockedService(extra.kind)) return "Hier fährt die Einschienenbahn darüber – für dieses Gebäude erst das Gleis abreißen.";
   const landmark = extra?.kind !== undefined ? landmarkBlock(city, extra.kind) : null;
   if (landmark) return landmark;
@@ -649,7 +657,6 @@ export function canPlace(
     return free && !isRoad(city, index) && city.levels[index] === 0 && city.zones[index] === Zone.None;
   }
   if (action === "build") {
-    if (isBeach(city, index)) return false;
     // 0.198: Allow building directly over utility lines/pipes (buildings conduct power & water).
     if (isRoad(city, index) || city.services[index] !== ServiceKind.None) return false;
     if (city.zones[index] !== Zone.None || city.levels[index] > 0) return false;
@@ -666,7 +673,6 @@ export function canPlace(
   if (action === "zone") {
     const zone = extra?.zone ?? Zone.None;
     if (zone !== Zone.Residential && zone !== Zone.Commercial && zone !== Zone.Industrial) return false;
-    if (isBeach(city, index)) return false;
     // 0.198: Allow zoning directly over utility lines/pipes.
     if (isRoad(city, index) || city.services[index] !== ServiceKind.None) return false;
     if (city.levels[index] > 0) return false;
@@ -695,12 +701,13 @@ export function canPlace(
     if (isPipe(city, index) && !isRoad(city, index) && !isLine(city, index)) return false;
     return isRoad(city, index) || isLine(city, index) || orthogonalRoad(city, index);
   }
-  if (isBeach(city, index)) return false;
+  if (isBeach(city, index) && skiKind(extra?.kind)) return false;
   // 0.198: Normal 1x1 land services can overbuild utility lines/pipes cleanly.
   if (isRoad(city, index) || city.services[index] !== ServiceKind.None) return false;
   if (extra?.kind !== undefined && isRail(city, index) && railBlockedService(extra.kind)) return false;
   if (extra?.kind !== undefined && landmarkBlock(city, extra.kind)) return false;
   if (extra?.kind !== undefined && tierparkBlock(city, extra.kind)) return false;
+  if (isDeco(extra?.kind)) return city.levels[index] === 0 && city.zones[index] === Zone.None;
   // 0.207 / 0.209: Ski resort buildings, snow cannons and Funpark obstacles need no road; Sessellift requires a real mountain.
   if (
     extra?.kind === ServiceKind.SkiLift ||
@@ -852,16 +859,28 @@ export function clearRuns(city: CityState, throughCannons = true): void {
   }
 }
 
+/** Older saves lost the piece of line below a building. Two ends pointing at each other are joined when it moves away. */
+function closeLineGap(city: CityState, index: number): void {
+  if (isLine(city, index) || isRoad(city, index)) return;
+  const { x, y } = cellCoords(city, index);
+  const end = (dx: number, dy: number, away: number): boolean => {
+    if (!inBounds(city, x + dx, y + dy)) return false;
+    const cell = cellIndex(city, x + dx, y + dy);
+    return isLine(city, cell) && !isWater(city, cell) && (city.lines[cell]! & away) !== 0;
+  };
+  if (!(end(0, -1, 1) && end(0, 1, 4)) && !(end(-1, 0, 8) && end(1, 0, 2))) return;
+  city.lines[index] = ROAD_FLAG;
+  city.pipes[index] = ROAD_FLAG;
+  recomputeAround(city, city.lines, [index]);
+  recomputeAround(city, city.pipes, [index]);
+}
+
 function applyMove(city: CityState, from: number, to: number): ApplyResult {
   const problem = moveProblem(city, from, to);
   if (problem) return { ok: false, reason: problem, spent: 0, applied: [], rejected: [to] };
   if (city.zones[from] === Zone.Mine) moveMineExplore(city, from, to);
-  if (isLine(city, to) || isPipe(city, to)) {
-    city.lines[to] = 0;
-    city.pipes[to] = 0;
-    recomputeAround(city, city.lines, [to]);
-    recomputeAround(city, city.pipes, [to]);
-  }
+  // The line in the ground belongs to its cell: the new place keeps it, and the old one does not take it along
+  closeLineGap(city, from);
   city.zones[to] = city.zones[from];
   city.levels[to] = city.levels[from];
   city.services[to] = city.services[from];
@@ -992,6 +1011,12 @@ function setFunparkTune(city: CityState, index: number, raw: unknown): void {
 }
 
 export function applyCommand(city: CityState, command: Command): ApplyResult {
+  const result = carryOut(city, command);
+  if (result.ok && (command.type === "build" || command.type === "zone" || command.type === "service" || command.type === "bulldoze" || command.type === "move")) settleShore(city, result.applied);
+  return result;
+}
+
+function carryOut(city: CityState, command: Command): ApplyResult {
   const applied: number[] = [];
   const rejected: number[] = [];
   let spent = 0;
@@ -1350,8 +1375,10 @@ export function applyCommand(city: CityState, command: Command): ApplyResult {
       city.zones[index] = Zone.None;
       city.levels[index] = 0;
       city.roads[index] = 0;
-      city.lines[index] = 0;
-      city.pipes[index] = 0;
+      if (command.kind === ServiceKind.Harbor) {
+        city.lines[index] = 0;
+        city.pipes[index] = 0;
+      }
       releaseWork(city, index);
       recomputeAround(city, city.roads, [index]);
       recomputeAround(city, city.lines, [index]);
@@ -1489,10 +1516,6 @@ export function applyCommand(city: CityState, command: Command): ApplyResult {
         continue;
       }
       releaseWork(city, index);
-      if (isLine(city, index) || isPipe(city, index)) {
-        city.lines[index] = 0;
-        city.pipes[index] = 0;
-      }
       city.zones[index] = info.zone;
       city.levels[index] = info.level;
       city.budget[index] = 100;
@@ -1522,10 +1545,6 @@ export function applyCommand(city: CityState, command: Command): ApplyResult {
       city.pipes[index] = ROAD_FLAG;
     } else if (command.type === "zone") {
       releaseWork(city, index);
-      if (isLine(city, index) || isPipe(city, index)) {
-        city.lines[index] = 0;
-        city.pipes[index] = 0;
-      }
       city.zones[index] = command.zone;
       city.levels[index] = 0;
       city.budget[index] = 100;
@@ -1540,6 +1559,10 @@ export function applyCommand(city: CityState, command: Command): ApplyResult {
         city.services[index] === ServiceKind.Lamp &&
         city.levels[index] === 0 &&
         city.zones[index] === Zone.None;
+      const onLine =
+        !isRoad(city, index) &&
+        (isLine(city, index) || isPipe(city, index)) &&
+        (city.zones[index] !== Zone.None || city.levels[index] > 0 || city.services[index] !== ServiceKind.None);
       const hasPlayerStructure =
         isRoad(city, index) ||
         isLine(city, index) ||
@@ -1575,7 +1598,7 @@ export function applyCommand(city: CityState, command: Command): ApplyResult {
       } else {
         if (isBridge(city, index)) city.funds += Math.floor(COST.bridge / 3);
         else if (isRoad(city, index)) city.funds += Math.floor(COST.road / 3);
-        else if (isLine(city, index) || isPipe(city, index)) city.funds += 5;
+        else if (!onLine && (isLine(city, index) || isPipe(city, index))) city.funds += 5;
         else if (city.services[index] !== ServiceKind.None) {
           city.funds += Math.floor((serviceInfo(city.services[index])?.cost ?? 0) / 5);
           const woodBack = woodRefundForService(city.services[index]);
@@ -1586,8 +1609,11 @@ export function applyCommand(city: CityState, command: Command): ApplyResult {
           if (woodBack > 0) city.wood = Math.min(WOOD_STOCK_MAX, (city.wood ?? 0) + woodBack);
         }
         city.roads[index] = 0;
-        city.lines[index] = 0;
-        city.pipes[index] = 0;
+        // Peel the building first; the line below it stays for a second click
+        if (!onLine) {
+          city.lines[index] = 0;
+          city.pipes[index] = 0;
+        }
         city.zones[index] = Zone.None;
         city.levels[index] = 0;
         city.services[index] = ServiceKind.None;

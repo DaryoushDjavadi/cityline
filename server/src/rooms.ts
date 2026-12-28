@@ -482,7 +482,7 @@ export function attachCityServer(io: Server): {
         grinding: body.grinding === true,
         airborne: body.airborne === true,
         lookSeed: Number.isInteger(Number(body.lookSeed)) ? (Number(body.lookSeed) >>> 0) : 1,
-        ...(body.gear === "skate" || body.gear === "walk" || body.gear === "surf" || body.gear === "pitbike" ? { gear: body.gear } : {}),
+        ...(body.gear === "skate" || body.gear === "walk" || body.gear === "surf" || body.gear === "pitbike" || body.gear === "angel" ? { gear: body.gear } : {}),
         ...(body.gear === "lift" && cleanLiftSeat(body.lift) ? { gear: "lift", lift: cleanLiftSeat(body.lift) } : {}),
         active: true,
       };

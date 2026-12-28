@@ -116,6 +116,12 @@ export type ToolId =
   | "fp_box"
   | "fp_pipe"
   | "skatepark"
+  | "deco_allotment"
+  | "deco_picnic"
+  | "deco_playground"
+  | "deco_orchard"
+  | "deco_pitch"
+  | "deco_pingpong"
   | "bulldoze";
 
 export interface RoomCard {

@@ -5,7 +5,11 @@
  * does (inspect, place a tile, open a panel). Canvas look/move stay owned by walk mode; the build menu
  * stays usable as normal DOM. Tool hotkeys pass through. Escape or the HUD button leaves.
  */
+import type { Object3D } from "three";
 import { lookSens } from "../game/devPrefs.ts";
+import { WalkBody, WALK_CAM_MAX, WALK_CAM_MIN } from "../walk/walkBody.ts";
+import type { AvatarConfig } from "./avatarConfig.ts";
+
 export interface WalkHost {
   /** Eye height above the ground and walking speed in world units per second. */
   eye: number;
@@ -33,6 +37,10 @@ export interface WalkHost {
   /** 0.205: Optional "Bagger rufen" button in City Walk Mode. */
   onCallExcavator?: () => void;
   onCallSkateboard?: () => void;
+  /** Third person: where the own figure stands and how it looks. Without it there is only the view through the eyes. */
+  body?(): { parent: Object3D; avatar: AvatarConfig } | null;
+  /** What stands in the way of the camera behind the figure (default: `blocked`). */
+  solid?(x: number, z: number): boolean;
   /** The button for the thing right in front was pressed (see `offer`). */
   onOffer?: () => void;
 }
@@ -41,6 +49,7 @@ const LOOK_MOUSE = 0.0022;
 const LOOK_TOUCH = 0.0042;
 const PITCH_MAX = 1.25;
 const STICK_R = 46;
+const CAM_KEY = "cityline-walk-cam";
 const WALK_KEYS = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "ShiftLeft", "ShiftRight"]);
 const SWIM_KEYS = new Set(["Space", "KeyE", "KeyQ", "KeyC"]);
 
@@ -65,6 +74,10 @@ export class WalkMode {
   private locked = false;
   private selfRelease = false;
   private canvas: HTMLCanvasElement | null = null;
+  private third = localStorage.getItem(CAM_KEY) === "3p";
+  private camBack = 4.2;
+  private body: WalkBody | null = null;
+  private readonly camBtn: HTMLElement | null;
   readonly hud: HTMLElement;
   private readonly knob: HTMLElement;
   private readonly stick: HTMLElement;
@@ -82,6 +95,7 @@ export class WalkMode {
       ${host.onCallPitbike ? '<button type="button" class="walk-pitbike-btn" aria-label="Pitbike rufen">Pitbike rufen</button>' : ""}
       ${host.onCallExcavator ? '<button type="button" class="walk-excavator-btn" aria-label="Bagger rufen">Bagger rufen</button>' : ""}
       ${host.onCallSkateboard ? '<button type="button" class="walk-skate-btn">Skateboard</button>' : ""}
+      ${host.body ? '<button type="button" class="walk-cam-btn" title="Ansicht wechseln (V)"></button>' : ""}
       ${host.onOffer ? '<button type="button" class="walk-offer" hidden><kbd>E</kbd><span></span></button>' : ""}
       <p class="walk-note" role="status"></p>
       <i class="walk-cross" aria-hidden="true"></i>
@@ -112,6 +126,8 @@ export class WalkMode {
     this.hud.querySelector(".walk-pitbike-btn")?.addEventListener("click", () => host.onCallPitbike?.());
     this.hud.querySelector(".walk-excavator-btn")?.addEventListener("click", () => host.onCallExcavator?.());
     this.hud.querySelector(".walk-skate-btn")?.addEventListener("click", () => host.onCallSkateboard?.());
+    this.camBtn = this.hud.querySelector(".walk-cam-btn");
+    this.camBtn?.addEventListener("click", () => this.switchView());
     // The joystick is plain DOM above the canvas.
     this.stick.addEventListener("pointerdown", (event) => {
       if (this.stickPointer >= 0) return;
@@ -134,6 +150,24 @@ export class WalkMode {
     this.stick.addEventListener("pointerup", release);
     this.stick.addEventListener("pointercancel", release);
     document.body.append(this.hud);
+  }
+
+  /** Which way the figure looks for the others (0 = +z). */
+  get facing(): number {
+    return this.body?.facing ?? this.yaw + Math.PI;
+  }
+
+  switchView(third = !this.third): void {
+    this.third = third;
+    localStorage.setItem(CAM_KEY, third ? "3p" : "1p");
+    this.syncView();
+  }
+
+  private syncView(): void {
+    if (this.camBtn) this.camBtn.textContent = this.third ? "1. Person" : "3. Person";
+    this.body?.dispose();
+    const own = this.third && this.active ? this.host.body?.() : null;
+    this.body = own ? new WalkBody(own.parent, own.avatar, this.x, this.z, this.yaw) : null;
   }
 
   private moveStick(event: PointerEvent): void {
@@ -179,6 +213,7 @@ export class WalkMode {
     this.bobPhase = 0;
     this.bobAmp = 0;
     this.y = this.host.groundY(x, z) + this.host.eye;
+    this.syncView();
     this.keys.clear();
     this.looks.clear();
     this.stickX = this.stickY = 0;
@@ -186,7 +221,7 @@ export class WalkMode {
     this.hud.hidden = false;
     document.body.dataset.walk = "on";
     const coarse = window.matchMedia("(pointer: coarse)").matches;
-    this.say(coarse ? "Links laufen · rechts wischen · tippen baut oder wählt" : "WASD laufen · Maus umsehen · Klick baut/wählt · Esc beendet");
+    this.say(coarse ? "Links laufen · rechts wischen · tippen baut oder wählt" : "WASD laufen · Maus umsehen · V Ansicht · Klick baut/wählt · Esc beendet");
     const canvas = this.canvas;
     const swallow = (event: Event) => {
       event.stopImmediatePropagation();
@@ -198,7 +233,11 @@ export class WalkMode {
     this.on(canvas, "pointermove", (event: PointerEvent) => this.onMove(event), { capture: true });
     this.on(window, "pointerup", (event: PointerEvent) => this.onUp(event), { capture: true });
     this.on(window, "pointercancel", (event: PointerEvent) => this.onUp(event, true), { capture: true });
-    this.on(canvas, "wheel", (event: Event) => { event.preventDefault(); swallow(event); }, { capture: true, passive: false });
+    this.on(canvas, "wheel", (event: WheelEvent) => {
+      event.preventDefault();
+      swallow(event);
+      this.camBack = Math.max(WALK_CAM_MIN, Math.min(WALK_CAM_MAX, this.camBack * (event.deltaY > 0 ? 1.12 : 0.89)));
+    }, { capture: true, passive: false });
     this.on(canvas, "contextmenu", (event: Event) => { event.preventDefault(); swallow(event); }, { capture: true });
     this.on(document, "pointerlockchange", () => this.onLockChange(), {});
     this.lock();
@@ -208,6 +247,7 @@ export class WalkMode {
   exit(): void {
     if (!this.active) return;
     this.active = false;
+    this.syncView();
     for (const l of this.listeners.splice(0)) l.target.removeEventListener(l.type, l.fn, l.options);
     this.releaseLock();
     this.keys.clear();
@@ -274,6 +314,12 @@ export class WalkMode {
       event.stopImmediatePropagation();
       if (down) this.keys.add(event.code);
       else this.keys.delete(event.code);
+      return;
+    }
+    if (down && event.code === "KeyV" && this.camBtn && !event.repeat) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      this.switchView();
       return;
     }
     if (down && event.code === "KeyE" && this.offerBtn && !this.offerBtn.hidden && !event.repeat) {
@@ -395,6 +441,12 @@ export class WalkMode {
     this.bobAmp += (targetBob - this.bobAmp) * Math.min(1, dt * 10);
     const goal = this.host.groundY(this.x, this.z) + this.host.eye;
     this.y += (goal - this.y) * Math.min(1, dt * 12);
+    if (this.body) {
+      this.body.update(dt, this.x, this.y - this.host.eye, this.z, this.yaw, this.pitch, this.camBack, this.host.solid ?? this.host.blocked, this.host.groundY);
+      const eye = this.body.eye;
+      this.host.pose(eye.x, eye.y, eye.z, this.yaw, this.pitch);
+      return;
+    }
     const bobY = Math.sin(this.bobPhase) * this.bobAmp;
     this.host.pose(this.x, this.y + bobY, this.z, this.yaw, this.pitch);
   }

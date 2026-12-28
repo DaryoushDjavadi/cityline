@@ -866,6 +866,28 @@ class Builder {
     }
   }
 
+  /** Gardens, playgrounds and pitches on level gaps between the houses. */
+  deco(): void {
+    const { city, w } = this;
+    let left = 36;
+    for (let i = w * 2; i < city.zones.length - w * 2 && left > 0; i += 1) {
+      const x = i % w;
+      if (x < 2 || x >= w - 2 || !this.free(i) || this.steep(i) > 1.3 || city.lines[i] || city.pipes[i]) continue;
+      let near = 0;
+      let around = 0;
+      for (let dy = -2; dy <= 2; dy += 1) {
+        for (let dx = -2; dx <= 2; dx += 1) {
+          const at = i + dy * w + dx;
+          if (!city.levels[at] || (city.zones[at] !== Zone.Residential && city.zones[at] !== Zone.Commercial)) continue;
+          around += 1;
+          if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1) near += 1;
+        }
+      }
+      if (near < 1 || around < 4 || this.roll(i, 53) > 0.6) continue;
+      if (this.put((ServiceKind.DecoAllotment + Math.floor(this.roll(i, 59) * 6)) as ServiceId, i, { rot: Math.floor(this.roll(i, 61) * 4) })) left -= 1;
+    }
+  }
+
   /** The monorail runs above the streets: harbour – centre – Erlebnispark, with stops on straight pieces. */
   train(): void {
     const { city } = this;
@@ -1004,6 +1026,7 @@ export function createShowTown(id: string, report?: ShowTownReport): CityState {
   b.supply();
   b.lamps();
   b.train();
+  b.deco();
   b.crews();
   b.jobs();
   city.food = 80;

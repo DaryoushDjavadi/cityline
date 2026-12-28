@@ -77,9 +77,18 @@ export const ServiceKind = {
   /** Skatepark on 4×4 cells: the anchor and its fifteen other cells. */
   Skatepark: 37,
   SkateparkPart: 38,
+  /** Decoration for one free cell: no street, power or water needed. Keep the six in a row (see `isDeco`). */
+  DecoAllotment: 39,
+  DecoPicnic: 40,
+  DecoPlayground: 41,
+  DecoOrchard: 42,
+  DecoPitch: 43,
+  DecoPingPong: 44,
 } as const;
 
 export type ServiceId = (typeof ServiceKind)[keyof typeof ServiceKind];
+
+export const isDeco = (kind: number | undefined): boolean => kind !== undefined && kind >= ServiceKind.DecoAllotment && kind <= ServiceKind.DecoPingPong;
 
 export interface Demand {
   residential: number;

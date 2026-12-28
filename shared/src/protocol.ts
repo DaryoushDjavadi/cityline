@@ -116,7 +116,7 @@ export interface SnowboardPosePayload {
   airborne: boolean;
   lookSeed: number;
   /** What the player is on, a snowboard if missing. */
-  gear?: "skate" | "walk" | "surf" | "pitbike" | "lift";
+  gear?: "skate" | "walk" | "surf" | "pitbike" | "lift" | "angel";
   /** On the chairlift: which lift, metres from the valley, place on the bench. */
   lift?: { cell: number; along: number; seat: number };
   active: boolean;

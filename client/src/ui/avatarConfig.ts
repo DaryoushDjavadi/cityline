@@ -216,6 +216,20 @@ function clampIndex(value: unknown, length: number, fallback: number): number {
   return n >= 0 && n < length ? n : fallback;
 }
 
+/** The same for a child: no beard, no suit, small. */
+export function childAvatarForSeed(seed: string): AvatarConfig {
+  const base = defaultAvatarForSeed(seed);
+  const grown = base.shirtStyle === "suit" || base.shirtStyle === "hivis";
+  return {
+    ...base,
+    facialDetail: base.facialDetail === "freckles" ? "freckles" : "none",
+    shirtStyle: grown ? "striped" : base.shirtStyle,
+    accessory: base.accessory === "tophat" ? "cap" : base.accessory,
+    build: "slim",
+    height: "small",
+  };
+}
+
 /** Deterministic, expressive resident avatar for profiles without a saved custom avatar. */
 export function defaultAvatarForSeed(seed: string): AvatarConfig {
   const st = { s: hashSeed(seed || "cityline") };

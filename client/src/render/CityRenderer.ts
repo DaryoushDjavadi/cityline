@@ -43,6 +43,7 @@ import {
   powerOutageBadges,
   utilityOutageBadges,
   waterOutageBadges,
+  isDeco,
   isBeach,
   isBridge,
   isLine,
@@ -98,7 +99,7 @@ import {
   type Climate,
   type SnowboardPosePayload,
 } from "../../../shared/src/index.ts";
-import { CityGreens, greenKind } from "./cityGreens.ts";
+import { CityGreens, buildGreenModels, greenKey } from "./cityGreens.ts";
 import { StreetCrowd, bikeGeometry, cafeGeometry } from "./streetCrowd.ts";
 import { beachVisitors, streetCars, streetPedestrians, tradeTourists, type PedPurpose, type BeachVisitor, type StreetCar, type StreetPedestrian, type TradeTourist } from "../../../shared/src/people.ts";
 import { StyleFx } from "./styleFx.ts";
@@ -578,7 +579,7 @@ export class CityRenderer {
   private readonly shoppingBags: THREE.InstancedMesh;
   private readonly dogs: THREE.InstancedMesh;
   private readonly streetCrowd = new StreetCrowd();
-  private readonly greens = new CityGreens(90);
+  private readonly greens = new CityGreens();
   /** How much is going on in the street by the clock: the rush hours stand out, but the whole day is lively. */
   private bustle = 0.5;
   private readonly bikes: THREE.InstancedMesh;
@@ -1280,7 +1281,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       glowCompile(shader, this.glow.uniforms, 0.22, 0.010);
     };
     litBuildings.customProgramCacheKey = () => "cityline-windows-glow";
-    for (const model of [...buildModels(), buildTourismModel(), buildParkingModel()]) {
+    for (const model of [...buildModels(), buildTourismModel(), buildParkingModel(), ...buildGreenModels()]) {
       const instances = new THREE.InstancedMesh(model.geometry, litBuildings, 700);
       instances.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(700 * 3), 3);
       instances.count = 0;
@@ -1292,7 +1293,6 @@ gl_Position = projectionMatrix * mvPosition;`,
     }
     this.funpark = new FunparkLayer(litBuildings);
     this.shadowCasters.push(...this.funpark.meshes);
-    this.scene.add(this.greens.group);
     this.scene.add(this.funpark.group, this.skateparks.group);
     // Kenney / Quaternius packs: swap in when baked (procedural stays until then).
     void this.installExternalModels();
@@ -2263,7 +2263,6 @@ gl_Position = projectionMatrix * mvPosition;`,
         if (service === ServiceKind.SkiLift || service === ServiceKind.Skatepark || isFunparkService(service)) { /* see SkiResortLayer, FunparkLayer and SkateparkLayer */ }
         else this.placeModel(key, hx, hz, airportLit ? (nightWarm ? 0xfff1d2 : 0xffffff) : 0xc8c2bd, index, this.heightOf(index), facing);
       } else if (!isRoad(city, index) && !isLine(city, index) && !isPipe(city, index) && city.zones[index] === Zone.None && city.services[index] === ServiceKind.None && !isWater(city, index) && !isBeach(city, index)) {
-        if (greenKind(city, index) >= 0) continue;
         const crowded = (tufts >= greenCaps.tufts ? 1 : 0) | (wildBushCount >= greenCaps.bushes ? 2 : 0) | (wildFlowerCount >= greenCaps.flowers ? 4 : 0) | (wildFernCount >= greenCaps.ferns ? 8 : 0);
         const kept = this.greenery.recall(index, crowded);
         if (kept) {
@@ -2830,7 +2829,7 @@ gl_Position = projectionMatrix * mvPosition;`,
         ? modelForParking().key
         : spec.serviceKind === ServiceKind.Tourism
           ? modelForTourism().key
-          : modelForService(spec.serviceKind as Parameters<typeof modelForService>[0])?.key ?? null;
+          : cityServiceModel(spec.serviceKind)?.key ?? null;
     } else if (spec.tool === "farm") {
       modelKey = modelForFarm(0).key;
     } else if (spec.tool === "mine") {
@@ -3319,6 +3318,10 @@ gl_Position = projectionMatrix * mvPosition;`,
   }
 
   getScene(): THREE.Scene {
+    return this.scene;
+  }
+
+  get stage(): THREE.Object3D {
     return this.scene;
   }
 
@@ -5009,11 +5012,12 @@ gl_Position = projectionMatrix * mvPosition;`,
     const low = this.quality.level === "low";
     let bikes = 0;
     for (const one of this.streetCrowd.people) {
-      if (one.grow <= 0) continue;
+      // There or not there: grown-ups that shrink away look like bearded children
+      if (one.grow <= 0.4) continue;
       const y = this.paving(one.cell, one.x, one.z);
-      const scale = (one.child ? 1.02 : 1.05 + (one.seed % 14) / 100) * (0.2 + 0.8 * one.grow);
+      const scale = (one.child ? 1.02 : 1.05 + (one.seed % 14) / 100);
       if (one.kind === "bike") {
-        if (bikes < 40) this.put(this.bikes, bikes++, one.x, y, one.z, 1.25 * one.grow, 1.25 * one.grow, 1.25 * one.grow, one.yaw, BIKE_COLORS[one.seed % BIKE_COLORS.length]!);
+        if (bikes < 40) this.put(this.bikes, bikes++, one.x, y, one.z, 1.25, 1.25, 1.25, one.yaw, BIKE_COLORS[one.seed % BIKE_COLORS.length]!);
         const fx = Math.sin(one.yaw);
         const fz = Math.cos(one.yaw);
         this.placePerson(low && !externalPeopleAnimated() ? "low" : "sit", one.x - fx * 0.2, y + 0.52, one.z - fz * 0.2, scale, one.yaw, 0, one.seed, 0);
@@ -5551,7 +5555,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       if (service === ServiceKind.Lamp) this.glow.splat(world.x, world.z, 17.5, 1.2);
       // Four flood lights on their masts and the sum of them in the middle
       else if (service === ServiceKind.Skatepark) for (const [dx, dz] of [[-7, -7], [17, -7], [-7, 17], [17, 17], [5, 5]] as const) this.glow.splat(world.x + dx, world.z + dz, 24, 1.15);
-      else if (service === ServiceKind.SkateparkPart) continue;
+      else if (service === ServiceKind.SkateparkPart || isDeco(service)) continue;
       else if (service === ServiceKind.Airport || service === ServiceKind.Harbor) this.glow.splat(world.x, world.z, 29, 1.3);
       else if (service === ServiceKind.Wheel || service === ServiceKind.CityHall || service === ServiceKind.Tower) this.glow.splat(world.x, world.z, 24, 1.05);
       else if (service !== ServiceKind.None) this.glow.splat(world.x, world.z, 14.5, 0.64);
@@ -5711,7 +5715,7 @@ gl_Position = projectionMatrix * mvPosition;`,
         }
         continue;
       }
-      const building = city.levels[index] > 0 || (city.services[index] !== ServiceKind.None && city.services[index] !== ServiceKind.Lamp && city.services[index] !== ServiceKind.TierparkPart && city.services[index] !== ServiceKind.AirportPart && city.services[index] !== ServiceKind.Skatepark && city.services[index] !== ServiceKind.SkateparkPart);
+      const building = city.levels[index] > 0 || (city.services[index] !== ServiceKind.None && city.services[index] !== ServiceKind.Lamp && city.services[index] !== ServiceKind.TierparkPart && city.services[index] !== ServiceKind.AirportPart && city.services[index] !== ServiceKind.Skatepark && city.services[index] !== ServiceKind.SkateparkPart && !isDeco(city.services[index]));
       if (!building) continue;
       if ((city.utility[index] & POWER_BIT) === 0) continue;
       if (glows >= 700) continue;
@@ -6750,11 +6754,16 @@ gl_Position = projectionMatrix * mvPosition;`,
    * from side to side. When a utility line runs straight along a road, poles stand strictly on the outer verge
    * (UTILITY_ROAD_VERGE = 4.72, completely outside the ±3.9 asphalt and ±4.6 curb) every 2nd cell.
    */
+  /** A building stands on the line: it passes the supply on itself, poles and wires end beside it. */
+  private onUtility(city: CityState, index: number): boolean {
+    return !isRoad(city, index) && (city.levels[index]! > 0 || (city.services[index] !== ServiceKind.None && city.services[index] !== ServiceKind.Lamp));
+  }
+
   private hasUtilityPole(city: CityState, index: number): boolean {
     if (!isLine(city, index) && !isPipe(city, index)) return false;
     // 0.164: Never place overhead utility poles in open water, on bridges, or inside harbor basins.
     if (isWater(city, index) || isBridge(city, index)) return false;
-    if (city.services[index] === ServiceKind.Harbor) return false;
+    if (city.services[index] === ServiceKind.Harbor || this.onUtility(city, index)) return false;
     if (!isRoad(city, index)) return true;
     const lineMask = (city.lines[index] | city.pipes[index]) & 0b1111;
     const straightNS = lineMask === 0b0101;
@@ -6856,7 +6865,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       let steps = 1;
       let maxClearY = -Infinity;
       while (!this.hasUtilityPole(city, next)) {
-        if (steps >= 3 || city.services[next] === ServiceKind.Harbor || isWater(city, next) || isBridge(city, next)) {
+        if (steps >= 3 || city.services[next] === ServiceKind.Harbor || this.onUtility(city, next) || isWater(city, next) || isBridge(city, next)) {
           next = -1;
           break;
         }
@@ -8394,6 +8403,7 @@ function planePose(
 function cityServiceModel(kind: number): { key: string; height: number } | null {
   if (kind === ServiceKind.Tourism) return modelForTourism();
   if (kind === ServiceKind.Parking) return modelForParking();
+  if (isDeco(kind)) return { key: greenKey(kind), height: 2.6 };
   return modelForService(kind);
 }
 
@@ -8403,7 +8413,7 @@ function isHubService(kind: number): boolean {
 
 /** Any standing service building that takes power/water (civic, landmark, hub), not plants, lamps or zoo parts. */
 function isCivicSupply(kind: number): boolean {
-  return kind !== ServiceKind.None && kind !== ServiceKind.Lamp && kind !== ServiceKind.Power && kind !== ServiceKind.Water && kind !== ServiceKind.TierparkPart && kind !== ServiceKind.AirportPart && kind !== ServiceKind.Skatepark && kind !== ServiceKind.SkateparkPart;
+  return kind !== ServiceKind.None && kind !== ServiceKind.Lamp && kind !== ServiceKind.Power && kind !== ServiceKind.Water && kind !== ServiceKind.TierparkPart && kind !== ServiceKind.AirportPart && kind !== ServiceKind.Skatepark && kind !== ServiceKind.SkateparkPart && !isDeco(kind);
 }
 
 /** Sprung zur Seite, Meter pro Sekunde. */

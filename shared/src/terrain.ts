@@ -632,6 +632,18 @@ export function ensureBeaches(city: CityState): void {
   }
 }
 
+/** Building on the sand makes it building ground; once the last thing on it is gone the beach comes back. */
+export function settleShore(city: CityState, cells: readonly number[]): void {
+  for (const index of cells) {
+    const kind = city.terrain[index];
+    if (kind === TERRAIN_BEACH) {
+      if (beachBlocked(city, index)) city.terrain[index] = TERRAIN_LAND;
+    } else if (kind === TERRAIN_LAND && !beachBlocked(city, index) && !isReclaimed(city, index) && adjacentToOcean(city, index)) {
+      city.terrain[index] = TERRAIN_BEACH;
+    }
+  }
+}
+
 /** Manual flatten flag in city.sculpt. */
 export const SCULPT_FLAT = 0b1;
 /** Raise steps stored in bits 1–3 (0–7). */

@@ -1,11 +1,10 @@
 /**
- * What neighbours make of the empty lawns between their houses: allotments, picnic meadows, playgrounds, orchards
- * with a washing line, a small football pitch, a table-tennis corner. Nothing the player has to care for:
- * whoever builds there simply replaces it. Laid out again only when something was built (`sync`).
+ * Decorations the player builds on one free cell: allotment, picnic meadow, playground, orchard with a washing
+ * line, small football pitch, table tennis. Models plus the people who use them.
  */
 import * as THREE from "three";
-import { CELL_SIZE, ServiceKind, Zone, cellCoords, cellToWorld, isBeach, isRoad, isWater, sampleLiveTerrainHeight, type CityState } from "../../../shared/src/index.ts";
-import { snowLineOf } from "../../../shared/src/terrain.ts";
+import { ServiceKind, cellCoords, cellToWorld, cityBuildingRot, cityRotYaw, sampleLiveTerrainHeight, type CityState } from "../../../shared/src/index.ts";
+import { cellsWith } from "../../../shared/src/cells.ts";
 import { box, compose, type Part } from "./models.ts";
 import { STYLE } from "./modelStyle.ts";
 
@@ -18,55 +17,6 @@ function mix(n: number): number {
   h = Math.imul(h ^ (h >>> 16), 0x45d9f3b);
   h = Math.imul(h ^ (h >>> 16), 0x45d9f3b);
   return (h ^ (h >>> 16)) >>> 0;
-}
-
-/** Slope of each cell asked for so far (1 level, 2 too steep or snow); the ground only changes with `forgetGround`. */
-let ground = new Uint8Array(0);
-
-export function forgetGround(cell?: number): void {
-  if (cell === undefined) ground.fill(0);
-  else ground[cell] = 0;
-}
-
-function level(city: CityState, cell: number, x: number, y: number): boolean {
-  if (ground.length !== city.width * city.height) ground = new Uint8Array(city.width * city.height);
-  if (ground[cell]) return ground[cell] === 1;
-  const at = cellToWorld(city, x, y);
-  let low = Infinity;
-  let high = -Infinity;
-  for (const [dx, dz] of [[-4, -4], [4, -4], [-4, 4], [4, 4]] as const) {
-    const g = sampleLiveTerrainHeight(city, at.x + dx, at.z + dz);
-    low = Math.min(low, g);
-    high = Math.max(high, g);
-  }
-  const fine = high - low <= 1.3 && high <= snowLineOf(city.gen) - 2;
-  ground[cell] = fine ? 1 : 2;
-  return fine;
-}
-
-/** Which kind of green belongs on this empty cell, or -1. Looks two cells far, no further (see `greeneryMemory.ts`). */
-export function greenKind(city: CityState, cell: number): number {
-  const { width, height } = city;
-  const x = cell % width;
-  const y = (cell - x) / width;
-  if (x < 2 || y < 2 || x >= width - 2 || y >= height - 2) return -1;
-  if (isRoad(city, cell) || city.lines[cell] || city.pipes[cell] || city.zones[cell] !== Zone.None || city.services[cell] !== ServiceKind.None) return -1;
-  if (city.rail?.[cell]) return -1;
-  let near = 0;
-  let around = 0;
-  for (let dy = -2; dy <= 2; dy += 1) {
-    for (let dx = -2; dx <= 2; dx += 1) {
-      const at = cell + dy * width + dx;
-      if (!(city.levels[at]! > 0 && (city.zones[at] === Zone.Residential || city.zones[at] === Zone.Commercial))) continue;
-      around += 1;
-      if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1) near += 1;
-    }
-  }
-  if (near < 1 || around < 4) return -1;
-  const h = mix(cell * 131 + 7);
-  if (h % 10 > 6 || isWater(city, cell) || isBeach(city, cell)) return -1;
-  if (!level(city, cell, x, y)) return -1;
-  return (h >>> 6) % GREEN_KINDS;
 }
 
 const { brick, cream, teal, plum, white, yellow, wood, leaf, stone } = STYLE;
@@ -173,65 +123,36 @@ const GUESTS: readonly (readonly [number, number, number, GreenGuest["pose"], bo
   [[-3.3, 0.2, Math.PI / 2, "stand", false, 0], [0.3, 0.2, -Math.PI / 2, "idle", false, 0], [2.2, 1.15, 0, "sit", false, 0]],
 ];
 
+/** The figures of the decorations; the models themselves are drawn like every other building. */
 export class CityGreens {
-  readonly group = new THREE.Group();
   readonly guests: GreenGuest[] = [];
-  private readonly meshes: THREE.InstancedMesh[] = [];
   private stamp = "";
 
-  constructor(private readonly cap: number) {
-    const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78 });
-    for (let kind = 0; kind < GREEN_KINDS; kind += 1) {
-      const mesh = new THREE.InstancedMesh(greenGeometry(kind), material, cap);
-      mesh.count = 0;
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      mesh.frustumCulled = false;
-      this.meshes.push(mesh);
-      this.group.add(mesh);
-    }
-  }
-
+  /** Worked out again only when something was built. */
   sync(city: CityState, stamp: string): void {
     if (stamp === this.stamp) return;
     this.stamp = stamp;
     this.guests.length = 0;
-    const used = new Array<number>(GREEN_KINDS).fill(0);
-    const matrix = new THREE.Matrix4();
-    const up = new THREE.Vector3();
-    const turn = new THREE.Quaternion();
-    const spin = new THREE.Quaternion();
-    const Y = new THREE.Vector3(0, 1, 0);
-    const one = new THREE.Vector3(1, 1, 1);
-    const spot = new THREE.Vector3();
-    for (let cell = 0; cell < city.width * city.height; cell += 1) {
-      const kind = greenKind(city, cell);
-      if (kind < 0 || used[kind]! >= this.cap) continue;
-      const { x, y } = cellCoords(city, cell);
-      const at = cellToWorld(city, x, y);
-      const g = (dx: number, dz: number): number => sampleLiveTerrainHeight(city, at.x + dx, at.z + dz);
-      const reach = CELL_SIZE * 0.32;
-      const west = g(-reach, 0);
-      const east = g(reach, 0);
-      const north = g(0, -reach);
-      const south = g(0, reach);
-      up.set((west - east) / (2 * reach), 1, (north - south) / (2 * reach)).normalize();
-      const yaw = (mix(cell * 17 + 3) % 4) * (Math.PI / 2);
-      turn.setFromUnitVectors(Y, up).multiply(spin.setFromAxisAngle(Y, yaw));
-      matrix.compose(spot.set(at.x, (west + east + north + south) / 4 + 0.03, at.z), turn, one);
-      this.meshes[kind]!.setMatrixAt(used[kind]!, matrix);
-      used[kind]! += 1;
-      for (const [k, [gx, gz, face, pose, child, lift]] of GUESTS[kind]!.entries()) {
-        const seed = mix(cell * 29 + k * 7);
-        if (seed % 5 === 0) continue;
-        spot.set(gx, lift, gz).applyMatrix4(matrix);
-        this.guests.push({ x: spot.x, y: spot.y, z: spot.z, yaw: face + yaw, pose, child, seed });
+    for (let kind = 0; kind < GREEN_KINDS; kind += 1) {
+      for (const cell of cellsWith(city.services, ServiceKind.DecoAllotment + kind)) {
+        const { x, y } = cellCoords(city, cell);
+        const at = cellToWorld(city, x, y);
+        const ground = sampleLiveTerrainHeight(city, at.x, at.z);
+        const yaw = cityRotYaw(cityBuildingRot(city, cell) ?? 0);
+        const s = Math.sin(yaw);
+        const c = Math.cos(yaw);
+        for (const [k, [gx, gz, face, pose, child, lift]] of GUESTS[kind]!.entries()) {
+          const seed = mix(cell * 29 + k * 7);
+          if (seed % 5 === 0) continue;
+          this.guests.push({ x: at.x + gx * c + gz * s, y: ground + lift, z: at.z + gz * c - gx * s, yaw: face + yaw, pose, child, seed });
+        }
       }
     }
-    this.meshes.forEach((mesh, kind) => {
-      mesh.count = used[kind]!;
-      mesh.visible = mesh.count > 0;
-      mesh.instanceMatrix.needsUpdate = true;
-    });
   }
+}
+
+export const greenKey = (kind: number): string => `deco${kind - ServiceKind.DecoAllotment}`;
+
+export function buildGreenModels(): { key: string; height: number; geometry: THREE.BufferGeometry }[] {
+  return Array.from({ length: GREEN_KINDS }, (_, kind) => ({ key: greenKey(ServiceKind.DecoAllotment + kind), height: 2.6, geometry: greenGeometry(kind) }));
 }

@@ -299,7 +299,8 @@ function supplyNetwork(city: CityState, kind: number, bit: number, capacityEach:
     for (let index = 0; index < count; index += 1) {
       if ((city.utility[index] & bit) === 0) continue;
       if (city.services[index] === kind) continue;
-      if (isLink(layer, index)) continue;
+      // A building on top of a line takes from the plant like any other
+      if (isLink(layer, index) && (city.zones[index] === Zone.None || isRoad(city, index))) continue;
       if (bit === POWER_BIT && city.services[index] === ServiceKind.Lamp) continue;
       city.utility[index] &= ~bit;
     }
