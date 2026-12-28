@@ -180,14 +180,14 @@ const STYLES: Record<string, Style[]> = {
   cottage: [
     { w: 5.6, d: 4.6, floors: 2, floorH: 2.2, wall: 0xa8c8d8, trim: 0xf6efe2, roof: 0x4a5a6e, roofKind: "gable", chimneys: 1 },
     { w: 5.4, d: 4.6, floors: 1, floorH: 2.9, wall: 0xf0d890, trim: 0x6a4532, roof: 0x7a3f2c, roofKind: "gable", timber: true, chimneys: 1 },
-    { w: 5.8, d: 4.8, floors: 2, floorH: 2.2, wall: 0xf2efe8, trim: 0x3b444c, roof: 0x5c646c, roofKind: "step", solar: true },
+    { w: 5.8, d: 4.8, floors: 2, floorH: 2.2, wall: 0xf2efe8, trim: 0x3b444c, roof: 0x5c646c, roofKind: "step" },
     { w: 5.6, d: 4.4, floors: 1, floorH: 3.0, wall: 0xc8684a, trim: 0xf4ead8, roof: 0x3e6a50, roofKind: "shed", awning: [0x3e6a50, 0xf4ead8] },
     { w: 5.2, d: 4.4, floors: 2, floorH: 2.2, wall: 0xd8b8d0, trim: 0xf6efe2, roof: 0x8a4a62, roofKind: "gable", balconies: true },
   ],
   apartments: [
     { w: 7.0, d: 5.6, floors: 4, wall: 0xc87a5a, trim: 0xf0e4d0, roof: 0x55504a, roofKind: "flat", balconies: true, tank: true },
     { w: 6.8, d: 5.4, floors: 3, floorH: 2.8, wall: 0x9cc0ac, trim: 0xf6efe2, roof: 0x8a3f34, roofKind: "gable", chimneys: 2 },
-    { w: 7.0, d: 5.6, floors: 4, wall: 0xe8e2d6, trim: 0x46627a, roof: 0x4a5058, roofKind: "step", balconies: true, solar: true },
+    { w: 7.0, d: 5.6, floors: 4, wall: 0xe8e2d6, trim: 0x46627a, roof: 0x4a5058, roofKind: "step", balconies: true },
   ],
   tower: [
     { w: 5.4, d: 5.4, floors: 7, wall: 0x8fa8ba, trim: 0xe8eef2, roof: 0x3b4650, roofKind: "step" },
@@ -226,6 +226,56 @@ const STYLES: Record<string, Style[]> = {
 /** Anzahl der Entwürfe inklusive Grundmodell. */
 export function variantCount(key: string): number {
   return 1 + (STYLES[key]?.length ?? 0);
+}
+
+/** Grundmodell zu einem Entwurf: "cottage~3" gehört zu "cottage". */
+export function baseKey(key: string): string {
+  const cut = key.indexOf("~");
+  return cut < 0 ? key : key.slice(0, cut);
+}
+
+/** Solarfeld in Hauskoordinaten: Mitte der Unterseite, Neigung um x (+ = fällt nach vorn ab) und Maßstab. */
+export interface SolarMount { x: number; y: number; z: number; tilt: number; scale: number }
+
+const SOLAR_WIDTH = 4.55;
+const SOLAR_DEPTH = 1.65;
+
+/** Mitte einer Dachfläche aus pitch(): side 1 = vorn, -1 = hinten. */
+function onSlope(wallTop: number, half: number, angle: number, side: 1 | -1, x = 0): SolarMount {
+  return { x, y: wallTop + 0.26 / Math.cos(angle) + (half / 2) * Math.tan(angle) + 0.02, z: (side * half) / 2, tilt: side * angle, scale: 1 };
+}
+/** Schräg aufgestellt: die Vorderkante steht auf der Fläche in Höhe `floor`. */
+function onFlat(floor: number, z: number, scale: number, tilt = 0.3): SolarMount {
+  return { x: 0, y: floor + (SOLAR_DEPTH / 2) * scale * Math.sin(Math.abs(tilt)) + 0.02, z, tilt, scale };
+}
+
+/** Wo das Solarfeld auf diesem Wohnhaus liegt, passend zu Dachform und Aufbauten. */
+export function solarMount(key: string): SolarMount {
+  const style = STYLES[baseKey(key)]?.[Number(key.split("~")[1] ?? 0) - 1];
+  if (!style) {
+    // Grundmodelle: hinten sind keine Gauben; beim Hochhaus lehnt es am Dachaufbau
+    if (key === "apartments") return onSlope(8.38, 3.05, 0.54, -1, -0.62);
+    if (key === "tower") return onFlat(16.53, -2.32, 0.88, -0.95);
+    return onSlope(3.22, 2.58, 0.56, -1);
+  }
+  const top = 0.4 + style.floors * (style.floorH ?? 2.55);
+  if (style.roofKind === "gable") return onSlope(top, style.d / 2 + 0.05, 0.58, 1);
+  if (style.roofKind === "shed") return { x: 0, y: top + 0.55 + 0.12 / Math.cos(0.17) + 0.02, z: 0, tilt: 0.17, scale: 1 };
+  if (style.roofKind === "step") return onFlat(top + 1.93, -0.3, Math.min(1, (style.w * 0.68) / (SOLAR_WIDTH + 0.1)));
+  return onFlat(top + 0.16, style.d * 0.32, Math.min(1, (style.w - 0.4) / (SOLAR_WIDTH + 0.1)));
+}
+
+export interface SmokeOutlet { x: number; y: number; z: number }
+
+/** Schornsteinköpfe eines Entwurfs (Hauskoordinaten), null beim Grundmodell. Gleiche Maße wie in building(). */
+export function variantSmoke(key: string): SmokeOutlet[] | null {
+  const s = STYLES[baseKey(key)]?.[Number(key.split("~")[1] ?? 0) - 1];
+  if (!s) return null;
+  const top = 0.4 + s.floors * (s.floorH ?? 2.55);
+  const out: SmokeOutlet[] = [];
+  for (let i = 0; i < (s.stacks ?? 0); i += 1) out.push({ x: s.w / 2 - 0.9 - i * 1.3, y: top + 4.35, z: -s.d / 2 + 0.9 });
+  if (s.chimneys && s.roofKind === "gable") out.push({ x: s.w * 0.28, y: top + (s.d / 2 + 0.05) * Math.tan(0.58) + 0.88, z: -s.d * 0.18 });
+  return out;
 }
 
 /** Fester Entwurf je Feld: 0 ist das Grundmodell. */

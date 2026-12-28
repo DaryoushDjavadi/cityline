@@ -3,6 +3,7 @@ import { GreeneryMemory } from "./greeneryMemory.ts";
 import { BOAT_SEA_Y, boatAt, laneClear, planHarbor, routeOnWater, type BoatPose, type BoatRoute, type HarborBoat } from "./harborTraffic.ts";
 import { AdaptiveResolution } from "./adaptiveResolution.ts";
 import { RangeArea } from "./rangeArea.ts";
+import { baseKey, solarMount } from "./buildingVariants.ts";
 import { TerrainBrushPreview, TerrainChunkManager, type CachedBaseGrid } from "./terrainChunks.ts";
 import { WaterPeopleLayer } from "./waterPeople.ts";
 import { FunparkLayer, funparkTurn } from "./funparkLayer.ts";
@@ -6973,7 +6974,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       return { x, y: cityGroundY(city, x, z) - 0.02, z };
     };
 
-    const roofY = key === "tower" ? bY + 13.8 : key === "apartments" ? bY + 8.35 : bY + 4.38;
+    const base = baseKey(key);
 
     for (const id of upgs) {
       if (id === "pool" && counts.pools < 400) {
@@ -6985,16 +6986,19 @@ gl_Position = projectionMatrix * mvPosition;`,
         const lounge = worldOf(1.37, -3.57);
         this.backyardSpots.push({ cell, x: lounge.x, y: lounge.y + 0.02, z: lounge.z, yaw: rotY, kind: "pool_lounge" });
       } else if (id === "solar" && counts.solars < 400) {
-        const sc = key === "tower" ? 1.15 : key === "apartments" ? 1.06 : 1.0;
-        const p = worldOf(0, key === "cottage" ? -1.12 : 0);
-        this.put(this.upgradeSolars, counts.solars++, p.x, roofY, p.z, sc, sc, sc, rotY + (key === "cottage" ? Math.PI : 0), 0xffffff);
+        const m = solarMount(key);
+        const p = worldOf(m.x, m.z);
+        // First the tilt of the roof, then the house turns with it
+        this.dummy.rotation.order = "YXZ";
+        this.putEuler(this.upgradeSolars, counts.solars++, p.x, bY + m.y, p.z, m.scale, m.scale, m.scale, m.tilt, rotY, 0, 0xffffff);
+        this.dummy.rotation.order = "XYZ";
       } else if (id === "pavilion" && counts.pavilions < 400) {
         const p = worldOf(3.35, -3.65);
         this.put(this.upgradePavilions, counts.pavilions++, p.x, p.y, p.z, 1.0, 1.0, 1.0, rotY, 0xffffff);
         this.backyardSpots.push({ cell, x: p.x, y: p.y + 0.2, z: p.z, yaw: rotY, kind: "pavilion" });
       } else if (id === "garage" && counts.garages < 400) {
-        const gx = key === "apartments" ? 3.92 : 3.72;
-        const gs = key === "apartments" ? 0.86 : 1.0;
+        const gx = base === "apartments" ? 3.92 : 3.72;
+        const gs = base === "apartments" ? 0.86 : 1.0;
         const p = worldOf(gx, 0.85);
         this.put(this.upgradeGarages, counts.garages++, p.x, p.y, p.z, gs, gs, gs, rotY, 0xffffff);
       } else if (id === "greenhouse" && counts.greenhouses < 400) {
@@ -7279,10 +7283,11 @@ gl_Position = projectionMatrix * mvPosition;`,
     masts: number,
   ): { details: number; masts: number } {
     // 0.153–0.154: handcrafted studio models carry their own bespoke awnings, dormers, skylights & roof silhouettes.
+    const base = baseKey(key);
     if (
-      key === "cottage" || key === "apartments" || key === "tower" ||
-      key === "shop" || key === "office" || key === "mall" ||
-      key === "workshop" || key === "factory" || key === "plant"
+      base === "cottage" || base === "apartments" || base === "tower" ||
+      base === "shop" || base === "office" || base === "mall" ||
+      base === "workshop" || base === "factory" || base === "plant"
     ) {
       return { details, masts };
     }

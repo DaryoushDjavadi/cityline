@@ -1,7 +1,8 @@
 import * as THREE from "three";
 import { finishInstances } from "./instanceUpload.ts";
 import { compose, type Part } from "./models.ts";
-import { CELL_SIZE, ServiceKind, Zone, cellCoords, cellToWorld, isRoad, worldToCell, type CityState } from "../../../shared/src/index.ts";
+import { baseKey, variantKey, variantSmoke, type SmokeOutlet } from "./buildingVariants.ts";
+import { CELL_SIZE, ServiceKind, Zone, cellCoords, cellToWorld, cityBuildingRot, cityRotYaw, defaultCityBuildingRot, isRoad, worldToCell, type CityState } from "../../../shared/src/index.ts";
 
 /**
  * Ambient life that has no simulation meaning: residents chatting in front of
@@ -88,29 +89,37 @@ export function crowdScale(population: number): number {
   return Math.max(0.75, Math.min(1.6, 0.75 + population / 1800));
 }
 
-/** Chimney tops (local model space; models are not rotated). */
-const CHIMNEYS: Record<string, { x: number; y: number; z: number; size: number; puffs: number; tint: number }[]> = {
-  cottage: [{ x: 1.7, y: 4.75, z: 0.4, size: 0.55, puffs: 3, tint: 0xf4f0ea }],
-  workshop: [{ x: 2.3, y: 5.8, z: -1.4, size: 0.7, puffs: 3, tint: 0xe6e2dc }],
-  factory: [
-    { x: 2.4, y: 9.9, z: -2.2, size: 1, puffs: 4, tint: 0xd8d4d0 },
-    { x: -2.6, y: 8.3, z: -2.2, size: 0.7, puffs: 3, tint: 0xe6e2dc },
-  ],
-  plant: [{ x: -3.1, y: 11.5, z: -1.6, size: 1.2, puffs: 4, tint: 0xd2cec8 }],
-  power: [{ x: 2.2, y: 12.3, z: -0.6, size: 1.2, puffs: 6, tint: 0xeeeae4 }],
-  lumber: [{ x: -3.1, y: 4.45, z: -1.9, size: 0.5, puffs: 3, tint: 0xf0ece5 }],
-  lumberSawmill: [
-    { x: -3.1, y: 4.45, z: -1.9, size: 0.5, puffs: 3, tint: 0xf0ece5 },
-    { x: 3.55, y: 5.8, z: -2.45, size: 0.72, puffs: 4, tint: 0xe2ddd5 },
-  ],
+/** Where smoke leaves the model (local space, the model turns with its street) and how it looks per building. */
+const SMOKE: Record<string, { size: number; puffs: number; tint: number }> = {
+  cottage: { size: 0.55, puffs: 3, tint: 0xf4f0ea },
+  workshop: { size: 0.7, puffs: 3, tint: 0xe6e2dc },
+  factory: { size: 0.85, puffs: 4, tint: 0xd8d4d0 },
+  plant: { size: 1.2, puffs: 4, tint: 0xd2cec8 },
+  power: { size: 1.2, puffs: 6, tint: 0xeeeae4 },
+  lumber: { size: 0.5, puffs: 3, tint: 0xf0ece5 },
+  lumberSawmill: { size: 0.6, puffs: 3, tint: 0xf0ece5 },
 };
+const OUTLETS: Record<string, SmokeOutlet[]> = {
+  cottage: [{ x: 1.78, y: 5.61, z: 0.42 }],
+  workshop: [{ x: 1.9, y: 6.81, z: -1.75 }],
+  factory: [{ x: 2.25, y: 10.4, z: -2.35 }, { x: -2.9, y: 8.5, z: -2.35 }],
+  plant: [{ x: -3.1, y: 12, z: -1.8 }],
+  power: [{ x: 2.2, y: 10.94, z: -0.6 }],
+  lumber: [{ x: -3.1, y: 3.65, z: -1.9 }],
+  lumberSawmill: [{ x: -3.1, y: 3.65, z: -1.9 }, { x: 3.55, y: 4.82, z: -2.45 }],
+};
+
+/** Smoke outlets of the very model that stands on the lot; designs without a chimney have none. */
+export function smokeOutlets(key: string): SmokeOutlet[] {
+  return variantSmoke(key) ?? OUTLETS[key] ?? [];
+}
 
 function chimneyKey(city: CityState, index: number): string | null {
   if (city.services[index] === ServiceKind.Power) return "power";
   const level = city.levels[index];
   if (level <= 0) return null;
-  if (city.zones[index] === Zone.Residential && level <= 2) return "cottage";
-  if (city.zones[index] === Zone.Industrial) return level <= 2 ? "workshop" : level <= 4 ? "factory" : "plant";
+  if (city.zones[index] === Zone.Residential && level <= 2) return variantKey("cottage", index);
+  if (city.zones[index] === Zone.Industrial) return variantKey(level <= 2 ? "workshop" : level <= 4 ? "factory" : "plant", index);
   if (city.zones[index] === Zone.Lumber) return (city.skills[index] & 0b1000) !== 0 ? "lumberSawmill" : "lumber";
   return null;
 }
@@ -166,13 +175,19 @@ export function planAmbient(
     const key = chimneyKey(city, index);
     if (key && smokePuffs < budget.smoke) {
       // Not every cottage burns a fire; industry always smokes.
-      if (key !== "cottage" || mix(index * 7 + 3) % 3 === 0) {
+      const base = baseKey(key);
+      const outlets = base !== "cottage" || mix(index * 7 + 3) % 3 === 0 ? smokeOutlets(key) : [];
+      if (outlets.length > 0) {
         const { x, y } = cellCoords(city, index);
         const world = cellToWorld(city, x, y);
         const gy = heightOf(index);
-        for (const top of CHIMNEYS[key]) {
-          smoke.push({ x: world.x + top.x, y: gy + top.y - 0.4 - top.size * 0.8, z: world.z + top.z, phase: (mix(index * 13) % 100) / 100, size: top.size, puffs: top.puffs, tint: top.tint });
-          smokePuffs += top.puffs;
+        const look = SMOKE[base]!;
+        const yaw = cityRotYaw(cityBuildingRot(city, index) ?? defaultCityBuildingRot(city, index));
+        const cos = Math.cos(yaw);
+        const sin = Math.sin(yaw);
+        for (const top of outlets) {
+          smoke.push({ ...look, x: world.x + top.x * cos + top.z * sin, y: gy + top.y, z: world.z - top.x * sin + top.z * cos, phase: (mix(index * 13) % 100) / 100 });
+          smokePuffs += look.puffs;
         }
       }
     }

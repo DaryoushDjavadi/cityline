@@ -14,7 +14,7 @@ export interface TwoFingerSample {
 export interface TwoFingerDelta {
   /** Multiply the camera distance by this (fingers apart = zoom in = < 1). */
   zoom: number;
-  /** Add to the camera azimuth (same sign convention as before: −twist). */
+  /** Add to the camera azimuth (+twist: the ground turns the way the fingers turn). */
   dAzimuth: number;
   /** Add to the camera polar / park polarTilt. */
   dPolar: number;
@@ -60,7 +60,7 @@ export function twoFingerDelta(prev: TwoFingerSample, now: TwoFingerSample): Two
   let dAzimuth = 0;
   if (reliable) {
     zoom = Math.max(1 / MAX_STEP_ZOOM, Math.min(MAX_STEP_ZOOM, prev.dist / now.dist));
-    dAzimuth = -wrapAngle(now.angle - prev.angle);
+    dAzimuth = wrapAngle(now.angle - prev.angle);
   }
   const dMidX = now.midX - prev.midX;
   const dMidY = now.midY - prev.midY;

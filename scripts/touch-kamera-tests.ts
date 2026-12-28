@@ -1,3 +1,4 @@
+import * as THREE from "three";
 import { TwoFingerTracker, twoFingerDelta, sampleTwoFingers } from "../client/src/input/twoFingerCam.ts";
 
 let failures = 0;
@@ -47,9 +48,25 @@ function maxLogStep(frames: { dist: number }[]): number {
 {
   const f = run((t) => pair(180 + t * 30, 300 + t * 50, 160 + t * 60, t * 0.9));
   const end = f[f.length - 1];
-  check(Math.abs(end.az + 0.9) < 1e-6, `twist+pinch: azimuth folgt dem Twist (−0.9), ist ${end.az.toFixed(3)}`);
+  check(Math.abs(end.az - 0.9) < 1e-6, `twist+pinch: azimuth folgt dem Twist (0.9), ist ${end.az.toFixed(3)}`);
   check(Math.abs(end.dist - 200 * (160 / 220)) < 1e-6, `twist+pinch: Zoom folgt dem Fingerabstand, ist ${end.dist.toFixed(1)}`);
   check(maxStep(f, "az") < 0.02 && maxLogStep(f) < 0.01, "twist+pinch: keine Sprünge");
+}
+
+// 1b) What the player sees: a spot on the ground goes round the screen the same way as the fingers.
+{
+  const spotAngle = (az: number): number => {
+    const camera = new THREE.PerspectiveCamera(45, 1, 1, 1000);
+    camera.position.set(Math.sin(az) * 60, 90, Math.cos(az) * 60);
+    camera.lookAt(0, 0, 0);
+    camera.updateMatrixWorld();
+    const spot = new THREE.Vector3(20, 0, 5).project(camera);
+    return Math.atan2(-spot.y, spot.x); // screen y runs down, as for the fingers
+  };
+  for (const turn of [0.2, -0.2]) {
+    const end = run((t) => pair(180, 300, 160, 0.4 + t * turn)).at(-1)!;
+    check(Math.sign(spotAngle(0.7 + end.az) - spotAngle(0.7)) === Math.sign(turn), `Boden dreht mit den Fingern (${turn > 0 ? "rechtsherum" : "linksherum"})`);
+  }
 }
 
 // 2) Vertical slide + pinch (used to snap pitch back).
@@ -74,7 +91,7 @@ function maxLogStep(frames: { dist: number }[]): number {
 // 4) Twist past ±π.
 {
   const f = run((t) => pair(180, 300, 160, 2.5 + t * 2));
-  check(Math.abs(f[f.length - 1].az + 2) < 1e-6 && maxStep(f, "az") < 0.03, "Twist über ±π: kein Winkelsprung");
+  check(Math.abs(f[f.length - 1].az - 2) < 1e-6 && maxStep(f, "az") < 0.03, "Twist über ±π: kein Winkelsprung");
 }
 
 // 5) Finger order swapped in the event list: same result.
