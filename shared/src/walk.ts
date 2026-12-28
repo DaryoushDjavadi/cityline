@@ -7,6 +7,7 @@ import { isBridge, isLine, isPipe, isRoad, isWater } from "./city.ts";
 import { isBeach, vegetationRoll, vertexHeight } from "./terrain.ts";
 import { sampleLiveTerrainHeight } from "./terraforming.ts";
 import { PARK_SIZE, PARK_TILE, walkable } from "./park.ts";
+import { onSlab, siteHeight, skateparkAnchorOf, skateSite } from "./skatepark.ts";
 import { ServiceKind, Zone, type CityState } from "./types.ts";
 
 /** Person size: eye height, body radius, walking speeds (world units per second). */
@@ -37,6 +38,16 @@ export function cityTreeAt(city: CityState, x: number, y: number): { x: number; 
 }
 
 const TREE_R = 0.8;
+/** Skate park: nobody walks up onto ramps higher than this. */
+const RAMP_CLIMB = 1.95;
+
+/** Height of the skate park above a point, or null when there is none. */
+function skateGround(city: CityState, index: number, wx: number, wz: number): number | null {
+  const anchor = skateparkAnchorOf(city, index);
+  if (anchor < 0) return null;
+  const site = skateSite(city, anchor);
+  return onSlab(site, wx, wz) ? siteHeight(site, wx, wz) : null;
+}
 
 /** Is this single point inside something solid? */
 export function cityPointBlocked(city: CityState, wx: number, wz: number): boolean {
@@ -45,6 +56,10 @@ export function cityPointBlocked(city: CityState, wx: number, wz: number): boole
   const index = cellIndex(city, cell.x, cell.y);
   if (isWater(city, index) && !isBridge(city, index)) return true;
   const service = city.services[index];
+  if (service === ServiceKind.Skatepark || service === ServiceKind.SkateparkPart) {
+    const top = skateGround(city, index, wx, wz);
+    return top !== null && top > skateSite(city, skateparkAnchorOf(city, index)).y + RAMP_CLIMB;
+  }
   if (service !== ServiceKind.None && service !== ServiceKind.Lamp && service !== ServiceKind.Park && service !== ServiceKind.Parking) return true;
   if (city.levels[index] > 0 && city.zones[index] !== Zone.None) return true;
   for (let dy = -1; dy <= 1; dy += 1) {
@@ -128,6 +143,10 @@ export function cityGroundY(city: CityState, wx: number, wz: number): number {
   const v = wz / CELL_SIZE + city.height / 2;
   const x0 = Math.floor(u);
   const y0 = Math.floor(v);
+  if (inBounds(city, x0, y0)) {
+    const slab = skateGround(city, cellIndex(city, x0, y0), wx, wz);
+    if (slab !== null) return slab;
+  }
   if (city.terrainDeltas && hasEntries(city.terrainDeltas.h)) {
     const onBridge = inBounds(city, x0, y0) && isBridge(city, cellIndex(city, x0, y0));
     if (!onBridge) return sampleLiveTerrainHeight(city, wx, wz);

@@ -49,6 +49,7 @@ export const COST = {
   fpRail: 750,
   fpBox: 850,
   fpPipe: 1400,
+  skatepark: 9000,
 } as const;
 
 export const DIRS = [

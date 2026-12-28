@@ -2,6 +2,7 @@ import type { CellPatch } from "./cellDelta.ts";
 import { buildingInfo, serviceInfo, tradeDeal } from "./catalog.ts";
 import { isHouseUpgradeId, type HouseUpgradeId } from "./construction.ts";
 import { cleanFunparkTune } from "./funparkTune.ts";
+import { cleanSkatePieces } from "./skatePieces.ts";
 import { LIFT_MODELS } from "./ski.ts";
 import { TERRAIN_BRUSH_MAX } from "./terraforming.ts";
 import { parseZooOp } from "./zoo.ts";
@@ -113,6 +114,8 @@ export interface SnowboardPosePayload {
   grinding: boolean;
   airborne: boolean;
   lookSeed: number;
+  /** On a skateboard instead of a snowboard. */
+  gear?: "skate";
   active: boolean;
 }
 
@@ -334,6 +337,10 @@ export function parseCommand(raw: unknown): Command | null {
     if (!Number.isInteger(command.index)) return null;
     return { type: "funpark", index: command.index as number, tune: cleanFunparkTune((raw as { tune?: unknown }).tune) };
   }
+  if (command.type === "skatepark") {
+    const pieces = (raw as { pieces?: unknown }).pieces;
+    return Number.isInteger(command.index) && Array.isArray(pieces) ? { type: "skatepark", index: command.index as number, pieces: cleanSkatePieces(pieces) } : null;
+  }
   if (command.type === "rotate") {
     if (!Number.isInteger(command.index)) return null;
     const rot = (raw as { rot?: unknown }).rot;
@@ -434,7 +441,7 @@ export function parseCommand(raw: unknown): Command | null {
 export function commandCells(command: Command): number[] {
   if (command.type === "terraform") return [];
   if (command.type === "choose" || command.type === "relaxed" || command.type === "order" || command.type === "zoo" || command.type === "sea" || command.type === "tourism" || command.type === "wildlife") return command.type === "tourism" && command.action === "track" ? [command.home] : [];
-  if (command.type === "service" || command.type === "budget" || command.type === "gift" || command.type === "trade" || command.type === "farm" || command.type === "mine" || command.type === "lumber" || command.type === "logistics" || command.type === "construction" || command.type === "houseUpgrade" || command.type === "station" || command.type === "rotate" || command.type === "funpark" || command.type === "liftLight") return [command.index];
+  if (command.type === "service" || command.type === "budget" || command.type === "gift" || command.type === "trade" || command.type === "farm" || command.type === "mine" || command.type === "lumber" || command.type === "logistics" || command.type === "construction" || command.type === "houseUpgrade" || command.type === "station" || command.type === "rotate" || command.type === "funpark" || command.type === "skatepark" || command.type === "liftLight") return [command.index];
   if (command.type === "hire") return [command.workplace, command.home];
   if (command.type === "staff") return command.workplace >= 0 ? [command.workplace] : [];
   if (command.type === "move") return [command.from, command.to];

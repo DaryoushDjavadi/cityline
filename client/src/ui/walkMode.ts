@@ -32,6 +32,7 @@ export interface WalkHost {
   onCallPitbike?: () => void;
   /** 0.205: Optional "Bagger rufen" button in City Walk Mode. */
   onCallExcavator?: () => void;
+  onCallSkateboard?: () => void;
   /** The button for the thing right in front was pressed (see `offer`). */
   onOffer?: () => void;
 }
@@ -80,6 +81,7 @@ export class WalkMode {
       <button type="button" class="walk-exit" aria-label="${host.exitLabel ?? "Zu Fuß beenden"}"><b>${host.swim ? "↑" : "×"}</b><span>${host.exitLabel ?? "Beenden"}</span></button>
       ${host.onCallPitbike ? '<button type="button" class="walk-pitbike-btn" aria-label="Pitbike rufen">Pitbike rufen</button>' : ""}
       ${host.onCallExcavator ? '<button type="button" class="walk-excavator-btn" aria-label="Bagger rufen">Bagger rufen</button>' : ""}
+      ${host.onCallSkateboard ? '<button type="button" class="walk-skate-btn">Skateboard</button>' : ""}
       ${host.onOffer ? '<button type="button" class="walk-offer" hidden><kbd>E</kbd><span></span></button>' : ""}
       <p class="walk-note" role="status"></p>
       <i class="walk-cross" aria-hidden="true"></i>
@@ -109,6 +111,7 @@ export class WalkMode {
     this.offerBtn?.addEventListener("click", () => host.onOffer?.());
     this.hud.querySelector(".walk-pitbike-btn")?.addEventListener("click", () => host.onCallPitbike?.());
     this.hud.querySelector(".walk-excavator-btn")?.addEventListener("click", () => host.onCallExcavator?.());
+    this.hud.querySelector(".walk-skate-btn")?.addEventListener("click", () => host.onCallSkateboard?.());
     // The joystick is plain DOM above the canvas.
     this.stick.addEventListener("pointerdown", (event) => {
       if (this.stickPointer >= 0) return;

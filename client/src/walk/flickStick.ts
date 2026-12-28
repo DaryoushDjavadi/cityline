@@ -1,49 +1,55 @@
-/** Skate-style stick: quickly up out of the middle = ollie, first down into the knees = a higher one. */
-const MIDDLE = 0.35;
-const TOP = 0.72;
+/** Skate-style stick: a quick pull up = ollie, from the middle or while steering to a side; out of bent knees a higher one. */
 const KNEES = -0.5;
-/** Longest way from the middle to the top in seconds; slower is steering, not a flick. */
+/** How far up the finger has to go … */
+const RISE = 0.6;
+/** … within this time in seconds; slower is steering, not a flick. */
 const FLICK_TIME = 0.24;
+/** Letting the bent knees go must not jump: the finger ends above the middle. */
+const ABOVE = 0.35;
 /** So long the bent knees still count after the stick has left the bottom. */
 const LOAD_TIME = 0.4;
 
 export class FlickStick {
-  private leftMiddle = -9;
+  private way: { y: number; at: number }[] = [];
   private leftKnees = -9;
-  private low = false;
   private down = false;
-  private done = true;
+  /** Highest point since the last ollie, null = ready for the next one. */
+  private peak: number | null = null;
 
-  /** Finger off, or a new touch: only a way that starts in the middle counts. */
+  /** Finger off, or a new touch. */
   reset(): void {
-    this.low = this.down = false;
-    this.done = true;
-    this.leftMiddle = this.leftKnees = -9;
+    this.way = [];
+    this.down = false;
+    this.peak = null;
+    this.leftKnees = -9;
   }
 
   get knees(): boolean {
     return this.down;
   }
 
-  /** y: -1 bottom … 1 top, now in seconds. Strength of the ollie 0..1, or null for none. */
+  /** y: height of the finger, -1 bottom … 1 top and beyond, now in seconds. Strength of the ollie 0..1, or null for none. */
   move(y: number, now: number): number | null {
     if (y < KNEES) this.down = true;
     else if (this.down) {
       this.down = false;
       this.leftKnees = now;
     }
-    if (y < MIDDLE) {
-      this.low = true;
-      this.done = false;
+    // A finger that rested somewhere starts from there, however long ago it came
+    while (this.way.length > 1 && now - this.way[1]!.at > FLICK_TIME) this.way.shift();
+    const first = this.way[0];
+    if (first && now - first.at > FLICK_TIME) first.at = now - FLICK_TIME;
+    this.way.push({ y, at: now });
+    if (this.peak !== null) {
+      this.peak = Math.max(this.peak, y);
+      if (this.peak - y < 0.35) return null;
+      this.peak = null;
+      this.way = [{ y, at: now }];
       return null;
     }
-    if (this.low) {
-      this.low = false;
-      this.leftMiddle = now;
-    }
-    if (this.done || y < TOP) return null;
-    this.done = true;
-    if (now - this.leftMiddle > FLICK_TIME) return null;
+    const low = Math.min(...this.way.map((p) => p.y));
+    if (y < ABOVE || y - low < RISE) return null;
+    this.peak = y;
     return now - this.leftKnees <= LOAD_TIME ? 1 : 0.35;
   }
 }

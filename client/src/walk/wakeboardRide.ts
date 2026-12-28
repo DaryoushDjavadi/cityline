@@ -1641,6 +1641,8 @@ export class WakeboardRide {
     const maxR = rect.width * 0.36;
     let dx = e.clientX - cx;
     let dy = e.clientY - cy;
+    // Beyond the rim too: steering hard to a side leaves room to pull up from there
+    const reach = -dy / maxR;
     const len = Math.hypot(dx, dy);
     if (len > maxR && len > 0.001) {
       dx = (dx / len) * maxR;
@@ -1648,7 +1650,7 @@ export class WakeboardRide {
     }
     this.stickX = dx / maxR;
     this.stickY = -dy / maxR;
-    const pop = this.flick.move(this.stickY, performance.now() / 1000);
+    const pop = this.flick.move(reach, performance.now() / 1000);
     if (pop !== null) this.ollie(pop);
     if (this.stickKnobEl) {
       this.stickKnobEl.style.transform = "translate(calc(-50% + " + dx.toFixed(1) + "px), calc(-50% + " + dy.toFixed(1) + "px))";

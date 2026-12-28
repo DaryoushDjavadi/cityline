@@ -747,7 +747,7 @@ function perCell(ask: (cell: number) => boolean): (cell: number) => boolean {
 
 export function cityLedger(city: CityState): { income: number; upkeep: number } {
   const clinics = coverage(city, ServiceKind.Clinic);
-  const parks = coverage(city, ServiceKind.Park);
+  const parks = [...coverage(city, ServiceKind.Park), ...coverage(city, ServiceKind.Skatepark)];
   const fires = coverage(city, ServiceKind.Fire);
   const meals = foodRatio(city);
   const retail = collectRetailCells(city);
@@ -871,7 +871,7 @@ export interface EconomyBreakdown {
 /** 0.195: Transparent breakdown of city economy, production chains, synergies and next bottleneck tip. */
 export function cityEconomyBreakdown(city: CityState): EconomyBreakdown {
   const clinics = coverage(city, ServiceKind.Clinic);
-  const parks = coverage(city, ServiceKind.Park);
+  const parks = [...coverage(city, ServiceKind.Park), ...coverage(city, ServiceKind.Skatepark)];
   const fires = coverage(city, ServiceKind.Fire);
   const meals = foodRatio(city);
   const retail = collectRetailCells(city);

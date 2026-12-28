@@ -48,6 +48,9 @@ import { emptyWakeSeats, takeWakeSeat, wakeRoleOf, type WakeBoatPose, type WakeP
 import { WakeboardRide, type WakeCrew, type WakeboardTrickKind } from "../walk/wakeboardRide.ts";
 import { CanvasSize } from "../render/canvasSize.ts";
 import { SurfRide, surfStars } from "../walk/surfRide.ts";
+import { SkateRide } from "../walk/skateRide.ts";
+import type { SkateTrickId } from "../walk/skateTricks.ts";
+import { SkateBuilder } from "../ui/skateBuilder.ts";
 import { SnowboardRide, type SnowboardTrickKind, type SkiTreat } from "../walk/snowboardRide.ts";
 import {
   withStillTerrain, pickCityTerrainRay, sampleLiveTerrainHeight, worldToTileFloat, type TerrainBrushMode, type TerrainMaterialId } from "../../../shared/src/index.ts";
@@ -128,6 +131,13 @@ import {
   afterLoadCity,
   airportAnchorOf,
   airportCells,
+  skateparkAnchorOf,
+  skateparkCells,
+  skateHeight,
+  skatePieces,
+  skateSite,
+  skateValue,
+  type SkateKind,
   tierparkAnchorOf,
   tierparkRoadSide,
   tierparkCells,
@@ -411,6 +421,7 @@ const HINTS: Partial<Record<ToolId, string>> = {
   fp_pipe: `Funpark-Halfpipe (${COST.fpPipe.toLocaleString("de-DE")} €). Mit R drehen für gewaltige Airs.`,
   cityhall: `Rathaus (Wahrzeichen) neben eine Straße. ${COST.hall.toLocaleString("de-DE")} €. +6 % Einnahmen.`,
   tvtower: `Fernsehturm (Wahrzeichen) neben eine Straße. ${COST.tower.toLocaleString("de-DE")} €. Tourismus und Einnahmen.`,
+  skatepark: `Skatepark auf 4×4 freien Feldern. ${COST.skatepark.toLocaleString("de-DE")} €. Danach antippen zum Fahren und Umbauen.`,
   tierpark: `Erlebnispark neben eine Straße. ${COST.tierpark.toLocaleString("de-DE")} €. Eingangstor zum eigenen Park-Level: Gehege, Wege und Stände baust du darin.`,
   lamp: `Laterne für die Nacht. Auf Straße oder Stromleitung; leitet Strom weiter. ${COST.lamp} €.`,
   bulldoze: "Ziehen reißt Felder in einer Linie ab. Bei Leitungen reicht auch Rechtsklick auf die Leitung.",
@@ -444,6 +455,7 @@ const SERVICES: Partial<Record<ToolId, ServiceId>> = {
   wheel: ServiceKind.Wheel,
   cityhall: ServiceKind.CityHall,
   tvtower: ServiceKind.Tower,
+  skatepark: ServiceKind.Skatepark,
   tierpark: ServiceKind.Tierpark,
   tourism: ServiceKind.Tourism,
 };
@@ -698,6 +710,8 @@ export class Game {
       this.skiTreat = id;
       playSfx("click");
     },
+    onSkate: (cell) => this.skateAt(cell),
+    onSkateBuild: (cell) => this.buildSkatepark(cell),
     onStartSnowboarding: (cell, rideLift) => this.startSnowboarding(cell, rideLift),
     onSnowCannonMode: (mode: SnowCannonMode) => {
       if (this.selected < 0) return;
@@ -783,6 +797,8 @@ export class Game {
   private canvasSize: CanvasSize | null = null;
   private readonly surfRide = new SurfRide();
   private readonly snowboardRide = new SnowboardRide();
+  private readonly skateRide = new SkateRide();
+  private readonly skateBuilder = new SkateBuilder();
   private tfBrushSize: TerrainBrushSize = "medium";
   private tfMaterial: TerrainMaterialId = 2;
   private tfDragging = false;
@@ -908,7 +924,7 @@ export class Game {
   private pushQueue: Promise<unknown> = Promise.resolve();
   private cloudStatus: CloudStatus = "busy";
   /** On foot: what stands right in front. */
-  private offer: { cell: number; act: "up" | "down" | "open" } | null = null;
+  private offer: { cell: number; act: "up" | "down" | "open" | "skate" } | null = null;
   private offerWait = 0;
   /** From the ski bar, for the next runs. */
   private skiTreat: SkiTreat | null = null;
@@ -1192,6 +1208,7 @@ export class Game {
       escape: () => this.walkEscape(),
       onCallPitbike: () => this.startCityPitbike(),
       onCallExcavator: () => this.startCityExcavator(),
+      onCallSkateboard: () => this.startSkating(this.walk.x, this.walk.z, this.walk.yaw + Math.PI),
       onOffer: () => this.takeOffer(),
       ended: () => {
         this.view.setWalking(false);
@@ -1651,6 +1668,15 @@ export class Game {
         }
         if (cell >= 0) self.startSnowboarding(cell, rideLift);
       },
+      skate(cell?: number, at?: { x: number; z: number; yaw: number }) {
+        if (at) self.startSkating(at.x, at.z, at.yaw);
+        else self.skateAt(cell ?? self.city.services.indexOf(ServiceKind.Skatepark));
+      },
+      skateBuild(cell?: number) {
+        self.buildSkatepark(cell ?? self.city.services.indexOf(ServiceKind.Skatepark));
+      },
+      skateRide: () => self.skateRide,
+      skateTrick: (id: SkateTrickId | null) => self.skateRide.trick(id),
       snowboardState() {
         return self.snowboardRide.state;
       },
@@ -2375,6 +2401,8 @@ export class Game {
     this.view.waterPeople.playerWakes = this.wakeboardRide.active || this.wakeWatch.active;
     if (this.snowboardRide.active) {
       withStillTerrain(this.city, () => this.snowboardRide.step(dt));
+    } else if (this.skateRide.active) {
+      withStillTerrain(this.city, () => this.skateRide.step(dt));
     } else if (this.excavatorRide.active) {
       this.excavatorRide.step(dt);
     } else if (this.pitbikeRide.active) {
@@ -2386,6 +2414,7 @@ export class Game {
     // Leute und Autos sollen merken, wer da unterwegs ist
     this.view.setTraveller(
       this.pitbikeRide.active ? { ...this.pitbikeRide.place, wide: 0.6, foot: false }
+        : this.skateRide.active ? { x: this.skateRide.body.x, z: this.skateRide.body.z, wide: 0.4, foot: false }
         : this.excavatorRide.active ? { x: this.excavatorRide.state.x, z: this.excavatorRide.state.z, wide: 1.7, foot: false }
         : this.walk.active ? { x: this.walk.x, z: this.walk.z, wide: 0.35, foot: true }
         : null,
@@ -2408,13 +2437,13 @@ export class Game {
         this.followTruckId = null;
       }
     }
-    if (!this.pitbikeRide.active && !this.excavatorRide.active && !this.wakeboardRide.active && !this.surfRide.active && !this.snowboardRide.active) this.camera.update(dt);
+    if (!this.pitbikeRide.active && !this.excavatorRide.active && !this.wakeboardRide.active && !this.surfRide.active && !this.snowboardRide.active && !this.skateRide.active) this.camera.update(dt);
     this.emitPresence(time, false);
     this.emitRidePresence(time, false);
     const updateStart = performance.now();
     this.view.update(simDt, this.camera.target);
     this.view.lastUpdateMs = performance.now() - updateStart;
-    if ((this.walk.active || this.balloon.active || this.plane.active || this.wakeboardRide.active || this.surfRide.active || this.snowboardRide.active) && this.seaPanel.open) this.seaPanel.hide();
+    if ((this.walk.active || this.balloon.active || this.plane.active || this.wakeboardRide.active || this.surfRide.active || this.snowboardRide.active || this.skateRide.active) && this.seaPanel.open) this.seaPanel.hide();
     this.seaLayer.liftAt ??= (x, z) => this.view.surfWaves.liftAt(x, z);
     this.seaLayer.update(this.city, dt, this.seaPanel.selected, this.seaDivers(), this.view.currentNight(), this.view.gfxLevel().level === "low");
       this.updatePendingAutoDive();
@@ -2726,6 +2755,117 @@ export class Game {
     });
   }
 
+  /** Drop in at the edge of a skate park, looking over the slab. */
+  private skateAt(cell: number): void {
+    const site = skateSite(this.city, cell);
+    let best = { x: 0, z: 0, yaw: 0, room: -1 };
+    // The longest free way on the slab
+    for (let x = -18; x <= 18; x += 1) {
+      for (let z = -12; z <= 12; z += 2) {
+        for (const yaw of [0, Math.PI]) {
+          const way = Math.cos(yaw);
+          let room = 0;
+          while (room < 14 && Math.abs(z + way * room) <= 18 && skateHeight(site.pieces, x, z + way * room) === 0) room += 1;
+          room -= Math.abs(x) * 0.06;
+          if (room > best.room) best = { x, z, yaw, room };
+        }
+      }
+    }
+    this.startSkating(site.x + best.x, site.z + best.z, best.yaw);
+  }
+
+  startSkating(x: number, z: number, yaw: number): void {
+    this.exitSpecialModes({ closePark: true });
+    if (this.panMode) this.setPanMode(false);
+    if (this.orbitMode) this.setOrbitMode(false);
+    this.view.setTerrainBrush(null);
+    if (this.tfBar) this.tfBar.hidden = true;
+    this.setTool("inspect");
+    this.hud.hideInspect();
+    const profile = listProfiles(localStorage).find((p) => p.id === this.profileId);
+    this.view.setWalking(true);
+    this.skateRide.begin(this.view.getScene(), this.camera.camera, this.city, { x, z, yaw }, {
+      avatar: profile?.avatar,
+      playerId: this.playerId ?? "local",
+      playerName: profile?.name ?? "Spieler",
+      onPose: (pose) => {
+        if (this.socket?.connected) this.socket.emit("snowboard", pose);
+      },
+      onDismount: (px, pz, dir) => {
+        this.view.setWalking(false);
+        this.camera.lookAt(px, pz);
+        // Walk yaw 0 looks along -Z, the board counts from +Z
+        if (this.commitWalkStart(px, pz, dir + Math.PI)) this.hud.setMenuOpen(false);
+      },
+      onStop: () => {
+        const { x: px, z: pz } = this.skateRide.body;
+        this.view.setWalking(false);
+        this.camera.lookAt(px, pz);
+        this.camera.update(0);
+      },
+    });
+  }
+
+  private buildSkatepark(cell: number): void {
+    this.exitSpecialModes({ closePark: true });
+    if (this.panMode) this.setPanMode(false);
+    if (this.orbitMode) this.setOrbitMode(false);
+    this.setTool("inspect");
+    this.hud.hideInspect();
+    const layer = this.view.skateparks;
+    const site = skateSite(this.city, cell);
+    const ray = new THREE.Raycaster();
+    const at = new THREE.Vector2();
+    this.skateBuilder.open(site.pieces, {
+      canvas: this.canvas,
+      funds: () => this.city.funds,
+      pick: (clientX, clientY) => {
+        const rect = this.canvas.getBoundingClientRect();
+        at.set(((clientX - rect.left) / rect.width) * 2 - 1, 1 - ((clientY - rect.top) / rect.height) * 2);
+        ray.setFromCamera(at, this.camera.camera);
+        return layer.pick(this.city, cell, ray.ray);
+      },
+      show: (pieces, chosen) => {
+        this.view.showSkateDraft(this.city, cell, pieces);
+        layer.setMark(this.city, cell, chosen);
+      },
+      save: (pieces) => this.applyLocal({ type: "skatepark", index: cell, pieces }).ok,
+      close: (ride) => {
+        if (ride) this.skateAt(cell);
+        else this.showCell(cellCoords(this.city, cell));
+      },
+    });
+    const wide = window.innerWidth > 900;
+    const corners = [-20, 20].flatMap((x) => [-20, 20].map((z) => new THREE.Vector3(site.x + x, site.y, site.z + z)));
+    const low = document.querySelector<HTMLElement>(".sk-build-low")!.getBoundingClientRect();
+    // Steep and almost straight on: houses next door hide less and the square fills the picture
+    this.camera.azimuth = 0.3;
+    this.camera.polar = 0.5;
+    this.camera.frame(corners, { left: -0.95, right: 0.95, bottom: 1.02 - (low.top / window.innerHeight) * 2, top: wide ? 0.8 : 0.68 }, 34, 0.5);
+  }
+
+  private showSkatepark(cell: number): void {
+    const pieces = skatePieces(this.city, cell);
+    const count = (...kinds: SkateKind[]): number => pieces.filter((p) => kinds.includes(p.k)).length;
+    this.hud.showInspect({
+      kind: "field",
+      kicker: "Freizeit · 4×4 Felder",
+      title: "Skatepark",
+      stats: [
+        { icon: "home", label: "Rampen", value: String(count("quarter", "vert", "spine", "bowl", "kicker", "funbox", "pyramid")) },
+        { icon: "work", label: "Rails und Kanten", value: String(count("rail", "slant", "rainbow", "ledge", "bench", "stairs", "pad")) },
+        { icon: "box", label: "Wert", value: `${skateValue(pieces).toLocaleString("de-DE")} €` },
+      ],
+      families: [],
+      hires: [],
+      skatepark: { cell },
+      note: serviceInfo(ServiceKind.Skatepark)?.blurb ?? null,
+      budget: null,
+      gift: null,
+      canRotate: false,
+    });
+  }
+
   /** 0.205: Spawn & drive the 3D Kettenbagger (excavator) in City Walk mode with live digging & dumping. */
   startCityExcavator(): void {
     const startX = this.walk.active ? this.walk.x : this.camera.target.x;
@@ -2963,12 +3103,15 @@ export class Game {
     let best = -1;
     let bestD = CELL_SIZE * 1.5;
     let top = false;
+    let skate = -1;
     if (here && !this.city.progress?.off) {
       for (let cy = here.y - 2; cy <= here.y + 2; cy += 1) {
         for (let cx = here.x - 2; cx <= here.x + 2; cx += 1) {
           if (!inBounds(this.city, cx, cy)) continue;
           const index = cellIndex(this.city, cx, cy);
           const summit = liftOfSummit(this.city, index);
+          const park = this.city.services[index] === ServiceKind.Skatepark || this.city.services[index] === ServiceKind.SkateparkPart;
+          if (park && best < 0) skate = skateparkAnchorOf(this.city, index);
           if (summit < 0 && !isSkiEntryService(this.city.services[index] ?? 0)) continue;
           const at = cellToWorld(this.city, cx, cy);
           const d = Math.hypot(at.x - x, at.z - z);
@@ -2980,6 +3123,11 @@ export class Game {
       }
     }
     const kind = best >= 0 ? this.city.services[best] : ServiceKind.None;
+    if (best < 0 && skate >= 0) {
+      this.offer = { cell: skate, act: "skate" };
+      this.walk.offer("Aufs Skateboard");
+      return;
+    }
     this.offer = best < 0 ? null : { cell: best, act: top ? "down" : kind === ServiceKind.SkiLift ? "up" : "open" };
     this.walk.offer(!this.offer ? null
       : top ? "Mit dem Board abfahren"
@@ -2991,6 +3139,10 @@ export class Game {
     const offer = this.offer;
     if (!offer) return;
     playSfx("click");
+    if (offer.act === "skate") {
+      this.startSkating(this.walk.x, this.walk.z, this.walk.yaw + Math.PI);
+      return;
+    }
     if (offer.act !== "open") {
       this.startSnowboarding(offer.cell, offer.act === "up");
       return;
@@ -3579,7 +3731,7 @@ export class Game {
         return;
       }
       if (event.key === "g" || event.key === "G") {
-        if (this.walk.active || this.snowboardRide.active || this.surfRide.active) return;
+        if (this.walk.active || this.snowboardRide.active || this.surfRide.active || this.skateRide.active) return;
         event.preventDefault();
         this.selectOverlay(this.overlays.contour ? "off" : "contour");
         return;
@@ -3666,7 +3818,7 @@ export class Game {
   }
 
   private onPointerDown(event: PointerEvent): void {
-    if (this.balloon.active || this.excavatorRide.active || this.wakeboardRide.active || this.surfRide.active || this.snowboardRide.active) return;
+    if (this.balloon.active || this.excavatorRide.active || this.wakeboardRide.active || this.surfRide.active || this.snowboardRide.active || this.skateRide.active) return;
     if (this.isNearDockUi(event.clientX, event.clientY, event.pointerType !== "mouse")) return;
     this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     if (this.pointers.size >= 2) this.tapDownAt = null;
@@ -3761,7 +3913,7 @@ export class Game {
   }
 
   private onPointerMove(event: PointerEvent): void {
-    if (this.balloon.active || this.excavatorRide.active || this.wakeboardRide.active || this.surfRide.active || this.snowboardRide.active) return;
+    if (this.balloon.active || this.excavatorRide.active || this.wakeboardRide.active || this.surfRide.active || this.snowboardRide.active || this.skateRide.active) return;
     if (this.pointers.has(event.pointerId)) this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     if (this.cityMove) {
       if (this.cityMove.id === event.pointerId) this.cityMoveTo(event);
@@ -3838,7 +3990,7 @@ export class Game {
   }
 
   private onPointerUp(event: PointerEvent): void {
-    if (this.balloon.active || this.excavatorRide.active || this.wakeboardRide.active || this.surfRide.active || this.snowboardRide.active) return;
+    if (this.balloon.active || this.excavatorRide.active || this.wakeboardRide.active || this.surfRide.active || this.snowboardRide.active || this.skateRide.active) return;
     if (this.tfDragging) {
       this.tfDragging = false;
       this.tfFlattenY = undefined;
@@ -4002,7 +4154,7 @@ export class Game {
   /** 0.183: Board a drifting hot-air balloon when tapped/clicked in the city sky. */
   private tryPickBalloon(event: PointerEvent): boolean {
     if (this.tool !== "inspect") return false;
-    if (this.balloon.active || this.plane.active || this.walk.active || this.parkView.isOpen || this.dive?.active || this.mineScene?.active || this.wakeboardRide.active || this.surfRide.active || this.snowboardRide.active) return false;
+    if (this.balloon.active || this.plane.active || this.walk.active || this.parkView.isOpen || this.dive?.active || this.mineScene?.active || this.wakeboardRide.active || this.surfRide.active || this.snowboardRide.active || this.skateRide.active) return false;
     const isTouch = event.pointerType === "touch" || isCompactHud();
     const picked = this.view.pickBalloon(this.camera.camera, event.clientX, event.clientY, isTouch);
     if (!picked) return false;
@@ -4470,6 +4622,12 @@ export class Game {
     if (service === ServiceKind.Tierpark && this.stroke.length === 1) {
       // The Erlebnispark covers 3×3 cells around the clicked cell: show the whole lot.
       const lot = tierparkCells(this.city, this.stroke[0]) ?? this.stroke;
+      this.view.setPreview(this.city, lot, lot.map(() => legal[0] === true), radius, lot.map(() => true));
+      this.view.setBuildGhost(this.city, { cell: this.stroke[0]!, tool: this.tool, rot: 0, ok: legal[0] === true, serviceKind: service });
+      return;
+    }
+    if (service === ServiceKind.Skatepark && this.stroke.length === 1) {
+      const lot = skateparkCells(this.city, this.stroke[0]) ?? this.stroke;
       this.view.setPreview(this.city, lot, lot.map(() => legal[0] === true), radius, lot.map(() => true));
       this.view.setBuildGhost(this.city, { cell: this.stroke[0]!, tool: this.tool, rot: 0, ok: legal[0] === true, serviceKind: service });
       return;
@@ -5134,7 +5292,7 @@ export class Game {
     const hint = ok && !park && !this.ghostSupplied(idx) && this.tool !== "power" && this.tool !== "water" && this.tool !== "lamp"
       ? "Noch ohne Strom/Wasser" + dirNote
       : "";
-    const size = sKind === ServiceKind.Tierpark ? "3×3" : sKind === ServiceKind.Airport ? "3×2" : "1×1";
+    const size = sKind === ServiceKind.Tierpark ? "3×3" : sKind === ServiceKind.Airport ? "3×2" : sKind === ServiceKind.Skatepark ? "4×4" : "1×1";
     const costSuffix = cost > 0 ? " · " + cost.toLocaleString("de-DE") + " €" : "";
     const woodSuffix = woodNeed > 0 ? " · " + woodNeed + " Holz" : "";
 
@@ -5829,6 +5987,8 @@ export class Game {
     if (this.wakeboardRide?.active) this.wakeboardRide.stop(false);
     if (this.surfRide?.active) this.surfRide.stop(false);
     if (this.snowboardRide?.active) this.snowboardRide.stop(false);
+    if (this.skateRide?.active) this.skateRide.stop(false);
+    this.skateBuilder?.close(false, false);
     if (this.excavatorRide?.active) this.excavatorRide.stop();
     if (this.walk?.active) this.walk.exit();
     if (this.walkStart?.open) this.cancelWalkStart();
@@ -7513,6 +7673,8 @@ export class Game {
     // Any cell of the 3×2 Airport opens its Airport inspector (trade & flight).
     const airAnchor = airportAnchorOf(this.city, index);
     if (airAnchor >= 0) index = airAnchor;
+    const skateAnchor = skateparkAnchorOf(this.city, index);
+    if (skateAnchor >= 0) index = skateAnchor;
     // Any cell of the 3×3 Erlebnispark opens its gate panel.
     const lotAnchor = tierparkAnchorOf(this.city, index);
     if (lotAnchor >= 0 && !this.city.progress?.off) index = lotAnchor;
@@ -7580,6 +7742,10 @@ export class Game {
         gift: null,
         canRotate: canRotateCityCell(this.city, index),
       });
+      return;
+    }
+    if (this.city.services[index] === ServiceKind.Skatepark) {
+      this.showSkatepark(index);
       return;
     }
     if (isFunparkService(this.city.services[index] ?? 0)) {
@@ -8419,6 +8585,7 @@ export class Game {
     const classes = document.body.className;
     const activity =
       /snowboard/.test(classes) ? "Snowboard"
+      : /skate/.test(classes) ? "Skateboard"
       : /wakeboard/.test(classes) ? "Wakeboard"
       : /surf-mode/.test(classes) ? "Surfen"
       : /pitbike/.test(classes) ? "Pitbike"
@@ -9899,6 +10066,7 @@ export class Game {
     if (!result.ok && !quiet) this.flash(REASONS[result.reason ?? "rejected"] ?? "Das geht so nicht.");
     else if (darkLamp) this.flash("Laterne steht, bleibt aber dunkel: Ihr fehlt Strom. Neben ein versorgtes Haus oder an eine Stromleitung stellen.");
     else if (result.ok && command.type === "service" && command.kind === ServiceKind.Logistics) this.flash("Spedition gebaut! Tippe sie an und stelle Fahrer ein, damit LKWs losfahren.");
+    else if (result.ok && command.type === "service" && command.kind === ServiceKind.Skatepark) this.flash("Skatepark gebaut! Tippe ihn an: losfahren oder umbauen.");
     else if (result.ok && command.type === "service" && command.kind === ServiceKind.Supermarket) this.flash("Supermarkt gebaut! Tippe ihn an, um den Lebensmittelpreis einzustellen.");
     else if (result.ok && command.type === "service" && command.kind === ServiceKind.GasStation) this.flash("Tankstelle gebaut! Tippe sie an, um den Spritpreis einzustellen.");
     else if (result.ok && command.type === "service" && command.kind === ServiceKind.Construction) this.flash("Baufirma gebaut! Tippe sie an und stell Bauarbeiter ein für Haus-Upgrades.");

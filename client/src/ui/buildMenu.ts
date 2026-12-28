@@ -106,6 +106,7 @@ const ICONS: Record<string, string> = {
   fp_kicker: `<path d="M3 19h18"/><path d="M4 19c5 0 9-4 13-11v11"/>`,
   fp_rail: `<path d="M3 19h18"/><path d="M5 11h14"/><path d="M7 11v8M17 11v8"/>`,
   fp_box: `<path d="M3 19h18"/><path d="M5 12h14v7H5Z"/><path d="M5 15h14"/>`,
+  skatepark: `<path d="M3 9.5c1 1.6 2 2 3.4 2h11.2c1.400 0 2.4-.4 3.4-2"/><circle cx="7.5" cy="15" r="2"/><circle cx="16.5" cy="15" r="2"/><path d="M7.5 11.5V13M16.5 11.5V13"/>`,
   fp_pipe: `<path d="M3 8c0 8 4 11 9 11s9-3 9-11"/><path d="M3 8v11M21 8v11"/>`,
 };
 
@@ -210,6 +211,7 @@ export const BUILD_MENU: BuildCategory[] = [
     blurb: "Parks, Erlebnispark, Tourismus, Wahrzeichen sowie Gelände- & Abriss-Werkzeuge.",
     items: [
       service("park", ServiceKind.Park, "Park", ["Straße direkt daneben"], undefined, "Freizeit"),
+      service("skatepark", ServiceKind.Skatepark, "Skatepark", ["4×4 freie Felder", "Nicht zu steil"], "Selbst mit dem Skateboard fahren und den Park Teil für Teil umbauen: Rampen, Bowl, Rails, Curbs, Treppe.", "Freizeit"),
       { ...service("tierpark", ServiceKind.Tierpark, "Erlebnispark", ["3×3 Felder", "Straße an einer Seite", "Einmal pro Stadt"], undefined, "Freizeit"), fromRank: 2 },
       { ...service("tourism", ServiceKind.Tourism, "Tourismus", CIVIC_NEEDS, "Bewohner hier ausbilden. Danach stehen sie als Reserve im Erlebnispark bereit.", "Freizeit"), fromRank: 3 },
       { ...service("wheel", ServiceKind.Wheel, "Riesenrad", ["Rang Kleinstadt", "Straße direkt daneben"], undefined, "Wahrzeichen"), fromRank: 3 },

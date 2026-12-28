@@ -49,6 +49,8 @@ export interface RiderSignals {
   /** Crawl stroke phase while lying. Surf only. */
   paddle?: number;
   paddling?: boolean;
+  /** Skateboard: phase 0..1 of a push with the rear foot, undefined = both feet on the board. */
+  push?: number;
 }
 
 export interface RiderRigOptions {
@@ -363,6 +365,14 @@ export class RiderAnimator {
     for (const leg of this.legs) {
       // Feet stay on the bindings, whatever the body does
       const foot = this.t1.set(leg.side * this.opt.stance, this.opt.footY + J.ankleY, 0);
+      if (s.push !== undefined && leg.side !== this.opt.front) {
+        // Off the board, down to the ground, sweep back and up again
+        const t = s.push;
+        const off = Math.min(1, Math.sin(Math.PI * t) * 1.9);
+        foot.x = mix(foot.x, this.opt.front * (0.12 - 0.62 * Math.min(1, t * 1.25)), off);
+        foot.y -= (this.opt.footY - 0.01) * off * (t < 0.72 ? 1 : 0.2);
+        foot.z += 0.24 * off;
+      }
       if (stand < 0.999) {
         // Lying: legs stretched back, one after the other tucked under the body during the pop-up
         const lie = this.t2.set(leg.side * 0.11, this.hips.position.y + 0.02 + (s.paddling ? Math.sin((s.paddle ?? 0) * 1.4 + leg.side) * 0.05 : 0), 0);
