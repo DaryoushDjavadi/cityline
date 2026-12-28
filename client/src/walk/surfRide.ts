@@ -5,6 +5,7 @@
  * Pure physics core (createSurfPhysicsState, stepSurfPhysics) is exported for headless unit tests.
  */
 import { sportGoals } from "./sportGoals.ts";
+import { wearBoard } from "./boardStyles.ts";
 import { rideButtonInner, setRideButton } from "./rideButtons.ts";
 import * as THREE from "three";
 import {
@@ -807,10 +808,15 @@ export function buildSurferRig(riderConfig?: AvatarConfig): SurferRig {
     curveSegments: 14,
   });
   deckGeo.rotateX(Math.PI * 0.5);
+  // The picture of a design lies along the whole board, nose on top
+  const deckAt = deckGeo.getAttribute("position");
+  const deckUv = deckGeo.getAttribute("uv") as THREE.BufferAttribute;
+  for (let i = 0; i < deckAt.count; i += 1) deckUv.setXY(i, deckAt.getX(i) / 0.62 + 0.5, deckAt.getZ(i) / 2.14 + 0.49);
   const deckMat = new THREE.MeshStandardMaterial({ color: 0xf6f0de, roughness: 0.26, metalness: 0.06 });
   const deck = new THREE.Mesh(deckGeo, deckMat);
   deck.position.set(0, 0.075, 0);
   deck.castShadow = true;
+  deck.userData.sheet = true;
   boardPivot.add(deck);
 
   // Center wood stringer + sunset-teal & coral racing stripes
@@ -822,11 +828,13 @@ export function buildSurferRig(riderConfig?: AvatarConfig): SurferRig {
 
   const stringer = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.008, 1.88), stringerMat);
   stringer.position.set(0, 0.095, 0.02);
+  stringer.userData.plain = true;
   boardPivot.add(stringer);
 
   for (const side of [-1, 1] as const) {
     const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.007, 1.32), side === 1 ? tealMat : coralMat);
     stripe.position.set(side * 0.14, 0.094, 0.04);
+    stripe.userData.plain = true;
     boardPivot.add(stripe);
   }
 
@@ -835,6 +843,7 @@ export function buildSurferRig(riderConfig?: AvatarConfig): SurferRig {
   pad.position.set(0, 0.096, -0.68);
   const wax = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.006, 0.62), waxMat);
   wax.position.set(0, 0.095, 0.08);
+  wax.userData.plain = true;
   boardPivot.add(pad, wax);
 
   // 3 Thruster fins underneath tail
@@ -1713,7 +1722,7 @@ export class SurfRide {
       '</div>',
     ].join("");
     document.body.appendChild(hud);
-    sportGoals.begin("surf");
+    sportGoals.begin("surf", (design) => this.rig && wearBoard(this.rig.root, design));
     this.hud = hud;
     this.scoreEl = hud.querySelector('[data-role="score"]');
     this.speedEl = hud.querySelector('[data-role="speed"]');

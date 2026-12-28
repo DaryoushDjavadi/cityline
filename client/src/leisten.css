@@ -1540,6 +1540,12 @@ body:has(#arrival:not([hidden])) #event-card { visibility: hidden; }
 #sport-goals .sg-row { display: flex; gap: 12px; }
 #sport-goals .sg-row::before { content: ""; flex: none; width: 12px; height: 12px; margin: 3px -4px 0 0; border: 2px solid var(--ls-kante); border-radius: 4px; }
 #sport-goals .sg-count { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--ls-tinte-2); }
+#sport-goals .sg-designs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 4px; }
+.sg-design { position: relative; min-width: 44px; height: 52px; padding: 0; border: 0; border-radius: 9px; background: #888 center / cover; box-shadow: inset 0 0 0 1px rgba(60, 40, 40, 0.25); overflow: hidden; }
+.sg-design:nth-child(2) { background-position: 0 72%; }
+.sg-design:nth-child(3) { background-position: 0 38%; }
+.sg-design[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--ls-karte), 0 0 0 5px var(--ls-rot); }
+.sg-design b { position: absolute; inset: auto 0 0; padding: 2px 0; background: var(--ls-pflaume, #5b4c58); color: #fff; font: 600 14px/1.2 var(--cl-text); text-align: center; white-space: nowrap; }
 #sport-goals[data-view="chip"] { background: color-mix(in srgb, var(--ls-karte) 82%, transparent); box-shadow: none; }
 #sport-goals[data-view="won"] { grid-auto-flow: column; justify-content: start; gap: 8px; background: var(--ls-gelb); box-shadow: 0 3px 0 var(--ls-gelb-tief); animation: sg-pop 0.35s cubic-bezier(0.2, 1.5, 0.4, 1); }
 #sport-goals[data-view="won"] .sg-star { color: var(--ls-tinte); }

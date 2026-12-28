@@ -3,6 +3,7 @@
  * The sports only report what happened (`hit`, `points`), everything else is decided here.
  */
 import { playSfx } from "../audio/sfx.ts";
+import { BOARD_STYLES, styleCanvas } from "./boardStyles.ts";
 
 export type Sport = "snow" | "wake" | "surf" | "skate" | "bike";
 
@@ -97,7 +98,11 @@ export const GOALS: Record<Sport, readonly Goal[]> = {
 };
 
 const RANKS = ["Neuling", "Könner", "Profi", "Legende"] as const;
-export const rankOf = (done: number, all: number): string => RANKS[done >= all ? 3 : done >= all * 0.6 ? 2 : done >= all * 0.25 ? 1 : 0]!;
+const STEPS = [0, 0.25, 0.6, 1] as const;
+/** Goals needed for a rank. */
+export const goalsFor = (rank: number, all: number): number => Math.ceil(all * STEPS[rank]! - 1e-9);
+export const rankIndex = (done: number, all: number): number => (done >= goalsFor(3, all) ? 3 : done >= goalsFor(2, all) ? 2 : done >= goalsFor(1, all) ? 1 : 0);
+export const rankOf = (done: number, all: number): string => RANKS[rankIndex(done, all)]!;
 
 /** Which goals are done and how far the others are. Pure, no page needed. */
 export class GoalBook {
@@ -148,6 +153,24 @@ export class GoalBook {
 }
 
 const KEY = "cityline-sport-ziele:";
+const LOOK = "cityline-sport-design:";
+/** Colour of the first look on its button. */
+const FIRST = { snow: "#f4e7c9", wake: "#1f7f8c", surf: "#f6f0de", skate: "#2f9c9c" };
+
+const read = (key: string): string | null => {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+};
+const write = (key: string, value: string): void => {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // storage full or blocked: it still counts for this ride
+  }
+};
 
 class SportGoals {
   private book: GoalBook | null = null;
@@ -155,30 +178,33 @@ class SportGoals {
   private timer = 0;
   private queue: string[] = [];
   private lastPoints = 0;
+  private wear: ((design: number) => void) | null = null;
+  private design = 0;
+  /** Opened by hand: the designs are shown too. On its own the card stays small. */
+  private picking = false;
 
-  begin(sport: Sport): void {
+  /** `wear` puts a design (index in BOARD_STYLES) on the board of this ride. */
+  begin(sport: Sport, wear: (design: number) => void): void {
     this.end();
-    let saved: string | null = null;
-    try {
-      saved = localStorage.getItem(KEY + sport);
-    } catch {
-      // storage blocked
-    }
-    this.book = new GoalBook(sport, saved);
+    this.book = new GoalBook(sport, read(KEY + sport));
+    this.wear = wear;
+    this.design = Math.min(Number(read(LOOK + sport)) || 0, rankIndex(this.book.done.size, GOALS[sport].length));
+    if (this.design > 0) wear(this.design);
     this.lastPoints = 0;
-    const box = document.createElement("button");
-    box.type = "button";
+    const box = document.createElement("div");
+    box.setAttribute("role", "button");
     box.id = "sport-goals";
     box.setAttribute("aria-label", "Ziele zeigen");
     // The boards steer with touches anywhere on the screen: this one is ours
     box.addEventListener("pointerdown", (event) => event.stopPropagation());
     box.addEventListener("click", () => {
       window.clearTimeout(this.timer);
-      this.show(box.dataset.view === "list" ? "chip" : "list");
-      box.blur();
+      this.picking = box.dataset.view !== "list" || !this.picking;
+      this.show(this.picking ? "list" : "chip");
     });
     this.box = box;
     document.body.append(box);
+    this.picking = false;
     this.show("list");
     this.later(8000);
   }
@@ -188,17 +214,16 @@ class SportGoals {
     const before = this.book.done.size;
     const { won, moved } = this.book.hit(what, amount);
     if (won.length === 0 && !moved && what === "points") return;
-    try {
-      localStorage.setItem(KEY + this.book.sport, this.book.save());
-    } catch {
-      // storage full: the goals still count for this ride
-    }
+    write(KEY + this.book.sport, this.book.save());
     const all = GOALS[this.book.sport].length;
     for (const goal of won) this.queue.push(goal.text);
     if (won.length === 0 && !moved) return;
     if (won.length > 0) {
-      const rank = rankOf(this.book.done.size, all);
-      if (rank !== rankOf(before, all)) this.queue.push(`Neuer Rang: ${rank}`);
+      const rank = rankIndex(this.book.done.size, all);
+      if (rank !== rankIndex(before, all)) {
+        this.queue.push(`Rang ${RANKS[rank]}: Design „${BOARD_STYLES[rank]!.name}“ freigeschaltet`);
+        this.choose(rank);
+      }
       if (this.box.dataset.view !== "won") this.nextWin();
     } else if (this.box.dataset.view === "chip") {
       this.show("list");
@@ -219,6 +244,50 @@ class SportGoals {
     this.box?.remove();
     this.box = null;
     this.book = null;
+    this.wear = null;
+  }
+
+  private choose(design: number): void {
+    if (!this.book) return;
+    this.design = design;
+    write(LOOK + this.book.sport, String(design));
+    this.wear?.(design);
+  }
+
+  /** One button per rank: the painted board, or a lock with the goals still missing. */
+  private designs(book: GoalBook, all: number): HTMLElement {
+    const row = document.createElement("span");
+    row.className = "sg-designs";
+    const open = rankIndex(book.done.size, all);
+    BOARD_STYLES.forEach((style, index) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      const left = goalsFor(index, all) - book.done.size;
+      const locked = index > open;
+      button.className = locked ? "sg-design locked" : "sg-design";
+      button.setAttribute("aria-pressed", String(index === this.design));
+      button.setAttribute("aria-label", locked ? `Design ${style.name}, noch ${left} Ziele` : `Design ${style.name}`);
+      button.title = style.name;
+      const canvas = book.sport === "bike" ? null : styleCanvas(index);
+      if (canvas) button.style.backgroundImage = `url(${canvas.toDataURL("image/webp")})`;
+      else button.style.backgroundColor = index === 0 && book.sport !== "bike" ? FIRST[book.sport] : `#${style.bike.toString(16).padStart(6, "0")}`;
+      if (locked) {
+        const count = document.createElement("b");
+        count.textContent = `noch ${left}`;
+        button.append(count);
+      }
+      button.addEventListener("click", (event) => {
+        event.stopPropagation();
+        button.blur();
+        if (locked) return;
+        playSfx("click");
+        this.choose(index);
+        this.show("list");
+        this.later(4000);
+      });
+      row.append(button);
+    });
+    return row;
   }
 
   private later(ms: number): void {
@@ -227,6 +296,7 @@ class SportGoals {
   }
 
   private nextWin(): void {
+    this.picking = false;
     const text = this.queue.shift();
     if (!text) return this.show("chip");
     this.show("won", text);
@@ -251,6 +321,7 @@ class SportGoals {
       return;
     }
     if (view === "chip") {
+      this.picking = false;
       box.replaceChildren(star);
       return;
     }
@@ -259,7 +330,7 @@ class SportGoals {
       if (!goal.once && goal.need > 1) row.append(line("sg-count", `${Math.min(goal.need, book.count[goal.id] ?? 0)}/${goal.need}`));
       return row;
     });
-    box.replaceChildren(line("sg-star", `★ ${book.done.size}/${all} · ${rankOf(book.done.size, all)}`), ...(list.length > 0 ? list : [line("sg-row", "Alle Ziele geschafft!")]));
+    box.replaceChildren(line("sg-star", `★ ${book.done.size}/${all} · ${rankOf(book.done.size, all)}`), ...(list.length > 0 ? list : [line("sg-all", "Alle Ziele geschafft!")]), ...(this.picking ? [this.designs(book, all)] : []));
   }
 }
 

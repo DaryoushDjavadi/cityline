@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.240.0",
+    at: "28. Dez 2026, 06:09 Uhr",
+    title: "Board-Designs zum Freischalten",
+    items: [
+      "Neue Ränge beim Snowboarden, Wakeboarden, Surfen, Skaten und Pitbike bringen neue Designs: Sonnenaufgang, Flammen und Goldstern",
+      "Stern links antippen, Design wählen – es wechselt mitten in der Fahrt",
+      "Pitbike rufen: Du startest auf der Straße und nie mehr mit der Nase vor einer Hauswand",
+      "Skaten am Handy: Knöpfe oben stehen wieder in einer Reihe",
+    ],
+  },
+  {
     version: "0.239.0",
     at: "28. Dez 2026, 05:58 Uhr",
     title: "Leichter Einstieg",

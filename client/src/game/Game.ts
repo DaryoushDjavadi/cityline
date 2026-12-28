@@ -2534,10 +2534,21 @@ export class Game {
 
   /** 0.203: Spawn & ride the 85cc Pitbike freely through the city from Walk/First-Person mode. */
   startCityPitbike(): void {
-    const startX = this.walk.active ? this.walk.x : this.camera.target.x;
-    const startZ = this.walk.active ? this.walk.z : this.camera.target.z;
-    // Walk yaw 0 looks along -Z; pitbike yaw 0 faces +Z
-    const bikeYaw = this.walk.active ? (this.walk.yaw + Math.PI) : 0;
+    const street = this.walk.active ? this.walk : cityStreetStart(this.city, this.camera.target.x, this.camera.target.z);
+    const startX = street?.x ?? this.camera.target.x;
+    const startZ = street?.z ?? this.camera.target.z;
+    // Walk yaw 0 looks along -Z; pitbike yaw 0 faces +Z. Never off with the nose against a wall: turn to where the way is free
+    const free = (yaw: number): number => {
+      let d = 2;
+      while (d < 26 && !cityBlocked(this.city, startX + Math.sin(yaw) * d, startZ + Math.cos(yaw) * d, 0.6)) d += 2;
+      return d;
+    };
+    let bikeYaw = (street?.yaw ?? 0) + Math.PI;
+    if (free(bikeYaw) < 14) {
+      const turns = Array.from({ length: 16 }, (_, k) => (k % 2 ? 1 : -1) * Math.ceil(k / 2) * (Math.PI / 8));
+      const best = turns.map((turn) => ({ turn, score: free(bikeYaw + turn) - Math.abs(turn) })).reduce((a, b) => (b.score > a.score ? b : a));
+      bikeYaw += best.turn;
+    }
     if (this.walk.active) this.walk.exit();
     this.view.setWalking(true);
     const halfW = (this.city.width * CELL_SIZE) * 0.5 - 3;

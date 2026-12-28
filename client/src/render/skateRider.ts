@@ -108,7 +108,9 @@ export function buildSkateboard(): THREE.Group {
   const at = below.getAttribute("position");
   below.setAttribute("uv", new THREE.Float32BufferAttribute(Array.from({ length: at.count }, (_, i) => [at.getX(i) / (WIDE * 2) + 0.5, at.getZ(i) / (HALF * 2) + 0.5]).flat(), 2));
   const map = deckArt();
-  group.add(new THREE.Mesh(below, new THREE.MeshStandardMaterial({ map, color: map ? 0xffffff : 0xf5b83a, roughness: 0.4 })));
+  const print = new THREE.Mesh(below, new THREE.MeshStandardMaterial({ map, color: map ? 0xffffff : 0xf5b83a, roughness: 0.4 }));
+  print.userData.sheet = true;
+  group.add(print);
   return group;
 }
 

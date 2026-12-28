@@ -119,5 +119,6 @@ export function buildBoardModel(s: BoardShape): THREE.Mesh {
     new THREE.MeshStandardMaterial({ color: s.colors.ink, roughness: 0.5 }),
   ]);
   mesh.castShadow = true;
+  mesh.userData.sheet = true;
   return mesh;
 }

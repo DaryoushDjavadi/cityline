@@ -1,6 +1,7 @@
 /** 0.207: Interactive 3D Snowboard Mode (1P & 3P) — authentic downhill carving, snow spray, Funpark Kickers/Rails/Boxes/Pipes, Tricks & Combos, optional skippable Sessellift ride, WebAudio & Multiplayer pose broadcast. */
 
 import { sportGoals } from "./sportGoals.ts";
+import { wearBoard } from "./boardStyles.ts";
 import { rideButtonInner, setRideButton } from "./rideButtons.ts";
 import { uploadUsed } from "../render/instanceUpload.ts";
 import * as THREE from "three";
@@ -542,7 +543,7 @@ export class SnowboardRide {
 
     document.body.classList.add("snowboard-active");
     this.mountHud();
-    sportGoals.begin("snow");
+    sportGoals.begin("snow", (design) => this.riderGroup && wearBoard(this.riderGroup, design));
     if (opts.rideLift) this.takeLift();
     else this.resetToSummit();
     this.views.attach();
