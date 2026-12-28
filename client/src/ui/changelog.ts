@@ -7,6 +7,22 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.229.0",
+    at: "28. Dez 2026, 01:25 Uhr",
+    title: "Hohe Berge und Ollies",
+    items: [
+      "Berge: Beim Erstellen einer Insel kannst du viel höhere und breitere Berge einstellen. In der Stadt gibt es dafür die neue Pinselgröße „Berg“.",
+      "Wakeboard: Der Joystick sitzt jetzt rechts. Schnipp ihn aus der Mitte nach oben für einen Ollie, aus den Knien springst du höher.",
+      "Wakeboard: Zwischen den beiden Wellen hinter dem Boot bleibt das Wasser jetzt oben, statt in der Mitte abzusacken.",
+      "Surfen: Neuer Knopf „Take-off“. Du entscheidest selbst, wann du aufstehst.",
+      "Snowboard: etwas langsamer. Schneekanonen stehen nie mehr auf der Piste.",
+      "Zu Fuß starten klappt auch oben auf dem Gipfel.",
+      "Charakter: Nach dem Speichern hat deine Figur einen kleinen Auftritt mit Namen. Den Zufall gibt es jetzt auch nur für Gesicht, Haare oder Kleidung.",
+      "Fertige Städte stehen nur noch einmal in der Liste, alle spielen in derselben, und du kannst sie zurücksetzen.",
+      "Neue Profile fangen wirklich bei Level 1 an. Fertige Städte zählen nicht mehr mit.",
+    ],
+  },
+  {
     version: "0.228.0",
     at: "28. Dez 2026, 00:26 Uhr",
     title: "Neuer Charakter-Editor",

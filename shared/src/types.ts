@@ -1,3 +1,5 @@
+import { TERRAIN_DELTA_MAX, TERRAIN_DELTA_STEP } from "./terraforming.ts";
+import { RELIEF_MAX } from "./relief.ts";
 import { cloneProgress, type CityProgress } from "./progressState.ts";
 import type { ZooOp } from "./zoo.ts";
 import type { SeaOp } from "./sea.ts";
@@ -110,7 +112,7 @@ export interface MapGen {
   rivers: number;
   /** 2 = island of the generator with valleys (relief.ts). Missing = made before 0.218, keeps its old ground. */
   v?: 2;
-  /** Only with v 2, all 0..100: share of mountains, height of the summits, hills in the lowland, how far down snow lies. */
+  /** Only with v 2, all 0..100 (height up to 200): share of mountains, height of the summits, hills in the lowland, how far down snow lies. */
   mountains?: number;
   relief?: number;
   hills?: number;
@@ -427,7 +429,7 @@ export function writeCity(state: CityState, packed: Uint8Array, meta: SimMeta): 
     const h: Record<string, number> = {};
     if (raw.h && typeof raw.h === "object") {
       for (const [k, v] of Object.entries(raw.h)) {
-        if (typeof v === "number" && Number.isFinite(v) && v !== 0) h[k] = Math.max(-200, Math.min(800, Math.round(v)));
+        if (typeof v === "number" && Number.isFinite(v) && v !== 0) h[k] = Math.max(-200, Math.min(TERRAIN_DELTA_MAX / TERRAIN_DELTA_STEP, Math.round(v)));
       }
     }
     let m: Record<string, TerrainMaterialId> | undefined;
@@ -461,8 +463,8 @@ export function writeCity(state: CityState, packed: Uint8Array, meta: SimMeta): 
       };
       const raw = meta.gen as MapGen;
       if (raw.v === 2) {
-        const part = (value: unknown) => Math.max(0, Math.min(100, Number(value) || 0));
-        Object.assign(state.gen, { v: 2, mountains: part(raw.mountains), relief: part(raw.relief), hills: part(raw.hills), snow: part(raw.snow) });
+        const part = (value: unknown, most = 100) => Math.max(0, Math.min(most, Number(value) || 0));
+        Object.assign(state.gen, { v: 2, mountains: part(raw.mountains), relief: part(raw.relief, RELIEF_MAX), hills: part(raw.hills), snow: part(raw.snow) });
       }
       return;
     }

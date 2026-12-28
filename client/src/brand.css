@@ -6400,12 +6400,12 @@ body[data-walk="on"]:has(.walk-excavator-btn) #timebar { top: calc(max(12px, env
 }
 .im-head { grid-area: head; display: flex; align-items: center; gap: 14px; padding: calc(env(safe-area-inset-top) + 12px) 16px 0 max(16px, env(safe-area-inset-left)); z-index: 1; }
 .im-head h1 { margin: 0; font: 400 clamp(18px, 3vw, 28px)/1 var(--cl-sign); text-transform: uppercase; color: var(--ls-tinte); }
-#im-back, #map-seed-roll { min-height: 40px; padding: 8px 14px; border: 0; border-radius: var(--cl-r); background: var(--ls-karte-3); color: var(--ls-tinte); box-shadow: 0 3px 0 var(--ls-kante); }
+#im-back, .im-dice button { min-height: 44px; padding: 8px 14px; border: 0; border-radius: var(--cl-r); background: var(--ls-karte-3); color: var(--ls-tinte); box-shadow: 0 3px 0 var(--ls-kante); }
 .im-stage { grid-area: stage; position: relative; min-height: 0; min-width: 0; }
 #im-view { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
 #im-view:active { cursor: grabbing; }
-.im-facts { position: absolute; left: max(16px, env(safe-area-inset-left)); bottom: 12px; margin: 0; padding: 6px 10px; border-radius: var(--cl-r); background: rgba(250, 243, 228, 0.94); font-size: 13px; font-weight: 600; pointer-events: none; max-width: calc(100% - 250px); }
-#map-seed-roll { position: absolute; right: 14px; bottom: 12px; }
+.im-facts { position: absolute; left: max(16px, env(safe-area-inset-left)); bottom: 12px; margin: 0; padding: 6px 10px; border-radius: var(--cl-r); background: rgba(250, 243, 228, 0.94); font-size: 14px; font-weight: 600; pointer-events: none; max-width: calc(100% - 330px); }
+.im-dice { position: absolute; right: 14px; bottom: 12px; display: flex; gap: 8px; }
 .im-panel {
   grid-area: panel;
   min-width: 0;
@@ -6462,8 +6462,8 @@ body[data-walk="on"]:has(.walk-excavator-btn) #timebar { top: calc(max(12px, env
   .biome-card-tag { display: none; }
   .im-foot { grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; padding: 8px 14px calc(env(safe-area-inset-bottom) + 10px); }
   #island-maker #solo-new { grid-column: 1 / -1; }
-  .im-facts { left: 10px; bottom: 8px; font-size: 12px; max-width: none; }
-  #map-seed-roll { right: 10px; bottom: auto; top: 0; }
+  .im-facts { left: 10px; bottom: 8px; font-size: 14px; max-width: none; }
+  .im-dice { right: 10px; bottom: auto; top: 0; }
   .im-blurb { min-height: 0; }
 }
 @media (max-height: 480px) and (orientation: landscape) {
@@ -6471,8 +6471,9 @@ body[data-walk="on"]:has(.walk-excavator-btn) #timebar { top: calc(max(12px, env
   .im-foot { padding-top: 7px; padding-bottom: calc(env(safe-area-inset-bottom) + 7px); }
   .im-name { grid-template-columns: auto minmax(0, 1fr); align-items: center; }
   .im-blurb { min-height: 0; }
-  .im-facts { bottom: 8px; font-size: 12px; max-width: 150px; }
-  #map-seed-roll { bottom: 10px; font-size: 13px; }
+  .im-facts { bottom: 8px; font-size: 14px; max-width: 190px; }
+  .im-dice { bottom: 10px; }
+  .im-dice button { padding: 8px 10px; font-size: 14px; }
 }
 
 /* Menus scroll up and down only: no sideways sliding, no accidental zoom, no zoom when tapping a text field */

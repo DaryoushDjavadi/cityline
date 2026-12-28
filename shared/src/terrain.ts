@@ -1,6 +1,6 @@
 import { DIRS, ROAD_FLAG, cellIndex, inBounds } from "./grid.ts";
 import { fbm, hash2, mulberry, valueNoise } from "./noise.ts";
-import { genKey, hasRelief, reliefPlan, reliefSnowLine } from "./relief.ts";
+import { RELIEF_MAX, genKey, hasRelief, reliefPlan, reliefSnowLine } from "./relief.ts";
 import { ServiceKind, type BiomeId, type CityState, type MapGen } from "./types.ts";
 
 export const TERRAIN_LAND = 0;
@@ -9,7 +9,7 @@ export const TERRAIN_BEACH = 2;
 
 export type { BiomeId, MapGen };
 export { mulberry };
-export { summitHeight } from "./relief.ts";
+export { RELIEF_MAX, summitHeight } from "./relief.ts";
 
 export interface MapGenOptions {
   seed?: number;
@@ -64,7 +64,7 @@ export function resolveMapGen(opts: MapGenOptions = {}): MapGen {
       forest: clamp(opts.forest ?? land.forest, 0, 100),
       rivers: clamp(opts.rivers ?? land.rivers, 0, 100),
       mountains: clamp(opts.mountains ?? land.mountains, 0, 100),
-      relief: clamp(opts.relief ?? land.relief, 0, 100),
+      relief: clamp(opts.relief ?? land.relief, 0, RELIEF_MAX),
       hills: clamp(opts.hills ?? land.hills, 0, 100),
       snow: clamp(opts.snow ?? land.snow, 0, 100),
     };
@@ -878,7 +878,7 @@ export function cellHeight(city: CityState, x: number, y: number, pad = -1): num
     }
   }
   height += sculptRaise(city.sculpt[index] ?? 0) * SCULPT_RAISE_STEP;
-  return Math.max(0, Math.min(hasRelief(city.gen) ? 118.0 : 68.0, height));
+  return Math.max(0, Math.min(hasRelief(city.gen) ? 240.0 : 68.0, height));
 }
 
 /** Shared-vertex height: pads flatten their corners so buildings sit level. */

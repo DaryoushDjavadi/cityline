@@ -7548,7 +7548,7 @@ uniform float uRoadDeckSplit;`)
 
   /** 0.205: Incrementally rebuild only the 1-4 touched 8x8-tile terrain chunks. */
   rebuildTerrainChunks(city: CityState, chunks: readonly number[]): void {
-    this.terrainChunks.rebuildChunks(city, chunks);
+    withStillTerrain(city, () => this.terrainChunks.rebuildChunks(city, chunks));
   }
 
   /** 0.205: Update or hide the live 3D terrain brush ring preview. */

@@ -1,5 +1,5 @@
 import { applyTerrainBrush } from "./terraforming.ts";
-import { LIFT_MODELS, isLiftSummit, skiLiftPlacementBlockReason, validateSkiLiftSpan } from "./ski.ts";
+import { LIFT_MODELS, isLiftSummit, isOnRun, skiLiftPlacementBlockReason, skiRuns, skiSpanRoute, computeSkiRunRoute, validateSkiLiftSpan } from "./ski.ts";
 import { chooseEvent, landmarkBlock, populationOf, RANKS, rankFor } from "./progress.ts";
 import { buildingInfo, readBudget, refundForLevel, serviceInfo, woodRefundForLevel, woodRefundForService } from "./catalog.ts";
 import {
@@ -547,6 +547,7 @@ export function placeBlockReason(
         if (liftErr) return liftErr;
       }
     }
+    if (extra.kind === ServiceKind.SnowCannon && isOnRun(city, skiRuns(city), index)) return "Schneekanonen stehen neben der Piste, nicht darauf.";
     return "Hier geht das Gebäude nicht.";
   }
   if (!orthogonalRoad(city, index)) return "Öffentliche Gebäude brauchen eine Straße direkt daneben (orthogonal).";
@@ -688,6 +689,7 @@ export function canPlace(
       }
       return skiLiftPlacementBlockReason(city, index) === null;
     }
+    if (extra.kind === ServiceKind.SnowCannon && isOnRun(city, skiRuns(city), index)) return false;
     return true;
   }
   return orthogonalRoad(city, index);
@@ -786,6 +788,38 @@ export function moveProblem(city: CityState, from: number, to: number): string |
   if (ok) return null;
   if (isRoad(city, to) || city.services[to] !== ServiceKind.None || city.levels[to] > 0 || city.zones[to] !== Zone.None) return "move_busy";
   return kind === ServiceKind.None ? "move_road" : "move_spot";
+}
+
+/** Cannons standing on a run move to the nearest free cell beside it. */
+export function clearRuns(city: CityState, throughCannons = true): void {
+  const cannons: number[] = [];
+  const lifts: number[] = [];
+  city.services.forEach((kind, i) => {
+    if (kind === ServiceKind.SnowCannon) cannons.push(i);
+    else if (kind === ServiceKind.SkiLift) lifts.push(i);
+  });
+  if (!cannons.length || !lifts.length) return;
+  const routes = lifts.map((cell) => {
+    const summit = city.progress?.skiLifts?.[cell]?.summitCell;
+    return summit === undefined ? computeSkiRunRoute(city, cell, true) : skiSpanRoute(city, cell, summit, throughCannons);
+  });
+  for (const from of cannons) {
+    if (!isOnRun(city, routes, from)) continue;
+    const { x, y } = cellCoords(city, from);
+    let best = -1;
+    let bestD = Infinity;
+    for (let dy = -5; dy <= 5; dy += 1) {
+      for (let dx = -5; dx <= 5; dx += 1) {
+        const d = dx * dx + dy * dy;
+        if (d >= bestD || !inBounds(city, x + dx, y + dy)) continue;
+        const to = cellIndex(city, x + dx, y + dy);
+        if (isOnRun(city, routes, to) || !canPlace(city, to, "service", { kind: ServiceKind.SnowCannon })) continue;
+        best = to;
+        bestD = d;
+      }
+    }
+    if (best >= 0) applyMove(city, from, best);
+  }
 }
 
 function applyMove(city: CityState, from: number, to: number): ApplyResult {
@@ -1242,6 +1276,7 @@ export function applyCommand(city: CityState, command: Command): ApplyResult {
       const prog = ensureProgress(city);
       (prog.skiLifts ??= {})[index] = { summitCell: command.summitCell, ...(command.liftModel ? { model: command.liftModel } : {}) };
     }
+    if (command.kind === ServiceKind.SkiLift) clearRuns(city, false);
     return { ok: true, spent, applied: [index], rejected };
   }
 

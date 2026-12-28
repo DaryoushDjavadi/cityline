@@ -2,6 +2,7 @@ import type { CellPatch } from "./cellDelta.ts";
 import { buildingInfo, serviceInfo, tradeDeal } from "./catalog.ts";
 import { isHouseUpgradeId, type HouseUpgradeId } from "./construction.ts";
 import { LIFT_MODELS } from "./ski.ts";
+import { TERRAIN_BRUSH_MAX } from "./terraforming.ts";
 import { parseZooOp } from "./zoo.ts";
 import type { SeaOp } from "./sea.ts";
 import { Zone, type Command, type PublicPlayer, type ServiceId, type SimMeta, type ZoneId } from "./types.ts";
@@ -252,14 +253,14 @@ export function parseCommand(raw: unknown): Command | null {
     if (typeof rawTf.tz !== "number" || !Number.isFinite(rawTf.tz)) return null;
     if (typeof rawTf.radius !== "number" || !Number.isFinite(rawTf.radius)) return null;
     const strength = typeof rawTf.strength === "number" && Number.isFinite(rawTf.strength) ? Math.max(0.1, Math.min(3, rawTf.strength)) : undefined;
-    const targetY = typeof rawTf.targetY === "number" && Number.isFinite(rawTf.targetY) ? Math.max(-2, Math.min(15, rawTf.targetY)) : undefined;
+    const targetY = typeof rawTf.targetY === "number" && Number.isFinite(rawTf.targetY) ? Math.max(-2, Math.min(240, rawTf.targetY)) : undefined;
     const mat = rawTf.material;
     const material = mat === 1 || mat === 2 || mat === 3 || mat === 4 ? mat : undefined;
     return {
       type: "terraform",
       tx: rawTf.tx,
       tz: rawTf.tz,
-      radius: Math.max(0.45, Math.min(6, rawTf.radius)),
+      radius: Math.max(0.45, Math.min(TERRAIN_BRUSH_MAX, rawTf.radius)),
       mode,
       ...(strength !== undefined ? { strength } : {}),
       ...(targetY !== undefined ? { targetY } : {}),

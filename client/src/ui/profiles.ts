@@ -1,7 +1,7 @@
 /** Local player profiles on this device. Names are not a server login. */
 
 import type { OpenProfile } from "../../../shared/src/index.ts";
-import { LEVEL_COUNT, listCitySlots } from "../../../shared/src/index.ts";
+import { LEVEL_COUNT, isReadyMade, listCitySlots } from "../../../shared/src/index.ts";
 import { avatarShirtHex, defaultAvatarForSeed, sanitizeAvatarConfig, type AvatarConfig } from "./avatarConfig.ts";
 import { loadUnlockedLevel } from "./levelProgress.ts";
 
@@ -45,14 +45,15 @@ export function profileLevelBadge(levelUnlocked: number, levelCount = LEVEL_COUN
 
 /**
  * 0.199.1: overall player level from the whole profile — cleared campaign levels, built cities,
- * total population and total funds — not only the campaign unlock.
+ * total population and total funds — not only the campaign unlock. Money counts less the more there is,
+ * and the start money of a new city does not count at all.
  */
 export function profileOverallLevel(stats: Pick<ProfileStats, "cities" | "population" | "funds" | "levelsCleared">): number {
   const cities = Math.max(0, Number.isFinite(stats.cities) ? stats.cities : 0);
   const population = Math.max(0, Number.isFinite(stats.population) ? stats.population : 0);
   const funds = Math.max(0, Number.isFinite(stats.funds) ? stats.funds : 0);
   const cleared = Math.max(0, Number.isFinite(stats.levelsCleared) ? stats.levelsCleared : 0);
-  const points = cleared * 1.5 + cities * 0.9 + population / 220 + funds / 35000;
+  const points = cleared * 1.5 + cities * 0.9 + population / 220 + Math.sqrt(Math.max(0, funds - 50_000) / 40_000);
   return Math.max(1, 1 + Math.floor(points));
 }
 
@@ -266,7 +267,7 @@ export function openProfileStats(entry: OpenProfile, profile: PlayerProfile): Pr
 
 /** Aggregate library + campaign progress for the profile sheet in the lobby. */
 export function profileStats(storage: ProfileStore, profile: PlayerProfile): ProfileStats {
-  const cities = listCitySlots(storage, profile.id);
+  const cities = listCitySlots(storage, profile.id).filter((city) => !isReadyMade(city.id));
   let population = 0;
   let funds = 0;
   let biggest: { name: string; population: number } | null = null;

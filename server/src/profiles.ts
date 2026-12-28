@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Express, Request, Response } from "express";
+import { isReadyMade } from "../../shared/src/showTowns.ts";
 import { OPEN_PROFILES, cleanCloudCode, cleanOpenKey, type CloudCity, type CloudDoc, type OpenProfile } from "../../shared/src/cloudCode.ts";
 import { cleanRoom } from "../../shared/src/protocol.ts";
 import { saveToCity, type CitySave } from "../../shared/src/save.ts";
@@ -148,7 +149,8 @@ export function attachProfiles(app: Express, dataDir: string): void {
       try {
         const doc = read(key);
         if (!doc?.profile || doc.hidden) continue;
-        const cities = Object.values(doc.cities).filter((city) => !city.gone);
+        // Ready-made towns would lift every new profile to a high level
+        const cities = Object.entries(doc.cities).filter(([code, city]) => !city.gone && !isReadyMade(code)).map(([, city]) => city);
         const biggest = cities.reduce<CloudCity | null>((best, city) => (city.population > (best?.population ?? 0) ? city : best), null);
         list.push({
           key,

@@ -740,9 +740,15 @@ body:is([data-inspect="on"], [data-roster="on"], [data-chat="on"], [data-demand=
 }
 .town-card:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--ls-rot-tief); }
 .town-card img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; margin-bottom: 7px; background: var(--ls-karte-2); }
-.town-card em { position: absolute; left: 10px; top: 10px; padding: 4px 9px; border-radius: 5px; background: var(--ls-pflaume); color: var(--ls-karte); font: 700 13px/1 var(--cl-text); }
+.town-card em { position: absolute; left: 10px; top: 10px; padding: 4px 9px; border-radius: 5px; background: var(--ls-pflaume); color: var(--ls-karte); font: 700 14px/1 var(--cl-text); }
 .town-card strong { padding: 0 13px; font: 400 17px/1.15 var(--cl-sign); }
 .town-card span { padding: 0 13px; font-size: 14px; line-height: 1.32; font-weight: 500; color: var(--ls-tinte-2); }
+.town-wrap { display: grid; align-content: start; }
+.town-wrap .town-card { height: 100%; }
+.town-reset { justify-self: end; min-height: 44px; margin: 4px 0 0; padding: 0 12px; border: 0; background: none; color: var(--ls-tinte); font: 600 15px/1 var(--cl-text); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.town-reset[hidden] { display: none; }
+/* Über der offenen Städteliste liegt nichts aus dem Spiel */
+body:has(#lobby:not([hidden])) :is(#topbar, #dock, #event-card, #timebar, #life-toast, #feed-ticker, #overlay-legend, .cl-delivery-popups, #wildlife-alert-pill) { visibility: hidden; }
 @media (max-width: 620px) {
   /* Handy: Karten nebeneinander wären zu schmal zum Lesen, darum Bild links, Text rechts */
   .town-grid { grid-template-columns: 1fr; gap: 10px; }
@@ -750,7 +756,7 @@ body:is([data-inspect="on"], [data-roster="on"], [data-chat="on"], [data-demand=
   .town-card img { grid-row: 1 / 3; height: 100%; aspect-ratio: auto; margin: 0; }
   .town-card em { left: 7px; top: 7px; }
   .town-card strong { padding: 10px 10px 0 0; align-self: end; }
-  .town-card span { padding: 0 10px 10px 0; align-self: start; font-size: 13.5px; }
+  .town-card span { padding: 0 10px 10px 0; align-self: start; font-size: 14px; }
 }
 
 /* ---------- Fenster und Anzeigen ----------
@@ -1345,6 +1351,16 @@ body[data-cheer] #life-toast { visibility: hidden; }
 .surf-guide:is([data-phase="paddle"], [data-phase="dive"], [data-phase="up"]) .surf-guide-from::before { background: var(--ls-gelb); }
 .surf-hud .wb-stick-base { width: 150px; height: 150px; }
 .surf-hud .wb-stat { white-space: nowrap; }
+/* Take-off: Der Balken läuft vom Fuß der Welle bis zur Lippe, das helle Stück ist der beste Moment */
+.surf-hud .wb-trick-btn.surf-takeoff-btn { position: relative; display: grid; align-content: center; justify-items: center; gap: 7px; min-width: 148px; height: 76px; padding: 0 14px; font-size: 20px; }
+.surf-hud .surf-takeoff-btn[hidden] { display: none; }
+.surf-hud .surf-takeoff-btn b { font: 400 20px/1 var(--cl-sign); }
+.surf-hud .surf-takeoff-btn i { position: relative; width: 116px; height: 12px; border-radius: 6px; background: linear-gradient(90deg, transparent 29%, #fff 29% 69%, transparent 69%), var(--ls-gelb-tief); }
+.surf-hud .surf-takeoff-btn i::before { content: ""; position: absolute; left: var(--at, 0%); top: -4px; width: 6px; height: 20px; margin-left: -3px; border-radius: 3px; background: var(--ls-tinte); }
+.surf-hud .surf-takeoff-btn[data-now="off"] i { opacity: 0.45; }
+.surf-hud .surf-takeoff-btn[data-now="off"] i::before { display: none; }
+.surf-hud .surf-takeoff-btn[data-now="perfect"] { background: var(--ls-rot); color: #fff; box-shadow: 0 4px 0 var(--ls-rot-tief), 0 0 0 4px #fff; }
+.surf-hud .surf-takeoff-btn[data-now="perfect"] i { background: linear-gradient(90deg, transparent 29%, #fff 29% 69%, transparent 69%), var(--ls-rot-tief); }
 .surf-hud .wb-stick-lbl { font: 700 14px/1 var(--cl-text); letter-spacing: 0; text-transform: none; color: #fff; }
 .surf-hud .wb-lbl-u { top: 9px; }
 .surf-hud .wb-lbl-d { bottom: 9px; }
@@ -1395,4 +1411,17 @@ body[data-cheer] #life-toast { visibility: hidden; }
   .surf-hud .wb-badge { max-width: 176px; }
   .surf-hud .wb-chip { display: none; }
   .surf-guide { left: calc(50% + 6px); }
+}
+
+/* ---------- Wakeboard: Joystick rechts, Knöpfe links ---------- */
+.wakeboard-hud:not(.surf-hud) .wb-bottom { flex-direction: row-reverse; }
+.wakeboard-hud:not(.surf-hud) .wb-stick-wrap { align-items: flex-end; }
+.wakeboard-hud:not(.surf-hud) .wb-trick-pad { align-items: flex-start; }
+.wakeboard-hud:not(.surf-hud) .wb-stick-base { width: 148px; height: 148px; background: color-mix(in srgb, var(--ls-pflaume-tief) 55%, transparent); }
+.wakeboard-hud:not(.surf-hud) .wb-stick-lbl { font: 700 14px/1 var(--cl-text); color: #fff; }
+@media (pointer: coarse) {
+  .wakeboard-hud:not(.surf-hud) .wb-trick-row { flex-direction: column-reverse; align-items: flex-start; }
+}
+@media (pointer: coarse) and (max-height: 520px) {
+  .wakeboard-hud:not(.surf-hud) .wb-stick-base { width: 132px; height: 132px; }
 }

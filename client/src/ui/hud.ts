@@ -27,6 +27,8 @@ import {
   type SnowCannonMode,
   ROOM_MAX_PLAYERS,
   SHOW_TOWNS,
+  readyTown,
+  showTownCode,
   biomePreset,
   type ShowTown,
 } from "../../../shared/src/index.ts";
@@ -43,6 +45,7 @@ import { startLoadingTicker } from "./loadingTips.ts";
 import { wireActionButton } from "./actionButton.ts";
 import { defaultAvatarForSeed, type AvatarConfig } from "./avatarConfig.ts";
 import { AvatarEditor } from "./avatarEditor.ts";
+import { playAvatarEntrance } from "./avatarEntrance.ts";
 import { cityStatTiers, SVG_STAT_CLOCK, SVG_STAT_COIN, SVG_STAT_PEOPLE } from "./cityStats.ts";
 import type { CloudStatus } from "../game/cloudProfile.ts";
 import type { OpenProfile } from "../../../shared/src/index.ts";
@@ -339,6 +342,7 @@ export interface HudControls {
   onNewCoop: () => void;
   /** Opens an own copy of one of the finished example cities. */
   onShowTown: (id: string) => void;
+  onResetTown: (id: string) => void;
   onContinue: () => void;
   onOpenSolo: (code: string) => void;
   onOpenCoop: (code: string) => void;
@@ -1002,7 +1006,8 @@ export function createHud(events: HudControls): Hud {
     document.querySelector("#lobby-join")?.classList.toggle("loading", busy && key === "join");
   };
   requiredButton("#solo-new").addEventListener("click", () => events.onNewCoop());
-  document.querySelector<HTMLElement>("#town-grid")?.replaceChildren(...SHOW_TOWNS.map((town) => townCard(town, () => events.onShowTown(town.id))));
+  const townGrid = required("#town-grid");
+  townGrid.replaceChildren(...SHOW_TOWNS.map((town) => townCard(town, () => events.onShowTown(town.id), () => events.onResetTown(town.id))));
   document.querySelector("#lobby-join")?.addEventListener("submit", (event) => {
     event.preventDefault();
     if (joinCode) events.onJoinCode(joinCode.value);
@@ -1069,6 +1074,7 @@ export function createHud(events: HudControls): Hud {
       onConfirm: (cfg) => {
         profileForm.hidden = true;
         events.onCreateProfile(clean, cfg);
+        playAvatarEntrance(clean, cfg);
       },
       onCancel: () => {
         profileName.focus();
@@ -1981,7 +1987,13 @@ export function createHud(events: HudControls): Hud {
       if (cityGrid.childElementCount > 0 && performance.now() - lobbyTouchedAt < 700) return;
       roomsStamp = stamp;
       const live = entries.filter((entry) => entry.players > 0);
-      const saved = entries.filter((entry) => entry.players === 0);
+      // Ready-made towns have their own cards further down
+      const saved = entries.filter((entry) => entry.players === 0 && !readyTown(entry.code));
+      for (const town of SHOW_TOWNS) {
+        const reset = townGrid.querySelector<HTMLElement>(`[data-reset="${town.id}"]`);
+        const code = showTownCode(town);
+        if (reset) reset.hidden = !entries.some((entry) => entry.code === code && entry.players === 0);
+      }
       liveBlock.hidden = live.length === 0;
       liveHeading.textContent = live.length === 1 ? "Jetzt online" : `Jetzt online (${live.length})`;
       liveNote.textContent = live.some((entry) => entry.players < ROOM_MAX_PLAYERS)
@@ -2715,7 +2727,9 @@ function cityNewCard(onCreate: () => void): HTMLElement {
   return card;
 }
 
-function townCard(town: ShowTown, onOpen: () => void): HTMLElement {
+function townCard(town: ShowTown, onOpen: () => void, onReset: () => void): HTMLElement {
+  const wrap = document.createElement("div");
+  wrap.className = "town-wrap";
   const card = document.createElement("button");
   card.type = "button";
   card.className = "town-card";
@@ -2734,7 +2748,16 @@ function townCard(town: ShowTown, onOpen: () => void): HTMLElement {
   blurb.textContent = town.blurb;
   card.append(image, biome, name, blurb);
   card.addEventListener("click", onOpen);
-  return card;
+  const reset = document.createElement("button");
+  reset.type = "button";
+  reset.className = "town-reset";
+  reset.dataset.reset = town.id;
+  reset.hidden = true;
+  reset.textContent = "Zurücksetzen";
+  reset.setAttribute("aria-label", `${town.name} auf den Anfang zurücksetzen`);
+  reset.addEventListener("click", onReset);
+  wrap.append(card, reset);
+  return wrap;
 }
 
 function liveCityCard(entry: RoomCard, onJoin: () => void): HTMLElement {

@@ -22,10 +22,10 @@ export function wakeCrestHeight(distBehind: number, along: number, speed: number
   return 1.3 * build * decay * uneven * power;
 }
 
-/** Cross section: long ramp outside, sharp lip, steep drop into the valley behind the boat, whose floor lies at sea level. */
+/** Cross section: long ramp outside up to the lip, between the lips the water stays up like a table. */
 export function wakeProfile(absLateral: number, crestOffset: number, crestHeight: number, distBehind: number): number {
   const s = absLateral - crestOffset;
-  const lip = s > 0 ? Math.exp(-Math.pow(s / 1.35, 2)) : Math.exp(-Math.pow(Math.abs(s) / 0.78, 2.6));
+  const lip = s > 0 ? Math.exp(-Math.pow(s / 1.35, 2)) : 0.88 + 0.12 * Math.exp(-Math.pow(s / 0.8, 2));
   const second = Math.exp(-Math.pow((s - 2.7) / 0.6, 2)) * 0.13;
   const wash = Math.exp(-Math.pow(absLateral / 0.7, 2)) * 0.16 * Math.exp(-distBehind / 4);
   return WAKE_REST + crestHeight * (lip + second) + wash;
@@ -185,9 +185,10 @@ export class WakeTrail {
         const rim = a === half ? 0 : a === half - 1 ? 0.35 : 1;
         // Clear turquoise where light shines through the lip, deeper water in the slopes
         const glow = Math.exp(-Math.pow((s - 0.25) / 0.6, 2)) * Math.min(1, height);
-        // The valley is in the shade of its own walls
-        const deep = s < -0.35 ? Math.min(1, (-s - 0.35) / 0.5) * Math.min(1, height) : 0;
-        this.tint.setXYZW(i, glow * 0.08, 0.2 + glow * 0.3 - deep * 0.09, 0.5 + glow * 0.2 - deep * 0.17, rim * fade * 0.95);
+        // The raised middle catches the sky, the outer face is in its own shade
+        const table = s < -0.2 ? Math.min(1, (-s - 0.2) / 0.6) * Math.min(1, height) : 0;
+        const deep = s > 0.7 ? Math.min(1, (s - 0.7) / 0.6) * Math.min(1, height) * Math.exp(-Math.pow((s - 1.2) / 0.9, 2)) : 0;
+        this.tint.setXYZW(i, glow * 0.08 + table * 0.02, 0.2 + glow * 0.3 + table * 0.13 - deep * 0.05, 0.5 + glow * 0.2 + table * 0.1 - deep * 0.09, rim * fade * 0.95);
         const lip = Math.exp(-Math.pow((s + 0.08) / 0.3, 2)) * Math.min(1, height * 1.3);
         const wash = Math.exp(-Math.pow(lat / (0.7 + back * 0.05), 2)) * Math.exp(-back / 16);
         const spill = s < 0 && s > -1.1 ? 0.4 * height * Math.exp(-back / 20) : 0;

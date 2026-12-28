@@ -142,7 +142,10 @@ import {
   wasCoopJoined,
   listAllCityIds,
   createShowTown,
+  SHOW_TOWNS,
+  readyTown,
   showTown,
+  showTownCode,
   ensureMoneytownSlot,
   listCitySlots,
   validateSkiLiftSpan,
@@ -302,7 +305,7 @@ import {
   cityGroundY,
   cityStart,
   cityStreetStart,
-  cityWalkAt,
+  cityWalkNear,
   ROOM_MAX_PLAYERS,
   BOAT_BUILD_TICKS,
   BOAT_COST,
@@ -565,6 +568,8 @@ interface TickMessage {
 /** 0.139: a teammate marker travels as chat text "Schau hier! [@x,y]" (server keeps it authoritative). */
 const PING_RE = /\s*\[@(\d{1,3}),(\d{1,3})\]$/;
 
+type TerrainBrushSize = "small" | "medium" | "large" | "mountain";
+
 export class Game {
   private readonly city: CityState = createCity();
   private readonly camera: RtsCamera;
@@ -591,6 +596,7 @@ export class Game {
     onNewSolo: () => { void this.startNewCoop(); },
     onNewCoop: () => { void this.startNewCoop(); },
     onShowTown: (id) => { void this.startShowTown(id); },
+    onResetTown: (id) => { void this.resetShowTown(id); },
     onContinue: () => {
       const id = this.activeCityId ?? this.currentProfileCities()[0]?.id;
       if (id) void this.openCoopCity(id);
@@ -749,7 +755,7 @@ export class Game {
   private canvasSize: CanvasSize | null = null;
   private readonly surfRide = new SurfRide();
   private readonly snowboardRide = new SnowboardRide();
-  private tfBrushSize: "small" | "medium" | "large" = "medium";
+  private tfBrushSize: TerrainBrushSize = "medium";
   private tfMaterial: TerrainMaterialId = 2;
   private tfDragging = false;
   private tfFlattenY: number | undefined = undefined;
@@ -2446,7 +2452,7 @@ export class Game {
       this.walkStart.bump("Hier kann man nicht laufen. Tippe auf eine Straße.");
       return false;
     }
-    const exact = cityWalkAt(this.city, cell.x, cell.y, this.camera.azimuth);
+    const exact = cityWalkNear(this.city, cell.x, cell.y, this.camera.azimuth);
     if (exact) return this.commitWalkStart(exact.x, exact.z, exact.yaw);
     const world = cellToWorld(this.city, cell.x, cell.y);
     const fallback = cityStreetStart(this.city, world.x, world.z, 12);
@@ -2761,6 +2767,7 @@ export class Game {
   private terraformRadius(): number {
     if (this.tfBrushSize === "small") return 1.15;
     if (this.tfBrushSize === "large") return 3.5;
+    if (this.tfBrushSize === "mountain") return 11;
     return 2.2;
   }
 
@@ -2774,6 +2781,7 @@ export class Game {
         <button type="button" class="tf-chip" data-tf-size="small" aria-pressed="false">Klein</button>
         <button type="button" class="tf-chip" data-tf-size="medium" aria-pressed="true">Mittel</button>
         <button type="button" class="tf-chip" data-tf-size="large" aria-pressed="false">Groß</button>
+        <button type="button" class="tf-chip" data-tf-size="mountain" aria-pressed="false">Berg</button>
       </div>
       <div class="tf-group tf-mat-group" role="group" aria-label="Bodenschicht" hidden>
         <span class="tf-lbl">Boden</span>
@@ -2786,7 +2794,7 @@ export class Game {
     bar.addEventListener("click", (ev) => {
       const btn = (ev.target as HTMLElement | null)?.closest<HTMLButtonElement>("button.tf-chip");
       if (!btn) return;
-      const sz = btn.dataset.tfSize as "small" | "medium" | "large" | undefined;
+      const sz = btn.dataset.tfSize as TerrainBrushSize | undefined;
       if (sz) {
         this.tfBrushSize = sz;
         for (const el of bar.querySelectorAll<HTMLButtonElement>("[data-tf-size]")) {
@@ -3762,7 +3770,7 @@ export class Game {
     const cell = this.pick(event);
     this.hoverCell = cell;
     if (this.walkStart.open && cell) {
-      const ok = cityWalkAt(this.city, cell.x, cell.y) !== null;
+      const ok = cityWalkNear(this.city, cell.x, cell.y) !== null;
       this.view.setHover(this.city, ok ? cellIndex(this.city, cell.x, cell.y) : null, ok ? 0x7cd67c : 0xf3e2b0);
     } else {
       this.view.setHover(this.city, cell ? cellIndex(this.city, cell.x, cell.y) : null);
@@ -4258,7 +4266,7 @@ export class Game {
         iconHtml:
           '<svg class="map-ctx-ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="4.6" r="2"/><path d="M12 7.6v6M12 9.4l-3.6 2.4M12 9.4l3.4 2.2M12 13.6l-3 6.4M12 13.6l3 6.4"/></svg>',
         onPick: () => {
-          const exact = cell ? cityWalkAt(this.city, cell.x, cell.y, this.camera.azimuth) : null;
+          const exact = cell ? cityWalkNear(this.city, cell.x, cell.y, this.camera.azimuth) : null;
           if (exact) {
             this.commitWalkStart(exact.x, exact.z, exact.yaw);
             return;
@@ -5617,6 +5625,8 @@ export class Game {
   }
 
   private arrivalName(key: string): string {
+    const ready = readyTown(key);
+    if (ready) return ready.name;
     const slot = this.currentProfileCities().find((entry) => entry.id === key);
     const raw = slot?.name || key.replace(/^level-/, "Level ");
     return raw.length > 28 ? raw.slice(0, 27) + "…" : raw;
@@ -6102,22 +6112,26 @@ export class Game {
     await this.launchCity(fresh, typed || id, id, "Neue Insel");
   }
 
-  /** Example city: the player gets an own copy and keeps building it; a second tap opens that copy again. */
+  /** Ready-made town: one for everybody. Whoever opens it first builds it. */
   private async startShowTown(townId: string): Promise<void> {
     const town = showTown(townId);
     if (!town) return;
-    const key = `cityline.schau2.${this.profileId ?? "gast"}.${town.id}`;
-    const own = localStorage.getItem(key);
-    if (own && loadCitySlot(own, localStorage)) {
-      await this.openCoopCity(own);
+    const id = showTownCode(town);
+    if (this.lastRoomCodes.length === 0) await this.refreshLobby();
+    if (this.lastRoomCodes.includes(id) || loadCitySlot(id, localStorage)) {
+      await this.openCoopCity(id);
       return;
     }
-    const id = allocateCityCode(town.name, this.knownCodes());
-    if (!id || !this.beginLobbyLoad("new")) return;
+    if (!this.beginLobbyLoad(id)) return;
     // Building takes a moment and blocks: let the loading sign appear first.
     await new Promise((resolve) => window.setTimeout(resolve, 120));
-    await this.launchCity(await this.buildShowTown(town.id), town.name, id, town.name);
-    if (loadCitySlot(id, localStorage)) localStorage.setItem(key, id);
+    await this.launchCity(await this.buildShowTown(town.id), town.name, id, "Fertige Stadt");
+  }
+
+  /** Throw away what was changed in a ready-made town; the next visit builds it anew. */
+  private async resetShowTown(townId: string): Promise<void> {
+    const town = showTown(townId);
+    if (town) await this.deleteSavedCity(showTownCode(town), `${town.name} auf den Anfang zurücksetzen? Alles, was dort gebaut wurde, ist dann weg, auch bei allen anderen.`, `${town.name} steht wieder am Anfang.`);
   }
 
   /** In the worker, so the loading screen keeps moving; here only if that does not work. */
@@ -6179,7 +6193,7 @@ export class Game {
 
   private knownCodes(): string[] {
     const profileIds = listProfiles(localStorage).map((profile) => profile.id);
-    return [...new Set([...listAllCityIds(localStorage, profileIds), ...this.lastRoomCodes])];
+    return [...new Set([...SHOW_TOWNS.map(showTownCode), ...listAllCityIds(localStorage, profileIds), ...this.lastRoomCodes])];
   }
 
   private currentProfileCities() {
@@ -7234,9 +7248,9 @@ export class Game {
     });
   }
 
-  private async deleteSavedCity(code: string): Promise<void> {
+  private async deleteSavedCity(code: string, question = `Stadt „${code}“ wirklich löschen? Das gilt lokal und auf dem Server.`, done = `„${code}“ ist gelöscht.`): Promise<void> {
     // Test phase: anyone may delete any city; only ask so clicks are intentional.
-    if (!window.confirm(`Stadt „${code}“ wirklich löschen? Das gilt lokal und auf dem Server.`)) return;
+    if (!window.confirm(question)) return;
     // Stop autosave from recreating the slot before the server delete finishes (B5).
     if (this.activeCityId === code) this.activeCityId = null;
     const authBeforeDelete = loadCityAuth(code, localStorage);
@@ -7257,7 +7271,7 @@ export class Game {
           return;
         }
         if (body.reason === "missing") {
-          this.hud.setSaveNote(`„${code}“ ist gelöscht.`);
+          this.hud.setSaveNote(done);
           await this.refreshLobby();
           return;
         }
@@ -7265,7 +7279,7 @@ export class Game {
         await this.refreshLobby();
         return;
       }
-      this.hud.setSaveNote(`„${code}“ ist gelöscht.`);
+      this.hud.setSaveNote(done);
       await this.refreshLobby();
     } catch {
       this.hud.setSaveNote(`„${code}“ ist lokal gelöscht. Der Server war nicht erreichbar.`);
@@ -9692,12 +9706,26 @@ export class Game {
   }
 
 
+  private readonly tfDirty = new Set<number>();
+
+  /** Several brush strokes in one picture redraw the ground only once. */
+  private dirtyGround(chunks: readonly number[]): void {
+    if (this.tfDirty.size === 0) {
+      requestAnimationFrame(() => {
+        const all = [...this.tfDirty];
+        this.tfDirty.clear();
+        this.view.rebuildTerrainChunks(this.city, all);
+      });
+    }
+    for (const chunk of chunks) this.tfDirty.add(chunk);
+  }
+
   private applyLocal(command: Command, quiet = false): ReturnType<typeof applyCommand> {
     const result = applyCommand(this.city, command);
     if (result.applied.length > 0) {
       if (command.type !== "terraform") refreshUtilities(this.city);
       if (command.type === "terraform") {
-        this.view.rebuildTerrainChunks(this.city, result.applied);
+        this.dirtyGround(result.applied);
       }
       if (command.type === "fill") this.hideWaterDivePrompt();
       if (command.type === "bulldoze" || command.type === "strip") this.view.noteDemolished(result.applied);

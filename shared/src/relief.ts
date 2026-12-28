@@ -45,15 +45,22 @@ export function genKey(gen: MapGen | undefined): string {
   return gen.v === 2 ? `${old}:2:${gen.water}:${gen.lakes}:${gen.rivers}:${gen.mountains ?? 0}:${gen.relief ?? 0}:${gen.hills ?? 0}` : old;
 }
 
+/** End of the "Höhe" slider. Up to 100 an island looks as it always did; beyond that mountains grow taller and wider. */
+export const RELIEF_MAX = 200;
+
+/** 0 up to relief 100, then rising to 1 at the end of the slider. */
+const beyond = (relief: number): number => clamp01(relief / 100 - 1);
+
 /** Height of the summit the "Berghöhe" slider stands for. */
 export function summitHeight(relief: number): number {
-  return 8 + clamp01(relief / 100) * 104;
+  return 8 + Math.max(0, Math.min(RELIEF_MAX / 100, relief / 100)) * 104;
 }
 
 /** Snow line of a new island in metres. 0 = never any snow. */
 export function reliefSnowLine(gen: MapGen): number {
   const snow = gen.snow ?? 0;
-  return snow <= 2 ? 130 : mix(96, 6, Math.pow(snow / 100, 0.85));
+  // On giant mountains it starts higher, so there is still forest and rock below
+  return snow <= 2 ? 400 : mix(96, 6, Math.pow(snow / 100, 0.85)) * (1 + beyond(gen.relief ?? 0) * 0.7);
 }
 
 const plans: Array<{ key: string; plan: ReliefPlan }> = [];
@@ -139,6 +146,8 @@ function makePlan(gen: MapGen, width: number, height: number): ReliefPlan {
   const mountains = clamp01((gen.mountains ?? 0) / 100);
   const hills = clamp01((gen.hills ?? 0) / 100);
   const top = summitHeight(gen.relief ?? 0);
+  const giant = beyond(gen.relief ?? 0);
+  const broad = 1 + giant * 0.45;
   const count = width * height;
   const field = new Float64Array(count);
   const coast = new Float32Array(count);
@@ -174,7 +183,7 @@ function makePlan(gen: MapGen, width: number, height: number): ReliefPlan {
       const hand = i % 2 === 0 ? 1 : -1;
       const len = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1;
       const off = size * (0.17 + r() * 0.03) * hand;
-      const radius = size * mix(0.16, 0.42, mountains) * (i === 0 ? 1 : 0.72);
+      const radius = size * mix(0.16, 0.42, mountains) * (1 + giant * 0.2) * (i === 0 ? 1 : 0.72);
       cones.push({ x: p[0] - ((q[1] - p[1]) / len) * off, y: p[1] + ((q[0] - p[0]) / len) * off, r: radius, top: i === 0 ? 1 : 0.5 + r() * 0.2, crater: i === 0 ? 0.15 : 0 });
     }
   } else if (biome === "archipelago") {
@@ -195,7 +204,7 @@ function makePlan(gen: MapGen, width: number, height: number): ReliefPlan {
       if (peaks.some((q) => Math.hypot(q.x - p.x, q.y - p.y) < (alpine ? 9.5 : 11) - attempt * 0.005)) continue;
       peaks.push({
         ...p,
-        r: size * (alpine ? 0.185 + r() * 0.06 : 0.14 + r() * 0.07) * (big ? 1.15 : 1),
+        r: size * (alpine ? 0.185 + r() * 0.06 : 0.14 + r() * 0.07) * (big ? 1.15 : 1) * broad,
         top: big ? 1 : (alpine ? 0.46 : 0.34) + r() * 0.44,
         ribs: 3 + Math.floor(r() * 3),
         turn: r() * 6,
@@ -294,9 +303,9 @@ function makePlan(gen: MapGen, width: number, height: number): ReliefPlan {
   let max = 0;
   for (let i = 0; i < count; i += 1) {
     if (coast[i]! <= 0) continue;
-    const rock = biome === "arid" ? field[i]! * scale : crags(field[i]! * scale, i % width, (i / width) | 0, seed, biome === "alpine" ? 1 : 0.7);
+    const rock = biome === "arid" ? field[i]! * scale : crags(field[i]! * scale, i % width, (i / width) | 0, seed, biome === "alpine" ? 1 : 0.7, 1 + giant);
     // Hills fade out under the mountains instead of adding up
-    const h = Math.min(114, Math.max(0.16, rock + hillTmp[i]! * (1 - 0.8 * clamp01(rock / 14))));
+    const h = Math.min(114 * (1 + giant), Math.max(0.16, rock + hillTmp[i]! * (1 - 0.8 * clamp01(rock / 14))));
     field[i] = h;
     if (h > max) max = h;
   }
@@ -321,17 +330,17 @@ export function rockiness(x: number, y: number, seed: number): number {
   return smooth((fbm(x, y, seed + 733, 0.07) - 0.5) / 0.14);
 }
 
-function crags(h: number, x: number, y: number, seed: number, strength: number): number {
+function crags(h: number, x: number, y: number, seed: number, strength: number, size: number): number {
   if (h < 5) return h;
   const rocky = rockiness(x, y, seed) * strength * smooth((h - 5) / 8);
   if (rocky <= 0) return h;
-  const step = 11;
-  const tilt = (fbm(x, y, seed + 877, 0.09) - 0.5) * 10;
+  const step = 11 * size;
+  const tilt = (fbm(x, y, seed + 877, 0.09) - 0.5) * 10 * size;
   const band = Math.floor((h + tilt) / step);
   const part = (h + tilt) / step - band;
   // Ledge, then a wall
   const ledge = (band + smooth((part - 0.42) / 0.42)) * step - tilt;
-  const teeth = (fbm(x, y, seed + 991, 0.31) - 0.5) * 11;
+  const teeth = (fbm(x, y, seed + 991, 0.31) - 0.5) * 11 * size;
   return Math.max(4, mix(h, ledge + teeth, rocky * 0.8));
 }
 

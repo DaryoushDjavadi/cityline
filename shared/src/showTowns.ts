@@ -5,8 +5,10 @@
  *
  * Every step uses the normal build commands, so a town can never hold something a player could not build.
  */
+import { cleanRoom } from "./protocol.ts";
+import { MONEYTOWN_ID } from "./moneytown.ts";
 import { inBounds } from "./grid.ts";
-import { applyCommand, canPlace, createCity, isRoad, isWater, nearRoad } from "./city.ts";
+import { applyCommand, canPlace, clearRuns, createCity, isRoad, isWater, nearRoad } from "./city.ts";
 import { ensureProgress } from "./progress.ts";
 import { reliefPlan, townSpot, type ReliefPlan } from "./relief.ts";
 import { buildShowPark } from "./showPark.ts";
@@ -46,6 +48,23 @@ export const SHOW_TOWNS: ShowTown[] = [
 ];
 
 export const SHOW_TOWN_FUNDS = 10_000_000;
+
+/** Room code of a ready-made town: everybody plays in the same one. */
+export function showTownCode(town: ShowTown): string {
+  return cleanRoom(town.name)!;
+}
+
+const READY_CODES = SHOW_TOWNS.map(showTownCode);
+
+/** The ready-made town behind a room code, if it is one. */
+export function readyTown(code: string): ShowTown | null {
+  return SHOW_TOWNS[READY_CODES.indexOf(code)] ?? null;
+}
+
+/** Built by the game, not by a player (older copies carry a number): does not count for a profile. */
+export function isReadyMade(code: string): boolean {
+  return code === MONEYTOWN_ID || READY_CODES.includes(code.replace(/-\d+$/, ""));
+}
 
 export function showTown(id: string): ShowTown | null {
   return SHOW_TOWNS.find((town) => town.id === id) ?? null;
@@ -978,5 +997,6 @@ export function createShowTown(id: string, report?: ShowTownReport): CityState {
   city.steel = 300;
   city.revision += 1;
   if (report) report.missing = b.missing;
+  clearRuns(city);
   return city;
 }

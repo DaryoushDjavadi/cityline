@@ -142,7 +142,7 @@ const GUIDE_TEXT: Record<SurfGuidePhase, string> = {
   go: "Zum Startpunkt paddeln",
   wait: "Hier warten",
   paddle: "Jetzt paddeln!",
-  up: "Aufstehen!",
+  up: "Take-off!",
   dive: "Duckdive!",
 };
 

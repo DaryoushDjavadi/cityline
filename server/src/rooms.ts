@@ -1,6 +1,7 @@
 import { cleanWakePose, emptyWakeSeats, leaveWakeSeat, swapWakeSeats, takeWakeSeat, type WakeSeats } from "../../shared/src/wakeCoop.ts";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import type { Server, Socket } from "socket.io";
+import { readyTown } from "../../shared/src/showTowns.ts";
 import { applyCommand, createCity, tierparkCells } from "../../shared/src/city.ts";
 import { uniqueCells } from "../../shared/src/grid.ts";
 import { createLevelCity, evaluateLevel, isLevelRoom, levelById, levelRoomCode, parseLevelRoom } from "../../shared/src/levels.ts";
@@ -663,7 +664,8 @@ export function attachCityServer(io: Server): {
       const live = rooms.get(code);
       if (live && live.players.length > 0) return "in_use";
       const stored = peekAuth(code);
-      if (stored && !stored.legacy && stored.owner && !sameHash(ownerKey, stored.owner)) {
+      // Ready-made towns belong to everybody and are built anew on the next visit
+      if (!readyTown(code) && stored && !stored.legacy && stored.owner && !sameHash(ownerKey, stored.owner)) {
         return "forbidden";
       }
       if (live) rooms.delete(code);
