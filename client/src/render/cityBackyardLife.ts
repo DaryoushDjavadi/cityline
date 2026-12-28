@@ -252,6 +252,11 @@ export class CityBackyardLifeLayer {
   }
 
   /** 0.199: Swap backyard residents & construction workers onto the real Quaternius character models once loaded. */
+  /** People in gardens and on building sites, for drawing them simpler when they are far away. */
+  guests(into: THREE.InstancedMesh[]): void {
+    into.push(...this.extResidentIdle, ...this.extResidentSit, ...this.extBuilderMeshes.values());
+  }
+
   refreshExternalModels(): void {
     if (this.extPeopleReady || !externalPeopleReady()) return;
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.04 });

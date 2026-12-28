@@ -903,16 +903,16 @@ const REEF_OUT = -0.86;
 const REEF_IN = 1;
 
 /** Triangles of one wave ribbon. */
-export function waveIndices(): number[] {
+export function waveIndices(step = 1): THREE.BufferAttribute {
   const out: number[] = [];
-  for (let ia = 0; ia < SEG_ALONG; ia += 1) {
-    for (let ic = 0; ic < SEG_CROSS; ic += 1) {
+  for (let ia = 0; ia < SEG_ALONG; ia += step) {
+    for (let ic = 0; ic < SEG_CROSS; ic += step) {
       const a = ia * (SEG_CROSS + 1) + ic;
-      const c = a + SEG_CROSS + 1;
-      out.push(a, a + 1, c + 1, a, c + 1, c);
+      const c = a + step * (SEG_CROSS + 1);
+      out.push(a, a + step, c + step, a, c + step, c);
     }
   }
-  return out;
+  return new THREE.BufferAttribute(new Uint16Array(out), 1);
 }
 
 /** One break: three wave meshes, the reef with its foam carpet, and two buoys. */
@@ -1061,6 +1061,11 @@ export class SurfSpotView {
     const i = ia * (REEF_D + 1) + id;
     const S = this.shelf;
     return lerp(lerp(S[i]!, S[i + 1]!, d - id), lerp(S[i + REEF_D + 1]!, S[i + REEF_D + 2]!, d - id), a - ia);
+  }
+
+  /** Which corners of the wave grid are drawn. */
+  detail(indices: THREE.BufferAttribute): void {
+    for (const wave of this.waves) if (wave.mesh.geometry.index !== indices) wave.mesh.geometry.setIndex(indices);
   }
 
   /** Hide waves and buoys while the break rests. */
@@ -1222,9 +1227,13 @@ export class SurfWavesLayer {
   private readonly drops = new PointPool(DROPS, 0.5, 0.8, 6.4, 0.5);
   private readonly mist = new PointPool(MIST, 3.4, 0.2, 1.1, 1.3);
   private readonly indices = waveIndices();
+  /** Every second corner, for waves far away. */
+  private readonly farIndices = waveIndices(2);
   private readonly frustum = new THREE.Frustum();
   private readonly viewProj = new THREE.Matrix4();
   private readonly sphere = new THREE.Sphere(new THREE.Vector3(), 80);
+  /** Around the whole break with the swell on its way in. */
+  private readonly wide = new THREE.Sphere(new THREE.Vector3(), 170);
   private mapSeedKey = "";
   private seed = 0;
   private frame = 0;
@@ -1339,6 +1348,9 @@ export class SurfWavesLayer {
       this.sphere.center.set(spot.originX, 0, spot.originZ);
       const dist = cam.position.distanceTo(this.sphere.center);
       const seen = this.frustum.intersectsSphere(this.sphere);
+      this.wide.center.copy(this.sphere.center);
+      view.group.visible = seen || this.frustum.intersectsSphere(this.wide);
+      view.detail(dist < 220 ? this.indices : this.farIndices);
       // Full rate nearby, every third frame far away, nothing outside the picture
       const turn = dist < 260 || (this.frame + i) % 3 === 0;
       if (seen && turn) view.update(dt * (dist < 260 ? 1 : 3), dist < 420, this.drops, this.mist);

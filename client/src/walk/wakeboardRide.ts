@@ -241,7 +241,7 @@ export class WakeboardRide {
   private crewEl: HTMLElement | null = null;
 
   private elapsed = 0;
-  private ropeLength = 13.5;
+  private ropeLength = 16;
   private ropeAngle = 0;
   private angVel = 0;
   private riderX = 0;

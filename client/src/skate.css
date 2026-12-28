@@ -3,7 +3,7 @@ body:is(.skate-mode, .skate-build) :is(#topbar, #rail, #dock, #demand, #zoom-rai
 
 .skate-hud, .sk-build { position: fixed; inset: 0; z-index: 65; pointer-events: none; font-family: var(--cl-text); color: var(--ls-tinte); -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .skate-hud [hidden], .sk-build [hidden] { display: none !important; }
-.skate-hud button, .sk-build button { pointer-events: auto; touch-action: manipulation; }
+.skate-hud button, .sk-build button, .sk-hold { pointer-events: auto; touch-action: manipulation; }
 
 .sk-btn { min-width: 44px; min-height: 44px; padding: 0 14px; border: 0; border-radius: 11px; background: var(--ls-karte); color: var(--ls-tinte); font: 700 15px/1.1 var(--cl-text); box-shadow: 0 4px 0 rgb(56 45 54 / 0.3); }
 .sk-btn.sk-exit { background: var(--ls-rot); color: #fff; box-shadow: 0 4px 0 var(--ls-rot-tief); }

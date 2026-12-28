@@ -137,7 +137,8 @@ class LodMesh {
       mesh.instanceMatrix = new THREE.InstancedBufferAttribute(new Float32Array(room * 16), 16).setUsage(THREE.DynamicDrawUsage);
       mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(room * 3), 3).setUsage(THREE.DynamicDrawUsage);
     }
-    source.geometry.computeBoundingSphere();
+    // Moving guests come by here every frame, their shape never changes
+    if (!source.geometry.boundingSphere) source.geometry.computeBoundingSphere();
     const ball = source.geometry.boundingSphere!;
     if (this.spheres.length < source.count * 4) this.spheres = new Float32Array(Math.ceil(source.count * 1.3) * 4);
     const m = source.instanceMatrix.array;

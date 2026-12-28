@@ -16,6 +16,8 @@ const RIDERS_PER_RUN = 5;
 const MAX_RIDERS = 20;
 export const PISTE_LOOKS = 3;
 const LANE = (PISTE_HALF * 2) / 4;
+/** The groomer keeps to the outer lane. */
+const GROOMER_LANE = LANE * 1.5;
 
 interface Run {
   route: SkiRunRoute;
@@ -31,7 +33,14 @@ interface Run {
   to: number;
 }
 
-interface Rider { run: Run; look: number; at: number; speed: number; swing: number; wave: number; shift: number }
+interface Rider { run: Run; look: number; at: number; speed: number; swing: number; wave: number; shift: number; dodge: number; careless: boolean; fall: number; fallSide: number }
+
+/** Where the groomer drives, for riders who come across it. y is the snow under it, null = none. */
+export const groomerSpot: { at: { x: number; y: number; z: number; yaw: number } | null } = { at: null };
+/** Half width and half length with blade and tiller. */
+export const GROOMER_SIZE = { x: 2.3, z: 3.6, height: 2.6 } as const;
+/** Lying, getting up, back on the board. */
+const FALL_SEC = 3.2;
 
 /** Lanes of the groomer: fine ridges along the run, every second lane a touch darker. */
 function corduroy(): THREE.CanvasTexture | null {
@@ -111,7 +120,7 @@ export class PisteLayer {
       const count = Math.min(RIDERS_PER_RUN, Math.floor(free / 32) + 1, MAX_RIDERS - this.riders.length);
       for (let i = 0; i < count; i += 1) {
         const k = i + (run.route.liftCell % 7);
-        this.riders.push({ run, look: k % PISTE_LOOKS, at: (free * (i + 0.5)) / count, speed: 7.5 + (k * 1.7) % 4, swing: 2.4 + (k * 1.3) % 3.6, wave: 24 + (k * 5) % 13, shift: ((k * 2.6) % 5) - 2.5 });
+        this.riders.push({ run, look: k % PISTE_LOOKS, at: (free * (i + 0.5)) / count, speed: 7.5 + (k * 1.7) % 4, swing: 2.4 + (k * 1.3) % 3.6, wave: 24 + (k * 5) % 13, shift: ((k * 2.6) % 5) - 2.5, dodge: 0, careless: k % 2 === 0, fall: 0, fallSide: 1 });
       }
       if (free > 60 && (!this.groomed || free > this.groomed.to - this.groomed.from)) this.groomed = run;
     }
@@ -127,7 +136,8 @@ export class PisteLayer {
       this.groomer = new THREE.Mesh(compose(groomerParts()), this.solid);
       this.groomer.castShadow = true;
       this.groomer.rotation.order = "YXZ";
-      this.groomerAt = this.groomed.from + 8;
+      this.groomerAt = this.groomed.from + 10;
+      this.driveGroomer(0, this.groomed, this.groomer);
       this.group.add(this.groomer);
     }
   }
@@ -243,20 +253,46 @@ export class PisteLayer {
       for (const rider of this.riders) {
         const { run } = rider;
         const free = run.to - run.from;
-        rider.at = (rider.at + rider.speed * dt) % free;
+        const down = rider.fall > 0;
+        if (down) rider.fall -= dt;
+        // Falling they slide on a little, then stand up and pick up speed again
+        const pace = down ? Math.max(0, rider.fall / FALL_SEC - 0.7) * 1.4 : 1;
+        const before = rider.at;
+        rider.at = (rider.at + rider.speed * pace * dt) % free;
+        if (rider.at < before) rider.careless = Math.random() < 0.55;
         const along = run.to - rider.at;
         const angle = (rider.at / rider.wave) * Math.PI * 2;
-        const across = rider.shift + Math.sin(angle) * rider.swing;
+        const line = rider.shift + Math.sin(angle) * rider.swing;
+        const onRun = run === this.groomed && this.groomer !== null;
+        const gap = along - this.groomerAt;
+        if (onRun && !down) {
+          // Most of them see the machine in time and ride round it on the open side
+          const meet = gap > -7 && gap < (rider.careless ? 0 : 26);
+          const want = meet ? Math.min(0, GROOMER_LANE - 3.9 - line) : 0;
+          rider.dodge += (want - rider.dodge) * Math.min(1, dt * (meet ? 2.2 : 0.8));
+          if (Math.abs(gap) < GROOMER_SIZE.z + 0.5 && Math.abs(line + rider.dodge - GROOMER_LANE) < GROOMER_SIZE.x + 0.3) {
+            rider.fall = FALL_SEC;
+            rider.fallSide = Math.random() < 0.5 ? -1 : 1;
+            rider.careless = false;
+          }
+        }
+        // Thrown off to the open side, so the machine does not roll over anybody
+        if (down && onRun && Math.abs(gap) < 9) rider.dodge += (Math.min(rider.dodge, GROOMER_LANE - 4.2 - line) - rider.dodge) * Math.min(1, dt * 7);
+        const across = line + rider.dodge;
         const middle = pisteAcross(run.route, along);
         const swing = (Math.cos(angle) * rider.swing * Math.PI * 2) / rider.wave;
         const drift = swing + pisteAcross(run.route, along - 1) - middle;
         const y = this.height(run, along, across);
         const ahead = this.height(run, along - 1.6, across + swing * 1.6);
+        const past = 1 - rider.fall / FALL_SEC;
+        // One roll over the board, a moment on the side, then up again
+        const lying = !down ? 0 : past < 0.25 ? (past / 0.25) * (Math.PI * 2 + 1.35) : past < 0.68 ? Math.PI * 2 + 1.35 : Math.PI * 2 + 1.35 * (1 - (past - 0.68) / 0.32);
+        const hop = !down ? 0 : past < 0.25 ? Math.sin((past / 0.25) * Math.PI) * 0.9 + 0.2 * (past / 0.25) : past < 0.68 ? 0.2 : 0.2 * (1 - (past - 0.68) / 0.32);
         o.position.set(
-          run.route.valley.x + run.dirX * along + run.perpX * (middle + across), y + 0.08,
+          run.route.valley.x + run.dirX * along + run.perpX * (middle + across), y + 0.08 + hop,
           run.route.valley.z + run.dirZ * along + run.perpZ * (middle + across),
         );
-        o.rotation.set(Math.atan2(y - ahead, 1.6 * Math.hypot(1, drift)), Math.atan2(-run.dirX + run.perpX * drift, -run.dirZ + run.perpZ * drift), Math.sin(angle) * -0.34, "YXZ");
+        o.rotation.set(Math.atan2(y - ahead, 1.6 * Math.hypot(1, drift)), Math.atan2(-run.dirX + run.perpX * drift, -run.dirZ + run.perpZ * drift), down ? lying * rider.fallSide : Math.sin(angle) * -0.34, "YXZ");
         // They push off at the start gate and leave the run behind the finish
         o.scale.setScalar(Math.min(1, rider.at / 3, (free - rider.at) / 3));
         o.updateMatrix();
@@ -266,21 +302,44 @@ export class PisteLayer {
       o.rotation.set(0, 0, 0, "XYZ");
       o.scale.setScalar(1);
     }
-    const run = this.groomed;
-    if (run && this.groomer) {
-      this.groomerAt += this.groomerWay * 3.4 * dt;
-      if (this.groomerAt > run.to - 9) this.groomerWay = -1;
-      if (this.groomerAt < run.from + 9) this.groomerWay = 1;
-      const across = LANE * 1.5;
-      const middle = pisteAcross(run.route, this.groomerAt);
-      const y = this.height(run, this.groomerAt, across);
-      const ahead = this.height(run, this.groomerAt + this.groomerWay * 3, across);
-      this.groomer.position.set(run.route.valley.x + run.dirX * this.groomerAt + run.perpX * (middle + across), y + 0.05, run.route.valley.z + run.dirZ * this.groomerAt + run.perpZ * (middle + across));
-      const goal = pisteDownYaw(run.route, this.groomerAt) + (this.groomerWay > 0 ? Math.PI : 0);
-      const off = Math.atan2(Math.sin(goal - this.groomer.rotation.y), Math.cos(goal - this.groomer.rotation.y));
-      this.groomer.rotation.y += off * Math.min(1, dt * 1.6);
-      this.groomer.rotation.x = Math.atan2(y - ahead, 3) * Math.cos(off);
-    }
+    if (this.groomed && this.groomer) this.driveGroomer(dt, this.groomed, this.groomer);
+  }
+
+  private driveGroomer(dt: number, run: Run, machine: THREE.Mesh): void {
+    this.groomerAt += this.groomerWay * 3.4 * dt;
+    if (this.groomerAt > run.to - 9) this.groomerWay = -1;
+    if (this.groomerAt < run.from + 9) this.groomerWay = 1;
+    const middle = pisteAcross(run.route, this.groomerAt);
+    const side = middle + GROOMER_LANE;
+    const goal = pisteDownYaw(run.route, this.groomerAt) + (this.groomerWay > 0 ? Math.PI : 0);
+    const off = Math.atan2(Math.sin(goal - machine.rotation.y), Math.cos(goal - machine.rotation.y));
+    const yaw = (machine.rotation.y += off * Math.min(1, dt * 1.6));
+    const fx = Math.sin(yaw);
+    const fz = Math.cos(yaw);
+    /** Snow under a point of the machine: x to its left, z ahead. */
+    const under = (x: number, z: number): number => {
+      const wx = fz * x + fx * z;
+      const wz = -fx * x + fz * z;
+      const along = this.groomerAt + wx * run.dirX + wz * run.dirZ;
+      return this.height(run, along, side + wx * run.perpX + wz * run.perpZ - pisteAcross(run.route, along));
+    };
+    const { x: hx, z: hz } = GROOMER_SIZE;
+    // It lies on the snow with its whole length and width, not only with the middle
+    const pitch = Math.atan2(under(0, -hz) - under(0, hz), 2 * hz);
+    const roll = Math.atan2(under(hx, 0) - under(-hx, 0), 2 * hx);
+    const calm = dt > 0 ? Math.min(1, dt * 5) : 1;
+    machine.rotation.x += (pitch - machine.rotation.x) * calm;
+    machine.rotation.z += (roll - machine.rotation.z) * calm;
+    const slopeZ = -Math.tan(machine.rotation.x);
+    const slopeX = Math.tan(machine.rotation.z);
+    let y = -Infinity;
+    for (const x of [-hx, 0, hx]) for (const z of [-hz, -hz / 2, 0, hz / 2, hz]) y = Math.max(y, under(x, z) - x * slopeX - z * slopeZ);
+    machine.position.set(run.route.valley.x + run.dirX * this.groomerAt + run.perpX * side, y + 0.09, run.route.valley.z + run.dirZ * this.groomerAt + run.perpZ * side);
+    const at = (groomerSpot.at ??= { x: 0, y: 0, z: 0, yaw: 0 });
+    at.x = machine.position.x;
+    at.y = y;
+    at.z = machine.position.z;
+    at.yaw = yaw;
   }
 
   private clear(): void {
@@ -297,6 +356,7 @@ export class PisteLayer {
     }
     this.groomer = null;
     this.groomed = null;
+    groomerSpot.at = null;
   }
 
   dispose(): void {
