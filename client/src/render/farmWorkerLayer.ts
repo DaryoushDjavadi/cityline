@@ -85,6 +85,11 @@ export class FarmWorkerLayer {
     this.refreshExternalModels();
   }
 
+  /** For drawing them simpler when they are far away. */
+  guests(into: THREE.InstancedMesh[]): void {
+    into.push(...this.extMeshes.values());
+  }
+
   refreshExternalModels(): void {
     if (this.extReady || !externalPeopleReady()) return;
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.65, metalness: 0.04 });

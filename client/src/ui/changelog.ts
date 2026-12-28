@@ -7,6 +7,21 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.235.0",
+    at: "28. Dez 2026, 04:20 Uhr",
+    title: "Snowboard mit zwei Sticks, Pistenraupe und längeres Seil",
+    items: [
+      "Snowboarden steuert sich jetzt wie Skaten und Wakeboarden: links fahren, rechter Stick runter in die Knie und nach oben schnippen für den Ollie",
+      "In der Luft nach hinten lehnen macht den Backflip, nach vorn den Frontflip, zur Seite den Spin. Loslassen stoppt die Drehung",
+      "Kurz nach der Kante geschnippt zählt auch noch: Das gibt einen höheren Absprung",
+      "Spielt sich auch mit dem Controller",
+      "Die Pistenraupe liegt mit Ketten und Schild auf dem Schnee und versinkt nicht mehr darin",
+      "Wer die Pistenraupe rammt, stürzt: du und die Skifahrer. Die meisten weichen ihr aus. Drüberspringen gibt Punkte",
+      "Beim Wakeboarden ist das Seil etwas länger",
+      "Weniger Rechenarbeit bei Wellen, Skigästen und Fahrern auf der Pitbike-Strecke",
+    ],
+  },
+  {
     version: "0.234.0",
     at: "28. Dez 2026, 03:45 Uhr",
     title: "Skateboard und Skateparks",

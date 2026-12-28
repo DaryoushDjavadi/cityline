@@ -16,6 +16,7 @@ import {
 import { box, compose, cylPart, type Part } from "./models.ts";
 import { STYLE, styleColor } from "./modelStyle.ts";
 import { buildPitbikeGroup, type PitbikeRig } from "./pitbikeModel.ts";
+import { bakeFigure } from "./skiLiftModels.ts";
 
 const PARK_HALF = (PARK_SIZE * PARK_TILE) / 2;
 const TRACK_HALF_W = 0.88; // ~1.76m dirt track width inside 2m tile
@@ -121,6 +122,13 @@ export class PitbikeTrackLayer {
       const colors = [track.color, 0x2a86d6, 0x3ca844, 0xe6b822, 0xc93535];
       for (let i = 0; i < count; i += 1) {
         const rig = buildPitbikeGroup(colors[i % colors.length]!, { withRider: true, riderSeed: track.id * 31 + i * 17 + 5, detail: 0.5 });
+        if (rig.rider) {
+          // Rides sitting still: one mesh instead of twenty limbs
+          rig.body.remove(rig.rider);
+          const rider = new THREE.Mesh(bakeFigure(rig.rider), this.propMat);
+          rider.castShadow = true;
+          rig.body.add(rider);
+        }
         group.add(rig.root);
         bikes.push({
           rig,

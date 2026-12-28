@@ -3312,6 +3312,8 @@ gl_Position = projectionMatrix * mvPosition;`,
       this.guests.length = 0;
       this.skiResort.guests(this.guests);
       this.jetskis.guests(this.guests);
+      this.backyardLife.guests(this.guests);
+      this.farmWorkers.guests(this.guests);
       this.guestLod.track(this.guests);
       this.guestLod.update(camera, this.renderer.domElement.height, { fullPx: low ? 60 : 48, minPx: 0.8, cells: low ? 26 : 32 }, this.quality.shadows ? 6 : 1);
     }

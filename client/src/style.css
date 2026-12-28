@@ -5332,78 +5332,6 @@ body.snowboard-active .inspect-sheet {
 @media (max-width: 640px) { .snowboard-hud .sb-nosnow { bottom: calc(170px + env(safe-area-inset-bottom, 0px)); } }
 @media (pointer: coarse) { .snowboard-hud .sb-nosnow kbd { display: none; } }
 
-.snowboard-hud .sb-controls {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-end;
-  gap: 12px;
-}
-
-.snowboard-hud .sb-stick-zone {
-  pointer-events: auto;
-  touch-action: none;
-  position: relative;
-  width: 116px;
-  height: 116px;
-  border-radius: 50%;
-  background: #3c2c38;
-  border: 3px solid #f4ead2;
-  box-shadow: 0 4px 0 #30232d;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.snowboard-hud .sb-stick-lbl {
-  position: absolute;
-  font-size: 10px;
-  font-weight: 800;
-  color: #f2b33d;
-  letter-spacing: 0.04em;
-  pointer-events: none;
-}
-
-.snowboard-hud .sb-lbl-top { top: 6px; }
-.snowboard-hud .sb-lbl-bot { bottom: 6px; }
-.snowboard-hud .sb-lbl-left { left: 9px; }
-.snowboard-hud .sb-lbl-right { right: 9px; }
-
-.snowboard-hud .sb-stick-knob {
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  background: #d9452c;
-  border: 3px solid #f4ead2;
-  box-shadow: 0 2px 0 #30232d;
-  pointer-events: none;
-}
-
-.snowboard-hud .sb-trick-pad {
-  pointer-events: auto;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(74px, auto));
-  gap: 8px;
-}
-
-.snowboard-hud .sb-trick-btn {
-  touch-action: none;
-  background: #3c2c38;
-  color: #f4ead2;
-  border: 2px solid #f2b33d;
-  border-radius: 10px;
-  padding: 10px 12px;
-  font-family: var(--cl-sign);
-  font-size: 12px;
-  cursor: pointer;
-  box-shadow: 0 3px 0 #30232d;
-}
-
-.snowboard-hud .sb-trick-btn.sb-jump {
-  background: #d9452c;
-  border-color: #f4ead2;
-  color: #fff8eb;
-}
-
 .insp-ski-snow {
   font-size: 12px;
   font-weight: 700;
@@ -5450,18 +5378,6 @@ body.snowboard-active .inspect-sheet {
   .snowboard-hud .sb-btn {
     padding: 6px 9px;
     font-size: 12px;
-  }
-  .snowboard-hud .sb-stick-zone {
-    width: 102px;
-    height: 102px;
-  }
-  .snowboard-hud .sb-trick-pad {
-    grid-template-columns: repeat(2, 72px);
-    gap: 6px;
-  }
-  .snowboard-hud .sb-trick-btn {
-    padding: 9px 6px;
-    font-size: 11px;
   }
 }
 
