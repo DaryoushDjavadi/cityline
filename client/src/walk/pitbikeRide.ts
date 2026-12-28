@@ -7,6 +7,7 @@
  * - Preload/Jump. In the air the stick turns the bike: sideways = whip, back/forward = flip. The player brings it round himself.
  * - Landing across or upside down is a fall (see pitbikeAir.ts)
  */
+import { sportGoals } from "./sportGoals.ts";
 import { uploadUsed } from "../render/instanceUpload.ts";
 import * as THREE from "three";
 import { disposeObject3D } from "../render/dispose3d.ts";
@@ -284,6 +285,7 @@ export class PitbikeRide {
     }
     if (this.hud) {
       this.hud.remove();
+      sportGoals.end();
       this.hud = null;
     }
     if (!silent) {
@@ -345,6 +347,8 @@ export class PitbikeRide {
   private earn(pts: number, chained: boolean): number {
     const worth = chained ? this.chain.land(pts) : pts;
     this.styleScore += worth;
+    sportGoals.points(this.styleScore);
+    if (chained) sportGoals.hit("chain", this.chain.count);
     this.tank = Math.min(1, this.tank + pts / TURBO_POINTS);
     return worth;
   }
@@ -358,6 +362,7 @@ export class PitbikeRide {
     const sec = this.wheelie.time;
     this.wheelie.reset();
     if (!landed || sec < 0.7) return;
+    sportGoals.hit("wheelie", sec);
     const pts = this.earn(Math.round(sec * sec * 60 + sec * 90), true);
     this.showPopup("WHEELIE " + sec.toFixed(1) + "s! +" + pts + this.chainText());
   }
@@ -508,6 +513,13 @@ export class PitbikeRide {
         if (grade === "crash") {
           this.crash();
         } else {
+          if (this.airTime > 0.45) sportGoals.hit("land");
+          if (flips !== 0) sportGoals.hit("flips", Math.abs(flips));
+          if (flips > 0) sportGoals.hit("backflip");
+          if (whipDeg > 24) {
+            sportGoals.hit("whip");
+            sportGoals.hit("whipdeg", whipDeg);
+          }
           let pts = 0;
           const labels: string[] = [];
           if (flips !== 0) {
@@ -669,12 +681,14 @@ export class PitbikeRide {
       if (this.lapHalfPassed && dStart < 3.6) {
         this.lapHalfPassed = false;
         this.lapCount += 1;
+        sportGoals.hit("lap");
         this.lapStart = this.clock;
         const old = this.best;
         if (lapSec > 3 && (!old || lapSec < old.sec)) {
           this.best = this.recorder.take(lapSec);
           this.bestMid = this.midSec;
           saveBestLap(this.ghostKey, this.best);
+          if (old) sportGoals.hit("best");
           this.showGhost(this.host);
           this.showPopup(old ? "BESTZEIT " + secText(lapSec) + " · " + gapText(lapSec - old.sec) : "ERSTE ZEIT " + secText(lapSec) + " · Dein Geist fährt jetzt mit!");
         } else {
@@ -786,29 +800,30 @@ export class PitbikeRide {
         '</div>' +
       '</div>' +
       '<div class="pb-popup" aria-live="polite"></div>' +
-      '<div class="pb-keys">Leertaste Sprung · Umschalt Turbo · Q Wheelie · Luft: A/D Whip, S/W Flip · C Kamera</div>' +
+      '<div class="sk-keys pb-tasten"><span><kbd>W A S D</kbd> fahren</span><span><kbd>Leertaste</kbd> Sprung</span><span><kbd>Umschalt</kbd> Turbo</span><span><kbd>Q</kbd> Wheelie</span><span>in der Luft:</span><span><kbd>A D</kbd> Whip</span><span><kbd>S W</kbd> Flip</span></div>' +
       '<div class="pb-ctrl-left">' +
         '<div class="pb-joy-pad" data-pb-joy="1" role="slider" aria-label="Lenken &amp; Lehnen (Joystick)">' +
-          '<span class="pb-joy-hint pb-joy-up">VOR</span>' +
-          '<span class="pb-joy-hint pb-joy-dn">ZURÜCK</span>' +
-          '<span class="pb-joy-hint pb-joy-lt">L</span>' +
-          '<span class="pb-joy-hint pb-joy-rt">R</span>' +
+          '<span class="pb-joy-hint pb-joy-up">Vor</span>' +
+          '<span class="pb-joy-hint pb-joy-dn">Zurück</span>' +
+          '<span class="pb-joy-hint pb-joy-lt">Links</span>' +
+          '<span class="pb-joy-hint pb-joy-rt">Rechts</span>' +
           '<div class="pb-joy-knob"></div>' +
         '</div>' +
       '</div>' +
       '<div class="pb-ctrl-right">' +
         '<div class="pb-trick-row">' +
-          '<button type="button" class="pb-pad pb-trick" data-pb="jump" aria-label="Sprung">SPRUNG</button>' +
-          '<button type="button" class="pb-pad pb-trick pb-flip" data-pb="flip" aria-label="Rückwärts drehen, halten">FLIP HALTEN</button>' +
+          '<button type="button" class="pb-pad pb-trick" data-pb="jump" aria-label="Sprung">Springen</button>' +
+          '<button type="button" class="pb-pad pb-trick pb-flip" data-pb="flip" aria-label="Rückwärts drehen, halten">Flip halten</button>' +
         '</div>' +
         '<div class="pb-drive-row">' +
-          '<button type="button" class="pb-pad pb-turbo" data-pb="turbo" aria-label="Turbo, wird durch Tricks voll">TURBO</button>' +
-          '<button type="button" class="pb-pad pb-brake" data-pb="brake" aria-label="Bremse">BREMSE</button>' +
-          '<button type="button" class="pb-pad pb-gas" data-pb="gas" aria-label="Gas">GAS</button>' +
+          '<button type="button" class="pb-pad pb-turbo" data-pb="turbo" aria-label="Turbo, wird durch Tricks voll">Turbo</button>' +
+          '<button type="button" class="pb-pad pb-brake" data-pb="brake" aria-label="Bremse">Bremse</button>' +
+          '<button type="button" class="pb-pad pb-gas" data-pb="gas" aria-label="Gas">Gas</button>' +
         '</div>' +
       '</div>';
 
     document.body.appendChild(el);
+    sportGoals.begin("bike");
     this.hud = el;
     this.speedEl = el.querySelector(".pb-speed");
     this.scoreEl = el.querySelector(".pb-score");

@@ -7,6 +7,20 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.238.0",
+    at: "28. Dez 2026, 05:32 Uhr",
+    title: "Ziele für alle Sportarten",
+    items: [
+      "Snowboard, Wakeboard, Surfen, Skateboard und Pitbike haben jetzt Ziele: immer drei offene, die langsam schwerer werden. Vom Neuling bis zur Legende, dein Stand bleibt auf dem Gerät gespeichert.",
+      "Pitbike: Steuerkreis und Knöpfe wie auf den Brettern, größer und besser lesbar. Am PC stehen die Tasten unten.",
+      "Gebäudefenster komplett überarbeitet: größere Schrift und Knöpfe, ruhigere Farben. Bei Hafen und Flughafen steht oben, was du tun kannst.",
+      "Tippst du das nächste Gebäude an, fängt das Fenster wieder oben an.",
+      "Viel mehr Namen für deine Bewohner, und in einer Familie heißt niemand mehr gleich.",
+      "Handel zeigt Lieferzeiten in Sekunden.",
+      "Park am Handy: alle vier Anzeigen passen in eine Zeile.",
+    ],
+  },
+  {
     version: "0.237.0",
     at: "28. Dez 2026, 05:00 Uhr",
     title: "Die Stadt lebt",

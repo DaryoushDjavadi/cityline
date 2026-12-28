@@ -1,0 +1,266 @@
+/**
+ * Small goals for every board and bike: always three open ones, each a bit harder than the last, kept on this device.
+ * The sports only report what happened (`hit`, `points`), everything else is decided here.
+ */
+import { playSfx } from "../audio/sfx.ts";
+
+export type Sport = "snow" | "wake" | "surf" | "skate" | "bike";
+
+export interface Goal {
+  id: string;
+  text: string;
+  /** What has to happen … */
+  on: string;
+  /** … how often in total, or how much at once (`once`). */
+  need: number;
+  once?: boolean;
+}
+
+const sum = (id: string, text: string, on: string, need = 1): Goal => ({ id, text, on, need });
+const once = (id: string, text: string, on: string, need: number): Goal => ({ id, text, on, need, once: true });
+
+export const GOALS: Record<Sport, readonly Goal[]> = {
+  snow: [
+    sum("land", "Einen Sprung sauber landen", "land"),
+    sum("flow", "3 Schwünge am Stück: Flow", "flow"),
+    once("p1", "1.000 Punkte in einer Abfahrt", "points", 1000),
+    sum("spin", "Eine 360 landen", "spin360"),
+    sum("flip", "Einen Backflip landen", "backflip"),
+    sum("grind", "Über 3 Rails oder Boxen sliden", "grind", 3),
+    once("air", "2 Sekunden in der Luft bleiben", "air", 2),
+    sum("gates", "20 Tore treffen", "gate", 20),
+    sum("front", "Einen Frontflip landen", "frontflip"),
+    once("p2", "5.000 Punkte in einer Abfahrt", "points", 5000),
+    sum("groomer", "Über die Pistenraupe springen", "groomer"),
+    once("spin7", "Eine 720 landen", "spin", 4),
+    once("double", "Einen doppelten Flip landen", "flips", 2),
+    once("p3", "15.000 Punkte in einer Abfahrt", "points", 15000),
+  ],
+  wake: [
+    sum("land", "Einen Sprung über die Welle landen", "land"),
+    sum("spin", "Eine 180 oder mehr landen", "spin180"),
+    once("p1", "1.500 Punkte in einer Fahrt", "points", 1500),
+    sum("flip", "Einen Backflip landen", "backflip"),
+    sum("slide", "Über einen Slider rutschen", "slide"),
+    once("chain3", "Kette mit 3 Tricks", "chain", 3),
+    once("air", "2 Sekunden in der Luft bleiben", "air", 2),
+    once("spin3", "Eine 360 landen", "spin", 2),
+    once("p2", "6.000 Punkte in einer Fahrt", "points", 6000),
+    once("chain6", "Kette mit 6 Tricks", "chain", 6),
+    sum("flip10", "10 Backflips landen", "backflip", 10),
+    once("p3", "20.000 Punkte in einer Fahrt", "points", 20000),
+  ],
+  surf: [
+    sum("catch", "Eine Welle erwischen", "catch"),
+    sum("turn", "3 Turns fahren", "turn", 3),
+    sum("perfect", "Ein perfekter Take-off", "perfect"),
+    sum("snap", "Einen Lip-Snap fahren", "snap"),
+    once("p1", "1.500 Punkte sammeln", "points", 1500),
+    sum("cutback", "Einen Cutback fahren", "cutback"),
+    sum("tube", "Durch die Tube fahren", "tube"),
+    sum("air", "Ein Air landen", "air"),
+    once("chain4", "4 Manöver am Stück", "chain", 4),
+    sum("duck", "3 Wellen durchtauchen", "duck", 3),
+    once("p2", "6.000 Punkte sammeln", "points", 6000),
+    sum("tube5", "5 Mal durch die Tube", "tube", 5),
+    once("chain7", "7 Manöver am Stück", "chain", 7),
+    once("p3", "20.000 Punkte sammeln", "points", 20000),
+  ],
+  skate: [
+    sum("ollie", "Einen Ollie springen", "ollie"),
+    sum("flip", "Einen Fliptrick stehen", "fliptrick"),
+    sum("grind", "Eine Kante grinden", "grind"),
+    once("c1", "Kombo mit 1.000 Punkten", "combo", 1000),
+    sum("manual", "Einen Manual fahren", "manual"),
+    once("len4", "4 Tricks in einer Kombo", "length", 4),
+    sum("grind10", "10 Grinds", "grind", 10),
+    once("p1", "10.000 Punkte sammeln", "points", 10000),
+    once("c2", "Kombo mit 5.000 Punkten", "combo", 5000),
+    sum("flip25", "25 Fliptricks", "fliptrick", 25),
+    once("len8", "8 Tricks in einer Kombo", "length", 8),
+    once("c3", "Kombo mit 20.000 Punkten", "combo", 20000),
+  ],
+  bike: [
+    sum("land", "Einen Sprung landen", "land"),
+    once("wheelie", "2 Sekunden Wheelie", "wheelie", 2),
+    sum("lap", "Eine Runde auf der Strecke fahren", "lap"),
+    sum("whip", "Einen Whip landen", "whip"),
+    once("p1", "1.500 Style in einer Fahrt", "points", 1500),
+    sum("flip", "Einen Backflip landen", "backflip"),
+    sum("best", "Die eigene Bestzeit schlagen", "best"),
+    once("chain3", "Kette mit 3 Tricks", "chain", 3),
+    once("whip90", "Whip mit 90 Grad", "whipdeg", 90),
+    once("wheelie5", "5 Sekunden Wheelie", "wheelie", 5),
+    once("p2", "8.000 Style in einer Fahrt", "points", 8000),
+    once("double", "Einen doppelten Backflip landen", "flips", 2),
+  ],
+};
+
+const RANKS = ["Neuling", "Könner", "Profi", "Legende"] as const;
+export const rankOf = (done: number, all: number): string => RANKS[done >= all ? 3 : done >= all * 0.6 ? 2 : done >= all * 0.25 ? 1 : 0]!;
+
+/** Which goals are done and how far the others are. Pure, no page needed. */
+export class GoalBook {
+  done = new Set<string>();
+  count: Record<string, number> = {};
+
+  constructor(readonly sport: Sport, saved?: string | null) {
+    try {
+      const old = JSON.parse(saved ?? "null") as { done?: string[]; count?: Record<string, number> } | null;
+      const known = new Set(GOALS[sport].map((g) => g.id));
+      this.done = new Set((old?.done ?? []).filter((id) => known.has(id)));
+      this.count = old?.count ?? {};
+    } catch {
+      // unreadable: start again
+    }
+  }
+
+  get open(): Goal[] {
+    return GOALS[this.sport].filter((g) => !this.done.has(g.id)).slice(0, 3);
+  }
+
+  /** Something happened. Returns the goals this has just finished. Goals further down count as well. */
+  hit(what: string, amount: number): { won: Goal[]; moved: Goal | null } {
+    const won: Goal[] = [];
+    let moved: Goal | null = null;
+    const shown = this.open;
+    for (const goal of GOALS[this.sport]) {
+      if (this.done.has(goal.id)) continue;
+      if (goal.on !== what) continue;
+      if (goal.once) {
+        if (amount >= goal.need) won.push(goal);
+        continue;
+      }
+      this.count[goal.id] = (this.count[goal.id] ?? 0) + amount;
+      if (this.count[goal.id]! >= goal.need) won.push(goal);
+      else if (shown.includes(goal)) moved = goal;
+    }
+    for (const goal of won) {
+      this.done.add(goal.id);
+      delete this.count[goal.id];
+    }
+    return { won, moved };
+  }
+
+  save(): string {
+    return JSON.stringify({ done: [...this.done], count: this.count });
+  }
+}
+
+const KEY = "cityline-sport-ziele:";
+
+class SportGoals {
+  private book: GoalBook | null = null;
+  private box: HTMLElement | null = null;
+  private timer = 0;
+  private queue: string[] = [];
+  private lastPoints = 0;
+
+  begin(sport: Sport): void {
+    this.end();
+    let saved: string | null = null;
+    try {
+      saved = localStorage.getItem(KEY + sport);
+    } catch {
+      // storage blocked
+    }
+    this.book = new GoalBook(sport, saved);
+    this.lastPoints = 0;
+    const box = document.createElement("button");
+    box.type = "button";
+    box.id = "sport-goals";
+    box.setAttribute("aria-label", "Ziele zeigen");
+    // The boards steer with touches anywhere on the screen: this one is ours
+    box.addEventListener("pointerdown", (event) => event.stopPropagation());
+    box.addEventListener("click", () => {
+      window.clearTimeout(this.timer);
+      this.show(box.dataset.view === "list" ? "chip" : "list");
+      box.blur();
+    });
+    this.box = box;
+    document.body.append(box);
+    this.show("list");
+    this.later(8000);
+  }
+
+  hit(what: string, amount = 1): void {
+    if (!this.book || !this.box) return;
+    const before = this.book.done.size;
+    const { won, moved } = this.book.hit(what, amount);
+    if (won.length === 0 && !moved && what === "points") return;
+    try {
+      localStorage.setItem(KEY + this.book.sport, this.book.save());
+    } catch {
+      // storage full: the goals still count for this ride
+    }
+    const all = GOALS[this.book.sport].length;
+    for (const goal of won) this.queue.push(goal.text);
+    if (won.length === 0 && !moved) return;
+    if (won.length > 0) {
+      const rank = rankOf(this.book.done.size, all);
+      if (rank !== rankOf(before, all)) this.queue.push(`Neuer Rang: ${rank}`);
+      if (this.box.dataset.view !== "won") this.nextWin();
+    } else if (this.box.dataset.view === "chip") {
+      this.show("list");
+      this.later(2200);
+    }
+  }
+
+  /** Points of this ride so far; call it whenever they change. */
+  points(total: number): void {
+    if (total <= this.lastPoints) return;
+    this.lastPoints = total;
+    this.hit("points", total);
+  }
+
+  end(): void {
+    window.clearTimeout(this.timer);
+    this.queue.length = 0;
+    this.box?.remove();
+    this.box = null;
+    this.book = null;
+  }
+
+  private later(ms: number): void {
+    window.clearTimeout(this.timer);
+    this.timer = window.setTimeout(() => (this.queue.length > 0 ? this.nextWin() : this.show("chip")), ms);
+  }
+
+  private nextWin(): void {
+    const text = this.queue.shift();
+    if (!text) return this.show("chip");
+    this.show("won", text);
+    playSfx("achievement");
+    this.later(2600);
+  }
+
+  private show(view: "list" | "chip" | "won", text = ""): void {
+    const { box, book } = this;
+    if (!box || !book) return;
+    const all = GOALS[book.sport].length;
+    box.dataset.view = view;
+    const line = (className: string, content: string): HTMLElement => {
+      const node = document.createElement("span");
+      node.className = className;
+      node.textContent = content;
+      return node;
+    };
+    const star = line("sg-star", `★ ${book.done.size}/${all}`);
+    if (view === "won") {
+      box.replaceChildren(line("sg-star", "★"), line("sg-won", text));
+      return;
+    }
+    if (view === "chip") {
+      box.replaceChildren(star);
+      return;
+    }
+    const list = book.open.map((goal) => {
+      const row = line("sg-row", goal.text);
+      if (!goal.once && goal.need > 1) row.append(line("sg-count", `${Math.min(goal.need, book.count[goal.id] ?? 0)}/${goal.need}`));
+      return row;
+    });
+    box.replaceChildren(line("sg-star", `★ ${book.done.size}/${all} · ${rankOf(book.done.size, all)}`), ...(list.length > 0 ? list : [line("sg-row", "Alle Ziele geschafft!")]));
+  }
+}
+
+export const sportGoals = new SportGoals();

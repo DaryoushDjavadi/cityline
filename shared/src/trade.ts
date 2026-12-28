@@ -1,4 +1,5 @@
 import { noteTradeIncome } from "./progress.ts";
+import { SIM_TICK_SECONDS } from "./levels.ts";
 import { AIRPORT_INCOME, FOOD_STOCK_MAX, HARBOR_INCOME, tradeDeal, type TradeDeal } from "./catalog.ts";
 import { ROAD_FLAG, cellCoords, inBounds } from "./grid.ts";
 import { POWER_BIT, ServiceKind, WATER_BIT, Zone, type ApplyResult, type CityState } from "./types.ts";
@@ -137,10 +138,10 @@ export function quoteTrade(city: CityState, index: number, deal: TradeDeal): Tra
   const delay = hub === "harbor" ? (linked ? HARBOR_DELAY - 2 : HARBOR_DELAY) : AIRPORT_DELAY;
   const listPrice = Math.round(deal.price * volume);
   const unit = deal.food ? Math.abs(food) : volume;
-  const delayLabel = delay <= 0 ? "sofort" : `${delay} Ticks`;
+  const delayLabel = delay <= 0 ? "sofort" : `in ${(delay * SIM_TICK_SECONDS).toLocaleString("de-DE")} s`;
   const detail = deal.food
     ? `${food > 0 ? "+" : ""}${food} Nahrung · ${delayLabel}`
-    : `${hub === "harbor" ? "Bulk" : "Express"} · ${delayLabel}`;
+    : `${hub === "harbor" ? "Schiff" : "Flugzeug"} · ${delayLabel}`;
   return {
     id: deal.id,
     name: deal.name,

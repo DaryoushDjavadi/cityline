@@ -169,7 +169,7 @@ export const BUILD_MENU: BuildCategory[] = [
       building("shop", "Laden", "Gewerbe", "Kleines Gewerbe mit ersten Jobs. Profitiert von Farm- & Waren-Lieferungen."),
       { ...building("office", "Büro", "Gewerbe", "Mehr Jobs, gut für gebildete Bewohner."), fromRank: 2 },
       { ...building("mall", "Kaufhaus", "Gewerbe", "Großes Gewerbe mit vielen Stellen."), fromRank: 4 },
-      service("supermarket", ServiceKind.Supermarket, "Supermarkt", CIVIC_NEEDS, "Versorgt Haushalte im Umkreis mit Grundnahrungsmitteln. Preis im Inspector einstellbar.", "Nahversorgung"),
+      service("supermarket", ServiceKind.Supermarket, "Supermarkt", CIVIC_NEEDS, "Versorgt Haushalte im Umkreis mit Grundnahrungsmitteln. Preis im Gebäudefenster einstellbar.", "Nahversorgung"),
       building("workshop", "Werkstatt", "Industrie", "Kleine Industrie, schafft einfache Jobs und Waren."),
       { ...building("factory", "Fabrik", "Industrie", "Mehr Industrie-Jobs und Waren. Holz & Stahl aus Speditionen geben +18 % Bonus."), fromRank: 2 },
       { ...building("plant", "Anlage", "Industrie", "Große Industrieanlage mit vielen Stellen."), fromRank: 4 },
@@ -198,7 +198,7 @@ export const BUILD_MENU: BuildCategory[] = [
     items: [
       { tool: "road", label: "Straße", name: "Straße", cost: COST.road, per: "pro Feld", group: "Straße", blurb: "Gerade oder mit einer rechtwinkligen Ecke ziehen. Über Wasser wird die Straße zur Brücke.", needs: ["Freies Land oder Wasser"] },
       service("parking", ServiceKind.Parking, "Parkplatz", ["Straße direkt daneben"], "Acht Stellplätze. Autos parken hier statt zu kreisen und zu hupen.", "Straße"),
-      service("gasstation", ServiceKind.GasStation, "Tankstelle", CIVIC_NEEDS, "Versorgt Pendler & Straßenverkehr. Spritpreis im Inspector einstellbar.", "Kraftstoff"),
+      service("gasstation", ServiceKind.GasStation, "Tankstelle", CIVIC_NEEDS, "Versorgt Pendler & Straßenverkehr. Spritpreis im Gebäudefenster einstellbar.", "Kraftstoff"),
       service("logistics", ServiceKind.Logistics, "Spedition", ["Straße direkt daneben", "Fahrer im Infofenster einstellen"], undefined, "Logistik"),
       { ...service("harbor", ServiceKind.Harbor, "Hafen", ["Meeresküste", "Straße, Strom, Wasser"], "Direkt an die Meeresküste. Export-Ziel für Speditionen & Handel.", "Handel"), fromRank: 2 },
       { ...service("airport", ServiceKind.Airport, "Flughafen", ["Viel freie Fläche", "Straße, Strom, Wasser"], "Schneller Handel & Export-Ziel für Speditionen.", "Handel"), fromRank: 3 },

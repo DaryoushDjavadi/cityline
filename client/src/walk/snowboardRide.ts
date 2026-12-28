@@ -1,5 +1,6 @@
 /** 0.207: Interactive 3D Snowboard Mode (1P & 3P) — authentic downhill carving, snow spray, Funpark Kickers/Rails/Boxes/Pipes, Tricks & Combos, optional skippable Sessellift ride, WebAudio & Multiplayer pose broadcast. */
 
+import { sportGoals } from "./sportGoals.ts";
 import { rideButtonInner, setRideButton } from "./rideButtons.ts";
 import { uploadUsed } from "../render/instanceUpload.ts";
 import * as THREE from "three";
@@ -541,6 +542,7 @@ export class SnowboardRide {
 
     document.body.classList.add("snowboard-active");
     this.mountHud();
+    sportGoals.begin("snow");
     if (opts.rideLift) this.takeLift();
     else this.resetToSummit();
     this.views.attach();
@@ -936,6 +938,7 @@ export class SnowboardRide {
       this.overGroomer = true;
       this.combo += 1;
       this.pendingPoints += 500;
+      sportGoals.hit("groomer");
       this.showCallout("ÜBER DIE PISTENRAUPE!");
       return;
     }
@@ -997,6 +1000,16 @@ export class SnowboardRide {
     this.emitSpray(Math.round(8 + 26 * force * depth), false);
     this.powder?.burst(this.x, this.y + 0.2, this.z, this.vx * 0.55, this.vz * 0.55, Math.round((6 + 22 * force) * depth), 2.4 + 2.2 * force);
     if (this.boardViews.id === "helm" && force * depth > 0.45) splashLensSnow(force * depth);
+    if (!shaky && air > 0.4) sportGoals.hit("land");
+    if (air > 0.4) sportGoals.hit("air", air);
+    if (spun && !shaky) {
+      sportGoals.hit("spin", result.halfTurns);
+      if (result.halfTurns >= 2) sportGoals.hit("spin360");
+    }
+    if (flipped && flip.turns > 0) {
+      sportGoals.hit(back ? "backflip" : "frontflip");
+      sportGoals.hit("flips", flip.turns);
+    }
     if (this.pendingPoints > 0) {
       const spinName = spun && result.halfTurns > 0 ? spinLabel(result.halfTurns) + " · " : "";
       const flipName = flipped && flip.turns > 0 ? (flip.turns > 1 ? flip.turns + "× " : "") + (back ? "BACKFLIP" : "FRONTFLIP") + " · " : "";
@@ -1016,6 +1029,7 @@ export class SnowboardRide {
         this.turnChain += 1;
         this.speed += 1.1;
         if (this.turnChain >= 3) {
+          sportGoals.hit("flow");
           const pts = 20 * Math.min(10, this.turnChain);
           this.score += pts;
           this.showCallout((this.snowDepthCm > 55 ? "POWDER-FLOW ×" : "FLOW ×") + this.turnChain + "  +" + pts);
@@ -1046,6 +1060,7 @@ export class SnowboardRide {
       return;
     }
     this.gatesHit += 1;
+    sportGoals.hit("gate");
     this.gateRow += 1;
     const pts = 60 + 30 * Math.min(8, this.gateRow - 1);
     this.score += Math.round(pts * this.pointFactor);
@@ -1099,6 +1114,7 @@ export class SnowboardRide {
     const pts = Math.round(140 + this.grindTime * 190);
     this.pendingPoints += pts;
     this.grindsDone += 1;
+    sportGoals.hit("grind");
     this.grinding = false;
     this.grindObs = null;
     this.grindCooldown = 0.45;
@@ -1114,6 +1130,7 @@ export class SnowboardRide {
     const awarded = Math.round(this.pendingPoints * mult);
     this.score += awarded;
     this.tricksLanded += 1;
+    sportGoals.points(this.score);
     this.showCallout(reason + " +" + awarded);
     this.pendingPoints = 0;
     this.combo = 0;
@@ -1928,6 +1945,7 @@ export class SnowboardRide {
   }
 
   private unmountHud(): void {
+    sportGoals.end();
     if (this.hudEl) {
       this.hudEl.remove();
       this.hudEl = null;

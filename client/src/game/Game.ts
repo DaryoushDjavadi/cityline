@@ -409,8 +409,8 @@ const HINTS: Partial<Record<ToolId, string>> = {
   airport: `Flughafen. ${COST.airport.toLocaleString("de-DE")} €. Schneller, teurer Handel. Logistik-Verbund mit einem Hafen in der Nähe.`,
   harbor: `Hafen direkt am Meer, auf Sand oder Land. ${COST.harbor.toLocaleString("de-DE")} €. Der Steg ragt ins Wasser. Straße, Strom und Wasser danach anschließen.`,
   wheel: `Riesenrad (Wahrzeichen) neben eine Straße. ${COST.wheel.toLocaleString("de-DE")} €. Macht die Nachbarschaft glücklich.`,
-  supermarket: `Supermarkt neben eine Straße. ${COST.supermarket.toLocaleString("de-DE")} €. Versorgt Haushalte; Lebensmittelpreis im Inspector einstellbar.`,
-  gasstation: `Tankstelle neben eine Straße. ${COST.gasStation.toLocaleString("de-DE")} €. Versorgt Pendler; Spritpreis im Inspector einstellbar.`,
+  supermarket: `Supermarkt neben eine Straße. ${COST.supermarket.toLocaleString("de-DE")} €. Versorgt Haushalte; Lebensmittelpreis im Gebäudefenster einstellbar.`,
+  gasstation: `Tankstelle neben eine Straße. ${COST.gasStation.toLocaleString("de-DE")} €. Versorgt Pendler; Spritpreis im Gebäudefenster einstellbar.`,
   ski_lift: `2-Punkt-Sessellift (${COST.skiLift.toLocaleString("de-DE")} €): Tippe auf den Berg oder ins Tal. Beide Stationen kannst du danach noch verschieben.`,
   ski_lodge: `Berghütte am Hang (${COST.skiLodge.toLocaleString("de-DE")} €). Steigert Wintertourismus & Einnahmen.`,
   ski_rental: `Equipment-Verleih an der Piste (${COST.skiRental.toLocaleString("de-DE")} €). Snowboard- & Ski-Verleih.`,
@@ -4222,14 +4222,13 @@ export class Game {
     );
     if (resident) {
       playSfx("click");
-      const home = cellCoords(this.city, resident.home);
       this.hud.showInspect({
         kind: "home",
         kicker: resident.child ? "Kind · Tagesrhythmus" : "Bewohner · Tagesrhythmus",
         title: resident.name,
         stats: [
           { icon: "people", label: "Aktivität", value: resident.activityLabel, tone: "good" },
-          { icon: "home", label: "Zuhause", value: `Feld ${home.x},${home.y}` },
+          { icon: "home", label: "Zuhause", value: `Wohnhaus Stufe ${this.city.levels[resident.home]}` },
         ],
         families: [],
         hires: [],
@@ -7734,6 +7733,7 @@ export class Game {
     }
     this.parkView.hideGate();
     this.zooView.hide();
+    if (this.selected !== index) this.hud.inspectFromTop();
     this.selected = index;
     this.focus = "cell";
     this.selectedTruckId = null;
@@ -7901,7 +7901,7 @@ export class Game {
         stats: [
           { icon: "people", label: "Fahrer", value: `${st.drivers} / ${st.maxDrivers}`, tone: st.drivers > 0 ? "good" : "bad" },
           { icon: "truck", label: "Aktive LKWs", value: String(st.activeTrucks), tone: st.activeTrucks > 0 ? "good" : undefined },
-          { icon: "box", label: "Lieferungen", value: `${st.deliveries} · +${st.earned} €`, tone: st.deliveries > 0 ? "good" : undefined },
+          { icon: "box", label: "Lieferungen", value: `${st.deliveries.toLocaleString("de-DE")} · +${st.earned.toLocaleString("de-DE")} €`, tone: st.deliveries > 0 ? "good" : undefined },
           { icon: "bolt", label: "Unterhalt", value: `${st.upkeep} € / Zyklus` },
         ],
         families: [],
@@ -8017,19 +8017,13 @@ export class Game {
         hireAll: Math.min(openingsHere, joblessHub.length),
         hires: seekingHub.map((adult) => ({
           name: adult.name,
-          detail: `${adult.educationLabel} · Feld ${cellCoords(this.city, adult.home).x},${cellCoords(this.city, adult.home).y}`,
+          detail: `${adult.educationLabel}`,
           home: adult.home,
           slot: adult.slot,
         })),
         trade: [...(kind === "harbor" ? [this.boatDeal(index)] : []), ...TRADE.map((deal) => {
           const quote = quoteTrade(this.city, index, deal);
           const enabled = this.canTrade(deal.id);
-          const delay = quote?.delay ?? 0;
-          const profit = quote && deal.side === "export"
-            ? `+${quote.price.toLocaleString("de-DE")} €`
-            : quote
-              ? `−${quote.price.toLocaleString("de-DE")} €`
-              : "";
           return {
             id: deal.id,
             name: deal.name,
@@ -8038,11 +8032,6 @@ export class Game {
             price: `${(quote?.price ?? deal.price).toLocaleString("de-DE")} €`,
             enabled,
             hint: enabled ? null : this.tradeBlockReason(deal.id),
-            route: kind === "harbor" ? "Schiff → Hafen" : "Flug → Flughafen",
-            goods: deal.food ? `${quote?.food ?? deal.food} Nahrung` : deal.requires === "industrial" ? "Maschinen" : deal.requires === "commercial" ? "Waren" : deal.name,
-            time: delay <= 0 ? "sofort" : `${delay} Ticks`,
-            capacity: quote ? `${quote.used}/${quote.slots} Plätze` : "",
-            profit,
           };
         })],
         note: [
@@ -8076,7 +8065,7 @@ export class Game {
         { icon: "bolt", label: "Strom", value: powered ? "versorgt" : "ohne", tone: powered ? "good" : "bad" },
         { icon: "drop", label: "Wasser", value: watered ? "versorgt" : "ohne", tone: watered ? "good" : "bad" },
         ...(families.length > 0 ? [
-          { icon: "people" as const, label: "Bewohner", value: `${this.city.levels[index] * 12} · ${families.length} Haushalte` },
+          { icon: "people" as const, label: "Bewohner", value: `${this.city.levels[index] * 12} · ${families.length} ${families.length === 1 ? "Haushalt" : "Haushalte"}` },
           { icon: "car" as const, label: "Autos", value: String(families.reduce((sum, family) => sum + family.cars.length, 0)) },
           { icon: "food" as const, label: "Nahrung", value: meals >= 1 ? "satt" : "knapp", tone: meals >= 1 ? "good" as const : "bad" as const },
           { icon: "people" as const, label: "Glück", value: happy?.label ?? "—", tone: happy && happy.score >= 0.7 ? "good" as const : happy?.beach ? "good" as const : undefined },
@@ -8132,7 +8121,7 @@ export class Game {
       hireAll: Math.min(openings, jobless.length),
       hires: seeking.map((adult) => ({
         name: adult.name,
-        detail: `${adult.educationLabel} · Feld ${cellCoords(this.city, adult.home).x},${cellCoords(this.city, adult.home).y}`,
+        detail: `${adult.educationLabel}`,
         home: adult.home,
         slot: adult.slot,
       })),
