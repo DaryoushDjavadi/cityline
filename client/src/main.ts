@@ -4,9 +4,15 @@ import { loadExternalModels } from "./render/externalModels.ts";
 import { loadRoadTiles } from "./render/roadTiles.ts";
 import { failSplash, finishSplash, splashProgress } from "./ui/splash.ts";
 import { installErrorLog } from "./ui/errorLog.ts";
+import { installStorageRoom } from "./storageRoom.ts";
 import { installNoSelect } from "./ui/noSelect.ts";
 
 installErrorLog();
+try {
+  installStorageRoom();
+} catch {
+  // Storage switched off in this browser: the game runs without it
+}
 installNoSelect();
 
 function start(): void {

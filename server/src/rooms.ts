@@ -1,7 +1,7 @@
 import { cleanWakePose, emptyWakeSeats, leaveWakeSeat, swapWakeSeats, takeWakeSeat, type WakeSeats } from "../../shared/src/wakeCoop.ts";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import type { Server, Socket } from "socket.io";
-import { readyTown } from "../../shared/src/showTowns.ts";
+import { createShowTown, readyTown } from "../../shared/src/showTowns.ts";
 import { applyCommand, createCity, tierparkCells } from "../../shared/src/city.ts";
 import { uniqueCells } from "../../shared/src/grid.ts";
 import { createLevelCity, evaluateLevel, isLevelRoom, levelById, levelRoomCode, parseLevelRoom } from "../../shared/src/levels.ts";
@@ -792,17 +792,20 @@ function createRoom(code: string): Room {
   }
   const saved = peekSave(code);
   const loaded = loadCityDetailed(code);
+  // Nobody may ever land on an empty island when they open a ready-made town
+  const town = readyTown(code);
+  const built = town && (!loaded.city || citySubstance(loaded.city) < EMPTY_SUBSTANCE) ? createShowTown(town.id) : null;
   return {
     code,
-    name: saved?.name || code,
-    city: loaded.city ?? createCity(),
+    name: built ? town!.name : saved?.name || code,
+    city: built ?? loaded.city ?? createCity(),
     players: [],
     locks: new Map(),
     level: null,
     chat: [],
     emptyAt: null,
     // Unreadable or missing: show an empty map, but never write it over anything.
-    pristine: loaded.city === null,
+    pristine: loaded.city === null && !built,
   };
 }
 

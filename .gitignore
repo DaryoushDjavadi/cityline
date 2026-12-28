@@ -5,3 +5,4 @@ dist/
 *.tsbuildinfo
 data/
 .wrangler/
+client/public/staedte/*.json
