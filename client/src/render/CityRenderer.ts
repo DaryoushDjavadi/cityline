@@ -94,6 +94,8 @@ import {
   type Climate,
   type SnowboardPosePayload,
 } from "../../../shared/src/index.ts";
+import { CityGreens, greenKind } from "./cityGreens.ts";
+import { StreetCrowd, bikeGeometry, cafeGeometry } from "./streetCrowd.ts";
 import { beachVisitors, streetCars, streetPedestrians, tradeTourists, type PedPurpose, type BeachVisitor, type StreetCar, type StreetPedestrian, type TradeTourist } from "../../../shared/src/people.ts";
 import { StyleFx } from "./styleFx.ts";
 import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
@@ -426,6 +428,8 @@ interface Flight {
   rotY: number;
 }
 
+const BIKE_COLORS = [0xd8432f, 0x2f8f86, 0xf0b83a, 0x7a4a7c, 0x4f86a8, 0xf3e6cc];
+
 export class CityRenderer {
   readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
@@ -567,6 +571,13 @@ export class CityRenderer {
   private readonly handUmbrellas: THREE.InstancedMesh;
   private readonly shoppingBags: THREE.InstancedMesh;
   private readonly dogs: THREE.InstancedMesh;
+  private readonly streetCrowd = new StreetCrowd();
+  private readonly greens = new CityGreens(90);
+  /** How much is going on in the street by the clock: the rush hours stand out, but the whole day is lively. */
+  private bustle = 0.5;
+  private readonly bikes: THREE.InstancedMesh;
+  private readonly cafes: THREE.InstancedMesh[];
+  private cafesDrawn = "";
   private readonly talkBubbles: THREE.InstancedMesh;
   private readonly smileyDummy = new THREE.Object3D();
   private climateStamp = "";
@@ -973,7 +984,9 @@ export class CityRenderer {
     const prop = () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7 });
     this.handUmbrellas = mesh(handUmbrellaGeometry(), prop(), 96);
     this.shoppingBags = mesh(shoppingBagGeometry(), prop(), 64);
-    this.dogs = mesh(dogGeometry(), prop(), 40);
+    this.dogs = mesh(dogGeometry(), prop(), 70);
+    this.bikes = mesh(bikeGeometry(), prop(), 40);
+    this.cafes = [0, 1].map((look) => mesh(cafeGeometry(look), prop(), 240));
     this.talkBubbles = mesh(
       new THREE.PlaneGeometry(0.62, 0.52),
       new THREE.MeshBasicMaterial({ map: talkTexture(), transparent: true, depthWrite: false, side: THREE.DoubleSide }),
@@ -1272,6 +1285,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     }
     this.funpark = new FunparkLayer(litBuildings);
     this.shadowCasters.push(...this.funpark.meshes);
+    this.scene.add(this.greens.group);
     this.scene.add(this.funpark.group, this.skateparks.group);
     // Kenney / Quaternius packs: swap in when baked (procedural stays until then).
     void this.installExternalModels();
@@ -1366,6 +1380,8 @@ gl_Position = projectionMatrix * mvPosition;`,
       this.handUmbrellas,
       this.shoppingBags,
       this.dogs,
+      this.bikes,
+      ...this.cafes,
       this.talkBubbles,
       this.cargoBoats,
       this.fishBoats,
@@ -1665,6 +1681,10 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.wildlife.sync(city);
     this.syncParking(city);
     this.syncPedestrians(city);
+    const built = `${this.greenery.version}:${this.graphVersion}:${this.roadTilesReady}`;
+    this.streetCrowd.plan(city, built);
+    this.paintCafes(built);
+    this.greens.sync(city, built);
     this.syncFlights(city);
     this.syncBoats(city);
     this.syncNoticeBoard(city);
@@ -2230,6 +2250,7 @@ gl_Position = projectionMatrix * mvPosition;`,
         if (service === ServiceKind.SkiLift || service === ServiceKind.Skatepark || isFunparkService(service)) { /* see SkiResortLayer, FunparkLayer and SkateparkLayer */ }
         else this.placeModel(key, hx, hz, airportLit ? (nightWarm ? 0xfff1d2 : 0xffffff) : 0xc8c2bd, index, this.heightOf(index), facing);
       } else if (!isRoad(city, index) && !isLine(city, index) && !isPipe(city, index) && city.zones[index] === Zone.None && city.services[index] === ServiceKind.None && !isWater(city, index) && !isBeach(city, index)) {
+        if (greenKind(city, index) >= 0) continue;
         const crowded = (tufts >= greenCaps.tufts ? 1 : 0) | (wildBushCount >= greenCaps.bushes ? 2 : 0) | (wildFlowerCount >= greenCaps.flowers ? 4 : 0) | (wildFernCount >= greenCaps.ferns ? 8 : 0);
         const kept = this.greenery.recall(index, crowded);
         if (kept) {
@@ -3257,6 +3278,8 @@ gl_Position = projectionMatrix * mvPosition;`,
       this.stepPedestrian(ped, dt);
     }
     this.pedCrossing = crossing;
+    const level = this.quality.level;
+    this.streetCrowd.update(dt, this.focus, level === "low" ? 62 : 85, Math.min(1, 0.1 + this.bustle) * (this.rainyWalk ? 0.5 : 1) * Math.min(1, 0.2 + this.population / 500), level === "low" ? 34 : level === "medium" ? 60 : 90, this.rainyWalk, this.linksOf);
     this.paintCars();
     this.paintPedestrians();
   }
@@ -3567,10 +3590,10 @@ gl_Position = projectionMatrix * mvPosition;`,
   }
 
   private syncCars(city: CityState): void {
-    const base = this.quality.level === "low" ? 28 : this.quality.level === "medium" ? 48 : 72;
+    const base = this.quality.level === "low" ? 40 : this.quality.level === "medium" ? 64 : 90;
     // Weak devices keep the old budget; medium/high scale with population.
     const scale = this.quality.level === "low" ? 1 : crowdScale(this.population);
-    const roster = streetCars(city, Math.min(110, Math.round(base * scale)));
+    const roster = streetCars(city, Math.min(130, Math.round(base * scale)));
     const previous = new Map(this.walkers.map((walker) => [walker.id, walker]));
     this.walkers = roster.map((car) => {
       const old = previous.get(car.id);
@@ -4924,6 +4947,79 @@ gl_Position = projectionMatrix * mvPosition;`,
     }
   }
 
+  private readonly linksOf = (cell: number): readonly number[] => this.graph.get(cell) ?? [];
+
+  /** Height of the pavement at a spot of this road cell. */
+  private paving(cell: number, x: number, z: number): number {
+    const city = this.shown!;
+    if (!this.roadTilesReady || !isRoad(city, cell)) return this.driveHeight(cell);
+    const at = cellCoords(city, cell);
+    const w = cellToWorld(city, at.x, at.y);
+    return roadSurfaceAt(roadCellCorners(city, at.x, at.y), Math.max(-5, Math.min(5, x - w.x)), Math.max(-5, Math.min(5, z - w.z))) + 0.48 - ROAD_SURFACE;
+  }
+
+  /** Café tables stand still: laid out again only when something was built. */
+  private paintCafes(stamp: string): void {
+    if (stamp === this.cafesDrawn) return;
+    this.cafesDrawn = stamp;
+    const used = [0, 0];
+    for (const table of this.streetCrowd.tables) {
+      if (used[table.look]! >= 240) continue;
+      this.put(this.cafes[table.look]!, used[table.look]!, table.x, this.tableHeight(table), table.z, 1, 1, 1, table.yaw, 0xffffff);
+      used[table.look]! += 1;
+    }
+    this.cafes.forEach((mesh, look) => this.finish(mesh, used[look]!));
+  }
+
+  private tableHeight(table: { x: number; z: number }): number {
+    return sampleLiveTerrainHeight(this.shown!, table.x, table.z) + 0.05;
+  }
+
+  /** The extras around the camera (`streetCrowd.ts`) and the guests of the cafés. */
+  private paintStreetCrowd(used: { brollies: number; bags: number; dogs: number }): void {
+    const low = this.quality.level === "low";
+    let bikes = 0;
+    for (const one of this.streetCrowd.people) {
+      if (one.grow <= 0) continue;
+      const y = this.paving(one.cell, one.x, one.z);
+      const scale = (one.child ? 1.02 : 1.05 + (one.seed % 14) / 100) * (0.2 + 0.8 * one.grow);
+      if (one.kind === "bike") {
+        if (bikes < 40) this.put(this.bikes, bikes++, one.x, y, one.z, 1.25 * one.grow, 1.25 * one.grow, 1.25 * one.grow, one.yaw, BIKE_COLORS[one.seed % BIKE_COLORS.length]!);
+        const fx = Math.sin(one.yaw);
+        const fz = Math.cos(one.yaw);
+        this.placePerson(low && !externalPeopleAnimated() ? "low" : "sit", one.x - fx * 0.2, y + 0.52, one.z - fz * 0.2, scale, one.yaw, 0, one.seed, 0);
+        continue;
+      }
+      const resting = one.rest > 0;
+      const phase = resting ? this.flightTime * 0.28 + (one.seed % 53) / 53 : one.dist / walkCycleDistance(scale) + (one.seed % 53) / 53;
+      this.placePerson(low && !externalPeopleAnimated() ? "low" : resting ? "stand" : one.kind === "run" ? "run" : "walkL", one.x, y, one.z, scale, one.yaw, 0, one.seed, phase, 1, one.child);
+      const rx = Math.cos(one.yaw);
+      const rz = -Math.sin(one.yaw);
+      if (this.rainyWalk && used.brollies < 96) this.put(this.handUmbrellas, used.brollies++, one.x + rx * 0.2 * scale, y + 0.86 * scale, one.z + rz * 0.2 * scale, scale, scale, scale, one.yaw, one.umbrella);
+      else if (one.bag !== null && used.bags < 64) this.put(this.shoppingBags, used.bags++, one.x - rx * 0.33 * scale, y + 0.62 * scale, one.z - rz * 0.33 * scale, scale, scale, scale, one.yaw, one.bag);
+      if (one.dog !== null && used.dogs < 70) this.put(this.dogs, used.dogs++, one.x + rx * 0.6, y + (resting ? 0 : Math.abs(Math.sin(one.dist * 5)) * 0.04), one.z + rz * 0.6, one.grow, one.grow, one.grow, one.yaw + (resting ? Math.sin(this.flightTime * 1.7 + one.seed) * 0.35 : 0), one.dog);
+    }
+    this.finish(this.bikes, bikes);
+    if (this.rainyWalk || this.bustle < 0.3) return;
+    const reach = low ? 62 : 95;
+    for (const guest of this.greens.guests) {
+      if (Math.abs(guest.x - this.focus.x) > reach || Math.abs(guest.z - this.focus.z) > reach) continue;
+      const beat = this.flightTime * 0.55 + (guest.seed % 97) / 9.7;
+      const lively = guest.pose === "cheer" || guest.pose === "jump";
+      const pose = low && !externalPeopleAnimated() ? "low" : lively && beat % 4 > 1.6 ? "stand" : guest.pose;
+      this.placePerson(pose, guest.x, guest.y, guest.z, guest.child ? 1.02 : 1.06, guest.yaw + Math.sin(beat * 0.9) * 0.2, 0, guest.seed, lively ? beat % 1 : beat * 0.4, 1, guest.child);
+    }
+    for (const table of this.streetCrowd.tables) {
+      if (table.guests === 0 || Math.abs(table.x - this.focus.x) > reach || Math.abs(table.z - this.focus.z) > reach) continue;
+      const y = this.tableHeight(table);
+      for (let k = 0; k < table.guests; k += 1) {
+        const side = k === 0 ? -1 : 1;
+        const seed = table.seed * 3 + k;
+        this.placePerson(low && !externalPeopleAnimated() ? "low" : "sit", table.x + Math.cos(table.yaw) * side * 0.76, y + 0.02, table.z - Math.sin(table.yaw) * side * 0.76, 1.06, table.yaw - side * Math.PI / 2 + Math.sin(this.flightTime * 0.5 + seed) * 0.12, 0, seed, 0);
+      }
+    }
+  }
+
   private paintPedestrians(): void {
     if (this.externalPeople) {
       for (const key of this.peopleSlot.keys()) this.peopleSlot.set(key, 0);
@@ -5087,6 +5183,8 @@ gl_Position = projectionMatrix * mvPosition;`,
         smiles += 1;
       }
     }
+    const used = { brollies, bags, dogs };
+    this.paintStreetCrowd(used);
     for (const tourist of this.tourists) {
       const from = this.point(tourist.from);
       const to = this.point(tourist.to);
@@ -5139,9 +5237,9 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.finish(this.towels, this.quality.level === "low" ? 0 : towels);
     this.finish(this.umbrellas, this.quality.level === "low" ? 0 : umbrellas);
     this.finish(this.smileys, smiles);
-    this.finish(this.handUmbrellas, brollies);
-    this.finish(this.shoppingBags, bags);
-    this.finish(this.dogs, dogs);
+    this.finish(this.handUmbrellas, used.brollies);
+    this.finish(this.shoppingBags, used.bags);
+    this.finish(this.dogs, used.dogs);
     this.finish(this.talkBubbles, bubbles);
   }
 
@@ -5181,6 +5279,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     const weather = this.weatherOverride ?? climate.weather;
     const lookClimate = weather === climate.weather ? climate : { ...climate, weather, weatherLabel: weather === "rain" ? "Regen" : weather === "cloud" ? "Bewölkt" : "Klar" };
     this.streetActivity = lookClimate.streetActivity;
+    this.bustle = lifeActivity(lookClimate);
     this.rainyWalk = lookClimate.weather === "rain";
     this.rainyPace = this.rainyWalk ? 0.72 : 1;
     const day = lookClimate.daylight;

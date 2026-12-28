@@ -7,6 +7,21 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.237.0",
+    at: "28. Dez 2026, 05:00 Uhr",
+    title: "Die Stadt lebt",
+    items: [
+      "Viel mehr Leute unterwegs: Spaziergänger, Jogger, Radfahrer, Leute mit Hund und Einkaufstüten, immer dort, wo du gerade hinschaust.",
+      "Cafés stellen Tische und Sonnenschirme vor den Laden, bei schönem Wetter sitzen Gäste daran.",
+      "Leere Wiesen zwischen Häusern werden genutzt: Schrebergärten, Picknick, Spielplätze, Obstbäume mit Wäscheleine, Bolzplatz und Tischtennis. Du kannst dort weiterhin ganz normal bauen.",
+      "Auch mittags und nachmittags fahren jetzt Autos, nicht nur im Berufsverkehr.",
+      "Beim Öffnen einer Stadt schaust du gleich auf die Innenstadt.",
+      "Profile in der Lobby sind größer und besser lesbar.",
+      "Handy: Das Menü liegt nicht mehr hinter Fenstern. PC: Entscheidungen erscheinen am Rand statt mitten im Bild.",
+      "Die Meldung über wilde Tiere kommt nur noch ab und zu.",
+    ],
+  },
+  {
     version: "0.236.0",
     at: "28. Dez 2026, 04:30 Uhr",
     title: "Surfen von Grund auf neu",
