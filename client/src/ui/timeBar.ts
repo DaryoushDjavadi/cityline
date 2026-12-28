@@ -113,8 +113,9 @@ export function mountTimeBar(toast?: (text: string) => void): { setVisible: (vis
     lastKey = key;
     lastAt = now;
     const text = `${by}: Geschwindigkeit ${speedLabel(speed)}`;
-    showChip(speed === 0 ? `${by} hat pausiert` : text);
-    toast?.(text);
+    // Not over the open buttons: they show the new speed themselves
+    if (bar.hidden) showChip(speed === 0 ? `${by} hat pausiert` : text);
+    else toast?.(text);
   });
   paintOpen(readOpen());
   paintSpeed(gameSpeed());

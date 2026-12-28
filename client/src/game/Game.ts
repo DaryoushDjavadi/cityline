@@ -2759,6 +2759,7 @@ export class Game {
       avatar: profile?.avatar,
       playerId: this.playerId ?? "local",
       playerName: profile?.name ?? "Spieler",
+      aside: this.besideFriends(),
       rideLift,
       treat: this.skiTreat,
       onPose: (pose) => {
@@ -2781,6 +2782,11 @@ export class Game {
     });
   }
 
+  /** Everyone in a shared city has a place of their own at a start: metres to the side of the middle. */
+  private besideFriends(): number {
+    return this.mode === "multi" ? [0, 2.4, -2.4, 4.8][this.playerSlot % 4]! : 0;
+  }
+
   /** Drop in at the edge of a skate park, looking over the slab. */
   private skateAt(cell: number): void {
     const site = skateSite(this.city, cell);
@@ -2796,6 +2802,12 @@ export class Game {
           if (room > best.room) best = { x, z, yaw, room };
         }
       }
+    }
+    const aside = this.besideFriends();
+    for (const x of [best.x + aside, best.x - aside]) {
+      if (Math.abs(x) > 18 || skateHeight(site.pieces, x, best.z) !== 0) continue;
+      best.x = x;
+      break;
     }
     this.startSkating(site.x + best.x, site.z + best.z, best.yaw);
   }

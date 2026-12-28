@@ -153,10 +153,12 @@ export class PeerFigures {
       peer.pitch = wrap(peer.pitch + wrap(pose.pitch - peer.pitch) * blend);
       peer.roll = wrap(peer.roll + wrap(pose.roll - peer.roll) * blend);
       root.position.copy(pos);
+      // Standing on the same spot nobody wants to look at the inside of the other head
+      root.visible = Math.hypot(this.eye.x - pos.x, this.eye.z - pos.z) > 0.8 || Math.abs(this.eye.y - pos.y) > 3;
       root.rotation.set(peer.pitch, peer.yaw, peer.roll, "YXZ");
       // The sign stays upright above the head and readable from everywhere
       const far = this.eye.distanceTo(pos);
-      const size = Math.min(9, Math.max(0.34, far * 0.034));
+      const size = Math.min(9, Math.max(Math.min(0.34, far * 0.07), far * 0.034));
       const ratio = peer.sign.userData.ratio as number;
       peer.sign.scale.set(size * ratio, size, 1);
       this.want.set(0, TOP[peer.gear] + size * 0.6, 0).applyQuaternion(root.quaternion.clone().invert());
