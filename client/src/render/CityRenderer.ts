@@ -1004,7 +1004,7 @@ export class CityRenderer {
       400,
     );
     // 0.138.1: soft volumetric halos (bright in the middle, fading to the rim) instead of hard-edged balls.
-    this.nightGlows = mesh(new THREE.SphereGeometry(1, 14, 10), haloMaterial(0.11), 700);
+    this.nightGlows = mesh(new THREE.PlaneGeometry(2, 2), haloMaterial(0.42), 700);
     const poolGeo = new THREE.PlaneGeometry(1, 1);
     poolGeo.rotateX(-Math.PI / 2);
     const poolMat = new THREE.MeshBasicMaterial({ map: poolTexture(), color: 0xffffff, transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending });
@@ -5671,9 +5671,9 @@ gl_Position = projectionMatrix * mvPosition;`,
           }
         }
         if (glows < 698) {
-          this.put(this.nightGlows, glows, world.x, base + (big ? 9 : 5), world.z, big ? 16 : 9, big ? 12 : 7, big ? 16 : 9, 0, 0xffd894);
+          this.put(this.nightGlows, glows, world.x, base + (big ? 9 : 5), world.z, big ? 16 : 9, big ? 12 : 7, big ? 16 : 9, 0, 0x7a6848);
           glows += 1;
-          this.put(this.nightGlows, glows, world.x, base + 3.4, world.z, big ? 12 : 7, 4, big ? 12 : 7, 0, 0xffc070);
+          this.put(this.nightGlows, glows, world.x, base + 3.4, world.z, big ? 12 : 7, 4, big ? 12 : 7, 0, 0x6e5430);
           glows += 1;
         }
         if (pools < 538) {
@@ -5738,10 +5738,7 @@ gl_Position = projectionMatrix * mvPosition;`,
         }
         continue;
       }
-      const height = baseH + (city.levels[index] > 0 ? 1.2 + city.levels[index] * 0.55 : 2.4);
-      const radius = city.levels[index] >= 5 ? 5.5 : 4.2;
-      this.put(this.nightGlows, glows, world.x, height, world.z, radius * 1.15, radius * 0.5, radius * 1.15, 0, 0xffe2b0);
-      glows += 1;
+      // Ordinary houses glow through their windows and the light on the ground, a halo in the walls adds nothing
       if (pools < 540 && city.levels[index] >= 3) {
         this.putPool(city, pools, world.x, baseH + 0.14, world.z, 12, 12, 0xffc66e);
         pools += 1;
@@ -8165,36 +8162,38 @@ function peerPin(color = 0xe2b15a): THREE.Group {
 
 /** 0.138.1: additive halo with view-dependent falloff, so a sphere reads as a soft glow volume. */
 function haloMaterial(opacity: number): THREE.ShaderMaterial {
+  // Two triangles that face the camera and are shaded like the ball of light they stand for. They sit where the
+  // front of the ball would be, otherwise the house in its middle would hide them.
   return new THREE.ShaderMaterial({
     uniforms: { uOpacity: { value: opacity } },
     vertexShader: `
-      varying vec3 vN;
-      varying vec3 vV;
+      varying vec2 vAt;
       varying vec3 vC;
       void main() {
-        vec4 p = vec4(position, 1.0);
-        vec3 n = normal;
-        #ifdef USE_INSTANCING
-        p = instanceMatrix * p;
-        n = mat3(instanceMatrix) * n;
-        #endif
+        vec4 mid = modelViewMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+        float wide = length(instanceMatrix[0].xyz);
+        float high = length(instanceMatrix[1].xyz);
+        vec3 toEye = normalize(-mid.xyz);
+        float steep = dot((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz, toEye);
+        float tall = sqrt(high * high * (1.0 - steep * steep) + wide * wide * steep * steep);
+        float front = sqrt(wide * wide * (1.0 - steep * steep) + high * high * steep * steep);
+        vAt = position.xy;
         vC = vec3(1.0);
         #ifdef USE_INSTANCING_COLOR
         vC = instanceColor;
         #endif
-        vec4 mv = modelViewMatrix * p;
-        vN = normalize(normalMatrix * n);
-        vV = -mv.xyz;
-        gl_Position = projectionMatrix * mv;
+        mid.xyz += toEye * min(front, max(0.0, length(mid.xyz) - 1.0)) * 0.9;
+        mid.xy += position.xy * vec2(wide, tall);
+        gl_Position = projectionMatrix * mid;
       }`,
     fragmentShader: `
       uniform float uOpacity;
-      varying vec3 vN;
-      varying vec3 vV;
+      varying vec2 vAt;
       varying vec3 vC;
       void main() {
-        float f = max(dot(normalize(vN), normalize(vV)), 0.0);
-        float a = f * f * f * uOpacity;
+        float f = 1.0 - dot(vAt, vAt);
+        if (f <= 0.0) discard;
+        float a = f * sqrt(f) * uOpacity;
         gl_FragColor = vec4(vC * a, a);
       }`,
     transparent: true,

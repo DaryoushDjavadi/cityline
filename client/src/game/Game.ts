@@ -8282,7 +8282,7 @@ export class Game {
         ?? (unemployedHere ? "Arbeitslose stellt man im Gewerbe, in der Industrie, am Hafen, Flughafen, auf dem Bauernhof, im Bergwerk oder im Tourismuszentrum an." : null)
         ?? (families.length === 0 && !service ? (isRoad(this.city, index) ? "Straße" : "Hier ist nichts gebaut.") : null),
       houseUpgrades: this.city.zones[index] === Zone.Residential && this.city.levels[index] > 0 ? this.buildHouseUpgradesView(index) : null,
-      mineEnter: mine ? { cell: index, summary: mineMaterialSummary(this.city, index), workers: staff.length } : null,
+      mineEnter: mine ? { cell: index, summary: mineDiscoveredMaterials(this.city, index).length > 0 ? mineMaterialSummary(this.city, index) : "", workers: staff.length } : null,
       supplyLine: supplyInfo ? { text: supplyInfo.line, boosted: supplyInfo.activeBoost } : null,
       budget: occupied ? cellBudget(this.city, index) : null,
       gift: families.length > 0 && !gifted ? `Studium finanzieren (${scholarshipCost(this.city.levels[index])} €)` : null,

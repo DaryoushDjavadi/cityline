@@ -43,6 +43,8 @@ export const MINE_UPGRADES: Record<Exclude<MineAction, "smelt">, MineUpgrade> = 
   },
 };
 
+/** What a miner brings in per growth tick once a vein is open; without a vein half of it. */
+export const MINE_WORKER_INCOME = 15;
 export const ORE_PER_WORKER = 2;
 export const ORE_STOCK_MAX = 200;
 export const STEEL_STOCK_MAX = 160;
@@ -533,7 +535,7 @@ export function mineMaterialShare(activeCount: number): number {
 /** Background city-tick income multiplier from active discovered materials. */
 export function mineMaterialIncomeMult(city: CityState, index: number): number {
   const mats = mineMaterials(city, index);
-  if (mats.length === 0) return 0.25;
+  if (mats.length === 0) return 0.5;
   const share = mineMaterialShare(mats.length);
   let bonus = 0;
   for (const m of mats) {

@@ -3303,22 +3303,24 @@ function mineEnterPanel(summary: string, workers: number, onEnter: () => void): 
   head.className = "insp-mine-head";
   const kicker = document.createElement("p");
   kicker.className = "insp-mine-kicker";
-  kicker.textContent = "In die Mine & Erze wählen";
+  kicker.textContent = "Unter Tage";
   const badge = document.createElement("span");
   badge.className = "insp-mine-mode";
-  badge.textContent = workers > 0 ? `${workers} Bergleute aktiv` : "Basis-Trupp bereit";
+  badge.textContent = workers > 0 ? `${workers} Bergleute` : "Noch niemand eingestellt";
   head.append(kicker, badge);
   wrap.append(head);
 
   const desc = document.createElement("p");
   desc.className = "insp-mine-desc";
-  desc.textContent = `Aktiver Abbau: ${summary}. Unten kannst du Eisen, Kohle, Kupfer & Gold parallel steuern und selbst mithelfen.`;
+  desc.textContent = summary
+    ? `Im Abbau: ${summary}. Drinnen wählst du, was abgebaut wird, suchst neue Adern und hilfst selbst mit.`
+    : "Noch keine Ader gefunden, deshalb bringt das Bergwerk nur die Hälfte. Geh hinein und spreng einen Stollen frei, der erste ist gratis.";
   wrap.append(desc);
 
   const btn = document.createElement("button");
   btn.type = "button";
   btn.className = "insp-mine-launch";
-  btn.textContent = "In die Mine";
+  btn.textContent = summary ? "In die Mine" : "Ader suchen";
   btn.addEventListener("click", onEnter);
   wrap.append(btn);
   return wrap;

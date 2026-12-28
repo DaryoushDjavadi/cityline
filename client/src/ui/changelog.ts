@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.241.0",
+    at: "28. Dez 2026, 06:20 Uhr",
+    title: "Laternenlicht und lohnende Bergwerke",
+    items: [
+      "Nachts leuchten Laternen, Hafen, Flughafen und Erlebnispark viel stimmungsvoller",
+      "Große Städte laufen nachts leichter: Die Lichtscheine brauchen kaum noch Rechenarbeit",
+      "Bergwerk lohnt sich: mehr Geld je Bergmann, und jede gefundene Ader bringt spürbar mehr",
+      "Im Bergwerk-Fenster steht jetzt klar, dass du erst eine Ader suchen solltest",
+    ],
+  },
+  {
     version: "0.240.0",
     at: "28. Dez 2026, 06:09 Uhr",
     title: "Board-Designs zum Freischalten",

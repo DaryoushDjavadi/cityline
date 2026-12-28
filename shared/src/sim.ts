@@ -9,7 +9,7 @@ import { claimGoals } from "./goals.ts";
 import { applyBoost, MONEY_CAP, stepProgress } from "./progress.ts";
 import { cellBudget, isLink, isRoad } from "./city.ts";
 import { farmStatus } from "./farm.ts";
-import { MINE_FURNACE, ORE_PER_WORKER, ORE_STOCK_MAX, STEEL_STOCK_MAX, mineMaterialIncomeMult, mineMaterialShare, mineMaterials, mineStatus, mineVeinBonusMult, mineVeinCount } from "./mine.ts";
+import { MINE_FURNACE, MINE_WORKER_INCOME, ORE_PER_WORKER, ORE_STOCK_MAX, STEEL_STOCK_MAX, mineMaterialIncomeMult, mineMaterialShare, mineMaterials, mineStatus, mineVeinBonusMult, mineVeinCount } from "./mine.ts";
 import { WOOD_PER_WORKER, WOOD_STOCK_MAX, hasSawmillNear, lumberStatus } from "./lumber.ts";
 import { isSupplyBoosted, logisticsDriverUpkeep, stepLogistics, SUPPLY_INCOME_BOOST } from "./logistics.ts";
 import { stepWildlife } from "./wildlife.ts";
@@ -796,7 +796,7 @@ export function cityLedger(city: CityState): { income: number; upkeep: number } 
       const mine = mineStatus(city, workplace);
       const deep = mine?.shaft ? 1.2 : 1;
       const matMult = mineMaterialIncomeMult(city, workplace);
-      income += 11 * skill * utility * deep * matMult * (cellBudget(city, workplace) / 100);
+      income += MINE_WORKER_INCOME * skill * utility * deep * matMult * (cellBudget(city, workplace) / 100);
       continue;
     }
     if (zone === Zone.Lumber) {
@@ -954,7 +954,7 @@ export function cityEconomyBreakdown(city: CityState): EconomyBreakdown {
       const mine = mineStatus(city, workplace);
       const deep = mine?.shaft ? 1.2 : 1;
       const matMult = mineMaterialIncomeMult(city, workplace);
-      resourcesRaw += 11 * skill * utility * deep * matMult * (cellBudget(city, workplace) / 100);
+      resourcesRaw += MINE_WORKER_INCOME * skill * utility * deep * matMult * (cellBudget(city, workplace) / 100);
       continue;
     }
     if (zone === Zone.Lumber) {
