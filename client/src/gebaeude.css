@@ -80,3 +80,49 @@
 #inspector .insp-track-roles button { min-height: 44px; padding: 4px 12px; border: 0; background: var(--ls-karte); color: var(--ls-tinte); font-size: 15px; }
 #inspector .insp-track-roles button.on { background: var(--ls-gelb); color: var(--ls-tinte); }
 #inspector .insp-hire button { min-height: 44px; padding: 4px 14px; border: 0; border-radius: 10px; background: var(--ls-gelb); box-shadow: 0 3px 0 var(--ls-gelb-tief); font: 700 15px/1.1 var(--cl-text); }
+
+/* Startbildschirm: Stadtkarten mit Bild, Werte als ruhige Zeilen statt bunter Schildchen */
+#lobby .city-thumb.placeholder { padding: 0; overflow: hidden; background: #2a8a90; }
+#lobby .city-thumb.placeholder svg { display: block; width: 100%; height: 100%; }
+#lobby .city-card { border: 0; border-radius: 14px; background: var(--ls-karte); box-shadow: 0 4px 0 var(--ls-kante); }
+#lobby .city-card-body { gap: 8px; border-top: 0; }
+#lobby .city-card-body::before, #lobby .city-card-body::after { display: none; }
+#lobby .city-card-body strong { font-size: 18px; }
+#lobby .city-card .city-stats { display: grid; gap: 4px; margin: 0; }
+#lobby .city-card .city-stat-chip { display: flex; align-items: center; gap: 7px; min-height: 0; padding: 0; border: 0; background: none; box-shadow: none; color: var(--ls-tinte); }
+#lobby .city-card .city-stat-chip span { font: 600 15px/1.25 var(--cl-text); color: inherit; }
+#lobby .city-card .city-stat-chip svg { width: 17px; height: 17px; color: var(--ls-rot); }
+#lobby .city-card .city-stat-time { color: var(--ls-tinte-2); }
+#lobby .city-card .city-stat-time svg { color: var(--ls-tinte-2); }
+#lobby .city-card { position: relative; }
+#lobby .city-card-top { position: static; }
+#lobby .city-card .city-delete { top: auto; bottom: 4px; right: 4px; display: grid; place-items: center; width: 44px; min-width: 44px; min-height: 44px; padding: 0; border: 0; border-radius: 12px; background: none; color: var(--ls-tinte-2); box-shadow: none; }
+#lobby .city-card .city-delete:hover { background: var(--ls-rot); color: #fff; }
+@media (max-width: 520px) {
+  #lobby .city-card-body { padding: 10px 11px 12px; }
+  #lobby .city-card-body strong { font-size: 15px; margin-right: -8px; overflow-wrap: anywhere; }
+}
+#lobby #lobby-profile-panel { margin-top: 12px; }
+#lobby .profile-chip-copy small { font-size: 14px; }
+/* „Neue Stadt“ steht schon als rote Karte oben, die Überzeilen sagen nichts Neues */
+#lobby #lobby-create, #lobby .lobby-kicker { display: none; }
+#lobby :is(.lobby-block, #solo-continue) { margin-top: 14px; }
+#lobby #solo-continue { width: 100%; min-height: 48px; font-size: 16px; }
+#lobby #solo-continue[hidden] { display: none; }
+#island-maker .im-slider small, #island-maker .im-seed small, #island-maker .im-name { font-size: 14px; }
+
+/* Auftragskarte: der Knopf bringt gleich das passende Werkzeug */
+#brief-go { display: block; width: 100%; min-height: 48px; margin-top: 12px; border: 0; border-radius: 11px; background: var(--ls-gelb); color: var(--ls-tinte); box-shadow: 0 3px 0 var(--ls-gelb-tief); font: 700 17px/1.1 var(--cl-text); }
+#brief-go[hidden] { display: none; }
+#brief-go:active { transform: translateY(3px); box-shadow: none; }
+#brief #brief-close { width: 44px; height: 44px; border: 0; border-radius: 12px; background: var(--ls-karte-3); box-shadow: none; font-size: 22px; }
+#brief-text { font-size: 15px; }
+
+/* Karte am Zeiger: bleibt immer ganz im Bild, am Handy über dem Finger statt darunter */
+#build-cursor { left: 0; top: 0; width: max-content; max-width: min(300px, calc(100vw - 20px)); transform: translate(min(var(--bx, 0px) + 16px, 100vw - 100% - 10px), min(var(--by, 0px) + 18px, 100dvh - 100% - 96px)); }
+@media (pointer: coarse) {
+  #build-cursor { transform: translate(clamp(10px, var(--bx, 0px) - 50%, 100vw - 100% - 10px), max(150px, var(--by, 0px) - 100% - 46px)); }
+}
+@media (max-width: 720px) {
+  body:has(:is(#toast, #life-toast):not([hidden])) #overlay-legend { visibility: hidden; }
+}

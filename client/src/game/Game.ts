@@ -110,6 +110,8 @@ import {
   beachVisitors,
   cleanChat,
   goalProgress,
+  goalStep,
+  type GoalStep,
   brushCells,
   buildMeta,
   buildingInfo,
@@ -423,7 +425,7 @@ const HINTS: Partial<Record<ToolId, string>> = {
   tvtower: `Fernsehturm (Wahrzeichen) neben eine Straße. ${COST.tower.toLocaleString("de-DE")} €. Tourismus und Einnahmen.`,
   skatepark: `Skatepark auf 4×4 freien Feldern. ${COST.skatepark.toLocaleString("de-DE")} €. Danach antippen zum Fahren und Umbauen.`,
   tierpark: `Erlebnispark neben eine Straße. ${COST.tierpark.toLocaleString("de-DE")} €. Eingangstor zum eigenen Park-Level: Gehege, Wege und Stände baust du darin.`,
-  lamp: `Laterne für die Nacht. Auf Straße oder Stromleitung; leitet Strom weiter. ${COST.lamp} €.`,
+  lamp: `Laterne für die Nacht. Auf Straße oder Leitung; leitet Strom weiter. ${COST.lamp} €.`,
   bulldoze: "Ziehen reißt Felder in einer Linie ab. Bei Leitungen reicht auch Rechtsklick auf die Leitung.",
 };
 
@@ -605,6 +607,7 @@ export class Game {
   private readonly hit = new THREE.Vector3();
   private readonly hud = createHud({
     onTool: (tool) => this.setTool(tool),
+    onGoalStep: (step) => this.goalStep(step),
     onOverlay: (overlay, enabled) => {
       if (enabled && (overlay === "mood" || overlay === "services" || overlay === "logistics")) {
         this.overlays.mood = false;
@@ -3503,6 +3506,8 @@ export class Game {
     this.flash(labels[next]);
   }
 
+  private cursorAway = 0;
+
   private hideBuildCursor(): void {
     if (this.buildCursorOn) {
       this.buildCursorOn = false;
@@ -3608,10 +3613,8 @@ export class Game {
         if (this.isExistingLink(item)) continue;
         if (this.canUse(item)) n += 1;
       }
-      const cost = n * this.cost();
-      const stats = buildMeta(this.city).stats;
-      const cap = `Strom ${stats.powerUsed}/${stats.powerCapacity} · Wasser ${stats.waterUsed}/${stats.waterCapacity}`;
-      return `${n} Feld${n === 1 ? "" : "er"} · ${cost.toLocaleString("de-DE")} € · ${cap}`;
+      if (n === 0) return "Vom Kraftwerk oder Wasserwerk zum Haus ziehen";
+      return `${n} Feld${n === 1 ? "" : "er"} · trägt Strom und Wasser`;
     }
     if (index >= 0 && BUILDINGS[this.tool as keyof typeof BUILDINGS]) {
       const reason = placeBlockReason(this.city, index, "build");
@@ -3993,6 +3996,9 @@ export class Game {
       this.refreshPreview();
     }
     this.paintBuildCursor(event.clientX, event.clientY);
+    // A finger leaves nothing behind: the card would lie on what was just built
+    window.clearTimeout(this.cursorAway);
+    if (event.pointerType === "touch") this.cursorAway = window.setTimeout(() => this.pointers.size === 0 && this.hud.setBuildCursor(null), 1800);
   }
 
   private onPointerUp(event: PointerEvent): void {
@@ -4793,7 +4799,7 @@ export class Game {
     }
     if (result.bonus) {
       this.hud.pulseFunds("good");
-      this.flash(`Nachfrage zahlt ${result.bonus.toLocaleString("de-DE")} € zurück.`);
+      this.flash(`${result.bonus.toLocaleString("de-DE")} € Zuschuss: Das wird in der Stadt gerade gebraucht.`);
     }
   }
 
@@ -5429,7 +5435,7 @@ export class Game {
       this.loadChat(payload.chat);
       this.rememberWorker(false);
       this.beginSession(Boolean(payload.level));
-      this.flash(payload.level ? "Level-Koop verbunden. Ihr baut an derselben Aufgabe." : "Verbunden. Bauaktionen laufen über den Server.");
+      this.flash(payload.level ? "Level-Koop verbunden. Ihr baut an derselben Aufgabe." : "Deine Stadt ist bereit.");
       if (!payload.level) {
         // After the first frame the city is painted — publish a lobby shot for “Jetzt online”.
         window.setTimeout(() => this.publishRoomThumb(), 700);
@@ -5814,7 +5820,7 @@ export class Game {
     document.body.dataset.powerNet = live.power ? "on" : "off";
     document.body.dataset.waterNet = live.water ? "on" : "off";
     this.hud.setOverlays(live);
-    this.hud.setStats(meta, (bit) => goalProgress(this.city, bit));
+    this.hud.setStats(meta, (bit) => goalProgress(this.city, bit), (bit) => (this.briefOpen ? goalStep(this.city, bit) : null));
     this.hud.setBuildUnlock(Math.max(meta.progress?.rank ?? 0, rankFor(meta.stats.population)), this.playKind === "level");
     this.lastStats = meta.stats;
     this.syncWildlifeUi();
@@ -6761,10 +6767,24 @@ export class Game {
     if (!level && !this.city.relaxed) this.hud.showQuestIntro();
   }
 
+  private goalStep(step: GoalStep): void {
+    this.setBriefOpen(false);
+    playSfx("click");
+    if (step.tool) this.setTool(step.tool as ToolId);
+    else if (step.staff) this.hireAll(-1);
+    else if (step.cell !== undefined && step.cell >= 0) {
+      this.focusLogisticsDepot(step.cell);
+    }
+  }
+
   private setBriefOpen(open: boolean): void {
     this.briefOpen = open;
     this.hud.setBriefOpen(open);
-    if (open) this.shrinkCompactHud("brief");
+    if (open) {
+      this.shrinkCompactHud("brief");
+      // The button in the card is only worked out while the card is open
+      this.publish(this.currentMeta());
+    }
   }
 
   private setRosterOpen(open: boolean): void {
@@ -10100,7 +10120,7 @@ export class Game {
       if (name) this.noteMilestone(`hat ${name} gebaut`);
     }
     if (!result.ok && !quiet) this.flash(REASONS[result.reason ?? "rejected"] ?? "Das geht so nicht.");
-    else if (darkLamp) this.flash("Laterne steht, bleibt aber dunkel: Ihr fehlt Strom. Neben ein versorgtes Haus oder an eine Stromleitung stellen.");
+    else if (darkLamp) this.flash("Laterne steht, bleibt aber dunkel: Ihr fehlt Strom. Neben ein versorgtes Haus oder an eine Leitung stellen.");
     else if (result.ok && command.type === "service" && command.kind === ServiceKind.Logistics) this.flash("Spedition gebaut! Tippe sie an und stelle Fahrer ein, damit LKWs losfahren.");
     else if (result.ok && command.type === "service" && command.kind === ServiceKind.Skatepark) this.flash("Skatepark gebaut! Tippe ihn an: losfahren oder umbauen.");
     else if (result.ok && command.type === "service" && command.kind === ServiceKind.Supermarket) this.flash("Supermarkt gebaut! Tippe ihn an, um den Lebensmittelpreis einzustellen.");

@@ -9,6 +9,7 @@ import {
   currentGoal,
   formatClock,
   GOALS,
+  type GoalStep,
   RANKS,
   rankFor,
   LEVELS,
@@ -49,6 +50,7 @@ import { wireActionButton } from "./actionButton.ts";
 import { defaultAvatarForSeed, type AvatarConfig } from "./avatarConfig.ts";
 import { AvatarEditor } from "./avatarEditor.ts";
 import { playAvatarEntrance } from "./avatarEntrance.ts";
+import { islandPicture } from "./islandPicture.ts";
 import { cityStatTiers, SVG_STAT_CLOCK, SVG_STAT_COIN, SVG_STAT_PEOPLE } from "./cityStats.ts";
 import type { CloudStatus } from "../game/cloudProfile.ts";
 import type { OpenProfile } from "../../../shared/src/index.ts";
@@ -343,6 +345,8 @@ export interface InspectView {
 
 export interface HudControls {
   onTool: (tool: ToolId) => void;
+  /** The button in the contract card: do the next thing for it. */
+  onGoalStep: (step: GoalStep) => void;
   onOverlay: (overlay: "zones" | "power" | "water" | "mood" | "services" | "logistics" | "contour", enabled: boolean) => void;
   onLeave: () => void;
   onNewSolo: () => void;
@@ -445,7 +449,7 @@ export type QuestProgress = (bit: number) => GoalProgress;
 
 export interface Hud {
   setTool: (tool: ToolId) => void;
-  setStats: (meta: SimMeta, progress?: QuestProgress) => void;
+  setStats: (meta: SimMeta, progress?: QuestProgress, step?: (bit: number) => GoalStep | null) => void;
   /** New city or room: forget seen quests so loading a save does not celebrate old ones. */
   resetQuests: () => void;
   showQuestIntro: () => void;
@@ -602,6 +606,9 @@ export function createHud(events: HudControls): Hud {
   const briefGoals = required("#brief-goals");
   const briefTime = required("#brief-time");
   const briefRetry = requiredButton("#brief-retry");
+  const briefGo = requiredButton("#brief-go");
+  let briefStep: GoalStep | null = null;
+  briefGo.addEventListener("click", () => briefStep && events.onGoalStep(briefStep));
   const mission = required("#mission-summary");
   const roster = required("#roster");
   const rosterList = required("#roster-list");
@@ -1275,7 +1282,7 @@ export function createHud(events: HudControls): Hud {
       activeTool = tool;
       paintMenu();
     },
-    setStats(meta, progress) {
+    setStats(meta, progress, step) {
       const climate = climateAt(meta.tick);
       clock.textContent = climate.clock;
       werte.setClock(climate.clock, climate.weatherLabel);
@@ -1341,6 +1348,9 @@ export function createHud(events: HudControls): Hud {
       briefGoals.hidden = true;
       briefTime.hidden = true;
       briefRetry.hidden = true;
+      briefStep = goal ? step?.(goal.bit) ?? null : null;
+      briefGo.hidden = !briefStep;
+      if (briefStep && briefGo.textContent !== briefStep.label) briefGo.textContent = briefStep.label;
       if (goal) {
         briefKicker.textContent = `Auftrag ${done + 1}/${GOALS.length}`;
         briefTitle.textContent = goal.title;
@@ -1642,6 +1652,7 @@ export function createHud(events: HudControls): Hud {
       briefGoals.hidden = !levelMode;
       briefTime.hidden = true;
       briefRetry.hidden = !levelMode;
+      if (levelMode) briefGo.hidden = true;
       if (levelMode) briefPay.hidden = true;
     },
     setLevelBrief(status) {
@@ -1878,8 +1889,8 @@ export function createHud(events: HudControls): Hud {
       buildCursor.dataset.kind = view.kind ?? "build";
       buildCursorTool.textContent = view.label;
       buildCursorHint.textContent = view.hint ?? "Doppelklick beendet";
-      buildCursor.style.left = `${Math.round(view.x)}px`;
-      buildCursor.style.top = `${Math.round(view.y)}px`;
+      buildCursor.style.setProperty("--bx", `${Math.round(view.x)}px`);
+      buildCursor.style.setProperty("--by", `${Math.round(view.y)}px`);
     },
     setPeerCursors(cursors) {
       const existing = new Map(
@@ -2811,7 +2822,7 @@ function liveCityCard(entry: RoomCard, onJoin: () => void): HTMLElement {
     const placeholder = document.createElement("div");
     placeholder.className = "city-thumb placeholder";
     placeholder.setAttribute("aria-hidden", "true");
-    placeholder.textContent = (label[0] ?? "S").toLocaleUpperCase("de-DE");
+    placeholder.innerHTML = islandPicture(entry.code, entry.population);
     top.append(placeholder);
   }
   const badge = document.createElement("em");
@@ -2898,13 +2909,14 @@ function cityCard(entry: RoomCard, options: { onOpen: () => void; onDelete: () =
     const placeholder = document.createElement("div");
     placeholder.className = "city-thumb placeholder";
     placeholder.setAttribute("aria-hidden", "true");
-    placeholder.textContent = (label[0] ?? "S").toLocaleUpperCase("de-DE");
+    placeholder.innerHTML = islandPicture(entry.code, entry.population);
     top.append(placeholder);
   }
   const remove = document.createElement("button");
   remove.type = "button";
   remove.className = "city-delete";
-  remove.textContent = "Löschen";
+  remove.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6.500 7l1 13h9l1-13M10 11v5M14 11v5"/></svg>';
+  remove.title = "Löschen";
   remove.setAttribute("aria-label", `${label} löschen`);
   remove.addEventListener("click", (event) => {
     event.stopPropagation();
@@ -3138,7 +3150,7 @@ function formatSavedAt(iso?: string): string | null {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return null;
   const diff = Date.now() - date.getTime();
-  if (diff < 45_000) return "gerade eben";
+  if (diff < 45_000) return "jetzt";
   if (diff < 3_600_000) return `vor ${Math.max(1, Math.floor(diff / 60_000))} Min.`;
   if (diff < 22 * 3_600_000) return `vor ${Math.max(1, Math.floor(diff / 3_600_000))} Std.`;
   if (diff < 48 * 3_600_000) return "gestern";
