@@ -7,8 +7,23 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.236.0",
+    at: "28. Dez 2026, 04:30 Uhr",
+    title: "Surfen von Grund auf neu",
+    items: [
+      "Neue Physik: Die Schwerkraft zieht dich die Wand hinunter, das Wasser zieht dich wieder hoch, die Kante hält die Spur. Runter gibt Tempo, rauf kostet Tempo",
+      "Der Stick zeigt dahin, wo du auf der Welle hinwillst: rauf, runter, vor oder zurück zur Lippe. Loslassen fährt in der Pocket weiter",
+      "Größere, höhere Wellen mit längerer Wand und längeren Rides",
+      "Top-Turn, Lip-Snap und Cutback werden erkannt. Verschiedene Manöver hintereinander zählen immer mehr",
+      "Mit viel Tempo über die Kante fliegst du, mit wenig drehst du unter der Lippe um",
+      "Bremsen lässt dich in die Tube fallen. Drinnen folgt die Kamera direkt hinter dir",
+      "Die Kante wirft beim Drehen einen Wasserfächer nach außen",
+      "Weißwasser ist kein sofortiger Sturz mehr: Wer nach vorn drückt, kommt oft wieder an die Wand",
+    ],
+  },
+  {
     version: "0.235.0",
-    at: "28. Dez 2026, 04:20 Uhr",
+    at: "28. Dez 2026, 04:12 Uhr",
     title: "Snowboard mit zwei Sticks, Pistenraupe und längeres Seil",
     items: [
       "Snowboarden steuert sich jetzt wie Skaten und Wakeboarden: links fahren, rechter Stick runter in die Knie und nach oben schnippen für den Ollie",

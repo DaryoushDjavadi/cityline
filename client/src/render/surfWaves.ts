@@ -98,7 +98,7 @@ export interface SurfSurfaceSample {
   waveProgress: number;
   /** Signed lateral distance from the breaking peak in peelDir (+ = open shoulder, - = whitewater). */
   distToPeel: number;
-  /** Local cross-section coordinate relative to dominant wave crest (negative = front trough/face). */
+  /** Place on the wave: 0 at the crest, about -4 at the foot of the face whatever its size, positive on the back in metres. */
   relDepth: number;
   /** Under the throwing lip. */
   inBarrel: boolean;
@@ -158,6 +158,9 @@ export function makeWaveColumn(): WaveColumn {
   return { z: new Float64Array(CP), y: new Float64Array(CP), thrown: 0, broken: 0, lip: 0, height: 0 };
 }
 
+/** A higher wave also has the longer wall. */
+const faceWidth = (height: number): number => clamp(height / 3, 0.72, 1.7);
+
 /**
  * Build one slice of the wave. `ahead` is the distance to the breaking point:
  * > 0 open shoulder, ~0 the lip starts to throw, < 0 tube, then whitewater.
@@ -169,7 +172,7 @@ export function shapeWaveColumn(out: WaveColumn, ahead: number, height: number, 
   // Soft sections crumble at once, hollow ones stay open for a while
   const broken = smoothstep((-ahead - (0.6 + hollow * 7)) / (3 + hollow * 2.5));
   const tired = lerp(1, 0.5, smoothstep((-ahead - 12) / 45));
-  const width = clamp(height / 3, 0.72, 1.2);
+  const width = faceWidth(height);
   const h = height * shoulder;
   for (let k = 0; k < CP; k += 1) {
     const sw = SWELL[k]!;
@@ -186,8 +189,10 @@ export function shapeWaveColumn(out: WaveColumn, ahead: number, height: number, 
       const churn = k > 1 && k < 13
         ? 0.1 * Math.sin(along * 1.35 + k * 1.6 + time * 5.2) + 0.07 * Math.sin(along * 0.47 + time * 1.7) + 0.06 * Math.sin(along * 2.7 - k * 2.6 - time * 7.4)
         : 0;
-      z = lerp(z, bo[0] + churn * 3.2, broken);
-      y = lerp(y, Math.max(0, bo[1] * tired + churn * tired), broken);
+      // The boiling starts when the lip has come down, a falling lip still has a clean edge
+      const boil = churn * broken;
+      z = lerp(z, bo[0] + boil * 3.2, broken);
+      y = lerp(y, Math.max(0, bo[1] * tired + boil * tired), broken);
     }
     const front = z < 0 ? width : 1;
     out.z[k] = z * front;
@@ -328,7 +333,7 @@ export class SurfWaveSim {
     // Two swells with nearly the same period run through each other: they add up to sets and cancel out in between
     const set = 0.5 + 0.5 * Math.sin(this.waveCounter * 1.05 + 1.2);
     const { height, clean, skew } = this.surf;
-    const hVar = (2.3 + 0.95 * set + this.roll() * 0.25) * height;
+    const hVar = (2.9 + 1.25 * set + this.roll() * 0.3) * height;
     slot.shift = (this.roll() - 0.5) * this.spot.zoneLength * 0.2;
     slot.skew = skew + (this.roll() - 0.5) * 0.13;
     slot.bend = 0.7 + this.roll() * 0.65;
@@ -336,7 +341,7 @@ export class SurfWaveSim {
     slot.active = true;
     slot.progress = initialProgress;
     slot.peakHeight = customHeight ?? hVar;
-    slot.travelSpeed = 3.25 + (slot.peakHeight - 2.2) * 0.45;
+    slot.travelSpeed = 3 + (slot.peakHeight - 2.9) * 0.3;
     this.syncWaveKinematics(slot);
   }
 
@@ -534,7 +539,7 @@ export class SurfWaveSim {
           domPeel = w.peelSpeed;
           domProg = w.progress;
           domDistPeel = (along - w.peelAlong) * this.spot.peelDir;
-          domRelDepth = relShore;
+          domRelDepth = relShore < 0 ? relShore / faceWidth(col.height) : relShore;
           domThrown = col.thrown * (1 - col.broken);
           domRide = w.ride;
         }

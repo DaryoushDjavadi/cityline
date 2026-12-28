@@ -1397,8 +1397,8 @@ body[data-cheer] #life-toast { visibility: hidden; }
   .surf-guide-text strong { font-size: 14px; white-space: nowrap; }
   .surf-guide-text small { font-size: 14px; white-space: nowrap; }
   .surf-hud .wb-callout { top: calc(env(safe-area-inset-top, 0px) + 124px) !important; }
-  .surf-hud .wb-stick-base { width: 122px; height: 122px; background: color-mix(in srgb, var(--ls-pflaume-tief) 45%, transparent); }
-  .surf-hud .wb-stick-knob { width: 34px; height: 34px; }
+  .surf-hud .wb-stick-base { width: 140px; height: 140px; background: color-mix(in srgb, var(--ls-pflaume-tief) 45%, transparent); }
+  .surf-hud .wb-stick-knob { width: 42px; height: 42px; }
   .surf-hud .wb-stick-lbl.wb-lbl-l { left: 5px; }
   .surf-hud .wb-stick-lbl.wb-lbl-r { right: 5px; }
   .surf-hud .wb-trick-btn { min-width: 88px; height: 46px; min-height: 46px; padding: 0 12px; }
