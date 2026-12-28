@@ -388,6 +388,47 @@ export class SurfWaveSim {
     return (lerp(-L * 0.36, L * 0.4, ride) - wait * 12) * this.spot.peelDir + w.shift * (1 - ride);
   }
 
+  /** All that makes the next waves, so that friends in one room ride the same ones. */
+  snapshot(): number[] {
+    const r = (v: number): number => Math.round(v * 1e4) / 1e4;
+    const out = [r(this.time), r(this.nextIn), this.dice, this.nextSlot, this.waveCounter];
+    for (const w of this.waves) out.push(w.active ? 1 : 0, r(w.progress), r(w.peakHeight), r(w.shift), r(w.skew), r(w.bend), r(w.hollow), r(w.travelSpeed));
+    return out;
+  }
+
+  /** Take over the waves of a friend. `gently`: somebody is riding here, small differences only slide over. False = not taken, try again later. */
+  adopt(data: readonly number[], gently: boolean): boolean {
+    if (data.length !== 5 + this.waves.length * 8) return false;
+    const near = this.waves.every((w, i) => {
+      const at = 5 + i * 8;
+      return w.active === (data[at] === 1) && (!w.active || (Math.abs(w.progress - data[at + 1]!) < 0.05 && Math.abs(w.peakHeight - data[at + 2]!) < 0.01));
+    });
+    if (!near && gently) return false;
+    this.time = data[0]!;
+    this.nextIn = data[1]!;
+    this.dice = data[2]! >>> 0;
+    this.nextSlot = Math.max(0, Math.min(this.waves.length - 1, Math.round(data[3]!)));
+    this.waveCounter = data[4]!;
+    this.waves.forEach((w, i) => {
+      const at = 5 + i * 8;
+      if (near) {
+        w.progress += (data[at + 1]! - w.progress) * (gently ? 0.2 : 0.6);
+        return;
+      }
+      w.active = data[at] === 1;
+      w.progress = data[at + 1]!;
+      w.peakHeight = data[at + 2]!;
+      w.shift = data[at + 3]!;
+      w.skew = data[at + 4]!;
+      w.bend = data[at + 5]!;
+      w.hollow = data[at + 6]!;
+      w.travelSpeed = Math.max(1, data[at + 7]!);
+      if (w.active) this.syncWaveKinematics(w);
+      else w.envelope = 0;
+    });
+    return true;
+  }
+
   /** Advance wave sets by dt seconds. */
   step(dt: number): void {
     const cdt = Math.min(0.08, Math.max(0, dt));

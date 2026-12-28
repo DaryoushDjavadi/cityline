@@ -2452,6 +2452,7 @@ export class Game {
     this.emitPresence(time, false);
     this.emitRidePresence(time, false);
     this.emitFigure(time);
+    this.emitWaves(time);
     const updateStart = performance.now();
     this.view.update(simDt, this.camera.target);
     this.view.lastUpdateMs = performance.now() - updateStart;
@@ -2735,6 +2736,7 @@ export class Game {
         harborCell,
         riderConfig,
         startAt: near,
+        seat: this.mode === "multi" ? this.playerSlot : 0,
         onExit: (sx, sz) => {
           this.camera.lookAt(sx, sz);
           this.camera.update(0);
@@ -5751,6 +5753,23 @@ export class Game {
     }
   }
 
+  private wavesAt = 0;
+
+  /** The first player in the room says how the waves run where somebody surfs. */
+  private emitWaves(time: number): void {
+    if (this.mode !== "multi" || !this.socket?.connected || this.peers.length < 2 || time - this.wavesAt < 1600) return;
+    if (this.peers.some((player) => !this.isSelfPlayer(player.id) && player.slot < this.playerSlot)) return;
+    const places: { x: number; z: number }[] = this.peers.flatMap((player) => (player.doing === "Surft" ? this.view.peerFigures.place(player.id) ?? [] : []));
+    if (this.surfRide.active) places.unshift(this.surfRide.state);
+    if (places.length === 0) return;
+    // Two breaks in use: in turns
+    const place = places[Math.floor(time / 1600) % places.length]!;
+    const sim = this.view.surfWaves.nearest(place.x, place.z);
+    if (!sim) return;
+    this.wavesAt = time;
+    this.socket.emit("peer", { k: "w", id: this.view.surfWaves.sims.indexOf(sim), waves: sim.snapshot() });
+  }
+
   private lookOf(id: string): AvatarConfig | null {
     const look = this.peers.find((player) => player.id === id)?.avatar;
     return look ? sanitizeAvatarConfig(look, id) : null;
@@ -7069,6 +7088,10 @@ export class Game {
       }
     } else if (body.k === "m" && typeof body.text === "string") {
       showCoopChip(name, body.text.slice(0, 60), slot, "mile");
+    } else if (body.k === "w" && slot < this.playerSlot) {
+      const sim = this.view.surfWaves.sims[Number(body.id)];
+      const waves = (body as { waves?: unknown }).waves;
+      if (sim && Array.isArray(waves)) sim.adopt(waves as number[], this.surfRide.active && this.surfRide.state.mode !== "paddling");
     }
   }
 

@@ -491,6 +491,7 @@ export function attachCityServer(io: Server): {
     let peerGhostAt = 0;
     let peerReactAt = 0;
     let peerMileAt = 0;
+    let peerWaveAt = 0;
     socket.on("peer", (payload: unknown) => {
       if (!joined || !payload || typeof payload !== "object") return;
       const body = payload as { k?: unknown; cells?: unknown; id?: unknown; text?: unknown };
@@ -511,6 +512,13 @@ export function attachCityServer(io: Server): {
         if (!text || now - peerMileAt < 15_000) return;
         peerMileAt = now;
         out = { k: "m", text };
+      } else if (body.k === "w") {
+        // Friends surf the same waves: numbers of one break
+        const waves = (body as { waves?: unknown }).waves;
+        const spot = Number(body.id);
+        if (now - peerWaveAt < 700 || !Array.isArray(waves) || waves.length > 80 || !waves.every((v) => typeof v === "number" && Number.isFinite(v)) || !Number.isInteger(spot) || spot < 0 || spot > 15) return;
+        peerWaveAt = now;
+        out = { k: "w", id: spot, waves };
       }
       if (!out) return;
       const message = { ...out, playerId: joined.player.id, name: joined.player.name, slot: joined.player.slot };
@@ -853,7 +861,7 @@ function seatPlayer(room: Room, socket: Socket, name: string, clientId: string):
     clientId,
     name,
     socket,
-    slot: room.players.length,
+    slot: [0, 1, 2, 3, 4, 5, 6, 7].find((slot) => room.players.every((entry) => entry.slot !== slot)) ?? room.players.length,
     lookX: 0,
     lookZ: 0,
     doing: "",

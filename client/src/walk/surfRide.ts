@@ -67,6 +67,8 @@ export interface SurfRideHost {
   sims?: readonly SurfWaveSim[];
   /** Start paddling at this place on the water. */
   startAt?: { x: number; z: number };
+  /** Place in the line-up when friends surf together, 0 = right at the peak. */
+  seat?: number;
   harborCell: number;
   riderConfig?: AvatarConfig;
   onExit: (x: number, z: number) => void;
@@ -1001,6 +1003,8 @@ export class SurfRide {
     this.actionPressed = false;
 
     this.phys = createSurfPhysicsState(host.sim.spot);
+    this.phys.x += this.aside(host).x;
+    this.phys.z += this.aside(host).z;
     if (host.startAt) {
       this.phys.x = host.startAt.x;
       this.phys.z = host.startAt.z;
@@ -1108,13 +1112,19 @@ export class SurfRide {
     this.showCallout(this.spotTitle());
   }
 
+  /** Friends sit next to each other, not on top. */
+  private aside(host: SurfRideHost): { x: number; z: number } {
+    const step = (host.seat ?? 0) * 5 * host.sim.spot.peelDir;
+    return { x: host.sim.spot.alongDirX * step, z: host.sim.spot.alongDirZ * step };
+  }
+
   /** Jump straight to the lineup buoys if the player surfed far down the beach. */
   warpToLineup(): void {
     if (!this.host || !this.phys) return;
     const spot = this.host.sim.spot;
     this.phys.mode = "paddling";
-    this.phys.x = spot.lineupX;
-    this.phys.z = spot.lineupZ;
+    this.phys.x = spot.lineupX + this.aside(this.host).x;
+    this.phys.z = spot.lineupZ + this.aside(this.host).z;
     this.phys.vx = 0;
     this.phys.vz = 0;
     this.phys.speed = 0;
