@@ -7,6 +7,14 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.242.1",
+    at: "28. Dez 2026, 06:54 Uhr",
+    title: "Legende am PC",
+    items: [
+      "Die Legende der Karten-Ansichten liegt am PC links unten und verdeckt den Baupreis nicht mehr",
+    ],
+  },
+  {
     version: "0.242.0",
     at: "28. Dez 2026, 06:50 Uhr",
     title: "Weißer Schnee und klare Tasten",
