@@ -53,7 +53,7 @@ export class SkateFigure {
     b.step(dt, input);
     if (b.mode !== "crash" && b.mode !== "air") {
       const jump = wrap(before - this.target(b));
-      if (Math.abs(jump) > 0.15 && Math.abs(jump) < 1.3) this.yawErr = wrap(this.yawErr + jump);
+      if (Math.abs(jump) > 0.15 && Math.abs(jump) < 1.75) this.yawErr = wrap(this.yawErr + jump);
     }
     this.yawErr *= Math.exp(-11 * dt);
   }
@@ -93,7 +93,7 @@ export class SkateFigure {
     // Nose up: at the pop, on two wheels, on the back axle
     const back = b.fakie ? -1 : 1;
     const pop = this.popTime < 0.34 ? Math.sin((this.popTime / 0.34) * Math.PI) * 0.5 : 0;
-    const manual = b.manual ? 0.3 - b.balance * 0.14 : b.grind?.name === "5-0 Grind" ? 0.24 : b.grind?.name === "Nosegrind" ? -0.24 : 0;
+    const manual = b.manual ? 0.3 - b.balance * 0.14 : b.grind?.name === "5-0 Grind" ? 0.24 : b.grind?.name === "Tail Stall" ? 0.3 : b.grind?.name === "Blunt Stall" ? 0.5 : b.grind?.name === "Nosegrind" ? -0.24 : 0;
     this.nose += (manual * back + pop - this.nose) * Math.min(1, dt * 18);
     const flip = b.flip;
     const p = flip ? Math.min(1, flip.at) : 0;
@@ -113,10 +113,10 @@ export class SkateFigure {
     const flat = b.mode === "ground" && Math.abs(b.rise) < 0.12 && !b.manual && !loaded;
     const wants = flat && input.push > -0.25 && b.speed < (input.push > 0.25 ? 8.4 : 4.9);
     if (this.push > 0 || (wants && (this.pushRest -= dt) <= 0)) {
-      this.push += dt / 0.62;
+      this.push += dt / 0.9;
       if (this.push >= 1 || !flat) {
         this.push = 0;
-        this.pushRest = 0.16;
+        this.pushRest = input.push > 0.25 ? 0.05 : 0.45;
       }
     }
     this.rider.update(dt, {

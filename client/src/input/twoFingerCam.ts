@@ -35,8 +35,8 @@ const MIN_RELIABLE_DIST = 24;
 const MAX_STEP_ZOOM = 1.35;
 /** Tilt per px of vertical midpoint slide (same as the old tilt-dominant rate). */
 const TILT_RATE = 0.0048;
-/** Horizontal pan per px of horizontal midpoint slide. */
-const PAN_RATE = 0.85;
+/** Horizontal pan per px of horizontal midpoint slide: the ground follows the fingers, as with one finger. */
+const PAN_RATE = 1;
 
 const ZERO: TwoFingerDelta = { zoom: 1, dAzimuth: 0, dPolar: 0, panX: 0, panY: 0 };
 
@@ -68,7 +68,7 @@ export function twoFingerDelta(prev: TwoFingerSample, now: TwoFingerSample): Two
     zoom,
     dAzimuth,
     dPolar: -dMidY * TILT_RATE,
-    panX: -dMidX * PAN_RATE,
+    panX: dMidX * PAN_RATE,
     panY: 0,
   };
 }

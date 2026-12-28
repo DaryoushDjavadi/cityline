@@ -859,8 +859,36 @@ function smoothstep(edge0: number, edge1: number, x: number): number {
   return t * t * (3 - 2 * t);
 }
 
+/** Anchor of the skate park on this cell, or -1. Its sixteen cells reach from one before to two behind the anchor. */
+function skateAnchor(city: CityState, x: number, y: number): number {
+  const kind = city.services[cellIndex(city, x, y)];
+  if (kind === ServiceKind.Skatepark) return cellIndex(city, x, y);
+  if (kind !== ServiceKind.SkateparkPart) return -1;
+  for (let dy = -2; dy <= 1; dy += 1) {
+    for (let dx = -2; dx <= 1; dx += 1) {
+      if (inBounds(city, x + dx, y + dy) && city.services[cellIndex(city, x + dx, y + dy)] === ServiceKind.Skatepark) return cellIndex(city, x + dx, y + dy);
+    }
+  }
+  return -1;
+}
+
+/** Height a skate park levels its plot to: as much ground is cut away uphill as is filled in downhill. */
+export function skateLevel(city: CityState, anchor: number): number {
+  const ax = anchor % city.width;
+  const ay = Math.floor(anchor / city.width);
+  let sum = 0;
+  for (let dy = -1; dy <= 2; dy += 1) for (let dx = -1; dx <= 2; dx += 1) sum += plotHeight(city, ax + dx, ay + dy, inBounds(city, ax + dx, ay + dy) ? cellIndex(city, ax + dx, ay + dy) : -1);
+  return sum / 16;
+}
+
 /** `pad`: treat this cell as if a building already stood on it. */
 export function cellHeight(city: CityState, x: number, y: number, pad = -1): number {
+  if (!inBounds(city, x, y)) return 0;
+  const skate = skateAnchor(city, x, y);
+  return skate >= 0 ? skateLevel(city, skate) : plotHeight(city, x, y, pad);
+}
+
+function plotHeight(city: CityState, x: number, y: number, pad: number): number {
   if (!inBounds(city, x, y)) return 0;
   const index = cellIndex(city, x, y);
   const raw = rawHill(city, x, y);
@@ -903,10 +931,7 @@ let stillSands: Float64Array | null = null;
 function rememberedHeights(city: CityState): HeightMemory {
   const ground = city.width + ":" + city.height + ":" + genKey(city.gen);
   const known = heightMemory.get(city);
-  let coast = !known || known.ground !== ground;
-  // The distance to the water shapes the hills far around: a changed coast starts over
-  for (let i = 0; !coast && i < city.terrain.length; i += 1) coast = known!.terrain[i] !== city.terrain[i];
-  if (!known || coast) {
+  if (!known || known.ground !== ground) {
     const heights = new Float64Array((city.width + 1) * (city.height + 1)).fill(NaN);
     const fresh: HeightMemory = {
       heights, sands: heights.slice(), ground, terrain: city.terrain.slice(), sculpt: city.sculpt.slice(), roads: city.roads.slice(), levels: city.levels.slice(), services: city.services.slice(),
@@ -914,8 +939,22 @@ function rememberedHeights(city: CityState): HeightMemory {
     heightMemory.set(city, fresh);
     return fresh;
   }
-  const { sculpt, roads, levels, services, heights } = known;
+  const { terrain, sculpt, roads, levels, services, heights, sands } = known;
   const row = city.width + 1;
+  // The distance to the water shapes the hills around a changed shore, as far as waterDistance looks
+  const reach = (hasRelief(city.gen) ? 4 : WATER_SCAN_RADIUS) + 1;
+  for (let i = 0; i < terrain.length; i += 1) {
+    if (terrain[i] === city.terrain[i]) continue;
+    terrain[i] = city.terrain[i]!;
+    const x = i % city.width;
+    const y = Math.floor(i / city.width);
+    for (let vy = Math.max(0, y - reach); vy <= Math.min(city.height, y + reach + 1); vy += 1) {
+      const from = vy * row + Math.max(0, x - reach);
+      const to = vy * row + Math.min(city.width, x + reach + 1) + 1;
+      heights.fill(NaN, from, to);
+      sands.fill(NaN, from, to);
+    }
+  }
   for (let i = 0; i < roads.length; i += 1) {
     if (roads[i] === city.roads[i] && levels[i] === city.levels[i] && services[i] === city.services[i] && sculpt[i] === city.sculpt[i]) continue;
     roads[i] = city.roads[i]!;
@@ -966,6 +1005,9 @@ function cornerHeight(city: CityState, vx: number, vy: number, pad = -1): number
     const y = vy + dy;
     if (!inBounds(city, x, y)) continue;
     const index = cellIndex(city, x, y);
+    // The slab stays level up to its edge, also next to a street that lies higher or lower
+    const skate = skateAnchor(city, x, y);
+    if (skate >= 0) return skateLevel(city, skate);
     const height = cellHeight(city, x, y, pad);
     sum += height;
     count += 1;

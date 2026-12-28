@@ -29,7 +29,7 @@ export { findSurfBreakSpot, findSurfSpots, type SurfBreakSpot, type SurfSectionK
 export const SURF_WATER_Y = 0.14;
 
 /** Number of pre-allocated wave mesh slots per spot (zero geometry churn per frame). */
-export const WAVE_SLOTS = 5;
+export const WAVE_SLOTS = 6;
 /** The swell is visible this long (share of a run) before it reaches the reef. */
 const LEAD = 0.95;
 /** The swell line is longer than the part that breaks: its ends fade out in the open sea. */
@@ -168,7 +168,7 @@ const faceWidth = (height: number): number => clamp(height / 3, 0.72, 1.7);
 export function shapeWaveColumn(out: WaveColumn, ahead: number, height: number, hollow: number, zoneLength: number, time: number, along: number): void {
   const steep = smoothstep((19 - ahead) / 15);
   const shoulder = ahead > 5 ? lerp(1, 0.34, smoothstep((ahead - 5) / (zoneLength * 0.46))) : 1;
-  const thrown = clamp01((2.2 - ahead) / 7) * hollow;
+  const thrown = clamp01((2 - ahead) / 5.4) * hollow;
   // Soft sections crumble at once, hollow ones stay open for a while
   const broken = smoothstep((-ahead - (0.6 + hollow * 7)) / (3 + hollow * 2.5));
   const tired = lerp(1, 0.5, smoothstep((-ahead - 12) / 45));
@@ -341,7 +341,7 @@ export class SurfWaveSim {
     slot.active = true;
     slot.progress = initialProgress;
     slot.peakHeight = customHeight ?? hVar;
-    slot.travelSpeed = 3 + (slot.peakHeight - 2.9) * 0.3;
+    slot.travelSpeed = 2.8 + (slot.peakHeight - 2.9) * 0.3;
     this.syncWaveKinematics(slot);
   }
 
@@ -386,6 +386,47 @@ export class SurfWaveSim {
     // Before the first break the lip still waits outside the zone
     const wait = 1 - smoothstep((p - 0.03) / 0.12);
     return (lerp(-L * 0.36, L * 0.4, ride) - wait * 12) * this.spot.peelDir + w.shift * (1 - ride);
+  }
+
+  /** All that makes the next waves, so that friends in one room ride the same ones. */
+  snapshot(): number[] {
+    const r = (v: number): number => Math.round(v * 1e4) / 1e4;
+    const out = [r(this.time), r(this.nextIn), this.dice, this.nextSlot, this.waveCounter];
+    for (const w of this.waves) out.push(w.active ? 1 : 0, r(w.progress), r(w.peakHeight), r(w.shift), r(w.skew), r(w.bend), r(w.hollow), r(w.travelSpeed));
+    return out;
+  }
+
+  /** Take over the waves of a friend. `gently`: somebody is riding here, small differences only slide over. False = not taken, try again later. */
+  adopt(data: readonly number[], gently: boolean): boolean {
+    if (data.length !== 5 + this.waves.length * 8) return false;
+    const near = this.waves.every((w, i) => {
+      const at = 5 + i * 8;
+      return w.active === (data[at] === 1) && (!w.active || (Math.abs(w.progress - data[at + 1]!) < 0.05 && Math.abs(w.peakHeight - data[at + 2]!) < 0.01));
+    });
+    if (!near && gently) return false;
+    this.time = data[0]!;
+    this.nextIn = data[1]!;
+    this.dice = data[2]! >>> 0;
+    this.nextSlot = Math.max(0, Math.min(this.waves.length - 1, Math.round(data[3]!)));
+    this.waveCounter = data[4]!;
+    this.waves.forEach((w, i) => {
+      const at = 5 + i * 8;
+      if (near) {
+        w.progress += (data[at + 1]! - w.progress) * (gently ? 0.2 : 0.6);
+        return;
+      }
+      w.active = data[at] === 1;
+      w.progress = data[at + 1]!;
+      w.peakHeight = data[at + 2]!;
+      w.shift = data[at + 3]!;
+      w.skew = data[at + 4]!;
+      w.bend = data[at + 5]!;
+      w.hollow = data[at + 6]!;
+      w.travelSpeed = Math.max(1, data[at + 7]!);
+      if (w.active) this.syncWaveKinematics(w);
+      else w.envelope = 0;
+    });
+    return true;
   }
 
   /** Advance wave sets by dt seconds. */

@@ -67,6 +67,19 @@ for (const x of [-14, -10, -6]) {
   const spin = ride(b, 14, (_, s) => ({ push: 0.5, crouch: true, steer: s.mode === "air" && Math.abs(s.spin.angle) < 2.7 ? 1 : 0 }));
   assert.ok(spin.names.includes("180°"), "180 in the ramp");
 }
+// Coping: forwards after leaving the ramp stops on the pipe, letting go rolls back in; with the stick to a side it slides
+for (const [name, wanted, steer, from] of [["Rock to Fakie", (s: SkateBody) => s.mode === "air" || s.mode === "grind", 0, 0], ["50-50 Grind", (s: SkateBody) => s.mode === "air", 1, 0.12]] as const) {
+  const b = new SkateBody(world(plan("plaza")));
+  b.place(-10, -6, from);
+  let seen = 0;
+  const log = ride(b, 12, (_, s) => {
+    if (s.mode === "grind") seen += 1 / 60;
+    return { push: seen < 0.8 && wanted(s) ? 1 : 0.4, crouch: true, steer: s.mode === "air" && s.vy < 1.5 && !seen ? steer : s.mode === "grind" ? s.balance * -3 : 0 };
+  });
+  assert.ok(log.names.some((n) => n === name || (steer && /rind|slide/.test(n))), `${name}: ${log.names}`);
+  assert.deepEqual(log.bails, [], name);
+  assert.ok(seen > 0.25 && seen < 6, `${name}: ${seen} s on the coping`);
+}
 // Rail, flip, manual, falling
 {
   const b = new SkateBody(world(plan("plaza")));

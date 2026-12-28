@@ -84,6 +84,8 @@ export interface SnowboardStartOpts {
   avatar?: AvatarConfig;
   playerName?: string;
   playerId?: string;
+  /** Metres beside the middle of the run at the start: friends do not stand in each other. */
+  aside?: number;
   rideLift?: boolean;
   treat?: SkiTreat | null;
   onPose?: (pose: SnowboardPosePayload) => void;
@@ -616,8 +618,9 @@ export class SnowboardRide {
 
     // Beside the summit station, in the middle of the run
     const start = pistePoint(this.route, this.route.length);
-    this.x = start.x;
-    this.z = start.z;
+    const aside = this.opts.aside ?? 0;
+    this.x = start.x + Math.cos(this.route.downYaw) * aside;
+    this.z = start.z - Math.sin(this.route.downYaw) * aside;
     this.y = this.heightAt(this.x, this.z);
     this.safe = { x: this.x, z: this.z };
     this.yaw = this.route.downYaw;

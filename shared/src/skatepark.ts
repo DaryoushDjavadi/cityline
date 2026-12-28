@@ -3,10 +3,8 @@ import { cellCoords, cellIndex, cellToWorld, inBounds } from "./grid.ts";
 import { cellsWith } from "./cells.ts";
 import { SKATE_HALF, SKATE_PLANS, skateHeight, type SkatePiece } from "./skatePieces.ts";
 import { sampleLiveTerrainHeight } from "./terraforming.ts";
+import { skateLevel } from "./terrain.ts";
 import { ServiceKind, type CityState } from "./types.ts";
-
-/** Steepest ground a slab is poured on: difference between highest and lowest corner in metres. */
-export const SKATE_MAX_SLOPE = 5;
 
 /** The sixteen cells around an anchor (one before, two behind it in each direction), null at the edge of the map. */
 export function skateparkCells(city: CityState, anchor: number): number[] | null {
@@ -80,7 +78,9 @@ function findSite(city: CityState, anchor: number): SkateSite {
   const w = cellToWorld(city, at.x, at.y);
   const x = w.x + 5;
   const z = w.z + 5;
-  return { cell: anchor, x, y: groundRange(city, x, z)[1] + 0.12, z, pieces: skatePieces(city, anchor) };
+  // Not built yet: the height the ground is going to be levelled to
+  const ground = city.services[anchor] === ServiceKind.Skatepark ? groundRange(city, x, z)[1] : skateparkCells(city, anchor) ? skateLevel(city, anchor) : 0;
+  return { cell: anchor, x, y: ground + 0.12, z, pieces: skatePieces(city, anchor) };
 }
 
 export const skatePieces = (city: CityState, anchor: number): SkatePiece[] => city.progress?.skateparks?.[anchor]?.pieces ?? SKATE_PLANS[0]!.pieces;

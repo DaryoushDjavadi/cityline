@@ -7,6 +7,24 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.243.0",
+    at: "28. Dez 2026, 16:07 Uhr",
+    title: "Koop-Abend",
+    items: [
+      "Zu zweit: Du siehst deinen Freund jetzt überall als echte Figur mit eigenem Aussehen und Namen, zu Fuß, auf dem Skateboard, Snowboard, Pitbike und beim Surfen",
+      "Zu zweit: gleiche Surfwellen auf beiden Geräten, und am Start steht jeder an seinem eigenen Platz",
+      "Surfen: Wellen sind viel länger fahrbar, der Stick lenkt das Brett in Blickrichtung, und in der Tube springt die Kamera hinter dich",
+      "Surfer im Wasser nehmen jetzt wirklich Wellen",
+      "Wakeboard: linker Joystick für Salti und Spins, so lange du ihn hältst",
+      "Wakeboard in First Person: weiter weg und mehr Blickfeld",
+      "Skatepark: Der Boden ebnet sich beim Bauen selbst ein",
+      "Skateboard: neues Anschubsen, dazu Stalls und Grinds auf dem Coping (oben an der Rampe nach vorne drücken)",
+      "Kamera: kleine Bewegungen nah am Boden und beim Skatepark-Bauen springen nicht mehr",
+      "Städteliste: Löschen und Spielen sind eigene große Knöpfe",
+      "Land aufschütten hängt nicht mehr",
+    ],
+  },
+  {
     version: "0.242.1",
     at: "28. Dez 2026, 06:54 Uhr",
     title: "Legende am PC",

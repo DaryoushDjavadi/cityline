@@ -173,6 +173,15 @@ export class PitbikeRide {
     return this.host !== null;
   }
 
+  /** For the other players: bike with rider. */
+  get pose(): { x: number; y: number; z: number; yaw: number; pitch: number; roll: number; speed: number; trick: string; grinding: boolean; airborne: boolean; lookSeed: number; gear: "pitbike" } | null {
+    const rig = this.bikeRig;
+    if (!rig) return null;
+    const at = rig.root.position;
+    const tilt = rig.body.rotation;
+    return { x: at.x, y: at.y, z: at.z, yaw: this.yaw + tilt.y, pitch: tilt.x, roll: tilt.z, speed: Math.abs(this.speed), trick: "", grinding: false, airborne: this.airborne, lookSeed: 1, gear: "pitbike" };
+  }
+
   get place(): { x: number; z: number } {
     return { x: this.x, z: this.z };
   }

@@ -23,7 +23,7 @@ import {
   loadDemoBuddyPref,
   saveDemoBuddyPref,
 } from "./demoBuddy.ts";
-import type { AvatarConfig } from "../ui/avatarConfig.ts";
+import { sanitizeAvatarConfig, type AvatarConfig } from "../ui/avatarConfig.ts";
 import { createHud, type LobbyPlayerCard, type ToolId } from "../ui/hud.ts";
 import { playSfx, setAudioMode, unlockAudio, updateAudioScene, updateRideAudio } from "../audio/sfx.ts";
 import { sampleAudioScene } from "../audio/scene.ts";
@@ -368,6 +368,7 @@ import { isCompactHud, onCompactHudChange } from "../ui/layout.ts";
 import { setDevPreview, zoomSens } from "./devPrefs.ts";
 import { applyRoomClock, gameSpeed, resetSpeed, setLocalSpeed, setSpeedRequester } from "./gameSpeed.ts";
 import { mountTimeBar } from "../ui/timeBar.ts";
+import { coopPresence, coopReset, coopSays } from "../ui/coopToast.ts";
 import { DeliveryPopups } from "../ui/deliveryPopups.ts";
 import { mountDevMenu } from "../ui/devMenu.ts";
 
@@ -1045,7 +1046,8 @@ export class Game {
     window.addEventListener("offline", () => { if (this.mode === "multi") setNetLost(true, () => { if (this.socket && !this.socket.connected) this.socket.connect(); }); });
     window.addEventListener("online", () => { if (this.socket?.connected) setNetLost(false); });
     this.camera = new RtsCamera();
-    this.camera.heightAt = (x, z) => this.cameraFloor(x, z);
+    this.camera.heightAt = (x, z) => Math.max(0, sampleLiveTerrainHeight(this.city, x, z));
+    this.camera.roofAt = (x, z) => this.cameraFloor(x, z);
     this.view = new CityRenderer(canvas);
     this.worker = new Worker(new URL("../sim/sim.worker.ts", import.meta.url), { type: "module" });
     this.worker.onmessage = (event: MessageEvent<TickMessage | TownMessage>) => {
@@ -1714,11 +1716,11 @@ export class Game {
         return {
           snowDepth: citySnowDepth(self.city),
           activePlumes: self.view.skiResort.activePlumeCount(),
-          remoteRiders: self.view.skiResort.remoteCount(),
+          remoteRiders: self.view.peerFigures.size,
         };
       },
       injectRemoteSnowboarder(pose: SnowboardPosePayload) {
-        self.view.setRemoteSnowboarder(pose);
+        self.view.setPeerFigure(pose, null);
       },
       cellScreen(x: number, y: number): { x: number; y: number } | null {
         self.camera.update(0);
@@ -2449,6 +2451,8 @@ export class Game {
     if (!this.pitbikeRide.active && !this.excavatorRide.active && !this.wakeboardRide.active && !this.surfRide.active && !this.snowboardRide.active && !this.skateRide.active) this.camera.update(dt);
     this.emitPresence(time, false);
     this.emitRidePresence(time, false);
+    this.emitFigure(time);
+    this.emitWaves(time);
     const updateStart = performance.now();
     this.view.update(simDt, this.camera.target);
     this.view.lastUpdateMs = performance.now() - updateStart;
@@ -2656,6 +2660,7 @@ export class Game {
       role,
       driver: role === "driver" ? null : seats.driver?.name ?? null,
       rider: role === "rider" ? null : seats.rider?.name ?? null,
+      riderLook: role !== "rider" && seats.rider ? this.lookOf(seats.rider.id) : null,
       swap: !ask || role === "watch" ? null : ask === this.playerId ? "out" : "in",
     };
   }
@@ -2731,6 +2736,7 @@ export class Game {
         harborCell,
         riderConfig,
         startAt: near,
+        seat: this.mode === "multi" ? this.playerSlot : 0,
         onExit: (sx, sz) => {
           this.camera.lookAt(sx, sz);
           this.camera.update(0);
@@ -2753,6 +2759,7 @@ export class Game {
       avatar: profile?.avatar,
       playerId: this.playerId ?? "local",
       playerName: profile?.name ?? "Spieler",
+      aside: this.besideFriends(),
       rideLift,
       treat: this.skiTreat,
       onPose: (pose) => {
@@ -2775,6 +2782,11 @@ export class Game {
     });
   }
 
+  /** Everyone in a shared city has a place of their own at a start: metres to the side of the middle. */
+  private besideFriends(): number {
+    return this.mode === "multi" ? [0, 2.4, -2.4, 4.8][this.playerSlot % 4]! : 0;
+  }
+
   /** Drop in at the edge of a skate park, looking over the slab. */
   private skateAt(cell: number): void {
     const site = skateSite(this.city, cell);
@@ -2790,6 +2802,12 @@ export class Game {
           if (room > best.room) best = { x, z, yaw, room };
         }
       }
+    }
+    const aside = this.besideFriends();
+    for (const x of [best.x + aside, best.x - aside]) {
+      if (Math.abs(x) > 18 || skateHeight(site.pieces, x, best.z) !== 0) continue;
+      best.x = x;
+      break;
     }
     this.startSkating(site.x + best.x, site.z + best.z, best.yaw);
   }
@@ -3351,7 +3369,8 @@ export class Game {
       : { type: "strip", cells: entry.cells, layer: entry.layer };
     const res = applyCommand(this.city, undoCmd);
     if (res.applied.length > 0) {
-      if (this.mode === "single" && entry.spent > 0) {
+      // In a shared city the server gives the same full refund (see lastBuild in rooms.ts)
+      if (entry.spent > 0) {
         const alreadyRefunded = Math.max(0, this.city.funds - fundsBefore);
         const topUp = Math.max(0, entry.spent - alreadyRefunded);
         if (topUp > 0) this.city.funds += topUp;
@@ -3360,7 +3379,7 @@ export class Game {
       this.view.noteDemolished(res.applied);
       playSfx("demolish");
       if (this.mode === "single") this.rememberWorker(true);
-      if (this.mode === "multi") this.socket?.emit("command", { id: crypto.randomUUID(), command: undoCmd });
+      if (this.mode === "multi") this.socket?.emit("command", { id: crypto.randomUUID(), command: undoCmd, undo: true });
       this.publish();
     }
   }
@@ -4120,6 +4139,13 @@ export class Game {
         return;
       }
     }
+    // Taps in the skate park builder only mean its pieces
+    if (this.skateBuilder.active) {
+      this.cancelStroke(false);
+      this.building = false;
+      this.anchor = null;
+      return;
+    }
     if (this.walkStart.open && event.button === 0) {
       if (!dragged) this.tryWalkStart(this.anchor ?? this.pick(event));
       this.anchor = null;
@@ -4344,7 +4370,7 @@ export class Game {
   private armWalkHold(event: PointerEvent, cell: { x: number; y: number } | null): void {
     this.clearWalkHold();
     if (event.button !== 0) return;
-    if (this.walk.active || this.parkView.isOpen || this.walkStart.open) return;
+    if (this.walk.active || this.parkView.isOpen || this.walkStart.open || this.skateBuilder.active) return;
     if (!(this.tool === "inspect" || this.panMode || this.orbitMode)) return;
     // 0.140: a long press on a building lifts it (mouse too); on empty ground it opens Zu Fuß (touch only).
     const onBuilding = !!cell && movableCell(this.city, cellIndex(this.city, cell.x, cell.y));
@@ -4501,7 +4527,10 @@ export class Game {
   private movePinch(): void {
     if (this.pointers.size < 2) return;
     const cam = this.twoFinger.update(this.pinchPoints());
-    if (cam.zoom !== 1) this.camera.setDistance(this.camera.distance * Math.pow(cam.zoom, zoomSens()));
+    if (cam.zoom !== 1) {
+      const [a, b] = this.touchPoints;
+      this.camera.pinch(Math.pow(cam.zoom, zoomSens()), (a!.x + b!.x) / 2, (a!.y + b!.y) / 2, this.canvas.getBoundingClientRect());
+    }
     if (cam.dAzimuth !== 0 || cam.dPolar !== 0) this.camera.orbit(cam.dAzimuth, cam.dPolar);
     if (Math.abs(cam.panX) > 0.01) this.camera.nudge(cam.panX, 0);
   }
@@ -5381,6 +5410,7 @@ export class Game {
         level: this.joinIntent.level,
         clientId: this.clientId,
         patches: true,
+        avatar: this.ownAvatar(),
       });
     });
     socket.on("connect_error", () => this.flash(isDevServer ? "Server nicht erreichbar. Starte ihn auf Port 8787." : "Server nicht erreichbar. Versuch es gleich noch einmal."));
@@ -5405,6 +5435,7 @@ export class Game {
               level: this.joinIntent.level,
               clientId: this.clientId,
               patches: true,
+              avatar: this.ownAvatar(),
             });
           }
         }, 350);
@@ -5486,12 +5517,12 @@ export class Game {
       if (!payload || typeof payload !== "object") return;
       const p = payload as SnowboardPosePayload;
       if (!p.playerId || p.playerId === this.playerId) return;
-      this.view.setRemoteSnowboarder(p);
+      this.view.setPeerFigure(p, this.lookOf(p.playerId));
     });
     socket.on("snowboardGone", (payload: unknown) => {
       if (!payload || typeof payload !== "object") return;
       const id = (payload as { playerId?: unknown }).playerId;
-      if (typeof id === "string") this.view.removeRemoteSnowboarder(id);
+      if (typeof id === "string") this.view.removePeerFigure(id);
     });
     socket.on("cursorGone", (payload: unknown) => {
       const playerId = typeof (payload as { playerId?: unknown })?.playerId === "string"
@@ -5559,6 +5590,7 @@ export class Game {
 
   private leaveSocket(): void {
     setNetLost(false);
+    coopReset();
     this.socket?.removeAllListeners();
     this.socket?.disconnect();
     this.socket = null;
@@ -5604,6 +5636,7 @@ export class Game {
 
   private applyNetPlayers(players: PublicPlayer[]): void {
     this.netPeers = players.filter((player) => player.id !== DEMO_BUDDY_ID);
+    if (this.mode === "multi") coopPresence(this.netPeers.filter((player) => !this.isSelfPlayer(player.id)));
     this.paintPresence(performance.now());
   }
 
@@ -5655,9 +5688,11 @@ export class Game {
       if (!living.has(id) && id !== DEMO_BUDDY_ID) this.remoteCursors.delete(id);
       else if (!living.has(id) && !this.demoBuddy.enabled) this.remoteCursors.delete(id);
     }
+    this.view.peerFigures.keep(living);
     this.view.setPeers(
       players
-        .filter((player) => !this.isSelfPlayer(player.id))
+        // Whoever is there as a figure (on foot, on a board, behind the boat) needs no pin on the map
+        .filter((player) => !this.isSelfPlayer(player.id) && !this.view.peerFigures.has(player.id) && !(this.wakeWatch.active && wakeRoleOf(this.wakeSeats, player.id)))
         .map((player) => ({ x: player.lookX, z: player.lookZ, name: player.name, doing: player.doing ?? "" })),
     );
     const others = players.filter((player) => !this.isSelfPlayer(player.id));
@@ -5730,6 +5765,60 @@ export class Game {
     }
   }
 
+  private wavesAt = 0;
+
+  /** The first player in the room says how the waves run where somebody surfs. */
+  private emitWaves(time: number): void {
+    if (this.mode !== "multi" || !this.socket?.connected || this.peers.length < 2 || time - this.wavesAt < 1600) return;
+    if (this.peers.some((player) => !this.isSelfPlayer(player.id) && player.slot < this.playerSlot)) return;
+    const places: { x: number; z: number }[] = this.peers.flatMap((player) => (player.doing === "Surft" ? this.view.peerFigures.place(player.id) ?? [] : []));
+    if (this.surfRide.active) places.unshift(this.surfRide.state);
+    if (places.length === 0) return;
+    // Two breaks in use: in turns
+    const place = places[Math.floor(time / 1600) % places.length]!;
+    const sim = this.view.surfWaves.nearest(place.x, place.z);
+    if (!sim) return;
+    this.wavesAt = time;
+    this.socket.emit("peer", { k: "w", id: this.view.surfWaves.sims.indexOf(sim), waves: sim.snapshot() });
+  }
+
+  private lookOf(id: string): AvatarConfig | null {
+    const look = this.peers.find((player) => player.id === id)?.avatar;
+    return look ? sanitizeAvatarConfig(look, id) : null;
+  }
+
+  private ownAvatar(): AvatarConfig | undefined {
+    return listProfiles(localStorage).find((p) => p.id === this.profileId)?.avatar;
+  }
+
+  private figureAt = 0;
+  private figureKey = "";
+  private figureOut = false;
+
+  /** On foot, surfing or on the pitbike: the others see the own figure move (board riders on snow and concrete send theirs themselves). */
+  private emitFigure(time: number): void {
+    if (this.mode !== "multi" || !this.socket?.connected || time - this.figureAt < 75) return;
+    let pose: Omit<SnowboardPosePayload, "playerId" | "name" | "active"> | null = null;
+    const flat = { pitch: 0, roll: 0, speed: 0, trick: "", grinding: false, airborne: false, lookSeed: 1 };
+    if (this.peers.length > 1 && !this.parkView.isOpen) {
+      if (this.surfRide.active) pose = this.surfRide.pose;
+      else if (this.pitbikeRide.active) pose = this.pitbikeRide.pose;
+      else if (this.walk.active) pose = { ...flat, x: this.walk.x, y: this.walk.y - WALK_EYE, z: this.walk.z, yaw: this.walk.yaw + Math.PI, gear: "walk" };
+    }
+    if (!pose) {
+      // The board rides say goodbye on their own
+      if (this.figureOut && !this.snowboardRide.active && !this.skateRide.active) this.socket.emit("snowboard", { active: false });
+      this.figureOut = false;
+      return;
+    }
+    const key = `${pose.x.toFixed(2)},${pose.y.toFixed(2)},${pose.z.toFixed(2)},${pose.yaw.toFixed(2)},${pose.pitch.toFixed(2)},${pose.roll.toFixed(2)},${pose.trick}`;
+    if (this.figureOut && key === this.figureKey && time - this.figureAt < 1500) return;
+    this.figureKey = key;
+    this.figureAt = time;
+    this.figureOut = true;
+    this.socket.emit("snowboard", { ...pose, active: true });
+  }
+
   /** What this client is doing right now (for coop partners). */
   private presenceActivity(): { doing: string; focus: string } {
     const park = this.parkView.activity();
@@ -5737,6 +5826,13 @@ export class Game {
     if (this.dive?.active) return { doing: "Taucht im Meer", focus: "city" };
     if (this.mineScene?.active) return { doing: "In der Untergrund-Mine", focus: "city" };
     if (this.balloon.active) return { doing: this.balloon.phase === "parachute" ? "Am Fallschirm" : "Im Heißluftballon", focus: "city" };
+    if (this.surfRide.active) return { doing: "Surft", focus: "city" };
+    if (this.wakeboardRide.active) return { doing: this.wakeboardRide.state.role === "driver" ? "Fährt das Wakeboard-Boot" : "Wakeboardet", focus: "city" };
+    if (this.snowboardRide.active) return { doing: "Auf dem Snowboard", focus: "city" };
+    if (this.skateRide.active) return { doing: "Auf dem Skateboard", focus: "city" };
+    if (this.pitbikeRide.active) return { doing: "Auf dem Pitbike", focus: "city" };
+    if (this.excavatorRide.active) return { doing: "Im Bagger", focus: "city" };
+    if (this.plane.active) return { doing: "Im Flugzeug", focus: "city" };
     if (this.walk.active) return { doing: "Zu Fuß in der Stadt", focus: "city" };
     if (this.tool !== "inspect") return { doing: `Baut ${this.toolLabel()}`, focus: "city" };
     return { doing: "Schaut sich um", focus: "city" };
@@ -6170,7 +6266,9 @@ export class Game {
     if (!cell || !inBounds(this.city, cell.x, cell.y)) return 0;
     const index = cellIndex(this.city, cell.x, cell.y);
     const ground = cellHeight(this.city, cell.x, cell.y);
-    if (this.city.services[index]) return ground + 12;
+    const service = this.city.services[index];
+    if (service === ServiceKind.Skatepark || service === ServiceKind.SkateparkPart || service === ServiceKind.Park) return ground + 3;
+    if (service) return ground + 12;
     const level = this.city.levels[index];
     if (level <= 0) return ground;
     const zone = this.city.zones[index];
@@ -6908,14 +7006,20 @@ export class Game {
       const at = cellToWorld(this.city, Number(ping[1]), Number(ping[2]));
       this.view.pingAt(at.x, at.z);
       this.seaLayer.sonar(at.x, at.z);
-      playSfx("event");
-      if (message.playerId !== this.playerId) this.flash(`${message.name}: Schau hier! Im Spielerfenster „Anschauen“ springt hin.`);
+      if (message.playerId === this.playerId) playSfx("event");
+      else coopSays(message.name, "Schau hier! Antippen springt hin.", () => { if (this.cityHudShown()) this.camera.lookAt(at.x, at.z); });
     }
     this.hud.setChatMessages(this.chatLog.map((entry) => (PING_RE.test(entry.text) ? { ...entry, text: entry.text.replace(PING_RE, "(Markierung gesetzt)") } : entry)), this.playerId);
     if (!fromHistory && !this.chatOpen && message.playerId !== this.playerId) {
       this.chatUnread += 1;
       this.hud.setChatUnread(this.chatUnread);
+      if (!ping) coopSays(message.name, message.text, () => { if (this.cityHudShown()) this.setChatOpen(true); });
     }
+  }
+
+  /** The normal city view is on screen: no sport, walk, park or lobby. */
+  private cityHudShown(): boolean {
+    return document.querySelector("#topbar")?.checkVisibility() ?? false;
   }
 
   private resetChat(): void {
@@ -6996,6 +7100,10 @@ export class Game {
       }
     } else if (body.k === "m" && typeof body.text === "string") {
       showCoopChip(name, body.text.slice(0, 60), slot, "mile");
+    } else if (body.k === "w" && slot < this.playerSlot) {
+      const sim = this.view.surfWaves.sims[Number(body.id)];
+      const waves = (body as { waves?: unknown }).waves;
+      if (sim && Array.isArray(waves)) sim.adopt(waves as number[], this.surfRide.active && this.surfRide.state.mode !== "paddling");
     }
   }
 

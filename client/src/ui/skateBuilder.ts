@@ -118,7 +118,10 @@ export class SkateBuilder {
   private add(kind: SkateKind): void {
     if (this.pieces.length >= SKATE_MAX_PIECES) return;
     this.remember();
-    const piece = this.freeSpot({ k: kind, x: 0, z: 0, r: 0, c: this.paint });
+    // Where the player looks, not always in the middle of the slab
+    const look = this.root!.querySelector(".sk-build-low")!.getBoundingClientRect().top;
+    const at = this.host!.pick(window.innerWidth / 2, look * 0.55) ?? { x: 0, z: 0 };
+    const piece = this.freeSpot({ k: kind, x: Math.round(at.x), z: Math.round(at.z), r: 0, c: this.paint });
     this.pieces.push(piece);
     this.chosen = this.pieces.length - 1;
     this.paintAll();
@@ -216,16 +219,17 @@ export class SkateBuilder {
   // ---------------------------------------------------------------- on the slab
 
   private at(x: number, z: number): number {
-    for (let i = this.pieces.length - 1; i >= 0; i -= 1) {
-      const p = this.pieces[i]!;
-      const s = SKATE_SHAPES[p.k];
-      const { sin, cos } = pieceTurn(p);
-      const u = (x - p.x) * cos - (z - p.z) * sin;
-      const v = (x - p.x) * sin + (z - p.z) * cos;
-      // Thin rails are hard to hit with a finger
-      if (Math.abs(u) <= Math.max(0.8, s.w / 2 + 0.2) && Math.abs(v) <= s.d / 2 + 0.4) return i;
-    }
+    for (let i = this.pieces.length - 1; i >= 0; i -= 1) if (this.over(this.pieces[i]!, x, z)) return i;
     return -1;
+  }
+
+  private over(p: SkatePiece, x: number, z: number): boolean {
+    const s = SKATE_SHAPES[p.k];
+    const { sin, cos } = pieceTurn(p);
+    const u = (x - p.x) * cos - (z - p.z) * sin;
+    const v = (x - p.x) * sin + (z - p.z) * cos;
+    // Thin rails are hard to hit with a finger
+    return Math.abs(u) <= Math.max(0.8, s.w / 2 + 0.2) && Math.abs(v) <= s.d / 2 + 0.4;
   }
 
   private readonly onDown = (e: PointerEvent): void => {
@@ -240,15 +244,9 @@ export class SkateBuilder {
     this.tap = { id: e.pointerId, x: e.clientX, y: e.clientY };
     const spot = this.host!.pick(e.clientX, e.clientY);
     if (!spot) return;
-    const hit = this.at(spot.x, spot.z);
-    if (hit < 0) return;
-    if (hit !== this.chosen) {
-      this.chosen = hit;
-      this.plans = false;
-      this.paint = this.pieces[hit]!.c;
-      this.paintAll();
-    }
-    const p = this.pieces[hit]!;
+    // Only the chosen piece can be dragged: everywhere else a swipe moves the view
+    const p = this.pieces[this.chosen];
+    if (!p || !this.over(p, spot.x, spot.z)) return;
     this.drag = { id: e.pointerId, dx: p.x - spot.x, dz: p.z - spot.z, moved: false, saved: false };
     // The camera must not move along
     e.stopPropagation();
@@ -281,10 +279,18 @@ export class SkateBuilder {
     if (this.drag?.id === e.pointerId) {
       this.drag = null;
       e.stopPropagation();
-    } else if (this.tap?.id === e.pointerId && Math.hypot(e.clientX - this.tap.x, e.clientY - this.tap.y) < 10 && this.chosen >= 0 && this.host) {
-      // A tap on the bare slab lets go of the piece
-      this.chosen = -1;
-      this.paintAll();
+    } else if (this.tap?.id === e.pointerId && Math.hypot(e.clientX - this.tap.x, e.clientY - this.tap.y) < 10 && this.host) {
+      // A tap chooses a piece; on the bare slab it lets go of the one before
+      const spot = this.host.pick(e.clientX, e.clientY);
+      const hit = spot ? this.at(spot.x, spot.z) : -1;
+      if (hit !== this.chosen) {
+        this.chosen = hit;
+        if (hit >= 0) {
+          this.plans = false;
+          this.paint = this.pieces[hit]!.c;
+        }
+        this.paintAll();
+      }
     }
     if (this.tap?.id === e.pointerId) this.tap = null;
   };
@@ -315,7 +321,7 @@ export class SkateBuilder {
     this.part("palette").hidden = Boolean(piece) || this.plans;
     this.part("plans").hidden = !this.plans;
     this.root.querySelector('[data-a="plans"]')!.setAttribute("aria-pressed", String(this.plans));
-    this.part("hint").textContent = piece ? "Ziehen verschiebt das Teil." : this.plans ? "Ein Plan ersetzt alles, was jetzt dasteht." : "Teil antippen zum Ändern oder unten ein neues nehmen.";
+    this.part("hint").textContent = piece ? "Am Teil ziehen verschiebt es, daneben wischen bewegt die Ansicht." : this.plans ? "Ein Plan ersetzt alles, was jetzt dasteht." : "Teil antippen zum Ändern oder unten ein neues nehmen.";
     if (piece) {
       const s = SKATE_SHAPES[piece.k];
       this.part("name").textContent = s.name;

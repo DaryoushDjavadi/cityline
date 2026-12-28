@@ -6498,4 +6498,5 @@ body[data-walk="on"]:has(.walk-excavator-btn) #timebar { top: calc(max(12px, env
 .insp-treat[aria-pressed="true"] { background: var(--ls-gelb); }
 .insp-treats small.insp-treat-note { font-size: 14px; }
 body[data-inspect="on"] .walk-offer { display: none; }
-@media (max-width: 560px) { body[data-walk="on"]:not([data-park="on"]) .walk-note { right: calc(max(12px, env(safe-area-inset-right)) + 122px); max-width: calc(100vw - 150px); } }
+@media (max-width: 560px) { body[data-walk="on"]:not([data-park="on"]) .walk-hud:not(.swim) .walk-note { left: max(12px, env(safe-area-inset-left)); right: auto; top: calc(max(12px, env(safe-area-inset-top)) + 108px); max-width: calc(100vw - 96px); font-size: 14px; } }
+@media (min-width: 561px) { body[data-walk="on"]:not([data-park="on"]) .walk-hud:not(.swim) .walk-note { margin-right: 48px; } }

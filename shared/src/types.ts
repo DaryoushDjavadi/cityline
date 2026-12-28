@@ -288,6 +288,8 @@ export interface PublicPlayer {
   rideId?: number;
   /** Seat index on that coaster (0 = front left, …); −1 when not riding. */
   rideSeat?: number;
+  /** Looks of the character, so everybody sees each other as they made themselves. */
+  avatar?: Record<string, string | number>;
 }
 
 export const POST_SLOTS = 8;

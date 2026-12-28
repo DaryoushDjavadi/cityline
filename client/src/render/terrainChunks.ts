@@ -302,14 +302,17 @@ export class TerrainChunkManager {
     }
   }
 
-  /** Same island, different roads/buildings: rebuild only the chunks whose ground points really moved. */
-  rebuildChanged(city: CityState): void {
+  /**
+   * Rebuild only the chunks whose ground points really moved. sameLand: only roads and buildings changed; false: land was
+   * filled up or dug away, then coast, sand and sea are looked at again as well.
+   */
+  rebuildChanged(city: CityState, sameLand = true): void {
     const before = this.baseCache;
     if (!before || before.width !== city.width || before.height !== city.height || this.chunks.size === 0) {
       this.rebuildAll(city);
       return;
     }
-    const next = buildBaseGrid(city, before);
+    const next = buildBaseGrid(city, sameLand ? before : undefined);
     this.baseCache = next;
     const { chunksX, chunksY } = chunkGridSize(city);
     const dirty = new Set<number>();
@@ -321,7 +324,8 @@ export class TerrainChunkManager {
           before.pointX[i] === next.pointX[i] &&
           before.pointZ[i] === next.pointZ[i] &&
           before.outX[i] === next.outX[i] &&
-          before.outZ[i] === next.outZ[i]
+          before.outZ[i] === next.outZ[i] &&
+          (sameLand || (before.vSand[i] === next.vSand[i] && before.ocean[i] === next.ocean[i]))
         ) continue;
         // Two tiles of margin: normals and slope colours look at the neighbouring corners
         const cx0 = Math.max(0, Math.floor((vx - 3) / TERRAIN_CHUNK_TILES));

@@ -8,6 +8,8 @@ import { WaterPeopleLayer } from "./waterPeople.ts";
 import { FunparkLayer, funparkTurn } from "./funparkLayer.ts";
 import { SkateparkLayer } from "./skateparkLayer.ts";
 import { SkiResortLayer } from "./skiResortLayer.ts";
+import { PeerFigures } from "./peerFigures.ts";
+import type { AvatarConfig } from "../ui/avatarConfig.ts";
 import { SurfWavesLayer } from "./surfWaves.ts";
 import { JetskiLayer, type JetskiSpot } from "./jetskiLayer.ts";
 import type { TerrainBrushMode } from "../../../shared/src/index.ts";
@@ -1451,11 +1453,14 @@ gl_Position = projectionMatrix * mvPosition;`,
       new THREE.Vector3(0.5, 0, 0.5),
       new THREE.Vector3(-0.5, 0, 0.5),
     ]);
+    this.scene.add(this.peerFigures.group);
     this.hover = new THREE.LineLoop(loop, new THREE.LineBasicMaterial({ color: 0xf3e2b0 }));
     this.hover.scale.set(CELL_SIZE * 0.96, 1, CELL_SIZE * 0.96);
     this.hover.visible = false;
     this.scene.add(this.hover);
   }
+
+  readonly peerFigures = new PeerFigures(nameSign);
 
   setPeers(peers: { x: number; z: number; name?: string; doing?: string }[]): void {
     while (this.peerMarks.length < peers.length) {
@@ -3120,6 +3125,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       this.waterPeople.sync(this.shown, this.surfWaves, this.population);
     }
     this.skiResort.update(dt, this.shown, 1 - nightAmt * 0.65, nightAmt);
+    this.peerFigures.update(dt);
     this.surfWaves.update(dt, {
       deep: this.seaMaterial.uniforms.uDeep.value,
       mid: this.seaMaterial.uniforms.uMid.value,
@@ -3320,6 +3326,7 @@ gl_Position = projectionMatrix * mvPosition;`,
 
   /** `must`: draw even while shaders are still being built (pictures for the city cards). */
   render(camera: THREE.Camera, must = false): void {
+    this.peerFigures.eye.copy(camera.position);
     if (!must && !this.shadersReady(camera)) return;
     this.viewCamera = camera;
     this.camPos.setFromMatrixPosition(camera.matrixWorld);
@@ -5755,12 +5762,12 @@ gl_Position = projectionMatrix * mvPosition;`,
     return { rain: this.precipRainShown, snow: this.precipSnowShown, active: this.rain.visible };
   }
 
-  setRemoteSnowboarder(pose: SnowboardPosePayload): void {
-    this.skiResort.setRemoteSnowboarder(pose);
+  setPeerFigure(pose: SnowboardPosePayload, avatar: AvatarConfig | null): void {
+    this.peerFigures.set(pose, avatar);
   }
 
-  removeRemoteSnowboarder(playerId: string): void {
-    this.skiResort.removeRemoteSnowboarder(playerId);
+  removePeerFigure(playerId: string): void {
+    this.peerFigures.remove(playerId);
   }
 
   private updateRain(dt: number, target: THREE.Vector3, _climate: Climate): void {
@@ -7678,6 +7685,7 @@ uniform float uRoadDeckSplit;`)
 
   private readonly greenery = new GreeneryMemory();
 
+  private islandGen = "";
   private rebuildGround(city: CityState): void {
     let hash = 2166136261;
     for (let index = 0; index < city.terrain.length; index += 1) {
@@ -7694,8 +7702,12 @@ uniform float uRoadDeckSplit;`)
     const sameIsland = island === this.islandStamp;
     this.islandStamp = island;
     // A road or house only levels its own surroundings: keep every other part of the island
+    // Filled up or dug away: the coast is looked at again, but only the chunks that moved are built
+    const gen = genKey(city.gen);
     if (sameIsland) this.terrainChunks.rebuildChanged(city);
+    else if (gen === this.islandGen) this.terrainChunks.rebuildChanged(city, false);
     else this.terrainChunks.rebuildAll(city);
+    this.islandGen = gen;
     const lines = plotLines(city, this.terrainChunks.grid!, sameIsland ? this.plot.geometry : null);
     if (lines !== this.plot.geometry) {
       this.plot.geometry.dispose();
@@ -8115,6 +8127,13 @@ function utilityBadge(): THREE.CanvasTexture {
 }
 
 /** 0.139: Parkschild name plate (dark sign, cream letters) floating above a teammate's pin. */
+/** Name above another player's figure. */
+function nameSign(name: string): THREE.Sprite {
+  const sprite = peerLabel(name);
+  sprite.userData.ratio = sprite.scale.x / sprite.scale.y;
+  return sprite;
+}
+
 function peerLabel(text: string): THREE.Sprite {
   const canvas = document.createElement("canvas");
   const ctx = canvas.getContext("2d")!;
@@ -8321,8 +8340,19 @@ function occupancyTexture(city: CityState): THREE.DataTexture {
   const data = new Uint8Array(size * size);
   const half = (city.width * CELL_SIZE) / 2;
   const extent = city.width * CELL_SIZE;
+  const land = new Uint8Array(city.width * city.height);
+  for (let index = 0; index < land.length; index += 1) land[index] = isWater(city, index) ? 0 : 1;
   for (let ty = 0; ty < size; ty += 1) {
     for (let tx = 0; tx < size; tx += 1) {
+      // Far from any shore (all land or all sea around) there is nothing to blend
+      if (city.width === size && city.height === size && tx > 1 && ty > 1 && tx < size - 2 && ty < size - 2) {
+        let sum = 0;
+        for (let dy = -2; dy <= 2; dy += 1) for (let i = (ty + dy) * size + tx - 2, end = i + 5; i < end; i += 1) sum += land[i];
+        if (sum === 0 || sum === 25) {
+          data[ty * size + tx] = sum ? 255 : 0;
+          continue;
+        }
+      }
       const wx = ((tx + 0.5) / size) * extent - half;
       const wz = ((ty + 0.5) / size) * extent - half;
       const gx = wx / CELL_SIZE + city.width / 2;
@@ -8333,10 +8363,10 @@ function occupancyTexture(city: CityState): THREE.DataTexture {
         for (let dx = -2; dx <= 2; dx += 1) {
           const cx = Math.floor(gx + dx);
           const cy = Math.floor(gy + dy);
-          const land = inBounds(city, cx, cy) && !isWater(city, cy * city.width + cx) ? 1 : 0;
+          const dry = inBounds(city, cx, cy) ? land[cy * city.width + cx] : 0;
           const dist = Math.hypot(gx - (cx + 0.5), gy - (cy + 0.5));
           const w = Math.exp(-dist * dist * 1.35);
-          acc += land * w;
+          acc += dry * w;
           weight += w;
         }
       }

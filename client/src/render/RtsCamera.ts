@@ -22,8 +22,10 @@ export class RtsCamera {
   distance = 760;
   lookLift = 0;
   private smoothFar: number | null = null;
-  /** Ground (+ building) height under a world point; set by the game. */
+  /** Bare ground under a world point: what the view looks at. Set by the game. */
   heightAt: ((x: number, z: number) => number) | null = null;
+  /** Ground with the buildings on it: the camera itself stays above that. */
+  roofAt: ((x: number, z: number) => number) | null = null;
 
   /** First-person walk ("Zu Fuß"): camera pose set by the walk mode; the orbit state is kept and comes back on exit. */
   walking = false;
@@ -392,8 +394,8 @@ export class RtsCamera {
     let hardFloor = -Infinity;
     if (this.heightAt) {
       const terrainH = this.heightAt(camX, camZ);
-      const minY = terrainH + CLEARANCE;
-      desiredCamY = softMax(rawCamY, minY, 2.4);
+      desiredCamY = softMax(rawCamY, this.roofHeight(camX, camZ, terrainH) + CLEARANCE, 2.4);
+      // Only the ground itself is hard. Roofs lift the camera softly, otherwise it jumps at every house wall.
       hardFloor = terrainH + 0.9;
     }
     if (this.smoothCamY === null || dt <= 0) {
@@ -412,6 +414,29 @@ export class RtsCamera {
       this.camera.near = near;
       this.camera.updateProjectionMatrix();
     }
+  }
+
+  /** Roofs around a point, evened out over half a plot. */
+  private roofHeight(x: number, z: number, ground: number): number {
+    const roof = this.roofAt;
+    if (!roof) return ground;
+    const r = 4;
+    return Math.max(ground, (roof(x - r, z - r) + roof(x + r, z - r) + roof(x - r, z + r) + roof(x + r, z + r) + roof(x, z) * 2) / 6);
+  }
+
+  /** Two fingers: the ground between them stays between them while zooming. */
+  pinch(factor: number, clientX: number, clientY: number, rect: DOMRect): void {
+    const before = this.distance;
+    const spot = this.groundPoint(clientX, clientY, rect);
+    this.focusEase = null;
+    this.setDistance(before * factor);
+    if (!spot) return;
+    const k = 1 - this.distance / before;
+    // Near the horizon a finger points far away: do not fly there
+    const far = Math.hypot(spot.x - this.target.x, spot.z - this.target.z);
+    const most = Math.min(1, (before * 0.8) / Math.max(far, 0.001));
+    this.target.x += (spot.x - this.target.x) * k * most;
+    this.target.z += (spot.z - this.target.z) * k * most;
   }
 
   /** Height to look at when zoomed out. */
