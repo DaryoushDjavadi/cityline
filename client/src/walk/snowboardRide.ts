@@ -1204,14 +1204,14 @@ export class SnowboardRide {
           : onThinSnow
             ? 4.4 + this.speed * 0.36
             // The air holds back more the faster it gets: a run lasts, crouching pays off
-            : 0.05 * this.speed + 0.021 * this.speed * this.speed;
+            : 0.06 * this.speed + 0.028 * this.speed * this.speed;
 
         this.speed += (gravAccel + tuckAccel - brakeDecel - carveDrag - surfaceDrag) * safeDt;
         // On snow the board starts gliding by itself, braking brings it to a stop
         const minSpeed = onBareGround || throttle < -0.3 ? 0 : Math.min(onThinSnow ? 1.2 : 4.2, this.speed + 7 * safeDt);
         this.topSpeed = Math.max(this.topSpeed, this.speed);
         this.linkTurns(steer, safeDt);
-        this.speed = this.crashTimer > 0 ? Math.min(this.speed, 14) : Math.max(minSpeed, Math.min(onBareGround ? 14 : 32, this.speed));
+        this.speed = this.crashTimer > 0 ? Math.min(this.speed, 14) : Math.max(minSpeed, Math.min(onBareGround ? 14 : 27, this.speed));
         if (onBareGround && this.speed < 0.35 && throttle <= 0.2) this.speed = 0;
 
         if (this.noSnowHintCooldown <= 0 && (onBareGround || onThinSnow) && this.speed > 5) {
@@ -1567,7 +1567,7 @@ export class SnowboardRide {
       return;
     }
 
-    const rush = Math.min(1, this.speed / 32);
+    const rush = Math.min(1, this.speed / 28);
     const pos = this.tmpCamTarget;
     const look = this.tmpLookTarget;
     let calm = 7;

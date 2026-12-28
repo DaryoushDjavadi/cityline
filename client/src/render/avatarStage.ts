@@ -3,8 +3,8 @@ import * as THREE from "three";
 import { avatarBackdrop, renderAvatarPortraitSvg, type AvatarConfig } from "../ui/avatarConfig.ts";
 import { buildAvatarRig, disposeObjectTree, type AvatarView } from "./avatarBuilder.ts";
 
-export type AvatarMove = "wave" | "hop" | "spin" | "look" | "nod";
-const MOVE_TIME: Record<AvatarMove, number> = { wave: 1.9, hop: 0.6, spin: 0.95, look: 1.3, nod: 0.8 };
+export type AvatarMove = "wave" | "hop" | "spin" | "look" | "nod" | "cheer" | "run";
+const MOVE_TIME: Record<AvatarMove, number> = { wave: 1.9, hop: 0.6, spin: 0.95, look: 1.3, nod: 0.8, cheer: 1.5, run: 1.9 };
 const SIDES = [["left", -1], ["right", 1]] as const;
 
 export class AvatarPreviewStage {
@@ -12,6 +12,7 @@ export class AvatarPreviewStage {
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.PerspectiveCamera(30, 1, 0.1, 20);
   private readonly turntable = new THREE.Group();
+  private readonly shadow: THREE.Mesh;
   private rig: THREE.Group | null = null;
   private fallback: HTMLImageElement | null = null;
   private raf = 0;
@@ -58,6 +59,7 @@ export class AvatarPreviewStage {
     }
     const shadow = new THREE.Mesh(new THREE.PlaneGeometry(0.72, 0.5).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(shade), transparent: true, depthWrite: false }));
     shadow.position.y = 0.003;
+    this.shadow = shadow;
     this.turntable.add(disc(0.5, 0.05, -0.025, 0xfaf3e4), disc(0.56, 0.09, -0.09, 0x5b4c58), shadow);
     this.scene.add(this.turntable);
 
@@ -118,6 +120,11 @@ export class AvatarPreviewStage {
     if (!this.calm) this.move = { kind, at: 0 };
   }
 
+  /** Stand to the side of the picture's middle, in metres. */
+  place(x: number): void {
+    this.turntable.position.x = x;
+  }
+
   setConfig(config: AvatarConfig): void {
     const { glowHex, hex, edgeHex } = avatarBackdrop(config);
     this.host.style.background = `radial-gradient(circle at 50% 38%, ${glowHex} 0, ${hex} 58%, ${edgeHex} 130%)`;
@@ -165,6 +172,8 @@ export class AvatarPreviewStage {
     const arm = { left: 0, right: 0 };
     const bend = { left: 0, right: 0 };
     let crouch = 0;
+    let run = 0;
+    let away = 0;
     if (this.move) {
       const { kind } = this.move;
       this.move.at += dt;
@@ -179,6 +188,20 @@ export class AvatarPreviewStage {
         lift = Math.sin(Math.min(1, Math.max(0, (k - 0.2) / 0.6)) * Math.PI) * 0.13;
         crouch = Math.max(0, 1 - Math.abs(k - 0.1) * 10) + Math.max(0, 1 - Math.abs(k - 0.88) * 9);
         arm.left = arm.right = (lift / 0.13) * 0.75;
+      } else if (kind === "cheer") {
+        // Two jumps with both fists up
+        const jump = Math.sin(((k * 2) % 1) * Math.PI);
+        lift = jump * 0.17;
+        crouch = (1 - jump) * 0.55 * soft;
+        arm.left = arm.right = soft * (2.45 + Math.sin(t * 16) * 0.1);
+        bend.left = bend.right = soft * 0.25;
+        headX = -soft * 0.12;
+      } else if (kind === "run") {
+        // Turns to the side, runs off the disc and out of the picture
+        turn = Math.min(1, k / 0.16) * (Math.PI / 2 - this.yaw);
+        run = Math.min(1, Math.max(0, (k - 0.08) / 0.14));
+        away = Math.max(0, k - 0.12) ** 1.5 * 7.5;
+        lift = Math.abs(Math.sin(t * 11)) * 0.05 * run - Math.min(1, Math.max(0, away - 0.45) * 4) * 0.13;
       } else if (kind === "spin") {
         const e = k * k * (3 - 2 * k);
         turn = e * Math.PI * 2;
@@ -191,7 +214,7 @@ export class AvatarPreviewStage {
         headX = Math.sin(k * Math.PI * 4) * 0.09 * (1 - k);
         headZ = soft * 0.12;
       }
-      if (k >= 1) this.move = null;
+      if (k >= 1 && kind !== "run") this.move = null;
     }
     // Small glances, so it never stares
     this.glanceIn -= dt;
@@ -213,7 +236,8 @@ export class AvatarPreviewStage {
     // Knees bend and the hips come down by the same amount, so the feet stay on the disc
     const knee = Math.min(1, crouch) * 0.55;
     const drop = 0.48 * (1 - Math.cos(knee));
-    rig.position.y = lift;
+    rig.position.set(away * Math.cos(this.yaw), lift, away * Math.sin(this.yaw));
+    this.shadow.position.set(rig.position.x, away > 0.5 ? -0.13 : 0.003, rig.position.z);
     j.hips!.position.y = 0.6 - drop;
     j.hips!.rotation.y = Math.sin(t * 0.55) * 0.035;
     j.spine!.rotation.set(0.012 * breath + knee * 0.25, -Math.sin(t * 0.55) * 0.02, Math.sin(t * 0.8) * 0.012);
@@ -224,7 +248,17 @@ export class AvatarPreviewStage {
       j[`${side}Leg`]!.rotation.set(-knee, 0, s * 0.035);
       j[`${side}Knee`]!.rotation.x = knee * 2;
       j[`${side}Ankle`]!.rotation.set(-knee, 0, -s * 0.035);
+      if (run === 0) continue;
+      const step = t * 11 + (s === 1 ? 0 : Math.PI);
+      const swing = Math.sin(step) * 0.85;
+      const back = 0.35 + Math.max(0, Math.cos(step)) * 1.2;
+      j[`${side}Leg`]!.rotation.x = -swing * run;
+      j[`${side}Knee`]!.rotation.x = back * run;
+      j[`${side}Ankle`]!.rotation.x = (swing - back) * 0.4 * run;
+      j[`${side}Arm`]!.rotation.x = swing * 1.1 * run;
+      j[`${side}Elbow`]!.rotation.x = -0.26 - 1.2 * run;
     }
+    if (run > 0) j.spine!.rotation.x += 0.2 * run;
   }
 
   resize(): void {

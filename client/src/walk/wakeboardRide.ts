@@ -3,6 +3,7 @@
  * 3D Wakeboarder (buildAvatarRig + sporty life vest), Spray Particles, 3P/1P Cameras,
  * Mobile-first Parkschild HUD (2D Virtual Thumbstick + Trick Buttons) & WebAudio.
  */
+import { FlickStick } from "./flickStick.ts";
 import { TrickChain, chainFactor } from "./trickChain.ts";
 import { WakeCourse, planWakeCourse, type WakeObstacle } from "./wakeCourse.ts";
 import { rideButtonInner, setRideButton } from "./rideButtons.ts";
@@ -207,7 +208,14 @@ export class WakeboardRide {
   private loadTimer = 0;
   private airHintAt = -9;
   private wantSpin = false;
-  private hintShown = 0;
+  private readonly flick = new FlickStick();
+  /** Spin started by rolling the stick to the side in the air. */
+  private stickSpin = false;
+  /** The stick was in the middle since take-off: carving over the wave must not start a spin. */
+  private stickFree = false;
+  private lipGap = 0;
+  /** Seconds until the board reaches the lip of the wake, if it keeps going. */
+  private lipIn = 99;
   private riderRig: WakeboardRiderRig | null = null;
   private ropeSegments: THREE.Mesh[] = [];
   private ropeGeo: THREE.CylinderGeometry | null = null;
@@ -385,7 +393,6 @@ export class WakeboardRide {
     this.loadTimer = 0;
     this.airHintAt = -9;
     this.wantSpin = false;
-    this.hintShown = 0;
 
     this.riderRig = buildWakeboardRiderRig(host.riderConfig);
     host.scene.add(this.riderRig.root);
@@ -664,7 +671,52 @@ export class WakeboardRide {
   }
 
   triggerJump(): boolean {
-    return this.riderIsLocal() && this.launch();
+    this.ollie(0.35);
+    return this.airborne;
+  }
+
+  /** Pop off the tail, anywhere on the water. Right before the wake it waits for the lip, there it lifts far more. */
+  private ollie(load: number): void {
+    if (!this.riderIsLocal() || !this.active || this.wipedOut || this.airborne || this.jumpCooldown > 0) return;
+    if (this.onDeck) {
+      this.launch();
+      return;
+    }
+    const wake = this.wakeTrail!.sampleAt(this.riderX, this.riderZ, this.boatController!.state);
+    if (wake.crestFactor >= 0.42 && wake.crestHeight >= 0.25) this.takeOff(wake.crestHeight, true);
+    else if (this.lipIn < 0.4 && wake.crestHeight >= 0.25) this.loadTimer = 0.5;
+    else if (this.boatController!.state.speed > 4) {
+      this.fly(4.4 + load * 1.9, 3, false);
+      this.showCallout("OLLIE");
+    }
+  }
+
+  /** In the air the stick does the tricks: to the side = spin, down = grab. */
+  private stickTricks(): void {
+    if (this.stickPointerId === null || !this.riderIsLocal()) return;
+    if (!this.airborne) {
+      this.stickFree = false;
+      if (this.flick.knees && !this.wipedOut) this.loadTimer = Math.max(this.loadTimer, 0.12);
+      if (this.stickSpin) this.endStickSpin();
+      return;
+    }
+    const side = Math.abs(this.stickX);
+    if (side < 0.35) {
+      this.stickFree = true;
+      if (this.stickSpin) this.endStickSpin();
+    } else if (this.stickFree && side > 0.62 && !this.stickSpin) {
+      this.stickSpin = true;
+      this.setSpinHeld(true);
+    }
+    if (this.stickFree && this.stickY < -0.72 && !this.activeTrick && this.airTime > 0.12) {
+      this.stickFree = false;
+      this.startTrick("grab");
+    }
+  }
+
+  private endStickSpin(): void {
+    this.stickSpin = false;
+    this.setSpinHeld(false);
   }
 
   private launch(): boolean {
@@ -679,10 +731,6 @@ export class WakeboardRide {
     if (wake.crestFactor < 0.42 || wake.crestHeight < 0.25) {
       // Flat water gives no lift: load the knees and wait for the wave
       this.loadTimer = 1.1;
-      if (this.crew.role === "rider" && this.hintShown < 3) {
-        this.hintShown += 1;
-        this.showCallout("HIER IST ES FLACH — FAHR ÜBER DIE WELLE!");
-      }
       return false;
     }
     this.takeOff(wake.crestHeight, true);
@@ -790,7 +838,9 @@ export class WakeboardRide {
     this.elapsed += clampedDt;
     if (this.jumpCooldown > 0) this.jumpCooldown = Math.max(0, this.jumpCooldown - clampedDt);
 
-    let throttleInput = this.stickY;
+    this.stickTricks();
+    // On the board the stick is for riding and jumping, only at the helm it is the throttle
+    let throttleInput = this.riderIsLocal() ? 0 : this.stickY;
     if (this.keys.has("KeyW") || this.keys.has("ArrowUp")) throttleInput = 1;
     else if (this.keys.has("KeyS") || this.keys.has("ArrowDown")) throttleInput = -1;
     let steerInput = this.stickX;
@@ -928,7 +978,11 @@ export class WakeboardRide {
       this.riderY = surfaceY;
       this.loadTimer = Math.max(0, this.loadTimer - clampedDt);
       const lateralSpeed = Math.abs(this.angVel) * this.ropeLength;
-      const side = Math.sign(Math.abs(wake.lateralOffset) - wake.crestOffset);
+      const gap = Math.abs(wake.lateralOffset) - wake.crestOffset;
+      const closing = (Math.abs(this.lipGap) - Math.abs(gap)) / clampedDt;
+      this.lipIn = closing > 0.5 && gap * this.lipGap > 0 ? Math.abs(gap) / closing : 99;
+      this.lipGap = gap;
+      const side = Math.sign(gap);
       const overLip = this.lipSide !== 0 && side !== 0 && side !== this.lipSide;
       if (overLip && wake.crestHeight > 0.25 && this.jumpCooldown <= 0) {
         const popped = this.loadTimer > 0 || this.wantSpin;
@@ -1439,19 +1493,19 @@ export class WakeboardRide {
       '<div class="wb-callout" data-role="callout" aria-live="polite"></div>',
       '<div class="wb-bottom">',
       '  <div class="wb-stick-wrap">',
-      '    <div class="wb-stick-base" data-role="stick" aria-label="Carven & Tempo Joystick">',
-      '      <span class="wb-stick-lbl wb-lbl-l">L</span>',
-      '      <span class="wb-stick-lbl wb-lbl-r">R</span>',
-      '      <span class="wb-stick-lbl wb-lbl-u">GAS</span>',
-      '      <span class="wb-stick-lbl wb-lbl-d">SLOW</span>',
+      '    <div class="wb-stick-base" data-role="stick" aria-label="Joystick">',
+      '      <span class="wb-stick-lbl wb-lbl-l">Links</span>',
+      '      <span class="wb-stick-lbl wb-lbl-r">Rechts</span>',
+      '      <span class="wb-stick-lbl wb-lbl-u">' + (this.crew.role === "driver" ? "Gas" : "Ollie ↑") + "</span>",
+      '      <span class="wb-stick-lbl wb-lbl-d">' + (this.crew.role === "driver" ? "Bremse" : "In die Knie") + "</span>",
       '      <div class="wb-stick-knob" data-role="knob"></div>',
       '    </div>',
       this.crew.role === "driver"
         ? '    <span class="wb-hint">A/D Lenken · W/S Gas · T Tauschen · C Sicht · Mausrad/Ziehen Kamera</span>'
-        : '    <span class="wb-hint">A/D Carven · Leertaste Sprung · in der Luft: Q halten = Spin, E/F Tricks · Mausrad/Ziehen Kamera</span>',
+        : '    <span class="wb-hint">A/D Carven · Leertaste Ollie, auf der Welle hoher Sprung · in der Luft: Q halten = Spin, E/F Tricks · Mausrad/Ziehen Kamera</span>',
       '  </div>',
       '  <div class="wb-trick-pad"' + (this.crew.role === "driver" ? " hidden" : "") + '>',
-      '    <button type="button" class="wb-trick-btn wb-jump-btn" data-act="jump">Sprung</button>',
+      '    <button type="button" class="wb-trick-btn wb-jump-btn" data-act="jump">Springen</button>',
       '    <div class="wb-trick-row">',
       '      <button type="button" class="wb-trick-btn" data-act="spin">Spin halten</button>',
       '      <button type="button" class="wb-trick-btn" data-act="grab">Grab</button>',
@@ -1556,6 +1610,7 @@ export class WakeboardRide {
     if (!this.stickBaseEl) return;
     e.preventDefault();
     this.stickPointerId = e.pointerId;
+    this.flick.reset();
     this.stickBaseEl.setPointerCapture(e.pointerId);
     this.updateStickFromEvent(e);
   };
@@ -1571,6 +1626,8 @@ export class WakeboardRide {
     this.stickPointerId = null;
     this.stickX = 0;
     this.stickY = 0;
+    this.flick.reset();
+    if (this.stickSpin) this.endStickSpin();
     if (this.stickKnobEl) {
       this.stickKnobEl.style.transform = "translate(-50%, -50%)";
     }
@@ -1591,6 +1648,8 @@ export class WakeboardRide {
     }
     this.stickX = dx / maxR;
     this.stickY = -dy / maxR;
+    const pop = this.flick.move(this.stickY, performance.now() / 1000);
+    if (pop !== null) this.ollie(pop);
     if (this.stickKnobEl) {
       this.stickKnobEl.style.transform = "translate(calc(-50% + " + dx.toFixed(1) + "px), calc(-50% + " + dy.toFixed(1) + "px))";
     }

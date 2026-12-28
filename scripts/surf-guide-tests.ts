@@ -55,3 +55,43 @@ console.log(`${runs} runs, ${missed} without a wave, first wave after ${times[Ma
 assert.equal(missed, 0, "following the guide always ends on a wave");
 assert.ok(etaErr[Math.floor(etaErr.length / 2)]! < 1.2, "the countdown is right");
 console.log("surf-guide-tests: ok");
+
+// Take-off by hand: the wave carries the lying surfer long enough to choose the moment, and nobody stands up without the button
+{
+  const city = createCity(128, 128, { seed: 7 });
+  let open = 0;
+  let tries = 0;
+  for (const spot of findSurfSpots(city)) {
+    for (const press of [false, true]) {
+      const sim = new SurfWaveSim(spot);
+      sim.surf = spotSurf(seaState(islandPlace(7), 5), spot.shoreDirX, spot.shoreDirZ);
+      for (let i = 0; i < 300; i += 1) sim.step(dt);
+      const st = createSurfPhysicsState(spot);
+      st.x = spot.lineupX;
+      st.z = spot.lineupZ;
+      const g = makeSurfGuide();
+      let was = false;
+      let stood = false;
+      for (let i = 0; i < 90 / dt; i += 1) {
+        sim.step(dt);
+        const s0 = sim.sampleSurface(st.x, st.z);
+        readSurfGuide(g, sim, st.x, st.z, s0.onFace && s0.relDepth > -4.3);
+        const to = Math.atan2(g.goX, g.goZ) - st.yaw;
+        const off = Math.atan2(Math.sin(to), Math.cos(to));
+        stepSurfPhysics(st, sim, {
+          steer: Math.max(-1, Math.min(1, -off * 2.4)),
+          throttle: g.phase === "wait" ? 0 : 1,
+          actionHeld: false, actionPressed: false, diveHeld: false,
+          takeoff: press && st.takeoffOpen && s0.relDepth > -2.6,
+        }, dt);
+        if (st.takeoffOpen) { was = true; if (!press) open += dt; }
+        if (st.mode === "surfing") { stood = true; break; }
+        if (!press && was && !st.takeoffOpen) break;
+      }
+      assert.equal(stood, press, press ? "Take-off must work while the wave carries the board" : "Nobody stands up without pressing take-off");
+    }
+    tries += 1;
+  }
+  assert.ok(open / tries > 2, `Time to press take-off is too short: ${(open / tries).toFixed(1)} s`);
+  console.log(`surf-guide-tests: take-off window ${(open / tries).toFixed(1)} s on average`);
+}

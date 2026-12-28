@@ -1,5 +1,6 @@
 import { CELL_SIZE, ROAD_FLAG, cellIndex, inBounds } from "./grid.ts";
-import { TERRAIN_WATER, vertexHeight } from "./terrain.ts";
+import { fbm } from "./noise.ts";
+import { TERRAIN_WATER, vertexHeight, withStillTerrain } from "./terrain.ts";
 import { ServiceKind, type CityState, type TerrainBrushMode, type TerrainDeltaMap, type TerrainMaterialId } from "./types.ts";
 
 /** Sub-cells per tile edge (2 => 2x2 sub-cells per tile, (w*2+1)*(h*2+1) sub-vertices). */
@@ -12,12 +13,17 @@ export const TERRAIN_DELTA_STEP = 0.05;
 export const TERRAIN_WATER_LEVEL = -0.14;
 /** Min/max height delta relative to base terrain. */
 export const TERRAIN_DELTA_MIN = -3.4;
-export const TERRAIN_DELTA_MAX = 36.0;
+export const TERRAIN_DELTA_MAX = 160.0;
 /** Min/max absolute world terrain height. */
 export const TERRAIN_HEIGHT_MIN = -1.25;
-export const TERRAIN_HEIGHT_MAX = 118.0;
+export const TERRAIN_HEIGHT_MAX = 240.0;
+/** Widest brush in tiles. Brushes wider than MOUNTAIN_BRUSH pile up a whole mountain with ridges. */
+export const TERRAIN_BRUSH_MAX = 14;
+const MOUNTAIN_BRUSH = 6;
 /** Angle-of-repose max height difference between adjacent sub-vertices (5 world units apart). */
 const MAX_SLOPE_STEP = 1.35;
+/** The same for mountains: steep flanks up to about 50 degrees. */
+const MOUNTAIN_SLOPE_STEP = 6;
 
 export interface TerrainBrushOp {
   /** Tile-space float X in [0..width] */
@@ -84,7 +90,7 @@ export function cloneTerrainDeltas(raw: TerrainDeltaMap | undefined): TerrainDel
   if (raw.h && typeof raw.h === "object") {
     for (const [k, v] of Object.entries(raw.h)) {
       if (typeof v === "number" && Number.isFinite(v) && v !== 0) {
-        h[k] = Math.max(-200, Math.min(800, Math.round(v)));
+        h[k] = Math.max(-200, Math.min(TERRAIN_DELTA_MAX / TERRAIN_DELTA_STEP, Math.round(v)));
         hasAny = true;
       }
     }
@@ -235,9 +241,11 @@ export function resolveSubVertexMaterial(
     return { mat: 2, weight: Math.min(1, (depth - 0.10) / 0.32) }; // Erde
   }
   // Freshly raised / dumped mound -> exposed earth
+  // A whole mountain is no heap of earth: from here on it looks like any other mountain
+  if (delta > 7) return { mat: 0, weight: 0 };
   if (delta > 0.16) {
-    if (slope > 0.18 && delta > 1.2) return { mat: 4, weight: Math.min(0.85, (slope - 0.18) * 3.5) };
-    return { mat: 2, weight: Math.min(0.92, (delta - 0.16) / 0.45) };
+    if (slope > 0.18 && delta > 1.2) return { mat: 4, weight: Math.min(0.85, (slope - 0.18) * 3.5, (7 - delta) / 4) };
+    return { mat: 2, weight: Math.min(0.92, (delta - 0.16) / 0.45, (7 - delta) / 4) };
   }
   if (Math.abs(delta) > 0.08 && slope > 0.13) {
     return { mat: 2, weight: Math.min(0.75, (slope - 0.13) * 4.0) };
@@ -285,8 +293,15 @@ function isOpenWaterSubVertex(city: CityState, sx: number, sy: number): boolean 
  * Handles raise, lower, flatten, waterpit, paint, protection around buildings/roads, and natural slumping.
  */
 export function applyTerrainBrush(city: CityState, op: TerrainBrushOp): TerrainBrushResult {
-  const radius = Math.max(0.45, Math.min(6.0, op.radius));
+  // Only the deltas change, the ground below stays: every corner is worked out once
+  return withStillTerrain(city, () => brush(city, op));
+}
+
+function brush(city: CityState, op: TerrainBrushOp): TerrainBrushResult {
+  const radius = Math.max(0.45, Math.min(TERRAIN_BRUSH_MAX, op.radius));
   const strength = Math.max(0.1, Math.min(3.0, op.strength ?? 1.0));
+  const mountain = radius > MOUNTAIN_BRUSH;
+  const steepest = mountain ? MOUNTAIN_SLOPE_STEP : MAX_SLOPE_STEP;
   const sCols = subGridCols(city);
   const sRows = subGridRows(city);
   const cx = op.tx * TERRAIN_SUB_DIV;
@@ -346,7 +361,11 @@ export function applyTerrainBrush(city: CityState, op: TerrainBrushOp): TerrainB
       let nextH = oldH;
 
       if (op.mode === "raise") {
-        nextH = oldH + 0.58 * strength * falloff * allow;
+        if (mountain) {
+          // Pointed in the middle, with ridges and hollows that stay in place from stroke to stroke
+          const ridge = 1 - Math.abs(fbm(sx, sy, 4177, 0.11) * 2 - 1);
+          nextH = oldH + 2.6 * strength * Math.pow(1 - t, 1.35) * (0.45 + ridge * 0.85) * allow;
+        } else nextH = oldH + 0.58 * strength * falloff * allow;
       } else if (op.mode === "lower") {
         nextH = oldH - 0.42 * strength * falloff * allow;
       } else if (op.mode === "waterpit") {
@@ -380,25 +399,33 @@ export function applyTerrainBrush(city: CityState, op: TerrainBrushOp): TerrainB
     const sMaxX = Math.min(sCols - 3, maxSx + 2);
     const sMinY = Math.max(2, minSy - 2);
     const sMaxY = Math.min(sRows - 3, maxSy + 2);
+    // How firmly each spot is held (1 = not at all movable), known after the first look
+    const wide = sMaxX - sMinX + 1;
+    const holds = new Float32Array(wide * (sMaxY - sMinY + 1)).fill(-1);
+    const hold = (sx: number, sy: number): number => {
+      const at = (sy - sMinY) * wide + sx - sMinX;
+      if (holds[at]! < 0) holds[at] = isOpenWaterSubVertex(city, sx, sy) ? 1 : subVertexProtection(city, sx, sy);
+      return holds[at]!;
+    };
 
     for (let pass = 0; pass < 2; pass += 1) {
       for (let sy = sMinY; sy <= sMaxY; sy += 1) {
         for (let sx = sMinX; sx <= sMaxX; sx += 1) {
-          const protA = subVertexProtection(city, sx, sy);
-          if (protA >= 1 || isOpenWaterSubVertex(city, sx, sy)) continue;
+          const protA = hold(sx, sy);
+          if (protA >= 1) continue;
           const hA = liveSubVertexHeight(city, sx, sy);
 
           for (const [dx, dy] of [[1, 0], [0, 1]] as const) {
             const nx = sx + dx;
             const ny = sy + dy;
             if (nx > sMaxX || ny > sMaxY) continue;
-            const protB = subVertexProtection(city, nx, ny);
-            if (protB >= 1 || isOpenWaterSubVertex(city, nx, ny)) continue;
+            const protB = hold(nx, ny);
+            if (protB >= 1) continue;
             const hB = liveSubVertexHeight(city, nx, ny);
             const diff = hA - hB;
-            if (Math.abs(diff) <= MAX_SLOPE_STEP) continue;
+            if (Math.abs(diff) <= steepest) continue;
 
-            const excess = (Math.abs(diff) - MAX_SLOPE_STEP) * 0.38;
+            const excess = (Math.abs(diff) - steepest) * 0.38;
             const sign = diff > 0 ? 1 : -1;
             const keyA = String(subVertexIndex(city, sx, sy));
             const keyB = String(subVertexIndex(city, nx, ny));

@@ -1,5 +1,5 @@
 import {
-  BIOMES, biomePreset, createCity, normalizeSeed, randomSeed, reliefPlan, isWater, type BiomeId, type MapGenOptions,
+  BIOMES, biomePreset, createCity, normalizeSeed, randomSeed, reliefPlan, summitHeight, isWater, type BiomeId, type MapGenOptions,
 } from "../../../shared/src/index.ts";
 import type { IslandPreview } from "../render/islandPreview.ts";
 
@@ -37,8 +37,8 @@ export function mountIslandMaker(): IslandMaker {
   let backTo: HTMLElement | null = null;
 
   const paintLabel = (key: Slider) => {
-    need<HTMLElement>(`#map-${key}-label`).textContent = inputs[key].value;
-    inputs[key].style.setProperty("--at", `${inputs[key].value}%`);
+    need<HTMLElement>(`#map-${key}-label`).textContent = key === "relief" ? `${Math.round(summitHeight(Number(inputs[key].value)))} m` : inputs[key].value;
+    inputs[key].style.setProperty("--at", `${(Number(inputs[key].value) / Number(inputs[key].max)) * 100}%`);
   };
 
   const options = (): MapGenOptions => {
@@ -104,6 +104,19 @@ export function mountIslandMaker(): IslandMaker {
   }
   seed.addEventListener("input", later);
   need<HTMLButtonElement>("#map-seed-roll").addEventListener("click", () => {
+    seed.value = String(randomSeed());
+    later();
+  });
+
+  // A whole new island: landscape and all sliders, giants among the mountains too
+  need<HTMLButtonElement>("#map-roll-all").addEventListener("click", () => {
+    const roll = (from: number, to: number) => Math.round(from + Math.random() * (to - from));
+    chooseBiome(BIOMES[roll(0, BIOMES.length - 1)]!.id);
+    for (const key of SLIDERS) {
+      const usual = Number(inputs[key].value);
+      inputs[key].value = String(key === "relief" ? roll(35, 200) : key === "snow" && usual === 0 ? 0 : Math.max(0, Math.min(100, usual + roll(-30, 30))));
+      paintLabel(key);
+    }
     seed.value = String(randomSeed());
     later();
   });

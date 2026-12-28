@@ -293,6 +293,57 @@ export function cityWalkAt(city: CityState, x: number, y: number, fallbackYaw = 
   return { x: at.x, z: at.z, yaw: cityRoadYaw(city, x, y, fallbackYaw) };
 }
 
+/** Where the view is free: on a slope nobody starts with the nose at the rock. On level ground `wanted` stays. */
+function openView(city: CityState, x: number, z: number, wanted: number): number {
+  const eye = cityGroundY(city, x, z) + WALK_EYE;
+  const wall = (yaw: number): number => {
+    let steepest = 0;
+    for (const far of [3, 7, 14, 28, 50]) {
+      const px = x - Math.sin(yaw) * far;
+      const pz = z - Math.cos(yaw) * far;
+      if (worldToCell(city, px, pz)) steepest = Math.max(steepest, (cityGroundY(city, px, pz) - eye) / far);
+    }
+    return steepest;
+  };
+  let best = wanted;
+  let least = wall(wanted);
+  for (let i = 1; i < 16 && least > 0.12; i += 1) {
+    // To both sides in turn, so the smallest turn wins
+    const yaw = wanted + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * (Math.PI / 8);
+    const now = wall(yaw);
+    if (now < least - 0.02) {
+      least = now;
+      best = yaw;
+    }
+  }
+  return best;
+}
+
+/**
+ * Free spot as close as possible to the middle of a cell, up to two cells away. Height counts too: next to a tree
+ * on a summit there is always room up there, a street would be far down in the valley.
+ */
+export function cityWalkNear(city: CityState, x: number, y: number, fallbackYaw = 0): { x: number; z: number; yaw: number } | null {
+  const exact = cityWalkAt(city, x, y, fallbackYaw);
+  if (!inBounds(city, x, y)) return exact;
+  if (exact) return isRoad(city, cellIndex(city, x, y)) ? exact : { ...exact, yaw: openView(city, exact.x, exact.z, fallbackYaw) };
+  const middle = cellToWorld(city, x, y);
+  const top = cityGroundY(city, middle.x, middle.z);
+  const step = CELL_SIZE / 4;
+  let best: { x: number; z: number; far: number } | null = null;
+  for (let dz = -8; dz <= 8; dz += 1) {
+    for (let dx = -8; dx <= 8; dx += 1) {
+      const wx = middle.x + dx * step;
+      const wz = middle.z + dz * step;
+      const flat = Math.hypot(dx, dz) * step;
+      if (flat > CELL_SIZE * 2 || (best && flat >= best.far) || cityBlocked(city, wx, wz)) continue;
+      const far = flat + Math.abs(cityGroundY(city, wx, wz) - top);
+      if (!best || far < best.far) best = { x: wx, z: wz, far };
+    }
+  }
+  return best && { x: best.x, z: best.z, yaw: openView(city, best.x, best.z, fallbackYaw) };
+}
+
 /** Yaw looking along a park path at a tile (yaw 0 looks along −z). */
 export function parkPathYaw(grid: Uint8Array, tile: number, fallback = 0): number {
   const x = tile % PARK_SIZE;

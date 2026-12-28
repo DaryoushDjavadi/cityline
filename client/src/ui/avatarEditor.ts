@@ -54,18 +54,24 @@ interface Topic {
   icon: string;
   view: AvatarView;
   groups: readonly (TileGroup | SwatchGroup)[];
+  /** Words on the button that rolls the dice for this topic only. */
+  roll: string;
+  clothes?: true;
 }
 
 const HEAD: AvatarView = { y: 1.37, d: 1.16, yaw: 0.3 };
 const HAIR: AvatarView = { y: 1.41, d: 1.5, yaw: 0.5 };
 const BEHIND = new Set(["backpack"]);
 const FULL_BUILD = { build: "normal", height: "medium" } as const;
+const CLOTHES: readonly Field[] = ["shirtColor", "shirtStyle", "pantsColor", "bottomStyle", "shoeStyle", "accessory"];
 const NO_HAT = { accessory: "none" } as const;
 const svg = (body: string): string => `<svg viewBox="0 0 24 24" aria-hidden="true">${body}</svg>`;
 
+const DICE = svg('<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8.5 8.5h.01M15.5 8.5h.01M12 12h.01M8.5 15.5h.01M15.5 15.5h.01"/>');
+
 const TOPICS: readonly Topic[] = [
   {
-    id: "face", label: "Gesicht", icon: svg('<circle cx="12" cy="12" r="9"/><path d="M8.5 9.5v1M15.5 9.5v1M8 14.5c2 2.6 6 2.6 8 0"/>'), view: { y: 1.36, d: 1.7, yaw: 0.22 },
+    id: "face", roll: "Nur Gesicht", label: "Gesicht", icon: svg('<circle cx="12" cy="12" r="9"/><path d="M8.5 9.5v1M15.5 9.5v1M8 14.5c2 2.6 6 2.6 8 0"/>'), view: { y: 1.36, d: 1.7, yaw: 0.22 },
     groups: [
       { kind: "swatches", label: "Hautton", field: "skin", options: AVATAR_SKINS },
       { kind: "tiles", label: "Ausdruck", field: "expression", options: AVATAR_EXPRESSIONS, view: HEAD, move: "nod" },
@@ -73,21 +79,21 @@ const TOPICS: readonly Topic[] = [
     ],
   },
   {
-    id: "hair", label: "Haare", icon: svg('<path d="M3 6h18v4H3zM5 10v8M8.5 10v8M12 10v8M15.5 10v8M19 10v8"/>'), view: { y: 1.38, d: 2, yaw: 0.45 },
+    id: "hair", roll: "Nur Haare", label: "Haare", icon: svg('<path d="M3 6h18v4H3zM5 10v8M8.5 10v8M12 10v8M15.5 10v8M19 10v8"/>'), view: { y: 1.38, d: 2, yaw: 0.45 },
     groups: [
       { kind: "swatches", label: "Haarfarbe", field: "hairColor", options: AVATAR_HAIR_COLORS },
       { kind: "tiles", label: "Frisur", field: "hairStyle", options: AVATAR_HAIR_STYLES, view: HAIR, hide: NO_HAT, move: "nod" },
     ],
   },
   {
-    id: "top", label: "Oberteil", icon: svg('<path d="M8 4 3 7l2 4.5 2.5-1V20h9v-9.5l2.5 1L21 7l-5-3c-1 2.6-7 2.6-8 0z"/>'), view: { y: 0.98, d: 2.5, yaw: 0.28 },
+    id: "top", roll: "Nur Oberteil", clothes: true, label: "Oberteil", icon: svg('<path d="M8 4 3 7l2 4.5 2.5-1V20h9v-9.5l2.5 1L21 7l-5-3c-1 2.6-7 2.6-8 0z"/>'), view: { y: 0.98, d: 2.5, yaw: 0.28 },
     groups: [
       { kind: "swatches", label: "Farbe", field: "shirtColor", options: AVATAR_SHIRT_COLORS },
       { kind: "tiles", label: "Oberteil", field: "shirtStyle", options: AVATAR_SHIRT_STYLES, view: (id) => (id === "dress" ? { y: 0.76, d: 1.95, yaw: 0.3 } : { y: 0.9, d: 1.45, yaw: 0.3 }), hide: { ...NO_HAT }, move: "look" },
     ],
   },
   {
-    id: "bottom", label: "Hose", icon: svg('<path d="M7 3h10l1.5 18h-4.5L12 10l-2 11H5.5z"/>'), view: { y: 0.46, d: 2.4, yaw: 0.4 },
+    id: "bottom", roll: "Hose & Schuhe", clothes: true, label: "Hose", icon: svg('<path d="M7 3h10l1.5 18h-4.5L12 10l-2 11H5.5z"/>'), view: { y: 0.46, d: 2.4, yaw: 0.4 },
     groups: [
       { kind: "swatches", label: "Farbe", field: "pantsColor", options: AVATAR_PANTS_COLORS },
       { kind: "tiles", label: "Hose oder Rock", field: "bottomStyle", options: AVATAR_BOTTOM_STYLES, view: { y: 0.39, d: 1.75, yaw: 0.4 }, move: "look" },
@@ -95,13 +101,13 @@ const TOPICS: readonly Topic[] = [
     ],
   },
   {
-    id: "extras", label: "Extras", icon: svg('<path d="M5 15a7 7 0 0 1 14 0M3 15h18c0 2-3 3.5-9 3.5S3 17 3 15zM12 8V6"/>'), view: { y: 1.2, d: 2.5, yaw: 0.35 },
+    id: "extras", roll: "Nur Extra", clothes: true, label: "Extras", icon: svg('<path d="M5 15a7 7 0 0 1 14 0M3 15h18c0 2-3 3.5-9 3.5S3 17 3 15zM12 8V6"/>'), view: { y: 1.2, d: 2.5, yaw: 0.35 },
     groups: [
       { kind: "tiles", label: "Dazu trägst du", field: "accessory", options: AVATAR_ACCESSORIES, view: (id) => (BEHIND.has(id) ? { y: 1, d: 1.7, yaw: 2.5 } : id === "scarf" ? { y: 1.14, d: 1.2, yaw: 0.3 } : { y: 1.44, d: 1.6, yaw: 0.4 }), move: "wave" },
     ],
   },
   {
-    id: "figure", label: "Figur", icon: svg('<circle cx="12" cy="5" r="2.5"/><path d="M12 8.5V15M6.5 11h11M12 15l-3.5 6M12 15l3.5 6"/>'), view: { y: 0.86, d: 3.9, yaw: 0.3 },
+    id: "figure", roll: "Nur Figur", label: "Figur", icon: svg('<circle cx="12" cy="5" r="2.5"/><path d="M12 8.5V15M6.5 11h11M12 15l-3.5 6M12 15l3.5 6"/>'), view: { y: 0.86, d: 3.9, yaw: 0.3 },
     groups: [
       { kind: "tiles", label: "Größe", field: "height", options: AVATAR_HEIGHTS, view: { y: 0.84, d: 3.45, yaw: 0.3 }, move: "hop" },
       { kind: "tiles", label: "Statur", field: "build", options: AVATAR_BUILDS, view: { y: 0.84, d: 3.45, yaw: 0.3 }, move: "hop" },
@@ -141,7 +147,7 @@ export class AvatarEditor {
         <div class="fe-show">
           <div class="fe-stage" aria-hidden="true"></div>
           <button type="button" class="fe-undo" data-act="undo" aria-label="Letzte Änderung zurücknehmen">${svg('<path d="M8 5 4 9l4 4M4 9h10a5.5 5.5 0 0 1 0 11H9"/>')}</button>
-          <button type="button" class="fe-dice" data-act="random">${svg('<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8.5 8.5h.01M15.5 8.5h.01M12 12h.01M8.5 15.5h.01M15.5 15.5h.01"/>')}<b>Zufall</b></button>
+          <button type="button" class="fe-dice" data-act="random" aria-label="Alles auswürfeln">${DICE}<b>Alles neu</b></button>
         </div>
         <div class="fe-tabs" role="tablist">${TOPICS.map((t) => `<button type="button" role="tab" id="fe-tab-${t.id}" aria-controls="fe-body" data-topic="${t.id}">${t.icon}<b>${t.label}</b></button>`).join("")}</div>
         <div class="fe-body" id="fe-body" role="tabpanel"></div>
@@ -199,7 +205,7 @@ export class AvatarEditor {
     const { act, topic, field, value } = button.dataset;
     if (act === "cancel") this.cancel();
     else if (act === "confirm") this.confirm();
-    else if (act === "random") this.change(randomizeAvatar(), "spin");
+    else if (act === "random") this.roll(button.dataset.part);
     else if (act === "undo") {
       const before = this.past.pop();
       if (before) this.show(before, "nod");
@@ -209,6 +215,19 @@ export class AvatarEditor {
       const next = group.kind === "tiles" ? value! : Number(value);
       if (config[field as Field] === next) return;
       this.change({ ...config, [field]: next }, group.kind === "tiles" ? group.move : null);
+    }
+  }
+
+  /** New random choice for everything, for the open topic or for the clothes; never the same as before. */
+  private roll(part?: string): void {
+    const config = this.config!;
+    const fields = part === "clothes" ? CLOTHES : this.topic.groups.map((g) => g.field);
+    for (let i = 0; i < 12; i += 1) {
+      const dice = randomizeAvatar();
+      const next = part ? { ...config, ...Object.fromEntries(fields.map((f) => [f, dice[f]])) } : dice;
+      if (avatarKey(next) === avatarKey(config)) continue;
+      this.change(next, part === "topic" ? "look" : "spin");
+      return;
     }
   }
 
@@ -241,7 +260,8 @@ export class AvatarEditor {
       tab.tabIndex = on ? 0 : -1;
     }
     this.body.setAttribute("aria-labelledby", `fe-tab-${topic.id}`);
-    this.body.innerHTML = topic.groups.map((group) => `<div class="fe-group" role="group" aria-label="${group.label}"><h3>${group.label}<span></span></h3><div class="fe-${group.kind}">${
+    const dice = (part: string, label: string): string => `<button type="button" data-act="random" data-part="${part}" aria-label="${label} auswürfeln">${DICE}<b>${label}</b></button>`;
+    this.body.innerHTML = `<div class="fe-rolls">${dice("topic", topic.roll)}${topic.clothes ? dice("clothes", "Alle Klamotten") : ""}</div>` + topic.groups.map((group) => `<div class="fe-group" role="group" aria-label="${group.label}"><h3>${group.label}<span></span></h3><div class="fe-${group.kind}">${
       group.kind === "tiles"
         ? group.options.map((o) => `<button type="button" data-field="${group.field}" data-value="${o.id}"><canvas width="168" height="168" aria-hidden="true"></canvas><b>${o.label}</b></button>`).join("")
         : group.options.map((o, i) => `<button type="button" data-field="${group.field}" data-value="${i}" aria-label="${o.label}" title="${o.label}" style="--sw:${o.hex}"></button>`).join("")
@@ -261,7 +281,7 @@ export class AvatarEditor {
       button.disabled = dress && (field === "bottomStyle" || field === "pantsColor");
     }
     this.topic.groups.forEach((group, i) => {
-      const name = this.body.children[i]?.querySelector("h3 span");
+      const name = this.body.children[i + 1]?.querySelector("h3 span");
       if (!name) return;
       const off = dress && (group.field === "bottomStyle" || group.field === "pantsColor");
       name.textContent = off ? "Das Kleid hat schon einen Rock" : group.kind === "swatches" ? group.options[config[group.field] as number]?.label ?? "" : "";

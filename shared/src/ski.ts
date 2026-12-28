@@ -346,8 +346,8 @@ export function pisteDownYaw(route: SkiRunRoute, along: number): number {
   return route.downYaw + Math.atan((pisteAcross(route, along + 1) - pisteAcross(route, along - 1)) / 2);
 }
 
-/** Widest bows that fit without water, roads or houses in the way. */
-function pisteBow(city: CityState, route: SkiRunRoute): SkiRunRoute["bow"] {
+/** Widest bows that fit without water, roads, houses or snow cannons in the way. */
+function pisteBow(city: CityState, route: SkiRunRoute, throughCannons: boolean): SkiRunRoute["bow"] {
   if (route.length < 90) return undefined;
   const count = Math.max(1, Math.round(route.length / 125));
   const blocked = (x: number, z: number): boolean => {
@@ -357,7 +357,7 @@ function pisteBow(city: CityState, route: SkiRunRoute): SkiRunRoute["bow"] {
     const i = cellIndex(city, cx, cy);
     const service = city.services[i]!;
     return city.terrain[i] === 1 || city.roads[i]! !== 0 || city.zones[i]! !== 0 || city.levels[i]! > 0
-      || (service !== ServiceKind.None && service !== ServiceKind.SnowCannon && !isFunpark(service));
+      || (service !== ServiceKind.None && !(throughCannons && service === ServiceKind.SnowCannon) && !isFunpark(service));
   };
   for (const wide of [46, 34, 24, 14]) {
     const probe: SkiRunRoute = { ...route, bow: { wide, count } };
@@ -575,7 +575,7 @@ export function skiLiftPlacementBlockReason(city: CityState, cell: number): stri
 }
 
 /** Route between two fixed stations; also used for the preview before anything is built. */
-export function skiSpanRoute(city: CityState, liftCell: number, summitCell: number): SkiRunRoute {
+export function skiSpanRoute(city: CityState, liftCell: number, summitCell: number, throughCannons = false): SkiRunRoute {
   const at = cellCoords(city, liftCell);
   const startSpot = cellToWorld(city, at.x, at.y);
   const startY = sampleLiveTerrainHeight(city, startSpot.x, startSpot.z);
@@ -595,7 +595,7 @@ export function skiSpanRoute(city: CityState, liftCell: number, summitCell: numb
   const poleSteps = Math.max(5, Math.min(26, Math.floor(length / 18)));
   const poles: SkiPistePole[] = [];
   const route: SkiRunRoute = { liftCell, valley, summit, upYaw, downYaw, length, poles };
-  route.bow = pisteBow(city, route);
+  route.bow = pisteBow(city, route, throughCannons);
   for (let i = 1; i < poleSteps; i += 1) {
     const t = i / poleSteps;
     for (const side of [-1, 1] as const) {
@@ -726,6 +726,37 @@ export function computeSkiRunRoute(city: CityState, anchorCell: number, directAn
   }
 
   return { liftCell, valley, summit, upYaw, downYaw, length, poles };
+}
+
+/** Half the groomed width plus room for a cannon beside it. */
+const CANNON_CLEAR = 13;
+
+/** Does this cell lie on one of these runs? */
+export function isOnRun(city: CityState, routes: readonly SkiRunRoute[], cell: number): boolean {
+  const at = cellCoords(city, cell);
+  const { x, z } = cellToWorld(city, at.x, at.y);
+  return routes.some((route) => {
+    const sin = Math.sin(route.upYaw);
+    const cos = Math.cos(route.upYaw);
+    const along = (x - route.valley.x) * sin + (z - route.valley.z) * cos;
+    if (along < -CANNON_CLEAR || along > route.length + CANNON_CLEAR) return false;
+    // The run swings sideways: look for its nearest point, not only the one at the same height
+    for (let step = -30; step <= 30; step += 3) {
+      const on = pistePoint(route, Math.max(0, Math.min(route.length, along + step)));
+      if (Math.hypot(on.x - x, on.z - z) < CANNON_CLEAR) return true;
+    }
+    return false;
+  });
+}
+
+let runsOf: { city: CityState; revision: number; routes: SkiRunRoute[] } | null = null;
+
+/** Runs of all lifts, worked out once per change of the city. */
+export function skiRuns(city: CityState): readonly SkiRunRoute[] {
+  if (runsOf?.city !== city || runsOf.revision !== city.revision) {
+    runsOf = { city, revision: city.revision, routes: cellsWith(city.services, ServiceKind.SkiLift).map((cell) => computeSkiRunRoute(city, cell, true)) };
+  }
+  return runsOf.routes;
 }
 
 /** Slope of a cell as a plane: height at its middle and rise per world unit towards +x and +z. */

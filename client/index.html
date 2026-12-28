@@ -669,7 +669,7 @@
                 <h2>Fertige Städte</h2>
               </div>
             </header>
-            <p class="note">Alles ist gebaut: Skigebiet, Hafen, Bahn und Erlebnispark. Du bekommst deine eigene Kopie.</p>
+            <p class="note">Alles ist gebaut: Skigebiet, Hafen, Bahn und Erlebnispark. Alle spielen in derselben Stadt.</p>
             <div id="town-grid" class="town-grid"></div>
           </section>
 
@@ -711,7 +711,7 @@
       <div class="im-stage">
         <canvas id="im-view" aria-label="3D-Vorschau der Insel, ziehen dreht"></canvas>
         <p id="im-facts" class="im-facts" aria-live="polite"></p>
-        <button id="map-seed-roll" type="button">Andere Insel würfeln</button>
+        <div class="im-dice"><button id="map-seed-roll" type="button">Andere Insel</button><button id="map-roll-all" type="button">Alles würfeln</button></div>
       </div>
       <div class="im-panel">
         <div id="map-biome-cards" class="biome-cards" role="radiogroup" aria-label="Landschaft wählen">
@@ -726,7 +726,7 @@
             <label class="im-slider"><span>Anzahl</span><output id="map-mountains-label"></output>
               <input id="map-mountains" type="range" min="0" max="100" aria-label="Anzahl" /><small>keine</small><small>überall</small></label>
             <label class="im-slider"><span>Höhe</span><output id="map-relief-label"></output>
-              <input id="map-relief" type="range" min="0" max="100" aria-label="Höhe" /><small>Hügel</small><small>Hochgebirge</small></label>
+              <input id="map-relief" type="range" min="0" max="200" aria-label="Höhe" /><small>Hügel</small><small>Riesen</small></label>
             <label class="im-slider"><span>Schnee</span><output id="map-snow-label"></output>
               <input id="map-snow" type="range" min="0" max="100" aria-label="Schnee" /><small>keiner</small><small>bis ins Tal</small></label>
         </fieldset>

@@ -47,6 +47,10 @@ export function coastName(spot: SurfBreakSpot): string {
   return compassName(-spot.shoreDirX, spot.shoreDirZ).replace(/en$/, "") + "küste";
 }
 
+/** Low on the face the wave hardly pushes yet, right under the lip it is steep. */
+export type TakeoffTiming = "early" | "perfect" | "late";
+export const takeoffTiming = (relDepth: number): TakeoffTiming => (relDepth < -2.7 ? "early" : relDepth < -0.9 ? "perfect" : "late");
+
 export type SurfModeState = "paddling" | "surfing" | "wipeout";
 
 export interface SurfRideHost {
@@ -91,6 +95,8 @@ export interface SurfPhysicsInput {
   actionPressed: boolean;
   /** Push the board under the water while paddling. */
   diveHeld?: boolean;
+  /** Take-off pressed in this step. Leave it out and the surfer stands up by itself. */
+  takeoff?: boolean;
 }
 
 export interface SurfPhysicsState {
@@ -144,10 +150,18 @@ export interface SurfPhysicsState {
   /** Points of the last landed air and how far it was turned. */
   airPoints: number;
   airTurn: number;
+  /** A take-off pressed a moment too soon still counts when the wave lifts the board. */
+  takeoffWish: number;
+  /** Where on the face the carried board should be: it moves up towards the lip. */
+  takeoffRel: number;
+  /** The wave carries the lying surfer right now: a take-off would work. */
+  takeoffOpen: boolean;
   inPocket: boolean;
   onFace: boolean;
   /** Optional event fired on this step for HUD callouts & SFX. */
-  event: "" | "catch" | "pocket" | "cutback" | "kickout" | "wipeout" | "wave_end" | "barrel" | "barrel_exit" | "section" | "dive" | "dive_ok" | "washed" | "air" | "air_land";
+  event: "" | "catch" | "pocket" | "cutback" | "kickout" | "wipeout" | "wave_end" | "barrel" | "barrel_exit" | "section" | "dive" | "dive_ok" | "washed" | "air" | "air_land" | "takeoff_early" | "takeoff_missed";
+  /** How well the last take-off was timed. */
+  takeoff: TakeoffTiming;
 }
 
 function smooth01(t: number): number {
@@ -170,6 +184,10 @@ function wrapAngle(a: number): number {
 }
 
 /** Seconds a surfer stays under during a duck dive. */
+/** Seconds a take-off pressed too soon keeps counting. */
+const TAKEOFF_WISH = 0.4;
+/** Metres per second the wave catches up with the lying surfer it carries. */
+const TAKEOFF_DRIFT = 1.05;
 export const DIVE_AIR = 2.4;
 const DIVE_DEPTH = 1.35;
 const AIR_GRAVITY = 9.2;
@@ -226,6 +244,10 @@ export function createSurfPhysicsState(spot: SurfBreakSpot): SurfPhysicsState {
     airCooldown: 0,
     airPoints: 0,
     airTurn: 0,
+    takeoffWish: 0,
+    takeoffRel: 0,
+    takeoffOpen: false,
+    takeoff: "perfect",
     inPocket: false,
     onFace: false,
     event: "",
@@ -358,29 +380,50 @@ export function stepSurfPhysics(
       st.vx *= s;
       st.vz *= s;
     }
+    if (input.takeoff !== undefined && st.takeoffOpen && sample.onFace && shoreAlign > -0.25) {
+      // Lying on the face the wave carries the board along and slowly catches up: that is the time to stand up
+      st.takeoffRel = Math.max(st.takeoffRel, sample.relDepth - 0.6) + TAKEOFF_DRIFT * cdt;
+      const toShore = clamp(sample.waveSpeed - TAKEOFF_DRIFT + (sample.relDepth - st.takeoffRel) * 5, 0, 16);
+      const hold = Math.min(1, cdt * 9);
+      st.vx = lerp(st.vx, spot.shoreDirX * toShore + spot.alongDirX * sample.peelSpeed * 0.95, hold);
+      st.vz = lerp(st.vz, spot.shoreDirZ * toShore + spot.alongDirZ * sample.peelSpeed * 0.95, hold);
+    }
     st.speed = Math.hypot(st.vx, st.vz);
 
     if (Math.abs(throttle) > 0.08 || st.boostTimer > 0) {
       st.paddlePhase += cdt * (st.boostTimer > 0 ? 11.5 : 7.8);
     }
 
-    // Check wave catch -> Pop-up into standing surfing!
-    const canCatch =
+    // The surfer decides when to stand up. Without that input (scripted rides) it happens by itself
+    const byHand = input.takeoff !== undefined;
+    if (input.takeoff) st.takeoffWish = TAKEOFF_WISH;
+    const wasOpen = st.takeoffOpen;
+    st.takeoffOpen =
       st.dive < 0.15 &&
       sample.onFace &&
       sample.waveIndex >= 0 &&
+      // Over the crest it is gone
+      (!byHand || sample.relDepth < (st.takeoffOpen ? 0.5 : -0.2)) &&
       // Flat open-sea swell only lifts the board
       sample.waveProgress > -0.06 &&
       sample.waveProgress < 0.88 &&
       shoreAlign > -0.25 &&
       // On the face, not on the flat water in front of it: standing up too early means riding away from the wave
-      ((st.speed >= 3 && sample.relDepth > -3.5) || (input.actionPressed && sample.relDepth > -4.3)) &&
-      (sample.y > SURF_WATER_Y + 0.4 || sample.relDepth > -2.8 || input.actionPressed) &&
+      ((st.speed >= 3 && sample.relDepth > -3.5) || ((byHand || input.actionPressed) && sample.relDepth > -4.3)) &&
+      (sample.y > SURF_WATER_Y + 0.4 || sample.relDepth > -2.8 || byHand || input.actionPressed) &&
       // Behind the breaking point there is only white water
       sample.distToPeel > -2;
 
-    if (canCatch) {
+    if (st.takeoffOpen && !wasOpen) st.takeoffRel = sample.relDepth;
+    if (byHand && wasOpen && !st.takeoffOpen && sample.relDepth >= 0.5) st.event = "takeoff_missed";
+    if (byHand && !st.takeoffOpen && st.takeoffWish > 0 && st.takeoffWish <= cdt) st.event = "takeoff_early";
+    const stands = st.takeoffOpen && (!byHand || st.takeoffWish > 0);
+    st.takeoffWish = Math.max(0, st.takeoffWish - cdt);
+
+    if (stands) {
       st.mode = "surfing";
+      st.takeoffOpen = false;
+      st.takeoffWish = 0;
       st.rideTime = 0;
       st.rideScore = 0;
       st.offWaveTimer = 0;
@@ -393,7 +436,10 @@ export function stepSurfPhysics(
       const idealZ = spot.alongDirZ * spot.peelDir * 0.78 + spot.shoreDirZ * 0.62;
       const idealYaw = Math.atan2(idealX, idealZ);
       st.yaw = wrapAngle(st.yaw + wrapAngle(idealYaw - st.yaw) * 0.45);
-      const launchSpd = Math.max(st.speed, 6.4);
+      // Too early the wave hardly pushes yet, in the steep part right under the lip it throws the board down the face
+      st.takeoff = takeoffTiming(sample.relDepth);
+      const launchSpd = Math.max(st.speed, byHand ? { early: 5.8, perfect: 8.2, late: 7.2 }[st.takeoff] : 6.4);
+      if (byHand) st.rideScore = { early: 0, perfect: 60, late: 30 }[st.takeoff];
       st.vx = Math.sin(st.yaw) * launchSpd;
       st.vz = Math.cos(st.yaw) * launchSpd;
       st.speed = launchSpd;
@@ -406,7 +452,7 @@ export function stepSurfPhysics(
 
     if (st.air && !input.actionPressed) {
       stepAir(st, sample, spot, steer, cdt);
-    } else if (input.actionPressed && st.rideTime > 0.45) {
+    } else if (input.actionPressed && st.rideTime > (input.takeoff === undefined ? 0.45 : 1)) {
       st.mode = "paddling";
       st.air = false;
       st.score += Math.round(st.rideScore);
@@ -783,6 +829,7 @@ export class SurfRide {
   private stickPointerId: number | null = null;
   private actionHeld = false;
   private actionPressed = false;
+  private takeoffPressed = false;
   private calloutTimer = 0;
 
   // HUD elements
@@ -792,6 +839,8 @@ export class SurfRide {
   private speedEl: HTMLElement | null = null;
   private calloutEl: HTMLElement | null = null;
   private camBtnEl: HTMLButtonElement | null = null;
+  private takeoffBtnEl: HTMLButtonElement | null = null;
+  private takeoffAt = -1;
   private diveBtnEl: HTMLButtonElement | null = null;
   private underEl: HTMLElement | null = null;
   private spotEl: HTMLElement | null = null;
@@ -1034,18 +1083,24 @@ export class SurfRide {
         actionHeld: this.actionHeld,
         actionPressed: this.actionPressed,
         diveHeld: this.diveHeld,
+        takeoff: this.takeoffPressed,
       },
       cdt,
       isWaterAt,
     );
     this.actionPressed = false;
+    this.takeoffPressed = false;
     this.findBreak(cdt);
 
     // Handle physics events (callouts + spray bursts + cues)
     if (p.event === "catch") {
-      this.showCallout("WELLE ERWISCHT — CARVE DIE WAND!");
+      this.showCallout({ early: "TAKE-OFF! ETWAS FRÜH", perfect: "PERFEKTER TAKE-OFF! +60", late: "SPÄTER DROP! +30" }[p.takeoff]);
       this.burstSpray(p.x, p.y + 0.15, p.z, 10, 2.4);
       playSfx("click");
+    } else if (p.event === "takeoff_early") {
+      this.showCallout(sample.waveIndex >= 0 && sample.relDepth > 0 ? "ZU SPÄT — DIE NÄCHSTE KOMMT GLEICH" : "ZU FRÜH — WARTE, BIS DIE WELLE DICH HEBT");
+    } else if (p.event === "takeoff_missed") {
+      this.showCallout("WELLE VERPASST — DRÜCK FRÜHER TAKE-OFF");
     } else if (p.event === "cutback") {
       this.showCallout("LIP-CARVE! +65");
       this.burstSpray(p.x, p.y + 0.25, p.z, 14, 3.2);
@@ -1383,11 +1438,16 @@ export class SurfRide {
       if (go !== null) this.stickMarkEl.style.transform = `rotate(${(this.steersByPicture ? go : clamp(go, -Math.PI / 2, Math.PI / 2)).toFixed(2)}rad)`;
     }
     if (!on) return;
-    el.dataset.phase = g.phase;
+    el.dataset.phase = p.takeoffOpen ? "up" : g.phase === "up" ? "wait" : g.phase;
     el.style.setProperty("--from", `${pictureAngle(host.camera, -spot.shoreDirX, -spot.shoreDirZ).toFixed(2)}rad`);
     el.style.setProperty("--soon", String(g.eta < 0 ? 0 : Math.round(clamp(1 - g.eta / 10, 0, 1) * 100) / 100));
-    const { title, note } = surfGuideText(g);
-    const sec = g.eta < 0 ? "–" : String(Math.ceil(g.eta));
+    const { title, note } = p.takeoffOpen
+      ? { title: "Take-off!", note: { early: "Gleich ist es so weit", perfect: "Jetzt drücken", late: "Letzte Chance" }[takeoffTiming(sample.relDepth)] }
+      : g.phase === "up"
+        // On the wave, but not in a place to stand up: it has just rolled through or the board points out to sea
+        ? sample.relDepth > 0 ? { title: "Vorbei", note: "Die nächste kommt gleich" } : { title: "Zum Strand drehen", note: "Dann trägt dich die Welle" }
+        : surfGuideText(g);
+    const sec = g.eta < 0 || (g.phase === "up" && !p.takeoffOpen) ? "–" : String(Math.ceil(g.eta));
     if (this.guideTitleEl!.textContent !== title) this.guideTitleEl!.textContent = title;
     if (this.guideNoteEl!.textContent !== note) this.guideNoteEl!.textContent = note;
     if (this.guideSecEl!.textContent !== sec) this.guideSecEl!.textContent = sec;
@@ -1461,9 +1521,20 @@ export class SurfRide {
       if (this.spotEl.textContent !== text) this.spotEl.textContent = text;
     }
     if (this.actionBtnEl) {
-      // Same word as the guide: never "stand up" while it calls for a duck dive
-      const label = p.mode === "surfing" ? "Kick-out" : this.guide.phase === "up" ? "Aufstehen!" : "Paddel-Boost";
+      const label = p.mode === "surfing" ? "Kick-out" : "Paddel-Boost";
       if (this.actionBtnEl.textContent !== label) this.actionBtnEl.textContent = label;
+    }
+    const up = this.takeoffBtnEl;
+    if (up) {
+      up.hidden = p.mode !== "paddling";
+      const now = p.takeoffOpen ? takeoffTiming(sample.relDepth) : "off";
+      if (up.dataset.now !== now) up.dataset.now = now;
+      // The bar runs from the foot of the wave to the lip, the bright part is the best moment
+      const at = p.takeoffOpen ? Math.round(clamp((sample.relDepth + 4) / 4.5, 0, 1) * 100) : 0;
+      if (this.takeoffAt !== at) {
+        this.takeoffAt = at;
+        up.style.setProperty("--at", `${at}%`);
+      }
     }
   }
 
@@ -1505,11 +1576,12 @@ export class SurfRide {
       ...["u", "r", "d", "l"].map((side) => `      <span class="wb-stick-lbl wb-lbl-${side}"></span>`),
       '      <div class="wb-stick-knob" data-role="knob"></div>',
       '    </div>',
-      '    <span class="wb-hint">WASD Paddeln/Carven · Leertaste Boost/Aufstehen/Kick-out · Umschalt Duckdive/Bremsen · C Kamera, Ziehen/Mausrad Blick</span>',
+      '    <span class="wb-hint">WASD Paddeln/Carven · Leertaste Take-off/Boost/Kick-out · Umschalt Duckdive/Bremsen · C Kamera, Ziehen/Mausrad Blick</span>',
       '  </div>',
       '  <div class="wb-trick-pad">',
       '    <button type="button" class="wb-trick-btn surf-dive-btn" data-act="dive">Duckdive</button>',
-      '    <button type="button" class="wb-trick-btn wb-jump-btn surf-action-btn" data-act="action">Paddel-Boost</button>',
+      '    <button type="button" class="wb-trick-btn surf-action-btn" data-act="action">Paddel-Boost</button>',
+      '    <button type="button" class="wb-trick-btn wb-jump-btn surf-takeoff-btn" data-act="takeoff"><b>Take-off</b><i></i></button>',
       '  </div>',
       '</div>',
     ].join("");
@@ -1545,6 +1617,12 @@ export class SurfRide {
     hud.querySelector('[data-act="cam"]')?.addEventListener("click", () => this.toggleCamera());
     hud.querySelector('[data-act="spot"]')?.addEventListener("click", () => this.nextSpot());
     hud.querySelector('[data-act="lineup"]')?.addEventListener("click", () => this.warpToLineup());
+    this.takeoffBtnEl = hud.querySelector('[data-act="takeoff"]');
+    this.takeoffAt = -1;
+    this.takeoffBtnEl?.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      this.takeoffPressed = true;
+    });
     hud.querySelector('[data-act="action"]')?.addEventListener("pointerdown", (e) => {
       e.preventDefault();
       this.actionHeld = true;
@@ -1580,6 +1658,7 @@ export class SurfRide {
     this.calloutEl = null;
     this.camBtnEl = null;
     this.diveBtnEl = null;
+    this.takeoffBtnEl = null;
     this.underEl = null;
     this.spotEl = null;
     this.guideEl = this.guideTitleEl = this.guideNoteEl = this.guideSecEl = this.stickMarkEl = null;
@@ -1648,7 +1727,13 @@ export class SurfRide {
     }
     if (e.code === "Space") {
       e.preventDefault();
-      if (!this.actionHeld) this.actionPressed = true;
+      if (!this.actionHeld) {
+        // One key for both: near the wave it stands up, elsewhere it paddles harder
+        const g = this.guide;
+        const p = this.phys;
+        if (p?.mode === "paddling" && (p.takeoffOpen || g.phase === "up" || (g.phase === "paddle" && g.eta < 0.7))) this.takeoffPressed = true;
+        else this.actionPressed = true;
+      }
       this.actionHeld = true;
       return;
     }
