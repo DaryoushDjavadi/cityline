@@ -7,6 +7,14 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.244.1",
+    at: "28. Dez 2026, 20:50 Uhr",
+    title: "Stollen bleiben offen",
+    items: [
+      "Ein aufgesprengter Stollen fällt nicht mehr zu, auch nicht bei schlechter Verbindung: Das Spiel meldet die Sprengung der Stadt so lange, bis sie ankommt",
+    ],
+  },
+  {
     version: "0.244.0",
     at: "28. Dez 2026, 20:38 Uhr",
     title: "Gärten, Lift und Mine zu zweit",

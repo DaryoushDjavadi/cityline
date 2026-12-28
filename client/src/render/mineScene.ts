@@ -56,6 +56,9 @@ export type MineAct = "fuse" | "hit" | "break";
 
 export interface MineSceneHooks {
   onHarvest: (mat: MineMaterial, assisted: boolean, full: boolean) => void;
+  /** The city does not know about these yet: tell it again. False = it cannot be (no money, no mine). */
+  onRepeat: (blasted: number, discovered: number) => boolean;
+  onLost: () => void;
   onAct: (act: MineAct, passageId: number, power: number) => void;
   onEnableMaterial: (mat: MineMaterial) => void;
   onBlastComplete: (passageId: number) => void;
@@ -252,8 +255,9 @@ const BLAST_DURATION = 1.35;
 const REACH = 3.4;
 const ROCK_RADIUS = 1.28;
 const REGROW_SEC = 1.5;
-/** State of the room and of this scene may differ that long (the command is still on its way). */
-const DOUBT_SEC = 3;
+/** A blast the city does not know after this time is told again, that many times. Only then the wall comes back. */
+const DOUBT_SEC = 1.5;
+const DOUBT_TRIES = 6;
 
 interface MinePeer {
   figure: MineFigure;
@@ -381,6 +385,7 @@ export class MineScene {
   /** The fuse belongs to a friend: they pay and tell the city. */
   private blastRemote = false;
   private doubt = 0;
+  private doubtTries = 0;
   private readonly friends = new Map<string, MinePeer>();
   /** Only one player in a mine counts the work of the miners. */
   public autoLead = true;
@@ -442,6 +447,7 @@ export class MineScene {
     this.ringLock = 0;
     this.faceTime = 0;
     this.doubt = 0;
+    this.doubtTries = 0;
     this.blastingPassage = -1;
     this.blastRemaining = 0;
     this.stickX = 0;
@@ -542,6 +548,11 @@ export class MineScene {
     this.activeMats = [...activeMats];
     this.syncPassageVisibility();
     this.assignMinersToActiveVeins(false);
+  }
+
+  /** Same, but what is open here and not yet known to the city stays open. */
+  public addExploration(blastedMask: number, discoveredMask: number, activeMats: MineMaterial[]): void {
+    this.setExplorationState(this.blastedMask | blastedMask, this.discoveredMask | discoveredMask, activeMats);
   }
 
   public setActiveMaterials(mats: MineMaterial[]): void {
@@ -882,11 +893,20 @@ export class MineScene {
       }
       this.blow(id);
     }
-    const pending = (this.blastedMask & ~blasted) | (this.discoveredMask & ~discovered);
-    this.doubt = pending ? this.doubt + dt : 0;
+    const missing = this.blastedMask & ~blasted;
+    const unseen = this.discoveredMask & ~discovered;
+    if (!missing && !unseen) this.doubt = this.doubtTries = 0;
+    else this.doubt += dt;
+    let lost = false;
     if (this.doubt > DOUBT_SEC) {
-      // The room said no (money gone, mine torn down): back to what is really there
       this.doubt = 0;
+      this.doubtTries += 1;
+      lost = this.doubtTries > DOUBT_TRIES || !(this.hooks?.onRepeat(missing, unseen) ?? false);
+    }
+    if (lost) {
+      // The city says no for good (money gone, mine torn down): back to what is really there
+      this.doubtTries = 0;
+      this.hooks?.onLost();
       this.setExplorationState(blasted, discovered, mats);
       if (!isMinePointWalkable(this.posX, this.posZ, this.blastedMask)) {
         this.posX = 0;
