@@ -111,7 +111,7 @@ const ICONS: Record<string, string> = {
 };
 
 export function toolSvg(key: string, className = "tool-icon"): string {
-  return `<svg class="${className}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[key] ?? ICONS.cottage}</svg>`;
+  return `<svg class="${className}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[key] ?? (key.startsWith("deco_") ? ICONS.park : ICONS.cottage)}</svg>`;
 }
 
 const ZONE_NEEDS = ["Straße daneben", "Strom", "Wasser"];
@@ -208,7 +208,7 @@ export const BUILD_MENU: BuildCategory[] = [
     id: "leisure",
     label: "Freizeit",
     icon: "park",
-    blurb: "Parks, Erlebnispark, Tourismus, Wahrzeichen sowie Gelände- & Abriss-Werkzeuge.",
+    blurb: "Parks, Deko, Erlebnispark, Tourismus, Wahrzeichen sowie Gelände- & Abriss-Werkzeuge.",
     items: [
       service("park", ServiceKind.Park, "Park", ["Straße direkt daneben"], undefined, "Freizeit"),
       service("skatepark", ServiceKind.Skatepark, "Skatepark", ["4×4 freie Felder", "Nicht zu steil"], "Selbst mit dem Skateboard fahren und den Park Teil für Teil umbauen: Rampen, Bowl, Rails, Curbs, Treppe.", "Freizeit"),
@@ -216,6 +216,12 @@ export const BUILD_MENU: BuildCategory[] = [
       { ...service("tourism", ServiceKind.Tourism, "Tourismus", CIVIC_NEEDS, "Bewohner hier ausbilden. Danach stehen sie als Reserve im Erlebnispark bereit.", "Freizeit"), fromRank: 3 },
       { ...service("wheel", ServiceKind.Wheel, "Riesenrad", ["Rang Kleinstadt", "Straße direkt daneben"], undefined, "Wahrzeichen"), fromRank: 3 },
       { ...service("tvtower", ServiceKind.Tower, "Fernsehturm", ["Rang Großstadt", "Straße direkt daneben"], undefined, "Wahrzeichen"), fromRank: 5 },
+      service("deco_allotment", ServiceKind.DecoAllotment, "Schrebergarten", ["Freies Feld", "Keine Straße nötig"], undefined, "Deko"),
+      service("deco_picnic", ServiceKind.DecoPicnic, "Picknickwiese", ["Freies Feld", "Keine Straße nötig"], undefined, "Deko"),
+      service("deco_playground", ServiceKind.DecoPlayground, "Spielplatz", ["Freies Feld", "Keine Straße nötig"], undefined, "Deko"),
+      service("deco_orchard", ServiceKind.DecoOrchard, "Obstwiese", ["Freies Feld", "Keine Straße nötig"], undefined, "Deko"),
+      service("deco_pitch", ServiceKind.DecoPitch, "Bolzplatz", ["Freies Feld", "Keine Straße nötig"], undefined, "Deko"),
+      service("deco_pingpong", ServiceKind.DecoPingPong, "Tischtennis", ["Freies Feld", "Keine Straße nötig"], undefined, "Deko"),
       { tool: "fill", label: "Aufschütten", name: "Aufschütten", cost: COST.fill, per: "pro Feld", group: "Gelände", blurb: "Macht ein blaues Wasserfeld zu Land.", needs: ["Wasserfeld"] },
       { tool: "raise", label: "Anheben", name: "Anheben", cost: COST.raise, per: "pro Feld / Stufe", group: "Gelände", blurb: "Hebt ein Landfeld um eine Stufe an (max. 5).", needs: ["Land", "kein Strand"] },
       { tool: "flatten", label: "Einebenen", name: "Einebenen", cost: COST.flatten, per: "pro Feld", group: "Gelände", blurb: "Macht unebenes Land flach wie ein Baupad.", needs: ["Land", "kein Strand"] },
@@ -261,7 +267,7 @@ const money = new Intl.NumberFormat("de-DE");
 /** Soft hyphens so long names break cleanly on the narrow cards. */
 const BREAKS: Record<string, string> = {
   Mehrfamilienhaus: "Mehr\u00adfamilien\u00adhaus", Versorgungsleitung: "Versorgungs\u00adleitung", Holzfällerhütte: "Holzfäller\u00adhütte",
-  Tourismuszentrum: "Tourismus\u00adzentrum", Industrieanlage: "Industrie\u00adanlage", Straßenlaterne: "Straßen\u00adlaterne", Schneekanone: "Schnee\u00adkanone",
+  Tourismuszentrum: "Tourismus\u00adzentrum", Schrebergarten: "Schreber\u00adgarten", Picknickwiese: "Picknick\u00adwiese", Fernsehturm: "Fernseh\u00adturm", Tischtennis: "Tisch\u00adtennis", Industrieanlage: "Industrie\u00adanlage", Straßenlaterne: "Straßen\u00adlaterne", Schneekanone: "Schnee\u00adkanone",
 };
 
 function cardName(name: string): string {

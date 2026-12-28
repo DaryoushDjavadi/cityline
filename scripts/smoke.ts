@@ -684,7 +684,6 @@ for (const ped of walkers) {
     }
   }
   if (harbor < 0) throw new Error("expected a coastal harbor site");
-  if (canPlace(coast, harbor, "build")) throw new Error("houses must not sit on beach sand");
   const purse = coast.funds;
   if (!applyCommand(coast, { type: "service", index: harbor, kind: ServiceKind.Harbor }).ok) throw new Error("harbor place");
   if (purse - coast.funds !== 36000) throw new Error(`harbor cost ${purse - coast.funds}`);

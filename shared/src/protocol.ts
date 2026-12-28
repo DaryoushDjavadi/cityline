@@ -5,6 +5,7 @@ import { isHouseUpgradeId, type HouseUpgradeId } from "./construction.ts";
 import { cleanFunparkTune } from "./funparkTune.ts";
 import { cleanSkatePieces } from "./skatePieces.ts";
 import { LIFT_MODELS } from "./ski.ts";
+import { cleanRunPoints } from "./piste.ts";
 import { TERRAIN_BRUSH_MAX } from "./terraforming.ts";
 import { parseZooOp } from "./zoo.ts";
 import type { SeaOp } from "./sea.ts";
@@ -116,7 +117,7 @@ export interface SnowboardPosePayload {
   airborne: boolean;
   lookSeed: number;
   /** What the player is on, a snowboard if missing. */
-  gear?: "skate" | "walk" | "surf" | "pitbike" | "lift";
+  gear?: "skate" | "walk" | "surf" | "pitbike" | "lift" | "angel";
   /** On the chairlift: which lift, metres from the valley, place on the bench. */
   lift?: { cell: number; along: number; seat: number };
   active: boolean;
@@ -336,6 +337,11 @@ export function parseCommand(raw: unknown): Command | null {
     return { type: "move", from, to };
   }
   if (command.type === "liftLight") return Number.isInteger(command.index) ? { type: "liftLight", index: command.index as number } : null;
+  if (command.type === "piste") {
+    const raws = (raw as { points?: unknown }).points;
+    const points = raws === null ? null : cleanRunPoints(raws);
+    return Number.isInteger(command.index) && (points || raws === null) ? { type: "piste", index: command.index as number, points } : null;
+  }
   if (command.type === "funpark") {
     if (!Number.isInteger(command.index)) return null;
     return { type: "funpark", index: command.index as number, tune: cleanFunparkTune((raw as { tune?: unknown }).tune) };
@@ -452,7 +458,7 @@ export function parseCommand(raw: unknown): Command | null {
 export function commandCells(command: Command): number[] {
   if (command.type === "terraform") return [];
   if (command.type === "choose" || command.type === "relaxed" || command.type === "order" || command.type === "zoo" || command.type === "sea" || command.type === "tourism" || command.type === "wildlife") return command.type === "tourism" && command.action === "track" ? [command.home] : [];
-  if (command.type === "service" || command.type === "budget" || command.type === "gift" || command.type === "trade" || command.type === "farm" || command.type === "mine" || command.type === "lumber" || command.type === "logistics" || command.type === "construction" || command.type === "houseUpgrade" || command.type === "station" || command.type === "rotate" || command.type === "funpark" || command.type === "skatepark" || command.type === "liftLight") return [command.index];
+  if (command.type === "service" || command.type === "budget" || command.type === "gift" || command.type === "trade" || command.type === "farm" || command.type === "mine" || command.type === "lumber" || command.type === "logistics" || command.type === "construction" || command.type === "houseUpgrade" || command.type === "station" || command.type === "rotate" || command.type === "piste" || command.type === "funpark" || command.type === "skatepark" || command.type === "liftLight") return [command.index];
   if (command.type === "hire") return [command.workplace, command.home];
   if (command.type === "staff") return command.workplace >= 0 ? [command.workplace] : [];
   if (command.type === "move") return [command.from, command.to];

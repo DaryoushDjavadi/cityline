@@ -14,7 +14,7 @@ const OUT = path.resolve("client/public/karten");
 /** Werkzeug → Modell, wo der Name abweicht. */
 const MODEL: Record<string, string> = {
   water: "waterworks", gasstation: "gasStation", ski_lift: "skiLift", ski_lodge: "skiLodge", ski_rental: "skiRental",
-  snow_cannon: "snowCannon", fp_kicker: "fpKicker", fp_rail: "fpRail", fp_box: "fpBox", fp_pipe: "fpPipe", apartments: "apartments~2", tower: "tower~2",
+  snow_cannon: "snowCannon", fp_kicker: "fpKicker", fp_rail: "fpRail", fp_box: "fpBox", fp_pipe: "fpPipe", deco_allotment: "deco0", deco_picnic: "deco1", deco_playground: "deco2", deco_orchard: "deco3", deco_pitch: "deco4", deco_pingpong: "deco5", apartments: "apartments~2", tower: "tower~2",
 };
 const tools = [...BUILD_MENU.flatMap((category) => category.items.map((item) => item.tool as string)), "lift_0", "lift_1", "lift_2"];
 /** Baumenü im Erlebnispark: Dateiname pk_… (Doppelpunkt wird Unterstrich). */
@@ -42,7 +42,8 @@ const images = await page.evaluate(async ({ tools, MODEL, COATS }) => {
   const { buildModels } = await load("/src/render/models.ts");
   const { buildTourismModel } = await load("/src/render/tourismModel.ts");
   const { buildParkingModel } = await load("/src/render/parkingModel.ts");
-  const models = new Map<string, any>([...buildModels(), buildTourismModel(), buildParkingModel()].map((m: any) => [m.key, m.geometry]));
+  const { buildGreenModels } = await load("/src/render/cityGreens.ts");
+  const models = new Map<string, any>([...buildModels(), buildTourismModel(), buildParkingModel(), ...buildGreenModels()].map((m: any) => [m.key, m.geometry]));
 
   // Sessellifte: Sessel oder Kabine am Seil; im Baumenü die Station
   const lift = await load("/src/render/skiLiftModels.ts");

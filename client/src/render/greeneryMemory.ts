@@ -1,6 +1,5 @@
 import type * as THREE from "three";
 import type { CityState } from "../../../shared/src/index.ts";
-import { forgetGround } from "./cityGreens.ts";
 
 /** One tree, rock or tuft as it was written into its instanced mesh. */
 export class GreenItem {
@@ -47,7 +46,6 @@ export class GreeneryMemory {
     if (around !== this.around || this.layers.length === 0) {
       this.around = around;
       this.version += 1;
-      forgetGround();
       this.cells.length = 0;
       this.cells.length = count;
       this.cells.fill(null);
@@ -65,10 +63,7 @@ export class GreeneryMemory {
         const x = i % city.width;
         const y = (i - x) / city.width;
         for (let ny = Math.max(0, y - REACH); ny <= Math.min(city.height - 1, y + REACH); ny += 1)
-          for (let nx = Math.max(0, x - REACH); nx <= Math.min(city.width - 1, x + REACH); nx += 1) {
-            this.cells[ny * city.width + nx] = null;
-            forgetGround(ny * city.width + nx);
-          }
+          for (let nx = Math.max(0, x - REACH); nx <= Math.min(city.width - 1, x + REACH); nx += 1) this.cells[ny * city.width + nx] = null;
       }
     });
     if (changed) this.version += 1;

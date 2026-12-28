@@ -4,7 +4,7 @@
  */
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { localSnowDepthMeters, pisteAcross, pisteDownYaw, pistePoint, sampleLiveTerrainHeight, snowVisualLiftAt, type CityState, type SkiRunRoute, type SnowCannonSpray } from "../../../shared/src/index.ts";
+import { localSnowDepthMeters, pisteDownYaw, pistePoint, sampleLiveTerrainHeight, snowVisualLiftAt, type CityState, type SkiRunRoute, type SnowCannonSpray } from "../../../shared/src/index.ts";
 import { box, compose, type Part } from "./models.ts";
 import { STYLE } from "./modelStyle.ts";
 import { cellTaken } from "./skiLiftModels.ts";
@@ -55,7 +55,7 @@ export class PisteLights {
     const lamps: Lamp[] = [];
     const skins: THREE.BufferGeometry[] = [];
     for (const { route, stage } of runs) {
-      if (stage < 1 || route.length < 40) continue;
+      if (stage < 1 || route.path.length < 40) continue;
       const own = this.lampsOf(city, route, stage);
       lamps.push(...own);
       const skin = this.skin(city, route, own, STAGES[stage - 1]!, sprays);
@@ -93,16 +93,20 @@ export class PisteLights {
 
   private lampsOf(city: CityState, route: SkiRunRoute, stage: number): Lamp[] {
     const { gap } = STAGES[stage - 1]!;
-    const count = Math.max(2, Math.round((route.length - 14) / gap) + 1);
+    const count = Math.max(2, Math.round((route.path.length - 14) / gap) + 1);
     const lamps: Lamp[] = [];
     for (let i = 0; i < count; i += 1) {
-      const wish = 7 + ((route.length - 14) * i) / (count - 1);
+      const wish = 7 + ((route.path.length - 14) * i) / (count - 1);
       // A house, road or snow cannon in the way: the mast moves on a little
       const spots = [0, 4, -4, 8, -8].flatMap((d) => (i % 2 ? [-1, 1] : [1, -1]).map((way) => ({ along: wish + d, side: way * (PISTE_HALF + 2) })));
       const spot = spots.find(({ along, side }) => {
-        // Beside the lift only where the run has swung far enough away from the ropes
-        if (along < 2 || along > route.length - 2 || (side < 0 && pisteAcross(route, along) < PISTE_HALF + 11)) return false;
+        if (along < 2 || along > route.path.length - 2) return false;
         const at = pistePoint(route, along, side);
+        // Not under the ropes of the lift
+        const dx = at.x - route.valley.x;
+        const dz = at.z - route.valley.z;
+        const up = dx * Math.sin(route.upYaw) + dz * Math.cos(route.upYaw);
+        if (up > -6 && up < route.length + 6 && Math.abs(dx * Math.cos(route.upYaw) - dz * Math.sin(route.upYaw)) < 9) return false;
         return !cellTaken(city, at.x, at.z);
       });
       if (!spot) continue;
@@ -112,9 +116,7 @@ export class PisteLights {
       const yaw = pisteDownYaw(route, along);
       const way = Math.sign(side);
       // From the mast towards the middle of the run
-      const toX = -Math.cos(route.upYaw) * way;
-      const toZ = Math.sin(route.upYaw) * way;
-      const turn = Math.atan2(toX, toZ) + (yaw - route.downYaw);
+      const turn = Math.atan2(Math.cos(yaw) * way, -Math.sin(yaw) * way);
       lamps.push({ along, x, y, z, headX: x + Math.sin(turn) * 0.9, headY: y + MAST - 0.15, headZ: z + Math.cos(turn) * 0.9, color: stage === 3 ? SHOW[i % SHOW.length]! : WHITE });
     }
     return lamps.sort((a, b) => a.along - b.along);
@@ -122,7 +124,7 @@ export class PisteLights {
 
   /** Strip over the run and its edges; every corner carries the light that falls on it. */
   private skin(city: CityState, route: SkiRunRoute, lamps: readonly Lamp[], { reach, power }: { reach: number; power: number }, sprays: readonly SnowCannonSpray[]): THREE.BufferGeometry | null {
-    const rows = Math.ceil((route.length + 12) / STEP) + 1;
+    const rows = Math.ceil((route.path.length + 12) / STEP) + 1;
     const pos = new Float32Array(rows * COLS * 3);
     const color = new Float32Array(rows * COLS * 3);
     const index: number[] = [];

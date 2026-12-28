@@ -77,9 +77,18 @@ export const ServiceKind = {
   /** Skatepark on 4×4 cells: the anchor and its fifteen other cells. */
   Skatepark: 37,
   SkateparkPart: 38,
+  /** Decoration for one free cell: no street, power or water needed. Keep the six in a row (see `isDeco`). */
+  DecoAllotment: 39,
+  DecoPicnic: 40,
+  DecoPlayground: 41,
+  DecoOrchard: 42,
+  DecoPitch: 43,
+  DecoPingPong: 44,
 } as const;
 
 export type ServiceId = (typeof ServiceKind)[keyof typeof ServiceKind];
+
+export const isDeco = (kind: number | undefined): boolean => kind !== undefined && kind >= ServiceKind.DecoAllotment && kind <= ServiceKind.DecoPingPong;
 
 export interface Demand {
   residential: number;
@@ -129,7 +138,22 @@ export type TerrainBrushMode = "raise" | "lower" | "flatten" | "waterpit" | "pai
 export interface TerrainDeltaMap {
   h: Record<string, number>;
   m?: Record<string, TerrainMaterialId>;
+  /** Snow piled up for ski runs, same steps as `h`. Worked out from the runs of the lifts (piste.ts). */
+  s?: Record<string, number>;
   rev: number;
+}
+
+/** Defensive copy of the piled snow. */
+export function cloneRunSnow(raw: unknown): Record<string, number> | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const out: Record<string, number> = {};
+  let any = false;
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof value !== "number" || !Number.isFinite(value) || value === 0 || !/^\d+$/.test(key)) continue;
+    out[key] = Math.max(-60, Math.min(2400, Math.round(value)));
+    any = true;
+  }
+  return any ? out : undefined;
 }
 
 export interface CityState {
@@ -233,6 +257,7 @@ export type Command =
   | { type: "rotate"; index: number; rot?: number }
   /** Buy the next stage of floodlight for the run of this lift. */
   | { type: "liftLight"; index: number }
+  | { type: "piste"; index: number; points: number[] | null }
   | { type: "funpark"; index: number; tune: FunparkTune | null }
   /** All pieces of a skate park as they stand after the change. */
   | { type: "skatepark"; index: number; pieces: SkatePiece[] }
@@ -454,7 +479,8 @@ export function writeCity(state: CityState, packed: Uint8Array, meta: SimMeta): 
       }
     }
     const rev = typeof raw.rev === "number" && Number.isFinite(raw.rev) ? (raw.rev >>> 0) : 0;
-    state.terrainDeltas = m ? { h, m, rev } : { h, rev };
+    const s = cloneRunSnow(raw.s);
+    state.terrainDeltas = { h, ...(m ? { m } : {}), ...(s ? { s } : {}), rev };
   } else {
     state.terrainDeltas = undefined;
   }

@@ -482,7 +482,7 @@ export function attachCityServer(io: Server): {
         grinding: body.grinding === true,
         airborne: body.airborne === true,
         lookSeed: Number.isInteger(Number(body.lookSeed)) ? (Number(body.lookSeed) >>> 0) : 1,
-        ...(body.gear === "skate" || body.gear === "walk" || body.gear === "surf" || body.gear === "pitbike" ? { gear: body.gear } : {}),
+        ...(body.gear === "skate" || body.gear === "walk" || body.gear === "surf" || body.gear === "pitbike" || body.gear === "angel" ? { gear: body.gear } : {}),
         ...(body.gear === "lift" && cleanLiftSeat(body.lift) ? { gear: "lift", lift: cleanLiftSeat(body.lift) } : {}),
         active: true,
       };
@@ -1024,7 +1024,7 @@ function filterLocked(room: Room, playerId: string, command: Command): { command
   }
   if (command.type === "terraform") return { command, blocked: [] };
   if (command.type === "choose" || command.type === "relaxed" || command.type === "order" || command.type === "zoo" || command.type === "sea" || command.type === "tourism" || command.type === "wildlife") return { command, blocked: [] };
-  if (command.type === "service" || command.type === "budget" || command.type === "gift" || command.type === "trade" || command.type === "farm" || command.type === "mine" || command.type === "lumber" || command.type === "logistics" || command.type === "construction" || command.type === "houseUpgrade" || command.type === "station" || command.type === "rotate" || command.type === "funpark" || command.type === "skatepark" || command.type === "liftLight") {
+  if (command.type === "service" || command.type === "budget" || command.type === "gift" || command.type === "trade" || command.type === "farm" || command.type === "mine" || command.type === "lumber" || command.type === "logistics" || command.type === "construction" || command.type === "houseUpgrade" || command.type === "station" || command.type === "rotate" || command.type === "piste" || command.type === "funpark" || command.type === "skatepark" || command.type === "liftLight") {
     // The Erlebnispark covers 3×3 cells: a lock on any of them blocks placing it.
     if (command.type === "service" && command.kind === ServiceKind.Tierpark) {
       for (const cell of tierparkCells(room.city, command.index) ?? []) {

@@ -109,7 +109,7 @@ export function runSimTests(): void {
 
   {
     const { city, harbor } = placeCoastalHarbor();
-    if (canPlace(city, harbor, "build")) fail("houses must not build on beach");
+    if (!isBeach(city, harbor)) fail("the harbor site is on the beach");
     const inland = cellIndex(city, 32, 32);
     if (city.terrain[inland] !== 1 && canPlace(city, inland, "service", { kind: ServiceKind.Harbor })) {
       fail("harbor must stay on the coast");

@@ -14,7 +14,7 @@ import {
   type PoliticalLeaning,
 } from "../../../shared/src/index.ts";
 import { renderAvatarPortrait } from "../render/avatarBuilder.ts";
-import { defaultAvatarForSeed } from "./avatarConfig.ts";
+import { childAvatarForSeed, defaultAvatarForSeed } from "./avatarConfig.ts";
 import type { Cue } from "../audio/sfx.ts";
 
 export interface FamilyDirectoryHooks {
@@ -26,12 +26,13 @@ export interface FamilyDirectoryHooks {
 const esc = (s: string): string =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
+const CHILD = "kind:";
 const portraitCache = new Map<string, string>();
 function residentPortrait(seedKey: string): string {
   const cached = portraitCache.get(seedKey);
   if (cached) return cached;
   try {
-    const cfg = defaultAvatarForSeed(seedKey);
+    const cfg = seedKey.startsWith(CHILD) ? childAvatarForSeed(seedKey) : defaultAvatarForSeed(seedKey);
     const url = renderAvatarPortrait(cfg);
     if (portraitCache.size > 240) portraitCache.clear();
     portraitCache.set(seedKey, url);
@@ -277,7 +278,7 @@ export class FamilyDirectoryPanel {
         : fam.members.filter((m) => m.leaning === this.filter);
       const memberRows = visibleMembers.map((m) => {
         const info = LEANING_INFO[m.leaning];
-        const seedKey = `${fam.home}-${fam.surname}-${m.name}`;
+        const seedKey = `${m.child ? CHILD : ""}${fam.home}-${fam.surname}-${m.name}`;
         const cachedAvatar = portraitCache.get(seedKey);
         const reasonChips = m.reasons
           .map((r) => `<span class="fd-reason">${esc(r)}</span>`)

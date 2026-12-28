@@ -53,6 +53,8 @@ import { CanvasSize } from "../render/canvasSize.ts";
 import { SurfRide, surfStars } from "../walk/surfRide.ts";
 import { SkateRide } from "../walk/skateRide.ts";
 import type { SkateTrickId } from "../walk/skateTricks.ts";
+import { RunBuilder } from "../ui/runBuilder.ts";
+import { knobAt } from "../render/runEditLayer.ts";
 import { SkateBuilder } from "../ui/skateBuilder.ts";
 import { SnowboardRide, type SnowboardTrickKind, type SkiTreat } from "../walk/snowboardRide.ts";
 import {
@@ -95,7 +97,15 @@ import {
   asUint8Array,
   canRotateCityCell,
   defaultCityBuildingRot,
+  computeSkiRunRoute,
   downhillRot,
+  pisteNear,
+  runFacts,
+  runPath,
+  RUN_LEASH,
+  RUN_STEP,
+  type RunPoints,
+  type SkiRunRoute,
   funparkJoins,
   funparkPose,
   funparkTune,
@@ -245,6 +255,7 @@ import {
   hubSlots,
   mineAutoSmeltRate,
   mineDiscoveredVeinTotal,
+  isDeco,
   isBeach,
   isFarmAction,
   isHub,
@@ -431,6 +442,12 @@ const HINTS: Partial<Record<ToolId, string>> = {
   tvtower: `Fernsehturm (Wahrzeichen) neben eine Straße. ${COST.tower.toLocaleString("de-DE")} €. Tourismus und Einnahmen.`,
   skatepark: `Skatepark auf 4×4 freien Feldern. ${COST.skatepark.toLocaleString("de-DE")} €. Danach antippen zum Fahren und Umbauen.`,
   tierpark: `Erlebnispark neben eine Straße. ${COST.tierpark.toLocaleString("de-DE")} €. Eingangstor zum eigenen Park-Level: Gehege, Wege und Stände baust du darin.`,
+  deco_allotment: `Schrebergarten zum Verschönern, auf jedes freie Feld. ${COST.decoAllotment} €. R dreht.`,
+  deco_picnic: `Picknickwiese zum Verschönern, auf jedes freie Feld. ${COST.decoPicnic} €. R dreht.`,
+  deco_playground: `Spielplatz zum Verschönern, auf jedes freie Feld. ${COST.decoPlayground} €. R dreht.`,
+  deco_orchard: `Obstwiese zum Verschönern, auf jedes freie Feld. ${COST.decoOrchard} €. R dreht.`,
+  deco_pitch: `Bolzplatz zum Verschönern, auf jedes freie Feld. ${COST.decoPitch} €. R dreht.`,
+  deco_pingpong: `Tischtennis zum Verschönern, auf jedes freie Feld. ${COST.decoPingpong} €. R dreht.`,
   lamp: `Laterne für die Nacht. Auf Straße oder Leitung; leitet Strom weiter. ${COST.lamp} €.`,
   bulldoze: "Ziehen reißt Felder in einer Linie ab. Bei Leitungen reicht auch Rechtsklick auf die Leitung.",
 };
@@ -464,6 +481,12 @@ const SERVICES: Partial<Record<ToolId, ServiceId>> = {
   cityhall: ServiceKind.CityHall,
   tvtower: ServiceKind.Tower,
   skatepark: ServiceKind.Skatepark,
+  deco_allotment: ServiceKind.DecoAllotment,
+  deco_picnic: ServiceKind.DecoPicnic,
+  deco_playground: ServiceKind.DecoPlayground,
+  deco_orchard: ServiceKind.DecoOrchard,
+  deco_pitch: ServiceKind.DecoPitch,
+  deco_pingpong: ServiceKind.DecoPingPong,
   tierpark: ServiceKind.Tierpark,
   tourism: ServiceKind.Tourism,
 };
@@ -726,6 +749,7 @@ export class Game {
       if (this.selected < 0) return;
       this.setBudget(snowCannonBudgetForMode(mode));
     },
+    onShapeRun: (cell) => this.shapeRun(cell),
     onLiftLight: (cell) => {
       if (this.city.services[cell] !== ServiceKind.SkiLift) return;
       this.applyLocal({ type: "liftLight", index: cell });
@@ -808,6 +832,7 @@ export class Game {
   private readonly snowboardRide = new SnowboardRide();
   private readonly skateRide = new SkateRide();
   private readonly skateBuilder = new SkateBuilder();
+  private readonly runBuilder = new RunBuilder();
   private tfBrushSize: TerrainBrushSize = "medium";
   private tfMaterial: TerrainMaterialId = 2;
   private tfDragging = false;
@@ -1226,6 +1251,7 @@ export class Game {
       escape: () => this.walkEscape(),
       onCallPitbike: () => this.startCityPitbike(),
       onCallExcavator: () => this.startCityExcavator(),
+      body: () => ({ parent: this.view.stage, avatar: this.ownAvatar() ?? defaultAvatarForSeed(this.myName()) }),
       onCallSkateboard: () => this.startSkating(this.walk.x, this.walk.z, this.walk.yaw + Math.PI),
       onOffer: () => this.takeOffer(),
       ended: () => {
@@ -2892,6 +2918,66 @@ export class Game {
     this.camera.frame(corners, { left: -0.95, right: 0.95, bottom: 1.02 - (low.top / window.innerHeight) * 2, top: wide ? 0.8 : 0.68 }, 34, 0.5);
   }
 
+  /** Editor for the run of one lift: points on the slope, seen from the valley. */
+  private shapeRun(cell: number): void {
+    const laid = (): RunPoints | null => this.city.services[cell] === ServiceKind.SkiLift ? this.city.progress?.skiLifts?.[cell]?.run ?? null : null;
+    if (!laid()) return;
+    this.exitSpecialModes({ closePark: true });
+    if (this.panMode) this.setPanMode(false);
+    if (this.orbitMode) this.setOrbitMode(false);
+    this.setTool("inspect");
+    this.hud.hideInspect();
+    const route = (): SkiRunRoute => computeSkiRunRoute(this.city, cell, true);
+    const { summit, valley, upYaw } = route();
+    const spot = new THREE.Vector3();
+    const onScreen = (at: THREE.Vector3): { x: number; y: number } | null => {
+      const rect = this.canvas.getBoundingClientRect();
+      spot.copy(at).project(this.camera.camera);
+      return spot.z > 1 ? null : { x: rect.left + (spot.x * 0.5 + 0.5) * rect.width, y: rect.top + (0.5 - spot.y * 0.5) * rect.height };
+    };
+    this.runBuilder.open(laid()!, {
+      canvas: this.canvas,
+      pick: (clientX, clientY) => this.pickWorldPoint(clientX, clientY),
+      screen: (points) => {
+        const count = points.length / 3;
+        const { camera } = this.camera;
+        camera.updateMatrixWorld();
+        const knobs = Array.from({ length: count }, (_, i) => onScreen(knobAt(this.city, points, i, laid())));
+        // Every place of the line knows the point it follows, seen from the summit
+        const path = runPath(points);
+        const drawn = { ...route(), path };
+        const marks = Array.from({ length: count }, (_, i) => pisteNear(drawn, points[i * 3]!, points[i * 3 + 1]!).along);
+        const line = Array.from(path.x, (x, k) => {
+          const z = path.z[k]!;
+          let after = 0;
+          while (after < count - 2 && marks[after + 1]! >= k * RUN_STEP) after += 1;
+          const at = onScreen(new THREE.Vector3(x, sampleLiveTerrainHeight(this.city, x, z) + 0.6, z));
+          return at && { ...at, after };
+        });
+        const far = camera.position.distanceTo(new THREE.Vector3((summit.x + valley.x) / 2, (summit.y + valley.y) / 2, (summit.z + valley.z) / 2));
+        return { knobs, line, metre: this.canvas.clientHeight / (2 * Math.tan((camera.fov * Math.PI) / 360) * Math.max(10, far)) };
+      },
+      show: (points, chosen) => this.view.runEdit.show(this.city, points, chosen, laid(), this.camera.camera, this.canvas.clientHeight),
+      save: (points) => (this.applyLocal({ type: "piste", index: cell, points }).ok ? laid() : null),
+      hold: (end, x, z) => {
+        const at = end === "start" ? summit : valley;
+        const d = Math.hypot(x - at.x, z - at.z);
+        const k = d > RUN_LEASH ? RUN_LEASH / d : 1;
+        return { x: at.x + (x - at.x) * k, z: at.z + (z - at.z) * k };
+      },
+      measure: () => runFacts(this.city, route()),
+      ride: () => this.startSnowboarding(cell, false),
+      close: () => this.showCell(cellCoords(this.city, cell)),
+    });
+    const points = laid()!;
+    const corners = Array.from({ length: points.length / 3 }, (_, i) => knobAt(this.city, points, i, points));
+    const low = document.querySelector<HTMLElement>(".sk-build-low")!.getBoundingClientRect();
+    // Looking up the slope from the valley, high enough to see hollows
+    this.camera.azimuth = upYaw + Math.PI;
+    this.camera.polar = 0.75;
+    this.camera.frame(corners, { left: -0.85, right: 0.85, bottom: 1.08 - (low.top / window.innerHeight) * 2, top: 0.62 }, 90, 0.75);
+  }
+
   private showSkatepark(cell: number): void {
     const pieces = skatePieces(this.city, cell);
     const count = (...kinds: SkateKind[]): number => pieces.filter((p) => kinds.includes(p.k)).length;
@@ -4149,8 +4235,8 @@ export class Game {
         return;
       }
     }
-    // Taps in the skate park builder only mean its pieces
-    if (this.skateBuilder.active) {
+    // Taps in the skate park and run builders only mean their pieces and points
+    if (this.skateBuilder.active || this.runBuilder.active) {
       this.cancelStroke(false);
       this.building = false;
       this.anchor = null;
@@ -4380,7 +4466,7 @@ export class Game {
   private armWalkHold(event: PointerEvent, cell: { x: number; y: number } | null): void {
     this.clearWalkHold();
     if (event.button !== 0) return;
-    if (this.walk.active || this.parkView.isOpen || this.walkStart.open || this.skateBuilder.active) return;
+    if (this.walk.active || this.parkView.isOpen || this.walkStart.open || this.skateBuilder.active || this.runBuilder.active) return;
     if (!(this.tool === "inspect" || this.panMode || this.orbitMode)) return;
     // 0.140: a long press on a building lifts it (mouse too); on empty ground it opens Zu Fuß (touch only).
     const onBuilding = !!cell && movableCell(this.city, cellIndex(this.city, cell.x, cell.y));
@@ -5350,7 +5436,7 @@ export class Game {
     const dirLabels = ["Süd", "Ost", "Nord", "West"];
     const park = sKind && isFunparkService(sKind) ? this.funparkDraft(idx, sKind) : null;
     const dirNote = park ? (park.snapped ? " · Schließt ans nächste Stück an" : "") : this.cityPlacement.rotatable ? " · Ausrichtung: " + dirLabels[this.cityPlacement.rot] : "";
-    const hint = ok && !park && !this.ghostSupplied(idx) && this.tool !== "power" && this.tool !== "water" && this.tool !== "lamp"
+    const hint = ok && !park && !isDeco(sKind) && !this.ghostSupplied(idx) && this.tool !== "power" && this.tool !== "water" && this.tool !== "lamp"
       ? "Noch ohne Strom/Wasser" + dirNote
       : "";
     const size = sKind === ServiceKind.Tierpark ? "3×3" : sKind === ServiceKind.Airport ? "3×2" : sKind === ServiceKind.Skatepark ? "4×4" : "1×1";
@@ -5529,7 +5615,10 @@ export class Game {
       if (!payload || typeof payload !== "object") return;
       const p = payload as SnowboardPosePayload;
       if (!p.playerId || p.playerId === this.playerId) return;
+      const fresh = !this.view.peerFigures.has(p.playerId);
       this.view.setPeerFigure(p, this.lookOf(p.playerId));
+      // The figure takes the place of the pin on the map
+      if (fresh) this.renderPlayers(this.peers);
     });
     socket.on("snowboardGone", (payload: unknown) => {
       if (!payload || typeof payload !== "object") return;
@@ -5829,6 +5918,27 @@ export class Game {
   private figureKey = "";
   private figureOut = false;
 
+  /** The free view over the map, not in a vehicle, on foot, under water or underground. */
+  private get looksFromAbove(): boolean {
+    return this.playing && !this.camera.walking && !this.balloon.active && !this.plane.active && !this.wakeboardRide.active && !this.snowboardRide.active
+      && !this.skateRide.active && !this.excavatorRide.active && !this.dive?.active && !this.mineScene?.active;
+  }
+
+  /** Between the camera and what it looks at, a little to the side: whoever shares the view still sees the middle. */
+  private angelPlace(): { x: number; y: number; z: number; yaw: number } {
+    const { target, camera } = this.camera;
+    const bx = camera.position.x - target.x;
+    const by = camera.position.y - target.y;
+    const bz = camera.position.z - target.z;
+    const flat = Math.hypot(bx, bz) || 1;
+    const far = Math.hypot(flat, by);
+    const aside = Math.min(70, far * 0.2);
+    const x = target.x + bx * 0.22 + (bz / flat) * aside;
+    const z = target.z + bz * 0.22 - (bx / flat) * aside;
+    const round = (v: number) => Math.round(v * 5) / 5;
+    return { x: round(x), y: round(cityGroundY(this.city, x, z) + Math.min(60, Math.max(11, by * 0.3))), z: round(z), yaw: Math.atan2(-bx, -bz) };
+  }
+
   /** On foot, surfing or on the pitbike: the others see the own figure move (board riders on snow and concrete send theirs themselves). */
   private emitFigure(time: number): void {
     if (this.mode !== "multi" || !this.socket?.connected || time - this.figureAt < 75) return;
@@ -5837,7 +5947,8 @@ export class Game {
     if (this.peers.length > 1 && !this.parkView.isOpen) {
       if (this.surfRide.active) pose = this.surfRide.pose;
       else if (this.pitbikeRide.active) pose = this.pitbikeRide.pose;
-      else if (this.walk.active) pose = { ...flat, x: this.walk.x, y: this.walk.y - WALK_EYE, z: this.walk.z, yaw: this.walk.yaw + Math.PI, gear: "walk" };
+      else if (this.walk.active) pose = { ...flat, x: this.walk.x, y: this.walk.y - WALK_EYE, z: this.walk.z, yaw: this.walk.facing, gear: "walk" };
+      else if (this.looksFromAbove) pose = { ...flat, ...this.angelPlace(), gear: "angel" };
     }
     if (!pose) {
       // The board rides say goodbye on their own
@@ -6182,6 +6293,7 @@ export class Game {
     if (this.snowboardRide?.active) this.snowboardRide.stop(false);
     if (this.skateRide?.active) this.skateRide.stop(false);
     this.skateBuilder?.close(false, false);
+    this.runBuilder?.close(false);
     if (this.excavatorRide?.active) this.excavatorRide.stop();
     if (this.walk?.active) this.walk.exit();
     if (this.walkStart?.open) this.cancelWalkStart();
@@ -6289,8 +6401,10 @@ export class Game {
     if (this.city.zones[index] === Zone.Commercial) parts.push(`Gewerbe Stufe ${this.city.levels[index]}`);
     if (this.city.zones[index] === Zone.Industrial) parts.push(`Industrie Stufe ${this.city.levels[index]}`);
     if (this.city.zones[index] === Zone.Farm) parts.push("Bauernhof");
-    parts.push((this.city.utility[index] & POWER_BIT) !== 0 ? "Strom" : "kein Strom");
-    parts.push((this.city.utility[index] & WATER_BIT) !== 0 ? "Wasser" : "kein Wasser");
+    if (!isDeco(this.city.services[index])) {
+      parts.push((this.city.utility[index] & POWER_BIT) !== 0 ? "Strom" : "kein Strom");
+      parts.push((this.city.utility[index] & WATER_BIT) !== 0 ? "Wasser" : "kein Wasser");
+    }
     this.hud.setStatus(parts.join(" · "));
   }
 
@@ -8427,7 +8541,7 @@ export class Game {
       houseUpgrades: this.city.zones[index] === Zone.Residential && this.city.levels[index] > 0 ? this.buildHouseUpgradesView(index) : null,
       mineEnter: mine ? { cell: index, summary: mineDiscoveredMaterials(this.city, index).length > 0 ? mineMaterialSummary(this.city, index) : "", workers: staff.length } : null,
       supplyLine: supplyInfo ? { text: supplyInfo.line, boosted: supplyInfo.activeBoost } : null,
-      budget: occupied ? cellBudget(this.city, index) : null,
+      budget: occupied && !isDeco(this.city.services[index]) ? cellBudget(this.city, index) : null,
       gift: families.length > 0 && !gifted ? `Studium finanzieren (${scholarshipCost(this.city.levels[index])} €)` : null,
       canRotate: canRotateCityCell(this.city, index),
     });
@@ -10374,6 +10488,7 @@ export class Game {
     if (!result.ok && !quiet) this.flash(REASONS[result.reason ?? "rejected"] ?? "Das geht so nicht.");
     else if (darkLamp) this.flash("Laterne steht, bleibt aber dunkel: Ihr fehlt Strom. Neben ein versorgtes Haus oder an eine Leitung stellen.");
     else if (result.ok && command.type === "service" && command.kind === ServiceKind.Logistics) this.flash("Spedition gebaut! Tippe sie an und stelle Fahrer ein, damit LKWs losfahren.");
+    else if (result.ok && command.type === "service" && command.kind === ServiceKind.SkiLift) this.flash("Sessellift gebaut! Tippe ihn an: losfahren oder die Piste formen.");
     else if (result.ok && command.type === "service" && command.kind === ServiceKind.Skatepark) this.flash("Skatepark gebaut! Tippe ihn an: losfahren oder umbauen.");
     else if (result.ok && command.type === "service" && command.kind === ServiceKind.Supermarket) this.flash("Supermarkt gebaut! Tippe ihn an, um den Lebensmittelpreis einzustellen.");
     else if (result.ok && command.type === "service" && command.kind === ServiceKind.GasStation) this.flash("Tankstelle gebaut! Tippe sie an, um den Spritpreis einzustellen.");

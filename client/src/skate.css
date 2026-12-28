@@ -138,3 +138,20 @@ body:is(.skate-mode, .skate-build) :is(#topbar, #rail, #dock, #demand, #zoom-rai
 /* Zu Fuß: Board unter den Füßen, neben „Bagger rufen“ */
 .walk-skate-btn { position: fixed; z-index: 46; top: max(12px, env(safe-area-inset-top)); right: calc(max(12px, env(safe-area-inset-right)) + 392px); min-width: 44px; min-height: 44px; padding: 0 14px; border: 0; border-radius: 11px; background: var(--ls-gelb); color: var(--ls-tinte); font: 700 15px/1.1 var(--cl-text); box-shadow: 0 4px 0 var(--ls-gelb-tief); pointer-events: auto; }
 @media (max-width: 560px) { .walk-skate-btn { top: calc(max(12px, env(safe-area-inset-top)) + 58px); right: calc(max(12px, env(safe-area-inset-right)) + 134px); } }
+
+/* Shaping a ski run: same bars, one row for the height of a point */
+.run-build .sk-piece { grid-template-columns: minmax(130px, 1fr) auto auto; }
+.run-up { display: flex; align-items: center; gap: 8px; }
+.run-up .sk-tool { width: 50px; padding: 0; font-size: 24px; }
+.run-up output { min-width: 82px; text-align: center; font: 400 19px/1 var(--cl-sign); }
+.run-build .sk-build-bar p b { padding: 3px 9px; margin-right: 5px; border-radius: 7px; background: var(--ls-pflaume); color: #fff; }
+.run-build .sk-build-bar p[data-level="blau"] b { background: #2f6fb0; }
+.run-build .sk-build-bar p[data-level="rot"] b { background: var(--ls-rot); }
+@media (max-width: 1100px) {
+  .run-build .sk-piece-acts { grid-template-columns: repeat(2, minmax(96px, 1fr)); }
+}
+@media (max-width: 560px) {
+  .run-build .sk-piece { grid-template-columns: minmax(0, 1fr) auto; }
+  .run-build .sk-piece-acts { grid-column: 1 / -1; }
+  .run-build .sk-piece-name span { display: none; }
+}

@@ -5,7 +5,7 @@ import { cellHeight } from "./terrain.ts";
 import { sampleLiveTerrainHeight } from "./terraforming.ts";
 
 const PARK_HALF = (PARK_SIZE * PARK_TILE) / 2;
-import { ServiceKind, Zone, type CityState } from "./types.ts";
+import { ServiceKind, Zone, isDeco, type CityState } from "./types.ts";
 
 export interface Vec3 {
   x: number;
@@ -120,7 +120,7 @@ export function cityBuildingHeight(city: CityState, index: number): number {
     case ServiceKind.FunparkBox: return 2.4;
     case ServiceKind.FunparkPipe: return 4.2;
       case ServiceKind.GasStation: return 4.2;
-      default: return 4.6;
+      default: return isDeco(service) ? 2.4 : 4.6;
     }
   }
   const zone = city.zones[index];
@@ -162,7 +162,7 @@ export function cityBuildingBox(city: CityState, index: number): Aabb | null {
 
 /** Continuous terrain height at any world (wx, wz) via bilinear interpolation of neighbouring cell heights. */
 export function terrainHeightAt(city: CityState, wx: number, wz: number): number {
-  if (city.terrainDeltas && Object.keys(city.terrainDeltas.h).length > 0) {
+  if (city.terrainDeltas && (city.terrainDeltas.s || Object.keys(city.terrainDeltas.h).length > 0)) {
     return sampleLiveTerrainHeight(city, wx, wz);
   }
   const fx = wx / CELL_SIZE + city.width / 2 - 0.5;

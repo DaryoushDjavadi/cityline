@@ -141,7 +141,7 @@ import { compactMoney } from "./hud.ts";
 import { type BuildState, type ZooPark } from "./zooView.ts";
 import { PIECE_WHY, RidePanel } from "./ridePanel.ts";
 import { PitbikePanel } from "./pitbikePanel.ts";
-import type { AvatarConfig } from "./avatarConfig.ts";
+import { defaultAvatarForSeed, type AvatarConfig } from "./avatarConfig.ts";
 import { RidePhoto } from "./ridePhoto.ts";
 import { glide } from "../walk/glide.ts";
 import { PitbikeRide } from "../walk/pitbikeRide.ts";
@@ -652,6 +652,8 @@ export class ParkView {
         if (tx >= 0 && ty >= 0 && tx < PARK_SIZE && ty < PARK_SIZE && walkable(stuff.grid[ty * PARK_SIZE + tx])) return null;
         return parkStart(stuff.grid, stuff.posts, x, z);
       },
+      body: () => (this.scene ? { parent: this.scene.scene, avatar: this.hooks.ownAvatar?.() ?? defaultAvatarForSeed("park") } : null),
+      solid: (x, z) => this.scene?.solidAt(x, z, true) ?? true,
       pick: (x, y) => this.walkAct(x, y),
       escape: () => this.walkEscape(),
       ended: () => {

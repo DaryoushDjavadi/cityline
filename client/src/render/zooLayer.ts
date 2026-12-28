@@ -415,7 +415,7 @@ export class ZooLayer {
         this.dummy.position.set(vx, site.y + 0.12 + bob, vz);
         this.dummy.rotation.order = "YXZ";
         this.dummy.rotation.set(walking ? 0.03 : 0, heading, walking ? Math.sin(phase) * 0.025 : 0);
-        this.dummy.scale.setScalar(0.92);
+        this.dummy.scale.setScalar(this.externalVisitors ? 1.04 : 0.92);
         if (this.externalVisitors) {
           const v = variantIdx % this.visitorVariants;
           let key = "visitorBody" + v;

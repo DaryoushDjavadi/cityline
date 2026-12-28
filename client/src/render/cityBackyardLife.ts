@@ -8,9 +8,9 @@ import {
   externalPersonGeometry,
   externalRoleGeometry,
   personFrameKey,
-  PERSON_VARIANT_COUNT,
   type RoleLookKey,
 } from "./externalModels.ts";
+import { civilianVariantFor } from "./characterModels.ts";
 import type { BuilderRole } from "./constructionLayout.ts";
 
 export type BackyardSpotKind =
@@ -82,6 +82,8 @@ const CLOTHES = [0xd45a3c, 0x2f7d9a, 0x3d8a4a, 0xa85a8a, 0xe2a03a, 0x3d4a8a, 0xf
 const SWIMWEAR = [0xe85a4a, 0x2a95b8, 0xe8b532, 0x45a86a, 0xd45a8a, 0x3a64b8];
 const BUILDER_ROLE_KEYS: readonly RoleLookKey[] = ["builder0", "builder1", "builder2", "builder3"];
 const RESIDENT_SLOTS = 8;
+/** Further places behind the grown-ups: children have their own bodies. */
+const CHILD_SLOTS = 4;
 const MAX_PEOPLE = 200;
 const MAX_EMBERS = 64;
 const MAX_PUFFS = 192;
@@ -262,8 +264,8 @@ export class CityBackyardLifeLayer {
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.04 });
     let built = 0;
 
-    for (let v = 0; v < RESIDENT_SLOTS; v += 1) {
-      const variant = (v * 3) % Math.max(1, PERSON_VARIANT_COUNT);
+    for (let v = 0; v < RESIDENT_SLOTS + CHILD_SLOTS; v += 1) {
+      const variant = v < RESIDENT_SLOTS ? civilianVariantFor(v * 3, false) : civilianVariantFor(v, true);
       const idleGeo = externalPersonGeometry("idle0", variant);
       const sitGeo = externalPersonGeometry("sit", variant) ?? idleGeo;
       if (idleGeo) {
@@ -411,7 +413,9 @@ export class CityBackyardLifeLayer {
           color: palette[mix(spot.cell * 19 + idx * 7 + kindHash) % palette.length]!,
           kind,
           phase: ((seed + idx * 29) % 100) / 100 * Math.PI * 2,
-          variant: mix(spot.cell * 13 + idx * 17 + kindHash) % RESIDENT_SLOTS,
+          variant: member.child
+            ? RESIDENT_SLOTS + (mix(spot.cell * 13 + idx * 17) % CHILD_SLOTS)
+            : mix(spot.cell * 13 + idx * 17 + kindHash) % RESIDENT_SLOTS,
         });
       };
 
@@ -456,7 +460,7 @@ export class CityBackyardLifeLayer {
       const sitSlots = new Array<number>(this.extResidentSit.length).fill(0);
       for (let i = 0; i < this.activePeople.length; i += 1) {
         const p = this.activePeople[i]!;
-        const s = p.child ? 0.74 : 0.96;
+        const s = this.extResidentIdle.length > RESIDENT_SLOTS ? 0.98 : p.child ? 0.74 : 0.96;
         const sitting = p.kind === "table" || p.kind === "pavilion" || p.kind === "pool_lounge";
         const pool = sitting ? this.extResidentSit : this.extResidentIdle;
         const slots = sitting ? sitSlots : idleSlots;

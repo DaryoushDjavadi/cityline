@@ -50,6 +50,12 @@ export const COST = {
   fpBox: 850,
   fpPipe: 1400,
   skatepark: 9000,
+  decoAllotment: 400,
+  decoPicnic: 250,
+  decoPlayground: 900,
+  decoOrchard: 350,
+  decoPitch: 700,
+  decoPingpong: 500,
 } as const;
 
 export const DIRS = [

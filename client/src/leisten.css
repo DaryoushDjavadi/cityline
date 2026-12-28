@@ -937,6 +937,9 @@ body[data-walk="on"][data-park="on"] #park-view .pk-build.folded .pk-info { disp
   body[data-walk="on"]:not([data-park="on"]) .build-tab:not(.active) .tab-label, body[data-walk="on"][data-park="on"] #park-view .pk-tab:not(.open) b { display: inline; font-size: 14px; }
 }
 /* Pitbike, Bagger und Beenden in einer Reihe, die Uhr darunter */
+.walk-cam-btn { position: absolute; top: max(12px, env(safe-area-inset-top)); right: calc(max(12px, env(safe-area-inset-right)) + 126px); white-space: nowrap; pointer-events: auto; cursor: pointer; }
+#walk-hud-city .walk-cam-btn { right: calc(max(12px, env(safe-area-inset-right)) + 510px); }
+@media (max-width: 560px) { #walk-hud-city .walk-cam-btn { top: calc(max(12px, env(safe-area-inset-top)) + 58px); right: auto; left: max(12px, env(safe-area-inset-left)); } }
 body[data-walk="on"] .walk-excavator-btn { top: max(12px, env(safe-area-inset-top)); right: calc(max(12px, env(safe-area-inset-right)) + 252px); }
 body[data-walk="on"] #timebar, body[data-walk="on"]:has(.walk-excavator-btn) #timebar { top: calc(max(12px, env(safe-area-inset-top)) + 58px); }
 @media (max-width: 560px) {
@@ -984,7 +987,7 @@ body[data-walk="on"] #timebar, body[data-walk="on"]:has(.walk-excavator-btn) #ti
 :is(.wakeboard-hud .wb-actions, .excavator-hud .ex-actions) { padding: 0; border: 0; background: none; box-shadow: none; }
 .excavator-hud .ex-zoom-group { gap: 6px; }
 .excavator-hud .ex-zoom-val { min-width: 34px; text-align: center; font-size: 15px; font-weight: 700; text-shadow: 0 1px 3px rgba(40, 28, 36, 0.8); }
-:is(.wakeboard-hud .wb-btn, .excavator-hud .ex-btn, .snowboard-hud .sb-btn, .pb-btn, .balloon-btn, .plane-btn, .walk-exit, .walk-pitbike-btn, .walk-excavator-btn) {
+:is(.wakeboard-hud .wb-btn, .excavator-hud .ex-btn, .snowboard-hud .sb-btn, .pb-btn, .balloon-btn, .plane-btn, .walk-exit, .walk-pitbike-btn, .walk-excavator-btn, .walk-cam-btn) {
   min-width: 44px;
   min-height: 44px;
   padding: 0 14px;
@@ -1541,6 +1544,7 @@ body:has(#arrival:not([hidden])) #event-card { visibility: hidden; }
 /* Am PC liegt die Entscheidung am Rand, die Stadt bleibt frei */
 @media (min-width: 900px) {
   #event-card { left: auto; right: 16px; top: 88px; width: 380px; transform: none; }
+  body:not([data-inspect="on"]):has(#event-card:not([hidden]):not(.folded)) #zoom-rail { visibility: hidden; }
   #event-card.in { animation: none; }
   body[data-inspect="on"] #event-card { right: auto; left: 76px; }
 }

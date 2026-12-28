@@ -2,7 +2,8 @@ import { cellsWith } from "./cells.ts";
 import { cellIndex, CELL_SIZE, COST, cellCoords, cellToWorld, inBounds } from "./grid.ts";
 import { climateAt, type WeatherKind } from "./climate.ts";
 import { cityBuildingRot, cityRotYaw } from "./city.ts";
-import { sampleLiveTerrainHeight } from "./terraforming.ts";
+import { sampleLiveTerrainHeight, subGridCols, TERRAIN_DELTA_STEP, TERRAIN_SUB_DIV } from "./terraforming.ts";
+import { pisteNear, pistePoint, runPath, RUN_MAX_POINTS, type RunPath, type RunPoints } from "./piste.ts";
 import { cellFlattened, snowLineOf } from "./terrain.ts";
 import { ServiceKind, type CityState } from "./types.ts";
 
@@ -176,7 +177,27 @@ export function localSnowDepthMeters(city: CityState, worldX: number, worldZ: nu
   }
 
   const cannonMeters = snowCannonBoostMetersAt(city, worldX, worldZ, sprays);
-  return Math.max(0, Math.min(2.5, naturalMeters + cannonMeters));
+  return Math.max(0, Math.min(2.5, naturalMeters + cannonMeters + piledSnowAt(city, worldX, worldZ)));
+}
+
+/** Snow piled up for a run at this place, in metres. */
+export function piledSnowAt(city: CityState, worldX: number, worldZ: number): number {
+  const snow = city.terrainDeltas?.s;
+  if (!snow) return 0;
+  const sub = CELL_SIZE / TERRAIN_SUB_DIV;
+  const fx = worldX / sub + (city.width * TERRAIN_SUB_DIV) / 2;
+  const fz = worldZ / sub + (city.height * TERRAIN_SUB_DIV) / 2;
+  const sx = Math.floor(fx);
+  const sz = Math.floor(fz);
+  const cols = subGridCols(city);
+  const at = (x: number, z: number): number => {
+    const q = snow[z * cols + x] ?? 0;
+    // Dug in on purpose: the bottom is groomed as well
+    return q < 0 ? 9 : q;
+  };
+  const tx = fx - sx;
+  const tz = fz - sz;
+  return ((at(sx, sz) * (1 - tx) + at(sx + 1, sz) * tx) * (1 - tz) + (at(sx, sz + 1) * (1 - tx) + at(sx + 1, sz + 1) * tx) * tz) * TERRAIN_DELTA_STEP;
 }
 
 /**
@@ -347,39 +368,24 @@ export interface SkiRunRoute {
   downYaw: number;
   length: number;
   poles: SkiPistePole[];
-  /** The run swings away from the lift in wide bows and comes back; missing = straight. */
-  bow?: { wide: number; count: number };
+  /** The run as a curve, 0 = valley (piste.ts). */
+  path: RunPath;
 }
 
 /** Middle of the run beside the lift line, in world units. */
 export const PISTE_OFFSET = 15;
 
-/** Distance of the middle of the run from the lift line, `along` metres above the valley station. */
-export function pisteAcross(route: SkiRunRoute, along: number): number {
-  const { bow } = route;
-  if (!bow) return PISTE_OFFSET;
-  const t = Math.max(0, Math.min(1, along / route.length));
-  return PISTE_OFFSET + bow.wide * 0.5 * (1 - Math.cos(t * bow.count * Math.PI * 2));
-}
-
-/** World position on the run: `side` metres from its middle, away from the lift. */
-export function pistePoint(route: SkiRunRoute, along: number, side = 0): { x: number; z: number } {
-  const across = pisteAcross(route, along) + side;
+/** Points of the simple run beside the lift: wide bows where nothing is in the way, otherwise straight. */
+export function legacyRunPoints(city: CityState, route: Omit<SkiRunRoute, "path">, throughCannons = true): RunPoints {
+  const { length, valley } = route;
   const sin = Math.sin(route.upYaw);
   const cos = Math.cos(route.upYaw);
-  return { x: route.valley.x + sin * along + cos * across, z: route.valley.z + cos * along - sin * across };
-}
-
-/** Which way the run leads down at this height (0 = +Z). */
-export function pisteDownYaw(route: SkiRunRoute, along: number): number {
-  if (!route.bow) return route.downYaw;
-  return route.downYaw + Math.atan((pisteAcross(route, along + 1) - pisteAcross(route, along - 1)) / 2);
-}
-
-/** Widest bows that fit without water, roads, houses or snow cannons in the way. */
-function pisteBow(city: CityState, route: SkiRunRoute, throughCannons: boolean): SkiRunRoute["bow"] {
-  if (route.length < 90) return undefined;
-  const count = Math.max(1, Math.round(route.length / 125));
+  const count = Math.max(1, Math.round(length / 125));
+  const across = (wide: number, along: number): number => PISTE_OFFSET + wide * 0.5 * (1 - Math.cos((along / length) * count * Math.PI * 2));
+  const at = (wide: number, along: number, side = 0): [number, number] => {
+    const off = across(wide, along) + side;
+    return [valley.x + sin * along + cos * off, valley.z + cos * along - sin * off];
+  };
   const blocked = (x: number, z: number): boolean => {
     const cx = Math.floor(x / CELL_SIZE + city.width / 2);
     const cy = Math.floor(z / CELL_SIZE + city.height / 2);
@@ -387,26 +393,24 @@ function pisteBow(city: CityState, route: SkiRunRoute, throughCannons: boolean):
     const i = cellIndex(city, cx, cy);
     const service = city.services[i]!;
     return city.terrain[i] === 1 || city.roads[i]! !== 0 || city.zones[i]! !== 0 || city.levels[i]! > 0
-      || (service !== ServiceKind.None && !(throughCannons && service === ServiceKind.SnowCannon) && !isFunpark(service));
+      || (service !== ServiceKind.None && !(throughCannons && service === ServiceKind.SnowCannon) && !isFunparkService(service));
   };
-  for (const wide of [46, 34, 24, 14]) {
-    const probe: SkiRunRoute = { ...route, bow: { wide, count } };
+  let bow = 0;
+  for (const wide of length < 90 ? [] : [46, 34, 24, 14]) {
     let free = true;
-    for (let along = 15; free && along < route.length - 15; along += 7) {
+    for (let along = 15; free && along < length - 15; along += 7) {
       // Where the straight run would stand in the way as well, the bow is no worse
-      if (pisteAcross(probe, along) < PISTE_OFFSET + 5) continue;
-      for (const side of [-6, 0, 9]) {
-        const at = pistePoint(probe, along, side);
-        if (blocked(at.x, at.z)) free = false;
-      }
+      if (across(wide, along) < PISTE_OFFSET + 5) continue;
+      if ([-6, 0, 9].some((side) => blocked(...at(wide, along, side)))) free = false;
     }
-    if (free) return probe.bow;
+    if (!free) continue;
+    bow = wide;
+    break;
   }
-  return undefined;
-}
-
-function isFunpark(service: number): boolean {
-  return service === ServiceKind.FunparkKicker || service === ServiceKind.FunparkRail || service === ServiceKind.FunparkBox || service === ServiceKind.FunparkPipe;
+  const steps = Math.min(RUN_MAX_POINTS - 1, Math.max(1, bow ? count * 4 : Math.round(length / 60)));
+  const out: RunPoints = [];
+  for (let k = steps; k >= 0; k -= 1) out.push(...at(bow, (length * k) / steps), 0);
+  return out;
 }
 
 /**
@@ -609,8 +613,6 @@ export function skiSpanRoute(city: CityState, liftCell: number, summitCell: numb
   const at = cellCoords(city, liftCell);
   const startSpot = cellToWorld(city, at.x, at.y);
   const startY = sampleLiveTerrainHeight(city, startSpot.x, startSpot.z);
-  const halfWorld = (city.width * CELL_SIZE) / 2 - CELL_SIZE * 2.5;
-  const clampW = (v: number) => Math.max(-halfWorld, Math.min(halfWorld, v));
   const sc = cellCoords(city, summitCell);
   const summitSpot = cellToWorld(city, sc.x, sc.y);
   const summitY = sampleLiveTerrainHeight(city, summitSpot.x, summitSpot.z);
@@ -621,19 +623,19 @@ export function skiSpanRoute(city: CityState, liftCell: number, summitCell: numb
   const length = Math.max(24, Math.hypot(dx, dz));
   const upYaw = Math.atan2(dx, dz);
   const downYaw = Math.atan2(-dx, -dz);
-  const halfWidth = 11.5;
-  const poleSteps = Math.max(5, Math.min(26, Math.floor(length / 18)));
-  const poles: SkiPistePole[] = [];
-  const route: SkiRunRoute = { liftCell, valley, summit, upYaw, downYaw, length, poles };
-  route.bow = pisteBow(city, route, throughCannons);
-  for (let i = 1; i < poleSteps; i += 1) {
-    const t = i / poleSteps;
+  return withPoles(city, { liftCell, valley, summit, upYaw, downYaw, length, poles: [] }, throughCannons);
+}
+
+/** Adds the curve of the run and the marker poles beside it. */
+function withPoles(city: CityState, lift: Omit<SkiRunRoute, "path">, throughCannons: boolean): SkiRunRoute {
+  const span = city.progress?.skiLifts?.[lift.liftCell];
+  const own = city.services[lift.liftCell] === ServiceKind.SkiLift ? span?.run : undefined;
+  const route: SkiRunRoute = { ...lift, path: runPath(own ?? legacyRunPoints(city, lift, throughCannons)) };
+  const steps = Math.max(4, Math.min(34, Math.floor(route.path.length / 18)));
+  for (let i = 1; i < steps; i += 1) {
     for (const side of [-1, 1] as const) {
-      const at = pistePoint(route, length * t, side * halfWidth);
-      const px = clampW(at.x);
-      const pz = clampW(at.z);
-      const py = sampleLiveTerrainHeight(city, px, pz);
-      poles.push({ x: px, y: py, z: pz, side, color: side < 0 ? "red" : "blue" });
+      const { x, z } = pistePoint(route, (route.path.length * i) / steps, side * 11.5);
+      route.poles.push({ x, y: sampleLiveTerrainHeight(city, x, z), z, side, color: side < 0 ? "red" : "blue" });
     }
   }
   return route;
@@ -730,32 +732,7 @@ export function computeSkiRunRoute(city: CityState, anchorCell: number, directAn
   const upYaw = Math.atan2(dx, dz);
   const downYaw = Math.atan2(-dx, -dz);
 
-  // Build red/blue piste marker poles along the ski corridor beside the lift
-  const perpX = Math.cos(upYaw);
-  const perpZ = -Math.sin(upYaw);
-  const pisteOffset = 14; // corridor shifted slightly beside the lift towers
-  const halfWidth = 10.5;
-  const poleSteps = Math.max(4, Math.min(10, Math.floor(length / 13)));
-  const poles: SkiPistePole[] = [];
-  for (let i = 1; i < poleSteps; i += 1) {
-    const t = i / poleSteps;
-    const cx = valley.x + dx * t + perpX * pisteOffset;
-    const cz = valley.z + dz * t + perpZ * pisteOffset;
-    for (const side of [-1, 1] as const) {
-      const px = clampW(cx + perpX * side * halfWidth);
-      const pz = clampW(cz + perpZ * side * halfWidth);
-      const py = sampleLiveTerrainHeight(city, px, pz);
-      poles.push({
-        x: px,
-        y: py,
-        z: pz,
-        side,
-        color: side < 0 ? "red" : "blue",
-      });
-    }
-  }
-
-  return { liftCell, valley, summit, upYaw, downYaw, length, poles };
+  return withPoles(city, { liftCell, valley, summit, upYaw, downYaw, length, poles: [] }, true);
 }
 
 /** Half the groomed width plus room for a cannon beside it. */
@@ -765,18 +742,7 @@ const CANNON_CLEAR = 13;
 export function isOnRun(city: CityState, routes: readonly SkiRunRoute[], cell: number): boolean {
   const at = cellCoords(city, cell);
   const { x, z } = cellToWorld(city, at.x, at.y);
-  return routes.some((route) => {
-    const sin = Math.sin(route.upYaw);
-    const cos = Math.cos(route.upYaw);
-    const along = (x - route.valley.x) * sin + (z - route.valley.z) * cos;
-    if (along < -CANNON_CLEAR || along > route.length + CANNON_CLEAR) return false;
-    // The run swings sideways: look for its nearest point, not only the one at the same height
-    for (let step = -30; step <= 30; step += 3) {
-      const on = pistePoint(route, Math.max(0, Math.min(route.length, along + step)));
-      if (Math.hypot(on.x - x, on.z - z) < CANNON_CLEAR) return true;
-    }
-    return false;
-  });
+  return routes.some((route) => pisteNear(route, x, z).dist < CANNON_CLEAR);
 }
 
 let runsOf: { city: CityState; revision: number; routes: SkiRunRoute[] } | null = null;

@@ -400,10 +400,10 @@ export class WakeboardRide {
     this.chain.reset();
     this.announced = null;
     this.bestChain = Number(localStorage.getItem(CHAIN_KEY)) || 0;
-    if (this.crew.role !== "watch") {
-      this.course = new WakeCourse(planWakeCourse(host.city, this.loop(host), this.ropeLength));
-      host.scene.add(this.course.group);
-    }
+    // Whoever comes first lays the course, everybody else gets it sent
+    this.courseTimer = 1;
+    this.ownCourse = this.crew.role !== "watch" && this.crew.driver === null && this.crew.rider === null;
+    if (this.ownCourse) this.layCourse(planWakeCourse(host.city, this.loop(host), this.ropeLength));
     this.loadTimer = 0;
     this.airHintAt = -9;
     this.wantSpin = false;
@@ -477,6 +477,26 @@ export class WakeboardRide {
     return auto;
   }
 
+  private ownCourse = false;
+  private courseTimer = 0;
+
+  private layCourse(obstacles: readonly WakeObstacle[]): void {
+    this.course?.dispose();
+    this.onDeck = null;
+    this.announced = null;
+    this.course = new WakeCourse(obstacles);
+    this.host!.scene.add(this.course.group);
+  }
+
+  private receiveCourse(pieces: readonly WakeObstacle[]): void {
+    // Both started at the same moment: the one at the helm keeps the course
+    if (this.ownCourse && this.crew.role === "driver") return;
+    this.ownCourse = false;
+    const now = this.course?.obstacles;
+    if (now && now.length === pieces.length && now.every((o, i) => o.kind === pieces[i]!.kind && Math.abs(o.x - pieces[i]!.x) + Math.abs(o.z - pieces[i]!.z) < 0.1)) return;
+    this.layCourse(pieces);
+  }
+
   /** Change roles while riding: boat and rider stay where they are, only the controls move. */
   /** The one on the rope wears their own look, also when it is the other player. */
   private dressRider(host: WakeboardRideHost): void {
@@ -505,6 +525,11 @@ export class WakeboardRide {
       this.brain = this.riderIsComputer() ? new WakeRiderBrain() : null;
     }
     if (crew.role === "watch") return;
+    // The one who laid the course has left: it stays, and from now on it is ours
+    if (!this.ownCourse && crew.driver === null && crew.rider === null) {
+      this.ownCourse = true;
+      if (!this.course) this.layCourse(planWakeCourse(host.city, this.loop(host), this.ropeLength));
+    }
     if (old.role !== crew.role) {
       this.mountHud();
       this.showCallout(crew.role === "driver" ? "DU FÄHRST JETZT DAS BOOT!" : "DU BIST AUF DEM BOARD!");
@@ -521,6 +546,7 @@ export class WakeboardRide {
   /** Pose of the boat and/or rider from the coop partner. */
   receivePose(pose: WakePosePayload): void {
     if (!this.active) return;
+    if (pose.course) this.receiveCourse(pose.course);
     if (pose.boat && this.boatController instanceof RemoteBoatController) this.boatController.receive(pose.boat);
     if (pose.rider && !this.riderIsLocal() && !this.riderIsComputer()) this.remoteRider = { ...pose.rider };
   }
@@ -533,6 +559,11 @@ export class WakeboardRide {
     if (this.sendTimer < 0.05) return;
     this.sendTimer = 0;
     const out: WakePosePayload = {};
+    this.courseTimer += 0.05;
+    if (this.ownCourse && this.course && this.courseTimer >= 1) {
+      this.courseTimer = 0;
+      out.course = this.course.obstacles.map((o) => ({ ...o }));
+    }
     if (!(this.boatController instanceof RemoteBoatController)) out.boat = { x: boat.x, z: boat.z, yaw: boat.yaw, speed: boat.speed, turnRate: boat.turnRate };
     if (this.riderIsLocal() || this.riderIsComputer()) {
       out.rider = {

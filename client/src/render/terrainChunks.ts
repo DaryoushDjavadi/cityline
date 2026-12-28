@@ -22,6 +22,7 @@ import {
   snowLineOf,
   snowVisualLiftAt,
   subVertexDelta,
+  subVertexSnow,
   TERRAIN_HEIGHT_MAX,
   TERRAIN_HEIGHT_MIN,
   type BiomeId,
@@ -128,6 +129,7 @@ export class TerrainChunkManager {
   private readonly snowQueue = new Set<number>();
   private lastDeltaH = new Map<string, number>();
   private lastDeltaM = new Map<string, number>();
+  private lastSnow: Record<string, number> = {};
   private receiveShadow = true;
   private readonly contourUniforms = {
     uContourEnabled: { value: 0.0 },
@@ -217,6 +219,7 @@ export class TerrainChunkManager {
   private snapshotDeltas(city: CityState): void {
     this.lastDeltaH.clear();
     this.lastDeltaM.clear();
+    this.lastSnow = city.terrainDeltas?.s ?? {};
     const td = city.terrainDeltas;
     if (!td) return;
     if (td.h) {
@@ -256,6 +259,13 @@ export class TerrainChunkManager {
     }
     for (const [k] of this.lastDeltaH) {
       if (!(k in nextH)) markSubVertex(k);
+    }
+
+    // Never changed in place: a new run brings a new list
+    const snow = city.terrainDeltas?.s ?? {};
+    if (snow !== this.lastSnow) {
+      for (const k in snow) if (this.lastSnow[k] !== snow[k]) markSubVertex(k);
+      for (const k in this.lastSnow) if (!(k in snow)) markSubVertex(k);
     }
 
     const nextM = city.terrainDeltas?.m ?? {};
@@ -629,7 +639,7 @@ function buildChunkGeometry(
     const csx = Math.max(0, Math.min(maxSx, sx));
     const csy = Math.max(0, Math.min(maxSy, sy));
     const bh = baseHAt(csx, csy);
-    const d = subVertexDelta(city, csx, csy);
+    const d = subVertexDelta(city, csx, csy) + subVertexSnow(city, csx, csy);
     const baseH = d === 0 ? bh : Math.max(TERRAIN_HEIGHT_MIN, Math.min(TERRAIN_HEIGHT_MAX, bh + d));
     if (baseH > 0.35) {
       const wx = (csx / subDiv - city.width / 2) * CELL_SIZE;
