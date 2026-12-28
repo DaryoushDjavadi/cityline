@@ -1,5 +1,7 @@
 import { applyTerrainBrush } from "./terraforming.ts";
 import { cleanFunparkTune } from "./funparkTune.ts";
+import { cleanSkatePieces, skateChangeCost } from "./skatePieces.ts";
+import { SKATE_MAX_SLOPE, skatePieces, skateparkAnchorOf, skateparkCells, skateSlope } from "./skatepark.ts";
 import { LIFT_MODELS, isFunparkService, isLiftSummit, isOnRun, skiLiftPlacementBlockReason, skiRuns, skiSpanRoute, computeSkiRunRoute, LIFT_LIGHTS, liftLight, liftLightCost, validateSkiLiftSpan } from "./ski.ts";
 import { chooseEvent, landmarkBlock, populationOf, RANKS, rankFor } from "./progress.ts";
 import { buildingInfo, readBudget, refundForLevel, serviceInfo, woodRefundForLevel, woodRefundForService } from "./catalog.ts";
@@ -157,6 +159,30 @@ function stampAirport(city: CityState, anchor: number): number[] {
     city.zones[cell] = Zone.None;
     city.levels[cell] = 0;
     city.roads[cell] = 0;
+    city.lines[cell] = 0;
+    city.pipes[cell] = 0;
+    city.budget[cell] = 100;
+    city.skills[cell] = 0;
+    clearBuildingRot(city, cell);
+  });
+  recomputeAround(city, city.lines, cells);
+  recomputeAround(city, city.pipes, cells);
+  return cells;
+}
+
+/** Sixteen free cells on ground that is not too steep. */
+export function skateparkProblem(city: CityState, anchor: number): string | null {
+  const cells = skateparkCells(city, anchor);
+  if (!cells) return "Der Skatepark braucht 4×4 Felder und darf nicht am Kartenrand stehen.";
+  if (!cells.every((cell) => lotCellFree(city, cell, -1) && !isLiftSummit(city, cell))) return "Der Skatepark braucht 4×4 freie Felder (ohne Straße, Gebäude, Wasser, Strand).";
+  if (skateSlope(city, anchor) > SKATE_MAX_SLOPE) return "Hier ist es zu steil für die Betonplatte. Such ein flacheres Stück oder ebne den Boden ein.";
+  return null;
+}
+
+function stampSkatepark(city: CityState, anchor: number): number[] {
+  const cells = skateparkCells(city, anchor)!;
+  cells.forEach((cell, k) => {
+    city.services[cell] = k === 0 ? ServiceKind.Skatepark : ServiceKind.SkateparkPart;
     city.lines[cell] = 0;
     city.pipes[cell] = 0;
     city.budget[cell] = 100;
@@ -519,6 +545,7 @@ export function placeBlockReason(
     if (!cells.every((cell) => lotCellFree(city, cell, -1))) return "Der Flughafen braucht 3×2 freie Felder (ohne Straße, Gebäude, Wasser, Strand).";
     return "Eine Straße muss an eine Seite der 3×2 Flughafen-Fläche grenzen.";
   }
+  if (action === "service" && extra?.kind === ServiceKind.Skatepark) return skateparkProblem(city, index) ?? "Hier geht der Skatepark nicht.";
   if (isLiftSummit(city, index)) return "Hier steht die Gipfelstation eines Lifts.";
   if (isWater(city, index) && action === "service") return "Auf Wasser kann man nicht bauen.";
   if (isBeach(city, index)) return "Am Strand (Sand) stehen nur Hafen und Wege, keine Gebäude.";
@@ -613,6 +640,8 @@ export function canPlace(
   if (action === "service" && extra?.kind === ServiceKind.Harbor) return canPlaceHarbor(city, index);
   if (action === "service" && extra?.kind === ServiceKind.TierparkPart) return false;
   if (action === "service" && extra?.kind === ServiceKind.AirportPart) return false;
+  if (action === "service" && extra?.kind === ServiceKind.SkateparkPart) return false;
+  if (action === "service" && extra?.kind === ServiceKind.Skatepark) return skateparkProblem(city, index) === null;
   if (action === "service" && extra?.kind === ServiceKind.Tierpark) return tierparkBlock(city, extra.kind) === null && tierparkLotFree(city, index);
   if (action === "service" && extra?.kind === ServiceKind.Airport) return airportLotFree(city, index);
   if (action !== "bulldoze" && isWater(city, index)) return false;
@@ -754,7 +783,7 @@ function costOf(action: PlaceAction, kind?: ServiceId, mode?: "flat" | "raise"):
 
 /** Services that span several cells or anchor ships/planes/parks stay where they are. */
 const FIXED_SERVICES: readonly number[] = [
-  ServiceKind.Harbor, ServiceKind.Airport, ServiceKind.AirportPart, ServiceKind.Tierpark, ServiceKind.TierparkPart,
+  ServiceKind.Harbor, ServiceKind.Airport, ServiceKind.AirportPart, ServiceKind.Skatepark, ServiceKind.SkateparkPart, ServiceKind.Tierpark, ServiceKind.TierparkPart,
   ServiceKind.ZooSavanna, ServiceKind.ZooForest, ServiceKind.ZooWater, ServiceKind.ZooPolar, ServiceKind.ZooMeadow,
 ];
 
@@ -909,7 +938,9 @@ export function canRotateCityCell(city: CityState, index: number): boolean {
       service === ServiceKind.Lamp ||
       service === ServiceKind.Harbor ||
       service === ServiceKind.TierparkPart ||
-      service === ServiceKind.AirportPart
+      service === ServiceKind.AirportPart ||
+      service === ServiceKind.Skatepark ||
+      service === ServiceKind.SkateparkPart
     ) return false;
     if (service === ServiceKind.Tierpark && isBigTierpark(city, index)) return false;
     if (service === ServiceKind.Airport && isBigAirport(city, index)) return false;
@@ -1019,6 +1050,18 @@ export function applyCommand(city: CityState, command: Command): ApplyResult {
     setFunparkTune(city, index, command.tune);
     city.revision += 1;
     return { ok: true, spent: 0, applied: [index], rejected };
+  }
+
+  if (command.type === "skatepark") {
+    const index = command.index;
+    if (city.services[index] !== ServiceKind.Skatepark) return { ok: false, reason: "rejected", spent: 0, applied, rejected: [index] };
+    const pieces = cleanSkatePieces(command.pieces);
+    const cost = skateChangeCost(skatePieces(city, index), pieces);
+    if (cost > 0 && !pay(cost)) return { ok: false, reason: "funds", spent: 0, applied, rejected: [index] };
+    (ensureProgress(city).skateparks ??= {})[index] = { pieces };
+    city.funds -= cost;
+    city.revision += 1;
+    return { ok: true, spent: cost, applied: [index], rejected };
   }
 
   if (command.type === "budget") {
@@ -1292,6 +1335,12 @@ export function applyCommand(city: CityState, command: Command): ApplyResult {
       city.revision += 1;
       return { ok: true, spent, applied: lot, rejected };
     }
+    if (command.kind === ServiceKind.Skatepark) {
+      const lot = stampSkatepark(city, index);
+      city.funds -= spent;
+      city.revision += 1;
+      return { ok: true, spent, applied: lot, rejected };
+    }
     const keepLinks = command.kind === ServiceKind.Lamp;
     city.services[index] = command.kind;
     if (!keepLinks) {
@@ -1363,6 +1412,23 @@ export function applyCommand(city: CityState, command: Command): ApplyResult {
           city.budget[cell] = 100;
           city.skills[cell] = 0;
           applied.push(cell);
+        }
+        continue;
+      }
+      const skate = skateparkAnchorOf(city, index);
+      if (skate >= 0) {
+        city.funds += Math.floor((serviceInfo(ServiceKind.Skatepark)?.cost ?? 0) / 5);
+        for (const cell of skateparkCells(city, skate) ?? [skate]) {
+          if (city.services[cell] !== ServiceKind.Skatepark && city.services[cell] !== ServiceKind.SkateparkPart) continue;
+          city.services[cell] = ServiceKind.None;
+          city.budget[cell] = 100;
+          city.skills[cell] = 0;
+          applied.push(cell);
+        }
+        const parks = city.progress?.skateparks;
+        if (parks) {
+          delete parks[skate];
+          if (Object.keys(parks).length === 0) delete city.progress!.skateparks;
         }
         continue;
       }

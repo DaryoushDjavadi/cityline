@@ -102,6 +102,8 @@ export function cityBuildingHeight(city: CityState, index: number): number {
       case ServiceKind.Wheel: return 16.0;
       case ServiceKind.CityHall: return 8.6;
       case ServiceKind.Tower: return 23.0;
+      case ServiceKind.Skatepark:
+      case ServiceKind.SkateparkPart: return 2.4;
       case ServiceKind.Tierpark:
       case ServiceKind.TierparkPart: return 7.2;
       case ServiceKind.Tourism: return 5.4;
@@ -144,7 +146,8 @@ export function cityBuildingBox(city: CityState, index: number): Aabb | null {
   // Slightly inset 1x1 footprint so adjacent buildings don't overlap; multi-cell lots use full tile footprint.
   const half =
     service === ServiceKind.Tierpark || service === ServiceKind.TierparkPart ||
-    service === ServiceKind.Airport || service === ServiceKind.AirportPart
+    service === ServiceKind.Airport || service === ServiceKind.AirportPart ||
+    service === ServiceKind.Skatepark || service === ServiceKind.SkateparkPart
       ? CELL_SIZE * 0.49
       : CELL_SIZE * 0.44;
   return {

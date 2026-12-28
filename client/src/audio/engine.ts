@@ -397,6 +397,8 @@ class Engine {
       case "mineBlast": this.mineBlast(now); break;
       case "mineDiscover": this.mineDiscover(now); break;
       case "mineStep": this.mineStep(now); break;
+      case "skatePop": this.skateKnock(now, 1500, 0.2, 0.045); break;
+      case "skateLand": this.skateKnock(now, 720, 0.26, 0.09); break;
     }
   }
 
@@ -1380,6 +1382,35 @@ class Engine {
   }
 
   /** 0.177: Dull padded guard thud when blocking a strike. */
+  /** Wood on concrete: a short burst of noise with a dull knock below it. */
+  private skateKnock(at: number, tone: number, loud: number, length: number): void {
+    const ctx = this.ctx;
+    const len = Math.floor(ctx.sampleRate * length);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i += 1) data[i] = (Math.random() * 2 - 1) * (1 - i / len) ** 3;
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const band = ctx.createBiquadFilter();
+    band.type = "bandpass";
+    band.frequency.value = tone;
+    band.Q.value = 0.9;
+    const amp = ctx.createGain();
+    amp.gain.value = loud;
+    src.connect(band).connect(amp).connect(this.uiBus);
+    src.start(at);
+    const osc = ctx.createOscillator();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(tone * 0.24, at);
+    osc.frequency.exponentialRampToValueAtTime(tone * 0.09, at + length);
+    const low = ctx.createGain();
+    low.gain.setValueAtTime(loud * 0.5, at);
+    low.gain.exponentialRampToValueAtTime(0.001, at + length * 1.3);
+    osc.connect(low).connect(this.uiBus);
+    osc.start(at);
+    osc.stop(at + length * 1.4);
+  }
+
   private brawlBlock(at: number): void {
     const ctx = this.ctx;
     const osc = ctx.createOscillator();

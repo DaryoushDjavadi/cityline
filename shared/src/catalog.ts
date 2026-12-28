@@ -272,6 +272,22 @@ export const SERVICES: Record<number, ServiceInfo> = {
     radius: 5,
     blurb: "Geschwungene Schnee-Quarter-/Halfpipe für gewaltige Airs und Backflips.",
   },
+  [ServiceKind.Skatepark]: {
+    kind: ServiceKind.Skatepark,
+    name: "Skatepark",
+    cost: COST.skatepark,
+    upkeep: 16,
+    radius: 7,
+    blurb: "Betonplatte auf 4×4 Feldern mit Rampen, Rails und Curbs. Antippen zum Fahren und zum Umbauen. Macht die Nachbarschaft glücklich.",
+  },
+  [ServiceKind.SkateparkPart]: {
+    kind: ServiceKind.SkateparkPart,
+    name: "Skatepark",
+    cost: 0,
+    upkeep: 0,
+    radius: 0,
+    blurb: "Gehört zum Skatepark.",
+  },
   [ServiceKind.Tourism]: {
     kind: ServiceKind.Tourism,
     name: "Tourismuszentrum",

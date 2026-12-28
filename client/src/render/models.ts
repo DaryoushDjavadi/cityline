@@ -1,8 +1,9 @@
 import * as THREE from "three";
 import { movePoints, turnNormals } from "./fastGeometry.ts";
 import { blobPositions, facetShade, tierPositions } from "./facets.ts";
-import { farmModelKey, lumberModelKey, mineModelKey, ServiceKind, Zone } from "../../../shared/src/index.ts";
+import { farmModelKey, lumberModelKey, mineModelKey, ServiceKind, SKATE_PLANS, Zone } from "../../../shared/src/index.ts";
 import { styleParts } from "./modelStyle.ts";
+import { skateparkGeometry } from "./skateModels.ts";
 import { fpBoxParts, fpKickerParts, fpPipeParts, fpRailParts, skiLodgeParts, skiRentalParts, snowCannonParts } from "./skiParts.ts";
 import { buildingVariants, variantKey } from "./buildingVariants.ts";
 
@@ -1696,11 +1697,13 @@ export function buildRockModels(): BuiltModel[] {
 }
 
 export function buildModels(): BuiltModel[] {
-  return Object.entries({ ...CATALOG, ...buildingVariants({ box, pitch, win: WIN }) }).map(([key, entry]) => ({
+  const built = Object.entries({ ...CATALOG, ...buildingVariants({ box, pitch, win: WIN }) }).map(([key, entry]) => ({
     key,
     height: entry.height,
     geometry: compose(styleParts(key, entry.parts, WIN)),
   }));
+  // The slab lies half a cell beside its anchor
+  return [...built, { key: "skatepark", height: 7.2, geometry: skateparkGeometry(SKATE_PLANS[0]!.pieces, 0.5, 5, 5) }];
 }
 
 /** `seed` (Feldindex) wählt den Entwurf; ohne Angabe kommt das Grundmodell. */
@@ -2260,6 +2263,7 @@ export function modelForService(kind: number): { key: string; height: number } |
   if (kind === ServiceKind.Fire) return { key: "fire", height: CATALOG.fire.height };
   if (kind === ServiceKind.Park) return { key: "park", height: CATALOG.park.height };
   if (kind === ServiceKind.University) return { key: "university", height: CATALOG.university.height };
+  if (kind === ServiceKind.Skatepark) return { key: "skatepark", height: 7.2 };
   if (kind === ServiceKind.Airport) return { key: "airport", height: CATALOG.airport.height };
   if (kind === ServiceKind.Harbor) return { key: "harbor", height: CATALOG.harbor.height };
   if (kind === ServiceKind.Wheel) return { key: "wheel", height: CATALOG.wheel.height };

@@ -6,6 +6,7 @@ import { RangeArea } from "./rangeArea.ts";
 import { TerrainBrushPreview, TerrainChunkManager, type CachedBaseGrid } from "./terrainChunks.ts";
 import { WaterPeopleLayer } from "./waterPeople.ts";
 import { FunparkLayer, funparkTurn } from "./funparkLayer.ts";
+import { SkateparkLayer } from "./skateparkLayer.ts";
 import { SkiResortLayer } from "./skiResortLayer.ts";
 import { SurfWavesLayer } from "./surfWaves.ts";
 import { JetskiLayer, type JetskiSpot } from "./jetskiLayer.ts";
@@ -57,6 +58,8 @@ import {
   funparkPose,
   type FunparkTune,
   isFunparkService,
+  skateSite,
+  type SkatePiece,
   padHeight,
   isBigAirport,
   isBigTierpark,
@@ -1027,6 +1030,8 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.buildingOutlines.frustumCulled = false;
     this.buildingOutlines.renderOrder = 1;
     const detailMat = new THREE.MeshStandardMaterial({ roughness: 0.84, metalness: 0.04 });
+    this.skateparks.material.onBeforeCompile = (shader) => glowCompile(shader, this.glow.uniforms, 0.34, 0.012);
+    this.skateparks.material.customProgramCacheKey = () => "cityline-skatepark-glow";
     detailMat.onBeforeCompile = (shader) => glowCompile(shader, this.glow.uniforms, 0.22, 0.01);
     detailMat.customProgramCacheKey = () => "cityline-detail-glow";
     this.roofDetails = mesh(new THREE.BoxGeometry(1, 1, 1), detailMat, 1400);
@@ -1267,7 +1272,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     }
     this.funpark = new FunparkLayer(litBuildings);
     this.shadowCasters.push(...this.funpark.meshes);
-    this.scene.add(this.funpark.group);
+    this.scene.add(this.funpark.group, this.skateparks.group);
     // Kenney / Quaternius packs: swap in when baked (procedural stays until then).
     void this.installExternalModels();
     void this.installFleet();
@@ -2222,7 +2227,7 @@ gl_Position = projectionMatrix * mvPosition;`,
         const hx = world.x + (dir ? dir.dx * harborPush : 0);
         const hz = world.z + (dir ? dir.dy * harborPush : bigAir ? CELL_SIZE * 0.5 : 0);
         // Chairlifts are drawn whole by the ski layer, turned to face their summit
-        if (service === ServiceKind.SkiLift || isFunparkService(service)) { /* see SkiResortLayer and FunparkLayer */ }
+        if (service === ServiceKind.SkiLift || service === ServiceKind.Skatepark || isFunparkService(service)) { /* see SkiResortLayer, FunparkLayer and SkateparkLayer */ }
         else this.placeModel(key, hx, hz, airportLit ? (nightWarm ? 0xfff1d2 : 0xffffff) : 0xc8c2bd, index, this.heightOf(index), facing);
       } else if (!isRoad(city, index) && !isLine(city, index) && !isPipe(city, index) && city.zones[index] === Zone.None && city.services[index] === ServiceKind.None && !isWater(city, index) && !isBeach(city, index)) {
         const crowded = (tufts >= greenCaps.tufts ? 1 : 0) | (wildBushCount >= greenCaps.bushes ? 2 : 0) | (wildFlowerCount >= greenCaps.flowers ? 4 : 0) | (wildFernCount >= greenCaps.ferns ? 8 : 0);
@@ -2816,14 +2821,14 @@ gl_Position = projectionMatrix * mvPosition;`,
     // A snow park piece turns with its whole frame
     const yaw = isFunparkService(kind) ? 0 : (spec.rot & 3) * (Math.PI / 2);
     ghostSize.set(1, 1, 1);
-    const big = kind === ServiceKind.Tierpark || kind === ServiceKind.Airport;
+    const big = kind === ServiceKind.Tierpark || kind === ServiceKind.Airport || kind === ServiceKind.Skatepark;
     // Same height and tilt as the finished building: level pad, or lying on the slope
     if (isFunparkService(kind)) {
       const pose = funparkPose(city, spec.cell, spec.tune ?? { yaw: spec.rot * 90 }, kind);
       this.buildGhostGroup.position.set(pose.x, pose.y - 0.1, pose.z);
       funparkTurn(pose, kind, this.buildGhostGroup.quaternion, ghostSize);
     } else {
-      const ground = kind === ServiceKind.SnowCannon || kind === ServiceKind.Lamp ? sampleLiveTerrainHeight(city, world.x, world.z) : padHeight(city, spec.cell);
+      const ground = kind === ServiceKind.Skatepark ? skateSite(city, spec.cell).y : kind === ServiceKind.SnowCannon || kind === ServiceKind.Lamp ? sampleLiveTerrainHeight(city, world.x, world.z) : padHeight(city, spec.cell);
       this.buildGhostGroup.position.set(world.x, ground + 0.04, world.z);
       this.buildGhostGroup.quaternion.identity();
     }
@@ -2834,11 +2839,13 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.buildGhostBuried?.scale.copy(ghostSize);
     if (this.buildGhostArrow) {
       this.buildGhostArrow.rotation.set(0, yaw, 0);
-      this.buildGhostArrow.visible = spec.serviceKind !== ServiceKind.Tierpark && spec.serviceKind !== ServiceKind.Airport;
+      this.buildGhostArrow.visible = spec.serviceKind !== ServiceKind.Tierpark && spec.serviceKind !== ServiceKind.Airport && spec.serviceKind !== ServiceKind.Skatepark;
     }
     if (this.buildGhostRim) {
-      const spanX = spec.serviceKind === ServiceKind.Tierpark ? 3 : spec.serviceKind === ServiceKind.Airport ? 3 : 1;
-      const spanZ = spec.serviceKind === ServiceKind.Tierpark ? 3 : spec.serviceKind === ServiceKind.Airport ? 2 : 1;
+      const wide = kind === ServiceKind.Skatepark;
+      this.buildGhostRim.position.x = this.buildGhostRim.position.z = wide ? CELL_SIZE / 2 : 0;
+      const spanX = wide ? 4 : spec.serviceKind === ServiceKind.Tierpark ? 3 : spec.serviceKind === ServiceKind.Airport ? 3 : 1;
+      const spanZ = wide ? 4 : spec.serviceKind === ServiceKind.Tierpark ? 3 : spec.serviceKind === ServiceKind.Airport ? 2 : 1;
       this.buildGhostRim.scale.set(spanX, 1, spanZ);
     }
     if (this.buildGhostMat) {
@@ -3086,6 +3093,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       this.scanned = { city: this.shown, people: this.population, revision: this.shown.revision, tick: this.shown.tick, terrain: this.shown.terrainDeltas?.rev ?? 0 };
       this.skiResort.sync(this.shown);
       if (this.funpark.sync(this.shown)) this.renderer.shadowMap.needsUpdate = true;
+      if (this.skateparks.sync(this.shown)) this.renderer.shadowMap.needsUpdate = true;
       this.surfWaves.sync(this.shown);
       this.jetskis.sync(this.shown, this.surfWaves, this.population);
       this.waterPeople.sync(this.shown, this.surfWaves, this.population);
@@ -3102,6 +3110,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       camera: this.viewCamera ?? undefined,
     });
     this.waterPeople.update(dt, nightAmt, this.viewCamera ?? undefined);
+    if (this.shown) this.skateparks.update(dt, this.shown, this.viewCamera ?? null);
     this.jetskis.others = this.waterPeople.places;
     this.jetskis.update(dt, this.surfWaves, this.boatSpots, nightAmt, this.viewCamera ?? undefined);
     this.updateRain(dt, target, climate);
@@ -5410,6 +5419,9 @@ gl_Position = projectionMatrix * mvPosition;`,
       const { x, y } = cellCoords(city, index);
       const world = cellToWorld(city, x, y);
       if (service === ServiceKind.Lamp) this.glow.splat(world.x, world.z, 17.5, 1.2);
+      // Four flood lights on their masts and the sum of them in the middle
+      else if (service === ServiceKind.Skatepark) for (const [dx, dz] of [[-7, -7], [17, -7], [-7, 17], [17, 17], [5, 5]] as const) this.glow.splat(world.x + dx, world.z + dz, 24, 1.15);
+      else if (service === ServiceKind.SkateparkPart) continue;
       else if (service === ServiceKind.Airport || service === ServiceKind.Harbor) this.glow.splat(world.x, world.z, 29, 1.3);
       else if (service === ServiceKind.Wheel || service === ServiceKind.CityHall || service === ServiceKind.Tower) this.glow.splat(world.x, world.z, 24, 1.05);
       else if (service !== ServiceKind.None) this.glow.splat(world.x, world.z, 14.5, 0.64);
@@ -5569,7 +5581,7 @@ gl_Position = projectionMatrix * mvPosition;`,
         }
         continue;
       }
-      const building = city.levels[index] > 0 || (city.services[index] !== ServiceKind.None && city.services[index] !== ServiceKind.Lamp && city.services[index] !== ServiceKind.TierparkPart && city.services[index] !== ServiceKind.AirportPart);
+      const building = city.levels[index] > 0 || (city.services[index] !== ServiceKind.None && city.services[index] !== ServiceKind.Lamp && city.services[index] !== ServiceKind.TierparkPart && city.services[index] !== ServiceKind.AirportPart && city.services[index] !== ServiceKind.Skatepark && city.services[index] !== ServiceKind.SkateparkPart);
       if (!building) continue;
       if ((city.utility[index] & POWER_BIT) === 0) continue;
       if (glows >= 700) continue;
@@ -7548,6 +7560,12 @@ uniform float uRoadDeckSplit;`)
   }
 
   private funpark!: FunparkLayer;
+  readonly skateparks = new SkateparkLayer();
+
+  /** The park as it would look after saving; null shows the saved one again. */
+  showSkateDraft(city: CityState, cell: number, pieces: SkatePiece[] | null): void {
+    if (this.skateparks.hold(city, cell, pieces)) this.renderer.shadowMap.needsUpdate = true;
+  }
 
   /** While a slider of the snow park panel moves: show the piece that way. Null shows it as built. */
   previewFunpark(city: CityState, cell: number, tune: FunparkTune | null): void {
@@ -8318,7 +8336,7 @@ function isHubService(kind: number): boolean {
 
 /** Any standing service building that takes power/water (civic, landmark, hub), not plants, lamps or zoo parts. */
 function isCivicSupply(kind: number): boolean {
-  return kind !== ServiceKind.None && kind !== ServiceKind.Lamp && kind !== ServiceKind.Power && kind !== ServiceKind.Water && kind !== ServiceKind.TierparkPart && kind !== ServiceKind.AirportPart;
+  return kind !== ServiceKind.None && kind !== ServiceKind.Lamp && kind !== ServiceKind.Power && kind !== ServiceKind.Water && kind !== ServiceKind.TierparkPart && kind !== ServiceKind.AirportPart && kind !== ServiceKind.Skatepark && kind !== ServiceKind.SkateparkPart;
 }
 
 /** Sprung zur Seite, Meter pro Sekunde. */

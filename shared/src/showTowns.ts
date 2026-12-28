@@ -5,10 +5,11 @@
  *
  * Every step uses the normal build commands, so a town can never hold something a player could not build.
  */
+import { skateSlope, skateparkCells } from "./skatepark.ts";
 import { cleanRoom } from "./protocol.ts";
 import { MONEYTOWN_ID } from "./moneytown.ts";
 import { inBounds } from "./grid.ts";
-import { applyCommand, canPlace, clearRuns, createCity, isRoad, isWater, nearRoad } from "./city.ts";
+import { applyCommand, canPlace, clearRuns, createCity, isRoad, isWater, nearRoad, skateparkProblem } from "./city.ts";
 import { ensureProgress } from "./progress.ts";
 import { reliefPlan, townSpot, type ReliefPlan } from "./relief.ts";
 import { buildShowPark } from "./showPark.ts";
@@ -657,6 +658,26 @@ class Builder {
     return canPlace(this.city, i, "build") && this.run({ type: "build", kind, cells: [i] });
   }
 
+  /** Level ground at a road on the edge of the town centre. */
+  skatepark(): void {
+    const { city } = this;
+    let best = -1;
+    let top = -Infinity;
+    for (let i = 0; i < city.services.length; i += 1) {
+      const d = this.dist(i);
+      if (d > 34) continue;
+      const cells = skateparkCells(city, i);
+      if (!cells?.every((c) => this.free(c))) continue;
+      const roads = cells.filter((c) => this.around(c).some((n) => isRoad(city, n))).length;
+      if (roads === 0) continue;
+      const place = Math.min(roads, 4) - Math.abs(d - 11) * 0.35;
+      if (place <= top) continue;
+      const score = place - skateSlope(city, i) * 1.5;
+      if (score > top && !skateparkProblem(city, i)) [best, top] = [i, score];
+    }
+    if (best < 0 || !this.put(ServiceKind.Skatepark, best)) this.missing.push("Skatepark");
+  }
+
   services(): void {
     const S = ServiceKind;
     const core = (want: number) => (lot: { i: number; area: Area; d: number }) => (lot.area === AREA.core ? -Math.abs(lot.d - want) : -999);
@@ -971,6 +992,7 @@ export function createShowTown(id: string, report?: ShowTownReport): CityState {
   if (first) b.village([first]);
   if (town.biome === "archipelago" || town.biome === "tropical") b.island();
   b.tidyRoads();
+  b.skatepark();
   b.services();
   b.country();
   b.houses();

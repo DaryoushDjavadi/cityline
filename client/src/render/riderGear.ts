@@ -3,7 +3,7 @@
  * Alles folgt der Kopf- und Körperform aus `figureShapes.ts`; Helme und Brillen gehören in die Kopfgruppe.
  */
 import * as THREE from "three";
-import { TORSO } from "./figureBuilder.ts";
+import { FORE_CLOTH, SHIN_CLOTH, THIGH_CLOTH, TORSO } from "./figureBuilder.ts";
 import { Sculptor, headPatch, headShell, onHead, pillow, ramp, sheet, strand } from "./figureShapes.ts";
 
 const CREAM = 0xf7ecd2;
@@ -106,4 +106,52 @@ export function buildBinding(accent: number, boot: boolean): THREE.Group {
   }
   b.close();
   return group;
+}
+
+/** Skatehelm: glatte runde Schale tief im Nacken, Lüftungslöcher, umlaufende Kante, Kinnriemen. */
+export function buildSkateHelmet(color: number, stripe: number): THREE.Group {
+  const group = new THREE.Group();
+  const h = new Sculptor(group);
+  const dark = new THREE.Color(color).lerp(new THREE.Color(0x2a1626), 0.5).getHex();
+  // Vorn über den Brauen, hinter den Ohren bis in den Nacken
+  const rim = (a: number): number => 62 + 14 * ramp(35, 70, Math.abs(a)) + 26 * ramp(95, 130, Math.abs(a));
+  h.add(headShell(rim, (_, t) => 0.05 + 0.012 * Math.sin(t * Math.PI), { cols: 44, rows: 14 }), color);
+  h.add(headShell((a) => rim(a) + 2.4, (_, t) => (t > 0.9 ? 0.0545 : 0.03), { cols: 44, rows: 14 }), dark);
+  // Streifen von der Stirn bis in den Nacken
+  for (const [at, wide] of [[0, 9], [-15, 2.4], [15, 2.4]] as const) h.add(headPatch(at - wide, at + wide, () => 150, () => 31, () => 0.071, 4, 18), stripe);
+  for (const a of [-52, -28, 28, 52]) h.add(pillow(0.034, 0.02, 0.014, 0.8, 10), DARK, { at: onHead(a, 58, 0.061), turn: [-0.95, (a * Math.PI) / 180, 0] });
+  for (const a of [-128, -152, 152, 128]) h.add(pillow(0.034, 0.02, 0.014, 0.8, 10), DARK, { at: onHead(a, 44, 0.061), turn: [0.75, (a * Math.PI) / 180, 0] });
+  for (const side of [-1, 1]) {
+    h.add(strand([onHead(side * 74, 12, 0.03), onHead(side * 72, -14, 0.022), onHead(side * 52, -42, 0.012), onHead(side * 14, -58, 0.014)], [0.012, 0.012, 0.011, 0.011], { flat: 0.35, seg: 6 }), DARK);
+    h.add(strand([onHead(side * 112, 6, 0.03), onHead(side * 90, -20, 0.022), onHead(side * 66, -32, 0.018)], [0.011, 0.011, 0.01], { flat: 0.35, seg: 6 }), DARK);
+  }
+  h.add(pillow(0.05, 0.026, 0.024, 0.6, 8), CREAM, { at: onHead(0, -59, 0.016), turn: [0.9, 0, 0] });
+  h.close();
+  return group;
+}
+
+/** Knie-, Ellbogen- und Handgelenkschoner an die Gelenke der Figur; Schalen bleiben beim Beugen vorn. */
+export function addSkatePads(rig: THREE.Group, color: number): void {
+  const PI = Math.PI;
+  for (const key of ["left", "right"] as const) {
+    const knee = new Sculptor(rig.userData[key + "Knee"] as THREE.Group);
+    knee.add(SHIN_CLOTH.band(-0.085, -0.004, 0.013, 20, 4), DARK);
+    knee.add(SHIN_CLOTH.band(-0.078, -0.062, 0.018, 20, 1), CREAM);
+    knee.add(pillow(0.112, 0.125, 0.07, 0.72, 18), DARK, { at: [0, -0.012, 0.047] });
+    knee.add(pillow(0.09, 0.1, 0.05, 0.8, 18), color, { at: [0, -0.008, 0.073] });
+    for (const y of [-0.03, 0.014]) knee.add(pillow(0.06, 0.009, 0.012, 0.8, 8), DARK, { at: [0, y, 0.096] });
+    knee.close();
+    const thigh = new Sculptor(rig.userData[key + "Leg"] as THREE.Group);
+    thigh.add(THIGH_CLOTH.band(-0.225, -0.17, 0.012, 20, 3), DARK);
+    thigh.add(THIGH_CLOTH.band(-0.196, -0.18, 0.017, 20, 1), CREAM);
+    thigh.close();
+    const arm = new Sculptor(rig.userData[key + "Elbow"] as THREE.Group);
+    arm.add(FORE_CLOTH.band(-0.075, -0.006, 0.011, 18, 3), DARK);
+    arm.add(FORE_CLOTH.band(-0.068, -0.054, 0.015, 18, 1), CREAM);
+    arm.add(pillow(0.08, 0.1, 0.05, 0.75, 16), color, { at: [0, -0.012, -0.046] });
+    // Handgelenk: Manschette mit Schiene auf der Innenseite
+    arm.add(FORE_CLOTH.band(-0.2, -0.135, 0.012, 18, 3), DARK);
+    arm.add(FORE_CLOTH.patch(-0.196, -0.14, PI - 0.6, PI + 0.6, 0.018, 0.01, 6, 3), color);
+    arm.close();
+  }
 }

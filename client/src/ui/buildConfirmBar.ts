@@ -98,6 +98,7 @@ const NON_ROTATABLE_CITY_TOOLS = new Set([
   "lamp",
   "harbor",
   "tierpark",
+  "skatepark",
   "airport",
   "railstation",
 ]);

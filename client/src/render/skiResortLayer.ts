@@ -34,6 +34,7 @@ import { SnowPlumes } from "./snowPlume.ts";
 import { CANNON_MOUTH, PISTE_HALF } from "./skiShapes.ts";
 import { CABIN_PAINTS, RIDER_SPOTS, RopeLine, bakeFigure, carrierParts, cellTaken, playerSeat, stationParts } from "./skiLiftModels.ts";
 import { buildAvatarRig } from "./avatarBuilder.ts";
+import { buildSkateboard, buildSkater, SKATE_RIDER, SKATE_SCALE } from "./skateRider.ts";
 import { LIFT_BOARD_Y, LIFT_BOARD_Z, LIFT_SEAT, RiderAnimator, poseSitting, type RiderRigOptions } from "./riderRig.ts";
 import type { AvatarConfig } from "../ui/avatarConfig.ts";
 
@@ -141,6 +142,7 @@ interface RemoteRiderVisual {
   targetRoll: number;
   grinding: boolean;
   airborne: boolean;
+  skate: boolean;
   animator: RiderAnimator;
   speed: number;
   trick: string;
@@ -578,10 +580,19 @@ export class SkiResortLayer {
   /** Receive a real-time multiplayer snowboarder pose from another player in the room. */
   setRemoteSnowboarder(pose: SnowboardPosePayload): void {
     let vis = this.remotes.get(pose.playerId);
+    const skate = pose.gear === "skate";
+    if (vis && vis.skate !== skate) {
+      this.removeRemoteSnowboarder(pose.playerId);
+      vis = undefined;
+    }
     if (!vis) {
-      const rig = buildAvatarRig(makeWinterAvatarConfig(pose.lookSeed || 11), { articulated: true, detail: 0.6 });
-      const wrapped = addWinterGearToRig(rig, 0x2e86c1, true);
-      wrapped.scale.setScalar(SNOW_RIDER_SCALE);
+      const look = makeWinterAvatarConfig(pose.lookSeed || 11);
+      const rig = skate ? buildSkater(look, 0.6) : buildAvatarRig(look, { articulated: true, detail: 0.6 });
+      const wrapped = skate ? new THREE.Group() : addWinterGearToRig(rig, 0x2e86c1, true);
+      if (skate) {
+        wrapped.add(rig, buildSkateboard());
+      }
+      wrapped.scale.setScalar(skate ? SKATE_SCALE : SNOW_RIDER_SCALE);
       this.remoteGroup.add(wrapped);
       vis = {
         playerId: pose.playerId,
@@ -596,7 +607,8 @@ export class SkiResortLayer {
         grinding: pose.grinding,
         airborne: pose.airborne,
         lastSeenMs: performance.now(),
-        animator: new RiderAnimator(rig, SNOW_RIDER),
+        skate,
+        animator: new RiderAnimator(rig, skate ? SKATE_RIDER : SNOW_RIDER),
         speed: pose.speed,
         trick: pose.trick,
         curPitch: pose.pitch,

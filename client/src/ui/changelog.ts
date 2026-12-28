@@ -7,6 +7,20 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.234.0",
+    at: "28. Dez 2026, 03:45 Uhr",
+    title: "Skateboard und Skateparks",
+    items: [
+      "Neu im Baumenü unter Freizeit: der Skatepark (4×4 Felder). Antippen, aufs Board, losfahren.",
+      "Rechter Stick wie bei Skate: nach unten in die Knie, nach oben schnippen für den Ollie. Schräg geschnippt gibt es Kickflip, Heelflip, Shove-it, 360 Flip und mehr.",
+      "In Rampen hochfahren und wieder hineinfallen, in der Luft drehen oder ans Board greifen, auf Rails und Kanten grinden, Manuals fahren. Alles zusammen ergibt eine Kombo.",
+      "Park umbauen: 14 Teile vom Rail bis zur Bowl verschieben, drehen und färben, oder einen fertigen Plan nehmen.",
+      "Zu Fuß bringt der Knopf „Skateboard“ dich überall aufs Board, auch auf der Straße. Freunde sehen dich fahren.",
+      "Im Skatepark üben jetzt auch andere Leute, nachts unter Flutlicht.",
+      "Wakeboard: Der Ollie klappt auch, wenn der Stick schon nach links oder rechts gedrückt ist. Einfach von dort nach oben ziehen.",
+    ],
+  },
+  {
     version: "0.233.0",
     at: "28. Dez 2026, 02:47 Uhr",
     title: "Fenster aufgeräumt",

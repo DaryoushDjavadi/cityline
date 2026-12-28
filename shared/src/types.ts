@@ -2,6 +2,7 @@ import { TERRAIN_DELTA_MAX, TERRAIN_DELTA_STEP } from "./terraforming.ts";
 import { RELIEF_MAX } from "./relief.ts";
 import { cloneProgress, type CityProgress } from "./progressState.ts";
 import type { FunparkTune } from "./funparkTune.ts";
+import type { SkatePiece } from "./skatePieces.ts";
 import type { ZooOp } from "./zoo.ts";
 import type { SeaOp } from "./sea.ts";
 import type { HouseUpgradeId } from "./construction.ts";
@@ -73,6 +74,9 @@ export const ServiceKind = {
   FunparkRail: 34,
   FunparkBox: 35,
   FunparkPipe: 36,
+  /** Skatepark on 4×4 cells: the anchor and its fifteen other cells. */
+  Skatepark: 37,
+  SkateparkPart: 38,
 } as const;
 
 export type ServiceId = (typeof ServiceKind)[keyof typeof ServiceKind];
@@ -230,6 +234,8 @@ export type Command =
   /** Buy the next stage of floodlight for the run of this lift. */
   | { type: "liftLight"; index: number }
   | { type: "funpark"; index: number; tune: FunparkTune | null }
+  /** All pieces of a skate park as they stand after the change. */
+  | { type: "skatepark"; index: number; pieces: SkatePiece[] }
   | { type: "tourism"; action: "track"; home: number; slot: number; role: "janitor" | "artist" | "mascot" | "ranger" }
   | { type: "tourism"; action: "post"; role: "janitor" | "artist" | "mascot" | "ranger" }
   | { type: "tourism"; action: "postcancel"; role: "janitor" | "artist" | "mascot" | "ranger" }

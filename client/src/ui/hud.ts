@@ -113,6 +113,7 @@ export type ToolId =
   | "fp_rail"
   | "fp_box"
   | "fp_pipe"
+  | "skatepark"
   | "bulldoze";
 
 export interface RoomCard {
@@ -332,6 +333,7 @@ export interface InspectView {
   snowCannon?: { cell: number; mode: SnowCannonMode; active: boolean; snowDepthCm: number; system: SnowSystemView } | null;
   /** Kicker, rail, box or pipe of the snow park. */
   funpark?: FunparkView | null;
+  skatepark?: { cell: number } | null;
   note: string | null;
   budget: number | null;
   gift: string | null;
@@ -389,6 +391,8 @@ export interface HudControls {
   onStartWakeboarding?: (harborCell: number, role: "driver" | "rider") => void;
   onStartSurfing?: (harborCell: number) => void;
   onSkiTreat?: (id: SkiTreat) => void;
+  onSkate?: (cell: number) => void;
+  onSkateBuild?: (cell: number) => void;
   onStartSnowboarding?: (cell: number, rideLift?: boolean) => void;
   onSnowCannonMode?: (mode: SnowCannonMode) => void;
   onLiftLight?: (cell: number) => void;
@@ -2120,6 +2124,7 @@ export function createHud(events: HudControls): Hud {
         skiResort: view.skiResort ?? null,
         snowCannon: view.snowCannon ?? null,
         funpark: view.funpark ?? null,
+        skatepark: view.skatepark ?? null,
       });
       if (sigCache.logi !== logiSig) {
         sigCache.logi = logiSig;
@@ -2208,6 +2213,20 @@ export function createHud(events: HudControls): Hud {
         if (view.snowCannon) {
           const own = view.snowCannon;
           logiNodes.push(snowSystemPanel(own.system, own, (mode) => events.onSnowCannonMode?.(mode), (mode) => events.onAllSnowCannons?.(mode)));
+        }
+        if (view.skatepark) {
+          const { cell } = view.skatepark;
+          const park = document.createElement("div");
+          park.className = "sk-park";
+          for (const [name, text, act] of [["go", "Aufs Board und losfahren", events.onSkate], ["edit", "Park umbauen", events.onSkateBuild]] as const) {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = name;
+            button.textContent = text;
+            button.addEventListener("click", () => act?.(cell));
+            park.append(button);
+          }
+          logiNodes.push(park);
         }
         if (view.funpark && events.onFunpark) logiNodes.push(funparkPanel(view.funpark, events.onFunpark));
         if (view.cityPolitics) {

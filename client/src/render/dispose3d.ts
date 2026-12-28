@@ -26,5 +26,6 @@ export function disposeObject3D(
     }
   });
   for (const g of geos) g.dispose();
-  for (const m of mats) m.dispose();
+  // Figures share their materials: throwing them away means compiling them again for the next one
+  for (const m of mats) if (!m.userData.shared) m.dispose();
 }

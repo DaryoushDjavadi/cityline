@@ -7,7 +7,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { chromium } from "playwright";
 import { createServer } from "vite";
-import { ITEM_KINDS, SPECIES } from "../shared/src/index.ts";
+import { ITEM_KINDS, SKATE_KINDS, SPECIES } from "../shared/src/index.ts";
 import { BUILD_MENU } from "../client/src/ui/buildMenu.ts";
 
 const OUT = path.resolve("client/public/karten");
@@ -22,6 +22,8 @@ const park = ["path", "entrance", "coaster", "rafting", "pitbike", "flat_carouse
 tools.push(...park.map((name) => `pk_${name}`));
 /** Zoo-Menüs: Foto jeder Tierart und jedes Gegenstands fürs Gehege. */
 tools.push(...SPECIES.map((species) => `tier_${species.id}`), ...ITEM_KINDS.map((kind) => `moebel_${kind}`));
+/** Teile für den Skatepark. */
+tools.push(...SKATE_KINDS.map((kind) => `skate_${kind}`));
 const only = process.argv.slice(2);
 if (only.length) tools.splice(0, tools.length, ...tools.filter((tool) => only.some((start) => tool.startsWith(start))));
 
@@ -137,6 +139,10 @@ const images = await page.evaluate(async ({ tools, MODEL, COATS }) => {
     for (const o of [...act.children]) if (o.isSprite) act.remove(o);
     g.add(act);
   };
+
+  const { pieceGeometry } = await load("/src/render/skateModels.ts");
+  const SKATE_LOOK: Record<string, number> = { quarter: 0, vert: 2, spine: 5, bowl: 2, kicker: 1, funbox: 2, pyramid: 5, stairs: 0, rail: 1, slant: 0, rainbow: 5, ledge: 1, pad: 4, bench: 3 };
+  for (const [kind, paint] of Object.entries(SKATE_LOOK)) SCENES[`skate_${kind}`] = (g) => { const piece = new T.Mesh(pieceGeometry(kind, paint), vertex); piece.rotation.y = kind === "stairs" ? 0.15 : ["rail", "slant", "rainbow", "ledge", "bench"].includes(kind) ? 1.15 : Math.PI + 0.1; g.add(piece); };
 
   const out: Record<string, string> = {};
   const missing: string[] = [];
