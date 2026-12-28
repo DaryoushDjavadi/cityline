@@ -6,6 +6,7 @@ import { failSplash, finishSplash, splashProgress } from "./ui/splash.ts";
 import { installErrorLog } from "./ui/errorLog.ts";
 import { installStorageRoom } from "./storageRoom.ts";
 import { installNoSelect } from "./ui/noSelect.ts";
+import { installSoftKeyboard } from "./ui/softKeyboard.ts";
 
 installErrorLog();
 try {
@@ -14,6 +15,7 @@ try {
   // Storage switched off in this browser: the game runs without it
 }
 installNoSelect();
+installSoftKeyboard();
 
 function start(): void {
   try {

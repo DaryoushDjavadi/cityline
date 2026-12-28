@@ -7,6 +7,16 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.243.1",
+    at: "28. Dez 2026, 18:05 Uhr",
+    title: "Textfelder am Handy",
+    items: [
+      "Stadtname eingeben: Das Feld bleibt über der Handy-Tastatur ganz sichtbar, zusammen mit dem Knopf Insel erstellen",
+      "Auch beim Chat und bei der Inselnummer verdeckt die Tastatur das Eingabefeld nicht mehr",
+      "Fertig auf der Tastatur schließt sie und zeigt wieder das ganze Menü",
+    ],
+  },
+  {
     version: "0.243.0",
     at: "28. Dez 2026, 16:07 Uhr",
     title: "Koop-Abend",
