@@ -149,3 +149,5 @@
 }
 /* Schmales PC-Fenster: das Mausrad ersetzt − und + */
 @media (hover: hover) and (pointer: fine) and (max-width: 1100px) { .surf-hud .wb-zoom { display: none; } }
+/* Am PC links unten: die Mitte gehört dem Baupreis und den Meldungen */
+@media (min-width: 721px) { #overlay-legend { left: 10px; bottom: var(--bottom-ui, 90px); transform: none; } }
