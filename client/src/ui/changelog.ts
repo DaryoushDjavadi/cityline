@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.243.2",
+    at: "28. Dez 2026, 19:25 Uhr",
+    title: "Solardächer und Kamera",
+    items: [
+      "Mit zwei Fingern drehen: Karte und Freizeitpark drehen sich jetzt in dieselbe Richtung wie deine Finger",
+      "Solarpanele liegen auf allen Wohnhäusern sauber auf dem Dach (gemeldet von Paulus)",
+      "Keine schwebenden weißen Blöcke mehr über den Häusern",
+      "Rauch kommt nur noch aus echten Schornsteinen",
+    ],
+  },
+  {
     version: "0.243.1",
     at: "28. Dez 2026, 18:05 Uhr",
     title: "Textfelder am Handy",

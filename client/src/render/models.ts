@@ -4174,22 +4174,17 @@ export function buildUpgradePoolGeometry(): THREE.BufferGeometry {
 
 /** 0.172: House Upgrade — Roof-mounted full-width framed photovoltaic solar array. */
 export function buildUpgradeSolarGeometry(): THREE.BufferGeometry {
+  // Lies flat: solarMount() says where, and how steep, on each roof
   return compose([
-    // Aluminum mounting rails
-    box(0, 0.05, -0.35, 4.55, 0.06, 0.08, 0xaab4be, { rx: 0.48 }),
-    box(0, 0.22, 0.35, 4.55, 0.06, 0.08, 0xaab4be, { rx: 0.48 }),
-    // Left solar panel bank
-    box(-1.18, 0.16, 0, 2.15, 0.09, 1.65, 0xcbd4dc, { rx: 0.48 }),
-    box(-1.18, 0.21, 0.02, 1.98, 0.06, 1.48, 0x173566, { rx: 0.48 }),
-    box(-1.18, 0.25, 0.03, 1.96, 0.015, 0.04, 0x80a6cf, { rx: 0.48 }),
-    box(-1.52, 0.25, 0.03, 0.04, 0.015, 1.46, 0x80a6cf, { rx: 0.48 }),
-    box(-0.84, 0.25, 0.03, 0.04, 0.015, 1.46, 0x80a6cf, { rx: 0.48 }),
-    // Right solar panel bank
-    box(1.18, 0.16, 0, 2.15, 0.09, 1.65, 0xcbd4dc, { rx: 0.48 }),
-    box(1.18, 0.21, 0.02, 1.98, 0.06, 1.48, 0x173566, { rx: 0.48 }),
-    box(1.18, 0.25, 0.03, 1.96, 0.015, 0.04, 0x80a6cf, { rx: 0.48 }),
-    box(0.84, 0.25, 0.03, 0.04, 0.015, 1.46, 0x80a6cf, { rx: 0.48 }),
-    box(1.52, 0.25, 0.03, 0.04, 0.015, 1.46, 0x80a6cf, { rx: 0.48 }),
+    box(0, 0.05, -0.5, 4.55, 0.1, 0.08, 0xaab4be),
+    box(0, 0.05, 0.5, 4.55, 0.1, 0.08, 0xaab4be),
+    ...[-1.18, 1.18].flatMap((x) => [
+      box(x, 0.13, 0, 2.15, 0.08, 1.65, 0xcbd4dc),
+      box(x, 0.17, 0, 1.98, 0.06, 1.48, 0x173566),
+      box(x, 0.205, 0, 1.96, 0.015, 0.04, 0x80a6cf),
+      box(x - 0.34, 0.205, 0, 0.04, 0.015, 1.46, 0x80a6cf),
+      box(x + 0.34, 0.205, 0, 0.04, 0.015, 1.46, 0x80a6cf),
+    ]),
   ]);
 }
 
